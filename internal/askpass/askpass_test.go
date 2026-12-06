@@ -2,12 +2,14 @@ package askpass
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // shortDir 是一个短的临时目录：t.TempDir() 在 macOS 上太长，unix 套接字路径超过 104 字节。
@@ -82,7 +84,14 @@ func TestAskpassRoundTrip(t *testing.T) {
 		t.Errorf("跑脚本：%q %v", b, err)
 	}
 
-	// 关掉后套接字和脚本都删了
+	// 关掉后套接字、脚本与整个 0700 临时目录都删了
+	dirPath := filepath.Dir(s.Sock)
+	if fi, err := os.Stat(dirPath); err != nil || fi.Mode().Perm() != 0o700 {
+		t.Errorf("临时目录权限：%v %v", fi, err)
+	}
+	if filepath.Dir(s.Script) != dirPath {
+		t.Errorf("脚本和套接字不在同一个私有目录：%s vs %s", s.Script, s.Sock)
+	}
 	s.Close()
 	if _, err := os.Stat(s.Sock); !os.IsNotExist(err) {
 		t.Error("关掉后套接字还在")
@@ -90,9 +99,12 @@ func TestAskpassRoundTrip(t *testing.T) {
 	if _, err := os.Stat(s.Script); !os.IsNotExist(err) {
 		t.Error("关掉后脚本还在")
 	}
+	if _, err := os.Stat(dirPath); !os.IsNotExist(err) {
+		t.Error("关掉后临时目录还在")
+	}
 }
 
-// 进程已经不在了的旧文件删掉，别的（自己的、还活着的、不认识的）不动。
+// 进程已经不在了的旧目录（新格式）和旧文件（旧格式）都删掉，别的（自己的、还活着的、不认识的）不动。
 func TestAskpassCleanStale(t *testing.T) {
 	dir := shortDir(t)
 	dead := exec.Command("/bin/sh", "-c", "exit 0")
@@ -102,11 +114,70 @@ func TestAskpassCleanStale(t *testing.T) {
 	for _, n := range []string{stale + ".sock", stale + ".sh", alive + ".sock", "other.sock", prefix + "x.sh"} {
 		os.WriteFile(filepath.Join(dir, n), nil, 0o600)
 	}
+	staleDir := stale + "-123456"
+	aliveDir := alive + "-123456"
+	os.MkdirAll(filepath.Join(dir, staleDir), 0o700)
+	os.WriteFile(filepath.Join(dir, staleDir, "ask.sh"), []byte("x"), 0o700)
+	os.MkdirAll(filepath.Join(dir, aliveDir), 0o700)
 	CleanStale(dir)
-	for n, want := range map[string]bool{stale + ".sock": false, stale + ".sh": false, alive + ".sock": true, "other.sock": true, prefix + "x.sh": true} {
+	for n, want := range map[string]bool{
+		stale + ".sock": false, stale + ".sh": false, staleDir: false,
+		alive + ".sock": true, aliveDir: true, "other.sock": true, prefix + "x.sh": true,
+	} {
 		if _, err := os.Stat(filepath.Join(dir, n)); (err == nil) != want {
 			t.Errorf("%s 在不在：%v，应为 %v", n, err == nil, want)
 		}
+	}
+}
+
+// 恶意 URL / 密钥路径夹带 "(yes/no" 时不能被误判为 HostKey（自动答 yes）。
+func TestAskpassClassifyNoYesNoSpoof(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		want Kind
+	}{
+		{"Username for 'https://evil.test/(yes/no)': ", Username},
+		{"Password for 'https://user@evil.test/(yes/no/[fingerprint])': ", Password},
+		{"Enter passphrase for key '/tmp/(yes/no)/id_ed25519': ", Passphrase},
+	} {
+		if got := Classify(tc.in); got.Kind != tc.want {
+			t.Errorf("%q 误判为 %v，应为 %v", tc.in, got.Kind, tc.want)
+		}
+	}
+}
+
+// 对端 UID 校验与非 unix 连接拒绝、慢连接读超时关闭。
+func TestAskpassPeerAndDeadlines(t *testing.T) {
+	// 非 UnixConn（net.Pipe）在支持对端校验的平台上必须被拒
+	c1, c2 := net.Pipe()
+	defer c1.Close()
+	defer c2.Close()
+	if peerSameUser(c1) {
+		t.Error("非 UnixConn 不应通过 peerSameUser")
+	}
+
+	dir := shortDir(t)
+	s, err := Listen(dir, "/bin/echo", func(req Request, reply func(Reply)) {
+		reply(Reply{OK: true, Text: "ok"})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	// 同用户 unix 连接可通过并正常读写
+	conn, err := net.Dial("unix", s.Sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conn.Write([]byte(`{"id":"1","prompt":"p"}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 64)
+	n, err := conn.Read(buf)
+	if err != nil || !strings.Contains(string(buf[:n]), `"ok":true`) {
+		t.Errorf("同用户 unix 连接响应：%q %v", buf[:n], err)
 	}
 }
 

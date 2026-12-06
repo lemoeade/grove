@@ -9,8 +9,13 @@ import (
 // 一行一行地改，都在这里。设置窗口不碰 Settings 的字段：一项一个值的走设置表（settings_schema.go，那里的 Set 也调这些），
 // 表格走这些带下标（或语言名）的方法；改完照样调 SettingsChanged。
 
-// SetLang 改界面语言（Langs 之一；"" 是跟随系统）。
-func (s *Settings) SetLang(v string) { s.Lang = v }
+// SetLang 改界面语言（Langs 之一；"" 是跟随系统，不认的值换回 ""）。
+func (s *Settings) SetLang(v string) {
+	if !slices.Contains(Langs, v) {
+		v = ""
+	}
+	s.Lang = v
+}
 
 // SetFrost 改浮层底色盖的百分数（越界、等于默认的存成 0）。
 // 只整理这一项：整体 Clamp 会顺手把终端配置表里还没填完的行丢掉。
@@ -30,11 +35,21 @@ func (s *Settings) SetZoom(pct int) {
 	s.Zoom = pct
 }
 
-// SetHistoryDays 改本地历史留几天（HistoryDayOpts 之一）。
-func (s *Settings) SetHistoryDays(n int) { s.HistoryDays = n }
+// SetHistoryDays 改本地历史留几天（HistoryDayOpts 之一；等于默认或不认的值存成 0）。
+func (s *Settings) SetHistoryDays(n int) {
+	if n == DefaultHistoryDays || !slices.Contains(HistoryDayOpts, n) {
+		n = 0
+	}
+	s.HistoryDays = n
+}
 
-// SetScrollback 改终端回滚的 MB 数。
-func (s *Settings) SetScrollback(mb int) { s.Scrollback = mb }
+// SetScrollback 改终端回滚的 MB 数（越界存成 0，即默认）。
+func (s *Settings) SetScrollback(mb int) {
+	if mb < 0 || mb > 1000 {
+		mb = 0
+	}
+	s.Scrollback = mb
+}
 
 // SetLSPIdle 改语言服务器闲置多少分钟后停掉（越界的存成 0，即默认）。
 // 和 SetFrost 一样只整理这一项。
@@ -64,9 +79,9 @@ func (s *Settings) SetWebHost(i int, host string) {
 	}
 }
 
-// SetWebHostKind 改第 i 行的风格（WebKinds 之一）。
+// SetWebHostKind 改第 i 行的风格（WebKinds 之一；越界或不认的风格不动）。
 func (s *Settings) SetWebHostKind(i int, kind string) {
-	if i >= 0 && i < len(s.WebHosts) {
+	if i >= 0 && i < len(s.WebHosts) && slices.Contains(WebKinds, kind) {
 		s.WebHosts[i].Kind = kind
 	}
 }

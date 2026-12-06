@@ -433,6 +433,43 @@ func folderKindColor(t *wui.Theme, k folderKind, ok, ignored, on bool) wui.Color
 	return t.TextMuted.Alpha(0.8)
 }
 
+// folderKindOfPath 与 folderKindOf 相同，但无合并链（len(chain)==0）时直接查 path，避免每行构造 []string{path}。
+func folderKindOfPath(chain []string, dirPath string) (k folderKind, ok bool) {
+	if len(chain) == 0 {
+		if k, ok = folderKinds[strings.ToLower(path.Base(dirPath))]; ok {
+			return k, !k.tint.faint
+		}
+		return folderKind{icons: plainFolder}, false
+	}
+	return folderKindOf(chain)
+}
+
+// folderGlyphRow 与 folderGlyph 相同，直接接收合并链与路径避免非合并目录的切片分配。
+func folderGlyphRow(set *workspace.Settings, c *wui.Context, chain []string, dirPath string, open, ignored, on bool) wui.Element {
+	t := c.Theme()
+	if set.TreeIconsPlain {
+		ic, col := iconFolder, t.TextMuted
+		if open {
+			ic = iconFolderOpen
+		}
+		switch {
+		case on && ignored:
+			col = t.AccentText.Alpha(0.75)
+		case on:
+			col = t.AccentText
+		case ignored:
+			col = t.TextMuted.Alpha(0.6)
+		}
+		return wui.Icon(c, ic).FontSize(iconTool).TextColor(col)
+	}
+	k, ok := folderKindOfPath(chain, dirPath)
+	ic := k.icons.closed
+	if open {
+		ic = k.icons.open
+	}
+	return wui.Icon(c, ic).FontSize(iconTool).TextColor(folderKindColor(t, k, ok, ignored, on))
+}
+
 // folderGlyph 画文件树里目录的图标（iconTool 见方）：彩色底块风格是按名字着色、带用途符号的实心夹（folderKinds），
 // 线形是灰的线框夹（被忽略的更淡）。dirs 是合并行的每一段（不合并就是它自己），open 为展开着，on 为画在实心选中块上。
 func folderGlyph(set *workspace.Settings, c *wui.Context, dirs []string, open, ignored, on bool) wui.Element {

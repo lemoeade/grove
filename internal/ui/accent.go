@@ -70,30 +70,49 @@ type listLook struct {
 	chosen map[int]bool // 这一帧建过的行选没选中（rows 记）：连着选中的几行底色和竖条接成一片
 }
 
+type listLookLocalKey struct{}
+
+// listLookCache 挂在窗口根的 wui.Local 上，缓存最多 4 组列表派生主题，稳态帧免去拷贝整份 wui.Theme。
+type listLookCache struct {
+	slots [4]listLookCacheEntry
+	next  int
+}
+
+func newListLookCache() listLookCache { return listLookCache{} }
+
 // newListLook 照设置给列表一个 listLook；radius > 0 时选中块的圆角换成它（侧栏那样内缩的圆角行）。
 func newListLook(set *workspace.Settings, c *wui.Context, radius float32) *listLook {
 	t := c.Theme()
-	l := &listLook{soft: !set.SolidSelection, list: t, real: t}
-	if radius > 0 && radius != t.Radius {
-		rt := *t
-		rt.Radius = radius
-		l.list, l.real = &rt, &rt
-	}
-	if vscode() && !l.soft && t.Radius != 0 { // VS Code 风格的选中块是方的；行里的按钮、胶囊还按真的主题的圆角
-		lt := *t
-		lt.Radius = 0
-		l.list = &lt
-	}
-	if l.soft {
-		lt := *l.real
-		lt.Accent, lt.AccentText = wui.Color{}, t.Text
-		lt.SurfaceHover = softFills(t).hover
-		if vscode() { // mygo 的列表按这份主题的圆角画悬停块：VS Code 的悬停和选中一样是满行、方的
-			lt.Radius = 0
+	soft, vs := !set.SolidSelection, vscode()
+	key := listLookCacheKey{theme: *t, soft: soft, radius: radius, vs: vs}
+	cache := wui.Local(c.Root(), listLookLocalKey{}, newListLookCache)
+	for i := range cache.slots {
+		e := &cache.slots[i]
+		if e.valid && e.key == key {
+			return &listLook{soft: soft, list: &e.list, real: &e.real}
 		}
-		l.list = &lt
 	}
-	return l
+	realT, listT := *t, *t
+	if radius > 0 && radius != t.Radius {
+		realT.Radius = radius
+		listT = realT
+	}
+	if vs && !soft && t.Radius != 0 { // VS Code 风格的选中块是方的；行里的按钮、胶囊还按真的主题的圆角
+		listT.Radius = 0
+	}
+	if soft {
+		listT = realT
+		// mygo v0.11+ 非聚焦列表选中行默认铺 Theme.SurfacePressed，淡底模式下也清零，交由 rowAt 统一绘制活动/非活动底色
+		listT.Accent, listT.AccentText, listT.SurfacePressed = wui.Color{}, t.Text, wui.Color{}
+		listT.SurfaceHover = softFills(t).hover
+		if vs { // mygo 的列表按这份主题的圆角画悬停块：VS Code 的悬停和选中一样是满行、方的
+			listT.Radius = 0
+		}
+	}
+	slot := &cache.slots[cache.next%len(cache.slots)]
+	cache.next++
+	*slot = listLookCacheEntry{valid: true, key: key, list: listT, real: realT}
+	return &listLook{soft: soft, list: &slot.list, real: &slot.real}
 }
 
 // noHover 让列表不画悬停的底（命令面板：选中跟着鼠标走，悬停就是选中）。
@@ -129,6 +148,12 @@ func softFills(t *wui.Theme) (f struct{ hover, inactive, active wui.Color }) {
 	return f
 }
 
+// prep 按当前选中样式同步 ListState.KeepAccent：实心模式下保持强调色（与 onAccent 的 AccentText 字色一致）。
+func (l *listLook) prep(st *wui.ListState) *wui.ListState {
+	st.KeepAccent = !l.soft
+	return st
+}
+
 // build 在列表的主题下建 fn 里的列表。
 func (l *listLook) build(c *wui.Context, fn func()) {
 	if l.list == c.Theme() {
@@ -143,12 +168,17 @@ func (l *listLook) rows(fn func(wui.ListRow)) func(wui.ListRow) {
 	if !l.soft {
 		return fn
 	}
+	vs := vscode()
 	return func(row wui.ListRow) {
-		if l.chosen == nil {
-			l.chosen = map[int]bool{}
+		sel := row.Selected()
+		// 仅 Grove 风格在绘制相邻多选行时需要 chosen 表（VS Code 风格始终满行无圆角拼接，不分配 map）
+		if !vs && sel {
+			if l.chosen == nil {
+				l.chosen = map[int]bool{}
+			}
+			l.chosen[row.Index] = true
 		}
-		l.chosen[row.Index] = row.Selected()
-		l.rowAt(row.Context, row.Index, row.Selected(), row.ListFocused(), func() { fn(row) })
+		l.rowAt(row.Context, row.Index, sel, row.ListFocused(), func() { fn(row) })
 	}
 }
 
@@ -183,7 +213,7 @@ func (l *listLook) rowAt(c *wui.Context, i int, sel, focused bool, fn func()) {
 		if vscode() { // VS Code 的列表：满行、方的；活动选中只是深一档的灰，不画竖条，也不描 VS Code 那道 focusOutline 的蓝框（太花）
 			box := wui.Box(c).Shrink(0).Children(fn)
 			if sel {
-				box.Draw(func(p *wui.Painter, r wui.Rect) { p.Fill(r, fill, 0) })
+				box.Background(fill)
 			}
 			return
 		}

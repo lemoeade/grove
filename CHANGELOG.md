@@ -16,6 +16,75 @@ What changed in each version, newest first.
   refresh buttons and the status bar's "Refreshed" into spinners and "Refreshing…" for a few frames. Now these only
   show a refresh once it has run for 400 ms, or right away for a repository read for the first time and for an
   explicit Refresh (⌘R).
+- Unified all context menus and button menus across the main window and Settings / Shortcuts windows on mygo's native
+  `PopoverMenus` presentation (`SetMenuPresentation(PopoverMenus)`), retiring the self-drawn `uikit.PopMenu` and
+  `ui/gmenu.go` overlay engine (~3,000 lines removed) while keeping bottom-edge upward flipping, submenu aiming,
+  type-to-select, `Danger` styling, and disabled-item reason tooltips consistent app-wide.
+- Upgraded `mygo` to `v0.11.1` (and updated `regexp2` and `golang.org/x/*` dependencies) and isolated platform-specific
+  process, PTY, socket, lockfile, xattr, CPU-time and atomic-write code behind build tags in preparation for Windows
+  and Linux support.
+- Major performance improvements across editing, Markdown, search, Git, LSP, terminals and UI frames:
+  - **Editor & diff engine (`ged`, `linediff`, `docs`, `text`)**: batched multi-cursor edits into a single buffer
+    transaction, incremental plain-typing and edit-convergent token/layout/minimap updates (with viewport-evicted
+    minimap cap), O(log N) word-wrapped Diff height updates, cached shaped monospace gutter/fold/note glyphs and
+    coalesced single-style spans, direct-indexed histogram diffing with prefix/suffix stripping and `DiffHunks`
+    fast-path, streaming chunk-based `diffRevs`/`LinesRange`/`bufIs`, and zero-allocation `CursorInfo`.
+  - **Markdown, HTML, CSS & WebView (`gmd`, `css`, `mdprep`, `emoji`, `render`, `ui`)**: retired the legacy
+    `internal/ui/mdhtml.go` HTML-to-Markdown translator and unified native HTML rendering (`<details>`/`<summary>`,
+    `<picture>` dark/light `<source media>` + `srcset`, badge image rows, error tooltips, and unstyled `<pre><code>`
+    highlighting) inside `internal/gmd` with pre-resolved `resolvedBox` layout and zero-allocation steady-state HTML
+    frames; pre-expanded CSS shorthands with zero-allocation class/token matching and single-map cascade; streaming
+    `mdprep` & pre-parsed container metadata; lock-free render scale tracking, zoom-invariant Markdown image cache keys,
+    canvas backing cleanup in WebView, and background/idle bitmap & preview cache trimming.
+  - **Search, fuzzy matching, file tree, outline & symbol indexing**: eliminated 1 KB stack zeroing in `fuzzy` and
+    added zero-allocation `Score`/`ScorePathBytes`/`MatchInto`; zero-allocation ASCII glob/segment/snippet matching;
+    sound AST and `regexp2` required-literal search prefiltering with `files.ReadRegularInto`, single-allocation
+    match previews and worker arenas; contiguous slab-allocated `files.Tree` nodes with pre-populated paths and
+    zero-allocation `files.Under`; zero-allocation line/body outline parsers, bypassed `outline.Build` with contiguous
+    symbol string arenas, zero-allocation word completion, and scratch-buffer Quick Open scoring.
+  - **Multi-repo Git, commit graph, file watching & local history**: collapsed cold-start and steady refresh subprocess
+    counts via `git.GitDirs` `.git` fast-path, unified `git.ReadRefs` (`refs/heads`/`refs/remotes`/`refs/stash`),
+    single-subprocess `ls-files -t --deleted`, and parallel `git.ReadRefresh` / `ReadWorktreeInfo` / `Log` /
+    `ReadSubmodules` / `RangeCount` / `BranchFiles`; zero-copy byte-streaming parsers for `status`, `blame`, `log`,
+    `diff-tree`, `tags`, `stashes`, `worktrees` and `ReplaceLines`/`HunkPatch`; slab-backed zero-sort O(L) commit
+    graph with `uint64` lane bitmask and lazy hash index; batched `gitStamp`, O(depth) watch deduplication, async
+    ignored-file reloads, and O(1) `Repo.ChangeOf`/`HasChange`; zero-reflection local history codec, pointer-free
+    `Prune`, fast `Deleted`/`Move`, async `ClearAllLocalHistory` usage check, inline max-heap k-way multi-repo
+    history merge, and O(1) `GitRows`/`MergeWhy`/`HistQueryErr` caching.
+  - **LSP, Problems & terminals (`lsp`, `problems`, `termd`, `app`, `ui`)**: chunk-streaming `lsp.PosMapper` UTF-16
+    mapping, single-pass completion decoding with lazy `itemDefaults.data` resolution, zero-allocation JSON-RPC header
+    and ID parsing with batched writes, fast ASCII `FileURI`/`Path`, lock-free atomic `Server.State()`, and automatic
+    `ErrEditVersion` retry on in-flight completions during continued typing; single-pass `FromLSPWithDiags`, per-file
+    indexed `problems.State`, and decoupled `SyncProblems`; zero-copy `writev` and streaming `Conn.Read` in `termd`,
+    lock-free `session.input()`, outside-lock `busy()` ioctl, and adaptive 4 ms / 16 ms persistent mirror timer;
+    zero-allocation `SplitNode.Each` / `PaneAgent` / `edCompletions` / `SyncLSP` keystroke fast path and targeted
+    `ps -p` foreground job polling.
+  - **UI frame pipeline (`uikit`, `ui`)**: steady-state open-menu caching and in-place pruning in `uikit.PopMenu`,
+    list-level context menu dispatch, cached `listLook` themes, draw closures, commit graph circles, breadcrumbs,
+    tooltips, and lazy chrome menus.
+- Security, stability and edge-case hardening across all subsystems:
+  - Unified POSIX left-to-right `namei` path confinement (`files.ConfinedPath` / `files.HasDotGit` / `files.OpenRegular`,
+    handling Unix backslashes and Windows drive/UNC roots properly) across LSP refactoring, Replace All, Undo Replace,
+    Add to `.gitignore`, file creation/rename/trash, drag-and-drop copy, local history restore, submodule actions, task
+    scanning, search, file comparison, symbol outline, hover preview and Markdown local images—blocking `<symlink>/..`
+    lexical-collapse escapes, `.git` access (including case-insensitive APFS/NTFS variants) and FIFO hangs.
+  - Hardened terminal OSC 8 hyperlinks (`MDMod.TerminalLink` allowlists only repo files and `http`/`https`/`mailto`,
+    blocking arbitrary URL schemes and `.app`/`.command` launches via `file://`), Markdown preview syntax highlighting
+    (routing fenced code blocks through `internal/highlight` so `vue` and `python` match the editor), Markdown WebView
+    rendering (`Untrusted: true`, navigation/download/permission blocks, strict `script-src 'self'` CSP, locked Mermaid
+    `htmlLabels`/`themeCSS`, disabled unsafe MathJax extensions), unconditional per-document random tokens for Markdown
+    region fences, SSRF/DNS-rebinding protection and TTL key caching for Markdown images, and CSS `var()` / grid /
+    `inline-block` `NaN`/`+Inf` / HTML nesting OOM caps.
+  - Added `--end-of-options` guards across Git ref/branch/commit/remote commands, shell-aware quoting (including `fish`
+    and leading `%`) for formatters, linters, tasks and terminal drops, Settings Import warnings that never truncate
+    command-executing settings plus `0600` atomic config exports, peer-UID authentication and write deadlines on `termd`
+    and `askpass` UNIX sockets, network-only `GIT_ASKPASS` injection and scheme-scoped credential caching.
+  - Fixed panics, hangs and data races across `ged` (triple-click, diff edit, resize, `trailingOpener`), `globs`
+    (non-ASCII UTF-8 patterns), `termd` (headless write deadlock, PTY FD leak and kicked-client session isolation),
+    `lsp` (UTF-8 case-folding frame crash, spawn-shutdown race, grandchild cleanup, canonical diagnostic URIs and
+    overlapping completion edits), `history` / `termhist` (same-dir / same-ms self-delete), `workspace` (`NaN`/`Inf`
+    state corruption), `autosave`, `fileundo`, `conflicts`, `clone`, `peek`, `ongoing`, `problems` (column int overflow),
+    `linediff` (256-hunk histogram collapse), `search`, `textenc` (UTF-32 LE) and `ui`.
 
 ## v0.5.1 — 2026-12-02
 

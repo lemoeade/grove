@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -54,7 +55,7 @@ func (hm HistMod) wantBlame(d *docs.Doc) bool {
 
 func dropBlame(d *docs.Doc) {
 	b := BlameOf(d)
-	b.Blame, b.Err, b.For = nil, "", BlameKey{}
+	b.Blame, b.Err, b.For, b.inCache = nil, "", BlameKey{}, inlineBlameCache{}
 }
 
 // ToggleInlineBlame 开关行内 blame（命令面板、视图菜单、编辑器右键；和设置 Git 页那一项是同一个，所有窗口一起）。
@@ -89,6 +90,7 @@ func (hm HistMod) SyncInlineBlame(d *docs.Doc, current bool) {
 }
 
 // inlineBlame 是 d 光标所在行行尾的那一条；Text 为空 = 不放。
+// 按 (b, line, 分钟桶, 语言) 缓存格式化结果，避免每帧重算相对时间和分配字符串。
 func inlineBlame(d *docs.Doc) text.Inlay {
 	st := BlameOf(d)
 	b := st.Blame
@@ -99,26 +101,35 @@ func inlineBlame(d *docs.Doc) text.Inlay {
 	if line < 0 || line >= len(b.Lines) {
 		return text.Inlay{}
 	}
-	cm := b.Commits[b.Lines[line].Hash]
-	if cm == nil {
+	minute := time.Now().Unix() / 60
+	locale := i18n.Locale()
+	if st.inCache.b != b || st.inCache.line != line || st.inCache.minute != minute || st.inCache.locale != locale {
+		cm := b.Commits[b.Lines[line].Hash]
+		if cm == nil {
+			st.inCache = inlineBlameCache{b: b, line: line, minute: minute, locale: locale}
+			return text.Inlay{}
+		}
+		txt := i18n.T("未提交的改动")
+		if !cm.Uncommitted() {
+			sum := []rune(cm.Summary)
+			if len(sum) > inlineBlameMax {
+				sum = append(sum[:inlineBlameMax], '…')
+			}
+			txt = cm.Author + i18n.Comma() + git.Ago(cm.Time) + " · " + string(sum)
+		}
+		// 和行里的字隔开四个空格；不能有 Tab（编辑器按制表位排，宽度会跟着列变）
+		txt = "    " + strings.Map(func(r rune) rune {
+			if r == '\t' || r == '\n' || r == '\r' {
+				return ' '
+			}
+			return r
+		}, txt)
+		st.inCache = inlineBlameCache{b: b, line: line, minute: minute, locale: locale, text: txt}
+	}
+	if st.inCache.text == "" {
 		return text.Inlay{}
 	}
-	txt := i18n.T("未提交的改动")
-	if !cm.Uncommitted() {
-		sum := []rune(cm.Summary)
-		if len(sum) > inlineBlameMax {
-			sum = append(sum[:inlineBlameMax], '…')
-		}
-		txt = cm.Author + i18n.Comma() + git.Ago(cm.Time) + " · " + string(sum)
-	}
-	// 和行里的字隔开四个空格；不能有 Tab（编辑器按制表位排，宽度会跟着列变）
-	txt = "    " + strings.Map(func(r rune) rune {
-		if r == '\t' || r == '\n' || r == '\r' {
-			return ' '
-		}
-		return r
-	}, txt)
-	return text.Inlay{Offset: d.Buf.Offset(text.Pos{Line: line, Col: len(d.Buf.Line(line))}), Text: txt}
+	return text.Inlay{Offset: d.Buf.Snapshot().LineEnd(line), Text: st.inCache.text}
 }
 
 // blameKey 是这个标签现在的内容算 blame 该用的那一版：重读、保存（缓冲区版本变了）、提交或切分支（HEAD 变了）都不一样。
@@ -294,6 +305,15 @@ func (hm HistMod) CopyBlameHash(c *git.BlameCommit) {
 // hideBlame 关掉 d 的行内 blame（换成十六进制视图时）。
 func (hm HistMod) hideBlame(d *docs.Doc) { BlameOf(d).Show = false }
 
+// inlineBlameCache 缓存最近一次格式化出的行内 blame 文本，按 (blame, 行号, 分钟桶, 语言) 命中。
+type inlineBlameCache struct {
+	b      *git.Blame
+	line   int
+	minute int64
+	locale string
+	text   string
+}
+
 // BlameState 是一个标签的 blame（装订线和行内），挂在标签上（docs.Ext，标签关了一起丢），不进 state.json。
 type BlameState struct {
 	Show    bool       // 开着装订线（⌃⌘B）
@@ -301,7 +321,8 @@ type BlameState struct {
 	Err     string     // 读不了的说明（太大、还没提交过、git 报的错）
 	For     BlameKey   // Blame / Err 是哪一版内容的；和现在的不一样、又没有改了没存时重读
 	Loading bool
-	Inlay   text.Inlay // 行内 blame 现在交给编辑器的那一条；Text 为空 = 没放
+	Inlay   text.Inlay       // 行内 blame 现在交给编辑器的那一条；Text 为空 = 没放
+	inCache inlineBlameCache // 行内 blame 文本缓存
 }
 
 // BlameKey 是 blame 算的是哪一版：第几次（重）读、缓冲区的版本（保存后变了要重算）、仓库的 HEAD（提交、切分支后重算）。

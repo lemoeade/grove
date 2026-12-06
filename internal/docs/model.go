@@ -3,6 +3,7 @@ package docs
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -20,11 +21,24 @@ type Revision interface {
 	Slice(start, end int) string
 }
 
+// chunkRev 是能按底层块零拷贝遍历的 Revision（text.Snapshot 和 StringRev 都实现它）。
+type chunkRev interface {
+	Revision
+	Chunks(start, end int, fn func(string) bool)
+}
+
 // StringRev 是一段字当 Revision 用。
 type StringRev string
 
 func (s StringRev) Len() int                    { return len(s) }
 func (s StringRev) Slice(start, end int) string { return string(s)[start:end] }
+func (s StringRev) Chunks(start, end int, fn func(string) bool) {
+	start = max(0, min(start, len(s)))
+	end = max(start, min(end, len(s)))
+	if start < end {
+		fn(string(s)[start:end])
+	}
+}
 
 // editModel 是 Doc 里的编辑模型。
 type editModel struct {
@@ -56,8 +70,250 @@ func (r rebase) at(off int) int {
 	return min(off, r.newEnd)
 }
 
-// diffRevs 比出 old 和 now 前后相同的部分。按块比，找到不一样的块再逐字节比；两版一样时 pre 是全长。
+// diffRevs 比出 old 和 now 前后相同的部分。两边都能按块读时直接走 Chunks（共享绳叶 O(1) 指针相等跳过、零分配），
+// 否则回退到按 64 KB 切片比；两版一样时 pre 是全长。
 func diffRevs(old, now Revision) rebase {
+	if a, ok := old.(text.Snapshot); ok {
+		if b, ok := now.(text.Snapshot); ok {
+			return diffSnapRevs(a, b)
+		}
+	}
+	if a, ok := old.(chunkRev); ok {
+		if b, ok := now.(chunkRev); ok {
+			return diffChunkRevs(a, b)
+		}
+	}
+	return diffRevsSlice(old, now)
+}
+
+// firstDiffByte 返回等长但内容不同的 a、b 的第一个差异字节位置。
+func firstDiffByte(a, b string) int {
+	lo, hi := 0, len(a)
+	for hi-lo > 32 {
+		mid := lo + (hi-lo)/2
+		if a[lo:mid] == b[lo:mid] {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	for lo < hi && a[lo] == b[lo] {
+		lo++
+	}
+	return lo
+}
+
+// lastDiffByte 返回等长但内容不同的 a、b 的最后一个差异字节位置。
+func lastDiffByte(a, b string) int {
+	lo, hi := 0, len(a)
+	for hi-lo > 32 {
+		mid := lo + (hi-lo)/2
+		if a[mid:hi] == b[mid:hi] {
+			hi = mid
+		} else {
+			lo = mid
+		}
+	}
+	for i := hi - 1; i >= lo; i-- {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return lo
+}
+
+// diffSnapRevs 是 (text.Snapshot, text.Snapshot) 的具体类型快路径：避免接口分派导致闭包逃逸，实现全程零分配。
+func diffSnapRevs(old, now text.Snapshot) rebase {
+	const blk = 64 << 10
+	n, m := old.Len(), now.Len()
+	lim := min(n, m)
+
+	// 1. 公共前缀：按绳块流式比对，共享的叶节点靠字符串底指针相等直接跳过
+	pre := 0
+	var curA string
+	mismatch := false
+	var preOldByte, preNewByte byte
+	old.Chunks(0, lim, func(sa string) bool {
+		curA = sa
+		now.Chunks(pre, pre+len(sa), func(sb string) bool {
+			k := len(sb)
+			if curA[:k] == sb {
+				pre += k
+				curA = curA[k:]
+				return true
+			}
+			i := firstDiffByte(curA[:k], sb)
+			preOldByte, preNewByte = curA[i], sb[i]
+			pre += i
+			mismatch = true
+			return false
+		})
+		return !mismatch
+	})
+	// 退回到合法的 UTF-8 字符边界：换掉同首字节的多字节字符（如 中→人 共用 0xE4）时不把偏移劈在字符中间
+	if pre > 0 && pre < lim && (!utf8.RuneStart(preOldByte) || !utf8.RuneStart(preNewByte)) {
+		lo := max(0, pre-utf8.UTFMax)
+		var win [utf8.UTFMax]byte
+		pos := 0
+		old.Chunks(lo, pre, func(s string) bool {
+			pos += copy(win[pos:], s)
+			return true
+		})
+		pre--
+		for pre > lo && !utf8.RuneStart(win[pre-lo]) {
+			pre--
+		}
+	}
+
+	// 2. 公共后缀：按 64 KB 块倒着走，块内按 Chunks 扫，整块一致直接跳过，遇到首个不一致块记下最靠右的差异字节
+	suf := 0
+	rem := lim - pre
+	var rel, lastDiff, blkNewStart int
+	for suf < rem {
+		k := min(blk, rem-suf)
+		a0 := n - suf - k
+		blkNewStart = m - suf - k
+		rel, lastDiff = 0, -1
+		old.Chunks(a0, a0+k, func(sa string) bool {
+			curA = sa
+			now.Chunks(blkNewStart+rel, blkNewStart+rel+len(sa), func(sb string) bool {
+				c := len(sb)
+				if curA[:c] != sb {
+					lastDiff = rel + lastDiffByte(curA[:c], sb)
+				}
+				rel += c
+				curA = curA[c:]
+				return true
+			})
+			return true
+		})
+		if lastDiff < 0 {
+			suf += k
+			continue
+		}
+		suf += k - 1 - lastDiff
+		break
+	}
+	if suf > 0 {
+		var b byte
+		for suf > 0 {
+			old.Chunks(n-suf, n-suf+1, func(s string) bool {
+				if len(s) > 0 {
+					b = s[0]
+				}
+				return false
+			})
+			bo := b
+			now.Chunks(m-suf, m-suf+1, func(s string) bool {
+				if len(s) > 0 {
+					b = s[0]
+				}
+				return false
+			})
+			if utf8.RuneStart(bo) && utf8.RuneStart(b) {
+				break
+			}
+			suf--
+		}
+	}
+	return rebase{pre: pre, oldEnd: n - suf, newEnd: m - suf}
+}
+
+// diffChunkRevs 通过 chunkRev 接口按块比对（如 StringRev 与 text.Snapshot 之间）。
+func diffChunkRevs(old, now chunkRev) rebase {
+	const blk = 64 << 10
+	n, m := old.Len(), now.Len()
+	lim := min(n, m)
+
+	pre := 0
+	var curA string
+	mismatch := false
+	var preOldByte, preNewByte byte
+	innerPre := func(sb string) bool {
+		k := len(sb)
+		if curA[:k] == sb {
+			pre += k
+			curA = curA[k:]
+			return true
+		}
+		i := firstDiffByte(curA[:k], sb)
+		preOldByte, preNewByte = curA[i], sb[i]
+		pre += i
+		mismatch = true
+		return false
+	}
+	old.Chunks(0, lim, func(sa string) bool {
+		curA = sa
+		now.Chunks(pre, pre+len(sa), innerPre)
+		return !mismatch
+	})
+	if pre > 0 && pre < lim && (!utf8.RuneStart(preOldByte) || !utf8.RuneStart(preNewByte)) {
+		lo := max(0, pre-utf8.UTFMax)
+		var win [utf8.UTFMax]byte
+		pos := 0
+		old.Chunks(lo, pre, func(s string) bool {
+			pos += copy(win[pos:], s)
+			return true
+		})
+		pre--
+		for pre > lo && !utf8.RuneStart(win[pre-lo]) {
+			pre--
+		}
+	}
+
+	suf := 0
+	rem := lim - pre
+	var rel, lastDiff, blkNewStart int
+	innerSuf := func(sb string) bool {
+		k := len(sb)
+		if curA[:k] != sb {
+			lastDiff = rel + lastDiffByte(curA[:k], sb)
+		}
+		rel += k
+		curA = curA[k:]
+		return true
+	}
+	outerSuf := func(sa string) bool {
+		curA = sa
+		now.Chunks(blkNewStart+rel, blkNewStart+rel+len(sa), innerSuf)
+		return true
+	}
+	for suf < rem {
+		k := min(blk, rem-suf)
+		a0 := n - suf - k
+		blkNewStart = m - suf - k
+		rel, lastDiff = 0, -1
+		old.Chunks(a0, a0+k, outerSuf)
+		if lastDiff < 0 {
+			suf += k
+			continue
+		}
+		suf += k - 1 - lastDiff
+		break
+	}
+	if suf > 0 {
+		var b byte
+		readByte := func(s string) bool {
+			if len(s) > 0 {
+				b = s[0]
+			}
+			return false
+		}
+		for suf > 0 {
+			old.Chunks(n-suf, n-suf+1, readByte)
+			bo := b
+			now.Chunks(m-suf, m-suf+1, readByte)
+			if utf8.RuneStart(bo) && utf8.RuneStart(b) {
+				break
+			}
+			suf--
+		}
+	}
+	return rebase{pre: pre, oldEnd: n - suf, newEnd: m - suf}
+}
+
+// diffRevsSlice 是未实现 Chunks 的自定义 Revision 的兜底实现。
+func diffRevsSlice(old, now Revision) rebase {
 	const blk = 64 << 10
 	n, m := old.Len(), now.Len()
 	lim := min(n, m)
@@ -77,6 +333,14 @@ func diffRevs(old, now Revision) rebase {
 		}
 		break
 	}
+	// 退回到合法的 UTF-8 字符边界：换掉同首字节的多字节字符（如 中→人 共用 0xE4）时不把偏移劈在字符中间
+	if pre > 0 && pre < lim {
+		tail := old.Slice(max(0, pre-utf8.UTFMax), pre)
+		for pre > 0 && len(tail) > 0 && !utf8.RuneStart(old.Slice(pre, pre+1)[0]) {
+			pre--
+			tail = tail[:len(tail)-1]
+		}
+	}
 	suf := 0
 	for suf < lim-pre {
 		k := min(blk, lim-pre-suf)
@@ -93,6 +357,9 @@ func diffRevs(old, now Revision) rebase {
 		}
 		break
 	}
+	for suf > 0 && (!utf8.RuneStart(old.Slice(n-suf, n-suf+1)[0]) || !utf8.RuneStart(now.Slice(m-suf, m-suf+1)[0])) {
+		suf--
+	}
 	return rebase{pre: pre, oldEnd: n - suf, newEnd: m - suf}
 }
 
@@ -105,12 +372,16 @@ func current(buf *text.Buffer, rev Revision, rbuf *text.Buffer, ver uint64) (now
 	return now, diffRevs(rev, now), true
 }
 
-// selections 是现在的选择（挪到缓冲区现在的那一版，夹进全长），主选择最后；没有记过是开头一个光标。
-func (d *Doc) selections() []text.Selection {
+// syncSelections 把选择同步到缓冲区现在那一版并返回内部切片（只读，调用方不要改它）；
+// 缓冲区与版本都没变时直接返回，不克隆切片也不重新装箱 selRev。
+func (d *Doc) syncSelections() []text.Selection {
 	if d.Buf == nil {
-		return []text.Selection{{}}
+		return nil
 	}
 	m := &d.model
+	if m.selBuf == d.Buf && len(m.sels) > 0 && m.selVer == d.Buf.Version() {
+		return m.sels
+	}
 	now, r, moved := current(d.Buf, m.selRev, m.selBuf, m.selVer)
 	if moved {
 		for i, s := range m.sels {
@@ -125,7 +396,15 @@ func (d *Doc) selections() []text.Selection {
 	if len(m.sels) == 0 {
 		m.sels = []text.Selection{{}}
 	}
-	return slices.Clone(m.sels)
+	return m.sels
+}
+
+// selections 是现在的选择（挪到缓冲区现在的那一版，夹进全长），主选择最后；没有记过是开头一个光标。
+func (d *Doc) selections() []text.Selection {
+	if d.Buf == nil {
+		return []text.Selection{{}}
+	}
+	return slices.Clone(d.syncSelections())
 }
 
 // setSelections 换上选择（主选择最后），按缓冲区现在的那一版记。
@@ -213,8 +492,13 @@ func MoveDiagnostics(buf *text.Buffer, rev Revision, ds []text.Diagnostic) []tex
 		return nil
 	}
 	now := buf.Snapshot()
-	if sn, ok := rev.(text.Snapshot); ok && sn.Version() == now.Version() && sn.Len() == now.Len() {
-		return slices.Clone(ds)
+	if sn, ok := rev.(text.Snapshot); ok && sn.Version() > 0 && sn.Version() == now.Version() && sn.Len() == now.Len() {
+		// 两个不同的新缓冲区都可能是 Version()==0 且同长，再抽查头尾避免误判
+		const probe = 64
+		if sn.Len() == 0 || (sn.Slice(0, min(probe, sn.Len())) == now.Slice(0, min(probe, now.Len())) &&
+			sn.Slice(max(0, sn.Len()-probe), sn.Len()) == now.Slice(max(0, now.Len()-probe), now.Len())) {
+			return slices.Clone(ds)
+		}
 	}
 	return diffRevs(rev, now).diags(make([]text.Diagnostic, 0, len(ds)), ds)
 }

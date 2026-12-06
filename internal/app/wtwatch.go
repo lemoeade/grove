@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/lemoeade/grove/internal/core"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/watch"
 )
@@ -86,7 +87,18 @@ func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 		return
 	}
 	w, gen, base, root := r.Wt.List[i], r.Wt.Gen().Count(), wtBase(r), r.Root
+	old, hasOld := r.Wt.Info[w.Path]
+	keepAB := hasOld && old != nil && old.Err == nil && !w.Prunable && !w.Bare
+	var oldAhead, oldBehind int
+	if keepAB {
+		oldAhead, oldBehind = old.Ahead, old.Behind
+	}
 	core.Go(repoScope(rm.a, r), func(ctx context.Context) (*WtInfo, error) {
+		if keepAB {
+			// StartTree 只报工作区文件变化，不涉及 .git/HEAD：沿用上次的领先 / 落后，只重算改动数
+			dirty, err := git.WorktreeDirty(ctx, w.Path)
+			return &WtInfo{Dirty: dirty, Ahead: oldAhead, Behind: oldBehind, Err: err}, nil
+		}
 		return wtInfo(ctx, root, base, w.Worktree), nil
 	}, func(info *WtInfo, err error) {
 		if err == nil && r.Wt.Gen().Is(gen) && !r.Gone() && r.Wt.Info != nil { // err 只会是仓库移除了（scope 取消）

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,9 @@ func (sm SearchMod) replacing() string {
 	}
 	return ""
 }
+
+// CancelReplace 中断正在后台写盘的替换（退出 / 换工作区选"中断"时由 stopWrites 调）。
+func (sm SearchMod) CancelReplace() { sm.a.Ws.Search.cancelReplace() }
 
 // Preview 是第 i 处换成 Replace 之后的字（正则展开 $1，预览里对不上时原样给 Replace），换行画成 ⏎。
 func (s *SearchState) Preview(i int) string {
@@ -112,10 +116,10 @@ func (sm SearchMod) ReplaceAll() {
 	if s.Replace == "" {
 		title = i18n.Tn("删掉这 %d 处？", len(idx))
 	}
-	ver := s.ver
+	ver, repl := s.ver, s.Replace
 	sm.a.Ask(title, i18n.Tn("%d 个文件，%d 个仓库。没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。", len(files), len(repos)),
 		i18n.T("全部替换"), func() {
-			if sm.a.Ws.Search.ver != ver {
+			if sm.a.Ws.Search.ver != ver || sm.a.Ws.Search.Replace != repl {
 				sm.a.Ws.Toast = i18n.T("搜索结果变了，没有替换；再看一眼再换")
 				return
 			}
@@ -187,19 +191,26 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 		return
 	}
 	gen, m, repl, maxSize := s.gen.Count(), s.matcher, s.Replace, s.resQ.MaxSize()
+	rctx, rcancel := context.WithCancel(wsScope(sm.a).Ctx)
 	s.replaceRun = &replaceRun{files: len(jobs)}
+	s.replaceCancel = rcancel
 	sm.a.Ws.Toast = i18n.Tn("正在替换 %d 个文件…", len(jobs))
 	core.Go(wsScope(sm.a), func(ctx context.Context) ([]diskDone, error) {
 		done := make([]diskDone, 0, len(jobs))
 		for _, j := range jobs {
-			if ctx.Err() != nil { // 关了窗口：后面的不写了（写了的照样在 done 里，可是回不了主线程了）
+			if ctx.Err() != nil || rctx.Err() != nil { // 关了窗口或用户中断：后面的不写了
 				break
 			}
 			done = append(done, replaceOnDisk(j, m, repl, maxSize))
 		}
 		return done, nil
-	}, func(done []diskDone, _ error) {
+	}, func(done []diskDone, err error) {
+		rcancel()
 		s.replaceRun = nil
+		s.replaceCancel = nil
+		if err != nil { // 工作区切换取消了 wsScope：不再动新工作区的状态，也不触发新工作区的 writesStopped
+			return
+		}
 		same := s.gen.Is(gen) // 还是同一次搜索的结果（重搜了变了的文件不算换了一次）：排除了的跟着挪
 		for _, d := range done {
 			results[d.i] = d.res
@@ -268,6 +279,12 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 		res.keep, res.err = true, link
 		return res
 	}
+	if d != nil {
+		if _, _, err := files.ConfinedPath(root, abs); err != nil {
+			res.keep, res.err = true, err
+			return res
+		}
+	}
 	switch {
 	case d != nil && !d.Editable():
 		res.keep, res.readonly = true, true
@@ -335,13 +352,32 @@ func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) dis
 		res.keep, res.err = true, link
 		return done()
 	}
+	realAbs, _, err := files.ConfinedPath(root, abs)
+	if err != nil {
+		res.keep, res.err = true, err
+		return done()
+	}
 	if !fi.Mode().IsRegular() || fi.Size() > maxSize {
 		res.stale = len(ms)
 		return done()
 	}
-	raw, err := os.ReadFile(abs)
+	fp, _, err := files.OpenRegular(realAbs)
+	if err != nil {
+		if errors.Is(err, files.ErrNotRegular) {
+			res.stale = len(ms)
+			return done()
+		}
+		res.keep, res.err = true, err
+		return done()
+	}
+	raw, err := io.ReadAll(io.LimitReader(fp, maxSize+1))
+	_ = fp.Close()
 	if err != nil {
 		res.keep, res.err = true, err
+		return done()
+	}
+	if int64(len(raw)) > maxSize {
+		res.stale = len(ms)
 		return done()
 	}
 	// 和打开时一样认编码（老编码编回去比对过）：在解出来的文字上换，按原来的编码写回（BOM 补回）；写不回的编码不动
@@ -367,7 +403,7 @@ func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) dis
 			res.keep, res.err = true, errors.New(i18n.Tf("编不回 %s", enc.Label()))
 			return done()
 		}
-		if err := files.WriteAtomicNoSync(abs, b, fi.Mode().Perm()); err != nil {
+		if err := files.WriteAtomicNoSync(realAbs, b, fi.Mode().Perm()); err != nil {
 			res.keep, res.err = true, err
 			return done()
 		}

@@ -17,28 +17,13 @@ import (
 // 每行是 Git 栏列表里能选中的一行：单击或 ↑↓ 停上去在右栏看它的分支历史，双击或回车在工作区中打开，
 // 右键是锁定 / 移除 / 清理之类。
 
-// worktreesHeaderGitActs 是 worktreesHeader 要Git 面板模块做的事（app.GitMod 满足它）。
-type worktreesHeaderGitActs interface {
-	HoverGitRow(i int)
-	ToggleWorktrees(r *app.Repo)
-	WtGroupTop(r *app.Repo) (app.WtState, bool)
-	WtShown(r *app.Repo) bool
-}
-
-// worktreesHeaderWtActs 是 worktreesHeader 要工作树模块做的事（app.WtMod 满足它）。
-type worktreesHeaderWtActs interface {
-	NewWorktree(r *app.Repo)
-	PruneWorktrees(r *app.Repo)
-	RefreshWorktrees(r *app.Repo)
-}
-
 // worktreesHeader 是工作树组头（高 26）：箭头、"工作树"、个数，和已暂存 / 改动两组一样；收起时右边放组里
 // 最需要你的那一档的符号（等你 / 运行中 / 可合并，没有就不放），右边是新建和更多。
-func worktreesHeader(ws *wsView, actGit worktreesHeaderGitActs, actWt worktreesHeaderWtActs, row wui.ListRow, cr app.ChangeRow) {
+func worktreesHeader(actGit app.GitMod, actWt app.WtMod, row wui.ListRow, cr app.ChangeRow) {
 	c := row.Context
 	r := cr.Repo
 	open := actGit.WtShown(r)
-	foldHeader(ws, actGit.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), open, func() { actGit.ToggleWorktrees(r) }, func() {}, func(bool) {
+	foldHeader(actGit.HoverGitRow, row, 26, cr.Title, false, strconv.Itoa(cr.Count), open, func() { actGit.ToggleWorktrees(r) }, func() {}, func(bool) {
 		if top, ok := actGit.WtGroupTop(r); ok && !open {
 			wui.Box(c.Key("top")).Size(16, 16).AlignItems(wui.Center).Justify(wui.Center).Shrink(0).Children(func() {
 				wtMark(c, top)
@@ -54,10 +39,10 @@ func worktreesHeader(ws *wsView, actGit worktreesHeaderGitActs, actWt worktreesH
 		more.Children(func() {
 			wui.Icon(c, iconMore).FontSize(iconRow).TextColor(fg)
 		})
-		menuButton(ws, c, more, menuOwner{"worktrees", r.Root}, func(m menu) {
+		menuButton(more, func(m menu) {
 			worktreesMenu(actWt.PruneWorktrees, actWt.RefreshWorktrees, actGit.ToggleWorktrees, m, r)
 		})
-	}, nil, nil)
+	})
 }
 
 // worktreesMenu 是工作树块头"更多"的菜单。
@@ -95,7 +80,7 @@ func worktreeRow(win *app.Window, wsp *app.Workspace, actGit app.GitMod, actHist
 	st := app.WtStateOf(ag.State, w, info)
 	el := wui.Row(c).Height(28).Padding(0, 6, 0, 26).Gap(6).AlignItems(wui.Center).Radius(6).
 		Tooltip(wtTip(w, st))
-	ctxMenuRow(wsOf(win, wsp), c, row, el, menuOwner{"worktree", r.Root + "\x00" + w.Path}, func(m menu) { worktreeMenu(win.Proc, win.Hooks(), actWt, actTerm, actHist, m, r, w) })
+	ctxMenu(el, func(m menu) { worktreeMenu(win.Proc, win.Hooks(), actWt, actTerm, actHist, m, r, w) })
 	hover := el.Hovered()
 	if hover {
 		actGit.HoverGitRow(row.Index)
@@ -206,28 +191,8 @@ func wtActions(goToPane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), re
 	return any
 }
 
-// worktreeMenuWtActs 是 worktreeMenu 要工作树模块做的事（app.WtMod 满足它）。
-type worktreeMenuWtActs interface {
-	LockWorktree(r *app.Repo, w app.Worktree)
-	OpenWorktree(w app.Worktree)
-	PruneWorktrees(r *app.Repo)
-	RemoveWorktree(r *app.Repo, w app.Worktree)
-	UnlockWorktree(r *app.Repo, w app.Worktree)
-	WtRepo(w app.Worktree) *app.Repo
-}
-
-// worktreeMenuTermActs 是 worktreeMenu 要终端模块做的事（app.TermMod 满足它）。
-type worktreeMenuTermActs interface {
-	NewTerminal(r *app.Repo, dir string)
-}
-
-// worktreeMenuHistActs 是 worktreeMenu 要历史模块做的事（app.HistMod 满足它）。
-type worktreeMenuHistActs interface {
-	ShowWorktreeHistory(r *app.Repo, w app.Worktree)
-}
-
 // worktreeMenu 是一个工作树的右键菜单；主工作树只有打开、终端、访达、复制路径。
-func worktreeMenu(proc *app.Process, host *app.Host, actWt worktreeMenuWtActs, actTerm worktreeMenuTermActs, actHist worktreeMenuHistActs, m menu, r *app.Repo, w app.Worktree) {
+func worktreeMenu(proc *app.Process, host *app.Host, actWt app.WtMod, actTerm app.TermMod, actHist app.HistMod, m menu, r *app.Repo, w app.Worktree) {
 	open := i18n.T("在工作区中打开")
 	if actWt.WtRepo(w) != nil {
 		open = i18n.T("跳到区块")
@@ -325,13 +290,8 @@ func linkedTag(c *wui.Context, r *app.Repo, onAccent bool) {
 	pill(c, i18n.T("工作树"), c.Theme().TextMuted, onAccent).Tooltip(tip).Label(i18n.T("链接的工作树"))
 }
 
-// worktreeDialogAppActs 是 worktreeDialog（连同它传下去的函数）用到的 App 方法。
-type worktreeDialogAppActs interface {
-	RepoFor(root string) *app.Repo
-}
-
 // worktreeDialog 是新建 / 锁定 / 移除工作树的对话框（app.WtDialog，dialogFrame 420 宽）。
-func worktreeDialog(wsp *app.Workspace, actApp worktreeDialogAppActs, actWin app.WinMod, actWt app.WtMod, c *wui.Context, d *app.WorktreeDialog) {
+func worktreeDialog(wsp *app.Workspace, actApp repoForActs, actWin app.WinMod, actWt app.WtMod, c *wui.Context, d *app.WorktreeDialog) {
 	r := d.Repo
 	if r == nil || actApp.RepoFor(r.Root) != r || actWt.WtGone(d) { // 仓库关了、要锁 / 移除的工作树已经没了
 		actWin.Dismiss(d)
@@ -358,25 +318,9 @@ func worktreeDialog(wsp *app.Workspace, actApp worktreeDialogAppActs, actWin app
 	}
 }
 
-// newWorktreeDlgWtActs 是 newWorktreeDlg 要工作树模块做的事（app.WtMod 满足它）。
-type newWorktreeDlgWtActs interface {
-	CreateWorktree()
-	WtCanCreate() bool
-	WtDirEdited()
-	WtDirExists() bool
-	WtDirFollow()
-	WtSetBase(base string)
-	WtSetNewBranch(on bool)
-}
-
-// newWorktreeDlgWinActs 是 newWorktreeDlg 要窗口模块做的事（app.WinMod 满足它）。
-type newWorktreeDlgWinActs interface {
-	Dismiss(d app.Dialog)
-}
-
 // newWorktreeDlg 是"新建工作树"：新分支（名字、起点）或已有的本地分支，目录（默认跟着分支名），建好后打开的勾。
 // 名字、目录框里 ⏎ 是新建（以前只能点按钮）。
-func newWorktreeDlg(actWt newWorktreeDlgWtActs, actWin newWorktreeDlgWinActs, c *wui.Context, d *app.WorktreeDialog, r *app.Repo) (dialogOpts, func(), func()) {
+func newWorktreeDlg(actWt app.WtMod, actWin app.WinMod, c *wui.Context, d *app.WorktreeDialog, r *app.Repo) (dialogOpts, func(), func()) {
 	t := c.Theme()
 	o := dialogOpts{Title: i18n.T("新建工作树"), Note: i18n.Tf("给 %s 再检出一份，在另一个目录里同时改另一个分支", r.Name), Hint: i18n.T("新建")}
 	submitted := func(in wui.Element) {

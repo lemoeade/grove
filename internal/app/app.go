@@ -49,23 +49,6 @@ type ConfirmReq struct {
 	Fn                     func()
 }
 
-// BranchDialog 是"新建分支"对话框的状态。
-// BranchDlg 是开着的新建分支对话框，没开为 nil。
-func (a *App) BranchDlg() *BranchDialog { return Top[*BranchDialog](a) }
-
-// BranchDialog 是新建分支对话框填的东西。
-type BranchDialog struct {
-	Name string
-	From string // 新分支的起点（空 = 当前 HEAD；历史里"从这里新建分支"会填短哈希）
-	Repo *Repo  // 建在哪个仓库（历史里从某个提交新建时是那个提交的仓库）；nil = 当前仓库
-}
-
-// OpenNewBranch 开"新建分支"对话框：建在 r 里（nil = 当前仓库），从 from 起（空 = 那个仓库的 HEAD）。
-// 菜单栏、各仓库的分支 / Git 菜单、历史里"从这里新建分支"都走这里，哪个仓库的菜单就建在哪个仓库。
-func (a *App) OpenNewBranch(r *Repo, from string) {
-	a.Win().ShowDialog(&BranchDialog{From: from, Repo: r})
-}
-
 // 底栏的标签。
 const (
 	BottomTerminal = iota
@@ -197,6 +180,7 @@ type wsLife struct {
 	watching    bool      // StartWatching 之后、Close 之前：新加的仓库也开监听
 	lastRefresh time.Time // 上一次切回窗口时重读没监听的仓库（RefreshOnFocus）
 	ready       *readyLog // 启动计时还在等的几步（ready.go），打过就是 nil
+	menuHash    uint64    // 上次重建菜单栏时的 FNV-1a 签名（menu.go）
 }
 
 // New 读取自己的 state.json 和工作区（.code-workspace 或目录，见 workspaceRoots），建好仓库列表；
@@ -339,6 +323,7 @@ func (a *App) Close() {
 		d.Gen.Cancel()      // 读回来不再往关掉的窗口里放（换工作区以前单独作废，关窗口漏了）
 		a.Ed().dropHunks(d) // 改动块的缓存是进程共用的：不留这个窗口的标签
 	}
+	a.Ed().stopAutoSave()
 	a.LSP().lspDetach()
 	a.Term().stopAgents()
 	a.Repos().stopWatching()
@@ -446,14 +431,18 @@ func (ws *Workspace) Current() *Repo {
 	return ws.Repos[ws.Selected]
 }
 
-// repoOfPath 是磁盘路径 abs 所在的仓库和它在仓库里的路径。
+// repoOfPath 是磁盘路径 abs 所在的仓库和它在仓库里的路径（嵌套仓库 / 子模块取最深匹配的那个）。
 func (ws *Workspace) repoOfPath(abs string) (*Repo, string) {
+	var best *Repo
+	var bestRel string
 	for _, r := range ws.Repos {
-		if rel, err := filepath.Rel(r.Root, abs); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
-			return r, filepath.ToSlash(rel)
+		if rel, err := filepath.Rel(r.Root, abs); err == nil && rel != "." && !isUp(rel) {
+			if best == nil || len(r.Root) > len(best.Root) {
+				best, bestRel = r, filepath.ToSlash(rel)
+			}
 		}
 	}
-	return nil, ""
+	return best, bestRel
 }
 
 // RepoFor 是根目录为 root 的仓库，没有为 nil。

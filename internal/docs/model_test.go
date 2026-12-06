@@ -4,6 +4,7 @@ import (
 	"math/rand/v2"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -113,5 +114,169 @@ func TestModelDiagnostics(t *testing.T) {
 	d.SetDiagnostics(d.Buf.Snapshot(), nil)
 	if len(d.Diagnostics()) != 0 {
 		t.Error("清空")
+	}
+}
+
+// splitChunkRev 故意把字符串切成极小且不等长的块，用来压测 diffChunkRevs 在跨块与 UTF-8 字符中间边界上的正确性。
+type splitChunkRev struct {
+	s    string
+	step int
+}
+
+func (r splitChunkRev) Len() int                    { return len(r.s) }
+func (r splitChunkRev) Slice(start, end int) string { return r.s[start:end] }
+func (r splitChunkRev) Chunks(start, end int, fn func(string) bool) {
+	start = max(0, min(start, len(r.s)))
+	end = max(start, min(end, len(r.s)))
+	step := max(1, r.step)
+	for p := start; p < end; {
+		e := min(p+step, end)
+		if !fn(r.s[p:e]) {
+			return
+		}
+		p = e
+	}
+}
+
+// sliceOnlyRev 只实现 Revision（不实现 Chunks），用来测试 diffRevsSlice 兜底路径。
+type sliceOnlyRev string
+
+func (s sliceOnlyRev) Len() int                    { return len(s) }
+func (s sliceOnlyRev) Slice(start, end int) string { return string(s)[start:end] }
+
+// TestDiffRevsUTF8AndBoundaries 压测多字节 UTF-8、块边界、跨叶绳子与三条 diffRevs 路径完全一致，并确认 diffSnapRevs 零分配。
+func TestDiffRevsUTF8AndBoundaries(t *testing.T) {
+	cases := []struct {
+		name     string
+		old, now string
+	}{
+		{"空对空", "", ""},
+		{"空对非空", "", "中文😀"},
+		{"非空对空", "中文😀", ""},
+		{"完全相同", "hello 中😀文 world", "hello 中😀文 world"},
+		{"同首字节三字节字", "a中b", "a人b"},
+		{"同尾字节两字节字", "aéx", "a©x"},
+		{"首尾字节全同三字节字", "a一b", "a什b"},
+		{"前三字节全同四字节表情", "x😀y", "x😁y"},
+		{"前插多字节", "中文", "前面中文"},
+		{"后插多字节", "中文", "中文后面"},
+		{"中间删多字节", "a中😀b", "ab"},
+		{"跨64KB边界同首字节", strings.Repeat("a", 64<<10-1) + "中" + strings.Repeat("b", 64<<10-1),
+			strings.Repeat("a", 64<<10-1) + "人" + strings.Repeat("b", 64<<10-1)},
+		{"跨64KB边界四字节表情", strings.Repeat("x", 64<<10-2) + "😀" + strings.Repeat("y", 64<<10+17),
+			strings.Repeat("x", 64<<10-2) + "😁" + strings.Repeat("y", 64<<10+17)},
+	}
+	checkUTF8Bounds := func(t *testing.T, name, old, now string, r rebase) {
+		t.Helper()
+		if r.pre < 0 || r.pre > len(old) || r.pre > len(now) {
+			t.Fatalf("%s: pre 越界 %+v", name, r)
+		}
+		if r.oldEnd < r.pre || r.oldEnd > len(old) || r.newEnd < r.pre || r.newEnd > len(now) {
+			t.Fatalf("%s: end 越界 %+v", name, r)
+		}
+		if old[:r.pre] != now[:r.pre] {
+			t.Fatalf("%s: 前缀不相等 %+v", name, r)
+		}
+		if old[r.oldEnd:] != now[r.newEnd:] {
+			t.Fatalf("%s: 后缀不相等 %+v", name, r)
+		}
+		if r.pre < len(old) && !utf8.RuneStart(old[r.pre]) {
+			t.Fatalf("%s: pre 劈在 old 字符中间 %+v", name, r)
+		}
+		if r.pre < len(now) && !utf8.RuneStart(now[r.pre]) {
+			t.Fatalf("%s: pre 劈在 now 字符中间 %+v", name, r)
+		}
+		if r.oldEnd < len(old) && !utf8.RuneStart(old[r.oldEnd]) {
+			t.Fatalf("%s: oldEnd 劈在 old 字符中间 %+v", name, r)
+		}
+		if r.newEnd < len(now) && !utf8.RuneStart(now[r.newEnd]) {
+			t.Fatalf("%s: newEnd 劈在 now 字符中间 %+v", name, r)
+		}
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := diffRevs(sliceOnlyRev(tc.old), sliceOnlyRev(tc.now))
+			checkUTF8Bounds(t, tc.name+"/slice", tc.old, tc.now, want)
+
+			// Snapshot vs Snapshot
+			bo, bn := text.NewBuffer(tc.old), text.NewBuffer(tc.now)
+			if got := diffRevs(bo.Snapshot(), bn.Snapshot()); got != want {
+				t.Fatalf("Snapshot = %+v, want %+v", got, want)
+			}
+			// StringRev vs Snapshot
+			if got := diffRevs(StringRev(tc.old), bn.Snapshot()); got != want {
+				t.Fatalf("StringRev->Snapshot = %+v, want %+v", got, want)
+			}
+			// 极端小块（1、2、3、7 字节）把多字节 UTF-8 从中间劈开
+			if len(tc.old) < 4096 {
+				for _, steps := range [][2]int{{1, 1}, {1, 2}, {2, 3}, {3, 5}} {
+					got := diffRevs(splitChunkRev{tc.old, steps[0]}, splitChunkRev{tc.now, steps[1]})
+					if got != want {
+						t.Fatalf("splitChunkRev(%v) = %+v, want %+v", steps, got, want)
+					}
+				}
+			}
+		})
+	}
+
+	// 随机含多字节 UTF-8 的编辑，验证多叶绳子 + MoveDiagnostics
+	r := rand.New(rand.NewPCG(19, 23))
+	pieces := []string{"a", "中", "人", "一", "什", "é", "©", "😀", "😁", "\n"}
+	for iter := range 200 {
+		var sb strings.Builder
+		for range 1 + r.IntN(80) {
+			sb.WriteString(pieces[r.IntN(len(pieces))])
+		}
+		oldStr := sb.String()
+		buf := text.NewBuffer(oldStr)
+		// 拆出若干绳块
+		oldSnap := buf.Snapshot()
+		// 在合法字符边界做 1-3 次随机编辑
+		for range 1 + r.IntN(3) {
+			s := buf.String()
+			var offs []int
+			for i := range s {
+				offs = append(offs, i)
+			}
+			offs = append(offs, len(s))
+			a := offs[r.IntN(len(offs))]
+			b := offs[r.IntN(len(offs))]
+			if a > b {
+				a, b = b, a
+			}
+			buf.Edit(text.Edit{Start: a, End: b, Text: pieces[r.IntN(len(pieces))]})
+		}
+		nowSnap := buf.Snapshot()
+		nowStr := nowSnap.String()
+		got := diffRevs(oldSnap, nowSnap)
+		want := diffRevs(sliceOnlyRev(oldStr), sliceOnlyRev(nowStr))
+		if got != want {
+			t.Fatalf("#%d: diffRevs(snap) = %+v, want %+v", iter, got, want)
+		}
+		checkUTF8Bounds(t, "rand", oldStr, nowStr, got)
+		if got2 := diffRevs(splitChunkRev{oldStr, 2}, splitChunkRev{nowStr, 3}); got2 != want {
+			t.Fatalf("#%d: splitChunkRev = %+v, want %+v", iter, got2, want)
+		}
+		ds := MoveDiagnostics(buf, oldSnap, []text.Diagnostic{{Start: 0, End: len(oldStr), Message: "m"}})
+		for _, g := range ds {
+			if g.Start < 0 || g.End > len(nowStr) || g.Start > g.End {
+				t.Fatalf("#%d: MoveDiagnostics 越界 %+v", iter, g)
+			}
+		}
+	}
+
+	// 验证 diffSnapRevs 在大快照上零分配
+	big := strings.Repeat("func foo(x int) int { return x + 1 }\n", 5000)
+	buf := text.NewBuffer(big)
+	oldSnap := buf.Snapshot()
+	mid := len(big) / 2
+	buf.Edit(text.Edit{Start: mid, End: mid + 1, Text: "Z"})
+	nowSnap := buf.Snapshot()
+	if got := diffSnapRevs(oldSnap, nowSnap); got.pre != mid || got.oldEnd != mid+1 || got.newEnd != mid+1 {
+		t.Fatalf("大快照 diffSnapRevs = %+v", got)
+	}
+	if allocs := testing.AllocsPerRun(10, func() { _ = diffSnapRevs(oldSnap, nowSnap) }); allocs != 0 {
+		t.Errorf("diffSnapRevs 分配了 %.1f 次，期望 0 次", allocs)
 	}
 }

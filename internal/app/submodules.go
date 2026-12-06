@@ -4,7 +4,9 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
 
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -24,8 +26,23 @@ func subStates(subs []git.Submodule) map[string]byte {
 	return m
 }
 
-// subDir 是子模块在磁盘上的目录。
-func subDir(r *Repo, p string) string { return filepath.Join(r.Root, filepath.FromSlash(p)) }
+// subDir 校验并返回子模块 p 在仓库 r 内的规范磁盘目录路径；路径为空、绝对路径、等于仓库根、经过 .git 或越界时返回 "", false。
+func subDir(r *Repo, p string) (string, bool) {
+	if r == nil || r.Root == "" || p == "" {
+		return "", false
+	}
+	if filepath.IsAbs(p) || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "\\") || files.HasDotGit(p) {
+		return "", false
+	}
+	real, rel, err := files.ConfinedPath(r.Root, filepath.FromSlash(p))
+	if err != nil || rel == "" {
+		return "", false
+	}
+	return real, true
+}
+
+// SubmoduleDir 校验并返回子模块 p 在仓库 r 内的规范磁盘目录路径（供界面等调用方使用，避免直接 filepath.Join）。
+func (om OpsMod) SubmoduleDir(r *Repo, p string) (string, bool) { return subDir(r, p) }
 
 // OpenSubmodule 是文件树里子模块那一行的双击 / 回车：初始化了的问要不要添加为仓库，没初始化的问要不要初始化并更新。
 func (om OpsMod) OpenSubmodule(r *Repo, p string) {
@@ -38,7 +55,11 @@ func (om OpsMod) OpenSubmodule(r *Repo, p string) {
 
 // AddSubmoduleRepo 把子模块添加为工作区里的仓库（只改应用自己的仓库列表）；已经在列表里的直接跳过去。先问。
 func (om OpsMod) AddSubmoduleRepo(r *Repo, p string) {
-	dir := subDir(r, p)
+	dir, ok := subDir(r, p)
+	if !ok {
+		om.a.Fail(i18n.T("添加子模块失败"), files.ErrOutsideRoot)
+		return
+	}
 	// 加进来的仓库根是 git rev-parse 解开了符号链接的（/var → /private/var），按同一个目录比
 	if i := slices.IndexFunc(om.a.Ws.Repos, func(x *Repo) bool { return git.SamePath(x.Root, dir) }); i >= 0 {
 		om.a.JumpRepo(i)
@@ -60,15 +81,24 @@ func (om OpsMod) AddSubmoduleRepo(r *Repo, p string) {
 
 // SubmoduleWindow 在新窗口里打开子模块（目录当工作区）。
 func (om OpsMod) SubmoduleWindow(r *Repo, p string) {
+	dir, ok := subDir(r, p)
+	if !ok {
+		om.a.Ws.Toast = files.ErrOutsideRoot.Error()
+		return
+	}
 	if s, ok := r.Submodule(p); ok && !s.Inited() {
 		om.a.Ws.Toast = i18n.Tf("子模块 %s 还没初始化", p)
 		return
 	}
-	om.space().openNewWindow(subDir(r, p))
+	om.space().openNewWindow(dir)
 }
 
 // InitSubmodule 初始化并更新一个子模块（git submodule update --init -- p）：从它的地址克隆，检出父仓库记录的那次提交。先问。
 func (om OpsMod) InitSubmodule(r *Repo, p string) {
+	if _, ok := subDir(r, p); !ok {
+		om.a.Ws.Toast = files.ErrOutsideRoot.Error()
+		return
+	}
 	om.a.Ask(i18n.Tf("初始化并更新子模块 %s？", p),
 		i18n.T("会从 .gitmodules 里的地址克隆它（要联网，可能要一会儿），然后检出父仓库记录的那次提交。"), i18n.T("初始化并更新"), func() {
 			om.RunOp(r, i18n.Tf("初始化子模块 %s", p), "submodule", "update", "--init", "--", p)
@@ -77,6 +107,10 @@ func (om OpsMod) InitSubmodule(r *Repo, p string) {
 
 // UpdateSubmodule 把初始化过的子模块检出到父仓库记录的提交（git submodule update -- p）。先问。
 func (om OpsMod) UpdateSubmodule(r *Repo, p string) {
+	if _, ok := subDir(r, p); !ok {
+		om.a.Ws.Toast = files.ErrOutsideRoot.Error()
+		return
+	}
 	s, _ := r.Submodule(p)
 	om.a.Ask(i18n.Tf("把子模块 %s 更新到父仓库记录的提交？", p),
 		i18n.Tf("会在子模块里检出 %s。里面没提交的改动不会丢（挡着检出时 git 会停下），但子模块的 HEAD 会变成分离的。", git.Short(s.Head)),

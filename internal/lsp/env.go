@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -18,14 +17,24 @@ import (
 // 所以跑一次登录 shell 取它的环境（标记之后的 env -0），缓存起来；语言服务器按这份环境的 PATH 找到绝对路径后直接 exec，
 // 不经过 shell（rc 往 stdout 打的字会破坏分帧，每次重启也省下 shell 的启动时间）。
 
-// envMarker 打在 env -0 前面：rc 文件打出来的字都在它前面，只解析它后面的。
-const envMarker = "\x00GROVE\x00"
+// envMarker / envEndMarker 夹在 env -0 前后：rc 文件打出来的字都在 envMarker 前面，
+// EXIT trap 打出来的字都在 envEndMarker 后面，只解析中间这段。
+const (
+	envMarker    = "\x00GROVE\x00"
+	envEndMarker = "\x00ENDGROVE\x00"
+)
 
 // envScript 是交给登录 shell -lc 的命令；printf 的 \0 在 zsh、bash、fish 里都是 NUL。
-const envScript = `printf '\0GROVE\0'; env -0`
+const envScript = `printf '\0GROVE\0'; env -0; printf '\0ENDGROVE\0'`
 
-// EnvTTL 是登录环境缓存多久。
+// maxEnvBytes 是登录 shell 标准输出的上限，防止异常 rc 无限刷屏撑爆内存。
+const maxEnvBytes = 1 << 20
+
+// EnvTTL 是登录环境成功时的缓存时长。
 const EnvTTL = 10 * time.Minute
+
+// EnvErrorTTL 是登录 shell 临时失败（如超时）后的短退避缓存时长，避免把偶发超时负缓存 10 分钟。
+const EnvErrorTTL = 15 * time.Second
 
 // EnvTimeout 是跑一次登录 shell 最多等多久。
 const EnvTimeout = 10 * time.Second
@@ -33,21 +42,36 @@ const EnvTimeout = 10 * time.Second
 // Runner 跑 name args… 返回标准输出；测试用它代替真的登录 shell。
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// runShell 是默认的 Runner：标准输入接 /dev/null，自己一个进程组，超时或取消时连同它起的子进程一起杀掉。
-func runShell(ctx context.Context, name string, args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, EnvTimeout)
-	defer cancel()
-	c := exec.CommandContext(ctx, name, args...)
-	var out bytes.Buffer
-	c.Stdout = &out
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = time.Second
-	err := c.Run()
-	return out.Bytes(), err
+// cappedBuffer 最多保留 max 字节，超出后静默丢弃（不返回写错，避免给子进程触发 SIGPIPE）。
+type cappedBuffer struct {
+	buf bytes.Buffer
+	max int
 }
 
-// LoginEnv 取并缓存登录 shell 的环境。零值可用（Shell 空是 $SHELL，再没有是 /bin/zsh）；并发安全。
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	if rem := c.max - c.buf.Len(); rem > 0 {
+		c.buf.Write(p[:min(len(p), rem)])
+	}
+	return len(p), nil
+}
+
+// runShell 是默认的 Runner：标准输入接 /dev/null，独立会话（Setsid，无控制终端防 SIGTTIN 挂起），超时或取消时连同子进程组一起杀掉。
+func runShell(ctx context.Context, name string, args ...string) ([]byte, error) {
+	innerCtx, cancel := context.WithTimeout(ctx, EnvTimeout)
+	defer cancel()
+	c := exec.CommandContext(innerCtx, name, args...)
+	out := &cappedBuffer{max: maxEnvBytes}
+	c.Stdout = out
+	setEnvProcAttr(c)
+	c.WaitDelay = time.Second
+	err := c.Run()
+	if err != nil && innerCtx.Err() != nil {
+		err = innerCtx.Err()
+	}
+	return out.buf.Bytes(), err
+}
+
+// LoginEnv 取并缓存登录 shell 的环境。零值可用（Shell 空是 $SHELL，再没有依次回退 zsh / bash / sh）；并发安全。
 // 建好以后换 shell 用 SetShell，不要直接写 Shell。
 type LoginEnv struct {
 	Shell string
@@ -72,7 +96,12 @@ func (e *LoginEnv) shell() string {
 	if s := os.Getenv("SHELL"); s != "" {
 		return s
 	}
-	return "/bin/zsh"
+	for _, sh := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
+		if _, err := os.Stat(sh); err == nil {
+			return sh
+		}
+	}
+	return "/bin/sh"
 }
 
 // Get 返回登录环境（"K=V" 列表）。缓存没过期时直接返回；过期了重新跑一次 shell（同时只跑一个，别的调用等它，
@@ -88,10 +117,17 @@ func (e *LoginEnv) Get(ctx context.Context) ([]string, error) {
 	}
 	e.mu.Lock()
 	for {
-		if e.ok && now().Sub(e.at) < ttl {
-			env, err := e.env, e.err
-			e.mu.Unlock()
-			return env, err
+		if e.ok {
+			cacheTTL := ttl
+			if e.err != nil {
+				// 失败结果（尤其超时）只做短退避缓存，不负缓存整个 EnvTTL（10 分钟）
+				cacheTTL = min(ttl, EnvErrorTTL)
+			}
+			if now().Sub(e.at) < cacheTTL {
+				env, err := e.env, e.err
+				e.mu.Unlock()
+				return env, err
+			}
 		}
 		if e.running == nil || e.runGen != e.gen { // 没在跑，或者在跑的是 Reset 之前起的：自己跑
 			break
@@ -167,16 +203,33 @@ func (e *LoginEnv) SetShell(sh string) {
 // ErrNoMarker 是登录 shell 的输出里没有标记（命令没跑到 env -0）。
 var ErrNoMarker = errors.New("lsp: 登录 shell 的输出里没有环境")
 
-// ParseEnv 解析 envScript 的输出：只看最后一个标记之后、用 NUL 分开的 "K=V"，不合格的项跳过。
+// validEnvKey 检查环境变量名是否合法：非空，且不含空白（含 \t）和控制字符。
+func validEnvKey(k []byte) bool {
+	if len(k) == 0 {
+		return false
+	}
+	for _, b := range k {
+		if b <= 0x20 || b == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// ParseEnv 解析 envScript 的输出：只看最后一个起始标记到结束标记（若有）之间、用 NUL 分开的 "K=V"，不合格的项跳过。
 func ParseEnv(out []byte) ([]string, error) {
 	i := bytes.LastIndex(out, []byte(envMarker))
 	if i < 0 {
 		return nil, ErrNoMarker
 	}
+	rest := out[i+len(envMarker):]
+	if j := bytes.Index(rest, []byte(envEndMarker)); j >= 0 {
+		rest = rest[:j]
+	}
 	var env []string
-	for _, kv := range bytes.Split(out[i+len(envMarker):], []byte{0}) {
+	for _, kv := range bytes.Split(rest, []byte{0}) {
 		k, _, ok := bytes.Cut(kv, []byte("="))
-		if !ok || len(k) == 0 || bytes.ContainsAny(k, "\n\r ") {
+		if !ok || !validEnvKey(k) {
 			continue
 		}
 		env = append(env, string(kv))

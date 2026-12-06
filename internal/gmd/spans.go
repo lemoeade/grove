@@ -44,12 +44,15 @@ type para struct {
 	// objects are its math drawn by the app, in order: a slice of each
 	// build's own, which the view's drawing keeps.
 	objects []mathObject
+	drawFn  func(pa *ui.Painter, at int, r ui.Rect)
 	runes   int
 	// refs 是它的行内代码（第几个 inline），resolved 是 CodeLink 当时让它们链到哪（"" 是没成链接）；
-	// codeLinks 是建的时候有没有 CodeLink。答案变了重建。
-	refs      []int
-	resolved  []string
-	codeLinks bool
+	// codeLinks 是建的时候有没有 CodeLink，linkVer 是建好或核对过时的 CodeLinkVer 版本号。答案变了重建。
+	refs       []int
+	resolved   []string
+	codeLinks  bool
+	hasLinkVer bool
+	linkVer    uint64
 	// width is the width of its text on one line, once measured; minWidth
 	// that of its widest piece that cannot wrap (a table's min-content).
 	width, minWidth float32
@@ -58,16 +61,16 @@ type para struct {
 
 // spanStyle is the style inlines set as the builder descends.
 type spanStyle struct {
-	weight              int
-	italic, strike      bool
-	underline           bool
-	code                bool
-	sub                 bool
-	mark                bool
-	color               Color
-	size                float32
-	font                string
-	inLink, pendingLink bool
+	weight         int
+	italic, strike bool
+	underline      bool
+	code           bool
+	sub            bool
+	mark           bool
+	color          Color
+	size           float32
+	font           string
+	inLink         bool
 }
 
 type spanBuilder struct {
@@ -77,7 +80,6 @@ type spanBuilder struct {
 	in    []parser.Inline
 	p     *para
 	cur   *piece
-	style spanStyle
 	// html is the stack of inline HTML tags open, as <b>.
 	html []string
 	// notes numbers footnotes by their definitions' order.
@@ -92,17 +94,13 @@ type spanBuilder struct {
 
 // build makes the paragraph of block i, of base style s.
 func (sb *spanBuilder) build(p *para, base spanStyle) {
+	clear(p.pieces)
 	*p = para{pieces: p.pieces[:0], marks: p.marks[:0], refs: p.refs[:0], resolved: p.resolved[:0], codeLinks: sb.codeLink != nil}
 	sb.p = p
 	sb.in = sb.d.Inlines(sb.block)
 	sb.html = sb.html[:0]
-	sb.style = base
 	sb.cur = nil
 	sb.inlines(0, len(sb.in), base)
-	// A paragraph's pieces keep their own slices: they outlive the build.
-	for i := range p.pieces {
-		p.pieces[i].spans = append([]ui.Span(nil), p.pieces[i].spans...)
-	}
 }
 
 func (sb *spanBuilder) piece(link int) *piece {
@@ -249,8 +247,10 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			cs.code = true
 			// The code's text is its source's bytes but for the spaces
 			// stripped at its ends and line endings as spaces.
-			a, z := codeStart(sb.d.Source(), n), n.End-(codeStart(sb.d.Source(), n)-n.Start)
-			if z-a == len(n.Text)+2 && sb.d.Source()[a] == ' ' {
+			src := sb.d.Source()
+			csStart := codeStart(src, n)
+			a, z := csStart, n.End-(csStart-n.Start)
+			if z-a == len(n.Text)+2 && src[a] == ' ' {
 				a++
 			}
 			dest := ""
@@ -290,7 +290,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 				continue
 			}
 			cs := s
-			cs.inLink, cs.pendingLink = true, n.Pending
+			cs.inLink = true
 			cs.color = Color{} // the link's
 			save := sb.linkIndex
 			sb.linkIndex = k
@@ -307,7 +307,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			}
 			sb.add("["+alt+"]", n.Start, n.End, false, cs, link)
 		case parser.HTML:
-			if !sb.inlineHTML(n.Text) {
+			if !sb.inlineHTML(n, s, link) {
 				sb.add(n.Text, n.Start, n.End, true, s, link)
 			}
 		case parser.Math:
@@ -385,7 +385,8 @@ func mathStart(src string, n *parser.Inline) int {
 // inlineHTML applies the inline HTML tags of formatting language models
 // write, <b>, <i>, <code>, <br> and the like, and reports whether tag was
 // one: others show as text.
-func (sb *spanBuilder) inlineHTML(tag string) bool {
+func (sb *spanBuilder) inlineHTML(n *parser.Inline, s spanStyle, link int) bool {
+	tag := n.Text
 	t := strings.ToLower(strings.Trim(tag, "<>/ \t\n"))
 	if i := strings.IndexAny(t, " \t\n"); i >= 0 {
 		t = t[:i]
@@ -393,7 +394,7 @@ func (sb *spanBuilder) inlineHTML(tag string) bool {
 	closing := strings.HasPrefix(tag, "</")
 	switch t {
 	case "br":
-		sb.add("\n", 0, 0, false, sb.style, -1)
+		sb.add("\n", n.Start, n.End, false, sb.htmlStyle(s), link)
 		return true
 	case "b", "strong", "i", "em", "u", "ins", "s", "del", "strike", "code", "kbd", "samp", "mark", "sub", "sup", "small":
 	default:

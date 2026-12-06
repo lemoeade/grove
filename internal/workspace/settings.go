@@ -178,31 +178,78 @@ func (p *TermProfile) Command() []string {
 	return append([]string{p.Shell}, p.Args...)
 }
 
+// validProfile 检查 p 去空白后的名字、shell 及参数是否合法（与 Profiles 一致），零分配。
+func validProfile(p *TermProfile) (name, shell string, ok bool) {
+	name, shell = strings.TrimSpace(p.Name), strings.TrimSpace(p.Shell)
+	if name == "" || len(name) > 100 || shell == "" || len(shell) > 1024 ||
+		strings.ContainsAny(name, "\x00\n") || strings.ContainsAny(shell, "\x00\n") {
+		return "", "", false
+	}
+	for _, a := range p.Args {
+		if len(a) > maxProfileArg || strings.Contains(a, "\x00") {
+			return "", "", false
+		}
+	}
+	return name, shell, true
+}
+
 // Profiles 是能用的终端配置：名字非空、不和前面的重、Shell 非空、每个参数不超过 maxProfileArg 字节，最多 MaxTermProfiles 个；
 // 环境里不是 K=V 的行不算。设置窗口里正在填的（名字、命令还空着）不在里面。只是挑，不改 TermProfiles：
 // 用不了的行还在表里，设置里看得到、能改（Clamp 也不拿它重写表）。
 func (s *Settings) Profiles() []TermProfile {
 	var out []TermProfile
 	seen := map[string]bool{}
-	for _, p := range s.TermProfiles {
-		p.Name, p.Shell = strings.TrimSpace(p.Name), strings.TrimSpace(p.Shell)
-		bad := p.Name == "" || len(p.Name) > 100 || seen[p.Name] || p.Shell == "" || len(p.Shell) > 1024 || strings.ContainsAny(p.Name+p.Shell, "\x00\n") ||
-			slices.ContainsFunc(p.Args, func(a string) bool { return len(a) > maxProfileArg || strings.Contains(a, "\x00") })
-		if bad {
+	for i := range s.TermProfiles {
+		p := s.TermProfiles[i]
+		name, shell, ok := validProfile(&p)
+		if !ok || seen[name] {
 			continue
 		}
+		p.Name, p.Shell = name, shell
 		p.Args = slices.Clone(p.Args)
 		p.Env = slices.DeleteFunc(slices.Clone(p.Env), func(kv string) bool {
 			k, _, ok := strings.Cut(kv, "=")
 			return !ok || k == "" || strings.ContainsAny(k, " \t") || strings.ContainsAny(kv, "\x00\n")
 		})
-		seen[p.Name] = true
+		seen[name] = true
 		out = append(out, p)
 		if len(out) == MaxTermProfiles {
 			break
 		}
 	}
 	return out
+}
+
+// ProfileSig 把所有可用终端配置的名字按顺序写入 w（每项后跟 ';'），与遍历 Profiles() 写名字一致，且零堆分配。
+func (s *Settings) ProfileSig(w *strings.Builder) {
+	if len(s.TermProfiles) == 0 {
+		return
+	}
+	var seen [MaxTermProfiles]string
+	n := 0
+	for i := range s.TermProfiles {
+		name, _, ok := validProfile(&s.TermProfiles[i])
+		if !ok {
+			continue
+		}
+		dup := false
+		for j := range n {
+			if seen[j] == name {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		seen[n] = name
+		n++
+		w.WriteString(name)
+		w.WriteByte(';')
+		if n == MaxTermProfiles {
+			break
+		}
+	}
 }
 
 // clampProfiles 是读 state.json、导入时终端配置表的整理：只去掉整行空着的（加了没填）和多出 MaxTermProfiles 的；
@@ -322,10 +369,10 @@ func (s *Settings) Clamp() {
 	if len(s.TermTheme) > 200 || strings.ContainsAny(s.TermTheme, "\x00\n") {
 		s.TermTheme = ""
 	}
-	if s.EditorSize != 0 && (s.EditorSize < 9 || s.EditorSize > 32) {
+	if badFloat(float64(s.EditorSize)) || (s.EditorSize != 0 && (s.EditorSize < 9 || s.EditorSize > 32)) {
 		s.EditorSize = 0
 	}
-	if s.TermSize != 0 && (s.TermSize < 9 || s.TermSize > 32) {
+	if badFloat(float64(s.TermSize)) || (s.TermSize != 0 && (s.TermSize < 9 || s.TermSize > 32)) {
 		s.TermSize = 0
 	}
 	if s.Scrollback < 0 || s.Scrollback > 1000 {

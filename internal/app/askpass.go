@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"log"
+	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lemoeade/grove/internal/askpass"
@@ -32,11 +34,11 @@ type askOwner struct {
 	canceled bool // 用户在凭据框里点了取消（主线程）
 }
 
-// server 是套接字，第一次用时起；起不来返回 nil。
+// server 是套接字，第一次用时起；起不来返回 nil（瞬时失败只记一次日志，不永久锁死，下次仍可重试）。
 func (asks *askRegistry) server() *askpass.Server {
 	asks.mu.Lock()
 	defer asks.mu.Unlock()
-	if asks.srv != nil || asks.failed {
+	if asks.srv != nil {
 		return asks.srv
 	}
 	exe, err := askpassExe()
@@ -44,9 +46,13 @@ func (asks *askRegistry) server() *askpass.Server {
 		asks.srv, err = askpass.Listen(os.TempDir(), exe, asks.handle)
 	}
 	if err != nil {
-		asks.failed = true
-		log.Printf("凭据提示的套接字：%v", err)
+		if !asks.failed {
+			asks.failed = true
+			log.Printf("凭据提示的套接字：%v", err)
+		}
+		return nil
 	}
+	asks.failed = false
 	return asks.srv
 }
 
@@ -72,11 +78,15 @@ func (asks *askRegistry) handle(req askpass.Request, reply func(askpass.Reply)) 
 		return
 	}
 	o.keep.Hold()
-	o.up(func() {
-		o.app.Ops().credAsk(o, req.Prompt, func(rep askpass.Reply) {
+	var once sync.Once
+	done := func(rep askpass.Reply) {
+		once.Do(func() {
 			reply(rep)
 			o.keep.Release()
 		})
+	}
+	o.up(func() {
+		o.app.Ops().credAsk(o, req.Prompt, done)
 	})
 }
 
@@ -103,7 +113,7 @@ func (om OpsMod) askDone(o *askOwner) {
 	asks.mu.Unlock()
 	om.win().dismissIf(func(d Dialog) bool {
 		if q, ok := d.(*CredReq); ok && q.owner == o {
-			q.reply(askpass.Reply{})
+			q.cancel()
 			return true
 		}
 		return false
@@ -136,6 +146,24 @@ type CredReq struct {
 	reply func(askpass.Reply)
 }
 
+// send 把回答回给 helper，并清空回调确保只回一次。
+func (q *CredReq) send(rep askpass.Reply) {
+	if fn := q.reply; fn != nil {
+		q.reply = nil
+		fn(rep)
+	}
+}
+
+// cancel 幂等地取消尚未回复的凭据提示：向 helper 回不 ok、关掉 Unix 套接字并放开 git.Keep 超时钟
+// （供 switchTo / Esc / dismissIf 在对话框撤掉时兜底清理）。
+func (q *CredReq) cancel() {
+	if q.reply == nil {
+		return
+	}
+	q.Pass, q.Answer = "", ""
+	q.send(askpass.Reply{})
+}
+
 // credKeep 是 HTTPS 用户名框里一起填的密码记多久：git 问完用户名紧接着问密码，记着就不再弹一次。只在内存里，用一次就忘。
 const credKeep = 2 * time.Minute
 
@@ -145,7 +173,25 @@ type credPass struct {
 	until time.Time
 }
 
-func credKey(host, user string) string { return host + "\x00" + user }
+// credScheme 从 git 的 "Username/Password for '<url>'" 原文里取出小写协议（如 "https" / "http"），
+// 防止为 https 缓存的密码被同一主机降级后的 http 自动重放。
+func credScheme(promptText string) string {
+	_, rest, ok := strings.Cut(promptText, "'")
+	if !ok {
+		return ""
+	}
+	raw, _, ok := strings.Cut(rest, "'")
+	if !ok {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Scheme)
+}
+
+func credKey(scheme, host, user string) string { return scheme + "\x00" + host + "\x00" + user }
 
 // credAsk 是一个提示到了（主线程）：记着密码的直接回，否则排进凭据框。
 func (om OpsMod) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
@@ -167,7 +213,7 @@ func (om OpsMod) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
 	}
 	om.a.Log(o.repo, i18n.T("凭据提示"), what, false)
 	if p.Kind == askpass.Password {
-		k := credKey(p.Host, p.User)
+		k := credKey(credScheme(p.Text), p.Host, p.User)
 		if c, ok := om.a.Ws.Net.creds[k]; ok {
 			delete(om.a.Ws.Net.creds, k)
 			if time.Now().Before(c.until) {
@@ -193,10 +239,17 @@ func (om OpsMod) AnswerCred(ok bool) {
 	if q == nil {
 		return
 	}
-	om.win().Dismiss(q)
+	fn := q.reply
+	q.reply = nil // 先接管回调，防止 Dismiss 触发 cancel() 抢先回不 ok 或清空 q.Pass
 	if !ok {
-		q.owner.canceled = true
-		q.reply(askpass.Reply{})
+		if q.owner != nil {
+			q.owner.canceled = true
+		}
+		q.Pass, q.Answer = "", ""
+		om.win().Dismiss(q)
+		if fn != nil {
+			fn(askpass.Reply{})
+		}
 		return
 	}
 	text := q.Pass
@@ -207,7 +260,7 @@ func (om OpsMod) AnswerCred(ok bool) {
 			if om.a.Ws.Net.creds == nil {
 				om.a.Ws.Net.creds = map[string]credPass{}
 			}
-			om.a.Ws.Net.creds[credKey(q.Host, text)] = credPass{q.Pass, time.Now().Add(credKeep)}
+			om.a.Ws.Net.creds[credKey(credScheme(q.Text), q.Host, text)] = credPass{q.Pass, time.Now().Add(credKeep)}
 		}
 	case askpass.HostKey:
 		text = "yes"
@@ -215,7 +268,10 @@ func (om OpsMod) AnswerCred(ok bool) {
 		text = q.Answer
 	}
 	q.Pass, q.Answer = "", ""
-	q.reply(askpass.Reply{OK: true, Text: text})
+	om.win().Dismiss(q)
+	if fn != nil {
+		fn(askpass.Reply{OK: true, Text: text})
+	}
 }
 
 // CredReady 是最前面的凭据框能不能点确定：用户名框要有用户名，HTTPS 密码 / 令牌框要有字；口令和认不出的可以空着回。

@@ -938,3 +938,57 @@ func TestSelectorNesting(t *testing.T) {
 		t.Errorf("读不出的规则该丢，后面的留着：%d 条", len(sheet.rules))
 	}
 }
+
+// NaN / Inf 在 font-weight、flex、ParseLength、表现属性（htmlLength / pixels）里全部拒绝，负轨道在 ParseTracks 里拒绝；
+// ParseDecls 允许引号里的花括号（content: "{}"）。
+func TestNaNInfNegativeTracksAndQuotedBraces(t *testing.T) {
+	// ParseLength 拦截 NaN / Inf 及单位换算溢出成 Inf
+	for _, bad := range []string{"NaN", "NaNpx", "Inf", "Infpx", "-Infpx", "3e38in", "3e38pc", "-3e38cm", "3e38pt"} {
+		if l, ok := ParseLength(bad); ok {
+			t.Errorf("ParseLength(%q) = %+v，应拒绝", bad, l)
+		}
+	}
+	// ParseTracks 拦截负值轨道及非法 fit-content
+	for _, bad := range []string{"-10px", "-1fr", "minmax(-10px, 1fr)", "minmax(10px, -1fr)", "fit-content(-50%)", "fit-content(1fr)", "fit-content(auto)"} {
+		if tr, ok := ParseTracks(bad); ok {
+			t.Errorf("ParseTracks(%q) = %+v，应拒绝", bad, tr)
+		}
+	}
+	// font-weight / flex 拦截 NaN / Inf / 负数
+	p := el("div", "")
+	p.attrs["style"] = "font-weight: 600"
+	for _, decl := range []string{"font-weight: NaN", "font-weight: Inf", "font-weight: -Inf"} {
+		k := el("span", "")
+		k.attrs["style"] = decl
+		p.kids = []*node{k}
+		k.parent = p
+		if got := styleOf(nil, k, "").Get("font-weight"); got != "600" {
+			t.Errorf("%q 应退回父元素字重 600，得到 %q", decl, got)
+		}
+	}
+	for _, decl := range []string{"flex: NaN", "flex: Inf", "flex: -1", "flex: 1 NaN", "flex: 1 -2 10px"} {
+		k := el("div", "")
+		k.attrs["style"] = decl
+		if st := styleOf(nil, k, ""); st.Has("flex-grow") {
+			t.Errorf("%q 不应展开出 flex-grow：%q", decl, st.Get("flex-grow"))
+		}
+	}
+	// Presentational：width="NaN" / "Inf%" / cellspacing="NaN" 拒绝
+	img := el("img", "")
+	img.attrs["width"] = "NaN"
+	img.attrs["height"] = "Inf%"
+	if ds := Presentational(img); len(ds) != 0 {
+		t.Errorf("img NaN/Inf 尺寸应忽略：%#v", ds)
+	}
+	tbl := el("table", "")
+	tbl.attrs["cellspacing"] = "NaN"
+	tbl.attrs["width"] = "+Inf"
+	if ds := Presentational(tbl); len(ds) != 0 {
+		t.Errorf("table NaN/Inf 属性应忽略：%#v", ds)
+	}
+	// ParseDecls：引号里的 {} 保留，引号外的 {} 仍拒绝
+	ds := ParseDecls(`content: "{}"; content: '}'; x: {y}; color: red`)
+	if len(ds) != 3 || ds[0].Value != `"{}"` || ds[1].Value != `'}'` || ds[2].Value != "red" {
+		t.Errorf("ParseDecls 引号内花括号处理错：%#v", ds)
+	}
+}

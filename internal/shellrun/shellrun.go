@@ -7,9 +7,9 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -41,6 +41,9 @@ func missing(stderr string) string {
 // MaxStderr 是 Run 最多留的 stderr 字节数，多出的丢掉，末尾记一行"…"。
 const MaxStderr = 1 << 20
 
+// killGrace 是 Run 超时或取消时发 SIGTERM 后等待进程组自行退出的宽限。
+const killGrace = 500 * time.Millisecond
+
 // Result 是 Run 跑一条外部命令的结果。
 type Result struct {
 	Stdout, Stderr    string // Stderr 去掉了头尾空白
@@ -62,9 +65,7 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 	c.Stdin = strings.NewReader(stdin)
 	stdout, stderr := &capped{max: maxOut}, &capped{max: MaxStderr}
 	c.Stdout, c.Stderr = stdout, stderr
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Cancel = func() error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) }
-	c.WaitDelay = time.Second
+	SetProcGroup(c, killGrace)
 	err := c.Run()
 	res := Result{Stdout: stdout.buf.String(), Stderr: strings.TrimSpace(stderr.buf.String()), Exit: -1, Truncated: stdout.over}
 	if stderr.over {
@@ -72,6 +73,9 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 	}
 	var exit *exec.ExitError
 	switch {
+	case err == nil:
+		// 命令已经成功退出（退出码 0）时优先返回成功，即使超时定时器在同一瞬间到期
+		res.Exit = 0
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		res.Timeout = true
 	case ctx.Err() != nil:
@@ -84,10 +88,8 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 				res.Missing, _, _ = strings.Cut(strings.TrimSpace(cmd), " ")
 			}
 		}
-	case err != nil:
-		res.Err = err
 	default:
-		res.Exit = 0
+		res.Err = err
 	}
 	return res
 }
@@ -109,13 +111,35 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-// Quote 把 s 写成 shell 的一个参数：只有字母、数字和 _@%+=:,./- 的原样，别的（空格、引号、$、中文……）
-// 整个用单引号包，里面的单引号先收掉引号、写一个反斜杠转义的单引号、再开引号。
+// Quote 把 s 写成 POSIX shell（sh / bash / zsh）的一个参数：只有字母、数字和 _@%+=:,./- 且不以 '='
+// （防 zsh EQUALS 展开 `=cmd`）或 '%'（防 fish 进程/作业展开 `%self` / `%1`）开头的原样，别的整个用单引号包，里面的单引号换成 '\” 。
 func Quote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0 {
+	if s != "" && s[0] != '=' && s[0] != '%' && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0 {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// QuoteFish 把 s 写成 fish shell 的一个参数：fish 单引号内反斜杠是转义符，必须把 \ 转成 \\、把 ' 转成 \'。
+func QuoteFish(s string) string {
+	if s != "" && s[0] != '=' && s[0] != '%' && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0 {
+		return s
+	}
+	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+	return "'" + r.Replace(s) + "'"
+}
+
+// QuoteFor 按 shell 类型（fish 与 POSIX sh / bash / zsh）安全引用 s。
+func QuoteFor(shell, s string) string {
+	if isFish(shell) {
+		return QuoteFish(s)
+	}
+	return Quote(s)
+}
+
+func isFish(shell string) bool {
+	base := strings.ToLower(filepath.Base(shell))
+	return strings.TrimSuffix(base, ".exe") == "fish"
 }
 
 func shellSafe(r rune) bool {

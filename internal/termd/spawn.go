@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 )
 
@@ -26,7 +25,7 @@ func Spawn(exe, sock, logPath string, env []string) error {
 	cmd := exec.Command(exe, "termd", sock, logPath)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = null, null, null
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	setDaemonProcAttr(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("%w：%v", ErrNoDaemon, err)
 	}

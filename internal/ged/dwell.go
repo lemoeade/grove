@@ -16,14 +16,21 @@ type dwell struct {
 }
 
 // track 记指针停在哪个字上（Style.Hover）：换了字重新计时，出了正文（行号、过了行尾、概览条）算走了。
+// 直接复用调用方传入的 g 与已缓存的 l.w 判断是否越过行尾，不再经过 CharBox → geomNow → Font.Metrics。
 func (dw *dwell) track(x, y float32, i int, inBar bool, g geom, s *Style) {
 	d := dw.d
-	on := d.plain && !inBar && i >= 0 && x >= g.paneX[1]+g.textX && !d.selecting
+	on := d.plain && !inBar && i >= 0 && x >= g.paneX[1]+g.textX && !d.selecting && len(d.lines[1]) > 0
 	var p pos
 	if on {
 		p = d.posAt(x, y, 1, g, s)
-		if r, ok := d.CharBox(p.line, len(d.lines[1][p.line])); !ok || x > r.X+g.cw/2 && !d.wrap.on {
-			on = false // 过了行尾
+		if p.line < 0 || p.line >= len(d.lines[1]) {
+			on = false
+		} else if !d.wrap.on {
+			l := d.cache.line(1, p.line, s)
+			endX := g.paneX[1] + g.textX - d.scrollX[1] + l.w
+			if x > endX+g.cw/2 {
+				on = false // 过了行尾
+			}
 		}
 	}
 	if !on {

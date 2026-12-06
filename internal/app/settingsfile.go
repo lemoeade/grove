@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -213,13 +215,42 @@ func (ps PrefsMod) ExportSettings(parent *mygo.Window) {
 			ps.a.Fail(i18n.T("没能导出设置"), err)
 		case path == "": // 取消了
 		default:
-			if err := os.WriteFile(path, data, 0o644); err != nil {
+			if err := files.WriteAtomic(path, data, 0o600); err != nil {
 				ps.a.Fail(i18n.T("没能导出设置"), err)
 				return
 			}
 			ps.a.Ws.Toast = i18n.Tf("已导出到 %s", files.Tilde(path))
 		}
 	})
+}
+
+// maxSettingsImportBytes 是导入设置文件的大小上限（4 MiB），防止非普通文件或超大文件耗尽内存。
+const maxSettingsImportBytes = 4 << 20
+
+// readSettingsImport 安全读取待导入的设置文件：要求是普通文件且不超过 maxSettingsImportBytes。
+func readSettingsImport(path string) ([]byte, error) {
+	f, _, err := files.OpenRegular(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxSettingsImportBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxSettingsImportBytes {
+		return nil, fmt.Errorf("settings file exceeds %d bytes", maxSettingsImportBytes)
+	}
+	return data, nil
+}
+
+// isCommandSetting 报告设置键 key 是否会执行外部命令或启动程序（导入确认里始终置顶展示并显式警告）。
+func isCommandSetting(key string) bool {
+	switch key {
+	case "shell", "termProfiles", "formatOnSave", "formatters", "lintOnSave", "linters", "languageServers":
+		return true
+	}
+	return false
 }
 
 // ImportSettings 是"导入设置…"：系统的打开面板挑一个 JSON（导出的文件；有 "settings" 键的取它，所以整份 state.json 也行，
@@ -237,7 +268,7 @@ func (ps PrefsMod) ImportSettings(parent *mygo.Window) {
 			Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}})
 		var data []byte
 		if err == nil && len(paths) > 0 {
-			data, err = os.ReadFile(paths[0])
+			data, err = readSettingsImport(paths[0])
 		}
 		return picked{paths, data}, err
 	}, func(p picked, err error) {
@@ -270,11 +301,24 @@ func (ps PrefsMod) importSettings(data []byte) {
 		}
 		return
 	}
-	msg := i18n.Tn("会改 %d 项：%s", len(changed), SettingNames(changed, 5))
+	var cmdKeys, otherKeys []string
+	for _, k := range changed {
+		if isCommandSetting(k) {
+			cmdKeys = append(cmdKeys, k)
+		} else {
+			otherKeys = append(otherKeys, k)
+		}
+	}
+	ordered := append(slices.Clone(cmdKeys), otherKeys...)
+	msg := i18n.Tn("会改 %d 项：%s", len(ordered), SettingNames(ordered, max(5, len(cmdKeys))))
 	if len(ignored) > 0 {
 		msg += i18n.Tn("；忽略了 %d 个不认识的键", len(ignored))
 	}
-	ps.a.AskDanger(i18n.T("导入设置？"), msg+i18n.T("。现在的设置整份换掉，不合并。"), i18n.T("导入"), func() {
+	msg += i18n.T("。现在的设置整份换掉，不合并。")
+	if len(cmdKeys) > 0 {
+		msg += "\n" + i18n.Tf("注意：包含会执行外部命令的设置（%s），请确认文件来源可信。", SettingNames(cmdKeys, len(cmdKeys)))
+	}
+	ps.a.AskDanger(i18n.T("导入设置？"), msg, i18n.T("导入"), func() {
 		ps.a.W.Shared.Settings = s
 		ps.SettingsChanged()
 		ps.a.Ws.Toast = i18n.Tn("已导入 %d 项设置", len(changed))

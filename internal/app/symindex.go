@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -10,14 +9,18 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
+	"unsafe"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/search"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是工作区符号（⌘T，面板的 "#"）：所有仓库里大纲认的文件的符号放进一个索引，按符号名模糊匹配。
@@ -34,17 +37,18 @@ const (
 	symFlush       = 100 * time.Millisecond
 )
 
-// symEntry 是索引里的一个符号：名字和小字是从文件内容里拷出来的（不拷的话整个文件的文字都留在内存里）。
+// symEntry 是索引里的一个符号：名字和小字是从文件内容里打包进每文件一块连续字符串的（不钉住整份文件，也少建堆对象）。
 type symEntry struct {
 	Name, Detail string
-	Kind         outline.Kind
 	Line         int32
+	Kind         uint8
 }
 
-// symFile 是索引里的一个文件：读的那一版和它的符号。
+// symFile 是索引里的一个文件：读的那一版、缓存的语言族和它的符号。
 type symFile struct {
 	r    *Repo
 	rel  string
+	lang string // 缓存 langFamily(rel)，避免按词补全每次敲键重算
 	key  olKey
 	syms []symEntry
 }
@@ -113,7 +117,7 @@ func (ix *symIndex) name(abs string, syms []symEntry) {
 	}
 	for _, s := range syms {
 		l := ix.byName[s.Name]
-		if !isDefKind(s.Kind) || len(l) > 0 && l[len(l)-1] == abs { // 一个文件里同名的只记一次（一个文件的是连着加的）
+		if !isDefKind(outline.Kind(s.Kind)) || len(l) > 0 && l[len(l)-1] == abs { // 一个文件里同名的只记一次（一个文件的是连着加的）
 			continue
 		}
 		ix.byName[s.Name] = append(l, abs)
@@ -222,18 +226,50 @@ func (lm LSPMod) refreshSymbols() {
 		if !FilesOf(r).Loaded {
 			continue
 		}
+		paths := FilesOf(r).Paths
 		old, seen := ix.paths[r]
 		dirty := ix.dirty[r]
-		if seen && dirty == nil && samePaths(old, FilesOf(r).Paths) {
+		same := seen && samePaths(old, paths)
+		if same && dirty == nil {
 			continue
 		}
-		want := map[string]bool{}
-		for _, rel := range FilesOf(r).Paths {
+		rootPrefix := ""
+		if filepath.Separator == '/' {
+			rootPrefix = strings.TrimRight(filepath.Clean(r.Root), "/") + "/"
+		}
+		if same && dirty != nil && !dirty.full {
+			// 文件列表没换且只有局部目录标脏：跳过全量 want 表和删除扫描，只入队脏目录下受支持的文件
+			for _, rel := range paths {
+				if !dirty.covers(rel) || !outline.Supported(rel) {
+					continue
+				}
+				abs := joinRepoRel(rootPrefix, r.Root, rel)
+				f := ix.files[abs]
+				if f == nil && ix.capped {
+					continue // 封顶了：新文件不加
+				}
+				j := symJob{r: r, rel: rel, abs: abs}
+				if f != nil {
+					j.old, j.known = f.key, true
+				}
+				jobs = append(jobs, j)
+			}
+			delete(ix.dirty, r)
+			continue
+		}
+		needSweep := len(ix.files) > 0
+		var want map[string]bool
+		if needSweep {
+			want = make(map[string]bool, len(paths))
+		}
+		for _, rel := range paths {
 			if !outline.Supported(rel) {
 				continue
 			}
-			abs := filepath.Join(r.Root, filepath.FromSlash(rel))
-			want[abs] = true
+			abs := joinRepoRel(rootPrefix, r.Root, rel)
+			if needSweep {
+				want[abs] = true
+			}
 			f := ix.files[abs]
 			switch {
 			case f == nil && ix.capped:
@@ -247,12 +283,14 @@ func (lm LSPMod) refreshSymbols() {
 			}
 			jobs = append(jobs, j)
 		}
-		for abs, f := range ix.files {
-			if f.r == r && !want[abs] {
-				ix.drop(abs)
+		if needSweep {
+			for abs, f := range ix.files {
+				if f.r == r && !want[abs] {
+					ix.drop(abs)
+				}
 			}
 		}
-		ix.paths[r] = FilesOf(r).Paths
+		ix.paths[r] = paths
 		delete(ix.dirty, r)
 	}
 	if len(jobs) == 0 {
@@ -272,6 +310,7 @@ func (lm LSPMod) refreshSymbols() {
 			wg.Add(1)
 			core.Spawn(func() { // 干活的，结果交给上面汇总，不回主线程
 				defer wg.Done()
+				var buf []byte
 				for !stop.Load() && ws.Alive() {
 					i := int(next.Add(1)) - 1
 					if i >= len(jobs) {
@@ -281,7 +320,11 @@ func (lm LSPMod) refreshSymbols() {
 						out <- symResult{symJob: jobs[i], same: true} // 封顶了：新文件不读
 						continue
 					}
-					out <- read(jobs[i])
+					if read != nil {
+						out <- read(jobs[i])
+					} else {
+						out <- readSymbolsBuf(jobs[i], &buf)
+					}
 				}
 			})
 		}
@@ -302,34 +345,139 @@ func (lm LSPMod) refreshSymbols() {
 	})
 }
 
+// joinRepoRel 拼接仓库根与仓库内规范相对路径，Unix 快路径跳过 filepath.Clean。
+func joinRepoRel(rootPrefix, root, rel string) string {
+	if rootPrefix != "" && rel != "" && rel[0] != '/' && rel[len(rel)-1] != '/' && !strings.Contains(rel, "..") && !strings.Contains(rel, "//") && !strings.Contains(rel, "/.") {
+		return rootPrefix + rel
+	}
+	return filepath.Join(root, filepath.FromSlash(rel))
+}
+
 // readSymbols 在后台读一个文件的符号：版本和索引里的一样就不读。
 func readSymbols(j symJob) symResult {
+	var buf []byte
+	return readSymbolsBuf(j, &buf)
+}
+
+// readSymbolsBuf 复用 worker 局部缓冲 buf 读盘、零拷贝解 UTF-8 并直接走 outline.Parse（跳过 outline.Build）。
+// 新文件（j.old 为零值）直接 ReadRegularInto 省去前置 os.Stat；已有文件先 statOutline 跳过未变文件的 open。
+func readSymbolsBuf(j symJob, buf *[]byte) symResult {
 	res := symResult{symJob: j}
-	key, ok := statOutline(j.abs)
-	if !ok {
+	if j.old != (olKey{}) {
+		key, ok := statOutline(j.abs)
+		if !ok {
+			res.gone = true
+			return res
+		}
+		res.key = key
+		if res.key == j.old {
+			res.same = true
+			return res
+		}
+	}
+	raw, size, mtimeNano, err := files.ReadRegularInto(j.abs, buf, outline.MaxBytes)
+	if err != nil {
 		res.gone = true
 		return res
 	}
-	res.key = key
+	res.key = olKey{abs: j.abs, size: size, mtime: mtimeNano}
 	if res.key == j.old {
 		res.same = true
 		return res
 	}
-	t := parseOutline(j.abs, j.rel)
-	if t == nil {
-		res.gone = true
-		return res
+	var text string
+	if len(raw) > 0 {
+		if !git.IsBinary(raw) && utf8.Valid(raw) {
+			b := raw
+			if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+				b = b[3:]
+			}
+			if len(b) > 0 {
+				text = unsafe.String(unsafe.SliceData(b), len(b))
+			}
+		} else {
+			dec := textenc.DecodeWith(raw, "", true, false)
+			if dec.Enc == textenc.Binary {
+				res.gone = true
+				return res
+			}
+			text = dec.Text
+		}
 	}
-	res.syms = symEntries(t.Flat)
+	res.syms = symEntriesFromSyms(outline.Parse(j.rel, text))
 	return res
 }
 
-// symEntries 把摊平的大纲拷成索引里的符号。
-func symEntries(flat []outline.Flat) []symEntry {
-	out := make([]symEntry, len(flat))
-	for i, f := range flat {
-		detail := search.Clip(f.Detail, maxSymDetail)
-		out[i] = symEntry{Name: strings.Clone(f.Name), Detail: strings.Clone(detail), Kind: f.Kind, Line: int32(f.Line)}
+// symEntriesFromSyms 直接摊平 outline.Parse 的符号树，把整份文件的 Name / Detail 打包进一块连续字符串，
+// 返回后不再引用原文件缓冲，同时将每文件的活堆对象从几十上百个压到个位数。
+func symEntriesFromSyms(syms []outline.Symbol) []symEntry {
+	var count, totalBytes int
+	var measure func([]outline.Symbol)
+	measure = func(ss []outline.Symbol) {
+		for i := range ss {
+			s := &ss[i]
+			if s.Line < 0 {
+				continue
+			}
+			count++
+			totalBytes += len(s.Name)
+			if len(s.Detail) <= maxSymDetail {
+				totalBytes += len(s.Detail)
+			} else {
+				totalBytes += maxSymDetail + len("…")
+			}
+			if len(s.Children) > 0 {
+				measure(s.Children)
+			}
+		}
+	}
+	measure(syms)
+	if count == 0 {
+		return nil
+	}
+	var b strings.Builder
+	b.Grow(totalBytes)
+	type span struct{ n0, n1, d0, d1 int32 }
+	out := make([]symEntry, 0, count)
+	var spansBuf [64]span
+	spans := spansBuf[:0]
+	if count > len(spansBuf) {
+		spans = make([]span, 0, count)
+	}
+	var fill func([]outline.Symbol)
+	fill = func(ss []outline.Symbol) {
+		for i := range ss {
+			s := &ss[i]
+			if s.Line < 0 {
+				continue
+			}
+			n0 := int32(b.Len())
+			b.WriteString(s.Name)
+			n1 := int32(b.Len())
+			d0 := n1
+			if len(s.Detail) <= maxSymDetail {
+				b.WriteString(s.Detail)
+			} else {
+				b.WriteString(s.Detail[:search.RuneFloor(s.Detail, maxSymDetail)])
+				b.WriteString("…")
+			}
+			d1 := int32(b.Len())
+			spans = append(spans, span{n0, n1, d0, d1})
+			out = append(out, symEntry{Kind: uint8(s.Kind), Line: int32(s.Line)})
+			if len(s.Children) > 0 {
+				fill(s.Children)
+			}
+		}
+	}
+	fill(syms)
+	packed := b.String()
+	for i, sp := range spans {
+		if sp.n1 > sp.n0 {
+			out[i].Name = packed[sp.n0:sp.n1]
+		}
+		if sp.d1 > sp.d0 {
+			out[i].Detail = packed[sp.d0:sp.d1]
+		}
 	}
 	return out
 }
@@ -360,10 +508,15 @@ func (lm LSPMod) mergeSymbols(rs []symResult, stop *atomic.Bool, last bool) {
 			ix.full.Store(true)
 			continue
 		}
+		lang := ""
 		if old != nil {
 			ix.unname(res.abs, old.syms)
+			lang = old.lang
 		}
-		ix.files[res.abs] = &symFile{r: res.r, rel: res.rel, key: res.key, syms: res.syms}
+		if lang == "" {
+			lang = langFamily(res.rel)
+		}
+		ix.files[res.abs] = &symFile{r: res.r, rel: res.rel, lang: lang, key: res.key, syms: res.syms}
 		ix.count += n
 		ix.name(res.abs, res.syms)
 	}
@@ -400,17 +553,41 @@ func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 		}
 		return items, progress(i18n.T("敲符号名在所有仓库里找；名字@符号 只找一个文件"))
 	}
-	// 只留最好的 maxSymbolItems 个（排好序）：几十万个符号匹配上大半时不用全排
-	var best []symHit
+	// 只留最好的 maxSymbolItems 个（最小堆，最差的在堆顶）：几十万个符号匹配上大半时不用全排也不必平移切片
+	best := make([]symHit, 0, maxSymbolItems)
 	total := 0
 	add := func(h symHit) {
 		total++
-		if len(best) == maxSymbolItems && h.cmp(best[len(best)-1]) >= 0 {
+		if len(best) < maxSymbolItems {
+			best = append(best, h)
+			for i := len(best) - 1; i > 0; {
+				p := (i - 1) / 2
+				if best[p].cmp(best[i]) >= 0 { // 堆顶放最差的（cmp 结果更大的）
+					break
+				}
+				best[p], best[i] = best[i], best[p]
+				i = p
+			}
 			return
 		}
-		i, _ := slices.BinarySearchFunc(best, h, symHit.cmp)
-		best = slices.Insert(best, i, h)
-		best = best[:min(len(best), maxSymbolItems)]
+		if h.cmp(best[0]) >= 0 {
+			return
+		}
+		best[0] = h
+		for i := 0; ; {
+			w, l := i, 2*i+1
+			if l < len(best) && best[l].cmp(best[w]) > 0 {
+				w = l
+			}
+			if rIdx := l + 1; rIdx < len(best) && best[rIdx].cmp(best[w]) > 0 {
+				w = rIdx
+			}
+			if w == i {
+				break
+			}
+			best[i], best[w] = best[w], best[i]
+			i = w
+		}
 	}
 	// 开着的文件用标签的大纲
 	open := map[string]bool{}
@@ -423,9 +600,13 @@ func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 			continue
 		}
 		open[d.Abs] = true
-		for _, f := range d.Outline().Flat {
+		tree := d.Outline()
+		if tree == nil {
+			continue
+		}
+		for _, f := range tree.Flat {
 			if sc, ok := pat.ScorePath(f.Name, 0); ok {
-				add(symHit{r: r, rel: rel, s: symEntry{Name: f.Name, Detail: f.Detail, Kind: f.Kind, Line: int32(f.Line)}, score: sc})
+				add(symHit{r: r, rel: rel, s: symEntry{Name: f.Name, Detail: f.Detail, Kind: uint8(f.Kind), Line: int32(f.Line)}, score: sc})
 			}
 		}
 	}
@@ -443,6 +624,7 @@ func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 			}
 		}
 	}
+	slices.SortFunc(best, symHit.cmp)
 	note := ""
 	switch {
 	case total == 0:
@@ -453,7 +635,7 @@ func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 	items := make([]PaletteItem, len(best))
 	for i, h := range best {
 		_, hits, _ := pat.MatchPath(h.s.Name, 0)
-		items[i] = PaletteItem{Kind: ItemSymbol, Text: h.s.Name, Hits: hits, Detail: h.s.Detail, Sym: h.s.Kind,
+		items[i] = PaletteItem{Kind: ItemSymbol, Text: h.s.Name, Hits: hits, Detail: h.s.Detail, Sym: outline.Kind(h.s.Kind),
 			Loc: h.r.Name + "/" + h.rel + ":" + strconv.Itoa(int(h.s.Line)+1), repo: h.r, path: h.rel, jump: docs.Jump{Line: int(h.s.Line)}, at: true}
 	}
 	return lm.lspWorkspaceMerge(q, items, progress(note)) // 语言服务器的接在后面（lspsym.go）
@@ -467,10 +649,24 @@ type symHit struct {
 	score int
 }
 
-// cmp 排先后：分高的、仓库/路径短的、名字短的靠前，再按仓库、路径、行号。
+// cmp 排先后：分高的、仓库/路径短的、名字短的靠前，再按仓库、路径、行号（短路比较，避免分数不等时比字符串）。
 func (x symHit) cmp(y symHit) int {
-	return cmp.Or(y.score-x.score, len(x.r.Name)+len(x.rel)-len(y.r.Name)-len(y.rel), len(x.s.Name)-len(y.s.Name),
-		strings.Compare(x.r.Name, y.r.Name), strings.Compare(x.rel, y.rel), int(x.s.Line-y.s.Line))
+	if d := y.score - x.score; d != 0 {
+		return d
+	}
+	if d := (len(x.r.Name) + len(x.rel)) - (len(y.r.Name) + len(y.rel)); d != 0 {
+		return d
+	}
+	if d := len(x.s.Name) - len(y.s.Name); d != 0 {
+		return d
+	}
+	if d := strings.Compare(x.r.Name, y.r.Name); d != 0 {
+		return d
+	}
+	if d := strings.Compare(x.rel, y.rel); d != 0 {
+		return d
+	}
+	return int(x.s.Line - y.s.Line)
 }
 
 // noteSymbol 把刚跳过去的工作区符号记到最近跳过的最前面（只在内存里）。

@@ -1,6 +1,8 @@
 package app
 
 import (
+	"math"
+
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -60,26 +62,10 @@ func (a *App) PanelSize(p Panel, def float32) *float32 {
 	default:
 		panic("app: PanelSize: 不认识的面板")
 	}
-	if *v == 0 {
+	if r := float64(*v); math.IsNaN(r) || math.IsInf(r, 0) || *v == 0 {
 		*v = def
 	}
 	return v
-}
-
-// Share 是编辑器组拆分的两半里 A 占的比例（拖缝绑着它）；不在 (0, 1) 里时先放回一半。
-func (n *EdNode) Share() *float32 {
-	if n.Ratio <= 0 || n.Ratio >= 1 {
-		n.Ratio = 0.5
-	}
-	return &n.Ratio
-}
-
-// Share 是终端分屏的两半里 A 占的比例，同 EdNode.Share。
-func (n *TermNode) Share() *float32 {
-	if n.Ratio <= 0 || n.Ratio >= 1 {
-		n.Ratio = 0.5
-	}
-	return &n.Ratio
 }
 
 // SettingsInput 是设置页改的那份设置：只交给 workspace 设置表的 Set、Settings 有名字的方法去改（改完调 SettingsChanged）。
@@ -102,9 +88,6 @@ type CloneInputs struct {
 
 // Inputs 是克隆框 d 的输入框和开关。
 func (d *CloneDialog) Inputs() CloneInputs { return CloneInputs{&d.URL, &d.Parent, &d.Name, &d.Sub} }
-
-// NameInput 是新建分支框里的分支名。
-func (b *BranchDialog) NameInput() *string { return &b.Name }
 
 // RefInputs 是分支 / 标签 / 远程框绑到控件上的几项。
 type RefInputs struct {

@@ -536,7 +536,7 @@ func TestFormattingEndToEnd(t *testing.T) {
 	f.SetSlow(lsp.MethodFormatting, 300*time.Millisecond)
 	ctx, cancel := context.WithTimeout(bg, 30*time.Millisecond)
 	defer cancel()
-	if _, err := s.Formatting(ctx, d, lsp.FormatOptions{}); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := s.Formatting(ctx, clean, lsp.FormatOptions{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err %v", err)
 	}
 	waitFor(t, "$/cancelRequest", 2*time.Second, func() bool { return len(f.Cancelled()) == 1 })

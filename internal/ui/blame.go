@@ -19,10 +19,7 @@ const (
 	blameWideTab = 760
 )
 
-type (
-	blameRowKey struct{ d *docs.Doc }
-	blameSegKey struct{ start int }
-)
+type blameSegKey struct{ start int }
 
 // blameStaleBar 在改了没保存时在编辑器上面提醒行号可能对不上（blame 由 blameColumn 要）。
 func blameStaleBar(c *wui.Context, d *docs.Doc) {
@@ -55,23 +52,9 @@ func edBlameGeom(d *docs.Doc) blameGeom {
 	return blameGeom{top: g.Viewport().LineTop, scroll: func() float32 { return g.ScrollY }}
 }
 
-// blameColumnHistActs 是 blameColumn 要历史模块做的事（app.HistMod 满足它）。
-type blameColumnHistActs interface {
-	BlameDiff(d *docs.Doc, c *git.BlameCommit)
-	BlamePrevious(d *docs.Doc, c *git.BlameCommit)
-	CopyBlameHash(c *git.BlameCommit)
-	EnsureBlame(d *docs.Doc)
-	ShowInHistory(r *app.Repo, hash string)
-}
-
-// blameColumnEdActs 是 blameColumn 要编辑器模块做的事（app.EdMod 满足它）。
-type blameColumnEdActs interface {
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
 // blameColumn 是装订线那一列。编辑器画的时候还会滚（光标跳出视图、拖选到边上、软换行量出行高），
 // 画到这一列时核对一下用的滚动和行高，变了就再建一帧，各段跟上。
-func blameColumn(ws *wsView, actHist blameColumnHistActs, actEd blameColumnEdActs, c *wui.Context, d *docs.Doc, w float32, geo blameGeom) {
+func blameColumn(actHist app.HistMod, actEd app.EdMod, c *wui.Context, d *docs.Doc, w float32, geo blameGeom) {
 	t := c.Theme()
 	actHist.EnsureBlame(d)
 	col := wui.Box(c).Absolute().Left(0).Top(0).Bottom(0).Width(w).Clip().
@@ -111,7 +94,7 @@ func blameColumn(ws *wsView, actHist blameColumnHistActs, actEd blameColumnEdAct
 	wide := w >= blameWide
 	col.Children(func() {
 		for _, v := range shown {
-			blameSeg(ws, actHist, actEd, c, d, v.s, v.top, v.bot-v.top, lh, w, wide, v.s.Start <= cur && cur < v.s.End, blameShade(v.s.Commit, oldest, newest))
+			blameSeg(actHist, actEd, c, d, v.s, v.top, v.bot-v.top, lh, w, wide, v.s.Start <= cur && cur < v.s.End, blameShade(v.s.Commit, oldest, newest))
 		}
 	})
 }
@@ -158,22 +141,9 @@ func blameShade(cm *git.BlameCommit, oldest, newest time.Time) float32 {
 	return 0.03 + 0.13*max(0, min(1, f))
 }
 
-// blameSegHistActs 是 blameSeg 要历史模块做的事（app.HistMod 满足它）。
-type blameSegHistActs interface {
-	BlameDiff(d *docs.Doc, c *git.BlameCommit)
-	BlamePrevious(d *docs.Doc, c *git.BlameCommit)
-	CopyBlameHash(c *git.BlameCommit)
-	ShowInHistory(r *app.Repo, hash string)
-}
-
-// blameSegEdActs 是 blameSeg 要编辑器模块做的事（app.EdMod 满足它）。
-type blameSegEdActs interface {
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
 // blameSeg 是装订线上的一段：第一行写短哈希、作者 · 多久前和摘要（窄的只写作者和时间），好几行的左边一道竖线连起来。
 // 悬停看完整的提交，单击在右栏历史里选中它，右键可以打开这次提交的 diff、上一版、复制哈希。
-func blameSeg(ws *wsView, actHist blameSegHistActs, actEd blameSegEdActs, c *wui.Context, d *docs.Doc, s git.BlameSeg, top, h, lh, w float32, wide, current bool, shade float32) {
+func blameSeg(actHist app.HistMod, actEd app.EdMod, c *wui.Context, d *docs.Doc, s git.BlameSeg, top, h, lh, w float32, wide, current bool, shade float32) {
 	t := c.Theme()
 	cm := s.Commit
 	if cm == nil {
@@ -198,7 +168,7 @@ func blameSeg(ws *wsView, actHist blameSegHistActs, actEd blameSegEdActs, c *wui
 		seg.Label("blame" + i18n.Colon() + cm.Short + " " + who + " " + cm.Summary).
 			Tooltip(cm.Hash + "\n" + cm.Author + " <" + cm.Email + ">\n" + cm.Time.Format("2006-01-02 15:04") + "\n" + cm.Summary).
 			Cursor(wui.CursorPointer)
-		ctxMenu(ws, c, seg, menuOwner{"blame", d.Where() + "\x00" + cm.Hash}, func(m menu) { blameMenu(actHist, actEd, m, d, cm) })
+		ctxMenu(seg, func(m menu) { blameMenu(actHist, actEd, m, d, cm) })
 	}
 	seg.Children(func() {
 		if h > lh*1.5 {
@@ -229,21 +199,8 @@ func blameSeg(ws *wsView, actHist blameSegHistActs, actEd blameSegEdActs, c *wui
 	}
 }
 
-// blameMenuHistActs 是 blameMenu 要历史模块做的事（app.HistMod 满足它）。
-type blameMenuHistActs interface {
-	BlameDiff(d *docs.Doc, c *git.BlameCommit)
-	BlamePrevious(d *docs.Doc, c *git.BlameCommit)
-	CopyBlameHash(c *git.BlameCommit)
-	ShowInHistory(r *app.Repo, hash string)
-}
-
-// blameMenuEdActs 是 blameMenu 要编辑器模块做的事（app.EdMod 满足它）。
-type blameMenuEdActs interface {
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
 // blameMenu 是 blame 一段的右键菜单。
-func blameMenu(actHist blameMenuHistActs, actEd blameMenuEdActs, m menu, d *docs.Doc, cm *git.BlameCommit) {
+func blameMenu(actHist app.HistMod, actEd app.EdMod, m menu, d *docs.Doc, cm *git.BlameCommit) {
 	if m.Item(i18n.T("在历史里显示")).Chosen() {
 		if r := actEd.RepoOf(d); r != nil {
 			actHist.ShowInHistory(r, cm.Hash)

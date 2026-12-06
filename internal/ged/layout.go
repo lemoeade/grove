@@ -1,7 +1,9 @@
 package ged
 
 import (
+	"math"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -9,15 +11,334 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+// shapedCacheCap 是折叠条与行尾淡字排字缓存的最大条目数。
+const shapedCacheCap = 256
+
+// spaces64 是展开制表符用的静态空白串，避免每遇到 Tab 调用 strings.Repeat 分配。
+const spaces64 = "                                                                "
+
+type shapedKey struct {
+	font wui.Font
+	text string
+}
+
+// lineLayout 是一行排好后的几何与字节↔UTF-16 映射。
+// 纯 ASCII 且无行中 Tab 时 u16 留 nil（零分配），通过 srcLen / leadTabs / tab O(1) 换算。
+type lineLayout struct {
+	l        *wui.TextLayout
+	u16      []int32   // 非纯 ASCII 或含行中 Tab 时存每字节对应的 UTF-16 偏移（长度 srcLen+1）
+	fg       wui.Color // ShapeText 单色快路的前景色（多段富文本时为 ct.Text）
+	w        float32
+	lt       float32 // 排出来的一行多高（画的时候按行高 lh 摆：第 k 行的顶是 k·lh）
+	n        int     // 折成了几行（不换行时是 1）
+	srcLen   int32   // 原文 clean 后的字节数
+	leadTabs int16   // 纯 ASCII 快路下行首 Tab 个数
+	tab      int16   // 制表符宽度
+	bidi     bool    // 含潜在 RTL/双向字符（为假且单行时 eachRect 走 O(log L) Caret 快路）
+}
+
+// u16At 把原文第 off 个字节（自动夹到 [0, srcLen]）换算成排字结果里的 UTF-16 单元偏移。
+func (l *lineLayout) u16At(off int) int {
+	n := int(l.srcLen)
+	if off < 0 {
+		off = 0
+	} else if off > n {
+		off = n
+	}
+	if l.u16 != nil {
+		return int(l.u16[off])
+	}
+	lead := int(l.leadTabs)
+	tab := int(l.tab)
+	if off <= lead {
+		return off * tab
+	}
+	return lead*tab + (off - lead)
+}
+
+// byteAt 是排出来的字里第 idx 个 UTF-16 单元对着原文的第几个字节：落在展开的制表符中间时取近的那头（平局取右）。
+func (l *lineLayout) byteAt(idx int) int {
+	if l.u16 == nil {
+		if idx <= 0 {
+			return 0
+		}
+		lead := int(l.leadTabs)
+		tab := int(l.tab)
+		leadUnits := lead * tab
+		if idx < leadUnits {
+			q := idx / tab
+			rem := idx % tab
+			if 2*rem < tab {
+				return q
+			}
+			return q + 1
+		}
+		off := lead + (idx - leadUnits)
+		if off > int(l.srcLen) {
+			return int(l.srcLen)
+		}
+		return off
+	}
+	u16 := l.u16
+	b := sort.Search(len(u16), func(k int) bool { return int(u16[k]) >= idx })
+	if b >= len(u16) {
+		return len(u16) - 1
+	}
+	if int(u16[b]) > idx && b > 0 {
+		p := b - 1
+		for p > 0 && u16[p-1] == u16[p] { // 退到那个字的开头
+			p--
+		}
+		if idx-int(u16[p]) < int(u16[b])-idx {
+			return p
+		}
+	}
+	return b
+}
+
+// lineY 把排出来的 y（第几行的顶）换成画的 y：第 k 个折出来的行画在 y + k·lh。
+func (l *lineLayout) lineY(y, lh, ly float32) float32 {
+	if l.n <= 1 || l.lt <= 0 {
+		return y
+	}
+	return y + float32(math.Round(float64(ly/l.lt)))*lh
+}
+
+// eachRect 对原文 [a, b) 字节区间在排字结果里的每段视觉矩形调用 fn(rx, ry, rw)（rx 相对正文起点 sx，ry 为画布 y）。
+// 单行且无双向文字时直接用 O(log L) 零分配的 Caret(u0)..Caret(u1)，避免 SelectionRects 的切片分配与逐字扫描。
+func (l *lineLayout) eachRect(a, b int, y, lh float32, fn func(rx, ry, rw float32)) {
+	n := int(l.srcLen)
+	a, b = min(max(a, 0), n), min(max(b, 0), n)
+	if b <= a {
+		return
+	}
+	u0, u1 := l.u16At(a), l.u16At(b)
+	if u1 <= u0 {
+		return
+	}
+	if l.n <= 1 && !l.bidi {
+		x0 := l.l.Caret(u0).X
+		x1 := l.l.Caret(u1).X
+		if x1 > x0 {
+			fn(x0, y, x1-x0)
+		}
+		return
+	}
+	for _, rc := range l.l.SelectionRects(wui.TextInputRange{Start: u0, End: u1}) {
+		fn(rc.X, l.lineY(y, lh, rc.Y), rc.W)
+	}
+}
+
+// isBidiRune 判定 r 是否属于 RTL 文字或双向控制字符（CJK/表情均返回 false，不退化到 SelectionRects）。
+func isBidiRune(r rune) bool {
+	return r >= 0x0590 && r <= 0x08FF ||
+		r == 0x200F || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 ||
+		r >= 0xFB1D && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFF ||
+		r >= 0x10800 && r <= 0x10FFF || r >= 0x1E800 && r <= 0x1EFFF
+}
+
+// brkMemo 是光标处配对括号查找的跨帧缓存（按内容版本号、语言与光标位置校验，不钉住旧的 lines 切片）。
+type brkMemo struct {
+	ver  uint64
+	lang *editor.Language
+	p    pos
+	at   pos
+	m    pos
+	ok   bool
+	set  bool
+}
+
+// marksMemo 缓存排好序的诊断波浪线和行尾淡字（按数据指针、长度、首尾元素校验），稳态帧零分配零重排。
+type marksMemo struct {
+	sqPtr     *Squiggle
+	sqLen     int
+	sqFirst   Squiggle
+	sqLast    Squiggle
+	squiggles []Squiggle // nil 表示原切片已有序，直接复用
+
+	ntPtr   *Note
+	ntLen   int
+	ntFirst Note
+	ntLast  Note
+	notes   []Note // nil 表示原切片已有序，直接复用
+}
+
+// rulerMemo 缓存概览标尺上合并后的改动区间，输入未变时稳态帧 O(1) 复用。
+type rulerMemo struct {
+	buf       [2][]rulerRun
+	refoldVer uint64
+	totalV    int
+	y0        float32
+	scale     float32
+	mh        float32
+	valid     bool
+}
+
+// runSeg 是合并完相邻同样式词之后的单段。
+type runSeg struct {
+	start, end int
+	col        wui.Color
+	weight     int
+	italic     bool
+}
+
 // layoutCache 是排好的行：按 (边, 行) 留着，换了字体、深浅色、括号颜色、折行的宽或者行变了就作废（整个或者一段）。
 // widest 是排过的行里最宽的（横着滚到哪为止），跟着一起作废。
 type layoutCache struct {
 	d           *Diff
 	m           map[lineKey]*lineLayout
-	font        wui.Font // m 是按这个字体、这套颜色排的
+	font        wui.Font // m 是按这个字体、这套颜色、这个 Tab 宽排的
 	theme       Theme
+	tab         int
 	brackColors []wui.Color
 	widest      [2]float32
+	hasStyle    bool // viewCore.style 已经设置过
+
+	glyphFont   wui.Font                  // digits/plus/minus/dots 对应的字体
+	glyphsReady bool                      // 常用装订线字形是否已排好
+	digits      [10][]wui.Glyph           // '0'..'9'
+	digitAdv    [10]float32               // '0'..'9' 各自排字后的总步进宽（兼容非等宽字体）
+	plus        []wui.Glyph               // '+'
+	minus       []wui.Glyph               // '−'
+	dots        []wui.Glyph               // '⋯'
+	shaped      map[shapedKey][]wui.Glyph // 折叠条与行尾淡字的短文本排字缓存
+	brk         brkMemo                   // 光标配对括号的跨帧缓存
+	sqMax       []int                     // prepMarks 复用的前缀最大 BL 切片
+	marks       marksMemo                 // 诊断与行尾注释排序缓存
+	ruler       rulerMemo                 // 概览标尺合并区间缓存
+	markBuf     []int                     // line() 复用的括号位置与层数缓冲
+	runBuf      []runSeg                  // line() 复用的合并样式段缓冲
+	spanBuf     []wui.Span                // line() 复用的富文本 Span 缓冲（用后清零不钉住字符串）
+}
+
+// TrimCaches 释放非活跃标签的排字与小地图缓存（保留滚动位置、选区、折叠与查找状态）。
+func TrimCaches(d *Diff) {
+	if d == nil {
+		return
+	}
+	d.cache.m = nil
+	d.cache.shaped = nil
+	d.cache.brk = brkMemo{}
+	d.cache.sqMax = nil
+	d.cache.marks = marksMemo{}
+	d.cache.ruler = rulerMemo{}
+	d.cache.markBuf = nil
+	d.cache.runBuf = nil
+	d.cache.spanBuf = nil
+	d.mm.lines = nil
+	d.fold.clearCanCache()
+}
+
+// digitCount 返回正整数 n 的十进制位数（零分配）。
+func digitCount(n int) int {
+	d := 1
+	for n >= 10 {
+		n /= 10
+		d++
+	}
+	return d
+}
+
+// ensureGlyphs 为字体 f 一次性排好数字 0-9、+、−、⋯ 字形并预计算各数字总步进宽。
+func (lc *layoutCache) ensureGlyphs(f wui.Font) {
+	if lc.glyphsReady && lc.glyphFont == f {
+		return
+	}
+	for i := range 10 {
+		gs := wui.Shape(string(rune('0'+i)), f)
+		lc.digits[i] = gs
+		var adv float32
+		if len(gs) > 0 {
+			last := gs[len(gs)-1]
+			adv = last.X + last.Advance
+		}
+		lc.digitAdv[i] = adv
+	}
+	lc.plus = wui.Shape("+", f)
+	lc.minus = wui.Shape("−", f)
+	lc.dots = wui.Shape("⋯", f)
+	lc.glyphFont = f
+	lc.glyphsReady = true
+}
+
+// paintNumber 用缓存的 0-9 字形按各数字实际步进（缺失时退回 cw）右对齐画行号 n（不调 wui.Shape，也不做 strconv.Itoa 分配）。
+func (lc *layoutCache) paintNumber(p *wui.Painter, n int, xRight, base, cw float32, f wui.Font, c wui.Color) {
+	if n <= 0 {
+		return
+	}
+	lc.ensureGlyphs(f)
+	var ds [20]uint8
+	nd := 0
+	for v := n; v > 0; v /= 10 {
+		ds[nd] = uint8(v % 10)
+		nd++
+	}
+	var stack [24]wui.Glyph
+	buf := stack[:0]
+	var curX float32
+	for i := nd - 1; i >= 0; i-- {
+		d := ds[i]
+		gs := lc.digits[d]
+		for _, gl := range gs {
+			gl.X += curX
+			buf = append(buf, gl)
+		}
+		adv := lc.digitAdv[d]
+		if adv <= 0 {
+			adv = cw
+		}
+		curX += adv
+	}
+	if len(buf) > 0 {
+		p.Glyphs(buf, xRight-curX, base, c)
+	}
+}
+
+// signGlyphs 返回缓存的 "+"（added=true）或 "−" 字形。
+func (lc *layoutCache) signGlyphs(added bool, f wui.Font) []wui.Glyph {
+	lc.ensureGlyphs(f)
+	if added {
+		return lc.plus
+	}
+	return lc.minus
+}
+
+// dotsGlyphs 返回缓存的 "⋯" 字形。
+func (lc *layoutCache) dotsGlyphs(f wui.Font) []wui.Glyph {
+	lc.ensureGlyphs(f)
+	return lc.dots
+}
+
+// shapeCached 缓存折叠条或行尾淡字的排字结果，超限后清空重建。
+func (lc *layoutCache) shapeCached(text string, f wui.Font) []wui.Glyph {
+	if text == "" {
+		return nil
+	}
+	k := shapedKey{font: f, text: text}
+	if gs, ok := lc.shaped[k]; ok {
+		return gs
+	}
+	if lc.shaped == nil || len(lc.shaped) >= shapedCacheCap {
+		lc.shaped = make(map[shapedKey][]wui.Glyph, 32)
+	}
+	gs := wui.Shape(text, f)
+	lc.shaped[k] = gs
+	return gs
+}
+
+// clearBrk 清空配对括号缓存。
+func (lc *layoutCache) clearBrk() { lc.brk = brkMemo{} }
+
+// matchBracket 按 (linesVer, 语言, 光标位置) 缓存新的一边光标处的括号配对结果。
+func (lc *layoutCache) matchBracket(p pos) (at, m pos, ok bool) {
+	d := lc.d
+	bm := &lc.brk
+	if bm.set && bm.ver == d.linesVer && bm.lang == d.lang && bm.p == p {
+		return bm.at, bm.m, bm.ok
+	}
+	at, m, ok = d.matchBracket(1, p)
+	*bm = brkMemo{ver: d.linesVer, lang: d.lang, p: p, at: at, m: m, ok: ok, set: true}
+	return at, m, ok
 }
 
 // reset 把排好的都扔掉（换了内容、换了折行的宽）。
@@ -32,6 +353,15 @@ func (lc *layoutCache) dropFrom(first int) {
 	}
 }
 
+// dropSideFrom 扔掉 side 那边 first 行往后排好的。
+func (lc *layoutCache) dropSideFrom(side, first int) {
+	for k := range lc.m {
+		if k.side == side && k.line >= first {
+			delete(lc.m, k)
+		}
+	}
+}
+
 // dropSide 扔掉 side 那边排好的。
 func (lc *layoutCache) dropSide(side int) {
 	for k := range lc.m {
@@ -41,23 +371,162 @@ func (lc *layoutCache) dropSide(side int) {
 	}
 }
 
-// restyle 是这一帧的字体、深浅色、括号的颜色和排的时候不一样：排好的扔掉，记下新的。
+// applyEdit 在 side 那边增量分词收敛后精确作废脏行并平移下方缓存键：
+// delta == 0 时只删 [at, dirtyEnd)（单行编辑 O(1) 不遍历 map）；
+// delta != 0 时删 [at, dirtyEnd-delta) 并把 >= dirtyEnd-delta 的缓存键平移 delta。
+func (lc *layoutCache) applyEdit(side, at, del, add, dirtyEnd int) {
+	if len(lc.m) == 0 {
+		return
+	}
+	delta := add - del
+	if delta == 0 {
+		if dirtyEnd-at <= 64 {
+			for line := at; line < dirtyEnd; line++ {
+				delete(lc.m, lineKey{side, line})
+			}
+			return
+		}
+		for k := range lc.m {
+			if k.side == side && k.line >= at && k.line < dirtyEnd {
+				delete(lc.m, k)
+			}
+		}
+		return
+	}
+	oldCleanStart := dirtyEnd - delta
+	type moved struct {
+		k lineKey
+		v *lineLayout
+	}
+	var shift []moved
+	for k, v := range lc.m {
+		if k.side != side {
+			continue
+		}
+		if k.line >= at && k.line < oldCleanStart {
+			delete(lc.m, k)
+		} else if k.line >= oldCleanStart {
+			delete(lc.m, k)
+			k.line += delta
+			shift = append(shift, moved{k, v})
+		}
+	}
+	for _, m := range shift {
+		lc.m[m.k] = m.v
+	}
+}
+
+// restyle 是这一帧的字体、深浅色、制表符宽、括号的颜色和排的时候不一样：排好的扔掉，记下新的。
 func (lc *layoutCache) restyle(s *Style) bool {
-	if lc.font == s.Font && lc.theme == *s.Code && slices.Equal(lc.brackColors, s.Brackets) {
+	tab := s.tabSize()
+	if lc.font == s.Font && lc.theme == *s.Code && lc.tab == tab && slices.Equal(lc.brackColors, s.Brackets) {
 		return false
 	}
-	lc.m, lc.font, lc.theme, lc.brackColors = nil, s.Font, *s.Code, slices.Clone(s.Brackets)
+	lc.m, lc.widest, lc.font, lc.theme, lc.tab, lc.brackColors = nil, [2]float32{}, s.Font, *s.Code, tab, slices.Clone(s.Brackets)
+	lc.glyphsReady, lc.shaped = false, nil
 	return true
 }
 
 // peek 是排好的那一行，没排过为 nil（不排）。
 func (lc *layoutCache) peek(side, line int) *lineLayout { return lc.m[lineKey{side, line}] }
 
-// line 排一行字：语法高亮的颜色、制表符展开成空格。排好的留着，留太多了整个清掉重排。
+// writeSpaces 用静态 spaces64 往 Builder 写入 n 个空格，零临时分配。
+func writeSpaces(b *strings.Builder, n int) {
+	for n > 0 {
+		k := min(n, len(spaces64))
+		b.WriteString(spaces64[:k])
+		n -= k
+	}
+}
+
+// expandTabs 把 segText 里的制表符按当前列 col 和制表宽 tab 展开成空格，返回展开后的字符串和新的列号。
+// 不含 Tab 时直接返回原切片零拷贝；若整段都是行首 Tab 且总宽 ≤ 64，直接切 spaces64 零分配。
+func expandTabs(b *strings.Builder, segText string, col, tab int, pureASCII bool) (string, int) {
+	firstTab := strings.IndexByte(segText, '\t')
+	if firstTab < 0 {
+		if pureASCII {
+			return segText, col + len(segText)
+		}
+		return segText, col + utf8.RuneCountInString(segText)
+	}
+	// 纯行首 Tab 零分配快路（Go 缩进极常见）
+	if col%tab == 0 && firstTab == 0 {
+		allTab := true
+		for i := 1; i < len(segText); i++ {
+			if segText[i] != '\t' {
+				allTab = false
+				break
+			}
+		}
+		if allTab {
+			n := len(segText) * tab
+			if n <= len(spaces64) {
+				return spaces64[:n], col + n
+			}
+		}
+	}
+	b.Reset()
+	chunkStart := 0
+	for i := 0; i < len(segText); {
+		c := segText[i]
+		if c == '\t' {
+			if i > chunkStart {
+				b.WriteString(segText[chunkStart:i])
+			}
+			n := tab - col%tab
+			writeSpaces(b, n)
+			col += n
+			i++
+			chunkStart = i
+		} else if c < 0x80 {
+			col++
+			i++
+		} else {
+			_, w := utf8.DecodeRuneInString(segText[i:])
+			col++
+			i += w
+		}
+	}
+	if chunkStart < len(segText) {
+		b.WriteString(segText[chunkStart:])
+	}
+	return b.String(), col
+}
+
+// isASCIIBlank 判断非空切片是否全为空格或制表符（无可见字形，合并到相邻同字重/斜体段不影响像素输出）。
+func isASCIIBlank(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != ' ' && s[i] != '\t' {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+// line 排一行字：语法高亮的颜色、制表符展开成空格。排好的留着，留太多了优先淘汰远离当前行的一半，避免整表清空引起卡顿。
 func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	d := lc.d
-	if lc.m == nil || len(lc.m) > 4000 {
+	if lc.m == nil {
 		lc.m = map[lineKey]*lineLayout{}
+	} else if len(lc.m) > 4000 {
+		for ek := range lc.m {
+			if ek.line < line-500 || ek.line > line+500 {
+				delete(lc.m, ek)
+				if len(lc.m) <= 2000 {
+					break
+				}
+			}
+		}
+		if len(lc.m) > 2000 {
+			for ek := range lc.m {
+				if ek.line < line-100 || ek.line > line+100 {
+					delete(lc.m, ek)
+					if len(lc.m) <= 2000 {
+						break
+					}
+				}
+			}
+		}
 	}
 	k := lineKey{side, line}
 	composing := side == 1 && d.compose != "" && d.sel.side == 1 && line == d.sel.b.line // 输入法拼着的字排进去，不留
@@ -70,105 +539,201 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 		src = src[:o] + d.compose + src[o:]
 	}
 	ct := s.Code
-	type seg struct {
-		end   int
-		kind  editor.TokenKind
-		tok   bool
-		level int // 括号的层（上色用），不是括号是 -1
+	// 直接把词段与括号染色合并进复用缓冲 lc.runBuf，省掉中间 segs 切片分配并让单色行命中 ShapeText 快路。
+	runs := lc.runBuf[:0]
+	appendRun := func(start, end int, kind editor.TokenKind, tok bool, level int) {
+		col := ct.Text
+		weight := 0
+		italic := false
+		if tok {
+			ts := ct.Tokens[kind]
+			col, italic = ct.TokenColor(kind), ts.Italic
+			if ts.Bold {
+				weight = 600
+			}
+		}
+		if level >= 0 && len(s.Brackets) > 0 {
+			col = s.Brackets[level%len(s.Brackets)]
+		}
+		if n := len(runs); n > 0 {
+			last := &runs[n-1]
+			if last.col == col && last.weight == weight && last.italic == italic {
+				last.end = end
+				return
+			}
+			// 纯空白段无可见像素：字重与斜体相同时直接并入相邻段，减少 Span 数量并让缩进单色行命中 ShapeText 快路
+			if weight == 0 && !italic && last.weight == 0 && !last.italic {
+				if isASCIIBlank(src[start:end]) {
+					last.end = end
+					return
+				}
+				if isASCIIBlank(src[last.start:last.end]) {
+					last.end = end
+					last.col = col
+					return
+				}
+			}
+		}
+		runs = append(runs, runSeg{start: start, end: end, col: col, weight: weight, italic: italic})
 	}
-	var segs []seg
+
 	st, depth, ready := d.stateNow(side, line) // 这一帧没分到这一行：先不高亮，排好的不留
+	at := 0
 	if ready && d.lang != nil && d.lang.Tokenizer != nil {
 		var toks []editor.Token
 		toks, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
 		d.toks = toks
-		var marks []int // 括号：在哪、第几层，一对一对
+		marks := lc.markBuf[:0] // 括号：在哪、第几层，一对一对
 		if len(s.Brackets) > 0 {
 			d.walkBrackets(src, toks, depth, func(off, level int) { marks = append(marks, off, level) })
 		}
-		at := 0
+		lc.markBuf = marks
 		for _, t := range toks {
 			if t.End <= at || t.End > len(src) {
 				continue
 			}
 			for len(marks) > 0 && marks[0] < t.End { // 这个词里的括号单独一段
 				if marks[0] > at {
-					segs = append(segs, seg{marks[0], t.Kind, true, -1})
+					appendRun(at, marks[0], t.Kind, true, -1)
 				}
-				segs = append(segs, seg{marks[0] + 1, t.Kind, true, marks[1]})
+				appendRun(marks[0], marks[0]+1, t.Kind, true, marks[1])
 				at, marks = marks[0]+1, marks[2:]
 			}
 			if t.End > at {
-				segs = append(segs, seg{t.End, t.Kind, true, -1})
+				appendRun(at, t.End, t.Kind, true, -1)
 			}
 			at = t.End
 		}
 		for len(marks) > 0 { // 词后面没分到词的括号
 			if marks[0] > at {
-				segs = append(segs, seg{end: marks[0], level: -1})
+				appendRun(at, marks[0], 0, false, -1)
 			}
-			segs = append(segs, seg{end: marks[0] + 1, level: marks[1]})
+			appendRun(marks[0], marks[0]+1, 0, false, marks[1])
 			at, marks = marks[0]+1, marks[2:]
 		}
 	}
-	if len(segs) == 0 || segs[len(segs)-1].end < len(src) {
-		segs = append(segs, seg{end: len(src), level: -1})
+	if len(runs) == 0 || at < len(src) {
+		appendRun(at, len(src), 0, false, -1)
 	}
-	tab := s.Tab
-	if tab <= 0 {
-		tab = 4
+	lc.runBuf = runs
+
+	// 单遍扫描检查纯 ASCII 与行首 Tab：满足条件时跳过 u16 切片分配（0 B），否则只分配半宽 []int32。
+	tab := s.tabSize()
+	leadTabs := 0
+	for leadTabs < len(src) && src[leadTabs] == '\t' {
+		leadTabs++
 	}
-	u16 := make([]int, len(src)+1)
-	var spans []wui.Span
-	col, units, at := 0, 0, 0
-	var b strings.Builder
-	for _, sg := range segs {
-		b.Reset()
-		for i := at; i < sg.end; {
+	pureASCII := true
+	hasMidTab := false
+	for i := leadTabs; i < len(src); i++ {
+		c := src[i]
+		if c == '\t' {
+			hasMidTab = true
+		} else if c >= 0x80 {
+			pureASCII = false
+			break
+		}
+	}
+	var u16 []int32
+	bidi := false
+	if !pureASCII || hasMidTab || leadTabs > math.MaxInt16 || tab > math.MaxInt16 {
+		u16 = make([]int32, len(src)+1)
+		col, units := 0, int32(0)
+		for i := 0; i < len(src); {
+			c := src[i]
+			if c < 0x80 {
+				u16[i] = units
+				if c == '\t' {
+					n := tab - col%tab
+					col += n
+					units += int32(n)
+				} else {
+					col++
+					units++
+				}
+				i++
+				continue
+			}
 			r, w := utf8.DecodeRuneInString(src[i:])
+			if !bidi && isBidiRune(r) {
+				bidi = true
+			}
 			for j := range w {
 				u16[i+j] = units
 			}
-			if r == '\t' {
-				n := tab - col%tab
-				b.WriteString(strings.Repeat(" ", n))
-				col, units = col+n, units+n
-			} else {
-				b.WriteRune(r)
-				col++
-				units += utf16Len(r)
-			}
+			col++
+			units += int32(utf16Len(r))
 			i += w
 		}
-		sp := wui.Span{Text: b.String(), Font: s.Font.Family, Size: s.Font.Size, Color: ct.Text}
-		if sg.tok {
-			ts := ct.Tokens[sg.kind]
-			sp.Color, sp.Italic = ct.TokenColor(sg.kind), ts.Italic
-			if ts.Bold {
-				sp.Weight = 600
-			}
-		}
-		if sg.level >= 0 && len(s.Brackets) > 0 {
-			sp.Color = s.Brackets[sg.level%len(s.Brackets)]
-		}
-		spans = append(spans, sp)
-		at = sg.end
+		u16[len(src)] = units
 	}
-	u16[len(src)] = units
+
 	f := s.Font
 	f.LineHeight = s.lineHeight()
 	var ww float32
 	if d.wrap.on {
 		ww = d.wrap.wrapW[side]
 	}
-	tl := wui.ShapeRichText(spans, f, ww)
+
+	var b strings.Builder
+	var tl *wui.TextLayout
+	fg := ct.Text
+	hasAnyTab := leadTabs > 0 || hasMidTab
+	if len(runs) == 1 {
+		// 单段同色快路：走 ShapeText（layout.spans == nil，避免 Painter 每帧为该行构建 spanPaint 并对每字形二分）
+		r := runs[0]
+		if r.weight != 0 {
+			f.Weight = r.weight
+		}
+		if r.italic {
+			f.Italic = true
+		}
+		txt := src[r.start:r.end]
+		if hasAnyTab {
+			txt, _ = expandTabs(&b, txt, 0, tab, pureASCII)
+		}
+		tl = wui.ShapeText(txt, f, ww)
+		fg = r.col
+	} else {
+		spans := lc.spanBuf[:0]
+		col := 0
+		for _, r := range runs {
+			txt := src[r.start:r.end]
+			if hasAnyTab {
+				txt, col = expandTabs(&b, txt, col, tab, pureASCII)
+			}
+			sp := wui.Span{Text: txt, Weight: r.weight, Italic: r.italic}
+			if r.col != ct.Text {
+				sp.Color = r.col
+			}
+			spans = append(spans, sp)
+		}
+		tl = wui.ShapeRichText(spans, f, ww)
+		clear(spans) // 清除 Text 引用，避免缓冲长期钉住旧行字符串
+		lc.spanBuf = spans[:0]
+	}
+
 	w, th := tl.Size()
-	n := max(1, len(tl.Lines()))
-	l := &lineLayout{l: tl, u16: u16, w: w, n: n, lt: th / float32(n)}
+	n := 1
+	if d.wrap.on {
+		n = max(1, len(tl.Lines()))
+	}
+	l := &lineLayout{
+		l:        tl,
+		u16:      u16,
+		fg:       fg,
+		w:        w,
+		lt:       th / float32(n),
+		n:        n,
+		srcLen:   int32(len(src)),
+		leadTabs: int16(min(leadTabs, math.MaxInt16)),
+		tab:      int16(min(tab, math.MaxInt16)),
+		bidi:     bidi,
+	}
 	if !composing && ready {
 		lc.m[k] = l
-		if d.wrap.on && n != d.wrap.estimate(side, line, s) { // 估的不对：tops 按排出来的改
-			d.wrap.shaped(line, s)
+		if d.wrap.on && n != d.wrap.estimate(side, line, s) { // 估的不对：tops 按排出来的单行改
+			d.wrap.shaped(side, line, s)
 		}
 	}
 	lc.widest[side] = max(lc.widest[side], w)

@@ -7,7 +7,6 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/docs"
 	lhist "github.com/lemoeade/grove/internal/history" // ui 里已经有 history（右栏）
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -17,19 +16,8 @@ import (
 // "查看本地历史"时的路径模式（只列本地行）。本地行长得像提交行：左边时钟代替圆点，标题是"保存""保存前磁盘上的"……，
 // 第二行时间和大小，右端一个淡的"本地"小胶囊代替哈希。单击开只读比较（预览标签），回车 / 双击固定。
 
-// localHistRowActs 是 localHistRow 要历史模块做的事（app.HistMod 满足它）。
-type localHistRowActs interface {
-	ClearLocal(abs string)
-	DeleteLocal(abs string, e lhist.Entry)
-	HistDots(r *app.Repo) bool
-	LocalAbs(r *app.Repo) string
-	OpenLocalCompare(abs string, e lhist.Entry, pin bool) *docs.Doc
-	OpenLocalFile(abs string, e lhist.Entry) *docs.Doc
-	RestoreLocal(abs string, e lhist.Entry)
-}
-
 // localHistRow 是文件历史里的一条本地历史（rows[i]）。圆点模式下左边一格画时钟，上下两个提交连着就一条竖线穿过去。
-func localHistRow(set *workspace.Settings, ws *wsView, act localHistRowActs, row wui.ListRow, r *app.Repo, rows []app.HistRow, i int) {
+func localHistRow(set *workspace.Settings, act app.HistMod, row wui.ListRow, r *app.Repo, rows []app.HistRow, i int) {
 	c := row.Context
 	h := app.HistOf(r)
 	e := h.Local[rows[i].File]
@@ -40,7 +28,7 @@ func localHistRow(set *workspace.Settings, ws *wsView, act localHistRowActs, row
 		muted = c.Theme().AccentText.Alpha(0.75)
 	}
 	el := wui.Row(c)
-	ctxMenuRow(ws, c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(act, m, abs, e) })
+	ctxMenu(el, func(m menu) { localMenu(act, m, abs, e) })
 	if el.RowDoubleClicked() {
 		act.OpenLocalCompare(abs, e, true)
 	}
@@ -91,17 +79,8 @@ func localGraph(c *wui.Context, pass bool, w float32, sel bool) {
 	})
 }
 
-// localMenuActs 是 localMenu 要历史模块做的事（app.HistMod 满足它）。
-type localMenuActs interface {
-	ClearLocal(abs string)
-	DeleteLocal(abs string, e lhist.Entry)
-	OpenLocalCompare(abs string, e lhist.Entry, pin bool) *docs.Doc
-	OpenLocalFile(abs string, e lhist.Entry) *docs.Doc
-	RestoreLocal(abs string, e lhist.Entry)
-}
-
 // localMenu 是本地行的右键菜单。
-func localMenu(act localMenuActs, m menu, abs string, e lhist.Entry) {
+func localMenu(act app.HistMod, m menu, abs string, e lhist.Entry) {
 	if m.Item(i18n.T("恢复到这一份")).Chosen() {
 		act.RestoreLocal(abs, e)
 	}
@@ -120,23 +99,8 @@ func localMenu(act localMenuActs, m menu, abs string, e lhist.Entry) {
 	}
 }
 
-// localPathViewHistActs 是 localPathView 要历史模块做的事（app.HistMod 满足它）。
-type localPathViewHistActs interface {
-	ClearLocal(abs string)
-	ClearLocalPath()
-	DeleteLocal(abs string, e lhist.Entry)
-	OpenLocalCompare(abs string, e lhist.Entry, pin bool) *docs.Doc
-	OpenLocalFile(abs string, e lhist.Entry) *docs.Doc
-	RestoreLocal(abs string, e lhist.Entry)
-}
-
-// localPathViewAppActs 是 localPathView 要应用做的事（*app.App 满足它）。
-type localPathViewAppActs interface {
-	ListSel(l app.ListID, r *app.Repo) *int
-}
-
 // localPathView 是右栏的本地历史路径模式：胶囊"本地历史 · a.go ×"，下面只有本地行（新的在前）。
-func localPathView(set *workspace.Settings, hist *app.HistPanel, ws *wsView, actHist localPathViewHistActs, actApp localPathViewAppActs, c *wui.Context) {
+func localPathView(set *workspace.Settings, hist *app.HistPanel, ws *wsView, actHist app.HistMod, actApp listSelActs, c *wui.Context) {
 	t := c.Theme()
 	abs := hist.LocalPath
 	wui.Row(c).Padding(6, 8, 2, 8).Gap(6).Shrink(0).Children(func() {
@@ -156,7 +120,7 @@ func localPathView(set *workspace.Settings, hist *app.HistPanel, ws *wsView, act
 	var list wui.Element
 	again := false // 这一帧单击了某一行（点已经选着的那行不算 Changed，也要再开一次）
 	l.build(c, func() {
-		list = wui.List(c.Key("local"), &ws.localList, n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
+		list = wui.List(c.Key("local"), l.prep(&ws.localList), n).Grow(1).MinHeight(0).PaddingX(6).PaddingY(2).
 			Rows(l.rows(func(row wui.ListRow) {
 				c := row.Context
 				e := at(row.Index)
@@ -166,7 +130,7 @@ func localPathView(set *workspace.Settings, hist *app.HistPanel, ws *wsView, act
 					muted = c.Theme().AccentText.Alpha(0.75)
 				}
 				el := wui.Row(c).Padding(6, 8).Gap(8).AlignItems(wui.Center)
-				ctxMenuRow(ws, c, row, el, menuOwner{"localHist", abs + "\x00" + e.SHA}, func(m menu) { localMenu(actHist, m, abs, e) })
+				ctxMenu(el, func(m menu) { localMenu(actHist, m, abs, e) })
 				if el.RowDoubleClicked() {
 					actHist.OpenLocalCompare(abs, e, true)
 				} else if el.RowClicked() {

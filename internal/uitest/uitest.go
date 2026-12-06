@@ -242,6 +242,9 @@ func DiffLineSelection(d *docs.Doc) bool {
 // Completions 是 d 编辑器上开着的补全列表（nil 没开）。
 func Completions(d *docs.Doc) *docs.Completions { return app.PopupsOf(d).Compl }
 
+// SetCompletions 设置 d 的补全列表（供基准与测试使用）。
+func SetCompletions(d *docs.Doc, c *docs.Completions) { app.PopupsOf(d).Compl = c }
+
 // Tip 是 d 编辑器上的悬停提示（nil 没有）。
 func Tip(d *docs.Doc) *docs.Tip { return app.PopupsOf(d).Tip }
 

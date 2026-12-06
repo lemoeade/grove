@@ -16,6 +16,9 @@ import (
 
 // lazyEmpty 在 TreeRows 里每帧调：树或展开状态变了时找出这次文件列表还没读过一层的展开着的目录，后台串行各读一层。
 func (tr TreeMod) lazyEmpty(r *Repo) {
+	if tr.a.W.Update == nil {
+		return
+	}
 	t := FilesOf(r)
 	at := [2]int{t.Gen.Count(), t.Version}
 	if TreeOf(r).emptyAt == at {
@@ -58,6 +61,9 @@ func (tr TreeMod) lazyEmpty(r *Repo) {
 	core.Spawn(func() {
 		var cands []string
 		for _, l := range todo {
+			if ctx.Err() != nil {
+				return
+			}
 			ents, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(l.dir)))
 			if err != nil {
 				continue
@@ -72,11 +78,11 @@ func (tr TreeMod) lazyEmpty(r *Repo) {
 		if !showIgnored {
 			cands = notIgnored(ctx, root, cands)
 		}
-		if len(cands) == 0 {
+		if len(cands) == 0 || ctx.Err() != nil {
 			return
 		}
 		up(func() {
-			if FilesOf(r).Gen.Is(gen) {
+			if !r.Gone() && FilesOf(r).Gen.Is(gen) {
 				FilesOf(r).AddEmpty(cands)
 			}
 		})

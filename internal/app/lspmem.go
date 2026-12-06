@@ -1,7 +1,6 @@
 package app
 
 import (
-	"maps"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -21,29 +20,33 @@ func (lm LSPMod) LSPSetCommand(name, cmd string) {
 		return // 自定义的命令用 LSPEditCustom 改
 	}
 	cmd = strings.TrimSpace(cmd)
+	if strings.ContainsAny(cmd, "\x00\r\n") {
+		return
+	}
 	if len(cmd) > workspace.MaxLangServerCmd {
-		cmd = cmd[:workspace.MaxLangServerCmd]
+		n := 0
+		for i := range cmd {
+			if i > workspace.MaxLangServerCmd {
+				break
+			}
+			n = i
+		}
+		cmd = cmd[:n]
 	}
 	s := &lm.a.W.Shared.Settings
 	if s.LangServers[name].Cmd == cmd {
 		return
 	}
-	m := maps.Clone(s.LangServers)
-	if m == nil {
-		m = map[string]workspace.LangServer{}
-	}
-	e := m[name]
-	e.Cmd = cmd
-	if e.IsZero() {
-		delete(m, name)
-	} else {
-		m[name] = e
-	}
-	if len(m) == 0 {
-		m = nil
-	}
-	s.LangServers = m
-	lm.prefs().SettingsChanged()
+	_ = lm.mutateLangServers(func(m map[string]workspace.LangServer) error {
+		e := m[name]
+		e.Cmd = cmd
+		if e.IsZero() {
+			delete(m, name)
+		} else {
+			m[name] = e
+		}
+		return nil
+	})
 	if cmd == "" {
 		lm.a.Ws.Toast = i18n.Tf("%s 改回内置的命令", name)
 	} else {
@@ -96,11 +99,9 @@ const LSPMemEvery = 5 * time.Second
 func (lm LSPMod) LSPMemory(redraw func()) map[string]LSPMem {
 	pids := map[string][]int{}
 	var all []int
-	for _, st := range lm.lsp().Status() {
-		if st.Pid > 0 {
-			pids[st.Name] = append(pids[st.Name], st.Pid)
-			all = append(all, st.Pid)
-		}
+	for _, sp := range lm.lsp().ServerPids() {
+		pids[sp.Name] = append(pids[sp.Name], sp.Pid)
+		all = append(all, sp.Pid)
 	}
 	m := &lm.a.W.Proc.shared.lspMem
 	m.Lock()

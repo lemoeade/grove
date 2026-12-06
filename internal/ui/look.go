@@ -132,7 +132,7 @@ func vsLineNumber(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#606060"), w
 // 不写死它的蓝，跟着强调色（vsSelection：浅色照它的透明度 25% / 10% / 15%，深色淡底配浅字，透明度提一档；默认的黑就是灰的），
 // 缩进参考线、空白符号是它的值。粗体、斜体照 mygo 的（Markdown 的标题、强调）。
 func vsCodeTheme(ct *ged.Theme, t *wui.Theme) {
-	tok := func(k text.TokenKind, hex string) { ct.Tokens[k].Color = wui.Hex(hex) }
+	rgb := func(r, g, b uint8) wui.Color { return wui.Color{R: r, G: g, B: b, A: 255} }
 	ct.Background = vsEditor(t)
 	ct.Text, ct.LineNumber = vsCodeText(t), vsLineNumber(t)
 	ct.ActiveLineNumber, ct.Cursor = ct.Text, ct.Text
@@ -143,41 +143,47 @@ func vsCodeTheme(ct *ged.Theme, t *wui.Theme) {
 	ct.Match, ct.CurrentMatch = a.Alpha(pickF(t, 0x1a, 0x40)/255), a.Alpha(pickF(t, 0x40, 0x66)/255)
 	ct.Occurrence = a.Alpha(pickF(t, 0x26, 0x33) / 255)
 	if t.Dark {
-		ct.ActiveLine = wui.Hex("#242526")
-		ct.IndentGuide, ct.ActiveIndentGuide = wui.Hex("#838485").Alpha(0x4d/255.0), wui.Hex("#838485")
-		ct.WrapGuide = wui.Hex("#848484")
-		ct.Whitespace = wui.Hex("#8c8c8c").Alpha(0x4d / 255.0)
-		ct.Error, ct.Warning, ct.Info, ct.Hint = wui.Hex("#f14c4c"), wui.Hex("#cca700"), wui.Hex("#3794ff"), wui.Hex("#eeeeee").Alpha(0.7)
-		ct.Added, ct.Deleted, ct.Modified = wui.Hex("#72c892"), wui.Hex("#f28772"), wui.Hex("#3994bc")
-		for k, hex := range map[text.TokenKind]string{
-			text.TokenText: "#bbbebf", text.TokenKeyword: "#569cd6", text.TokenOperator: "#bbbebf", text.TokenPunctuation: "#bbbebf",
-			text.TokenType: "#4ec9b0", text.TokenFunction: "#dcdcaa", text.TokenMeta: "#dcdcaa", text.TokenVariable: "#9cdcfe",
-			text.TokenProperty: "#9cdcfe", text.TokenConstant: "#569cd6", text.TokenNumber: "#b5cea8", text.TokenAttribute: "#9cdcfe",
-			text.TokenString: "#ce9178", text.TokenEscape: "#d7ba7d", text.TokenRegexp: "#d16969", text.TokenTag: "#569cd6",
-			text.TokenComment: "#6a9955", text.TokenHeading: "#569cd6", text.TokenEmphasis: "#bbbebf", text.TokenStrong: "#569cd6",
-			text.TokenLink: "#ce9178", text.TokenCode: "#ce9178", text.TokenInserted: "#b5cea8", text.TokenDeleted: "#ce9178",
-			text.TokenInvalid: "#f44747",
+		ct.ActiveLine = rgb(0x24, 0x25, 0x26)
+		ct.IndentGuide, ct.ActiveIndentGuide = rgb(0x83, 0x84, 0x85).Alpha(0x4d/255.0), rgb(0x83, 0x84, 0x85)
+		ct.WrapGuide = rgb(0x84, 0x84, 0x84)
+		ct.Whitespace = rgb(0x8c, 0x8c, 0x8c).Alpha(0x4d / 255.0)
+		ct.Error, ct.Warning, ct.Info, ct.Hint = rgb(0xf1, 0x4c, 0x4c), rgb(0xcc, 0xa7, 0x00), rgb(0x37, 0x94, 0xff), rgb(0xee, 0xee, 0xee).Alpha(0.7)
+		ct.Added, ct.Deleted, ct.Modified = rgb(0x72, 0xc8, 0x92), rgb(0xf2, 0x87, 0x72), rgb(0x39, 0x94, 0xbc)
+		for _, p := range [...]struct {
+			k text.TokenKind
+			c wui.Color
+		}{
+			{text.TokenText, rgb(0xbb, 0xbe, 0xbf)}, {text.TokenKeyword, rgb(0x56, 0x9c, 0xd6)}, {text.TokenOperator, rgb(0xbb, 0xbe, 0xbf)}, {text.TokenPunctuation, rgb(0xbb, 0xbe, 0xbf)},
+			{text.TokenType, rgb(0x4e, 0xc9, 0xb0)}, {text.TokenFunction, rgb(0xdc, 0xdc, 0xaa)}, {text.TokenMeta, rgb(0xdc, 0xdc, 0xaa)}, {text.TokenVariable, rgb(0x9c, 0xdc, 0xfe)},
+			{text.TokenProperty, rgb(0x9c, 0xdc, 0xfe)}, {text.TokenConstant, rgb(0x56, 0x9c, 0xd6)}, {text.TokenNumber, rgb(0xb5, 0xce, 0xa8)}, {text.TokenAttribute, rgb(0x9c, 0xdc, 0xfe)},
+			{text.TokenString, rgb(0xce, 0x91, 0x78)}, {text.TokenEscape, rgb(0xd7, 0xba, 0x7d)}, {text.TokenRegexp, rgb(0xd1, 0x69, 0x69)}, {text.TokenTag, rgb(0x56, 0x9c, 0xd6)},
+			{text.TokenComment, rgb(0x6a, 0x99, 0x55)}, {text.TokenHeading, rgb(0x56, 0x9c, 0xd6)}, {text.TokenEmphasis, rgb(0xbb, 0xbe, 0xbf)}, {text.TokenStrong, rgb(0x56, 0x9c, 0xd6)},
+			{text.TokenLink, rgb(0xce, 0x91, 0x78)}, {text.TokenCode, rgb(0xce, 0x91, 0x78)}, {text.TokenInserted, rgb(0xb5, 0xce, 0xa8)}, {text.TokenDeleted, rgb(0xce, 0x91, 0x78)},
+			{text.TokenInvalid, rgb(0xf4, 0x47, 0x47)},
 		} {
-			tok(k, hex)
+			ct.Tokens[p.k].Color = p.c
 		}
 		return
 	}
-	ct.ActiveLine = wui.Hex("#eaeaea").Alpha(0x40 / 255.0)
-	ct.IndentGuide, ct.ActiveIndentGuide = wui.Hex("#f7f7f7").Alpha(0x40/255.0), wui.Hex("#eeeeee")
-	ct.WrapGuide = wui.Hex("#d3d3d3")
-	ct.Whitespace = wui.Hex("#606060").Alpha(0x40 / 255.0)
-	ct.Error, ct.Warning, ct.Info, ct.Hint = wui.Hex("#e51400"), wui.Hex("#bf8803"), wui.Hex("#1a85ff"), wui.Hex("#6c6c6c")
-	ct.Added, ct.Deleted, ct.Modified = wui.Hex("#587c0c"), wui.Hex("#ad0707"), wui.Hex("#0069cc")
-	for k, hex := range map[text.TokenKind]string{
-		text.TokenText: "#202020", text.TokenKeyword: "#0000ff", text.TokenOperator: "#202020", text.TokenPunctuation: "#202020",
-		text.TokenType: "#267f99", text.TokenFunction: "#795e26", text.TokenMeta: "#795e26", text.TokenVariable: "#001080",
-		text.TokenProperty: "#001080", text.TokenConstant: "#0000ff", text.TokenNumber: "#098658", text.TokenAttribute: "#e50000",
-		text.TokenString: "#a31515", text.TokenEscape: "#ee0000", text.TokenRegexp: "#811f3f", text.TokenTag: "#800000",
-		text.TokenComment: "#008000", text.TokenHeading: "#800000", text.TokenEmphasis: "#202020", text.TokenStrong: "#000080",
-		text.TokenLink: "#a31515", text.TokenCode: "#800000", text.TokenInserted: "#098658", text.TokenDeleted: "#a31515",
-		text.TokenInvalid: "#cd3131",
+	ct.ActiveLine = rgb(0xea, 0xea, 0xea).Alpha(0x40 / 255.0)
+	ct.IndentGuide, ct.ActiveIndentGuide = rgb(0xf7, 0xf7, 0xf7).Alpha(0x40/255.0), rgb(0xee, 0xee, 0xee)
+	ct.WrapGuide = rgb(0xd3, 0xd3, 0xd3)
+	ct.Whitespace = rgb(0x60, 0x60, 0x60).Alpha(0x40 / 255.0)
+	ct.Error, ct.Warning, ct.Info, ct.Hint = rgb(0xe5, 0x14, 0x00), rgb(0xbf, 0x88, 0x03), rgb(0x1a, 0x85, 0xff), rgb(0x6c, 0x6c, 0x6c)
+	ct.Added, ct.Deleted, ct.Modified = rgb(0x58, 0x7c, 0x0c), rgb(0xad, 0x07, 0x07), rgb(0x00, 0x69, 0xcc)
+	for _, p := range [...]struct {
+		k text.TokenKind
+		c wui.Color
+	}{
+		{text.TokenText, rgb(0x20, 0x20, 0x20)}, {text.TokenKeyword, rgb(0x00, 0x00, 0xff)}, {text.TokenOperator, rgb(0x20, 0x20, 0x20)}, {text.TokenPunctuation, rgb(0x20, 0x20, 0x20)},
+		{text.TokenType, rgb(0x26, 0x7f, 0x99)}, {text.TokenFunction, rgb(0x79, 0x5e, 0x26)}, {text.TokenMeta, rgb(0x79, 0x5e, 0x26)}, {text.TokenVariable, rgb(0x00, 0x10, 0x80)},
+		{text.TokenProperty, rgb(0x00, 0x10, 0x80)}, {text.TokenConstant, rgb(0x00, 0x00, 0xff)}, {text.TokenNumber, rgb(0x09, 0x86, 0x58)}, {text.TokenAttribute, rgb(0xe5, 0x00, 0x00)},
+		{text.TokenString, rgb(0xa3, 0x15, 0x15)}, {text.TokenEscape, rgb(0xee, 0x00, 0x00)}, {text.TokenRegexp, rgb(0x81, 0x1f, 0x3f)}, {text.TokenTag, rgb(0x80, 0x00, 0x00)},
+		{text.TokenComment, rgb(0x00, 0x80, 0x00)}, {text.TokenHeading, rgb(0x80, 0x00, 0x00)}, {text.TokenEmphasis, rgb(0x20, 0x20, 0x20)}, {text.TokenStrong, rgb(0x00, 0x00, 0x80)},
+		{text.TokenLink, rgb(0xa3, 0x15, 0x15)}, {text.TokenCode, rgb(0x80, 0x00, 0x00)}, {text.TokenInserted, rgb(0x09, 0x86, 0x58)}, {text.TokenDeleted, rgb(0xa3, 0x15, 0x15)},
+		{text.TokenInvalid, rgb(0xcd, 0x31, 0x31)},
 	} {
-		tok(k, hex)
+		ct.Tokens[p.k].Color = p.c
 	}
 }
 

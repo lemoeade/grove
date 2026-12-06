@@ -3,10 +3,10 @@ package app
 import (
 	"cmp"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"unsafe"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
@@ -208,29 +208,48 @@ func (pa PaletteMod) ClosePalette() {
 // UpdatePalette 在输入或文件列表变了之后重算列表；界面每帧画面板前调。
 func (pa PaletteMod) UpdatePalette() {
 	p := &pa.a.Ws.Palette
-	var b strings.Builder
-	b.WriteString(p.Text)
+	var buf [256]byte
+	b := append(buf[:0], p.Text...)
 	for _, r := range pa.a.Ws.Repos {
-		fmt.Fprintf(&b, "\x00%s:%v:%d", r.Root, FilesOf(r).Loaded, FilesOf(r).Count)
+		f := FilesOf(r)
+		b = append(b, 0)
+		b = append(b, r.Root...)
+		if f.Loaded {
+			b = append(b, ":1:"...)
+		} else {
+			b = append(b, ":0:"...)
+		}
+		b = strconv.AppendInt(b, int64(f.Count), 10)
 	}
-	if d := pa.ed().CurrentDoc(); strings.HasPrefix(p.Text, "@") && d != nil && d.Buf != nil {
-		fmt.Fprintf(&b, "\x00@%p:%d", d, d.Buf.Version()) // 符号跟着当前标签和它的内容
+	if strings.HasPrefix(p.Text, "@") {
+		if d := pa.ed().CurrentDoc(); d != nil && d.Buf != nil {
+			b = append(b, "\x00@"...)
+			b = strconv.AppendUint(b, uint64(uintptr(unsafe.Pointer(d))), 16)
+			b = append(b, ':')
+			b = strconv.AppendUint(b, d.Buf.Version(), 10) // 符号跟着当前标签和它的内容
+		}
 	}
 	if strings.HasPrefix(p.Text, "#") {
 		iv, sv := pa.lspItems().symVer()
-		fmt.Fprintf(&b, "\x00#%d:%d", iv, sv) // 索引建着、更新了，语言服务器的结果回来了
+		b = append(b, "\x00#"...)
+		b = strconv.AppendInt(b, int64(iv), 10)
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(sv), 10) // 索引建着、更新了，语言服务器的结果回来了
 	}
 	if strings.HasPrefix(p.Text, "!") {
-		fmt.Fprintf(&b, "\x00!%d", pa.a.Ws.taskVer) // 读完状态才有任务
+		b = append(b, "\x00!"...)
+		b = strconv.AppendInt(b, int64(pa.a.Ws.taskVer), 10) // 读完状态才有任务
 	}
 	if strings.HasPrefix(p.Text, ">") {
-		fmt.Fprintf(&b, "\x00>%d", pa.hist().deletedVer()) // ">restore " 的删掉的文件在后台读，回来了重算
+		b = append(b, "\x00>"...)
+		b = strconv.AppendInt(b, int64(pa.hist().deletedVer()), 10) // ">restore " 的删掉的文件在后台读，回来了重算
 	}
 	if strings.HasPrefix(p.Text, ">snip ") {
-		fmt.Fprintf(&b, "\x00snip%p", pa.lspItems().Snippets()) // 片段目录在后台读，读好换了一份就重算
+		b = append(b, "\x00snip"...)
+		b = strconv.AppendUint(b, uint64(uintptr(unsafe.Pointer(pa.lspItems().Snippets()))), 16) // 片段目录在后台读，读好换了一份就重算
 	}
-	if sig := b.String(); sig != p.sig {
-		p.sig = sig
+	if string(b) != p.sig {
+		p.sig = string(b)
 		p.Items, p.Note = pa.paletteItems(p.Text)
 		p.Sel = min(0, len(p.Items)-1)
 		pa.win().ListDo(ListPalette, ScrollStart, 0)
@@ -368,13 +387,13 @@ func (pa PaletteMod) symbolItems(q string) ([]PaletteItem, string) {
 		return nil, i18n.T("先打开一个文件再找符号")
 	}
 	tree := d.Outline()
-	if !outline.Supported(d.Name()) || d.Buf.Len() > outline.MaxBytes {
+	if tree == nil || d.Buf.Len() > outline.MaxBytes {
 		return nil, i18n.Tf("%s 没有大纲", d.Title)
 	}
 	if len(tree.Flat) == 0 {
 		return nil, i18n.T("没有符号")
 	}
-	items := symbolsOf(tree.Flat, q)
+	items := symbolsOf(tree.Flat, q, 0)
 	if len(items) == 0 {
 		return nil, i18n.T("没有匹配的符号")
 	}
@@ -403,64 +422,156 @@ func (pa PaletteMod) recentItems() []PaletteItem {
 	return items
 }
 
+// cmpRepoPath 按字节序比较 r1+"/"+p1 与 r2+"/"+p2，不拼接字符串。
+func cmpRepoPath(r1, p1, r2, p2 string) int {
+	if r1 == r2 {
+		return strings.Compare(p1, p2)
+	}
+	n1 := len(r1) + 1 + len(p1)
+	n2 := len(r2) + 1 + len(p2)
+	n := min(n1, n2)
+	for i := range n {
+		var c1, c2 byte
+		switch {
+		case i < len(r1):
+			c1 = r1[i]
+		case i == len(r1):
+			c1 = '/'
+		default:
+			c1 = p1[i-len(r1)-1]
+		}
+		switch {
+		case i < len(r2):
+			c2 = r2[i]
+		case i == len(r2):
+			c2 = '/'
+		default:
+			c2 = p2[i-len(r2)-1]
+		}
+		if c1 != c2 {
+			if c1 < c2 {
+				return -1
+			}
+			return 1
+		}
+	}
+	return cmp.Compare(n1, n2)
+}
+
 // fileItems 是所有仓库里按"仓库/路径"模糊匹配 q 的文件，分高的、最近打开的、短的靠前，最多 maxPaletteItems 个。
+// 第一遍复用字节缓冲调用 ScorePathBytes 零分配打分并维护前 maxPaletteItems 个最小堆，最后只对留下的最多 100 项拼接字符串与算高亮下标。
 func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
-	recent := map[*Repo]map[string]int{}
-	for i, abs := range pa.a.W.Shared.Recent {
-		if r, rel := pa.a.Ws.repoOfPath(abs); r != nil {
-			if recent[r] == nil {
-				recent[r] = map[string]int{}
+	var recent map[*Repo]map[string]int
+	if len(pa.a.W.Shared.Recent) > 0 {
+		recent = make(map[*Repo]map[string]int, len(pa.a.Ws.Repos))
+		for i, abs := range pa.a.W.Shared.Recent {
+			if r, rel := pa.a.Ws.repoOfPath(abs); r != nil {
+				m := recent[r]
+				if m == nil {
+					m = map[string]int{}
+					recent[r] = m
+				}
+				m[rel] = i
 			}
-			recent[r][rel] = i
 		}
 	}
 	type hit struct {
-		item  PaletteItem
-		score int
+		repo   *Repo
+		rel    string
+		name   int
+		score  int
+		recent bool
 	}
-	var hs []hit
+	cmpHit := func(x, y hit) int {
+		if d := y.score - x.score; d != 0 {
+			return d
+		}
+		if d := (len(x.repo.Name) + len(x.rel)) - (len(y.repo.Name) + len(y.rel)); d != 0 {
+			return d
+		}
+		return cmpRepoPath(x.repo.Name, x.rel, y.repo.Name, y.rel)
+	}
+	top := make([]hit, 0, maxPaletteItems)
+	total := 0
 	loading := false
+	var scratchBuf [256]byte
+	scratch := scratchBuf[:0]
 	for _, r := range pa.a.Ws.Repos {
 		if !FilesOf(r).Loaded {
 			loading = true
 			continue
 		}
-		prefix := r.Name + "/"
+		scratch = append(scratch[:0], r.Name...)
+		scratch = append(scratch, '/')
+		plen := len(scratch)
+		rec := recent[r]
 		for _, rel := range FilesOf(r).Paths {
-			text := prefix + rel
-			name := strings.LastIndexByte(text, '/') + 1
-			sc, hits, ok := pat.Match(text, name)
+			scratch = append(scratch[:plen], rel...)
+			name := plen + strings.LastIndexByte(rel, '/') + 1
+			sc, ok := pat.ScorePathBytes(scratch, name)
 			if !ok {
 				continue
 			}
-			it := PaletteItem{Kind: ItemFile, Text: text, Name: name, Hits: hits, repo: r, path: rel, jump: j, at: at}
-			if k, ok := recent[r][rel]; ok {
-				sc += recentBonus * (maxRecent - k) / maxRecent
-				it.Recent = true
+			total++
+			isRec := false
+			if len(rec) > 0 {
+				if k, ok := rec[rel]; ok {
+					sc += recentBonus * (maxRecent - k) / maxRecent
+					isRec = true
+				}
 			}
-			hs = append(hs, hit{it, sc})
+			cand := hit{repo: r, rel: rel, name: name, score: sc, recent: isRec}
+			if len(top) < maxPaletteItems {
+				top = append(top, cand)
+				for i := len(top) - 1; i > 0; {
+					p := (i - 1) / 2
+					if cmpHit(top[p], top[i]) >= 0 { // 最小堆：最差的（cmpHit 结果更大的）在堆顶
+						break
+					}
+					top[p], top[i] = top[i], top[p]
+					i = p
+				}
+				continue
+			}
+			if cmpHit(cand, top[0]) >= 0 {
+				continue
+			}
+			top[0] = cand
+			for i := 0; ; {
+				w, l := i, 2*i+1
+				if l < len(top) && cmpHit(top[l], top[w]) > 0 {
+					w = l
+				}
+				if rIdx := l + 1; rIdx < len(top) && cmpHit(top[rIdx], top[w]) > 0 {
+					w = rIdx
+				}
+				if w == i {
+					break
+				}
+				top[i], top[w] = top[w], top[i]
+				i = w
+			}
 		}
 	}
-	slices.SortFunc(hs, func(x, y hit) int {
-		return cmp.Or(y.score-x.score, len(x.item.Text)-len(y.item.Text), strings.Compare(x.item.Text, y.item.Text))
-	})
+	slices.SortFunc(top, cmpHit)
 	note := ""
 	switch {
-	case len(hs) == 0 && loading:
+	case total == 0 && loading:
 		note = i18n.T("正在读文件列表…")
-	case len(hs) == 0:
+	case total == 0:
 		note = i18n.T("没有匹配的文件")
-	case len(hs) > maxPaletteItems:
-		note = i18n.Tf("%d 个文件匹配，只列最好的 %d 个", len(hs), maxPaletteItems)
-		hs = hs[:maxPaletteItems]
+	case total > maxPaletteItems:
+		note = i18n.Tf("%d 个文件匹配，只列最好的 %d 个", total, maxPaletteItems)
 	}
-	if at && len(hs) > 0 {
+	if at && len(top) > 0 {
 		note = i18n.Tf("回车打开并跳到%s", lineText(j))
 	}
-	items := make([]PaletteItem, len(hs))
-	for i, h := range hs {
-		items[i] = h.item
+	items := make([]PaletteItem, len(top))
+	for i, h := range top {
+		text := h.repo.Name + "/" + h.rel
+		_, hits, _ := pat.MatchPath(text, h.name)
+		items[i] = PaletteItem{Kind: ItemFile, Text: text, Name: h.name, Hits: hits, Recent: h.recent, repo: h.repo, path: h.rel, jump: j, at: at}
 	}
 	return items, note
 }
@@ -508,7 +619,7 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 		sc, hits, ok := pat.Match(title, 0)
 		// 编辑器自带的命令也按 mygo 的英文名搜（"foldAll" 找得到"全部折叠"），取分高的；英文名赢了标题上不标字
 		if en, found := strings.CutPrefix(c.ID, "editor."); found && c.Section != "" {
-			if esc, _, eok := pat.Match(en, 0); eok && (!ok || esc > sc) {
+			if esc, eok := pat.Score(en, 0); eok && (!ok || esc > sc) {
 				sc, hits, ok = esc, nil, true
 			}
 		}
@@ -561,7 +672,7 @@ func (pa PaletteMod) gitItems(args string) ([]PaletteItem, string) {
 		if h == args {
 			continue
 		}
-		if _, _, ok := pat.Match(h, 0); ok {
+		if _, ok := pat.Score(h, 0); ok {
 			items = append(items, PaletteItem{Kind: ItemGitHistory, Text: "git " + h, Detail: i18n.T("最近运行过"), args: h})
 		}
 	}
@@ -607,7 +718,7 @@ func (pa PaletteMod) snippetItems(q string) ([]PaletteItem, string) {
 	for _, sn := range pa.lspItems().Snippets().For(snipLang(d)) {
 		if _, hits, ok := pat.Match(sn.Prefix, 0); ok {
 			items = append(items, PaletteItem{Kind: ItemSnippet, Text: sn.Prefix, Hits: hits, Detail: sn.Description(), snip: sn})
-		} else if _, _, ok := pat.Match(sn.Description(), 0); ok {
+		} else if _, ok := pat.Score(sn.Description(), 0); ok {
 			items = append(items, PaletteItem{Kind: ItemSnippet, Text: sn.Prefix, Detail: sn.Description(), snip: sn})
 		}
 	}

@@ -1,11 +1,14 @@
 package app
 
 import (
+	"os"
+	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/tasks"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -78,15 +81,61 @@ func (tm TermMod) taskItems(q string) ([]PaletteItem, string) {
 	return items, ""
 }
 
+// paneShell 返回终端格 p 使用的 shell（先看终端配置，再看设置里的 Shell，最后退回 $SHELL 或常见系统 shell）。
+func (tm TermMod) paneShell(p *TermPane) string {
+	s := &tm.a.W.Shared.Settings
+	if p != nil && p.Profile != "" {
+		if pr := s.Profile(p.Profile); pr != nil && pr.Shell != "" {
+			return pr.Shell
+		}
+	}
+	if s.Shell != "" {
+		return s.Shell
+	}
+	if sh := os.Getenv("SHELL"); sh != "" {
+		return sh
+	}
+	if runtime.GOOS == "windows" {
+		if sh := os.Getenv("COMSPEC"); sh != "" {
+			return sh
+		}
+		return "cmd.exe"
+	}
+	for _, sh := range []string{"/bin/zsh", "/bin/bash"} {
+		if _, err := os.Stat(sh); err == nil {
+			return sh
+		}
+	}
+	return "/bin/sh"
+}
+
+// taskCommand 按目标终端的 shell 拼出任务要执行的命令行：有原始 Args 时按该 shell 重新安全引用参数，否则退回 t.Cmd。
+func taskCommand(t tasks.Task, shell string) string {
+	if len(t.Args) == 0 {
+		return t.Cmd
+	}
+	var b strings.Builder
+	b.WriteString(shellrun.QuoteFor(shell, t.Args[0]))
+	for _, arg := range t.Args[1:] {
+		b.WriteByte(' ')
+		b.WriteString(shellrun.QuoteFor(shell, arg))
+	}
+	return b.String()
+}
+
 // RunTask 在仓库 r 里跑任务 t：有叫任务名、前台没在跑命令、shell 还在仓库根的终端标签就用它，不然在最后新开一个（名字是任务名）；
 // 在仓库根跑，切到这个仓库、打开底栏、键盘给它，记进跑过的任务。shell 没启动的先启动、出了提示符再敲。
 func (tm TermMod) RunTask(r *Repo, t tasks.Task) {
-	if t.Cmd == "" {
+	if t.Cmd == "" && len(t.Args) == 0 {
 		return
 	}
 	tm.selectIdleTerm(r, t.Name)
 	tm.noteTask(r, t)
-	tm.termInput(r, t.Cmd, true, false)
+	var p *TermPane
+	if tab := tm.CurTermTab(r); tab != nil {
+		p = tab.Current()
+	}
+	tm.termInput(r, taskCommand(t, tm.paneShell(p)), true, false)
 	tm.a.MarkDirty()
 }
 

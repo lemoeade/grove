@@ -1,9 +1,7 @@
 package docs
 
 import (
-	"slices"
 	"sort"
-	"strings"
 
 	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
@@ -49,7 +47,7 @@ func (t *HunkTracker) Hunks(old, nw *text.Buffer) []text.DiffHunk {
 	}
 	prev := t.prev
 	t.prev = now
-	r := diffRevs(prev, now)
+	r := diffSnapRevs(prev, now)
 	if r.pre == r.oldEnd && r.pre == r.newEnd {
 		return t.hunks // 撤销又重做回同样的字
 	}
@@ -58,23 +56,7 @@ func (t *HunkTracker) Hunks(old, nw *text.Buffer) []text.DiffHunk {
 	lo, hi := prev.LineOf(r.pre), prev.LineOf(r.oldEnd)
 	from, to := now.LineOf(r.pre), now.LineOf(r.newEnd)
 	delta := (to - from) - (hi - lo)
-	hs := slices.Clone(t.hunks)
-	touched := make([]bool, len(hs))
-	for i := range hs {
-		h := &hs[i]
-		switch {
-		case h.NewEnd < lo && h.NewStart < lo:
-		case h.NewStart > hi+1:
-			h.NewStart += delta
-			h.NewEnd += delta
-		default:
-			touched[i] = true
-			h.NewStart = min(h.NewStart, from)
-			h.NewEnd = max(h.NewEnd+delta, h.NewStart)
-		}
-	}
-	t.hunks = hs
-	t.redo(old.Snapshot(), now, from, to, touched)
+	t.redo(old.Snapshot(), now, lo, hi, from, to, delta)
 	return t.hunks
 }
 
@@ -84,54 +66,46 @@ func (t *HunkTracker) full(old, nw text.Snapshot) {
 	t.hunks = lineHunks(snapLines(old, 0, old.LineCount()), snapLines(nw, 0, nw.LineCount()), 0, 0)
 }
 
-// redo 把新文字的 from..to 行（含两头）连同前后几行没改的、碰到的块重比：范围一直放大到没有块跨过它的两头，
-// 这样它前后的行在两边是对得上的。
-func (t *HunkTracker) redo(old, nw text.Snapshot, from, to int, touched []bool) {
+// redo 把新文字的 from..to 行（含两头）连同前后几行没改的、碰到的块重比：范围放大到没有块跨过它的两头，
+// 这样它前后的行在两边是对得上的。原有块按新文件行号严格递增且互不重叠，用二分定位并在一次遍历中拼回。
+func (t *HunkTracker) redo(old, nw text.Snapshot, lo, hi, from, to, delta int) {
+	hs := t.hunks
+	// [0, t0) 在改动前，[t0, t1) 碰到了改动，[t1, len(hs)) 在改动后（平移 delta）
+	t0 := sort.Search(len(hs), func(i int) bool { return hs[i].NewEnd >= lo })
+	t1 := t0 + sort.Search(len(hs)-t0, func(i int) bool { return hs[t0+i].NewStart > hi+1 })
+
 	nNew, nOld := nw.LineCount(), old.LineCount()
 	newFrom := max(0, from-hunkPad)
 	newTo := min(nNew, to+1+hunkPad)
-	for i, h := range t.hunks {
-		if touched[i] {
-			newFrom = max(0, min(newFrom, h.NewStart-1))
-			newTo = min(nNew, max(newTo, h.NewEnd+1))
-		}
+	for _, h := range hs[t0:t1] {
+		ns := min(h.NewStart, from)
+		ne := max(h.NewEnd+delta, ns)
+		newFrom = max(0, min(newFrom, ns-1))
+		newTo = min(nNew, max(newTo, ne+1))
 	}
-	for changed := true; changed; {
-		changed = false
-		for i, h := range t.hunks {
-			if touched[i] {
-				continue
-			}
-			if h.NewStart < newFrom && h.NewEnd > newFrom {
-				newFrom, changed = h.NewStart, true
-			}
-			if h.NewStart < newTo && h.NewEnd > newTo {
-				newTo, changed = h.NewEnd, true
-			}
-		}
+	// 前后未碰到的块互不重叠且有序：最多各有一个块跨过 newFrom / newTo，二分一次即定。
+	bEnd := sort.Search(t0, func(i int) bool { return hs[i].NewEnd > newFrom })
+	if bEnd < t0 && hs[bEnd].NewStart < newFrom {
+		newFrom = hs[bEnd].NewStart
+	}
+	aOff := sort.Search(len(hs)-t1, func(i int) bool { return hs[t1+i].NewEnd+delta > newTo })
+	if t1+aOff < len(hs) && hs[t1+aOff].NewStart+delta < newTo {
+		newTo = hs[t1+aOff].NewEnd + delta
 	}
 	if newTo-newFrom > hunkMaxRegion {
 		t.full(old, nw)
 		return
 	}
-	// 范围前面、后面的块留着，里面的重比
-	var before, after []text.DiffHunk
-	beforeDelta, afterDelta := 0, 0
-	for i, h := range t.hunks {
-		if touched[i] {
-			continue
-		}
-		switch {
-		case h.NewEnd <= newFrom && (h.NewStart < newFrom || h.NewStart == h.NewEnd):
-			before = append(before, h)
-			beforeDelta += (h.OldEnd - h.OldStart) - (h.NewEnd - h.NewStart)
-		case h.NewStart >= newTo && (h.NewEnd > newTo || h.NewStart == h.NewEnd):
-			after = append(after, h)
-			afterDelta += (h.OldEnd - h.OldStart) - (h.NewEnd - h.NewStart)
-		}
+	// 范围前面留 hs[:bEnd]，后面留 hs[aStart:]（平移 delta）；前后净行差可直接从相邻块端点 O(1) 得到。
+	aStart := t1 + sort.Search(len(hs)-t1, func(i int) bool { return hs[t1+i].NewStart+delta >= newTo })
+	oldFrom := newFrom
+	if bEnd > 0 {
+		oldFrom = newFrom + (hs[bEnd-1].OldEnd - hs[bEnd-1].NewEnd)
 	}
-	oldFrom := newFrom + beforeDelta
-	oldTo := nOld - (nNew - newTo) - afterDelta
+	oldTo := nOld - (nNew - newTo)
+	if aStart < len(hs) {
+		oldTo = newTo + (hs[aStart].OldStart - (hs[aStart].NewStart + delta))
+	}
 	if oldFrom < 0 || oldTo < oldFrom || oldTo > nOld {
 		t.full(old, nw)
 		return
@@ -144,7 +118,7 @@ func (t *HunkTracker) redo(old, nw text.Snapshot, from, to int, touched []bool) 
 			continue
 		}
 		n := h.NewEnd - h.NewStart
-		lo, hi := h.NewStart, h.NewStart
+		sl, sh := h.NewStart, h.NewStart
 		limLo, limHi := newFrom, newTo-n
 		if i > 0 {
 			limLo = max(limLo, mid[i-1].NewEnd+1)
@@ -152,14 +126,14 @@ func (t *HunkTracker) redo(old, nw text.Snapshot, from, to int, touched []bool) 
 		if i+1 < len(mid) {
 			limHi = min(limHi, mid[i+1].NewStart-1-n)
 		}
-		for lo > limLo && nw.Line(lo-1) == nw.Line(lo-1+n) {
-			lo--
+		for sl > limLo && nw.Line(sl-1) == nw.Line(sl-1+n) {
+			sl--
 		}
-		for hi < limHi && nw.Line(hi) == nw.Line(hi+n) {
-			hi++
+		for sh < limHi && nw.Line(sh) == nw.Line(sh+n) {
+			sh++
 		}
 		best, bestOver := h.NewStart, overlap(h.NewStart, h.NewEnd, from, to+1)
-		for p := lo; p <= hi; p++ {
+		for p := sl; p <= sh; p++ {
 			if o := overlap(p, p+n, from, to+1); o > bestOver {
 				best, bestOver = p, o
 			}
@@ -167,33 +141,44 @@ func (t *HunkTracker) redo(old, nw text.Snapshot, from, to int, touched []bool) 
 		shift := best - h.NewStart
 		h.OldStart, h.OldEnd, h.NewStart, h.NewEnd = h.OldStart+shift, h.OldEnd+shift, h.NewStart+shift, h.NewEnd+shift
 	}
-	t.hunks = mergeHunks(append(append(append([]text.DiffHunk{}, before...), mid...), after...))
+	// before、mid、after 三段已按顺序排好，单次预分配拼出并合并挨着的块。
+	out := make([]text.DiffHunk, 0, bEnd+len(mid)+(len(hs)-aStart))
+	appendMerged := func(h text.DiffHunk) {
+		if h.OldStart == h.OldEnd && h.NewStart == h.NewEnd {
+			return
+		}
+		if n := len(out); n > 0 && out[n-1].OldEnd == h.OldStart && out[n-1].NewEnd == h.NewStart {
+			out[n-1].OldEnd, out[n-1].NewEnd = h.OldEnd, h.NewEnd
+			return
+		}
+		out = append(out, h)
+	}
+	out = append(out, hs[:bEnd]...)
+	for _, h := range mid {
+		appendMerged(h)
+	}
+	if aStart < len(hs) {
+		h := hs[aStart]
+		h.NewStart += delta
+		h.NewEnd += delta
+		appendMerged(h)
+		for _, h := range hs[aStart+1:] {
+			h.NewStart += delta
+			h.NewEnd += delta
+			out = append(out, h)
+		}
+	}
+	t.hunks = out
 }
 
 func overlap(a0, a1, b0, b1 int) int { return max(0, min(a1, b1)-max(a0, b0)) }
 
-// mergeHunks 按位置排好，把挨着的块并成一块。
-func mergeHunks(hs []text.DiffHunk) []text.DiffHunk {
-	sort.SliceStable(hs, func(i, j int) bool {
-		return hs[i].NewStart < hs[j].NewStart || hs[i].NewStart == hs[j].NewStart && hs[i].OldStart < hs[j].OldStart
-	})
-	out := hs[:0]
-	for _, h := range hs {
-		if h.OldStart == h.OldEnd && h.NewStart == h.NewEnd {
-			continue
-		}
-		if n := len(out); n > 0 && out[n-1].OldEnd == h.OldStart && out[n-1].NewEnd == h.NewStart {
-			out[n-1].OldEnd, out[n-1].NewEnd = h.OldEnd, h.NewEnd
-			continue
-		}
-		out = append(out, h)
-	}
-	return out
-}
-
 // lineHunks 是两组行的改动块，行号加上 oldFrom、newFrom。
 func lineHunks(a, b []string, oldFrom, newFrom int) []text.DiffHunk {
-	hs := linediff.Hunks(linediff.Align(a, b))
+	hs := linediff.DiffHunks(a, b, false)
+	if len(hs) == 0 {
+		return nil
+	}
 	out := make([]text.DiffHunk, len(hs))
 	for i, h := range hs {
 		out[i] = text.DiffHunk{OldStart: h.OldStart + oldFrom, OldEnd: h.OldEnd + oldFrom, NewStart: h.NewStart + newFrom, NewEnd: h.NewEnd + newFrom}
@@ -206,7 +191,7 @@ func snapLines(s text.Snapshot, from, to int) []string {
 	if from >= to || s.Len() == 0 {
 		return nil
 	}
-	return strings.Split(s.Slice(s.LineStart(from), s.LineEnd(to-1)), "\n")
+	return text.LinesRange(s, from, to)
 }
 
 // RevertHunk 把缓冲区 nw 里的改动块 h 换回 old 里那几行（一步，进撤销）。

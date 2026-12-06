@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"math"
 	"slices"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -22,13 +23,8 @@ type Group struct {
 	W, H float32 // 界面上一帧排出来的大小，分屏前看分不分得开（0 = 没排过，算分得开）
 }
 
-// EdNode 是编辑器组的拆分树：叶子是一组（G），否则是左右（Row）或上下分的两半，A 占 Ratio。
-type EdNode struct {
-	G     *Group
-	Row   bool
-	Ratio float32
-	A, B  *EdNode
-}
+// EdNode 是编辑器组的拆分树：叶子是一组（Leaf），否则是左右（Row）或上下分的两半，A 占 Ratio。
+type EdNode = SplitNode[*Group]
 
 // Side 是拖着的标签在一组的哪一块：中间是搬进这组，四边是在那一侧分出新的一组。
 type Side int
@@ -91,29 +87,16 @@ func (em EdMod) FocusedGroup() *Group {
 func (em EdMod) Editors() *EdNode {
 	if em.a.Ws.Editor.Ed == nil {
 		em.a.Ws.Editor.Grp = &Group{sel: -1}
-		em.a.Ws.Editor.Ed = &EdNode{G: em.a.Ws.Editor.Grp}
+		em.a.Ws.Editor.Ed = &EdNode{Leaf: em.a.Ws.Editor.Grp}
 	}
 	return em.a.Ws.Editor.Ed
 }
 
 // Split 是不是分了屏（不止一组）。
-func (em EdMod) Split() bool { return em.Editors().G == nil }
+func (em EdMod) Split() bool { return em.Editors().Leaf == nil }
 
 // Groups 是所有组，从左到右、从上到下。
-func (em EdMod) Groups() []*Group {
-	var out []*Group
-	var walk func(n *EdNode)
-	walk = func(n *EdNode) {
-		if n.G != nil {
-			out = append(out, n.G)
-			return
-		}
-		walk(n.A)
-		walk(n.B)
-	}
-	walk(em.Editors())
-	return out
-}
+func (em EdMod) Groups() []*Group { return em.Editors().Leaves() }
 
 // GroupDocs 是组 g 的标签和它的当前标签（下标，-1 为没有）。g 为 nil（GroupOf 找不到的标签）时没有。
 func (em EdMod) GroupDocs(g *Group) ([]*docs.Doc, int) {
@@ -193,7 +176,7 @@ func (em EdMod) swapTo(g *Group) {
 
 // FocusGroup 把键盘给组 g（点了它的标签或里面的编辑器）：‹ › 记一步，Git 栏的选中跟着它的当前标签。
 func (em EdMod) FocusGroup(g *Group) {
-	if g == em.a.Ws.Editor.Grp || em.Editors().leaf(g) == nil {
+	if g == em.a.Ws.Editor.Grp || em.Editors().Find(g) == nil {
 		return
 	}
 	em.markNav()
@@ -238,12 +221,12 @@ func (em EdMod) takeOut(g *Group, d *docs.Doc) {
 
 // collapse 收起空了的组 g：兄弟占满它的位置；键盘在 g 上就给占过来那一半的第一组。只剩一组时不收。
 func (em EdMod) collapse(g *Group) {
-	s := em.Editors().cut(g)
+	s := em.Editors().Cut(g)
 	if s == nil {
 		return
 	}
 	if g == em.a.Ws.Editor.Grp {
-		em.swapTo(s.first())
+		em.swapTo(s.First())
 		em.win().RequestFocus(FocusEditor)
 	}
 	em.a.MarkDirty()
@@ -253,7 +236,7 @@ func (em EdMod) collapse(g *Group) {
 // （别和那组的预览标签抢位置）；原来那组空了就收起。
 func (em EdMod) MoveDocTo(d *docs.Doc, g *Group, at int) {
 	from := em.GroupOf(d)
-	if from == nil || em.Editors().leaf(g) == nil {
+	if from == nil || em.Editors().Find(g) == nil {
 		return
 	}
 	em.markNav()
@@ -337,13 +320,13 @@ func (em EdMod) DropDoc(d *docs.Doc, g *Group, s Side) {
 
 // splitOff 把组 g 的叶子分成两半，新的一半在 s 那一侧，把 d 搬进去。
 func (em EdMod) splitOff(d *docs.Doc, g *Group, s Side) {
-	n := em.Editors().leaf(g)
-	old, nn := *n, &EdNode{G: &Group{sel: -1}}
+	n := em.Editors().Find(g)
+	old, nn := *n, &EdNode{Leaf: &Group{sel: -1}}
 	*n = EdNode{Row: s == SideLeft || s == SideRight, Ratio: 0.5, A: &old, B: nn}
 	if s == SideLeft || s == SideTop {
 		n.A, n.B = nn, &old
 	}
-	em.MoveDocTo(d, nn.G, -1)
+	em.MoveDocTo(d, nn.Leaf, -1)
 }
 
 // SplitEditor 是 ⌘\ / ⌥⌘\：当前标签搬到右边 / 下面新分出来的一组。没有标签不动；这组只有它一个、
@@ -417,7 +400,7 @@ func (em EdMod) openFilesSide(files []repoFile) {
 // openFilesIn 把 files 按顺序在组 g 里打开成固定标签，最后一个当前；已经开在别的组的搬过来。
 // g 已经不在编辑器区里时什么都不做，报 false。
 func (em EdMod) openFilesIn(g *Group, files []repoFile) bool {
-	if em.Editors().leaf(g) == nil {
+	if em.Editors().Find(g) == nil {
 		return false
 	}
 	for _, f := range files {
@@ -466,48 +449,9 @@ func (em EdMod) MergeGroups() {
 	for _, g := range em.Groups() {
 		g.docs = nil
 	}
-	em.a.Ws.Editor.Ed = &EdNode{G: em.a.Ws.Editor.Grp}
+	em.a.Ws.Editor.Ed = &EdNode{Leaf: em.a.Ws.Editor.Grp}
 	em.a.Ws.Editor.Docs, em.a.Ws.Editor.Sel = all, slices.Index(all, cur)
 	em.a.MarkDirty()
-}
-
-// leaf 是组 g 所在的叶子，没有为 nil。
-func (n *EdNode) leaf(g *Group) *EdNode {
-	if n.G != nil {
-		if n.G == g {
-			return n
-		}
-		return nil
-	}
-	if l := n.A.leaf(g); l != nil {
-		return l
-	}
-	return n.B.leaf(g)
-}
-
-// cut 把组 g 从树里拿掉，另一半占满两半的位置，返回占过来的那一半；g 是唯一的一组时返回 nil。
-func (n *EdNode) cut(g *Group) *EdNode {
-	if n.G != nil {
-		return nil
-	}
-	for _, kid := range [2]struct{ me, other *EdNode }{{n.A, n.B}, {n.B, n.A}} {
-		if kid.me.G == g {
-			*n = *kid.other
-			return n
-		}
-	}
-	if s := n.A.cut(g); s != nil {
-		return s
-	}
-	return n.B.cut(g)
-}
-
-// first 是这一半里第一组。
-func (n *EdNode) first() *Group {
-	for n.G == nil {
-		n = n.A
-	}
-	return n.G
 }
 
 // layout 是存进会话的拆分树：叶子记这组的文件标签在会话 Tabs 里的下标（idx 里查，不记的没有）。只有一组时为 nil。
@@ -517,11 +461,11 @@ func (em EdMod) layout(idx map[*docs.Doc]int) *workspace.Layout {
 	}
 	var walk func(n *EdNode) *workspace.Layout
 	walk = func(n *EdNode) *workspace.Layout {
-		if n.G == nil {
+		if n.Leaf == nil {
 			return &workspace.Layout{Row: n.Row, Ratio: n.Ratio, A: walk(n.A), B: walk(n.B)}
 		}
-		l := &workspace.Layout{Focus: n.G == em.a.Ws.Editor.Grp}
-		ds, sel := em.GroupDocs(n.G)
+		l := &workspace.Layout{Focus: n.Leaf == em.a.Ws.Editor.Grp}
+		ds, sel := em.GroupDocs(n.Leaf)
 		for i, d := range ds {
 			if t, ok := idx[d]; ok {
 				if i == sel {
@@ -535,6 +479,9 @@ func (em EdMod) layout(idx map[*docs.Doc]int) *workspace.Layout {
 	return walk(em.Editors())
 }
 
+// maxLayoutDepth 限制会话里编辑器拆分树的最大嵌套深度，防止损坏的 state.json 递归过深。
+const maxLayoutDepth = 32
+
 // restoreLayout 按会话里的拆分树把重开的标签（opened[i] 是会话 Tabs[i] 重开的，没开成为 nil）分回各组：
 // 一个标签只进第一个记着它的组，没有标签的组不要，树里没记的标签放进有键盘的组。分出来不到两组就照旧一组。
 func (em EdMod) restoreLayout(l *workspace.Layout, opened []*docs.Doc) {
@@ -543,18 +490,18 @@ func (em EdMod) restoreLayout(l *workspace.Layout, opened []*docs.Doc) {
 	}
 	used := map[*docs.Doc]bool{}
 	var focus *Group
-	var build func(l *workspace.Layout) *EdNode
-	build = func(l *workspace.Layout) *EdNode {
-		if l == nil {
+	var build func(l *workspace.Layout, depth int) *EdNode
+	build = func(l *workspace.Layout, depth int) *EdNode {
+		if l == nil || depth >= maxLayoutDepth {
 			return nil
 		}
 		if l.A != nil || l.B != nil {
-			x, y := build(l.A), build(l.B)
+			x, y := build(l.A, depth+1), build(l.B, depth+1)
 			if x == nil || y == nil {
 				return cmp.Or(x, y)
 			}
 			r := l.Ratio
-			if r <= 0 || r >= 1 {
+			if f := float64(r); math.IsNaN(f) || math.IsInf(f, 0) || r <= 0 || r >= 1 {
 				r = 0.5
 			}
 			return &EdNode{Row: l.Row, Ratio: min(max(r, 0.12), 0.88), A: x, B: y}
@@ -577,10 +524,10 @@ func (em EdMod) restoreLayout(l *workspace.Layout, opened []*docs.Doc) {
 		if l.Focus || focus == nil {
 			focus = g
 		}
-		return &EdNode{G: g}
+		return &EdNode{Leaf: g}
 	}
-	root := build(l)
-	if root == nil || root.G != nil {
+	root := build(l, 0)
+	if root == nil || root.Leaf != nil {
 		return
 	}
 	for _, d := range em.a.Ws.Editor.Docs {

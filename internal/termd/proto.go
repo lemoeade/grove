@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"time"
 )
 
@@ -41,7 +42,7 @@ const (
 	frameError   = 'e'
 )
 
-const maxFrame = 256 << 20
+const maxFrame = 32 << 20
 
 // NewReq 开一个新会话。Env 是应用当时的环境（shell 用它，termd 自己的不算），终端配置的环境接在后面（同名的后面的算）。
 // Args 是给 Shell 的参数（终端配置的），空为 -l。Feed 是 shell 起来之前先喂给会话终端的（上次窗口里存下的回滚），
@@ -98,17 +99,43 @@ type Info struct {
 // ErrGone 是要接的会话不在了（termd 重启过、被关了）。
 var ErrGone = errors.New("termd: 会话不在了")
 
-func encodeFrame(typ byte, p []byte) []byte {
-	b := make([]byte, 5+len(p))
-	b[0] = typ
-	binary.BigEndian.PutUint32(b[1:5], uint32(len(p)))
-	copy(b[5:], p)
-	return b
-}
+// smallFrameLimit 以下的帧在栈上拼出头与正文一次写出（1 次系统调用、0 堆分配）。
+const smallFrameLimit = 256
 
 func writeFrame(w io.Writer, typ byte, p []byte) error {
-	_, err := w.Write(encodeFrame(typ, p))
-	return err
+	if len(p) <= smallFrameLimit {
+		// 对 *net.UnixConn 走具体类型分支，避免经 io.Writer 接口调用导致栈缓冲逃逸到堆
+		if uc, ok := w.(*net.UnixConn); ok {
+			var buf [5 + smallFrameLimit]byte
+			buf[0] = typ
+			binary.BigEndian.PutUint32(buf[1:5], uint32(len(p)))
+			copy(buf[5:], p)
+			_, err := uc.Write(buf[:5+len(p)])
+			return err
+		}
+		var buf [5 + smallFrameLimit]byte
+		buf[0] = typ
+		binary.BigEndian.PutUint32(buf[1:5], uint32(len(p)))
+		copy(buf[5:], p)
+		_, err := w.Write(buf[:5+len(p)])
+		return err
+	}
+	var hdr [5]byte
+	hdr[0] = typ
+	binary.BigEndian.PutUint32(hdr[1:], uint32(len(p)))
+	if conn, ok := w.(net.Conn); ok {
+		bufs := net.Buffers{hdr[:], p}
+		_, err := bufs.WriteTo(conn)
+		return err
+	}
+	if _, err := w.Write(hdr[:]); err != nil {
+		return err
+	}
+	if len(p) > 0 {
+		_, err := w.Write(p)
+		return err
+	}
+	return nil
 }
 
 func writeJSON(w io.Writer, typ byte, v any) error {
@@ -127,6 +154,9 @@ func readFrame(r *bufio.Reader) (byte, []byte, error) {
 	n := binary.BigEndian.Uint32(head[1:])
 	if n > maxFrame {
 		return 0, nil, fmt.Errorf("termd: 帧太大（%d 字节）", n)
+	}
+	if n == 0 {
+		return head[0], nil, nil
 	}
 	p := make([]byte, n)
 	if _, err := io.ReadFull(r, p); err != nil {

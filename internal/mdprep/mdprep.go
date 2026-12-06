@@ -12,9 +12,15 @@
 package mdprep
 
 import (
+	"cmp"
+	"crypto/rand"
+	"encoding/hex"
+	"html"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/emoji"
 )
@@ -50,6 +56,29 @@ type Region struct {
 	Tag  string
 	Open string
 	Body string
+
+	// 容器开标签块的预解析元数据（由 Prepare 在解析期算好，预览渲染直接读取、无需每帧跑正则）：
+	// Align 是对齐（"center" / "right" / "left" / ""；<center> 与 align="middle" 归一为 "center"），
+	// Summary 是 <details> 里 <summary> 的纯文本（去标签、解实体、压空白；没有或为空时为 ""），
+	// OpenAttr 是 <details> 开标签是否带 open 属性，
+	// HeadHTML 是去掉开标签（以及 <details> 的 <summary>…）并裁去首尾空白后剩余的 HTML。
+	Align    string
+	Summary  string
+	OpenAttr bool
+	HeadHTML string
+	parsed   bool
+}
+
+// ParsedContainer 返回容器开标签块的预解析元数据（对齐、摘要、open 属性、开标签块剩余 HTML）。
+// Prepare 产出的 Region 已在解析期填好并只读复用（零分配、并发安全）；手工构造的 Region 则按需解析。
+func (r *Region) ParsedContainer() (align, summary string, open bool, headHTML string) {
+	if r == nil {
+		return "", "", false, ""
+	}
+	if r.parsed {
+		return r.Align, r.Summary, r.OpenAttr, r.HeadHTML
+	}
+	return parseContainerOpen(r.Tag, r.Open)
 }
 
 // Doc 是整理过的源码。
@@ -60,23 +89,67 @@ type Doc struct {
 	Defs string
 	// Footnotes 是有脚注定义（[^x]: …）：分块画时脚注编号和跳转会断，有它就不分块
 	Footnotes bool
+
+	// token 是防伪造的 8 字节随机十六进制口令：只要文档整理出了任何 Region 就无条件生成并附在围栏信息串末尾，
+	// 防止正文（含引用块、列表里嵌套的转义围栏，如 > ```grove\-region 0）冒充真正的容器或 front matter。
+	token string
 }
 
 // Region 返回围栏代码块 info / code 对应的那一段；不是整理出来的返回 nil。
 func (d *Doc) Region(info, code string) *Region {
+	if d == nil || len(d.Regions) == 0 || d.token == "" {
+		return nil
+	}
 	rest, ok := strings.CutPrefix(info, Lang+" ")
 	if !ok {
 		return nil
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(rest))
-	if err != nil || n < 0 || n >= len(d.Regions) || d.Regions[n].Code != code {
+	f := strings.Fields(rest)
+	if len(f) != 2 || f[1] != d.token {
+		return nil
+	}
+	n, err := strconv.Atoi(f[0])
+	if err != nil || n < 0 || n >= len(d.Regions) || d.Regions[n].Code != normalizeLF(code) {
 		return nil
 	}
 	return &d.Regions[n]
 }
 
-// containerTags 是认的跨块容器。
-var containerTags = []string{"details", "div", "center", "p", "section", "article", "figure", "blockquote"}
+// RegionAt 同 Region，但同时校验代码块在源码里的起始行号（从 0 数）。
+func (d *Doc) RegionAt(info, code string, line int) *Region {
+	r := d.Region(info, code)
+	if r == nil || r.Line != line {
+		return nil
+	}
+	return r
+}
+
+// normalizeLF 把 \r\n 和单独的 \r 统一成 \n（与 CommonMark 解析器输出的 CodeBlockView.Code() 一致）。
+func normalizeLF(s string) string {
+	if strings.IndexByte(s, '\r') < 0 {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.ReplaceAll(s, "\r", "\n")
+}
+
+// newToken 生成一个不在 src 里出现的随机十六进制口令。
+func newToken(src string) string {
+	var b [8]byte
+	for {
+		_, _ = rand.Read(b[:])
+		tok := hex.EncodeToString(b[:])
+		if !strings.Contains(src, tok) {
+			return tok
+		}
+	}
+}
+
+// containerTags 是认的跨块容器，closeTags 是对应的闭标签（静态表，避免循环里拼字符串）。
+var (
+	containerTags = [...]string{"details", "div", "center", "p", "section", "article", "figure", "blockquote"}
+	closeTags     = [...]string{"</details>", "</div>", "</center>", "</p>", "</section>", "</article>", "</figure>", "</blockquote>"}
+)
 
 // Prepare 整理 src。没有要整理的地方时 Src 就是 src 本身（同一个字符串）。
 func Prepare(src string) *Doc {
@@ -85,55 +158,88 @@ func Prepare(src string) *Doc {
 	return d
 }
 
+// nextLine 返回从 off 起这一行的结束偏移（包含 '\n'；最后一行无换行时为 len(src)）。
+func nextLine(src string, off int) int {
+	if j := strings.IndexByte(src[off:], '\n'); j >= 0 {
+		return off + j + 1
+	}
+	return len(src)
+}
+
+// trimEOL 去掉行尾所有的 \r 和 \n，零分配。
+func trimEOL(s string) string {
+	n := len(s)
+	for n > 0 && (s[n-1] == '\n' || s[n-1] == '\r') {
+		n--
+	}
+	return s[:n]
+}
+
+// trimSpaceRight 去掉行尾空格、制表符、\r 和 \n，零分配。
+func trimSpaceRight(s string) string {
+	n := len(s)
+	for n > 0 {
+		switch s[n-1] {
+		case ' ', '\t', '\r', '\n':
+			n--
+		default:
+			return s[:n]
+		}
+	}
+	return ""
+}
+
 func prepare(src string) *Doc {
 	d := &Doc{Src: src}
 	if !strings.Contains(src, "---") && !strings.Contains(src, "+++") && !strings.Contains(src, "<") && !strings.Contains(src, "]:") {
 		return d
 	}
-	lines := strings.SplitAfter(src, "\n")
-	if lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
+	type replacement struct {
+		start, end int
+		fence      string
+		regionIdx  int // ≥ 0 表示开围栏并输出 "<Lang> <idx> <token>"；< 0 表示闭围栏
 	}
-	out := lines
-	copied := false
-	replace := func(i int, s string) {
-		if !copied {
-			out = append([]string(nil), lines...)
-			copied = true
+	var reps []replacement
+	ensureToken := func() {
+		if d.token == "" {
+			d.token = newToken(src)
 		}
-		nl := ""
-		if strings.HasSuffix(lines[i], "\n") {
-			nl = "\n"
-		}
-		out[i] = s + nl
 	}
-	start := 0
-	if r, end, ok := frontMatter(lines); ok {
-		r.Line, r.Lines = 0, end+1
-		r.Code = strings.Join(lines[1:end], "")
+	startLine := 0
+	off := 0
+	if r, line0End, endLine, endStart, endEnd, ok := frontMatter(src); ok {
+		r.Line, r.Lines = 0, endLine+1
+		r.Code = normalizeLF(r.Raw)
 		fence := fenceFor(r.Code)
-		replace(0, fence+Lang+" "+strconv.Itoa(len(d.Regions)))
-		replace(end, fence)
+		ensureToken()
+		reps = append(reps,
+			replacement{0, line0End, fence, len(d.Regions)},
+			replacement{endStart, endEnd, fence, -1},
+		)
 		d.Regions = append(d.Regions, r)
-		start = end + 1
+		startLine = endLine + 1
+		off = endEnd
 	}
 
-	// 一趟走完：每种容器标签记着到这一行为止开、闭标签的差（total），没配平的开标签压在那个标签的栈上（base 是它
-	// 开之前的差）；差降到某个开标签的 base 时就定了它：正好等于、这一行又只写着闭标签就是一段，否则不是。以前每个
-	// 没配平的开标签各自往后扫到配平（或文件尾），开标签多、又都没闭的时候是 开标签数×行数。
+	// 一趟流式走完（不预先 strings.SplitAfter）：每种容器标签记着到这一行为止开、闭标签的差（total），
+	// 没配平的开标签压在那个标签的栈上（base 是它开之前的差）；差降到某个开标签的 base 时就定了它：
+	// 正好等于、这一行又只写着闭标签就是一段，否则不是。
 	type cand struct {
-		i, end, last int
+		i, last      int
+		iStart, iEnd int
+		endOff       int
+		lastStart    int
+		lastEnd      int
 		tag          string
 		ok           bool
 	}
 	type pend struct{ c, base int }
 	var cands []cand
-	total := make([]int, len(containerTags))
-	stacks := make([][]pend, len(containerTags))
-	deltas := make([]int, len(containerTags))
-	step := func(k int) {
-		ln := strings.TrimRight(lines[k], "\r\n")
-		if !tagDeltas(ln, deltas) {
+	var total [len(containerTags)]int
+	var stacks [len(containerTags)][]pend
+	var deltas [len(containerTags)]int
+	step := func(k, kStart, kEnd int, ln string) {
+		if !tagDeltas(ln, deltas[:]) {
 			return
 		}
 		for t, dt := range deltas {
@@ -147,7 +253,9 @@ func prepare(src string) *Doc {
 				st = st[:len(st)-1]
 				c := &cands[top.c]
 				c.last = k
-				c.ok = top.base == total[t] && strings.EqualFold(strings.TrimSpace(ln), "</"+containerTags[t]+">")
+				c.lastStart = kStart
+				c.lastEnd = kEnd
+				c.ok = top.base == total[t] && eqFoldASCII(strings.TrimSpace(ln), closeTags[t])
 			}
 			stacks[t] = st
 		}
@@ -162,67 +270,123 @@ func prepare(src string) *Doc {
 	var fc byte // 在围栏代码块里：围栏的字符和长度
 	var fn int
 	comment := false
-	for i := start; i < len(lines); i++ {
-		ln := strings.TrimRight(lines[i], "\r\n")
+	lineIdx := startLine
+	for off < len(src) {
+		lineEnd := nextLine(src, off)
+		ln := trimEOL(src[off:lineEnd])
 		if fc != 0 {
 			if c, n, info := fenceLine(ln); c == fc && n >= fn && strings.TrimSpace(info) == "" {
 				fc = 0
 			}
+			lineIdx++
+			off = lineEnd
 			continue
 		}
 		if comment {
 			if strings.Contains(ln, "-->") {
 				comment = false
 			}
+			lineIdx++
+			off = lineEnd
 			continue
 		}
-		if c, n, info := fenceLine(ln); c != 0 && (c == '~' || !strings.Contains(info, "`")) {
+		if c, n, info := fenceLine(ln); c != 0 && (c == '~' || strings.IndexByte(info, '`') < 0) {
 			fc, fn = c, n
+			lineIdx++
+			off = lineEnd
 			continue
 		}
-		if strings.HasPrefix(ln, "<!--") {
-			comment = !strings.Contains(ln[4:], "-->")
+		if s, ok := trimIndent3(ln); ok && strings.HasPrefix(s, "<!--") {
+			comment = !strings.Contains(s[4:], "-->")
+			lineIdx++
+			off = lineEnd
 			continue
 		}
 		if isDef(ln) {
-			notes = append(notes, note{i: i, def: strings.TrimSpace(ln)})
+			notes = append(notes, note{i: lineIdx, def: strings.TrimSpace(ln)})
 		}
-		if strings.HasPrefix(strings.TrimLeft(ln, " "), "[^") && strings.Contains(ln, "]:") {
-			notes = append(notes, note{i: i, foot: true})
+		if hasFootnoteDef(ln) {
+			notes = append(notes, note{i: lineIdx, foot: true})
 		}
-		if openTag(ln) == "" {
-			step(i)
+		if openTagIdx(ln) < 0 {
+			step(lineIdx, off, lineEnd, ln)
+			lineIdx++
+			off = lineEnd
 			continue
 		}
 		// 开标签所在的 HTML 块（到空行为止）：里面每个开标签行都可能是一段的开头（外层没配上时里层自己配）
-		type opener struct{ j, t, base int }
-		var opens []opener
-		end := i
-		for end < len(lines) && strings.TrimSpace(lines[end]) != "" {
-			if tag := openTag(strings.TrimRight(lines[end], "\r\n")); tag != "" {
-				t := slices.Index(containerTags, tag)
-				opens = append(opens, opener{end, t, total[t]})
+		type opener struct{ line, start, end, t, base int }
+		var openBuf [4]opener
+		opens := openBuf[:0]
+		curLine, curOff := lineIdx, off
+		for curOff < len(src) {
+			curEnd := nextLine(src, curOff)
+			rawLn := src[curOff:curEnd]
+			if strings.TrimSpace(rawLn) == "" {
+				break
 			}
-			step(end)
-			end++
+			lnTrim := trimEOL(rawLn)
+			if t := openTagIdx(lnTrim); t >= 0 {
+				opens = append(opens, opener{curLine, curOff, curEnd, t, total[t]})
+			}
+			step(curLine, curOff, curEnd, lnTrim)
+			curLine++
+			curOff = curEnd
 		}
+		// 记录每个标签在追加这一块前栈有多长，一块追加完再对新增（或乱序）部分稳定排序，避免循环里 slices.Insert 退化成 O(N²)。
+		var touched [len(containerTags)]bool
+		var oldLens [len(containerTags)]int
 		for _, o := range opens {
 			if total[o.t] <= o.base {
 				continue // 块里就配平了
 			}
-			cands = append(cands, cand{i: o.j, end: end, last: -1, tag: containerTags[o.t]})
-			st := stacks[o.t]
-			k := len(st)
-			for k > 0 && st[k-1].base > o.base {
-				k--
+			if !touched[o.t] {
+				touched[o.t] = true
+				oldLens[o.t] = len(stacks[o.t])
 			}
-			stacks[o.t] = slices.Insert(st, k, pend{len(cands) - 1, o.base})
+			cands = append(cands, cand{
+				i:      o.line,
+				iStart: o.start,
+				iEnd:   o.end,
+				endOff: curOff,
+				last:   -1,
+				tag:    containerTags[o.t],
+			})
+			stacks[o.t] = append(stacks[o.t], pend{len(cands) - 1, o.base})
 		}
-		i = end - 1
+		for t, ok := range touched {
+			if !ok {
+				continue
+			}
+			st := stacks[t]
+			from := oldLens[t]
+			// 检查新增部分是否已经单调非降（绝大多数情况都是，O(K) 直接过）
+			sorted := true
+			for k := max(from, 1); k < len(st); k++ {
+				if st[k].base < st[k-1].base {
+					sorted = false
+					break
+				}
+			}
+			if !sorted {
+				startSort := from
+				if from > 0 {
+					for k := from; k < len(st); k++ {
+						if st[k].base < st[from-1].base {
+							startSort = 0
+							break
+						}
+					}
+				}
+				slices.SortStableFunc(st[startSort:], func(a, b pend) int { return cmp.Compare(a.base, b.base) })
+			}
+		}
+		lineIdx = curLine
+		off = curOff
 	}
 
 	// 从前往后取配上了的，取了的那一段里面的不再看
-	next := start
+	next := startLine
 	var defs strings.Builder
 	n := 0
 	for _, c := range cands {
@@ -233,24 +397,35 @@ func prepare(src string) *Doc {
 			if notes[n].foot {
 				d.Footnotes = true
 			} else {
-				defs.WriteString(notes[n].def + "\n")
+				defs.WriteString(notes[n].def)
+				defs.WriteByte('\n')
 			}
 		}
 		for n < len(notes) && notes[n].i <= c.last {
 			n++
 		}
+		openStr := src[c.iStart:c.endOff]
+		align, summary, openAttr, headHTML := parseContainerOpen(c.tag, openStr)
 		r := Region{
-			Kind:  Container,
-			Tag:   c.tag,
-			Open:  strings.Join(lines[c.i:c.end], ""),
-			Body:  strings.Join(lines[c.end:c.last], ""),
-			Line:  c.i,
-			Lines: c.last - c.i + 1,
-			Code:  strings.Join(lines[c.i+1:c.last], ""),
+			Kind:     Container,
+			Tag:      c.tag,
+			Open:     openStr,
+			Body:     src[c.endOff:c.lastStart],
+			Line:     c.i,
+			Lines:    c.last - c.i + 1,
+			Code:     normalizeLF(src[c.iEnd:c.lastStart]),
+			Align:    align,
+			Summary:  summary,
+			OpenAttr: openAttr,
+			HeadHTML: headHTML,
+			parsed:   true,
 		}
 		fence := fenceFor(r.Code)
-		replace(c.i, fence+Lang+" "+strconv.Itoa(len(d.Regions)))
-		replace(c.last, fence)
+		ensureToken()
+		reps = append(reps,
+			replacement{c.iStart, c.iEnd, fence, len(d.Regions)},
+			replacement{c.lastStart, c.lastEnd, fence, -1},
+		)
 		d.Regions = append(d.Regions, r)
 		next = c.last + 1
 	}
@@ -258,51 +433,80 @@ func prepare(src string) *Doc {
 		if notes[n].foot {
 			d.Footnotes = true
 		} else {
-			defs.WriteString(notes[n].def + "\n")
+			defs.WriteString(notes[n].def)
+			defs.WriteByte('\n')
 		}
 	}
-	if copied {
-		d.Src = strings.Join(out, "")
+	if len(reps) > 0 {
+		var out strings.Builder
+		out.Grow(len(src) + 48*len(reps))
+		var numBuf [20]byte
+		prev := 0
+		for _, rep := range reps {
+			out.WriteString(src[prev:rep.start])
+			out.WriteString(rep.fence)
+			if rep.regionIdx >= 0 {
+				out.WriteString(Lang)
+				out.WriteByte(' ')
+				out.Write(strconv.AppendInt(numBuf[:0], int64(rep.regionIdx), 10))
+				out.WriteByte(' ')
+				out.WriteString(d.token)
+			}
+			orig := src[rep.start:rep.end]
+			if strings.HasSuffix(orig, "\r\n") {
+				out.WriteString("\r\n")
+			} else if strings.HasSuffix(orig, "\n") {
+				out.WriteByte('\n')
+			}
+			prev = rep.end
+		}
+		out.WriteString(src[prev:])
+		d.Src = out.String()
 	}
 	d.Defs = defs.String()
 	return d
 }
 
-// frontMatter 认第一行起的 front matter，返回它和结尾那一行。
-func frontMatter(lines []string) (Region, int, bool) {
-	first := strings.TrimRight(lines[0], " \t\r\n")
-	var closers []string
+// frontMatter 流式认第一行起的 front matter，返回它与首尾行字节偏移（不拆行数组）。
+func frontMatter(src string) (r Region, line0End, endLine, endStart, endEnd int, ok bool) {
+	if src == "" {
+		return Region{}, 0, 0, 0, 0, false
+	}
+	line0End = nextLine(src, 0)
+	first := trimSpaceRight(src[:line0End])
+	var closer1, closer2 string
 	format := ""
 	switch first {
 	case "---":
-		closers, format = []string{"---", "..."}, "yaml"
+		closer1, closer2, format = "---", "...", "yaml"
 	case "+++":
-		closers, format = []string{"+++"}, "toml"
+		closer1, format = "+++", "toml"
 	default:
-		return Region{}, 0, false
+		return Region{}, 0, 0, 0, 0, false
 	}
-	for i := 1; i < len(lines) && i < 400; i++ {
-		ln := strings.TrimRight(lines[i], " \t\r\n")
-		for _, c := range closers {
-			if ln == c {
-				if i == 1 {
-					return Region{}, 0, false // 空的：--- 紧跟 --- 不当 front matter
-				}
-				raw := strings.Join(lines[1:i], "")
-				r := Region{Kind: FrontMatter, Format: format, Raw: raw}
-				if format == "yaml" {
-					r.Meta = yamlMeta(raw)
-				} else {
-					r.Meta = tomlMeta(raw)
-				}
-				if format == "yaml" && r.Meta == nil {
-					return Region{}, 0, false // 读不出一个键：多半是分隔线加 setext 标题，不是 front matter
-				}
-				return r, i, true
+	off := line0End
+	for i := 1; off < len(src) && i < 400; i++ {
+		end := nextLine(src, off)
+		ln := trimSpaceRight(src[off:end])
+		if ln == closer1 || (closer2 != "" && ln == closer2) {
+			if i == 1 {
+				return Region{}, 0, 0, 0, 0, false // 空的：--- 紧跟 --- 不当 front matter
 			}
+			raw := src[line0End:off]
+			r = Region{Kind: FrontMatter, Format: format, Raw: raw}
+			if format == "yaml" {
+				r.Meta = yamlMeta(raw)
+			} else {
+				r.Meta = tomlMeta(raw)
+			}
+			if format == "yaml" && r.Meta == nil {
+				return Region{}, 0, 0, 0, 0, false // 读不出一个键：多半是分隔线加 setext 标题，不是 front matter
+			}
+			return r, line0End, i, off, end, true
 		}
+		off = end
 	}
-	return Region{}, 0, false
+	return Region{}, 0, 0, 0, 0, false
 }
 
 // yamlMeta 读 YAML 的顶层键值：key: value；值是缩进的列表（- a）时用逗号连起来；块标量（| 和 >）和嵌套的映射
@@ -397,6 +601,18 @@ func unquote(s string) string {
 	return s
 }
 
+// trimIndent3 去掉行首最多 3 个空格（CommonMark 块级语法允许的缩进）；缩进 4 格以上返回 ok=false。
+func trimIndent3(ln string) (string, bool) {
+	i := 0
+	for i < len(ln) && i < 4 && ln[i] == ' ' {
+		i++
+	}
+	if i > 3 {
+		return "", false
+	}
+	return ln[i:], true
+}
+
 // fenceLine 认围栏代码块的开头、结尾：最多 3 个空格的缩进，再 3 个以上 ` 或 ~。返回字符、个数和后面的信息串。
 func fenceLine(ln string) (byte, int, string) {
 	s := ln
@@ -428,33 +644,84 @@ func fenceFor(code string) string {
 			run = 0
 		}
 	}
-	return strings.Repeat("`", max(3, longest+1))
+	switch longest {
+	case 0, 1, 2:
+		return "```"
+	case 3:
+		return "````"
+	}
+	return strings.Repeat("`", longest+1)
 }
 
 // isDef 是一行链接引用定义：[名字]: 地址（不是脚注 [^x]:）。
 func isDef(ln string) bool {
-	s := strings.TrimLeft(ln, " ")
-	if len(ln)-len(s) > 3 || !strings.HasPrefix(s, "[") || strings.HasPrefix(s, "[^") {
+	i := 0
+	for i < len(ln) && i < 4 && ln[i] == ' ' {
+		i++
+	}
+	if i > 3 || i >= len(ln) || ln[i] != '[' || (i+1 < len(ln) && ln[i+1] == '^') {
 		return false
 	}
+	s := ln[i:]
 	j := strings.Index(s, "]:")
-	return j > 1 && !strings.Contains(s[1:j], "]")
+	return j > 1 && strings.IndexByte(s[1:j], ']') < 0
+}
+
+// hasFootnoteDef 判断行是否以任意前导空格 + "[^" 开头且包含 "]:"。
+func hasFootnoteDef(ln string) bool {
+	i := 0
+	for i < len(ln) && ln[i] == ' ' {
+		i++
+	}
+	return i+2 <= len(ln) && ln[i] == '[' && ln[i+1] == '^' && strings.Contains(ln[i+2:], "]:")
+}
+
+// eqFoldASCII 按 ASCII 不区分大小写比较 s 与全小写串 want，零分配。
+func eqFoldASCII(s, want string) bool {
+	if len(s) != len(want) {
+		return false
+	}
+	for i := 0; i < len(want); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != want[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // openTag 认第 0 列起的容器开标签，返回标签名（小写）。
 func openTag(ln string) string {
-	if len(ln) < 3 || ln[0] != '<' {
-		return ""
-	}
-	low := strings.ToLower(ln[1:min(len(ln), 16)])
-	for _, t := range containerTags {
-		if strings.HasPrefix(low, t) {
-			if len(low) == len(t) || low[len(t)] == '>' || low[len(t)] == ' ' || low[len(t)] == '\t' {
-				return t
-			}
-		}
+	if idx := openTagIdx(ln); idx >= 0 {
+		return containerTags[idx]
 	}
 	return ""
+}
+
+// openTagIdx 认第 0 列起的容器开标签，返回它在 containerTags 里的下标，不是返回 -1；零分配。
+func openTagIdx(ln string) int {
+	if len(ln) < 3 || ln[0] != '<' {
+		return -1
+	}
+	rest := ln[1:]
+	for i, t := range containerTags {
+		n := len(t)
+		if len(rest) < n {
+			continue
+		}
+		if len(rest) > n {
+			if c := rest[n]; c != '>' && c != ' ' && c != '\t' {
+				continue
+			}
+		}
+		if eqFoldASCII(rest[:n], t) {
+			return i
+		}
+	}
+	return -1
 }
 
 // tagDeltas 把行 ln 里每种容器标签开、闭的差写进 out（和 containerTags 一一对应）；没有 '<' 时返回 false、out 不动。
@@ -476,7 +743,7 @@ func tagDeltas(ln string, out []int) bool {
 			rest = rest[1:]
 		}
 		for t, tag := range containerTags {
-			if len(rest) <= len(tag) || !strings.EqualFold(rest[:len(tag)], tag) {
+			if len(rest) <= len(tag) || !eqFoldASCII(rest[:len(tag)], tag) {
 				continue
 			}
 			if c := rest[len(tag)]; closing && c == '>' {
@@ -491,4 +758,220 @@ func tagDeltas(ln string, out []int) bool {
 		}
 	}
 	return true
+}
+
+func isASCIIAlpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+func isWordByte(c byte) bool   { return isASCIIAlpha(c) || c >= '0' && c <= '9' || c == '_' }
+func isASCIIWS(c byte) bool    { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }
+
+// parseContainerOpen 不用正则解析容器开标签块：拆出开标签与剩余 HTML、提取 align / <details open> / <summary>。
+func parseContainerOpen(tag, open string) (align, summary string, openAttr bool, headHTML string) {
+	openTagStr, rest := splitLeadingTag(open)
+
+	if tag == "center" {
+		align = "center"
+	} else {
+		align = parseAlignAttr(openTagStr)
+		if align == "" && openTagStr == "" {
+			align = parseAlignAttr(open)
+		}
+	}
+
+	if tag == "details" {
+		openAttr = hasDetailsOpen(openTagStr)
+		if sStart, sGt, sClose, ok := findSummarySpan(rest); ok {
+			summary = parseSummaryText(rest[sGt+1 : sClose])
+			after := sClose + len("</summary>")
+			beforeTrim := strings.TrimSpace(rest[:sStart])
+			afterTrim := strings.TrimSpace(rest[after:])
+			switch {
+			case beforeTrim == "":
+				headHTML = afterTrim
+			case afterTrim == "":
+				headHTML = beforeTrim
+			default:
+				headHTML = strings.TrimSpace(rest[:sStart] + rest[after:])
+			}
+			return align, summary, openAttr, headHTML
+		}
+	}
+	headHTML = strings.TrimSpace(rest)
+	return align, summary, openAttr, headHTML
+}
+
+// splitLeadingTag 剥离 s 开头空白后的第一个 HTML 开标签（等价于 (?is)^\s*<[a-z]+[^>]*>）。
+func splitLeadingTag(s string) (tagStr, rest string) {
+	i := 0
+	for i < len(s) && isASCIIWS(s[i]) {
+		i++
+	}
+	if i+2 >= len(s) || s[i] != '<' || !isASCIIAlpha(s[i+1]) {
+		return "", s
+	}
+	j := i + 2
+	for j < len(s) && isASCIIAlpha(s[j]) {
+		j++
+	}
+	gt := strings.IndexByte(s[j:], '>')
+	if gt < 0 {
+		return "", s
+	}
+	end := j + gt + 1
+	return s[i:end], s[end:]
+}
+
+// parseAlignAttr 从开标签里提取 align=center|middle|right|left（不区分大小写，middle 归一成 center）。
+func parseAlignAttr(s string) string {
+	const key = "align"
+	for i := 0; i+len(key) < len(s); i++ {
+		c := s[i]
+		if c != 'a' && c != 'A' {
+			continue
+		}
+		if i > 0 && (isWordByte(s[i-1]) || s[i-1] == '-') {
+			continue
+		}
+		if !eqFoldASCII(s[i:i+len(key)], key) {
+			continue
+		}
+		j := i + len(key)
+		for j < len(s) && isASCIIWS(s[j]) {
+			j++
+		}
+		if j >= len(s) || s[j] != '=' {
+			continue
+		}
+		j++
+		for j < len(s) && isASCIIWS(s[j]) {
+			j++
+		}
+		if j < len(s) && (s[j] == '"' || s[j] == '\'') {
+			j++
+		}
+		val := s[j:]
+		switch {
+		case len(val) >= 6 && eqFoldASCII(val[:6], "center"):
+			return "center"
+		case len(val) >= 6 && eqFoldASCII(val[:6], "middle"):
+			return "center"
+		case len(val) >= 5 && eqFoldASCII(val[:5], "right"):
+			return "right"
+		case len(val) >= 4 && eqFoldASCII(val[:4], "left"):
+			return "left"
+		}
+	}
+	return ""
+}
+
+// hasDetailsOpen 检查 <details ...> 开标签里是否带 open 属性（等价于 (?i)^\s*<details[^>]*\sopen\b）。
+func hasDetailsOpen(tagStr string) bool {
+	if len(tagStr) < len("<details open>") || tagStr[0] != '<' || tagStr[len(tagStr)-1] != '>' {
+		return false
+	}
+	if !eqFoldASCII(tagStr[1:8], "details") {
+		return false
+	}
+	attrs := tagStr[8 : len(tagStr)-1]
+	for i := 0; i+5 <= len(attrs); i++ {
+		if !isASCIIWS(attrs[i]) {
+			continue
+		}
+		if eqFoldASCII(attrs[i+1:i+5], "open") && (i+5 == len(attrs) || !isWordByte(attrs[i+5])) {
+			return true
+		}
+	}
+	return false
+}
+
+// findSummarySpan 查找 s 中第一个 <summary[^>]*>...</summary>（不区分大小写）的字节位置。
+func findSummarySpan(s string) (start, openGt, closeStart int, ok bool) {
+	const openPat = "<summary"
+	const closePat = "</summary>"
+	for i := 0; i < len(s); {
+		j := strings.IndexByte(s[i:], '<')
+		if j < 0 {
+			return 0, 0, 0, false
+		}
+		i += j
+		if i+len(openPat) <= len(s) && eqFoldASCII(s[i:i+len(openPat)], openPat) {
+			gt := strings.IndexByte(s[i+len(openPat):], '>')
+			if gt < 0 {
+				return 0, 0, 0, false
+			}
+			openGt = i + len(openPat) + gt
+			// 找第一个 </summary>
+			for k := openGt + 1; k+len(closePat) <= len(s); {
+				m := strings.IndexByte(s[k:], '<')
+				if m < 0 {
+					return 0, 0, 0, false
+				}
+				k += m
+				if k+len(closePat) <= len(s) && eqFoldASCII(s[k:k+len(closePat)], closePat) {
+					return i, openGt, k, true
+				}
+				k++
+			}
+			return 0, 0, 0, false
+		}
+		i++
+	}
+	return 0, 0, 0, false
+}
+
+// parseSummaryText 去掉 <summary> 里的 HTML 标签、解码实体并把连续空白压成单个空格。
+func parseSummaryText(raw string) string {
+	s := raw
+	if strings.IndexByte(s, '<') >= 0 {
+		var b strings.Builder
+		b.Grow(len(s))
+		for i := 0; i < len(s); {
+			if s[i] == '<' {
+				if j := strings.IndexByte(s[i+1:], '>'); j >= 0 {
+					i += j + 2
+					continue
+				}
+			}
+			b.WriteByte(s[i])
+			i++
+		}
+		s = b.String()
+	}
+	if strings.IndexByte(s, '&') >= 0 {
+		s = html.UnescapeString(s)
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	clean := true
+	prevSpace := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == ' ':
+			if prevSpace {
+				clean = false
+			}
+			prevSpace = true
+		case c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v':
+			clean = false
+		case c >= 0x80:
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(r) {
+				clean = false
+			} else {
+				prevSpace = false
+				i += sz - 1
+			}
+		default:
+			prevSpace = false
+		}
+		if !clean {
+			break
+		}
+	}
+	if clean {
+		return s
+	}
+	return strings.Join(strings.Fields(s), " ")
 }

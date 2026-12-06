@@ -134,7 +134,7 @@ the change groups. Committing, amending the last commit and the commit message h
 - In the Grove style the button shows only a paper plane (`iconSend`); the consequence is spelled out in the
   screen-reader name and the first line of the tooltip: "Commit N files", "Commit all N files" when nothing is staged, or "Amend Commit".
 - The VS Code style uses `vsCommitRow`: a white input with a thin border, with a full-width "✓ Commit …" split button
-  (`vsCommitButton`) always below it, whose text is the consequence described above; clicking it with no message runs
+  (`commitSplitButton(..., true)`) always below it, whose text is the consequence described above; clicking it with no message runs
   `OpenCommit`; any unusual explanation goes on a line below the button.
 - The button's ▾ and the box's context menu are the same menu (`commitBoxMenu`): Commit and Push (`CommitPush`, which
   ignores the auto-push setting; when it can't push, `CommitPushWhy` gives the reason), Amend Last Commit, Undo Last Commit.
@@ -334,7 +334,8 @@ All in `app/gitwhy.go`: one `XxxWhy` per kind of Git operation (`FetchWhy`, `Pul
 `RemoveWorktreeWhy`, `UndoWhy`, `PickWhy`, `ResetWhy`, `RebaseWhy`…). An empty string means the action is allowed;
 otherwise exactly one reason is reported, in a fixed "most fundamental first" order. They are used in:
 
-- Native menus: the ui's `whyItem` / `withWhy` append the reason in parentheses after the label;
+- Menus: `whyItem` disables the item and puts the reason in its hover tooltip (`PopoverMenus`); submenus and labels that
+  still format reasons inline use `withWhy`;
 - Buttons: in the tooltip (`syncOf`);
 - The command registry's `Command.Why`: for the Command Palette (shown after the grayed-out command) and the menu bar (clicking shows the reason);
 - The action itself checks again at the start (`a.Ops().Blocked(XxxWhy(…))`: if non-empty, show a toast and don't run), so a
@@ -344,7 +345,7 @@ Auto-push after commit, and the push half of sync after pulling, use the uncheck
 
 ### Branches, tags, remotes
 
-`app/gitrefs.go`: `RefDialog` is one dialog with five uses (`RefDlgKind`: rename branch, new tag, delete tag, rename
+`app/gitrefs.go`: `RefDialog` is one dialog with six uses (`RefDlgKind`: new branch, rename branch, new tag, delete tag, rename
 remote, add remote), with a live preview of the command to run at the bottom; `refNameErr` checks for duplicate names and follows `git check-ref-format`: no spaces, control characters or `~^:?*[\`, no `..`, `//` or `@{`, no leading `-` or `/`, no trailing `/` or `.`, and no part between slashes starting with `.` or ending in `.lock`, so the button stays grey for names git would reject.
 
 - Before deleting a branch, Grove counts in the background how many commits aren't merged and then asks; deleting a

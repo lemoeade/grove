@@ -22,9 +22,10 @@ const (
 	DlgDeleteTag                      // 只有一句问话和"同时删除远程上的"勾选
 	DlgRenameRemote                   // 名字框，默认填旧名
 	DlgAddRemote                      // 名字 + 地址
+	DlgNewBranch                      // 新建分支：名字框，从 From（空 = 当前 HEAD）新建并切过去
 )
 
-// RefDialog 是分支改名、新建 / 删除标签、远程改名 / 添加共用的窗口内对话框（照"新建分支"那个做）。
+// RefDialog 是新建分支、分支改名、新建 / 删除标签、远程改名 / 添加共用的窗口内对话框。
 // RefDlg 是开着的分支 / 标签 / 远程对话框，没开为 nil。
 func (om OpsMod) RefDlg() *RefDialog { return Top[*RefDialog](om.a) }
 
@@ -33,7 +34,7 @@ type RefDialog struct {
 	Kind RefDlgKind
 	Repo *Repo
 	Old  string // 改名前的名字；删标签时是标签名
-	From string // 新建标签打在哪个提交（短哈希；空 = HEAD）
+	From string // 新建分支 / 新建标签的起点（短哈希；空 = HEAD）
 	Name string
 	Text string // 标签信息 / 远程地址
 	Also bool   // 删标签时同时删远程上的
@@ -67,6 +68,18 @@ func splitRemote(r *Repo, name string) (remote, branch string) {
 	return remote, name[len(remote)+1:]
 }
 
+// OpenNewBranch 开"新建分支"对话框：建在 r 里（nil = 当前仓库），从 from 起（空 = 那个仓库的 HEAD）。
+// 菜单栏、各仓库的分支 / Git 菜单、历史里"从这里新建分支"都走这里，哪个仓库的菜单就建在哪个仓库。
+func (om OpsMod) OpenNewBranch(r *Repo, from string) {
+	if r == nil {
+		r = om.a.Ws.Current()
+	}
+	if r == nil {
+		return
+	}
+	om.win().ShowDialog(&RefDialog{Kind: DlgNewBranch, Repo: r, From: from})
+}
+
 // OpenRenameBranch 打开"重命名当前分支…"，名字框里是当前名。
 func (om OpsMod) OpenRenameBranch(r *Repo) {
 	if om.Blocked(RenameBranchWhy(r)) {
@@ -94,8 +107,8 @@ func (om OpsMod) RenameBranch(r *Repo, old, name string) {
 		rm, _ := splitRemote(r, up)
 		om.RunOpThen(r, i18n.Tf("取消 %s 的上游", name), func(string) {
 			om.a.Ws.Toast = i18n.Tf("远程分支名没变，推送时会新建 %s", rm+"/"+name)
-		}, "branch", "--unset-upstream", name)
-	}, "branch", "-m", old, name)
+		}, "branch", "--unset-upstream", "--end-of-options", name)
+	}, "branch", "-m", "--end-of-options", old, name)
 }
 
 // DeleteBranch 删本地分支：先在后台数它上面不在 HEAD 里的提交、其中没推送过的，问过再 git branch -d；
@@ -163,7 +176,7 @@ func (om OpsMod) DeleteRemoteBranch(r *Repo, b git.Branch) {
 			msg += i18n.Tf("本地分支 %s 留着，只是没了上游。", r.Branches[i].Name)
 		}
 		om.a.AskDanger(om.a.inRepo(r, i18n.Tf("删除远程分支 %s？", b.Name)), msg, i18n.T("删除远程分支"), func() {
-			om.RunOp(r, i18n.Tf("删除远程分支 %s", b.Name), "push", remote, "--delete", "refs/heads/"+branch)
+			om.RunOp(r, i18n.Tf("删除远程分支 %s", b.Name), "push", "--delete", "--end-of-options", remote, "refs/heads/"+branch)
 		})
 	})
 }
@@ -184,9 +197,11 @@ func (om OpsMod) NewTag(r *Repo, name, msg, from string) {
 	if name == "" {
 		return
 	}
-	args := []string{"tag", name}
+	var args []string
 	if msg = strings.TrimSpace(msg); msg != "" {
-		args = []string{"tag", "-a", name, "-m", msg}
+		args = []string{"tag", "-a", "-m", msg, "--end-of-options", name}
+	} else {
+		args = []string{"tag", "--end-of-options", name}
 	}
 	if from != "" {
 		args = append(args, from)
@@ -201,10 +216,10 @@ func (om OpsMod) PushTag(r *Repo, name string) {
 	}
 	remote := TagRemote(r)
 	if name == "" {
-		om.RunOp(r, i18n.Tf("推送全部标签到 %s", remote), "push", remote, "--tags")
+		om.RunOp(r, i18n.Tf("推送全部标签到 %s", remote), "push", "--tags", "--end-of-options", remote)
 		return
 	}
-	om.RunOp(r, i18n.Tf("推送标签 %s", name), "push", remote, "refs/tags/"+name)
+	om.RunOp(r, i18n.Tf("推送标签 %s", name), "push", "--end-of-options", remote, "refs/tags/"+name)
 }
 
 // OpenDeleteTag 打开删标签的问话（带"同时删除远程上的"勾选，所以不是 Ask）。
@@ -217,9 +232,9 @@ func (om OpsMod) DeleteTag(r *Repo, name string, remote bool) {
 	rm := TagRemote(r)
 	om.RunOpThen(r, i18n.Tf("删除标签 %s", name), func(string) {
 		if remote && rm != "" {
-			om.RunOp(r, i18n.Tf("删除 %s 上的标签 %s", rm, name), "push", rm, "--delete", "refs/tags/"+name)
+			om.RunOp(r, i18n.Tf("删除 %s 上的标签 %s", rm, name), "push", "--delete", "--end-of-options", rm, "refs/tags/"+name)
 		}
-	}, "tag", "-d", name)
+	}, "tag", "-d", "--end-of-options", name)
 }
 
 // OpenRenameRemote 打开远程"改名…"。
@@ -233,7 +248,7 @@ func (om OpsMod) RenameRemote(r *Repo, old, name string) {
 	if name == "" || name == old {
 		return
 	}
-	om.RunOp(r, i18n.Tf("把远程 %s 改名为 %s", old, name), "remote", "rename", old, name)
+	om.RunOp(r, i18n.Tf("把远程 %s 改名为 %s", old, name), "remote", "rename", "--end-of-options", old, name)
 }
 
 // RemoteRefs 是远程 name 的远程分支在本地的引用有几个（删远程时一起没）。
@@ -258,7 +273,7 @@ func (om OpsMod) DeleteRemote(r *Repo, name string) {
 		}
 	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("删除远程 %s？", name)), msg, i18n.T("删除远程"), func() {
-		om.RunOp(r, i18n.Tf("删除远程 %s", name), "remote", "remove", name)
+		om.RunOp(r, i18n.Tf("删除远程 %s", name), "remote", "remove", "--end-of-options", name)
 	})
 }
 
@@ -277,5 +292,5 @@ func (om OpsMod) AddRemote(r *Repo, name, url string) {
 	if name == "" || url == "" {
 		return
 	}
-	om.RunOpThen(r, i18n.Tf("添加远程 %s", name), func(string) { om.FetchRemote(r, name) }, "remote", "add", name, url)
+	om.RunOpThen(r, i18n.Tf("添加远程 %s", name), func(string) { om.FetchRemote(r, name) }, "remote", "add", "--", name, url)
 }

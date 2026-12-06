@@ -7,6 +7,7 @@ package repo
 import (
 	"context"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -67,16 +68,38 @@ func (r *Repo) IsWorktree(w Worktree) bool {
 }
 
 // HasDir 是目录 d（绝对路径，"" 为仓库根）在这个仓库里、不在套着的别的工作树里。
+// 遇到符号链接（如 macOS 的 /var ↔ /private/var）或大小写不同时按解开链接与大小写折叠后的路径比。
 func (r *Repo) HasDir(d string) bool {
 	if d == "" {
 		return true
 	}
-	rel, err := filepath.Rel(r.Root, d)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
-		return false
+	notNested := func(rel string) bool {
+		if rel == "." {
+			return true
+		}
+		return !slices.ContainsFunc(r.Wt.nested, func(n string) bool {
+			if files.Under(rel, n) {
+				return true
+			}
+			return (runtime.GOOS == "darwin" || runtime.GOOS == "windows") &&
+				files.Under(strings.ToLower(rel), strings.ToLower(n))
+		})
 	}
-	rel = filepath.ToSlash(rel)
-	return rel == "." || !slices.ContainsFunc(r.Wt.nested, func(n string) bool { return files.Under(rel, n) })
+	rel, err := filepath.Rel(r.Root, d)
+	if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return notNested(filepath.ToSlash(rel))
+	}
+	root := r.Root
+	if r.real != "" {
+		root = r.real
+	}
+	if git.SamePath(root, d) {
+		return true
+	}
+	if rel := git.Under(root, d); rel != "" {
+		return notNested(rel)
+	}
+	return false
 }
 
 // Submodule 是 r 里路径为 p 的子模块。
@@ -95,9 +118,39 @@ func (r *Repo) WebRef() string {
 	return "HEAD"
 }
 
+// groupChanges 返回 Status.Changes 里属于 k 这一组的切片；若测试手造的 Status 未填分组计数，退回整段。
+func (r *Repo) groupChanges(k git.Kind) []git.Change {
+	st := &r.Status
+	cs := st.Changes
+	if st.Conflicts < 0 || st.Staged < 0 || st.Unstaged < 0 || st.Untracked < 0 ||
+		st.Conflicts+st.Staged+st.Unstaged+st.Untracked != len(cs) {
+		return cs
+	}
+	c0 := st.Conflicts
+	c1 := c0 + st.Staged
+	c2 := c1 + st.Unstaged
+	switch k {
+	case git.Conflict:
+		return cs[:c0]
+	case git.Staged:
+		return cs[c0:c1]
+	case git.Unstaged:
+		return cs[c1:c2]
+	case git.Untracked:
+		return cs[c2:]
+	default:
+		return nil
+	}
+}
+
 // UntrackedDirOf 是 path 在仓库的哪个未跟踪目录里（那项的 Path），不在为空。
 func (r *Repo) UntrackedDirOf(path string) string {
-	for _, ch := range r.Status.Changes {
+	untracked := r.groupChanges(git.Untracked)
+	if len(untracked) == 0 || !r.Status.HasDirs() {
+		return ""
+	}
+	for i := range untracked {
+		ch := &untracked[i]
 		if ch.Dir && len(path) > len(ch.Path) && strings.HasPrefix(path, ch.Path) {
 			return ch.Path
 		}
@@ -105,16 +158,9 @@ func (r *Repo) UntrackedDirOf(path string) string {
 	return ""
 }
 
-// HasChange 是仓库现在还有 k 这一组里 path 这项改动：Status.Changes 里有，或是一个未跟踪目录里的文件
-// （列过的按 DirFiles，超了上限、还没列到的在目录里就算）。
-func (r *Repo) HasChange(k git.Kind, path string) bool {
-	if slices.ContainsFunc(r.Status.Changes, func(ch git.Change) bool { return ch.Kind == k && ch.Path == path }) {
-		return true
-	}
-	dir := ""
-	if k == git.Untracked {
-		dir = r.UntrackedDirOf(path)
-	}
+// inUntrackedDir 是 path 落在某个未跟踪目录里（列过的按 DirFiles，超了上限、还没列到的在目录里就算）。
+func (r *Repo) inUntrackedDir(path string) bool {
+	dir := r.UntrackedDirOf(path)
 	if dir == "" {
 		return false
 	}
@@ -123,15 +169,37 @@ func (r *Repo) HasChange(k git.Kind, path string) bool {
 	return !ok || listed || r.Status.DirMore[dir]
 }
 
-// ChangeOf 是文件 rel 的未提交改动：未暂存的优先，其次已暂存、未跟踪；在未跟踪目录里的是它自己一项未跟踪。没有时 ok 为假。
-func (r *Repo) ChangeOf(rel string) (ch git.Change, ok bool) {
-	for _, c := range r.Status.Changes {
-		if c.Path == rel && (!ok || c.Kind == git.Unstaged) {
-			ch, ok = c, true
+// HasChange 是仓库现在还有 k 这一组里 path 这项改动：Status.Changes 里有，或是一个未跟踪目录里的文件
+// （列过的按 DirFiles，超了上限、还没列到的在目录里就算）。
+func (r *Repo) HasChange(k git.Kind, path string) bool {
+	if ch, ok := r.Status.ChangeAt(path); ok {
+		if ch.Kind == k {
+			return true
+		}
+		// Status.ChangeAt 同路径兼有已暂存与未暂存时总优先返回 Unstaged；
+		// 因此返回的不是 Unstaged 时，不可能另有一条 Unstaged 记录，其余组只扫对应窄区间。
+		if k != git.Unstaged {
+			group := r.groupChanges(k)
+			for i := range group {
+				if group[i].Kind == k && group[i].Path == path {
+					return true
+				}
+			}
 		}
 	}
-	if !ok && r.HasChange(git.Untracked, rel) {
-		ch, ok = git.Change{Kind: git.Untracked, Path: rel, Code: '?'}, true
+	if k != git.Untracked {
+		return false
 	}
-	return ch, ok
+	return r.inUntrackedDir(path)
+}
+
+// ChangeOf 是文件 rel 的未提交改动：未暂存的优先，其次已暂存、未跟踪；在未跟踪目录里的是它自己一项未跟踪。没有时 ok 为假。
+func (r *Repo) ChangeOf(rel string) (ch git.Change, ok bool) {
+	if ch, ok = r.Status.ChangeAt(rel); ok {
+		return ch, true
+	}
+	if r.inUntrackedDir(rel) {
+		return git.Change{Kind: git.Untracked, Path: rel, Code: '?'}, true
+	}
+	return git.Change{}, false
 }

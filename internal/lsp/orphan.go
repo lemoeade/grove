@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -51,14 +51,22 @@ var errNoProc = errors.New("lsp: 没有这个进程")
 // psPath 是读进程事实用的 ps（测试不换它）。
 const psPath = "/bin/ps"
 
-// procFacts 用 ps 读 pid 的父进程、进程组、开始时间和 comm。进程不在时是 errNoProc。
+// psTimeout 是每次调用 /bin/ps 读进程事实的超时。
+const psTimeout = 2 * time.Second
+
+// procFacts 用 ps 读 pid 的父进程、进程组、开始时间和 comm。进程不在时是 errNoProc，超时返回 ctx.Err()。
 func procFacts(pid int) (procInfo, error) {
 	if pid <= 0 {
 		return procInfo{}, errNoProc
 	}
-	cmd := exec.Command(psPath, "-o", "ppid=,pgid=,lstart=,comm=", "-p", strconv.Itoa(pid))
+	ctx, cancel := context.WithTimeout(context.Background(), psTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, psPath, "-o", "ppid=,pgid=,lstart=,comm=", "-p", strconv.Itoa(pid))
 	cmd.Env = []string{"LC_ALL=C", "TZ=UTC", "PATH=/usr/bin:/bin"}
-	out, _ := cmd.Output() // 进程不在时 ps 退出码 1、没有输出
+	out, _ := cmd.Output() // 进程不在或超时时没有输出
+	if err := ctx.Err(); err != nil {
+		return procInfo{}, err
+	}
 	if len(bytes.TrimSpace(out)) == 0 {
 		return procInfo{}, errNoProc
 	}
@@ -215,6 +223,11 @@ func CleanOrphans(dir string) (killed []int, err error) {
 	if err != nil {
 		return nil, err
 	}
+	type candidate struct {
+		path string
+		rec  *pidRecord
+	}
+	var cands []candidate
 	for _, e := range ents {
 		name := e.Name()
 		path := filepath.Join(dir, name)
@@ -242,14 +255,30 @@ func CleanOrphans(dir string) (killed []int, err error) {
 			os.Remove(path)
 			continue
 		}
-		switch killOrphan(r) {
-		case orphanKilled:
-			killed = append(killed, r.Pid)
-			removeIf(path, r)
-		case orphanStale:
-			removeIf(path, r)
-		}
+		cands = append(cands, candidate{path: path, rec: r})
 	}
+	// 并发执行每个孤儿的宽限等待和清理，多个不理 SIGTERM 的孤儿不再串行叠加耗时
+	var (
+		mu sync.Mutex
+		wg sync.WaitGroup
+	)
+	for _, c := range cands {
+		wg.Add(1)
+		go func(c candidate) {
+			defer wg.Done()
+			switch killOrphan(c.rec) {
+			case orphanKilled:
+				mu.Lock()
+				killed = append(killed, c.rec.Pid)
+				mu.Unlock()
+				removeIf(c.path, c.rec)
+			case orphanStale:
+				removeIf(c.path, c.rec)
+			}
+		}(c)
+	}
+	wg.Wait()
+	slices.Sort(killed)
 	return killed, nil
 }
 
@@ -271,34 +300,4 @@ const (
 // isOrphanOf 说明 pi 是记录 r 的那个进程（开始时间、可执行文件对得上）。
 func isOrphanOf(r *pidRecord, pi procInfo) bool {
 	return pi.start == r.Start && slices.Contains(r.Exes, pi.exe)
-}
-
-func killOrphan(r *pidRecord) orphanVerdict {
-	if err := syscall.Kill(r.Pid, 0); errors.Is(err, syscall.ESRCH) || errors.Is(err, syscall.EPERM) {
-		return orphanStale // 不在了，或者是别的用户的进程
-	}
-	pi, err := procFacts(r.Pid)
-	if err != nil || !isOrphanOf(r, pi) {
-		return orphanStale
-	}
-	if pi.ppid != 1 {
-		return orphanAlive
-	}
-	target := r.Pid
-	if pi.pgid == r.Pid {
-		target = -r.Pid
-	}
-	syscall.Kill(target, syscall.SIGTERM)
-	for end := time.Now().Add(orphanGrace); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-		if syscall.Kill(target, 0) != nil {
-			return orphanKilled
-		}
-	}
-	if target < 0 {
-		// 进程组：组号在组里还有进程时不会被重用，直接杀整个组
-		syscall.Kill(target, syscall.SIGKILL)
-	} else if pi2, err := procFacts(r.Pid); err == nil && isOrphanOf(r, pi2) && pi2.ppid == 1 {
-		syscall.Kill(r.Pid, syscall.SIGKILL)
-	}
-	return orphanKilled
 }

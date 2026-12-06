@@ -46,40 +46,23 @@ A drawing function takes the state it reads, not the whole `*app.App`:
   `FromMain()`). The accessors return pointers so a view sees the current value every frame; writing through them is still
   counted by `ui/state-writes`. ui's own view state comes as `win *winState` / `ws *wsView` (below).
 - **Actions** come as callbacks when there are one or two (`closeDoc func(d *docs.Doc)`, passed as the method value
-  `a.Ed().CloseDoc`). With more, the function declares consumer interfaces right above itself, one per module it calls
-  (`app` methods live on module facades, see [app.md](app.md#modules)), named after the function and the module, each at most
-  eight methods:
+  `a.Ed().CloseDoc`), as concrete module facade values (`actHist app.HistMod`, `actWin app.WinMod`, `actTree app.TreeMod`, …)
+  whose unexported `*App` field ensures a view can only call methods of the modules listed in its signature without
+  per-frame interface boxing, and—for the few methods remaining on `*app.App` (`Exec`, `Fail`, `ShowToast`, `AfterFrame`,
+  `UseRepo`, …)—as small consumer interfaces of at most eight methods (shared ones live in `internal/ui/acts.go`):
 
   ```go
-  // histSearchHistActs 是 histSearch 要历史模块做的事（app.HistMod 满足它）。
-  type histSearchHistActs interface {
-  	ClearHistQuery()
-  	HistQueryChanged()
-  	HistQueryErr() string
-  	ReloadHistories()
-  }
-
   // histSearchAppActs 是 histSearch 要应用做的事（*app.App 满足它）。
   type histSearchAppActs interface {
   	HistQueryInput() *string
   }
 
-  // histSearchWinActs 是 histSearch 要窗口模块做的事（app.WinMod 满足它）。
-  type histSearchWinActs interface {
-  	TakeFocus(to app.FocusTarget) bool
-  }
-
-  func histSearch(hist *app.HistPanel, ws *wsView, actHist histSearchHistActs, actApp histSearchAppActs, actWin histSearchWinActs, c *wui.Context) { … }
+  func histSearch(hist *app.HistPanel, ws *wsView, actHist app.HistMod, actApp histSearchAppActs, actWin app.WinMod, c *wui.Context) { … }
   ```
 
-  Callers pass the facades (`histSearch(a.Ws.HistState(), wsOf(a.W, a.Ws), a.Hist(), a, a.Win(), c)`); a caller that only has its
-  own interfaces hands down the matching one. A facade's field is unexported, so a view handed `a.Hist()` can call history
-  methods and nothing else.
-- **Wider views** (rows, menus, panels whose call tree uses more than eight methods of one module) take that module's
-  facade value instead of an interface: `actTree app.TreeMod`, `actOps app.OpsMod`. Window- and workspace-level state comes
-  as `win *app.Window` and `wsp *app.Workspace` (read-only: `ui/state-writes` still counts writes through them), and the
-  few `App` methods left (`Exec`, `Fail`, `ShowToast`, `AfterFrame`, `OpenNewBranch`, …) as one `<func>AppActs` interface of
-  at most eight methods:
+  Callers pass the facades (`histSearch(a.Ws.HistState(), wsOf(a.W, a.Ws), a.Hist(), a, a.Win(), c)`). Window- and
+  workspace-level state comes as `win *app.Window` and `wsp *app.Workspace` (read-only: `ui/state-writes` still counts
+  writes through them).
 
   ```go
   func treeRow(win *app.Window, wsp *app.Workspace, actApp treeRowAppActs, actEd app.EdMod, actGit app.GitMod,
@@ -134,11 +117,9 @@ Hover and Signature Help bodies are data (`docs.Tip.Body`), so `app` never build
 
 ## `internal/uikit`
 
-`uikit` holds ui's interaction state machines that need no widgets and no app state: Grove's own context menus
-(`PopMenu`: items, placement, hit testing, submenu timing, filtering), the sidebar scroll-wheel glide (`SideScroll`) and
-the file tree hover-tip timing (`TreeTip`). It is tested headless by feeding events. It imports mygo and leaf packages
-(`keys`, `fuzzy`, `i18n`) only; importing `app`, `docs`, `workspace` or `ui` counts as a layering inversion in
-`internal/arch` (gated at 0).
+`uikit` holds ui's interaction state machines that need no widgets and no app state: the sidebar scroll-wheel glide
+(`SideScroll`) and the file tree hover-tip timing (`TreeTip`). It imports mygo only; importing `app`, `docs`, `workspace`
+or `ui` counts as a layering inversion in `internal/arch` (gated at 0).
 
 ## Package layout
 

@@ -66,6 +66,20 @@ func TestBlameParse(t *testing.T) {
 	if oldest, newest := b.Span(); !oldest.Equal(a.Time) || !newest.Equal(bc.Time) {
 		t.Errorf("时间范围 %v – %v", oldest, newest)
 	}
+	// 第二次调用走缓存，结果一致；若 Commits 新增提交则自动失效重算
+	if oldest, newest := b.Span(); !b.spanDone || !oldest.Equal(a.Time) || !newest.Equal(bc.Time) {
+		t.Errorf("缓存的时间范围 %v – %v（spanDone=%v）", oldest, newest, b.spanDone)
+	}
+	later := bc.Time.Add(24 * time.Hour)
+	b.Commits["1111111111111111111111111111111111111111"] = &BlameCommit{Hash: "1111111111111111111111111111111111111111", Time: later}
+	if oldest, newest := b.Span(); !oldest.Equal(a.Time) || !newest.Equal(later) {
+		t.Errorf("Commits 变化后未重算：%v – %v", oldest, newest)
+	}
+	// 全未提交或空 Commits 返回零值并缓存
+	empty := &Blame{Commits: map[string]*BlameCommit{ZeroHash: {Hash: ZeroHash, Time: later}}}
+	if o, n := empty.Span(); !o.IsZero() || !n.IsZero() || !empty.spanDone {
+		t.Errorf("仅未提交的 Span 应为零值：%v – %v (spanDone=%v)", o, n, empty.spanDone)
+	}
 
 	// 按提交读：Alice 那次的 a.txt 三行都是她的，没有未提交的
 	old, err := ReadBlame(ctx, r.Root, alice, "a.txt")

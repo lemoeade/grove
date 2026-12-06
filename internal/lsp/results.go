@@ -1,9 +1,11 @@
 package lsp
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
@@ -127,10 +129,20 @@ type CompletionItem struct {
 	// Data 是服务器的 data 原文（Resolve 时带回去）。
 	Data json.RawMessage
 
-	raw  json.RawMessage // 线上原样（带上 itemDefaults 的 data），Resolve 发它
-	text Text            // 请求那份文本：Resolve 回来的范围按它换算
-	enc  Encoding
-	ss   *session
+	raw     json.RawMessage // 线上原样，Resolve 发它
+	defData json.RawMessage // 延迟合并的 itemDefaults.data（仅在 Resolve 时写入 raw）
+	text    Text            // 请求那份文本：Resolve 回来的范围按它换算
+	enc     Encoding
+	ss      *session
+}
+
+// resolvePayload 返回 completionItem/resolve 要发回服务器的 JSON：
+// 仅在真正 resolve 该项时才把 itemDefaults.data 拼进原文，避免整批解码时逐项重编 JSON。
+func (it CompletionItem) resolvePayload() json.RawMessage {
+	if len(it.raw) > 0 && len(it.defData) > 0 {
+		return withField(it.raw, "data", it.defData)
+	}
+	return it.raw
 }
 
 // completionItemWire 是线上的 CompletionItem。
@@ -150,7 +162,7 @@ type completionItemWire struct {
 	FilterText          string          `json:"filterText"`
 	InsertText          *string         `json:"insertText"`
 	InsertTextFormat    int             `json:"insertTextFormat"`
-	TextEdit            json.RawMessage `json:"textEdit"`
+	TextEdit            *editWire       `json:"textEdit"`
 	TextEditText        *string         `json:"textEditText"`
 	AdditionalTextEdits []TextEdit      `json:"additionalTextEdits"`
 	CommitCharacters    []string        `json:"commitCharacters"`
@@ -175,43 +187,73 @@ type itemDefaults struct {
 
 // isNull 是 JSON 里没有这个值或为 null。
 func isNull(b json.RawMessage) bool {
-	s := strings.TrimSpace(string(b))
-	return s == "" || s == "null"
+	if len(b) == 0 {
+		return true
+	}
+	s := bytes.TrimSpace(b)
+	return len(s) == 0 || bytes.Equal(s, []byte("null"))
 }
 
 // docOf 解 string | MarkupContent 形状的文档（补全、签名用）：字符串算 plaintext。
 func docOf(b json.RawMessage) MarkupContent {
-	s := strings.TrimSpace(string(b))
-	if s == "" || s == "null" {
+	if len(b) == 0 {
+		return MarkupContent{Kind: "plaintext"}
+	}
+	s := bytes.TrimSpace(b)
+	if len(s) == 0 || bytes.Equal(s, []byte("null")) {
 		return MarkupContent{Kind: "plaintext"}
 	}
 	if s[0] == '"' {
 		var v string
-		json.Unmarshal(b, &v)
+		json.Unmarshal(s, &v)
 		return MarkupContent{Kind: "plaintext", Value: v}
 	}
 	var mc MarkupContent
-	if json.Unmarshal(b, &mc) != nil || mc.Kind == "" {
+	if json.Unmarshal(s, &mc) != nil || mc.Kind == "" {
 		mc.Kind = "plaintext"
 	}
 	return mc
 }
 
-// offs 把 Position 换成 t 里的字节偏移；同一个位置只算一次（补全项的范围大多一样）。
+// offs 把 Position 换成 t 里的字节偏移；底层用 PosMapper，并优先用 2 槽内联缓存（补全项的起止位置几乎相同），
+// 超过 2 个不同位置才建 map，减少常见路径的堆分配。
 type offs struct {
-	t    Text
-	enc  Encoding
-	memo map[Position]int
+	pm     PosMapper
+	has0   bool
+	has1   bool
+	p0, p1 Position
+	v0, v1 int
+	memo   map[Position]int
+}
+
+func (o *offs) init(t Text, enc Encoding) {
+	o.pm.init(t, enc)
 }
 
 func (o *offs) of(p Position) int {
-	if v, ok := o.memo[p]; ok {
+	if o.has0 && o.p0 == p {
+		return o.v0
+	}
+	if o.has1 && o.p1 == p {
+		return o.v1
+	}
+	if o.memo != nil {
+		if v, ok := o.memo[p]; ok {
+			return v
+		}
+	}
+	v := o.pm.ToOff(p)
+	if !o.has0 {
+		o.has0, o.p0, o.v0 = true, p, v
+		return v
+	}
+	if !o.has1 {
+		o.has1, o.p1, o.v1 = true, p, v
 		return v
 	}
 	if o.memo == nil {
 		o.memo = map[Position]int{}
 	}
-	v := ToOff(o.t, p, o.enc)
 	o.memo[p] = v
 	return v
 }
@@ -228,48 +270,153 @@ func (o *offs) edits(in []TextEdit) []Edit {
 	return out
 }
 
-// decodeCompletion 解 textDocument/completion 的回复：null、CompletionItem[]、CompletionList 都行。
+// resolvedDefEdit 是预换算好的 itemDefaults.editRange 字节偏移，避免在补全循环里逐项重复换算。
+type resolvedDefEdit struct {
+	ok         bool
+	start, end int
+	replaceEnd int
+}
+
+func resolveDefEdit(defs *itemDefaults, o *offs) resolvedDefEdit {
+	if defs == nil || isNull(defs.EditRange) {
+		return resolvedDefEdit{}
+	}
+	var ir editWire
+	// editRange 是 Range 或 {insert, replace}
+	if json.Unmarshal(defs.EditRange, &ir) == nil && ir.Insert != nil && ir.Replace != nil {
+		s, e := o.of(ir.Insert.Start), o.of(ir.Insert.End)
+		e = max(s, e)
+		return resolvedDefEdit{ok: true, start: s, end: e, replaceEnd: max(e, o.of(ir.Replace.End))}
+	}
+	var r Range
+	if json.Unmarshal(defs.EditRange, &r) == nil {
+		s, e := o.of(r.Start), o.of(r.End)
+		e = max(s, e)
+		return resolvedDefEdit{ok: true, start: s, end: e, replaceEnd: e}
+	}
+	return resolvedDefEdit{}
+}
+
+// decodeCompletion 解 textDocument/completion 的回复（保留 raw 供 resolve）：null、CompletionItem[]、CompletionList 都行。
 // 范围按 t（请求那份文本）和 enc 换成字节偏移。
 func decodeCompletion(b json.RawMessage, t Text, enc Encoding) (incomplete bool, items []CompletionItem, err error) {
-	s := strings.TrimSpace(string(b))
-	if s == "" || s == "null" {
+	return decodeCompletionOpts(b, t, enc, true)
+}
+
+const maxPooledCompletionWireCap = 4096
+
+var completionWirePool = sync.Pool{
+	New: func() any { return new([]completionItemWire) },
+}
+
+func estimateCompletionItems(s []byte) int {
+	if len(s) < 64 {
+		return 4
+	}
+	n := bytes.Count(s, []byte(`"label"`))
+	if n < 4 {
+		return 4
+	}
+	return n
+}
+
+// decodeCompletionOpts 在 keepRaw 为 false（服务器不支持 completionItem/resolve）时单遍直接解码到结构体，
+// 不留 raw JSON 切片；为 true 时保留逐项 raw，并将 itemDefaults.data 延迟到 Server.Resolve 时再合并。
+func decodeCompletionOpts(b json.RawMessage, t Text, enc Encoding, keepRaw bool) (incomplete bool, items []CompletionItem, err error) {
+	s := bytes.TrimSpace(b)
+	if len(s) == 0 || bytes.Equal(s, []byte("null")) {
 		return false, nil, nil
 	}
-	var raws []json.RawMessage
+	var o offs
+	o.init(t, enc)
+	est := estimateCompletionItems(s)
+
+	if !keepRaw {
+		wp := completionWirePool.Get().(*[]completionItemWire)
+		ws := (*wp)[:0]
+		if cap(ws) < est {
+			ws = make([]completionItemWire, 0, est)
+		}
+		defer func() {
+			clear(ws)
+			if cap(ws) <= maxPooledCompletionWireCap {
+				*wp = ws[:0]
+			} else {
+				*wp = nil
+			}
+			completionWirePool.Put(wp)
+		}()
+		var defs *itemDefaults
+		if s[0] == '[' {
+			if err := json.Unmarshal(s, &ws); err != nil {
+				return false, nil, err
+			}
+		} else {
+			list := struct {
+				IsIncomplete bool                 `json:"isIncomplete"`
+				ItemDefaults *itemDefaults        `json:"itemDefaults"`
+				Items        []completionItemWire `json:"items"`
+			}{Items: ws}
+			if err := json.Unmarshal(s, &list); err != nil {
+				ws = list.Items
+				return false, nil, err
+			}
+			incomplete, ws, defs = list.IsIncomplete, list.Items, list.ItemDefaults
+		}
+		defEdit := resolveDefEdit(defs, &o)
+		var defData json.RawMessage
+		if defs != nil && !isNull(defs.Data) {
+			defData = defs.Data
+		}
+		items = make([]CompletionItem, len(ws))
+		for i := range ws {
+			w := &ws[i]
+			if defs != nil {
+				if w.InsertTextFormat == 0 {
+					w.InsertTextFormat = defs.InsertTextFormat
+				}
+				if w.CommitCharacters == nil {
+					w.CommitCharacters = defs.CommitCharacters
+				}
+				if len(defData) > 0 && isNull(w.Data) {
+					w.Data = defData
+				}
+			}
+			items[i] = itemOf(w, defEdit, &o)
+		}
+		return incomplete, items, nil
+	}
+
+	raws := make([]json.RawMessage, 0, est)
 	var defs *itemDefaults
 	if s[0] == '[' {
-		if err := json.Unmarshal(b, &raws); err != nil {
+		if err := json.Unmarshal(s, &raws); err != nil {
 			return false, nil, err
 		}
 	} else {
-		var list struct {
+		list := struct {
 			IsIncomplete bool              `json:"isIncomplete"`
 			ItemDefaults *itemDefaults     `json:"itemDefaults"`
 			Items        []json.RawMessage `json:"items"`
-		}
-		if err := json.Unmarshal(b, &list); err != nil {
+		}{Items: raws}
+		if err := json.Unmarshal(s, &list); err != nil {
 			return false, nil, err
 		}
 		incomplete, raws, defs = list.IsIncomplete, list.Items, list.ItemDefaults
 	}
-	o := &offs{t: t, enc: enc}
-	var defEdit *editWire
-	if defs != nil && !isNull(defs.EditRange) {
-		var r Range
-		var ir editWire
-		// editRange 是 Range 或 {insert, replace}
-		if json.Unmarshal(defs.EditRange, &ir) == nil && ir.Insert != nil && ir.Replace != nil {
-			defEdit = &editWire{Insert: ir.Insert, Replace: ir.Replace}
-		} else if json.Unmarshal(defs.EditRange, &r) == nil {
-			defEdit = &editWire{Range: &r}
-		}
+	defEdit := resolveDefEdit(defs, &o)
+	var defData json.RawMessage
+	if defs != nil && !isNull(defs.Data) {
+		defData = defs.Data
 	}
-	items = make([]CompletionItem, 0, len(raws))
-	for _, raw := range raws {
-		var w completionItemWire
+	items = make([]CompletionItem, len(raws))
+	var w completionItemWire
+	for i, raw := range raws {
+		w = completionItemWire{}
 		if err := json.Unmarshal(raw, &w); err != nil {
 			return false, nil, err
 		}
+		var lazyDefData json.RawMessage
 		if defs != nil {
 			if w.InsertTextFormat == 0 {
 				w.InsertTextFormat = defs.InsertTextFormat
@@ -277,25 +424,14 @@ func decodeCompletion(b json.RawMessage, t Text, enc Encoding) (incomplete bool,
 			if w.CommitCharacters == nil {
 				w.CommitCharacters = defs.CommitCharacters
 			}
-			if isNull(w.Data) && !isNull(defs.Data) {
-				w.Data = defs.Data
-				raw = withField(raw, "data", defs.Data)
-			}
-			if isNull(w.TextEdit) && defEdit != nil {
-				e := *defEdit
-				// textEditText，没有时 insertText，再没有用 label
-				e.NewText = w.Label
-				if w.TextEditText != nil {
-					e.NewText = *w.TextEditText
-				} else if w.InsertText != nil {
-					e.NewText = *w.InsertText
-				}
-				w.TextEdit, _ = json.Marshal(e)
+			if len(defData) > 0 && isNull(w.Data) {
+				w.Data = defData
+				lazyDefData = defData
 			}
 		}
-		it := itemOf(w, o)
-		it.raw, it.text, it.enc = raw, t, enc
-		items = append(items, it)
+		it := itemOf(&w, defEdit, &o)
+		it.raw, it.defData, it.text, it.enc = raw, lazyDefData, t, enc
+		items[i] = it
 	}
 	return incomplete, items, nil
 }
@@ -314,8 +450,9 @@ func withField(raw json.RawMessage, key string, val json.RawMessage) json.RawMes
 	return out
 }
 
-// itemOf 把线上的补全项换成 CompletionItem（不含 raw / text / enc / ss）。
-func itemOf(w completionItemWire, o *offs) CompletionItem {
+// itemOf 把线上的补全项换成 CompletionItem（不含 raw / defData / text / enc / ss）。
+// defEdit 是预换算好的 itemDefaults.editRange，在 w.TextEdit 为空时直接复用。
+func itemOf(w *completionItemWire, defEdit resolvedDefEdit, o *offs) CompletionItem {
 	it := CompletionItem{
 		Label: w.Label, Kind: CompletionItemKind(w.Kind), Detail: w.Detail, Documentation: docOf(w.Documentation),
 		SortText: w.SortText, FilterText: w.FilterText, Snippet: w.InsertTextFormat == 2,
@@ -339,21 +476,25 @@ func itemOf(w completionItemWire, o *offs) CompletionItem {
 	if w.InsertText != nil {
 		it.InsertText = *w.InsertText
 	}
-	if !isNull(w.TextEdit) {
-		var e editWire
-		if json.Unmarshal(w.TextEdit, &e) == nil {
-			it.InsertText = e.NewText
-			switch {
-			case e.Range != nil:
-				it.Start, it.End = o.of(e.Range.Start), o.of(e.Range.End)
-				it.End = max(it.Start, it.End)
-				it.ReplaceEnd = it.End
-			case e.Insert != nil && e.Replace != nil:
-				it.Start, it.End = o.of(e.Insert.Start), o.of(e.Insert.End)
-				it.End = max(it.Start, it.End)
-				it.ReplaceEnd = max(it.End, o.of(e.Replace.End))
-			}
+	if w.TextEdit != nil {
+		edit := w.TextEdit
+		it.InsertText = edit.NewText
+		switch {
+		case edit.Range != nil:
+			it.Start, it.End = o.of(edit.Range.Start), o.of(edit.Range.End)
+			it.End = max(it.Start, it.End)
+			it.ReplaceEnd = it.End
+		case edit.Insert != nil && edit.Replace != nil:
+			it.Start, it.End = o.of(edit.Insert.Start), o.of(edit.Insert.End)
+			it.End = max(it.Start, it.End)
+			it.ReplaceEnd = max(it.End, o.of(edit.Replace.End))
 		}
+	} else if defEdit.ok {
+		// textEditText，没有时 insertText，再没有用 label
+		if w.TextEditText != nil {
+			it.InsertText = *w.TextEditText
+		}
+		it.Start, it.End, it.ReplaceEnd = defEdit.start, defEdit.end, defEdit.replaceEnd
 	}
 	return it
 }
@@ -367,7 +508,8 @@ func mergeResolved(orig CompletionItem, b json.RawMessage) (CompletionItem, erro
 	if err := json.Unmarshal(b, &w); err != nil {
 		return orig, err
 	}
-	o := &offs{t: orig.text, enc: orig.enc}
+	var o offs
+	o.init(orig.text, orig.enc)
 	out := orig
 	if w.Detail != "" {
 		out.Detail = w.Detail
@@ -381,10 +523,10 @@ func mergeResolved(orig CompletionItem, b json.RawMessage) (CompletionItem, erro
 	if w.CommitCharacters != nil {
 		out.CommitChars = w.CommitCharacters
 	}
-	if !isNull(w.TextEdit) || w.InsertText != nil {
-		n := itemOf(w, o)
+	if w.TextEdit != nil || w.InsertText != nil {
+		n := itemOf(&w, resolvedDefEdit{}, &o)
 		out.InsertText, out.Start, out.End, out.ReplaceEnd = n.InsertText, n.Start, n.End, n.ReplaceEnd
-		if !isNull(w.TextEdit) || w.InsertTextFormat != 0 {
+		if w.TextEdit != nil || w.InsertTextFormat != 0 {
 			out.Snippet = n.Snippet
 		}
 		if n.Start < 0 && orig.Start >= 0 {
@@ -455,10 +597,11 @@ func unitOff(s string, n int, enc Encoding) int {
 	u := 0
 	for i := 0; i < len(s); {
 		r, w := utf8.DecodeRuneInString(s[i:])
-		if u >= n {
-			return i
+		du := units16(r)
+		if u+du > n {
+			return i // 落在 UTF-16 代理对中间时退到该字符开头，与 ToOff 一致
 		}
-		u += units16(r)
+		u += du
 		i += w
 	}
 	return len(s)
@@ -565,7 +708,8 @@ func decodeDocumentSymbols(b json.RawMessage, uri DocumentURI, t Text, enc Encod
 	if err := json.Unmarshal(b, &ws); err != nil {
 		return nil, err
 	}
-	o := &offs{t: t, enc: enc}
+	var o offs
+	o.init(t, enc)
 	flat := false
 	for _, w := range ws {
 		if w.Location != nil {
@@ -574,7 +718,7 @@ func decodeDocumentSymbols(b json.RawMessage, uri DocumentURI, t Text, enc Encod
 		}
 	}
 	if !flat {
-		return treeOf(ws, o), nil
+		return treeOf(ws, &o), nil
 	}
 	var all []Symbol
 	for _, w := range ws {

@@ -206,12 +206,12 @@ func detect(data []byte, str func([]byte) string) Decoded {
 		if bytes.HasPrefix(data, bom) {
 			if s, err := enc.codec().NewDecoder().Bytes(data); err == nil {
 				text := string(s)
-				if validUTF16(data[len(bom):], enc == UTF16BE) {
-					return Decoded{Text: text, Enc: enc}
-				}
-				// 单独的代理项、末尾多一个字节：解码器不报错，悄悄换成替换字符，存回去就丢了这些字节（M49）。
-				// 像文字的只读显示（Broken），不像的（BOM 开头的二进制）往下认，多半是二进制。
+				// 像 UTF-32 LE（FF FE 00 00）这类带控制字符/NUL 的数据不算 UTF-16，往下按二进制认。
 				if !badControl(text) {
+					if validUTF16(data[len(bom):], enc == UTF16BE) {
+						return Decoded{Text: text, Enc: enc}
+					}
+					// 单独的代理项、末尾多一个字节：解码器不报错，悄悄换成替换字符，存回去就丢了这些字节（M49）。
 					return Decoded{Text: text, Enc: enc, Broken: true}
 				}
 			}
@@ -226,7 +226,8 @@ func detect(data []byte, str func([]byte) string) Decoded {
 	case git.IsBinary(data):
 		return Decoded{Enc: Binary}
 	case bytes.HasPrefix(data, bomUTF8):
-		return Decoded{Text: str(data[len(bomUTF8):]), Enc: UTF8BOM}
+		body := data[len(bomUTF8):]
+		return Decoded{Text: str(body), Enc: UTF8BOM, Broken: !utf8.Valid(body)}
 	case utf8.Valid(data):
 		return Decoded{Text: str(data), Enc: UTF8}
 	}
@@ -280,19 +281,31 @@ const cleanChunk = 4 << 10
 
 // cleanBytes 是 clean 的 []byte 版：一段一段地解，一出现替换字符就停。pickCJK 挨个试的时候，解不通的多半在前几 KB 就露馅，
 // 不用解完（搜索要给每个不是 UTF-8 的文件认编码，量 10 KB 的中文，四种都试从约 157 µs 降到约 99 µs；再加上 pickFrom 的跳过约 34 µs）。
+// 按需增长容量，大文件尽早失败时不多分配大块内存。
 func cleanBytes(enc Encoding, data []byte) ([]byte, bool) {
+	return cleanBytesMode(enc, data, false)
+}
+
+// cleanBytesMode 在 partial 为 true 时允许末尾有最多 3 字节未收尾的多字节字符（64 KB 样本里没找到 < 0x30 的切点时）。
+func cleanBytesMode(enc Encoding, data []byte, partial bool) ([]byte, bool) {
 	dec := enc.codec().NewDecoder()
-	out := make([]byte, 0, len(data)+len(data)/2+cleanChunk)
+	chunk := cleanChunk
+	if len(data) < cleanChunk/3 {
+		chunk = max(len(data)*3, 64)
+	}
+	out := make([]byte, 0, chunk)
 	for {
-		out = slices.Grow(out, cleanChunk)
-		dst := out[len(out) : len(out)+cleanChunk]
-		n, m, err := dec.Transform(dst, data, true)
+		out = slices.Grow(out, chunk)
+		dst := out[len(out) : len(out)+chunk]
+		n, m, err := dec.Transform(dst, data, !partial)
 		if bytes.ContainsRune(dst[:n], utf8.RuneError) {
 			return nil, false
 		}
 		out, data = out[:len(out)+n], data[m:]
 		switch {
 		case err == nil:
+			return out, true
+		case partial && err == transform.ErrShortSrc && len(data) < 4:
 			return out, true
 		case err != transform.ErrShortDst:
 			return nil, false
@@ -403,14 +416,18 @@ func pickCJK(data []byte) (string, Encoding) {
 // 没解的排在后面的先后照旧：样本是整份的开头、切在 ASCII 后面，整份解得通样本就解得通，后面直接整份试。
 func pickFrom(data []byte, skip bool) (string, Encoding) {
 	sample := data
+	partial := false
 	if len(sample) > cjkSample {
 		sample = sample[:cjkSample]
+		cut := false
 		for i := len(sample) - 1; i > 0; i-- {
 			if sample[i] < 0x30 {
 				sample = sample[:i+1]
+				cut = true
 				break
 			}
 		}
+		partial = !cut
 	}
 	var ok, skipped []Encoding
 	texts := map[Encoding][]byte{}
@@ -419,7 +436,7 @@ func pickFrom(data []byte, skip bool) (string, Encoding) {
 			skipped = append(skipped, enc)
 			continue
 		}
-		if s, good := cleanBytes(enc, sample); good {
+		if s, good := cleanBytesMode(enc, sample, partial); good {
 			ok = append(ok, enc)
 			texts[enc] = s
 		}

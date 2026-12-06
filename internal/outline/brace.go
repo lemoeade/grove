@@ -1,7 +1,10 @@
 package outline
 
 import (
+	"bytes"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // braceLang 是按花括号嵌套的语言（C、C++、Java、Kotlin、Swift、C#）的写法：rules 按行认符号，
@@ -72,12 +75,18 @@ var contWords = []string{"{", ":", ",", ")", "->", "&&", "||", "throws", "rethro
 // 函数体里的都不要；Func 在类型里面算 Method。
 func (bl *braceLang) parse(text string) []Symbol {
 	var (
-		nodes         []Symbol
-		parents       []int
-		stack         []frame
-		pend          *pending
+		nodesBuf      [16]Symbol
+		parentsBuf    [16]int
+		stackBuf      [16]frame
+		ppBuf         [8]ppFrame
+		nodes         = nodesBuf[:0]
+		parents       = parentsBuf[:0]
+		stack         = stackBuf[:0]
+		pend          pending
+		hasPend       bool
 		lex           lexState
-		pp            []ppFrame
+		pp            = ppBuf[:0]
+		blankBuf      []byte
 		depth, parens int
 		ppCont        bool // 上一行是以 \ 结尾的预处理行
 		tail          byte // 上一个不空的代码行最后一个字
@@ -100,87 +109,306 @@ func (bl *braceLang) parse(text string) []Symbol {
 		}
 		return true, -1, false
 	}
-	lines := strings.Split(text, "\n")
-	for i, raw := range lines {
-		code := bl.blank(raw, &lex)
-		trimmed := strings.TrimSpace(code)
-		// 预处理行：不认、不数花括号；#if 只跟第一个分支（#if 0 跟 #else），免得两边各一个 { 把层数数乱
-		if bl.pre && (ppCont || bl.isPP(trimmed)) {
+	scanBraceByte := func(c byte, lineIdx int) {
+		switch c {
+		case '(':
+			parens++
+		case ')':
+			parens = max(parens-1, 0)
+		case '{':
+			if hasPend && depth == pend.depth && parens == pend.parens {
+				if pend.node < 0 {
+					pend.node = emit(pend.sym, pend.parent)
+				}
+				k := frameFunc
+				switch {
+				case pend.ns:
+					k = frameNS
+				case pend.sym.Kind != Func && pend.sym.Kind != Method:
+					k = frameType
+				}
+				stack = append(stack, frame{k, pend.node, depth + 1})
+				hasPend = false
+			} else {
+				k := frameOpaque
+				if ok, _, inType := scope(); ok && !inType {
+					k = frameClear
+				}
+				stack = append(stack, frame{k, -1, depth + 1})
+			}
+			depth++
+		case '}':
+			depth = max(depth-1, 0)
+			for len(stack) > 0 && stack[len(stack)-1].body > depth {
+				if n := stack[len(stack)-1].node; n >= 0 {
+					nodes[n].End = lineIdx + 1 // 到配对的 } 那一行
+				}
+				stack = stack[:len(stack)-1]
+			}
+			if hasPend && depth < pend.depth {
+				hasPend = false
+			}
+		case ';':
+			if hasPend && depth == pend.depth && parens == pend.parens {
+				hasPend = false
+			}
+		}
+	}
+	// scanBody 在函数体 / 不透明块内（!scopeOK 且无挂起符号）直接零分配扫词法状态与括号计数。
+	// 若遇到行首 '#' 预处理行（非续行），回滚 lex 并返回 false 交由常规路径处理。
+	scanBody := func(raw string, lineIdx int) bool {
+		savedLex := lex
+		skipCode := (bl.pre && ppCont) || ppSkipping(pp)
+		checkPP := bl.pre && !ppCont
+		seenNonSpace := false
+		for j := 0; j < len(raw); {
+			if lex.block {
+				end := strings.Index(raw[j:], "*/")
+				if end < 0 {
+					break
+				}
+				j, lex.block = j+end+2, false
+				continue
+			}
+			if lex.str == 't' {
+				end := strings.Index(raw[j:], `"""`)
+				if end < 0 {
+					break
+				}
+				seenNonSpace = true
+				j, lex.str = j+end+3, 0
+				continue
+			}
+			if lex.str == 'v' {
+				k := j
+				for k < len(raw) && (raw[k] != '"' || k+1 < len(raw) && raw[k+1] == '"') {
+					if raw[k] == '"' {
+						k++
+					}
+					k++
+				}
+				if k >= len(raw) {
+					break
+				}
+				seenNonSpace = true
+				j, lex.str = k+1, 0
+				continue
+			}
+			for j < len(raw) {
+				c := raw[j]
+				switch c {
+				case ' ', '\t', '\r', '\n', '\v', '\f':
+					j++
+				case '/':
+					if j+1 < len(raw) {
+						if raw[j+1] == '/' {
+							j = len(raw)
+							break
+						}
+						if raw[j+1] == '*' {
+							j, lex.block = j+2, true
+							goto nextState
+						}
+					}
+					seenNonSpace = true
+					j++
+				case '"':
+					seenNonSpace = true
+					if bl.triple && j+2 < len(raw) && raw[j+1] == '"' && raw[j+2] == '"' {
+						j, lex.str = j+3, 't'
+						goto nextState
+					}
+					k := j + 1
+					for k < len(raw) && raw[k] != '"' {
+						if raw[k] == '\\' {
+							k++
+						}
+						k++
+					}
+					j = k + 1
+				case '\'':
+					seenNonSpace = true
+					if j > 0 && '0' <= raw[j-1] && raw[j-1] <= '9' {
+						j++ // C++14 的数字分隔（1'000'000）
+						continue
+					}
+					k := j + 1
+					for k < len(raw) && raw[k] != '\'' {
+						if raw[k] == '\\' {
+							k++
+						}
+						k++
+					}
+					j = k + 1
+				case '@':
+					seenNonSpace = true
+					if bl.verbatim && j+1 < len(raw) {
+						if raw[j+1] == '"' {
+							j, lex.str = j+2, 'v'
+							goto nextState
+						}
+						if raw[j+1] == '$' && j+2 < len(raw) && raw[j+2] == '"' {
+							j, lex.str = j+3, 'v'
+							goto nextState
+						}
+					}
+					j++
+				case '#':
+					if checkPP && !seenNonSpace {
+						lex = savedLex
+						return false
+					}
+					seenNonSpace = true
+					j++
+				case '(':
+					seenNonSpace = true
+					if !skipCode {
+						parens++
+					}
+					j++
+				case ')':
+					seenNonSpace = true
+					if !skipCode {
+						parens = max(parens-1, 0)
+					}
+					j++
+				case '{':
+					seenNonSpace = true
+					if !skipCode {
+						k := frameOpaque
+						if ok, _, inType := scope(); ok && !inType {
+							k = frameClear
+						}
+						stack = append(stack, frame{k, -1, depth + 1})
+						depth++
+					}
+					j++
+				case '}':
+					seenNonSpace = true
+					if !skipCode {
+						depth = max(depth-1, 0)
+						for len(stack) > 0 && stack[len(stack)-1].body > depth {
+							if n := stack[len(stack)-1].node; n >= 0 {
+								nodes[n].End = lineIdx + 1
+							}
+							stack = stack[:len(stack)-1]
+						}
+					}
+					j++
+				default:
+					if c >= utf8.RuneSelf {
+						r, w := utf8.DecodeRuneInString(raw[j:])
+						if !unicode.IsSpace(r) {
+							seenNonSpace = true
+						}
+						j += w
+					} else {
+						seenNonSpace = true
+						j++
+					}
+				}
+			}
+		nextState:
+		}
+		if bl.pre && ppCont {
+			ppCont = strings.HasSuffix(strings.TrimRight(raw, " \t\r"), "\\")
+		}
+		return true
+	}
+
+	i := 0
+	for rest, more := text, true; more; i++ {
+		var raw string
+		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+			raw, rest = rest[:nl], rest[nl+1:]
+		} else {
+			raw, more = rest, false
+		}
+		scopeOK, parent, inType := scope()
+		if !scopeOK && !hasPend {
+			if scanBody(raw, i) {
+				continue
+			}
+		}
+		clean := bl.blankInto(raw, &lex, &blankBuf)
+		if clean {
+			trimmed := strings.TrimSpace(raw)
+			// 预处理行：不认、不数花括号；#if 只跟第一个分支（#if 0 跟 #else），免得两边各一个 { 把层数数乱
+			if bl.pre && (ppCont || bl.isPP(trimmed)) {
+				if !ppCont {
+					pp = ppDirective(pp, trimmed)
+				}
+				ppCont = strings.HasSuffix(strings.TrimRight(raw, " \t\r"), "\\")
+				continue
+			}
+			if ppSkipping(pp) || trimmed == "" {
+				continue
+			}
+			// 上面那个符号的签名写完了还没等到 {：这一行不像是接着写的，就不等了
+			if hasPend && pend.line < i && parens == pend.parens && tail != ',' && tail != ':' && tail != '(' && !startsCont(trimmed) {
+				hasPend = false
+			}
+			if scopeOK {
+				pname := ""
+				if parent >= 0 {
+					pname = nodes[parent].Name
+				}
+				if p, matched, now := bl.match(raw, nil, inType, pname); matched {
+					p.parent, p.node, p.depth, p.parens, p.line, p.sym.Line = parent, -1, depth, parens, i, i
+					switch {
+					case p.ns && trimmed[len(trimmed)-1] == ';':
+						// C# 的文件级命名空间（namespace A;）：一直到文件末尾都在它里面
+						stack = append(stack, frame{frameNS, emit(p.sym, parent), depth})
+						hasPend = false
+					case now:
+						p.node = emit(p.sym, parent)
+						pend, hasPend = p, true
+					default:
+						pend, hasPend = p, true
+					}
+				}
+			}
+			for j := 0; j < len(raw); j++ {
+				scanBraceByte(raw[j], i)
+			}
+			tail = trimmed[len(trimmed)-1]
+			continue
+		}
+		trimmed := bytes.TrimSpace(blankBuf)
+		if bl.pre && (ppCont || bl.isPPBytes(trimmed)) {
 			if !ppCont {
-				pp = ppDirective(pp, trimmed)
+				pp = ppDirectiveBytes(pp, trimmed)
 			}
 			ppCont = strings.HasSuffix(strings.TrimRight(raw, " \t\r"), "\\")
 			continue
 		}
-		if ppSkipping(pp) || trimmed == "" {
+		if ppSkipping(pp) || len(trimmed) == 0 {
 			continue
 		}
-		// 上面那个符号的签名写完了还没等到 {：这一行不像是接着写的，就不等了
-		if pend != nil && pend.line < i && parens == pend.parens && !strings.ContainsRune(",:(", rune(tail)) && !startsCont(trimmed) {
-			pend = nil
+		if hasPend && pend.line < i && parens == pend.parens && tail != ',' && tail != ':' && tail != '(' && !startsContBytes(trimmed) {
+			hasPend = false
 		}
-		if ok, parent, inType := scope(); ok {
+		if scopeOK {
 			pname := ""
 			if parent >= 0 {
 				pname = nodes[parent].Name
 			}
-			if p, now := bl.match(code, inType, pname); p != nil {
+			if p, matched, now := bl.match("", blankBuf, inType, pname); matched {
 				p.parent, p.node, p.depth, p.parens, p.line, p.sym.Line = parent, -1, depth, parens, i, i
 				switch {
-				case p.ns && strings.HasSuffix(trimmed, ";"):
-					// C# 的文件级命名空间（namespace A;）：一直到文件末尾都在它里面
+				case p.ns && trimmed[len(trimmed)-1] == ';':
 					stack = append(stack, frame{frameNS, emit(p.sym, parent), depth})
-					p = nil
+					hasPend = false
 				case now:
 					p.node = emit(p.sym, parent)
+					pend, hasPend = p, true
+				default:
+					pend, hasPend = p, true
 				}
-				pend = p
 			}
 		}
-		for j := 0; j < len(code); j++ {
-			switch code[j] {
-			case '(':
-				parens++
-			case ')':
-				parens = max(parens-1, 0)
-			case '{':
-				if pend != nil && depth == pend.depth && parens == pend.parens {
-					if pend.node < 0 {
-						pend.node = emit(pend.sym, pend.parent)
-					}
-					k := frameFunc
-					switch {
-					case pend.ns:
-						k = frameNS
-					case pend.sym.Kind != Func && pend.sym.Kind != Method:
-						k = frameType
-					}
-					stack = append(stack, frame{k, pend.node, depth + 1})
-					pend = nil
-				} else {
-					k := frameOpaque
-					if ok, _, inType := scope(); ok && !inType {
-						k = frameClear
-					}
-					stack = append(stack, frame{k, -1, depth + 1})
-				}
-				depth++
-			case '}':
-				depth = max(depth-1, 0)
-				for len(stack) > 0 && stack[len(stack)-1].body > depth {
-					if n := stack[len(stack)-1].node; n >= 0 {
-						nodes[n].End = i + 1 // 到配对的 } 那一行
-					}
-					stack = stack[:len(stack)-1]
-				}
-				if pend != nil && depth < pend.depth {
-					pend = nil
-				}
-			case ';':
-				if pend != nil && depth == pend.depth && parens == pend.parens {
-					pend = nil
-				}
-			}
+		for _, c := range blankBuf {
+			scanBraceByte(c, i)
 		}
 		tail = trimmed[len(trimmed)-1]
 	}
@@ -189,85 +417,413 @@ func (bl *braceLang) parse(text string) []Symbol {
 	}
 	for _, f := range stack { // 到文件末尾都没关上的（C# 的文件级命名空间也是）
 		if f.node >= 0 {
-			nodes[f.node].End = len(lines)
+			nodes[f.node].End = i
 		}
 	}
-	for i := range nodes {
-		if nodes[i].End == 0 { // 没有自己的 {}：原型、类里的声明、Kotlin 的 fun f() = …
-			nodes[i].End = nodes[i].Line + 1
-		}
+	// 用单块平铺 Symbol 数组反向回填每个父节点的 Children，避免 kids [][]int 与每层递归分配。
+	// 不变量：emit 先发父后发子，因此 parents[k] < k 恒成立。
+	n := len(nodes)
+	var countArr [64]int
+	var counts []int
+	if n <= len(countArr) {
+		counts = countArr[:n]
+	} else {
+		counts = make([]int, n)
 	}
-	kids := make([][]int, len(nodes))
-	var roots []int
-	for i, p := range parents {
-		if p < 0 {
-			roots = append(roots, i)
+	rootCount := 0
+	for k := range nodes {
+		if nodes[k].End == 0 { // 没有自己的 {}：原型、类里的声明、Kotlin 的 fun f() = …
+			nodes[k].End = nodes[k].Line + 1
+		}
+		if p := parents[k]; p < 0 {
+			rootCount++
 		} else {
-			kids[p] = append(kids[p], i)
+			counts[p]++
 		}
 	}
-	var build func(ids []int) []Symbol
-	build = func(ids []int) []Symbol {
-		if len(ids) == 0 {
-			return nil
-		}
-		out := make([]Symbol, 0, len(ids))
-		for _, id := range ids {
-			s := nodes[id]
-			s.Children = build(kids[id])
-			out = append(out, s)
-		}
-		return out
+	if rootCount == 0 {
+		return nil
 	}
-	return build(roots)
+	arena := make([]Symbol, n)
+	off := rootCount
+	for k := range nodes {
+		if c := counts[k]; c > 0 {
+			nodes[k].Children = arena[off : off+c : off+c]
+			counts[k] = off + c // 复用 counts 存反向写指针
+			off += c
+		}
+	}
+	rootPos := rootCount
+	for k := n - 1; k >= 0; k-- {
+		if p := parents[k]; p < 0 {
+			rootPos--
+			arena[rootPos] = nodes[k]
+		} else {
+			counts[p]--
+			arena[counts[p]] = nodes[k]
+		}
+	}
+	return arena[:rootCount:rootCount]
 }
 
+var tildeBytes = []byte("~")
+
 // match 按顺序套 bl.rules，第一条认出来的算：返回那个符号（还没定位置），now 为马上放进大纲
-// （不用等它的 {）。inType 是在类型里面，parent 是那个类型的名字（构造函数要和它同名）。
-func (bl *braceLang) match(code string, inType bool, parent string) (p *pending, now bool) {
-	for _, r := range bl.rules {
-		m := r.re.FindStringSubmatch(code)
-		if m == nil {
+// （不用等它的 {）。codeBytes != nil 时直接在复用的 blankBuf 上匹配，避免整行转 string。
+func (bl *braceLang) match(codeStr string, codeBytes []byte, inType bool, parent string) (p pending, matched, now bool) {
+	var skip int
+	if codeBytes == nil {
+		skip = skipRE2Space(codeStr)
+		if skip == len(codeStr) {
+			return pending{}, false, false
+		}
+	} else {
+		skip = skipRE2SpaceBytes(codeBytes)
+		if skip == len(codeBytes) {
+			return pending{}, false, false
+		}
+	}
+	var wordStr string
+	var wordBytes []byte
+	wordDone := false
+	for idx := range bl.rules {
+		r := &bl.rules[idx]
+		if r.ctor && (!inType || parent == "") {
 			continue
 		}
-		name := strings.Trim(m[r.name], "`")
-		if name == "" {
-			name = r.fallback
+		if codeBytes == nil {
+			tail := codeStr[skip:]
+			if r.col0 && (skip != 0 || !isWord(codeStr[0])) {
+				continue
+			}
+			if len(r.firstWords) > 0 {
+				if !wordDone {
+					wordStr = firstIdent(tail)
+					wordDone = true
+				}
+				if !hasWord(r.firstWords, wordStr) {
+					continue
+				}
+			}
+			if r.needByte != 0 && strings.IndexByte(tail, r.needByte) < 0 {
+				continue
+			}
+			if r.needStr != "" && !strings.Contains(tail, r.needStr) {
+				continue
+			}
+			if r.ctor && !strings.Contains(tail, parent) {
+				continue
+			}
+			loc := r.re.FindStringSubmatchIndex(codeStr)
+			if loc == nil {
+				continue
+			}
+			name := strings.Trim(subStr(codeStr, loc, r.name), "`")
+			if name == "" {
+				name = r.fallback
+			}
+			if name == "" || notNames[name] {
+				continue
+			}
+			if r.typ > 0 && notTypes[firstTypeWord(subStr(codeStr, loc, r.typ))] {
+				continue
+			}
+			if r.noMacro && (isAllUpper(name) || cWords[name]) {
+				continue
+			}
+			if r.ctor && strings.TrimPrefix(name, "~") != parent {
+				continue
+			}
+			s := Symbol{Name: name, Kind: r.kind}
+			kw := ""
+			if r.keyword > 0 {
+				kw, s.Kind = normalizeKeyword(subStr(codeStr, loc, r.keyword), s.Kind)
+				if s.Kind != Func {
+					s.Detail = kw
+				}
+			}
+			if r.detail > 0 {
+				if det := subStr(codeStr, loc, r.detail); det != "" {
+					s.Detail, s.Kind = strings.TrimSuffix(det, "::"), Method
+				}
+			}
+			if s.Kind == Func && inType {
+				s.Kind = Method
+			}
+			return pending{sym: s, ns: kw == "namespace"}, true, !r.body || r.decl && inType
 		}
-		if name == "" || notNames[name] {
+
+		tail := codeBytes[skip:]
+		if r.col0 && (skip != 0 || !isWord(codeBytes[0])) {
 			continue
 		}
-		if r.typ > 0 {
-			if f := strings.Fields(strings.NewReplacer("*", " ", "&", " ").Replace(m[r.typ])); len(f) > 0 && notTypes[f[0]] {
+		if len(r.firstWords) > 0 {
+			if !wordDone {
+				wordBytes = firstIdentBytes(tail)
+				wordDone = true
+			}
+			if !hasWordBytes(r.firstWords, wordBytes) {
 				continue
 			}
 		}
-		if r.noMacro && (strings.ToUpper(name) == name || cWords[name]) {
+		if r.needByte != 0 && bytes.IndexByte(tail, r.needByte) < 0 {
 			continue
 		}
-		if r.ctor && (!inType || strings.TrimPrefix(name, "~") != parent) {
+		if r.needStr != "" && !bytesContainsStr(tail, r.needStr) {
 			continue
+		}
+		if r.ctor && !bytesContainsStr(tail, parent) {
+			continue
+		}
+		loc := r.re.FindSubmatchIndex(codeBytes)
+		if loc == nil {
+			continue
+		}
+		nameB := bytes.Trim(subBytes(codeBytes, loc, r.name), "`")
+		var name string
+		if len(nameB) == 0 {
+			name = r.fallback
+			if name == "" || notNames[name] {
+				continue
+			}
+		} else if notNames[string(nameB)] {
+			continue
+		}
+		if r.typ > 0 && notTypes[string(firstTypeWordBytes(subBytes(codeBytes, loc, r.typ)))] {
+			continue
+		}
+		if r.noMacro {
+			if len(nameB) > 0 {
+				if isAllUpperBytes(nameB) || cWords[string(nameB)] {
+					continue
+				}
+			} else if isAllUpper(name) || cWords[name] {
+				continue
+			}
+		}
+		if r.ctor {
+			if len(nameB) > 0 {
+				if string(bytes.TrimPrefix(nameB, tildeBytes)) != parent {
+					continue
+				}
+			} else if strings.TrimPrefix(name, "~") != parent {
+				continue
+			}
+		}
+		if len(nameB) > 0 {
+			name = string(nameB)
 		}
 		s := Symbol{Name: name, Kind: r.kind}
 		kw := ""
 		if r.keyword > 0 {
-			kw = strings.Join(strings.Fields(strings.TrimPrefix(m[r.keyword], "@")), " ")
-			if f := strings.Fields(kw); len(f) > 0 {
-				s.Kind = keywordKind(f[0])
-			}
+			kw, s.Kind = normalizeKeyword(string(subBytes(codeBytes, loc, r.keyword)), s.Kind)
 			if s.Kind != Func {
 				s.Detail = kw
 			}
 		}
-		if r.detail > 0 && m[r.detail] != "" {
-			s.Detail, s.Kind = strings.TrimSuffix(m[r.detail], "::"), Method
+		if r.detail > 0 {
+			if detB := subBytes(codeBytes, loc, r.detail); len(detB) > 0 {
+				s.Detail, s.Kind = strings.TrimSuffix(string(detB), "::"), Method
+			}
 		}
 		if s.Kind == Func && inType {
 			s.Kind = Method
 		}
-		return &pending{sym: s, ns: kw == "namespace"}, !r.body || r.decl && inType
+		return pending{sym: s, ns: kw == "namespace"}, true, !r.body || r.decl && inType
 	}
-	return nil, false
+	return pending{}, false, false
+}
+
+// normalizeKeyword 规整关键字字符串并定 Kind；单词关键字零分配直接返回。
+func normalizeKeyword(raw string, fallback Kind) (string, Kind) {
+	s := strings.TrimPrefix(raw, "@")
+	if !hasSpace(s) {
+		if s == "" {
+			return "", fallback
+		}
+		return s, keywordKind(s)
+	}
+	f := strings.Fields(s)
+	if len(f) == 0 {
+		return "", fallback
+	}
+	return strings.Join(f, " "), keywordKind(f[0])
+}
+
+func hasSpace(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+				return true
+			}
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			return true
+		}
+		i += w - 1
+	}
+	return false
+}
+
+// firstTypeWord 返回 s 中把 '*'、'&' 当空白后得到的第一个词，零分配。
+func firstTypeWord(s string) string {
+	i := 0
+	for i < len(s) {
+		if c := s[i]; c < utf8.RuneSelf {
+			if isTypeSepASCII(c) {
+				i++
+				continue
+			}
+			break
+		}
+		r, w := utf8.DecodeRuneInString(s[i:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		i += w
+	}
+	start := i
+	for i < len(s) {
+		if c := s[i]; c < utf8.RuneSelf {
+			if isTypeSepASCII(c) {
+				break
+			}
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			break
+		}
+		i += w
+	}
+	return s[start:i]
+}
+
+// firstTypeWordBytes 是 firstTypeWord 的 []byte 版本，零分配。
+func firstTypeWordBytes(b []byte) []byte {
+	i := 0
+	for i < len(b) {
+		if c := b[i]; c < utf8.RuneSelf {
+			if isTypeSepASCII(c) {
+				i++
+				continue
+			}
+			break
+		}
+		r, w := utf8.DecodeRune(b[i:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		i += w
+	}
+	start := i
+	for i < len(b) {
+		if c := b[i]; c < utf8.RuneSelf {
+			if isTypeSepASCII(c) {
+				break
+			}
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRune(b[i:])
+		if unicode.IsSpace(r) {
+			break
+		}
+		i += w
+	}
+	return b[start:i]
+}
+
+func isTypeSepASCII(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' || c == '*' || c == '&'
+}
+
+func isAllUpper(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return strings.ToUpper(s) == s
+		}
+		if 'a' <= c && c <= 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+func isAllUpperBytes(b []byte) bool {
+	for _, c := range b {
+		if c >= utf8.RuneSelf {
+			s := string(b)
+			return strings.ToUpper(s) == s
+		}
+		if 'a' <= c && c <= 'z' {
+			return false
+		}
+	}
+	return true
+}
+
+func skipRE2SpaceBytes(b []byte) int {
+	i := 0
+	for i < len(b) && isRE2Space(b[i]) {
+		i++
+	}
+	return i
+}
+
+func firstIdentBytes(b []byte) []byte {
+	i := 0
+	for i < len(b) && isWord(b[i]) {
+		i++
+	}
+	return b[:i]
+}
+
+func hasWordBytes(words []string, w []byte) bool {
+	if len(w) == 0 {
+		return false
+	}
+	for _, x := range words {
+		if string(w) == x {
+			return true
+		}
+	}
+	return false
+}
+
+func bytesContainsStr(b []byte, s string) bool {
+	if len(s) == 0 {
+		return true
+	}
+	c0 := s[0]
+	for off := 0; off+len(s) <= len(b); {
+		i := bytes.IndexByte(b[off:], c0)
+		if i < 0 {
+			return false
+		}
+		pos := off + i
+		if pos+len(s) > len(b) {
+			return false
+		}
+		if string(b[pos:pos+len(s)]) == s {
+			return true
+		}
+		off = pos + 1
+	}
+	return false
+}
+
+func subBytes(b []byte, loc []int, k int) []byte {
+	a, e := loc[2*k], loc[2*k+1]
+	if a < 0 {
+		return nil
+	}
+	return b[a:e]
 }
 
 // isPP 是 line（去掉了首尾空白）是不是预处理行。
@@ -278,8 +834,23 @@ func (bl *braceLang) isPP(line string) bool {
 	if !bl.ppIf {
 		return true
 	}
-	f := strings.Fields(line[1:])
-	return len(f) > 0 && (f[0] == "if" || f[0] == "elseif" || f[0] == "else" || f[0] == "endif")
+	w, _ := nextField(line[1:])
+	return w == "if" || w == "elseif" || w == "else" || w == "endif"
+}
+
+func (bl *braceLang) isPPBytes(line []byte) bool {
+	if len(line) == 0 || line[0] != '#' {
+		return false
+	}
+	if !bl.ppIf {
+		return true
+	}
+	w, _ := nextFieldBytes(line[1:])
+	switch string(w) {
+	case "if", "elseif", "else", "endif":
+		return true
+	}
+	return false
 }
 
 // startsCont 是 line（去掉了首尾空白）像不像接着上一行的签名写的。
@@ -287,6 +858,17 @@ func startsCont(line string) bool {
 	for _, w := range contWords {
 		if strings.HasPrefix(line, w) {
 			if rest := line[len(w):]; rest == "" || !isWord(w[len(w)-1]) || !isWord(rest[0]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func startsContBytes(line []byte) bool {
+	for _, w := range contWords {
+		if len(line) >= len(w) && string(line[:len(w)]) == w {
+			if rest := line[len(w):]; len(rest) == 0 || !isWord(w[len(w)-1]) || !isWord(rest[0]) {
 				return true
 			}
 		}
@@ -307,53 +889,89 @@ type lexState struct {
 // blank 把 line 里注释和字符串、字符的内容换成空格（长度不变，引号留着），st 带着跨行的状态。
 // 单行的字符串没收尾就到行末为止。
 func (bl *braceLang) blank(line string, st *lexState) string {
-	b := []byte(line)
+	var buf []byte
+	if bl.blankInto(line, st, &buf) {
+		return line
+	}
+	return string(buf)
+}
+
+// blankInto 是 blank 的可复用缓冲版：无需抹空时返回 clean=true（不写 *buf），否则把结果写入 *buf 并返回 false。
+func (bl *braceLang) blankInto(line string, st *lexState, buf *[]byte) (clean bool) {
+	// 快速路径：不在跨行注释或字符串里且行内没有注释/引号起始字符，零分配原样返回。
+	if !st.block && st.str == 0 {
+		hasSpecial := false
+		for i := 0; i < len(line); i++ {
+			switch line[i] {
+			case '/', '"', '\'':
+				hasSpecial = true
+			}
+			if hasSpecial {
+				break
+			}
+		}
+		if !hasSpecial {
+			return true
+		}
+	}
+	dirty := false
 	clear := func(from, to int) {
-		for k := from; k < to && k < len(b); k++ {
+		if to > len(line) {
+			to = len(line)
+		}
+		if from >= to {
+			return
+		}
+		if !dirty {
+			*buf = append((*buf)[:0], line...)
+			dirty = true
+		}
+		b := *buf
+		for k := from; k < to; k++ {
 			b[k] = ' '
 		}
 	}
-	for i := 0; i < len(b); {
+	for i := 0; i < len(line); {
 		switch {
 		case st.block:
 			end := strings.Index(line[i:], "*/")
 			if end < 0 {
-				clear(i, len(b))
-				return string(b)
+				clear(i, len(line))
+				return !dirty
 			}
 			clear(i, i+end+2)
 			i, st.block = i+end+2, false
 		case st.str == 't':
 			end := strings.Index(line[i:], `"""`)
 			if end < 0 {
-				clear(i, len(b))
-				return string(b)
+				clear(i, len(line))
+				return !dirty
 			}
 			clear(i, i+end)
 			i, st.str = i+end+3, 0
 		case st.str == 'v':
 			j := i
-			for j < len(b) && (b[j] != '"' || j+1 < len(b) && b[j+1] == '"') {
-				if b[j] == '"' {
+			for j < len(line) && (line[j] != '"' || j+1 < len(line) && line[j+1] == '"') {
+				if line[j] == '"' {
 					j++
 				}
 				j++
 			}
 			clear(i, j)
-			if j >= len(b) {
-				return string(b)
+			if j >= len(line) {
+				return !dirty
 			}
 			i, st.str = j+1, 0
 		default:
-			c := b[i]
+			c := line[i]
 			next := byte(0)
-			if i+1 < len(b) {
-				next = b[i+1]
+			if i+1 < len(line) {
+				next = line[i+1]
 			}
 			switch {
 			case c == '/' && next == '/':
-				clear(i, len(b))
-				return string(b)
+				clear(i, len(line))
+				return !dirty
 			case c == '/' && next == '*':
 				clear(i, i+2)
 				i, st.block = i+2, true
@@ -361,12 +979,14 @@ func (bl *braceLang) blank(line string, st *lexState) string {
 				i, st.str = i+3, 't'
 			case c == '@' && bl.verbatim && next == '"':
 				i, st.str = i+2, 'v'
-			case c == '\'' && i > 0 && '0' <= b[i-1] && b[i-1] <= '9':
+			case c == '@' && bl.verbatim && next == '$' && i+2 < len(line) && line[i+2] == '"':
+				i, st.str = i+3, 'v'
+			case c == '\'' && i > 0 && '0' <= line[i-1] && line[i-1] <= '9':
 				i++ // C++14 的数字分隔（1'000'000）
 			case c == '"' || c == '\'':
 				j := i + 1
-				for j < len(b) && b[j] != c {
-					if b[j] == '\\' {
+				for j < len(line) && line[j] != c {
+					if line[j] == '\\' {
 						j++
 					}
 					j++
@@ -378,7 +998,7 @@ func (bl *braceLang) blank(line string, st *lexState) string {
 			}
 		}
 	}
-	return string(b)
+	return !dirty
 }
 
 // ppFrame 是一层 #if：taken 为已经跟过一个分支，skip 为现在这个分支不看。
@@ -386,13 +1006,14 @@ type ppFrame struct{ taken, skip, outer bool }
 
 // ppDirective 按预处理行 line（# 开头）改 #if 的栈。
 func ppDirective(pp []ppFrame, line string) []ppFrame {
-	f := strings.Fields(strings.TrimSpace(strings.TrimPrefix(line, "#")))
-	if len(f) == 0 {
+	w0, rest := nextField(strings.TrimPrefix(line, "#"))
+	if w0 == "" {
 		return pp
 	}
-	switch f[0] {
+	switch w0 {
 	case "if", "ifdef", "ifndef":
-		zero := f[0] == "if" && len(f) > 1 && f[1] == "0"
+		w1, _ := nextField(rest)
+		zero := w0 == "if" && w1 == "0"
 		return append(pp, ppFrame{taken: !zero, skip: zero, outer: ppSkipping(pp)})
 	case "elif", "else", "elseif":
 		if n := len(pp); n > 0 {
@@ -405,6 +1026,100 @@ func ppDirective(pp []ppFrame, line string) []ppFrame {
 		}
 	}
 	return pp
+}
+
+func ppDirectiveBytes(pp []ppFrame, line []byte) []ppFrame {
+	if len(line) > 0 && line[0] == '#' {
+		line = line[1:]
+	}
+	w0, rest := nextFieldBytes(line)
+	if len(w0) == 0 {
+		return pp
+	}
+	switch string(w0) {
+	case "if", "ifdef", "ifndef":
+		w1, _ := nextFieldBytes(rest)
+		zero := string(w0) == "if" && string(w1) == "0"
+		return append(pp, ppFrame{taken: !zero, skip: zero, outer: ppSkipping(pp)})
+	case "elif", "else", "elseif":
+		if n := len(pp); n > 0 {
+			pp[n-1].skip = pp[n-1].taken
+			pp[n-1].taken = true
+		}
+	case "endif":
+		if n := len(pp); n > 0 {
+			pp = pp[:n-1]
+		}
+	}
+	return pp
+}
+
+func nextField(s string) (word, rest string) {
+	i := 0
+	for i < len(s) {
+		if c := s[i]; c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+				i++
+				continue
+			}
+			break
+		}
+		r, w := utf8.DecodeRuneInString(s[i:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		i += w
+	}
+	start := i
+	for i < len(s) {
+		if c := s[i]; c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+				break
+			}
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(s[i:])
+		if unicode.IsSpace(r) {
+			break
+		}
+		i += w
+	}
+	return s[start:i], s[i:]
+}
+
+func nextFieldBytes(b []byte) (word, rest []byte) {
+	i := 0
+	for i < len(b) {
+		if c := b[i]; c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+				i++
+				continue
+			}
+			break
+		}
+		r, w := utf8.DecodeRune(b[i:])
+		if !unicode.IsSpace(r) {
+			break
+		}
+		i += w
+	}
+	start := i
+	for i < len(b) {
+		if c := b[i]; c < utf8.RuneSelf {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+				break
+			}
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRune(b[i:])
+		if unicode.IsSpace(r) {
+			break
+		}
+		i += w
+	}
+	return b[start:i], b[i:]
 }
 
 // ppSkipping 是现在在不看的 #if 分支里。

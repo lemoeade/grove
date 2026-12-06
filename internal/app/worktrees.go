@@ -5,10 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -36,27 +36,33 @@ type wtList struct {
 
 // readWorktrees 读仓库的别的工作树。普通仓库先看一眼 <公共目录>/worktrees：没有就是没有工作树，一条命令都不跑。
 func readWorktrees(ctx context.Context, root string, x git.Extra) wtList {
-	l := wtList{real: git.RealPath(root)}
 	if x.CommonDir == "" {
-		return l
+		return wtList{real: git.RealPath(root)}
 	}
 	if !x.Linked {
 		if _, err := os.Stat(filepath.Join(x.CommonDir, "worktrees")); err != nil {
-			return l
+			return wtList{real: git.RealPath(root)}
 		}
 	}
 	all, err := git.Worktrees(ctx, root)
 	if err != nil {
-		l.err = err
-		return l
+		return wtList{real: git.RealPath(root), err: err}
 	}
 	heads := make([]string, 0, len(all))
 	for _, w := range all {
-		if w.Head != "" && !slices.Contains(heads, w.Head) {
+		if w.Head != "" && w.Head != git.ZeroHash && !slices.Contains(heads, w.Head) {
 			heads = append(heads, w.Head)
 		}
 	}
-	times := git.CommitTimes(ctx, root, heads)
+	return buildWtList(root, all, git.CommitTimes(ctx, root, heads), nil)
+}
+
+// buildWtList 把 git.Worktrees 与 git.CommitTimes 的结果整理成 wtList（排除自己、算嵌套路径、按主工作树和时间排）。
+func buildWtList(root string, all []git.Worktree, times map[string]time.Time, err error) wtList {
+	l := wtList{real: git.RealPath(root), err: err}
+	if err != nil || len(all) == 0 {
+		return l
+	}
 	for _, w := range all {
 		rp := git.RealPath(w.Path)
 		if rp == l.real || strings.EqualFold(rp, l.real) {
@@ -134,46 +140,44 @@ func (wm WtMod) clearWorktrees(r *Repo) {
 }
 
 // loadWtInfo 在后台算每个工作树的改动数和领先 / 落后（并发 WtConcurrency 路），全算完一起放进 WtInfo。
+// 新一轮或收起工作树时会经 Latest.NextCtx 立即取消上一轮还在跑的 git 命令。
 // 设置里没开"在 Git 栏显示工作树"时不算（WtTracked 是假的时候调用方本来也不调，这里再挡一道）。
 func (wm WtMod) loadWtInfo(r *Repo) {
 	if !wm.a.W.Shared.Settings.ShowWorktrees {
 		return
 	}
-	gen := r.Wt.Gen().Next()
 	wts := slices.Clone(r.Wt.List)
-	base := wtBase(r)
+	root, base := r.Root, wtBase(r)
 	r.Wt.Loading = true
-	up := wm.a.W.Update
-	ctx := r.Ctx()
-	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
-	core.Spawn(func() {
+	core.GoLatest(r.Wt.Gen(), repoScope(wm.a, r), func(ctx context.Context) (map[string]*WtInfo, error) {
 		res := make(map[string]*WtInfo, len(wts))
 		var mu sync.Mutex
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, WtConcurrency)
+	loop:
 		for _, w := range wts {
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				break loop
+			}
 			wg.Add(1)
-			sem <- struct{}{}
+			w := w
 			core.Spawn(func() { // 干活的，结果交给上面汇总，不回主线程
 				defer func() { <-sem; wg.Done() }()
-				info := wtInfo(ctx, r.Root, base, w.Worktree)
+				info := wtInfo(ctx, root, base, w.Worktree)
 				mu.Lock()
 				res[w.Path] = info
 				mu.Unlock()
 			})
 		}
 		wg.Wait()
-		up(func() {
-			if !r.Wt.Gen().Is(gen) || r.Gone() {
-				return
-			}
-			r.Wt.Info, r.Wt.Loading = res, false
-		})
-		// 和搜完一样：几十个工作树一轮是近百条 git 命令，读输出的缓冲都成了垃圾，应用闲下来不会再触发 GC，
-		// 这几 MB 一直算在 footprint 里（atlas 的 45 个约 4 MB）。算完收一次、还给系统。
-		if ctx.Err() == nil {
-			debug.FreeOSMemory()
+		return res, ctx.Err()
+	}, func(res map[string]*WtInfo, err error) {
+		if err != nil || r.Gone() {
+			return
 		}
+		r.Wt.Info, r.Wt.Loading = res, false
 	})
 }
 
@@ -191,17 +195,7 @@ func wtBase(r *Repo) string {
 // wtInfo 算一个工作树的状态。可清理的（目录没了）和 bare 的没有状态；主的那条不算领先落后（它就是比较的基准）。
 func wtInfo(ctx context.Context, root, base string, w git.Worktree) *WtInfo {
 	info := &WtInfo{}
-	if w.Prunable || w.Bare {
-		return info
-	}
-	info.Dirty, info.Err = git.WorktreeDirty(ctx, w.Path)
-	if !w.Main && base != "" && w.Head != "" && w.Head != base {
-		var err error
-		info.Ahead, info.Behind, err = git.AheadBehind(ctx, root, base, w.Head)
-		if info.Err == nil {
-			info.Err = err
-		}
-	}
+	info.Dirty, info.Ahead, info.Behind, info.Err = git.ReadWorktreeInfo(ctx, root, base, w, true)
 	return info
 }
 
@@ -375,14 +369,15 @@ func (wm WtMod) WtDirExists() bool {
 	return dir != "" && d.dirSeen == dir && d.dirExists
 }
 
-// WtCanCreate 是新建对话框里填的能建：有分支、目录是绝对路径且还不存在。
+// WtCanCreate 是新建对话框里填的能建：有分支（不以 - 开头）、目录是绝对路径且还不存在。
 func (wm WtMod) WtCanCreate() bool {
 	d := wm.WtDlg()
 	if d == nil {
 		return false
 	}
 	dir := strings.TrimSpace(d.Dir)
-	return d.WtBranch() != "" && filepath.IsAbs(dir) && !wm.WtDirExists()
+	branch := d.WtBranch()
+	return branch != "" && !strings.HasPrefix(branch, "-") && filepath.IsAbs(dir) && !wm.WtDirExists()
 }
 
 // CreateWorktree 按对话框建工作树（git worktree add），建好后（勾着的话）在工作区中打开。
@@ -397,12 +392,12 @@ func (wm WtMod) CreateWorktree() {
 	branch := d.WtBranch()
 	args := []string{"worktree", "add"}
 	if d.NewBranch {
-		args = append(args, "-b", branch, dir)
+		args = append(args, "-b", branch, "--end-of-options", dir)
 		if d.Base != "" {
 			args = append(args, d.Base)
 		}
 	} else {
-		args = append(args, dir, branch)
+		args = append(args, "--end-of-options", dir, branch)
 	}
 	wm.ops().RunOpThen(r, i18n.Tf("新建工作树 %s", branch), func(string) {
 		if !d.OpenAfter {
@@ -435,14 +430,14 @@ func (wm WtMod) DoLockWorktree() {
 	}
 	args := []string{"worktree", "lock"}
 	if reason := strings.TrimSpace(d.Reason); reason != "" {
-		args = append(args, "--reason", reason)
+		args = append(args, "--reason="+reason)
 	}
-	wm.ops().RunOp(d.Repo, i18n.Tf("锁定工作树 %s", d.Wt.Name()), append(args, d.Wt.Path)...)
+	wm.ops().RunOp(d.Repo, i18n.Tf("锁定工作树 %s", d.Wt.Name()), append(args, "--end-of-options", d.Wt.Path)...)
 }
 
 // UnlockWorktree 解锁（git worktree unlock）。
 func (wm WtMod) UnlockWorktree(r *Repo, w Worktree) {
-	wm.ops().RunOp(r, i18n.Tf("解锁工作树 %s", w.Name()), "worktree", "unlock", w.Path)
+	wm.ops().RunOp(r, i18n.Tf("解锁工作树 %s", w.Name()), "worktree", "unlock", "--end-of-options", w.Path)
 }
 
 // RemoveWorktree 打开"移除工作树"对话框：写着路径、分支、有几处未提交的改动，一个"同时删除分支"的勾（默认不勾）。
@@ -475,9 +470,9 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool) {
 			args = append(args, "--force") // 锁着的要两个
 		}
 	}
-	args = append(args, w.Path)
+	args = append(args, "--end-of-options", w.Path)
 	label := i18n.Tf("移除工作树 %s", w.Name())
-	cmd := gitCmdLine(args)
+	cmd := opCmdLine(args)
 	wm.ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Done: func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
@@ -536,9 +531,9 @@ func (wm WtMod) deleteBranch(r *Repo, branch string, force bool) {
 	if force {
 		flag = "-D"
 	}
-	args := []string{"branch", flag, branch}
+	args := []string{"branch", flag, "--end-of-options", branch}
 	label := i18n.Tf("删除分支 %s", branch)
-	cmd := gitCmdLine(args)
+	cmd := opCmdLine(args)
 	wm.ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Done: func(out string, err error) {
 		wm.a.Log(r, cmd, logText(out, err), err != nil)
 		switch {

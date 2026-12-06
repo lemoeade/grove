@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -260,8 +263,12 @@ func TestMarkdownLinkPath(t *testing.T) {
 		{"../a.txt:3:5", "/r/a.txt", true},
 		{"sub/x%20y.md#节", "/r/docs/sub/x y.md", true},
 		{"file:///tmp/z.md", "/tmp/z.md", true},
+		{"FILE:///tmp/z.md", "/tmp/z.md", true},
 		{"/abs/p.md?x=1", "/abs/p.md", true},
 		{"https://example.com/a.md", "", false},
+		{"HTTPS://example.com/a.md", "", false},
+		{"https://example.com:8080", "", false},
+		{"http://localhost:3000/x:1", "", false},
 		{"mailto:x@y.z", "", false},
 		{"vscode://open", "", false},
 		{"#结尾", "", false},
@@ -270,6 +277,19 @@ func TestMarkdownLinkPath(t *testing.T) {
 		got, ok := mdLinkPath(d, tc.u)
 		if ok != tc.ok || ok && got != tc.want {
 			t.Errorf("mdLinkPath(%q) = %q, %v；要 %q, %v", tc.u, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	// 外网链接与锚点在稳态帧应零分配返回
+	if !testutil.Race {
+		for _, u := range []string{"https://example.com/a.md", "https://example.com:8080", "mailto:x@y.z", "#heading", ""} {
+			if n := testing.AllocsPerRun(20, func() {
+				if _, ok := mdLinkPath(d, u); ok {
+					t.Fatalf("意外识别为本地路径：%q", u)
+				}
+			}); n != 0 {
+				t.Errorf("mdLinkPath(%q) 分配了 %.1f 次，期望 0 次", u, n)
+			}
 		}
 	}
 }
@@ -402,5 +422,132 @@ func TestMarkdownLinkPreviewLazy(t *testing.T) {
 	hover("链接1")
 	if !tt.HasText("gone.md") || !tt.HasText("找不到这个文件") {
 		t.Fatalf("停在 gone.md 上：%q", tt.Texts())
+	}
+}
+
+// 退役 ui/mdhtml.go 后的原生 HTML 回归测试：单块 <details>（含默认“详情”标题）、<picture> 深浅切源、
+// 跨块 <div align="center"> 的头部 HTML 与正文徽章居中、<pre><code class="language-go"> 以及关闭网上图片时的提示。
+func TestMarkdownNativeHTMLDetailsPictureAndAlign(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writePNG(t, root, "light.png", 120, 30, color.RGBA{220, 220, 220, 255})
+	writePNG(t, root, "dark.png", 180, 30, color.RGBA{40, 40, 40, 255})
+	writePNG(t, root, "logo.png", 100, 40, color.RGBA{80, 140, 220, 255})
+	writeDoc(t, root, "rich.md", strings.Join([]string{
+		`<div align="center">`,
+		`<img src="logo.png" alt="顶标" width="100">`,
+		``,
+		`# 居中标题`,
+		``,
+		`<a href="https://example.com"><img src="light.png" alt="正文徽章" width="120"></a>`,
+		`</div>`,
+		``,
+		`<details><summary>单块折叠</summary><p>单块内部文字</p></details>`,
+		``,
+		`<details><p>默认标题内容</p></details>`,
+		``,
+		`<picture>`,
+		`  <source media="(prefers-color-scheme: dark)" srcset="dark.png 1x">`,
+		`  <source media="(prefers-color-scheme: light)" srcset="light.png 1x">`,
+		`  <img src="light.png" alt="主题图">`,
+		`</picture>`,
+		``,
+		`<pre><code class="language-go">func main() {}</code></pre>`,
+		``,
+	}, "\n"))
+
+	a, tt, wait := newUI(t, ws, "")
+	tt.SetDark(false)
+	a.Ed().OpenFile(uitest.Repos(a)[0], "rich.md", true)
+	d := a.Ed().CurrentDoc()
+	wait("读好 rich.md", func() bool { return uitest.Buf(d) != nil })
+	a.Exec("view.markdownPreview")
+	wait("图片与原生 HTML 就绪", func() bool {
+		rLogo, ok1 := tt.Find("顶标")
+		rBadge, ok2 := tt.Find("正文徽章")
+		rPic, ok3 := tt.Find("主题图")
+		return ok1 && ok2 && ok3 && rLogo.W > 90 && rBadge.W > 100 && rPic.W > 110 && rPic.W < 135
+	})
+
+	// 跨块 <div align="center">：头部的 <img> 与正文的徽章均应居中（明显向右偏移而非贴左）
+	pv, ok := tt.Find("预览 rich.md")
+	if !ok {
+		t.Fatal("找不到预览区")
+	}
+	rLogo, _ := tt.Find("顶标")
+	rBadge, _ := tt.Find("正文徽章")
+	centerX := pv.X + pv.W/2
+	if abs32((rLogo.X+rLogo.W/2)-centerX) > 40 {
+		t.Errorf("头部图片未居中：logo=%+v center=%.1f", rLogo, centerX)
+	}
+	if abs32((rBadge.X+rBadge.W/2)-centerX) > 40 {
+		t.Errorf("正文徽章未居中：badge=%+v center=%.1f", rBadge, centerX)
+	}
+
+	// 单块 <details>：默认收起、点开后显示内容；无 <summary> 时显示本地化默认标题“详情”
+	if tt.HasText("单块内部文字") || tt.HasText("默认标题内容") {
+		t.Fatal("单块 details 默认应收起")
+	}
+	mustText(t, tt, i18n.T("详情"))
+	mustClick(t, tt, "单块折叠")
+	wait("展开单块 details", func() bool { return tt.HasText("单块内部文字") })
+	mustClick(t, tt, i18n.T("详情"))
+	wait("展开默认标题 details", func() bool { return tt.HasText("默认标题内容") })
+
+	// <pre><code class="language-go"> 正常渲染
+	mustText(t, tt, "func")
+
+	// <picture> 切换深色模式后改用 dark.png（宽 180）
+	tt.SetDark(true)
+	wait("切换深色 picture", func() bool {
+		rPic, ok := tt.Find("主题图")
+		return ok && rPic.W > 170 && rPic.W < 190
+	})
+}
+
+// BenchmarkMarkdownRichUIFrame 测完整 UI 预览（含 mdprep、mdTheme、mdRender、mdLinkPreview、CodeLinkVer、
+// 跨块容器、单块 HTML、<details>、<picture>、表格与代码链接）在稳态下的单帧耗时与分配。
+func BenchmarkMarkdownRichUIFrame(b *testing.B) {
+	root, ws := testutil.TempRepo(b)
+	var sb strings.Builder
+	sb.WriteString("---\ntitle: Grove Benchmark\nowner: core\n---\n\n")
+	sb.WriteString("<div align=\"center\">\n<img src=\"badge.svg\" alt=\"Logo\" width=\"120\">\n\n# Grove 预览基准\n\n</div>\n\n")
+	sb.WriteString("<details open>\n<summary>跨块折叠</summary>\n\n内部段落与 `README.md` 链接。\n\n</details>\n\n")
+	for i := range 20 {
+		fmt.Fprintf(&sb, "## 章节 %d\n\n查看 [外部链接 %d](https://example.com/p/%d) 与 [本地](README.md) 以及 `src/f%d.go`。\n\n", i+1, i+1, i+1, i+1)
+	}
+	sb.WriteString("<style>\n.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }\n.card { background: #eef5ff; border: 1px solid #9ab8e8; border-radius: 6px; padding: 6px; }\n</style>\n\n")
+	sb.WriteString("<div class=\"grid\">\n")
+	for i := range 18 {
+		fmt.Fprintf(&sb, "  <div class=\"card\">卡片 %d</div>\n", i+1)
+	}
+	sb.WriteString("</div>\n\n<details><summary>单块详情</summary><p>内容</p></details>\n\n")
+	sb.WriteString("| 名称 | 状态 |\n|---|---|\n| 模块 A | OK |\n| 模块 B | OK |\n")
+
+	if err := os.WriteFile(filepath.Join(root, "badge.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20"><rect width="120" height="20" fill="#4c1"/></svg>`), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte(sb.String()), 0o644); err != nil {
+		b.Fatal(err)
+	}
+
+	b.Cleanup(app.System.ForgetImages)
+	dr := uitest.Start(b, ws, "", func(a *app.App) func(*wui.Context) {
+		winOf(a.W).bareStart = true
+		return View(a)
+	})
+	a, tt := dr.A, dr.T
+	r := uitest.Repos(a)[0]
+	d := a.Ed().OpenFile(r, "README.md", true)
+	dr.Wait("读好 README.md", func() bool { return uitest.Buf(d) != nil })
+	a.Exec("view.markdownPreview")
+	dr.Wait("卡片就绪", func() bool { return tt.HasText("卡片 18") })
+	// 预热稳态帧
+	tt.Frame()
+	tt.Frame()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tt.Frame()
 	}
 }

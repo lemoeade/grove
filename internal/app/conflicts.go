@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
@@ -94,6 +96,9 @@ func (om OpsMod) ResolveAll(d *docs.Doc, how docs.Take) {
 }
 
 func (om OpsMod) resolveAll(d *docs.Doc, how docs.Take) {
+	if d == nil || d.Buf == nil || !d.Editable() || om.edTabs().GroupOf(d) == nil {
+		return
+	}
 	blocks := d.ConflictBlocks()
 	if len(blocks) == 0 {
 		return
@@ -120,6 +125,13 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 		return
 	}
 	mark := func() {
+		if r.Gone() || d.Buf == nil {
+			return
+		}
+		if d.NeedsOverwrite() {
+			om.a.Ws.Toast = i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的")
+			return
+		}
 		if d.Modified() && om.edTabs().WriteDoc(d, true) != nil {
 			return
 		}
@@ -142,18 +154,40 @@ func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 			return
 		}
 	}
-	mark := func() { om.Stage(r, rel) }
+	mark := func() {
+		if !r.Gone() {
+			om.Stage(r, rel)
+		}
+	}
 	abs := filepath.Join(r.Root, filepath.FromSlash(rel))
 	core.Go(repoScope(om.a, r), func(context.Context) (int, error) {
-		b, err := os.ReadFile(abs)
+		f, _, err := files.OpenRegular(abs)
 		if errors.Is(err, os.ErrNotExist) { // 一边删了：git add -A 按删掉记
 			return 0, nil
+		}
+		if errors.Is(err, files.ErrNotRegular) {
+			// 目录（如子模块冲突）无需扫冲突标记；FIFO / 套接字 / 设备节点直接拒绝，不阻塞
+			if fi, lerr := os.Lstat(abs); lerr == nil && fi.IsDir() {
+				return 0, nil
+			}
+			return 0, err
 		}
 		if err != nil {
 			return 0, err
 		}
+		defer f.Close()
+		b, err := io.ReadAll(io.LimitReader(f, git.MaxDiffBytes+1))
+		if err != nil {
+			return 0, err
+		}
+		if len(b) > git.MaxDiffBytes {
+			return 0, nil // 超大文件不做全量冲突扫描，避免 OOM
+		}
 		return len(docs.ParseConflicts(string(b))), nil
 	}, func(n int, err error) {
+		if r.Gone() || errors.Is(err, context.Canceled) {
+			return
+		}
 		switch {
 		case err != nil:
 			om.a.Fail(i18n.T("标记为已解决"), err)

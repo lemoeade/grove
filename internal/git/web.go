@@ -1,6 +1,8 @@
 package git
 
 import (
+	"context"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -75,11 +77,11 @@ func KindOf(host string) WebKind {
 	return WebGeneric
 }
 
-// ReadWeb 读 origin（没有就第一个远程）的地址，推出它的网页（git config / git remote，只读）。
-func ReadWeb(root string) Web {
-	out, err := Run(root, "config", "--get", "remote.origin.url")
+// ReadWebCtx 读 origin（没有就第一个远程）的地址，推出它的网页（git config / git remote，只读，支持 ctx 取消）。
+func ReadWebCtx(ctx context.Context, root string) Web {
+	out, err := RunCtx(ctx, root, "config", "--get", "remote.origin.url")
 	if err != nil {
-		names, err := Run(root, "remote")
+		names, err := RunCtx(ctx, root, "remote")
 		if err != nil {
 			return Web{}
 		}
@@ -87,45 +89,76 @@ func ReadWeb(root string) Web {
 		if first == "" {
 			return Web{}
 		}
-		if out, err = Run(root, "config", "--get", "remote."+first+".url"); err != nil {
+		if out, err = RunCtx(ctx, root, "config", "--get", "remote."+first+".url"); err != nil {
 			return Web{}
 		}
 	}
 	return ParseWeb(strings.TrimSpace(string(out)))
 }
 
+// WebFromRemotes 从已读出的远程列表里选 origin（没有就第一个）推出网页，省掉额外的 git 进程。
+func WebFromRemotes(remotes []Remote) Web {
+	if len(remotes) == 0 {
+		return Web{}
+	}
+	pick := remotes[0]
+	for _, r := range remotes {
+		if r.Name == "origin" {
+			pick = r
+			break
+		}
+	}
+	u := pick.URL
+	if u == "" {
+		u = pick.Push
+	}
+	return ParseWeb(u)
+}
+
 // ParseWeb 从远程地址（https://、ssh://、git@host:owner/repo 的 scp 写法）推出网页，风格按主机名认（KindOf）。
 // ssh / scp 写法的端口和用户名丢掉（网页在 https 的默认端口上）；https 的端口留着、用户名密码丢掉；
 // http 远程的网页也是 http。GitLab 子组 owner/group/repo 整段保留。
 func ParseWeb(remote string) Web {
+	remote = strings.TrimSpace(remote)
 	var host, path string
 	scheme := "https"
-	u, err := url.Parse(remote)
-	if err == nil && u.Scheme != "" && u.Host == "" {
-		return Web{} // file:///…
-	}
-	if err == nil && u.Host != "" {
-		switch u.Scheme {
+	if strings.Contains(remote, "://") {
+		// 带 scheme:// 的只走 URL 解析，失败时不落回 scp 分支（否则会把 "https" 当成主机）
+		u, err := url.Parse(remote)
+		if err != nil || u.Host == "" {
+			return Web{}
+		}
+		switch strings.ToLower(u.Scheme) {
 		case "https", "http":
-			host, scheme = u.Host, u.Scheme
+			host, scheme = u.Host, strings.ToLower(u.Scheme)
 		case "ssh", "git", "git+ssh":
 			host = u.Hostname()
+			if strings.Contains(host, ":") { // IPv6 字面量拼回 URL 要带方括号
+				host = "[" + host + "]"
+			}
 		default:
 			return Web{}
 		}
 		path = u.Path
 	} else if at, rest, ok := strings.Cut(remote, ":"); ok && !strings.Contains(at, "/") && len(at) > 1 {
 		// scp 写法：[user@]host:owner/repo.git（单个字母的是 Windows 盘符，不算）
-		_, host, _ = strings.Cut(at, "@")
-		if host == "" {
+		if i := strings.LastIndex(at, "@"); i >= 0 {
+			host = at[i+1:]
+		} else {
 			host = at
 		}
-		path = rest
+		if host == "" || strings.ContainsAny(host, " \t\r\n?#") {
+			return Web{}
+		}
+		if i := strings.IndexAny(rest, "?#"); i >= 0 {
+			rest = rest[:i]
+		}
+		path = strings.TrimSpace(rest)
 	} else {
 		return Web{}
 	}
 	path = strings.TrimSuffix(strings.Trim(path, "/"), ".git")
-	if host == "" || !strings.Contains(path, "/") {
+	if host == "" || !strings.Contains(path, "/") || strings.ContainsAny(host, " \t\r\n") {
 		return Web{}
 	}
 	host = strings.ToLower(host)
@@ -141,12 +174,12 @@ func ParseWeb(remote string) Web {
 	return Web{Kind: KindOf(hostOnly(host)), Host: host, Base: scheme + "://" + host + "/" + path}
 }
 
-// hostOnly 是去掉端口的主机名。
+// hostOnly 是去掉端口（及 IPv6 方括号）的主机名。
 func hostOnly(host string) string {
-	if h, _, ok := strings.Cut(host, ":"); ok {
+	if h, _, err := net.SplitHostPort(host); err == nil {
 		return h
 	}
-	return host
+	return strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
 }
 
 // Commit 是一个提交的网页。

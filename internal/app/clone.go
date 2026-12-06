@@ -37,6 +37,7 @@ type Clone struct {
 	cancel  context.CancelFunc
 	existed bool // 开始前目标目录就在（空目录）：失败、取消时不删
 	ask     *askOwner
+	ws      core.Scope // 发起克隆时的工作区作用域：切工作区后不再改新工作区状态
 }
 
 // CloneDialog 是"克隆仓库"对话框（a.CloneDlg）。
@@ -157,25 +158,18 @@ func (om OpsMod) cloneParent() string {
 
 // ChooseCloneParent 弹系统的选目录对话框选"放到"（对话框里的"选择…"）；对话框会阻塞，所以在 goroutine 里开。
 func (om OpsMod) ChooseCloneParent() {
-	win, open := om.a.W.Win, om.a.W.Host.OpenDialog
 	d := om.CloneDlg()
 	if d == nil {
 		return
 	}
 	def := typedPath(strings.TrimSpace(d.Parent))
-	core.Go(wsScope(om.a), func(context.Context) ([]string, error) {
-		return open(mygo.OpenDialogOptions{
-			Parent:      win,
-			Title:       i18n.T("克隆到"),
-			Message:     i18n.T("选克隆下来的仓库放在哪个目录里"),
-			ButtonLabel: i18n.T("选择"),
-			DefaultPath: def,
-			Directory:   true,
-		})
-	}, func(paths []string, err error) {
-		if err != nil || len(paths) == 0 {
-			return
-		}
+	openDialog(om.a, om.a.W.Win, mygo.OpenDialogOptions{
+		Title:       i18n.T("克隆到"),
+		Message:     i18n.T("选克隆下来的仓库放在哪个目录里"),
+		ButtonLabel: i18n.T("选择"),
+		DefaultPath: def,
+		Directory:   true,
+	}, func(paths []string) {
 		if om.win().Shown(d) {
 			d.Parent = files.Tilde(paths[0])
 		}
@@ -287,6 +281,8 @@ func (om OpsMod) StartClone() {
 	args = append(args, "--", cl.URL, cl.Name)
 	ctx, cancel := context.WithCancel(context.Background())
 	cl.cancel = cancel
+	ws := wsScope(om.a)
+	cl.ws = ws
 	up := om.a.W.Update
 	cl.ask = om.askRegister(nil, cl.Name, up)
 	env := askEnv(cl.ask)
@@ -301,7 +297,11 @@ func (om OpsMod) StartClone() {
 				return
 			}
 			last = time.Now()
-			up(func() { cl.Text, cl.Pct = text, pct })
+			up(func() {
+				if ws.Alive() {
+					cl.Text, cl.Pct = text, pct
+				}
+			})
 		}, args...)
 		cancel()
 		if err != nil && !cl.existed { // 开始前没有的目录是这次克隆建的：失败、取消都不留半个仓库（git 自己一般也会删）
@@ -316,6 +316,9 @@ func (om OpsMod) StartClone() {
 
 // cloneDone 是克隆跑完（主线程）：成功的加进列表并选中，失败的出错框（带 git.Explain 的说明），取消的只 toast。
 func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
+	if !cl.ws.Alive() {
+		return
+	}
 	om.a.Ws.Net.Clones = slices.DeleteFunc(om.a.Ws.Net.Clones, func(c *Clone) bool { return c == cl })
 	if cl.ask.canceled && err != nil {
 		err = git.ErrCanceled

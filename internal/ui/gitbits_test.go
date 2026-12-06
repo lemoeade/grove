@@ -222,13 +222,13 @@ func TestCompareRows(t *testing.T) {
 	}
 	tt.Advance(time.Second)
 	mustClickRow(t, tt, title)
-	// 右键标题是 Grove 菜单
+	// 右键标题是弹出菜单
 	if err := rightClickRow(tt, title); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.Menu() != nil || !wsOf(a.W, a.Ws).menu.IsOpen() {
-		t.Fatalf("比较行的右键该是 Grove 菜单：系统菜单 %q", tt.Menu())
+	if tt.Menu() == nil || len(popMenus(t, tt)) == 0 {
+		t.Fatalf("比较行的右键该开弹出菜单：%q", tt.Menu())
 	}
 	if err := chooseMenu(t, tt, "收起"); err != nil {
 		t.Fatal(err)
@@ -562,11 +562,8 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	grove := func(what string, want ...string) {
 		t.Helper()
 		tt.Frame()
-		if tt.Menu() != nil {
-			t.Fatalf("%s：开的是系统菜单 %q", what, tt.Menu())
-		}
-		if !wsOf(a.W, a.Ws).menu.IsOpen() {
-			t.Fatalf("%s：没开 Grove 菜单", what)
+		if tt.Menu() == nil || len(popMenus(t, tt)) == 0 {
+			t.Fatalf("%s：没开弹出菜单", what)
 		}
 		m := shownMenu(t, tt)
 		for _, w := range want {
@@ -589,7 +586,7 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	// 已暂存、未暂存的 s.txt 各是一份：右键前面那行，收起它那一组再右键剩下的那行
 	tt.RightClickAt(at("s.txt"))
 	tt.Frame()
-	first, firstMenu := wsOf(a.W, a.Ws).menu.Owner, shownMenu(t, tt)
+	firstMenu := shownMenu(t, tt)
 	grove("前面那行 s.txt")
 	group := "收起 已暂存"
 	if slices.Contains(firstMenu, "暂存") {
@@ -598,8 +595,8 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	mustClickRow(t, tt, group)
 	tt.RightClickAt(at("s.txt"))
 	tt.Frame()
-	if wsOf(a.W, a.Ws).menu.Owner == first || slices.Equal(shownMenu(t, tt), firstMenu) {
-		t.Errorf("已暂存、未暂存的 s.txt 是同一份菜单：%v %q", first, firstMenu)
+	if slices.Equal(shownMenu(t, tt), firstMenu) {
+		t.Errorf("已暂存、未暂存的 s.txt 是同一份菜单：%q", firstMenu)
 	}
 	grove("后面那行 s.txt")
 	mustClickRow(t, tt, strings.Replace(group, "收起", "展开", 1))

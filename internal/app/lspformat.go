@@ -56,8 +56,8 @@ func (lm LSPMod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome
 	timeout := lm.a.W.Proc.FormatTimeout // 包级开关在主线程上读好
 	name := srv.Name()
 	// 不挂会取消的 scope：apply 总要跑（清 Formatting、调 then；标签没了它自己认出来走 formatGone），和原来一样
-	core.Go(keepScope(lm.a), func(context.Context) (lsp.Formatting, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(keepScope(lm.a), func(parent context.Context) (lsp.Formatting, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Formatting(ctx, doc, lsp.FormatOptions{TabSize: size, InsertSpaces: !tabs})
 		cancel()
 		return res, err
@@ -81,7 +81,7 @@ func (lm LSPMod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome
 			}
 			es := make([]text.Edit, len(res.Edits))
 			for i, e := range res.Edits {
-				es[i] = text.Edit{Start: e.Start, End: e.End, Text: e.NewText}
+				es[i] = text.Edit{Start: e.Start, End: e.End, Text: normalizeEditText(e.NewText, false)}
 			}
 			buf.Edit(es...)
 			then(formatApplied, "")

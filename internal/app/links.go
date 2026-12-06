@@ -8,21 +8,46 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// OpenLink 处理终端里 ⌘点击 的 link（terminal.Options.OpenLink，在主线程上调），dir 是终端现在的目录：
-// 文件路径（绝对、~/、相对 dir；file:// 网址也算）在编辑器里固定打开，带 :行[:列] 就跳到那里，焦点给编辑器；
-// 仓库里的目录在文件树里显示。返回 false 的交给终端：别的网址用系统浏览器开，找不到的路径什么都不做。
+// TerminalLink 处理终端里 ⌘点击 的链接（terminal.Options.OpenLink，在主线程上调）：
+// 先按本地路径 / file:// 在编辑器或文件树里打开（OpenLink）；再放行安全的 http / https / mailto 交给系统打开；
+// 其它协议（如 file:、shortcuts: 等）或含危险字符的链接拦下并提示，始终返回 true，绝不落回终端默认未过滤的 OpenURL。
+func (md MDMod) TerminalLink(dir, link string) bool {
+	if md.OpenLink(dir, link) {
+		return true
+	}
+	switch scheme := linkScheme(link); {
+	case scheme == "http" || scheme == "https" || scheme == "mailto":
+		if !ui.SafeToOpen(link) {
+			md.a.Ws.Toast = i18n.Tf("不打开这个链接：%s", link)
+			return true
+		}
+		if err := md.a.W.Host.OpenURL(link); err != nil {
+			md.a.Fail(i18n.T("打开链接失败"), err)
+		}
+	case scheme != "":
+		md.a.Ws.Toast = i18n.Tf("不打开 %s: 链接", scheme)
+	}
+	return true
+}
+
+// OpenLink 按本地路径打开 link（MarkdownLink、TerminalLink 共用，在主线程上调），dir 是相对基准目录：
+// 文件路径（绝对、~/、相对 dir；本机 file:// 网址也算）在编辑器里固定打开，带 :行[:列] 就跳到那里，焦点给编辑器；
+// 仓库里的目录在文件树里显示。非本机 file://、其它协议网址和找不到的路径返回 false。
 func (md MDMod) OpenLink(dir, link string) bool {
-	if strings.HasPrefix(link, "file://") {
+	if strings.HasPrefix(strings.ToLower(link), "file://") {
 		u, err := url.Parse(link)
-		if err != nil || u.Path == "" {
+		if err != nil || u.Path == "" || (u.Host != "" && !strings.EqualFold(u.Host, "localhost")) {
 			return false
 		}
 		link = u.Path
-	} else if strings.Contains(link, "://") || strings.HasPrefix(link, "mailto:") {
+	} else if linkScheme(link) != "" || strings.Contains(link, "://") {
 		return false
 	}
 	p, j, at := splitLine(link)
@@ -126,6 +151,41 @@ func (md MDMod) CodeLinkChecks(d *docs.Doc) int {
 	return 0
 }
 
+// CodeLinkVer 返回预览 d 的行内代码链接决议版本号（供 gmd.Options.CodeLinkVer 跳过稳态帧逐 span 重查）。
+// 版本号由目录/路径、后台已完成检查数 checks 和源码变更时间戳 changed 混算，不额外增设代际计数字段。
+func (md MDMod) CodeLinkVer(d *docs.Doc) uint64 {
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	h := uint64(offset64)
+	mixStr := func(s string) {
+		for i := 0; i < len(s); i++ {
+			h ^= uint64(s[i])
+			h *= prime64
+		}
+		h ^= 0xff
+		h *= prime64
+	}
+	mixU64 := func(v uint64) {
+		for range 8 {
+			h ^= v & 0xff
+			h *= prime64
+			v >>= 8
+		}
+	}
+	if d != nil {
+		mixStr(d.Root)
+		mixStr(d.Abs)
+		mixStr(d.Rel)
+		if st := docs.ExtIf(d, codeLinkExtKey()); st != nil {
+			mixU64(uint64(st.checks))
+			mixU64(uint64(st.changed.UnixNano()))
+		}
+	}
+	return h
+}
+
 // CodeLink 是预览 d 里行内代码 code 认出的文件：p 是它的路径部分（去掉 :行），相对 d 的目录、再相对仓库根找。
 // 看过的给看的结果（ok 为真才是链接）；没看过的、源码变了以后还没再看的交给后台，这期间给上次的（没有就当不是链接）。主线程上调。
 func (md MDMod) CodeLink(d *docs.Doc, code, p string) (dest string, ok bool) {
@@ -153,7 +213,11 @@ func (md MDMod) CodeLink(d *docs.Doc, code, p string) (dest string, ok bool) {
 // RecheckCodeLinks 是预览 d 的源码变了：认过的照旧给，再问到时后台重新看。
 func (md MDMod) RecheckCodeLinks(d *docs.Doc) {
 	if st := docs.ExtIf(d, codeLinkExtKey()); st != nil {
-		st.changed = time.Now()
+		now := time.Now()
+		if now.UnixNano() <= st.changed.UnixNano() {
+			now = time.Unix(0, st.changed.UnixNano()+1)
+		}
+		st.changed = now
 	}
 }
 
@@ -168,6 +232,9 @@ func (st *codeLinkState) put(code string, l codeLink) {
 // checkCodeLinks 在后台看等着的那一批，回主线程记下（期间又等着的再起一批）。
 func (md MDMod) checkCodeLinks(st *codeLinkState) {
 	want, dirs, at := st.want, st.dirs, time.Now()
+	if at.Before(st.changed) || at.UnixNano() < st.changed.UnixNano() {
+		at = st.changed
+	}
 	st.want, st.running = map[string]string{}, true
 	core.Go(wsScope(md.a), func(context.Context) (map[string]string, error) {
 		found := make(map[string]string, len(want))

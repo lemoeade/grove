@@ -1,9 +1,6 @@
 package ui
 
 import (
-	"html"
-	"regexp"
-	"strconv"
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
@@ -16,12 +13,20 @@ import (
 )
 
 // 这个文件是预览里 mygo 不画、或画得不像 GitHub 的几种块：front matter 卡片、跨块的 <details> / <div align>（mdprep 换成的围栏）、
-// 只有图片的段落（徽章一排、截图；包在链接里的也是图片，按 HTML 写的宽高）、代码里的路径链接。
+// 只有图片（或包着图片的链接）的 Markdown 段落、图片错误提示与代码里的路径链接。
 
 // codeBlock 是 CodeBlock 钩子：mdprep 的围栏画成卡片、折叠块，别的照 mygo 的。
 func (e *mdEnv) codeBlock(c *wui.Context, b *gmd.CodeBlockView) {
+	hasLine := e.hasCodeLine
+	e.hasCodeLine = false
 	if b.Language == mdprep.Lang {
-		if r := e.prep.Region(b.Info, b.Code()); r != nil {
+		var r *mdprep.Region
+		if hasLine && e.codeIdx == b.Index {
+			r = e.prep.RegionAt(b.Info, b.Code(), e.codeLine)
+		} else {
+			r = e.prep.Region(b.Info, b.Code())
+		}
+		if r != nil {
 			switch r.Kind {
 			case mdprep.FrontMatter:
 				mdFrontMatter(c, e, r)
@@ -79,98 +84,102 @@ func mdFrontMatter(c *wui.Context, e *mdEnv, r *mdprep.Region) {
 	})
 }
 
-var (
-	reSummary = regexp.MustCompile(`(?is)<summary[^>]*>(.*?)</summary>`)
-	reTag     = regexp.MustCompile(`(?s)<[^>]*>`)
-	reAlign   = regexp.MustCompile(`(?i)\balign\s*=\s*["']?(center|right|left|middle)`)
-	reOpenTag = regexp.MustCompile(`(?is)^\s*<[a-z]+[^>]*>`)
-)
-
 // container 是跨块的 HTML 容器：<details> 折叠块（标题取 <summary>，带 open 的一开始展开），<div align> 等按 align 对齐，
-// <blockquote> 是引用；正文是嵌套的 Markdown（还能套 <details>）。
+// <blockquote> 是引用；开标签块的元数据由 mdprep.Region.ParsedContainer 在解析期预计算，零正则零分配读取。
 func (e *mdEnv) container(c *wui.Context, r *mdprep.Region) {
 	th := e.th
 	em := func(v float32) float32 { return mdEm(th, v) }
-	open := r.Open
-	rest := reOpenTag.ReplaceAllString(open, "") // 开标签后面同一个 HTML 块里的（<summary>、一行 <img>…）
-	align := mdAlignOf(open)
-	if r.Tag == "center" {
+	alignStr, summary, openAttr, headHTML := r.ParsedContainer()
+	var align wui.Align
+	switch alignStr {
+	case "center":
 		align = wui.Center
+	case "right":
+		align = wui.End
 	}
 	if e.depth >= mdMaxDepth {
-		wui.Text(c, open+r.Body+"</"+r.Tag+">").Font(th.CodeFont).FontSize(em(th.CodeSize)).TextColor(th.Muted).Selectable()
+		wui.Text(c, r.Open+r.Body+"</"+r.Tag+">").Font(th.CodeFont).FontSize(em(th.CodeSize)).TextColor(th.Muted).Selectable()
 		return
 	}
 	switch r.Tag {
 	case "details":
-		summary := i18n.T("详情")
-		if m := reSummary.FindStringSubmatch(rest); m != nil {
-			if s := strings.TrimSpace(html.UnescapeString(reTag.ReplaceAllString(m[1], ""))); s != "" {
-				summary = strings.Join(strings.Fields(s), " ")
-			}
-			rest = strings.Replace(rest, m[0], "", 1)
+		if summary == "" {
+			summary = mdStringsFor(winOf(e.win)).Details
 		}
-		box := wui.Column(c).AlignSelf(wui.Stretch).Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).Clip()
-		box.Role(wui.RoleGroup).Label(summary)
-		isOpen := wui.Local(box, mdOpenKey{}, func() bool { return reDetailsOpen.MatchString(open) })
-		box.Children(func() {
-			p := wui.CollapsibleBase(c, isOpen)
-			p.Trigger.AlignSelf(wui.Stretch).AlignItems(wui.Center).Gap(em(0.4)).Padding(em(0.45), em(0.75)).
-				Cursor(wui.CursorPointer).Label(summary)
-			if *isOpen {
-				p.Trigger.BorderWidth(0, 0, 1, 0).BorderColor(th.CodeBlockBorder)
-			}
-			if p.Trigger.Hovered() {
-				p.Trigger.Background(th.CodeBackground)
-			}
-			p.Trigger.Children(func() {
-				ic := iconChevronRight
-				if *isOpen {
-					ic = iconChevron
-				}
-				wui.Icon(c, ic).FontSize(iconInline).TextColor(th.Muted)
-				wui.Text(c, summary).FontWeight(th.StrongWeight).Grow(1).MinWidth(0)
-			})
-			p.Panel(func() {
-				body := wui.Column(c).AlignSelf(wui.Stretch).Padding(em(0.7), em(0.9))
-				e.containerBody(c, body, rest, r.Body, align)
-			})
+		e.detailsBlock(c, summary, openAttr, func(body wui.Element) {
+			e.containerBody(c, body, headHTML, r.Body, align)
 		})
 	case "blockquote":
 		q := wui.Column(c).AlignSelf(wui.Stretch).BorderStartWidth(th.QuoteBarWidth).BorderColor(th.QuoteBar).
 			PaddingStart(em(0.85)).TextColor(th.QuoteText)
-		e.containerBody(c, q, rest, r.Body, align)
+		e.containerBody(c, q, headHTML, r.Body, align)
 	default:
-		e.containerBody(c, wui.Column(c).AlignSelf(wui.Stretch), rest, r.Body, align)
+		e.containerBody(c, wui.Column(c).AlignSelf(wui.Stretch), headHTML, r.Body, align)
 	}
 }
 
-var reDetailsOpen = regexp.MustCompile(`(?i)^\s*<details[^>]*\sopen\b`)
-
-// containerBody 画容器里的：开标签那个块里剩下的 HTML（一行 <img> 之类）在前，正文的 Markdown 在后，按 align 对齐。
-func (e *mdEnv) containerBody(c *wui.Context, el wui.Element, head, body string, align wui.Align) {
-	mdAlign(el, align)
-	el.Children(func() {
-		if strings.TrimSpace(head) != "" {
-			mdHTML(c, &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: e.prep, th: e.th, depth: e.depth, align: align, anchor: e.anchor, o: e.o, css: e.css}, strings.TrimSpace(head))
+// detailsBlock 画跨块 mdprep <details> 折叠卡片。
+func (e *mdEnv) detailsBlock(c *wui.Context, summary string, open0 bool, panel func(body wui.Element)) {
+	th := e.th
+	em := func(v float32) float32 { return mdEm(th, v) }
+	box := wui.Column(c).AlignSelf(wui.Stretch).Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).Clip()
+	box.Role(wui.RoleGroup).Label(summary)
+	isOpen := wui.Local(box, mdOpenKey{}, func() bool { return open0 })
+	box.Children(func() {
+		p := wui.CollapsibleBase(c, isOpen)
+		p.Trigger.AlignSelf(wui.Stretch).AlignItems(wui.Center).Gap(em(0.4)).Padding(em(0.45), em(0.75)).
+			Cursor(wui.CursorPointer).Label(summary)
+		if *isOpen {
+			p.Trigger.BorderWidth(0, 0, 1, 0).BorderColor(th.CodeBlockBorder)
 		}
-		e.nested(c, wui.Column(c).AlignSelf(wui.Stretch), body, align)
+		if p.Trigger.Hovered() {
+			p.Trigger.Background(th.CodeBackground)
+		}
+		p.Trigger.Children(func() {
+			ic := iconChevronRight
+			if *isOpen {
+				ic = iconChevron
+			}
+			wui.Icon(c, ic).FontSize(iconInline).TextColor(th.Muted)
+			wui.Text(c, summary).FontWeight(th.StrongWeight).Grow(1).MinWidth(0)
+		})
+		p.Panel(func() {
+			panel(wui.Column(c).AlignSelf(wui.Stretch).Padding(em(0.7), em(0.9)))
+		})
 	})
 }
 
-// mdAlignOf 是开标签上 align= 的对齐；没写是 0。
-func mdAlignOf(tag string) wui.Align {
-	m := reAlign.FindStringSubmatch(tag)
-	if m == nil {
-		return 0
-	}
-	switch strings.ToLower(m[1]) {
-	case "center", "middle":
-		return wui.Center
-	case "right":
-		return wui.End
-	}
-	return 0
+type mdHeadKey struct{}
+
+type mdHeadCache struct {
+	raw   string
+	align wui.Align
+	src   string
+}
+
+// containerBody 画容器里的：开标签那个块里剩下的 HTML（一行 <img> 之类）交给 gmd.HTMLView 在前，
+// 正文的 Markdown 在后，按 align 对齐。
+func (e *mdEnv) containerBody(c *wui.Context, el wui.Element, head, body string, align wui.Align) {
+	mdAlign(el, align)
+	el.Children(func() {
+		if head != "" && e.o != nil {
+			headSrc := head
+			if align == wui.Center || align == wui.End {
+				hc := *wui.Local(el, mdHeadKey{}, func() *mdHeadCache { return &mdHeadCache{} })
+				if hc.raw != head || hc.align != align {
+					a := "center"
+					if align == wui.End {
+						a = "right"
+					}
+					hc.raw, hc.align = head, align
+					hc.src = `<div align="` + a + `">` + head + `</div>`
+				}
+				headSrc = hc.src
+			}
+			e.o.HTMLView(c, headSrc)
+		}
+		e.nested(c, wui.Column(c).AlignSelf(wui.Stretch), body, align)
+	})
 }
 
 // mdAlign 让 el 里的字和块按 a 对齐（居中的 README 头）。
@@ -180,11 +189,20 @@ func mdAlign(el wui.Element, a wui.Align) {
 	}
 }
 
+// mdImageError 把图片加载错误转成占位块上的悬停提示文案（传给 gmd.Options.ImageError 与 mdImage 共用）。
+func mdImageError(err error) string {
+	switch {
+	case app.RemoteImagesOff(err):
+		return i18n.T("设置里关了网上的图片")
+	case err != nil:
+		return i18n.Tf("读不出图片：%v", err)
+	}
+	return ""
+}
+
 // mdImg 是一排图片里的一张。
 type mdImg struct {
 	src, alt, title, href string
-	w, h                  float32 // HTML 写的宽高（DIP）；0 是没写
-	pct                   float32 // width="50%"
 }
 
 // mdImageItems 是第 i 段的图片：段落里只有图片、包着图片的链接和空白时给出，不然 nil。
@@ -239,28 +257,6 @@ func mdIsBr(s string) bool {
 	return s == "<br>" || s == "<br/>"
 }
 
-// mdHTMLImages 是段落里只有 HTML 标签（其中有 <img>）和空白：README 里 <a href><img></a> 写在一行的徽章。
-func mdHTMLImages(in []parser.Inline) bool {
-	img := false
-	for k := 0; k < len(in); k = in[k].Next {
-		n := &in[k]
-		switch n.Kind {
-		case parser.HTML:
-			if l := strings.ToLower(n.Text); strings.HasPrefix(l, "<img") || strings.HasPrefix(l, "<source") {
-				img = true
-			}
-		case parser.SoftBreak, parser.LineBreak:
-		case parser.Text:
-			if strings.TrimSpace(n.Text) != "" {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return img
-}
-
 // mdImages 是一排图片：放不下折行，按 e.align 对齐。
 func mdImages(c *wui.Context, e *mdEnv, items []mdImg) {
 	th := e.th
@@ -275,7 +271,7 @@ func mdImages(c *wui.Context, e *mdEnv, items []mdImg) {
 	})
 }
 
-// mdImage 是一张图片：读好了按写的（没写按本来的）大小、最宽一栏宽；没好时是写着说明的一小块；包在链接里的点了开链接。
+// mdImage 是一张图片：读好了按本来的大小、最宽一栏宽；没好时是写着说明的一小块；包在链接里的点了开链接。
 func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
 	th := e.th
 	d := e.d
@@ -283,21 +279,8 @@ func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
 	var box wui.Element
 	if ok && img.Err == nil && img.Src != nil && img.W > 0 && img.H > 0 {
 		w, h := img.W, img.H
-		switch {
-		case it.w > 0 && it.h > 0:
-			w, h = it.w, it.h
-		case it.w > 0:
-			w, h = it.w, it.w*img.H/img.W
-		case it.h > 0:
-			w, h = it.h*img.W/img.H, it.h
-		}
 		src := img.Src
-		box = wui.Box(c).MaxWidthPercent(100).AspectRatio(w / h).Shrink(1)
-		if it.pct > 0 {
-			box.WidthPercent(it.pct)
-		} else {
-			box.Width(w)
-		}
+		box = wui.Box(c).MaxWidthPercent(100).Width(w).AspectRatio(w / h).Shrink(1)
 		if h >= 48 && w >= 48 {
 			box.Radius(mdEm(th, 0.3)).Clip()
 		}
@@ -305,16 +288,15 @@ func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
 	} else {
 		label := it.alt
 		if label == "" {
-			label = i18n.T("图片")
+			label = mdStringsFor(winOf(e.win)).Image
 		}
 		box = wui.Row(c).Padding(mdEm(th, 0.3), mdEm(th, 0.6)).Radius(mdEm(th, 0.3)).Background(th.CodeBackground).
 			Role(wui.RoleImage).Label(it.alt)
 		box.Children(func() { wui.Text(c, label).TextColor(th.Muted).FontSize(mdEm(th, 0.8)).SingleLine() })
-		switch {
-		case ok && app.RemoteImagesOff(img.Err):
-			box.Tooltip(i18n.T("设置里关了网上的图片"))
-		case ok && img.Err != nil:
-			box.Tooltip(i18n.Tf("读不出图片：%v", img.Err))
+		if ok && img.Err != nil {
+			if tip := mdImageError(img.Err); tip != "" {
+				box.Tooltip(tip)
+			}
 		}
 	}
 	switch {
@@ -329,17 +311,6 @@ func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
 	case it.title != "":
 		box.Tooltip(it.title)
 	}
-}
-
-// mdSize 读 HTML 的 width / height："120"、"120px" 是 DIP，"50%" 给 pct。
-func mdSize(s string) (v, pct float32) {
-	s = strings.TrimSpace(strings.ToLower(s))
-	if p, ok := strings.CutSuffix(s, "%"); ok {
-		f, _ := strconv.ParseFloat(p, 32)
-		return 0, float32(min(max(f, 0), 100))
-	}
-	f, _ := strconv.ParseFloat(strings.TrimSuffix(s, "px"), 32)
-	return float32(max(f, 0)), 0
 }
 
 // codeLink 是 CodeLink 钩子：`src/app.go`、`docs/guide.md:12` 这种行内代码，相对文件所在目录或仓库根找得到就成链接。

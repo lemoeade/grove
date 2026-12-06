@@ -327,3 +327,57 @@ func TestDecodeBorrows(t *testing.T) {
 		t.Error("Decode 不该借用调用方的字节")
 	}
 }
+
+// UTF-32 LE（FF FE 00 00）不能误认成 UTF-16 LE；损坏的 UTF-8 BOM 不能标成可编辑的干净 UTF-8；
+// 超过 64 KB 且前 64 KB 里没有 < 0x30 字节的纯 CJK 也能正确认出。
+func TestDecodeEdgeCases(t *testing.T) {
+	// UTF-32 LE: BOM FF FE 00 00 + "hi"
+	utf32LE := []byte{0xFF, 0xFE, 0x00, 0x00, 'h', 0, 0, 0, 'i', 0, 0, 0}
+	if _, enc, editable := Decode(utf32LE); enc != Binary || editable {
+		t.Errorf("UTF-32 LE 认成 %q editable=%v，应为 Binary false", enc, editable)
+	}
+
+	// 损坏的 UTF-8 BOM：带 BOM 但正文有非法 UTF-8 字节，必须只读且 Broken=true
+	badBOM := []byte{0xEF, 0xBB, 0xBF, 'o', 'k', 0xFF, '\n'}
+	r := DecodeWith(badBOM, "", false, true)
+	if r.Enc != UTF8BOM || !r.Broken || r.Editable {
+		t.Errorf("损坏的 UTF-8 BOM：%+v，应为 UTF8BOM Broken=true Editable=false", r)
+	}
+
+	// 超过 64 KB 且全文件没有任何 < 0x30 字节（含奇数偏移切在双字节中间）
+	pureCJK := "甲" + strings.Repeat("中文汉字测试编码识别", cjkSample/10)
+	// 前面加 1 字节 'A' (0x41 >= 0x30) 让每个双字节字都从奇数偏移开始，使 65536 截断点恰好落在字符中间
+	gbData := gb(t, "A"+pureCJK)
+	if len(gbData) <= cjkSample {
+		t.Fatalf("样本长度不够：%d", len(gbData))
+	}
+	for i := range cjkSample {
+		if gbData[i] < 0x30 {
+			t.Fatalf("样本第 %d 字节 %#x < 0x30，未覆盖无切点路径", i, gbData[i])
+		}
+	}
+	if text, enc, editable := Decode(gbData); enc != GB18030 || !editable || text != "A"+pureCJK {
+		t.Errorf("无 <0x30 切点的长 GB18030：enc=%q editable=%v len=%d", enc, editable, len(text))
+	}
+}
+
+func FuzzTextEnc(f *testing.F) {
+	f.Add([]byte(""))
+	f.Add([]byte("hello\n中文\n"))
+	f.Add([]byte{0xEF, 0xBB, 0xBF, 'a', '\n'})
+	f.Add([]byte{0xEF, 0xBB, 0xBF, 0xFF, 0xFE})
+	f.Add([]byte{0xFF, 0xFE, 0x00, 0x00, 'a', 0, 0, 0})
+	f.Add([]byte{0xFF, 0xFE, 'h', 0, 'i', 0})
+	f.Add([]byte{0xFE, 0xFF, 0, 'h', 0, 'i'})
+	f.Add([]byte{0xD6, 0xD0, 0xCE, 0xC4, '\n'})
+	f.Fuzz(func(t *testing.T, data []byte) {
+		r := DecodeWith(data, "", false, true)
+		_, _ = Sniff(data)
+		if r.Editable {
+			enc := Encode(r.Text, r.Enc)
+			if !bytes.Equal(enc, data) {
+				t.Fatalf("Editable=true (%q) 但往返编码不一致：%d vs %d 字节", r.Enc, len(enc), len(data))
+			}
+		}
+	})
+}

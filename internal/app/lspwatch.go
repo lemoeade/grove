@@ -31,12 +31,7 @@ func (lm LSPMod) lspWatching(root string) bool {
 	if !lm.a.Ws.lsps.subbed {
 		return false
 	}
-	for _, st := range lm.lsp().Status() {
-		if st.Watching > 0 && st.State == lsp.Ready && slices.Contains(st.Folders, root) {
-			return true
-		}
-	}
-	return false
+	return lm.lsp().HasWatchersFor(root)
 }
 
 // lspFilesChanged 是监听报来 r 的工作区变化 c（watchChanged，在 RefreshRepo 换掉文件树之前）。

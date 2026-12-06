@@ -137,7 +137,7 @@ func TestAskpassPasswordCache(t *testing.T) {
 		t.Fatalf("密码框回了 %v", got[2])
 	}
 
-	a.Ws.Net.creds = map[string]credPass{credKey("h.test", "u"): {"old", time.Now().Add(-time.Second)}}
+	a.Ws.Net.creds = map[string]credPass{credKey("https", "h.test", "u"): {"old", time.Now().Add(-time.Second)}}
 	a.Ops().credAsk(o, "Password for 'https://u@h.test': ", reply)
 	if len(All[*CredReq](a)) != 1 || len(got) != 3 {
 		t.Fatalf("过期的密码不该用：框 %d，回了 %v", len(All[*CredReq](a)), got)

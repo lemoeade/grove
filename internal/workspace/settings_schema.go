@@ -92,8 +92,13 @@ func (t ToggleSetting) Set(s *Settings, on bool) { *t.field(s) = on != t.Inverte
 // Get 是这一项现在的值（存的 0 是 Default）。
 func (n NumberSetting) Get(s *Settings) float64 { return n.get(s) }
 
-// Set 把这一项改成 v（先夹到 [Min, Max] 里）。
-func (n NumberSetting) Set(s *Settings, v float64) { n.set(s, min(max(v, n.Min), n.Max)) }
+// Set 把这一项改成 v（NaN/Inf 回到 Default，再夹到 [Min, Max] 里）。
+func (n NumberSetting) Set(s *Settings, v float64) {
+	if badFloat(v) {
+		v = n.Default
+	}
+	n.set(s, min(max(v, n.Min), n.Max))
+}
 
 // Get 是这一项现在的字。
 func (t TextSetting) Get(s *Settings) string { return *t.field(s) }

@@ -116,7 +116,7 @@ func TestScreenshotDialogs(t *testing.T) {
 		tt.Frame()
 		tt.Type("fix-dialog")
 		shot("branch", dark)
-		a.Win().Dismiss(a.BranchDlg())
+		a.Win().Dismiss(a.Ops().RefDlg())
 
 		a.Ops().OpenNewTag(r, "")
 		tt.Frame()

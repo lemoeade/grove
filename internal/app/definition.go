@@ -236,8 +236,9 @@ func (lm LSPMod) definitions(word string) []defSite {
 			continue
 		}
 		for _, s := range f.syms {
-			if s.Name == word && isDefKind(s.Kind) {
-				out = append(out, defSite{r: f.r, rel: f.rel, abs: abs, detail: s.Detail, kind: s.Kind, line: int(s.Line)})
+			k := outline.Kind(s.Kind)
+			if s.Name == word && isDefKind(k) {
+				out = append(out, defSite{r: f.r, rel: f.rel, abs: abs, detail: s.Detail, kind: k, line: int(s.Line)})
 			}
 		}
 	}

@@ -9,23 +9,16 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
-
-// startPageAppActs 是 startPage（连同它传下去的函数）用到的 App 方法。
-type startPageAppActs interface {
-	Exec(id string)
-	UseRepo(r *app.Repo)
-}
 
 // startPage 是没打开文件时编辑区的起始页。顶上工作区名和所有仓库的总况；下面三块：有改动的文件（按仓库，每个仓库最多 5 个，
 // 点了开 Diff）、最近打开的文件（点了打开）、别的工作树（算过状态的写改动数、领先几个；点了开那个工作树）。哪块没东西就不出，
 // 三块都没有时写一句怎么打开文件。最底下一行快速打开 / 打开文件。
 //
 // 行是按钮：Tab 进来，↑↓ 在行间走（a.StartFocus，FocusBind），⏎ / 空格打开。
-func startPage(win *app.Window, wsp *app.Workspace, actApp startPageAppActs, actEd app.EdMod, actPalette app.PaletteMod, actWt app.WtMod, c *wui.Context) {
+func startPage(win *app.Window, wsp *app.Workspace, actApp editorAreaAppActs, actEd app.EdMod, actPalette app.PaletteMod, actWt app.WtMod, c *wui.Context) {
 	t := c.Theme()
 	winOf(win).startRows = 0
 	if winOf(win).bareStart {
@@ -95,18 +88,7 @@ func startRow(ws *wsView, win *winState, c *wui.Context, label string, fn func()
 	}
 }
 
-// startChangesEdActs 是 startChanges 要编辑器模块做的事（app.EdMod 满足它）。
-type startChangesEdActs interface {
-	OpenDiff(r *app.Repo, ch git.Change, pin bool) *docs.Doc
-	ShowSidebar(mode string)
-}
-
-// startChangesAppActs 是 startChanges 要应用做的事（*app.App 满足它）。
-type startChangesAppActs interface {
-	UseRepo(r *app.Repo)
-}
-
-func startChanges(set *workspace.Settings, repos []*app.Repo, ws *wsView, win *winState, actEd startChangesEdActs, actApp startChangesAppActs, c *wui.Context) {
+func startChanges(set *workspace.Settings, repos []*app.Repo, ws *wsView, win *winState, actEd app.EdMod, actApp useRepoActs, c *wui.Context) {
 	t := c.Theme()
 	var dirty []*app.Repo
 	for _, r := range repos {

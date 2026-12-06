@@ -193,15 +193,17 @@ const (
 )
 
 // headingLink 在标题左边留一条：指针在标题上或这一条上时出一个 🔗，点了复制这个标题的链接（仓库里的路径#slug）并滚到它。
+// 按块偏移做 key，悬停时才算 slug，稳态帧对每个标题零字符串分配。
 func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.Rect) {
 	v, d := e.v, e.d
-	slug := markdown.Slug(parser.PlainText(doc.Inlines(i)))
-	if slug == "" {
-		return
-	}
-	gutter := wui.Column(c.Key(mdLinkKey{slug})).Absolute().Top(0).Bottom(0).Left(-mdLinkGutter).Width(mdLinkGutter).Justify(wui.Center)
+	b := doc.Block(i)
+	gutter := wui.Column(c.Key(mdLinkKey{e.base + b.Start})).Absolute().Top(0).Bottom(0).Left(-mdLinkGutter).Width(mdLinkGutter).Justify(wui.Center)
 	over := v.ptrOK && v.ptr.Y >= r.Y && v.ptr.Y < r.Y+r.H && v.ptr.X >= r.X-mdLinkGutter && v.ptr.X < r.X+r.W
 	if !over && !gutter.Hovered() {
+		return
+	}
+	slug := markdown.Slug(parser.PlainText(doc.Inlines(i)))
+	if slug == "" {
 		return
 	}
 	gutter.Children(func() {
@@ -213,7 +215,7 @@ func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.R
 	})
 }
 
-type mdLinkKey struct{ slug string }
+type mdLinkKey struct{ start int }
 
 // mdHeadingLink 是标题的链接：仓库里的文件写仓库里的相对路径，别的写绝对路径，后面接 #slug。
 func mdHeadingLink(d *docs.Doc, slug string) string {

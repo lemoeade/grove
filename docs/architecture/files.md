@@ -155,7 +155,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   frame, something else moved it: a difference of more than one row means something else scrolled away, so the glide stops
   and yields; less than one row means the list corrected the offset after measuring new rows, so the whole glide shifts by that amount and continues.
 - When gliding up from the bottom, each frame stays at least 1 DIP away from the bottom; otherwise a first frame that moves too little gets pulled back to the bottom by `ListState`.
-- The file tree list's `HandleInput` is replaced by `menuPress`, so it calls `sideWheel` first in its own callback.
+- The file tree list installs its own `HandleInput` (for unselected-row press/drag selection and `treeCommands`), so it calls `sideWheel` inside that callback.
 
 #### Mouse clicks (issue #46)
 
@@ -171,8 +171,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   500 ms). Folder / repository rows don't recognize double-clicks; every single click expands / collapses (like VS Code and
   Zed). The row's own double-click count (`DoubleClicked`, reported on the second press) doesn't count for folders; only the release's `Clicked` does.
 - ⌘ / ⇧ clicks, double-clicks and presses on the arrow still go to the list / the arrow; an already selected row is still handled by itself (so it can be dragged). The arrow doesn't switch to a pointing-hand cursor.
-- Right-click doesn't change the selection (an existing multi-selection stays); the menu applies only to that row, which
-  gets a 1 pt accent-colored outline (`menuRing`: while the menu is open and `wsOf(win, wsp).menu.Owner` is this row, `menuOnRow` / `menuOwned`).
+- Right-click doesn't change the selection (`fileList.MenuKeepsSelection = true`, so an existing multi-selection stays); when right-clicking a row outside the selection, the menu applies only to that row (`MenuRows`).
 
 #### Hover tooltips
 
@@ -234,8 +233,8 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 ### Context menu
 
-The file tree's context menu (like most context menus and button menus in the app) is drawn by Grove itself, with the
-state machine in `uikit/popmenu.go` and the UI in `ui/gmenu.go`; see [Context menus and button menus](menus.md).
+The file tree's context menu (like every context menu and button menu in Grove) uses mygo's native `PopoverMenus` via the
+thin adapter in `ui/gmenu.go`; see [Context menus and button menus](menus.md).
 
 ### Appearance
 

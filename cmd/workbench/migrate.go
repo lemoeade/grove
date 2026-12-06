@@ -46,7 +46,8 @@ func migrateDir(what, old, dir string) []string {
 	if _, err := os.Lstat(dir); err == nil {
 		return nil
 	}
-	if fi, err := os.Lstat(old); err != nil || !fi.IsDir() {
+	// 用 Stat 允许符号链接指向的配置目录（dotfiles/网盘），但避免把普通文件当目录搬
+	if fi, err := os.Stat(old); err != nil || !fi.IsDir() {
 		return nil
 	}
 	err := rename(old, dir)

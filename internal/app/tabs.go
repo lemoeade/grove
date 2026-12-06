@@ -21,17 +21,19 @@ import (
 // EditorState 是编辑器模块的状态：打开的标签和当前标签、编辑器组的拆分树和有键盘的组、关掉的标签、
 // 走过的位置（‹ ›）、被顶掉的预览标签看到哪、⌃Tab 的顺序、就地看的改动、“停手后自动保存”的计时。
 type EditorState struct {
-	Docs    []*docs.Doc
-	Sel     int     // 当前标签，-1 为没有
-	Ed      *EdNode // 编辑器组的拆分树（Editors 取，没分屏时是一个叶子）
-	Grp     *Group  // 有键盘的那组
-	closed  []closedDoc
-	nav     []navPoint // 看过的标签和位置，‹ › 在里面走
-	navPos  int
-	views   map[docs.Key]viewMark  // 被顶掉的预览标签看到哪了（noteView）
-	mru     []docs.Key             // 切到过的标签，最近的在前（⌃Tab 按它走，tabswitch.go）
-	Peek    Peek                   // 编辑器里就地看的那块改动（peek.go），一次只开一张
-	autoVer map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动（autosave.go）
+	Docs      []*docs.Doc
+	Sel       int     // 当前标签，-1 为没有
+	Ed        *EdNode // 编辑器组的拆分树（Editors 取，没分屏时是一个叶子）
+	Grp       *Group  // 有键盘的那组
+	closed    []closedDoc
+	nav       []navPoint // 看过的标签和位置，‹ › 在里面走
+	navPos    int
+	views     map[docs.Key]viewMark  // 被顶掉的预览标签看到哪了（noteView，最多 maxViewMarks 条）
+	viewOrder []docs.Key             // views 的最近记录顺序（旧的在前，超上限时淘汰最旧的）
+	mru       []docs.Key             // 切到过的标签，最近的在前（⌃Tab 按它走，tabswitch.go）
+	Peek      Peek                   // 编辑器里就地看的那块改动（peek.go），一次只开一张
+	autoVer   map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动（autosave.go）
+	autoAux   autoSaveState          // "停手后自动保存"的计时器与失败记录（autosave.go）
 }
 
 func (e *EditorState) init() { e.Sel = -1 }
@@ -236,6 +238,9 @@ type viewMark struct {
 	top int
 }
 
+// maxViewMarks 是被顶掉的预览标签最多记几份位置，超了按最久未记的淘汰。
+const maxViewMarks = 256
+
 // noteView 记下要被顶掉的预览标签看到哪了，再点回这个文件时接着看（只在这次运行里）。画过的文件才记：
 // 没画过的、Markdown 预览没有这份位置，十六进制的行不是文件的行，回到开头的不用记。
 func (em EdMod) noteView(d *docs.Doc) {
@@ -247,7 +252,20 @@ func (em EdMod) noteView(d *docs.Doc) {
 	if em.a.Ws.Editor.views == nil {
 		em.a.Ws.Editor.views = map[docs.Key]viewMark{}
 	}
-	em.a.Ws.Editor.views[d.Key()] = viewMark{p, first}
+	k := d.Key()
+	if _, exists := em.a.Ws.Editor.views[k]; exists {
+		if i := slices.Index(em.a.Ws.Editor.viewOrder, k); i >= 0 {
+			em.a.Ws.Editor.viewOrder = slices.Delete(em.a.Ws.Editor.viewOrder, i, i+1)
+		}
+	} else {
+		for len(em.a.Ws.Editor.views) >= maxViewMarks && len(em.a.Ws.Editor.viewOrder) > 0 {
+			old := em.a.Ws.Editor.viewOrder[0]
+			em.a.Ws.Editor.viewOrder = slices.Delete(em.a.Ws.Editor.viewOrder, 0, 1)
+			delete(em.a.Ws.Editor.views, old)
+		}
+	}
+	em.a.Ws.Editor.views[k] = viewMark{p, first}
+	em.a.Ws.Editor.viewOrder = append(em.a.Ws.Editor.viewOrder, k)
 }
 
 // resumeView 让新开的标签回到 noteView 记下的地方；要跳去别处的（jumpIn）跳的时候不用它。
@@ -255,6 +273,9 @@ func (em EdMod) resumeView(d *docs.Doc) {
 	k := d.Key()
 	if m, ok := em.a.Ws.Editor.views[k]; ok {
 		delete(em.a.Ws.Editor.views, k)
+		if i := slices.Index(em.a.Ws.Editor.viewOrder, k); i >= 0 {
+			em.a.Ws.Editor.viewOrder = slices.Delete(em.a.Ws.Editor.viewOrder, i, i+1)
+		}
 		if m.pos != (text.Pos{}) { // 光标本来就在开头：不跳，跳了第一帧会把开头露出来
 			d.JumpTo(docs.Jump{Line: m.pos.Line, Col: m.pos.Col})
 		}
@@ -290,10 +311,8 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 // OpenPath 打开一个磁盘路径（"打开文件…"对话框）：在列表里某个仓库下的算那个仓库的文件。
 func (em EdMod) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
-	for _, r := range em.a.Ws.Repos {
-		if rel, err := filepath.Rel(r.Root, abs); err == nil && rel != "." && !isUp(rel) { // 名字以 .. 开头的文件（...md）还在仓库里
-			return em.OpenFile(r, filepath.ToSlash(rel), true)
-		}
+	if r, rel := em.a.Ws.repoOfPath(abs); r != nil {
+		return em.OpenFile(r, rel, true)
 	}
 	d := docs.NewPath(abs)
 	if old := em.reuse(d.Key(), true); old != nil {
@@ -347,8 +366,9 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 	abs, root, rel, ch, enc, hex := d.Abs, d.Root, d.Rel, d.Change, d.ForcedEnc, d.Hex // 后台只读拷贝：标签可能同时在主线程上改名（Moved）
 	d.ReloadAt = time.Now()
 	up := em.a.W.Update
+	var slowTimer *time.Timer
 	if d.Loading { // 读得快的不画"读取中…"：过了 loadingDelay 还没读完才画（SlowLoad），在那之前只露编辑区的底
-		time.AfterFunc(em.a.W.Proc.LoadingDelay, func() {
+		slowTimer = time.AfterFunc(em.a.W.Proc.LoadingDelay, func() {
 			up(func() {
 				if d.Gen.Is(gen) && d.Loading {
 					d.SlowLoad = true
@@ -374,6 +394,9 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 		got = make(chan func())
 	}
 	hand := func(f func()) {
+		if slowTimer != nil {
+			slowTimer.Stop()
+		}
 		select {
 		case got <- f: // got 是 nil（不等）时这一支永远不选
 		default:
@@ -475,6 +498,7 @@ func (em EdMod) PinTab(d *docs.Doc) {
 // KeepMine 是冲突条的"保留我的"：下次 ⌘S 直接覆盖，不再问。
 func (em EdMod) KeepMine(d *docs.Doc) {
 	d.KeepMine()
+	delete(em.a.Ws.Editor.autoAux.failed, d)
 }
 
 // Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（saveFormatted），
@@ -673,6 +697,7 @@ func (em EdMod) CloseDoc(d *docs.Doc) {
 // 并排预览跟着它的由调用方在拿掉 d 之后 closeSidePreviews。
 func (em EdMod) release(d *docs.Doc, copies bool) {
 	d.Gen.Cancel()
+	em.clearAutoSave(d)
 	if copies {
 		em.promoteCopy(d)
 	}
@@ -725,10 +750,10 @@ func (em EdMod) CloseCurrent() {
 	}
 }
 
-// CloseOthers 关掉有键盘的这组里除 keep 之外没改过的标签；改过的、有命令在跑的终端留着并提示。keep 为 nil 就是关全部（⇧⌘W）。
-func (em EdMod) CloseOthers(keep *docs.Doc) {
+// closeDocs 关掉 ds 里除 keep 之外没改过的标签；改过的、有命令在跑的终端留着并提示。
+func (em EdMod) closeDocs(ds []*docs.Doc, keep *docs.Doc) {
 	left, busy := 0, 0
-	for _, d := range slices.Clone(em.a.Ws.Editor.Docs) {
+	for _, d := range slices.Clone(ds) {
 		switch {
 		case d == keep:
 		case d.Modified():
@@ -747,6 +772,9 @@ func (em EdMod) CloseOthers(keep *docs.Doc) {
 		em.a.Ws.Toast = msg
 	}
 }
+
+// CloseOthers 关掉有键盘的这组里除 keep 之外没改过的标签；改过的、有命令在跑的终端留着并提示。keep 为 nil 就是关全部（⇧⌘W）。
+func (em EdMod) CloseOthers(keep *docs.Doc) { em.closeDocs(em.a.Ws.Editor.Docs, keep) }
 
 // CloseSaved 关掉有键盘的这组里没改过的标签（包括预览标签），改过的留着（"关闭已保存的标签"，⌥⌘W）。
 func (em EdMod) CloseSaved() {
@@ -819,19 +847,12 @@ func (em EdMod) ChooseFiles() {
 	if r := em.a.Ws.Current(); r != nil {
 		dir = r.Root
 	}
-	win, open := em.a.W.Win, em.a.W.Host.OpenDialog
-	core.Go(wsScope(em.a), func(context.Context) ([]string, error) {
-		return open(mygo.OpenDialogOptions{
-			Parent:      win,
-			Title:       i18n.T("打开文件"),
-			ButtonLabel: i18n.T("打开"),
-			DefaultPath: dir,
-			Multiple:    true,
-		})
-	}, func(paths []string, err error) {
-		if err != nil || len(paths) == 0 {
-			return
-		}
+	openDialog(em.a, em.a.W.Win, mygo.OpenDialogOptions{
+		Title:       i18n.T("打开文件"),
+		ButtonLabel: i18n.T("打开"),
+		DefaultPath: dir,
+		Multiple:    true,
+	}, func(paths []string) {
 		for _, p := range paths {
 			em.OpenPath(p)
 		}
@@ -866,10 +887,13 @@ func (em EdMod) ToggleScope() {
 // GoneNote 是 Diff 标签那项改动已经不在了（暂存、提交或丢弃之后）时的说明。
 const GoneNote = "这项改动已经不在了（可能已暂存、提交或丢弃）"
 
-// syncDocs 在仓库状态重读后让它的标签跟上：没改过的文件在别处变了就重读，改过的标出冲突；
-// HEAD 里的版本变了（提交、切分支之后）就换掉槽里的对比基准；未提交改动的 Diff 重读，
+// syncDocs 在仓库状态重读后让它的标签跟上：默认同时核对 HEAD 基准（供测试或未知变化调用）。
+func (em EdMod) syncDocs(r *Repo) { em.syncRepoDocs(r, true) }
+
+// syncRepoDocs 在仓库状态重读后让它的标签跟上：没改过的文件在别处变了就重读，改过的标出冲突；
+// checkBase 为真（HEAD 变了或文件操作）时核对并更新槽里的 HEAD 对比基准；未提交改动的 Diff 重读，
 // 改动没了就显示一句说明、标签留着。
-func (em EdMod) syncDocs(r *Repo) {
+func (em EdMod) syncRepoDocs(r *Repo, checkBase bool) {
 	for _, d := range em.AllDocs() {
 		if d.Kind == docs.Compare && !d.Loading && compareTouches(d, r) {
 			em.loadDoc(d) // 两边可能在不同的仓库里；没变的 ApplyDiff 留着滚动位置
@@ -887,17 +911,17 @@ func (em EdMod) syncDocs(r *Repo) {
 			}
 			em.loadDoc(d)
 		case d.IsFile() && d.Info == "" && d.Copy == 0: // 镜像跟着正本（relink）
-			em.syncFile(r, d)
+			em.syncFile(r, d, checkBase)
 		}
 	}
 }
 
-// syncFile 在后台看文件在磁盘上变没变、HEAD 里的版本变没变（和标签记的摘要比），都没变就不回主线程；
+// syncFile 在后台看文件在磁盘上变没变、必要时看 HEAD 里的版本变没变（和标签记的摘要比），都没变就不回主线程；
 // HEAD 版本变了的在后台建好新的基准再换上。大文件不读 HEAD 版本，重读最多每 bigReloadGap 一次。
-func (em EdMod) syncFile(r *Repo, d *docs.Doc) {
+func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
 	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
-	noBase := big || d.Hex // 十六进制的不和 HEAD 对比
+	noBase := big || d.Hex || !checkBase // 十六进制和 HEAD 未变时不拉取 HEAD 基准，避免保存时派生大量 git 进程
 	up := em.a.W.Update
 	// 不用 core.Go：都没变时不回主线程（每次刷新每个标签都跑，core.Go 总要回一次、多画一帧）
 	core.Spawn(func() {
@@ -907,7 +931,7 @@ func (em EdMod) syncFile(r *Repo, d *docs.Doc) {
 		}
 		changed := !mt.Equal(mtime) || size != size0
 		var base *text.Buffer
-		var nsum docs.Sum
+		nsum := sum
 		if !noBase {
 			blob := git.Blob(root, "HEAD", rel)
 			if nsum = docs.SumOf(blob); nsum != sum && docs.DiffBaseFits(size, len(blob)) {
@@ -932,7 +956,7 @@ func (em EdMod) syncFile(r *Repo, d *docs.Doc) {
 				em.loadDoc(d)
 				return
 			}
-			if d.Buf != nil && !d.Big && !d.Hex && d.BaseSum != nsum {
+			if !noBase && d.Buf != nil && !d.Big && !d.Hex && d.BaseSum != nsum {
 				d.SetBase(base, nsum)
 			}
 		})

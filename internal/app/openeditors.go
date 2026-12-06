@@ -3,12 +3,10 @@ package app
 import (
 	"path"
 	"path/filepath"
-	"slices"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -93,26 +91,7 @@ func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 
 // CloseAllEditors 是打开的编辑器头上的“关闭全部”：所有组的标签照“关闭全部标签”的规矩关（那个命令 ⇧⌘W 只关有键盘的那组），
 // 改过的、终端还在跑的留着，合起来提示一次。
-func (em EdMod) CloseAllEditors() {
-	left, busy := 0, 0
-	for _, d := range slices.Clone(em.AllDocs()) {
-		switch {
-		case d.Modified():
-			left++
-		case em.term().termBusy(d):
-			busy++
-		default:
-			em.RemoveDoc(d)
-		}
-	}
-	msg := ""
-	if left > 0 {
-		msg = i18n.Tn("%d 个没保存的标签留着了", left)
-	}
-	if msg = busyToast(msg, busy); msg != "" {
-		em.a.Ws.Toast = msg
-	}
-}
+func (em EdMod) CloseAllEditors() { em.closeDocs(em.AllDocs(), nil) }
 
 // ToggleOpenEditors 开关打开的编辑器（视图菜单、设置 → 文件树）；打开时侧栏切到文件，看得见它。
 func (em EdMod) ToggleOpenEditors() {

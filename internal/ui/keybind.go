@@ -71,20 +71,9 @@ func keyItems(q string) []keyItem {
 	return out
 }
 
-// shortcutsPageActs 是 shortcutsPage 要设置模块做的事（app.PrefsMod 满足它）。
-type shortcutsPageActs interface {
-	Keys() *app.Keymap
-	KeybindingsPath() string
-	OpenKeybindings()
-	ResetAllKeybindings()
-	ResetKeybinding(c *app.Command)
-	SetKeyRecording(on bool)
-	SetKeybinding(c *app.Command, mods wui.Modifiers, key wui.Key)
-}
-
 // shortcutsPage 是设置里的"快捷键"页：顶上搜索框和 ⋯（打开 keybindings.json、重置全部），keybindings.json 里有没用上的
 // 条目时一块提示，下面所有命令的表（KeyGroups 的顺序，没有键的也在）。双击一行、选中后回车或点"改…"开录键卡片。
-func shortcutsPage(set *workspace.Settings, update func(func()), act shortcutsPageActs, c *wui.Context, k *keysView, toMain func()) {
+func shortcutsPage(set *workspace.Settings, update func(func()), act app.PrefsMod, c *wui.Context, k *keysView, toMain func()) {
 	t := c.Theme()
 	q := strings.ToLower(strings.TrimSpace(k.query))
 	items := keyItems(q)
@@ -129,7 +118,7 @@ func shortcutsPage(set *workspace.Settings, update func(func()), act shortcutsPa
 		l := newListLook(set, c, 0)
 		var list wui.Element
 		l.build(c, func() {
-			list = wui.List(c.Key("keys"), &k.list, len(items)).Grow(1).MinHeight(0).PaddingY(2).
+			list = wui.List(c.Key("keys"), l.prep(&k.list), len(items)).Grow(1).MinHeight(0).PaddingY(2).
 				Rows(l.rows(func(row wui.ListRow) {
 					if it := items[row.Index]; it.cmd != nil {
 						keyRow(set, act, row.Context, it.cmd, row.Selected(), true, &k.rec)
@@ -173,18 +162,10 @@ func keyHeader(c *wui.Context, title string, first bool) {
 	wui.Text(c, title).FontSize(11.5).FontWeight(600).TextColor(c.Theme().TextMuted).Padding(top, 10, 4, 10)
 }
 
-// keyRowActs 是 keyRow 要设置模块做的事（app.PrefsMod 满足它）。
-type keyRowActs interface {
-	Keys() *app.Keymap
-	ResetKeybinding(c *app.Command)
-	SetKeyRecording(on bool)
-	SetKeybinding(c *app.Command, mods wui.Modifiers, key wui.Key)
-}
-
 // keyRow 是快捷键表的一行：命令名、"自定义"胶囊、被顶掉时灰字"（被 X 占了）"，右边键（没有写"—"）；悬停或选中时键左边
 // 出"改…"、×（去掉）和自定义的"重置"。inList 是在快捷键页的列表里，不然是设置搜索结果里的一行（加上下文胶囊，全局的不写）。
 // 双击开录键卡片。
-func keyRow(set *workspace.Settings, act keyRowActs, c *wui.Context, cmd *app.Command, sel, inList bool, rec *keyRec) {
+func keyRow(set *workspace.Settings, act app.PrefsMod, c *wui.Context, cmd *app.Command, sel, inList bool, rec *keyRec) {
 	t := c.Theme()
 	on := onAccent(set, sel)
 	muted := t.TextMuted
@@ -229,17 +210,9 @@ func keyRow(set *workspace.Settings, act keyRowActs, c *wui.Context, cmd *app.Co
 	})
 }
 
-// keyResultsActs 是 keyResults 要设置模块做的事（app.PrefsMod 满足它）。
-type keyResultsActs interface {
-	Keys() *app.Keymap
-	ResetKeybinding(c *app.Command)
-	SetKeyRecording(on bool)
-	SetKeybinding(c *app.Command, mods wui.Modifiers, key wui.Key)
-}
-
 // keyResults 是设置搜索结果里对得上 q 的命令（"快捷键"一组，在别的组后面），最多 keysResultsMax 条，多了给一个
 // "在快捷键页里看全部"（more）。没有对得上的返回 false。
-func keyResults(set *workspace.Settings, act keyResultsActs, c *wui.Context, q string, rec *keyRec, more func()) bool {
+func keyResults(set *workspace.Settings, act app.PrefsMod, c *wui.Context, q string, rec *keyRec, more func()) bool {
 	var hits []*app.Command
 	for _, g := range app.KeyGroups() {
 		for _, cmd := range g.Commands {

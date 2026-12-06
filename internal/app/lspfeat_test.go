@@ -344,8 +344,9 @@ func TestLSPCompletionStale(t *testing.T) {
 	a.LSP().LSPTick(d)
 	dropped("光标离开起点", n)
 
-	// 打字以外的改动（LSPTick 看到的）
+	// 打字以外的改动（LSPTick 看到的）：等服务器先收到在途请求，再改别处，验证迟到回复被丢弃
 	n = ask()
+	wait("别处改动前服务器收到", func() bool { return srv.Count(lsp.MethodCompletion) > n })
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
 	d.Select(home+5, home+5)
 	a.LSP().LSPTick(d)
@@ -354,6 +355,7 @@ func TestLSPCompletionStale(t *testing.T) {
 
 	// 同样长短换掉了正在打的词（还没跑 LSPTick）
 	n = ask()
+	wait("换前缀前服务器收到", func() bool { return srv.Count(lsp.MethodCompletion) > n })
 	d.Buf.Edit(text.Edit{Start: home - 2, End: home, Text: "go"})
 	dropped("换掉了前缀", n)
 	d.Buf.Undo()

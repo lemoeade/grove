@@ -78,8 +78,10 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 	default:
 		p, frag, _ := strings.Cut(u, "#")
 		p, _, _ = strings.Cut(p, "?")
-		if s, err := url.PathUnescape(p); err == nil {
-			p = s
+		if scheme != "file" {
+			if s, err := url.PathUnescape(p); err == nil {
+				p = s
+			}
 		}
 		if p == "" {
 			return

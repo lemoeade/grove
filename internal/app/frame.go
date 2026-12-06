@@ -82,13 +82,16 @@ func (a *App) docFrame(d *docs.Doc, focused bool) {
 // AfterFrame 排一件这一帧画完再做的事（比如在列表的行循环里选了"移除仓库"：等列表画完再改列表）。
 func (a *App) AfterFrame(fn func()) { a.W.after = append(a.W.after, fn) }
 
+// maxAfterRounds 限制同一帧 EndFrame 里连续执行 AfterFrame 回调的轮数，防止自重排回调卡死主线程。
+const maxAfterRounds = 16
+
 // EndFrame 在建树之后：跑 AfterFrame 排的事、跟随当前文件；返回要不要再画一帧（做了事，或者这一帧半路换了要画的
 // 标签——新换上的那个还没跑过 BeginFrame 的同步）。
 func (a *App) EndFrame() bool {
 	redraw := false
 	a.Git().endWtFrame()
-	a.Win().expireFocus()    // 画完这一帧还没人拿、又等够久了的焦点请求不再等（focus.go）
-	for len(a.W.after) > 0 { // 跑的时候又排了的接着跑
+	a.Win().expireFocus()                                                      // 画完这一帧还没人拿、又等够久了的焦点请求不再等（focus.go）
+	for rounds := 0; len(a.W.after) > 0 && rounds < maxAfterRounds; rounds++ { // 跑的时候又排了的接着跑，最多 maxAfterRounds 轮
 		fns := a.W.after
 		a.W.after = nil
 		for _, fn := range fns {

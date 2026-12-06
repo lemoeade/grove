@@ -37,12 +37,9 @@ var (
 // 第一次连主机的 yes/no）的提示；LC_ALL=C，提示是英文的。
 func Classify(text string) Prompt {
 	p := Prompt{Text: strings.TrimSpace(text)}
+	// 先匹配具体的凭据提示（Username / Password / Passphrase），再认主机指纹，
+	// 防止恶意 URL 或密钥路径里夹带 "(yes/no" 被误判为 HostKey。
 	switch {
-	case strings.Contains(p.Text, "(yes/no"):
-		p.Kind = HostKey
-		if m := reHost.FindStringSubmatch(p.Text); m != nil {
-			p.Host = m[1]
-		}
 	case reUsername.MatchString(p.Text):
 		p.Kind = Username
 		p.Host, _ = urlHost(reUsername.FindStringSubmatch(p.Text)[1])
@@ -52,6 +49,11 @@ func Classify(text string) Prompt {
 	case reKey.MatchString(p.Text):
 		p.Kind = Passphrase
 		p.Key = reKey.FindStringSubmatch(p.Text)[1]
+	case strings.Contains(p.Text, "(yes/no"):
+		p.Kind = HostKey
+		if m := reHost.FindStringSubmatch(p.Text); m != nil {
+			p.Host = m[1]
+		}
 	}
 	return p
 }

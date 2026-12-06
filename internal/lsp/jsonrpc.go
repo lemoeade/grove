@@ -14,8 +14,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
-	"strings"
 	"sync"
 )
 
@@ -58,8 +58,9 @@ func (e *FrameError) Error() string { return "lsp: 坏帧：" + e.Msg }
 // frameReader 按 Content-Length 头读消息。头前面的杂字节（登录 shell 的 rc 打出来的字、上一条长度不对剩下的尾巴）跳过，
 // 一行里 "Content-Length:" 前面的字也当杂字节；头里的其他字段（Content-Type）忽略。
 type frameReader struct {
-	br  *bufio.Reader
-	max int
+	br      *bufio.Reader
+	max     int
+	lineBuf []byte // 仅在单行超过 bufio 缓冲边界（ErrBufferFull）时复用
 }
 
 func newFrameReader(r io.Reader) *frameReader {
@@ -72,17 +73,87 @@ const (
 	maxLine   = 1024 // 一行头最多留这么多字节，再长的是杂字节，丢掉
 )
 
+// asciiLower 把单个 ASCII 大写字母转小写，其它字节原样返回。
+func asciiLower(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
+}
+
+// hasPrefixASCIIFoldBytes 仅对 ASCII 字母忽略大小写检查字节切片前缀（零分配，不会因 Unicode 大小写变长越界）。
+func hasPrefixASCIIFoldBytes(b []byte, lowerPrefix string) bool {
+	if len(b) < len(lowerPrefix) {
+		return false
+	}
+	for i := 0; i < len(lowerPrefix); i++ {
+		if asciiLower(b[i]) != lowerPrefix[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// indexASCIIFoldBytes 仅对 ASCII 字母忽略大小写查找 lowerSub 的字节偏移（零分配，保证索引落在 b 字节边界内）。
+func indexASCIIFoldBytes(b []byte, lowerSub string) int {
+	n := len(lowerSub)
+	if n == 0 {
+		return 0
+	}
+	for i := 0; i+n <= len(b); i++ {
+		if asciiLower(b[i]) == lowerSub[0] && hasPrefixASCIIFoldBytes(b[i:], lowerSub) {
+			return i
+		}
+	}
+	return -1
+}
+
+// parseNonNegIntBytes 解析非负十进制整数（零分配，与 strconv.Atoi 语义一致并拒绝负数与溢出）。
+func parseNonNegIntBytes(b []byte) (int, bool) {
+	if len(b) == 0 {
+		return 0, false
+	}
+	if b[0] == '+' {
+		b = b[1:]
+		if len(b) == 0 {
+			return 0, false
+		}
+	}
+	const maxInt = int(^uint(0) >> 1)
+	const cutoff = maxInt / 10
+	n := 0
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		d := int(c - '0')
+		if n > cutoff || (n == cutoff && d > maxInt-n*10) {
+			return 0, false
+		}
+		n = n*10 + d
+	}
+	return n, true
+}
+
+// trimLineEndBytes 去掉行尾的 \r 和 \n（零分配）。
+func trimLineEndBytes(b []byte) []byte {
+	for len(b) > 0 && (b[len(b)-1] == '\r' || b[len(b)-1] == '\n') {
+		b = b[:len(b)-1]
+	}
+	return b
+}
+
 // read 读一条消息体。坏帧返回 *FrameError（可以接着读）；读失败（EOF、管道关了）返回那个错，连接就该断了。
 func (f *frameReader) read() ([]byte, error) {
 	length := -1 // -1：还没读到 Content-Length
 	inHeader := false
 	var bad string // 头里有错：读完这组头再报
 	for {
-		line, err := f.line()
+		line, err := f.lineBytes()
 		if err != nil {
 			return nil, err
 		}
-		if line == "" {
+		if len(line) == 0 {
 			if !inHeader {
 				continue // 零散的空行
 			}
@@ -94,13 +165,15 @@ func (f *frameReader) read() ([]byte, error) {
 			}
 			break
 		}
-		lower := strings.ToLower(line)
-		if i := strings.Index(lower, hdrLength); i >= 0 && (inHeader || length < 0) {
-			v := strings.TrimSpace(line[i+len(hdrLength):])
-			n, err := strconv.Atoi(v)
+		// 只在行首（或尚未进入头块且前缀不含 ':' 时）匹配 Content-Length:，避免误伤其他头字段，也避免 Unicode ToLower 字节长度变化导致切片越界
+		if i := indexASCIIFoldBytes(line, hdrLength); i >= 0 && (i == 0 || (!inHeader && bytes.IndexByte(line[:i], ':') < 0)) {
+			v := bytes.TrimSpace(line[i+len(hdrLength):])
+			n, ok := parseNonNegIntBytes(v)
 			switch {
-			case err != nil || n < 0:
-				bad = "Content-Length 不是长度：" + v
+			case !ok:
+				bad = "Content-Length 不是长度：" + string(v)
+			case length >= 0:
+				bad = "重复的 Content-Length"
 			default:
 				// 前面那行"长度不对"的多半是头前面的日志行碰巧带了 content-length:，真的头来了就不算数
 				length, bad = n, ""
@@ -108,11 +181,11 @@ func (f *frameReader) read() ([]byte, error) {
 			inHeader = true
 			continue
 		}
-		if strings.HasPrefix(lower, hdrType) {
+		if hasPrefixASCIIFoldBytes(line, hdrType) {
 			inHeader = true
 			continue
 		}
-		if inHeader && strings.Contains(line, ":") {
+		if inHeader && bytes.IndexByte(line, ':') >= 0 {
 			continue // 别的头字段
 		}
 		// 杂字节：头组里出现的也算，重新找头
@@ -129,32 +202,73 @@ func (f *frameReader) read() ([]byte, error) {
 	return body, nil
 }
 
-// line 读一行，去掉行尾的 \r\n；太长的行只留开头 maxLine 字节。
-func (f *frameReader) line() (string, error) {
-	var keep []byte
+// lineBytes 读一行并去掉行尾的 \r\n；返回的切片只在下次调用前有效。太长的行只留开头 maxLine 字节。
+func (f *frameReader) lineBytes() ([]byte, error) {
+	chunk, err := f.br.ReadSlice('\n')
+	if err == nil {
+		if len(chunk) > maxLine {
+			chunk = chunk[:maxLine]
+		}
+		return trimLineEndBytes(chunk), nil
+	}
+	if err != bufio.ErrBufferFull {
+		return nil, err
+	}
+	f.lineBuf = f.lineBuf[:0]
+	f.lineBuf = append(f.lineBuf, chunk[:min(len(chunk), maxLine)]...)
 	for {
-		chunk, err := f.br.ReadSlice('\n')
-		if len(keep) < maxLine {
-			keep = append(keep, chunk[:min(len(chunk), maxLine-len(keep))]...)
+		chunk, err = f.br.ReadSlice('\n')
+		if rem := maxLine - len(f.lineBuf); rem > 0 {
+			f.lineBuf = append(f.lineBuf, chunk[:min(len(chunk), rem)]...)
 		}
 		if err == bufio.ErrBufferFull {
 			continue
 		}
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		return strings.TrimRight(string(keep), "\r\n"), nil
+		return trimLineEndBytes(f.lineBuf), nil
 	}
 }
 
-// writeFrame 把 body 加上 Content-Length 头一次写出去。
+func formatFrameHeader(hdr *[48]byte, n int) []byte {
+	h := append(hdr[:0], "Content-Length: "...)
+	h = strconv.AppendInt(h, int64(n), 10)
+	return append(h, "\r\n\r\n"...)
+}
+
+// writeFrame 把 Content-Length 头和 body 写出去，用栈上小缓冲拼头，不把 body 复制一份。
+// 对常见的 *bufio.Writer / *bytes.Buffer 走具体类型分支，避免接口调用导致栈上 hdr 逃逸到堆。
 func writeFrame(w io.Writer, body []byte) error {
-	var b bytes.Buffer
-	b.Grow(len(body) + 32)
-	fmt.Fprintf(&b, "Content-Length: %d\r\n\r\n", len(body))
-	b.Write(body)
-	_, err := w.Write(b.Bytes())
-	return err
+	switch ww := w.(type) {
+	case *bufio.Writer:
+		var hdr [48]byte
+		if _, err := ww.Write(formatFrameHeader(&hdr, len(body))); err != nil {
+			return err
+		}
+		if len(body) == 0 {
+			return nil
+		}
+		_, err := ww.Write(body)
+		return err
+	case *bytes.Buffer:
+		var hdr [48]byte
+		ww.Write(formatFrameHeader(&hdr, len(body)))
+		if len(body) > 0 {
+			ww.Write(body)
+		}
+		return nil
+	default:
+		var hdr [48]byte
+		if _, err := w.Write(formatFrameHeader(&hdr, len(body))); err != nil {
+			return err
+		}
+		if len(body) == 0 {
+			return nil
+		}
+		_, err := w.Write(body)
+		return err
+	}
 }
 
 // ---- 连接 ----
@@ -189,8 +303,8 @@ type Incoming struct {
 	ID     json.RawMessage // 通知为 nil
 }
 
-// IsCall 说明它是要回复的请求（不是通知）。
-func (m *Incoming) IsCall() bool { return m.ID != nil }
+// IsCall 说明它是要回复的请求（不是通知）；"id": null 视为通知。
+func (m *Incoming) IsCall() bool { return len(m.ID) > 0 && !isNull(m.ID) }
 
 // Handler 处理对端发来的请求和通知：在 Conn 的派发 goroutine 上按到达顺序一条一条调，所以不能阻塞
 // （要等的事放到别的 goroutine 里）。请求的回复是返回值：err 是 *Error 时原样回，别的错误回 InternalError；
@@ -202,9 +316,24 @@ type Handler func(m *Incoming) (result any, err error)
 // Conn.Wait 也等这些 goroutine。对通知返回的 Deferred 不调。
 type Deferred func(done <-chan struct{}) (result any, err error)
 
+// 连接收发队列的上限，防止异常服务器洪泛或卡死不读导致内存暴涨。
+var (
+	maxInQueueMsgs   = 4096
+	maxInQueueBytes  = 32 << 20
+	maxOutQueueMsgs  = 4096
+	maxOutQueueBytes = 32 << 20
+)
+
 type outMsg struct {
 	body any   // outRequest / outResponse
 	id   int64 // Call 的 id；0 是不等回复
+	size int   // 估算占用字节数
+}
+
+type inItem struct {
+	msg  *Incoming
+	size int
+	fn   func() // 派发队列屏障回调（用于 ExecuteCommand 清理未使用令牌）
 }
 
 type response struct {
@@ -221,13 +350,15 @@ type Conn struct {
 	handler Handler
 	logf    func(string)
 
-	mu      sync.Mutex
-	nextID  int64
-	pending map[int64]chan response
-	out     []outMsg
-	in      []*Incoming
-	closed  bool
-	err     error
+	mu       sync.Mutex
+	nextID   int64
+	pending  map[int64]chan response
+	out      []outMsg
+	outBytes int
+	in       []inItem
+	inBytes  int
+	closed   bool
+	err      error
 
 	outSig chan struct{}
 	inSig  chan struct{}
@@ -285,6 +416,9 @@ func (c *Conn) fail(err error) {
 	pending := c.pending
 	c.pending = map[int64]chan response{}
 	c.out = nil
+	c.outBytes = 0
+	c.in = nil
+	c.inBytes = 0
 	c.mu.Unlock()
 	close(c.done)
 	if c.closer != nil {
@@ -295,22 +429,102 @@ func (c *Conn) fail(err error) {
 	}
 }
 
-func (c *Conn) send(m outMsg) {
+func estimateOutBytes(body any) int {
+	switch v := body.(type) {
+	case outRequest:
+		n := 64 + len(v.Method)
+		switch p := v.Params.(type) {
+		case string:
+			n += len(p)
+		case []byte:
+			n += len(p)
+		case json.RawMessage:
+			n += len(p)
+		case didOpenWire:
+			if p.TextDocument.Text.t != nil {
+				n += p.TextDocument.Text.t.Len()
+			}
+		case didChangeWire:
+			for _, ch := range p.ContentChanges {
+				if ch.cur == nil {
+					continue
+				}
+				if ch.old != nil {
+					// 增量同步只发差量，按长度变化加固定开销估算，避免大文件连续输入误触发出队字节上限
+					delta := ch.cur.Len() - ch.old.Len()
+					if delta < 0 {
+						delta = -delta
+					}
+					n += max(4096, delta+256)
+				} else {
+					n += ch.cur.Len()
+				}
+			}
+		case DidChangeWatchedFilesParams:
+			n += len(p.Changes) * 128
+		default:
+			n += 128
+		}
+		return n
+	case outResponse:
+		n := 64 + len(v.ID)
+		if v.Result != nil {
+			n += len(*v.Result)
+		}
+		if v.Error != nil {
+			n += len(v.Error.Message) + len(v.Error.Data)
+		}
+		return n
+	}
+	return 128
+}
+
+func (c *Conn) sendLocked(m outMsg) bool {
+	if m.size <= 0 {
+		m.size = estimateOutBytes(m.body)
+	}
+	if len(c.out) >= maxOutQueueMsgs || c.outBytes+m.size > maxOutQueueBytes {
+		return false
+	}
 	c.out = append(c.out, m)
+	c.outBytes += m.size
 	select {
 	case c.outSig <- struct{}{}:
 	default:
 	}
+	return true
 }
 
-// Notify 排队发一条通知，不等写出去；连接已断时返回 Err。
+// afterDispatch 在派发队列当前已有消息都处理完之后运行 fn（用于清理不再需要的令牌）。
+func (c *Conn) afterDispatch(fn func()) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.in = append(c.in, inItem{fn: fn})
+	c.mu.Unlock()
+	select {
+	case c.inSig <- struct{}{}:
+	default:
+	}
+}
+
+// Notify 排队发一条通知，不等写出去；连接已断或队列溢出时返回 Err。
 func (c *Conn) Notify(method string, params any) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed {
-		return c.err
+		err := c.err
+		c.mu.Unlock()
+		return err
 	}
-	c.send(outMsg{body: outRequest{JSONRPC: "2.0", Method: method, Params: params}})
+	ok := c.sendLocked(outMsg{body: outRequest{JSONRPC: "2.0", Method: method, Params: params}})
+	c.mu.Unlock()
+	if !ok {
+		c.logf("lsp: 发消息队列超出上限，断开连接")
+		c.fail(fmt.Errorf("%w：发消息队列超出上限", ErrClosed))
+		return c.Err()
+	}
 	return nil
 }
 
@@ -333,15 +547,25 @@ type call struct {
 func (c *Conn) start(method string, params any) *call {
 	ch := make(chan response, 1)
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed {
-		return &call{err: c.err}
+		err := c.err
+		c.mu.Unlock()
+		return &call{err: err}
 	}
 	c.nextID++
 	id := c.nextID
 	c.pending[id] = ch
 	idp := id
-	c.send(outMsg{body: outRequest{JSONRPC: "2.0", ID: &idp, Method: method, Params: params}, id: id})
+	ok := c.sendLocked(outMsg{body: outRequest{JSONRPC: "2.0", ID: &idp, Method: method, Params: params}, id: id})
+	if !ok {
+		delete(c.pending, id)
+	}
+	c.mu.Unlock()
+	if !ok {
+		c.logf("lsp: 发消息队列超出上限，断开连接")
+		c.fail(fmt.Errorf("%w：发消息队列超出上限", ErrClosed))
+		return &call{err: c.Err()}
+	}
 	return &call{c: c, id: id, method: method, ch: ch}
 }
 
@@ -373,8 +597,15 @@ func (k *call) wait(ctx context.Context, result any) error {
 	}
 }
 
+const (
+	writeFlushThreshold = 32 << 10
+	maxReuseBatchCap    = 64
+)
+
 func (c *Conn) writeLoop() {
 	defer c.wg.Done()
+	bw := bufio.NewWriterSize(c.w, 64<<10)
+	var spare []outMsg
 	for {
 		select {
 		case <-c.done:
@@ -382,9 +613,15 @@ func (c *Conn) writeLoop() {
 		case <-c.outSig:
 		}
 		c.mu.Lock()
+		if len(c.out) == 0 {
+			c.mu.Unlock()
+			continue
+		}
 		batch := c.out
-		c.out = nil
+		c.out, spare = spare, nil
+		c.outBytes = 0
 		c.mu.Unlock()
+		wrote := false
 		for _, m := range batch {
 			body, err := json.Marshal(m.body)
 			if err != nil {
@@ -394,10 +631,28 @@ func (c *Conn) writeLoop() {
 				}
 				continue
 			}
-			if err := writeFrame(c.w, body); err != nil {
+			if err := writeFrame(bw, body); err != nil {
 				c.fail(fmt.Errorf("%w：%v", ErrClosed, err))
 				return
 			}
+			wrote = true
+			if bw.Buffered() >= writeFlushThreshold {
+				if err := bw.Flush(); err != nil {
+					c.fail(fmt.Errorf("%w：%v", ErrClosed, err))
+					return
+				}
+				wrote = false
+			}
+		}
+		if wrote {
+			if err := bw.Flush(); err != nil {
+				c.fail(fmt.Errorf("%w：%v", ErrClosed, err))
+				return
+			}
+		}
+		clear(batch)
+		if cap(batch) <= maxReuseBatchCap {
+			spare = batch[:0]
 		}
 	}
 }
@@ -442,14 +697,29 @@ func (c *Conn) readLoop() {
 		}
 		switch {
 		case m.Method != "":
+			id := m.ID
+			if isNull(id) {
+				id = nil
+			}
 			c.mu.Lock()
-			c.in = append(c.in, &Incoming{Method: m.Method, Params: m.Params, ID: m.ID})
+			if c.closed {
+				c.mu.Unlock()
+				return
+			}
+			if len(c.in) >= maxInQueueMsgs || c.inBytes+len(body) > maxInQueueBytes {
+				c.mu.Unlock()
+				c.logf("lsp: 收消息队列超出上限，断开连接")
+				c.fail(fmt.Errorf("%w：收消息队列超出上限", ErrClosed))
+				return
+			}
+			c.in = append(c.in, inItem{msg: &Incoming{Method: m.Method, Params: m.Params, ID: id}, size: len(body)})
+			c.inBytes += len(body)
 			c.mu.Unlock()
 			select {
 			case c.inSig <- struct{}{}:
 			default:
 			}
-		case m.ID != nil:
+		case len(m.ID) > 0 && !isNull(m.ID):
 			id, ok := parseID(m.ID)
 			if !ok {
 				c.logf("lsp: 回复的 id 认不出：" + string(m.ID))
@@ -466,27 +736,85 @@ func (c *Conn) readLoop() {
 	}
 }
 
-// parseID 认出本端发的请求 id：数字，或者写成字符串的数字。
-func parseID(raw json.RawMessage) (int64, bool) {
-	var n int64
-	if json.Unmarshal(raw, &n) == nil {
-		return n, true
+// parseInt64Bytes 直接从字节切片解析十进制 int64（零分配）。
+func parseInt64Bytes(b []byte, allowPlus, allowLeadingZero bool) (int64, bool) {
+	if len(b) == 0 {
+		return 0, false
 	}
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-			return n, true
+	neg := false
+	switch b[0] {
+	case '-':
+		neg = true
+		b = b[1:]
+	case '+':
+		if !allowPlus {
+			return 0, false
 		}
+		b = b[1:]
 	}
-	return 0, false
+	if len(b) == 0 {
+		return 0, false
+	}
+	if !allowLeadingZero && len(b) > 1 && b[0] == '0' {
+		return 0, false
+	}
+	maxVal := uint64(math.MaxInt64)
+	if neg {
+		maxVal = uint64(math.MaxInt64) + 1
+	}
+	cutoff := maxVal / 10
+	var u uint64
+	for _, c := range b {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		d := uint64(c - '0')
+		if u > cutoff || (u == cutoff && d > maxVal-u*10) {
+			return 0, false
+		}
+		u = u*10 + d
+	}
+	if neg {
+		return -int64(u), true
+	}
+	return int64(u), true
+}
+
+// parseID 认出本端发的请求 id：数字，或者写成字符串的数字（零分配快速路径）。
+func parseID(raw json.RawMessage) (int64, bool) {
+	b := bytes.TrimSpace(raw)
+	if len(b) == 0 {
+		return 0, false
+	}
+	if b[0] == '"' {
+		if len(b) < 2 || b[len(b)-1] != '"' {
+			return 0, false
+		}
+		inner := b[1 : len(b)-1]
+		if bytes.IndexByte(inner, '\\') < 0 && bytes.IndexByte(inner, '"') < 0 {
+			return parseInt64Bytes(inner, true, true)
+		}
+		var s string
+		if json.Unmarshal(b, &s) == nil {
+			if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+				return n, true
+			}
+		}
+		return 0, false
+	}
+	return parseInt64Bytes(b, false, false)
 }
 
 func (c *Conn) dispatchLoop() {
 	defer c.wg.Done()
+	var spare []inItem
 	for {
 		c.mu.Lock()
 		batch := c.in
-		c.in = nil
+		if len(batch) > 0 {
+			c.in, spare = spare, nil
+			c.inBytes = 0
+		}
 		closed := c.closed
 		c.mu.Unlock()
 		if len(batch) == 0 {
@@ -499,8 +827,16 @@ func (c *Conn) dispatchLoop() {
 			}
 			continue
 		}
-		for _, m := range batch {
-			c.handle(m)
+		for _, it := range batch {
+			if it.fn != nil {
+				it.fn()
+				continue
+			}
+			c.handle(it.msg)
+		}
+		clear(batch)
+		if cap(batch) <= maxReuseBatchCap {
+			spare = batch[:0]
 		}
 	}
 }
@@ -547,8 +883,13 @@ func (c *Conn) reply(m *Incoming, result any, err error) {
 		}
 	}
 	c.mu.Lock()
+	ok := true
 	if !c.closed {
-		c.send(outMsg{body: resp})
+		ok = c.sendLocked(outMsg{body: resp})
 	}
 	c.mu.Unlock()
+	if !ok {
+		c.logf("lsp: 发消息队列超出上限，断开连接")
+		c.fail(fmt.Errorf("%w：发消息队列超出上限", ErrClosed))
+	}
 }

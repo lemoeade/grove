@@ -74,6 +74,28 @@ func TestWriteAtomicKeepsOldOnFailure(t *testing.T) {
 	}
 }
 
+// 文件本身只读（0444）即使所在目录可写（0755），WriteAtomic 也不能借 rename 偷偷覆盖，要报错且保留旧内容。
+func TestWriteAtomicReadOnlyFileInWritableDir(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root 不受权限位限制")
+	}
+	dir := t.TempDir()
+	p := filepath.Join(dir, "ro.txt")
+	if err := os.WriteFile(p, []byte("keep\n"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(p, 0o644) })
+	if err := WriteAtomic(p, []byte("overwrite\n"), 0o644); err == nil {
+		t.Fatal("只读文件在可写目录里也不该被 rename 覆盖")
+	}
+	if b, _ := os.ReadFile(p); string(b) != "keep\n" {
+		t.Fatalf("内容被改成了 %q", b)
+	}
+	if es, _ := os.ReadDir(dir); len(es) != 1 {
+		t.Errorf("留下了临时文件：%v", es)
+	}
+}
+
 // 换 inode 会改掉别的东西的几种：仍旧原地写。
 func TestWriteAtomicInPlace(t *testing.T) {
 	dir := t.TempDir()

@@ -30,7 +30,7 @@ const (
 // Setup 在 dir 里开好崩溃日志、接上 SetCrashOutput，返回错误日志的 writer（调用方 log.SetOutput 它和 stderr）。
 // header 是写在两个文件开头的那行（版本）。last 是上次崩溃留下的日志，没有为空。
 func Setup(dir, header string) (last string, logw io.WriteCloser, err error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", nil, err
 	}
 	pending := filepath.Join(dir, PendingName)
@@ -48,7 +48,7 @@ func Setup(dir, header string) (last string, logw io.WriteCloser, err error) {
 		}
 	}
 	start := header + "\nstarted " + time.Now().Format(time.RFC3339) + "\n"
-	f, err := os.OpenFile(pending, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(pending, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return last, nil, err
 	}
@@ -65,7 +65,7 @@ func Setup(dir, header string) (last string, logw io.WriteCloser, err error) {
 	if info, err := os.Stat(lp); err == nil && info.Size() > MaxLogSize {
 		os.Rename(lp, filepath.Join(dir, OldLogName))
 	}
-	lf, err := os.OpenFile(lp, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	lf, err := os.OpenFile(lp, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return last, nil, err
 	}
@@ -75,7 +75,17 @@ func Setup(dir, header string) (last string, logw io.WriteCloser, err error) {
 
 // prune 只留最新的 MaxCrashLogs 份崩溃日志。
 func prune(dir string) {
-	logs, _ := filepath.Glob(filepath.Join(dir, "crash-2*.log"))
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var logs []string
+	for _, e := range ents {
+		name := e.Name()
+		if !e.IsDir() && strings.HasPrefix(name, "crash-2") && strings.HasSuffix(name, ".log") {
+			logs = append(logs, filepath.Join(dir, name))
+		}
+	}
 	slices.SortFunc(logs, func(a, b string) int { return strings.Compare(b, a) }) // 名字里是时间，新的在前
 	for _, p := range logs[min(len(logs), MaxCrashLogs):] {
 		os.Remove(p)

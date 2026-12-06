@@ -17,9 +17,9 @@ import (
 //
 // 取消暂存和丢弃不像每一块那样反着打（-R），而是在新的一边上正着打：补丁一样能对上，也不用再算一份"去掉选中的行"的全文。
 
-// LinesOps 是 d 这个 Diff 标签里选中的行上能做什么：选着行时和每一块上的一样。
+// LinesOps 是 d 这个 Diff 标签里选中的行上能做什么：选着行时和每一块上的一样；就地编辑时禁用（d.Raw 不是缓冲区里的内容）。
 func LinesOps(d *docs.Doc) (stage, unstage, discard bool) {
-	if d == nil || d.DiffModel == nil {
+	if d == nil || d.DiffModel == nil || d.EditDoc != nil || d.DiffModel.Editable {
 		return false, false, false
 	}
 	if _, ok := d.DiffModel.SelectedLines(); !ok {
@@ -51,7 +51,10 @@ func ClearSelectedLines(d *docs.Doc) {
 // old、nw 是两边原样的内容，hunks 是 Diff 视图里的每一块（行号和 git.Lines 分的一样，只是视图在以换行结尾的文件
 // 后面多一行空的，那一行不算）。选中的行里不在任何一块里的（没改的上下文）什么也不做。
 func LinesEdits(old, nw []byte, hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
-	a, b := git.Lines(old), git.Lines(nw)
+	return linesEditsFrom(git.Lines(old), git.Lines(nw), hunks, sel, toOld)
+}
+
+func linesEditsFrom(a, b []string, hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
 	var es []git.LineEdit
 	for _, h := range hunks {
 		o0, o1 := min(h.OldStart, len(a)), min(h.OldEnd, len(a))
@@ -92,11 +95,12 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if !ok {
 		return "", 0
 	}
-	base := d.Raw[1]
+	a, b := git.Lines(d.Raw[0]), git.Lines(d.Raw[1])
+	base := b
 	if toOld {
-		base = d.Raw[0]
+		base = a
 	}
-	patch = git.LinesPatch(d.Change.Path, base, LinesEdits(d.Raw[0], d.Raw[1], d.DiffModel.Hunks(), sel, toOld))
+	patch = git.LinesPatchFrom(d.Change.Path, base, linesEditsFrom(a, b, d.DiffModel.Hunks(), sel, toOld))
 	if patch == "" {
 		om.a.Ws.Toast = i18n.T("选中的行里没有改动")
 	}
@@ -124,7 +128,7 @@ func (om OpsMod) StageLines(d *docs.Doc) {
 		return
 	}
 	if patch, n := om.linesPatch(d, true); patch != "" {
-		om.applyLines(d, i18n.T("暂存选中的行"), patch, linesNote(d, n), "apply", "--cached")
+		om.applyLines(d, i18n.T("暂存选中的行"), patch, linesNote(d, n), "apply", "--cached", "--whitespace=nowarn")
 	}
 }
 
@@ -134,7 +138,7 @@ func (om OpsMod) UnstageLines(d *docs.Doc) {
 		return
 	}
 	if patch, n := om.linesPatch(d, false); patch != "" {
-		om.applyLines(d, i18n.T("取消暂存选中的行"), patch, linesNote(d, n), "apply", "--cached")
+		om.applyLines(d, i18n.T("取消暂存选中的行"), patch, linesNote(d, n), "apply", "--cached", "--whitespace=nowarn")
 	}
 }
 
@@ -150,6 +154,6 @@ func (om OpsMod) DiscardLines(d *docs.Doc) {
 	note := linesNote(d, n)
 	om.a.AskDanger(i18n.Tn("丢弃 %s 里选中的 %d 行？", d.Change.Path, n),
 		i18n.T("工作区里这几行会恢复成暂存区的样子，不能撤销。"), i18n.T("丢弃"), func() {
-			om.applyLines(d, i18n.T("丢弃选中的行"), patch, note, "apply")
+			om.applyLines(d, i18n.T("丢弃选中的行"), patch, note, "apply", "--whitespace=nowarn")
 		})
 }

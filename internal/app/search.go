@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -41,26 +40,46 @@ type SearchState struct {
 	Rows    []SearchRow   // 结果列表的行：文件，展开时跟着它的每一处（排除了的不算）
 	Sel     int           // 选中的行，-1 为无
 
-	resQ      search.Query      // Res 是按它搜出来的：替换按它核对（框里可能已经改了、还没搜）
-	matcher   *search.Matcher   // resQ 编译好的，替换和预览里展开 $1 用
-	dismissed map[matchKey]bool // 排除了的几处：不显示、不替换；新搜一次就清掉
-	ver       int               // Res 或排除的变了就递增（问"全部替换？"时记下，点了再核对）
-	histPos   int               // ↑ ↓ 翻最近搜索翻到第几条（从 1 起），0 是没在翻
-	draft     search.Query      // 开始翻之前框里的字和开关，翻回最近那条之后再 ↓ 回到它
-	draftGl   bool              // 开始翻之前包含 / 排除展没展开
-	collapsed map[fileKey]bool
-	gen       core.Latest // 每次开始搜一次，旧的结果作废
-	typing    debounce    // 改了查询之后停手 SearchDebounce 再搜
-	cancel    context.CancelFunc
-
-	lastReplace *replaceUndo     // 上次替换直接写了盘的文件，"撤销上次替换"用（replaceundo.go）；换了搜索词也留着
-	replaceRun  *replaceRun      // 在后台写盘的替换（replace.go）；没有为 nil
-	follow      map[fileKey]bool // 结果里变了、等着重搜的文件（searchfollow.go）
-	followTimer *time.Timer
-	following   bool // 在后台重搜，回来之前不再起定时器
+	resQ          search.Query      // Res 是按它搜出来的：替换按它核对（框里可能已经改了、还没搜）
+	matcher       *search.Matcher   // resQ 编译好的，替换和预览里展开 $1 用
+	dismissed     map[matchKey]bool // 排除了的几处：不显示、不替换；新搜一次就清掉
+	ver           int               // Res 或排除的变了就递增（问"全部替换？"时记下，点了再核对）
+	hist          searchHist        // ↑ ↓ 翻最近搜索的状态
+	aux           searchAux         // 收起的文件、停手计时、搜完开编辑器、缓存的统计
+	gen           core.Latest       // 每次开始搜一次，旧的结果作废
+	cancel        context.CancelFunc
+	lastReplace   *replaceUndo       // 上次替换直接写了盘的文件，"撤销上次替换"用（replaceundo.go）；换了搜索词也留着
+	replaceRun    *replaceRun        // 在后台写盘的替换（replace.go）；没有为 nil
+	replaceCancel context.CancelFunc // 中断后台替换（退出 / 换工作区时由 stopWrites 调）
+	follow        map[fileKey]bool   // 结果里变了、等着重搜的文件（searchfollow.go）
+	followTimer   *time.Timer
+	following     bool // 在后台重搜，回来之前不再起定时器
 
 	EditorLines int // 搜索编辑器每处前后几行上下文（顶栏的菜单，默认 2；只在这个窗口里，不存设置）
-	toEditor    int // 第几次搜索（gen）搜完就开成搜索编辑器（⌥⏎），0 是不开
+}
+
+// searchHist 是搜索框里 ↑ ↓ 翻最近搜索的游标和暂存草稿。
+type searchHist struct {
+	pos     int          // 翻到第几条（从 1 起），0 是没在翻
+	draft   search.Query // 开始翻之前框里的字和开关，翻回最近那条之后再 ↓ 回到它
+	draftGl bool         // 开始翻之前包含 / 排除展没展开
+}
+
+// searchCounts 是 rebuild 顺手算好的结果统计，避免 SearchSummary 每帧全扫两次 Res.Matches。
+type searchCounts struct {
+	ver       int
+	n         int // len(Res.Matches) 校验：测试直接改 Res.Matches 时退回现算
+	matches   int
+	files     int
+	dismissed int
+}
+
+// searchAux 是搜索页的辅助视图和计时状态。
+type searchAux struct {
+	collapsed map[fileKey]bool
+	typing    debounce // 改了查询之后停手 SearchDebounce 再搜
+	toEditor  int      // 第几次搜索（gen）搜完就开成搜索编辑器（⌥⏎），0 是不开
+	counts    searchCounts
 }
 
 // SearchScope 是只在一个仓库（Dir 空）或它的一个目录里搜（文件树右键"在此搜索"）。只在这个窗口里，不存进 state.json。
@@ -115,11 +134,11 @@ func (sm SearchMod) ShowSearch() {
 func (sm SearchMod) SearchChanged() {
 	s := &sm.a.Ws.Search
 	if s.Query.Text == "" {
-		s.typing.stop()
+		s.aux.typing.stop()
 		sm.SearchNow()
 		return
 	}
-	s.typing.kick(sm.a.W.Update, SearchDebounce, sm.SearchNow)
+	s.aux.typing.kick(sm.a.W.Update, SearchDebounce, sm.SearchNow)
 }
 
 // SearchNow 立刻搜（回车、停止敲字之后），取消还没搜完的上一次；"再读"加上去的上限回到 search.MaxMatches。
@@ -170,20 +189,20 @@ func (sm SearchMod) Research() {
 func (sm SearchMod) search(limit int, more bool) {
 	s := &sm.a.Ws.Search
 	s.Query.Limit = limit
-	s.typing.stop()
+	s.aux.typing.stop()
 	s.stop()
 	s.stopFollow()
 	gen := s.gen.Next()
 	if s.Query.Text == "" {
 		s.Running, s.Done, s.Res, s.Rows, s.Sel = false, false, search.Result{}, nil, -1
 		s.ver++
+		s.aux.counts = searchCounts{ver: s.ver}
 		return
 	}
 	q, roots := s.Query, sm.searchRoots()
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.Running = cancel, true
 	up, ws := sm.a.W.Update, wsScope(sm.a)
-	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		res := search.Search(ctx, roots, q)
 		up(func() {
@@ -198,16 +217,11 @@ func (sm SearchMod) search(limit int, more bool) {
 				sm.a.Ws.Search.show(res, q)
 				sm.win().ListDo(ListSearch, ScrollStart, 0)
 			}
-			if sm.a.Ws.Search.toEditor == gen {
-				sm.a.Ws.Search.toEditor = 0
+			if sm.a.Ws.Search.aux.toEditor == gen {
+				sm.a.Ws.Search.aux.toEditor = 0
 				sm.OpenSearchEditor()
 			}
 		})
-		// 搜一次要读上万个文件，读完的内容都成了垃圾；应用闲下来就没有分配去触发 GC，要等 Go 每 2 分钟一次的
-		// 强制 GC 才收，这期间几十 MB 一直算在 footprint 里（量"全开"时多出约 50 MB）。搜完了就收一次、还给系统。
-		if ctx.Err() == nil {
-			debug.FreeOSMemory()
-		}
 	})
 }
 
@@ -218,10 +232,19 @@ func (s *SearchState) Searches() int { return s.gen.Count() }
 // init 是新工作区里搜索的初值：没选中行，搜索编辑器每处前后 2 行。
 func (s *SearchState) init() { s.Sel, s.EditorLines = -1, 2 }
 
-// close 停掉在跑的搜索和停手计时（工作区关了）。
+// close 停掉在跑的搜索、跟随定时器、停手计时和后台替换（工作区关了）。
 func (s *SearchState) close() {
 	s.stop()
-	s.typing.stop()
+	s.stopFollow()
+	s.aux.typing.stop()
+	s.cancelReplace()
+}
+
+func (s *SearchState) cancelReplace() {
+	if s.replaceCancel != nil {
+		s.replaceCancel()
+		s.replaceCancel = nil
+	}
 }
 
 // selRef 是结果列表选中行的绑定（ListSel）。
@@ -299,7 +322,7 @@ func (s *SearchState) show(res search.Result, q search.Query) {
 	if res.Err == nil {
 		s.matcher, _ = search.Compile(q)
 	}
-	s.collapsed, s.dismissed = nil, nil
+	s.aux.collapsed, s.dismissed = nil, nil
 	s.rebuild()
 }
 
@@ -311,24 +334,49 @@ func (s *SearchState) showMore(res search.Result, q search.Query) {
 	s.rebuild()
 }
 
-// rebuild 按结果、收起的文件和排除的几处重算列表的行：全排除了的文件不显示。
+// rebuild 按结果、收起的文件和排除的几处重算列表的行和统计缓存：全排除了的文件不显示。
 func (s *SearchState) rebuild() {
 	s.ver++
 	s.Rows = s.Rows[:0]
 	ms := s.Res.Matches
+	hasDismissed := len(s.dismissed) > 0
+	hasCollapsed := len(s.aux.collapsed) > 0
+	if !hasDismissed && !hasCollapsed && len(ms) > 0 {
+		s.Rows = slices.Grow(s.Rows, len(ms))
+	}
+	matches, files, dismissed := 0, 0, 0
+	var keep []int
 	for i := 0; i < len(ms); {
 		j := i + 1
 		for j < len(ms) && ms[j].Root == ms[i].Root && ms[j].Path == ms[i].Path {
 			j++
 		}
-		var keep []int
+		if !hasDismissed {
+			count := j - i
+			matches += count
+			files++
+			open := !hasCollapsed || !s.aux.collapsed[fileKey{ms[i].Root, ms[i].Path}]
+			s.Rows = append(s.Rows, SearchRow{File: true, Match: i, Count: count, Open: open})
+			if open {
+				for k := i; k < j; k++ {
+					s.Rows = append(s.Rows, SearchRow{Match: k})
+				}
+			}
+			i = j
+			continue
+		}
+		keep = keep[:0]
 		for k := i; k < j; k++ {
 			if !s.dismissed[keyOf(ms[k])] {
 				keep = append(keep, k)
+			} else {
+				dismissed++
 			}
 		}
 		if len(keep) > 0 {
-			open := !s.collapsed[fileKey{ms[i].Root, ms[i].Path}]
+			matches += len(keep)
+			files++
+			open := !hasCollapsed || !s.aux.collapsed[fileKey{ms[i].Root, ms[i].Path}]
 			s.Rows = append(s.Rows, SearchRow{File: true, Match: keep[0], Count: len(keep), Open: open})
 			if open {
 				for _, k := range keep {
@@ -338,6 +386,7 @@ func (s *SearchState) rebuild() {
 		}
 		i = j
 	}
+	s.aux.counts = searchCounts{ver: s.ver, n: len(ms), matches: matches, files: files, dismissed: dismissed}
 	if s.Sel >= len(s.Rows) {
 		s.Sel = len(s.Rows) - 1
 	}
@@ -345,6 +394,9 @@ func (s *SearchState) rebuild() {
 
 // Count 是没排除的结果有几处、几个文件。
 func (s *SearchState) Count() (matches, files int) {
+	if s.aux.counts.ver == s.ver && s.aux.counts.n == len(s.Res.Matches) {
+		return s.aux.counts.matches, s.aux.counts.files
+	}
 	ms := s.Res.Matches
 	for i := 0; i < len(ms); {
 		_, j := s.fileRange(i)
@@ -406,6 +458,9 @@ func (s *SearchState) dismiss(lo, hi int) {
 
 // Dismissed 是排除了几处。
 func (s *SearchState) Dismissed() int {
+	if s.aux.counts.ver == s.ver && s.aux.counts.n == len(s.Res.Matches) {
+		return s.aux.counts.dismissed
+	}
 	n := 0
 	for _, m := range s.Res.Matches {
 		if s.dismissed[keyOf(m)] {
@@ -423,10 +478,10 @@ func (sm SearchMod) ToggleSearchFile(row int) {
 	}
 	m := s.Res.Matches[s.Rows[row].Match]
 	k := fileKey{m.Root, m.Path}
-	if s.collapsed == nil {
-		s.collapsed = map[fileKey]bool{}
+	if s.aux.collapsed == nil {
+		s.aux.collapsed = map[fileKey]bool{}
 	}
-	s.collapsed[k] = !s.collapsed[k]
+	s.aux.collapsed[k] = !s.aux.collapsed[k]
 	s.rebuild()
 	for i, r := range s.Rows {
 		if r.File && s.Res.Matches[r.Match].Root == m.Root && s.Res.Matches[r.Match].Path == m.Path {
@@ -551,14 +606,14 @@ func (sm SearchMod) useQuery(q search.Query) {
 
 // SearchSubmitted 是搜索框里的回车：立刻搜，记进最近搜索。
 func (sm SearchMod) SearchSubmitted() {
-	sm.a.Ws.Search.histPos = 0
+	sm.a.Ws.Search.hist.pos = 0
 	sm.noteSearch(sm.a.Ws.Search.Query)
 	sm.SearchNow()
 }
 
 // SearchEdited 是用户在搜索框里改了字：不再是翻最近搜索。
 func (sm SearchMod) SearchEdited() {
-	sm.a.Ws.Search.histPos = 0
+	sm.a.Ws.Search.hist.pos = 0
 	sm.SearchChanged()
 }
 
@@ -567,22 +622,22 @@ func (sm SearchMod) SearchEdited() {
 func (sm SearchMod) StepSearch(dir int) bool {
 	s := &sm.a.Ws.Search
 	hist := sm.a.W.Shared.SearchHistory
-	if s.histPos == 0 {
+	if s.hist.pos == 0 {
 		if dir < 0 || len(hist) == 0 {
 			return false
 		}
-		s.draft, s.draftGl = s.Query, s.Globs
+		s.hist.draft, s.hist.draftGl = s.Query, s.Globs
 	}
-	next := s.histPos + dir
-	if next == 1 && dir > 0 && hist[0] == EntryOf(s.draft) && len(hist) > 1 {
+	next := s.hist.pos + dir
+	if next == 1 && dir > 0 && hist[0] == EntryOf(s.hist.draft) && len(hist) > 1 {
 		next = 2 // 框里就是最近那条：↑ 直接到上一条
 	}
 	if next > len(hist) {
 		return true
 	}
-	s.histPos = next
+	s.hist.pos = next
 	if next == 0 {
-		s.Query, s.Globs = s.draft, s.draftGl
+		s.Query, s.Globs = s.hist.draft, s.hist.draftGl
 	} else {
 		sm.useQuery(queryOf(hist[next-1]))
 	}
@@ -596,7 +651,7 @@ func (sm SearchMod) UseSearch(i int) {
 		return
 	}
 	sm.useQuery(queryOf(sm.a.W.Shared.SearchHistory[i]))
-	sm.a.Ws.Search.histPos = 0
+	sm.a.Ws.Search.hist.pos = 0
 	sm.win().RequestFocus(FocusSearch)
 	sm.noteSearch(sm.a.Ws.Search.Query)
 	sm.SearchNow()

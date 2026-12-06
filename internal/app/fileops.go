@@ -257,20 +257,30 @@ func checkName(name string, slash bool) error {
 // 建的目录记进 Extra，空的时候 git ls-files 列不出来也能在树里看到。
 func (tr TreeMod) create(r *Repo, rel string, dir bool) error {
 	abs := filepath.Join(r.Root, filepath.FromSlash(rel))
+	real, _, err := files.ConfinedPath(r.Root, abs)
+	if err != nil {
+		if errors.Is(err, files.ErrDotGit) {
+			return errors.New(i18n.T("不能用 .git 这个名字"))
+		}
+		return err
+	}
 	if _, err := os.Lstat(abs); err == nil {
 		return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(rel))
 	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+	if _, err := os.Lstat(real); err == nil {
+		return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(rel))
+	}
+	if err := os.MkdirAll(filepath.Dir(real), 0o755); err != nil {
 		return err
 	}
 	what := i18n.T("新建文件 ")
 	if dir {
 		what = i18n.T("新建文件夹 ")
-		if err := os.Mkdir(abs, 0o755); err != nil {
+		if err := os.Mkdir(real, 0o755); err != nil {
 			return friendly(err)
 		}
 	} else {
-		f, err := os.OpenFile(abs, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		f, err := os.OpenFile(real, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 		if err != nil {
 			return friendly(err)
 		}
@@ -290,18 +300,58 @@ func (tr TreeMod) create(r *Repo, rel string, dir bool) error {
 }
 
 // rename 改名（只改最后一段）：目标已经有了就不改（macOS 的 rename 会覆盖），只改大小写的除外；
-// 打开着的标签跟着换路径，没保存的改动留着。
+// 源父目录与目标路径均经 files.ConfinedPath 限制在仓库根内（仍允许重命名仓库内的叶子符号链接）；打开着的标签跟着换路径，没保存的改动留着。
 func (tr TreeMod) rename(r *Repo, from, to string) error {
+	if files.HasDotGit(from) || files.HasDotGit(to) {
+		return errors.New(i18n.T("不能用 .git 这个名字"))
+	}
 	oldAbs := filepath.Join(r.Root, filepath.FromSlash(from))
 	newAbs := filepath.Join(r.Root, filepath.FromSlash(to))
-	oldFi, err := os.Lstat(oldAbs)
+	parentReal, _, err := files.ConfinedPath(r.Root, filepath.Dir(oldAbs))
+	if err != nil {
+		if errors.Is(err, files.ErrDotGit) {
+			return errors.New(i18n.T("不能用 .git 这个名字"))
+		}
+		return err
+	}
+	oldBase := filepath.Base(oldAbs)
+	if oldBase == "." || oldBase == ".." || oldBase == string(filepath.Separator) || files.HasDotGit(oldBase) {
+		return files.ErrOutsideRoot
+	}
+	oldReal := filepath.Join(parentReal, oldBase)
+	oldFi, err := os.Lstat(oldReal)
 	if err != nil {
 		return friendly(err)
 	}
-	if fi, err := os.Lstat(newAbs); err == nil && !os.SameFile(oldFi, fi) {
-		return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(to))
+	newParentReal, _, err := files.ConfinedPath(r.Root, filepath.Dir(newAbs))
+	if err != nil {
+		if errors.Is(err, files.ErrDotGit) {
+			return errors.New(i18n.T("不能用 .git 这个名字"))
+		}
+		return err
 	}
-	if err := os.Rename(oldAbs, newAbs); err != nil {
+	newBase := filepath.Base(newAbs)
+	if newBase == "." || newBase == ".." || newBase == string(filepath.Separator) || files.HasDotGit(newBase) {
+		return files.ErrOutsideRoot
+	}
+	newCand := filepath.Join(newParentReal, newBase)
+	var newReal string
+	if fi, serr := os.Lstat(newCand); serr == nil {
+		if !os.SameFile(oldFi, fi) {
+			return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(to))
+		}
+		// 仅大小写改名（包括仓库内的叶子符号链接）：直接落在已校验的 newParentReal 内，不展开叶子链接
+		newReal = newCand
+	} else {
+		newReal, _, err = files.ConfinedPath(r.Root, newAbs)
+		if err != nil {
+			if errors.Is(err, files.ErrDotGit) {
+				return errors.New(i18n.T("不能用 .git 这个名字"))
+			}
+			return err
+		}
+	}
+	if err := os.Rename(oldReal, newReal); err != nil {
 		return friendly(err)
 	}
 	tr.hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
@@ -353,7 +403,12 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 	if n := tr.dirtyUnder(r, p); n > 0 {
 		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，它们会留着。", n)
 	}
-	tr.a.Ask(i18n.Tf("把%s“%s”移到废纸篓？", what, path.Base(p)), msg, i18n.T("移到废纸篓"), func() { tr.trash(r, p) })
+	tr.a.Ask(i18n.Tf("把%s“%s”移到废纸篓？", what, path.Base(p)), msg, i18n.T("移到废纸篓"), func() {
+		if r.Gone() {
+			return
+		}
+		tr.trash(r, p)
+	})
 }
 
 func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
@@ -378,12 +433,33 @@ type trashItem struct {
 // 没改过的标签跟着关掉，最后每个碰过的仓库重读一次文件列表和状态。
 func (tr TreeMod) trashAll(items []trashItem) {
 	trash := tr.a.W.Host.Trash
-	// 写操作：换了工作区、关了窗口也照样记日志、报错，所以不挂会取消的 scope
+	ws := wsScope(tr.a)
+	// 写操作：换了工作区、关了窗口也照样记日志、报错，所以不挂会取消的 scope；但只在同一工作区仍活着时改标签和文件树状态
 	core.Go(keepScope(tr.a), func(context.Context) (int, error) {
 		n := 0
 		for ; n < len(items); n++ {
 			it := items[n]
-			if err := trash(filepath.Join(it.repo.Root, filepath.FromSlash(it.path))); err != nil {
+			if files.HasDotGit(it.path) {
+				return n, errors.New(i18n.T("不能用 .git 这个名字"))
+			}
+			abs := filepath.Join(it.repo.Root, filepath.FromSlash(it.path))
+			parentReal, parentRel, err := files.ConfinedPath(it.repo.Root, filepath.Dir(abs))
+			if err != nil {
+				if errors.Is(err, files.ErrDotGit) {
+					return n, errors.New(i18n.T("不能用 .git 这个名字"))
+				}
+				return n, err
+			}
+			base := filepath.Base(abs)
+			if base == "." || base == ".." || base == string(filepath.Separator) || files.HasDotGit(base) {
+				return n, files.ErrOutsideRoot
+			}
+			target := filepath.Join(parentReal, base)
+			// 仓库根仅因 darwin 系统根符号链接（/var、/tmp）不同于 realRoot 时，仍保留根前缀并沿已展开的 parentRel 拼目标
+			if realRoot, rerr := filepath.EvalSymlinks(it.repo.Root); rerr == nil && normalizeDarwinRoot(filepath.Clean(it.repo.Root)) == filepath.Clean(realRoot) {
+				target = filepath.Join(it.repo.Root, filepath.FromSlash(parentRel), base)
+			}
+			if err := trash(target); err != nil {
 				return n, err
 			}
 		}
@@ -393,9 +469,11 @@ func (tr TreeMod) trashAll(items []trashItem) {
 		for _, it := range items[:n] {
 			r, p := it.repo, it.path
 			tr.a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
-			for _, d := range slices.Clone(tr.edTabs().AllDocs()) {
-				if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
-					tr.edTabs().RemoveDoc(d)
+			if ws.Alive() {
+				for _, d := range slices.Clone(tr.edTabs().AllDocs()) {
+					if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
+						tr.edTabs().RemoveDoc(d)
+					}
 				}
 			}
 			FilesOf(r).Removed(p)
@@ -408,9 +486,14 @@ func (tr TreeMod) trashAll(items []trashItem) {
 			tr.a.Log(it.repo, i18n.Tf("移到废纸篓 %s", it.path), err.Error(), true)
 			tr.a.Fail(i18n.T("没能移到废纸篓"), err)
 		}
+		if !ws.Alive() {
+			return
+		}
 		for _, r := range repos {
-			tr.LoadFiles(r)
-			tr.repos().RefreshRepo(r, WhyFileOp)
+			if !r.Gone() {
+				tr.LoadFiles(r)
+				tr.repos().RefreshRepo(r, WhyFileOp)
+			}
 		}
 	})
 }

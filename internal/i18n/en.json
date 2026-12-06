@@ -2347,7 +2347,6 @@
   "需要你": "Needs you",
   "一次只能重命名一项": "Rename one item at a time",
   "只能查看一个文件的历史": "History works on one file at a time",
-  "右键菜单": "Context menu",
   "在 Git 栏显示工作树": "Show worktrees in the Git panel",
   "在 Git 栏显示贮藏": "Show stashes in the Git panel",
   "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）": "The worktree group, the “Needs you” bar at the top and the worktree count on repo headers; when off none of these appear and worktree folders are no longer watched (off by default)",
@@ -2396,9 +2395,6 @@
   "有改动的文件": "Changed files",
   "还有 %d 个…": "%d more…",
   "领先 %d": "%d ahead",
-  "打字筛选语言": "Type to filter languages",
-  "没有匹配的项": "No matching items",
-  "筛选：%s": "Filter: %s",
   "在 Diff 里就地编辑": "Edit in Place in Diff",
   "就地编辑 · %s": "Editing in place · %s",
   "就地编辑 · 没保存": "Editing in place · unsaved",
@@ -2662,5 +2658,9 @@
   "替换 %d 个文件": "Replace in %d files",
   "替换 %d 个文件|1": "Replace in %d file",
   "正在替换 %d 个文件…": "Replacing in %d files…",
-  "正在替换 %d 个文件…|1": "Replacing in %d file…"
+  "正在替换 %d 个文件…|1": "Replacing in %d file…",
+  "不允许访问 .git 目录": "access to the .git directory is not allowed",
+  "符号链接层级过多": "too many symbolic link levels",
+  "路径超出仓库根目录": "path is outside the repository root",
+  "注意：包含会执行外部命令的设置（%s），请确认文件来源可信。": "Warning: includes settings that execute external commands (%s). Make sure you trust the source file."
 }

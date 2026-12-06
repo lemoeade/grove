@@ -6,13 +6,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -58,6 +61,12 @@ func trimHist(h []byte, limit int) []byte {
 	return h[cut+i+1:]
 }
 
+// validHistName 报告回滚文件名是不是单个安全的文件名（不含路径分隔符、不是 . 或 ..），防目录穿越。
+func validHistName(name string) bool {
+	return name != "" && name != "." && name != ".." &&
+		filepath.Base(name) == name && !strings.ContainsAny(name, `/\`)
+}
+
 // saveTermHist 把每个在应用进程里、启动过的格的回滚写进 termhist（关窗口 / 换工作区前，同步），再清掉用不着的文件。
 func (tm TermMod) saveTermHist() {
 	dir := tm.termHistDir()
@@ -80,11 +89,11 @@ func (tm TermMod) saveTermHist() {
 					return
 				}
 				name := fmt.Sprintf("%d-%d.vt", time.Now().UnixMilli(), p.ID)
-				if err := os.WriteFile(filepath.Join(dir, name), h, 0o600); err != nil {
+				if err := files.WriteAtomicNoSync(filepath.Join(dir, name), h, 0o600); err != nil {
 					log.Printf("终端回滚：%v", err)
 					continue
 				}
-				if p.hist != "" {
+				if p.hist != "" && p.hist != name && validHistName(p.hist) {
 					os.Remove(filepath.Join(dir, p.hist))
 				}
 				p.hist = name
@@ -103,17 +112,26 @@ func (tm TermMod) takeHist(p *TermPane) []byte {
 	name := p.hist
 	p.hist = ""
 	dir := tm.termHistDir()
-	if name == "" || dir == "" {
+	if !validHistName(name) || dir == "" {
 		return nil
 	}
 	path := filepath.Join(dir, name)
 	defer os.Remove(path)
-	fi, err := os.Stat(path)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > int64(tm.a.W.Proc.TermHistCap)+4096 {
+	if lfi, err := os.Lstat(path); err != nil || !lfi.Mode().IsRegular() {
 		return nil
 	}
-	h, err := os.ReadFile(path)
-	if err != nil || len(h) == 0 {
+	f, fi, err := files.OpenRegular(path)
+	if err != nil {
+		return nil
+	}
+	limit := int64(tm.a.W.Proc.TermHistCap) + 4096
+	if fi.Size() > limit {
+		_ = f.Close()
+		return nil
+	}
+	h, err := io.ReadAll(io.LimitReader(f, limit+1))
+	_ = f.Close()
+	if err != nil || len(h) == 0 || int64(len(h)) > limit {
 		return nil
 	}
 	var b bytes.Buffer
@@ -127,7 +145,7 @@ func (tm TermMod) takeHist(p *TermPane) []byte {
 
 // dropHist 删掉这一格还没读回去的回滚（关格、关标签、移除仓库）。
 func (tm TermMod) dropHist(name string) {
-	if dir := tm.termHistDir(); name != "" && dir != "" {
+	if dir := tm.termHistDir(); validHistName(name) && dir != "" {
 		os.Remove(filepath.Join(dir, name))
 	}
 }

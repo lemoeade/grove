@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -194,29 +196,57 @@ func IgnoreLine(rel string, dir bool) string {
 	return s
 }
 
-// appendIgnore 把 lines 加到 root/.gitignore 末尾（原来最后一行没换行先补一个）。
+// maxGitignoreBytes 是 appendIgnore 读取已有 .gitignore 的上限（4 MiB），防止畸形大文件或设备耗尽内存。
+const maxGitignoreBytes = 4 << 20
+
+// appendIgnore 把 lines 加到 root/.gitignore 末尾（原来最后一行没换行先补一个）：
+// 拒绝符号链接 / FIFO / 目录等非普通文件，经 files.ConfinedPath 限制在仓库根内，再原子写回。
 func appendIgnore(root string, lines []string) error {
 	p := filepath.Join(root, ".gitignore")
-	old, err := os.ReadFile(p)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if fi, err := os.Lstat(p); err == nil {
+		if !fi.Mode().IsRegular() {
+			return files.ErrNotRegular
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return friendly(err)
 	}
-	var b []byte
-	if len(old) > 0 && old[len(old)-1] != '\n' {
-		b = append(b, '\n')
+	real, _, err := files.ConfinedPath(root, p)
+	if err != nil {
+		return err
+	}
+	var old []byte
+	f, _, err := files.OpenRegular(real)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			return friendly(err)
+		}
+	} else {
+		old, err = io.ReadAll(io.LimitReader(f, maxGitignoreBytes+1))
+		_ = f.Close()
+		if err != nil {
+			return friendly(err)
+		}
+		if len(old) > maxGitignoreBytes {
+			return fmt.Errorf(".gitignore exceeds %d bytes", maxGitignoreBytes)
+		}
+	}
+	next := make([]byte, 0, len(old)+len(lines)*32+1)
+	next = append(next, old...)
+	if len(next) > 0 && next[len(next)-1] != '\n' {
+		next = append(next, '\n')
 	}
 	for _, l := range lines {
-		b = append(append(b, l...), '\n')
+		next = append(append(next, l...), '\n')
 	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
-	if err != nil {
+	// 写盘前再查一次 Lstat，防检查与写入之间被替换成符号链接或非普通文件
+	if fi, err := os.Lstat(p); err == nil {
+		if !fi.Mode().IsRegular() {
+			return files.ErrNotRegular
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
 		return friendly(err)
 	}
-	_, err = f.Write(b)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
+	if err := files.WriteAtomic(real, next, 0o644); err != nil {
 		return friendly(err)
 	}
 	return nil

@@ -76,23 +76,18 @@ func (sf *settingsForm) lspGroup(label string) (string, bool) {
 	return "", false
 }
 
-// lspSettingRowsAppActs 是 lspSettingRows（连同它传下去的函数）用到的 App 方法。
-type lspSettingRowsAppActs interface {
-	RepoFor(root string) *app.Repo
-	ShowToast(msg string)
-}
-
 // lspSettingRows 是"语言服务器"页的几项：每个内置服务器一项，每个自定义服务器一项，"添加语言服务器"，空闲时长。
-func (sf *settingsForm) lspSettingRows(win *app.Window, actApp lspSettingRowsAppActs, actLSP app.LSPMod, s *workspace.Settings, done func()) []settingRow {
-	sf.lsp.flushCmds(actLSP.LSPSetCommand)
+// 整页每帧只调一次 LSPServers，把快照传给各行，避免每行再扫描 O(S²)。
+func (sf *settingsForm) lspSettingRows(win *app.Window, actApp repoForToastActs, actLSP app.LSPMod, s *workspace.Settings, done func()) []settingRow {
+	servers := actLSP.LSPServers()
 	var rows, customs []settingRow
-	for _, in := range actLSP.LSPServers() {
-		name := in.Name
-		if in.Custom {
-			customs = append(customs, settingRow{lspPage, name, strings.Join(in.Exts, " "), func(c *wui.Context, l, d string) { sf.lspServerField(win, actApp, actLSP, c, name, l, "") }})
+	for _, in := range servers {
+		info := in
+		if info.Custom {
+			customs = append(customs, settingRow{lspPage, info.Name, strings.Join(info.Exts, " "), func(c *wui.Context, l, d string) { sf.lspServerField(win, actApp, actLSP, c, info, l, "") }})
 			continue
 		}
-		rows = append(rows, settingRow{lspPage, name, lspDescs[name], func(c *wui.Context, l, d string) { sf.lspServerField(win, actApp, actLSP, c, name, l, d) }})
+		rows = append(rows, settingRow{lspPage, info.Name, lspDescs[info.Name], func(c *wui.Context, l, d string) { sf.lspServerField(win, actApp, actLSP, c, info, l, d) }})
 	}
 	sf.lsp.firstCustom = lspAddLabel
 	if len(customs) > 0 {
@@ -161,16 +156,10 @@ const lspIndent = 16 + 8
 // lspWake 是这一页已经约好了过一会儿重画（有服务器正在启动时，设置窗口收不到主窗口的重画）。
 var lspWake atomic.Bool
 
-// lspServerFieldAppActs 是 lspServerField（连同它传下去的函数）用到的 App 方法。
-type lspServerFieldAppActs interface {
-	RepoFor(root string) *app.Repo
-	ShowToast(msg string)
-}
-
 // lspServerField 画一个服务器（内置的或自定义的）那一项：一行头（箭头、名字、语言 / 扩展名、短状态、开关），展开时下面是详情。
 // desc 是内置的说明（已过 i18n），自定义的为空。
-func (sf *settingsForm) lspServerField(win *app.Window, actApp lspServerFieldAppActs, actLSP app.LSPMod, c *wui.Context, name, label, desc string) {
-	in := lspServerInfo(actLSP.LSPServers, name)
+func (sf *settingsForm) lspServerField(win *app.Window, actApp repoForToastActs, actLSP app.LSPMod, c *wui.Context, in app.LSPServerInfo, label, desc string) {
+	name := in.Name
 	if in.State == lsp.Starting && lspWake.CompareAndSwap(false, true) {
 		inv := c.Services().Invalidate // Services 不带着这一帧的东西，哪个 goroutine 都能调
 		time.AfterFunc(500*time.Millisecond, func() {
@@ -319,22 +308,9 @@ func lspServerInfo(lspServers func() []app.LSPServerInfo, name string) app.LSPSe
 	return app.LSPServerInfo{}
 }
 
-// lspStatusRowLSPActs 是 lspStatusRow 要语言服务器模块做的事（app.LSPMod 满足它）。
-type lspStatusRowLSPActs interface {
-	LSPMemory(redraw func()) map[string]app.LSPMem
-	LSPRestart(names ...string)
-	LSPStop(names ...string)
-}
-
-// lspStatusRowAppActs 是 lspStatusRow 要应用做的事（*app.App 满足它）。
-type lspStatusRowAppActs interface {
-	RepoFor(root string) *app.Repo
-	ShowToast(msg string)
-}
-
 // lspStatusRow 是展开后的状态：找不到时的安装命令，状态行（错误、一起来就退出的那行 stderr）和停止 / 重启，
 // 下面是被别的服务器接手的扩展名、每个进程一行。
-func lspStatusRow(proc *app.Process, actLSP lspStatusRowLSPActs, actApp lspStatusRowAppActs, c *wui.Context, in app.LSPServerInfo) {
+func lspStatusRow(proc *app.Process, actLSP app.LSPMod, actApp repoForToastActs, c *wui.Context, in app.LSPServerInfo) {
 	t := c.Theme()
 	name := in.Name
 	wui.Column(c.Key("status")).Gap(4).Children(func() {

@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"path/filepath"
-
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -20,21 +18,8 @@ func subTip(r *app.Repo, p string) string {
 	return i18n.Tf("子模块 · 记录的是 %s · %s\n双击添加为工作区里的仓库", git.Short(s.Head), s.StateText())
 }
 
-// submoduleMenuOpsActs 是 submoduleMenu 要Git 操作模块做的事（app.OpsMod 满足它）。
-type submoduleMenuOpsActs interface {
-	AddSubmoduleRepo(r *app.Repo, p string)
-	InitSubmodule(r *app.Repo, p string)
-	SubmoduleWindow(r *app.Repo, p string)
-	UpdateSubmodule(r *app.Repo, p string)
-}
-
-// submoduleMenuAppActs 是 submoduleMenu 要应用做的事（*app.App 满足它）。
-type submoduleMenuAppActs interface {
-	ShowToast(msg string)
-}
-
 // submoduleMenu 是文件树里子模块那一行的右键菜单。
-func submoduleMenu(proc *app.Process, host *app.Host, actOps submoduleMenuOpsActs, actApp submoduleMenuAppActs, m menu, r *app.Repo, p string) {
+func submoduleMenu(proc *app.Process, host *app.Host, actOps app.OpsMod, actApp toastActs, m menu, r *app.Repo, p string) {
 	s, _ := r.Submodule(p)
 	inited := s.Inited()
 	if m.Item(i18n.T("添加为仓库…")).Disabled(!inited).Chosen() {
@@ -53,7 +38,9 @@ func submoduleMenu(proc *app.Process, host *app.Host, actOps submoduleMenuOpsAct
 	}
 	m.Separator()
 	if m.Item(i18n.T("在 Finder 中显示")).Chosen() {
-		host.InFinder(filepath.Join(r.Root, filepath.FromSlash(p)))
+		if dir, ok := actOps.SubmoduleDir(r, p); ok {
+			host.InFinder(dir)
+		}
 	}
 	if m.Item(i18n.T("复制 URL")).Disabled(s.URL == "").Chosen() {
 		proc.CopyText(s.URL)

@@ -2,9 +2,9 @@ package ged
 
 import wui "github.com/egoist/mygo/ui"
 
-// 右键菜单：菜单本身由调用方画（Style.Menu 接右键的按下、拖、松开），视图只记按在哪（Spot），
+// 右键菜单：菜单本身由调用方通过 mygo 原生 ContextMenu（PopoverMenus）呈现，视图只记按在哪（Spot），
 // 再给几个菜单项要用的动作（Run 编辑菜单的命令、SpotLine 按在的那一行的字、FileLine 跳到文件的哪一行）。
-// 键盘开菜单（⇧F10 / 菜单键）时调用方先调 ContextMenu().KeySpot，按光标 / 当前那处改动定 Spot。
+// 右键按下或按 ⇧F10 / 菜单键时视图记下 Spot（右键按在选区外时同步挪动选区/光标），然后不吞事件，交由 mygo 打开 ContextMenu。
 
 // Spot 是右键按在哪。
 type Spot struct {
@@ -15,11 +15,10 @@ type Spot struct {
 	Fold int // 按在折叠条上时是第几行（rows 的下标，给 ExpandMore），不然 -1
 }
 
-// ContextMenu 是视图这边的右键菜单：上一次按在哪、右键还按着没有。菜单本身由调用方画。
+// ContextMenu 是视图这边的右键菜单状态：记录上一次右键（或 ⇧F10 / 菜单键）对着哪。
 type ContextMenu struct {
 	d    *Diff
-	spot Spot // 上一次右键按在哪
-	held bool // 右键按着（按着拖、松开也给 Style.Menu）
+	spot Spot // 上一次右键（或 KeySpot）记下的位置
 }
 
 // ContextMenu 是视图的右键菜单（按在哪、键盘开菜单时对着哪）。
@@ -28,29 +27,29 @@ func (d *Diff) ContextMenu() *ContextMenu { return &d.menu }
 // Spot 是上一次右键（或 KeySpot）记下的位置。
 func (cm *ContextMenu) Spot() Spot { return cm.spot }
 
-// input 把右键的按下、按着拖、松开交给 Style.Menu；按下时先记好按在哪、把选择挪过去。
+// input 在右键按下（或 ⇧F10 / 菜单键）时记下位置并更新选区/光标，然后返回 took=false、handled=true
+// 让外层输入回调直接返回 false，使 mygo 继续派发给元素上挂的 ContextMenu。
+// 按在右侧滚动条 / 小地图区域上的右键不打开菜单（吞掉事件）。
 func (cm *ContextMenu) input(ev wui.InputEvent, g geom, s *Style) (took, handled bool) {
-	if s.Menu == nil {
-		return false, false
-	}
 	switch ev.Kind {
 	case wui.InputPointerDown:
-		if !(ev.Button == 1 || ev.Button == 0 && ev.Mods&wui.Ctrl != 0) || ev.X >= g.w-g.right {
+		if !(ev.Button == 1 || ev.Button == 0 && ev.Mods&wui.Ctrl != 0) {
 			return false, false
+		}
+		if ev.X >= g.w-g.right {
+			return true, true
 		}
 		cm.at(ev, g, s)
-		cm.held = true
-		s.Menu(ev)
-		return true, true
-	case wui.InputPointerMove, wui.InputPointerUp:
-		if !cm.held {
-			return false, false
+		if s.Changed != nil {
+			s.Changed()
 		}
-		if ev.Kind == wui.InputPointerUp {
-			cm.held = false
+		return false, true
+	case wui.InputKeyDown:
+		if ev.Key == wui.KeyContextMenu && ev.Mods == 0 || ev.Key == wui.KeyF10 && ev.Mods == wui.Shift {
+			sp, _, _ := cm.KeySpot()
+			cm.SetSpot(sp)
+			return false, true
 		}
-		s.Menu(ev)
-		return true, true
 	}
 	return false, false
 }
@@ -62,10 +61,7 @@ func (cm *ContextMenu) at(ev wui.InputEvent, g geom, s *Style) {
 	d.focus = true
 	d.goalX = -1
 	d.hist.cut()
-	side := 0
-	if ev.X >= g.paneX[1] {
-		side = 1
-	}
+	side := g.paneAt(ev.X)
 	i := d.vp.rowAt(ev.Y, g)
 	if d.unified && i >= 0 {
 		side = rowSide(d.row(i))
@@ -90,7 +86,7 @@ func (cm *ContextMenu) at(ev wui.InputEvent, g geom, s *Style) {
 			return
 		}
 	}
-	d.sel = selection{side: side, a: p, b: p}
+	d.sel, d.extra = selection{side: side, a: p, b: p}, nil
 }
 
 // newLineFrom 是 rows[i] 往下第一行新的一边的行号（rows[i] 自己有就是它）；到底了是最后一行。
@@ -121,7 +117,8 @@ func (cm *ContextMenu) KeySpot() (sp Spot, x, y float32) {
 	}
 	i := -1
 	if line >= 0 {
-		i = d.rowOfLine(side, line)
+		// KeySpot 必须只读：用 O(log N) diffRow 定位，不展开折叠段
+		i = d.diffRow(side, line)
 	}
 	if i < 0 {
 		i = d.nav.curRow()
@@ -159,11 +156,11 @@ func (cm *ContextMenu) SpotLine() (string, bool) {
 
 // Run 执行编辑菜单的命令（"copy" "cut" "paste" "selectAll" "undo" "redo"），和菜单栏的一样；没接返回 false。
 func (d *Diff) Run(cmd string) bool {
-	if d.style == nil || d.w <= 0 {
+	if !d.hasStyle() || d.w <= 0 {
 		return false
 	}
 	d.focus = true
-	return d.input(wui.InputEvent{Kind: wui.InputCommand, Text: cmd}, d.style)
+	return d.input(wui.InputEvent{Kind: wui.InputCommand, Text: cmd}, &d.style)
 }
 
 // CanEdit 是这一帧能就地编辑（给了 Style.Buf）。

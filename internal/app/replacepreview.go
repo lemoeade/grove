@@ -2,10 +2,11 @@ package app
 
 import (
 	"errors"
-	"os"
+	"io"
 	"path/filepath"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/textenc"
@@ -62,8 +63,23 @@ func (sm SearchMod) PreviewStale(d *docs.Doc) bool {
 	return !s.CanReplace() || d.Replace.Ver != s.ver || d.Replace.Text != s.Replace
 }
 
-// PreviewCount 是替换预览 d 那个文件里现在没排除的有几处。
-func (sm SearchMod) PreviewCount(d *docs.Doc) int { return len(sm.a.Ws.Search.fileKept(d.Root, d.Rel)) }
+// PreviewCount 是替换预览 d 那个文件里现在没排除的有几处（原地计数，不分配切片）。
+func (sm SearchMod) PreviewCount(d *docs.Doc) int {
+	s := &sm.a.Ws.Search
+	for i, m := range s.Res.Matches {
+		if m.Root == d.Root && m.Path == d.Rel {
+			lo, hi := s.fileRange(i)
+			n := 0
+			for k := lo; k < hi; k++ {
+				if !s.dismissed[keyOf(s.Res.Matches[k])] {
+					n++
+				}
+			}
+			return n
+		}
+	}
+	return 0
+}
 
 // ReplaceFromPreview 是替换预览顶栏的“替换这个文件（N 处）”：和结果右键一样换掉这个文件里没排除的全部（不问），关掉预览。
 // 预览旧了不换。
@@ -103,14 +119,27 @@ func (sm SearchMod) textNow(root, rel string) ([]byte, error) {
 	if d := sm.openDocAt(root, rel); d != nil && (d.Modified() || !d.NeedsOverwrite()) {
 		return []byte(d.Buf.String()), nil
 	}
-	// 主线程上读：和 replaceIn 一样先看大小，搜索之后长过了搜索上限的不读（替换也不会动它）
+	// 主线程上读：和 replaceIn 一样先限域并用 OpenRegular 避开 FIFO，搜索之后长过了搜索上限的不读（替换也不会动它）
 	abs := filepath.Join(root, filepath.FromSlash(rel))
-	if fi, err := os.Stat(abs); err == nil && fi.Size() > sm.a.Ws.Search.resQ.MaxSize() {
-		return nil, errors.New(i18n.T("文件比搜索时大了，超过上限，不替换"))
-	}
-	raw, err := os.ReadFile(abs)
+	real, _, err := files.ConfinedPath(root, abs)
 	if err != nil {
 		return nil, errors.New(i18n.Tf("读取失败：%s", err.Error()))
+	}
+	fp, fi, err := files.OpenRegular(real)
+	if err != nil {
+		return nil, errors.New(i18n.Tf("读取失败：%s", err.Error()))
+	}
+	defer fp.Close()
+	maxSize := sm.a.Ws.Search.resQ.MaxSize()
+	if fi.Size() > maxSize {
+		return nil, errors.New(i18n.T("文件比搜索时大了，超过上限，不替换"))
+	}
+	raw, err := io.ReadAll(io.LimitReader(fp, maxSize+1))
+	if err != nil {
+		return nil, errors.New(i18n.Tf("读取失败：%s", err.Error()))
+	}
+	if int64(len(raw)) > maxSize {
+		return nil, errors.New(i18n.T("文件比搜索时大了，超过上限，不替换"))
 	}
 	text, enc, _ := textenc.Decode(raw)
 	if enc == textenc.Binary {

@@ -48,9 +48,15 @@ func Load() bool {
 			}
 		}
 		for _, dir := range dirs {
-			files, _ := filepath.Glob(filepath.Join(dir, "*.ttf"))
-			for _, f := range files {
-				data, err := os.ReadFile(f)
+			ents, err := os.ReadDir(dir)
+			if err != nil {
+				continue
+			}
+			for _, e := range ents {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".ttf") {
+					continue
+				}
+				data, err := os.ReadFile(filepath.Join(dir, e.Name()))
 				if err != nil {
 					continue
 				}

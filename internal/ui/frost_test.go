@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -68,4 +69,24 @@ func TestFrostContrast(t *testing.T) {
 			}
 		}
 	}
+}
+
+// contrast 是两个颜色的对比度（WCAG 算法，1–21），不看透明度。
+func contrast(a, b wui.Color) float64 {
+	la, lb := luminance(a), luminance(b)
+	if la < lb {
+		la, lb = lb, la
+	}
+	return (la + 0.05) / (lb + 0.05)
+}
+
+func luminance(c wui.Color) float64 {
+	ch := func(v uint8) float64 {
+		f := float64(v) / 255
+		if f <= 0.03928 {
+			return f / 12.92
+		}
+		return math.Pow((f+0.055)/1.055, 2.4)
+	}
+	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
 }

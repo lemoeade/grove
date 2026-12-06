@@ -16,14 +16,9 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// wsMenuAppActs 是 wsMenu（连同它传下去的函数）用到的 App 方法。
-type wsMenuAppActs interface {
-	Exec(id string)
-}
-
 // wsMenu 是标题栏工作区按钮的菜单。
 // 换工作区的在上面：打开文件夹 / 工作区文件、最近的工作区（直接列出来，点了换过去）、清除最近工作区。
-func wsMenu(win *app.Window, wsp *app.Workspace, actApp wsMenuAppActs, actOps app.OpsMod, actRepos app.ReposMod, actSpace app.SpaceMod, m menu) {
+func wsMenu(win *app.Window, wsp *app.Workspace, actApp execActs, actOps app.OpsMod, actRepos app.ReposMod, actSpace app.SpaceMod, m menu) {
 	if shortcut(m.Item(i18n.T("打开文件夹…")), "file.openFolder").Chosen() {
 		actSpace.ChooseFolder()
 	}
@@ -66,13 +61,8 @@ func wsMenu(win *app.Window, wsp *app.Workspace, actApp wsMenuAppActs, actOps ap
 	}
 }
 
-// gitMenuAppActs 是 gitMenu（连同它传下去的函数）用到的 App 方法。
-type gitMenuAppActs interface {
-	OpenNewBranch(r *app.Repo, from string)
-}
-
 // gitMenu 是标题栏"更多 git 操作"菜单，和菜单栏的 Git 菜单一样。
-func gitMenu(wsp *app.Workspace, actApp gitMenuAppActs, actGit app.GitMod, actOps app.OpsMod, actPalette app.PaletteMod, m menu, r *app.Repo) {
+func gitMenu(wsp *app.Workspace, actGit app.GitMod, actOps app.OpsMod, actPalette app.PaletteMod, m menu, r *app.Repo) {
 	if r.Running() != nil || len(r.Ops.Queue) > 0 {
 		queueMenu(wsp.NetView(), actOps, m, r)
 		m.Separator()
@@ -121,21 +111,16 @@ func gitMenu(wsp *app.Workspace, actApp gitMenuAppActs, actGit app.GitMod, actOp
 	}
 	m.Separator()
 	if m.Item(i18n.T("新建分支…")).Chosen() {
-		actApp.OpenNewBranch(r, "")
+		actOps.OpenNewBranch(r, "")
 	}
 	if m.Item(i18n.T("运行 git 命令…")).Chosen() {
 		actPalette.OpenPalette(">git ")
 	}
 }
 
-// branchMenuAppActs 是 branchMenu（连同它传下去的函数）用到的 App 方法。
-type branchMenuAppActs interface {
-	OpenNewBranch(r *app.Repo, from string)
-}
-
 // branchMenu 是分支按钮的菜单：本地分支（最多 30 个）、远程分支子菜单（最多 60 个）、标签子菜单（最多 60 个）、
 // 合并 / 变基到、新建分支、改名 / 发布当前分支、删除分支 / 远程分支。
-func branchMenu(actApp branchMenuAppActs, actHist app.HistMod, actOps app.OpsMod, m menu, r *app.Repo) {
+func branchMenu(actHist app.HistMod, actOps app.OpsMod, m menu, r *app.Repo) {
 	local, remote := 0, 0
 	for _, b := range r.Branches {
 		if b.Remote {
@@ -198,7 +183,7 @@ func branchMenu(actApp branchMenuAppActs, actHist app.HistMod, actOps app.OpsMod
 	}).Disabled(why != "")
 	m.Separator()
 	if m.Item(i18n.T("新建分支…")).Chosen() {
-		actApp.OpenNewBranch(r, "")
+		actOps.OpenNewBranch(r, "")
 	}
 	cur, onBranch := app.CurrentBranch(r)
 	if whyItem(m, i18n.T("重命名当前分支…"), app.RenameBranchWhy(r)).Chosen() {
@@ -300,21 +285,9 @@ func refItems(m menu, r *app.Repo, why func(*app.Repo, git.Branch) string, pick 
 	}
 }
 
-// tagItemsOpsActs 是 tagItems 要Git 操作模块做的事（app.OpsMod 满足它）。
-type tagItemsOpsActs interface {
-	OpenDeleteTag(r *app.Repo, t git.Tag)
-	OpenNewTag(r *app.Repo, from string)
-	PushTag(r *app.Repo, name string)
-}
-
-// tagItemsHistActs 是 tagItems 要历史模块做的事（app.HistMod 满足它）。
-type tagItemsHistActs interface {
-	ShowTagHistory(r *app.Repo, t git.Tag)
-}
-
 // tagItems 是分支菜单"标签"子菜单的内容：新的在前（最多 60 个），"v0.9.0 · 3 天前"，选一个右栏看它往前的历史；
 // 底下新建标签、推送标签、删除标签。
-func tagItems(actOps tagItemsOpsActs, actHist tagItemsHistActs, m menu, r *app.Repo) {
+func tagItems(actOps app.OpsMod, actHist app.HistMod, m menu, r *app.Repo) {
 	for i, t := range r.Tags {
 		if i == 60 {
 			more := strconv.Itoa(len(r.Tags) - 60)
@@ -370,22 +343,9 @@ func tagList(m menu, r *app.Repo, pick func(t git.Tag)) {
 	}
 }
 
-// remoteItemsOpsActs 是 remoteItems 要Git 操作模块做的事（app.OpsMod 满足它）。
-type remoteItemsOpsActs interface {
-	DeleteRemote(r *app.Repo, name string)
-	FetchRemote(r *app.Repo, name string)
-	OpenAddRemote(r *app.Repo)
-	OpenRenameRemote(r *app.Repo, name string)
-}
-
-// remoteItemsAppActs 是 remoteItems 要应用做的事（*app.App 满足它）。
-type remoteItemsAppActs interface {
-	ShowToast(msg string)
-}
-
 // remoteItems 是仓库菜单"远程"子菜单的内容：每个远程一段，"origin  地址"（复制地址）、"抓取 origin"，
 // 推送地址不一样时再一行灰的"推送：地址"，再是改名 / 删除；最底下"添加远程…"。
-func remoteItems(proc *app.Process, actOps remoteItemsOpsActs, actApp remoteItemsAppActs, m menu, r *app.Repo) {
+func remoteItems(proc *app.Process, actOps app.OpsMod, actApp toastActs, m menu, r *app.Repo) {
 	for i, rm := range r.Extra.Remotes {
 		if i > 0 {
 			m.Separator()
@@ -416,15 +376,8 @@ func remoteItems(proc *app.Process, actOps remoteItemsOpsActs, actApp remoteItem
 	}
 }
 
-// repoMenuAppActs 是 repoMenu（连同它传下去的函数）用到的 App 方法。
-type repoMenuAppActs interface {
-	AfterFrame(fn func())
-	OpenNewBranch(r *app.Repo, from string)
-	ShowToast(msg string)
-}
-
 // repoMenu 是仓库行的右键菜单（文件树、Git 栏、历史）。tree 是文件树里的：多了展开 / 收起那组和粘贴。
-func repoMenu(win *app.Window, wsp *app.Workspace, actApp repoMenuAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWt app.WtMod, m menu, r *app.Repo, tree bool) {
+func repoMenu(win *app.Window, wsp *app.Workspace, actApp treeMenuAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWt app.WtMod, m menu, r *app.Repo, tree bool) {
 	// 顶层只放常用的（14 项以内），不常用的收进"更多"。
 	if m.Item(i18n.T("在此打开终端")).Chosen() {
 		actTerm.NewTerminal(r, r.Root)
@@ -440,7 +393,7 @@ func repoMenu(win *app.Window, wsp *app.Workspace, actApp repoMenuAppActs, actGi
 	}
 	if !r.Plain {
 		m.Separator()
-		m.Submenu(i18n.T("分支"), func(m menu) { branchMenu(actApp, actHist, actOps, m, r) })
+		m.Submenu(i18n.T("分支"), func(m menu) { branchMenu(actHist, actOps, m, r) })
 	}
 	if r.Extra.Head != "" {
 		lastCommitItems(actGit.SetAmend, actGit.ShowCommit, actOps.UndoCommit, m, r)
@@ -476,14 +429,8 @@ func repoMenu(win *app.Window, wsp *app.Workspace, actApp repoMenuAppActs, actGi
 	}
 }
 
-// repoMoreItemsAppActs 是 repoMoreItems（连同它传下去的函数）用到的 App 方法。
-type repoMoreItemsAppActs interface {
-	AfterFrame(fn func())
-	ShowToast(msg string)
-}
-
 // repoMoreItems 是仓库菜单的"更多"子菜单：刷新、重启终端、展开 / 收起、上移下移、远程、子模块、被忽略的文件、主仓库、网页。
-func repoMoreItems(win *app.Window, wsp *app.Workspace, actApp repoMoreItemsAppActs, actGit app.GitMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, actTree app.TreeMod, actWt app.WtMod, m menu, r *app.Repo, tree bool) {
+func repoMoreItems(win *app.Window, wsp *app.Workspace, actApp afterToastActs, actGit app.GitMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, actTree app.TreeMod, actWt app.WtMod, m menu, r *app.Repo, tree bool) {
 	refresh := i18n.T("刷新 Git 状态")
 	if r.Plain {
 		refresh = i18n.T("刷新")
@@ -538,16 +485,10 @@ func newItems(startNew func(r *app.Repo, dir string, folder bool), m menu, r *ap
 	}
 }
 
-// fileMenuAppActs 是 fileMenu（连同它传下去的函数）用到的 App 方法。
-type fileMenuAppActs interface {
-	Fail(title string, err error)
-	ShowToast(msg string)
-}
-
 // fileMenu 是文件树里文件和目录的右键菜单。顶层只放常用的（14 项以内），不常用的收进"更多"。
 // 分组：打开查看（目录是展开 / 收起、终端、搜索、新建）| 暂存（有改动才有）| 访达和路径 |
 // 复制粘贴 | 重命名、废纸篓 | 更多。指向目录的链接能展开，别的和文件一样。链接里面的行见 linkedMenu。
-func fileMenu(win *app.Window, wsp *app.Workspace, actApp fileMenuAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, m menu, r *app.Repo, row files.Row) {
+func fileMenu(win *app.Window, wsp *app.Workspace, actApp failToastActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, m menu, r *app.Repo, row files.Row) {
 	if row.Sub != 0 {
 		submoduleMenu(win.Proc, win.Hooks(), actOps, actApp, m, r, row.Path)
 		return
@@ -627,14 +568,9 @@ func fileMenu(win *app.Window, wsp *app.Workspace, actApp fileMenuAppActs, actEd
 	m.Submenu(i18n.T("更多"), func(m menu) { fileMoreItems(win, actApp, actGit, actHist, actTerm, actTree, m, tr, full) })
 }
 
-// fileMoreItemsAppActs 是 fileMoreItems（连同它传下去的函数）用到的 App 方法。
-type fileMoreItemsAppActs interface {
-	Fail(title string, err error)
-}
-
 // fileMoreItems 是文件和目录菜单的"更多"子菜单：目录的收起和历史，文件的本地历史、运行、比较 |
 // .gitignore | 快速查看、默认应用、网页。
-func fileMoreItems(win *app.Window, actApp fileMoreItemsAppActs, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, actTree app.TreeMod, m menu, tr app.TreeRow, full string) {
+func fileMoreItems(win *app.Window, actApp failActs, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, actTree app.TreeMod, m menu, tr app.TreeRow, full string) {
 	r, row := tr.Repo, tr.Row
 	isLink := tr.DirLink()
 	if row.Dir {
@@ -681,20 +617,9 @@ func fileMoreItems(win *app.Window, actApp fileMoreItemsAppActs, actGit app.GitM
 	}
 }
 
-// linkedMenuEdActs 是 linkedMenu 要编辑器模块做的事（app.EdMod 满足它）。
-type linkedMenuEdActs interface {
-	OpenFile(r *app.Repo, rel string, pin bool) *docs.Doc
-	OpenFileSide(r *app.Repo, rel string) *docs.Doc
-}
-
-// linkedMenuTreeActs 是 linkedMenu 要文件树模块做的事（app.TreeMod 满足它）。
-type linkedMenuTreeActs interface {
-	ToggleDir(r *app.Repo, p string)
-}
-
 // linkedMenu 是指向目录的链接里面的行的右键菜单：只能展开 / 打开、在访达中显示、复制路径
 // （它们在链接指向的地方：不新建、不重命名、不删，也没有 git 状态）。
-func linkedMenu(proc *app.Process, host *app.Host, actEd linkedMenuEdActs, actTree linkedMenuTreeActs, m menu, r *app.Repo, row files.Row) {
+func linkedMenu(proc *app.Process, host *app.Host, actEd app.EdMod, actTree app.TreeMod, m menu, r *app.Repo, row files.Row) {
 	full := filepath.Join(r.Root, filepath.FromSlash(row.Path))
 	if row.Dir {
 		label := i18n.T("展开")
@@ -721,15 +646,8 @@ func linkedMenu(proc *app.Process, host *app.Host, actEd linkedMenuEdActs, actTr
 	}
 }
 
-// clipItemsActs 是 clipItems 要文件树模块做的事（app.TreeMod 满足它）。
-type clipItemsActs interface {
-	CopyRows(rows []app.TreeRow)
-	DuplicateRows(rows []app.TreeRow)
-	PasteInto(r *app.Repo, dir string)
-}
-
 // clipItems 是复制 / 粘贴 / 创建副本：复制、创建副本对 rows，粘贴到 at 那行（PasteDir），⌘C 记下的没有时灰着。
-func clipItems(tree *app.TreeState, act clipItemsActs, m menu, at app.TreeRow, rows []app.TreeRow) {
+func clipItems(tree *app.TreeState, act app.TreeMod, m menu, at app.TreeRow, rows []app.TreeRow) {
 	copyLabel, dupLabel := i18n.T("复制"), i18n.T("创建副本")
 	if len(rows) > 1 {
 		copyLabel, dupLabel = i18n.Tn("复制 %d 项", len(rows)), i18n.Tn("创建 %d 个副本", len(rows))
@@ -753,18 +671,9 @@ func noDiffWhy(clean bool) string {
 	return ""
 }
 
-// compareItemsActs 是 compareItems 要文件树模块做的事（app.TreeMod 满足它）。
-type compareItemsActs interface {
-	CanCompareWithSel(r *app.Repo, rel string) bool
-	CompareClipboard(r *app.Repo, rel string) *docs.Doc
-	CompareSelName() string
-	CompareWithSel(r *app.Repo, rel string) *docs.Doc
-	SelectForCompare(r *app.Repo, rel string)
-}
-
 // compareItems 是文件行右键里比较的三项：选择以进行比较、与已选的比较（选过别的文件才有）、与剪贴板比较
 // （建菜单时不读剪贴板：读系统剪贴板要回主线程，空着的点了再说）。
-func compareItems(act compareItemsActs, m menu, r *app.Repo, rel string) {
+func compareItems(act app.TreeMod, m menu, r *app.Repo, rel string) {
 	if m.Item(i18n.T("选择以进行比较")).Chosen() {
 		act.SelectForCompare(r, rel)
 	}
@@ -827,17 +736,8 @@ func chosenMenu(win *app.Window, wsp *app.Workspace, actTree app.TreeMod, m menu
 	}
 }
 
-// chosenChangeMenuActs 是 chosenChangeMenu 要Git 面板模块做的事（app.GitMod 满足它）。
-type chosenChangeMenuActs interface {
-	DiscardChanges(rows []app.ChangeRow)
-	OpenDiffs(rows []app.ChangeRow)
-	RevealChanges(rows []app.ChangeRow)
-	StageChanges(rows []app.ChangeRow)
-	UnstageChanges(rows []app.ChangeRow)
-}
-
 // chosenChangeMenu 是 Git 栏里选了好几项变更、右键其中一项时的菜单：作用于选中的全部（可以跨仓库）；冲突不暂存、不丢弃。
-func chosenChangeMenu(proc *app.Process, act chosenChangeMenuActs, m menu, rows []app.ChangeRow) {
+func chosenChangeMenu(proc *app.Process, act app.GitMod, m menu, rows []app.ChangeRow) {
 	n := len(rows)
 	ns, nu := app.CountChanges(rows, app.CanStage), app.CountChanges(rows, app.CanUnstage)
 	if m.Item(i18n.Tn("查看 %d 个文件的 diff", n)).Shortcut(0, wui.KeyEnter).Chosen() {
@@ -865,17 +765,9 @@ func chosenChangeMenu(proc *app.Process, act chosenChangeMenuActs, m menu, rows 
 	}
 }
 
-// stageItemsActs 是 stageItems 要Git 操作模块做的事（app.OpsMod 满足它）。
-type stageItemsActs interface {
-	Discard(r *app.Repo, ch git.Change)
-	MarkResolvedPath(r *app.Repo, rel string)
-	Stage(r *app.Repo, paths ...string)
-	Unstage(r *app.Repo, paths ...string)
-}
-
 // stageItems 是一项变更的暂存那几项：Git 栏的变更行和文件树的文件行共用（一样的命令、一样的确认）。
 // tree 是文件树里的：没跟踪的文件只有暂存，删掉它用"移到废纸篓"。
-func stageItems(act stageItemsActs, m menu, r *app.Repo, ch git.Change, tree bool) {
+func stageItems(act app.OpsMod, m menu, r *app.Repo, ch git.Change, tree bool) {
 	switch ch.Kind {
 	case git.Staged:
 		if m.Item(i18n.T("取消暂存")).Chosen() {
@@ -902,13 +794,8 @@ func stageItems(act stageItemsActs, m menu, r *app.Repo, ch git.Change, tree boo
 	}
 }
 
-// changeMenuAppActs 是 changeMenu（连同它传下去的函数）用到的 App 方法。
-type changeMenuAppActs interface {
-	Fail(title string, err error)
-}
-
 // changeMenu 是 Git 栏变更行、右栏提交文件行的右键菜单。
-func changeMenu(win *app.Window, actApp changeMenuAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, m menu, r *app.Repo, ch git.Change) {
+func changeMenu(win *app.Window, actApp failActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, m menu, r *app.Repo, ch git.Change) {
 	full := filepath.Join(r.Root, filepath.FromSlash(ch.Path))
 	if ch.Kind == git.InCommit {
 		if m.Item(i18n.T("查看此版本")).Disabled(ch.Code == 'D').Chosen() {
@@ -966,14 +853,8 @@ func changeMenu(win *app.Window, actApp changeMenuAppActs, actEd app.EdMod, actG
 	}
 }
 
-// commitMenuAppActs 是 commitMenu（连同它传下去的函数）用到的 App 方法。
-type commitMenuAppActs interface {
-	OpenNewBranch(r *app.Repo, from string)
-	UseRepo(r *app.Repo)
-}
-
 // commitMenu 是右栏提交行的右键菜单。
-func commitMenu(win *app.Window, actApp commitMenuAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, m menu, r *app.Repo, cm git.Commit) {
+func commitMenu(win *app.Window, actApp commitMetaAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, m menu, r *app.Repo, cm git.Commit) {
 	// 菜单里的操作都落在这个提交的仓库上，并把当前仓库切到它（"所有仓库"视图里它不一定是当前的）
 	chosen := func(it menuItem) bool {
 		if !it.Chosen() {
@@ -1000,7 +881,7 @@ func commitMenu(win *app.Window, actApp commitMenuAppActs, actGit app.GitMod, ac
 	}
 	m.Separator()
 	if chosen(m.Item(i18n.T("从这里新建分支…"))) {
-		actApp.OpenNewBranch(r, cm.Short)
+		actOps.OpenNewBranch(r, cm.Short)
 	}
 	if chosen(m.Item(i18n.T("在这里打标签…"))) {
 		actOps.OpenNewTag(r, cm.Short)
@@ -1047,16 +928,8 @@ func commitMenu(win *app.Window, actApp commitMenuAppActs, actGit app.GitMod, ac
 	}
 }
 
-// stashMenuActs 是 stashMenu 要Git 面板模块做的事（app.GitMod 满足它）。
-type stashMenuActs interface {
-	StashApply(r *app.Repo, s git.Stash)
-	StashDrop(r *app.Repo, s git.Stash)
-	StashPopRef(r *app.Repo, s git.Stash)
-	ToggleStash(r *app.Repo, s git.Stash)
-}
-
 // stashMenu 是 Git 栏里一条贮藏的右键菜单。
-func stashMenu(proc *app.Process, act stashMenuActs, m menu, r *app.Repo, s git.Stash) {
+func stashMenu(proc *app.Process, act app.GitMod, m menu, r *app.Repo, s git.Stash) {
 	look := i18n.T("查看改动")
 	if app.PanelOf(r).StashOpen[s.Hash] {
 		look = i18n.T("收起")
@@ -1081,14 +954,8 @@ func stashMenu(proc *app.Process, act stashMenuActs, m menu, r *app.Repo, s git.
 	}
 }
 
-// tabMenuAppActs 是 tabMenu（连同它传下去的函数）用到的 App 方法。
-type tabMenuAppActs interface {
-	AfterFrame(fn func())
-	RevealDoc(d *docs.Doc)
-}
-
 // tabMenu 是标签的右键菜单。
-func tabMenu(win *app.Window, actApp tabMenuAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, m menu, d *docs.Doc) {
+func tabMenu(win *app.Window, actApp tabRevealAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, m menu, d *docs.Doc) {
 	g := actEd.GroupOf(d)
 	if g == nil {
 		return // 菜单开着时标签关了（⌘W）：什么也不加，PopMenu.Refresh 见空菜单就关
@@ -1159,23 +1026,9 @@ func localHistItem(localHist func() *lhist.Store, showLocalHistory func(abs stri
 	}
 }
 
-// lspWriteItemsLSPActs 是 lspWriteItems 要语言服务器模块做的事（app.LSPMod 满足它）。
-type lspWriteItemsLSPActs interface {
-	CodeAction(d *docs.Doc)
-	CodeActionWhy(d *docs.Doc) string
-	HasLSP(d *docs.Doc) bool
-	RenameSymbol(d *docs.Doc)
-	RenameSymbolWhy(d *docs.Doc) string
-}
-
-// lspWriteItemsEdActs 是 lspWriteItems 要编辑器模块做的事（app.EdMod 满足它）。
-type lspWriteItemsEdActs interface {
-	CurrentDoc() *docs.Doc
-}
-
 // lspWriteItems 是编辑器右键菜单里语言服务器的写操作，跟在查找引用后面：重命名符号（F2）、代码操作（⌘.）。
 // 这种文件开着语言服务器时才列（都关着时菜单和以前一样）；还没就绪、服务器不支持、文件只读时灰着写原因。
-func lspWriteItems(actLSP lspWriteItemsLSPActs, actEd lspWriteItemsEdActs, m menu, d *docs.Doc) {
+func lspWriteItems(actLSP app.LSPMod, actEd app.EdMod, m menu, d *docs.Doc) {
 	if !actLSP.HasLSP(d) {
 		return
 	}
@@ -1210,19 +1063,10 @@ func formatItem(currentDoc func() *docs.Doc, format func(d *docs.Doc), m menu, d
 	}
 }
 
-// splitItemsActs 是 splitItems 要编辑器模块做的事（app.EdMod 满足它）。
-type splitItemsActs interface {
-	CanMirror(d *docs.Doc) bool
-	CanSplit(d *docs.Doc, s app.Side) bool
-	CurrentDoc() *docs.Doc
-	OpenMirror(d *docs.Doc) *docs.Doc
-	SplitDoc(d *docs.Doc, s app.Side)
-}
-
 // splitItems 是标签和编辑器右键菜单里的"拆分"子菜单：把 d 搬进它那组某一边新分出的一组，键盘跟过去。
 // 放不下的方向灰；那组只有它一个（哪边都分不了）整项灰。⌘\ / ⌥⌘\（改过的键照改后的）只在 d 是键盘所在组的当前标签时标出来，
 // 不然按了分的是别的标签。文件标签后面跟一项“在另一组里再开一份”（镜像，⇧⌘\）。
-func splitItems(act splitItemsActs, m menu, d *docs.Doc) {
+func splitItems(act app.EdMod, m menu, d *docs.Doc) {
 	cur := act.CurrentDoc() == d
 	m.Submenu(i18n.T("拆分"), func(m menu) {
 		item := func(label string, s app.Side, id string) {
@@ -1250,19 +1094,7 @@ func splitItems(act splitItemsActs, m menu, d *docs.Doc) {
 	}
 }
 
-// pathItemsGitActs 是 pathItems 要Git 面板模块做的事（app.GitMod 满足它）。
-type pathItemsGitActs interface {
-	OpenWeb(u string)
-	WebLines(d *docs.Doc) (u string, ok bool)
-	WebOf(r *app.Repo) git.Web
-}
-
-// pathItemsEdActs 是 pathItems 要编辑器模块做的事（app.EdMod 满足它）。
-type pathItemsEdActs interface {
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
-func pathItems(proc *app.Process, host *app.Host, actGit pathItemsGitActs, actEd pathItemsEdActs, m menu, d *docs.Doc) {
+func pathItems(proc *app.Process, host *app.Host, actGit app.GitMod, actEd app.EdMod, m menu, d *docs.Doc) {
 	if d.Abs == "" {
 		return
 	}

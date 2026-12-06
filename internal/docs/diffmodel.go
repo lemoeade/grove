@@ -82,7 +82,7 @@ func (m *DiffModel) own() []text.DiffHunk {
 	if m.key == k && m.hunks != nil {
 		return m.hunks
 	}
-	hs := linediff.Hunks(linediff.AlignTrim(text.Lines(m.Old), text.Lines(m.New), m.Trim))
+	hs := linediff.DiffHunks(text.Lines(m.Old), text.Lines(m.New), m.Trim)
 	m.hunks = make([]text.DiffHunk, len(hs))
 	for i, h := range hs {
 		m.hunks[i] = text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}

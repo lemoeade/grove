@@ -1,11 +1,14 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lemoeade/grove/internal/i18n"
@@ -117,7 +120,7 @@ func ReadProgress(ctx context.Context, root, gitDir string, op Ongoing) Progress
 		p.Left = seqLeft(read("sequencer/todo"), p.Head)
 	}
 	if p.Subject == "" && p.Head != "" {
-		if out, err := RunCtx(ctx, root, "log", "-1", "--format=%s", p.Head, "--"); err == nil {
+		if out, err := RunCtx(ctx, root, "log", "-1", "--format=%s", "--end-of-options", p.Head, "--"); err == nil {
 			p.Subject = strings.TrimSpace(string(out))
 		}
 	}
@@ -126,7 +129,7 @@ func ReadProgress(ctx context.Context, root, gitDir string, op Ongoing) Progress
 
 // refName 是提交 hash 的本地分支名（git name-rev，可能带 ~n），解不出就短哈希。
 func refName(ctx context.Context, root, hash string) string {
-	out, err := RunCtx(ctx, root, "name-rev", "--name-only", "--no-undefined", "--refs=refs/heads/*", hash)
+	out, err := RunCtx(ctx, root, "name-rev", "--name-only", "--no-undefined", "--refs=refs/heads/*", "--end-of-options", hash)
 	if name := strings.TrimSpace(string(out)); err == nil && name != "" {
 		return name
 	}
@@ -194,42 +197,357 @@ func (x Extra) HeadPushed() bool { return x.Head != "" && x.Pushed(x.Head) }
 // HEAD 总是准的：rev-list 第一个列的就是它。
 func (x Extra) Pushed(hash string) bool { return x.HasRemote && !x.Unpushed[hash] }
 
-// ReadExtra 读仓库的 Extra（rev-parse、for-each-ref、rev-list、stash list、remote -v、submodule status，都只读）。
-func ReadExtra(ctx context.Context, root string) (Extra, error) {
-	var x Extra
-	out, err := RunCtx(ctx, root, "rev-parse", "--absolute-git-dir", "--git-common-dir")
+// ReadHead 读 HEAD 的完整哈希和它是否为根提交（没有父提交）；空仓库返回 ("", false)。
+func ReadHead(ctx context.Context, root string) (head string, rootCommit bool) {
+	out, err := RunCtx(ctx, root, "rev-list", "-n", "1", "--parents", "HEAD", "--")
 	if err != nil {
-		return x, err
+		return "", false
 	}
-	if dirs := strings.Split(strings.TrimSpace(string(out)), "\n"); len(dirs) == 2 {
-		x.GitDir, x.CommonDir = filepath.Clean(dirs[0]), dirs[1]
-		if !filepath.IsAbs(x.CommonDir) {
-			x.CommonDir = filepath.Join(root, x.CommonDir)
+	b := bytes.TrimSpace(out)
+	if len(b) == 0 {
+		return "", false
+	}
+	h, rest, hasSpace := cutByte(b, ' ')
+	return string(h), !hasSpace || len(bytes.TrimSpace(rest)) == 0
+}
+
+// ReadExtra 读仓库的 Extra（for-each-ref、rev-list、stash list、remote -v、submodule status，都只读）。
+// 普通仓库通过 fastGitDirs 零子进程拿到 git 目录；需要 rev-parse 回退（如链接工作树）时与其余只读查询并发执行。
+func ReadExtra(ctx context.Context, root string) (Extra, error) {
+	var (
+		x           Extra
+		wg          sync.WaitGroup
+		gitDir      string
+		commonDir   string
+		dirsErr     error
+		ongoing     Ongoing
+		progress    Progress
+		head        string
+		headRoot    bool
+		hasRemote   bool
+		stashes     []Stash
+		remotes     []Remote
+		subs        []Submodule
+		unpushed    map[string]bool
+		unpushedCut bool
+		unpushedErr error
+	)
+	if d, ok := fastGitDirs(root); ok {
+		gitDir, commonDir = d, d
+		ongoing = ReadOngoing(gitDir)
+		if ongoing != NoOp {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				progress = ReadProgress(ctx, root, gitDir, ongoing)
+			}()
 		}
-		x.CommonDir = filepath.Clean(x.CommonDir)
-		x.Linked = !SamePath(x.GitDir, x.CommonDir) // --absolute-git-dir 解开了符号链接，--git-common-dir 是相对的
+	} else {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			gitDir, commonDir, dirsErr = GitDirsCtx(ctx, root)
+			if dirsErr == nil {
+				ongoing = ReadOngoing(gitDir)
+				if ongoing != NoOp {
+					progress = ReadProgress(ctx, root, gitDir, ongoing)
+				}
+			}
+		}()
 	}
-	x.Ongoing = ReadOngoing(x.GitDir)
-	if x.Ongoing != NoOp {
-		x.Progress = ReadProgress(ctx, root, x.GitDir, x.Ongoing)
-	}
-	if out, err := RunCtx(ctx, root, "rev-list", "-n", "1", "--parents", "HEAD", "--"); err == nil { // 哈希 + 父提交们
-		if f := strings.Fields(string(out)); len(f) > 0 {
-			x.Head, x.HeadRoot = f[0], len(f) == 1
+	wg.Add(5)
+	go func() {
+		defer wg.Done()
+		head, headRoot = ReadHead(ctx, root)
+	}()
+	go func() {
+		defer wg.Done()
+		if out, err := RunCtx(ctx, root, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes"); err == nil {
+			hasRemote = len(bytes.TrimSpace(out)) > 0
 		}
+	}()
+	go func() {
+		defer wg.Done()
+		stashes = readStashes(ctx, root)
+	}()
+	go func() {
+		defer wg.Done()
+		remotes = ReadRemotes(ctx, root)
+	}()
+	go func() {
+		defer wg.Done()
+		unpushed, unpushedCut, unpushedErr = UnpushedN(ctx, root, MaxUnpushed)
+	}()
+	if _, err := os.Stat(filepath.Join(root, ".gitmodules")); err == nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			subs, _ = ReadSubmodules(ctx, root)
+		}()
 	}
-	if out, err := RunCtx(ctx, root, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes"); err == nil {
-		x.HasRemote = strings.TrimSpace(string(out)) != ""
+	wg.Wait()
+	if dirsErr != nil {
+		return x, dirsErr
 	}
-	x.Stashes = readStashes(ctx, root)
-	x.Remotes = ReadRemotes(ctx, root)
-	x.Web = ReadWeb(root)
-	x.Subs, _ = ReadSubmodules(ctx, root)
+
+	x.GitDir, x.CommonDir = gitDir, commonDir
+	x.Linked = !SamePath(gitDir, commonDir)
+	x.Ongoing, x.Progress = ongoing, progress
+	x.Head, x.HeadRoot = head, headRoot
+	x.HasRemote = hasRemote
+	x.Stashes = stashes
+	x.Remotes = remotes
+	x.Web = WebFromRemotes(remotes)
+	x.Subs = subs
 	if x.Head == "" || !x.HasRemote {
 		return x, nil
 	}
-	x.Unpushed, x.UnpushedCut, err = UnpushedN(ctx, root, MaxUnpushed)
-	return x, err
+	x.Unpushed, x.UnpushedCut = unpushed, unpushedCut
+	return x, unpushedErr
+}
+
+// RefreshResult 是 ReadRefresh 一次并发只读刷新拿回的全部仓库状态。
+type RefreshResult struct {
+	Status      Status
+	Branches    []Branch
+	Tags        []Tag
+	Extra       Extra
+	Worktrees   []Worktree           // 仅在 wantExtra 且有工作树时填充
+	CommitTimes map[string]time.Time // Worktrees 里各 HEAD 的提交时间
+	WorktreeErr error                // 读 Worktrees 失败时的错误
+}
+
+// ReadRefresh 并发执行仓库刷新所需的只读 git 命令，减少子进程数和串行等待：
+//   - wantExtra 为假时只跑 ReadStatus（工作区文件变化路径）；
+//   - wantExtra 为真且根目录存在 .git 时，第一波并发跑 ReadStatus、ReadRefs、ReadTags、ReadRemotes、
+//     GitDirs/ReadOngoing/ReadProgress、ReadSubmodules（若有 .gitmodules）和 Worktrees（若有工作树）；
+//   - 根目录不存在 .git（普通目录或仓库子目录）时先跑 ReadStatus，避免对普通文件夹多起子进程；
+//   - 从 ReadRefs 直接提取当前分支 HEAD / HeadRoot / HasRemote / HasStash，第二波仅在需要时才起
+//     ReadHead（分离 HEAD）、readStashes（存在 refs/stash）、UnpushedN（有远程且未与远程上游同步）。
+//
+// onStatus 若非空，在 ReadStatus 成功返回后立即回调（先于 ReadRefresh 返回）。
+func ReadRefresh(ctx context.Context, root string, wantExtra bool, onStatus func(Status)) (RefreshResult, error) {
+	if !wantExtra {
+		st, err := ReadStatus(ctx, root)
+		if err == nil && onStatus != nil {
+			onStatus(st)
+		}
+		return RefreshResult{Status: st}, err
+	}
+
+	_, dotGitErr := os.Lstat(filepath.Join(root, ".git"))
+	overlap := dotGitErr == nil
+
+	var (
+		st        Status
+		statusErr error
+	)
+	if !overlap {
+		st, statusErr = ReadStatus(ctx, root)
+		if statusErr != nil {
+			return RefreshResult{Status: st}, statusErr
+		}
+		if onStatus != nil {
+			onStatus(st)
+		}
+	}
+
+	metaCtx, metaCancel := context.WithCancel(ctx)
+	defer metaCancel()
+
+	var (
+		wgCore      sync.WaitGroup // ReadStatus（overlap 时）+ ReadRefs
+		wgRest      sync.WaitGroup // 其余元数据命令
+		refs        RefsResult
+		tags        []Tag
+		remotes     []Remote
+		subs        []Submodule
+		gitDir      string
+		commonDir   string
+		dirsErr     error
+		ongoing     Ongoing
+		progress    Progress
+		wts         []Worktree
+		wtTimes     map[string]time.Time
+		wtErr       error
+		head        string
+		headRoot    bool
+		stashes     []Stash
+		unpushed    map[string]bool
+		unpushedCut bool
+	)
+
+	readWts := func() {
+		all, err := Worktrees(metaCtx, root)
+		if err != nil {
+			wtErr = err
+			return
+		}
+		wts = all
+		heads := make([]string, 0, len(all))
+		for _, w := range all {
+			if w.Head != "" && w.Head != ZeroHash && !slices.Contains(heads, w.Head) {
+				heads = append(heads, w.Head)
+			}
+		}
+		if len(heads) > 0 {
+			wtTimes = CommitTimes(metaCtx, root, heads)
+		}
+	}
+
+	if overlap {
+		wgCore.Add(1)
+		go func() {
+			defer wgCore.Done()
+			st, statusErr = ReadStatus(ctx, root)
+			if statusErr != nil {
+				metaCancel()
+				return
+			}
+			if onStatus != nil {
+				onStatus(st)
+			}
+		}()
+	}
+
+	wgCore.Add(1)
+	go func() {
+		defer wgCore.Done()
+		refs, _ = ReadRefs(metaCtx, root)
+	}()
+
+	wgRest.Add(2)
+	go func() {
+		defer wgRest.Done()
+		tags, _ = ReadTags(metaCtx, root)
+	}()
+	go func() {
+		defer wgRest.Done()
+		remotes = ReadRemotes(metaCtx, root)
+	}()
+
+	if _, err := os.Stat(filepath.Join(root, ".gitmodules")); err == nil {
+		wgRest.Add(1)
+		go func() {
+			defer wgRest.Done()
+			subs, _ = ReadSubmodules(metaCtx, root)
+		}()
+	}
+
+	if d, ok := fastGitDirs(root); ok {
+		gitDir, commonDir = d, d
+		ongoing = ReadOngoing(gitDir)
+		if ongoing != NoOp {
+			wgRest.Add(1)
+			go func() {
+				defer wgRest.Done()
+				progress = ReadProgress(metaCtx, root, gitDir, ongoing)
+			}()
+		}
+		if _, err := os.Stat(filepath.Join(commonDir, "worktrees")); err == nil {
+			wgRest.Add(1)
+			go func() {
+				defer wgRest.Done()
+				readWts()
+			}()
+		}
+	} else {
+		wgRest.Add(1)
+		go func() {
+			defer wgRest.Done()
+			gitDir, commonDir, dirsErr = GitDirsCtx(metaCtx, root)
+			if dirsErr != nil {
+				return
+			}
+			ongoing = ReadOngoing(gitDir)
+			linked := !SamePath(gitDir, commonDir)
+			needWts := linked
+			if !needWts {
+				_, err := os.Stat(filepath.Join(commonDir, "worktrees"))
+				needWts = err == nil
+			}
+			if ongoing != NoOp && needWts {
+				var subWg sync.WaitGroup
+				subWg.Add(1)
+				go func() {
+					defer subWg.Done()
+					progress = ReadProgress(metaCtx, root, gitDir, ongoing)
+				}()
+				readWts()
+				subWg.Wait()
+			} else {
+				if ongoing != NoOp {
+					progress = ReadProgress(metaCtx, root, gitDir, ongoing)
+				}
+				if needWts {
+					readWts()
+				}
+			}
+		}()
+	}
+
+	wgCore.Wait()
+	if statusErr != nil {
+		metaCancel()
+		wgRest.Wait()
+		return RefreshResult{Status: st}, statusErr
+	}
+
+	// 第二波：依赖 ReadStatus + ReadRefs 的按需查询
+	if refs.Head != "" {
+		head, headRoot = refs.Head, refs.HeadRoot
+	} else if st.HeadOID != "" && st.HeadOID != "(initial)" {
+		wgRest.Add(1)
+		go func() {
+			defer wgRest.Done()
+			head, headRoot = ReadHead(metaCtx, root)
+		}()
+	}
+
+	if refs.HasStash {
+		wgRest.Add(1)
+		go func() {
+			defer wgRest.Done()
+			stashes = readStashes(metaCtx, root)
+		}()
+	}
+
+	hasHead := refs.Head != "" || (st.HeadOID != "" && st.HeadOID != "(initial)")
+	syncedRemote := refs.UpstreamRemote && st.HasAB && st.Ahead == 0 &&
+		refs.CurrentBranch != "" && st.Branch == refs.CurrentBranch && refs.Head == st.HeadOID
+	if refs.HasRemote && hasHead && !syncedRemote {
+		wgRest.Add(1)
+		go func() {
+			defer wgRest.Done()
+			unpushed, unpushedCut, _ = UnpushedN(metaCtx, root, MaxUnpushed)
+		}()
+	}
+
+	wgRest.Wait()
+
+	res := RefreshResult{
+		Status:   st,
+		Branches: refs.Branches,
+		Tags:     tags,
+	}
+	if dirsErr == nil {
+		var x Extra
+		x.GitDir, x.CommonDir = gitDir, commonDir
+		x.Linked = !SamePath(gitDir, commonDir)
+		x.Ongoing, x.Progress = ongoing, progress
+		x.Head, x.HeadRoot = head, headRoot
+		x.HasRemote = refs.HasRemote
+		x.Stashes = stashes
+		x.Remotes = remotes
+		x.Web = WebFromRemotes(remotes)
+		x.Subs = subs
+		if x.Head != "" && x.HasRemote {
+			x.Unpushed, x.UnpushedCut = unpushed, unpushedCut
+		}
+		res.Extra = x
+		res.Worktrees, res.CommitTimes, res.WorktreeErr = wts, wtTimes, wtErr
+	}
+	return res, nil
 }
 
 // UnpushedN 列 HEAD 上还没在任何远程分支里的提交，按 --date-order 最新的 n 个；cut 是不止 n 个。
@@ -240,13 +558,20 @@ func UnpushedN(ctx context.Context, root string, n int) (set map[string]bool, cu
 	if err != nil {
 		return nil, false, err
 	}
-	hs := strings.Fields(string(out))
-	if cut = len(hs) > n; cut {
-		hs = hs[:n]
-	}
-	set = make(map[string]bool, len(hs))
-	for _, h := range hs {
-		set[h] = true
+	set = make(map[string]bool, min(n, bytes.Count(out, []byte{'\n'})+1))
+	rem := out
+	for len(rem) > 0 {
+		var line []byte
+		line, rem, _ = nextLine(rem)
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		if len(set) == n {
+			cut = true
+			break
+		}
+		set[string(line)] = true
 	}
 	return set, cut, nil
 }
@@ -254,29 +579,44 @@ func UnpushedN(ctx context.Context, root string, n int) (set map[string]bool, cu
 // ReadStashes 读贮藏列表（git stash list），读不了时为空。
 func ReadStashes(root string) []Stash { return readStashes(context.Background(), root) }
 
+// ReadStashesCtx 同 ReadStashes，但支持通过 ctx 取消。
+func ReadStashesCtx(ctx context.Context, root string) []Stash { return readStashes(ctx, root) }
+
 func readStashes(ctx context.Context, root string) []Stash {
-	out, err := RunCtx(ctx, root, "stash", "list", "-n", strconv.Itoa(MaxStashes), "--format=%gd%x1f%H%x1f%cI%x1f%gs")
-	if err != nil {
+	out, err := RunCtx(ctx, root, "stash", "list", "-n", strconv.Itoa(MaxStashes), "--format=%gd%x1f%H%x1f%ct%x1f%gs")
+	if err != nil || len(out) == 0 {
 		return nil
 	}
-	var ss []Stash
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.SplitN(line, "\x1f", 4)
-		if len(f) < 4 {
+	ss := make([]Stash, 0, bytes.Count(out, []byte{'\n'})+1)
+	rem := out
+	for len(rem) > 0 {
+		var line []byte
+		line, rem, _ = nextLine(rem)
+		f0, r, ok0 := cutByte(line, 0x1f)
+		f1, r, ok1 := cutByte(r, 0x1f)
+		f2, f3, ok2 := cutByte(r, 0x1f)
+		if !(ok0 && ok1 && ok2) {
 			continue
 		}
-		s := Stash{Ref: f[0], Hash: f[1], Message: f[3]}
-		s.Date, _ = time.Parse(time.RFC3339, f[2])
-		ss = append(ss, s)
+		ss = append(ss, Stash{
+			Ref:     string(f0),
+			Hash:    string(f1),
+			Message: string(f3),
+			Date:    parseUnixOrRFC3339(f2),
+		})
 	}
 	return ss
 }
 
 // ReadOngoing 看 git 目录里有没有进行到一半的合并、变基、拣选、还原（链接的工作树看它自己的 git 目录）。
+// git am 也会建 rebase-apply/，但里面有 applying 文件，不算变基。
 func ReadOngoing(gitDir string) Ongoing {
-	exists := func(name string) bool { _, err := os.Stat(filepath.Join(gitDir, name)); return err == nil }
+	exists := func(name string) bool {
+		_, err := os.Stat(filepath.Join(gitDir, filepath.FromSlash(name)))
+		return err == nil
+	}
 	switch {
-	case exists("rebase-merge") || exists("rebase-apply"):
+	case exists("rebase-merge") || (exists("rebase-apply") && !exists("rebase-apply/applying")):
 		return Rebasing
 	case exists("MERGE_HEAD"):
 		return Merging

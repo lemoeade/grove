@@ -12,15 +12,8 @@ import (
 // 这个文件是 git 写命令队列（app/queue.go）在界面上的样子：Git 栏段头和标题栏上转圈的队列按钮，
 // 点开是队列菜单（取消正在跑的、把排着的移出队列、停止全部抓取 / 拉取）；状态栏上全部抓取 / 拉取的进度。
 
-// queueButtonActs 是 queueButton 要Git 操作模块做的事（app.OpsMod 满足它）。
-type queueButtonActs interface {
-	CancelOp(r *app.Repo)
-	Dequeue(r *app.Repo, i int)
-	StopBatch()
-}
-
 // queueButton 是仓库有 git 写命令在跑或排队时的按钮：转圈，排着的有几条就写"排队 n"。点开是队列菜单。
-func queueButton(ws *wsView, net *app.NetJobs, act queueButtonActs, c *wui.Context, r *app.Repo) {
+func queueButton(net *app.NetJobs, act app.OpsMod, c *wui.Context, r *app.Repo) {
 	t := c.Theme()
 	label := i18n.Tf("%s 的 git 队列", r.Name)
 	tip := ""
@@ -44,18 +37,11 @@ func queueButton(ws *wsView, net *app.NetJobs, act queueButtonActs, c *wui.Conte
 			wui.Text(c, i18n.Tf("排队 %d", n)).FontSize(10.5).TextColor(t.TextMuted).SingleLine().Margin(0, 0, textNudge, 0)
 		}
 	})
-	menuButton(ws, c, b, menuOwner{"queue", r.Root}, func(m menu) { queueMenu(net, act, m, r) })
-}
-
-// queueMenuActs 是 queueMenu 要Git 操作模块做的事（app.OpsMod 满足它）。
-type queueMenuActs interface {
-	CancelOp(r *app.Repo)
-	Dequeue(r *app.Repo, i int)
-	StopBatch()
+	menuButton(b, func(m menu) { queueMenu(net, act, m, r) })
 }
 
 // queueMenu 是仓库的 git 队列：正在跑的那条（能取消）、排着的（能移出队列），全部抓取 / 拉取在跑时还能停止。
-func queueMenu(net *app.NetJobs, act queueMenuActs, m menu, r *app.Repo) {
+func queueMenu(net *app.NetJobs, act app.OpsMod, m menu, r *app.Repo) {
 	if o := r.Running(); o != nil {
 		m.Item(i18n.Tf("正在跑：%s", o.Cmd)).Disabled(true)
 		if m.Item(i18n.Tf("取消%s", o.Label)).Chosen() {

@@ -1,6 +1,7 @@
 package css
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
@@ -41,46 +42,57 @@ func ParseLength(s string) (Length, bool) {
 		return Length{}, false
 	}
 	f, err := strconv.ParseFloat(s[:n], 32)
-	if err != nil {
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 		return Length{}, false
 	}
 	v := float32(f)
+	var u Unit
 	switch s[n:] {
 	case "":
 		if v == 0 {
 			return Length{0, Px}, true
 		}
-		return Length{v, None}, true
+		u = None
 	case "px":
-		return Length{v, Px}, true
+		u = Px
 	case "pt":
-		return Length{v * 4 / 3, Px}, true
+		v, u = v*4/3, Px
 	case "pc":
-		return Length{v * 16, Px}, true
+		v, u = v*16, Px
 	case "in":
-		return Length{v * 96, Px}, true
+		v, u = v*96, Px
 	case "cm":
-		return Length{v * 96 / 2.54, Px}, true
+		v, u = v*96/2.54, Px
 	case "mm":
-		return Length{v * 96 / 25.4, Px}, true
+		v, u = v*96/25.4, Px
 	case "q":
-		return Length{v * 96 / 101.6, Px}, true
+		v, u = v*96/101.6, Px
 	case "em":
-		return Length{v, Em}, true
+		u = Em
 	case "ex", "ch":
-		return Length{v / 2, Em}, true
+		v, u = v/2, Em
 	case "rem":
-		return Length{v, Rem}, true
+		u = Rem
 	case "%":
-		return Length{v, Percent}, true
+		u = Percent
 	case "fr":
-		return Length{v, Fr}, true
+		u = Fr
 	case "vw", "vmin":
-		return Length{v, Vw}, true
+		u = Vw
 	case "vh", "vmax":
-		return Length{v, Vh}, true
+		u = Vh
+	default:
+		return Length{}, false
 	}
-	return Length{}, false
+	if !isFinite32(v) {
+		return Length{}, false
+	}
+	return Length{v, u}, true
+}
+
+func isFinite32(v float32) bool {
+	f := float64(v)
+	return !math.IsNaN(f) && !math.IsInf(f, 0)
 }
 
 // numPrefix 是 s 开头的数有几个字节（[+-]数字.数字[e[+-]数字]），没有数是 0。
@@ -195,6 +207,9 @@ func parseTracks(s string, inRepeat bool) ([]Track, bool) {
 func parseTrack(t string) (Track, bool) {
 	lt := strings.ToLower(t)
 	auto := Length{U: Auto}
+	badLen := func(l Length) bool {
+		return (l.U == None && l.V != 0) || (l.U != Auto && l.V < 0)
+	}
 	switch {
 	case strings.HasPrefix(lt, "minmax(") && strings.HasSuffix(lt, ")"):
 		args := SplitComma(t[len("minmax(") : len(t)-1])
@@ -203,19 +218,19 @@ func parseTrack(t string) (Track, bool) {
 		}
 		lo, ok1 := ParseLength(args[0])
 		hi, ok2 := ParseLength(args[1])
-		if !ok1 || !ok2 || lo.U == Fr {
+		if !ok1 || !ok2 || lo.U == Fr || badLen(lo) || badLen(hi) {
 			return Track{}, false
 		}
 		return Track{lo, hi}, true
 	case strings.HasPrefix(lt, "fit-content(") && strings.HasSuffix(lt, ")"):
 		hi, ok := ParseLength(t[len("fit-content(") : len(t)-1])
-		if !ok {
+		if !ok || hi.U == Auto || hi.U == Fr || badLen(hi) {
 			return Track{}, false
 		}
 		return Track{auto, hi}, true
 	}
 	l, ok := ParseLength(t)
-	if !ok || l.U == None && l.V != 0 {
+	if !ok || badLen(l) {
 		return Track{}, false
 	}
 	if l.U == Fr {
@@ -224,22 +239,37 @@ func parseTrack(t string) (Track, bool) {
 	return Track{l, l}, true
 }
 
+// scanQuote 从引号位置 i（s[i] 为 '"' 或 '\”）扫过整个引号串（跳过反斜杠转义），
+// 返回闭合引号之后的下标；未闭合时返回 len(s)。
+func scanQuote(s string, i int) int {
+	q := s[i]
+	for i++; i < len(s); i++ {
+		if s[i] == '\\' {
+			i++
+		} else if s[i] == q {
+			return i + 1
+		}
+	}
+	return len(s)
+}
+
 // Fields 按顶层的空白切开一个值：括号、引号里的空白不切（"1px solid rgb(0 0 0)" 是三段）。
 func Fields(v string) []string {
-	var out []string
+	return appendFields(nil, v)
+}
+
+// appendFields 把按顶层空白切开的分段追加进 dst，供内部配合栈缓冲零分配使用。
+func appendFields(dst []string, v string) []string {
 	depth, start := 0, -1
-	var quote byte
-	for i := 0; i < len(v); i++ {
+	for i := 0; i < len(v); {
 		c := v[i]
 		switch {
-		case quote != 0:
-			if c == '\\' {
-				i++
-			} else if c == quote {
-				quote = 0
-			}
 		case c == '"' || c == '\'':
-			quote = c
+			if start < 0 {
+				start = i
+			}
+			i = scanQuote(v, i)
+			continue
 		case c == '(':
 			depth++
 		case c == ')':
@@ -248,19 +278,21 @@ func Fields(v string) []string {
 			}
 		case depth == 0 && isSpace(c):
 			if start >= 0 {
-				out = append(out, v[start:i])
+				dst = append(dst, v[start:i])
 				start = -1
 			}
+			i++
 			continue
 		}
 		if start < 0 {
 			start = i
 		}
+		i++
 	}
 	if start >= 0 {
-		out = append(out, v[start:])
+		dst = append(dst, v[start:])
 	}
-	return out
+	return dst
 }
 
 // SplitComma 按顶层的逗号切开（括号、引号里的不切），每段去掉两头空白。
@@ -271,31 +303,37 @@ func SplitComma(v string) []string {
 // splitTop 按顶层的 sep 切开，每段去掉两头空白。
 func splitTop(v string, sep byte) []string {
 	var out []string
-	depth, start := 0, 0
-	var quote byte
-	for i := 0; i < len(v); i++ {
-		c := v[i]
-		switch {
-		case quote != 0:
-			if c == '\\' {
-				i++
-			} else if c == quote {
-				quote = 0
-			}
-		case c == '"' || c == '\'':
-			quote = c
-		case c == '(' || c == '[':
+	for pos := 0; pos <= len(v); {
+		var seg string
+		seg, pos = nextTopPart(v, pos, sep)
+		out = append(out, seg)
+	}
+	return out
+}
+
+// nextTopPart 从 v[pos:] 扫到下一个顶层 sep（引号、括号里的不算），返回去两头空白后的片段和下一个起点。
+// 扫完最后一段后返回的 next 为 len(v)+1，配合 for pos := 0; pos <= len(v) 终止且不分配切片。
+func nextTopPart(v string, pos int, sep byte) (string, int) {
+	depth, start := 0, pos
+	for i := pos; i < len(v); {
+		switch c := v[i]; c {
+		case '"', '\'':
+			i = scanQuote(v, i)
+			continue
+		case '(', '[':
 			depth++
-		case c == ')' || c == ']':
+		case ')', ']':
 			if depth > 0 {
 				depth--
 			}
-		case c == sep && depth == 0:
-			out = append(out, strings.TrimSpace(v[start:i]))
-			start = i + 1
+		default:
+			if c == sep && depth == 0 {
+				return strings.TrimSpace(v[start:i]), i + 1
+			}
 		}
+		i++
 	}
-	return append(out, strings.TrimSpace(v[min(start, len(v)):]))
+	return strings.TrimSpace(v[start:]), len(v) + 1
 }
 
 func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }

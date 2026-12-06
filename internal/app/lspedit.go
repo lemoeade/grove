@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -40,9 +42,10 @@ var errNoEdit = errors.New("no edit")
 // refactorFile 是一次编辑里的一个文件：要么是这个窗口里开着的缓冲区（buf 不为 nil），要么是磁盘上没开着的文件。
 type refactorFile struct {
 	root, rel string
+	realRel   string // real 相对仓库根的斜杠路径（仓库内符号链接时指向真实目标）
 	repo      *Repo
-	abs       string     // 写盘用的路径（仓库根 + rel）
-	real      string     // 解开符号链接的路径：认重复的
+	abs       string     // 原始仓库路径（仓库根 + rel）
+	real      string     // 解开符号链接后的规范真实路径：认重复与安全读写用
 	n         int        // 改几处
 	es        []lsp.Edit // 改动（偏移是改之前的文字里的）；改之后的文字、要写盘的字节用到时现算（texts、output）
 
@@ -156,27 +159,25 @@ func (lm LSPMod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 	if len(we.ResourceOps) > 0 {
 		return nil, errors.New(i18n.Tf("要建、改名或删文件（%s），Grove 不做这种编辑", we.ResourceOps[0]))
 	}
-	reals := map[*Repo]string{}
-	for _, r := range lm.a.Ws.Repos {
-		if p, err := filepath.EvalSymlinks(r.Root); err == nil {
-			reals[r] = p
-		}
-	}
 	seen := map[string]bool{}
 	var out []*refactorFile
 	size, budget := 0, cmp.Or(lm.a.Ws.lsps.edit.budget, refactorBudget) // 没开着的文件 raw 的合计和上限
 	for _, fe := range we.Files {
-		f, err := lm.planFile(fe, we.Encoding, reals)
+		f, err := lm.planFile(fe, we.Encoding)
 		if err != nil {
 			return nil, fmt.Errorf("%s%s%w", lm.shownPath(fe.Path), i18n.Colon(), err)
 		}
 		if f == nil {
 			continue
 		}
-		if seen[f.real] {
+		key := f.real
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if seen[key] {
 			return nil, fmt.Errorf("%s%s%s", lm.shownPath(fe.Path), i18n.Colon(), i18n.T("同一个文件出现了两次"))
 		}
-		seen[f.real] = true
+		seen[key] = true
 		if size += len(f.raw); size > budget {
 			return nil, errors.New(i18n.Tf("要改的没打开的文件合计超过 %d MB", budget>>20))
 		}
@@ -204,7 +205,7 @@ func (lm LSPMod) shownPath(abs string) string {
 }
 
 // planFile 核对一个文件（见 planEdit）；没有改动时返回 nil, nil。
-func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding, reals map[*Repo]string) (*refactorFile, error) {
+func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding) (*refactorFile, error) {
 	if len(fe.Edits) == 0 && len(fe.Positions) == 0 {
 		return nil, nil
 	}
@@ -216,36 +217,53 @@ func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding, reals map[*Repo]str
 	if r == nil {
 		return nil, errors.New(i18n.T("不在工作区的仓库里"))
 	}
-	if slices.Contains(strings.Split(rel, "/"), ".git") {
+	if files.HasDotGit(rel) {
 		return nil, errors.New(i18n.T("在 .git 里面"))
 	}
-	real, err := filepath.EvalSymlinks(abs)
+	real, realRel, err := files.ConfinedPath(r.Root, fe.Path)
 	if err != nil {
+		switch {
+		case errors.Is(err, files.ErrDotGit):
+			return nil, errors.New(i18n.T("在 .git 里面"))
+		case errors.Is(err, files.ErrOutsideRoot):
+			return nil, errors.New(i18n.T("是指向仓库外的符号链接"))
+		case os.IsNotExist(err):
+			return nil, errors.New(i18n.T("文件不见了"))
+		}
+		return nil, err
+	}
+	if files.HasDotGit(realRel) {
+		return nil, errors.New(i18n.T("在 .git 里面"))
+	}
+	if _, err := filepath.EvalSymlinks(abs); err != nil {
 		if os.IsNotExist(err) {
 			return nil, errors.New(i18n.T("文件不见了"))
 		}
 		return nil, err
 	}
-	if rr, ok := reals[r]; !ok || !within(rr, real) {
-		return nil, errors.New(i18n.T("是指向仓库外的符号链接"))
+	f := &refactorFile{
+		root:    r.Root,
+		rel:     rel,
+		realRel: realRel,
+		repo:    r,
+		abs:     filepath.Join(r.Root, filepath.FromSlash(rel)),
+		real:    real,
 	}
-	f := &refactorFile{root: r.Root, rel: rel, repo: r, abs: filepath.Join(r.Root, filepath.FromSlash(rel)), real: real}
 	if fe.Open {
 		return f, lm.planOpen(f, fe)
 	}
 	if d := lm.search().openDocAt(r.Root, rel); d != nil && !d.Loading {
 		return f, lm.planUnsent(f, d, fe, enc)
 	}
-	if lm.modifiedElsewhere(abs) {
+	if realRel != rel {
+		if d := lm.search().openDocAt(r.Root, realRel); d != nil && !d.Loading {
+			return f, lm.planUnsent(f, d, fe, enc)
+		}
+	}
+	if lm.modifiedElsewhere(abs) || (realRel != rel && lm.modifiedElsewhere(filepath.Join(r.Root, filepath.FromSlash(realRel)))) {
 		return nil, errors.New(i18n.T("在别的窗口里改了还没保存"))
 	}
 	return f, lm.planDisk(f, fe, enc)
-}
-
-// within 是 p 在目录 dir 里面（都是解开符号链接的路径）。
-func within(dir, p string) bool {
-	rel, err := filepath.Rel(dir, p)
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // planOpen 是服务器打开着的文档：对着的要是这个窗口的缓冲区、还是那一版。
@@ -298,29 +316,36 @@ func (lm LSPMod) planBuffer(f *refactorFile, d *docs.Doc, es []lsp.Edit) error {
 	f.d, f.buf, f.ver, f.n, f.es, f.old = d, d.Buf, d.Buf.Version(), len(es), es, txt
 	f.edits = make([]text.Edit, len(es))
 	for i, e := range es {
-		f.edits[i] = text.Edit{Start: e.Start, End: e.End, Text: e.NewText}
+		f.edits[i] = text.Edit{Start: e.Start, End: e.End, Text: normalizeEditText(e.NewText, false)}
 	}
 	return nil
 }
 
-// planDisk 是没开着的文件：读盘、认编码（只改 UTF-8 的，带不带 BOM 都行），在解出来的文字上改（换行原样），按原来的编码编回。
+// planDisk 是没开着的文件：按已限域的 f.real 经 OpenRegular 安全读盘、认编码（只改 UTF-8 的，带不带 BOM 都行），
+// 在解出来的文字上改（换行原样），按原来的编码编回。
 func (lm LSPMod) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) error {
-	fi, err := os.Stat(f.abs)
+	fp, fi, err := files.OpenRegular(f.real)
 	switch {
 	case os.IsNotExist(err):
 		return errors.New(i18n.T("文件不见了"))
+	case errors.Is(err, files.ErrNotRegular):
+		return errors.New(i18n.T("不是普通文件"))
 	case err != nil:
 		return err
-	case !fi.Mode().IsRegular():
-		return errors.New(i18n.T("不是普通文件"))
+	}
+	defer fp.Close()
+	switch {
 	case fi.Size() > lspMaxBytes:
 		return errors.New(i18n.T("文件超过 2 MB"))
 	case fi.Mode().Perm()&0o200 == 0:
 		return errors.New(i18n.T("只读"))
 	}
-	raw, err := os.ReadFile(f.abs)
+	raw, err := io.ReadAll(io.LimitReader(fp, lspMaxBytes+1))
 	if err != nil {
 		return err
+	}
+	if len(raw) > lspMaxBytes {
+		return errors.New(i18n.T("文件超过 2 MB"))
 	}
 	text, denc, editable := textenc.Decode(raw)
 	switch {
@@ -357,14 +382,28 @@ func checkEdits(es []lsp.Edit, n int) error {
 	return nil
 }
 
-// applyEdits 把排好序、互不重叠的改动套到 text 上。
+// normalizeEditText 把编辑的新文本里的换行统一成目标换行：CRLF 文件保住 \r\n，LF 文件和开着的缓冲区去掉 \r。
+func normalizeEditText(s string, crlf bool) string {
+	if !strings.ContainsAny(s, "\r\n") {
+		return s
+	}
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "")
+	if crlf {
+		s = strings.ReplaceAll(s, "\n", "\r\n")
+	}
+	return s
+}
+
+// applyEdits 把排好序、互不重叠的改动套到 text 上（按原文的换行风格规范新文本的换行）。
 func applyEdits(text string, es []lsp.Edit) string {
+	crlf := strings.Contains(text, "\r\n")
 	var b strings.Builder
 	b.Grow(len(text))
 	at := 0
 	for _, e := range es {
 		b.WriteString(text[at:e.Start])
-		b.WriteString(e.NewText)
+		b.WriteString(normalizeEditText(e.NewText, crlf))
 		at = e.End
 	}
 	b.WriteString(text[at:])
@@ -657,7 +696,7 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 	var undo []undoFile
 	var fails []string
 	open, wrote := 0, 0
-	for _, f := range p.files {
+	for i, f := range p.files {
 		l := logs[f.repo]
 		if l == nil {
 			l = &repoLog{}
@@ -670,25 +709,37 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 			l.lines = append(l.lines, i18n.Tn("%s：改了 %d 处（编辑器里，没保存）", f.rel, f.n))
 			continue
 		}
-		keep := lm.hist().keepsHistory(f.abs)
+		histRel := cmp.Or(f.realRel, f.rel)
+		histAbs := filepath.Join(f.root, filepath.FromSlash(histRel))
+		keep := lm.hist().keepsHistory(histAbs)
 		if keep {
-			if _, err := lm.hist().LocalHist().BeforeWrite(f.abs); err != nil {
-				log.Printf("本地历史：记 %s 重构前的那份：%v", f.abs, err)
+			if _, err := lm.hist().LocalHist().BeforeWrite(histAbs); err != nil {
+				log.Printf("本地历史：记 %s 重构前的那份：%v", histAbs, err)
 			}
 		}
 		out := f.output()
-		if err := files.WriteAtomicNoSync(f.abs, out, f.mode); err != nil {
+		if err := files.WriteAtomicNoSync(f.real, out, f.mode); err != nil {
 			fails = append(fails, fmt.Sprintf("%s/%s%s%v", f.repo.Name, f.rel, i18n.Colon(), err))
 			l.lines, l.failed = append(l.lines, fmt.Sprintf("%s%s%v", f.rel, i18n.Colon(), err)), true
-			continue
+			if rest := p.files[i+1:]; len(rest) > 0 {
+				const maxShow = 10
+				for j, rem := range rest {
+					if j == maxShow {
+						fails = append(fails, i18n.Tf("…还有 %d 个", len(rest)-maxShow))
+						break
+					}
+					fails = append(fails, fmt.Sprintf("%s/%s%s%s", rem.repo.Name, rem.rel, i18n.Colon(), i18n.T("没应用")))
+				}
+			}
+			break
 		}
 		if keep {
-			lm.hist().recordLocal(f.abs, history.WhyRefactor)
+			lm.hist().recordLocal(histAbs, history.WhyRefactor)
 		}
 		wrote++
 		l.disk = true
 		l.lines = append(l.lines, i18n.Tn("%s：改了 %d 处，写了盘", f.rel, f.n))
-		undo = append(undo, undoFile{root: f.root, rel: f.rel, before: f.raw, afterSum: sha256.Sum256(out), mode: f.mode})
+		undo = append(undo, undoFile{root: f.root, rel: histRel, before: f.raw, afterSum: sha256.Sum256(out), mode: f.mode})
 	}
 	big := false
 	if wrote > 0 {
@@ -749,25 +800,45 @@ func (lm LSPMod) recheck(p *refactorPlan) error {
 			}
 			continue
 		}
-		if d := lm.search().openDocAt(f.root, f.rel); d != nil && d.Modified() || lm.modifiedElsewhere(filepath.Clean(f.abs)) {
+		histRel := cmp.Or(f.realRel, f.rel)
+		for _, rel := range []string{f.rel, histRel} {
+			if d := lm.search().openDocAt(f.root, rel); d != nil {
+				if d.Modified() {
+					return fail(i18n.T("在编辑器里改了还没保存"))
+				}
+				return fail(i18n.T("在预览之后改了"))
+			}
+		}
+		if lm.modifiedElsewhere(filepath.Clean(f.abs)) || (histRel != f.rel && lm.modifiedElsewhere(filepath.Clean(filepath.Join(f.root, filepath.FromSlash(histRel))))) {
 			return fail(i18n.T("在编辑器里改了还没保存"))
 		}
-		fi, err := os.Lstat(f.abs)
-		if err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			fi, err = os.Stat(f.abs)
-		}
-		switch {
-		case err != nil:
-			return fail(i18n.T("文件不见了"))
-		case !fi.Mode().IsRegular() || fi.Mode().Perm() != f.mode:
-			return fail(i18n.T("权限或类型在预览之后变了"))
-		}
-		if real, err := filepath.EvalSymlinks(f.abs); err != nil || real != f.real {
+		if real, _, err := files.ConfinedPath(f.root, f.abs); err != nil || real != f.real {
 			return fail(i18n.T("路径在预览之后变了"))
 		}
-		raw, err := os.ReadFile(f.abs)
+		fp, fi, err := files.OpenRegular(f.real)
+		switch {
+		case os.IsNotExist(err):
+			return fail(i18n.T("文件不见了"))
+		case errors.Is(err, files.ErrNotRegular):
+			return fail(i18n.T("权限或类型在预览之后变了"))
+		case err != nil:
+			return fail(err.Error())
+		}
+		if fi.Mode().Perm() != f.mode {
+			_ = fp.Close()
+			return fail(i18n.T("权限或类型在预览之后变了"))
+		}
+		if fi.Size() > lspMaxBytes {
+			_ = fp.Close()
+			return fail(i18n.T("文件超过 2 MB"))
+		}
+		raw, err := io.ReadAll(io.LimitReader(fp, lspMaxBytes+1))
+		_ = fp.Close()
 		if err != nil {
 			return fail(err.Error())
+		}
+		if len(raw) > lspMaxBytes {
+			return fail(i18n.T("文件超过 2 MB"))
 		}
 		if sha256.Sum256(raw) != f.sum {
 			return fail(i18n.T("磁盘上的在预览之后改了"))

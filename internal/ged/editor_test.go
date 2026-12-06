@@ -224,7 +224,8 @@ func TestMinimap(t *testing.T) {
 	if g.mm.W != minimapW || g.mm.X != 800-rulerW-minimapW || g.right != rulerW+minimapW {
 		t.Fatalf("小地图的位置 %+v right %v", g.mm, g.right)
 	}
-	d.style, d.w, d.h, d.lh = s, 800, 600, g.lh
+	d.setStyle(*s)
+	d.w, d.h, d.lh = 800, 600, g.lh
 
 	runs := d.mm.runs(0, s)
 	if len(runs) < 2 || runs[0].c0 != 4 { // Tab 展开成 4 格，后面有不同颜色的词

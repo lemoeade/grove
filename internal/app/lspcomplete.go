@@ -53,8 +53,8 @@ type lspCompl struct {
 	nsnip int // local 里前 nsnip 个是片段
 
 	// 最后一次合并进列表的结果
-	items      map[string]*lspComplEntry // complKey → 服务器的那项
-	shown      []text.Completion         // 合并好给出去的（测试看）
+	items      map[complKey]*lspComplEntry // complKey → 服务器的那项
+	shown      []text.Completion           // 合并好给出去的（测试看）
 	incomplete bool
 	resCur     int // 那次请求时的光标和长度（服务器的偏移按那份文本算）
 	resN       int
@@ -73,9 +73,13 @@ type lspComplEntry struct {
 	doc       string             // 文档（Resolve 回来的或本来就有的）
 }
 
-// complKey 认出列表里的一项（接的时候界面给回来的是 text.Completion）。
-func complKey(c text.Completion) string {
-	return c.Label + "\x00" + c.Detail + "\x00" + c.Insert
+// complKey 认出列表里的一项（接的时候界面给回来的是 text.Completion），用值结构体避免每帧拼串分配。
+type complKey struct {
+	label, detail, insert string
+}
+
+func complKeyOf(c text.Completion) complKey {
+	return complKey{c.Label, c.Detail, c.Insert}
 }
 
 // lspCancelCompl 作废在等的补全请求和合并的结果。
@@ -151,11 +155,16 @@ func (lm LSPMod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Comp
 		c.cancel()
 	}
 	seq := c.seq.Next()
-	ctx, cancel := context.WithCancel(context.Background())
+	ws := wsScope(lm.a)
+	baseCtx := ws.Ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(baseCtx)
 	c.cancel = cancel
 	doc := lm.lspDoc(d, reg)
 	c.reqVer = doc.Version
-	srv, ws := reg.srv, wsScope(lm.a)
+	srv := reg.srv
 	buf, dgen, start, n0 := d.Buf, d.Gen.Count(), c.start, d.Buf.Len()
 	pre := d.Buf.Slice(min(start, off), off)
 	indent, unit := lm.snipIndent(d, start)
@@ -180,7 +189,25 @@ func (lm LSPMod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Comp
 		}
 		c.cancel = nil
 		cancel()
-		if err != nil || d.Buf != buf || !d.Gen.Is(dgen) {
+		if d.Buf != buf || !d.Gen.Is(dgen) {
+			return
+		}
+		if err != nil {
+			// 快速连打时后台请求可能晚于新版 Change / DocumentSymbols 进入服务器导致 ErrEditVersion；
+			// 若仍处于同一词输入且列表未关闭，按最新快照重发一次，避免补全悄无声息丢失
+			if errors.Is(err, lsp.ErrEditVersion) && d.Buf.Version() > doc.Version &&
+				lspComplFresh(d, start, off, n0, pre) &&
+				!(d.UsingEd() && (shown && PopupsOf(d).Compl == nil || PopupsOf(d).Compl != nil && PopupsOf(d).Compl.Start != start)) {
+				if reg, _ := lm.lspComplReady(d); reg != nil {
+					cur := d.Caret()
+					nextTr := tr
+					if cur != off {
+						nextTr = lsp.CompletionTrigger{}
+					}
+					lm.lspAskCompletion(d, reg, cur, nextTr, shown)
+					return
+				}
+			}
 			return // 出错、超时：片段和词已经在列表里了
 		}
 		if !lspComplFresh(d, start, off, n0, pre) {
@@ -210,26 +237,90 @@ func lspComplFresh(d *docs.Doc, start, cur0, n0 int, pre string) bool {
 	return isIdentText(word) && strings.HasPrefix(word, pre)
 }
 
-// lspComplEntries 把服务器的项按 sortText（一样的按名字）排好、展开片段（后台）。
-func lspComplEntries(items []lsp.CompletionItem, srv *lsp.Server, indent, unit string) []*lspComplEntry {
-	items = slices.Clone(items)
-	slices.SortStableFunc(items, func(x, y lsp.CompletionItem) int {
-		if c := cmp.Compare(x.SortText, y.SortText); c != 0 {
-			return c
-		}
-		return cmp.Compare(x.Label, y.Label)
-	})
-	if len(items) > lspComplMax {
-		items = items[:lspComplMax]
+// cmpComplIdx 按 sortText、label、原下标比较 items[i] 与 items[j]（严格全序，等价于 SortStableFunc）。
+func cmpComplIdx(items []lsp.CompletionItem, i, j int) int {
+	if c := cmp.Compare(items[i].SortText, items[j].SortText); c != 0 {
+		return c
 	}
-	out := make([]*lspComplEntry, 0, len(items))
-	for _, it := range items {
-		e := &lspComplEntry{it: it, srv: srv, text: it.InsertText, doc: complDoc(it.Documentation)}
+	if c := cmp.Compare(items[i].Label, items[j].Label); c != 0 {
+		return c
+	}
+	return cmp.Compare(i, j)
+}
+
+// siftDownComplMax 维护以 cmpComplIdx 为序的最大堆（堆顶是当前前 K 名里最差的那项）。
+func siftDownComplMax(items []lsp.CompletionItem, heap []int, root int) {
+	n := len(heap)
+	for {
+		child := root*2 + 1
+		if child >= n {
+			return
+		}
+		if right := child + 1; right < n && cmpComplIdx(items, heap[right], heap[child]) > 0 {
+			child = right
+		}
+		if cmpComplIdx(items, heap[child], heap[root]) <= 0 {
+			return
+		}
+		heap[root], heap[child] = heap[child], heap[root]
+		root = child
+	}
+}
+
+// lspComplEntries 把服务器的项按 sortText（一样的按名字）挑出前 lspComplMax 项、展开片段（后台）。
+// 仅按 int 下标排序/建堆，不复制也不交换大体积 CompletionItem，且用单块连续数组存放条目。
+func lspComplEntries(items []lsp.CompletionItem, srv *lsp.Server, indent, unit string) []*lspComplEntry {
+	n := len(items)
+	if n == 0 {
+		return nil
+	}
+	var idx []int
+	var smallBuf [lspComplMax * 2]int
+	var heapBuf [lspComplMax]int
+	if n <= lspComplMax*2 {
+		idx = smallBuf[:n]
+		for i := range n {
+			idx[i] = i
+		}
+		slices.SortFunc(idx, func(a, b int) int { return cmpComplIdx(items, a, b) })
+		if len(idx) > lspComplMax {
+			idx = idx[:lspComplMax]
+		}
+	} else {
+		// 超过 2*lspComplMax 项时用栈上定长最大堆做 O(N log K) Top-K 选择，随后原地堆排成升序
+		for i := range lspComplMax {
+			heapBuf[i] = i
+		}
+		for i := lspComplMax/2 - 1; i >= 0; i-- {
+			siftDownComplMax(items, heapBuf[:], i)
+		}
+		for i := lspComplMax; i < n; i++ {
+			top := heapBuf[0]
+			if items[i].SortText > items[top].SortText {
+				continue
+			}
+			if cmpComplIdx(items, i, top) < 0 {
+				heapBuf[0] = i
+				siftDownComplMax(items, heapBuf[:], 0)
+			}
+		}
+		for end := lspComplMax - 1; end > 0; end-- {
+			heapBuf[0], heapBuf[end] = heapBuf[end], heapBuf[0]
+			siftDownComplMax(items, heapBuf[:end], 0)
+		}
+		idx = heapBuf[:]
+	}
+	backing := make([]lspComplEntry, len(idx))
+	out := make([]*lspComplEntry, len(idx))
+	for k, i := range idx {
+		it := items[i]
+		e := &backing[k]
+		*e = lspComplEntry{it: it, srv: srv, text: it.InsertText, doc: complDoc(it.Documentation)}
 		if it.Snippet {
 			e.ex = snippets.Expand(it.InsertText, indent, unit)
 			e.text = e.ex.Text
 		}
-		out = append(out, e)
+		out[k] = e
 	}
 	return out
 }
@@ -273,11 +364,12 @@ func lspComplKind(k lsp.CompletionItemKind) text.CompletionKind {
 
 // mergeCompletions 合并补全列表：服务器的（已经排好）在前，片段其次，再是词里和服务器的名字不重复的；一共不超过 lspComplMax。
 // 返回给编辑器的项和 complKey → 服务器那项。
-func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]text.Completion, map[string]*lspComplEntry) {
+func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]text.Completion, map[complKey]*lspComplEntry) {
 	out := make([]text.Completion, 0, min(lspComplMax, len(ents)+len(snips)+len(words)))
-	byKey := map[string]*lspComplEntry{}
-	labels := map[string]bool{}
 	room := max(0, lspComplMax-len(snips))
+	capEnt := min(len(ents), room)
+	byKey := make(map[complKey]*lspComplEntry, capEnt)
+	labels := make(map[string]bool, capEnt)
 	for _, e := range ents {
 		if len(out) >= room {
 			break
@@ -287,7 +379,7 @@ func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]
 		if it.FilterText == it.Label {
 			it.FilterText = ""
 		}
-		k := complKey(it)
+		k := complKeyOf(it)
 		if byKey[k] != nil {
 			continue // 一模一样的两项
 		}
@@ -336,7 +428,7 @@ func (lm LSPMod) LSPCompletions(d *docs.Doc) (items []text.Completion, incomplet
 // 一次 Buf.Edit、一步撤销），片段开跳位会话，返回 true。不是服务器的项（片段、词）、对不上了返回 false，调用方照旧插 Insert。
 func (lm LSPMod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool {
 	c := &lm.a.Ws.lsps.compl
-	e := c.items[complKey(it)]
+	e := c.items[complKeyOf(it)]
 	if e == nil || c.d != d || c.buf != d.Buf || !snipEditable(d) || len(d.Selections()) != 1 {
 		return false
 	}
@@ -348,18 +440,23 @@ func (lm LSPMod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bo
 	if e.it.Start >= 0 && e.it.Start <= cur && e.it.Start <= start {
 		st = e.it.Start
 	}
+	en0 := max(c.resCur, max(e.it.End, e.it.ReplaceEnd))
 	// 光标后面要换掉的（服务器按请求那份文本算的）：InsertReplaceEdit 按替换范围（ReplaceEnd），在词中间接受不留旧后缀
-	if end := max(e.it.End, e.it.ReplaceEnd); end > c.resCur {
-		en = cur + end - c.resCur
+	if en0 > c.resCur {
+		en = cur + en0 - c.resCur
 	}
+	en = min(en, n)
 	txt, ex := e.text, e.ex
 	if e.it.Snippet {
 		indent, unit := lm.snipIndent(d, st)
 		ex = snippets.Expand(e.it.InsertText, indent, unit)
 		txt = ex.Text
 	}
-	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, c.resCur, cur)
-	edits = append(edits, text.Edit{Start: st, End: min(en, n), Text: txt})
+	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, c.resCur, en0, cur, n)
+	edits = append(edits, text.Edit{Start: st, End: en, Text: txt})
+	slices.SortFunc(edits, func(a, b text.Edit) int {
+		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End))
+	})
 	lm.lspCancelCompl()
 	SnippetsOf(d).Offer, lm.a.Ws.lsps.words.offer = nil, nil
 	d.Buf.Edit(edits...)
@@ -372,19 +469,53 @@ func (lm LSPMod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bo
 	return true
 }
 
-// lspExtraEdits 把 additionalTextEdits（请求那份文本里的偏移，cur0 是那时的光标）换到现在（光标在 cur，之间只在光标处打了字）：
-// 在主改动起点 st 之前的不动，在 cur0 之后的挪 cur-cur0，和正在打的词重叠的不要。shift 是 st 之前的改动让 st 挪了多少。
-func lspExtraEdits(extra []lsp.Edit, st, cur0, cur int) (edits []text.Edit, shift int) {
+// lspExtraEdits 把 additionalTextEdits（请求那份文本里的偏移，cur0 是那时的光标，en0 是主改动在请求文本里的右端）
+// 换到现在（光标在 cur、当前缓冲区长 maxLen，之间只在光标处打了字）：
+// 在主改动起点 st 之前的不动，在 en0 之后的挪 cur-cur0；校验范围并排序，越界、与主改动重叠或彼此重叠时整批拒绝。
+// shift 是 st 之前的改动让 st 挪了多少。
+func lspExtraEdits(extra []lsp.Edit, st, cur0, en0, cur, maxLen int) (edits []text.Edit, shift int) {
+	if len(extra) == 0 {
+		return nil, 0
+	}
+	if en0 < cur0 {
+		en0 = cur0
+	}
+	delta := cur - cur0
+	out := make([]text.Edit, 0, len(extra))
 	for _, x := range extra {
+		if x.Start < 0 || x.End < x.Start {
+			return nil, 0
+		}
 		switch {
 		case x.End <= st && x.End <= min(cur0, cur):
-			edits = append(edits, text.Edit{Start: x.Start, End: x.End, Text: x.NewText})
-			shift += len(x.NewText) - (x.End - x.Start)
-		case x.Start >= cur0:
-			edits = append(edits, text.Edit{Start: x.Start + cur - cur0, End: x.End + cur - cur0, Text: x.NewText})
+			if x.End > maxLen {
+				return nil, 0
+			}
+			out = append(out, text.Edit{Start: x.Start, End: x.End, Text: x.NewText})
+		case x.Start >= en0:
+			s, e := x.Start+delta, x.End+delta
+			if s < 0 || e < s || e > maxLen {
+				return nil, 0
+			}
+			out = append(out, text.Edit{Start: s, End: e, Text: x.NewText})
+		default:
+			return nil, 0
 		}
 	}
-	return edits, shift
+	slices.SortFunc(out, func(a, b text.Edit) int {
+		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End))
+	})
+	for i := 1; i < len(out); i++ {
+		if out[i].Start < out[i-1].End {
+			return nil, 0
+		}
+	}
+	for _, e := range out {
+		if e.End <= st {
+			shift += len(e.Text) - (e.End - e.Start)
+		}
+	}
+	return out, shift
 }
 
 // CompletionInfo 是补全列表里一项的说明（界面在列表旁边画文档用）：服务器给的才有（ok 为 false 是片段、词）。
@@ -402,7 +533,7 @@ type CompletionInfo struct {
 // CompletionInfo 是 d 的补全列表里 it 那项的说明。
 func (lm LSPMod) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, bool) {
 	c := &lm.a.Ws.lsps.compl
-	e := c.items[complKey(it)]
+	e := c.items[complKeyOf(it)]
 	if e == nil || c.d != d {
 		return CompletionInfo{}, false
 	}
@@ -414,7 +545,8 @@ func (lm LSPMod) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo
 // 回来把文档放进列表那一项（d.EdCompl）。
 func (lm LSPMod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 	c := &lm.a.Ws.lsps.compl
-	e := c.items[complKey(it)]
+	key := complKeyOf(it)
+	e := c.items[key]
 	if e == nil || c.d != d || e.resolving || e.resolved {
 		return
 	}
@@ -423,10 +555,10 @@ func (lm LSPMod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 		return
 	}
 	e.resolving = true
-	srv, ws, items, key := e.srv, wsScope(lm.a), c.items, complKey(it)
+	srv, ws := e.srv, wsScope(lm.a)
 	timeout := lm.a.W.Proc.LSPTimeout
-	core.Go(ws, func(context.Context) (lsp.CompletionItem, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(ws, func(parent context.Context) (lsp.CompletionItem, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Resolve(ctx, e.it)
 		cancel()
 		return res, err
@@ -445,30 +577,18 @@ func (lm LSPMod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 			e.it.Detail = res.Detail
 		}
 		e.doc = complDoc(res.Documentation)
-		if c.items == nil || c.d != d || !sameMap(c.items, items) {
+		// 每批补全都会分配新的 lspComplEntry 指针，c.items[key] == e 即保证还是同一批
+		if c.d != d || c.items[key] != e {
 			return
 		}
 		if cl := PopupsOf(d).Compl; cl != nil {
 			for i := range cl.Items {
-				if complKey(cl.Items[i]) == key {
+				if complKeyOf(cl.Items[i]) == key {
 					cl.Items[i].Documentation = e.doc
 				}
 			}
 		}
 	})
-}
-
-// sameMap 是两个 map 是同一张（不是内容一样）。
-func sameMap(x, y map[string]*lspComplEntry) bool {
-	if len(x) != len(y) {
-		return false
-	}
-	for k, v := range x {
-		if y[k] != v {
-			return false
-		}
-	}
-	return true
 }
 
 // lspComplTick 是 LSPTick 里补全的那份：这一帧刚打了字（typed 是打的字，没打为 ""）。
@@ -517,29 +637,26 @@ func (lm LSPMod) lspComplTick(d *docs.Doc, changed, typing bool, typed string, p
 func (lm LSPMod) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTick) bool {
 	c := &lm.a.Ws.lsps.compl
 	cur, n := d.Caret(), d.Buf.Len()
-	if len(d.Selections()) != 1 || n-c.resN != cur-c.resCur {
+	if len(d.Selections()) != 1 || n-c.resN != cur-c.resCur || cur < c.start || cur > n {
 		return false
 	}
 	if typing && utf8.RuneCountInString(typed) == 1 && isIdentText(typed) {
 		return false
 	}
+	if prev.buf == d.Buf && prev.cur == cur && prev.n == n {
+		return false
+	}
+	word := d.Buf.Slice(c.start, cur)
+	if word == "" {
+		return false
+	}
 	for _, e := range c.items {
-		end := c.start + len(e.text)
-		if e.text == "" || cur != end || end > n || d.Buf.Slice(c.start, end) != e.text {
-			continue
-		}
-		if prev.buf == d.Buf && prev.cur == cur && prev.n == n {
+		if e.text != word {
 			continue
 		}
 		start := c.start
-		edits, shift := lspExtraEdits(e.it.AdditionalEdits, start, c.resCur, c.resCur)
-		// 主改动已经做了（光标在 cur），别处的改动按"光标前没变"换算：在起点前的照用，光标后的挪
-		for i := range edits {
-			if edits[i].Start >= c.resCur {
-				edits[i].Start += cur - c.resCur
-				edits[i].End += cur - c.resCur
-			}
-		}
+		en0 := max(c.resCur, max(e.it.End, e.it.ReplaceEnd))
+		edits, shift := lspExtraEdits(e.it.AdditionalEdits, start, c.resCur, en0, cur, n)
 		lm.lspCancelCompl()
 		SnippetsOf(d).Offer, lm.a.Ws.lsps.words.offer = nil, nil
 		if len(edits) > 0 {

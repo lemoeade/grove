@@ -3,11 +3,11 @@ package ged
 import (
 	"slices"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -34,7 +34,7 @@ func (d *editLayer) Caret() (line, off int, ok bool) {
 // PlaceCaret 把光标放到新的一边第 line 行第 off 个字节前（就地编辑时），滚到看得见。
 func (d *Diff) PlaceCaret(line, off int) {
 	p := d.clampPos(pos{line, off})
-	d.sel = selection{side: 1, a: p, b: p}
+	d.sel, d.extra = selection{side: 1, a: p, b: p}, nil
 	d.side, d.goalX, d.reveal = 1, -1, true
 	d.hist.cut()
 }
@@ -48,11 +48,7 @@ func (d *diffLayer) clampPos(p pos) pos {
 		return pos{}
 	}
 	p.line = min(max(p.line, 0), len(lines)-1)
-	t := lines[p.line]
-	p.off = min(max(p.off, 0), len(t))
-	for p.off > 0 && p.off < len(t) && !utf8.RuneStart(t[p.off]) {
-		p.off--
-	}
+	p.off = runeFloor(lines[p.line], p.off)
 	return p
 }
 
@@ -92,23 +88,74 @@ func (d *diffLayer) right(p pos) pos {
 	return p
 }
 
-// wordLeft / wordRight 是往左 / 右一个词（跳过中间的空白，按 tokens 切的词），行头行尾跨到上下一行。
+// tokenClass 与 linediff.Tokens 的词分类完全一致：
+// 1 = 字母/数字/下划线（不含 CJK），2 = 空白，0 = 标点与 CJK（每个字单独成词）。
+func tokenClass(r rune) int {
+	if r < 0x80 {
+		switch {
+		case r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_':
+			return 1
+		case r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\v' || r == '\f':
+			return 2
+		default:
+			return 0
+		}
+	}
+	switch {
+	case unicode.IsLetter(r) && r < 0x2E80 || unicode.IsDigit(r):
+		return 1
+	case unicode.IsSpace(r):
+		return 2
+	}
+	return 0
+}
+
+// wordLeft / wordRight 是往左 / 右一个词（跳过中间的空白，按与 linediff.Tokens 一致的局部扫描，O(wordLen) 零分配），
+// 行头行尾跨到上下一行。
 func (d *diffLayer) wordLeft(p pos) pos {
-	if p.off == 0 {
+	t := d.lines[1][p.line]
+	if p.off <= 0 {
 		return d.left(p)
 	}
-	ts := linediff.Tokens(d.lines[1][p.line])
-	for i := len(ts) - 1; i >= 0; i-- {
-		t := ts[i]
-		if t.Start >= p.off {
-			continue
+	off := min(p.off, len(t))
+	r, w := utf8.DecodeLastRuneInString(t[:off])
+	cls := tokenClass(r)
+	tkStart := off - w
+	if cls != 0 {
+		for tkStart > 0 {
+			pr, pw := utf8.DecodeLastRuneInString(t[:tkStart])
+			if tokenClass(pr) != cls {
+				break
+			}
+			tkStart -= pw
 		}
-		if isSpace(d.lines[1][p.line][t.Start:t.End]) && i > 0 && t.Start > 0 {
-			continue
-		}
-		return pos{p.line, t.Start}
 	}
-	return pos{p.line, 0}
+	if cls == 2 && tkStart > 0 {
+		tkEnd := off
+		for tkEnd < len(t) {
+			nr, nw := utf8.DecodeRuneInString(t[tkEnd:])
+			if tokenClass(nr) != 2 {
+				break
+			}
+			tkEnd += nw
+		}
+		if isSpace(t[tkStart:tkEnd]) {
+			r2, w2 := utf8.DecodeLastRuneInString(t[:tkStart])
+			cls2 := tokenClass(r2)
+			s2 := tkStart - w2
+			if cls2 != 0 {
+				for s2 > 0 {
+					pr, pw := utf8.DecodeLastRuneInString(t[:s2])
+					if tokenClass(pr) != cls2 {
+						break
+					}
+					s2 -= pw
+				}
+			}
+			return pos{p.line, s2}
+		}
+	}
+	return pos{p.line, tkStart}
 }
 
 func (d *diffLayer) wordRight(p pos) pos {
@@ -116,16 +163,45 @@ func (d *diffLayer) wordRight(p pos) pos {
 	if p.off >= len(t) {
 		return d.right(p)
 	}
-	for _, tk := range linediff.Tokens(t) {
-		if tk.End <= p.off {
-			continue
+	off := runeFloor(t, p.off)
+	r, w := utf8.DecodeRuneInString(t[off:])
+	cls := tokenClass(r)
+	tkEnd := off + w
+	if cls != 0 {
+		for tkEnd < len(t) {
+			nr, nw := utf8.DecodeRuneInString(t[tkEnd:])
+			if tokenClass(nr) != cls {
+				break
+			}
+			tkEnd += nw
 		}
-		if isSpace(t[tk.Start:tk.End]) && tk.End < len(t) {
-			continue
-		}
-		return pos{p.line, tk.End}
 	}
-	return pos{p.line, len(t)}
+	if cls == 2 && tkEnd < len(t) {
+		tkStart := off
+		for tkStart > 0 {
+			pr, pw := utf8.DecodeLastRuneInString(t[:tkStart])
+			if tokenClass(pr) != 2 {
+				break
+			}
+			tkStart -= pw
+		}
+		if isSpace(t[tkStart:tkEnd]) {
+			r2, w2 := utf8.DecodeRuneInString(t[tkEnd:])
+			cls2 := tokenClass(r2)
+			e2 := tkEnd + w2
+			if cls2 != 0 {
+				for e2 < len(t) {
+					nr, nw := utf8.DecodeRuneInString(t[e2:])
+					if tokenClass(nr) != cls2 {
+						break
+					}
+					e2 += nw
+				}
+			}
+			return pos{p.line, e2}
+		}
+	}
+	return pos{p.line, tkEnd}
 }
 
 func isSpace(s string) bool { return strings.TrimLeft(s, " \t") == "" }
@@ -145,7 +221,7 @@ func (d *Diff) vertical(c pos, n int, extend bool, s *Style) {
 	lines := d.lines[1]
 	if d.goalX < 0 {
 		l := d.cache.line(1, c.line, s)
-		d.goalX = l.l.Caret(l.u16[min(c.off, len(l.u16)-1)]).X
+		d.goalX = l.l.Caret(l.u16At(c.off)).X
 	}
 	goal := d.goalX
 	if n == 1 || n == -1 { // 折行了：先在这一行折出来的几行里上下走
@@ -193,12 +269,31 @@ func (d *Diff) replace(s *Style, a, b pos, ins string, kind editKind) {
 	if a == b && ins == "" {
 		return
 	}
-	off := func(p pos) int { return s.Buf.Offset(text.Pos{Line: p.line, Col: p.off}) }
 	if kind == editTyping && strings.Contains(ins, "\n") {
 		kind = editOther
 	}
+	if d.batchOn {
+		// 多光标批量模式：先只收进队列不改缓冲区，若与前一条重叠或同一光标二次改动则中止批量退回逐个执行。
+		if n := len(d.batch); n > 0 {
+			prev := d.batch[n-1]
+			if prev.idx == d.batchIdx || a.less(prev.b) || (a == prev.b && prev.a == prev.b && a == b) {
+				d.batchAbort = true
+				return
+			}
+		}
+		d.batch = append(d.batch, batchEdit{a: a, b: b, ins: ins, kind: kind, idx: d.batchIdx})
+		c := after(a, ins)
+		d.sel = selection{side: 1, a: c, b: c}
+		d.side, d.goalX, d.reveal = 1, -1, true
+		return
+	}
+	startOff := s.Buf.Offset(text.Pos{Line: a.line, Col: a.off})
+	endOff := startOff
+	if b != a {
+		endOff = s.Buf.Offset(text.Pos{Line: b.line, Col: b.off})
+	}
 	pre := s.Buf.Version()
-	d.hist.edit(s.Buf, kind, func() { s.Buf.Edit(text.Edit{Start: off(a), End: off(b), Text: ins}) })
+	d.hist.edit(s.Buf, kind, func() { s.Buf.Edit(text.Edit{Start: startOff, End: endOff, Text: ins}) })
 	c := after(a, ins)
 	if d.recOn {
 		d.recs = append(d.recs, change{a, b, c})
@@ -222,21 +317,14 @@ func (d *Diff) reload(s *Style) { d.update(d.lines[0], linesOf(s.Buf)); d.keyTo(
 
 // changedEnd 是从 before 变成 now 时，now 里变了的那段的末尾（撤销、重做后光标放这）。
 func changedEnd(before, now []string) pos {
-	p := 0
-	for p < len(before) && p < len(now) && before[p] == now[p] {
-		p++
-	}
-	q := 0
-	for q < len(before)-p && q < len(now)-p && before[len(before)-1-q] == now[len(now)-1-q] {
-		q++
-	}
-	last := len(now) - 1 - q // now 里变了的最后一行
-	if last < p {            // now 里没有变了的行（整行删掉）：放到那一行的开头
+	p, del, add := diffSpan(before, now)
+	last := p + add - 1 // now 里变了的最后一行
+	if last < p {       // now 里没有变了的行（整行删掉）：放到那一行的开头
 		return pos{min(p, max(len(now)-1, 0)), 0}
 	}
 	t := now[last]
 	off := len(t)
-	if bl := len(before) - 1 - q; bl >= p { // 去掉和原来那行一样的尾巴
+	if bl := p + del - 1; bl >= p { // 去掉和原来那行一样的尾巴
 		o := before[bl]
 		k := 0
 		for k < len(t) && k < len(o) && t[len(t)-1-k] == o[len(o)-1-k] {
@@ -251,10 +339,7 @@ func changedEnd(before, now []string) pos {
 			off = max(off, min(h, len(t)))
 		}
 	}
-	for off > 0 && off < len(t) && !utf8.RuneStart(t[off]) {
-		off--
-	}
-	return pos{last, off}
+	return pos{last, runeFloor(t, off)}
 }
 
 // editInput 接就地编辑时的字、输入法、编辑菜单的剪切 / 粘贴 / 撤销 / 重做；不是这些（或不在编辑）返回 handled 为 false。
@@ -368,8 +453,9 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if y+g.lh+margin > d.ScrollY+g.h {
 		d.ScrollY = y + g.lh + margin - g.h
 	}
+	var stickyBuf [stickyMax]int
 	for range stickyMax + 1 {
-		stuck := float32(len(d.sticky.want(1, g, s))) * g.lh
+		stuck := float32(len(d.sticky.wantInto(1, g, s, stickyBuf[:0]))) * g.lh
 		if y-margin >= d.ScrollY+stuck {
 			break
 		}
@@ -381,7 +467,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if d.wrap.on {
 		return
 	}
-	x := l.l.Caret(l.u16[min(c.off, len(l.u16)-1)]).X
+	x := l.l.Caret(l.u16At(c.off)).X
 	room := g.paneW[1] - g.textX - g.right
 	if x < d.scrollX[1] {
 		d.scrollX[1] = max(0, x-4*g.cw)
@@ -396,19 +482,28 @@ func (d *Diff) rowOfLine(side, line int) int {
 		d.fold.reveal(line)
 		return d.plainRow(line)
 	}
-	for i := range d.nrows() {
-		r := d.row(i)
+	for {
+		i := d.diffSearch(side, line)
+		if i >= len(d.rows) {
+			return -1
+		}
+		r := d.rows[i]
 		l := lineOf(r, side)
 		switch {
 		case r.Kind == Fold && l <= line && line < l+r.N:
 			d.coll.Expand(i)
-			return d.rowOfLine(side, line)
 		case r.Kind != Fold && l == line:
 			return i
+		default:
+			return -1
 		}
 	}
-	return -1
 }
 
-// sameLines 是两份行一样不一样。
-func sameLines(a, b []string) bool { return slices.Equal(a, b) }
+// sameSlice 是 a、b 是不是同一份切片（同一块底层数组、一样长；都是空的也算）。
+func sameSlice(a, b []string) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// sameLines 是两份行一样不一样。同一底层数组直接 O(1) 返回。
+func sameLines(a, b []string) bool { return sameSlice(a, b) || slices.Equal(a, b) }

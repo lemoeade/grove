@@ -2,6 +2,8 @@ package shellrun
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -45,5 +47,64 @@ func TestRunMissing(t *testing.T) {
 		if res.Missing != tc.want {
 			t.Errorf("%s：Missing=%q（退出码 %d，stderr %q），要 %q", tc.name, res.Missing, res.Exit, res.Stderr, tc.want)
 		}
+	}
+}
+
+// Quote / QuoteFish / QuoteFor：以 '=' 或 '%' 开头的参数加引号（防 zsh EQUALS 与 fish 作业展开）；fish 单引号内转义 '\' 与 '\” 防注入。
+func TestQuoteAndFish(t *testing.T) {
+	for _, tc := range []struct{ in, posix, fish string }{
+		{"plain.go", "plain.go", "plain.go"},
+		{"=ls", "'=ls'", "'=ls'"},
+		{"%self", "'%self'", "'%self'"},
+		{"%1", "'%1'", "'%1'"},
+		{"foo%bar", "foo%bar", "foo%bar"},
+		{"a'b", `'a'\''b'`, `'a\'b'`},
+		{`a\'$(id)`, `'a\'\''$(id)'`, `'a\\\'$(id)'`},
+		{`trailing\`, `'trailing\'`, `'trailing\\'`},
+		{"", "''", "''"},
+	} {
+		if got := Quote(tc.in); got != tc.posix {
+			t.Errorf("Quote(%q) = %q，应为 %q", tc.in, got, tc.posix)
+		}
+		if got := QuoteFish(tc.in); got != tc.fish {
+			t.Errorf("QuoteFish(%q) = %q，应为 %q", tc.in, got, tc.fish)
+		}
+		if got := QuoteFor("/opt/homebrew/bin/fish", tc.in); got != tc.fish {
+			t.Errorf("QuoteFor(fish, %q) = %q，应为 %q", tc.in, got, tc.fish)
+		}
+		if got := QuoteFor("/bin/zsh", tc.in); got != tc.posix {
+			t.Errorf("QuoteFor(zsh, %q) = %q，应为 %q", tc.in, got, tc.posix)
+		}
+	}
+	// 在真实 /bin/sh 里跑一次带反斜杠和单引号的 Quote，确认输出原样、没有命令执行
+	payload := `a\'$(echo PWNED)b`
+	res := Run(context.Background(), "/bin/sh", t.TempDir(), "printf '%s' "+Quote(payload), "", 10*time.Second, 1000)
+	if res.Exit != 0 || res.Stdout != payload {
+		t.Errorf("sh 实测 Quote 失败：exit=%d out=%q (要 %q)", res.Exit, res.Stdout, payload)
+	}
+}
+
+// 超时先发 SIGTERM（允许脚本优雅清理），不理会 SIGTERM 的随后会被 SIGKILL 杀掉。
+func TestRunGracefulTermThenKill(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "got-term")
+	// 捕获 SIGTERM 写标记文件后立即退出
+	cmd := `trap 'echo ok > ` + Quote(marker) + `; exit 0' TERM; sleep 10`
+	res := Run(context.Background(), "/bin/sh", dir, cmd, "", 200*time.Millisecond, 1000)
+	if !res.Timeout && res.Exit != 0 {
+		t.Fatalf("意外结果：%+v", res)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Errorf("超时前未收到 SIGTERM：%v", err)
+	}
+
+	// 忽略 SIGTERM 的子进程仍会在 killGrace 后被 SIGKILL 终止
+	start := time.Now()
+	res2 := Run(context.Background(), "/bin/sh", dir, `trap '' TERM; sleep 10`, "", 150*time.Millisecond, 1000)
+	if !res2.Timeout {
+		t.Errorf("忽略 SIGTERM 的命令应报 Timeout：%+v", res2)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("忽略 SIGTERM 的命令花了 %v 才结束", d)
 	}
 }

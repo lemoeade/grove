@@ -4,8 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io"
 	"maps"
-	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -395,9 +395,8 @@ func (lm LSPMod) lspSubscribe() {
 	up, ws := lm.a.W.Update, wsScope(lm.a)
 	lm.lsp().Subscribe(lm.a, lsp.Sub{
 		Diagnostics: func(ev lsp.Diagnostics) {
-			// 换算行列、编辑器里的位置都在后台做（1000 条，长行；主线程上不拷缓冲区、不扫文字）
-			ps := problems.FromLSP(ev)
-			ds := problems.LSPDiagnostics(ev, ps)
+			// 换算行列、编辑器里的位置都在后台一次遍历做完（主线程上不拷缓冲区、不扫文字）
+			ps, ds := problems.FromLSPWithDiags(ev)
 			up(func() {
 				if ws.Alive() {
 					lm.lspDiagnostics(ev, ps, ds)
@@ -430,10 +429,27 @@ func (lm LSPMod) SyncLSP(d *docs.Doc) {
 		return
 	}
 	lm.lspCheckSettings()
-	reg := lm.a.Ws.lsps.docs[d.Buf]
-	if reg != nil && reg.set == lm.a.Ws.lsps.set && reg.ver == d.Buf.Version() && reg.lang == d.Buf.Language() && (!reg.attached() || reg.path == d.Abs) {
-		lm.lspSweep()
-		return
+	ls := &lm.a.Ws.lsps
+	reg := ls.docs[d.Buf]
+	ver := d.Buf.Version()
+	if reg != nil && reg.set == ls.set && reg.lang == d.Buf.Language() {
+		if reg.ver == ver && (!reg.attached() || reg.path == d.Abs) {
+			lm.lspSweep()
+			return
+		}
+		// 打字快路径：仅版本号递增、路径/根/资格/设置都未变，原地更新版本并直接 Change，免去重新匹配和 reflect.DeepEqual
+		if reg.attached() && reg.path == d.Abs && reg.root == d.Root && lspEligible(d) && (d.Root == "" || lm.a.RepoFor(d.Root) != nil) {
+			reg.ver = ver
+			doc := lm.lspDoc(d, reg)
+			if reg.srv != nil {
+				reg.srv.Change(doc)
+			}
+			for _, e := range reg.extras {
+				e.srv.Change(doc)
+			}
+			lm.lspSweep()
+			return
+		}
 	}
 	lm.lspRegister(d, reg)
 	lm.lspSweep()
@@ -509,36 +525,75 @@ func (lm LSPMod) lspDoc(d *docs.Doc, reg *lspReg) lsp.Doc {
 	return lsp.Doc{Owner: lm.a, Holder: d.Buf, Path: reg.path, Root: reg.root, Version: snap.Version(), Text: snap}
 }
 
-// lspSweep 至多一秒一次：关掉已经没有标签拿着的缓冲区的登记（预览标签被顶掉、重读换了缓冲区）。
+// lspSweep 至多一秒一次：关掉已经没有标签拿着的缓冲区的登记，并清理 ticks / outline / hovers / words.docs 的残留引用。
 func (lm LSPMod) lspSweep() {
-	if len(lm.a.Ws.lsps.docs) == 0 {
+	ls := &lm.a.Ws.lsps
+	if len(ls.docs) == 0 && len(ls.ticks) == 0 && len(ls.outline) == 0 && len(ls.hovers) == 0 &&
+		len(ls.words.docs) == 0 && ls.words.offer == nil && ls.compl.buf == nil && ls.sig.buf == nil {
 		return
 	}
 	now := time.Now()
-	if now.Sub(lm.a.Ws.lsps.swept) < time.Second {
+	if now.Sub(ls.swept) < time.Second {
 		return
 	}
-	lm.a.Ws.lsps.swept = now
-	live := map[*text.Buffer]bool{}
-	for _, d := range lm.edTabs().AllDocs() {
+	ls.swept = now
+	all := lm.edTabs().AllDocs()
+	live := make(map[*text.Buffer]bool, len(all))
+	liveDocs := make(map[*docs.Doc]bool, len(all))
+	for _, d := range all {
+		liveDocs[d] = true
 		if d.Buf != nil {
 			live[d.Buf] = true
 		}
 	}
-	for b, reg := range lm.a.Ws.lsps.docs {
+	for b, reg := range ls.docs {
 		if !live[b] {
 			reg.closeAll(b)
-			delete(lm.a.Ws.lsps.docs, b)
+			delete(ls.docs, b)
 		}
+	}
+	if len(ls.hovers) > 0 {
+		ls.hovers = slices.DeleteFunc(ls.hovers, func(e lspHoverHit) bool { return !live[e.key.buf] })
+	}
+	for k := range ls.hoverWait {
+		if !live[k.buf] {
+			delete(ls.hoverWait, k)
+		}
+	}
+	if ls.hoverWant.buf != nil && !live[ls.hoverWant.buf] {
+		ls.hoverWant = lspHoverKey{}
+	}
+	for d := range ls.words.docs {
+		if !liveDocs[d] {
+			delete(ls.words.docs, d)
+		}
+	}
+	if o := ls.words.offer; o != nil && !liveDocs[o.d] {
+		ls.words.offer = nil
 	}
 	lm.lspSweepTicks(live)
 }
 
-// lspRelease 是标签 d 关了（RemoveDoc）：没有别的标签拿着它的缓冲区就去掉登记（服务器收到 didClose）。
+// lspRelease 是标签 d 关了（RemoveDoc）：释放按标签记的缓存（ticks / words.docs / words.offer / compl / sig），
+// 没有别的标签拿着它的缓冲区时也释放缓冲区的登记、大纲、悬停、补全、签名帮助与问题锚点（服务器收到 didClose）。
 func (lm LSPMod) lspRelease(d *docs.Doc) {
+	if d == nil {
+		return
+	}
+	ls := &lm.a.Ws.lsps
+	delete(ls.ticks, d)
+	delete(ls.words.docs, d)
+	if ls.words.offer != nil && ls.words.offer.d == d {
+		ls.words.offer = nil
+	}
+	if ls.compl.d == d {
+		lm.lspCancelCompl()
+	}
+	if ls.sig.d == d {
+		lm.lspCloseSig()
+	}
 	b := d.Buf
-	reg := lm.a.Ws.lsps.docs[b]
-	if b == nil || reg == nil {
+	if b == nil {
 		return
 	}
 	for _, o := range lm.edTabs().AllDocs() {
@@ -546,8 +601,29 @@ func (lm LSPMod) lspRelease(d *docs.Doc) {
 			return
 		}
 	}
-	reg.closeAll(b)
-	delete(lm.a.Ws.lsps.docs, b)
+	if reg := ls.docs[b]; reg != nil {
+		reg.closeAll(b)
+		delete(ls.docs, b)
+	}
+	delete(ls.outline, b)
+	if len(ls.hovers) > 0 {
+		ls.hovers = slices.DeleteFunc(ls.hovers, func(e lspHoverHit) bool { return e.key.buf == b })
+	}
+	for k := range ls.hoverWait {
+		if k.buf == b {
+			delete(ls.hoverWait, k)
+		}
+	}
+	if ls.hoverWant.buf == b {
+		ls.hoverWant = lspHoverKey{}
+	}
+	if ls.compl.buf == b {
+		lm.lspCancelCompl()
+	}
+	if ls.sig.buf == b {
+		lm.lspCloseSig()
+	}
+	lm.probs().ReleaseBuf(b)
 }
 
 // lspSaved 是 d 存好了（refreshSaved）：先把没发的改动发出去，服务器要的话发 didSave。
@@ -558,8 +634,11 @@ func (lm LSPMod) lspSaved(d *docs.Doc) {
 	if reg := lm.a.Ws.lsps.docs[d.Buf]; reg != nil && reg.attached() {
 		reg.ver = d.Buf.Version()
 		doc := lm.lspDoc(d, reg)
-		for _, s := range reg.servers() {
-			s.Save(doc)
+		if reg.srv != nil {
+			reg.srv.Save(doc)
+		}
+		for _, e := range reg.extras {
+			e.srv.Save(doc)
 		}
 	}
 }
@@ -575,6 +654,7 @@ func (lm LSPMod) lspDetach() {
 	lm.lspCloseSig()
 	lm.lspCancelWsym()
 	lm.a.Ws.lsps.ticks, lm.a.Ws.lsps.outline = nil, nil
+	lm.a.Ws.lsps.words = wordCache{}
 	lm.a.Ws.lsps.refSeq.Cancel()
 	lm.cancelRefactor("窗口换了工作区")
 	lm.a.Ws.lsps.edit.cmdWait, lm.a.Ws.lsps.edit.cmdBy = 0, nil
@@ -844,14 +924,32 @@ func (lm LSPMod) LSPStatuses() []LSPServerInfo {
 	if d == nil || !d.IsFile() || d.Buf == nil || d.Abs == "" {
 		return nil
 	}
-	var out []LSPServerInfo
-	if in, ok := lm.LSPStatus(); ok && in.On {
-		out = append(out, in)
+	lm.lspCheckSettings()
+	specs := lm.a.Ws.lsps.specs
+	if len(specs) == 0 {
+		return nil
 	}
-	extras := lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
-	for _, in := range lm.LSPServers() {
-		if in.Extra && in.On && slices.ContainsFunc(extras, func(sp lsp.Spec) bool { return sp.Name == in.Name }) {
-			out = append(out, in)
+	lang := problems.LangName(d)
+	sp, hasMain := lspResolve(specs, d.Abs, lang)
+	extras := lsp.Extras(specs, d.Abs, lang)
+	if !hasMain && len(extras) == 0 {
+		return nil
+	}
+	infos := lm.LSPServers()
+	out := make([]LSPServerInfo, 0, 1+len(extras))
+	if hasMain {
+		for _, in := range infos {
+			if in.Name == sp.Name && in.On {
+				out = append(out, in)
+				break
+			}
+		}
+	}
+	if len(extras) > 0 {
+		for _, in := range infos {
+			if in.Extra && in.On && slices.ContainsFunc(extras, func(e lsp.Spec) bool { return e.Name == in.Name }) {
+				out = append(out, in)
+			}
 		}
 	}
 	return out
@@ -863,6 +961,24 @@ func (lm LSPMod) LSPOn(name string) bool {
 	return ok
 }
 
+// mutateLangServers 复制一份 Settings.LangServers 交给 fn 修改，成功后落回设置（空表归 nil）并通知所有窗口。
+func (lm LSPMod) mutateLangServers(fn func(map[string]workspace.LangServer) error) error {
+	s := &lm.a.W.Shared.Settings
+	m := maps.Clone(s.LangServers)
+	if m == nil {
+		m = map[string]workspace.LangServer{}
+	}
+	if err := fn(m); err != nil {
+		return err
+	}
+	if len(m) == 0 {
+		m = nil
+	}
+	s.LangServers = m
+	lm.prefs().SettingsChanged()
+	return nil
+}
+
 // LSPToggle 开 / 关名为 name 的语言服务器（内置的，或设置里有的自定义服务器；存进 state.json，所有窗口跟着）。
 // 关掉的服务器的进程由 SetSpecs 停掉；开了的在打开它管的文件时才起。
 func (lm LSPMod) LSPToggle(name string) {
@@ -870,23 +986,19 @@ func (lm LSPMod) LSPToggle(name string) {
 	if _, ok := lm.a.W.Proc.lspBuiltin(name); !ok && !workspace.IsCustomServer(name, s.LangServers[name]) {
 		return
 	}
-	m := maps.Clone(s.LangServers)
-	if m == nil {
-		m = map[string]workspace.LangServer{}
-	}
-	e := m[name]
-	e.On = !e.On
-	if e.IsZero() {
-		delete(m, name)
-	} else {
-		m[name] = e
-	}
-	if len(m) == 0 {
-		m = nil
-	}
-	s.LangServers = m
-	lm.prefs().SettingsChanged()
-	if e.On {
+	var on bool
+	_ = lm.mutateLangServers(func(m map[string]workspace.LangServer) error {
+		e := m[name]
+		e.On = !e.On
+		on = e.On
+		if e.IsZero() {
+			delete(m, name)
+		} else {
+			m[name] = e
+		}
+		return nil
+	})
+	if on {
 		lm.a.Ws.Toast = i18n.Tf("已启用 %s", name)
 	} else {
 		lm.a.Ws.Toast = i18n.Tf("已停用 %s", name)
@@ -1063,7 +1175,7 @@ func (lm LSPMod) lspDiagHome(ev lsp.Diagnostics, abs string) (root, rel string, 
 		if lm.a.RepoFor(ev.Root) == nil {
 			return "", filepath.ToSlash(abs), false
 		}
-		if r, err := filepath.Rel(ev.Root, abs); err == nil && r != "." && !strings.HasPrefix(r, "..") {
+		if r, err := filepath.Rel(ev.Root, abs); err == nil && r != "." && !isUp(r) {
 			return ev.Root, filepath.ToSlash(r), true
 		}
 	}
@@ -1119,8 +1231,8 @@ func (lm LSPMod) lspDefinition(d *docs.Doc, off int) bool {
 	r := lm.a.RepoFor(root)
 	seq := lm.a.Ws.lsps.defSeq.Next()
 	timeout := lm.a.W.Proc.LSPTimeout
-	core.Go(ws, func(context.Context) (lspDef, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(ws, func(parent context.Context) (lspDef, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Definition(ctx, doc, off)
 		cancel()
 		var ts []lspTarget
@@ -1153,12 +1265,19 @@ type lspDef struct {
 	ts  []lspTarget
 }
 
-// lspTargets 把定义的位置读成行列（后台）：同一个文件只读一次，超过 lspMaxBytes 的不读（列按字符数近似）；去重，最多 lspMaxTargets 处。
-func lspTargets(res lsp.Definition) []lspTarget {
-	texts := map[string]*lsp.StringText{}
+// resolveLSPLocations 把语言服务器给的一批位置（定义、引用）读成行列和那一行预览（后台）：
+// 开着的文件优先用 open 里的快照，没开的以普通文件安全读盘（同一个文件只读一次，超过 lspMaxBytes 不读）；
+// 按（文件, 行）去重，最多 limit 处。
+func resolveLSPLocations(locs []lsp.Location, enc lsp.Encoding, open map[string]lsp.Text, limit int) []lspTarget {
+	type locKey struct {
+		abs  string
+		line int
+	}
+	texts := map[string]lsp.Text{}
+	mappers := map[string]*lsp.PosMapper{}
 	var out []lspTarget
-	seen := map[[2]any]bool{}
-	for _, loc := range res.Locations {
+	seen := map[locKey]bool{}
+	for _, loc := range locs {
 		abs, ok := loc.URI.Path()
 		if !ok {
 			continue
@@ -1166,40 +1285,70 @@ func lspTargets(res lsp.Definition) []lspTarget {
 		abs = filepath.Clean(abs)
 		t, ok := texts[abs]
 		if !ok {
-			if fi, err := os.Stat(abs); err == nil && fi.Mode().IsRegular() && fi.Size() <= lspMaxBytes {
-				if b, err := os.ReadFile(abs); err == nil && utf8.Valid(b) {
-					t = lsp.TextOf(strings.ReplaceAll(string(b), "\r\n", "\n"))
+			if ot, hasOpen := open[abs]; hasOpen {
+				t = ot
+			} else if f, fi, err := files.OpenRegular(abs); err == nil {
+				if fi.Size() <= lspMaxBytes {
+					if b, rerr := io.ReadAll(io.LimitReader(f, lspMaxBytes+1)); rerr == nil && len(b) <= lspMaxBytes && utf8.Valid(b) {
+						t = lsp.TextOf(strings.ReplaceAll(string(b), "\r\n", "\n"))
+					}
 				}
+				_ = f.Close()
 			}
 			texts[abs] = t
+			if t != nil {
+				mappers[abs] = lsp.NewPosMapper(t, enc)
+			}
 		}
 		tg := lspTarget{abs: abs, pos: loc.Range.Start, line: loc.Range.Start.Line, col: loc.Range.Start.Character}
 		if t != nil {
-			o := lsp.ToOff(t, loc.Range.Start, res.Encoding)
-			tg.line = t.LineOf(o)
-			tg.col = o - t.LineStart(tg.line)
-			tg.text = strings.TrimSpace(t.Slice(t.LineStart(tg.line), t.LineEnd(tg.line)))
-			if len(tg.text) > 160 {
-				tg.text = tg.text[:160]
-			}
+			_, tg.line, tg.col = mappers[abs].ToOffLineCol(loc.Range.Start)
+			tg.text = clip(strings.TrimSpace(t.Slice(t.LineStart(tg.line), t.LineEnd(tg.line))), 160)
 		}
-		k := [2]any{abs, tg.line}
+		k := locKey{abs, tg.line}
 		if seen[k] {
 			continue
 		}
 		seen[k] = true
 		out = append(out, tg)
-		if len(out) == lspMaxTargets {
+		if len(out) == limit {
 			break
 		}
 	}
 	return out
 }
 
+// lspTargets 把定义的位置读成行列（后台）：同一个文件只读一次，超过 lspMaxBytes 的不读（列按字符数近似）；去重，最多 lspMaxTargets 处。
+func lspTargets(res lsp.Definition) []lspTarget {
+	return resolveLSPLocations(res.Locations, res.Encoding, nil, lspMaxTargets)
+}
+
+// lspLocationItem 把一处解析好的定义或引用位置组装成命令面板项（落在仓库内写 仓库/路径:行，否则 ~/…:行）。
+func (lm LSPMod) lspLocationItem(word string, hits []int, t lspTarget, isRef bool) PaletteItem {
+	it := PaletteItem{Kind: ItemSymbol, Text: word, Hits: hits, Detail: t.text, Sym: outline.Var,
+		jump: docs.Jump{Line: t.line, Col: t.col}, at: true, ref: isRef}
+	if r, rel := lm.a.Ws.repoOfPath(t.abs); r != nil {
+		it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(t.line+1)
+	} else {
+		it.abs, it.Loc = t.abs, files.Tilde(t.abs)+":"+strconv.Itoa(t.line+1)
+	}
+	return it
+}
+
+// lspWordHits 返回 word 每个字节的下标，作为面板里的高亮命中位置。
+func lspWordHits(word string) []int {
+	hits := make([]int, len(word))
+	for i := range word {
+		hits[i] = i
+	}
+	return hits
+}
+
 // lspJump 跳到定义的结果（主线程）：开着的文件按缓冲区重新换算列（没存的改动也算）；一处直接开，几处开面板。
 func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
+	allDocs := lm.edTabs().AllDocs()
 	for i, t := range ts {
-		for _, od := range lm.edTabs().AllDocs() {
+		for _, od := range allDocs {
 			if od.IsFile() && od.Abs == t.abs && od.Buf != nil && !od.Loading {
 				snap := od.Buf.Snapshot()
 				o := lsp.ToOff(snap, t.pos, enc)
@@ -1215,24 +1364,15 @@ func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding)
 		return
 	}
 	sites := lm.definitions(word)
+	hits := lspWordHits(word)
 	items := make([]PaletteItem, 0, len(ts))
-	hits := make([]int, 0, len(word))
-	for i := range word {
-		hits = append(hits, i)
-	}
 	for _, t := range ts {
-		it := PaletteItem{Kind: ItemSymbol, Text: word, Hits: hits, Detail: t.text, Sym: outline.Var,
-			jump: docs.Jump{Line: t.line, Col: t.col}, at: true}
+		it := lm.lspLocationItem(word, hits, t, false)
 		if i := slices.IndexFunc(sites, func(s defSite) bool { return s.abs == t.abs && s.line == t.line }); i >= 0 {
 			it.Sym = sites[i].kind
 			if sites[i].detail != "" {
 				it.Detail = sites[i].detail
 			}
-		}
-		if r, rel := lm.a.Ws.repoOfPath(t.abs); r != nil {
-			it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(t.line+1)
-		} else {
-			it.abs, it.Loc = t.abs, files.Tilde(t.abs)+":"+strconv.Itoa(t.line+1)
 		}
 		items = append(items, it)
 	}
@@ -1315,8 +1455,8 @@ func (lm LSPMod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 	lm.a.Ws.lsps.hoverWait[key] = true
 	srv, ws, dgen, name := reg.srv, wsScope(lm.a), d.Gen.Count(), reg.name
 	timeout := lm.a.W.Proc.LSPTimeout
-	core.Go(ws, func(context.Context) (*Hover, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(ws, func(parent context.Context) (*Hover, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Hover(ctx, doc, off)
 		cancel()
 		var h *Hover
@@ -1367,25 +1507,52 @@ var (
 // lspHoverText 把服务器的悬停内容化成提示里的两段：第一个代码块是声明（Code，等宽字），别的是说明（Doc），去掉链接、强调这些标记；
 // 两段一共不超过 lspHoverMax 字节。纯文本的整段算说明。
 func lspHoverText(c lsp.MarkupContent) (code, doc string) {
-	v := strings.ReplaceAll(c.Value, "\r\n", "\n")
+	v := c.Value
+	if strings.Contains(v, "\r\n") {
+		v = strings.ReplaceAll(v, "\r\n", "\n")
+	}
 	if c.Kind != "markdown" {
 		return "", clip(strings.TrimSpace(v), lspHoverMax)
 	}
-	if m := mdFence.FindStringSubmatchIndex(v); m != nil {
-		code = strings.TrimRight(v[m[4]:m[5]], " \t\n")
-		v = v[:m[0]] + "\n" + v[m[1]:]
+	if strings.Contains(v, "```") || strings.Contains(v, "~~~") {
+		if m := mdFence.FindStringSubmatchIndex(v); m != nil {
+			code = strings.TrimRight(v[m[4]:m[5]], " \t\n")
+			v = v[:m[0]] + "\n" + v[m[1]:]
+		}
+		if strings.Contains(v, "```") || strings.Contains(v, "~~~") {
+			v = mdFence.ReplaceAllString(v, "$2") // 别的代码块：留里面的字
+		}
 	}
-	v = mdFence.ReplaceAllString(v, "$2") // 别的代码块：留里面的字
-	v = mdLink.ReplaceAllString(v, "$1")
-	v = mdAuto.ReplaceAllString(v, "$1")
-	v = mdBold.ReplaceAllString(v, "$1$2")
-	v = mdStar.ReplaceAllString(v, "$1$2")
-	v = mdUnder.ReplaceAllString(v, "$1$2$3")
-	v = mdTick.ReplaceAllString(v, "$1")
-	v = mdHead.ReplaceAllString(v, "")
-	v = mdRule.ReplaceAllString(v, "")
-	v = mdEscape.ReplaceAllString(v, "$1")
-	v = mdBlank.ReplaceAllString(v, "\n\n")
+	if strings.Contains(v, "](") {
+		v = mdLink.ReplaceAllString(v, "$1")
+	}
+	if strings.Contains(v, "://") && strings.IndexByte(v, '<') >= 0 {
+		v = mdAuto.ReplaceAllString(v, "$1")
+	}
+	if strings.Contains(v, "**") || strings.Contains(v, "__") {
+		v = mdBold.ReplaceAllString(v, "$1$2")
+	}
+	if strings.IndexByte(v, '*') >= 0 {
+		v = mdStar.ReplaceAllString(v, "$1$2")
+	}
+	if strings.IndexByte(v, '_') >= 0 {
+		v = mdUnder.ReplaceAllString(v, "$1$2$3")
+	}
+	if strings.IndexByte(v, '`') >= 0 {
+		v = mdTick.ReplaceAllString(v, "$1")
+	}
+	if strings.IndexByte(v, '#') >= 0 {
+		v = mdHead.ReplaceAllString(v, "")
+	}
+	if strings.Contains(v, "---") || strings.Contains(v, "***") || strings.Contains(v, "___") {
+		v = mdRule.ReplaceAllString(v, "")
+	}
+	if strings.IndexByte(v, '\\') >= 0 {
+		v = mdEscape.ReplaceAllString(v, "$1")
+	}
+	if strings.Contains(v, "\n\n\n") {
+		v = mdBlank.ReplaceAllString(v, "\n\n")
+	}
 	code = clip(code, lspHoverMax)
 	doc = clip(strings.TrimSpace(v), lspHoverMax-len(code))
 	return code, doc
@@ -1487,6 +1654,7 @@ type lspProbDeps interface {
 	LSPDrop(server, root string, all bool)
 	LSPDropCoveredLint(d *docs.Doc)
 	LSPReplace(server, abs, root, rel string, ps []problems.Problem) bool
+	ReleaseBuf(buf *text.Buffer)
 }
 
 func (lm LSPMod) probs() lspProbDeps { return lm.a.Probs() }

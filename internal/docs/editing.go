@@ -23,7 +23,10 @@ func (d *Doc) CaretPos() text.Pos {
 
 // Selection 是主选择。
 func (d *Doc) Selection() text.Selection {
-	s := d.selections()
+	s := d.syncSelections()
+	if len(s) == 0 {
+		return text.Selection{}
+	}
 	return s[len(s)-1]
 }
 

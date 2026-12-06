@@ -2,7 +2,6 @@ package ui
 
 import (
 	"os"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -16,11 +15,12 @@ import (
 	"github.com/lemoeade/grove/internal/gmd"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/mdprep"
+	"github.com/lemoeade/grove/internal/render"
 )
 
 // 这个文件是 Markdown 标签的预览（⇧⌘V）和旁边的预览标签（docs.MDPreview）：
 //   - 源码先过 mdprep（front matter、跨块的 <details> / <div align> 换成带编号的围栏），围栏在 CodeBlock 钩子里画成卡片、折叠块；
-//   - Block 钩子接手只有图片（和包着图片的链接）的段落、带图片的表格、放跳转记号；HTML 块见 mdhtml.go；
+//   - Block 钩子接手只有图片的段落、带图片的表格、放跳转记号；HTML 块统一走 gmd 原生 HTML + CSS 排版；
 //   - 打字时源码停下来 mdSettle 才重排（预览一直开在旁边时，每敲一个字整篇重排太费）；
 //   - 大文件（mdChunkMin 以上、没有脚注）按顶层块分段放进虚拟列表，只排看得见的几段；
 //   - 状态放在 d.MDView：切回源码再切回来不重新整理，列表的滚动位置也在。
@@ -47,26 +47,53 @@ type mdView struct {
 	seek      int // 跳转（#标题、行）滚到了第几段还没放上记号的帧数
 	env       mdEnv
 	// 并排同步（照 VS Code 的 scroll-sync：按源码行在块里按比例对齐，两边谁被滚了另一边跟过去）
-	srcTop   float64     // 上一帧源文件编辑器顶上那一行（带小数）；变了预览跟过去
-	srcSeen  bool        // srcTop 记过了
-	pvTop    float64     // 上一帧预览顶上对着源码的哪一行（带小数）；指针在预览上、它变了编辑器跟过去
-	pvSeen   bool        //
-	edQuiet  time.Time   // 编辑器是预览拖过去的：到这时之前编辑器的变化不往回传（不然两边来回拉）
-	pvQuiet  time.Time   // 预览是编辑器拖过去的：到这时之前预览的变化不往回传
-	frac     float64     // AnchorLine 的小数部分（编辑器顶上那一行滚上去了几分之几），只对 fracLine 那个 AnchorLine 算
-	fracLine int         //
-	blocks   []mdBlock   // 这一帧排到的顶层块（源码行的范围、上一帧在窗口里的位置）：同步、双击、光标标记看它
-	prev     []mdBlock   // 上一帧的 blocks：放跳转记号时找下一块的位置
-	src      *docs.Doc   // 并排预览的源文件（就地预览为空）：按它编辑器的屏幕行对齐
-	ptr      wui.Point   // 指针在预览上的位置（窗口坐标）；ptrOK 为 false 是不在
-	ptrOK    bool        //
-	dblY     float32     // 双击的地方（窗口坐标的 Y），下一帧回到源码那一行
-	dblOK    bool        //
-	cssPrep  *mdprep.Doc // css 是从哪一份整理结果收的
-	viewH    float32     // 上一帧预览的视图多高
-	bodyH    float32     // 上一帧内容多高（不分段的；不算底下的空白）
-	bottom   float32     // 这一帧内容底下留的空白（tail）
-	css      string      // 全文的 <style>
+	srcTop     float64     // 上一帧源文件编辑器顶上那一行（带小数）；变了预览跟过去
+	srcSeen    bool        // srcTop 记过了
+	pvTop      float64     // 上一帧预览顶上对着源码的哪一行（带小数）；指针在预览上、它变了编辑器跟过去
+	pvSeen     bool        //
+	edQuiet    time.Time   // 编辑器是预览拖过去的：到这时之前编辑器的变化不往回传（不然两边来回拉）
+	pvQuiet    time.Time   // 预览是编辑器拖过去的：到这时之前预览的变化不往回传
+	frac       float64     // AnchorLine 的小数部分（编辑器顶上那一行滚上去了几分之几），只对 fracLine 那个 AnchorLine 算
+	fracLine   int         //
+	blocks     []mdBlock   // 这一帧排到的顶层块（源码行的范围、上一帧在窗口里的位置）：同步、双击、光标标记看它
+	prev       []mdBlock   // 上一帧的 blocks：放跳转记号时找下一块的位置
+	src        *docs.Doc   // 并排预览的源文件（就地预览为空）：按它编辑器的屏幕行对齐
+	ptr        wui.Point   // 指针在预览上的位置（窗口坐标）；ptrOK 为 false 是不在
+	ptrOK      bool        //
+	dblY       float32     // 双击的地方（窗口坐标的 Y），下一帧回到源码那一行
+	dblOK      bool        //
+	cssPrep    *mdprep.Doc // css 是从哪一份整理结果收的
+	viewH      float32     // 上一帧预览的视图多高
+	bodyH      float32     // 上一帧内容多高（不分段的；不算底下的空白）
+	bottom     float32     // 这一帧内容底下留的空白（tail）
+	css        string      // 全文的 <style>
+	linkStats  map[string]mdStatCache
+	labelTitle string
+	labelLang  string
+	label      string
+}
+
+type mdStatCache struct {
+	fi  os.FileInfo
+	err error
+	at  time.Time
+}
+
+func (v *mdView) cachedStat(p string) (os.FileInfo, error) {
+	now := time.Now()
+	if v != nil && v.linkStats != nil {
+		if e, ok := v.linkStats[p]; ok && now.Sub(e.at) < time.Second {
+			return e.fi, e.err
+		}
+	}
+	fi, err := os.Stat(p)
+	if v != nil {
+		if v.linkStats == nil || len(v.linkStats) >= 128 {
+			v.linkStats = map[string]mdStatCache{}
+		}
+		v.linkStats[p] = mdStatCache{fi: fi, err: err, at: now}
+	}
+	return fi, err
 }
 
 // mdBlock 是预览里一个顶层块：源码的第 line 行到第 next 行之前（从 0 起），r 是它上一帧在窗口里的框（还没排过是空的）。
@@ -86,22 +113,17 @@ type mdChunk struct {
 	slugs      []string
 }
 
-// mdEnvAppActs 是 Markdown 预览用到的 App 方法：出错、提示。
-type mdEnvAppActs interface {
-	Fail(title string, err error)
-	ShowToast(msg string)
-}
-
-// mdEnv 是画一个 View 时钩子要用的：顶层的（v 不为空）还管跳转记号；<details> 里面、HTML 里的段落是嵌套的。
+// mdEnv 是画一个 View 时钩子要用的：顶层的（v 不为空）还管跳转记号；<details> 里面、嵌套容器是嵌套的。
 type mdEnv struct {
 	win   *app.Window
 	md    app.MDMod
 	prefs app.PrefsMod
-	acts  mdEnvAppActs
+	acts  failToastActs
 	d     *docs.Doc // 预览所在的标签：链接、图片相对它的目录，跳转记号看它的 Anchor / AnchorLine
 	prep  *mdprep.Doc
 	th    *markdown.Theme
 	v     *mdView // 顶层的才有
+	statV *mdView // 共享 linkStats 缓存的顶层视图
 	base  int     // 正在画的那段在 prep.Src 里的偏移
 	cur   string  // 正在画的那段的源码（认出顶层文档：表格单元格里的小 View 不放行号记号）
 	end   int     // 正在画的那段在 prep.Src 里到哪为止；-1 是一直到文末
@@ -109,10 +131,46 @@ type mdEnv struct {
 	align wui.Align // 外面的 <div align> / <p align>：图片一行靠哪边
 	// anchor、line 是这一帧开始时的 d.Anchor / d.AnchorLine：只认帧开始时就有的跳转。这一帧里点链接时设的，
 	// 留到下一帧再放记号（点击在这一帧排版后才处理，这一帧放的记号滚不过去）
-	anchor string
-	line   int
-	o      *gmd.Options // setup 挂上钩子的那份
-	css    string       // 全文的 <style>（HTML 块按它排，见 gmd.Options.CSS）
+	anchor      string
+	line        int
+	codeIdx     int          // 正在画的代码块在 Document 里的下标，配 codeLine 校验 mdprep.RegionAt
+	codeLine    int          // 该代码块在 prep.Src 里的起始行号（从 0 起）
+	hasCodeLine bool         // codeIdx / codeLine 对当前代码块有效
+	o           *gmd.Options // setup 挂上钩子的那份
+	css         string       // 全文的 <style>（HTML 块按它排，见 gmd.Options.CSS）
+
+	// 绑定到固定 &mdEnv 的稳态钩子（首次 setup 初始化一次，跨帧复用，避免每帧分配闭包与 map）
+	bound       bool
+	codeBlockFn func(*wui.Context, *gmd.CodeBlockView)
+	blockFn     func(*wui.Context, *parser.Document, int) bool
+	linkMenuFn  func(*wui.Menu, string)
+	previewFn   func(*wui.Context, string) func(wui.Element)
+	codeLinkFn  func(string) (string, bool)
+	codeVerFn   func() uint64
+	statFn      func(string) (os.FileInfo, error)
+
+	// 渲染器钩子与当前帧快照（由 mdRender 原地更新，零分配复用闭包与 map）
+	renderCode map[string]func(*wui.Context, *gmd.CodeBlockView)
+	renderMath func(*wui.Context, string)
+	renderInl  func(string, float32) (gmd.InlineObject, bool)
+	rend       *render.Renderer
+	rendWin    *winState
+	rendDark   bool
+	rendScale  float32
+	rendZoom   float32
+	rendSize   float32
+	rendColor  string
+	rendPal    string
+}
+
+// setFrame 原地刷新当前帧字段，保留已绑定的稳态闭包与渲染器 map。
+func (e *mdEnv) setFrame(win *app.Window, md app.MDMod, prefs app.PrefsMod, acts failToastActs, d *docs.Doc, prep *mdprep.Doc, th *markdown.Theme, v, statV *mdView, depth int, align wui.Align, anchor string, line int, css string) {
+	e.win, e.md, e.prefs, e.acts, e.d = win, md, prefs, acts, d
+	e.prep, e.th, e.v, e.statV = prep, th, v, statV
+	e.base, e.cur, e.end = 0, "", 0
+	e.depth, e.align, e.anchor, e.line = depth, align, anchor, line
+	e.codeIdx, e.codeLine, e.hasCodeLine = 0, 0, false
+	e.css = css
 }
 
 // mdViewOf 是 d 的预览状态，没有就建一个。
@@ -132,31 +190,25 @@ func mdHidden(d *docs.Doc) {
 }
 
 // mdPreviewSource 是预览要显示的源码：旁边的预览标签显示源标签的（源标签关了为空、ok 为 false）。
-func mdPreviewSource(allDocs func() []*docs.Doc, d *docs.Doc) (string, bool) {
+func mdPreviewSource(groupOf func(*docs.Doc) *app.Group, d *docs.Doc) (string, bool) {
 	if !app.IsSidePreview(d) {
 		return d.PreviewSource(), true
 	}
-	if s := app.PreviewSource(d); s != nil && slices.Contains(allDocs(), s) {
+	if s := app.PreviewSource(d); s != nil && groupOf(s) != nil {
 		return s.PreviewSource(), true
 	}
 	return "", false
 }
 
-// markdownPreviewAppActs 是 markdownPreview（连同它传下去的函数）用到的 App 方法。
-type markdownPreviewAppActs interface {
-	Fail(title string, err error)
-	ShowToast(msg string)
-}
-
 // markdownPreview 是 Markdown 的预览：铺满标签的一栏，照 VS Code 不限宽（大文件是虚拟列表），点链接见 App.MarkdownLink。
 // 点了 #标题 的链接（d.Anchor）、大纲里点了一项或旁边的编辑器滚了（d.AnchorLine）后，在那一块上放一个看不见、
 // 比窗口还高的记号，让它出现在视图里——视图只滚到刚好露出它，记号比视图高，那一块就到了最上面；没有这个标题就提示。
-func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.EdMod, actMD app.MDMod, actPrefs app.PrefsMod, c *wui.Context, d *docs.Doc) {
+func markdownPreview(win *app.Window, actApp failToastActs, actEd app.EdMod, actMD app.MDMod, actPrefs app.PrefsMod, c *wui.Context, d *docs.Doc) {
 	if app.IsSidePreview(d) {
 		// 没锁定的跟着换到当前的 Markdown 标签；源文件的标签没了（关了、被预览标签顶掉了）的也是，换到下一个 Markdown 文件就又有内容
 		actEd.FollowSidePreview(d)
 	}
-	src, ok := mdPreviewSource(actEd.AllDocs, d)
+	src, ok := mdPreviewSource(actEd.GroupOf, d)
 	if !ok {
 		hint := i18n.T("打开一个 Markdown 文件，预览就跟过去")
 		if app.PreviewLocked(d) {
@@ -165,6 +217,8 @@ func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.E
 		message(c, iconEye, i18n.T("源文件的标签关了"), hint, c.Theme().TextMuted)
 		return
 	}
+	ws := winOf(win)
+	ws.mdActiveFrame = ws.frameSeq
 	v := mdViewOf(d)
 	if app.IsSidePreview(d) && v.src != nil && v.src != app.PreviewSource(d) {
 		// 并排预览换了源文件（FollowSidePreview）：预览状态从头来，滚动位置从新文件来
@@ -197,16 +251,21 @@ func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.E
 		pass(v)
 	}
 	v.prev, v.blocks = v.blocks, v.prev[:0]
-	label := i18n.Tf("预览 %s", d.Title)
-	if app.IsSidePreview(d) {
-		label = d.Title // 标题已经是“预览 guide.md”
+	label := d.Title // 旁边的预览标题已经是“预览 guide.md”
+	if !app.IsSidePreview(d) {
+		lang := i18n.Lang()
+		if v.label == "" || v.labelTitle != d.Title || v.labelLang != lang {
+			v.labelTitle, v.labelLang = d.Title, lang
+			v.label = i18n.Tf("预览 %s", d.Title)
+		}
+		label = v.label
 	}
 	adopted := false
 	switch {
+	case v.prep != nil && src == v.raw:
+		v.pending = ""
 	case v.prep == nil || now.Sub(v.drawn) > mdIdle:
 		adopted = v.adopt(src)
-	case src == v.raw:
-		v.pending = ""
 	default:
 		if src != v.pending || v.pendingAt.IsZero() {
 			v.pending, v.pendingAt = src, now
@@ -224,9 +283,8 @@ func markdownPreview(win *app.Window, actApp markdownPreviewAppActs, actEd app.E
 
 	o := actMD.MarkdownOptions(d)
 	e := &v.env
-	*e = mdEnv{win: win, md: actMD, prefs: actPrefs, acts: actApp, d: d, prep: v.prep, th: mdTheme(win, actMD.EditorFont, c), v: v, css: v.styles()}
 	name, line := d.Anchor, d.AnchorLine
-	e.anchor, e.line = name, line
+	e.setFrame(win, actMD, actPrefs, actApp, d, v.prep, mdTheme(win, actMD.EditorFont, c), v, v, 0, 0, name, line, v.styles())
 	gen := e.setup(c, o)
 	o.ShareSelection = v.chunks != nil
 
@@ -448,19 +506,33 @@ func (v *mdView) laidOut(line int) bool {
 }
 
 // setup 给 o 挂上这个预览的钩子，返回行内公式的代数（见 mdRender）。
+// 钩子绑定在地址稳定的 mdEnv 上只建一次，稳态帧零闭包分配。
 func (e *mdEnv) setup(c *wui.Context, o *gmd.Options) uint64 {
-	gen := mdRender(e.md.Renderer, e.prefs.ZoomFactor, c, o)
+	gen := mdRender(e, c, o)
 	e.o = o
-	o.Theme, o.CSS, o.Strings = e.th, e.css, mdStrings()
-	o.HTML = func(c *wui.Context, html string) { mdHTML(c, e, html) }
-	o.CodeBlock = e.codeBlock
-	o.Block = e.block
-	d := e.d
-	o.LinkMenu = func(m *wui.Menu, u string) {
-		mdLinkMenu(e.win.Proc, e.win.Hooks(), e.acts.Fail, e.md.MarkdownLink, d, m, u)
+	o.Theme, o.CSS, o.Strings = e.th, e.css, mdStringsFor(winOf(e.win))
+	o.HTML = nil
+	o.ImageError = mdImageError
+	if !e.bound {
+		e.bound = true
+		e.codeBlockFn = e.codeBlock
+		e.blockFn = e.block
+		e.statFn = func(p string) (os.FileInfo, error) { return e.statV.cachedStat(p) }
+		e.linkMenuFn = func(m *wui.Menu, u string) {
+			mdLinkMenu(e.win.Proc, e.win.Hooks(), e.acts.Fail, e.md.MarkdownLink, e.d, m, u)
+		}
+		e.previewFn = func(c *wui.Context, dest string) func(wui.Element) {
+			return mdLinkPreview(e.d, e.statFn, c, dest)
+		}
+		e.codeLinkFn = e.codeLink
+		e.codeVerFn = func() uint64 { return e.md.CodeLinkVer(e.d) }
 	}
-	o.Preview = func(c *wui.Context, dest string) func(wui.Element) { return mdLinkPreview(d, os.Stat, c, dest) }
-	o.CodeLink = e.codeLink
+	o.CodeBlock = e.codeBlockFn
+	o.Block = e.blockFn
+	o.LinkMenu = e.linkMenuFn
+	o.Preview = e.previewFn
+	o.CodeLink = e.codeLinkFn
+	o.CodeLinkVer = e.codeVerFn
 	return gen
 }
 
@@ -483,36 +555,24 @@ func (e *mdEnv) block(c *wui.Context, doc *parser.Document, i int) bool {
 		mdMarker(c, 0)
 	}
 	switch b.Kind {
+	case parser.CodeBlock:
+		e.codeIdx, e.hasCodeLine = i, true
+		if e.v != nil && doc.Source() == e.cur {
+			e.codeLine = e.v.lineOf(e.base + b.Start)
+		} else {
+			e.codeLine = strings.Count(doc.Source()[:b.Start], "\n")
+		}
 	case parser.Paragraph:
 		if items := mdImageItems(doc, i); items != nil {
 			mdImages(c, e, items)
 			return true
 		}
-		if mdHTMLImages(doc.Inlines(i)) {
-			mdHTML(c, e, strings.TrimRight(doc.Lines(i), "\n"))
-			return true
-		}
 	case parser.Table:
 		if tableHasImage(doc, i) {
-			return mdImageTable(c, e.options(), doc, i)
+			return mdImageTable(c, e, doc, i)
 		}
 	}
 	return false
-}
-
-// options 是给表格单元格里的小 View 用的选项模板（mdImageTable 拷字段）：图片、链接、钩子照这个预览的。
-func (e *mdEnv) options() *gmd.Options {
-	o := &gmd.Options{}
-	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: e.d, prep: &mdprep.Doc{}, th: e.th, depth: e.depth + 1, anchor: e.anchor, o: o, css: e.css}
-	o.Theme, o.Image = e.th, e.md.ImageSource(e.d)
-	if e.o != nil {
-		o.Extensions, o.InlineMath, o.LinkMenu, o.Preview = e.o.Extensions, e.o.InlineMath, e.o.LinkMenu, e.o.Preview
-	}
-	o.OnLink = func(u string) { e.md.MarkdownLink(e.d, u) }
-	o.HTML = func(c *wui.Context, html string) { mdHTML(c, ne, html) }
-	o.Block = ne.block
-	o.CodeLink = e.codeLink
-	return o
 }
 
 // mdMarker 是跳转记号：看不见、比窗口高，让它所在的块往下 off 那里滚到视图最上面。
@@ -520,7 +580,7 @@ func mdMarker(c *wui.Context, off float32) {
 	wui.Box(c).Absolute().Top(off).Left(0).Width(1).Height(1e4).ScrollIntoView()
 }
 
-// nested 在 el 里画一段嵌套的 Markdown（<details> 的正文、HTML 里的段落）：选项、整理结果留在 el 上，和外面共用选区。
+// nested 在 el 里画一段嵌套的 Markdown（<details> 的正文、<div align> 里的内容）：选项、环境与整理结果留在 el 上，和外面共用选区。
 func (e *mdEnv) nested(c *wui.Context, el wui.Element, src string, align wui.Align) {
 	st := *wui.Local(el, mdNestKey{}, func() *mdNest { return &mdNest{o: &gmd.Options{ShareSelection: true}} })
 	if st.prep == nil || st.src != src {
@@ -531,11 +591,31 @@ func (e *mdEnv) nested(c *wui.Context, el wui.Element, src string, align wui.Ali
 		st.o = &gmd.Options{ShareSelection: true}
 	}
 	o := st.o
-	o.Image = e.md.ImageSource(e.d)
-	d := e.d
-	o.OnLink = func(u string) { e.md.MarkdownLink(d, u) }
-	ne := &mdEnv{win: e.win, md: e.md, prefs: e.prefs, acts: e.acts, d: d, prep: st.prep, th: e.th, depth: e.depth + 1, align: align, anchor: e.anchor, css: e.css}
-	ne.setup(c, o)
+	if e.o != nil && e.o.Image != nil {
+		o.Image, o.OnLink = e.o.Image, e.o.OnLink
+	} else {
+		o.Image = e.md.ImageSource(e.d)
+		d := e.d
+		o.OnLink = func(u string) { e.md.MarkdownLink(d, u) }
+	}
+	css := e.css
+	if align == wui.Center || align == wui.End {
+		if st.cssBase != e.css || st.cssAlign != align || st.css == "" {
+			a := "center"
+			if align == wui.End {
+				a = "right"
+			}
+			st.cssBase, st.cssAlign = e.css, align
+			if e.css == "" {
+				st.css = "body{text-align:" + a + "}"
+			} else {
+				st.css = "body{text-align:" + a + "}\n" + e.css
+			}
+		}
+		css = st.css
+	}
+	st.env.setFrame(e.win, e.md, e.prefs, e.acts, e.d, st.prep, e.th, nil, e.statV, e.depth+1, align, e.anchor, 0, css)
+	st.env.setup(c, o)
 	el.Children(func() { mdShow(c, st.prep.Src, o) })
 }
 
@@ -545,5 +625,9 @@ type mdNest struct {
 	src       string
 	prep      *mdprep.Doc
 	o         *gmd.Options
+	env       mdEnv
+	cssBase   string
+	cssAlign  wui.Align
+	css       string
 	remoteOff bool
 }

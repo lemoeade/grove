@@ -59,7 +59,10 @@ func SettingsJSON(s Settings) []byte {
 		case x.Kind() == reflect.Slice && x.Len() == 0:
 			b.WriteString("[]")
 		default:
-			data, _ := json.Marshal(x.Interface()) // 设置里只有字符串、数字、布尔和它们的表，不会出错
+			data, err := json.Marshal(x.Interface()) // 若含非法浮点（NaN/Inf）回退 0，避免写出非法 JSON
+			if err != nil {
+				data = []byte("0")
+			}
 			b.Write(data)
 		}
 	}
@@ -136,6 +139,17 @@ func ReadSettingsFile(data []byte) (s Settings, ignored []string, err error) {
 		if k == "softWrap" { // 老版本的软换行开关（legacySoftWrap）：开着的是 "all"，没开的就是新的默认
 			if _, ok := all["wrap"]; !ok && string(bytes.TrimSpace(v)) == "true" {
 				keep["wrap"] = json.RawMessage(`"all"`)
+			}
+			continue
+		}
+		if k == "treeStatusColors" { // 老版本的文件树状态着色开关（legacyTreeColors）：false 迁成 treeNoStatusColors=true
+			var on bool
+			if json.Unmarshal(v, &on) != nil {
+				ignored = append(ignored, k)
+				continue
+			}
+			if _, ok := all["treeNoStatusColors"]; !ok && !on {
+				keep["treeNoStatusColors"] = json.RawMessage(`true`)
 			}
 			continue
 		}

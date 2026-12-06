@@ -3,12 +3,13 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
+	"io"
 	"slices"
 	"sync/atomic"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
@@ -221,24 +222,46 @@ func (em EdMod) PeekStage() {
 		return
 	}
 	label := i18n.T("暂存这一块")
-	// 不挂仓库的 scope：读不到要照样报错；仓库移除了的话 runOp 自己不排（enqueue 认 gone），和原来一样
-	core.Go(keepScope(em.a), func(context.Context) ([2][]byte, error) {
-		head := git.Blob(r.Root, "HEAD", d.Rel)
-		disk, err := os.ReadFile(d.Abs)
-		return [2][]byte{head, disk}, err
+	// 主线程先拷贝路径，避免后台读取 d.Rel / d.Abs 时与 d.Moved 产生数据竞争
+	root, rel, abs := r.Root, d.Rel, d.Abs
+	core.Go(repoScope(em.a, r), func(context.Context) ([2][]byte, error) {
+		head := git.Blob(root, "HEAD", rel)
+		fp, fi, err := files.OpenRegular(abs)
+		if err != nil {
+			return [2][]byte{}, err
+		}
+		defer fp.Close()
+		if fi.Size() > git.MaxDiffBytes {
+			return [2][]byte{}, errors.New(i18n.T("文件超过 2 MB"))
+		}
+		disk, err := io.ReadAll(io.LimitReader(fp, git.MaxDiffBytes+1))
+		if err != nil {
+			return [2][]byte{}, err
+		}
+		if len(disk) > git.MaxDiffBytes {
+			return [2][]byte{}, errors.New(i18n.T("文件超过 2 MB"))
+		}
+		return [2][]byte{head, disk}, nil
 	}, func(got [2][]byte, err error) {
-		head, disk := got[0], got[1]
+		if r.Gone() || errors.Is(err, context.Canceled) {
+			return
+		}
 		if err != nil {
 			em.a.Fail(label, err)
 			return
 		}
+		if d.Rel != rel || d.Abs != abs {
+			em.a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
+			return
+		}
+		head, disk := got[0], got[1]
 		to, ok := git.ReplaceLines(head, h.OldStart, h.OldEnd, disk, h.NewStart, h.NewEnd)
-		patch := git.HunkPatch(d.Rel, head, to)
+		patch := git.HunkPatch(rel, head, to)
 		if !ok || patch == "" {
 			em.a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
 			return
 		}
-		em.ops().runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", d.Rel, h.NewStart+1), nil, "apply", "--cached", "-")
+		em.ops().runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", rel, h.NewStart+1), nil, "apply", "--cached", "--whitespace=nowarn", "-")
 	})
 }
 

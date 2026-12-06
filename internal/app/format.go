@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -98,7 +99,7 @@ func (lm LSPMod) formatCommand(d *docs.Doc) (cmd, why string) {
 	if cmd = lm.FormatterOf(name); cmd == "" {
 		return "", i18n.Tf("没有 %s 的格式化命令（设置里加）", name)
 	}
-	return strings.ReplaceAll(cmd, "{file}", shellrun.Quote(d.Abs)), ""
+	return strings.ReplaceAll(cmd, "{file}", shellrun.QuoteFor(lm.shell(), d.Abs)), ""
 }
 
 // formatLang 是 d 的语言在格式化设置里的名字（没有语言的是“纯文本”）。
@@ -172,7 +173,7 @@ func (lm LSPMod) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)
 // formatRun 是后台跑完格式化命令的结果（runFormatter 的三个返回值）。
 type formatRun struct{ out, msg, detail string }
 
-// shell 是跑格式化命令的 shell：设置里的 Shell，没设是 $SHELL。
+// shell 是跑格式化命令的 shell：设置里的 Shell，没设是 $SHELL，再退回常见系统 shell。
 func (lm LSPMod) shell() string {
 	if s := lm.a.W.Shared.Settings.Shell; s != "" {
 		return s
@@ -180,7 +181,18 @@ func (lm LSPMod) shell() string {
 	if s := os.Getenv("SHELL"); s != "" {
 		return s
 	}
-	return "/bin/zsh"
+	if runtime.GOOS == "windows" {
+		if s := os.Getenv("COMSPEC"); s != "" {
+			return s
+		}
+		return "cmd.exe"
+	}
+	for _, s := range []string{"/bin/zsh", "/bin/bash"} {
+		if _, err := os.Stat(s); err == nil {
+			return s
+		}
+	}
+	return "/bin/sh"
 }
 
 // runFormatter 跑 cmd：text 进 stdin，stdout 是格式化好的文字（\r\n 换成 \n）。失败时 msg 是给人看的一句、

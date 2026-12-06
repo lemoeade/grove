@@ -30,8 +30,80 @@ type Row struct {
 // Span 是一行里的一段字节 [Start, End)。
 type Span struct{ Start, End int }
 
-// diffMax 是最多算到多少处不同；再多（几乎整个都换了）就把中间整段当成一处删加。回溯要留 diffMax² 个数，1000 是 8 MB。
-const diffMax = 1000
+const (
+	// diffMax 是按行 Myers 最多算到多少处不同；再多（几乎整个都换了）就把中间整段当成一处删加。
+	diffMax = 1000
+	// wordDiffMax 是行内词级 Myers 的步数上限：把压缩长行的回溯表封在约 256 KB，超过即回退整行高亮。
+	wordDiffMax = 256
+)
+
+// sameTrim 判断两行去掉首尾空白后是否相等；字节完全一样时跳过 TrimSpace。
+func sameTrim(a, b string) bool {
+	return a == b || strings.TrimSpace(a) == strings.TrimSpace(b)
+}
+
+// computeDiff 先剥掉头尾相同的行，只对中间段做去空白、编号与 histogram，再在完整上下文里做缩进启发式滑动；
+// 两边完全相同时 da、db 均为 nil。返回滑动后两端仍全为未改的前后缀长度 pre、suf。
+func computeDiff(old, new []string, trim bool) (da, db []bool, pre, suf int) {
+	nOld, nNew := len(old), len(new)
+	if !trim {
+		for pre < nOld && pre < nNew && old[pre] == new[pre] {
+			pre++
+		}
+	} else {
+		for pre < nOld && pre < nNew && sameTrim(old[pre], new[pre]) {
+			pre++
+		}
+	}
+	if pre == nOld && pre == nNew {
+		return nil, nil, pre, 0
+	}
+	if !trim {
+		for suf < nOld-pre && suf < nNew-pre && old[nOld-1-suf] == new[nNew-1-suf] {
+			suf++
+		}
+	} else {
+		for suf < nOld-pre && suf < nNew-pre && sameTrim(old[nOld-1-suf], new[nNew-1-suf]) {
+			suf++
+		}
+	}
+
+	da = make([]bool, nOld)
+	db = make([]bool, nNew)
+	endA, endB := nOld-suf, nNew-suf
+	mo, mn := old[pre:endA], new[pre:endB]
+
+	var ia, ib []int32
+	switch {
+	case len(mo) == 0:
+		for i := pre; i < endB; i++ {
+			db[i] = true
+		}
+	case len(mn) == 0:
+		for i := pre; i < endA; i++ {
+			da[i] = true
+		}
+	default:
+		ko, kn := mo, mn
+		if trim {
+			ko, kn = trimmed(mo), trimmed(mn)
+		}
+		var numIDs int
+		ia, ib, numIDs = intern(ko, kn)
+		d := differ{
+			a:    ia,
+			b:    ib,
+			da:   da[pre:endA],
+			db:   db[pre:endB],
+			recs: make([]histRec, numIDs),
+		}
+		d.histogram(0, len(ia), 0, len(ib), 0)
+	}
+
+	minA, maxA := compact(da, db, pre, endA, lineEq{ids: ia, lines: old, base: pre, trim: trim})
+	minB, maxB := compact(db, da, minA, endB, lineEq{ids: ib, lines: new, base: pre, trim: trim})
+	return da, db, minB, min(nOld-maxA, nNew-maxB)
+}
 
 // Align 把两边的行对齐成并排的行：一样的一行对一行；一处改动删 d 行、加 a 行时，前 min(d, a) 行配成对（Changed），
 // 多出来的那几行对面留空（Deleted / Added），和 VS Code、GitHub 的并排视图一样。
@@ -40,15 +112,33 @@ func Align(old, new []string) []Row { return AlignTrim(old, new, false) }
 // AlignTrim 和 Align 一样，trim 时比的是去掉行首行尾空白的行（VS Code 的“忽略行首行尾空白”）：只改了缩进、
 // 行尾空格的行算没改。这样的行两边的字还是各自的（画的时候各画各的）。
 func AlignTrim(old, new []string, trim bool) []Row {
-	ko, kn := old, new // 比的行；缩进启发式看原文
-	if trim {
-		ko, kn = trimmed(old), trimmed(new)
+	da, db, pre, suf := computeDiff(old, new, trim)
+	if da == nil && db == nil {
+		rows := make([]Row, len(old))
+		for i := range rows {
+			rows[i] = Row{Kind: Same, Old: i, New: i}
+		}
+		return rows
 	}
-	a, b := intern(ko, kn)
-	pairs := lineMatches(a, b, old, new)
 	rows := make([]Row, 0, max(len(old), len(new)))
-	i, j := 0, 0
-	gap := func(ti, tj int) { // [i, ti) 删、[j, tj) 加
+	for i := range pre {
+		rows = append(rows, Row{Kind: Same, Old: i, New: i})
+	}
+	endA, endB := len(old)-suf, len(new)-suf
+	i, j := pre, pre
+	for i < endA || j < endB {
+		if i < endA && j < endB && !da[i] && !db[j] {
+			rows = append(rows, Row{Kind: Same, Old: i, New: j})
+			i, j = i+1, j+1
+			continue
+		}
+		ti, tj := i, j
+		for ti < endA && da[ti] {
+			ti++
+		}
+		for tj < endB && db[tj] {
+			tj++
+		}
 		for i < ti || j < tj {
 			switch {
 			case i < ti && j < tj:
@@ -63,13 +153,39 @@ func AlignTrim(old, new []string, trim bool) []Row {
 			}
 		}
 	}
-	for _, p := range pairs {
-		gap(p[0], p[1])
-		rows = append(rows, Row{Kind: Same, Old: i, New: j})
-		i, j = i+1, j+1
+	for k := range suf {
+		rows = append(rows, Row{Kind: Same, Old: endA + k, New: endB + k})
 	}
-	gap(len(a), len(b))
 	return rows
+}
+
+// DiffHunks 直接算两边的一处处改动，结果和 Hunks(AlignTrim(old, new, trim)) 完全一致，
+// 但跳过构造整篇并排 Row 切片（完全相同时零分配返回 nil）。
+func DiffHunks(old, new []string, trim bool) []Hunk {
+	da, db, pre, suf := computeDiff(old, new, trim)
+	if da == nil && db == nil {
+		return nil
+	}
+	endA, endB := len(old)-suf, len(new)-suf
+	var out []Hunk
+	i, j, row := pre, pre, pre
+	for i < endA || j < endB {
+		if i < endA && j < endB && !da[i] && !db[j] {
+			i, j, row = i+1, j+1, row+1
+			continue
+		}
+		h := Hunk{Row0: row, OldStart: i, NewStart: j}
+		for i < endA && da[i] {
+			i++
+		}
+		for j < endB && db[j] {
+			j++
+		}
+		row += max(i-h.OldStart, j-h.NewStart)
+		h.Row1, h.OldEnd, h.NewEnd = row, i, j
+		out = append(out, h)
+	}
+	return out
 }
 
 // Folded 把长段没改的行折成一行 Fold：改动前后各留 context 行，开头、结尾那段只在挨着改动的一头留。
@@ -148,41 +264,81 @@ func FoldRows(rows []Row, context int, open map[int]Reveal) (out []Row, infos ma
 // Words 是改了的一对行里两边各自改了的字（按词比：字母数字下划线连成一个词，空白连成一段，别的一个字符一个），
 // 挨着的合成一段。两行几乎全不一样时（一样的不到两成）两边都整行算改了：一个个零碎的字看着更乱。
 func Words(old, new string) (o, n []Span) {
+	if old == new {
+		return nil, nil
+	}
 	ta, tb := Tokens(old), Tokens(new)
-	sa, sb := make([]string, len(ta)), make([]string, len(tb))
-	for i, t := range ta {
-		sa[i] = old[t.Start:t.End]
+	pre := 0
+	for pre < len(ta) && pre < len(tb) && old[ta[pre].Start:ta[pre].End] == new[tb[pre].Start:tb[pre].End] {
+		pre++
 	}
-	for i, t := range tb {
-		sb[i] = new[t.Start:t.End]
+	suf := 0
+	for suf < len(ta)-pre && suf < len(tb)-pre &&
+		old[ta[len(ta)-1-suf].Start:ta[len(ta)-1-suf].End] == new[tb[len(tb)-1-suf].Start:tb[len(tb)-1-suf].End] {
+		suf++
 	}
-	a, b := intern(sa, sb)
-	pairs := matches(a, b)
+	ma := ta[pre : len(ta)-suf]
+	mb := tb[pre : len(tb)-suf]
+	if len(ma) == 0 && len(mb) == 0 {
+		return nil, nil
+	}
 	same := 0
-	for _, p := range pairs {
-		same += ta[p[0]].End - ta[p[0]].Start
+	if pre > 0 {
+		same += ta[pre-1].End
+	}
+	if suf > 0 {
+		same += len(old) - ta[len(ta)-suf].Start
+	}
+	var pairs [][2]int
+	if len(ma) > 0 && len(mb) > 0 {
+		ids := make(map[string]int32, len(ma))
+		ia := make([]int32, len(ma))
+		for i, t := range ma {
+			tok := old[t.Start:t.End]
+			id, ok := ids[tok]
+			if !ok {
+				id = int32(len(ids))
+				ids[tok] = id
+			}
+			ia[i] = id
+		}
+		ib := make([]int32, len(mb))
+		for i, t := range mb {
+			tok := new[t.Start:t.End]
+			id, ok := ids[tok]
+			if !ok {
+				id = int32(len(ids))
+				ids[tok] = id
+			}
+			ib[i] = id
+		}
+		pairs, _ = myersLimit(ia, ib, wordDiffMax)
+		for _, p := range pairs {
+			same += ma[p[0]].End - ma[p[0]].Start
+		}
 	}
 	if len(old)+len(new) > 0 && same*2*5 < len(old)+len(new) {
 		return whole(old), whole(new)
 	}
 	i, j := 0, 0
-	add := func(dst []Span, ts []Span, from, to int) []Span {
-		if from >= to {
-			return dst
-		}
-		s := Span{ts[from].Start, ts[to-1].End}
-		if k := len(dst) - 1; k >= 0 && dst[k].End == s.Start {
-			dst[k].End = s.End
-			return dst
-		}
-		return append(dst, s)
-	}
 	for _, p := range pairs {
-		o, n = add(o, ta, i, p[0]), add(n, tb, j, p[1])
+		o, n = addSpan(o, ma, i, p[0]), addSpan(n, mb, j, p[1])
 		i, j = p[0]+1, p[1]+1
 	}
-	o, n = add(o, ta, i, len(ta)), add(n, tb, j, len(tb))
+	o, n = addSpan(o, ma, i, len(ma)), addSpan(n, mb, j, len(mb))
 	return o, n
+}
+
+func addSpan(dst, ts []Span, from, to int) []Span {
+	if from >= to {
+		return dst
+	}
+	s := Span{ts[from].Start, ts[to-1].End}
+	if k := len(dst) - 1; k >= 0 && dst[k].End == s.Start {
+		dst[k].End = s.End
+		return dst
+	}
+	return append(dst, s)
 }
 
 // whole 是整行算改了时涂的那段：去掉行首的缩进和行尾的空白（VS Code 也不涂它们）。
@@ -195,28 +351,58 @@ func whole(s string) []Span {
 	return []Span{{a, b}}
 }
 
+// asciiClass 是 ASCII 字节在 Tokens 里的类别：1 字母数字下划线，2 空白，0 标点/控制字符。
+var asciiClass = func() (t [128]uint8) {
+	for r := rune(0); r < 128; r++ {
+		switch {
+		case r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r):
+			t[r] = 1
+		case unicode.IsSpace(r):
+			t[r] = 2
+		}
+	}
+	return t
+}()
+
+func runeClass(r rune) uint8 {
+	switch {
+	case r == '_' || unicode.IsLetter(r) && r < 0x2E80 || unicode.IsDigit(r):
+		return 1
+	case unicode.IsSpace(r):
+		return 2
+	}
+	return 0 // 标点和中日韩的字：一个字一个词
+}
+
 // Tokens 把一行切成词：字母数字下划线连成一个，空白连成一个，别的每个字符一个。
 func Tokens(s string) []Span {
-	var out []Span
-	class := func(r rune) int {
-		switch {
-		case r == '_' || unicode.IsLetter(r) && r < 0x2E80 || unicode.IsDigit(r):
-			return 1
-		case unicode.IsSpace(r):
-			return 2
-		}
-		return 0 // 标点和中日韩的字：一个字一个词
+	if len(s) == 0 {
+		return nil
 	}
+	out := make([]Span, 0, min(len(s)/3+4, 256))
 	for i := 0; i < len(s); {
-		r, w := utf8.DecodeRuneInString(s[i:])
-		c, e := class(r), i+w
+		var c uint8
+		var e int
+		if b := s[i]; b < utf8.RuneSelf {
+			c, e = asciiClass[b], i+1
+		} else {
+			r, w := utf8.DecodeRuneInString(s[i:])
+			c, e = runeClass(r), i+w
+		}
 		if c != 0 {
 			for e < len(s) {
-				r2, w2 := utf8.DecodeRuneInString(s[e:])
-				if class(r2) != c {
-					break
+				if b := s[e]; b < utf8.RuneSelf {
+					if asciiClass[b] != c {
+						break
+					}
+					e++
+				} else {
+					r2, w2 := utf8.DecodeRuneInString(s[e:])
+					if runeClass(r2) != c {
+						break
+					}
+					e += w2
 				}
-				e += w2
 			}
 		}
 		out = append(out, Span{i, e})
@@ -225,7 +411,6 @@ func Tokens(s string) []Span {
 	return out
 }
 
-// intern 把两边的字符串换成整数（一样的一个数），比起来快。
 // trimmed 是每行去掉首尾空白（含行尾的 \r）的一份。
 func trimmed(ls []string) []string {
 	out := make([]string, len(ls))
@@ -235,26 +420,32 @@ func trimmed(ls []string) []string {
 	return out
 }
 
-func intern(a, b []string) ([]int, []int) {
-	ids := make(map[string]int, len(a)+len(b))
-	conv := func(ss []string) []int {
-		out := make([]int, len(ss))
-		for i, s := range ss {
-			id, ok := ids[s]
-			if !ok {
-				id = len(ids)
-				ids[s] = id
-			}
-			out[i] = id
+// intern 把两边的字符串换成 int32 编号（一样的一个数），并返回不同字符串的个数。
+func intern(a, b []string) (ia, ib []int32, n int) {
+	ids := make(map[string]int32, len(a))
+	ia = make([]int32, len(a))
+	for i, s := range a {
+		id, ok := ids[s]
+		if !ok {
+			id = int32(len(ids))
+			ids[s] = id
 		}
-		return out
+		ia[i] = id
 	}
-	return conv(a), conv(b)
+	ib = make([]int32, len(b))
+	for i, s := range b {
+		id, ok := ids[s]
+		if !ok {
+			id = int32(len(ids))
+			ids[s] = id
+		}
+		ib[i] = id
+	}
+	return ia, ib, len(ids)
 }
 
 // matches 是 a、b 里配上的位置（按顺序），先去掉头尾一样的，中间用 Myers；不同超过 diffMax 时中间一个都不配。
-// 词级高亮用它；按行对齐用 lineMatches（histogram.go）。
-func matches(a, b []int) [][2]int {
+func matches(a, b []int32) [][2]int {
 	pre := 0
 	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
 		pre++
@@ -263,11 +454,12 @@ func matches(a, b []int) [][2]int {
 	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
 		suf++
 	}
-	out := make([][2]int, 0, pre+suf)
+	pairs, _ := myers(a[pre:len(a)-suf], b[pre:len(b)-suf])
+	out := make([][2]int, 0, pre+len(pairs)+suf)
 	for i := range pre {
 		out = append(out, [2]int{i, i})
 	}
-	for _, p := range myers(a[pre:len(a)-suf], b[pre:len(b)-suf]) {
+	for _, p := range pairs {
 		out = append(out, [2]int{p[0] + pre, p[1] + pre})
 	}
 	for k := suf; k > 0; k-- {
@@ -276,43 +468,57 @@ func matches(a, b []int) [][2]int {
 	return out
 }
 
-// myers 是 a、b 的最长公共子序列（Myers 的 O(ND)），配上的位置按顺序；超过 diffMax 步返回 nil。
-func myers(a, b []int) [][2]int {
+// Myers 是 a、b 的最长公共子序列里配上的下标对（按顺序）；编辑距离超过 diffMax 时 ok 为假。
+func Myers(a, b []string) ([][2]int, bool) {
+	if len(a) == 0 || len(b) == 0 {
+		return nil, len(a)+len(b) <= diffMax
+	}
+	ia, ib, _ := intern(a, b)
+	return myers(ia, ib)
+}
+
+// myers 是 a、b 的最长公共子序列（Myers 的 O(ND)），配上的位置按顺序；超过 diffMax 步 ok 为假。
+func myers(a, b []int32) ([][2]int, bool) { return myersLimit(a, b, diffMax) }
+
+// myersLimit 是带步数上限 maxD 的 Myers，v 与 slab 用 int32 减半内存。
+func myersLimit(a, b []int32, maxD int) ([][2]int, bool) {
 	n, m := len(a), len(b)
 	if n == 0 || m == 0 {
-		return nil
+		return nil, n+m <= maxD
 	}
-	limit := min(n+m, diffMax)
+	limit := min(n+m, maxD)
 	off := limit + 1
-	v := make([]int, 2*limit+2)
-	var trace [][]int // trace[d] 是走第 d 步之前 k 在 [-d, d] 上的 v
+	v := make([]int32, 2*limit+2)
+	// trace 摊平到一整块 slab：第 d 步占 slab[d*d : (d+1)*(d+1)]，避免上千次小切片分配。
+	initCap := min((limit+1)*(limit+1), 256)
+	slab := make([]int32, 0, initCap)
 	for d := 0; d <= limit; d++ {
-		trace = append(trace, append([]int(nil), v[off-d:off+d+1]...))
+		slab = append(slab, v[off-d:off+d+1]...)
 		for k := -d; k <= d; k += 2 {
 			var x int
 			if k == -d || k != d && v[off+k-1] < v[off+k+1] {
-				x = v[off+k+1]
+				x = int(v[off+k+1])
 			} else {
-				x = v[off+k-1] + 1
+				x = int(v[off+k-1]) + 1
 			}
 			y := x - k
 			for x < n && y < m && a[x] == b[y] {
 				x, y = x+1, y+1
 			}
-			v[off+k] = x
+			v[off+k] = int32(x)
 			if x >= n && y >= m {
-				return backtrack(trace, a, b)
+				return backtrack(slab, d, a, b), true
 			}
 		}
 	}
-	return nil
+	return nil, false
 }
 
-func backtrack(trace [][]int, a, b []int) [][2]int {
+func backtrack(slab []int32, steps int, a, b []int32) [][2]int {
 	x, y := len(a), len(b)
-	var out [][2]int
-	for d := len(trace) - 1; d > 0; d-- {
-		v := trace[d] // 下标 k+d
+	out := make([][2]int, 0, max((x+y-steps)/2, 0))
+	for d := steps; d > 0; d-- {
+		v := slab[d*d : (d+1)*(d+1)] // 下标 k+d
 		k := x - y
 		var pk int
 		if k == -d || k != d && v[k-1+d] < v[k+1+d] {
@@ -320,7 +526,7 @@ func backtrack(trace [][]int, a, b []int) [][2]int {
 		} else {
 			pk = k - 1
 		}
-		px := v[pk+d]
+		px := int(v[pk+d])
 		py := px - pk
 		for x > px && y > py {
 			x, y = x-1, y-1

@@ -70,7 +70,7 @@ There is no background tokenizing pass: the per-frame budget is enough, and `int
 
 ### Encodings
 
-`docs/encoding.go`. Encodings are detected on read (`Decode`):
+`internal/textenc/textenc.go`. Encodings are detected on read (`Decode`):
 
 - UTF-8 / UTF-16 with a BOM have the BOM stripped; UTF-16 without a BOM is detected from NULs at odd or even positions (`sniffUTF16`). UTF-16 with a BOM that isn't complete (an odd byte count or an unpaired surrogate, which the decoder silently turns into U+FFFD) is marked `Broken` and read-only, or, when it decodes to control characters, falls through to the binary check (`validUTF16`).
 - Anything containing NULs is binary; valid UTF-8 is taken as is.

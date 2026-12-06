@@ -483,4 +483,27 @@ A [namespace] S @0
     C [class] C @2
 D [class] C @5
 `)
+	// C# @$"" 跨行内插逐字字符串（含 "" 转义和花括号）不破坏括号计数与后续大纲
+	checkK(t, "c.cs", `
+class Interpolated
+{
+    void First()
+    {
+        var s = @$"line1 ""quoted"" {
+            not a brace }
+        still string";
+    }
+    void Second() { }
+}
+`, `
+Interpolated [class] C @0
+  First M @2
+  Second M @8
+`)
+	// blank 在无注释/引号行上零分配快速返回
+	var st lexState
+	plain := "    int total = alpha + beta * gamma;"
+	if n := testing.AllocsPerRun(50, func() { _ = cppBrace.blank(plain, &st) }); n != 0 {
+		t.Errorf("blank 纯代码行分配了 %v 次", n)
+	}
 }

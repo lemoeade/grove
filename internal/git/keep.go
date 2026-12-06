@@ -86,7 +86,24 @@ func (k *Keep) Release() {
 }
 
 // maxStreamLines 是 RunStream 留着的输出最后多少行（出错时给人看的）。
-const maxStreamLines = 200
+const (
+	maxStreamLines  = 200
+	maxStreamLine   = 64 << 10 // 单行进度最多收这么多字节，防远端发超长无换行内容撑爆内存
+	maxStreamStdout = 1 << 20  // stdout 最多留这么多字节，超出的丢弃（不打断命令执行）
+)
+
+// streamCapBuf 收集 stdout，最多留 max 字节，超出的丢掉但照样返回写成功（不让管道断掉）。
+type streamCapBuf struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *streamCapBuf) Write(p []byte) (int, error) {
+	if room := b.max - b.buf.Len(); room > 0 {
+		b.buf.Write(p[:min(len(p), room)])
+	}
+	return len(p), nil
+}
 
 // RunStream 跑一条长的 git 写命令（克隆），在 dir 里、环境同 RunOpEnv。stderr 一段一段交给 onChunk（按 \r 和 \n 切，
 // 空的不给；在读的 goroutine 上调）；每段都 Touch 一下 keep（nil 就自己建一个），所以 opTimeout 没有新的输出才停，
@@ -104,9 +121,9 @@ func RunStream(ctx context.Context, dir string, env []string, keep *Keep, onChun
 		cancel()
 	})
 	defer keep.stop()
-	cmd, reap := newOp(tctx, dir, env, args)
-	var stdout bytes.Buffer
-	cmd.Stdout = &stdout
+	cmd := newOp(tctx, dir, env, args)
+	stdout := &streamCapBuf{max: maxStreamStdout}
+	cmd.Stdout = stdout
 	pipe, err := cmd.StderrPipe()
 	if err != nil {
 		return "", err
@@ -121,8 +138,7 @@ func RunStream(ctx context.Context, dir string, env []string, keep *Keep, onChun
 		}
 	})
 	err = cmd.Wait()
-	reap()
-	text := strings.TrimRight(strings.TrimRight(stdout.String(), "\n")+"\n"+strings.Join(lines, "\n"), "\n")
+	text := strings.TrimRight(strings.TrimRight(stdout.buf.String(), "\n")+"\n"+strings.Join(lines, "\n"), "\n")
 	text = strings.TrimLeft(text, "\n")
 	switch {
 	case ctx.Err() != nil:
@@ -142,6 +158,19 @@ func RunStream(ctx context.Context, dir string, env []string, keep *Keep, onChun
 func readChunks(r io.Reader, fn func(string)) []string {
 	var lines []string
 	over := false // 上一段是 \r 结尾的：下一段盖掉它
+	push := func(s string) {
+		if over && len(lines) > 0 {
+			lines[len(lines)-1] = s
+			return
+		}
+		if len(lines) < maxStreamLines {
+			lines = append(lines, s)
+			return
+		}
+		// 原地左移，避免 lines = lines[1:] 反复切片导致底层数组膨胀和旧字符串引用泄漏
+		copy(lines, lines[1:])
+		lines[maxStreamLines-1] = s
+	}
 	br := bufio.NewReader(r)
 	var cur []byte
 	for {
@@ -150,7 +179,9 @@ func readChunks(r io.Reader, fn func(string)) []string {
 			break
 		}
 		if b != '\r' && b != '\n' {
-			cur = append(cur, b)
+			if len(cur) < maxStreamLine {
+				cur = append(cur, b)
+			}
 			continue
 		}
 		s := strings.TrimSpace(string(cur))
@@ -159,23 +190,12 @@ func readChunks(r io.Reader, fn func(string)) []string {
 			continue
 		}
 		fn(s)
-		if over && len(lines) > 0 {
-			lines[len(lines)-1] = s
-		} else {
-			lines = append(lines, s)
-		}
+		push(s)
 		over = b == '\r'
-		if len(lines) > maxStreamLines {
-			lines = lines[len(lines)-maxStreamLines:]
-		}
 	}
 	if s := strings.TrimSpace(string(cur)); s != "" {
 		fn(s)
-		if over && len(lines) > 0 {
-			lines[len(lines)-1] = s
-		} else {
-			lines = append(lines, s)
-		}
+		push(s)
 	}
 	return lines
 }

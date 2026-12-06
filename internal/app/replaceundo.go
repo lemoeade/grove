@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -113,8 +114,9 @@ func (s *SearchState) UndoReplaceTip() string {
 
 // UndoReplace 问过之后撤销上次替换：直接写了盘的文件写回替换前的内容。
 func (sm SearchMod) UndoReplace() {
-	u := sm.a.Ws.Search.lastReplace
-	if u == nil {
+	s := &sm.a.Ws.Search
+	u := s.lastReplace
+	if u == nil || s.replaceRun != nil {
 		return
 	}
 	title, msg := i18n.T("撤销上次替换？"), i18n.Tn("把 %d 个文件写回替换前的内容", len(u.files))
@@ -130,7 +132,7 @@ func (sm SearchMod) UndoReplace() {
 		msg += i18n.T("。替换之后又改过的文件不动。")
 	}
 	sm.a.Ask(title, msg, i18n.T("撤销"), func() {
-		if sm.a.Ws.Search.lastReplace != u {
+		if sm.a.Ws.Search.lastReplace != u || sm.a.Ws.Search.replaceRun != nil {
 			sm.a.Ws.Toast = i18n.T("问的时候又替换或重构了一次，没有撤销")
 			return
 		}
@@ -141,6 +143,9 @@ func (sm SearchMod) UndoReplace() {
 // undoReplace 写回 u 里还是替换完那个样子的文件，刷新这些仓库，结果里重搜这些文件（不在结果里了的插回去）。
 func (sm SearchMod) undoReplace(u *replaceUndo) {
 	s := &sm.a.Ws.Search
+	if s.replaceRun != nil {
+		return
+	}
 	s.lastReplace = nil
 	type repoLog struct {
 		n      int
@@ -167,11 +172,25 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 			order = append(order, r)
 		}
 		abs := filepath.Join(f.root, filepath.FromSlash(f.rel))
-		cur, err := os.ReadFile(abs)
-		if !u.refactor && err == nil {
-			// 替换写的是普通文件：现在成了符号链接（或别的）就是之后换过了，不跟着链接写回去
+		realAbs, _, err := files.ConfinedPath(f.root, abs)
+		if err == nil {
+			// 替换与重构写的都是仓库内的普通文件：现在成了符号链接或非普通文件就是之后换过了，绝不跟着链接读或写
 			if fi, lerr := os.Lstat(abs); lerr != nil || !fi.Mode().IsRegular() {
-				err = errors.New("not a regular file")
+				err = files.ErrNotRegular
+			}
+		}
+		var cur []byte
+		if err == nil {
+			if fp, fi, oerr := files.OpenRegular(realAbs); oerr != nil {
+				err = oerr
+			} else {
+				limit := max(int64(MaxUndoReplace)*4, 64<<20)
+				if fi.Size() > limit {
+					err = errors.New("file too large")
+				} else {
+					cur, err = io.ReadAll(io.LimitReader(fp, limit+1))
+				}
+				_ = fp.Close()
 			}
 		}
 		switch {
@@ -194,7 +213,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 				log.Printf("本地历史：记 %s 撤销重构前的那份：%v", abs, err)
 			}
 		}
-		if err := files.WriteAtomicNoSync(abs, f.before, f.mode); err != nil {
+		if err := files.WriteAtomicNoSync(realAbs, f.before, f.mode); err != nil {
 			fails = append(fails, fmt.Sprintf("%s/%s%s%v", r.Name, f.rel, i18n.Colon(), err))
 			l.lines, l.failed = append(l.lines, fmt.Sprintf("%s%s%v", f.rel, i18n.Colon(), err)), true
 			continue
@@ -206,7 +225,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 		l.n++
 		l.lines = append(l.lines, i18n.Tf("%s：写回了", f.rel))
 		if find {
-			ms := s.matcher.FindFile(abs, s.resQ.MaxSize(), &buf)
+			ms := s.matcher.FindFile(realAbs, s.resQ.MaxSize(), &buf)
 			for i := range ms {
 				ms[i].Repo, ms[i].Root, ms[i].Path = r.Name, f.root, f.rel
 			}

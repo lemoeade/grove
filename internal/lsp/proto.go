@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -89,20 +90,20 @@ type Locations []Location
 // UnmarshalJSON 归一 Location | Location[] | LocationLink[] | null。
 func (l *Locations) UnmarshalJSON(b []byte) error {
 	*l = nil
-	s := strings.TrimSpace(string(b))
-	if s == "null" || s == "" {
+	s := bytes.TrimSpace(b)
+	if len(s) == 0 || bytes.Equal(s, []byte("null")) {
 		return nil
 	}
 	if s[0] == '{' {
 		var one Location
-		if err := json.Unmarshal(b, &one); err != nil {
+		if err := json.Unmarshal(s, &one); err != nil {
 			return err
 		}
 		*l = Locations{one}
 		return nil
 	}
 	var items []json.RawMessage
-	if err := json.Unmarshal(b, &items); err != nil {
+	if err := json.Unmarshal(s, &items); err != nil {
 		return err
 	}
 	for _, it := range items {
@@ -219,20 +220,68 @@ const (
 // DiagCode 是诊断的 code（协议里是 string | number），统一成字符串。
 type DiagCode string
 
-// UnmarshalJSON 收 string 或 number。
-func (c *DiagCode) UnmarshalJSON(b []byte) error {
-	var s string
-	if json.Unmarshal(b, &s) == nil {
-		*c = DiagCode(s)
-		return nil
+// isJSONIntBytes 判断 s 是否为无小数点/指数的十进制 JSON 整数（供 DiagCode 快速路径使用）。
+func isJSONIntBytes(s []byte) bool {
+	if len(s) == 0 {
+		return false
 	}
-	var n json.Number
-	if err := json.Unmarshal(b, &n); err != nil {
+	i := 0
+	if s[0] == '-' {
+		i = 1
+		if len(s) == 1 {
+			return false
+		}
+	}
+	if s[i] == '0' && len(s) > i+1 {
+		return false
+	}
+	for ; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// UnmarshalJSON 收 string 或 number，按首字节分流，避免数字诊断码触发失败的 string Unmarshal 分配。
+func (c *DiagCode) UnmarshalJSON(b []byte) error {
+	s := bytes.TrimSpace(b)
+	if len(s) == 0 {
 		*c = ""
 		return nil
 	}
-	*c = DiagCode(n.String())
-	return nil
+	switch {
+	case s[0] == '"':
+		if len(s) >= 2 && s[len(s)-1] == '"' {
+			inner := s[1 : len(s)-1]
+			if bytes.IndexByte(inner, '\\') < 0 && bytes.IndexByte(inner, '"') < 0 {
+				*c = DiagCode(inner)
+				return nil
+			}
+		}
+		var v string
+		if json.Unmarshal(s, &v) == nil {
+			*c = DiagCode(v)
+			return nil
+		}
+		*c = ""
+		return nil
+	case (s[0] >= '0' && s[0] <= '9') || s[0] == '-':
+		if isJSONIntBytes(s) {
+			*c = DiagCode(s)
+			return nil
+		}
+		var n json.Number
+		if json.Unmarshal(s, &n) == nil {
+			*c = DiagCode(n.String())
+			return nil
+		}
+		*c = ""
+		return nil
+	default:
+		*c = ""
+		return nil
+	}
 }
 
 // Diagnostic 是服务器报的一个问题；Range 按 Diagnostics.Encoding 数，对着 Diagnostics.Text。
@@ -290,14 +339,14 @@ func (h *HoverResult) UnmarshalJSON(b []byte) error {
 // markupOf 把 MarkupContent | MarkedString | MarkedString[] 归一：MarkedString 是 markdown，
 // {language, value} 写成代码块，数组用空行连起来；一个也没有时 Kind 是 "plaintext"、Value 为空。
 func markupOf(b json.RawMessage) (MarkupContent, error) {
-	s := strings.TrimSpace(string(b))
-	if s == "" || s == "null" {
+	s := bytes.TrimSpace(b)
+	if len(s) == 0 || bytes.Equal(s, []byte("null")) {
 		return MarkupContent{Kind: "plaintext"}, nil
 	}
 	switch s[0] {
 	case '"':
 		var v string
-		if err := json.Unmarshal(b, &v); err != nil {
+		if err := json.Unmarshal(s, &v); err != nil {
 			return MarkupContent{}, err
 		}
 		return MarkupContent{Kind: "markdown", Value: v}, nil
@@ -307,7 +356,7 @@ func markupOf(b json.RawMessage) (MarkupContent, error) {
 			Language *string `json:"language"`
 			Value    string  `json:"value"`
 		}
-		if err := json.Unmarshal(b, &obj); err != nil {
+		if err := json.Unmarshal(s, &obj); err != nil {
 			return MarkupContent{}, err
 		}
 		if obj.Kind != nil {
@@ -320,7 +369,7 @@ func markupOf(b json.RawMessage) (MarkupContent, error) {
 		return MarkupContent{Kind: "markdown", Value: "```" + lang + "\n" + obj.Value + "\n```"}, nil
 	case '[':
 		var items []json.RawMessage
-		if err := json.Unmarshal(b, &items); err != nil {
+		if err := json.Unmarshal(s, &items); err != nil {
 			return MarkupContent{}, err
 		}
 		var parts []string
@@ -645,8 +694,8 @@ type TextDocumentSync struct {
 
 // boolOrObject 是 "bool | Options" 形状的能力：true 或任何对象都算支持。
 func boolOrObject(b json.RawMessage) bool {
-	s := strings.TrimSpace(string(b))
-	return s == "true" || strings.HasPrefix(s, "{")
+	s := bytes.TrimSpace(b)
+	return bytes.Equal(s, []byte("true")) || (len(s) > 0 && s[0] == '{')
 }
 
 // UnmarshalJSON 只解要看的字段。
@@ -697,20 +746,24 @@ func (c *ServerCapabilities) UnmarshalJSON(b []byte) error {
 		CodeActionProvider: boolOrObject(raw.CodeActionProvider),
 		FormattingProvider: boolOrObject(raw.FormattingProvider),
 	}
-	if c.RenameProvider && strings.HasPrefix(strings.TrimSpace(string(raw.RenameProvider)), "{") {
-		var o struct {
-			PrepareProvider bool `json:"prepareProvider"`
+	if c.RenameProvider {
+		if rp := bytes.TrimSpace(raw.RenameProvider); len(rp) > 0 && rp[0] == '{' {
+			var o struct {
+				PrepareProvider bool `json:"prepareProvider"`
+			}
+			json.Unmarshal(rp, &o)
+			c.PrepareRename = o.PrepareProvider
 		}
-		json.Unmarshal(raw.RenameProvider, &o)
-		c.PrepareRename = o.PrepareProvider
 	}
-	if c.CodeActionProvider && strings.HasPrefix(strings.TrimSpace(string(raw.CodeActionProvider)), "{") {
-		var o struct {
-			CodeActionKinds []string `json:"codeActionKinds"`
-			ResolveProvider bool     `json:"resolveProvider"`
+	if c.CodeActionProvider {
+		if cp := bytes.TrimSpace(raw.CodeActionProvider); len(cp) > 0 && cp[0] == '{' {
+			var o struct {
+				CodeActionKinds []string `json:"codeActionKinds"`
+				ResolveProvider bool     `json:"resolveProvider"`
+			}
+			json.Unmarshal(cp, &o)
+			c.CodeActionKinds, c.CodeActionResolve = o.CodeActionKinds, o.ResolveProvider
 		}
-		json.Unmarshal(raw.CodeActionProvider, &o)
-		c.CodeActionKinds, c.CodeActionResolve = o.CodeActionKinds, o.ResolveProvider
 	}
 	if raw.ExecuteCommandProvider != nil {
 		c.ExecuteCommandProvider = true
@@ -732,12 +785,12 @@ func (c *ServerCapabilities) UnmarshalJSON(b []byte) error {
 	if raw.Workspace != nil && raw.Workspace.WorkspaceFolders != nil {
 		wf := raw.Workspace.WorkspaceFolders
 		c.Folders = wf.Supported
-		cn := strings.TrimSpace(string(wf.ChangeNotifications))
-		c.FolderChanges = wf.Supported && (cn == "true" || strings.HasPrefix(cn, `"`))
+		cn := bytes.TrimSpace(wf.ChangeNotifications)
+		c.FolderChanges = wf.Supported && (bytes.Equal(cn, []byte("true")) || (len(cn) > 0 && cn[0] == '"'))
 	}
-	s := strings.TrimSpace(string(raw.TextDocumentSync))
+	s := bytes.TrimSpace(raw.TextDocumentSync)
 	switch {
-	case s == "" || s == "null":
+	case len(s) == 0 || bytes.Equal(s, []byte("null")):
 		c.Sync = TextDocumentSync{}
 	case s[0] == '{':
 		var o struct {
@@ -745,13 +798,13 @@ func (c *ServerCapabilities) UnmarshalJSON(b []byte) error {
 			Change    int             `json:"change"`
 			Save      json.RawMessage `json:"save"`
 		}
-		if err := json.Unmarshal(raw.TextDocumentSync, &o); err != nil {
+		if err := json.Unmarshal(s, &o); err != nil {
 			return err
 		}
 		c.Sync = TextDocumentSync{OpenClose: o.OpenClose, Kind: o.Change, Save: boolOrObject(o.Save)}
 	default:
 		var k int
-		if err := json.Unmarshal(raw.TextDocumentSync, &k); err != nil {
+		if err := json.Unmarshal(s, &k); err != nil {
 			return err
 		}
 		// 只给一个数字时：openClose 和 change 都按它来，不要 didSave

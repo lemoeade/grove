@@ -28,12 +28,25 @@ func (lm LSPMod) SnippetDir() string {
 	return filepath.Join(lm.a.W.StateDir, "snippets")
 }
 
+// sameSnippetDir 判断已加载的 dir 是否就是 stateDir 下的 snippets 目录（常见已规范路径零分配）。
+func sameSnippetDir(dir, stateDir string) bool {
+	if stateDir == "" {
+		return dir == ""
+	}
+	const suf = "snippets"
+	if len(dir) == len(stateDir)+1+len(suf) && dir[len(stateDir)] == filepath.Separator &&
+		strings.HasPrefix(dir, stateDir) && strings.HasSuffix(dir, suf) {
+		return true
+	}
+	return dir == filepath.Join(stateDir, suf)
+}
+
 // Snippets 是读好的片段（内置的和片段目录里的）。主线程上不碰磁盘（设置页的"片段"每帧都问，补全每个键都问）：
 // 第一次用先只有内置的，目录在后台读；之后用到时最多一秒在后台看一次目录，文件变了在后台重读，读好了换上、界面重画。
 func (lm LSPMod) Snippets() *snippets.Set {
 	l := &lm.a.Ws.lsps
-	if dir := lm.SnippetDir(); l.snips == nil || l.snips.Dir != dir {
-		l.snips, l.snipCheck = snippets.Builtins(dir), time.Time{}
+	if l.snips == nil || !sameSnippetDir(l.snips.Dir, lm.a.W.StateDir) {
+		l.snips, l.snipCheck = snippets.Builtins(lm.SnippetDir()), time.Time{}
 	}
 	if !l.snipBusy && time.Since(l.snipCheck) >= snipCheckEvery {
 		lm.checkSnippets()
@@ -99,11 +112,48 @@ func (lm LSPMod) OpenSnippetDir() {
 }
 
 // snipLang 是 d 现在的语言对应的片段文件名（go、python…；纯文本是 ""）：状态栏里手动选的语言也算。
+// 常见语言名（首字母大写）直接返回常量，避免每次敲键都走 strings.ToLower 分配。
 func snipLang(d *docs.Doc) string {
-	if n := d.Buf.LanguageName(); n != "" {
+	switch n := d.Buf.LanguageName(); n {
+	case "":
+		return ""
+	case "Go":
+		return "go"
+	case "Python":
+		return "python"
+	case "JavaScript":
+		return "javascript"
+	case "TypeScript":
+		return "typescript"
+	case "Rust":
+		return "rust"
+	case "Markdown":
+		return "markdown"
+	case "JSON":
+		return "json"
+	case "YAML":
+		return "yaml"
+	case "Shell":
+		return "shell"
+	case "HTML":
+		return "html"
+	case "CSS":
+		return "css"
+	case "C":
+		return "c"
+	case "C++":
+		return "c++"
+	case "Java":
+		return "java"
+	case "Kotlin":
+		return "kotlin"
+	case "Swift":
+		return "swift"
+	case "C#":
+		return "c#"
+	default:
 		return snippets.LangKey(n)
 	}
-	return ""
 }
 
 // snipIndent 是在 off 插片段时第二行起补的缩进（那一行行首的空白）和一级缩进（片段里行首的 Tab 换成它，跟着文档的缩进设置）。
@@ -134,23 +184,27 @@ func (lm LSPMod) SnippetCompletions(d *docs.Doc, req text.CompletionRequest) {
 // snippetCompletions 是补全里的片段：前缀（不分大小写）以光标前的词开头的；敲字时词至少一个字，⌃Space 时词空着就全给。
 // 跳位会话里不给（Tab 留给跳位）。offer 是给了的那批（存进 SnipOffer，SnipTick 事后认），没有片段为 nil。
 func (lm LSPMod) snippetCompletions(d *docs.Doc, req text.CompletionRequest) (items []text.Completion, offer *snippets.Offer) {
-	if SnippetsOf(d).Active != nil || !snipEditable(d) || !req.Explicit && req.Prefix == "" {
+	if st := docs.ExtIf(d, snippetExtKey()); st != nil && st.Active != nil {
 		return nil, nil
 	}
-	start := req.Offset - len(req.Prefix)
-	indent, unit := lm.snipIndent(d, start)
+	if !snipEditable(d) || !req.Explicit && req.Prefix == "" {
+		return nil, nil
+	}
 	low := strings.ToLower(req.Prefix)
-	offer = &snippets.Offer{Start: start, Ver: d.Buf.Version()}
+	ascii := isASCIIString(low)
+	var indent, unit string
 	for _, sn := range lm.Snippets().For(snipLang(d)) {
-		if !strings.HasPrefix(strings.ToLower(sn.Prefix), low) {
+		if !hasPrefixFold(sn.Prefix, low, ascii) {
 			continue
+		}
+		if offer == nil {
+			start := req.Offset - len(req.Prefix)
+			indent, unit = lm.snipIndent(d, start)
+			offer = &snippets.Offer{Start: start, Ver: d.Buf.Version()}
 		}
 		e := snippets.Expand(sn.Body, indent, unit)
 		items = append(items, text.Completion{Label: sn.Prefix, Detail: sn.Description(), Kind: text.CompletionSnippet, Insert: e.Text, Documentation: sn.Body})
 		offer.Items = append(offer.Items, e)
-	}
-	if len(items) == 0 {
-		return nil, nil
 	}
 	return items, offer
 }

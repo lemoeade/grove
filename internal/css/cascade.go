@@ -1,9 +1,10 @@
 package css
 
 import (
+	"cmp"
 	"maps"
+	"math"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,8 +19,12 @@ import (
 // 自定义属性（--x）不在 props 里，在 vars 里：一层一层的，继承下来的那些是指着父元素的那一层，不抄一份
 // （:root 上两千个变量、两千个元素，抄就是四百万条）。
 type Style struct {
-	props map[string]string
-	vars  *varScope
+	props      map[string]string
+	vars       *varScope
+	fontPx     float32 // 缓存解析好的 font-size（px）
+	fontWeight int     // 缓存解析好的 font-weight（1..1000）
+	canonFS    bool    // props["font-size"] 已是 fmtPx(fontPx)
+	canonFW    bool    // props["font-weight"] 已是 fmtWeight(fontWeight)
 }
 
 // varScope 是一层自定义属性：一个元素自己定的（var() 已经换好），up 是继承来的那一层。建好以后不再改，
@@ -129,6 +134,22 @@ func (s *Style) Set(prop, v string) {
 		s.props = map[string]string{}
 	}
 	s.props[prop] = v
+	switch prop {
+	case "font-size":
+		s.canonFS = false
+		if l, ok := ParseLength(v); ok && l.U == Px {
+			s.fontPx = l.V
+		} else {
+			s.fontPx = 0
+		}
+	case "font-weight":
+		s.canonFW = false
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			s.fontWeight = n
+		} else {
+			s.fontWeight = 0
+		}
+	}
 }
 
 // Props 是全部属性名，排好序。
@@ -144,17 +165,16 @@ func (s *Style) Props() []string {
 	for k := range vars {
 		out = append(out, k)
 	}
-	sort.Strings(out)
+	slices.Sort(out)
 	return out
 }
 
 // FontPx 是字号（px）；没有 font-size 时是 0。
 func (s *Style) FontPx() float32 {
-	l, ok := ParseLength(s.Get("font-size"))
-	if !ok || l.U != Px {
+	if s == nil {
 		return 0
 	}
-	return l.V
+	return s.fontPx
 }
 
 // inherited 是会继承的属性（自定义属性 --x 也继承，另外看）。
@@ -195,10 +215,121 @@ const (
 	levelInlineImportant
 )
 
+// entry 是参与层叠的一组同源同优先级声明（样式表里的一条规则、或一组表现属性 / 内联声明）。
+// 按组排序让 16 槽栈缓冲足以装下大多数元素的全部命中规则而不溢到堆上。
 type entry struct {
-	level, spec int
-	d           Decl
+	level, spec, order int
+	decls              []ruleDecl
 }
+
+func cmpEntry(a, b entry) int {
+	if a.level != b.level {
+		return cmp.Compare(a.level, b.level)
+	}
+	if a.spec != b.spec {
+		return cmp.Compare(a.spec, b.spec)
+	}
+	return cmp.Compare(a.order, b.order)
+}
+
+// compileDecl 把一条声明编译成 ruleDecl 追加进 dst：静态（不含 var()）简写在此处展开。
+func compileDecl(dst []ruleDecl, prop, val string, imp bool, hasCustom *bool) []ruleDecl {
+	if isCustom(prop) {
+		*hasCustom = true
+		hv := hasVar(val)
+		return append(dst, ruleDecl{
+			prop:      prop,
+			value:     val,
+			important: imp,
+			hasVar:    hv,
+			isCustom:  true,
+			isWide:    !hv && isWide(val),
+		})
+	}
+	if hasVar(val) {
+		return append(dst, ruleDecl{
+			prop:      prop,
+			value:     val,
+			important: imp,
+			hasVar:    true,
+		})
+	}
+	return appendExpanded(dst, prop, val, imp)
+}
+
+// collectBucket 测试分桶里命中的规则并按规则组追加进 es（独立函数避免闭包捕获导致 esBuf 逃逸）。
+func collectBucket(es []entry, sh *Sheet, idxs []int, e Element, normal, important int, totalBudget *int, hasCustom *bool) []entry {
+	for _, idx := range idxs {
+		if totalBudget != nil && *totalBudget <= 0 {
+			return es
+		}
+		r := &sh.rules[idx]
+		b := matchBudget
+		if totalBudget != nil && *totalBudget < b {
+			b = *totalBudget
+		}
+		before := b
+		matched := r.sel.matchIn(e, &b)
+		if totalBudget != nil {
+			*totalBudget -= before - max(b, 0)
+		}
+		if !matched {
+			continue
+		}
+		if len(r.decls) > 0 {
+			if r.hasCustom {
+				*hasCustom = true
+			}
+			es = append(es, entry{normal, r.spec, r.order, r.decls})
+		}
+		if len(r.impDecls) > 0 {
+			if r.impCustom {
+				*hasCustom = true
+			}
+			es = append(es, entry{important, r.spec, r.order, r.impDecls})
+		}
+	}
+	return es
+}
+
+// collectSheet 按元素 ID / class / tag / 通用桶查 sh，把命中的规则组追加进 es。
+func collectSheet(es []entry, sh *Sheet, pseudo string, e Element, tagLower, elID string, elClasses []string, normal, important int, totalBudget *int, hasCustom *bool) []entry {
+	if sh == nil || e == nil {
+		return es
+	}
+	ix := sh.indexFor(pseudo)
+	if ix == nil {
+		return es
+	}
+	if elID != "" && len(ix.byID) > 0 {
+		es = collectBucket(es, sh, ix.byID[elID], e, normal, important, totalBudget, hasCustom)
+	}
+	if len(elClasses) > 0 && len(ix.byClass) > 0 {
+		for i, cls := range elClasses {
+			if slices.Contains(elClasses[:i], cls) {
+				continue
+			}
+			es = collectBucket(es, sh, ix.byClass[cls], e, normal, important, totalBudget, hasCustom)
+		}
+	}
+	if tagLower != "" && len(ix.byTag) > 0 {
+		es = collectBucket(es, sh, ix.byTag[tagLower], e, normal, important, totalBudget, hasCustom)
+	}
+	if len(ix.univ) > 0 {
+		es = collectBucket(es, sh, ix.univ, e, normal, important, totalBudget, hasCustom)
+	}
+	return es
+}
+
+// computeMatchBudget 是单个元素 Compute 阶段匹配作者样式表的总步数上限，
+// 防止 E × R × matchBudget 的回溯把界面线程卡死。
+const computeMatchBudget = 50000
+
+// maxVarSteps 是单个元素 Compute 阶段 var() 替换的总步数上限。
+const maxVarSteps = 1000
+
+// maxVarResolveDepth 是自定义属性互相引用时的最大递归层数。
+const maxVarResolveDepth = 32
 
 // Compute 算元素 e 的样式（pseudo 是 "before" / "after" 时算那个伪元素的）。author 是文档里的 <style>，
 // inline 是 style= 的声明（伪元素不用），parent 是父元素算好的样式（根元素给 nil 或调用方造的根样式），
@@ -210,96 +341,153 @@ func Compute(author *Sheet, e Element, pseudo string, inline []Decl, parent *Sty
 	if rootPx <= 0 {
 		rootPx = 16
 	}
-	var es []entry
-	add := func(sh *Sheet, normal, important int) {
-		if sh == nil || e == nil {
-			return
+	var esBuf [16]entry
+	es := esBuf[:0]
+	var classBuf [8]string
+	var elClasses []string
+	var tagLower, elID string
+	if e != nil {
+		tagLower = strings.ToLower(e.Tag())
+		elID, _ = e.Attr("id")
+		if cls, ok := e.Attr("class"); ok && cls != "" {
+			elClasses = appendWords(classBuf[:0], cls)
 		}
-		for _, r := range sh.rules {
-			if r.sel.elem() != pseudo || !r.sel.match(e) {
+	}
+	hasCustom := false
+	es = collectSheet(es, UA, pseudo, e, tagLower, elID, elClasses, levelUA, levelUA, nil, &hasCustom)
+
+	var hintBuf [8]Decl
+	if pseudo == "" && e != nil {
+		hints := appendPresentational(hintBuf[:0], e, tagLower)
+		if len(hints) > 0 {
+			capHint := len(hints)
+			for _, d := range hints {
+				if d.Prop == "border" {
+					capHint += 11
+				} else if d.Prop == "padding" {
+					capHint += 3
+				}
+			}
+			hd := make([]ruleDecl, 0, capHint)
+			for _, d := range hints {
+				hd = compileDecl(hd, d.Prop, d.Value, false, &hasCustom)
+			}
+			if len(hd) > 0 {
+				es = append(es, entry{levelHint, 0, 0, hd})
+			}
+		}
+	}
+	authorBudget := computeMatchBudget
+	es = collectSheet(es, author, pseudo, e, tagLower, elID, elClasses, levelAuthor, levelAuthorImportant, &authorBudget, &hasCustom)
+	if pseudo == "" && len(inline) > 0 {
+		var norm, imp []ruleDecl
+		for _, d := range inline {
+			if d.Important {
+				imp = compileDecl(imp, d.Prop, d.Value, true, &hasCustom)
+			} else {
+				norm = compileDecl(norm, d.Prop, d.Value, false, &hasCustom)
+			}
+		}
+		if len(norm) > 0 {
+			es = append(es, entry{levelInline, 0, 0, norm})
+		}
+		if len(imp) > 0 {
+			es = append(es, entry{levelInlineImportant, 0, 0, imp})
+		}
+	}
+	if len(es) > 1 {
+		ordered := true
+		for i := 1; i < len(es); i++ {
+			if cmpEntry(es[i-1], es[i]) > 0 {
+				ordered = false
+				break
+			}
+		}
+		if !ordered {
+			slices.SortStableFunc(es, cmpEntry)
+		}
+	}
+
+	varSteps := maxVarSteps
+	var vars *varScope
+	if hasCustom {
+		vars = customProps(es, parent, &varSteps)
+	} else if parent != nil {
+		vars = parent.vars
+	}
+
+	totalDecls := 0
+	for _, en := range es {
+		totalDecls += len(en.decls)
+	}
+	spec := make(map[string]string, totalDecls+6)
+	anyWide := false
+	var varBuf [12]ruleDecl
+	for _, en := range es {
+		for _, d := range en.decls {
+			if d.isCustom {
 				continue
 			}
-			for _, d := range r.decls {
-				lv := normal
-				if d.Important {
-					lv = important
+			if d.hasVar {
+				sv, ok := substitute(d.value, vars.get, 0, &varSteps)
+				if !ok {
+					sv = "unset"
+				} else {
+					sv = strings.TrimSpace(sv)
 				}
-				es = append(es, entry{lv, r.spec, d})
+				for _, xd := range appendExpanded(varBuf[:0], d.prop, sv, d.important) {
+					spec[xd.prop] = xd.value
+					if xd.isWide {
+						anyWide = true
+					}
+				}
+				continue
+			}
+			spec[d.prop] = d.value
+			if d.isWide {
+				anyWide = true
 			}
 		}
 	}
-	add(UA, levelUA, levelUA)
-	if pseudo == "" && e != nil {
-		for _, d := range Presentational(e) {
-			es = append(es, entry{levelHint, 0, d})
-		}
-	}
-	add(author, levelAuthor, levelAuthorImportant)
-	if pseudo == "" {
-		for _, d := range inline {
-			lv := levelInline
-			if d.Important {
-				lv = levelInlineImportant
-			}
-			es = append(es, entry{lv, 0, d})
-		}
-	}
-	sort.SliceStable(es, func(i, j int) bool {
-		if es[i].level != es[j].level {
-			return es[i].level < es[j].level
-		}
-		return es[i].spec < es[j].spec
-	})
-
-	vars := customProps(es, parent)
-	lookup := vars.get
-
-	spec := map[string]string{}
-	set := func(p, v string) { spec[p] = v }
-	for _, en := range es {
-		if strings.HasPrefix(en.d.Prop, "--") {
-			continue
-		}
-		v := en.d.Value
-		if hasVar(v) {
-			sv, ok := substitute(v, lookup, 0)
-			if !ok {
-				sv = "unset"
-			}
-			v = strings.TrimSpace(sv)
-		}
-		expand(en.d.Prop, v, set)
-	}
-	return finish(spec, vars, parent, rootPx)
+	return finish(spec, anyWide, vars, parent, rootPx)
 }
 
 // customProps 层叠自定义属性：父元素的继承下来，元素自己的盖上去，再把里面的 var() 换掉（成环的、引用不到又没后备的作废）。
 // 元素自己没定的（多数元素）直接共用父元素的那一层；定了的只存自己定的，继承来的照旧指着父元素的。
-func customProps(es []entry, parent *Style) *varScope {
+func customProps(es []entry, parent *Style, steps *int) *varScope {
 	var up *varScope
 	if parent != nil {
 		up = parent.vars
 	}
 	var own map[string]string
+	var orderBuf [8]string
+	order := orderBuf[:0]
+	anyRef := false
 	for _, en := range es {
-		if !isCustom(en.d.Prop) {
-			continue
+		for _, d := range en.decls {
+			if !d.isCustom {
+				continue
+			}
+			if own == nil {
+				own = map[string]string{}
+			}
+			if _, ok := own[d.prop]; !ok {
+				if len(own) >= MaxCustomProps {
+					continue
+				}
+				order = append(order, d.prop)
+			}
+			own[d.prop] = d.value
+			if d.hasVar {
+				anyRef = true
+			}
 		}
-		if own == nil {
-			own = map[string]string{}
-		}
-		if _, ok := own[en.d.Prop]; !ok && len(own) >= MaxCustomProps {
-			continue
-		}
-		own[en.d.Prop] = en.d.Value
 	}
 	if len(own) == 0 {
 		return up
 	}
-	set := map[string]string{}
 	var gone map[string]bool
-	drop := func(name string) { // 这个名字在这个元素上没有值：继承来的有就挡住
-		delete(set, name)
+	markGone := func(name string) {
 		if _, ok := up.get(name); ok {
 			if gone == nil {
 				gone = map[string]bool{}
@@ -307,11 +495,33 @@ func customProps(es []entry, parent *Style) *varScope {
 			gone[name] = true
 		}
 	}
+	// 无 var() 引用时直接单趟原地处理，跳过 state / cyclic / stack 分配。
+	if !anyRef {
+		for k, v := range own {
+			switch wideKind(strings.TrimSpace(v)) {
+			case wideInherit, wideUnset:
+				delete(own, k)
+			case wideInitial:
+				delete(own, k)
+				markGone(k)
+			default:
+				if pv, ok := up.get(k); ok && pv == v {
+					delete(own, k)
+				}
+			}
+		}
+		return up.push(own, gone)
+	}
+	set := map[string]string{}
+	drop := func(name string) { // 这个名字在这个元素上没有值：继承来的有就挡住
+		delete(set, name)
+		markGone(name)
+	}
 	for k, v := range own {
-		switch strings.ToLower(strings.TrimSpace(v)) {
-		case "inherit", "unset", "revert", "revert-layer":
+		switch wideKind(strings.TrimSpace(v)) {
+		case wideInherit, wideUnset:
 			delete(own, k) // 跟没写一样：继承来的有就是它，没有就没有
-		case "initial":
+		case wideInitial:
 			delete(own, k)
 			drop(k)
 		}
@@ -345,11 +555,14 @@ func customProps(es []entry, parent *Style) *varScope {
 			v, ok := set[name]
 			return v, ok
 		}
+		if len(stack) >= maxVarResolveDepth {
+			return "", false
+		}
 		state[name] = busy
 		stack = append(stack, name)
 		v, ok := raw, true
 		if hasVar(raw) {
-			v, ok = substitute(raw, resolve, 0)
+			v, ok = substitute(raw, resolve, 0, steps)
 		}
 		stack = stack[:len(stack)-1]
 		state[name] = done
@@ -360,8 +573,10 @@ func customProps(es []entry, parent *Style) *varScope {
 		set[name] = v
 		return v, true
 	}
-	for k := range own {
-		resolve(k)
+	for _, k := range order {
+		if _, ok := own[k]; ok {
+			resolve(k)
+		}
 	}
 	// 跟继承来的一样的不用存：* { --x: 1 } 套多少层都共用最上面那一层。
 	for k, v := range set {
@@ -374,13 +589,19 @@ func customProps(es []entry, parent *Style) *varScope {
 
 func hasVar(v string) bool { return indexVar(v) >= 0 }
 
-// indexVar 找 v 里第一个 var(（只按 ASCII 不分大小写），没有为 -1。下标直接是 v 的：strings.ToLower 不保长度
+// indexVar 找 v 里引号外第一个 var(（只按 ASCII 不分大小写），没有为 -1。下标直接是 v 的：strings.ToLower 不保长度
 // （Ⱥ 两字节变三字节），拿小写副本的下标切原串会切错甚至越界。
 func indexVar(v string) int {
-	for j := 0; j+4 <= len(v); j++ {
-		if asciiLower(v[j]) == 'v' && asciiLower(v[j+1]) == 'a' && asciiLower(v[j+2]) == 'r' && v[j+3] == '(' {
+	for j := 0; j < len(v); {
+		c := v[j]
+		if c == '"' || c == '\'' {
+			j = scanQuote(v, j)
+			continue
+		}
+		if j+4 <= len(v) && asciiLower(c) == 'v' && asciiLower(v[j+1]) == 'a' && asciiLower(v[j+2]) == 'r' && v[j+3] == '(' {
 			return j
 		}
+		j++
 	}
 	return -1
 }
@@ -396,8 +617,9 @@ func asciiLower(c byte) byte {
 // Variables"）：--a1: var(--a0) var(--a0); --a2: var(--a1) var(--a1)… 每层翻一倍，几十层就是几 GB。
 const MaxVarLen = 32 << 10
 
-// substitute 把 v 里的 var(--x, 后备) 换掉。引用不到又没有后备的、套得太深的、换完超过 MaxVarLen 的给 false。
-func substitute(v string, lookup func(string) (string, bool), depth int) (string, bool) {
+// substitute 把 v 里的 var(--x, 后备) 换掉。引用不到又没有后备的、套得太深的、步数耗尽的、换完超过 MaxVarLen 的给 false。
+// lookup 给出的值已经解过（CSS 自定义属性不二次替换），这里不再对它调 substitute。
+func substitute(v string, lookup func(string) (string, bool), depth int, steps *int) (string, bool) {
 	if depth > 16 {
 		return "", false
 	}
@@ -415,9 +637,21 @@ func substitute(v string, lookup func(string) (string, bool), depth int) (string
 		j += i
 		if j > 0 && isNameChar(asciiLower(v[j-1])) {
 			// 不是 var(：比如 xvar(
+			if b.Len()+j+4-i > MaxVarLen {
+				return "", false
+			}
 			b.WriteString(v[i : j+4])
 			i = j + 4
 			continue
+		}
+		if steps != nil {
+			if *steps <= 0 {
+				return "", false
+			}
+			*steps--
+		}
+		if b.Len()+j-i > MaxVarLen {
+			return "", false
 		}
 		b.WriteString(v[i:j])
 		p := &selParser{s: v, i: j + 3}
@@ -431,14 +665,11 @@ func substitute(v string, lookup func(string) (string, bool), depth int) (string
 		if strings.HasPrefix(name, "--") {
 			val, found = lookup(name)
 		}
-		if found && hasVar(val) {
-			val, found = substitute(val, lookup, depth+1)
-		}
 		if !found {
 			if !hasFallback {
 				return "", false
 			}
-			val, found = substitute(strings.TrimSpace(fallback), lookup, depth+1)
+			val, found = substitute(strings.TrimSpace(fallback), lookup, depth+1, steps)
 			if !found {
 				return "", false
 			}
@@ -451,118 +682,209 @@ func substitute(v string, lookup func(string) (string, bool), depth int) (string
 	}
 }
 
-func isWide(v string) bool {
-	switch strings.ToLower(v) {
-	case "inherit", "initial", "unset", "revert", "revert-layer":
-		return true
+const (
+	wideNone uint8 = iota
+	wideInherit
+	wideUnset
+	wideInitial
+)
+
+// wideKind 零分配判断 CSS 全局关键字（inherit / initial / unset / revert / revert-layer）。
+func wideKind(v string) uint8 {
+	switch len(v) {
+	case 5:
+		if strings.EqualFold(v, "unset") {
+			return wideUnset
+		}
+	case 6:
+		if strings.EqualFold(v, "revert") {
+			return wideUnset
+		}
+	case 7:
+		if strings.EqualFold(v, "inherit") {
+			return wideInherit
+		}
+		if strings.EqualFold(v, "initial") {
+			return wideInitial
+		}
+	case 12:
+		if strings.EqualFold(v, "revert-layer") {
+			return wideUnset
+		}
 	}
-	return false
+	return wideNone
 }
 
-// finish 处理 inherit / initial / unset，补上继承的属性，算 font-size、font-weight、line-height 和 currentcolor。
-func finish(spec map[string]string, vars *varScope, parent *Style, rootPx float32) *Style {
-	st := &Style{props: make(map[string]string, len(spec)+8), vars: vars}
+func isWide(v string) bool { return wideKind(v) != wideNone }
+
+// finish 原地把 spec 变成 st.props：补上继承属性、处理 inherit / initial / unset，
+// 再算 font-size、font-weight、line-height 和 currentcolor。
+func finish(spec map[string]string, anyWide bool, vars *varScope, parent *Style, rootPx float32) *Style {
 	parentPx := parent.FontPx()
 	if parentPx <= 0 {
 		parentPx = rootPx
 	}
-	for p, v := range spec {
-		switch strings.ToLower(v) {
-		case "inherit":
-			if parent.Has(p) {
-				st.props[p] = parent.Get(p)
-			} else if iv, ok := initial[p]; ok {
-				st.props[p] = iv
-			}
-			continue
-		case "unset", "revert", "revert-layer":
-			if inherited[p] {
-				if parent.Has(p) {
-					st.props[p] = parent.Get(p)
-				}
-				continue
-			}
-			fallthrough
-		case "initial":
-			if iv, ok := initial[p]; ok {
-				st.props[p] = iv
-			}
-			continue
-		}
-		st.props[p] = v
-	}
+
+	// 合并父元素继承属性前，记下元素自己是否显式写了 font-size / font-weight / line-height。
+	specFS, hasSpecFS := spec["font-size"]
+	_, hasSpecFW := spec["font-weight"]
+	_, hasSpecLH := spec["line-height"]
+
 	if parent != nil {
 		for p, v := range parent.props {
 			if inherited[p] {
 				if _, ok := spec[p]; !ok {
-					st.props[p] = v
+					spec[p] = v
 				}
 			}
 		}
 	}
 
-	// font-size：换成 px。
-	px := parentPx
-	if v, ok := spec["font-size"]; ok {
-		px = fontPx(st.props["font-size"], v, parentPx, rootPx)
-	}
-	st.props["font-size"] = fmtPx(px)
-
-	// font-weight：换成数。
-	pw := 400
-	if parent != nil {
-		if n, err := strconv.Atoi(parent.Get("font-weight")); err == nil {
-			pw = n
+	if anyWide {
+		for p, v := range spec {
+			switch wideKind(v) {
+			case wideInherit:
+				if parent.Has(p) {
+					spec[p] = parent.Get(p)
+				} else if iv, ok := initial[p]; ok {
+					spec[p] = iv
+				} else {
+					delete(spec, p)
+				}
+			case wideUnset:
+				if inherited[p] {
+					if parent.Has(p) {
+						spec[p] = parent.Get(p)
+					} else {
+						delete(spec, p)
+					}
+					continue
+				}
+				if iv, ok := initial[p]; ok {
+					spec[p] = iv
+				} else {
+					delete(spec, p)
+				}
+			case wideInitial:
+				if iv, ok := initial[p]; ok {
+					spec[p] = iv
+				} else {
+					delete(spec, p)
+				}
+			}
 		}
 	}
-	w := pw
-	if v, ok := st.props["font-weight"]; ok {
-		w = fontWeight(v, pw)
+
+	// font-size：换成 px；没自己写时直接复用父元素的规范字符串，不走 fmtPx。
+	px := parentPx
+	if hasSpecFS {
+		px = fontPx(spec["font-size"], specFS, parentPx, rootPx)
+		if parent != nil && parent.canonFS && px == parent.fontPx {
+			spec["font-size"] = parent.props["font-size"]
+		} else {
+			spec["font-size"] = fmtPx(px)
+		}
+	} else if parent == nil || !parent.canonFS || parent.fontPx <= 0 {
+		spec["font-size"] = fmtPx(px)
 	}
-	st.props["font-weight"] = strconv.Itoa(w)
+
+	// font-weight：换成数；直接用缓存的父字重与静态字重串表，避免 strconv.Atoi / Itoa 分配。
+	pw := 400
+	if parent != nil && parent.fontWeight > 0 {
+		pw = parent.fontWeight
+	}
+	w := pw
+	if hasSpecFW || parent == nil || !parent.canonFW {
+		if v, ok := spec["font-weight"]; ok {
+			w = fontWeight(v, pw)
+		}
+		spec["font-weight"] = fmtWeight(w)
+	}
 
 	// line-height：元素自己写的 em / % / rem 换成 px（不带单位的倍数原样继承）。
-	if _, ok := spec["line-height"]; ok {
-		if l, ok := ParseLength(st.props["line-height"]); ok {
+	if hasSpecLH {
+		if l, ok := ParseLength(spec["line-height"]); ok {
 			switch l.U {
 			case Em, Rem, Percent:
-				st.props["line-height"] = fmtPx(l.Resolve(px, rootPx, px))
+				spec["line-height"] = fmtPx(l.Resolve(px, rootPx, px))
 			}
 		}
 	}
 
 	// color: currentcolor 是父元素的 color。
-	if strings.EqualFold(st.props["color"], "currentcolor") {
-		if pc := parent.Get("color"); pc != "" && !strings.EqualFold(pc, "currentcolor") {
-			st.props["color"] = pc
+	if c := spec["color"]; len(c) == len("currentcolor") && strings.EqualFold(c, "currentcolor") {
+		if pc := parent.Get("color"); pc != "" && !(len(pc) == len("currentcolor") && strings.EqualFold(pc, "currentcolor")) {
+			spec["color"] = pc
 		} else {
-			delete(st.props, "color")
+			delete(spec, "color")
 		}
 	}
-	color, hasColor := st.props["color"]
+	color, hasColor := spec["color"]
 
 	// 边框某一边写了宽或样式、没写颜色：用 color。
-	for _, side := range sides {
-		_, ws := st.props["border-"+side+"-width"]
-		_, ss := st.props["border-"+side+"-style"]
-		if (ws || ss) && !st.Has("border-"+side+"-color") {
-			st.props["border-"+side+"-color"] = "currentcolor"
+	for _, bp := range borderSideProps {
+		_, ws := spec[bp[0]]
+		_, ss := spec[bp[1]]
+		if ws || ss {
+			if _, cs := spec[bp[2]]; !cs {
+				if hasColor {
+					spec[bp[2]] = color
+				} else {
+					spec[bp[2]] = "currentcolor"
+				}
+			}
 		}
 	}
 	// *-color 里的 currentcolor。
 	if hasColor {
-		for p, v := range st.props {
-			if p != "color" && (strings.HasSuffix(p, "-color") || p == "fill" || p == "stroke") && strings.EqualFold(v, "currentcolor") {
-				st.props[p] = color
+		for p, v := range spec {
+			if len(v) == len("currentcolor") && p != "color" &&
+				(strings.HasSuffix(p, "-color") || p == "fill" || p == "stroke") &&
+				strings.EqualFold(v, "currentcolor") {
+				spec[p] = color
 			}
 		}
 	}
-	return st
+	return &Style{
+		props:      spec,
+		vars:       vars,
+		fontPx:     px,
+		fontWeight: w,
+		canonFS:    true,
+		canonFW:    true,
+	}
 }
 
-var sides = [4]string{"top", "right", "bottom", "left"}
+// borderSideProps 静态保存四条边的宽 / 样式 / 颜色属性名，避免运行时字符串拼接。
+var borderSideProps = [4][3]string{
+	{"border-top-width", "border-top-style", "border-top-color"},
+	{"border-right-width", "border-right-style", "border-right-color"},
+	{"border-bottom-width", "border-bottom-style", "border-bottom-color"},
+	{"border-left-width", "border-left-style", "border-left-color"},
+}
+
+// weightStrings 缓存常见整百字重字符串，避免每个元素 strconv.Itoa 分配。
+var weightStrings = [10]string{"", "100", "200", "300", "400", "500", "600", "700", "800", "900"}
+
+func fmtWeight(w int) string {
+	if w >= 100 && w <= 900 && w%100 == 0 {
+		return weightStrings[w/100]
+	}
+	return strconv.Itoa(w)
+}
+
+// pxStrings 缓存常见正整数字号字符串（1px..32px），减少 fmtPx 分配。
+var pxStrings = [33]string{
+	"", "1px", "2px", "3px", "4px", "5px", "6px", "7px", "8px",
+	"9px", "10px", "11px", "12px", "13px", "14px", "15px", "16px",
+	"17px", "18px", "19px", "20px", "21px", "22px", "23px", "24px",
+	"25px", "26px", "27px", "28px", "29px", "30px", "31px", "32px",
+}
 
 func fmtPx(v float32) string {
+	if iv := int(v); iv > 0 && iv < len(pxStrings) && float32(iv) == v {
+		return pxStrings[iv]
+	}
 	return strconv.FormatFloat(float64(v), 'f', -1, 32) + "px"
 }
 
@@ -630,7 +952,7 @@ func fontWeight(v string, parent int) int {
 		return 700
 	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
-	if err != nil || f < 1 || f > 1000 {
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 1 || f > 1000 {
 		return parent
 	}
 	return int(f)
@@ -673,119 +995,150 @@ var alias = map[string]string{
 	"-webkit-text-decoration": "text-decoration",
 }
 
-// expand 把一条声明展开成长写法交给 set。读不出的简写整条不要（照 CSS 的规矩）。
-func expand(prop, v string, set func(p, v string)) {
+// appendExpanded 把一条声明展开成长写法追加进 dst。读不出的简写整条不要（照 CSS 的规矩）。
+func appendExpanded(dst []ruleDecl, prop, v string, imp bool) []ruleDecl {
 	if a, ok := alias[prop]; ok {
 		prop = a
 	}
 	if lh := longhands[prop]; lh != nil && isWide(v) {
 		for _, p := range lh {
-			set(p, v)
+			dst = append(dst, ruleDecl{prop: p, value: v, important: imp, isWide: true})
 		}
-		return
+		return dst
 	}
+	var fb [8]string
 	switch prop {
 	case "margin", "padding", "inset", "border-width", "border-style", "border-color":
-		f := Fields(v)
+		f := appendFields(fb[:0], v)
 		if len(f) < 1 || len(f) > 4 {
-			return
+			return dst
 		}
-		t, r, b, l := boxSides(f)
-		lh := longhands[prop]
-		set(lh[0], t)
-		set(lh[1], r)
-		set(lh[2], b)
-		set(lh[3], l)
+		q := expandQuad(f)
+		for i, p := range longhands[prop] {
+			dst = append(dst, ruleDecl{prop: p, value: q[i], important: imp, isWide: isWide(q[i])})
+		}
 	case "border-radius":
-		h, vv, _ := strings.Cut(v, "/")
-		hf, vf := Fields(h), Fields(vv)
+		h, vv, hasSlash := strings.Cut(v, "/")
+		hf := appendFields(fb[:0], h)
+		var vfBuf [4]string
+		var vf []string
+		if hasSlash {
+			vf = appendFields(vfBuf[:0], vv)
+		}
 		if len(hf) < 1 || len(hf) > 4 || len(vf) > 4 {
-			return
+			return dst
 		}
-		corners := func(f []string) [4]string {
-			// 顺序：左上、右上、右下、左下；缺的照 CSS 补。
-			switch len(f) {
-			case 1:
-				return [4]string{f[0], f[0], f[0], f[0]}
-			case 2:
-				return [4]string{f[0], f[1], f[0], f[1]}
-			case 3:
-				return [4]string{f[0], f[1], f[2], f[1]}
-			}
-			return [4]string{f[0], f[1], f[2], f[3]}
-		}
-		hc := corners(hf)
+		hc := expandQuad(hf)
 		vc := hc
 		if len(vf) > 0 {
-			vc = corners(vf)
+			vc = expandQuad(vf)
 		}
 		for i, p := range longhands["border-radius"] {
-			if hc[i] == vc[i] {
-				set(p, hc[i])
-			} else {
-				set(p, hc[i]+" "+vc[i])
+			val := hc[i]
+			if hc[i] != vc[i] {
+				val = hc[i] + " " + vc[i]
 			}
+			dst = append(dst, ruleDecl{prop: p, value: val, important: imp, isWide: isWide(val)})
 		}
 	case "border", "border-top", "border-right", "border-bottom", "border-left", "outline":
 		w, s, c, ok := parseBorder(v)
 		if !ok {
-			return
+			return dst
 		}
 		switch prop {
 		case "border":
-			for _, side := range sides {
-				set("border-"+side+"-width", w)
-				set("border-"+side+"-style", s)
-				set("border-"+side+"-color", c)
+			for _, bp := range borderSideProps {
+				dst = append(dst,
+					ruleDecl{prop: bp[0], value: w, important: imp},
+					ruleDecl{prop: bp[1], value: s, important: imp},
+					ruleDecl{prop: bp[2], value: c, important: imp},
+				)
 			}
+		case "border-top":
+			bp := borderSideProps[0]
+			dst = append(dst,
+				ruleDecl{prop: bp[0], value: w, important: imp},
+				ruleDecl{prop: bp[1], value: s, important: imp},
+				ruleDecl{prop: bp[2], value: c, important: imp},
+			)
+		case "border-right":
+			bp := borderSideProps[1]
+			dst = append(dst,
+				ruleDecl{prop: bp[0], value: w, important: imp},
+				ruleDecl{prop: bp[1], value: s, important: imp},
+				ruleDecl{prop: bp[2], value: c, important: imp},
+			)
+		case "border-bottom":
+			bp := borderSideProps[2]
+			dst = append(dst,
+				ruleDecl{prop: bp[0], value: w, important: imp},
+				ruleDecl{prop: bp[1], value: s, important: imp},
+				ruleDecl{prop: bp[2], value: c, important: imp},
+			)
+		case "border-left":
+			bp := borderSideProps[3]
+			dst = append(dst,
+				ruleDecl{prop: bp[0], value: w, important: imp},
+				ruleDecl{prop: bp[1], value: s, important: imp},
+				ruleDecl{prop: bp[2], value: c, important: imp},
+			)
 		case "outline":
-			set("outline-width", w)
-			set("outline-style", s)
-			set("outline-color", c)
-		default:
-			set(prop+"-width", w)
-			set(prop+"-style", s)
-			set(prop+"-color", c)
+			dst = append(dst,
+				ruleDecl{prop: "outline-width", value: w, important: imp},
+				ruleDecl{prop: "outline-style", value: s, important: imp},
+				ruleDecl{prop: "outline-color", value: c, important: imp},
+			)
 		}
 	case "background":
 		color, image := parseBackground(v)
-		set("background-color", color)
-		set("background-image", image)
+		dst = append(dst,
+			ruleDecl{prop: "background-color", value: color, important: imp},
+			ruleDecl{prop: "background-image", value: image, important: imp},
+		)
 	case "font":
-		expandFont(v, set)
+		return appendExpandedFont(dst, v, imp)
 	case "gap", "grid-gap":
-		f := Fields(v)
+		f := appendFields(fb[:0], v)
 		switch len(f) {
 		case 1:
-			set("row-gap", f[0])
-			set("column-gap", f[0])
+			w0 := isWide(f[0])
+			dst = append(dst,
+				ruleDecl{prop: "row-gap", value: f[0], important: imp, isWide: w0},
+				ruleDecl{prop: "column-gap", value: f[0], important: imp, isWide: w0},
+			)
 		case 2:
-			set("row-gap", f[0])
-			set("column-gap", f[1])
+			dst = append(dst,
+				ruleDecl{prop: "row-gap", value: f[0], important: imp, isWide: isWide(f[0])},
+				ruleDecl{prop: "column-gap", value: f[1], important: imp, isWide: isWide(f[1])},
+			)
 		}
 	case "flex":
-		expandFlex(v, set)
+		return appendExpandedFlex(dst, v, imp)
 	case "flex-flow":
-		for _, t := range Fields(v) {
+		for _, t := range appendFields(fb[:0], v) {
 			switch strings.ToLower(t) {
 			case "row", "row-reverse", "column", "column-reverse":
-				set("flex-direction", t)
+				dst = append(dst, ruleDecl{prop: "flex-direction", value: t, important: imp})
 			case "nowrap", "wrap", "wrap-reverse":
-				set("flex-wrap", t)
+				dst = append(dst, ruleDecl{prop: "flex-wrap", value: t, important: imp})
 			}
 		}
 	case "place-items", "place-content", "place-self":
-		f := Fields(v)
+		f := appendFields(fb[:0], v)
 		if len(f) < 1 || len(f) > 2 {
-			return
+			return dst
 		}
 		lh := longhands[prop]
-		set(lh[0], f[0])
-		set(lh[1], f[len(f)-1])
+		v1 := f[len(f)-1]
+		dst = append(dst,
+			ruleDecl{prop: lh[0], value: f[0], important: imp, isWide: isWide(f[0])},
+			ruleDecl{prop: lh[1], value: v1, important: imp, isWide: isWide(v1)},
+		)
 	case "text-decoration":
-		var lines []string
+		var lineBuf [4]string
+		lines := lineBuf[:0]
 		style, color, thick := "solid", "currentcolor", "auto"
-		for _, t := range Fields(v) {
+		for _, t := range appendFields(fb[:0], v) {
 			lt := strings.ToLower(t)
 			switch lt {
 			case "none", "underline", "overline", "line-through", "blink":
@@ -800,22 +1153,26 @@ func expand(prop, v string, set func(p, v string)) {
 				} else if _, ok := ParseLength(t); ok || lt == "from-font" {
 					thick = t
 				} else {
-					return
+					return dst
 				}
 			}
 		}
 		line := "none"
-		if len(lines) > 0 {
+		if len(lines) == 1 {
+			line = lines[0]
+		} else if len(lines) > 1 {
 			line = strings.Join(lines, " ")
 		}
-		set("text-decoration-line", line)
-		set("text-decoration-style", style)
-		set("text-decoration-color", color)
-		set("text-decoration-thickness", thick)
+		dst = append(dst,
+			ruleDecl{prop: "text-decoration-line", value: line, important: imp},
+			ruleDecl{prop: "text-decoration-style", value: style, important: imp},
+			ruleDecl{prop: "text-decoration-color", value: color, important: imp},
+			ruleDecl{prop: "text-decoration-thickness", value: thick, important: imp},
+		)
 	case "list-style":
 		typ, pos, img := "", "outside", "none"
 		nones := 0
-		for _, t := range Fields(v) {
+		for _, t := range appendFields(fb[:0], v) {
 			lt := strings.ToLower(t)
 			switch {
 			case lt == "inside" || lt == "outside":
@@ -834,41 +1191,53 @@ func expand(prop, v string, set func(p, v string)) {
 				typ = "none"
 			}
 		}
-		set("list-style-type", typ)
-		set("list-style-position", pos)
-		set("list-style-image", img)
+		dst = append(dst,
+			ruleDecl{prop: "list-style-type", value: typ, important: imp, isWide: isWide(typ)},
+			ruleDecl{prop: "list-style-position", value: pos, important: imp},
+			ruleDecl{prop: "list-style-image", value: img, important: imp},
+		)
 	case "overflow":
-		f := Fields(v)
+		f := appendFields(fb[:0], v)
 		if len(f) < 1 || len(f) > 2 {
-			return
+			return dst
 		}
-		set("overflow-x", f[0])
-		set("overflow-y", f[len(f)-1])
+		v1 := f[len(f)-1]
+		dst = append(dst,
+			ruleDecl{prop: "overflow-x", value: f[0], important: imp, isWide: isWide(f[0])},
+			ruleDecl{prop: "overflow-y", value: v1, important: imp, isWide: isWide(v1)},
+		)
 	case "grid-column", "grid-row":
 		a, b, two := strings.Cut(v, "/")
 		a = strings.TrimSpace(a)
-		set(prop+"-start", a)
+		endVal := "auto"
 		if two {
-			set(prop+"-end", strings.TrimSpace(b))
-		} else {
-			set(prop+"-end", "auto")
+			endVal = strings.TrimSpace(b)
 		}
+		startProp, endProp := "grid-column-start", "grid-column-end"
+		if prop == "grid-row" {
+			startProp, endProp = "grid-row-start", "grid-row-end"
+		}
+		dst = append(dst,
+			ruleDecl{prop: startProp, value: a, important: imp, isWide: isWide(a)},
+			ruleDecl{prop: endProp, value: endVal, important: imp, isWide: isWide(endVal)},
+		)
 	default:
-		set(prop, v)
+		dst = append(dst, ruleDecl{prop: prop, value: v, important: imp, isWide: isWide(v)})
 	}
+	return dst
 }
 
-// boxSides 按 CSS 的 1–4 个值补成上右下左。
-func boxSides(f []string) (t, r, b, l string) {
+// expandQuad 按 CSS 的 1–4 个值补成四项（上右下左，或 border-radius 的左上、右上、右下、左下）。
+func expandQuad(f []string) [4]string {
 	switch len(f) {
 	case 1:
-		return f[0], f[0], f[0], f[0]
+		return [4]string{f[0], f[0], f[0], f[0]}
 	case 2:
-		return f[0], f[1], f[0], f[1]
+		return [4]string{f[0], f[1], f[0], f[1]}
 	case 3:
-		return f[0], f[1], f[2], f[1]
+		return [4]string{f[0], f[1], f[2], f[1]}
 	}
-	return f[0], f[1], f[2], f[3]
+	return [4]string{f[0], f[1], f[2], f[3]}
 }
 
 func isBorderStyle(s string) bool {
@@ -883,7 +1252,8 @@ func isBorderStyle(s string) bool {
 func parseBorder(v string) (w, s, c string, ok bool) {
 	w, s, c = "medium", "none", "currentcolor"
 	var gotW, gotS, gotC bool
-	for _, t := range Fields(v) {
+	var fb [8]string
+	for _, t := range appendFields(fb[:0], v) {
 		lt := strings.ToLower(t)
 		switch {
 		case !gotS && isBorderStyle(lt):
@@ -911,16 +1281,19 @@ func parseBorder(v string) (w, s, c string, ok bool) {
 func parseBackground(v string) (color, image string) {
 	color, image = "transparent", "none"
 	// 顶层逗号分开的是几层，颜色只能在最后一层。
-	layers := SplitComma(v)
-	for li, layer := range layers {
-		for _, t := range Fields(layer) {
+	var fb [8]string
+	for pos := 0; pos <= len(v); {
+		var layer string
+		layer, pos = nextTopPart(v, pos, ',')
+		lastLayer := pos > len(v)
+		for _, t := range appendFields(fb[:0], layer) {
 			lt := strings.ToLower(t)
 			switch {
 			case strings.Contains(lt, "gradient(") || strings.HasPrefix(lt, "url(") || strings.HasPrefix(lt, "image-set("):
 				if image == "none" {
 					image = t
 				}
-			case li == len(layers)-1:
+			case lastLayer:
 				if _, ok := ParseColor(t); ok || lt == "currentcolor" {
 					color = t
 				}
@@ -941,8 +1314,12 @@ func firstColor(g string) (string, bool) {
 	if i < 0 || !strings.HasSuffix(g, ")") {
 		return "", false
 	}
-	for _, stop := range SplitComma(g[i+1 : len(g)-1]) {
-		for _, t := range Fields(stop) {
+	var fb [8]string
+	inner := g[i+1 : len(g)-1]
+	for pos := 0; pos <= len(inner); {
+		var stop string
+		stop, pos = nextTopPart(inner, pos, ',')
+		for _, t := range appendFields(fb[:0], stop) {
 			if _, ok := ParseColor(t); ok {
 				return t, true
 			}
@@ -951,9 +1328,10 @@ func firstColor(g string) (string, bool) {
 	return "", false
 }
 
-// expandFont 展开 font 简写：[style] [variant] [weight] [stretch] size[/line-height] family。没有字号或字体名的不认。
-func expandFont(v string, set func(p, v string)) {
-	f := Fields(v)
+// appendExpandedFont 展开 font 简写：[style] [variant] [weight] [stretch] size[/line-height] family。没有字号或字体名的不认。
+func appendExpandedFont(dst []ruleDecl, v string, imp bool) []ruleDecl {
+	var fb [8]string
+	f := appendFields(fb[:0], v)
 	style, variant, weight := "normal", "normal", "400"
 	i := 0
 	for ; i < len(f); i++ {
@@ -981,7 +1359,7 @@ func expandFont(v string, set func(p, v string)) {
 		break
 	}
 	if i >= len(f) {
-		return
+		return dst
 	}
 	size, lh := f[i], "normal"
 	i++
@@ -989,7 +1367,7 @@ func expandFont(v string, set func(p, v string)) {
 		size, lh = s, l
 		if lh == "" {
 			if i >= len(f) {
-				return
+				return dst
 			}
 			lh = f[i]
 			i++
@@ -999,7 +1377,7 @@ func expandFont(v string, set func(p, v string)) {
 		i++
 		if lh == "" {
 			if i >= len(f) {
-				return
+				return dst
 			}
 			lh = f[i]
 			i++
@@ -1008,28 +1386,47 @@ func expandFont(v string, set func(p, v string)) {
 	if _, ok := fontScale[strings.ToLower(size)]; !ok {
 		if l, ok := ParseLength(size); !ok || l.U == None || l.U == Auto || l.U == Fr {
 			if !strings.EqualFold(size, "smaller") && !strings.EqualFold(size, "larger") {
-				return
+				return dst
 			}
 		}
 	}
 	if i >= len(f) {
-		return
+		return dst
 	}
-	set("font-style", style)
-	set("font-variant", variant)
-	set("font-weight", weight)
-	set("font-size", size)
-	set("line-height", lh)
-	set("font-family", strings.Join(f[i:], " "))
+	fam := f[i]
+	if i+1 < len(f) {
+		fam = strings.Join(f[i:], " ")
+	}
+	return append(dst,
+		ruleDecl{prop: "font-style", value: style, important: imp},
+		ruleDecl{prop: "font-variant", value: variant, important: imp},
+		ruleDecl{prop: "font-weight", value: weight, important: imp},
+		ruleDecl{prop: "font-size", value: size, important: imp},
+		ruleDecl{prop: "line-height", value: lh, important: imp, isWide: isWide(lh)},
+		ruleDecl{prop: "font-family", value: fam, important: imp, isWide: isWide(fam)},
+	)
 }
 
-// expandFlex 展开 flex 简写。
-func expandFlex(v string, set func(p, v string)) {
-	f := Fields(v)
-	isNum := func(s string) bool {
-		_, err := strconv.ParseFloat(s, 64)
-		return err == nil
+func isFlexNum(s string) bool {
+	f, err := strconv.ParseFloat(s, 64)
+	return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0
+}
+
+func isFlexBasis(s string) bool {
+	if strings.EqualFold(s, "content") {
+		return true
 	}
+	l, ok := ParseLength(s)
+	if !ok || l.U == Fr || (l.U == None && l.V != 0) {
+		return false
+	}
+	return l.U == Auto || l.V >= 0
+}
+
+// appendExpandedFlex 展开 flex 简写。
+func appendExpandedFlex(dst []ruleDecl, v string, imp bool) []ruleDecl {
+	var fb [4]string
+	f := appendFields(fb[:0], v)
 	grow, shrink, basis := "", "1", "0%"
 	switch len(f) {
 	case 1:
@@ -1039,40 +1436,42 @@ func expandFlex(v string, set func(p, v string)) {
 		case "auto":
 			grow, shrink, basis = "1", "1", "auto"
 		default:
-			if isNum(f[0]) {
+			if isFlexNum(f[0]) {
 				grow = f[0]
-			} else if _, ok := ParseLength(f[0]); ok || strings.EqualFold(f[0], "content") {
+			} else if isFlexBasis(f[0]) {
 				grow, basis = "1", f[0]
 			} else {
-				return
+				return dst
 			}
 		}
 	case 2:
-		if !isNum(f[0]) {
-			return
+		if !isFlexNum(f[0]) {
+			return dst
 		}
 		grow = f[0]
-		if isNum(f[1]) {
+		if isFlexNum(f[1]) {
 			shrink = f[1]
-		} else if _, ok := ParseLength(f[1]); ok {
+		} else if isFlexBasis(f[1]) {
 			basis = f[1]
 		} else {
-			return
+			return dst
 		}
 	case 3:
-		if !isNum(f[0]) || !isNum(f[1]) {
-			return
+		if !isFlexNum(f[0]) || !isFlexNum(f[1]) {
+			return dst
 		}
-		if _, ok := ParseLength(f[2]); !ok && !strings.EqualFold(f[2], "content") {
-			return
+		if !isFlexBasis(f[2]) {
+			return dst
 		}
 		grow, shrink, basis = f[0], f[1], f[2]
 	default:
-		return
+		return dst
 	}
-	set("flex-grow", grow)
-	set("flex-shrink", shrink)
-	set("flex-basis", basis)
+	return append(dst,
+		ruleDecl{prop: "flex-grow", value: grow, important: imp},
+		ruleDecl{prop: "flex-shrink", value: shrink, important: imp},
+		ruleDecl{prop: "flex-basis", value: basis, important: imp},
+	)
 }
 
 // dump 是测试和调试用的：全部属性按名字排好的 "p: v" 列表。

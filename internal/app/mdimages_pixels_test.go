@@ -2,17 +2,22 @@ package app
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -142,5 +147,201 @@ func TestMDImageSVGCost(t *testing.T) {
 	images.trim(time.Now().Add(imageHold))
 	if images.bytes > imageCacheBytes || len(images.m) >= len(names) {
 		t.Fatalf("三张大 SVG 都留着：%d 张，记了 %d MB（上限 %d MB）", len(images.m), images.bytes>>20, imageCacheBytes>>20)
+	}
+}
+
+type fakeSVGBackend struct {
+	calls atomic.Int32
+}
+
+func (f *fakeSVGBackend) Render(_ context.Context, q render.Request, _ int) (render.Output, error) {
+	f.calls.Add(1)
+	w := max(1, int(20*q.Scale))
+	h := max(1, int(10*q.Scale))
+	var b bytes.Buffer
+	_ = png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h)))
+	return render.Output{PNG: b.Bytes(), W: 20, H: 10}, nil
+}
+
+func (f *fakeSVGBackend) Close() {}
+
+// 界面缩放 / 显示器像素密度变化时：位图 PNG 与原生解析的 SVG 走 scale=0 键直接命中缓存，不重复解码、不翻倍占内存；
+// 只有原生解析失败走 WebKit 兜底渲染的 SVG 才按 scale 单独入键并在缩放变化时按新密度重画。
+func TestMDImageZoomDoesNotRedecode(t *testing.T) {
+	dir := t.TempDir()
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, image.NewGray(image.Rect(0, 0, 16, 12))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "pic.png"), pngBuf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "vec.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16" fill="#369"/></svg>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 故意写一个以 <svg 开头但原生 ParseSVG 无法解析的 SVG，触发 WebKit 兜底分支
+	if err := os.WriteFile(filepath.Join(dir, "fallback.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"><broken`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a, wait := newTestApp(t, testutil.Workspace(t, dir))
+	t.Cleanup(a.Close)
+	a.W.Proc.ForgetImages()
+	t.Cleanup(a.W.Proc.ForgetImages)
+	fb := &fakeSVGBackend{}
+	a.W.RenderOpen = func() (render.Backend, error) { return fb, nil }
+	d := docs.NewPath(filepath.Join(dir, "README.md"))
+
+	var png1, svg1, fb1 *MDImage
+	wait("PNG 读好", func() bool {
+		got, ok := a.MD().PreviewImage(d, "pic.png")
+		png1 = got
+		return ok
+	})
+	wait("原生 SVG 读好", func() bool {
+		got, ok := a.MD().PreviewImage(d, "vec.svg")
+		svg1 = got
+		return ok
+	})
+	wait("兜底 SVG 读好", func() bool {
+		got, ok := a.MD().PreviewImage(d, "fallback.svg")
+		fb1 = got
+		return ok
+	})
+	if png1.Err != nil || svg1.Err != nil || fb1.Err != nil {
+		t.Fatalf("初始加载失败：png=%v svg=%v fb=%v", png1.Err, svg1.Err, fb1.Err)
+	}
+	if fb.calls.Load() != 1 {
+		t.Fatalf("兜底 SVG 应只渲染 1 次，实际 %d 次", fb.calls.Load())
+	}
+
+	// 改界面缩放与显示器像素密度：PNG 与原生 SVG 必须同步零重解直接命中同一个 Src；兜底 SVG 应按新 scale 重画
+	a.W.Shared.Settings.Zoom = 2
+	a.MD().Renderer().SeenScale(1)
+	png2, okPNG := a.MD().PreviewImage(d, "pic.png")
+	svg2, okSVG := a.MD().PreviewImage(d, "vec.svg")
+	if !okPNG || png2.Src != png1.Src {
+		t.Fatalf("缩放后 PNG 未直接命中缓存：ok=%v same=%v", okPNG, png2 != nil && png2.Src == png1.Src)
+	}
+	if !okSVG || svg2.Src != svg1.Src {
+		t.Fatalf("缩放后原生 SVG 未直接命中缓存：ok=%v same=%v", okSVG, svg2 != nil && svg2.Src == svg1.Src)
+	}
+	var fb2 *MDImage
+	wait("缩放后兜底 SVG 重画", func() bool {
+		got, ok := a.MD().PreviewImage(d, "fallback.svg")
+		fb2 = got
+		return ok
+	})
+	if fb2.Err != nil || fb2.Src == fb1.Src || fb.calls.Load() != 2 {
+		t.Fatalf("缩放后兜底 SVG 应按新密度重画：err=%v same=%v calls=%d", fb2.Err, fb2.Src == fb1.Src, fb.calls.Load())
+	}
+	images := a.W.Proc.shared.images
+	images.mu.Lock()
+	n := len(images.m)
+	images.mu.Unlock()
+	if n != 4 { // pic.png(scale=0), vec.svg(scale=0), fallback.svg(scale1), fallback.svg(scale2)
+		t.Fatalf("缓存条目数=%d，期望 4（PNG 与原生 SVG 不因缩放复制）", n)
+	}
+}
+
+// TrimIdleImages 回收超过 maxAge 未使用的已完成图片至空闲预算（imageIdleBytes）以内，保留最近用过的条目。
+func TestMDImageTrimIdle(t *testing.T) {
+	dir := t.TempDir()
+	a, _ := newTestApp(t, testutil.Workspace(t, dir))
+	t.Cleanup(a.Close)
+	a.W.Proc.ForgetImages()
+	t.Cleanup(a.W.Proc.ForgetImages)
+
+	now := time.Now()
+	images := a.W.Proc.shared.images
+	images.mu.Lock()
+	entries := []*imageEntry{
+		{key: imgCacheKey{key: "old1"}, done: true, bytes: 3 << 20, used: now.Add(-5 * time.Minute)},
+		{key: imgCacheKey{key: "old2"}, done: true, bytes: 3 << 20, used: now.Add(-4 * time.Minute)},
+		{key: imgCacheKey{key: "recent"}, done: true, bytes: 3 << 20, used: now.Add(-10 * time.Second)},
+	}
+	for _, en := range entries {
+		images.m[en.key] = images.lru.PushFront(en)
+		images.bytes += en.bytes
+	}
+	images.mu.Unlock()
+
+	a.MD().TrimIdleImages(2 * time.Minute)
+	images.mu.Lock()
+	defer images.mu.Unlock()
+	if images.bytes > imageIdleBytes {
+		t.Fatalf("空闲缩减后仍超预算：%d > %d", images.bytes, imageIdleBytes)
+	}
+	if _, ok := images.m[imgCacheKey{key: "recent"}]; !ok {
+		t.Fatal("最近使用过的条目不应被空闲缩减挤掉")
+	}
+	if _, ok := images.m[imgCacheKey{key: "old1"}]; ok {
+		t.Fatal("最旧的空闲条目未被挤掉")
+	}
+}
+
+// isRemote 大小写不敏感且零分配，dataKey 对长 data: URL 计算正确的 SHA-256 键。
+func TestMDImageDataKeyAndRemotePrefix(t *testing.T) {
+	for _, tc := range []struct {
+		u    string
+		want bool
+	}{
+		{"https://example.com/a.png", true},
+		{"HTTPS://EXAMPLE.COM/A.PNG", true},
+		{"http://example.com/a.png", true},
+		{"Http://example.com/a.png", true},
+		{"file:///tmp/a.png", false},
+		{"data:image/png;base64,AA==", false},
+		{"a.png", false},
+	} {
+		if got := isRemote(tc.u); got != tc.want {
+			t.Errorf("isRemote(%q) = %v，要 %v", tc.u, got, tc.want)
+		}
+	}
+	c := &imageCache{}
+	longURL := "data:image/png;base64," + strings.Repeat("A", 512)
+	want := fmt.Sprintf("data:sha256:%x", sha256.Sum256([]byte(longURL)))
+	if got := c.dataKey(longURL); got != want {
+		t.Fatalf("dataKey = %q，要 %q", got, want)
+	}
+	if got := c.dataKey(longURL); got != want {
+		t.Fatalf("dataKey 缓存命中 = %q，要 %q", got, want)
+	}
+}
+
+// CodeLinkVer 在稳态保持不变，在后台检查完成、RecheckCodeLinks（含连续两次调用）或路径变更后立即变化。
+func TestMDCodeLinkVer(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ok.go"), []byte("package p\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, wait := newTestApp(t, testutil.Workspace(t, dir))
+	t.Cleanup(a.Close)
+	d := docs.NewPath(filepath.Join(dir, "README.md"))
+
+	v0 := a.MD().CodeLinkVer(d)
+	if a.MD().CodeLinkVer(d) != v0 {
+		t.Fatal("稳态下 CodeLinkVer 不应漂移")
+	}
+	// 触发后台检查 ok.go
+	a.MD().CodeLink(d, "ok.go", "ok.go")
+	wait("ok.go 检查完成", func() bool {
+		_, ok := a.MD().CodeLink(d, "ok.go", "ok.go")
+		return ok
+	})
+	v1 := a.MD().CodeLinkVer(d)
+	if v1 == v0 {
+		t.Fatalf("后台检查完成后 CodeLinkVer 未更新：%d", v1)
+	}
+	a.MD().RecheckCodeLinks(d)
+	v2 := a.MD().CodeLinkVer(d)
+	a.MD().RecheckCodeLinks(d)
+	v3 := a.MD().CodeLinkVer(d)
+	if v2 == v1 || v3 == v2 {
+		t.Fatalf("RecheckCodeLinks 后 CodeLinkVer 未递增变化：v1=%d v2=%d v3=%d", v1, v2, v3)
+	}
+	d2 := docs.NewPath(filepath.Join(dir, "OTHER.md"))
+	if a.MD().CodeLinkVer(d2) == v0 {
+		t.Fatal("不同文件路径的 CodeLinkVer 不应碰撞")
 	}
 }

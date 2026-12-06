@@ -1,15 +1,13 @@
 package app
 
 import (
-	"errors"
-	"os"
+	"context"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -36,14 +34,30 @@ func (tm TermMod) pollPids() {
 	}
 	tm.a.Ws.Term.pidPolling = true
 	var done atomic.Bool
-	up := tm.a.W.Update
-	// 不用 core.Go：轮询，每找一次回一次主线程
+	ws := wsScope(tm.a)
+	ctx := ws.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// 不用 core.Go：轮询，每找一次回一次主线程；工作区切换或关窗口后随 ctx 立即停下，不留多余的 ps -A
 	core.Spawn(func() {
 		for i := 0; i < 20 && !done.Load(); i++ {
-			time.Sleep(150 * time.Millisecond)
-			kids := ttyChildren()
+			t := time.NewTimer(150 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return
+			case <-t.C:
+			}
+			kids := ttyChildren(ctx)
+			if ctx.Err() != nil {
+				return
+			}
 			last := i == 19
-			up(func() {
+			ws.Up(func() {
+				if !ws.Alive() {
+					return
+				}
 				if tm.claimPids(kids) || last {
 					done.Store(true)
 					tm.a.Ws.Term.pidPolling = false
@@ -75,6 +89,11 @@ func (tm TermMod) queuePid(p *TermPane) {
 func (tm TermMod) claimPids(kids []int) bool {
 	cl := &tm.a.W.Proc.shared.claim
 	cl.Lock()
+	for pid := range cl.pids {
+		if !pidAlive(pid) {
+			delete(cl.pids, pid)
+		}
+	}
 	cl.wait = slices.DeleteFunc(cl.wait, func(w pidWaiter) bool { return w.p.pidDone() })
 	others := map[*App]TermMod{}
 	for _, k := range kids {
@@ -113,35 +132,6 @@ func (p *TermPane) pidDone() bool {
 	}
 }
 
-// pidAlive 是进程 pid 还在不在（kill 0 只查不发信号；EPERM 是在、只是不归我们管）。
-func pidAlive(pid int) bool {
-	err := syscall.Kill(pid, 0)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
-
-// ttyChildren 是应用有终端（tty）的子进程，按进程号排好。
-func ttyChildren() []int {
-	out, err := exec.Command("ps", "-A", "-o", "pid=,ppid=,tty=").Output()
-	if err != nil {
-		return nil
-	}
-	me := os.Getpid()
-	var kids []int
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) < 3 || f[2] == "??" || f[2] == "-" {
-			continue
-		}
-		pid, _ := strconv.Atoi(f[0])
-		ppid, _ := strconv.Atoi(f[1])
-		if ppid == me && pid > 0 {
-			kids = append(kids, pid)
-		}
-	}
-	slices.Sort(kids)
-	return kids
-}
-
 // Job 是这一格前台在跑的命令的名字：没在跑为 ""，不知道 shell 的进程号（还没认领到）为 "?"。
 func (p *TermPane) Job() string {
 	if p.Term == nil || p.Exited {
@@ -175,13 +165,18 @@ func readProcs(sel ...string) map[int]proc {
 // parseProcs 读 ps -o procCols 带表头的输出。ucomm 可能带空格（"Claude Helper (R"），ps 把不是最后一列的文字列
 // 补成同宽，所以按表头里 UCOMM、ARGS 的位置切；对不上的行（名字里有多字节字符时补齐可能按字宽算）退回按空白切。
 func parseProcs(out string) map[int]proc {
-	lines := strings.Split(out, "\n")
-	cs, as := strings.Index(lines[0], "UCOMM"), strings.Index(lines[0], "ARGS")
+	head, rest, _ := strings.Cut(out, "\n")
+	cs, as := strings.Index(head, "UCOMM"), strings.Index(head, "ARGS")
 	if cs < 0 || as <= cs {
 		return nil
 	}
 	rows := map[int]proc{}
-	for _, line := range lines[1:] {
+	for len(rest) > 0 {
+		var line string
+		line, rest, _ = strings.Cut(rest, "\n")
+		if line == "" {
+			continue
+		}
 		var comm string
 		var args []string
 		num := strings.Fields(line[:min(cs, len(line))])
@@ -229,16 +224,80 @@ func foregroundJob(pid int) string {
 	return fgJob(readProcs("-p", strconv.Itoa(sh.tpgid)), sh)
 }
 
-// foregroundJobs 用一次 ps -A 读各个 shell（进程号 pids）前台的命令（后台轮询 agent 用）；在提示符那里的不在表里。
-func foregroundJobs(pids []int) map[int]string {
-	rows := readProcs("-A")
-	if rows == nil {
+// formatPIDs 把正整数 pid 列表拼成逗号分隔的字符串（供 ps -p 使用）。
+func formatPIDs(pids []int) string {
+	var buf [64]byte
+	b := buf[:0]
+	for _, pid := range pids {
+		if pid <= 0 {
+			continue
+		}
+		if len(b) > 0 {
+			b = append(b, ',')
+		}
+		b = strconv.AppendInt(b, int64(pid), 10)
+	}
+	return string(b)
+}
+
+// parseShellPGIDs 解析 ps -p <pids> -o pid,pgid,tpgid 的轻量输出。
+func parseShellPGIDs(out string) map[int]proc {
+	_, rest, ok := strings.Cut(out, "\n")
+	if !ok {
 		return nil
 	}
-	jobs := map[int]string{}
+	rows := map[int]proc{}
+	for len(rest) > 0 {
+		var line string
+		line, rest, _ = strings.Cut(rest, "\n")
+		f := strings.Fields(line)
+		if len(f) < 3 {
+			continue
+		}
+		pid, err := strconv.Atoi(f[0])
+		if err != nil {
+			continue
+		}
+		pgid, _ := strconv.Atoi(f[1])
+		tpgid, _ := strconv.Atoi(f[2])
+		rows[pid] = proc{pgid: pgid, tpgid: tpgid}
+	}
+	return rows
+}
+
+// foregroundJobs 用针对性的 1~2 次 ps -p 读各个 shell（进程号 pids）前台的命令（后台轮询 agent 用）；
+// 所有 shell 都在提示符等待时只跑 1 次轻量 ps -p，不再扫描全系统 ps -A；在提示符那里的不在表里。
+func foregroundJobs(pids []int) map[int]string {
+	pidList := formatPIDs(pids)
+	if pidList == "" {
+		return nil
+	}
+	out, err := exec.Command("ps", "-p", pidList, "-o", "pid,pgid,tpgid").Output()
+	if err != nil {
+		return nil
+	}
+	shells := parseShellPGIDs(string(out))
+	if len(shells) == 0 {
+		return nil
+	}
+	var tpgids []int
 	for _, pid := range pids {
-		if sh, ok := rows[pid]; ok {
-			if j := fgJob(rows, sh); j != "" {
+		sh, ok := shells[pid]
+		if !ok || sh.tpgid <= 0 || sh.tpgid == sh.pgid {
+			continue
+		}
+		if !slices.Contains(tpgids, sh.tpgid) {
+			tpgids = append(tpgids, sh.tpgid)
+		}
+	}
+	if len(tpgids) == 0 {
+		return map[int]string{}
+	}
+	leads := readProcs("-p", formatPIDs(tpgids))
+	jobs := make(map[int]string, len(tpgids))
+	for _, pid := range pids {
+		if sh, ok := shells[pid]; ok {
+			if j := fgJob(leads, sh); j != "" {
 				jobs[pid] = j
 			}
 		}
@@ -246,8 +305,14 @@ func foregroundJobs(pids []int) map[int]string {
 	return jobs
 }
 
-// interpreters 是跑脚本的解释器：前台是它们时按脚本的名字算（脚本写的 agent：node / bun / python 跑的）。
-var interpreters = map[string]bool{"node": true, "bun": true, "deno": true, "python": true, "python3": true, "ruby": true}
+// isInterpreter 是跑脚本的解释器：前台是它们时按脚本的名字算（脚本写的 agent：node / bun / python 跑的）。
+func isInterpreter(name string) bool {
+	switch name {
+	case "node", "bun", "deno", "python", "python3", "ruby":
+		return true
+	}
+	return false
+}
 
 // jobName 是进程的命令名，comm 是可执行文件名（ucomm），args 是按空白切开的命令行；登录 shell 的 - 去掉。
 //   - comm 或 argv[0] 是解释器时：改过进程名的（argv[0] 不是解释器，比如把 process.title 设成 claude 的）取 argv[0]，
@@ -266,8 +331,8 @@ func jobName(comm string, args []string) string {
 	if name == "" {
 		return "?"
 	}
-	if interpreters[name] || interpreters[a0] {
-		if a0 != "" && !interpreters[a0] {
+	if isInterpreter(name) || isInterpreter(a0) {
+		if a0 != "" && !isInterpreter(a0) {
 			return a0
 		}
 		for _, arg := range args[min(1, len(args)):] {
@@ -301,8 +366,10 @@ func procCwds(pids []int) map[int]string {
 	for i, pid := range pids {
 		ps[i] = strconv.Itoa(pid)
 	}
-	// 有的进程已经没了时 lsof 退出码是 1，还在的照样列出来：不看 err，读到多少算多少
-	out, _ := exec.Command("lsof", "-a", "-p", strings.Join(ps, ","), "-d", "cwd", "-Fn").Output()
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	// 有的进程已经没了时 lsof 退出码是 1，还在的照样列出来：不看 err，读到多少算多少；-n -P 跳过主机名和端口解析
+	out, _ := exec.CommandContext(ctx, "lsof", "-n", "-P", "-a", "-p", strings.Join(ps, ","), "-d", "cwd", "-Fn").Output()
 	dirs := map[int]string{}
 	pid := 0
 	for _, line := range strings.Split(string(out), "\n") {

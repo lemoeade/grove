@@ -9,48 +9,52 @@ import (
 
 // imageEntry 是 LoadImage 在读或读好的一张图。
 type imageEntry struct {
-	mu   sync.Mutex
-	src  ui.ImageSource
-	err  error
-	done bool
+	mu  sync.Mutex
+	src ui.ImageSource
+	err error
 }
 
 // loadSlots 是 LoadImage 同时读几张（所有视图共用）：一页几百张图不一起读、一起解。
 var loadSlots = make(chan struct{}, 4)
 
-// image 是 url 的图，读好了才有：先问 Options.Image（调用方管缓存），没给就第一次用的时候在后台 LoadImage。
-func (st *viewState) image(c *ui.Context, url string) ui.ImageSource {
+// image 是 url 的图与加载错误：先问 Options.Image（调用方管缓存），没给就第一次用的时候在后台 LoadImage。
+func (st *viewState) image(c *ui.Context, url string) (ui.ImageSource, error) {
 	o := st.o
 	if url == "" {
-		return nil
+		return nil, nil
 	}
 	if o.Image != nil {
 		src, err, ok := o.Image(url)
-		if !ok || err != nil {
-			return nil
+		if !ok {
+			return nil, nil
 		}
-		return src
+		if err != nil {
+			return nil, err
+		}
+		return src, nil
 	}
 	if o.LoadImage == nil {
-		return nil
+		return nil, nil
 	}
 	v, loaded := o.images.LoadOrStore(url, &imageEntry{})
 	e := v.(*imageEntry)
 	if !loaded {
 		load, services := o.LoadImage, c.Services()
 		go func() {
-			loadSlots <- struct{}{}
-			src, err := load(url)
-			<-loadSlots
+			src, err := func() (ui.ImageSource, error) {
+				loadSlots <- struct{}{}
+				defer func() { <-loadSlots }()
+				return load(url)
+			}()
 			e.mu.Lock()
-			e.src, e.err, e.done = src, err, true
+			e.src, e.err = src, err
 			e.mu.Unlock()
 			services.Invalidate()
 		}()
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return e.src
+	return e.src, e.err
 }
 
 // imageSize 是图本来的大小（不知道是 0）。
@@ -77,7 +81,7 @@ func (st *viewState) images(c *ui.Context, i int) ui.Element {
 				continue
 			}
 			alt := parser.PlainText(in[k+1 : n.Next])
-			src := st.image(c, n.Dest)
+			src, imgErr := st.image(c, n.Dest)
 			if src == nil {
 				label := alt
 				if label == "" {
@@ -86,9 +90,16 @@ func (st *viewState) images(c *ui.Context, i int) ui.Element {
 				ph := ui.Row(c).Padding(em(th, 0.5), em(th, 0.75)).Radius(em(th, 0.3)).Background(th.CodeBackground)
 				ph.Role(ui.RoleImage).Label(alt)
 				ph.Children(func() { ui.Text(c, label).TextColor(th.Muted).FontSize(em(th, 0.875)) })
+				if imgErr != nil && st.o.ImageError != nil {
+					if tip := st.o.ImageError(imgErr); tip != "" {
+						ph.Tooltip(tip)
+					}
+				} else if n.Title != "" {
+					ph.Tooltip(n.Title)
+				}
 				continue
 			}
-			img := ui.Image(c, src).Radius(em(th, 0.3)).MaxWidthPercent(100).Label(alt)
+			img := ui.Image(c, src).Radius(em(th, 0.3)).MaxWidthPercent(100).Shrink(1).Label(alt)
 			if w, h := imageSize(src); w > 0 && h > 0 {
 				img.AspectRatio(w / h)
 			}

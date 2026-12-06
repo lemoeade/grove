@@ -8,12 +8,11 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
-	"github.com/lemoeade/grove/internal/uikit"
 )
 
-// 右键菜单有两种：系统菜单（ContextMenu，Tester 的 Menu / ChooseMenuItem / CloseMenu 管）和 mygo 画在窗口里的
-// 弹出菜单（PopoverMenu，文件树用它，见 sidebar.go treeMenu 上面的说明）。Tester 不认后一种，这里从无障碍树里找：
-// 菜单是 RoleMenu，项是 RoleMenuItem / 复选 / 单选。下面几个函数两种都认，测试里统一用它们。
+// 所有右键菜单和按钮菜单都由 mygo 原生 PopoverMenus 画在窗口里（SetMenuPresentation(PopoverMenus)）：
+// Tester.Menu / ChooseMenuItem / CloseMenu 原生支持；需要检查几何位置、禁用提示或已展开子菜单时从无障碍树读取
+// RoleMenu / RoleMenuItem。
 
 // mygo internal/platform 里 AccessRole / AccessStates 的编号（a11y_test.go 那份接着往下数）。
 const (
@@ -56,38 +55,29 @@ func popMenus(t *testing.T, tt *wui.Tester) []popPanel {
 	return out
 }
 
-// shownMenu 是现在显示的右键菜单的项：系统菜单照 tt.Menu（分隔线是 "-"），画出来的是最上面一层的项（没有分隔线）。
+// shownMenu 返回现在显示的菜单最上面一层的项（不含分隔线）；没开着返回 nil。
 func shownMenu(t *testing.T, tt *wui.Tester) []string {
 	t.Helper()
-	if m := tt.Menu(); m != nil {
-		return m
+	if ms := popMenus(t, tt); len(ms) > 0 {
+		out := make([]string, 0, len(ms[len(ms)-1].Items))
+		for _, it := range ms[len(ms)-1].Items {
+			out = append(out, it.Label)
+		}
+		return out
 	}
-	ms := popMenus(t, tt)
-	if len(ms) == 0 {
-		return nil
-	}
-	out := []string{}
-	for _, it := range ms[len(ms)-1].Items {
-		out = append(out, it.Label)
-	}
-	return out
+	return tt.Menu()
 }
 
-// chooseMenu 选现在显示的右键菜单里的一项，path 前面的是一层层子菜单，和 tt.ChooseMenuItem 一样；
-// 灰着的项报 "disabled"。
+// chooseMenu 选现在显示的菜单里的一项，path 前面的是一层层子菜单，和 tt.ChooseMenuItem 一样；
+// 若最后一项本身是子菜单（测试用来展开子菜单查看内容），按坐标点开它。灰着的项报 "disabled"。
 func chooseMenu(t *testing.T, tt *wui.Tester, path ...string) error {
 	t.Helper()
-	if tt.Menu() != nil {
-		return tt.ChooseMenuItem(path...)
-	}
-	if len(path) == 0 {
-		return fmt.Errorf("没说选哪一项")
+	err := tt.ChooseMenuItem(path...)
+	if err == nil || !strings.HasSuffix(err.Error(), "opens a submenu") {
+		return err
 	}
 	for i, label := range path {
 		ms := popMenus(t, tt)
-		if len(ms) == 0 {
-			return fmt.Errorf("ui: no context menu is shown")
-		}
 		if len(ms) <= i {
 			return fmt.Errorf("%q 的子菜单没开", strings.Join(path[:i], " > "))
 		}
@@ -98,28 +88,11 @@ func chooseMenu(t *testing.T, tt *wui.Tester, path ...string) error {
 				break
 			}
 		}
-		switch {
-		case found == nil:
+		if found == nil {
 			return fmt.Errorf("ui: the context menu has no item %q", strings.Join(path[:i+1], " > "))
-		case found.States&accessDisabled != 0:
-			return fmt.Errorf("ui: the item %q is disabled", strings.Join(path[:i+1], " > "))
 		}
-		// 要滚的菜单（窗口放不下的，或者带筛选框、最多露 12 项的语言菜单）：那一项不在面板里、或者可能压在顶上的筛选框
-		// 底下时，先在面板上把它滚到中间，和人滚轮一样。不用滚的菜单上滚一下什么也不动。
-		if p := ms[i].Panel; found.Y < p.Y+uikit.MenuFilterH+uikit.MenuPad || found.Y+found.H > p.Y+p.H {
-			dy := found.Y + found.H/2 - (p.Y + p.H/2)
-			tt.Scroll(float32(p.X+p.W/2), float32(p.Y+p.H/2), 0, float32(dy))
-			tt.Frame()
-			found = nil
-			for _, it := range popMenus(t, tt)[i].Items {
-				if it.Label == label {
-					found = &it
-					break
-				}
-			}
-			if found == nil || found.Y < p.Y || found.Y+found.H > p.Y+p.H {
-				return fmt.Errorf("%q 滚不进菜单里", strings.Join(path[:i+1], " > "))
-			}
+		if found.States&accessDisabled != 0 {
+			return fmt.Errorf("ui: the item %q is disabled", strings.Join(path[:i+1], " > "))
 		}
 		x, y := float32(found.X+found.W/2), float32(found.Y+found.H/2)
 		tt.Move(x, y)
@@ -129,24 +102,13 @@ func chooseMenu(t *testing.T, tt *wui.Tester, path ...string) error {
 	return nil
 }
 
-// closeMenu 不选、关掉现在显示的右键菜单（画出来的按 Esc，一层层关）。
+// closeMenu 不选、关掉现在显示的菜单。
 func closeMenu(t *testing.T, tt *wui.Tester) {
 	t.Helper()
-	if tt.Menu() != nil {
-		tt.CloseMenu()
-		return
-	}
-	for range 5 {
-		if len(popMenus(t, tt)) == 0 {
-			return
-		}
-		tt.Key(0, wui.KeyEscape)
-		tt.Frame()
-	}
-	t.Fatal("右键菜单按 Esc 关不掉")
+	tt.CloseMenu()
 }
 
-// issue #6：窗口底下右键文件树，菜单整份显示在窗口里、往上开，不折叠、不滚；三个仓库，点的是最后一个仓库底下的文件。
+// issue #6：窗口底下右键文件树，mygo PopoverMenus 整份显示在窗口里、往上翻，不折叠、不滚；三个仓库，点的是最后一个仓库底下的文件。
 // 先在高窗口里右键同一个文件量出整份菜单，再把窗口压矮、让那个文件落到最底下一行再右键，两次的项要一样多、一样高。
 func TestTreeMenuFitsAtBottom(t *testing.T) {
 	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
@@ -175,7 +137,7 @@ func TestTreeMenuFitsAtBottom(t *testing.T) {
 		tt.Frame()
 		ms := popMenus(t, tt)
 		if len(ms) != 1 {
-			t.Fatalf("窗口高 %d：右键 %s 开了 %d 层菜单（系统菜单 %q）", h, name, len(ms), tt.Menu())
+			t.Fatalf("窗口高 %d：右键 %s 开了 %d 层菜单（tt.Menu %q）", h, name, len(ms), tt.Menu())
 		}
 		return ms[0], y
 	}

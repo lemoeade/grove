@@ -1,5 +1,7 @@
 package ged
 
+import "sort"
+
 // HunkNav 是一处处改动和在它们之间跳：改动在显示的行里从哪到哪、显示的每行属于哪处、当前的那处（标签条的上 / 下一处、
 // 底栏的“第 i / n 处改动”、改动上那排按钮都按它）。单栏编辑器没有改动，都是空的。
 type HunkNav struct {
@@ -87,18 +89,22 @@ func (hn *HunkNav) Refocus() bool {
 	return true
 }
 
-// AtLine 是 side（0 旧、1 新）那边第 line 行所在的、或者它后面的第一处改动；都在它前面时是最后一处，没有改动是 -1。
+// AtLine 是 side（0 旧、1 新）那边第 line 行所在的、或者它后面的第一处改动；都在它前面时是最后一处，没有改动是 -1。O(log H)。
 func (hn *HunkNav) AtLine(side, line int) int {
-	for i, h := range hn.list {
-		s, e := h.OldStart, h.OldEnd
-		if side == 1 {
-			s, e = h.NewStart, h.NewEnd
-		}
-		if e > line || s >= line {
-			return i
-		}
+	if len(hn.list) == 0 {
+		return -1
 	}
-	return len(hn.list) - 1
+	i := sort.Search(len(hn.list), func(k int) bool {
+		h := hn.list[k]
+		if side == 1 {
+			return h.NewEnd > line || h.NewStart >= line
+		}
+		return h.OldEnd > line || h.OldStart >= line
+	})
+	if i >= len(hn.list) {
+		return len(hn.list) - 1
+	}
+	return i
 }
 
 // curRow 是当前的那处改动的第一行在 rows 里是第几行，没有当前的那处是 -1。
@@ -110,7 +116,7 @@ func (hn *HunkNav) curRow() int {
 }
 
 // Current 是标签条的上 / 下一处、底栏的“第 i / n 处改动”按的那处：刚跳到、点过的那处还在视图里就是它（inside）；
-// 不然按视口，顶上往下三行以前开始的最后一处（inside 是它还看得见），一处都没有是 -1。
+// 不然按视口，顶上往下三行以前开始的最后一处（inside 是它还看得见），一处都没有是 -1。O(log H)。
 func (hn *HunkNav) Current() (cur int, inside bool) {
 	d := hn.d
 	if len(hn.list) == 0 {
@@ -125,13 +131,7 @@ func (hn *HunkNav) Current() (cur int, inside bool) {
 	if hn.cur >= 0 && hn.cur < len(hn.list) && seen(hn.cur) {
 		return hn.cur, true
 	}
-	cur = -1
-	for i, r := range hn.row {
-		if r > top+Context {
-			break
-		}
-		cur = i
-	}
+	cur = sort.Search(len(hn.row), func(i int) bool { return hn.row[i] > top+Context }) - 1
 	return cur, cur >= 0 && seen(cur)
 }
 

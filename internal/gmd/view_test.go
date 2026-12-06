@@ -11,6 +11,7 @@ import (
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/css"
@@ -414,11 +415,11 @@ func planOf(t *testing.T, src string) (*htmlState, *hnode, *tablePlan) {
 	return hs, table, hs.tablePlan(table)
 }
 
-// 排表格不再每帧建一张行 × 列的占位表，每列只记“被上面的格子占到第几行”：排出来的位置要和照 HTML 的表格算法
-// 用占位表排的一模一样（跨行跨列、互相压着的、rowspan="0"、参差的行）。一张表只排一次。
+// 排表格不再每帧建一张行 × 列的占位表，每列只记“被上面的格子占到第几行”：排出来的位置要和用二维占位表排的一模一样，
+// 且任何跨行跨列的格子之间都不会重叠（跨行跨列、rowspan="0"、参差的行）。一张表只排一次。
 func TestHTMLTablePlan(t *testing.T) {
 	type pos struct{ row, col, cols, span int }
-	// dense 是原来的排法：一张 taken[行][列] 的表。
+	// dense 是用二维 taken[行][列] 占位表的参考实现：推进 c 直到 c..c+colspan-1 全空，且检验绝无重叠。
 	dense := func(p *tablePlan) []pos {
 		var out []pos
 		taken := map[[2]int]bool{}
@@ -428,16 +429,29 @@ func TestHTMLTablePlan(t *testing.T) {
 				if cell.tag == "" || cell.display() != "table-cell" {
 					continue
 				}
-				for taken[[2]int{ri, c}] {
-					c++
-				}
 				n := colspan(cell)
+				for {
+					free := true
+					for dc := range n {
+						if taken[[2]int{ri, c + dc}] {
+							c = c + dc + 1
+							free = false
+							break
+						}
+					}
+					if free {
+						break
+					}
+				}
 				span := rowspan(cell)
 				if span == 0 || ri+span > len(p.rows) {
 					span = len(p.rows) - ri
 				}
-				for dr := 1; dr < span; dr++ {
+				for dr := range span {
 					for dc := range n {
+						if taken[[2]int{ri + dr, c + dc}] {
+							t.Fatalf("格子在 (%d, %d) 重叠", ri+dr, c+dc)
+						}
 						taken[[2]int{ri + dr, c + dc}] = true
 					}
 				}
@@ -452,7 +466,7 @@ func TestHTMLTablePlan(t *testing.T) {
 	}
 	tables := []string{
 		`<table><tr>` + td(1, 1) + `</tr><tr>` + td(1, 2) + td(1, 1) + td(1, 0) + `</tr><tr>` + td(1, 1) + `</tr><tr>` + td(1, 1) + td(1, 1) + `</tr></table>`,
-		// 第二行的宽格子压在上面跨下来的格子上（只看第一列空不空）
+		// 第二行的宽格子（colspan=3）不能压在上面跨下来的第 1–2 列上，要往右避开到第 3 列
 		`<table><tr>` + td(1, 1) + td(2, 3) + `</tr><tr>` + td(3, 2) + `</tr><tr>` + td(1, 1) + td(1, 1) + `</tr><tr>` + td(1, 1) + td(1, 1) + td(1, 1) + td(1, 1) + `</tr></table>`,
 		`<table><thead><tr>` + td(2, 0) + td(1, 1) + `</tr></thead><tbody><tr>` + td(1, 5) + `</tr><tr></tr><tr>` + td(4, 1) + td(1, 1) + `</tr></tbody></table>`,
 	}
@@ -541,5 +555,139 @@ func TestInvisibleHTMLWithHook(t *testing.T) {
 	hooked := y(&Options{HTML: func(c *wui.Context, html string) {}}) // Grove 的钩子给 <style> 什么都不画
 	if hooked != plain {
 		t.Fatalf("heading B at %v with Options.HTML, %v without", hooked, plain)
+	}
+}
+
+// 空代码块不会因块数计算公式（(0+31)/32 == 0 != 1）每帧重建；非空代码块在 doc/源码未变时跳过逐行扫描；
+// 主题变化和流式追加仍能正常更新高亮。
+func TestCodeHighlightCachingAndEmptyBlock(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.th = *markdown.DefaultTheme(&wui.Theme{})
+	st.doc = parser.New(parser.Default)
+
+	// 1. 空代码块：二次 highlight 不得清空/重建 chunk
+	st.doc.Set("```go\n```\n")
+	cs := st.codeState(1)
+	st.highlight(cs, 1)
+	if len(cs.chunks) != 1 || !cs.chunks[0].ok || len(cs.chunks[0].spans) != 1 {
+		t.Fatalf("空代码块初始化异常：%+v", cs.chunks)
+	}
+	// 在 span 里塞一个哨兵标记：如果下一帧错误重建了，哨兵会被冲掉
+	cs.chunks[0].spans[0].Text = "SENTINEL"
+	st.highlight(cs, 1)
+	if cs.chunks[0].spans[0].Text != "SENTINEL" {
+		t.Fatal("空代码块在源码未变时每帧重建了 chunk")
+	}
+	// 即使其他块变动导致 d.Source() 改变（走逐行比较路径），空代码块仍不应重建
+	st.doc.Set("```go\n```\n\n尾巴\n")
+	st.highlight(cs, 1)
+	if cs.chunks[0].spans[0].Text != "SENTINEL" {
+		t.Fatal("无关段落变动时，空代码块不应重建 chunk")
+	}
+
+	// 2. 非空代码块：源码未变时直接命中 (doc, src) 快路径，不逐行比对；追加新行后增量更新；主题变化（chunks 清零）后重建
+	st.doc.Set("```go\nvar a = 1\nvar b = 2\n```\n")
+	cs2 := st.codeState(1)
+	st.highlight(cs2, 1)
+	if len(cs2.lines) != 2 || len(cs2.chunks) != 1 {
+		t.Fatalf("非空代码块状态异常：lines=%d chunks=%d", len(cs2.lines), len(cs2.chunks))
+	}
+	// 篡改 cs2.lines[0]：若快路径命中不会扫描 lines，哨兵保持原样
+	cs2.lines[0] = "TAMPERED"
+	cs2.chunks[0].spans[0].Text = "KEPT"
+	st.highlight(cs2, 1)
+	if cs2.chunks[0].spans[0].Text != "KEPT" {
+		t.Fatal("源码未变时应直接命中快路径跳过逐行扫描")
+	}
+	// 恢复后流式追加新行：触发重建并包含新行
+	cs2.lines[0] = "var a = 1"
+	st.doc.Set("```go\nvar a = 1\nvar b = 2\nvar c = 3\n```\n")
+	st.highlight(cs2, 1)
+	if len(cs2.lines) != 3 || cs2.lines[2] != "var c = 3" {
+		t.Fatalf("流式追加未更新：%q", cs2.lines)
+	}
+	// 主题变更清空 cs2.chunks 后，即使源码未变也会按新配色重建 chunk
+	cs2.chunks = cs2.chunks[:0]
+	st.highlight(cs2, 1)
+	if len(cs2.chunks) != 1 || !cs2.chunks[0].ok {
+		t.Fatalf("主题变更后未重建 chunk：%+v", cs2.chunks)
+	}
+}
+
+// numberNotes 与 HTMLBlock 的 invisible 结果按 (doc, src) 缓存：文档未变时不重复遍历全块或跑正则，文档变化时失效重算。
+func TestViewPerFrameCaches(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.doc = parser.New(parser.Default)
+	st.doc.Set("正文[^a]\n\n<style>.x{color:red}</style>\n\n<div>可见</div>\n\n[^a]: 注释一\n")
+
+	st.numberNotes()
+	if got := st.noteNumber("a"); got != 1 {
+		t.Fatalf("首次编号 = %d，要 1", got)
+	}
+	// 放一个哨兵验证二次调用未重扫
+	st.notes["sentinel"] = 99
+	st.numberNotes()
+	if st.notes["sentinel"] != 99 {
+		t.Fatal("文档未变时 numberNotes 不应重复遍历清空重建")
+	}
+
+	// 找到两个 HTMLBlock 并验证 isInvisibleHTML 缓存
+	var styleIdx, divIdx int
+	for i := 1; i < st.doc.Len(); i++ {
+		if st.doc.Block(i).Kind == parser.HTMLBlock {
+			if strings.Contains(st.doc.Lines(i), "<style>") {
+				styleIdx = i
+			} else {
+				divIdx = i
+			}
+		}
+	}
+	if styleIdx == 0 || divIdx == 0 {
+		t.Fatalf("未找到 HTMLBlock：style=%d div=%d", styleIdx, divIdx)
+	}
+	if !st.isInvisibleHTML(styleIdx) || st.isInvisibleHTML(divIdx) {
+		t.Fatal("isInvisibleHTML 初始判断不对")
+	}
+	// 翻转缓存条目验证未重跑正则
+	st.invis[styleIdx] = false
+	if st.isInvisibleHTML(styleIdx) {
+		t.Fatal("文档未变时 isInvisibleHTML 应命中缓存")
+	}
+
+	// 文档源码变化（含流式追加）：两个缓存都必须失效并重算
+	st.doc.Set(st.doc.Source() + "\n[^b]: 注释二\n")
+	st.numberNotes()
+	if _, stale := st.notes["sentinel"]; stale || st.noteNumber("b") != 2 {
+		t.Fatalf("源码变化后 numberNotes 未重算：%+v", st.notes)
+	}
+	if !st.isInvisibleHTML(styleIdx) {
+		t.Fatal("源码变化后 isInvisibleHTML 缓存未失效重算")
+	}
+}
+
+// 回归测试：Markdown 代码块经 highlight.LanguageNamed 查找语言，Vue 代码块能正常分词高亮。
+func TestVueCodeBlockHighlighted(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.th = *markdown.DefaultTheme(&wui.Theme{})
+	st.doc = parser.New(parser.Default)
+	st.doc.Set("```vue\n<template><div class=\"box\">{{ msg }}</div></template>\n<script setup>\nconst msg = 'hi'\n</script>\n```\n")
+
+	cs := st.codeState(1)
+	if cs.tok == nil {
+		t.Fatal("vue 代码块未获取到分词器")
+	}
+	st.highlight(cs, 1)
+	totalToks := 0
+	for _, ts := range cs.toks {
+		totalToks += len(ts)
+	}
+	if totalToks == 0 {
+		t.Fatal("vue 代码块未产生语法高亮 token")
+	}
+	if len(cs.chunks) == 0 || len(cs.chunks[0].spans) <= 1 {
+		t.Fatalf("vue 代码块未生成高亮 span：%+v", cs.chunks)
 	}
 }

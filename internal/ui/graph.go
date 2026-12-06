@@ -2,7 +2,6 @@ package ui
 
 import (
 	wui "github.com/egoist/mygo/ui"
-	"math"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
@@ -80,10 +79,10 @@ func laneColors(t *wui.Theme) laneSet {
 		rest = darkLanes[:]
 	}
 	first := accentLane(t)
-	near, best := -1, float32(60) // RGB 上的距离（0–255），小于这个才算像
+	near, best := -1, float32(60*60) // RGB 距离平方（对应 0–255 距离 60），省去每行开方
 	for i, c := range rest {
 		dr, dg, db := float32(c.R)-float32(first.R), float32(c.G)-float32(first.G), float32(c.B)-float32(first.B)
-		if d := float32(math.Sqrt(float64(dr*dr + dg*dg + db*db))); d < best {
+		if d := dr*dr + dg*dg + db*db; d < best {
 			near, best = i, d
 		}
 	}
@@ -230,26 +229,32 @@ func nodeGap(head, thin bool) float32 {
 	return graphNodeR
 }
 
+// fillCircle 用圆角矩形画实心圆，避免每行构造 wui.Path + 4 段 CubeTo 分配。
+func fillCircle(p *wui.Painter, x, y, r float32, col wui.Color) {
+	p.Fill(wui.Rect{X: x - r, Y: y - r, W: 2 * r, H: 2 * r}, col, r)
+}
+
+// strokeCircle 按中线半径 r、线宽 w 画圆环（Painter.Stroke 向矩形内侧描边，外径为 r + w/2）。
+func strokeCircle(p *wui.Painter, x, y, r, w float32, col wui.Color) {
+	out := r + w/2
+	p.Stroke(wui.Rect{X: x - out, Y: y - out, W: 2 * out, H: 2 * out}, col, out, w)
+}
+
 // graphNode 画节点：实心点；合并提交空心；HEAD 是一道细圈里一个点。不描底色的边，行悬停、选中时点外面不会有一圈白晕；
 // 空心的里面填底色，盖住从圆心出发的弯。
 func graphNode(p *wui.Painter, x, y float32, col wui.Color, merge, head bool) {
 	bg := p.Theme().Background
-	var dot wui.Path
 	switch {
 	case head:
-		var ring wui.Path
-		ring.Circle(x, y, graphRingR)
-		p.FillPath(&ring, bg)
-		p.StrokePath(&ring, graphRingW, col)
-		dot.Circle(x, y, graphCoreR)
-		p.FillPath(&dot, col)
+		fillCircle(p, x, y, graphRingR, bg)
+		strokeCircle(p, x, y, graphRingR, graphRingW, col)
+		fillCircle(p, x, y, graphCoreR, col)
 	case merge:
-		dot.Circle(x, y, graphNodeR-0.6)
-		p.FillPath(&dot, bg)
-		p.StrokePath(&dot, graphRingW, col)
+		r := float32(graphNodeR - 0.6)
+		fillCircle(p, x, y, r, bg)
+		strokeCircle(p, x, y, r, graphRingW, col)
 	default:
-		dot.Circle(x, y, graphNodeR)
-		p.FillPath(&dot, col)
+		fillCircle(p, x, y, graphNodeR, col)
 	}
 }
 
@@ -267,20 +272,14 @@ func thinColor(t *wui.Theme, head, sel bool) wui.Color {
 // thinNode 画单线历史的节点：小灰点，合并提交空心，HEAD 是强调色的细圈。线在 nodeGap 就断开了，不用盖底色。
 func thinNode(p *wui.Painter, x, y float32, merge, head, sel bool) {
 	col := thinColor(p.Theme(), head, sel)
-	var dot wui.Path
 	switch {
 	case head:
-		var ring wui.Path
-		ring.Circle(x, y, graphRingR)
-		p.StrokePath(&ring, graphRingW, col)
-		dot.Circle(x, y, graphCoreR)
-		p.FillPath(&dot, col)
+		strokeCircle(p, x, y, graphRingR, graphRingW, col)
+		fillCircle(p, x, y, graphCoreR, col)
 	case merge:
-		dot.Circle(x, y, thinNodeR)
-		p.StrokePath(&dot, thinStroke, col)
+		strokeCircle(p, x, y, thinNodeR, thinStroke, col)
 	default:
-		dot.Circle(x, y, thinNodeR)
-		p.FillPath(&dot, col)
+		fillCircle(p, x, y, thinNodeR, col)
 	}
 }
 
@@ -298,15 +297,99 @@ func commitGraph(c *wui.Context, h *app.History, ci int, head string, dirty [2]i
 	cutGraph(c, h, ci, head, dirty, sel, graphCut{w: graphWidth(h.GraphW)})
 }
 
-// cutGraph 是带着 cut 的 commitGraph。
-func cutGraph(c *wui.Context, h *app.History, ci int, head string, dirty [2]int, sel bool, cut graphCut) {
+type graphDrawKey struct{}
+
+// graphDrawState 挂在图格元素的 wui.Local 上，每帧原地更新参数并复用同一个绘制回调，消除每行闭包分配。
+type graphDrawState struct {
+	h      *app.History
+	ci     int
+	dirty  [2]int
+	up     int
+	down   int
+	isHead bool
+	merge  bool
+	thin   bool
+	dash   bool
+	sel    bool
+	draw   func(*wui.Painter, wui.Rect)
+}
+
+func newGraphDrawState() graphDrawState { return graphDrawState{} }
+
+// paint 按当前帧写入的参数绘制一行提交图。
+func (ds *graphDrawState) paint(p *wui.Painter, r wui.Rect) {
+	h, ci := ds.h, ds.ci
+	if h == nil || ci < 0 || ci >= len(h.Graph) {
+		return
+	}
 	row := h.Graph[ci]
 	var prev []graph.Edge
 	if ci > 0 {
 		prev = h.Graph[ci-1].Edges
 	}
-	cm := h.Commits[ci]
-	isHead, merge, thin := cm.Hash == head && head != "", len(cm.Parents) > 1, h.GraphW <= 1
+	t := p.Theme()
+	ls := laneColors(t)
+	ny, bottom := r.Y+graphNodeY(), r.Y+r.H
+	gap := nodeGap(ds.isHead, ds.thin)
+	p.Clip(r, 0, func() {
+		// 上半截：上一行的每条线落到这一行的泳道，竖着下来；落到节点的到节点边上为止
+		var done [graphMax + 2]bool
+		for _, e := range prev {
+			if e.To > graphMax || done[e.To] {
+				continue
+			}
+			done[e.To] = true
+			y1 := ny
+			if e.To == row.Lane {
+				y1 = ny - gap
+			}
+			graphLine(p, r.X+graphX(e.To), r.Y, r.X+graphX(e.To), y1, ls.of(t, e.To, ds.sel), ds.up, ds.thin)
+		}
+		if ds.dash && ci == ds.dirty[1] {
+			dashedLine(p, r, ds.dirty[0], r.Y, ny-gap, dirtyColor(t, ds.sel))
+		} else if ds.dash {
+			dashedLine(p, r, ds.dirty[0], r.Y, bottom, dirtyColor(t, ds.sel))
+		}
+		// 下半截：直的是竖线；拐弯的从节点圆心（或这条泳道的中线）出发、到下一行那条泳道的行底（graphBend）
+		for _, e := range row.Edges {
+			if min(e.From, e.To) > graphMax {
+				continue
+			}
+			x0, x1, y0 := r.X+graphX(e.From), r.X+graphX(e.To), ny
+			col := ls.edge(t, e, ds.sel)
+			if e.From == e.To {
+				if e.From == row.Lane {
+					y0 = ny + gap
+				}
+				graphLine(p, x0, y0, x1, bottom, col, ds.down, ds.thin)
+				continue
+			}
+			var path wui.Path
+			graphBend(&path, x0, y0, x1, bottom)
+			if max(e.From, e.To) >= graphMax && ds.down == 0 {
+				// 伸出图格的线往外渐隐（极少：同时开着超过 graphMax 条泳道）
+				angle := float32(90)
+				if e.To < e.From {
+					angle = 270
+				}
+				p.StrokePathGradient(&path, graphStroke, wui.LinearGradient{From: col, To: col.Alpha(0), Angle: angle})
+				continue
+			}
+			strokeFade(p, &path, graphStroke, col, ds.down)
+		}
+		switch x := r.X + graphX(row.Lane); {
+		case row.Lane > graphMax:
+		case ds.thin:
+			thinNode(p, x, ny, ds.merge, ds.isHead, ds.sel)
+		default:
+			graphNode(p, x, ny, ls.of(t, row.Lane, ds.sel), ds.merge, ds.isHead)
+		}
+	})
+}
+
+// cutGraph 是带着 cut 的 commitGraph。
+func cutGraph(c *wui.Context, h *app.History, ci int, head string, dirty [2]int, sel bool, cut graphCut) {
+	isHead, merge, thin := h.Commits[ci].Hash == head && head != "", len(h.Commits[ci].Parents) > 1, h.GraphW <= 1
 	dash := dirty[0] >= 0 && dirty[0] <= graphMax && ci <= dirty[1]
 	up, down := 0, 0
 	if cut.fadeUp {
@@ -315,66 +398,15 @@ func cutGraph(c *wui.Context, h *app.History, ci int, head string, dirty [2]int,
 	if cut.fadeDown {
 		down = 1
 	}
-	wui.Box(c).Width(cut.w).Shrink(0).Draw(func(p *wui.Painter, r wui.Rect) {
-		t := p.Theme()
-		ls := laneColors(t)
-		ny, bottom := r.Y+graphNodeY(), r.Y+r.H
-		gap := nodeGap(isHead, thin)
-		p.Clip(r, 0, func() {
-			// 上半截：上一行的每条线落到这一行的泳道，竖着下来；落到节点的到节点边上为止
-			var done [graphMax + 2]bool
-			for _, e := range prev {
-				if e.To > graphMax || done[e.To] {
-					continue
-				}
-				done[e.To] = true
-				y1 := ny
-				if e.To == row.Lane {
-					y1 = ny - gap
-				}
-				graphLine(p, r.X+graphX(e.To), r.Y, r.X+graphX(e.To), y1, ls.of(t, e.To, sel), up, thin)
-			}
-			if dash && ci == dirty[1] {
-				dashedLine(p, r, dirty[0], r.Y, ny-gap, dirtyColor(t, sel))
-			} else if dash {
-				dashedLine(p, r, dirty[0], r.Y, bottom, dirtyColor(t, sel))
-			}
-			// 下半截：直的是竖线；拐弯的从节点圆心（或这条泳道的中线）出发、到下一行那条泳道的行底（graphBend）
-			for _, e := range row.Edges {
-				if min(e.From, e.To) > graphMax {
-					continue
-				}
-				x0, x1, y0 := r.X+graphX(e.From), r.X+graphX(e.To), ny
-				col := ls.edge(t, e, sel)
-				if e.From == e.To {
-					if e.From == row.Lane {
-						y0 = ny + gap
-					}
-					graphLine(p, x0, y0, x1, bottom, col, down, thin)
-					continue
-				}
-				var path wui.Path
-				graphBend(&path, x0, y0, x1, bottom)
-				if max(e.From, e.To) >= graphMax && down == 0 {
-					// 伸出图格的线往外渐隐（极少：同时开着超过 graphMax 条泳道）
-					angle := float32(90)
-					if e.To < e.From {
-						angle = 270
-					}
-					p.StrokePathGradient(&path, graphStroke, wui.LinearGradient{From: col, To: col.Alpha(0), Angle: angle})
-					continue
-				}
-				strokeFade(p, &path, graphStroke, col, down)
-			}
-			switch x := r.X + graphX(row.Lane); {
-			case row.Lane > graphMax:
-			case thin:
-				thinNode(p, x, ny, merge, isHead, sel)
-			default:
-				graphNode(p, x, ny, ls.of(t, row.Lane, sel), merge, isHead)
-			}
-		})
-	})
+	box := wui.Box(c).Width(cut.w).Shrink(0)
+	ds := wui.Local(box, graphDrawKey{}, newGraphDrawState)
+	if ds.draw == nil {
+		ds.draw = ds.paint
+	}
+	ds.h, ds.ci, ds.dirty = h, ci, dirty
+	ds.up, ds.down = up, down
+	ds.isHead, ds.merge, ds.thin, ds.dash, ds.sel = isHead, merge, thin, dash, sel
+	box.Draw(ds.draw)
 }
 
 // dotGraph 是搜索结果、文件历史一行的图格：提交不连续，不画泳道，只在泳道 0 上一个单线历史的节点（thinNode）。

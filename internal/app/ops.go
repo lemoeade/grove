@@ -46,8 +46,31 @@ func (om OpsMod) Stage(r *Repo, paths ...string) {
 // 已暂存的重命名连原路径一起：只给新路径，原路径的删除还留在暂存区里（取消了一半，误提交会记下删除）。
 func (om OpsMod) Unstage(r *Repo, paths ...string) {
 	paths = slices.Clone(paths)
-	for _, ch := range r.Status.Changes {
-		if ch.Kind == git.Staged && ch.Code == 'R' && ch.Orig != "" && slices.Contains(paths, ch.Path) && !slices.Contains(paths, ch.Orig) {
+	cs := r.Status.Changes
+	staged := cs
+	c, s := r.Status.Conflicts, r.Status.Staged
+	if c >= 0 && s >= 0 && c+s <= len(cs) && c+s+r.Status.Unstaged+r.Status.Untracked == len(cs) {
+		staged = cs[c : c+s]
+	}
+	var have map[string]struct{}
+	if len(paths) > 8 && len(staged) > 0 {
+		have = make(map[string]struct{}, len(paths))
+		for _, p := range paths {
+			have[p] = struct{}{}
+		}
+	}
+	for _, ch := range staged {
+		if ch.Kind != git.Staged || ch.Code != 'R' || ch.Orig == "" {
+			continue
+		}
+		if have != nil {
+			if _, ok := have[ch.Path]; ok {
+				if _, dup := have[ch.Orig]; !dup {
+					have[ch.Orig] = struct{}{}
+					paths = append(paths, ch.Orig)
+				}
+			}
+		} else if slices.Contains(paths, ch.Path) && !slices.Contains(paths, ch.Orig) {
 			paths = append(paths, ch.Orig)
 		}
 	}
@@ -118,6 +141,9 @@ func (om OpsMod) Discard(r *Repo, ch git.Change) {
 // discardSub 是子模块那一项的丢弃：git restore 管不到子模块里面，换成 git submodule update，把子模块检出回
 // 父仓库记录的那次提交；子模块里没提交的改动和未跟踪的文件不动（要丢它们得在子模块自己里，把它添加为仓库）。先问。
 func (om OpsMod) discardSub(r *Repo, ch git.Change) {
+	if _, ok := subDir(r, ch.Path); !ok {
+		return
+	}
 	if !strings.Contains(ch.Sub, "C") {
 		om.a.Ws.Toast = i18n.Tf("子模块 %s 检出的还是记录的提交；里面的改动要在子模块自己里丢弃（把它添加为仓库）", ch.Path)
 		return
@@ -143,15 +169,18 @@ func (om OpsMod) DiscardAll(r *Repo) {
 // SwitchBranch 切到一个本地分支，或由远程分支建一个同名的跟踪分支再切过去。
 // 有未提交的改动时先问一声（git switch 会试着把改动带过去，带不过去就失败）。
 func (om OpsMod) SwitchBranch(r *Repo, b git.Branch) {
-	args := []string{"switch", b.Name}
+	args := []string{"switch", "--end-of-options", b.Name}
 	target := b.Name
 	if b.Remote {
-		target = b.Name[strings.IndexByte(b.Name, '/')+1:]
+		_, target = splitRemote(r, b.Name)
+		if target == "" {
+			target = b.Name
+		}
 		if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Name == target }); i >= 0 {
 			b = r.Branches[i]
-			args = []string{"switch", target}
+			args = []string{"switch", "--end-of-options", target}
 		} else {
-			args = []string{"switch", "-c", target, "--track", b.Name}
+			args = []string{"switch", "--create=" + target, "--track", "--end-of-options", b.Name}
 		}
 	}
 	if b.CheckedOutElsewhere(r.Root) { // git 会拒绝：一个分支只能在一个工作树里检出（SwitchWhy 的第二条，这里说全一点）
@@ -176,9 +205,9 @@ func (om OpsMod) CreateBranch(r *Repo, name, from string) {
 	if name == "" {
 		return
 	}
-	args := []string{"switch", "-c", name}
+	args := []string{"switch", "--create=" + name}
 	if from != "" {
-		args = append(args, from)
+		args = append(args, "--end-of-options", from)
 	}
 	om.RunOp(r, i18n.Tf("新建分支 %s", name), args...)
 }
@@ -186,7 +215,7 @@ func (om OpsMod) CreateBranch(r *Repo, name, from string) {
 // Checkout 检出一个提交（分离 HEAD）；先问。
 func (om OpsMod) Checkout(r *Repo, c git.Commit) {
 	om.a.Ask(i18n.Tf("检出 %s？", c.Short), i18n.T("HEAD 会离开分支（detached）。之后要回来就在分支菜单里切回去。"), i18n.T("检出"), func() {
-		om.RunOp(r, i18n.Tf("检出 %s", c.Short), "switch", "--detach", c.Hash)
+		om.RunOp(r, i18n.Tf("检出 %s", c.Short), "switch", "--detach", "--end-of-options", c.Hash)
 	})
 }
 
@@ -200,7 +229,7 @@ func (om OpsMod) Fetch(r *Repo) {
 
 // FetchRemote 只抓取一个远程（仓库菜单"远程"里的"抓取 origin"）。
 func (om OpsMod) FetchRemote(r *Repo, name string) {
-	om.RunOp(r, i18n.Tf("抓取 %s", name), "fetch", "--prune", name)
+	om.RunOp(r, i18n.Tf("抓取 %s", name), "fetch", "--prune", "--end-of-options", name)
 }
 
 // Pull 按设置里的拉取方式拉取（默认 git pull --ff-only）。

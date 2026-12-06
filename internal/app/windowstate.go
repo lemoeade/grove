@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 
 	"github.com/egoist/mygo"
+
+	"github.com/lemoeade/grove/internal/files"
 )
 
 // WindowStateFile 是窗口位置和大小的文件，和 state.json 放在一个目录里。
@@ -38,17 +40,14 @@ func (d WindowStates) LoadWindowStates() (map[string]mygo.WindowState, error) {
 	return states, nil
 }
 
-// SaveWindowStates 整个重写（先写 .tmp 再换名）。写不成记一笔，mygo 下次（关窗口、退出）再写，不影响别的。
+// SaveWindowStates 整个重写（经 files.WriteAtomic 原子落盘，0600）。写不成记一笔，mygo 下次（关窗口、退出）再写，不影响别的。
 func (d WindowStates) SaveWindowStates(states map[string]mygo.WindowState) error {
 	b, err := json.MarshalIndent(states, "", "  ")
 	if err == nil {
 		err = os.MkdirAll(string(d), 0o755)
 	}
 	if err == nil {
-		err = os.WriteFile(d.path()+".tmp", b, 0o644)
-	}
-	if err == nil {
-		err = os.Rename(d.path()+".tmp", d.path())
+		err = files.WriteAtomic(d.path(), b, 0o600)
 	}
 	if err != nil {
 		log.Printf("存 %s: %v", WindowStateFile, err)

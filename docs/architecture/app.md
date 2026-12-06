@@ -92,8 +92,8 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
 | window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `ZenMode` (`Workspace.Zen`), `Workspace.BottomMax` |
 
-What stays on `App` (65 methods: the 16 accessors and 49 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
-`datadrop.go`) is the composition core: the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
+What stays on `App` (63 methods: the 16 accessors and 47 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
+`datadrop.go`, `splittree.go`) is the composition core: the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
 openers that span several modules. The arch metric `methods/app.App` holds that number. Reads that only look at
 workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalChanges`, and the read accessors
@@ -229,17 +229,17 @@ positions, row heights, the sticky stack's yield state, drag cursor flags, the t
 
 Every modal dialog is a value on one stack (`Window.dialogs`, `app/dialogs.go`); each type implements `app.Dialog`. The
 values are confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`), error alerts (`Fail` pushes an `*Alert`, replacing any
-open one), "save before closing?" (`*CloseAsk`), the quit / switch questions (`*Leave`), New Branch (`*BranchDialog`),
-worktree (`*WorktreeDialog`), branch / tag / remote (`*RefDialog`) and clone (`*CloneDialog`) dialogs, and credential prompts
+open one), "save before closing?" (`*CloseAsk`), the quit / switch questions (`*Leave`),
+worktree (`*WorktreeDialog`), branch / tag / remote (`*RefDialog`, including New Branch `DlgNewBranch`) and clone (`*CloneDialog`) dialogs, and credential prompts
 (`*CredReq`, queued: only the oldest is shown).
 
-- An `OpenXxx` method fills an `XxxDialog` and pushes it (`a.OpenNewBranch`, `a.Ops().OpenClone`, `a.Ops().OpenNewTag`, ...).
+- An `OpenXxx` method fills an `XxxDialog` and pushes it (`a.Ops().OpenNewBranch`, `a.Ops().OpenClone`, `a.Ops().OpenNewTag`, ...).
   The stack's methods are on the window module: `a.Win().ShowDialog` pushes (moving a value already on the stack to the top), `Dismiss` removes, `Shown` tests, and `Top[T]` /
-  `All[T]` find values by type. Accessors such as `Confirming`, `Alerting`, `CloseAsking`, `BranchDlg`, `WtDlg`, `RefDlg`,
+  `All[T]` find values by type. Accessors such as `Confirming`, `Alerting`, `CloseAsking`, `WtDlg`, `RefDlg`,
   `CloneDlg` and `Cred` return the open one or nil.
 - The UI draws `a.Win().Dialogs()` bottom to top, each in `dialogFrame`. Esc, clicking the mask, Cancel or answering dismisses the
   value, so there are no separate "open" flags. Answers that change state are module methods (`Win().AnswerConfirm`, `Win().AnswerClose`,
-  `Space().LeaveAnswer`, `Ops().AnswerCred`); a dialog's text fields bind through its `Inputs()` / `NameInput()`.
+  `Space().LeaveAnswer`, `Ops().AnswerCred`); a dialog's text fields bind through its `Inputs()`.
 - The stack belongs to the window; switching workspaces keeps only alerts (the other dialogs ask about the old workspace).
 
 Anything that loses data, changes a remote or rewrites history goes through `AskDanger`; `app/danger_test.go` counts those
@@ -269,7 +269,7 @@ Immediate-mode widgets need a stable address to edit every frame: a text input's
 selected row. Those values are application state, so the UI gets their pointers from binding accessors (`app/bind.go` and
 the modules): `ListSel(app.ListFiles, nil)`, `TreeSelection`, `ChangeSelection`, `SearchInputs`, `HistQueryInput`,
 `FilterInput`, `CommitMsgInput(r)`, `PaletteInputs`, `PanelSize(app.PanelSidebar, def)`, `SettingsInput`, and per-dialog
-`Inputs()` / `NameInput()` (`CredReq`, `CloneDialog`, `RefDialog`, `WorktreeDialog`, `BranchDialog`), plus `Input()` on an
+`Inputs()` (`CredReq`, `CloneDialog`, `RefDialog`, `WorktreeDialog`), plus `Input()` on an
 inline edit (`TreeEdit`, `TermRename`, a terminal pane's find bar). After the widget changes the value the UI calls the
 matching "changed" method (`SearchEdited`, `HistQueryChanged`, `EditChanged`, `SettingsChanged`, `WtDirFollow`...). Every
 other change is a named method (`ShowToast`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`,

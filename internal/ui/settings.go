@@ -112,6 +112,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 		t := c.Theme()
 		applyAccent(a.W.Settings(), t)
 		c.SetZoom(a.Prefs().ZoomFactor())
+		c.SetMenuPresentation(wui.PopoverMenus)
 		c.Root().Background(t.Background)
 		s := a.SettingsInput()
 		done := a.Prefs().SettingsChanged
@@ -154,73 +155,51 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 		for i, p := range settingsPages {
 			pages[i] = i18n.T(p)
 		}
+		toggleRow := func(page int, label, desc, key string) settingRow {
+			return settingRow{page, label, desc, func(c *wui.Context, l, d string) { sf.toggle(c, l, d, s, key, done) }}
+		}
+		choiceRow := func(page int, label, desc, key string, names map[string]string) settingRow {
+			return settingRow{page, label, desc, func(c *wui.Context, l, d string) { sf.choice(c, l, d, s, key, nil, names, done) }}
+		}
+		numberRow := func(page int, label, desc, key string) settingRow {
+			return settingRow{page, label, desc, func(c *wui.Context, l, d string) { sf.number(c, l, d, s, key, done) }}
+		}
+		textRow := func(page int, label, desc, key, place string) settingRow {
+			return settingRow{page, label, desc, func(c *wui.Context, l, d string) { sf.textSetting(c, l, d, s, key, place, done) }}
+		}
 		// 设置窗口里的每一项：分在哪一组、名字和说明（中文原文，搜索时中英文都认），怎么画（拿到的名字、说明已经过 i18n.T）。
 		// 控件按键（json 名）找设置表（workspace.SettingsSchema）里的那一项来读、改，不碰 Settings 的字段；存反面的开关
 		// 表里已经翻过来了（开 = 功能开着）。表格一样的几项走 workspace 带下标的方法。
 		rows := []settingRow{
-			{0, "外观", "", func(c *wui.Context, l, d string) { sf.choice(c, l, d, s, "theme", nil, themeNames, done) }},
-			{0, "风格", "VS Code 是不透明的平面和 VS Code 的代码配色；Grove 是窗口底上的圆角卡片，窗口底和材质只在 Grove 风格里用", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "look", nil, lookNames, done)
-			}},
-			{0, "窗口底", "柔和是纯色底上几团淡淡的颜色；纯色一色到底；通透透出桌面的系统材质，稍费内存", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "backdrop", nil, backdropNames, done)
-			}},
-			{0, "材质", "透出桌面的是哪种系统材质，改了马上换；玻璃要 macOS 26，更早的系统里像弹出层", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "material", nil, materialNames, done)
-			}},
-			{0, "强调色", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "accent", nil, accentNames, done)
-			}},
-			{0, "选中行用淡底", "列表里选中的行是强调色淡淡的一层、左边一道竖条，字不换色；关着是强调色的实心块", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "solidSelection", done)
-			}},
-			{0, "浮层不透明度（%）", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明", func(c *wui.Context, l, d string) {
-				sf.number(c, l, d, s, "frostOpacity", done)
-			}},
+			choiceRow(0, "外观", "", "theme", themeNames),
+			choiceRow(0, "风格", "VS Code 是不透明的平面和 VS Code 的代码配色；Grove 是窗口底上的圆角卡片，窗口底和材质只在 Grove 风格里用", "look", lookNames),
+			choiceRow(0, "窗口底", "柔和是纯色底上几团淡淡的颜色；纯色一色到底；通透透出桌面的系统材质，稍费内存", "backdrop", backdropNames),
+			choiceRow(0, "材质", "透出桌面的是哪种系统材质，改了马上换；玻璃要 macOS 26，更早的系统里像弹出层", "material", materialNames),
+			choiceRow(0, "强调色", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", "accent", accentNames),
+			toggleRow(0, "选中行用淡底", "列表里选中的行是强调色淡淡的一层、左边一道竖条，字不换色；关着是强调色的实心块", "solidSelection"),
+			numberRow(0, "浮层不透明度（%）", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明", "frostOpacity"),
 			{0, "界面缩放（%）", "放大、缩小、回到 100% 的快捷键；所有窗口一起", func(c *wui.Context, l, d string) {
 				z := workspace.Number("zoom") // 改了走 Prefs().SetZoom：所有窗口一起，提示一行百分数
 				sf.numberField(c, l, zoomDesc(), z.Get(s), z.Min, z.Max, z.Step, func(v float64) { a.Prefs().SetZoom(int(v)) })
 			}},
-			{0, "Markdown 预览里渲染 Mermaid 图和公式", "关了只显示代码块和公式的 TeX 原文；渲染用一个看不见的网页视图，60 秒不用就关掉", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "noDiagrams", done)
-			}},
-			{0, "Markdown 预览里显示网上的图片", "README 里 https 地址的徽章、截图；只取图片本身，不带 Cookie。关了显示图片的说明文字", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "noRemoteImages", done)
-			}},
-			{0, "并排预览跟着编辑器滚", "滚源文件时并排的 Markdown 预览滚到对应的地方（VS Code 的 scrollPreviewWithEditor）", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "noPreviewScrollSync", done)
-			}},
-			{0, "编辑器跟着并排预览滚", "在并排的 Markdown 预览上滚时源文件跟过去（VS Code 的 scrollEditorWithPreview）", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "noEditorScrollSync", done)
-			}},
+			toggleRow(0, "Markdown 预览里渲染 Mermaid 图和公式", "关了只显示代码块和公式的 TeX 原文；渲染用一个看不见的网页视图，60 秒不用就关掉", "noDiagrams"),
+			toggleRow(0, "Markdown 预览里显示网上的图片", "README 里 https 地址的徽章、截图；只取图片本身，不带 Cookie。关了显示图片的说明文字", "noRemoteImages"),
+			toggleRow(0, "并排预览跟着编辑器滚", "滚源文件时并排的 Markdown 预览滚到对应的地方（VS Code 的 scrollPreviewWithEditor）", "noPreviewScrollSync"),
+			toggleRow(0, "编辑器跟着并排预览滚", "在并排的 Markdown 预览上滚时源文件跟过去（VS Code 的 scrollEditorWithPreview）", "noEditorScrollSync"),
 			{1, "字体", "", func(c *wui.Context, l, d string) { sf.choice(c, l, d, s, "editorFont", mono(), nil, done, fontName) }},
-			{1, "字号", "", func(c *wui.Context, l, d string) { sf.number(c, l, d, s, "editorSize", done) }},
-			{1, "缩进", "", func(c *wui.Context, l, d string) { sf.choice(c, l, d, s, "indent", nil, indentNames, done) }},
+			numberRow(1, "字号", "", "editorSize"),
+			choiceRow(1, "缩进", "", "indent", indentNames),
 			{1, "软换行", "长行折到窗口宽度；快捷键只切换当前文件", func(c *wui.Context, l, d string) {
 				sf.choice(c, l, app.Tip(d, "view.softWrap"), s, "wrap", nil, wrapNames, done)
 			}},
-			{1, "粘性滚动", "滚动时把当前函数 / 类 / 标题吸在编辑器顶上", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "noStickyScroll", done)
-			}},
-			{1, "敲字时提示补全", "代码文件里敲字就列出这个文件、开着的文件和符号索引里的词；⌃Space 随时手动提示", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "noWordComplete", done)
-			}},
-			{1, "悬停时显示定义", "指针停在代码里的名字上，给出它的声明、注释和在哪个仓库哪一行；看光标处的用命令面板里的“显示悬停提示”", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "noHoverDefinition", done)
-			}},
-			{1, "显示空白字符", "", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "whitespace", nil, whitespaceNames, done)
-			}},
-			{1, "自动保存", "", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "autoSave", nil, autoSaveNames, done)
-			}},
-			{1, "保存时去掉行尾空白", "光标所在的行不动；Markdown 里正好两个空格的硬换行留着", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "trimTrailing", done)
-			}},
-			{1, "保存时补上末尾换行", "", func(c *wui.Context, l, d string) { sf.toggle(c, l, d, s, "finalNewline", done) }},
-			{1, "本地历史", "每次保存在状态目录里留一份（大于 256 KB、二进制、图片、隐藏的文件不记）；文件历史里和提交按时间排在一起，能比较、恢复。删掉的文件用“从本地历史恢复文件…”拿回来", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "noLocalHistory", done)
-			}},
+			toggleRow(1, "粘性滚动", "滚动时把当前函数 / 类 / 标题吸在编辑器顶上", "noStickyScroll"),
+			toggleRow(1, "敲字时提示补全", "代码文件里敲字就列出这个文件、开着的文件和符号索引里的词；⌃Space 随时手动提示", "noWordComplete"),
+			toggleRow(1, "悬停时显示定义", "指针停在代码里的名字上，给出它的声明、注释和在哪个仓库哪一行；看光标处的用命令面板里的“显示悬停提示”", "noHoverDefinition"),
+			choiceRow(1, "显示空白字符", "", "whitespace", whitespaceNames),
+			choiceRow(1, "自动保存", "", "autoSave", autoSaveNames),
+			toggleRow(1, "保存时去掉行尾空白", "光标所在的行不动；Markdown 里正好两个空格的硬换行留着", "trimTrailing"),
+			toggleRow(1, "保存时补上末尾换行", "", "finalNewline"),
+			toggleRow(1, "本地历史", "每次保存在状态目录里留一份（大于 256 KB、二进制、图片、隐藏的文件不记）；文件历史里和提交按时间排在一起，能比较、恢复。删掉的文件用“从本地历史恢复文件…”拿回来", "noLocalHistory"),
 			{1, "本地历史保留", "", func(c *wui.Context, l, d string) {
 				sf.choice(c, l, d, s, "historyDays", nil, nil, done, func(v string) string { return i18n.Tf("%s 天", v) }).Disabled(!workspace.Toggle("noLocalHistory").Get(s))
 				localUsageLine(a.W.Hooks(), a.Hist().LocalHistDir, a.Hist().LocalUsage, c)
@@ -233,37 +212,21 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				formatterTable(a.LSP().ExtraFormatterLangs, s).draw(sf, c, done)
 			}},
 			// 检查：画在格式化那段说明后面另起的一组（afterFoot）
-			{2, "保存时检查", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "lintOnSave", done)
-			}},
+			toggleRow(2, "保存时检查", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次", "lintOnSave"),
 			{2, "检查命令", lintFoot, func(c *wui.Context, _, _ string) {
 				linterTable(a.Probs().ExtraLinterLangs, s).draw(sf, c, done)
 			}},
 			{3, "文件树跟随当前文件", "换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”", func(c *wui.Context, l, d string) {
 				sf.toggle(c, l, app.Tip(d, "file.revealCurrent"), s, "treeNoFollow", done)
 			}},
-			{3, "合并只有一个子目录的目录", "只有一个子目录、没有文件的目录跟它的子目录显示成一行，如 internal / ui", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "treeNoCompact", done)
-			}},
-			{3, "缩进参考线", "每一层缩进画一道细竖线，光标所在的那一层深一点", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "treeNoGuides", done)
-			}},
-			{3, "按 Git 状态给文件名着色", "改了的黄、新的和没跟踪的绿、删了的灰加删除线、冲突的红；关着时只有名字后面的字母带色", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "treeNoStatusColors", done)
-			}},
-			{3, "图标风格", "彩色底块是类别色的淡色圆角块上一个同色的图标，目录按名字上色、带用途符号；线形是单色的线框图标。文件树、标签、快速打开、搜索结果都跟着换", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "treeIconsPlain", nil, iconStyleNames, done)
-			}},
-			{3, "显示被忽略的文件", "被 .gitignore 忽略的文件和目录灰显在文件树里；搜索和快速打开仍不含它们", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "showIgnored", done)
-			}},
-			{3, "显示打开的编辑器", "文件树上面一段，所有编辑器组的标签各一行；拆分了按组分开。视图菜单里也能开关", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "showOpenEditors", done)
-			}},
-			{3, "隐藏的文件", "glob，逗号分开，从每个仓库的根算起（**/ 开头的哪一级都算）；和工作区文件、仓库 .vscode/settings.json 的 files.exclude 并在一起。文件树、快速打开、搜索都看不到，Git 栏的改动照常列", func(c *wui.Context, l, d string) {
-				sf.textSetting(c, l, d, s, "exclude", "**/node_modules, **/*.log", done)
-			}},
-			{4, "Shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", func(c *wui.Context, l, d string) { sf.textSetting(c, l, d, s, "shell", "", done) }},
+			toggleRow(3, "合并只有一个子目录的目录", "只有一个子目录、没有文件的目录跟它的子目录显示成一行，如 internal / ui", "treeNoCompact"),
+			toggleRow(3, "缩进参考线", "每一层缩进画一道细竖线，光标所在的那一层深一点", "treeNoGuides"),
+			toggleRow(3, "按 Git 状态给文件名着色", "改了的黄、新的和没跟踪的绿、删了的灰加删除线、冲突的红；关着时只有名字后面的字母带色", "treeNoStatusColors"),
+			choiceRow(3, "图标风格", "彩色底块是类别色的淡色圆角块上一个同色的图标，目录按名字上色、带用途符号；线形是单色的线框图标。文件树、标签、快速打开、搜索结果都跟着换", "treeIconsPlain", iconStyleNames),
+			toggleRow(3, "显示被忽略的文件", "被 .gitignore 忽略的文件和目录灰显在文件树里；搜索和快速打开仍不含它们", "showIgnored"),
+			toggleRow(3, "显示打开的编辑器", "文件树上面一段，所有编辑器组的标签各一行；拆分了按组分开。视图菜单里也能开关", "showOpenEditors"),
+			textRow(3, "隐藏的文件", "glob，逗号分开，从每个仓库的根算起（**/ 开头的哪一级都算）；和工作区文件、仓库 .vscode/settings.json 的 files.exclude 并在一起。文件树、快速打开、搜索都看不到，Git 栏的改动照常列", "exclude", "**/node_modules, **/*.log"),
+			textRow(4, "Shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", "shell", ""),
 			{4, "其他配置", termProfilesDesc, func(c *wui.Context, _, _ string) { sf.termProfilesField(c, s, &profEdit, done) }},
 			{4, "字体", "", func(c *wui.Context, l, d string) {
 				sf.choice(c, l, d, s, "termFont", append([]string{""}, mono()[1:]...), nil, done, func(f string) string {
@@ -273,23 +236,15 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 					return f
 				})
 			}},
-			{4, "字号", "", func(c *wui.Context, l, d string) { sf.number(c, l, d, s, "termSize", done) }},
+			numberRow(4, "字号", "", "termSize"),
 			{4, "配色", "", func(c *wui.Context, l, d string) {
 				sf.choice(c, l, d, s, "termTheme", termThemes(), termThemeNames, done, termThemeName)
 			}},
-			{4, "回滚（MB）", "", func(c *wui.Context, l, d string) {
-				sf.number(c, l, d, s, "scrollback", done)
-			}},
-			{4, "光标闪烁", "默认不闪（闪烁的光标让窗口一直在画，多占内存）；新开的终端生效", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "termBlink", done)
-			}},
-			{4, "⌥ 作为 Meta 键", "⌥ 加一个键发 Esc 加那个键（Emacs、shell 里的 ⌥B / ⌥F 跳词），⌥ 就打不出特殊字符了；新开的终端生效", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "termOptionAsAlt", done)
-			}},
-			{4, "选中即复制", "在终端里拖选文字，松手就复制到剪贴板", func(c *wui.Context, l, d string) { sf.toggle(c, l, d, s, "termCopyOnSelect", done) }},
-			{4, "位置", "", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "termDock", nil, termDockNames, done)
-			}},
+			numberRow(4, "回滚（MB）", "", "scrollback"),
+			toggleRow(4, "光标闪烁", "默认不闪（闪烁的光标让窗口一直在画，多占内存）；新开的终端生效", "termBlink"),
+			toggleRow(4, "⌥ 作为 Meta 键", "⌥ 加一个键发 Esc 加那个键（Emacs、shell 里的 ⌥B / ⌥F 跳词），⌥ 就打不出特殊字符了；新开的终端生效", "termOptionAsAlt"),
+			toggleRow(4, "选中即复制", "在终端里拖选文字，松手就复制到剪贴板", "termCopyOnSelect"),
+			choiceRow(4, "位置", "", "termDock", termDockNames),
 			{4, "关掉窗口后终端继续在后台运行", termdDesc, func(c *wui.Context, l, d string) {
 				sf.toggle(c, l, i18n.Tf(termdDesc, termdMB), s, "termDaemon", func() {
 					done()
@@ -299,24 +254,14 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{4, "后台", "终端后台进程在不在跑、几个会话；停止…", func(c *wui.Context, l, d string) {
 				sf.termdField(a.W.Update, a.W.Win, a.Term().StopTermDaemon, a.Term().TermdStatus, c, l)
 			}},
-			{4, "agent 命令", "终端前台是这些命令时，标签上标出 agent 在等你（响铃、通知）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", func(c *wui.Context, l, d string) {
-				sf.textSetting(c, l, d, s, "agentNames", "goose, amp", done)
-			}},
-			{5, "拉取方式", "", func(c *wui.Context, l, d string) {
-				sf.choice(c, l, d, s, "pullMode", nil, pullModeNames, done)
-			}},
-			{5, "提交后推送", "提交成功后马上推送当前分支（默认关）", func(c *wui.Context, l, d string) { sf.toggle(c, l, d, s, "autoPush", done) }},
-			{5, "在 Git 栏显示工作树", "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "showWorktrees", done)
-			}},
-			{5, "在 Git 栏显示贮藏", "贮藏组和段头的贮藏数；关着时贮藏还在，贮藏、弹出贮藏照常能用（默认关）", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "showStashes", done)
-			}},
-			{5, "行内 blame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）", func(c *wui.Context, l, d string) {
-				sf.toggle(c, l, d, s, "inlineBlame", done)
-			}},
-			{5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", func(c *wui.Context, l, d string) { sf.textSetting(c, l, d, s, "authorName", "", done) }},
-			{5, "作者邮箱", "", func(c *wui.Context, l, d string) { sf.textSetting(c, l, d, s, "authorEmail", "", done) }},
+			textRow(4, "agent 命令", "终端前台是这些命令时，标签上标出 agent 在等你（响铃、通知）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", "agentNames", "goose, amp"),
+			choiceRow(5, "拉取方式", "", "pullMode", pullModeNames),
+			toggleRow(5, "提交后推送", "提交成功后马上推送当前分支（默认关）", "autoPush"),
+			toggleRow(5, "在 Git 栏显示工作树", "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）", "showWorktrees"),
+			toggleRow(5, "在 Git 栏显示贮藏", "贮藏组和段头的贮藏数；关着时贮藏还在，贮藏、弹出贮藏照常能用（默认关）", "showStashes"),
+			toggleRow(5, "行内 blame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）", "inlineBlame"),
+			textRow(5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", "authorName", ""),
+			textRow(5, "作者邮箱", "", "authorEmail", ""),
 			{5, "网页风格", webHostsDesc, func(c *wui.Context, _, _ string) {
 				sf.webHostsField(a.Ws.Current, c, s, done)
 			}},
@@ -333,8 +278,11 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 				sf.updateStatusField(a.W.Proc, a.W.Update, a.Space().CheckUpdates, c, l)
 			}},
 		}
-		rows = append(rows, sf.lspSettingRows(a.W, a, a.LSP(), s, done)...) // 语言服务器页（lspsettings.go）
 		q := strings.ToLower(strings.TrimSpace(query))
+		sf.lsp.flushCmds(a.LSP().LSPSetCommand)
+		if page == lspPage || q != "" {
+			rows = append(rows, sf.lspSettingRows(a.W, a, a.LSP(), s, done)...) // 语言服务器页（lspsettings.go）
+		}
 		c.OnShortcut(wui.Cmd, wui.KeyF, func() { box.Focus(c) })
 		wui.Row(c).Fill().AlignItems(wui.Stretch).Children(func() {
 			// 左边侧栏：搜索框和 ⋯，下面一组一行（图标 + 名字）；搜着的时候哪一行都不亮，点一行清掉搜索、去那一组
@@ -810,8 +758,10 @@ func (sf *settingsForm) webHostsField(current func() *app.Repo, c *wui.Context, 
 					}
 				}
 				if wui.Select(c, &sel, opts).MinWidth(150).Changed() {
-					s.SetWebHostKind(i, workspace.WebKinds[slices.Index(opts, sel)])
-					done()
+					if idx := slices.Index(opts, sel); idx >= 0 {
+						s.SetWebHostKind(i, workspace.WebKinds[idx])
+						done()
+					}
 				}
 				if wui.Button(c, i18n.T("移除")).Tooltip(i18n.Tf("从网页风格表里拿掉 %s", h.Host)).Clicked() {
 					drop = i
@@ -1022,18 +972,9 @@ func (t toolTable) add(sf *settingsForm, c *wui.Context, done func()) {
 	})
 }
 
-// snippetDirFieldActs 是 snippetDirField 要语言服务器模块做的事（app.LSPMod 满足它）。
-type snippetDirFieldActs interface {
-	OpenSnippetDir()
-	ReloadSnippets()
-	SnippetDir() string
-	SnippetDirExists() bool
-	Snippets() *snippets.Set
-}
-
 // snippetDirField 是"片段"页的片段目录一项：路径（还没建的说一声），"打开片段目录"（没有就建、复制一份内置的当样板，在访达里打开）、
 // "重新加载"，和读不了的文件。
-func (sf *settingsForm) snippetDirField(act snippetDirFieldActs, c *wui.Context, label, desc string) {
+func (sf *settingsForm) snippetDirField(act app.LSPMod, c *wui.Context, label, desc string) {
 	t := c.Theme()
 	dir := act.SnippetDir()
 	set := act.Snippets()

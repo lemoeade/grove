@@ -31,14 +31,16 @@ func (gm GitMod) ToggleUntrackedDir(r *Repo, dir string) {
 }
 
 func (gm GitMod) setDirOpen(r *Repo, dir string, open bool) {
+	p := PanelOf(r)
 	if open {
-		if PanelOf(r).DirOpen == nil {
-			PanelOf(r).DirOpen = map[string]bool{}
+		if p.DirOpen == nil {
+			p.DirOpen = map[string]bool{}
 		}
-		PanelOf(r).DirOpen[dir] = true
+		p.DirOpen[dir] = true
 	} else {
-		delete(PanelOf(r).DirOpen, dir)
+		delete(p.DirOpen, dir)
 	}
+	p.ver++
 	gm.stopOnDir(r, dir)
 }
 

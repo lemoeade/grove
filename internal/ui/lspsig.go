@@ -106,8 +106,8 @@ func edSigCard(win *winState, editorFont func() wui.Font, c *wui.Context, d *doc
 	}
 	card.Left(left)
 	room := area.H - bottom - 2 // 放的那边有多高：卡片最高这么高（多的文档裁掉，签名在最上面总看得见），不出编辑器
-	if fitAbove || area.H <= 0 || !fitBelow && top > area.H-bottom {
-		card.Bottom(area.H - top + 2)
+	if fitAbove || area.H > 0 && !fitBelow && top > area.H-bottom {
+		card.Bottom(max(0, area.H-top+2))
 		room = top - 2
 	} else {
 		card.Top(bottom + 2)

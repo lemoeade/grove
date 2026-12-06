@@ -97,24 +97,32 @@ func (om OpsMod) AbortOngoing(r *Repo) {
 // runStep 排继续 / 跳过：变基、拣选好几个时 git 做完这一步又停在下一个冲突上会返回非零，
 // 那不算失败，输出栏照记、提示"又停在下一处"；真失败了照常弹，git 说这个提交没有改动了就补一句用"跳过"。
 func (om OpsMod) runStep(r *Repo, label string, args []string) {
-	o := &Op{Label: label, Cmd: gitCmdLine(args), Args: args}
+	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args}
 	gitDir := r.Extra.GitDir
 	o.Done = func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
 			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			}
 		case err != nil && strings.Contains(out, "CONFLICT ("):
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			om.a.Ws.Toast = i18n.T("继续了，又停在下一处冲突")
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.T("继续了，又停在下一处冲突")
+			}
 		case err != nil:
 			om.a.Log(r, o.Cmd, logText(out, err), true)
-			om.a.Fail(i18n.Tf("%s失败", label), skipHint(args, err))
+			if !r.Gone() {
+				om.a.Fail(i18n.Tf("%s失败", label), skipHint(args, err))
+			}
 		default:
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			om.a.Ws.Toast = i18n.Tf("%s完成", label)
-			if gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp { // 停在了不是冲突的地方（edit、exec）；只看几个文件在不在
-				om.a.Ws.Toast = i18n.T("继续了，又停在下一处")
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tf("%s完成", label)
+				if gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp { // 停在了不是冲突的地方（edit、exec）；只看几个文件在不在
+					om.a.Ws.Toast = i18n.T("继续了，又停在下一处")
+				}
 			}
 		}
 	}

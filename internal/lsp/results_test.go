@@ -1,7 +1,10 @@
 package lsp
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -94,13 +97,16 @@ func TestDecodeCompletion(t *testing.T) {
 					!slices.Equal(a.CommitChars, []string{"."}) || string(a.Data) != `{"d":1}` {
 					t.Fatalf("a %+v", a)
 				}
-				// 默认的 data 要并进原文：resolve 时带回去
-				var raw map[string]json.RawMessage
-				json.Unmarshal(a.raw, &raw)
-				if string(raw["data"]) != `{"d":1}` {
-					t.Fatalf("a.raw %s", a.raw)
+				// 默认的 data 延迟在 resolvePayload 时才并进原文：解码时不逐项重编 JSON
+				if string(a.defData) != `{"d":1}` {
+					t.Fatalf("a.defData %s", a.defData)
 				}
-				if b.InsertText != "Printf($1)" || string(b.Data) != `{"own":true}` {
+				var raw map[string]json.RawMessage
+				json.Unmarshal(a.resolvePayload(), &raw)
+				if string(raw["data"]) != `{"d":1}` {
+					t.Fatalf("a.resolvePayload %s", a.resolvePayload())
+				}
+				if b.InsertText != "Printf($1)" || string(b.Data) != `{"own":true}` || len(b.defData) != 0 {
 					t.Fatalf("b %+v", b)
 				}
 				if c.Snippet || len(c.CommitChars) != 0 || c.CommitChars == nil {
@@ -405,6 +411,197 @@ func TestClientCapabilitiesPhase2(t *testing.T) {
 	for _, p := range props {
 		if p == "additionalTextEdits" {
 			t.Fatal("additionalTextEdits 不该留到 resolve")
+		}
+	}
+}
+
+// TestDecodeCompletionNoResolveAndLazyDefaults 验证 keepRaw=false 单遍解码与 itemDefaults.data 在 Server.Resolve 时延迟注入。
+func TestDecodeCompletionNoResolveAndLazyDefaults(t *testing.T) {
+	txt := TextOf("package main\n\tfmt.Pr\n")
+	raw := json.RawMessage(`{
+		"isIncomplete": true,
+		"itemDefaults": {
+			"editRange": {"start":{"line":1,"character":5},"end":{"line":1,"character":7}},
+			"insertTextFormat": 2,
+			"commitCharacters": ["."],
+			"data": {"fromDefault": 42}
+		},
+		"items": [
+			{"label": "Print"},
+			{"label": "Printf", "textEditText": "Printf($1)", "data": {"own": 7}},
+			{"label": "Println", "textEdit": {"range":{"start":{"line":1,"character":5},"end":{"line":1,"character":7}},"newText":"Println($1)"}}
+		]
+	}`)
+
+	incNoRaw, noRawItems, err := decodeCompletionOpts(raw, txt, UTF16, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	incKeep, keepItems, err := decodeCompletionOpts(raw, txt, UTF16, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if incNoRaw != incKeep || len(noRawItems) != len(keepItems) {
+		t.Fatalf("mismatch inc=%v/%v len=%d/%d", incNoRaw, incKeep, len(noRawItems), len(keepItems))
+	}
+	for i := range noRawItems {
+		a, b := noRawItems[i], keepItems[i]
+		if a.raw != nil || a.defData != nil {
+			t.Fatalf("keepRaw=false 不应留 raw/defData：%d", i)
+		}
+		if a.Label != b.Label || a.InsertText != b.InsertText || a.Start != b.Start || a.End != b.End ||
+			a.ReplaceEnd != b.ReplaceEnd || a.Snippet != b.Snippet || !slices.Equal(a.CommitChars, b.CommitChars) ||
+			string(a.Data) != string(b.Data) {
+			t.Fatalf("item[%d] 字段不一致：\nnoRaw=%+v\nkeep=%+v", i, a, b)
+		}
+	}
+
+	// 验证 Server.Resolve 真正把延迟注入的 itemDefaults.data 发到线上
+	t.Run("Resolve 延迟注入 itemDefaults.data", func(t *testing.T) {
+		m := NewManager(Options{Env: func(context.Context) ([]string, error) { return nil, nil }})
+		s := newServer(m, "k", Spec{Name: "ts-fake", Folders: true})
+		root := t.TempDir()
+		docPath := filepath.Join(root, "a.ts")
+		uri := FileURI(docPath)
+
+		conn, p := newPair(t, nil)
+		ss := &session{
+			ready:     true,
+			enc:       UTF16,
+			caps:      ServerCapabilities{CompletionProvider: true, CompletionResolve: true},
+			conn:      conn,
+			exited:    make(chan struct{}),
+			published: map[DocumentURI]bool{},
+		}
+		s.mu.Lock()
+		s.sess = ss
+		s.docs[uri] = &docState{
+			uri:     uri,
+			path:    docPath,
+			langID:  "typescript",
+			holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 1, text: txt}},
+			want:    "h1",
+			sender:  "h1",
+			opened:  true,
+			sent:    []sentSnap{{wire: 1, holder: "h1", version: 1, text: txt}},
+		}
+		s.mu.Unlock()
+
+		// 服务端回：Completion 返回带 itemDefaults.data 的列表；Resolve 回显收到的 data 进 detail
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			req1 := p.next()
+			p.send(map[string]any{"jsonrpc": "2.0", "id": req1.ID, "result": raw})
+			for range 2 {
+				req := p.next()
+				if req.Method != MethodCompletionResolve {
+					t.Errorf("收到方法 %q，要 %q", req.Method, MethodCompletionResolve)
+					return
+				}
+				var obj map[string]json.RawMessage
+				json.Unmarshal(req.Params, &obj)
+				p.send(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      req.ID,
+					"result":  map[string]any{"label": "ok", "detail": string(obj["data"])},
+				})
+			}
+		}()
+
+		doc := Doc{Owner: "w1", Holder: "h1", Path: docPath, Root: root, Version: 1, Text: txt}
+		comp, err := s.Completion(context.Background(), doc, txt.LineStart(1)+7, CompletionTrigger{})
+		if err != nil || len(comp.Items) != 3 {
+			t.Fatalf("Completion: %+v %v", comp, err)
+		}
+		// 第 0 项未带自身 data：解码时 raw 里不注入，Resolve 时才带回 {"fromDefault":42}
+		if strings.Contains(string(comp.Items[0].raw), "fromDefault") {
+			t.Fatalf("解码阶段不应提前改写 raw：%s", comp.Items[0].raw)
+		}
+		r0, err := s.Resolve(context.Background(), comp.Items[0])
+		if err != nil || r0.Detail != `{"fromDefault":42}` {
+			t.Fatalf("Resolve 默认 data 失败：detail=%q err=%v", r0.Detail, err)
+		}
+		// 第 1 项带自身 data：Resolve 保持自身 data
+		r1, err := s.Resolve(context.Background(), comp.Items[1])
+		if err != nil || r1.Detail != `{"own":7}` {
+			t.Fatalf("Resolve 自身 data 失败：detail=%q err=%v", r1.Detail, err)
+		}
+		<-done
+	})
+
+	// 不支持 CompletionResolve 的服务器：Completion 不保留 raw，且 Resolve 仍返回 ErrUnsupported
+	t.Run("无 CompletionResolve 仍返 ErrUnsupported", func(t *testing.T) {
+		m := NewManager(Options{Env: func(context.Context) ([]string, error) { return nil, nil }})
+		s := newServer(m, "k", Spec{Name: "gopls-fake", Folders: true})
+		root := t.TempDir()
+		docPath := filepath.Join(root, "a.go")
+		uri := FileURI(docPath)
+
+		conn, p := newPair(t, nil)
+		ss := &session{
+			ready:     true,
+			enc:       UTF8,
+			caps:      ServerCapabilities{CompletionProvider: true, CompletionResolve: false},
+			conn:      conn,
+			exited:    make(chan struct{}),
+			published: map[DocumentURI]bool{},
+		}
+		s.mu.Lock()
+		s.sess = ss
+		s.docs[uri] = &docState{
+			uri:     uri,
+			path:    docPath,
+			langID:  "go",
+			holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 1, text: txt}},
+			want:    "h1",
+			sender:  "h1",
+			opened:  true,
+			sent:    []sentSnap{{wire: 1, holder: "h1", version: 1, text: txt}},
+		}
+		s.mu.Unlock()
+
+		go func() {
+			req := p.next()
+			p.send(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": raw})
+		}()
+		doc := Doc{Owner: "w1", Holder: "h1", Path: docPath, Root: root, Version: 1, Text: txt}
+		comp, err := s.Completion(context.Background(), doc, txt.LineStart(1)+7, CompletionTrigger{})
+		if err != nil || len(comp.Items) != 3 {
+			t.Fatalf("Completion: %+v %v", comp, err)
+		}
+		if comp.Items[0].raw != nil {
+			t.Fatal("不支持 resolve 时不应保留 raw")
+		}
+		if _, err := s.Resolve(context.Background(), comp.Items[0]); !errors.Is(err, ErrUnsupported) {
+			t.Fatalf("Resolve err=%v，要 ErrUnsupported", err)
+		}
+	})
+}
+
+func TestDiagCodeUnmarshal(t *testing.T) {
+	cases := []struct {
+		in   string
+		want DiagCode
+	}{
+		{`"TS2304"`, "TS2304"},
+		{`"a\nb"`, "a\nb"},
+		{`""`, ""},
+		{`2304`, "2304"},
+		{`0`, "0"},
+		{`-42`, "-42"},
+		{`1.5`, "1.5"},
+		{`null`, ""},
+		{`true`, ""},
+		{`{}`, ""},
+	}
+	for _, tc := range cases {
+		var c DiagCode
+		if err := json.Unmarshal([]byte(tc.in), &c); err != nil {
+			t.Fatalf("%s: %v", tc.in, err)
+		}
+		if c != tc.want {
+			t.Errorf("%s -> %q, want %q", tc.in, c, tc.want)
 		}
 	}
 }

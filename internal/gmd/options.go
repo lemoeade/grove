@@ -32,6 +32,8 @@ type Options struct {
 	OnLink func(url string)
 	// CodeLink 让行内代码成链接（`src/app.go` 这种找得到的路径）：给出地址和 true。
 	CodeLink func(code string) (dest string, ok bool)
+	// CodeLinkVer 可选：返回 CodeLink 决议结果的版本号；版本号未变时，段落缓存直接跳过逐个行内代码重查 CodeLink。
+	CodeLinkVer func() uint64
 	// Preview 给链接一个悬停的预览卡：返回往卡里画东西的函数，nil 是没有（照常显示地址）。
 	Preview func(c *wui.Context, dest string) func(tip wui.Element)
 	// LoadImage 读图片（在后台 goroutine 里调，同时最多几张）；Image 给了就先用 Image。读好的留在 Options 里、没有字节上限：
@@ -40,6 +42,8 @@ type Options struct {
 	// Image 取图片（在主线程上调，读好了 ok 为 true，读不出来 err 不为空；还在读返回 false，读好了调用方让界面重画）。
 	// 给了它 LoadImage 就不用了：调用方自己管缓存。
 	Image func(url string) (src wui.ImageSource, err error, ok bool)
+	// ImageError 把图片加载失败的错误转成占位块上的悬停提示文案；nil 或返回空串时不显示错误提示。
+	ImageError func(error) string
 
 	// CodeBlock 接手代码块的画法，Code 按语言接手（"mermaid"）；DefaultCodeBlock 是不接手时的样子。
 	CodeBlock func(c *wui.Context, b *CodeBlockView)
@@ -69,7 +73,7 @@ type Options struct {
 
 // Strings 是视图里写的字。
 type Strings struct {
-	Copy, Copied, CopyCode, CopyAsMarkdown, Image, Code string
+	Copy, Copied, CopyCode, CopyAsMarkdown, Image, Code, Details string
 }
 
 func (s *Strings) or(v, def string) string {

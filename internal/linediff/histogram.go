@@ -12,32 +12,59 @@ const maxChain = 64
 // maxDepth 是最多往下分几层，再深的那段用 Myers。
 const maxDepth = 256
 
-// differ 标记两边哪些行是改了的。
-type differ struct {
-	a, b      []int
-	da, db    []bool // 改了的行
-	next, cnt []int  // lcs 的草稿，按在 a 里的位置
-	recs      map[int]record
-	recsCap   int
+// histRec 按行的整数编号直接索引，省掉每次 lcs 重建/清空哈希表和二次计数循环；
+// stamp 等于当前代次才算本段见过。
+type histRec struct {
+	first, count, stamp int32
 }
 
-type record struct{ first, count int }
+// differ 标记两边哪些行是改了的。
+type differ struct {
+	a, b   []int32
+	da, db []bool  // 改了的行（可指向外层整段切片的中间子切片）
+	next   []int32 // lcs 的草稿，按在 a 里的位置
+	recs   []histRec
+	stamp  int32
+}
 
-// lineMatches 是两边按行配上的位置（按顺序）；la、lb 是行的原文（缩进启发式要看）。
-func lineMatches(a, b []int, la, lb []string) [][2]int {
-	d := differ{a: a, b: b}
-	d.histogram(0, len(a), 0, len(b), 0)
-	if d.da != nil {
-		compact(d.da, d.db, a, la)
-		compact(d.db, d.da, b, lb)
+// lineEq 比较原切片里两行是否相等：都在中间已编号区间内时直接比 int32 编号，滑出到前后缀时再回退比行文本。
+type lineEq struct {
+	ids   []int32
+	lines []string
+	base  int // ids[0] 对应 lines[base]
+	trim  bool
+}
+
+func (e lineEq) same(i, j int) bool {
+	end := e.base + len(e.ids)
+	if i >= e.base && i < end && j >= e.base && j < end {
+		return e.ids[i-e.base] == e.ids[j-e.base]
 	}
+	if !e.trim {
+		return e.lines[i] == e.lines[j]
+	}
+	return sameTrim(e.lines[i], e.lines[j])
+}
+
+// lineMatches 是两边按行配上的位置（按顺序）；la、lb 是行的原文（缩进启发式要看）。给内部测试直接测 histogram 用。
+func lineMatches(a, b []int32, numIDs int, la, lb []string) [][2]int {
+	d := differ{
+		a:    a,
+		b:    b,
+		da:   make([]bool, len(a)),
+		db:   make([]bool, len(b)),
+		recs: make([]histRec, numIDs),
+	}
+	d.histogram(0, len(a), 0, len(b), 0)
+	compact(d.da, d.db, 0, len(a), lineEq{ids: a, lines: la})
+	compact(d.db, d.da, 0, len(b), lineEq{ids: b, lines: lb})
 	out := make([][2]int, 0, min(len(a), len(b)))
 	i, j := 0, 0
 	for i < len(a) && j < len(b) {
 		switch {
-		case d.da != nil && d.da[i]:
+		case d.da[i]:
 			i++
-		case d.db != nil && d.db[j]:
+		case d.db[j]:
 			j++
 		default:
 			out = append(out, [2]int{i, j})
@@ -48,12 +75,6 @@ func lineMatches(a, b []int, la, lb []string) [][2]int {
 }
 
 func (d *differ) mark(a0, a1, b0, b1 int) {
-	if a0 == a1 && b0 == b1 {
-		return
-	}
-	if d.da == nil {
-		d.da, d.db = make([]bool, len(d.a)), make([]bool, len(d.b))
-	}
 	for i := a0; i < a1; i++ {
 		d.da[i] = true
 	}
@@ -88,13 +109,12 @@ func (d *differ) histogram(a0, a1, b0, b1, depth int) {
 			d.mark(a0, a1, b0, b1)
 			return
 		}
-		depth++
-		// 小的那半递归，大的那半接着循环
+		// 小的那半递归，大的那半接着循环（只在递归时加深层数，免得分散改动在循环里撞上 maxDepth）
 		if la0-a0+lb0-b0 < a1-la1+b1-lb1 {
-			d.histogram(a0, la0, b0, lb0, depth)
+			d.histogram(a0, la0, b0, lb0, depth+1)
 			a0, b0 = la1, lb1
 		} else {
-			d.histogram(la1, a1, lb1, b1, depth)
+			d.histogram(la1, a1, lb1, b1, depth+1)
 			a1, b1 = la0, lb0
 		}
 	}
@@ -102,7 +122,7 @@ func (d *differ) histogram(a0, a1, b0, b1, depth int) {
 
 // myers 用 Myers 比那一段，没配上的标成改了；不同太多（myers 返回 nil）时整段都算改了。
 func (d *differ) myers(a0, a1, b0, b1 int) {
-	pairs := myers(d.a[a0:a1], d.b[b0:b1])
+	pairs, _ := myers(d.a[a0:a1], d.b[b0:b1])
 	i, j := a0, b0
 	for _, p := range pairs {
 		d.mark(i, p[0]+a0, j, p[1]+b0)
@@ -116,38 +136,35 @@ func (d *differ) myers(a0, a1, b0, b1 int) {
 func (d *differ) lcs(a0, a1, b0, b1 int) (la0, la1, lb0, lb1 int, ok bool) {
 	n := a1 - a0
 	if cap(d.next) < n {
-		d.next, d.cnt = make([]int, n), make([]int, n)
+		d.next = make([]int32, n)
 	}
-	next, cnt := d.next[:n], d.cnt[:n]
-	if d.recs == nil || d.recsCap > 8*n+64 { // 清空按容量算钱：小段换一个新的
-		d.recs, d.recsCap = make(map[int]record, n), n
-	} else {
+	next := d.next[:n]
+	d.stamp++
+	if d.stamp <= 0 { // 防止 int32 溢出回绕
 		clear(d.recs)
+		d.stamp = 1
 	}
+	stamp := d.stamp
 	recs := d.recs
 	for i := a1 - 1; i >= a0; i-- { // 从后往前，每条链从它第一次出现往后串
-		r, seen := recs[d.a[i]]
-		if seen {
+		r := &recs[d.a[i]]
+		if r.stamp == stamp {
 			next[i-a0] = r.first
 			r.count++
 		} else {
 			next[i-a0] = -1
 			r.count = 1
+			r.stamp = stamp
 		}
-		r.first = i
-		recs[d.a[i]] = r
+		r.first = int32(i)
 	}
-	// 一行多少见按它在整段里出现几次算（git 的 CNT），不是从它到段尾的次数：不然一堆空行的最后一行看着像独一份
-	for i := a0; i < a1; i++ {
-		cnt[i-a0] = recs[d.a[i]].count
-	}
-	best := maxChain + 1
+	best := int32(maxChain + 1)
 	common := false
 	la0, la1 = a0, a0
 	for bi := b0; bi < b1; {
 		bnext := bi + 1
-		r, found := recs[d.b[bi]]
-		if !found {
+		r := &recs[d.b[bi]]
+		if r.stamp != stamp {
 			bi = bnext
 			continue
 		}
@@ -156,18 +173,23 @@ func (d *differ) lcs(a0, a1, b0, b1 int) (la0, la1, lb0, lb1 int, ok bool) {
 			bi = bnext
 			continue
 		}
-		for as := r.first; as >= 0; {
+		for as := int(r.first); as >= 0; {
 			s, bs, e, be := as, bi, as+1, bi+1
-			rc := cnt[as-a0]
+			// 一行多少见按它在整段里出现几次算（git 的 CNT），此时 recs[id].count 已是整段总次数
+			rc := r.count
 			for s > a0 && bs > b0 && d.a[s-1] == d.b[bs-1] {
 				s, bs = s-1, bs-1
 				if rc > 1 {
-					rc = min(rc, cnt[s-a0])
+					if c := recs[d.a[s]].count; c < rc {
+						rc = c
+					}
 				}
 			}
 			for e < a1 && be < b1 && d.a[e] == d.b[be] {
 				if rc > 1 {
-					rc = min(rc, cnt[e-a0])
+					if c := recs[d.a[e]].count; c < rc {
+						rc = c
+					}
 				}
 				e, be = e+1, be+1
 			}
@@ -175,9 +197,9 @@ func (d *differ) lcs(a0, a1, b0, b1 int) (la0, la1, lb0, lb1 int, ok bool) {
 			if la1-la0 < e-s || rc < best {
 				la0, la1, lb0, lb1, best = s, e, bs, be, rc
 			}
-			np := next[as-a0] // 这一段后面的下一次出现
+			np := int(next[as-a0]) // 这一段后面的下一次出现
 			for np >= 0 && np < e {
-				np = next[np-a0]
+				np = int(next[np-a0])
 			}
 			as = np
 		}
@@ -189,10 +211,12 @@ func (d *differ) lcs(a0, a1, b0, b1 int) (la0, la1, lb0, lb1 int, ok bool) {
 	return la0, la1, lb0, lb1, true
 }
 
-// compact 把一边（r，行的编号 ids、原文 lines）的一组组改了的行在前后一样的行之间上下滑：碰上了就并起来，
+// compact 把一边（r，比对器 eq）的一组组改了的行在前后一样的行之间上下滑：碰上了就并起来，
 // 能和另一边（ro）的一组对上就对上，不然停在缩进启发式打分最好的地方。
-func compact(r, ro []bool, ids []int, lines []string) {
-	g, gOther := groupInit(r), groupInit(ro)
+// 调用方保证 r[:start]、ro[:start] 和 r[stop:] 全为 false；返回滑动后仍保持全 false 的前后边界 [minPos, maxPos)。
+func compact(r, ro []bool, start, stop int, eq lineEq) (minPos, maxPos int) {
+	minPos, maxPos = start, stop
+	g, gOther := groupAt(r, start), groupAt(ro, start)
 	for {
 		if g.end != g.start {
 			var size, earliestEnd int
@@ -200,14 +224,14 @@ func compact(r, ro []bool, ids []int, lines []string) {
 			for {
 				size = g.end - g.start
 				endMatchingOther = -1
-				for g.slideUp(r, ids) {
+				for g.slideUp(r, eq) {
 					gOther.previous(ro)
 				}
 				earliestEnd = g.end
 				if gOther.end > gOther.start {
 					endMatchingOther = g.end
 				}
-				for g.slideDown(r, ids) {
+				for g.slideDown(r, eq) {
 					gOther.next(ro)
 					if gOther.end > gOther.start {
 						endMatchingOther = g.end
@@ -221,7 +245,7 @@ func compact(r, ro []bool, ids []int, lines []string) {
 			case g.end == earliestEnd: // 挪不动
 			case endMatchingOther != -1: // 退回最后一处和另一边的一组对上的地方
 				for gOther.end == gOther.start {
-					if !g.slideUp(r, ids) || !gOther.previous(ro) {
+					if !g.slideUp(r, eq) || !gOther.previous(ro) {
 						break
 					}
 				}
@@ -231,21 +255,29 @@ func compact(r, ro []bool, ids []int, lines []string) {
 				var bestScore score
 				for ; shift <= g.end; shift++ {
 					var s score
-					s.add(measure(lines, shift))
-					s.add(measure(lines, shift-size))
+					s.add(measure(eq.lines, shift))
+					s.add(measure(eq.lines, shift-size))
 					if best == -1 || s.cmp(bestScore) <= 0 {
 						bestScore, best = s, shift
 					}
 				}
 				for g.end > best {
-					if !g.slideUp(r, ids) || !gOther.previous(ro) {
+					if !g.slideUp(r, eq) || !gOther.previous(ro) {
 						break
 					}
 				}
 			}
+			if g.start < minPos {
+				minPos = g.start
+			}
+			if g.end > maxPos {
+				maxPos = g.end
+			}
+		} else if g.start >= stop {
+			return minPos, maxPos
 		}
 		if !g.next(r) || !gOther.next(ro) {
-			return
+			return minPos, maxPos
 		}
 	}
 }
@@ -253,8 +285,8 @@ func compact(r, ro []bool, ids []int, lines []string) {
 // group 是一组连着的改了的行（可以是空的），夹在没改的行中间。
 type group struct{ start, end int }
 
-func groupInit(r []bool) group {
-	g := group{}
+func groupAt(r []bool, pos int) group {
+	g := group{start: pos, end: pos}
 	for g.end < len(r) && r[g.end] {
 		g.end++
 	}
@@ -281,8 +313,8 @@ func (g *group) previous(r []bool) bool {
 	return true
 }
 
-func (g *group) slideDown(r []bool, ids []int) bool {
-	if g.start < g.end && g.end < len(r) && ids[g.start] == ids[g.end] {
+func (g *group) slideDown(r []bool, eq lineEq) bool {
+	if g.start < g.end && g.end < len(r) && eq.same(g.start, g.end) {
 		r[g.start] = false
 		g.start++
 		r[g.end] = true
@@ -295,8 +327,8 @@ func (g *group) slideDown(r []bool, ids []int) bool {
 	return false
 }
 
-func (g *group) slideUp(r []bool, ids []int) bool {
-	if g.start < g.end && g.start > 0 && ids[g.start-1] == ids[g.end-1] {
+func (g *group) slideUp(r []bool, eq lineEq) bool {
+	if g.start < g.end && g.start > 0 && eq.same(g.start-1, g.end-1) {
 		g.start--
 		r[g.start] = true
 		g.end--

@@ -23,7 +23,8 @@ func (d *Doc) CursorInfo() (line, col, sels, chars int) {
 	if d.Buf == nil {
 		return 1, 1, 1, 0
 	}
-	ss, head, ver := d.Selections(), d.Caret(), d.Buf.Version()
+	ss := d.syncSelections()
+	head, ver := ss[len(ss)-1].Head, d.Buf.Version()
 	c := &d.cursor
 	if !c.ok || c.ver != ver || c.head != head || !slices.Equal(c.sels, ss) {
 		p := d.Buf.Pos(head)
@@ -35,7 +36,7 @@ func (d *Doc) CursorInfo() (line, col, sels, chars int) {
 				c.char += utf8.RuneCountInString(d.Buf.Slice(s.Start(), s.End()))
 			}
 		}
-		c.ok, c.ver, c.sels, c.head = true, ver, ss, head
+		c.ok, c.ver, c.sels, c.head = true, ver, slices.Clone(ss), head
 	}
 	return c.line, c.col, len(ss), c.char
 }

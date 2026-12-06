@@ -892,3 +892,279 @@ func TestSnapshotDiff(t *testing.T) {
 		tr.SetEmpty(tr.Gen.Count(), nil) // 去掉上一次找到的：prune 改 Dirs
 	}
 }
+
+// Apply 删掉的被忽略文件比 Paths 还多时不 panic（cap 不为负），且把它们从 Ignored 里清掉。
+func TestApplyIgnoredOverflowNoPanic(t *testing.T) {
+	var tr Tree
+	tr.Done(tr.Start(), []string{"a.go"}, nil, []string{"ign1.log", "ign2.log", "ign3.log"})
+	if !tr.Apply(nil, []string{"ign1.log", "ign2.log", "ign3.log"}, nil, nil) {
+		t.Fatal("Apply 应报告变化")
+	}
+	if !slices.Equal(tr.Paths, []string{"a.go"}) {
+		t.Errorf("Paths = %v，要 [a.go]", tr.Paths)
+	}
+	if len(tr.Ignored) != 0 {
+		t.Errorf("Ignored 未清干净：%v", tr.Ignored)
+	}
+}
+
+// 只有 lazyLinks（Links 为空）时，throughLink / InLink / OutsideLinks 仍能正确识别。
+func TestThroughLinkLazyOnly(t *testing.T) {
+	var tr Tree
+	tr.Done(tr.Start(), []string{"a/x.go"}, nil, nil)
+	tr.lazyLinks = map[string]Link{"a/sub": {Target: "../other", Dir: true}}
+	if !tr.InLink("a/sub/f.go") {
+		t.Error("lazyLinks 下的文件应判为 InLink")
+	}
+	if tr.InLink("a/sub") {
+		t.Error("链接本身不算 InLink")
+	}
+	if got := tr.OutsideLinks("a/sub/deep"); got != "a" {
+		t.Errorf("OutsideLinks = %q，要 a", got)
+	}
+}
+
+// Diff 认出同目录里仅改大小写的改名（APFS 大小写不敏感）和文件 ↔ 目录互换。
+func TestDiffCaseOnlyRenameAndKindFlip(t *testing.T) {
+	root := t.TempDir()
+	write := func(p string) {
+		t.Helper()
+		abs := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("src/foo.go")
+	write("src/keep.go")
+	write("flip/as_file")
+	write("flip/as_dir/child.txt")
+
+	var tr Tree
+	tr.Done(tr.Start(), []string{"flip/as_dir/child.txt", "flip/as_file", "src/foo.go", "src/keep.go"}, nil, nil)
+
+	// 1) 仅改大小写：src/foo.go → src/Foo.go（用中转名确保跨文件系统都能改）
+	if err := os.Rename(filepath.Join(root, "src/foo.go"), filepath.Join(root, "src/foo.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(root, "src/foo.tmp"), filepath.Join(root, "src/Foo.go")); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		dirs  []string
+		paths []string
+	}{
+		{"只给旧名提示", nil, []string{"src/foo.go"}},
+		{"只给新名提示", nil, []string{"src/Foo.go"}},
+		{"新旧名都给", nil, []string{"src/foo.go", "src/Foo.go"}},
+		{"扫目录", []string{"src"}, nil},
+	} {
+		d := tr.Diff(root, c.dirs, c.paths)
+		if !slices.Equal(d.Added, []string{"src/Foo.go"}) || !slices.Equal(d.Removed, []string{"src/foo.go"}) {
+			t.Errorf("大小写改名（%s）：Added=%v Removed=%v", c.name, d.Added, d.Removed)
+		}
+	}
+
+	// 2) 文件 ↔ 目录互换：树里的文件被同名目录替换，或树里的目录被同名文件替换，Diff 必须返回 Full=true 触发重读
+	if err := os.Remove(filepath.Join(root, "flip/as_file")); err != nil {
+		t.Fatal(err)
+	}
+	write("flip/as_file/inside.txt")
+	if d := tr.Diff(root, nil, []string{"flip/as_file"}); !d.Full {
+		t.Errorf("文件变目录（单路径提示）：%+v，要 Full=true", d)
+	}
+	if d := tr.Diff(root, []string{"flip"}, nil); !d.Full {
+		t.Errorf("文件变目录（扫目录）：%+v，要 Full=true", d)
+	}
+
+	// 恢复 as_file，再把 as_dir 换成普通文件
+	if err := os.RemoveAll(filepath.Join(root, "flip/as_file")); err != nil {
+		t.Fatal(err)
+	}
+	write("flip/as_file")
+	if err := os.RemoveAll(filepath.Join(root, "flip/as_dir")); err != nil {
+		t.Fatal(err)
+	}
+	write("flip/as_dir")
+	if d := tr.Diff(root, nil, []string{"flip/as_dir"}); !d.Full {
+		t.Errorf("目录变文件（单路径提示）：%+v，要 Full=true", d)
+	}
+	if d := tr.Snapshot(nil, []string{"flip/as_dir"}).Diff(root, nil, []string{"flip/as_dir"}); !d.Full {
+		t.Errorf("目录变文件（经 Snapshot 单路径提示）：%+v，要 Full=true", d)
+	}
+	if d := tr.Diff(root, []string{"flip"}, nil); !d.Full {
+		t.Errorf("目录变文件（扫目录）：%+v，要 Full=true", d)
+	}
+	if d := tr.Snapshot([]string{"flip"}, nil).Diff(root, []string{"flip"}, nil); !d.Full {
+		t.Errorf("目录变文件（经 Snapshot 扫目录）：%+v，要 Full=true", d)
+	}
+}
+
+// ReadLazy 在树版本未变化时 O(1) 跳过扫描 Open，Toggle / Done / Apply 改变状态后仍正常按需读取。
+func TestReadLazySkipsWhenVersionUnchanged(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{"ignored/a.txt", "ignored/sub/b.txt", "keep.go"} {
+		abs := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(abs, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var tr Tree
+	tr.Done(tr.Start(), []string{"keep.go"}, nil, []string{"ignored/"})
+	for i := range 200 {
+		tr.SetOpen(filepath.ToSlash(filepath.Join("fake", string(rune('a'+i%26)), string(rune('a'+i/26)))), true)
+	}
+	tr.SetOpen("ignored", true)
+	if !tr.ReadLazy(root) {
+		t.Fatal("首次展开被忽略目录应读取")
+	}
+	if tr.ReadLazy(root) {
+		t.Fatal("无变更再次调用 ReadLazy 应直接返回 false")
+	}
+	if n := testing.AllocsPerRun(50, func() {
+		if tr.ReadLazy(root) {
+			t.Fatal("不应再次读取")
+		}
+	}); n != 0 {
+		t.Errorf("版本未变时 ReadLazy 分配了 %v 次", n)
+	}
+	// 展开子目录后必须能正常读取
+	tr.SetOpen("ignored/sub", true)
+	if !tr.ReadLazy(root) {
+		t.Fatal("展开子目录后 ReadLazy 应读取")
+	}
+	if !slices.Equal(tr.Lazy["ignored/sub"], []string{"b.txt"}) {
+		t.Errorf("Lazy[ignored/sub] = %v", tr.Lazy["ignored/sub"])
+	}
+}
+
+// LessName 在混合大小写 ASCII 上零分配，且和原来的小写比较结果一致；Dir / Has 二分查找正确。
+func TestLessNameZeroAllocAndBinarySearch(t *testing.T) {
+	pairs := [][2]string{
+		{"Alpha.go", "beta.go"},
+		{"README.md", "readme.md"},
+		{"a_1.go", "A_2.go"},
+		{"Z.go", "a.go"},
+		{"same", "same"},
+		{"Same", "same"},
+		{"中文A", "中文b"},
+		{"Ä.txt", "ä.txt"},
+	}
+	for _, p := range pairs {
+		got := LessName(p[0], p[1])
+		la, lb := strings.ToLower(p[0]), strings.ToLower(p[1])
+		want := strings.Compare(la, lb)
+		if want == 0 {
+			want = strings.Compare(p[0], p[1])
+		}
+		if (got < 0) != (want < 0) || (got > 0) != (want > 0) {
+			t.Errorf("LessName(%q, %q) = %d，要 %d", p[0], p[1], got, want)
+		}
+	}
+	if n := testing.AllocsPerRun(50, func() {
+		_ = LessName("MyComponent.tsx", "mycomponent.tsx")
+		_ = LessName("AlphaBeta.go", "alphaGamma.go")
+	}); n != 0 {
+		t.Errorf("LessName ASCII 分配了 %v 次", n)
+	}
+
+	var tr Tree
+	tr.Done(tr.Start(), []string{"A/Sub/File.go", "a/sub/other.go", "b/c.go", "top.txt"}, nil, nil)
+	if !tr.Has("A/Sub/File.go") || !tr.Has("top.txt") || tr.Has("A/Sub") || tr.Has("nope.go") {
+		t.Error("Tree.Has 二分结果不对")
+	}
+	if tr.Dir("") != tr.Root || tr.Dir("A/Sub") == nil || tr.Dir("b") == nil || tr.Dir("A/Missing") != nil {
+		t.Error("Tree.Dir 二分结果不对")
+	}
+}
+
+// Under 零分配且与 p == dir || strings.HasPrefix(p, dir+"/") 完全等价；空 Marks 零分配。
+func TestUnderAndEmptyMarksZeroAlloc(t *testing.T) {
+	cases := [][2]string{
+		{"", ""},
+		{"a", ""},
+		{"/a", ""},
+		{"a", "a"},
+		{"a/", "a"},
+		{"a/b", "a"},
+		{"ab", "a"},
+		{"a/b/c", "a/b"},
+		{"a/bc", "a/b"},
+		{"a", "a/b"},
+	}
+	for _, c := range cases {
+		want := c[0] == c[1] || strings.HasPrefix(c[0], c[1]+"/")
+		if got := Under(c[0], c[1]); got != want {
+			t.Errorf("Under(%q, %q) = %v，要 %v", c[0], c[1], got, want)
+		}
+	}
+	if n := testing.AllocsPerRun(50, func() {
+		_ = Under("internal/files/files.go", "internal/files")
+		_ = Under("internal/files_extra/a.go", "internal/files")
+		_ = Under("internal/files", "internal/files")
+	}); n != 0 {
+		t.Errorf("Under 分配了 %v 次", n)
+	}
+	if c, m := Marks(nil); c != nil || m != nil {
+		t.Errorf("Marks(nil) = %v, %v", c, m)
+	}
+	if n := testing.AllocsPerRun(50, func() {
+		_, _ = Marks(nil)
+	}); n != 0 {
+		t.Errorf("Marks(nil) 分配了 %v 次", n)
+	}
+}
+
+// Build 封顶切片容量：对相邻节点做 Apply 增删或直接 append(n.Files, ...) 绝不串改兄弟节点，且 FilePaths 自动同步。
+func TestBuildCappedCapAndApplyIsolation(t *testing.T) {
+	var tr Tree
+	tr.Done(tr.Start(), []string{
+		"a/f1.go", "a/f2.go",
+		"b/g1.go", "b/g2.go",
+		"c/h1.go",
+		"top.go",
+	}, nil, nil)
+
+	na, nb, nc := tr.Dir("a"), tr.Dir("b"), tr.Dir("c")
+	for _, n := range []*Node{tr.Root, na, nb, nc} {
+		if cap(n.Files) != len(n.Files) {
+			t.Errorf("%q Files cap=%d != len=%d", n.Path, cap(n.Files), len(n.Files))
+		}
+		if cap(n.Dirs) != len(n.Dirs) {
+			t.Errorf("%q Dirs cap=%d != len=%d", n.Path, cap(n.Dirs), len(n.Dirs))
+		}
+		if cap(n.paths) != len(n.paths) {
+			t.Errorf("%q paths cap=%d != len=%d", n.Path, cap(n.paths), len(n.paths))
+		}
+	}
+	if !slices.Equal(na.FilePaths(), []string{"a/f1.go", "a/f2.go"}) {
+		t.Errorf("na.FilePaths = %v", na.FilePaths())
+	}
+
+	// 直接修改 na.Files 不得影响 nb.Files，且 na.FilePaths() 会重建
+	na.Files = append(na.Files, "f3.go")
+	if !slices.Equal(nb.Files, []string{"g1.go", "g2.go"}) {
+		t.Errorf("直接 append na.Files 串改了 nb.Files：%v", nb.Files)
+	}
+	if !slices.Equal(na.FilePaths(), []string{"a/f1.go", "a/f2.go", "a/f3.go"}) {
+		t.Errorf("直接修改后 na.FilePaths 未重建：%v", na.FilePaths())
+	}
+
+	// Apply 在 b 中删后增、插入新目录，不得影响 nc
+	tr.Apply([]string{"b/g0.go", "b/g3.go", "b/sub/x.go"}, []string{"b/g1.go"}, nil, nil)
+	if !slices.Equal(nb.Files, []string{"g0.go", "g2.go", "g3.go"}) {
+		t.Errorf("Apply 后 nb.Files = %v", nb.Files)
+	}
+	if !slices.Equal(nb.FilePaths(), []string{"b/g0.go", "b/g2.go", "b/g3.go"}) {
+		t.Errorf("Apply 后 nb.FilePaths = %v", nb.FilePaths())
+	}
+	if !slices.Equal(nc.Files, []string{"h1.go"}) || !slices.Equal(nc.FilePaths(), []string{"c/h1.go"}) {
+		t.Errorf("Apply 影响了 nc：Files=%v Paths=%v", nc.Files, nc.FilePaths())
+	}
+}

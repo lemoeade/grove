@@ -200,3 +200,27 @@ func TestBuildAndAt(t *testing.T) {
 		t.Error("第一个符号之前应为 -1")
 	}
 }
+
+// Python 注释里的三引号（整行 # """ 和行尾 # """）及单行引号里的三引号都不该把后面的符号吞掉。
+func TestParsePythonCommentTripleQuote(t *testing.T) {
+	text := strings.Join([]string{
+		`# """ 注释里单独一个三引号`,
+		`def first():`,
+		`    x = 1  # """ 行尾注释里也有`,
+		`    s = '"""'`,
+		`    pass`,
+		``,
+		`def second():`,
+		`    """`,
+		`    def fake_in_doc():`,
+		`        pass`,
+		`    """`,
+		`    pass`,
+		``,
+		`class After:`,
+		`    def method(self):`,
+		`        pass`,
+		``,
+	}, "\n")
+	check(t, "a.py", text, "first @1\nsecond @6\nAfter @13\n  method @14\n")
+}

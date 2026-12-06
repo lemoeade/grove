@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -164,17 +162,11 @@ func (sp SpaceMod) ChooseWsFileNewWindow() {
 
 // chooseWorkspace 弹打开面板，选好了换到那个工作区（newWin 时在新窗口里开）。
 func (sp SpaceMod) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
-	opts.Parent, opts.ButtonLabel, opts.DefaultPath = sp.a.W.Win, i18n.T("打开"), filepath.Dir(sp.a.Ws.WsPath)
+	opts.ButtonLabel, opts.DefaultPath = i18n.T("打开"), filepath.Dir(sp.a.Ws.WsPath)
 	if sp.a.Ws.WsPath == "" {
 		opts.DefaultPath, _ = os.UserHomeDir()
 	}
-	open := sp.a.W.Host.OpenDialog
-	core.Go(wsScope(sp.a), func(context.Context) ([]string, error) {
-		return open(opts)
-	}, func(paths []string, err error) {
-		if err != nil || len(paths) == 0 {
-			return
-		}
+	openDialog(sp.a, sp.a.W.Win, opts, func(paths []string) {
 		if newWin {
 			sp.openNewWindow(paths[0])
 		} else {
@@ -368,10 +360,11 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 	sp.leaveNext()
 }
 
-// stopWrites 停掉全部抓取 / 拉取，清空每个仓库的队列，取消正在跑的写命令和克隆。
+// stopWrites 停掉全部抓取 / 拉取，清空每个仓库的队列，取消正在跑的写命令、克隆和后台替换。
 func (sp SpaceMod) stopWrites() {
 	sp.ops().StopBatch()
 	sp.ops().cancelClones()
+	sp.search().CancelReplace()
 	for _, r := range sp.a.Ws.Repos {
 		for len(r.Ops.Queue) > 0 {
 			sp.ops().Dequeue(r, 0)
@@ -415,6 +408,7 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
 	sp.lsp().handOver(n.Ws)                                                           // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
 	sp.a.Ws = n.Ws                                                                    // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
+	sp.a.W.after = nil                                                                // 旧工作区排下的 AfterFrame 回调不带到新工作区
 	sp.win().dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
 	sp.a.W.focus = focusState{}                                                       // 焦点请求说的也是旧工作区里的东西
 	if sp.a.W.Win != nil {
@@ -497,6 +491,7 @@ func (sp SpaceMod) repos() spaceReposDeps { return sp.a.Repos() }
 
 // spaceSearchDeps 是工作区模块用的搜索模块方法。
 type spaceSearchDeps interface {
+	CancelReplace()
 	SearchNow()
 	searchFinished() (res search.Result, done bool)
 	setQueryText(q string)

@@ -207,8 +207,8 @@ func TestHistoryAllRepos(t *testing.T) {
 	}
 	b2 := rb.Git("rev-parse", "--short", "HEAD")
 	mustRightClickRow(t, tt, "beta beta 2", "从这里新建分支…")
-	if a.Ws.Current() != beta || a.BranchDlg() == nil {
-		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", uitest.RepoName(a.Ws.Current()), a.BranchDlg() != nil)
+	if a.Ws.Current() != beta || a.Ops().RefDlg() == nil {
+		t.Fatalf("右键 beta 的提交后当前 %s，对话框 %v", uitest.RepoName(a.Ws.Current()), a.Ops().RefDlg() != nil)
 	}
 	mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", "beta", i18n.Tf("提交 %s", b2)))
 	tt.Type("topic/b")
@@ -253,7 +253,8 @@ func TestHistoryAllRepos(t *testing.T) {
 // Git 栏段头的分支名点开那个仓库的分支菜单：不折叠段落、不切当前仓库（别的仓库就地切）；
 // 仓库右键菜单（文件树和 Git 栏共用）有"分支"子菜单，顶层不超过 14 项。
 func TestGitBarBranchEntry(t *testing.T) {
-	_, _, _, ws := testutil.ThreeRepos(t)
+	_, betaRepo, _, ws := testutil.ThreeRepos(t)
+	betaRepo.Git("branch", "beta-only")
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false)
 	a.Exec("view.git")
@@ -276,8 +277,8 @@ func TestGitBarBranchEntry(t *testing.T) {
 	if a.Git().GitOpen(beta) != open || a.Ws.Current() != alpha {
 		t.Errorf("点分支名不该折叠段落、不该切当前仓库：展开 %v→%v，当前 %s", open, a.Git().GitOpen(beta), uitest.RepoName(a.Ws.Current()))
 	}
-	if o, ok := wsOf(a.W, a.Ws).menu.Owner.(menuOwner); !ok || o.Key != uitest.RepoRoot(beta) {
-		t.Errorf("菜单该对着 beta：%+v", wsOf(a.W, a.Ws).menu.Owner)
+	if !slices.Contains(m, "beta-only") {
+		t.Errorf("菜单该对着 beta（含 beta-only 分支）：%q", m)
 	}
 	closeMenu(t, tt)
 

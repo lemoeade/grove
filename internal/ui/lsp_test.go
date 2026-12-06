@@ -116,8 +116,8 @@ func TestLSPStatusItem(t *testing.T) {
 			t.Fatalf("状态栏没有语言服务器那一项：%q", tt.Texts())
 		}
 		mustClick(t, tt, l)
-		if !wsOf(a.W, a.Ws).menu.IsOpen() {
-			t.Fatal("语言服务器那一项该开 Grove 菜单")
+		if tt.Menu() == nil {
+			t.Fatal("语言服务器那一项该开弹出菜单")
 		}
 		want := []string{i18n.Tf("重启 %s", langserver.Gopls), i18n.Tf("停止 %s", langserver.Gopls), i18n.T("显示语言服务器日志"), i18n.T("语言服务器设置…")}
 		got := shownMenu(t, tt)

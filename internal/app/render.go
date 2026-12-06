@@ -1,6 +1,10 @@
 package app
 
-import "github.com/lemoeade/grove/internal/render"
+import (
+	"time"
+
+	"github.com/lemoeade/grove/internal/render"
+)
 
 // Renderer 是这个窗口画 Markdown 预览里 Mermaid 图和公式的渲染器（internal/render）：第一次要时建，
 // WebView 等真有东西要画才建，60 秒没活自己销毁。设置里关了时关掉、返回 nil；没有窗口、测试里也没给 RenderOpen 时也是 nil，
@@ -25,4 +29,11 @@ func (md MDMod) Renderer() *render.Renderer {
 		md.a.W.Rend = render.New(open, func() { up(func() {}) })
 	}
 	return md.a.W.Rend
+}
+
+// TrimIdleRender 若窗口已创建渲染器，则缩减其超过 maxAge 未使用的缓存；不会为此懒创建渲染器。
+func (md MDMod) TrimIdleRender(maxAge time.Duration) {
+	if r := md.a.W.Rend; r != nil {
+		r.TrimIdle(maxAge)
+	}
 }

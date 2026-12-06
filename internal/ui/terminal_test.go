@@ -57,6 +57,8 @@ func TestTerminalChineseAndVim(t *testing.T) {
 func TestTerminalLinks(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
+	var opened []string
+	uitest.OnOpenURL(a, func(u string) error { opened = append(opened, u); return nil })
 	r := uitest.Repos(a)[0]
 	uitest.SetBottomBar(a, true)
 	uitest.SetBottomTab(a, app.BottomTerminal)
@@ -101,15 +103,18 @@ func TestTerminalLinks(t *testing.T) {
 	if pos, _ := d.Cursor(); pos.Line != 19 {
 		t.Fatalf("光标在第 %d 行，应在第 20 行", pos.Line+1)
 	}
-	if len(tt.OpenedURLs()) != 0 {
-		t.Fatalf("路径不该交给系统：%q", tt.OpenedURLs())
+	if len(opened) != 0 || len(tt.OpenedURLs()) != 0 {
+		t.Fatalf("路径不该交给系统：host=%q services=%q", opened, tt.OpenedURLs())
 	}
 
-	// 网址从第 9 列开始
+	// 网址从第 9 列开始：经 TerminalLink 白名单走 Host.OpenURL，不落到 mygo 未过滤的 Services.OpenURL
 	tt.ClickAtWith(wui.Cmd, view.X+at.X+12.5*cell, y)
 	tt.Frame()
-	if u := tt.OpenedURLs(); len(u) != 1 || u[0] != "https://example.org" {
-		t.Fatalf("⌘点网址交给系统的是 %q", u)
+	if len(opened) != 1 || opened[0] != "https://example.org" {
+		t.Fatalf("⌘点网址交给系统的是 %q", opened)
+	}
+	if len(tt.OpenedURLs()) != 0 {
+		t.Fatalf("不应落到 mygo 未过滤的 Services.OpenURL：%q", tt.OpenedURLs())
 	}
 	if a.Ed().CurrentDoc() != d {
 		t.Fatal("⌘点网址不该换标签")

@@ -447,6 +447,7 @@ func TestSocketPerms(t *testing.T) {
 	if err := (&Server{Sock: sock}).Listen(); !errors.Is(err, ErrRunning) {
 		t.Errorf("第二个：%v", err)
 	}
+	t.Setenv("XDG_RUNTIME_DIR", "")
 	long := filepath.Join(t.TempDir(), strings.Repeat("x", 80))
 	if p := SockPath(long); len(p) >= 104 || !strings.HasPrefix(p, os.TempDir()) {
 		t.Errorf("太长的状态目录：%s", p)

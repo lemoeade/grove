@@ -1,10 +1,14 @@
 package gmd
 
 import (
+	"strings"
 	"time"
 
 	ui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
+	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -25,14 +29,17 @@ type CodeBlockView struct {
 
 // Code returns the block's code, its lines ending with newlines.
 func (b *CodeBlockView) Code() string {
-	return b.st.doc.Lines(b.Index)
+	return b.st.blockLines(b.Index)
 }
 
 // codeState is what a view keeps of a code block: the tokens of its lines
 // and the spans of its chunks of lines, to highlight only what changed.
 type codeState struct {
+	view     CodeBlockView // 复用的 CodeBlockView，避免每帧堆分配
 	lang     string
 	tok      text.Tokenizer
+	doc      *parser.Document
+	src      string // 上次高亮时的文档源码：未变且 chunks 完整时跳过逐行比较
 	lines    []string
 	ends     []uint64
 	toks     [][]text.Token
@@ -45,7 +52,6 @@ type codeState struct {
 // that a block growing as it streams lays out only its last chunk anew.
 type codeChunk struct {
 	spans []ui.Span
-	n     int // lines
 	ok    bool
 }
 
@@ -60,7 +66,7 @@ func (st *viewState) codeState(i int) *codeState {
 	lang := b.Language()
 	if cs == nil || cs.lang != lang {
 		cs = &codeState{lang: lang}
-		if l := text.LanguageNamed(lang); l != nil && lang != "" {
+		if l := highlight.LanguageNamed(lang); l != nil && lang != "" {
 			cs.tok = l.Tokenizer
 		}
 		st.codes[b.Start] = cs
@@ -72,7 +78,9 @@ func (st *viewState) codeState(i int) *codeState {
 // codeBlock builds code block i, through the hooks of the options.
 func (st *viewState) codeBlock(c *ui.Context, i int) ui.Element {
 	b := st.doc.Block(i)
-	cb := &CodeBlockView{Language: b.Language(), Info: b.Info(), Open: b.Open, Index: i, st: st}
+	cs := st.codeState(i)
+	cs.view = CodeBlockView{Language: b.Language(), Info: b.Info(), Open: b.Open, Index: i, st: st}
+	cb := &cs.view
 	if f := st.o.Code[cb.Language]; f != nil {
 		box := ui.Column(c)
 		return box.Children(func() { f(c, cb) })
@@ -183,6 +191,11 @@ func (b *CodeBlockView) Body(c *ui.Context) ui.Element {
 func (st *viewState) highlight(cs *codeState, i int) {
 	d := st.doc
 	n := d.LineCount(i)
+	want := max(1, (n+chunkLines-1)/chunkLines)
+	src := d.Source()
+	if cs.doc == d && cs.src == src && len(cs.chunks) == want {
+		return
+	}
 	// The first line that differs from those tokenized.
 	k0 := 0
 	for k0 < n && k0 < len(cs.lines) {
@@ -192,7 +205,8 @@ func (st *viewState) highlight(cs *codeState, i int) {
 		}
 		k0++
 	}
-	if k0 == n && len(cs.lines) == n && len(cs.chunks) == (n+chunkLines-1)/chunkLines {
+	if k0 == n && len(cs.lines) == n && len(cs.chunks) == want {
+		cs.doc, cs.src = d, src
 		return
 	}
 	cs.lines, cs.ends, cs.toks = cs.lines[:k0], cs.ends[:k0], cs.toks[:k0]
@@ -210,10 +224,7 @@ func (st *viewState) highlight(cs *codeState, i int) {
 		cs.ends = append(cs.ends, state)
 		cs.toks = append(cs.toks, toks)
 	}
-	chunks := (n + chunkLines - 1) / chunkLines
-	if n == 0 {
-		chunks = 1
-	}
+	chunks := want
 	for len(cs.chunks) < chunks {
 		cs.chunks = append(cs.chunks, codeChunk{})
 	}
@@ -256,7 +267,59 @@ func (st *viewState) highlight(cs *codeState, i int) {
 		if len(ch.spans) == 0 {
 			ch.spans = append(ch.spans, ui.Span{Text: " "})
 		}
-		ch.n = last - first
 		ch.ok = true
 	}
+	cs.doc, cs.src = d, src
+}
+
+// highlightCode 按语言 lang 把源码分词成带主题色的 ui.Span（供未设样式的 HTML <pre><code> 复用）。
+func highlightCode(code, lang string, th *markdown.Theme) []ui.Span {
+	if code == "" {
+		return []ui.Span{{Text: " "}}
+	}
+	var tok text.Tokenizer
+	if lang != "" {
+		if l := highlight.LanguageNamed(lang); l != nil {
+			tok = l.Tokenizer
+		}
+	}
+	ct := th.CodeColors
+	if tok == nil || ct == nil {
+		var col ui.Color
+		if ct != nil {
+			col = ct.Text
+		}
+		return []ui.Span{{Text: code, Color: col}}
+	}
+	lines := strings.Split(code, "\n")
+	spans := make([]ui.Span, 0, len(lines)*4)
+	state := uint64(0)
+	for i, line := range lines {
+		if i > 0 {
+			spans = append(spans, ui.Span{Text: "\n"})
+		}
+		toks, next := tok.Tokenize(line, state, nil)
+		state = next
+		start := 0
+		for _, t := range toks {
+			end := min(t.End, len(line))
+			if end > start {
+				sp := ui.Span{Text: line[start:end], Color: ct.TokenColor(t.Kind)}
+				if s := ct.Tokens[t.Kind]; s.Bold {
+					sp.Weight = 600
+				} else if s.Italic {
+					sp.Italic = true
+				}
+				spans = append(spans, sp)
+			}
+			start = max(start, end)
+		}
+		if start < len(line) {
+			spans = append(spans, ui.Span{Text: line[start:], Color: ct.Text})
+		}
+	}
+	if len(spans) == 0 {
+		spans = append(spans, ui.Span{Text: " "})
+	}
+	return spans
 }

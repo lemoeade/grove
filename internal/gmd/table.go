@@ -13,8 +13,40 @@ import (
 // fill, and whether it scrolled sideways the last frame.
 type tableState struct {
 	widths, mins []float32
+	sumMax       float32
+	sumMin       float32
+	doc          *parser.Document
+	src          string
+	thRev        uint64
+	base         spanStyle
+	cols         int
+	hasCodeLinks bool
+	codeLinkSet  bool
+	hasLinkVer   bool
+	linkVer      uint64
+	valid        bool
 	seen         bool
 	scroll       bool
+	drawCtx      *ui.Context
+	drawFn       func(p *ui.Painter, r ui.Rect)
+}
+
+func resizeFloat32(s []float32, n int, keep bool) []float32 {
+	if cap(s) < n {
+		next := make([]float32, n)
+		if keep {
+			copy(next, s)
+		}
+		return next
+	}
+	old := len(s)
+	s = s[:n]
+	if !keep {
+		clear(s)
+	} else if old < n {
+		clear(s[old:n])
+	}
+	return s
 }
 
 // table builds a table the way a browser's automatic table layout does (VS
@@ -40,44 +72,61 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 	ts.seen = true
 	cols := len(b.Align)
 	padX, padY := em(th, th.TableCellPadding[0]), em(th, th.TableCellPadding[1])
-	// The widths of the columns, from their cells' text.
-	widths, mins := make([]float32, cols), make([]float32, cols)
-	if b.Open {
-		copy(widths, ts.widths)
-		copy(mins, ts.mins)
-	}
-	for r := i + 1; r < d.Block(i).Next; r = d.Block(r).Next {
-		row := d.Block(r)
-		k := 0
-		for cell := r + 1; cell < d.Block(r).Next; cell = d.Block(cell).Next {
-			if k >= cols {
-				break
-			}
-			s := base
-			if row.Header {
-				s.weight = th.StrongWeight
-			}
-			p := st.para(cell, s)
-			if !p.measured {
-				p.width, p.minWidth, p.measured = 0, 0, true
-				for _, pc := range p.pieces {
-					pw, _ := c.MeasureText(0, pc.spans...)
-					p.width += pw
-					p.minWidth = max(p.minWidth, minContent(c, pc.spans))
+	src := d.Source()
+	ver, hasVer := st.curCodeLinkVer()
+	codeLinkSet := st.o.CodeLink != nil
+	hit := ts.valid && !b.Open && ts.doc == d && ts.src == src && ts.thRev == st.thRev && ts.base == base && ts.cols == cols &&
+		ts.codeLinkSet == codeLinkSet && (!ts.hasCodeLinks || !codeLinkSet || (hasVer && ts.hasLinkVer && ts.linkVer == ver))
+	var widths, mins []float32
+	var sumMax, sumMin float32
+	if hit {
+		widths, mins = ts.widths, ts.mins
+		sumMax, sumMin = ts.sumMax, ts.sumMin
+	} else {
+		// 复用底层切片，避免每帧分配两份列宽数组；闭合表格缓存计算结果，稳态帧直接跳过单元格扫描。
+		ts.widths = resizeFloat32(ts.widths, cols, b.Open)
+		ts.mins = resizeFloat32(ts.mins, cols, b.Open)
+		widths, mins = ts.widths, ts.mins
+		hasCodeLinks := false
+		for r := i + 1; r < d.Block(i).Next; r = d.Block(r).Next {
+			row := d.Block(r)
+			k := 0
+			for cell := r + 1; cell < d.Block(r).Next; cell = d.Block(cell).Next {
+				if k >= cols {
+					break
 				}
-				p.minWidth = min(p.minWidth, p.width)
+				s := base
+				if row.Header {
+					s.weight = th.StrongWeight
+				}
+				p := st.para(cell, s)
+				if len(p.refs) > 0 {
+					hasCodeLinks = true
+				}
+				if !p.measured {
+					p.width, p.minWidth, p.measured = 0, 0, true
+					for _, pc := range p.pieces {
+						pw, _ := c.MeasureText(0, pc.spans...)
+						p.width += pw
+						p.minWidth = max(p.minWidth, minContent(c, pc.spans))
+					}
+					p.minWidth = min(p.minWidth, p.width)
+				}
+				widths[k] = max(widths[k], p.width+2*padX+1)
+				mins[k] = max(mins[k], p.minWidth+2*padX+1)
+				k++
 			}
-			widths[k] = max(widths[k], p.width+2*padX+1)
-			mins[k] = max(mins[k], p.minWidth+2*padX+1)
-			k++
 		}
-	}
-	ts.widths = append(ts.widths[:0], widths...)
-	ts.mins = append(ts.mins[:0], mins...)
-	var sumMax, sumMin float32 = 2, 2 // 表格的边框
-	for k := range widths {
-		sumMax += widths[k]
-		sumMin += mins[k]
+		sumMax, sumMin = 2, 2 // 表格的边框
+		for k := range widths {
+			sumMax += widths[k]
+			sumMin += mins[k]
+		}
+		ts.sumMax, ts.sumMin = sumMax, sumMin
+		ts.doc, ts.src, ts.thRev, ts.base, ts.cols = d, src, st.thRev, base, cols
+		ts.hasCodeLinks, ts.codeLinkSet = hasCodeLinks, codeLinkSet
+		ts.hasLinkVer, ts.linkVer = hasVer, ver
+		ts.valid = !b.Open
 	}
 	// 放不下最窄的排法才横着滚。看上一帧这一栏多宽；这一帧排出来换了（窗口改了宽）就再要一帧
 	wrap := ui.Column(c).AlignSelf(ui.Stretch)
@@ -85,11 +134,15 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
 		ts.scroll = sumMin > w+0.5
 	}
 	scroll := ts.scroll
-	wrap.Draw(func(p *ui.Painter, r ui.Rect) {
-		if r.W > 0 && (sumMin > r.W+0.5) != scroll {
-			c.Invalidate()
+	ts.drawCtx = c
+	if ts.drawFn == nil {
+		ts.drawFn = func(p *ui.Painter, r ui.Rect) {
+			if r.W > 0 && (ts.sumMin > r.W+0.5) != ts.scroll {
+				ts.drawCtx.Invalidate()
+			}
 		}
-	})
+	}
+	wrap.Draw(ts.drawFn)
 	return wrap.Children(func() {
 		body := func() {
 			grid := ui.Column(c).Border(1, th.TableBorder).Radius(em(th, 0.3)).Clip().Shrink(0).Role(ui.RoleTable)

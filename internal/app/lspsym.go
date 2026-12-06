@@ -3,7 +3,6 @@ package app
 import (
 	"cmp"
 	"context"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -101,8 +100,8 @@ func (lm LSPMod) lspOutlineTick(d *docs.Doc) {
 	doc := lm.lspDoc(d, reg)
 	srv, ws, buf := reg.srv, wsScope(lm.a), d.Buf
 	timeout := lm.a.W.Proc.LSPTimeout
-	core.Go(ws, func(context.Context) (*outline.Tree, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(ws, func(parent context.Context) (*outline.Tree, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.DocumentSymbols(ctx, doc)
 		cancel()
 		var tree *outline.Tree
@@ -340,9 +339,13 @@ func (lm LSPMod) lspAskWsym(q string) {
 	if len(srvs) == 0 {
 		return
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	w.cancel = cancel
 	seq, ws := w.seq.Count(), wsScope(lm.a)
+	baseCtx := ws.Ctx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(baseCtx)
+	w.cancel = cancel
 	timeout := lm.a.W.Proc.LSPTimeout
 	core.Go(ws, func(context.Context) ([]lsp.WorkspaceSymbol, error) {
 		var all []lsp.WorkspaceSymbol
@@ -396,13 +399,6 @@ var LSPRefTimeout = 5 * time.Second
 
 const lspMaxRefs = 1000 // 引用最多列这么多处
 
-// lspRef 是一处引用。
-type lspRef struct {
-	abs       string
-	line, col int
-	text      string
-}
-
 // lspReferences 问服务器 d 里 off 处的引用（FindReferences）：服务器没就绪、不支持返回 false（调用的走按名字搜）。
 // 回来时工作区换了、又查了一次就丢掉；标签、内容变了（位置对不上了）也丢掉，但说一声；只是光标挪了照样列（查的是
 // 按下时那个名字）。出错、空、超时走按名字搜。
@@ -424,16 +420,16 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 	buf, dgen := d.Buf, d.Gen.Count()
 	seq := lm.a.Ws.lsps.refSeq.Next()
 	timeout := LSPRefTimeout
-	core.Go(ws, func(context.Context) ([]lspRef, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(ws, func(parent context.Context) ([]lspTarget, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.References(ctx, doc, off, true)
 		cancel()
-		var refs []lspRef
+		var refs []lspTarget
 		if err == nil {
-			refs = lspRefs(res, open)
+			refs = resolveLSPLocations(res.Locations, res.Encoding, open, lspMaxRefs)
 		}
 		return refs, err
-	}, func(refs []lspRef, err error) {
+	}, func(refs []lspTarget, err error) {
 		if !ws.Alive() || !lm.a.Ws.lsps.refSeq.Is(seq) {
 			return
 		}
@@ -451,66 +447,13 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 	return true
 }
 
-// lspRefs 把引用的位置读成行列和那一行（后台）：开着的文件用缓冲区的快照，没开的读磁盘（同一个文件只读一次，
-// 超过 lspMaxBytes 的不读）；按（文件, 行）去重，最多 lspMaxRefs 处。
-func lspRefs(res lsp.References, open map[string]lsp.Text) []lspRef {
-	texts := map[string]lsp.Text{}
-	seen := map[[2]any]bool{}
-	var out []lspRef
-	for _, loc := range res.Locations {
-		abs, ok := loc.URI.Path()
-		if !ok {
-			continue
-		}
-		abs = filepath.Clean(abs)
-		t, ok := texts[abs]
-		if !ok {
-			if ot, ok := open[abs]; ok {
-				t = ot
-			} else if fi, err := os.Stat(abs); err == nil && fi.Mode().IsRegular() && fi.Size() <= lspMaxBytes {
-				if b, err := os.ReadFile(abs); err == nil && utf8.Valid(b) {
-					t = lsp.TextOf(strings.ReplaceAll(string(b), "\r\n", "\n"))
-				}
-			}
-			texts[abs] = t
-		}
-		r := lspRef{abs: abs, line: loc.Range.Start.Line, col: loc.Range.Start.Character}
-		if t != nil {
-			o := lsp.ToOff(t, loc.Range.Start, res.Encoding)
-			r.line = t.LineOf(o)
-			r.col = o - t.LineStart(r.line)
-			r.text = clip(strings.TrimSpace(t.Slice(t.LineStart(r.line), t.LineEnd(r.line))), 160)
-		}
-		k := [2]any{abs, r.line}
-		if seen[k] {
-			continue
-		}
-		seen[k] = true
-		out = append(out, r)
-		if len(out) == lspMaxRefs {
-			break
-		}
-	}
-	return out
-}
-
 // lspShowRefs 在面板里列引用（"#名字"）：这个文件的、同一个仓库的、别的仓库的、仓库外的，再按位置。
 // 框下面的提示写几处、哪个服务器给的（"12 处引用 · gopls"）。
-func (lm LSPMod) lspShowRefs(d *docs.Doc, word string, refs []lspRef, server string) {
-	hits := make([]int, 0, len(word))
-	for i := range word {
-		hits = append(hits, i)
-	}
+func (lm LSPMod) lspShowRefs(d *docs.Doc, word string, refs []lspTarget, server string) {
+	hits := lspWordHits(word)
 	items := make([]PaletteItem, 0, len(refs))
 	for _, r := range refs {
-		it := PaletteItem{Kind: ItemSymbol, Text: word, Hits: hits, Detail: r.text, Sym: outline.Var,
-			jump: docs.Jump{Line: r.line, Col: r.col}, at: true, ref: true}
-		if rp, rel := lm.a.Ws.repoOfPath(r.abs); rp != nil {
-			it.repo, it.path, it.Loc = rp, rel, rp.Name+"/"+rel+":"+strconv.Itoa(r.line+1)
-		} else {
-			it.abs, it.Loc = r.abs, files.Tilde(r.abs)+":"+strconv.Itoa(r.line+1)
-		}
-		items = append(items, it)
+		items = append(items, lm.lspLocationItem(word, hits, r, true))
 	}
 	slices.SortStableFunc(items, func(x, y PaletteItem) int {
 		return cmp.Or(cmp.Compare(lspNear(x, d), lspNear(y, d)), refLocCmp(x, y), cmp.Compare(x.jump.Line, y.jump.Line))

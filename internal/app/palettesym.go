@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
@@ -39,17 +40,17 @@ func statOutline(abs string) (olKey, bool) {
 	return olKey{abs, fi.Size(), fi.ModTime().UnixNano()}, true
 }
 
-// parseOutline 读盘、解码、解析 abs 的大纲（按 rel 认语言）；读不了、太大、是二进制为 nil。在后台调。
+// parseOutline 读盘、解码、解析 abs 的大纲（按 rel 认语言）；读不了、不是普通文件、太大、是二进制为 nil。在后台调。
 func parseOutline(abs, rel string) *outline.Tree {
-	data, err := os.ReadFile(abs)
-	if err != nil || len(data) > outline.MaxBytes {
+	data, _, _, err := files.ReadRegularInto(abs, nil, outline.MaxBytes)
+	if err != nil {
 		return nil
 	}
-	text, enc, _ := textenc.Decode(data)
-	if enc == textenc.Binary {
+	dec := textenc.DecodeWith(data, "", true, false)
+	if dec.Enc == textenc.Binary {
 		return nil
 	}
-	return outline.Build(outline.Parse(rel, text))
+	return outline.Build(outline.Parse(rel, dec.Text))
 }
 
 // olCache 是没开着的文件的大纲（"名字@符号"读的），最近用过的在 keys 末尾；pending 是正在后台读的。
@@ -126,7 +127,7 @@ func (pa PaletteMod) fileSymbolItems(text, name, sym string) ([]PaletteItem, str
 	case len(tree.Flat) == 0:
 		return head, i18n.Tf("%s 里没有符号", title)
 	}
-	syms := symbolsOf(tree.Flat, sym)
+	syms := symbolsOf(tree.Flat, sym, maxPaletteItems)
 	if len(syms) == 0 {
 		items, _ := whole()
 		return items, i18n.Tf("%s 里没有匹配 %s 的符号", title, sym)
@@ -134,36 +135,48 @@ func (pa PaletteMod) fileSymbolItems(text, name, sym string) ([]PaletteItem, str
 	for i := range syms {
 		syms[i].repo, syms[i].path, syms[i].Under = top.repo, top.path, true
 	}
-	if len(syms) > maxPaletteItems {
-		syms = syms[:maxPaletteItems]
-	}
 	return append(head, syms...), ""
 }
 
 // symbolsOf 是大纲 flat 里模糊匹配 q 的符号（匹配"父 › 子"，名字里命中的靠前），q 为空时按文件里的顺序；
-// "@"（当前文件）和"名字@符号"共用。
-func symbolsOf(flat []outline.Flat, q string) []PaletteItem {
+// limit > 0 时最多返回前 limit 项（先零分配 Score 排序再对留下的算高亮下标与文案）。"@"（当前文件）和"名字@符号"共用。
+func symbolsOf(flat []outline.Flat, q string, limit int) []PaletteItem {
 	pat := fuzzy.New(q)
+	if pat.Empty() {
+		n := len(flat)
+		if limit > 0 && n > limit {
+			n = limit
+		}
+		items := make([]PaletteItem, n)
+		for i := range n {
+			f := flat[i]
+			items[i] = PaletteItem{Kind: ItemSymbol, Text: f.Path, Name: len(f.Path) - len(f.Name),
+				Detail: i18n.Tf("第 %d 行", f.Line+1), Sym: f.Kind, jump: docs.Jump{Line: f.Line}, at: true}
+		}
+		return items
+	}
 	type hit struct {
-		item  PaletteItem
+		idx   int
+		name  int
 		score int
 	}
 	var hs []hit
-	for _, f := range flat {
+	for i, f := range flat {
 		name := len(f.Path) - len(f.Name)
-		sc, hits, ok := pat.Match(f.Path, name)
-		if !ok {
-			continue
+		if sc, ok := pat.Score(f.Path, name); ok {
+			hs = append(hs, hit{idx: i, name: name, score: sc})
 		}
-		hs = append(hs, hit{PaletteItem{Kind: ItemSymbol, Text: f.Path, Name: name, Hits: hits, Detail: i18n.Tf("第 %d 行", f.Line+1), Sym: f.Kind,
-			jump: docs.Jump{Line: f.Line}, at: true}, sc})
 	}
-	if !pat.Empty() {
-		slices.SortStableFunc(hs, func(x, y hit) int { return y.score - x.score })
+	slices.SortStableFunc(hs, func(x, y hit) int { return y.score - x.score })
+	if limit > 0 && len(hs) > limit {
+		hs = hs[:limit]
 	}
 	items := make([]PaletteItem, len(hs))
 	for i, h := range hs {
-		items[i] = h.item
+		f := flat[h.idx]
+		_, hits, _ := pat.Match(f.Path, h.name)
+		items[i] = PaletteItem{Kind: ItemSymbol, Text: f.Path, Name: h.name, Hits: hits,
+			Detail: i18n.Tf("第 %d 行", f.Line+1), Sym: f.Kind, jump: docs.Jump{Line: f.Line}, at: true}
 	}
 	return items
 }

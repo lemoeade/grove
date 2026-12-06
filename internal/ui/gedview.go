@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"time"
+	"unsafe"
+
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -9,33 +12,48 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
-	"github.com/lemoeade/grove/internal/uikit"
 )
 
 type gedKey struct{ d *docs.Doc }
 
-// gedDiffView 把 ged 的 Diff 当 docs.DiffView 交给 Diff 模型（当前那处、跳到哪、查找条都照 ged 的）。
-type gedDiffView struct{ *ged.Diff }
+// gedDiffView 把 ged 的 Diff 当 docs.DiffView 交给 Diff 模型（当前那处、跳到哪、查找条都照 ged 的）；
+// 挂在 tabView 上复用，并按 ged.Diff.Hunks 底层切片头缓存转换结果，避免活跃 Diff 标签每帧多次全量拷贝。
+type gedDiffView struct {
+	*ged.Diff
+	hunksPtr *ged.Hunk
+	hunksLen int
+	hunks    []text.DiffHunk
+}
 
-func (v gedDiffView) Hunks() []text.DiffHunk {
+func (v *gedDiffView) Hunks() []text.DiffHunk {
 	hs := v.Diff.Hunks()
+	ptr := unsafe.SliceData(hs)
+	if ptr == v.hunksPtr && len(hs) == v.hunksLen && (len(hs) == 0 || v.hunks != nil) {
+		return v.hunks
+	}
+	v.hunksPtr, v.hunksLen = ptr, len(hs)
+	if len(hs) == 0 {
+		v.hunks = nil
+		return nil
+	}
 	out := make([]text.DiffHunk, len(hs))
 	for i, h := range hs {
 		out[i] = text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd}
 	}
+	v.hunks = out
 	return out
 }
 
-func (v gedDiffView) FindShown() bool { return gedFindShown(v.Diff) }
+func (v *gedDiffView) FindShown() bool { return gedFindShown(v.Diff) }
 
 // 当前那处、跳到哪处在 ged 的 HunkNav 上。
-func (v gedDiffView) Current() (cur int, inside bool) { return v.HunkNav().Current() }
-func (v gedDiffView) GoToHunk(i int)                  { v.HunkNav().GoTo(i) }
+func (v *gedDiffView) Current() (cur int, inside bool) { return v.HunkNav().Current() }
+func (v *gedDiffView) GoToHunk(i int)                  { v.HunkNav().GoTo(i) }
 
 // 查找条在 ged 的 Search 上。
-func (v gedDiffView) OpenFind()             { v.Search().Open() }
-func (v gedDiffView) OpenReplace()          { v.Search().OpenReplace() }
-func (v gedDiffView) FindStep(dir int) bool { return v.Search().Step(dir) }
+func (v *gedDiffView) OpenFind()             { v.Search().Open() }
+func (v *gedDiffView) OpenReplace()          { v.Search().OpenReplace() }
+func (v *gedDiffView) FindStep(dir int) bool { return v.Search().Step(dir) }
 
 // gedEdView 把 ged 的单栏编辑器当 docs.EditorView 交给标签。
 type gedEdView struct{ *ged.Diff }
@@ -62,6 +80,7 @@ func gedFindShown(g *ged.Diff) bool { return g.Find.Open && g.Find.Text != "" }
 func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, c *wui.Context, d *docs.Doc) wui.Element {
 	st := d.DiffModel
 	v := viewOf(d)
+	v.touch(winOf(win).frameSeq)
 	if v.diff == nil {
 		v.diff = ged.NewDiff()
 	}
@@ -70,11 +89,12 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 		lang = st.Old.Language()
 	}
 	g := v.diff
+	v.diffView.Diff = g
 	g.SetBuffers(st.Old, st.New, lang)
 	g.Collapse().SetFull(win.Lay.FullDiff)
 	g.SetIgnoreTrim(win.Lay.DiffTrim)
-	g.SetUnified(st.Unified)                    // diffLook 定的：设置里的统一，或者一边是空的（新文件、删掉的文件）
-	st.Attach(gedDiffView{g}, win.Lay.DiffTrim) // 画过以后改动、当前那处、跳到哪处都问 ged（按它的对齐）
+	g.SetUnified(st.Unified)                 // diffLook 定的：设置里的统一，或者一边是空的（新文件、删掉的文件）
+	st.Attach(&v.diffView, win.Lay.DiffTrim) // 画过以后改动、当前那处、跳到哪处都问 ged（按它的对齐）
 	switch f := v.gedFocus; {
 	case f > 0:
 		g.HunkNav().GoTo(g.HunkNav().AtLine(1, f-1))
@@ -121,36 +141,34 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 	s.Guides = true // 和编辑器一样画缩进参考线
 
 	if !win.Shared.Settings.NoStickyScroll { // 粘性滚动：两边各按各的大纲吸（和编辑器的一样，outline.Tree.Sticky 定吸哪几个）
-		s.Sticky = func(side int, rowLine func(k int) int, n int) []int {
-			tree, wait := d.DiffStickyOutline(side, c.Now()) // 就地编辑大文件时停手了再重新解析（和编辑器的一样）
-			if wait > 0 {
-				c.After(wait)
-			}
-			if tree == nil {
-				return nil
-			}
-			idx := tree.Sticky(rowLine, n, nil)
-			out := make([]int, len(idx))
-			for i, k := range idx {
-				out[i] = tree.Flat[k].Line
-			}
-			return out
-		}
-		s.StickyShadow = pick(c.Theme(), wui.RGBA(0, 0, 0, 0.12), wui.RGBA(0, 0, 0, 0.5)) // VS Code 的 scrollbar.shadow 那样
+		wireGedSticky(&s, c, d.DiffStickyOutline)
 	}
 	s.Wrap = actMD.WrapOf(d) // ⌥Z：按设置，只切这一个标签
 	s.FindBar = func(c *wui.Context, bar wui.Element) { gedFindBar(c, bar, g, i18n.T("在 Diff 里查找")) }
 	s.Keys = func(ev wui.InputEvent) bool { return gedKeys(actOps.GoToHunk, d, ev) }
-	owner := menuOwner{"ged", d.Where()}
-	s.Menu = menuPointer(wsOf(win, wsp), c, g.Bounds(), owner, func(m menu) { gedMenu(win, actEd, actGit, actMD, actOps, m, d) })
 	el := ged.View(c, gedKey{d}, g, s)
-	if el.FocusWithin() { // ⇧F10 / 菜单键：在光标（或当前那处改动）那一行下面开
-		sp, x, y := g.ContextMenu().KeySpot()
-		b := g.Bounds()
-		wsOf(win, wsp).menuKeyAt = &uikit.MenuKeyTarget{Owner: owner, X: b.X + x, Y: b.Y + y,
-			Build: func(m uikit.MenuSink) { g.ContextMenu().SetSpot(sp); gedMenu(win, actEd, actGit, actMD, actOps, m, d) }}
-	}
+	ctxMenu(el, func(m menu) { gedMenu(win, actEd, actGit, actMD, actOps, m, d) })
 	return el
+}
+
+// wireGedSticky 给 ged 编辑器 / Diff 挂上粘性滚动和底部阴影，outlineOf 按侧返回大纲树与节流等待时长。
+func wireGedSticky(s *ged.Style, c *wui.Context, outlineOf func(side int, now time.Time) (*outline.Tree, time.Duration)) {
+	s.Sticky = func(side int, rowLine func(k int) int, n int) []int {
+		tree, wait := outlineOf(side, c.Now())
+		if wait > 0 {
+			c.After(wait)
+		}
+		if tree == nil {
+			return nil
+		}
+		idx := tree.Sticky(rowLine, n, nil)
+		out := make([]int, len(idx))
+		for i, k := range idx {
+			out[i] = tree.Flat[k].Line
+		}
+		return out
+	}
+	s.StickyShadow = pick(c.Theme(), wui.RGBA(0, 0, 0, 0.12), wui.RGBA(0, 0, 0, 0.5)) // VS Code 的 scrollbar.shadow 那样
 }
 
 // gedMenu 是 ged 的 Diff 的右键菜单，照 VS Code 的 Diff 编辑器：剪切 / 复制 / 粘贴；指针下那处改动的暂存 / 取消暂存 / 丢弃，
@@ -356,6 +374,65 @@ func gedStyleBase(t *wui.Theme, ct *ged.Theme, font wui.Font) ged.Style {
 	}
 }
 
+// findBarSpec 是查找条一行共用的参数（gedFindBar 与 termFind 共用）。
+type findBarSpec struct {
+	text            *string
+	label           string
+	focus, reverse  bool // reverse 为真时 ↩ / 上箭头找下一处、⇧↩ / 下箭头找上一处（终端往旧输出查）
+	onSync          func(changed bool)
+	prev, next, end func()
+	status          func() (cur, total int, more, searching bool)
+	upTip, downTip  string
+}
+
+// findBarRow 在 row 里画查找条共用的控件：放大镜、输入框、计数、上下按钮和关闭按钮。
+func findBarRow(c *wui.Context, row wui.Element, o findBarSpec) {
+	t := c.Theme()
+	row.Gap(4).AlignItems(wui.Center).Children(func() {
+		wui.Icon(c, iconSearch).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
+		in := wui.TextInputBase(c.Key("q"), o.text).Label(o.label).Placeholder(i18n.T("查找")).FontSize(bodyFont).Width(170).
+			OnTextKey(func(k wui.TextKey) bool {
+				switch {
+				case k.Key == wui.KeyEscape && k.Mods == 0:
+					o.end()
+				case k.Key == wui.KeyEnter && k.Mods == wui.Shift, !o.reverse && k.Key == wui.KeyG && k.Mods == wui.Shift|wui.Super:
+					o.prev()
+				case !o.reverse && k.Key == wui.KeyG && k.Mods == wui.Super:
+					o.next()
+				default:
+					return false
+				}
+				return true
+			})
+		if o.focus {
+			in.Focus().SetTextSelection(0, len([]rune(*o.text)))
+		}
+		o.onSync(in.Changed())
+		if in.Submitted() {
+			o.next()
+		}
+		cur, total, more, searching := o.status()
+		count, col := "", t.TextMuted
+		switch {
+		case *o.text == "":
+		case total == 0 && !searching:
+			count, col = i18n.T("没有结果"), t.Danger
+		case total > 0 && more:
+			count = i18n.Tf("%d / %d+", cur, total)
+		case total > 0:
+			count = i18n.Tf("%d / %d", cur, total)
+		}
+		wui.Text(c, count).FontSize(11).TextColor(col).SingleLine().MinWidth(52).TextAlign(wui.End).Margin(0, 4, 0, 0)
+		onUp, onDown := o.prev, o.next
+		if o.reverse {
+			onUp, onDown = o.next, o.prev
+		}
+		iconButton(c, iconChevronUp, o.upTip, onUp)
+		iconButton(c, iconChevron, o.downTip, onDown)
+		iconButton(c, iconClose, i18n.T("关闭查找"), o.end)
+	})
+}
+
 // gedFindBar 是 ged 的 Diff、文件编辑器右上角的查找条（label 是输入框的无障碍名字）（样子同终端的查找条）：敲字就找（不分大小写），↩ / ⌘G 下一处，
 // ⇧↩ 上一处，Esc 关掉、键盘回到 Diff。
 func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff, label string) {
@@ -375,45 +452,14 @@ func gedFindBar(c *wui.Context, bar wui.Element, g *ged.Diff, label string) {
 			iconButton(c, ic, app.Tip(tip, "edit.replace"), func() { f.Replace = !f.Replace; f.FocusWith = f.Replace })
 		}
 		wui.Column(c).Gap(2).Children(func() {
-			wui.Row(c).Height(28).Gap(4).AlignItems(wui.Center).Padding(0, 0, 0, 6).Children(func() {
-				wui.Icon(c, iconSearch).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
-				in := wui.TextInputBase(c.Key("q"), &f.Text).Label(label).Placeholder(i18n.T("查找")).FontSize(bodyFont).Width(170).
-					OnTextKey(func(k wui.TextKey) bool {
-						switch {
-						case k.Key == wui.KeyEscape && k.Mods == 0:
-							g.Search().Close()
-						case k.Key == wui.KeyEnter && k.Mods == wui.Shift, k.Key == wui.KeyG && k.Mods == wui.Shift|wui.Super:
-							g.Search().Step(-1)
-						case k.Key == wui.KeyG && k.Mods == wui.Super:
-							g.Search().Step(1)
-						default:
-							return false
-						}
-						return true
-					})
-				if f.Focus {
-					f.Focus = false
-					in.Focus().SetTextSelection(0, len([]rune(f.Text)))
-				}
-				g.Search().Set(f.Text)
-				if in.Submitted() {
-					g.Search().Step(1)
-				}
-				cur, total, more := g.Search().Status()
-				count, col := "", t.TextMuted
-				switch {
-				case f.Text == "":
-				case total == 0:
-					count, col = i18n.T("没有结果"), t.Danger
-				case more:
-					count = i18n.Tf("%d / %d+", cur, total)
-				default:
-					count = i18n.Tf("%d / %d", cur, total)
-				}
-				wui.Text(c, count).FontSize(11).TextColor(col).SingleLine().MinWidth(52).TextAlign(wui.End).Margin(0, 4, 0, 0)
-				iconButton(c, iconChevronUp, i18n.T("查找上一个（⇧↩）"), func() { g.Search().Step(-1) })
-				iconButton(c, iconChevron, app.Tip(i18n.T("查找下一个"), "edit.findNext"), func() { g.Search().Step(1) })
-				iconButton(c, iconClose, i18n.T("关闭查找"), g.Search().Close)
+			focus := f.Focus
+			f.Focus = false
+			findBarRow(c, wui.Row(c).Height(28).Padding(0, 0, 0, 6), findBarSpec{
+				text: &f.Text, label: label, focus: focus,
+				onSync: func(bool) { g.Search().Set(f.Text) },
+				prev:   func() { g.Search().Step(-1) }, next: func() { g.Search().Step(1) }, end: g.Search().Close,
+				status: func() (int, int, bool, bool) { cur, n, more := g.Search().Status(); return cur, n, more, false },
+				upTip:  i18n.T("查找上一个（⇧↩）"), downTip: app.Tip(i18n.T("查找下一个"), "edit.findNext"),
 			})
 			if !f.Replace {
 				return

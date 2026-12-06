@@ -17,15 +17,55 @@ import (
 
 // Op（repo.Op）是排队的一条会改仓库的 git 命令，队列本身是 repo.OpQueue；这里是怎么跑：凭据提示、输出栏、提示。
 
+// opCmdLine 是输出栏里记的那行命令：遮掉地址里的凭据，并省掉防参数注入用的 --end-of-options 以保持显示简洁。
+func opCmdLine(args []string) string {
+	shown := make([]string, 0, len(args))
+	for _, a := range args {
+		if a == "--end-of-options" || a == "--whitespace=nowarn" {
+			continue
+		}
+		shown = append(shown, a)
+	}
+	return gitCmdLine(shown)
+}
+
+// opNeedsAskpass 报告这条 git 命令是否可能访问远端需要凭据提示：
+// 只对网络子命令（fetch / pull / push / clone / ls-remote / submodule）注入 GIT_ASKPASS / SSH_ASKPASS，
+// 本地命令（commit / merge / switch / apply / add 等）绝不注入，防止本地 hook 弹出凭据框或窃取缓存凭据。
+func opNeedsAskpass(args []string) bool {
+	hasAskAlias := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "-c" || a == "-C" || a == "--git-dir" || a == "--work-tree" || a == "--namespace" || a == "--super-prefix":
+			if a == "-c" && i+1 < len(args) && strings.HasPrefix(args[i+1], "alias.ask=") {
+				hasAskAlias = true
+			}
+			i++
+		case strings.HasPrefix(a, "-"):
+			continue
+		default:
+			switch a {
+			case "fetch", "pull", "push", "clone", "ls-remote", "submodule":
+				return true
+			case "ask":
+				return hasAskAlias
+			}
+			return false
+		}
+	}
+	return false
+}
+
 // runOp 是 RunOp 们的底：排进仓库的队列，前面没有在跑的就马上跑。
 // input 不空时从标准输入喂给命令（git apply 的补丁），note 跟在输出栏那条命令后面。
 func (om OpsMod) runOp(r *Repo, label, input, note string, then func(out string), args ...string) {
-	om.enqueue(r, &Op{Label: label, Cmd: gitCmdLine(args) + note, Args: args, Input: input, Then: then})
+	om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args) + note, Args: args, Input: input, Then: then})
 }
 
 // runChecked 同 RunOpThen，跑之前先在后台跑 check（见 Op.Check）：它报错就不跑，按这条失败了提示。
 func (om OpsMod) runChecked(r *Repo, label string, check func(ctx context.Context, root string) error, then func(out string), args ...string) {
-	om.enqueue(r, &Op{Label: label, Cmd: gitCmdLine(args), Args: args, Then: then, Check: check})
+	om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args), Args: args, Then: then, Check: check})
 }
 
 func (om OpsMod) enqueue(r *Repo, o *Op) {
@@ -46,8 +86,14 @@ func (om OpsMod) nextOp(r *Repo) {
 		return
 	}
 	up := om.a.W.Update
-	ask := om.askRegister(r, r.Name, up) // 跑起来时登记的凭据提示（askpass.go）
-	env := append(askEnv(ask), o.Env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
+	var ask *askOwner
+	var keep *git.Keep
+	env := o.Env
+	if opNeedsAskpass(o.Args) {
+		ask = om.askRegister(r, r.Name, up) // 跑起来时登记的凭据提示（askpass.go）
+		keep = ask.keep
+		env = append(askEnv(ask), o.Env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
+	}
 	type opRun struct {
 		out   string
 		locks []string
@@ -60,10 +106,10 @@ func (om OpsMod) nextOp(r *Repo) {
 				return opRun{}, err
 			}
 		}
-		out, err := git.RunOpKeep(ctx, r.Root, o.Input, env, ask.keep, o.Args...)
+		out, err := git.RunOpKeep(ctx, r.Root, o.Input, env, keep, o.Args...)
 		o.Cancel()
 		var locks []string
-		if errors.Is(err, git.ErrCanceled) {
+		if errors.Is(err, git.ErrCanceled) && !r.Gone() {
 			locks = git.StaleLocks(r.Root)
 		}
 		return opRun{out, locks}, err
@@ -210,6 +256,7 @@ type Batch struct {
 	repos []*Repo
 	args  func(r *Repo) (args []string, skip string)
 	op    *Op
+	ws    core.Scope
 }
 
 // batchRunning 是有正在跑的全部抓取 / 全部拉取。
@@ -240,13 +287,16 @@ func (om OpsMod) runAll(label string, args func(r *Repo) ([]string, string)) {
 	if len(repos) == 0 {
 		return
 	}
-	b := &Batch{Label: label, Total: len(repos), repos: repos, args: args}
+	b := &Batch{Label: label, Total: len(repos), repos: repos, args: args, ws: wsScope(om.a)}
 	om.a.Ws.Net.Batch = b
 	om.batchNext(b)
 }
 
 // batchNext 排下一个仓库；都跑完了出汇总的 toast。
 func (om OpsMod) batchNext(b *Batch) {
+	if !b.ws.Alive() {
+		return
+	}
 	for b.Done < b.Total {
 		r := b.repos[b.Done]
 		var args []string
@@ -267,8 +317,12 @@ func (om OpsMod) batchNext(b *Batch) {
 			continue
 		}
 		b.Cur = r
-		o := &Op{Label: b.Label, Cmd: gitCmdLine(args), Args: args}
+		o := &Op{Label: b.Label, Cmd: opCmdLine(args), Args: args}
 		o.Done = func(out string, err error) {
+			if !b.ws.Alive() {
+				b.Cur, b.op = nil, nil
+				return
+			}
 			switch {
 			case errors.Is(err, git.ErrCanceled):
 				om.a.Log(r, o.Cmd, canceledText(out, o.Label, nil), true)
@@ -292,6 +346,9 @@ func (om OpsMod) batchNext(b *Batch) {
 }
 
 func (om OpsMod) batchEnd(b *Batch) {
+	if !b.ws.Alive() {
+		return
+	}
 	if om.a.Ws.Net.Batch == b {
 		om.a.Ws.Net.Batch = nil
 	}

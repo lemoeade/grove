@@ -68,12 +68,12 @@ func errHunkStale() error {
 
 // StageHunk 暂存未暂存 diff 里的一块（git apply --cached）。
 func (om OpsMod) StageHunk(d *docs.Doc, h text.DiffHunk) {
-	om.applyHunk(d, h, i18n.T("暂存这一块"), true, "apply", "--cached")
+	om.applyHunk(d, h, i18n.T("暂存这一块"), true, "apply", "--cached", "--whitespace=nowarn")
 }
 
 // UnstageHunk 取消暂存已暂存 diff 里的一块（git apply --cached -R）。
 func (om OpsMod) UnstageHunk(d *docs.Doc, h text.DiffHunk) {
-	om.applyHunk(d, h, i18n.T("取消暂存这一块"), false, "apply", "--cached", "-R")
+	om.applyHunk(d, h, i18n.T("取消暂存这一块"), false, "apply", "--cached", "-R", "--whitespace=nowarn")
 }
 
 // DiscardHunk 丢弃未暂存 diff 里的一块（git apply -R，改工作区里的文件）；先问。补丁在问之前就按问的那一块算好：
@@ -95,7 +95,7 @@ func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 	lines := strings.TrimSpace(i18n.Tn("第 %d 行起的 %d 行", h.NewStart+1, n))
 	om.a.AskDanger(i18n.Tf("丢弃 %s 里的这一块改动？", d.Change.Path),
 		i18n.Tf("工作区里%s会恢复成暂存区的样子，不能撤销。", lines), i18n.T("丢弃"), func() {
-			om.runOp(r, label, patch, note, nil, "apply", "-R", "-")
+			om.runOp(r, label, patch, note, nil, "apply", "-R", "--whitespace=nowarn", "-")
 		})
 }
 

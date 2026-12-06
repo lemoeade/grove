@@ -260,11 +260,11 @@ accessor in the module's first file.
 on `Workspace` or `Repo`, and give other files methods rather than fields (`modules/cross-refs` = 0). Writes that must
 reach state.json call `a.MarkDirty()`, which queues a single `Flush`.
 
-**A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(a)` / `wsOf(a)`) and
-either callbacks or one small interface per module it calls, declared above the function (`xxxEdActs`, satisfied by
-`a.Ed()`; `xxxAppActs` for what's left on `App`, satisfied by `a`), each at most 8 methods. A view whose call tree uses
-more of one module takes that module's facade value (`actTree app.TreeMod`), plus `win *app.Window` / `wsp *app.Workspace`
-for window and workspace state. Only the ten composition functions (`View`, `root`, `center`, `sidebar`, `rightBar`,
+**A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(a)` / `wsOf(a)`),
+concrete module facade values (`actEd app.EdMod`, `actTree app.TreeMod`, `actWin app.WinMod`, …), and either callbacks or
+one small interface (`xxxAppActs`, or a shared interface in `internal/ui/acts.go`) for what's left on `*app.App`, each at
+most 8 methods. Wider views also take `win *app.Window` / `wsp *app.Workspace` for window and workspace state. Only the ten
+composition functions (`View`, `root`, `center`, `sidebar`, `rightBar`,
 `bottomBar`, `titleBar`, `statusBar`, `dialogs`, `SettingsView`) take `*app.App` (`ui/app-param-funcs` = 10,
 `ui/narrowable-app-funcs` = 0). View-only state (scroll, hover, widget state) goes into
 `winState` / `wsView` in `ui/winstate.go`, not into `app`. See [docs/architecture/ui.md](docs/architecture/ui.md). A new

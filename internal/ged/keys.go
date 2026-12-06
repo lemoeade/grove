@@ -126,6 +126,9 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 // runEdit 做一个编辑器命令；ged 不做的返回 false。
 func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 	lines := d.lines[1]
+	if len(lines) == 0 {
+		return false
+	}
 	page := max(1, int((g.h-2*g.lh)/max(g.lh, 1)))
 	last := pos{len(lines) - 1, len(lines[len(lines)-1])}
 	a, b := d.sel.span()
@@ -290,7 +293,11 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 		}
 		if s.Copy != nil && c != e {
 			d.sel = selection{side: 1, a: c, b: e}
-			s.Copy(d.Selected())
+			if d.inMulti {
+				d.cutParts = append(d.cutParts, d.Selected())
+			} else {
+				s.Copy(d.Selected())
+			}
 		}
 		d.replace(s, c, e, "", editOther)
 	case editor.DeleteLine:
@@ -317,7 +324,7 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 			d.indentLines(s, 1)
 			break
 		}
-		d.typeText(s, d.indentAt(s, a), editTyping)
+		d.typeText(s, d.indentAt(s, a, d.guide.indentUnit(s)), editTyping)
 	case editor.Indent:
 		d.indentLines(s, 1)
 	case editor.Outdent, editor.Backtab:
@@ -367,18 +374,15 @@ func (d *diffLayer) paragraph(c pos, dir int) pos {
 }
 
 // lineSpan 是选中的字占的几行（从 l0 到 l1，两头都算）：选到下一行行头的，那一行不算。
-func (d *editLayer) lineSpan() (l0, l1 int) {
-	a, b := d.sel.span()
-	l1 = b.line
-	if b.line > a.line && b.off == 0 {
-		l1--
-	}
-	return a.line, l1
-}
+func (d *editLayer) lineSpan() (l0, l1 int) { return spanLines(d.sel) }
 
 // rewriteLines 把新的一边第 l0 到 l1 行换成 out（一步撤销）；选中的字两头按那一行在 at[k] 处多出 / 少了的字挪
 // （at 为 nil 时光标放在 out 最后一行的行尾）。
 func (d *Diff) rewriteLines(s *Style, l0, l1 int, out []string, at []int) {
+	if d.batchOn {
+		d.batchAbort = true
+		return
+	}
 	old := slices.Clone(d.lines[1][l0 : l1+1])
 	sel := d.sel
 	d.replace(s, pos{l0, 0}, pos{l1, len(d.lines[1][l1])}, strings.Join(out, "\n"), editOther)
@@ -442,16 +446,12 @@ func (d *diffLayer) indentUnit(s *Style) string {
 	return "    "
 }
 
-// indentAt 是在 p 按 Tab 打进去的：用 Tab 缩进时是一个 Tab，用空格时补到下一格。
-func (d *diffLayer) indentAt(s *Style, p pos) string {
-	u := d.indentUnit(s)
+// indentAt 是在 p 按 Tab 打进去的：用 Tab 缩进时是一个 Tab，用空格时补到下一格。u 是缓存好的一级缩进。
+func (d *diffLayer) indentAt(s *Style, p pos, u string) string {
 	if u == "\t" {
 		return u
 	}
-	tab := max(s.Tab, 1)
-	if s.Tab <= 0 {
-		tab = 4
-	}
+	tab := s.tabSize()
 	col := 0
 	for _, r := range d.lines[1][p.line][:p.off] {
 		if r == '\t' {
@@ -466,7 +466,11 @@ func (d *diffLayer) indentAt(s *Style, p pos) string {
 // indentLines 给选中的几行（没选是光标那一行）加（dir 1）/ 减（-1）一级缩进；空行不加。
 func (d *Diff) indentLines(s *Style, dir int) {
 	l0, l1 := d.lineSpan()
-	u := d.indentUnit(s)
+	u := d.guide.indentUnit(s)
+	step := len(u)
+	if u == "\t" {
+		step = s.tabSize()
+	}
 	lines := d.lines[1]
 	out := make([]string, 0, l1-l0+1)
 	at := make([]int, 0, l1-l0+1)
@@ -479,7 +483,7 @@ func (d *Diff) indentLines(s *Style, dir int) {
 			t = t[1:]
 		case dir < 0:
 			n := len(t) - len(strings.TrimLeft(t, " "))
-			t = t[min(n, max(len(u), 1)):]
+			t = t[min(n, max(step, 1)):]
 		}
 		out = append(out, t)
 	}
@@ -578,7 +582,8 @@ func (d *Diff) joinLines(s *Style) {
 // transpose 把光标两边的字对调（在行尾时对调前面两个），光标往后一个。
 func (d *Diff) transpose(s *Style, c pos) {
 	t := d.lines[1][c.line]
-	if !d.sel.empty() || utf8.RuneCountInString(t) < 2 || c.off == 0 {
+	_, w := utf8.DecodeRuneInString(t)
+	if !d.sel.empty() || len(t) <= w || c.off == 0 {
 		return
 	}
 	if c.off == len(t) {
@@ -598,7 +603,7 @@ func (d *Diff) newline(s *Style) {
 	ind := indentOf(before)
 	text := "\n" + ind
 	if d.opensIndent(before) {
-		u := d.indentUnit(s)
+		u := d.guide.indentUnit(s)
 		if d.closesFirst(after) {
 			d.replace(s, a, b, "\n"+ind+u+"\n"+ind, editOther)
 			p := pos{a.line + 1, len(ind + u)}
@@ -737,8 +742,8 @@ func (d *diffLayer) tokenAt(p pos) editor.TokenKind {
 		return editor.TokenText
 	}
 	src := clean(d.lines[1][p.line])
-	toks, _ := d.lang.Tokenizer.Tokenize(src, d.stateAt(1, p.line), nil)
-	for _, t := range toks { // 词一个挨一个，只记着到哪
+	d.toks, _ = d.lang.Tokenizer.Tokenize(src, d.stateAt(1, p.line), d.toks[:0])
+	for _, t := range d.toks { // 词一个挨一个，只记着到哪
 		if p.off <= t.End {
 			return t.Kind
 		}
@@ -762,6 +767,16 @@ func wordRune(t string) bool {
 
 // alignCloser 在刚打了右括号、它前面只有空白时，把这一行的缩进改成配对的左括号那一行的。
 func (d *Diff) alignCloser(s *Style) {
+	if d.batchOn {
+		// 批量模式下右括号还没写进缓冲区，若有任意光标所在行前面全是空白则退回逐光标模式以正确对齐。
+		if len(d.batch) > 0 {
+			last := d.batch[len(d.batch)-1]
+			if strings.TrimSpace(d.lines[1][last.a.line][:last.a.off]) == "" {
+				d.batchAbort = true
+			}
+		}
+		return
+	}
 	c := d.sel.b
 	t := d.lines[1][c.line]
 	if c.off == 0 || strings.TrimSpace(t[:c.off-1]) != "" {

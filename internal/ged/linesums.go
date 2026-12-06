@@ -1,6 +1,9 @@
 package ged
 
-import "math/bits"
+import (
+	"math/bits"
+	"slices"
+)
 
 // lineSums 是每个 Row 占几个屏幕行（n）和它们的前缀和，用树状数组存：改一行的数、求前 i 行的和、
 // 按屏幕行找是哪一行都是 O(log n)，自动换行时排出一行、和估的不一样只改它自己，不用把整个文件重算一遍。
@@ -67,11 +70,12 @@ func (ls *lineSums) find(v int) int {
 // splice 把从第 at 行起的 del 行换成 add 行（数先记 1，调用方再填），然后重建树。
 func (ls *lineSums) splice(at, del, add int) {
 	tail := len(ls.n) - at - del
+	newLen := at + add + tail
 	if grow := add - del; grow > 0 {
-		ls.n = append(ls.n, make([]int32, grow)...)
+		ls.n = slices.Grow(ls.n, grow)[:newLen]
 	}
 	copy(ls.n[at+add:], ls.n[at+del:at+del+tail])
-	ls.n = ls.n[:at+add+tail]
+	ls.n = ls.n[:newLen]
 	for i := at; i < at+add; i++ {
 		ls.n[i] = 1
 	}

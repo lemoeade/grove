@@ -1,6 +1,7 @@
 package css
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
@@ -67,123 +68,138 @@ func Presentational(e Element) []Decl {
 	if e == nil {
 		return nil
 	}
-	tag := strings.ToLower(e.Tag())
-	var out []Decl
-	add := func(p, v string) { out = append(out, Decl{Prop: p, Value: v}) }
-	attr := func(name string) string {
-		v, _ := e.Attr(name)
-		return strings.TrimSpace(v)
-	}
+	return appendPresentational(nil, e, strings.ToLower(e.Tag()))
+}
 
-	if a := strings.ToLower(attr("align")); a != "" {
-		switch tag {
-		case "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "tr", "caption", "thead", "tbody", "tfoot",
-			"section", "article", "header", "footer", "legend":
+// appendPresentational 按已小写的标签名先分流再查对应属性，把声明追加进 dst（配合栈缓冲零分配）。
+func appendPresentational(out []Decl, e Element, tag string) []Decl {
+	switch tag {
+	case "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "tr", "caption", "thead", "tbody", "tfoot",
+		"section", "article", "header", "footer", "legend":
+		if a := trimAttrLower(e, "align"); a != "" {
 			switch a {
 			case "left", "right", "center", "justify":
-				add("text-align", a)
+				out = append(out, Decl{Prop: "text-align", Value: a})
 			case "middle":
-				add("text-align", "center")
+				out = append(out, Decl{Prop: "text-align", Value: "center"})
 			}
-		case "table":
+		}
+	case "table":
+		if a := trimAttrLower(e, "align"); a != "" {
 			switch a {
 			case "center":
-				add("margin-left", "auto")
-				add("margin-right", "auto")
+				out = append(out, Decl{Prop: "margin-left", Value: "auto"}, Decl{Prop: "margin-right", Value: "auto"})
 			case "left", "right":
-				add("float", a)
+				out = append(out, Decl{Prop: "float", Value: a})
 			}
-		case "img", "object", "iframe", "video":
+		}
+	case "img", "object", "iframe", "video":
+		if a := trimAttrLower(e, "align"); a != "" {
 			switch a {
 			case "left", "right":
-				add("float", a)
+				out = append(out, Decl{Prop: "float", Value: a})
 			case "top", "middle", "bottom":
-				add("vertical-align", a)
+				out = append(out, Decl{Prop: "vertical-align", Value: a})
 			}
-		case "hr":
+		}
+	case "hr":
+		if a := trimAttrLower(e, "align"); a != "" {
 			switch a {
 			case "left":
-				add("margin-left", "0")
-				add("margin-right", "auto")
+				out = append(out, Decl{Prop: "margin-left", Value: "0"}, Decl{Prop: "margin-right", Value: "auto"})
 			case "right":
-				add("margin-left", "auto")
-				add("margin-right", "0")
+				out = append(out, Decl{Prop: "margin-left", Value: "auto"}, Decl{Prop: "margin-right", Value: "0"})
 			case "center":
-				add("margin-left", "auto")
-				add("margin-right", "auto")
+				out = append(out, Decl{Prop: "margin-left", Value: "auto"}, Decl{Prop: "margin-right", Value: "auto"})
 			}
 		}
 	}
 
 	switch tag {
 	case "img", "table", "td", "th", "col", "colgroup", "video", "iframe", "canvas", "hr", "object", "embed", "svg", "pre":
-		for _, dim := range [...]string{"width", "height"} {
-			if tag == "pre" && dim == "height" {
-				continue
-			}
-			if v, ok := htmlLength(attr(dim)); ok {
-				add(dim, v)
+		if v, ok := htmlLength(trimAttr(e, "width")); ok {
+			out = append(out, Decl{Prop: "width", Value: v})
+		}
+		if tag != "pre" {
+			if v, ok := htmlLength(trimAttr(e, "height")); ok {
+				out = append(out, Decl{Prop: "height", Value: v})
 			}
 		}
 	}
 
-	if c := attr("bgcolor"); c != "" {
-		switch tag {
-		case "body", "table", "tr", "td", "th", "thead", "tbody", "tfoot":
+	switch tag {
+	case "body", "table", "tr", "td", "th", "thead", "tbody", "tfoot":
+		if c := trimAttr(e, "bgcolor"); c != "" {
 			if _, ok := ParseColor(c); ok {
-				add("background-color", c)
+				out = append(out, Decl{Prop: "background-color", Value: c})
 			}
 		}
 	}
 
-	if v := strings.ToLower(attr("valign")); v != "" {
-		switch tag {
-		case "td", "th", "tr", "thead", "tbody", "tfoot", "col", "colgroup":
+	switch tag {
+	case "td", "th", "tr", "thead", "tbody", "tfoot", "col", "colgroup":
+		if v := trimAttrLower(e, "valign"); v != "" {
 			switch v {
 			case "top", "middle", "bottom", "baseline":
-				add("vertical-align", v)
+				out = append(out, Decl{Prop: "vertical-align", Value: v})
 			}
 		}
 	}
 
 	switch tag {
 	case "font", "basefont":
-		if c := attr("color"); c != "" {
+		if c := trimAttr(e, "color"); c != "" {
 			if _, ok := ParseColor(c); ok {
-				add("color", c)
+				out = append(out, Decl{Prop: "color", Value: c})
 			}
 		}
-		if f := attr("face"); f != "" {
-			add("font-family", f)
+		if f := trimAttr(e, "face"); f != "" {
+			out = append(out, Decl{Prop: "font-family", Value: f})
 		}
-		if s := attr("size"); s != "" {
+		if s := trimAttr(e, "size"); s != "" {
 			if k, ok := fontSizeAttr(s); ok {
-				add("font-size", k)
+				out = append(out, Decl{Prop: "font-size", Value: k})
 			}
 		}
 	case "table":
 		if n, ok := tableBorder(e); ok && n > 0 {
-			add("border", strconv.Itoa(n)+"px outset gray")
+			val := "1px outset gray"
+			if n != 1 {
+				val = strconv.Itoa(n) + "px outset gray"
+			}
+			out = append(out, Decl{Prop: "border", Value: val})
 		}
-		if v, ok := pixels(attr("cellspacing")); ok {
-			add("border-spacing", v)
+		if v := trimAttr(e, "cellspacing"); v != "" {
+			if px, ok := pixels(v); ok {
+				out = append(out, Decl{Prop: "border-spacing", Value: px})
+			}
 		}
 	case "td", "th":
 		if t := enclosingTable(e); t != nil {
 			if n, ok := tableBorder(t); ok && n > 0 {
-				add("border", "1px inset gray")
+				out = append(out, Decl{Prop: "border", Value: "1px inset gray"})
 			}
 			if v, ok := t.Attr("cellpadding"); ok {
 				if px, ok := pixels(strings.TrimSpace(v)); ok {
-					add("padding", px)
+					out = append(out, Decl{Prop: "padding", Value: px})
 				}
 			}
 		}
 		if _, ok := e.Attr("nowrap"); ok {
-			add("white-space", "nowrap")
+			out = append(out, Decl{Prop: "white-space", Value: "nowrap"})
 		}
 	}
 	return out
+}
+
+func trimAttr(e Element, name string) string {
+	v, _ := e.Attr(name)
+	return strings.TrimSpace(v)
+}
+
+func trimAttrLower(e Element, name string) string {
+	v, _ := e.Attr(name)
+	return strings.ToLower(strings.TrimSpace(v))
 }
 
 // htmlLength 读 width= / height=：数是 px，带 % 的是百分数。
@@ -193,7 +209,7 @@ func htmlLength(s string) (string, bool) {
 	}
 	if p, ok := strings.CutSuffix(s, "%"); ok {
 		f, err := strconv.ParseFloat(strings.TrimSpace(p), 32)
-		if err != nil || f < 0 {
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 100000 {
 			return "", false
 		}
 		return strconv.FormatFloat(f, 'f', -1, 32) + "%", true
@@ -203,8 +219,12 @@ func htmlLength(s string) (string, bool) {
 
 // pixels 读一个非负的数，给 "Npx"。
 func pixels(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", false
+	}
 	f, err := strconv.ParseFloat(s, 32)
-	if err != nil || f < 0 || f > 100000 {
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 100000 {
 		return "", false
 	}
 	return strconv.FormatFloat(f, 'f', -1, 32) + "px", true

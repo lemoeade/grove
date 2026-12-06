@@ -17,11 +17,9 @@ func rows(n int) []Problem {
 // countOf 是来源 lang 下文件 rel 留着的问题数（所有仓库）。
 func countOf(p *State, lang, rel string) int {
 	n := 0
-	for s, qs := range p.sets {
-		for _, q := range qs {
-			if s.lang == lang && q.Rel == rel {
-				n++
-			}
+	for s, files := range p.byFile {
+		if s.lang == lang {
+			n += len(files[rel])
 		}
 	}
 	return n
@@ -53,7 +51,7 @@ func TestReplaceFileCap(t *testing.T) {
 		t.Fatalf("b1.go = %d, evicted %v; want b1.go evicted", n, ev)
 	}
 	if countOf(p, lang, "a1.go") != 4 || countOf(p, lang, "a2.go") != 3 || countOf(p, "lsp:y", "a1.go") != 5 {
-		t.Fatalf("other files changed: %v", p.sets)
+		t.Fatalf("other files changed: %v", p.byFile)
 	}
 
 	// 已有的文件变多：腾倒着最后的 a3.go（2 条）还不够，再腾 a2.go
@@ -71,9 +69,9 @@ func TestReplaceFileCap(t *testing.T) {
 		t.Fatalf("big.go = %d, want %d", n, limit)
 	}
 	total := 0
-	for s, qs := range p.sets {
+	for s, cnt := range p.setCounts {
 		if s.lang == lang {
-			total += len(qs)
+			total += cnt
 		}
 	}
 	if total != limit {

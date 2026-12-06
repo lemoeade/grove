@@ -2,15 +2,179 @@ package ui
 
 import (
 	"slices"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/ged"
+	"github.com/lemoeade/grove/internal/gmd"
+	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/uikit"
 	"github.com/lemoeade/grove/internal/workspace"
 )
+
+// mdPalKey 是 mdPalette 缓存的键：这些主题颜色不变时无需每帧重算 Mermaid 配色 JSON。
+type mdPalKey struct {
+	dark                        bool
+	text, muted, accent, border wui.Color
+}
+
+// tipCacheKey 是按钮提示（文本 + 命令快捷键）缓存的键：包含当前绑定键与语言，改键或切语言时自动失效。
+type tipCacheKey struct {
+	text string
+	id   string
+	mods wui.Modifiers
+	key  wui.Key
+}
+
+// fmtCacheKey 是高频拼接/格式化标签（如“展开 %s”“分支 %s”“label（why）”）的缓存键。
+type fmtCacheKey struct {
+	kind uint8
+	a, b string
+}
+
+const (
+	fmtExpand uint8 = iota + 1
+	fmtCollapse
+	fmtBranch
+	fmtSwitchBranch
+	fmtWorkspace
+	fmtPullRepo
+	fmtPushRepo
+	fmtPullAllTip
+	fmtPullTip
+	fmtCommitIdleLabel
+	fmtCommitPlaceholder
+	fmtCrumbRepo
+	fmtCrumbFileTip
+	fmtWithWhy
+	fmtRepoDot
+	fmtRepoLabel
+	fmtCommitBoxLabel
+	fmtPosLineCol
+	fmtStatusLang
+	fmtStatusIndent
+	fmtStatusEOL
+	fmtStatusEnc
+	fmtReposLabel
+	fmtLoadedAgo
+	fmtHistFilterTip
+)
+
+// gedStyleCacheKey 缓存编辑器基础样式（含 fullCodeTheme 与 bracketColors），主题、字体或风格不变时每帧零分配复用。
+type gedStyleCacheKey struct {
+	theme wui.Theme
+	font  wui.Font
+	vs    bool
+}
+
+// listLookCacheKey 缓存 listLook 派生的主题指针，避免每个列表每帧拷贝整份 wui.Theme。
+type listLookCacheKey struct {
+	theme   wui.Theme
+	soft    bool
+	radius  float32
+	vs      bool
+	noHover bool
+}
+
+type listLookCacheEntry struct {
+	valid bool
+	key   listLookCacheKey
+	list  wui.Theme
+	real  wui.Theme
+}
+
+type boxedFileKey struct {
+	k app.FileKey
+	v any
+}
+
+type boxedChangeKey struct {
+	k app.ChangeKey
+	v any
+}
+
+type boxedHistKey struct {
+	kind uint8
+	a, b string
+	t    int64
+	v    any
+}
+
+type whenCacheKey struct {
+	unix  int64
+	tight bool
+}
+
+type whenCacheVal struct {
+	text string
+	tip  string
+}
+
+// crumbCacheKey 是标题栏面包屑布局与文案缓存的键，输入未变时免去每帧 Split/MeasureText/i18n.Tf。
+type crumbCacheKey struct {
+	avail  float32
+	zoom   int
+	root   string
+	repo   string
+	rel    string
+	commit string
+	tip    string
+	lang   string
+}
+
+type crumbSeg struct {
+	path  string
+	name  string
+	label string
+	tip   string
+}
+
+type crumbCache struct {
+	valid     bool
+	key       crumbCacheKey
+	file      string
+	fileLabel string
+	fileTip   string
+	repoLabel string
+	repoTip   string
+	moreTip   string
+	dirs      []string
+	segs      []crumbSeg
+	layout    crumbLayout
+}
+
+// repoSumSnap 记录 reposSummary 依赖的单个仓库状态快照，稳态帧零分配比对。
+type repoSumSnap struct {
+	plain     bool
+	name      string
+	hasErr    bool
+	loaded    bool
+	count     int
+	conflicts int
+	staged    int
+	unstaged  int
+	untracked int
+	ahead     int
+	behind    int
+	ongoing   uint8
+}
+
+type reposSumCache struct {
+	valid   bool
+	lang    string
+	gitMods wui.Modifiers
+	gitKey  wui.Key
+	snaps   []repoSumSnap
+	text    string
+	bad     string
+	tip     string
+	label   string
+}
 
 // winState 是 ui 自己的每窗口状态，挂在 a.W.View 上（app 不看）：几个窗口在主线程上轮流画，放在包级变量里会被
 // 各个窗口改来改去。
@@ -23,7 +187,19 @@ type winState struct {
 	beforeFrame func()
 	mdPass      func(v *mdView)
 	// mdThemes 是这个窗口里 Markdown 预览用过的排版主题（mdTheme 记的，同一个主题、字体给同一个指针）。
-	mdThemes map[mdThemeKey]*markdown.Theme
+	mdThemes      map[mdThemeKey]*markdown.Theme
+	mdPalKey      mdPalKey
+	mdPal         string
+	mdHexCol      wui.Color
+	mdHexStr      string
+	mdStrLang     string
+	mdStrReady    bool
+	mdStr         gmd.Strings
+	mdActiveFrame uint64
+	mdIdleTrimAt  time.Time
+
+	// frameSeq 每画一帧主区递增一次，供 tabView 记下最近可见帧号以释放后台标签缓存。
+	frameSeq uint64
 
 	// sigH 是上次量到的签名卡片高度：卡片上一帧没画（刚开、或被补全列表挤掉）时拿它估放不放得下，
 	// 免得按太小的估计画出来、下一帧又放不下收掉，来回闪
@@ -36,17 +212,94 @@ type winState struct {
 	lastBar wui.TitleBar
 	// room 是这一帧面板拖条最多能拖到多大（root 开头按窗口大小算，fitPanels）
 	room workspace.PanelRoom
+	// 窗口快捷键回调缓存：app.WindowKeys() 未变时直接复用，避免每帧分配数十个闭包
+	winKeys   []keys.Combo
+	winKeyFns []func()
+	// 高频 UI 提示与格式化文案缓存（切语言或超限时清空，控制内存上界）
+	tipLang  string
+	tipCache map[tipCacheKey]string
+	fmtLang  string
+	fmtCache map[fmtCacheKey]string
+	// 编辑器基础样式、缩进线回调与面包屑缓存
+	gedStyleValid bool
+	gedStyleKey   gedStyleCacheKey
+	gedStyleVal   ged.Style
+	guideDraws    map[[2]int]func(*wui.Painter, wui.Rect)
+	crumbs        crumbCache
 	// ws 是跟着工作区的那部分：换了工作区（a.Ws 变了）重来
 	ws wsView
 }
 
-// wsView 是 ui 自己的、跟着窗口里当前工作区的状态：菜单、悬停提示、侧栏列表的滚轮。
+// cachedTip 返回带快捷键的按钮提示，按 (文案, 命令, 当前绑定键, 语言) 缓存，稳态帧零分配。
+func (s *winState) cachedTip(text, id string) string {
+	lang := i18n.Lang()
+	if s.tipLang != lang {
+		clear(s.tipCache)
+		s.tipLang = lang
+	}
+	mods, key, _ := app.KeyOf(id)
+	k := tipCacheKey{text: text, id: id, mods: mods, key: key}
+	if s.tipCache != nil {
+		if v, ok := s.tipCache[k]; ok {
+			return v
+		}
+	}
+	v := app.Tip(text, id)
+	if len(s.tipCache) >= 256 {
+		clear(s.tipCache)
+	}
+	if s.tipCache == nil {
+		s.tipCache = make(map[tipCacheKey]string, 32)
+	}
+	s.tipCache[k] = v
+	return v
+}
+
+// cachedFmt 按 (类别, a, b, 语言) 缓存高频 UI 格式化字符串；未命中时调 build 生成。
+func (s *winState) cachedFmt(kind uint8, a, b string, build func() string) string {
+	lang := i18n.Lang()
+	if s.fmtLang != lang {
+		clear(s.fmtCache)
+		s.fmtLang = lang
+	}
+	k := fmtCacheKey{kind: kind, a: a, b: b}
+	if s.fmtCache != nil {
+		if v, ok := s.fmtCache[k]; ok {
+			return v
+		}
+	}
+	v := build()
+	if len(s.fmtCache) >= 512 {
+		clear(s.fmtCache)
+	}
+	if s.fmtCache == nil {
+		s.fmtCache = make(map[fmtCacheKey]string, 64)
+	}
+	s.fmtCache[k] = v
+	return v
+}
+
+// windowKeyFns 返回与 ks 一一对应的窗口快捷键回调切片，快捷键表未变时直接复用。
+func (s *winState) windowKeyFns(ks []keys.Combo, runKey func(wui.Modifiers, wui.Key) bool) []func() {
+	if len(s.winKeys) == len(ks) && slices.Equal(s.winKeys, ks) {
+		return s.winKeyFns
+	}
+	s.winKeys = append(s.winKeys[:0], ks...)
+	if cap(s.winKeyFns) < len(ks) {
+		s.winKeyFns = make([]func(), len(ks))
+	} else {
+		s.winKeyFns = s.winKeyFns[:len(ks)]
+	}
+	for i, k := range ks {
+		mods, key := k.Mods, k.Key
+		s.winKeyFns[i] = func() { runKey(mods, key) }
+	}
+	return s.winKeyFns
+}
+
+// wsView 是 ui 自己的、跟着窗口里当前工作区的状态：悬停提示、侧栏列表的滚轮、控件状态。
 type wsView struct {
 	of          *app.Workspace
-	menu        uikit.PopMenu                        // Grove 自己画的菜单（文件树和 Git 栏的右键、分支菜单；界面喂事件）
-	menuShown   int                                  // 菜单开着画了几帧（画过两帧后接收层没了焦点就是窗口失去了焦点）
-	menuByKey   bool                                 // 菜单是 ⇧F10 / 菜单键开的：没选就关了时键盘回到文件树
-	menuKeyAt   *uikit.MenuKeyTarget                 // 这一帧有键盘、装了 Grove 右键菜单的元素：⇧F10 / 菜单键开它的菜单（每帧写、帧末用掉）
 	treeTip     uikit.TreeTip                        // 文件树行的悬停提示停了多久
 	sideScrolls map[*wui.ListState]*uikit.SideScroll // 侧栏列表（文件树、Git 栏、搜索结果）的滚轮状态（sideList）
 
@@ -90,6 +343,131 @@ type wsView struct {
 	treeCopying  bool             // 上一帧的 treeDropCopy：拖着的行画复制光标
 	treeDropNone bool             // 这一帧拖着停在一个不接的地方（只有目录拖到编辑器上）；行画完后挪进 treeNoDrop
 	treeNoDrop   bool             // 上一帧的 treeDropNone：拖着的行画不可放的光标
+
+	// 列表 Key 装箱缓存与历史时间格式缓存（稳态帧避免每行重复装箱与 time.Format）
+	fileKeys   []boxedFileKey
+	changeKeys []boxedChangeKey
+	histKeys   []boxedHistKey
+	whenDay    int64
+	whenLang   string
+	whenCache  map[whenCacheKey]whenCacheVal
+
+	// 文件树左键按住拖选状态与快捷键回调缓存
+	treePressing     bool // 列表级 HandleInput 正在处理未选中行的左键按住/拖选
+	treeHandledPress bool // 列表级 HandleInput 接管了未选中行按下/拖选：松开后的 list.Clicked() 不当成点空白处清空选中
+	treeKeys         treeKeyFns
+	reposSum         reposSumCache
+}
+
+// treeKeyFns 缓存文件树 11 个快捷键回调，避免每帧为 app.TreeMod 方法值分配闭包。
+type treeKeyFns struct {
+	ready     bool
+	right     func()
+	left      func()
+	open      func()
+	rename    func()
+	trash     func()
+	openSide  func()
+	quickLook func()
+	copy      func()
+	paste     func()
+	duplicate func()
+	undo      func()
+	clearSel  func()
+}
+
+func (k *treeKeyFns) init(act app.TreeMod) {
+	if k.ready {
+		return
+	}
+	k.ready = true
+	k.right = act.TreeRight
+	k.left = act.TreeLeft
+	k.open = func() { act.ClickTreeRow(true, false) }
+	k.rename = act.RenameChosen
+	k.trash = act.TrashChosen
+	k.openSide = act.OpenSideChosen
+	k.quickLook = act.QuickLookChosen
+	k.copy = act.CopyChosen
+	k.paste = act.PasteChosen
+	k.duplicate = act.DuplicateChosen
+	k.undo = act.UndoFile
+	k.clearSel = act.ClearTreeChosen
+}
+
+// boxFileKey 返回 app.FileKey 对应的已装箱 any，同一行键未变时零分配复用。
+func (v *wsView) boxFileKey(i int, k app.FileKey) any {
+	if i >= len(v.fileKeys) {
+		n := max(i+1, len(v.fileKeys)*2)
+		next := make([]boxedFileKey, n)
+		copy(next, v.fileKeys)
+		v.fileKeys = next
+	}
+	e := &v.fileKeys[i]
+	if e.v == nil || e.k != k {
+		e.k, e.v = k, k
+	}
+	return e.v
+}
+
+// boxChangeKey 返回 app.ChangeKey 对应的已装箱 any，同一行键未变时零分配复用。
+func (v *wsView) boxChangeKey(i int, k app.ChangeKey) any {
+	if i >= len(v.changeKeys) {
+		n := max(i+1, len(v.changeKeys)*2)
+		next := make([]boxedChangeKey, n)
+		copy(next, v.changeKeys)
+		v.changeKeys = next
+	}
+	e := &v.changeKeys[i]
+	if e.v == nil || e.k != k {
+		e.k, e.v = k, k
+	}
+	return e.v
+}
+
+// boxHistKey 返回历史列表第 i 行的已装箱键，同槽位键值未变时零分配复用。
+func (v *wsView) boxHistKey(i int, kind uint8, a, b string, t int64, build func() any) any {
+	if i >= len(v.histKeys) {
+		n := max(i+1, len(v.histKeys)*2)
+		next := make([]boxedHistKey, n)
+		copy(next, v.histKeys)
+		v.histKeys = next
+	}
+	e := &v.histKeys[i]
+	if e.v == nil || e.kind != kind || e.a != a || e.b != b || e.t != t {
+		e.kind, e.a, e.b, e.t, e.v = kind, a, b, t, build()
+	}
+	return e.v
+}
+
+// commitWhen 返回提交行尾时间文案与悬停完整时间，按 (分钟时间戳, tight, 当日, 语言) 缓存，避免每帧重复 time.Format。
+func (v *wsView) commitWhen(d time.Time, tight bool, now time.Time) (text, tip string) {
+	y, m, day := now.Date()
+	dayStamp := int64(y)*10000 + int64(m)*100 + int64(day)
+	lang := i18n.Lang()
+	if v.whenDay != dayStamp || v.whenLang != lang {
+		clear(v.whenCache)
+		v.whenDay, v.whenLang = dayStamp, lang
+	}
+	key := whenCacheKey{unix: d.Unix() / 60, tight: tight}
+	if v.whenCache != nil {
+		if val, ok := v.whenCache[key]; ok {
+			return val.text, val.tip
+		}
+	}
+	loc := d.Local()
+	val := whenCacheVal{
+		text: rowWhenAt(loc, tight, now),
+		tip:  loc.Format("2006-01-02 15:04"),
+	}
+	if len(v.whenCache) >= 512 {
+		clear(v.whenCache)
+	}
+	if v.whenCache == nil {
+		v.whenCache = make(map[whenCacheKey]whenCacheVal, 64)
+	}
+	v.whenCache[key] = val
+	return val.text, val.tip
 }
 
 // treeYield 记吸顶栈该不该给光标那行让位：光标换到 Sel 那行、那行落进列表（Landed）之后列表滚动过（Scrolled）就不让了。
@@ -128,9 +506,10 @@ type repoView struct {
 
 // groupView 是一个编辑器组在界面上的视图状态。
 type groupView struct {
-	strip    wui.ScrollState // 标签条的横向滚动
-	tabShown *docs.Doc       // 标签条上一次滚进视图的当前标签：当前标签换了就再滚一次
-	hadFocus bool            // 上一帧键盘在不在这组里：键盘进来的那一帧把它当成有键盘的组
+	strip      wui.ScrollState // 标签条的横向滚动
+	tabShown   *docs.Doc       // 标签条上一次滚进视图的当前标签：当前标签换了就再滚一次
+	hadFocus   bool            // 上一帧键盘在不在这组里：键盘进来的那一帧把它当成有键盘的组
+	tabScratch []*docs.Doc     // tabStrip 绘制时复用的标签切片快照，避免每帧 slices.Clone
 }
 
 // repo 是仓库 r 的视图状态。
@@ -162,18 +541,15 @@ func (v *wsView) group(g *app.Group) *groupView {
 // prune 去掉已经不在工作区里的仓库、编辑器组的视图状态（每帧开头一次）：不然移走的仓库、收掉的组连同它们的文档一直被留着。
 // 组里关掉了的标签也不再记着（tabShown）：底栏最大化时编辑区不画，标签条没机会换成新的当前标签。
 func (v *wsView) prune(repos []*app.Repo, gs []*app.Group, groupDocs func(g *app.Group) ([]*docs.Doc, int), refactorSel func(d *docs.Doc) *int) {
-	if len(v.repos) > len(repos) {
-		for r := range v.repos {
-			if !slices.Contains(repos, r) {
-				delete(v.repos, r)
-			}
+	// 去掉已经不在工作区里的仓库、编辑器组的视图状态（去掉错误的 len 比较，避免移除的仓库或关闭的组长期泄漏）。
+	for r := range v.repos {
+		if !slices.Contains(repos, r) {
+			delete(v.repos, r)
 		}
 	}
-	if len(v.groups) > len(gs) {
-		for g := range v.groups {
-			if !slices.Contains(gs, g) {
-				delete(v.groups, g)
-			}
+	for g := range v.groups {
+		if !slices.Contains(gs, g) {
+			delete(v.groups, g)
 		}
 	}
 	for g, gv := range v.groups {

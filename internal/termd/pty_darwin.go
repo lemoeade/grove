@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -22,18 +23,17 @@ const (
 // proc 是跑在自己那个伪终端里的 shell：自己一个会话，伪终端是它的控制终端，
 // 所以 ⌃C 之类的信号给前台进程组，和 termd 不沾边。
 type proc struct {
-	master *os.File
-	cmd    *exec.Cmd
-	done   chan struct{} // shell 退出时关上，之后 code 可读
-	code   int
+	master    *os.File
+	cmd       *exec.Cmd
+	done      chan struct{} // shell 退出时关上，之后 code 可读
+	code      int
+	closeOnce sync.Once
 }
 
-type procSpec struct {
-	Path         string
-	Args, Env    []string
-	Dir          string
-	Cols, Rows   int
-	CellW, CellH int
+func (p *proc) closeMaster() {
+	p.closeOnce.Do(func() {
+		p.master.Close()
+	})
 }
 
 func startProc(o procSpec) (*proc, error) {
@@ -91,13 +91,21 @@ func exitCode(err error) int {
 	return e.ExitCode()
 }
 
-// Read 读 shell 的输出；没人再开着伪终端时是 io.EOF。
+// Read 读 shell 的输出；没人再开着伪终端时是 io.EOF；遇到 EINTR / EAGAIN 重试，避免误终止会话。
 func (p *proc) Read(b []byte) (int, error) {
-	n, err := p.master.Read(b)
-	if err != nil && n == 0 && (errors.Is(err, syscall.EIO) || errors.Is(err, os.ErrClosed)) {
-		err = io.EOF
+	for {
+		n, err := p.master.Read(b)
+		if n == 0 && (errors.Is(err, syscall.EINTR) || errors.Is(err, syscall.EAGAIN)) {
+			if errors.Is(err, syscall.EAGAIN) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			continue
+		}
+		if err != nil && n == 0 && (errors.Is(err, syscall.EIO) || errors.Is(err, os.ErrClosed)) {
+			err = io.EOF
+		}
+		return n, err
 	}
-	return n, err
 }
 
 func (p *proc) Write(b []byte) (int, error) { return p.master.Write(b) }
@@ -117,15 +125,29 @@ func (p *proc) busy() bool {
 	return pgid > 0 && int(pgid) != p.pid()
 }
 
-// hangup 挂断：进程组收到 SIGHUP、伪终端关掉；2 秒还没退的 SIGKILL。
+// hangup 挂断：进程组收到 SIGHUP、伪终端关掉；2 秒还没退的 SIGKILL。已经回收的进程不再发信号。
 func (p *proc) hangup() {
-	syscall.Kill(-p.pid(), syscall.SIGHUP)
-	p.master.Close()
+	select {
+	case <-p.done:
+		p.closeMaster()
+		return
+	default:
+	}
+	pid := p.pid()
+	syscall.Kill(-pid, syscall.SIGHUP)
+	p.closeMaster()
 	go func() {
+		t := time.NewTimer(2 * time.Second)
+		defer t.Stop()
 		select {
 		case <-p.done:
-		case <-time.After(2 * time.Second):
-			if syscall.Kill(-p.pid(), syscall.SIGKILL) != nil {
+		case <-t.C:
+			select {
+			case <-p.done:
+				return
+			default:
+			}
+			if syscall.Kill(-pid, syscall.SIGKILL) != nil {
 				p.cmd.Process.Kill()
 			}
 		}
@@ -136,11 +158,6 @@ func setSize(f *os.File, cols, rows, cellW, cellH int) error {
 	ws := struct{ row, col, xpixel, ypixel uint16 }{clamp16(rows), clamp16(cols), pixels(cols, cellW), pixels(rows, cellH)}
 	return ioctl(f, syscall.TIOCSWINSZ, unsafe.Pointer(&ws))
 }
-
-func clamp16(v int) uint16 { return uint16(max(1, min(v, 0xFFFF))) }
-
-// pixels 是 n 格占多少像素，不知道格子多大时是 0。
-func pixels(n, cell int) uint16 { return uint16(max(0, min(n*cell, 0xFFFF))) }
 
 func ioctl(f *os.File, op uintptr, arg unsafe.Pointer) error {
 	c, err := f.SyscallConn()

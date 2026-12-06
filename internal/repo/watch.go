@@ -84,14 +84,6 @@ func (r *Repo) EndWatch(err error) *watch.Watcher {
 	return w
 }
 
-// Unwatch 停掉一个仓库的监听和它的工作树监听（移除仓库、关窗口）。
-func (r *Repo) Unwatch() {
-	if w := r.EndWatch(nil); w != nil {
-		w.Close()
-	}
-	r.Wt.StopWatch()
-}
-
 // FileHints 是下一次刷新文件树要看的地方：监听报的目录（这棵子树里有变化）、保存的文件；Full 是说不清
 // 哪里变了（.git 变了、根下的文件、太多、别的原因的刷新），整棵读。RefreshRepo 开始读时取走（TakeHints）。
 type FileHints struct {
@@ -101,17 +93,60 @@ type FileHints struct {
 
 // Note 记下一批监听到的变化：.git 变了或说不清哪里变了就整棵读。
 func (h *FileHints) Note(c watch.Change) {
-	h.Full = h.Full || c.Git || c.Full
+	if h.Full || c.Git || c.Full {
+		*h = FileHints{Full: true}
+		return
+	}
+	if len(c.Dirs) == 0 {
+		h.limit()
+		return
+	}
+	if len(h.Dirs) == 0 {
+		h.Dirs = make([]string, 0, min(len(c.Dirs), watch.MaxDirs))
+	}
 	for _, d := range c.Dirs {
-		if !slices.ContainsFunc(h.Dirs, func(q string) bool { return files.Under(d, q) }) {
-			h.Dirs = append(slices.DeleteFunc(h.Dirs, func(q string) bool { return files.Under(q, d) }), d)
+		covered := false
+		hasDesc := false
+		for _, q := range h.Dirs {
+			if len(q) <= len(d) {
+				if files.Under(d, q) {
+					covered = true
+					break
+				}
+			} else if !hasDesc && files.Under(q, d) {
+				hasDesc = true
+			}
 		}
+		if covered {
+			continue
+		}
+		if hasDesc {
+			dst := h.Dirs[:0]
+			for _, q := range h.Dirs {
+				if !files.Under(q, d) {
+					dst = append(dst, q)
+				}
+			}
+			clear(h.Dirs[len(dst):])
+			h.Dirs = dst
+		}
+		if len(h.Dirs)+len(h.Files) >= watch.MaxDirs {
+			*h = FileHints{Full: true}
+			return
+		}
+		h.Dirs = append(h.Dirs, d)
 	}
 	h.limit()
 }
 
 // NoteFile 记下保存了的文件 rel（仓库内路径）。
 func (h *FileHints) NoteFile(rel string) {
+	if h.Full {
+		if len(h.Dirs) > 0 || len(h.Files) > 0 {
+			*h = FileHints{Full: true}
+		}
+		return
+	}
 	if rel != "" && !slices.Contains(h.Files, rel) {
 		h.Files = append(h.Files, rel)
 	}

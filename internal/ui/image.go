@@ -67,7 +67,12 @@ func imagePane(c *wui.Context, d *docs.Doc, side int, src wui.ImageSource, label
 	view := box.Bounds()
 	v.Pane[side] = imgPane{W: view.W, H: view.H, IW: iw, IH: ih}
 	if view.W <= 0 || view.H <= 0 {
-		c.Invalidate() // 第一帧还不知道画布多大，适应的倍数下一帧才对
+		if !v.sized[side] {
+			v.sized[side] = true
+			c.Invalidate() // 第一帧还不知道画布多大，只重画一次避免宽/高为 0 时无限死循环
+		}
+	} else {
+		v.sized[side] = false
 	}
 	z := paneZoom(v, v.Pane[side])
 	v.Shown = z
@@ -264,21 +269,9 @@ func checker(p *wui.Painter, r, vis wui.Rect, dark bool) {
 	})
 }
 
-// svgPreviewMDActs 是 svgPreview 要Markdown 模块做的事（app.MDMod 满足它）。
-type svgPreviewMDActs interface {
-	CanHex(d *docs.Doc) bool
-	SetHex(d *docs.Doc, on bool)
-}
-
-// svgPreviewWinActs 是 svgPreview 要窗口模块做的事（app.WinMod 满足它）。
-type svgPreviewWinActs interface {
-	DropFocus(to app.FocusTarget)
-	TakeFocus(to app.FocusTarget) bool
-}
-
 // svgPreview 是 SVG 的预览（⇧⌘V）：按缓冲区现在的文字画，改了跟着变；解析失败上面一条红字、画布上留着上一张；
 // 里面有 mygo 画不出来的元素（文字、内嵌 HTML、内嵌图）淡淡地说一句。
-func svgPreview(actMD svgPreviewMDActs, actWin svgPreviewWinActs, c *wui.Context, d *docs.Doc, focused bool) {
+func svgPreview(actMD app.MDMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, focused bool) {
 	t := c.Theme()
 	img, errText, missing := svgParsed(d)
 	if errText != "" {

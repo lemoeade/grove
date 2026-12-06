@@ -2,7 +2,6 @@ package ged
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
@@ -33,12 +32,43 @@ func (d *Diff) SetText(key any, load func() []string, lang *editor.Language) boo
 // Lines 是现在的每一行（单栏编辑器的内容）。
 func (d *diffLayer) Lines() []string { return d.lines[1] }
 
-// trailingOpener 是 s 末尾（去掉空白和行尾注释）的开括号在第几个字节。
+// trailingOpener 是 s 末尾（去掉空白和行尾注释）的开括号在第几个字节。同一行最多分词一次。
 func (d *diffLayer) trailingOpener(line int, s string) (int, bool) {
-	t := strings.TrimRight(s, " \t")
+	src := clean(s)
+	t := strings.TrimRight(src, " \t")
+	var toks []editor.Token
+	tokReady := false
+	kindAt := func(off int) editor.TokenKind {
+		if d.lang == nil || d.lang.Tokenizer == nil || off < 0 {
+			return editor.TokenText
+		}
+		if !tokReady {
+			st := d.stateAt(1, line)
+			d.toks, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
+			toks = d.toks
+			tokReady = true
+		}
+		for _, tk := range toks {
+			if off < tk.End {
+				return tk.Kind
+			}
+		}
+		return editor.TokenText
+	}
 	if d.lang != nil && d.lang.LineComment != "" {
-		if i := strings.LastIndex(t, d.lang.LineComment); i >= 0 && d.tokenAt(pos{line, i}) == editor.TokenComment {
-			t = strings.TrimRight(t[:i], " \t")
+		lc := d.lang.LineComment
+		// 从左到右找第一处真正属于注释的 LineComment（避免字符串里的 // 或注释里再次出现的 // 干扰）
+		for from := 0; from <= len(t)-len(lc); {
+			j := strings.Index(t[from:], lc)
+			if j < 0 {
+				break
+			}
+			i := from + j
+			if kindAt(i) == editor.TokenComment {
+				t = strings.TrimRight(t[:i], " \t")
+				break
+			}
+			from = i + len(lc)
 		}
 	}
 	if t == "" {
@@ -47,7 +77,7 @@ func (d *diffLayer) trailingOpener(line int, s string) (int, bool) {
 	c := t[len(t)-1]
 	for _, p := range d.brackets() {
 		if len(p.Open) == 1 && p.Open[0] == c && c != '<' {
-			if k := d.tokenAt(pos{line, len(t) - 1}); k == editor.TokenString || k == editor.TokenComment {
+			if k := kindAt(len(t) - 1); k == editor.TokenString || k == editor.TokenComment {
 				return 0, false
 			}
 			return len(t) - 1, true
@@ -59,26 +89,11 @@ func (d *diffLayer) trailingOpener(line int, s string) (int, bool) {
 // TabWidth 是上一帧画的时候一个制表符几格（Style.Tab，没设为 4）。
 func (d *viewCore) TabWidth() int { return d.tabSize() }
 
-func (d *viewCore) tabSize() int {
-	if d.style != nil && d.style.Tab > 0 {
-		return d.style.Tab
-	}
-	return 4
-}
+func (d *viewCore) tabSize() int { return d.style.tabSize() }
 
 func indentWidth(s string, tab int) int {
-	w := 0
-	for _, c := range s {
-		switch c {
-		case ' ':
-			w++
-		case '\t':
-			w += tab - w%tab
-		default:
-			return w
-		}
-	}
-	return w
+	cols, _ := scanIndent(s, tab)
+	return cols
 }
 
 // Folded 是折起来的行（头一行，从小到大）。
@@ -86,7 +101,7 @@ func (d *diffLayer) Folded() []int { return d.fold.sorted() }
 
 // plainNumbersW 是单栏编辑器行号那一格的右边（按行数的位数）。
 func plainNumbersW(n int, cw float32) float32 {
-	return 18 + float32(len(strconv.Itoa(max(n, 1))))*cw
+	return 18 + float32(digitCount(max(n, 1)))*cw
 }
 
 // plainRow 是第 line 行在 rows 里是第几行（单栏，藏着的返回 -1）：rows 按行号从小到大，二分找。
@@ -161,6 +176,7 @@ func (d *Diff) SetSelection(r Range, reveal bool) {
 	}
 	if i := d.rowOfLine(1, b.line); i >= 0 {
 		d.vp.want = i
+		d.reveal = true
 	}
 }
 
@@ -183,44 +199,20 @@ func (d *diffLayer) lineAtRow(v float64, top, index func(int) int) float64 {
 	return 0
 }
 
-// PointAt 是视图里 (x, y)（本地坐标）对着第几行第几个字节（新的一边）；不在正文上时 ok 为 false。
-func (d *Diff) PointAt(x, y float32) (line, off int, ok bool) {
-	if d.style == nil || d.w <= 0 {
-		return 0, 0, false
-	}
-	g := d.geomNow(d.style)
-	if d.vp.rowAt(y, g) < 0 || x < g.paneX[1]+g.textX {
-		return 0, 0, false
-	}
-	p := d.posAt(x, y, 1, g, d.style)
-	return p.line, p.off, true
-}
-
 // CharBox 是第 line 行第 off 个字节那个字在视图里的框（本地坐标，按上一帧的滚动）：悬停提示、补全列表跟着它摆。
 // 那一行藏着、还没画过时 ok 为 false。
 func (d *Diff) CharBox(line, off int) (wui.Rect, bool) {
-	if d.style == nil || d.lh <= 0 || line < 0 || line >= len(d.lines[1]) {
+	if !d.hasStyle() || d.lh <= 0 || line < 0 || line >= len(d.lines[1]) {
 		return wui.Rect{}, false
 	}
-	i := -1
-	if d.plain {
-		i = d.plainRow(line)
-	} else {
-		for k := range d.nrows() {
-			r := d.row(k)
-			if r.Kind != Fold && r.New == line {
-				i = k
-				break
-			}
-		}
-	}
+	i := d.diffRow(1, line)
 	if i < 0 {
 		return wui.Rect{}, false
 	}
-	g := d.geomNow(d.style)
-	l := d.cache.line(1, line, d.style)
-	off = min(max(off, 0), len(l.u16)-1)
-	cr := l.l.Caret(l.u16[off])
+	s := &d.style
+	g := d.geomNow(s)
+	l := d.cache.line(1, line, s)
+	cr := l.l.Caret(l.u16At(off))
 	x := g.paneX[1] + g.textX - d.scrollX[1] + cr.X
 	y := float32(d.wrap.top(i)+l.caretRow(off))*g.lh - d.ScrollY
 	return wui.Rect{X: x, Y: y, W: g.cw, H: g.lh}, true
@@ -233,12 +225,12 @@ func (d *editLayer) Focused() bool { return d.focused }
 func (d *editLayer) Focus() { d.focus = true }
 
 // Command 执行一个编辑器命令（菜单、命令面板来的，和按了它的键一样），做了返回 true；ged 不做的交给 Style.Fallback。
-// 还没画过（没有 Style）时什么都不做。
+// 还没画过（没有 Style）或新的一边为空时什么都不做。
 func (d *Diff) Command(cmd editor.Command) bool {
-	if d.style == nil || d.w <= 0 {
+	if !d.hasStyle() || d.w <= 0 || len(d.lines[1]) == 0 {
 		return false
 	}
-	s := d.style
+	s := &d.style
 	g := d.geomNow(s)
 	c, ok := d.caret(s)
 	if !ok {
@@ -252,20 +244,6 @@ func (d *Diff) Command(cmd editor.Command) bool {
 		s.Changed()
 	}
 	return true
-}
-
-// Lookup 是 ev（按键）在键位表里对应的命令（和视图自己查的一样，和弦也认）：eaten 是键被和弦吃掉了
-// （和弦的第一个键，或没查到的第二个键），这时 cmd 是 NoCommand。给 Style.Intercept 用：多光标时键交给别人做。
-func (d *Diff) Lookup(ev wui.InputEvent) (cmd editor.Command, eaten bool) {
-	if d.style == nil || ev.Kind != wui.InputKeyDown {
-		return editor.NoCommand, false
-	}
-	switch cmd := d.keys.lookup(ev, d.style, d.plain); cmd {
-	case chordPending, chordDropped:
-		return editor.NoCommand, true
-	default:
-		return cmd, false
-	}
 }
 
 // FoldImports 折起前 200 行里第一段能折的导入（docs.EditorView 要的；见 folder.imports）。

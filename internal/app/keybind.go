@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/text"
@@ -644,26 +645,12 @@ func (ps PrefsMod) writeKeybindings(list []Keybinding) {
 	}
 }
 
-// writeFileAtomic 先写临时文件再改名过去，写到一半不会留下半个文件。
+// writeFileAtomic 先建目录再经 files.WriteAtomic 原子落盘（0600），写到一半不会留下半个文件。
 func writeFileAtomic(p string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(p), "."+filepath.Base(p)+".*")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.Write(data)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), p)
-	}
-	if err != nil {
-		os.Remove(tmp.Name())
-	}
-	return err
+	return files.WriteAtomic(p, data, 0o600)
 }
 
 // OpenKeybindings 在主窗口里把 keybindings.json 开成标签（没有就先写一个空数组）。

@@ -18,28 +18,11 @@ import (
 
 type (
 	peekKey     struct{ d *docs.Doc }
-	peekWrapKey struct{ d *docs.Doc }
 	peekClipKey struct{ d *docs.Doc }
 )
 
-// peekCardAtEdActs 是 peekCardAt 要编辑器模块做的事（app.EdMod 满足它）。
-type peekCardAtEdActs interface {
-	CanStepPeek(dir int) bool
-	ClosePeek()
-	PeekOpenDiff()
-	PeekRevert()
-	PeekStage()
-	PeekStep(dir int)
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
-// peekCardAtMDActs 是 peekCardAt 要Markdown 模块做的事（app.MDMod 满足它）。
-type peekCardAtMDActs interface {
-	EditorFont() wui.Font
-}
-
 // peekCardAt 是卡本身：clipLeft 是裁剪框左边（编辑器装订线右缘），top 是卡顶离编辑器顶多远，check 每帧看滚动变了没有。
-func peekCardAt(actEd peekCardAtEdActs, actMD peekCardAtMDActs, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h text.DiffHunk, i, n int) {
+func peekCardAt(actEd app.EdMod, actMD app.MDMod, c *wui.Context, d *docs.Doc, clipLeft, top, maxH, lh float32, check func(*wui.Painter, wui.Rect), h text.DiffHunk, i, n int) {
 	t := c.Theme()
 	ct := fullCodeTheme(t)
 	clip := wui.Box(c.Key(peekClipKey{d})).Absolute().Top(0).Bottom(0).Left(clipLeft).Right(8).Clip().PassThrough().Draw(check)
@@ -51,27 +34,15 @@ func peekCardAt(actEd peekCardAtEdActs, actMD peekCardAtMDActs, c *wui.Context, 
 			actEd.ClosePeek()
 		}
 		card.Children(func() {
-			peekHead(actEd, c, d, h, i, n)
+			peekHead(actEd, c, d, h, i, n, ct)
 			peekBody(c, d, h, lh, ct, actMD.EditorFont())
 		})
 	})
 }
 
-// peekHeadActs 是 peekHead 要编辑器模块做的事（app.EdMod 满足它）。
-type peekHeadActs interface {
-	CanStepPeek(dir int) bool
-	ClosePeek()
-	PeekOpenDiff()
-	PeekRevert()
-	PeekStage()
-	PeekStep(dir int)
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
 // peekHead 是卡的头一行：第 k / n 处改动 · −a +b，右边 ↑ ↓、还原、暂存、在 Diff 中打开、✕。
-func peekHead(act peekHeadActs, c *wui.Context, d *docs.Doc, h text.DiffHunk, i, n int) {
+func peekHead(act app.EdMod, c *wui.Context, d *docs.Doc, h text.DiffHunk, i, n int, ct *ged.Theme) {
 	t := c.Theme()
-	ct := fullCodeTheme(t)
 	wui.Row(c).Padding(4, 6, 4, 10).Gap(4).AlignItems(wui.Center).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
 		wui.Text(c, i18n.Tf("第 %d / %d 处改动", i+1, n)).FontSize(11.5).FontWeight(500).SingleLine().Shrink(0)
 		wui.Text(c, "·").FontSize(11.5).TextColor(t.TextMuted).Shrink(0)

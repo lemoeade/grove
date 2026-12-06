@@ -62,6 +62,7 @@ func (m *Matcher) compileAdvanced(q Query) error {
 	quick := regexp2.MustCompile(q.Text, opt, regexp2.OptionMaintainCaptureOrder())
 	adv.MatchTimeout, quick.MatchTimeout = advTimeout, previewTimeout
 	m.adv, m.quick, m.expand = adv, quick, true
+	m.pre1, m.pre2 = extractAdvPrefilter(q.Text, !q.CaseSensitive)
 	return nil
 }
 
@@ -77,12 +78,13 @@ type advHit struct {
 // advHits 把整个 data 匹配一遍，按起点（字节）记下每一处换成 repl 的文字：环视要看匹配前后的字，
 // 不能像 RE2 那样从这一处切开再配；也省得每一处都把整个文件解码一遍。超时报错。
 func (m *Matcher) advHits(data []byte, repl string) (map[int]advHit, error) {
-	src := bytesString(data)
+	bom := bomLen(data)
+	src := bytesString(data[bom:])
 	hits := map[int]advHit{}
 	hit, err := m.adv.FindStringMatch(src)
 	for n := 0; hit != nil && err == nil && n < 2*MaxLimit; n++ {
 		loc, names := advLoc(hit)
-		hits[loc[0]] = advHit{loc[1] - loc[0], string(expandTemplate(nil, repl, src, loc, names))}
+		hits[bom+loc[0]] = advHit{loc[1] - loc[0], string(expandTemplate(nil, repl, src, loc, names))}
 		hit, err = m.adv.FindNextMatch(hit)
 	}
 	if err != nil {

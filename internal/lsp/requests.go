@@ -64,29 +64,23 @@ func (s *Server) Features() Features {
 	return Features{}
 }
 
-// begin 是请求的公共开头：查就绪和能力，在锁外按协商的编码算参数（mk 拿到 d 的 URI 和编码），再在锁里同步 d
-// （d 为 nil 时同步所有文档）并把请求排进连接。
-func (s *Server) begin(ctx context.Context, d *Doc, method string, need func(ServerCapabilities) bool, mk func(DocumentURI, Encoding) any) (*call, *session, Encoding, error) {
-	k, ss, enc, _, err := s.beginAt(ctx, d, method, need, mk)
-	return k, ss, enc, err
-}
-
-// beginAt 同 begin，另外返回请求排进连接时的 s.wire（回复里不带版本的编辑按它找回当时发出去的文本）。
-// need 在锁里调。
-func (s *Server) beginAt(ctx context.Context, d *Doc, method string, need func(ServerCapabilities) bool, mk func(DocumentURI, Encoding) any) (*call, *session, Encoding, int32, error) {
+// callRaw 是普通文档 / 工作区请求的公共路径：查就绪和能力，在锁外按协商的编码算参数（mk 拿到 d 的 URI 和编码），
+// 再在锁里同步 d（d 为 nil 时同步所有文档）并排进连接、等回复解进 dst 并记 reqDone；另外返回请求排进连接时的 s.wire
+// （回复里不带版本的编辑按它找回当时发出去的文本）。need 在锁里调。
+func (s *Server) callRaw(ctx context.Context, d *Doc, method string, need func(ServerCapabilities) bool, mk func(DocumentURI, Encoding) any, dst any) (*session, Encoding, int32, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, "", 0, err // 已经被新请求顶掉了：不发
+		return nil, "", 0, err // 已经被新请求顶掉了：不发
 	}
 	s.mu.Lock()
 	ss := s.sess
 	if ss == nil || !ss.ready {
 		s.mu.Unlock()
-		return nil, nil, "", 0, ErrNotReady
+		return nil, "", 0, ErrNotReady
 	}
 	enc, ok := ss.enc, need(ss.caps)
 	s.mu.Unlock()
 	if !ok {
-		return nil, nil, "", 0, ErrUnsupported
+		return nil, "", 0, ErrUnsupported
 	}
 	var uri DocumentURI
 	if d != nil {
@@ -94,23 +88,37 @@ func (s *Server) beginAt(ctx context.Context, d *Doc, method string, need func(S
 	}
 	params := mk(uri, enc) // 长行的换算不占锁
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.sess != ss {
-		return nil, nil, "", 0, ErrNotReady
+		s.mu.Unlock()
+		return nil, "", 0, ErrNotReady
 	}
 	if d != nil {
 		ds := s.docs[uri]
 		if ds == nil || ds.holders[d.Holder] == nil {
-			return nil, nil, "", 0, ErrNotOpen
+			s.mu.Unlock()
+			return nil, "", 0, ErrNotOpen
 		}
 		h := ds.holders[d.Holder]
+		// 版本不能倒退：滞后的后台请求（旧快照）直接拒绝，避免把旧快照坐标发给已同步新版文本的服务器（如改名改错符号）
+		if d.Version < h.version {
+			s.mu.Unlock()
+			return nil, "", 0, ErrEditVersion
+		}
 		h.version, h.text = d.Version, d.Text
 		ds.want = d.Holder
 		s.syncDocLocked(ss, ds)
 	} else {
 		s.syncAllLocked()
 	}
-	return ss.conn.start(method, params), ss, enc, s.wire, nil
+	ss.inFlight++
+	s.stopTimer(&s.idle)
+	k, at := ss.conn.start(method, params), s.wire
+	s.mu.Unlock()
+	defer s.reqDone(ss)
+	if err := k.wait(ctx, dst); err != nil {
+		return nil, "", 0, err
+	}
+	return ss, enc, at, nil
 }
 
 // posParams 是只要位置的请求的参数。
@@ -144,8 +152,11 @@ type completionContext struct {
 // Completion 问 d 里字节 off 处的补全。见文件开头的约定。
 func (s *Server) Completion(ctx context.Context, d Doc, off int, tr CompletionTrigger) (Completion, error) {
 	var triggers []string
-	k, ss, enc, err := s.begin(ctx, &d, MethodCompletion, func(c ServerCapabilities) bool {
+	var keepRaw bool
+	var raw json.RawMessage
+	ss, enc, _, err := s.callRaw(ctx, &d, MethodCompletion, func(c ServerCapabilities) bool {
 		triggers = c.TriggerCharacters
+		keepRaw = c.CompletionResolve
 		return c.CompletionProvider
 	}, func(uri DocumentURI, enc Encoding) any {
 		p := completionParams{TextDocument: TextDocumentIdentifier{URI: uri}, Position: ToPos(d.Text, off, enc)}
@@ -158,15 +169,11 @@ func (s *Server) Completion(ctx context.Context, d Doc, off int, tr CompletionTr
 			p.Context = completionContext{TriggerKind: 1}
 		}
 		return p
-	})
+	}, &raw)
 	if err != nil {
 		return Completion{}, err
 	}
-	var raw json.RawMessage
-	if err := k.wait(ctx, &raw); err != nil {
-		return Completion{}, err
-	}
-	inc, items, err := decodeCompletion(raw, d.Text, enc)
+	inc, items, err := decodeCompletionOpts(raw, d.Text, enc, keepRaw)
 	if err != nil {
 		return Completion{}, err
 	}
@@ -183,9 +190,10 @@ func (s *Server) Resolve(ctx context.Context, it CompletionItem) (CompletionItem
 	if err := ctx.Err(); err != nil {
 		return it, err
 	}
+	payload := it.resolvePayload()
 	s.mu.Lock()
 	ss := s.sess
-	if ss == nil || !ss.ready || ss != it.ss || it.raw == nil {
+	if ss == nil || !ss.ready || ss != it.ss {
 		s.mu.Unlock()
 		return it, ErrNotReady
 	}
@@ -193,8 +201,15 @@ func (s *Server) Resolve(ctx context.Context, it CompletionItem) (CompletionItem
 		s.mu.Unlock()
 		return it, ErrUnsupported
 	}
-	k := ss.conn.start(MethodCompletionResolve, it.raw)
+	if payload == nil {
+		s.mu.Unlock()
+		return it, ErrNotReady
+	}
+	ss.inFlight++
+	s.stopTimer(&s.idle)
+	k := ss.conn.start(MethodCompletionResolve, payload)
 	s.mu.Unlock()
+	defer s.reqDone(ss)
 	var raw json.RawMessage
 	if err := k.wait(ctx, &raw); err != nil {
 		return it, err
@@ -226,7 +241,8 @@ type signatureHelpContext struct {
 
 // SignatureHelp 问 d 里字节 off 处的签名帮助。见文件开头的约定。
 func (s *Server) SignatureHelp(ctx context.Context, d Doc, off int, tr SignatureTrigger) (SignatureHelp, error) {
-	k, _, enc, err := s.begin(ctx, &d, MethodSignatureHelp, func(c ServerCapabilities) bool { return c.SignatureHelpProvider },
+	var raw json.RawMessage
+	_, enc, _, err := s.callRaw(ctx, &d, MethodSignatureHelp, func(c ServerCapabilities) bool { return c.SignatureHelpProvider },
 		func(uri DocumentURI, enc Encoding) any {
 			p := signatureHelpParams{TextDocument: TextDocumentIdentifier{URI: uri}, Position: ToPos(d.Text, off, enc)}
 			p.Context = signatureHelpContext{TriggerKind: 1, IsRetrigger: tr.Retrigger}
@@ -237,12 +253,8 @@ func (s *Server) SignatureHelp(ctx context.Context, d Doc, off int, tr Signature
 				p.Context.TriggerKind = 3
 			}
 			return p
-		})
+		}, &raw)
 	if err != nil {
-		return SignatureHelp{}, err
-	}
-	var raw json.RawMessage
-	if err := k.wait(ctx, &raw); err != nil {
 		return SignatureHelp{}, err
 	}
 	sigs, active, err := decodeSignatureHelp(raw, enc)
@@ -265,16 +277,13 @@ type documentSymbolParams struct {
 // DocumentSymbols 问 d 的符号（大纲）。见文件开头的约定。
 func (s *Server) DocumentSymbols(ctx context.Context, d Doc) (DocumentSymbols, error) {
 	var uri DocumentURI
-	k, _, enc, err := s.begin(ctx, &d, MethodDocumentSymbol, func(c ServerCapabilities) bool { return c.DocumentSymbolProvider },
+	var raw json.RawMessage
+	_, enc, _, err := s.callRaw(ctx, &d, MethodDocumentSymbol, func(c ServerCapabilities) bool { return c.DocumentSymbolProvider },
 		func(u DocumentURI, _ Encoding) any {
 			uri = u
 			return documentSymbolParams{TextDocument: TextDocumentIdentifier{URI: u}}
-		})
+		}, &raw)
 	if err != nil {
-		return DocumentSymbols{}, err
-	}
-	var raw json.RawMessage
-	if err := k.wait(ctx, &raw); err != nil {
 		return DocumentSymbols{}, err
 	}
 	syms, err := decodeDocumentSymbols(raw, uri, d.Text, enc)
@@ -291,13 +300,10 @@ type workspaceSymbolParams struct {
 // WorkspaceSymbols 按 query 搜工作区符号（不做 workspaceSymbol/resolve），最多 1000 个。会先把所有登记文档的
 // 改动同步给服务器。见文件开头的约定（没有 ErrNotOpen）。
 func (s *Server) WorkspaceSymbols(ctx context.Context, query string) (WorkspaceSymbols, error) {
-	k, _, enc, err := s.begin(ctx, nil, MethodWorkspaceSymbol, func(c ServerCapabilities) bool { return c.WorkspaceSymbolProvider },
-		func(DocumentURI, Encoding) any { return workspaceSymbolParams{Query: query} })
-	if err != nil {
-		return WorkspaceSymbols{}, err
-	}
 	var raw json.RawMessage
-	if err := k.wait(ctx, &raw); err != nil {
+	_, enc, _, err := s.callRaw(ctx, nil, MethodWorkspaceSymbol, func(c ServerCapabilities) bool { return c.WorkspaceSymbolProvider },
+		func(DocumentURI, Encoding) any { return workspaceSymbolParams{Query: query} }, &raw)
+	if err != nil {
 		return WorkspaceSymbols{}, err
 	}
 	syms, err := decodeWorkspaceSymbols(raw)
@@ -327,17 +333,14 @@ type referenceParams struct {
 
 // References 问 d 里字节 off 处的符号的引用；includeDecl 为 true 时也包括声明本身。见文件开头的约定。
 func (s *Server) References(ctx context.Context, d Doc, off int, includeDecl bool) (References, error) {
-	k, _, enc, err := s.begin(ctx, &d, MethodReferences, func(c ServerCapabilities) bool { return c.ReferencesProvider },
+	var locs Locations
+	_, enc, _, err := s.callRaw(ctx, &d, MethodReferences, func(c ServerCapabilities) bool { return c.ReferencesProvider },
 		func(uri DocumentURI, enc Encoding) any {
 			p := referenceParams{TextDocument: TextDocumentIdentifier{URI: uri}, Position: ToPos(d.Text, off, enc)}
 			p.Context.IncludeDeclaration = includeDecl
 			return p
-		})
+		}, &locs)
 	if err != nil {
-		return References{}, err
-	}
-	var locs Locations
-	if err := k.wait(ctx, &locs); err != nil {
 		return References{}, err
 	}
 	return References{Holder: d.Holder, Version: d.Version, Encoding: enc, Locations: locs}, nil

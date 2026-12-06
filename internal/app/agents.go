@@ -1,7 +1,8 @@
 package app
 
 import (
-	"hash/fnv"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -62,19 +63,53 @@ func (tm TermMod) now() time.Time {
 	return time.Now()
 }
 
-// agentNames 是认作 agent 的命令名：默认的加设置里的（逗号或空格分开）。
-func (tm TermMod) agentNames() []string {
-	names := slices.Clone(DefaultAgents)
-	for _, f := range strings.FieldsFunc(tm.a.W.Shared.Settings.AgentNames, func(r rune) bool { return r == ',' || r == ' ' || r == '，' }) {
-		if f = strings.TrimSpace(f); f != "" && !slices.Contains(names, f) {
-			names = append(names, f)
+// agentExtra 是设置里额外填的 agent 命令名（不含 DefaultAgents），按配置字符串缓存，未改时零分配。
+func (tm TermMod) agentExtra() []string {
+	cfg := tm.a.W.Shared.Settings.AgentNames
+	t := &tm.a.Ws.Term
+	if cfg == t.agentCfg {
+		return t.agentExtra
+	}
+	t.agentCfg = cfg
+	t.agentExtra = t.agentExtra[:0]
+	if cfg != "" {
+		for _, f := range strings.FieldsFunc(cfg, func(r rune) bool { return r == ',' || r == ' ' || r == '，' }) {
+			if f = strings.TrimSpace(f); f != "" && !slices.Contains(DefaultAgents, f) && !slices.Contains(t.agentExtra, f) {
+				t.agentExtra = append(t.agentExtra, f)
+			}
 		}
 	}
-	return names
+	return t.agentExtra
 }
 
-// isAgent 是前台命令 job 在名单里。
-func (tm TermMod) isAgent(job string) bool { return matchAgent(tm.agentNames(), job) }
+// agentNames 是认作 agent 的命令名：默认的加设置里的（逗号或空格分开）。
+func (tm TermMod) agentNames() []string {
+	extra := tm.agentExtra()
+	if len(extra) == 0 {
+		return DefaultAgents
+	}
+	names := make([]string, 0, len(DefaultAgents)+len(extra))
+	names = append(names, DefaultAgents...)
+	return append(names, extra...)
+}
+
+// isAgent 是前台命令 job 在名单里（零分配快路径：先过滤空/未知，再查默认名单与缓存的设置名单）。
+func (tm TermMod) isAgent(job string) bool {
+	if job == "" || job == "?" {
+		return false
+	}
+	for _, n := range DefaultAgents {
+		if strings.EqualFold(job, n) {
+			return true
+		}
+	}
+	for _, n := range tm.agentExtra() {
+		if strings.EqualFold(job, n) {
+			return true
+		}
+	}
+	return false
+}
 
 // paneLooked 是用户正看着这一格：键盘在它上面。
 func (tm TermMod) paneLooked(p *TermPane) bool {
@@ -129,9 +164,9 @@ func (tm TermMod) PaneAgent(p *TermPane) AgentKind {
 // TabAgent 是终端标签里最需要你的那一格的状态。
 func (tm TermMod) TabAgent(tab *TermTab) AgentKind {
 	k := AgentNone
-	for _, p := range tab.Panes() {
+	tab.Root.Each(func(p *TermPane) {
 		k = max(k, tm.PaneAgent(p))
-	}
+	})
 	return k
 }
 
@@ -163,6 +198,7 @@ func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 	if w.Real != "" {
 		path = w.Real
 	}
+	var pathReal string
 	tm.eachPane(func(pr *Repo, p *TermPane) {
 		k := tm.PaneAgent(p)
 		if k <= best.State {
@@ -172,7 +208,10 @@ func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 		if dir == "" {
 			dir = pr.Root
 		}
-		if !inWorktree(r, path, dir) {
+		if pathReal == "" {
+			pathReal = tm.realPath(path)
+		}
+		if !tm.inWorktree(r, path, pathReal, dir) {
 			return
 		}
 		best = AgentState{State: k, Repo: pr, Tab: tm.tabOfPane(p), Pane: p}
@@ -186,17 +225,90 @@ func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 	return best
 }
 
-// inWorktree 是目录 dir 落在工作树 path 里，而且不在仓库 r 别的、套在 path 里面的工作树里。
-func inWorktree(r *Repo, path, dir string) bool {
-	if !git.SamePath(path, dir) && git.Under(path, dir) == "" {
+// realPath 缓存 git.RealPath（每 5 秒刷新、最多 64 条），避免每帧查各工作树状态时反复 EvalSymlinks。
+func (tm TermMod) realPath(p string) string {
+	if p == "" {
+		return ""
+	}
+	t := &tm.a.Ws.Term
+	now := tm.now()
+	if t.realCache != nil && !now.Before(t.realAt) && now.Sub(t.realAt) < 5*time.Second {
+		if r, ok := t.realCache[p]; ok {
+			return r
+		}
+	} else {
+		t.realAt = now
+		if t.realCache == nil {
+			t.realCache = map[string]string{}
+		} else {
+			clear(t.realCache)
+		}
+	}
+	if len(t.realCache) >= 64 {
+		clear(t.realCache)
+	}
+	r := git.RealPath(p)
+	t.realCache[p] = r
+	return r
+}
+
+// pathMatchReal 零分配判断已 Clean 且解开符号链接的路径 p 是否等于 base 或严格位于 base 之下。
+func pathMatchReal(base, p string) (same, under bool) {
+	if base == "" || p == "" {
+		return false, false
+	}
+	if base == p {
+		return true, false
+	}
+	fold := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
+	if len(p) == len(base) {
+		return fold && strings.EqualFold(base, p), false
+	}
+	if len(p) < len(base) {
+		return false, false
+	}
+	sep := byte(filepath.Separator)
+	var prefixOK bool
+	if base[len(base)-1] == sep {
+		prefixOK = p[:len(base)] == base || (fold && strings.EqualFold(p[:len(base)], base))
+	} else {
+		prefixOK = p[len(base)] == sep && (p[:len(base)] == base || (fold && strings.EqualFold(p[:len(base)], base)))
+	}
+	if prefixOK {
+		return false, true
+	}
+	return false, false
+}
+
+// inWorktree 是目录 dir 落在工作树 path（其真实路径为 pathReal）里，而且不在仓库 r 别的、套在 path 里面的工作树里。
+func (tm TermMod) inWorktree(r *Repo, path, pathReal, dir string) bool {
+	if path == dir {
+		return true
+	}
+	dirReal := tm.realPath(dir)
+	same, under := pathMatchReal(pathReal, dirReal)
+	if same {
+		return true
+	}
+	if !under {
 		return false
 	}
 	for _, o := range r.Wt.List {
-		if o.Path == path || o.Real == path || git.SamePath(o.Path, path) {
+		if o.Path == path || o.Real == path {
 			continue
 		}
-		if git.Under(path, o.Path) != "" && (git.SamePath(o.Path, dir) || git.Under(o.Path, dir) != "") {
-			return false
+		op := o.Real
+		if op == "" {
+			op = o.Path
+		}
+		oReal := tm.realPath(op)
+		if osame, _ := pathMatchReal(pathReal, oReal); osame {
+			continue
+		}
+		if _, oUnder := pathMatchReal(pathReal, oReal); oUnder {
+			if ds, du := pathMatchReal(oReal, dirReal); ds || du {
+				return false
+			}
 		}
 	}
 	return true
@@ -205,7 +317,7 @@ func inWorktree(r *Repo, path, dir string) bool {
 // GoToPane 切到这一格终端（工作树行上的终端按钮、"需要你"条的上一个 / 下一个用）：底栏的打开底栏、切到它的仓库和标签，
 // 编辑器区的切到那个标签；键盘给这一格，等你的记号随之去掉。
 func (tm TermMod) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
-	if r == nil || tab == nil || p == nil || tab.Root.leaf(p) == nil {
+	if r == nil || tab == nil || p == nil || tab.Root.Find(p) == nil {
 		return
 	}
 	tab.Active = p
@@ -325,9 +437,7 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 			s := agentSeen{job: fg[j.pid]}
 			agent := matchAgent(names, s.job)
 			if agent && j.term != nil {
-				h := fnv.New64a()
-				h.Write([]byte(j.term.Text()))
-				s.sig = h.Sum64()
+				s.sig = fnv64aString(j.term.Text())
 				if old.sig != 0 && s.sig != old.sig {
 					j.p.paneOutput(now)
 				}
@@ -365,6 +475,20 @@ func (tm TermMod) noteAgents(jobs []agentJob) {
 		}
 	}
 	tm.syncAgents()
+}
+
+// fnv64aString 原地计算字符串的 FNV-1a 64 位哈希（与 hash/fnv.New64a 一致，避免整份 []byte 拷贝）。
+func fnv64aString(s string) uint64 {
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	h := uint64(offset64)
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= prime64
+	}
+	return h
 }
 
 // matchAgent 是前台命令 job 在名单 names 里（不分大小写）。

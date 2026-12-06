@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
@@ -52,9 +53,15 @@ func (gm GitMod) StashDrop(r *Repo, s git.Stash) {
 // stashCheck 是排到命令、跑之前（后台）核对 s.Ref 还指着 s.Hash：问的时候到排到它之间，别处（终端、别的工具、
 // 队列里排在前面的贮藏 / 弹出）可能挪了序号，按旧序号就弹出 / 丢掉了别的那条。
 func stashCheck(s git.Stash) func(ctx context.Context, root string) error {
-	return func(_ context.Context, root string) error {
-		out, err := git.Run(root, "rev-parse", "-q", "--verify", s.Ref)
-		if err != nil || strings.TrimSpace(string(out)) != s.Hash {
+	return func(ctx context.Context, root string) error {
+		out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "--end-of-options", s.Ref)
+		if err != nil {
+			if errors.Is(err, git.ErrCanceled) || ctx.Err() != nil {
+				return git.ErrCanceled
+			}
+			return humanErr(i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
+		}
+		if strings.TrimSpace(string(out)) != s.Hash {
 			return humanErr(i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
 		}
 		return nil
@@ -90,7 +97,7 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 		}
 		groups[ch.Commit] = append(groups[ch.Commit], ch.Path)
 		n++
-		if slices.ContainsFunc(r.Status.Changes, func(c git.Change) bool { return c.Path == ch.Path }) {
+		if _, ok := r.Status.ChangeAt(ch.Path); ok {
 			dirty = append(dirty, ch.Path)
 		}
 	}
@@ -117,36 +124,42 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
 func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
 	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.stashDoc = "", s.Hash, gm.ed().CurrentDoc()
-	if PanelOf(r).StashOpen[s.Hash] {
-		delete(PanelOf(r).StashOpen, s.Hash)
+	p := PanelOf(r)
+	if p.StashOpen[s.Hash] {
+		delete(p.StashOpen, s.Hash)
+		p.ver++
 		gm.syncChangeSel()
 		return
 	}
-	if PanelOf(r).StashOpen == nil {
-		PanelOf(r).StashOpen = map[string]bool{}
+	if p.StashOpen == nil {
+		p.StashOpen = map[string]bool{}
 	}
-	PanelOf(r).StashOpen[s.Hash] = true
+	p.StashOpen[s.Hash] = true
+	p.ver++
 	gm.syncChangeSel()
-	if _, ok := PanelOf(r).StashFiles[s.Hash]; ok {
+	if _, ok := p.StashFiles[s.Hash]; ok {
 		return
 	}
 	root := r.Root
 	core.Go(repoScope(gm.a, r), func(ctx context.Context) ([]git.Change, error) {
 		return git.StashFiles(ctx, root, s)
 	}, func(fs []git.Change, err error) {
-		if !PanelOf(r).StashOpen[s.Hash] || r.Gone() { // 读的时候收起了、移除了仓库
+		p := PanelOf(r)
+		if !p.StashOpen[s.Hash] || r.Gone() { // 读的时候收起了、移除了仓库
 			return
 		}
 		if err != nil {
-			delete(PanelOf(r).StashOpen, s.Hash)
+			delete(p.StashOpen, s.Hash)
+			p.ver++
 			gm.syncChangeSel()
 			gm.a.Fail(i18n.T("读贮藏的文件失败"), err)
 			return
 		}
-		if PanelOf(r).StashFiles == nil {
-			PanelOf(r).StashFiles = map[string][]git.Change{}
+		if p.StashFiles == nil {
+			p.StashFiles = map[string][]git.Change{}
 		}
-		PanelOf(r).StashFiles[s.Hash] = fs
+		p.StashFiles[s.Hash] = fs
+		p.ver++
 		gm.syncChangeSel()
 	})
 }
@@ -159,18 +172,25 @@ func (p *RepoPanel) StashLoading(hash string) bool {
 
 // syncStashOpen 在重读了贮藏列表之后：不在了的贮藏（弹出、丢弃）收起，读过的文件也扔掉。
 func syncStashOpen(r *Repo) {
+	p := PanelOf(r)
 	has := func(h string) bool {
 		return slices.ContainsFunc(r.Extra.Stashes, func(s git.Stash) bool { return s.Hash == h })
 	}
-	for h := range PanelOf(r).StashOpen {
+	changed := false
+	for h := range p.StashOpen {
 		if !has(h) {
-			delete(PanelOf(r).StashOpen, h)
+			delete(p.StashOpen, h)
+			changed = true
 		}
 	}
-	for h := range PanelOf(r).StashFiles {
+	for h := range p.StashFiles {
 		if !has(h) {
-			delete(PanelOf(r).StashFiles, h)
+			delete(p.StashFiles, h)
+			changed = true
 		}
+	}
+	if changed {
+		p.ver++
 	}
 }
 
@@ -214,6 +234,6 @@ func (gm GitMod) WebLines(d *docs.Doc) (u string, ok bool) {
 		l1-- // 选到下一行行首的不算那一行
 	}
 	u = gm.WebOf(r).Lines(r.WebRef(), d.Rel, l0+1, l1+1)
-	dirty := slices.ContainsFunc(r.Status.Changes, func(ch git.Change) bool { return ch.Path == d.Rel })
+	_, dirty := r.Status.ChangeAt(d.Rel)
 	return u, !d.Modified() && !dirty
 }

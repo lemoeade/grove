@@ -37,7 +37,8 @@ type lspSig struct {
 	has      bool // 有结果
 	res      lsp.SignatureHelp
 	srv      string
-	tip      *docs.Tip // ged 上显示着的那个提示（被别的换掉就是关了）
+	tip      *docs.Tip     // ged 上显示着的那个提示（被别的换掉就是关了）
+	info     SignatureInfo // 缓存已去 Markdown 标记的签名说明，避免每帧重跑正则
 }
 
 // lspCloseSig 关掉签名帮助（在等的请求作废）。
@@ -163,6 +164,7 @@ func (lm LSPMod) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 			return
 		}
 		s.res, s.has, s.srv = res, true, srv.Name()
+		s.info = buildSignatureInfo(res, s.srv)
 		lm.lspShowSig(d)
 	})
 }
@@ -194,19 +196,15 @@ type SignatureInfo struct {
 	Server               string
 }
 
-// SignatureInfo 是 d 上的签名帮助；没开着、还没结果 ok 为 false。
-func (lm LSPMod) SignatureInfo(d *docs.Doc) (SignatureInfo, bool) {
-	s := &lm.a.Ws.lsps.sig
-	if !s.active || !s.has || s.d != d || len(s.res.Signatures) == 0 {
-		return SignatureInfo{}, false
-	}
-	act := min(max(s.res.Active, 0), len(s.res.Signatures)-1)
-	sg := s.res.Signatures[act]
-	in := SignatureInfo{Label: sg.Label, ParamStart: -1, ParamEnd: -1, Active: act, Count: len(s.res.Signatures),
-		Doc: complDoc(sg.Documentation), Server: s.srv}
+// buildSignatureInfo 把协议返回的签名帮助转成界面用的 SignatureInfo（去除 Markdown 标记）。
+func buildSignatureInfo(res lsp.SignatureHelp, srv string) SignatureInfo {
+	act := min(max(res.Active, 0), len(res.Signatures)-1)
+	sg := res.Signatures[act]
+	in := SignatureInfo{Label: sg.Label, ParamStart: -1, ParamEnd: -1, Active: act, Count: len(res.Signatures),
+		Doc: complDoc(sg.Documentation), Server: srv}
 	p := sg.ActiveParam
 	if p < 0 {
-		p = s.res.ActiveParam
+		p = res.ActiveParam
 	}
 	if p >= 0 && p < len(sg.Params) {
 		pr := sg.Params[p]
@@ -220,7 +218,19 @@ func (lm LSPMod) SignatureInfo(d *docs.Doc) (SignatureInfo, bool) {
 		}
 		in.ParamDoc = complDoc(pr.Documentation)
 	}
-	return in, true
+	return in
+}
+
+// SignatureInfo 是 d 上的签名帮助；没开着、还没结果 ok 为 false。
+func (lm LSPMod) SignatureInfo(d *docs.Doc) (SignatureInfo, bool) {
+	s := &lm.a.Ws.lsps.sig
+	if !s.active || !s.has || s.d != d || len(s.res.Signatures) == 0 {
+		return SignatureInfo{}, false
+	}
+	if s.info.Count == 0 {
+		s.info = buildSignatureInfo(s.res, s.srv)
+	}
+	return s.info, true
 }
 
 // lspSigTick 是 LSPTick 里签名帮助的那份。

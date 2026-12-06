@@ -38,9 +38,13 @@ type Terminals struct {
 	agents     *agentPoller // 后台看终端前台的 agent（agents.go）
 	edTab      *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
 	edRepo     *Repo
-	Rename     *TermRename // 正在改名的终端标签，nil 为没有
-	pidPolling bool        // 在后台找排队的格的 shell 进程号（pollPids；队是几个窗口共用的，procState.claim.wait）
-	home       *Repo       // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
+	Rename     *TermRename       // 正在改名的终端标签，nil 为没有
+	pidPolling bool              // 在后台找排队的格的 shell 进程号（pollPids；队是几个窗口共用的，procState.claim.wait）
+	home       *Repo             // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
+	agentCfg   string            // 上次解析的 Settings.AgentNames，未变时零分配复用 agentExtra
+	agentExtra []string          // 设置里额外配置的 agent 命令名（不含 DefaultAgents）
+	realCache  map[string]string // 路径 → git.RealPath 缓存（最多 64 条，避免每帧反复 EvalSymlinks）
+	realAt     time.Time         // 上次重建 realCache 的时刻
 }
 
 func termsExtKey() repo.ExtKey[RepoTerms] { return repo.ExtKey[RepoTerms]{Name: "app.terms"} }
@@ -152,13 +156,8 @@ type TermFind struct {
 	Text string
 }
 
-// TermNode 是一个终端标签里的分屏：叶子是一格（Pane），否则是左右（Row）或上下分的两半，A 占 Ratio。
-type TermNode struct {
-	Pane  *TermPane
-	Row   bool
-	Ratio float32
-	A, B  *TermNode
-}
+// TermNode 是一个终端标签里的分屏：叶子是一格（Leaf），否则是左右（Row）或上下分的两半，A 占 Ratio。
+type TermNode = SplitNode[*TermPane]
 
 // TermTab 是一个终端标签：在底栏（Repo.Terms），或开在编辑器区（Repo.EdTerms，InEditor；termeditor.go）。
 type TermTab struct {
@@ -176,8 +175,14 @@ func allTerms(r *Repo) []*TermTab { return append(slices.Clip(TermsOf(r).Tabs), 
 
 // tabOf 是格 p 所在的终端标签（底栏的或编辑器区的）；不在这个仓库里为 nil。
 func tabOf(r *Repo, p *TermPane) *TermTab {
-	for _, t := range allTerms(r) {
-		if t.Root.leaf(p) != nil {
+	rt := TermsOf(r)
+	for _, t := range rt.Tabs {
+		if t.Root.Find(p) != nil {
+			return t
+		}
+	}
+	for _, t := range rt.Ed {
+		if t.Root.Find(p) != nil {
 			return t
 		}
 	}
@@ -185,66 +190,17 @@ func tabOf(r *Repo, p *TermPane) *TermTab {
 }
 
 // Panes 是标签里的格，从左到右、从上到下。
-func (t *TermTab) Panes() []*TermPane {
-	var out []*TermPane
-	var walk func(n *TermNode)
-	walk = func(n *TermNode) {
-		if n.Pane != nil {
-			out = append(out, n.Pane)
-			return
-		}
-		walk(n.A)
-		walk(n.B)
-	}
-	walk(t.Root)
-	return out
-}
+func (t *TermTab) Panes() []*TermPane { return t.Root.Leaves() }
 
-// leaf 是 p 所在的叶子，没有为 nil。
-func (n *TermNode) leaf(p *TermPane) *TermNode {
-	if n.Pane != nil {
-		if n.Pane == p {
-			return n
-		}
-		return nil
-	}
-	if l := n.A.leaf(p); l != nil {
-		return l
-	}
-	return n.B.leaf(p)
-}
-
-// cut 把 p 从分屏里拿掉，另一半占满两半的位置，返回占过来的那一半；p 是唯一的一格时返回 nil。
-func (n *TermNode) cut(p *TermPane) *TermNode {
-	if n.Pane != nil {
-		return nil
-	}
-	for _, kid := range [2]struct{ me, other *TermNode }{{n.A, n.B}, {n.B, n.A}} {
-		if kid.me.Pane == p {
-			*n = *kid.other
-			return n
-		}
-	}
-	if s := n.A.cut(p); s != nil {
-		return s
-	}
-	return n.B.cut(p)
-}
-
-// first 是这一半里第一格。
-func (n *TermNode) first() *TermPane {
-	for n.Pane == nil {
-		n = n.A
-	}
-	return n.Pane
-}
+// PaneCount 是标签里的格数（零分配）。
+func (t *TermTab) PaneCount() int { return t.Root.Count() }
 
 // TermLabel 是终端标签显示的名字：用户起的，或者第一个"终端 · 仓库名"、往后"终端 n"；
 // 第一格用的是终端配置的，"终端"换成配置名（"fish · 仓库名"、"fish 2"）。
 func TermLabel(r *Repo, t *TermTab) string {
 	prof := ""
-	if t.Root != nil {
-		prof = t.Root.first().Profile
+	if p := t.Root.First(); p != nil {
+		prof = p.Profile
 	}
 	switch {
 	case t.Name != "":
@@ -308,8 +264,8 @@ func (tm TermMod) ActivePane() (*Repo, *TermTab, *TermPane) {
 
 // Current 是标签里有键盘的那一格（Active；它已经关了就是第一格）。
 func (t *TermTab) Current() *TermPane {
-	if t.Active == nil || t.Root.leaf(t.Active) == nil {
-		t.Active = t.Root.first()
+	if t.Active == nil || t.Root.Find(t.Active) == nil {
+		t.Active = t.Root.First()
 	}
 	return t.Active
 }
@@ -360,7 +316,7 @@ func (tm TermMod) addTermTab(r *Repo, at int, name, dir string) *TermTab {
 func (tm TermMod) newTermTab(r *Repo, name, dir string) *TermTab {
 	TermsOf(r).num++
 	p := tm.newPane(r, dir)
-	return &TermTab{Name: name, Num: TermsOf(r).num, Root: &TermNode{Pane: p}, Active: p}
+	return &TermTab{Name: name, Num: TermsOf(r).num, Root: &TermNode{Leaf: p}, Active: p}
 }
 
 // restoreSids 给还原的标签接上会话里记的 termd 会话：一个 sid 一格，几格从左到右等分（分屏的样子不记）。
@@ -371,7 +327,7 @@ func (tm TermMod) restoreSids(r *Repo, tab *TermTab, t workspace.TermTab) {
 		return
 	}
 	sids = sids[:min(len(sids), MaxPanes)]
-	panes := []*TermPane{tab.Root.Pane}
+	panes := []*TermPane{tab.Root.Leaf}
 	panes[0].Sid = sids[0]
 	for _, sid := range sids[1:] {
 		q := tm.newPane(r, t.Dir)
@@ -392,18 +348,18 @@ func (tm TermMod) restoreSplit(r *Repo, tab *TermTab, s *workspace.TermSplit) (g
 			if p.Profile != "" && tm.a.W.Shared.Settings.Profile(p.Profile) == nil {
 				gone, p.Profile = append(gone, p.Profile), ""
 			}
-			return &TermNode{Pane: p}
+			return &TermNode{Leaf: p}
 		}
 		return &TermNode{Row: s.Row, Ratio: s.Ratio, A: build(s.A), B: build(s.B)}
 	}
 	tab.Root = build(s)
-	tab.Active = tab.Root.first()
+	tab.Active = tab.Root.First()
 	return gone
 }
 
 // splitOf 是分屏树 n 在会话里的样子。
 func (tm TermMod) splitOf(r *Repo, n *TermNode) *workspace.TermSplit {
-	if p := n.Pane; p != nil {
+	if p := n.Leaf; p != nil {
 		dir := p.workDir(false)
 		if atRoot(r, dir) {
 			dir = ""
@@ -420,9 +376,9 @@ func (tm TermMod) splitOf(r *Repo, n *TermNode) *workspace.TermSplit {
 // chainPanes 是从左到右等分的几格。
 func chainPanes(ps []*TermPane) *TermNode {
 	if len(ps) == 1 {
-		return &TermNode{Pane: ps[0]}
+		return &TermNode{Leaf: ps[0]}
 	}
-	return &TermNode{Row: true, Ratio: 1 / float32(len(ps)), A: &TermNode{Pane: ps[0]}, B: chainPanes(ps[1:])}
+	return &TermNode{Row: true, Ratio: 1 / float32(len(ps)), A: &TermNode{Leaf: ps[0]}, B: chainPanes(ps[1:])}
 }
 
 func (tm TermMod) newPane(r *Repo, dir string) *TermPane {
@@ -502,7 +458,7 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 			if s := p.shellDir(); s != "" {
 				d = s
 			}
-			return tm.md().OpenLink(d, link)
+			return tm.md().TerminalLink(d, link)
 		},
 		OnTitle: func(title string) {
 			up(func() {
@@ -537,15 +493,13 @@ func (tm TermMod) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) b
 		tm.a.W.Update(zoom)
 		return true
 	}
-	for _, c := range Commands {
-		if c.Context == Terminal && c.Mods == mods && c.Key == key && c.Run != nil {
-			tm.a.W.Update(func() { // 放到下一帧前跑：改了底栏要重画
-				tm.focusPane(r, p)
-				tm.a.Ws.Term.focused = true
-				c.Run(tm.a)
-			})
-			return true
-		}
+	if c := findTermCommand(tm.a.W.Proc, mods, key); c != nil {
+		tm.a.W.Update(func() { // 放到下一帧前跑：改了底栏要重画
+			tm.focusPane(r, p)
+			tm.a.Ws.Term.focused = true
+			c.Run(tm.a)
+		})
+		return true
 	}
 	return false
 }
@@ -572,14 +526,14 @@ func (tm TermMod) FocusPane(r *Repo, p *TermPane) {
 
 func (tm TermMod) focusPane(r *Repo, p *TermPane) {
 	for i, t := range TermsOf(r).Tabs {
-		if t.Root.leaf(p) != nil {
+		if t.Root.Find(p) != nil {
 			TermsOf(r).Sel, t.Active = i, p
 			tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = nil, nil
 			return
 		}
 	}
 	for _, t := range TermsOf(r).Ed {
-		if t.Root.leaf(p) != nil {
+		if t.Root.Find(p) != nil {
 			t.Active = p
 			tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = t, r
 			return
@@ -615,7 +569,7 @@ func (tm TermMod) NewTerminalProfile(r *Repo, dir, profile string) {
 	if tm.a.W.Shared.Settings.Profile(profile) == nil {
 		profile = ""
 	}
-	tm.addTermTab(r, at, "", dir).Root.Pane.Profile = profile
+	tm.addTermTab(r, at, "", dir).Root.Leaf.Profile = profile
 	TermsOf(r).Sel = at
 	tm.showTerm(r)
 	tm.a.MarkDirty()
@@ -673,18 +627,18 @@ func (tm TermMod) SplitTerm(r *Repo, row bool) {
 
 // SplitPane 把终端标签 tab 里的一格 p 分成两半（编辑器区标签的工具栏、SplitTerm）。
 func (tm TermMod) SplitPane(r *Repo, tab *TermTab, p *TermPane, row bool) {
-	leaf := tab.Root.leaf(p)
+	leaf := tab.Root.Find(p)
 	if leaf == nil {
 		return
 	}
-	if len(tab.Panes()) >= MaxPanes {
+	if tab.PaneCount() >= MaxPanes {
 		tm.a.Ws.Toast = i18n.Tf("一个终端标签最多分 %d 格", MaxPanes)
 		return
 	}
 	q := tm.newPane(r, p.workDir(true))
 	q.Profile = p.Profile
 	old := *leaf
-	*leaf = TermNode{Row: row, Ratio: 0.5, A: &old, B: &TermNode{Pane: q}}
+	*leaf = TermNode{Row: row, Ratio: 0.5, A: &old, B: &TermNode{Leaf: q}}
 	tab.Active = q
 	if tab.InEditor {
 		tm.FocusTermTab(tab)
@@ -758,14 +712,14 @@ func (tm TermMod) dropPane(r *Repo, tab *TermTab, p *TermPane) {
 	if tabOf(r, p) != tab {
 		return
 	}
-	rest := tab.Root.cut(p)
+	rest := tab.Root.Cut(p)
 	if rest == nil {
 		tm.closeTab(r, tab)
 		return
 	}
 	tm.killPane(p)
 	if tab.Active == p {
-		tab.Active = rest.first()
+		tab.Active = rest.First()
 	}
 	tm.syncTermDoc(r, tab) // 默认名跟着第一格的终端配置
 	tm.FocusTermTab(tab)
@@ -1044,11 +998,22 @@ func (tm TermMod) runGitInTerm(r *Repo, line string) {
 // typeLater 等终端 t 出了提示符（屏幕上有字，最多 5 秒）再把 line 放进输入行，enter 为真时再回车。
 func (tm TermMod) typeLater(p *TermPane, t *terminal.Terminal, line string, enter bool) {
 	core.Do(keepScope(tm.a), func(context.Context) { // 过期只认 p.Term == t，和原来一样
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
 		for range 100 {
-			if strings.TrimSpace(t.Text()) != "" {
-				break
+			select {
+			case <-t.Done():
+				return
+			default:
 			}
-			time.Sleep(50 * time.Millisecond)
+			if strings.TrimSpace(t.Text()) != "" {
+				return
+			}
+			select {
+			case <-t.Done():
+				return
+			case <-tick.C:
+			}
 		}
 	}, func() {
 		if p.Term == t {
@@ -1071,7 +1036,7 @@ func (tm TermMod) TypeInTerminal(line string) {
 	if len(ts) == 0 || line == "" {
 		return
 	}
-	p := ts[0].Root.first()
+	p := ts[0].Root.First()
 	tm.EnsurePane(r, p)
 	switch {
 	case p.Term != nil:
@@ -1177,30 +1142,34 @@ func (tm TermMod) pasteText(p *TermPane, s string) bool {
 // restoreTerms 放回仓库 r 的会话里记着的终端（开窗口时，真正起 shell 在 initTerms）。
 func (tm TermMod) restoreTerms(r *Repo, s *workspace.Terms) { TermsOf(r).restore(s) }
 
-func (tm TermMod) eachPane(fn func(r *Repo, p *TermPane)) {
-	rs := tm.a.Ws.Repos
-	if tm.a.Ws.Term.home != nil {
-		rs = append(slices.Clip(rs), tm.a.Ws.Term.home)
+func (tm TermMod) eachRepoPane(r *Repo, fn func(r *Repo, p *TermPane)) {
+	rt := TermsOf(r)
+	for _, t := range rt.Tabs {
+		t.Root.Each(func(p *TermPane) { fn(r, p) })
 	}
-	for _, r := range rs {
-		for _, t := range allTerms(r) {
-			for _, p := range t.Panes() {
-				fn(r, p)
-			}
-		}
+	for _, t := range rt.Ed {
+		t.Root.Each(func(p *TermPane) { fn(r, p) })
+	}
+}
+
+func (tm TermMod) eachPane(fn func(r *Repo, p *TermPane)) {
+	for _, r := range tm.a.Ws.Repos {
+		tm.eachRepoPane(r, fn)
+	}
+	if home := tm.a.Ws.Term.home; home != nil {
+		tm.eachRepoPane(home, fn)
 	}
 }
 
 // tabOfPane 是格 p 所在的终端标签（哪个仓库的都行）；关掉了为 nil。
 func (tm TermMod) tabOfPane(p *TermPane) *TermTab {
-	rs := tm.a.Ws.Repos
-	if tm.a.Ws.Term.home != nil {
-		rs = append(slices.Clip(rs), tm.a.Ws.Term.home)
-	}
-	for _, r := range rs {
+	for _, r := range tm.a.Ws.Repos {
 		if t := tabOf(r, p); t != nil {
 			return t
 		}
+	}
+	if home := tm.a.Ws.Term.home; home != nil {
+		return tabOf(home, p)
 	}
 	return nil
 }
@@ -1322,8 +1291,8 @@ func (tm TermMod) sessionTerms(r *Repo) *workspace.Terms {
 			break
 		}
 		p := t.Active
-		if p == nil || t.Root.leaf(p) == nil {
-			p = t.Root.first()
+		if p == nil || t.Root.Find(p) == nil {
+			p = t.Root.First()
 		}
 		dir := p.workDir(false)
 		if atRoot(r, dir) {
@@ -1339,7 +1308,7 @@ func (tm TermMod) sessionTerms(r *Repo) *workspace.Terms {
 		if t.InEditor {
 			tt.InEditor, tt.Num = true, t.Num
 		}
-		if p := t.Root.Pane; p == nil || p.hist != "" || p.Profile != "" {
+		if p := t.Root.Leaf; p == nil || p.hist != "" || p.Profile != "" {
 			tt.Split = tm.splitOf(r, t.Root)
 		}
 		ts.Tabs = append(ts.Tabs, tt)
@@ -1382,7 +1351,7 @@ func (tm TermMod) ed() termEdDeps { return tm.a.Ed() }
 
 // termMDDeps 是终端模块用的 Markdown 模块方法。
 type termMDDeps interface {
-	OpenLink(dir string, link string) bool
+	TerminalLink(dir string, link string) bool
 }
 
 func (tm TermMod) md() termMDDeps { return tm.a.MD() }

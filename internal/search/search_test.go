@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -212,6 +213,29 @@ func BenchmarkHundredThousandLines(b *testing.B) {
 	}
 }
 
+// BenchmarkSearchMissRegex 在预列好文件列表的 1000×100 行仓库上测 RE2 / regexp2 预筛收益（不含 git ls-files）。
+func BenchmarkSearchMissRegex(b *testing.B) {
+	root := bigRepo(b, 1000, 100)
+	list := make([]string, 0, 1000)
+	for i := range 1000 {
+		list = append(list, fmt.Sprintf("pkg%02d/f%04d.go", i/50, i))
+	}
+	root.Files = list
+	for _, q := range []Query{
+		{Text: `nonexistent\d+Token\(`, Regexp: true},
+		{Text: `(?=handler7)handler7\d+`, Regexp: true},
+		{Text: `(?=nonexistent)nonexistent\d+`, Regexp: true},
+	} {
+		b.Run(q.Text, func(b *testing.B) {
+			for b.Loop() {
+				if res := Search(context.Background(), []Root{root}, q); res.Err != nil {
+					b.Fatal(res.Err)
+				}
+			}
+		})
+	}
+}
+
 // BenchmarkWorkspace 在用户的真实工作区里搜（只读：ls-files 和读文件），没有就跳过。
 func BenchmarkWorkspace(b *testing.B) {
 	roots, err := workspace.Load(workspace.DefaultPath)
@@ -368,4 +392,229 @@ func TestRegexpRejectedCandidates(t *testing.T) {
 	if ms, _ := m.file([]byte(strings.Repeat("inner ", 5*limit)+"in"), limit); len(ms) != 1 || ms[0].Col != 5*limit*6 {
 		t.Errorf("最后一处：%+v", ms)
 	}
+}
+
+// ASCII 不区分大小写搜索零拷贝扫描：无匹配时零分配，锚点覆盖无大小写字节、字母、单字符与混合大小写。
+func TestFoldScannerZeroAlloc(t *testing.T) {
+	data := []byte(strings.Repeat("alpha beta gamma delta 12345\n", 4000))
+	for _, needle := range []string{"z_q", "xyzzy", "Q", "foo-bar", "handler99("} {
+		m, err := Compile(Query{Text: needle})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := m.Find(data); len(got) != 0 {
+			t.Fatalf("%q 不该匹配", needle)
+		}
+		if n := testing.AllocsPerRun(10, func() {
+			ms, err := m.file(data, 100)
+			if err != nil || len(ms) != 0 {
+				t.Fatal(err)
+			}
+		}); n != 0 {
+			t.Errorf("%q 未命中分配了 %v 次", needle, n)
+		}
+	}
+	// 命中正确性：覆盖单字符、含标点、混合大小写与连续出现
+	hay := []byte("AbC_1 aBc_1 ABC_1 x_X_x\n")
+	for _, c := range []struct {
+		q    string
+		cols []int
+	}{
+		{"abc_1", []int{0, 6, 12}},
+		{"x", []int{18, 20, 22}},
+		{"_1", []int{3, 9, 15}},
+	} {
+		m, _ := Compile(Query{Text: c.q})
+		ms := m.Find(hay)
+		var got []int
+		for _, x := range ms {
+			got = append(got, x.Col)
+		}
+		if !slices.Equal(got, c.cols) {
+			t.Errorf("%q 命中列 %v，要 %v", c.q, got, c.cols)
+		}
+	}
+}
+
+// UTF-8 BOM 文件第 0 行的正则匹配（^foo、.*、\bfoo、regexp2 前瞻）与替换不把 BOM 算进首行内容。
+func TestBOMLine0Regex(t *testing.T) {
+	data := []byte("\xef\xbb\xbffoo bar\nbaz\n")
+	for _, c := range []struct {
+		name    string
+		q       Query
+		wantCol int
+		wantLen int
+		wantPre string
+		repl    string
+		wantOut string
+	}{
+		{"行首 ^foo", Query{Text: `^foo`, Regexp: true}, 0, 3, "foo bar", "qux", "\xef\xbb\xbfqux bar\nbaz\n"},
+		{"整行 .*", Query{Text: `.*`, Regexp: true}, 0, 7, "foo bar", "LINE", "\xef\xbb\xbfLINE\nLINE\n"},
+		{"词边界 \\bfoo", Query{Text: `\bfoo`, Regexp: true}, 0, 3, "foo bar", "X", "\xef\xbb\xbfX bar\nbaz\n"},
+		{"regexp2 ^foo(?= )", Query{Text: `^foo(?= )`, Regexp: true}, 0, 3, "foo bar", "Y", "\xef\xbb\xbfY bar\nbaz\n"},
+	} {
+		m, err := Compile(c.q)
+		if err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		ms := m.Find(data)
+		if len(ms) == 0 {
+			t.Fatalf("%s：没匹配到", c.name)
+		}
+		if ms[0].Line != 0 || ms[0].Col != c.wantCol || ms[0].Len != c.wantLen || ms[0].Preview != c.wantPre {
+			t.Errorf("%s：第 0 处 %+v", c.name, ms[0])
+		}
+		out, done, stale := m.Replace(data, ms, c.repl)
+		if stale != 0 || done != len(ms) || string(out) != c.wantOut {
+			t.Errorf("%s：替换 %q（done=%d stale=%d），要 %q", c.name, string(out), done, stale, c.wantOut)
+		}
+	}
+}
+
+// RE2 回退路径在大量候选被拒后仍准确匹配、提前停在 limit，并保留 ^ / \b / \B 左上下文。
+func TestRE2FallbackEarlyExit(t *testing.T) {
+	const limit = 5
+	for _, c := range []struct {
+		name string
+		q    Query
+		data string
+		want []string
+	}{
+		{
+			"行首 ^ 整词",
+			Query{Text: `^in`, Regexp: true, WholeWord: true},
+			strings.Repeat("inner\n", 40) + strings.Repeat("in\n", 20),
+			[]string{"41:1", "42:1", "43:1", "44:1", "45:1"},
+		},
+		{
+			"非词边界 \\Bbar 整词",
+			Query{Text: `\Bbar`, Regexp: true},
+			strings.Repeat("a", 0) + strings.Repeat("bar\n", 30) + strings.Repeat("foobar\n", 10),
+			[]string{"31:4", "32:4", "33:4", "34:4", "35:4"},
+		},
+		{
+			"空串回退后继续命中",
+			Query{Text: `^z*`, Regexp: true},
+			strings.Repeat("x\n", 40) + "zz\n" + strings.Repeat("z\n", 10),
+			[]string{"41:1", "42:1", "43:1", "44:1", "45:1"},
+		},
+	} {
+		m, err := Compile(c.q)
+		if err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		ms, err := m.file([]byte(c.data), limit)
+		if err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		var got []string
+		for _, x := range ms {
+			got = append(got, fmt.Sprintf("%d:%d", x.Line+1, x.Col+1))
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s：%v，要 %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Truncated 边界：命中数刚好等于 Limit 且后面没有更多时 Truncated 为假；多 1 处才为真。
+func TestTruncatedExactLimit(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []struct{ name, body string }{
+		{"a.txt", "hit\nhit\nhit\n"},
+		{"b.txt", "hit\nhit\n"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, f.name), []byte(f.body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := Root{Name: "r", Dir: dir, Files: []string{"a.txt", "b.txt"}}
+	// 总共 5 处：Limit=5 不截断，Limit=4 截断
+	res5 := Search(context.Background(), []Root{root}, Query{Text: "hit", Limit: 5})
+	if res5.Err != nil || len(res5.Matches) != 5 || res5.Truncated {
+		t.Errorf("刚好等于 Limit：%d 处 truncated=%v err=%v", len(res5.Matches), res5.Truncated, res5.Err)
+	}
+	res4 := Search(context.Background(), []Root{root}, Query{Text: "hit", Limit: 4})
+	if res4.Err != nil || len(res4.Matches) != 4 || !res4.Truncated {
+		t.Errorf("超过 Limit 1 处：%d 处 truncated=%v err=%v", len(res4.Matches), res4.Truncated, res4.Err)
+	}
+	// 单文件刚好等于 Limit 也不截断
+	single := Root{Name: "r", Dir: dir, Files: []string{"a.txt"}}
+	res3 := Search(context.Background(), []Root{single}, Query{Text: "hit", Limit: 3})
+	if res3.Err != nil || len(res3.Matches) != 3 || res3.Truncated {
+		t.Errorf("单文件刚好等于 Limit：%d 处 truncated=%v", len(res3.Matches), res3.Truncated)
+	}
+}
+
+// 匹配内部含非法 UTF-8 字节时，validMatchPreview 同步修正 Match.Len，保证预览切片合法不越界。
+func TestValidMatchPreviewInvalidUTF8(t *testing.T) {
+	dir := t.TempDir()
+	// 连续坏字节会被合为一个 U+FFFD（3 字节），长度从 4（"a\x80\x81b"）变成 5（"a\ufffdb"）
+	raw := []byte("prefix \x80\x81 a\x80\x81b suffix\n")
+	if err := os.WriteFile(filepath.Join(dir, "odd.bin.txt"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	res := Search(context.Background(), []Root{{Name: "r", Dir: dir, Files: []string{"odd.bin.txt"}}},
+		Query{Text: `a.+b`, Regexp: true})
+	if res.Err != nil || len(res.Matches) != 1 {
+		t.Fatalf("结果：%d 处 err=%v", len(res.Matches), res.Err)
+	}
+	m := res.Matches[0]
+	if m.PreviewCol < 0 || m.Len < 0 || m.PreviewCol+m.Len > len(m.Preview) {
+		t.Fatalf("越界：preview=%q col=%d len=%d", m.Preview, m.PreviewCol, m.Len)
+	}
+	got := m.Preview[m.PreviewCol : m.PreviewCol+m.Len]
+	if got != "a\ufffdb" {
+		t.Errorf("预览中的匹配 = %q，要 %q（完整预览 %q）", got, "a\ufffdb", m.Preview)
+	}
+}
+
+func FuzzSearch(f *testing.F) {
+	f.Add([]byte("hello world\nHELLO\n"), "hello", uint8(0))
+	f.Add([]byte("\xef\xbb\xbffoo bar\r\nFOO\r\n"), "foo", uint8(1))
+	f.Add([]byte("a\x80\x81b foo_bar foo\n"), "foo", uint8(2))
+	f.Add([]byte("中文测试 hello\n"), "测试", uint8(3))
+	f.Add([]byte("A\x91\n"), "A\x91", uint8(0))
+	f.Add([]byte("\x83\n"), "\x83\n", uint8(0))
+	f.Add([]byte("func handler5(x)\nfunc handler95(y)\n"), `handler\d+5\(`, uint8(4))
+	f.Add([]byte("\u212ailo \u017fearch\n"), `kilo|search`, uint8(4))
+	f.Add([]byte("foo1\nfoo2\n"), `\Afoo\d+`, uint8(4))
+	f.Fuzz(func(t *testing.T, data []byte, text string, flags uint8) {
+		if text == "" || len(text) > 64 || len(data) > 64<<10 {
+			return
+		}
+		q := Query{
+			Text:          text,
+			CaseSensitive: flags&1 != 0,
+			WholeWord:     flags&2 != 0,
+			Regexp:        flags&4 != 0,
+		}
+		m, err := Compile(q)
+		if err != nil || m.adv != nil {
+			return
+		}
+		ms, err := m.file(data, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.re != nil && (!m.pre1.empty() || m.reSingleLine) {
+			ref := *m
+			ref.pre1, ref.pre2 = preLit{}, preLit{}
+			ref.reSingleLine = false
+			want, err := ref.file(data, 50)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(ms, want) {
+				t.Fatalf("预筛与基准不一致 q=%+v data=%q:\n got=%+v\nwant=%+v", q, data, ms, want)
+			}
+		}
+		for _, x := range ms {
+			if x.Line < 0 || x.Col < 0 || x.PreviewCol < 0 || x.Len < 0 || x.PreviewCol+x.Len > len(x.Preview) {
+				t.Fatalf("不变量破坏：%+v", x)
+			}
+		}
+		// 替换不得 panic
+		_, _, _ = m.Replace(data, ms, "X")
+	})
 }

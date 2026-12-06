@@ -11,29 +11,13 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// refDialogOpsActs 是 refDialog 要Git 操作模块做的事（app.OpsMod 满足它）。
-type refDialogOpsActs interface {
-	AddRemote(r *app.Repo, name string, url string)
-	DeleteTag(r *app.Repo, name string, remote bool)
-	NewTag(r *app.Repo, name string, msg string, from string)
-	RenameBranch(r *app.Repo, old string, name string)
-	RenameRemote(r *app.Repo, old string, name string)
-}
-
-// refDialogWinActs 是 refDialog 要窗口模块做的事（app.WinMod 满足它）。
-type refDialogWinActs interface {
-	Dismiss(d app.Dialog)
-}
-
-// refDialogAppActs 是 refDialog 要应用做的事（*app.App 满足它）。
-type refDialogAppActs interface {
-	RepoFor(root string) *app.Repo
-}
-
-// refDialog 是分支改名、新建 / 删除标签、远程改名 / 添加共用的对话框（app.RefDlg，照"新建分支"做，dialogFrame）：
+// refDialog 是新建分支、分支改名、新建 / 删除标签、远程改名 / 添加共用的对话框（app.OpsMod.RefDlg，走 dialogFrame）：
 // 标题、一句说明、一两个输入框（删标签是"同时删除远程上的"勾选和红按钮）、底下是会跑的命令。
-func refDialog(repos []*app.Repo, actOps refDialogOpsActs, actWin refDialogWinActs, actApp refDialogAppActs, c *wui.Context, d *app.RefDialog) {
+func refDialog(wsp *app.Workspace, actOps app.OpsMod, actWin app.WinMod, actApp repoForActs, c *wui.Context, d *app.RefDialog) {
 	r := d.Repo
+	if d.Kind == app.DlgNewBranch && (r == nil || actApp.RepoFor(r.Root) != r) {
+		r = wsp.Current()
+	}
 	if r == nil || actApp.RepoFor(r.Root) != r {
 		actWin.Dismiss(d)
 		return
@@ -44,6 +28,20 @@ func refDialog(repos []*app.Repo, actOps refDialogOpsActs, actWin refDialogWinAc
 	var ok bool
 	var run func()
 	switch d.Kind {
+	case app.DlgNewBranch:
+		from := r.Status.Branch
+		if d.From != "" {
+			from = i18n.Tf("提交 %s", d.From)
+		}
+		title, button = i18n.T("新建分支"), i18n.T("新建")
+		note = i18n.Tf("在 %s 里从 %s 新建并切换过去", r.Name, from)
+		ok = name != ""
+		cmd = []string{"git switch -c", name}
+		if d.From != "" {
+			cmd = append(cmd, d.From)
+		}
+		start := d.From
+		run = func() { actOps.CreateBranch(r, name, start) }
 	case app.DlgRenameBranch:
 		title, button = i18n.Tf("重命名分支 %s", d.Old), i18n.T("改名")
 		note = i18n.T("只改本地分支名；有上游的话上游会取消，推送时在 origin 上新建。")
@@ -99,7 +97,7 @@ func refDialog(repos []*app.Repo, actOps refDialogOpsActs, actWin refDialogWinAc
 		}
 	}
 	o := dialogOpts{Title: title, Note: note, Hint: button}
-	if len(repos) > 1 && d.Kind != app.DlgAddRemote { // 添加远程的说明里有仓库名
+	if len(wsp.Repos) > 1 && d.Kind != app.DlgAddRemote && d.Kind != app.DlgNewBranch { // 添加远程、新建分支的说明里有仓库名
 		o.Repo = r.Name
 	}
 	kind := btnPrimary
@@ -110,6 +108,12 @@ func refDialog(repos []*app.Repo, actOps refDialogOpsActs, actWin refDialogWinAc
 	open := true
 	dialogFrame(c, &open, o, func() {
 		switch d.Kind {
+		case app.DlgNewBranch:
+			dlgField(c, i18n.T("分支名"), "", func() {
+				if dlgInput(c, wui.TextInput(c, in.Name).Placeholder(i18n.T("分支名")).Label(i18n.T("分支名")).AutoFocus()).Submitted() {
+					submit()
+				}
+			})
 		case app.DlgDeleteTag:
 			if rm := app.TagRemote(r); rm != "" {
 				wui.Checkbox(c, in.Also, i18n.Tf("同时删除 %s 上的", rm)).FontSize(noteFont).

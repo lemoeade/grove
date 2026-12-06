@@ -90,9 +90,12 @@ func (tr TreeMod) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 	partial := !collectFiles(n, &rels, dirInfoCap)
 	root := r.Root
 	// 换了工作区 a.dirInfos 是新的那张表，原来也对不上 c：scope 取消时不填和原来一样
-	core.Go(wsScope(tr.a), func(context.Context) (DirInfo, error) {
+	core.Go(wsScope(tr.a), func(ctx context.Context) (DirInfo, error) {
 		info := DirInfo{Files: len(rels), Partial: partial}
-		for _, rel := range rels {
+		for i, rel := range rels {
+			if i&0x3f == 0 && ctx.Err() != nil {
+				return DirInfo{}, ctx.Err()
+			}
 			fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
 			if err != nil {
 				continue
@@ -114,14 +117,15 @@ func (tr TreeMod) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 
 // collectFiles 把 n 底下的文件（仓库内路径）加进 out，最多 max 个；都加进去了返回 true。
 func collectFiles(n *files.Node, out *[]string, max int) bool {
-	for _, f := range n.Files {
+	paths := n.FilePaths()
+	for i, f := range n.Files {
 		if f == "" {
 			continue
 		}
 		if len(*out) >= max {
 			return false
 		}
-		*out = append(*out, files.JoinPath(n.Path, f))
+		*out = append(*out, paths[i])
 	}
 	for _, d := range n.Dirs {
 		if !collectFiles(d, out, max) {

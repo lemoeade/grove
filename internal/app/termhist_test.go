@@ -56,13 +56,13 @@ func TestTermSplitRoundTrip(t *testing.T) {
 		t.Fatalf("重开后 %d 个标签", len(tabs))
 	}
 	n := tabs[0].Root
-	if n.Pane != nil || !n.Row || n.Ratio != 0.3 || n.A.Pane == nil || n.B.Pane != nil || n.B.Row || n.B.Ratio != 0.6 {
+	if n.Leaf != nil || !n.Row || n.Ratio != 0.3 || n.A.Leaf == nil || n.B.Leaf != nil || n.B.Row || n.B.Ratio != 0.6 {
 		t.Fatalf("重开后的树不对：%+v", n)
 	}
-	if n.A.Pane.Dir != "" || n.B.A.Pane.Dir != filepath.Join(root, "docs") || n.B.B.Pane.Dir != filepath.Join(root, "src") {
-		t.Fatalf("各格的目录：%q %q %q", n.A.Pane.Dir, n.B.A.Pane.Dir, n.B.B.Pane.Dir)
+	if n.A.Leaf.Dir != "" || n.B.A.Leaf.Dir != filepath.Join(root, "docs") || n.B.B.Leaf.Dir != filepath.Join(root, "src") {
+		t.Fatalf("各格的目录：%q %q %q", n.A.Leaf.Dir, n.B.A.Leaf.Dir, n.B.B.Leaf.Dir)
 	}
-	if tabs[0].Current() != n.A.Pane || b.Term().StartedPanes() != 0 {
+	if tabs[0].Current() != n.A.Leaf || b.Term().StartedPanes() != 0 {
 		t.Fatalf("有键盘的应是第一格、一个都不启动：起了 %d 个", b.Term().StartedPanes())
 	}
 }

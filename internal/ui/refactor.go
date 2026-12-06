@@ -54,20 +54,10 @@ func refactorContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGi
 	diffFooter(actEd.RepoOf, c, d)
 }
 
-// refactorBarActs 是 refactorBar 要语言服务器模块做的事（app.LSPMod 满足它）。
-type refactorBarActs interface {
-	ApplyRefactor(d *docs.Doc)
-	CancelRefactor(d *docs.Doc)
-	RefactorEffect(d *docs.Doc) string
-	RefactorSummary(d *docs.Doc) string
-	RefactorTitle(d *docs.Doc) string
-	RefactorWhy(d *docs.Doc) string
-}
-
 // refactorBar 是重构预览上面的一条：第一行是这次编辑的名字和计数（几处改动 · 几个文件 · 几个仓库），第二行说按“应用”会怎样
 // （开着的几个改在编辑器里、不保存，没开着的几个写盘）。不能应用时（核对没过、开着的文件之后又改了、用过了）换成警告色，
 // 写“不能应用”和原因，“应用”灰掉。右边“取消”（关掉预览，什么都不写）和主按钮“应用”。
-func refactorBar(act refactorBarActs, c *wui.Context, d *docs.Doc) {
+func refactorBar(act app.LSPMod, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	why := act.RefactorWhy(d)
 	bg, ic, icFg := bannerFill(t), iconReplace, t.TextMuted
@@ -135,24 +125,10 @@ func refactorBar(act refactorBarActs, c *wui.Context, d *docs.Doc) {
 	})
 }
 
-// refactorFilesLSPActs 是 refactorFiles 要语言服务器模块做的事（app.LSPMod 满足它）。
-type refactorFilesLSPActs interface {
-	FoldRefactorRepo(d *docs.Doc, g int)
-	RefactorGroups(d *docs.Doc) []app.RefactorGroup
-	RefactorRows(d *docs.Doc) ([]app.RefactorGroup, []app.RefactorRow)
-	RefactorSel(d *docs.Doc) *int
-	SelectRefactorRow(d *docs.Doc, row int)
-}
-
-// refactorFilesWinActs 是 refactorFiles 要窗口模块做的事（app.WinMod 满足它）。
-type refactorFilesWinActs interface {
-	TakeFocus(to app.FocusTarget) bool
-}
-
 // refactorFiles 是重构预览左边的文件列表（宽 w）：一个仓库一行标题（名字、几处改动，点了收起 / 展开，滚动时贴在顶上），
 // 下面是它的文件（文件图标、名字、目录、几处，标出改在哪：编辑器里不保存 / 写盘）。选中的行是右边在看的那个文件；
 // ↑ ↓ 换文件，回车返回 true（把键盘给 diff）。
-func refactorFiles(set *workspace.Settings, repos []*app.Repo, ws *wsView, actLSP refactorFilesLSPActs, actWin refactorFilesWinActs, c *wui.Context, d *docs.Doc, w float32, focused bool) bool {
+func refactorFiles(set *workspace.Settings, repos []*app.Repo, ws *wsView, actLSP app.LSPMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, w float32, focused bool) bool {
 	t := c.Theme()
 	sel := actLSP.RefactorSel(d)
 	gs, rows := actLSP.RefactorRows(d)
@@ -188,7 +164,7 @@ func refactorFiles(set *workspace.Settings, repos []*app.Repo, ws *wsView, actLS
 	fold := -1
 	wui.Column(c).Width(w).Shrink(0).MinHeight(0).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
 		l.build(c, func() {
-			list = wui.List(c.Key("files"), st, len(rows)).Grow(1).MinHeight(0).PaddingX(4).PaddingY(4).
+			list = wui.List(c.Key("files"), l.prep(st), len(rows)).Grow(1).MinHeight(0).PaddingX(4).PaddingY(4).
 				Label(i18n.T("要改的文件")).Rows(l.rows(func(row wui.ListRow) {
 				r := rows[row.Index]
 				if r.Head {

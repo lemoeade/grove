@@ -29,7 +29,7 @@ func (om OpsMod) Merge(r *Repo, b git.Branch) {
 	if om.Blocked(MergeWhy(r, b)) {
 		return
 	}
-	om.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", b.Name)
+	om.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", "--end-of-options", b.Name)
 }
 
 // RebaseOnto 把当前分支变基到 b 上（git rebase --autostash b）。先在后台数当前分支上有几个提交会重写、
@@ -74,7 +74,7 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 		msg += i18n.T("有未提交的改动会先自动贮藏、做完再放回（--autostash）。")
 		label := i18n.Tf("变基到 %s", b.Name)
 		ask(om.a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
-			om.stopOp(r, label, "rebase", "--autostash", b.Name)
+			om.stopOp(r, label, "rebase", "--autostash", "--end-of-options", b.Name)
 		})
 	})
 }
@@ -84,7 +84,7 @@ func (om OpsMod) CherryPick(r *Repo, cm git.Commit) {
 	if om.Blocked(PickWhy(r, cm)) {
 		return
 	}
-	om.stopOp(r, i18n.Tf("拣选 %s", cm.Short), "cherry-pick", cm.Hash)
+	om.stopOp(r, i18n.Tf("拣选 %s", cm.Short), "cherry-pick", "--end-of-options", cm.Hash)
 }
 
 // Revert 生成一个把这个提交的改动反过来的新提交（git revert --no-edit），先问。
@@ -93,7 +93,9 @@ func (om OpsMod) Revert(r *Repo, cm git.Commit) {
 		return
 	}
 	om.a.Ask(i18n.Tf("还原 %s？", cm.Short), i18n.Tf("会生成一个新的提交把 %s 的改动反过来（“%s”）。", cm.Short, cm.Subject),
-		i18n.T("还原提交"), func() { om.stopOp(r, i18n.Tf("还原 %s", cm.Short), "revert", "--no-edit", cm.Hash) })
+		i18n.T("还原提交"), func() {
+			om.stopOp(r, i18n.Tf("还原 %s", cm.Short), "revert", "--no-edit", "--end-of-options", cm.Hash)
+		})
 }
 
 // ResetMode 是重置的三档。
@@ -163,13 +165,28 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 			ask = om.a.AskDanger
 		}
 		ask(om.a.inRepo(r, mode.ask(cm.Short)), msg, button, func() {
-			om.RunOp(r, label, "reset", "-q", mode.Flag(), cm.Hash)
+			om.RunOp(r, label, "reset", "-q", mode.Flag(), "--end-of-options", cm.Hash)
 		})
 	})
 }
 
 // revCounts 是先数再问的那几处（变基、重置、删分支）在后台数出来的提交数。
 type revCounts struct{ n, pushed, behind, local int }
+
+// verifyHead 在后台核对 root 当前的 HEAD 是否仍是 want；取消时返回 git.ErrCanceled，读不到或对不上时返回 staleMsg。
+func verifyHead(ctx context.Context, root, want, staleMsg string) error {
+	out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "HEAD")
+	if err != nil {
+		if errors.Is(err, git.ErrCanceled) || ctx.Err() != nil {
+			return git.ErrCanceled
+		}
+		return humanErr(staleMsg)
+	}
+	if strings.TrimSpace(string(out)) != want {
+		return humanErr(staleMsg)
+	}
+	return nil
+}
 
 // UndoCommit 撤销上一次提交（git reset --soft HEAD~1）：改动留在暂存区，提交信息回到提交框——框里已经有字的
 // 不覆盖，放进提交信息历史（空框里按 ↑ 取）。只在这个提交已经推送过时先问。
@@ -182,12 +199,17 @@ func (om OpsMod) UndoCommit(r *Repo) {
 	run := func() {
 		head := r.Extra.Head
 		var msg string // check 在后台写、Then 在主线程读：Then 在 check 跑完之后才排上主线程
-		check := func(_ context.Context, root string) error {
-			out, err := git.Run(root, "rev-parse", "-q", "--verify", "HEAD")
-			if err != nil || strings.TrimSpace(string(out)) != head {
-				return humanErr(i18n.T("仓库的 HEAD 变了，没有撤销；看一眼再试"))
+		check := func(ctx context.Context, root string) error {
+			if err := verifyHead(ctx, root, head, i18n.T("仓库的 HEAD 变了，没有撤销；看一眼再试")); err != nil {
+				return err
 			}
-			msg = git.LastMessage(root)
+			out, err := git.RunCtx(ctx, root, "log", "-1", "--format=%B", "HEAD", "--")
+			if err != nil && (errors.Is(err, git.ErrCanceled) || ctx.Err() != nil) {
+				return git.ErrCanceled
+			}
+			if err == nil {
+				msg = strings.TrimSpace(string(out))
+			}
 			return nil
 		}
 		om.runChecked(r, i18n.T("撤销上次提交"), check, func(string) { om.git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
@@ -227,25 +249,35 @@ func (om OpsMod) Sync(r *Repo) {
 // stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原）：停下了（输出里有 CONFLICT，或 git 目录里
 // 有了进行中的记号）不算失败，输出栏照记，提示到横幅里接着做；真失败照常弹。
 func (om OpsMod) stopOp(r *Repo, label string, args ...string) {
-	o := &Op{Label: label, Cmd: gitCmdLine(args), Args: args}
+	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args}
 	gitDir := r.Extra.GitDir
 	o.Done = func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
 			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			}
 		case err != nil && strings.Contains(out, "CONFLICT ("):
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			om.a.Ws.Toast = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
+			}
 		case err != nil && gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			om.a.Ws.Toast = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
+			}
 		case err != nil:
 			om.a.Log(r, o.Cmd, logText(out, err), true)
-			om.a.Fail(i18n.Tf("%s失败", label), err)
+			if !r.Gone() {
+				om.a.Fail(i18n.Tf("%s失败", label), err)
+			}
 		default:
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			om.a.Ws.Toast = i18n.Tf("%s完成", label)
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tf("%s完成", label)
+			}
 		}
 	}
 	om.enqueue(r, o)

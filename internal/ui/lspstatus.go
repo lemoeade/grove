@@ -95,22 +95,9 @@ func firstLine(s string) string {
 	return s
 }
 
-// lspStatusAppActs 是 lspStatus 要应用做的事（*app.App 满足它）。
-type lspStatusAppActs interface {
-	Exec(id string)
-}
-
-// lspStatusLSPActs 是 lspStatus 要语言服务器模块做的事（app.LSPMod 满足它）。
-type lspStatusLSPActs interface {
-	LSPRestart(names ...string)
-	LSPStatuses() []app.LSPServerInfo
-	LSPStop(names ...string)
-	ShowLSPLog()
-}
-
 // lspStatus 是状态栏的语言服务器那一项（当前标签有开着的语言服务器时；主服务器、附加的几个合成一项）。
 // 状态栏挤（statusTight）时不写名字，只在转圈或出错时留那个小图标。
-func lspStatus(proc *app.Process, ws *wsView, actApp lspStatusAppActs, actLSP lspStatusLSPActs, c *wui.Context, fit statusFit) {
+func lspStatus(proc *app.Process, actApp execActs, actLSP app.LSPMod, c *wui.Context, fit statusFit) {
 	ins := actLSP.LSPStatuses()
 	if len(ins) == 0 {
 		return
@@ -163,24 +150,11 @@ func lspStatus(proc *app.Process, ws *wsView, actApp lspStatusAppActs, actLSP ls
 			wui.Text(c, strings.Join(shown, ", ")).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
 		}
 	})
-	key := strings.Join(names, ",")
-	menuButton(ws, c, x, menuOwner{"status.lsp", key}, func(m menu) { lspMenu(proc, actApp, actLSP, m, names) })
-}
-
-// lspMenuAppActs 是 lspMenu 要应用做的事（*app.App 满足它）。
-type lspMenuAppActs interface {
-	Exec(id string)
-}
-
-// lspMenuLSPActs 是 lspMenu 要语言服务器模块做的事（app.LSPMod 满足它）。
-type lspMenuLSPActs interface {
-	LSPRestart(names ...string)
-	LSPStop(names ...string)
-	ShowLSPLog()
+	menuButton(x, func(m menu) { lspMenu(proc, actApp, actLSP, m, names) })
 }
 
 // lspMenu 是点状态栏语言服务器那一项弹的菜单：重启、停止都对这个文件的几个服务器一起。
-func lspMenu(proc *app.Process, actApp lspMenuAppActs, actLSP lspMenuLSPActs, m menu, names []string) {
+func lspMenu(proc *app.Process, actApp execActs, actLSP app.LSPMod, m menu, names []string) {
 	all := strings.Join(names, ", ")
 	if m.Item(i18n.Tf("重启 %s", all)).Chosen() {
 		actLSP.LSPRestart(names...)

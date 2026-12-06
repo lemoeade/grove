@@ -77,8 +77,8 @@ func TestNewTerminalProfile(t *testing.T) {
 	}
 	b, r2 := reopen()
 	tabs := b.Term().TermTabs(r2)
-	if len(tabs) != 4 || tabs[1].Root.Pane != nil || tabs[1].Root.A.Pane.Profile != "fish" || tabs[1].Root.B.Pane.Profile != "fish" ||
-		tabs[2].Root.Pane.Profile != "zsh" || tabs[3].Root.Pane.Profile != "" || tabs[0].Root.Pane.Profile != "" || b.Ws.Toast != "" {
+	if len(tabs) != 4 || tabs[1].Root.Leaf != nil || tabs[1].Root.A.Leaf.Profile != "fish" || tabs[1].Root.B.Leaf.Profile != "fish" ||
+		tabs[2].Root.Leaf.Profile != "zsh" || tabs[3].Root.Leaf.Profile != "" || tabs[0].Root.Leaf.Profile != "" || b.Ws.Toast != "" {
 		t.Fatalf("重开后 %d 个标签，提示 %q", len(tabs), b.Ws.Toast)
 	}
 	b.Close()
@@ -93,7 +93,7 @@ func TestNewTerminalProfile(t *testing.T) {
 	}
 	c, r3 := reopen()
 	tabs = c.Term().TermTabs(r3)
-	if tabs[1].Root.A.Pane.Profile != "" || tabs[2].Root.Pane.Profile != "zsh" || !strings.Contains(c.Ws.Toast, "fish") {
-		t.Fatalf("删了的配置：%q %q，提示 %q", tabs[1].Root.A.Pane.Profile, tabs[2].Root.Pane.Profile, c.Ws.Toast)
+	if tabs[1].Root.A.Leaf.Profile != "" || tabs[2].Root.Leaf.Profile != "zsh" || !strings.Contains(c.Ws.Toast, "fish") {
+		t.Fatalf("删了的配置：%q %q，提示 %q", tabs[1].Root.A.Leaf.Profile, tabs[2].Root.Leaf.Profile, c.Ws.Toast)
 	}
 }

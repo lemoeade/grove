@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -468,5 +469,81 @@ func TestBadFrameFails(t *testing.T) {
 				t.Fatalf("logs = %q", logs)
 			}
 		})
+	}
+}
+
+func TestParseID(t *testing.T) {
+	cases := []struct {
+		raw  string
+		want int64
+		ok   bool
+	}{
+		{`0`, 0, true},
+		{`-0`, 0, true},
+		{`42`, 42, true},
+		{` 42 `, 42, true},
+		{`-99`, -99, true},
+		{`9223372036854775807`, math.MaxInt64, true},
+		{`-9223372036854775808`, math.MinInt64, true},
+		{`9223372036854775808`, 0, false},
+		{`-9223372036854775809`, 0, false},
+		{`+5`, 0, false},
+		{`01`, 0, false},
+		{`-01`, 0, false},
+		{`1.5`, 0, false},
+		{`null`, 0, false},
+		{`""`, 0, false},
+		{`"0"`, 0, true},
+		{`"42"`, 42, true},
+		{`"-42"`, -42, true},
+		{`"+5"`, 5, true},
+		{`"01"`, 1, true},
+		{`"9223372036854775807"`, math.MaxInt64, true},
+		{`"-9223372036854775808"`, math.MinInt64, true},
+		{`"9223372036854775808"`, 0, false},
+		{`"\u0031\u0032"`, 12, true},
+		{`"abc"`, 0, false},
+		{`{}`, 0, false},
+		{``, 0, false},
+	}
+	for _, tc := range cases {
+		got, ok := parseID(json.RawMessage(tc.raw))
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("parseID(%s) = (%d, %v), want (%d, %v)", tc.raw, got, ok, tc.want, tc.ok)
+		}
+	}
+	for _, raw := range []json.RawMessage{json.RawMessage(`12345`), json.RawMessage(`"12345"`)} {
+		if allocs := testing.AllocsPerRun(100, func() {
+			if id, ok := parseID(raw); !ok || id != 12345 {
+				t.Fatalf("parseID=%d %v", id, ok)
+			}
+		}); allocs != 0 {
+			t.Fatalf("parseID(%s) 应零分配，实际 %.1f", raw, allocs)
+		}
+	}
+}
+
+func TestEstimateOutBytesIncremental(t *testing.T) {
+	big := TextOf(strings.Repeat("a", 2<<20))
+	bigPlus1 := TextOf(strings.Repeat("a", (2<<20)+1))
+	inc := estimateOutBytes(outRequest{
+		JSONRPC: "2.0",
+		Method:  MethodDidChange,
+		Params: didChangeWire{
+			ContentChanges: []changeWire{{old: big, cur: bigPlus1, enc: UTF16}},
+		},
+	})
+	if inc > 8192 {
+		t.Fatalf("增量 didChangeWire 估算过大：%d（不应按全文 2 MB 计）", inc)
+	}
+	full := estimateOutBytes(outRequest{
+		JSONRPC: "2.0",
+		Method:  MethodDidChange,
+		Params: didChangeWire{
+			ContentChanges: []changeWire{{old: nil, cur: bigPlus1, enc: UTF16}},
+		},
+	})
+	if full < 2<<20 {
+		t.Fatalf("全量 didChangeWire 估算过小：%d", full)
 	}
 }

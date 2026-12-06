@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -43,46 +44,66 @@ func (s Submodule) StateText() string {
 }
 
 // ReadSubmodules 读仓库的子模块：没有 .gitmodules 时为 nil（不跑命令）。路径和地址来自
-// `git config -f .gitmodules`，记的提交和状态来自 `git submodule status --cached`（都只读）。最多 MaxSubmodules 个。
+// `git config -f .gitmodules`，记的提交和状态来自 `git submodule status --cached`（两条只读命令并发执行）。最多 MaxSubmodules 个。
 func ReadSubmodules(ctx context.Context, root string) ([]Submodule, error) {
 	if _, err := os.Stat(filepath.Join(root, ".gitmodules")); err != nil {
 		return nil, nil
 	}
-	out, err := RunCtx(ctx, root, "config", "-f", ".gitmodules", "-z", "--get-regexp", `^submodule\..*\.(path|url)$`)
-	if err != nil { // 一项都没有时 git config 也是退出码 1
+	var (
+		wg        sync.WaitGroup
+		cfgOut    []byte
+		cfgErr    error
+		statusOut []byte
+		statusErr error
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		statusOut, statusErr = RunCtx(ctx, root, "submodule", "status", "--cached")
+	}()
+	cfgOut, cfgErr = RunCtx(ctx, root, "config", "-f", ".gitmodules", "-z", "--get-regexp", `^submodule\..*\.(path|url)$`)
+	wg.Wait()
+	if cfgErr != nil { // 一项都没有时 git config 也是退出码 1
 		return nil, nil
 	}
 	var subs []Submodule
 	byName := map[string]int{}
-	for _, rec := range bytes.Split(out, []byte{0}) {
-		key, val, ok := strings.Cut(string(rec), "\n")
+	prefixSub := []byte("submodule.")
+	rem := cfgOut
+	for len(rem) > 0 {
+		var rec []byte
+		rec, rem, _ = nextNul(rem)
+		keyB, valB, ok := cutByte(rec, '\n')
 		if !ok {
 			continue
 		}
-		name, field, ok := cutLast(strings.TrimPrefix(key, "submodule."), ".")
-		if !ok {
+		trimmed := bytes.TrimPrefix(keyB, prefixSub)
+		dot := bytes.LastIndexByte(trimmed, '.')
+		if dot < 0 {
 			continue
 		}
-		i, seen := byName[name]
+		nameB, fieldB := trimmed[:dot], trimmed[dot+1:]
+		i, seen := byName[string(nameB)]
 		if !seen {
 			if len(subs) == MaxSubmodules {
 				continue
 			}
 			i = len(subs)
+			name := string(nameB)
 			byName[name] = i
 			subs = append(subs, Submodule{Name: name, State: '-'})
 		}
-		switch field {
+		switch string(fieldB) {
 		case "path":
-			subs[i].Path = val
+			subs[i].Path = string(bytes.TrimRight(valB, "/"))
 		case "url":
-			subs[i].URL = val
+			subs[i].URL = string(valB)
 		}
 	}
-	// 没写 path 的不算（git 也不认）
+	// 没写 path 或路径非法的都不算（防止 .gitmodules 路径穿越或指向 .git）
 	kept := subs[:0]
 	for _, s := range subs {
-		if s.Path != "" {
+		if validSubmodulePath(s.Path) {
 			kept = append(kept, s)
 		}
 	}
@@ -90,42 +111,70 @@ func ReadSubmodules(ctx context.Context, root string) ([]Submodule, error) {
 	if len(subs) == 0 {
 		return nil, nil
 	}
-	out, err = RunCtx(ctx, root, "submodule", "status", "--cached")
-	if err != nil {
-		return subs, err
+	if statusErr != nil {
+		return subs, statusErr
 	}
-	byPath := map[string]int{}
+	applySubmoduleStatus(subs, statusOut)
+	return subs, nil
+}
+
+// applySubmoduleStatus 把 `git submodule status --cached` 的结果填回 subs（路径尾斜杠统一裁掉后再匹配）。
+func applySubmoduleStatus(subs []Submodule, out []byte) {
+	byPath := make(map[string]int, len(subs))
 	for i, s := range subs {
-		byPath[s.Path] = i
+		byPath[strings.TrimRight(s.Path, "/")] = i
 	}
-	for _, line := range strings.Split(string(out), "\n") {
+	rem := out
+	for len(rem) > 0 {
+		var line []byte
+		line, rem, _ = nextLine(rem)
 		// <状态><哈希> <路径>[ (<describe>)]，路径里可以有空格
 		if len(line) < 3 {
 			continue
 		}
-		hash, rest, ok := strings.Cut(line[1:], " ")
+		hashB, rest, ok := cutByte(line[1:], ' ')
 		if !ok {
 			continue
 		}
-		path, desc := rest, ""
-		if _, known := byPath[path]; !known && strings.HasSuffix(rest, ")") {
-			if j := strings.LastIndex(rest, " ("); j >= 0 {
-				path, desc = rest[:j], rest[j+2:len(rest)-1]
+		pathB := bytes.TrimRight(rest, "/")
+		var descB []byte
+		i, known := byPath[string(pathB)]
+		if !known && len(rest) > 0 && rest[len(rest)-1] == ')' {
+			if j := bytes.LastIndex(rest, bytesRemoteSep); j >= 0 {
+				pathB = bytes.TrimRight(rest[:j], "/")
+				descB = rest[j+2 : len(rest)-1]
+				i, known = byPath[string(pathB)]
 			}
 		}
-		if i, known := byPath[path]; known {
-			subs[i].State, subs[i].Head, subs[i].Describe = line[0], hash, desc
+		if known {
+			subs[i].State, subs[i].Head, subs[i].Describe = line[0], string(hashB), string(descB)
 		}
 	}
-	return subs, nil
 }
 
-// cutLast 在 s 里最后一个 sep 处切开（子模块的名字里可以有点）。
-func cutLast(s, sep string) (before, after string, ok bool) {
-	if i := strings.LastIndex(s, sep); i >= 0 {
-		return s[:i], s[i+len(sep):], true
+// validSubmodulePath 校验 .gitmodules 里的子模块路径：必须是仓库内的安全相对路径，
+// 拒绝空串、"."、绝对路径、".." 穿越、反斜杠、控制/NUL 字符及经过 .git 的段。
+func validSubmodulePath(p string) bool {
+	if p == "" || p == "." || p[0] == '/' || p[0] == '\\' || filepath.IsAbs(p) {
+		return false
 	}
-	return s, "", false
+	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) {
+		return false
+	}
+	for i := 0; i < len(p); i++ {
+		if c := p[i]; c < 0x20 || c == 0x7f || c == '\\' {
+			return false
+		}
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+		if strings.EqualFold(seg, ".git") || strings.EqualFold(strings.TrimRight(seg, ". "), ".git") {
+			return false
+		}
+	}
+	return true
 }
 
 // SubText 是 git status 里子模块那三位（Change.Sub）的说法：提交变了 / 里面有改动 / 有未跟踪的。
@@ -147,14 +196,14 @@ func SubText(sub string) string {
 // 写成"子模块 lib：abc1234 → def5678"，里面有改动的也说一声。ok 为 false 时 ch 不是子模块。
 func subDiffNote(ctx context.Context, root string, ch Change) (note string, ok bool) {
 	rev := func(spec string) string {
-		out, err := RunCtx(ctx, root, "rev-parse", "-q", "--verify", spec)
+		out, err := RunCtx(ctx, root, "rev-parse", "-q", "--verify", "--end-of-options", spec)
 		if err != nil {
 			return ""
 		}
 		return strings.TrimSpace(string(out))
 	}
 	isLink := func(commit string) bool { // 子模块记的提交不在父仓库里，cat-file 看不了，看树里的模式
-		out, err := RunCtx(ctx, root, "ls-tree", "-z", commit, "--", ch.Path)
+		out, err := RunCtx(ctx, root, "ls-tree", "-z", "--end-of-options", commit, "--", ch.Path)
 		return err == nil && bytes.HasPrefix(out, []byte("160000 "))
 	}
 	var from, to string
@@ -170,8 +219,12 @@ func subDiffNote(ctx context.Context, root string, ch Change) (note string, ok b
 			return "", false
 		}
 		from = rev(":" + ch.Path)
-		if out, err := RunCtx(ctx, filepath.Join(root, filepath.FromSlash(ch.Path)), "rev-parse", "-q", "--verify", "HEAD"); err == nil {
-			to = strings.TrimSpace(string(out))
+		subDir := filepath.Join(root, filepath.FromSlash(ch.Path))
+		// 先确认子模块目录下有 .git（已初始化），避免未初始化的空目录往上读到父仓库的 HEAD
+		if _, err := os.Stat(filepath.Join(subDir, ".git")); err == nil {
+			if out, err := RunCtx(ctx, subDir, "rev-parse", "-q", "--verify", "HEAD"); err == nil {
+				to = strings.TrimSpace(string(out))
+			}
 		}
 	case InCommit:
 		in := ch.Commit

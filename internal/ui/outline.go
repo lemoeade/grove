@@ -12,21 +12,10 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// outlineViewEdActs 是 outlineView 要编辑器模块做的事（app.EdMod 满足它）。
-type outlineViewEdActs interface {
-	CurrentDoc() *docs.Doc
-	JumpHere(j docs.Jump)
-}
-
-// outlineViewWinActs 是 outlineView 要窗口模块做的事（app.WinMod 满足它）。
-type outlineViewWinActs interface {
-	RequestFocus(to app.FocusTarget)
-}
-
 // outlineView 是侧栏的大纲模式：当前标签的文件的符号树（internal/outline）。单击跳到那一行、键盘回到编辑器，
 // 方向键挪选中时编辑器跟着滚过去、回车跳过去；光标所在的符号选中并滚到眼前（收着的选最近的展开着的祖先）。
 // 展开状态按标签记，新出现的有子项的符号默认展开。只有这一页开着时才解析大纲。
-func outlineView(set *workspace.Settings, actEd outlineViewEdActs, actWin outlineViewWinActs, c *wui.Context) {
+func outlineView(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod, c *wui.Context) {
 	t := c.Theme()
 	d := actEd.CurrentDoc()
 	if d != nil && d.IsDiffView() {
@@ -85,19 +74,8 @@ func outlineView(set *workspace.Settings, actEd outlineViewEdActs, actWin outlin
 // outlineKey 让每个标签的大纲有自己的一套元素（滚动位置跟着标签走）。
 type outlineKey struct{ d *docs.Doc }
 
-// outlineTreeEdActs 是 outlineTree 要编辑器模块做的事（app.EdMod 满足它）。
-type outlineTreeEdActs interface {
-	CurrentDoc() *docs.Doc
-	JumpHere(j docs.Jump)
-}
-
-// outlineTreeWinActs 是 outlineTree 要窗口模块做的事（app.WinMod 满足它）。
-type outlineTreeWinActs interface {
-	RequestFocus(to app.FocusTarget)
-}
-
 // outlineTree 是大纲的树：wui.Outline，键是 outline.Flat.Key。
-func outlineTree(set *workspace.Settings, actEd outlineTreeEdActs, actWin outlineTreeWinActs, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
+func outlineTree(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, tree *outline.Tree) {
 	st := &viewOf(d).outlineSt
 	if viewOf(d).outlineSeen == nil {
 		viewOf(d).outlineSeen, viewOf(d).outlineSel = map[string]bool{}, -1

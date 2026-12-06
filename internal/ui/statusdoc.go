@@ -21,15 +21,17 @@ import (
 
 // docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码、大小、状态。
 // 状态栏窄时按 fit 先省掉次要的（缩进、换行、编码、大小，再是语言、blame），最右边的状态一直在。
-func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, c *wui.Context, d *docs.Doc, fit statusFit) {
+func docStatus(win *app.Window, actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, c *wui.Context, d *docs.Doc, fit statusFit) {
 	t := c.Theme()
+	st := winOf(win)
+	v := viewOf(d)
 	muted := t.TextMuted
 	item := func(s string) wui.Element {
 		return wui.Text(c, s).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0)
 	}
 	// 图片的宽 × 高 · 倍数：只看画布解码好、画过的（imagePane 记下 Shown）。底栏最大化时编辑区不画，没画过的图片这里
 	// 既没有倍数（写出来是“0%”），也不该为了状态栏在主线程上解码
-	if v := viewOf(d); d.Image != nil && v.bm[0].of == d.Image && v.bm[0].bm != nil && v.img.Shown > 0 {
+	if d.Image != nil && v.bm[0].of == d.Image && v.bm[0].bm != nil && v.img.Shown > 0 {
 		w, h := v.bm[0].bm.Size()
 		item(fmt.Sprintf("%d × %d · %s", w, h, zoomLabel(v.img.Shown)))
 	}
@@ -38,15 +40,9 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 		item(i18n.Tf("偏移 0x%X（%s）", off, docs.Grouped(off)))
 	} else if !d.IsChangeDiff() && d.Buf != nil {
 		line, col, sels, chars := d.CursorInfo()
-		pos := i18n.Tf("行 %d，列 %d", line, col)
-		switch {
-		case sels > 1:
-			pos += i18n.Tf("（%d 处选中）", sels)
-		case chars > 0:
-			pos += i18n.Tn("（选中 %d 字）", chars)
-		}
+		pos, tight := v.statusPos(line, col, sels, chars)
 		if fit == statusTight {
-			item(fmt.Sprintf("%d:%d", line, col)).Label(pos)
+			item(tight).Label(pos)
 		} else {
 			item(pos)
 		}
@@ -55,13 +51,15 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 			lang = n
 		}
 		if fit != statusTight {
-			filterMenuButton(wsOf(win, wsp), c, item(lang).Label(i18n.Tf("语言 %s", lang)).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种")),
-				menuOwner{"status.lang", d.Where()}, i18n.T("打字筛选语言"), func(m menu) { languageMenu(actRepos.SetDocLang, m, d) })
+			langLbl := st.cachedFmt(fmtStatusLang, lang, "", func() string { return i18n.Tf("语言 %s", lang) })
+			lb := item(lang).Label(langLbl).Tooltip(i18n.T("按哪种语言高亮、缩进和注释；点开可以换一种"))
+			menuButton(lb, func(m menu) { languageMenu(actRepos.SetDocLang, m, d) })
 		}
 		if fit == statusFull && d.IsFile() {
 			ind := actMD.IndentLabel(d)
-			menuButton(wsOf(win, wsp), c, item(ind).Label(i18n.Tf("缩进 %s", ind)).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab")),
-				menuOwner{"status.indent", d.Where()}, func(m menu) { indentMenu(actRepos.ConvertIndent, actRepos.DocIndent, actRepos.SetDocIndent, m, d) })
+			indLbl := st.cachedFmt(fmtStatusIndent, ind, "", func() string { return i18n.Tf("缩进 %s", ind) })
+			ib := item(ind).Label(indLbl).Tooltip(i18n.T("这个文件的缩进；点开可以换，或把缩进转成空格 / Tab"))
+			menuButton(ib, func(m menu) { indentMenu(actRepos.ConvertIndent, actRepos.DocIndent, actRepos.SetDocIndent, m, d) })
 		}
 		if fit == statusFull && !d.Generated() { // 终端输出、搜索结果、设置的 JSON 没有换行符和编码
 			eol := "LF"
@@ -70,18 +68,21 @@ func docStatus(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actHist app
 			}
 			x := item(eol).Tooltip(i18n.T("换行符"))
 			if d.Editable() {
-				menuButton(wsOf(win, wsp), c, x.Label(i18n.Tf("换行 %s", eol)).Tooltip(i18n.T("换行符；点开可以换成 LF 或 CRLF，保存时按它写")),
-					menuOwner{"status.eol", d.Where()}, func(m menu) { eolMenu(actEd.SetDocEOL, m, d) })
+				eolLbl := st.cachedFmt(fmtStatusEOL, eol, "", func() string { return i18n.Tf("换行 %s", eol) })
+				x.Label(eolLbl).Tooltip(i18n.T("换行符；点开可以换成 LF 或 CRLF，保存时按它写"))
+				menuButton(x, func(m menu) { eolMenu(actEd.SetDocEOL, m, d) })
 			}
-			enc := item(d.Enc.Label()).Tooltip(i18n.T("文件的编码；保存按同样的编码写回"))
+			encName := d.Enc.Label()
+			enc := item(encName).Tooltip(i18n.T("文件的编码；保存按同样的编码写回"))
 			if d.WholeFile() {
-				menuButton(wsOf(win, wsp), c, enc.Label(i18n.Tf("编码 %s", d.Enc.Label())).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开")),
-					menuOwner{"status.enc", d.Where()}, func(m menu) { encodingMenu(actEd.ReopenWithEncoding, actEd.ConvertUTF8, m, d) })
+				encLbl := st.cachedFmt(fmtStatusEnc, encName, "", func() string { return i18n.Tf("编码 %s", encName) })
+				enc.Label(encLbl).Tooltip(i18n.T("文件的编码；点开可以用别的编码重新打开"))
+				menuButton(enc, func(m menu) { encodingMenu(actEd.ReopenWithEncoding, actEd.ConvertUTF8, m, d) })
 			}
 		}
 	}
 	if fit == statusFull && (d.Size > 0 || d.Buf != nil) {
-		item(docs.HumanSize(d.Size))
+		item(v.statusSize(d.Size))
 	}
 	if fit != statusTight && app.BlameOf(d).Show && app.BlameOf(d).Blame != nil {
 		x := item(i18n.Tn("blame · %d 次提交", app.BlameCommits(app.BlameOf(d).Blame))).Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame"))
@@ -155,6 +156,9 @@ func encodingChoices(reopenWithEncoding func(d *docs.Doc, enc textenc.Encoding),
 // languageMenu 是状态栏语言那项的菜单："纯文本"和 mygo 认识的语言（按英文名排，中文界面也一样），当前的打勾；
 // 手动选过的多一项"按文件名自动识别"。
 func languageMenu(setDocLang func(d *docs.Doc, name string), m menu, d *docs.Doc) {
+	if d == nil || d.Buf == nil {
+		return
+	}
 	cur := d.Buf.LanguageName()
 	if m.Item(i18n.T("纯文本")).Checked(cur == "").Chosen() && cur != "" {
 		setDocLang(d, docs.PlainLang)
@@ -179,6 +183,9 @@ func languageMenu(setDocLang func(d *docs.Doc, name string), m menu, d *docs.Doc
 
 // eolMenu 是状态栏换行那项的菜单（能保存的文件）：LF / CRLF，换了算改过，保存时按它写。
 func eolMenu(setDocEOL func(d *docs.Doc, eol string), m menu, d *docs.Doc) {
+	if d == nil || d.Buf == nil {
+		return
+	}
 	cur := d.Buf.LineEnding()
 	for _, e := range [...]struct{ label, eol string }{{"LF", "\n"}, {"CRLF", "\r\n"}} {
 		if m.Item(e.label).Checked(cur == e.eol).Chosen() {

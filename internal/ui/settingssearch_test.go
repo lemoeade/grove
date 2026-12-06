@@ -163,8 +163,8 @@ func TestZoomKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !wsOf(a.W, a.Ws).menu.IsOpen() {
-		t.Fatal("缩放那格该开 Grove 菜单")
+	if tt.Menu() == nil {
+		t.Fatal("缩放那格该开弹出菜单")
 	}
 	if err := chooseMenu(t, tt, "150%"); err != nil {
 		t.Fatalf("缩放菜单：%v %q", err, shownMenu(t, tt))

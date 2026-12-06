@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -114,5 +115,49 @@ func TestCrashLogRotation(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "crash-20260101-000000.log")); err == nil {
 		t.Errorf("最旧的那份还在")
+	}
+}
+
+// 回归测试：日志目录含 [test] 元字符时 prune 照常工作，新建目录权限 0700、日志文件权限 0600。
+func TestCrashLogGlobMetaDirAndPerms(t *testing.T) {
+	t.Cleanup(func() { debug.SetCrashOutput(nil, debug.CrashOptions{}) })
+	dir := filepath.Join(t.TempDir(), "[test]-logs")
+	last, w, err := Setup(dir, "Grove perm")
+	if err != nil || last != "" {
+		t.Fatalf("Setup 失败：last=%q err=%v", last, err)
+	}
+	w.Close()
+
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(dir); err != nil || fi.Mode().Perm() != 0o700 {
+			t.Errorf("日志目录权限不对：%v %v", fi, err)
+		}
+		for _, name := range []string{PendingName, LogName} {
+			if fi, err := os.Stat(filepath.Join(dir, name)); err != nil || fi.Mode().Perm() != 0o600 {
+				t.Errorf("%s 权限不对：%v %v", name, fi, err)
+			}
+		}
+	}
+
+	base := time.Date(2026, 2, 1, 0, 0, 0, 0, time.Local)
+	for i := range MaxCrashLogs + 3 {
+		name := "crash-" + base.Add(time.Duration(i)*time.Hour).Format("20060102-150405") + ".log"
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("old"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prune(dir)
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := 0
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "crash-2") && strings.HasSuffix(e.Name(), ".log") {
+			kept++
+		}
+	}
+	if kept != MaxCrashLogs {
+		t.Errorf("含 [test] 目录 prune 后剩 %d 份，要 %d", kept, MaxCrashLogs)
 	}
 }

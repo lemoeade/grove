@@ -150,7 +150,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	}
 	rm.term().killTerms(r) // 后台的会话也关掉（关窗口、换工作区时只断开）
 	closeRepo(r, rm.a.W.Proc)
-	r.Unwatch()
+	unwatchAsync(r)
 	rm.a.Ws.Repos = slices.Delete(rm.a.Ws.Repos, i, i+1)
 	rm.tree().dropUndo(r)
 	rm.probs().DropProblems(r.Root)
@@ -303,20 +303,13 @@ func (rm ReposMod) MoveRepo(r *Repo, to int) {
 // ChooseRepoDir 弹系统的选目录对话框，把选中的目录加进列表
 // （⇧⌘O、"仓库"菜单、侧栏的 + 按钮）。对话框会阻塞，所以在 goroutine 里开。
 func (rm ReposMod) ChooseRepoDir() {
-	win, open := rm.a.W.Win, rm.a.W.Host.OpenDialog
-	core.Go(wsScope(rm.a), func(context.Context) ([]string, error) {
-		return open(mygo.OpenDialogOptions{
-			Parent:      win,
-			Title:       i18n.T("添加仓库"),
-			Message:     i18n.T("选 Git 仓库的根目录（选了子目录也会用它所在的仓库），或任意文件夹"),
-			ButtonLabel: i18n.T("添加"),
-			Directory:   true,
-			Multiple:    true,
-		})
-	}, func(paths []string, err error) {
-		if err != nil || len(paths) == 0 {
-			return
-		}
+	openDialog(rm.a, rm.a.W.Win, mygo.OpenDialogOptions{
+		Title:       i18n.T("添加仓库"),
+		Message:     i18n.T("选 Git 仓库的根目录（选了子目录也会用它所在的仓库），或任意文件夹"),
+		ButtonLabel: i18n.T("添加"),
+		Directory:   true,
+		Multiple:    true,
+	}, func(paths []string) {
 		rm.AddRepoDirs(paths, func(errs []string) {
 			if len(errs) > 0 {
 				rm.a.Fail(i18n.T("有目录没加进来"), humanErr(strings.Join(errs, "\n")))
@@ -349,10 +342,8 @@ func UpDown(st git.Status) string {
 
 // ChangedIn 是文件在仓库的 git 状态里的字母，0 为没改。
 func ChangedIn(r *Repo, rel string) byte {
-	for _, ch := range r.Status.Changes {
-		if ch.Path == rel {
-			return ch.Code
-		}
+	if ch, ok := r.Status.ChangeAt(rel); ok {
+		return ch.Code
 	}
 	return 0
 }
@@ -369,7 +360,7 @@ func (a *App) Repos() ReposMod { return ReposMod{a} }
 type reposEdDeps interface {
 	AllDocs() []*docs.Doc
 	RemoveDoc(d *docs.Doc)
-	syncDocs(r *Repo)
+	syncRepoDocs(r *Repo, checkBase bool)
 }
 
 func (rm ReposMod) ed() reposEdDeps { return rm.a.Ed() }
@@ -377,6 +368,7 @@ func (rm ReposMod) ed() reposEdDeps { return rm.a.Ed() }
 // reposGitDeps 是仓库模块用的Git 栏模块方法。
 type reposGitDeps interface {
 	clearChosen()
+	dirsUpdated(r *Repo)
 	syncChangeSel()
 }
 

@@ -219,3 +219,35 @@ func TestLongLineManyMatches(t *testing.T) {
 		t.Errorf("一行 10 MB、5000 处找了再换用了 %v", d)
 	}
 }
+
+// \B（非词边界）依赖匹配起点左边的字符：替换校验和 Expand 预览都不能截掉左上下文。
+func TestReplaceRegexpWordBoundaryNeg(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		pat        string
+		data, repl string
+		want       string
+		done       int
+	}{
+		{"\\Bbar 只换词里的 bar", `\Bbar`, "foobar bar xbar\n", "BAZ", "fooBAZ bar xBAZ\n", 2},
+		{"捕获组 (\\B\\w+)", `(\B\w+)`, "ab cd\n", "[$1]", "a[b] c[d]\n", 2},
+		{"与左上下文重叠的分支", `(foo|ob|\Bbar)`, "foobar\n", "<$1>", "<foo><bar>\n", 2},
+	} {
+		got, done, stale := replaceIn(t, Query{Text: c.pat, Regexp: true}, c.data, c.repl)
+		if got != c.want || done != c.done || stale != 0 {
+			t.Errorf("%s：%q（done=%d stale=%d），要 %q（done=%d）", c.name, got, done, stale, c.want, c.done)
+		}
+	}
+	// Expand 预览也保留左上下文
+	m, err := Compile(Query{Text: `\B(bar)`, Regexp: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ms := m.Find([]byte("foobar\n"))
+	if len(ms) != 1 {
+		t.Fatalf("找到 %d 处", len(ms))
+	}
+	if got, ok := m.Expand(ms[0], "[$1]"); !ok || got != "[bar]" {
+		t.Errorf("Expand(\\B(bar)) = %q %v，要 [bar] true", got, ok)
+	}
+}

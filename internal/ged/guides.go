@@ -25,45 +25,55 @@ type guides struct {
 	memo     guideMemo // 跨帧留着的（每帧 prep 不清）
 }
 
-// guideMemo 是上次算的一级几格和光标那一块：行没换（还是同一份行切片：行只整份换，不就地改）、条件一样就不再算——每帧从头算的话，
-// 光标在一大块一样缩进的行里（大 JSON、长函数）时每帧都要走到这块的两头，一级几格每帧要看头 2001 行。
+// guideMemo 是上次算的一级几格和光标那一块：改用版本号（unitVer / linesVer）校验，不再钉住整份旧 []string。
 type guideMemo struct {
 	unit  unitMemo
 	block blockMemo
 }
 
-// unitMemo 是上次的一级打什么：行是 src、Style.Indent 是 by、语言是 lang 时算的。
+// unitMemo 是上次的一级打什么：按 unitVer（仅整篇重加载、换语言或改动前 2001 行时自增）、Style.Indent、lang 校验。
 type unitMemo struct {
 	ok   bool
-	src  []string // 记着的就是 d.lines[1]（换了行 prep 一开头就丢掉，不另外留住旧的行）
+	ver  uint64
 	by   string
 	lang *editor.Language
 	unit string
 }
 
-// blockMemo 是上次光标那一块：行是 src、tab、一级 unit 格时，从 [lo, hi] 里走出来的第 col 格那道线管着的 lines。
+// blockMemo 是上次光标那一块：按 linesVer、tab、unit、col 校验；
+// clampedLo / clampedHi 记录上次扫描是否被视口上下界截断，未截断的完整块在滚动时不再失效。
 type blockMemo struct {
-	src         []string
-	tab, unit   int
-	lo, hi, col int // lo、hi：走到哪为止（光标在眼前时是看得见的两头）
-	lines       [2]int
+	ok                   bool
+	ver                  uint64
+	tab, unit            int
+	lo, hi, col          int
+	clampedLo, clampedHi bool
+	lines                [2]int
+}
+
+// scanIndent 扫描行首空白占几格（Tab 补到下一个 tab 的整数倍），blank 为真表示整行空白或空行。
+func scanIndent(s string, tab int) (cols int, blank bool) {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ' ':
+			cols++
+		case '\t':
+			cols += tab - cols%tab
+		case '\r', '\n':
+		default:
+			return cols, false
+		}
+	}
+	return cols, true
 }
 
 // indentCols 是这一行开头的空白占几格（Tab 补到下一个 tab 的整数倍）；整行空白（或空行）返回 -1。
 func indentCols(s string, tab int) int {
-	col := 0
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case ' ':
-			col++
-		case '\t':
-			col += tab - col%tab
-		case '\r', '\n':
-		default:
-			return col
-		}
+	cols, blank := scanIndent(s, tab)
+	if blank {
+		return -1
 	}
-	return -1
+	return cols
 }
 
 // cols 是 side 那边第 line 行画到第几格（这一格之前每级一道线）。空行看上下最近的有字的行：
@@ -97,20 +107,16 @@ func (gu *guides) cols(side, line int) int {
 func (gu *guides) prep(s *Style) {
 	d := gu.d
 	*gu = guides{d: d, on: s.Guides && s.Code.IndentGuide.A > 0, memo: gu.memo}
-	// 换了行：记着的作废，也别留住旧的行（行是从缓冲区切出来的，留着旧的就留着整份旧的字）
-	if !sameSlice(gu.memo.unit.src, d.lines[1]) {
+	if gu.memo.unit.ok && gu.memo.unit.ver != d.unitVer {
 		gu.memo.unit = unitMemo{}
 	}
-	if !sameSlice(gu.memo.block.src, d.lines[1]) {
+	if gu.memo.block.ok && gu.memo.block.ver != d.linesVer {
 		gu.memo.block = blockMemo{}
 	}
 	if !gu.on {
 		return
 	}
-	tab := s.Tab
-	if tab <= 0 {
-		tab = 4
-	}
+	tab := s.tabSize()
 	gu.tab = tab
 	if u := gu.indentUnit(s); u == "\t" {
 		gu.unit = tab
@@ -133,8 +139,10 @@ func (gu *guides) prep(s *Style) {
 		lo, hi = v0, v1
 	}
 	m := &gu.memo.block
-	if !sameSlice(m.src, d.lines[1]) || m.tab != tab || m.unit != gu.unit || m.lo != lo || m.hi != hi || m.col != col ||
-		line < m.lines[0] || line > m.lines[1] {
+	hit := m.ok && m.ver == d.linesVer && m.tab == tab && m.unit == gu.unit && m.col == col &&
+		line >= m.lines[0] && line <= m.lines[1] &&
+		(!m.clampedLo || lo >= m.lo) && (!m.clampedHi || hi <= m.hi)
+	if !hit {
 		// 同一块里的哪一行、同一道线算出来的都是这一块：光标在块里挪不用再走
 		a, b := line, line
 		for a > lo && gu.cols(1, a-1) > col {
@@ -144,7 +152,18 @@ func (gu *guides) prep(s *Style) {
 			b++
 		}
 		gu.walked += b - a + 1
-		*m = blockMemo{src: d.lines[1], tab: tab, unit: gu.unit, lo: lo, hi: hi, col: col, lines: [2]int{a, b}}
+		*m = blockMemo{
+			ok:        true,
+			ver:       d.linesVer,
+			tab:       tab,
+			unit:      gu.unit,
+			lo:        lo,
+			hi:        hi,
+			col:       col,
+			clampedLo: a == lo && lo > 0,
+			clampedHi: b == hi && hi < len(d.lines[1])-1,
+			lines:     [2]int{a, b},
+		}
 	}
 	gu.act, gu.actSide, gu.actCol, gu.actLines = true, 1, col, m.lines
 }
@@ -161,11 +180,11 @@ func (gu *guides) seen() (first, last int, ok bool) {
 	return d.newLineAt(top), d.newLineAt(bottom), true
 }
 
-// indentUnit 是 d.indentUnit(s)，行和设置没变时用上次的（自动时它要看头 2001 行）。
+// indentUnit 是 d.indentUnit(s)，行（前 2001 行）和设置没变时用上次的（自动时它要看头 2001 行）。
 func (gu *guides) indentUnit(s *Style) string {
 	d, m := gu.d, &gu.memo.unit
-	if !m.ok || !sameSlice(m.src, d.lines[1]) || m.by != s.Indent || m.lang != d.lang {
-		*m = unitMemo{ok: true, src: d.lines[1], by: s.Indent, lang: d.lang, unit: d.indentUnit(s)}
+	if !m.ok || m.ver != d.unitVer || m.by != s.Indent || m.lang != d.lang {
+		*m = unitMemo{ok: true, ver: d.unitVer, by: s.Indent, lang: d.lang, unit: d.indentUnit(s)}
 		gu.walked += min(len(d.lines[1]), 2001)
 	}
 	return m.unit
@@ -185,9 +204,4 @@ func (gu *guides) paint(p *wui.Painter, side, line int, sx, y, h float32, g geom
 		}
 		p.Fill(wui.Rect{X: sx + float32(col)*g.cw, Y: y, W: 1, H: h}, color, 0)
 	}
-}
-
-// sameSlice 是 a、b 是不是同一份切片（同一块底层数组、一样长；都是空的也算）。
-func sameSlice(a, b []string) bool {
-	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
 }

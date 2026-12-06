@@ -18,14 +18,9 @@ const (
 	paletteRowH = 28
 )
 
-// paletteAppActs 是 palette（连同它传下去的函数）用到的 App 方法。
-type paletteAppActs interface {
-	ListSel(l app.ListID, r *app.Repo) *int
-}
-
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P、⌘K）：窗口上方居中的浮层，输入框加列表。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。按输入的开头分哪几种模式、每项做什么见 app/palette.go。
-func palette(win *app.Window, wsp *app.Workspace, actApp paletteAppActs, actPalette app.PaletteMod, actWin app.WinMod, c *wui.Context) {
+func palette(win *app.Window, wsp *app.Workspace, actApp listSelActs, actPalette app.PaletteMod, actWin app.WinMod, c *wui.Context) {
 	p, v := actPalette.State(), wsOf(win, wsp)
 	if !p.Open {
 		v.palShown = false
@@ -39,7 +34,11 @@ func palette(win *app.Window, wsp *app.Workspace, actApp paletteAppActs, actPale
 	open, text := actPalette.PaletteInputs()
 	wui.DialogBase(c, open, func(back, panel wui.Element) {
 		back.Justify(wui.Start).Padding(56, 16, 16, 16)
-		frostFill(c, panel.Width(640).Padding(6).Gap(4).Radius(dlgRadius), paletteBg(t)).Border(1, t.Border).
+		w := float32(640)
+		if bw := c.Root().Bounds().W; bw > 0 {
+			w = min(w, max(280, bw-32))
+		}
+		frostFill(c, panel.Width(w).Padding(6).Gap(4).Radius(dlgRadius), paletteBg(t)).Border(1, t.Border).
 			Shadow(shadowDialog()) // 和 dialogFrame 一样的圆角、阴影；磨砂的（frost.go）
 		paletteHeading(c, p)
 		wui.Row(c).Padding(2, 8).Gap(8).AlignItems(wui.Center).Children(func() {
@@ -122,33 +121,21 @@ func paletteHeading(c *wui.Context, p *app.PaletteState) {
 	})
 }
 
-// paletteListPaletteActs 是 paletteList 要命令面板模块做的事（app.PaletteMod 满足它）。
-type paletteListPaletteActs interface {
-	AcceptPalette(i int)
-	SelectPaletteRow(i int)
-}
-
-// paletteListAppActs 是 paletteList 要应用做的事（*app.App 满足它）。
-type paletteListAppActs interface {
-	ListSel(l app.ListID, r *app.Repo) *int
-}
-
-// paletteListWinActs 是 paletteList 要窗口模块做的事（app.WinMod 满足它）。
-type paletteListWinActs interface {
-	TakeListReq(l app.ListID, built bool) (app.ListReq, bool)
-}
-
 // paletteList 是面板的列表：文件（名字、灰的仓库和目录，命中的字高亮）、命令（名字、分组、快捷键）、git 命令。
 //
 // 鼠标和键盘共用一个选中（Spotlight 那样）：指针在面板里动了，选中就跟到它下面那行，所以不画悬停的底，
 // 不然键盘移走选中以后指针下面还剩一块灰，像选中了两行。指针位置拿 panel 的（不随列表滚），
 // 面板开在不动的指针下面、上下键、滚轮都不会把选中拽到指针那行。
-func paletteList(set *workspace.Settings, pal *app.PaletteState, ws *wsView, actPalette paletteListPaletteActs, actApp paletteListAppActs, actWin paletteListWinActs, c *wui.Context, panel wui.Element) {
+func paletteList(set *workspace.Settings, pal *app.PaletteState, ws *wsView, actPalette app.PaletteMod, actApp listSelActs, actWin app.WinMod, c *wui.Context, panel wui.Element) {
 	p, v := pal, ws
 	ws.paletteList.Selected = actApp.ListSel(app.ListPalette, nil)
 	listReq(actWin.TakeListReq, c, app.ListPalette, &ws.paletteList, false)
+	items := p.Items // 快照切片：跨帧查 Label 时防止筛选缩短后越界
 	ws.paletteList.Label = func(i int) string {
-		it := p.Items[i]
+		if i < 0 || i >= len(items) {
+			return ""
+		}
+		it := items[i]
 		switch it.Kind {
 		case app.ItemFile:
 			return i18n.Tf("打开 %s", it.Text)
@@ -196,7 +183,7 @@ func paletteList(set *workspace.Settings, pal *app.PaletteState, ws *wsView, act
 	l.active = true // 键盘在输入框里，上下键移的是这个列表
 	l.noHover()
 	l.build(c, func() {
-		wui.List(c, &ws.paletteList, len(p.Items)).Height(h).Shrink(0).Rows(l.rows(func(row wui.ListRow) {
+		wui.List(c, l.prep(&ws.paletteList), len(p.Items)).Height(h).Shrink(0).Rows(l.rows(func(row wui.ListRow) {
 			if row.Hovered() {
 				hovered = row.Index
 			}

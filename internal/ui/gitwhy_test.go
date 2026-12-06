@@ -30,7 +30,7 @@ func TestGitWhyMenus(t *testing.T) {
 	tt.Frame()
 
 	mustClickRow(t, tt, "Git 操作")
-	menu := menuWithWhy(t, tt, a)
+	menu := menuWithWhy(t, tt)
 	for _, want := range []string{"推送（和 origin 一致）", "同步（拉取再推送）（和 origin 一致）", "暂存全部（没有要暂存的改动）"} {
 		if !slices.Contains(menu, want) {
 			t.Errorf("菜单里没有 %q: %q", want, menu)
@@ -48,7 +48,7 @@ func TestGitWhyMenus(t *testing.T) {
 	wait("领先", func() bool { return uitest.Idle(r)() && uitest.Status(r).Ahead == 1 })
 	tt.Frame()
 	mustClickRow(t, tt, "Git 操作")
-	if menu := menuWithWhy(t, tt, a); !slices.Contains(menu, "推送") {
+	if menu := menuWithWhy(t, tt); !slices.Contains(menu, "推送") {
 		t.Fatalf("领先时推送应能用: %q", menu)
 	}
 	// 菜单开着时别人（另一个 agent）推了：刷新成和 origin 一致
@@ -58,7 +58,7 @@ func TestGitWhyMenus(t *testing.T) {
 	uitest.ClearToast(a)
 	// 菜单画在窗口里（SetMenuPresentation），每帧重建：推送跟着状态变灰、标签里写原因，选不了
 	tt.Frame()
-	if m := menuWithWhy(t, tt, a); !slices.Contains(m, "推送（和 origin 一致）") {
+	if m := menuWithWhy(t, tt); !slices.Contains(m, "推送（和 origin 一致）") {
 		t.Fatalf("状态变了以后菜单里的推送该灰着说原因: %q", m)
 	}
 	if err := chooseMenu(t, tt, "推送"); err == nil {

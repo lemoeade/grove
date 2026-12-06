@@ -14,24 +14,9 @@ import (
 // 冲突：有冲突标记的文件标签上面一条 mergeBar，编辑器里按块染底色、<<<<<<< 行的槽里一个红点，
 // 右键菜单里解决光标所在的那块，⌃⌥1 / 2 / 3、⌥F7 之类在编辑器的 OnInput 里接。解决的动作在 app/conflicts.go。
 
-// mergeBarOpsActs 是 mergeBar 要Git 操作模块做的事（app.OpsMod 满足它）。
-type mergeBarOpsActs interface {
-	CurrentConflict(d *docs.Doc) int
-	GoToConflict(d *docs.Doc, dir int)
-	MarkResolved(d *docs.Doc)
-	OpenStagesDiff(r *app.Repo, rel string) *docs.Doc
-	ResolveAll(d *docs.Doc, how docs.Take)
-	ResolveConflict(d *docs.Doc, i int, how docs.Take)
-}
-
-// mergeBarEdActs 是 mergeBar 要编辑器模块做的事（app.EdMod 满足它）。
-type mergeBarEdActs interface {
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
 // mergeBar 显示在 conflictBar 下面：第几处冲突、解决这一处（用我的 / 用他们的 / 两个都要）、上一处 / 下一处、
 // 全部用某边、两边的 diff。标记都处理完了、仓库还把它当冲突时，换成"标记为已解决"。
-func mergeBar(actOps mergeBarOpsActs, actEd mergeBarEdActs, c *wui.Context, d *docs.Doc, blocks []docs.ConflictBlock, flagged bool) {
+func mergeBar(actOps app.OpsMod, actEd app.EdMod, c *wui.Context, d *docs.Doc, blocks []docs.ConflictBlock, flagged bool) {
 	t := c.Theme()
 	r := actEd.RepoOf(d)
 	// 都是图标按钮（iconAction）：读屏名和测试按的名字是原来按钮上的字。我的绿、他们的强调色，和编辑器里两块的底色一样。

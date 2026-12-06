@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -122,29 +123,39 @@ func (tr TreeMod) OpenDropped(d TreeDrag, g *Group) {
 	tr.win().RequestFocus(FocusEditor)
 }
 
-// ShellText 是拖到终端上贴进去的：每一行的绝对路径（shellrun.Quote 过）用空格连起来，末尾一个空格，好接着敲。
-func (d TreeDrag) ShellText() string {
+// ShellText 是拖到终端上贴进去的（POSIX shell 写法）：每一行的绝对路径用空格连起来，末尾一个空格，好接着敲。
+func (d TreeDrag) ShellText() string { return d.ShellTextFor("") }
+
+// ShellTextFor 是按目标终端的 shell（fish 或 POSIX）引用的每一行绝对路径，空格连起来、末尾一个空格。
+func (d TreeDrag) ShellTextFor(shell string) string {
 	paths := make([]string, len(d.Rows))
 	for i, r := range d.Rows {
 		paths[i] = filepath.Join(r.Repo.Root, filepath.FromSlash(r.Path))
 	}
-	return shellJoin(paths)
+	return shellJoin(shell, paths)
 }
 
-// shellJoin 是 paths 在 shell 里的写法：每个 shellrun.Quote 过、空格连起来、末尾一个空格。
-func shellJoin(paths []string) string {
+// shellJoin 是 paths 在 shell 里的写法：每个经 shellrun.QuoteFor 按 shell 引用、空格连起来、末尾一个空格。
+func shellJoin(shell string, paths []string) string {
 	var b strings.Builder
 	for _, p := range paths {
-		b.WriteString(shellrun.Quote(p))
+		b.WriteString(shellrun.QuoteFor(shell, p))
 		b.WriteByte(' ')
 	}
 	return b.String()
 }
 
-// PastePaths 是文件树的行拖到终端的一格 p 上松手：ShellText 粘进去（不回车），键盘给这一格。
+// treeTermShellDeps 是文件树模块取目标终端格实际 shell 用的终端模块方法。
+type treeTermShellDeps interface {
+	paneShell(p *TermPane) string
+}
+
+func (tr TreeMod) termShell() treeTermShellDeps { return tr.a.Term() }
+
+// PastePaths 是文件树的行拖到终端的一格 p 上松手：按该格的 shell 引用后粘进去（不回车），键盘给这一格。
 // shell 退出了（或还没起来）不接，界面那边不登记放的地方。
 func (tr TreeMod) PastePaths(r *Repo, p *TermPane, d TreeDrag) {
-	if len(d.Rows) == 0 || !tr.term().pasteText(p, d.ShellText()) {
+	if len(d.Rows) == 0 || !tr.term().pasteText(p, d.ShellTextFor(tr.termShell().paneShell(p))) {
 		return
 	}
 	tr.term().FocusPane(r, p)
@@ -364,10 +375,21 @@ func (tr TreeMod) landed(r *Repo, dir string, rels []string) {
 // DropFiles 是从访达拖到 r 的目录 dir（"" 是仓库根）上放下的 paths：本来就在这个仓库里的是移动（MoveTree），
 // 别处的（别的仓库也算）先问再复制进来。混着的（同一个访达窗口拖不出来）只复制外面的。
 func (tr TreeMod) DropFiles(paths []string, r *Repo, dir string) {
+	if r == nil || files.HasDotGit(dir) {
+		return
+	}
 	var inside, outside []string
 	for _, p := range paths {
 		p = filepath.Clean(p)
+		if files.HasDotGit(filepath.Base(p)) {
+			tr.a.Ws.Toast = i18n.T("不能用 .git 这个名字")
+			return
+		}
 		if rr, rel := tr.md().linkRepo(p); rr == r && rel != "" {
+			if files.HasDotGit(rel) {
+				tr.a.Ws.Toast = i18n.T("不能用 .git 这个名字")
+				return
+			}
 			inside = append(inside, rel)
 		} else {
 			outside = append(outside, p)
@@ -394,23 +416,45 @@ func (tr TreeMod) DropFiles(paths []string, r *Repo, dir string) {
 // （dup 时换个名字：粘贴、创建副本，见 freeName）；第一个失败就停下报错。复制好的记进 Files.Extra（ls-files 列出来之前也看得见）。
 func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 	root := r.Root
+	ws := wsScope(tr.a)
 	type copied struct {
 		done  []string
 		isDir []bool
 	}
-	// 写操作：不随仓库、工作区取消，复制了的照样记日志、记撤销
+	// 写操作：不随仓库、工作区取消，复制了的照样记日志；但只在同一工作区仍活着时记撤销和定位文件树
 	core.Go(keepScope(tr.a), func(context.Context) (copied, error) {
 		var done []string
 		var isDir []bool
 		var err error
 		for _, src := range srcs {
 			name := filepath.Base(src)
+			if files.HasDotGit(name) || files.HasDotGit(dir) {
+				err = fmt.Errorf("%s%s%s", name, i18n.Colon(), i18n.T("不能用 .git 这个名字"))
+				break
+			}
 			if dup {
-				name = freeName(filepath.Join(root, filepath.FromSlash(dir)), src)
+				dirReal := filepath.Join(root, filepath.FromSlash(dir))
+				if rdir, _, derr := files.ConfinedPath(root, dirReal); derr == nil {
+					dirReal = rdir
+				}
+				name = freeName(dirReal, src)
 			}
 			rel := files.JoinPath(dir, name)
+			dst := filepath.Join(root, filepath.FromSlash(rel))
+			realDst, _, cerr := files.ConfinedPath(root, dst)
+			if cerr != nil {
+				if errors.Is(cerr, files.ErrDotGit) {
+					cerr = errors.New(i18n.T("不能用 .git 这个名字"))
+				}
+				err = fmt.Errorf("%s%s%w", filepath.Base(src), i18n.Colon(), cerr)
+				break
+			}
+			if _, lerr := os.Lstat(dst); lerr == nil {
+				err = fmt.Errorf("%s%s%w", filepath.Base(src), i18n.Colon(), fmt.Errorf(i18n.T("已经有 %s 了"), filepath.Base(dst)))
+				break
+			}
 			var d bool
-			if d, err = copyIn(src, filepath.Join(root, filepath.FromSlash(rel))); err != nil {
+			if d, err = copyIn(src, realDst); err != nil {
 				err = fmt.Errorf("%s%s%w", filepath.Base(src), i18n.Colon(), err)
 				break
 			}
@@ -430,14 +474,45 @@ func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 			tr.a.Log(r, i18n.Tf("复制 %s → %s", srcs[len(done)], placeName(dir)), err.Error(), true)
 			tr.a.Fail(i18n.T("没能复制"), err)
 		}
+		if !ws.Alive() || r.Gone() {
+			return
+		}
 		tr.pushUndo(FileOp{Repo: r, Kind: OpCreate, To: done, Label: copyLabel(srcs[:len(done)], dir)})
 		tr.landed(r, dir, done)
 	})
 }
 
+// isSubdirPath 报告尚不存在的 dst 按真实路径（解开 src 和 dst 父目录的符号链接）看是不是位于 src 之内或等于 src。
+func isSubdirPath(src, dst string) bool {
+	under := func(a, b string) bool {
+		rel, err := filepath.Rel(a, b)
+		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	}
+	if under(src, dst) {
+		return true
+	}
+	realSrc, err1 := filepath.EvalSymlinks(src)
+	realDstParent, err2 := filepath.EvalSymlinks(filepath.Dir(dst))
+	if err1 == nil && err2 == nil {
+		realDst := filepath.Join(realDstParent, filepath.Base(dst))
+		if under(realSrc, realDst) {
+			return true
+		}
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+			if under(strings.ToLower(realSrc), strings.ToLower(realDst)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // copyIn 把 src 复制成 dst（dst 不能已经有）：文件按内容复制、保留权限位；符号链接复制成一样的链接
 // （链接里写的原样写，相对的还是相对的，不跟进去）；目录自己一层层复制（copyDir）。返回 src 是不是目录（链接不算）。
 func copyIn(src, dst string) (bool, error) {
+	if files.HasDotGit(filepath.Base(src)) || files.HasDotGit(filepath.Base(dst)) {
+		return false, errors.New(i18n.T("不能用 .git 这个名字"))
+	}
 	fi, err := os.Lstat(src)
 	if err != nil {
 		return false, friendly(err)
@@ -446,7 +521,7 @@ func copyIn(src, dst string) (bool, error) {
 		return fi.IsDir(), fmt.Errorf(i18n.T("已经有 %s 了"), filepath.Base(dst))
 	}
 	if fi.IsDir() {
-		if rel, err := filepath.Rel(src, dst); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if isSubdirPath(src, dst) {
 			return true, errors.New(i18n.T("不能复制到它自己里面"))
 		}
 		return true, copyDir(src, dst, fi.Mode().Perm())
@@ -465,6 +540,9 @@ func copyDir(src, dst string, perm fs.FileMode) error {
 		return friendly(err)
 	}
 	for _, e := range ents {
+		if files.HasDotGit(e.Name()) {
+			return errors.New(i18n.T("不能用 .git 这个名字"))
+		}
 		fi, err := e.Info() // 不跟链接
 		if err != nil {
 			return friendly(err)
@@ -495,11 +573,20 @@ func copyNode(src, dst string, fi fs.FileInfo) error {
 	case !fi.Mode().IsRegular():
 		return errors.New(i18n.Tf("%s 不是普通文件，复制不了", filepath.Base(src)))
 	}
-	in, err := os.Open(src)
+	in, inFi, err := files.OpenRegular(src)
 	if err != nil {
+		if errors.Is(err, files.ErrNotRegular) {
+			return errors.New(i18n.Tf("%s 不是普通文件，复制不了", filepath.Base(src)))
+		}
 		return friendly(err)
 	}
 	defer in.Close()
+	// 复核 src 仍是未替换的普通文件（防止 Lstat 后被换成指向别处的符号链接）
+	if lfi, lerr := os.Lstat(src); lerr != nil {
+		return friendly(lerr)
+	} else if !lfi.Mode().IsRegular() || !os.SameFile(lfi, inFi) {
+		return errors.New(i18n.Tf("%s 不是普通文件，复制不了", filepath.Base(src)))
+	}
 	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return friendly(err)
@@ -513,7 +600,7 @@ func copyNode(src, dst string, fi fs.FileInfo) error {
 		return err
 	}
 	// 建文件时给的权限位会被 umask 掩掉（0664 变 0644）：写完再照 src 改，和目录一样
-	return friendly(os.Chmod(dst, fi.Mode().Perm()))
+	return friendly(os.Chmod(dst, inFi.Mode().Perm()))
 }
 
 // treeDoubleClick 是认双击的间隔（和系统默认的一样）。

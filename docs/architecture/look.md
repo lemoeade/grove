@@ -78,13 +78,11 @@ the 2026 themes is too solid). The ged Diff overview ruler is 14 wide.
 
 - Tooltips are light, as in VS Code: the `Inverse` / `InverseText` swapped by `applyLook` turn mygo's Tooltip and notification bars
   into the overlay background and body text color, and `tipStyle` adds a `vsTipLine` border.
-- Overlays (Grove-drawn menus, the command palette, dialogs, editor hover tips and completion) have `vsOverlayBg` as their
-  background. Frosted glass (`ui/frost.go`, modeled on VS Code's frosted glass) exists in both styles: it blurs the content
-  underneath and lays a tint over it at the "Overlay opacity" from the settings; see [menus.md](menus.md#frosted-glass).
-- Grove-drawn menus (`gmenuPanel`) use a `vsMenuLine` border and `vsMenuSep` separators; the highlighted item gets only a
-  semi-transparent gray `vsMenuHot` fill, with no outline and no text color change. There is no outline because mygo's Border takes
-  up layout space: with an outline the text would shift inward by 1 pt and appear to jump on hover (`TestGroveMenuHotOnlyFill`
-  compares the text pixels before and after highlighting).
+- Overlays (the command palette, dialogs, editor hover tips and completion) have `vsOverlayBg` as their background.
+  Frosted glass (`ui/frost.go`, modeled on VS Code's frosted glass) exists in both styles: it blurs the content
+  underneath and lays a tint over it at the "Overlay opacity" from the settings; see [menus.md](menus.md#frosted-glass-other-overlays).
+- Popup menus across every window are drawn by mygo's native `PopoverMenus` (`c.SetMenuPresentation(wui.PopoverMenus)`),
+  taking their colors and highlights from the active theme.
 
 #### Sizes that follow the style
 

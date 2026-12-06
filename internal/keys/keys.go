@@ -3,6 +3,7 @@
 package keys
 
 import (
+	"runtime"
 	"strconv"
 	"strings"
 
@@ -67,6 +68,45 @@ func Accel(mods ui.Modifiers, key ui.Key) string {
 		mod  ui.Modifiers
 		name string
 	}{{ui.Super, "Cmd"}, {ui.Ctrl, "Ctrl"}, {ui.Alt, "Alt"}, {ui.Shift, "Shift"}} {
+		if mods&m.mod != 0 {
+			parts = append(parts, m.name)
+		}
+	}
+	return strings.Join(append(parts, Name(key, false)), "+")
+}
+
+// PrimaryMod 返回当前平台的主快捷键修饰键：macOS 是 Super（⌘），其他平台是 Ctrl。
+func PrimaryMod() ui.Modifiers { return primaryModFor(runtime.GOOS) }
+
+func primaryModFor(goos string) ui.Modifiers {
+	if goos == "darwin" {
+		return ui.Super
+	}
+	return ui.Ctrl
+}
+
+// PlatformLabel 按当前平台的习惯显示 mods+key：macOS 与 Label 相同（如 "⇧⌘P"），其他平台用 "+" 连接（如 "Ctrl+Shift+P"）。
+func PlatformLabel(mods ui.Modifiers, key ui.Key) string {
+	return LabelFor(runtime.GOOS, mods, key)
+}
+
+// LabelFor 按指定平台（runtime.GOOS 值）的习惯显示 mods+key；key 为 0 返回空串。
+func LabelFor(goos string, mods ui.Modifiers, key ui.Key) string {
+	if key == 0 {
+		return ""
+	}
+	if goos == "darwin" {
+		return Label(mods, key)
+	}
+	superName := "Super"
+	if goos == "windows" {
+		superName = "Win"
+	}
+	var parts []string
+	for _, m := range []struct {
+		mod  ui.Modifiers
+		name string
+	}{{ui.Ctrl, "Ctrl"}, {ui.Alt, "Alt"}, {ui.Shift, "Shift"}, {ui.Super, superName}} {
 		if mods&m.mod != 0 {
 			parts = append(parts, m.name)
 		}

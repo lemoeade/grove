@@ -8,34 +8,53 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/gmd"
+	"github.com/lemoeade/grove/internal/mdprep"
 )
 
 // 这个文件是 Markdown 预览里带图片的表格。mygo 的表格单元格只排字，图片显示成 [说明]；
 // README 常拿表格并排放截图（GitHub 上显示得出来），所以这种表格自己搭：列等宽、铺满一栏，
 // 每个单元格是一个小的 gmd 视图（mdShow；只有图片的单元格就显示图片）。不带图片的表格照旧由 gmd 排。
 
-// mdTableKey 是带图表格上留着的单元格选项（里面有图片缓存，每帧新建就会一直重读图片）。
+// mdTableKey 是带图表格上留着的单元格状态（复用 gmd.Options 与稳态 mdEnv，避免每帧分配闭包与重读图片）。
 type mdTableKey struct{}
 
-// mdImageTable 在第 i 块是带图片的表格时画出来，返回 true；不是返回 false，交给 gmd。
-// 全空的表头行（并排放图时常写 | | |）不画。
-func mdImageTable(c *wui.Context, o *gmd.Options, doc *parser.Document, i int) bool {
+type mdTableState struct {
+	co   gmd.Options
+	env  mdEnv
+	prep mdprep.Doc
+}
+
+// mdImageTable 画带图片的表格（调用方已通过 tableHasImage 确认）；全空的表头行（并排放图时常写 | | |）不画。
+func mdImageTable(c *wui.Context, e *mdEnv, doc *parser.Document, i int) bool {
 	b := doc.Block(i)
-	if b.Kind != parser.Table || !tableHasImage(doc, i) {
+	if b.Kind != parser.Table {
 		return false
 	}
-	th := markdown.DefaultTheme(c.Theme())
-	if o.Theme != nil {
-		th = o.Theme
+	th := e.th
+	if th == nil {
+		th = markdown.DefaultTheme(c.Theme())
 	}
 	em := func(v float32) float32 { return v * th.FontSize }
 	padX, padY := em(th.TableCellPadding[0]), em(th.TableCellPadding[1])
 	src := doc.Source()
 	cols := len(b.Align)
 	grid := wui.Column(c).AlignSelf(wui.Stretch).Border(1, th.TableBorder).Radius(em(0.3)).Clip().Role(wui.RoleTable)
-	co := *wui.Local(grid, mdTableKey{}, func() *gmd.Options { return &gmd.Options{ShareSelection: true} })
-	co.Theme, co.Extensions, co.LoadImage, co.Image, co.OnLink, co.InlineMath = o.Theme, o.Extensions, o.LoadImage, o.Image, o.OnLink, o.InlineMath
-	co.Block, co.HTML, co.CodeLink, co.LinkMenu, co.Preview = o.Block, o.HTML, o.CodeLink, o.LinkMenu, o.Preview
+	st := *wui.Local(grid, mdTableKey{}, func() *mdTableState {
+		s := &mdTableState{co: gmd.Options{ShareSelection: true}}
+		s.co.Block = s.env.block
+		return s
+	})
+	co := &st.co
+	st.env.setFrame(e.win, e.md, e.prefs, e.acts, e.d, &st.prep, th, nil, e.statV, e.depth+1, 0, e.anchor, 0, e.css)
+	st.env.o = co
+	co.Theme, co.CSS = th, e.css
+	if e.o != nil {
+		co.Strings, co.Extensions = e.o.Strings, e.o.Extensions
+		co.LoadImage, co.Image, co.ImageError = e.o.LoadImage, e.o.Image, e.o.ImageError
+		co.OnLink, co.InlineMath = e.o.OnLink, e.o.InlineMath
+		co.CodeLink, co.CodeLinkVer = e.o.CodeLink, e.o.CodeLinkVer
+		co.LinkMenu, co.Preview = e.o.LinkMenu, e.o.Preview
+	}
 	grid.Children(func() {
 		n := 0
 		for r := i + 1; r < b.Next; r = doc.Block(r).Next {

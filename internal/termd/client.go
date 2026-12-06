@@ -10,23 +10,23 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 )
 
 // SockPath 是状态目录 stateDir 的 termd 用的套接字：<stateDir>/termd.sock；
-// 太长（macOS 的 sun_path 只有 104 字节）时改用临时目录里按 stateDir 的哈希起名的一个。
+// 太长（macOS 的 sun_path 只有 104 字节）时改用当前用户私有的回退目录里按 stateDir 的哈希起名的一个。
 func SockPath(stateDir string) string {
 	p := filepath.Join(stateDir, "termd.sock")
 	if len(p) < 100 {
 		return p
 	}
 	sum := sha1.Sum([]byte(stateDir))
-	return filepath.Join(os.TempDir(), fmt.Sprintf("grove-termd-%x.sock", sum[:6]))
+	return filepath.Join(sockFallbackDir(), fmt.Sprintf("grove-termd-%x.sock", sum[:6]))
 }
 
 func dial(sock string) (net.Conn, error) {
@@ -111,14 +111,20 @@ type Conn struct {
 	// OnOutput 是来了一帧屏幕（有输出）：在读的 goroutine 上调，要快。
 	OnOutput func()
 
-	c         net.Conn
-	r         *bufio.Reader
-	out       chan outFrame // 要写的帧，writer 一帧一帧写（send 不等写完：调的是界面线程）
-	done      chan struct{} // Close 时关上
-	buf       []byte
-	ready     chan struct{}
-	startOnce sync.Once
-	closeOnce sync.Once
+	c             net.Conn
+	r             *bufio.Reader
+	out           chan outFrame // 要写的帧，writer 一帧一帧写（send 不等写完：调的是界面线程）
+	done          chan struct{} // Close 时关上
+	hdr           [5]byte       // 复用帧头缓冲，避免每帧逃逸分配
+	rem           uint32        // 当前活跃 frameOutput 尚未读完的字节数
+	ctrl          []byte        // 控制帧复用临时缓冲（上限 maxCtrlScratch）
+	ready         chan struct{}
+	startOnce     sync.Once
+	closeOnce     sync.Once
+	closeDeadline atomic.Int64 // Close 设的短写时限（UnixNano），防止在卡住的 termd 写循环后卡 10 秒
+	mu            sync.Mutex
+	closed        bool
+	closeTimer    *time.Timer
 }
 
 // outFrame 是排着要写给 termd 的一帧；last 是写完就关连接（kill、detach）；typ 为 0 不写，只关（Close）。
@@ -133,6 +139,9 @@ const (
 	sendQueue   = 512
 	sendTimeout = 10 * time.Second
 )
+
+// closeTimeout 是 Close 等待未写帧冲刷的最长时间，超时即直接关套接字，不让读循环在卡住的 termd 上等 10 秒。
+var closeTimeout = 100 * time.Millisecond
 
 // ErrSendBusy 是排着要写给 termd 的帧太多（termd 卡住了），这一帧没发。
 var ErrSendBusy = errors.New("termd: 写不进去，排着的太多")
@@ -199,7 +208,13 @@ func (c *Conn) writer() {
 		select {
 		case f := <-c.out:
 			if f.typ != 0 {
-				c.c.SetWriteDeadline(time.Now().Add(sendTimeout))
+				dl := time.Now().Add(sendTimeout)
+				if cd := c.closeDeadline.Load(); cd != 0 {
+					if t := time.Unix(0, cd); t.Before(dl) {
+						dl = t
+					}
+				}
+				c.c.SetWriteDeadline(dl)
 				if err := writeFrame(c.c, f.typ, f.p); err != nil {
 					c.shut()
 					return
@@ -218,23 +233,65 @@ func (c *Conn) writer() {
 // Start 放帧进来。
 func (c *Conn) Start() { c.startOnce.Do(func() { close(c.ready) }) }
 
+// maxCtrlScratch 是 Conn.ctrl 保留复用的上限；超过该长度的罕见控制帧一次性分配，不长期占内存。
+const maxCtrlScratch = 4 << 10
+
+func (c *Conn) readCtrl(n uint32) ([]byte, error) {
+	if n == 0 {
+		return nil, nil
+	}
+	if n <= maxCtrlScratch {
+		if uint32(cap(c.ctrl)) < n {
+			c.ctrl = make([]byte, n)
+		} else {
+			c.ctrl = c.ctrl[:n]
+		}
+		if _, err := io.ReadFull(c.r, c.ctrl); err != nil {
+			return nil, err
+		}
+		return c.ctrl, nil
+	}
+	p := make([]byte, n)
+	if _, err := io.ReadFull(c.r, p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
 func (c *Conn) Read(p []byte) (int, error) {
 	<-c.ready
-	for len(c.buf) == 0 {
-		typ, payload, err := readFrame(c.r)
-		if err != nil {
+	for c.rem == 0 {
+		if _, err := io.ReadFull(c.r, c.hdr[:]); err != nil {
 			c.shut() // termd 那头没了：排着的帧写不出去了，关掉套接字、放掉写帧的 goroutine
 			return 0, io.EOF
 		}
-		switch typ {
-		case frameOutput:
-			c.buf = payload
+		typ := c.hdr[0]
+		n := binary.BigEndian.Uint32(c.hdr[1:])
+		if n > maxFrame {
+			c.shut()
+			return 0, io.EOF
+		}
+		if typ == frameOutput {
 			if c.OnOutput != nil {
 				c.OnOutput()
 			}
+			if n == 0 {
+				continue
+			}
+			c.rem = n
+			break
+		}
+		payload, err := c.readCtrl(n)
+		if err != nil {
+			c.shut()
+			return 0, io.EOF
+		}
+		switch typ {
 		case frameResized:
-			if v, ok := parseUint32s(payload, 2); ok && c.OnResized != nil {
-				c.OnResized(v[0], v[1])
+			if len(payload) == 8 && c.OnResized != nil {
+				cols := int(binary.BigEndian.Uint32(payload[0:4]))
+				rows := int(binary.BigEndian.Uint32(payload[4:8]))
+				c.OnResized(cols, rows)
 			}
 		case frameDir:
 			if c.OnDir != nil {
@@ -260,9 +317,20 @@ func (c *Conn) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 	}
-	n := copy(p, c.buf)
-	c.buf = c.buf[n:]
-	return n, nil
+	want := min(len(p), int(c.rem))
+	n, err := c.r.Read(p[:want])
+	if n > 0 {
+		c.rem -= uint32(n)
+		return n, nil
+	}
+	if err != nil {
+		c.shut()
+		if err == io.EOF {
+			return 0, io.ErrUnexpectedEOF
+		}
+		return 0, err
+	}
+	return 0, nil
 }
 
 // send 把一帧排给 writer，不等写完（Write、Kill、Detach、Clear 都在界面线程上调）。连接断了是 net.ErrClosed，
@@ -326,12 +394,31 @@ func (c *Conn) sendLast(typ byte) error {
 	return err
 }
 
-// Close 断开（和 Detach 一样，会话留着）：排在前面的帧写完再关（不等）。
-func (c *Conn) Close() error { return c.sendLast(0) }
+// Close 断开（和 Detach 一样，会话留着）：正常情况下把排在前面的帧很快冲刷完就关；
+// 若 termd 卡住导致写循环阻塞，最多等 closeTimeout 就立刻关套接字，不再拖慢 10 秒。
+func (c *Conn) Close() error {
+	dl := time.Now().Add(closeTimeout)
+	if c.closeDeadline.CompareAndSwap(0, dl.UnixNano()) {
+		_ = c.c.SetWriteDeadline(dl)
+		c.mu.Lock()
+		if !c.closed && c.closeTimer == nil {
+			c.closeTimer = time.AfterFunc(closeTimeout, c.shut)
+		}
+		c.mu.Unlock()
+	}
+	return c.sendLast(0)
+}
 
 // shut 马上关连接，还排着没写的帧不写了。
 func (c *Conn) shut() {
 	c.closeOnce.Do(func() {
+		c.mu.Lock()
+		c.closed = true
+		if c.closeTimer != nil {
+			c.closeTimer.Stop()
+			c.closeTimer = nil
+		}
+		c.mu.Unlock()
 		close(c.done)
 		c.Start() // 还在等 Start 的 Read 也放出来
 		c.c.Close()

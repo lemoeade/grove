@@ -1,12 +1,10 @@
 package lsp
 
 import (
-	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -53,37 +51,88 @@ func (ExecSpawner) Spawn(cmd Command) (Process, error) {
 		inW.Close()
 		return nil, err
 	}
+	var errR, errW *os.File
+	if cmd.Stderr != nil {
+		// 显式用 os.Pipe 接 stderr，避免 exec.Cmd 内部起拷贝 goroutine 导致 c.Wait 在进程已回收后
+		// 仍被 WaitDelay 拖住 1 秒、使 p.reaped 长时间为 false
+		errR, errW, err = os.Pipe()
+		if err != nil {
+			inR.Close()
+			inW.Close()
+			outR.Close()
+			outW.Close()
+			return nil, err
+		}
+	}
 	c := exec.Command(cmd.Path, cmd.Args...)
 	c.Env = cmd.Env
 	c.Dir = cmd.Dir
 	c.Stdin = inR
 	c.Stdout = outW
-	c.Stderr = cmd.Stderr
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.WaitDelay = time.Second // 孙进程拿着 stderr 不放时，进程退出后最多再等这么久
+	if errW != nil {
+		c.Stderr = errW
+	}
+	setProcAttr(c)
 	if err := c.Start(); err != nil {
 		inR.Close()
 		inW.Close()
 		outR.Close()
 		outW.Close()
+		if errR != nil {
+			errR.Close()
+			errW.Close()
+		}
 		return nil, err
 	}
 	inR.Close() // 子进程那一头，父进程不用
 	outW.Close()
+	var errDone chan struct{}
+	var closeErrOnce sync.Once
+	closeErrR := func() {
+		if errR != nil {
+			closeErrOnce.Do(func() { _ = errR.Close() })
+		}
+	}
+	if errW != nil {
+		errW.Close()
+		errDone = make(chan struct{})
+		dst := cmd.Stderr
+		go func() {
+			defer close(errDone)
+			defer closeErrR()
+			_, _ = io.Copy(dst, errR)
+		}()
+	}
 	p := &execProc{cmd: c, in: inW, out: outR, done: make(chan struct{})}
 	go func() {
 		p.err = c.Wait()
+		p.mu.Lock()
+		p.killGroupLocked()
+		p.reaped = true
+		p.mu.Unlock()
+		if errDone != nil {
+			// 进程组已清理，正常情况下 stderr 写端立即关闭；若仍有脱离进程组的孙进程占着写端，最多等 200ms 后关闭读端防卡死
+			t := time.NewTimer(200 * time.Millisecond)
+			select {
+			case <-errDone:
+				t.Stop()
+			case <-t.C:
+				closeErrR()
+			}
+		}
 		close(p.done)
 	}()
 	return p, nil
 }
 
 type execProc struct {
-	cmd  *exec.Cmd
-	in   *os.File
-	out  *os.File
-	done chan struct{}
-	err  error
+	cmd    *exec.Cmd
+	in     *os.File
+	out    *os.File
+	done   chan struct{}
+	err    error
+	mu     sync.Mutex
+	reaped bool
 }
 
 func (p *execProc) Stdin() io.WriteCloser { return p.in }
@@ -96,11 +145,12 @@ func (p *execProc) Wait() error {
 }
 
 func (p *execProc) Kill() error {
-	err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
+	select {
+	case <-p.done:
+		return nil // 已经退出并回收，不再向可能被复用的 PID 发信号
+	default:
 	}
-	return err
+	return p.killProc()
 }
 
 // RingSize 是 stderr 环形缓冲的大小。

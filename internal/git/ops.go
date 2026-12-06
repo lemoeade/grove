@@ -12,11 +12,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 这个文件是会改仓库的 git 操作和历史 / 分支的读取。
@@ -66,14 +67,13 @@ func RunOpKeep(ctx context.Context, root, input string, env []string, keep *Keep
 		cancel()
 	})
 	defer keep.stop()
-	cmd, reap := newOp(tctx, root, env, args)
+	cmd := newOp(tctx, root, env, args)
 	if input != "" {
 		cmd.Stdin = strings.NewReader(input)
 	}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
-	reap()
 	text := strings.TrimRight(out.String(), "\n")
 	switch {
 	case ctx.Err() != nil:
@@ -90,27 +90,15 @@ func RunOpKeep(ctx context.Context, root, input string, env []string, keep *Keep
 }
 
 // newOp 是写命令共用的 git 进程：默认的环境（不交互、英文、不开编辑器和分页）接上 env，自己一个进程组，
-// ctx 取消时整组先 SIGTERM、killAfter 后还没退的整组 SIGKILL。跑完调 reap：git 退了，组里剩下的（ssh 之类）也不留。
-func newOp(ctx context.Context, dir string, env, args []string) (cmd *exec.Cmd, reap func()) {
-	cmd = exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false", "-c", "color.ui=never"}, args...)...)
+// ctx 取消时整组先 SIGTERM、killAfter 后还没退的整组 SIGKILL（在 shellrun.SetProcGroup 的 Cancel 里完成，Wait 回收后不再按 PID 发信号）。
+func newOp(ctx context.Context, dir string, env, args []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false", "-c", "color.ui=never"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true",
 		"GIT_SEQUENCE_EDITOR=true", "GIT_PAGER=cat", "PAGER=cat", "GIT_ASKPASS=true")
 	cmd.Env = append(cmd.Env, env...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	var kill *time.Timer
-	cmd.Cancel = func() error {
-		pid := cmd.Process.Pid
-		kill = time.AfterFunc(killAfter, func() { _ = syscall.Kill(-pid, syscall.SIGKILL) })
-		return syscall.Kill(-pid, syscall.SIGTERM)
-	}
-	cmd.WaitDelay = killAfter + time.Second
-	return cmd, func() {
-		if kill != nil {
-			kill.Stop()
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-	}
+	shellrun.SetProcGroup(cmd, killAfter)
+	return cmd
 }
 
 // lockNames 是 git 写东西时拿的锁文件（相对 git 目录）。命令被杀掉时可能留下，之后的写命令会报
@@ -208,30 +196,121 @@ func (b Branch) CheckedOutElsewhere(root string) bool {
 	return !b.Remote && b.Worktree != "" && !SamePath(b.Worktree, root)
 }
 
+// RefsResult 是 ReadRefs 一次 for-each-ref 读出的分支列表与头部/远程/贮藏摘要。
+type RefsResult struct {
+	Branches       []Branch
+	Head           string // 当前分支（%(HEAD) == "*"）的完整提交哈希；分离 HEAD 或空仓库为空
+	HeadRoot       bool   // 当前分支指向根提交（无父提交）
+	HasRemote      bool   // 存在任意 refs/remotes/* 引用（含 origin/HEAD 这类符号引用）
+	HasStash       bool   // 存在 refs/stash（兼容松散引用、packed-refs 与 reftable）
+	UpstreamRemote bool   // 当前分支的原始 %(upstream) 以 "refs/remotes/" 开头
+	CurrentBranch  string // 当前分支短名（%(HEAD) == "*"）；分离 HEAD 为空
+}
+
+const refsFormat = "--format=%(refname)%00%(objectname:short)%00%(upstream)%00%(committerdate:unix)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(objectname)%00%(parent)%00"
+
+var (
+	refsRecSep        = []byte{0, '\n'}
+	refStash          = []byte("refs/stash")
+	prefixRefsHeads   = []byte("refs/heads/")
+	prefixRefsRemotes = []byte("refs/remotes/")
+)
+
+// ReadRefs 一次 for-each-ref 列出本地和远程分支（最近提交在前），并顺带提取当前分支的 HEAD 哈希/是否根提交、
+// 是否存在远程引用与贮藏、以及当前分支上游是否为远程跟踪分支。
+// 用完整的 %(refname) 剥前缀（避免与同名标签冲突时 %(refname:short) 变成 "heads/…"），用 %00 分隔（防 worktreepath 含换行）。
+func ReadRefs(ctx context.Context, root string) (RefsResult, error) {
+	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-committerdate", refsFormat, "refs/heads", "refs/remotes", "refs/stash")
+	if err != nil {
+		return RefsResult{}, err
+	}
+	return parseRefs(out), nil
+}
+
+// parseRefs 解析 ReadRefs 的原始输出（零 bytes.Split / strings.Split）。
+func parseRefs(out []byte) RefsResult {
+	var res RefsResult
+	if len(out) == 0 {
+		return res
+	}
+	res.Branches = make([]Branch, 0, bytes.Count(out, refsRecSep))
+	rem := out
+	for len(rem) > 0 {
+		var rec []byte
+		if i := bytes.Index(rem, refsRecSep); i >= 0 {
+			rec, rem = rem[:i], rem[i+2:]
+		} else {
+			rec, rem = bytes.TrimSuffix(rem, []byte{0}), nil
+		}
+		if len(rec) == 0 {
+			continue
+		}
+		f0, r, ok0 := cutByte(rec, 0) // %(refname)
+		f1, r, ok1 := cutByte(r, 0)   // %(objectname:short)
+		f2, r, ok2 := cutByte(r, 0)   // %(upstream)
+		f3, r, ok3 := cutByte(r, 0)   // %(committerdate:unix)
+		f4, r, ok4 := cutByte(r, 0)   // %(HEAD)
+		f5, r, ok5 := cutByte(r, 0)   // %(symref)
+		f6, r, ok6 := cutByte(r, 0)   // %(worktreepath)
+		f7, f8, ok7 := cutByte(r, 0)  // %(objectname), %(parent)
+		if !(ok0 && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7) {
+			continue
+		}
+		if bytes.Equal(f0, refStash) {
+			res.HasStash = true
+			continue
+		}
+		isRemote := bytes.HasPrefix(f0, prefixRefsRemotes)
+		if isRemote {
+			// 在跳过 origin/HEAD 符号引用之前先记 HasRemote，与 `for-each-ref --count=1 refs/remotes` 语义一致
+			res.HasRemote = true
+		}
+		if len(f5) != 0 { // 跳过 origin/HEAD 这种符号引用
+			continue
+		}
+		var name string
+		switch {
+		case bytes.HasPrefix(f0, prefixRefsHeads):
+			name = string(f0[len(prefixRefsHeads):])
+		case isRemote:
+			name = string(f0[len(prefixRefsRemotes):])
+		default:
+			continue
+		}
+		cur := len(f4) == 1 && f4[0] == '*'
+		var hash string
+		if cur {
+			res.CurrentBranch = name
+			res.Head = string(f7)
+			res.HeadRoot = len(f8) == 0
+			res.UpstreamRemote = bytes.HasPrefix(f2, prefixRefsRemotes)
+			if bytes.HasPrefix(f7, f1) {
+				hash = res.Head[:len(f1)]
+			} else {
+				hash = string(f1)
+			}
+		} else {
+			hash = string(f1)
+		}
+		upB := bytes.TrimPrefix(bytes.TrimPrefix(f2, prefixRefsRemotes), prefixRefsHeads)
+		b := Branch{Name: name, Hash: hash, Upstream: string(upB), Current: cur, Remote: isRemote}
+		if len(f6) > 0 {
+			b.Worktree = filepath.Clean(string(f6))
+		}
+		unix, _ := parseInt64Bytes(f3)
+		b.Date = time.Unix(unix, 0)
+		res.Branches = append(res.Branches, b)
+	}
+	return res
+}
+
 // Branches 列出本地和远程分支，最近提交的在前。
 func Branches(ctx context.Context, root string) ([]Branch, error) {
-	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-committerdate",
-		"--format=%(refname:short)%1f%(objectname:short)%1f%(upstream:short)%1f%(committerdate:unix)%1f%(HEAD)%1f%(symref)%1f%(refname)%1f%(worktreepath)",
-		"refs/heads", "refs/remotes")
+	res, err := ReadRefs(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	var bs []Branch
-	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
-		f := strings.Split(line, "\x1f")
-		if len(f) < 8 || f[5] != "" { // 跳过 origin/HEAD 这种符号引用
-			continue
-		}
-		b := Branch{Name: f[0], Hash: f[1], Upstream: f[2], Current: f[4] == "*", Remote: strings.HasPrefix(f[6], "refs/remotes/")}
-		if f[7] != "" {
-			b.Worktree = filepath.Clean(f[7])
-		}
-		var unix int64
-		fmt.Sscan(f[3], &unix)
-		b.Date = time.Unix(unix, 0)
-		bs = append(bs, b)
-	}
-	return bs, nil
+	return res.Branches, nil
 }
 
 // Commit 是历史里的一次提交。
@@ -296,28 +375,61 @@ func (q LogQuery) filterArgs() []string {
 	return args
 }
 
-// matchLocal 是这个提交满足 q 的条件（文件历史跟着重命名时在这边筛）：时间按作者时间比，正则按 Go 的语法。
-func (q LogQuery) matchLocal(c Commit, re *regexp.Regexp) bool {
-	if len(q.Authors) > 0 && !slices.ContainsFunc(q.Authors, func(a string) bool {
-		a = strings.ToLower(a)
-		return strings.Contains(strings.ToLower(c.Author), a) || strings.Contains(strings.ToLower(c.Email), a)
-	}) {
-		return false
+// localMatcher 预先将查询词小写化并算好哈希前缀标记，避免 --follow 本地筛选时对每条提交重复分配。
+type localMatcher struct {
+	q        LogQuery
+	re       *regexp.Regexp
+	authors  []string
+	search   string
+	hashPref bool
+}
+
+func newLocalMatcher(q LogQuery, re *regexp.Regexp) localMatcher {
+	m := localMatcher{q: q, re: re}
+	if len(q.Authors) > 0 {
+		m.authors = make([]string, len(q.Authors))
+		for i, a := range q.Authors {
+			m.authors[i] = strings.ToLower(a)
+		}
 	}
-	if !q.After.IsZero() && c.Date.Before(q.After) || !q.Before.IsZero() && !c.Date.Before(q.Before) {
+	if q.Search != "" && re == nil {
+		m.search = strings.ToLower(q.Search)
+		m.hashPref = isHashPrefix(m.search)
+	}
+	return m
+}
+
+// match 是这个提交满足 q 的条件（文件历史跟着重命名时在这边筛）：时间按作者时间比，正则按 Go 的语法。
+func (m *localMatcher) match(c Commit) bool {
+	if len(m.authors) > 0 {
+		authorLow := strings.ToLower(c.Author)
+		emailLow := strings.ToLower(c.Email)
+		matched := false
+		for _, a := range m.authors {
+			if strings.Contains(authorLow, a) || strings.Contains(emailLow, a) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if !m.q.After.IsZero() && c.Date.Before(m.q.After) || !m.q.Before.IsZero() && !c.Date.Before(m.q.Before) {
 		return false
 	}
 	switch {
-	case q.Search == "":
+	case m.q.Search == "":
 		return true
-	case re != nil:
-		return re.MatchString(c.Subject) || re.MatchString(c.Body) || len(q.Authors) == 0 && (re.MatchString(c.Author) || re.MatchString(c.Email))
-	case len(q.Authors) > 0:
-		s := strings.ToLower(q.Search)
-		return strings.Contains(strings.ToLower(c.Subject), s) || strings.Contains(strings.ToLower(c.Body), s) ||
-			isHashPrefix(s) && strings.HasPrefix(c.Hash, s)
+	case m.re != nil:
+		return m.re.MatchString(c.Subject) || m.re.MatchString(c.Body) || len(m.authors) == 0 && (m.re.MatchString(c.Author) || m.re.MatchString(c.Email))
+	case len(m.authors) > 0:
+		return strings.Contains(strings.ToLower(c.Subject), m.search) || strings.Contains(strings.ToLower(c.Body), m.search) ||
+			m.hashPref && strings.HasPrefix(c.Hash, m.search)
 	}
-	return c.Matches(q.Search)
+	return strings.Contains(strings.ToLower(c.Subject), m.search) || strings.Contains(strings.ToLower(c.Body), m.search) ||
+		strings.Contains(strings.ToLower(c.Author), m.search) || strings.Contains(strings.ToLower(c.Email), m.search) ||
+		m.hashPref && strings.HasPrefix(c.Hash, m.search)
 }
 
 // BadDate 是 ResolveDate 认不出的日期。
@@ -344,15 +456,15 @@ func ResolveDate(ctx context.Context, root, s string) (time.Time, error) {
 	return time.Unix(n, 0), nil
 }
 
-// logFormat 是 Log 读的字段，用 \x1f 隔开、每条以 NUL 结尾（-z）。
-const logFormat = "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%s%x1f%b"
+// logFormat 是 Log 读的字段，用 \x1f 隔开、每条以 NUL 结尾（-z）；时间用 %at（Unix 秒）避免每条 time.Parse。
+const logFormat = "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b"
 
 // MaxFollowSearch 是文件历史（跟着重命名）里搜索时最多读的提交数。
 const MaxFollowSearch = 5000
 
 // RevHash 是 rev 指的提交的完整哈希（只读的 rev-parse），没有（还没有提交、分支没了）是空的。
 func RevHash(ctx context.Context, root, rev string) string {
-	out, err := RunCtx(ctx, root, "rev-parse", "-q", "--verify", rev+"^{commit}")
+	out, err := RunCtx(ctx, root, "rev-parse", "-q", "--verify", "--end-of-options", rev+"^{commit}")
 	if err != nil {
 		return ""
 	}
@@ -378,7 +490,8 @@ func Log(ctx context.Context, root string, skip, n int, q LogQuery) ([]Commit, e
 		if err != nil {
 			return nil, err
 		}
-		cs = slices.DeleteFunc(cs, func(c Commit) bool { return !q.matchLocal(c, re) })
+		m := newLocalMatcher(q, re)
+		cs = slices.DeleteFunc(cs, func(c Commit) bool { return !m.match(c) })
 		if skip >= len(cs) {
 			return nil, nil
 		}
@@ -392,30 +505,52 @@ func Log(ctx context.Context, root string, skip, n int, q LogQuery) ([]Commit, e
 	if q.Regex {
 		mode = "-E"
 	}
-	byMsg, err := logRun(ctx, root, q, "", slices.Concat(limit, filter, []string{"-i", mode, "--grep=" + q.Search})...)
-	if err != nil {
-		return nil, err
-	}
-	all := byMsg
+	// 按信息、按作者和哈希前缀三条只读查询并发执行，结果仍按固定顺序合并以保稳定排序。
+	var (
+		wg        sync.WaitGroup
+		byMsg     []Commit
+		errMsg    error
+		byAuthor  []Commit
+		errAuthor error
+		byHash    []Commit
+	)
 	if len(q.Authors) == 0 {
-		byAuthor, err := logRun(ctx, root, q, "", slices.Concat(limit, filter, []string{"-i", mode, "--author=" + q.Search})...)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, byAuthor...)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			byAuthor, errAuthor = logRun(ctx, root, q, "", slices.Concat(limit, filter, []string{"-i", mode, "--author=" + q.Search})...)
+		}()
 	}
 	if !q.Regex && isHashPrefix(q.Search) {
-		if out, err := RunCtx(ctx, root, "rev-parse", "-q", "--verify", q.Search+"^{commit}"); err == nil {
-			h := strings.TrimSpace(string(out))
-			// --no-walk：只看这一个提交，别的条件照样筛它
-			one, err := logRun(ctx, root, LogQuery{Path: q.Path, Paths: q.Paths}, h, append(filter, "--no-walk")...)
-			if err == nil && len(one) == 1 {
-				all = append(all, one...)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if out, err := RunCtx(ctx, root, "rev-parse", "-q", "--verify", "--end-of-options", q.Search+"^{commit}"); err == nil {
+				h := strings.TrimSpace(string(out))
+				// --no-walk：只看这一个提交，别的条件照样筛它（slices.Concat 防并发改写 filter 底层数组）
+				if one, err := logRun(ctx, root, LogQuery{Path: q.Path, Paths: q.Paths}, h, slices.Concat(filter, []string{"--no-walk"})...); err == nil && len(one) == 1 {
+					byHash = one
+				}
 			}
-		}
+		}()
+	}
+	byMsg, errMsg = logRun(ctx, root, q, "", slices.Concat(limit, filter, []string{"-i", mode, "--grep=" + q.Search})...)
+	wg.Wait()
+	if errMsg != nil {
+		return nil, errMsg
+	}
+	if errAuthor != nil {
+		return nil, errAuthor
+	}
+	all := byMsg
+	if len(byAuthor) > 0 {
+		all = append(all, byAuthor...)
+	}
+	if len(byHash) > 0 {
+		all = append(all, byHash...)
 	}
 	slices.SortStableFunc(all, func(a, b Commit) int { return b.Date.Compare(a.Date) })
-	seen := map[string]bool{}
+	seen := make(map[string]bool, len(all))
 	all = slices.DeleteFunc(all, func(c Commit) bool {
 		dup := seen[c.Hash]
 		seen[c.Hash] = true
@@ -445,18 +580,18 @@ func isHashPrefix(s string) bool {
 // logRun 跑一次 git log 并解析：从 rev 往前读，rev 空时按 q 从 HEAD 或所有分支读；extra 是别的参数。
 func logRun(ctx context.Context, root string, q LogQuery, rev string, extra ...string) ([]Commit, error) {
 	args := append([]string{"log", "-z", logFormat}, extra...)
+	if q.Follow && q.Path != "" {
+		args = append(args, "--follow")
+	}
 	switch {
 	case rev != "":
-		args = append(args, rev)
+		args = append(args, "--end-of-options", rev)
 	case q.Rev != "":
-		args = append(args, q.Rev)
+		args = append(args, "--end-of-options", q.Rev)
 	case q.All:
 		args = append(args, "--branches", "--remotes", "--tags", "HEAD")
 	default:
 		args = append(args, "HEAD")
-	}
-	if q.Follow && q.Path != "" {
-		args = append(args, "--follow")
 	}
 	args = append(args, "--")
 	if q.Path != "" {
@@ -472,38 +607,147 @@ func logRun(ctx context.Context, root string, q LogQuery, rev string, extra ...s
 		}
 		return nil, err
 	}
-	var cs []Commit
-	for _, rec := range bytes.Split(out, []byte{0}) {
-		f := strings.Split(string(rec), "\x1f")
-		if len(f) < 9 || f[0] == "" {
+	return parseLog(out), nil
+}
+
+var (
+	suffixSlashHEAD = []byte("/HEAD")
+	prefixHEADArrow = []byte("HEAD -> ")
+	bytesHEAD       = []byte("HEAD")
+	sepCommaSpace   = []byte(", ")
+)
+
+// parseLog 在 []byte 上流式解析 git log -z 的输出：预分配切片、批量分配父切片、复用相邻提交哈希、驻留作者/邮箱、跳过空 Refs。
+func parseLog(out []byte) []Commit {
+	if len(out) == 0 {
+		return nil
+	}
+	n := bytes.Count(out, []byte{0})
+	if n == 0 {
+		n = 1
+	}
+	cs := make([]Commit, 0, n)
+	parentBuf := make([]string, 0, n+n/4)
+	authors := make(map[string]string, 16)
+	emails := make(map[string]string, 16)
+	var strs strArena
+	rem := out
+	for len(rem) > 0 {
+		var rec []byte
+		rec, rem, _ = nextNul(rem)
+		if len(rec) == 0 {
 			continue
 		}
-		c := Commit{Hash: f[0], Short: f[1], Author: f[3], Email: f[4], Subject: f[7], Body: strings.TrimSpace(f[8])}
-		c.Agent = AgentOf(c.Body)
-		if f[2] != "" {
-			c.Parents = strings.Fields(f[2])
+		f0, r, ok0 := cutByte(rec, 0x1f) // %H
+		f1, r, ok1 := cutByte(r, 0x1f)   // %h
+		f2, r, ok2 := cutByte(r, 0x1f)   // %P
+		f3, r, ok3 := cutByte(r, 0x1f)   // %an
+		f4, r, ok4 := cutByte(r, 0x1f)   // %ae
+		f5, r, ok5 := cutByte(r, 0x1f)   // %at
+		f6, r, ok6 := cutByte(r, 0x1f)   // %D
+		f7, f8, ok7 := cutByte(r, 0x1f)  // %s, %b（保留正文中自带的 \x1f）
+		if !(ok0 && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7) || len(f0) == 0 {
+			continue
 		}
-		c.Date, _ = time.Parse(time.RFC3339, f[5])
-		for _, ref := range strings.Split(f[6], ", ") {
-			ref = strings.TrimSpace(ref)
-			if ref == "" {
-				continue
+		// git log 按子在前、父在后输出：85%+ 的提交哈希就是前一条或前两条提交的父哈希，直接复用免分配
+		hash := ""
+		for back := 1; back <= 2 && back <= len(cs) && hash == ""; back++ {
+			for _, p := range cs[len(cs)-back].Parents {
+				if string(f0) == p {
+					hash = p
+					break
+				}
 			}
-			if strings.HasSuffix(ref, "/HEAD") {
-				continue // origin/HEAD 只是远程默认分支的别名，和 origin/main 重复
-			}
-			if name, ok := strings.CutPrefix(ref, "HEAD -> "); ok {
-				c.Refs = append([]string{name}, c.Refs...)
-				continue
-			}
-			if ref == "HEAD" {
-				continue
-			}
-			c.Refs = append(c.Refs, ref)
+		}
+		if hash == "" {
+			hash = strs.copy(f0)
+		}
+		var short string
+		if bytes.HasPrefix(f0, f1) {
+			short = hash[:len(f1)]
+		} else {
+			short = strs.copy(f1)
+		}
+		var body string
+		if bb := bytes.TrimSpace(f8); len(bb) > 0 {
+			body = strs.copy(bb)
+		}
+		c := Commit{
+			Hash:    hash,
+			Short:   short,
+			Author:  strs.intern(authors, f3),
+			Email:   strs.intern(emails, f4),
+			Date:    parseUnixOrRFC3339(f5),
+			Subject: strs.copy(f7),
+			Body:    body,
+		}
+		if body != "" {
+			c.Agent = AgentOf(body)
+		}
+		if len(f2) > 0 {
+			parentBuf, c.Parents = appendParentsBytes(&strs, parentBuf, f2)
+		}
+		if len(f6) > 0 {
+			c.Refs = parseRefsField(&strs, f6)
 		}
 		cs = append(cs, c)
 	}
-	return cs, nil
+	return cs
+}
+
+// appendParentsBytes 把 %P 里的空格分隔父哈希追加到共用缓冲 buf，返回带容量封顶的切片，消除每条提交单独分配 []string。
+func appendParentsBytes(strs *strArena, buf []string, b []byte) ([]string, []string) {
+	start := len(buf)
+	if bytes.IndexByte(b, ' ') < 0 {
+		buf = append(buf, strs.copy(b))
+		end := len(buf)
+		return buf, buf[start:end:end]
+	}
+	for len(b) > 0 {
+		p, rest, ok := cutByte(b, ' ')
+		if len(p) > 0 {
+			buf = append(buf, strs.copy(p))
+		}
+		if !ok {
+			break
+		}
+		b = rest
+	}
+	end := len(buf)
+	if end == start {
+		return buf, nil
+	}
+	return buf, buf[start:end:end]
+}
+
+// parseRefsField 解析 %D 里的 ", " 分隔引用，过滤 origin/HEAD 与裸 HEAD，把 HEAD -> x 放到最前。
+func parseRefsField(strs *strArena, b []byte) []string {
+	var refs []string
+	for len(b) > 0 {
+		var ref []byte
+		if i := bytes.Index(b, sepCommaSpace); i >= 0 {
+			ref, b = b[:i], b[i+2:]
+		} else {
+			ref, b = b, nil
+		}
+		ref = bytes.TrimSpace(ref)
+		if len(ref) == 0 || bytes.HasSuffix(ref, suffixSlashHEAD) || bytes.Equal(ref, bytesHEAD) {
+			continue
+		}
+		if bytes.HasPrefix(ref, prefixHEADArrow) {
+			name := strs.copy(ref[len(prefixHEADArrow):])
+			if len(refs) == 0 {
+				refs = append(refs, name)
+			} else {
+				refs = append(refs, "")
+				copy(refs[1:], refs)
+				refs[0] = name
+			}
+			continue
+		}
+		refs = append(refs, strs.copy(ref))
+	}
+	return refs
 }
 
 // CommitFiles 列出一次提交改了哪些文件（合并提交按第一个父提交比）。
@@ -528,7 +772,7 @@ func DiffFiles(ctx context.Context, root, from, to string) ([]Change, error) {
 // 有第三个父提交（stash -u / -a 存下的未跟踪文件，是个没有父提交的提交）时，那些文件当新加的接在后面，
 // Commit 是那个提交。
 func StashFiles(ctx context.Context, root string, s Stash) ([]Change, error) {
-	out, err := RunCtx(ctx, root, "log", "-1", "--format=%P", s.Hash, "--")
+	out, err := RunCtx(ctx, root, "log", "-1", "--format=%P", "--end-of-options", s.Hash, "--")
 	if err != nil {
 		return nil, err
 	}
@@ -550,67 +794,110 @@ func StashFiles(ctx context.Context, root string, s Stash) ([]Change, error) {
 	return files, nil
 }
 
-// diffTreeFiles 列出 from → to 改了哪些文件（diff-tree -r -M，只读），from 空是和空树比（--root）；
-// 再跑一次 --numstat 补上行数，那次失败只是没数字。
+// diffTreeFiles 列出 from → to 改了哪些文件（只读），from 空是和空树比（--root）；
+// 一次 diff-tree -r -z -M --raw --numstat 同时拿到状态和行数，避免重命名检测 -M 跑两遍。
 func diffTreeFiles(ctx context.Context, root, from, to string) ([]Change, error) {
-	revs := []string{from, to}
+	args := []string{"diff-tree", "-r", "-z", "-M", "--no-commit-id", "--raw", "--numstat"}
 	if from == "" {
-		revs = []string{"--root", to}
+		args = append(args, "--root", "--end-of-options", to, "--")
+	} else {
+		args = append(args, "--end-of-options", from, to, "--")
 	}
-	base := []string{"diff-tree", "-r", "-z", "-M", "--no-commit-id"}
-	out, err := RunCtx(ctx, root, slices.Concat(base, []string{"--name-status"}, revs)...)
+	out, err := RunCtx(ctx, root, args...)
 	if err != nil {
 		return nil, err
 	}
+	return parseDiffTree(out, from, to), nil
+}
+
+// parseDiffTree 解析 diff-tree -r -z -M --no-commit-id --raw --numstat 的原始字节输出。
+func parseDiffTree(out []byte, from, to string) []Change {
+	if len(out) == 0 {
+		return nil
+	}
 	var files []Change
-	recs := bytes.Split(out, []byte{0})
-	for i := 0; i < len(recs); i++ {
-		st := string(recs[i])
-		if st == "" || i+1 >= len(recs) {
+	if est := bytes.Count(out, []byte{0}) / 3; est > 0 {
+		files = make([]Change, 0, est)
+	}
+	var strs strArena
+	rem := out
+	// --raw 段在前：每项头以 ':' 开头（":oldmode newmode oldhash newhash STATUS"），后跟路径（R/C 跟旧、新两路径）
+	for len(rem) > 0 && rem[0] == ':' {
+		var hdr []byte
+		hdr, rem, _ = nextNul(rem)
+		sp := bytes.LastIndexByte(hdr, ' ')
+		if sp < 0 || sp+1 >= len(hdr) || len(rem) == 0 {
 			continue
 		}
-		i++
-		ch := Change{Kind: InCommit, Code: st[0], Path: string(recs[i]), Commit: to, Parent: from}
-		if (ch.Code == 'R' || ch.Code == 'C') && i+1 < len(recs) {
-			i++
-			ch.Orig, ch.Path = ch.Path, string(recs[i])
+		code := hdr[sp+1]
+		var pathB []byte
+		pathB, rem, _ = nextNul(rem)
+		ch := Change{Kind: InCommit, Code: code, Path: strs.copy(pathB), Commit: to, Parent: from}
+		if (code == 'R' || code == 'C') && len(rem) > 0 {
+			var newPathB []byte
+			newPathB, rem, _ = nextNul(rem)
+			ch.Orig, ch.Path = ch.Path, strs.copy(newPathB)
 		}
 		files = append(files, ch)
 	}
-	if out, err := RunCtx(ctx, root, slices.Concat(base, []string{"--numstat"}, revs)...); err == nil {
-		addNumstat(files, out)
-	}
-	return files, nil
+	// --numstat 段紧跟在后
+	addNumstatBytes(files, rem)
+	return files
 }
 
-// addNumstat 把 diff-tree --numstat -z 的行数按路径填进 files。-z 下一条是 "加\t删\t路径\0"；
+// addNumstatBytes 流式把 diff-tree --numstat -z 的记录按路径填进 files。-z 下一条是 "加\t删\t路径\0"；
 // 重命名 / 复制时路径那格是空的，后面跟 "旧\0新\0"；二进制的两个数都是 "-"。
-func addNumstat(files []Change, out []byte) {
-	at := make(map[string]int, len(files))
-	for i, f := range files {
-		at[f.Path] = i
+// git 保证 --raw 与 --numstat 同顺序：用顺序游标零分配匹配，仅在乱序时按需建 map。
+func addNumstatBytes(files []Change, rem []byte) {
+	if len(files) == 0 || len(rem) == 0 {
+		return
 	}
-	recs := bytes.Split(out, []byte{0})
-	for i := 0; i < len(recs); i++ {
-		parts := strings.SplitN(string(recs[i]), "\t", 3)
-		if len(parts) < 3 {
+	idx := 0
+	var at map[string]int
+	for len(rem) > 0 {
+		var rec []byte
+		rec, rem, _ = nextNul(rem)
+		addB, rest, ok1 := cutByte(rec, '\t')
+		if !ok1 {
 			continue
 		}
-		path := parts[2]
-		if path == "" && i+2 < len(recs) {
-			path = string(recs[i+2])
-			i += 2
-		}
-		j, ok := at[path]
-		if !ok {
+		delB, pathB, ok2 := cutByte(rest, '\t')
+		if !ok2 {
 			continue
 		}
-		if parts[0] == "-" && parts[1] == "-" {
+		if len(pathB) == 0 {
+			if len(rem) == 0 {
+				continue
+			}
+			_, rem, _ = nextNul(rem) // 旧路径
+			if len(rem) == 0 {
+				continue
+			}
+			pathB, rem, _ = nextNul(rem) // 新路径
+		}
+		j := -1
+		if idx < len(files) && string(pathB) == files[idx].Path {
+			j = idx
+			idx++
+		} else {
+			if at == nil {
+				at = make(map[string]int, len(files))
+				for i, f := range files {
+					at[f.Path] = i
+				}
+			}
+			var ok bool
+			if j, ok = at[string(pathB)]; !ok {
+				continue
+			}
+			idx = j + 1
+		}
+		if len(addB) == 1 && addB[0] == '-' && len(delB) == 1 && delB[0] == '-' {
 			files[j].Binary = true
 			continue
 		}
-		files[j].Add, _ = strconv.Atoi(parts[0])
-		files[j].Del, _ = strconv.Atoi(parts[1])
+		files[j].Add, _ = parseIntBytes(addB)
+		files[j].Del, _ = parseIntBytes(delB)
 	}
 }
 
@@ -642,7 +929,7 @@ func Short(hash string) string { return hash[:min(7, len(hash))] }
 // Blob 是某个版本里一个文件的内容（只读）：rev 为 "HEAD"、提交哈希，或 "" 表示索引。
 // 没有这个文件时为 nil，空文件为非 nil 的空切片。
 func Blob(root, rev, rel string) []byte {
-	out, err := Run(root, "cat-file", "blob", rev+":"+rel)
+	out, err := Run(root, "cat-file", "--end-of-options", "blob", rev+":"+rel)
 	if err != nil {
 		return nil
 	}
@@ -667,8 +954,12 @@ type Listing struct{ Paths, Links, Others, Nested []string }
 // 加了 -s：跟踪的那项前面是"mode 对象 阶段\t"，未跟踪的只有路径。
 func LsFilesModes(ctx context.Context, root string) (Listing, error) { return lsFiles(ctx, root, true) }
 
+var modeSymlink = []byte("120000")
+
+// lsFiles 用单条 `git ls-files -z --cached --others --deleted --exclude-standard -t [-s]`
+// 合并原本两次串行 ls-files：'?' 是未跟踪，'R' 是工作区已删，其余标签为已跟踪。
 func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
-	args := []string{"ls-files", "-z", "--cached", "--others", "--exclude-standard"}
+	args := []string{"ls-files", "-z", "--cached", "--others", "--deleted", "--exclude-standard", "-t"}
 	if modes {
 		args = append(args, "-s")
 	}
@@ -676,30 +967,46 @@ func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 	if err != nil {
 		return Listing{}, err
 	}
-	gone := map[string]bool{}
-	if deleted, err := RunCtx(ctx, root, "ls-files", "-z", "--deleted"); err == nil {
-		for _, p := range bytes.Split(deleted, []byte{0}) {
-			if len(p) > 0 {
-				gone[string(p)] = true
-			}
-		}
-	}
-	var l Listing
-	seen := make(map[string]bool, 1024)
-	for _, p := range bytes.Split(out, []byte{0}) {
-		tracked, link := false, false
-		if modes {
-			if mode, path, ok := stageEntry(p); ok {
-				tracked, link, p = true, string(mode) == "120000", path
-			}
-		}
-		s := string(p) // 只拷路径那段：前面的 mode 和对象名不跟着留在内存里
-		if s == "" || gone[s] || seen[s] {
+	est := bytes.Count(out, []byte{0})
+	l := Listing{Paths: make([]string, 0, est)}
+	seen := make(map[string]bool, max(est, 64))
+	var gone map[string]bool
+	rem := out
+	for len(rem) > 0 {
+		var rec []byte
+		rec, rem, _ = nextNul(rem)
+		if len(rec) < 3 || rec[1] != ' ' {
 			continue
 		}
+		tag, rest := rec[0], rec[2:]
+		if tag == 'R' { // 工作区已删除的已跟踪文件
+			if modes {
+				if _, path, ok := stageEntry(rest); ok {
+					rest = path
+				}
+			}
+			if len(rest) > 0 {
+				if gone == nil {
+					gone = map[string]bool{}
+				}
+				gone[string(rest)] = true
+			}
+			continue
+		}
+		tracked := tag != '?'
+		link := false
+		if tracked && modes {
+			if mode, path, ok := stageEntry(rest); ok {
+				link, rest = bytes.Equal(mode, modeSymlink), path
+			}
+		}
+		if len(rest) == 0 || (gone != nil && gone[string(rest)]) || seen[string(rest)] {
+			continue
+		}
+		s := string(rest) // 只拷路径那段：前面的标签、mode 和对象名不留在内存里
 		seen[s] = true
-		if d, ok := strings.CutSuffix(s, "/"); ok && !tracked { // 未跟踪的嵌套仓库：不是文件，打不开
-			l.Nested = append(l.Nested, d)
+		if !tracked && s[len(s)-1] == '/' { // 未跟踪的嵌套仓库：不是文件，打不开
+			l.Nested = append(l.Nested, s[:len(s)-1])
 			continue
 		}
 		l.Paths = append(l.Paths, s)
@@ -709,6 +1016,11 @@ func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 		case modes && !tracked:
 			l.Others = append(l.Others, s)
 		}
+	}
+	if len(gone) > 0 {
+		l.Paths = slices.DeleteFunc(l.Paths, func(p string) bool { return gone[p] })
+		l.Links = slices.DeleteFunc(l.Links, func(p string) bool { return gone[p] })
+		l.Others = slices.DeleteFunc(l.Others, func(p string) bool { return gone[p] })
 	}
 	return l, nil
 }
@@ -738,8 +1050,11 @@ func Listed(ctx context.Context, root string, specs []string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
-	var paths []string
-	for _, p := range bytes.Split(out, []byte{0}) {
+	paths := make([]string, 0, bytes.Count(out, []byte{0}))
+	rem := out
+	for len(rem) > 0 {
+		var p []byte
+		p, rem, _ = nextNul(rem)
 		if len(p) > 0 {
 			paths = append(paths, string(p))
 		}
@@ -755,10 +1070,21 @@ func CheckIgnore(ctx context.Context, root string, paths []string) (map[string]b
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	cmd := exec.CommandContext(ctx, "git", "check-ignore", "--stdin", "-z", "--no-index")
+	cmd := exec.CommandContext(ctx, "git", "-c", "core.quotePath=false", "check-ignore", "--stdin", "-z", "--no-index")
 	cmd.Dir = root
 	cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
-	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
+	total := len(paths)
+	for _, p := range paths {
+		total += len(p)
+	}
+	var stdin bytes.Buffer
+	stdin.Grow(total)
+	for _, p := range paths {
+		stdin.WriteString(p)
+		stdin.WriteByte(0)
+	}
+	cmd.Stdin = &stdin
+	shellrun.SetProcGroup(cmd, 0)
 	out, err := cmd.Output()
 	var ee *exec.ExitError
 	switch {
@@ -769,8 +1095,11 @@ func CheckIgnore(ctx context.Context, root string, paths []string) (map[string]b
 	case err != nil:
 		return nil, err
 	}
-	ig := map[string]bool{}
-	for _, p := range bytes.Split(out, []byte{0}) {
+	ig := make(map[string]bool, bytes.Count(out, []byte{0}))
+	rem := out
+	for len(rem) > 0 {
+		var p []byte
+		p, rem, _ = nextNul(rem)
 		if len(p) > 0 {
 			ig[string(p)] = true
 		}
@@ -778,21 +1107,95 @@ func CheckIgnore(ctx context.Context, root string, paths []string) (map[string]b
 	return ig, nil
 }
 
+// nulStream 按 NUL 字节流式消费 git 输出，超过 maxBytes 或 onItem 返回 false 时立刻取消子进程，避免缓冲整份大输出。
+type nulStream struct {
+	cur      []byte
+	total    int
+	maxBytes int
+	over     bool
+	cancel   context.CancelFunc
+	onItem   func([]byte) bool
+}
+
+func (s *nulStream) Write(p []byte) (int, error) {
+	if s.over {
+		return 0, errTooLarge
+	}
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, 0)
+		if i < 0 {
+			if s.total+len(p) > s.maxBytes {
+				s.over = true
+				s.cancel()
+				return 0, errTooLarge
+			}
+			s.total += len(p)
+			s.cur = append(s.cur, p...)
+			return n, nil
+		}
+		if s.total+i+1 > s.maxBytes {
+			s.over = true
+			s.cancel()
+			return 0, errTooLarge
+		}
+		s.total += i + 1
+		var item []byte
+		if len(s.cur) > 0 {
+			s.cur = append(s.cur, p[:i]...)
+			item = s.cur
+		} else {
+			item = p[:i]
+		}
+		if !s.onItem(item) {
+			s.cur = s.cur[:0]
+			s.over = true
+			s.cancel()
+			return 0, errTooLarge
+		}
+		s.cur = s.cur[:0]
+		p = p[i+1:]
+	}
+	return n, nil
+}
+
+// runNulStream 流式跑一条 -z 输出的只读 git 命令，逐项交给 onItem（返回 false 时提前结束并令 capped 为真）。
+func runNulStream(ctx context.Context, root string, maxBytes int, onItem func([]byte) bool, args ...string) (capped bool, err error) {
+	subctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	st := &nulStream{maxBytes: maxBytes, cancel: cancel, onItem: onItem}
+	err = runTo(subctx, root, st, args...)
+	if ctx.Err() != nil {
+		return false, ErrCanceled
+	}
+	if st.over {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if len(st.cur) > 0 && !onItem(st.cur) {
+		return true, nil
+	}
+	return false, nil
+}
+
 // LsIgnored 是被 .gitignore 忽略的未跟踪文件（只读的 ls-files --others --ignored --exclude-standard --directory）：
 // 整个被忽略的目录只列它自己，名字后面带 /（node_modules/ 不往里列）。最多 MaxIgnored 项。
 func LsIgnored(ctx context.Context, root string) ([]string, error) {
-	out, err := RunCtx(ctx, root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
-	if err != nil {
-		return nil, err
-	}
 	var paths []string
-	for _, p := range bytes.Split(out, []byte{0}) {
-		if len(p) > 0 {
-			paths = append(paths, string(p))
+	_, err := runNulStream(ctx, root, maxLsBytes, func(p []byte) bool {
+		if len(p) == 0 {
+			return true
 		}
 		if len(paths) >= MaxIgnored {
-			break
+			return false
 		}
+		paths = append(paths, string(p))
+		return true
+	}, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	if err != nil {
+		return nil, err
 	}
 	return paths, nil
 }
@@ -804,20 +1207,20 @@ const MaxIgnored = 50000
 // 不带 --directory：node_modules/ 也往里列；嵌套的仓库 git 只列 "名字/"，去掉）。搜索的"也搜被忽略的文件"用，
 // 最多 MaxIgnoredFiles 个，truncated 为真时后面的没列。
 func LsFilesIgnored(ctx context.Context, root string) (paths []string, truncated bool, err error) {
-	out, err := RunCtx(ctx, root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	capped, err := runNulStream(ctx, root, maxLsBytes, func(p []byte) bool {
+		if len(p) == 0 || p[len(p)-1] == '/' {
+			return true
+		}
+		if len(paths) >= MaxIgnoredFiles {
+			return false
+		}
+		paths = append(paths, string(p))
+		return true
+	}, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
 	if err != nil {
 		return nil, false, err
 	}
-	for _, p := range bytes.Split(out, []byte{0}) {
-		if len(p) == 0 || p[len(p)-1] == '/' {
-			continue
-		}
-		if len(paths) >= MaxIgnoredFiles {
-			return paths, true, nil
-		}
-		paths = append(paths, string(p))
-	}
-	return paths, false, nil
+	return paths, capped, nil
 }
 
 // MaxIgnoredFiles 是 LsFilesIgnored 最多列的文件数（几个 node_modules 加起来能有几十万个文件）。
@@ -842,10 +1245,47 @@ func NotRepo(dir string) bool {
 	return err != nil && strings.Contains(err.Error(), "not a git repository")
 }
 
-// GitDirs 是仓库的 git 目录和公共目录（绝对路径，只读的 rev-parse）。普通仓库两个都是 <根>/.git；
-// 链接的工作树（git worktree）的 git 目录在主仓库的 .git/worktrees/<名字> 下，公共目录是主仓库的 .git。
+// fastGitDirs 对普通仓库（.git 是真实目录、非符号链接、含 HEAD 和 objects 目录且没有 commondir）
+// 直接通过本地 stat 得到规范路径，0 子进程；链接工作树、子模块、符号链接和子目录返回 false 回退到 rev-parse。
+func fastGitDirs(root string) (string, bool) {
+	dotGit := filepath.Join(root, ".git")
+	fi, err := os.Lstat(dotGit)
+	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		return "", false
+	}
+	if _, err := os.Stat(filepath.Join(dotGit, "HEAD")); err != nil {
+		return "", false
+	}
+	objFi, err := os.Stat(filepath.Join(dotGit, "objects"))
+	if err != nil || !objFi.IsDir() {
+		return "", false
+	}
+	if _, err := os.Lstat(filepath.Join(dotGit, "commondir")); !os.IsNotExist(err) {
+		return "", false
+	}
+	if !filepath.IsAbs(dotGit) {
+		abs, err := filepath.Abs(dotGit)
+		if err != nil {
+			return "", false
+		}
+		dotGit = abs
+	}
+	return RealPath(dotGit), true
+}
+
+// GitDirs 是仓库的 git 目录和公共目录（绝对路径，普通仓库走零子进程快路径，其余走只读 rev-parse）。
+// 普通仓库两个都是 <根>/.git；链接的工作树（git worktree）的 git 目录在主仓库的 .git/worktrees/<名字> 下，
+// 公共目录是主仓库的 .git。
 func GitDirs(root string) (gitDir, commonDir string, err error) {
-	out, err := Run(root, "rev-parse", "--absolute-git-dir", "--git-common-dir")
+	return GitDirsCtx(context.Background(), root)
+}
+
+// GitDirsCtx 同 GitDirs，但支持通过 ctx 取消。
+func GitDirsCtx(ctx context.Context, root string) (gitDir, commonDir string, err error) {
+	if d, ok := fastGitDirs(root); ok {
+		return d, d, nil
+	}
+	out, err := RunCtx(ctx, root, "rev-parse", "--absolute-git-dir", "--git-common-dir")
 	if err != nil {
 		return "", "", err
 	}
@@ -862,15 +1302,24 @@ func GitDirs(root string) (gitDir, commonDir string, err error) {
 
 // Ignored 是 root 下被 git 忽略的目录（相对 root、斜杠分隔、不带结尾的 /），只列最上面那层（只读）。
 func Ignored(root string) (map[string]bool, error) {
-	out, err := Run(root, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
+	return IgnoredCtx(context.Background(), root)
+}
+
+// IgnoredCtx 同 Ignored，但支持通过 ctx 取消（文件监听关闭时可立刻中止）。
+func IgnoredCtx(ctx context.Context, root string) (map[string]bool, error) {
+	dirs := map[string]bool{}
+	_, err := runNulStream(ctx, root, maxLsBytes, func(p []byte) bool {
+		// 先在 []byte 上看末尾 '/'，非目录的单个忽略文件零分配跳过
+		if len(p) > 1 && p[len(p)-1] == '/' {
+			if len(dirs) >= MaxIgnored {
+				return false
+			}
+			dirs[string(p[:len(p)-1])] = true
+		}
+		return true
+	}, "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
 	if err != nil {
 		return nil, err
-	}
-	dirs := map[string]bool{}
-	for _, p := range bytes.Split(out, []byte{0}) {
-		if s, ok := strings.CutSuffix(string(p), "/"); ok && s != "" {
-			dirs[s] = true
-		}
 	}
 	return dirs, nil
 }

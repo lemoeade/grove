@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"strconv"
-
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -28,27 +26,8 @@ var rebaseKeys = []struct {
 // rebaseKeyNames 是菜单里每个动作后面括的键。
 var rebaseKeyNames = [...]string{"P", "R", "S", "F", "D", "E"}
 
-// rebaseContentEdActs 是 rebaseContent 要编辑器模块做的事（app.EdMod 满足它）。
-type rebaseContentEdActs interface {
-	CloseDoc(d *docs.Doc)
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
-// rebaseContentOpsActs 是 rebaseContent 要Git 操作模块做的事（app.OpsMod 满足它）。
-type rebaseContentOpsActs interface {
-	MoveRebaseStep(p *docs.RebasePlan, i int, by int)
-	ResetRebase(p *docs.RebasePlan)
-	SetRebaseAction(p *docs.RebasePlan, i int, x docs.RebaseAction)
-	StartRebase(d *docs.Doc)
-}
-
-// rebaseContentWinActs 是 rebaseContent 要窗口模块做的事（app.WinMod 满足它）。
-type rebaseContentWinActs interface {
-	TakeFocus(to app.FocusTarget) bool
-}
-
 // rebaseContent 是交互式变基向导标签的内容；focused 是它在有键盘的那组。
-func rebaseContent(set *workspace.Settings, ws *wsView, actEd rebaseContentEdActs, actOps rebaseContentOpsActs, actWin rebaseContentWinActs, c *wui.Context, d *docs.Doc, focused bool) {
+func rebaseContent(set *workspace.Settings, actEd app.EdMod, actOps app.OpsMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, focused bool) {
 	p := d.Rebase
 	p.Defaults()
 	rl := &viewOf(d).rebaseList
@@ -58,8 +37,8 @@ func rebaseContent(set *workspace.Settings, ws *wsView, actEd rebaseContentEdAct
 	rl.Key = func(i int) any { return p.Steps[i].Commit.Hash } // 挪行时信息框跟着它的提交
 	l := newListLook(set, c, 0)
 	l.build(c, func() {
-		wui.List(c, rl, len(p.Steps)).Label(i18n.T("交互式变基的提交")).Grow(1).MinHeight(0).PaddingX(6).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
-			rebaseRow(set, ws, actOps.MoveRebaseStep, actOps.SetRebaseAction, row, p, row.Index, locked)
+		wui.List(c, l.prep(rl), len(p.Steps)).Label(i18n.T("交互式变基的提交")).Grow(1).MinHeight(0).PaddingX(6).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
+			rebaseRow(set, actOps.MoveRebaseStep, actOps.SetRebaseAction, row, p, row.Index, locked)
 		}))
 	})
 	// 只在列表自己有键盘时登记：信息框里打字时 P、S 是字
@@ -77,7 +56,7 @@ func rebaseContent(set *workspace.Settings, ws *wsView, actEd rebaseContentEdAct
 }
 
 // rebaseRow 是计划里的一步。
-func rebaseRow(set *workspace.Settings, ws *wsView, moveRebaseStep func(p *docs.RebasePlan, i int, by int), setRebaseAction func(p *docs.RebasePlan, i int, x docs.RebaseAction), row wui.ListRow, p *docs.RebasePlan, i int, locked bool) {
+func rebaseRow(set *workspace.Settings, moveRebaseStep func(p *docs.RebasePlan, i int, by int), setRebaseAction func(p *docs.RebasePlan, i int, x docs.RebaseAction), row wui.ListRow, p *docs.RebasePlan, i int, locked bool) {
 	c := row.Context
 	t := c.Theme()
 	s := p.Step(i)
@@ -89,7 +68,7 @@ func rebaseRow(set *workspace.Settings, ws *wsView, moveRebaseStep func(p *docs.
 	wui.Column(c).Padding(4, 6, 4, 8).Gap(4).Children(func() {
 		wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
 			wui.Textf(c, "%d", i+1).Font(mono()).FontSize(11).TextColor(muted).Width(20).Shrink(0)
-			// 动作选择：点开是 Grove 菜单（当前的打勾，不能合并的灰着）
+			// 动作选择：点开是弹出菜单（当前的打勾，不能合并的灰着）
 			act := wui.ButtonBase(c).Width(84).Height(22).Shrink(0).Padding(0, 4, 0, 8).Gap(4).AlignItems(wui.Center).
 				Radius(ctlRadius).Border(1, t.Border).Label(i18n.Tf("第 %d 行做什么：%s", i+1, s.Action)).Tooltip(s.Action.Text()).Disabled(locked)
 			if act.Hovered() && !locked {
@@ -100,7 +79,7 @@ func rebaseRow(set *workspace.Settings, ws *wsView, moveRebaseStep func(p *docs.
 				wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
 			})
 			step, hash := i, s.Commit.Hash
-			menuButton(ws, c, act, menuOwner{"rebase", strconv.Itoa(step)}, func(m menu) {
+			menuButton(act, func(m menu) {
 				// 每帧重建：菜单开着时计划变了（行少了、换了顺序）就什么也不加，菜单关掉
 				if step >= len(p.Steps) || p.Steps[step].Commit.Hash != hash {
 					return
@@ -170,20 +149,8 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc) 
 	})
 }
 
-// rebaseFooterEdActs 是 rebaseFooter 要编辑器模块做的事（app.EdMod 满足它）。
-type rebaseFooterEdActs interface {
-	CloseDoc(d *docs.Doc)
-	RepoOf(d *docs.Doc) *app.Repo
-}
-
-// rebaseFooterOpsActs 是 rebaseFooter 要Git 操作模块做的事（app.OpsMod 满足它）。
-type rebaseFooterOpsActs interface {
-	ResetRebase(p *docs.RebasePlan)
-	StartRebase(d *docs.Doc)
-}
-
 // rebaseFooter 是向导底下一栏：几个提交变几个、推送过几个、要不要自动贮藏，"开始变基 / 重置 / 关闭"。
-func rebaseFooter(actEd rebaseFooterEdActs, actOps rebaseFooterOpsActs, c *wui.Context, d *docs.Doc) {
+func rebaseFooter(actEd app.EdMod, actOps app.OpsMod, c *wui.Context, d *docs.Doc) {
 	t := c.Theme()
 	p := d.Rebase
 	r := actEd.RepoOf(d)

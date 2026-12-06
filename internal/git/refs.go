@@ -1,9 +1,12 @@
 package git
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,25 +23,53 @@ type Tag struct {
 // MaxTags 是最多读几个标签（新的在前）。
 const MaxTags = 200
 
-// ReadTags 列出标签，新的在前，最多 MaxTags 个。
+var (
+	prefixRefsTags = []byte("refs/tags/")
+	bytesTagType   = []byte("tag")
+	bytesRemoteSep = []byte(" (")
+	bytesFetchEnd  = []byte("fetch)")
+	bytesPushEnd   = []byte("push)")
+)
+
+// ReadTags 列出标签，新的在前，最多 MaxTags 个。用完整的 %(refname) 剥 "refs/tags/"（避免同名分支导致歧义），%00 分隔。
 func ReadTags(ctx context.Context, root string) ([]Tag, error) {
 	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-creatordate", "--count="+strconv.Itoa(MaxTags),
-		"--format=%(refname:short)%1f%(objectname)%1f%(*objectname)%1f%(creatordate:iso-strict)%1f%(objecttype)", "refs/tags")
+		"--format=%(refname)%00%(objectname)%00%(*objectname)%00%(creatordate:unix)%00%(objecttype)%00", "refs/tags")
 	if err != nil {
 		return nil, err
 	}
-	var ts []Tag
-	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
-		f := strings.Split(line, "\x1f")
-		if len(f) < 5 {
+	if len(out) == 0 {
+		return nil, nil
+	}
+	ts := make([]Tag, 0, bytes.Count(out, refsRecSep))
+	rem := out
+	for len(rem) > 0 {
+		var rec []byte
+		if i := bytes.Index(rem, refsRecSep); i >= 0 {
+			rec, rem = rem[:i], rem[i+2:]
+		} else {
+			rec, rem = bytes.TrimSuffix(rem, []byte{0}), nil
+		}
+		if len(rec) == 0 {
 			continue
 		}
-		t := Tag{Name: f[0], Hash: f[1], Annotated: f[4] == "tag"}
-		if f[2] != "" {
-			t.Hash = f[2]
+		f0, r, ok0 := cutByte(rec, 0) // %(refname)
+		f1, r, ok1 := cutByte(r, 0)   // %(objectname)
+		f2, r, ok2 := cutByte(r, 0)   // %(*objectname)
+		f3, f4, ok3 := cutByte(r, 0)  // %(creatordate:unix), %(objecttype)
+		if !(ok0 && ok1 && ok2 && ok3) || !bytes.HasPrefix(f0, prefixRefsTags) {
+			continue
 		}
-		t.Date, _ = time.Parse(time.RFC3339, f[3])
-		ts = append(ts, t)
+		hashB := f1
+		if len(f2) > 0 {
+			hashB = f2
+		}
+		ts = append(ts, Tag{
+			Name:      string(f0[len(prefixRefsTags):]),
+			Hash:      string(hashB),
+			Date:      parseUnixOrRFC3339(f3),
+			Annotated: bytes.Equal(f4, bytesTagType),
+		})
 	}
 	return ts, nil
 }
@@ -55,22 +86,28 @@ func ReadRemotes(ctx context.Context, root string) []Remote {
 		return nil
 	}
 	var rs []Remote
-	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
-		name, rest, ok := strings.Cut(line, "\t")
-		i := strings.LastIndex(rest, " (")
-		if !ok || i < 0 {
+	rem := out
+	for len(rem) > 0 {
+		var line []byte
+		line, rem, _ = nextLine(rem)
+		nameB, rest, ok := cutByte(line, '\t')
+		if !ok {
+			continue
+		}
+		i := bytes.LastIndex(rest, bytesRemoteSep)
+		if i < 0 {
 			continue
 		}
 		u, kind := rest[:i], rest[i+2:]
-		if len(rs) == 0 || rs[len(rs)-1].Name != name {
-			rs = append(rs, Remote{Name: name})
+		if len(rs) == 0 || rs[len(rs)-1].Name != string(nameB) {
+			rs = append(rs, Remote{Name: string(nameB)})
 		}
 		r := &rs[len(rs)-1]
-		switch kind {
-		case "fetch)":
-			r.URL = u
-		case "push)":
-			r.Push = u
+		switch {
+		case bytes.Equal(kind, bytesFetchEnd):
+			r.URL = string(u)
+		case bytes.Equal(kind, bytesPushEnd):
+			r.Push = string(u)
 		}
 	}
 	for i := range rs {
@@ -82,21 +119,60 @@ func ReadRemotes(ctx context.Context, root string) []Remote {
 }
 
 // RangeCount 是 base..HEAD 的提交数（重置 / 变基到 base 时会离开当前分支或被重写的那些），
-// pushed 是其中已经在某个远程分支里的（之后要强制推送）。只读的两次 rev-list --count。
+// pushed 是其中已经在某个远程分支里的（之后要强制推送）。两次独立只读 rev-list --count 并发执行。
 func RangeCount(ctx context.Context, root, base string) (n, pushed int, err error) {
-	if n, err = Count(ctx, root, base+"..HEAD"); err != nil {
-		return 0, 0, err
+	var (
+		wg       sync.WaitGroup
+		local    int
+		errN     error
+		errLocal error
+	)
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		// --not --remotes --not 把所有远程分支标为排除、再切回包含模式，随后 --end-of-options 防止 base 注入选项
+		local, errLocal = countArgs(ctx, root, "--not", "--remotes", "--not", "--end-of-options", base+"..HEAD", "--")
+	}()
+	n, errN = countArgs(ctx, root, "--end-of-options", base+"..HEAD", "--")
+	wg.Wait()
+	if errN != nil {
+		return 0, 0, errN
 	}
-	local, err := Count(ctx, root, base+"..HEAD", "--not", "--remotes")
-	if err != nil {
-		return 0, 0, err
+	if errLocal != nil {
+		return 0, 0, errLocal
 	}
 	return n, n - local, nil
 }
 
-// Count 是 rev-list --count 数出来的提交数（只读），revs 是范围和别的参数。
+// Count 是 rev-list --count 数出来的提交数（只读），revs 是范围和允许的选择项（--not、--remotes）。
 func Count(ctx context.Context, root string, revs ...string) (int, error) {
-	out, err := RunCtx(ctx, root, append(append([]string{"rev-list", "--count"}, revs...), "--")...)
+	hasFlag := false
+	for _, r := range revs {
+		if r == "--not" || r == "--remotes" {
+			hasFlag = true
+		}
+	}
+	if !hasFlag {
+		args := make([]string, 0, len(revs)+2)
+		args = append(args, "--end-of-options")
+		args = append(args, revs...)
+		args = append(args, "--")
+		return countArgs(ctx, root, args...)
+	}
+	// 带 --not / --remotes 时，其余参数不允许以 '-' 开头，避免选项注入
+	for _, r := range revs {
+		if r != "--not" && r != "--remotes" && HasDashPrefix(r) {
+			return 0, fmt.Errorf("rev-list: invalid revision %q", r)
+		}
+	}
+	args := make([]string, 0, len(revs)+1)
+	args = append(args, revs...)
+	args = append(args, "--")
+	return countArgs(ctx, root, args...)
+}
+
+func countArgs(ctx context.Context, root string, extra ...string) (int, error) {
+	out, err := RunCtx(ctx, root, append([]string{"rev-list", "--count"}, extra...)...)
 	if err != nil {
 		return 0, err
 	}

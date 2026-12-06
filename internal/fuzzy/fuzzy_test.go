@@ -148,6 +148,68 @@ func BenchmarkMatch(b *testing.B) {
 	}
 }
 
+func BenchmarkScorePath(b *testing.B) {
+	var files []string
+	for i := range 15000 {
+		files = append(files, "internal/pkg"+strings.Repeat("x", i%7)+"/sub/file_"+strings.Repeat("y", i%13)+".go")
+	}
+	p := New("pkgsubfy")
+	var sink int
+	b.ResetTimer()
+	for range b.N {
+		for _, f := range files {
+			if sc, ok := p.ScorePath(f, nameAt(f)); ok {
+				sink += sc
+			}
+		}
+	}
+	_ = sink
+}
+
+func BenchmarkScorePathMiss(b *testing.B) {
+	var files []string
+	for i := range 15000 {
+		if i%100 == 0 {
+			files = append(files, "internal/pkg"+strings.Repeat("x", i%7)+"/sub/file_z"+strings.Repeat("y", i%13)+".go")
+		} else {
+			files = append(files, "internal/pkg"+strings.Repeat("x", i%7)+"/sub/file_"+strings.Repeat("y", i%13)+".go")
+		}
+	}
+	p := New("pkgsubfz")
+	var sink int
+	b.ResetTimer()
+	for range b.N {
+		for _, f := range files {
+			if sc, ok := p.ScorePath(f, nameAt(f)); ok {
+				sink += sc
+			}
+		}
+	}
+	_ = sink
+}
+
+func BenchmarkScorePathBytes(b *testing.B) {
+	var files []string
+	for i := range 15000 {
+		files = append(files, "internal/pkg"+strings.Repeat("x", i%7)+"/sub/file_"+strings.Repeat("y", i%13)+".go")
+	}
+	p := New("pkgsubfy")
+	prefix := "repo-a/"
+	var buf []byte
+	var sink int
+	b.ResetTimer()
+	for range b.N {
+		for _, f := range files {
+			buf = append(buf[:0], prefix...)
+			buf = append(buf, f...)
+			if sc, ok := p.ScorePathBytes(buf, len(prefix)+nameAt(f)); ok {
+				sink += sc
+			}
+		}
+	}
+	_ = sink
+}
+
 // 路径里有非法 UTF-8 字节、查询里有 U+FFFD：range 把那个字节当 3 字节的 U+FFFD，以前 end 越过结尾，match 切片 panic。
 func TestMatchInvalidUTF8(t *testing.T) {
 	for _, s := range []string{"a\xff", "dir/a\xff", "\xff"} {
@@ -196,5 +258,229 @@ func TestMatchNFD(t *testing.T) {
 	p := New("cafe")
 	if n := testing.AllocsPerRun(10, func() { p.ScorePath(nfd, 4) }); n != 0 {
 		t.Errorf("ASCII 查询分配了 %v 次", n)
+	}
+}
+
+// ASCII 快路径和通用 Unicode 路径打分、命中位置完全一致，且未命中 / ScorePath 零分配。
+func TestASCIIFastPathEquivalenceAndZeroAlloc(t *testing.T) {
+	queries := []string{
+		"readme", "README", "mycomp", "mc", "fb", "a1b2", "a.go", "foo-bar_baz",
+		"v2", "idx", "s_t", "[id]", "@pkg", "sub/a", "zzz", "go.mod",
+	}
+	targets := []string{
+		"README.md",
+		"src/MyComponent.tsx",
+		"src/a1_b2/FooBar.go",
+		"pkg/foo-bar_baz.v2.txt",
+		"app/[id]/index.ts",
+		"packages/@pkg/sub/a.go",
+		"go.mod",
+		"UPPER_CASE/FILE_NAME.GO",
+		"no/match/here.txt",
+	}
+	for _, q := range queries {
+		p := New(q)
+		// 强制走通用 Unicode 路径的对照 Pattern
+		slow := p
+		slow.wide = true
+		var dst []int
+		for _, s := range targets {
+			name := nameAt(s)
+			for _, pathMode := range []bool{false, true} {
+				var sc1, sc2 int
+				var h1, h2 []int
+				var ok1, ok2 bool
+				if pathMode {
+					sc1, h1, ok1 = p.MatchPath(s, name)
+					sc2, h2, ok2 = slow.MatchPath(s, name)
+					if scs, oks := p.ScorePath(s, name); oks != ok2 || scs != sc2 {
+						t.Errorf("ScorePath q=%q s=%q：(%d,%v) 想要 (%d,%v)", q, s, scs, oks, sc2, ok2)
+					}
+					if scb, okb := p.ScorePathBytes([]byte(s), name); okb != ok2 || scb != sc2 {
+						t.Errorf("ScorePathBytes q=%q s=%q：(%d,%v) 想要 (%d,%v)", q, s, scb, okb, sc2, ok2)
+					}
+				} else {
+					sc1, h1, ok1 = p.Match(s, name)
+					sc2, h2, ok2 = slow.Match(s, name)
+					if scs, oks := p.Score(s, name); oks != ok2 || scs != sc2 {
+						t.Errorf("Score q=%q s=%q：(%d,%v) 想要 (%d,%v)", q, s, scs, oks, sc2, ok2)
+					}
+					scm, hm, okm := p.MatchInto(s, name, dst[:0])
+					if okm != ok2 || scm != sc2 || !slices.Equal(hm, h2) {
+						t.Errorf("MatchInto q=%q s=%q：(%d,%v,%v) 想要 (%d,%v,%v)", q, s, scm, hm, okm, sc2, h2, ok2)
+					}
+					if cap(hm) > cap(dst) {
+						dst = hm
+					}
+				}
+				if ok1 != ok2 || sc1 != sc2 || !slices.Equal(h1, h2) {
+					t.Errorf("q=%q s=%q path=%v：快路径=(%d,%v,%v) 通用=(%d,%v,%v)",
+						q, s, pathMode, sc1, h1, ok1, sc2, h2, ok2)
+				}
+			}
+		}
+	}
+	// 未命中时 Match / MatchPath 零分配（延迟分配 hits）
+	miss := New("zzq")
+	for _, s := range []string{"src/MyComponent.tsx", "UPPER_CASE/FILE_NAME.GO", "docs/架构.md"} {
+		name := nameAt(s)
+		if n := testing.AllocsPerRun(20, func() {
+			if _, _, ok := miss.Match(s, name); ok {
+				t.Fatal("不该命中")
+			}
+		}); n != 0 {
+			t.Errorf("Match 未命中 %q 分配了 %v 次", s, n)
+		}
+		if n := testing.AllocsPerRun(20, func() {
+			if _, _, ok := miss.MatchPath(s, name); ok {
+				t.Fatal("不该命中")
+			}
+		}); n != 0 {
+			t.Errorf("MatchPath 未命中 %q 分配了 %v 次", s, n)
+		}
+	}
+	// 大写 ASCII 文件名上 ScorePath 零分配（不再 strings.ToLower 分配）
+	for _, c := range []struct {
+		q, s string
+	}{
+		{"readme", "README.md"},
+		{"mycomp", "src/MyComponent.tsx"},
+		{"file_name", "UPPER_CASE/FILE_NAME.GO"},
+		{"foobar", "src/a1_b2/FooBar.go"},
+	} {
+		p := New(c.q)
+		name := nameAt(c.s)
+		if n := testing.AllocsPerRun(20, func() {
+			if _, ok := p.ScorePath(c.s, name); !ok {
+				t.Fatal("应该命中")
+			}
+		}); n != 0 {
+			t.Errorf("ScorePath(%q, %q) 分配了 %v 次", c.q, c.s, n)
+		}
+		if n := testing.AllocsPerRun(20, func() {
+			if _, ok := p.Score(c.s, name); !ok {
+				t.Fatal("应该命中")
+			}
+		}); n != 0 {
+			t.Errorf("Score(%q, %q) 分配了 %v 次", c.q, c.s, n)
+		}
+		bs := []byte(c.s)
+		if n := testing.AllocsPerRun(20, func() {
+			if _, ok := p.ScorePathBytes(bs, name); !ok {
+				t.Fatal("应该命中")
+			}
+		}); n != 0 {
+			t.Errorf("ScorePathBytes(%q, %q) 分配了 %v 次", c.q, c.s, n)
+		}
+		dst := make([]int, 0, 16)
+		if n := testing.AllocsPerRun(20, func() {
+			var ok bool
+			if _, dst, ok = p.MatchInto(c.s, name, dst[:0]); !ok {
+				t.Fatal("应该命中")
+			}
+		}); n != 0 {
+			t.Errorf("MatchInto(%q, %q) 分配了 %v 次", c.q, c.s, n)
+		}
+	}
+}
+
+// 验证 256 字节无分支 charClass 词界表在所有 128×128 ASCII 字节对上与 boundary 完全一致。
+func TestBoundaryASCIIExhaustive(t *testing.T) {
+	for a := range 128 {
+		for b := range 128 {
+			if got, want := boundaryASCII(byte(a), byte(b)), boundary(rune(a), rune(b)); got != want {
+				t.Fatalf("boundaryASCII(%q, %q) = %v, want %v", byte(a), byte(b), got, want)
+			}
+		}
+	}
+}
+
+// 验证 ASCII 快路径与 Unicode 通用路径在特殊边界（单字、点文件、双点、非斜杠 name、Kelvin 符号 K、NFD、空查询等）完全等价。
+func TestScoreAndMatchEdgeCases(t *testing.T) {
+	queries := []string{"", "a", "k", "ak", "ab", ".foo", "a.", "file", "cafe", "café", "文件"}
+	targets := []string{
+		"",
+		"a",
+		"a.",
+		"a..",
+		".foo",
+		".foo.bar",
+		"k/K",
+		"k/aK",
+		"k/a.K",
+		"k/K.go",
+		"ab/cd/ef",
+		"ab/中",
+		"a/b/中",
+		"中文/ab.go",
+		"src/café.swift",
+		"src/CAFÉ.swift",
+		"中文/文件树.md",
+	}
+	for _, q := range queries {
+		p := New(q)
+		dst := make([]int, 0, 16)
+		for _, s := range targets {
+			names := []int{-1, 0, nameAt(s), len(s)}
+			if len(s) > 2 {
+				names = append(names, 2)
+			}
+			for _, name := range names {
+				// 非路径模式：与通用 Unicode 路径（不改 p.wide，保持 toNFC 语义）逐项对照
+				scM, hM, okM := p.Match(s, name)
+				var scU int
+				var hU []int
+				var okU bool
+				if !p.Empty() {
+					scU, hU, okU = p.matchUnicode(s, name, false, nil)
+				} else {
+					okU = true
+				}
+				if okM != okU || scM != scU || !slices.Equal(hM, hU) {
+					t.Errorf("Match q=%q s=%q name=%d: got=(%d,%v,%v) want=(%d,%v,%v)", q, s, name, scM, hM, okM, scU, hU, okU)
+				}
+				scS, okS := p.Score(s, name)
+				if okS != okU || scS != scU {
+					t.Errorf("Score q=%q s=%q name=%d: got=(%d,%v) want=(%d,%v)", q, s, name, scS, okS, scU, okU)
+				}
+				if !p.Empty() {
+					if scSU, okSU := p.scoreUnicode(s, name, false); okSU != okU || scSU != scU {
+						t.Errorf("scoreUnicode q=%q s=%q name=%d: got=(%d,%v) want=(%d,%v)", q, s, name, scSU, okSU, scU, okU)
+					}
+				}
+				scI, hI, okI := p.MatchInto(s, name, dst[:0])
+				if okI != okU || scI != scU || !slices.Equal(hI, hU) {
+					t.Errorf("MatchInto q=%q s=%q name=%d: got=(%d,%v,%v) want=(%d,%v,%v)", q, s, name, scI, hI, okI, scU, hU, okU)
+				}
+				// 路径模式
+				scMP, hMP, okMP := p.MatchPath(s, name)
+				var scUP int
+				var hUP []int
+				var okUP bool
+				if !p.Empty() {
+					scUP, hUP, okUP = p.matchUnicode(s, name, true, nil)
+				} else {
+					okUP = true
+				}
+				if okMP != okUP || scMP != scUP || !slices.Equal(hMP, hUP) {
+					t.Errorf("MatchPath q=%q s=%q name=%d: got=(%d,%v,%v) want=(%d,%v,%v)", q, s, name, scMP, hMP, okMP, scUP, hUP, okUP)
+				}
+				scSP, okSP := p.ScorePath(s, name)
+				if okSP != okUP || scSP != scUP {
+					t.Errorf("ScorePath q=%q s=%q name=%d: got=(%d,%v) want=(%d,%v)", q, s, name, scSP, okSP, scUP, okUP)
+				}
+				scSB, okSB := p.ScorePathBytes([]byte(s), name)
+				if okSB != okUP || scSB != scUP {
+					t.Errorf("ScorePathBytes q=%q s=%q name=%d: got=(%d,%v) want=(%d,%v)", q, s, name, scSB, okSB, scUP, okUP)
+				}
+			}
+		}
+	}
+	// 空切片与 nil 切片的 ScorePathBytes
+	if sc, ok := New("a").ScorePathBytes(nil, 0); ok || sc != 0 {
+		t.Errorf("nil ScorePathBytes = (%d, %v)", sc, ok)
+	}
+	if sc, ok := New("").ScorePathBytes(nil, 0); !ok || sc != 0 {
+		t.Errorf("empty query ScorePathBytes = (%d, %v)", sc, ok)
 	}
 }

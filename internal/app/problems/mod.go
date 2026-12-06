@@ -7,12 +7,12 @@
 package problems
 
 import (
-	"slices"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/repo"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -68,21 +68,39 @@ func (m Mod) SetLint(root, lang string, ps []Problem) {
 	p := m.h.ProblemState()
 	set := lintSet{root, lang}
 	abs := map[string]bool{}
-	for _, q := range append(slices.Clone(p.sets[set]), ps...) {
-		abs[q.Abs()] = true
-	}
-	if p.sets == nil {
-		p.sets = map[lintSet][]Problem{}
-	}
+	p.delSet(set, abs)
 	if len(ps) > 0 {
-		p.sets[set] = slices.Clone(ps)
-	} else {
-		delete(p.sets, set)
+		byRel := map[string][]Problem{}
+		for _, q := range ps {
+			abs[q.Abs()] = true
+			byRel[q.Rel] = append(byRel[q.Rel], q)
+		}
+		for rel, qs := range byRel {
+			p.putFile(set, rel, qs)
+		}
 	}
 	m.touchProblems(abs)
 }
 
 // LintSet 是仓库 root 语言 lang 这一份检查命令报的问题（没去重、没排）。
 func (m Mod) LintSet(root, lang string) []Problem {
-	return slices.Clone(m.h.ProblemState().sets[lintSet{root, lang}])
+	p := m.h.ProblemState()
+	set := lintSet{root, lang}
+	n := p.setCounts[set]
+	if n == 0 {
+		return nil
+	}
+	out := make([]Problem, 0, n)
+	for _, qs := range p.byFile[set] {
+		out = append(out, qs...)
+	}
+	return out
+}
+
+// ReleaseBuf 丢掉缓冲区 buf 记着的问题锚点（标签关闭时由 lspRelease 调用，避免悬挂引用缓冲区的历史快照）。
+func (m Mod) ReleaseBuf(buf *text.Buffer) {
+	if buf == nil {
+		return
+	}
+	delete(m.h.ProblemState().anchors, buf)
 }

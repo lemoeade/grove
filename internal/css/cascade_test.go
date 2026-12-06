@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // 坏 CSS 只丢坏的那一块：嵌套的 @ 规则整块跳过、引号里的花括号和注释不算、没收尾的注释吞掉后面的、
@@ -520,9 +523,180 @@ func TestSubstituteNonASCII(t *testing.T) {
 		{"K var(--a)", "K red", true},
 		{"KKK var(--a) var(--b, blue)", "KKK red blue", true},
 	} {
-		got, ok := substitute(c.in, look, 0)
+		steps := maxVarSteps
+		got, ok := substitute(c.in, look, 0, &steps)
 		if got != c.want || ok != c.ok {
 			t.Errorf("substitute(%q) = %q, %v；应是 %q, %v", c.in, got, ok, c.want, c.ok)
 		}
+	}
+}
+
+// PoC：<200B 的 var() 拼接炸弹曾因非法二次替换引发 O(k^15) CPU 耗尽；
+// 移除二次替换、加共享步数预算与递归深度上限后瞬间完成，且引号里的 "var(--foo)" 照原样保留。
+func TestVarConcatBombAndQuotedStrings(t *testing.T) {
+	// 拼接出 "var(--x)var(--x)var(--x)..." 的值：CSS 变量不二次替换，绝不能递归展开
+	bomb := `:root { --v: va; --r: r(--x); --x: var(--v)var(--r)var(--v)var(--r)var(--v)var(--r)var(--v)var(--r) }` +
+		` p { content: var(--x); color: var(--x, red) }`
+	if len(bomb) >= 200 {
+		t.Fatalf("PoC 长度 %d", len(bomb))
+	}
+	sh := ParseSheet(bomb)
+	start := time.Now()
+	p := el("p", "")
+	el("html", "", p)
+	st := styleOf(sh, p, "")
+	if took := time.Since(start); took > testutil.Budget(50*time.Millisecond) {
+		t.Fatalf("var() 拼接炸弹花了 %v", took)
+	}
+	if got := st.Get("content"); got != "var(--x)var(--x)var(--x)var(--x)" {
+		t.Errorf("不该二次替换 var(--x)：得到 %q", got)
+	}
+
+	// 引号里的 var(--foo) 不替换
+	qsh := ParseSheet(`:root { --foo: bar } p { content: "var(--foo)" 'var(--foo)' var(--foo); font-family: "var(--foo)", serif }`)
+	q := el("p", "")
+	el("html", "", q)
+	qst := styleOf(qsh, q, "")
+	if got := qst.Get("content"); got != `"var(--foo)" 'var(--foo)' bar` {
+		t.Errorf("引号里的 var() 被替换了：%q", got)
+	}
+	if got := qst.Get("font-family"); got != `"var(--foo)", serif` {
+		t.Errorf("font-family 引号里的 var() 被替换了：%q", got)
+	}
+
+	// 逆序深链（>32 层）受递归深度上限约束，不会爆栈或卡顿
+	var rev strings.Builder
+	rev.WriteString(":root { ")
+	for i := 50; i >= 1; i-- {
+		rev.WriteString("--r" + itoa(i) + ": var(--r" + itoa(i-1) + "); ")
+	}
+	rev.WriteString("--r0: 1px } p { width: var(--r50, 9px); height: var(--r10) }")
+	rsh := ParseSheet(rev.String())
+	rp := el("p", "")
+	el("html", "", rp)
+	rst := styleOf(rsh, rp, "")
+	if rst.Has("--r50") {
+		t.Error("超过 32 层逆序递归的变量应被截断作废")
+	}
+	if got := rst.Get("width"); got != "9px" {
+		t.Errorf("超深变量应走后备：%q", got)
+	}
+	if got := rst.Get("height"); got != "1px" {
+		t.Errorf("深度上限以内的变量照常解出：%q", got)
+	}
+
+	// 单元素大量 var() 替换受 maxVarSteps 限制
+	var many strings.Builder
+	many.WriteString(":root { --z: 1px } p { padding-top: ")
+	for range maxVarSteps + 200 {
+		many.WriteString("var(--z) ")
+	}
+	many.WriteString("}")
+	msh := ParseSheet(many.String())
+	start = time.Now()
+	mp := el("p", "")
+	el("html", "", mp)
+	_ = styleOf(msh, mp, "")
+	if took := time.Since(start); took > testutil.Budget(100*time.Millisecond) {
+		t.Fatalf("大量 var() 替换花了 %v", took)
+	}
+}
+
+// hasWordToken 与类名栈缓冲：零分配匹配词表、超过 8 个类安全溢到堆上、部分前缀不误中。
+func TestHasWordTokenAndClassStack(t *testing.T) {
+	cases := []struct {
+		s, want string
+		ok      bool
+	}{
+		{"a b c", "b", true},
+		{"  \t\ncard\r\n featured  ", "featured", true},
+		{"card-body", "card", false},
+		{"card", "", false},
+		{"", "card", false},
+	}
+	for _, tc := range cases {
+		if got := hasWordToken(tc.s, tc.want); got != tc.ok {
+			t.Errorf("hasWordToken(%q, %q) = %v，要 %v", tc.s, tc.want, got, tc.ok)
+		}
+	}
+	if allocs := testing.AllocsPerRun(50, func() {
+		_ = hasWordToken("alpha beta gamma delta", "gamma")
+	}); allocs != 0 {
+		t.Errorf("hasWordToken 分配了 %v 次，期望 0 次", allocs)
+	}
+
+	// 超过 8 个类名时安全溢出栈缓冲并照常命中。
+	sh := ParseSheet(`.c10 { color: teal } [data-tags~="urgent"] { font-weight: bold }`)
+	n := el("div", "")
+	n.attrs["class"] = "c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10"
+	n.attrs["data-tags"] = "  normal\turgent\nlow "
+	st := Compute(sh, n, "", nil, nil, 16)
+	if st.Get("color") != "teal" || st.Get("font-weight") != "700" {
+		t.Errorf("多类名或 ~= 匹配错：color=%q weight=%q", st.Get("color"), st.Get("font-weight"))
+	}
+}
+
+// 解析期预展开静态简写、Style 字号/字重缓存与无 var() 自定义属性快速路径。
+func TestPreExpandedShorthandsAndStyleCache(t *testing.T) {
+	sh := ParseSheet(`
+		:root { --a: 10px; --b: 20px; --same: 1; --empty: ; }
+		.base { margin: 4px 8px; margin-left: 12px; border: 1px solid #112233; border-top-color: red !important }
+		.base { border-top-color: blue }
+		.var-override { margin: 4px 8px; margin-right: var(--a); padding: var(--b) }
+		.wide { margin: inherit }
+		.child-vars { --same: 1; --a: initial; --b: unset; --c: 30px }
+	`)
+	root := el("html", "")
+	rootSt := Compute(sh, root, "", nil, nil, 16)
+	if rootSt.Get("--a") != "10px" || rootSt.Get("--b") != "20px" || !rootSt.Has("--empty") || rootSt.Get("--empty") != "" {
+		t.Fatalf(":root 无 var() 自定义属性错：--a=%q --b=%q --empty=%q(%v)", rootSt.Get("--a"), rootSt.Get("--b"), rootSt.Get("--empty"), rootSt.Has("--empty"))
+	}
+
+	b := el("div", "class=base")
+	bst := Compute(sh, b, "", nil, rootSt, 16)
+	if bst.Get("margin-top") != "4px" || bst.Get("margin-right") != "8px" || bst.Get("margin-left") != "12px" ||
+		bst.Get("border-top-color") != "red" || bst.Get("border-bottom-color") != "#112233" {
+		t.Fatalf("静态简写预展开层叠错：%v", bst.dump())
+	}
+
+	vo := el("div", "class=var-override")
+	vost := Compute(sh, vo, "", nil, rootSt, 16)
+	if vost.Get("margin-top") != "4px" || vost.Get("margin-right") != "10px" || vost.Get("padding-top") != "20px" {
+		t.Fatalf("静态简写 + var() 覆盖错：%v", vost.dump())
+	}
+
+	// wide 简写（margin: inherit）
+	w := el("div", "class=wide")
+	wst := Compute(sh, w, "", nil, bst, 16)
+	if wst.Get("margin-left") != "12px" || wst.Get("margin-top") != "4px" {
+		t.Fatalf("margin: inherit 错：%v", wst.dump())
+	}
+
+	// customProps 无 var() 快速路径：--same 去重、--a initial 遮断、--b unset 继承、--c 新增
+	cv := el("div", "class=child-vars")
+	cvst := Compute(sh, cv, "", nil, rootSt, 16)
+	if cvst.Has("--a") || cvst.Get("--b") != "20px" || cvst.Get("--c") != "30px" || cvst.Get("--same") != "1" {
+		t.Fatalf("child-vars 错：--a=%v --b=%q --c=%q --same=%q", cvst.Has("--a"), cvst.Get("--b"), cvst.Get("--c"), cvst.Get("--same"))
+	}
+	if _, dup := cvst.vars.set["--same"]; dup {
+		t.Error("与父元素相同的 --same 不应重复存进子 varScope.set")
+	}
+
+	// Style.Set 更新 fontPx / fontWeight 缓存，且子元素正确继承（含 12pt、0px、bold）
+	manual := &Style{}
+	manual.Set("font-size", "12pt")
+	manual.Set("font-weight", "600")
+	if manual.FontPx() != 16 {
+		t.Fatalf("12pt FontPx = %v，要 16", manual.FontPx())
+	}
+	kid := Compute(nil, el("span", ""), "", ParseDecls("font-weight: bolder"), manual, 14)
+	if kid.Get("font-size") != "16px" || kid.FontPx() != 16 || kid.Get("font-weight") != "900" {
+		t.Fatalf("手动根样式继承错：fs=%q(%v) fw=%q", kid.Get("font-size"), kid.FontPx(), kid.Get("font-weight"))
+	}
+	// font-size: 0px 的子元素回退到 rootPx（与原行为一致）
+	zeroParent := Compute(nil, el("div", ""), "", ParseDecls("font-size: 0px"), nil, 18)
+	zeroKid := Compute(nil, el("span", ""), "", nil, zeroParent, 18)
+	if zeroParent.FontPx() != 0 || zeroKid.FontPx() != 18 || zeroKid.Get("font-size") != "18px" {
+		t.Fatalf("font-size: 0px 继承回退错：parent=%v kid=%v(%q)", zeroParent.FontPx(), zeroKid.FontPx(), zeroKid.Get("font-size"))
 	}
 }

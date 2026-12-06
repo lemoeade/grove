@@ -1,8 +1,13 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"slices"
 
+	"github.com/egoist/mygo"
+
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 )
 
@@ -19,7 +24,6 @@ func (*ConfirmReq) dialog()     {}
 func (*Alert) dialog()          {}
 func (*CloseAsk) dialog()       {}
 func (*Leave) dialog()          {}
-func (*BranchDialog) dialog()   {}
 func (*WorktreeDialog) dialog() {}
 func (*RefDialog) dialog()      {}
 func (*CloneDialog) dialog()    {}
@@ -57,17 +61,35 @@ func (wi WinMod) ShowDialog(d Dialog) {
 	wi.a.W.dialogs = append(slices.DeleteFunc(wi.a.W.dialogs, func(x Dialog) bool { return x == d }), d)
 }
 
-// Dismiss 关掉 d（不在栈里什么都不做）。
+// Dismiss 关掉 d（不在栈里什么都不做）；关掉时若对话框支持取消钩子（如凭据框）则通知其收尾。
 func (wi WinMod) Dismiss(d Dialog) {
+	if !wi.Shown(d) {
+		return
+	}
 	wi.a.W.dialogs = slices.DeleteFunc(wi.a.W.dialogs, func(x Dialog) bool { return x == d })
+	if cd, ok := d.(interface{ cancel() }); ok {
+		cd.cancel()
+	}
 }
 
 // Shown 是 d 在栈里。
 func (wi WinMod) Shown(d Dialog) bool { return slices.Contains(wi.a.W.dialogs, d) }
 
-// dismissIf 关掉 keep 为真的那些。
+// dismissIf 关掉 drop 为真的那些，并通知支持取消钩子的被关对话框收尾。
 func (wi WinMod) dismissIf(drop func(Dialog) bool) {
-	wi.a.W.dialogs = slices.DeleteFunc(wi.a.W.dialogs, drop)
+	var dropped []Dialog
+	wi.a.W.dialogs = slices.DeleteFunc(wi.a.W.dialogs, func(x Dialog) bool {
+		if drop(x) {
+			dropped = append(dropped, x)
+			return true
+		}
+		return false
+	})
+	for _, d := range dropped {
+		if cd, ok := d.(interface{ cancel() }); ok {
+			cd.cancel()
+		}
+	}
 }
 
 // Top 是栈里最上面的一个 T，没有时是零值。
@@ -138,6 +160,31 @@ func (wi WinMod) AlertShown() Alert {
 		return *al
 	}
 	return Alert{}
+}
+
+// openDialog 在后台弹系统的打开面板：Host.OpenDialog 未装时不弹，取消（mygo.ErrCanceled 或未选中）静默返回，
+// 其他错误经 a.Fail 报告，选好了在主线程调 onPick(paths)。
+func openDialog(a *App, parent *mygo.Window, opts mygo.OpenDialogOptions, onPick func([]string)) {
+	open := a.W.Host.OpenDialog
+	if open == nil {
+		return
+	}
+	opts.Parent = parent
+	title := opts.Title
+	core.Go(wsScope(a), func(context.Context) ([]string, error) {
+		return open(opts)
+	}, func(paths []string, err error) {
+		if err != nil {
+			if !errors.Is(err, mygo.ErrCanceled) {
+				a.Fail(title, err)
+			}
+			return
+		}
+		if len(paths) == 0 {
+			return
+		}
+		onPick(paths)
+	})
 }
 
 // WinMod 是窗口模块：对话框栈、焦点请求、列表请求、禅模式、底栏放大（29 个方法，原来挂在 App 上）。零值不能用：从 App.Win() 拿。

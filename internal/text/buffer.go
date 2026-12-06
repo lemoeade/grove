@@ -23,19 +23,34 @@ func (b *Buffer) eb() *editor.Buffer {
 }
 
 // LineEnding 是多数行用的换行（\r\n、\r 或 \n）。
-func (b *Buffer) LineEnding() string { return b.b.LineEnding() }
+func (b *Buffer) LineEnding() string {
+	if eb := b.eb(); eb != nil {
+		return eb.LineEnding()
+	}
+	return "\n"
+}
 
 // SetLineEnding 把每一行的换行都换成 ending（不算一步撤销；之后到存盘前算改过）。
 func (b *Buffer) SetLineEnding(ending string) { b.b.SetLineEnding(ending) }
 
 // Snapshot 是现在这一版文字，之后缓冲区再改它也不变，哪个 goroutine 都能读。
-func (b *Buffer) Snapshot() Snapshot { return Snapshot{b.b.Snapshot()} }
+func (b *Buffer) Snapshot() Snapshot {
+	if eb := b.eb(); eb != nil {
+		return Snapshot{eb.Snapshot()}
+	}
+	return Snapshot{}
+}
 
 // String 是全文。
 func (b *Buffer) String() string { return b.eb().String() }
 
 // WriteTo 把全文写到 w，每行用它自己的换行。
-func (b *Buffer) WriteTo(w io.Writer) (int64, error) { return b.b.WriteTo(w) }
+func (b *Buffer) WriteTo(w io.Writer) (int64, error) {
+	if eb := b.eb(); eb != nil {
+		return eb.WriteTo(w)
+	}
+	return 0, nil
+}
 
 // Len 是全文的字节数。
 func (b *Buffer) Len() int { return b.eb().Len() }
@@ -59,16 +74,26 @@ func (b *Buffer) Offset(p Pos) int { return b.eb().Offset(editor.Pos(p)) }
 func (b *Buffer) Version() uint64 { return b.eb().Version() }
 
 // Language 是缓冲区的语言，纯文本是 nil。
-func (b *Buffer) Language() *Language { return b.b.Language() }
+func (b *Buffer) Language() *Language {
+	if eb := b.eb(); eb != nil {
+		return eb.Language()
+	}
+	return nil
+}
 
 // LanguageName 是缓冲区语言的名字（"Go"、"Markdown"……），纯文本是 ""。
-func (b *Buffer) LanguageName() string { return LanguageName(b.b.Language()) }
+func (b *Buffer) LanguageName() string { return LanguageName(b.Language()) }
 
 // SetLanguage 设语言（高亮、注释、括号、缩进跟着它）；nil 是纯文本。
 func (b *Buffer) SetLanguage(l *Language) { b.b.SetLanguage(l) }
 
 // Modified 是文字（或换行）和存过的那份不一样。
-func (b *Buffer) Modified() bool { return b.b.Modified() }
+func (b *Buffer) Modified() bool {
+	if eb := b.eb(); eb != nil {
+		return eb.Modified()
+	}
+	return false
+}
 
 // MarkSaved 把现在的文字记成存过的。
 func (b *Buffer) MarkSaved() { b.b.MarkSaved() }
@@ -86,8 +111,19 @@ func (b *Buffer) Edit(edits ...Edit) { b.b.Edit(mygoEdits(edits)...) }
 func (b *Buffer) Transact(fn func()) { b.b.Transact(fn) }
 
 // CanUndo、CanRedo 是还有没有可撤销、可重做的一步。
-func (b *Buffer) CanUndo() bool { return b.b.CanUndo() }
-func (b *Buffer) CanRedo() bool { return b.b.CanRedo() }
+func (b *Buffer) CanUndo() bool {
+	if eb := b.eb(); eb != nil {
+		return eb.CanUndo()
+	}
+	return false
+}
+
+func (b *Buffer) CanRedo() bool {
+	if eb := b.eb(); eb != nil {
+		return eb.CanRedo()
+	}
+	return false
+}
 
 // Undo 撤销一步，没有可撤的返回 false。
 func (b *Buffer) Undo() bool { return b.b.Undo() }

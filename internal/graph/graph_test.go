@@ -335,3 +335,187 @@ func TestReserve(t *testing.T) {
 		t.Errorf("喂到一半 Reserve 还是留了泳道 0（%q）", l.reserved)
 	}
 }
+
+// refLanes 是未经加速的参考实现，用来逐行逐边校验优化后的 Lanes 输出完全一致。
+type refLanes struct {
+	active   []string
+	prev     []Edge
+	reserved string
+}
+
+func (l *refLanes) Reserve(hash string) {
+	if hash == "" || len(l.active) > 0 {
+		return
+	}
+	l.active, l.reserved = []string{hash}, hash
+}
+
+func (l *refLanes) held(i int) bool { return i == 0 && l.reserved != "" }
+
+func (l *refLanes) find(hash string) int {
+	for i, h := range l.active {
+		if h == hash && !l.held(i) {
+			return i
+		}
+	}
+	return -1
+}
+
+func (l *refLanes) free() int {
+	if i := slices.Index(l.active, ""); i >= 0 {
+		return i
+	}
+	l.active = append(l.active, "")
+	return len(l.active) - 1
+}
+
+func (l *refLanes) Next(hash string, parents []string) Row {
+	lane := -1
+	for i, h := range l.active {
+		if h != hash {
+			continue
+		}
+		if lane < 0 {
+			lane = i
+			continue
+		}
+		for k := range l.prev {
+			if l.prev[k].To == i {
+				l.prev[k].To = lane
+			}
+		}
+		l.active[i] = ""
+	}
+	if lane < 0 {
+		lane = l.free()
+	}
+	l.active[lane] = ""
+	if hash == l.reserved {
+		l.reserved = ""
+	}
+	var edges []Edge
+	var opened map[int]bool
+	if len(parents) > 0 {
+		if k := l.find(parents[0]); k >= 0 && k < lane {
+			edges = append(edges, Edge{lane, k})
+		} else {
+			l.active[lane] = parents[0]
+		}
+		for _, p := range parents[1:] {
+			k := l.find(p)
+			if k < 0 {
+				k = l.free()
+				l.active[k] = p
+				if opened == nil {
+					opened = make(map[int]bool, len(parents)-1)
+				}
+				opened[k] = true
+			}
+			edges = append(edges, Edge{lane, k})
+		}
+	}
+	for j, h := range l.active {
+		if h != "" && !opened[j] && !l.held(j) {
+			edges = append(edges, Edge{j, j})
+		}
+	}
+	slices.SortFunc(edges, func(a, b Edge) int {
+		if a.From != b.From {
+			return a.From - b.From
+		}
+		return a.To - b.To
+	})
+	edges = slices.Compact(edges)
+	for len(l.active) > 0 && l.active[len(l.active)-1] == "" {
+		l.active = l.active[:len(l.active)-1]
+	}
+	l.prev = edges
+	return Row{Lane: lane, Edges: edges}
+}
+
+// TestEquivalenceReference 对比优化版 Lanes 与参考实现：覆盖线性、分支、octopus（>10 父）、重复父提交、
+// 预留主线、分页、以及 100 张最高 120 条泳道的随机图，要求每一行 Lane 与 Edges 逐位一致。
+func TestEquivalenceReference(t *testing.T) {
+	check := func(t *testing.T, name string, reserve string, cs []commit, pageCut int) {
+		t.Helper()
+		var ref refLanes
+		var opt Lanes
+		if reserve != "" {
+			ref.Reserve(reserve)
+			opt.Reserve(reserve)
+		}
+		want := make([]Row, 0, len(cs))
+		for _, cm := range cs {
+			want = append(want, ref.Next(cm.hash, cm.parents))
+		}
+		var got []Row
+		if pageCut > 0 && pageCut < len(cs) {
+			p1 := feed(&opt, cs[:pageCut])
+			p2 := feed(&opt, cs[pageCut:])
+			got = append(slices.Clip(p1), p2...)
+		} else {
+			got = feed(&opt, cs)
+		}
+		if !reflect.DeepEqual(got, want) {
+			for k := range want {
+				if !reflect.DeepEqual(got[k], want[k]) {
+					t.Fatalf("%s 第 %d 行 (%s) 不一致：\n got=%+v\nwant=%+v", name, k, cs[k].hash, got[k], want[k])
+				}
+			}
+		}
+		connected(t, cs, got)
+	}
+
+	// 定向边界用例：重复父、超大 octopus（>10 父，超过栈缓冲）、预留且多次汇入
+	check(t, "linear", "", benchDAG(1, 200, 1), 73)
+	check(t, "dup-parents", "", []commit{
+		c("M1", "A", "A", "B", "B", "C", "A"),
+		c("M2", "B", "B", "D", "D"),
+		c("A", "E", "E"),
+		c("B", "E"),
+		c("C", "E"),
+		c("D", "E"),
+		c("E"),
+	}, 0)
+	var bigParents []string
+	var bigOct []commit
+	for i := range 15 {
+		bigParents = append(bigParents, fmt.Sprintf("P%02d", i))
+	}
+	bigOct = append(bigOct, commit{hash: "OCT", parents: bigParents})
+	for i := range 15 {
+		bigOct = append(bigOct, c(fmt.Sprintf("P%02d", i), "BASE"))
+	}
+	bigOct = append(bigOct, c("BASE"))
+	check(t, "big-octopus", "", bigOct, 0)
+	check(t, "big-octopus-reserved", "BASE", bigOct, 5)
+
+	// 100 张随机图（涵盖 1..120 泳道，跨 8 / 63 / 64 / 65 / 120 阈值，混入重复父提交、预留、分页）
+	laneCounts := []int{2, 5, 8, 9, 15, 32, 63, 64, 65, 80, 100, 120}
+	for seed := int64(1); seed <= 100; seed++ {
+		lanes := laneCounts[int(seed)%len(laneCounts)]
+		n := 250
+		cs := benchDAG(seed*17+3, n, lanes)
+		// 偶发注入重复父提交以覆盖去重分支
+		rng := rand.New(rand.NewSource(seed * 31))
+		for i := range cs {
+			if len(cs[i].parents) > 0 && rng.Intn(15) == 0 {
+				cs[i].parents = append(cs[i].parents, cs[i].parents[rng.Intn(len(cs[i].parents))])
+			}
+		}
+		var reserve string
+		switch seed % 4 {
+		case 1:
+			reserve = cs[min(n-1, lanes+10)].hash // 中途兑现（且经过多层汇入）
+		case 2:
+			reserve = "never-arrives" // 始终未兑现
+		case 3:
+			reserve = cs[0].hash // 首个即兑现
+		}
+		cut := 0
+		if seed%3 == 0 {
+			cut = n / 2
+		}
+		check(t, fmt.Sprintf("seed=%d/lanes=%d", seed, lanes), reserve, cs, cut)
+	}
+}

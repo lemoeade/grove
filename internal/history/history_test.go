@@ -1,12 +1,18 @@
 package history
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -387,5 +393,568 @@ func TestMoverOrder(t *testing.T) {
 	}
 	if x := s.Load(filepath.Join(b, "y.go")); len(x.Entries) != 3 || x.Path != filepath.Join(b, "y.go") {
 		t.Errorf("b/y.go：%+v", x)
+	}
+}
+
+// TestHistoryHardening 覆盖关键数据安全与性能修复：
+// 同路径 Rename 不删自己目录、48 位键碰撞保护、时钟回拨不覆写旧保存、Prune 不因瞬时 EACCES 删历史且无过期不重写 index、
+// Prune.drop 按目录分组重写、BeforeWrite 跳过符号链接、并发 Content / Prune 无竞争。
+func TestHistoryHardening(t *testing.T) {
+	// 1. Rename(a, a)（od == nd）：不能把自己目录删光，原地追加 rename 记录并保留所有快照
+	t.Run("RenameSameDir", func(t *testing.T) {
+		s, c := newStore(t)
+		p := filepath.Join(t.TempDir(), "same.go")
+		s.Record(p, []byte("v1"), WhySave)
+		c.tick(time.Minute)
+		s.Record(p, []byte("v2"), WhySave)
+		c.tick(time.Minute)
+		if err := s.Rename(p, p); err != nil {
+			t.Fatal(err)
+		}
+		x := s.Load(p)
+		if whys(x) != "save,save,rename" || x.Path != p {
+			t.Fatalf("同路径改名后：%q %q", whys(x), x.Path)
+		}
+		if b, err := s.Content(p, x.Entries[0]); err != nil || string(b) != "v1" {
+			t.Errorf("v1 丢了：%q %v", b, err)
+		}
+		if b, err := s.Content(p, x.Entries[2]); err != nil || string(b) != "v2" {
+			t.Errorf("rename 条内容丢了：%q %v", b, err)
+		}
+	})
+
+	// 2. 48 位哈希碰撞保护：目录里 index.json 的 Path 是别的文件时，不能读、覆盖、清空或合并进去
+	t.Run("KeyCollisionGuard", func(t *testing.T) {
+		s, _ := newStore(t)
+		victim := filepath.Join(t.TempDir(), "victim.go")
+		other := filepath.Join(t.TempDir(), "other.go")
+		dir := filepath.Join(s.Dir, Key(victim))
+		os.MkdirAll(dir, 0o700)
+		idx := Index{Path: "/some/completely/different/file.go", Entries: []Entry{{T: 1000, Size: 2, SHA: Sum([]byte("ok")), Why: WhySave}}}
+		b, _ := json.Marshal(idx)
+		os.WriteFile(filepath.Join(dir, indexName), b, 0o600)
+		os.WriteFile(filepath.Join(dir, "1000"), []byte("ok"), 0o600)
+
+		if x := s.Load(victim); len(x.Entries) != 0 || x.Path != victim {
+			t.Errorf("碰撞时 Load 泄露了别的文件条目：%+v", x)
+		}
+		if _, err := s.Record(victim, []byte("new"), WhySave); !errors.Is(err, ErrKeyCollision) {
+			t.Errorf("碰撞时 Record 应返回 ErrKeyCollision：%v", err)
+		}
+		if _, err := s.Content(victim, idx.Entries[0]); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("碰撞时 Content 应拒绝：%v", err)
+		}
+		if err := s.Clear(victim); !errors.Is(err, ErrKeyCollision) {
+			t.Errorf("碰撞时 Clear 应拒绝：%v", err)
+		}
+		if err := s.Delete(victim, 1000); !errors.Is(err, ErrKeyCollision) {
+			t.Errorf("碰撞时 Delete 应拒绝：%v", err)
+		}
+		// 确认原目录完好无损
+		if _, err := os.Stat(filepath.Join(dir, "1000")); err != nil {
+			t.Errorf("碰撞操作破坏了原文件快照：%v", err)
+		}
+		// Rename 到碰撞目标也应拒绝
+		s.Record(other, []byte("o1"), WhySave)
+		if err := s.Rename(other, victim); !errors.Is(err, ErrKeyCollision) {
+			t.Errorf("Rename 到碰撞目标应返回 ErrKeyCollision：%v", err)
+		}
+	})
+
+	// 3. 时钟回拨：不能把前一条保存当成 MergeWindow 内而覆写
+	t.Run("BackwardClockJump", func(t *testing.T) {
+		s, c := newStore(t)
+		p := filepath.Join(t.TempDir(), "clock.go")
+		s.Record(p, []byte("v1"), WhySave)
+		c.tick(-5 * time.Second) // 时钟回拨 5 秒
+		s.Record(p, []byte("v2"), WhySave)
+		x := s.Load(p)
+		if len(x.Entries) != 2 || x.Entries[1].T <= x.Entries[0].T {
+			t.Fatalf("时钟回拨覆写了旧保存或时间戳未递增：%+v", x.Entries)
+		}
+		if b, _ := s.Content(p, x.Entries[0]); string(b) != "v1" {
+			t.Errorf("旧保存内容被破坏：%q", b)
+		}
+	})
+
+	// 4. Prune：不因瞬时 EACCES 删目录；损坏 JSON 会清；未过期目录不重写 index.json；超总量时同一目录批量删一次写回
+	t.Run("PruneSafetyAndPerf", func(t *testing.T) {
+		s, c := newStore(t)
+		dir := t.TempDir()
+		p1 := filepath.Join(dir, "keep.go")
+		s.Record(p1, []byte("keep-body"), WhySave)
+		idxPath := filepath.Join(s.Dir, Key(p1), indexName)
+		oldTime := time.Now().Add(-time.Hour).Truncate(time.Second)
+		os.Chtimes(idxPath, oldTime, oldTime)
+
+		// 损坏 JSON 的目录应被清理
+		badDir := filepath.Join(s.Dir, "deadbeef0000")
+		os.MkdirAll(badDir, 0o700)
+		os.WriteFile(filepath.Join(badDir, indexName), []byte("{corrupt"), 0o600)
+
+		// EACCES 目录绝不能被删（非 root 运行时生效）
+		p2 := filepath.Join(dir, "eacces.go")
+		s.Record(p2, []byte("secret"), WhySave)
+		idx2 := filepath.Join(s.Dir, Key(p2), indexName)
+		if os.Geteuid() != 0 {
+			if err := os.Chmod(idx2, 0o000); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(idx2, 0o600) })
+		}
+
+		if _, err := s.Prune(30); err != nil {
+			t.Fatal(err)
+		}
+		// 没过期的 p1 不该被重写 index.json
+		if fi, err := os.Stat(idxPath); err != nil || !fi.ModTime().Equal(oldTime) {
+			t.Errorf("未过期目录被无故重写了 index.json：got=%v want=%v err=%v", fi.ModTime(), oldTime, err)
+		}
+		// 损坏 JSON 目录已清
+		if _, err := os.Stat(badDir); !os.IsNotExist(err) {
+			t.Error("损坏 JSON 目录未清理")
+		}
+		// EACCES 目录完好保留
+		if os.Geteuid() != 0 {
+			_ = os.Chmod(idx2, 0o600)
+			if x := s.Load(p2); len(x.Entries) != 1 {
+				t.Errorf("瞬时 EACCES 导致历史被删：%+v", x)
+			}
+		}
+
+		// 同一文件多条超总量：drop 按目录分组删掉最早的几条
+		s.ClearAll()
+		s.Limit = 5 << 10
+		multi := filepath.Join(dir, "multi.bin")
+		for i := range 5 {
+			c.tick(time.Minute)
+			s.Record(multi, []byte(strings.Repeat(string(rune('a'+i)), 2<<10)), WhySave)
+		}
+		if n, err := s.Prune(365); err != nil || n != 3 {
+			t.Fatalf("同目录批量 drop：删了 %d 条 (%v)，应删 3 条", n, err)
+		}
+		if x := s.Load(multi); len(x.Entries) != 2 {
+			t.Errorf("同目录批量 drop 后剩 %d 条，应剩 2 条", len(x.Entries))
+		}
+	})
+
+	// 5. BeforeWrite 跳过符号链接
+	t.Run("BeforeWriteSkipsSymlink", func(t *testing.T) {
+		s, _ := newStore(t)
+		dir := t.TempDir()
+		real := filepath.Join(dir, "real.txt")
+		link := filepath.Join(dir, "link.txt")
+		os.WriteFile(real, []byte("hello"), 0o644)
+		if err := os.Symlink(real, link); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := s.BeforeWrite(link); err != nil || ok {
+			t.Errorf("BeforeWrite 不该记录符号链接：ok=%v err=%v", ok, err)
+		}
+	})
+
+	// 6. 并发 Content / Record / Prune 无数据竞争
+	t.Run("ConcurrentContentAndPrune", func(t *testing.T) {
+		s, _ := newStore(t)
+		s.Now = time.Now
+		s.Limit = 2 << 10
+		p := filepath.Join(t.TempDir(), "race.txt")
+		s.Record(p, []byte("init"), WhySave)
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			for i := range 30 {
+				_, _ = s.Record(p, []byte(strings.Repeat("x", 100+i)), WhySave)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 30 {
+				x := s.Load(p)
+				for _, e := range x.Entries {
+					_, _ = s.Content(p, e)
+				}
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			for range 15 {
+				_, _ = s.Prune(30)
+			}
+		}()
+		wg.Wait()
+	})
+}
+
+// TestIndexCodecEquivalence 验证无反射 marshalIndex / unmarshalIndex 与 encoding/json 完全等价：
+// 包括 Unicode、引号、反斜杠、控制字符、HTML 字符、非法 UTF-8、极值整数、超 MaxEntries 条目、非标准 JSON 及损坏 JSON。
+func TestIndexCodecEquivalence(t *testing.T) {
+	// 构造含所有控制字符（0x00..0x1f）及 DEL（0x7f）的路径
+	var ctrl strings.Builder
+	ctrl.WriteString("/tmp/")
+	for b := byte(0); b < 0x20; b++ {
+		ctrl.WriteByte(b)
+	}
+	ctrl.WriteString(`"quote"\backslash<tag>&amp;`)
+	ctrl.WriteByte(0x7f)
+	ctrl.WriteString("\u2028\u2029中文🚀.go")
+
+	many := make([]Entry, MaxEntries+15)
+	for i := range many {
+		many[i] = Entry{
+			T:    1762000000000 + int64(i)*1000,
+			Size: int64(i * 17),
+			SHA:  strconv.FormatInt(int64(i+1000000), 16),
+			Why:  WhySave,
+		}
+		if i%10 == 0 {
+			many[i].Why = WhyRename
+			many[i].From = `C:\Users\dev\old_` + strconv.Itoa(i) + ".go"
+		}
+	}
+
+	cases := []struct {
+		name string
+		idx  Index
+	}{
+		{"Zero", Index{}},
+		{"EmptyEntriesSlice", Index{Path: "/a/b.go", Entries: []Entry{}}},
+		{"Normal50", makeBenchIndex50()},
+		{"ControlAndUnicode", Index{
+			Path: ctrl.String(),
+			Entries: []Entry{
+				{T: 0, Size: 0, SHA: "", Why: ""},
+				{T: 1, Size: 42, SHA: "0123456789abcdef", Why: WhyDisk},
+				{T: 2, Size: 42, SHA: "0123456789abcdef", Why: WhyRestore},
+				{T: 3, Size: 42, SHA: "0123456789abcdef", Why: WhyRefactor},
+				{T: 4, Size: 42, SHA: "0123456789abcdef", Why: WhyRename, From: ctrl.String()},
+				{T: 5, Size: 42, SHA: `a"b\c`, Why: "custom"},
+			},
+		}},
+		{"WindowsPath", Index{
+			Path: `C:\Users\Alice\Code\proj\main.go`,
+			Entries: []Entry{
+				{T: 1762000000123, Size: 1024, SHA: "deadbeef00112233", Why: WhySave},
+				{T: 1762000000456, Size: 1024, SHA: "deadbeef00112233", Why: WhyRename, From: `C:\Users\Alice\Code\proj\old.go`},
+			},
+		}},
+		{"InvalidUTF8", Index{
+			Path: "/tmp/bad\xff\xfeutf8.go",
+			Entries: []Entry{
+				{T: 100, Size: 5, SHA: "abc", Why: WhySave, From: "/old/\x80\x81"},
+			},
+		}},
+		{"ExtremeInts", Index{
+			Path: "/extreme.go",
+			Entries: []Entry{
+				{T: math.MinInt64, Size: -1, SHA: "a", Why: WhySave},
+				{T: 0, Size: 0, SHA: "b", Why: WhyDisk},
+				{T: math.MaxInt64, Size: math.MaxInt64, SHA: "c", Why: WhyRestore},
+			},
+		}},
+		{"OverMaxEntries", Index{Path: "/many.go", Entries: many}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			wantBytes, err := json.Marshal(tc.idx)
+			if err != nil {
+				t.Fatalf("json.Marshal: %v", err)
+			}
+			gotBytes := marshalIndex(tc.idx)
+			if !bytes.Equal(gotBytes, wantBytes) {
+				t.Fatalf("marshalIndex 与 json.Marshal 不一致:\ngot:  %s\nwant: %s", gotBytes, wantBytes)
+			}
+			var wantIdx Index
+			if err := json.Unmarshal(wantBytes, &wantIdx); err != nil {
+				t.Fatalf("json.Unmarshal: %v", err)
+			}
+			gotIdx, err := unmarshalIndex(gotBytes)
+			if err != nil {
+				t.Fatalf("unmarshalIndex: %v", err)
+			}
+			if !reflect.DeepEqual(gotIdx, wantIdx) {
+				t.Fatalf("unmarshalIndex 与 json.Unmarshal 不一致:\ngot:  %+v\nwant: %+v", gotIdx, wantIdx)
+			}
+		})
+	}
+
+	// 非标准但合法的 JSON：必须透明回退并得到与 encoding/json 完全一致的结果
+	nonCanonical := []string{
+		`{ "path" : "/pretty/a.go" , "entries" : [ { "t" : 10 , "size" : 2 , "sha" : "aa" , "why" : "save" } ] }` + "\n",
+		`{"entries":[{"why":"disk","sha":"bb","size":3,"t":20,"extra":123}],"path":"/reordered.go","future":true}`,
+		`{"path":"\u4e2d\u6587.go","entries":[{"t":30,"size":4,"sha":"cc","why":"rename","from":"\u65e7.go"}]}`,
+		`{"path":"/neg.go","entries":[{"t":-5,"size":0,"sha":"dd","why":"save"}]}`,
+	}
+	for i, raw := range nonCanonical {
+		var want Index
+		if err := json.Unmarshal([]byte(raw), &want); err != nil {
+			t.Fatalf("case %d json.Unmarshal: %v", i, err)
+		}
+		got, err := unmarshalIndex([]byte(raw))
+		if err != nil {
+			t.Fatalf("case %d unmarshalIndex: %v", i, err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("case %d mismatch:\ngot:  %+v\nwant: %+v", i, got, want)
+		}
+	}
+
+	// 损坏 / 截断 / 类型错误的 JSON：必须报错且 isCorruptOrMissing 为真
+	corrupt := []string{
+		``,
+		`{`,
+		`{"path":"/a.go"`,
+		`{"path":"/a.go","entries":[`,
+		`{"path":"/a.go","entries":[{"t":01,"size":1,"sha":"a","why":"save"}]}`,
+		`{"path":"/a.go","entries":[{"t":"bad","size":1,"sha":"a","why":"save"}]}`,
+		`{"path":"/a.go","entries":[{"t":1e3,"size":1,"sha":"a","why":"save"}]}`,
+		`{"path":"/a.go","entries":[]}trailing`,
+		"{\"path\":\"/a\x00b\",\"entries\":[]}",
+		`{"path":"/a.go","entries":[{"t":1,"size":1,"sha":"a","why":"save",}]}`,
+	}
+	for i, raw := range corrupt {
+		_, err := unmarshalIndex([]byte(raw))
+		if err == nil {
+			t.Errorf("corrupt %d (%q) 应报错", i, raw)
+			continue
+		}
+		if !isCorruptOrMissing(err) {
+			t.Errorf("corrupt %d (%q) 错误 %T(%v) 不满足 isCorruptOrMissing", i, raw, err, err)
+		}
+	}
+}
+
+func TestReadIndexPathAndParsePosInt64(t *testing.T) {
+	pathCases := []struct {
+		raw  string
+		want string
+		ok   bool
+	}{
+		{`{"path":"/a/b.go","entries":[]}`, "/a/b.go", true},
+		{`{"path":"/Users/中文/a \"b\".go","entries":null}`, `/Users/中文/a "b".go`, true},
+		{`{"path":"C:\\Users\\dev\\a.go","entries":[]}`, `C:\Users\dev\a.go`, true},
+		{`{"entries":[],"path":"/reordered.go"}`, "/reordered.go", true},
+		{"  {\n  \"path\": \"/pretty.go\",\n  \"entries\": []\n}\n", "/pretty.go", true},
+		{`{"path":"\u4e2d\u6587.go","entries":[]}`, "中文.go", true},
+		{`{"path":"","entries":[]}`, "", false},
+		{`{"entries":[]}`, "", false},
+		{`{"path":"/truncated`, "", false},
+		{`{corrupt`, "", false},
+	}
+	for _, tc := range pathCases {
+		got, ok := readIndexPath([]byte(tc.raw))
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("readIndexPath(%q) = (%q, %v), want (%q, %v)", tc.raw, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	intCases := []struct {
+		s    string
+		want int64
+		ok   bool
+	}{
+		{"0", 0, true},
+		{"1", 1, true},
+		{"1762000000000", 1762000000000, true},
+		{strconv.FormatInt(math.MaxInt64, 10), math.MaxInt64, true},
+		{"", 0, false},
+		{"00", 0, false},
+		{"0123", 0, false},
+		{"+1", 0, false},
+		{"-1", 0, false},
+		{"123a", 0, false},
+		{"index.json", 0, false},
+		{"9223372036854775808", 0, false},
+		{"99999999999999999999", 0, false},
+	}
+	for _, tc := range intCases {
+		got, ok := parsePosInt64(tc.s)
+		if ok != tc.ok || got != tc.want {
+			t.Errorf("parsePosInt64(%q) = (%d, %v), want (%d, %v)", tc.s, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestRecordEntriesAndPermissions(t *testing.T) {
+	s, c := newStore(t)
+	abs := filepath.Join(t.TempDir(), "entry.go")
+
+	// 1. 首次写入返回完整条目列表且 ok=true
+	es, ok, err := s.RecordEntries(abs, []byte("v1"), WhySave)
+	if err != nil || !ok || len(es) != 1 || es[0].Why != WhySave {
+		t.Fatalf("首次 RecordEntries: es=%+v ok=%v err=%v", es, ok, err)
+	}
+	if !reflect.DeepEqual(es, s.Load(abs).Entries) {
+		t.Errorf("首次返回条目与 Load 不一致")
+	}
+
+	// 验证 writeAtomic 去掉冗余 Chmod 后在 Unix 上仍是 0600 权限
+	if runtime.GOOS != "windows" {
+		dir := filepath.Join(s.Dir, Key(abs))
+		for _, name := range []string{indexName, strconv.FormatInt(es[0].T, 10)} {
+			fi, err := os.Stat(filepath.Join(dir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if perm := fi.Mode().Perm(); perm != 0o600 {
+				t.Errorf("%s 权限 = %#o, want 0600", name, perm)
+			}
+		}
+	}
+
+	// 2. 内容相同：ok=false，但仍返回当前条目列表（无需调用方再 Load）
+	c.tick(2 * time.Second)
+	es2, ok, err := s.RecordEntries(abs, []byte("v1"), WhySave)
+	if err != nil || ok || !reflect.DeepEqual(es2, es) {
+		t.Fatalf("重复内容 RecordEntries: es=%+v ok=%v err=%v", es2, ok, err)
+	}
+
+	// 3. MergeWindow 内替换：返回合并后的条目列表（距第 1 条共 4 秒 < 10 秒）
+	c.tick(2 * time.Second)
+	es3, ok, err := s.RecordEntries(abs, []byte("v2"), WhySave)
+	if err != nil || !ok || len(es3) != 1 || es3[0].SHA != Sum([]byte("v2")) {
+		t.Fatalf("合并保存 RecordEntries: es=%+v ok=%v err=%v", es3, ok, err)
+	}
+	if !reflect.DeepEqual(es3, s.Load(abs).Entries) {
+		t.Errorf("合并后返回条目与 Load 不一致")
+	}
+
+	// 4. 隔久了追加：返回 2 条
+	c.tick(time.Minute)
+	es4, ok, err := s.RecordEntries(abs, []byte("v3"), WhySave)
+	if err != nil || !ok || len(es4) != 2 {
+		t.Fatalf("追加保存 RecordEntries: es=%+v ok=%v err=%v", es4, ok, err)
+	}
+
+	// 5. 超过 MaxSnapshot：返回 (nil, false, nil)
+	esBig, ok, err := s.RecordEntries(abs, make([]byte, MaxSnapshot+1), WhySave)
+	if err != nil || ok || esBig != nil {
+		t.Fatalf("超大文件 RecordEntries: es=%+v ok=%v err=%v", esBig, ok, err)
+	}
+
+	// 6. 碰撞目录：返回 (nil, false, ErrKeyCollision)
+	victim := filepath.Join(t.TempDir(), "col.go")
+	vdir := filepath.Join(s.Dir, Key(victim))
+	os.MkdirAll(vdir, 0o700)
+	os.WriteFile(filepath.Join(vdir, indexName), marshalIndex(Index{
+		Path:    "/someone/else.go",
+		Entries: []Entry{{T: 1, Size: 1, SHA: "aa", Why: WhySave}},
+	}), 0o600)
+	esCol, ok, err := s.RecordEntries(victim, []byte("x"), WhySave)
+	if !errors.Is(err, ErrKeyCollision) || ok || esCol != nil {
+		t.Fatalf("碰撞 RecordEntries: es=%+v ok=%v err=%v", esCol, ok, err)
+	}
+}
+
+func TestDeletedAndMoveEdgeCases(t *testing.T) {
+	s, c := newStore(t)
+	root := t.TempDir()
+
+	// 1. 超过 512 字节的长路径（触发 readDirPath 续读分支）
+	longSub := filepath.Join(root, strings.Repeat("d/", 260))
+	longMissing := filepath.Join(longSub, "missing_long.go")
+	s.Record(longMissing, []byte("long"), WhySave)
+
+	// 2. 非标准格式（键重排 + 缩进）的已删文件 index.json
+	c.tick(time.Second)
+	prettyMissing := filepath.Join(root, "pretty_missing.go")
+	prettyDir := filepath.Join(s.Dir, Key(prettyMissing))
+	os.MkdirAll(prettyDir, 0o700)
+	prettyRaw := "{\n  \"entries\": [{\"t\": " + strconv.FormatInt(c.now().UnixMilli(), 10) + ", \"size\": 2, \"sha\": \"11\", \"why\": \"save\"}],\n  \"path\": " + strconv.Quote(prettyMissing) + "\n}\n"
+	os.WriteFile(filepath.Join(prettyDir, indexName), []byte(prettyRaw), 0o600)
+
+	// 3. 空条目与损坏 JSON（虽指向不存在路径，绝不能进 Deleted）
+	emptyDir := filepath.Join(s.Dir, "000000000001")
+	os.MkdirAll(emptyDir, 0o700)
+	os.WriteFile(filepath.Join(emptyDir, indexName), []byte(`{"path":"`+filepath.Join(root, "empty.go")+`","entries":[]}`), 0o600)
+	corruptDir := filepath.Join(s.Dir, "000000000002")
+	os.MkdirAll(corruptDir, 0o700)
+	os.WriteFile(filepath.Join(corruptDir, indexName), []byte(`{"path":"`+filepath.Join(root, "bad.go")+`","entries":[broken`), 0o600)
+
+	// 4. 磁盘上存在的普通文件，以及悬空符号链接（Lstat 成功，不算已删）
+	exist := filepath.Join(root, "exist.go")
+	os.WriteFile(exist, []byte("ok"), 0o644)
+	s.Record(exist, []byte("ok"), WhySave)
+	brokenLink := filepath.Join(root, "broken.link")
+	if err := os.Symlink(filepath.Join(root, "no_target"), brokenLink); err == nil {
+		c.tick(time.Second)
+		s.Record(brokenLink, []byte("lnk"), WhySave)
+	}
+
+	got := s.Deleted()
+	if len(got) != 2 || got[0].Path != prettyMissing || got[1].Path != longMissing {
+		t.Fatalf("Deleted 结果不对: got=%+v", got)
+	}
+
+	// 5. Move(dir=true) 跳过空条目/损坏 JSON，正确挪动非标准格式 index.json 下的文件
+	dirOld := filepath.Join(root, "moved_old")
+	dirNew := filepath.Join(root, "moved_new")
+	fPretty := filepath.Join(dirOld, "a.go")
+	fpDir := filepath.Join(s.Dir, Key(fPretty))
+	os.MkdirAll(fpDir, 0o700)
+	t0 := c.now().UnixMilli()
+	os.WriteFile(filepath.Join(fpDir, strconv.FormatInt(t0, 10)), []byte("body"), 0o600)
+	os.WriteFile(filepath.Join(fpDir, indexName), []byte("{\n  \"entries\": [{\"t\": "+strconv.FormatInt(t0, 10)+", \"size\": 4, \"sha\": \""+Sum([]byte("body"))+"\", \"why\": \"save\"}],\n  \"path\": "+strconv.Quote(fPretty)+"\n}"), 0o600)
+	// 同前缀但空条目的不计入挪动
+	emptyInDir := filepath.Join(s.Dir, "000000000003")
+	os.MkdirAll(emptyInDir, 0o700)
+	os.WriteFile(filepath.Join(emptyInDir, indexName), []byte(`{"path":`+strconv.Quote(filepath.Join(dirOld, "empty.go"))+`,"entries":[]}`), 0o600)
+
+	if n, err := s.Move(dirOld, dirNew, true); n != 1 || err != nil {
+		t.Fatalf("Move(dir=true): n=%d err=%v", n, err)
+	}
+	if x := s.Load(filepath.Join(dirNew, "a.go")); whys(x) != "save,rename" {
+		t.Errorf("Move(dir=true) 后新路径条目: %q", whys(x))
+	}
+
+	// 6. Rename 合并同毫秒时间戳冲突（批量验证 O(E) 去重）
+	r1, r2 := filepath.Join(root, "r1.go"), filepath.Join(root, "r2.go")
+	s2, c2 := newStore(t)
+	base := c2.now()
+	for i := range 10 {
+		c2.t = base.Add(time.Duration(i) * time.Minute)
+		s2.Record(r1, []byte("r1-"+strconv.Itoa(i)), WhySave)
+		s2.Record(r2, []byte("r2-"+strconv.Itoa(i)), WhySave)
+	}
+	c2.t = base.Add(20 * time.Minute)
+	if n, err := s2.Move(r1, r2, false); n != 1 || err != nil {
+		t.Fatalf("Move(dir=false) 合并冲突: n=%d err=%v", n, err)
+	}
+	merged := s2.Load(r2)
+	if len(merged.Entries) != 21 {
+		t.Fatalf("合并后应有 21 条，实际 %d", len(merged.Entries))
+	}
+	for i := 1; i < len(merged.Entries); i++ {
+		if merged.Entries[i].T <= merged.Entries[i-1].T {
+			t.Fatalf("合并后时间戳未严格递增: %+v", merged.Entries)
+		}
+	}
+	for i, e := range merged.Entries {
+		if _, err := s2.Content(r2, e); err != nil {
+			t.Errorf("合并后第 %d 条内容丢失: %v", i, err)
+		}
+	}
+
+	// 7. Prune 清理非规范数字文件名（如 "0123"）而保留合法快照
+	s3, _ := newStore(t)
+	p := filepath.Join(root, "orphan.go")
+	s3.Record(p, []byte("ok"), WhySave)
+	e0 := s3.Load(p).Entries[0]
+	pdir := filepath.Join(s3.Dir, Key(p))
+	os.WriteFile(filepath.Join(pdir, "0"+strconv.FormatInt(e0.T, 10)), []byte("leading-zero"), 0o600)
+	os.WriteFile(filepath.Join(pdir, "index.json.123.tmp"), []byte("tmp"), 0o600)
+	if _, err := s3.Prune(30); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(pdir, "0"+strconv.FormatInt(e0.T, 10))); !os.IsNotExist(err) {
+		t.Error("前导零孤儿文件未清理")
+	}
+	if _, err := os.Stat(filepath.Join(pdir, "index.json.123.tmp")); !os.IsNotExist(err) {
+		t.Error("临时文件未清理")
+	}
+	if b, err := s3.Content(p, e0); err != nil || string(b) != "ok" {
+		t.Errorf("合法快照被误删: %q %v", b, err)
 	}
 }

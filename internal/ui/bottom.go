@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"github.com/egoist/mygo/transfer"
 	"slices"
 	"strconv"
 
@@ -47,7 +46,7 @@ func bottomBar(a *app.App, c *wui.Context) {
 						termTab(a.W, a.Ws, a.Term(), c.Key(termTabKey{r.Root, tt.Num}), r, tt, onTerm && i == app.TermsOf(r).Sel)
 					}
 				})
-				newTermButton(a.W.Settings(), wsOf(a.W, a.Ws), a.Term(), a.Palette(), c, r)
+				newTermButton(a.W.Settings(), a.Term(), a.Palette(), c, r)
 			}
 			out := i18n.T("输出")
 			if n := len(a.W.Output); n > 0 {
@@ -93,11 +92,11 @@ func bottomBar(a *app.App, c *wui.Context) {
 				if pane.Term != nil {
 					acts = slices.Insert(acts, 0, paneAct{iconSearch, i18n.T("在终端里查找…"), "term.find", func() { a.Term().FocusPane(r, pane); a.Term().FindInTerm() }})
 				}
-				if tab.Root.Pane == nil {
+				if tab.Root.Leaf == nil {
 					acts = append(acts, paneAct{iconPaneClose, i18n.T("关闭有键盘的那一格分屏"), "term.closePane", func() { a.Term().ClosePane(r, tab, pane) }})
 				}
 				acts = append(acts, paneAct{iconRefresh, i18n.T("重新启动终端"), "", func() { a.Term().RestartPane(r, pane) }})
-				paneActs(wsOf(a.W, a.Ws), c, r, acts, narrow)
+				paneActs(c, acts, narrow)
 			}
 			if a.Win().BottomMaxed() {
 				iconButton(c, iconMinimize, app.Tip(i18n.T("还原底栏"), "view.maximizeBottom"), func() { a.Exec("view.maximizeBottom") })
@@ -119,11 +118,11 @@ func bottomBar(a *app.App, c *wui.Context) {
 			case tab == nil:
 				noTerminal(a.Term().NewTerminal, c, r)
 			default:
-				termNode(a.Ws, a, a.Term(), a.Tree(), a.Win(), c.Key(termTabKey{r.Root, tab.Num}), r, tab, tab.Root, "")
+				termNode(a.Ws, a, a.Term(), a.Tree(), a.Win(), c.Key(termTabKey{r.Root, tab.Num}), r, tab, tab.Root)
 			}
 		})
 	})
-	if onTerm && tab != nil && tab.Root.Pane == nil {
+	if onTerm && tab != nil && tab.Root.Leaf == nil {
 		panel.Background(wui.Transparent)
 	}
 }
@@ -140,7 +139,7 @@ type paneAct struct {
 }
 
 // paneActs 把终端那一格的操作摆成一排按钮；narrow 时收进一个"更多"按钮的菜单。
-func paneActs(ws *wsView, c *wui.Context, r *app.Repo, acts []paneAct, narrow bool) {
+func paneActs(c *wui.Context, acts []paneAct, narrow bool) {
 	if !narrow {
 		for _, x := range acts {
 			tip := x.label
@@ -152,7 +151,7 @@ func paneActs(ws *wsView, c *wui.Context, r *app.Repo, acts []paneAct, narrow bo
 		return
 	}
 	more := iconButton(c, iconMore, i18n.T("终端操作：查找、分屏、重新启动"), func() {})
-	menuButton(ws, c, more, menuOwner{"termActs", r.Root}, func(m menu) {
+	menuButton(more, func(m menu) {
 		for _, x := range acts {
 			it := m.Item(x.label)
 			if x.cmd != "" {
@@ -192,7 +191,7 @@ func termTab(win *app.Window, wsp *app.Workspace, actTerm app.TermMod, c *wui.Co
 		rv.termShown = tt.Num
 		b.ScrollIntoView()
 	}
-	ctxMenu(wsOf(win, wsp), c, b, menuOwner{"termTab", r.Root + "\x00" + strconv.Itoa(tt.Num)}, func(m menu) { termTabMenu(actTerm, m, r, tt) })
+	ctxMenu(b, func(m menu) { termTabMenu(actTerm, m, r, tt) })
 	// 拖标签换位置（只在这个仓库的终端标签之间）
 	ts := actTerm.TermTabs(r)
 	b.Drag(tt)
@@ -211,7 +210,7 @@ func termTab(win *app.Window, wsp *app.Workspace, actTerm app.TermMod, c *wui.Co
 		repoDot(wsp.Repos, c, r, false)
 		agentMark(c, actTerm.TabAgent(tt))
 		panelTabText(c, label, fg)
-		if n := len(tt.Panes()); n > 1 {
+		if n := tt.PaneCount(); n > 1 {
 			wui.Text(c, strconv.Itoa(n)).FontSize(10).TextColor(t.TextMuted).SingleLine().Padding(0, 4).Radius(999).
 				Background(quietFill(t)).Tooltip(i18n.Tf("分成 %d 格", n))
 		}
@@ -241,16 +240,8 @@ func termTab(win *app.Window, wsp *app.Workspace, actTerm app.TermMod, c *wui.Co
 	}
 }
 
-// renameTabActs 是 renameTab 要终端模块做的事（app.TermMod 满足它）。
-type renameTabActs interface {
-	CancelRenameTerm()
-	FocusTermTab(tab *app.TermTab)
-	RenameTerm(r *app.Repo, tab *app.TermTab, name string)
-	TermRenaming(tab *app.TermTab) *app.TermRename
-}
-
 // renameTab 是改名中的终端标签：回车或点到别处算数，Esc 不改。
-func renameTab(ws *wsView, act renameTabActs, c *wui.Context, r *app.Repo, tt *app.TermTab) {
+func renameTab(ws *wsView, act app.TermMod, c *wui.Context, r *app.Repo, tt *app.TermTab) {
 	t := c.Theme()
 	e := act.TermRenaming(tt)
 	life := ws.renameLife.of(e)
@@ -281,19 +272,8 @@ func renameTab(ws *wsView, act renameTabActs, c *wui.Context, r *app.Repo, tt *a
 	})
 }
 
-// termTabMenuActs 是 termTabMenu 要终端模块做的事（app.TermMod 满足它）。
-type termTabMenuActs interface {
-	CloseTermTab(r *app.Repo, tab *app.TermTab)
-	CopyPaneOutput(p *app.TermPane)
-	MoveTermTab(r *app.Repo, from int, to int)
-	MoveTermToEditor(r *app.Repo, tab *app.TermTab)
-	OpenPaneText(r *app.Repo, tab *app.TermTab, p *app.TermPane)
-	StartRenameTerm(r *app.Repo, tab *app.TermTab)
-	TermTabs(r *app.Repo) []*app.TermTab
-}
-
 // termTabMenu 是终端标签的右键菜单。
-func termTabMenu(act termTabMenuActs, m menu, r *app.Repo, tt *app.TermTab) {
+func termTabMenu(act app.TermMod, m menu, r *app.Repo, tt *app.TermTab) {
 	ts := act.TermTabs(r)
 	i := slices.Index(ts, tt)
 	if m.Item(i18n.T("重命名…")).Chosen() {
@@ -336,35 +316,10 @@ func noTerminal(newTerminal func(r *app.Repo, dir string), c *wui.Context, r *ap
 	})
 }
 
-// termNodeAppActs 是 termNode（连同它传下去的函数）用到的 App 方法。
-type termNodeAppActs interface {
-	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
-}
-
 // termNode 画终端标签里的一棵分屏树：叶子是一格终端，别的是左右（Row）/ 上下排开的两半，中间一条能拖的缝。
-func termNode(wsp *app.Workspace, actApp termNodeAppActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, c *wui.Context, r *app.Repo, tab *app.TermTab, n *app.TermNode, path string) {
-	if n.Pane != nil {
-		termPane(wsp, actApp, actTerm, actTree, actWin, c.Key(paneKey{n.Pane.ID, 0}), r, tab, n.Pane)
-		return
-	}
-	share := n.Share()
-	// Row 和 Column 各建一个元素，只建用到的那个：同一个 key 下建了又换掉的会留成一个空的兄弟。
-	key := "split-" + path
-	var box wui.Element
-	if n.Row {
-		box = wui.Row(c.Key(key))
-	} else {
-		box = wui.Column(c.Key(key))
-	}
-	box.Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch)
-	box.Children(func() {
-		wui.Column(c.Key("a")).Grow(n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
-			termNode(wsp, actApp, actTerm, actTree, actWin, c, r, tab, n.A, path+"a")
-		})
-		splitDivider(c, n.Row, share, box)
-		wui.Column(c.Key("b")).Grow(1 - n.Ratio).Basis(0).MinWidth(0).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
-			termNode(wsp, actApp, actTerm, actTree, actWin, c, r, tab, n.B, path+"b")
-		})
+func termNode(wsp *app.Workspace, actApp dropTermActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, c *wui.Context, r *app.Repo, tab *app.TermTab, n *app.TermNode) {
+	drawSplitNode(c, n, "split-", true, func(c *wui.Context, p *app.TermPane) {
+		termPane(wsp, actApp, actTerm, actTree, actWin, c.Key(paneKey{p.ID, 0}), r, tab, p)
 	})
 }
 
@@ -394,18 +349,13 @@ func splitDivider(c *wui.Context, row bool, ratio *float32, split wui.Element) {
 	}
 }
 
-// termPaneAppActs 是 termPane（连同它传下去的函数）用到的 App 方法。
-type termPaneAppActs interface {
-	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
-}
-
 // termPane 是一格终端：shell 第一次画出来时才启动。分屏时每格自己铺卡片的底，有键盘的一格顶上一条强调色。
 // shell 活着时接文件树拖来的行（app.PastePaths）和别的应用拖来的文字、文件（app.DropOnTerm，访达的文件和文件树的一样
 // 单引号写法），拖着停在上面整格一层淡强调色加一圈边；shell 退出了的格子是终端视图自己接访达的文件（mygo 反斜杠转义）。
-func termPane(wsp *app.Workspace, actApp termPaneAppActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
+func termPane(wsp *app.Workspace, actApp dropTermActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, c *wui.Context, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
 	t := c.Theme()
 	actTerm.EnsurePane(r, p)
-	multi := tab.Root.Pane == nil
+	multi := tab.Root.Leaf == nil
 	box := wui.Box(c).Fill().Grow(1).Basis(0).MinWidth(0).MinHeight(0)
 	if multi {
 		box.Background(t.Background)
@@ -507,43 +457,22 @@ func termFind(endTermFind func(p *app.TermPane), searchTerm func(p *app.TermPane
 	if *text != "" && p.Term.SearchStatus().Text != *text {
 		p.Term.Search(*text)
 	}
-	wui.Row(c.Key("find")).Absolute().Top(6).Right(10).Height(32).Padding(0, 4, 0, 10).Gap(4).AlignItems(wui.Center).Radius(8).
-		Background(t.Background).Border(1, t.Border).Shadow(shadowFloat()).Children(func() {
-		wui.Icon(c, iconSearch).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0)
-		in := wui.TextInputBase(c.Key("q"), text).Label(i18n.T("在终端里查找")).Placeholder(i18n.T("查找")).FontSize(bodyFont).Width(170).
-			OnTextKey(func(k wui.TextKey) bool {
-				switch {
-				case k.Key == wui.KeyEscape && k.Mods == 0:
-					endTermFind(p)
-				case k.Key == wui.KeyEnter && k.Mods == wui.Shift:
-					p.Term.SearchPrevious()
-				default:
-					return false
-				}
-				return true
-			})
-		if takeFocusOn(app.FocusReq{To: app.FocusTermFind, Pane: p}) {
-			in.Focus().SetTextSelection(0, len([]rune(*text)))
-		}
-		if in.Changed() {
-			searchTerm(p, *text)
-		}
-		if in.Submitted() {
-			p.Term.SearchNext()
-		}
-		st := p.Term.SearchStatus()
-		count, col := "", t.TextMuted
-		switch {
-		case *text == "":
-		case st.Total == 0 && !st.Searching:
-			count, col = i18n.T("没有结果"), t.Danger
-		case st.Total > 0:
-			count = i18n.Tf("%d / %d", st.Selected, st.Total)
-		}
-		wui.Text(c, count).FontSize(11).TextColor(col).SingleLine().MinWidth(52).TextAlign(wui.End).Margin(0, 4, 0, 0)
-		iconButton(c, iconChevronUp, app.Tip(i18n.T("查找下一个（更早的输出）"), "term.findNext"), p.Term.SearchNext)
-		iconButton(c, iconChevron, app.Tip(i18n.T("查找上一个"), "term.findPrev"), p.Term.SearchPrevious)
-		iconButton(c, iconClose, i18n.T("关闭查找"), func() { endTermFind(p) })
+	row := wui.Row(c.Key("find")).Absolute().Top(6).Right(10).Height(32).Padding(0, 4, 0, 10).Radius(8).
+		Background(t.Background).Border(1, t.Border).Shadow(shadowFloat())
+	findBarRow(c, row, findBarSpec{
+		text: text, label: i18n.T("在终端里查找"), focus: takeFocusOn(app.FocusReq{To: app.FocusTermFind, Pane: p}), reverse: true,
+		onSync: func(changed bool) {
+			if changed {
+				searchTerm(p, *text)
+			}
+		},
+		prev: p.Term.SearchPrevious, next: p.Term.SearchNext, end: func() { endTermFind(p) },
+		status: func() (int, int, bool, bool) {
+			st := p.Term.SearchStatus()
+			return st.Selected, st.Total, false, st.Searching
+		},
+		upTip:   app.Tip(i18n.T("查找下一个（更早的输出）"), "term.findNext"),
+		downTip: app.Tip(i18n.T("查找上一个"), "term.findPrev"),
 	})
 }
 
@@ -602,20 +531,9 @@ func output(win *winState, logs []app.LogEntry, c *wui.Context) {
 	})
 }
 
-// newTermButtonTermActs 是 newTermButton 要终端模块做的事（app.TermMod 满足它）。
-type newTermButtonTermActs interface {
-	NewTerminal(r *app.Repo, dir string)
-	NewTerminalProfile(r *app.Repo, dir string, profile string)
-}
-
-// newTermButtonPaletteActs 是 newTermButton 要命令面板模块做的事（app.PaletteMod 满足它）。
-type newTermButtonPaletteActs interface {
-	OpenPalette(prefix string)
-}
-
 // newTermButton 是终端标签后面的「+」：点了用默认的 shell 开一个；右键是菜单（默认 + 每个终端配置），
 // ⌥点开命令面板的 ">term "（自己的元素弹不了原生菜单）。
-func newTermButton(set *workspace.Settings, ws *wsView, actTerm newTermButtonTermActs, actPalette newTermButtonPaletteActs, c *wui.Context, r *app.Repo) {
+func newTermButton(set *workspace.Settings, actTerm app.TermMod, actPalette app.PaletteMod, c *wui.Context, r *app.Repo) {
 	label := app.Tip(i18n.T("新建终端"), "term.new")
 	tip, profs := label, set.Profiles()
 	if len(profs) > 0 {
@@ -629,7 +547,7 @@ func newTermButton(set *workspace.Settings, ws *wsView, actTerm newTermButtonTer
 			actTerm.NewTerminal(r, "")
 		}
 	}
-	ctxMenu(ws, c, b, menuOwner{"termProfiles", r.Root}, func(m menu) { profileItems(set, actTerm.NewTerminal, actTerm.NewTerminalProfile, m, r) })
+	ctxMenu(b, func(m menu) { profileItems(set, actTerm.NewTerminal, actTerm.NewTerminalProfile, m, r) })
 }
 
 // profileItems 是「+」右键菜单的几项：默认的 shell，再是设置里的每个终端配置；没有配置时最后一行灰着说去哪加。

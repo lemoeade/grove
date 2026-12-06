@@ -61,7 +61,6 @@ var (
 	iconClose     = icon("x")
 	iconReplace   = icon("swap")
 	iconHistory   = icon("clock-counter-clockwise")
-	iconCommit    = icon("git-commit")
 	iconFetch     = icon("cloud-arrow-down")
 	iconPull      = icon("arrow-line-down")
 	iconPush      = icon("arrow-line-up")
@@ -141,10 +140,9 @@ var (
 
 // 面板里的动作按钮改成只有图标（#56）：冲突条、进行中横幅、提交框的 amend 开关。
 var (
-	iconTakeOurs    = icon("arrow-line-up")     // 用我的
-	iconTakeTheirs  = icon("arrow-line-down")   // 用他们的
-	iconTakeBoth    = icon("arrows-merge")      // 两个都要
-	iconChevronsUp  = icon("caret-double-up")   // 全部用我的
-	iconChevronsDn  = icon("caret-double-down") // 全部用他们的
-	iconSkipForward = icon("skip-forward")      // 跳过
+	iconTakeOurs   = icon("arrow-line-up")     // 用我的
+	iconTakeTheirs = icon("arrow-line-down")   // 用他们的
+	iconTakeBoth   = icon("arrows-merge")      // 两个都要
+	iconChevronsUp = icon("caret-double-up")   // 全部用我的
+	iconChevronsDn = icon("caret-double-down") // 全部用他们的
 )

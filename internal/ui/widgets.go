@@ -85,16 +85,8 @@ func shadowDialog() (x, y, blur, spread float32, c wui.Color) { // 对话框、�
 	return 0, 12, 32, 0, wui.RGBA(0, 0, 0, 0.22)
 }
 
-// shadowMenu 是 Grove 画的菜单面板的阴影：深色底本来就暗，加深到 45%。
-func shadowMenu(t *wui.Theme) (x, y, blur, spread float32, c wui.Color) {
-	if t.Dark {
-		return 0, 6, 18, 0, wui.RGBA(0, 0, 0, 0.45)
-	}
-	return 0, 6, 18, 0, wui.RGBA(0, 0, 0, 0.18)
-}
-
 // tipStyle 给提示框 tip 上统一的样子（同 mygo 的 Tooltip）：主题 Inverse 的底和字（Grove 风格是反色的，VS Code 风格是浮层的浅底加一道框）、圆角、内边距、小一号的字、阴影。
-// tooltip、文件树的行提示、菜单里灰着的项的原因都用它；宽度上限、位置由调用的人定。
+// tooltip、文件树的行提示都用它；宽度上限、位置由调用的人定。
 func tipStyle(t *wui.Theme, tip wui.Element) wui.Element {
 	fill, text := t.Inverse, t.InverseText // 同 mygo 的 Theme.inverse
 	if fill == wui.Transparent {
@@ -111,7 +103,7 @@ func tipStyle(t *wui.Theme, tip wui.Element) wui.Element {
 	return tip
 }
 
-// raisedBg 是浮起来的一层的不透明底：浅色白，深色 #2C2C30（比卡片亮一档）。Grove 画的菜单面板（gmenuBg）。
+// raisedBg 是浮起来的一层的不透明底：浅色白，深色 #2C2C30（比卡片亮一档）。
 func raisedBg(t *wui.Theme) wui.Color {
 	if t.Dark {
 		return wui.RGBA(44, 44, 48, 1)
@@ -374,6 +366,23 @@ func segTabsOf(c *wui.Context, sel *int, iconOnly bool, segs []seg) wui.Element 
 	return p.Track
 }
 
+// 无捕获绘制回调：直接从 p.Theme() 取色，避免每帧为边线/指示线分配闭包。
+func drawVSTopLine(p *wui.Painter, r wui.Rect) {
+	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, vsLine(p.Theme()), 0)
+}
+
+func drawVSActiveTop(p *wui.Painter, r wui.Rect) {
+	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, vsActiveLine(p.Theme()), 0)
+}
+
+func drawVSActiveBottom(p *wui.Painter, r wui.Rect) {
+	p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, vsActiveLine(p.Theme()), 0)
+}
+
+func drawCardBottomLine(p *wui.Painter, rc wui.Rect) {
+	p.Fill(wui.Rect{X: rc.X, Y: rc.Y + rc.H - 1, W: rc.W, H: 1}, cardLine(p.Theme()), 0)
+}
+
 // panelTab 是卡片头里的一个标签（编辑器标签、终端标签、输出 / 问题）：通栏平铺，所有标签一样高（headerHeight）、
 // 没有圆角，相邻的靠右边一条 1 px 的 cardLine 分开（第一个贴着卡片左边，卡片自己有描边，不画左边线）。
 // 当前标签是卡身底色，盖住卡片头底下那条线（标签"长"在卡身上）；别的没有底色，悬停一层淡底。
@@ -384,7 +393,7 @@ func panelTab(c *wui.Context, active bool) wui.Element {
 		BorderWidth(0, 1, 0, 0).BorderColor(cardLine(t))
 	switch {
 	case active && vscode(): // VS Code 2026：当前标签顶上一道线（tab.activeBorderTop：浅色黑；深色不用 2026 的 #3994BC，用正文色，见 vsActiveLine）
-		b.Background(t.Background).Draw(func(p *wui.Painter, r wui.Rect) { p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, vsActiveLine(t), 0) })
+		b.Background(t.Background).Draw(drawVSActiveTop)
 	case active:
 		b.Background(t.Background)
 	case b.Hovered():
@@ -399,12 +408,9 @@ func panelTitle(c *wui.Context, active bool) wui.Element {
 	if !vscode() {
 		return panelTab(c, active)
 	}
-	t := c.Theme()
 	b := wui.Row(c).Height(headerHeight).Padding(0, 4, 0, 10).Gap(6).AlignItems(wui.Center).Shrink(0).Cursor(wui.CursorPointer)
 	if active {
-		b.Draw(func(p *wui.Painter, r wui.Rect) {
-			p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, vsActiveLine(t), 0)
-		})
+		b.Draw(drawVSActiveBottom)
 	}
 	return b
 }
@@ -559,8 +565,32 @@ func underBackdrop(set *workspace.Settings, c *wui.Context, el wui.Element) {
 //
 // 滚动（issue #58）：列表 TrackScroll 一份 uikit.SideScroll。触控板（precise）的照旧交给 mygo；鼠标滚轮的由 sideWheel 接：
 // 一格走一个行高（mygo 一行是 40，等于 1.67 个树行，加速后一次好几行，缓动又前重后轻，一顿一顿的），往累计的目标滑。
-// 列表自己还要接别的输入的（文件树的 menuPress）把 sideWheel 串在自己的 HandleInput 里。
+// 列表自己还要接别的输入的（文件树列表）把 sideWheel 串在自己的 HandleInput 里。
+type sideDrawKey struct{}
+
+// sideDrawState 挂在侧栏列表元素的 wui.Local 上，复用记录滚动偏移的 Draw 回调，避免每帧分配闭包。
+type sideDrawState struct {
+	s    *uikit.SideScroll
+	draw func(*wui.Painter, wui.Rect)
+}
+
+func newSideDrawState() sideDrawState { return sideDrawState{} }
+func (d *sideDrawState) paint(*wui.Painter, wui.Rect) {
+	if d.s != nil {
+		d.s.Drawn = d.s.S.Y
+	}
+}
+
 func sideList(set *workspace.Settings, ws *wsView, c *wui.Context, st *wui.ListState, n int, rows func(wui.ListRow)) wui.Element {
+	return sideListCore(set, ws, c, st, n, rows, true)
+}
+
+// sideListNoWheel 同 sideList，但不装默认的滚轮 HandleInput（给紧接着自己装 HandleInput 并串 sideWheel 的文件树用）。
+func sideListNoWheel(set *workspace.Settings, ws *wsView, c *wui.Context, st *wui.ListState, n int, rows func(wui.ListRow)) wui.Element {
+	return sideListCore(set, ws, c, st, n, rows, false)
+}
+
+func sideListCore(set *workspace.Settings, ws *wsView, c *wui.Context, st *wui.ListState, n int, rows func(wui.ListRow), wheel bool) wui.Element {
 	l := newListLook(set, c, sideRowRadius())
 	s := sideScroll(ws, st)
 	if s.Step(c.Now()) {
@@ -568,10 +598,17 @@ func sideList(set *workspace.Settings, ws *wsView, c *wui.Context, st *wui.ListS
 	}
 	var list wui.Element
 	l.build(c, func() {
-		list = wui.List(c, st, n).Grow(1).MinHeight(0).PaddingX(sidePadX()).PaddingY(2).TrackScroll(&s.S).Rows(l.rows(rows))
+		list = wui.List(c, l.prep(st), n).Grow(1).MinHeight(0).PaddingX(sidePadX()).PaddingY(2).TrackScroll(&s.S).Rows(l.rows(rows))
 	})
-	list.Draw(func(*wui.Painter, wui.Rect) { s.Drawn = s.S.Y }) // 画的时候的偏移（布局夹过、列表自己挪过的）
-	list.HandleInput(func(ev wui.InputEvent) bool { return sideWheel(ws, c, st, ev) })
+	ds := wui.Local(list, sideDrawKey{}, newSideDrawState)
+	if ds.draw == nil {
+		ds.draw = ds.paint
+	}
+	ds.s = s
+	list.Draw(ds.draw) // 画的时候的偏移（布局夹过、列表自己挪过的）
+	if wheel {
+		list.HandleInput(func(ev wui.InputEvent) bool { return sideWheel(ws, c, st, ev) })
+	}
 	return list
 }
 
@@ -625,21 +662,55 @@ func withTheme(c *wui.Context, nt *wui.Theme, fn func()) {
 	c.Root().Background(rootBg(c, t))
 }
 
+type bgThemeKey struct{}
+
+type bgThemeSlot struct {
+	valid bool
+	base  wui.Theme
+	bg    wui.Color
+	out   wui.Theme
+}
+
+// bgThemeCache 挂在窗口根的 wui.Local 上，缓存卡片与侧栏派生主题，免去每帧拷贝整份 wui.Theme。
+type bgThemeCache struct {
+	slots [4]bgThemeSlot
+	next  int
+}
+
+func newBgThemeCache() bgThemeCache { return bgThemeCache{} }
+
+func themeWithBg(c *wui.Context, t *wui.Theme, bg wui.Color) *wui.Theme {
+	cache := wui.Local(c.Root(), bgThemeKey{}, newBgThemeCache)
+	for i := range cache.slots {
+		s := &cache.slots[i]
+		if s.valid && s.bg == bg && s.base == *t {
+			return &s.out
+		}
+	}
+	slot := &cache.slots[cache.next%len(cache.slots)]
+	cache.next++
+	slot.valid = true
+	slot.base = *t
+	slot.bg = bg
+	slot.out = *t
+	slot.out.Background = bg
+	return &slot.out
+}
+
 // card 把 e 画成一张卡片：不透明的底、圆角 8、1 px 极淡的描边，浅色再加一点阴影；里面的东西裁在圆角里。
 // fn 里建的元素用卡片的主题：底色换成卡片色，编辑器、Diff、浮在上面的小条跟卡片一色。
 func card(c *wui.Context, e wui.Element, fn func()) wui.Element {
 	t := c.Theme()
+	bg := cardBg(t)
 	if vscode() { // 平的：没有圆角、阴影，一道 VS Code 的线
-		e.Background(cardBg(t)).Border(1, cardLine(t)).Clip()
+		e.Background(bg).Border(1, cardLine(t)).Clip()
 	} else {
-		e.Background(cardBg(t)).Radius(cardRadius).Border(1, cardLine(t)).Clip()
+		e.Background(bg).Radius(cardRadius).Border(1, cardLine(t)).Clip()
 		if !t.Dark {
 			e.Shadow(shadowCard())
 		}
 	}
-	ct := *t
-	ct.Background = cardBg(t)
-	withTheme(c, &ct, func() { e.Children(fn) })
+	withTheme(c, themeWithBg(c, t, bg), func() { e.Children(fn) })
 	return e
 }
 
@@ -650,10 +721,9 @@ func panelCard(c *wui.Context, e wui.Element, fn func()) wui.Element {
 		return card(c, e, fn)
 	}
 	t := c.Theme()
-	e.Background(vsSide(t)).Clip()
-	ct := *t
-	ct.Background = vsSide(t)
-	withTheme(c, &ct, func() { e.Children(fn) })
+	bg := vsSide(t)
+	e.Background(bg).Clip()
+	withTheme(c, themeWithBg(c, t, bg), func() { e.Children(fn) })
 	return e
 }
 

@@ -143,7 +143,7 @@ func TestHoverBigIndex(t *testing.T) {
 	for i := range 4000 {
 		syms := make([]symEntry, 50)
 		for j := range syms {
-			syms[j] = symEntry{Name: fmt.Sprintf("sym%d_%d", i, j), Kind: outline.Func, Line: int32(j)}
+			syms[j] = symEntry{Name: fmt.Sprintf("sym%d_%d", i, j), Kind: uint8(outline.Func), Line: int32(j)}
 		}
 		abs := filepath.Join(r.Root, fmt.Sprintf("fake/f%d.go", i))
 		ix.files[abs] = &symFile{r: r, rel: fmt.Sprintf("fake/f%d.go", i), syms: syms}

@@ -6,6 +6,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // Myers 找到的是最长公共子序列：和动态规划算的一样长，配上的位置递增、两边相等。histogram 配上的位置也递增、
@@ -13,12 +17,12 @@ import (
 func TestMyersLCS(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
 	for range 500 {
-		a, b := make([]int, r.IntN(30)), make([]int, r.IntN(30))
+		a, b := make([]int32, r.IntN(30)), make([]int32, r.IntN(30))
 		for i := range a {
-			a[i] = r.IntN(4)
+			a[i] = int32(r.IntN(4))
 		}
 		for i := range b {
-			b[i] = r.IntN(4)
+			b[i] = int32(r.IntN(4))
 		}
 		got := matches(a, b)
 		pi, pj := -1, -1
@@ -33,13 +37,13 @@ func TestMyersLCS(t *testing.T) {
 		}
 		la, lb := make([]string, len(a)), make([]string, len(b))
 		for i := range a {
-			la[i] = strconv.Itoa(a[i])
+			la[i] = strconv.Itoa(int(a[i]))
 		}
 		for i := range b {
-			lb[i] = strconv.Itoa(b[i])
+			lb[i] = strconv.Itoa(int(b[i]))
 		}
 		pi, pj = -1, -1
-		for _, p := range lineMatches(a, b, la, lb) {
+		for _, p := range lineMatches(a, b, 4, la, lb) {
 			if p[0] <= pi || p[1] <= pj || a[p[0]] != b[p[1]] {
 				t.Fatalf("%v %v：histogram 配对不对", a, b)
 			}
@@ -72,7 +76,7 @@ func TestHistogramAnchors(t *testing.T) {
 	}
 }
 
-func lcs(a, b []int) int {
+func lcs(a, b []int32) int {
 	dp := make([][]int, len(a)+1)
 	for i := range dp {
 		dp[i] = make([]int, len(b)+1)
@@ -259,5 +263,223 @@ func TestFoldReveal(t *testing.T) {
 		if r.Kind == Fold && r.Old >= 31 && r.Old < 71 {
 			t.Errorf("两头都露了还折着：%v", r)
 		}
+	}
+}
+
+// 10,000 行里 500 处分散改动：histogram 尾循环不再递增 depth，不会在 256 处后退回 Myers 把剩余未改行整片标成改了。
+func TestHistogramManyScatteredHunks(t *testing.T) {
+	const total = 10000
+	const step = 20 // 500 处分散改动
+	old := make([]string, total)
+	nw := make([]string, total)
+	for i := range total {
+		old[i] = "line " + strconv.Itoa(i)
+		nw[i] = old[i]
+		if i%step == 5 {
+			nw[i] = "MODIFIED " + strconv.Itoa(i)
+		}
+	}
+	start := time.Now()
+	rows := Align(old, nw)
+	elapsed := time.Since(start)
+	if elapsed > testutil.Budget(500*time.Millisecond) {
+		t.Errorf("500 处分散改动用了 %v", elapsed)
+	}
+	same := 0
+	for _, r := range rows {
+		if r.Kind == Same {
+			same++
+		}
+	}
+	if wantSame := total - total/step; same != wantSame {
+		t.Fatalf("保留未改行 %d，应为 %d（histogram depth 溢出退化了）", same, wantSame)
+	}
+	if hs := Hunks(rows); len(hs) != total/step {
+		t.Fatalf("块数 %d，应为 %d", len(hs), total/step)
+	}
+}
+
+func FuzzLineDiff(f *testing.F) {
+	f.Add("a\nb\nc\n", "a\nB\nc\nd\n")
+	f.Add("", "x\ny")
+	f.Add("hello world 中文", "hello  WORLD 中华")
+	f.Fuzz(func(t *testing.T, a, b string) {
+		old := strings.Split(a, "\n")
+		nw := strings.Split(b, "\n")
+		rows := Align(old, nw)
+		var gotOld, gotNew []string
+		for _, r := range rows {
+			if r.Old >= 0 {
+				gotOld = append(gotOld, old[r.Old])
+			}
+			if r.New >= 0 {
+				gotNew = append(gotNew, nw[r.New])
+			}
+			if r.Kind == Same && old[r.Old] != nw[r.New] {
+				t.Fatalf("Same 行不相等：%q vs %q", old[r.Old], nw[r.New])
+			}
+		}
+		if !reflect.DeepEqual(gotOld, old) || !reflect.DeepEqual(gotNew, nw) {
+			t.Fatalf("Align 还原不回原输入")
+		}
+		trimRows := AlignTrim(old, nw, true)
+		if got, want := DiffHunks(old, nw, false), Hunks(rows); !reflect.DeepEqual(got, want) {
+			t.Fatalf("DiffHunks(false) = %+v, want %+v", got, want)
+		}
+		if got, want := DiffHunks(old, nw, true), Hunks(trimRows); !reflect.DeepEqual(got, want) {
+			t.Fatalf("DiffHunks(true) = %+v, want %+v", got, want)
+		}
+		folded, _ := FoldRows(rows, 2, nil)
+		_ = Unified(folded)
+		if utf8.ValidString(a) && utf8.ValidString(b) {
+			lo := a
+			if len(lo) > 512 {
+				lo = lo[:512]
+			}
+			ln := b
+			if len(ln) > 512 {
+				ln = ln[:512]
+			}
+			oSpans, nSpans := Words(lo, ln)
+			for _, sp := range oSpans {
+				if sp.Start < 0 || sp.End < sp.Start || sp.End > len(lo) {
+					t.Fatalf("旧行 Span 越界：%v (len %d)", sp, len(lo))
+				}
+			}
+			for _, sp := range nSpans {
+				if sp.Start < 0 || sp.End < sp.Start || sp.End > len(ln) {
+					t.Fatalf("新行 Span 越界：%v (len %d)", sp, len(ln))
+				}
+			}
+		}
+	})
+}
+
+func TestMyersExported(t *testing.T) {
+	pairs, ok := Myers([]string{"a", "b", "c", "d"}, []string{"a", "x", "c", "y", "d"})
+	if !ok || !reflect.DeepEqual(pairs, [][2]int{{0, 0}, {2, 2}, {3, 4}}) {
+		t.Fatalf("Myers 正常情况 = %v %v", pairs, ok)
+	}
+	if pairs, ok := Myers([]string{"x", "y"}, []string{"p", "q"}); !ok || len(pairs) != 0 {
+		t.Fatalf("Myers 全部不同但在上限内 = %v %v，要 nil true", pairs, ok)
+	}
+	if pairs, ok := Myers(nil, []string{"a", "b"}); !ok || len(pairs) != 0 {
+		t.Fatalf("Myers 空边在上限内 = %v %v，要 nil true", pairs, ok)
+	}
+	bigA := make([]string, diffMax+10)
+	bigB := make([]string, diffMax+10)
+	for i := range bigA {
+		bigA[i] = "a" + strconv.Itoa(i)
+		bigB[i] = "b" + strconv.Itoa(i)
+	}
+	if pairs, ok := Myers(bigA, bigB); ok || pairs != nil {
+		t.Fatalf("Myers 超出 diffMax = %v %v，要 nil false", pairs, ok)
+	}
+}
+
+// 验证剥离公共前后缀 + 边界 compact 与全量编号 + compact 逐行完全一致，以及 DiffHunks 与 Hunks(AlignTrim) 一致。
+func TestStripPrefixSuffixExact(t *testing.T) {
+	// 无前后缀剥离的全量参照实现
+	refAlign := func(old, nw []string, trim bool) []Row {
+		ko, kn := old, nw
+		if trim {
+			ko, kn = trimmed(old), trimmed(nw)
+		}
+		ia, ib, numIDs := intern(ko, kn)
+		pairs := lineMatches(ia, ib, numIDs, old, nw)
+		rows := make([]Row, 0, max(len(old), len(nw)))
+		i, j := 0, 0
+		gap := func(ti, tj int) {
+			for i < ti || j < tj {
+				switch {
+				case i < ti && j < tj:
+					rows = append(rows, Row{Kind: Changed, Old: i, New: j})
+					i, j = i+1, j+1
+				case i < ti:
+					rows = append(rows, Row{Kind: Deleted, Old: i, New: -1})
+					i++
+				default:
+					rows = append(rows, Row{Kind: Added, Old: -1, New: j})
+					j++
+				}
+			}
+		}
+		for _, p := range pairs {
+			gap(p[0], p[1])
+			rows = append(rows, Row{Kind: Same, Old: i, New: j})
+			i, j = i+1, j+1
+		}
+		gap(len(ia), len(ib))
+		return rows
+	}
+
+	r := rand.New(rand.NewPCG(7, 11))
+	vocab := []string{"", " ", "\t", "a()", " a() ", "\ta()", "b()", "}", "\t}", "x()", "  x()  ", "y()"}
+	for iter := range 1000 {
+		nOld, nNew := r.IntN(25), r.IntN(25)
+		old, nw := make([]string, nOld), make([]string, nNew)
+		for i := range old {
+			old[i] = vocab[r.IntN(len(vocab))]
+		}
+		// 一半情况从 old 派生，刻意制造长前后缀与纯插入/纯删除
+		if iter%2 == 0 {
+			nw = append([]string(nil), old...)
+			if len(nw) > 0 {
+				pos := r.IntN(len(nw) + 1)
+				switch r.IntN(3) {
+				case 0: // 插入 1-3 行（含空行与重复行）
+					k := 1 + r.IntN(3)
+					ins := make([]string, k)
+					for i := range ins {
+						ins[i] = vocab[r.IntN(len(vocab))]
+					}
+					nw = append(nw[:pos], append(ins, nw[pos:]...)...)
+				case 1: // 删除 1-3 行
+					end := min(len(nw), pos+1+r.IntN(3))
+					nw = append(nw[:pos], nw[end:]...)
+				case 2: // 修改 1-2 行
+					if pos < len(nw) {
+						nw[pos] = vocab[r.IntN(len(vocab))]
+					}
+				}
+			}
+		} else {
+			for i := range nw {
+				nw[i] = vocab[r.IntN(len(vocab))]
+			}
+		}
+		for _, trim := range []bool{false, true} {
+			got := AlignTrim(old, nw, trim)
+			want := refAlign(old, nw, trim)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("#%d trim=%v:\nold=%q\nnew=%q\ngot =%v\nwant=%v", iter, trim, old, nw, got, want)
+			}
+			gh := DiffHunks(old, nw, trim)
+			wh := Hunks(got)
+			if !reflect.DeepEqual(gh, wh) {
+				t.Fatalf("#%d trim=%v DiffHunks = %+v, want %+v", iter, trim, gh, wh)
+			}
+		}
+	}
+}
+
+// 验证 Tokens 的 ASCII 查表快路径与 runeClass 逐字节等价。
+func TestTokensASCIIExact(t *testing.T) {
+	for b := range 128 {
+		if got, want := asciiClass[b], runeClass(rune(b)); got != want {
+			t.Fatalf("byte %d (%q): asciiClass=%d, runeClass=%d", b, rune(b), got, want)
+		}
+	}
+	if got := Tokens(""); got != nil {
+		t.Fatalf("空串 Tokens = %v, 应为 nil", got)
+	}
+	s := "foo_123  \t中文+=bar_9\n"
+	ts := Tokens(s)
+	var recon strings.Builder
+	for _, sp := range ts {
+		recon.WriteString(s[sp.Start:sp.End])
+	}
+	if recon.String() != s {
+		t.Fatalf("Tokens 拼不回原串：%q vs %q", recon.String(), s)
 	}
 }

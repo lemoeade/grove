@@ -4,11 +4,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
 )
-
-// lineDiffMax 是按行比的时候最多算到多少处不同；再多（几乎整个文件都换了）就把头尾相同的行中间整段换掉。
-const lineDiffMax = 1000
 
 // LineEdits 是把 old 改成 new 要动的地方（按行的 Myers：先去掉头尾相同的行，再比中间；几行换几行时一行一处，
 // 每处再收窄到头尾不同的那几个字，narrow），偏移按 old 算，给 Buf.Edit 一步套上（一步撤销）。没动的行、改了的行里
@@ -31,7 +29,7 @@ func LineEdits(old, new string) []text.Edit {
 	if len(ma) == 0 && len(mb) == 0 {
 		return nil
 	}
-	pairs, ok := myers(ma, mb)
+	pairs, ok := linediff.Myers(ma, mb)
 	if !ok {
 		return []text.Edit{narrow(old, text.Edit{Start: off[pre], End: off[len(a)-suf], Text: strings.Join(mb, "")})}
 	}
@@ -80,7 +78,10 @@ func narrow(old string, e text.Edit) text.Edit {
 
 // splitLines 按 \n 切行，每行带着自己的 \n（最后一行没有就没有）。
 func splitLines(s string) []string {
-	var out []string
+	if s == "" {
+		return nil
+	}
+	out := make([]string, 0, strings.Count(s, "\n")+1)
 	for s != "" {
 		i := strings.IndexByte(s, '\n')
 		if i < 0 {
@@ -91,61 +92,4 @@ func splitLines(s string) []string {
 		s = s[i+1:]
 	}
 	return out
-}
-
-// myers 是 a、b 的最长公共子序列里一对对相同的行（a 的下标、b 的下标，从前往后）；
-// 不同的地方超过 lineDiffMax 处时 ok 为假。
-func myers(a, b []string) (pairs [][2]int, ok bool) {
-	n, m := len(a), len(b)
-	limit := min(n+m, lineDiffMax)
-	v := make([]int, 2*limit+2)
-	at := func(k int) *int { return &v[k+limit+1] }
-	var trace [][]int // trace[d] 是走第 d 步之前、k 在 [-d, d] 上的 v
-	for d := 0; d <= limit; d++ {
-		trace = append(trace, append([]int(nil), v[limit+1-d:limit+2+d]...))
-		for k := -d; k <= d; k += 2 {
-			var x int
-			if k == -d || k != d && *at(k - 1) < *at(k + 1) {
-				x = *at(k + 1)
-			} else {
-				x = *at(k - 1) + 1
-			}
-			y := x - k
-			for x < n && y < m && a[x] == b[y] {
-				x, y = x+1, y+1
-			}
-			*at(k) = x
-			if x >= n && y >= m {
-				return backtrack(trace, n, m), true
-			}
-		}
-	}
-	return nil, false
-}
-
-// backtrack 从终点沿着 trace 往回走：每一步先退回这一步的斜线（相同的行），再退过那一下增删。
-func backtrack(trace [][]int, x, y int) [][2]int {
-	var pairs [][2]int
-	for d := len(trace) - 1; d >= 0; d-- {
-		px, py := 0, 0
-		if d > 0 {
-			vv := trace[d]
-			get := func(k int) int { return vv[k+d] }
-			k, pk := x-y, x-y-1
-			if k == -d || k != d && get(k-1) < get(k+1) {
-				pk = k + 1
-			}
-			px = get(pk)
-			py = px - pk
-		}
-		for x > px && y > py {
-			x, y = x-1, y-1
-			pairs = append(pairs, [2]int{x, y})
-		}
-		x, y = px, py
-	}
-	for i, j := 0, len(pairs)-1; i < j; i, j = i+1, j-1 {
-		pairs[i], pairs[j] = pairs[j], pairs[i]
-	}
-	return pairs
 }

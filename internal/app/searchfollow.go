@@ -2,7 +2,6 @@ package app
 
 import (
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"time"
 
@@ -82,7 +81,6 @@ func (sm SearchMod) followSearch(gen int) {
 	}
 	m, limit, ver, up, ws := s.matcher, s.resQ.MaxSize(), s.ver, sm.a.W.Update, wsScope(sm.a)
 	s.following = true
-	// 不用 core.Go：回主线程之后还要在这个 goroutine 里收一次内存（FreeOSMemory 不能在主线程上跑）
 	core.Spawn(func() {
 		fresh := make(map[fileKey][]search.Match, len(keys))
 		var buf []byte
@@ -98,9 +96,6 @@ func (sm SearchMod) followSearch(gen int) {
 				sm.searchFollowed(gen, ver, fresh)
 			}
 		})
-		if len(keys) > 100 { // 整个仓库变了（Full）时结果里的文件全读一遍：和搜完一样收一次
-			debug.FreeOSMemory()
-		}
 	})
 }
 

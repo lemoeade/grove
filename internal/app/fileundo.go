@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"sync/atomic"
 
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -21,8 +22,12 @@ const (
 	OpCreate                   // To 是新建 / 复制进来的（新建、粘贴、创建副本、从访达或按着 ⌥ 拖进来复制的）
 )
 
+// fileUndoID 给每次入栈的 FileOp 分配单调递增的唯一编号，供确认回调核对栈顶仍是同一条操作。
+var fileUndoID atomic.Int64
+
 // FileOp 是 FileUndo 里的一条。
 type FileOp struct {
+	id       int64
 	Repo     *Repo
 	Kind     FileOpKind
 	From, To []string // 仓库内路径；OpRename 一一对应，OpCreate 只用 To（新建时缺的上级目录一起建的，记最上面那个）
@@ -37,6 +42,7 @@ func (tr TreeMod) pushUndo(op FileOp) {
 	if len(op.To) == 0 {
 		return
 	}
+	op.id = fileUndoID.Add(1)
 	tr.a.Ws.Tree.Undo = append(tr.a.Ws.Tree.Undo, op)
 	if n := len(tr.a.Ws.Tree.Undo) - undoCap; n > 0 {
 		tr.a.Ws.Tree.Undo = slices.Delete(tr.a.Ws.Tree.Undo, 0, n)
@@ -100,6 +106,15 @@ func (tr TreeMod) UndoFile() {
 			empty = empty && tr.dirtyUnder(r, p) == 0 && emptyTree(filepath.Join(r.Root, filepath.FromSlash(p)))
 		}
 		run := func() {
+			us := tr.a.Ws.Tree.Undo
+			if len(us) == 0 || us[len(us)-1].id != op.id || r.Gone() {
+				return
+			}
+			if p := tr.undoStale(op); p != "" {
+				pop()
+				tr.a.Ws.Toast = i18n.Tf("%s 已经变了，不能撤销", path.Base(p))
+				return
+			}
 			pop()
 			tr.trashAll(items)
 			tr.a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)

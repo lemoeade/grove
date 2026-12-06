@@ -86,7 +86,7 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		return
 	}
 	r.BeginLoad(time.Now())
-	extra := !filesOnly(why) || !r.Loaded // 只有工作区的文件变了时 HEAD、合并没变
+	extra := !filesOnly(why) || !r.Loaded || r.Plain // 只有工作区的文件变了时 HEAD、合并、分支、标签没变
 	wasPlain := r.Plain
 	var inc *treeDiff
 	hints := r.TakeHints()
@@ -109,33 +109,39 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		}
 		// 普通文件夹每次先看一眼是不是 git init 了；仓库读状态失败再看是不是 .git 没了（或本来就不是仓库）
 		plain := wasPlain && git.NotRepo(r.Root)
-		var st git.Status
-		var err error
+		var (
+			st   git.Status
+			bs   []git.Branch
+			tags []git.Tag
+			x    git.Extra
+			wts  wtList
+			dirs chan dirLists // 有未跟踪目录时另外列里面的文件，和元数据一起跑
+			err  error
+		)
 		if !plain {
-			st, err = git.ReadStatus(ctx, r.Root)
+			var rr git.RefreshResult
+			rr, err = git.ReadRefresh(ctx, r.Root, extra, func(got git.Status) {
+				if !got.HasDirs() {
+					return
+				}
+				ch := make(chan dirLists, 1)
+				dirs = ch
+				core.Spawn(func() {
+					dctx, dcancel := context.WithTimeout(r.Ctx(), limit)
+					defer dcancel()
+					ch <- listDirs(dctx, r, got)
+				}) // 结果从 dirs 交回来（waitDirs / lateDirs）
+			})
+			st = rr.Status
 			switch {
 			case err != nil && r.Ctx().Err() == nil && ctx.Err() != nil:
 				err = errors.New(i18n.Tn("读仓库状态超过 %d 秒没读完，停下了（git 卡住了？）", int((limit+time.Second-1)/time.Second)))
 			case err != nil && r.Ctx().Err() == nil && git.NotRepo(r.Root):
 				plain, err = true, nil
 			}
-		}
-		var dirs chan dirLists // 有未跟踪目录时另外列里面的文件，和下面几样一起跑
-		if err == nil && !plain && st.HasDirs() {
-			dirs = make(chan dirLists, 1)
-			st := st
-			core.Spawn(func() { dirs <- listDirs(r, st) }) // 结果从 dirs 交回来（waitDirs / lateDirs）
-		}
-		var bs []git.Branch
-		var tags []git.Tag
-		var x git.Extra
-		var wts wtList
-		if err == nil && !plain {
-			bs, _ = git.Branches(ctx, r.Root)
-			tags, _ = git.ReadTags(ctx, r.Root)
-			if extra {
-				x, _ = git.ReadExtra(ctx, r.Root)
-				wts = readWorktrees(ctx, r.Root, x) // 没有 .git/worktrees 的仓库不跑命令
+			if err == nil && !plain && extra {
+				bs, tags, x = rr.Branches, rr.Tags, rr.Extra
+				wts = buildWtList(r.Root, rr.Worktrees, rr.CommitTimes, rr.WorktreeErr)
 			}
 		}
 		stamp := tasks.Stamp(r.Root) // 任务：那几个文件变了才重扫
@@ -188,14 +194,16 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 			st.DirFiles, st.DirMore = dl.files, dl.more
 		}
 		moved := !first && err == nil && r.Err == nil && !plain && r.Status.Branch != st.Branch // 切了分支：语言服务器整个重读
-		r.Status, r.Err, r.Branches, r.Tags = st, err, bs, tags
+		prevHead := r.Extra.Head
+		r.Status, r.Err = st, err
 		if err != nil {
 			r.Status = git.Status{}
 		}
 		if extra || err != nil || plain {
-			r.Extra = x
+			r.Branches, r.Tags, r.Extra = bs, tags, x
 		}
-		rm.afterRefresh(r, refreshDelta{first: first, moved: moved, extra: extra, failed: err != nil, plain: plain,
+		checkBase := first || err != nil || plain || why == WhyFileOp || (extra && r.Extra.Head != prevHead)
+		rm.afterRefresh(r, refreshDelta{first: first, moved: moved, extra: extra, checkBase: checkBase, failed: err != nil, plain: plain,
 			wts: wts, inc: rr.inc, dirtyRow: dirtyRow})
 		if again := r.Again(); again != "" {
 			r.SetAgain("")
@@ -215,14 +223,15 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 
 // refreshDelta 是读完一个仓库带来的变化，afterRefresh 按它让各模块跟上。
 type refreshDelta struct {
-	first    bool      // 第一次读完
-	moved    bool      // 切了分支
-	extra    bool      // 这次读了 HEAD、合并、stash、子模块、worktree（不是只有工作区的文件变了）
-	failed   bool      // 读状态出错（r.Status 已清空）
-	plain    bool      // 读到的是普通文件夹
-	wts      wtList    // extra 时读到的 worktree
-	inc      *treeDiff // 文件树只看变了的地方；nil 是没在读文件树或整棵重读
-	dirtyRow bool      // 读之前历史的第一行是不是"未提交的改动"
+	first     bool      // 第一次读完
+	moved     bool      // 切了分支
+	extra     bool      // 这次读了 HEAD、合并、stash、子模块、worktree（不是只有工作区的文件变了）
+	checkBase bool      // 文件标签是否需要重新比对 HEAD 基准（HEAD 变了、首次加载或文件改名等）
+	failed    bool      // 读状态出错（r.Status 已清空）
+	plain     bool      // 读到的是普通文件夹
+	wts       wtList    // extra 时读到的 worktree
+	inc       *treeDiff // 文件树只看变了的地方；nil 是没在读文件树或整棵重读
+	dirtyRow  bool      // 读之前历史的第一行是不是"未提交的改动"
 }
 
 // afterRefresh 是读完一个仓库（新状态已经放进 r）之后各模块跟上的流水线，顺序是有意的，别打乱：
@@ -253,9 +262,9 @@ func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	if d.inc != nil {
 		rm.treeFiles().applyTreeDiff(r, d.inc) // filetree
 	}
-	FilesOf(r).Version++     // 文件树上的改动标记跟着状态变
-	rm.ed().syncDocs(r)      // editors
-	rm.git().syncChangeSel() // gitpanel
+	FilesOf(r).Version++                 // 文件树上的改动标记跟着状态变
+	rm.ed().syncRepoDocs(r, d.checkBase) // editors
+	rm.git().syncChangeSel()             // gitpanel
 }
 
 // refreshSaved 是保存了 d（写回了磁盘）：重读它仓库的状态，文件树只看这一个文件。
@@ -284,7 +293,7 @@ func (rm ReposMod) setPlain(r *Repo, plain, first bool) {
 	}
 	rm.hist().resetHistory(r)
 	if r.WatchStarting() {
-		r.Unwatch()
+		unwatchAsync(r)
 		rm.watchRepo(r)
 	}
 }
@@ -327,7 +336,7 @@ func (rm ReposMod) watchRepo(r *Repo) {
 		case err != nil:
 			rm.watchStopped(r, err)
 		case !rm.a.Ws.life.watching || !r.WatchStarting() || !slices.Contains(rm.a.Ws.Repos, r): // 等的时候关了窗口或移除了仓库
-			w.Close()
+			core.Spawn(func() { w.Close() })
 		default:
 			r.SetWatcher(w)
 		}
@@ -363,11 +372,19 @@ func (rm ReposMod) watchStopped(r *Repo, err error) {
 	}
 }
 
+// unwatchAsync 停掉仓库 r 的监听与工作树监听；watcher.Close 放到后台，不阻塞主线程。
+func unwatchAsync(r *Repo) {
+	if w := r.EndWatch(nil); w != nil {
+		core.Spawn(func() { w.Close() })
+	}
+	r.Wt.StopWatch()
+}
+
 // stopWatching 停掉所有监听（关窗口）。
 func (rm ReposMod) stopWatching() {
 	rm.a.Ws.life.watching = false
 	for _, r := range rm.a.Ws.Repos {
-		r.Unwatch()
+		unwatchAsync(r)
 	}
 }
 
@@ -384,9 +401,9 @@ type dirLists struct {
 }
 
 // listDirs 在后台列 st 里的未跟踪目录。
-func listDirs(r *Repo, st git.Status) dirLists {
+func listDirs(ctx context.Context, r *Repo, st git.Status) dirLists {
 	var dl dirLists
-	dl.files, dl.more, dl.err = git.ListUntrackedDirs(r.Ctx(), r.Root, st)
+	dl.files, dl.more, dl.err = git.ListUntrackedDirs(ctx, r.Root, st)
 	if dl.err != nil && !errors.Is(dl.err, git.ErrCanceled) {
 		log.Printf("列 %s 的未跟踪目录: %v", r.Root, dl.err)
 	}
@@ -398,10 +415,12 @@ func waitDirs(dirs chan dirLists) (dl dirLists, late chan dirLists) {
 	if dirs == nil {
 		return dl, nil
 	}
+	t := time.NewTimer(dirWait)
+	defer t.Stop()
 	select {
 	case dl = <-dirs:
 		return dl, nil
-	case <-time.After(dirWait):
+	case <-t.C:
 		return dl, dirs
 	}
 }
@@ -409,14 +428,19 @@ func waitDirs(dirs chan dirLists) (dl dirLists, late chan dirLists) {
 // lateDirs 是这次贴上去的状态里的未跟踪目录还没列完：列完了、状态还是这一次的（LoadedAt 没变）就补上。
 func (rm ReposMod) lateDirs(r *Repo, late chan dirLists) {
 	at := r.LoadedAt
-	core.Go(repoScope(rm.a, r), func(context.Context) (dirLists, error) {
-		return <-late, nil
+	core.Go(repoScope(rm.a, r), func(ctx context.Context) (dirLists, error) {
+		select {
+		case dl := <-late:
+			return dl, nil
+		case <-ctx.Done():
+			return dirLists{}, ctx.Err()
+		}
 	}, func(dl dirLists, err error) {
 		if err != nil || r.Gone() || r.LoadedAt != at || dl.err != nil { // err 只会是仓库移除了（scope 取消）
 			return
 		}
 		r.Status.DirFiles, r.Status.DirMore = dl.files, dl.more
-		rm.git().syncChangeSel()
+		rm.git().dirsUpdated(r)
 	})
 }
 

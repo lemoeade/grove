@@ -7,7 +7,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/app/problems"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -25,26 +24,8 @@ func problemsTabLabel(problemList func() (list []problems.Problem, errs int, war
 	return i18n.T("问题")
 }
 
-// problemsHeaderProbsActs 是 problemsHeader 要问题模块做的事（problems.Mod 满足它）。
-type problemsHeaderProbsActs interface {
-	ClearProblems()
-	HasProblems() bool
-	LintRunning() []string
-	Linting(d *docs.Doc) bool
-}
-
-// problemsHeaderEdActs 是 problemsHeader 要编辑器模块做的事（app.EdMod 满足它）。
-type problemsHeaderEdActs interface {
-	CurrentDoc() *docs.Doc
-}
-
-// problemsHeaderAppActs 是 problemsHeader 要应用做的事（*app.App 满足它）。
-type problemsHeaderAppActs interface {
-	Exec(id string)
-}
-
 // problemsHeader 是在问题页时标题行右边的：在跑时一句“正在检查 go…”，重新检查当前文件、清空。
-func problemsHeader(actProbs problemsHeaderProbsActs, actEd problemsHeaderEdActs, actApp problemsHeaderAppActs, c *wui.Context) {
+func problemsHeader(actProbs problems.Mod, actEd app.EdMod, actApp execActs, c *wui.Context) {
 	t := c.Theme()
 	if run := actProbs.LintRunning(); len(run) > 0 {
 		wui.Text(c, i18n.Tf("正在检查 %s…", i18n.List(run))).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").
@@ -68,20 +49,8 @@ func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, wui.Color) {
 	return iconInfo, t.TextMuted
 }
 
-// problemsAppActs 是 problemsPanel 要应用做的事（*app.App 满足它）。
-type problemsAppActs interface {
-	ListSel(l app.ListID, r *app.Repo) *int
-}
-
-// problemsProbsActs 是 problemsPanel 要问题模块做的事（problems.Mod 满足它）。
-type problemsProbsActs interface {
-	OpenProblem(q problems.Problem, pin bool)
-	ProblemList() (list []problems.Problem, errs int, warns int)
-	ProblemPlace(q problems.Problem) string
-}
-
 // problemsPanel 是底栏的问题页：一条一行，图标、位置（灰）、信息、命令名（右边，灰）。单击开到那一行（预览标签），双击 / 回车固定。
-func problemsPanel(set *workspace.Settings, ws *wsView, probs *problems.State, actApp problemsAppActs, actProbs problemsProbsActs, c *wui.Context) {
+func problemsPanel(set *workspace.Settings, ws *wsView, probs *problems.State, actApp listSelActs, actProbs problems.Mod, c *wui.Context) {
 	t := c.Theme()
 	list, _, _ := actProbs.ProblemList()
 	n := len(list)
@@ -97,7 +66,7 @@ func problemsPanel(set *workspace.Settings, ws *wsView, probs *problems.State, a
 	var el wui.Element
 	again := false // 这一帧单击了某一行（点已经选着的那行不算 Changed，也要再开一次）
 	l.build(c, func() {
-		el = wui.List(c.Key("problems"), &ws.probList, n).Fill().PaddingX(4).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
+		el = wui.List(c.Key("problems"), l.prep(&ws.probList), n).Fill().PaddingX(4).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
 			q := list[row.Index]
 			c := row.Context
 			sel := onAccent(set, row.Selected())

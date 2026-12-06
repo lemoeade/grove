@@ -55,25 +55,29 @@ const maxNest = 8
 
 // parseSelector 读一个选择器（选择器列表先按逗号拆开）。读不出的给 false；用了认不出的伪类的读得出，但 never。
 func parseSelector(s string) (*selector, bool) {
-	return parseNested(s, 0, new(bool))
+	sel, ok, _ := parseNested(s, 0)
+	return sel, ok
 }
 
-// parseNested 是 parseSelector，套在 depth 层 :not / :is 里面。套得太深时记下 *deep：
+// parseNested 是 parseSelector，套在 depth 层 :not / :is 里面。套得太深时返回 tooDeep=true：
 // 整个选择器都不认（不能当 :not 里一个读不出的、只让那一层 never）。
-func parseNested(s string, depth int, deep *bool) (*selector, bool) {
-	p := &selParser{s: strings.TrimSpace(s), depth: depth, deep: deep}
+func parseNested(s string, depth int) (*selector, bool, bool) {
+	p := selParser{s: strings.TrimSpace(s), depth: depth}
 	if p.s == "" {
-		return nil, false
+		return nil, false, false
 	}
-	sel := &selector{}
+	var partsBuf [4]compound
+	parts := partsBuf[:0]
+	var combsBuf [3]byte
+	combs := combsBuf[:0]
 	for {
 		c, ok := p.compound()
 		if !ok {
-			return nil, false
+			return nil, false, p.deep
 		}
-		sel.parts = append(sel.parts, c)
-		if len(sel.parts) > maxParts {
-			return nil, false
+		parts = append(parts, c)
+		if len(parts) > maxParts {
+			return nil, false, p.deep
 		}
 		ws := p.skipSpace()
 		if p.eof() {
@@ -87,27 +91,35 @@ func parseNested(s string, depth int, deep *bool) (*selector, bool) {
 			p.skipSpace()
 		default:
 			if !ws {
-				return nil, false
+				return nil, false, p.deep
 			}
 		}
 		if p.eof() {
-			return nil, false
+			return nil, false, p.deep
 		}
-		sel.combs = append(sel.combs, comb)
+		combs = append(combs, comb)
+	}
+	sel := &selector{
+		parts: make([]compound, len(parts)),
+	}
+	copy(sel.parts, parts)
+	if len(combs) > 0 {
+		sel.combs = make([]byte, len(combs))
+		copy(sel.combs, combs)
 	}
 	for i, c := range sel.parts {
 		if c.never || c.elem != "" && i != len(sel.parts)-1 {
 			sel.never = true
 		}
 	}
-	return sel, true
+	return sel, true, false
 }
 
 type selParser struct {
 	s     string
 	i     int
-	depth int   // 套在几层 :not / :is 里
-	deep  *bool // 有哪层套得超过 maxNest 了
+	depth int  // 套在几层 :not / :is 里
+	deep  bool // 有哪层套得超过 maxNest 了
 }
 
 func (p *selParser) eof() bool { return p.i >= len(p.s) }
@@ -141,8 +153,22 @@ func (p *selParser) ident() (string, bool) {
 		p.i = start
 		return "", false
 	}
+	// 无反斜杠转义时直接切片返回，零分配。
+	j := p.i
+	for j < len(p.s) && isNameChar(p.s[j]) && p.s[j] != '\\' {
+		j++
+	}
+	if j >= len(p.s) || p.s[j] != '\\' {
+		if j == start {
+			p.i = start
+			return "", false
+		}
+		p.i = j
+		return p.s[start:j], true
+	}
 	var b strings.Builder
-	b.WriteString(p.s[start:p.i])
+	b.WriteString(p.s[start:j])
+	p.i = j
 	for p.i < len(p.s) && isNameChar(p.s[p.i]) {
 		c := p.s[p.i]
 		if c != '\\' {
@@ -189,20 +215,11 @@ func isHex(c byte) bool {
 func (p *selParser) paren() (string, bool) {
 	depth := 0
 	start := p.i + 1
-	var quote byte
-	for ; p.i < len(p.s); p.i++ {
-		c := p.s[p.i]
-		if quote != 0 {
-			if c == '\\' {
-				p.i++
-			} else if c == quote {
-				quote = 0
-			}
-			continue
-		}
-		switch c {
+	for p.i < len(p.s) {
+		switch p.s[p.i] {
 		case '"', '\'':
-			quote = c
+			p.i = scanQuote(p.s, p.i)
+			continue
 		case '(':
 			depth++
 		case ')':
@@ -213,6 +230,7 @@ func (p *selParser) paren() (string, bool) {
 				return arg, true
 			}
 		}
+		p.i++
 	}
 	return "", false
 }
@@ -304,18 +322,30 @@ func (p *selParser) attr() (attrSel, bool) {
 	}
 	if q := p.s[p.i]; q == '"' || q == '\'' {
 		end := p.i + 1
-		var b strings.Builder
+		hasEsc := false
 		for end < len(p.s) && p.s[end] != q {
 			if p.s[end] == '\\' && end+1 < len(p.s) {
-				end++
+				hasEsc = true
+				end += 2
+				continue
 			}
-			b.WriteByte(p.s[end])
 			end++
 		}
 		if end >= len(p.s) {
 			return a, false
 		}
-		a.val = b.String()
+		if !hasEsc {
+			a.val = p.s[p.i+1 : end]
+		} else {
+			var b strings.Builder
+			for j := p.i + 1; j < end; j++ {
+				if p.s[j] == '\\' && j+1 < end {
+					j++
+				}
+				b.WriteByte(p.s[j])
+			}
+			a.val = b.String()
+		}
 		p.i = end + 1
 	} else {
 		v, ok := p.ident()
@@ -405,12 +435,15 @@ func (p *selParser) pseudo(c *compound) bool {
 			return false
 		}
 		if p.depth >= maxNest {
-			*p.deep = true
+			p.deep = true
 			return false
 		}
-		for _, one := range SplitComma(arg) {
-			sub, ok := parseNested(one, p.depth+1, p.deep)
-			if *p.deep {
+		for pos := 0; pos <= len(arg); {
+			var one string
+			one, pos = nextTopPart(arg, pos, ',')
+			sub, ok, tooDeep := parseNested(one, p.depth+1)
+			if tooDeep {
+				p.deep = true
 				return false
 			}
 			if !ok || sub.parts[len(sub.parts)-1].elem != "" {
@@ -475,36 +508,49 @@ func parseNth(s string) (a, b int, ok bool) {
 
 // spec 是选择器的优先级，(a, b, c) 压成 a<<20 | b<<10 | c。
 func (s *selector) spec() int {
-	n := 0
-	for _, c := range s.parts {
-		n += c.spec()
-	}
-	return n
+	a, b, c := s.specParts()
+	return min(a, 1023)<<20 | min(b, 1023)<<10 | min(c, 1023)
 }
 
-func (c *compound) spec() int {
-	a, b, cc := len(c.ids), len(c.classes)+len(c.attrs), 0
+func (s *selector) specParts() (a, b, cc int) {
+	for i := range s.parts {
+		pa, pb, pc := s.parts[i].specParts()
+		a += pa
+		b += pb
+		cc += pc
+	}
+	return a, b, cc
+}
+
+func (c *compound) specParts() (a, b, cc int) {
+	a, b = len(c.ids), len(c.classes)+len(c.attrs)
 	if c.tag != "" && c.tag != "*" {
 		cc++
 	}
 	if c.elem != "" {
 		cc++
 	}
-	n := 0
 	for _, p := range c.pseudos {
 		switch p.kind {
 		case "where":
 		case "not", "is":
-			best := 0
+			var ba, bb, bc int
+			best := -1
 			for _, s := range p.list {
-				best = max(best, s.spec())
+				sa, sb, sc := s.specParts()
+				v := min(sa, 1023)<<20 | min(sb, 1023)<<10 | min(sc, 1023)
+				if v > best {
+					best, ba, bb, bc = v, sa, sb, sc
+				}
 			}
-			n += best
+			a += ba
+			b += bb
+			cc += bc
 		default:
 			b++
 		}
 	}
-	return min(a, 1023)<<20 | min(b, 1023)<<10 | min(cc, 1023) + n
+	return a, b, cc
 }
 
 // matchBudget 是一次匹配最多试几步；后代组合符多、树又深时到了就算不中，不卡住。:not / :is 括号里的也从这一份里扣。
@@ -563,8 +609,10 @@ func (c *compound) match(e Element, budget *int) bool {
 	if c.never {
 		return false
 	}
-	if c.tag != "" && c.tag != "*" && !strings.EqualFold(e.Tag(), c.tag) {
-		return false
+	if c.tag != "" && c.tag != "*" {
+		if t := e.Tag(); t != c.tag && !strings.EqualFold(t, c.tag) {
+			return false
+		}
 	}
 	if len(c.ids) > 0 {
 		id, _ := e.Attr("id")
@@ -576,9 +624,8 @@ func (c *compound) match(e Element, budget *int) bool {
 	}
 	if len(c.classes) > 0 {
 		cls, _ := e.Attr("class")
-		have := strings.Fields(cls)
 		for _, want := range c.classes {
-			if !contains(have, want) {
+			if !hasWordToken(cls, want) {
 				return false
 			}
 		}
@@ -596,13 +643,41 @@ func (c *compound) match(e Element, budget *int) bool {
 	return true
 }
 
-func contains(list []string, s string) bool {
-	for _, v := range list {
-		if v == s {
+// hasWordToken 按 ASCII 空白扫描词表 s，看里面是否含 want，零分配。
+func hasWordToken(s, want string) bool {
+	if want == "" || len(s) < len(want) {
+		return false
+	}
+	for i := 0; i < len(s); {
+		for i < len(s) && isSpace(s[i]) {
+			i++
+		}
+		start := i
+		for i < len(s) && !isSpace(s[i]) {
+			i++
+		}
+		if i > start && s[start:i] == want {
 			return true
 		}
 	}
 	return false
+}
+
+// appendWords 把 ASCII 空白分隔的词追加进 dst，配合栈缓冲避免小列表堆分配。
+func appendWords(dst []string, s string) []string {
+	for i := 0; i < len(s); {
+		for i < len(s) && isSpace(s[i]) {
+			i++
+		}
+		start := i
+		for i < len(s) && !isSpace(s[i]) {
+			i++
+		}
+		if i > start {
+			dst = append(dst, s[start:i])
+		}
+	}
+	return dst
 }
 
 func (a attrSel) match(e Element) bool {
@@ -620,9 +695,9 @@ func (a attrSel) match(e Element) bool {
 	case "=":
 		return v == want
 	case "~=":
-		return want != "" && contains(strings.Fields(v), want)
+		return hasWordToken(v, want)
 	case "|=":
-		return v == want || strings.HasPrefix(v, want+"-")
+		return v == want || len(v) > len(want) && v[len(want)] == '-' && strings.HasPrefix(v, want)
 	case "^=":
 		return want != "" && strings.HasPrefix(v, want)
 	case "$=":
@@ -642,19 +717,30 @@ func (p pseudoSel) match(e Element, budget *int) bool {
 	case "only-child":
 		return e.Prev() == nil && e.Next() == nil
 	case "first-of-type":
-		return siblingIndex(e, true, false) == 1
+		idx, ok := siblingIndex(e, true, false, budget, 2)
+		return ok && idx == 1
 	case "last-of-type":
-		return siblingIndex(e, true, true) == 1
+		idx, ok := siblingIndex(e, true, true, budget, 2)
+		return ok && idx == 1
 	case "only-of-type":
-		return siblingIndex(e, true, false) == 1 && siblingIndex(e, true, true) == 1
+		i1, ok1 := siblingIndex(e, true, false, budget, 2)
+		if !ok1 || i1 != 1 {
+			return false
+		}
+		i2, ok2 := siblingIndex(e, true, true, budget, 2)
+		return ok2 && i2 == 1
 	case "nth-child":
-		return nthMatch(p.a, p.b, siblingIndex(e, false, false))
+		idx, ok := siblingIndex(e, false, false, budget, 0)
+		return ok && nthMatch(p.a, p.b, idx)
 	case "nth-last-child":
-		return nthMatch(p.a, p.b, siblingIndex(e, false, true))
+		idx, ok := siblingIndex(e, false, true, budget, 0)
+		return ok && nthMatch(p.a, p.b, idx)
 	case "nth-of-type":
-		return nthMatch(p.a, p.b, siblingIndex(e, true, false))
+		idx, ok := siblingIndex(e, true, false, budget, 0)
+		return ok && nthMatch(p.a, p.b, idx)
 	case "nth-last-of-type":
-		return nthMatch(p.a, p.b, siblingIndex(e, true, true))
+		idx, ok := siblingIndex(e, true, true, budget, 0)
+		return ok && nthMatch(p.a, p.b, idx)
 	case "root":
 		return e.Parent() == nil
 	case "link", "any-link":
@@ -689,21 +775,38 @@ func (p pseudoSel) match(e Element, budget *int) bool {
 }
 
 // siblingIndex 是元素在兄弟里排第几（从 1 数）；ofType 只数同标签的，fromEnd 从后往前数。
-func siblingIndex(e Element, ofType, fromEnd bool) int {
+// 每步从 budget 扣；步数耗尽返回 (0, false)。limit > 0 时数到 limit 就停（如 :first-of-type 只要知道 > 1）。
+func siblingIndex(e Element, ofType, fromEnd bool, budget *int, limit int) (int, bool) {
 	n := 1
 	step := Element.Prev
 	if fromEnd {
 		step = Element.Next
 	}
+	et := ""
+	if ofType {
+		et = e.Tag()
+	}
 	for q := step(e); q != nil; q = step(q) {
-		if !ofType || strings.EqualFold(q.Tag(), e.Tag()) {
+		*budget--
+		if *budget <= 0 {
+			return 0, false
+		}
+		if !ofType {
 			n++
+			if limit > 0 && n >= limit {
+				return n, true
+			}
+		} else if qt := q.Tag(); qt == et || strings.EqualFold(qt, et) {
+			n++
+			if limit > 0 && n >= limit {
+				return n, true
+			}
 		}
 		if n > 100000 {
 			break
 		}
 	}
-	return n
+	return n, true
 }
 
 func nthMatch(a, b, k int) bool {

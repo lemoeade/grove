@@ -127,21 +127,22 @@ type Server struct {
 
 	ring Ring // stderr、服务器日志、本端记的事（跨进程重启留着）
 
-	mu       sync.Mutex
-	state    State
-	err      error
-	sess     *session
-	docs     map[DocumentURI]*docState
-	folders  map[folderRef]bool
-	wire     int32 // 发给服务器的版本号，整个 Server 递增（同一个 URI 关了再开也不会倒退）
-	crashes  []time.Time
-	retry    Timer
-	retryAt  time.Time
-	idle     Timer
-	debounce Timer
-	events   []func()
-	draining bool
-	gone     bool // Manager.forget 把它从表里去掉了（Stopped）：Ensure 看到就另建一个
+	mu        sync.Mutex
+	state     State
+	stateAtom atomic.Int32 // state 的原子镜像（都在 s.mu 下写，供 State() 无锁读）
+	err       error
+	sess      *session
+	docs      map[DocumentURI]*docState
+	folders   map[folderRef]bool
+	wire      int32 // 发给服务器的版本号，整个 Server 递增（同一个 URI 关了再开也不会倒退）
+	crashes   []time.Time
+	retry     Timer
+	retryAt   time.Time
+	idle      Timer
+	debounce  Timer
+	events    []func()
+	draining  bool
+	gone      bool // Manager.forget 把它从表里去掉了（Stopped）：Ensure 看到就另建一个
 
 	feats     atomic.Pointer[Features] // 就绪时的能力，Features() 不拿锁读
 	progText  string                   // Status.Progress
@@ -156,11 +157,14 @@ type folderRef struct {
 
 // session 是一次进程的生命。
 type session struct {
+	ctx       context.Context
+	cancel    context.CancelFunc // stopLocked / endLocked 立即取消，打断 LoginEnv 并阻止启动已停用的进程
 	proc      Process
 	conn      *Conn
 	pid       int
 	ready     bool
 	stopping  bool // 是本端要停（或已经按崩溃处理过）：watch 看到退出时不再当崩溃
+	inFlight  int  // 正在等回复的请求数（>0 时空闲计时不触发，避免打断 WorkspaceSymbols 等长请求）
 	caps      ServerCapabilities
 	enc       Encoding
 	folders   []string // 服务器现在有的 folder
@@ -170,10 +174,10 @@ type session struct {
 	watchers  map[string][]watcher // didChangeWatchedFiles 的注册 id → glob
 	progress  map[string]*progressItem
 	progSeq   int
-	token     *editToken  // ExecuteCommand 开的一次性令牌：有效期内的一次 workspace/applyEdit 交给 app
-	errw      *headWriter // 这次进程的 stderr（进环形缓冲，另外留开头一段）
-	rec       *pidRecord  // Options.PidDir 下的记录（没记时为 nil）
-	broken    error       // 连接断了而进程还活着（坏帧，见 FrameError；或它关了管道）：watch 拿它当崩溃原因
+	tokens    []*editToken // ExecuteCommand 开的一次性令牌队列：支持多窗口并发执行命令不互相覆盖
+	errw      *headWriter  // 这次进程的 stderr（进环形缓冲，另外留开头一段）
+	rec       *pidRecord   // Options.PidDir 下的记录（没记时为 nil）
+	broken    error        // 连接断了而进程还活着（坏帧，见 FrameError；或它关了管道）：watch 拿它当崩溃原因
 	teardown  sync.Once
 }
 
@@ -228,11 +232,9 @@ func (s *Server) Name() string { return s.spec.Name }
 // Spec 是它的 Spec。
 func (s *Server) Spec() Spec { return s.spec }
 
-// State 是现在的状态。
+// State 是现在的状态（无锁原子读，可在主线程每帧调用）。
 func (s *Server) State() State {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.state
+	return State(s.stateAtom.Load())
 }
 
 // Capabilities 是服务器就绪后报的能力；没就绪时 ok 为 false。
@@ -288,6 +290,7 @@ func (s *Server) drain() {
 	for {
 		s.mu.Lock()
 		if len(s.events) == 0 {
+			s.events = nil
 			s.draining = false
 			s.mu.Unlock()
 			return
@@ -302,6 +305,7 @@ func (s *Server) drain() {
 
 func (s *Server) setStateLocked(st State, err error) {
 	s.state, s.err = st, err
+	s.stateAtom.Store(int32(st))
 	s.emitChangedLocked()
 }
 
@@ -342,7 +346,11 @@ func (s *Server) ownersLocked(uri DocumentURI, path string) []any {
 }
 
 func within(path, root string) bool {
-	return path == root || strings.HasPrefix(path, strings.TrimSuffix(root, string(filepath.Separator))+string(filepath.Separator))
+	if path == root {
+		return true
+	}
+	r := strings.TrimSuffix(root, string(filepath.Separator))
+	return len(path) > len(r) && path[len(r)] == filepath.Separator && strings.HasPrefix(path, r)
 }
 
 func (s *Server) emitDiagLocked(ev Diagnostics) {
@@ -495,20 +503,27 @@ func (s *Server) wakeLocked() {
 			return
 		}
 		if d := s.retryAt.Sub(s.m.o.Clock.Now()); d > 0 {
-			s.retry = s.m.o.Clock.AfterFunc(d, s.retryFire)
+			s.armRetryLocked(d)
 			return
 		}
 		s.startLocked()
 	}
 }
 
-func (s *Server) retryFire() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.retry = nil
-	if s.state == Failed && s.sess == nil && s.wantedLocked() {
-		s.startLocked()
-	}
+func (s *Server) armRetryLocked(d time.Duration) {
+	var t Timer
+	t = s.m.o.Clock.AfterFunc(d, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.retry != t {
+			return
+		}
+		s.retry = nil
+		if s.state == Failed && s.sess == nil && s.wantedLocked() {
+			s.startLocked()
+		}
+	})
+	s.retry = t
 }
 
 func (s *Server) stopTimer(t *Timer) {
@@ -523,7 +538,9 @@ func (s *Server) startLocked() {
 		return
 	}
 	s.stopTimer(&s.retry)
+	sctx, scancel := context.WithCancel(context.Background())
 	ss := &session{
+		ctx: sctx, cancel: scancel,
 		exited: make(chan struct{}), published: map[DocumentURI]bool{}, regs: map[string]string{},
 		watchers: map[string][]watcher{}, progress: map[string]*progressItem{},
 	}
@@ -536,9 +553,18 @@ func (s *Server) startLocked() {
 
 // run 在后台起进程、initialize，成功后发 initialized 和所有登记文档的 didOpen。
 func (s *Server) run(ss *session, folders []string) {
-	ctx, cancel := context.WithTimeout(context.Background(), s.m.o.InitTimeout)
+	watched := false
+	defer func() {
+		if !watched {
+			close(ss.exited)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(ss.ctx, s.m.o.InitTimeout)
 	defer cancel()
 	env, err := s.m.env(ctx)
+	if ss.ctx.Err() != nil {
+		return // 取环境期间已被停掉或移除，绝不再找路径或起进程
+	}
 	if err != nil {
 		s.logf("登录环境：%v", err)
 	}
@@ -548,10 +574,19 @@ func (s *Server) run(ss *session, folders []string) {
 	} else {
 		path, err = LookPath(s.spec.Cmd[0], env)
 	}
+	if ss.ctx.Err() != nil {
+		return
+	}
 	if err != nil {
 		s.mu.Lock()
 		s.failLocked(ss, Missing, err)
 		s.mu.Unlock()
+		return
+	}
+	s.mu.Lock()
+	stopped := s.sess != ss || ss.stopping
+	s.mu.Unlock()
+	if stopped {
 		return
 	}
 	dir := s.root
@@ -578,9 +613,9 @@ func (s *Server) run(ss *session, folders []string) {
 		ss.kill()
 		proc.Wait()
 		rec.remove()
-		close(ss.exited)
 		return
 	}
+	watched = true
 	go s.watch(ss)
 	go s.watchConn(ss)
 	s.mu.Unlock()
@@ -632,8 +667,11 @@ func (s *Server) run(ss *session, folders []string) {
 		ss.enc = UTF16
 	}
 	ss.ready = true
+	// 先更新 stateAtom 再发布 feats，确保无锁读到 Features().Ready == true 时 State() 必已是 Ready
+	s.state, s.err = Ready, nil
+	s.stateAtom.Store(int32(Ready))
 	s.feats.Store(featuresOf(ss.caps, ss.enc))
-	s.setStateLocked(Ready, nil)
+	s.emitChangedLocked()
 	s.syncFoldersLocked()
 	if s.sess != ss {
 		return // 为了加 folder 重启了
@@ -767,12 +805,15 @@ func (w *headWriter) firstLine() string {
 // endLocked 把 ss 从 Server 上摘下：清诊断、文档改回没打开。
 func (s *Server) endLocked(ss *session) {
 	ss.stopping = true
+	if ss.cancel != nil {
+		ss.cancel()
+	}
 	s.sess = nil
 	s.clearDiagsLocked(ss)
 	for _, ds := range s.docs {
 		ds.opened, ds.sender, ds.sent, ds.diags = false, nil, nil, nil
 	}
-	ss.token = nil
+	ss.tokens = nil
 	s.stopTimer(&s.idle)
 	s.stopTimer(&s.debounce)
 	s.feats.Store(nil)
@@ -812,7 +853,7 @@ func (s *Server) crashLocked(ss *session, err error) {
 	s.retryAt = now.Add(delay)
 	s.setStateLocked(Failed, err)
 	if len(s.docs) > 0 {
-		s.retry = s.m.o.Clock.AfterFunc(delay, s.retryFire)
+		s.armRetryLocked(delay)
 	}
 }
 
@@ -846,26 +887,36 @@ func (s *Server) stopLocked(timeout time.Duration, next State, then func()) <-ch
 	return done
 }
 
-// shutdown 按协议停进程：shutdown（最多等一半时间）→ exit → 等退出，到 timeout 的九成还没退就杀进程组。
+// shutdown 按协议停进程：就绪时发 shutdown（最多等一半时间）→ exit → 等退出，到 timeout 的九成还没退就杀进程组；
+// 还没就绪时直接杀进程组，不白等九成超时。
 func (s *Server) shutdown(ss *session, timeout time.Duration) {
 	start := time.Now()
 	s.mu.Lock()
 	proc, conn, ready := ss.proc, ss.conn, ss.ready
 	s.mu.Unlock()
 	if proc == nil {
-		return // 还在起：run 起完看到 stopping 会自己收拾
+		// 还在取环境或起进程（Spawner.Spawn / newRecord）：run 看到 stopping 会自己收拾并关闭 ss.exited，
+		// 这里最多等 timeout，确保 StopAll 返回前新进程已清理完毕。
+		wait := time.NewTimer(max(0, timeout))
+		defer wait.Stop()
+		select {
+		case <-ss.exited:
+		case <-wait.C:
+			s.logf("启动期间停止超时，进程尚未收尾")
+		}
+		return
 	}
 	if ready {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout/2)
 		conn.Call(ctx, MethodShutdown, nil, nil)
 		cancel()
 		conn.Notify(MethodExit, nil)
-	}
-	killAt := time.NewTimer(max(0, timeout*9/10-time.Since(start)))
-	defer killAt.Stop()
-	select {
-	case <-ss.exited:
-	case <-killAt.C:
+		killAt := time.NewTimer(max(0, timeout*9/10-time.Since(start)))
+		defer killAt.Stop()
+		select {
+		case <-ss.exited:
+		case <-killAt.C:
+		}
 	}
 	ss.kill()
 	grace := time.NewTimer(max(0, timeout-time.Since(start)) + 50*time.Millisecond)
@@ -902,19 +953,35 @@ func (s *Server) restartSessionLocked() {
 	})
 }
 
+func (s *Server) reqDone(ss *session) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ss.inFlight > 0 {
+		ss.inFlight--
+	}
+	if s.sess == ss {
+		s.armIdleLocked()
+	}
+}
+
 func (s *Server) armIdleLocked() {
-	if len(s.docs) > 0 || s.sess == nil || s.idle != nil {
+	if len(s.docs) > 0 || s.sess == nil || s.sess.inFlight > 0 || s.idle != nil {
 		return
 	}
-	s.idle = s.m.o.Clock.AfterFunc(time.Duration(s.m.idle.Load()), func() {
+	var t Timer
+	t = s.m.o.Clock.AfterFunc(time.Duration(s.m.idle.Load()), func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		if s.idle != t {
+			return
+		}
 		s.idle = nil
-		if len(s.docs) == 0 && s.sess != nil {
+		if len(s.docs) == 0 && s.sess != nil && s.sess.inFlight == 0 {
 			s.logf("没有打开的文档，空闲关闭")
 			s.stopLocked(s.m.o.StopTimeout, Idle, nil)
 		}
 	})
+	s.idle = t
 }
 
 // ---- 文档 ----
@@ -1056,12 +1123,17 @@ func (s *Server) scheduleSyncLocked() {
 		return
 	}
 	if s.debounce == nil {
-		s.debounce = s.m.o.Clock.AfterFunc(d, func() {
+		var t Timer
+		t = s.m.o.Clock.AfterFunc(d, func() {
 			s.mu.Lock()
 			defer s.mu.Unlock()
+			if s.debounce != t {
+				return
+			}
 			s.debounce = nil
 			s.syncAllLocked()
 		})
+		s.debounce = t
 	}
 }
 
@@ -1247,8 +1319,12 @@ func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams, raws []j
 		items = nil
 	}
 	path, _ := p.URI.Path()
-	ev := Diagnostics{Server: s.spec.Name, URI: p.URI, Path: path, Encoding: ss.enc, Items: items}
-	if ds := s.docs[p.URI]; ds != nil && len(ds.sent) > 0 {
+	uri := p.URI
+	if path != "" {
+		uri = FileURI(path)
+	}
+	ev := Diagnostics{Server: s.spec.Name, URI: uri, Path: path, Encoding: ss.enc, Items: items}
+	if ds := s.docs[uri]; ds != nil && len(ds.sent) > 0 {
 		snap := ds.sent[len(ds.sent)-1]
 		if p.Version != nil {
 			i := slices.IndexFunc(ds.sent, func(x sentSnap) bool { return x.wire == *p.Version })
@@ -1258,34 +1334,28 @@ func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams, raws []j
 			snap = ds.sent[i]
 		}
 		ev.Holder, ev.Version, ev.Text = snap.holder, snap.version, snap.text
-		ds.diags = nil
-		for i, r := range raws {
-			if i < len(items) {
-				ds.diags = append(ds.diags, rawDiag{r: items[i].Range, raw: r})
+		n := min(len(raws), len(items))
+		if n == 0 {
+			ds.diags = nil
+		} else {
+			ds.diags = make([]rawDiag, n)
+			for i := range n {
+				ds.diags[i] = rawDiag{r: items[i].Range, raw: raws[i]}
 			}
 		}
 	}
-	ss.published[p.URI] = items != nil
+	ss.published[uri] = items != nil
 	s.emitDiagLocked(ev)
 }
 
 // ---- 请求 ----
 
-// prepare 是只带位置的请求（definition、hover）的开头，见 begin。
-func (s *Server) prepare(ctx context.Context, d Doc, off int, method string, need func(ServerCapabilities) bool) (*call, Encoding, error) {
-	k, _, enc, err := s.begin(ctx, &d, method, need, posParams(d, off))
-	return k, enc, err
-}
-
 // Definition 问 d 里字节 off 处的定义。会先把 d 的文本同步给服务器。没就绪返回 ErrNotReady，
 // ctx 取消时给服务器发 $/cancelRequest 并返回 ctx.Err()。结果带请求时的 Holder 和 Version。
 func (s *Server) Definition(ctx context.Context, d Doc, off int) (Definition, error) {
-	k, enc, err := s.prepare(ctx, d, off, MethodDefinition, func(c ServerCapabilities) bool { return c.DefinitionProvider })
-	if err != nil {
-		return Definition{}, err
-	}
 	var locs Locations
-	if err := k.wait(ctx, &locs); err != nil {
+	_, enc, _, err := s.callRaw(ctx, &d, MethodDefinition, func(c ServerCapabilities) bool { return c.DefinitionProvider }, posParams(d, off), &locs)
+	if err != nil {
 		return Definition{}, err
 	}
 	return Definition{Holder: d.Holder, Version: d.Version, Encoding: enc, Locations: locs}, nil
@@ -1293,12 +1363,9 @@ func (s *Server) Definition(ctx context.Context, d Doc, off int) (Definition, er
 
 // Hover 问 d 里字节 off 处的悬停内容；同 Definition。
 func (s *Server) Hover(ctx context.Context, d Doc, off int) (Hover, error) {
-	k, enc, err := s.prepare(ctx, d, off, MethodHover, func(c ServerCapabilities) bool { return c.HoverProvider })
-	if err != nil {
-		return Hover{}, err
-	}
 	var res HoverResult
-	if err := k.wait(ctx, &res); err != nil {
+	_, enc, _, err := s.callRaw(ctx, &d, MethodHover, func(c ServerCapabilities) bool { return c.HoverProvider }, posParams(d, off), &res)
+	if err != nil {
 		return Hover{}, err
 	}
 	h := Hover{Holder: d.Holder, Version: d.Version, Contents: res.Contents, Start: -1, End: -1}

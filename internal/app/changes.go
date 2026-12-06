@@ -6,13 +6,14 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
+	"unsafe"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
-	"time"
 )
 
 // GitPanel 是 Git 栏（Workspace 那一份）的状态：选中的行和多选、停在工作树 / 贮藏 / 未跟踪目录上的选中、
@@ -35,7 +36,8 @@ type GitPanel struct {
 	wtShowOn    bool     // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
 	stashShowOn bool     // 上次套上的"在 Git 栏显示贮藏"
 
-	wtAg wtAgentFrame // 这一帧算过的各工作树上的 agent（wtstate.go）
+	wtAg      wtAgentFrame // 这一帧算过的各工作树上的 agent（wtstate.go）
+	rowsCache gitRowsCache // GitRows 的缓存（任意输入或状态变化时重算）
 }
 
 func panelExtKey() repo.ExtKey[RepoPanel] { return repo.ExtKey[RepoPanel]{Name: "app.panel"} }
@@ -58,10 +60,11 @@ type RepoPanel struct {
 	amendKeep  string // 勾上之前框里写着的（取消勾选时放回去）
 	amendMsg   string // 勾上时填进去的上一次提交的信息
 	msgPos     int    // 提交框里 ↑ 翻到提交信息历史的第几条（从 1 起），0 为没在翻
+	ver        int    // 面板展开 / 折叠变化计数（供 GitRows 缓存校验）
 }
 
 // unfold 展开仓库段（跳到它的时候）。
-func (p *RepoPanel) unfold() { p.Fold = FoldOpen }
+func (p *RepoPanel) unfold() { p.Fold = FoldOpen; p.ver++ }
 
 // amending 是提交框里勾着“修改上一次提交”。
 func (p *RepoPanel) amending() bool { return p.Amend }
@@ -69,22 +72,35 @@ func (p *RepoPanel) amending() bool { return p.Amend }
 // hasMessage 是提交框里写了字（不算空白）。
 func (p *RepoPanel) hasMessage() bool { return strings.TrimSpace(p.CommitMsg) != "" }
 
-// groupKeys 是 state.json 里认得的分组键；别的（手改坏的、以后版本加的）读的时候不要。
-// 旧的 "untracked"（未跟踪以前单独一组）也不认：读到就扔，不用升格式版本。
-var groupKeys = []string{GroupConflict, GroupStaged, GroupUnstaged, GroupStash}
-
-// foldNames 是 Git 栏仓库段的折叠在 state.json 里的写法。
-var foldNames = map[int]string{FoldOpen: "open", FoldClosed: "closed"}
-
 // savePanel 把仓库 r 的 Git 栏段的折叠、点过的分组、工作树块记进会话 s。
 func (gm GitMod) savePanel(s *workspace.Session, r *Repo) { PanelOf(r).save(s, r.Root) }
 
 // restorePanel 照会话 s 放回仓库 r 的 Git 栏段的折叠、点过的分组、工作树块。
 func (gm GitMod) restorePanel(s *workspace.Session, r *Repo) { PanelOf(r).restore(s, r.Root) }
 
+// foldName 是 Git 栏仓库段的折叠在 state.json 里的写法。
+func foldName(fold int) string {
+	switch fold {
+	case FoldOpen:
+		return "open"
+	case FoldClosed:
+		return "closed"
+	}
+	return ""
+}
+
+// knownGroupKey 是 state.json 里认得的分组键；别的（手改坏的、以后版本加的、旧的 "untracked"）读的时候扔掉。
+func knownGroupKey(g string) bool {
+	switch g {
+	case GroupConflict, GroupStaged, GroupUnstaged, GroupStash:
+		return true
+	}
+	return false
+}
+
 // save 把这个仓库段的折叠、点过的分组、工作树块记进会话 s（root 是仓库根）。
 func (p *RepoPanel) save(s *workspace.Session, root string) {
-	if fold := foldNames[p.Fold]; fold != "" {
+	if fold := foldName(p.Fold); fold != "" {
 		if s.Git == nil {
 			s.Git = map[string]string{}
 		}
@@ -111,7 +127,7 @@ func (p *RepoPanel) restore(s *workspace.Session, root string) {
 	}
 	p.Toggled = nil
 	for _, g := range s.Groups[root] {
-		if slices.Contains(groupKeys, g) {
+		if knownGroupKey(g) {
 			if p.Toggled == nil {
 				p.Toggled = map[string]bool{}
 			}
@@ -119,6 +135,7 @@ func (p *RepoPanel) restore(s *workspace.Session, root string) {
 		}
 	}
 	p.WtOpen = slices.Contains(s.WtOpen, root)
+	p.ver++
 }
 
 func (g *GitPanel) init(showWt, showStash bool) {
@@ -219,6 +236,7 @@ func (gm GitMod) ToggleGitGroup(r *Repo, key string) {
 	} else {
 		PanelOf(r).Toggled[key] = true
 	}
+	PanelOf(r).ver++
 	gm.syncChangeSel() // 选中的那项收进去了就不选
 	gm.a.MarkDirty()
 }
@@ -293,6 +311,7 @@ func (gm GitMod) ToggleGitRepo(r *Repo) {
 	} else {
 		PanelOf(r).Fold = FoldOpen
 	}
+	PanelOf(r).ver++
 	gm.a.MarkDirty()
 }
 
@@ -306,6 +325,7 @@ func (gm GitMod) SetAllGitOpen(open bool) {
 		if open {
 			PanelOf(r).Fold = FoldOpen
 		}
+		PanelOf(r).ver++
 	}
 	gm.a.MarkDirty()
 }
@@ -327,23 +347,283 @@ func (gm GitMod) OpenCommit(r *Repo) {
 	if !gm.GitOpen(r) {
 		PanelOf(r).Fold = FoldOpen
 	}
+	PanelOf(r).ver++
 	gm.a.UseRepo(r)
 }
 
+type gitRowsKey struct {
+	lang          string
+	showWt        bool
+	showStash     bool
+	wtExp         *WtExpand
+	wtExpRepo     *Repo
+	wtExpPath     string
+	wtExpFilesPtr *git.Change
+	wtExpFilesLen int
+	wtExpCommits  int
+	wtExpLoading  bool
+}
+
+type gitRepoSnap struct {
+	r           *Repo
+	plain       bool
+	loaded      bool
+	loadedAt    int64
+	hasErr      bool
+	errMsg      string
+	count       int
+	staged      int
+	unstaged    int
+	untracked   int
+	conflicts   int
+	changesPtr  *git.Change
+	changesLen  int
+	firstChange git.Change
+	lastChange  git.Change
+	ongoing     git.Ongoing
+	progress    git.Progress
+	stashesPtr  *git.Stash
+	stashesLen  int
+	fold        int
+	panelVer    int
+	commitShown bool
+	toggledMask uint8
+	wtOpen      bool
+	hasWt       bool
+	wtLen       int
+	wtPtr       *Worktree
+	stashHash   uint64
+	dirHash     uint64
+	wtHash      uint64
+}
+
+type gitRowsCache struct {
+	valid bool
+	key   gitRowsKey
+	repos []gitRepoSnap
+	rows  []ChangeRow
+}
+
+func (gm GitMod) gitRowsKeyOf() gitRowsKey {
+	s := &gm.a.W.Shared.Settings
+	k := gitRowsKey{
+		lang:      i18n.Lang(),
+		showWt:    s.ShowWorktrees,
+		showStash: s.ShowStashes,
+		wtExp:     gm.a.Ws.Git.WtExp,
+	}
+	if x := k.wtExp; x != nil {
+		k.wtExpRepo = x.Repo
+		k.wtExpPath = x.Path
+		k.wtExpFilesLen = len(x.Files)
+		k.wtExpCommits = x.Commits
+		k.wtExpLoading = x.Loading
+		if len(x.Files) > 0 {
+			k.wtExpFilesPtr = &x.Files[0]
+		}
+	}
+	return k
+}
+
+func (gm GitMod) gitRepoSnapOf(r *Repo, showWt, showStash bool) gitRepoSnap {
+	p := PanelOf(r)
+	s := gitRepoSnap{
+		r:           r,
+		plain:       r.Plain,
+		loaded:      r.Loaded,
+		loadedAt:    r.LoadedAt.UnixNano(),
+		count:       r.Status.Count,
+		staged:      r.Status.Staged,
+		unstaged:    r.Status.Unstaged,
+		untracked:   r.Status.Untracked,
+		conflicts:   r.Status.Conflicts,
+		changesLen:  len(r.Status.Changes),
+		ongoing:     r.Extra.Ongoing,
+		progress:    r.Extra.Progress,
+		stashesLen:  len(r.Extra.Stashes),
+		fold:        p.Fold,
+		panelVer:    p.ver,
+		commitShown: CommitShown(r),
+		wtOpen:      p.WtOpen,
+		hasWt:       r.HasWorktrees(),
+		wtLen:       len(r.Wt.List),
+	}
+	if r.Err != nil {
+		s.hasErr, s.errMsg = true, r.Err.Error()
+	}
+	if len(r.Status.Changes) > 0 {
+		s.changesPtr = &r.Status.Changes[0]
+		s.firstChange = r.Status.Changes[0]
+		s.lastChange = r.Status.Changes[len(r.Status.Changes)-1]
+	}
+	if len(r.Extra.Stashes) > 0 {
+		s.stashesPtr = &r.Extra.Stashes[0]
+	}
+	if len(r.Wt.List) > 0 {
+		s.wtPtr = &r.Wt.List[0]
+	}
+	if p.Toggled[GroupConflict] {
+		s.toggledMask |= 1 << 0
+	}
+	if p.Toggled[GroupStaged] {
+		s.toggledMask |= 1 << 1
+	}
+	if p.Toggled[GroupUnstaged] {
+		s.toggledMask |= 1 << 2
+	}
+	if p.Toggled[GroupStash] {
+		s.toggledMask |= 1 << 3
+	}
+	if !gm.GitOpen(r) {
+		return s
+	}
+	if showStash && len(r.Extra.Stashes) > 0 && p.GroupOpen(GroupStash) {
+		sh := newFNV64()
+		for _, st := range r.Extra.Stashes {
+			sh.writeString(st.Hash)
+			sh.writeByte(0)
+			sh.writeString(st.Ref)
+			sh.writeByte(0)
+			sh.writeString(st.Message)
+			sh.writeByte(0)
+			if p.StashOpen[st.Hash] {
+				sh.writeByte(1)
+				if fs, read := p.StashFiles[st.Hash]; read {
+					sh.writeByte(1)
+					sh.writeUint64(uint64(len(fs)))
+					if len(fs) > 0 {
+						sh.writeString(fs[0].Path)
+						sh.writeByte(0)
+						sh.writeString(fs[len(fs)-1].Path)
+					}
+				} else {
+					sh.writeByte(0)
+				}
+			} else {
+				sh.writeByte(0)
+			}
+		}
+		s.stashHash = uint64(sh)
+	}
+	if len(p.DirOpen) > 0 && r.Status.Count > 0 {
+		cs := r.Status.Changes
+		tail := cs
+		if u := r.Status.Untracked; u > 0 && u <= len(cs) && r.Status.Conflicts+r.Status.Staged+r.Status.Unstaged+u == len(cs) {
+			tail = cs[len(cs)-u:]
+		}
+		dh := newFNV64()
+		for _, ch := range tail {
+			if !ch.Dir || !p.DirOpen[ch.Path] {
+				continue
+			}
+			dh.writeString(ch.Path)
+			dh.writeByte(0)
+			if fs, ok := r.Status.DirFiles[ch.Path]; ok {
+				dh.writeByte(1)
+				dh.writeUint64(uint64(len(fs)))
+				if len(fs) > 0 {
+					// O(1) 校验：切片底指针、长度与首/中/尾三项即可发现换切片与常见改写，避免每帧对上千文件名全量哈希
+					dh.writeUint64(uint64(uintptr(unsafe.Pointer(unsafe.SliceData(fs)))))
+					dh.writeString(fs[0])
+					dh.writeByte(0)
+					if len(fs) > 2 {
+						dh.writeString(fs[len(fs)/2])
+						dh.writeByte(0)
+					}
+					if len(fs) > 1 {
+						dh.writeString(fs[len(fs)-1])
+					}
+				}
+			} else {
+				dh.writeByte(0)
+			}
+			if r.Status.DirMore[ch.Path] {
+				dh.writeByte(1)
+			} else {
+				dh.writeByte(0)
+			}
+		}
+		s.dirHash = uint64(dh)
+	}
+	if r.Err == nil && r.Loaded && showWt && r.HasWorktrees() && gm.WtShown(r) {
+		wh := newFNV64()
+		for _, w := range r.Wt.List {
+			wh.writeString(w.Path)
+			wh.writeByte(0)
+			wh.writeString(w.Head)
+			wh.writeByte(0)
+			wh.writeString(w.Branch)
+			wh.writeByte(0)
+			wh.writeString(w.LockReason)
+			wh.writeByte(0)
+			wh.writeString(w.PruneReason)
+			var flags byte
+			if w.Main {
+				flags |= 1 << 0
+			}
+			if w.Bare {
+				flags |= 1 << 1
+			}
+			if w.Detached {
+				flags |= 1 << 2
+			}
+			if w.Locked {
+				flags |= 1 << 3
+			}
+			if w.Prunable {
+				flags |= 1 << 4
+			}
+			if gm.WtExpanded(r, w) && !w.Main && gm.term().agentHasPane(gm.WtAgent(r, w)) {
+				flags |= 1 << 5
+			}
+			wh.writeByte(flags)
+			wh.writeUint64(uint64(gm.WtState(r, w)))
+		}
+		s.wtHash = uint64(wh)
+	}
+	return s
+}
+
 // GitRows 是 Git 栏现在的行：每个仓库一段，按列表里仓库的顺序。
+// 结果缓存在 GitPanel 上，输入、仓库状态、工作树 / 贮藏展开或语言不变时零分配复用。
 func (gm GitMod) GitRows() []ChangeRow {
+	rs := gm.a.Ws.Repos
+	key := gm.gitRowsKeyOf()
+	cache := &gm.a.Ws.Git.rowsCache
+	// 若调用方误用原地修改切片（如测试里的 slices.DeleteFunc），末行 Repo 会被清成 nil，此时直接失效重算
+	intact := len(cache.rows) == 0 || (cache.rows[0].Kind == RowRepo && cache.rows[len(cache.rows)-1].Repo != nil)
+	if cache.valid && intact && cache.key == key && len(cache.repos) == len(rs) {
+		hit := true
+		for i, r := range rs {
+			if gm.gitRepoSnapOf(r, key.showWt, key.showStash) != cache.repos[i] {
+				hit = false
+				break
+			}
+		}
+		if hit {
+			return cache.rows
+		}
+	}
 	n := 0
-	for _, r := range gm.a.Ws.Repos {
+	for _, r := range rs {
+		if !gm.GitOpen(r) {
+			n++
+			continue
+		}
+		p := PanelOf(r)
 		n += 1 + len(r.Status.Changes) + 8 + len(r.Extra.Stashes)
-		for h := range PanelOf(r).StashOpen {
-			n += len(PanelOf(r).StashFiles[h])
+		for h := range p.StashOpen {
+			n += len(p.StashFiles[h])
+		}
+		for d := range p.DirOpen {
+			n += len(r.Status.DirFiles[d])
 		}
 		if gm.WtShown(r) {
 			n += len(r.Wt.List)
 		}
 	}
 	rows := make([]ChangeRow, 0, n)
-	for _, r := range gm.a.Ws.Repos {
+	for _, r := range rs {
 		rows = append(rows, ChangeRow{Kind: RowRepo, Repo: r})
 		if !gm.GitOpen(r) {
 			continue
@@ -370,6 +650,15 @@ func (gm GitMod) GitRows() []ChangeRow {
 			rows = appendStashes(rows, r, &gm.a.W.Shared.Settings)
 		}
 	}
+	if cap(cache.repos) < len(rs) {
+		cache.repos = make([]gitRepoSnap, len(rs))
+	} else {
+		cache.repos = cache.repos[:len(rs)]
+	}
+	for i, r := range rs {
+		cache.repos[i] = gm.gitRepoSnapOf(r, key.showWt, key.showStash)
+	}
+	cache.valid, cache.key, cache.rows = true, key, rows
 	return rows
 }
 
@@ -584,6 +873,12 @@ func nextStop(rows []ChangeRow, i, d int) int {
 	return -1
 }
 
+// dirsUpdated 在后台补齐未跟踪目录列表（lateDirs）后失效 GitRows 缓存并同步选中项。
+func (gm GitMod) dirsUpdated(r *Repo) {
+	PanelOf(r).ver++
+	gm.syncChangeSel()
+}
+
 // syncChangeSel 让 Git 栏的选中行跟着当前标签：当前标签是某项未提交改动的 Diff、展开的贮藏里一个文件的 Diff、
 // 或一个冲突文件就选中那一行（不管它是从 Git 栏、文件树、标签条还是 ‹ › 切过来的），否则哪行都不选。
 // 状态重读后行号会变，也再对一次。选中停在一个工作树或一条贮藏上时，只要当前标签还是那时的、那一行还在，
@@ -660,10 +955,17 @@ func (gm GitMod) GitRowOf(r *Repo) int {
 func (gm GitMod) ClearOutput() { gm.a.W.Output = nil }
 
 // SetCommitMsg 换掉仓库 r 的提交信息（提交框里按提交键时界面拿到的整段字）。
-func (gm GitMod) SetCommitMsg(r *Repo, msg string) { PanelOf(r).CommitMsg = msg }
+func (gm GitMod) SetCommitMsg(r *Repo, msg string) {
+	p := PanelOf(r)
+	was := p.CommitMsg != ""
+	p.CommitMsg = msg
+	if (msg != "") != was {
+		p.ver++
+	}
+}
 
 // CloseCommitBox 收起仓库 r 的提交框（空着时按 Esc）。
-func (gm GitMod) CloseCommitBox(r *Repo) { PanelOf(r).CommitOpen = false }
+func (gm GitMod) CloseCommitBox(r *Repo) { PanelOf(r).CommitOpen = false; PanelOf(r).ver++ }
 
 // GitMod 是 Git 面板模块：改动列表、暂存、贮藏、提交框（75 个方法，原来挂在 App 上）。零值不能用：从 App.Git() 拿。
 type GitMod struct{ a *App }

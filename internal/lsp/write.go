@@ -1,12 +1,12 @@
 package lsp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 	"unicode"
@@ -69,13 +69,10 @@ type renameParams struct {
 // PrepareRename 问 d 里字节 off 处能不能改名、改哪一段。服务器不支持 prepareRename 时是 ErrUnsupported
 // （app 可以直接 Rename）。见 requests.go 开头的约定。
 func (s *Server) PrepareRename(ctx context.Context, d Doc, off int) (PrepareRename, error) {
-	k, _, enc, err := s.begin(ctx, &d, MethodPrepareRename,
-		func(c ServerCapabilities) bool { return c.RenameProvider && c.PrepareRename }, posParams(d, off))
-	if err != nil {
-		return PrepareRename{}, err
-	}
 	var raw json.RawMessage
-	if err := k.wait(ctx, &raw); err != nil {
+	_, enc, _, err := s.callRaw(ctx, &d, MethodPrepareRename,
+		func(c ServerCapabilities) bool { return c.RenameProvider && c.PrepareRename }, posParams(d, off), &raw)
+	if err != nil {
 		return PrepareRename{}, err
 	}
 	return decodePrepareRename(raw, d, off, enc)
@@ -159,15 +156,12 @@ func identAt(t Text, off int) (a, z int) {
 // 服务器回 null 时是空编辑（WorkspaceEdit.Empty）。编辑对着的打开文档的版本找不回来是 ErrEditVersion。
 // 见 requests.go 开头的约定。
 func (s *Server) Rename(ctx context.Context, d Doc, off int, newName string) (WorkspaceEdit, error) {
-	k, ss, _, at, err := s.beginAt(ctx, &d, MethodRename, func(c ServerCapabilities) bool { return c.RenameProvider },
+	var raw json.RawMessage
+	ss, _, at, err := s.callRaw(ctx, &d, MethodRename, func(c ServerCapabilities) bool { return c.RenameProvider },
 		func(uri DocumentURI, enc Encoding) any {
 			return renameParams{TextDocument: TextDocumentIdentifier{URI: uri}, Position: ToPos(d.Text, off, enc), NewName: newName}
-		})
+		}, &raw)
 	if err != nil {
-		return WorkspaceEdit{}, err
-	}
-	var raw json.RawMessage
-	if err := k.wait(ctx, &raw); err != nil {
 		return WorkspaceEdit{}, err
 	}
 	pe, err := parseWorkspaceEdit(raw)
@@ -268,7 +262,8 @@ func (s *Server) CodeActions(ctx context.Context, d Doc, from, to int, o CodeAct
 	}
 	var diags []rawDiag
 	var allowed []string
-	k, ss, _, at, err := s.beginAt(ctx, &d, MethodCodeAction, func(c ServerCapabilities) bool {
+	var raws []json.RawMessage
+	ss, _, at, err := s.callRaw(ctx, &d, MethodCodeAction, func(c ServerCapabilities) bool {
 		// 在锁里：拿这份文档现在的诊断（切片整个换、不原地改，拿走引用就行）
 		if ds := s.docs[FileURI(d.Path)]; ds != nil {
 			diags = ds.diags
@@ -290,12 +285,8 @@ func (s *Server) CodeActions(ctx context.Context, d Doc, from, to int, o CodeAct
 			p.Context.TriggerKind = 2
 		}
 		return p
-	})
+	}, &raws)
 	if err != nil {
-		return CodeActions{}, err
-	}
-	var raws []json.RawMessage
-	if err := k.wait(ctx, &raws); err != nil {
 		return CodeActions{}, err
 	}
 	type pending struct {
@@ -335,7 +326,7 @@ func decodeCodeAction(raw json.RawMessage, allowed []string) (a CodeAction, pe *
 		return a, nil, fmt.Errorf("lsp: 代码操作解不开：%w", err)
 	}
 	a.raw = raw
-	if c := strings.TrimSpace(string(w.Command)); strings.HasPrefix(c, `"`) {
+	if c := bytes.TrimSpace(w.Command); len(c) > 0 && c[0] == '"' {
 		// 光秃秃的 Command：{title, command: string, arguments}
 		if err := json.Unmarshal(raw, &a.cmd); err != nil {
 			return a, nil, fmt.Errorf("lsp: 命令解不开：%w", err)
@@ -386,9 +377,12 @@ func (s *Server) ResolveCodeAction(ctx context.Context, a CodeAction) (CodeActio
 	}
 	s.syncAllLocked() // 防抖里还没发的改动先发：服务器按它手里的文本算编辑
 	at := s.wire
+	ss.inFlight++
+	s.stopTimer(&s.idle)
 	k := ss.conn.start(MethodCodeActionResolve, a.raw)
 	allowed := s.spec.EditCommands
 	s.mu.Unlock()
+	defer s.reqDone(ss)
 	var raw json.RawMessage
 	if err := k.wait(ctx, &raw); err != nil {
 		return a, err
@@ -466,15 +460,12 @@ func (s *Server) Formatting(ctx context.Context, d Doc, o FormatOptions) (Format
 	if o.TabSize <= 0 {
 		o.TabSize = 4
 	}
-	k, _, enc, err := s.begin(ctx, &d, MethodFormatting, func(c ServerCapabilities) bool { return c.FormattingProvider },
+	var raws []json.RawMessage
+	_, enc, _, err := s.callRaw(ctx, &d, MethodFormatting, func(c ServerCapabilities) bool { return c.FormattingProvider },
 		func(uri DocumentURI, _ Encoding) any {
 			return formattingParams{TextDocument: TextDocumentIdentifier{URI: uri}, Options: formattingOptionsWire(o)}
-		})
+		}, &raws)
 	if err != nil {
-		return Formatting{}, err
-	}
-	var raws []json.RawMessage
-	if err := k.wait(ctx, &raws); err != nil {
 		return Formatting{}, err
 	}
 	tes, err := parseTextEdits(raws)
@@ -531,22 +522,31 @@ func (s *Server) ExecuteCommand(ctx context.Context, a CodeAction) error {
 		return ErrUnsupported
 	}
 	s.syncAllLocked()
-	tok := &editToken{expires: s.m.o.Clock.Now().Add(EditTokenTTL), owner: a.owner, command: a.Command, title: a.Title, at: s.wire}
-	ss.token = tok
+	now := s.m.o.Clock.Now()
+	ss.tokens = slices.DeleteFunc(ss.tokens, func(x *editToken) bool { return !now.Before(x.expires) })
+	tok := &editToken{expires: now.Add(EditTokenTTL), owner: a.owner, command: a.Command, title: a.Title, at: s.wire}
+	ss.tokens = append(ss.tokens, tok)
+	ss.inFlight++
+	s.stopTimer(&s.idle)
 	k := ss.conn.start(MethodExecuteCommand, executeCommandParams{Command: a.Command, Arguments: a.cmd.Arguments})
 	s.mu.Unlock()
-	// 回复来了也不收回令牌：服务器先发 applyEdit 再回复，但回复由读 goroutine 直接交给这里，applyEdit 还可能排在派发
-	// goroutine 里没处理；令牌靠过期、用掉、进程换掉作废
+	defer s.reqDone(ss)
 	var raw json.RawMessage
 	err := k.wait(ctx, &raw)
 	if ctx.Err() != nil {
-		s.mu.Lock()
-		if ss.token == tok {
-			ss.token = nil
-		}
-		s.mu.Unlock()
+		s.removeToken(ss, tok)
+	} else {
+		// 服务器在回复 executeCommand 之前发出的 applyEdit 已经排进 conn.in；
+		// 经派发屏障清理未消费的令牌，既不和在途 applyEdit 竞争，也不让未触发 applyEdit 的令牌残留
+		ss.conn.afterDispatch(func() { s.removeToken(ss, tok) })
 	}
 	return err
+}
+
+func (s *Server) removeToken(ss *session, tok *editToken) {
+	s.mu.Lock()
+	ss.tokens = slices.DeleteFunc(ss.tokens, func(x *editToken) bool { return x == tok })
+	s.mu.Unlock()
 }
 
 // ApplyEditRequest 是交给 app 的一次 workspace/applyEdit（见 Sub.ApplyEdit）。
@@ -597,21 +597,51 @@ func (s *Server) onApplyEdit(ss *session, params json.RawMessage) any {
 	if err := json.Unmarshal(params, &p); err != nil {
 		return refuse("参数解不开：" + err.Error())
 	}
+	pe, parseErr := parseWorkspaceEdit(p.Edit)
 	s.mu.Lock()
-	if s.sess != ss || ss.token == nil {
+	if s.sess != ss || len(ss.tokens) == 0 {
 		s.mu.Unlock()
 		return refuse(refuseUnsolicited)
 	}
-	tok := ss.token
-	ss.token = nil // 一次性：不管后面成不成
 	clock := s.m.o.Clock
-	if !clock.Now().Before(tok.expires) {
+	now := clock.Now()
+	var expiredCmd string
+	var valid []*editToken
+	for _, x := range ss.tokens {
+		if now.Before(x.expires) {
+			valid = append(valid, x)
+		} else {
+			expiredCmd = x.command
+		}
+	}
+	ss.tokens = valid
+	if len(ss.tokens) == 0 {
 		s.mu.Unlock()
-		s.logf("workspace/applyEdit 来晚了（%s 的令牌已过期），拒绝", tok.command)
+		if expiredCmd != "" {
+			s.logf("workspace/applyEdit 来晚了（%s 的令牌已过期），拒绝", expiredCmd)
+		}
 		return refuse(refuseUnsolicited)
 	}
+	// 多窗口并发执行命令时，优先挑持有编辑涉及文件的窗口令牌，否则按先进先出取队首
+	pick := 0
+	if len(ss.tokens) > 1 && parseErr == nil && len(pe.files) > 0 {
+		matched := false
+		for i, x := range ss.tokens {
+			for _, f := range pe.files {
+				if slices.Contains(s.ownersLocked(f.uri, f.path), x.owner) {
+					pick, matched = i, true
+					break
+				}
+			}
+			if matched {
+				break
+			}
+		}
+	}
+	tok := ss.tokens[pick]
+	ss.tokens = slices.Delete(ss.tokens, pick, pick+1) // 一次性：不管后面成不成
 	var we WorkspaceEdit
-	pe, err := parseWorkspaceEdit(p.Edit)
+	err := parseErr
 	if err == nil {
 		// 不是现在的 s.wire：等用户确认、服务器算编辑时用户可能又打了字，按现在的文本解析就改错地方
 		we, err = s.toWorkspaceEditLocked(ss, pe, tok.at)

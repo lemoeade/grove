@@ -32,18 +32,27 @@ const edComplDocMinH = 60
 // edComplLabelMax 是 rich 列表里名字最宽多少（再长截断，给靠右的 detail 留地方）。
 const edComplLabelMax = 220
 
-// edComplInfos 是 list 里每一项是不是服务器给的（和它的说明）；rich 是至少有一项是。
-func edComplInfos(completionInfo func(d *docs.Doc, it text.Completion) (app.CompletionInfo, bool), lspCompletions func(d *docs.Doc) (items []text.Completion, incomplete bool), d *docs.Doc, list []text.Completion) (infos map[int]app.CompletionInfo, rich bool) {
+// edComplInfosRange 只查当前可见区 [from, to) 和选中项 sel 的服务器补全信息（避免每帧全量扫描上千条补全项）。
+func edComplInfosRange(completionInfo func(d *docs.Doc, it text.Completion) (app.CompletionInfo, bool), lspCompletions func(d *docs.Doc) (items []text.Completion, incomplete bool), d *docs.Doc, list []text.Completion, from, to, sel int) (infos map[int]app.CompletionInfo, rich bool) {
 	if items, _ := lspCompletions(d); items == nil {
-		return nil, false // 没有服务器的结果：一项都不会是（省得每帧按 key 查）
+		return nil, false
 	}
-	for i, it := range list {
-		if in, ok := completionInfo(d, it); ok {
+	check := func(i int) {
+		if i < 0 || i >= len(list) {
+			return
+		}
+		if in, ok := completionInfo(d, list[i]); ok {
 			if infos == nil {
 				infos = map[int]app.CompletionInfo{}
 			}
 			infos[i] = in
 		}
+	}
+	for i := from; i < to; i++ {
+		check(i)
+	}
+	if sel < from || sel >= to {
+		check(sel)
 	}
 	return infos, infos != nil
 }
@@ -90,7 +99,7 @@ func tokenColor(ct *ged.Theme, k text.TokenKind) wui.Color {
 }
 
 // edComplRichRow 画 rich 列表的一行：记号、名字（弃用的划掉）、紧跟的 labelDetails、靠右的 detail。
-func edComplRichRow(editorFont func() wui.Font, c *wui.Context, it text.Completion, in app.CompletionInfo, srv bool) {
+func edComplRichRow(editorFont func() wui.Font, c *wui.Context, it text.Completion, in app.CompletionInfo, srv bool, ct *ged.Theme) {
 	t := c.Theme()
 	font := editorFont()
 	mark, col := completionMark(it.Kind), t.TextMuted
@@ -99,7 +108,10 @@ func edComplRichRow(editorFont func() wui.Font, c *wui.Context, it text.Completi
 	if srv {
 		var tok text.TokenKind
 		mark, tok = lspComplMark(in.Kind)
-		col, weight = tokenColor(fullCodeTheme(t), tok), 600
+		if ct == nil {
+			ct = fullCodeTheme(t)
+		}
+		col, weight = tokenColor(ct, tok), 600
 		if in.Detail != "" {
 			detail = in.Detail // resolve 回来的可能更全
 		} else if detail == "" {

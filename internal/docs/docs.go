@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -329,17 +330,29 @@ func NewCompare(left, right string, clip []byte) *Doc {
 func ReadCompare(left, right string, clip []byte) (git.DiffContent, error) {
 	dc := git.DiffContent{OldName: left, NewName: right}
 	read := func(p string) ([]byte, error) {
-		fi, err := os.Stat(p)
-		switch {
-		case err != nil:
+		fp, fi, err := files.OpenRegular(p)
+		if err != nil {
+			if errors.Is(err, files.ErrNotRegular) {
+				if st, serr := os.Stat(p); serr == nil && st.IsDir() {
+					return nil, fmt.Errorf(i18n.T("%s 是目录"), p)
+				}
+			}
 			return nil, err
-		case fi.IsDir():
-			return nil, fmt.Errorf(i18n.T("%s 是目录"), p)
-		case fi.Size() > git.MaxDiffBytes:
+		}
+		defer fp.Close()
+		if fi.Size() > git.MaxDiffBytes {
 			dc.TooLarge = true
 			return nil, nil
 		}
-		return os.ReadFile(p)
+		b, err := io.ReadAll(io.LimitReader(fp, git.MaxDiffBytes+1))
+		if err != nil {
+			return nil, err
+		}
+		if len(b) > git.MaxDiffBytes {
+			dc.TooLarge = true
+			return nil, nil
+		}
+		return b, nil
 	}
 	old, err := read(left)
 	if err != nil {
@@ -393,21 +406,8 @@ func NewReplacePreview(root, rel string) *Doc {
 // SetReplacePreview 放进替换预览的两边：old 是现在的文字，nw 是换好的；ver、repl 是按哪一版结果、哪个替换词生成的。
 // 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。统一一栏、忽略空白留着上一份的。
 func (d *Doc) SetReplacePreview(old, nw []byte, ver int, repl string) {
-	d.Gen.Cancel()
-	d.Loading, d.Info = false, ""
 	d.Replace.Ver, d.Replace.Text = ver, repl
-	d.Size = int64(len(nw))
-	if len(old) > git.MaxDiffBytes || len(nw) > git.MaxDiffBytes {
-		d.Info, d.DiffModel = i18n.T("文件超过 2 MB，不显示 diff"), nil
-		return
-	}
-	d.Raw = [2][]byte{old, nw}
-	ob, nb := text.NewBuffer(string(old)), text.NewBuffer(string(nw))
-	if l := highlight.LanguageFor(d.Rel); l != nil {
-		ob.SetLanguage(l)
-		nb.SetLanguage(l)
-	}
-	d.DiffModel, d.ToHunk = newDiffModel(ob, nb, d.DiffModel), true
+	d.setDiffBytes(d.Rel, old, nw)
 }
 
 // TakeHunkFocus 用掉“把一处改动滚进视图”的请求（全文 diff 刚读出来、刚切了局部 / 全文）：ok 为假是没有请求。
@@ -439,6 +439,11 @@ func NewRefactorPreview(title string) *Doc {
 // SetRefactorDiff 放进重构预览里选中的文件的两边：old 是现在的文字，nw 是改好的；rel 只用来认语言（高亮）。
 // 超过 git.MaxDiffBytes 的和 Diff 标签一样不画。统一一栏、忽略空白留着上一份的。
 func (d *Doc) SetRefactorDiff(rel string, old, nw []byte) {
+	d.setDiffBytes(rel, old, nw)
+}
+
+// setDiffBytes 放进替换预览 / 重构预览的两边字节；rel 用来认语言高亮。
+func (d *Doc) setDiffBytes(rel string, old, nw []byte) {
 	d.Gen.Cancel()
 	d.Loading, d.Info = false, ""
 	d.Size = int64(len(nw))
@@ -685,15 +690,79 @@ func (d *Doc) PreviewSource() string {
 	return d.derived.mdText
 }
 
+// TrimPreviewSource 释放预览缓存的整篇源码字符串（隐藏的后台标签回收内存时调用；下次预览按需从缓冲区重新取出）。
+func (d *Doc) TrimPreviewSource() {
+	if d == nil {
+		return
+	}
+	d.derived.mdText = ""
+	d.derived.mdBuf = nil
+	d.derived.mdVer = 0
+}
+
 // ConflictBlocks 是文件标签里的冲突标记块：缓冲区变了才重新扫一次（每帧都问）。没读好、大文件、历史版本、Diff 标签为 nil。
+// 先按绳块扫一眼有没有冲突起点 "<<<<<<<"，绝大多数没有冲突的文件不拼整篇字符串。
 func (d *Doc) ConflictBlocks() []ConflictBlock {
 	if d.Buf == nil || d.Kind != File || d.Big {
 		return nil
 	}
 	if v := d.Buf.Version(); d.derived.cfBuf != d.Buf || v != d.derived.cfVer {
-		d.derived.cfBlocks, d.derived.cfVer, d.derived.cfBuf = ParseConflicts(d.Buf.String()), v, d.Buf
+		var blocks []ConflictBlock
+		if hasConflictMarker(d.Buf.Snapshot()) {
+			blocks = ParseConflicts(d.Buf.String())
+		}
+		d.derived.cfBlocks, d.derived.cfVer, d.derived.cfBuf = blocks, v, d.Buf
 	}
 	return d.derived.cfBlocks
+}
+
+func hasConflictMarker(sn text.Snapshot) bool {
+	const mark = "<<<<<<<"
+	const need = len(mark) - 1 // 6
+	found := false
+	var seam [14]byte // 前一块末尾最多 6 字节 + 当前块开头最多 6 字节，栈上零分配
+	tailLen := 0
+	sn.Chunks(0, sn.Len(), func(chunk string) bool {
+		if len(chunk) == 0 {
+			return true
+		}
+		if strings.Contains(chunk, mark) {
+			found = true
+			return false
+		}
+		if tailLen > 0 {
+			headLen := min(len(chunk), need)
+			copy(seam[tailLen:], chunk[:headLen])
+			run := 0
+			for _, b := range seam[:tailLen+headLen] {
+				if b == '<' {
+					if run++; run == len(mark) {
+						found = true
+						return false
+					}
+				} else {
+					run = 0
+				}
+			}
+		}
+		if len(chunk) >= need {
+			copy(seam[:need], chunk[len(chunk)-need:])
+			tailLen = need
+		} else if tailLen == 0 {
+			copy(seam[:], chunk)
+			tailLen = len(chunk)
+		} else {
+			total := tailLen + len(chunk)
+			if total > need {
+				copy(seam[:need], seam[total-need:total])
+				tailLen = need
+			} else {
+				tailLen = total
+			}
+		}
+		return true
+	})
+	return found
 }
 
 // Outline 是文件 / 历史版本标签的大纲（outline.Parse 再 Build）：缓冲区变了才重新解析。没读好、Diff、大文件、
@@ -899,9 +968,9 @@ func (d *Doc) Editable() bool {
 	return d.Kind == SettingsDoc && d.Buf != nil || d.Kind == File && d.Buf != nil && d.Abs != "" && !d.Big && !d.Hex && d.Enc.Writable() && !d.Lossy && !d.Broken && d.Snapshot == 0 && !d.Locked
 }
 
-// Convertible 是只读条和编码菜单里能不能"转成 UTF-8…"：磁盘上不大的文件，不是 UTF-8 的文本编码，解得通。
+// Convertible 是只读条和编码菜单里能不能"转成 UTF-8…"：磁盘上不大的文件，不是 UTF-8 的文本编码，解得通且未锁定。
 func (d *Doc) Convertible() bool {
-	return d.Kind == File && d.Buf != nil && d.Abs != "" && !d.Big && !d.Hex && d.Enc.Convertible() && !d.Broken && d.Snapshot == 0
+	return d.Kind == File && d.Buf != nil && d.Abs != "" && !d.Big && !d.Hex && d.Enc.Convertible() && !d.Broken && d.Snapshot == 0 && !d.Locked
 }
 
 // Where 是状态栏和提示里显示的路径。
@@ -1059,6 +1128,7 @@ func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loade
 		l.Data, l.Size = data, int64(len(data))
 		return l
 	}
+	l.Size = int64(len(data))
 	l.decode(data, fresh, enc)
 	if !l.Big && l.Enc != textenc.Binary && root != "" {
 		l.base.root, l.base.rev, l.base.rel = root, "HEAD", rel
@@ -1090,7 +1160,11 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 		d.Info = l.Note
 		return true
 	}
-	d.Mtime, d.Size, d.Mode = l.Info.ModTime(), l.Info.Size(), l.Info.Mode().Perm()
+	size := l.Info.Size()
+	if !l.Hex && l.Size > 0 {
+		size = l.Size
+	}
+	d.Mtime, d.Size, d.Mode = l.Info.ModTime(), size, l.Info.Mode().Perm()
 	switch {
 	case l.Hex:
 		d.applyHex(l)
@@ -1380,6 +1454,31 @@ func SumOf(data []byte) Sum {
 	return Sum{OK: true, Len: len(data), Hash: sha256.Sum256(data)}
 }
 
+var errBufMismatch = errors.New("mismatch")
+
+// eqWriter 边写边和目标字符串比对，发现第一个不同的字节就立刻停下，避免整篇拷贝。
+// 实现 io.StringWriter，让 rope.WriteTo / io.WriteString 零分配直传绳块。
+type eqWriter struct {
+	want string
+	pos  int
+}
+
+func (w *eqWriter) Write(p []byte) (int, error) {
+	if len(p) > len(w.want)-w.pos || w.want[w.pos:w.pos+len(p)] != string(p) {
+		return 0, errBufMismatch
+	}
+	w.pos += len(p)
+	return len(p), nil
+}
+
+func (w *eqWriter) WriteString(s string) (int, error) {
+	if len(s) > len(w.want)-w.pos || w.want[w.pos:w.pos+len(s)] != s {
+		return 0, errBufMismatch
+	}
+	w.pos += len(s)
+	return len(s), nil
+}
+
 // bufIs 是缓冲区 b 的文字是不是 s。nil 和空的算一样：新增文件的旧一边、删掉的文件的新一边 git 给 nil，
 // 模型里是空缓冲区，不然这种 diff 每次刷新都重建（全文显示时还被拉回最后一处改动）。
 // 缓冲区里的换行一律是 \n（每行原来的换行另记着），s 是带着 \r\n / \r 的原文：按每行自己的换行写出来再比，
@@ -1391,12 +1490,11 @@ func bufIs(b *text.Buffer, s string) bool {
 	if b.Len() > len(s) { // 写出来只会更长（\n 换成 \r\n）
 		return false
 	}
-	var sb strings.Builder
-	sb.Grow(len(s))
-	if _, err := b.WriteTo(&sb); err != nil {
+	w := eqWriter{want: s}
+	if _, err := b.WriteTo(&w); err != nil {
 		return false
 	}
-	return sb.String() == s
+	return w.pos == len(s)
 }
 
 // Stat 是磁盘上文件现在的修改时间和大小。可以在后台调用。
@@ -1419,8 +1517,8 @@ func (d *Doc) NeedsOverwrite() bool {
 	if d.Mtime.IsZero() {
 		return false
 	}
-	mt, _, err := Stat(d.Abs)
-	return err == nil && !mt.Equal(d.Mtime)
+	mt, sz, err := Stat(d.Abs)
+	return err == nil && (!mt.Equal(d.Mtime) || sz != d.Size)
 }
 
 // Write 把缓冲区写回磁盘（保留原来的权限），成功后算已保存。

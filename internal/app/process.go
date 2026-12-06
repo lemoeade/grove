@@ -66,7 +66,7 @@ type Process struct {
 	LSPSpecs func() []lsp.Spec
 	// LsFiles 列仓库里的文件和模式（测试数调用次数）。
 	LsFiles func(ctx context.Context, root string) (git.Listing, error)
-	// readSymbols 在后台读一个文件的符号，建符号索引用（测试换掉它数读了几个、卡住它）。
+	// readSymbols 在后台读一个文件的符号，建符号索引用；nil 时走带 worker 缓冲复用的 readSymbolsBuf（测试换掉它数读了几个、卡住它）。
 	readSymbols func(j symJob) symResult
 
 	// Updates 是这个进程的自动更新；测试和 go run 里为 nil（菜单项灰着，设置页写"这个构建没带自动更新"）。
@@ -96,7 +96,6 @@ var System = Process{
 	LSPSampleMem: sampleLSPMem,
 	LSPSpecs:     lsp.Specs,
 	LsFiles:      git.LsFilesModes,
-	readSymbols:  readSymbols,
 
 	LSPTimeout:          1500 * time.Millisecond,
 	LSPEditTimeout:      10 * time.Second,

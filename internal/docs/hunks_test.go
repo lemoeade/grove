@@ -68,6 +68,62 @@ func TestHunkTracker(t *testing.T) {
 	}
 }
 
+// TestHunkTrackerManyHunksBoundary 压测多改动块场景：首尾增删、合并相邻两块、拆分一块、清空与恢复。
+func TestHunkTrackerManyHunksBoundary(t *testing.T) {
+	var sb strings.Builder
+	for i := range 400 {
+		sb.WriteString("line ")
+		sb.WriteByte(byte('0' + (i/100)%10))
+		sb.WriteByte(byte('0' + (i/10)%10))
+		sb.WriteByte(byte('0' + i%10))
+		sb.WriteByte('\n')
+	}
+	src := sb.String()
+	old := text.NewBuffer(src)
+	nw := text.NewBuffer(src)
+	var tr HunkTracker
+	if got := tr.Hunks(old, nw); len(got) != 0 {
+		t.Fatalf("初始应无块：%v", got)
+	}
+	// 制造 40 个等距改动块
+	for k := 0; k < 40; k++ {
+		at := nw.Offset(text.Pos{Line: k*10 + 3, Col: 0})
+		nw.Edit(text.Edit{Start: at, End: at + 4, Text: "EDIT"})
+	}
+	hs := tr.Hunks(old, nw)
+	if len(hs) != 40 || !validHunks(hs, old.LineCount(), nw.LineCount(), old, nw) {
+		t.Fatalf("40 块异常：len=%d", len(hs))
+	}
+	// 在所有块之前插行、在所有块之后删行
+	nw.Edit(text.Edit{Start: 0, End: 0, Text: "head1\nhead2\n"})
+	got := tr.Hunks(old, nw)
+	if !validHunks(got, old.LineCount(), nw.LineCount(), old, nw) {
+		t.Fatalf("头部插行后块不对：%v", got)
+	}
+	// 删除两个相邻块之间的全部未改行，迫使前后两块合并
+	if len(got) >= 5 {
+		h1, h2 := got[2], got[3]
+		s, e := nw.Offset(text.Pos{Line: h1.NewEnd}), nw.Offset(text.Pos{Line: h2.NewStart})
+		nw.Edit(text.Edit{Start: s, End: e, Text: ""})
+		merged := tr.Hunks(old, nw)
+		if !validHunks(merged, old.LineCount(), nw.LineCount(), old, nw) {
+			t.Fatalf("删掉两块之间后块不对：%v", merged)
+		}
+		if len(merged) >= len(got) {
+			t.Fatalf("相邻两块应合并：之前 %d 之后 %d", len(got), len(merged))
+		}
+	}
+	// 清空再恢复
+	nw.Edit(text.Edit{Start: 0, End: nw.Len(), Text: ""})
+	if got := tr.Hunks(old, nw); !validHunks(got, old.LineCount(), nw.LineCount(), old, nw) {
+		t.Fatalf("清空后块不对：%v", got)
+	}
+	nw.Edit(text.Edit{Start: 0, End: 0, Text: src})
+	if got := tr.Hunks(old, nw); len(got) != 0 {
+		t.Fatalf("恢复原样后应无块：%v", got)
+	}
+}
+
 // validHunks：块按顺序、不重叠，块外的行两边一一相同。
 func validHunks(hs []text.DiffHunk, nOld, nNew int, old, nw *text.Buffer) bool {
 	lo, ln := snapLines(old.Snapshot(), 0, nOld), snapLines(nw.Snapshot(), 0, nNew)

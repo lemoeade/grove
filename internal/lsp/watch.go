@@ -44,10 +44,28 @@ const MaxWatchedChanges = 5000
 
 // watcher 是注册里的一个 glob。
 type watcher struct {
-	pattern string         // 原样（Status 里数个数、日志用）
-	base    string         // RelativePattern 的基准目录（绝对路径）；字符串 glob 时为 ""
-	re      *regexp.Regexp // 编译好的 glob
-	kind    int            // 1 建、2 改、4 删的位组合
+	pattern   string         // 原样（Status 里数个数、日志用）
+	base      string         // RelativePattern 的基准目录（绝对路径）；字符串 glob 时为 ""
+	baseSlash string         // 预计算好的 base（/ 分隔且以 / 结尾）；base 为空时为 ""
+	re        *regexp.Regexp // 编译好的 glob
+	kind      int            // 1 建、2 改、4 删的位组合
+}
+
+// matchesPrepared 用预先转成 / 分隔的路径和相对 root 路径匹配，避免在变更×glob 内层循环重复做路径转换与字符串拼接。
+func (w watcher) matchesPrepared(pathSlash, relRoot string, hasRelRoot bool, t FileChangeType) bool {
+	if w.kind&(1<<(t-1)) == 0 {
+		return false
+	}
+	if w.baseSlash != "" {
+		if !strings.HasPrefix(pathSlash, w.baseSlash) {
+			return false
+		}
+		return w.re.MatchString(pathSlash[len(w.baseSlash):])
+	}
+	if w.re.MatchString(pathSlash) {
+		return true
+	}
+	return hasRelRoot && w.re.MatchString(relRoot)
 }
 
 // matches 说明 path（绝对路径）的 t 变化该不该发给服务器；root 是这次变化所在的根，字符串 glob 也按相对它的路径试。
@@ -55,20 +73,13 @@ func (w watcher) matches(path, root string, t FileChangeType) bool {
 	if w.kind&(1<<(t-1)) == 0 {
 		return false
 	}
-	path = filepath.ToSlash(path)
-	if w.base != "" {
-		rel, ok := relTo(path, filepath.ToSlash(w.base))
-		return ok && w.re.MatchString(rel)
+	pathSlash := filepath.ToSlash(path)
+	var relRoot string
+	hasRelRoot := false
+	if w.baseSlash == "" && root != "" {
+		relRoot, hasRelRoot = relTo(pathSlash, filepath.ToSlash(root))
 	}
-	if w.re.MatchString(path) {
-		return true
-	}
-	if root != "" {
-		if rel, ok := relTo(path, filepath.ToSlash(root)); ok {
-			return w.re.MatchString(rel)
-		}
-	}
-	return false
+	return w.matchesPrepared(pathSlash, relRoot, hasRelRoot, t)
 }
 
 // relTo 是 path 相对 base 的路径（用 /）；不在 base 里时 ok 为 false。
@@ -134,7 +145,11 @@ func parseWatchers(opts json.RawMessage) (out []watcher, bad []string) {
 			bad = append(bad, pat)
 			continue
 		}
-		out = append(out, watcher{pattern: pat, base: base, re: re, kind: kind})
+		var baseSlash string
+		if base != "" {
+			baseSlash = strings.TrimSuffix(filepath.ToSlash(base), "/") + "/"
+		}
+		out = append(out, watcher{pattern: pat, base: base, baseSlash: baseSlash, re: re, kind: kind})
 	}
 	return out, bad
 }
@@ -281,13 +296,19 @@ func (s *Server) FilesChanged(root string, changes []FileChange) (sent int, relo
 	}
 	s.mu.Unlock()
 
+	rootSlash := strings.TrimSuffix(filepath.ToSlash(root), "/") + "/"
 	var evs []FileEvent
 	for _, c := range changes {
 		if c.Type < FileCreated || c.Type > FileDeleted || !within(c.Path, root) {
 			continue
 		}
+		pathSlash := filepath.ToSlash(c.Path)
+		relRoot, hasRelRoot := "", false
+		if strings.HasPrefix(pathSlash, rootSlash) {
+			relRoot, hasRelRoot = pathSlash[len(rootSlash):], true
+		}
 		for _, w := range ws {
-			if w.matches(c.Path, root, c.Type) {
+			if w.matchesPrepared(pathSlash, relRoot, hasRelRoot, c.Type) {
 				evs = append(evs, FileEvent{URI: FileURI(c.Path), Type: c.Type})
 				break
 			}

@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"strings"
-
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -24,12 +22,10 @@ func dialogs(a *app.App, c *wui.Context) {
 			confirmDialog(a.Win().AnswerConfirm, cc, d)
 		case *app.Alert:
 			alertDialog(a.Win().Dismiss, cc, d)
-		case *app.BranchDialog:
-			branchDialog(a.Ws, a.Ops(), a, a.Win(), cc, d)
 		case *app.WorktreeDialog:
 			worktreeDialog(a.Ws, a, a.Win(), a.Wt(), cc, d)
 		case *app.RefDialog:
-			refDialog(a.Ws.Repos, a.Ops(), a.Win(), a, cc, d)
+			refDialog(a.Ws, a.Ops(), a.Win(), a, cc, d)
 		case *app.CloneDialog:
 			cloneDialog(a.Ops(), a.Win(), cc, d)
 		case *app.CloseAsk:
@@ -90,72 +86,6 @@ func alertDialog(dismiss func(d app.Dialog), c *wui.Context, al *app.Alert) {
 	})
 	if ok || !open {
 		dismiss(al)
-	}
-}
-
-// branchDialogOpsActs 是 branchDialog 要Git 操作模块做的事（app.OpsMod 满足它）。
-type branchDialogOpsActs interface {
-	CreateBranch(r *app.Repo, name string, from string)
-}
-
-// branchDialogAppActs 是 branchDialog 要应用做的事（*app.App 满足它）。
-type branchDialogAppActs interface {
-	RepoFor(root string) *app.Repo
-}
-
-// branchDialogWinActs 是 branchDialog 要窗口模块做的事（app.WinMod 满足它）。
-type branchDialogWinActs interface {
-	Dismiss(d app.Dialog)
-}
-
-func branchDialog(wsp *app.Workspace, actOps branchDialogOpsActs, actApp branchDialogAppActs, actWin branchDialogWinActs, c *wui.Context, b *app.BranchDialog) {
-	r := b.Repo
-	if r == nil || actApp.RepoFor(r.Root) != r {
-		r = wsp.Current()
-	}
-	if r == nil {
-		actWin.Dismiss(b)
-		return
-	}
-	from := r.Status.Branch
-	if b.From != "" {
-		from = i18n.Tf("提交 %s", b.From)
-	}
-	create := func() {
-		name := strings.TrimSpace(b.Name)
-		if name == "" {
-			return
-		}
-		start := b.From
-		actWin.Dismiss(b)
-		actOps.CreateBranch(r, name, start)
-	}
-	ok := strings.TrimSpace(b.Name) != ""
-	o := dialogOpts{Title: i18n.T("新建分支"), Note: i18n.Tf("在 %s 里从 %s 新建并切换过去", r.Name, from), Hint: i18n.T("新建")}
-	open := true
-	dialogFrame(c, &open, o, func() {
-		dlgField(c, i18n.T("分支名"), "", func() {
-			if dlgInput(c, wui.TextInput(c, b.NameInput()).Placeholder(i18n.T("分支名")).Label(i18n.T("分支名")).AutoFocus()).Submitted() {
-				create()
-			}
-		})
-		if name := strings.TrimSpace(b.Name); name != "" {
-			cmd := "git switch -c " + name
-			if b.From != "" {
-				cmd += " " + b.From
-			}
-			dlgCommand(c, cmd)
-		}
-	}, func() {
-		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			open = false
-		}
-		if dlgButton(c, i18n.T("新建"), btnPrimary, !ok, false) {
-			create()
-		}
-	})
-	if !open {
-		actWin.Dismiss(b)
 	}
 }
 

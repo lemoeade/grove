@@ -550,6 +550,8 @@ func TestWatchedFiles(t *testing.T) {
 	if sent, _ := s.FilesChanged(r1, []lsp.FileChange{{Path: txt, Type: lsp.FileDeleted}, {Path: filepath.Join(r1, "sub", "a.txt"), Type: lsp.FileChanged}}); sent != 1 {
 		t.Fatalf("sent %d", sent)
 	}
+	// 等这第三条通知真到了服务器，后面取 before 才不会把它算成"撤掉注册之后发的"（机器忙时它还在路上）
+	waitFor(t, "第三次通知", time.Second, func() bool { return f.Count(lsp.MethodDidChangeWatchedFiles) == 3 })
 	// 撤掉 .go 的注册
 	if err := f.Unregister("fake-watch"); err != nil {
 		t.Fatal(err)

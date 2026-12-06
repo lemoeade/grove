@@ -98,7 +98,7 @@ func TestEditorGroups(t *testing.T) {
 	a.Ws.Editor.Grp.H = 600
 	a.Ed().SplitEditor(false)
 	if got := groupTitles(a); len(got) != 3 || !slices.Equal(got[0], []string{"README.md"}) || !slices.Equal(got[1], []string{"u.txt"}) ||
-		!slices.Equal(got[2], []string{"a.txt"}) || a.Ws.Editor.Ed.A.Row || a.Ws.Editor.Ed.A.G != nil {
+		!slices.Equal(got[2], []string{"a.txt"}) || a.Ws.Editor.Ed.A.Row || a.Ws.Editor.Ed.A.Leaf != nil {
 		t.Fatalf("嵌套分屏：%q", got)
 	}
 	if !slices.Equal(titlesOf(a.Ed().AllDocs()), []string{"README.md", "u.txt", "a.txt"}) {
@@ -292,7 +292,7 @@ func TestOpenSide(t *testing.T) {
 		t.Fatalf("在侧边开 a.txt：%q", got)
 	}
 	right := a.Ws.Editor.Grp
-	if !a.Ws.Editor.Ed.Row || a.Ws.Editor.Ed.A.G != left || a.Ws.Editor.Ed.B.G != right || a.Ed().CurrentDoc() != at || !at.Pinned || !a.Win().WantsFocus(FocusEditor) {
+	if !a.Ws.Editor.Ed.Row || a.Ws.Editor.Ed.A.Leaf != left || a.Ws.Editor.Ed.B.Leaf != right || a.Ed().CurrentDoc() != at || !at.Pinned || !a.Win().WantsFocus(FocusEditor) {
 		t.Fatalf("右边的新组：row=%v 当前 %v", a.Ws.Editor.Ed.Row, a.Ed().CurrentDoc().Title)
 	}
 	// 键盘在右边（最后一组）：进现有的右组
@@ -337,7 +337,7 @@ func TestOpenSide(t *testing.T) {
 	n := len(a.Ws.Editor.Docs)
 	a.Tree().OpenRowsSide([]TreeRow{{Repo: r, Row: files.Row{Path: "d.txt"}}, {Repo: r, Row: files.Row{Path: "docs", Dir: true}}, {Repo: r, Row: files.Row{Path: "e.txt"}}})
 	if got := groupTitles(a); len(got) != 2 || len(got[0]) != n || !slices.Equal(got[1], []string{"d.txt", "e.txt"}) ||
-		a.Ed().CurrentDoc().Title != "e.txt" || a.Ws.Editor.Grp != a.Ws.Editor.Ed.B.G {
+		a.Ed().CurrentDoc().Title != "e.txt" || a.Ws.Editor.Grp != a.Ws.Editor.Ed.B.Leaf {
 		t.Fatalf("多选在侧边打开：%q，当前 %v", got, a.Ed().CurrentDoc().Title)
 	}
 }
@@ -367,7 +367,7 @@ func TestSplitDoc(t *testing.T) {
 		if c.first {
 			want = [2]*Group{nn, old}
 		}
-		if a.Ws.Editor.Ed.G != nil || a.Ws.Editor.Ed.Row != c.row || [2]*Group{a.Ws.Editor.Ed.A.G, a.Ws.Editor.Ed.B.G} != want || a.Ws.Editor.Grp != nn || a.Ed().CurrentDoc() != at || !a.Win().WantsFocus(FocusEditor) {
+		if a.Ws.Editor.Ed.Leaf != nil || a.Ws.Editor.Ed.Row != c.row || [2]*Group{a.Ws.Editor.Ed.A.Leaf, a.Ws.Editor.Ed.B.Leaf} != want || a.Ws.Editor.Grp != nn || a.Ed().CurrentDoc() != at || !a.Win().WantsFocus(FocusEditor) {
 			t.Fatalf("%v：row=%v，%q，当前 %v", c.s, a.Ws.Editor.Ed.Row, groupTitles(a), a.Ed().CurrentDoc().Title)
 		}
 		if a.Ed().CanSplit(at, SideRight) || a.Ed().CanSplit(at, SideBottom) {

@@ -40,7 +40,7 @@ func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, a
 		if text != "" || s.Running || s.CanUndoReplace() { // 撤销上次替换在搜索框清空之后也还在
 			row := wui.Row(c).Padding(0, 12, 4, 12).Gap(6).AlignItems(wui.Center).Shrink(0)
 			if s.CanOpenSearchEditor() {
-				ctxMenu(wsOf(win, wsp), c, row, menuOwner{"searchSummary", ""}, func(m menu) {
+				ctxMenu(row, func(m menu) {
 					if m.Item(i18n.T("在编辑器里打开")).Chosen() {
 						actSearch.OpenSearchEditor()
 					}
@@ -302,21 +302,8 @@ func filterBox(c *wui.Context, text *string, h *wui.Handle, label, placeholder s
 	return f
 }
 
-// replaceFieldSearchActs 是 replaceField 要搜索模块做的事（app.SearchMod 满足它）。
-type replaceFieldSearchActs interface {
-	PreviewReplaceFirst()
-	ReplaceAll()
-	SearchInputs() app.SearchInputs
-	SetReplaceText(text string)
-}
-
-// replaceFieldWinActs 是 replaceField 要窗口模块做的事（app.WinMod 满足它）。
-type replaceFieldWinActs interface {
-	RequestFocus(to app.FocusTarget)
-}
-
 // replaceField 是替换框和"全部替换（N 处）"：框里回车也是全部替换（都先问）；⇧⏎ 换行，和搜索框一样换成多行的框。
-func replaceField(update func(func()), s *app.SearchState, ws *wsView, actSearch replaceFieldSearchActs, actWin replaceFieldWinActs, c *wui.Context) {
+func replaceField(update func(func()), s *app.SearchState, ws *wsView, actSearch app.SearchMod, actWin app.WinMod, c *wui.Context) {
 	v := ws
 	n, _ := s.Count()
 	wui.Row(c).Gap(4).AlignItems(wui.Center).Children(func() {
@@ -471,15 +458,8 @@ func searchTail(e workspace.SearchEntry) string {
 	return strings.Join(parts, " ")
 }
 
-// recentSearchesActs 是 recentSearches 要搜索模块做的事（app.SearchMod 满足它）。
-type recentSearchesActs interface {
-	ClearSearches()
-	ForgetSearch(i int)
-	UseSearch(i int)
-}
-
 // recentSearches 是搜索框空着时的最近搜索：点一条拿它来搜，× 去掉一条，"清除"全清。
-func recentSearches(shared *workspace.Shared, act recentSearchesActs, c *wui.Context) {
+func recentSearches(shared *workspace.Shared, act app.SearchMod, c *wui.Context) {
 	t := c.Theme()
 	wui.Row(c).Padding(4, 12, 4, 12).Gap(6).AlignItems(wui.Center).Shrink(0).Children(func() {
 		wui.Text(c, i18n.T("最近搜索")).FontSize(sideSub).FontWeight(600).TextColor(t.TextMuted).SingleLine().Grow(1)
@@ -523,25 +503,29 @@ func recentSearches(shared *workspace.Shared, act recentSearchesActs, c *wui.Con
 	})
 }
 
-// searchResultsAppActs 是 searchResults（连同它传下去的函数）用到的 App 方法。
-type searchResultsAppActs interface {
-	ListSel(l app.ListID, r *app.Repo) *int
-	RepoFor(root string) *app.Repo
+// searchRowKey 是搜索结果列表行的稳定键：用匹配本身的文件和位置而非结果下标，
+// 重搜或排除别的行导致下标重排时，选中项与已打开的右键菜单不会错位到别处。
+type searchRowKey struct {
+	file              bool
+	root, path        string
+	line, col, length int
 }
 
 // searchResults 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
-func searchResults(win *app.Window, wsp *app.Workspace, actApp searchResultsAppActs, actSearch app.SearchMod, actWin app.WinMod, c *wui.Context) {
+func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, actSearch app.SearchMod, actWin app.WinMod, c *wui.Context) {
 	s := actSearch.State()
 	wsOf(win, wsp).searchList.Selected = actApp.ListSel(app.ListSearch, nil)
 	listReq(actWin.TakeListReq, c, app.ListSearch, &wsOf(win, wsp).searchList, false)
 	wsOf(win, wsp).searchList.Key = func(i int) any {
-		if i >= len(s.Rows) {
+		if i >= len(s.Rows) || s.Rows[i].Match >= len(s.Res.Matches) {
 			return nil
 		}
-		if r := s.Rows[i]; r.File {
-			return -1 - r.Match
+		r := s.Rows[i]
+		m := s.Res.Matches[r.Match]
+		if r.File {
+			return searchRowKey{file: true, root: m.Root, path: m.Path}
 		}
-		return s.Rows[i].Match
+		return searchRowKey{root: m.Root, path: m.Path, line: m.Line, col: m.Col, length: m.Len}
 	}
 	wsOf(win, wsp).searchList.Label = func(i int) string {
 		if i >= len(s.Rows) || s.Rows[i].Match >= len(s.Res.Matches) {
@@ -607,15 +591,10 @@ func dismissRow(dismissFile func(i int), dismissMatch func(i int), sr app.Search
 	}
 }
 
-// searchRowAppActs 是 searchRow（连同它传下去的函数）用到的 App 方法。
-type searchRowAppActs interface {
-	RepoFor(root string) *app.Repo
-}
-
 // searchRow 画结果列表的一行：文件（箭头、名字、目录和仓库、处数），或一处（行号和那一行，命中的字高亮；
 // 替换框开着时命中的字划掉、后面跟着换成的字）。指针在上面时右边是替换 / 排除按钮。返回这一行这一帧被单击了
 // （双击的第二下不算）。
-func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, actSearch app.SearchMod, row wui.ListRow, sr app.SearchRow, do func(func())) (clicked bool) {
+func searchRow(win *app.Window, wsp *app.Workspace, actApp repoForActs, actSearch app.SearchMod, row wui.ListRow, sr app.SearchRow, do func(func())) (clicked bool) {
 	c := row.Context
 	t := c.Theme()
 	s := actSearch.State()
@@ -630,9 +609,9 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 	replacing := s.Replacing && s.CanReplace()
 	if sr.File {
 		el := wui.Row(c).Height(24).Padding(0, 4, 0, 4).Gap(5).AlignItems(wui.Center).Cursor(wui.CursorPointer).Tooltip(m.Repo + "/" + m.Path)
-		ctxMenuRow(wsOf(win, wsp), c, row, el, menuOwner{"searchFile", m.Root + "\x00" + m.Path}, func(mn menu) {
+		ctxMenu(el, func(mn menu) {
 			if searchRowLive(s, sr, m, true) {
-				searchFileMenu(win.Proc, wsp.SearchView(), actSearch, actApp, mn, sr, menuDo)
+				searchFileMenu(win.Proc, wsp.SearchView(), actSearch, actApp, mn, sr, do)
 			}
 		})
 		hover := el.Hovered()
@@ -666,9 +645,9 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 		return clicked
 	}
 	el := wui.Row(c).Height(22).Padding(0, 4, 0, 24).Gap(8).AlignItems(wui.Center)
-	ctxMenuRow(wsOf(win, wsp), c, row, el, menuOwner{"searchMatch", strconv.Itoa(sr.Match)}, func(mn menu) {
+	ctxMenu(el, func(mn menu) {
 		if searchRowLive(s, sr, m, false) {
-			searchMatchMenu(win.Proc, wsp.SearchView(), actSearch, mn, sr, menuDo)
+			searchMatchMenu(win.Proc, wsp.SearchView(), actSearch, mn, sr, do)
 		}
 	})
 	hover := el.Hovered()
@@ -699,9 +678,9 @@ func searchRow(win *app.Window, wsp *app.Workspace, actApp searchRowAppActs, act
 	return clicked
 }
 
-// searchRowLive 报打开菜单时的那一行（want 是当时 sr.Match 上的那一处）还在：Grove 菜单每帧用打开时的 sr 重建，
+// searchRowLive 报打开菜单时的那一行（want 是当时 sr.Match 上的那一处）还在：mygo PopoverMenu 每帧重建，
 // 菜单开着时结果变了（替换、撤销替换、排除、重搜）下标就可能越界或指到别处。不在了建菜单的函数什么也不加，
-// 菜单关掉（PopMenu.Refresh），选中的项也不执行。文件行只比文件，一处还要比行列。
+// 菜单自动关掉，选中的项也不执行。文件行只比文件，一处还要比行列。
 func searchRowLive(s *app.SearchState, sr app.SearchRow, want search.Match, file bool) bool {
 	if sr.Match < 0 || sr.Match >= len(s.Res.Matches) {
 		return false
@@ -713,18 +692,8 @@ func searchRowLive(s *app.SearchState, sr app.SearchRow, want search.Match, file
 	return file || got.Line == want.Line && got.Col == want.Col && got.Len == want.Len
 }
 
-// searchMatchMenuSearchActs 是 searchMatchMenu 要搜索模块做的事（app.SearchMod 满足它）。
-type searchMatchMenuSearchActs interface {
-	DismissFile(i int)
-	DismissMatch(i int)
-	OpenSearchMatchSide(i int)
-	PreviewReplace(i int, at bool)
-	ReplaceFile(i int)
-	ReplaceOne(i int)
-}
-
-// searchMatchMenu 是结果里一处的右键菜单；改结果的动作经 do 等列表建完再做（Grove 菜单传 menuDo）。
-func searchMatchMenu(proc *app.Process, s *app.SearchState, actSearch searchMatchMenuSearchActs, m menu, sr app.SearchRow, do func(func())) {
+// searchMatchMenu 是结果里一处的右键菜单；改结果的动作经 do 等列表建完再做。
+func searchMatchMenu(proc *app.Process, s *app.SearchState, actSearch app.SearchMod, m menu, sr app.SearchRow, do func(func())) {
 	mt := s.Res.Matches[sr.Match]
 	if s.Replacing {
 		if shortcut(m.Item(i18n.T("替换这一处")), "search.replaceOne").Disabled(!s.CanReplace()).Chosen() {
@@ -752,21 +721,8 @@ func searchMatchMenu(proc *app.Process, s *app.SearchState, actSearch searchMatc
 	}
 }
 
-// searchFileMenuSearchActs 是 searchFileMenu 要搜索模块做的事（app.SearchMod 满足它）。
-type searchFileMenuSearchActs interface {
-	DismissFile(i int)
-	PreviewReplace(i int, at bool)
-	ReplaceFile(i int)
-	SearchIn(r *app.Repo, dir string)
-}
-
-// searchFileMenuAppActs 是 searchFileMenu 要应用做的事（*app.App 满足它）。
-type searchFileMenuAppActs interface {
-	RepoFor(root string) *app.Repo
-}
-
-// searchFileMenu 是结果里文件行的右键菜单；改结果的动作经 do 等列表建完再做（Grove 菜单传 menuDo）。
-func searchFileMenu(proc *app.Process, s *app.SearchState, actSearch searchFileMenuSearchActs, actApp searchFileMenuAppActs, m menu, sr app.SearchRow, do func(func())) {
+// searchFileMenu 是结果里文件行的右键菜单；改结果的动作经 do 等列表建完再做。
+func searchFileMenu(proc *app.Process, s *app.SearchState, actSearch app.SearchMod, actApp repoForActs, m menu, sr app.SearchRow, do func(func())) {
 	mt := s.Res.Matches[sr.Match]
 	if s.Replacing {
 		if shortcut(m.Item(i18n.Tn("替换这个文件里的 %d 处", sr.Count)), "search.replaceOne").Disabled(!s.CanReplace()).Chosen() {

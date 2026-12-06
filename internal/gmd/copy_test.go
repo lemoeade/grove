@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/transfer"
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -200,5 +201,60 @@ func TestCopyTextNested(t *testing.T) {
 	want := "Intro\n\na\tb\n1\t2\n\nP1\n\nP2\n\nOutro"
 	if got := tt.Clipboard(); got != want {
 		t.Errorf("复制的纯文本：\n得到 %q\n应为 %q", got, want)
+	}
+}
+
+// <br> 记录实际源码偏移并保留所在链接与样式：复制含 <br> 的段落/链接时不会错从字节 0（文档开头）截起。
+func TestCopyBrCoordinatesAndLink(t *testing.T) {
+	src := "# Heading\n\nAlpha<br>Beta and [LinkA<br>LinkB](https://example.com)\n"
+	d := parser.New(parser.Default)
+	d.Set(src)
+	// 找到正文段落块
+	block := -1
+	for i := 1; i < d.Len(); i++ {
+		if d.Block(i).Kind == parser.Paragraph {
+			block = i
+			break
+		}
+	}
+	if block < 0 {
+		t.Fatal("没有段落")
+	}
+	var sb spanBuilder
+	sb.d = d
+	th := markdown.DefaultTheme(wui.LightTheme())
+	sb.th = th
+	sb.block = block
+	var p para
+	sb.build(&p, spanStyle{})
+
+	// 段落里每个 runMark 的 src 都必须 >= 段落起点（绝不能是 0）
+	paraStart := d.Block(block).Start
+	if paraStart == 0 {
+		t.Fatal("段落不应在字节 0")
+	}
+	for _, m := range p.marks {
+		if m.src < paraStart || m.end < m.src {
+			t.Errorf("<br> 的 runMark 坐标错误：%+v（段落起于 %d）", m, paraStart)
+		}
+	}
+	// [LinkA<br>LinkB] 里的 <br> 应留在同一个链接 piece 里（整个段落只有：plain "Alpha\nBeta and " + link "LinkA\nLinkB"）
+	linkPieces := 0
+	for _, pc := range p.pieces {
+		if pc.link >= 0 {
+			linkPieces++
+		}
+	}
+	if linkPieces != 1 {
+		t.Errorf("链接里的 <br> 不应把链接拆成多段：linkPieces=%d", linkPieces)
+	}
+
+	// 验证 sourceAt 在 <br> 位置（rune 5）返回 <br> 的实际偏移而非 0
+	brOff := strings.Index(src, "<br>")
+	if got := p.sourceAt(src, 5, false); got != brOff {
+		t.Errorf("sourceAt(<br>, start) = %d，应为 %d", got, brOff)
+	}
+	if got := p.sourceAt(src, 6, true); got != brOff+len("<br>") {
+		t.Errorf("sourceAt(<br>后, end) = %d，应为 %d", got, brOff+len("<br>"))
 	}
 }

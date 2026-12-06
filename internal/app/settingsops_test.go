@@ -107,7 +107,7 @@ func TestSettingsExportImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi, _ := os.Stat(out); fi.Mode().Perm() != 0o644 {
+	if fi, _ := os.Stat(out); fi.Mode().Perm() != 0o600 {
 		t.Fatalf("导出的文件权限 %v", fi.Mode().Perm())
 	}
 	var exp struct {
@@ -195,7 +195,7 @@ func TestSettingsExportImport(t *testing.T) {
 	}
 	// 格式化程序写 lsp（交给语言服务器）：导入、存进 state.json、导出再导回来都不变
 	imp("lsp.json", `{"settings": {"theme": "light", "editorSize": 15, "pullMode": "rebase", "formatters": {"Go": "lsp", "Markdown": "-"}}}`)
-	if c = a.Win().Confirming(); c == nil || c.Message != "会改 1 项：格式化命令。现在的设置整份换掉，不合并。" {
+	if c = a.Win().Confirming(); c == nil || c.Message != "会改 1 项：格式化命令。现在的设置整份换掉，不合并。\n注意：包含会执行外部命令的设置（格式化命令），请确认文件来源可信。" {
 		t.Fatalf("导入 lsp 格式化：%+v %q", c, a.Ws.Toast)
 	}
 	c.Fn()
@@ -219,7 +219,8 @@ func TestSettingsExportImport(t *testing.T) {
 	st.Settings = workspace.Settings{Theme: "light", Accent: "teal", EditorSize: 14, Wrap: "all", Shell: "/bin/sh", TermDock: "right", AutoPush: true}
 	whole, _ := json.Marshal(st)
 	imp("state.json", string(whole))
-	if c = a.Win().Confirming(); c == nil || !strings.HasPrefix(c.Message, "会改 7 项：强调色、编辑器字号、软换行、Shell、终端位置等 7 项。") {
+	if c = a.Win().Confirming(); c == nil || !strings.HasPrefix(c.Message, "会改 7 项：Shell、强调色、编辑器字号、软换行、终端位置等 7 项。") ||
+		!strings.Contains(c.Message, "注意：包含会执行外部命令的设置（Shell），请确认文件来源可信。") {
 		t.Fatalf("整份 state.json：%+v %q", c, a.Ws.Toast)
 	}
 	// 不是 JSON；取消

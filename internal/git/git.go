@@ -6,17 +6,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 超过这个大小的文件不加载 diff，避免原型里一次性读入大文件。
@@ -50,25 +48,25 @@ func (k Kind) String() string {
 
 // Change 是变更列表里的一项。同一个文件既有暂存又有未暂存改动时出现两次。
 type Change struct {
-	Kind Kind
-	Path string // 相对仓库根；重命名时是新路径
-	Orig string // 重命名/复制时的原路径
-	Code byte   // M A D R C T U ?（冲突的都是 U）
-	Sub  string // 子模块：git status 里那三位（C 检出的提交变了、M 里面有改动、U 有未跟踪的，没有的是 .）；不是子模块为空
-	Dir  bool   // 整个未跟踪的目录：git status 不带 -uall 时折叠成一项（Path 带尾斜杠，如 "harness/"），里面的文件见 Status.DirFiles
-
+	Kind           Kind
+	Path           string // 相对仓库根；重命名时是新路径
+	Orig           string // 重命名/复制时的原路径
+	Sub            string // 子模块：git status 里那三位（C 检出的提交变了、M 里面有改动、U 有未跟踪的，没有的是 .）；不是子模块为空
 	Commit, Parent string // InCommit：哪次提交、和哪个父提交比（根提交为空）
-	Range          bool   // InCommit：Parent 不是 Commit 的父提交，是"比较两个提交"的起点（DiffFiles）
-
 	// Add / Del 是加了、删了几行（diff-tree --numstat，只有 InCommit 有）；Binary 是二进制，没有行数。
 	Add, Del int
+	Code     byte // M A D R C T U ?（冲突的都是 U）
+	Dir      bool // 整个未跟踪的目录：git status 不带 -uall 时折叠成一项（Path 带尾斜杠，如 "harness/"），里面的文件见 Status.DirFiles
+	Range    bool // InCommit：Parent 不是 Commit 的父提交，是"比较两个提交"的起点（DiffFiles）
 	Binary   bool
 }
 
 // Status 是一个仓库的 git status。
 type Status struct {
 	Branch        string
+	HeadOID       string // # branch.oid 的原始值（完整哈希或 "(initial)"）
 	Ahead, Behind int
+	HasAB         bool // 是否读到 # branch.ab（有上游跟踪分支时为真）
 	// Count 与 `git status --porcelain` 的行数一致：每个路径记一次，
 	// 不管它同时有暂存和未暂存改动。
 	Count                                  int
@@ -78,6 +76,10 @@ type Status struct {
 	// 超了的目录 DirMore 记一下。是读完状态后另外列的（ListUntrackedDirs），没列到的目录没有键。
 	DirFiles map[string][]string
 	DirMore  map[string]bool
+
+	// byPath 在 parseStatus 里按 Path 建好下标索引（同路径兼有已暂存与未暂存时优先未暂存），只读，按值拷贝安全共用。
+	byPath map[string]int
+	hasDir bool // parseStatus 期间记录是否存在未跟踪目录（Change.Dir），使 HasDirs 为 O(1)
 }
 
 // Run 在仓库里跑一条只读的 git 命令。
@@ -101,8 +103,8 @@ func runTo(ctx context.Context, root string, w io.Writer, args ...string) error 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	cmd.Stdout = w
-	// 杀掉之后最多再等这么久收尾：git 起的子进程（hook、fsmonitor、ssh）还拿着输出管道时不陪它一直等
-	cmd.WaitDelay = time.Second
+	// 杀掉之后最多再等 WaitDelay 收尾：git 起的子进程（hook、fsmonitor、ssh）还拿着输出管道时不陪它一直等
+	shellrun.SetProcGroup(cmd, 0)
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return ErrCanceled
@@ -116,17 +118,24 @@ func runTo(ctx context.Context, root string, w io.Writer, args ...string) error 
 	return nil
 }
 
-// capBuffer 收 git 的输出，超过 max 字节就不再收：Write 报错，git 随后在写满的管道上退出。
-// buf 不嵌入：嵌入的 bytes.Buffer 带 ReadFrom，io.Copy 会绕过这里的 Write。
+// maxLsBytes 是 ls-files / blame 等只读命令在内存里最多缓冲多少字节，防极端大仓库撑爆内存。
+const maxLsBytes = 32 << 20
+
+// capBuffer 收 git 的输出，超过 max 字节就不再收：Write 报错（可选触发 cancel 立即停掉 git），
+// git 随后在写满的管道上退出。buf 不嵌入：嵌入的 bytes.Buffer 带 ReadFrom，io.Copy 会绕过这里的 Write。
 type capBuffer struct {
-	buf  bytes.Buffer
-	max  int
-	over bool
+	buf    bytes.Buffer
+	max    int
+	over   bool
+	cancel context.CancelFunc
 }
 
 func (b *capBuffer) Write(p []byte) (int, error) {
 	if b.buf.Len()+len(p) > b.max {
 		b.over = true
+		if b.cancel != nil {
+			b.cancel()
+		}
 		return 0, errTooLarge
 	}
 	return b.buf.Write(p)
@@ -135,8 +144,13 @@ func (b *capBuffer) Write(p []byte) (int, error) {
 // readBlob 读 spec（"rev:path"、":path"、":2:path"）这个 blob，最多 limit 字节；更大就停下返回 errTooLarge，
 // 不先把几百 MB 的 blob 整个读进内存再嫌它大。
 func readBlob(ctx context.Context, root, spec string, limit int) ([]byte, error) {
-	b := &capBuffer{max: limit}
-	err := runTo(ctx, root, b, "cat-file", "blob", spec)
+	subctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	b := &capBuffer{max: limit, cancel: cancel}
+	err := runTo(subctx, root, b, "cat-file", "--end-of-options", "blob", spec)
+	if ctx.Err() != nil {
+		return nil, ErrCanceled
+	}
 	if b.over {
 		return nil, errTooLarge
 	}
@@ -153,67 +167,243 @@ func ReadStatus(ctx context.Context, root string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	return parseStatus(out), nil
+}
+
+var (
+	prefixBranchOID  = []byte("# branch.oid ")
+	prefixBranchHead = []byte("# branch.head ")
+	prefixBranchAB   = []byte("# branch.ab ")
+	subConsts        = [8]string{"...", "..U", ".M.", ".MU", "C..", "C.U", "CM.", "CMU"}
+)
+
+// parseStatus 解析 `git status --porcelain=v2 --branch -z` 的原始字节输出。
+// 两趟零 bytes.Split 流式扫描：第一趟只数各分组条数并解析头部，随后一次性按准确大小分配 st.Changes，
+// 第二趟直接写入各自区间（消除 4 个临时切片的反复扩容与二次合并拷贝），且只把路径字节转成 string。
+func parseStatus(out []byte) Status {
 	var st Status
-	var conflicts, staged, unstaged, untracked []Change
-	recs := bytes.Split(out, []byte{0})
-	for i := 0; i < len(recs); i++ {
-		rec := string(recs[i])
-		switch {
-		case rec == "":
-		case strings.HasPrefix(rec, "# branch.head "):
-			st.Branch = strings.TrimPrefix(rec, "# branch.head ")
-		case strings.HasPrefix(rec, "# branch.ab "):
-			fmt.Sscanf(strings.TrimPrefix(rec, "# branch.ab "), "+%d -%d", &st.Ahead, &st.Behind)
-		case strings.HasPrefix(rec, "# "), strings.HasPrefix(rec, "! "):
-			// 其他头部、被忽略的文件
-		case strings.HasPrefix(rec, "? "):
+	var nConflict, nStaged, nUnstaged, nUntracked int
+
+	// 第一趟：解析 # 头部并统计四组精确条数（零分配）
+	rem := out
+	for len(rem) > 0 {
+		var rec []byte
+		rec, rem, _ = nextNul(rem)
+		if len(rec) < 2 || rec[1] != ' ' {
+			continue
+		}
+		switch rec[0] {
+		case '#':
+			switch {
+			case bytes.HasPrefix(rec, prefixBranchOID):
+				st.HeadOID = string(rec[len(prefixBranchOID):])
+			case bytes.HasPrefix(rec, prefixBranchHead):
+				st.Branch = string(rec[len(prefixBranchHead):])
+			case bytes.HasPrefix(rec, prefixBranchAB):
+				if ahead, behind, ok := parseABBytes(rec[len(prefixBranchAB):]); ok {
+					st.Ahead, st.Behind, st.HasAB = ahead, behind, true
+				}
+			}
+		case '?':
 			st.Count++
-			untracked = append(untracked, Change{Kind: Untracked, Path: rec[2:], Code: '?', Dir: strings.HasSuffix(rec, "/")})
-		case strings.HasPrefix(rec, "1 ") && len(rec) > 4:
+			nUntracked++
+		case '1':
+			if len(rec) <= 4 {
+				continue
+			}
 			st.Count++
-			x, y := rec[2], rec[3]
-			path, sub := nthField(rec, 8), subField(rec)
-			if x != '.' {
-				staged = append(staged, Change{Kind: Staged, Path: path, Code: x, Sub: sub})
+			if rec[2] != '.' {
+				nStaged++
 			}
-			if y != '.' {
-				unstaged = append(unstaged, Change{Kind: Unstaged, Path: path, Code: y, Sub: sub})
+			if rec[3] != '.' {
+				nUnstaged++
 			}
-		case strings.HasPrefix(rec, "2 ") && len(rec) > 4:
+		case '2':
+			if len(rec) <= 4 {
+				continue
+			}
 			st.Count++
-			x, y := rec[2], rec[3]
-			path, sub := nthField(rec, 9), subField(rec)
-			orig := ""
-			if i+1 < len(recs) {
-				i++
-				orig = string(recs[i])
+			if len(rem) > 0 {
+				_, rem, _ = nextNul(rem) // 跳过原路径记录
 			}
-			if x != '.' {
-				staged = append(staged, Change{Kind: Staged, Path: path, Orig: orig, Code: x, Sub: sub})
+			if rec[2] != '.' {
+				nStaged++
 			}
-			if y != '.' {
-				unstaged = append(unstaged, Change{Kind: Unstaged, Path: path, Orig: orig, Code: y, Sub: sub})
+			if rec[3] != '.' {
+				nUnstaged++
 			}
-		case strings.HasPrefix(rec, "u "):
+		case 'u':
 			st.Count++
-			conflicts = append(conflicts, Change{Kind: Conflict, Path: nthField(rec, 10), Code: 'U'})
+			nConflict++
 		}
 	}
 	if st.Branch == "" || st.Branch == "(detached)" {
-		if out, err := RunCtx(ctx, root, "rev-parse", "--short", "HEAD"); err == nil {
-			st.Branch = "(detached " + strings.TrimSpace(string(out)) + ")"
+		if st.HeadOID != "" && st.HeadOID != "(initial)" {
+			st.Branch = "(detached " + Short(st.HeadOID) + ")"
 		}
 	}
-	st.Conflicts, st.Staged, st.Unstaged, st.Untracked = len(conflicts), len(staged), len(unstaged), len(untracked)
-	st.Changes = slices.Concat(conflicts, staged, unstaged, untracked)
-	return st, nil
+	st.Conflicts, st.Staged, st.Unstaged, st.Untracked = nConflict, nStaged, nUnstaged, nUntracked
+	total := nConflict + nStaged + nUnstaged + nUntracked
+	if total == 0 {
+		return st
+	}
+
+	// 一次性按准确总长度分配 st.Changes，第二趟直接写入各分组区间，路径写入 4 KB 字符串块减少小对象分配
+	changes := make([]Change, total)
+	var strs strArena
+	iConflict := 0
+	iStaged := nConflict
+	iUnstaged := nConflict + nStaged
+	iUntracked := nConflict + nStaged + nUnstaged
+
+	rem = out
+	for len(rem) > 0 {
+		var rec []byte
+		rec, rem, _ = nextNul(rem)
+		if len(rec) < 2 || rec[1] != ' ' {
+			continue
+		}
+		switch rec[0] {
+		case '?':
+			pb := rec[2:]
+			dir := len(pb) > 0 && pb[len(pb)-1] == '/'
+			if dir {
+				st.hasDir = true
+			}
+			changes[iUntracked] = Change{Kind: Untracked, Path: strs.copy(pb), Code: '?', Dir: dir}
+			iUntracked++
+		case '1':
+			if len(rec) <= 4 {
+				continue
+			}
+			x, y := rec[2], rec[3]
+			if x == '.' && y == '.' {
+				continue
+			}
+			pathB, sub := parseStatusSubAndPath(rec, 8)
+			path := strs.copy(pathB)
+			if x != '.' {
+				changes[iStaged] = Change{Kind: Staged, Path: path, Code: x, Sub: sub}
+				iStaged++
+			}
+			if y != '.' {
+				changes[iUnstaged] = Change{Kind: Unstaged, Path: path, Code: y, Sub: sub}
+				iUnstaged++
+			}
+		case '2':
+			if len(rec) <= 4 {
+				continue
+			}
+			x, y := rec[2], rec[3]
+			var origBytes []byte
+			if len(rem) > 0 {
+				origBytes, rem, _ = nextNul(rem)
+			}
+			if x == '.' && y == '.' {
+				continue
+			}
+			pathB, sub := parseStatusSubAndPath(rec, 9)
+			path := strs.copy(pathB)
+			var orig string
+			if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+				orig = strs.copy(origBytes)
+			}
+			if x != '.' {
+				xOrig := ""
+				if x == 'R' || x == 'C' {
+					xOrig = orig
+				}
+				changes[iStaged] = Change{Kind: Staged, Path: path, Orig: xOrig, Code: x, Sub: sub}
+				iStaged++
+			}
+			if y != '.' {
+				// 只有工作区这一侧是重命名/复制（如 .R）时 Orig 才属于未暂存项；2 RM / 2 RD 时旧路径只属于已暂存项
+				yOrig := ""
+				if y == 'R' || y == 'C' {
+					yOrig = orig
+				}
+				changes[iUnstaged] = Change{Kind: Unstaged, Path: path, Orig: yOrig, Code: y, Sub: sub}
+				iUnstaged++
+			}
+		case 'u':
+			pathB, sub := parseStatusSubAndPath(rec, 10)
+			changes[iConflict] = Change{Kind: Conflict, Path: strs.copy(pathB), Code: 'U', Sub: sub}
+			iConflict++
+		}
+	}
+	st.Changes = changes
+
+	byPath := make(map[string]int, min(st.Count, total))
+	for i := range changes {
+		ch := &changes[i]
+		if ch.Kind == Unstaged {
+			byPath[ch.Path] = i
+		} else if _, exists := byPath[ch.Path]; !exists {
+			byPath[ch.Path] = i
+		}
+	}
+	st.byPath = byPath
+	return st
+}
+
+// parseStatusSubAndPath 单趟扫出 porcelain v2 记录的子模块状态（第 2 个字段）与第 pathField 个字段的路径字节。
+func parseStatusSubAndPath(rec []byte, pathField int) (path []byte, sub string) {
+	// 标准 porcelain v2 格式："<type> <XY> <sub:4B> ..."，第 2 个字段固定在 [5:9]
+	if len(rec) >= 10 && rec[4] == ' ' && rec[9] == ' ' {
+		if rec[5] == 'S' {
+			sub = parseSubTag(rec[5:9])
+		}
+		return nthFieldBytes(rec[10:], pathField-3), sub
+	}
+	return nthFieldBytes(rec, pathField), subFieldBytes(rec)
+}
+
+// parseABBytes 零分配解析 porcelain v2 的 "+<ahead> -<behind>"。
+func parseABBytes(b []byte) (ahead, behind int, ok bool) {
+	aBytes, bBytes, found := cutByte(b, ' ')
+	if !found || len(aBytes) < 2 || aBytes[0] != '+' || len(bBytes) < 2 || bBytes[0] != '-' {
+		return 0, 0, false
+	}
+	a, ok1 := parseIntBytes(aBytes[1:])
+	bh, ok2 := parseIntBytes(bBytes[1:])
+	if !ok1 || !ok2 {
+		return 0, 0, false
+	}
+	return a, bh, true
+}
+
+// ChangeAt 按仓库内路径查一条变更（O(1)）：同路径兼有已暂存与未暂存时优先未暂存；
+// 测试里手造的 Status（byPath 为 nil）退回线性扫描。
+func (s *Status) ChangeAt(rel string) (ch Change, ok bool) {
+	if s == nil {
+		return Change{}, false
+	}
+	if s.byPath != nil {
+		i, exists := s.byPath[rel]
+		if !exists || i < 0 || i >= len(s.Changes) || s.Changes[i].Path != rel {
+			return Change{}, false
+		}
+		return s.Changes[i], true
+	}
+	for _, c := range s.Changes {
+		if c.Path == rel && (!ok || c.Kind == Unstaged) {
+			ch, ok = c, true
+		}
+	}
+	return ch, ok
 }
 
 // MaxDirList 是一个未跟踪目录最多列几个文件（Status.DirFiles），多了只留前这么多、DirMore 记一下。是变量好让测试压小。
 var MaxDirList = 2000
 
-// HasDirs 是状态里有整个未跟踪的目录（Change.Dir）。
+// HasDirs 是状态里有整个未跟踪的目录（Change.Dir）：parseStatus 产出的状态为 O(1)，手造的 Status 退回扫描。
 func (st Status) HasDirs() bool {
+	if st.hasDir {
+		return true
+	}
+	if st.byPath != nil || len(st.Changes) == 0 {
+		return false
+	}
 	return slices.ContainsFunc(st.Changes, func(ch Change) bool { return ch.Dir })
 }
 
@@ -230,52 +420,121 @@ func ListUntrackedDirs(ctx context.Context, root string, st Status) (files map[s
 	if len(dirs) == 0 {
 		return nil, nil, nil
 	}
-	out, err := RunCtx(ctx, root, append([]string{"--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"}, dirs...)...)
-	if err != nil {
+	subctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	buf := &capBuffer{max: maxLsBytes, cancel: cancel}
+	err = runTo(subctx, root, buf, append([]string{"--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--"}, dirs...)...)
+	if ctx.Err() != nil {
+		return nil, nil, ErrCanceled
+	}
+	if err != nil && !buf.over {
 		return nil, nil, err
 	}
-	slices.Sort(dirs)
-	files = make(map[string][]string, len(dirs))
-	for _, d := range dirs {
-		files[d] = []string{}
+	out := buf.buf.Bytes()
+	if buf.over {
+		// 截断时只保留最后一个 NUL 之前的完整记录
+		if idx := bytes.LastIndexByte(out, 0); idx >= 0 {
+			out = out[:idx]
+		} else {
+			out = nil
+		}
 	}
-	for _, b := range bytes.Split(out, []byte{0}) {
+	slices.Sort(dirs)
+	dirLists := make([][]string, len(dirs))
+	for i := range dirs {
+		dirLists[i] = []string{}
+	}
+	if buf.over {
+		more = make(map[string]bool, len(dirs))
+		for _, d := range dirs {
+			more[d] = true
+		}
+	}
+	lastIdx := -1
+	rem := out
+	for len(rem) > 0 {
+		var b []byte
+		b, rem, _ = nextNul(rem)
+		if len(b) == 0 {
+			continue
+		}
+		// 缓存上一次命中的目录：ls-files 按路径排序输出，同一目录内的文件连续命中 O(1)
+		if lastIdx >= 0 {
+			d := dirs[lastIdx]
+			if len(b) > len(d) && string(b[:len(d)]) == d {
+				dirLists[lastIdx] = append(dirLists[lastIdx], string(b))
+				continue
+			}
+		}
 		p := string(b)
 		// 状态里的未跟踪目录互不包含，按字节序在 p 前面最近的那个就是它所在的目录
 		i, self := slices.BinarySearch(dirs, p)
-		if p == "" || self || i == 0 || !strings.HasPrefix(p, dirs[i-1]) {
+		if self || i == 0 || !strings.HasPrefix(p, dirs[i-1]) {
 			continue
 		}
-		files[dirs[i-1]] = append(files[dirs[i-1]], p)
+		lastIdx = i - 1
+		dirLists[lastIdx] = append(dirLists[lastIdx], p)
 	}
-	for d, fs := range files {
+	files = make(map[string][]string, len(dirs))
+	for i, d := range dirs {
+		fs := dirLists[i]
 		slices.Sort(fs)
 		if len(fs) > MaxDirList {
-			files[d] = slices.Clone(fs[:MaxDirList]) // 不留着整个大数组
+			fs = slices.Clone(fs[:MaxDirList]) // 不留着整个大数组
 			if more == nil {
 				more = map[string]bool{}
 			}
 			more[d] = true
 		}
+		files[d] = fs
 	}
 	return files, more, nil
 }
 
 // subField 是 porcelain v2 记录第 3 个字段里子模块的那三位（"S" 开头时，见 Change.Sub），不是子模块为空。
-func subField(rec string) string {
-	f, _, _ := strings.Cut(nthField(rec, 2), " ")
-	if len(f) == 4 && f[0] == 'S' {
-		return f[1:]
+func subField(rec string) string { return subFieldBytes([]byte(rec)) }
+
+// subFieldBytes 在原始字节记录上零分配提取子模块状态三位（8 种标准状态复用常量串）。
+func subFieldBytes(rec []byte) string {
+	f, _, _ := cutByte(nthFieldBytes(rec, 2), ' ')
+	if len(f) != 4 || f[0] != 'S' {
+		return ""
 	}
-	return ""
+	return parseSubTag(f)
 }
 
-// nthField 返回记录里第 n 个空格之后的全部内容（n 从 0 数），路径里可以有空格。
-func nthField(rec string, n int) string {
+func parseSubTag(f []byte) string {
+	var idx int
+	switch f[1] {
+	case 'C':
+		idx |= 4
+	case '.':
+	default:
+		return string(f[1:])
+	}
+	switch f[2] {
+	case 'M':
+		idx |= 2
+	case '.':
+	default:
+		return string(f[1:])
+	}
+	switch f[3] {
+	case 'U':
+		idx |= 1
+	case '.':
+	default:
+		return string(f[1:])
+	}
+	return subConsts[idx]
+}
+
+// nthFieldBytes 返回字节记录里第 n 个空格之后的全部内容（n 从 0 数），路径里可以有空格。
+func nthFieldBytes(rec []byte, n int) []byte {
 	for i := 0; i < n; i++ {
-		j := strings.IndexByte(rec, ' ')
+		j := bytes.IndexByte(rec, ' ')
 		if j < 0 {
-			return ""
+			return nil
 		}
 		rec = rec[j+1:]
 	}
@@ -445,7 +704,7 @@ func readWorkFile(root, rel string, limit int) ([]byte, error) {
 		return nil, errTooLarge
 	}
 	// 看过是普通文件，打开前也可能被换成 FIFO / 链接：不跟链接、不阻塞地开，开了再看一次；读也最多读 limit+1
-	f, err := os.OpenFile(p, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	f, err := openNoFollow(p)
 	if err != nil {
 		return nil, err
 	}

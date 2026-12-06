@@ -3,12 +3,16 @@ package workspace
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 )
+
+// badFloat 返回 v 是否为 NaN 或无穷大（它们无法编码为 JSON，且 IEEE-754 比较会绕过普通范围检查）。
+func badFloat(v float64) bool { return math.IsNaN(v) || math.IsInf(v, 0) }
 
 // StateFile 记着用户加进来 / 从列表移除的仓库、界面设置（三个区域开没开、侧栏模式、
 // 区域大小、diff 布局）和每个工作区上次打开的标签、展开的目录，放在应用自己的数据目录。
@@ -211,7 +215,7 @@ func clampSplit(s *TermSplit) *TermSplit {
 			return
 		}
 		s.Dir, s.Sid, s.Hist, s.Profile = "", "", "", ""
-		if !(s.Ratio > 0 && s.Ratio < 1) {
+		if badFloat(float64(s.Ratio)) || !(s.Ratio > 0 && s.Ratio < 1) {
 			s.Ratio = 0.5
 		}
 		fix(s.A)
@@ -343,6 +347,9 @@ func LoadState(dir string) (State, error) {
 			}
 			return st, err
 		}
+	}
+	if err := objectStart(data); err != nil {
+		return st, setAside(dir, err)
 	}
 	var old legacy
 	if err := json.Unmarshal(data, &old); err != nil {
@@ -509,14 +516,30 @@ func (st *State) clamp() {
 			delete(st.Sessions, k)
 			continue
 		}
-		s.Tabs = slices.DeleteFunc(s.Tabs, func(t Tab) bool {
-			return !filepath.IsAbs(t.Path) || t.Line < 0 || t.Col < 0 || t.Top < 0 || t.TermNum < 0
-		})
-		if len(s.Tabs) > MaxTabs {
-			s.Tabs = s.Tabs[:MaxTabs]
+		remap := make([]int, len(s.Tabs))
+		kept := s.Tabs[:0]
+		for i, t := range s.Tabs {
+			if !filepath.IsAbs(t.Path) || t.Line < 0 || t.Col < 0 || t.Top < 0 || t.TermNum < 0 || len(kept) >= MaxTabs {
+				remap[i] = -1
+				continue
+			}
+			remap[i] = len(kept)
+			kept = append(kept, t)
 		}
-		if s.Active < -1 || s.Active >= len(s.Tabs) {
+		s.Tabs = kept
+		if s.Active >= 0 && s.Active < len(remap) {
+			s.Active = remap[s.Active]
+		} else {
 			s.Active = -1
+		}
+		if s.Layout != nil {
+			s.Layout = clampLayout(s.Layout, remap, 0)
+			if s.Layout != nil && s.Layout.A == nil && s.Layout.B == nil {
+				s.Layout = nil
+			}
+		}
+		if s.Panels != nil {
+			s.Panels.Clamp()
 		}
 		s.Added, s.Hidden = slices.DeleteFunc(s.Added, rel), slices.DeleteFunc(s.Hidden, rel)
 		s.Open, s.WtOpen = slices.DeleteFunc(s.Open, rel), slices.DeleteFunc(s.WtOpen, rel)
@@ -560,6 +583,51 @@ func (st *State) clamp() {
 	}
 }
 
+// maxLayoutDepth 限制编辑器拆分树的最大深度，防止恶意/损坏的深层嵌套 JSON 栈溢出。
+const maxLayoutDepth = 32
+
+// clampLayout 按 remap 修正拆分树叶子节点中的标签下标和 Sel，并校验分支节点的 Ratio。
+func clampLayout(l *Layout, remap []int, depth int) *Layout {
+	if l == nil || depth > maxLayoutDepth {
+		return nil
+	}
+	if l.A != nil || l.B != nil {
+		a := clampLayout(l.A, remap, depth+1)
+		b := clampLayout(l.B, remap, depth+1)
+		if a == nil {
+			return b
+		}
+		if b == nil {
+			return a
+		}
+		if badFloat(float64(l.Ratio)) || !(l.Ratio > 0 && l.Ratio < 1) {
+			l.Ratio = 0.5
+		}
+		l.Tabs, l.Sel, l.Focus = nil, 0, false
+		l.A, l.B = a, b
+		return l
+	}
+	var tabs []int
+	sel := -1
+	for k, oldIdx := range l.Tabs {
+		if oldIdx < 0 || oldIdx >= len(remap) || remap[oldIdx] < 0 {
+			continue
+		}
+		if k == l.Sel {
+			sel = len(tabs)
+		}
+		tabs = append(tabs, remap[oldIdx])
+	}
+	if len(tabs) == 0 {
+		return nil
+	}
+	if sel < 0 {
+		sel = 0
+	}
+	l.Tabs, l.Sel, l.Ratio, l.Row = tabs, sel, 0, false
+	return l
+}
+
 // Clamp 把不合理的布局值换回默认。
 func (st *Panels) Clamp() {
 	switch st.SidebarMode {
@@ -567,33 +635,40 @@ func (st *Panels) Clamp() {
 	default:
 		st.SidebarMode = ModeFiles
 	}
-	if st.SidebarW < SidebarMinW || st.SidebarW > SidebarMaxW {
+	if badFloat(float64(st.SidebarW)) || st.SidebarW < SidebarMinW || st.SidebarW > SidebarMaxW {
 		st.SidebarW = 0
 	}
-	if st.RightW < RightMinW || st.RightW > RightMaxW {
+	if badFloat(float64(st.RightW)) || st.RightW < RightMinW || st.RightW > RightMaxW {
 		st.RightW = 0
 	}
-	if st.BottomH < BottomMinH || st.BottomH > BottomMaxH {
+	if badFloat(float64(st.BottomH)) || st.BottomH < BottomMinH || st.BottomH > BottomMaxH {
 		st.BottomH = 0
 	}
-	if st.TermW < TermMinW || st.TermW > TermMaxW {
+	if badFloat(float64(st.TermW)) || st.TermW < TermMinW || st.TermW > TermMaxW {
 		st.TermW = 0
 	}
 }
 
-// SaveState 把 st 写进 dir/state.json（缩进的 JSON，末尾换行）。
+// SaveState 把 st 写进 dir/state.json（缩进的 JSON，末尾换行）。编码失败时返回错误，不覆盖已有文件。
 func SaveState(dir string, st State) error {
 	if dir == "" {
 		return nil
 	}
-	return write(dir, encode(st))
+	data, err := encode(st)
+	if err != nil {
+		return err
+	}
+	return write(dir, data)
 }
 
-// encode 是 st 存盘的样子。
-func encode(st State) []byte {
+// encode 是 st 存盘的样子；编码出错时绝不忽略错误返回空内容。
+func encode(st State) ([]byte, error) {
 	st.Version = Version
-	data, _ := json.MarshalIndent(st, "", "  ")
-	return append(data, '\n')
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
 }
 
 // setAside 把读不懂的 state.json 改名留着（state.json.broken-时间），不让下次存盘拿默认值盖掉：

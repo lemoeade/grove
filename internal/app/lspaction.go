@@ -113,11 +113,11 @@ func (lm LSPMod) CodeAction(d *docs.Doc) {
 		res lsp.CodeActions
 		err error
 	}
-	core.Go(ws, func(context.Context) ([]*answer, error) {
+	core.Go(ws, func(parent context.Context) ([]*answer, error) {
 		ch := make(chan answer, len(srvs))
 		for i, s := range srvs {
 			core.Spawn(func() { // 各服务器一个，答案交给上面这个 goroutine 汇总，不回主线程
-				ctx, cancel := context.WithTimeout(context.Background(), timeout)
+				ctx, cancel := context.WithTimeout(parent, timeout)
 				res, err := s.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
 				cancel()
 				ch <- answer{i, res, err}
@@ -135,6 +135,8 @@ func (lm LSPMod) CodeAction(d *docs.Doc) {
 				}
 			case <-late:
 				break wait // 别的还没回：不等了
+			case <-parent.Done():
+				break wait
 			}
 		}
 		return got, nil
@@ -292,8 +294,8 @@ func (lm LSPMod) acceptAction(ask *actionAsk, i int) {
 	seq := lm.a.Ws.lsps.edit.seq.Next()
 	ca := it.a
 	timeout := lm.a.W.Proc.LSPEditTimeout
-	core.Go(ws, func(context.Context) (lsp.CodeAction, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(ws, func(parent context.Context) (lsp.CodeAction, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.ResolveCodeAction(ctx, ca)
 		cancel()
 		return res, err
@@ -311,7 +313,11 @@ func (lm LSPMod) acceptAction(ask *actionAsk, i int) {
 			lm.a.Ws.Toast = i18n.Tf("代码操作失败：%v", lspErrText(err))
 			return
 		}
-		lm.runAction(srv, res) // 版本不对的（等的时候改了）在核对里拒绝
+		if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != ask.ver || lm.edTabs().GroupOf(d) == nil {
+			lm.a.Ws.Toast = i18n.T("文件在选的时候改了，代码操作作废了")
+			return
+		}
+		lm.runAction(srv, res)
 	})
 }
 
@@ -357,8 +363,8 @@ func (lm LSPMod) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 	e.cmdBy[name]++
 	ws := wsScope(lm.a)
 	timeout := lspExecuteTimeout
-	core.Go(ws, func(context.Context) (struct{}, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(ws, func(parent context.Context) (struct{}, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		err := srv.ExecuteCommand(ctx, ca)
 		cancel()
 		return struct{}{}, err

@@ -15,11 +15,30 @@ import (
 // HistDebounce 是历史搜索框停止敲字后多久重读。
 const HistDebounce = 250 * time.Millisecond
 
+// histQueryCache 缓存最近一次 ParseHistQuery 的结果，避免 HistQueryErr 每帧重复拆词跑日期正则。
+type histQueryCache struct {
+	valid  bool
+	raw    string
+	parsed HistQuery
+}
+
+// parseQuery 解析去空白后的查询词并缓存在 HistPanel 上（Bad 截断容量防止调用方 append 串改缓存）。
+func (hm HistMod) parseQuery(raw string) HistQuery {
+	c := &hm.a.Ws.Hist.qCache
+	if c.valid && c.raw == raw {
+		return c.parsed
+	}
+	q := ParseHistQuery(raw)
+	q.Bad = slices.Clip(q.Bad)
+	*c = histQueryCache{valid: true, raw: raw, parsed: q}
+	return q
+}
+
 // logQuery 是读这个仓库的历史时用的筛选，日期还没认（hq.resolveDates 在后台填）。
 func (hm HistMod) logQuery(r *Repo) (git.LogQuery, HistQuery) {
 	h := HistOf(r)
 	q := git.LogQuery{All: hm.a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.At.Ref}
-	hq := ParseHistQuery(hm.a.Ws.Hist.Query)
+	hq := hm.parseQuery(strings.TrimSpace(hm.a.Ws.Hist.Query))
 	hq.apply(&q)
 	return q, hq
 }
@@ -35,7 +54,7 @@ func (hm HistMod) HistQueryErr() string {
 	if raw == "" {
 		return ""
 	}
-	bad := ParseHistQuery(raw).Bad
+	bad := hm.parseQuery(raw).Bad
 	for _, r := range hm.a.Ws.Repos {
 		if h := HistOf(r); h.src.query == raw {
 			for _, d := range h.BadDates {

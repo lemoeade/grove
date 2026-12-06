@@ -86,11 +86,11 @@ func (lm LSPMod) RenameSymbol(d *docs.Doc) {
 	name := reg.name
 	seq := lm.a.Ws.lsps.edit.seq.Next()
 	timeout := lm.a.W.Proc.LSPTimeout
-	core.Go(ws, func(context.Context) (lsp.PrepareRename, error) {
+	core.Go(ws, func(parent context.Context) (lsp.PrepareRename, error) {
 		var pr lsp.PrepareRename
 		err := lsp.ErrUnsupported
 		if prep {
-			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			ctx, cancel := context.WithTimeout(parent, timeout)
 			pr, err = srv.PrepareRename(ctx, doc, off)
 			cancel()
 		}
@@ -185,13 +185,16 @@ func (lm LSPMod) acceptRename(ask *renameAsk, name string) {
 	title := i18n.Tf("重命名 %s → %s", ask.old, name)
 	timeout := lm.a.W.Proc.LSPEditTimeout
 	off := ask.off
-	core.Go(ws, func(context.Context) (lsp.WorkspaceEdit, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	core.Go(ws, func(parent context.Context) (lsp.WorkspaceEdit, error) {
+		ctx, cancel := context.WithTimeout(parent, timeout)
 		we, err := srv.Rename(ctx, doc, off, name)
 		cancel()
 		return we, err
 	}, func(we lsp.WorkspaceEdit, err error) {
 		if !ws.Alive() || !lm.a.Ws.lsps.edit.seq.Is(seq) {
+			return
+		}
+		if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != doc.Version {
 			return
 		}
 		if err != nil {

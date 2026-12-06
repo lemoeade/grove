@@ -26,6 +26,10 @@ func TestCursorInfo(t *testing.T) {
 	if _, col, _, _ := d.CursorInfo(); col != 6 {
 		t.Errorf("改了以后列 %d", col)
 	}
+	// 稳态每帧调用必须零分配
+	if allocs := testing.AllocsPerRun(20, func() { _, _, _, _ = d.CursorInfo() }); allocs != 0 {
+		t.Errorf("CursorInfo 稳态分配了 %.1f 次，期望 0 次", allocs)
+	}
 }
 
 // 缩进换算：Tab 对齐到 size 的整数倍，凑不满一格的留成空格。

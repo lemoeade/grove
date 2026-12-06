@@ -15,9 +15,6 @@ import (
 // Pos 是文字里的一处：行（从 0 起）和行首起的字节列。
 type Pos struct{ Line, Col int }
 
-// Less 是 p 在 q 前面。
-func (p Pos) Less(q Pos) bool { return p.Line < q.Line || p.Line == q.Line && p.Col < q.Col }
-
 // Selection 是一段选择：Anchor 是起点那头，Head 是光标那头（相等时是一个光标）。
 type Selection struct{ Anchor, Head int }
 

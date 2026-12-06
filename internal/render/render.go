@@ -10,10 +10,13 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
+	"unsafe"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -28,9 +31,11 @@ const (
 
 // 缓存和队列的上限，后端的几个时间。
 const (
-	maxEntries = 512
-	maxBytes   = 32 << 20
-	maxQueue   = 128
+	maxEntries   = 512
+	maxBytes     = 32 << 20
+	idleMaxBytes = 4 << 20      // 空闲缩减（TrimIdle）时保留的缓存字节上限，避免闲置会话常驻 32 MB
+	hardMaxBytes = 2 * maxBytes // 硬上限：哪怕都在显示（inUse 内），超过它也照挤，免得满屏几百张图钉死内存
+	maxQueue     = 128
 	// inUse 是多久之内取过的算正在显示：挤缓存时不挤它们（超上限也不挤，免得一屏装不下时画了挤、挤了再画转个不停），
 	// 闲下来（idle）再挤到上限里。
 	inUse = 2 * time.Second
@@ -111,7 +116,7 @@ type SourceError struct {
 }
 
 // OldWebKit 是 Result.Err 的一个值：系统的 WebKit 太老（Mermaid 12 要 Safari 17.4 起的），画不了 Mermaid 图。
-// 渲染页（page.html 的 mermaidSVG）抛的就是这一句，界面认出来换成说明。当源码错算（后端没坏，公式照常画）。
+// 渲染页（page.js 的 mermaidSVG）抛的就是这一句，界面认出来换成说明。当源码错算（后端没坏，公式照常画）。
 const OldWebKit = "grove:old-webkit"
 
 func (e *SourceError) Error() string { return e.Msg }
@@ -142,7 +147,9 @@ func keyOf(q Request) key {
 	if q.Kind == Mermaid || q.Kind == SVG {
 		size = 0
 	}
-	return key{base{q.Kind, sha256.Sum256([]byte(q.Src)), size}, q.Dark, q.Scale, q.Color, q.Palette}
+	// 用只读视图算摘要，避免每帧对大段 Mermaid / SVG 源码拷贝分配 []byte。
+	sum := sha256.Sum256(unsafe.Slice(unsafe.StringData(q.Src), len(q.Src)))
+	return key{base{q.Kind, sum, size}, q.Dark, q.Scale, q.Color, q.Palette}
 }
 
 type entry struct {
@@ -181,7 +188,7 @@ type Renderer struct {
 	dirty    bool
 	bumped   time.Time
 	closed   bool
-	scale    float32
+	scale    atomic.Uint32 // float32 的位表示（math.Float32bits），Scale / SeenScale 无锁读写
 	renders  int
 	opens    int
 	openErr  string
@@ -251,7 +258,7 @@ func (r *Renderer) Wait(ctx context.Context, q Request) (Result, bool) {
 		r.waiters[k] = append(r.waiters[k], ch)
 		r.enqueue(job{k: k, req: q})
 		if !r.queued[k] { // 后端刚建不起来，没排上
-			r.waiters[k] = r.waiters[k][:len(r.waiters[k])-1]
+			r.removeWaiter(k, ch)
 			failed := r.openErrText() // 锁里读一次：渲染的 goroutine 重试时会改它
 			r.mu.Unlock()
 			return Result{Err: failed}, failed != ""
@@ -259,11 +266,30 @@ func (r *Renderer) Wait(ctx context.Context, q Request) (Result, bool) {
 		r.mu.Unlock()
 		select {
 		case <-ctx.Done():
+			r.mu.Lock()
+			r.removeWaiter(k, ch)
+			r.mu.Unlock()
 			return Result{}, false
 		case <-ch:
 		}
 	}
 	return Result{}, false
+}
+
+// removeWaiter 把 ch 从 r.waiters[k] 里摘掉（空了删键），防止取消的 Wait 长期堆在 map 里。r.mu 锁着。
+func (r *Renderer) removeWaiter(k key, ch chan struct{}) {
+	chs := r.waiters[k]
+	for i, w := range chs {
+		if w == ch {
+			chs = append(chs[:i], chs[i+1:]...)
+			if len(chs) == 0 {
+				delete(r.waiters, k)
+			} else {
+				r.waiters[k] = chs
+			}
+			return
+		}
+	}
 }
 
 // openErrText 是后端建不起来的错。r.mu 锁着。
@@ -447,11 +473,15 @@ func (r *Renderer) store(k key, res Result, retry bool) {
 	r.trim(now.Add(-inUse))
 }
 
-// trim 挤掉最久没用的直到在上限里，before 之后取过的不挤（后面的都更近，停）。r.mu 锁着。
+// trim 挤掉最久没用的直到在上限里，before 之后取过的不挤（后面的都更近，停）；
+// 但总字节数超过 hardMaxBytes（2 * maxBytes）时无视 inUse 照挤，防止大文档几百块无限占内存。r.mu 锁着。
 func (r *Renderer) trim(before time.Time) {
 	for r.lru.Len() > 0 && (r.lru.Len() > maxEntries || r.bytes > maxBytes) {
 		e := r.lru.Back()
-		if e.Value.(*entry).used.After(before) {
+		if r.bytes <= hardMaxBytes && e.Value.(*entry).used.After(before) {
+			return
+		}
+		if r.bytes > hardMaxBytes && r.lru.Len() == 1 && e.Value.(*entry).used.After(before) {
 			return
 		}
 		r.drop(e)
@@ -498,6 +528,30 @@ func closeBackend(be Backend) {
 	}
 }
 
+// TrimIdle 缩减空闲缓存：把距今超过 maxAge 没取过的条目从最旧的开始挤掉，直到总字节数降到 idleMaxBytes 以内；
+// maxAge 之内仍活跃的条目不动，避免空闲的 Markdown 会话长期钉住 32 MB。
+func (r *Renderer) TrimIdle(maxAge time.Duration) {
+	if r == nil {
+		return
+	}
+	if maxAge < 0 {
+		maxAge = 0
+	}
+	cutoff := time.Now().Add(-maxAge)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return
+	}
+	for r.lru.Len() > 0 && r.bytes > idleMaxBytes {
+		e := r.lru.Back()
+		if !e.Value.(*entry).used.Before(cutoff) {
+			return
+		}
+		r.drop(e)
+	}
+}
+
 // Gen 是行内公式结果的代数：变了预览要重建（mygo 的段落只在内容变了时才再问 InlineMath）。
 func (r *Renderer) Gen() uint64 {
 	r.mu.Lock()
@@ -507,19 +561,18 @@ func (r *Renderer) Gen() uint64 {
 
 // Scale 是显示器的像素密度：画的时候看到的 Painter.Scale（SeenScale 记下），还没画过时是 fallback。渲染时再乘界面缩放。
 func (r *Renderer) Scale(fallback float32) float32 {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.scale > 0 {
-		return r.scale
+	if s := math.Float32frombits(r.scale.Load()); s > 0 {
+		return s
 	}
 	return fallback
 }
 
-// SeenScale 记下画的时候的 Painter.Scale（换了显示器、界面缩放时跟着换）。
+// SeenScale 记下画的时候的 Painter.Scale（换了显示器、界面缩放时跟着换）。无锁并在未变化时跳过写入。
 func (r *Renderer) SeenScale(s float32) {
-	r.mu.Lock()
-	r.scale = s
-	r.mu.Unlock()
+	bits := math.Float32bits(s)
+	if r.scale.Load() != bits {
+		r.scale.Store(bits)
+	}
 }
 
 // Busy 是还有没画完的（排着队或正在画）。

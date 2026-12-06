@@ -276,3 +276,96 @@ func TestSessionNestedSameNumber(t *testing.T) {
 		t.Error("重叠的几处不该接着")
 	}
 }
+
+// 回归测试：目录名含 glob 元字符（如 [test]）时，Load 经 os.ReadDir 照常读取 *.json。
+func TestLoadDirWithGlobMetachars(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "[test]*?")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"bracket": {"prefix": "brk", "body": "ok$0"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := Load(dir)
+	if len(s.Errs) != 0 {
+		t.Fatalf("Load 报错：%v", s.Errs)
+	}
+	found := false
+	for _, sn := range s.For("go") {
+		if sn.Prefix == "brk" && sn.File && sn.Body == "ok$0" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("含 [test] 目录里的片段未加载：%+v", s.For("go"))
+	}
+}
+
+// 验证 Set.For 零分配、处理 nil *Set、未知语言兜底 global 以及 alias + 自定义语言合并。
+func TestSetForZeroAllocAndEdgeCases(t *testing.T) {
+	var nilSet *Set
+	if got := nilSet.For("go"); got != nil {
+		t.Fatalf("nil Set.For = %v, want nil", got)
+	}
+	if got := (&Set{}).For("go"); got != nil {
+		t.Fatalf("空 Set.For = %v, want nil", got)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "global.json"), []byte(`{"date": {"prefix": "date", "body": "2026$0"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "typescript.json"), []byte(`{"iface": {"prefix": "iface", "body": "interface $1 {$0}"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := Load(dir)
+	ts := s.For("typescript")
+	if !slices.ContainsFunc(ts, func(sn Snippet) bool { return sn.Prefix == "iface" }) ||
+		!slices.ContainsFunc(ts, func(sn Snippet) bool { return sn.Prefix == "afn" }) ||
+		!slices.ContainsFunc(ts, func(sn Snippet) bool { return sn.Prefix == "date" }) {
+		t.Fatalf("typescript 合并缺失：%+v", ts)
+	}
+	if unk := s.For("tsx"); len(unk) != 1 || unk[0].Prefix != "date" {
+		t.Fatalf("未知语言应返回 global：%+v", unk)
+	}
+	for _, lang := range []string{"go", "typescript", "tsx", ""} {
+		if n := testing.AllocsPerRun(50, func() {
+			if len(s.For(lang)) == 0 {
+				t.Fatal("不应为空")
+			}
+		}); n != 0 {
+			t.Errorf("Set.For(%q) 分配了 %v 次", lang, n)
+		}
+	}
+	// 无 global.json 时未知语言与 "" 均零分配返回 nil
+	base := Load("")
+	for _, lang := range []string{"go", "typescript", "tsx", ""} {
+		if n := testing.AllocsPerRun(50, func() {
+			_ = base.For(lang)
+		}); n != 0 {
+			t.Errorf("Builtins Set.For(%q) 分配了 %v 次", lang, n)
+		}
+	}
+	if got := base.For("tsx"); got != nil {
+		t.Fatalf("无 global 时未知语言返回 %v, want nil", got)
+	}
+}
+
+func BenchmarkSnippetsFor(b *testing.B) {
+	dir := b.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "global.json"), []byte(`{"date": {"prefix": "date", "body": "2026$0"}}`), 0o644); err != nil {
+		b.Fatal(err)
+	}
+	s := Load(dir)
+	var sink int
+	for _, lang := range []string{"go", "typescript", "tsx"} {
+		b.Run(lang, func(b *testing.B) {
+			b.ResetTimer()
+			for range b.N {
+				sink += len(s.For(lang))
+			}
+		})
+	}
+	_ = sink
+}

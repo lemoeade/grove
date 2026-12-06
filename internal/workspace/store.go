@@ -32,7 +32,10 @@ func (s *Store) Save(fn func(st *State)) (changed bool, err error) {
 	if s.dir == "" {
 		return false, nil
 	}
-	data := encode(s.st)
+	data, err := encode(s.st)
+	if err != nil {
+		return false, err
+	}
 	if bytes.Equal(data, s.last) {
 		return false, nil
 	}

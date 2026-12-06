@@ -3,14 +3,18 @@ package render
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -539,4 +543,289 @@ func TestWaitOpenErrLocked(t *testing.T) {
 	}
 	close(stop)
 	<-done
+}
+
+// 即使全部都在显示（inUse 内），总字节数也不能突破硬上限 2*maxBytes，防止大文档几百块无限占内存。
+func TestRenderHardMemoryCeiling(t *testing.T) {
+	r, _, _ := newFake(t)
+	big := decode(t, pngOf(1024, 1024)) // 每张 4 MB
+	for i := range 25 {                 // 100 MB > hardMaxBytes (64 MB)
+		k := keyOf(Request{Kind: Mermaid, Src: fmt.Sprintf("img-%d", i), Scale: 1})
+		r.mu.Lock()
+		r.store(k, Result{Bitmap: big, W: 100, H: 100}, false)
+		r.mu.Unlock()
+	}
+	_, _, entries, nbytes := r.Stats()
+	if nbytes > hardMaxBytes {
+		t.Fatalf("缓存占了 %d 字节（%d 张），超过硬上限 %d", nbytes, entries, hardMaxBytes)
+	}
+	if entries == 0 {
+		t.Fatal("不应清空全部缓存")
+	}
+}
+
+// Wait 的 ctx 取消后，对应的 waiter 通道会从 r.waiters[k] 里摘掉，不会在长队列上越积越多。
+func TestWaitCancelRemovesWaiter(t *testing.T) {
+	r, f, _ := newFake(t)
+	q := Request{Kind: SVG, Src: "slow-waiter", Scale: 1}
+	r.Get(q)
+	eventually(t, "slow-waiter 在画", func() bool {
+		s := f.rendered()
+		return len(s) > 0 && s[len(s)-1] == "slow-waiter"
+	})
+	for range 10 {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+		if _, ok := r.Wait(ctx, q); ok {
+			cancel()
+			t.Fatal("超时不该返回 ok")
+		}
+		cancel()
+	}
+	r.mu.Lock()
+	left := len(r.waiters[keyOf(q)])
+	_, hasKey := r.waiters[keyOf(q)]
+	r.mu.Unlock()
+	if left != 0 || hasKey {
+		t.Errorf("取消后的 waiter 未清理：剩 %d 个（hasKey=%v）", left, hasKey)
+	}
+	close(f.release)
+}
+
+// WebView 存活期间资源缓存复用避免重复解压；最后一个 WebView 关闭（含 IdleClose）时清空解压缓存，空闲不占内存。
+func TestAssetCacheClearedOnClose(t *testing.T) {
+	payload := strings.Repeat("/*mermaid*/", 4096)
+	cfs := &countingFS{FS: fstest.MapFS{"mermaid.min.js.gz": {Data: gz(t, payload)}}}
+	store := assetHandler(cfs)
+	fetch := func() {
+		t.Helper()
+		w := httptest.NewRecorder()
+		store.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "wbrender://localhost/mermaid.min.js", nil))
+		if w.Code != 200 || w.Body.Len() != len(payload) {
+			t.Fatalf("code=%d len=%d", w.Code, w.Body.Len())
+		}
+	}
+
+	// 两个存活中的 WebView：先关一个时缓存留给另一个，全关完后清空。
+	store.retain()
+	b1 := &webBackend{store: store}
+	store.retain()
+	b2 := &webBackend{store: store}
+
+	fetch()
+	fetch()
+	if n, total := store.cachedStats(); n != 1 || total != len(payload) {
+		t.Fatalf("存活期间缓存应命中：entries=%d bytes=%d", n, total)
+	}
+	if opens := cfs.opens.Load(); opens > 2 {
+		t.Fatalf("存活期间重复解压了：%d 次", opens)
+	}
+
+	b1.Close()
+	b1.Close() // 重复 Close 不得让计数下溢或误清缓存
+	if n, _ := store.cachedStats(); n != 1 {
+		t.Fatalf("还有一个 WebView 存活时不应清空缓存：entries=%d", n)
+	}
+	b2.Close()
+	if n, total := store.cachedStats(); n != 0 || total != 0 {
+		t.Fatalf("WebView 全关后缓存未清空：entries=%d bytes=%d", n, total)
+	}
+
+	// 经由 Renderer 空闲超时（IdleClose）自动关闭后端时，缓存也应清空；之后再建后端按需重新解压。
+	r := New(func() (Backend, error) {
+		store.retain()
+		fetch()
+		wb := &webBackend{store: store}
+		return &fake{onClose: wb.Close}, nil
+	}, func() {})
+	defer r.Close()
+	r.Idle = 20 * time.Millisecond
+
+	q := Request{Kind: Mermaid, Src: "graph TD; A-->B", Scale: 1}
+	r.Get(q)
+	eventually(t, "图画好", func() bool { res, _ := r.Get(q); return res.Bitmap != nil })
+	if n, _ := store.cachedStats(); n != 1 {
+		t.Fatalf("渲染完 WebView 还在时缓存应有 1 项，得到 %d", n)
+	}
+	eventually(t, "空闲关闭销毁后端并清空资源缓存", func() bool {
+		n, total := store.cachedStats()
+		return !r.Alive() && n == 0 && total == 0
+	})
+
+	// 再次加载仍能正常解压并缓存（对应有存活 WebView 持有的场景）
+	opensBefore := cfs.opens.Load()
+	store.retain()
+	fetch()
+	if cfs.opens.Load() <= opensBefore {
+		t.Error("清空后再次请求应重新解压")
+	}
+	if n, total := store.cachedStats(); n != 1 || total != len(payload) {
+		t.Fatalf("重新加载后缓存不对：entries=%d bytes=%d", n, total)
+	}
+	store.release()
+	if n, total := store.cachedStats(); n != 0 || total != 0 {
+		t.Fatalf("释放后应归零：entries=%d bytes=%d", n, total)
+	}
+}
+
+// 回归测试：active == 0 时的晚到请求不得把解压内容写入缓存；未 retain（store == nil）的 webBackend.Close
+// 不得借全局 registeredAssets 扣减别的存活 WebView 的引用计数。
+func TestAssetCacheStrayRequestAndUnretainedClose(t *testing.T) {
+	payload := strings.Repeat("/*mathjax*/", 2048)
+	cfs := &countingFS{FS: fstest.MapFS{"tex-svg.js.gz": {Data: gz(t, payload)}}}
+	store := assetHandler(cfs)
+
+	// 1. active == 0 时 ServeHTTP 正常返回内容，但不写入 s.cache
+	w := httptest.NewRecorder()
+	store.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "wbrender://localhost/tex-svg.js", nil))
+	if w.Code != 200 || w.Body.Len() != len(payload) {
+		t.Fatalf("code=%d len=%d", w.Code, w.Body.Len())
+	}
+	if n, total := store.cachedStats(); n != 0 || total != 0 {
+		t.Fatalf("active == 0 时晚到请求污染了缓存：entries=%d bytes=%d", n, total)
+	}
+
+	// 2. 未持有 store（b.store == nil）的 webBackend.Close 不得扣减 registeredAssets 的 active
+	prev := registeredAssets.Swap(store)
+	t.Cleanup(func() { registeredAssets.Store(prev) })
+
+	store.retain()
+	w2 := httptest.NewRecorder()
+	store.ServeHTTP(w2, httptest.NewRequest(http.MethodGet, "wbrender://localhost/tex-svg.js", nil))
+	if n, total := store.cachedStats(); n != 1 || total != len(payload) {
+		t.Fatalf("存活期间缓存未命中：entries=%d bytes=%d", n, total)
+	}
+
+	unretained := &webBackend{}
+	unretained.Close()
+
+	store.mu.RLock()
+	active := store.active
+	store.mu.RUnlock()
+	if active != 1 {
+		t.Fatalf("未 retain 的 Close 误减了引用计数：active=%d，要 1", active)
+	}
+	if n, _ := store.cachedStats(); n != 1 {
+		t.Fatalf("未 retain 的 Close 误清了存活 WebView 的缓存：entries=%d", n)
+	}
+
+	store.release()
+	if n, total := store.cachedStats(); n != 0 || total != 0 {
+		t.Fatalf("正常 release 后缓存未清空：entries=%d bytes=%d", n, total)
+	}
+}
+
+// keyOf 算 SHA-256 摘要不拷贝 Src，结果与 sha256.Sum256([]byte(Src)) 完全一致且零分配。
+func TestKeyOfNoCopy(t *testing.T) {
+	for _, src := range []string{"", "x^2", strings.Repeat("graph TD; A-->B\n", 4096)} {
+		q := Request{Kind: Mermaid, Src: src, Scale: 2, Size: 16}
+		k := keyOf(q)
+		want := sha256.Sum256([]byte(src))
+		if k.sum != want || k.size != 0 {
+			t.Fatalf("len=%d sum/size 不一致", len(src))
+		}
+	}
+	big := Request{Kind: SVG, Src: strings.Repeat("<path d='M0 0L10 10'/>", 3000), Scale: 2}
+	if allocs := testing.AllocsPerRun(20, func() {
+		_ = keyOf(big)
+	}); allocs != 0 {
+		t.Errorf("keyOf 分配了 %v 次，期望 0 次", allocs)
+	}
+}
+
+// Scale / SeenScale 使用 atomic.Uint32 无锁读写：即使 r.mu 被持锁也不阻塞，并发读写无竞争且零分配。
+func TestScaleLockFreeAndZeroAlloc(t *testing.T) {
+	r, _, _ := newFake(t)
+	if got := r.Scale(2); got != 2 {
+		t.Fatalf("未设置前应返回 fallback 2，得到 %v", got)
+	}
+	r.SeenScale(2.5)
+	if got := r.Scale(1); got != 2.5 {
+		t.Fatalf("SeenScale(2.5) 后应返回 2.5，得到 %v", got)
+	}
+	// 持有 r.mu 时调用 Scale / SeenScale 不能死锁（验证无锁）
+	r.mu.Lock()
+	r.SeenScale(3)
+	if got := r.Scale(1); got != 3 {
+		r.mu.Unlock()
+		t.Fatalf("持锁期 Scale = %v，要 3", got)
+	}
+	r.mu.Unlock()
+
+	// 并发读写在 -race 下无数据竞争
+	var wg sync.WaitGroup
+	for g := range 4 {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			for i := range 200 {
+				r.SeenScale(float32(1 + (id+i)%3))
+				_ = r.Scale(1)
+			}
+		}(g)
+	}
+	wg.Wait()
+
+	r.SeenScale(2)
+	if allocs := testing.AllocsPerRun(50, func() {
+		r.SeenScale(2)
+		_ = r.Scale(1)
+	}); allocs != 0 {
+		t.Errorf("Scale / SeenScale 分配了 %v 次，期望 0 次", allocs)
+	}
+}
+
+// TrimIdle 只挤掉超过 maxAge 未使用的旧条目直到总字节降到 idleMaxBytes 以内，保留活跃条目不动。
+func TestTrimIdle(t *testing.T) {
+	var nilR *Renderer
+	nilR.TrimIdle(time.Minute) // nil 安全
+
+	r, _, _ := newFake(t)
+	// 每张 512×512 = 1 MiB（+64B），放 8 张（约 8 MiB > idleMaxBytes 4 MiB）：前 5 张老化，后 3 张活跃。
+	bmp := decode(t, pngOf(512, 512))
+	oldTime := time.Now().Add(-10 * time.Minute)
+	put := func(name string, used time.Time) key {
+		k := keyOf(Request{Kind: Mermaid, Src: name, Scale: 1})
+		r.mu.Lock()
+		r.store(k, Result{Bitmap: bmp, W: 512, H: 512}, false)
+		r.cache[k].Value.(*entry).used = used
+		r.mu.Unlock()
+		return k
+	}
+	var oldKeys [5]key
+	for i := range oldKeys {
+		oldKeys[i] = put(fmt.Sprintf("old-%d", i), oldTime)
+	}
+	var freshKeys [3]key
+	for i := range freshKeys {
+		freshKeys[i] = put(fmt.Sprintf("fresh-%d", i), time.Now())
+	}
+
+	r.TrimIdle(time.Minute)
+	_, _, entries, nbytes := r.Stats()
+	if nbytes > idleMaxBytes {
+		t.Fatalf("TrimIdle 后仍占 %d 字节（%d 条），超过 idleMaxBytes %d", nbytes, entries, idleMaxBytes)
+	}
+	// 3 张活跃条目（约 3 MiB）必须全部保留，旧条目最多留到不超过 4 MiB（即 0 张，因 3+1 > 4 MiB + header）
+	r.mu.Lock()
+	for i, k := range freshKeys {
+		if _, ok := r.cache[k]; !ok {
+			r.mu.Unlock()
+			t.Fatalf("活跃条目 fresh-%d 不应被 TrimIdle 挤掉", i)
+		}
+	}
+	r.mu.Unlock()
+
+	// 若活跃条目本身就超过 idleMaxBytes，TrimIdle 也不挤活跃条目
+	for i := range 3 {
+		put(fmt.Sprintf("extra-fresh-%d", i), time.Now())
+	}
+	_, _, beforeEntries, beforeBytes := r.Stats()
+	if beforeBytes <= idleMaxBytes {
+		t.Fatalf("前置条件不足：活跃总字节仅 %d", beforeBytes)
+	}
+	r.TrimIdle(time.Minute)
+	_, _, afterEntries, afterBytes := r.Stats()
+	if afterEntries != beforeEntries || afterBytes != beforeBytes {
+		t.Fatalf("活跃条目被误挤：%d(%d B) -> %d(%d B)", beforeEntries, beforeBytes, afterEntries, afterBytes)
+	}
 }

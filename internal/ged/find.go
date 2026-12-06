@@ -1,6 +1,8 @@
 package ged
 
 import (
+	"slices"
+	"sort"
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
@@ -87,10 +89,11 @@ func (sr *Search) ReplaceOne() bool {
 		return false
 	}
 	m := sr.matches[sr.cur]
+	with := strings.ReplaceAll(strings.ReplaceAll(d.Find.With, "\r\n", "\n"), "\r", "\n")
 	s := &Style{Buf: d.buf}
-	d.replace(s, pos{m.line, m.start}, pos{m.line, m.end}, d.Find.With, editOther)
-	// replace 重新对齐时已经重找过：从换进去的字后面找下一处新的一边的
-	at := pos{m.line, m.start + len(d.Find.With)}
+	d.replace(s, pos{m.line, m.start}, pos{m.line, m.end}, with, editOther)
+	// replace 重新对齐时已经重找过：从换进去的字后面找下一处新的一边的（支持多行替换）
+	at := after(pos{m.line, m.start}, with)
 	sr.cur = -1
 	for i, n := range sr.matches {
 		if n.side == 1 && !(pos{n.line, n.start}).less(at) {
@@ -129,20 +132,26 @@ func (sr *Search) ReplaceAll() int {
 	if q == "" || q == "\x00" {
 		return 0
 	}
+	with := strings.ReplaceAll(strings.ReplaceAll(d.Find.With, "\r\n", "\n"), "\r", "\n")
+	nlPerHit := strings.Count(with, "\n")
+	tailLen := len(with)
+	if nlPerHit > 0 {
+		tailLen = len(with) - 1 - strings.LastIndexByte(with, '\n')
+	}
 	sc := sr.scope
 	lines := d.lines[1]
 	out := make([]string, len(lines))
-	n, first, last, endHits := 0, -1, -1, 0
+	n, first, last, endHits, lastEndHitEnd := 0, -1, -1, 0, 0
 	for i, t := range lines {
 		out[i] = t
 		if sc != nil && (i < sc[0].line || i > sc[1].line) {
 			continue
 		}
-		src := foldASCII(clean(t))
+		src := clean(t)
 		var b strings.Builder
 		w := 0 // t 里写到哪了
 		for at := 0; ; {
-			k := strings.Index(src[at:], q)
+			k := indexFoldASCII(src[at:], q)
 			if k < 0 {
 				break
 			}
@@ -152,11 +161,12 @@ func (sr *Search) ReplaceAll() int {
 				continue
 			}
 			b.WriteString(t[w:s])
-			b.WriteString(d.Find.With)
+			b.WriteString(with)
 			w = e
 			n++
 			if sc != nil && i == sc[1].line {
 				endHits++
+				lastEndHitEnd = e
 			}
 		}
 		if w == 0 {
@@ -172,8 +182,13 @@ func (sr *Search) ReplaceAll() int {
 	if n == 0 {
 		return 0
 	}
-	if sc != nil { // 选区最后一行换过的字长短变了：选区的尾跟着挪，还是框着换过的那些
-		sc[1].off = max(sc[1].off+endHits*(len(d.Find.With)-len(q)), 0)
+	if sc != nil { // 选区里换过的字长短或行数变了：选区的尾跟着挪，还是框着换过的那些
+		sc[1].line += n * nlPerHit
+		if nlPerHit == 0 {
+			sc[1].off = max(sc[1].off+endHits*(len(with)-len(q)), 0)
+		} else if endHits > 0 {
+			sc[1].off = max(tailLen+(sc[1].off-lastEndHitEnd), 0)
+		}
 	}
 	c := d.sel.b
 	s := &Style{Buf: d.buf}
@@ -253,7 +268,7 @@ func (sr *Search) Status() (cur, total int, more bool) {
 	return sr.cur + 1, len(sr.matches), len(sr.matches) >= findMax
 }
 
-// run 按 findQ 重新找一遍。
+// run 按 findQ 重新找一遍（零分配 ASCII 大小写折叠匹配）。
 func (sr *Search) run() {
 	d := sr.d
 	sr.matches, sr.at = sr.matches[:0], map[lineKey][]int{}
@@ -262,9 +277,9 @@ func (sr *Search) run() {
 		return
 	}
 	add := func(side, line, nl int) {
-		src := foldASCII(clean(d.lines[side][line]))
+		src := clean(d.lines[side][line])
 		for at := 0; len(sr.matches) < findMax; {
-			k := strings.Index(src[at:], q)
+			k := indexFoldASCII(src[at:], q)
 			if k < 0 {
 				return
 			}
@@ -294,6 +309,174 @@ func (sr *Search) run() {
 			next = r.New + 1
 		}
 	}
+}
+
+// applyPlainEdit 在单栏编辑器内容局部改动 [at, at+del) → [at, at+add) 时增量更新查找结果，
+// 避免在开着查找条时每次敲字扫描整篇文件；达到 findMax 或开着选区查找时回退全量 run()。
+func (sr *Search) applyPlainEdit(at, del, add int) {
+	d := sr.d
+	if sr.q == "" || sr.q == "\x00" {
+		return
+	}
+	if !d.plain || sr.scope != nil || len(sr.matches) >= findMax {
+		sr.run()
+		sr.cur = min(sr.cur, len(sr.matches)-1)
+		return
+	}
+	q := foldASCII(sr.q)
+	if q == "" {
+		sr.matches, sr.at, sr.cur = sr.matches[:0], map[lineKey][]int{}, -1
+		return
+	}
+	oldEnd := at + del
+	delta := add - del
+	lo := sort.Search(len(sr.matches), func(i int) bool { return sr.matches[i].line >= at })
+	hi := sort.Search(len(sr.matches), func(i int) bool { return sr.matches[i].line >= oldEnd })
+
+	var newHits []match
+	for line := at; line < at+add; line++ {
+		src := clean(d.lines[1][line])
+		for off := 0; ; {
+			k := indexFoldASCII(src[off:], q)
+			if k < 0 {
+				break
+			}
+			s := off + k
+			newHits = append(newHits, match{side: 1, line: line, start: s, end: s + len(q), nl: line})
+			off = s + len(q)
+			if len(sr.matches)-(hi-lo)+len(newHits) >= findMax {
+				sr.run()
+				sr.cur = min(sr.cur, len(sr.matches)-1)
+				return
+			}
+		}
+	}
+	if sr.at == nil {
+		sr.at = map[lineKey][]int{}
+	}
+	// 同行且本段匹配数不变快路：原地更新该几行，其余全部匹配与索引完全不动
+	if delta == 0 && len(newHits) == hi-lo {
+		copy(sr.matches[lo:hi], newHits)
+		for line := at; line < oldEnd; line++ {
+			delete(sr.at, lineKey{1, line})
+		}
+		for i, m := range newHits {
+			k := lineKey{1, m.line}
+			sr.at[k] = append(sr.at[k], lo+i)
+		}
+		sr.cur = min(sr.cur, len(sr.matches)-1)
+		return
+	}
+
+	idxDelta := len(newHits) - (hi - lo)
+	oldTotal := len(sr.matches)
+	newTotal := oldTotal + idxDelta
+	if idxDelta > 0 {
+		sr.matches = slices.Grow(sr.matches, idxDelta)[:newTotal]
+		copy(sr.matches[lo+len(newHits):], sr.matches[hi:oldTotal])
+	} else if idxDelta < 0 {
+		copy(sr.matches[lo+len(newHits):], sr.matches[hi:oldTotal])
+		sr.matches = sr.matches[:newTotal]
+	}
+	copy(sr.matches[lo:], newHits)
+	if delta != 0 {
+		for i := lo + len(newHits); i < len(sr.matches); i++ {
+			sr.matches[i].line += delta
+			sr.matches[i].nl += delta
+		}
+	}
+
+	// 更新每行索引 sr.at：删除被改行，平移下方行号及匹配下标，写入新命中
+	for line := at; line < oldEnd; line++ {
+		delete(sr.at, lineKey{1, line})
+	}
+	if delta == 0 {
+		for k, idxs := range sr.at {
+			if k.line >= oldEnd {
+				for j := range idxs {
+					idxs[j] += idxDelta
+				}
+			}
+		}
+	} else {
+		type moved struct {
+			k    lineKey
+			idxs []int
+		}
+		var shift []moved
+		for k, idxs := range sr.at {
+			if k.line >= oldEnd {
+				delete(sr.at, k)
+				if idxDelta != 0 {
+					for j := range idxs {
+						idxs[j] += idxDelta
+					}
+				}
+				k.line += delta
+				shift = append(shift, moved{k, idxs})
+			}
+		}
+		for _, mv := range shift {
+			sr.at[mv.k] = mv.idxs
+		}
+	}
+	for i, m := range newHits {
+		k := lineKey{1, m.line}
+		sr.at[k] = append(sr.at[k], lo+i)
+	}
+	sr.cur = min(sr.cur, len(sr.matches)-1)
+}
+
+// indexFoldASCII 在 hay 里按 ASCII 不分大小写找已小写的 lowNeedle，零分配，找不到返回 -1。
+func indexFoldASCII(hay, lowNeedle string) int {
+	n := len(lowNeedle)
+	if n == 0 {
+		return 0
+	}
+	limit := len(hay) - n
+	if limit < 0 {
+		return -1
+	}
+	c0 := lowNeedle[0]
+	if c0 < 'a' || c0 > 'z' {
+		for i := 0; i <= limit; {
+			off := strings.IndexByte(hay[i:limit+1], c0)
+			if off < 0 {
+				return -1
+			}
+			i += off
+			if matchFoldASCII(hay[i+1:i+n], lowNeedle[1:]) {
+				return i
+			}
+			i++
+		}
+		return -1
+	}
+	for i := 0; i <= limit; i++ {
+		if hay[i]|0x20 != c0 {
+			continue
+		}
+		if matchFoldASCII(hay[i+1:i+n], lowNeedle[1:]) {
+			return i
+		}
+	}
+	return -1
+}
+
+// matchFoldASCII 判断等长串 a 经 ASCII 小写折叠后是否等于已小写的 lowB。
+func matchFoldASCII(a, lowB string) bool {
+	for i := 0; i < len(lowB); i++ {
+		cb := lowB[i]
+		ca := a[i]
+		if ca == cb {
+			continue
+		}
+		if cb >= 'a' && cb <= 'z' && ca|0x20 == cb {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // foldASCII 把 ASCII 的大写字母换成小写（字节数不变）。
@@ -365,8 +548,8 @@ func (sr *Search) scroll(g geom, s *Style) {
 	if d.unified {
 		side, d.side = 0, m.side
 	}
-	x0 := l.l.Caret(l.u16[min(m.start, len(l.u16)-1)]).X
-	x1 := l.l.Caret(l.u16[min(m.end, len(l.u16)-1)]).X
+	x0 := l.l.Caret(l.u16At(m.start)).X
+	x1 := l.l.Caret(l.u16At(m.end)).X
 	room := g.paneW[m.side] - g.textX - g.right
 	if x0 < d.scrollX[side] || x1 > d.scrollX[side]+room {
 		x := max(0, x0-room/3)

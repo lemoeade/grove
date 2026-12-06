@@ -21,8 +21,6 @@
 package main
 
 import (
-	"bytes"
-	"image/png"
 	"io"
 	"log"
 	"os"
@@ -35,10 +33,8 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/appicon"
 	"github.com/lemoeade/grove/internal/askpass"
 	"github.com/lemoeade/grove/internal/crash"
-	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/termd"
@@ -102,10 +98,12 @@ func main() {
 		app.System.TermdLog = filepath.Join(logDir, "termd.log")
 	}
 
-	// state.json 和窗口位置（window-state.json）的目录：平时是 PathUserData；WORKBENCH_STATE 换一个（量内存、手测时
-	// 不动平时的，窗口位置也不动）。窗口位置存在哪要在第一个窗口之前告诉 mygo，所以在 Run 之前定。
+	// state.json、updater.json 和窗口位置（window-state.json）的目录：平时是 PathUserData；WORKBENCH_STATE 换一个
+	// （量内存、手测时不动平时的，updater.json 和窗口位置也不动）。要在 setupUpdates 和第一个窗口之前设好。
 	stateDir := os.Getenv("WORKBENCH_STATE")
-	if stateDir == "" {
+	if stateDir != "" {
+		mygo.App.SetPath(mygo.PathUserData, stateDir)
+	} else {
 		stateDir, _ = mygo.App.Path(mygo.PathUserData)
 	}
 	if stateDir != "" {
@@ -148,6 +146,13 @@ func main() {
 			pending = append(pending, fresh...)
 			return
 		}
+		if len(fresh) == 0 && len(paths) == 0 {
+			if w := wins.Apps[0].W.Win; w != nil && !w.IsDestroyed() {
+				w.Show()
+				w.Focus()
+			}
+			return
+		}
 		wins.Route(fresh)
 	}
 	mygo.App.OnOpenFile(func(path string) { deliver([]string{path}, "") })
@@ -160,7 +165,7 @@ func main() {
 	i18n.Set("")
 	mygo.App.SetLanguages(i18n.Locale()) // 界面语言不跟系统走，由设置里的"语言"定（读完设置后 OnSettings 再设一次）
 	mygo.App.WhenReady(func() {
-		fonts.Load()
+		// 自带 Nerd Font 由 fonts.Pick() 按需加载（系统已装 Nerd Font 时省去约 20 MB 启动内存）
 		wins = app.NewWindows(stateDir)
 		plain := os.Getenv("WORKBENCH_PLAIN") != ""
 
@@ -376,7 +381,7 @@ func main() {
 			wd, _ := os.Getwd()
 			deliver(app.Args(args), wd)
 		}
-		if os.Getenv("WORKBENCH_PANIC") != "" {
+		if version.App == "dev" && os.Getenv("WORKBENCH_PANIC") != "" {
 			go func() {
 				time.Sleep(3 * time.Second)
 				panic("WORKBENCH_PANIC：测试崩溃日志")
@@ -396,10 +401,12 @@ func main() {
 		if os.Getenv("WORKBENCH_TERMS") == "all" {
 			a.W.Update(a.Term().StartAllTerms)
 		}
-		// 调试：WORKBENCH_TERM_CMD=命令 在第一个仓库的第一个终端里等出了提示符敲这一行再回车
-		// （量终端后台进程跑着命令时的内存、手测关窗口后命令还在跑）。
-		if line := os.Getenv("WORKBENCH_TERM_CMD"); line != "" {
-			a.W.Update(func() { a.Term().TypeInTerminal(line) })
+		// 调试（仅开发构建）：WORKBENCH_TERM_CMD=命令 在第一个仓库的第一个终端里等出了提示符敲这一行再回车
+		// 打包发布版禁止此环境变量，防止通过启动环境向交互式登录 shell 注入任意命令。
+		if version.App == "dev" {
+			if line := os.Getenv("WORKBENCH_TERM_CMD"); line != "" {
+				a.W.Update(func() { a.Term().TypeInTerminal(line) })
+			}
 		}
 		// 调试（量内存）：WORKBENCH_ALLOPEN=搜索词 是量内存用的"全开"（app.AllOpen）：仓库都读完后再开两个 Diff 标签，
 		// 侧栏搜这个词，当前仓库的终端标签都起 shell；搜完日志里一行"全开：…（用时 … ms…）"。
@@ -407,21 +414,23 @@ func main() {
 			a.W.Update(func() { a.Space().AllOpen(q) })
 		}
 
-		// 调试：WORKBENCH_CAPTURE=文件.png 时，启动 5 秒（或 WORKBENCH_CAPTURE_AFTER，如 2s）后把窗口内容
+		// 调试（仅开发构建）：WORKBENCH_CAPTURE=文件.png 时，启动 5 秒（或 WORKBENCH_CAPTURE_AFTER，如 2s）后把窗口内容
 		// 存成 PNG，没有录屏权限也能看到真实窗口的样子。状态栏提示只亮 4 秒，要看它得早点截。
-		if out := os.Getenv("WORKBENCH_CAPTURE"); out != "" {
-			after, err := time.ParseDuration(os.Getenv("WORKBENCH_CAPTURE_AFTER"))
-			if err != nil {
-				after = 5 * time.Second
-			}
-			go func() {
-				time.Sleep(after)
-				png, err := win.CapturePage()
-				if err == nil {
-					err = os.WriteFile(out, png, 0o644)
+		if version.App == "dev" {
+			if out := os.Getenv("WORKBENCH_CAPTURE"); out != "" {
+				after, err := time.ParseDuration(os.Getenv("WORKBENCH_CAPTURE_AFTER"))
+				if err != nil {
+					after = 5 * time.Second
 				}
-				log.Printf("capture %s: %v", out, err)
-			}()
+				go func() {
+					time.Sleep(after)
+					png, err := win.CapturePage()
+					if err == nil {
+						err = os.WriteFile(out, png, 0o644)
+					}
+					log.Printf("capture %s: %v", out, err)
+				}()
+			}
 		}
 	})
 	err = mygo.App.Run()
@@ -494,13 +503,8 @@ func vibrancy(s *workspace.Settings) mygo.Vibrancy {
 // updates.publicKey 验签（docs/release.md）。go run 和开发构建不带更新：插件不在后台检查，手动检查时窗口里说明。
 // 用另一份 state.json 时（WORKBENCH_STATE：量内存、手测）不在后台检查——更新窗口会抢前台；菜单里手动检查照旧。
 func setupUpdates() {
-	var icon []byte
-	var buf bytes.Buffer
-	if png.Encode(&buf, appicon.Draw(256)) == nil {
-		icon = buf.Bytes()
-	}
+	// 打包应用已有 bundle 图标，updater 在 Icon 为 nil 时会自动加载，省去每次启动同步绘制+PNG 编码
 	mygo.Use(updnative.New(updater.Options{
-		Icon:                   icon,
 		DisableAutomaticChecks: os.Getenv("WORKBENCH_STATE") != "",
 	}))
 	app.System.Updates = &app.UpdateHooks{

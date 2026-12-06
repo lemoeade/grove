@@ -4,22 +4,27 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 )
@@ -30,13 +35,20 @@ import (
 
 // 图片的几个上限。
 const (
-	imageMaxBytes   = 8 << 20  // 一张图片文件最大多少字节（再大的不读）
-	imageCacheBytes = 48 << 20 // 缓存里的图片一共占多少字节（位图按像素算）
-	imageTimeout    = 15 * time.Second
-	imageRetry      = time.Minute     // 网上的读不到：过这么久再试
-	imageFetchers   = 6               // 同时取几张网上的
-	imageDecoders   = 4               // 同时读、解几张（本地文件和取回来的）：一页几百张图也不会一起占着内存
-	imageHold       = 2 * time.Second // 这么久里画过（或刚读好）的不挤：屏幕上的图一张就超过上限时，挤掉了下一帧又得重读
+	imageMaxBytes     = 8 << 20                  // 一张图片文件最大多少字节（再大的不读）
+	maxDataURLBytes   = imageMaxBytes*4/3 + 1024 // data: 地址的字符上限，防止解码前就爆内存
+	imageCacheBytes   = 48 << 20                 // 缓存里的图片一共占多少字节（位图按像素算）
+	imageIdleBytes    = 4 << 20                  // 空闲缩减（TrimIdleImages）时保留的字节上限，避免闲置 Markdown 会话长期钉住 48 MB
+	imageHardMaxBytes = 2 * imageCacheBytes      // 就算都在 imageHold 内也绝不超过的硬上限，防屏幕大图无界撑爆内存
+	imageMaxEntries   = 256                      // 缓存条目数硬上限
+	imagePathTTL      = 1500 * time.Millisecond  // 本地图片路径解析与 stat 键缓存有效期，避免每帧主线程 EvalSymlinks + Stat
+	imagePathCacheMax = 512                      // 本地路径键缓存上限
+	imageDataKeyMax   = 128                      // 长 data: URL 哈希键缓存上限
+	imageTimeout      = 15 * time.Second
+	imageRetry        = time.Minute     // 网上的读不到：过这么久再试
+	imageFetchers     = 6               // 同时取几张网上的
+	imageDecoders     = 4               // 同时读、解几张（本地文件和取回来的）：一页几百张图也不会一起占着内存
+	imageHold         = 2 * time.Second // 这么久里画过（或刚读好）的不挤：屏幕上的图一张就超过上限时，挤掉了下一帧又得重读
 )
 
 // MDImage 是预览里的一张图片：Src 拿去画，W、H 是它本来的大小（DIP）；读不出来时 Err 不为空。
@@ -72,8 +84,15 @@ var (
 // RemoteImagesOff 是图片读不出来是因为设置里关了网上的图片（预览里换一句提示）。
 func RemoteImagesOff(err error) bool { return errors.Is(err, errRemoteOff) }
 
+// imgCacheKey 是图片缓存键：PNG/JPEG/原生 SVG 的 scale 为 0（界面缩放不失效、不重复解码），
+// 仅原生解析失败改走 WebKit 兜底渲染的 SVG 按像素密度 scale 单独入键。
+type imgCacheKey struct {
+	key   string
+	scale float32
+}
+
 type imageEntry struct {
-	key     string
+	key     imgCacheKey
 	done    bool
 	img     *MDImage
 	bytes   int
@@ -81,19 +100,35 @@ type imageEntry struct {
 	used    time.Time // 最后一次拿去画（或读好）的时候
 }
 
+type imgPathKey struct {
+	root, dir, u string
+}
+
+type imgPathVal struct {
+	realPath  string
+	key       string
+	mtime     int64
+	size      int64
+	err       error
+	checkedAt time.Time
+}
+
 type imageCache struct {
-	mu    sync.Mutex
-	lru   *list.List // *imageEntry，前面是最近用的
-	m     map[string]*list.Element
-	bytes int
-	sem   chan struct{} // 取网上的图片的名额（imageFetchers）
-	dec   chan struct{} // 读、解图片的名额（imageDecoders）
+	mu       sync.Mutex
+	lru      *list.List // *imageEntry，前面是最近用的
+	m        map[imgCacheKey]*list.Element
+	bytes    int
+	sem      chan struct{} // 取网上的图片的名额（imageFetchers）
+	dec      chan struct{} // 读、解图片的名额（imageDecoders）
+	pathKeys map[imgPathKey]imgPathVal
+	dataKeys map[string]string
 }
 
 // PreviewImage 是 d 的预览里地址 u 的图片：读好了给（ok 为 true，读不出来时 Err 不为空）；没读过就在后台读，
 // 读好了叫界面重画。在主线程上调。
 func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
-	key, remote, err := md.imageKey(d.Dir(), u)
+	root, dir := d.Root, d.Dir()
+	baseKey, remote, err := md.imageKey(root, dir, u)
 	if err != nil {
 		return &MDImage{Err: err}, true
 	}
@@ -101,11 +136,16 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	var scale float32
 	if rend = md.Renderer(); rend != nil {
 		scale = rend.Scale(2) * md.prefs().ZoomFactor()
-		key += fmt.Sprintf("|%g", scale) // 带字的 SVG 按这个密度画
 	}
+	k0 := imgCacheKey{key: baseKey}
+	ks := imgCacheKey{key: baseKey, scale: scale}
 	images := md.a.W.Proc.shared.images
 	images.mu.Lock()
-	if e, ok := images.m[key]; ok {
+	e, ok := images.m[k0]
+	if !ok && scale > 0 {
+		e, ok = images.m[ks]
+	}
+	if ok {
 		en := e.Value.(*imageEntry)
 		if !en.done {
 			images.mu.Unlock()
@@ -114,7 +154,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		if now := time.Now(); en.expires.IsZero() || now.Before(en.expires) {
 			images.lru.MoveToFront(e)
 			en.used = now
-			if images.bytes > imageCacheBytes {
+			if images.bytes > imageCacheBytes || images.lru.Len() > imageMaxEntries {
 				images.trim(now) // 先前屏幕上的图撑过了上限：没在画的现在挤掉
 			}
 			images.mu.Unlock()
@@ -122,22 +162,29 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		}
 		images.drop(e)
 	}
-	en := &imageEntry{key: key}
-	images.m[key] = images.lru.PushFront(en)
+	en := &imageEntry{key: k0}
+	images.m[k0] = images.lru.PushFront(en)
 	images.mu.Unlock()
 
 	fetch := md.a.W.Proc.FetchImage // 后台 goroutine 别读 a
-	dir := d.Dir()
 	// 读好的图放进进程共用的缓存，回主线程只是让它重画一帧：缓存不跟着工作区走，所以不挂会取消的 scope
 	core.Do(keepScope(md.a), func(context.Context) {
-		img := loadImage(images, fetch, dir, u, rend, scale)
+		img, scaled := loadImage(images, fetch, root, dir, u, rend, scale)
 		images.mu.Lock()
 		en.done, en.img, en.used = true, img, time.Now()
 		en.bytes = imageCost(img)
 		if img.Err != nil && remote {
-			en.expires = time.Now().Add(imageRetry)
+			en.expires = en.used.Add(imageRetry)
 		}
-		if e, ok := images.m[key]; ok && e.Value == en {
+		if e, ok := images.m[k0]; ok && e.Value == en {
+			if scaled && scale > 0 {
+				delete(images.m, k0)
+				if old, exists := images.m[ks]; exists {
+					images.drop(old)
+				}
+				en.key = ks
+				images.m[ks] = e
+			}
 			images.bytes += en.bytes
 			images.trim(en.used)
 		}
@@ -158,111 +205,252 @@ func (md MDMod) ImageSource(d *docs.Doc) func(string) (ui.ImageSource, error, bo
 	}
 }
 
-// imageKey 是缓存里认 u 的键：本地文件是绝对路径加修改时间和大小（改了图片重读），网上的是地址本身。
-func (md MDMod) imageKey(dir, u string) (key string, remote bool, err error) {
+// imageKey 是缓存里认 u 的键：本地文件是绝对路径加修改时间和大小（经 1.5s TTL 缓存避免每帧主线程 stat / EvalSymlinks），
+// 网上的是地址本身，长 data: 用 SHA-256（同样缓存，避免每帧重算哈希）。
+func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err error) {
+	images := md.a.W.Proc.shared.images
 	switch {
-	case strings.HasPrefix(u, "data:"):
+	case hasPrefixFoldASCII(u, "data:"):
+		if len(u) > maxDataURLBytes {
+			return "", false, errors.New(i18n.T("图片太大"))
+		}
+		if len(u) > 256 {
+			return images.dataKey(u), false, nil
+		}
 		return u, false, nil
 	case isRemote(u):
 		if md.a.W.Shared.Settings.NoRemoteImages {
 			return "", true, errRemoteOff
 		}
-		if strings.HasPrefix(strings.ToLower(u), "http:") {
+		if hasPrefixFoldASCII(u, "http:") {
 			return "", true, errInsecure
 		}
 		return u, true, nil
-	case strings.Contains(u, "://"):
+	case strings.Contains(u, "://"), hasPrefixFoldASCII(u, "file:"):
 		return "", false, fmt.Errorf("unsupported image address %s", u)
 	}
-	p := localPath(dir, u)
-	fi, err := os.Stat(p)
-	if err != nil {
-		return "", false, err
+	pk := imgPathKey{root: root, dir: dir, u: u}
+	now := time.Now()
+	images.mu.Lock()
+	if v, ok := images.pathKeys[pk]; ok && now.Sub(v.checkedAt) < imagePathTTL {
+		images.mu.Unlock()
+		if v.err != nil {
+			return "", false, v.err
+		}
+		return v.key, false, nil
 	}
-	return fmt.Sprintf("%s|%d|%d", p, fi.ModTime().UnixNano(), fi.Size()), false, nil
+	images.mu.Unlock()
+
+	val := imgPathVal{checkedAt: now}
+	p, err := localPath(root, dir, u)
+	if err != nil {
+		val.err = err
+	} else {
+		val.realPath = p
+		fi, serr := os.Stat(p)
+		switch {
+		case serr != nil:
+			val.err = serr
+		case !fi.Mode().IsRegular():
+			val.err = errors.New("not a regular file")
+		default:
+			val.mtime, val.size = fi.ModTime().UnixNano(), fi.Size()
+			val.key = fmt.Sprintf("%s|%d|%d", p, val.mtime, val.size)
+		}
+	}
+	images.mu.Lock()
+	if images.pathKeys == nil {
+		images.pathKeys = map[imgPathKey]imgPathVal{}
+	}
+	if len(images.pathKeys) >= imagePathCacheMax {
+		for k, v := range images.pathKeys {
+			if now.Sub(v.checkedAt) >= imagePathTTL {
+				delete(images.pathKeys, k)
+			}
+		}
+		if len(images.pathKeys) >= imagePathCacheMax {
+			clear(images.pathKeys)
+		}
+	}
+	images.pathKeys[pk] = val
+	images.mu.Unlock()
+	if val.err != nil {
+		return "", false, val.err
+	}
+	return val.key, false, nil
+}
+
+// dataKey 缓存长 data: URL 的 SHA-256 键（上限 imageDataKeyMax），避免每帧在主线程对大 base64 重复哈希。
+func (c *imageCache) dataKey(u string) string {
+	c.mu.Lock()
+	if k, ok := c.dataKeys[u]; ok {
+		c.mu.Unlock()
+		return k
+	}
+	c.mu.Unlock()
+	sum := sha256.Sum256(unsafe.Slice(unsafe.StringData(u), len(u)))
+	k := fmt.Sprintf("data:sha256:%x", sum)
+	c.mu.Lock()
+	if c.dataKeys == nil || len(c.dataKeys) >= imageDataKeyMax {
+		c.dataKeys = map[string]string{}
+	}
+	c.dataKeys[u] = k
+	c.mu.Unlock()
+	return k
+}
+
+// hasPrefixFoldASCII 不分配地判断 s 是否以全小写 ASCII 前缀 prefix 开头。
+func hasPrefixFoldASCII(s, prefix string) bool {
+	if len(s) < len(prefix) {
+		return false
+	}
+	for i := 0; i < len(prefix); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c != prefix[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func isRemote(u string) bool {
-	l := strings.ToLower(u)
-	return strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://")
+	return hasPrefixFoldASCII(u, "https://") || hasPrefixFoldASCII(u, "http://")
 }
 
-// localPath 是相对 dir 的图片地址的磁盘路径（去掉 file:、?查询 和 #片段，解码 %xx）。
-func localPath(dir, u string) string {
-	p := strings.TrimPrefix(u, "file://")
-	p = strings.TrimPrefix(p, "file:")
-	p, _, _ = strings.Cut(p, "#")
+// localPath 是相对 dir 的本地图片路径（去掉 ?查询 和 #片段，解码 %xx）；
+// 拒绝 file:、绝对路径、逃出仓库根（仓库外文件为文档目录）或经过 .git 的路径。
+func localPath(root, dir, u string) (string, error) {
+	if hasPrefixFoldASCII(u, "file:") {
+		return "", fmt.Errorf("unsupported image address %s", u)
+	}
+	p, _, _ := strings.Cut(u, "#")
 	p, _, _ = strings.Cut(p, "?")
 	if s, err := url.PathUnescape(p); err == nil {
 		p = s
 	}
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(dir, filepath.FromSlash(p))
+	if p == "" || dir == "" || filepath.IsAbs(p) {
+		return "", fmt.Errorf("unsupported image address %s", u)
 	}
-	return p
+	cand := filepath.Join(dir, filepath.FromSlash(p))
+	base := root
+	if base == "" {
+		base = dir
+	}
+	real, _, err := files.ConfinedPath(base, cand)
+	if err != nil {
+		return "", err
+	}
+	return real, nil
 }
 
-// loadImage 读一张图片并解码（网上的用 fetch 取，同时在取的不超过 sem 的容量）。rend 不为空时带字的 SVG 交给它画成 scale 倍的位图。
-func loadImage(c *imageCache, fetch func(string) ([]byte, error), dir, u string, rend *render.Renderer, scale float32) *MDImage {
+// readLocalImage 安全读取本地图片：校验路径在仓库/目录内、是普通文件且不超过 imageMaxBytes，
+// 经 files.OpenRegular 避免 FIFO 阻塞，并通过 LimitReader 防止设备文件/竞争写爆内存。
+func readLocalImage(root, dir, u string) ([]byte, error) {
+	p, err := localPath(root, dir, u)
+	if err != nil {
+		return nil, err
+	}
+	f, fi, err := files.OpenRegular(p)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if fi.Size() > imageMaxBytes {
+		return nil, fmt.Errorf("image too large: %d bytes", fi.Size())
+	}
+	data, err := io.ReadAll(io.LimitReader(f, imageMaxBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > imageMaxBytes {
+		return nil, fmt.Errorf("image too large: %d bytes", len(data))
+	}
+	return data, nil
+}
+
+// loadImage 读一张图片并解码（网上的用 fetch 取，同时在取的不超过 sem 的容量）。
+// 原生解析失败的 SVG 才在释放解码名额 c.dec 之后交给 WebKit 渲染器兜底，避免在 rend.Wait 上长期占着解码槽。
+// scaled 为真表示结果依赖像素密度 scale（走了 WebKit 兜底渲染），需按 scale 入键。
+func loadImage(c *imageCache, fetch func(string) ([]byte, error), root, dir, u string, rend *render.Renderer, scale float32) (*MDImage, bool) {
 	var data []byte
 	var err error
-	if isRemote(u) {
+	remote := isRemote(u)
+	if remote {
 		c.sem <- struct{}{}
 		data, err = fetch(u)
 		<-c.sem
-	}
-	c.dec <- struct{}{}
-	defer func() { <-c.dec }()
-	switch {
-	case strings.HasPrefix(u, "data:"):
-		data, err = decodeDataURL(u)
-	case isRemote(u):
-	default:
-		p := localPath(dir, u)
-		var fi os.FileInfo
-		if fi, err = os.Stat(p); err == nil && fi.Size() > imageMaxBytes {
-			err = fmt.Errorf("image too large: %d bytes", fi.Size())
-		} else if err == nil {
-			data, err = os.ReadFile(p)
+		if err != nil {
+			return &MDImage{Err: err}, false
 		}
 	}
-	if err != nil {
-		return &MDImage{Err: err}
+	c.dec <- struct{}{}
+	switch {
+	case hasPrefixFoldASCII(u, "data:"):
+		data, err = decodeDataURL(u)
+	case remote:
+	default:
+		data, err = readLocalImage(root, dir, u)
 	}
-	return decodeImage(data, rend, scale)
+	if err != nil {
+		<-c.dec
+		return &MDImage{Err: err}, false
+	}
+	img, svgErr := decodeNative(data)
+	<-c.dec
+	if svgErr == nil {
+		return img, false
+	}
+	return renderSVGFallback(data, rend, scale, svgErr), rend != nil && scale > 0
+}
+
+// decodeNative 先用 mygo 原生解码位图或 SVG（mygo 已原生支持 SVG <text>，不必唤醒 WebKit）；
+// 仅当是 SVG 且原生解析失败时返回非 nil 的 svgErr 交给渲染器兜底。
+func decodeNative(data []byte) (img *MDImage, svgErr error) {
+	if isSVG(data) {
+		svg, err := ui.ParseSVG(data)
+		if err != nil {
+			return nil, err
+		}
+		w, h := svg.Size()
+		return &MDImage{Src: svg, W: w, H: h, svg: len(data)}, nil
+	}
+	if err := docs.CheckPixels(data); err != nil {
+		return &MDImage{Err: err}, nil // 图头写着几万×几万的：不解码（文件大小的上限管不住压缩得很小的）
+	}
+	bmp, err := ui.DecodeBitmap(data)
+	if err != nil {
+		return &MDImage{Err: err}, nil
+	}
+	w, h := bmp.Size()
+	return &MDImage{Src: bmp, W: float32(w), H: float32(h)}, nil
+}
+
+// renderSVGFallback 在 ui.ParseSVG 失败且窗口有 WebKit 渲染器时兜底渲染为位图。
+func renderSVGFallback(data []byte, rend *render.Renderer, scale float32, parseErr error) *MDImage {
+	if rend != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*imageTimeout)
+		res, ok := rend.Wait(ctx, render.Request{Kind: render.SVG, Src: string(data), Scale: scale})
+		cancel()
+		switch {
+		case ok && res.Bitmap != nil:
+			return &MDImage{Src: res.Bitmap, W: res.W, H: res.H}
+		case ok && res.Err != "":
+			return &MDImage{Err: errors.New(res.Err)}
+		}
+	}
+	return &MDImage{Err: parseErr}
 }
 
 // decodeImage 把图片文件解成能画的：位图（PNG、JPEG、GIF、WebP、BMP）或 SVG。
 func decodeImage(data []byte, rend *render.Renderer, scale float32) *MDImage {
-	if isSVG(data) {
-		if rend != nil && bytes.Contains(data, []byte("<text")) {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*imageTimeout)
-			res, ok := rend.Wait(ctx, render.Request{Kind: render.SVG, Src: string(data), Scale: scale})
-			cancel()
-			switch {
-			case ok && res.Bitmap != nil:
-				return &MDImage{Src: res.Bitmap, W: res.W, H: res.H}
-			case ok && res.Err != "":
-				return &MDImage{Err: errors.New(res.Err)}
-			}
-			// 渲染器忙不过来、关了：退回不画字的
-		}
-		svg, err := ui.ParseSVG(data)
-		if err != nil {
-			return &MDImage{Err: err}
-		}
-		w, h := svg.Size()
-		return &MDImage{Src: svg, W: w, H: h, svg: len(data)}
+	if img, svgErr := decodeNative(data); svgErr == nil {
+		return img
+	} else {
+		return renderSVGFallback(data, rend, scale, svgErr)
 	}
-	if err := docs.CheckPixels(data); err != nil {
-		return &MDImage{Err: err} // 图头写着几万×几万的：不解码（文件大小的上限管不住压缩得很小的）
-	}
-	bmp, err := ui.DecodeBitmap(data)
-	if err != nil {
-		return &MDImage{Err: err}
-	}
-	w, h := bmp.Size()
-	return &MDImage{Src: bmp, W: float32(w), H: float32(h)}
 }
 
 // isSVG 看开头像不像 SVG（网上的徽章地址常常没有 .svg 后缀）。
@@ -272,23 +460,116 @@ func isSVG(data []byte) bool {
 	return bytes.HasPrefix(head, []byte("<svg")) || (bytes.HasPrefix(head, []byte("<?xml")) || bytes.HasPrefix(head, []byte("<!")) || bytes.HasPrefix(head, []byte("<!--"))) && bytes.Contains(head, []byte("<svg"))
 }
 
-// decodeDataURL 解 data:[类型][;base64],数据。
+// decodeDataURL 解 data:[类型][;base64],数据，限制输入与解码后大小。
 func decodeDataURL(u string) ([]byte, error) {
-	meta, payload, ok := strings.Cut(strings.TrimPrefix(u, "data:"), ",")
+	if len(u) > maxDataURLBytes {
+		return nil, errors.New(i18n.T("图片太大"))
+	}
+	if !hasPrefixFoldASCII(u, "data:") {
+		return nil, errors.New("bad data URL")
+	}
+	meta, payload, ok := strings.Cut(u[len("data:"):], ",")
 	if !ok {
 		return nil, errors.New("bad data URL")
 	}
-	if strings.HasSuffix(meta, ";base64") {
-		return base64.StdEncoding.DecodeString(strings.TrimRight(payload, "\n"))
+	var data []byte
+	var err error
+	if strings.HasSuffix(strings.ToLower(meta), ";base64") {
+		data, err = base64.StdEncoding.DecodeString(strings.TrimRight(payload, "\n"))
+	} else {
+		var s string
+		s, err = url.PathUnescape(payload)
+		data = []byte(s)
 	}
-	s, err := url.PathUnescape(payload)
-	return []byte(s), err
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > imageMaxBytes {
+		return nil, errors.New(i18n.T("图片太大"))
+	}
+	return data, nil
 }
 
-var imageClient = &http.Client{Timeout: imageTimeout}
+// isSafeImageIP 报告目标 IP 是否是可安全访问的公网地址，拦截回环、内网、链路本地、多播、未指定及保留段（含 IPv4 映射的 IPv6）。
+func isSafeImageIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	if !ip.IsValid() || ip.IsLoopback() || ip.IsPrivate() ||
+		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
+		return false
+	}
+	if ip.Is4() {
+		b := ip.As4()
+		if b[0] == 0 || (b[0] == 100 && b[1]&0xc0 == 64) || b[0] >= 240 {
+			return false
+		}
+	}
+	return true
+}
 
-// fetchImage 取网上的一张图片：只 GET，不带 Cookie，最多 imageMaxBytes。
+// safeDialContext 先解析并核对目标主机的全部 IP，再用解析出的 IP 字面量直连（防 SSRF 与 DNS 重绑定）。
+func safeDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("no address for %s", host)
+	}
+	for _, ip := range ips {
+		if !isSafeImageIP(ip) {
+			return nil, fmt.Errorf("blocked non-public address %s", ip.Unmap())
+		}
+	}
+	dialer := &net.Dialer{Timeout: imageTimeout, KeepAlive: 30 * time.Second}
+	var lastErr error
+	for _, ip := range ips {
+		conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+		if derr == nil {
+			return conn, nil
+		}
+		lastErr = derr
+	}
+	return nil, lastErr
+}
+
+func newImageClient() *http.Client {
+	return &http.Client{
+		Timeout: imageTimeout,
+		Transport: &http.Transport{
+			DialContext:         safeDialContext,
+			ForceAttemptHTTP2:   true,
+			MaxIdleConns:        10,
+			IdleConnTimeout:     30 * time.Second,
+			TLSHandshakeTimeout: 10 * time.Second,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return errors.New("stopped after 5 redirects")
+			}
+			if !strings.EqualFold(req.URL.Scheme, "https") {
+				return errInsecure
+			}
+			return nil
+		},
+	}
+}
+
+var imageClient = newImageClient()
+
+// fetchImage 取网上的一张图片：只 GET https，不带 Cookie，最多 imageMaxBytes，禁止重定向到非 https 或访问非公网地址。
 func fetchImage(u string) ([]byte, error) {
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(parsed.Scheme, "https") {
+		return nil, errInsecure
+	}
 	req, err := http.NewRequest(http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
@@ -313,12 +594,19 @@ func fetchImage(u string) ([]byte, error) {
 	return data, nil
 }
 
-// trim 挤掉最久没用的直到在上限里。还在读的、imageHold 里画过或刚读好的不挤（屏幕上的图就是超了上限也留着，
-// 不然一张 4032×3024 的照片读好就被挤掉，每帧重读、永远画不出来）。images.mu 锁着。
+// trim 挤掉最久没用的直到在上限里。第一轮尊重 imageHold（屏幕上的单张大图不至于刚读好就被挤掉）；
+// 若可视图片合计仍超过硬上限（imageHardMaxBytes）或条目数超限（imageMaxEntries），第二轮强制从最久未用端回收，防止内存无界增长。images.mu 锁着。
 func (c *imageCache) trim(now time.Time) {
-	for e := c.lru.Back(); e != nil && c.bytes > imageCacheBytes; {
+	for e := c.lru.Back(); e != nil && (c.bytes > imageCacheBytes || c.lru.Len() > imageMaxEntries); {
 		prev := e.Prev()
 		if en := e.Value.(*imageEntry); en.done && now.Sub(en.used) >= imageHold {
+			c.drop(e)
+		}
+		e = prev
+	}
+	for e := c.lru.Back(); e != nil && (c.bytes > imageHardMaxBytes || c.lru.Len() > imageMaxEntries); {
+		prev := e.Prev()
+		if en := e.Value.(*imageEntry); en.done {
 			c.drop(e)
 		}
 		e = prev
@@ -336,12 +624,36 @@ func (c *imageCache) drop(e *list.Element) {
 	}
 }
 
+// trimIdle 缩减空闲图片缓存：把距今超过 maxAge 未画过的已完成条目从最旧端挤掉，直到总字节降到 imageIdleBytes 以内。
+func (c *imageCache) trimIdle(now time.Time, maxAge time.Duration) {
+	if maxAge < 0 {
+		maxAge = 0
+	}
+	cutoff := now.Add(-maxAge)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for e := c.lru.Back(); e != nil && c.bytes > imageIdleBytes; {
+		prev := e.Prev()
+		if en := e.Value.(*imageEntry); en.done && en.used.Before(cutoff) {
+			c.drop(e)
+		}
+		e = prev
+	}
+}
+
+// TrimIdleImages 缩减进程级图片缓存（没有 Markdown 预览可见时调用），释放超过 maxAge 未使用的位图与矢量缓存至空闲预算内。
+func (md MDMod) TrimIdleImages(maxAge time.Duration) {
+	md.a.W.Proc.shared.images.trimIdle(time.Now(), maxAge)
+}
+
 // ForgetImages 清空图片缓存（测试用）。
 func (p *Process) ForgetImages() {
 	images := p.shared.images
 	images.mu.Lock()
 	images.lru.Init()
 	clear(images.m)
+	clear(images.pathKeys)
+	clear(images.dataKeys)
 	images.bytes = 0
 	images.mu.Unlock()
 }

@@ -153,10 +153,10 @@ func TermFindOpen(p *app.TermPane) bool { return p.Find.Open }
 
 // --- 分屏树：终端标签里的（app.TermNode）和编辑器区的（app.EdNode） ---
 //
-// 叶子是一格（终端的 Pane、编辑器的 G），否则是左右（Row）或上下分的两半 A、B，A 占 Ratio。
+// 叶子是一格（终端的 Pane、编辑器的 G，均存在 Leaf），否则是左右（Row）或上下分的两半 A、B，A 占 Ratio。
 
 // NodePane 是终端分屏树的叶子那一格；不是叶子为 nil。
-func NodePane(n *app.TermNode) *app.TermPane { return n.Pane }
+func NodePane(n *app.TermNode) *app.TermPane { return n.Leaf }
 
 // NodeRow 是终端分屏树这一层左右分（否则上下分）。
 func NodeRow(n *app.TermNode) bool { return n.Row }
@@ -171,7 +171,7 @@ func NodeA(n *app.TermNode) *app.TermNode { return n.A }
 func NodeB(n *app.TermNode) *app.TermNode { return n.B }
 
 // EdGroup 是编辑器区分屏树的叶子那一组；不是叶子为 nil。
-func EdGroup(n *app.EdNode) *app.Group { return n.G }
+func EdGroup(n *app.EdNode) *app.Group { return n.Leaf }
 
 // EdRow 是编辑器区分屏树这一层左右分（否则上下分）。
 func EdRow(n *app.EdNode) bool { return n.Row }

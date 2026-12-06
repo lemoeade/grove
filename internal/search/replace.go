@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // 替换：按搜索结果把匹配换掉。这里只算内容，不读写文件；读进来、写回去（或者改编辑器的缓冲区）归调用方。
@@ -21,7 +22,7 @@ type Edit struct {
 // 高级正则先把整个 data 配一遍再按起点核对（advHits），超时的话一处都不换；
 // data 用 \r\n 换行时 repl 里的 \n 换成 \r\n；没有 \r\n 的 data（编辑器缓冲区）里跨行的匹配按 BufLen 核对。
 func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stale int) {
-	crlf := bytes.Contains(data, []byte("\r\n"))
+	crlf := bytes.Contains(data, crlfBytes)
 	if crlf {
 		repl = strings.ReplaceAll(strings.ReplaceAll(repl, "\r\n", "\n"), "\n", "\r\n")
 	}
@@ -90,14 +91,51 @@ func (m *Matcher) at(data []byte, lineStart int, mt Match, repl string, crlf boo
 		}
 		return repl, span, true
 	}
-	loc := m.re.FindSubmatchIndex(data[s:])
-	if loc == nil || loc[0] != 0 || loc[1] != span {
+	bom := bomLen(data)
+	src, loc := m.matchReAt(data, bom, lineStart, s, span)
+	if loc == nil {
 		return "", 0, false
 	}
 	if !m.expand {
 		return repl, span, true
 	}
-	return string(m.re.Expand(nil, []byte(repl), data[s:], loc)), span, true
+	return string(m.re.Expand(nil, []byte(repl), src, loc)), span, true
+}
+
+// matchReAt 核对 m.re 在 data 的 s 处（长度为 span）确实匹配，返回对应的切片和子匹配下标（供 regexp.Expand）。
+// 含 ^ / \A / \b / \B 的正则保留 s 左侧 1 个字符的上下文，避免把 \B 前的词字符切掉导致误判 stale。
+func (m *Matcher) matchReAt(data []byte, bom, lineStart, s, span int) ([]byte, []int) {
+	if !m.reNeedsLeft || s == bom {
+		src := data[s:]
+		loc := m.re.FindSubmatchIndex(src)
+		if loc == nil || loc[0] != 0 || loc[1] != span {
+			return nil, nil
+		}
+		return src, loc
+	}
+	_, prevW := utf8.DecodeLastRune(data[bom:s])
+	base := s - prevW
+	src := data[base:]
+	locs := m.re.FindAllSubmatchIndex(src, 2)
+	for _, loc := range locs {
+		if loc[0] == prevW && loc[1] == prevW+span {
+			return src, loc
+		}
+	}
+	// 极少见：从 base 处就匹配并跨过 s（如 `(foo|ob|\Bbar)` 在 "foobar"），退回从行首找精确匹配。
+	if len(locs) > 0 && locs[0][0] < prevW && locs[0][1] > prevW {
+		lineSrc := data[lineStart:]
+		target := s - lineStart
+		for _, loc := range m.re.FindAllSubmatchIndex(lineSrc, -1) {
+			if loc[0] == target && loc[1] == target+span {
+				return lineSrc, loc
+			}
+			if loc[0] > target {
+				break
+			}
+		}
+	}
+	return nil, nil
 }
 
 // equalLit 是 b 和 lit 一样（fold 时 b 按 ASCII 转小写再比，lit 已经是小写）。
@@ -164,6 +202,16 @@ func (m *Matcher) Expand(mt Match, repl string) (string, bool) {
 		}
 		return string(expandTemplate(nil, repl, mt.Preview, loc, names)), true
 	}
+	if m.reNeedsLeft && mt.PreviewCol > 0 {
+		_, prevW := utf8.DecodeLastRuneInString(mt.Preview[:mt.PreviewCol])
+		src := mt.Preview[mt.PreviewCol-prevW:]
+		for _, loc := range m.re.FindAllStringSubmatchIndex(src, 2) {
+			if loc[0] == prevW {
+				return string(m.re.ExpandString(nil, repl, src, loc)), true
+			}
+		}
+		return repl, false
+	}
 	src := mt.Preview[mt.PreviewCol:]
 	loc := m.re.FindStringSubmatchIndex(src)
 	if loc == nil || loc[0] != 0 {
@@ -174,7 +222,7 @@ func (m *Matcher) Expand(mt Match, repl string) (string, bool) {
 
 // bomLen 是 data 开头 UTF-8 BOM 的长度（0 或 3）。
 func bomLen(data []byte) int {
-	if bytes.HasPrefix(data, []byte("\xef\xbb\xbf")) {
+	if bytes.HasPrefix(data, bomBytes) {
 		return 3
 	}
 	return 0
@@ -214,7 +262,7 @@ func Shift(data, out []byte, edits []Edit, line, col int) (int, int, bool) {
 		return 0, 0, false
 	}
 	start := bomLen(out)
-	n := bytes.Count(out[start:off], []byte("\n"))
+	n := bytes.Count(out[start:off], nlBytes)
 	if i := bytes.LastIndexByte(out[:off], '\n'); i >= start {
 		start = i + 1
 	}

@@ -2,23 +2,15 @@ package ui
 
 import (
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 
 	wui "github.com/egoist/mygo/ui"
 )
 
-// openEditorsAppActs 是 openEditors（连同它传下去的函数）用到的 App 方法。
-type openEditorsAppActs interface {
-	AfterFrame(fn func())
-	Exec(id string)
-	RevealDoc(d *docs.Doc)
-}
-
 // openEditors 是侧栏文件模式“仓库”头上面的“打开的编辑器”（设置 → 文件树、视图菜单开关，默认关）：
 // 头一行和“仓库”同款，左边三角收起（按工作区记），右边全部保存、关闭全部（所有组，app.CloseAllEditors）；下面所有组的标签按标签条的顺序各一行，
 // 拆分了每组前面一个“第 N 组”。最多露 app.OpenEditorsMax 行，再多在这一段里滚。不拿键盘、不拖。
-func openEditors(win *app.Window, wsp *app.Workspace, actApp openEditorsAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, c *wui.Context, tools bool) {
+func openEditors(win *app.Window, wsp *app.Workspace, actApp filesViewAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, c *wui.Context, tools bool) {
 	t := c.Theme()
 	open := !win.Lay.OpenEditorsFolded
 	rows := actEd.OpenEditorRows()
@@ -73,22 +65,16 @@ func openEditors(win *app.Window, wsp *app.Workspace, actApp openEditorsAppActs,
 	})
 }
 
-// openEditorRowAppActs 是 openEditorRow（连同它传下去的函数）用到的 App 方法。
-type openEditorRowAppActs interface {
-	AfterFrame(fn func())
-	RevealDoc(d *docs.Doc)
-}
-
 // openEditorRow 是打开的编辑器里的一个标签：标签同款图标和标题（没固定的斜体），右边灰的仓库 / 目录，
 // 再右边和标签一样的一格（悬停 ×，不然有改动是一个点）。有键盘那组的当前标签是选中行（和侧栏列表一样的淡底 + 竖条或实心）。
-func openEditorRow(win *app.Window, wsp *app.Workspace, actApp openEditorRowAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, c *wui.Context, r app.OpenEditorRow, indent float32) {
+func openEditorRow(win *app.Window, wsp *app.Workspace, actApp tabRevealAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actTerm app.TermMod, c *wui.Context, r app.OpenEditorRow, indent float32) {
 	t := c.Theme()
 	d := r.Doc
 	cur := actEd.OpenEditorCurrent(r)
 	on := onAccent(win.Settings(), cur)
 	el := wui.Row(c).Padding(3, 4, 3, indent).Gap(treeGap).Radius(rowRadius).AlignItems(wui.Center).
 		Cursor(wui.CursorPointer).Label(i18n.Tf("打开的编辑器 %s", d.Title))
-	ctxMenu(wsOf(win, wsp), c, el, menuOwner{"openEditor", d.Where()}, func(m menu) { tabMenu(win, actApp, actEd, actGit, actHist, actTerm, m, d) })
+	ctxMenu(el, func(m menu) { tabMenu(win, actApp, actEd, actGit, actHist, actTerm, m, d) })
 	tooltip(c, el, d.Where())
 	hover := el.Hovered()
 	switch {

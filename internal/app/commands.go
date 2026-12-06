@@ -1,10 +1,10 @@
 package app
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/ui"
 
@@ -34,9 +34,27 @@ const (
 	GitList                   // 侧栏 Git 栏的变更列表有焦点
 )
 
-var contextNames = [...]string{"全局", "编辑器", "Diff", "文件树", "终端", "提交框", "搜索结果", "Git 栏"}
-
-func (c Context) String() string { return contextNames[c] }
+func (c Context) String() string {
+	switch c {
+	case Global:
+		return "全局"
+	case Editor:
+		return "编辑器"
+	case DiffTab:
+		return "Diff"
+	case FileTree:
+		return "文件树"
+	case Terminal:
+		return "终端"
+	case CommitBox:
+		return "提交框"
+	case SearchList:
+		return "搜索结果"
+	case GitList:
+		return "Git 栏"
+	}
+	return ""
+}
 
 // Command 是一个命令。
 type Command struct {
@@ -91,7 +109,7 @@ func hasRepo(a *App) bool     { return a.Ws.Current() != nil }
 func hasWs(a *App) bool       { return a.Ws.WsPath != "" }
 func hasTermTab(a *App) bool  { _, t, _ := a.Term().ActivePane(); return t != nil }
 func hasProfiles(a *App) bool { return len(a.W.Shared.Settings.Profiles()) > 0 }
-func hasSplit(a *App) bool    { _, t, _ := a.Term().ActivePane(); return t != nil && t.Root.Pane == nil }
+func hasSplit(a *App) bool    { _, t, _ := a.Term().ActivePane(); return t != nil && t.Root.Leaf == nil }
 func hasDoc(a *App) bool      { return a.Ed().CurrentDoc() != nil }
 func onDiffTab(a *App) bool {
 	d := a.Ed().CurrentDoc()
@@ -177,7 +195,103 @@ func sidebarIs(mode string) func(a *App) bool {
 // Commands 是全部命令，按菜单里的顺序。在 init 里建：终端的 OnKey（termKey）也查这张表，直接初始化会成环。
 var Commands []*Command
 
-func init() { Commands = buildCommands() }
+// cmdReg 缓存命令表的按 ID 索引、窗口快捷键列表和终端快捷键表。
+var cmdReg = &cmdRegistry{keyRev: -1}
+
+type cmdRegistry struct {
+	initHead **Command // init 时 Commands[0] 的地址，识别测试临时替换 Commands
+	initLen  int
+	byID     map[string]*Command
+
+	mu       sync.RWMutex
+	keyRev   int
+	keyHead  **Command
+	keyLen   int
+	winKeys  []keys.Combo
+	termKeys map[keys.Combo]*Command
+}
+
+func cmdHead(cs []*Command) **Command {
+	if len(cs) == 0 {
+		return nil
+	}
+	return &cs[0]
+}
+
+func (r *cmdRegistry) init(cs []*Command) {
+	r.initHead, r.initLen = cmdHead(cs), len(cs)
+	r.byID = make(map[string]*Command, len(cs))
+	for _, c := range cs {
+		r.byID[c.ID] = c
+	}
+}
+
+func (r *cmdRegistry) ensureKeys(rev int) {
+	head, n := cmdHead(Commands), len(Commands)
+	r.mu.RLock()
+	ok := r.keyRev == rev && r.keyHead == head && r.keyLen == n
+	r.mu.RUnlock()
+	if ok {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.keyRev == rev && r.keyHead == head && r.keyLen == n {
+		return
+	}
+	var wk []keys.Combo
+	seen := make(map[keys.Combo]bool, len(Commands))
+	tk := make(map[keys.Combo]*Command, 16)
+	for _, c := range Commands {
+		if windowKey(c) {
+			k := keys.Combo{Mods: c.Mods, Key: c.Key}
+			if !seen[k] {
+				seen[k] = true
+				wk = append(wk, k)
+			}
+		}
+		if c.Context == Terminal && c.Key != 0 && c.Run != nil {
+			k := keys.Combo{Mods: c.Mods, Key: c.Key}
+			if _, dup := tk[k]; !dup {
+				tk[k] = c
+			}
+		}
+	}
+	r.winKeys, r.termKeys = wk, tk
+	r.keyRev, r.keyHead, r.keyLen = rev, head, n
+}
+
+func (r *cmdRegistry) windowKeys(rev int) []keys.Combo {
+	r.ensureKeys(rev)
+	r.mu.RLock()
+	wk := r.winKeys
+	r.mu.RUnlock()
+	return wk
+}
+
+func (r *cmdRegistry) termCommand(rev int, mods ui.Modifiers, key ui.Key) *Command {
+	if key == 0 {
+		return nil
+	}
+	r.ensureKeys(rev)
+	r.mu.RLock()
+	c := r.termKeys[keys.Combo{Mods: mods, Key: key}]
+	r.mu.RUnlock()
+	return c
+}
+
+func findTermCommand(p *Process, mods ui.Modifiers, key ui.Key) *Command {
+	rev := System.Keys().rev
+	if p != nil {
+		rev = p.Keys().rev
+	}
+	return cmdReg.termCommand(rev, mods, key)
+}
+
+func init() {
+	Commands = buildCommands()
+	cmdReg.init(Commands)
+}
 
 func buildCommands() []*Command {
 	cmd, shift, alt, ctrl := ui.Cmd, ui.Shift, ui.Alt, ui.Ctrl
@@ -365,7 +479,7 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Extra.Web.OK() },
 			Run:     withRepo(func(a *App, r *Repo) { a.Git().OpenWeb(a.Git().WebOf(r).Base) })},
 		{ID: "git.newBranch", Title: "新建分支…", Group: "Git", Sep: true, Mods: alt | shift | cmd, Key: ui.KeyB, // 不用 ⇧⌘B（给了运行任务）
-			Enabled: hasRepo, Run: func(a *App) { a.OpenNewBranch(nil, "") }},
+			Enabled: hasRepo, Run: func(a *App) { a.Ops().OpenNewBranch(nil, "") }},
 		{ID: "git.newWorktree", Title: "新建工作树…", Group: "Git", Sep: true,
 			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.Loaded && r.Err == nil },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Wt().NewWorktree(p0) })},
@@ -610,6 +724,9 @@ func foldImports(d *docs.Doc) {
 
 // Find 是 id 对应的命令；没有为 nil。
 func Find(id string) *Command {
+	if len(Commands) == cmdReg.initLen && cmdHead(Commands) == cmdReg.initHead {
+		return cmdReg.byID[id]
+	}
 	for _, c := range Commands {
 		if c.ID == id {
 			return c
@@ -677,17 +794,7 @@ func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 // 界面在 View 的根上登记；焦点里的元素先接键（编辑器有焦点时它自己处理查找、跳行）。
 // 有菜单栏时菜单的快捷键先接到按键，这里是没有菜单（测试、WORKBENCH_PLAIN）时的同一套。
 func WindowKeys() []keys.Combo {
-	var out []keys.Combo
-	seen := map[keys.Combo]bool{}
-	for _, cmd := range Commands {
-		k := keys.Combo{Mods: cmd.Mods, Key: cmd.Key}
-		if !windowKey(cmd) || seen[k] {
-			continue
-		}
-		seen[k] = true
-		out = append(out, k)
-	}
-	return out
+	return cmdReg.windowKeys(System.Keys().rev)
 }
 
 // Accel 是命令在菜单里的快捷键写法，如 "Cmd+Alt+L"；没有快捷键为空。
@@ -744,105 +851,4 @@ func (c *Command) Label() string {
 		return i18n.Tf("跳到第 %d 个仓库", int(n[0]-'0'))
 	}
 	return i18n.T(c.Title)
-}
-
-// ShortcutDoc 是 docs/shortcuts.md 的内容，由注册表生成（commands_test.go 用 -update 写文件、平时比对）。
-func ShortcutDoc() string {
-	en := func(s string) string { // 文档是英文的：命令名、菜单、分组都用 en.json 里的译文
-		if t := i18n.English()[s]; t != "" {
-			return t
-		}
-		return s
-	}
-	var b strings.Builder
-	b.WriteString("# Keyboard shortcuts\n\nThis file is generated from the command registry (`internal/app/commands.go`) by " +
-		"`go test ./internal/app -run TestShortcutDoc -update`. Do not edit it by hand.\n\n")
-	b.WriteString("⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: input starting with `>` runs a command, " +
-		"`>git ` runs a git command in the current repository (⌘K opens the palette with it already typed, even when the editor " +
-		"has focus, because the menu gets ⌘K first), `:line` jumps to a line in the current file, and `name:line` opens a file " +
-		"at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.\n\n" +
-		"The same key can mean different commands in different contexts, dispatched by the current tab: ⌥⌘F is the full-file " +
-		"diff in a Diff tab and Replace in a file tab. The editor's built-in ⇧⌘G (Find Previous) shares its key with the Git " +
-		"sidebar: when there is a menu bar the menu gets it first, so it opens the Git sidebar; use ⇧↩ in the find bar for " +
-		"Find Previous. The editor's built-in ⇧⌘H (Replace) likewise yields to the sidebar's search and replace (all " +
-		"repositories); to replace only in the current file use ⌥⌘F.\n\n" +
-		"⌘-click in the terminal: a file path (`path:line[:col]`, relative to the shell's current directory; `~/` and `file://` " +
-		"also work) opens pinned in the editor at that line, a directory inside a repository is revealed in the file tree, and a " +
-		"URL opens in the system browser.\n\n" +
-		"While the keyboard is in a terminal, the keys in the Terminal section below belong to the terminal and override global " +
-		"and editor commands on the same key: ⌘W closes the focused pane (with a single pane it closes the tab, asking first if " +
-		"a command is running), ⌘K clears the screen (instead of opening the Command Palette with `>git `), and ⌘F / ⌘G / ⇧⌘G " +
-		"search the terminal's scrollback. ⌃⇧` (new terminal tab) works wherever the keyboard is.\n\n" +
-		"⌘= / ⌘- / ⌘0 zoom the interface (View menu; applies to all windows, and the status bar shows the zoom when it is not " +
-		"100%). This also holds in the terminal: its own font-size keys (⌘= ⇧⌘= ⌘- ⌘0) are given up for interface zoom; change " +
-		"the terminal font size on the Terminal page of Settings. In the Settings window ⌘F focuses the search field, and Esc " +
-		"clears it when it has text.\n")
-	for ctx := Global; ctx <= GitList; ctx++ {
-		var rows []string
-		for _, c := range Commands {
-			if c.Context == ctx && c.Key != 0 {
-				title := en(c.Title)
-				if n, ok := strings.CutPrefix(c.ID, "repo."); ok && len(n) == 1 && n[0] >= '1' && n[0] <= '9' {
-					title = fmt.Sprintf(en("跳到第 %d 个仓库"), int(n[0]-'0'))
-				}
-				if c.Group != "" {
-					title = en(c.Group) + " › " + title
-				}
-				rows = append(rows, fmt.Sprintf("| %s | %s |", strings.ReplaceAll(en(c.Keys()), "空格", "Space"), title))
-			}
-		}
-		if len(rows) == 0 {
-			continue
-		}
-		fmt.Fprintf(&b, "\n## %s\n\n| Shortcut | Command |\n| --- | --- |\n%s\n", en(ctx.String()), strings.Join(rows, "\n"))
-	}
-	var rows []string
-	for _, c := range Commands {
-		if c.Section != "" {
-			rows = append(rows, fmt.Sprintf("| %s | %s | %s |", strings.ReplaceAll(cmp.Or(c.Hint, "—"), "空格", "Space"), en(c.Section), en(c.Title)))
-		}
-	}
-	fmt.Fprintf(&b, "\n## Built into the editor (mygo default keys)\n\n"+
-		"The editor's own (mygo) commands are all in the ⇧⌘P Command Palette, searchable by their display name or their "+
-		"English id (such as `foldAll`), grouped like \"Editor · Folding\". While the editor has focus you can also press the "+
-		"keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked \"—\" are mygo "+
-		"default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⌘K is "+
-		"\"Run Git Command…\" and the menu gets it first, so mygo's ⌘K chords (⌘K ⌘0 fold all, ⌘K ⌘L toggle fold, ⌘K ⌘/ block "+
-		"comment…) do not work in the window; ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is "+
-		"the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.\n\n"+
-		"Commands that change text are unavailable in read-only tabs (history versions, big files); jumping to and reverting "+
-		"changes needs a HEAD comparison; Fold All, Fold Level N, Fold Recursively, Select All Occurrences and Split Selection "+
-		"into Lines scan the whole text and are unavailable on files over %d MB.\n\n| Shortcut | Group | Command |\n| --- | --- | --- |\n%s\n",
-		MaxWholeTextBytes>>20, strings.Join(rows, "\n"))
-	b.WriteString("\n## Customizing\n\n" +
-		"The keys above are the defaults and can be changed: in Settings → Keyboard Shortcuts select a command, click " +
-		"\"Change…\" and press the new key (⌫ removes the shortcut, Esc cancels), or edit `<state dir>/keybindings.json` " +
-		"directly (normally `~/Library/Application Support/Grove/keybindings.json`; on the shortcuts page, ⋯ at the top right → " +
-		"Open keybindings.json). The file is an array, one entry per command:\n\n```json\n" +
-		`[
-  {"command": "palette.commands", "key": "cmd+k"},
-  {"command": "git.command", "key": ""}
-]` + "\n```\n\n" +
-		"- `command` is the command id: hover a command name on the shortcuts page to see it, and that page's search field " +
-		"also matches ids. An empty `key` removes the command's shortcut; deleting the entry (or clicking \"Reset\" on the " +
-		"shortcuts page) restores the default.\n" +
-		"- `key` is modifiers plus a key joined by `+`, case-insensitive: modifiers `cmd` (`command`, `meta`, `⌘`), " +
-		"`ctrl` (`control`, `⌃`), `alt` (`option`, `opt`, `⌥`), `shift` (`⇧`); symbols written at the front need no `+` " +
-		"(`⇧⌘P`). Keys are `a`–`z`, `0`–`9`, `f1`–`f12`, `enter`, `escape` (`esc`), `backspace`, `tab`, `space`, `delete`, " +
-		"`insert`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down` and `` - = , . / ; ' [ ] \\ ` `` " +
-		"(or `minus`, `equal`, `comma`, `period`, `slash`, `semicolon`, `quote`, `bracketleft`, `bracketright`, " +
-		"`backslash`, `backquote`).\n" +
-		"- Conflicts are counted per receiver: the window (global, Diff tab, editor), the terminal, the file tree, the commit " +
-		"box and the search results are each one receiver. Within one receiver the same key conflicts only if the contexts " +
-		"match or one of them is global (⌥⌘F being one command in Diff tabs and another in the editor is fine): the changed " +
-		"binding wins, the displaced command loses its key, and its row on the shortcuts page says what took it; if two " +
-		"entries in the file use the same key, the later one wins.\n" +
-		"- The editor's built-in commands (`editor.*`, the previous table) can be rebound too; once changed, mygo's default " +
-		"key stops working.\n" +
-		"- There are no chords (two-stroke keys like ⌘K ⌘0) and no `when` conditions.\n" +
-		"- When the shortcuts page writes this file it rewrites it whole, one entry per line, so comments in the file are lost; " +
-		"entries it cannot understand are kept as they are and listed at the top of the shortcuts page, while the rest take " +
-		"effect. If the whole file cannot be read (it is not a JSON array) all default keys are used and the shortcuts page does " +
-		"not write to it, so nothing is overwritten; after you fix it in the editor and save, it takes effect immediately.\n")
-	return b.String()
 }

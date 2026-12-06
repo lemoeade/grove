@@ -64,17 +64,13 @@ func (lm LSPMod) LSPEditCustom(name string, c langserver.Custom) error {
 
 // LSPRemoveCustom 去掉名为 name 的自定义服务器（它的进程停掉、问题清掉）。name 不是自定义服务器时返回错误。
 func (lm LSPMod) LSPRemoveCustom(name string) error {
-	s := &lm.a.W.Shared.Settings
-	if !workspace.IsCustomServer(name, s.LangServers[name]) {
+	if !workspace.IsCustomServer(name, lm.a.W.Shared.Settings.LangServers[name]) {
 		return &langserver.CustomError{Err: ErrLSPNoCustom, Value: name}
 	}
-	m := maps.Clone(s.LangServers)
-	delete(m, name)
-	if len(m) == 0 {
-		m = nil
-	}
-	s.LangServers = m
-	lm.prefs().SettingsChanged()
+	_ = lm.mutateLangServers(func(m map[string]workspace.LangServer) error {
+		delete(m, name)
+		return nil
+	})
 	lm.a.Ws.Toast = i18n.Tf("已移除语言服务器 %s", name)
 	return nil
 }
@@ -108,22 +104,19 @@ func (lm LSPMod) lspCheckCustom(c langserver.Custom, old string) (string, worksp
 
 // lspPutCustom 把 old（为空是新加的）换成 name → e，换一张新表、过一遍 Clamp，让所有窗口跟着。
 func (lm LSPMod) lspPutCustom(old, name string, e workspace.LangServer) error {
-	s := &lm.a.W.Shared.Settings
-	m := maps.Clone(s.LangServers)
-	if m == nil {
-		m = map[string]workspace.LangServer{}
-	}
-	if old != "" {
-		delete(m, old)
-	}
-	m[name] = e
-	m = workspace.ClampLangServers(m)
-	if got, ok := m[name]; !ok || !got.Equal(e) {
-		return &langserver.CustomError{Err: ErrLSPTooMany} // 检查过了，只剩个数超了被 Clamp 挤掉这一种
-	}
-	s.LangServers = m
-	lm.prefs().SettingsChanged()
-	return nil
+	return lm.mutateLangServers(func(m map[string]workspace.LangServer) error {
+		if old != "" {
+			delete(m, old)
+		}
+		m[name] = e
+		clamped := workspace.ClampLangServers(m)
+		if got, ok := clamped[name]; !ok || !got.Equal(e) {
+			return &langserver.CustomError{Err: ErrLSPTooMany} // 检查过了，只剩个数超了被 Clamp 挤掉这一种
+		}
+		clear(m)
+		maps.Copy(m, clamped)
+		return nil
+	})
 }
 
 // LSPCustomErrorText 是 LSPAddCustom / LSPEditCustom 的错误给人看的样子（已经过 i18n）。

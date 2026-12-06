@@ -372,21 +372,29 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 		case stopped: // 冲突、edit、exec 失败：横幅接手，临时文件留到变基结束（后面的 exec 还要读）
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
 			p.Stopped, p.Reason = true, rebaseReason(out)
-			om.a.Ws.Toast = i18n.Tf("变基停下了：%s", p.Reason)
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tf("变基停下了：%s", p.Reason)
+			}
 		case errors.Is(err, git.ErrCanceled):
 			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+			}
 			om.dropRebaseFiles(p)
 		case err != nil:
 			om.a.Log(r, o.Cmd, logText(out, err), true)
-			om.a.Fail(i18n.Tf("%s失败", label), err)
+			if !r.Gone() {
+				om.a.Fail(i18n.Tf("%s失败", label), err)
+			}
 			om.dropRebaseFiles(p)
 		default:
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
 			om.dropRebaseFiles(p)
-			om.a.Ws.Toast = i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)
-			if om.edTabs().GroupOf(d) != nil {
-				om.edTabs().RemoveDoc(d)
+			if !r.Gone() {
+				om.a.Ws.Toast = i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)
+				if om.edTabs().GroupOf(d) != nil {
+					om.edTabs().RemoveDoc(d)
+				}
 			}
 		}
 	}
@@ -396,12 +404,16 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 // rebaseCheck 是排到变基、跑之前（后台）核对 HEAD 还是向导打开时的 head、也没有进行中的操作：问的时候到排到它之间
 // 终端里提交、拉取、别处开始变基都会让计划对不上，GIT_SEQUENCE_EDITOR=cp 会把旧计划原样盖上去（新提交就丢了）。
 func rebaseCheck(head string) func(ctx context.Context, root string) error {
-	return func(_ context.Context, root string) error {
-		out, err := git.Run(root, "rev-parse", "-q", "--verify", "HEAD")
-		if err != nil || strings.TrimSpace(string(out)) != head {
-			return humanErr(i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导"))
+	return func(ctx context.Context, root string) error {
+		if err := verifyHead(ctx, root, head, i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")); err != nil {
+			return err
 		}
-		if dir, err := git.Run(root, "rev-parse", "--absolute-git-dir"); err == nil && git.ReadOngoing(strings.TrimSpace(string(dir))) != git.NoOp {
+		dir, err := git.RunCtx(ctx, root, "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			if errors.Is(err, git.ErrCanceled) || ctx.Err() != nil {
+				return git.ErrCanceled
+			}
+		} else if git.ReadOngoing(strings.TrimSpace(string(dir))) != git.NoOp {
 			return humanErr(i18n.T("有进行中的操作"))
 		}
 		return nil

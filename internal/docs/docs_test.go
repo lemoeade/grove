@@ -269,3 +269,82 @@ func TestProse(t *testing.T) {
 		t.Error("手动选了 Go 不该算文字文件")
 	}
 }
+
+// ReadCompare：普通文件正常比对；目录返回“是目录”错误；超过 git.MaxDiffBytes 标为 TooLarge。
+func TestReadCompareBasicLimitsAndDir(t *testing.T) {
+	dir := t.TempDir()
+	left := filepath.Join(dir, "left.txt")
+	right := filepath.Join(dir, "right.txt")
+	big := filepath.Join(dir, "big.txt")
+	if err := os.WriteFile(left, []byte("old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(right, []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(big, bytes.Repeat([]byte("a"), git.MaxDiffBytes+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	dc, err := ReadCompare(left, right, nil)
+	if err != nil || dc.TooLarge || string(dc.Old) != "old\n" || string(dc.New) != "new\n" {
+		t.Fatalf("正常比较结果不对：%+v %v", dc, err)
+	}
+	if _, err := ReadCompare(dir, right, nil); err == nil || !strings.Contains(err.Error(), "是目录") {
+		t.Fatalf("目录应返回“是目录”错误：%v", err)
+	}
+	if dc, err := ReadCompare(big, right, nil); err != nil || !dc.TooLarge {
+		t.Fatalf("超大文件应标 TooLarge：%+v %v", dc, err)
+	}
+}
+
+// TestBufIsAndConflictMarker 验证 bufIs 覆盖 LF/CRLF/CR/混合换行与早停，以及 hasConflictMarker 跨多块接缝。
+func TestBufIsAndConflictMarker(t *testing.T) {
+	if !bufIs(nil, "") || bufIs(nil, "a") {
+		t.Fatal("nil 缓冲区判断错误")
+	}
+	for _, s := range []string{"", "hello", "a\nb\nc\n", "a\r\nb\r\nc\r\n", "a\rb\rc\r", "a\r\nb\nc\r\n"} {
+		b := text.NewBuffer(s)
+		if !bufIs(b, s) {
+			t.Errorf("bufIs(%q) 应为 true", s)
+		}
+		if bufIs(b, s+"x") {
+			t.Errorf("bufIs(%q, +x) 应为 false", s)
+		}
+		if len(s) > 0 && bufIs(b, s[:len(s)-1]) {
+			t.Errorf("bufIs(%q, 截短) 应为 false", s)
+		}
+		if len(s) > 0 {
+			alt := "Z" + s[1:]
+			if alt[0] == s[0] {
+				alt = "Q" + s[1:]
+			}
+			if bufIs(b, alt) {
+				t.Errorf("bufIs(%q, 首字节不同) 应为 false", s)
+			}
+		}
+	}
+	if bufIs(text.NewBuffer("a\r\nb\r\n"), "a\nb\n") {
+		t.Error("CRLF 缓冲区不应等于 LF 字符串")
+	}
+
+	// hasConflictMarker：把 "<<<<<<<" 逐字节插入，刻意切在多个绳块接缝上
+	b := text.NewBuffer(strings.Repeat("x", 10000) + "\n" + strings.Repeat("y", 10000))
+	if hasConflictMarker(b.Snapshot()) {
+		t.Fatal("无标记不应检出")
+	}
+	pos := 10001
+	for i := range 6 {
+		b.Edit(text.Edit{Start: pos + i, End: pos + i, Text: "<"})
+		if hasConflictMarker(b.Snapshot()) {
+			t.Fatalf("只有 %d 个 < 不应检出", i+1)
+		}
+	}
+	b.Edit(text.Edit{Start: pos + 6, End: pos + 6, Text: "<"})
+	if !hasConflictMarker(b.Snapshot()) {
+		t.Fatal("7 个跨块 < 应检出")
+	}
+	if allocs := testing.AllocsPerRun(10, func() { _ = hasConflictMarker(b.Snapshot()) }); allocs != 0 {
+		t.Errorf("hasConflictMarker 分配了 %.1f 次，期望 0 次", allocs)
+	}
+}

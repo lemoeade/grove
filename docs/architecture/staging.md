@@ -336,20 +336,20 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 ### Context menu (`ged/menu.go`)
 
-- `Style.Menu` gets the right-click (⌃-click) press, drag and release first; before the press, `menuAt` records the
-  `Spot` (which side, which line, which change, and which new-side line to go to when jumping to the file); pressing
-  outside the selected text moves the selection there (when editing in place, it places the caret).
-- On the UI side, `Style.Menu` is `menuPointer` (`ui/gmenu.go`, the event-receiving half of `menuPress`). It doesn't
-  register `AddTarget`: while the menu is open, right-clicking elsewhere in the Diff only closes it, because the receiving
-  layer covers it and ged can't record where the new press landed.
-- The menu is `gedMenu` (`ui/gedview.go`): undo / redo (editing in place), cut / copy / paste, expanding the fold bar,
-  staging / unstaging / discarding this hunk, the same for the selected lines, Copy Line ("Copy Original Line" on the old
-  side), find, previous / next change, Open Line in Editor, unified / full-file / ignore leading/trailing whitespace / soft
-  wrap / edit in place, select all, and paths (`pathItems`). It targets the spot where the right-click happened, which
-  isn't necessarily the current tab, so every action works on d (soft wrap uses `ToggleWrapOf(d)`).
+- On a right-click (or ⌃-click) inside the content area (`ev.X < g.w-g.right`), `ContextMenu.input` calls `at` to record
+  `Spot` (which side, which line, which change, and which new-side line to go to when jumping to the file; pressing
+  outside the selected text moves the selection/caret there and calls `Style.Changed`), then returns `false` from
+  `HandleInput` so mygo opens the element's `ContextMenu` (`PopoverMenus`). Right-clicking in the scrollbar/minimap is
+  swallowed so no stale menu opens.
+- The menu is `gedMenu` (`ui/gedview.go`, or `gedFileMenu` in `ui/gedfile.go` for file editors): undo / redo (editing in
+  place), cut / copy / paste, expanding the fold bar, staging / unstaging / discarding this hunk, the same for the
+  selected lines, Copy Line ("Copy Original Line" on the old side), find, previous / next change, Open Line in Editor,
+  unified / full-file / ignore leading/trailing whitespace / soft wrap / edit in place, select all, and paths
+  (`pathItems`). It targets the spot where the right-click happened, which isn't necessarily the current tab, so every
+  action works on d (soft wrap uses `ToggleWrapOf(d)`).
 - Cut, copy, paste and select all go through `Diff.Run` to the same `InputCommand` as the Edit menu.
-- ⇧F10 / the menu key use `ContextMenu().KeySpot` to position from the caret / current change; `gedDiff` registers a
-  `uikit.MenuKeyTarget` in the workspace view's `menuKeyAt`, whose `Build` calls `ContextMenu().SetSpot` first and then `gedMenu`.
+- On ⇧F10 / `KeyContextMenu`, `ContextMenu.input` computes `KeySpot` (read-only, without expanding folds), stores it with
+  `SetSpot`, and returns `false` so mygo's `menuKey` opens `el.ContextMenu`.
 
 ### Expanding fold bars step by step
 
