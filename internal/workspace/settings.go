@@ -2,10 +2,14 @@ package workspace
 
 import (
 	"cmp"
+	"os"
+	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/langserver"
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // Settings 是设置窗口（⌘,）里的那些，随 state.json 存在 "settings" 下。零值就是默认，
@@ -170,10 +174,32 @@ const MaxTermProfiles = 10
 // maxProfileArg 是终端配置的一个参数最多几个字节（sh -c 跟一段脚本也放得下）。
 const maxProfileArg = 4096
 
-// Command 是这个配置开终端跑的命令：Shell 加参数，没有参数是 [Shell, -l]。
+// DefaultShellCommand 把 shell 路径整理成启动命令：Windows 上 cmd / PowerShell / wsl 不附带 "-l"（shellrun.NoLoginFlag），空值在 Windows 上优先回退到 pwsh/powershell/COMSPEC/cmd。
+func DefaultShellCommand(shell string) []string {
+	if shell != "" {
+		if runtime.GOOS == "windows" && shellrun.NoLoginFlag(shell) {
+			return []string{shell}
+		}
+		return []string{shell, "-l"}
+	}
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	for _, name := range []string{"pwsh.exe", "powershell.exe"} {
+		if p, err := exec.LookPath(name); err == nil {
+			return []string{p}
+		}
+	}
+	if comspec := os.Getenv("COMSPEC"); comspec != "" {
+		return []string{comspec}
+	}
+	return []string{"cmd.exe"}
+}
+
+// Command 是这个配置开终端跑的命令：Shell 加参数，没有参数时按 DefaultShellCommand 补齐默认参数。
 func (p *TermProfile) Command() []string {
 	if len(p.Args) == 0 {
-		return []string{p.Shell, "-l"}
+		return DefaultShellCommand(p.Shell)
 	}
 	return append([]string{p.Shell}, p.Args...)
 }

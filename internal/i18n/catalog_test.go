@@ -8,7 +8,9 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -48,7 +50,32 @@ func TestCatalog(t *testing.T) {
 		}
 		t.Fatal("zh-CN.json 和代码对不上：go test -run TestCatalog ./internal/i18n/ -update")
 	}
-	en := English()
+	var enDisk map[string]string
+	readJSON(t, "en.json", &enDisk)
+	compiled := English()
+	if !maps.Equal(enDisk, compiled) {
+		if *update {
+			cmd := exec.Command("go", "run", "gen.go")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("重新生成 table_gen.go 失败：%v\n%s", err, out)
+			}
+		} else {
+			for k, v := range enDisk {
+				if cv, ok := compiled[k]; !ok {
+					t.Errorf("table_gen.go 少了 en.json 里的 %q", k)
+				} else if cv != v {
+					t.Errorf("table_gen.go 里 %q = %q，en.json 是 %q", k, cv, v)
+				}
+			}
+			for k := range compiled {
+				if _, ok := enDisk[k]; !ok {
+					t.Errorf("table_gen.go 多了 %q（en.json 里没有）", k)
+				}
+			}
+			t.Fatal("en.json 和 table_gen.go 对不上：GOTOOLCHAIN=auto go generate ./internal/i18n/")
+		}
+	}
+	en := enDisk
 	for _, s := range got {
 		e, ok := en[s]
 		switch {
@@ -233,7 +260,32 @@ var notPlural = []string{"is", "has", "was", "does", "this"}
 // TestEnglishPlurals：英文里 "%d 个名词s" 的都要有数是 1 时的变体（见 Tn），代码里这些文案只能交给 Tn；
 // Tn 对 1 和 2 挑对的。数是常量的列在 fixedCounts。
 func TestEnglishPlurals(t *testing.T) {
-	en := English()
+	var enDisk map[string]string
+	readJSON(t, "en.json", &enDisk)
+	compiled := English()
+	if !maps.Equal(enDisk, compiled) {
+		if *update {
+			cmd := exec.Command("go", "run", "gen.go")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("重新生成 table_gen.go 失败：%v\n%s", err, out)
+			}
+		} else {
+			for k, v := range enDisk {
+				if cv, ok := compiled[k]; !ok {
+					t.Errorf("table_gen.go 少了 en.json 里的 %q", k)
+				} else if cv != v {
+					t.Errorf("table_gen.go 里 %q = %q，en.json 是 %q", k, cv, v)
+				}
+			}
+			for k := range compiled {
+				if _, ok := enDisk[k]; !ok {
+					t.Errorf("table_gen.go 多了 %q（en.json 里没有）", k)
+				}
+			}
+			t.Fatal("en.json 和 table_gen.go 对不上：GOTOOLCHAIN=auto go generate ./internal/i18n/")
+		}
+	}
+	en := enDisk
 	for s, e := range en {
 		if strings.Contains(s, "|") || slices.Contains(fixedCounts, s) {
 			continue
@@ -422,4 +474,51 @@ func TestNoBareFullwidth(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// TestLookupEnMatchesDisk 验证编译期静态表二分查找与磁盘上的 en.json 逐条一致且无多余项。
+func TestLookupEnMatchesDisk(t *testing.T) {
+	var enDisk map[string]string
+	readJSON(t, "en.json", &enDisk)
+	if len(enEntries) != len(enDisk) {
+		t.Fatalf("enEntries 数量 = %d，en.json = %d", len(enEntries), len(enDisk))
+	}
+	t.Cleanup(func() { Set("") })
+	Set("en")
+	for k, want := range enDisk {
+		got, ok := lookupEn(k)
+		if !ok || got != want {
+			t.Errorf("lookupEn(%q) = (%q, %v)，要 (%q, true)", k, got, ok, want)
+		}
+		if want != "" && T(k) != want {
+			t.Errorf("T(%q) = %q，要 %q", k, T(k), want)
+		}
+	}
+	if got, ok := lookupEn("表里一定没有的键"); ok || got != "" {
+		t.Errorf("不存在的键返回 (%q, %v)", got, ok)
+	}
+}
+
+// BenchmarkTranslate 验证英文查表走编译期静态二分表零分配。
+func BenchmarkTranslate(b *testing.B) {
+	prev := Lang()
+	b.Cleanup(func() { Set(prev) })
+	Set("en")
+
+	b.Run("Hit", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink string
+		for b.Loop() {
+			sink = T("设置")
+		}
+		_ = sink
+	})
+	b.Run("Miss", func(b *testing.B) {
+		b.ReportAllocs()
+		var sink string
+		for b.Loop() {
+			sink = T("表里没有的文案")
+		}
+		_ = sink
+	})
 }

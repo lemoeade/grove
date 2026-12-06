@@ -145,3 +145,15 @@ func isFish(shell string) bool {
 func shellSafe(r rune) bool {
 	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_@%+=:,./-", r)
 }
+
+// NoLoginFlag 是 shell（路径或程序名，\ 和 / 都认）不吃 Unix 登录 shell 的 -l：Windows 原生的 cmd / PowerShell，
+// 和 wsl（wsl -l 是列出发行版、列完就退出，不是开一个登录 shell）。终端设置（workspace.DefaultShellCommand）和
+// termd 起 shell（termd.shellCommand）都按它决定加不加 -l，只在 Windows 上问。
+func NoLoginFlag(shell string) bool {
+	base := strings.ToLower(filepath.Base(strings.ReplaceAll(shell, `\`, "/")))
+	switch strings.TrimSuffix(base, ".exe") {
+	case "cmd", "powershell", "pwsh", "wsl":
+		return true
+	}
+	return false
+}

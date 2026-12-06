@@ -56,6 +56,9 @@ func RunOpEnv(ctx context.Context, root, input string, env []string, args ...str
 
 // RunOpKeep 同 RunOpEnv，keep 是这条命令的超时钟（nil 就是固定的 opTimeout）：凭据框开着时 Hold 住，答完 Release。
 func RunOpKeep(ctx context.Context, root, input string, env []string, keep *Keep, args ...string) (string, error) {
+	// 写命令跑着时不留常驻 cat-file 进程（它们开着包文件，Windows 上 gc 删不掉旧包）；
+	// 结束后再失效一次：写命令可能改写了索引或对象库。
+	defer BeginBlobWrite(root)()
 	tctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var timedOut atomic.Bool
@@ -590,6 +593,80 @@ func isHashPrefix(s string) bool {
 	})
 }
 
+// LogStream 流式读首页历史：在单条 `git log -z` 场景下，读到第 firstBatch 条提交时先经 onFirst 交出首批副本，
+// 再继续读完并返回完整切片；分页、搜索或本地筛选场景直接委托给 Log。
+func LogStream(ctx context.Context, root string, skip, count int, q LogQuery, firstBatch int, onFirst func([]Commit)) ([]Commit, error) {
+	if firstBatch <= 0 || onFirst == nil || count <= firstBatch || skip > 0 ||
+		q.Search != "" || (q.Follow && q.Path != "" && q.Narrowed()) {
+		return Log(ctx, root, skip, count, q)
+	}
+	filter := q.filterArgs()
+	extra := append(filter, "--date-order", "--skip="+strconv.Itoa(skip), "-n", strconv.Itoa(count))
+	args := logArgs(q, "", logFormat, extra...)
+	sw := &logStreamWriter{
+		parser:     newLogParser(count),
+		firstBatch: firstBatch,
+		onFirst:    onFirst,
+	}
+	if err := runTo(ctx, root, sw, args...); err != nil {
+		if isEmptyLogErr(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	sw.flush()
+	if len(sw.parser.cs) == 0 {
+		return nil, nil
+	}
+	return sw.parser.cs, nil
+}
+
+type logStreamWriter struct {
+	parser     logParser
+	cur        []byte
+	firstBatch int
+	sentFirst  bool
+	onFirst    func([]Commit)
+}
+
+func (w *logStreamWriter) push(rec []byte) {
+	if len(rec) == 0 {
+		return
+	}
+	w.parser.parseRecord(rec)
+	if !w.sentFirst && len(w.parser.cs) == w.firstBatch {
+		w.sentFirst = true
+		w.onFirst(slices.Clone(w.parser.cs))
+	}
+}
+
+func (w *logStreamWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		i := bytes.IndexByte(p, 0)
+		if i < 0 {
+			w.cur = append(w.cur, p...)
+			return n, nil
+		}
+		if len(w.cur) > 0 {
+			w.cur = append(w.cur, p[:i]...)
+			w.push(w.cur)
+			w.cur = w.cur[:0]
+		} else {
+			w.push(p[:i])
+		}
+		p = p[i+1:]
+	}
+	return n, nil
+}
+
+func (w *logStreamWriter) flush() {
+	if len(w.cur) > 0 {
+		w.push(w.cur)
+		w.cur = w.cur[:0]
+	}
+}
+
 // logRun 跑一次 git log 并解析：从 rev 往前读，rev 空时按 q 从 HEAD 或所有分支读；extra 是别的参数。
 func logRun(ctx context.Context, root string, q LogQuery, rev string, extra ...string) ([]Commit, error) {
 	out, err := logOut(ctx, root, q, rev, logFormat, extra...)
@@ -599,8 +676,7 @@ func logRun(ctx context.Context, root string, q LogQuery, rev string, extra ...s
 	return parseLog(out), nil
 }
 
-// logOut 是 logRun 跑的那条 git log 的输出（字段按 format）；仓库还没有提交时是 nil。
-func logOut(ctx context.Context, root string, q LogQuery, rev, format string, extra ...string) ([]byte, error) {
+func logArgs(q LogQuery, rev, format string, extra ...string) []string {
 	args := append([]string{"log", "-z", format}, extra...)
 	if q.Follow && q.Path != "" {
 		args = append(args, "--follow")
@@ -621,10 +697,24 @@ func logOut(ctx context.Context, root string, q LogQuery, rev, format string, ex
 	} else {
 		args = append(args, q.Paths...)
 	}
-	out, err := RunCtx(ctx, root, args...)
+	return args
+}
+
+func isEmptyLogErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "does not have any commits") ||
+		strings.Contains(msg, "bad revision 'HEAD'") ||
+		strings.Contains(msg, "unknown revision")
+}
+
+// logOut 是 logRun 跑的那条 git log 的输出（字段按 format）；仓库还没有提交时是 nil。
+func logOut(ctx context.Context, root string, q LogQuery, rev, format string, extra ...string) ([]byte, error) {
+	out, err := RunCtx(ctx, root, logArgs(q, rev, format, extra...)...)
 	if err != nil {
-		if strings.Contains(err.Error(), "does not have any commits") || strings.Contains(err.Error(), "bad revision 'HEAD'") ||
-			strings.Contains(err.Error(), "unknown revision") {
+		if isEmptyLogErr(err) {
 			return nil, nil
 		}
 		return nil, err
@@ -658,6 +748,83 @@ var (
 	sepCommaSpace   = []byte(", ")
 )
 
+// logParser 保存单次 git log -z 解析过程的缓冲与字符串驻留表，供 parseLog 与 LogStream 共用。
+type logParser struct {
+	cs        []Commit
+	parentBuf []string
+	authors   map[string]string
+	emails    map[string]string
+	strs      strArena
+}
+
+func newLogParser(capHint int) logParser {
+	return logParser{
+		cs:        make([]Commit, 0, capHint),
+		parentBuf: make([]string, 0, capHint+capHint/4),
+		authors:   make(map[string]string, 16),
+		emails:    make(map[string]string, 16),
+	}
+}
+
+func (p *logParser) parseRecord(rec []byte) {
+	if len(rec) == 0 {
+		return
+	}
+	f0, r, ok0 := cutByte(rec, 0x1f) // %H
+	f1, r, ok1 := cutByte(r, 0x1f)   // %h
+	f2, r, ok2 := cutByte(r, 0x1f)   // %P
+	f3, r, ok3 := cutByte(r, 0x1f)   // %an
+	f4, r, ok4 := cutByte(r, 0x1f)   // %ae
+	f5, r, ok5 := cutByte(r, 0x1f)   // %at
+	f6, r, ok6 := cutByte(r, 0x1f)   // %D
+	f7, f8, ok7 := cutByte(r, 0x1f)  // %s, %b（保留正文中自带的 \x1f）
+	if !(ok0 && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7) || len(f0) == 0 {
+		return
+	}
+	// git log 按子在前、父在后输出：85%+ 的提交哈希就是前一条或前两条提交的父哈希，直接复用免分配
+	hash := ""
+	for back := 1; back <= 2 && back <= len(p.cs) && hash == ""; back++ {
+		for _, par := range p.cs[len(p.cs)-back].Parents {
+			if string(f0) == par {
+				hash = par
+				break
+			}
+		}
+	}
+	if hash == "" {
+		hash = p.strs.copy(f0)
+	}
+	var short string
+	if bytes.HasPrefix(f0, f1) {
+		short = hash[:len(f1)]
+	} else {
+		short = p.strs.copy(f1)
+	}
+	var body string
+	if bb := bytes.TrimSpace(f8); len(bb) > 0 {
+		body = p.strs.copy(bb)
+	}
+	c := Commit{
+		Hash:    hash,
+		Short:   short,
+		Author:  p.strs.intern(p.authors, f3),
+		Email:   p.strs.intern(p.emails, f4),
+		Date:    parseUnixOrRFC3339(f5),
+		Subject: p.strs.copy(f7),
+		Body:    body,
+	}
+	if body != "" {
+		c.Agent = AgentOf(body)
+	}
+	if len(f2) > 0 {
+		p.parentBuf, c.Parents = appendParentsBytes(&p.strs, p.parentBuf, f2)
+	}
+	if len(f6) > 0 {
+		c.Refs = parseRefsField(&p.strs, f6)
+	}
+	p.cs = append(p.cs, c)
+}
+
 // parseLog 在 []byte 上流式解析 git log -z 的输出：预分配切片、批量分配父切片、复用相邻提交哈希、驻留作者/邮箱、跳过空 Refs。
 func parseLog(out []byte) []Commit {
 	if len(out) == 0 {
@@ -667,73 +834,14 @@ func parseLog(out []byte) []Commit {
 	if n == 0 {
 		n = 1
 	}
-	cs := make([]Commit, 0, n)
-	parentBuf := make([]string, 0, n+n/4)
-	authors := make(map[string]string, 16)
-	emails := make(map[string]string, 16)
-	var strs strArena
+	p := newLogParser(n)
 	rem := out
 	for len(rem) > 0 {
 		var rec []byte
 		rec, rem, _ = nextNul(rem)
-		if len(rec) == 0 {
-			continue
-		}
-		f0, r, ok0 := cutByte(rec, 0x1f) // %H
-		f1, r, ok1 := cutByte(r, 0x1f)   // %h
-		f2, r, ok2 := cutByte(r, 0x1f)   // %P
-		f3, r, ok3 := cutByte(r, 0x1f)   // %an
-		f4, r, ok4 := cutByte(r, 0x1f)   // %ae
-		f5, r, ok5 := cutByte(r, 0x1f)   // %at
-		f6, r, ok6 := cutByte(r, 0x1f)   // %D
-		f7, f8, ok7 := cutByte(r, 0x1f)  // %s, %b（保留正文中自带的 \x1f）
-		if !(ok0 && ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7) || len(f0) == 0 {
-			continue
-		}
-		// git log 按子在前、父在后输出：85%+ 的提交哈希就是前一条或前两条提交的父哈希，直接复用免分配
-		hash := ""
-		for back := 1; back <= 2 && back <= len(cs) && hash == ""; back++ {
-			for _, p := range cs[len(cs)-back].Parents {
-				if string(f0) == p {
-					hash = p
-					break
-				}
-			}
-		}
-		if hash == "" {
-			hash = strs.copy(f0)
-		}
-		var short string
-		if bytes.HasPrefix(f0, f1) {
-			short = hash[:len(f1)]
-		} else {
-			short = strs.copy(f1)
-		}
-		var body string
-		if bb := bytes.TrimSpace(f8); len(bb) > 0 {
-			body = strs.copy(bb)
-		}
-		c := Commit{
-			Hash:    hash,
-			Short:   short,
-			Author:  strs.intern(authors, f3),
-			Email:   strs.intern(emails, f4),
-			Date:    parseUnixOrRFC3339(f5),
-			Subject: strs.copy(f7),
-			Body:    body,
-		}
-		if body != "" {
-			c.Agent = AgentOf(body)
-		}
-		if len(f2) > 0 {
-			parentBuf, c.Parents = appendParentsBytes(&strs, parentBuf, f2)
-		}
-		if len(f6) > 0 {
-			c.Refs = parseRefsField(&strs, f6)
-		}
-		cs = append(cs, c)
+		p.parseRecord(rec)
 	}
-	return cs
+	return p.cs
 }
 
 // appendParentsBytes 把 %P 里的空格分隔父哈希追加到共用缓冲 buf，返回带容量封顶的切片，消除每条提交单独分配 []string。
@@ -970,7 +1078,7 @@ func Short(hash string) string { return hash[:min(7, len(hash))] }
 // Blob 是某个版本里一个文件的内容（只读）：rev 为 "HEAD"、提交哈希，或 "" 表示索引。
 // 没有这个文件时为 nil，空文件为非 nil 的空切片。
 func Blob(root, rev, rel string) []byte {
-	out, err := Run(root, "cat-file", "--end-of-options", "blob", rev+":"+rel)
+	out, err := readBlobBatch(context.Background(), root, rev+":"+rel, 0)
 	if err != nil {
 		return nil
 	}

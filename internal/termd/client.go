@@ -25,8 +25,12 @@ func SockPath(stateDir string) string {
 	if len(p) < 100 {
 		return p
 	}
+	dir := sockFallbackDir()
+	if dir == "" { // Windows 上找不到私有的回退目录：宁可监听报错也不放进共享目录
+		return p
+	}
 	sum := sha1.Sum([]byte(stateDir))
-	return filepath.Join(sockFallbackDir(), fmt.Sprintf("grove-termd-%x.sock", sum[:6]))
+	return filepath.Join(dir, fmt.Sprintf("grove-termd-%x.sock", sum[:6]))
 }
 
 func dial(sock string) (net.Conn, error) {

@@ -507,3 +507,41 @@ Interpolated [class] C @0
 		t.Errorf("blank 纯代码行分配了 %v 次", n)
 	}
 }
+
+// TestLexScanHelpers 校验 lexscan.go 里注释、字符串、原始字符串与配对分隔符跳过器的语义与零分配。
+func TestLexScanHelpers(t *testing.T) {
+	if got := skipLineComment("abc // def\nghi", 4); got != 10 {
+		t.Fatalf("skipLineComment=%d，应为 10", got)
+	}
+	if next, ok := skipBlockComment("/* hi */ rest", 2); !ok || next != 8 {
+		t.Fatalf("skipBlockComment=(%d,%v)，应为 (8,true)", next, ok)
+	}
+	if end := skipQuoted(`"a\"b" rest`, 1, '"'); end != 5 {
+		t.Fatalf("skipQuoted=%d，应为 5", end)
+	}
+	if end, ok := skipBacktick("`raw { }` rest", 1); !ok || end != 8 {
+		t.Fatalf("skipBacktick=(%d,%v)，应为 (8,true)", end, ok)
+	}
+	if end, ok := skipTripleQuote(`"""hi""" rest`, 3, `"""`); !ok || end != 5 {
+		t.Fatalf("skipTripleQuote=(%d,%v)，应为 (5,true)", end, ok)
+	}
+	rs := `let s = r##"a "# b"##; rest`
+	h, body, ok := rustRawStrAt(rs, 8)
+	if !ok || h != 2 {
+		t.Fatalf("rustRawStrAt=(%d,%d,%v)，应为 hashes=2 ok=true", h, body, ok)
+	}
+	if next, closed := skipRustRawStr(rs, body, h); !closed || rs[next:] != "; rest" {
+		t.Fatalf("skipRustRawStr=(%d,%v) tail=%q", next, closed, rs[next:])
+	}
+	bal := "(a, (b, \")\" /* ) */ # )\n), `)`) tail"
+	if next, ok := skipBalanced(bal, 0, '(', ')'); !ok || bal[next:] != " tail" {
+		t.Fatalf("skipBalanced=(%d,%v) tail=%q", next, ok, bal[next:])
+	}
+	if n := testing.AllocsPerRun(50, func() {
+		_, _ = skipBalanced(bal, 0, '(', ')')
+		h, b, _ := rustRawStrAt(rs, 8)
+		_, _ = skipRustRawStr(rs, b, h)
+	}); n != 0 {
+		t.Errorf("lexscan 跳过器分配了 %v 次，应为 0", n)
+	}
+}

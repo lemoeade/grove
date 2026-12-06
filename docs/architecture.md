@@ -37,7 +37,6 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
   - UI interaction state machines that need no widgets live in `internal/uikit`, owned by `ui` (the state sits in `ui`'s
     per-window view state, `wsOf(win, wsp)` in `ui/winstate.go`, reset when the window switches workspace) and tested headless by
     feeding them events:
-    - the custom-drawn context menus (`uikit/popmenu.go`: items, position, hit testing, submenu timing);
     - the feel of sidebar scroll-wheel scrolling (`uikit/sidescroll.go`);
     - the delay and warm start of file tree hover tips (`uikit/treetip.go`).
   - Shortcut labels (`⇧⌘P`, `Cmd+Shift+P`) come from the leaf package `internal/keys`, shared by `app`'s command registry and

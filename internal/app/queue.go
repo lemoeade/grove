@@ -222,11 +222,12 @@ func (om OpsMod) WritesRunning() []string {
 	return ops
 }
 
-// close 取消仓库所有在跑的 git 命令（读的和写的）、清空队列、关掉它的终端和监听。
+// close 取消仓库所有在跑的 git 命令（读的和写的）、清空队列、关掉它的终端和监听，并回收常驻 cat-file 进程池。
 func closeRepo(r *Repo, proc *Process) {
 	queued := r.Ops.Queue
 	r.Ops.Queue = nil
 	r.Cancel()
+	git.ClosePool(r.Root)
 	for _, o := range queued {
 		if o.Done != nil { // 全部抓取里排着的：算没跑，接着排下一个（下一个多半也关了，跳过）
 			o.Done("", git.ErrCanceled)

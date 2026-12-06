@@ -357,6 +357,7 @@ type agentJob struct {
 	job   string
 	run   bool
 	local bool
+	dead  bool // 认领到的进程已经没了、终端还开着：认错了（见 reclaimDead）
 }
 
 // syncAgents 把开着的终端交给后台轮询（主线程：格认领到进程号、接上 termd、关了、shell 退了、前台换了之后）；有格没起就起。
@@ -404,10 +405,16 @@ func (tm TermMod) stopAgents() {
 }
 
 type agentSeen struct {
-	job string
-	run bool
-	sig uint64
+	job  string
+	run  bool
+	sig  uint64
+	dead bool
 }
+
+// reclaimDead：认领到的进程没了而本地终端还开着时重新认领。Windows 上没有 tty 可看，ttyChildren 只按程序名挑，
+// 同一时刻起的同名短命 shell（格式化、任务经 cmd / pwsh 跑的）可能被认成某格的终端，它一退就该换回真的那个。
+// Unix 上按 tty 认，不会认错；shell 退出时进程先没、终端的 Done 后到，不在那几毫秒里白起一轮 ps -A。
+const reclaimDead = runtime.GOOS == "windows"
 
 // pollAgents 隔 agentPoll 看一次：各格前台的命令（一次 ps）、本地终端的屏幕指纹（变了算有输出；termd 的格跟着帧记），
 // 前台换了、运行中 / 空闲翻了才回主线程（note）。没有开着的终端就停，syncAgents 再起。
@@ -434,7 +441,7 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 		seen := make(map[*TermPane]agentSeen, len(jobs))
 		for _, j := range jobs {
 			old := last[j.p]
-			s := agentSeen{job: fg[j.pid]}
+			s := agentSeen{job: fg[j.pid], dead: reclaimDead && j.local && !pidAlive(j.pid)}
 			agent := matchAgent(names, s.job)
 			if agent && j.term != nil {
 				s.sig = fnv64aString(j.term.Text())
@@ -445,8 +452,8 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 			if out := j.p.lastOutput(); agent && !out.IsZero() && now.Sub(out) < agentQuiet {
 				s.run = true
 			}
-			if _, ok := last[j.p]; !ok || s.job != old.job || s.run != old.run {
-				j.job, j.run = s.job, s.run
+			if _, ok := last[j.p]; !ok || s.job != old.job || s.run != old.run || s.dead != old.dead {
+				j.job, j.run, j.dead = s.job, s.run, s.dead
 				changed = append(changed, j)
 			}
 			seen[j.p] = s
@@ -463,6 +470,10 @@ func (tm TermMod) noteAgents(jobs []agentJob) {
 	for _, j := range jobs {
 		p := j.p
 		if p.pid != j.pid {
+			continue
+		}
+		if j.dead && p.Term != nil && !p.Exited && p.conn == nil {
+			tm.reclaimPane(p)
 			continue
 		}
 		p.job = j.job

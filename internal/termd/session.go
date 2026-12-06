@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // session 是 termd 里的一个 shell：伪终端加一个没有界面的 terminal.Terminal，shell 的输出喂给它，
@@ -155,17 +157,26 @@ func newSession(srv *Server, sid string, req NewReq) (*session, error) {
 	return s, nil
 }
 
-// shellCommand 和终端插件一样：设置里的 shell 带 -l（终端配置有参数时是那些参数）；没设是 $SHELL（没有则依次回退），
-// argv[0] 前面加 - 当登录 shell。不带 / 的 shell（配置里写 fish）按 env 里的 PATH 找。
+// shellCommand 和终端插件一样：设置里的 shell 带 -l（终端配置有参数时是那些参数；Windows 上 cmd / PowerShell / wsl 不带 -l，见 shellrun.NoLoginFlag）；
+// 没设是 $SHELL（没有则依次回退），Windows 下优先 pwsh.exe / powershell.exe，其次 %COMSPEC% / cmd.exe；
+// argv[0] 前面加 - 当登录 shell。不带路径分隔符的 shell（配置里写 fish）按 env 里的 PATH 找。
 func shellCommand(shell string, args, env []string) (string, []string) {
 	if shell != "" {
 		path := lookPath(shell, env)
 		if len(args) > 0 {
 			return path, append([]string{shell}, args...)
 		}
+		if runtime.GOOS == "windows" && shellrun.NoLoginFlag(shell) {
+			return path, []string{shell}
+		}
 		return path, []string{shell, "-l"}
 	}
 	if runtime.GOOS == "windows" {
+		for _, cand := range []string{"pwsh.exe", "powershell.exe"} {
+			if p := lookPath(cand, env); p != cand {
+				return p, []string{p}
+			}
+		}
 		for _, kv := range env {
 			if k, v, ok := strings.Cut(kv, "="); ok && strings.EqualFold(k, "COMSPEC") && v != "" {
 				shell = v
@@ -200,24 +211,32 @@ func defaultUnixShell() string {
 	return "/bin/sh"
 }
 
-// lookPath 是 name 在 env 的 PATH 里找到的可执行文件；带 / 的、找不到的原样。跳过空项和相对路径。
+// lookPath 是 name 在 env 的 PATH 里找到的可执行文件；带路径分隔符的、找不到的原样。跳过空项和相对路径。
 func lookPath(name string, env []string) string {
-	if strings.Contains(name, "/") {
+	if strings.Contains(name, "/") || (runtime.GOOS == "windows" && strings.Contains(name, `\`)) {
 		return name
 	}
 	for _, kv := range slices.Backward(env) {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-			for _, d := range filepath.SplitList(v) {
-				if d == "" || !filepath.IsAbs(d) {
-					continue
-				}
-				p := filepath.Join(d, name)
-				if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
-					return p
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || (k != "PATH" && !(runtime.GOOS == "windows" && strings.EqualFold(k, "PATH"))) {
+			continue
+		}
+		for _, d := range filepath.SplitList(v) {
+			if d == "" || !filepath.IsAbs(d) {
+				continue
+			}
+			p := filepath.Join(d, name)
+			if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && (runtime.GOOS == "windows" || fi.Mode()&0o111 != 0) {
+				return p
+			}
+			if runtime.GOOS == "windows" && filepath.Ext(name) == "" {
+				pe := p + ".exe"
+				if fi, err := os.Stat(pe); err == nil && fi.Mode().IsRegular() {
+					return pe
 				}
 			}
-			break
 		}
+		break
 	}
 	return name
 }

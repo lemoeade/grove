@@ -4,6 +4,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -142,8 +143,20 @@ func (b *capBuffer) Write(p []byte) (int, error) {
 }
 
 // readBlob 读 spec（"rev:path"、":path"、":2:path"）这个 blob，最多 limit 字节；更大就停下返回 errTooLarge，
-// 不先把几百 MB 的 blob 整个读进内存再嫌它大。
+// 不先把几百 MB 的 blob 整个读进内存再嫌它大。默认走常驻 cat-file --batch 进程池。
 func readBlob(ctx context.Context, root, spec string, limit int) ([]byte, error) {
+	return readBlobBatch(ctx, root, spec, limit)
+}
+
+// readBlobOneShot 用单次 `git cat-file blob` 读 spec（用于含控制字符或回退路径）。
+func readBlobOneShot(ctx context.Context, root, spec string, limit int) ([]byte, error) {
+	if limit <= 0 {
+		out, err := RunCtx(ctx, root, "cat-file", "--end-of-options", "blob", spec)
+		if err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
 	subctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	b := &capBuffer{max: limit, cancel: cancel}
@@ -168,6 +181,288 @@ func ReadStatus(ctx context.Context, root string) (Status, error) {
 		return Status{}, err
 	}
 	return parseStatus(out), nil
+}
+
+// maxScopedStatusPaths 是增量 ReadStatusPaths 允许携带的最大路径数；超过则直接回退全量 ReadStatus。
+const maxScopedStatusPaths = 8
+
+// ReadStatusPaths 在工作区局部变更（保存、局部文件监听）时按给定路径跑限定范围的 `git status`，
+// 再把结果拼接回上一次状态 prev；凡遇到不满足前提、头部元数据变化、冲突、重命名或未跟踪目录折叠歧义，
+// 一律无缝回退到全量 ReadStatus，保证输出与全量读逐字段等价。
+func ReadStatusPaths(ctx context.Context, root string, prev Status, paths []string) (Status, error) {
+	if prev.Branch == "" || prev.Conflicts != 0 || prev.hasRenames() {
+		return ReadStatus(ctx, root)
+	}
+	cleanPaths, ok := cleanStatusPaths(paths)
+	if !ok || pathsInNestedRepo(root, cleanPaths) {
+		return ReadStatus(ctx, root)
+	}
+	// 若已有折叠的未跟踪目录且任一路径落在其中，局部 status 会展开子文件而与全量折叠结果不一致，直接回退全量。
+	if prev.HasDirs() {
+		for _, ch := range prev.Changes {
+			if !ch.Dir {
+				continue
+			}
+			dir := strings.TrimSuffix(ch.Path, "/")
+			for _, p := range cleanPaths {
+				if pathUnder(p, dir) {
+					return ReadStatus(ctx, root)
+				}
+			}
+		}
+	}
+
+	args := make([]string, 0, 6+len(cleanPaths))
+	args = append(args, "--literal-pathspecs", "status", "--porcelain=v2", "--branch", "-z", "--")
+	args = append(args, cleanPaths...)
+	out, err := RunCtx(ctx, root, args...)
+	if err != nil {
+		return Status{}, err
+	}
+	scoped := parseStatus(out)
+
+	if scoped.HeadOID != prev.HeadOID || scoped.Branch != prev.Branch ||
+		scoped.HasAB != prev.HasAB || scoped.Ahead != prev.Ahead || scoped.Behind != prev.Behind ||
+		scoped.Conflicts > 0 || scoped.hasRenames() {
+		return ReadStatus(ctx, root)
+	}
+	// 子目录内新增的未跟踪文件/目录在全量读下可能折叠到上层未跟踪目录，局部读无法得知父目录是否含已跟踪文件，回退全量。
+	if scoped.Untracked > 0 {
+		for _, ch := range scoped.Changes {
+			if ch.Kind != Untracked {
+				continue
+			}
+			if ch.Dir {
+				if strings.Contains(strings.TrimSuffix(ch.Path, "/"), "/") {
+					return ReadStatus(ctx, root)
+				}
+				continue
+			}
+			if strings.Contains(ch.Path, "/") {
+				prevCh, exists := prev.ChangeAt(ch.Path)
+				if !exists || prevCh.Kind != Untracked || prevCh.Dir {
+					return ReadStatus(ctx, root)
+				}
+			}
+		}
+	}
+	// 若局部结果在含未跟踪项的仓库里对子目录文件做了暂存增删，可能改变该目录的折叠形态，回退全量。
+	if scoped.Staged > 0 && prev.Untracked > 0 {
+		for _, ch := range scoped.Changes {
+			if ch.Kind == Staged && (ch.Code == 'A' || ch.Code == 'D') && strings.Contains(ch.Path, "/") {
+				return ReadStatus(ctx, root)
+			}
+		}
+	}
+
+	merged := Status{
+		Branch:  scoped.Branch,
+		HeadOID: scoped.HeadOID,
+		Ahead:   scoped.Ahead,
+		Behind:  scoped.Behind,
+		HasAB:   scoped.HasAB,
+	}
+	merged.Changes = make([]Change, 0, len(prev.Changes)+len(scoped.Changes))
+	for _, ch := range prev.Changes {
+		if !statusPathCovered(ch.Path, cleanPaths) {
+			merged.Changes = append(merged.Changes, ch)
+		}
+	}
+	merged.Changes = append(merged.Changes, scoped.Changes...)
+	finishStatus(&merged)
+	return merged, nil
+}
+
+// pathsInNestedRepo 是有路径落在子模块（.gitmodules 里记的 path，含 deinit 了的）或别的嵌套仓库（带 .git 的目录）
+// 本身或里面：限定到子模块里面的 pathspec 匹配不到 gitlink 那一项，局部 status 看不到子模块变脏 / 变干净，只能全量读。
+func pathsInNestedRepo(root string, paths []string) bool {
+	var mods []string
+	modsRead := false
+	for _, p := range paths {
+		for end := 0; end < len(p); {
+			next := strings.IndexByte(p[end+1:], '/')
+			if next < 0 {
+				end = len(p)
+			} else {
+				end += 1 + next
+			}
+			dir := p[:end]
+			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(dir), ".git")); err == nil {
+				return true
+			}
+			if !modsRead {
+				mods, modsRead = submodulePaths(root), true
+			}
+			if slices.Contains(mods, dir) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// submodulePaths 读根目录 .gitmodules 里各子模块的 path（只认 "path = x" 行，读不了为 nil）。
+func submodulePaths(root string) []string {
+	data, err := os.ReadFile(filepath.Join(root, ".gitmodules"))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for line := range strings.SplitSeq(string(data), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if ok && strings.TrimSpace(k) == "path" {
+			if v = strings.Trim(strings.TrimSpace(v), `"`); v != "" {
+				out = append(out, strings.TrimSuffix(v, "/"))
+			}
+		}
+	}
+	return out
+}
+
+func (s Status) hasRenames() bool {
+	for _, ch := range s.Changes {
+		if ch.Orig != "" || ch.Code == 'R' || ch.Code == 'C' {
+			return true
+		}
+	}
+	return false
+}
+
+// cleanStatusPaths 校验并去重增量 status 的路径列表：必须是 1..maxScopedStatusPaths 个干净的仓库内斜杠相对路径，
+// 拒绝空串、'-' 开头、绝对路径、'.'/'..'、反斜杠、控制字符、'.git' 段及影响忽略/属性/子模块的元文件。
+func cleanStatusPaths(paths []string) ([]string, bool) {
+	if len(paths) == 0 || len(paths) > maxScopedStatusPaths {
+		return nil, false
+	}
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if !validScopedStatusPath(p) {
+			return nil, false
+		}
+		covered := false
+		for _, existing := range out {
+			if pathUnder(p, existing) {
+				covered = true
+				break
+			}
+		}
+		if covered {
+			continue
+		}
+		dst := out[:0]
+		for _, existing := range out {
+			if !pathUnder(existing, p) {
+				dst = append(dst, existing)
+			}
+		}
+		out = append(dst, p)
+	}
+	if len(out) == 0 || len(out) > maxScopedStatusPaths {
+		return nil, false
+	}
+	return out, true
+}
+
+func validScopedStatusPath(p string) bool {
+	if p == "" || p[0] == '-' || p[0] == '/' || p[0] == '\\' || filepath.IsAbs(p) {
+		return false
+	}
+	if len(p) >= 2 && p[1] == ':' && ((p[0] >= 'a' && p[0] <= 'z') || (p[0] >= 'A' && p[0] <= 'Z')) {
+		return false
+	}
+	for i := 0; i < len(p); i++ {
+		if c := p[i]; c == 0 || c == '\r' || c == '\n' || c == '\\' {
+			return false
+		}
+	}
+	var lastSeg string
+	rem := p
+	for {
+		seg, rest, has := strings.Cut(rem, "/")
+		if seg == "" || seg == "." || seg == ".." || strings.EqualFold(seg, ".git") {
+			return false
+		}
+		lastSeg = seg
+		if !has {
+			break
+		}
+		rem = rest
+	}
+	switch lastSeg {
+	case ".gitignore", ".gitmodules", ".gitattributes":
+		return false
+	}
+	return true
+}
+
+// pathUnder 是仓库内斜杠路径 p 为 dir 本身或在它下面（同 files.Under，避免引入 internal/files 循环依赖）。
+func pathUnder(p, dir string) bool {
+	return p == dir || len(p) > len(dir) && p[len(dir)] == '/' && strings.HasPrefix(p, dir)
+}
+
+func statusPathCovered(chPath string, cleanPaths []string) bool {
+	trimmed := strings.TrimSuffix(chPath, "/")
+	for _, p := range cleanPaths {
+		if pathUnder(trimmed, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// statusKindOrder 是 Status.Changes 里的分组先后（与 parseStatus 一致：冲突、已暂存、未暂存、未跟踪）。
+func statusKindOrder(k Kind) int {
+	switch k {
+	case Conflict:
+		return 0
+	case Staged:
+		return 1
+	case Unstaged:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// finishStatus 按 parseStatus 一致的分组与路径序整理 Changes，并重算计数、hasDir 与 byPath 索引。
+func finishStatus(st *Status) {
+	st.Count, st.Conflicts, st.Staged, st.Unstaged, st.Untracked = 0, 0, 0, 0, 0
+	st.hasDir = false
+	st.byPath = nil
+	if len(st.Changes) == 0 {
+		st.Changes = nil
+		return
+	}
+	slices.SortFunc(st.Changes, func(a, b Change) int {
+		if c := cmp.Compare(statusKindOrder(a.Kind), statusKindOrder(b.Kind)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Path, b.Path)
+	})
+	byPath := make(map[string]int, len(st.Changes))
+	for i := range st.Changes {
+		ch := &st.Changes[i]
+		switch ch.Kind {
+		case Conflict:
+			st.Conflicts++
+		case Staged:
+			st.Staged++
+		case Unstaged:
+			st.Unstaged++
+		default:
+			st.Untracked++
+			if ch.Dir {
+				st.hasDir = true
+			}
+		}
+		if ch.Kind == Unstaged {
+			byPath[ch.Path] = i
+		} else if _, exists := byPath[ch.Path]; !exists {
+			byPath[ch.Path] = i
+		}
+	}
+	st.Count = len(byPath)
+	st.byPath = byPath
 }
 
 var (

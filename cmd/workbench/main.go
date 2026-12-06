@@ -17,7 +17,8 @@
 // 应用带这个参数再起一个自己，main 第一行就分出去，不开窗口、不抢单实例锁。
 //
 // `Grove askpass <提示>` 是 git / ssh 要凭据时调的 helper（internal/askpass）：同样第一行就分出去，
-// 把提示经 unix 套接字交给开着的应用弹框，回答写到 stdout。
+// 把提示经 unix 套接字交给开着的应用弹框，回答写到 stdout。Windows 上 git / ssh 直接调 `Grove.exe <提示>`，
+// 靠环境里的 WORKBENCH_ASKPASS_SOCK 认出来（askpass.HelperArgs）。
 package main
 
 import (
@@ -48,8 +49,8 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "termd" {
 		os.Exit(termd.Main(os.Args[2:]))
 	}
-	if len(os.Args) > 1 && os.Args[1] == "askpass" {
-		os.Exit(askpass.Main(os.Args[2:]))
+	if args, ok := askpass.HelperArgs(os.Args[1:]); ok {
+		os.Exit(askpass.Main(args))
 	}
 	log.SetFlags(log.Ldate | log.Ltime)
 	if v := mygo.App.Version(); v != "" { // mygo build 从 mygo.json 链接进来的；go run 时没有，是 "dev"

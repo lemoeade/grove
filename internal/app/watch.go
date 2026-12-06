@@ -9,8 +9,10 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/tasks"
 	"github.com/lemoeade/grove/internal/watch"
 )
@@ -32,6 +34,43 @@ const (
 
 // filesOnly 是只有工作区文件变了的原因：不用重读历史。
 func filesOnly(why string) bool { return why == WhyWatchFiles || why == WhySave || why == WhyFileOp }
+
+// hintStatusPaths 把增量提示里的目录与保存文件去重合并成路径列表（最多 8 个），供 ReadStatusPaths 走局部 status。
+func hintStatusPaths(h repo.FileHints) []string {
+	if h.Full || len(h.Dirs)+len(h.Files) == 0 {
+		return nil
+	}
+	out := make([]string, 0, min(len(h.Dirs)+len(h.Files), 8))
+	add := func(p string) bool {
+		if p == "" {
+			return false
+		}
+		for _, q := range out {
+			if files.Under(p, q) {
+				return true
+			}
+		}
+		dst := out[:0]
+		for _, q := range out {
+			if !files.Under(q, p) {
+				dst = append(dst, q)
+			}
+		}
+		out = append(dst, p)
+		return len(out) <= 8
+	}
+	for _, d := range h.Dirs {
+		if !add(d) {
+			return nil
+		}
+	}
+	for _, f := range h.Files {
+		if !add(f) {
+			return nil
+		}
+	}
+	return out
+}
 
 // RefreshAll 在后台重新读所有仓库的状态（⌘R、启动）。
 func (rm ReposMod) RefreshAll(why string) {
@@ -93,6 +132,16 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 	if FilesOf(r).Loaded || FilesOf(r).Loading {
 		inc = rm.treeFiles().startTreeDiff(r, hints)
 	}
+	var (
+		prevStatus  git.Status
+		statusPaths []string
+	)
+	if !extra && !hints.Full && r.Loaded && r.Err == nil {
+		if ps := hintStatusPaths(hints); len(ps) >= 1 && len(ps) <= 8 {
+			prevStatus = r.Status
+			statusPaths = ps
+		}
+	}
 	tf := rm.treeFiles()
 	oldStamp := r.TaskStamp()
 	t0 := time.Now()
@@ -120,18 +169,33 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		)
 		if !plain {
 			var rr git.RefreshResult
-			rr, err = git.ReadRefresh(ctx, r.Root, extra, func(got git.Status) {
-				if !got.HasDirs() {
-					return
+			if len(statusPaths) > 0 {
+				var st0 git.Status
+				st0, err = git.ReadStatusPaths(ctx, r.Root, prevStatus, statusPaths)
+				if err == nil && st0.HasDirs() {
+					ch := make(chan dirLists, 1)
+					dirs = ch
+					core.Spawn(func() {
+						dctx, dcancel := context.WithTimeout(r.Ctx(), limit)
+						defer dcancel()
+						ch <- listDirs(dctx, r, st0)
+					})
 				}
-				ch := make(chan dirLists, 1)
-				dirs = ch
-				core.Spawn(func() {
-					dctx, dcancel := context.WithTimeout(r.Ctx(), limit)
-					defer dcancel()
-					ch <- listDirs(dctx, r, got)
-				}) // 结果从 dirs 交回来（waitDirs / lateDirs）
-			})
+				rr = git.RefreshResult{Status: st0}
+			} else {
+				rr, err = git.ReadRefresh(ctx, r.Root, extra, func(got git.Status) {
+					if !got.HasDirs() {
+						return
+					}
+					ch := make(chan dirLists, 1)
+					dirs = ch
+					core.Spawn(func() {
+						dctx, dcancel := context.WithTimeout(r.Ctx(), limit)
+						defer dcancel()
+						ch <- listDirs(dctx, r, got)
+					}) // 结果从 dirs 交回来（waitDirs / lateDirs）
+				})
+			}
 			st = rr.Status
 			switch {
 			case err != nil && r.Ctx().Err() == nil && ctx.Err() != nil:

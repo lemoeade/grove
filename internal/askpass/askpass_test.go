@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -209,5 +210,21 @@ func TestAskpassClassify(t *testing.T) {
 	}
 	if p := Classify("git@example.com's password: "); p.Title() != "git@example.com's password" {
 		t.Errorf("标题 %q", p.Title())
+	}
+}
+
+// TestHelperArgs：`Grove askpass <提示>` 总是 helper；没有 askpass 子命令时只有 Windows 上带着 EnvSock 才算
+// （那边 GIT_ASKPASS 直接是 Grove.exe），别的平台照常当普通启动。
+func TestHelperArgs(t *testing.T) {
+	if a, ok := HelperArgs([]string{"askpass", "Password for 'https://x': "}); !ok || len(a) != 1 || a[0] != "Password for 'https://x': " {
+		t.Errorf("askpass 子命令：%q %v", a, ok)
+	}
+	t.Setenv(EnvSock, "/tmp/s")
+	_, ok := HelperArgs([]string{"Password for 'https://x\" & calc': "})
+	if want := runtime.GOOS == "windows"; ok != want {
+		t.Errorf("带 EnvSock 的裸提示：ok=%v，要 %v", ok, want)
+	}
+	if _, ok := HelperArgs([]string{"termd", "sock"}); ok {
+		t.Error("termd 子命令不该当成 helper")
 	}
 }

@@ -110,6 +110,7 @@ func (b *streamCapBuf) Write(p []byte) (int, error) {
 // 返回"2 分钟没有进展，已停止"。取消同 RunOp（ErrCanceled）。返回的输出是 stdout 加上 stderr 的最后 200 行，
 // 用 \r 刷新的进度只留最后一次。
 func RunStream(ctx context.Context, dir string, env []string, keep *Keep, onChunk func(string), args ...string) (string, error) {
+	defer BeginBlobWrite(dir)() // 同 RunOpKeep
 	tctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var stalled atomic.Bool

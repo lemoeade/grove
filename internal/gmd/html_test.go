@@ -446,6 +446,15 @@ func TestHTMLStyleCommentsUnescapeAndTableOverlap(t *testing.T) {
 		t.Errorf("D 应避开第 1 列排到 (row=1, col=2, cols=2)，实际 %+v", d)
 	}
 
+	// rowspan="-1" 和浏览器一样按 1 算（解析非负整数失败取默认），不是夹成 0 跨到最后一行：下一行的 Y 留在第 1 列
+	_, _, p = planOf(t, `<table><tr><td rowspan="-1">X</td><td>A</td></tr><tr><td>Y</td><td>B</td></tr><tr><td>Z</td></tr></table>`)
+	if x := p.cells[0]; x.span != 1 {
+		t.Errorf("rowspan=-1 应按 1 行算，实际 span=%d", x.span)
+	}
+	if y := p.cells[2]; y.row != 1 || y.col != 0 {
+		t.Errorf("Y 应排在 (row=1, col=0)，实际 %+v", y)
+	}
+
 	// parseSheetCached 复用同一份解析结果
 	s1 := parseSheetCached(`.cache-test { color: red }`)
 	s2 := parseSheetCached(`.cache-test { color: red }`)

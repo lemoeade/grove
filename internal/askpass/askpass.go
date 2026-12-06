@@ -8,6 +8,8 @@
 // 应用这边是 Server：监听、每个连接读一个 Request 交给 handle（它按 id 找是哪个窗口的哪条命令、弹框），handle 答了把 Reply 写回去、
 // 关连接。套接字和脚本放在 os.TempDir()（每个用户私有、没空格、够短）：git 用 sh -c 起 askpass，路径带空格就断，
 // macOS 的 unix 套接字路径又不能超过 104 字节，所以不放状态目录（~/Library/Application Support 带空格）。
+// Windows 上没有脚本：GIT_ASKPASS / SSH_ASKPASS 就是 Grove.exe 本身（.bat 经 cmd 转发提示会被当命令解析，见 Listen），
+// helper 模式靠 EnvSock 认（HelperArgs）。
 // Classify 把提示分成四种框（HTTPS 用户名 / 密码、SSH 密钥口令、主机指纹、别的）。
 package askpass
 
@@ -20,6 +22,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,6 +58,19 @@ const (
 // Main 是 helper 模式（Grove askpass <提示…>）：git / ssh 把提示当一个参数传进来。返回退出码。
 func Main(args []string) int {
 	return Run(strings.Join(args, " "), os.Getenv(EnvSock), os.Getenv(EnvID), os.Stdout)
+}
+
+// HelperArgs 认出 helper 模式并给出提示参数：`Grove askpass <提示>`（Unix 上 Server.Script 调的）；Windows 上
+// GIT_ASKPASS 直接是 Grove.exe，调法是 `Grove.exe <提示>`，靠环境里的 EnvSock 认（只有带凭据提示的 git 命令的环境里有）。
+// args 不含 argv[0]。
+func HelperArgs(args []string) ([]string, bool) {
+	if len(args) > 0 && args[0] == "askpass" {
+		return args[1:], true
+	}
+	if runtime.GOOS == "windows" && os.Getenv(EnvSock) != "" && (len(args) == 0 || args[0] != "termd") {
+		return args, true
+	}
+	return nil, false
 }
 
 // Run 把提示发到套接字 sock，答了就把回答加换行写到 out、返回 0；取消、连不上、读断了返回 1，out 里什么都不写。
@@ -127,6 +143,15 @@ func Listen(dir, exe string, handle func(req Request, reply func(Reply))) (*Serv
 		ln.Close()
 		os.RemoveAll(tmpDir)
 		return nil, err
+	}
+	if runtime.GOOS == "windows" {
+		// 不写 .bat：cmd 转发 %* 时按自己的规则重新解析提示（git 用 \" 转义引号，cmd 不认），远程 URL 里的 " 和 &
+		// 就成了命令分隔。GIT_ASKPASS / SSH_ASKPASS 直接指 Grove.exe，参数照 CreateProcess 的规则原样到 os.Args，
+		// 由 HelperArgs 靠 EnvSock 认出 helper 模式。
+		s.Script = exe
+		s.ln = ln
+		go s.serve()
+		return s, nil
 	}
 	script := "#!/bin/sh\nexec " + shellQuote(exe) + " askpass \"$@\"\n"
 	if err := os.WriteFile(s.Script, []byte(script), 0o700); err != nil {

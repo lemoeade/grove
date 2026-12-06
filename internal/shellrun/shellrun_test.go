@@ -108,3 +108,19 @@ func TestRunGracefulTermThenKill(t *testing.T) {
 		t.Errorf("忽略 SIGTERM 的命令花了 %v 才结束", d)
 	}
 }
+
+// TestNoLoginFlag：cmd / PowerShell / wsl 不加 -l（wsl -l 是列发行版就退出），带路径、带 .exe、大小写都认；
+// bash、zsh、fish 这些照样加。
+func TestNoLoginFlag(t *testing.T) {
+	for _, s := range []string{"cmd", "CMD.EXE", `C:\Windows\System32\cmd.exe`, "pwsh", "powershell.exe",
+		`C:\Program Files\PowerShell\7\pwsh.exe`, "wsl", "wsl.exe", `C:\Windows\System32\wsl.exe`} {
+		if !NoLoginFlag(s) {
+			t.Errorf("NoLoginFlag(%q) = false，要 true", s)
+		}
+	}
+	for _, s := range []string{"bash", "/bin/zsh", `C:\Program Files\Git\bin\bash.exe`, "fish", "nu.exe", ""} {
+		if NoLoginFlag(s) {
+			t.Errorf("NoLoginFlag(%q) = true，要 false", s)
+		}
+	}
+}

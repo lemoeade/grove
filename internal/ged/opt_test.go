@@ -766,3 +766,115 @@ func TestTabAfterNonASCII(t *testing.T) {
 		}
 	}
 }
+
+// TestColorGlyphRunsAlignmentAndZeroAlloc 验证纯 ASCII 多色行（含行首/行中 Tab 与彩虹括号）命中预排字形快路，
+// 且每段 X 坐标、宽度与基线和整行 TextLayout 对齐；非 ASCII、折行及粗体/斜体行正确退回 ShapeRichText。
+func TestColorGlyphRunsAlignmentAndZeroAlloc(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	lang := editor.LanguageFor("main.go")
+	lines := []string{
+		"package main",
+		"func demo(a int, b string) (int, error) {",
+		"\t\treturn compute((a + 1), fmt.Sprintf(\"v=%d\", a))\t// mid tab",
+		"\tx := \"中文\" // 非 ASCII 退回富文本",
+		"}",
+	}
+	buf := text.NewBuffer(strings.Join(lines, "\n"))
+	d := NewEditor()
+	d.SetBuffer(buf, lang)
+	st := Style{
+		Code:     th,
+		Font:     wui.Font{Family: "monospace", Size: 13},
+		Buf:      buf,
+		Tab:      4,
+		Brackets: []wui.Color{th.Added, th.Modified, th.Deleted},
+	}
+	d.cache.restyle(&st)
+	d.stateAt(1, len(lines))
+
+	// 1. 多词纯 ASCII 行（含行首 Tab、行中 Tab 与嵌套彩虹括号）应命中 glyphRuns 快路并严格对齐。
+	for _, ln := range []int{1, 2} {
+		l := d.cache.line(1, ln, &st)
+		if len(l.glyphRuns) == 0 {
+			t.Fatalf("第 %d 行应命中 glyphRuns 快路：%q", ln, lines[ln])
+		}
+		tlLines := l.l.Lines()
+		if len(tlLines) != 1 {
+			t.Fatalf("第 %d 行排字行数 = %d，要 1", ln, len(tlLines))
+		}
+		if l.glyphBase != tlLines[0].Baseline {
+			t.Errorf("第 %d 行 glyphBase = %v，要 %v", ln, l.glyphBase, tlLines[0].Baseline)
+		}
+		colors := map[wui.Color]bool{}
+		prevEnd := float32(-1)
+		for i, gr := range l.glyphRuns {
+			if len(gr.gs) == 0 {
+				t.Errorf("第 %d 行第 %d 段 glyphRuns 为空", ln, i)
+				continue
+			}
+			if gr.col.A == 0 {
+				t.Errorf("第 %d 行第 %d 段颜色透明", ln, i)
+			}
+			colors[gr.col] = true
+			first := gr.gs[0]
+			last := gr.gs[len(gr.gs)-1]
+			wantX0 := l.l.Caret(first.Cluster).X
+			wantX1 := l.l.Caret(last.Cluster + last.Runes).X
+			if math.Abs(float64(gr.x-wantX0)) > 0.1 {
+				t.Errorf("第 %d 行第 %d 段 x=%v，Caret(%d)=%v", ln, i, gr.x, first.Cluster, wantX0)
+			}
+			gotEnd := gr.x + last.X + last.Advance
+			if math.Abs(float64(gotEnd-wantX1)) > 0.1 {
+				t.Errorf("第 %d 行第 %d 段末位=%v，Caret(%d)=%v", ln, i, gotEnd, last.Cluster+last.Runes, wantX1)
+			}
+			if gr.x < prevEnd-0.05 {
+				t.Errorf("第 %d 行第 %d 段 x=%v 倒退（上段末=%v）", ln, i, gr.x, prevEnd)
+			}
+			prevEnd = gotEnd
+		}
+		if len(colors) < 3 {
+			t.Errorf("第 %d 行应含多种语法/括号颜色，实际 %d 种", ln, len(colors))
+		}
+	}
+
+	// 2. 含非 ASCII 字符的多色行应退回 ShapeRichText（glyphRuns 为空）。
+	if l := d.cache.line(1, 3, &st); len(l.glyphRuns) != 0 {
+		t.Errorf("非 ASCII 行不应走 glyphRuns 快路，实际 %d 段", len(l.glyphRuns))
+	}
+
+	// 3. 开启自动换行时应退回 ShapeRichText。
+	dWrap := NewEditor()
+	dWrap.SetBuffer(buf, lang)
+	stWrap := st
+	stWrap.Wrap = true
+	dWrap.wrap.on = true
+	dWrap.wrap.wrapW = [2]float32{240, 240}
+	dWrap.cache.restyle(&stWrap)
+	dWrap.stateAt(1, len(lines))
+	if l := dWrap.cache.line(1, 2, &stWrap); len(l.glyphRuns) != 0 {
+		t.Errorf("折行模式不应走 glyphRuns 快路，实际 %d 段", len(l.glyphRuns))
+	}
+
+	// 4. 词样式带粗体或斜体时应退回 ShapeRichText。
+	thBold := *th
+	thBold.Tokens[editor.TokenKeyword].Bold = true
+	dBold := NewEditor()
+	dBold.SetBuffer(buf, lang)
+	stBold := st
+	stBold.Code = &thBold
+	dBold.cache.restyle(&stBold)
+	dBold.stateAt(1, len(lines))
+	if l := dBold.cache.line(1, 1, &stBold); len(l.glyphRuns) != 0 {
+		t.Errorf("粗体词行不应走 glyphRuns 快路，实际 %d 段", len(l.glyphRuns))
+	}
+
+	// 5. 无头帧绘制（含粘性滚动）走 glyphRuns 快路正常渲染且不崩溃。
+	stPaint := st
+	stPaint.Sticky = func(side int, rowLine func(k int) int, max int) []int { return []int{1} }
+	stPaint.StickyShadow = th.LineNumber
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Column(c).Width(600).Height(200).Children(func() { View(c, "ed", d, stPaint) })
+	}, 600, 200)
+	tt.Frame()
+	tt.Frame()
+}

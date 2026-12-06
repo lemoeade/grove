@@ -664,11 +664,7 @@ func SaveState(dir string, st State) error {
 // encode 是 st 存盘的样子；编码出错时绝不忽略错误返回空内容。
 func encode(st State) ([]byte, error) {
 	st.Version = Version
-	data, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(data, '\n'), nil
+	return encodeState(st)
 }
 
 // setAside 把读不懂的 state.json 改名留着（state.json.broken-时间），不让下次存盘拿默认值盖掉：

@@ -3,9 +3,9 @@
 // 并检查 en.json 每条都有、占位符对得上）；en.json 先是机翻。
 package i18n
 
+//go:generate go run gen.go
+
 import (
-	_ "embed"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -14,9 +14,6 @@ import (
 
 // Langs 是设置里能选的界面语言："en" 英文、"zh" 中文。设置里存 "" 是没选过，按 Default 定的语言。
 var Langs = []string{"en", "zh"}
-
-//go:embed en.json
-var enJSON []byte
 
 var (
 	lang   atomic.Value // string："" 中文、"en" 英文
@@ -62,7 +59,7 @@ func T(s string) string {
 	if Lang() != "en" {
 		return s
 	}
-	if t, ok := English()[s]; ok && t != "" {
+	if t, ok := lookupEn(s); ok && t != "" {
 		return t
 	}
 	return s
@@ -132,7 +129,7 @@ func Tn(format string, args ...any) string {
 		return fmt.Sprintf(format, args...)
 	}
 	for _, k := range PluralKeys(format, args...) {
-		if t, ok := English()[format+k]; ok && t != "" {
+		if t, ok := lookupEn(format + k); ok && t != "" {
 			return fmt.Sprintf(t, args...)
 		}
 	}
@@ -197,12 +194,34 @@ func intOf(v any) int64 {
 	return 0
 }
 
-// English 是英文表（中文 → 英文）。
+// lookupEn 在编译期生成的有序静态表中二分查找 s 对应的英文译文（零分配、无 GC 指针）。
+func lookupEn(s string) (string, bool) {
+	lo, hi := 0, len(enEntries)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		e := enEntries[mid]
+		k := enBlob[e.kOff : e.kOff+uint32(e.kLen)]
+		if k < s {
+			lo = mid + 1
+		} else if k > s {
+			hi = mid
+		} else {
+			return enBlob[e.vOff : e.vOff+uint32(e.vLen)], true
+		}
+	}
+	return "", false
+}
+
+// English 是英文表（中文 → 英文），按需从静态表构建。
 func English() map[string]string {
 	enOnce.Do(func() {
-		if err := json.Unmarshal(enJSON, &en); err != nil {
-			panic("i18n: en.json: " + err.Error())
+		m := make(map[string]string, len(enEntries))
+		for _, e := range enEntries {
+			k := enBlob[e.kOff : e.kOff+uint32(e.kLen)]
+			v := enBlob[e.vOff : e.vOff+uint32(e.vLen)]
+			m[k] = v
 		}
+		en = m
 	})
 	return en
 }

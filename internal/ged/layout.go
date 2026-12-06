@@ -22,19 +22,28 @@ type shapedKey struct {
 	text string
 }
 
+// colorGlyphRun 是单行纯 ASCII 多色快路里按色分段的预排字形，绘制时直接调 p.Glyphs 避免每帧构建 spanPaint。
+type colorGlyphRun struct {
+	gs  []wui.Glyph
+	x   float32
+	col wui.Color
+}
+
 // lineLayout 是一行排好后的几何与字节↔UTF-16 映射。
 // 纯 ASCII 且无行中 Tab 时 u16 留 nil（零分配），通过 srcLen / leadTabs / tab O(1) 换算。
 type lineLayout struct {
-	l        *wui.TextLayout
-	u16      []int32   // 非纯 ASCII 或含行中 Tab 时存每字节对应的 UTF-16 偏移（长度 srcLen+1）
-	fg       wui.Color // ShapeText 单色快路的前景色（多段富文本时为 ct.Text）
-	w        float32
-	lt       float32 // 排出来的一行多高（画的时候按行高 lh 摆：第 k 行的顶是 k·lh）
-	n        int     // 折成了几行（不换行时是 1）
-	srcLen   int32   // 原文 clean 后的字节数
-	leadTabs int16   // 纯 ASCII 快路下行首 Tab 个数
-	tab      int16   // 制表符宽度
-	bidi     bool    // 含潜在 RTL/双向字符（为假且单行时 eachRect 走 O(log L) Caret 快路）
+	l         *wui.TextLayout
+	u16       []int32         // 非纯 ASCII 或含行中 Tab 时存每字节对应的 UTF-16 偏移（长度 srcLen+1）
+	glyphRuns []colorGlyphRun // 单行纯 ASCII 普通样式多色行的预排字形段（非空时跳过 TextLayout 的 spanPaint 分配）
+	glyphBase float32         // glyphRuns 相对 ty 的基线偏移（等于 TextLayout.Lines()[0].Baseline）
+	fg        wui.Color       // ShapeText 单色快路的前景色（多段富文本时为 ct.Text）
+	w         float32
+	lt        float32 // 排出来的一行多高（画的时候按行高 lh 摆：第 k 行的顶是 k·lh）
+	n         int     // 折成了几行（不换行时是 1）
+	srcLen    int32   // 原文 clean 后的字节数
+	leadTabs  int16   // 纯 ASCII 快路下行首 Tab 个数
+	tab       int16   // 制表符宽度
+	bidi      bool    // 含潜在 RTL/双向字符（为假且单行时 eachRect 走 O(log L) Caret 快路）
 }
 
 // u16At 把原文第 off 个字节（自动夹到 [0, srcLen]）换算成排字结果里的 UTF-16 单元偏移。
@@ -545,6 +554,37 @@ func isASCIIBlank(s string) bool {
 	return len(s) > 0
 }
 
+// isPrintableASCII 判断展开 Tab 后的 ASCII 串是否全为可打印字符（0x20..0x7e），排除控制字符对排字的影响。
+func isPrintableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// runsPlainStyle 判断所有样式段是否都是常规字重且非斜体。
+func runsPlainStyle(runs []runSeg) bool {
+	for _, r := range runs {
+		if r.weight != 0 || r.italic {
+			return false
+		}
+	}
+	return true
+}
+
+// expandedASCIIOff 把纯 ASCII 原文字节偏移 off 换算成 Tab 展开后的偏移（等同 UTF-16 偏移）。
+func expandedASCIIOff(off int, u16 []int32, leadTabs, tab int) int {
+	if u16 != nil {
+		return int(u16[off])
+	}
+	if off <= leadTabs {
+		return off * tab
+	}
+	return leadTabs*tab + (off - leadTabs)
+}
+
 // line 排一行字：语法高亮的颜色、制表符展开成空格。排好的留着，留太多了优先淘汰远离当前行的一半，避免整表清空引起卡顿。
 func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	d := lc.d
@@ -719,6 +759,8 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 
 	var b strings.Builder
 	var tl *wui.TextLayout
+	var glyphRuns []colorGlyphRun
+	var glyphBase float32
 	fg := ct.Text
 	hasAnyTab := leadTabs > 0 || hasMidTab
 	if len(runs) == 1 {
@@ -737,22 +779,117 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 		tl = wui.ShapeText(txt, f, ww)
 		fg = r.col
 	} else {
-		spans := lc.spanBuf[:0]
-		col := 0
-		for _, r := range runs {
-			txt := src[r.start:r.end]
+		// 多色普通样式单行纯 ASCII 快路：整行用 ShapeText（spans == nil）保留几何与光标信息，
+		// 再用一次 wui.Shape(fullTxt, f) 按色切分字形段并与整行 Caret 校验；一致时绘制直接调 p.Glyphs 零分配。
+		if !d.wrap.on && !bidi && pureASCII && runsPlainStyle(runs) {
+			fullTxt := src
 			if hasAnyTab {
-				txt, col = expandTabs(&b, txt, col, tab, pureASCII)
+				fullTxt, _ = expandTabs(&b, src, 0, tab, true)
 			}
-			sp := wui.Span{Text: txt, Weight: r.weight, Italic: r.italic}
-			if r.col != ct.Text {
-				sp.Color = r.col
+			if isPrintableASCII(fullTxt) {
+				cand := wui.ShapeText(fullTxt, f, 0)
+				if lines := cand.Lines(); len(lines) == 1 && !lines[0].RTL {
+					allGlyphs := wui.Shape(fullTxt, f)
+					grs := make([]colorGlyphRun, 0, len(runs))
+					gi := 0
+					prevCluster := 0
+					ok := true
+					for _, r := range runs {
+						e0 := expandedASCIIOff(r.start, u16, leadTabs, tab)
+						e1 := expandedASCIIOff(r.end, u16, leadTabs, tab)
+						for gi < len(allGlyphs) && allGlyphs[gi].Cluster < e0 {
+							if allGlyphs[gi].Cluster+allGlyphs[gi].Runes > e0 {
+								ok = false
+								break
+							}
+							gi++
+						}
+						if !ok {
+							break
+						}
+						startG := gi
+						for gi < len(allGlyphs) && allGlyphs[gi].Cluster < e1 {
+							g := allGlyphs[gi]
+							if g.RTL || g.Runes <= 0 || g.Cluster < prevCluster || g.Cluster+g.Runes > e1 {
+								ok = false
+								break
+							}
+							prevCluster = g.Cluster
+							gi++
+						}
+						if !ok {
+							break
+						}
+						sub := allGlyphs[startG:gi]
+						// 去掉段头尾空格：空格无可见字形，且 u0/u1 仍通过整行 cand.Caret 精确定位。
+						u0, u1 := e0, e1
+						for u0 < u1 && fullTxt[u0] == ' ' {
+							u0++
+						}
+						for u1 > u0 && fullTxt[u1-1] == ' ' {
+							u1--
+						}
+						for len(sub) > 0 && sub[0].Runes == 1 && fullTxt[sub[0].Cluster] == ' ' {
+							sub = sub[1:]
+						}
+						for len(sub) > 0 && sub[len(sub)-1].Runes == 1 && fullTxt[sub[len(sub)-1].Cluster] == ' ' {
+							sub = sub[:len(sub)-1]
+						}
+						if u0 >= u1 {
+							if len(sub) != 0 {
+								ok = false
+								break
+							}
+							continue
+						}
+						if len(sub) == 0 || sub[0].Cluster != u0 || sub[len(sub)-1].Cluster+sub[len(sub)-1].Runes != u1 {
+							ok = false
+							break
+						}
+						x0 := sub[0].X
+						last := sub[len(sub)-1]
+						segAdv := (last.X + last.Advance) - x0
+						wantX0 := cand.Caret(u0).X
+						wantW := cand.Caret(u1).X - wantX0
+						if math.Abs(float64(x0-wantX0)) > 0.1 || math.Abs(float64(segAdv-wantW)) > 0.1 {
+							ok = false
+							break
+						}
+						for i := range sub {
+							sub[i].X -= x0
+						}
+						col := r.col
+						if col.A == 0 {
+							col = fg
+						}
+						grs = append(grs, colorGlyphRun{gs: sub, x: x0, col: col})
+					}
+					if ok && len(grs) > 0 {
+						tl = cand
+						glyphRuns = grs
+						glyphBase = lines[0].Baseline
+					}
+				}
 			}
-			spans = append(spans, sp)
 		}
-		tl = wui.ShapeRichText(spans, f, ww)
-		clear(spans) // 清除 Text 引用，避免缓冲长期钉住旧行字符串
-		lc.spanBuf = spans[:0]
+		if tl == nil {
+			spans := lc.spanBuf[:0]
+			col := 0
+			for _, r := range runs {
+				txt := src[r.start:r.end]
+				if hasAnyTab {
+					txt, col = expandTabs(&b, txt, col, tab, pureASCII)
+				}
+				sp := wui.Span{Text: txt, Weight: r.weight, Italic: r.italic}
+				if r.col != ct.Text {
+					sp.Color = r.col
+				}
+				spans = append(spans, sp)
+			}
+			tl = wui.ShapeRichText(spans, f, ww)
+			clear(spans) // 清除 Text 引用，避免缓冲长期钉住旧行字符串
+			lc.spanBuf = spans[:0]
+		}
 	}
 
 	w, th := tl.Size()
@@ -761,16 +898,18 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 		n = max(1, len(tl.Lines()))
 	}
 	l := &lineLayout{
-		l:        tl,
-		u16:      u16,
-		fg:       fg,
-		w:        w,
-		lt:       th / float32(n),
-		n:        n,
-		srcLen:   int32(len(src)),
-		leadTabs: int16(min(leadTabs, math.MaxInt16)),
-		tab:      int16(min(tab, math.MaxInt16)),
-		bidi:     bidi,
+		l:         tl,
+		u16:       u16,
+		glyphRuns: glyphRuns,
+		glyphBase: glyphBase,
+		fg:        fg,
+		w:         w,
+		lt:        th / float32(n),
+		n:         n,
+		srcLen:    int32(len(src)),
+		leadTabs:  int16(min(leadTabs, math.MaxInt16)),
+		tab:       int16(min(tab, math.MaxInt16)),
+		bidi:      bidi,
 	}
 	if !composing && ready {
 		lc.m[k] = l

@@ -5,6 +5,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是设置（⌘, 的设置窗口）怎么生效。设置窗口每改一项调 SettingsChanged：外观和语言马上换，
@@ -89,8 +90,8 @@ func (ps PrefsMod) termOptions(o *terminal.Options, profile string) {
 	if pr := s.Profile(profile); pr != nil {
 		o.Command = pr.Command()
 		o.Env = append(o.Env, pr.Env...)
-	} else if s.Shell != "" {
-		o.Command = []string{s.Shell, "-l"}
+	} else if cmd := workspace.DefaultShellCommand(s.Shell); len(cmd) > 0 {
+		o.Command = cmd
 	}
 	o.Font = ps.TermFont()
 	o.Theme, o.DarkTheme = ps.TermTheme()

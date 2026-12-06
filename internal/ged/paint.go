@@ -239,7 +239,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 				})
 			}
 		}
-		p.TextLayout(l.l, sx, ty, l.fg)
+		l.paintText(p, sx, ty)
 		if d.plain {
 			d.paintSquiggles(p, l, line, sx, y, g, s)
 			paintNotes(p, &d.cache, l, line, sx, y, g, s)
@@ -256,6 +256,18 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 			}
 		}
 	})
+}
+
+// paintText 在 (sx, ty) 绘制整行文字：命中预排字形快路时分段调 p.Glyphs（零分配），否则退回 p.TextLayout。
+func (l *lineLayout) paintText(p *wui.Painter, sx, ty float32) {
+	if len(l.glyphRuns) > 0 {
+		base := ty + l.glyphBase
+		for _, gr := range l.glyphRuns {
+			p.Glyphs(gr.gs, sx+gr.x, base, gr.col)
+		}
+		return
+	}
+	p.TextLayout(l.l, sx, ty, l.fg)
 }
 
 // paintBar 画多光标里另外的一个光标（和主的一样，2 pt 宽）。

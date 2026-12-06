@@ -1,4 +1,4 @@
-//go:build !darwin && !freebsd && !dragonfly && !linux
+//go:build !darwin && !freebsd && !dragonfly && !linux && !windows
 
 package askpass
 

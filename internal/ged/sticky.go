@@ -107,7 +107,7 @@ func (st *sticky) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			tx := x0 + g.textX
 			l := d.cache.line(side, line, s)
 			p.Clip(wui.Rect{X: tx, Y: y, W: max(0, x0+pw-tx), H: g.lh}, 0, func() {
-				p.TextLayout(l.l, tx-d.scrollX[side], y+(g.lh-l.lt)/2, l.fg)
+				l.paintText(p, tx-d.scrollX[side], y+(g.lh-l.lt)/2)
 			})
 		}
 		for i, a := range [3]float32{1, 0.5, 0.2} {

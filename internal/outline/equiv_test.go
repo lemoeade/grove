@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // TestSupportedZeroAlloc 验证 Supported 对所有扩展名（含大写扩展名与不支持的扩展名）均零分配。
@@ -707,6 +709,9 @@ func TestGoAndMarkdownEdgeCases(t *testing.T) {
 
 // TestBraceBodyScanZeroAlloc 验证函数体内部（含注释、字符串、块注释、嵌套块）额外行不增加任何堆分配。
 func TestBraceBodyScanZeroAlloc(t *testing.T) {
+	if testutil.Race {
+		t.Skip("-race 下运行时自己会偶尔多分配（small=2, large=4 这样），分配计数不可比")
+	}
 	bodyBlock := strings.Join([]string{
 		`    // 行注释 {`,
 		`    /* 跨行块注释`,

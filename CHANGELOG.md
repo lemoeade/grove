@@ -20,45 +20,58 @@ What changed in each version, newest first.
   `PopoverMenus` presentation (`SetMenuPresentation(PopoverMenus)`), retiring the self-drawn `uikit.PopMenu` and
   `ui/gmenu.go` overlay engine (~3,000 lines removed) while keeping bottom-edge upward flipping, submenu aiming,
   type-to-select, `Danger` styling, and disabled-item reason tooltips consistent app-wide.
-- Upgraded `mygo` to `v0.11.1` (and updated `regexp2` and `golang.org/x/*` dependencies) and isolated platform-specific
-  process, PTY, socket, lockfile, xattr, CPU-time and atomic-write code behind build tags in preparation for Windows
-  and Linux support.
-- Major performance improvements across editing, Markdown, search, Git, LSP, terminals and UI frames:
+- Upgraded `mygo` to `v0.11.1` (and updated `regexp2` and `golang.org/x/*` dependencies) and added full cross-platform
+  runtime parity for Windows and Linux: Windows ConPTY terminal daemon backend (`termd`), Windows `AF_UNIX` peer SID
+  verification (`SIO_AF_UNIX_GETPEERPID`), Windows user-private socket/askpass wrappers (`ask.bat`), Windows process
+  liveness and descendant-tree agent detection, native Windows shell defaults (`pwsh`/`powershell`/`COMSPEC`), and a CI
+  cross-build gate for `windows/amd64` and `linux/amd64`.
+- Major performance and architecture improvements across editing, Markdown, search, Git, LSP, terminals, i18n, state
+  persistence and UI frames:
   - **Editor & diff engine (`ged`, `linediff`, `docs`, `text`)**: batched multi-cursor edits into a single buffer
     transaction, incremental plain-typing and edit-convergent token/layout/minimap updates (with viewport-evicted
-    minimap cap), O(log N) word-wrapped Diff height updates, cached shaped monospace gutter/fold/note glyphs and
-    coalesced single-style spans, direct-indexed histogram diffing with prefix/suffix stripping and `DiffHunks`
-    fast-path, streaming chunk-based `diffRevs`/`LinesRange`/`bufIs`, and zero-allocation `CursorInfo`.
+    minimap cap), O(log N) word-wrapped Diff height updates, pre-shaped multi-token color glyph runs eliminating
+    per-frame `TextLayout` span-paint allocations (-99.9% bytes/frame), cached shaped monospace gutter/fold/note glyphs
+    and coalesced single-style spans, direct-indexed histogram diffing with prefix/suffix stripping and `DiffHunks`
+    fast-path, streaming chunk-based `diffRevs`/`LinesRange`/`bufIs`, zero-allocation `CursorInfo`, and modularized
+    `docs` I/O (`docs/docio.go`).
   - **Markdown, HTML, CSS & WebView (`gmd`, `css`, `mdprep`, `emoji`, `render`, `ui`)**: retired the legacy
     `internal/ui/mdhtml.go` HTML-to-Markdown translator and unified native HTML rendering (`<details>`/`<summary>`,
     `<picture>` dark/light `<source media>` + `srcset`, badge image rows, error tooltips, and unstyled `<pre><code>`
-    highlighting) inside `internal/gmd` with pre-resolved `resolvedBox` layout and zero-allocation steady-state HTML
-    frames; pre-expanded CSS shorthands with zero-allocation class/token matching and single-map cascade; streaming
-    `mdprep` & pre-parsed container metadata; lock-free render scale tracking, zoom-invariant Markdown image cache keys,
-    canvas backing cleanup in WebView, and background/idle bitmap & preview cache trimming.
+    highlighting) inside `internal/gmd` (modularized into flow, flex/grid, and table renderers) with pre-resolved
+    `resolvedBox` layout and zero-allocation steady-state HTML frames; pre-expanded CSS shorthands with zero-allocation
+    class/token matching and single-map cascade; streaming `mdprep` & pre-parsed container metadata; lock-free render
+    scale tracking, zoom-invariant Markdown image cache keys, canvas backing cleanup in WebView, and background/idle
+    bitmap & preview cache trimming.
   - **Search, fuzzy matching, file tree, outline & symbol indexing**: eliminated 1 KB stack zeroing in `fuzzy` and
     added zero-allocation `Score`/`ScorePathBytes`/`MatchInto`; zero-allocation ASCII glob/segment/snippet matching;
     sound AST and `regexp2` required-literal search prefiltering with `files.ReadRegularInto`, single-allocation
     match previews and worker arenas; contiguous slab-allocated `files.Tree` nodes with pre-populated paths and
-    zero-allocation `files.Under`; zero-allocation line/body outline parsers, bypassed `outline.Build` with contiguous
-    symbol string arenas, zero-allocation word completion, and scratch-buffer Quick Open scoring.
-  - **Multi-repo Git, commit graph, file watching & local history**: collapsed cold-start and steady refresh subprocess
-    counts via `git.GitDirs` `.git` fast-path, unified `git.ReadRefs` (`refs/heads`/`refs/remotes`/`refs/stash`),
-    single-subprocess `ls-files -t --deleted`, and parallel `git.ReadRefresh` / `ReadWorktreeInfo` / `Log` /
-    `ReadSubmodules` / `RangeCount` / `BranchFiles`; zero-copy byte-streaming parsers for `status`, `blame`, `log`,
-    `diff-tree`, `tags`, `stashes`, `worktrees` and `ReplaceLines`/`HunkPatch`; slab-backed zero-sort O(L) commit
-    graph with `uint64` lane bitmask and lazy hash index; batched `gitStamp`, O(depth) watch deduplication, async
-    ignored-file reloads, and O(1) `Repo.ChangeOf`/`HasChange`; zero-reflection local history codec, pointer-free
-    `Prune`, fast `Deleted`/`Move`, async `ClearAllLocalHistory` usage check, inline max-heap k-way multi-repo
-    history merge, and O(1) `GitRows`/`MergeWhy`/`HistQueryErr` caching.
+    zero-allocation `files.Under`; zero-allocation line/body outline parsers with shared lexical scanner primitives
+    (`outline/lexscan.go`), bypassed `outline.Build` with contiguous symbol string arenas, zero-allocation word
+    completion, and scratch-buffer Quick Open scoring.
+  - **Multi-repo Git, commit graph, file watching & local history**: persistent per-repo `git cat-file --batch` worker
+    pool (~47× faster blob reads with `.git/index` staleness & racy-git guards and automatic cleanup on repo close),
+    path-scoped incremental `git status` (`ReadStatusPaths`) for narrow watcher updates, first-page streaming `git log`
+    (`LogStream`, rendering the first 50 commits immediately while the full page finishes), collapsed cold-start and
+    steady refresh subprocess counts via `git.GitDirs` `.git` fast-path, unified `git.ReadRefs`
+    (`refs/heads`/`refs/remotes`/`refs/stash`), single-subprocess `ls-files -t --deleted`, and parallel
+    `git.ReadRefresh` / `ReadWorktreeInfo` / `Log` / `ReadSubmodules` / `RangeCount` / `BranchFiles`; zero-copy
+    byte-streaming parsers for `status`, `blame`, `log`, `diff-tree`, `tags`, `stashes`, `worktrees` and
+    `ReplaceLines`/`HunkPatch`; slab-backed zero-sort O(L) commit graph with `uint64` lane bitmask and lazy hash index;
+    batched `gitStamp`, O(depth) watch deduplication, async ignored-file reloads, and O(1) `Repo.ChangeOf`/`HasChange`;
+    zero-reflection local history codec, pointer-free `Prune`, fast `Deleted`/`Move`, async `ClearAllLocalHistory` usage
+    check, inline max-heap k-way multi-repo history merge, and O(1) `GitRows`/`MergeWhy`/`HistQueryErr` caching.
+  - **Startup, i18n & state persistence (`i18n`, `workspace`)**: compile-time generated pointer-free static `i18n`
+    lookup table (`table_gen.go`, removing startup 206 KB `en.json` parsing with 0 allocs/op) and a zero-reflection
+    `state.json` encoder (~2.9× faster, 2 allocs/op, verified byte-for-byte against `encoding/json`).
   - **LSP, Problems & terminals (`lsp`, `problems`, `termd`, `app`, `ui`)**: chunk-streaming `lsp.PosMapper` UTF-16
     mapping, single-pass completion decoding with lazy `itemDefaults.data` resolution, zero-allocation JSON-RPC header
-    and ID parsing with batched writes, fast ASCII `FileURI`/`Path`, lock-free atomic `Server.State()`, and automatic
-    `ErrEditVersion` retry on in-flight completions during continued typing; single-pass `FromLSPWithDiags`, per-file
-    indexed `problems.State`, and decoupled `SyncProblems`; zero-copy `writev` and streaming `Conn.Read` in `termd`,
-    lock-free `session.input()`, outside-lock `busy()` ioctl, and adaptive 4 ms / 16 ms persistent mirror timer;
-    zero-allocation `SplitNode.Each` / `PaneAgent` / `edCompletions` / `SyncLSP` keystroke fast path and targeted
-    `ps -p` foreground job polling.
+    and ID parsing with batched writes, fast ASCII `FileURI`/`Path`, lock-free atomic `Server.State()`, automatic
+    `ErrEditVersion` retry on in-flight completions during continued typing, and modularized LSP document sync
+    (`app/lspsync.go`); single-pass `FromLSPWithDiags`, per-file indexed `problems.State`, and decoupled `SyncProblems`;
+    zero-copy `writev` and streaming `Conn.Read` in `termd`, lock-free `session.input()`, outside-lock `busy()` ioctl,
+    and adaptive 4 ms / 16 ms persistent mirror timer; zero-allocation `SplitNode.Each` / `PaneAgent` / `edCompletions` /
+    `SyncLSP` keystroke fast path and targeted `ps -p` foreground job polling.
   - **UI frame pipeline (`uikit`, `ui`)**: steady-state open-menu caching and in-place pruning in `uikit.PopMenu`,
     list-level context menu dispatch, cached `listLook` themes, draw closures, commit graph circles, breadcrumbs,
     tooltips, and lazy chrome menus.
