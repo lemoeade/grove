@@ -625,13 +625,13 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	}
 	pureASCII := true
 	hasMidTab := false
-	for i := leadTabs; i < len(src); i++ {
+	// 两样都知道了才停：先碰到非 ASCII 就停会漏掉后面的 Tab（"中文\tx"），Tab 不展开，和下面按制表宽算的 u16 对不上
+	for i := leadTabs; i < len(src) && (pureASCII || !hasMidTab); i++ {
 		c := src[i]
 		if c == '\t' {
 			hasMidTab = true
 		} else if c >= 0x80 {
 			pureASCII = false
-			break
 		}
 	}
 	var u16 []int32

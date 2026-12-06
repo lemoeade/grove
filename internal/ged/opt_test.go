@@ -742,3 +742,27 @@ func TestTransposeO1AndEnclosingStack(t *testing.T) {
 		t.Fatalf("enclosing 结果不对：open=%v close=%v ok=%v", open, closeP, ok)
 	}
 }
+
+// TestTabAfterNonASCII：行里先有非 ASCII、后面才有 Tab（"// 中文\tx"）也按制表宽展开成空格，
+// 和 u16 映射（按制表宽算列）一致；以前扫到第一个非 ASCII 就停，Tab 原样进排版，宽度、光标、点击全错位。
+func TestTabAfterNonASCII(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	lang := editor.LanguageFor("main.go")
+	width := func(src string) float32 {
+		d := NewEditor()
+		d.Set(1, func() ([]string, []string) { return []string{src}, []string{src} }, lang)
+		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Tab: 4}
+		d.cache.restyle(&st)
+		d.stateAt(1, 1)
+		w, _ := d.cache.line(1, 0, &st).l.Size()
+		return w
+	}
+	for _, c := range [][2]string{
+		{"中文\tx", "中文  x"},                       // 单色一段（ShapeText）
+		{"x := 1 // 中文\tx", "x := 1 // 中文    x"}, // 多段（ShapeRichText）；"中文"后在第 12 列
+	} {
+		if got, want := width(c[0]), width(c[1]); math.Abs(float64(got-want)) > 0.05 {
+			t.Errorf("%q 宽 %v，要和 %q 一样 %v", c[0], got, c[1], want)
+		}
+	}
+}

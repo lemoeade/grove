@@ -483,3 +483,32 @@ func TestTokensASCIIExact(t *testing.T) {
 		t.Fatalf("Tokens 拼不回原串：%q vs %q", recon.String(), s)
 	}
 }
+
+// 十万行每隔 3 行改一行：一样好的锚取离中间最近的，两半一样大，O(N log N)。以前取最左边的，每轮只削掉一小段，
+// 要几秒（UI 线程上比 Diff）；也不能靠层数上限退回 Myers，那会把剩下的未改行整片标成改了。
+func TestHistogramScatteredBalanced(t *testing.T) {
+	const total, step = 100000, 3
+	old := make([]string, total)
+	nw := make([]string, total)
+	for i := range total {
+		old[i] = "line " + strconv.Itoa(i)
+		nw[i] = old[i]
+		if i%step == 1 {
+			nw[i] = "X " + strconv.Itoa(i)
+		}
+	}
+	start := time.Now()
+	rows := Align(old, nw)
+	if el := time.Since(start); el > testutil.Budget(300*time.Millisecond) {
+		t.Errorf("十万行分散改动用了 %v", el)
+	}
+	same := 0
+	for _, r := range rows {
+		if r.Kind == Same {
+			same++
+		}
+	}
+	if want := total - (total+1)/step; same != want {
+		t.Fatalf("保留未改行 %d，应为 %d", same, want)
+	}
+}

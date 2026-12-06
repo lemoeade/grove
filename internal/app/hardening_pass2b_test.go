@@ -180,6 +180,26 @@ func TestHardeningPass2bOpenDialogHelper(t *testing.T) {
 	}
 	a.Ed().ChooseFiles()
 	wait("打开 hello.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == "hello.txt" })
+
+	// 面板开着时换了工作区：静默放弃，不弹 "context canceled"（提示框换工作区也留着）
+	opened, release := make(chan struct{}), make(chan struct{})
+	a.W.Host.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) {
+		close(opened)
+		<-release
+		return []string{p}, nil
+	}
+	a.Ed().ChooseFiles()
+	<-opened
+	r2 := testutil.NewRepo(t, "dlg2")
+	r2.Write("x.txt", "x\n")
+	r2.Commit("init")
+	a.Space().OpenWorkspace(testutil.Workspace(t, r2.Root))
+	close(release)
+	wait("换好工作区", func() bool { return len(a.Ws.Repos) == 1 && a.Ws.Repos[0].Root == r2.Root && a.Ws.Repos[0].Loaded })
+	wait("等待队列排空", func() bool { return true })
+	if al := a.Win().Alerting(); al != nil {
+		t.Fatalf("换了工作区不该弹错：%+v", al)
+	}
 }
 
 // TestHardeningPass2bCloseDocsAndViewMarksCap 验证 CloseOthers / CloseAllEditors 行为差异与 EditorState.views 上限（<= 256）。

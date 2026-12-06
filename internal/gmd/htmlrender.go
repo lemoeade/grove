@@ -364,6 +364,7 @@ func (r *hctx) preBlock(h *hnode, pk parentKind) ui.Element {
 			box.MaxWidth(bx.maxWidth.v)
 		}
 	}
+	r.preBox(box, bx)
 	box.Role(ui.RoleGroup).Label(codeLabel(tx.or(tx.Code, "Code"), bx.preLang))
 	r.place(box, h, pk)
 	pad := em(th, th.CodeBlockPadding)
@@ -405,6 +406,48 @@ func (r *hctx) preBlock(h *hnode, pk parentKind) ui.Element {
 	})
 	r.bg, r.ink = prevBg, prevInk
 	return box
+}
+
+// preBox 给代码块样子的 <pre> 上作者写的尺寸、位置和效果（高度、最小 / 最大尺寸、透明度、visibility、阴影、定位、层级）；
+// 底色、边框、字体留主题代码块的（作者写了底色或边框的不走 preBlock）。
+func (r *hctx) preBox(el ui.Element, bx *resolvedBox) {
+	if bx.height.set {
+		if bx.height.pct {
+			el.HeightPercent(bx.height.v)
+		} else {
+			el.Height(bx.height.v)
+		}
+	}
+	if bx.minWidth.set {
+		if bx.minWidth.pct {
+			el.MinWidthPercent(bx.minWidth.v)
+		} else {
+			el.MinWidth(bx.minWidth.v)
+		}
+	}
+	if bx.minHeight.set {
+		el.MinHeight(bx.minHeight.v)
+	}
+	if bx.maxHeight.set {
+		el.MaxHeight(bx.maxHeight.v)
+	}
+	if bx.hasShadow {
+		el.Shadow(bx.shadowX, bx.shadowY, bx.shadowBlur, bx.shadowSpread, bx.shadowCol)
+	}
+	if bx.hasOpacity {
+		el.Opacity(bx.opacity)
+	}
+	if bx.posKind != 0 {
+		if bx.posKind == 2 {
+			el.Absolute()
+		}
+		if bx.hasOffsets {
+			applyOffsets(el, bx.offsets)
+		}
+	}
+	if bx.hasZIndex {
+		el.ZIndex(bx.zIndex)
+	}
 }
 
 // ---- 块

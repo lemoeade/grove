@@ -162,7 +162,7 @@ func (wi WinMod) AlertShown() Alert {
 	return Alert{}
 }
 
-// openDialog 在后台弹系统的打开面板：Host.OpenDialog 未装时不弹，取消（mygo.ErrCanceled 或未选中）静默返回，
+// openDialog 在后台弹系统的打开面板：Host.OpenDialog 未装时不弹，取消（mygo.ErrCanceled、未选中、期间换了工作区）静默返回，
 // 其他错误经 a.Fail 报告，选好了在主线程调 onPick(paths)。
 func openDialog(a *App, parent *mygo.Window, opts mygo.OpenDialogOptions, onPick func([]string)) {
 	open := a.W.Host.OpenDialog
@@ -175,7 +175,8 @@ func openDialog(a *App, parent *mygo.Window, opts mygo.OpenDialogOptions, onPick
 		return open(opts)
 	}, func(paths []string, err error) {
 		if err != nil {
-			if !errors.Is(err, mygo.ErrCanceled) {
+			// 选的时候换了工作区：wsScope 取消，apply 拿到的是 context.Canceled，不是出错（以前弹一句 "context canceled"）
+			if !errors.Is(err, mygo.ErrCanceled) && !errors.Is(err, context.Canceled) {
 				a.Fail(title, err)
 			}
 			return

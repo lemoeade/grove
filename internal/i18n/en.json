@@ -2672,5 +2672,6 @@
   "图片的 data: 地址写错了": "Malformed data: image URL",
   "文件太大": "File too large",
   "设置文件超过 %d MB": "The settings file is over %d MB",
-  "重定向超过 5 次，停下了": "Stopped after 5 redirects"
+  "重定向超过 5 次，停下了": "Stopped after 5 redirects",
+  "等服务器的时候文件改了，没有重命名": "The file changed while waiting for the language server; nothing was renamed"
 }

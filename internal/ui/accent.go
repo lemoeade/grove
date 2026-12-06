@@ -72,9 +72,9 @@ type listLook struct {
 
 type listLookLocalKey struct{}
 
-// listLookCache 挂在窗口根的 wui.Local 上，缓存最多 4 组列表派生主题，稳态帧免去拷贝整份 wui.Theme。
+// listLookCache 挂在窗口根的 wui.Local 上，缓存最多 8 组列表派生主题，稳态帧免去拷贝整份 wui.Theme。
 type listLookCache struct {
-	slots [4]listLookCacheEntry
+	slots [8]listLookCacheEntry
 	next  int
 }
 
@@ -89,7 +89,7 @@ func newListLook(set *workspace.Settings, c *wui.Context, radius float32) *listL
 	for i := range cache.slots {
 		e := &cache.slots[i]
 		if e.valid && e.key == key {
-			return &listLook{soft: soft, list: &e.list, real: &e.real}
+			return &listLook{soft: soft, list: e.list, real: e.real}
 		}
 	}
 	realT, listT := *t, *t
@@ -111,8 +111,8 @@ func newListLook(set *workspace.Settings, c *wui.Context, radius float32) *listL
 	}
 	slot := &cache.slots[cache.next%len(cache.slots)]
 	cache.next++
-	*slot = listLookCacheEntry{valid: true, key: key, list: listT, real: realT}
-	return &listLook{soft: soft, list: &slot.list, real: &slot.real}
+	*slot = listLookCacheEntry{valid: true, key: key, list: &listT, real: &realT}
+	return &listLook{soft: soft, list: slot.list, real: slot.real}
 }
 
 // noHover 让列表不画悬停的底（命令面板：选中跟着鼠标走，悬停就是选中）。

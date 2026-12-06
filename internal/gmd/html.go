@@ -513,7 +513,8 @@ func (st *viewState) layoutHTML(src string, sheet *css.Sheet) *htmlState {
 				}
 			}
 			walk(h.kids, h.st, depth+1)
-			if !hasPseudo {
+			// 伪元素是 h 的孩子、在 depth+1 层：到了层数上限 resolveHTMLTree 不给那层分配 box，插进去画的时候就是 nil
+			if !hasPseudo || depth+1 >= maxHTMLDepth {
 				continue
 			}
 			// ::before / ::after：content 不是 none 才有，当成第一个、最后一个孩子

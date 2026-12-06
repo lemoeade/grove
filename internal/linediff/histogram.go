@@ -161,6 +161,9 @@ func (d *differ) lcs(a0, a1, b0, b1 int) (la0, la1, lb0, lb1 int, ok bool) {
 	best := int32(maxChain + 1)
 	common := false
 	la0, la1 = a0, a0
+	// 一样长、一样少见的几段里取离 b 段中间最近的：分散改动（每隔几行改一行，各段都一样好）时两半差不多大，
+	// 递归 O(log N) 层、总共 O(N log N)；以前取最左边的，大的那半每轮只少一小段，O(块数 × N)（十万行要几秒，在 UI 线程上）。
+	mid2, bestOff := b0+b1, -1
 	for bi := b0; bi < b1; {
 		bnext := bi + 1
 		r := &recs[d.b[bi]]
@@ -194,8 +197,9 @@ func (d *differ) lcs(a0, a1, b0, b1 int) (la0, la1, lb0, lb1 int, ok bool) {
 				e, be = e+1, be+1
 			}
 			bnext = max(bnext, be)
-			if la1-la0 < e-s || rc < best {
-				la0, la1, lb0, lb1, best = s, e, bs, be, rc
+			off := abs(bs + be - mid2)
+			if la1-la0 < e-s || rc < best || la1-la0 == e-s && rc == best && off < bestOff {
+				la0, la1, lb0, lb1, best, bestOff = s, e, bs, be, rc, off
 			}
 			np := int(next[as-a0]) // 这一段后面的下一次出现
 			for np >= 0 && np < e {
@@ -463,4 +467,11 @@ func (s score) cmp(o score) int {
 		c = -1
 	}
 	return indentWeight*c + s.penalty - o.penalty
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
 }

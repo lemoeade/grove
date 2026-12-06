@@ -306,7 +306,7 @@ func TestHardeningPass3LSPEditFIFOAndIntraRepoSymlink(t *testing.T) {
 	}
 }
 
-// 4. lsprename.go:194：等待 Rename 回复期间文档版本变化，纵深守卫直接丢弃过期结果。
+// 4. lsprename.go:194：等待 Rename 回复期间文档版本变化，纵深守卫丢弃过期结果，并提示一句（不再静默）。
 func TestHardeningPass3LSPRenameStaleGuard(t *testing.T) {
 	f := newRenameFix(t, lsptest.Config{Slow: map[string]time.Duration{lsp.MethodRename: 250 * time.Millisecond}})
 	a, wait := f.a, f.wait
@@ -327,8 +327,8 @@ func TestHardeningPass3LSPRenameStaleGuard(t *testing.T) {
 	if a.Ws.lsps.edit.plan != nil {
 		t.Fatal("过期 Rename 不应打开重构预览")
 	}
-	if a.Ws.Toast != "" {
-		t.Fatalf("过期 Rename 应静默丢弃，不应弹提示：%q", a.Ws.Toast)
+	if a.Ws.Toast != "等服务器的时候文件改了，没有重命名" {
+		t.Fatalf("过期 Rename 应丢弃并提示：%q", a.Ws.Toast)
 	}
 }
 

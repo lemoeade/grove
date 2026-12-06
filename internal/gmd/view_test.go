@@ -691,3 +691,28 @@ func TestVueCodeBlockHighlighted(t *testing.T) {
 		t.Fatalf("vue 代码块未生成高亮 span：%+v", cs.chunks)
 	}
 }
+
+// TestDeepPseudo：嵌套到层数上限的元素也有 ::before 时不崩（伪元素那一层没有 box，以前画的时候空指针、整个应用崩掉）。
+func TestDeepPseudo(t *testing.T) {
+	src := "<style>div::before{content:'x'} div::after{content:'y'}</style>\n\n" +
+		strings.Repeat("<div>", 70) + "deep" + strings.Repeat("</div>", 70) + "\n"
+	tt := show(t, src, nil, 600, 400, false)
+	// 超过上限的那几层（连同里面的 "deep"）本来就不解析；上限以内的伪元素照画
+	if !slices.Contains(tt.Texts(), "x") || !slices.Contains(tt.Texts(), "y") {
+		t.Fatalf("上限以内的伪元素该画出来：%q", tt.Texts())
+	}
+}
+
+// TestPreAuthorBox：代码块样子的 <pre>（作者没写底色、边框）也照作者写的高度、最小高度画（以前只认宽度、圆角、内边距）。
+func TestPreAuthorBox(t *testing.T) {
+	below := func(style string) float32 {
+		src := "<div><pre" + style + "><code>abc</code></pre><p>after</p></div>\n"
+		return find(t, show(t, src, nil, 600, 800, false), "after").Y
+	}
+	plain := below("")
+	for _, st := range []string{` style="height:300px"`, ` style="min-height:300px"`} {
+		if got := below(st); got-plain < 200 {
+			t.Errorf("%s：后面的段落在 %v，没加高的在 %v", st, got, plain)
+		}
+	}
+}

@@ -337,6 +337,24 @@ func TestDecodeEdgeCases(t *testing.T) {
 		t.Errorf("UTF-32 LE 认成 %q editable=%v，应为 Binary false", enc, editable)
 	}
 
+	// 带 BOM 的 UTF-16 里有 DOS 的 EOF（\x1a）、BEL 等控制字符也还是可编辑的 UTF-16（只有 NUL 才说明是 UTF-32）
+	for _, body := range []string{"hello world\r\n\x1a", "a\x07b\r\n"} {
+		le := []byte{0xFF, 0xFE}
+		be := []byte{0xFE, 0xFF}
+		for _, r := range body {
+			le = append(le, byte(r), 0)
+			be = append(be, 0, byte(r))
+		}
+		for _, c := range []struct {
+			data []byte
+			enc  Encoding
+		}{{le, UTF16LE}, {be, UTF16BE}} {
+			if text, enc, editable := Decode(c.data); enc != c.enc || !editable || text != body {
+				t.Errorf("%q：认成 %q editable=%v text=%q，要 %q 可编辑", body, enc, editable, text, c.enc)
+			}
+		}
+	}
+
 	// 损坏的 UTF-8 BOM：带 BOM 但正文有非法 UTF-8 字节，必须只读且 Broken=true
 	badBOM := []byte{0xEF, 0xBB, 0xBF, 'o', 'k', 0xFF, '\n'}
 	r := DecodeWith(badBOM, "", false, true)

@@ -668,7 +668,7 @@ type bgThemeSlot struct {
 	valid bool
 	base  wui.Theme
 	bg    wui.Color
-	out   wui.Theme
+	out   *wui.Theme // 缺的时候新分配：换掉槽不改这一帧早先拿到它的那份（见 listLookCacheEntry）
 }
 
 // bgThemeCache 挂在窗口根的 wui.Local 上，缓存卡片与侧栏派生主题，免去每帧拷贝整份 wui.Theme。
@@ -684,17 +684,15 @@ func themeWithBg(c *wui.Context, t *wui.Theme, bg wui.Color) *wui.Theme {
 	for i := range cache.slots {
 		s := &cache.slots[i]
 		if s.valid && s.bg == bg && s.base == *t {
-			return &s.out
+			return s.out
 		}
 	}
 	slot := &cache.slots[cache.next%len(cache.slots)]
 	cache.next++
-	slot.valid = true
-	slot.base = *t
-	slot.bg = bg
-	slot.out = *t
-	slot.out.Background = bg
-	return &slot.out
+	out := *t
+	out.Background = bg
+	slot.valid, slot.base, slot.bg, slot.out = true, *t, bg, &out
+	return slot.out
 }
 
 // card 把 e 画成一张卡片：不透明的底、圆角 8、1 px 极淡的描边，浅色再加一点阴影；里面的东西裁在圆角里。

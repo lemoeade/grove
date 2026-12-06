@@ -195,6 +195,8 @@ func (lm LSPMod) acceptRename(ask *renameAsk, name string) {
 			return
 		}
 		if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != doc.Version {
+			// 回车之后等服务器时又改了文件：说一声（以前什么都不说，像是改名没反应）；代码操作的同样情况也提示
+			lm.a.Ws.Toast = i18n.T("等服务器的时候文件改了，没有重命名")
 			return
 		}
 		if err != nil {

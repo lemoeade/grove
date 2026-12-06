@@ -673,6 +673,20 @@ func TestRenameSymbolEdges(t *testing.T) {
 	}
 	f.main.Buf.Undo()
 
+	// 回车之后、服务器回话之前又改了文件：作废，并且说一声（以前什么都不说）
+	a.LSP().SyncLSP(f.main)
+	cursorAt(t, f.main, "Shared", 1)
+	a.LSP().RenameSymbol(f.main)
+	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
+	a.Ws.Toast = ""
+	a.LSP().acceptRename(a.Ws.Palette.rename, "Common")
+	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// \n"})
+	wait("作废的提示", func() bool { return a.Ws.Toast != "" })
+	if a.Ws.Toast != "等服务器的时候文件改了，没有重命名" || a.Ws.lsps.edit.plan != nil {
+		t.Fatalf("等服务器的时候改了：%q", a.Ws.Toast)
+	}
+	f.main.Buf.Undo()
+
 	// 服务器出错
 	f.sp.Servers()[0].SetFail(lsp.MethodRename, true)
 	a.LSP().SyncLSP(f.main)

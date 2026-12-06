@@ -81,11 +81,13 @@ type listLookCacheKey struct {
 	noHover bool
 }
 
+// list / real 是指针、缺的时候新分配：换下一个槽只是丢掉指针，这一帧早先拿到它的列表手里那份不会被改（以前存值、
+// 就地覆盖，一帧里超过槽数的几种列表互相改掉对方的主题，行的底色、圆角串了）。
 type listLookCacheEntry struct {
 	valid bool
 	key   listLookCacheKey
-	list  wui.Theme
-	real  wui.Theme
+	list  *wui.Theme
+	real  *wui.Theme
 }
 
 type boxedFileKey struct {

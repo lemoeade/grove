@@ -206,11 +206,14 @@ func detect(data []byte, str func([]byte) string) Decoded {
 		if bytes.HasPrefix(data, bom) {
 			if s, err := enc.codec().NewDecoder().Bytes(data); err == nil {
 				text := string(s)
-				// 像 UTF-32 LE（FF FE 00 00）这类带控制字符/NUL 的数据不算 UTF-16，往下按二进制认。
-				if !badControl(text) {
-					if validUTF16(data[len(bom):], enc == UTF16BE) {
-						return Decoded{Text: text, Enc: enc}
-					}
+				// UTF-32 LE（FF FE 00 00）按 UTF-16 解出来满是 NUL：不算 UTF-16，往下按二进制认。
+				// 合法的 UTF-16 里别的控制字符（DOS 的 EOF \x1a、BEL）照样是文本（以前一并当二进制，不能编辑）；
+				// 不合法、又带控制字符的才像碰巧以 FF FE 开头的二进制。
+				switch valid := validUTF16(data[len(bom):], enc == UTF16BE); {
+				case strings.IndexByte(text, 0) >= 0:
+				case valid:
+					return Decoded{Text: text, Enc: enc}
+				case !badControl(text):
 					// 单独的代理项、末尾多一个字节：解码器不报错，悄悄换成替换字符，存回去就丢了这些字节（M49）。
 					return Decoded{Text: text, Enc: enc, Broken: true}
 				}

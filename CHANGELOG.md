@@ -98,6 +98,23 @@ What changed in each version, newest first.
     - An editor tab's change bars no longer stay measured against the old HEAD when the tab was still loading at the
       moment HEAD moved (a commit, checkout or pull); the next refresh catches them up.
     - Errors from file size limits, non-regular files and Markdown images are translated like the rest of the UI.
+  - Fixed regressions from the performance work:
+    - A Markdown preview no longer crashes Grove when HTML nested to the depth limit has `::before` / `::after`
+      styles.
+    - A tab after non-ASCII text on a line (`// 中文\tnote`) is expanded to spaces again. Before, it was drawn
+      unexpanded while the caret, selection and clicks still counted it as a full tab, so they were off.
+    - Diffs of large files with many scattered changes are fast again (100,000 lines with every third line changed:
+      under 20 ms, was about 4 s) without giving up line-by-line matching.
+    - UTF-16 files with a BOM that contain control characters such as the DOS end-of-file mark open as text again
+      instead of as binary.
+    - Height, minimum and maximum size, opacity, shadow and position written on a `<pre>` code block in Markdown
+      HTML take effect again.
+    - Switching workspaces while an Open dialog is up no longer shows a "context canceled" error.
+    - Lists no longer take each other's selection colors or corner radius when more kinds of lists than the theme
+      cache holds are on screen at once.
+    - A language server process that ignores SIGTERM is no longer forgotten when `ps` fails during the check; Grove
+      tries again at the next launch.
+    - Rename Symbol says so when the file changes while waiting for the language server, instead of doing nothing.
 
 ## v0.5.1 — 2026-12-02
 

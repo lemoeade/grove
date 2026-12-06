@@ -83,7 +83,8 @@ func killOrphan(r *pidRecord) orphanVerdict {
 		}
 	}
 	// 宽限期后先重新核对 procFacts，防止宽限期内 PID 被其他进程复用导致误杀
-	if pi2, err := procFacts(r.Pid); err == nil {
+	switch pi2, err := procFacts(r.Pid); {
+	case err == nil:
 		if isOrphanOf(r, pi2) && pi2.ppid == 1 {
 			killTarget := r.Pid
 			if target < 0 && pi2.pgid == r.Pid {
@@ -91,9 +92,15 @@ func killOrphan(r *pidRecord) orphanVerdict {
 			}
 			syscall.Kill(killTarget, syscall.SIGKILL)
 		}
-	} else if target < 0 && errors.Is(err, errNoProc) && syscall.Kill(target, 0) == nil {
-		// 组长已退出但组内仍有子进程占着该 pgid（内核此时不会复用此 pgid），补发 SIGKILL 清理子进程
-		syscall.Kill(target, syscall.SIGKILL)
+	case errors.Is(err, errNoProc):
+		if target < 0 && syscall.Kill(target, 0) == nil {
+			// 组长已退出但组内仍有子进程占着该 pgid（内核此时不会复用此 pgid），补发 SIGKILL 清理子进程
+			syscall.Kill(target, syscall.SIGKILL)
+		}
+	default:
+		// ps 超时或输出异常：核对不了不补杀，也不算杀掉（以前照样报 orphanKilled，记录被删，不理 SIGTERM 的进程就再没人管了）；
+		// 留着记录，下次启动再清
+		return orphanAlive
 	}
 	return orphanKilled
 }
