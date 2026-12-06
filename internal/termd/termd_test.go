@@ -514,8 +514,16 @@ func TestListJSON(t *testing.T) {
 			t.Errorf("JSON 里没有 %s：%s", k, b)
 		}
 	}
-	c.Write([]byte{3}) // ⌃C
-	waitFor(t, "⌃C 后不 busy", func() bool { return !mustList(t, sock)[0].Busy })
+	// ⌃C 没停就隔一会儿再按：busy 一亮时 shell 可能刚把终端交给子进程，子进程还没 exec 成 sleep、用的还是交互 shell
+	// 的 SIGINT 处理（不理它），这时按的 ⌃C 就丢了，sleep 跑满 30 s（CI 的 macOS runner 上见过）。停了以后多按的落到 shell，无妨。
+	var last time.Time
+	waitFor(t, "⌃C 后不 busy", func() bool {
+		if time.Since(last) > 500*time.Millisecond {
+			c.Write([]byte{3})
+			last = time.Now()
+		}
+		return !mustList(t, sock)[0].Busy
+	})
 }
 
 // Spawn 起的 termd 是自己一个会话的后台进程，日志写进给的文件；Stop 让它退出、删掉套接字。

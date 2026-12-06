@@ -50,6 +50,10 @@ so fix it instead of retrying. The causes found so far:
   (the server's root, the file's path) rather than by position.
 - **Checking right after an asynchronous step.** "The server is up" doesn't mean "didOpen arrived". Wait for the
   thing you check (`wait(…)` / `testutil.WaitFor`), not for an earlier step.
+- **A key pressed while a command is still starting.** `TestListJSON` pressed ⌃C as soon as `sleep 30` showed as busy,
+  but the shell hands the terminal to the child before the child has become `sleep`; until then the child still
+  ignores SIGINT like the interactive shell, so the ⌃C was lost and the wait ran out (seen on the macOS runner). Press
+  it again until the command stops.
 - **Fixed time budgets.** Write timing assertions as `testutil.Budget(…)` (relaxed under `-race`), and make waits
   generous: a wait only costs time when it fails.
 
