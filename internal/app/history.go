@@ -36,6 +36,7 @@ type HistPanel struct {
 	localUsage localUsage      // 设置页那行的占用（后台算）
 	deleted    deletedList     // ">restore " 列的删掉的文件（面板这次打开后在后台读一次）
 	allCache   allHistCache    // AllHistRows 的缓存（任意输入变化或跨天时重算）
+	lineBlame  lineBlameRun    // 正在为光标所在行读的 blame（blame.go）
 	qCache     histQueryCache  // ParseHistQuery 缓存（HistQueryErr 每帧调用避免重复跑正则）
 }
 

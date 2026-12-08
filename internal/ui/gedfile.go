@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
@@ -114,6 +115,16 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp execActs, actEd app.EdM
 			}
 			viewOf(d).edOut = false
 			edHover(win.Settings(), actLSP.HoverAt, actLSP.LSPHover, d, d.Buf.Offset(text.Pos{Line: line, Col: off}))
+		}
+		v.cbNote = func(line int) { // 停在行内 blame 上：那次提交的卡片
+			pop := app.PopupsOf(d)
+			cm := app.LineBlame(d)
+			if cm == nil || cm.Uncommitted() || line != d.CaretPos().Line || pop.Tip != nil && pop.Tip.Keyboard {
+				return
+			}
+			viewOf(d).edOut = false
+			end := d.Buf.Snapshot().LineEnd(line)
+			pop.ShowTip(&docs.Tip{Start: end, End: end, Body: cm})
 		}
 		v.cbGutter = func(line int) bool { return actEd.TogglePeek(d, line) }
 		v.cbDef = func(line, off int) { actLSP.GoToDefinition(d, d.Buf.Offset(text.Pos{Line: line, Col: off})) }
@@ -219,6 +230,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp execActs, actEd app.EdM
 	if in := app.BlameOf(d).Inlay; in.Text != "" && in.Offset <= d.Buf.Len() { // 行内 blame（a.SyncInlineBlame 算好的）
 		s.Notes = []ged.Note{{Line: d.Buf.Pos(in.Offset).Line, Text: in.Text}}
 		s.NoteColor = t.TextMuted
+		s.NoteHover = v.cbNote
 	}
 	if app.CanGoToDefinition(d) {
 		s.Definition = v.cbDef
@@ -251,7 +263,7 @@ func gedFile(win *app.Window, wsp *app.Workspace, actApp execActs, actEd app.EdM
 			compl = edCompletionList(actLSP, actMD, c, d, list, row, s.Code, accept)
 		}
 		if pop.Tip != nil {
-			edTipCard(winOf(win), actMD, actLSP, c, d, row, compl)
+			edTipCard(winOf(win), actEd, actHist, actMD, actLSP, c, d, row, compl)
 		}
 		edPeekCard(actEd, actMD, c, d, row, left)
 	})
@@ -851,7 +863,7 @@ func completionMark(k text.CompletionKind) string {
 
 // edTipCard 画悬停提示：贴在那个名字上面（上面放不下放下面），等宽字的声明，下面是注释和位置。指针离开名字后
 // 指着提示的话留着（好点里面的链接），不指着了关。签名帮助的提示画成 edSigCard（躲开光标那行和 compl：补全列表盖住的那块）。
-func edTipCard(win *winState, actMD app.MDMod, actLSP app.LSPMod, c *wui.Context, d *docs.Doc, row wui.Element, compl wui.Rect) {
+func edTipCard(win *winState, actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actLSP app.LSPMod, c *wui.Context, d *docs.Doc, row wui.Element, compl wui.Rect) {
 	pop := app.PopupsOf(d)
 	tip := pop.Tip
 	t := c.Theme()
@@ -890,6 +902,10 @@ func edTipCard(win *winState, actMD app.MDMod, actLSP app.LSPMod, c *wui.Context
 	card.Children(func() {
 		if tip.Code != "" {
 			wui.Text(c, tip.Code).Font(actMD.EditorFont().Family).FontSize(actMD.EditorFont().Size).TextColor(t.Text).Shrink(1)
+		}
+		if cm, ok := tip.Body.(*git.BlameCommit); ok {
+			blameCard(actHist, actEd, c, d, cm)
+			return
 		}
 		tipBody(actLSP.GoToDefinition, actLSP.OpenHoverSite, c, d, tip.Body)
 	})

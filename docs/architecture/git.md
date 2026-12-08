@@ -452,6 +452,18 @@ for the cursor line only. Clicking a block finds that commit in the right-panel 
 blame is being read (after a save, commit or branch switch) the column keeps the previous one, drawn faded (`BlameDim`,
 like an unsaved edit), since its lines may be off; the inline blame hides instead.
 
+The status bar shows the caret line's author and time (`StatusBlame`, `blameStatus` in `ui/blame.go`), like VS Code's
+`git.blame.statusBarItem`: on by default (`noBlameStatus`), click to find the commit in the history. It is drawn left of
+the language server and caret items so those stay put as its width changes, and only when the bar has room
+(`statusFull`). The inline blame is on by default too, like Zed (`noInlineBlame`). Resting the pointer on it opens the commit's
+card (`ged.Style.NoteHover`, `blameCard`); clicks still go to the editor.
+
+Reads made only for the caret line (no column open) are automatic, so they are held back: `EnsureBlame` waits
+`lineBlameDelay`, runs one per workspace window (`lineBlameRun`; switching tabs cancels the previous `git blame`), and
+skips untracked files, unsaved files and repositories that haven't loaded yet.
+
+"View File History" (`file.history`, tab context menu) works on file, history version and diff tabs (`docHistory`).
+
 ### Commit graph
 
 `internal/graph` only does the computation: commits are passed to `Lanes.Next(hash, parents)` in display order, which

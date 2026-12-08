@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
@@ -141,6 +143,7 @@ func TestInlineBlame(t *testing.T) {
 	r0.Git("add", "b.txt")
 	r0.Git("-c", "user.name=x", "commit", "-q", "--author=Carol <carol@example.com>", "-m", long)
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	uitest.Settings(a).NoBlameStatus, uitest.Settings(a).NoInlineBlame = true, true // 默认都开着；这里从都关着开始，只看行内的
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -159,7 +162,7 @@ func TestInlineBlame(t *testing.T) {
 		return uitest.Buf(d).Offset(text.Pos{Line: line, Col: len(uitest.Line(d, line))})
 	}
 	a.Exec("view.inlineBlame")
-	if !uitest.Settings(a).InlineBlame {
+	if uitest.Settings(a).NoInlineBlame {
 		t.Fatal("命令没开行内 blame")
 	}
 	cursor(d, 2)
@@ -226,8 +229,8 @@ func TestInlineBlame(t *testing.T) {
 	// 关掉行内的：没开装订线的 a.txt 扔掉 blame，b.txt 的留着；行尾都拿掉
 	a.Exec("view.inlineBlame")
 	tt.Frame()
-	if uitest.Settings(a).InlineBlame || uitest.Blame(d) != nil || uitest.Blame(b) == nil || uitest.BlameInlay(b).Text != "" || !tt.HasText("blame · 1 次提交") {
-		t.Fatalf("关掉：开着 %v，a.txt %v，b.txt %v %q", uitest.Settings(a).InlineBlame, uitest.Blame(d) != nil, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
+	if !uitest.Settings(a).NoInlineBlame || uitest.Blame(d) != nil || uitest.Blame(b) == nil || uitest.BlameInlay(b).Text != "" || !tt.HasText("blame · 1 次提交") {
+		t.Fatalf("关掉：开着 %v，a.txt %v，b.txt %v %q", !uitest.Settings(a).NoInlineBlame, uitest.Blame(d) != nil, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
 	}
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB) // 两个都关了：扔掉
 	tt.Frame()
@@ -238,8 +241,150 @@ func TestInlineBlame(t *testing.T) {
 	cursor(b, 0) // 右键把光标放到了点的地方（最后的空行）
 	wait("再开", func() bool { return uitest.BlameInlay(b).Text != "" })
 	choose("显示行内 blame")
-	if uitest.Settings(a).InlineBlame || uitest.Blame(b) != nil || uitest.BlameInlay(b).Text != "" {
-		t.Fatalf("关行内 blame：%v %v %q", uitest.Settings(a).InlineBlame, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
+	if !uitest.Settings(a).NoInlineBlame || uitest.Blame(b) != nil || uitest.BlameInlay(b).Text != "" {
+		t.Fatalf("关行内 blame：%v %v %q", !uitest.Settings(a).NoInlineBlame, uitest.Blame(b) != nil, uitest.BlameInlay(b).Text)
+	}
+}
+
+// 状态栏 blame（默认开）：三个仓库各开一个文件，写的是当前标签光标所在行的"作者，多久前"，跟着光标换；没提交的行只写一句；
+// 改了没保存时不写；点了在那个仓库的历史里选中那次提交；没跟踪的文件不读；关掉设置就没有了、读好的扔掉。
+func TestBlameStatus(t *testing.T) {
+	r0, h := blameRepo(t)
+	r0.Write("new.txt", "n\n")
+	roots := []string{r0.Root}
+	for _, who := range []string{"Dave", "Erin"} {
+		x := testutil.NewRepo(t, who)
+		x.Write("a.txt", "x\n")
+		x.Git("add", "-A")
+		x.Git("-c", "user.name=x", "commit", "-q", "--author="+who+" <e@example.com>", "-m", "init")
+		roots = append(roots, x.Root)
+	}
+	a, tt, wait := newUI(t, testutil.Workspace(t, roots...), "")
+	uitest.Settings(a).NoInlineBlame = true
+	rs := uitest.Repos(a)
+	for _, r := range rs {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		wait("git status", uitest.Idle(r))
+	}
+	open := func(i int, p string) *docs.Doc {
+		d := a.Ed().OpenFile(rs[i], p, true)
+		wait("读文件", func() bool { return !uitest.Loading(d) })
+		return d
+	}
+	d := open(0, "a.txt")
+	// 接着就换走：第一个还没读完的被顶掉，切回来要能再读
+	tt.Frame()
+	open(1, "a.txt")
+	wait("Dave", func() bool { tt.Frame(); return tt.HasText("blame：Dave，刚刚") })
+	open(2, "a.txt")
+	wait("Erin", func() bool { tt.Frame(); return tt.HasText("blame：Erin，刚刚") })
+	d = open(0, "a.txt")
+	cursor := func(line int) {
+		at := uitest.Buf(d).Offset(text.Pos{Line: line, Col: 1})
+		uitest.Select(d, at, at)
+		tt.Frame()
+	}
+	cursor(2)
+	wait("Bob", func() bool { tt.Frame(); return tt.HasText("blame：Bob，10 天前") })
+	if uitest.BlameInlay(d).Text != "" || uitest.BlameShown(d) {
+		t.Error("状态栏的不该开行内 blame、装订线")
+	}
+	cursor(4)
+	if !tt.HasText("未提交的改动") {
+		t.Errorf("没提交的第 5 行：%q", tt.Texts())
+	}
+	cursor(2)
+	mustClick(t, tt, "blame：Bob，10 天前")
+	wait("历史里选中", func() bool { return uitest.ExpandedCommit(app.HistOf(rs[0])) == h[1] })
+
+	uitest.Buf(d).Edit(editAt(d, 0, "ONE"))
+	tt.Frame()
+	if tt.HasText("blame：Bob，10 天前") {
+		t.Error("改了没保存还写着")
+	}
+	a.Ed().Save(d)
+	wait("保存后重读", func() bool { tt.Frame(); return tt.HasText("blame：Bob，10 天前") })
+
+	n := open(0, "new.txt")
+	tt.Frame()
+	if uitest.BlameLoading(n) {
+		t.Error("没跟踪的文件也去读 blame")
+	}
+	a.Ed().CloseDoc(n)
+	uitest.Settings(a).NoBlameStatus = true
+	a.Prefs().SettingsChanged()
+	tt.Frame()
+	if tt.HasText("blame：Bob，10 天前") || uitest.Blame(d) != nil {
+		t.Error("关掉了还写着，或读好的没扔")
+	}
+}
+
+// 停在行内 blame 上（HoverDelay）弹那次提交的卡片：摘要、作者、具体时间；停在行尾和淡字之间的空处不弹；
+// 点哈希在历史里选中它，卡片收起。
+func TestInlineBlameCard(t *testing.T) {
+	r0, h := blameRepo(t)
+	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读文件", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && viewOf(d).ed.Bounds().H > 0 })
+	at := uitest.Buf(d).Offset(text.Pos{Line: 2, Col: 1})
+	uitest.Select(d, at, at)
+	wait("行内 blame", func() bool { tt.Frame(); return uitest.BlameInlay(d).Text != "" })
+	tt.Frame()
+	g := viewOf(d).ed
+	b, ok := g.CharBox(2, len("THREE"))
+	if !ok {
+		t.Fatal("第 3 行没画")
+	}
+	rest := func(dx float32) {
+		tt.Move(g.Bounds().X+b.X+dx, g.Bounds().Y+b.Y+b.H/2)
+		tt.Frame()
+		tt.Advance(ged.HoverDelay + 50*time.Millisecond)
+		tt.Frame()
+	}
+	email := "Bob <bob@example.com>"
+	rest(2 * b.W)
+	if tt.HasText(email) {
+		t.Error("停在淡字前面的空处也弹了")
+	}
+	rest(7 * b.W)
+	if !tt.HasText(email) || !tt.HasText("改大写") || !tt.HasText(git.AgoAt(uitest.Blame(d).Commits[h[1]].Time)) {
+		t.Fatalf("停在行内 blame 上没弹卡片：%q", tt.Texts())
+	}
+	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
+		writeShot(t, tt, dir, "blame-card.png")
+	}
+	mustClick(t, tt, git.Short(h[1]))
+	wait("历史里选中", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) == h[1] })
+	tt.Frame()
+	if uitest.Tip(d) != nil {
+		t.Error("点了卡片没收")
+	}
+}
+
+// 查看文件历史（file.history、标签右键）：文件标签和它的 Diff 标签都能看；没跟踪的灰着。
+func TestDocFileHistory(t *testing.T) {
+	r0, h := blameRepo(t)
+	r0.Write("new.txt", "n\n")
+	a, _, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	if a.Hist().CanShowDocHistory(a.Ed().OpenFile(r, "new.txt", true)) {
+		t.Error("没跟踪的文件也能看文件历史")
+	}
+	f := a.Ed().OpenFile(r, "a.txt", true)
+	diff := a.Ed().OpenDiff(r, git.Change{Kind: git.InCommit, Commit: h[1], Parent: h[0], Path: "a.txt", Code: 'M'}, true)
+	for _, d := range []*docs.Doc{diff, f} {
+		a.Hist().ClearFileHistory(r)
+		ds, _ := a.Ed().GroupDocs(a.Ed().FocusedGroup())
+		a.Ed().SelectDoc(slices.Index(ds, d))
+		a.Exec("file.history")
+		if uitest.HistPath(app.HistOf(r)) != "a.txt" || !uitest.RightBar(a) {
+			t.Errorf("%v：文件历史看的是 %q", uitest.Kind(d), uitest.HistPath(app.HistOf(r)))
+		}
 	}
 }
 

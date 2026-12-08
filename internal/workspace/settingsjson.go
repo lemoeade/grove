@@ -142,14 +142,15 @@ func ReadSettingsFile(data []byte) (s Settings, ignored []string, err error) {
 			}
 			continue
 		}
-		if k == "treeStatusColors" { // 老版本的文件树状态着色开关（legacyTreeColors）：false 迁成 treeNoStatusColors=true
+		// 老版本存正面的开关（legacyTreeColors、legacyInlineBlame）：false 迁成存反面的新键 = true
+		if inv := map[string]string{"treeStatusColors": "treeNoStatusColors", "inlineBlame": "noInlineBlame"}[k]; inv != "" {
 			var on bool
 			if json.Unmarshal(v, &on) != nil {
 				ignored = append(ignored, k)
 				continue
 			}
-			if _, ok := all["treeNoStatusColors"]; !ok && !on {
-				keep["treeNoStatusColors"] = json.RawMessage(`true`)
+			if _, ok := all[inv]; !ok && !on {
+				keep[inv] = json.RawMessage(`true`)
 			}
 			continue
 		}

@@ -104,6 +104,8 @@ about 79 MiB of memory when idle.
   file by repo with its diff, and nothing changes until you click Apply. Open files change in the editor without being saved; other
   files are written to disk, kept in local history and restored by "Undo Last Replace or Refactor". Entering `lsp` as a
   language's formatter under Settings → Formatting lets the server format it. Grove doesn't install servers.
+- **Who changed what, and when**: the end of the line with the caret and the status bar show its author and time
+  (hover or click for the commit), ⌃⌘B shows them for every line, and View File History lists a file's commits and saved versions by time.
 - **Local history**: every save keeps a snapshot, so you can recover content you changed or deleted by mistake.
 - **Other**: English and Chinese UI, light and dark themes, and customizable shortcuts. The UI is in English by
   default; choose Chinese under Settings → Language → Interface language (installs from before English became the

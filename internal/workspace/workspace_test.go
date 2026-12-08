@@ -324,6 +324,24 @@ func TestStateSessions(t *testing.T) {
 		}
 	}
 
+	// 老版本存正面的 inlineBlame（默认关）：一样
+	for data, off := range map[string]bool{
+		`{"version":4,"settings":{"inlineBlame":false}}`:  true,
+		`{"version":4,"settings":{"inlineBlame":true}}`:   false,
+		`{"version":4,"settings":{}}`:                     false,
+		`{"version":4,"settings":{"noInlineBlame":true}}`: true,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if st, err = LoadState(dir); err != nil {
+			t.Fatal(err)
+		}
+		if st.Settings.NoInlineBlame != off {
+			t.Errorf("%s 读成 noInlineBlame=%v", data, st.Settings.NoInlineBlame)
+		}
+	}
+
 	// 老版本的 softWrap 开关（所有文件一起）：开着的读成 wrap "all"，没开、没写的照新的默认（只给文字文件换行）；
 	// 已经写了 wrap 的照 wrap
 	for data, want := range map[string]string{

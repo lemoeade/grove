@@ -26,7 +26,7 @@ type statusFit int
 
 const (
 	statusFull    statusFit = iota // 全放
-	statusCompact                  // 省掉缩进、换行、编码、大小
+	statusCompact                  // 省掉光标所在行的 blame、缩进、换行、编码、大小
 	statusTight                    // 再省掉语言、blame；光标位置写成 行:列，语言服务器只剩转圈 / 圆点
 )
 
@@ -105,6 +105,9 @@ func statusBar(a *app.App, c *wui.Context) {
 				wui.Text(c, state).FontSize(10.5).TextColor(muted.Alpha(0.8)).SingleLine().Shrink(0).Tooltip(st.cachedTip(i18n.T("刷新"), "git.refresh"))
 			}
 		})
+		if d := a.Ed().CurrentDoc(); d != nil {
+			blameStatus(st, a.Hist(), a.Ed(), c, d, fit)
+		}
 		lspStatus(a.W.Proc, a, a.LSP(), c, fit) // 当前标签的语言服务器（开着时，lspstatus.go）
 		if d := a.Ed().CurrentDoc(); d != nil {
 			docStatus(a.W, a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), c, d, fit)

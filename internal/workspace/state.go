@@ -363,6 +363,7 @@ func LoadState(dir string) (State, error) {
 			dropFoldedStash(&st)
 		}
 		legacyTreeColors(data, &st)
+		legacyInlineBlame(data, &st)
 		legacySoftWrap(data, &st)
 		legacySearches(data, &st)
 	} else {
@@ -394,6 +395,18 @@ func legacyTreeColors(data []byte, st *State) {
 	}
 	if json.Unmarshal(data, &v) == nil && v.Settings.TreeStatusColors != nil && !*v.Settings.TreeStatusColors {
 		st.Settings.TreeNoStatusColors = true
+	}
+}
+
+// legacyInlineBlame 认老版本的 inlineBlame（存正面、默认关）：现在默认开、存反面 noInlineBlame，和 legacyTreeColors 一样。
+func legacyInlineBlame(data []byte, st *State) {
+	var v struct {
+		Settings struct {
+			InlineBlame *bool `json:"inlineBlame"`
+		} `json:"settings"`
+	}
+	if json.Unmarshal(data, &v) == nil && v.Settings.InlineBlame != nil && !*v.Settings.InlineBlame {
+		st.Settings.NoInlineBlame = true
 	}
 }
 

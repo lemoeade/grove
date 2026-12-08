@@ -88,6 +88,7 @@ type tabView struct {
 	cbFindBar     func(*wui.Context, wui.Element)
 	cbFallback    func(text.Command) bool
 	cbHover       func(int, int)
+	cbNote        func(int)
 	cbGutter      func(int) bool
 	cbDef         func(int, int)
 	cbSticky      func(int, time.Time) (*outline.Tree, time.Duration)

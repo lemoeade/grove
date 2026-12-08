@@ -245,7 +245,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		}
 		hv := d.vp.rowAt(ev.Y, g)
 		inBar = inBar || onH > 0 // 横滚动条上和竖的一样：不算在行上
-		if s.Hover != nil {
+		if s.Hover != nil || s.NoteHover != nil {
 			d.dwell.track(ev.X, ev.Y, hv, inBar, g, s)
 		}
 		if gh := d.plain && !inBar && hv >= 0 && ev.X < g.textX; gh != d.fold.hover {

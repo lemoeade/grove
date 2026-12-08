@@ -63,6 +63,9 @@ const (
 	fmtReposLabel
 	fmtLoadedAgo
 	fmtHistFilterTip
+	fmtBlameStatus
+	fmtBlameTip
+	fmtModified
 )
 
 // gedStyleCacheKey 缓存编辑器基础样式（含 fullCodeTheme 与 bracketColors），主题、字体或风格不变时每帧零分配复用。

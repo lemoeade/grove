@@ -82,7 +82,8 @@ type Settings struct {
 	ShowStashes   bool      `json:"showStashes,omitempty"`   // 贮藏组和段头的贮藏数；关着时贮藏、弹出贮藏照常能用
 	AuthorName    string    `json:"authorName,omitempty"`    // 提交时改用的作者，空为用 git 自己的配置（默认）
 	AuthorEmail   string    `json:"authorEmail,omitempty"`   //
-	InlineBlame   bool      `json:"inlineBlame,omitempty"`   // 行内 blame：光标所在行的行尾显示作者、时间和提交摘要，默认关
+	NoInlineBlame bool      `json:"noInlineBlame,omitempty"` // 不显示行内 blame（默认显示，存反面：光标所在行的行尾写作者、时间和提交摘要；老版本存正面的 inlineBlame、默认关，LoadState 认）
+	NoBlameStatus bool      `json:"noBlameStatus,omitempty"` // 状态栏不写光标所在行的作者和时间（默认写，存反面：VS Code 的 git.blame.statusBarItem.enabled）
 	WebHosts      []WebHost `json:"webHosts,omitempty"`      // "在网页打开"按哪种风格拼地址：主机名不带关键字的自建 GitLab / Gitea 在这里指
 
 	// 格式化（app/format.go）

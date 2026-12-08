@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -169,6 +170,38 @@ func (hm HistMod) ShowFileHistory(r *Repo, rel string, dir bool) {
 	hm.a.W.Lay.HistAll, hm.a.W.Lay.RightBar = false, true
 	hm.a.MarkDirty()
 	hm.LoadHistory(r, true)
+}
+
+// docHistory 是标签 d 的文件历史看哪个仓库的哪个文件：文件、某次提交里的版本、一项变更的 Diff；
+// 别的标签、普通文件夹里的、没跟踪的没有（ok 为 false）。
+func (hm HistMod) docHistory(d *docs.Doc) (r *Repo, rel string, ok bool) {
+	if d == nil || d.Root == "" {
+		return nil, "", false
+	}
+	switch {
+	case d.FromGit():
+		rel = d.Change.Path
+	case d.IsFile():
+		rel = d.Rel
+	}
+	r = hm.a.RepoFor(d.Root)
+	if rel == "" || r == nil || r.Plain || ChangedIn(r, rel) == '?' {
+		return nil, "", false
+	}
+	return r, rel, true
+}
+
+// CanShowDocHistory 是标签 d 有文件历史可看（file.history、标签右键）。
+func (hm HistMod) CanShowDocHistory(d *docs.Doc) bool {
+	_, _, ok := hm.docHistory(d)
+	return ok
+}
+
+// ShowDocHistory 在右栏看标签 d 那个文件的历史。
+func (hm HistMod) ShowDocHistory(d *docs.Doc) {
+	if r, rel, ok := hm.docHistory(d); ok {
+		hm.ShowFileHistory(r, rel, false)
+	}
 }
 
 // ClearFileHistory 去掉文件历史的筛选（右栏里那个胶囊上的 ×）。

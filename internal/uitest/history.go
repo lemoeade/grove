@@ -27,6 +27,9 @@ func HistDone(h *app.History) bool { return h.Done }
 // HistErr 是上一次读历史的错。
 func HistErr(h *app.History) error { return h.Err }
 
+// HistPath 是文件历史在看哪个文件（"" 没在看）。
+func HistPath(h *app.History) string { return h.Path }
+
 // HistSel 是历史列表里选中的行（有改动时第 0 行是"未提交的改动"）。
 func HistSel(h *app.History) int { return h.Sel }
 

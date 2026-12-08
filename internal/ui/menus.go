@@ -1013,6 +1013,11 @@ func tabMenu(win *app.Window, actApp tabRevealAppActs, actEd app.EdMod, actGit a
 			actApp.AfterFrame(func() { actApp.RevealDoc(d) })
 		}
 	}
+	if (d.IsFile() || d.FromGit()) && d.Snapshot == 0 { // Zed 的 View File History 也在标签的右键里
+		if m.Item(i18n.T("查看文件历史")).Disabled(!actHist.CanShowDocHistory(d)).Chosen() {
+			actHist.ShowDocHistory(d)
+		}
+	}
 	if d.IsFile() && d.Snapshot == 0 {
 		localHistItem(actHist.LocalHist, actHist.ShowLocalHistory, m, d.Abs)
 	}

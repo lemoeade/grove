@@ -2673,5 +2673,10 @@
   "文件太大": "File too large",
   "设置文件超过 %d MB": "The settings file is over %d MB",
   "重定向超过 5 次，停下了": "Stopped after 5 redirects",
-  "等服务器的时候文件改了，没有重命名": "The file changed while waiting for the language server; nothing was renamed"
+  "等服务器的时候文件改了，没有重命名": "The file changed while waiting for the language server; nothing was renamed",
+  "修改于 %s": "Modified %s",
+  "打开 diff": "Open Diff",
+  "点了在历史里显示": "Click to show in History",
+  "状态栏 blame": "Status bar blame",
+  "状态栏写光标所在行是谁、多久前改的；点了在右栏历史里看那次提交（改了没保存时不显示）": "The status bar shows who last changed the line with the caret and when; click it to see that commit in the history (hidden while there are unsaved changes)"
 }

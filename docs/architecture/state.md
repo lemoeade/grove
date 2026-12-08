@@ -221,11 +221,12 @@ still read new files; they just don't use the new content. Keys not set in `sett
 
 - top-level `histNoGraph`;
 - in settings: `noDiagrams`, `noRemoteImages`, `noPreviewScrollSync`, `noEditorScrollSync`, `noStickyScroll`, `noWordComplete`,
-  `noHoverDefinition`, `noLocalHistory`, `treeNoFollow`, `treeNoCompact`, `treeNoGuides`, `treeNoStatusColors`;
+  `noHoverDefinition`, `noLocalHistory`, `treeNoFollow`, `treeNoCompact`, `treeNoGuides`, `treeNoStatusColors`,
+  `noInlineBlame`, `noBlameStatus`;
 - plus `treeIconsPlain`, colored by default and stored inverted.
 
 The old positive, default-off `treeStatusColors` is recognized by `legacyTreeColors` (a stored false is read as
-`treeNoStatusColors`); the old `softWrap` switch is read by `legacySoftWrap` as `wrap: "all"`.
+`treeNoStatusColors`), and the old `inlineBlame` by `legacyInlineBlame` the same way; the old `softWrap` switch is read by `legacySoftWrap` as `wrap: "all"`.
 
 **`clamp` cleans up data on read**, dropping only what it can't make sense of and keeping valid data as is:
 

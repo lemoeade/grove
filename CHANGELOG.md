@@ -4,6 +4,16 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- The status bar shows who last changed the line with the caret and how long ago, as in VS Code. Hover for the commit,
+  click to find it in the history. Turn it off with Settings → Git → Status bar blame.
+- Inline blame is on by default: the end of the line with the caret shows its author, time and commit message. Turn it
+  off with View → Show Inline Blame or in Settings → Git.
+- Resting the pointer on the inline blame opens a card with the commit's message, author and date, and buttons to show
+  it in the history, open its diff or copy its hash.
+- View File History is in the File menu, the Command Palette and the tab context menu, and works from diff tabs too.
+- File tooltips in the tree show the modification date as well as how long ago it was; hovering the file size in the
+  status bar shows it for the open file.
+
 ## v0.6.1 — 2026-12-06
 
 - Preview builds for Linux (x86-64) and Windows (x86-64). Grove is built for them with every release now, but it is

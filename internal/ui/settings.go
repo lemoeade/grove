@@ -259,7 +259,8 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			toggleRow(5, "提交后推送", "提交成功后马上推送当前分支（默认关）", "autoPush"),
 			toggleRow(5, "在 Git 栏显示工作树", "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）", "showWorktrees"),
 			toggleRow(5, "在 Git 栏显示贮藏", "贮藏组和段头的贮藏数；关着时贮藏还在，贮藏、弹出贮藏照常能用（默认关）", "showStashes"),
-			toggleRow(5, "行内 blame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）", "inlineBlame"),
+			toggleRow(5, "行内 blame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）", "noInlineBlame"),
+			toggleRow(5, "状态栏 blame", "状态栏写光标所在行是谁、多久前改的；点了在右栏历史里看那次提交（改了没保存时不显示）", "noBlameStatus"),
 			textRow(5, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", "authorName", ""),
 			textRow(5, "作者邮箱", "", "authorEmail", ""),
 			{5, "网页风格", webHostsDesc, func(c *wui.Context, _, _ string) {

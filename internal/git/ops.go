@@ -1072,6 +1072,14 @@ func Ago(t time.Time) string {
 	}
 }
 
+// AgoAt 是具体的时间再加多久前："2026-12-07 14:03（3 小时前）"（本地时区）；零值为空。
+func AgoAt(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.Local().Format("2006-01-02 15:04") + i18n.Paren(Ago(t))
+}
+
 // Short 是提交哈希的前 7 位。
 func Short(hash string) string { return hash[:min(7, len(hash))] }
 

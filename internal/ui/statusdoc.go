@@ -9,6 +9,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
@@ -82,7 +83,11 @@ func docStatus(win *app.Window, actEd app.EdMod, actHist app.HistMod, actMD app.
 		}
 	}
 	if fit == statusFull && (d.Size > 0 || d.Buf != nil) {
-		item(v.statusSize(d.Size))
+		x := item(v.statusSize(d.Size))
+		if d.IsFile() && !d.Mtime.IsZero() { // 磁盘上那份的修改时间
+			ago := git.Ago(d.Mtime)
+			x.Tooltip(st.cachedFmt(fmtModified, d.Mtime.Local().Format("2006-01-02 15:04"), ago, func() string { return i18n.Tf("修改于 %s", git.AgoAt(d.Mtime)) }))
+		}
 	}
 	if fit != statusTight && app.BlameOf(d).Show && app.BlameOf(d).Blame != nil {
 		x := item(i18n.Tn("blame · %d 次提交", app.BlameCommits(app.BlameOf(d).Blame))).Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame"))

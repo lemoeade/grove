@@ -99,7 +99,8 @@ func fullPopulatedState() State {
 				ShowStashes:   true,
 				AuthorName:    "Alice",
 				AuthorEmail:   "alice@example.com",
-				InlineBlame:   true,
+				NoInlineBlame: true,
+				NoBlameStatus: true,
 				WebHosts: []WebHost{
 					{Host: "git.corp.local", Kind: "gitlab"},
 					{Host: "code.example.org", Kind: "gitea"},

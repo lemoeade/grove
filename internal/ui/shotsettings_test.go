@@ -87,7 +87,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 	uitest.ClearToast(a)
 
 	pick := filepath.Join(t.TempDir(), "workbench-settings.json")
-	if err := os.WriteFile(pick, []byte(`{"workbench": "0.18.1", "settings": {"theme": "dark", "editorSize": 14, "accent": "teal", "termDock": "right", "pullMode": "rebase", "autoPush": true, "inlineBlame": true, "colour": "red"}}`), 0o644); err != nil {
+	if err := os.WriteFile(pick, []byte(`{"workbench": "0.18.1", "settings": {"theme": "dark", "editorSize": 14, "accent": "teal", "termDock": "right", "pullMode": "rebase", "autoPush": true, "noInlineBlame": true, "colour": "red"}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	uitest.OnOpenDialog(a, func(mygo.OpenDialogOptions) ([]string, error) { return []string{pick}, nil })

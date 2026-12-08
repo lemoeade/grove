@@ -332,13 +332,13 @@ func (tr TreeMod) RowTip(row TreeRow) string {
 	return t.text
 }
 
-// statTip 是文件提示里的"大小 · 修改时间"（跟着链接；stat 不到、是目录为空）。在后台调。
+// statTip 是文件提示里的"大小 · 修改时间（多久前）"（跟着链接；stat 不到、是目录为空）。在后台调。
 func statTip(abs string) string {
 	fi, err := os.Stat(abs)
 	if err != nil || fi.IsDir() {
 		return ""
 	}
-	return docs.HumanSize(fi.Size()) + " · " + git.Ago(fi.ModTime())
+	return docs.HumanSize(fi.Size()) + " · " + git.AgoAt(fi.ModTime())
 }
 
 // rowTipText 拼一行的提示；stat 是 statTip 取到的（还没取到是空）。

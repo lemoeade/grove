@@ -172,6 +172,8 @@ func TestSettingsWindow(t *testing.T) {
 	st.Scroll(300, 300, 0, -100000) // 终端页滚到了底，Git 页的行多了以后也跟着滚下去了：滚回顶上
 	st.Frame()
 	pick("只快进（--ff-only）", "变基（--rebase）")
+	st.Scroll(300, 300, 0, 100000) // 作者在下面
+	st.Frame()
 	mustClick(t, st, "作者名字")
 	st.Type("某人")
 	st.Frame()

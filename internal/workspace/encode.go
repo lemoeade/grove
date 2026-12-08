@@ -551,7 +551,8 @@ func (e *stateEnc) writeSettings(s *Settings) {
 	e.fieldBoolOmit(&first, "showStashes", s.ShowStashes)
 	e.fieldStrOmit(&first, "authorName", s.AuthorName)
 	e.fieldStrOmit(&first, "authorEmail", s.AuthorEmail)
-	e.fieldBoolOmit(&first, "inlineBlame", s.InlineBlame)
+	e.fieldBoolOmit(&first, "noInlineBlame", s.NoInlineBlame)
+	e.fieldBoolOmit(&first, "noBlameStatus", s.NoBlameStatus)
 	if len(s.WebHosts) > 0 {
 		e.key(&first, "webHosts")
 		e.buf = append(e.buf, '[')

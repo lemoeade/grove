@@ -184,7 +184,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   name is truncated (`cutName` measures text width), the first line of the tooltip is the full name.
 - Folder rows' tooltips include size and most recent change (`app/dirtip.go`): it only `Lstat`s files listed in the tree,
   computed in the background on first hover, counting at most `dirInfoCap` (50,000) files per folder.
-- File rows' tooltips include size and modification time (`statTip` in `app/treeclip.go`). The `Lstat` runs in the background
+- File rows' tooltips include size and modification time, both the date and how long ago (`statTip` in `app/treeclip.go`). The `Lstat` runs in the background
   (a network volume or a stalled disk must not hold up the frame): the first draw shows the tooltip without it (or with the
   previous value) and the row redraws once the result is in.
 

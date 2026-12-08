@@ -36,7 +36,7 @@ func (hm HistMod) CanBlame(d *docs.Doc) bool {
 // ToggleBlame 开关当前标签的 blame 装订线。
 func (hm HistMod) ToggleBlame() { hm.ToggleDocBlame(hm.edTabs().CurrentDoc()) }
 
-// ToggleDocBlame 开关 d 的 blame 装订线（编辑器右键的那一项不一定是当前标签）。关掉时（行内 blame 也没开）扔掉读好的（再开重读）。
+// ToggleDocBlame 开关 d 的 blame 装订线（编辑器右键的那一项不一定是当前标签）。关掉时（行内、状态栏的也没开）扔掉读好的（再开重读）。
 func (hm HistMod) ToggleDocBlame(d *docs.Doc) {
 	if !hm.CanBlame(d) {
 		return
@@ -48,9 +48,15 @@ func (hm HistMod) ToggleDocBlame(d *docs.Doc) {
 	}
 }
 
-// wantBlame 是 d 要读 blame：开着装订线，或开着行内 blame 的文件标签。
+// wantBlame 是 d 要读 blame：开着装订线，或者是文件标签、开着行内或状态栏 blame。
 func (hm HistMod) wantBlame(d *docs.Doc) bool {
-	return BlameOf(d).Show || hm.a.W.Shared.Settings.InlineBlame && d.IsFile()
+	return BlameOf(d).Show || hm.lineBlameOn() && d.IsFile()
+}
+
+// lineBlameOn 是要写光标所在行的 blame：行内的或状态栏的（默认都开）。
+func (hm HistMod) lineBlameOn() bool {
+	s := &hm.a.W.Shared.Settings
+	return !s.NoInlineBlame || !s.NoBlameStatus
 }
 
 func dropBlame(d *docs.Doc) {
@@ -60,11 +66,11 @@ func dropBlame(d *docs.Doc) {
 
 // ToggleInlineBlame 开关行内 blame（命令面板、视图菜单、编辑器右键；和设置 Git 页那一项是同一个，所有窗口一起）。
 func (hm HistMod) ToggleInlineBlame() {
-	hm.a.W.Shared.Settings.InlineBlame = !hm.a.W.Shared.Settings.InlineBlame
+	hm.a.W.Shared.Settings.NoInlineBlame = !hm.a.W.Shared.Settings.NoInlineBlame
 	hm.prefs().SettingsChanged()
 }
 
-// dropInlineBlames 在关掉行内 blame 后扔掉没开装订线的标签读好的 blame（设置改了之后调）。行尾那一条下一帧画它的时候拿掉（SyncInlineBlame）。
+// dropInlineBlames 在关掉行内和状态栏 blame 后扔掉没开装订线的标签读好的 blame（设置改了之后调）。行尾那一条下一帧画它的时候拿掉（SyncInlineBlame）。
 func (hm HistMod) dropInlineBlames() {
 	for _, d := range hm.edTabs().AllDocs() {
 		if b := BlameOf(d); !hm.wantBlame(d) && (b.Blame != nil || b.Err != "") {
@@ -76,17 +82,40 @@ func (hm HistMod) dropInlineBlames() {
 // inlineBlameMax 是行内 blame 里提交摘要最多几个字，再长截断加"…"。
 const inlineBlameMax = 60
 
-// SyncInlineBlame 每帧画编辑器前调（行内 blame）：键盘所在（current）的文件标签、开着行内 blame 时按需读 blame，
-// 在光标所在行（多光标是最新的那个，和状态栏的行列一样）的行尾放一条"作者，多久前 · 摘要"。别的标签、关掉了、
+// SyncInlineBlame 每帧画编辑器前调：键盘所在（current）的文件标签、开着行内或状态栏 blame 时按需读 blame
+// （状态栏那一条是 LineBlame）。开着行内的在光标所在行（多光标是最新的那个，和状态栏的行列一样）的行尾放一条"作者，多久前 · 摘要"。别的标签、关掉了、
 // 改了没存或正在重读（行号可能对不上，免得说错人）、读不了、太大都不放（装订线那边有说明）。
 // 界面（ui/gedfile.go）照 d.BlameInlay 画。
 func (hm HistMod) SyncInlineBlame(d *docs.Doc, current bool) {
 	var in text.Inlay
-	if current && hm.a.W.Shared.Settings.InlineBlame && d.IsFile() && hm.CanBlame(d) {
+	if current && hm.lineBlameOn() && d.IsFile() && hm.CanBlame(d) {
 		hm.EnsureBlame(d)
-		in = inlineBlame(d)
+		if !hm.a.W.Shared.Settings.NoInlineBlame {
+			in = inlineBlame(d)
+		}
 	}
 	BlameOf(d).Inlay = in
+}
+
+// LineBlame 是 d 光标所在行最后是哪次提交改的；没读好、正在重读、改了没保存（行号可能对不上，免得说错人）时为 nil。
+func LineBlame(d *docs.Doc) *git.BlameCommit {
+	st := BlameOf(d)
+	if st.Blame == nil || st.Loading || d.Buf == nil || d.Modified() {
+		return nil
+	}
+	line := d.CaretPos().Line
+	if line < 0 || line >= len(st.Blame.Lines) {
+		return nil
+	}
+	return st.Blame.Commits[st.Blame.Lines[line].Hash]
+}
+
+// StatusBlame 是状态栏给 d 写的那次提交（设置"状态栏 blame"，默认开）；关着、是预览、没有时为 nil。
+func (hm HistMod) StatusBlame(d *docs.Doc) *git.BlameCommit {
+	if hm.a.W.Shared.Settings.NoBlameStatus || d.Preview || !hm.CanBlame(d) {
+		return nil
+	}
+	return LineBlame(d)
 }
 
 // inlineBlame 是 d 光标所在行行尾的那一条；Text 为空 = 不放。
@@ -104,7 +133,7 @@ func inlineBlame(d *docs.Doc) text.Inlay {
 	minute := time.Now().Unix() / 60
 	locale := i18n.Locale()
 	if st.inCache.b != b || st.inCache.line != line || st.inCache.minute != minute || st.inCache.locale != locale {
-		cm := b.Commits[b.Lines[line].Hash]
+		cm := LineBlame(d)
 		if cm == nil {
 			st.inCache = inlineBlameCache{b: b, line: line, minute: minute, locale: locale}
 			return text.Inlay{}
@@ -155,6 +184,8 @@ func BlameDim(d *docs.Doc) bool {
 
 // EnsureBlame 在开着 blame（装订线或行内）的标签上按需（重）读：界面每帧画装订线前、SyncInlineBlame 里调。改了没保存时不重读（git blame 读的是
 // 磁盘上的那份），接着用上一次的、画淡一点；一次都还没读过（改着的时候才打开）就先读磁盘上的那份。
+// 没开装订线（只为光标所在行那一条）的是自动读的：等 lineBlameDelay，这期间换到别的标签就不读了，读着的也停掉；
+// 仓库还没读好、没跟踪的文件、改了没保存的（反正不写）不读。
 func (hm HistMod) EnsureBlame(d *docs.Doc) {
 	st := BlameOf(d)
 	if !hm.wantBlame(d) || d.Loading || st.Loading || !hm.CanBlame(d) {
@@ -165,6 +196,10 @@ func (hm HistMod) EnsureBlame(d *docs.Doc) {
 		return
 	}
 	r := hm.a.RepoFor(d.Root)
+	auto := !st.Show
+	if auto && (dirty || !r.Loaded || ChangedIn(r, d.Rel) == '?') {
+		return
+	}
 	key := blameKeyOf(r, d)
 	if dirty {
 		key.Ver = 0 // 读的是磁盘上的，不是这一版：存了以后要重读
@@ -179,11 +214,10 @@ func (hm HistMod) EnsureBlame(d *docs.Doc) {
 	}
 	st.Loading = true
 	root, commit, rel := r.Root, d.Commit, d.Rel
-	core.Go(repoScope(hm.a, r), func(ctx context.Context) (*git.Blame, error) {
-		return git.ReadBlame(ctx, root, commit, rel)
-	}, func(b *git.Blame, err error) {
+	apply := func(b *git.Blame, err error) {
 		st.Loading = false
-		if r.Gone() || !hm.wantBlame(d) || errors.Is(err, git.ErrCanceled) {
+		if r.Gone() || !hm.wantBlame(d) || errors.Is(err, git.ErrCanceled) || errors.Is(err, context.Canceled) {
+			st.For = BlameKey{} // 没留下结果：再要的时候重读
 			return
 		}
 		if err != nil {
@@ -191,7 +225,45 @@ func (hm HistMod) EnsureBlame(d *docs.Doc) {
 			return
 		}
 		st.Blame, st.Err = b, ""
+	}
+	if !auto {
+		core.Go(repoScope(hm.a, r), func(ctx context.Context) (*git.Blame, error) {
+			return git.ReadBlame(ctx, root, commit, rel)
+		}, apply)
+		return
+	}
+	run := &hm.a.Ws.Hist.lineBlame
+	if run.st != nil { // 顶掉上一个标签还没读完的：它的 apply 不会来了，回到没读过，切回去再读
+		run.st.Loading, run.st.For = false, BlameKey{}
+	}
+	run.st = st
+	scope := repoScope(hm.a, r)
+	n, ctx := run.latest.NextCtx(scope.Ctx)
+	// 不用 GoLatest：仓库移除时它不回调，标签会一直停在"正在读"
+	core.Go(core.Scope{Ctx: ctx, Up: scope.Up}, func(ctx context.Context) (*git.Blame, error) {
+		select {
+		case <-ctx.Done():
+			return nil, git.ErrCanceled
+		case <-time.After(lineBlameDelay):
+		}
+		return git.ReadBlame(ctx, root, commit, rel)
+	}, func(b *git.Blame, err error) {
+		if !run.latest.Is(int(n)) {
+			return // 顶掉的：状态在顶掉的时候收拾过了
+		}
+		run.latest.Cancel()
+		run.st = nil
+		apply(b, err)
 	})
+}
+
+// lineBlameDelay 是只为光标所在行读 blame 时先等多久：在文件树、标签之间快速翻的时候不给每个文件都跑一遍 git blame。
+const lineBlameDelay = 250 * time.Millisecond
+
+// lineBlameRun 是窗口里正在为光标所在行读的那一个（同时只读一个，换了标签顶掉上一个）。
+type lineBlameRun struct {
+	latest core.Latest
+	st     *BlameState // 在读的那个标签的；nil 没有在读
 }
 
 // blameErrText 是读不了 blame 时装订线顶上的说明。

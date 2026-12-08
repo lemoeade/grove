@@ -224,7 +224,8 @@ var settingsSchema = []Setting{
 	toggleField("showStashes", func(s *Settings) *bool { return &s.ShowStashes }),
 	textField("authorName", func(s *Settings) *string { return &s.AuthorName }),
 	textField("authorEmail", func(s *Settings) *string { return &s.AuthorEmail }),
-	toggleField("inlineBlame", func(s *Settings) *bool { return &s.InlineBlame }),
+	invertedField("noInlineBlame", func(s *Settings) *bool { return &s.NoInlineBlame }),
+	invertedField("noBlameStatus", func(s *Settings) *bool { return &s.NoBlameStatus }),
 
 	// 格式化、检查
 	toggleField("formatOnSave", func(s *Settings) *bool { return &s.FormatOnSave }),

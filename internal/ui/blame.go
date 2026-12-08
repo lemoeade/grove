@@ -166,7 +166,7 @@ func blameSeg(actHist app.HistMod, actEd app.EdMod, c *wui.Context, d *docs.Doc,
 		seg.Label(i18n.T("还没提交的改动")).Tooltip(i18n.T("还没提交的改动"))
 	} else {
 		seg.Label("blame" + i18n.Colon() + cm.Short + " " + who + " " + cm.Summary).
-			Tooltip(cm.Hash + "\n" + cm.Author + " <" + cm.Email + ">\n" + cm.Time.Format("2006-01-02 15:04") + "\n" + cm.Summary).
+			Tooltip(blameTip(cm)).
 			Cursor(wui.CursorPointer)
 		ctxMenu(seg, func(m menu) { blameMenu(actHist, actEd, m, d, cm) })
 	}
@@ -197,6 +197,73 @@ func blameSeg(actHist app.HistMod, actEd app.EdMod, c *wui.Context, d *docs.Doc,
 			actHist.ShowInHistory(r, cm.Hash)
 		}
 	}
+}
+
+// blameTip 是一次提交的悬停提示：哈希、作者、具体时间和摘要（装订线、状态栏）。
+func blameTip(cm *git.BlameCommit) string {
+	return cm.Hash + "\n" + cm.Author + " <" + cm.Email + ">\n" + git.AgoAt(cm.Time) + "\n" + cm.Summary
+}
+
+// blameStatus 是状态栏里光标所在行的 blame："作者，多久前"（VS Code 的 git.blame.statusBarItem），悬停看提交，
+// 点了在右栏历史里选中它；没提交的行只写一句。画在语言服务器和行列的左边：换行时它变宽变窄，右边的几项不动。
+func blameStatus(st *winState, actHist app.HistMod, actEd app.EdMod, c *wui.Context, d *docs.Doc, fit statusFit) {
+	if fit != statusFull {
+		return
+	}
+	cm := actHist.StatusBlame(d)
+	if cm == nil {
+		return
+	}
+	t := c.Theme()
+	item := func(s string) wui.Element {
+		return wui.Text(c, s).FontSize(10.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MaxWidth(blameStatusMax).Shrink(0)
+	}
+	if cm.Uncommitted() {
+		item(i18n.T("未提交的改动"))
+		return
+	}
+	ago := git.Ago(cm.Time)
+	s := st.cachedFmt(fmtBlameStatus, cm.Hash, ago, func() string { return cm.Author + i18n.Comma() + ago })
+	tip := st.cachedFmt(fmtBlameTip, cm.Hash, ago, func() string { return blameTip(cm) + "\n" + i18n.T("点了在历史里显示") })
+	x := item(s).Label("blame" + i18n.Colon() + s).Tooltip(tip).Cursor(wui.CursorPointer)
+	if x.Hovered() {
+		x.TextColor(t.Text)
+	}
+	if x.Clicked() {
+		if r := actEd.RepoOf(d); r != nil {
+			actHist.ShowInHistory(r, cm.Hash)
+		}
+	}
+}
+
+// blameStatusMax 是状态栏那一条最宽多少，作者名字太长的截断。
+const blameStatusMax = 220
+
+// blameCard 是停在行内 blame 上弹的卡片（悬停提示的 Body 是 *git.BlameCommit）：摘要、作者和时间，
+// 再一行：哈希（在历史里显示）、这次提交里这个文件的 diff、复制哈希。
+func blameCard(actHist app.HistMod, actEd app.EdMod, c *wui.Context, d *docs.Doc, cm *git.BlameCommit) {
+	t := c.Theme()
+	wui.Text(c, cm.Summary).FontSize(t.FontSize - 1).FontWeight(600).TextColor(t.Text).Shrink(1)
+	wui.Text(c, cm.Author+" <"+cm.Email+">").FontSize(t.FontSize - 1).TextColor(t.TextMuted).Shrink(1)
+	wui.Text(c, git.AgoAt(cm.Time)).FontSize(t.FontSize - 1).TextColor(t.TextMuted).Shrink(1)
+	done := func(fn func()) {
+		app.PopupsOf(d).CloseTip()
+		fn()
+		c.Invalidate()
+	}
+	wui.Row(c).Gap(t.Space(1)).AlignItems(wui.Center).Children(func() {
+		if linkButton(c, cm.Short, i18n.T("在历史里显示")).Clicked() {
+			if r := actEd.RepoOf(d); r != nil {
+				done(func() { actHist.ShowInHistory(r, cm.Hash) })
+			}
+		}
+		if linkButton(c, i18n.T("打开 diff"), i18n.T("打开这次提交里这个文件的 diff")).Clicked() {
+			done(func() { actHist.BlameDiff(d, cm) })
+		}
+		if linkButton(c, i18n.T("复制哈希"), cm.Hash).Clicked() {
+			done(func() { actHist.CopyBlameHash(cm) })
+		}
+	})
 }
 
 // blameMenu 是 blame 一段的右键菜单。

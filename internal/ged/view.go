@@ -110,6 +110,7 @@ type Style struct {
 	Squiggles []Squiggle
 	// Notes 是画在行尾后面的淡字（行内 blame），颜色 NoteColor；不占位置，光标、选择碰不到它。
 	Notes     []Note
+	NoteHover func(line int) // 指针在第 line 行的 Notes 上停稳了（HoverDelay）；走了和 Hover 一样报 Hover(-1, 0)。nil 不接
 	NoteColor wui.Color
 	// Brackets 是括号按层上色（VS Code 的 bracket pair colorization）用的几种颜色，一层一种、轮着用；
 	// 字符串、注释里的括号不算。空的不上色。

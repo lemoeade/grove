@@ -188,6 +188,10 @@ func TestReadSettingsFileTreeStatusColorsMigration(t *testing.T) {
 	if err != nil || s.TreeNoStatusColors || len(ignored) != 0 {
 		t.Fatalf("已有新键时不应被老键覆盖：%+v ignored=%v err=%v", s, ignored, err)
 	}
+	s, ignored, err = ReadSettingsFile([]byte(`{"settings":{"inlineBlame":true}}`)) // 行内 blame 的老键一样
+	if err != nil || s.NoInlineBlame || len(ignored) != 0 {
+		t.Fatalf("inlineBlame 迁移失败：%+v ignored=%v err=%v", s, ignored, err)
+	}
 	_, ignored, err = ReadSettingsFile([]byte(`{"settings":{"treeStatusColors":"nope"}}`))
 	if err != nil || !slices.Equal(ignored, []string{"treeStatusColors"}) {
 		t.Fatalf("非法类型应记入 ignored：%v %v", ignored, err)
