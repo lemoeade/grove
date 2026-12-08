@@ -13,6 +13,9 @@ What changed in each version, newest first.
 - View File History is in the File menu, the Command Palette and the tab context menu, and works from diff tabs too.
 - File tooltips in the tree show the modification date as well as how long ago it was; hovering the file size in the
   status bar shows it for the open file.
+- Windows: opening a workspace no longer flashes a console window for every Git command. The same goes for language
+  servers, formatters and linters.
+- Windows: empty folders show in the file tree.
 
 ## v0.6.1 — 2026-12-06
 

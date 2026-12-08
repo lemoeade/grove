@@ -351,6 +351,8 @@ Add new problems to the matching section. If a similar entry already exists, upd
 
 ## Git
 
+- On Windows, Grove.exe is a GUI program without a console, so every console program it starts (`git`, language servers) gets a console window of its own unless told otherwise: opening a workspace flashed dozens of them.
+  Commands go through `shellrun.SetProcGroup`, or call `shellrun.HideConsole` when they don't need a process group; `TestNoConsoleWindow` fails on an `exec.Command` that does neither.
 - `git.Run` can return output together with an error. Check `err` to decide whether it failed; don't judge by whether the output is empty.
 - Resolve symlinks when comparing paths: `git worktree list`, `git rev-parse --show-toplevel` and `AddRepoDir` return real paths (the `/var/…` of `t.TempDir()` comes back as `/private/var/…`),
   while paths stored in the workspace or built by hand may not be. To decide "already open", nesting inside a repo, where a branch is checked out, or whether a submodule has been added, always use `git.SamePath` / `git.Under`, never `==` or `strings.HasPrefix`.

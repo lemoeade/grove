@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -55,7 +56,9 @@ type LSPMem struct {
 // sampleLSPMem 量每个进程组（组号就是语言服务器的进程号：起的时候 Setpgid）里的进程数和常驻内存；
 // 跑一次 ps，在后台 goroutine 里调（System.LSPSampleMem；测试换成假的）。
 func sampleLSPMem(pgids []int) map[int]LSPMem {
-	out, err := exec.Command("ps", "-A", "-o", "pgid=,rss=").Output()
+	cmd := exec.Command("ps", "-A", "-o", "pgid=,rss=")
+	shellrun.HideConsole(cmd)
+	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}

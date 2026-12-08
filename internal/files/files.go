@@ -4,12 +4,10 @@
 package files
 
 import (
-	"bytes"
 	"context"
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1228,63 +1226,18 @@ func (t *Tree) Diff(root string, dirs, paths []string) Delta {
 // （app 的 lazyEmpty）。是变量只为测试调小。
 var MaxEmptyScan = 20000
 
-// FindEmpty 是 root（磁盘路径）下的空目录（find -type d -empty，不进 .git），仓库内路径、排好序；
-// in 不空时只在这几个目录（仓库内路径）里找。读不了的目录跳过（find 退出码不是 0，读到的照用）。
+// FindEmpty 是 root（磁盘路径）下的空目录（findEmpty：find，Windows 上是 walkEmpty；不进 .git），仓库内路径、排好序；
+// in 不空时只在这几个目录（仓库内路径）里找。读不了的目录跳过，读到的照用。
 // 子模块、嵌套仓库里的也会列出来，调用方去掉。只读磁盘，在后台调；ctx 取消了返回 nil。
 func FindEmpty(ctx context.Context, root string, in ...string) []string {
-	starts := []string{"."}
-	if len(in) > 0 {
-		starts = make([]string, len(in))
-		for i, d := range in {
-			starts[i] = "./" + d // 不让 - 开头的名字被当成 find 的选项
-		}
-	}
-	return findEmpty(ctx, root, starts, nil)
+	return findEmpty(ctx, root, in, nil)
 }
-
-// MaxEmptySkip 是 FindEmptySkip 最多不进的目录数：每个是 find 的一个 -path，太多了每一项都比一遍反而慢；
-// 浅的先算，多出来的照样进去找（调用方本来就再去掉被忽略的）。
-const MaxEmptySkip = 500
 
 // FindEmptySkip 和 FindEmpty 一样整棵找，但不进 skip 里的目录（仓库内路径，末尾的 / 可有可无），它们自己也不列：
 // 被忽略的 node_modules 那样的目录里的空目录反正不显示，整棵走一遍却要几秒（回测：一个大仓库 6.9 s → 0.2 s）。
 func FindEmptySkip(ctx context.Context, root string, skip []string) []string {
-	skip = slices.Clone(skip)
-	if len(skip) > MaxEmptySkip {
-		slices.SortStableFunc(skip, func(a, b string) int {
-			return strings.Count(strings.TrimSuffix(a, "/"), "/") - strings.Count(strings.TrimSuffix(b, "/"), "/")
-		})
-		skip = skip[:MaxEmptySkip]
-	}
-	return findEmpty(ctx, root, []string{"."}, skip)
+	return findEmpty(ctx, root, nil, skip)
 }
-
-// findEmpty 跑 find：starts 下的空目录，不进 .git 和 skip 里的。
-func findEmpty(ctx context.Context, root string, starts, skip []string) []string {
-	args := append(starts, "(", "-name", ".git")
-	for _, d := range skip {
-		if d = strings.TrimSuffix(d, "/"); d != "" {
-			args = append(args, "-o", "-path", "./"+globEscape.Replace(d))
-		}
-	}
-	cmd := exec.CommandContext(ctx, "find", append(args, ")", "-prune", "-o", "-type", "d", "-empty", "-print0")...)
-	cmd.Dir = root
-	out, _ := cmd.Output()
-	if ctx.Err() != nil {
-		return nil
-	}
-	var dirs []string
-	for _, p := range bytes.Split(out, []byte{0}) {
-		if d, ok := strings.CutPrefix(string(p), "./"); ok && d != "" {
-			dirs = append(dirs, d)
-		}
-	}
-	slices.Sort(dirs)
-	return slices.Compact(dirs)
-}
-
-// globEscape 让 find -path 按字面比：目录名里的 [ * ? \ 不当通配符（[id] 那样的目录）。
-var globEscape = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`)
 
 // SetEmpty 放进整棵找到的空目录 dirs（FindEmpty 再去掉被忽略的；gen 是那次读文件列表的编号，
 // 不是最近一次 Start 的不放）：记进 Extra（之后整棵重读时 WithExtra 留着它们）、树里建出来；

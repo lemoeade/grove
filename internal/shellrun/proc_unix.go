@@ -10,6 +10,9 @@ import (
 	"time"
 )
 
+// HideConsole 只在 Windows 上有事做（不弹控制台窗口）。
+func HideConsole(*exec.Cmd) {}
+
 // SetProcGroup 让命令独占一个进程组；ctx 取消或超时时，若 grace > 0 先向整组发 SIGTERM、
 // 等进程组清空或超过 grace 再 SIGKILL，grace <= 0 直接 SIGKILL，并设置 WaitDelay（在 Wait 回收前结束残留子进程，避免 PID 复用误杀）。
 func SetProcGroup(c *exec.Cmd, grace time.Duration) {

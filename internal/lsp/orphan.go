@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 孤儿清理：Grove 被强杀（kill -9、崩在 cgo 里）时来不及停语言服务器，它们被 launchd（pid 1）收养后接着跑、占内存。
@@ -63,6 +65,7 @@ func procFacts(pid int) (procInfo, error) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, psPath, "-o", "ppid=,pgid=,lstart=,comm=", "-p", strconv.Itoa(pid))
 	cmd.Env = []string{"LC_ALL=C", "TZ=UTC", "PATH=/usr/bin:/bin"}
+	shellrun.HideConsole(cmd)
 	out, _ := cmd.Output() // 进程不在或超时时没有输出
 	if err := ctx.Err(); err != nil {
 		return procInfo{}, err

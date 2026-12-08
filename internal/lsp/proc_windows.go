@@ -6,11 +6,13 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
-func setProcAttr(c *exec.Cmd) {}
+func setProcAttr(c *exec.Cmd) { shellrun.HideConsole(c) }
 
-func setEnvProcAttr(c *exec.Cmd) {}
+func setEnvProcAttr(c *exec.Cmd) { shellrun.HideConsole(c) }
 
 func (p *execProc) killGroupLocked() {}
 
