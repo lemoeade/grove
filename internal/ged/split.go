@@ -16,7 +16,7 @@ const splitMin = 0.15
 // near 是 x 在并排时中间那道线上（左右各 3 pt 的热区）。
 func (sp *splitter) near(x float32, g geom) bool {
 	d := sp.d
-	return !d.unified && x >= g.paneW[0]-3 && x <= g.paneX[1]+3
+	return !d.unified && x >= g.paneW[0]-3 && x <= g.paneW[0]+4
 }
 
 // input 管中间那道线：按住拖改两边的宽，双击还原成一半；指针在线上时记 hover（换成左右拖的指针）。

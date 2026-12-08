@@ -11,8 +11,9 @@ import (
 )
 
 // 这个文件是 Diff 标签里一块改动（hunk）上的按钮：未暂存的 diff（索引 ↔ 工作区）能暂存、丢弃这一块，
-// 已暂存的（HEAD ↔ 索引）能取消暂存这一块。补丁由 git.HunkPatch 按这个 Diff 标签读到的两边原样内容算，
-// 交给 git apply：暂存是 --cached，取消暂存是 --cached -R，丢弃是 -R（改工作区，先问）。
+// 已暂存的（HEAD ↔ 索引）能取消暂存这一块。补丁由 git.HunkPatch 按这个 Diff 标签两边原样的内容算（新的一边能改时是
+// 缓冲区里的，newSide），交给 git apply：暂存是 --cached，取消暂存是 --cached -R。丢弃是改缓冲区（discardIn，能撤销）；
+// 文件改不了时才是 git apply -R（改工作区，先问）。
 
 // HunkOps 是 d 这个 Diff 标签的每一块上能点什么。未跟踪、有冲突、提交里的，以及新加 / 删掉 / 改了类型的
 // 整个文件没有：那些在 Git 栏按整个文件做。
@@ -33,7 +34,7 @@ func HunkOps(d *docs.Doc) (stage, unstage, discard bool) {
 // hunkPatch 是 d 里第 h 块的补丁：stage 为真时从旧的一边套上这一块（git apply 正着打），否则从新的一边
 // 去掉这一块（反着打）。ok 为 false 时这一块已经对不上（diff 刚重读过），什么也不做。
 func hunkPatch(d *docs.Doc, h text.DiffHunk, stage bool) (string, bool) {
-	old, nw := d.Raw[0], d.Raw[1]
+	old, nw := d.Raw[0], newSide(d)
 	if stage {
 		to, ok := git.ReplaceLines(old, h.OldStart, h.OldEnd, nw, h.NewStart, h.NewEnd)
 		return git.HunkPatch(d.Change.Path, old, to), ok
@@ -58,7 +59,8 @@ func (om OpsMod) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage boo
 		om.a.Fail(label, errHunkStale())
 		return
 	}
-	om.runOp(r, label, patch, hunkNote(d, h), nil, append(args, "-")...)
+	note := hunkNote(d, h)
+	om.afterSave(d, func() { om.runOp(r, label, patch, note, nil, append(args, "-")...) })
 }
 
 // errHunkStale 是这一块和 diff 读到的两边对不上了（刚重读过）。
@@ -76,7 +78,7 @@ func (om OpsMod) UnstageHunk(d *docs.Doc, h text.DiffHunk) {
 	om.applyHunk(d, h, i18n.T("取消暂存这一块"), false, "apply", "--cached", "-R", "--whitespace=nowarn")
 }
 
-// DiscardHunk 丢弃未暂存 diff 里的一块（git apply -R，改工作区里的文件）；先问。补丁在问之前就按问的那一块算好：
+// DiscardHunk 丢弃未暂存 diff 里的一块：能改的改缓冲区（能撤销，不问）；不能改的 git apply -R，先问。补丁在问之前就按问的那一块算好：
 // 问着的时候 diff 重读了（Raw 换了），按新内容和旧行号再算会丢掉别的行；算好的补丁带着上下文，
 // 工作区变了 git apply 对不上就不改。
 func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
@@ -85,6 +87,14 @@ func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 		return
 	}
 	label := i18n.T("丢弃这一块")
+	if f := diffFile(d); f != nil {
+		if h.OldEnd > d.DiffModel.Old.LineCount() || h.NewEnd > f.Buf.LineCount() {
+			om.a.Fail(label, errHunkStale())
+			return
+		}
+		om.discardIn(d, label, docs.RevertHunkEdit(d.DiffModel.Old.Snapshot(), f.Buf.Snapshot(), h))
+		return
+	}
 	patch, ok := hunkPatch(d, h, false)
 	if !ok || patch == "" {
 		om.a.Fail(label, errHunkStale())

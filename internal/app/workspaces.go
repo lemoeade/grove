@@ -293,7 +293,7 @@ func (sp SpaceMod) LeaveQuestion() (title, msg string, buttons []string) {
 	switch l.Step {
 	case LeaveDirty:
 		var names []string
-		for _, d := range sp.edTabs().AllDocs() {
+		for _, d := range sp.edTabs().LiveDocs() {
 			if d.Modified() && d.Copy == 0 && len(names) < 3 {
 				names = append(names, d.Title)
 			}
@@ -441,6 +441,7 @@ type spaceEdTabsDeps interface {
 	AllDocs() []*docs.Doc
 	CurrentDoc() *docs.Doc
 	DirtyDocs() int
+	LiveDocs() []*docs.Doc
 	SaveAll()
 	docIndex(d *docs.Doc) int
 	restoreTabs(s *workspace.Session)

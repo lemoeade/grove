@@ -416,7 +416,7 @@ func (lm LSPMod) modifiedElsewhere(abs string) bool {
 		if o == lm.a {
 			continue
 		}
-		for _, d := range o.LSP().edTabs().AllDocs() {
+		for _, d := range o.LSP().edFiles().LiveDocs() {
 			if d.IsFile() && d.Buf != nil && filepath.Clean(d.Abs) == abs && d.Modified() {
 				return true
 			}
@@ -789,7 +789,7 @@ func (lm LSPMod) recheck(p *refactorPlan) error {
 			return fail(i18n.T("仓库已经不在列表里了"))
 		}
 		if f.buf != nil {
-			if !slices.Contains(lm.edTabs().AllDocs(), f.d) || f.d.Buf != f.buf {
+			if !slices.Contains(lm.edFiles().LiveDocs(), f.d) || f.d.Buf != f.buf {
 				return fail(i18n.T("标签已经关了"))
 			}
 			if f.buf.Version() != f.ver {

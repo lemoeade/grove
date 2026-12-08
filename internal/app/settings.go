@@ -153,7 +153,7 @@ func (ps PrefsMod) OnBlur() {
 	ps.a.MarkDirty()
 	ps.term().noteTermDirsLater()
 	if ps.a.W.Shared.Settings.AutoSave == "blur" {
-		for _, d := range ps.ed().AllDocs() {
+		for _, d := range ps.ed().LiveDocs() {
 			if canAutoSave(d) {
 				ps.ed().autoWrite(d, true)
 			}

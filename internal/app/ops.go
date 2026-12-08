@@ -310,6 +310,16 @@ type opsEdOpenDeps interface {
 
 func (om OpsMod) edOpen() opsEdOpenDeps { return om.a.Ed() }
 
+// opsEdFilesDeps 是Git 操作模块在 Diff 里改文件用的编辑器模块方法。
+type opsEdFilesDeps interface {
+	LiveDocs() []*docs.Doc
+	WriteDoc(d *docs.Doc, tidy bool) error
+	askOverwrite(d *docs.Doc, write func()) bool
+	holdFile(d *docs.Doc, abs string) *docs.Doc
+}
+
+func (om OpsMod) edFiles() opsEdFilesDeps { return om.a.Ed() }
+
 // opsEdTabsDeps 是Git 操作模块看、写、关标签和放自己那种标签（变基向导）用的编辑器模块方法。
 type opsEdTabsDeps interface {
 	AllDocs() []*docs.Doc

@@ -48,7 +48,7 @@ func (v *gedDiffView) FindShown() bool { return gedFindShown(v.Diff) }
 
 // 当前那处、跳到哪处在 ged 的 HunkNav 上。
 func (v *gedDiffView) Current() (cur int, inside bool) { return v.HunkNav().Current() }
-func (v *gedDiffView) GoToHunk(i int)                  { v.HunkNav().GoTo(i) }
+func (v *gedDiffView) GoToHunk(i int)                  { v.HunkNav().Jump(i) }
 
 // 查找条在 ged 的 Search 上。
 func (v *gedDiffView) OpenFind()             { v.Search().Open() }
@@ -105,10 +105,11 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 	v.gedFocus = 0
 	s := gedStyle(actMD.EditorFont, c.Theme())
 	s.Label = d.Where()
-	if st.HunkActions { // diffContent 定的：未暂存 / 已暂存的改了的文件，不在就地编辑
+	if st.HunkActions { // diffContent 定的：未暂存 / 已暂存的改了的文件
 		stage, unstage, discard := app.HunkOps(d)
+		s.HunkBarW = hunkBarW(stage, unstage, discard)
 		s.HunkBar = func(c *wui.Context, bar wui.Element, _ int, h ged.Hunk) {
-			hunkActions(actOps.DiscardHunk, actOps.StageHunk, actOps.UnstageHunk, c, bar, d, text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
+			hunkActions(func(d *docs.Doc, h text.DiffHunk) { discardHunk(actOps, d, h) }, actOps.StageHunk, actOps.UnstageHunk, c, bar, d, text.DiffHunk{OldStart: h.OldStart, OldEnd: h.OldEnd, NewStart: h.NewStart, NewEnd: h.NewEnd},
 				stage, unstage, discard)
 		}
 	}
@@ -130,12 +131,18 @@ func gedDiff(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.Gi
 		return mark, txt
 	}
 	s.Copy = func(txt string) { win.Proc.CopyText(txt) }
-	if st.Editable { // 就地编辑：新的一边就是文件标签的缓冲区（BindDiffEdit 接的），打字、撤销都在它上面
+	if st.Editable { // 新的一边就是磁盘上那个文件的缓冲区（BindDiffEdit 接的），打字、撤销都在它上面
 		s.Buf = st.New
 		s.Paste = func() string { return win.Proc.ReadClipboard() }
 		s.Bindings = win.Proc.Keys().DiffEditBindings() // 和文件标签的编辑器一张键位表（改过的键一起变）
 		s.Indent = actRepos.DocIndent(d)
 		s.Tab, _ = actMD.IndentOf(d)
+		s.Fallback = func(cmd text.Command) bool { // ged 自己不做的：只有丢弃光标所在的那一块
+			line, _, ok := g.Caret()
+			return cmd == text.RevertHunk && ok && actOps.RevertDiffHunk(d, line)
+		}
+	} else {
+		s.Denied = func() { actOps.SayDiffLocked(d) }
 	}
 	s.Whitespace = win.Shared.Settings.Whitespace
 	s.Guides = true // 和编辑器一样画缩进参考线
@@ -172,7 +179,7 @@ func wireGedSticky(s *ged.Style, c *wui.Context, outlineOf func(side int, now ti
 }
 
 // gedMenu 是 ged 的 Diff 的右键菜单，照 VS Code 的 Diff 编辑器：剪切 / 复制 / 粘贴；指针下那处改动的暂存 / 取消暂存 / 丢弃，
-// 选中的行的；复制这一行；查找、上 / 下一处；在编辑器中打开这一行；统一、全文、软换行、就地编辑；全选；路径。
+// 选中的行的；复制这一行；查找、上 / 下一处；在编辑器中打开这一行；统一、全文、软换行；全选；路径。
 // 对着的是右键按下的那一处（ged.Diff.ContextMenu().Spot），不一定是当前标签，所以动作都按 d 做。
 func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, m menu, d *docs.Doc) {
 	g, st := viewOf(d).diff, d.DiffModel
@@ -232,8 +239,8 @@ func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 		if unstage && m.Item(i18n.T("取消暂存这一块")).Chosen() {
 			actOps.UnstageHunk(d, eh)
 		}
-		if discard && m.Item(i18n.T("丢弃这一块…")).Danger().Chosen() {
-			actOps.DiscardHunk(d, eh)
+		if discard && m.Item(discardLabel(d, i18n.T("丢弃这一块"))).Danger().Chosen() {
+			discardHunk(actOps, d, eh)
 		}
 	}
 	if stage, unstage, discard := app.LinesOps(d); stage || unstage || discard {
@@ -244,8 +251,8 @@ func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 		if unstage && key(m.Item(i18n.T("取消暂存选中的行")), "diff.unstageLines").Chosen() {
 			actOps.UnstageLines(d)
 		}
-		if discard && key(m.Item(i18n.T("丢弃选中的行…")), "diff.discardLines").Danger().Chosen() {
-			actOps.DiscardLines(d)
+		if discard && key(m.Item(discardLabel(d, i18n.T("丢弃选中的行"))), "diff.discardLines").Danger().Chosen() {
+			discardLines(actOps, d)
 		}
 	}
 	m.Separator()
@@ -285,16 +292,36 @@ func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 	if key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(actMD.WrapOf(d)).Chosen() {
 		actMD.ToggleWrapOf(d)
 	}
-	if editing := app.DiffEditing(d); editing || actOps.CanEditDiff(d) {
-		if key(m.Item(i18n.T("在 Diff 里就地编辑")), "diff.editInPlace").Checked(editing).Chosen() {
-			actOps.ToggleDiffEdit(d)
-		}
-	}
 	m.Separator()
 	if m.Item(i18n.T("全选")).Shortcut(wui.Super, wui.KeyA).Chosen() {
 		g.Run("selectAll")
 	}
 	pathItems(win.Proc, win.Hooks(), actGit, actEd, m, d)
+}
+
+// discardLabel 是丢弃的菜单项：能改的 Diff 里丢弃能撤销、不问，没有省略号。
+func discardLabel(d *docs.Doc, s string) string {
+	if app.DiffEditable(d) {
+		return s
+	}
+	return s + "…"
+}
+
+// discardHunk / discardLines 丢弃一块、选中的行；能改的 Diff 把键盘要回来，接着 ⌘Z 就能撤销。
+func discardHunk(actOps app.OpsMod, d *docs.Doc, h text.DiffHunk) {
+	actOps.DiscardHunk(d, h)
+	focusEditable(d)
+}
+
+func discardLines(actOps app.OpsMod, d *docs.Doc) {
+	actOps.DiscardLines(d)
+	focusEditable(d)
+}
+
+func focusEditable(d *docs.Doc) {
+	if g := viewOf(d).diff; g != nil && app.DiffEditable(d) {
+		g.Focus()
+	}
 }
 
 // gedKeys 是 ged 的 Diff 有焦点时界面这边接的键：下一处 / 上一处改动（默认 J / K，按命令注册表里现在的键）；

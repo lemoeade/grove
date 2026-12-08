@@ -460,7 +460,7 @@ func TestHardeningEAskpass(t *testing.T) {
 	s.Close()
 }
 
-// 6. Git 参数注入防护、Diff 就地编辑禁用 LinesOps、hunks/lines --whitespace=nowarn、Batch 切工作区保护。
+// 6. Git 参数注入防护、hunks/lines --whitespace=nowarn、Batch 切工作区保护。
 func TestHardeningEGitOptionInjectionAndLinesOps(t *testing.T) {
 	// 6a. FetchRemote 传 --upload-pack=... 不会执行命令（被 --end-of-options 挡成普通远程名）
 	r0 := testutil.NewRepo(t, "inj")
@@ -493,7 +493,7 @@ func TestHardeningEGitOptionInjectionAndLinesOps(t *testing.T) {
 		t.Fatalf("opCmdLine = %q", got)
 	}
 
-	// 6c. LinesOps 在 Diff 就地编辑时必须禁用
+	// 6c. 行级暂存
 	r0.Write("a.txt", "1\n2   \n") // 带行尾空格，测试 --whitespace=nowarn
 	r0.Git("config", "apply.whitespace", "error")
 	a.Repos().RefreshRepo(r, WhyManual)
@@ -506,20 +506,9 @@ func TestHardeningEGitOptionInjectionAndLinesOps(t *testing.T) {
 	wait("diff", func() bool { return !d.Loading && d.DiffModel != nil && len(d.DiffModel.Hunks()) == 1 })
 	d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: text.DiffNew, Start: 1, End: 1}, true)
 	if st, _, disc := LinesOps(d); !st || !disc {
-		t.Fatalf("非编辑模式应允许行级操作：stage=%v discard=%v", st, disc)
+		t.Fatalf("应允许行级操作：stage=%v discard=%v", st, disc)
 	}
-	// 开启就地编辑后，LinesOps 必须全部返回 false
-	a.Exec("diff.editInPlace")
-	wait("文件打开", func() bool { return d.EditDoc != nil && d.EditDoc.Buf != nil && !d.EditDoc.Loading })
-	a.Ops().BindDiffEdit(d)
-	if st, un, disc := LinesOps(d); st || un || disc {
-		t.Fatalf("Diff 就地编辑模式不应允许 LinesOps：%v %v %v", st, un, disc)
-	}
-	// 关闭就地编辑后，带行尾空格的行级暂存在 apply.whitespace=error 下仍应成功（--whitespace=nowarn）
-	a.Exec("diff.editInPlace")
-	a.Ops().BindDiffEdit(d)
-	wait("退回只看", func() bool { return !d.Loading && d.DiffModel != nil && !d.DiffModel.Editable })
-	d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: text.DiffNew, Start: 1, End: 1}, true)
+	// 带行尾空格的行级暂存在 apply.whitespace=error 下仍应成功（--whitespace=nowarn）
 	a.Ops().StageLines(d)
 	wait("行级暂存", idle(r))
 	if a.Win().Alerting() != nil {

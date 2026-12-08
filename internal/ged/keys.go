@@ -13,9 +13,8 @@ import (
 )
 
 // 就地编辑时的键：和 Grove 的编辑器（mygo 的 editor）用一张键位表（Style.Bindings 叠在 editor.DefaultBindings 上，
-// 改过的键两处一起变），认出是哪个命令以后 ged 自己做。ged 只有一个光标：⌘D 没选字时选中光标处的词，选了字时
-// 选中下一处一样的（Diff 里不是多加一个光标）。ged 不做的命令（多光标、补全……）交给 Style.Fallback（单栏编辑器
-// 交给 mygo 的 State 做，ged 只画结果），没给 Fallback 时键交回去。和弦（⌘K ⌘L 这种）、折叠只在单栏编辑器里认。
+// 改过的键两处一起变），认出是哪个命令以后 ged 自己做，多光标也一样。ged 不做的命令（补全、跳到定义、丢弃这一块……）
+// 交给 Style.Fallback，没给 Fallback 时键交回去。和弦（⌘K ⌘L 这种）、折叠只在单栏编辑器里认。
 
 var defaultBindings = text.DefaultBindings
 
@@ -236,18 +235,12 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 		d.sel = selection{side: 1, a: a, b: end}
 		d.reveal = true
 	case editor.SelectNext, editor.SelectPrevious:
-		if cmd == editor.SelectPrevious && !d.plain {
-			return false
-		}
 		all, prim := d.cursors()
 		d.setCursors(d.nextCursors(all, prim, cmd == editor.SelectPrevious))
 	case editor.SelectAllMatches, editor.AddCursorAbove, editor.AddCursorBelow, editor.SplitSelectionIntoLines,
 		editor.SelectLarger, editor.SelectSmaller, editor.UndoSelection, editor.RedoSelection, editor.DuplicateSelection,
 		editor.UseSelectionForFind, editor.FindInSelection, editor.NextHunk, editor.PreviousHunk:
-		if !d.plain {
-			return false
-		}
-		return d.plainCommand(cmd, g, s)
+		return d.selCommand(cmd, g, s)
 	case editor.Uppercase, editor.Lowercase, editor.TitleCase, editor.SnakeCase, editor.KebabCase, editor.CamelCase,
 		editor.PascalCase:
 		d.convertCase(s, caseFunc(cmd))

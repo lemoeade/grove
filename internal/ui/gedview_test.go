@@ -249,6 +249,7 @@ func TestGedSelect(t *testing.T) {
 	if g.Selected() != "" {
 		t.Error("Esc 没取消选择")
 	}
+	tt.Key(0, wui.KeyEscape) // 再一下收掉光标：J 又是跳改动
 	// 键盘：J 跳下一处改动，↓ 滚一行
 	cur, _, _ := app.HunkPos(d)
 	tt.Key(0, wui.KeyJ)
@@ -472,14 +473,12 @@ func TestGedEdit(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && viewOf(d).diff != nil })
-	d := diffDoc(a, "")
-	a.Ops().ToggleDiffEdit(d)
 	wait("文件标签读完、Diff 能编辑", func() bool {
 		tt.Frame()
 		d := diffDoc(a, "")
 		return uitest.DiffEditable(d)
 	})
-	d = diffDoc(a, "")
+	d := diffDoc(a, "")
 	g := viewOf(d).diff
 	if g == nil {
 		t.Fatal("就地编辑时不是 ged 画的")
@@ -643,14 +642,12 @@ func TestGedWrap(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && viewOf(d).diff != nil })
-	d := diffDoc(a, "")
-	a.Ops().ToggleDiffEdit(d)
 	wait("Diff 能编辑", func() bool {
 		tt.Frame()
 		d := diffDoc(a, "")
 		return uitest.DiffEditable(d)
 	})
-	d = diffDoc(a, "")
+	d := diffDoc(a, "")
 	g := viewOf(d).diff
 	tt.Frame()
 	ci := -1
@@ -819,15 +816,13 @@ func TestGedMenu(t *testing.T) {
 		t.Fatalf("右键记下的位置 %+v，该是新的一边第 %d 行、第 0 处", sp, h.NewStart)
 	}
 	items := shownMenu(t, tt)
-	for _, want := range []string{"复制", "暂存这一块", "丢弃这一块…", "复制这一行", "查找…", "下一处改动", "在编辑器中打开这一行", "统一 diff", "软换行", "全选"} {
+	for _, want := range []string{"复制", "剪切", "粘贴", "暂存这一块", "丢弃这一块", "复制这一行", "查找…", "下一处改动", "在编辑器中打开这一行", "统一 diff", "软换行", "全选"} {
 		if !slices.Contains(items, want) {
 			t.Errorf("菜单里没有 %q：%q", want, items)
 		}
 	}
-	for _, no := range []string{"剪切", "粘贴", "取消暂存这一块"} {
-		if slices.Contains(items, no) {
-			t.Errorf("只看的未暂存 Diff 不该有 %q", no)
-		}
+	if slices.Contains(items, "取消暂存这一块") {
+		t.Error("未暂存的 Diff 不该有取消暂存这一块")
 	}
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
 		tt.SetScale(2)
@@ -1150,7 +1145,7 @@ func TestGedSplit(t *testing.T) {
 	tt.Frame()
 	g := viewOf(diffDoc(a, "")).diff
 	box := g.Bounds()
-	mid := box.X + float32(math.Floor(float64((box.W-1)/2))) + 0.5
+	mid := box.X + float32(math.Floor(float64((box.W-1-hunkBarW(true, true))/2))) + 0.5
 	y := box.Y + 8*g.RowHeight()
 	left0 := g.LineX(1)
 	tt.Move(mid, y)
@@ -1176,8 +1171,6 @@ func TestGedSplit(t *testing.T) {
 		t.Errorf("双击那道线该还原成一半：%v", g.Split())
 	}
 
-	d := diffDoc(a, "")
-	a.Ops().ToggleDiffEdit(d)
 	wait("Diff 能编辑", func() bool {
 		tt.Frame()
 		d := diffDoc(a, "")
@@ -1210,14 +1203,12 @@ func TestGedEditKeys(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && viewOf(d).diff != nil })
-	d := diffDoc(a, "")
-	a.Ops().ToggleDiffEdit(d)
 	wait("Diff 能编辑", func() bool {
 		tt.Frame()
 		d := diffDoc(a, "")
 		return uitest.DiffEditable(d)
 	})
-	d = diffDoc(a, "")
+	d := diffDoc(a, "")
 	g, buf := viewOf(d).diff, uitest.DiffNew(d)
 	lines := func() []string { return strings.Split(buf.String(), "\n") }
 	tt.ClickAt(g.LineX(1)+1, g.Bounds().Y+3.5*g.RowHeight()-g.ScrollY) // 第 4 行（a := 1）
@@ -1390,7 +1381,6 @@ func TestGedEditStickyNoReparse(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && viewOf(d).diff != nil })
-	a.Ops().ToggleDiffEdit(diffDoc(a, ""))
 	wait("Diff 能编辑", func() bool { tt.Frame(); return uitest.DiffEditable(diffDoc(a, "")) })
 	d := diffDoc(a, "")
 	g := viewOf(d).diff

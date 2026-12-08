@@ -364,6 +364,11 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 	d.Loading = false
 	d.Submodule = err == nil && dc.Submodule
 	d.ImgDiff = nil
+	f := d.EditDoc
+	live := f != nil && f.Buf != nil && d.DiffModel != nil && d.DiffModel.New == f.Buf // 新的一边是文件的缓冲区，它自己跟着磁盘重读
+	if live && f.Modified() && (err != nil || dc.Note != "" || dc.TooLarge || dc.Binary) {
+		return true // 正改着、有没保存的字：别换成一句说明
+	}
 	switch {
 	case err != nil:
 		d.Info, d.DiffModel = i18n.Tf("读取失败：%s", err.Error()), nil
@@ -380,7 +385,7 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 		d.Raw = [2][]byte{dc.Old, dc.New}
 		// 两边和文件标签一样认编码、解码（Raw 留着原样的字节，暂存几行、几处时按它出补丁）
 		ot, nt := diffSides(dc.Old, dc.New)
-		if d.DiffModel != nil && bufIs(d.DiffModel.Old, ot) && bufIs(d.DiffModel.New, nt) {
+		if d.DiffModel != nil && bufIs(d.DiffModel.Old, ot) && (live || bufIs(d.DiffModel.New, nt)) {
 			return true // 没变：保留滚动位置、展开状态和选中的行
 		}
 		old := text.NewBuffer(ot)
@@ -391,13 +396,17 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 		if l := highlight.LanguageFor(dc.NewName); l != nil {
 			nw.SetLanguage(l)
 		}
+		if live { // 只有旧的一边变了（暂存了一块）：接着用那个缓冲区，光标在哪、滚到哪不动
+			d.DiffModel = newDiffModel(old, f.Buf, d.DiffModel)
+			d.DiffModel.Editable = true
+			break
+		}
 		d.DiffModel, d.ToHunk = newDiffModel(old, nw, d.DiffModel), expand
 	}
 	return true
 }
 
-// StopEdit 结束 Diff 里的就地编辑：新的一边不再是文件标签的缓冲区，换成它现在内容的一份拷贝（只看的 Diff 不该跟着
-// 文件标签里没保存的字变；接着重读的会换成磁盘上的）。
+// StopEdit 让 Diff 放开手里的文件：新的一边换成那个缓冲区现在内容的一份拷贝。
 func (d *Doc) StopEdit() {
 	f := d.EditDoc
 	d.EditDoc = nil
@@ -626,16 +635,9 @@ func (d *Doc) ConvertUTF8() error {
 
 // write 把缓冲区按 enc 编码（换行照原来的）写回 d.Abs，成功后算已保存。
 func (d *Doc) write(enc textenc.Encoding) error {
-	var b bytes.Buffer
-	if _, err := d.Buf.WriteTo(&b); err != nil {
+	data, err := d.encode(enc)
+	if err != nil {
 		return err
-	}
-	data := textenc.Encode(b.String(), enc)
-	if data == nil {
-		if n := textenc.Unencodable(b.String(), enc); n > 0 {
-			return &UnencodableError{Enc: enc, N: n}
-		}
-		return fmt.Errorf(i18n.T("不能按 %s 保存"), enc.Label())
 	}
 	mode := d.Mode
 	if mode == 0 {
@@ -650,6 +652,24 @@ func (d *Doc) write(enc textenc.Encoding) error {
 		d.Mtime, d.Size = mt, size
 	}
 	return nil
+}
+
+// Encoded 是缓冲区现在的内容存盘时的字节（编码、换行照原来的）。
+func (d *Doc) Encoded() ([]byte, error) { return d.encode(d.Enc) }
+
+func (d *Doc) encode(enc textenc.Encoding) ([]byte, error) {
+	var b bytes.Buffer
+	if _, err := d.Buf.WriteTo(&b); err != nil {
+		return nil, err
+	}
+	data := textenc.Encode(b.String(), enc)
+	if data == nil {
+		if n := textenc.Unencodable(b.String(), enc); n > 0 {
+			return nil, &UnencodableError{Enc: enc, N: n}
+		}
+		return nil, fmt.Errorf(i18n.T("不能按 %s 保存"), enc.Label())
+	}
+	return data, nil
 }
 
 // UnencodableError 是保存时文字里有 N 个字按 Enc 写不进去（老编码，如 Shift_JIS 里的 emoji）：WriteDoc 问要不要转成 UTF-8 保存。

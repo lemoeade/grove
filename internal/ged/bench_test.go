@@ -306,3 +306,36 @@ func BenchmarkPaint20kSideBySideDiff(b *testing.B) {
 		tt.Frame()
 	}
 }
+
+// BenchmarkType20kDiff 是在 2 万行、每 200 行一处改动的并排 Diff 里打一个字到画出来。
+func BenchmarkType20kDiff(b *testing.B) {
+	old := benchGoLines(20000)
+	new := append([]string(nil), old...)
+	for i := 10; i < len(new); i += 200 {
+		new[i] += " // changed"
+	}
+	oldBuf, buf := text.NewBuffer(strings.Join(old, "\n")), text.NewBuffer(strings.Join(new, "\n"))
+	lang := editor.LanguageFor("main.go")
+	d := NewDiff()
+	d.SetBuffers(oldBuf, buf, lang)
+	st := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Guides: true}
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Column(c).Width(1200).Height(600).Children(func() { View(c, "diff", d, st) })
+	}, 1200, 600)
+	d.focus = true
+	d.PlaceCaret(10000, 0)
+	d.stateAt(1, len(new)-1)
+	tt.Frame()
+	tt.Frame()
+	g := d.geomNow(&st)
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		if i&1 == 0 {
+			d.editInput(wui.InputEvent{Kind: wui.InputText, Text: "a"}, g, &st)
+		} else {
+			d.exec(editor.Backspace, d.sel.b, g, &st)
+		}
+		d.SetBuffers(oldBuf, buf, lang)
+		tt.Frame()
+	}
+}

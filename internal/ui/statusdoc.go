@@ -111,9 +111,9 @@ func docStatus(win *app.Window, actEd app.EdMod, actHist app.HistMod, actMD app.
 	switch {
 	case kindStatus(actTerm.TermTabOf, item, t, d): // 按种类的那一条（tabs.go）
 	case app.DiffDirty(d):
-		item(app.KeyHint("file.save", "就地编辑 · 没保存 · %s", "就地编辑 · 没保存")).FontWeight(600).TextColor(t.Warning)
-	case app.DiffEditing(d):
-		item(i18n.Tf("就地编辑 · %s", d.Change.Kind.String()))
+		item(app.KeyHint("file.save", "未保存 · %s", "未保存")).FontWeight(600).TextColor(t.Warning)
+	case d.IsChangeDiff() && app.DiffEditable(d):
+		item(d.Change.Kind.String())
 	case d.IsChangeDiff():
 		item(i18n.Tf("只读 · %s", d.Change.Kind.String()))
 	case d.Locked: // 跳到仓库外的定义：硬性只读

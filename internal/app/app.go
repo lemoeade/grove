@@ -319,7 +319,7 @@ func (a *App) Close() {
 	if a.Ws.life.stop != nil {
 		a.Ws.life.stop()
 	}
-	for _, d := range a.Ed().AllDocs() {
+	for _, d := range a.Ed().LiveDocs() {
 		d.Gen.Cancel()      // 读回来不再往关掉的窗口里放（换工作区以前单独作废，关窗口漏了）
 		a.Ed().dropHunks(d) // 改动块的缓存是进程共用的：不留这个窗口的标签
 	}

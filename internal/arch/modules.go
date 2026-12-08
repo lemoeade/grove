@@ -35,7 +35,7 @@ var AppModules = []AppModule{
 	{"palette", "PaletteMod", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
 	{"filetree", "TreeMod", []string{"chosen.go", "dirtip.go", "emptylazy.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treecommands.go"}, []string{"TreeState", "RepoTree"}},
 	{"gitpanel", "GitMod", []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"}, []string{"GitPanel", "RepoPanel"}},
-	{"editors", "EdMod", []string{"tabs.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "mdside.go", "peek.go", "autosave.go", "edsession.go"}, []string{"EditorState"}},
+	{"editors", "EdMod", []string{"tabs.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "held.go", "mdside.go", "peek.go", "autosave.go", "edsession.go"}, []string{"EditorState"}},
 	{"repos", "ReposMod", []string{"repos.go", "watch.go", "ready.go", "wtwatch.go", "docstatus.go"}, nil},
 	{"gitops", "OpsMod", []string{"ops.go", "gitrefs.go", "conflicts.go", "queue.go", "rebase.go", "clone.go", "gitdaily.go", "submodules.go",
 		"askpass.go", "gitwhy.go", "ongoing.go", "hunks.go", "lines.go", "diffedit.go", "diffnav.go"}, []string{"NetJobs", "repoRebase"}},

@@ -778,6 +778,14 @@ type lspEdOpenDeps interface {
 
 func (lm LSPMod) edOpen() lspEdOpenDeps { return lm.a.Ed() }
 
+// lspEdFilesDeps 是语言服务模块存文件、格式化用的编辑器模块方法：Diff 里改着、没开成标签的文件也算。
+type lspEdFilesDeps interface {
+	LiveDocs() []*docs.Doc
+	live(d *docs.Doc) bool
+}
+
+func (lm LSPMod) edFiles() lspEdFilesDeps { return lm.a.Ed() }
+
 // lspEdTabsDeps 是语言服务模块看、写、关标签和放自己那种标签（多文件编辑的预览）用的编辑器模块方法。
 type lspEdTabsDeps interface {
 	AllDocs() []*docs.Doc

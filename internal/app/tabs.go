@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"path/filepath"
@@ -219,7 +220,7 @@ func (em EdMod) addDoc(d *docs.Doc, pin bool) {
 	em.resumeView(d)
 	if !pin {
 		for i, old := range em.a.Ws.Editor.Docs {
-			if !old.Pinned && !old.Modified() {
+			if !old.Pinned && !unsaved(old) {
 				em.noteView(old)
 				em.release(old, em.hasCopy(old)) // 和关掉一样收拾（还在读的作废、Peek、语言服务器……）
 				em.a.Ws.Editor.Docs[i] = d
@@ -303,6 +304,9 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 	if old := em.reuse(d.Key(), pin); old != nil {
 		return old
 	}
+	if f := em.openHeld(d.Key(), pin); f != nil {
+		return f
+	}
 	em.addDoc(d, pin)
 	em.loadDoc(d)
 	return d
@@ -317,6 +321,9 @@ func (em EdMod) OpenPath(abs string) *docs.Doc {
 	d := docs.NewPath(abs)
 	if old := em.reuse(d.Key(), true); old != nil {
 		return old
+	}
+	if f := em.openHeld(d.Key(), true); f != nil {
+		return f
 	}
 	em.addDoc(d, true)
 	em.loadDoc(d)
@@ -379,8 +386,9 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 	}
 	// base 在文字放上之后接着在同一个 goroutine 里读对比基准（HEAD / 父提交里的那份），读好再放上：
 	// 点文件不用等一个 git 进程；放的时候这次读过期了（重读、关掉又开）ApplyBase 什么都不做。
+	held := d.IsFile() && em.GroupOf(d) == nil // 在 Diff 手里、没开成标签：没有编辑器槽，开成标签时再读（readBase）
 	base := func(l *docs.Loaded) {
-		if !l.BasePending() {
+		if held || !l.BasePending() {
 			return
 		}
 		b, sum := l.LoadBase()
@@ -469,6 +477,10 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 				}
 			}
 			hand(func() {
+				if d.Gen.Is(gen) && em.diffGone(d, dc, err) {
+					em.setGone(d)
+					return
+				}
 				if d.ApplyDiff(gen, dc, err, em.a.W.Lay.FullDiff) {
 					d.Gone = gone != ""
 				}
@@ -505,7 +517,7 @@ func (em EdMod) KeepMine(d *docs.Doc) {
 // Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（saveFormatted），
 // 格式化着的时候再按不另起。设置文档（settings.json）不写盘、不格式化：⌘S 是套用设置（applySettingsDoc）。
 func (em EdMod) Save(d *docs.Doc) {
-	if d != nil && d.IsChangeDiff() && d.EditDoc != nil { // Diff 里就地编辑：存的是那个文件标签
+	if d != nil && d.EditDoc != nil { // Diff 里改的：存的是那个文件
 		d = d.EditDoc
 	}
 	if d == nil || !d.Editable() || !d.Modified() || em.lsp().formatting(d) {
@@ -532,13 +544,18 @@ func (em EdMod) askOverwrite(d *docs.Doc, write func()) bool {
 }
 
 // saveAndRemove 是关标签问话里的"保存"：存上了才关；磁盘上被别处改过的先问要不要覆盖，不覆盖就不关。
+// 关的是 Diff 时存的是它手里的文件。
 func (em EdMod) saveAndRemove(d *docs.Doc) {
+	f := d
+	if d.EditDoc != nil {
+		f = d.EditDoc
+	}
 	write := func() {
-		if em.WriteDoc(d, true) == nil {
+		if em.WriteDoc(f, true) == nil {
 			em.RemoveDoc(d)
 		}
 	}
-	if !em.askOverwrite(d, write) {
+	if !em.askOverwrite(f, write) {
 		write()
 	}
 }
@@ -651,7 +668,7 @@ func (em EdMod) TidyDoc(d *docs.Doc) int {
 // SaveAll 马上保存所有组里改过的标签（退出确认里的"全部保存"），不等格式化；⌥⌘S 是 SaveEach。
 // 有一个没存上就停；磁盘上被别处改过的先问要不要覆盖，这回停在那里（退出也就停下），点了"覆盖"写完接着存剩下的。
 func (em EdMod) SaveAll() {
-	for _, d := range slices.Clone(em.AllDocs()) {
+	for _, d := range slices.Clone(em.LiveDocs()) {
 		if !d.Modified() || !d.Editable() {
 			continue
 		}
@@ -668,10 +685,10 @@ func (em EdMod) SaveAll() {
 	}
 }
 
-// DirtyDocs 是所有组里没保存的标签数（同一个文件的几份算一个）。
+// DirtyDocs 是没保存的文件数（同一个文件的几份算一个，Diff 里改的也算）。
 func (em EdMod) DirtyDocs() int {
 	n := 0
-	for _, d := range em.AllDocs() {
+	for _, d := range em.LiveDocs() {
 		if d.Modified() && d.Copy == 0 {
 			n++
 		}
@@ -680,13 +697,13 @@ func (em EdMod) DirtyDocs() int {
 }
 
 // CloseDoc 关一个标签；有没保存的改动就先问（取消 / 不保存 / 保存），编辑器区的终端前台有命令在跑先问。
-// 同一个文件还有别的份开着（镜像）不问：改动还在那几份里。
+// 同一个文件还开着（镜像，或者 Diff 里改着它）不问：改动还在那里。
 func (em EdMod) CloseDoc(d *docs.Doc) {
 	if r, tab := em.term().TermTabOf(d); tab != nil {
 		em.term().CloseTermTab(r, tab)
 		return
 	}
-	if d.Modified() && !em.hasCopy(d) {
+	if em.losesEdits(d) {
 		em.win().ShowDialog(&CloseAsk{Doc: d})
 		return
 	}
@@ -702,6 +719,7 @@ func (em EdMod) release(d *docs.Doc, copies bool) {
 	if copies {
 		em.promoteCopy(d)
 	}
+	em.handOver(d)
 	if em.a.Ws.Editor.Peek.Doc == d {
 		em.ClosePeek()
 	}
@@ -757,7 +775,7 @@ func (em EdMod) closeDocs(ds []*docs.Doc, keep *docs.Doc) {
 	for _, d := range slices.Clone(ds) {
 		switch {
 		case d == keep:
-		case d.Modified():
+		case unsaved(d):
 			left++
 		case em.term().termBusy(d):
 			busy++
@@ -782,7 +800,7 @@ func (em EdMod) CloseSaved() {
 	n, left, busy := 0, 0, 0
 	for _, d := range slices.Clone(em.a.Ws.Editor.Docs) { // 关完这组可能收起、Editor.Docs 换成兄弟的：按拷贝数
 		switch {
-		case d.Modified():
+		case unsaved(d):
 			left++
 			continue
 		case em.term().termBusy(d):
@@ -893,9 +911,9 @@ func (em EdMod) syncDocs(r *Repo) { em.syncRepoDocs(r, true) }
 
 // syncRepoDocs 在仓库状态重读后让它的标签跟上：没改过的文件在别处变了就重读，改过的标出冲突；
 // checkBase 为真（HEAD 变了或文件操作）时核对并更新槽里的 HEAD 对比基准；未提交改动的 Diff 重读，
-// 改动没了就显示一句说明、标签留着。
+// 改动没了就显示一句说明、标签留着（在 Diff 里改过的先重读，见 diffGone）。
 func (em EdMod) syncRepoDocs(r *Repo, checkBase bool) {
-	for _, d := range em.AllDocs() {
+	for _, d := range em.LiveDocs() {
 		if d.Kind == docs.Compare && !d.Loading && compareTouches(d, r) {
 			em.loadDoc(d) // 两边可能在不同的仓库里；没变的 ApplyDiff 留着滚动位置
 			continue
@@ -905,16 +923,34 @@ func (em EdMod) syncRepoDocs(r *Repo, checkBase bool) {
 		}
 		switch {
 		case d.IsChangeDiff() && d.Change.Kind != git.InCommit:
-			if !r.HasChange(d.Change.Kind, d.Change.Path) {
-				d.Gen.Cancel()
-				d.Info, d.DiffModel = GoneNote, nil
+			if !r.HasChange(d.Change.Kind, d.Change.Path) && !(d.DiffModel != nil && (diffTouched(d) || em.losesEdits(d))) {
+				em.setGone(d)
 				continue
 			}
 			em.loadDoc(d)
 		case d.IsFile() && d.Info == "" && d.Copy == 0: // 镜像跟着正本（relink）
-			em.syncFile(r, d, checkBase || baseHeadStale(d, r))
+			em.syncFile(r, d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
 		}
 	}
+}
+
+// setGone 让 Diff 标签 d 换成那句“已经不在了”。
+func (em EdMod) setGone(d *docs.Doc) {
+	d.Gen.Cancel()
+	d.Loading = false
+	em.letGo(d)
+	d.Info, d.DiffModel = GoneNote, nil
+}
+
+// diffGone 是在 Diff 里改过、状态里已经没有这项改动的 d 该换成那句说明了：旧的一边变了（暂存、提交了）或读不出来。
+// 旧的一边没变，就是用户自己把它改回去了（丢弃了最后一块、删掉了加的行再保存）：Diff 留着，⌘Z 还能撤回来。
+// 还有没保存的字也留着。
+func (em EdMod) diffGone(d *docs.Doc, dc git.DiffContent, err error) bool {
+	r := em.RepoOf(d)
+	if !diffTouched(d) || r == nil || DiffDirty(d) || r.HasChange(d.Change.Kind, d.Change.Path) {
+		return false
+	}
+	return err != nil || !bytes.Equal(d.Raw[0], dc.Old)
 }
 
 // syncFile 在后台看文件在磁盘上变没变、必要时看 HEAD 里的版本变没变（和标签记的摘要比），都没变就不回主线程；

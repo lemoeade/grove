@@ -664,7 +664,7 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 		}
 	}
 	switch {
-	case slices.ContainsFunc(hm.edTabs().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
+	case slices.ContainsFunc(hm.edTabs().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
 		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), msg, i18n.T("恢复"), run)
 	case big:
 		hm.a.AskDanger(i18n.Tf("把 %s 恢复到 %s 的那一份？", filepath.Base(abs), LocalStamp(e.Time())), msg, i18n.T("恢复"), run)
@@ -728,7 +728,7 @@ func (hm HistMod) keepBeforeRestore(abs, real string, bigOK bool) error {
 
 // afterLocalWrite 是从本地历史写回 abs 之后：开着的标签重读，所在仓库重读状态，右栏的条目刷新。
 func (hm HistMod) afterLocalWrite(abs string) {
-	for _, d := range hm.edTabs().AllDocs() {
+	for _, d := range hm.edTabs().LiveDocs() {
 		if d.IsFile() && d.Abs == abs || IsCompare(d) && (d.Abs == abs || d.Compare.Right == abs) {
 			hm.edTabs().Reload(d)
 		}
@@ -926,7 +926,7 @@ func (hm HistMod) RestoreDeleted(abs string) {
 		hm.a.Ws.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
 	}
 	switch {
-	case slices.ContainsFunc(hm.edTabs().AllDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
+	case slices.ContainsFunc(hm.edTabs().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
 		// 文件在磁盘上被删了、标签还开着改过：恢复后标签重读，没保存的改动会丢
 		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), msg, i18n.T("恢复"), run)
 	case fileExists(real):

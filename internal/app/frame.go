@@ -9,7 +9,7 @@ import (
 // 一帧分几段，组合根（ui.root）按这个顺序调：
 //
 //  1. BeginFrame：菜单、自动保存，再给这一帧要画的每个编辑器标签跑一遍各模块的每帧同步（诊断、语言服务器、
-//     行内 blame、代码片段、补全、就地卡、Diff 就地编辑）——界面不再在画的半路自己去调它们；
+//     行内 blame、代码片段、补全、就地卡、Diff 里直接编辑）——界面不再在画的半路自己去调它们；
 //  2. 建树：界面只读状态、调方法；
 //  3. EndFrame：跑这一帧里 AfterFrame 排下的事（要等列表画完才能动列表的），再看要不要接着画一帧。
 //
@@ -58,13 +58,13 @@ func (a *App) BeginFrame() {
 
 // docFrame 是一个要画的标签这一帧的同步：只对画成编辑器的（读完了、不是预览、图片和专门的视图）。
 func (a *App) docFrame(d *docs.Doc, focused bool) {
-	if d.IsChangeDiff() {
+	if d.IsChangeDiff() || IsCompare(d) {
 		if d.Info == "" && d.ImgDiff == nil && !d.Loading {
 			a.Ops().BindDiffEdit(d)
 		}
 		return
 	}
-	if !d.TextTab() { // 比较、替换 / 重构预览、变基、终端、Markdown 预览有自己的视图
+	if !d.TextTab() { // 替换 / 重构预览、变基、终端、Markdown 预览有自己的视图
 		return
 	}
 	if d.Loading || d.Info != "" || d.Image != nil || d.Buf == nil || d.Preview {

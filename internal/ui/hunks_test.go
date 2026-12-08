@@ -19,7 +19,7 @@ import (
 )
 
 // 临时仓库上走一遍 Diff 里的块级操作：J / K 跳改动，光标所在那块的"暂存这一块"只暂存它、
-// 已暂存的 diff 里"取消暂存这一块"、确认后"丢弃这一块"，⌥J / ⌥K 跳到下一个 / 上一个改动的文件。
+// 已暂存的 diff 里"取消暂存这一块"、"丢弃这一块"（能撤销，不问），⌥J / ⌥K 跳到下一个 / 上一个改动的文件。
 func TestHunkOps(t *testing.T) {
 	repo := testutil.NewRepo(t, "hunks")
 	lines := testutil.DemoLines()
@@ -44,8 +44,9 @@ func TestHunkOps(t *testing.T) {
 		t.Fatalf("h.txt 应有 2 块改动，有 %d", n)
 	}
 
-	// 点进新的一侧，J / K 在两块之间跳
+	// 点进新的一侧，Esc 收掉光标，J / K 在两块之间跳
 	focusNewSide(t, tt, d)
+	tt.Key(0, wui.KeyEscape)
 	viewOf(d).diff.HunkNav().GoTo(0)
 	tt.Frame()
 	tt.Key(0, wui.KeyJ)
@@ -60,7 +61,7 @@ func TestHunkOps(t *testing.T) {
 		t.Fatalf("K 后应回第 1 块: %d", i)
 	}
 	if got := uitest.DiffNew(d).String(); strings.Contains(got, "j") || strings.Contains(got, "k") {
-		t.Fatal("J / K 打进只读的 diff 里了")
+		t.Fatal("没放光标时 J / K 打进 diff 里了")
 	}
 
 	// 光标在第 1 块：只暂存它
@@ -96,35 +97,26 @@ func TestHunkOps(t *testing.T) {
 		t.Fatalf("取消暂存后暂存区应是空的:\n%s", out)
 	}
 
-	// 丢弃第 2 块：先问，取消不动，确认后工作区恢复
+	// 丢弃第 2 块：能撤销，不问，工作区恢复
 	a.Ed().OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool {
+		tt.Frame()
 		d := diffDoc(a, "")
-		return d != nil && uitest.Change(d).Kind == git.Unstaged && len(uitest.DiffModel(d).Hunks()) == 2
+		return d != nil && uitest.Change(d).Kind == git.Unstaged && len(uitest.DiffModel(d).Hunks()) == 2 && uitest.DiffEditable(d)
 	})
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)
 	viewOf(d).diff.HunkNav().GoTo(1)
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
-	if a.Win().Confirming() == nil || !tt.HasText("丢弃 h.txt 里的这一块改动？") {
-		t.Fatalf("没弹确认: texts=%q", tt.Texts())
+	if a.Win().Confirming() != nil {
+		t.Fatalf("能撤销的丢弃不该问: texts=%q", tt.Texts())
 	}
-	mustClick(t, tt, "取消")
-	data, _ := os.ReadFile(filepath.Join(repo.Root, "h.txt"))
-	if !strings.Contains(string(data), "第 30 行（改过）") {
-		t.Fatal("取消后文件不该变")
-	}
-	focusNewSide(t, tt, d) // 确认框拿走了键盘，指针也在它的按钮上
-	viewOf(d).diff.HunkNav().GoTo(1)
-	tt.Frame()
-	mustClick(t, tt, "丢弃这一块")
-	mustClick(t, tt, "丢弃")
 	wait("丢弃第 2 块", func() bool {
 		data, _ := os.ReadFile(filepath.Join(repo.Root, "h.txt"))
 		return uitest.Idle(r)() && !strings.Contains(string(data), "第 30 行（改过）")
 	})
-	data, _ = os.ReadFile(filepath.Join(repo.Root, "h.txt"))
+	data, _ := os.ReadFile(filepath.Join(repo.Root, "h.txt"))
 	if !strings.Contains(string(data), "第 3 行（改过）") {
 		t.Error("丢弃第 2 块把第 1 块也丢了")
 	}

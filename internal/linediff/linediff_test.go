@@ -151,6 +151,20 @@ func TestWords(t *testing.T) {
 		"\tn *= 20 // 第 20 步，翻倍"[n[1].Start:n[1].End] != "，翻倍" {
 		t.Errorf("新：%v", n)
 	}
+	// 中间只隔着一两个碰巧一样的字：并成一段，不碎
+	for _, c := range [][4]string{
+		{"x(v-if=1, keep)", "x(w-of=2, keep)", "v-if=1", "w-of=2"},
+		{"// 播报态保留，这里一样的说明文字", "// 持久播报嘴巴，这里一样的说明文字", "播报态保留", "持久播报嘴巴"},
+	} {
+		o, n := Words(c[0], c[1])
+		if len(o) != 1 || len(n) != 1 || c[0][o[0].Start:o[0].End] != c[2] || c[1][n[0].Start:n[0].End] != c[3] {
+			t.Errorf("%q → %q：%v %v", c[0], c[1], o, n)
+		}
+	}
+	// 隔得远的还是各是各的
+	if o, _ := Words("a := load(first)", "b := load(second)"); len(o) != 2 {
+		t.Errorf("隔得远的不该并：%v", o)
+	}
 	// 几乎全不一样：整行
 	if o, n := Words("alpha beta", "gamma delta"); !reflect.DeepEqual(o, []Span{{0, 10}}) || !reflect.DeepEqual(n, []Span{{0, 11}}) {
 		t.Errorf("全不一样：%v %v", o, n)

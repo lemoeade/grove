@@ -1270,6 +1270,7 @@ type histEdTabsDeps interface {
 	AllDocs() []*docs.Doc
 	CloseDoc(d *docs.Doc)
 	CurrentDoc() *docs.Doc
+	LiveDocs() []*docs.Doc
 	Reload(d *docs.Doc)
 	addDoc(d *docs.Doc, pin bool)
 	loadDoc(d *docs.Doc)

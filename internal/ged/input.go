@@ -42,8 +42,9 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 	// 正拖着小地图的滑块路过它们时照旧归小地图；正按着拖选字、选行（pulling）路过它们、路过小地图时照旧归选择——
 	// 不然选到那里就不跟着指针了，在它们上面松开还收不到（selecting 一直留着，松开以后指针一动还在选）。
 	// 按下不算：按在它们上面的总归它们。
+	// 键盘的事件也带着指针的位置，不看：刚点了“丢弃这一块”、指针还停在上面时，⌘Z 和打字照样归视图。
 	pulling := (d.selecting || d.picking) && ev.Kind != wui.InputPointerDown
-	if ev.Kind != wui.InputScroll && !d.vp.drag && !d.mm.drag && !pulling && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
+	if onPointer(ev) && !d.vp.drag && !d.mm.drag && !pulling && (d.barBox.W > 0 && d.barBox.Contains(ev.X, ev.Y) ||
 		d.search.box.W > 0 && d.search.box.Contains(ev.X, ev.Y)) {
 		d.mm.on = false
 		return false // 在改动上那排按钮上：归按钮，指针下的那处改动不变
@@ -82,7 +83,14 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		if !d.plain && s.Keys != nil && s.Keys(ev) {
 			return true
 		}
-		return d.onKey(ev, g, s)
+		if d.onKey(ev, g, s) {
+			return true
+		}
+		if s.Denied != nil && s.Buf == nil && d.sel.side == 1 && typingKey(ev) { // 点进新的一边就打字：说为什么改不了
+			s.Denied()
+			return true
+		}
+		return false
 	case wui.InputCommand:
 		switch ev.Text {
 		case "copy":
@@ -170,7 +178,7 @@ func (d *Diff) input(ev wui.InputEvent, s *Style) bool {
 		}
 		before := d.snapSel()
 		defer d.noteSel(before)
-		if d.plain && d.buf != nil && side == 1 && ev.Mods&(wui.Super|wui.Shift|wui.Alt|wui.Ctrl) == wui.Alt && ev.Clicks == 1 {
+		if d.buf != nil && d.sel.side == 1 && side == 1 && ev.Mods&(wui.Super|wui.Shift|wui.Alt|wui.Ctrl) == wui.Alt && ev.Clicks == 1 {
 			d.extra = append(d.extra, d.sel) // ⌥点：多加一个光标（拖着选的是新的这个）
 			all := append(slices.Clone(d.extra), selection{side: 1, a: p, b: p})
 			d.setCursors(all, len(all)-1)
@@ -314,6 +322,11 @@ func (d *Diff) onKey(ev wui.InputEvent, g geom, s *Style) bool {
 				return true
 			}
 		}
+		if !d.plain && d.buf != nil && d.sel.side == 1 { // Diff 里收掉光标：回到只看，J / K 又是跳改动
+			d.collapse()
+			d.sel = selection{}
+			return true
+		}
 		return false
 	case ev.Key == wui.KeyHome || cmd && ev.Key == wui.KeyUp:
 		d.ScrollY = 0
@@ -338,6 +351,23 @@ func (d *Diff) onKey(ev wui.InputEvent, g geom, s *Style) bool {
 	}
 	d.vp.clamp(g)
 	return true
+}
+
+// onPointer 是按下、挪动、松开指针（不算滚轮）。
+func onPointer(ev wui.InputEvent) bool {
+	return ev.Kind == wui.InputPointerDown || ev.Kind == wui.InputPointerMove || ev.Kind == wui.InputPointerUp
+}
+
+// typingKey 是会改字的键（字母、数字、标点、退格、回车），修饰键最多 ⇧。
+func typingKey(ev wui.InputEvent) bool {
+	if ev.Mods&(wui.Super|wui.Ctrl|wui.Alt) != 0 {
+		return false
+	}
+	switch ev.Key {
+	case wui.KeyBackspace, wui.KeyDelete, wui.KeyEnter:
+		return true
+	}
+	return ev.Key >= wui.KeyA && ev.Key <= wui.KeyZ || ev.Key >= wui.Key0 && ev.Key <= wui.Key9
 }
 
 // posAt 是视图里 (x, y) 在 side 那边对着的位置：对面多出来的空行算下一行的开头，折叠条算折起来的第一行开头。

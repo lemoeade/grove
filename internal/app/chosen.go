@@ -337,6 +337,7 @@ func (tr TreeMod) edOpen() treeEdOpenDeps { return tr.a.Ed() }
 type treeEdTabsDeps interface {
 	AllDocs() []*docs.Doc
 	CurrentDoc() *docs.Doc
+	LiveDocs() []*docs.Doc
 	RemoveDoc(d *docs.Doc)
 	addDoc(d *docs.Doc, pin bool)
 	loadDoc(d *docs.Doc)

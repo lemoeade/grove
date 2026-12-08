@@ -355,7 +355,7 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 		return friendly(err)
 	}
 	tr.hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
-	for _, d := range tr.edTabs().AllDocs() {
+	for _, d := range tr.edTabs().LiveDocs() {
 		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, from) {
 			d.Moved(to + d.Rel[len(from):])
 		}
@@ -413,7 +413,7 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 
 func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
 	n := 0
-	for _, d := range tr.edTabs().AllDocs() {
+	for _, d := range tr.edTabs().LiveDocs() {
 		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && d.Modified() && d.Copy == 0 {
 			n++
 		}

@@ -146,9 +146,9 @@ func findGed(a *App) docs.Finder {
 
 func canFind(a *App) bool { return hasEditor(a) || gedFind(a) }
 
-// canReplace 是替换能按：文件编辑器，或就地编辑着的 ged 的 Diff（查找条下面开替换）。
+// canReplace 是替换能按：文件编辑器，或能改的 Diff（查找条下面开替换）。
 func canReplace(a *App) bool {
-	if g := findGed(a); g != nil && a.Ed().CurrentDoc().IsChangeDiff() {
+	if g, d := findGed(a), a.Ed().CurrentDoc(); g != nil && (d.IsChangeDiff() || IsCompare(d)) {
 		return g.CanEdit()
 	}
 	return hasEditor(a)
@@ -394,10 +394,6 @@ func buildCommands() []*Command {
 		{ID: "diff.ignoreTrim", Title: "忽略行首行尾空白", Group: "视图", Context: DiffTab,
 			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return d != nil && d.UsingGed() },
 			Checked: func(a *App) bool { return a.W.Lay.DiffTrim }, Run: func(a *App) { a.Ed().ToggleDiffTrim() }},
-		{ID: "diff.editInPlace", Title: "在 Diff 里就地编辑", Group: "视图", Context: DiffTab,
-			Enabled: func(a *App) bool { d := a.Ed().CurrentDoc(); return DiffEditing(d) || a.Ops().CanEditDiff(d) },
-			Checked: func(a *App) bool { return DiffEditing(a.Ed().CurrentDoc()) },
-			Run:     func(a *App) { a.Ops().ToggleDiffEdit(a.Ed().CurrentDoc()) }},
 		{ID: "diff.nextFile", Title: "下一个文件", Group: "视图", Mods: alt, Key: ui.KeyJ, Context: DiffTab,
 			Run: func(a *App) { a.Ops().StepFile(1) }},
 		{ID: "diff.prevFile", Title: "上一个文件", Group: "视图", Mods: alt, Key: ui.KeyK, Context: DiffTab,

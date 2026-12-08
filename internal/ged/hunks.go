@@ -80,6 +80,31 @@ func (hn *HunkNav) GoTo(i int) {
 	}
 }
 
+// Jump 是 GoTo，正在就地编辑、有光标时光标也跟过去（改动的第一行行首）。
+func (hn *HunkNav) Jump(i int) {
+	if i < 0 || i >= len(hn.list) {
+		return
+	}
+	if d := hn.d; d.buf != nil && d.sel.side == 1 {
+		d.PlaceCaret(hn.list[i].NewStart, 0)
+	}
+	hn.GoTo(i)
+}
+
+// step 从新的一边第 line 行往下（dir > 0）/ 往上跳到下一处改动，到头绕回去（和编辑器的一样）。
+func (hn *HunkNav) step(line, dir int) {
+	n := len(hn.list)
+	if n == 0 {
+		return
+	}
+	at := func(i int) int { return hn.d.clampPos(pos{line: hn.list[i].NewStart}).line } // 删掉的在文件末尾时夹到最后一行
+	i := sort.Search(n, func(k int) bool { return at(k) > line })
+	if dir < 0 {
+		i = sort.Search(n, func(k int) bool { return at(k) >= line }) - 1
+	}
+	hn.Jump((i + n) % n)
+}
+
 // Refocus 把当前的那处改动滚回视图（折起、展开之后）；还没有当前的那处时返回 false。
 func (hn *HunkNav) Refocus() bool {
 	if hn.cur < 0 {

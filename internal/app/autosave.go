@@ -53,7 +53,7 @@ func (em EdMod) AutoSaveTick() {
 		return
 	}
 	now := time.Now()
-	for _, d := range em.AllDocs() {
+	for _, d := range em.LiveDocs() {
 		// 等待计时期间不每帧 stat 磁盘（d.NeedsOverwrite）；只看内存状态，真正到点写盘前再查 canAutoSave
 		if !d.IsFile() || !d.Editable() || !d.Modified() || d.Conflict {
 			em.clearAutoSave(d)
@@ -99,17 +99,17 @@ func (em EdMod) AutoSaveTick() {
 		}
 	}
 	for d := range em.a.Ws.Editor.autoVer { // 改完一秒内关掉的标签：不留着它（和它的缓冲区）
-		if em.GroupOf(d) == nil {
+		if !em.live(d) {
 			em.clearAutoSave(d)
 		}
 	}
 	for d := range em.a.Ws.Editor.autoAux.timers {
-		if em.GroupOf(d) == nil {
+		if !em.live(d) {
 			em.clearAutoSave(d)
 		}
 	}
 	for d := range em.a.Ws.Editor.autoAux.failed {
-		if em.GroupOf(d) == nil {
+		if !em.live(d) {
 			delete(em.a.Ws.Editor.autoAux.failed, d)
 		}
 	}

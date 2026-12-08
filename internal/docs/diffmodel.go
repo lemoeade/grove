@@ -27,7 +27,7 @@ type DiffModel struct {
 	Unified bool
 	// Trim 是忽略行首行尾空白（ui 每帧按设置填，和 ged 的一样）；没画过时是 false。
 	Trim bool
-	// Editable 是就地编辑：New 就是文件标签的缓冲区（app.BindDiffEdit 每帧接上）。
+	// Editable 是新的一边能改：New 就是那个文件的缓冲区（app.BindDiffEdit 每帧接上）。
 	Editable bool
 	// HunkActions 是每一块上放暂存 / 取消暂存 / 丢弃；LineSelection 是能点行号选行（行级暂存）。ui 每帧定。
 	HunkActions, LineSelection bool

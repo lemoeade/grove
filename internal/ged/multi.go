@@ -532,7 +532,7 @@ func lineMappedText(off, nl int, ot, nt string) pos {
 }
 
 // nextCursors 是 ⌘D 以后的光标们：没选字时选中每个光标处的词；选了时在主光标后面下一处一样的字上多加一个光标
-// （已经有光标的那处跳过；Diff 里没有多光标，是主光标跳过去）。prev 时往前找（加选上一个相同的）。
+// （已经有光标的那处跳过）。prev 时往前找（加选上一个相同的）。
 func (d *diffLayer) nextCursors(all []selection, prim int, prev bool) ([]selection, int) {
 	if all[prim].empty() {
 		for i := range all {
@@ -546,12 +546,6 @@ func (d *diffLayer) nextCursors(all []selection, prim int, prev bool) ([]selecti
 	}
 	t := d.textOf(all[prim])
 	a, b := all[prim].span()
-	if !d.plain {
-		if n, ok := d.nextOccurrence(t, b); ok {
-			all[prim] = n
-		}
-		return all, prim
-	}
 	taken := func(n selection) bool {
 		for _, c := range all {
 			ca, cb := c.span()
@@ -983,8 +977,8 @@ func nextChange(changes []Change, line, dir int) (int, bool) {
 	return changes[len(changes)-1].Start, true
 }
 
-// plainCommand 是只有单栏编辑器认的选区、查找、改动命令。
-func (d *Diff) plainCommand(cmd editor.Command, g geom, s *Style) bool {
+// selCommand 是选区、多光标、按选中的字查找、跳改动的命令（单栏编辑器和就地编辑的 Diff 都认）。
+func (d *Diff) selCommand(cmd editor.Command, g geom, s *Style) bool {
 	switch cmd {
 	case editor.SelectAllMatches:
 		if all, prim := d.allMatches(d.sel); all != nil {
@@ -1051,6 +1045,10 @@ func (d *Diff) plainCommand(cmd editor.Command, g geom, s *Style) bool {
 	case editor.FindInSelection:
 		d.search.toggleScope()
 	case editor.NextHunk, editor.PreviousHunk:
+		if !d.plain { // Diff 里跳的就是它自己的改动
+			d.nav.step(d.sel.b.line, map[bool]int{true: 1, false: -1}[cmd == editor.NextHunk])
+			return true
+		}
 		l, ok := nextChange(s.Changes, d.sel.b.line, map[bool]int{true: 1, false: -1}[cmd == editor.NextHunk])
 		if !ok {
 			return true

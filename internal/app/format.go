@@ -154,7 +154,7 @@ func (lm LSPMod) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)
 		out, msg, detail := res.out, res.msg, res.detail
 		FormatOf(d).Running = false
 		switch {
-		case lm.edTabs().GroupOf(d) == nil:
+		case !lm.edFiles().live(d):
 			then(formatGone, "")
 		case msg != "":
 			lm.a.Log(r, title+" · $ "+cmd, detail, true)
@@ -283,7 +283,7 @@ func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
 // SaveEach 是 ⌥⌘S：所有组里改过的标签一个一个存，开着保存时格式化的一个一个格式化（前一个写完才跑下一个）；
 // 有一个没存上就停；磁盘上被别处改过的先问要不要覆盖，不覆盖也停。退出确认里的"全部保存"用 SaveAll，不等格式化。
 func (lm LSPMod) SaveEach() {
-	todo := slices.Clone(lm.edTabs().AllDocs())
+	todo := slices.Clone(lm.edFiles().LiveDocs())
 	var next func(error)
 	next = func(err error) {
 		if err != nil {

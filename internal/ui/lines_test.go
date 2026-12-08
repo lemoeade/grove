@@ -33,7 +33,7 @@ func TestLineStaging(t *testing.T) {
 	a.Ed().OpenDiff(r, h, true)
 	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
 	d := diffDoc(a, "")
-	tt.Frame()
+	wait("diff 能改", func() bool { tt.Frame(); return uitest.DiffEditable(d) })
 	if !uitest.DiffLineSelection(d) {
 		t.Fatal("未暂存的 diff 应能点行号选行")
 	}
@@ -53,7 +53,7 @@ func TestLineStaging(t *testing.T) {
 	// 只暂存 3x（配了对的那行）：3y 和删掉的 8 留在未暂存里
 	pick(text.DiffNew, 2, 2)
 	mustText(t, tt, "选中 1 行")
-	if !shows(tt, "丢弃选中的行…") || !shows(tt, "取消选择") || shows(tt, "取消暂存选中的行") {
+	if !shows(tt, "丢弃选中的行") || !shows(tt, "取消选择") || shows(tt, "取消暂存选中的行") {
 		t.Errorf("未暂存的 diff 那一栏的按钮不对：%q", tt.Texts())
 	}
 	if c := app.Find("diff.stageLines"); !a.CanRun(c) {
@@ -92,13 +92,12 @@ func TestLineStaging(t *testing.T) {
 		t.Errorf("Esc 后还选着 %d 行", n)
 	}
 
-	// 丢弃 3y：先问，确认后工作区里没了，3x 和删掉的 8 还在
+	// 丢弃 3y：能撤销，不问；工作区里没了，3x 和删掉的 8 还在
 	pick(text.DiffNew, 3, 3)
-	mustClick(t, tt, "丢弃选中的行…")
-	if a.Win().Confirming() == nil || !tt.HasText("丢弃 h.txt 里选中的 1 行？") {
-		t.Fatalf("没弹确认: %q", tt.Texts())
+	mustClick(t, tt, "丢弃选中的行")
+	if a.Win().Confirming() != nil {
+		t.Fatalf("能撤销的丢弃不该问: %q", tt.Texts())
 	}
-	mustClick(t, tt, "丢弃")
 	want := join("1", "2", "3x", "4", "5", "6", "7", "9", "10")
 	wait("丢弃 3y", func() bool {
 		data, _ := os.ReadFile(filepath.Join(repo.Root, "h.txt"))
@@ -109,7 +108,7 @@ func TestLineStaging(t *testing.T) {
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Staged, Code: 'M', Path: "h.txt"}, true)
 	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && uitest.Change(d).Kind == git.Staged })
 	pick(text.DiffNew, 2, 2)
-	if !shows(tt, "取消暂存选中的行") || shows(tt, "暂存选中的行") || shows(tt, "丢弃选中的行…") {
+	if !shows(tt, "取消暂存选中的行") || shows(tt, "暂存选中的行") || shows(tt, "丢弃选中的行") {
 		t.Errorf("已暂存的 diff 那一栏的按钮不对：%q", tt.Texts())
 	}
 	mustClick(t, tt, "取消暂存选中的行")

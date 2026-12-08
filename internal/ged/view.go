@@ -40,9 +40,10 @@ type Style struct {
 	Label     string    // 无障碍名
 	Tab       int       // 制表符几格，0 为 4
 
-	// HunkBar 往指针下（或刚跳到的）那处改动右上角的那排按钮里放东西，nil 不放；i 是第几处改动。
-	// 按钮的无障碍名、悬停提示由界面那边给。
-	HunkBar func(c *wui.Context, bar wui.Element, i int, h Hunk)
+	// HunkBar 往指针下（或刚跳到的）那处改动头一行的那排按钮里放东西，nil 不放；i 是第几处改动。按钮的无障碍名、
+	// 悬停提示由界面那边给。按钮放在专门让出来的一条里（HunkBarW 宽：并排在两栏中间，统一在最左边），不盖字。
+	HunkBar  func(c *wui.Context, bar wui.Element, i int, h Hunk)
+	HunkBarW float32
 	// Copy 接 ⌘C（编辑菜单的“复制”）复制选中的字；nil 不接。
 	Copy func(text string)
 	// Keys 在视图有键盘焦点时先拿到按下的键（界面那边接 J / K 跳改动这类），接了返回 true；没接的视图自己接
@@ -57,6 +58,8 @@ type Style struct {
 	// Buf 是就地编辑时新的一边的缓冲区（nil 只看）：新的一边能放光标、打字、删、粘贴、撤销，改的直接是它（见 edit.go）。
 	// 给了 Buf 时新的一边的内容也要从它来。
 	Buf *text.Buffer
+	// Denied 在没给 Buf、光标（点过的地方）在新的一边时按了要打字的键时叫一声（界面说为什么改不了）；nil 不管。
+	Denied func()
 	// ReadOnly 是 Buf 只看不改（只读的文件、历史版本）：光标照样放、挪、选，查找、复制照样，打字、删、粘贴、撤销都不接。
 	ReadOnly bool
 	// Paste 接编辑菜单的“粘贴”：剪贴板里的字；nil 不接。
@@ -349,7 +352,7 @@ func normalizeCursors(d *Diff, clamp bool) {
 
 // Set 换上两边的内容：key 和上次一样就什么都不做（调用方拿两边的版本号当 key），不一样才调 load，
 // 内容变了才重新对齐，返回重新对齐了没有。滚动位置留着；只有新的一边变了时（就地编辑、文件标签里改了）
-// 折叠的展开、选中的字、光标也留着，不然折叠的展开状态清掉。
+// 折叠的展开、选中的字、光标也留着，不然折叠的展开状态清掉（就地编辑的光标还留着）。
 func (d *Diff) Set(key any, load func() (old, new []string), lang *editor.Language) bool {
 	if d.aligned != nil && d.key == key && d.lang == lang {
 		return false
@@ -459,10 +462,10 @@ func (d *Diff) update(old, new []string) bool {
 			d.cache.dropSideFrom(1, first)
 		}
 		d.nav.clamp()
-		d.extra = nil
 		if d.sel.side == 1 {
 			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
 		}
+		normalizeCursors(d, true)
 	} else {
 		d.unitVer++
 		d.coll.reset()
@@ -470,7 +473,12 @@ func (d *Diff) update(old, new []string) bool {
 		d.cache.reset()
 		d.mm.lines = nil
 		d.nav.cur = -1
-		d.sel, d.extra, d.selecting = selection{}, nil, false
+		if d.buf == nil || d.sel.side != 1 {
+			d.sel, d.extra, d.selecting = selection{}, nil, false
+		} else { // 就地编辑着、旧的一边变了（暂存了一块、提交了）：光标留着
+			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
+			normalizeCursors(d, true)
+		}
 	}
 	if d.plain {
 		d.fold.shift(beforeNew, new)
@@ -788,6 +796,7 @@ func (s *Style) canPick() bool { return s.Lines != nil && s.SetLines != nil }
 type geom struct {
 	w, h      float32
 	lh        float32
+	act       float32 // 放改动按钮的那一条多宽（Style.HunkBarW），在新的一边（统一视图那一栏）左边
 	paneX     [2]float32
 	paneW     [2]float32
 	numR      float32 // 行号右边对齐到格子里的哪（统一视图：旧的行号）
@@ -806,9 +815,9 @@ type geom struct {
 	notes     []Note     // 排好序的行尾淡字（prepMarks 填充）
 }
 
-// paneAt 返回本地坐标 x 落在哪一栏（0 左、1 右）。
+// paneAt 返回本地坐标 x 落在哪一栏（0 左、1 右）；放改动按钮的那一条算右边的行号。
 func (g geom) paneAt(x float32) int {
-	if x >= g.paneX[1] {
+	if x >= g.paneX[1]-g.act {
 		return 1
 	}
 	return 0
@@ -848,15 +857,19 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 		g.numR2, g.markX = g.numR, g.numR
 		g.textX = g.numR + 4 + foldGutterW + 6
 	}
+	if !d.plain {
+		g.act = s.HunkBarW
+	}
 	if d.unified { // 一栏：两边的“格子”是同一个
-		g.paneW = [2]float32{w, w}
+		g.paneX = [2]float32{g.act, g.act}
+		g.paneW = [2]float32{w - g.act, w - g.act}
 	} else {
-		f := float32(0.5)
+		left := (w - 1 - g.act) / 2 // 两栏一样宽
 		if d.split.at > 0 {
-			f = min(max(d.split.at, splitMin), 1-splitMin)
+			left = min((w-1)*max(d.split.at, splitMin), (w-1)*(1-splitMin)-g.act)
 		}
-		g.paneW[0] = float32(math.Floor(float64((w - 1) * f)))
-		g.paneX[1] = g.paneW[0] + 1
+		g.paneW[0] = float32(math.Floor(float64(max(left, 0))))
+		g.paneX[1] = g.paneW[0] + 1 + g.act
 		g.paneW[1] = w - g.paneX[1]
 	}
 	g.right = rulerW
@@ -1035,20 +1048,24 @@ func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
 	}
 	if i := d.nav.bar(); i >= 0 && st.HunkBar != nil {
 		el.Children(func() {
-			top := d.nav.top(i) + 2
-			if findOpen { // 查找条下面
+			g := d.geomNow(st)
+			left, top := g.paneX[1]-g.act, d.nav.top(i)+(d.lh-size.H)/2
+			if size.H == 0 {
+				top = d.nav.top(i)
+			}
+			if findOpen && left+g.act > d.search.box.X { // 窄得查找条盖过来了：放到它下面
 				top = max(top, findTop+fsize.H+4)
 			}
-			bar := wui.Row(c).Key("hunk bar").Absolute().Right(rulerW + 6).Top(top).
+			bar := wui.Row(c).Key("hunk bar").Absolute().Left(left).Top(top).Width(g.act).Justify(wui.Center).
 				Cursor(wui.CursorDefault).KeepFocus()
 			d.style.HunkBar(c, bar, i, d.nav.list[i])
 			// Bounds 是上一帧的（跳了一处改动后位置就不对了），只拿它的大小，位置按这一帧摆的算；还没量过先当 80 × 一行
 			if b := bar.Bounds(); b.W > 0 {
 				size = b
 			} else if size.W == 0 {
-				size = wui.Rect{W: 80, H: d.lh}
+				size = wui.Rect{W: g.act, H: d.lh}
 			}
-			d.barBox = wui.Rect{X: d.w - rulerW - 6 - size.W, Y: top, W: size.W, H: size.H}
+			d.barBox = wui.Rect{X: left, Y: top, W: size.W, H: size.H}
 		})
 	}
 	return el

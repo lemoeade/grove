@@ -119,7 +119,7 @@ type Doc struct {
 	DiffModel *DiffModel
 	Raw       [2][]byte // 比较的两边原样的内容（旧、新）：模型的缓冲区把 CRLF 换成了 \n，块级操作的补丁要用原样的
 	ToHunk    bool      // 全文 diff 刚读出来、或刚切了局部 / 全文：界面下一帧把光标所在（还没动过就是第一处）那块改动滚进视图，并清掉
-	// EditDoc 是 Diff 里就地编辑（app/diffedit.go）时共用缓冲区的那个文件标签：Diff 的新一边就是它的缓冲区，
+	// EditDoc 是 Diff 新的一边在磁盘上的文件（app/diffedit.go），开着标签的就是那个标签，没开着只有 Diff 拿着：新一边就是它的缓冲区，
 	// 改动、保存、撤销都是它的；nil 为只看。不记进会话
 	EditDoc *Doc
 

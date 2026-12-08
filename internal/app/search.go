@@ -791,6 +791,7 @@ func (sm SearchMod) edOpen() searchEdOpenDeps { return sm.a.Ed() }
 type searchEdTabsDeps interface {
 	AllDocs() []*docs.Doc
 	CurrentDoc() *docs.Doc
+	LiveDocs() []*docs.Doc
 	RemoveDoc(d *docs.Doc)
 	addDoc(d *docs.Doc, pin bool)
 	reuse(k docs.Key, pin bool) *docs.Doc

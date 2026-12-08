@@ -17,9 +17,9 @@ import (
 //
 // 取消暂存和丢弃不像每一块那样反着打（-R），而是在新的一边上正着打：补丁一样能对上，也不用再算一份"去掉选中的行"的全文。
 
-// LinesOps 是 d 这个 Diff 标签里选中的行上能做什么：选着行时和每一块上的一样；就地编辑时禁用（d.Raw 不是缓冲区里的内容）。
+// LinesOps 是 d 这个 Diff 标签里选中的行上能做什么：选着行时和每一块上的一样。
 func LinesOps(d *docs.Doc) (stage, unstage, discard bool) {
-	if d == nil || d.DiffModel == nil || d.EditDoc != nil || d.DiffModel.Editable {
+	if d == nil || d.DiffModel == nil {
 		return false, false, false
 	}
 	if _, ok := d.DiffModel.SelectedLines(); !ok {
@@ -95,7 +95,7 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if !ok {
 		return "", 0
 	}
-	a, b := git.Lines(d.Raw[0]), git.Lines(d.Raw[1])
+	a, b := git.Lines(d.Raw[0]), git.Lines(newSide(d))
 	base := b
 	if toOld {
 		base = a
@@ -119,7 +119,9 @@ func (om OpsMod) applyLines(d *docs.Doc, label, patch, note string, args ...stri
 	if r == nil {
 		return
 	}
-	om.runOp(r, label, patch, note, func(string) { ClearSelectedLines(d) }, append(args, "-")...)
+	om.afterSave(d, func() {
+		om.runOp(r, label, patch, note, func(string) { ClearSelectedLines(d) }, append(args, "-")...)
+	})
 }
 
 // StageLines 只暂存选中的行（git apply --cached）。
@@ -142,13 +144,22 @@ func (om OpsMod) UnstageLines(d *docs.Doc) {
 	}
 }
 
-// DiscardLines 把工作区里选中的行恢复成暂存区的样子（git apply，改工作区里的文件）；先问。
+// DiscardLines 把工作区里选中的行恢复成暂存区的样子：能改的改缓冲区（能撤销，不问）；不能改的 git apply，先问。
 func (om OpsMod) DiscardLines(d *docs.Doc) {
 	if _, _, discard := LinesOps(d); !discard {
 		return
 	}
 	patch, n := om.linesPatch(d, false)
 	if patch == "" {
+		return
+	}
+	if f := diffFile(d); f != nil {
+		sel, _ := d.DiffModel.SelectedLines()
+		now := f.Buf.String()
+		a, b := git.Lines([]byte(d.DiffModel.Old.String())), git.Lines([]byte(now))
+		to := withEdits(b, linesEditsFrom(a, b, d.DiffModel.Hunks(), sel, false))
+		ClearSelectedLines(d)
+		om.discardIn(d, i18n.T("丢弃选中的行"), docs.LineEdits(now, to)...)
 		return
 	}
 	note := linesNote(d, n)

@@ -64,7 +64,7 @@ func (lm LSPMod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome
 	}, func(res lsp.Formatting, err error) {
 		FormatOf(d).Running = false
 		switch {
-		case lm.edTabs().GroupOf(d) == nil:
+		case !lm.edFiles().live(d):
 			then(formatGone, "")
 		case errors.Is(err, context.DeadlineExceeded):
 			then(formatFailed, i18n.Tf("%s 格式化超时，没有格式化", name))

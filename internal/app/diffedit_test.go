@@ -2,8 +2,11 @@ package app
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	ui "github.com/egoist/mygo/ui"
 
@@ -13,87 +16,360 @@ import (
 	"github.com/lemoeade/grove/internal/text"
 )
 
-// 比工作区那一边的 Diff 能就地编辑：改的是同一个文件标签的缓冲区，⌘S 在 Diff 里存那个文件；
-// 文件标签关了退回只看；暂存了（不再是比工作区的）也退回只看；已暂存的 Diff 不能改。
-func TestDiffEditInPlace(t *testing.T) {
-	m := testutil.NewRepo(t, "proj")
-	m.Write("a.txt", "一\n二\n三\n")
-	m.Commit("初始")
-	m.Write("a.txt", "一\n二改\n三\n")
+// diffCase 是一个开着 Diff 标签的临时仓库。
+type diffCase struct {
+	*testing.T
+	m    *testutil.Repo
+	a    *App
+	r    *Repo
+	wait func(string, func() bool)
+}
+
+func newDiffCase(t *testing.T, m *testutil.Repo) *diffCase {
+	t.Helper()
 	a, wait := newTestApp(t, wsFile(t, "diff", m.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyOpen)
-	wait("读状态", idle(r))
-	ch, ok := r.ChangeOf("a.txt")
-	if !ok || ch.Kind != git.Unstaged {
-		t.Fatalf("改动：%+v %v", ch, ok)
+	c := &diffCase{t, m, a, a.Ws.Repos[0], wait}
+	c.refresh()
+	return c
+}
+
+func (c *diffCase) refresh() {
+	c.Helper()
+	c.a.Repos().RefreshRepo(c.r, WhyOpen)
+	c.wait("读状态", idle(c.r))
+}
+
+// bind 等 d 读完、接上文件（界面每帧调 BindDiffEdit）。
+func (c *diffCase) bind(d *docs.Doc) *docs.Doc {
+	c.Helper()
+	c.wait("Diff 能改", func() bool {
+		if d.Loading || d.DiffModel == nil {
+			return false
+		}
+		c.a.Ops().BindDiffEdit(d)
+		return DiffEditable(d)
+	})
+	return d
+}
+
+func (c *diffCase) open(path string, pin bool) *docs.Doc {
+	c.Helper()
+	ch, ok := c.r.ChangeOf(path)
+	if !ok {
+		c.Fatalf("没有 %s 的改动", path)
 	}
-	d := a.Ed().OpenDiff(r, ch, false)
-	wait("读 diff", func() bool { return !d.Loading && d.DiffModel != nil })
-	edit := Find("diff.editInPlace")
-	if !a.Ops().CanEditDiff(d) || DiffEditing(d) || !a.CanRun(edit) || edit.Checked(a) {
-		t.Fatalf("未暂存的 diff 应能就地编辑：can=%v editing=%v", a.Ops().CanEditDiff(d), DiffEditing(d))
+	d := c.a.Ed().OpenDiff(c.r, ch, pin)
+	c.wait("读 diff", func() bool { return !d.Loading })
+	return d
+}
+
+func (c *diffCase) disk(path, want string) {
+	c.Helper()
+	if b, _ := os.ReadFile(filepath.Join(c.m.Root, path)); string(b) != want {
+		c.Fatalf("磁盘上的 %s：%q，应为 %q", path, b, want)
 	}
-	a.Exec("diff.editInPlace")
-	if a.Ed().CurrentDoc() != d || d.EditDoc == nil || d.EditDoc.Kind != docs.File || !d.Pinned || !edit.Checked(a) {
-		t.Fatalf("编辑：焦点应留在 diff 上、diff 固定下来，后面开一个文件标签：cur=%v pinned=%v edit=%+v", a.Ed().CurrentDoc() == d, d.Pinned, d.EditDoc)
+}
+
+// outside 是别的程序改了文件（修改时间往后挪 sec 秒）。
+func (c *diffCase) outside(path, body string, sec int) {
+	c.m.Write(path, body)
+	at := time.Now().Add(time.Duration(sec) * time.Second)
+	os.Chtimes(filepath.Join(c.m.Root, path), at, at)
+}
+
+func (c *diffCase) index(path, want string) {
+	c.Helper()
+	if b := string(git.Blob(c.m.Root, "", path)); b != want {
+		c.Fatalf("暂存区的 %s：%q，应为 %q", path, b, want)
 	}
+}
+
+func (c *diffCase) noAlert() {
+	c.Helper()
+	if c.a.Win().Alerting() != nil {
+		c.Fatalf("不该弹框：%q", c.a.Win().AlertShown().Msg)
+	}
+}
+
+func changedRepo(t *testing.T) *testutil.Repo {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n二\n三\n四\n五\n六\n七\n")
+	m.Commit("初始")
+	m.Write("a.txt", "一\n二改\n三\n四\n五\n六改\n七\n")
+	return m
+}
+
+// 右边是工作区的 Diff 直接能改，不另开文件标签；一改就固定；⌘S 在 Diff 里存。打开文件时接过 Diff 手里那份，没存的字还在；
+// 关掉其中一个不问，最后一个才问。
+func TestDiffEditHeld(t *testing.T) {
+	c := newDiffCase(t, changedRepo(t))
+	a := c.a
+	d := c.bind(c.open("a.txt", false))
 	f := d.EditDoc
-	wait("读文件", func() bool { return f.Buf != nil && !f.Loading })
-	a.Ops().BindDiffEdit(d)
-	if !d.DiffModel.Editable || d.DiffModel.New != f.Buf {
-		t.Fatal("新的一边应是文件标签的缓冲区")
-	}
-	if DiffDirty(d) {
-		t.Fatal("还没改，不该算有没保存的改动")
+	if n := len(a.Ed().AllDocs()); n != 1 || d.Pinned || f == nil || DiffDirty(d) {
+		t.Fatalf("只看着：标签 %d 个，pinned=%v dirty=%v", n, d.Pinned, DiffDirty(d))
 	}
 	f.Buf.Edit(text.Edit{Text: "零\n"})
-	if !f.Modified() || !DiffDirty(d) || !a.CanRun(Find("file.save")) {
-		t.Fatal("改了应能存")
-	}
-	a.Exec("file.save") // 当前标签是 diff：存的是文件标签
-	wait("保存", func() bool { return !f.Modified() })
-	b, _ := os.ReadFile(filepath.Join(m.Root, "a.txt"))
-	if string(b) != "零\n一\n二改\n三\n" {
-		t.Fatalf("写进去的：%q", b)
-	}
-
-	// 关掉编辑：文件标签留着，diff 退回只看
-	a.Exec("diff.editInPlace")
 	a.Ops().BindDiffEdit(d)
-	if DiffEditing(d) || d.DiffModel.Editable {
-		t.Fatal("退出编辑后应只看")
+	if !d.Pinned || !DiffDirty(d) || !a.CanRun(Find("file.save")) || a.Ed().DirtyDocs() != 1 {
+		t.Fatalf("改了：pinned=%v dirty=%v", d.Pinned, DiffDirty(d))
 	}
-	if d.DiffModel.New == f.Buf {
-		t.Fatal("退出编辑后新的一边不该还是文件标签的缓冲区")
-	}
-	f.Buf.Edit(text.Edit{Text: "没存的\n"}) // 文件标签里没存的字不该出现在只看的 diff 里
-	wait("重读 diff", func() bool { return !d.Loading && d.DiffModel != nil })
-	if got := d.DiffModel.New.String(); got != "零\n一\n二改\n三\n" {
-		t.Fatalf("只看的新一边该是磁盘上的：%q", got)
-	}
+	a.Exec("file.save")
+	c.wait("保存", func() bool { return !f.Modified() })
+	c.disk("a.txt", "零\n一\n二改\n三\n四\n五\n六改\n七\n")
 
-	// 再开，然后把文件标签关了：退回只看
-	a.Exec("diff.editInPlace")
-	a.Ops().BindDiffEdit(d)
-	if !d.DiffModel.Editable {
-		t.Fatal("再开应能编辑")
+	f.Buf.Edit(text.Edit{Text: "没存\n"})
+	if got := a.Ed().OpenFile(c.r, "a.txt", true); got != f || !f.Modified() || len(a.Ed().AllDocs()) != 2 {
+		t.Fatalf("打开文件该接过 Diff 手里那份：same=%v modified=%v 标签 %d 个", got == f, f.Modified(), len(a.Ed().AllDocs()))
 	}
-	a.Ed().RemoveDoc(f)
-	a.Ops().BindDiffEdit(d)
-	if d.EditDoc != nil || d.DiffModel != nil && d.DiffModel.Editable {
-		t.Fatal("文件标签关了应退回只看")
+	a.Ed().CloseDoc(f)
+	c.noAlert()
+	if len(a.Ed().AllDocs()) != 1 || d.EditDoc != f || !DiffDirty(d) {
+		t.Fatal("关掉文件标签，Diff 还开着：没存的字留在 Diff 手里")
 	}
+	c.bind(d)
+	a.Ed().CloseDoc(d)
+	if a.Ed().GroupOf(d) == nil || len(a.Win().Dialogs()) == 0 {
+		t.Fatal("最后一个拿着没存的字的：关之前该问")
+	}
+}
 
-	// 已暂存的不能改
-	m.Git("add", "a.txt")
-	a.Repos().RefreshRepo(r, WhyOpen)
-	wait("读状态", idle(r))
-	st, _ := r.ChangeOf("a.txt")
-	ds := a.Ed().OpenDiff(r, st, true)
-	wait("读 diff", func() bool { return !ds.Loading && ds.DiffModel != nil })
-	if st.Kind != git.Staged || a.Ops().CanEditDiff(ds) || a.CanRun(edit) {
-		t.Fatalf("已暂存的 diff 不该能改：%+v can=%v", st, a.Ops().CanEditDiff(ds))
+// 另开着文件标签时 Diff 接的是同一份；关掉 Diff 不问，文件标签不受影响。
+func TestDiffEditShared(t *testing.T) {
+	c := newDiffCase(t, changedRepo(t))
+	f := c.a.Ed().OpenFile(c.r, "a.txt", true)
+	c.wait("读文件", func() bool { return f.Buf != nil && !f.Loading })
+	d := c.bind(c.open("a.txt", true))
+	if d.EditDoc != f {
+		t.Fatal("文件开着标签，该用它的")
+	}
+	f.Buf.Edit(text.Edit{Text: "零\n"})
+	c.a.Ed().CloseDoc(d)
+	if c.a.Ed().GroupOf(d) != nil || len(c.a.Win().Dialogs()) != 0 || !f.Modified() {
+		t.Fatal("文件还开着：关 Diff 不用问，没存的字还在")
+	}
+}
+
+// 有没存的字时暂存一块：先存盘再暂存，别的块不动。丢弃改的是缓冲区，能撤销，不问。
+func TestDiffEditStageDiscard(t *testing.T) {
+	c := newDiffCase(t, changedRepo(t))
+	d := c.bind(c.open("a.txt", true))
+	f := d.EditDoc
+	f.Buf.Edit(text.Edit{Text: "零\n"})
+	hs := d.DiffModel.Hunks()
+	if len(hs) != 3 {
+		t.Fatalf("改动：%+v", hs)
+	}
+	c.a.Ops().StageHunk(d, hs[0])
+	c.wait("暂存", idle(c.r))
+	c.noAlert()
+	c.disk("a.txt", "零\n一\n二改\n三\n四\n五\n六改\n七\n")
+	c.index("a.txt", "零\n一\n二\n三\n四\n五\n六\n七\n")
+	c.refresh()
+	c.wait("重读 diff", func() bool { return !d.Loading && len(d.DiffModel.Hunks()) == 2 })
+	c.bind(d)
+
+	// 丢弃：原来没有没存的字，接着存盘；撤销回得来。最后一处也丢了，Diff 还开着
+	for range 2 {
+		c.a.Ops().DiscardHunk(d, d.DiffModel.Hunks()[0])
+		c.noAlert()
+		if len(c.a.Win().Dialogs()) != 0 || f.Modified() {
+			t.Fatal("丢弃能撤销，不该问，接着存盘")
+		}
+	}
+	c.disk("a.txt", "零\n一\n二\n三\n四\n五\n六\n七\n")
+	c.refresh()
+	c.wait("重读", func() bool { return !d.Loading })
+	if d.Info != "" || d.DiffModel == nil {
+		t.Fatalf("在 Diff 里丢了最后一处：该还开着好撤销，%q", d.Info)
+	}
+	c.bind(d)
+	f.Buf.Undo()
+	if got := f.Buf.String(); !strings.Contains(got, "六改") {
+		t.Fatalf("撤销：%q", got)
+	}
+	// 有没存的字：丢弃只改不存
+	c.a.Ops().DiscardHunk(d, d.DiffModel.Hunks()[0])
+	c.disk("a.txt", "零\n一\n二\n三\n四\n五\n六\n七\n")
+
+	// ⌥⌘Z：光标不在改动里不接
+	if c.a.Ops().RevertDiffHunk(d, 0) {
+		t.Fatal("没有改动了")
+	}
+}
+
+// 选中的几行在没存的字上也能暂存、丢弃。
+func TestDiffEditLines(t *testing.T) {
+	c := newDiffCase(t, changedRepo(t))
+	d := c.bind(c.open("a.txt", true))
+	f := d.EditDoc
+	f.Buf.Edit(text.Edit{Text: "甲\n乙\n"})
+	sel := func(i int) {
+		d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: text.DiffNew, Start: i, End: i}, true)
+	}
+	sel(1)
+	c.a.Ops().StageLines(d)
+	c.wait("暂存", idle(c.r))
+	c.noAlert()
+	c.index("a.txt", "乙\n一\n二\n三\n四\n五\n六\n七\n")
+	c.refresh()
+	c.wait("重读", func() bool { return !d.Loading && len(d.DiffModel.Hunks()) == 3 })
+	c.bind(d)
+	sel(0)
+	c.a.Ops().DiscardLines(d)
+	if len(c.a.Win().Dialogs()) != 0 {
+		t.Fatal("能撤销，不该问")
+	}
+	c.disk("a.txt", "乙\n一\n二改\n三\n四\n五\n六改\n七\n")
+	f.Buf.Undo()
+	if got := f.Buf.String(); !strings.HasPrefix(got, "甲\n乙\n") {
+		t.Fatalf("撤销：%q", got)
+	}
+}
+
+// 全暂存了：Diff 写没有改动了；有没存的字时不换掉。
+func TestDiffEditGone(t *testing.T) {
+	c := newDiffCase(t, changedRepo(t))
+	d := c.bind(c.open("a.txt", true))
+	f := d.EditDoc
+	f.Buf.Edit(text.Edit{Text: "零\n"})
+	c.m.Git("add", "a.txt")
+	c.refresh()
+	c.wait("重读", func() bool { return !d.Loading })
+	if d.Info != "" || !DiffDirty(d) {
+		t.Fatalf("有没存的字不该换成说明：%q dirty=%v", d.Info, DiffDirty(d))
+	}
+	c.bind(d)
+	f.Buf.Undo()
+	c.m.Write("b.txt", "x\n")
+	c.refresh()
+	c.wait("写没有改动了", func() bool { return !d.Loading && d.Info == GoneNote })
+}
+
+// 磁盘上被别处改了：没有没存的字就跟着重读，有就标冲突、不覆盖。
+func TestDiffEditOutside(t *testing.T) {
+	c := newDiffCase(t, changedRepo(t))
+	d := c.bind(c.open("a.txt", true))
+	f := d.EditDoc
+	c.outside("a.txt", "外面改的\n", 1)
+	c.refresh()
+	c.wait("跟着重读", func() bool {
+		c.a.Ops().BindDiffEdit(d)
+		return DiffEditable(d) && d.DiffModel.New.String() == "外面改的\n"
+	})
+	f = d.EditDoc
+	f.Buf.Edit(text.Edit{Text: "我的\n"})
+	c.outside("a.txt", "又改了\n", 2)
+	c.refresh()
+	c.wait("标冲突", func() bool { return f.Conflict })
+	if got := f.Buf.String(); got != "我的\n外面改的\n" {
+		t.Fatalf("没存的字不该丢：%q", got)
+	}
+	c.disk("a.txt", "又改了\n")
+	c.a.Ed().Reload(f)
+	c.wait("重新读取", func() bool {
+		c.a.Ops().BindDiffEdit(d)
+		return DiffEditable(d) && d.DiffModel.New.String() == "又改了\n" && !d.EditDoc.Conflict
+	})
+}
+
+// 改不了的：已暂存的、提交里的、符号链接、删掉的；能改的：未跟踪的空文件、CRLF（存回去还是 CRLF）、比较两个文件。
+func TestDiffEditKinds(t *testing.T) {
+	m := changedRepo(t)
+	m.Write("crlf.txt", "a\r\nb\r\n")
+	m.Write("gone.txt", "x\n")
+	os.Symlink("a.txt", filepath.Join(m.Root, "link"))
+	m.Commit("二")
+	m.Write("crlf.txt", "a\r\nB\r\n")
+	m.Write("empty.txt", "")
+	os.Remove(filepath.Join(m.Root, "gone.txt"))
+	os.Remove(filepath.Join(m.Root, "link"))
+	os.Symlink("crlf.txt", filepath.Join(m.Root, "link"))
+	m.Write("s.txt", "s\n")
+	m.Git("add", "s.txt")
+	c := newDiffCase(t, m)
+	for _, p := range []string{"s.txt", "gone.txt", "link"} {
+		d := c.open(p, true)
+		c.a.Ops().BindDiffEdit(d)
+		if DiffEditable(d) || d.EditDoc != nil {
+			t.Errorf("%s 不该能改", p)
+		}
+		c.a.Ws.Toast = ""
+		c.a.Ops().SayDiffLocked(d)
+		if c.a.Ws.Toast == "" {
+			t.Errorf("%s：打字该说为什么改不了", p)
+		}
+	}
+	d := c.bind(c.open("crlf.txt", true))
+	d.EditDoc.Buf.Edit(text.Edit{Text: "0\n"})
+	c.a.Exec("file.save")
+	c.wait("保存", func() bool { return !d.EditDoc.Modified() })
+	c.disk("crlf.txt", "0\r\na\r\nB\r\n")
+	c.refresh()
+	c.wait("重读", func() bool { return !d.Loading })
+	c.bind(d)
+	c.a.Ops().StageHunk(d, d.DiffModel.Hunks()[0])
+	c.wait("暂存", idle(c.r))
+	c.noAlert()
+	c.index("crlf.txt", "0\r\na\r\nb\r\n")
+	if d := c.open("empty.txt", true); d.Info == "" {
+		c.bind(d)
+	} else {
+		t.Errorf("空的未跟踪文件该能直接写：%q", d.Info)
+	}
+}
+
+// 比较两个文件：右边能改，存的是右边那个；有冲突的文件在 Diff 里也能改。
+func TestDiffEditCompareConflict(t *testing.T) {
+	m := changedRepo(t)
+	m.Write("b.txt", "乙\n")
+	m.Commit("二")
+	m.Git("switch", "-q", "-c", "other")
+	m.Write("b.txt", "乙 other\n")
+	m.Commit("other")
+	m.Git("switch", "-q", "main")
+	m.Write("b.txt", "乙 main\n")
+	m.Commit("main")
+	exec.Command("git", "-C", m.Root, "merge", "other").Run() // 有冲突，退出码 1
+	c := newDiffCase(t, m)
+	d := c.bind(c.a.Tree().CompareFiles(filepath.Join(m.Root, "b.txt"), filepath.Join(m.Root, "a.txt")))
+	d.EditDoc.Buf.Edit(text.Edit{Text: "右\n"})
+	c.a.Exec("file.save")
+	c.wait("保存", func() bool { return !d.EditDoc.Modified() })
+	c.disk("a.txt", "右\n一\n二改\n三\n四\n五\n六改\n七\n")
+
+	if ch, _ := c.r.ChangeOf("b.txt"); ch.Kind != git.Conflict {
+		t.Fatalf("该有冲突：%+v", ch)
+	}
+	d = c.bind(c.open("b.txt", true))
+	n := d.EditDoc.Buf.Len()
+	d.EditDoc.Buf.Edit(text.Edit{Start: 0, End: n, Text: "合好了\n"})
+	c.a.Exec("file.save")
+	c.wait("保存", func() bool { return !d.EditDoc.Modified() })
+	c.disk("b.txt", "合好了\n")
+}
+
+// 三个仓库各自的 Diff 改各自的文件，全部保存都写到；Diff 手里没存的字算进离开工作区前要问的。
+func TestDiffEditThreeRepos(t *testing.T) {
+	alpha, beta, _, ws := testutil.ThreeRepos(t)
+	a, wait := newTestApp(t, ws)
+	for _, r := range a.Ws.Repos {
+		a.Repos().RefreshRepo(r, WhyOpen)
+		wait("读状态", idle(r))
+	}
+	for i, p := range []string{"alpha.txt", "beta.go"} {
+		c := &diffCase{t, nil, a, a.Ws.Repos[i], wait}
+		c.bind(c.open(p, true)).EditDoc.Buf.Edit(text.Edit{Text: "// 改 " + p + "\n"})
+	}
+	if n := a.Ed().DirtyDocs(); n != 2 {
+		t.Fatalf("没存的文件 %d 个，应为 2", n)
+	}
+	a.Ed().SaveAll()
+	wait("全部保存", func() bool { return a.Ed().DirtyDocs() == 0 })
+	for p, root := range map[string]string{"alpha.txt": alpha.Root, "beta.go": beta.Root} {
+		if b, _ := os.ReadFile(filepath.Join(root, p)); !strings.HasPrefix(string(b), "// 改 "+p+"\n") {
+			t.Errorf("%s：%q", p, b)
+		}
 	}
 }
 

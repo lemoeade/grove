@@ -4,6 +4,21 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Diffs are editable: click into the right side of an unstaged, untracked or conflicted file's diff and type, as in
+  VS Code and Zed. There's no pencil to click first, and no extra file tab opens behind the diff. Comparing two files,
+  or a local history version with the file, works the same way. ⌘S saves, the tab pins itself on the first edit, and
+  closing it asks about unsaved changes. Opening the file later picks up the same unsaved text and undo history.
+- Staging and discarding hunks and lines now work while you edit a diff. Staging saves the file first. Discarding no
+  longer asks, because ⌘Z brings the hunk back (files that can't be edited in the diff still ask).
+- In an editable diff, J / K jump between changes until you click into the text; then they type. ⌘F8 / ⇧⌘F8 jump
+  between changes while typing, ⌥⌘Z discards the hunk at the caret, and Esc returns to J / K. Multiple carets work too
+  (⌘D, ⌥-click).
+- The stage and discard buttons of a hunk sit between the two sides (at the left edge in Unified) instead of on top of
+  the text.
+- Highlighted words in changed lines are less fragmented: a character or two that happen to match between two changes
+  no longer split the highlight.
+- Staged and committed diffs stay read-only, and typing in one now says so.
+- Fixed keys being ignored in a diff or editor while the pointer rested on the hunk buttons or the find bar.
 - The status bar shows who last changed the line with the caret and how long ago, as in VS Code. Hover for the commit,
   click to find it in the history. Turn it off with Settings → Git → Status bar blame.
 - Inline blame is on by default: the end of the line with the caret shows its author, time and commit message. Turn it

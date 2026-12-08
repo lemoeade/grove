@@ -48,8 +48,8 @@ about 79 MiB of memory when idle.
   Encodings such as GB18030 and Big5 are supported. Click the language in the status bar to switch it; type in the
   menu to filter. On save, Grove can run formatters like gofmt and prettier and checks like go vet and eslint. A file
   replaced in the preview tab reopens where you left it.
-- **Git**: stage by hunk or by line; edit an unstaged diff in place (the pencil on the tab strip; ⌘S writes the file
-  back); the collapsed-lines bars say which function or section the changes below are in; ⌥Z soft-wraps a diff;
+- **Git**: stage by hunk or by line; click into an unstaged diff and type (⌘S writes the file back, ⌘F8 / ⇧⌘F8 jump
+  between changes); the collapsed-lines bars say which function or section the changes below are in; ⌥Z soft-wraps a diff;
   resolve conflicts in the editor; and view a commit graph for one repo or the history of all repos merged by time.
   Merge, rebase (including interactive rebase), cherry-pick, stash, worktree and submodule operations are all
   available in the UI. Each repo's header in the Git panel has its own Pull and Push buttons and shows ahead / behind

@@ -3,6 +3,7 @@
 package linediff
 
 import (
+	"math"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -262,7 +263,7 @@ func FoldRows(rows []Row, context int, open map[int]Reveal) (out []Row, infos ma
 }
 
 // Words 是改了的一对行里两边各自改了的字（按词比：字母数字下划线连成一个词，空白连成一段，别的一个字符一个），
-// 挨着的合成一段。两行几乎全不一样时（一样的不到两成）两边都整行算改了：一个个零碎的字看着更乱。
+// 挨着的、只隔着一点碎字的（joinChanges）合成一段。两行几乎全不一样时（一样的不到两成）两边都整行算改了：一个个零碎的字看着更乱。
 func Words(old, new string) (o, n []Span) {
 	if old == new {
 		return nil, nil
@@ -320,14 +321,52 @@ func Words(old, new string) (o, n []Span) {
 	if len(old)+len(new) > 0 && same*2*5 < len(old)+len(new) {
 		return whole(old), whole(new)
 	}
+	var cs []wordChange
 	i, j := 0, 0
-	for _, p := range pairs {
-		o, n = addSpan(o, ma, i, p[0]), addSpan(n, mb, j, p[1])
+	for _, p := range append(pairs, [2]int{len(ma), len(mb)}) {
+		if p[0] > i || p[1] > j {
+			cs = append(cs, wordChange{i, p[0], j, p[1]})
+		}
 		i, j = p[0]+1, p[1]+1
 	}
-	o, n = addSpan(o, ma, i, len(ma)), addSpan(n, mb, j, len(mb))
+	for _, c := range joinChanges(old, ma, mb, cs) {
+		o, n = addSpan(o, ma, c.o0, c.o1), addSpan(n, mb, c.n0, c.n1)
+	}
 	return o, n
 }
+
+// wordChange 是一处词级改动：旧的 [o0, o1) 这几个词换成了新的 [n0, n1)。
+type wordChange struct{ o0, o1, n0, n1 int }
+
+// joinChanges 把中间只隔着一点一样的字的两处改动并成一处，照 VS Code（heuristicSequenceOptimizations.ts）：隔着不到三个字符
+// 总是并（碰巧一样的“-”“=”、一两个汉字，不并就是一块块碎的）；两头都改得很长时，隔着二十个字符以内也并。
+func joinChanges(old string, ma, mb []Span, cs []wordChange) []wordChange {
+	if len(cs) < 2 {
+		return cs
+	}
+	size := func(ts []Span, from, to int) float64 {
+		if from >= to {
+			return 0
+		}
+		return math.Pow(min(float64(ts[to-1].End-ts[from].Start), joinCap), 1.5)
+	}
+	long := func(c wordChange) float64 { return math.Pow(size(ma, c.o0, c.o1)+size(mb, c.n0, c.n1), 1.5) }
+	out := cs[:1]
+	for _, c := range cs[1:] {
+		last := &out[len(out)-1]
+		gap := old[ma[last.o1].Start:ma[c.o0-1].End]
+		if utf8.RuneCountInString(gap) <= 2 ||
+			utf8.RuneCountInString(strings.TrimSpace(gap)) <= 20 && long(*last)+long(c) > 1.3*math.Pow(joinCap, 2.25) {
+			last.o1, last.n1 = c.o1, c.n1
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// joinCap 是 joinChanges 里一处改动最多算多长（VS Code 的 2 * 40 + 50）。
+const joinCap = 130
 
 func addSpan(dst, ts []Span, from, to int) []Span {
 	if from >= to {

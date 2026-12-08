@@ -394,6 +394,7 @@ func (a *App) Prefs() PrefsMod { return PrefsMod{a} }
 // prefsEdDeps 是设置模块用的编辑器模块方法。
 type prefsEdDeps interface {
 	AllDocs() []*docs.Doc
+	LiveDocs() []*docs.Doc
 	OpenPath(abs string) *docs.Doc
 	Reload(d *docs.Doc)
 	addDoc(d *docs.Doc, pin bool)

@@ -148,7 +148,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 // 没开着就看磁盘上的文件还有没有冲突标记，有就先问。读文件、数标记在后台（文件可能很大、卷可能很慢），
 // 回来了再问 / 暂存。
 func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
-	for _, d := range om.edTabs().AllDocs() {
+	for _, d := range om.edFiles().LiveDocs() {
 		if d.IsFile() && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
 			om.MarkResolved(d)
 			return

@@ -653,6 +653,13 @@ func conflictBar(keepMine func(d *docs.Doc), reload func(d *docs.Doc), c *wui.Co
 	})
 }
 
+// diffConflict 是 Diff 里改着、还没保存的文件在磁盘上又被改了：上面放 conflictBar（和文件标签一样）。
+func diffConflict(actEd app.EdMod, c *wui.Context, d *docs.Doc) {
+	if f := d.EditDoc; f != nil && f.Conflict {
+		conflictBar(actEd.KeepMine, actEd.Reload, c, f)
+	}
+}
+
 // encodingReadOnly 是文件标签因为编码只读（要在上面放 encodingBar）：编码不能写回，或老编码编不回原样、选的编码解不通。
 func encodingReadOnly(d *docs.Doc) bool {
 	return d.IsFile() && !d.Hex && (!d.Enc.Writable() || d.Lossy || d.Broken)
@@ -779,14 +786,15 @@ func diffContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit ap
 		imageDiff(actMD.CanHex, actMD.SetHex, c, d)
 	case d.DiffModel != nil:
 		stage, unstage, discard := app.HunkOps(d)
-		diffLook(win.Layout(), d, (stage || unstage || discard) && d.EditDoc == nil) // 就地编辑时不放块级暂存、丢弃（磁盘上的和缓冲区里的会对不上）
+		diffConflict(actEd, c, d)
+		diffLook(win.Layout(), d, stage || unstage || discard)
 		if !d.DiffModel.LineSelection {
 			app.ClearSelectedLines(d)
 		}
 		gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 		if n := app.SelectedLineCount(d); n > 0 { // Esc 登记在外面一层
 			c.OnShortcut(0, wui.KeyEscape, func() { app.ClearSelectedLines(d) })
-			linesBar(actOps.DiscardLines, actOps.StageLines, actOps.UnstageLines, c, d, n, stage, unstage, discard)
+			linesBar(func(d *docs.Doc) { discardLines(actOps, d) }, actOps.StageLines, actOps.UnstageLines, c, d, n, stage, unstage, discard)
 		}
 	default:
 		wui.Spacer(c).Grow(1)
@@ -805,12 +813,13 @@ func diffLook(lay *workspace.Panels, d *docs.Doc, actions bool) {
 	}
 }
 
-// diffDocView 是只读 diff 标签（替换预览、比较）共用的内容与底栏：没有暂存 / 丢弃按钮、不能选行。
+// diffDocView 是替换预览、重构预览、比较共用的内容与底栏：没有暂存 / 丢弃按钮、不能选行。比较右边是文件的能改。
 func diffDocView(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, c *wui.Context, d *docs.Doc) {
 	switch {
 	case d.Info != "":
 		message(c, iconAlert, d.Info, d.Where(), c.Theme().TextMuted)
 	case d.DiffModel != nil:
+		diffConflict(actEd, c, d)
 		diffLook(win.Layout(), d, false)
 		gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
 	default:
@@ -847,12 +856,21 @@ func replaceBar(search *app.SearchState, act app.SearchMod, c *wui.Context, d *d
 	})
 }
 
-// hunkActions 是 Diff 里指针下（或光标所在）那一块改动右上角的按钮：未暂存的能暂存、丢弃这一块，
-// 已暂存的能取消暂存这一块。写操作走 git apply，丢弃先问。
+// hunkBarW 是 Diff 给改动按钮让出多宽的一条（照 VS Code，在两栏中间；按钮不盖着正在改的字）。
+func hunkBarW(ops ...bool) float32 {
+	w := float32(4)
+	for _, on := range ops {
+		if on {
+			w += rowToolSize
+		}
+	}
+	return w
+}
+
+// hunkActions 是 Diff 里指针下（或光标所在）那一块改动头一行、两栏中间的按钮：未暂存的能暂存、丢弃这一块，
+// 已暂存的能取消暂存这一块。暂存走 git apply；丢弃在能改的 Diff 里是改文件（能撤销），不然 git apply、先问。
 func hunkActions(discardHunk func(d *docs.Doc, h text.DiffHunk), stageHunk func(d *docs.Doc, h text.DiffHunk), unstageHunk func(d *docs.Doc, h text.DiffHunk), c *wui.Context, bar wui.Element, d *docs.Doc, h text.DiffHunk, stage, unstage, discard bool) {
 	t := c.Theme()
-	// 浮在 diff 上：外层一块 Surface 底和描边，里面是图标（iconAction），不再各自是按钮的样子
-	bar.Row().Gap(0).Padding(1).Radius(6).Background(t.Surface).Border(1, t.Border)
 	bar.Children(func() {
 		button := func(key string, ic *wui.SVG, label, tip string, fg wui.Color) bool {
 			return iconAction(c.Key(key), ic, label, tip, "", fg)
@@ -863,7 +881,11 @@ func hunkActions(discardHunk func(d *docs.Doc, h text.DiffHunk), stageHunk func(
 		if unstage && button("unstage", iconMinus, i18n.T("取消暂存这一块"), i18n.T("把这一块改动移出暂存区，工作区不动（git apply --cached -R）"), wui.Transparent) {
 			unstageHunk(d, h)
 		}
-		if discard && button("discard", iconUndo, i18n.T("丢弃这一块"), i18n.T("把工作区里这一块恢复成暂存区的样子（会先问）"), t.Danger) {
+		tip := i18n.T("把工作区里这一块恢复成暂存区的样子（会先问）")
+		if app.DiffEditable(d) {
+			tip = i18n.T("把这一块恢复成暂存区的样子（⌘Z 撤销）")
+		}
+		if discard && button("discard", iconUndo, i18n.T("丢弃这一块"), tip, t.Danger) {
 			discardHunk(d, h)
 		}
 	})
@@ -887,7 +909,11 @@ func linesBar(discardLines func(d *docs.Doc), stageLines func(d *docs.Doc), unst
 		if unstage && button(iconMinus, i18n.T("取消暂存选中的行"), i18n.T("把选中的这几行改动移出暂存区，工作区不动（git apply --cached）")) {
 			unstageLines(d)
 		}
-		if discard && button(iconUndo, i18n.T("丢弃选中的行…"), i18n.T("把工作区里选中的这几行恢复成暂存区的样子（会先问）")) {
+		tip := i18n.T("把工作区里选中的这几行恢复成暂存区的样子（会先问）")
+		if app.DiffEditable(d) {
+			tip = i18n.T("把选中的这几行恢复成暂存区的样子（⌘Z 撤销）")
+		}
+		if discard && button(iconUndo, discardLabel(d, i18n.T("丢弃选中的行")), tip) {
 			discardLines(d)
 		}
 		if button(iconClose, i18n.T("取消选择"), i18n.T("取消选中的行（Esc）")) {
@@ -896,12 +922,16 @@ func linesBar(discardLines func(d *docs.Doc), stageLines func(d *docs.Doc), unst
 	})
 }
 
-// oneSided 是 diff 的一边是空的：新文件（旧的一边空）或删掉的文件（新的一边空）。两边都空不算。
+// oneSided 是 diff 的一边是空的：新文件（旧的一边空）或删掉的文件（新的一边空）。两边都空不算；能改的只看旧的一边，
+// 不然打头一个字、全删光时布局跳来跳去。
 func oneSided(st *docs.DiffModel) bool {
 	if st == nil {
 		return false
 	}
 	empty := func(b *text.Buffer) bool { return b == nil || b.Len() == 0 }
+	if st.Editable {
+		return empty(st.Old)
+	}
 	return empty(st.Old) != empty(st.New)
 }
 
@@ -962,14 +992,6 @@ func diffTools(lay *workspace.Panels, actOps app.OpsMod, actEd app.EdMod, c *wui
 		toolButton(c, iconRows, i18n.T("只有一边有内容，只显示一栏"), true, func() {})
 	} else {
 		iconButton(c, ic, app.Tip(tip, "diff.unified"), in(actEd.ToggleLayout))
-	}
-	if actOps.CanEditDiff(d) || app.DiffEditing(d) {
-		sep()
-		tip := i18n.T("就地编辑：直接改工作区那一边，保存写回文件")
-		if app.DiffEditing(d) {
-			tip = i18n.T("退出编辑，只看")
-		}
-		toggleButton(c, iconPencil, app.Tip(tip, "diff.editInPlace"), app.DiffEditing(d), in(func() { actOps.ToggleDiffEdit(d) }))
 	}
 	if pencil {
 		sep()

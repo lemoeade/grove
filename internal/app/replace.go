@@ -445,9 +445,9 @@ func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) dis
 	return d
 }
 
-// openDocAt 是所有组里开着的、读好了的这个文件的标签。
+// openDocAt 是开着的、读好了的这个文件：标签，或 Diff 里改着的。
 func (sm SearchMod) openDocAt(root, rel string) *docs.Doc {
-	for _, d := range sm.edTabs().AllDocs() {
+	for _, d := range sm.edTabs().LiveDocs() {
 		if d.IsFile() && d.Root == root && d.Rel == rel && d.Buf != nil {
 			return d
 		}
