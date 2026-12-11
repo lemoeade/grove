@@ -18,7 +18,7 @@ import (
 )
 
 func TestPullArgs(t *testing.T) {
-	for mode, want := range map[string]string{"": "pull --ff-only", "rebase": "pull --rebase", "merge": "pull --no-rebase", "乱写": "pull --ff-only"} {
+	for mode, want := range map[string]string{"": "pull --ff-only", "rebase": "pull --rebase --autostash", "merge": "pull --no-rebase", "乱写": "pull --ff-only"} {
 		if got := strings.Join(PullArgs(mode), " "); got != want {
 			t.Errorf("PullArgs(%q) = %q，要 %q", mode, got, want)
 		}

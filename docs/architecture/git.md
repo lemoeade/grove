@@ -256,7 +256,11 @@ uses the stash's hash instead of `stash@{n}`, so a shifted list can't make it ap
   never deletes them, since another git process may be running.
 - "Fetch All / Pull All" is a `Batch`: repositories are processed one after another in Git panel order, a failure in one
   doesn't affect the rest, the status bar shows progress, and `StopBatch` stops the ones that haven't started.
-- Pull defaults to `--ff-only`; Settings can switch it to rebase or merge (`PullArgs`).
+- Pull defaults to `--ff-only`; Settings can switch it to rebase or merge (`PullArgs`). Rebase runs as
+  `pull --rebase --autostash`, because without it git refuses whenever anything is uncommitted, even unrelated files.
+- When `--autostash` can't put the changes back cleanly (pull, rebase onto, interactive rebase), git still exits with 0,
+  leaves conflict markers in the files and keeps the original changes as a stash. `opDone` looks for that in the output
+  (`autostashKept`) and says so in an alert; Pull All names those repositories once at the end (`Batch.Kept`).
 
 Long tasks with continuous output (like clone) use `RunStream` + `Keep`: `readChunks` reads output in chunks and calls
 `Touch` on progress to reset the timeout clock, so a task only times out once it stops making progress.

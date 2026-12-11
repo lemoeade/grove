@@ -37,7 +37,7 @@ var (
 	autoSaveNames   = map[string]string{"": "关", "blur": "窗口切走时", "delay": "停手 1 秒后"}
 	termThemeNames  = map[string]string{"": "跟随外观", "light": "浅色", "dark": "深色"}
 	termDockNames   = map[string]string{"": "底栏", "right": "右边"}
-	pullModeNames   = map[string]string{"": "只快进（--ff-only）", "rebase": "变基（--rebase）", "merge": "合并（--no-rebase）"}
+	pullModeNames   = map[string]string{"": "只快进（--ff-only）", "rebase": "变基（--rebase --autostash）", "merge": "合并（--no-rebase）"}
 	langNames       = map[string]string{"en": "English", "zh": "中文"}
 	iconStyleNames  = map[string]string{"": "彩色底块", "plain": "线形"}
 	webKindNames    = map[string]string{"github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket", "gitea": "Gitea / Forgejo", "generic": "通用（GitHub 的路径）"}

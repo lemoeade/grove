@@ -126,7 +126,8 @@ func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, out string, err error, lo
 		err = git.ErrCanceled
 	}
 	canceled := errors.Is(err, git.ErrCanceled)
-	if r.Gone() { // 切了工作区或关了窗口：只在输出栏记一笔
+	batched := om.a.Ws.Net.Batch != nil && om.a.Ws.Net.Batch.op == o // 全部拉取：汇总里说，不一个个弹
+	if r.Gone() {                                                    // 切了工作区或关了窗口：只在输出栏记一笔
 		if o.Done != nil {
 			o.Done(out, err)
 		} else {
@@ -157,9 +158,19 @@ func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, out string, err error, lo
 			o.Then(out)
 		}
 	}
+	if err == nil && autostashKept(out) && !batched {
+		om.a.Fail(i18n.Tf("%s完成，没提交的改动放回时有冲突", o.Label),
+			humanErr(i18n.T("同一处两边都改了，文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在贮藏里（autostash），解决完可以删掉它。")))
+	}
 	om.repos().RefreshRepo(r, WhyOp)
 	om.nextOp(r)
 	om.space().writesStopped()
+}
+
+// autostashKept 是 out 里 git 说 --autostash 贮藏的改动放回时有冲突、留在贮藏里了。命令本身成功了（退出码是 0），
+// 不看输出就当一切都好，编辑着的文件里却多了冲突标记。
+func autostashKept(out string) bool {
+	return strings.Contains(out, "Applying autostash resulted in conflicts")
 }
 
 // canceledText 是取消了的命令在输出栏里的正文：命令已经输出的、"已取消：…"、留下的锁文件。
@@ -251,6 +262,7 @@ type Batch struct {
 	Cur     *Repo // 正在跑（或排着）的那个仓库
 	OK      int
 	Failed  []string // 失败的仓库名
+	Kept    []string // 成功了、但自动贮藏的改动放回时有冲突的仓库名
 	Skipped []string // 跳过的仓库名（拉取时没有上游的）
 	Stopped bool     // 用户点了停止：后面的不跑了
 
@@ -269,7 +281,8 @@ func (om OpsMod) FetchAll() {
 }
 
 // PullAll 是全部拉取：每个有上游分支的仓库按设置里的拉取方式拉（和单个仓库的拉取一样，默认 --ff-only）；
-// 没有上游的跳过。不自动贮藏：有冲突的改动时 git 自己会拒绝，算失败。
+// 没有上游的跳过。只快进、合并时改到同一个文件的 git 自己会拒绝，算失败；变基的会先贮藏（PullArgs），
+// 放回时有冲突的在汇总里点名。
 func (om OpsMod) PullAll() {
 	om.runAll(i18n.T("拉取"), func(r *Repo) ([]string, string) {
 		if Upstream(r) == "" {
@@ -334,6 +347,9 @@ func (om OpsMod) batchNext(b *Batch) {
 			default:
 				om.a.Log(r, o.Cmd, logText(out, nil), false)
 				b.OK++
+				if autostashKept(out) {
+					b.Kept = append(b.Kept, r.Name)
+				}
 			}
 			b.Done++
 			b.Cur, b.op = nil, nil
@@ -368,6 +384,10 @@ func (om OpsMod) batchEnd(b *Batch) {
 		msg += i18n.Tf("，没跑 %d 个", rest)
 	}
 	om.a.Ws.Toast = msg
+	if len(b.Kept) > 0 {
+		om.a.Fail(i18n.Tf("全部%s：有仓库没提交的改动放回时有冲突", b.Label),
+			humanErr(i18n.Tf("%s：文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在各自的贮藏里（autostash），解决完可以删掉它。", i18n.List(b.Kept))))
+	}
 }
 
 // StopBatch 停止全部抓取 / 全部拉取：正在跑的那个仓库取消，后面的不跑了。

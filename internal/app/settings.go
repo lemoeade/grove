@@ -128,11 +128,12 @@ func (ps PrefsMod) TermDaemonChanged() {
 	}
 }
 
-// PullArgs 是设置里的拉取方式对应的 git 参数：默认只快进。
+// PullArgs 是设置里的拉取方式对应的 git 参数：默认只快进。变基的带 --autostash：有没提交的改动时不带它 git 一律拒绝
+// （cannot pull with rebase），哪怕改的是不相干的文件；快进和合并只在改到同一个文件时才拒绝，用不着。
 func PullArgs(mode string) []string {
 	switch mode {
 	case "rebase":
-		return []string{"pull", "--rebase"}
+		return []string{"pull", "--rebase", "--autostash"}
 	case "merge":
 		return []string{"pull", "--no-rebase"}
 	}
