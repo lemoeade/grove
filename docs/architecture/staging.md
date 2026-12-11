@@ -87,7 +87,11 @@ commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and 
   bottom bar) are `HunkPos` / `GoToHunk` in `app/diffnav.go`: they ask `DiffModel.CurrentHunk` / `DiffModel.GoToHunk`,
   which go to ged once it has drawn (before that the caret is at the start, or at the hunk `GoToHunk` last chose).
 - ⌥J / ⌥K jump to the next / previous file (`diff.nextFile` / `diff.prevFile` → `StepFile`, `app/hunks.go`): uncommitted
-  changes walk all repositories in Git panel order, while a commit's files walk the files of that commit; they open as preview tabs.
+  changes walk all repositories in Git panel order, while a diff from a commit walks the list it belongs to
+  (`commitDiffFiles`): the worktree being reviewed, the two commits being compared, or that commit's files. The list is also
+  kept on the tab (`stepList`, set by `openInList`), so stepping goes on after the worktree was collapsed or another one
+  expanded. When no list has the file (a tab restored from the session, or opened from blame), `readStepList` reads it in
+  the background and steps once it arrives. They open as preview tabs.
 
 ### Editing in a Diff (`app/diffedit.go`, `app/held.go`)
 

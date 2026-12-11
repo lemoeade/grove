@@ -114,6 +114,8 @@ func docStatus(win *app.Window, actEd app.EdMod, actHist app.HistMod, actMD app.
 		item(app.KeyHint("file.save", "未保存 · %s", "未保存")).FontWeight(600).TextColor(t.Warning)
 	case d.IsChangeDiff() && app.DiffEditable(d):
 		item(d.Change.Kind.String())
+	case d.IsChangeDiff() && d.Change.Work != "": // 审查工作树：有没提交的改动
+		item(i18n.Tf("只读 · 工作树 %s", d.Rev()))
 	case d.IsChangeDiff():
 		item(i18n.Tf("只读 · %s", d.Change.Kind.String()))
 	case d.Locked: // 跳到仓库外的定义：硬性只读

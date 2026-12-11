@@ -5,6 +5,7 @@ import (
 	"context"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -301,4 +302,112 @@ func BranchFiles(ctx context.Context, root, base, head string) (mb string, files
 		return mb, nil, 0, errFiles
 	}
 	return mb, files, commits, errCount
+}
+
+// WorktreeFiles 是一个工作树比主分支多出来的全部改动：提交了的，加上还没提交的。
+type WorktreeFiles struct {
+	Files       []Change // 按路径排；有没提交改动的 Work 是工作树的目录，新的一边读磁盘上的
+	Commits     int      // merge-base..head 的提交数
+	Uncommitted int      // Files 里有没提交改动的文件数
+}
+
+// maxWorkUntracked 是 ReadWorktreeFiles 最多列几个未跟踪的文件：忘了忽略的依赖目录能有几万个，没法审查。
+const maxWorkUntracked = 2000
+
+// ReadWorktreeFiles 列出工作树 dir（HEAD 是 head）比 base 多出来的改动（只读）：先是 BranchFiles 那些，再把有没提交改动的
+// 文件整个换成 merge-base → 磁盘。一个文件只出现一次：先提交了一半、又改了没提交的，看到的是合起来的样子。
+// 提交了、又在磁盘上改回原样的留着提交里的那份：合并时带过去的是提交。
+func ReadWorktreeFiles(ctx context.Context, root, base, head, dir string) (w WorktreeFiles, err error) {
+	mb, files, commits, err := BranchFiles(ctx, root, base, head)
+	w.Files, w.Commits = files, commits
+	if err != nil || mb == "" {
+		return w, err
+	}
+	dirty, untracked, err := dirtyPaths(ctx, dir)
+	if err != nil || len(dirty)+len(untracked) == 0 {
+		return w, err
+	}
+	work := make(map[string]Change, len(dirty)+len(untracked)) // 路径 → merge-base 到磁盘的改动
+	if len(dirty) > 0 {
+		out, err := RunCtx(ctx, dir, "diff", "-z", "-M", "--no-ext-diff", "--no-textconv", "--raw", "--numstat", "--end-of-options", mb, "--")
+		if err != nil {
+			return w, err
+		}
+		for _, ch := range parseDiffTree(out, mb, head) {
+			if dirty[ch.Path] || dirty[ch.Orig] {
+				work[ch.Path] = ch
+			}
+		}
+	}
+	for _, p := range untracked {
+		ch := Change{Kind: InCommit, Code: 'A', Path: p, Commit: head, Parent: mb}
+		if old, ok := work[p]; ok && old.Code == 'D' { // git rm --cached 之后文件还在：对 merge-base 来说是改了
+			ch.Code = 'M'
+		}
+		if b, err := readWorkFile(dir, p, MaxDiffBytes); err == nil {
+			if ch.Binary = IsBinary(b); !ch.Binary {
+				ch.Add = countLines(b)
+			}
+		}
+		work[p] = ch
+	}
+	moved := map[string]bool{} // 没提交的改名：旧路径那项并进新路径里
+	for _, ch := range work {
+		if ch.Code == 'R' {
+			moved[ch.Orig] = true
+		}
+	}
+	all := make([]Change, 0, len(files)+len(work))
+	for _, ch := range files {
+		if _, ok := work[ch.Path]; !ok && !moved[ch.Path] {
+			all = append(all, ch)
+		}
+	}
+	for _, ch := range work {
+		ch.Range, ch.Work = true, dir
+		all = append(all, ch)
+	}
+	slices.SortFunc(all, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
+	w.Files, w.Uncommitted = all, len(work)
+	return w, nil
+}
+
+// dirtyPaths 是工作树 dir 里有没提交改动的路径（改名的新旧两个都算），和未跟踪的文件（一个个列，最多 maxWorkUntracked 个；
+// 套在里面的别的仓库是个目录，不算）。
+func dirtyPaths(ctx context.Context, dir string) (dirty map[string]bool, untracked []string, err error) {
+	out, err := RunCtx(ctx, dir, "status", "--porcelain", "-z", "-uall")
+	if err != nil {
+		return nil, nil, err
+	}
+	dirty = map[string]bool{}
+	for rem := out; len(rem) > 0; {
+		var rec []byte
+		rec, rem, _ = nextNul(rem)
+		if len(rec) < 4 {
+			continue
+		}
+		p := string(rec[3:])
+		if rec[0] == '?' {
+			if len(untracked) < maxWorkUntracked && !strings.HasSuffix(p, "/") {
+				untracked = append(untracked, p)
+			}
+			continue
+		}
+		dirty[p] = true
+		if (rec[0] == 'R' || rec[0] == 'C' || rec[1] == 'R' || rec[1] == 'C') && len(rem) > 0 {
+			var old []byte
+			old, rem, _ = nextNul(rem)
+			dirty[string(old)] = true
+		}
+	}
+	return dirty, untracked, nil
+}
+
+// countLines 是 b 有几行，最后一行没有换行也算（和 git --numstat 一样）。
+func countLines(b []byte) int {
+	n := bytes.Count(b, []byte{'\n'})
+	if len(b) > 0 && b[len(b)-1] != '\n' {
+		n++
+	}
+	return n
 }

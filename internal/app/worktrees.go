@@ -178,6 +178,7 @@ func (wm WtMod) loadWtInfo(r *Repo) {
 			return
 		}
 		r.Wt.Info, r.Wt.Loading = res, false
+		wm.git().wtInfoRead(r, "")
 	})
 }
 
@@ -620,6 +621,7 @@ func (wm WtMod) ed() wtEdDeps { return wm.a.Ed() }
 // wtGitDeps 是工作树模块用的Git 栏模块方法。
 type wtGitDeps interface {
 	syncWtExpand(r *Repo)
+	wtInfoRead(r *Repo, path string)
 }
 
 func (wm WtMod) git() wtGitDeps { return wm.a.Git() }

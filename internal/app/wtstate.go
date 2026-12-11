@@ -11,7 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 这个文件是 Git 栏里"工作树就是 agent 的工位"那一套：每个工作树算成七种状态之一（WtStateOf），组里按状态排，
+// 这个文件是 Git 栏里"工作树就是 agent 的工位"那一套：每个工作树算成八种状态之一（WtStateOf），组里按状态排，
 // 收起的组头只放最需要你的那一档；点一个工作树展开看它比主分支多出的改动（main...分支），能审查、合并；
 // 侧栏顶上的"需要你"条列出所有仓库里在等你、可合并的工作树，上一个 / 下一个在它们之间跳。
 
@@ -21,8 +21,9 @@ type WtState int
 const (
 	WtWaiting   WtState = iota // agent 在等你
 	WtRunning                  // agent 在跑
+	WtReview                   // agent 停下了（还开着），留着没提交的改动：等你看
 	WtMergeable                // 没有 agent 在跑、工作区干净、比主分支领先 ≥ 1
-	WtDirty                    // 有未提交的改动，没有 agent 在跑
+	WtDirty                    // 有未提交的改动，没有 agent（主工作树上有没有都算这个：它的改动就在上面列着）
 	WtIdle                     // 前台是 agent，但闲着
 	WtPlain                    // 别的情况（没有 agent）
 	WtMerged                   // 分支已经合进主分支、主分支又往前走了（领先 0、落后 ≥ 1），目录没了的（可清理）也算；
@@ -43,6 +44,8 @@ func WtStateOf(ag AgentKind, w Worktree, info *WtInfo) WtState {
 	}
 	known := info != nil && info.Err == nil && !w.Bare
 	switch {
+	case known && info.Dirty > 0 && ag == AgentIdle && !w.Main:
+		return WtReview
 	case known && info.Dirty > 0:
 		return WtDirty
 	case known && !w.Main && info.Ahead > 0:
@@ -75,7 +78,7 @@ func SortWts(wts []Worktree, state func(Worktree) WtState) []Worktree {
 	return out
 }
 
-// WtTop 是收起的工作树组头右边要放的那一档：组里最需要你的状态，只算等你、运行中、可合并；都没有 ok 为假。
+// WtTop 是收起的工作树组头右边要放的那一档：组里最需要你的状态，只算等你、运行中、待审查、可合并；都没有 ok 为假。
 func WtTop(states []WtState) (top WtState, ok bool) {
 	top = WtMerged
 	for _, s := range states {
@@ -209,7 +212,8 @@ func (gm GitMod) SyncWtAuto() {
 		if len(r.Wt.List) == 0 || !gm.a.W.Shared.Settings.ShowWorktrees {
 			PanelOf(r).wtAuto = false
 		} else {
-			_, PanelOf(r).wtAuto = gm.WtGroupTop(r)
+			_, auto := gm.WtGroupTop(r)
+			PanelOf(r).wtAuto = auto || r.Wt.Info == nil && gm.idleAgentIn(r)
 		}
 		switch now := wtTracked(r, &gm.a.W.Shared.Settings); {
 		case !was && now:
@@ -221,17 +225,33 @@ func (gm GitMod) SyncWtAuto() {
 	}
 }
 
+// idleAgentIn 是仓库 r 的哪个链接工作树上有闲着的 agent：它留没留下没提交的改动要算过才知道（SyncWtAuto）。
+func (gm GitMod) idleAgentIn(r *Repo) bool {
+	return slices.ContainsFunc(r.Wt.List, func(w Worktree) bool {
+		return !w.Main && !w.Prunable && gm.term().agentKind(gm.WtAgent(r, w)) == AgentIdle
+	})
+}
+
 // WtExpand 是 Git 栏里展开着的那个工作树（同时只展开一个，不保存）：摘要、比主分支多出的改动、终端。
 type WtExpand struct {
-	Repo    *Repo
-	Path    string
-	Head    string       // 读的时候工作树的 HEAD（变了重读）
-	Base    string       // 主分支的 HEAD（main...分支 的 main）
-	Files   []git.Change // main...分支 改了的文件（Range，Parent 是 merge-base）
-	Commits int          // merge-base..分支 的提交数
-	Loading bool
-	Err     error
-	review  bool // 点了"审查"时还在读：读完开第一个文件
+	Repo        *Repo
+	Path        string
+	Head        string       // 读的时候工作树的 HEAD（变了重读）
+	Base        string       // 主分支的 HEAD（main...分支 的 main）
+	Files       []git.Change // 比主分支多出的文件（Range，Parent 是 merge-base）：提交了的，和没提交的（Work 是工作树的目录）
+	Commits     int          // merge-base..分支 的提交数
+	Uncommitted int          // Files 里有没提交改动的文件数
+	Loading     bool
+	Err         error
+	review      bool     // 点了"审查"时还在读：读完开第一个文件
+	readable    bool     // 有东西可读（主工作树、bare、目录没了的没有）
+	reading     bool     // 在后台重读文件（rereadWtExpand）；Loading 是头一次读
+	again       bool     // 读的时候又变了：读完再读一次
+	heads       []string // 展开着的时候它的 HEAD 到过哪些（审查到一半 agent 提交了，开着的 Diff 还认得是这个工作树的）
+}
+
+func (x *WtExpand) set(w git.WorktreeFiles) {
+	x.Files, x.Commits, x.Uncommitted = w.Files, w.Commits, w.Uncommitted
 }
 
 // WtExpanded 是 Git 栏里展开着的是仓库 r 的工作树 w。
@@ -239,37 +259,84 @@ func (gm GitMod) WtExpanded(r *Repo, w Worktree) bool {
 	return gm.a.Ws.Git.WtExp != nil && gm.a.Ws.Git.WtExp.Repo == r && gm.a.Ws.Git.WtExp.Path == w.Path
 }
 
-// ExpandWorktree 展开 Git 栏里的工作树 w（收起别的），在后台读它比主分支多出的改动（main...分支，只读）。
+// ExpandWorktree 展开 Git 栏里的工作树 w（收起别的），在后台读它比主分支多出的改动（main...分支，加上没提交的；只读）。
 // 主工作树、bare、目录没了的、没有 HEAD 的只展开不读。
 func (gm GitMod) ExpandWorktree(r *Repo, w Worktree) {
 	base := wtBase(r)
 	if gm.WtExpanded(r, w) && gm.a.Ws.Git.WtExp.Head == w.Head && gm.a.Ws.Git.WtExp.Base == base {
 		return
 	}
-	x := &WtExpand{Repo: r, Path: w.Path, Head: w.Head, Base: base}
+	x := &WtExpand{Repo: r, Path: w.Path, Head: w.Head, Base: base, heads: []string{w.Head}}
 	gm.a.Ws.Git.WtExp = x
 	if w.Main || w.Bare || w.Prunable || w.Head == "" || base == "" {
 		return
 	}
-	x.Loading = true
-	root := r.Root
-	type branchFiles struct {
-		fs []git.Change
-		n  int
-	}
-	core.Go(repoScope(gm.a, r), func(ctx context.Context) (branchFiles, error) {
-		_, fs, n, err := git.BranchFiles(ctx, root, base, w.Head)
-		return branchFiles{fs, n}, err
-	}, func(b branchFiles, err error) {
+	x.Loading, x.readable = true, true
+	gm.readWtExpand(x, func(fs git.WorktreeFiles, err error) {
+		x.Err, x.Loading = err, false
+		x.set(fs)
+		if x.review && err == nil && len(x.Files) > 0 {
+			gm.ops().openInList(r, x.Files[0], x.Files, false)
+		}
+	})
+}
+
+// readWtExpand 在后台读 x 的文件，读完还展开着它就在主线程上调 apply；读的时候又变了（again）就接着再读一遍。
+func (gm GitMod) readWtExpand(x *WtExpand, apply func(git.WorktreeFiles, error)) {
+	r, root, base, head, dir := x.Repo, x.Repo.Root, x.Base, x.Head, x.Path
+	core.Go(repoScope(gm.a, r), func(ctx context.Context) (git.WorktreeFiles, error) {
+		return git.ReadWorktreeFiles(ctx, root, base, head, dir)
+	}, func(fs git.WorktreeFiles, err error) {
 		if gm.a.Ws.Git.WtExp != x || r.Gone() { // scope 取消（仓库移除了）也在这里返回
 			return
 		}
-		fs, n := b.fs, b.n
-		x.Files, x.Commits, x.Err, x.Loading = fs, n, err, false
-		if x.review && err == nil && len(fs) > 0 {
-			gm.ed().OpenDiff(r, fs[0], false)
+		apply(fs, err)
+		if x.again {
+			x.again = false
+			gm.rereadWtExpand(x)
 		}
 	})
+}
+
+// rereadWtExpand 重读展开着的 x 的文件（工作树里有文件变了）：读完之前列着原来的、不转圈；读失败也留着原来的。
+func (gm GitMod) rereadWtExpand(x *WtExpand) {
+	if !x.readable {
+		return
+	}
+	if x.Loading || x.reading {
+		x.again = true
+		return
+	}
+	x.reading = true
+	gm.readWtExpand(x, func(fs git.WorktreeFiles, err error) {
+		x.reading = false
+		if err != nil {
+			return
+		}
+		x.set(fs)
+		gm.syncChangeSel() // 行数变了，选中跟着走
+	})
+}
+
+// wtInfoRead 在重算完仓库 r 的工作树状态之后调（path 是只算了哪一个，空为全算了）：展开着的那个有没提交的改动
+// （或刚才有）就重读它的文件；里面的文件变了的，开着的 Diff 也重读。
+func (gm GitMod) wtInfoRead(r *Repo, path string) {
+	if x := gm.a.Ws.Git.WtExp; x != nil && x.Repo == r && (path == "" || path == x.Path) {
+		if info := r.Wt.Info[x.Path]; x.Uncommitted > 0 || info != nil && info.Dirty > 0 {
+			gm.rereadWtExpand(x)
+		}
+	}
+	if path != "" {
+		gm.ed().reloadWork(path)
+	}
+}
+
+// wtReviewFiles 是审查工作树时 ch 这个文件所在的那串：展开着的就是它的那个工作树（它的 HEAD 到过 ch 的那个提交），不是为 nil。
+func (gm GitMod) wtReviewFiles(r *Repo, ch git.Change) []git.Change {
+	if x := gm.a.Ws.Git.WtExp; x != nil && x.Repo == r && slices.Contains(x.heads, ch.Commit) && (ch.Work == "" || ch.Work == x.Path) {
+		return x.Files
+	}
+	return nil
 }
 
 // syncWtExpand 在读完仓库 r 的工作树列表之后（setWorktrees）：展开着的那个工作树的 HEAD 或主分支动了（agent 在里面
@@ -285,7 +352,8 @@ func (gm GitMod) syncWtExpand(r *Repo) {
 	}
 	gm.ExpandWorktree(r, r.Wt.List[i])
 	if nx := gm.a.Ws.Git.WtExp; nx != x && nx.Loading {
-		nx.Files, nx.Commits = x.Files, x.Commits
+		nx.Files, nx.Commits, nx.Uncommitted = x.Files, x.Commits, x.Uncommitted
+		nx.heads = append(nx.heads, x.heads...)
 		nx.review = x.review && x.Loading // 点了"审查"还没读完：新的读完照样开第一个文件
 	}
 }
@@ -299,7 +367,8 @@ func (gm GitMod) ToggleWorktree(r *Repo, w Worktree) {
 	gm.ExpandWorktree(r, w)
 }
 
-// ReviewWorktree 是"审查"：展开工作树 w，在主区开它比主分支多出的第一个文件的 Diff（main...分支）；还在读就读完再开。
+// ReviewWorktree 是"审查"：展开工作树 w，在主区开它比主分支多出的第一个文件的 Diff；还在读就读完再开。
+// 接着按下一个文件（diff.nextFile）一路看完。
 func (gm GitMod) ReviewWorktree(r *Repo, w Worktree) {
 	gm.ExpandWorktree(r, w)
 	x := gm.a.Ws.Git.WtExp
@@ -308,7 +377,7 @@ func (gm GitMod) ReviewWorktree(r *Repo, w Worktree) {
 		return
 	}
 	if len(x.Files) > 0 {
-		gm.ed().OpenDiff(r, x.Files[0], false)
+		gm.ops().openInList(r, x.Files[0], x.Files, false)
 	}
 }
 
@@ -350,17 +419,18 @@ func (gm GitMod) MergeWorktree(r *Repo, w Worktree) {
 type NeedYou struct {
 	Repo  *Repo
 	Wt    Worktree
-	State WtState // WtWaiting 或 WtMergeable
+	State WtState // WtWaiting、WtReview 或 WtMergeable
 }
 
-// NeedsYou 是"需要你"条上的工作树：所有仓库里先是等你的、再是可合并的，同一档按仓库、组里的顺序。
-// 可合并要知道领先几个，只有算过状态的（组展开过，或收着但 WtTracked）才认得出。
+// NeedsYou 是"需要你"条上的工作树：所有仓库里先是等你的，再是 agent 停下了、留着没提交改动的（待审查），最后是可合并的，
+// 同一档按仓库、组里的顺序。没有 agent 的工作树光有没提交的改动不算：多半是你自己改到一半的。
+// 待审查、可合并要知道改了几处、领先几个，只有算过状态的（组展开过，或收着但 WtTracked）才认得出。
 // 设置里没开"在 Git 栏显示工作树"时是空的（条不出现）。直接扫 r.Wt.List（不做整表排序，同一档顺序与稳定排序一致）。
 func (gm GitMod) NeedsYou() []NeedYou {
 	if !gm.a.W.Shared.Settings.ShowWorktrees {
 		return nil
 	}
-	var wait, merge []NeedYou
+	var wait, review, merge []NeedYou
 	for _, r := range gm.a.Ws.Repos {
 		base := len(wait)
 		for _, w := range r.Wt.List {
@@ -371,12 +441,14 @@ func (gm GitMod) NeedsYou() []NeedYou {
 				} else {
 					wait = append(wait, NeedYou{r, w, s})
 				}
+			case WtReview:
+				review = append(review, NeedYou{r, w, s})
 			case WtMergeable:
 				merge = append(merge, NeedYou{r, w, s})
 			}
 		}
 	}
-	return append(wait, merge...)
+	return append(append(wait, review...), merge...)
 }
 
 // StepNeedsYou 是"需要你"条的上一个（d = -1）/ 下一个（d = 1）：在这些工作树之间跳，展开它、选中、滚到它。

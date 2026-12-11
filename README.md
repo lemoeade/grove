@@ -62,10 +62,10 @@ about 79 MiB of memory when idle.
   appear on hover. Worktrees and stashes are hidden by default: turn on "Show worktrees in the Git panel" / "Show
   stashes in the Git panel" under Settings → Git (Stash and Pop Stash work either way).
   With worktrees shown, each worktree is an agent's desk: one row in the Git panel with a single status mark (waiting
-  for you, running, ready to merge, has changes, idle, merged). Expand it to see what it adds over the main branch,
-  review it, or merge it into main. A collapsed worktree group shows the most urgent mark on the right of its header.
-  The "Needs you" bar at the top of the sidebar lists worktrees across all repos that are waiting for you or ready to
-  merge, and previous / next jump between them. The left of the status bar sums up every repo (how many have changes,
+  for you, running, stopped with uncommitted changes, ready to merge, has changes, idle, merged). Expand it to see what
+  it adds over the main branch, including what isn't committed yet, review it file by file (⌥J / ⌥K), or merge it into main. A collapsed worktree group shows the most urgent mark on the right of its header.
+  The "Needs you" bar at the top of the sidebar lists worktrees across all repos that are waiting for you, have
+  uncommitted changes from an agent that stopped, or are ready to merge, and previous / next jump between them. The left of the status bar sums up every repo (how many have changes,
   how many need a push, which one is mid-merge); click it to open the Git panel.
   Git actions that are greyed out say why ("Push (in sync with origin)", "Remove Worktree (the main worktree can't be
   removed)"), and button tooltips show the git command they run.

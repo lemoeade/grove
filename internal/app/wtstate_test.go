@@ -13,7 +13,7 @@ func wt(name string, main bool) Worktree {
 	return Worktree{Worktree: git.Worktree{Path: "/w/" + name, Branch: name, Head: "h-" + name, Main: main}}
 }
 
-// 七种状态怎么算：agent 的压过改动，有改动压过可合并，领先 0、落后 ≥ 1 的是已合并，目录没了的也算已合并；
+// 八种状态怎么算：agent 的压过改动，有改动压过可合并，领先 0、落后 ≥ 1 的是已合并，目录没了的也算已合并；
 // 刚建、还没提交的（领先、落后都是 0）不算已合并。
 func TestWtStateOf(t *testing.T) {
 	clean := &WtInfo{}
@@ -36,6 +36,8 @@ func TestWtStateOf(t *testing.T) {
 		{"可合并", AgentNone, wt("a", false), ahead, WtMergeable},
 		{"空闲时干净领先也算可合并", AgentIdle, wt("a", false), ahead, WtMergeable},
 		{"有改动", AgentNone, wt("a", false), dirty, WtDirty},
+		{"agent 停下了、有改动", AgentIdle, wt("a", false), dirty, WtReview},
+		{"主工作树上 agent 停下了、有改动", AgentIdle, wt("main", true), dirty, WtDirty},
 		{"空闲", AgentIdle, wt("a", false), clean, WtIdle},
 		{"还没算", AgentNone, wt("a", false), nil, WtPlain},
 		{"已合并", AgentNone, wt("a", false), merged, WtMerged},
@@ -81,6 +83,7 @@ func TestWtTop(t *testing.T) {
 		{nil, WtMerged, false},
 		{[]WtState{WtDirty, WtIdle, WtMerged}, WtDirty, false},
 		{[]WtState{WtDirty, WtMergeable}, WtMergeable, true},
+		{[]WtState{WtMergeable, WtReview}, WtReview, true},
 		{[]WtState{WtMergeable, WtRunning, WtPlain}, WtRunning, true},
 		{[]WtState{WtRunning, WtWaiting}, WtWaiting, true},
 	} {

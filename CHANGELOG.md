@@ -4,6 +4,13 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Reviewing a worktree includes changes the agent hasn't committed. The expanded worktree and Review list uncommitted
+  files along with the branch's commits (a dot marks them), and their diffs show the file
+  as it is on disk. The list and the open diff follow along while the agent keeps editing.
+- ⌥J / ⌥K walk through the files of a worktree review and of two compared commits. Before, they did nothing there. They
+  also work in a commit's diff opened from a restored session or from blame.
+- The "Needs you" bar also lists worktrees where an agent stopped and left uncommitted changes, between the ones waiting
+  for you and the ones ready to merge.
 - Pull in Rebase mode works with uncommitted changes: they are stashed first and put back afterwards (`--autostash`).
   If putting them back leaves conflicts, after a pull or any other rebase, Grove says so and where the untouched copy is.
 - The status bar shows the indentation a file really uses, and Format Document and snippets use it too. Before, they went

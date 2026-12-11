@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"path/filepath"
 	"slices"
 
 	wui "github.com/egoist/mygo/ui"
@@ -290,6 +291,8 @@ func tabBar(win *app.Window, wsp *app.Workspace, actApp tabRevealAppActs, actEd 
 		switch {
 		case d.IsFile() && r != nil && app.ChangedIn(r, d.Rel) != 0:
 			iconButton(c, iconDiff, i18n.T("查看它的 diff"), in(func() { actEd.ShowDiffFor(r, d.Rel) }))
+		case d.IsChangeDiff() && d.Change.Work != "" && d.Change.Code != 'D': // 审查工作树时没提交的：开它磁盘上的那个文件
+			iconButton(c, iconFile, i18n.T("在编辑器中打开"), in(func() { actEd.OpenPath(workPath(d.Change)) }))
 		case d.IsChangeDiff() && r != nil && d.Change.Kind == git.InCommit && d.Change.Code != 'D':
 			iconButton(c, iconFile, i18n.T("在编辑器里查看此版本"), in(func() { actEd.OpenVersion(r, d.Change) }))
 		case d.IsChangeDiff() && r != nil && d.Change.Code != 'D', d.Kind == docs.ReplacePreview && r != nil:
@@ -998,6 +1001,9 @@ func diffTools(lay *workspace.Panels, actOps app.OpsMod, actEd app.EdMod, c *wui
 	}
 }
 
+// workPath 是审查工作树时 ch 这个有没提交改动的文件在磁盘上的路径。
+func workPath(ch git.Change) string { return filepath.Join(ch.Work, filepath.FromSlash(ch.Path)) }
+
 // compareLabel 说明 diff 比较的是哪两边：底栏写的字和悬停提示（空就是和字一样）。已暂存 / 未暂存写成大白话，
 // git 的叫法（HEAD ↔ 索引）放进提示。
 func compareLabel(ch git.Change) (string, string) {
@@ -1007,6 +1013,9 @@ func compareLabel(ch git.Change) (string, string) {
 	case git.Unstaged:
 		return i18n.T("未暂存的改动"), i18n.T("索引 ↔ 工作区")
 	case git.InCommit:
+		if ch.Work != "" { // 审查工作树：右边是它磁盘上的文件
+			return git.Short(ch.Parent) + " ↔ " + filepath.Base(ch.Work), i18n.T("和主分支分开的那个提交 ↔ 工作树里磁盘上的文件（包括没提交的改动）")
+		}
 		if ch.Range { // 比较两个提交：Parent 是起点
 			return git.Short(ch.Parent) + " ↔ " + git.Short(ch.Commit), ""
 		}

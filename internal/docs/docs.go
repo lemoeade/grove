@@ -243,8 +243,9 @@ type Key struct {
 	Commit     string
 	Parent     string // InCommit 的 diff 和哪个版本比：比较两个提交的文件和提交自己的同一个文件是两个标签
 	Change     git.Kind
-	Code       byte // 冲突的 diff：'S' 是两边（:2 ↔ :3），和 HEAD ↔ 工作区那个分开
-	Copy       int  // 同一个文件的第几份（Doc.Copy）：打开文件找的是 0（正本）
+	Code       byte   // 冲突的 diff：'S' 是两边（:2 ↔ :3），和 HEAD ↔ 工作区那个分开
+	Work       string // 新的一边是哪个工作树磁盘上的文件（git.Change.Work）：和提交里的那份是两个标签
+	Copy       int    // 同一个文件的第几份（Doc.Copy）：打开文件找的是 0（正本）
 }
 
 // Key 是这个标签的 Key。
@@ -273,7 +274,7 @@ func (d *Doc) Key() Key {
 		case git.Conflict:
 			k.Code = d.Change.Code
 		case git.InCommit:
-			k.Parent = d.Change.Parent
+			k.Parent, k.Work = d.Change.Parent, d.Change.Work
 		}
 	}
 	return k
@@ -915,6 +916,14 @@ func (d *Doc) Convertible() bool {
 	return d.Kind == File && d.Buf != nil && d.Abs != "" && !d.Big && !d.Hex && d.Enc.Convertible() && !d.Broken && d.Snapshot == 0 && !d.Locked
 }
 
+// Rev 是文件名后面 "@" 写的那一段：哪个提交里的；审查工作树时有没提交改动的是那个工作树的目录名。工作区的文件为空。
+func (d *Doc) Rev() string {
+	if d.Change.Work != "" {
+		return filepath.Base(d.Change.Work)
+	}
+	return git.Short(d.Commit)
+}
+
 // Where 是状态栏和提示里显示的路径。
 func (d *Doc) Where() string {
 	switch {
@@ -922,6 +931,8 @@ func (d *Doc) Where() string {
 		return d.Title
 	case d.Kind == Version:
 		return d.Rel + " @ " + git.Short(d.Commit)
+	case d.Kind == Diff && d.Change.Work != "":
+		return d.Rel + " @ " + git.Short(d.Change.Parent) + " → " + filepath.Base(d.Change.Work)
 	case d.Kind == Diff && d.Change.Range:
 		return d.Rel + " @ " + git.Short(d.Change.Parent) + " → " + git.Short(d.Commit)
 	case d.Kind == Diff && d.Change.Kind == git.InCommit:

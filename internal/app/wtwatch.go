@@ -103,6 +103,7 @@ func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 	}, func(info *WtInfo, err error) {
 		if err == nil && r.Wt.Gen().Is(gen) && !r.Gone() && r.Wt.Info != nil { // err 只会是仓库移除了（scope 取消）
 			r.Wt.Info[w.Path] = info
+			rm.git().wtInfoRead(r, w.Path) // 正在审查它：文件列表、开着的 Diff 跟着变
 		}
 	})
 }

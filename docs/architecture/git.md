@@ -505,14 +505,17 @@ Settings (see [Show worktrees / stashes toggles](#show-worktrees--stashes-toggle
 
 #### State and sorting
 
-`WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of seven states: waiting for you → running →
-ready to merge → has changes → idle → no agent → merged (lower values need you more).
+`WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of eight states: waiting for you → running →
+to review → ready to merge → has changes → idle → no agent → merged (lower values need you more).
 
 - `TermMod.WtAgent` scans every terminal pane of every repository and resolves symlinks for agent panes, and one frame of
   the Git panel asks it many times (`SyncWtAuto`, the "Needs you" bar, sorting in `GitRows`, the group header, each worktree
   row, the terminal row). The Git module answers through `GitMod.WtAgent`, which caches per worktree between `BeginFrame` and
   `EndFrame` (`wtAgentFrame`); outside a frame (input callbacks, commands, tests) it computes afresh.
 
+- "To review" (`WtReview`) is an agent that stopped (idle, but still in its terminal) and left uncommitted changes. Only
+  linked worktrees get it: the main worktree's changes are already listed right above. Uncommitted changes without an agent
+  stay "has changes", since they are most likely your own work in progress, and don't count as needing you.
 - `SortWts` sorts by it (the main worktree first), and `WtTop` is the level shown on the collapsed group header.
 - "Merged" means 0 ahead and at least 1 behind (the branch is already in the mainline); a worktree whose folder is gone
   (prunable) also counts. A freshly created worktree that is 0 ahead and 0 behind doesn't count as merged.
@@ -520,21 +523,31 @@ ready to merge → has changes → idle → no agent → merged (lower values ne
 #### Expanding, collapsing and "Needs you"
 
 - The group is collapsed by default: whether rows are listed (`GitMod.WtShown`) depends only on the user opening it
-  (`WtOpen`, saved in the session; `GoToWorktree` opens it too). Even with worktrees waiting for you / running / ready to merge, it doesn't auto-expand.
+  (`WtOpen`, saved in the session; `GoToWorktree` opens it too). Even with worktrees waiting for you / running / to review / ready to merge, it doesn't auto-expand.
 - Whether state is computed and folders are watched is separate: `wtTracked(r, settings)` = `Panel.WtOpen` or `Panel.wtAuto` (some worktree
-  is waiting for you / running / ready to merge, checked every frame by `SyncWtAuto`), so even when collapsed, the
+  is waiting for you / running / to review / ready to merge, checked every frame by `SyncWtAuto`; also an idle agent in a
+  repository with no `WtInfo` yet, whose changes have to be counted once to know), so even when collapsed, the
   "Needs you" bar and the group header's symbol stay current. When it stops being tracked (or the repository has no
   worktrees left) while a `WtInfo` round is running, that round is cancelled and `Wt.Loading` is cleared with it, so the
   header doesn't keep spinning.
 - Only one worktree is expanded at a time (`App.WtExp`, not saved). Selecting a worktree row expands it; clicking the
   row that is already selected toggles it (`gitFrame.again`, run only when the click didn't change the selection), as
-  Return does. `git.BranchFiles` first finds the merge-base and then
-  lists the files from merge-base → branch (i.e. `main...branch`); the rows are `RowWtSummary` / `RowWtFile` / `RowWtTerm`.
+  Return does. `git.ReadWorktreeFiles` lists what the worktree adds over the main branch: `git.BranchFiles` finds the
+  merge-base and lists merge-base → branch (i.e. `main...branch`), then every file with uncommitted changes (staged,
+  unstaged, untracked, at most 2,000 untracked) is replaced by its merge-base → disk change, so a file shows up once, with
+  committed and uncommitted changes together. Those have `Change.Work` set to the worktree's folder: `LoadDiffContent` reads
+  the new side from disk instead of from the commit, they are separate tabs from the committed version (`docs.Key`), and they
+  aren't saved in the session. A file that was committed and then changed back on disk stays listed with its committed
+  version, because that is what a merge brings over. The rows are `RowWtSummary` / `RowWtFile` / `RowWtTerm`.
+- When files change in a watched worktree, `wtInfoRead` (after `WtInfo` was recomputed) reads the expanded worktree's list
+  again (`rereadWtExpand`: the old rows stay until the new ones arrive, and a change during a read queues one more) and
+  reloads the open diffs of that folder (`EdMod.reloadWork`).
+- ⌥J / ⌥K in a review walk the expanded worktree's files; see [staging.md](staging.md).
 - When a refresh finds the expanded worktree's HEAD (or the main branch) moved, e.g. an agent committed in it,
   `syncWtExpand` (called from `setWorktrees`) reads its summary and files again; the old file rows stay listed until the new
   ones arrive.
 - "Merge into main" goes through `App.Merge` after an `Ask`; the reason it's grayed out is `MergeWorktreeWhy`.
-- The "Needs you" bar is `NeedsYou` (waiting-for-you first, then ready-to-merge; ready-to-merge is only recognized for
+- The "Needs you" bar is `NeedsYou` (waiting-for-you first, then to-review, then ready-to-merge; the last two are only recognized for
   groups whose `WtInfo` has been computed); previous / next are `StepNeedsYou` → `GoToWorktree`.
 
 #### Operations

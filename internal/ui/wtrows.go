@@ -29,6 +29,8 @@ func wtStateName(s app.WtState) string {
 		return i18n.T("agent 在等你")
 	case app.WtRunning:
 		return i18n.T("agent 运行中")
+	case app.WtReview:
+		return i18n.T("agent 停下了，有没提交的改动")
 	case app.WtMergeable:
 		return i18n.T("可合并")
 	case app.WtDirty:
@@ -42,7 +44,7 @@ func wtStateName(s app.WtState) string {
 }
 
 // wtMark 画工作树状态 s 的符号（放在 16 见方的格子里）：等你是 8px 的琥珀点加 3px 的淡琥珀光圈，运行中是 agentMark 的转圈，
-// 可合并是绿勾，有改动、没有 agent 是文件夹，空闲是灰色空心圆，已合并是合并图标。
+// 待审查是琥珀色的眼睛，可合并是绿勾，有改动、没有 agent 是文件夹，空闲是灰色空心圆，已合并是合并图标。
 func wtMark(c *wui.Context, s app.WtState) {
 	t := c.Theme()
 	name := wtStateName(s)
@@ -55,6 +57,8 @@ func wtMark(c *wui.Context, s app.WtState) {
 		})
 	case app.WtRunning:
 		agentMark(c, app.AgentRunning)
+	case app.WtReview:
+		wui.Icon(c, iconEye).FontSize(iconRow).TextColor(amberText(t)).Shrink(0).Label(name).Tooltip(name)
 	case app.WtMergeable:
 		wui.Icon(c, iconCheck).FontSize(iconRow).TextColor(t.Success).Shrink(0).Label(name).Tooltip(name)
 	case app.WtIdle:
@@ -82,7 +86,7 @@ func shortDur(d time.Duration) string {
 	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
 }
 
-// wtSummaryRow 是展开的工作树下面的摘要行（高 36）：左边提交数、文件数和 +增 −删（main...分支），右边是审查（灰底眼睛）
+// wtSummaryRow 是展开的工作树下面的摘要行（高 36）：左边提交数、文件数和 +增 −删（main...分支，加上没提交的；其中几个没提交在提示里），右边是审查（灰底眼睛）
 // 和合并到 main（强调色实心、白色合并图标；灰着时提示里写原因，点了先问）。
 func wtSummaryRow(git *app.GitPanel, act app.GitMod, row wui.ListRow, cr app.ChangeRow, g *gitFrame) {
 	c := row.Context
@@ -102,7 +106,12 @@ func wtSummaryRow(git *app.GitPanel, act app.GitMod, row wui.ListRow, cr app.Cha
 			wui.Text(c, x.Err.Error()).FontSize(sideSub).TextColor(t.Danger).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 		default:
 			// "2 个提交 · 2 个文件 +6 −0"：写字，不用图标
-			wui.Text(c, i18n.Tn("%d 个提交", x.Commits)+" · "+i18n.Tn("%d 个文件", len(x.Files))).FontSize(sideSub).TextColor(muted).
+			sum := i18n.Tn("%d 个提交", x.Commits) + " · " + i18n.Tn("%d 个文件", len(x.Files))
+			tip := sum
+			if x.Uncommitted > 0 { // 写不下，放提示里：几处没提交上一行的徽标已经写着
+				tip += " · " + i18n.Tn("%d 个没提交", x.Uncommitted)
+			}
+			wui.Text(c, sum).Tooltip(tip).FontSize(sideSub).TextColor(muted).
 				SingleLine().Ellipsis("…").FontFeatures("tnum").MinWidth(0).Shrink(1)
 			add, del := lineTotals(x.Files)
 			if add+del > 0 {
@@ -113,7 +122,7 @@ func wtSummaryRow(git *app.GitPanel, act app.GitMod, row wui.ListRow, cr app.Cha
 			}
 		}
 		wui.Spacer(c).Grow(1)
-		squareButton(c.Key("review"), iconEye, i18n.T("审查"), i18n.T("审查：在主区看它比主分支多出的改动（main...分支）"),
+		squareButton(c.Key("review"), iconEye, i18n.T("审查"), wtReviewTip(),
 			midToolSize, iconRow, false, func() { g.do(func() { act.ReviewWorktree(r, w) }) })
 		into := r.Status.Branch
 		if into == "" {
@@ -127,7 +136,13 @@ func wtSummaryRow(git *app.GitPanel, act app.GitMod, row wui.ListRow, cr app.Cha
 	})
 }
 
-// wtFileRow 是展开的工作树比主分支多出的一个文件（高 26）：状态徽标、文件名、灰色的目录、+/− 计数。选中开它的 Diff。
+// wtReviewTip 是"审查"按钮的提示。
+func wtReviewTip() string {
+	return i18n.T("审查：在主区看它比主分支多出的改动（main...分支，加上没提交的）")
+}
+
+// wtFileRow 是展开的工作树比主分支多出的一个文件（高 26）：状态徽标、文件名、灰色的目录、+/− 计数；
+// 有没提交改动的最左边一个小点（别的行留着那个位置，图标对得齐）。选中开它的 Diff。
 func wtFileRow(set *workspace.Settings, hoverGitRow func(i int), onChangeSelected func(pin bool), row wui.ListRow, cr app.ChangeRow) {
 	c := row.Context
 	t := c.Theme()
@@ -136,7 +151,11 @@ func wtFileRow(set *workspace.Settings, hoverGitRow func(i int), onChangeSelecte
 	if sel {
 		muted = t.AccentText.Alpha(0.75)
 	}
-	el := wui.Row(c).Height(26).Padding(0, 8, 0, 48).Gap(8).AlignItems(wui.Center).Tooltip(cr.Change.Path)
+	tip := cr.Change.Path
+	if cr.Change.Work != "" {
+		tip += "\n" + i18n.T("有没提交的改动")
+	}
+	el := wui.Row(c).Height(26).Padding(0, 8, 0, 34).Gap(8).AlignItems(wui.Center).Tooltip(tip) // 34 + 点 6 + 间隔 8 = 48
 	if el.Hovered() {
 		hoverGitRow(row.Index)
 	}
@@ -144,6 +163,14 @@ func wtFileRow(set *workspace.Settings, hoverGitRow func(i int), onChangeSelecte
 		onChangeSelected(true)
 	}
 	el.Children(func() {
+		dot := wui.Box(c).Size(6, 6).Radius(999).Shrink(0)
+		if cr.Change.Work != "" {
+			col := amberText(t)
+			if sel {
+				col = t.AccentText
+			}
+			dot.Background(col).Label(i18n.T("有没提交的改动"))
+		}
 		commitFileLabel(set, c, cr.Change, sel, muted)
 	})
 }
@@ -182,8 +209,8 @@ func wtTermRow(actTerm app.TermMod, actGit app.GitMod, row wui.ListRow, cr app.C
 	})
 }
 
-// needYouBar 是 Git 栏顶上、所有仓库前面的"需要你"条（高 32，圆角 8，琥珀色 11% 的底）：只在有工作树等你或可合并时出现。
-// 内容只有工作树名：琥珀点加等你的（半粗琥珀字），绿勾加可合并的（次要色），放不下的写"+N"；右边是上一个 / 下一个。
+// needYouBar 是 Git 栏顶上、所有仓库前面的"需要你"条（高 32，圆角 8，琥珀色 11% 的底）：只在有工作树等你、待审查或可合并时出现。
+// 内容只有工作树名：琥珀点加等你的（半粗琥珀字），眼睛加待审查的、绿勾加可合并的（次要色），放不下的写"+N"；右边是上一个 / 下一个。
 func needYouBar(needsYou func() []app.NeedYou, stepNeedsYou func(d int), c *wui.Context) {
 	ns := needsYou()
 	if len(ns) == 0 {
@@ -203,6 +230,8 @@ func needYouBar(needsYou func() []app.NeedYou, stepNeedsYou func(d int), c *wui.
 					waiting := n.State == app.WtWaiting
 					if waiting {
 						wui.Box(c).Size(8, 8).Radius(999).Background(agentWaitColor(t)).Shrink(0)
+					} else if n.State == app.WtReview {
+						wui.Icon(c, iconEye).FontSize(iconInline).TextColor(amberText(t)).Shrink(0)
 					} else {
 						wui.Icon(c, iconCheck).FontSize(iconInline).TextColor(t.Success).Shrink(0)
 					}

@@ -338,6 +338,7 @@ func (om OpsMod) edTabs() opsEdTabsDeps { return om.a.Ed() }
 type opsGitDeps interface {
 	markGitAfter(r *Repo, paths []string)
 	refillCommit(r *Repo, msg string)
+	wtReviewFiles(r *Repo, ch git.Change) []git.Change
 }
 
 func (om OpsMod) git() opsGitDeps { return om.a.Git() }
@@ -345,6 +346,7 @@ func (om OpsMod) git() opsGitDeps { return om.a.Git() }
 // opsHistDeps 是Git 操作模块用的历史模块方法。
 type opsHistDeps interface {
 	CommitFiles(r *Repo, hash string) ([]git.Change, bool)
+	compareFiles(r *Repo, from, to string) []git.Change
 	RebaseCommit() (*Repo, git.Commit, bool)
 	RebaseRange(r *Repo, cm git.Commit) (commits []git.Commit, why string)
 }

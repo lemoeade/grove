@@ -797,7 +797,12 @@ func stageItems(act app.OpsMod, m menu, r *app.Repo, ch git.Change, tree bool) {
 // changeMenu 是 Git 栏变更行、右栏提交文件行的右键菜单。
 func changeMenu(win *app.Window, actApp failActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, m menu, r *app.Repo, ch git.Change) {
 	full := filepath.Join(r.Root, filepath.FromSlash(ch.Path))
-	if ch.Kind == git.InCommit {
+	if ch.Work != "" { // 审查工作树时有没提交改动的：说的是它磁盘上的那个文件
+		full = workPath(ch)
+		if m.Item(i18n.T("在编辑器中打开")).Disabled(ch.Code == 'D').Chosen() {
+			actEd.OpenPath(full)
+		}
+	} else if ch.Kind == git.InCommit {
 		if m.Item(i18n.T("查看此版本")).Disabled(ch.Code == 'D').Chosen() {
 			actEd.OpenVersion(r, ch)
 		}
@@ -845,7 +850,7 @@ func changeMenu(win *app.Window, actApp failActs, actEd app.EdMod, actGit app.Gi
 			if ch.Code == 'D' {
 				ref = ch.Parent
 			}
-			u, ok = w.File(ref, ch.Path, false), ref != "" && actHist.Pushed(r, ch.Commit) && !app.PanelOf(r).InStash(ch)
+			u, ok = w.File(ref, ch.Path, false), ref != "" && ch.Work == "" && actHist.Pushed(r, ch.Commit) && !app.PanelOf(r).InStash(ch)
 		}
 		if m.Item(i18n.Tf("在 %s 打开", w.Site())).Disabled(!ok).Chosen() {
 			actGit.OpenWeb(u)

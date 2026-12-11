@@ -60,6 +60,9 @@ type Change struct {
 	Dir      bool // 整个未跟踪的目录：git status 不带 -uall 时折叠成一项（Path 带尾斜杠，如 "harness/"），里面的文件见 Status.DirFiles
 	Range    bool // InCommit：Parent 不是 Commit 的父提交，是"比较两个提交"的起点（DiffFiles）
 	Binary   bool
+	// Work 不空时（InCommit、Range）新的一边不是 Commit 里的那份，是这个工作树目录里磁盘上的文件：
+	// 审查工作树时有没提交改动的文件（ReadWorktreeFiles）。
+	Work string
 }
 
 // Status 是一个仓库的 git status。
@@ -884,6 +887,19 @@ func LoadDiffContentMax(ctx context.Context, root string, ch Change, limit int) 
 			if d.Old, err = readBlob(ctx, root, ch.Parent+":"+d.OldName, limit); err != nil {
 				return sub(err)
 			}
+		}
+		if ch.Work != "" {
+			d.New, err = readWorkFile(ch.Work, ch.Path, limit)
+			switch {
+			case errors.Is(err, os.ErrNotExist): // 列出来之后又删了（或者本来就是删掉的）
+				err = nil
+			case errors.Is(err, errNotRegular):
+				if note, ok := subDiffNote(ctx, root, ch); ok {
+					d.Note, d.Submodule = note, true
+					return d, nil
+				}
+			}
+			break
 		}
 		if ch.Code != 'D' {
 			if d.New, err = readBlob(ctx, root, ch.Commit+":"+ch.Path, limit); err != nil {

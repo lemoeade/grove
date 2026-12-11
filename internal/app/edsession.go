@@ -32,7 +32,7 @@ func (em EdMod) saveTabs(s *workspace.Session) {
 	s.Layout = em.layout(idx)
 }
 
-// sessionTab 是标签存进会话的样子；不记的（终端输出、变基向导、提交或改动不在了的 Diff 和历史版本）ok 为假。
+// sessionTab 是标签存进会话的样子；不记的（终端输出、变基向导、提交或改动不在了的 Diff 和历史版本、工作树里没提交的改动）ok 为假。
 func sessionTab(d *docs.Doc) (t workspace.Tab, ok bool) {
 	t = workspace.Tab{Pinned: d.Pinned, Preview: d.Preview, Top: d.Top}
 	switch {
@@ -40,7 +40,7 @@ func sessionTab(d *docs.Doc) (t workspace.Tab, ok bool) {
 		t.Path = d.Abs
 	case isEdTerm(d) && d.Root != "": // 编辑器区的终端：Terms 里记着它（InEditor、Num），这里只记位置
 		return workspace.Tab{Path: d.Root, Kind: workspace.TabTerm, Repo: d.Root, TermNum: d.TermNum, Pinned: true}, true
-	case d.FromGit() && d.Root != "" && !d.Gone && d.Info != GoneNote:
+	case d.FromGit() && d.Root != "" && !d.Gone && d.Info != GoneNote && d.Change.Work == "": // 工作树磁盘上的：下次工作树多半已经变了、没了
 		ch := d.Change
 		t.Path, t.Repo, t.Change = d.Root, d.Root, &workspace.TabChange{Kind: changeKinds[ch.Kind], Path: ch.Path, Orig: ch.Orig,
 			Sub: ch.Sub, Commit: ch.Commit, Parent: ch.Parent, Range: ch.Range}

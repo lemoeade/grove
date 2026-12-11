@@ -1,9 +1,11 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -109,8 +111,70 @@ func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 		})
 }
 
+// stepList 是一个提交里的 Diff 标签所在的那串文件（上一个 / 下一个文件用）：开它的时候给的，或者后来读的。
+type stepList struct {
+	files []git.Change
+	asked bool // 读过了（读到的可能是空的）：不再读第二遍
+}
+
+func stepListExtKey() docs.ExtKey[stepList] { return docs.ExtKey[stepList]{Name: "app.stepList"} }
+
+// openInList 开 files 里的 ch 的 Diff，记下它在哪一串里：列表后来收起、换了一个，照样能走到下一个文件。
+func (om OpsMod) openInList(r *Repo, ch git.Change, files []git.Change, pin bool) {
+	docs.Ext(om.edOpen().OpenDiff(r, ch, pin), stepListExtKey()).files = files
+}
+
+// commitDiffFiles 是提交里的 Diff d 所在的那串文件：Git 栏里正在审查的工作树、正在比较的两个提交、历史里读过的那次提交，
+// 都不是就用开它时记下的；都没有为 nil。
+func (om OpsMod) commitDiffFiles(r *Repo, d *docs.Doc) []git.Change {
+	if d.Change.Range {
+		if fs := om.git().wtReviewFiles(r, d.Change); fs != nil {
+			return fs
+		}
+		if fs := om.hist().compareFiles(r, d.Change.Parent, d.Change.Commit); fs != nil {
+			return fs
+		}
+	} else if fs, ok := om.hist().CommitFiles(r, d.Change.Commit); ok {
+		return fs
+	}
+	if l := docs.ExtIf(d, stepListExtKey()); l != nil {
+		return l.files
+	}
+	return nil
+}
+
+// readStepList 在后台读提交里的 Diff d 所在的那串文件（会话里恢复的、blame 打开的：没有哪个列表里有它），读完往 dir 走一个。
+func (om OpsMod) readStepList(r *Repo, d *docs.Doc, dir int) {
+	l := docs.Ext(d, stepListExtKey())
+	if l.asked {
+		return
+	}
+	l.asked = true
+	root, ch := r.Root, d.Change
+	core.Go(repoScope(om.a, r), func(ctx context.Context) ([]git.Change, error) {
+		if ch.Work != "" {
+			w, err := git.ReadWorktreeFiles(ctx, root, ch.Parent, ch.Commit, ch.Work)
+			return w.Files, err
+		}
+		fs, err := git.DiffFiles(ctx, root, ch.Parent, ch.Commit)
+		for i := range fs {
+			fs[i].Range = ch.Range
+		}
+		return fs, err
+	}, func(fs []git.Change, err error) {
+		if err != nil {
+			l.asked = false // 下次再按再试
+			return
+		}
+		l.files = fs
+		if len(fs) > 0 && om.edTabs().CurrentDoc() == d {
+			om.StepFile(dir)
+		}
+	})
+}
+
 // diffFiles 是 d 这个 Diff 标签所在的那串文件和它在里面的位置：未提交的改动是所有仓库的
-// （按 Git 栏的顺序，收起的段也算），提交里的是那次提交改的文件（历史里读过它的文件时）。
+// （按 Git 栏的顺序，收起的段也算），提交里的是那次提交（那个工作树、那两个提交之间）改的文件，见 commitDiffFiles。
 func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 	at = -1
 	if d.Change.Kind == git.InCommit {
@@ -118,11 +182,7 @@ func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 		if x == nil {
 			return nil, nil, -1
 		}
-		fs, ok := om.hist().CommitFiles(x, d.Change.Commit)
-		if !ok {
-			return nil, nil, -1
-		}
-		for i, ch := range fs {
+		for i, ch := range om.commitDiffFiles(x, d) {
 			r, chs = append(r, x), append(chs, ch)
 			if ch.Path == d.Change.Path {
 				at = i
@@ -152,7 +212,7 @@ func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 }
 
 // StepFile 打开那串文件里的下一个（dir 1）或上一个（-1）的 Diff，到头了就停在原处；
-// 当前文件已经不在那串里（刚提交了）时从头 / 从尾开始。返回有没有换。
+// 当前文件已经不在那串里（刚提交了）时从头 / 从尾开始。返回有没有换（那串文件还要在后台读的，读完再换，先返回假）。
 func (om OpsMod) StepFile(dir int) bool {
 	d := om.edTabs().CurrentDoc()
 	if d == nil || !d.IsChangeDiff() { // 比较、替换预览没有"下一个文件"
@@ -160,6 +220,9 @@ func (om OpsMod) StepFile(dir int) bool {
 	}
 	rs, chs, at := om.diffFiles(d)
 	if len(chs) == 0 {
+		if x := om.a.RepoFor(d.Root); x != nil && d.Change.Kind == git.InCommit {
+			om.readStepList(x, d, dir)
+		}
 		return false
 	}
 	next := at + dir
@@ -177,6 +240,11 @@ func (om OpsMod) StepFile(dir int) bool {
 		return false
 	}
 	om.a.UseRepo(rs[next])
-	om.edOpen().OpenDiff(rs[next], chs[next], false) // 和单击一样是预览标签：一路按下去不会堆一排标签
+	// 和单击一样是预览标签：一路按下去不会堆一排标签
+	if d.Change.Kind == git.InCommit {
+		om.openInList(rs[next], chs[next], chs, false)
+	} else {
+		om.edOpen().OpenDiff(rs[next], chs[next], false)
+	}
 	return true
 }

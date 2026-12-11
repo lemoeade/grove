@@ -370,6 +370,7 @@ type reposGitDeps interface {
 	clearChosen()
 	dirsUpdated(r *Repo)
 	syncChangeSel()
+	wtInfoRead(r *Repo, path string)
 }
 
 func (rm ReposMod) git() reposGitDeps { return rm.a.Git() }

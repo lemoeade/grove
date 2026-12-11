@@ -928,8 +928,19 @@ func (em EdMod) syncRepoDocs(r *Repo, checkBase bool) {
 				continue
 			}
 			em.loadDoc(d)
+		case d.IsChangeDiff() && d.Change.Work != "":
+			em.loadDoc(d)
 		case d.IsFile() && d.Info == "" && d.Copy == 0: // 镜像跟着正本（relink）
 			em.syncFile(r, d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
+		}
+	}
+}
+
+// reloadWork 重读开着的、右边是工作树 dir 磁盘上文件的 Diff（审查时 agent 又改了）。
+func (em EdMod) reloadWork(dir string) {
+	for _, d := range em.LiveDocs() {
+		if d.IsChangeDiff() && d.Change.Work == dir {
+			em.loadDoc(d)
 		}
 	}
 }

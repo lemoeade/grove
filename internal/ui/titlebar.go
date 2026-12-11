@@ -10,7 +10,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/files"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -138,7 +137,7 @@ func breadcrumb(win *app.Window, actEd app.EdMod, actTree app.TreeMod, actHist a
 				Margin(0, 0, textNudge, 4)
 			return
 		}
-		cc := crumbCached(st, c, avail, set.ZoomPercent(), r, rel, d.Commit, tip)
+		cc := crumbCached(st, c, avail, set.ZoomPercent(), r, rel, d.Rev(), tip)
 		l := cc.layout
 		crumb(actTree, actTerm, actEd, actWin, c, r, "", r.Name, cc.repoLabel, cc.repoTip, false).MaxWidth(l.repoMax)
 		sep := func() {
@@ -180,7 +179,7 @@ func crumbCached(st *winState, c *wui.Context, avail float32, zoom int, r *app.R
 	file := dirs[len(dirs)-1]
 	dirs = dirs[:len(dirs)-1]
 	if commit != "" {
-		file += " @ " + git.Short(commit)
+		file += " @ " + commit
 	}
 	l := crumbFit(c, avail, r.Name, dirs, file)
 	repoLabel := i18n.Tf("位置 %s", r.Name)

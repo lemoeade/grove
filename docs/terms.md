@@ -24,7 +24,7 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 | "Abort" / "Continue" / "Skip" | 中止 / 继续 / 跳过 | An in-progress merge, rebase or cherry-pick, in the banner in the Git panel. Avoid: cancel, resume; 取消、恢复 |
 | ours / theirs ("Accept Ours", "Accept All Theirs") | 我的 / 他们的（“用我的”“全部用他们的”） | The two sides of a conflict. Avoid: local / remote; ours / theirs（中文里）、本地 / 远程 |
 | "Working tree clean" | 工作区干净 | A repo with no changes at all. Avoid: no changes; 无变更、clean |
-| "Needs you"; waiting for you, running, "Ready to merge", "Has changes", idle, "Merged" | 需要你、等你、运行中、可合并、有改动、空闲、已合并 | Worktree states (tooltips: "Agent is waiting for you", "Agent is running", "Agent idle"). |
+| "Needs you"; waiting for you, running, stopped with uncommitted changes, "Ready to merge", "Has changes", idle, "Merged" | 需要你、等你、运行中、待审查、可合并、有改动、空闲、已合并 | Worktree states (tooltips: "Agent is waiting for you", "Agent is running", "Agent stopped with uncommitted changes", "Agent idle"). |
 | "Tags" ("New Tag…", "Delete Tag") | 标签（新建标签…、删除标签） | git tags. Chinese 标签 also means an editor tab; tell them apart by context. Avoid: 中文里写 tag |
 
 ## Diff

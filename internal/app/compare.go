@@ -54,6 +54,14 @@ func (hm HistMod) CompareCommits(r *Repo, from, to git.Commit) {
 	})
 }
 
+// compareFiles 是正在比较的正好是 from、to 时它们之间改了的文件，不是为 nil。
+func (hm HistMod) compareFiles(r *Repo, from, to string) []git.Change {
+	if cp := HistOf(r).Compare; cp != nil && !cp.Loading && cp.From.Hash == from && cp.To.Hash == to {
+		return cp.Files
+	}
+	return nil
+}
+
 // ToggleCompare 展开 / 收起比较段的文件（点它的标题、回车）。
 func (hm HistMod) ToggleCompare(r *Repo) {
 	if cp := HistOf(r).Compare; cp != nil {

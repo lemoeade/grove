@@ -6,7 +6,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -83,8 +82,8 @@ func (em EdMod) OpenEditorDetail(d *docs.Doc) string {
 		}
 		s += dir
 	}
-	if d.FromGit() && d.Commit != "" {
-		s += " @ " + git.Short(d.Commit)
+	if rev := d.Rev(); d.FromGit() && rev != "" {
+		s += " @ " + rev
 	}
 	return s
 }

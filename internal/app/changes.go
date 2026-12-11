@@ -849,7 +849,7 @@ func (gm GitMod) onSelected(pin, enter bool) {
 	}
 	if cr.Kind == RowWtFile { // main...分支 的一个文件：开它的 Diff，选中跟着那个 Diff 标签（docChangeRow）
 		gm.a.Ws.Git.wt = ""
-		gm.ed().OpenDiff(cr.Repo, cr.Change, pin)
+		gm.ops().openInList(cr.Repo, cr.Change, gm.a.Ws.Git.WtExp.Files, pin)
 		return
 	}
 	gm.a.Ws.Git.wt = ""
@@ -947,7 +947,8 @@ func (gm GitMod) docChangeRow(rows []ChangeRow) int {
 	case d.IsChangeDiff():
 		return slices.IndexFunc(rows, func(cr ChangeRow) bool {
 			return (cr.Kind == RowStashFile || cr.Kind == RowWtFile) && cr.Repo.Root == d.Root &&
-				cr.Change.Commit == d.Change.Commit && cr.Change.Parent == d.Change.Parent && cr.Change.Path == d.Change.Path
+				cr.Change.Commit == d.Change.Commit && cr.Change.Parent == d.Change.Parent && cr.Change.Path == d.Change.Path &&
+				(d.Change.Work == "" || d.Change.Work == cr.Wt.Path) // 两个工作树可以停在同一个提交上
 		})
 	case d.IsFile() && d.Rel != "":
 		return slices.IndexFunc(rows, func(cr ChangeRow) bool {
@@ -991,6 +992,7 @@ type gitEdDeps interface {
 	CurrentDoc() *docs.Doc
 	OpenDiff(r *Repo, ch git.Change, pin bool) *docs.Doc
 	ShowSidebar(mode string)
+	reloadWork(dir string)
 }
 
 func (gm GitMod) ed() gitEdDeps { return gm.a.Ed() }
@@ -1010,6 +1012,7 @@ type gitOpsDeps interface {
 	OpenConflict(r *Repo, ch git.Change, pin bool) *docs.Doc
 	Stage(r *Repo, paths ...string)
 	Unstage(r *Repo, paths ...string)
+	openInList(r *Repo, ch git.Change, files []git.Change, pin bool)
 	pushNow(r *Repo)
 }
 

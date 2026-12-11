@@ -152,7 +152,7 @@ func wtTrailing(now func() time.Time, c *wui.Context, r *app.Repo, w app.Worktre
 		small(shortDur(now().Sub(ag.Since())), i18n.T("跑了多久"))
 	case app.WtMergeable:
 		small("↑"+strconv.Itoa(info.Ahead), i18n.T("比主分支领先的提交数"))
-	case app.WtDirty:
+	case app.WtDirty, app.WtReview:
 		n := strconv.Itoa(info.Dirty)
 		pill(c, n, t.Warning, sel).Tooltip(i18n.Tf("%s 处未提交的改动", n)).Label(i18n.Tf("%s 处未提交的改动", n))
 	case app.WtPlain:
@@ -173,9 +173,9 @@ func wtActions(goToPane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), re
 		squareButton(c.Key("term"), iconTerminal, i18n.T("跳到终端"), i18n.T("跳到这个工作树上的 agent 终端"), smallToolSize, iconRow, false,
 			func() { do(func() { goToPane(ag.Repo, ag.Tab, ag.Pane) }) })
 	}
-	if st == app.WtMergeable || st == app.WtDirty {
+	if st == app.WtMergeable || st == app.WtDirty || st == app.WtReview {
 		any = true
-		squareButton(c.Key("review"), iconEye, i18n.T("审查"), i18n.T("审查：在主区看它比主分支多出的改动（main...分支）"), smallToolSize, iconRow, false,
+		squareButton(c.Key("review"), iconEye, i18n.T("审查"), wtReviewTip(), smallToolSize, iconRow, false,
 			func() { do(func() { reviewWorktree(r, w) }) })
 	}
 	if st == app.WtMerged && !w.Main {
