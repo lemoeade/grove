@@ -88,6 +88,27 @@ func TestPullRebaseAutostash(t *testing.T) {
 	}
 }
 
+// 放回有冲突的那句话，git 2.55 前后两种说法都认；放回成功、没放回但没冲突的不算。装着的 git 只说其中一种，这里照抄原文。
+func TestAutostashKept(t *testing.T) {
+	for _, c := range []struct {
+		name, out string
+		want      bool
+	}{
+		{"2.54 及以前", "Created autostash: 1a2b3c4\nApplying autostash resulted in conflicts.\nYour changes are safe in the stash.\n" +
+			"You can run \"git stash pop\" or \"git stash drop\" at any time.\n", true},
+		{"2.55 起", "Created autostash: 1a2b3c4\nYour local changes are stashed, however applying them\nresulted in conflicts.  You can either resolve the conflicts\n" +
+			"and then discard the stash with \"git stash drop\", or, if you\ndo not want to resolve them now, run \"git reset --hard\" and\n" +
+			"apply the local changes later by running \"git stash pop\".\n", true},
+		{"放回成功", "Created autostash: 1a2b3c4\nApplied autostash.\nSuccessfully rebased and updated refs/heads/main.\n", false},
+		{"没试着放回", "Autostash exists; creating a new stash entry.\nYour changes are safe in the stash.\n", false},
+		{"没贮藏", "Already up to date.\n", false},
+	} {
+		if got := autostashKept(c.out); got != c.want {
+			t.Errorf("%s：%v，要 %v", c.name, got, c.want)
+		}
+	}
+}
+
 // 全部拉取：不挡后面的、不一个个弹，最后点名放回有冲突的那个。
 func TestPullAllRebaseAutostash(t *testing.T) {
 	repos, ws := pullRepos(t)

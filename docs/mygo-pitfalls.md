@@ -411,6 +411,8 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - The script and socket live in `os.TempDir()`, and their paths must be quoted: git starts askpass with `sh -c`, so a path with a space breaks it; macOS unix socket paths can't exceed 104 bytes.
     `~/Library/Application Support` violates both, so don't move them into the state directory; quote the exec path in the script with `shellQuote`.
   - Add the credential variables only to the write command's `cmd.Env`, never with `os.Setenv`: terminals (termd, in-process shells) inherit the app's environment, and git in the terminal would start popping the dialog too.
+- git's English messages change between versions, even under `LC_ALL=C`: git 2.55 reworded what it prints when `--autostash` can't put the changes back, and the exit code is 0 either way. macOS ships an older git than
+  Homebrew (and than the CI runners), so a match that works here can miss there. When there's no exit code or plumbing command to ask instead, check the string in git's source for the old and the new version, match both, and test both texts (`TestAutostashKept`).
 - Wrap user-facing error explanations you write yourself in `humanErr`: `Fail` runs `git.Explain` over the raw error text, and a message of your own such as "A lock file was left behind after canceling" contains `index.lock`, so unwrapped it would be "explained" as something else.
 
 ## File tree and file system

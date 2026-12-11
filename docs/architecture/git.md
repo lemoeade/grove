@@ -260,7 +260,8 @@ uses the stash's hash instead of `stash@{n}`, so a shifted list can't make it ap
   `pull --rebase --autostash`, because without it git refuses whenever anything is uncommitted, even unrelated files.
 - When `--autostash` can't put the changes back cleanly (pull, rebase onto, interactive rebase), git still exits with 0,
   leaves conflict markers in the files and keeps the original changes as a stash. `opDone` looks for that in the output
-  (`autostashKept`) and says so in an alert; Pull All names those repositories once at the end (`Batch.Kept`).
+  (`autostashKept`, which knows the wording from before and since git 2.55) and says so in an alert; Pull All names those
+  repositories once at the end (`Batch.Kept`).
 
 Long tasks with continuous output (like clone) use `RunStream` + `Keep`: `readChunks` reads output in chunks and calls
 `Touch` on progress to reset the timeout clock, so a task only times out once it stops making progress.

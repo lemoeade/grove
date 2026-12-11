@@ -168,9 +168,10 @@ func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, out string, err error, lo
 }
 
 // autostashKept 是 out 里 git 说 --autostash 贮藏的改动放回时有冲突、留在贮藏里了。命令本身成功了（退出码是 0），
-// 不看输出就当一切都好，编辑着的文件里却多了冲突标记。
+// 不看输出就当一切都好，编辑着的文件里却多了冲突标记。git 2.55 换了说法，两种都认（macOS 自带的还是旧的，Homebrew 的是新的）。
 func autostashKept(out string) bool {
-	return strings.Contains(out, "Applying autostash resulted in conflicts")
+	return strings.Contains(out, "Applying autostash resulted in conflicts") ||
+		strings.Contains(out, "Your local changes are stashed, however applying them")
 }
 
 // canceledText 是取消了的命令在输出栏里的正文：命令已经输出的、"已取消：…"、留下的锁文件。
