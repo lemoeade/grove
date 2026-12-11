@@ -513,8 +513,12 @@ measured from process start (`Launched`).
 `WORKBENCH_ALLOPEN=<search term>` (`app/allopen.go`) is the "all open" mode used for memory measurements: after the repositories
 are read it opens two Diffs, runs one search, starts the current repository's terminal, then writes a log line.
 
-After large releases of memory, such as a search or closing a window, `debug.FreeOSMemory()` is called once to return memory to
-the system.
+Returning memory to the system (`app/memtrim.go`): an idle app allocates nothing, so nothing triggers Go's garbage collector
+and the garbage of a search, a Git refresh or a closed tab stays in the footprint for up to two minutes. Every drawn frame
+arms one check `MemTrimDelay` (5 s) later. If frames are still coming (a drag, a busy terminal) it waits, at most 30 s; then,
+if at least 12 MiB can be freed, `debug.FreeOSMemory()` runs once in the background. Background jobs don't have to call it
+themselves: whatever they finish ends in a frame. `Process.MemTrim` is 0 (off) in tests. `cmd/workbench` also sets the GC
+percent to 50 (unless `GOGC` is set), which keeps the heap's peak about 25 MB lower for a little more CPU.
 
 ### Closing windows and quitting
 

@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Grove uses less memory. Memory freed by searches, Git refreshes and closed tabs goes back to the system within seconds
+  of the window going quiet.
 - Diffs are editable: click into the right side of an unstaged, untracked or conflicted file's diff and type, as in
   VS Code and Zed. There's no pencil to click first, and no extra file tab opens behind the diff. Comparing two files,
   or a local history version with the file, works the same way. ⌘S saves, the tab pins itself on the first edit, and

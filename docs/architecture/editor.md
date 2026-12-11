@@ -438,7 +438,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 - Regular expressions use Go's RE2 first; if that fails to compile and the pattern uses backreferences or lookaround, `regexp2` takes over (`advanced.go`), with a 2-second limit per match (`advTimeout`). Files that time out are treated as skipped and flagged in the results (`Result.TimedOut`).
 - A regular expression takes at most twice the limit of matches from a file at once (`.` has two million in 2 MB). When too many of those are rejected (inside a word with Whole Word on, or empty matches), the file is scanned again one match at a time (`ReplaceAllFunc` for RE2, `FindNextMatch` for `regexp2`) until enough are accepted, so later matches aren't silently missed.
 
-App side (`app/search.go`): searching starts 150 ms after typing stops, and a new search cancels the previous one; results are grouped by file. After a batch of searching completes, `debug.FreeOSMemory()` is called once to return the memory of the candidate list and the file contents read to the system.
+App side (`app/search.go`): searching starts 150 ms after typing stops, and a new search cancels the previous one; results are grouped by file. The memory of the candidate list and the file contents read goes back to the system once the window is quiet (`app/memtrim.go`, see [app.md](app.md)).
 
 - Recent searches: `SearchHistory` (up to 20 entries, including toggles and globs), browsed with ↑↓ in the box.
 - Scope: right-click a folder and choose "Search Only in This Folder" (`SearchScope`, `Root.Sub`).

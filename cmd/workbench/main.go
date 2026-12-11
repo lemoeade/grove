@@ -26,6 +26,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -53,6 +54,10 @@ func main() {
 		os.Exit(askpass.Main(args))
 	}
 	log.SetFlags(log.Ldate | log.Ltime)
+	// 堆比活着的多出一半就收（Go 默认是多出一倍）：忙的时候 Go 堆的峰值少三成左右，画一帧、搜索的用时量不出差别。
+	if os.Getenv("GOGC") == "" {
+		debug.SetGCPercent(50)
+	}
 	if v := mygo.App.Version(); v != "" { // mygo build 从 mygo.json 链接进来的；go run 时没有，是 "dev"
 		version.App = v
 	}

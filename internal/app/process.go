@@ -61,6 +61,8 @@ type Process struct {
 	// 前一个窗口启动时多拿的 drawable 第一帧后约 2.2–2.5 s 才还，比这短两个窗口的启动峰值照样叠在一起：实测间隔 2 s
 	// 两个窗口峰值 322，2.5 s 259，一个窗口 ~217–246。要改先重新量（TestRestoreGapDefault 守着）。
 	RestoreGap time.Duration
+	// MemTrim 是画了一帧之后隔多久看一次有没有内存可以还给系统（memtrim.go）；0 是不看（测试）。
+	MemTrim time.Duration
 
 	// LSPSpecs 是内置的语言服务器表（测试换成 Folders 为 false 的量"每个根一个进程"）；生效的集合由 lspSpecSet 从它和设置算。
 	LSPSpecs func() []lsp.Spec
@@ -113,6 +115,7 @@ var System = Process{
 	TermHistMax:         20 << 20,
 	MaxIndexSymbols:     200_000,
 	RestoreGap:          2500 * time.Millisecond,
+	MemTrim:             MemTrimDelay,
 	CleanOrphans:        lsp.CleanOrphans,
 	OrphanLogf:          log.Printf,
 	shared:              newProcState(),
@@ -133,6 +136,7 @@ func (p Process) Offline() Process {
 	p.ReadClipboard = func() string { mu.Lock(); defer mu.Unlock(); return clip }
 	p.CopyFiles = func([]string) {}
 	p.FetchImage = func(string) ([]byte, error) { return nil, errOffline }
+	p.MemTrim = 0 // 测试里不在背后跑整堆的 GC（测试会拖慢、计时的断言会抖）
 	return p
 }
 

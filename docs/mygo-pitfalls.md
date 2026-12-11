@@ -489,8 +489,12 @@ Add new problems to the matching section. If a similar entry already exists, upd
 ## Memory and performance
 
 - The Go heap doesn't shrink right away once the app goes idle: after a burst of short-lived allocations (search reading tens of thousands of files), an idle app has no new allocations to trip the GC threshold, so the garbage waits for Go's forced GC every 2 minutes,
-  and meanwhile it all counts toward the footprint (~23 MiB extra in "all open"). Background jobs that read a lot at once and release it when done should call `debug.FreeOSMemory()` once after they have fully finished
-  (as `SearchNow` and `loadWtInfo` do). Don't call it every frame or on every keystroke.
+  and meanwhile it all counts toward the footprint (~23 MiB extra in "all open"). Don't sprinkle `debug.FreeOSMemory()` over background jobs: that was tried, and the calls got lost in later
+  changes. `app/memtrim.go` does it in one place, a few seconds after the last frame.
+- Each window drawing at the same moment costs 3 drawables plus the driver's frame memory, and only drops to 1 drawable
+  2 s after its last frame. Measured with three maximized 1920×992 windows at 2x: 87 MB of drawables per window while it
+  draws, ~110 MB of driver memory across them, so working in all three within 2 s of each other goes over 400 MB, while
+  quiet it is ~215 MB. mygo fixes the number of buffers at 3 and says why in its source; Grove can't lower it.
 - The startup peak (two hundred-plus MiB in the first few seconds) is mygo's Metal renderer drawables and has nothing to do with app data (at the peak the Go heap is the same as when idle); don't attribute it to app data when investigating.
   Broken down by category with `footprint -p PID --sample 0.1 -f bytes`: right after a maximized window opens there are 3 IOSurface drawables totaling ~87 MiB, plus ~55 of graphics unmapped, and it takes about 2.5 s after the first frame to drop back to 1 drawable.
   Every window opened adds another set of both, so windows opened closer together than ~2.5 s stack their peaks. That's why `Process.RestoreGap` defaults to 2.5 s; don't just shorten it. Before changing it, re-measure the startup peak of two windows this way

@@ -52,6 +52,7 @@ type Windows struct {
 	queue   []restoring // 还原时还没开的窗口，按 state.json 的顺序
 	waiting *App        // 还原时等它画完第一帧（Ready）再开下一个
 	due     bool        // 已经约了 Later 开下一个
+	trim    memTrimmer  // 闲下来之后还内存（memtrim.go）
 	front   string      // 还原完叫到前面的工作区（命令行给的、本来就在 windows 里）
 	failed  error       // 命令行给的工作区打不开：还原完报在前台窗口上
 }

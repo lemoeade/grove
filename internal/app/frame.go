@@ -38,6 +38,9 @@ func (a *App) shownDocs() []shownDoc {
 
 // BeginFrame 在建树之前：跑完每帧都要对一遍的同步，画的时候看到的就是这一帧的样子。
 func (a *App) BeginFrame() {
+	if w := a.W.Windows; w != nil {
+		w.trim.drawn(a.W.Proc.MemTrim)
+	}
 	a.SyncMenu()
 	a.Ed().AutoSaveTick()
 	a.Ws.Tree.beginFrame()

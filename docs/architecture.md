@@ -291,8 +291,8 @@ New code must follow these conventions:
 - All UI strings go through `i18n.T` / `Tf` / `Tn` as literals; run `TestCatalog -update` to collect them into `zh-CN.json`, then
   fill in `en.json`.
 - All repositories are visible at once: don't add a "current repository + switcher" style list.
-- Keep memory in check: compute large lists on demand and read them in the background; call `debug.FreeOSMemory()` after bulk
-  operations; shut down the render backend, termd and similar components when idle.
+- Keep memory in check: compute large lists on demand and read them in the background; freed memory goes back to the
+  system by itself once the window is quiet (`app/memtrim.go`); shut down the render backend, termd and similar components when idle.
 - When behavior changes, update the docs: features and shortcuts in the README, the unreleased section of `CHANGELOG.md`, and this
   file or the matching one under `docs/architecture/`.
 
