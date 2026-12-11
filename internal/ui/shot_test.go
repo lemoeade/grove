@@ -490,7 +490,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 	api.Git("update-ref", "refs/remotes/origin/main", "HEAD")                   // 当前面三个推送过了
 	api.Git("branch", "-q", "--set-upstream-to=origin/main")
 	api.Write("handlers/auth.go", "package handlers\n\n// Refresh trades a token for a new access token.\nfunc Refresh(token string) (string, error) {\n\treturn sign(token)\n}\n")
-	api.CommitAt("Add token refresh", ago(3))
+	api.CommitAt("加刷新令牌接口", ago(3)) // 下面搜"接口"要搜到它：还没推送的那条
 	api.Write("config.yaml", "port: 8080\ntimeout: 30s\n")
 	api.Git("stash", "push", "-q", "-m", "试一下 30 秒超时")
 	api.Write("go.mod", "module example.com/api\n\ngo 1.26\n")

@@ -20,7 +20,7 @@ import (
 
 // TestScreenshotLSP 是语言服务器那几样的截图（WORKBENCH_SHOT=目录 时才跑），用进程内的假服务器：
 //
-//	lsp-settings-{zh,en}-{light,dark}   设置的"语言服务器"页：gopls 在跑（内存是假的），TypeScript 开着但找不到命令
+//	lsp-settings-{zh,en}-{light,dark}   设置的"语言服务器"页，展开着两行：gopls 在跑（内存是假的），TypeScript 开着但找不到命令
 //	lsp-status-{zh,en}-<状态>           状态栏右半边：ready / starting / failed / missing
 func TestScreenshotLSP(t *testing.T) {
 	dir := os.Getenv("WORKBENCH_SHOT")
@@ -92,6 +92,11 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 		}
 		st.Frame()
 		mustClick(t, st, i18n.T(lspPageName))
+		for _, name := range []string{langserver.Gopls, langserver.TSServer} { // 内存、安装命令展开才有；浅色那遍展开过的还开着
+			if !settingsFormOf(a.W.Proc).lsp.open[name] {
+				mustClick(t, st, i18n.Tf("展开 %s", name))
+			}
+		}
 		wait("内存", func() bool { st.Frame(); return st.HasText("182.0 MB") })
 		name := "lsp-settings-" + lang + "-light.png"
 		if dark {
