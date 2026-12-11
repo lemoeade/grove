@@ -6,6 +6,9 @@ What changed in each version, newest first.
 
 - Pull in Rebase mode works with uncommitted changes: they are stashed first and put back afterwards (`--autostash`).
   If putting them back leaves conflicts, after a pull or any other rebase, Grove says so and where the untouched copy is.
+- The status bar shows the indentation a file really uses, and Format Document and snippets use it too. Before, they went
+  by the language's convention: a JavaScript file indented with 4 spaces said "Spaces: 2" and was formatted with 2. The
+  automatic setting is now called "Match the file".
 - Grove uses less memory. Memory freed by searches, Git refreshes and closed tabs goes back to the system within seconds
   of the window going quiet.
 - Diffs are editable: click into the right side of an unstaged, untracked or conflicted file's diff and type, as in

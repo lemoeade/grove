@@ -182,7 +182,7 @@ type Document struct {
 	Lossy, Broken bool
 	// Lang 是状态栏手动选的语言（text.Language 的 Name，PlainLang 是纯文本），"" 为按文件名认；文件标签的记进会话（Tab.Lang）
 	Lang string
-	// Indent 是状态栏手动选的这个文件的缩进（IndentAuto 按语言、"tab"、"2"、"4"、"8"），"" 为跟设置；文件标签的记进会话（Tab.Indent）
+	// Indent 是状态栏手动选的这个文件的缩进（IndentAuto 跟文件里用的、"tab"、"2"、"4"、"8"），"" 为跟设置；文件标签的记进会话（Tab.Indent）
 	Indent string
 	// 文字改没改（Modified 每帧都问）：缓冲区、内容版本、存盘次数都没变就用上次的结果。
 	// mygo 的 Buffer.Modified 在改过之后每次都把当前文本和存盘文本各拼成整串比较，大文件每帧几 MB 分配。
@@ -888,7 +888,7 @@ func (d *Doc) SetEOL(eol string) {
 	saves.Add(1) // SetLineEnding 不动内容版本，让 textModified 的缓存失效
 }
 
-// PlainLang 是 Doc.Lang 里"纯文本"的写法，IndentAuto 是 Doc.Indent 里"按语言"的（设置不是按语言时这个文件按语言）。
+// PlainLang 是 Doc.Lang 里"纯文本"的写法，IndentAuto 是 Doc.Indent 里"跟文件里用的"（设置定了几格时这个文件不跟它）。
 const (
 	PlainLang  = "plaintext"
 	IndentAuto = "auto"

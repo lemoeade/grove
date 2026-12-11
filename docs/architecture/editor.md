@@ -234,6 +234,10 @@ With a ready language server, F2 (`editor.rename`) renames the symbol under the 
 ### Other
 
 - The status bar's language, indentation, line endings and encoding are all clickable (`app/docstatus.go`); a changed language or indentation applies only to that file and is recorded in the session. The indentation width also sets how many columns a tab takes in the editor (`Style.Tab` from `MDMod.IndentOf`, the same number the status bar shows as "Tab 8").
+  Unless the file or the settings fix it, indentation is what the file uses: `text.IndentIn` looks at the first 2,001 lines
+  (tabs or spaces, and the most common step inwards, so aligned continuation lines and ` * ` in block comments don't count)
+  and falls back to the language's convention, then 4 spaces. The editor (`indentUnit`), the status bar, LSP formatting and
+  snippets all go through it, so they can't disagree; `IndentOf` remembers the answer per buffer version.
   The status bar fits its width (`statusFitFor`, from the bar's width last frame after UI zoom): the window is at least 960
   pt wide, but at 150% and up there is no room for every item, and those that don't fit used to be pushed past the right
   edge (unsaved state and zoom, the rightmost, went first). Under 760 pt (`statusCompact`) it leaves out the caret line's blame, indentation, line

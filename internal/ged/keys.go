@@ -398,8 +398,8 @@ func (d *Diff) rewriteLines(s *Style, l0, l1 int, out []string, at []int) {
 // indentOf 是一行开头的空白。
 func indentOf(t string) string { return t[:len(t)-len(strings.TrimLeft(t, " \t"))] }
 
-// indentUnit 是缩进一级打什么：Style.Indent 定了按它，没定（自动）时看这个文件里用的是 Tab 还是几个空格，
-// 都没有按语言的习惯（Go 是 Tab），再没有是 4 个空格。
+// indentUnit 是缩进一级打什么：Style.Indent 定了按它，没定（自动）时看这个文件里用的（text.IndentIn，和状态栏写的、
+// 交给格式化的是同一个）。
 func (d *diffLayer) indentUnit(s *Style) string {
 	switch s.Indent {
 	case "tab":
@@ -410,33 +410,11 @@ func (d *diffLayer) indentUnit(s *Style) string {
 			return strings.Repeat(" ", n)
 		}
 	}
-	tabs, spaces, least := 0, 0, 0
-	for i, t := range d.lines[1] {
-		if i > 2000 {
-			break
-		}
-		switch {
-		case strings.HasPrefix(t, "\t"):
-			tabs++
-		case strings.HasPrefix(t, " ") && strings.TrimSpace(t) != "":
-			n := len(t) - len(strings.TrimLeft(t, " "))
-			if n >= 2 && (least == 0 || n < least) {
-				least = n
-			}
-			spaces++
-		}
+	ls := d.lines[1]
+	if size, tabs := text.IndentIn(d.lang, len(ls), func(i int) string { return ls[i] }); !tabs {
+		return strings.Repeat(" ", size)
 	}
-	switch {
-	case tabs > spaces:
-		return "\t"
-	case spaces > 0 && least > 0:
-		return strings.Repeat(" ", min(least, 8))
-	case d.lang != nil && d.lang.HardTabs:
-		return "\t"
-	case d.lang != nil && d.lang.TabSize > 0:
-		return strings.Repeat(" ", d.lang.TabSize)
-	}
-	return "    "
+	return "\t"
 }
 
 // indentAt 是在 p 按 Tab 打进去的：用 Tab 缩进时是一个 Tab，用空格时补到下一格。u 是缓存好的一级缩进。

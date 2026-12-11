@@ -222,27 +222,43 @@ func (md MDMod) IndentLabel(d *docs.Doc) string {
 	return i18n.Tf("空格 %d", size)
 }
 
-// IndentOf 是 d 现在的缩进宽度、是不是用 Tab：这个文件在状态栏里选的，没选跟设置；设置是"按语言"时用语言的习惯，
-// 不认识的语言是空格 4（和 mygo 的一样）。
+// indentMemo 是上次自动看出来的缩进：内容、语言没变就用它（状态栏、编辑器每帧都问）。
+type indentMemo struct {
+	buf  *text.Buffer
+	ver  uint64
+	lang *text.Language
+	size int
+	tabs bool
+}
+
+func indentExtKey() docs.ExtKey[indentMemo] { return docs.ExtKey[indentMemo]{Name: "app.indent"} }
+
+// IndentOf 是 d 现在的缩进宽度、是不是用 Tab：这个文件在状态栏里选的，没选跟设置；设置是自动时看文件里用的，看不出来按语言的
+// 习惯（text.Buffer.Indent，编辑器里按 Tab 打的也是它）。用 Tab 时的宽度是语言说的，不认识的语言是 4。
 func (md MDMod) IndentOf(d *docs.Doc) (size int, tabs bool) {
-	size = 4
-	if d.Buf != nil {
-		if n, hard, ok := text.LanguageIndent(d.Buf.Language()); ok {
-			if n > 0 {
-				size = n
-			}
-			tabs = hard
-		}
-	}
 	switch s := md.repos().DocIndent(d); s {
 	case "":
+		if d.Buf == nil {
+			return 4, false
+		}
+		m := docs.Ext(d, indentExtKey())
+		if v, l := d.Buf.Version(), d.Buf.Language(); m.buf != d.Buf || m.ver != v || m.lang != l {
+			*m = indentMemo{buf: d.Buf, ver: v, lang: l}
+			m.size, m.tabs = d.Buf.Indent()
+		}
+		return m.size, m.tabs
 	case "tab":
-		tabs = true
+		size = 4
+		if d.Buf != nil {
+			if n, _, _ := text.LanguageIndent(d.Buf.Language()); n > 0 {
+				size = n
+			}
+		}
+		return size, true
 	default:
 		size, _ = strconv.Atoi(s)
-		tabs = false
+		return size, false
 	}
-	return size, tabs
 }
 
 // MDMod 是 Markdown 模块：预览选项、图片、链接、Mermaid 和公式（24 个方法，原来挂在 App 上）。零值不能用：从 App.MD() 拿。

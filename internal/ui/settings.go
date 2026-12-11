@@ -31,7 +31,7 @@ var (
 	backdropNames   = map[string]string{"": "柔和", "flat": "纯色", "vibrancy": "通透"}
 	materialNames   = map[string]string{"": "侧栏", "under-window": "窗口下", "popover": "弹出层", "menu": "菜单", "glass": "玻璃"}
 	accentNames     = withDefault(map[string]string{"system": "跟随系统", "black": "黑", "blue": "蓝", "forest": "森绿", "steel": "钢蓝", "ink": "墨蓝", "graphite": "石墨", "teal": "青绿", "indigo": "靛紫"}, workspace.DefaultAccent)
-	indentNames     = map[string]string{"": "按语言", "tab": "Tab", "2": "2 个空格", "4": "4 个空格", "8": "8 个空格"}
+	indentNames     = map[string]string{"": "跟文件里用的", "tab": "Tab", "2": "2 个空格", "4": "4 个空格", "8": "8 个空格"}
 	wrapNames       = map[string]string{"": "Markdown 和纯文本", "all": "所有文件", "off": "关"}
 	whitespaceNames = map[string]string{"": "只在选中的文字里", "all": "全部", "trailing": "只在行尾", "none": "不显示"}
 	autoSaveNames   = map[string]string{"": "关", "blur": "窗口切走时", "delay": "停手 1 秒后"}
@@ -188,7 +188,7 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			toggleRow(0, "编辑器跟着并排预览滚", "在并排的 Markdown 预览上滚时源文件跟过去（VS Code 的 scrollEditorWithPreview）", "noEditorScrollSync"),
 			{1, "字体", "", func(c *wui.Context, l, d string) { sf.choice(c, l, d, s, "editorFont", mono(), nil, done, fontName) }},
 			numberRow(1, "字号", "", "editorSize"),
-			choiceRow(1, "缩进", "", "indent", indentNames),
+			choiceRow(1, "缩进", "文件里还看不出来时按语言的习惯", "indent", indentNames),
 			{1, "软换行", "长行折到窗口宽度；快捷键只切换当前文件", func(c *wui.Context, l, d string) {
 				sf.choice(c, l, app.Tip(d, "view.softWrap"), s, "wrap", nil, wrapNames, done)
 			}},

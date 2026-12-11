@@ -110,12 +110,12 @@ func TestSettingsWindow(t *testing.T) {
 		t.Fatalf("换回默认应存成空：%q %v", uitest.Settings(a).Accent, uitest.Settings(a).SolidSelection)
 	}
 
-	// 编辑器：缩进按语言（Go 用 Tab）→ 2 个空格；软换行默认只给文字文件，换成所有文件后 Go 也换行
+	// 编辑器：缩进跟文件里用的（main.go 用 Tab）→ 2 个空格；软换行默认只给文字文件，换成所有文件后 Go 也换行
 	if !tt.HasText("Tab 4") {
-		t.Fatalf("Go 文件按语言应是 Tab 4：%q", tt.Texts())
+		t.Fatalf("main.go 用 Tab 缩进，应是 Tab 4：%q", tt.Texts())
 	}
 	mustClick(t, st, "编辑器")
-	pick("按语言", "2 个空格")
+	pick("跟文件里用的", "2 个空格")
 	if d.SoftWrap() {
 		t.Fatal("Go 文件默认不该软换行")
 	}

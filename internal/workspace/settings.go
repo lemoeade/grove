@@ -33,7 +33,7 @@ type Settings struct {
 	// 编辑器
 	EditorFont   string  `json:"editorFont,omitempty"`   // "" 为内置的等宽字体
 	EditorSize   float32 `json:"editorSize,omitempty"`   // 0 为 12.5
-	Indent       string  `json:"indent,omitempty"`       // "" 按语言、"tab"、"2"、"4"、"8"（空格）
+	Indent       string  `json:"indent,omitempty"`       // "" 跟文件里用的、"tab"、"2"、"4"、"8"（空格）
 	Wrap         string  `json:"wrap,omitempty"`         // 软换行："" 只给 Markdown 和纯文本（docs.IsProse）、"all" 所有文件、"off" 都不；⌥Z 只换当前标签（Doc.Wrap）
 	Whitespace   string  `json:"whitespace,omitempty"`   // 显示空白字符："" 只在选中的文字里、"all"、"trailing"、"none"
 	AutoSave     string  `json:"autoSave,omitempty"`     // "" 不自动保存、"blur"（窗口切走时）、"delay"（停手 1 秒后）

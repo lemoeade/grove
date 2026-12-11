@@ -204,11 +204,7 @@ func eolMenu(setDocEOL func(d *docs.Doc, eol string), m menu, d *docs.Doc) {
 func indentMenu(convertIndent func(d *docs.Doc, toTabs bool), docIndent func(d *docs.Doc) string, setDocIndent func(d *docs.Doc, indent string), m menu, d *docs.Doc) {
 	cur := docIndent(d)
 	for _, v := range workspace.Indents {
-		label := i18n.T(indentNames[v])
-		if v == "" {
-			label = i18n.T("按语言默认")
-		}
-		if m.Item(label).Checked(v == cur).Chosen() && v != cur {
+		if m.Item(i18n.T(indentNames[v])).Checked(v == cur).Chosen() && v != cur {
 			setDocIndent(d, v)
 		}
 	}

@@ -25,7 +25,7 @@ func restoreLook(d *docs.Doc, lang, indent string) {
 	}
 }
 
-// DocIndent 是 d 现在用的缩进，写法同设置里的（"" 按语言、"tab"、"2"、"4"、"8"）：这个文件选过的，没选跟设置。
+// DocIndent 是 d 现在用的缩进，写法同设置里的（"" 跟文件里用的、"tab"、"2"、"4"、"8"）：这个文件选过的，没选跟设置。
 func (rm ReposMod) DocIndent(d *docs.Doc) string {
 	switch d.Indent {
 	case "":
@@ -44,7 +44,7 @@ func (rm ReposMod) SetDocLang(d *docs.Doc, name string) {
 	}
 }
 
-// SetDocIndent 是状态栏缩进菜单里选的这个文件的缩进（写法同设置里的，"" 为按语言）：和设置一样的不另记。
+// SetDocIndent 是状态栏缩进菜单里选的这个文件的缩进（写法同设置里的，"" 为跟文件里用的）：和设置一样的不另记。
 func (rm ReposMod) SetDocIndent(d *docs.Doc, indent string) {
 	switch {
 	case indent == rm.a.W.Shared.Settings.Indent:
