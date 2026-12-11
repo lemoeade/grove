@@ -421,6 +421,7 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 		if buf0 != nil {
 			ver0 = buf0.Version()
 		}
+		mtime, size := d.Mtime, d.Size
 		core.Spawn(func() {
 			var l docs.Loaded
 			if hex { // 十六进制视图：只读前 HexMax 字节
@@ -431,7 +432,9 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 			hand(func() {
 				if buf0 != nil && d.Buf == buf0 && buf0.Version() != ver0 && d.Gen.Is(gen) {
 					d.Loading, d.SlowLoad = false, false
-					if l.Info != nil && d.ChangedOnDisk(l.Info.ModTime(), l.Info.Size()) {
+					// 读的时候还存过盘：读到的是那之前的，不能和现在的比（同 syncFile）
+					saved := d.ChangedOnDisk(mtime, size)
+					if !saved && l.Info != nil && d.ChangedOnDisk(l.Info.ModTime(), l.Info.Size()) {
 						d.Conflict = true
 					}
 					return
@@ -966,6 +969,10 @@ func (em EdMod) diffGone(d *docs.Doc, dc git.DiffContent, err error) bool {
 
 // syncFile 在后台看文件在磁盘上变没变、必要时看 HEAD 里的版本变没变（和标签记的摘要比），都没变就不回主线程；
 // HEAD 版本变了的在后台建好新的基准再换上。大文件不读 HEAD 版本，重读最多每 bigReloadGap 一次。
+//
+// 后台看磁盘的时候这里又存了盘（连着丢弃两块、刚提交完就 ⌘S），看到的就是那之前的：和标签现在记的时间当然不一样，
+// 但不是别处改的。当成别处改了去重读会清掉撤销记录，正打着字还会亮冲突条。所以标签记的时间和开始看时不一样了就不算；
+// 每次存完都会重读仓库状态（refreshSaved），那时再看一次，别处真改了的漏不掉。
 func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
 	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
@@ -996,7 +1003,7 @@ func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 			if !d.Gen.Is(gen) || d.Rel != rel {
 				return
 			}
-			changed := d.ChangedOnDisk(mt, size)
+			changed := changed && !d.ChangedOnDisk(mtime, size0)
 			switch {
 			case changed && d.Modified():
 				d.Conflict = true

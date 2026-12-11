@@ -54,6 +54,12 @@ so fix it instead of retrying. The causes found so far:
   but the shell hands the terminal to the child before the child has become `sleep`; until then the child still
   ignores SIGINT like the interactive shell, so the ⌃C was lost and the wait ran out (seen on the macOS runner). Press
   it again until the command stops.
+- **A background result compared with newer state.** `TestDiffEditStageDiscard` sometimes found nothing to undo. This one
+  was a bug in the app: the check for outside changes read the file's mtime after the first discard was saved, but got
+  back to the main thread after the second, took the difference for another program's change and reloaded the file,
+  which drops the undo history. When a result comes back, compare it with the state it started from, not only with the
+  current one. To test such an order without relying on load, hold the result back by swapping `a.W.Update` while the
+  work starts (`TestSyncAfterSave`).
 - **Fixed time budgets.** Write timing assertions as `testutil.Budget(…)` (relaxed under `-race`), and make waits
   generous: a wait only costs time when it fails.
 - **A time budget hiding wasted work.** `TestSelectorNesting` takes 50 ms here under `-race` but went over its 300 ms

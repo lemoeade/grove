@@ -33,6 +33,9 @@ What changed in each version, newest first.
   no longer split the highlight.
 - Staged and committed diffs stay read-only, and typing in one now says so.
 - Fixed keys being ignored in a diff or editor while the pointer rested on the hunk buttons or the find bar.
+- Fixed ⌘Z sometimes doing nothing after discarding two hunks in quick succession, or saving twice in a row: Grove could
+  mistake its own save for another program's, reload the file and drop the undo history. While you were typing, the same
+  mistake could show the conflict bar.
 - The status bar shows who last changed the line with the caret and how long ago, as in VS Code. Hover for the commit,
   click to find it in the history. Turn it off with Settings → Git → Status bar blame.
 - Inline blame is on by default: the end of the line with the caret shows its author, time and commit message. Turn it
