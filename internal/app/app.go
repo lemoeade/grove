@@ -101,6 +101,7 @@ type Host struct {
 	SaveDialog func(mygo.SaveDialogOptions) (string, error)   // 系统的存储面板（导出设置）；默认 mygo.Dialog.Save，测试里换掉
 	ShowPath   func(path string) error                        // 用访达 / 默认程序打开目录或文件（关于窗口的日志目录、许可）；默认 mygo.Shell.OpenPath，测试里换掉
 	clock      func() time.Time                               // 测试换的钟；nil 为 time.Now
+	front      func() bool                                    // 测试换的"窗口在最前面"；nil 为问 mygo 窗口
 	fgJobs     func([]int) map[int]string                     // 测试换的前台命令；nil 为 ps
 	cwds       func([]int) map[int]string                     // 测试换的 shell 目录；nil 为 lsof（procCwds）
 }

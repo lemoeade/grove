@@ -2,6 +2,7 @@ package termd
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -47,6 +48,7 @@ type session struct {
 	dir        string      // OSC 7 最近报的
 	rang       bool        // 这一笔输出里响了铃 / 要了通知（Feed 里的回调写，output 读完清；都在 s.mu 下）
 	bell       bool        // 响过铃但当时没有窗口接着：接上时补一帧
+	said       string      // 最近要的通知的文字，随下一个 frameBell 发；光响铃为空
 	exited     bool
 	killed     bool
 	linger     int // 每排一次拿掉（lingerLocked）、每接上一次加一：到点时对不上就是作废了
@@ -104,9 +106,12 @@ func newSession(srv *Server, sid string, req NewReq) (*session, error) {
 	var s *session
 	// 响铃、通知的回调在 Feed 里同步调（output 拿着 s.mu），这里只记一笔，output 喂完再告诉窗口。
 	// 终端自己分得清 OSC 里当结束符的 BEL 和真的响铃，不用自己扫输出。
-	rang := func() {
+	rang := func(said string) {
 		if s != nil {
 			s.rang = true
+			if said != "" { // 同一笔里又响铃又要通知的，留着文字
+				s.said = said[:min(len(said), maxSaid)]
+			}
 		}
 	}
 	term, err := terminal.New(terminal.Options{
@@ -114,8 +119,8 @@ func newSession(srv *Server, sid string, req NewReq) (*session, error) {
 		Scrollback: req.Scrollback,
 		// 程序读剪贴板（OSC 52）交给接着的窗口去答，它照常问用户
 		ClipboardRead: terminal.ClipboardForward,
-		OnBell:        rang,
-		OnNotify:      func(string, string) { rang() },
+		OnBell:        func() { rang("") },
+		OnNotify:      func(title, body string) { rang(cmp.Or(body, title)) },
 	})
 	if err != nil {
 		return nil, err
@@ -313,7 +318,8 @@ func (s *session) output(p []byte) {
 	if s.rang {
 		s.rang = false
 		if s.cl != nil {
-			s.cl.send(frameBell, nil)
+			s.cl.send(frameBell, []byte(s.said))
+			s.said = ""
 		} else {
 			s.bell = true
 		}
@@ -443,7 +449,8 @@ func (s *session) attach(c *client, cols, rows, cellW, cellH int) bool {
 	}
 	if s.bell {
 		s.bell = false
-		c.send(frameBell, nil)
+		c.send(frameBell, []byte(s.said))
+		s.said = ""
 	}
 	return true
 }

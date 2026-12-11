@@ -254,7 +254,8 @@ func SettingsView(a *app.App) func(c *wui.Context) {
 			{4, "后台", "终端后台进程在不在跑、几个会话；停止…", func(c *wui.Context, l, d string) {
 				sf.termdField(a.W.Update, a.W.Win, a.Term().StopTermDaemon, a.Term().TermdStatus, c, l)
 			}},
-			textRow(4, "agent 命令", "终端前台是这些命令时，标签上标出 agent 在等你（响铃、通知）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", "agentNames", "goose, amp"),
+			textRow(4, "agent 命令", "终端前台是这些命令时，标签上标出 agent 在等你（停下来了、响铃）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", "agentNames", "goose, amp"),
+			toggleRow(4, "agent 等你时发系统通知", "Grove 的窗口不在最前面时弹一条，点了回到那个终端；第一次 macOS 会问让不让发。声音和样式在系统设置 → 通知里调", "noAgentNotify"),
 			choiceRow(5, "拉取方式", "", "pullMode", pullModeNames),
 			toggleRow(5, "提交后推送", "提交成功后马上推送当前分支（默认关）", "autoPush"),
 			toggleRow(5, "在 Git 栏显示工作树", "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）", "showWorktrees"),

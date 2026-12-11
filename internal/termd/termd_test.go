@@ -593,19 +593,23 @@ func TestBell(t *testing.T) {
 		t.Fatal(err)
 	}
 	var bells atomic.Int32
-	c.OnBell = func() { bells.Add(1) }
+	var said atomic.Value
+	c.OnBell = func(s string) { bells.Add(1); said.Store(s) }
 	v := show(t, c)
 	cases := []struct {
 		seq  string
 		want int32
+		said string
 	}{
-		{`\033]0;标题\007`, 0},
-		{`\033]2;title\007`, 0},
-		{`\033]7;file://localhost/tmp\007`, 0},
-		{`\033]52;p;aGk=\007`, 0}, // primary：终端不写剪贴板（测试不碰开发机的剪贴板）
-		{`\007`, 1},
-		{`\033]9;agent 等你\007`, 1},
-		{`\033]777;notify;Claude;等你\007`, 1},
+		{`\033]0;标题\007`, 0, ""},
+		{`\033]2;title\007`, 0, ""},
+		{`\033]7;file://localhost/tmp\007`, 0, ""},
+		{`\033]52;p;aGk=\007`, 0, ""}, // primary：终端不写剪贴板（测试不碰开发机的剪贴板）
+		{`\007`, 1, ""},
+		{`\033]9;agent 等你\007`, 1, "agent 等你"},
+		{`\033]777;notify;Claude;等你\007`, 1, "等你"},
+		{`\033]777;notify;Claude;\007`, 1, "Claude"},
+		{`\007`, 1, ""}, // 上一条的文字不留给它
 	}
 	for i, tc := range cases {
 		before := bells.Load()
@@ -613,6 +617,9 @@ func TestBell(t *testing.T) {
 		v.waitText(t, fmt.Sprintf("mark-%d", i+1000))
 		if got := bells.Load() - before; got != tc.want {
 			t.Errorf("%s：响了 %d 次，要 %d 次", tc.seq, got, tc.want)
+		}
+		if got, _ := said.Load().(string); tc.want > 0 && got != tc.said {
+			t.Errorf("%s：说的是 %q，要 %q", tc.seq, got, tc.said)
 		}
 	}
 }

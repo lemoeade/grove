@@ -75,7 +75,7 @@ func TestWtAgent(t *testing.T) {
 		t.Fatalf("OSC 7 的结束符当成了响铃：%+v", s)
 	}
 	for _, seq := range []string{"\a", "\x1b]9;等你\x07", "\x1b]777;notify;Claude;等你\x07"} {
-		p1.bellAt = time.Time{}
+		p1.waitAt = time.Time{}
 		feed(p1, seq)
 		s := a.Term().WtAgent(r, b)
 		if s.State != AgentWaiting || s.Pane != p1 || s.Tab != tab1 || s.Repo != r || !s.WaitSince.Equal(clock) {

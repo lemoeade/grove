@@ -522,6 +522,13 @@ func (sp SpaceMod) flushPeers() {
 	}
 }
 
+// raise 把这个窗口叫到前面（没有注册表时不做）。
+func (sp SpaceMod) raise() {
+	if w := sp.a.W.Windows; w != nil {
+		w.Show(sp.a)
+	}
+}
+
 // peers 是所有开着的窗口（没有注册表时只有自己）。
 func (sp SpaceMod) peers() []*App {
 	if sp.a.W.Windows == nil {

@@ -297,9 +297,13 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Exited sessions in termd are managed from both ends: on the termd side, a session whose shell exited and that no window is attached to is removed after `Server.Linger` (reattaching cancels that; the `session.linger` generation won't match);
   on the window side, closing the window or switching workspaces `Kill`s exited panes directly (panes taken over by another window, `lost`, are only disconnected), and `sessionTerms` records only sessions that haven't exited.
   When changing one side, check the other: rely only on termd and the next window may first connect to a session about to be removed; rely only on the window and sessions left behind by a crashed window are never cleaned up.
+- Don't rely on the bell alone to learn that an agent is waiting: Claude Code (2.1.322) picks its notification channel by `TERM_PROGRAM` and prints nothing in a terminal it doesn't know, Grove included. `AgentWaiting` therefore also counts an agent that worked and then went quiet.
 
 ## Windows, tabs and lifecycle
 
+- The focus inside a window stays where it is when another app comes to the front, and the window keeps drawing frames. "The user is looking at this" needs `Window.IsFocused()` as well (`TermMod.inFront`).
+- `Notification.Show` blocks until the system has the notification, and the first one waits for the user to answer macOS's permission prompt: call it only in the background. It may return nil although the user just chose not to allow
+  notifications (macOS 27.2 accepts the request and shows nothing), so `ErrNotificationsDenied` is a hint, not a reliable check. Permission belongs to the bundle id: a test instance started with `WORKBENCH_STATE` asks, and gets the answer, for the Grove you use every day.
 - `mygo.Dialog.Open` blocks; run it in a goroutine and send the result back to the main thread via `update`. Each call can pick either files or folders, not both, which is why "Open Folder…" and "Open Workspace File…" are two items.
 - `Ask` can show only one confirmation at a time: when several things need confirming at once, combine them into one question (several repositories not in the list, in `OpenArgs`); don't call `Ask` back to back, or the later one replaces the earlier one.
 - Document fields a background goroutine needs (`Abs`, `Rel`, `Root`, `Change`…) are copied to local variables before `go func`: a rename (`Doc.Moved`) changes them on the main thread,

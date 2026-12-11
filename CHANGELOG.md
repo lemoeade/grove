@@ -4,6 +4,12 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Grove sends a macOS notification when an agent is waiting for you and its window isn't in front: which agent, which
+  repository or worktree, and what it was doing. Click it to go to that terminal. It goes away once you've looked.
+  "Notify when an agent is waiting for you" in Settings → Terminal turns it off.
+- A terminal tab also shows an agent as waiting for you when it worked for a while and then stopped, not only when it rang
+  the bell. Claude Code doesn't ring it in Grove by default, so the dot never appeared. Switching to another app with the
+  keyboard in the terminal no longer hides it either.
 - Reviewing a worktree includes changes the agent hasn't committed. The expanded worktree and Review list uncommitted
   files along with the branch's commits (a dot marks them), and their diffs show the file
   as it is on disk. The list and the open diff follow along while the agent keeps editing.

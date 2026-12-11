@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"github.com/lemoeade/grove/internal/repo"
 	"log"
@@ -128,10 +129,13 @@ type TermPane struct {
 	feed  []byte      // 启动时读回来的上次的回滚（带分隔行），startLocal 建好终端马上喂给它
 
 	// agent 的状态（agents.go）
-	bellAt time.Time    // 响铃 / 要通知的时候（用户没在看这一格）；零为没在等你，切进这一格时清
-	outNs  atomic.Int64 // 最近有输出的时候（UnixNano）：termd 的格读连接的 goroutine 上记，本地的看屏幕变没变
-	runAt  time.Time    // 前台的 agent 这一段从什么时候起有输出；不在运行为零
-	job    string       // 后台轮询最近读到的前台命令
+	waitAt   time.Time    // 从什么时候起在等你：响铃 / 要通知、agent 停下来（用户没在看这一格）；零为没在等，切进这一格时清
+	waitStop bool         // waitAt 是 agent 停下来算的，不是响铃
+	lookAt   time.Time    // 用户最近看着这一格的时候；零为没看过
+	notice   string       // 发出去的系统通知的 ID（agentnotify.go）；没有为空
+	outNs    atomic.Int64 // 最近有输出的时候（UnixNano）：termd 的格读连接的 goroutine 上记，本地的看屏幕变没变
+	runAt    time.Time    // 前台的 agent 这一段从什么时候起有输出；不在运行为零
+	job      string       // 后台轮询最近读到的前台命令
 }
 
 // shellDir 是 shell 报告的目录（OSC 7），没报告为空。
@@ -406,7 +410,7 @@ func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	gen := p.gen.Next()
 	p.Term, p.Err, p.Title, p.Exited, p.ExitCode, p.pid, p.Find = nil, nil, "", false, 0, 0, TermFind{}
 	p.lost, p.rdir, p.ready = "", "", nil
-	p.bellAt, p.runAt, p.job = time.Time{}, time.Time{}, ""
+	p.waitAt, p.lookAt, p.runAt, p.job = time.Time{}, time.Time{}, time.Time{}, ""
 	p.outNs.Store(0)
 	// 上次的回滚：本地的喂给新终端，termd 开的新会话随请求交过去（接回原来的会话用不着，attachPane 丢掉）。
 	// 文件读了就删：上次没起来（还留着 p.feed）的不拿空的盖掉
@@ -471,13 +475,14 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 			up(func() {
 				if p.gen.Is(gen) {
 					p.Exited, p.ExitCode = true, code
+					p.unnotify(tm.a.W.Proc)
 					tm.syncAgents()
 				}
 			})
 		},
 		// 响铃（BEL，OSC 里当结束符的不算）和通知（OSC 9 / 777）：用户没在看这一格就是 agent 在等你
-		OnBell:   func() { up(func() { tm.paneBell(p, gen) }) },
-		OnNotify: func(string, string) { up(func() { tm.paneBell(p, gen) }) },
+		OnBell:   func() { up(func() { tm.paneBell(p, gen, "") }) },
+		OnNotify: func(title, body string) { up(func() { tm.paneBell(p, gen, cmp.Or(body, title)) }) },
 		// 窗口没登记的键（⌘D 分屏、⇧⌘[ ⇧⌘] 切标签）先到这里；编辑器自己要 ⌘D，所以不放到窗口上
 		OnKey: func(mods ui.Modifiers, key ui.Key) bool { return tm.termKey(r, p, mods, key) },
 	}
@@ -521,7 +526,9 @@ func (tm TermMod) termZoomKeyFor(mods ui.Modifiers, key ui.Key) func() {
 func (tm TermMod) FocusPane(r *Repo, p *TermPane) {
 	tm.a.Ws.Term.focused = true
 	tm.focusPane(r, p)
-	p.seen()
+	if tm.inFront() { // 窗口在后面时照样一帧帧画（agent 在输出），那不算看着
+		tm.seen(p)
+	}
 }
 
 func (tm TermMod) focusPane(r *Repo, p *TermPane) {
@@ -777,6 +784,7 @@ func closePane(proc *Process, p *TermPane, kill bool) {
 // shell 已经退出了的会话也关掉（留着没用，会话里也不记它）；被别的窗口接走的（lost）只断开。
 func closeTerm(proc *Process, p *TermPane, kill bool) {
 	kill = kill || p.Exited && p.lost == ""
+	p.unnotify(proc)
 	if d := p.dial; d != nil {
 		d.drop = dropDetach
 		if kill {
@@ -1379,6 +1387,7 @@ func (tm TermMod) prefs() termPrefsDeps { return tm.a.Prefs() }
 // termSpaceDeps 是终端模块用的工作区模块方法。
 type termSpaceDeps interface {
 	flushPeers()
+	raise()
 	sessionKey() string
 }
 

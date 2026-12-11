@@ -112,14 +112,23 @@ APIs.
 
 #### Three states
 
-- Waiting for you (`AgentWaiting`): the terminal rang the bell (BEL) or requested a notification (OSC 9 / OSC 777) while the
-  keyboard wasn't in that pane (`paneLooked`).
-  - Recorded in `TermPane.bellAt`, and cleared when the user switches into that pane (`FocusPane`, `GoToPane`). A pane whose shell
-    has exited never counts as waiting (nobody is left to answer the bell).
+- Waiting for you (`AgentWaiting`): while you weren't looking at the pane, the terminal rang the bell (BEL) or requested a
+  notification (OSC 9 / OSC 777), or an agent worked for a while and then stopped. Looking at it (`paneLooked`) means the
+  window is in front (`inFront`) and the keyboard is in that pane; the focus inside a window stays put when you switch to
+  another app, so the focus alone isn't enough.
+  - The bell alone isn't enough either: Claude Code's `preferredNotifChannel` defaults to `auto`, which only notifies in
+    terminals it knows by `TERM_PROGRAM` (iTerm2, kitty, Ghostty, and Terminal.app with its bell off). In Grove it stays silent.
+  - "Worked for a while" is at least 3 seconds of output (`agentWorked`) since you last looked (`lookAt`) or since it last
+    started waiting; then 10 seconds without output (`agentQuiet`). A TUI drawing its first screen, or redrawing when it loses
+    focus, takes a moment and doesn't count, and neither does the echo of what you typed before leaving.
+  - Recorded in `TermPane.waitAt` (`TermMod.wait`), and cleared when the user switches into that pane (`FocusPane`, `GoToPane`).
+    An agent that stopped and then went back to work by itself counts as running again. A pane whose shell has exited never
+    counts as waiting (nobody is left to answer).
   - Sequences are recognized via the mygo terminal's `OnBell` / `OnNotify` (a BEL used as the terminator in OSC 0/2/7/52 doesn't
     count).
   - termd sessions hook these two callbacks on the headless terminal and send `frameBell` to the window (recorded when no window is
-    attached, with one frame sent on attach); on the window side it's `Conn.OnBell`.
+    attached, with one frame sent on attach); on the window side it's `Conn.OnBell`. The frame carries the notification's text,
+    at most 4 KB. It is empty for a plain bell and from a termd started by an older Grove.
 - Running / idle (`AgentRunning` / `AgentIdle`): the foreground command is on the agent list (`DefaultAgents`: claude, codex,
   gemini, aider, opencode, plus the "Agent commands" setting `AgentNames`); output within the last 10 seconds (`agentQuiet`) counts
   as running, otherwise idle.
@@ -144,6 +153,22 @@ APIs.
   waiting and which terminal it is.
 - `GoToPane` switches to that pane (for the bottom panel: open the bottom panel, switch repository and tab; for the editor area:
   switch to that tab).
+
+#### System notification
+
+`app/agentnotify.go`. When a pane starts waiting and its window isn't in front, `TermMod.notify` sends one notification; the
+setting `noAgentNotify` turns it off.
+
+- Title: the agent's command ("claude is waiting for you"; "A terminal is waiting for you" if the foreground command isn't an
+  agent). Subtitle: the repository, plus the folder of the linked worktree. Body: the text the program sent with OSC 9 / 777,
+  else the terminal's title without its leading status symbol (Claude Code puts the task there), else the tab's name.
+- One per wait: the ID is per pane, so the next one replaces it, and it is only sent again after the agent worked and stopped
+  again. Switching into the pane, closing it or its shell exiting withdraws it (`unnotify`).
+- A click (`openWaiting`) raises the window and goes through `GoToPane`.
+- Sending goes through `Process.Notify` in the background, because the first one blocks until the user answers macOS's
+  permission prompt. If the system reports that notifications aren't allowed, the status bar says once where to allow them
+  (right after the user declines, macOS may not report it). Tests replace `Notify` / `Unnotify`; `Process.Offline` makes them do
+  nothing.
 
 #### UI
 

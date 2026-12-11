@@ -32,6 +32,7 @@ type procState struct {
 	}
 
 	launchLogged bool // 已经给第一个窗口打过启动用时（ready.go）
+	noticeDenied bool // 已经说过系统没让发通知（agentnotify.go；只在主线程上用）
 
 	lspMem struct {
 		sync.Mutex

@@ -93,6 +93,7 @@ func fullPopulatedState() State {
 					{Name: "sh", Shell: "/bin/sh"},
 				},
 				AgentNames:    "claude,codex",
+				NoAgentNotify: true,
 				PullMode:      "rebase",
 				AutoPush:      true,
 				ShowWorktrees: true,

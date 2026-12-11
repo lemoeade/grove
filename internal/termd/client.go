@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -110,8 +111,8 @@ type Conn struct {
 	OnGone func(kicked bool)
 	// OnNoClear 是全屏程序里没清屏。
 	OnNoClear func()
-	// OnBell 是程序响了铃（BEL）或要了通知（OSC 9、OSC 777）；没接着时响的，接上时补一次。
-	OnBell func()
+	// OnBell 是程序响了铃（BEL）或要了通知（OSC 9、OSC 777，said 是它的文字，光响铃为空）；没接着时响的，接上时补一次。
+	OnBell func(said string)
 	// OnOutput 是来了一帧屏幕（有输出）：在读的 goroutine 上调，要快。
 	OnOutput func()
 
@@ -307,7 +308,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 			}
 		case frameBell:
 			if c.OnBell != nil {
-				c.OnBell()
+				c.OnBell(strings.ToValidUTF8(string(payload), ""))
 			}
 		case frameNoClear:
 			if c.OnNoClear != nil {

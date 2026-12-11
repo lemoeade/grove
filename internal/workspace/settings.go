@@ -73,6 +73,8 @@ type Settings struct {
 	TermCopyOnSelect bool          `json:"termCopyOnSelect,omitempty"` // 终端里选中即复制到剪贴板（开着的终端马上生效）
 	TermProfiles     []TermProfile `json:"termProfiles,omitempty"`     // "其他配置"表：底栏「+」右键、"用配置新建终端…"里挑（上面的 Shell 是默认）
 	AgentNames       string        `json:"agentNames,omitempty"`       // 另外认作 agent 的前台命令，逗号分开（默认的 claude、codex… 不用写）
+	// 默认开，存反面
+	NoAgentNotify bool `json:"noAgentNotify,omitempty"` // agent 等你而窗口不在最前面时不发系统通知（默认发，app/agentnotify.go）
 
 	// Git
 	PullMode string `json:"pullMode,omitempty"` // 拉取方式："" 只快进（--ff-only）、"rebase"、"merge"

@@ -15,8 +15,9 @@ import (
 )
 
 // 终端里的 agent（claude、codex……）的状态，按工作树汇总：工作树就是 agent 的工位。
-// 全在本机算，只看 Grove 自己的终端：前台进程名在 agent 名单里算有 agent；程序响铃（BEL）或要通知（OSC 9 / 777）、
-// 而用户没在看这一格算"等你"，一直到用户切进这一格；最近 10 秒有输出算"运行中"，否则"空闲"。
+// 全在本机算，只看 Grove 自己的终端：前台进程名在 agent 名单里算有 agent；最近 10 秒有输出算"运行中"，否则"空闲"。
+// 用户没在看这一格时，程序响铃（BEL）或要通知（OSC 9 / 777）、agent 干了一阵活停下来，都算"等你"，一直到用户切进这一格。
+// 光靠响铃不够：claude 默认只在它认识的几个终端里提醒，在 Grove 里一声不响。等你时的系统通知在 agentnotify.go。
 // 不读 agent 的日志，不接它的接口，换一个 agent 也一样。
 
 // AgentKind 是一格终端（或一个工作树）上 agent 的状态，越往后越需要你。
@@ -26,7 +27,7 @@ const (
 	AgentNone    AgentKind = iota // 没有 agent
 	AgentIdle                     // 前台是 agent，超过 10 秒没输出
 	AgentRunning                  // 前台是 agent，最近 10 秒有输出
-	AgentWaiting                  // 响了铃 / 要了通知，用户还没切进这一格
+	AgentWaiting                  // 响了铃 / 要了通知，或者干完一阵活停下了，用户还没切进这一格
 )
 
 // AgentState 是 agent 的状态和它在哪个终端。
@@ -111,23 +112,21 @@ func (tm TermMod) isAgent(job string) bool {
 	return false
 }
 
-// paneLooked 是用户正看着这一格：键盘在它上面。
+// paneLooked 是用户正看着这一格：窗口在最前面，键盘在它上面（切到别的应用时窗口里的焦点不动，光看它不够）。
 func (tm TermMod) paneLooked(p *TermPane) bool {
-	if !tm.a.Ws.Term.focused {
+	if !tm.a.Ws.Term.focused || !tm.inFront() {
 		return false
 	}
 	_, _, cur := tm.ActivePane()
 	return cur == p
 }
 
-// paneBell 是这一格响了铃 / 要了通知（主线程）：用户没在看它就记成等你。
-func (tm TermMod) paneBell(p *TermPane, gen int) {
+// paneBell 是这一格响了铃 / 要了通知（主线程；said 是通知的文字，光响铃为空）：用户没在看它就记成等你。
+func (tm TermMod) paneBell(p *TermPane, gen int, said string) {
 	if !p.gen.Is(gen) || tm.paneLooked(p) {
 		return
 	}
-	if p.bellAt.IsZero() {
-		p.bellAt = tm.now()
-	}
+	tm.wait(p, tm.now(), false, said)
 }
 
 // paneOutput 记下这一格刚有输出（任意 goroutine：termd 的帧是在读连接的 goroutine 上到的）。
@@ -141,24 +140,30 @@ func (p *TermPane) lastOutput() time.Time {
 	return time.Time{}
 }
 
-// seen 是用户切进了这一格（键盘到了它上面）：等你的记号去掉。
-func (p *TermPane) seen() { p.bellAt = time.Time{} }
+// seen 是用户切进了这一格（键盘到了它上面）：等你的记号去掉，系统通知收回。
+func (tm TermMod) seen(p *TermPane) {
+	p.waitAt, p.lookAt = time.Time{}, tm.now()
+	p.unnotify(tm.a.W.Proc)
+}
 
 // PaneAgent 是一格终端上 agent 的状态（只看记下的，不跑命令）。
 func (tm TermMod) PaneAgent(p *TermPane) AgentKind {
 	if p == nil || p.Term == nil || p.Exited { // shell 退了的格谁也不等：响过的铃没人能应（留着就一直是"等你"）
 		return AgentNone
 	}
-	if !p.bellAt.IsZero() {
+	agent := tm.isAgent(p.job)
+	out := p.lastOutput()
+	running := agent && !out.IsZero() && tm.now().Sub(out) < agentQuiet
+	if !p.waitAt.IsZero() && !(running && p.waitStop && p.workedSince(p.waitAt)) { // 停下来之后自己又干起活来的不算在等
 		return AgentWaiting
 	}
-	if !tm.isAgent(p.job) {
-		return AgentNone
-	}
-	if out := p.lastOutput(); !out.IsZero() && tm.now().Sub(out) < agentQuiet {
+	switch {
+	case running:
 		return AgentRunning
+	case agent:
+		return AgentIdle
 	}
-	return AgentIdle
+	return AgentNone
 }
 
 // TabAgent 是终端标签里最需要你的那一格的状态。
@@ -173,7 +178,7 @@ func (tm TermMod) TabAgent(tab *TermTab) AgentKind {
 // AgentJob 是这一格前台的命令名（后台轮询记下的，不跑命令）；没认出来为 ""。
 func (p *TermPane) AgentJob() string { return p.job }
 
-// Since 是工作树上的 agent 这一状态从什么时候起（等你的从响铃起、运行中的从这一段有输出起），别的为零。
+// Since 是工作树上的 agent 这一状态从什么时候起（等你的从响铃或停下来起、运行中的从这一段有输出起），别的为零。
 func (s AgentState) Since() time.Time {
 	switch s.State {
 	case AgentWaiting:
@@ -217,7 +222,7 @@ func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 		best = AgentState{State: k, Repo: pr, Tab: tm.tabOfPane(p), Pane: p}
 		switch k {
 		case AgentWaiting:
-			best.WaitSince = p.bellAt
+			best.WaitSince = p.waitAt
 		case AgentRunning:
 			best.RunSince = p.runAt
 		}
@@ -321,7 +326,7 @@ func (tm TermMod) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 		return
 	}
 	tab.Active = p
-	p.seen()
+	tm.seen(p)
 	if tab.InEditor {
 		if d := tm.termDocOf(r, tab); d != nil {
 			if g, i := tm.ed().locate(d.Key()); g != nil {
@@ -465,7 +470,7 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 	}
 }
 
-// noteAgents 记下后台读到的（主线程）：前台的命令、运行从什么时候起；顺手按现在的格和名单换一次表。
+// noteAgents 记下后台读到的（主线程）：前台的命令、运行从什么时候起，停下来了而用户没在看的记成等你；顺手按现在的格和名单换一次表。
 func (tm TermMod) noteAgents(jobs []agentJob) {
 	for _, j := range jobs {
 		p := j.p
@@ -482,6 +487,9 @@ func (tm TermMod) noteAgents(jobs []agentJob) {
 				p.runAt = p.lastOutput()
 			}
 		} else {
+			if tm.isAgent(j.job) && p.Term != nil && !p.Exited && p.workedSince(p.lookAt) && !tm.paneLooked(p) {
+				tm.wait(p, p.lastOutput(), true, "")
+			}
 			p.runAt = time.Time{}
 		}
 	}

@@ -514,7 +514,8 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   row, the terminal row). The Git module answers through `GitMod.WtAgent`, which caches per worktree between `BeginFrame` and
   `EndFrame` (`wtAgentFrame`); outside a frame (input callbacks, commands, tests) it computes afresh.
 
-- "To review" (`WtReview`) is an agent that stopped (idle, but still in its terminal) and left uncommitted changes. Only
+- "To review" (`WtReview`) is an agent that stopped (idle, but still in its terminal) and left uncommitted changes. Until you
+  have looked at its terminal it usually counts as waiting for you, which comes first ([terminal.md](terminal.md#agent-status)). Only
   linked worktrees get it: the main worktree's changes are already listed right above. Uncommitted changes without an agent
   stay "has changes", since they are most likely your own work in progress, and don't count as needing you.
 - `SortWts` sorts by it (the main worktree first), and `WtTop` is the level shown on the collapsed group header.

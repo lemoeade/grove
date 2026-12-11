@@ -216,6 +216,7 @@ var settingsSchema = []Setting{
 	toggleField("termOptionAsAlt", func(s *Settings) *bool { return &s.TermOptionAsAlt }),
 	toggleField("termCopyOnSelect", func(s *Settings) *bool { return &s.TermCopyOnSelect }),
 	textField("agentNames", func(s *Settings) *string { return &s.AgentNames }),
+	invertedField("noAgentNotify", func(s *Settings) *bool { return &s.NoAgentNotify }),
 
 	// Git
 	choiceField("pullMode", PullModes, func(s *Settings) *string { return &s.PullMode }),

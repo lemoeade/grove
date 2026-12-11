@@ -222,7 +222,7 @@ still read new files; they just don't use the new content. Keys not set in `sett
 - top-level `histNoGraph`;
 - in settings: `noDiagrams`, `noRemoteImages`, `noPreviewScrollSync`, `noEditorScrollSync`, `noStickyScroll`, `noWordComplete`,
   `noHoverDefinition`, `noLocalHistory`, `treeNoFollow`, `treeNoCompact`, `treeNoGuides`, `treeNoStatusColors`,
-  `noInlineBlame`, `noBlameStatus`;
+  `noAgentNotify`, `noInlineBlame`, `noBlameStatus`;
 - plus `treeIconsPlain`, colored by default and stored inverted.
 
 The old positive, default-off `treeStatusColors` is recognized by `legacyTreeColors` (a stored false is read as

@@ -202,6 +202,7 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 		up(func() {
 			if p.gen.Is(gen) {
 				p.Exited, p.ExitCode = true, code
+				p.unnotify(tm.a.W.Proc)
 				tm.syncAgents()
 			}
 		})
@@ -218,7 +219,7 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 			}
 		})
 	}
-	conn.OnBell = func() { up(func() { tm.paneBell(p, gen) }) }
+	conn.OnBell = func(said string) { up(func() { tm.paneBell(p, gen, said) }) }
 	conn.OnOutput = func() { p.paneOutput(time.Now()) }
 	conn.OnNoClear = func() {
 		up(func() {

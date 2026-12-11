@@ -76,7 +76,7 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 
 | Module | Facade | Files | State (where it hangs) |
 |---|---|---|---|
-| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
+| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `agentnotify.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
 | lspclient | `LSP()` `LSPMod` | `lsp*.go`, `hover.go`, `definition.go`, `references.go`, `symindex.go`, `wordcomplete.go`, `snippets.go`, `format.go` | `lspState` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |

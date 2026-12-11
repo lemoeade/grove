@@ -153,12 +153,19 @@ func TestSettingsWindow(t *testing.T) {
 	if _, ok := tt.Find("调整终端宽度"); ok {
 		t.Fatal("终端在底栏时不该有调整宽度的拖条")
 	}
-	// 终端页行多：480 高的窗口里"位置"在下面，先滚下去
+	// 终端页行多：480 高的窗口里"位置"在下面，它后面也还有行，一段段滚到它露出来
 	st.Move(300, 300)
-	st.Scroll(300, 300, 0, 100000)
-	st.Frame()
-	if rc, ok := st.Find("底栏"); !ok || rc.H == 0 || rc.Y+rc.H > 480 {
-		t.Fatalf("滚到底后\"位置\"还看不到：%+v %v", rc, ok)
+	shown := func() bool {
+		rc, ok := st.Find("底栏")
+		return ok && rc.H > 0 && rc.Y+rc.H <= 480
+	}
+	for i := 0; i < 40 && !shown(); i++ {
+		st.Scroll(300, 300, 0, 60)
+		st.Frame()
+	}
+	if !shown() {
+		rc, ok := st.Find("底栏")
+		t.Fatalf("滚下去\"位置\"还看不到：%+v %v", rc, ok)
 	}
 	pick("底栏", "右边")
 	tt.Frame()

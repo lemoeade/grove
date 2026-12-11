@@ -544,6 +544,7 @@ func (e *stateEnc) writeSettings(s *Settings) {
 		e.buf = append(e.buf, ']')
 	}
 	e.fieldStrOmit(&first, "agentNames", s.AgentNames)
+	e.fieldBoolOmit(&first, "noAgentNotify", s.NoAgentNotify)
 
 	e.fieldStrOmit(&first, "pullMode", s.PullMode)
 	e.fieldBoolOmit(&first, "autoPush", s.AutoPush)

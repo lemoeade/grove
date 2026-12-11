@@ -24,6 +24,8 @@ type Process struct {
 	ReadClipboard func() string                    // 读剪贴板（打开克隆对话框时看是不是 git 地址、和剪贴板比较、粘贴）
 	CopyFiles     func([]string)                   // 把文件放到系统剪贴板（访达里能粘贴）
 	FetchImage    func(url string) ([]byte, error) // 取一张网上的图片
+	Notify        func(Notice) error               // 发一条系统通知（在后台调：macOS 第一次要等用户答应）
+	Unnotify      func(id string)                  // 收回一条系统通知
 
 	// TermdStart 在套接字 sock 上起一个 termd，等它能连上：默认是带 termd 参数再起一个自己（termd.Spawn），
 	// 测试里换成进程内的 termd.Server。TermdLog 是 termd 的日志（main 里给 <日志目录>/termd.log；空则不写）。
@@ -88,6 +90,8 @@ var System = Process{
 		}
 	},
 	FetchImage: fetchImage,
+	Notify:     showNotice,
+	Unnotify:   dropNotice,
 	TermdStart: func(p *Process, sock string) error {
 		exe, err := os.Executable()
 		if err != nil {
@@ -128,7 +132,7 @@ func newProcess() *Process {
 }
 
 // Offline 是 p 换掉碰系统的那几样：剪贴板是进程内的一个字符串（写了能读回来），放文件什么都不做，不上网取图，
-// 不起真的语言服务器（LSPOptions 为空时给一个什么都起不来的）。测试的 TestMain 用：app.System = app.System.Offline()。
+// 不发系统通知，不起真的语言服务器（LSPOptions 为空时给一个什么都起不来的）。测试的 TestMain 用：app.System = app.System.Offline()。
 func (p Process) Offline() Process {
 	var mu sync.Mutex
 	var clip string
@@ -136,6 +140,7 @@ func (p Process) Offline() Process {
 	p.ReadClipboard = func() string { mu.Lock(); defer mu.Unlock(); return clip }
 	p.CopyFiles = func([]string) {}
 	p.FetchImage = func(string) ([]byte, error) { return nil, errOffline }
+	p.Notify, p.Unnotify = func(Notice) error { return nil }, func(string) {}
 	p.MemTrim = 0 // 测试里不在背后跑整堆的 GC（测试会拖慢、计时的断言会抖）
 	return p
 }

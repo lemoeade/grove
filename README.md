@@ -81,8 +81,10 @@ about 79 MiB of memory when idle.
   buttons; with the list focused, Space stages / unstages and ⌘⌫ discards, acting on all selected rows.
 - **Terminals**: built on Ghostty's libghostty-vt. Each repo has its own set of terminals, with split panes. Layout
   and output are saved when you close the window. When an agent such as claude or codex runs in a terminal, its tab
-  shows whether it is waiting for you (an amber dot: it rang the bell or sent a notification; gone once you switch in)
-  or running (a spinner); more agent commands can be added in Settings.
+  shows whether it is waiting for you (an amber dot: it worked for a while and stopped, rang the bell or sent a
+  notification; gone once you switch in) or running (a spinner). When the window isn't in front you also get a macOS
+  notification; click it to go to that terminal, or turn it off in Settings → Terminal. More agent commands can be
+  added in Settings.
 - **Search and navigation**: search and replace across repos. ⌘P finds files, ⇧⌘P opens the Command Palette and ⌘T
   jumps to a symbol; ⇧⌘[ / ⇧⌘] switch to the previous / next tab, and ⌃Tab goes back to the last used tab.
 - **Language servers** (optional, off by default): turn on `gopls` (Go), `typescript-language-server` (TypeScript /

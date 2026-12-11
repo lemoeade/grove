@@ -24,7 +24,7 @@ type AppModule struct {
 }
 
 var AppModules = []AppModule{
-	{"terminals", "TermMod", []string{"terminals.go", "termeditor.go", "termjobs.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "termcommands.go", "tasks.go"}, []string{"Terminals", "RepoTerms"}},
+	{"terminals", "TermMod", []string{"terminals.go", "termeditor.go", "termjobs.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "agentnotify.go", "termcommands.go", "tasks.go"}, []string{"Terminals", "RepoTerms"}},
 	{"lspclient", "LSPMod", []string{"lsp.go", "lspsync.go", "lspaction.go", "lspcomplete.go", "lspcustom.go", "lspedit.go", "lspformat.go", "lspmem.go",
 		"lsporphan.go", "lsprename.go", "lspsig.go", "lspsym.go", "lspwatch.go", "hover.go", "definition.go", "references.go",
 		"symindex.go", "wordcomplete.go", "snippets.go", "lspcommands.go", "format.go"}, []string{"lspState"}},

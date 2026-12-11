@@ -730,7 +730,7 @@ func TestConnReadStreamingAndEdgeCases(t *testing.T) {
 	conn.OnOutput = func() { outputs++ }
 	conn.OnResized = func(cols, rows int) { gotCols, gotRows = cols, rows }
 	conn.OnDir = func(dir string) { gotDir = dir }
-	conn.OnBell = func() { bells++ }
+	conn.OnBell = func(string) { bells++ }
 	conn.OnNoClear = func() { noClears++ }
 	conn.OnExited = func(code int) { gotCode = code }
 	conn.OnGone = func(kicked bool) { gotGone, gotKicked = true, kicked }
@@ -852,7 +852,7 @@ func TestConnReadStreamingAndEdgeCases(t *testing.T) {
 			done:  make(chan struct{}),
 		}
 		tc.OnResized = func(int, int) {}
-		tc.OnBell = func() {}
+		tc.OnBell = func(string) {}
 		tc.OnExited = func(int) {}
 		tc.OnOutput = func() {}
 		tc.Start()
