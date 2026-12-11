@@ -3,6 +3,7 @@ package ged
 import (
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/lemoeade/grove/internal/text"
@@ -14,45 +15,45 @@ const tokenKinds = len(editor.Theme{}.Tokens)
 // Theme 是编辑器和 Diff 的代码颜色：底色、字、行号、选中、查找、诊断、改动和每种词的颜色。
 // 是 ged 自己的（ui 只填它），起点是 DefaultTheme。
 type Theme struct {
-	Background wui.Color
-	Text       wui.Color
+	Background style.Color
+	Text       style.Color
 	// LineNumber 是装订线上行号的颜色，ActiveLineNumber 是有光标那几行的。
-	LineNumber       wui.Color
-	ActiveLineNumber wui.Color
+	LineNumber       style.Color
+	ActiveLineNumber style.Color
 	// ActiveLine 垫在有光标的行下面。
-	ActiveLine wui.Color
+	ActiveLine style.Color
 	// Selection 是有焦点时选中的底色，InactiveSelection 是没焦点时的。
-	Selection         wui.Color
-	InactiveSelection wui.Color
-	Cursor            wui.Color
+	Selection         style.Color
+	InactiveSelection style.Color
+	Cursor            style.Color
 	// MatchingBracket 框住光标两边配对的括号。
-	MatchingBracket wui.Color
+	MatchingBracket style.Color
 	// Match 是查找条的匹配，CurrentMatch 是当前那个；Occurrence 是选中的字在别处的出现。
-	Match        wui.Color
-	CurrentMatch wui.Color
-	Occurrence   wui.Color
+	Match        style.Color
+	CurrentMatch style.Color
+	Occurrence   style.Color
 	// IndentGuide 是缩进参考线，ActiveIndentGuide 是光标那一块的；WrapGuide 是标出的列；Whitespace 是画出来的空白符号。
-	IndentGuide       wui.Color
-	ActiveIndentGuide wui.Color
-	WrapGuide         wui.Color
-	Whitespace        wui.Color
+	IndentGuide       style.Color
+	ActiveIndentGuide style.Color
+	WrapGuide         style.Color
+	Whitespace        style.Color
 	// Error、Warning、Info、Hint 是各级诊断的颜色。
-	Error, Warning, Info, Hint wui.Color
+	Error, Warning, Info, Hint style.Color
 	// Added、Deleted、Modified 是改动的颜色（Diff 的行、装订线、行里改了的词）。
-	Added, Deleted, Modified wui.Color
+	Added, Deleted, Modified style.Color
 	// Tokens 是每种词（按 text.TokenKind 下标）的样子；颜色为零的用 Text。
 	Tokens [tokenKinds]TokenStyle
 }
 
 // TokenStyle 是一种词的样子。
 type TokenStyle struct {
-	Color  wui.Color
+	Color  style.Color
 	Italic bool
 	Bold   bool
 }
 
 // TokenColor 是 k 这种词的颜色：它自己的，没有就用 Text。
-func (ct *Theme) TokenColor(k text.TokenKind) wui.Color {
+func (ct *Theme) TokenColor(k text.TokenKind) style.Color {
 	if c := ct.Tokens[k].Color; c.A > 0 {
 		return c
 	}

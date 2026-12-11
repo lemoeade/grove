@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -26,17 +27,18 @@ type shapedKey struct {
 type colorGlyphRun struct {
 	gs  []wui.Glyph
 	x   float32
-	col wui.Color
+	col style.Color
 }
 
-// lineLayout 是一行排好后的几何与字节↔UTF-16 映射。
-// 纯 ASCII 且无行中 Tab 时 u16 留 nil（零分配），通过 srcLen / leadTabs / tab O(1) 换算。
+// lineLayout 是一行排好后的几何与字节↔字（rune）映射。
+// 纯 ASCII 且无行中 Tab 时 runes 留 nil（零分配），通过 srcLen / leadTabs / tab O(1) 换算。
 type lineLayout struct {
-	l         *wui.TextLayout
-	u16       []int32         // 非纯 ASCII 或含行中 Tab 时存每字节对应的 UTF-16 偏移（长度 srcLen+1）
-	glyphRuns []colorGlyphRun // 单行纯 ASCII 普通样式多色行的预排字形段（非空时跳过 TextLayout 的 spanPaint 分配）
-	glyphBase float32         // glyphRuns 相对 ty 的基线偏移（等于 TextLayout.Lines()[0].Baseline）
-	fg        wui.Color       // ShapeText 单色快路的前景色（多段富文本时为 ct.Text）
+	l         textLayout
+	runes     []int32                       // 非纯 ASCII 或含行中 Tab 时存每字节对应的是第几个字（长度 srcLen+1）
+	glyphRuns []colorGlyphRun               // 单行纯 ASCII 普通样式多色行的预排字形段（非空时跳过逐字问颜色）
+	glyphBase float32                       // glyphRuns 相对 ty 的基线偏移（等于排出来的第一行的 Baseline）
+	colorAt   func(int) (style.Color, bool) // 多色行里第几个字是什么颜色（nil 是整行 fg）
+	fg        style.Color                   // ShapeText 单色快路的前景色（多段富文本时为 ct.Text）
 	w         float32
 	lt        float32 // 排出来的一行多高（画的时候按行高 lh 摆：第 k 行的顶是 k·lh）
 	n         int     // 折成了几行（不换行时是 1）
@@ -46,16 +48,16 @@ type lineLayout struct {
 	bidi      bool    // 含潜在 RTL/双向字符（为假且单行时 eachRect 走 O(log L) Caret 快路）
 }
 
-// u16At 把原文第 off 个字节（自动夹到 [0, srcLen]）换算成排字结果里的 UTF-16 单元偏移。
-func (l *lineLayout) u16At(off int) int {
+// runeAt 把原文第 off 个字节（自动夹到 [0, srcLen]）换算成排字结果里的第几个字（rune）。
+func (l *lineLayout) runeAt(off int) int {
 	n := int(l.srcLen)
 	if off < 0 {
 		off = 0
 	} else if off > n {
 		off = n
 	}
-	if l.u16 != nil {
-		return int(l.u16[off])
+	if l.runes != nil {
+		return int(l.runes[off])
 	}
 	lead := int(l.leadTabs)
 	tab := int(l.tab)
@@ -65,9 +67,9 @@ func (l *lineLayout) u16At(off int) int {
 	return lead*tab + (off - lead)
 }
 
-// byteAt 是排出来的字里第 idx 个 UTF-16 单元对着原文的第几个字节：落在展开的制表符中间时取近的那头（平局取右）。
+// byteAt 是排出来的字里第 idx 个字（rune）对着原文的第几个字节：落在展开的制表符中间时取近的那头（平局取右）。
 func (l *lineLayout) byteAt(idx int) int {
-	if l.u16 == nil {
+	if l.runes == nil {
 		if idx <= 0 {
 			return 0
 		}
@@ -88,17 +90,17 @@ func (l *lineLayout) byteAt(idx int) int {
 		}
 		return off
 	}
-	u16 := l.u16
-	b := sort.Search(len(u16), func(k int) bool { return int(u16[k]) >= idx })
-	if b >= len(u16) {
-		return len(u16) - 1
+	runes := l.runes
+	b := sort.Search(len(runes), func(k int) bool { return int(runes[k]) >= idx })
+	if b >= len(runes) {
+		return len(runes) - 1
 	}
-	if int(u16[b]) > idx && b > 0 {
+	if int(runes[b]) > idx && b > 0 {
 		p := b - 1
-		for p > 0 && u16[p-1] == u16[p] { // 退到那个字的开头
+		for p > 0 && runes[p-1] == runes[p] { // 退到那个字的开头
 			p--
 		}
-		if idx-int(u16[p]) < int(u16[b])-idx {
+		if idx-int(runes[p]) < int(runes[b])-idx {
 			return p
 		}
 	}
@@ -114,14 +116,14 @@ func (l *lineLayout) lineY(y, lh, ly float32) float32 {
 }
 
 // eachRect 对原文 [a, b) 字节区间在排字结果里的每段视觉矩形调用 fn(rx, ry, rw)（rx 相对正文起点 sx，ry 为画布 y）。
-// 单行且无双向文字时直接用 O(log L) 零分配的 Caret(u0)..Caret(u1)，避免 SelectionRects 的切片分配与逐字扫描。
+// 单行且无双向文字时直接用 O(log L) 零分配的 Caret(u0)..Caret(u1)，避免 rects 的切片分配与逐字扫描。
 func (l *lineLayout) eachRect(a, b int, y, lh float32, fn func(rx, ry, rw float32)) {
 	n := int(l.srcLen)
 	a, b = min(max(a, 0), n), min(max(b, 0), n)
 	if b <= a {
 		return
 	}
-	u0, u1 := l.u16At(a), l.u16At(b)
+	u0, u1 := l.runeAt(a), l.runeAt(b)
 	if u1 <= u0 {
 		return
 	}
@@ -133,12 +135,12 @@ func (l *lineLayout) eachRect(a, b int, y, lh float32, fn func(rx, ry, rw float3
 		}
 		return
 	}
-	for _, rc := range l.l.SelectionRects(wui.TextInputRange{Start: u0, End: u1}) {
+	for _, rc := range l.l.rects(u0, u1) {
 		fn(rc.X, l.lineY(y, lh, rc.Y), rc.W)
 	}
 }
 
-// isBidiRune 判定 r 是否属于 RTL 文字或双向控制字符（CJK/表情均返回 false，不退化到 SelectionRects）。
+// isBidiRune 判定 r 是否属于 RTL 文字或双向控制字符（CJK/表情均返回 false，不退化到 rects）。
 func isBidiRune(r rune) bool {
 	return r >= 0x0590 && r <= 0x08FF ||
 		r == 0x200F || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 ||
@@ -186,7 +188,7 @@ type rulerMemo struct {
 // runSeg 是合并完相邻同样式词之后的单段。
 type runSeg struct {
 	start, end int
-	col        wui.Color
+	col        style.Color
 	weight     int
 	italic     bool
 }
@@ -199,7 +201,7 @@ type layoutCache struct {
 	font        wui.Font // m 是按这个字体、这套颜色、这个 Tab 宽排的
 	theme       Theme
 	tab         int
-	brackColors []wui.Color
+	brackColors []style.Color
 	widest      [2]float32
 	hasStyle    bool // viewCore.style 已经设置过
 
@@ -271,7 +273,7 @@ func (lc *layoutCache) ensureGlyphs(f wui.Font) {
 }
 
 // paintNumber 用缓存的 0-9 字形按各数字实际步进（缺失时退回 cw）右对齐画行号 n（不调 wui.Shape，也不做 strconv.Itoa 分配）。
-func (lc *layoutCache) paintNumber(p *wui.Painter, n int, xRight, base, cw float32, f wui.Font, c wui.Color) {
+func (lc *layoutCache) paintNumber(p *wui.Painter, n int, xRight, base, cw float32, f wui.Font, c style.Color) {
 	if n <= 0 {
 		return
 	}
@@ -574,10 +576,10 @@ func runsPlainStyle(runs []runSeg) bool {
 	return true
 }
 
-// expandedASCIIOff 把纯 ASCII 原文字节偏移 off 换算成 Tab 展开后的偏移（等同 UTF-16 偏移）。
-func expandedASCIIOff(off int, u16 []int32, leadTabs, tab int) int {
-	if u16 != nil {
-		return int(u16[off])
+// expandedASCIIOff 把纯 ASCII 原文字节偏移 off 换算成 Tab 展开后的偏移（等同第几个字）。
+func expandedASCIIOff(off int, runes []int32, leadTabs, tab int) int {
+	if runes != nil {
+		return int(runes[off])
 	}
 	if off <= leadTabs {
 		return off * tab
@@ -699,7 +701,7 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	}
 	lc.runBuf = runs
 
-	// 单遍扫描检查纯 ASCII 与行首 Tab：满足条件时跳过 u16 切片分配（0 B），否则只分配半宽 []int32。
+	// 单遍扫描检查纯 ASCII 与行首 Tab：满足条件时跳过 runes 切片分配（0 B），否则只分配半宽 []int32。
 	tab := s.tabSize()
 	leadTabs := 0
 	for leadTabs < len(src) && src[leadTabs] == '\t' {
@@ -707,7 +709,7 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	}
 	pureASCII := true
 	hasMidTab := false
-	// 两样都知道了才停：先碰到非 ASCII 就停会漏掉后面的 Tab（"中文\tx"），Tab 不展开，和下面按制表宽算的 u16 对不上
+	// 两样都知道了才停：先碰到非 ASCII 就停会漏掉后面的 Tab（"中文\tx"），Tab 不展开，和下面按制表宽算的 runes 对不上
 	for i := leadTabs; i < len(src) && (pureASCII || !hasMidTab); i++ {
 		c := src[i]
 		if c == '\t' {
@@ -716,15 +718,15 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 			pureASCII = false
 		}
 	}
-	var u16 []int32
+	var runes []int32
 	bidi := false
 	if !pureASCII || hasMidTab || leadTabs > math.MaxInt16 || tab > math.MaxInt16 {
-		u16 = make([]int32, len(src)+1)
+		runes = make([]int32, len(src)+1)
 		col, units := 0, int32(0)
 		for i := 0; i < len(src); {
 			c := src[i]
 			if c < 0x80 {
-				u16[i] = units
+				runes[i] = units
 				if c == '\t' {
 					n := tab - col%tab
 					col += n
@@ -741,30 +743,30 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 				bidi = true
 			}
 			for j := range w {
-				u16[i+j] = units
+				runes[i+j] = units
 			}
 			col++
-			units += int32(utf16Len(r))
+			units++
 			i += w
 		}
-		u16[len(src)] = units
+		runes[len(src)] = units
 	}
 
 	f := s.Font
-	f.LineHeight = s.lineHeight()
 	var ww float32
 	if d.wrap.on {
 		ww = d.wrap.wrapW[side]
 	}
 
 	var b strings.Builder
-	var tl *wui.TextLayout
+	var tl textLayout
 	var glyphRuns []colorGlyphRun
 	var glyphBase float32
+	var colorAt func(int) (style.Color, bool)
 	fg := ct.Text
 	hasAnyTab := leadTabs > 0 || hasMidTab
 	if len(runs) == 1 {
-		// 单段同色快路：走 ShapeText（layout.spans == nil，避免 Painter 每帧为该行构建 spanPaint 并对每字形二分）
+		// 单段同色快路：走 ShapeText，画的时候不用逐字问颜色
 		r := runs[0]
 		if r.weight != 0 {
 			f.Weight = r.weight
@@ -776,10 +778,10 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 		if hasAnyTab {
 			txt, _ = expandTabs(&b, txt, 0, tab, pureASCII)
 		}
-		tl = wui.ShapeText(txt, f, ww)
+		tl = shapeText(txt, f, s.lineHeight(), ww)
 		fg = r.col
 	} else {
-		// 多色普通样式单行纯 ASCII 快路：整行用 ShapeText（spans == nil）保留几何与光标信息，
+		// 多色普通样式单行纯 ASCII 快路：整行用 ShapeText 保留几何与光标信息，
 		// 再用一次 wui.Shape(fullTxt, f) 按色切分字形段并与整行 Caret 校验；一致时绘制直接调 p.Glyphs 零分配。
 		if !d.wrap.on && !bidi && pureASCII && runsPlainStyle(runs) {
 			fullTxt := src
@@ -787,16 +789,16 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 				fullTxt, _ = expandTabs(&b, src, 0, tab, true)
 			}
 			if isPrintableASCII(fullTxt) {
-				cand := wui.ShapeText(fullTxt, f, 0)
-				if lines := cand.Lines(); len(lines) == 1 && !lines[0].RTL {
+				cand := shapeText(fullTxt, f, s.lineHeight(), 0)
+				if cand.n == 1 && !cand.rtl {
 					allGlyphs := wui.Shape(fullTxt, f)
 					grs := make([]colorGlyphRun, 0, len(runs))
 					gi := 0
 					prevCluster := 0
 					ok := true
 					for _, r := range runs {
-						e0 := expandedASCIIOff(r.start, u16, leadTabs, tab)
-						e1 := expandedASCIIOff(r.end, u16, leadTabs, tab)
+						e0 := expandedASCIIOff(r.start, runes, leadTabs, tab)
+						e1 := expandedASCIIOff(r.end, runes, leadTabs, tab)
 						for gi < len(allGlyphs) && allGlyphs[gi].Cluster < e0 {
 							if allGlyphs[gi].Cluster+allGlyphs[gi].Runes > e0 {
 								ok = false
@@ -867,41 +869,46 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 					if ok && len(grs) > 0 {
 						tl = cand
 						glyphRuns = grs
-						glyphBase = lines[0].Baseline
+						glyphBase = cand.base
 					}
 				}
 			}
 		}
-		if tl == nil {
+		if !tl.ok() {
 			spans := lc.spanBuf[:0]
-			col := 0
+			cols := make([]runeColor, 0, len(runs))
+			col, end := 0, 0
 			for _, r := range runs {
 				txt := src[r.start:r.end]
 				if hasAnyTab {
 					txt, col = expandTabs(&b, txt, col, tab, pureASCII)
 				}
-				sp := wui.Span{Text: txt, Weight: r.weight, Italic: r.italic}
-				if r.col != ct.Text {
-					sp.Color = r.col
+				sp := wui.Span{Text: txt}
+				if r.weight != 0 || r.italic {
+					sp.Style = style.Of(style.FontWeight(style.Weight(r.weight)), style.Italic(r.italic))
 				}
 				spans = append(spans, sp)
+				end += utf8.RuneCountInString(txt)
+				cols = append(cols, runeColor{end: end, col: r.col})
 			}
-			tl = wui.ShapeRichText(spans, f, ww)
+			tl = shapeSpans(spans, f, s.lineHeight(), ww)
+			colorAt = runeColors(cols)
 			clear(spans) // 清除 Text 引用，避免缓冲长期钉住旧行字符串
 			lc.spanBuf = spans[:0]
 		}
 	}
 
-	w, th := tl.Size()
+	w, th := tl.w, tl.h
 	n := 1
 	if d.wrap.on {
-		n = max(1, len(tl.Lines()))
+		n = max(1, tl.n)
 	}
 	l := &lineLayout{
 		l:         tl,
-		u16:       u16,
+		runes:     runes,
 		glyphRuns: glyphRuns,
 		glyphBase: glyphBase,
+		colorAt:   colorAt,
 		fg:        fg,
 		w:         w,
 		lt:        th / float32(n),

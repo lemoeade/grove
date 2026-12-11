@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -113,12 +112,12 @@ func TestMultiCursorCommands(t *testing.T) {
 func TestMultiCursorTypeUndo(t *testing.T) {
 	g := geom{h: 400, lh: 20}
 	d, s := cursorsState(t, "a|\nb|\nc|")
-	d.editInput(wui.InputEvent{Kind: wui.InputText, Text: "x"}, g, s)
-	d.editInput(wui.InputEvent{Kind: wui.InputText, Text: "y"}, g, s)
+	d.editInput(InputEvent{Kind: InputText, Text: "x"}, g, s)
+	d.editInput(InputEvent{Kind: InputText, Text: "y"}, g, s)
 	if got := cursorsText(d); got != "axy|\nbxy|\ncxy|" {
 		t.Fatalf("打字：%q", got)
 	}
-	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "undo"}, g, s)
+	d.editInput(InputEvent{Kind: InputCommand, Text: "undo"}, g, s)
 	if got := strings.Join(d.lines[1], "\n"); got != "a\nb\nc" {
 		t.Fatalf("撤一步：%q", got)
 	}
@@ -133,17 +132,17 @@ func TestMultiCursorCopyPaste(t *testing.T) {
 	d, s := cursorsState(t, "^ab| ^cd|")
 	var copied string
 	s.Copy = func(t string) { copied = t }
-	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "cut"}, g, s)
+	d.editInput(InputEvent{Kind: InputCommand, Text: "cut"}, g, s)
 	if copied != "ab\ncd" || cursorsText(d) != "| |" {
 		t.Fatalf("剪切：拷了 %q，剩 %q", copied, cursorsText(d))
 	}
 	s.Paste = func() string { return "1\n2" }
-	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "paste"}, g, s)
+	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
 	if got := cursorsText(d); got != "1| 2|" {
 		t.Fatalf("一个光标一行：%q", got)
 	}
 	s.Paste = func() string { return "z" }
-	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "paste"}, g, s)
+	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
 	if got := cursorsText(d); got != "1z| 2z|" {
 		t.Fatalf("每处贴整段：%q", got)
 	}

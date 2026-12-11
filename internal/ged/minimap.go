@@ -3,6 +3,7 @@ package ged
 import (
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -92,7 +93,7 @@ type mmLine struct {
 
 type mmRun struct {
 	c0, c1 float32 // 从第几格到第几格（Tab 展开后）
-	col    wui.Color
+	col    style.Color
 }
 
 // scroll 是小地图自己滚了多少；连同末尾可多滚出来的 tail 一起算，滚到文件末尾时滑块正好贴住小地图底边。
@@ -255,11 +256,11 @@ func (mm *minimap) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	case mm.on:
 		a = 0.2
 	}
-	p.Fill(wui.Rect{X: box.X, Y: box.Y + top, W: box.W, H: h}, wui.RGBA(121, 121, 121, a), 0)
+	p.Fill(wui.Rect{X: box.X, Y: box.Y + top, W: box.W, H: h}, style.RGBA(121, 121, 121, a), 0)
 }
 
 // input 管小地图上的按、拖、悬停；滚轮照常滚编辑器（不在这接）。
-func (mm *minimap) input(ev wui.InputEvent, g geom) (took, handled bool) {
+func (mm *minimap) input(ev InputEvent, g geom) (took, handled bool) {
 	d := mm.d
 	if g.mm.W == 0 {
 		mm.on, mm.drag = false, false
@@ -267,7 +268,7 @@ func (mm *minimap) input(ev wui.InputEvent, g geom) (took, handled bool) {
 	}
 	in := ev.X >= g.mm.X && ev.X < g.mm.X+g.mm.W && ev.Y >= 0 && ev.Y < g.h
 	switch ev.Kind {
-	case wui.InputPointerDown:
+	case InputPointerDown:
 		if !in {
 			return false, false
 		}
@@ -285,7 +286,7 @@ func (mm *minimap) input(ev wui.InputEvent, g geom) (took, handled bool) {
 		mm.off = ev.Y - top
 		mm.drag, mm.on = true, true
 		return true, true
-	case wui.InputPointerMove:
+	case InputPointerMove:
 		if mm.drag {
 			if k := mm.k(g); k > 0 {
 				d.ScrollY = (ev.Y - mm.off) / k
@@ -299,7 +300,7 @@ func (mm *minimap) input(ev wui.InputEvent, g geom) (took, handled bool) {
 			return changed, true
 		}
 		mm.on = false
-	case wui.InputPointerUp:
+	case InputPointerUp:
 		if mm.drag {
 			mm.drag = false
 			return true, true

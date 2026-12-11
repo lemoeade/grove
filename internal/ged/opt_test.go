@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -123,9 +124,7 @@ func TestGuidesUnitVerAndUnclampedScroll(t *testing.T) {
 	d.SetBuffer(buf, lang)
 	st := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Guides: true}
 	const w, h = 600, 400
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, st) })
-	}, w, h)
+	tt := mounted(d, func() Style { return st }, w, h)
 	d.focus = true
 	tt.Frame()
 	tt.Frame()
@@ -170,7 +169,7 @@ func TestSyncEditTokensConvergence(t *testing.T) {
 	buf := text.NewBuffer(strings.Join(lines, "\n"))
 	lang := editor.LanguageFor("main.go")
 	th := DefaultTheme(wui.LightTheme())
-	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Brackets: []wui.Color{th.Added, th.Modified}}
+	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Brackets: []style.Color{th.Added, th.Modified}}
 
 	d := NewEditor()
 	d.SetBuffer(buf, lang)
@@ -276,12 +275,12 @@ func TestLayoutU16AndEachRect(t *testing.T) {
 	th := DefaultTheme(wui.LightTheme())
 	lang := editor.LanguageFor("main.go")
 	cases := []struct {
-		name      string
-		src       string
-		tab       int
-		wantNilU  bool
-		wantBidi  bool
-		singleCol bool
+		name         string
+		src          string
+		tab          int
+		wantNilRunes bool
+		wantBidi     bool
+		singleCol    bool
 	}{
 		{"空行", "", 4, true, false, true},
 		{"纯ASCII无Tab", "hello world 123", 4, true, false, false},
@@ -295,7 +294,7 @@ func TestLayoutU16AndEachRect(t *testing.T) {
 		{"阿拉伯语触发Bidi", "\t// مرحبا world", 4, false, true, false},
 	}
 
-	refU16 := func(src string, tab int) []int {
+	refRunes := func(src string, tab int) []int {
 		out := make([]int, len(src)+1)
 		col, units := 0, 0
 		for i := 0; i < len(src); {
@@ -308,7 +307,7 @@ func TestLayoutU16AndEachRect(t *testing.T) {
 				col, units = col+n, units+n
 			} else {
 				col++
-				units += utf16Len(r)
+				units += 1
 			}
 			i += w
 		}
@@ -343,17 +342,17 @@ func TestLayoutU16AndEachRect(t *testing.T) {
 		d.stateAt(1, 1)
 		l := d.cache.line(1, 0, &st)
 
-		if (l.u16 == nil) != tc.wantNilU {
-			t.Errorf("%s：u16==nil 为 %v，要 %v", tc.name, l.u16 == nil, tc.wantNilU)
+		if (l.runes == nil) != tc.wantNilRunes {
+			t.Errorf("%s：runes==nil 为 %v，要 %v", tc.name, l.runes == nil, tc.wantNilRunes)
 		}
 		if l.bidi != tc.wantBidi {
 			t.Errorf("%s：bidi = %v，要 %v", tc.name, l.bidi, tc.wantBidi)
 		}
-		ref := refU16(tc.src, tc.tab)
+		ref := refRunes(tc.src, tc.tab)
 		for off := -2; off <= len(tc.src)+2; off++ {
 			clamped := min(max(off, 0), len(tc.src))
-			if got := l.u16At(off); got != ref[clamped] {
-				t.Fatalf("%s：u16At(%d) = %d，要 %d", tc.name, off, got, ref[clamped])
+			if got := l.runeAt(off); got != ref[clamped] {
+				t.Fatalf("%s：runeAt(%d) = %d，要 %d", tc.name, off, got, ref[clamped])
 			}
 		}
 		maxU := ref[len(ref)-1]
@@ -366,7 +365,7 @@ func TestLayoutU16AndEachRect(t *testing.T) {
 		if !l.bidi && len(tc.src) >= 4 {
 			a, b := runeFloor(tc.src, 1), runeFloor(tc.src, len(tc.src)-1)
 			if b > a {
-				want := l.l.SelectionRects(wui.TextInputRange{Start: l.u16At(a), End: l.u16At(b)})
+				want := l.l.rects(l.runeAt(a), l.runeAt(b))
 				var got [][2]float32
 				l.eachRect(a, b, 100, 20, func(rx, ry, rw float32) {
 					if ry != 100 {
@@ -754,7 +753,7 @@ func TestTabAfterNonASCII(t *testing.T) {
 		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Tab: 4}
 		d.cache.restyle(&st)
 		d.stateAt(1, 1)
-		w, _ := d.cache.line(1, 0, &st).l.Size()
+		w := d.cache.line(1, 0, &st).l.w
 		return w
 	}
 	for _, c := range [][2]string{
@@ -787,7 +786,7 @@ func TestColorGlyphRunsAlignmentAndZeroAlloc(t *testing.T) {
 		Font:     wui.Font{Family: "monospace", Size: 13},
 		Buf:      buf,
 		Tab:      4,
-		Brackets: []wui.Color{th.Added, th.Modified, th.Deleted},
+		Brackets: []style.Color{th.Added, th.Modified, th.Deleted},
 	}
 	d.cache.restyle(&st)
 	d.stateAt(1, len(lines))
@@ -798,14 +797,13 @@ func TestColorGlyphRunsAlignmentAndZeroAlloc(t *testing.T) {
 		if len(l.glyphRuns) == 0 {
 			t.Fatalf("第 %d 行应命中 glyphRuns 快路：%q", ln, lines[ln])
 		}
-		tlLines := l.l.Lines()
-		if len(tlLines) != 1 {
-			t.Fatalf("第 %d 行排字行数 = %d，要 1", ln, len(tlLines))
+		if l.l.n != 1 {
+			t.Fatalf("第 %d 行排字行数 = %d，要 1", ln, l.l.n)
 		}
-		if l.glyphBase != tlLines[0].Baseline {
-			t.Errorf("第 %d 行 glyphBase = %v，要 %v", ln, l.glyphBase, tlLines[0].Baseline)
+		if l.glyphBase != l.l.base {
+			t.Errorf("第 %d 行 glyphBase = %v，要 %v", ln, l.glyphBase, l.l.base)
 		}
-		colors := map[wui.Color]bool{}
+		colors := map[style.Color]bool{}
 		prevEnd := float32(-1)
 		for i, gr := range l.glyphRuns {
 			if len(gr.gs) == 0 {
@@ -872,9 +870,7 @@ func TestColorGlyphRunsAlignmentAndZeroAlloc(t *testing.T) {
 	stPaint := st
 	stPaint.Sticky = func(side int, rowLine func(k int) int, max int) []int { return []int{1} }
 	stPaint.StickyShadow = th.LineNumber
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(600).Height(200).Children(func() { View(c, "ed", d, stPaint) })
-	}, 600, 200)
+	tt := mounted(d, func() Style { return stPaint }, 600, 200)
 	tt.Frame()
 	tt.Frame()
 }

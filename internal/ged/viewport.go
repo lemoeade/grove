@@ -226,9 +226,9 @@ func (vp *Viewport) hscrollTo(x float32, g geom) {
 }
 
 // hinput 是横滚动条上的按下、拖动、松开：按在滑块外先把滑块中间挪到那，再跟着拖。handled 为假的事件不归它。
-func (vp *Viewport) hinput(ev wui.InputEvent, g geom) (took, handled bool) {
+func (vp *Viewport) hinput(ev InputEvent, g geom) (took, handled bool) {
 	switch ev.Kind {
-	case wui.InputPointerDown:
+	case InputPointerDown:
 		side := vp.hbarAt(ev.X, ev.Y, g) - 1
 		if ev.Button != 0 || side < 0 || vp.drag || vp.d.split.near(ev.X, g) { // 中间那道线的热区归它
 			return false, false
@@ -243,14 +243,14 @@ func (vp *Viewport) hinput(ev wui.InputEvent, g geom) (took, handled bool) {
 		}
 		vp.hdrag = side + 1
 		return true, true
-	case wui.InputPointerMove:
+	case InputPointerMove:
 		if vp.hdrag == 0 {
 			return false, false
 		}
 		side := vp.hdrag - 1
 		vp.hscrollTo(vp.hbar(g, side).OffsetAt(ev.X-vp.hdragOff), g)
 		return true, true
-	case wui.InputPointerUp:
+	case InputPointerUp:
 		if vp.hdrag == 0 {
 			return false, false
 		}

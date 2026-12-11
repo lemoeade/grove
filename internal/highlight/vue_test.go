@@ -177,7 +177,7 @@ const re = /a+/g; let x = 1 // 注释
 
 func TestVueLanguage(t *testing.T) {
 	v := Vue()
-	if v == nil || v.Name != "Vue" || v.Tokenizer == nil || v.Highlighter != nil {
+	if v == nil || v.Name != "Vue" || v.Tokenizer == nil {
 		t.Fatalf("Vue = %+v", v)
 	}
 	for _, name := range []string{"App.vue", "src/a/B.VUE"} {

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -65,12 +66,10 @@ func benchType50k(b *testing.B, wrap bool) {
 		Wrap:     wrap,
 		Guides:   true,
 		Minimap:  true,
-		Brackets: []wui.Color{th.Added, th.Modified, th.Deleted},
+		Brackets: []s.Color{th.Added, th.Modified, th.Deleted},
 	}
 	const w, h = 900, 600
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, st) })
-	}, w, h)
+	tt := mounted(d, func() Style { return st }, w, h)
 	d.focus = true
 	d.PlaceCaret(editLine, min(10, len(d.lines[1][editLine])))
 	// 预热整篇分词与排版，使基准测到稳态下修改中段行的真实增量路径。
@@ -81,7 +80,7 @@ func benchType50k(b *testing.B, wrap bool) {
 		d.wrap.etop(1)
 	}
 	g := d.geomNow(&st)
-	evType := wui.InputEvent{Kind: wui.InputText, Text: "a"}
+	evType := InputEvent{Kind: InputText, Text: "a"}
 
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -121,7 +120,7 @@ func BenchmarkShapeWideLine(b *testing.B) {
 		Code:     th,
 		Font:     wui.Font{Family: "monospace", Size: 13},
 		Buf:      buf,
-		Brackets: []wui.Color{th.Added, th.Modified, th.Deleted},
+		Brackets: []s.Color{th.Added, th.Modified, th.Deleted},
 	}
 	d.cache.restyle(&st)
 	d.stateAt(1, 0)
@@ -133,7 +132,7 @@ func BenchmarkShapeWideLine(b *testing.B) {
 	for b.Loop() {
 		d.cache.reset()
 		l := d.cache.line(1, 0, &st)
-		u := l.u16At(2000)
+		u := l.runeAt(2000)
 		sink += l.byteAt(u)
 		w := d.wordAt(1, midPos)
 		wl := d.wordLeft(midPos)
@@ -192,7 +191,7 @@ func BenchmarkPaint20kEditor(b *testing.B) {
 		Buf:       buf,
 		Minimap:   true,
 		Guides:    true,
-		Brackets:  []wui.Color{th.Added, th.Modified, th.Deleted},
+		Brackets:  []s.Color{th.Added, th.Modified, th.Deleted},
 		Squiggles: squiggles,
 		Notes:     notes,
 		NoteColor: th.LineNumber,
@@ -207,9 +206,7 @@ func BenchmarkPaint20kEditor(b *testing.B) {
 		StickyShadow: th.LineNumber,
 	}
 	const w, h = 1000, 640
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, st) })
-	}, w, h)
+	tt := mounted(d, func() Style { return st }, w, h)
 	d.focus = true
 	d.stateAt(1, totalLines-1)
 	// 选中当前可见行里的 "value" 触发全屏同词高亮。
@@ -289,9 +286,7 @@ func BenchmarkPaint20kSideBySideDiff(b *testing.B) {
 		FoldScope:   func(old int) (string, string) { return "fn", "func processItem()" },
 	}
 	const w, h = 1200, 700
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "diff", d, st) })
-	}, w, h)
+	tt := mounted(d, func() Style { return st }, w, h)
 	// 滚到中间一处 hunk 附近，同时看见 Fold 条、Changed 词级差异和连续斜线填充行。
 	if len(d.Hunks()) > 10 {
 		d.HunkNav().GoTo(len(d.Hunks()) / 2)
@@ -319,9 +314,7 @@ func BenchmarkType20kDiff(b *testing.B) {
 	d := NewDiff()
 	d.SetBuffers(oldBuf, buf, lang)
 	st := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Guides: true}
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(1200).Height(600).Children(func() { View(c, "diff", d, st) })
-	}, 1200, 600)
+	tt := mounted(d, func() Style { return st }, 1200, 600)
 	d.focus = true
 	d.PlaceCaret(10000, 0)
 	d.stateAt(1, len(new)-1)
@@ -331,7 +324,7 @@ func BenchmarkType20kDiff(b *testing.B) {
 	b.ReportAllocs()
 	for i := 0; b.Loop(); i++ {
 		if i&1 == 0 {
-			d.editInput(wui.InputEvent{Kind: wui.InputText, Text: "a"}, g, &st)
+			d.editInput(InputEvent{Kind: InputText, Text: "a"}, g, &st)
 		} else {
 			d.exec(editor.Backspace, d.sel.b, g, &st)
 		}

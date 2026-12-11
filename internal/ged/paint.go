@@ -7,6 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 )
 
@@ -16,7 +17,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	d.until, d.behind = time.Now().Add(tokBudget), false
 	defer func() {
 		if d.behind { // 有行没分到词：下一帧接着分、重画
-			p.AnimationFrame()
+			p.RepaintNext()
 		}
 	}()
 	if d.cache.restyle(s) { // 换了字体、深浅色、括号的颜色：排好的字作废
@@ -136,10 +137,10 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 	}
 	if side == 1 && s.LineFill != nil {
 		back, bar := s.LineFill(line)
-		if back != (wui.Color{}) {
+		if back != (style.Color{}) {
 			p.Fill(cell, back, 0)
 		}
-		if bar != (wui.Color{}) {
+		if bar != (style.Color{}) {
 			p.Fill(wui.Rect{X: x0, Y: y, W: 3, H: h}, bar, 0)
 		}
 	}
@@ -235,7 +236,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 					continue
 				}
 				l.eachRect(b.off, b.off+1, y, g.lh, func(rx, ry, rw float32) {
-					p.Stroke(wui.Rect{X: sx + rx, Y: ry + 1, W: rw, H: g.lh - 2}, s.Code.MatchingBracket, 2, 1)
+					p.Border(wui.Rect{X: sx + rx, Y: ry + 1, W: rw, H: g.lh - 2}, s.Code.MatchingBracket, 1, 2)
 				})
 			}
 		}
@@ -258,7 +259,7 @@ func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int,
 	})
 }
 
-// paintText 在 (sx, ty) 绘制整行文字：命中预排字形快路时分段调 p.Glyphs（零分配），否则退回 p.TextLayout。
+// paintText 在 (sx, ty) 绘制整行文字：命中预排字形快路时分段调 p.Glyphs（零分配），否则整段画（多色的逐字问颜色）。
 func (l *lineLayout) paintText(p *wui.Painter, sx, ty float32) {
 	if len(l.glyphRuns) > 0 {
 		base := ty + l.glyphBase
@@ -267,12 +268,12 @@ func (l *lineLayout) paintText(p *wui.Painter, sx, ty float32) {
 		}
 		return
 	}
-	p.TextLayout(l.l, sx, ty, l.fg)
+	l.l.paint(p, sx, ty, l.fg, l.colorAt)
 }
 
 // paintBar 画多光标里另外的一个光标（和主的一样，2 pt 宽）。
 func paintBar(p *wui.Painter, l *lineLayout, off int, sx, y float32, g geom, s *Style) {
-	cr := l.l.Caret(l.u16At(off))
+	cr := l.l.Caret(l.runeAt(off))
 	c := s.Code.Cursor
 	if c.A == 0 {
 		c = s.Code.Text
@@ -319,7 +320,7 @@ func (d *Diff) paintSpaces(p *wui.Painter, l *lineLayout, side, line int, sx, y 
 		if ch != ' ' && ch != '\t' {
 			continue
 		}
-		c0, c1 := l.l.Caret(l.u16At(i)), l.l.Caret(l.u16At(i+1))
+		c0, c1 := l.l.Caret(l.runeAt(i)), l.l.Caret(l.runeAt(i+1))
 		cy := l.lineY(y, g.lh, c0.Y) + g.lh/2
 		if c1.Y != c0.Y || c1.X <= c0.X { // 折行处
 			continue
@@ -351,7 +352,7 @@ func (d *editLayer) paintCaret(p *wui.Painter, r wui.Rect, l *lineLayout, sx, y 
 		}
 		off = min(off+cb, n)
 	}
-	cr := l.l.Caret(l.u16At(off))
+	cr := l.l.Caret(l.runeAt(off))
 	x, cy := sx+cr.X, l.lineY(y, g.lh, cr.Y)
 	c := s.Code.Cursor
 	if c.A == 0 {
@@ -385,13 +386,13 @@ func paintSel(sl selection, p *wui.Painter, l *lineLayout, line int, sx, y float
 		})
 	}
 	if line < b.line { // 选到了换行
-		c := l.l.Caret(l.u16At(to))
+		c := l.l.Caret(l.runeAt(to))
 		p.Fill(wui.Rect{X: sx + c.X, Y: l.lineY(y, g.lh, c.Y), W: g.cw / 2, H: g.lh}, s.Code.Selection, 0)
 	}
 }
 
 // hatch 在 r 里画 45° 的斜线（对面多出来的行在这边留的空）。cy 是 r 顶上在整个内容里的 y，斜线按内容对齐，滚动时不跳。
-func hatch(p *wui.Painter, r wui.Rect, cy float32, c wui.Color) {
+func hatch(p *wui.Painter, r wui.Rect, cy float32, c style.Color) {
 	if c.A == 0 {
 		return
 	}
@@ -531,7 +532,7 @@ func (d *diffLayer) foldZone(i int, x float32, g geom) int {
 }
 
 // paintFoldArrow 画一个展开箭头（GitHub 那样：一道横线挨着露出来的那头，尖朝露的方向）：dir -1 朝下，1 朝上。
-func paintFoldArrow(p *wui.Painter, cx, cy float32, dir int, c wui.Color) {
+func paintFoldArrow(p *wui.Painter, cx, cy float32, dir int, c style.Color) {
 	const w, h = 4, 2.5
 	f := float32(-dir) // 朝下时 +1
 	bar := cy - f*4.5

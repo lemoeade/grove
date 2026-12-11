@@ -1,0 +1,525 @@
+package ged
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/text"
+)
+
+// tester 是挂着一个 Diff 的无头窗口。测试里直接改 d、改 Style 用的变量，Frame 先 Refresh 再画一帧，
+// 和界面那边“改了就叫 Refresh”一样。
+type tester struct {
+	*wui.Tester
+	d *Diff
+}
+
+func (t *tester) Frame() {
+	t.d.Refresh()
+	t.Tester.Frame()
+}
+
+// Advance 先按 d 现在的样子走一帧（停稳的计时从这里起），再把时钟拨过去。
+func (t *tester) Advance(dt time.Duration) {
+	t.Frame()
+	t.Tester.Advance(dt)
+}
+
+// mounted 把 d 挂在一个 w×h 的窗口里，st 每次刷新时给出现在的样子。
+func mounted(d *Diff, st func() Style, w, h float32) *tester {
+	return &tester{wui.NewTester(func() {
+		wui.Column().Style(style.Width(w), style.Height(h)).Children(func() { View(d, st) })
+	}, w, h), d}
+}
+
+// center 是 r 的中心。
+func center(r wui.Rect) wui.Point { return wui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2} }
+
+// editable 是一个挂着、能改字的单栏编辑器，字是 src。
+func editable(t *testing.T, src string) (*tester, *Diff, *text.Buffer) {
+	t.Helper()
+	b := text.NewBuffer(src)
+	d := NewEditor()
+	th := DefaultTheme(wui.LightTheme())
+	tt := mounted(d, func() Style {
+		d.SetBuffer(b, nil)
+		return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: b}
+	}, 600, 400)
+	tt.Frame()
+	return tt, d, b
+}
+
+// charAt 是第 line 行第 off 个字节那个字在窗口里的左边中间（点它光标落在它前面）。
+func charAt(t *testing.T, d *Diff, line, off int) wui.Point {
+	t.Helper()
+	b, ok := d.CharBox(line, off)
+	if !ok {
+		t.Fatalf("第 %d 行第 %d 个字节没画出来", line, off)
+	}
+	return wui.Point{X: d.Bounds().X + b.X + 1, Y: d.Bounds().Y + b.Y + b.H/2}
+}
+
+// 从窗口来的输入：点一下拿到焦点、放光标，拖选，打字换掉选中的，退格，编辑菜单的撤销；都不用另叫 Refresh。
+func TestMountInput(t *testing.T) {
+	tt, d, b := editable(t, "hello world\nsecond\n")
+	tt.ClickAt(charAt(t, d, 0, 5))
+	if !d.Focused() {
+		t.Fatal("点了一下没拿到焦点")
+	}
+	if line, off, ok := d.Caret(); !ok || line != 0 || off != 5 {
+		t.Fatalf("光标在 %d:%d（%v），该在 0:5", line, off, ok)
+	}
+	tt.Press(charAt(t, d, 0, 6), 0)
+	tt.MoveTo(charAt(t, d, 0, 11))
+	tt.Release(charAt(t, d, 0, 11))
+	tt.Type("go")
+	if got := b.String(); got != "hello go\nsecond\n" {
+		t.Fatalf("拖选以后打字：%q", got)
+	}
+	tt.Key(0, wui.KeyBackspace)
+	if got := b.String(); got != "hello g\nsecond\n" {
+		t.Fatalf("退格：%q", got)
+	}
+	tt.Key(0, wui.KeyEnter)
+	if got := b.String(); got != "hello g\n\nsecond\n" {
+		t.Fatalf("回车：%q", got)
+	}
+	for range 5 {
+		if !tt.Command("undo") {
+			break
+		}
+	}
+	if got := b.String(); got != "hello world\nsecond\n" {
+		t.Fatalf("撤销到头：%q", got)
+	}
+	tt.Release(charAt(t, d, 1, 0)) // 没按着就松开：不该留下拖选
+	if d.selecting {
+		t.Fatal("松开以后还在拖选")
+	}
+}
+
+// Keys 接了的键打出来的字要丢掉（mygo 把接了的键照样交给输入法）；没接的键照样打字。
+func TestMountTakenKeyTypesNothing(t *testing.T) {
+	b := text.NewBuffer("x\n")
+	d := NewEditor()
+	th := DefaultTheme(wui.LightTheme())
+	took := 0
+	tt := mounted(d, func() Style {
+		d.SetBuffer(b, nil)
+		return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b, Keys: func(ev InputEvent) bool {
+			if ev.Kind == InputKeyDown && ev.Key == wui.KeyJ {
+				took++
+				return true
+			}
+			return false
+		}}
+	}, 600, 400)
+	tt.Frame()
+	tt.ClickAt(charAt(t, d, 0, 0))
+	m := d.m
+	if !m.onKey(wui.KeyEvent{Key: wui.KeyJ}) || took != 1 {
+		t.Fatal("Keys 没接到 J")
+	}
+	m.InsertText("j", false, 0, 0)
+	if got := b.String(); got != "x\n" {
+		t.Fatalf("接了的键还打出了字：%q", got)
+	}
+	m.onKey(wui.KeyEvent{Key: wui.KeyK})
+	m.InsertText("k", false, 0, 0)
+	if got := b.String(); got != "kx\n" {
+		t.Fatalf("没接的键没打出字：%q", got)
+	}
+	m.onKey(wui.KeyEvent{Key: wui.KeyJ}) // 接了、没有字跟着来：过了这一下，后面来的字（鼠标选的候选）不能丢
+	tt.Frame()
+	tt.Type("好")
+	if got := b.String(); got != "k好x\n" {
+		t.Fatalf("后来的字被丢了：%q", got)
+	}
+}
+
+// 输入法：拼着的字不进缓冲区、给的上下文是光标那一行（按字数）、打完换成定下的字；带 replace 的换掉那几个字；
+// 不能改字时不让拼。
+func TestMountCompose(t *testing.T) {
+	tt, d, b := editable(t, "😀中文ab\n")
+	tt.ClickAt(charAt(t, d, 0, len("😀中文")))
+	st := d.m.TextInputState()
+	if st.Text != "😀中文ab" || st.Start != 3 || st.End != 3 {
+		t.Fatalf("给输入法的上下文：%+v", st)
+	}
+	if box := charAt(t, d, 0, len("😀中文")); st.Caret.H <= 0 || st.Caret.X < box.X-4 || st.Caret.X > box.X+4 {
+		t.Errorf("候选框的位置 %+v，光标在 %+v", st.Caret, box)
+	}
+	tt.Compose("hao", 3)
+	if d.compose != "hao" || b.String() != "😀中文ab\n" {
+		t.Fatalf("拼着字：compose = %q，缓冲区 %q", d.compose, b.String())
+	}
+	tt.Key(0, wui.KeyEnter) // 拼着字时 ↩ 是输入法的
+	if b.String() != "😀中文ab\n" {
+		t.Fatalf("拼着字时 ↩ 进了缓冲区：%q", b.String())
+	}
+	tt.Type("好")
+	if d.compose != "" || b.String() != "😀中文好ab\n" {
+		t.Fatalf("定了字：compose = %q，缓冲区 %q", d.compose, b.String())
+	}
+	d.m.InsertText("é", true, 4, 5) // 长按 a 选重音
+	if got := b.String(); got != "😀中文好éb\n" {
+		t.Fatalf("换掉第 4 个字：%q", got)
+	}
+	if d.m.RefusesComposition() {
+		t.Error("能改字时不该拒绝拼字")
+	}
+	ro := NewEditor()
+	th := DefaultTheme(wui.LightTheme())
+	tt = mounted(ro, func() Style {
+		ro.SetBuffer(b, nil)
+		return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b, ReadOnly: true}
+	}, 600, 400)
+	tt.Frame()
+	tt.ClickAt(charAt(t, ro, 0, 0))
+	if !ro.m.RefusesComposition() {
+		t.Error("只读时该拒绝拼字")
+	}
+	before := b.String()
+	tt.Type("x")
+	if b.String() != before {
+		t.Errorf("只读时打进了字：%q", b.String())
+	}
+}
+
+// 编辑菜单的命令：问能不能做时不动东西，没选字时“复制”灰着。
+func TestMountCommands(t *testing.T) {
+	b := text.NewBuffer("abc\n")
+	d := NewEditor()
+	th := DefaultTheme(wui.LightTheme())
+	copied := ""
+	tt := mounted(d, func() Style {
+		d.SetBuffer(b, nil)
+		return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b,
+			Copy: func(s string) { copied = s }, Paste: func() string { return "P" }}
+	}, 600, 400)
+	tt.Frame()
+	tt.ClickAt(charAt(t, d, 0, 0))
+	can := func(name string, want bool) {
+		t.Helper()
+		if got := d.m.Command(name, false); got != want {
+			t.Errorf("%s 能不能做 = %v，应 %v", name, got, want)
+		}
+	}
+	can("copy", false)
+	can("cut", false)
+	can("undo", false)
+	can("paste", true)
+	can("selectAll", true)
+	if b.String() != "abc\n" || copied != "" {
+		t.Fatal("只是问，却做了")
+	}
+	tt.Command("selectAll")
+	can("copy", true)
+	tt.Command("copy")
+	if copied != "abc\n" {
+		t.Errorf("复制了 %q", copied)
+	}
+	tt.Command("paste")
+	if b.String() != "P" {
+		t.Errorf("粘贴以后 %q", b.String())
+	}
+	can("undo", true)
+}
+
+// 停稳的悬停由定时器报，不靠别的帧；指针走了报 (-1, 0)。
+func TestMountHover(t *testing.T) {
+	b := text.NewBuffer("abc def\n")
+	d := NewEditor()
+	th := DefaultTheme(wui.LightTheme())
+	var got []int
+	tt := &tester{wui.NewTester(func() {
+		wui.Column().Style(style.Width(600), style.Height(400)).Children(func() {
+			wui.Box().Style(style.Height(50))
+			View(d, func() Style {
+				d.SetBuffer(b, nil)
+				return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b, Hover: func(line, off int) { got = append(got, line, off) }}
+			})
+		})
+	}, 600, 400), d}
+	tt.Frame()
+	tt.MoveTo(charAt(t, d, 0, 4))
+	tt.Tester.Advance(HoverDelay / 2)
+	if len(got) != 0 {
+		t.Fatalf("没停稳就报了：%v", got)
+	}
+	tt.Tester.Advance(HoverDelay)
+	if len(got) != 2 || got[0] != 0 || got[1] != 4 {
+		t.Fatalf("停稳以后报了 %v，应为 [0 4]", got)
+	}
+	if d.hover != 0 {
+		t.Errorf("指针下的行 = %d", d.hover)
+	}
+	tt.MoveTo(wui.Point{X: 300, Y: 10}) // 出了视图
+	if len(got) != 4 || got[2] != -1 || d.hover != -1 {
+		t.Errorf("指针走了：报了 %v，hover = %d", got, d.hover)
+	}
+}
+
+// 改动上那排按钮：指针到那处改动上才有，竖着对齐改动的头一行，点它归按钮；换一处重建，查找条盖过来时让到下面。
+func TestMountHunkBar(t *testing.T) {
+	var before, after []string
+	for i := range 60 {
+		s := "line " + strconv.Itoa(i)
+		before = append(before, s)
+		if i == 5 || i == 40 {
+			s += " changed"
+		}
+		after = append(after, s)
+	}
+	for _, unified := range []bool{false, true} {
+		d := NewDiff()
+		d.SetUnified(unified)
+		d.Set(1, func() ([]string, []string) { return before, after }, nil)
+		th := DefaultTheme(wui.LightTheme())
+		clicked, made := []int(nil), 0
+		tt := mounted(d, func() Style {
+			return Style{Code: th, Font: wui.Font{Size: 13}, HunkBarW: 60,
+				FoldLabel: func(int) string { return "…" },
+				HunkBar: func(bar wui.Element, i int, h Hunk) {
+					made++
+					bar.Children(func() {
+						wui.Box().Label("按钮").Style(style.Width(20), style.Height(16)).OnClick(func() { clicked = append(clicked, i) })
+					})
+				},
+				FindBar: func(bar wui.Element) {
+					bar.Children(func() { wui.Box().Label("查找").Style(style.Width(560), style.Height(30)) })
+				}}
+		}, 600, 400)
+		tt.Frame()
+		if _, ok := tt.Find("按钮"); ok {
+			t.Fatal("指针不在改动上就有按钮")
+		}
+		y := d.nav.top(0) + d.lh/2
+		tt.MoveTo(wui.Point{X: 500, Y: y})
+		r, ok := tt.Find("按钮")
+		if !ok {
+			t.Fatalf("unified=%v：指针到了改动上没有按钮", unified)
+		}
+		if c := center(r); c.Y < y-2 || c.Y > y+2 {
+			t.Errorf("按钮的中间在 %v，那一行的中间在 %v", c.Y, y)
+		}
+		tt.MoveTo(center(r))
+		tt.ClickAt(center(r))
+		if len(clicked) != 1 || clicked[0] != 0 {
+			t.Fatalf("点按钮：%v", clicked)
+		}
+		if !d.sel.empty() || d.selecting {
+			t.Error("点按钮变成了选字")
+		}
+		n := made
+		tt.Frame()
+		tt.Frame()
+		if made != n {
+			t.Errorf("没换改动却重建了按钮：%d → %d", n, made)
+		}
+		d.nav.GoTo(1)
+		tt.Frame()
+		tt.Frame()
+		d.Find.Open = true
+		tt.Frame()
+		tt.Frame()
+		f, ok := tt.Find("查找")
+		if !ok {
+			t.Fatal("查找条没出来")
+		}
+		if want := float32(600 - rulerW - 10 - 560); f.X != want || f.Y != findTop || f.W != 560 {
+			t.Errorf("查找条在 %+v，左边该是 %v", f, want)
+		}
+		if d.search.box != f {
+			t.Errorf("记着的查找条 %+v，实际 %+v", d.search.box, f)
+		}
+		d.Find.Open = false
+		tt.Frame()
+		if _, ok := tt.Find("查找"); ok || d.search.box.W != 0 {
+			t.Error("查找条没收掉")
+		}
+	}
+}
+
+// 卸下以后 Refresh、排着的定时器都不再动它；再挂上照样画，状态（滚到哪、光标）还在。两处先后挂同一个时后挂的算数。
+func TestMountAgain(t *testing.T) {
+	lines := make([]string, 200)
+	for i := range lines {
+		lines[i] = "line " + strconv.Itoa(i)
+	}
+	b := text.NewBuffer(strings.Join(lines, "\n"))
+	d := NewEditor()
+	th := DefaultTheme(wui.LightTheme())
+	on := wui.NewSignal(true)
+	tt := &tester{wui.NewTester(func() {
+		wui.Column().Style(style.Width(600), style.Height(400)).Children(func() {
+			wui.Show(on, func() {
+				View(d, func() Style {
+					d.SetBuffer(b, nil)
+					return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b, Hover: func(int, int) {}}
+				})
+			})
+		})
+	}, 600, 400), d}
+	tt.Frame()
+	d.PlaceCaret(100, 2)
+	tt.Frame()
+	y := d.ScrollY
+	if y <= 0 {
+		t.Fatal("没滚到光标")
+	}
+	tt.MoveTo(wui.Point{X: 200, Y: 100})
+	on.Set(false)
+	tt.Frame()
+	if d.m != nil {
+		t.Fatal("卸下以后还挂着")
+	}
+	d.Refresh()
+	tt.Tester.Advance(2 * HoverDelay)
+	on.Set(true)
+	tt.Frame()
+	tt.Frame()
+	if line, off, _ := d.Caret(); d.m == nil || d.ScrollY != y || line != 100 || off != 2 {
+		t.Errorf("再挂上：滚到 %v（原来 %v），光标 %d:%d", d.ScrollY, y, line, off)
+	}
+}
+
+// style 读的信号变了（换深浅色），不叫 Refresh 也重画。
+func TestMountFollowsSignals(t *testing.T) {
+	d := plainEd(t, []string{"a", "b"})
+	dark := wui.NewSignal(false)
+	tt := mounted(d, func() Style {
+		th := wui.LightTheme()
+		if dark.Get() {
+			th = wui.DarkTheme()
+		}
+		return Style{Code: DefaultTheme(th), Font: wui.Font{Size: 13}}
+	}, 200, 100)
+	tt.Frame()
+	before := tt.Image().RGBAAt(150, 80)
+	dark.Set(true)
+	tt.Tester.Frame()
+	if after := tt.Image().RGBAAt(150, 80); after == before {
+		t.Errorf("换了深浅色底色没变：%v", after)
+	}
+}
+
+// 什么都没变时不再要帧：不然开着的文件一直占着 CPU。
+func TestMountIdle(t *testing.T) {
+	tt, d, _ := editable(t, "abc\n")
+	tt.ClickAt(charAt(t, d, 0, 1))
+	tt.Tester.Advance(2 * time.Second)
+	n := 0
+	st := d.m.style
+	d.m.style = func() Style { n++; return st() }
+	tt.Tester.Advance(2 * time.Second)
+	if n != 0 {
+		t.Errorf("闲着时刷新了 %d 次", n)
+	}
+}
+
+// 旁边的东西变了不重画编辑器（0.11 里窗口的每一帧都重建、重画它）。
+func TestMountLeftAloneBySiblings(t *testing.T) {
+	d := plainEd(t, []string{"a", "b"})
+	th := DefaultTheme(wui.LightTheme())
+	label := wui.NewSignal("0")
+	asked, painted := 0, 0
+	tt := &tester{wui.NewTester(func() {
+		wui.Column().Style(style.Width(400), style.Height(200)).Children(func() {
+			wui.Text(label).Style(style.Height(20))
+			View(d, func() Style {
+				asked++
+				return Style{Code: th, Font: wui.Font{Size: 13}, LineMarks: func(int) []Mark { painted++; return nil }}
+			})
+		})
+	}, 400, 200), d}
+	tt.Frame()
+	tt.Frame()
+	if painted == 0 {
+		t.Fatal("没画")
+	}
+	asked, painted = 0, 0
+	for i := range 5 {
+		label.Set(strconv.Itoa(i + 1))
+		tt.Tester.Frame()
+	}
+	if asked != 0 || painted != 0 {
+		t.Errorf("旁边的字变了五次，问了 %d 次样子、画了 %d 行", asked, painted)
+	}
+}
+
+// 挂上以前就跳到了某处改动：不用动指针、不用再叫 Refresh，按钮自己出来，摆在那处改动上。
+func TestMountHunkBarAtFirst(t *testing.T) {
+	var before, after []string
+	for i := range 200 {
+		before = append(before, "line "+strconv.Itoa(i))
+		after = append(after, "line "+strconv.Itoa(i))
+	}
+	after[150] += " changed"
+	d := NewDiff()
+	d.Set(1, func() ([]string, []string) { return before, after }, nil)
+	d.nav.GoTo(0)
+	th := DefaultTheme(wui.LightTheme())
+	tt := mounted(d, func() Style {
+		return Style{Code: th, Font: wui.Font{Size: 13}, HunkBarW: 60, FoldLabel: func(int) string { return "…" },
+			HunkBar: func(bar wui.Element, i int, h Hunk) {
+				bar.Children(func() { wui.Box().Label("按钮").Style(style.Width(20), style.Height(16)) })
+			}}
+	}, 600, 400)
+	for range 3 {
+		tt.Tester.Frame()
+	}
+	r, ok := tt.Find("按钮")
+	if !ok {
+		t.Fatal("按钮没出来")
+	}
+	if c, y := center(r).Y, d.nav.top(0)+d.lh/2; c < y-2 || c > y+2 {
+		t.Errorf("按钮的中间在 %v，改动那行的中间在 %v", c, y)
+	}
+}
+
+// 右键：先记下按在哪、挪光标，菜单才开；⌃点也是；按在滚动条那一列上没有菜单。
+func TestMountContextMenu(t *testing.T) {
+	b := text.NewBuffer(strings.Repeat("abc def\n", 100))
+	d := NewEditor()
+	th := DefaultTheme(wui.LightTheme())
+	var at []int
+	tt := &tester{wui.NewTester(func() {
+		wui.Column().Style(style.Width(600), style.Height(400)).Children(func() {
+			View(d, func() Style {
+				d.SetBuffer(b, nil)
+				return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b}
+			}).ContextMenu(func(m *wui.Menu) {
+				if d.ContextMenu().None() {
+					return
+				}
+				at = append(at, d.ContextMenu().Spot().Line)
+				m.Item("复制")
+			})
+		})
+	}, 600, 400), d}
+	tt.Frame()
+	tt.RightClickAt(charAt(t, d, 2, 1))
+	if len(tt.Menu()) != 1 || len(at) != 1 || at[0] != 2 {
+		t.Fatalf("右键：菜单 %v，对着第 %v 行", tt.Menu(), at)
+	}
+	if line, _, _ := d.Caret(); line != 2 || d.selecting {
+		t.Errorf("右键以后光标在第 %d 行，拖选 = %v", line, d.selecting)
+	}
+	tt.CloseMenu()
+	tt.RightClickAt(wui.Point{X: 600 - rulerW/2, Y: 100})
+	if len(tt.Menu()) != 0 || len(at) != 1 || d.vp.drag {
+		t.Errorf("滚动条上右键：菜单 %v，拖着滚动条 = %v", tt.Menu(), d.vp.drag)
+	}
+	p := charAt(t, d, 4, 1)
+	tt.Press(p, wui.Ctrl)
+	tt.Release(p)
+	if n := len(at); len(tt.Menu()) != 1 || at[n-1] != 4 {
+		t.Errorf("⌃点：菜单 %v，对着 %v", tt.Menu(), at)
+	}
+}

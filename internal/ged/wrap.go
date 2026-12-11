@@ -302,7 +302,7 @@ func (l *lineLayout) caretRow(off int) int {
 	if l.n <= 1 || l.lt <= 0 {
 		return 0
 	}
-	c := l.l.Caret(l.u16At(off))
+	c := l.l.Caret(l.runeAt(off))
 	return min(l.n-1, int(math.Round(float64(c.Y/l.lt))))
 }
 

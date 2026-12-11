@@ -136,10 +136,10 @@ func (st *sticky) at(x, y float32, g geom) stickyHit {
 }
 
 // input 接吸着的行上的指针（不在拖滚动条、拖选、拖选行的时候）：悬停垫一层，按下跳到那一行（滚到它刚好露在还吸着的那几行下面）。
-func (st *sticky) input(ev wui.InputEvent, g geom) (took, handled bool) {
+func (st *sticky) input(ev InputEvent, g geom) (took, handled bool) {
 	d := st.d
 	switch ev.Kind {
-	case wui.InputPointerMove:
+	case InputPointerMove:
 		h := st.at(ev.X, ev.Y, g)
 		changed := h != st.hover
 		st.hover = h
@@ -147,7 +147,7 @@ func (st *sticky) input(ev wui.InputEvent, g geom) (took, handled bool) {
 			return changed, true
 		}
 		return changed, false
-	case wui.InputPointerDown:
+	case InputPointerDown:
 		h := st.at(ev.X, ev.Y, g)
 		if !h.ok || ev.Button != 0 {
 			return false, false

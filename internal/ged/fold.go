@@ -529,7 +529,7 @@ func (fo *folder) paintEllipsis(p *wui.Painter, r wui.Rect, l *lineLayout, line 
 // ellipsisAt 是 (x, y)（本地坐标）点在哪一行的“⋯”上。
 func (fo *folder) ellipsisAt(x, y float32) (int, bool) {
 	for line, b := range fo.ellipses {
-		if b.Contains(x, y) && fo.has(line) {
+		if b.Contains(wui.Point{X: x, Y: y}) && fo.has(line) {
 			return line, true
 		}
 	}

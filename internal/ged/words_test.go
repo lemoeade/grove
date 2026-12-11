@@ -224,9 +224,6 @@ func TestWideAndClean(t *testing.T) {
 			t.Errorf("wide(%q) = %v，要 %v", r, got, want)
 		}
 	}
-	if utf16Len('a') != 1 || utf16Len('中') != 1 || utf16Len('😀') != 2 {
-		t.Error("utf16Len 不对")
-	}
 	if got := clean("abc\r"); got != "abc" {
 		t.Errorf("clean 去 \\r：%q", got)
 	}

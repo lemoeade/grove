@@ -548,8 +548,8 @@ func (sr *Search) scroll(g geom, s *Style) {
 	if d.unified {
 		side, d.side = 0, m.side
 	}
-	x0 := l.l.Caret(l.u16At(m.start)).X
-	x1 := l.l.Caret(l.u16At(m.end)).X
+	x0 := l.l.Caret(l.runeAt(m.start)).X
+	x1 := l.l.Caret(l.runeAt(m.end)).X
 	room := g.paneW[m.side] - g.textX - g.right
 	if x0 < d.scrollX[side] || x1 > d.scrollX[side]+room {
 		x := max(0, x0-room/3)

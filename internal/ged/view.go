@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -21,40 +22,40 @@ type Style struct {
 	Font       wui.Font // 等宽字体（Family、Size）
 	LineHeight float32  // 行高是字号的几倍，0 为 1.5
 
-	AddedLine, DeletedLine wui.Color // 改了的整行的底
-	AddedWord, DeletedWord wui.Color // 行里改了的字的底，叠在整行的底上
-	AddedMark, DeletedMark wui.Color // 改了的行的行号和 + −
-	PlainNumbers           bool      // 改了的行的行号也用 Code.LineNumber（VS Code 那样只有 + − 带颜色）
-	Filler                 wui.Color // 对面多出的行在这边留的空：斜线
-	FoldBack, FoldText     wui.Color // 折起来的一段
-	FoldHover              wui.Color
-	Divider                wui.Color // 两边中间的线
-	Ruler                  wui.Color // 右边概览条的底
+	AddedLine, DeletedLine style.Color // 改了的整行的底
+	AddedWord, DeletedWord style.Color // 行里改了的字的底，叠在整行的底上
+	AddedMark, DeletedMark style.Color // 改了的行的行号和 + −
+	PlainNumbers           bool        // 改了的行的行号也用 Code.LineNumber（VS Code 那样只有 + − 带颜色）
+	Filler                 style.Color // 对面多出的行在这边留的空：斜线
+	FoldBack, FoldText     style.Color // 折起来的一段
+	FoldHover              style.Color
+	Divider                style.Color // 两边中间的线
+	Ruler                  style.Color // 右边概览条的底
 
 	UIFont    wui.Font           // 折叠条上的字
 	FoldLabel func(n int) string // 折叠条上写什么（“12 行未修改”）
 	// FoldScope 是折叠条上数字后面写的、下面那处改动在哪（VS Code 那样写所在的函数那一行）：old 是这段之后第一处改动
 	// 在旧的一边的第几行（从 0 起；加的行算插在它后面那一行）。返回种类的小字（可空）和那一行的字，text 为空不写；nil 不写。
 	FoldScope func(old int) (mark, text string)
-	ScopeText wui.Color // FoldScope 那行字的颜色（0 时用 FoldText）
-	Label     string    // 无障碍名
-	Tab       int       // 制表符几格，0 为 4
+	ScopeText style.Color // FoldScope 那行字的颜色（0 时用 FoldText）
+	Label     string      // 无障碍名
+	Tab       int         // 制表符几格，0 为 4
 
 	// HunkBar 往指针下（或刚跳到的）那处改动头一行的那排按钮里放东西，nil 不放；i 是第几处改动。按钮的无障碍名、
 	// 悬停提示由界面那边给。按钮放在专门让出来的一条里（HunkBarW 宽：并排在两栏中间，统一在最左边），不盖字。
-	HunkBar  func(c *wui.Context, bar wui.Element, i int, h Hunk)
+	HunkBar  func(bar wui.Element, i int, h Hunk)
 	HunkBarW float32
 	// Copy 接 ⌘C（编辑菜单的“复制”）复制选中的字；nil 不接。
 	Copy func(text string)
 	// Keys 在视图有键盘焦点时先拿到按下的键（界面那边接 J / K 跳改动这类），接了返回 true；没接的视图自己接
 	// （↑ ↓ 翻页 Home End 滚动、Esc 取消选择）。
-	Keys func(ev wui.InputEvent) bool
+	Keys func(ev InputEvent) bool
 	// Lines / SetLines 是点行号选的行（行级暂存用）：哪边（0 旧、1 新）、第 start 到第 end 行（两头都算，从 0 起）。
 	// 选中的行存在调用方那里（和 mygo 的 Diff 共用一份）。都给了才能选；没给时点行号和点正文一样是选字。
 	Lines    func() (side, start, end int, ok bool)
 	SetLines func(side, start, end int, ok bool)
-	LineSel  wui.Color // 选中的行的底
-	LineMark wui.Color // 选中的行左边的竖条
+	LineSel  style.Color // 选中的行的底
+	LineMark style.Color // 选中的行左边的竖条
 	// Buf 是就地编辑时新的一边的缓冲区（nil 只看）：新的一边能放光标、打字、删、粘贴、撤销，改的直接是它（见 edit.go）。
 	// 给了 Buf 时新的一边的内容也要从它来。
 	Buf *text.Buffer
@@ -66,7 +67,7 @@ type Style struct {
 	Paste func() string
 	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，每帧 Search().Set；
 	// ↩ / ⇧↩ 调 Search().Step，Esc 调 Search().Close。nil 不画（也不涂找到的字）。
-	FindBar func(c *wui.Context, bar wui.Element)
+	FindBar func(bar wui.Element)
 	// Wrap 是长行折到下一行显示（自动换行）：一行占几行高按两边折出来多的那边算，不横着滚。
 	Wrap bool
 	// Bindings 是就地编辑时改过的键（叠在 text.DefaultBindings 上，先查它；绑到 NoCommand 的键算拿走）。
@@ -78,7 +79,7 @@ type Style struct {
 	// Sticky 是粘性滚动（见 sticky.go）：side 那边顶上吸了 k 行时紧挨着它们下面的是第 rowLine(k) 行，返回该吸的行
 	// （从外到里，最多 max 行，像 VS Code 那样一行吸着、下一行再看它下面的）。nil 不吸。
 	Sticky       func(side int, rowLine func(k int) int, max int) []int
-	StickyShadow wui.Color // 吸着的行下面那道阴影（三像素渐淡）
+	StickyShadow style.Color // 吸着的行下面那道阴影（三像素渐淡）
 	// Minimap 是单栏编辑器右边画缩略图（见 minimap.go，照 VS Code 的小地图）：每行按词的颜色画成细条，点、拖滚动。
 	Minimap bool
 	// Guides 是画缩进参考线（颜色是 Code.IndentGuide，就地编辑时光标那一块的是 ActiveIndentGuide，见 guides.go）。
@@ -88,7 +89,7 @@ type Style struct {
 
 	// 下面这些是单栏编辑器（editor.go）给界面那边留的口子。
 	// Intercept 先拿到视图的每个输入（界面那边接多光标、补全列表这些），接了返回 true，视图就不管了。
-	Intercept func(ev wui.InputEvent) bool
+	Intercept func(ev InputEvent) bool
 	// Fallback 做 ged 自己不做的编辑器命令（多光标、补全、跳到定义……：界面那边交给 mygo 的 State），做了返回 true。
 	Fallback func(cmd editor.Command) bool
 	// Changed 在视图接了一个输入以后调（光标挪了、字改了：界面那边同步给 mygo 的 State）。
@@ -108,16 +109,16 @@ type Style struct {
 	LineMarks func(line int) []Mark
 	// LineFill 给第 line 行整行的底色和行号左边竖条的颜色（冲突块：我的、共同祖先、他们的，<<<<<<< 那行一道红条）；
 	// 零值不画。只问画出来的行。nil 没有。
-	LineFill func(line int) (back, bar wui.Color)
+	LineFill func(line int) (back, bar style.Color)
 	// Squiggles 是字下面的波浪线（诊断）。
 	Squiggles []Squiggle
 	// Notes 是画在行尾后面的淡字（行内 blame），颜色 NoteColor；不占位置，光标、选择碰不到它。
 	Notes     []Note
 	NoteHover func(line int) // 指针在第 line 行的 Notes 上停稳了（HoverDelay）；走了和 Hover 一样报 Hover(-1, 0)。nil 不接
-	NoteColor wui.Color
+	NoteColor style.Color
 	// Brackets 是括号按层上色（VS Code 的 bracket pair colorization）用的几种颜色，一层一种、轮着用；
 	// 字符串、注释里的括号不算。空的不上色。
-	Brackets []wui.Color
+	Brackets []style.Color
 }
 
 // Note 是第 Line 行行尾后面的一段淡字（开头的空格算隔开的距离）。
@@ -141,12 +142,12 @@ const (
 // Mark 是单栏编辑器一行里第 Start 到 End 个字节的底色（Style.LineMarks）。
 type Mark struct {
 	Start, End int
-	Color      wui.Color
+	Color      style.Color
 }
 
 type Squiggle struct {
 	Range
-	Color wui.Color
+	Color style.Color
 }
 
 // Range 是单栏编辑器里的一段选择：从第 AL 行第 AO 个字节到光标那头第 BL 行第 BO 个字节（行从 0 起）。
@@ -218,6 +219,7 @@ type viewCore struct {
 	gutter   bool        // 指针在行号上（能选行时）
 	textLeft [2]float32  // 两边正文从哪开始（画的坐标，上一帧的），给测试用
 	menu     ContextMenu // 右键菜单（menu.go）
+	m        *mount      // 挂在哪个窗口里（mount.go），没挂着为 nil
 }
 
 // setStyle 把本帧样式按值写进 viewCore 并标记已设置。
@@ -269,7 +271,7 @@ type editLayer struct {
 	goalX        float32  // 上下挪光标时横着想停在哪（正文里的 x），-1 没有
 	reveal       bool     // 下一帧把光标滚进视图
 	keyed        bool     // 上一个输入是键盘（键、字、命令），不是指针、滚轮：光标因它滚进视图时上下多留几行余量（revealCaret）
-	caretBox     wui.Rect // 上一帧光标画在哪（本地坐标），输入法的候选框跟着
+	caretBox     wui.Rect // 上一次画的光标在哪（本地坐标），输入法的候选框跟着
 	hist         undoLog  // 撤销分组（undo.go）
 	keys         keymap   // 按了一半的和弦（keys.go）
 }
@@ -686,7 +688,12 @@ func (d *diffLayer) LineCount() int {
 }
 
 // Bounds 是上一帧视图画在哪（窗口里的坐标，测试按它点）。
-func (d *viewCore) Bounds() wui.Rect { return d.box }
+func (d *viewCore) Bounds() wui.Rect {
+	if d.m != nil {
+		return d.m.root.Bounds()
+	}
+	return d.box
+}
 
 // RowHeight 是上一帧的行高（还没画过是 0）。
 func (d *viewCore) RowHeight() float32 { return d.lh }
@@ -766,13 +773,6 @@ func clean(s string) string {
 		s = s[:runeFloor(s, lineMax)]
 	}
 	return s
-}
-
-func utf16Len(r rune) int {
-	if r >= 0x10000 {
-		return 2
-	}
-	return 1
 }
 
 func (s *Style) tabSize() int {
@@ -943,130 +943,4 @@ func lineOf(r Row, side int) int {
 		return r.Old
 	}
 	return r.New
-}
-
-// View 建 Diff 的视图（并排，或 SetUnified 后统一的一栏）：自己管滚动（竖着、横着都是两边一起走），
-// 只排、只画看得见的行。点折叠条展开那一段。
-func View(c *wui.Context, key any, d *Diff, s Style) wui.Element {
-	if d.hover >= d.nrows() {
-		d.hover = -1
-	}
-	if d.nav.cur >= len(d.nav.list) {
-		d.nav.cur = -1
-	}
-	d.setStyle(s)
-	st := &d.style
-	d.wrap.set(st.Wrap)
-	d.editable, d.buf = st.Buf != nil && !st.ReadOnly, st.Buf
-	if d.bare = d.plain && st.NoGutter; d.bare {
-		d.fold.unfoldAll()
-	}
-	if !d.editable {
-		d.compose = ""
-	}
-	d.vp.still = c.Preferences().ReduceMotion
-	d.vp.step(c)
-	if d.w > 0 { // 跳到哪处在建视图时就滚过去：改动上那排按钮按滚好的位置摆（还没画过的等画的时候）
-		g := d.geomNow(st)
-		d.vp.apply(g)
-		d.revealCaret(g, st)
-		d.search.scroll(g, st)
-		d.vp.clamp(g)
-	}
-	el := wui.Box(c.Key(key)).Grow(1).MinHeight(0).MinWidth(0).Clip().Background(st.Code.Background).Label(st.Label).
-		Focusable().FocusRing(false)
-	if d.focus {
-		d.focus = false
-		el.Focus(wui.FocusOptions{PreventScroll: true})
-	}
-	if d.focused = el.Focused(); !d.focused {
-		d.keys.cancel() // 按了和弦的第一个键以后焦点走了：回来时不再等第二个键
-	}
-	if _, ok := d.caret(st); ok { // 就地编辑、有光标：收字和输入法（候选框在光标处）
-		el.TextCaret(d.caretBox)
-	}
-	if !el.Hovered() && !d.vp.drag && d.vp.hdrag == 0 && !d.split.drag && !d.mm.drag { // 指针走了（没有“离开”事件，问 Hovered）
-		d.hover, d.onBar, d.vp.hover, d.split.hover, d.mm.on = -1, false, 0, false, false
-		d.sticky.hover, d.fold.hover = stickyHit{}, false
-	}
-	switch {
-	case d.mm.on || d.mm.drag:
-		el.Cursor(wui.CursorDefault)
-	case d.split.hover || d.split.drag:
-		el.Cursor(wui.CursorResizeEW)
-	case d.vp.hover > 0 && !d.selecting && !d.picking || d.vp.hdrag > 0:
-		el.Cursor(wui.CursorDefault)
-	case d.hover >= 0 && d.row(d.hover).Kind == Fold && !d.onBar:
-		el.Cursor(wui.CursorPointer)
-	case d.gutter && !d.selecting || d.picking:
-		el.Cursor(wui.CursorDefault)
-	case d.hover >= 0 && !d.onBar || d.selecting:
-		el.Cursor(wui.CursorText)
-	}
-	el.Draw(func(p *wui.Painter, r wui.Rect) {
-		st := &d.style
-		g := d.geom(st, r.W, r.H, p.Scale())
-		d.w, d.h, d.lh, d.box = r.W, r.H, g.lh, r
-		d.textLeft = [2]float32{r.X + g.paneX[0] + g.textX, r.X + g.paneX[1] + g.textX}
-		d.vp.apply(g)
-		d.revealCaret(g, st)
-		d.search.scroll(g, st)
-		d.vp.clamp(g)
-		p.Clip(r, 0, func() { d.paint(p, r, g, st) }) // 最后一行露一半时别画到下面那栏上
-	})
-	el.HandleInput(func(ev wui.InputEvent) bool {
-		st := &d.style
-		if st.Intercept != nil && st.Intercept(ev) {
-			return true
-		}
-		took := d.input(ev, st)
-		if took && st.Changed != nil {
-			st.Changed()
-		}
-		return took
-	})
-	d.dwell.tick(c, el.Hovered(), st)
-	cur := ""
-	if d.plain && d.sel.b.line < len(d.lines[1]) {
-		cur = clean(d.lines[1][d.sel.b.line])
-	}
-	d.occ.tick(c, st, cur)
-	size, fsize := d.barBox, d.search.box
-	d.barBox, d.search.box = wui.Rect{}, wui.Rect{}
-	findOpen := d.Find.Open && st.FindBar != nil
-	if findOpen {
-		el.Children(func() {
-			bar := wui.Row(c).Key("find bar").Absolute().Right(rulerW + 10).Top(findTop).Cursor(wui.CursorDefault)
-			d.style.FindBar(c, bar)
-			if b := bar.Bounds(); b.W > 0 {
-				fsize = b
-			} else if fsize.W == 0 {
-				fsize = wui.Rect{W: 300, H: 32}
-			}
-			d.search.box = wui.Rect{X: d.w - rulerW - 10 - fsize.W, Y: findTop, W: fsize.W, H: fsize.H}
-		})
-	}
-	if i := d.nav.bar(); i >= 0 && st.HunkBar != nil {
-		el.Children(func() {
-			g := d.geomNow(st)
-			left, top := g.paneX[1]-g.act, d.nav.top(i)+(d.lh-size.H)/2
-			if size.H == 0 {
-				top = d.nav.top(i)
-			}
-			if findOpen && left+g.act > d.search.box.X { // 窄得查找条盖过来了：放到它下面
-				top = max(top, findTop+fsize.H+4)
-			}
-			bar := wui.Row(c).Key("hunk bar").Absolute().Left(left).Top(top).Width(g.act).Justify(wui.Center).
-				Cursor(wui.CursorDefault).KeepFocus()
-			d.style.HunkBar(c, bar, i, d.nav.list[i])
-			// Bounds 是上一帧的（跳了一处改动后位置就不对了），只拿它的大小，位置按这一帧摆的算；还没量过先当 80 × 一行
-			if b := bar.Bounds(); b.W > 0 {
-				size = b
-			} else if size.W == 0 {
-				size = wui.Rect{W: g.act, H: d.lh}
-			}
-			d.barBox = wui.Rect{X: left, Y: top, W: size.W, H: size.H}
-		})
-	}
-	return el
 }

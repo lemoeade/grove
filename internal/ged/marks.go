@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 )
 
@@ -42,7 +43,7 @@ func (d *diffLayer) paintChange(p *wui.Painter, x0, y, h float32, line int, g ge
 }
 
 // deletedMark 是删掉的行留下的记号：行与行之间朝右的红三角（VS Code 那样）。
-func deletedMark(p *wui.Painter, x, y, lh float32, c wui.Color) {
+func deletedMark(p *wui.Painter, x, y, lh float32, c style.Color) {
 	k := min(lh*0.25, 4)
 	pts := [4][2]float32{{x, y - k}, {x + k + 1, y}, {x, y + k}, {x, y - k}}
 	p.StrokePolyline(pts[:], 1.5, c)
@@ -132,7 +133,7 @@ func (d *diffLayer) paintSquiggles(p *wui.Painter, l *lineLayout, line int, sx, 
 	if sq == nil {
 		sq = s.Squiggles
 	}
-	if len(sq) == 0 || l.l == nil {
+	if len(sq) == 0 || !l.l.ok() {
 		return
 	}
 	// 用 g.sqMax（前缀最大 BL）二分跳过所有在 line 之前已结束的诊断；未构建索引时直接二分 AL（或按单行定位）。
@@ -176,7 +177,7 @@ func (d *diffLayer) paintSquiggles(p *wui.Painter, l *lineLayout, line int, sx, 
 				b = a + 1 // 空行：画一个字宽
 			}
 		}
-		lo, hi := l.u16At(a), l.u16At(b)
+		lo, hi := l.runeAt(a), l.runeAt(b)
 		if hi > lo {
 			l.eachRect(a, b, y, g.lh, func(rx, ry, rw float32) {
 				squiggle(p, sx+rx, sx+rx+max(rw, 2), ry+g.lh-2.5, q.Color)
@@ -189,7 +190,7 @@ func (d *diffLayer) paintSquiggles(p *wui.Painter, l *lineLayout, line int, sx, 
 }
 
 // squiggle 是 x0 到 x1 之间、以 y 为中线的一道波浪线（每 4 pt 一个来回）；常见长度走栈上数组零分配。
-func squiggle(p *wui.Painter, x0, x1, y float32, c wui.Color) {
+func squiggle(p *wui.Painter, x0, x1, y float32, c style.Color) {
 	const step, amp = 2, 1.2
 	var stack [64][2]float32
 	pts := stack[:0]
@@ -220,7 +221,7 @@ func paintNotes(p *wui.Painter, lc *layoutCache, l *lineLayout, line int, sx, y 
 	if ns == nil {
 		ns = s.Notes
 	}
-	if len(ns) == 0 || l.l == nil {
+	if len(ns) == 0 || !l.l.ok() {
 		return
 	}
 	k := sort.Search(len(ns), func(i int) bool { return ns[i].Line >= line })
@@ -229,7 +230,7 @@ func paintNotes(p *wui.Painter, lc *layoutCache, l *lineLayout, line int, sx, y 
 		if n.Text == "" {
 			continue
 		}
-		cr := l.l.Caret(l.u16At(int(l.srcLen)))
+		cr := l.l.Caret(l.runeAt(int(l.srcLen)))
 		base := l.lineY(y, g.lh, cr.Y) + (g.lh-(g.asc+g.desc))/2 + g.asc
 		p.Glyphs(lc.shapeCached(n.Text, s.Font), sx+cr.X, base, s.NoteColor)
 	}
@@ -237,7 +238,7 @@ func paintNotes(p *wui.Painter, lc *layoutCache, l *lineLayout, line int, sx, y 
 
 // paintMarks 画第 line 行上的 Style.LineMarks（找到的字那样的底，在选中的字下面）。
 func (d *diffLayer) paintMarks(p *wui.Painter, l *lineLayout, line int, sx, y float32, g geom, s *Style) {
-	if s.LineMarks == nil || l.l == nil {
+	if s.LineMarks == nil || !l.l.ok() {
 		return
 	}
 	for _, m := range s.LineMarks(line) {

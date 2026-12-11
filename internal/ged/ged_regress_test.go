@@ -23,14 +23,12 @@ func TestTripleClickLastLine(t *testing.T) {
 		d := NewEditor()
 		d.SetBuffer(buf, editor.LanguageFor("a.txt"))
 		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf}
-		tt := wui.NewTester(func(c *wui.Context) {
-			wui.Column(c).Width(400).Height(200).Children(func() { View(c, "ed", d, st) })
-		}, 400, 200)
+		tt := mounted(d, func() Style { return st }, 400, 200)
 		tt.Frame()
 		g := d.geomNow(&st)
 		last := len(d.lines[1]) - 1
-		ev := wui.InputEvent{
-			Kind:   wui.InputPointerDown,
+		ev := InputEvent{
+			Kind:   InputPointerDown,
 			Button: 0,
 			Clicks: 3,
 			X:      g.paneX[1] + g.textX + 2,
@@ -87,13 +85,11 @@ func TestExtraCursorsClampedAndCleared(t *testing.T) {
 	s.Font = wui.Font{Family: "monospace", Size: 13}
 	jumped := false
 	s.Definition = func(line, off int) { jumped = true }
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(400).Height(200).Children(func() { View(c, "ed", d, *s) })
-	}, 400, 200)
+	tt := mounted(d, func() Style { return *s }, 400, 200)
 	tt.Frame()
 	g := d.geomNow(s)
-	d.input(wui.InputEvent{
-		Kind:   wui.InputPointerDown,
+	d.input(InputEvent{
+		Kind:   InputPointerDown,
 		Button: 0,
 		Clicks: 1,
 		Mods:   wui.Super,
@@ -109,7 +105,7 @@ func TestExtraCursorsClampedAndCleared(t *testing.T) {
 	s.Font = wui.Font{Family: "monospace", Size: 13}
 	d.setStyle(*s)
 	d.w, d.lh = 400, 20
-	d.menu.at(wui.InputEvent{X: g.paneX[1] + g.textX + 2, Y: g.lh / 2}, g, s)
+	d.menu.at(InputEvent{X: g.paneX[1] + g.textX + 2, Y: g.lh / 2}, g, s)
 	if len(d.extra) != 0 {
 		t.Errorf("右键后 d.extra = %v", d.extra)
 	}
@@ -159,12 +155,12 @@ func TestMultiCursorBatch1000(t *testing.T) {
 
 	start := time.Now()
 	// 1) 打字
-	d.editInput(wui.InputEvent{Kind: wui.InputText, Text: "_ok"}, g, s)
+	d.editInput(InputEvent{Kind: InputText, Text: "_ok"}, g, s)
 	// 2) 退格
 	d.exec(editor.Backspace, d.sel.b, g, s)
 	// 3) 粘贴
 	s.Paste = func() string { return "K!" }
-	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "paste"}, g, s)
+	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
 	// 4) 换行
 	d.exec(editor.Newline, d.sel.b, g, s)
 	elapsed := time.Since(start)
@@ -225,7 +221,7 @@ func BenchmarkMultiCursor1000(b *testing.B) {
 		}
 		d.setCursors(sels, n-1)
 		b.StartTimer()
-		d.editInput(wui.InputEvent{Kind: wui.InputText, Text: "x"}, g, s)
+		d.editInput(InputEvent{Kind: InputText, Text: "x"}, g, s)
 	}
 }
 
@@ -279,9 +275,7 @@ func TestDiffWrapShapedNoRebuild(t *testing.T) {
 		d.SetUnified(unified)
 		d.Set(1, func() ([]string, []string) { return old, cur }, nil)
 		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: true}
-		tt := wui.NewTester(func(c *wui.Context) {
-			wui.Column(c).Width(500).Height(300).Children(func() { View(c, "diff", d, st) })
-		}, 500, 300)
+		tt := mounted(d, func() Style { return st }, 500, 300)
 		tt.Frame()
 		d.wrap.ensureTops()
 		// 模拟第 10 行排完后视觉行数与估算不同：修改已存估算再调 shaped
@@ -562,9 +556,7 @@ func TestMiscGedRegressions(t *testing.T) {
 	d3.SetBuffer(text.NewBuffer("a\nb\n"), editor.LanguageFor("a.go"))
 	d3.sticky.hover, d3.fold.hover = stickyHit{side: 1, k: 0, ok: true}, true
 	st3 := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}}
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(400).Height(200).Children(func() { View(c, "ed", d3, st3) })
-	}, 400, 200)
+	tt := mounted(d3, func() Style { return st3 }, 400, 200)
 	tt.Frame()
 	if d3.sticky.hover != (stickyHit{}) || d3.fold.hover {
 		t.Errorf("未悬停时未清状态：sticky.hover=%+v fold.hover=%v", d3.sticky.hover, d3.fold.hover)
@@ -618,9 +610,7 @@ func TestMiscGedRegressions(t *testing.T) {
 			{Line: 1, Text: "earlier"},
 		},
 	}
-	tt5 := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(400).Height(200).Children(func() { View(c, "ed5", d5, st5) })
-	}, 400, 200)
+	tt5 := mounted(d5, func() Style { return st5 }, 400, 200)
 	tt5.Frame()
 }
 
@@ -724,9 +714,7 @@ func TestCachesTrimAndMemoization(t *testing.T) {
 		NoteColor: th.LineNumber,
 		Squiggles: []Squiggle{{Range: Range{AL: 0, AO: 0, BL: 0, BO: 4}, Color: th.Deleted}},
 	}
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(600).Height(200).Children(func() { View(c, "ed", d, st) })
-	}, 600, 200)
+	tt := mounted(d, func() Style { return st }, 600, 200)
 	tt.Frame()
 	if !d.cache.glyphsReady || len(d.cache.shaped) == 0 || len(d.cache.m) == 0 {
 		t.Fatalf("首帧后缓存应已建立：glyphsReady=%v shaped=%d m=%d", d.cache.glyphsReady, len(d.cache.shaped), len(d.cache.m))

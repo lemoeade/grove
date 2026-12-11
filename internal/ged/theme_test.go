@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -39,7 +40,7 @@ func TestThemeMatchesMygo(t *testing.T) {
 				t.Errorf("dark=%v Tokens[%d] = %v, want %v", th.Dark, k, got.Tokens[k], s)
 			}
 		}
-		got.Text = wui.RGBA(1, 2, 3, 1)
+		got.Text = style.RGBA(1, 2, 3, 1)
 		if DefaultTheme(th).Text == got.Text {
 			t.Fatal("DefaultTheme 返回的是共用的一份")
 		}

@@ -57,9 +57,7 @@ func TestGuidesCost(t *testing.T) {
 	d.SetBuffer(buf, editor.LanguageFor("main.go"))
 	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Guides: true}
 	const w, h = 600, 400
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
-	}, w, h)
+	tt := mounted(d, func() Style { return s }, w, h)
 	d.focus = true
 	tt.Frame()
 	tt.Frame()

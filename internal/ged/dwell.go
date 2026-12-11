@@ -3,8 +3,6 @@ package ged
 import (
 	"strings"
 	"time"
-
-	wui "github.com/egoist/mygo/ui"
 )
 
 // dwell 是指针在字上停稳（单栏编辑器报 Style.Hover 用）：停在哪个字上、停到的时候、报过没有。
@@ -83,25 +81,23 @@ func (dw *dwell) end(s *Style) {
 	}
 }
 
-// tick 每帧看指针停够了没有（够了报 Style.Hover，不够排一帧到点再看）。
-func (dw *dwell) tick(c *wui.Context, hovered bool, s *Style) {
+// tick 看指针到 now 停够了没有：够了报 Style.Hover，不够返回还差多久（到点再来看），不用再看返回 0。
+func (dw *dwell) tick(now time.Time, hovered bool, s *Style) time.Duration {
 	if s.Hover == nil && s.NoteHover == nil {
-		return
+		return 0
 	}
 	if !hovered {
 		dw.end(s)
-		return
+		return 0
 	}
 	if !dw.on || dw.sent {
-		return
+		return 0
 	}
-	now := c.Now()
 	if dw.since.IsZero() {
 		dw.since = now
 	}
 	if wait := HoverDelay - now.Sub(dw.since); wait > 0 {
-		c.After(wait)
-		return
+		return wait
 	}
 	dw.sent = true
 	switch {
@@ -110,4 +106,5 @@ func (dw *dwell) tick(c *wui.Context, hovered bool, s *Style) {
 	case !dw.note && s.Hover != nil:
 		s.Hover(dw.at.line, dw.at.off)
 	}
+	return 0
 }

@@ -27,7 +27,7 @@ type keymap struct {
 // lookup 是 ev 在键位表里对应的命令。改过的键（Style.Bindings）先查，绑到 NoCommand 的键算拿走了。
 // 和弦（⌘K ⌘L 这种）：第一个键只是记下来（返回 chordPending），下一个键和它一起查；查不到就算了（两个键都吃掉）。
 // 和弦只在单栏编辑器（plain）里认（Diff 里 ⌘K 没有要接的）。
-func (k *keymap) lookup(ev wui.InputEvent, s *Style, plain bool) editor.Command {
+func (k *keymap) lookup(ev InputEvent, s *Style, plain bool) editor.Command {
 	mods := ev.Mods & (wui.Shift | wui.Ctrl | wui.Alt | wui.Super)
 	if ev.Key == wui.KeyUnknown { // 只按了修饰键
 		return editor.NoCommand
@@ -75,7 +75,7 @@ const (
 )
 
 // editKey 是就地编辑、有光标时视图自己接的键；没接的（打字的键、ged 没有的命令）返回 false。
-func (d *Diff) editKey(ev wui.InputEvent, g geom, s *Style) bool {
+func (d *Diff) editKey(ev InputEvent, g geom, s *Style) bool {
 	c, ok := d.caret(s)
 	if !ok || d.compose != "" { // 输入法正拼着字：键归它
 		return false

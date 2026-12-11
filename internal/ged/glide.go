@@ -17,7 +17,7 @@ type glide struct {
 	from float32   // 这一段从哪起
 	dist float32   // 这一段一共要滚多远（新的一格来时，没走完的接上新的一格重新起一段）
 	done float32   // 这一段已经滚了多远
-	at   time.Time // 这一段从哪一帧起；零值是还没起（下一帧建视图时起）
+	at   time.Time // 这一段从哪一帧起；零值是还没起（下一次 step 时起）
 	y    float32   // 上一帧滑完后 ScrollY 在哪：对不上就是别的（触控板、键、拖滚动条、预览带着）挪过它，不滑了
 }
 
@@ -38,8 +38,8 @@ func (vp *Viewport) wheel(dy float32, g geom) bool {
 	return true
 }
 
-// step 每帧建视图时走一步：按缓出曲线算到这一帧该走多远，ScrollY 设到起点加那么多；还没走完就再要一帧。
-func (vp *Viewport) step(c *wui.Context) {
+// step 走到 now 那一刻：按缓出曲线算该走多远，ScrollY 设到起点加那么多；走完了 glide.on 为假（没走完 mount 再要一帧）。
+func (vp *Viewport) step(now time.Time) {
 	d := vp.d
 	gl := &vp.glide
 	if !gl.on {
@@ -49,7 +49,6 @@ func (vp *Viewport) step(c *wui.Context) {
 		gl.on = false
 		return
 	}
-	now := c.Now()
 	if gl.at.IsZero() {
 		gl.at = now.Add(-time.Second / 60) // 收到的这一帧就先走一帧的路，不白等一帧
 	}
@@ -59,10 +58,6 @@ func (vp *Viewport) step(c *wui.Context) {
 		p = gl.dist * wui.EaseOut(max(0, t))
 	}
 	d.ScrollY, gl.done = gl.from+p, p
-	if t >= 1 {
-		gl.on = false
-	} else {
-		c.AnimationFrame()
-	}
+	gl.on = t < 1
 	gl.y = d.ScrollY
 }

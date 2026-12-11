@@ -6,8 +6,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -221,7 +219,7 @@ func (d *Diff) vertical(c pos, n int, extend bool, s *Style) {
 	lines := d.lines[1]
 	if d.goalX < 0 {
 		l := d.cache.line(1, c.line, s)
-		d.goalX = l.l.Caret(l.u16At(c.off)).X
+		d.goalX = l.l.Caret(l.runeAt(c.off)).X
 	}
 	goal := d.goalX
 	if n == 1 || n == -1 { // 折行了：先在这一行折出来的几行里上下走
@@ -343,20 +341,20 @@ func changedEnd(before, now []string) pos {
 }
 
 // editInput 接就地编辑时的字、输入法、编辑菜单的剪切 / 粘贴 / 撤销 / 重做；不是这些（或不在编辑）返回 handled 为 false。
-func (d *Diff) editInput(ev wui.InputEvent, g geom, s *Style) (took, handled bool) {
+func (d *Diff) editInput(ev InputEvent, g geom, s *Style) (took, handled bool) {
 	if s.Buf == nil {
 		return false, false
 	}
 	_, ok := d.caret(s)
 	ok = ok && !s.ReadOnly // 只读：打字、输入法、剪切、粘贴、删都吞掉，不改
 	switch ev.Kind {
-	case wui.InputText:
+	case InputText:
 		if !ok {
 			return false, true
 		}
 		d.compose = ""
 		d.eachCursor(s, func(int) { d.typeChar(s, ev.Text) })
-	case wui.InputCompose:
+	case InputCompose:
 		if !ok {
 			return false, true
 		}
@@ -369,7 +367,7 @@ func (d *Diff) editInput(ev wui.InputEvent, g geom, s *Style) (took, handled boo
 		}
 		d.compose, d.composeCaret = ev.Text, ev.Caret
 		d.reveal = true
-	case wui.InputCommand:
+	case InputCommand:
 		switch ev.Text {
 		case "cut":
 			t := d.copyText(d.snapSel())
@@ -467,7 +465,7 @@ func (d *Diff) revealCaret(g geom, s *Style) {
 	if d.wrap.on {
 		return
 	}
-	x := l.l.Caret(l.u16At(c.off)).X
+	x := l.l.Caret(l.runeAt(c.off)).X
 	room := g.paneW[1] - g.textX - g.right
 	if x < d.scrollX[1] {
 		d.scrollX[1] = max(0, x-4*g.cw)

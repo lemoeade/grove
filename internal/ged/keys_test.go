@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -173,21 +174,21 @@ func TestEditCommandUndo(t *testing.T) {
 func TestCommandLookup(t *testing.T) {
 	s := &Style{}
 	d := NewDiff()
-	command := func(ev wui.InputEvent, s *Style) editor.Command { return d.keys.lookup(ev, s, d.plain) }
-	if got := command(wui.InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s); got != editor.MoveLinesDown {
+	command := func(ev InputEvent, s *Style) editor.Command { return d.keys.lookup(ev, s, d.plain) }
+	if got := command(InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s); got != editor.MoveLinesDown {
 		t.Errorf("⌥↓ = %v，应为挪行", got)
 	}
-	if got := command(wui.InputEvent{Key: wui.KeySlash, Mods: wui.Super}, s); got != editor.ToggleComment {
+	if got := command(InputEvent{Key: wui.KeySlash, Mods: wui.Super}, s); got != editor.ToggleComment {
 		t.Errorf("⌘/ = %v，应为注释", got)
 	}
 	s.Bindings = []text.Binding{
 		{Mods: wui.Alt, Key: wui.KeyDown},                                       // 拿走
 		{Mods: wui.Ctrl | wui.Shift, Key: wui.KeyD, Command: editor.DeleteLine}, // 换了键
 	}
-	if got := command(wui.InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s); got != editor.NoCommand {
+	if got := command(InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s); got != editor.NoCommand {
 		t.Errorf("拿走的键还是 %v", got)
 	}
-	if got := command(wui.InputEvent{Key: wui.KeyD, Mods: wui.Ctrl | wui.Shift}, s); got != editor.DeleteLine {
+	if got := command(InputEvent{Key: wui.KeyD, Mods: wui.Ctrl | wui.Shift}, s); got != editor.DeleteLine {
 		t.Errorf("改过的键 = %v", got)
 	}
 }
@@ -264,18 +265,18 @@ func TestReplace(t *testing.T) {
 func TestChord(t *testing.T) {
 	s := &Style{}
 	d := NewEditor()
-	k := wui.InputEvent{Key: wui.KeyK, Mods: wui.Super}
+	k := InputEvent{Key: wui.KeyK, Mods: wui.Super}
 	if got := d.keys.lookup(k, s, d.plain); got != chordPending {
 		t.Fatalf("⌘K = %v，应为等第二个键", got)
 	}
-	if got := d.keys.lookup(wui.InputEvent{Key: wui.KeyL, Mods: wui.Super}, s, d.plain); got != editor.ToggleFold {
+	if got := d.keys.lookup(InputEvent{Key: wui.KeyL, Mods: wui.Super}, s, d.plain); got != editor.ToggleFold {
 		t.Errorf("⌘K ⌘L = %v，应为折叠 / 展开", got)
 	}
 	d.keys.lookup(k, s, d.plain)
-	if got := d.keys.lookup(wui.InputEvent{Key: wui.KeyQ}, s, d.plain); got != chordDropped {
+	if got := d.keys.lookup(InputEvent{Key: wui.KeyQ}, s, d.plain); got != chordDropped {
 		t.Errorf("⌘K Q = %v，应为吃掉", got)
 	}
-	if got := d.keys.lookup(wui.InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s, d.plain); got != editor.MoveLinesDown {
+	if got := d.keys.lookup(InputEvent{Key: wui.KeyDown, Mods: wui.Alt}, s, d.plain); got != editor.MoveLinesDown {
 		t.Errorf("和弦以后 ⌥↓ = %v", got)
 	}
 	if got := NewDiff().keys.lookup(k, s, false); got == chordPending {
@@ -299,9 +300,9 @@ func TestReadOnly(t *testing.T) {
 	if d.runEdit(editor.Tab, d.sel.b, g, s) || d.runEdit(editor.Backtab, d.sel.b, g, s) {
 		t.Error("只读时 Tab / ⇧Tab 被编辑器接了")
 	}
-	d.editInput(wui.InputEvent{Kind: wui.InputText, Text: "z"}, g, s)
-	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "paste"}, g, s)
-	d.editInput(wui.InputEvent{Kind: wui.InputCommand, Text: "undo"}, g, s)
+	d.editInput(InputEvent{Kind: InputText, Text: "z"}, g, s)
+	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
+	d.editInput(InputEvent{Kind: InputCommand, Text: "undo"}, g, s)
 	if s.Buf.Version() != ver || editText(d) != "ab|c\nd" {
 		t.Fatalf("只读时改了字：%q", editText(d))
 	}
@@ -320,19 +321,16 @@ func TestChordCancelled(t *testing.T) {
 	d.SetBuffer(buf, editor.LanguageFor("main.go"))
 	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf}
 	const w, h = 600, 400
-	other := false // 焦点给编辑器上面的另一样
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() {
-			if el := wui.Box(c.Key("other")).Height(10).Focusable(); other {
-				el.Focus(wui.FocusOptions{})
-				other = false
-			}
-			View(c, "ed", d, s)
+	var other wui.Element // 编辑器上面的另一样，焦点给它
+	tt := &tester{wui.NewTester(func() {
+		wui.Column().Style(style.Width(w), style.Height(h)).Children(func() {
+			other = wui.Box().Style(style.Height(10)).Focusable()
+			View(d, func() Style { return s })
 		})
-	}, w, h)
+	}, w, h), d}
 	tt.Frame()
 	const line = 7 // func main() {：⌘K ⌘L 会把它折起来
-	key := func(k wui.Key) { d.input(wui.InputEvent{Kind: wui.InputKeyDown, Key: k, Mods: wui.Super}, &s) }
+	key := func(k wui.Key) { d.input(InputEvent{Kind: InputKeyDown, Key: k, Mods: wui.Super}, &s) }
 	selected := func(what string) {
 		t.Helper()
 		if d.fold.has(line) {
@@ -349,15 +347,15 @@ func TestChordCancelled(t *testing.T) {
 	if !d.keys.on {
 		t.Fatal("⌘K 没等第二个键")
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: x, Y: y, Clicks: 1}, &s)
-	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: x, Y: y}, &s)
+	d.input(InputEvent{Kind: InputPointerDown, X: x, Y: y, Clicks: 1}, &s)
+	d.input(InputEvent{Kind: InputPointerUp, X: x, Y: y}, &s)
 	key(wui.KeyL)
 	selected("点了一下")
 
 	d.PlaceCaret(line, 0)
 	key(wui.KeyK)
-	d.input(wui.InputEvent{Kind: wui.InputCompose, Text: "a"}, &s)
-	d.input(wui.InputEvent{Kind: wui.InputCompose}, &s)
+	d.input(InputEvent{Kind: InputCompose, Text: "a"}, &s)
+	d.input(InputEvent{Kind: InputCompose}, &s)
 	key(wui.KeyL)
 	selected("输入法拼了字")
 
@@ -368,7 +366,7 @@ func TestChordCancelled(t *testing.T) {
 		t.Fatal("编辑器没拿到焦点")
 	}
 	key(wui.KeyK)
-	other = true
+	other.Focus()
 	tt.Frame()
 	if d.Focused() {
 		t.Fatal("焦点没走")

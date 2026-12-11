@@ -6,8 +6,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	wui "github.com/egoist/mygo/ui"
 )
 
 // 涂别处一样的字（VS Code 的 selection highlight / occurrencesHighlight）：选中了一行之内的字时涂各行里和它一样的
@@ -38,10 +36,10 @@ type occRest struct {
 	on   bool      // 停够了 OccurRest，在涂
 }
 
-// tick 每帧跟上光标下的词：单栏编辑器、一个光标、没选字时，光标在一个标识符上（或刚好在它末尾）停够 OccurRest
+// tick 跟上光标下的词（now 是现在；返回还差多久停够，不用等返回 0）：单栏编辑器、一个光标、没选字时，光标在一个标识符上（或刚好在它末尾）停够 OccurRest
 // 就涂它的别处（整词、分大小写）；改了字或换了个词先不涂、重新计时，同一个词的另一处接着涂。
 // cur 是光标那一行（clean 过的；不是单栏编辑器、光标不在行上时为空）。
-func (oc *occurs) tick(c *wui.Context, s *Style, cur string) {
+func (oc *occurs) tick(now time.Time, s *Style, cur string) time.Duration {
 	d := oc.d
 	o := &oc.rest
 	word, line, from := "", -1, 0
@@ -54,17 +52,17 @@ func (oc *occurs) tick(c *wui.Context, s *Style, cur string) {
 		}
 	}
 	if ver != o.ver || word != o.word {
-		o.on, o.at = false, c.Now()
+		o.on, o.at = false, now
 	}
 	o.ver, o.word, o.line, o.from = ver, word, line, from
 	if word == "" || o.on {
-		return
+		return 0
 	}
-	if wait := OccurRest - c.Now().Sub(o.at); wait > 0 {
-		c.After(wait)
-		return
+	if wait := OccurRest - now.Sub(o.at); wait > 0 {
+		return wait
 	}
 	o.on = true
+	return 0
 }
 
 // identAt 是 src 里 off 处（或刚好在它末尾）的标识符 [a, b)：字母、数字、下划线连成的，不以数字开头；不在标识符上 a == b。

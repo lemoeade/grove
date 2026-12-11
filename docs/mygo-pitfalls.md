@@ -545,6 +545,35 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - In segmented Markdown, each segment is an independent `parser.Document`: the last block of a segment has `b.Next == doc.Len()`, and computing a line range "to the end of the document" sweeps in every later line;
   clamp it to the first line of the next segment.
 
+## mygo 1.0 (trial branch)
+
+The `mygo-v1` branch pins mygo `v1.0.0-beta.11` and ports `internal/ged` only (plus one line of `internal/highlight`). `gmd`,
+`uikit`, `ui`, `uitest`, `app` and `cmd/workbench` don't compile there; the rest of this document still describes 0.11.
+
+How ged is mounted (`ged/mount.go`):
+
+- The view function runs once. `ged.View(d, style)` builds the element and its handlers; afterwards everything goes through
+  `Diff.Refresh`: take a new `Style`, run the rest timers, place, repaint. Input through the view refreshes by itself. Code that
+  changes a `Diff` from outside (a command, a reload, a setting that isn't a signal) must call `Refresh`, or nothing is redrawn.
+- Signals can't be written from a Draw or a Placer. Both only check whether what they found needs another pass and `Post` a refresh.
+- The scale of the display is known only in a Draw (`p.Scale()`), and the line height is rounded by it, so the first frame posts a
+  second refresh.
+
+Differences from 0.11 that aren't in mygo's migration guide:
+
+- **A right-click doesn't reach `OnPointer`** when the element or one around it has a `ContextMenu`: the menu opens first. What the menu acts on is
+  recorded in `ObserveInput`, which runs before. The press can't be swallowed either; `ContextMenu.None` tells the caller to add no items.
+- **`OnPointer` hears moves only while pressed.** Moves of the unpressed pointer come to the `PointerCursor` method of a `TextClient`.
+- **A key that types and that `OnKey` took still brings its text** to `TextClient.InsertText`. Drop that one insert, and clear the
+  flag in a `Post`, or a candidate picked later with the mouse is lost.
+- **Text positions are runes, not UTF-16 units** (`Caret`, `IndexAt`, `Selection`, `TextInputState`).
+- `ui.ShapeText` returns a type of an internal package, so it can't be named in a struct field. `ged/shape.go` stores it behind an
+  interface and gets the type back by inference from the `Painter` methods.
+- `ui.InputEvent` has no scroll distance and no pointer moves; ged has an `InputEvent` of its own.
+- The Tester rasterizes only for `Image()`, while 0.11's did in every frame: `ns/op` of a benchmark calling `tt.Frame()` isn't
+  comparable between the two. Time ged's own functions instead.
+- Each diagonal `Painter.StrokePolyline` allocates (0.11's didn't): the hatching of a side-by-side Diff costs about 370 allocations a frame.
+
 ## Testing and Tester
 
 How testing is divided up and how to measure is in [testing.md](testing.md). This section lists things to watch for when writing tests.

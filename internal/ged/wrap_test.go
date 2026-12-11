@@ -88,9 +88,7 @@ func TestWrapTypingBigFile(t *testing.T) {
 	th := DefaultTheme(wui.LightTheme())
 	const w, h = 600, 400
 	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: true, Buf: buf}
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, st) })
-	}, w, h)
+	tt := mounted(d, func() Style { return st }, w, h)
 	tt.Frame()
 	if !d.wrap.on || d.wrap.top(1) < 2 {
 		t.Fatalf("没折行：第 0 行占 %d 行", d.wrap.top(1))

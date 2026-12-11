@@ -212,7 +212,7 @@ func (d *Diff) CharBox(line, off int) (wui.Rect, bool) {
 	s := &d.style
 	g := d.geomNow(s)
 	l := d.cache.line(1, line, s)
-	cr := l.l.Caret(l.u16At(off))
+	cr := l.l.Caret(l.runeAt(off))
 	x := g.paneX[1] + g.textX - d.scrollX[1] + cr.X
 	y := float32(d.wrap.top(i)+l.caretRow(off))*g.lh - d.ScrollY
 	return wui.Rect{X: x, Y: y, W: g.cw, H: g.lh}, true

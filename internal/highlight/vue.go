@@ -329,7 +329,6 @@ var vue = sync.OnceValue(func() *text.Language {
 	if html != nil {
 		c := *html
 		c.Name, c.Extensions, c.Filenames = "Vue", []string{".vue"}, nil
-		c.Highlighter = nil
 		l = &c
 	}
 	tok := func(name string) text.Tokenizer {

@@ -239,7 +239,7 @@ func TestMinimap(t *testing.T) {
 
 	// 按在小地图中间（滑块外）：滑块挪到指针下，接着拖
 	y := float32(300)
-	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: g.mm.X + 10, Y: y, Clicks: 1}, s)
+	d.input(InputEvent{Kind: InputPointerDown, X: g.mm.X + 10, Y: y, Clicks: 1}, s)
 	if !d.mm.drag || d.ScrollY <= 0 {
 		t.Fatalf("按下后 drag=%v ScrollY=%v", d.mm.drag, d.ScrollY)
 	}
@@ -248,12 +248,12 @@ func TestMinimap(t *testing.T) {
 		t.Fatalf("按下的点 %v 不在滑块 [%v, %v] 里", y, top, top+h)
 	}
 	before := d.ScrollY
-	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: g.mm.X + 10, Y: y + 50}, s)
+	d.input(InputEvent{Kind: InputPointerMove, X: g.mm.X + 10, Y: y + 50}, s)
 	if d.ScrollY <= before {
 		t.Fatalf("往下拖没往下滚：%v → %v", before, d.ScrollY)
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: g.mm.X + 10, Y: 10000}, s)
-	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: g.mm.X + 10, Y: 10000}, s)
+	d.input(InputEvent{Kind: InputPointerMove, X: g.mm.X + 10, Y: 10000}, s)
+	d.input(InputEvent{Kind: InputPointerUp, X: g.mm.X + 10, Y: 10000}, s)
 	if d.mm.drag {
 		t.Fatal("松开后还在拖")
 	}
@@ -270,18 +270,18 @@ func TestMinimap(t *testing.T) {
 	if bx < g.mm.X || bx >= g.mm.X+g.mm.W {
 		t.Fatalf("查找条的右端 %v 不在小地图 %+v 上，测不到", bx, g.mm)
 	}
-	if d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: bx, Y: by, Clicks: 1}, s) || d.mm.drag || d.ScrollY != 0 {
+	if d.input(InputEvent{Kind: InputPointerDown, X: bx, Y: by, Clicks: 1}, s) || d.mm.drag || d.ScrollY != 0 {
 		t.Fatalf("按在查找条上被小地图接走了：drag=%v ScrollY=%v", d.mm.drag, d.ScrollY)
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: bx, Y: by}, s)
+	d.input(InputEvent{Kind: InputPointerUp, X: bx, Y: by}, s)
 	// 从小地图上按下、拖着路过查找条：还是归小地图
-	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: g.mm.X + 10, Y: 300, Clicks: 1}, s)
+	d.input(InputEvent{Kind: InputPointerDown, X: g.mm.X + 10, Y: 300, Clicks: 1}, s)
 	before = d.ScrollY
-	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: bx, Y: by}, s)
+	d.input(InputEvent{Kind: InputPointerMove, X: bx, Y: by}, s)
 	if !d.mm.drag || d.ScrollY >= before {
 		t.Fatalf("拖着滑块路过查找条断了：drag=%v ScrollY %v → %v", d.mm.drag, before, d.ScrollY)
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: bx, Y: by}, s)
+	d.input(InputEvent{Kind: InputPointerUp, X: bx, Y: by}, s)
 	d.search.box, d.ScrollY = wui.Rect{}, keep
 	if sc, total := d.mm.scroll(g), g.content*mmLH/g.lh; sc < total-g.h-1 {
 		t.Fatalf("编辑器到底了小地图没到底：%v（应 %v）", sc, total-g.h)
@@ -340,12 +340,9 @@ func TestMinimapClipsText(t *testing.T) {
 	d := plainEd(t, []string{"a: 1", "b: 2", long, "c: 3", ""})
 	th := DefaultTheme(wui.LightTheme())
 	const w, h = 600, 400
-	view := func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() {
-			View(c, "ed", d, Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Minimap: true})
-		})
-	}
-	tt := wui.NewTester(view, w, h)
+	tt := mounted(d, func() Style {
+		return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Minimap: true}
+	}, w, h)
 	tt.Frame()
 	if d.lh <= 0 {
 		t.Fatal("没画出来")
@@ -416,9 +413,7 @@ func TestEditorCaretMargin(t *testing.T) {
 			return nil
 		}}
 	const w, h = 600, 400
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
-	}, w, h)
+	tt := mounted(d, func() Style { return s }, w, h)
 	tt.Frame()
 	lh := d.RowHeight()
 	if lh <= 0 {
@@ -497,9 +492,7 @@ func TestEditorEllipsisScrolledAway(t *testing.T) {
 	d := plainEd(t, lines)
 	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}}
 	const w, h = 600, 400
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
-	}, w, h)
+	tt := mounted(d, func() Style { return s }, w, h)
 	if !d.fold.fold(0) || !d.fold.fold(100) {
 		t.Fatal("折不起")
 	}
@@ -519,8 +512,8 @@ func TestEditorEllipsisScrolledAway(t *testing.T) {
 	if i < 0 || d.row(i).New == 0 {
 		t.Fatalf("那一块上没有别的行：%d", i)
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: x, Y: y, Clicks: 1}, &s)
-	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: x, Y: y}, &s)
+	d.input(InputEvent{Kind: InputPointerDown, X: x, Y: y, Clicks: 1}, &s)
+	d.input(InputEvent{Kind: InputPointerUp, X: x, Y: y}, &s)
 	if !d.fold.has(0) || !d.fold.has(100) {
 		t.Fatalf("点了字展开了折叠：%v", d.Folded())
 	}
@@ -533,7 +526,7 @@ func TestEditorEllipsisScrolledAway(t *testing.T) {
 	if !ok {
 		t.Fatal("第 100 行的“⋯”没画出来")
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: b.X + b.W/2, Y: b.Y + b.H/2, Clicks: 1}, &s)
+	d.input(InputEvent{Kind: InputPointerDown, X: b.X + b.W/2, Y: b.Y + b.H/2, Clicks: 1}, &s)
 	if d.fold.has(100) || !d.fold.has(0) {
 		t.Errorf("点了第 100 行的“⋯”：%v", d.Folded())
 	}
@@ -546,9 +539,7 @@ func TestEditorFoldMarkBudget(t *testing.T) {
 	d := plainEd(t, lines)
 	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}}
 	const w, h = 600, 400
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
-	}, w, h)
+	tt := mounted(d, func() Style { return s }, w, h)
 	tt.Frame()
 	d.ScrollY = d.RowTop(len(lines) - 20) // 跳到末尾
 	d.fold.hover = true
@@ -568,9 +559,7 @@ func TestDragSelectOverBars(t *testing.T) {
 	d := plainEd(t, lines)
 	s := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Minimap: true}
 	const w, h = 800, 600
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Width(w).Height(h).Children(func() { View(c, "ed", d, s) })
-	}, w, h)
+	tt := mounted(d, func() Style { return s }, w, h)
 	tt.Frame()
 	g := d.geomNow(&s)
 	if g.mm.W == 0 {
@@ -580,28 +569,28 @@ func TestDragSelectOverBars(t *testing.T) {
 	defer func() { d.search.box = wui.Rect{} }()
 	at := func(line int) float32 { return d.RowTop(line) - d.ScrollY + d.lh/2 }
 	x0 := d.LineX(1) - d.box.X + 4
-	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: x0, Y: at(0), Clicks: 1}, &s)
+	d.input(InputEvent{Kind: InputPointerDown, X: x0, Y: at(0), Clicks: 1}, &s)
 	if !d.selecting {
 		t.Fatal("按下没开始选")
 	}
 	bx, by := d.search.box.X+20, d.search.box.Y+d.search.box.H/2 // 查找条上
-	if !d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: bx, Y: by}, &s) {
+	if !d.input(InputEvent{Kind: InputPointerMove, X: bx, Y: by}, &s) {
 		t.Error("拖到查找条上：选择没接")
 	}
 	if want := d.vp.rowAt(by, g); d.sel.b.line != d.row(want).New || d.sel.b.line == 0 {
 		t.Errorf("拖到查找条上选到第 %d 行，应跟到指针下的第 %d 行", d.sel.b.line, d.row(want).New)
 	}
 	mx, my := g.mm.X+10, at(20) // 小地图上
-	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: mx, Y: my}, &s)
+	d.input(InputEvent{Kind: InputPointerMove, X: mx, Y: my}, &s)
 	if d.sel.b.line != 20 || d.mm.drag {
 		t.Errorf("拖到小地图上：选到第 %d 行（应 20），小地图拖着 %v", d.sel.b.line, d.mm.drag)
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: bx, Y: by}, &s) // 在查找条上松开
+	d.input(InputEvent{Kind: InputPointerUp, X: bx, Y: by}, &s) // 在查找条上松开
 	if d.selecting {
 		t.Error("在查找条上松开了还在选")
 	}
 	keep := d.sel
-	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: x0, Y: at(25)}, &s)
+	d.input(InputEvent{Kind: InputPointerMove, X: x0, Y: at(25)}, &s)
 	if d.sel != keep {
 		t.Errorf("松开以后指针一动选择还在变：%+v → %+v", keep, d.sel)
 	}
@@ -611,15 +600,15 @@ func TestDragSelectOverBars(t *testing.T) {
 	s.Lines = func() (int, int, int, bool) { return 1, picked[0], picked[1], true }
 	s.SetLines = func(_, a, b int, _ bool) { picked = [2]int{a, b} }
 	gx := d.LineX(1) - d.box.X - 8
-	d.input(wui.InputEvent{Kind: wui.InputPointerDown, X: gx, Y: at(0), Clicks: 1}, &s)
+	d.input(InputEvent{Kind: InputPointerDown, X: gx, Y: at(0), Clicks: 1}, &s)
 	if !d.picking {
 		t.Fatal("在行号上按下没开始选行")
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerMove, X: bx, Y: by}, &s)
+	d.input(InputEvent{Kind: InputPointerMove, X: bx, Y: by}, &s)
 	if want := d.row(d.vp.rowAt(by, g)).New; picked != [2]int{0, want} || want == 0 {
 		t.Errorf("选行拖到查找条上：%v，应到第 %d 行", picked, want)
 	}
-	d.input(wui.InputEvent{Kind: wui.InputPointerUp, X: bx, Y: by}, &s)
+	d.input(InputEvent{Kind: InputPointerUp, X: bx, Y: by}, &s)
 	if d.picking {
 		t.Error("在查找条上松开了还在选行")
 	}

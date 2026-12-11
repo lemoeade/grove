@@ -14,13 +14,10 @@ func TestWordOccurrences(t *testing.T) {
 	b := text.NewBuffer("foo := bar(foo)\nfoox foo_ foo\n")
 	lt := wui.LightTheme()
 	th := DefaultTheme(lt)
-	view := func(c *wui.Context) {
+	tt := mounted(d, func() Style {
 		d.SetBuffer(b, nil)
-		wui.Column(c).Width(600).Height(400).Children(func() {
-			View(c, "ed", d, Style{Code: th, Font: wui.Font{Size: 13}, Buf: b})
-		})
-	}
-	tt := wui.NewTester(view, 600, 400)
+		return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b}
+	}, 600, 400)
 	tt.Frame()
 	d.PlaceCaret(0, 1) // 停在第一个 foo 里
 	tt.Frame()

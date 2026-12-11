@@ -19,6 +19,7 @@ type Spot struct {
 type ContextMenu struct {
 	d    *Diff
 	spot Spot // 上一次右键（或 KeySpot）记下的位置
+	none bool // 上一次右键按在滚动条、小地图上
 }
 
 // ContextMenu 是视图的右键菜单（按在哪、键盘开菜单时对着哪）。
@@ -27,16 +28,20 @@ func (d *Diff) ContextMenu() *ContextMenu { return &d.menu }
 // Spot 是上一次右键（或 KeySpot）记下的位置。
 func (cm *ContextMenu) Spot() Spot { return cm.spot }
 
+// None 是上一次右键按在滚动条、小地图上：那里没有菜单。mygo 1.0 里右键吞不掉，
+// 外面往 ContextMenu 里放菜单项以前先问它，为真时一项都不放（空菜单不弹）。
+func (cm *ContextMenu) None() bool { return cm.none }
+
 // input 在右键按下（或 ⇧F10 / 菜单键）时记下位置并更新选区/光标，然后返回 took=false、handled=true
 // 让外层输入回调直接返回 false，使 mygo 继续派发给元素上挂的 ContextMenu。
-// 按在右侧滚动条 / 小地图区域上的右键不打开菜单（吞掉事件）。
-func (cm *ContextMenu) input(ev wui.InputEvent, g geom, s *Style) (took, handled bool) {
+// 按在右侧滚动条 / 小地图区域上的右键不打开菜单（None）。
+func (cm *ContextMenu) input(ev InputEvent, g geom, s *Style) (took, handled bool) {
 	switch ev.Kind {
-	case wui.InputPointerDown:
+	case InputPointerDown:
 		if !(ev.Button == 1 || ev.Button == 0 && ev.Mods&wui.Ctrl != 0) {
 			return false, false
 		}
-		if ev.X >= g.w-g.right {
+		if cm.none = ev.X >= g.w-g.right; cm.none {
 			return true, true
 		}
 		cm.at(ev, g, s)
@@ -44,9 +49,10 @@ func (cm *ContextMenu) input(ev wui.InputEvent, g geom, s *Style) (took, handled
 			s.Changed()
 		}
 		return false, true
-	case wui.InputKeyDown:
+	case InputKeyDown:
 		if ev.Key == wui.KeyContextMenu && ev.Mods == 0 || ev.Key == wui.KeyF10 && ev.Mods == wui.Shift {
 			sp, _, _ := cm.KeySpot()
+			cm.none = false
 			cm.SetSpot(sp)
 			return false, true
 		}
@@ -56,7 +62,7 @@ func (cm *ContextMenu) input(ev wui.InputEvent, g geom, s *Style) (took, handled
 
 // at 记下右键按在哪；按在正文上、不在选中的字里时选择挪到那里（只看时是取消选择，就地编辑时放光标），
 // VS Code 也是这样：右键菜单对着的总是指针下的东西。
-func (cm *ContextMenu) at(ev wui.InputEvent, g geom, s *Style) {
+func (cm *ContextMenu) at(ev InputEvent, g geom, s *Style) {
 	d := cm.d
 	d.focus = true
 	d.goalX = -1
@@ -160,7 +166,7 @@ func (d *Diff) Run(cmd string) bool {
 		return false
 	}
 	d.focus = true
-	return d.input(wui.InputEvent{Kind: wui.InputCommand, Text: cmd}, &d.style)
+	return d.input(InputEvent{Kind: InputCommand, Text: cmd}, &d.style)
 }
 
 // CanEdit 是这一帧能就地编辑（给了 Style.Buf）。
