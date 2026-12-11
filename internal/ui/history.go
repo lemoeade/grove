@@ -672,14 +672,14 @@ func commitRowBox(c *wui.Context, open bool) wui.Element {
 	return el.Height(histRowH())
 }
 
-// commitTitle 是展开的提交的标题：读全（会折行），半粗，和收起时的标题在一个位置（left 同 commitLook）。
+// commitTitle 是展开的提交的标题：读全（会折行），字重、位置都和收起时的标题一样（left 同 commitLook），点开时字不变样。
 // 上下留的是收起时一行字在 histRowH 里居中留的那么多：点开时第一行字不上下挪，只多出下面几行。
 // 在选中的行里建，字色跟着行（实心的选中是强调色上的字）。
 func commitTitle(c *wui.Context, cm git.Commit, left float32) {
-	_, lh := c.MeasureText(0, wui.Span{Text: "Ag", Size: 13, Weight: 600})
+	_, lh := c.MeasureText(0, wui.Span{Text: "Ag", Size: 13})
 	pad := max(0, (histRowH()-lh)/2)
 	wui.Column(c).Padding(pad, 8, pad, left).Grow(1).MinWidth(0).Children(func() {
-		wui.Text(c, cm.Subject).FontSize(13).FontWeight(600).MinWidth(0)
+		wui.Text(c, cm.Subject).FontSize(13).MinWidth(0)
 	})
 }
 

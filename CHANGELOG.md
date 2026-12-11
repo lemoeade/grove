@@ -26,6 +26,7 @@ What changed in each version, newest first.
 - Resting the pointer on the inline blame opens a card with the commit's message, author and date, and buttons to show
   it in the history, open its diff or copy its hash.
 - View File History is in the File menu, the Command Palette and the tab context menu, and works from diff tabs too.
+- Expanding a commit in the history no longer turns its title bold.
 - File tooltips in the tree show the modification date as well as how long ago it was; hovering the file size in the
   status bar shows it for the open file.
 - Windows: opening a workspace no longer flashes a console window for every Git command. The same goes for language

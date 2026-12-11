@@ -407,10 +407,9 @@ The right-panel history's list rows are in `ui/history.go`, one row per commit.
   click from 1 again and a double click would open and then close. Clicking a blame chunk expands the commit with
   `App.ExpandCommit` (never collapses). In All Repositories, `ToggleAllCommit` does the same per repository.
 - An expanded commit is laid out flat, as in VS Code's Source Control Graph: no card, border or raised background. Its
-  title row (`commitTitle`, the full title in bold, padded to sit exactly where the one-line title sits when collapsed)
-  gets the selection background like any selected row; the details
-  below it (`commitCard`: author · time, branches, body, hash and buttons) sit outside the selection background
-  (`histParts`), indented to the title, on an opaque panel background (like the day headers) so that mygo's row hover
+  title row (`commitTitle`, the full title in the same weight as the one-line title and padded to sit exactly where
+  that sits when collapsed) gets the selection background like any selected row; the details below it (`commitCard`:
+  author · time, branches, body, hash and buttons) sit outside the selection background (`histParts`), indented to the title, on an opaque panel background (like the day headers) so that mygo's row hover
   only shows on the title line instead of turning the whole expanded commit into a gray block. The expanded files are
   separate list rows at the same indent (`histFileRow`); their selection fills the whole row, graph column included,
   the same as the list's hover.
