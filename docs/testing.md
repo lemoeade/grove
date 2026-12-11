@@ -56,6 +56,10 @@ so fix it instead of retrying. The causes found so far:
   it again until the command stops.
 - **Fixed time budgets.** Write timing assertions as `testutil.Budget(…)` (relaxed under `-race`), and make waits
   generous: a wait only costs time when it fails.
+- **A time budget hiding wasted work.** `TestSelectorNesting` takes 50 ms here under `-race` but went over its 300 ms
+  budget on three nightly runs in a week: the CSS parser scanned the whole 200 KB selector over ten times before
+  noticing it was nested too deep. Before raising a budget, profile the test; where you can, also assert the amount of
+  work (bytes scanned, steps taken), which doesn't depend on the machine.
 
 To check a suspect, run it many times under load, e.g.
 `GOTOOLCHAIN=auto go test -count=20 -run '^TestX$' ./internal/app/` while another package's tests run alongside. When

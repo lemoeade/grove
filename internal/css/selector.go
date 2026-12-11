@@ -211,8 +211,10 @@ func isHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
-// paren 读一对配平的括号，返回里面的内容（p.i 在 '(' 上）。
+// paren 读一对配平的括号，返回里面的内容（p.i 在 '(' 上）。括号套得比 maxNest 允许的还深就当场停下、记成 deep：
+// 等一层层读进去才发现太深的话，每层都要先把里面的扫完，三万层的 :not(:not(…)) 白扫十几遍。
 func (p *selParser) paren() (string, bool) {
+	limit := maxNest - p.depth + 1 // 多的一层给最里面的 :nth-child(…)、:lang(…) 这类
 	depth := 0
 	start := p.i + 1
 	for p.i < len(p.s) {
@@ -221,7 +223,10 @@ func (p *selParser) paren() (string, bool) {
 			p.i = scanQuote(p.s, p.i)
 			continue
 		case '(':
-			depth++
+			if depth++; depth > limit {
+				p.deep = true
+				return "", false
+			}
 		case ')':
 			depth--
 			if depth == 0 {

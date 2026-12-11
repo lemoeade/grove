@@ -925,6 +925,16 @@ func TestSelectorNesting(t *testing.T) {
 	if _, ok := parseSelector(nest(maxNest + 1)); ok {
 		t.Errorf("套 %d 层该读不出", maxNest+1)
 	}
+	// 最里面一层还能带 :nth-child(…) 这样自己有括号的。
+	inner := strings.Replace(nest(maxNest), "b", "b:nth-child(2n+1)", 1)
+	if _, ok := parseSelector(inner); !ok {
+		t.Errorf("套 %d 层、最里面是 :nth-child(…) 该读得出", maxNest)
+	}
+	// 太深的当场停下，不把后面的扫完（原来每层都整段扫两遍，慢机器上 -race 会超时）。
+	p0 := selParser{s: nest(30000), i: len("p:not")}
+	if _, ok := p0.paren(); ok || !p0.deep || p0.i > 100 {
+		t.Errorf("套得太深该马上停：ok=%v deep=%v，扫到第 %d 字节", ok, p0.deep, p0.i)
+	}
 	deep := nest(30000) // 约 200 KB
 	start := time.Now()
 	if _, ok := parseSelector(deep); ok {
