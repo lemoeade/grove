@@ -61,12 +61,16 @@ func TestBigReloadThrottle(t *testing.T) {
 	r.Write("big.log", text)
 	r.Commit("日志")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	// 间隔从上次开始读算起，-race 满载时光读完 9 MB 就能超过它（那样马上重读才对）。所以“刚读过”由测试来定：
+	// 后台的结果回到主线程、处理它之前先跑 onMain，在那一刻才把 ReloadAt 定成现在，读盘、排队多慢都不影响
+	post, onMain := a.W.Update, func() {}
+	a.W.Update = func(fn func()) { post(func() { onMain(); fn() }) }
 	repo := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(repo, WhyManual)
 	wait("仓库读完", idle(repo))
 	d := a.Ed().OpenFile(repo, "big.log", true)
 	wait("读大文件", func() bool { return !d.Loading && d.Buf != nil })
-	gen, start := d.Gen.Count(), d.ReloadAt
+	gen := d.Gen.Count()
 
 	abs := filepath.Join(r.Root, "big.log")
 	appendLine := func(s string) {
@@ -77,20 +81,36 @@ func TestBigReloadThrottle(t *testing.T) {
 		f.WriteString(s)
 		f.Close()
 	}
+	// 只取末尾那一段：wait 每 5 ms 问一次，每次都把 9 MB 拷成字符串的话，满载时光这个就要好几秒
+	ends := func(tail string) bool {
+		n := d.Buf.Len()
+		return n >= len(tail) && d.Buf.Slice(n-len(tail), n) == tail
+	}
+	// 等到 reloadBig 决定了：排上一次，或者马上重读
+	decided := func() bool { return d.ReloadQueued || !d.Gen.Is(gen) }
+	onMain = func() {
+		if !decided() {
+			d.ReloadAt = time.Now()
+		}
+	}
 	appendLine("第一次追加\n")
 	a.Ed().syncDocs(repo)
-	wait("排上到点的重读", func() bool { return d.ReloadQueued })
+	wait("排上到点的重读", decided)
 	if !d.Gen.Is(gen) {
 		t.Fatal("刚读过的大文件不该马上重读")
 	}
+	onMain = func() {}
+	start := d.ReloadAt
+	// 到点的回调也要等 wait 才跑：这里再慢，第二次追加也赶在重读之前
 	appendLine("第二次追加\n")
 	a.Ed().syncDocs(repo)
 	// 重读时缓冲区还在，Loading 不置上：等内容换上
-	wait("重读", func() bool { return strings.HasSuffix(d.Buf.String(), "第二次追加\n") })
-	if !d.Gen.Is(gen+1) || time.Since(start) < a.W.Proc.BigReloadGap || d.ReloadQueued {
-		t.Errorf("应只重读一次、隔够 %v：gen %d → %d，隔了 %v", a.W.Proc.BigReloadGap, gen, d.Gen.Count(), time.Since(start))
+	wait("重读", func() bool { return ends("第二次追加\n") })
+	// 隔了多久看两次开始读的时候，不算读花的时间
+	if gap := d.ReloadAt.Sub(start); !d.Gen.Is(gen+1) || gap < a.W.Proc.BigReloadGap || d.ReloadQueued {
+		t.Errorf("应只重读一次、隔够 %v：gen %d → %d，隔了 %v", a.W.Proc.BigReloadGap, gen, d.Gen.Count(), gap)
 	}
-	if !strings.HasSuffix(d.Buf.String(), "第一次追加\n第二次追加\n") {
+	if !ends("第一次追加\n第二次追加\n") {
 		t.Error("到点的重读应读最新的")
 	}
 	// 隔够了再变：马上重读
@@ -98,11 +118,11 @@ func TestBigReloadThrottle(t *testing.T) {
 	appendLine("第三次追加\n")
 	gen = d.Gen.Count()
 	a.Ed().syncDocs(repo)
-	wait("马上重读", func() bool { return !d.Gen.Is(gen) })
-	if d.ReloadQueued {
+	wait("马上重读", decided)
+	if d.ReloadQueued || !d.Gen.Is(gen+1) {
 		t.Error("隔够了应马上重读")
 	}
-	wait("读完", func() bool { return strings.HasSuffix(d.Buf.String(), "第三次追加\n") })
+	wait("读完", func() bool { return ends("第三次追加\n") })
 }
 
 // HEAD 变了、文件没变（syncFile 后台比摘要）：超过 2 MB 的不建对比基准，只换摘要、还是 NoBase；2 MB 以内的照旧换上新的基准。

@@ -62,6 +62,10 @@ so fix it instead of retrying. The causes found so far:
   work starts (`TestSyncAfterSave`).
 - **Fixed time budgets.** Write timing assertions as `testutil.Budget(…)` (relaxed under `-race`), and make waits
   generous: a wait only costs time when it fails.
+- **An interval that has run out before the test gets to it.** `TestBigReloadThrottle` expects a change right after a
+  read to be put off until 600 ms after that read *started*, but under `-race` and load reading the 9 MB file alone
+  took up to 2.4 s, so reloading at once was correct. Don't raise the interval: let the test set the moment it is
+  counted from, as late as possible (there: when the background result gets back to the main thread).
 - **A time budget hiding wasted work.** `TestSelectorNesting` takes 50 ms here under `-race` but went over its 300 ms
   budget on three nightly runs in a week: the CSS parser scanned the whole 200 KB selector over ten times before
   noticing it was nested too deep. Before raising a budget, profile the test; where you can, also assert the amount of
