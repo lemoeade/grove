@@ -261,24 +261,57 @@ func TestHTMLListMarkers(t *testing.T) {
 	}
 }
 
-// 长列表的记号：每项不从头数前面的兄弟（3000 项每帧四百多万次），号照样对。
+// 长列表的记号：每项从上一个数过的接着数，不从头数前面的兄弟（3000 项要数四百多万次）；数好的记在 box 里，
+// 每帧照着画，不重数。查的是看了哪些兄弟、画的是不是记下的，不看耗时：机器忙的时候画得慢，不等于数得多。
 func TestHTMLLongListMarkers(t *testing.T) {
-	var b strings.Builder
-	b.WriteString(`<ol style="list-style-type:decimal">`)
-	for range 3000 {
-		b.WriteString(`<li>x</li>`)
-	}
-	b.WriteString(`</ol>`)
-	tt := show(t, b.String(), nil, testW, 300, false)
+	const n = 3000
+	src := `<ol style="list-style-type:decimal">` + strings.Repeat(`<li>x</li>`, n) + `</ol>`
+	var st *viewState
+	tt := wui.NewTester(func(c *wui.Context) {
+		wui.Scroll(c).Width(float32(testW)).Height(300).Children(func() {
+			st = *wui.Local(View(c, src, &Options{}), stateKey{}, newState)
+		})
+	}, testW, 300)
+	tt.Frame()
 	if !tt.HasText("1.") || !tt.HasText("2.") {
 		t.Fatalf("长列表没有 1. 2.；texts=%q", tt.Texts()[:min(10, len(tt.Texts()))])
 	}
-	start := time.Now()
-	for range 5 {
-		tt.Frame()
+
+	// 画的是记下的那个：改掉它，下一帧就照改过的画（重排或重数都会变回 1.）。
+	if len(st.htmls) != 1 {
+		t.Fatalf("要一块 HTML，有 %d 块", len(st.htmls))
 	}
-	if took := time.Since(start); took > testutil.Budget(time.Second) {
-		t.Errorf("3000 项的列表画五帧花了 %v", took)
+	for _, hs := range st.htmls {
+		hs.roots[0].kids[0].box.listMarker = "记下的"
+	}
+	tt.Frame()
+	if !tt.HasText("记下的") {
+		t.Errorf("每帧都在重数记号；texts=%q", tt.Texts()[:min(10, len(tt.Texts()))])
+	}
+
+	// 号都对。
+	items := st.layoutHTML(src, nil).roots[0].kids
+	if len(items) != n {
+		t.Fatalf("列表有 %d 项，要 %d", len(items), n)
+	}
+	for i, li := range items {
+		if want := itoa(i+1) + "."; li.box.listMarker != want {
+			t.Fatalf("第 %d 项的记号是 %q，要 %q", i+1, li.box.listMarker, want)
+		}
+	}
+
+	// 重新按顺序数一遍，每数完一项就把它前面那项改成不是列表项：再回头看它的话，号就少了。
+	for _, li := range items {
+		li.before = 0
+	}
+	for i, li := range items {
+		got, _ := computeListMarker(li)
+		if want := itoa(i+1) + "."; got != want {
+			t.Fatalf("数第 %d 项时又回头看了数过的兄弟：记号是 %q，要 %q", i+1, got, want)
+		}
+		if i > 0 {
+			items[i-1].box.disp = dispBlock
+		}
 	}
 }
 
