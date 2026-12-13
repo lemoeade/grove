@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/git"
@@ -137,5 +138,69 @@ func TestHistoryUnpushedPastCap(t *testing.T) {
 	last := h.Commits[len(h.Commits)-2] // 最后一个是 base
 	if !a.Hist().Unpushed(r, last.Hash) {
 		t.Errorf("重读后最老的没推送的（%s）当成推送过", last.Subject)
+	}
+}
+
+// 刷新时引用没动（暂存、改文件）就留着读好的历史，不再跑 git log；提交、⌘R、换了范围照样重读。
+func TestHistoryReloadOnlyWhenRefsMove(t *testing.T) {
+	repo := testutil.NewRepo(t, "same")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("base")
+	repo.ManyCommits(git.LogPage + 50)
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Current()
+	h := HistOf(r)
+	loaded := func() bool { return h.Loaded && !h.Loading && idle(r)() }
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读好仓库", idle(r))
+	a.Hist().LoadHistory(r, true)
+	wait("第一页", loaded)
+	a.Hist().LoadHistory(r, false)
+	wait("第二页", loaded)
+	pages := git.LogPage + 51
+	setHistSel(r, git.LogPage+20, -1)
+	want := h.Commits[git.LogPage+20].Hash
+
+	// 重读了没有：看 Commits 是不是换了一份
+	refresh := func(what, why string, reread bool) {
+		t.Helper()
+		old := &h.Commits[0]
+		a.Repos().RefreshRepo(r, why)
+		wait(what, loaded)
+		if got := old != &h.Commits[0]; got != reread {
+			t.Errorf("%s：重读了 = %v，要 %v", what, got, reread)
+		}
+		if len(h.Commits) != pages || !h.Done || h.Err != nil {
+			t.Fatalf("%s：%d 个，读完 %v，%v", what, len(h.Commits), h.Done, h.Err)
+		}
+		if ci, _ := histKey(r); ci < 0 || h.Commits[ci].Hash != want {
+			t.Fatalf("%s：选中的没跟上：%d", what, ci)
+		}
+	}
+	repo.Write("a.txt", "2\n")
+	repo.Git("add", "a.txt")
+	refresh("暂存", WhyWatchGit, false)
+	if r.Status.Count != 1 {
+		t.Errorf("状态照样要重读：%d 处改动", r.Status.Count)
+	}
+	refresh("⌘R", WhyManual, true)
+	repo.Git("commit", "-q", "-m", "新的")
+	pages++
+	refresh("提交", WhyWatchGit, true)
+	if h.Commits[0].Subject != "新的" {
+		t.Errorf("没读到新提交：%s", h.Commits[0].Subject)
+	}
+	refresh("没有变化", WhyOp, false)
+	repo.Git("tag", "v1")
+	refresh("打标签", WhyWatchGit, true)
+
+	// 第一次有远程分支：跟着重读时 Extra 还是旧的，没列没推送的；引用没再动，下次刷新也要补上
+	repo.Git("update-ref", "refs/remotes/origin/main", "HEAD~"+strconv.Itoa(pages-1))
+	a.Repos().RefreshRepo(r, WhyWatchGit)
+	wait("有了远程分支", loaded)
+	a.Repos().RefreshRepo(r, WhyWatchGit)
+	wait("再刷新", loaded)
+	if !r.Extra.HasRemote || len(h.Commits) > git.MaxUnpushed && h.unpushed == nil {
+		t.Errorf("没补上没推送的：远端 %v，%d 个", r.Extra.HasRemote, len(h.unpushed))
 	}
 }

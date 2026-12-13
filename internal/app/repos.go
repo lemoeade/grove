@@ -377,8 +377,8 @@ func (rm ReposMod) git() reposGitDeps { return rm.a.Git() }
 
 // reposHistDeps 是仓库模块用的历史模块方法。
 type reposHistDeps interface {
-	LoadHistory(r *Repo, reset bool)
 	historyActive(r *Repo) bool
+	reloadHistory(r *Repo, must bool)
 	resetHistory(r *Repo)
 	syncRefHistory(r *Repo)
 }

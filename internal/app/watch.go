@@ -278,7 +278,7 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		}
 	})
 	if !filesOnly(why) && rm.hist().historyActive(r) {
-		rm.hist().LoadHistory(r, true)
+		rm.hist().reloadHistory(r, why == WhyManual)
 	}
 	if inc == nil && (FilesOf(r).Loaded || FilesOf(r).Loading) {
 		rm.treeFiles().LoadFiles(r)

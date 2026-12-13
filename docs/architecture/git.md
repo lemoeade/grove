@@ -239,6 +239,11 @@ Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`.
   callback.
 - When only working-tree files changed (`filesOnly`), history and `git.Extra` are not reread; the path hints from the
   watcher and from saves let the file tree update only the affected spots.
+- When something in `.git` changed, the history shown is reread only if a reference moved: `git.RefStamp` fingerprints
+  HEAD, every branch / tag / remote branch, the config and the shallow boundary from the files themselves, and
+  `reloadHistory` compares it with the one taken before the last read. Staging, or a `git status` that rewrites the index,
+  leaves it alone, so `git log` doesn't run; without a commit-graph it walks every commit for `--date-order` and is the
+  slowest command of a refresh. ⌘R always rereads, and so does a search (its dates can be relative to today).
 - A refresh request that arrives during a read is recorded in `r.again`, and one more read runs after the current one
   finishes; reads never run concurrently.
 - The git reads of one refresh (status, branches, tags, `git.Extra`, worktrees) share a deadline,

@@ -167,6 +167,7 @@ type histSrc struct {
 	all              bool   // 按所有分支读的
 	agent            bool   // 只留了 agent 写的（Commit.Agent 不空）
 	read             int    // git log 一共读了几条（只看 agent 时 Commits 比它少，下一页从这里接着读）
+	refs             string // 读第一页之前的 git.RefStamp：没变就不用重读（reloadHistory）
 }
 
 // histWant 是 ShowInHistory 要选中的提交（blame 上点的）：读完一页还没有就接着读，最多再读 left 页。
@@ -429,7 +430,14 @@ func (hm HistMod) EnsureHistory(r *Repo) {
 }
 
 // LoadHistory 在后台读第一页（reset）或下一页历史。普通文件夹没有历史，什么都不做。
-func (hm HistMod) LoadHistory(r *Repo, reset bool) {
+func (hm HistMod) LoadHistory(r *Repo, reset bool) { hm.loadHistory(r, reset, false) }
+
+// reloadHistory 是 .git 里有东西变了、跟着重读第一页：分支、标签、HEAD 都没动（只是暂存、git status 改写了 index）时
+// 历史还是那些，不跑 git log——提交多又没有 commit-graph 的仓库里，它是一次刷新里最慢的一条。must 是一定要重读（⌘R）。
+func (hm HistMod) reloadHistory(r *Repo, must bool) { hm.loadHistory(r, true, !must) }
+
+// loadHistory 是 LoadHistory；ifMoved 是引用和上次读时一样就留着读好的。
+func (hm HistMod) loadHistory(r *Repo, reset, ifMoved bool) {
 	h := HistOf(r)
 	if r.Plain {
 		return
@@ -460,8 +468,12 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 	raw := strings.TrimSpace(hm.a.Ws.Hist.Query)
 	// 按同样的条件重读（仓库变了刷新）：读过几页就重读几页，"再读"读出来的、选在后面几页的提交都还在；换了筛选只读第一页
 	count := git.LogPage
-	if reset && h.Loaded && h.Err == nil && h.src == (histSrc{query: raw, path: q.Path, ref: q.Rev, all: q.All, agent: agent, read: h.src.read}) {
+	keep := "" // 读好的历史对着的引用：现在还是这样就不重读
+	if reset && h.Loaded && h.Err == nil && h.src == (histSrc{query: raw, path: q.Path, ref: q.Rev, all: q.All, agent: agent, read: h.src.read, refs: h.src.refs}) {
 		count = max(1, (h.src.read+git.LogPage-1)/git.LogPage) * git.LogPage
+		if ifMoved && !q.Narrowed() { // 搜索条件里的日期可以是相对今天的，照样重读
+			keep = h.src.refs
+		}
 	}
 	hm.repos().readyAsk(r, readyHist)
 	t0 := time.Now()
@@ -469,6 +481,9 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 	// 不然更老的没推送的提交当成推送过（没有"未推送"标记，"在网页上打开"能点、打开是 404）
 	plainHead := q.Rev == "" && !q.All && q.Path == "" && len(q.Paths) == 0 && !q.Narrowed()
 	listUnpushed := plainHead && r.Extra.HasRemote && skip+count > git.MaxUnpushed
+	if listUnpushed && h.unpushed == nil { // 上次读时还不知道有远端，没列
+		keep = ""
+	}
 	const histFirstBatch = 50
 	scope := repoScope(hm.a, r)
 	firstBatch := 0
@@ -477,6 +492,12 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 		firstBatch = histFirstBatch
 	}
 	core.Go(scope, func(ctx context.Context) (histPage, error) {
+		var refs string // 先记指纹再读：读的时候又变了的，下次对不上，会重读
+		if reset {
+			if refs = git.RefStamp(ctx, r.Root); refs != "" && refs == keep {
+				return histPage{same: true}, nil
+			}
+		}
 		var head string // 开着"所有分支"时提交图把泳道 0 留给它（看工作树的历史时是那个工作树的 HEAD）
 		if reset && q.All {
 			head = git.RevHash(ctx, r.Root, cmp.Or(q.Rev, "HEAD"))
@@ -513,13 +534,34 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 			unpushed, _, _ = git.UnpushedN(ctx, r.Root, skip+count) // 读不了就算了：退回 Extra 列的那些
 		}
 		took := time.Since(t0)
-		return histPage{head, bad, cs, took, unpushed}, err
+		return histPage{head: head, bad: bad, cs: cs, took: took, unpushed: unpushed, refs: refs}, err
 	}, func(p histPage, err error) {
 		head, bad, cs, took := p.head, p.bad, p.cs, p.took
 		if !h.gen.Is(gen) || r.Gone() {
 			return
 		}
 		hm.repos().readyStep(r, readyHist, took)
+		// 选中的提交 / 文件还在就还选着它
+		keepSel := func() {
+			if selHash != "" {
+				ci := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == selHash })
+				file := -1
+				if fs, ok := h.ShownFiles(selHash); ok && selPath != "" {
+					file = slices.IndexFunc(fs, func(c git.Change) bool { return c.Path == selPath })
+				}
+				setHistSel(r, ci, file)
+			}
+			if selLocal != 0 {
+				setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selLocal }))
+			}
+		}
+		if p.same { // 提交还是那些，本地历史可能多了
+			h.Loading = false
+			hm.readLocal(r)
+			keepSel()
+			hm.findWanted(r)
+			return
+		}
 		h.Loading, h.Loaded, h.Err = false, true, err
 		h.src.query, h.src.path, h.src.all, h.src.ref, h.BadDates, h.src.agent = raw, q.Path, q.All, q.Rev, bad, agent
 		if err != nil {
@@ -538,7 +580,7 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 			h.unpushed = p.unpushed // 列的是读到的全部（skip+count 个）：接着读的那页也换掉整份
 		}
 		if reset {
-			h.src.read = n
+			h.src.read, h.src.refs = n, p.refs
 			h.Commits = cs
 			h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
 			h.lanes.Reserve(head)
@@ -569,31 +611,22 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) {
 				h.Exp.Expanded = ""
 			}
 			h.syncCur()
-		}
-		// 选中的提交 / 文件还在就还选着它
-		if reset && selHash != "" {
-			ci := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == selHash })
-			file := -1
-			if fs, ok := h.ShownFiles(selHash); ok && selPath != "" {
-				file = slices.IndexFunc(fs, func(c git.Change) bool { return c.Path == selPath })
-			}
-			setHistSel(r, ci, file)
-		}
-		if reset && selLocal != 0 {
-			setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selLocal }))
+			keepSel()
 		}
 		hm.findWanted(r)
 	})
 }
 
 // histPage 是后台读到的一页历史：提交图泳道 0 留给的 HEAD、认不出的日期、提交、读了多久，
-// 读到的当前分支历史里没推送的（History.unpushed；没另列为 nil）。
+// 读到的当前分支历史里没推送的（History.unpushed；没另列为 nil）、读第一页之前的 git.RefStamp。same 是引用没动、没读。
 type histPage struct {
 	head     string
 	bad      []string
 	cs       []git.Commit
 	took     time.Duration
 	unpushed map[string]bool
+	refs     string
+	same     bool
 }
 
 // CommitFiles 是仓库 r 的历史里读过的提交 hash 改的文件。

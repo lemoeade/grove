@@ -31,6 +31,8 @@ What changed in each version, newest first.
   of the window going quiet.
 - Typing in a large diff takes less than half the time, and editors and diffs keep less memory after scrolling through a
   long file.
+- Staging files, in Grove or in a terminal, no longer rereads the history when no branch, tag or HEAD moved. In a
+  repository with tens of thousands of commits that was the slowest part of refreshing it.
 - Badges and other SVG images in the Markdown preview show the logo embedded in them. The SVG preview shows it too, and
   its note about what it can't draw is accurate: it no longer lists text, which it does draw, and now also lists filters,
   pattern fills and animations.
