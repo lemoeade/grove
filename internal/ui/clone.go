@@ -80,11 +80,10 @@ func cloneRow(cl *app.Clone, cancel func()) {
 			wui.Spacer().Style(s.Grow(1))
 			iconButton(iconClose, i18n.Tf("取消克隆 %s", cl.Name), cancel)
 		})
-		pct := read(func() int { return min(cl.Pct, 100) })
-		wui.Show(func() bool { return pct.Get() >= 0 }, func() { // mygo 没有进度条：一条底色上一条百分比那么宽的
-			wui.Box().Style(s.Height(2), s.NoShrink(true), s.Background(t.Accent.Alpha(0.15))).Children(func() {
-				wui.Box().Style(s.Height(2), s.Background(t.Accent), s.Dynamic(func() s.Attr { return s.Width(s.Percent(float32(pct.Get()))) }))
-			})
+		pct := read(func() int { return cl.Pct })
+		wui.Show(func() bool { return pct.Get() >= 0 }, func() { // 还不知道百分比时只有上面转着的圈
+			wui.ProgressBar(func() float64 { return float64(max(pct.Get(), 0)) / 100 }).
+				Style(s.Height(2), s.Radius(0), s.NoShrink(true), s.Background(t.Accent.Alpha(0.15))).Label(i18n.Tf("克隆 %s", cl.Name))
 		})
 	})
 }
