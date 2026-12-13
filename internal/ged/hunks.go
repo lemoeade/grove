@@ -1,6 +1,9 @@
 package ged
 
-import "sort"
+import (
+	"slices"
+	"sort"
+)
 
 // HunkNav 是一处处改动和在它们之间跳：改动在显示的行里从哪到哪、显示的每行属于哪处、当前的那处（标签条的上 / 下一处、
 // 底栏的“第 i / n 处改动”、改动上那排按钮都按它）。单栏编辑器没有改动，都是空的。
@@ -31,9 +34,10 @@ func (hn *HunkNav) index() {
 	}
 	// 改了的行折不起来，按改动的顺序挨着：第 k 个改了的行属于哪处改动按个数数（并排时一处占 Row1 - Row0 行，
 	// 统一时占两边的行数之和）
-	hn.of = make([]int, d.nrows())
-	hn.row = make([]int, len(hn.list))
-	hn.end = make([]int, len(hn.list))
+	n := len(hn.list)
+	hn.of = slices.Grow(hn.of[:0], d.nrows())[:d.nrows()] // 每个元素下面都重写
+	hn.row = slices.Grow(hn.row[:0], n)[:n]
+	hn.end = slices.Grow(hn.end[:0], n)[:n]
 	h, left := -1, 0
 	for i := range d.nrows() {
 		r := d.row(i)

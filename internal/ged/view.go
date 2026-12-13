@@ -188,13 +188,19 @@ type diffLayer struct {
 	lang    *editor.Language
 	aligned []Row
 	rows    []Row
-	coll    Collapse          // 没改的长段怎么折（collapse.go）
-	trim    bool              // 忽略行首行尾空白（SetIgnoreTrim）
-	unified bool              // 统一的一栏（不是并排）
-	nav     HunkNav           // 改动和在它们之间跳（hunks.go）
-	pairs   [2]map[int]int    // 配成对（Changed）的行：旧行号 → 新行号、新行号 → 旧行号（统一视图里找行里改了的字）
-	words   map[int][2][]Span // Changed 行按旧行号
+	coll    Collapse // 没改的长段怎么折（collapse.go）
+	trim    bool     // 忽略行首行尾空白（SetIgnoreTrim）
+	unified bool     // 统一的一栏（不是并排）
+	nav     HunkNav  // 改动和在它们之间跳（hunks.go）
+	alignMemo
 	tokState
+}
+
+// alignMemo 是跟着对齐好的行（diffLayer.aligned）算、留着下次用的。
+type alignMemo struct {
+	al    *linediff.Aligner // 就地编辑时接着上次的对齐（第一次改字才有；不看的标签 TrimCaches 放掉）
+	pairs [2]map[int]int    // 配成对（Changed）的行：旧行号 → 新行号、新行号 → 旧行号（pairOf 用到才算）
+	words map[int][2][]Span // Changed 行里改了的字，按旧行号（wordsOf）
 }
 
 // viewCore 是 Diff 怎么画、怎么滚：大小、行高、指针，加上布局缓存、滚动、自动换行、指针停稳、小地图、粘性滚动、
@@ -406,6 +412,39 @@ func applyPlainEdit(d *Diff, at, del, add int) {
 	}
 }
 
+// applyDiffEdit 在 Diff 的新的一边（d.lines[1]）第 at 行起的 del 行换成了 add 行以后同步：接着上次的对齐重算改动，
+// 新的一边增量分词、只作废改了的行；旧的一边、折叠的展开、滚动位置都不动。
+func applyDiffEdit(d *Diff, at, del, add int) {
+	d.linesVer++
+	if at <= 2000 {
+		d.unitVer++
+	}
+	if d.al == nil {
+		d.al = linediff.NewAligner(d.lines[0], d.lines[1], d.trim)
+	} else {
+		d.al.Edit(d.lines[1], at, del, add)
+	}
+	d.setAligned(d.al.Rows(d.lines[0], d.lines[1]))
+	d.cache.clearBrk()
+	d.fold.clearCanCache()
+	converged, dirtyEnd := d.syncEditTokens(1, at, del, add)
+	if converged {
+		d.cache.applyEdit(1, at, del, add, dirtyEnd)
+	} else {
+		d.cache.dropSideFrom(1, at)
+	}
+	d.nav.clamp()
+	if d.sel.side == 1 {
+		d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
+	}
+	normalizeCursors(d, true)
+	d.refold()
+	if d.search.q != "" { // 内容变了：重找，当前那处留着（夹到新的个数里）
+		d.search.run()
+		d.search.cur = min(d.search.cur, len(d.search.matches)-1)
+	}
+}
+
 // update 换上两边的行，变了才重新对齐。旧的一边没变时留着折叠的展开、旧的一边排好的字、选中的字（夹到新的行里）。
 func (d *Diff) update(old, new []string) bool {
 	keep := d.aligned != nil && sameLines(old, d.lines[0])
@@ -422,6 +461,11 @@ func (d *Diff) update(old, new []string) bool {
 	}
 	if !d.plain {
 		d.lines = [2][]string{old, new}
+	}
+	if keep && !d.plain { // Diff 的新的一边改了，旧的没动
+		first, del, add := diffSpan(beforeNew, new)
+		applyDiffEdit(d, first, del, add)
+		return true
 	}
 	d.linesVer++
 	d.align()
@@ -455,35 +499,17 @@ func (d *Diff) update(old, new []string) bool {
 		}
 		return true
 	}
-	if keep { // Diff 就地编辑新的一边：旧边完全不动，新边同样走增量分词收敛
-		first, del, add := diffSpan(beforeNew, new)
-		if first <= 2000 {
-			d.unitVer++
-		}
-		converged, dirtyEnd := d.syncEditTokens(1, first, del, add)
-		if converged {
-			d.cache.applyEdit(1, first, del, add, dirtyEnd)
-		} else {
-			d.cache.dropSideFrom(1, first)
-		}
-		d.nav.clamp()
-		if d.sel.side == 1 {
-			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
-		}
+	d.unitVer++
+	d.coll.reset()
+	d.states, d.depths = [2][]uint64{}, [2][]int32{}
+	d.cache.reset()
+	d.mm.lines = nil
+	d.nav.cur = -1
+	if d.buf == nil || d.sel.side != 1 {
+		d.sel, d.extra, d.selecting = selection{}, nil, false
+	} else { // 就地编辑着、旧的一边变了（暂存了一块、提交了）：光标留着
+		d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
 		normalizeCursors(d, true)
-	} else {
-		d.unitVer++
-		d.coll.reset()
-		d.states, d.depths = [2][]uint64{}, [2][]int32{}
-		d.cache.reset()
-		d.mm.lines = nil
-		d.nav.cur = -1
-		if d.buf == nil || d.sel.side != 1 {
-			d.sel, d.extra, d.selecting = selection{}, nil, false
-		} else { // 就地编辑着、旧的一边变了（暂存了一块、提交了）：光标留着
-			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
-			normalizeCursors(d, true)
-		}
 	}
 	if d.plain {
 		d.fold.shift(beforeNew, new)
@@ -496,22 +522,34 @@ func (d *Diff) update(old, new []string) bool {
 	return true
 }
 
-// align 按 lines、trim 重新对齐，跟着重算改动、配对的行、行里改了的字。
+// align 按 lines、trim 从头对齐。
 func (d *diffLayer) align() {
+	d.al = nil
 	if d.plain { // 单栏两边是同一份行，对齐了就是每行对自己：不存，空的（不是 nil）只说内容已经换上了
-		d.aligned = []Row{}
-		d.words, d.nav.list, d.pairs = map[int][2][]Span{}, nil, [2]map[int]int{{}, {}}
+		d.setAligned([]Row{})
 		return
 	}
-	d.aligned = linediff.AlignTrim(d.lines[0], d.lines[1], d.trim)
-	d.words = map[int][2][]Span{}
-	d.nav.list = linediff.Hunks(d.aligned)
-	d.pairs = [2]map[int]int{{}, {}}
-	for _, r := range d.aligned {
-		if r.Kind == Changed {
-			d.pairs[0][r.Old], d.pairs[1][r.New] = r.New, r.Old
+	d.setAligned(linediff.AlignTrim(d.lines[0], d.lines[1], d.trim))
+}
+
+// setAligned 换上对齐好的行，跟着重算改动；配对的行、行里改了的字等画到再算。
+func (d *diffLayer) setAligned(rows []Row) {
+	d.aligned, d.nav.list = rows, linediff.Hunks(rows)
+	d.words, d.pairs = map[int][2][]Span{}, [2]map[int]int{}
+}
+
+// pairOf 是 side 那边第 line 行和另一边配成对（Changed）的那行；没有时 ok 是 false。
+func (d *diffLayer) pairOf(side, line int) (o int, ok bool) {
+	if d.pairs[0] == nil {
+		d.pairs = [2]map[int]int{{}, {}}
+		for _, r := range d.aligned {
+			if r.Kind == Changed {
+				d.pairs[0][r.Old], d.pairs[1][r.New] = r.New, r.Old
+			}
 		}
 	}
+	o, ok = d.pairs[side][line]
+	return o, ok
 }
 
 // SetIgnoreTrim 开、关“忽略行首行尾空白”：只改了缩进、行尾空格的行不算改动（VS Code 的 ignoreTrimWhitespace）。

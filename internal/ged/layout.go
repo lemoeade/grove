@@ -237,6 +237,7 @@ func TrimCaches(d *Diff) {
 	d.cache.runBuf = nil
 	d.cache.spanBuf = nil
 	d.mm.lines = nil
+	d.al = nil
 	d.fold.clearCanCache()
 }
 
@@ -383,16 +384,6 @@ func (lc *layoutCache) dropSideFrom(side, first int) {
 	if wide {
 		lc.rewiden(side)
 	}
-}
-
-// dropSide 扔掉 side 那边排好的。
-func (lc *layoutCache) dropSide(side int) {
-	for k := range lc.m {
-		if k.side == side {
-			delete(lc.m, k)
-		}
-	}
-	lc.widest[side] = 0
 }
 
 // isWidest 是扔掉的这行可能就是 side 那边最宽的（横向能滚多远按它算）。
@@ -587,27 +578,28 @@ func expandedASCIIOff(off int, runes []int32, leadTabs, tab int) int {
 	return leadTabs*tab + (off - leadTabs)
 }
 
+// most 是最多留几行排好的：一行四五 KB，一屏两边也就一二百行。自动换行时多留：一行折成几行，没排着的只能估，
+// 扔早了改字以后上面那些行的高度变回估的，滚动位置会跟着挪。
+func (lc *layoutCache) most() int {
+	if lc.d.wrap.on {
+		return 4000
+	}
+	return 600
+}
+
 // line 排一行字：语法高亮的颜色、制表符展开成空格。排好的留着，留太多了优先淘汰远离当前行的一半，避免整表清空引起卡顿。
 func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	d := lc.d
 	if lc.m == nil {
 		lc.m = map[lineKey]*lineLayout{}
-	} else if len(lc.m) > 4000 {
-		for ek := range lc.m {
-			if ek.line < line-500 || ek.line > line+500 {
-				delete(lc.m, ek)
-				if len(lc.m) <= 2000 {
+	} else if most := lc.most(); len(lc.m) > most {
+		for _, near := range [2]int{most / 8, most / 40} {
+			for ek := range lc.m {
+				if len(lc.m) <= most/2 {
 					break
 				}
-			}
-		}
-		if len(lc.m) > 2000 {
-			for ek := range lc.m {
-				if ek.line < line-100 || ek.line > line+100 {
+				if ek.line < line-near || ek.line > line+near {
 					delete(lc.m, ek)
-					if len(lc.m) <= 2000 {
-						break
-					}
 				}
 			}
 		}

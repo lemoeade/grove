@@ -344,7 +344,7 @@ single-pane editor and the parts shared by both. Known pitfalls are in the "Edit
 | `event.go`, `input.go` | `InputEvent`, and what the view itself does with one |
 | `paint.go` | Painting a frame: text, change and word highlights, selections, whitespace, carets, filler, fold bars, the overview ruler |
 | `shape.go` | `textLayout`: shaped text from mygo, kept in a field |
-| `layout.go` | `layoutCache`: shaped lines per (side, line), invalidated whole or per range |
+| `layout.go` | `layoutCache`: shaped lines per (side, line), invalidated whole or per range. At most 600 are kept (4–5 KB each; `most`), 4000 with word wrap on, where the height of the lines above the viewport comes from them |
 | `viewport.go` | `Viewport` (`Diff.Viewport()`): vertical scrolling, the scrollbar, the horizontal scrollbars (`hbar`, `hinput`), and line / row queries for the App (`VisibleLines`, `ScrollToLine`, `TopLine`, `LineTop`, `RowOf` / `LineAtRow`) |
 | `collapse.go` | `Collapse` (`Diff.Collapse()`): which unchanged runs of a diff are folded, Full-File Diff, revealing a fold step by step |
 | `hunks.go` | `HunkNav` (`Diff.HunkNav()`): the hunks, their row ranges and the current one; going to a hunk |

@@ -121,11 +121,15 @@ func AlignTrim(old, new []string, trim bool) []Row {
 		}
 		return rows
 	}
-	rows := make([]Row, 0, max(len(old), len(new)))
+	return appendRows(make([]Row, 0, max(len(old), len(new))), da, db, pre, suf)
+}
+
+// appendRows 把两边改了的行（da、db；头 pre 行、尾 suf 行都没改）排成并排的行，接在 rows 后面。
+func appendRows(rows []Row, da, db []bool, pre, suf int) []Row {
 	for i := range pre {
 		rows = append(rows, Row{Kind: Same, Old: i, New: i})
 	}
-	endA, endB := len(old)-suf, len(new)-suf
+	endA, endB := len(da)-suf, len(db)-suf
 	i, j := pre, pre
 	for i < endA || j < endB {
 		if i < endA && j < endB && !da[i] && !db[j] {
@@ -216,40 +220,27 @@ type FoldInfo struct {
 	Up, Down bool
 }
 
-// FoldRows 按 open 折；infos 按 Fold 行的 Old（折起来的第一行，唯一）记来历。
+// FoldRows 按 open 折；infos 按 Fold 行的 Old（折起来的第一行，唯一）记来历。一段都没折时返回的就是 rows 本身。
 func FoldRows(rows []Row, context int, open map[int]Reveal) (out []Row, infos map[int]FoldInfo) {
 	context = max(context, 0)
-	changed := false
-	for _, r := range rows {
-		if r.Kind != Same {
-			changed = true
-			break
+	n, folds := 0, 0 // 先数折完剩几行：大文件只改几处时，折完的行比原来的少得多
+	for i := 0; i < len(rows); {
+		e, lo, hi := stretch(rows, i, context, open)
+		n += e - i
+		if lo < hi {
+			n -= hi - lo - 1
+			folds++
 		}
+		i = e
 	}
-	if !changed {
+	if folds == 0 {
 		return rows, nil
 	}
-	out = make([]Row, 0, len(rows))
-	infos = map[int]FoldInfo{}
+	out = make([]Row, 0, n)
+	infos = make(map[int]FoldInfo, folds)
 	for i := 0; i < len(rows); {
-		if rows[i].Kind != Same {
-			out = append(out, rows[i])
-			i++
-			continue
-		}
-		e := i
-		for e < len(rows) && rows[e].Kind == Same {
-			e++
-		}
-		rv := open[rows[i].Old]
-		lo, hi := i, e // 折 [lo, hi)
-		if i > 0 {
-			lo += context + max(rv.Top, 0)
-		}
-		if e < len(rows) {
-			hi -= context + max(rv.Bottom, 0)
-		}
-		if hi-lo > 1 && !rv.All {
+		e, lo, hi := stretch(rows, i, context, open)
+		if lo < hi {
 			out = append(out, rows[i:lo]...)
 			out = append(out, Row{Kind: Fold, Old: rows[lo].Old, New: rows[lo].New, N: hi - lo})
 			infos[rows[lo].Old] = FoldInfo{Key: rows[i].Old, Up: i > 0, Down: e < len(rows)}
@@ -260,6 +251,31 @@ func FoldRows(rows []Row, context int, open map[int]Reveal) (out []Row, infos ma
 		i = e
 	}
 	return out, infos
+}
+
+// stretch 是从第 i 行起连着的一段 [i, e)：都是没改的，或者都是改了的。没改的那段要折时折 [lo, hi)，不折时 lo == hi。
+// 整篇都没改时不折。
+func stretch(rows []Row, i, context int, open map[int]Reveal) (e, lo, hi int) {
+	same := rows[i].Kind == Same
+	e = i + 1
+	for e < len(rows) && (rows[e].Kind == Same) == same {
+		e++
+	}
+	if !same || i == 0 && e == len(rows) {
+		return e, e, e
+	}
+	rv := open[rows[i].Old]
+	lo, hi = i, e
+	if i > 0 {
+		lo += context + max(rv.Top, 0)
+	}
+	if e < len(rows) {
+		hi -= context + max(rv.Bottom, 0)
+	}
+	if hi-lo <= 1 || rv.All {
+		return e, e, e
+	}
+	return e, lo, hi
 }
 
 // Words 是改了的一对行里两边各自改了的字（按词比：字母数字下划线连成一个词，空白连成一段，别的一个字符一个），

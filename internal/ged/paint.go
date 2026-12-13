@@ -78,7 +78,7 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			side := rowSide(row)
 			line := lineOf(row, side)
 			var w []Span
-			if o, ok := d.pairs[side][line]; ok { // 配成对的删 / 加：行里改了的字
+			if o, ok := d.pairOf(side, line); ok { // 配成对的删 / 加：行里改了的字
 				pr := Row{Old: line, New: o}
 				if side == 1 {
 					pr = Row{Old: o, New: line}

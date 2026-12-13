@@ -157,26 +157,29 @@ func editedBatch(d *Diff, s *Style, pre uint64, edits []batchEdit) {
 }
 
 // edited 在 ged 自己把 s.Buf 从第 pre 版改成现在（[a, b) 换成了 text）以后更新新的一边：
-// 单栏且非多光标循环时就地修改 d.lines[1] 并直通 applyPlainEdit（零 []string 拷贝、跳过整篇 diff）；
+// 非多光标循环时就地修改 d.lines[1] 并直通 applyPlainEdit / applyDiffEdit（零 []string 拷贝、跳过整篇比较）；
 // 其他情况走纯 spliceLines + update；版本对不上时整篇重取。
 func (d *Diff) edited(s *Style, pre uint64, a, b pos, text string) {
 	if !d.synced(s.Buf, pre) || len(d.lines[1]) == 0 {
 		d.reload(s)
 		return
 	}
-	if d.plain && !d.inMulti && d.aligned != nil {
+	if !d.inMulti && d.aligned != nil {
+		apply := applyDiffEdit
+		if d.plain {
+			apply = applyPlainEdit
+		}
 		if a.line == b.line && strings.IndexByte(text, '\n') < 0 {
 			old := d.lines[1][a.line]
 			next := old[:a.off] + text + old[b.off:]
 			if next != old {
 				d.lines[1][a.line] = next
-				d.lines[0] = d.lines[1]
 				if verifySplice {
 					if want := linesOf(s.Buf); !slices.Equal(d.lines[1], want) {
 						panic(fmt.Sprintf("ged: in-place line edit differs from the buffer: %q vs %q", d.lines[1], want))
 					}
 				}
-				applyPlainEdit(d, a.line, 1, 1)
+				apply(d, a.line, 1, 1)
 			}
 			d.keyTo(s.Buf)
 			return
@@ -209,13 +212,16 @@ func (d *Diff) edited(s *Style, pre uint64, a, b pos, text string) {
 				lines = lines[:newLen]
 			}
 		}
-		d.lines = [2][]string{lines, lines}
+		d.lines[1] = lines
+		if d.plain {
+			d.lines[0] = lines
+		}
 		if verifySplice {
 			if want := linesOf(s.Buf); !slices.Equal(d.lines[1], want) {
 				panic(fmt.Sprintf("ged: in-place spliced lines differ from the buffer: %q vs %q", d.lines[1], want))
 			}
 		}
-		applyPlainEdit(d, a.line, del, add)
+		apply(d, a.line, del, add)
 		d.keyTo(s.Buf)
 		return
 	}

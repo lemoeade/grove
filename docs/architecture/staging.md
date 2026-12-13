@@ -173,7 +173,10 @@ needs (Go promotes them to `Diff`, so callers still write `d.X`):
 
 - `diffLayer`: the model of what is compared: both sides' lines and language, aligned rows, word ranges, tokenizer states
   and bracket depths; loading buffers (`SetBuffer` / `SetBuffers`) and splicing inline edits into the line list
-  (`spliceLines`) are in `ged/source.go`.
+  (`spliceLines`) are in `ged/source.go`. While you type in a diff only the new side changes, so `applyDiffEdit` goes on
+  from the last alignment (`linediff.Aligner`): it renumbers the edited lines, reuses its buffers and runs the same
+  histogram diff, so the rows are exactly those of `AlignTrim` (`TestAlignerMatchesAlignTrim`,
+  `TestDiffEditsMatchFreshDiff`). `TrimCaches` drops it when the tab is hidden.
 - `viewCore`: layout and painting state: size, line height, the pointer and the gutter.
 - `editLayer`: inline editing: the editable buffer, caret / selection / anchor, IME composition, the find bar's text
   (`Find`) and the extra carets and selection history (`multiState`, used only by the single-pane editor).

@@ -380,7 +380,7 @@ func TestRulerRunsMatchesFullScan(t *testing.T) {
 	}
 }
 
-// layoutCache：Style.Tab 变化触发 restyle 失效；超过 4000 条时部分淘汰且保留当前行附近缓存；语言变化 / !keep 清空小地图缓存。
+// layoutCache：Style.Tab 变化触发 restyle 失效；留得太多（most）时部分淘汰且保留当前行附近缓存；语言变化 / !keep 清空小地图缓存。
 func TestLayoutCacheTabEvictAndMinimapReset(t *testing.T) {
 	th := DefaultTheme(wui.LightTheme())
 	buf := text.NewBuffer(strings.Repeat("\tfoo\n", 50))
@@ -398,24 +398,27 @@ func TestLayoutCacheTabEvictAndMinimapReset(t *testing.T) {
 		t.Fatal("Tab 变化后 restyle 应返回 true")
 	}
 
-	// 填充超过 4000 条缓存，访问第 2500 行应保留附近条目而不整表清空
+	// 填充超过上限的缓存，访问第 2500 行应保留附近条目而不整表清空；自动换行时留得多（上面的行高靠它）
 	d2 := NewEditor()
 	lines := make([]string, 5000)
 	for i := range lines {
 		lines[i] = "x"
 	}
 	d2.update(lines, lines)
-	d2.cache.m = make(map[lineKey]*lineLayout, 4050)
-	sentinel := &lineLayout{}
-	for i := range 4050 {
-		d2.cache.m[lineKey{1, i}] = sentinel
-	}
-	d2.cache.line(1, 2500, &st)
-	if len(d2.cache.m) == 0 || len(d2.cache.m) > 2050 {
-		t.Errorf("部分淘汰后大小 = %d，应在 (0, 2050]", len(d2.cache.m))
-	}
-	if d2.cache.peek(1, 2501) == nil {
-		t.Error("当前行附近缓存被误清")
+	for _, wrap := range []bool{false, true} {
+		d2.wrap.on = wrap
+		d2.cache.m = make(map[lineKey]*lineLayout, 4050)
+		sentinel := &lineLayout{}
+		for i := range 4050 {
+			d2.cache.m[lineKey{1, i}] = sentinel
+		}
+		d2.cache.line(1, 2500, &st)
+		if n, most := len(d2.cache.m), d2.cache.most(); n == 0 || n > most/2+1 {
+			t.Errorf("换行 %v：部分淘汰后大小 = %d，应在 (0, %d]", wrap, n, most/2+1)
+		}
+		if d2.cache.peek(1, 2501) == nil {
+			t.Errorf("换行 %v：当前行附近缓存被误清", wrap)
+		}
 	}
 
 	// 小地图缓存在语言变化和 !keep 时清空
