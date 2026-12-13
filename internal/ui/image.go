@@ -5,6 +5,8 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/style"
@@ -359,7 +361,7 @@ func tiled(vis wui.Rect, m wui.Size) wui.Rect {
 }
 
 // svgPreview 是 SVG 的预览（⇧⌘V）：按缓冲区现在的文字画，改了跟着变；解析失败上面一条红字、画布上留着上一张；
-// 里面有 mygo 画不出来的元素（文字、内嵌 HTML、内嵌图）淡淡地说一句。
+// 里面有 mygo 画不出来的东西（内嵌 HTML、滤镜……）淡淡地说一句。
 func svgPreview(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, focused func() bool) {
 	type parsed struct {
 		img          *wui.SVG
@@ -391,21 +393,30 @@ func svgPreview(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, focused func() 
 	})
 }
 
-// missingNames 把 svgMissing 的元素名说成人话，连成一句。
+// missingNames 把 SVG.Unsupported 的几项说成人话，连成一句；没有专门说法的照它的写法（属性名、<元素>）。
 func missingNames(missing []string) string {
-	if len(missing) == 0 {
-		return ""
-	}
-	names := make([]string, len(missing))
-	for i, m := range missing {
-		switch m {
-		case "text":
-			names[i] = i18n.T("文字")
-		case "foreignObject":
-			names[i] = i18n.T("内嵌 HTML")
-		default:
-			names[i] = i18n.T("内嵌图")
+	var names []string
+	for _, m := range missing {
+		switch {
+		case m == "textLength" || m == "lengthAdjust": // 只差一点字距，徽章都有，不值得说
+			continue
+		case m == "<foreignObject>":
+			m = i18n.T("内嵌 HTML")
+		case m == "<image>":
+			m = i18n.T("内嵌图")
+		case m == "filter":
+			m = i18n.T("滤镜")
+		case m == "<pattern>":
+			m = i18n.T("图案填充")
+		case m == "<set>" || strings.HasPrefix(m, "<animate"):
+			m = i18n.T("动画")
 		}
+		if !slices.Contains(names, m) {
+			names = append(names, m)
+		}
+	}
+	if len(names) == 0 {
+		return ""
 	}
 	return i18n.List(names)
 }

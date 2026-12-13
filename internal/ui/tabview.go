@@ -7,6 +7,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/render"
 )
 
 // tabView 是主区自己按标签记的状态，挂在标签上（docs.Ext，标签关了一起丢；app 和 docs 不看）：图片视图的缩放和滚动、
@@ -132,53 +133,20 @@ type svgCache struct {
 	done    bool
 }
 
-// svgMissing 是 src 里用到的、mygo 的 SVG 解析画不出来的元素（text、foreignObject、image，可带 xx: 前缀），
-// 按第一次出现的顺序、不重复。
-func svgMissing(src string) []string {
-	var out []string
-	for i := 0; i < len(src); i++ {
-		if src[i] != '<' {
-			continue
-		}
-		j := i + 1
-		for j < len(src) && (src[j] == '_' || src[j] == '.' || src[j] == '-' || src[j] >= '0' && src[j] <= '9' || src[j]|0x20 >= 'a' && src[j]|0x20 <= 'z') {
-			j++
-		}
-		name := src[i+1 : j]
-		if j < len(src) && src[j] == ':' && name != "" { // 前缀
-			k := j + 1
-			for k < len(src) && (src[k]|0x20 >= 'a' && src[k]|0x20 <= 'z') {
-				k++
-			}
-			name, j = src[j+1:k], k
-		}
-		if j >= len(src) || !(src[j] == ' ' || src[j] == '\t' || src[j] == '\n' || src[j] == '\r' || src[j] == '\f' || src[j] == '\v' || src[j] == '/' || src[j] == '>') {
-			continue
-		}
-		for _, t := range [...]string{"text", "foreignObject", "image"} {
-			if name == t && !slices.Contains(out, t) {
-				out = append(out, t)
-			}
-		}
-	}
-	return out
-}
-
 // svgParsed 是 SVG 预览按缓冲区现在的文字解析的结果（缓冲区变了才重新解析）：img 是最近一次解析成功的那张
-// （这一版解析失败时留着上一张），errText 是这一版的错（"" 为成功），missing 是里面 mygo 画不出来的元素（text、foreignObject、image）。
+// （这一版解析失败时留着上一张），errText 是这一版的错（"" 为成功），missing 是里面 mygo 画不出来的东西（SVG.Unsupported）。
 func svgParsed(d *docs.Doc) (img *wui.SVG, errText string, missing []string) {
 	if d.Buf == nil {
 		return nil, "", nil
 	}
 	s := &viewOf(d).svg
 	if src := d.PreviewSource(); !s.done || src != s.src {
-		s.src, s.done, s.err = src, true, ""
-		if g, err := wui.ParseSVG([]byte(src)); err != nil {
+		s.src, s.done, s.err, s.missing = src, true, "", nil
+		if g, err := render.ParseSVG([]byte(src)); err != nil {
 			s.err = err.Error()
 		} else {
-			s.img = g
+			s.img, s.missing = g, g.Unsupported()
 		}
-		s.missing = svgMissing(src)
 	}
 	return s.img, s.err, s.missing
 }

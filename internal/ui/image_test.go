@@ -132,11 +132,11 @@ func TestImageZoom(t *testing.T) {
 	}
 }
 
-// SVG：按文本开，⇧⌘V 预览——画布拿键盘、能缩放；里面有 text 的淡淡说一句；改坏了上面红字、画布留着上一张；
+// SVG：按文本开，⇧⌘V 预览——画布拿键盘、能缩放；里面有画不出来的（滤镜）淡淡说一句，文字画得出来、不说；改坏了上面红字、画布留着上一张；
 // 标签栏的按钮叫“SVG 预览”。
 func TestSVGPreviewUI(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	src := `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#3b82f6"/><circle cx="50" cy="50" r="30" fill="none" stroke="white" stroke-width="6"/><text x="100" y="60">Hi</text></svg>`
+	src := `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100" fill="#3b82f6"/><circle cx="50" cy="50" r="30" fill="none" stroke="white" stroke-width="6"/><text x="100" y="60" filter="url(#f)">Hi</text></svg>`
 	os.WriteFile(filepath.Join(root, "logo.svg"), []byte(src), 0o644)
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	d := a.Ed().OpenFile(uitest.Repos(a)[0], "logo.svg", true)
@@ -151,7 +151,7 @@ func TestSVGPreviewUI(t *testing.T) {
 	if !uitest.Previewing(d) || !tt.Focused(i18n.T("图片 logo.svg")) {
 		t.Fatalf("预览 %v，画布拿键盘 %v", uitest.Previewing(d), tt.Focused(i18n.T("图片 logo.svg")))
 	}
-	mustText(t, tt, i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", i18n.T("文字")))
+	mustText(t, tt, i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", i18n.T("滤镜")))
 	if viewOf(d).img.shown.Peek() != 1 {
 		t.Errorf("200×100 的 SVG 适应时是 %v", viewOf(d).img.shown.Peek())
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -19,7 +20,7 @@ import (
 // SVG 预览按缓冲区解析、缓冲区变了才重解；解析失败报错但留着上一张；text / foreignObject / image 记成画不出来的；
 // 换了缓冲区（重读）重解。
 func TestSVGPreview(t *testing.T) {
-	src := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/><text x="1" y="10">hi</text><svg:image href="x.png"/></svg>`
+	src := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/><text x="1" y="10">hi</text><image href="x.png"/></svg>`
 	d := &docs.Doc{Kind: docs.File, Document: &docs.Document{Buf: text.NewBuffer(src)}}
 	img, errText, missing := svgParsed(d)
 	if img == nil || errText != "" {
@@ -28,7 +29,7 @@ func TestSVGPreview(t *testing.T) {
 	if w, h := img.Size(); w != 40 || h != 20 {
 		t.Errorf("大小 %v×%v", w, h)
 	}
-	if strings.Join(missing, ",") != "text,image" {
+	if strings.Join(missing, ",") != "<image>" {
 		t.Errorf("画不出来的 %q", missing)
 	}
 	if again, _, _ := svgParsed(d); again != img {
@@ -77,19 +78,22 @@ func TestBitmapOf(t *testing.T) {
 	}
 }
 
-// svgMissing 认带前缀的、后面跟空白 / 斜杠 / > 的元素名，不认更长的名字和闭合标签。
-func TestSVGMissing(t *testing.T) {
+// missingNames：文字 mygo 会画，不说；重复的、只差字距的不说；没有专门说法的照原样写。
+func TestSVGMissingNames(t *testing.T) {
 	for src, want := range map[string]string{
-		`<svg><text x="1">a</text></svg>`:         "text",
-		`<svg:text/><svg:image>`:                  "text,image",
-		`<foreignObject>`:                         "foreignObject",
-		`<textPath/><images/><text`:               "",
-		`<image href="a"/><text>b</text><image/>`: "image,text",
-		"<rect/>\n<text\tx='0'>":                  "text",
-		`</text>`:                                 "",
+		`<text x="1" textLength="9">a</text>`:                          "",
+		`<foreignObject/><image href="a.png"/>`:                        "内嵌 HTML、内嵌图",
+		`<rect><animate/><animateTransform/></rect>`:                   "动画",
+		`<rect filter="url(#f)"/>`:                                     "滤镜",
+		`<pattern id="p"/><rect width="1" height="1" fill="url(#p)"/>`: "图案填充",
+		`<text word-spacing="3">a</text>`:                              "word-spacing",
 	} {
-		if got := strings.Join(svgMissing(src), ","); got != want {
-			t.Errorf("%q：%q，应为 %q", src, got, want)
+		g, err := render.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">` + src + `</svg>`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := missingNames(g.Unsupported()); got != want {
+			t.Errorf("%s：%q，应为 %q（%q）", src, got, want, g.Unsupported())
 		}
 	}
 }

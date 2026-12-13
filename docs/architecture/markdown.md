@@ -217,7 +217,9 @@ setting refreshes them:
     vectors counts as `svgCostFactor` (4) × its source size, at least 64 KB; entries used within `imageHold` (2 s) are
     preserved up to the hard cap) that tells the UI once the background load finishes; the views ask again on the next
     beat (`Options.ImageVer`). At most `imageDecoders` (4) images are read and decoded at once. SVGs (including `<text>`
-    badges) are parsed natively via `ui.ParseSVG` first without waking WebKit, falling back to the window's WebKit
+    badges) are parsed natively via `render.ParseSVG` first without waking WebKit (mygo leaves out `<image>`, which is how
+    shields.io badges embed their logo, so it first turns an `<image>` holding a `data:` SVG into a nested `<svg>`),
+    falling back to the window's WebKit
     renderer only if native SVG parsing fails. Once no Markdown preview has been open in the window for 2 minutes
     (`mdIdle`, `mdIdleTrimAge`), `MDMod.TrimIdleImages` and `MDMod.TrimIdleRender` shrink the image and diagram caches
     to 4 MB. `trimBackgroundTabs` drops the preprocessed source of previews in tabs hidden for long (`mdTrim`,

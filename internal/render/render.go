@@ -26,7 +26,7 @@ const (
 	Mermaid = "mermaid" // ```mermaid 代码块
 	Math    = "math"    // 块级公式（$$…$$、\[…\]）
 	Inline  = "inline"  // 行内公式（$…$、\(…\)）
-	SVG     = "svg"     // 带文字的 SVG 图片（徽章）：mygo 的 SVG 解析器不画文字，交给 WebKit 画
+	SVG     = "svg"     // mygo 解析不了的 SVG 图片，交给 WebKit 画
 )
 
 // 缓存和队列的上限，后端的几个时间。
