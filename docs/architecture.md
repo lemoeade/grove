@@ -25,27 +25,27 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 
 ### `ui` and `app`
 
-- `ui` reads `app`'s state and calls its methods and commands; `app` does not import `ui`.
-- `ui` also imports `docs`, `git`, `workspace`, `files`, `search`, `outline`, `graph`, `render`, `snippets`, `highlight`,
-  `history`, `askpass`, `fonts`, `version`, `appicon` and `mdprep` directly, but only for types, constants and pure functions
-  (`git.Change`, the allowed values of `workspace.Settings`, `files.JoinPath`, the prompt kinds in `askpass`, ...). Reading and
-  writing files and running git always go through `app` (there is no `os.*` / `exec` in `ui`).
+- `ui` follows `app`'s state and calls its methods and commands; `app` does not import `ui`.
+- Besides the widget packages (`ged`, `gmd`) and `uikit`, `ui` also imports `docs`, `git`, `workspace`, `files`,
+  `search`, `outline`, `render`, `snippets`, `highlight`, `history`, `askpass`, `fonts`, `version`, `appicon`, `mdprep`,
+  `lsp`, `langserver`, `shellrun`, `text` and `textenc` directly, but only for types, constants and pure functions
+  (`git.Change`, the allowed values of `workspace.Settings`, `files.JoinPath`, the prompt kinds in `askpass`, ...).
+  Reading and writing files and running git always go through `app` (there is no `exec` in `ui`, and its only `os.*`
+  calls look at whether a Markdown link's target exists and shorten its path with `~`).
 - The boundary between them is not "logic vs. UI" but "who builds widgets":
   - `app` builds no widgets, draws nothing and never touches `wui.Context`: window shortcuts are a list (`WindowKeys`) that
     `ui` registers, and hover / Signature Help tips carry data (`docs.Tip.Body`: `app.HoverTip`, `app.SigTip`) that `ui`
     renders.
-  - UI interaction state machines that need no widgets live in `internal/uikit`, owned by `ui` (the state sits in `ui`'s
-    per-window view state, `wsOf(win, wsp)` in `ui/winstate.go`, reset when the window switches workspace) and tested headless by
-    feeding them events:
-    - the feel of sidebar scroll-wheel scrolling (`uikit/sidescroll.go`);
-    - the delay and warm start of file tree hover tips (`uikit/treetip.go`).
-  - Shortcut labels (`⇧⌘P`, `Cmd+Shift+P`) come from the leaf package `internal/keys`, shared by `app`'s command registry and
-    `uikit`'s menus.
-  - Still in `app`: the drop-target geometry for dragging tabs between editor groups (`DropSide` / `DropRect` in `groups.go`);
-    - what `ui` reports about the frame being drawn goes through methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...;
-      see [app.md](architecture/app.md#frame-phases)), and what only `ui` reads about the previous frame stays in `ui`.
-  - That is why `app` also imports mygo's `ui` and `editor`, but only for key / modifier types and plain data (`Selection`, `Font`, `Color`, decoded images, `Rect`); all list and input widget state (`ListState`, `Handle`, `ScrollState`) is `ui`'s, `app` asks for scrolls through list requests (`ListDo`), and widgets bind to app state only through binding accessors (`app/bind.go`).
-- A drawing function takes the state it reads (`*workspace.Settings`, a module's state, `[]*app.Repo`, ui's own `*wsView`),
+  - The bridge from `app`'s plain state to signals (`uikit.Pulse`) and UI interaction helpers that know nothing of Grove
+    live in `internal/uikit`, owned by `ui` and tested headless.
+  - Shortcut labels (`⇧⌘P`, `Cmd+Shift+P`) come from the leaf package `internal/keys`, used by `app`'s command registry.
+  - Still in `app`: the drop-target geometry for dragging tabs between editor groups (`DropSide` / `DropRect` in `groups.go`).
+  - What `ui` reports about its widgets goes through methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, ...; see
+    [app.md](architecture/app.md#frame-phases)), and what only `ui` reads stays in `ui`.
+  - That is why `app` also imports mygo's `ui`, but only for key / modifier types and plain data (key sets, `Font`,
+    decoded images); lists, inputs and scroll positions are `ui`'s, `app` asks for scrolls through list requests
+    (`ListDo`), and widgets bind to app state only through binding accessors (`app/bind.go`).
+- A view function takes the state it reads (`*workspace.Settings`, a module's state, `[]*app.Repo`, ui's own `*wsView`),
   module facades directly (`app.EdMod`, `app.WinMod`, `app.GitMod`, ...), and either callbacks or small interfaces
   (`internal/ui/acts.go` for common ones, at most eight methods each) for what's left on `*app.App`. Only composition
   functions (whole panels, the root view, Settings) take `*app.App`. `internal/arch` checks this
@@ -53,10 +53,10 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 
 ### Logic packages and widget packages
 
-- The logic packages depend on each other only a little: `search` uses `files` / `git` / `globs` / `textenc`; `docs` uses `git` /
-  `highlight` / `outline` / `snippets` / `textenc` (plus the state types of the widget packages `ged` / `gmd`); `files` uses
-  `fuzzy` / `git`; `watch` uses `git`; `mdprep` uses `emoji`; `workspace` and `lsp` both use `langserver`. None of them depend
-  on `app` or `ui`.
+- The logic packages depend on each other only a little: `search` uses `files` / `git` / `globs` / `textenc`; `docs`
+  uses `files` / `git` / `highlight` / `linediff` / `outline` / `text` / `textenc`; `files` uses `fuzzy` / `git`;
+  `watch` uses `git`; `mdprep` uses `emoji`; `workspace` and `lsp` both use `langserver`. None of them depend on `app`
+  or `ui`.
 - Shared pieces live in leaf packages so that peers don't import each other: `textenc` (encoding detection, decoding and
   encoding back) is used by both `docs` and `search`, so `search` doesn't import `docs`; `langserver` (the names of the
   built-in language servers and the rules for custom ones, standard library only) is used by `workspace` to clean settings
@@ -76,9 +76,10 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
   - `termd` uses mygo's terminal plugin;
   - `fonts` registers fonts;
   - `outline` uses mygo's Markdown parser.
-- The widget packages `ged` (editor and Diff) and `gmd` (Markdown preview) use only mygo's public text layout, drawing and input
-  APIs and do their own layout, drawing and input handling. They know nothing of Grove's theme and import neither `app` nor `ui`.
-  Styles are passed in by `ui`, which also keeps their state (ui's per-tab `tabView`). `gmd` uses `css`, and `css` depends on no other package.
+- The widget packages `ged` (editor and Diff) and `gmd` (Markdown preview) use only mygo's public text layout, drawing
+  and input APIs and do their own layout, drawing and input handling. They know nothing of Grove's theme and import
+  neither `app` nor `ui`. Styles are passed in by `ui`, which also keeps their state (ui's per-tab `edView` and the
+  Markdown preview's attachment). `gmd` uses `css`, and `css` depends on no other package.
 
 ### `cmd/workbench`
 
@@ -93,9 +94,11 @@ Besides `app` / `ui`, it uses directly:
 
 ### Threads and state
 
-- `app.App` holds all the state of one window: `*Window` (survives a workspace switch) and `*Workspace` (replaced by one). The UI reads that state every frame and changes it only through commands
-  (`a.Exec(id)`) or methods. Each module's methods hang on its facade (`a.Ed()`, `a.Term()`, `a.Win()`, ...); `App` itself
-  keeps 66 (the accessors and the composition core: commands, confirmations, frame phases, saving state).
+- `app.App` holds all the state of one window: `*Window` (survives a workspace switch) and `*Workspace` (replaced by
+  one). The UI rereads that state whenever it may have changed (a beat, see
+  [ui.md](architecture/ui.md#when-a-beat-happens)) and changes it only through commands (`a.Exec(id)`) or methods. Each
+  module's methods hang on its facade (`a.Ed()`, `a.Term()`, `a.Win()`, ...); `App` itself keeps 63 (the accessors and
+  the composition core: commands, confirmations, frame phases, saving state).
 - Background work starts through `internal/core` (`core.Go` / `core.Do` / `core.GoLatest` for work that reports back
   once, `core.Spawn` for loops, work that reports back several times, fire-and-forget helpers and workers feeding a
   parent goroutine; each remaining `Spawn` that reports back says why next to it); `app` has no bare `go` statement
@@ -107,9 +110,9 @@ Besides `app` / `ui`, it uses directly:
   check that the original repository and document still exist: capture `wsScope(a)` / `repoScope(a, r)` and check `Alive()`
   (or let `core.Go` drop the result), and for documents check `d.Gen.Is(gen)`. "Only the last request counts" is a
   `core.Latest` field, never a hand-rolled `int` counter (`gen-fields` in `TestRatchet`).
-- To give the keyboard to a particular widget, `app` files one focus request (`RequestFocus(target)`); the UI function that
-  draws that widget takes it (`TakeFocus(target)`) and calls `Focus(c)`. Modals are items on the window's dialog stack
-  (`ShowDialog` / `Dismiss`).
+- To give the keyboard to a particular widget, `app` files one focus request (`RequestFocus(target)`); the UI function
+  that builds that widget takes it (`takeFocus`, which asks `TakeFocus(target)`) and focuses the element. Modals are
+  items on the window's dialog stack (`ShowDialog` / `Dismiss`).
 - State changes that must reach state.json call `MarkDirty`, which queues one `Flush` on the main loop however many times it is
   called before then; window close, workspace switch and quit flush directly.
 - Inside `app`, each feature is a module: a group of files listed in `internal/arch/modules.go` with one state struct on
@@ -125,7 +128,7 @@ multiple windows), see [App, commands and windows](architecture/app.md).
 | Document | Contents |
 |---|---|
 | [App, commands and windows](architecture/app.md) | `App` (`Window` / `Workspace`), modules, frame phases, the dialog stack, focus requests, `switchTo`; the command registry and the menus, shortcuts and palette generated from it; custom shortcuts; multiple windows, startup, closing windows and quitting, the settings and About windows, versions, auto-update |
-| [The UI layer](architecture/ui.md) | What a drawing function takes (state, callbacks, small consumer interfaces; composition keeps `*app.App`), ui's view state (`winState` / `wsView`), binding accessors and list requests, reporting back to `app`, `uikit`, why ui is one package, the source-scanning checks |
+| [The UI layer](architecture/ui.md) | How state reaches the screen (beats, reading state, when a window is rebuilt, lists), what a view function takes (state, callbacks, small consumer interfaces; composition keeps `*app.App`), ui's view state (`winState` / `wsView`), reporting back to `app`, `uikit`, why ui is one package, the source-scanning checks |
 | [Workspaces, settings, sessions and the state file](architecture/state.md) | `.code-workspace` files and plain folders, `Settings`, per-workspace `Session`, the state folder, the state.json format and migrations |
 | [Git](architecture/git.md) | All repositories visible at once, the Git sidebar, merged history; reads and refreshing, the write-command queue, credentials, conflicts, operations in progress, branches / tags / remotes, history, the commit graph, worktrees, submodules, interactive rebase, cloning, remote web pages, plain folders |
 | [Diff and staging](architecture/staging.md) | Staging / unstaging / discarding by hunk and by line and how patches are assembled; the Diff tab drawn by ged and its headless model (`docs.DiffModel`, `internal/linediff`); the layers and view of the ged Diff, editing in place; the editor change bar (`docs.HunkTracker`) and peek card |
@@ -147,12 +150,12 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `cmd/workbench/` | Entry point. When the first argument is `askpass` / `termd` it hands off to `askpass.Main` / `termd.Main`; otherwise it parses arguments (the workspace path), moves old folders (`migrate.go`), loads fonts, wires up auto-update (`setupUpdates`), creates `app.Windows` and connects mygo's window callbacks to it (`NewWindow`, `OnClose` → `CanClose`, `OnClosed` → `Closed`, `OnFocus`, `OnBeforeQuit` → `RequestQuit`); also the single-instance lock and `deliver`, logs and crash logs, the settings and About windows, and the `WORKBENCH_*` environment variables |
 | `internal/app/` | The state machine: workspaces and repositories, panel visibility, editor groups and tabs, the file tree, the Git sidebar, history, search, terminals, the git write-command queue, dialog state, the command registry and the menu bar generated from it, reading and writing state.json, the window registry, auto-update hooks (`updates.go`), and drag-and-drop geometry (see above). One `App` per window |
 | `internal/repo/` | The repository domain model behind `app.Repo` (an alias): what was read (status, branches, tags, extra, tasks), worktrees (list, lazily computed info, nested worktrees, per-worktree watchers), the git write-command queue (`Op`, `OpQueue`), background bookkeeping (ctx, watcher, refresh reasons, file-tree hints), and per-repository attachments for `app`'s modules (`ExtKey[T]`, `Ext`, `ExtIf`). Data and methods that only look at data; reading, running the queue and watching stay in `app`. Imports neither `app`, `ui` nor mygo's ui |
-| `internal/uikit/` | UI interaction helpers owned by `ui`: the bridge from `app` state to signals (`Pulse`), the sidebar scroll-wheel steps (`SideScroll`) and file tree hover-tip timing (`TreeTip`) |
-| `internal/keys/` | Shortcut labels: `Label` (`⇧⌘P`), `Accel` (`Cmd+Shift+P`, for the menu bar), `Name` (one key). Leaf package shared by `app` and `uikit` |
+| `internal/uikit/` | UI interaction helpers owned by `ui`: the bridge from `app` state to signals (`Pulse`) and the sidebar scroll-wheel steps (`SideScroll`) |
+| `internal/keys/` | Shortcut labels: `Label` (`⇧⌘P`), `Accel` (`Cmd+Shift+P`, for the menu bar), `Name` (one key). Leaf package used by `app` |
 | `internal/app/problems/` | The problems module, moved out of `app` into its own package: check commands (default and configured linters, running them, parsing `path:line:col: message`), language-server diagnostics (`FromLSP`, per-server sets, merging with check-command problems) and the Problems panel's state (`State`). It imports neither `app` nor `ui`; what it needs from the window comes through `problems.Host`, which `app/probhost.go` implements. See [app.md](architecture/app.md#modules-as-subpackages-internalappproblems) |
 | `internal/shellrun/` | Runs a formatter or linter command through the login shell (`Run`: stdin, timeout, cancellation, missing command), and quotes arguments for it (`Quote`); `Off` (`"-"`) is the "turned off" command value. `SetProcGroup` / `HideConsole` set up every child process Grove starts (process group and cancellation; no console window on Windows) |
 | `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
-| `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout), `winstate.go` (ui's per-window and per-workspace view state, `winOf` / `wsOf`), `titlebar.go`, `sidebar.go` (file tree), `gitbar.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups and tab contents), `history.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` (context menus), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` |
+| `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout, when a window is rebuilt), `live.go` (following `app` state: beats, `read`, `when`, `bound`, focus and list requests), `winstate.go` (ui's per-window and per-workspace view state, `winOf` / `wsOf`), `acts.go` (shared consumer interfaces), `titlebar.go`, `sidebar.go` (the sidebar's pages), `filetree.go` (the file tree; `treerow.go` its rows, `treesticky.go` the pinned ones, `treetip.go`, `treedrop.go`), `gitbar.go` (the Git panel: the list, change rows; `githeader.go` section headers and the in-progress banner, `commitbox.go`, `gitstash.go`, `worktrees.go` / `wtrows.go`), `rowparts.go` (pieces shared by the rows of the file tree, the Git panel and history), `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups; `split.go`, `tabstrip.go`, `tabkind.go` what each kind of tab shows, `tabview.go` per-tab view state), `gedfile.go` / `edpopup.go` / `gedfind.go` (the editor: wiring, popups, find bar), `gedview.go` / `difftab.go` (Diffs), `mdpreview.go` and the other `md*.go` (Markdown preview), `history.go` / `histlist.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` / `gmenu.go` (context menus and their adapter), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` / `look.go` / `frost.go` |
 | `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings` and its schema of single-value settings (`settings_schema.go`) and table edits (`settings_edit.go`), `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |
 | `internal/git/` | Invoking git. Reads: status (porcelain v2), both sides of a diff, log, branches / tags / remotes, blobs, ls-files, blame, worktrees, submodules. Writes: `RunRW` / `RunOp` (non-interactive environment, timeouts, process groups). Hunk- and line-level patches (`hunk.go`), turning remote URLs into web pages (`web.go`), explanations of common errors (`explain.go`), detecting commands that need a terminal (`interactive.go`) |
 | `internal/askpass/` | Both ends of credential prompts: `Main` / `Run` handle the `Grove askpass <prompt>` child process (connect to the socket, send one line of JSON, wait for the answer); `Listen` / `Server` / `Close` handle the app side; `CleanStale` cleans up folders left over from last time; `Classify` recognizes username, password and passphrase prompts |
@@ -232,11 +235,11 @@ now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `Se
 
 | Metric | Value | What it is |
 |---|---|---|
-| `methods/app.App` | 65 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
+| `methods/app.App` | 63 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
 | `ui/app-param-funcs` | 10 | ui functions taking `*app.App`: the ten composition functions; views below them take module facades and state (see [ui.md](architecture/ui.md)) |
-| `kind-files` | 7 | files that use `docs.Kind`: one dispatch file per package (`app/tabs.go`, `ui/tabs.go`) and the modules that own a kind (`filecompare`, `mdside`, `searchdoc`, `settingsfile`, `termeditor`); everything else asks `Doc` or the owner (see [editor.md](architecture/editor.md#documents-and-tabs)) |
+| `kind-files` | 7 | files that use `docs.Kind`: one dispatch file per package (`app/tabs.go`, `ui/tabkind.go`) and the modules that own a kind (`filecompare`, `mdside`, `searchdoc`, `settingsfile`, `termeditor`); everything else asks `Doc` or the owner (see [editor.md](architecture/editor.md#documents-and-tabs)) |
 | `docs/payload-files` | 10 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
-| `pkg-vars-written/app` / `ui` | 1 / 0 | package variables written after init: in `app` only `System` (process-wide state is on `Process`, see [app.md](architecture/app.md#app)); in `ui` none: graph lane colors are computed per row without allocating, the image checker tiles are `sync.OnceValue`s (built once, never changed), and Markdown themes are cached per window on `winState`. The Settings window's drawing state is a `settingsForm` per open window (on `Process.SettingsViewSlot`), test switches are fields of `winState` |
+| `pkg-vars-written/app` / `ui` | 1 / 1 | package variables written after init: in `app` only `System` (process-wide state is on `Process`, see [app.md](architecture/app.md#app)); in `ui` only `hooks` (the open windows' connections to `app`, see [ui.md](architecture/ui.md#how-state-reaches-the-screen)). The Settings window's drawing state is a `settingsForm` per open window (on `Process.SettingsViewSlot`), test switches are fields of `winState` |
 
 The field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias, 17), `docs.Doc` and the three `ged.Diff` layers, the methods of
 `ged.Diff`, and the package-level

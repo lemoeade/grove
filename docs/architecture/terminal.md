@@ -11,18 +11,24 @@ Terminal tabs and splits, tasks, agent status, saving scrollback, and the termd 
 The model and operations live in `app/terminals.go`; the bottom panel UI is in `ui/bottom.go`.
 
 - Each repository has its own row of terminal tabs (`TermTab`), and the bottom panel shows the current repository's row
-  (`App.TermRepo`). In an empty workspace the terminal opens in the home folder `~` and isn't recorded in the session.
+  (`TermMod.TermRepo`). In an empty workspace the terminal opens in the home folder `~` and isn't recorded in the
+  session.
 - Each tab is a single pane or several split panes (the `TermNode` split tree: a leaf is a pane, otherwise it splits into two
   halves left / right or top / bottom), at most `MaxPanes` 8 panes (session validation uses `workspace.MaxTermPanes`, also 8). Each
   pane (`TermPane`) runs one shell.
-- Shells start on demand: only when first needed for display (the bottom panel is open, its repository is current, and it is the
-  current tab), via `EnsurePane` called from `ui.termPane`. Switching to another repository and back keeps the same shell.
+- Shells start on demand: only when first needed for display (the bottom panel is open, its repository is current, and
+  it is the current tab), via `EnsurePane`, called when `termPane` builds that pane. Switching to another repository and
+  back keeps the same shell.
 - Recorded in the session: tab names, order, splits, each pane's shell folder (as reported by OSC 7), and the terminal profile used.
 
-The bottom panel UI (`ui/bottom.go`): `bottomBar` draws the tab strip (`termTab`, renamable, with a context menu) and the Output and
-Problems pages; `termNode` draws panes and drag handles following the split tree; `termPane` draws one pane (dragging file tree rows
-into it pastes their quoted absolute paths); `termFind` is the find bar; `exitedBar` is the bar shown when the shell has exited /
-the connection to termd is lost; `newTermButton` is the "+", and right-clicking or ⌥-clicking it creates a terminal from a profile. When the panel is narrower than `bottomNarrow` (360 pt; a right-docked terminal can be dragged down to `TermMinW` 240), the header's pane actions (find, split right / down, close pane, restart) move into one "Terminal actions" button's menu (`paneActs`) and the Exited / Failed chip is left out (the pane shows its own bar), so Maximize and Close bottom panel always fit.
+The bottom panel UI (`ui/bottom.go`): `bottomBar` builds the tab strip (`termTab`, renamable, with a context menu) and
+the Output and Problems pages; `termNode` builds panes and drag handles following the split tree; `termPane` is one pane
+(dragging file tree rows into it pastes their quoted absolute paths); `termFind` is the find bar; `exitedBar` is the bar
+shown when the shell has exited / the connection to termd is lost; `newTermButton` is the "+", and right-clicking or
+⌥-clicking it creates a terminal from a profile. When the panel is narrower than `bottomNarrow` (360 pt; a right-docked
+terminal can be dragged down to `TermMinW` 240), the header's pane actions (find, split right / down, close pane,
+restart) move into one "Terminal actions" button's menu (`paneActs`) and the Exited / Failed chip is left out (the pane
+shows its own bar), so Maximize and Close bottom panel always fit.
 
 #### Process ids, foreground commands and folders
 
@@ -140,15 +146,15 @@ APIs.
 - Its pane table is replaced on the main thread (`syncAgents`) whenever a pane's pid is claimed, a termd pane attaches, the
   foreground command changes, a pane is closed or its shell exits; once no open pane is left it stops, so closed terminals aren't
   polled or held.
-- If the foreground commands and running / idle states are the same as last round, it doesn't return to the main thread, to avoid
-  an extra frame every 2 seconds while idle.
+- If the foreground commands and running / idle states are the same as last round, it doesn't return to the main thread,
+  to avoid an extra beat every 2 seconds while idle.
 - Output time: termd panes record it on every screen frame received (`Conn.OnOutput`, atomic); local panes have no output callback,
   so when the foreground process is an agent, a fingerprint of the screen text is checked for changes.
 
 #### Terminal → worktree
 
-- Which worktree the pane's current folder (`paneDir`: OSC 7, or the last lsof reading if absent) falls in (`git.Under` /
-  `SamePath`; a folder inside a worktree nested within another counts toward the nested one).
+- Which worktree the pane's current folder (`TermPane.workDir`: OSC 7, or the last lsof reading if absent) falls in
+  (`git.Under` / `SamePath`; a folder inside a worktree nested within another counts toward the nested one).
 - `WtAgent(r, w)` takes the pane that most needs you (waiting for you > running > idle), along with when it started running /
   waiting and which terminal it is.
 - `GoToPane` switches to that pane (for the bottom panel: open the bottom panel, switch repository and tab; for the editor area:

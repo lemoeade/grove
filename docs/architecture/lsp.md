@@ -25,7 +25,7 @@ server off Grove behaves exactly as without this support. A server's edits chang
 | `internal/app/lspmem.go` | `LSPSetCommand` and `LSPMemory` (process-group memory for the settings page) |
 | `internal/app/lspcustom.go` | Adding, editing and removing custom servers (`LSPAddCustom`, `LSPEditCustom`, `LSPRemoveCustom`, `LSPCustomErrorText`) |
 | `internal/app/lsporphan.go` | Runs `lsp.CleanOrphans` once per process and holds back the first spawn until it is done |
-| `internal/app/lspcomplete.go` | Completion: merging, incomplete lists, accepting, resolve; `LSPTick`, run every frame for the current tab |
+| `internal/app/lspcomplete.go` | Completion: merging, incomplete lists, accepting, resolve; `LSPTick`, run before every beat for the tabs on screen |
 | `internal/app/lspsig.go` | Signature Help (`editor.signatureHelp`, ⇧⌘Space) |
 | `internal/app/lspsym.go` | The server's outline, workspace symbols in ⌘T, Find References |
 | `internal/app/lspwatch.go` | Telling servers about files changed on disk |
@@ -34,7 +34,7 @@ server off Grove behaves exactly as without this support. A server's edits chang
 | `internal/ui/lspstatus.go` | The status bar item and its menu |
 | `internal/ui/lspsettings.go` | The Settings → Language Servers page |
 | `internal/ui/lspcompl.go` | ged's completion rows for server items and the documentation panel |
-| `internal/ui/lspsig.go` | ged's Signature Help card, and the lower half of mygo's hover tip for it |
+| `internal/ui/lspsig.go` | ged's Signature Help card |
 | `internal/ui/refactor.go` | The refactor preview tab: its bar, the file list grouped by repository, the diff |
 
 ## Ownership and the multi-repository model
@@ -132,7 +132,7 @@ When only additional servers are attached (ty off, ruff on), primary-only featur
   `SetSpecs` (see [The effective set](#the-effective-set)): servers that left the set are stopped; servers that joined it
   are restarted (clearing `stopped` / `missing` and the environment cache); the idle time is updated. Each window then
   resyncs (`lspResync`): registrations held by a server that left the set are closed and its problems cleared, and every
-  other registration is decided again on the next frame, so already-open files move to the server that now handles them.
+  other registration is decided again on the next beat, so already-open files move to the server that now handles them.
 
 ## Servers
 
@@ -351,7 +351,7 @@ equal to one in the new set (removed, turned off, or changed in any field: comma
 its diagnostics cleared, and dropped from the table, so it no longer shows in `Status` and Restart can't reach it; servers
 whose spec is unchanged keep running. After that, `Ensure` only creates servers for specs in the set (a caller that hasn't
 caught up gets a stopped `Server` that never starts). Windows then resync (see [Lifecycle](#lifecycle)): a file opened
-before a custom server was added moves to it on the next frame, and moves back to the built-in when the custom server is
+before a custom server was added moves to it on the next beat, and moves back to the built-in when the custom server is
 removed.
 
 ### Only from user state
@@ -382,9 +382,9 @@ no state directory and record nothing, and the orphan tests only kill processes 
 
 ## Document sync
 
-`SyncLSP` runs every frame next to `SyncProblems`, for visible tabs only, and its fast path compares only the buffer pointer
-and version. The first time a tab qualifies it calls `Ensure` + `didOpen`. Edits are debounced 200 ms by the Manager, then
-sent as one `didChange`:
+`SyncLSP` runs before every beat (`BeginFrame`, see [app.md](app.md)) next to `SyncProblems`, for visible tabs only, and
+its fast path compares only the buffer pointer and version. The first time a tab qualifies it calls `Ensure` +
+`didOpen`. Edits are debounced 200 ms by the Manager, then sent as one `didChange`:
 
 - **Incremental.** When the server asks for incremental sync (`textDocumentSync.change` = 2), the change is one range: whatever lies between the common prefix and the common suffix of the text last sent for that URI
   and the new text (`lsp.Diff`). The comparison walks both snapshots with `Chunks`, the leaves of mygo's rope; leaves shared
@@ -397,7 +397,7 @@ sent as one `didChange`:
 
 Every server attached to the document (primary and additional) gets its own `didOpen`, `didChange`, `didSave` and
 `didClose`; each keeps its own copy and diff base, so one server's sync mode doesn't affect the other's. When an
-additional server is turned on or off, open files attach to it or detach from it on the next frame (`didOpen` /
+additional server is turned on or off, open files attach to it or detach from it on the next beat (`didOpen` /
 `didClose` to that server only), without touching the primary.
 
 Saving flushes pending changes and sends `didSave` if the server asked for it. Closing
@@ -503,20 +503,21 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
   request are moved to the current text, and those overlapping the word being typed are dropped. A snippet item is
   expanded by Grove's snippet engine (`snippets.Expand`) and starts a tab-stop session. Snippets and words are inserted as
   before.
-- **Resolve.** ged calls `ResolveCompletion` for the selected item every frame (cheap): if a server item has no
-  documentation and the server supports `completionItem/resolve`, it is asked once, and the documentation (and detail, if
-  given) lands in the list item. gopls has no resolve, so its documentation comes with the list. A timeout lets the next
-  selection ask again.
+- **Resolve.** On every beat the popups (`edPopups.beat`) call `ResolveCompletion` for the selected item (cheap): if a
+  server item has no documentation and the server supports `completionItem/resolve`, it is asked once, and the
+  documentation (and detail, if given) lands in the list item. gopls has no resolve, so its documentation comes with the
+  list. A timeout lets the next selection ask again.
 - **Staleness.** Any edit other than typing (undo, paste, a change elsewhere) and the caret leaving the word drop a pending
   reply and the merged items; if ged's list is showing the merged server items, it is closed too (accepting one would
   otherwise take the generic insert path and lose the item's additional edits and snippet). Esc on ged's list (`CancelCompletion`) keeps a late reply from reopening it.
-- **The list** (ged, `ui/lspcompl.go`): each server item has a kind mark coloured with the code theme's token colours (ƒ
-  function, m method, f field, v variable, C class, T type, I interface, E enum, π constant, k keyword, pk module); snippets
-  keep `{}` and words `ab`. The label is in the editor font, deprecated items are struck through, and the detail is
-  right-aligned and cut with an ellipsis. The selected server item gets a documentation panel ("Documentation from gopls":
-  detail in the editor font, then the documentation as plain text) to the right of the list, else to the left, else above or
-  below it at the list's width; where none fits it isn't drawn. The panel never moves or resizes the list, also when
-  documentation arrives later. The list itself narrows and takes fewer rows to stay inside the editor.
+- **The list** (`edPopups` in `ui/edpopup.go`, rows in `ui/lspcompl.go`): each server item has a kind mark coloured with
+  the code theme's token colours (ƒ function, m method, f field, v variable, C class, T type, I interface, E enum, π
+  constant, k keyword, pk module); snippets keep `{}` and words `ab`. The label is in the editor font, deprecated items
+  are struck through, and the detail is right-aligned and cut with an ellipsis. The selected server item gets a
+  documentation panel ("Documentation from gopls": detail in the editor font, then the documentation as plain text) to
+  the right of the list, else to the left, else above or below it at the list's width; where none fits it is hidden. The
+  panel never moves or resizes the list, also when documentation arrives later. The list itself narrows and takes fewer
+  rows to stay inside the editor.
 
 ### Signature Help
 
@@ -526,19 +527,20 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
   it: `SignatureWhy`); typing one of the server's trigger characters (gopls: `(` and `,`) opens it automatically.
   `callOpen` finds the call's `(` by scanning back at most 8 KB for an unmatched `(`, stopping at `{`, `}` or `;` on the same
   level (strings and comments aren't recognized; a wrong guess costs one request that comes back empty).
-- **Auto-pairing.** Typing `(` also inserts `)` after the caret, so the frame sees two characters added but the caret moved
-  by one. `LSPTick` counts one or two closing brackets or quotes right after the caret as part of the typing, so the `(`
+- **Auto-pairing.** Typing `(` also inserts `)` after the caret, so `LSPTick` sees two characters added but the caret
+  moved by one. It counts one or two closing brackets or quotes right after the caret as part of the typing, so the `(`
   still triggers.
 - **While open**, typing and moving the caret within the call ask again (retrigger), following the active parameter.
-- **Closing.** Esc, the caret leaving the call (its `(` changes), any edit other than typing, or another tip replacing it on
-  ged.
-- **Drawing.** ged shows it as the tab's tip (`app.PopupsOf(d).Tip`) with `Keyboard` set (moving the pointer away doesn't close it), drawn by
-  `edSigCard` (`ui/lspsig.go`): the signature in the editor font with the active parameter in bold and the accent colour (the
-  function token colour when the accent is grey), "1 of 2" when there are overloads, then the parameter's and the
-  signature's documentation in muted text (at most 8 lines each), at most 560 wide with wrapping. It sits above the caret line and
-  never covers it; when the completion list is open it goes above or below both, and in an editor too short for that it
-  hides until the list closes. It is never taller than the room on the side it sits on (`MaxHeight` + `Clip`: the signature
-  stays at the top, the documentation is cut), and it hides when that room can't hold even the signature line. `app` files the tip as data (`Popups.ShowTip`, body `app.SigTip`).
+- **Closing.** Esc, the caret leaving the call (its `(` changes), any edit other than typing, or another tip replacing
+  it.
+- **Drawing.** It is the tab's tip (`app.PopupsOf(d).Tip`) with `Keyboard` set (moving the pointer away doesn't close
+  it), built by `edSigCard` and placed by `sigRect` (`ui/lspsig.go`): the signature in the editor font with the active
+  parameter in bold and the accent colour (the function token colour when the accent is grey), "1 of 2" when there are
+  overloads, then the parameter's and the signature's documentation in muted text (at most 8 lines each), at most 560
+  wide with wrapping. It sits above the caret line and never covers it; when the completion list is open it goes above
+  or below both, and in an editor too short for that it hides until the list closes. It is never taller than the room on
+  the side it sits on (the signature stays at the top, the documentation is clipped), and it hides when that room can't
+  hold even the signature line. `app` files the tip as data (`Popups.ShowTip`, body `app.SigTip`).
 
 ### Outline and workspace symbols
 
@@ -604,11 +606,12 @@ too.
 
 ## Write operations
 
-Phase 3: Rename Symbol (`editor.rename`, F2), Code Actions (`editor.codeAction`, ⌘.) and formatting through the server. Both
-commands are in the command registry with a `Why` (no code file, read-only file, "No language server is on for this file
-type", "gopls isn't ready", the server doesn't support it), so the Command Palette greys them out with the reason; the
-editor context menu lists them after Find References only when a server is on for the file's language (`App.HasLSP`), so with
-every server off the menu is unchanged. F2 in the file tree is still the file rename: the tree handles the key first.
+Phase 3: Rename Symbol (`editor.rename`, F2), Code Actions (`editor.codeAction`, ⌘.) and formatting through the server.
+Both commands are in the command registry with a `Why` (no code file, read-only file, "No language server is on for this
+file type", "gopls isn't ready", the server doesn't support it), so the Command Palette greys them out with the reason;
+the editor context menu lists them after Find References only when a server is on for the file's language
+(`LSPMod.HasLSP`), so with every server off the menu is unchanged. F2 in the file tree is still the file rename: the
+tree handles the key first.
 
 ### The single apply path
 
@@ -655,10 +658,10 @@ previous preview, which counts as cancelled. It shows:
   Return moves the keyboard to the diff;
 - the selected file's diff ("Now ↔ After refactor"), using the Diff tab's settings (side by side / unified, full file).
 
-On narrow windows the list shrinks from 260 to 120 DIP, drops the directory and then the counts, and the tags become icons.
-Closing the tab or Cancel discards the plan (`refactorClosed` → `cancelRefactor`; a server-sent edit is answered
-`applied: false`). While open, `RefactorWhy` is checked every frame: if an open file's buffer changed, the bar switches to
-the warning style with "Can't apply" and the reason, and Apply is disabled.
+On narrow windows the list shrinks from 260 to 120 DIP, drops the directory and then the counts, and the tags become
+icons. Closing the tab or Cancel discards the plan (`refactorClosed` → `cancelRefactor`; a server-sent edit is answered
+`applied: false`). While open, `RefactorWhy` is checked on every beat: if an open file's buffer changed, the bar
+switches to the warning style with "Can't apply" and the reason, and Apply is disabled.
 
 **Apply** (`ApplyRefactor`) re-checks everything first (`recheck`): the repository is still in the list; an open file is still
 the same tab, buffer and version and still editable; an unopened file isn't now open with unsaved changes (here or in another
@@ -828,12 +831,12 @@ Not found) and an on / off switch. Clicking the row ("Expand *name*") opens its 
 - the description (for the built-ins: features, limits, install source and, for typescript-language-server and
   rust-analyzer, the trust caution; for ty, what its untrusted mode was observed to avoid; for ruff, that it runs
   alongside ty, what it adds and what stays with ty, the skipped default linter and its untrusted mode);
-- for a built-in, a command field whose placeholder is the built-in command. It is saved on Return or when the field loses
-  focus (`LSPSetCommand`), never while typing, so a half-typed command is never started. Its text lives in the settings
-  form (`lspPageState.cmds`), not in element state, so it survives the field not being drawn: a field that was being
-  typed in and isn't drawn in the next frame (another page, a collapsed row, a search) is saved then (`flushCmds`), and
-  closing the Settings window saves it too (`ui.SettingsClosed`, from the window's `OnClosed`). For a custom server, the Name /
-  Extensions / languageId / Command fields with Revert, Remove and Save (Save is enabled only after a change);
+- for a built-in, a command field whose placeholder is the built-in command. It is saved on Return or when the field
+  loses focus (`LSPSetCommand`), never while typing, so a half-typed command is never started. Its text lives in the
+  settings form (`lspPageState.cmds`), not in the field, so it outlives it: when a field that was being typed in goes
+  away (another page, a collapsed row, a search), its text is saved on that beat (`flushCmds`), and closing the Settings
+  window saves it too (`ui.SettingsClosed`, from the window's `OnClosed`). For a custom server, the Name / Extensions /
+  languageId / Command fields with Revert, Remove and Save (Save is enabled only after a change);
 - a status line: off / on, not started yet (it starts when a tab shows a file it serves, and names those files) / starting / "Running · PID · memory · N folders", followed by the
   server's progress while it reports any (cut with an ellipsis, full text on hover) / stopped / the error, including the
   early-exit stderr line. When the command is missing, it shows the install command with a Copy button (Grove never
@@ -841,24 +844,25 @@ Not found) and an on / off switch. Clicking the row ("Expand *name*") opens its 
 - the extensions taken over by custom servers, if any;
 - for a server with one process per root, one line per process: PID, repository, memory, state and progress.
 
-The six built-ins come first (ruff last), then the "Custom Servers" group with the custom servers and, at its bottom, the
-"Add Language Server…" button next to a one-line explanation. The button opens the add form in place (Name, Extensions,
-languageId, Command, the trust note, Cancel and Add, and the refusal reason on the left of the buttons); a successful Add
-closes the form, so the new row appears right above the button without scrolling. Below come the idle time and a note
-about caches, downloads and worktrees. Memory is sampled off the main thread
-by `LSPMemory`, every 5 s and only while the page is drawn: one `ps -A -o pgid=,rss=` summed over each server's process
-group (servers are spawned with `Setpgid`, so the group id is the server's pid). The settings search box finds the page, the
-server names and their descriptions.
+The six built-ins come first (ruff last), then the "Custom Servers" group with the custom servers and, at its bottom,
+the "Add Language Server…" button next to a one-line explanation. The button opens the add form in place (Name,
+Extensions, languageId, Command, the trust note, Cancel and Add, and the refusal reason on the left of the buttons); a
+successful Add closes the form, so the new row appears right above the button without scrolling. Below come the idle
+time and a note about caches, downloads and worktrees. Memory is sampled off the main thread by `LSPMemory`, every 5 s
+and only while a server's details are open: one `ps -A -o pgid=,rss=` summed over each server's process group (servers
+are spawned with `Setpgid`, so the group id is the server's pid). The settings search box finds the page, the server
+names and their descriptions.
 
 ## Status bar and commands
 
 The status bar item (`ui/lspstatus.go`, before the current tab's items) shows only when a server (built-in or custom,
 picked with `Resolve`) or an additional server covers the current tab and that server is on. The text is the server name
-(several joined with ", ": "ty, ruff"), with a spinner while starting or while it
-reports progress (see [Progress](#progress)) and an amber dot after a failure. "Not found", disabled and stopped are drawn fainter. Its accessibility label carries the state
-("Language server: gopls (Ready)"), and the tooltip adds the PID, folders, the error or the install command. Clicking opens a
-Grove menu: Restart *name*, Stop *name* (both act on every server of the file: "Restart ty, ruff"), Show Language Server Log, Language Server Settings… (opens the settings window on the new page via
-`OpenSettingsPage`, which leaves the page name on `Process` for the settings window to take).
+(several joined with ", ": "ty, ruff"), with a spinner while starting or while it reports progress (see
+[Progress](#progress)) and an amber dot after a failure. "Not found", disabled and stopped are shown fainter. Its
+accessibility label carries the state ("Language server: gopls (Ready)"), and the tooltip adds the PID, folders, the
+error or the install command. Clicking opens a Grove menu: Restart *name*, Stop *name* (both act on every server of the
+file: "Restart ty, ruff"), Show Language Server Log, Language Server Settings… (opens the settings window on the new
+page via `OpenSettingsPage`, which leaves the page name on `Process` for the settings window to take).
 
 The command registry (`app/commands.go`) has, for the Command Palette only and without shortcuts: Restart Language Servers,
 Stop All Language Servers, Show Language Server Log (each server's stderr tail in the Output tab), and one toggle per built-in
@@ -888,11 +892,12 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   a type error reported and cleared after an in-memory change, ranges on a line with CJK text, definition in another file
   and in the standard library, hover without `pkg.go.dev` links, shutdown within the limit, and that nothing was written
   into the repositories. Run it after changing `internal/lsp` or upgrading `gopls`.
-- `internal/app/lsp_test.go` uses `testutil.ThreeRepos`: one process for all repositories, definition across repositories,
-  fallback and staleness, hover, diagnostics, detach and workspace switch, excluded files, toggling, and the per-frame cost
-  of `SyncLSP`. `internal/app/lspfeat_test.go` covers phase 2 the same way: merging, incomplete lists, accepting with
-  additional edits as one undo step, snippets, resolve, Signature Help (including the auto-paired `)`), the server outline,
-  ⌘T merging, references and their fallback, watched files and progress.
+- `internal/app/lsp_test.go` uses `testutil.ThreeRepos`: one process for all repositories, definition across
+  repositories, fallback and staleness, hover, diagnostics, detach and workspace switch, excluded files, toggling, and
+  the cost of a `SyncLSP` that finds nothing changed. `internal/app/lspfeat_test.go` covers phase 2 the same way:
+  merging, incomplete lists, accepting with additional edits as one undo step, snippets, resolve, Signature Help
+  (including the auto-paired `)`), the server outline, ⌘T merging, references and their fallback, watched files and
+  progress.
 - The fake server also gives completions (`Completions`, with `resolve` documentation), signature help built from the
   `func` declarations it knows (`Overloads` adds a second signature), document and workspace symbols, references, and can
   create and report progress (`CreateProgress`, `Progress`).
@@ -917,21 +922,21 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   rename input, the code-action list and its busy row, and the context menu. `TestAccessLabels` draws the preview
   (appliable and refused), the rename input and the code-action list; `TestScreenshotLSPWrite` writes their screenshots
   plus the undo link and the settings help.
-- Phase 4: `internal/lsp/phase4_test.go` covers the new built-in specs, `CustomSpec` validation, `Resolve`, a custom server
-  on three repositories (one process each), missing and early-exit servers (including a rustup proxy without the
-  component) and pid records with real and fake processes; `orphan_test.go` covers `ps` parsing and `CleanOrphans`
-  (kill conditions, reused pids, a process that ignores `SIGTERM`) on processes the test starts itself.
+- Phase 4: `internal/lsp/phase4_test.go` covers the new built-in specs, `CustomSpec` validation, `Resolve`, a custom
+  server on three repositories (one process each), missing and early-exit servers (including a rustup proxy without the
+  component) and pid records with real and fake processes; `orphan_test.go` covers `ps` parsing and `CleanOrphans` (kill
+  conditions, reused pids, a process that ignores `SIGTERM`) on processes the test starts itself.
   `internal/app/lspcustom_test.go` uses `testutil.ThreeRepos`: custom servers per repository, invalid entries, a custom
   server taking `.go`, clangd per repository, early exit, settings shared between windows, all servers off, a workspace
   file that tries to define a server, open files moving to a custom server and back when it is removed, orphan cleanup
-  running once, fresh per-process memory and the translated error
-  text. `internal/workspace/langserver_test.go` covers `Clamp`, the JSON import and `TestWorkspaceCannotDefineServers`.
-  `internal/ui/lspcustomui_test.go` drives the add form, edit, revert and remove; `TestAccessLabels` draws the list
-  collapsed, a built-in and a custom server expanded, and the add form with a refusal; `TestScreenshotLSPSettings` writes
-  the page's screenshots (collapsed and expanded in both languages and themes, not found, taken over, a custom server on
-  three repositories, the add form with an error, an early exit). `internal/lsp/real_clangd_test.go` is
-  `TestRealClangd` (see [Findings from real clangd](#findings-from-real-clangd)). `internal/app/lspleftover_test.go`
-  checks that a `pyright` entry left in `state.json` by a development build loads, is kept as written, and starts nothing.
+  running once, fresh per-process memory and the translated error text. `internal/workspace/langserver_test.go` covers
+  `Clamp`, the JSON import and `TestWorkspaceCannotDefineServers`. `internal/ui/lspsettings_test.go` drives the add
+  form, edit, revert and remove; `TestAccessLabels` draws the list collapsed, a built-in and a custom server expanded,
+  and the add form with a refusal; `TestScreenshotLSPSettings` writes the page's screenshots (collapsed and expanded in
+  both languages and themes, not found, taken over, a custom server on three repositories, the add form with an error,
+  an early exit). `internal/lsp/real_clangd_test.go` is `TestRealClangd` (see [Findings from real
+  clangd](#findings-from-real-clangd)). `internal/app/lspleftover_test.go` checks that a `pyright` entry left in
+  `state.json` by a development build loads, is kept as written, and starts nothing.
 - Real servers, all skipped unless `WORKBENCH_LSP_REAL=1` and skipped when the binary isn't on `PATH`:
   `TestRealRustAnalyzer` (`real_ra_test.go`), `TestRealTSServer` (`real_ts_test.go`; its functional part also needs
   `WORKBENCH_LSP_TYPESCRIPT=<typescript package with lib/tsserver.js>`, otherwise only the trust experiment runs) and

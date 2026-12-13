@@ -18,15 +18,18 @@ The style is `Settings.Look`, implemented in `ui/look.go`:
   `vsActivityLine` is the line on the view switcher. The accent color defaults to "Black"; "Blue" is VS Code's #0069CC / #297AA0.
 - `grove` is **Grove**: rounded cards on the window backdrop; see [Grove style: window backdrop and cards](#grove-style-window-backdrop-and-cards) below.
 
-**How switching works**: the small functions that pick colors (`cardBg` / `windowBg` / `headerBg` / `cardLine` / `diffBase`) only
-get the theme, not the `App`, so every frame `applyAccent` (for the main window's `root`, the settings window and the About window)
-first does:
+**How switching works**: the small functions that pick colors (`cardBg` / `windowBg` / `headerBg` / `cardLine` /
+`diffBase`) only get the theme, not the `App`. `followTheme` (`ui/accent.go`, called once when each window is built:
+main, Settings, About) watches the style, accent color, overlay opacity and the system's appearance preferences; when
+one of them changes it makes a new light and dark theme, runs `applyAccent` on both and hands them to mygo
+(`SetThemes`). The new theme is part of `lookKey`, so the windows' content is then rebuilt (see
+[ui.md](ui.md#when-the-window-is-rebuilt)), and colors can be read once at build time. In order:
 
 - `setLook`: stores the style in the package-level `vsLook` (read by `vscode()`), stores the overlay opacity from the settings in
   `frostPct`, and calls `highlight.SetDocComments` (see [VS Code style: code colors](#vs-code-style-code-colors) below).
-- `applyLook` (VS Code style only): swaps this frame's theme text colors, line colors, `Surface` (the white of text fields, which
-  mygo's text fields and dropdowns use as their background) and `ScrollbarStyle`, and replaces `Inverse` / `InverseText` with the
-  overlay background and body text color.
+- `applyLook` (called by `applyAccent`, VS Code style only): swaps the theme's text colors, line colors, `Surface` (the
+  white of text fields, which mygo's text fields and dropdowns use as their background) and `ScrollbarStyle`, and
+  replaces `Inverse` / `InverseText` with the overlay background and body text color.
 
 #### VS Code style: layout
 
@@ -50,13 +53,13 @@ the 2026 themes is too solid). The ged Diff overview ruler is 14 wide.
 
 #### VS Code style: sidebar and lists
 
-- Sidebar lists have no horizontal padding (`sidePadX()`) and square selection blocks (`sideRowRadius()`; with solid selection,
-  `newListLook` swaps in a theme with radius 0).
-- The three tint levels go through the VS Code branch of `softFills`: all three are neutral grays, and the active selection is just
-  one shade darker. `listLook.rowAt` draws no outline (VS Code's blue list.focusOutline is not copied) and no bar, and the theme the
-  list is built with has `Radius` 0 (mygo uses it to draw the hover block).
-- The file tree's indent guides (`drawGuides`) use `vsGuide`, with other levels at 40% of it; the semi-transparent lines lie over
-  the selection and hover backgrounds without gaps (`TestVSTreeHoverGuides`).
+- Sidebar lists have no horizontal padding (`sidePadX()`) and square selection blocks (`sideRowRadius()`; with solid
+  selection, `newListLook` sets the radius to 0).
+- The three tint levels go through the VS Code branch of `softFills`: all three are neutral grays, and the active
+  selection is just one shade darker. `listLook.row` draws no outline (VS Code's blue list.focusOutline is not copied)
+  and no bar, and the list's `RowStyle` has radius 0 (also for the hover block).
+- The file tree's indent guides (`fileTree.drawGuides`) use `vsGuide`, with other levels at 40% of it; the
+  semi-transparent lines lie over the selection and hover backgrounds without gaps (`TestVSTreeHoverGuides`).
 - The sticky stack's background is `vsSide`.
 - Matches in `hitText` are only bolded, not recolored.
 - Sidebar view titles use the font size `sideTitle()` (11 in VS Code style; in Grove style, the same as `sideSub`).
@@ -71,8 +74,8 @@ the 2026 themes is too solid). The ged Diff overview ruler is 14 wide.
 - The editor's selection, matching brackets and find matches are overlaid with `accentTint`: normally the accent color, but in dark
   mode, when the accent color is gray, light gray #D4D4D4 instead. `vsSelection` is 25% of it (33% in dark).
 - Python docstrings are strings in the VS Code style and comments in the Grove style: `setLook` calls
-  `highlight.SetDocComments(Look != "")`, which changes only the token class, not the tokenizer state, so open editors switch on
-  the next frame.
+  `highlight.SetDocComments(Look != "")`, which changes only the token class, not the tokenizer state, so open editors
+  switch when they are rebuilt with the new look.
 
 #### VS Code style: overlays, menus and tooltips
 
@@ -81,8 +84,8 @@ the 2026 themes is too solid). The ged Diff overview ruler is 14 wide.
 - Overlays (the command palette, dialogs, editor hover tips and completion) have `vsOverlayBg` as their background.
   Frosted glass (`ui/frost.go`, modeled on VS Code's frosted glass) exists in both styles: it blurs the content
   underneath and lays a tint over it at the "Overlay opacity" from the settings; see [menus.md](menus.md#frosted-glass-other-overlays).
-- Popup menus across every window are drawn by mygo's native `PopoverMenus` (`c.SetMenuPresentation(wui.PopoverMenus)`),
-  taking their colors and highlights from the active theme.
+- Popup menus across every window are drawn by mygo's native `PopoverMenus` (see [menus.md](menus.md)), taking their
+  colors and highlights from the active theme.
 
 #### Sizes that follow the style
 
@@ -105,16 +108,16 @@ The window backdrop (`Settings.Backdrop`, used only in the Grove style) has thre
 - Translucent (`vibrancy`, with a system material chosen in `material`; `WORKBENCH_MATERIAL` overrides the setting). Translucent
   looks flat on the default wallpaper, and HUD-type materials wash out the text, so it isn't the default.
 
-Each area is a rounded card (`card` in `ui/widgets.go`), and the 6 pt gaps between cards (`cardGap`) are the drag handles
-(`resizer`). Panels always fit the window: at the start of every frame `fitPanels` (`ui/panelfit.go`) works out how
-much room the window leaves next to an editor area of `mainMinW` × `mainMinH`, and `workspace.Panels.Fit` shrinks the open
-sidebar, right bar and right-docked terminal in proportion to how far each is above its minimum, and the bottom bar, until
-they fit; the stored sizes themselves shrink (and are saved that way). When even the minimums don't fit (the smallest
-window at 250–300% zoom), the editor area keeps at most half the room and the panels shrink below their minimums in
-proportion, their handles capped at the current size. The result also gives each handle its upper limit
-(`winState.room`), and a handle starts from the fitted size when the stored one is larger. The size ranges
-(`workspace.SidebarMinW` …) are shared with `Panels.Clamp`. The title bar is 38 pt tall (`barHeight`), the window is `TitleBarHidden`, and the buttons in the title bar are laid
-out around the traffic lights (`TrafficLights`).
+Each area is a rounded card (`card` in `ui/widgets.go`), and the 6 pt gaps between cards (`cardGap`) are the drag
+handles (`resizer`). Panels always fit the window: before every beat and as soon as the window is resized, `fitPanels`
+(`ui/panelfit.go`) works out how much room the window leaves next to an editor area of `mainMinW` × `mainMinH`, and
+`workspace.Panels.Fit` shrinks the open sidebar, right bar and right-docked terminal in proportion to how far each is
+above its minimum, and the bottom bar, until they fit; the stored sizes themselves shrink (and are saved that way). When
+even the minimums don't fit (the smallest window at 250–300% zoom), the editor area keeps at most half the room and the
+panels shrink below their minimums in proportion, their handles capped at the current size. The result also gives each
+handle its upper limit (`winState.room`), and a handle starts from the fitted size when the stored one is larger. The
+size ranges (`workspace.SidebarMinW` …) are shared with `Panels.Clamp`. The title bar is 38 pt tall (`barHeight`), the
+window is `TitleBarHidden`, and the buttons in the title bar are laid out around the traffic lights (`TrafficLights`).
 
 #### Accent color and list selection
 
@@ -123,26 +126,28 @@ The accent color lives in `ui/accent.go`:
 - Choices (`workspace.AccentKeys`, in the order of the settings dropdown): Follow system `system`, Black `black` (the default,
   `DefaultAccent`, stored as `""`; #333333 in light and #5C5C61 in dark, both with white text), Blue `blue` (VS Code 2026's
   #0069CC / #297AA0), plus `forest` / `steel` / `ink` / `graphite` / `teal` / `indigo`.
-- `applyAccent` swaps a full set on the theme every frame: `Accent`, hover / pressed 8% / 16% darker (lighter in dark mode), and the
+- `applyAccent` swaps a full set on the theme: `Accent`, hover / pressed 8% / 16% darker (lighter in dark mode), and the
   opacity of selected text and the focus ring. With Follow system it changes nothing.
 
 List selection is a light tint by default (`listLook` / `softFills`):
 
 - A faint layer of the accent color plus a bar on the left; when the list doesn't have the keyboard, it becomes a neutral gray with
   no bar; hover is fainter still.
-- In the theme the list is built with, Accent is transparent, and each row draws its own selection background in `Draw` based on
-  `ListFocused`. When the row above or below is also selected, that side has no rounded corner and the bar runs to the row edge, so
-  consecutive selected rows join into one block.
-- `SolidSelection` switches to mygo's original solid block; `onAccent` decides whether a row should be drawn "on the accent color"
-  (when selected and solid, text and icons switch to `AccentText`).
+- `lookList` makes the list's own selection color transparent, and each row draws its selection background itself
+  (`listLook.row`), the active one while the keyboard is inside the list (`FocusWithin`). When the row above or below is
+  also selected, that side has no rounded corner and the bar runs to the row edge, so consecutive selected rows join
+  into one block.
+- `SolidSelection` switches to mygo's original solid block; `listLook.on` says whether a row is drawn "on the accent
+  color" right now (selected and solid), and text and icons given to `onAccentText` / `onColor` then switch to
+  `AccentText`.
 
 Keep decoration minimal: banners, hover and the like use very faint fills (`quietFill` / `bannerFill`) and no borders.
 
 #### UI zoom
 
-`Settings.Zoom` steps through `ZoomSteps`, applied by `c.SetZoom` on every window every frame, settings and About windows
-included. The terminal's own font size keys (⌘= ⇧⌘= ⌘- ⌘0) are given over to UI zoom (`termZoomKeyFor` in `app/terminals.go`); the
-terminal font size can only be changed in the settings.
+`Settings.Zoom` steps through `ZoomSteps`, applied by `c.SetZoom` on every window when it changes (`setupWindow`),
+settings and About windows included. The terminal's own font size keys (⌘= ⇧⌘= ⌘- ⌘0) are given over to UI zoom
+(`termZoomKeyFor` in `app/terminals.go`); the terminal font size can only be changed in the settings.
 
 ### App icon
 

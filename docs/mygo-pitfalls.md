@@ -6,211 +6,340 @@ convention, then how we handle it. After a mygo upgrade some entries may no long
 
 Add new problems to the matching section. If a similar entry already exists, update it instead of adding a duplicate.
 
+## How views follow state
+
+- A view function runs once; afterwards only bindings change elements. `app` keeps plain fields that tell nobody when
+  they change, so a view reads them through the helpers in `ui/live.go` (`read`, `readList`, `look`, `when`, `remake`),
+  which read again on every beat of the window's `uikit.Pulse`. A plain `if` or a field read directly in a view is
+  frozen at the value it had when the view was made.
+- What a binding reads must be a comparable **value**, never a pointer into `app` state: a pointer whose fields changed
+  compares equal, and the view stays stale. A list row is a comparable struct holding all the row shows.
+- Clicks, keys, typing and menu items inside a window or an overlay beat by themselves (`observe` on their root).
+  Pointer moves, hover, scrolling, drag and drop, focus changes and timers don't: wrap a callback that changes `app` in
+  `act` / `act1` / `act2`. A new overlay root needs `observe`.
+- `Window.Invalidate` draws again but reruns no view. After changing state from outside a window (a setting, news from
+  the updater) call `ui.ChangedAll()`, or go through `a.W.Update`.
+- Calling `changed()` from an `onBeat` callback loops forever when nothing else breaks the cycle: the beat it posts runs
+  the callback again (two tests hung this way). An `onBeat` must reach a fixed point, asking for another beat only when
+  it changed something, or wait for layout instead.
+- `remake` (and `DynamicOn`) throws the block away: text fields, open menus and half-done clicks inside it go too. Keep
+  the block small and let text and colors follow with `read` / `look`.
+- `DynamicOn` builds the new subtree **before** it cleans up the old one, so a registration both make (a map entry, a
+  pointer to "the current one") must be removed only if it is still one's own: the old one's cleanup would otherwise
+  delete the new one's (`popup.show` in `ui/edpopup.go`). `OnCleanup` of a parent runs after its children's.
+- `wui.For` and `wui.List` make a row anew when the item under the same key changes. What changes often inside a row
+  (counts, a spinner) belongs in a binding of the row, with that field left out of the item (`ChangeRow.Shape`), or a
+  button is replaced between press and release and its open menu closes.
+- `theme()` is read once per build, as are `vscode()` and `i18n.T`: changing the look, light / dark, accent, language or
+  shortcuts rebuilds the whole window (`rootKey`). In a `Draw`, use `p.Theme()`. mygo gives the focus to the element
+  in the same place of the new tree (with a text field's caret, selection and undo history), so the two builds must make
+  the same tree; `TestRebuildKeepsFocus` checks it. Open menus close.
+- Signals can't be written from a `Draw` or a `Placer`: `Post` the write.
+
 ## Layout and drawing
 
-- `Grow(1)` has a flex basis of 0: put `Spacer().Grow(1)` next to text that also has Grow and the two split the space evenly, so the text gets cut off with an ellipsis. When the text should fill the space, give Grow to the text only.
-- `TextArea` needs `.MinHeight(0)`, otherwise it stretches the panel.
-- `PassThrough()` applies only to the element itself, not to its children: when a tip you draw yourself in an Overlay covers other elements, the `Text` inside it needs `PassThrough()` too,
-  otherwise a click on the row under the tip lands on the text (the file tree's row tip covers the next row, and ⌘-clicking that row failed to add it to the selection; see `TestTreeRowTip`). mygo's own `Tooltip` dismisses itself on press, so it never hits this.
+- `Grow(1)` has a flex basis of 0: put `Spacer()` next to text that also has Grow and the two split the space evenly, so
+  the text gets cut off with an ellipsis. When the text should fill the space, give Grow to the text only.
 - `wui.SplitPercent` takes 0–100; `wui.Split` / `SplitVertical` take DIPs.
-- `Row` centers its children vertically by default. To make children fill the row height (dividers, a whole-row click area), add `.AlignItems(wui.Stretch)` to the Row.
-- A child of a Row that uses `Fill()` without a width overflows the row, pushing elements out of the window where they can't be clicked. For fixed-width things like the sidebar use `Width(w).Shrink(0)`.
-- Don't use `Fill()` in a Column that has other children: it takes 100% of the parent's width and height, so together with the other children it exceeds the available height and the bottom content is pushed under the status bar (the Git sidebar's commit box
-  and the Files page's filter box were both hidden this way). Use `Grow(1).MinWidth(0).MinHeight(0)`; `TestSidebarFits` checks this.
-- Children of a scroll container shrink by default. To make one taller than the container (for example to push the horizontal scrollbar into a clipped-off area), use `Shrink(0)`.
+- `Row` centers its children vertically by default. To make children fill the row height (dividers, a whole-row click
+  area), add `style.Align(style.Stretch)` to the Row.
+- In a row with `style.Align(style.Start)` an icon still sits in the middle: `Icon` sets `AlignSelf(Center)` itself.
+  Give the icon its own `style.AlignSelf(style.Start)` (`errorsBox` in `ui/keybind.go`).
+- `TextInput` has a minimum size of 80 × 28 that beats a smaller `Width` / `Height`; shrink it with `style.MinWidth(0)`
+  / `style.MinHeight(0)`. `TextInputBase` has none.
 - Several shrinkable pieces on one line (such as breadcrumbs):
   - Left alone, all the pieces shrink to ellipses together. Text with `Ellipsis` shows "…" as soon as it is squeezed by a fraction of a DIP.
-  - Making them all `Shrink(0)` overflows instead and draws over the neighboring elements.
-  - You have to compute the fit from the available width yourself (`crumbFit`: `c.MeasureText` measures the text, `Element.LayoutBounds()` gives last frame's width, `c.Size()` is this frame's window size),
-    then use `Shrink(0)` to stop the pieces from shrinking, `MaxWidth` to cap their width, and `ClipX` to clip what overflows.
-- `LayoutBounds` / `Bounds` are from the previous frame, and a new element's bounds are empty. In that case request another frame with `c.AnimationFrame()` (`Context` has no `Invalidate`).
-- The scrollbar width is the theme's `ScrollbarWidth`, one value for the whole window; it can't be set per element. The horizontal scrollbar (6 pt wide, on a 12 pt tall track) is drawn inside the bottom edge of the scroll container.
-  The tab strip's workaround: the scroll container is `stripHidden` taller than the outer `Clip` box and has the same amount of bottom `Padding`, so the scrollbar lands in the clipped-off strip;
-  it then draws its own 2 pt thin bar from the `ScrollState` (`TrackScroll`; `s.Bounds(c)` is the viewport).
+  - Making them all `NoShrink(true)` overflows instead and draws over the neighboring elements.
+  - You have to compute the fit from the available width yourself: `crumbFit` gets the row's width from `row.Size()` and
+    measures the text with `wui.ShapeText`.
+- `Size()` / `Bounds()` / `LayoutBounds()` tell what the last layout gave, and zero for an element that hasn't been laid
+  out or is gone. Bind to `Size()` rather than reading `Bounds()` while building.
+- The scrollbar width is the theme's `ScrollbarWidth`, one value for the whole window; it can't be set per element. The
+  horizontal scrollbar is drawn inside the bottom edge of the scroll container. The tab strip's workaround
+  (`scrollStrip`): the scroll container is `stripHidden` taller than the clipped box around it, so the scrollbar lands
+  in the clipped-off part; it then draws its own 2 pt thin bar from the `ScrollState`.
+- A `style.Color{R: …}` literal counts as **unset** (the flag is unexported) and is ignored: make colors with
+  `style.RGB` / `RGBA` / `Hex`. `style.Transparent` counts as set. `TestColorsAreSet` guards it.
+- A color of `style.Palette` follows the theme, and `Mix` / `Over` on it compute with black. Take the color from
+  `theme()` for those; `Alpha` works on both.
 - Colors of a selected list row:
-  - A text field inside a selected row (new file / rename in the file tree) needs an explicit `.TextColor(t.Text)`, otherwise it inherits the selected row's color and the text becomes hard to read.
-  - The default selection style is a faint background with the text color unchanged; only with solid selection (`SolidSelection`) turned on in the settings is it an accent-colored background. To decide whether something is "on the accent color"
-    (text and icons switch to `AccentText`), always use `onAccent(a, row.Selected())`, never `row.Selected()` directly.
-    Accent-colored text buttons in a row use `textButtonOn(…, onAccent(a, sel), …)`, otherwise with solid selection the text is the same color as the background.
+  - A text field inside a selected row (new file / rename in the file tree) needs an explicit `TextColor`, otherwise it
+    inherits the selected row's color and the text becomes hard to read.
+  - The default selection style is a faint background with the text color unchanged; only with solid selection
+    (`SolidSelection`) turned on in the settings is it an accent-colored background. To decide whether something is "on
+    the accent color" (text and icons switch to `AccentText`), always use `lk.on(row)` with `onAccentText`, never
+    `row.Selected` directly. Accent-colored text buttons in a row use `textButtonOn(label, tip, on, fn)`, otherwise with
+    solid selection the text is the same color as the background.
   - Tests that check "selected turns `AccentText`" must set `a.W.Shared.Settings.SolidSelection = true` first.
-  - Since mygo v0.11, unfocused `wui.List` rows default to `Theme.SurfacePressed` (gray with `Text` color) unless `ListState.KeepAccent` is set: `newListLook` zeroes `lt.SurfacePressed` in soft-selection mode so mygo does not double-paint behind Grove's own `rowAt` fill, and `listLook.prep(st)` sets `st.KeepAccent = !l.soft` so solid-selection lists stay consistent with `onAccent`.
-- The corner radius of a selected `List` row comes from the theme's `Radius`; there is no separate parameter. Sidebar lists (radius 5) are built under a copy of the theme with a modified `Radius` (`sideList`).
-- `c.SetTheme` resets the root node's background color and text style. Switching to a theme copy with `withTheme` inside a card resets the root's background. Therefore:
-  - `root()` sets the root background from `c.Vibrancy()` (transparent / `windowBg`) only at the very end.
-  - List rows may be built during layout (after `root()` has finished), and switching the theme inside a row still clobbers the root background, so for that frame the whole window background turns card-colored:
-    while scrolling (especially scrolling up, when the pinned section header changes) the whole window flickers. So after `withTheme` switches back to the original theme it sets the root background back to
-    `rootBg` itself. Always switch themes through `withTheme`, never call `c.SetTheme` directly. `TestHistScrollKeepsWindowBg` measures the window background on every frame:
-    a single Tester input pushes several frames until no more are requested, so looking only at the last frame shows nothing; sample the previous frame's pixels in `beforeFrame` (ui_test.go).
-  - New lists follow the same pattern: `l := newListLook(a, c, radius)`, `l.build(c, func(){ … wui.List(…).Rows(l.rows(fn)) })`.
-  - The default accent color is `workspace.DefaultAccent`; `applyAccent` must be called at the start of every window's root function (main window, settings, about).
-- Each frame builds a fresh theme copy for cards, so the pointer is new every frame. The editor (`DefaultTheme(t)` reads colors by value) and the terminal (looks only at `Dark`) don't rebuild every frame because of this;
-  watch out if a future component caches data keyed by the theme pointer.
+  - `List.SelectionColor` discards an earlier `RowStyle`, and a second `RowStyle` replaces the first: call `RowStyle`
+    last, once (`lookList` in `ui/accent.go`).
+  - `style.Hover` applies to selected rows too: a hover background shows over the selection unless `style.Checked` sets
+    the background as well.
+- State styles win in this order, whatever order they are written in: group hover / pressed, `FocusWithin`, `Hover`,
+  `Pressed`, `Focused`, `FocusVisible`, `Disabled`, `Checked`, `Invalid` (the last wins).
+- Every attribute of a `Spans` run must be constant: a function, signal or memo in a run's `Style` panics. Make the
+  whole `Spans` value the binding.
+- Give a subtree other theme colors with `wui.Themed` (cards do, through `themeWithBg`). The themes of the window are
+  set in `followTheme`, which all three kinds of window call.
 - Keep visual decoration down (see the notes at the top of `ui/accent.go`): the accent color is reserved for "current / focused / can drop here" and for category palettes. New badges, pills, banners and text buttons use
   `quietFill` / `bannerFill` with the body or secondary text color.
-- mygo's `Split` divider is fixed at 1 px and can't be made wider. The gaps between panels are our own drag bars (`resizer`, and `splitDivider` for split groups), which draw `gapLine` on hover.
-- `Border` is drawn inside the element and takes up layout space: content moves in by the border width. A border added only on hover or highlight makes the text jump by 1 pt, which looks like a font change. For a border that exists only in some states, draw it with `Draw` (no layout space), or just change the background instead (that is what the highlighted item in Grove's menus does). A `Clip` element's stroke is drawn on top of its children (a card's outline isn't covered by the editor); `Shadow` is drawn only outside, and the gaps are only 6 pt, so keep the blur small.
-- Draw large blurry color blobs with `Painter.Shadow`, not `Element.Blur` or `Canvas`:
-  - `Element.Blur` is a whole offscreen layer bitmap, several MB for the full window.
+- The gaps between panels are our own drag bars (`resizer`, and `splitDivider` for split groups), which draw `gapLine`
+  on hover.
+- A border takes up layout space: content moves in by the border width. A border added only on hover or highlight makes
+  the text jump by 1 pt, which looks like a font change. For a border that exists only in some states, draw it with
+  `Draw` (no layout space), or just change the background instead (that is what the highlighted item in Grove's menus
+  does). `Shadow` is drawn only outside, and the gaps are only 6 pt, so keep the blur small.
+- On Metal only the innermost clip has rounded corners: a full-bleed child with its own clip shows square corners inside
+  a rounded card, so the tab strip rounds its own corner (`scrollStrip`). Headless screenshots don't show the problem.
+- Draw large blurry color blobs with `Painter.Shadow`, not a blur:
+  - Blurring an element takes a whole offscreen layer bitmap, several MB for the full window.
   - `Shadow(r, …)` normally draws only outside r, but when r has zero width or height the whole blurred shape is drawn. Give a line segment (width w−h, height 0) a spread of h/2 plus some margin
     and you get a rounded ellipse blob; sigma is half the blur.
-  - The root node can `Draw` (after the background, before the children; `Draw(nil)` clears it). Opaque elements covering the window background (the Git sidebar's sticky section headers) must `underBackdrop`:
-    draw the same blobs again, `Clip`ped to themselves, using whole-window coordinates (`Draw` inside a scrolling list also gets window coordinates). `TestBackdrop` measures the seams.
+  - Opaque elements covering the window background (the Git sidebar's sticky section headers) must `underBackdrop`: draw
+    the same blobs again, `Clip`ped to themselves, using whole-window coordinates (`Draw` inside a scrolling list also
+    gets window coordinates). `TestBackdrop` measures the seams.
+- `Draw` runs as the element paints:
+  - It isn't reactive. After something it read has changed, call `Repaint` (or have a binding change the element).
+  - It isn't called for an element scrolled or clipped out of sight, so don't count on it for anything but painting.
+  - `Painter.Image` draws an SVG's `currentColor` black; only an `Image` or `Icon` element passes the text color on. Put
+    the color in yourself (`inkOf` in `ui/mdrender.go`).
 - Title bar and traffic lights:
-  - `TrafficLightPosition` is an integer Point (the top-left corner of the close button), and the traffic lights are 14 pt tall: the title bar height must be even (38) for them to sit exactly centered.
-  - With `TitleBarHidden`, mygo's `c.TitleBar()` reports a height of 38 with 72 reserved on the left (`TitleBarHiddenInset` is 66 × 79).
+  - `TrafficLightPosition` is an integer Point (the top-left corner of the close button), and the traffic lights are 14
+    pt tall: the title bar height must be even (38) for them to sit exactly centered (`ui.TrafficLights`).
   - When text is vertically centered in a Row, the center of its ink sits 0.5–0.75 pt lower than an icon's. Text on the same line as icons, such as in the title bar and tab strip, is shifted up with `textNudge` (`TestTitleBarAlign` checks the error stays within ±0.5 pt).
-- `Tooltip` defaults to above the element and goes up whenever there is room, so tips for elements right below the title bar cover the traffic lights. Use `tooltip(c, el, s)`:
-  when last frame's `Bounds().Y` is below `tipBelowY` it pops downward with `TooltipBase`, looking the same as `Tooltip`.
+- `Tooltip` defaults to above the element and goes up whenever there is room, so tips for elements right below the title
+  bar cover the traffic lights. Use `tooltip(el, s)`: when the element's `Bounds().Y` is between `barHeight` and
+  `tipBelowY` it moves the tip below, looking the same as `Tooltip`.
 - Draw dashed lines with `Path.Dash(0, segment length)`. `Path` line caps are round by default: a 1.5-wide line extends 0.75 past each end, leaving only 0.5 of a 2-wide gap. Pair it with `Cap(wui.ButtCap)`.
-- mygo ignores trailing spaces when measuring text width: `Text(c, " / ")` renders as "a /b". To leave space on both sides, use `"/"` plus the Row's `Gap` (or `PaddingX`), not spaces in the text.
-- `wui.Color.Alpha` multiplies the existing alpha instead of setting it: `t.Text.Alpha(0.62).Alpha(0.16)` has an alpha of 0.1. When a background block's color is derived from a shape's color and the shape already has alpha, the block gets fainter too.
-- UI zoom is per window: `c.SetZoom` only affects its own window, so the workbench's `root`, `SettingsView` and `AboutView` each call `c.SetZoom(a.ZoomFactor())` every frame.
-  A new kind of window needs this line too, otherwise it stays at 100%. The settings and about windows aren't part of the workbench's frame, so when the settings change, main must `Invalidate` them to redraw.
-  The terminal view gets keys first (it has its own ⇧⌘= to change the terminal font size); `termZoomKeyFor` in `termKey` intercepts these keys and hands them to UI zoom.
-- `Painter.Scale()` doesn't include UI zoom. To render a bitmap at screen pixels (`ui/mdrender.go`), the factor is `p.Scale() * a.ZoomFactor()`; multiply by only one and the image goes blurry after ⌘=,
-  or isn't sharp enough on a Retina display. Before the first draw the screen isn't known yet, so use 2 for now; `SeenScale` records the actual value when drawing.
-- Dialogs use only `dialogFrame` (`ui/dialogframe.go`), never `wui.AlertDialog` / `wui.Modal`:
+- mygo ignores trailing spaces when measuring text width: `Text(" / ")` renders as "a /b". To leave space on both sides,
+  use `"/"` plus the Row's `Gap` (or `PaddingX`), not spaces in the text.
+- `style.Color.Alpha` multiplies the existing alpha instead of setting it: `t.Text.Alpha(0.62).Alpha(0.16)` has an alpha
+  of 0.1. When a background block's color is derived from a shape's color and the shape already has alpha, the block
+  gets fainter too.
+- UI zoom is per window: `SetZoom` only affects its own window. `setupWindow` (`ui/view.go`) sets it for the workbench,
+  Settings and About, along with the in-window menus; a new kind of window must call it too, otherwise it stays at 100%.
+  The terminal view gets keys first (it has its own ⇧⌘= to change the terminal font size); `termZoomKeyFor` in `termKey`
+  intercepts these keys and hands them to UI zoom.
+- `Painter.Scale()` doesn't include UI zoom. To render a bitmap at screen pixels (`ui/mdrender.go`), the factor is
+  `p.Scale() * ZoomFactor()`; multiply by only one and the image goes blurry after ⌘=, or isn't sharp enough on a Retina
+  display. Before the first draw the screen isn't known yet, so use 2 for now; `SeenScale` records the actual value when
+  drawing.
+- `ui.Image` sets its own `Width` and `Height`: for `AspectRatio` to apply, also set `Height(Auto)`.
+- Dialogs use only `dialogFrame` (`ui/dialogframe.go`), never mygo's own dialogs:
   - Buttons use `dlgButton` (normal / primary / danger, all the same height), fields use `dlgField` + `dlgInput`, and command previews use `dlgCommand`.
   - Confirmations that lose data, change remotes or rewrite history use `a.AskDanger` (red); `app/danger_test.go` scans the source for the call sites, so add the function name there for each new one. Other confirmations use `a.Ask`.
-  - The bottom row of buttons is built first (`Reverse()`): the hint "⏎ Delete Branch" uses the same words as the button, so finding by name (`Find` / `mustClick`) must hit the button first.
+  - The bottom row of buttons is built first (`style.Reverse(true)`): the hint "⏎ Delete Branch" uses the same words as
+    the button, so finding by name (`Find` / `mustClick`) must hit the button first.
+- The accessibility tree holds every element that can be clicked or focused, so a clickable element without a name fails
+  `accessCheck`. An area that only takes a pointer gesture with another way to do the same (double-click on the blank
+  part of the bottom bar's header) gets `.Role(wui.RoleNone)`. A `Tooltip` alone doesn't put an element in the tree:
+  give it a role, or put the text where a screen reader gets it.
 
 - Widgets we draw ourselves (`internal/ged`):
-  - `Painter.Line` only draws horizontal and vertical lines. When the two points differ in both x and y it draws the top or left edge of their bounding box; for diagonals (hatching) use `StrokePolyline`, one segment per line.
-  - `HandleInput` has no "pointer left" event: ask `Element.Hovered()` every frame for hover state and clear it once the pointer is gone.
-  - The colors in a `TextLayout` from `ShapeRichText` are fixed at shaping time. If you keep layouts for reuse, invalidate all of them when switching between light and dark (the theme) or changing fonts, or dark mode still shows light-mode text.
-  - `TextLayout.SelectionRects` / `Caret` indices are UTF-16 units, not bytes and not runes: convert byte ranges first (`ged.lineLayout.u16`).
-  - Finding our own widgets by accessibility name in tests (`Tester.Find`) may hit something else with the same name first (the file's row in the sidebar): have the widget record its position from the last frame (`ged.Diff.Bounds`) for tests.
-  - `Element.Bounds()` is last frame's position: in a frame that scrolled, using it to place children is off (clicking "Stage Hunk" hit the row below). Absolutely positioned children compute their position from this frame's
-    scroll themselves and use `Bounds()` only for size. Likewise, before using the scroll position in `View`, apply where this frame should scroll to (`want`) first.
-  - A parent's `HandleInput` receives a press before a child button's `Clicked()`: if the parent always takes presses (for drag selection), the child buttons can't be clicked.
-    The parent must remember the area its children occupy (in local coordinates) and not take presses inside it.
-  - `Tester` has no double click: two `ClickAt`s back to back are a double click (the interval is measured by its own clock), three are a triple click.
-  - `ShapeRichText` wraps once given a width: the number of `Lines()` is how many lines it wrapped into, and line k's top is k × (the shaped line spacing). That spacing isn't necessarily Grove's own line height `lh`,
-    so for drawing, hit testing and caret placement convert with `round(y / spacing)` to a line index and multiply by `lh` (`ged.lineLayout.rowY` / `caretRow`), otherwise the error grows with every wrapped line.
-  - A widget that handles its own events (`ged.Diff`) and wants a `ContextMenu` records its `Spot` on right-button press (or `KeySpot`/`SetSpot` on ⇧F10 / `KeyContextMenu`) and returns `false` from `HandleInput` so mygo proceeds to `menuPress` / `menuKey` and opens `el.ContextMenu(...)`. Don't forget to call `Style.Changed()` if right-click moves the caret, because returning `false` skips the outer `if took { Changed() }` hook.
+  - The view function runs once: `ged.View(d, style)` builds the element and its handlers, and afterwards everything
+    goes through `Diff.Refresh` (take a new `Style`, run the rest timers, place, repaint). Input through the view
+    refreshes by itself. Code that changes a `Diff` from outside (a command, a reload, a setting) must call `Refresh`,
+    or nothing is redrawn.
+  - What is laid over the code (completion list, peek card, the blame column) follows `Style.Placed`, which runs once
+    ged has placed its lines, not a scroll position read while building: ged also scrolls by itself (the caret jumping
+    out of view, drag-selecting at an edge, soft wrap measuring new line heights).
+  - The scale of the display is known only in a Draw (`p.Scale()`), and the line height is rounded by it, so the first
+    frame posts a second refresh.
+  - `Painter.Line` only draws horizontal and vertical lines. When the two points differ in both x and y it draws the top
+    or left edge of their bounding box; for diagonals (hatching) use `StrokePolyline`, one segment per line. Each
+    diagonal `StrokePolyline` allocates: the hatching of a side-by-side Diff costs about 370 allocations a frame.
+  - The colors in a layout from `ShapeRichText` are fixed at shaping time. If you keep layouts for reuse, invalidate all
+    of them when switching between light and dark (the theme) or changing fonts, or dark mode still shows light-mode
+    text.
+  - Text positions (`Caret`, `IndexAt`, `SelectionRects`, `Selection`, `TextInputState`) are rune indices, not bytes and
+    not UTF-16 units: convert byte ranges first.
+  - `ui.ShapeText` returns a type of an internal package, so it can't be named in a struct field. `ged/shape.go` stores
+    it behind an interface and gets the type back by inference from the `Painter` methods.
+  - `OnPointer` hears moves only while pressed. Moves of the unpressed pointer come to the `PointerCursor` method of a
+    `TextClient`. `ui.InputEvent` has no scroll distance and no pointer moves; ged has an `InputEvent` of its own.
+  - A right-click doesn't reach `OnPointer` when the element or one around it has a `ContextMenu`: the menu opens first.
+    What the menu acts on (`Spot`, or `KeySpot` / `SetSpot` on ⇧F10) is recorded in `ObserveInput`, which runs before.
+    The press can't be swallowed either; `ContextMenu.None` tells the caller to add no items.
+  - `ShapeRichText` wraps once given a width, and line k's top is k × (the shaped line spacing). That spacing isn't
+    necessarily Grove's own line height `lh`, so for drawing, hit testing and caret placement convert to a line index
+    and multiply by `lh` (`caretRow` in `ged/wrap.go`), otherwise the error grows with every wrapped line.
   - ⇧⌘G is the global "Git Sidebar" command (`view.git`, in the menu), so it never reaches "Find Previous" in the Diff: ged's find bar uses ⇧↩, and the menu has no Find Previous item.
 
 ## Lists, clicks and dragging
 
-- While a list's `TrackScroll` `ScrollState.ScrollTo` animation is running, `ListState.ScrollTo` / `ScrollIntoView` / `ScrollToEnd` have no effect: every frame of the animation
-  writes the offset back onto the animation's path in `adoptScroll`, overriding whatever the list moved during layout. The sidebar's wheel animation therefore writes `ScrollState.Y` itself every frame (`uikit.SideScroll`).
-- For a mouse wheel (not precise), mygo counts one line as 40 DIP, and macOS acceleration sends several lines per event. The easing is front-loaded (one 40 notch moves 11.5 in the first frame, 400 moves 115),
-  so a list with 24-high rows looks jerky. `Tester.Wheel` sends this kind of wheel scroll; `Tester.Scroll` sends trackpad scrolls.
-- An element's `Bounds()` is last frame's layout. Using it as a row's position to draw something layered over the list (the sticky header stack) lags the row by one frame; shift it by the difference between the list's offsets in the two frames.
-- Inside input callbacks `Context.Now()` is not the event's time; use `InputEvent.Time`.
-- Under `SetMenuPresentation(PopoverMenus)`, `ContextMenu` / `Menu` menus are rebuilt every frame (a system menu is a snapshot taken when it opens): if state changes while it's open, items gray out accordingly;
-  the test scenario "choose an item that was enabled when the menu opened but no longer is" no longer exists, and `Tester.Menu` / `ChooseMenuItem` / `CloseMenu` all work natively.
-  If a menu belongs to a list row whose underlying slice can shrink or reorder while the menu is open, give `ListState.Key` a stable key for the item itself (e.g. `searchRowKey` in `ui/search.go`, not just the slice index), and guard with a liveness check (`searchRowLive`): when the element isn't built in the next frame or adds zero items, mygo closes the menu automatically.
-- Hover-only menu buttons (like the Grove-style commit box's ▾ button) must stay mounted while their `PopoverMenu` is open: moving the pointer into the menu un-hovers the parent container, and mygo closes a drawn menu as soon as its trigger element isn't built. Use `PopoverMenuButtonOptions{Open: open}` with a `wui.Local` bool and keep building the button while `hover || *open`.
-- mygo's `Menu.Separator()` does not strip leading, trailing or consecutive separators: wrap `*wui.Menu` (as `ui/gmenu.go`'s `wuiMenu` does) to tidy separators automatically.
-- Calling `el.ContextMenu(build)` with a non-inlined helper that *returns* `func(menu)` causes per-row heap closure allocations on every closed frame; pass an inline closure directly to `ctxMenu(el, func(m menu) { ... })` (which inlines into `el.ContextMenu` → `drawMenuWith` with 0 heap allocations on closed frames).
-- Double clicks: List rows use `RowDoubleClicked`; ordinary elements use `DoubleClicked`.
-- As soon as a child element in a row uses `Clicked()` / `Pressed()` / `Drag`, it consumes the event and the list no longer gets it. Don't add `Clicked()` to a row just to read the modifier keys.
-  The file tree's approach: only selected rows act as drag sources (pressing an unselected row is still the list's drag selection); clicks on selected rows are recorded by `TreeRowClicked`, and after the list is built `ApplyTreeClick`
-  applies the list's rules on top (⇧-click, ⌘-click, double click). Outline rows' contents also use `Clicked()`, so clicking an outline row moves focus to the editor; to focus the outline, click the empty area below the list.
-- A List doesn't fire `Changed` when you click a row that is already the only selected one, with or without modifiers. Consequently:
-  - "Click again to go back" can't rely on `Changed`. A single click / ↑↓ on a worktree row shows its history (`viewWorktree`, without switching); Return / `RowDoubleClicked` opens it in the workspace;
-    going back is the "Show Branch History" menu item or the pill's × (`ClearRefHistory` also releases `Git.wt`).
-  - ⌥-clicking a file row opens it to the side by checking `c.Modifiers()&wui.Alt` in the frame where `Changed()` fires, so ⌥-clicking a row that is already the only selected one does nothing (use ⌥Return or the context menu).
-    The list's own Return submit is `Shortcut(0, KeyEnter)`, which matches modifiers exactly, so ⌥Return isn't treated as a plain Return; it needs its own `FileList.OnShortcut(c, wui.Alt, wui.KeyEnter, …)`.
-  - The title row of a compare section (`compareRow` in `ui/history.go`) toggles expansion with its own `Clicked()`. Both a double click and Return make the list report `Submitted`, and the first click of a double click has already toggled once,
-    so on `Submitted` it doesn't toggle again when the mouse is over the title (`compareRow` returns `Hovered()`); the cost is that Return doesn't toggle while the mouse rests on the title.
-  - The Git panel's list has the same problem with rows that don't take the click themselves: `Submitted` → `EnterGitRow` (Return toggles a worktree / section) also fires on a double click, after the first click already toggled the row.
-    A row that handles `RowDoubleClicked` sets `gitFrame.dbl`, and `gitView` skips `EnterGitRow` in that frame.
-- With `ListState.DragSelect`, the list selects an unselected row on **press** (`Changed` in the press frame), but that row's `RowClicked()` is reported in the **release** frame, a later frame in which the row is already the selected one.
-  "Clicking the already-selected row toggles it" therefore fires for the very click that selected it: a worktree row expanded on press and collapsed again on release. Remember across frames that this press changed the selection
-  (`wsView.gitChose`, set on `Changed` while a row is `Pressed()`, cleared once nothing is pressed) and ignore the `RowClicked` that belongs to it. Headless `ClickAt` sends press and release as two frames too, so a test sees it; assert the state after a single click, not only after a double click (the second toggle hides the first).
-- To tell a mouse click from keyboard selection, record the row that reported `RowClicked()` this frame; on `Changed()`, `clicked == sel` means it was a mouse click (the search results).
-  `Hovered()` is not enough: a pointer resting on a row while ↑↓ moves the selection onto it makes `hover == sel` true without a click (the search results used to fold a file row that way).
-  The Git sidebar still compares `a.HoverGitRow` with the selection, but only to decide whether a header the selection landed on should be skipped.
-- `ListState.Header` rows stick to the top and are never selected by clicks or arrow keys; give them a background yourself (otherwise rows below show through while scrolling).
-  `ListState.ScrollTo(row, wui.Start)` only scrolls at the next layout. With `Key` set, the selection follows the key when row indices change.
-- When mygo counts a double click on an already selected row itself, the second press reports `DoubleClicked()` and the release reports `Clicked()` again. `ApplyTreeClick` records the double-clicked row and time (`dbl` / `dblAt`)
-  and drops a single click on the same row that follows within 500 ms; otherwise double-clicking a folder would expand it and then collapse it.
-- mygo's list has no API to set the ⇧ selection anchor. The list knows nothing about the clicks / ⌘-clicks that `ApplyTreeClick` applies, or about `chooseOnly` and `ClearTreeSel`; its anchor is still the row it last handled itself
-  (which may be collapsed out of sight, so a ⇧-click selects just one row). So these places record `treeClick.anchor` / `own`, and on `list.Changed()` call `TreeListChanged(mods)`:
-  without ⇧ it clears `own`; with ⇧ and `own` set it reselects from the app's anchor via `extendFrom`. Other places should also change the selection through `chooseOnly`.
-- The file tree's list has `MenuKeepsSelection` on: without it, right-clicking a row first acts as a click (changes the selection and previews that row). Multi-selection menus use `a.MenuRows(row)` to decide whether to act on the whole selection or only that row;
-  right-clicking an unselected row selects it via `a.MenuSelect(i)` in the menu callback (without previewing).
-- The Git sidebar's cursor `Workspace.Git.Sel` and its selection set `Git.Chosen` must be updated together. The List has `Selection = a.ChangeSelection()`, so on clicks and arrow keys mygo changes both;
-  when the app moves the row itself (following the current tab, skipping group headers, Esc collapsing a multi-selection) it goes through `a.chooseGit(rows, i)`. If only `Git.Sel` changes, the highlight, which Diffs Return opens (`ChosenChanges`)
-  and whether a right-click counts as multi-selection (`MenuChanges`) all still follow the old row. Tests select rows programmatically with `pickGit(a, i)`.
-- `OnShortcut` on a list receives keys before a text field inside a row: a key goes to the innermost element on the focus chain that registered it, so Esc and ⌫ on a list get there before the commit box's or search box's own handlers.
-  Register list-level keys only when the list itself has focus (`Focused(c)`, not `FocusWithin`) and actually needs them: the Git sidebar's Esc requires `Git.Chosen.Len() > 1`; the search results' ⌘↩ / ⌫ require `s.List.Focused(c)`.
-- When a button or context menu in a List row changes the rows, wait until the list has been built. `rowButton` runs its callback synchronously when pressed during the build, but mygo's `List` then keeps calling
-  `Key` / `Label` with the row count from the start of the build, and if `Rows` has shrunk it crashes out of range. The search results' "Replace This Match" / "Dismiss" are handed to `do` and run after `sideList` returns; `Key` / `Label` also bounds-check the index.
-  Actions that don't change rows, like opening a tab or copying, don't need to wait.
-- Don't modify the repository list while building a list or menu. Menu builders and `Drop` both run while the frame is being built; moving or removing a repository then makes the list keep building with the old row count (duplicate Keys crash).
-  Queue them with `a.AfterFrame(func(){ … })`; `a.EndFrame()` (called by `ui.root` after the tree is built) runs them after the frame is drawn. `TreeRows()` rebuilds in place: in a row callback, don't `tree.ver++` and then keep using the rows you're holding.
-- Two identical `c.Key`s under the same parent panic (in the Tester too). When an item may be drawn once in each of several loops (settings search results listed by page), wrap each page in
-  `wui.Column(c.Key(p))` and use `c.Key(i)` inside. Every table drawn by index follows this.
-- Elements without a key are identified by their order within the parent. When a sibling drawn only on hover (the Git sidebar section header's "Stage All") is inserted before a button, moving the pointer over it changes the following button's identity,
-  so press and release land on different elements and `Clicked()` never fires. That is why the section header's Pull / Push buttons carry `c.Key("pull")` / `c.Key("push")`.
-  A keyed element still takes a slot in that order (`p.nchild` counts it), so keying the sometimes-there sibling doesn't help; key what comes after it, or put the
-  sometimes-there element inside one that is always there.
-  The same shift breaks anything that reads `Bounds()` (the previous frame's frame) to decide this frame's layout: the Markdown preview's jump marker, placed in a block
-  one frame and not the next, made the table after it read the marker's 1-pixel width, decide it didn't fit and lay out at min-content for a frame
-  (gmd keys each block's content, `blockBodyKey`; Grove puts the marker inside the block's probe).
-- A grayed-out button inside a clickable parent (a Git sidebar section header collapses / expands on click): if it doesn't call `Clicked()`, the click falls through to the parent. Call `Clicked()` even when grayed out to catch it, just don't run the callback (`syncButton`).
-- A list's `Label` is used both for keyboard type-to-find and as the name the screen reader reads. Type-to-find strips the leading dot (`Row.FindLabel`), so VoiceOver doesn't read the dot either; making the two differ has to wait until mygo separates them.
-  mygo's type-to-find only recognizes A–Z, 0–9 and space, so Chinese names can't be matched; don't work around it in the app.
-- `repoMenu(a, m, r, tree)`: only when `tree` is true does it include the file-tree-only items (Collapse Other Repositories, Expand Changed Folders, Paste); the repository menus of the Git sidebar and the history right pane pass false.
-- In-app value drag and drop (`wui.DragOver[T]` / `wui.Drop[T]`): an element has only one `accepts`, and a type registered later overrides an earlier one; along the hit chain, the innermost element that accepts the value handles it.
-  To accept two types, nest two layers: the repository row is wrapped in a `slot` Column that accepts `RepoDrag`, and the row inside accepts `TreeDrag`; an editor group's card accepts `TreeDrag` on its outer layer and `*docs.Doc` on the content area inside.
-  If the inner layer also accepts the outer layer's type, the event never reaches the outer layer.
-- In native drag and drop (`DropData`), format-based targets also consume file drops. The hit chain goes inside out, and a target matching a pasteboard format consumes the whole drop, which no longer falls back to `DroppedFiles` / the window's `OnFileDrop`.
-  Files dragged from Finder may also carry the file names as text on the pasteboard, and a target that only accepts `Text` takes them as a piece of text. So:
+- For a mouse wheel (not precise), mygo counts one line as 40 DIP, and macOS acceleration sends several lines per event.
+  The easing is front-loaded (one 40 notch moves 11.5 in the first frame, 400 moves 115), so a list with 24-high rows
+  looks jerky; the sidebar's lists do their own easing (`uikit.SideScroll`). `Tester.Wheel` sends this kind of wheel
+  scroll; `Tester.Scroll` sends trackpad scrolls.
+- **`OnScroll` on a `List` replaces the list's own scrolling**, touchpad included. Put it on an element around the list;
+  it hears the wheel first (`uikit.SideScroll.Attach`).
+- `ScrollTo` / `ScrollIntoView` take effect after the next layout: `ScrollState.Y` read right after the call is still
+  the old one.
+- To layer something over a list's rows (the sticky header stack), use a `Placer` and call its element's `Relayout` from
+  the list's `Keep` callback, which runs at each layout (`ui/treesticky.go`), or it lags the rows by a frame.
+- A context menu or drawn menu doesn't follow Grove's state while it is open: it runs its build function again only when
+  a signal read in it with `Get` changes, and Grove's builders read plain `app` fields. So an item can be chosen when it
+  no longer applies, and what it runs must check again itself. A menu closes when the element it belongs to goes away,
+  so rows need a stable key for the item itself (e.g. `searchRowKey` in `ui/search.go`, not the slice index).
+- Closing a menu first gives the focus back to the element that had it, then runs the chosen item, and the focus
+  watchers (`Watch` on `FocusWithin`) run after both. A watcher that reacts to "the focus came back" therefore overrides
+  what the item just did, such as moving the tab to another group; `groupCard` in `ui/tabs.go` remembers who had the
+  focus (`held`) and leaves a pending `FocusEditor` request alone.
+- Hover-only menu buttons (like the Grove-style commit box's ▾ button) must stay mounted while their menu is open:
+  moving the pointer into the menu un-hovers the parent container, and mygo closes a drawn menu when its button goes
+  away. Give the menu a signal with `PopoverMenuButtonOptions{Open: open}` and show the button while hovered or `open`.
+- mygo's `Menu.Separator()` does not strip leading, trailing or consecutive separators: build menus through `ctxMenu` /
+  `menuButton` (`ui/gmenu.go`), whose `wuiMenu` tidies them.
+- A child inside a row that has `OnClick` / `OnPointer` / `DragFrom` takes the press, and the list no longer selects.
+  Handlers for the whole row go on the row's own element (`row.Element()`), where they run **as well as** the list's:
+  the row's press handler first (the selection is still the old one), then the list's `OnChange` on press (with
+  `DragSelect`), then `OnClick` on release, with the new selection.
+  - So "click the already-selected row to toggle it" also fires for the very click that selected it: a worktree row
+    expanded on press and collapsed again on release. Remember on press whether the row was chosen before
+    (`treePress.chosen` in `ui/filetree.go`) or that this press changed the selection (`gitPress.chose` in
+    `ui/gitbar.go`). Headless `ClickAt` sends press and release apart too, so a test sees it; assert the state after a
+    single click, not only after a double click (the second toggle hides the first).
+  - The second press of a double click fires `OnActivate` on press, and `OnClick` comes again on release. Note the
+    former and skip the latter (`treePress.twice`), or double-clicking opens and then acts as a click.
+  - In a title row the toggle goes on `OnClick` only (`titleClick` in `ui/histlist.go`).
+- `OnActivate` is both a double click and Return. To tell them apart, or a mouse click from keyboard selection in
+  `OnChange`, record the kind of the last input with `ObserveInput` on the list (`gitPress.keys`). The hovered row is
+  not enough: a pointer resting on a row while ↑↓ moves the selection onto it looks like a click (the search results
+  used to fold a file row that way).
+- A List doesn't fire `OnChange` when you click a row that is already the only selected one, with or without modifiers;
+  the row's `OnClick` does come. Consequently "click again to go back" can't rely on `OnChange`: a single click / ↑↓ on
+  a worktree row shows its history (`viewWorktree`, without switching), Return / a double click opens it in the
+  workspace, and going back is the "Show Branch History" menu item or the pill's × (`ClearRefHistory` also releases
+  `Git.wt`).
+- The list's own Return matches modifiers exactly, so ⌥Return isn't treated as a plain Return; it needs its own
+  key handler (`tree.openSide`).
+- `list.Header` rows stick to the top and are never selected by clicks or arrow keys; give them a background yourself
+  (otherwise rows below show through while scrolling). The selection follows the key when row indices change.
+- Two items with the same key in a `List`: the second silently disappears, without a panic or a message. When an item
+  may be listed more than once, put what tells the two apart in the key.
+- `RowLabel` isn't reactive: it is read when the row is placed. When the name changes without the item changing, set the
+  items again.
+- mygo's list has no API to set the ⇧ selection anchor, and knows nothing of the rows the app chooses itself
+  (`chooseOnly`, `ClearTreeSel`); its anchor is still the row it last handled itself (which may be collapsed out of
+  sight, so a ⇧-click selects just one row). So these places record `Tree.anchor` (`treeAnchor`, with `own` set), and
+  `OnChange` calls `TreeListChanged(mods)`: without ⇧ it clears `own`; with ⇧ and `own` set it reselects from the app's
+  anchor via `extendFrom`. Other places should also change the selection through `chooseOnly`.
+- The file tree's and the Git sidebar's lists have `MenuKeepsSelection` on: without it, right-clicking a row first acts
+  as a click (changes the selection and previews that row). Menus use `MenuRows(row)` / `MenuChanges(row)` to decide
+  whether to act on the whole selection or only that row; right-clicking an unselected row leaves the selection alone.
+- The Git sidebar's cursor `Workspace.Git.Sel` and its selection set `Git.Chosen` must be updated together. The list
+  takes both (`Select` and `SelectMany(ChangeSelection())`), so on clicks and arrow keys mygo changes both; when the app
+  moves the row itself (following the current tab, skipping group headers, Esc collapsing a multi-selection) it goes
+  through `chooseGit(rows, i)`. If only `Git.Sel` changes, the highlight, which Diffs Return opens (`ChosenChanges`) and
+  whether a right-click counts as multi-selection (`MenuChanges`) all still follow the old row. Tests select rows
+  programmatically with `pickGit(a, i)`.
+- `OnShortcut` on a list receives keys that a text field inside a row doesn't take, Esc among them, so a list shortcut
+  also fires while the user types in the commit box or a name field. Keys of the list itself go through `listKey`
+  (`ui/gitbar.go`) or a check that the list itself has focus (`Focused()`, not `FocusWithin()`) and needs them: the Git
+  sidebar's Esc requires more than one chosen row.
+- Don't change the repository list in the middle of an event that still holds rows: menu items and drop handlers that
+  move or remove a repository queue it with `a.AfterFrame(func(){ … })`, which `EndFrame` runs after the beat.
+  `TreeRows()` rebuilds in place: in a row callback, don't change the tree and then keep using the rows you're holding.
+- A list's `RowLabel` is used both for keyboard type-to-find and as the name the screen reader reads. Type-to-find
+  strips the leading dot (`Row.FindLabel`), so VoiceOver doesn't read the dot either; making the two differ has to wait
+  until mygo separates them. mygo's type-to-find only recognizes A–Z, 0–9 and space, so Chinese names can't be matched;
+  don't work around it in the app.
+- `repoMenu(…, r, tree)`: only when `tree` is true does it include the file-tree-only items (Collapse Other
+  Repositories, Expand Changed Folders, Paste); the repository menus of the Git sidebar and the history right pane pass
+  false.
+- In-app value drag and drop (`DragFrom` / `OnDrop` with a typed function): the innermost element under the pointer that
+  takes the value's type handles it, and the ones outside it hear nothing. One element can take several types, with an
+  `OnDrop` each.
+  - Once a drag starts, the press is canceled: no `OnClick` follows.
+  - The cursor during a drag is that of the innermost element under the pointer, so a `Text` inside a target overrides
+    the target's `CursorCopy` / `CursorNotAllowed`. To show one cursor over a whole area, cover it with a box while
+    dragging (`dropRows` in `ui/tabs.go`).
+  - The points of `OnDragMove` and `OnDrop` are window coordinates: convert with `WindowToLocal` (`dropTabs`) or compare
+    with `Bounds()`.
+  - Nothing is sent while the pointer is still, so opening a folder after a pause uses `c.After(app.TreeDwell, …)`,
+    canceled when the drag leaves (`ui/treedrop.go`).
+- In native drag and drop (`OnDataDrop`), format-based targets also consume file drops. The hit chain goes inside out,
+  and a target matching a pasteboard format consumes the whole drop, which no longer falls back to `OnFileDrop` / the
+  window's own. Files dragged from Finder may also carry the file names as text on the pasteboard, and a target that
+  only accepts `Text` takes them as a piece of text. So:
   - The editor's and terminal's `DataDrop` also accept `FileList`, and handle drops containing files as files (`OpenArgs` / `ShellFiles`).
-  - Values (`Drop[T]`) and formats (`DropData`) are two separate fields; one element can register both.
-  - `transfer.Drop` has no drop location, so the editor can only insert at the cursor (`offsetAt` in `ui/editor` isn't exported).
-- mygo's `terminal.View` registers its own `DroppedFiles`, which pastes paths backslash-escaped without a trailing space. Grove registers a format target (`DataDrop`, including `FileList`) on the pane's outer frame to catch the drop first;
-  `ShellFiles` pastes single-quoted paths, the same format as dragging rows from the file tree (`app.PastePaths`). A split pane whose shell has exited registers `ExitedDrop`, which accepts only files (opened by the window's rules);
-  without it, files from Finder would land in the view's own `DroppedFiles` and be written into a terminal with no shell, with nothing to show for it.
-- Expanding on drag hover must wait until all rows are drawn: in a row's drop target `DwellTree` only records whether the dwell fired; `EndTreeDrop` (after the list is built) does the `SetOpen` / `ToggleRepo` and requests the next frame.
-  mygo produces no new frames while the pointer is still, so use `c.After(time remaining)`. The Tester's `Release` carries no modifiers, so ⌥-release-to-copy can only be tested in the app package by calling `DropTree(…, alt)`.
+  - `transfer.Drop` has no drop location, so the editor can only insert at the cursor.
+- mygo's `terminal.View` registers its own `OnFileDrop`, which pastes paths backslash-escaped without a trailing space.
+  Grove registers a format target (`DataDrop`, including `FileList`) on the pane's outer frame to catch the drop first;
+  `ShellFiles` pastes single-quoted paths, the same format as dragging rows from the file tree (`app.PastePaths`). A
+  split pane whose shell has exited registers `ExitedDrop`, which accepts only files (opened by the window's rules);
+  without it, files from Finder would land in the view's own handler and be written into a terminal with no shell, with
+  nothing to show for it.
 - In a real window, a file tree row has to be clicked to select it before dragging (pressing and dragging an unselected row is drag selection). Synthesize drags with CGEvent: press → several drags → release (a small Swift program is enough;
   coordinates are pt from the window's top-left corner, and before each event confirm the frontmost process is Grove); pause 1 second between two actions so they aren't taken as a double click.
-
-- Don't use mygo's `Disabled` for a grayed-out icon-only button: it shows no tooltip, and with no text on the button the user can't tell why it doesn't work. The commit button (`commitRow` in `ui/gitbar.go`)
-  is drawn gray with `toolStyle(c, b, false, gray)`, acts only on `canClick && b.Clicked()`, and explains why in its tooltip with `withWhy` (`app.CommitWhy`). To make it keyboard reachable use `wui.ButtonBase`;
-  `squareButton`'s `Box` can't be reached with Tab.
+- A grayed-out button explains why in its tooltip with `withWhy` (`app.CommitWhy`). `Disabled(true)` still shows the
+  tooltip and keeps the click, but also takes the button out of the Tab order, so the commit button and `iconAction`
+  stay enabled, are drawn with `toolOff` and ignore the click. A button without an `OnClick` passes the press on to a
+  clickable parent (a Git sidebar section header collapses / expands on click): a gray one keeps its handler and does
+  nothing in it (`syncButton`).
 
 ## Keyboard and shortcuts
 
-- Since mygo v0.8 every key is delivered to `HandleInput` / `ObserveInput` / the editor's `OnInput`: modifier keys pressed alone, Caps Lock, F13 and other unnamed keys also arrive as `InputKeyDown`,
-  with both `Key` and `PhysicalKey` set to `KeyUnknown` and only `Code` (`CodeShiftLeft` etc.) filled in. Code that picks keys with a `switch` is unaffected; places that react to "any key pressed"
-  (the key-recording card, `docKeys` clearing `EatText`) must filter these out first with `unnamedKey` from `ui/keybind.go`, or when you press ⌘K the ⌘ that arrives first marks the recording card "This key can't be used".
-  In the Tester, simulate a lone modifier press with `CodeDown(mods, wui.CodeSuperLeft)`. The terminal's `OnKey` never receives these keys (the plugin filters them out itself).
-- Menu shortcuts receive keys before the editor (mygo doesn't override performKeyEquivalent on darwin): with the editor focused, ⌘K still opens the `>git ` palette,
-  and none of the mygo editor's ⌘K chords (⌘K ⌘0 etc.) reach the editor. Only where there is no menu bar (tests, `OnShortcut`) does the editor get keys first, so ⌘K chords working in tests doesn't mean they work in a real window.
-- Window shortcuts override the mygo editor's built-in binding for the same key: ⇧⌘G (Find Previous) goes to the Git sidebar, ⇧⌘H (Replace) goes to the search page's replace (replace within the current file is ⌥⌘F),
-  and ⇧⌘\ goes to `view.openInOtherGroup` (the editor's `MoveToBracket` still has ⌃M). `TestShortcutConflicts` only knows the commands in the registry, not the mygo editor's keymap,
-  so before adding a window-level shortcut check the keymap in mygo's `ui/editor`, and for any binding that gets overridden, change `docs/shortcuts.md` to the remaining key.
-- The same key can be different commands on different tabs (⌥⌘F: full-file diff on a Diff tab, replace on a file tab). Keys and menu items both go through `a.RunKey(mods, key)`, which finds the first currently runnable command in registration order;
-  don't `Exec` a specific id directly from a menu item or `OnShortcut`.
-- Window shortcuts take keys before the terminal. For a key that is both a window shortcut and needed by the terminal (⌘W, ⌘K), the only way is to add a command with `Context: Terminal` to the registry, ordered before the global one,
-  so `RunKey` handles the terminal command first. Keys that only make sense in the terminal (⌘D, ⇧⌘[) shouldn't be registered as window shortcuts; handle them in the terminal's `Options.OnKey`.
+- Every key goes first to the focused element's `OnKey` (the terminal, a list, an editor), then outward through the
+  elements around it, then to `OverlayShortcut` and Escape's closing of the layer on top, and only then to window
+  shortcuts (`wui.Shortcut`). So an element that takes a key hides the shortcut: a focused terminal takes every key
+  without ⌘, and a letter typed with ⌥ in a text field or an editor is left to the text (∆, Ω) and never reaches
+  `wui.Shortcut`. The window's root therefore runs ⌥ shortcuts itself from its `OnKey` (`altKeys` in `ui/view.go`),
+  which hears what the focused element didn't take.
+- Modifier keys pressed alone, Caps Lock, F13 and other unnamed keys are also delivered to `OnKey` / `ObserveInput`,
+  with both `Key` and `Physical` set to `KeyUnknown` and only `Code` (`CodeShiftLeft` etc.) filled in. Code that picks
+  keys with a `switch` is unaffected; places that react to "any key pressed" (the key-recording card) must filter these
+  out first with `unnamedKey` from `ui/keybind.go`, or when you press ⌘K the ⌘ that arrives first marks the recording
+  card "This key can't be used". In the Tester, simulate a lone modifier press with `CodeDown(mods, wui.CodeSuperLeft)`.
+- Menu shortcuts receive keys before the editor (mygo doesn't override performKeyEquivalent on darwin): with the editor
+  focused, ⌘K still opens the `>git ` palette, and none of the editor's ⌘K chords (⌘K ⌘0 etc.) reach the editor. Only
+  where there is no menu bar (tests) does the editor get keys first, so ⌘K chords working in tests doesn't mean they
+  work in a real window.
+- Window shortcuts in the menu bar override the editor's own binding for the same key: ⇧⌘G (Find Previous) goes to the
+  Git sidebar, ⇧⌘H (Replace) goes to the search page's replace (replace within the current file is ⌥⌘F), and ⇧⌘\ goes to
+  `view.openInOtherGroup` (the editor's `MoveToBracket` still has ⌃M). `TestShortcutConflicts` only knows the commands
+  in the registry, not the editor's own keys, so before adding a window-level shortcut check the keymap in mygo's
+  `ui/editor` (which ged follows), and for any binding that gets overridden, change `docs/shortcuts.md` to the remaining
+  key.
+- The same key can be different commands on different tabs (⌥⌘F: full-file diff on a Diff tab, replace on a file tab).
+  Keys and menu items both go through `a.RunKey(mods, key)`, which finds the first currently runnable command in
+  registration order; don't `Exec` a specific id directly from a menu item or a shortcut.
+- Menu shortcuts take keys before the terminal. For a key that is both a window shortcut and needed by the terminal (⌘W,
+  ⌘K), the only way is to add a command with `Context: Terminal` to the registry, ordered before the global one, so
+  `RunKey` handles the terminal command first. Keys that only make sense in the terminal (⌘D, ⇧⌘[) shouldn't be
+  registered as window shortcuts; handle them in the terminal's `Options.OnKey`.
 - Shortcut conflicts are computed per dispatch domain (`keyDomain` / `clash` in `app/keybind.go`): the window (global, Diff tab, editor), the terminal, the file tree, the commit box and the search results are each a dispatch domain,
   and the same key being a different command in two of them isn't a conflict; within the window it's a conflict only if the contexts are the same or one of them is global. A new place that handles its own keys (a list, a text field) needs its own `Context` and an entry in `keyDomain`.
-- In this app ⌘1–9 jump to the nth repository's section in the Git sidebar (`TestJumpRepo`), not to the nth tab. Tests switch tabs with `a.SelectDoc(i)`.
-- In a real window ⌘C / ⌘V / ⌘A never reach `OnShortcut`: the menu bar's Edit menu takes these keys and sends them as `InputCommand` (`copy` / `paste` / `selectAll`) to the focused element's `HandleInput`.
-  - The file tree handles them with `HandleInput(treeCommands(a))` (returning false for anything else). Edit menu items are only enabled when the focused element can perform them; what `HandleInput` doesn't take is sent on to shortcuts as a key press, so the two never both run.
-  - `tt.Command("copy")` tests this path; `tt.Key(Cmd, KeyC)` tests `OnShortcut`, which only matters in tests.
-  - Keys that have a menu bar item (⌘D is the terminal's "Split Right") are received by the menu and dispatched by `RunKey`; `RunKey` also considers commands with `Context: FileTree` and a `Run` (when `a.TreeHasFocus()`).
-- An ⌥ shortcut in the editor may type an extra character. mygo's `keyDown:` sends KeyPressed first, and as long as the keyboard is in text input and neither ⌘ nor ⌃ is held, it goes on to interpretKeyEvents no matter who handled the key,
-  so the character ⌥ produces (⇧⌥F is "Ï") then arrives in the editor as InputText; keys registered on the window (`OnShortcut`) additionally keep the editor's OnInput from even seeing the KeyDown.
-  So for ⌥-only keys in the editor, the command is marked `Local` (not registered on the window), and the editor's OnInput (`ui.docKeys`) takes the KeyDown and swallows the InputText that immediately follows.
-  The Tester doesn't send that text on its own; simulate it in tests with a following `tt.Type("Ï")`.
-- The text field inside `wui.SearchField` is unreachable: `OnTextKey` and `TextSelection` / `SetTextSelection` don't work on it (they attach to the outer layer). ⇧⏎ also sends `Submitted`,
-  and `c.Modifiers()` is the keys held when the frame was built, not during that Return, so in a real window releasing ⇧ first counts as ⏎ (tests can't tell). For a box that must tell ⏎ from ⇧⏎ or needs the caret, use `TextInput` / `TextArea` + `OnTextKey`
-  (`k.Mods` is from that key press); that's why the search bar's box is our own `searchBox`. In the frame where the box switches from single-line to `TextArea`, focus can't be given (the new box isn't built yet); `Focus` / `SetTextSelection` in the next frame (`placeCaret`).
-- An element has only one `OnTextKey`; a handler set later replaces the earlier one. The single-line search box distinguishes ⏎ / ⇧⏎ / ⌥⏎ all in one handler, `shiftEnter`; the multi-line `TextArea` also has just one (⏎ and ⌥⏎ search, ⇧⏎ is left to the box as a newline).
-  Don't attach another one to the same box elsewhere.
-- Window-level Esc uses `OverlayShortcut`: it only takes keys nobody on the focus chain uses, so the editor clearing its selection, the find bar and dialogs all get Esc first. Registering it as a normal shortcut overrides the editor's own Esc handling.
-- After clicking a toolbar button, keyboard focus moves to the button: buttons are `Focusable`, so after the click `tt.Key` or real `=` `-` `0` key presses land on the button and the canvas never sees them. The image toolbar sets `imgFocus` after a click,
-  and the canvas takes focus back the next frame; UI tests must run one `tt.Frame()` after the click before pressing keys. The same goes for any other place where "keys should follow a button click".
-- `menuSignature` must include `keyRev` (`app/menu.go`): the menu bar is rebuilt only when the signature changes. If changed shortcuts (`applyKeybindings` increments it each time) or active key recording (`KeyRecording`; the menu bar shows no keys while recording)
-  aren't part of the signature, the menu keeps showing the old shortcuts.
+- In this app ⌘1–9 jump to the nth repository's section in the Git sidebar (`TestJumpRepo`), not to the nth tab. Tests
+  switch tabs with `a.Ed().SelectDoc(i)`.
+- In a real window ⌘C / ⌘V / ⌘X / ⌘A / ⌘Z arrive from the menu bar's Edit menu, not as key presses: the focused element
+  gets an `InputCommand` (`copy` / `paste` / `selectAll`), and only when it isn't an editor does mygo turn the command
+  back into the key for `OnKey` and shortcuts.
+  - The Edit menu's item is enabled only when the focused element takes the command or a *shortcut* is registered for
+    its key; a key handled in `OnKey` alone leaves the item gray.
+  - `tt.Command("copy")` tests this path; `tt.Key(Cmd, KeyC)` tests the key press, which only matters in tests.
+  - Keys that have a menu bar item (⌘D is the terminal's "Split Right") are received by the menu and dispatched by
+    `RunKey`; `RunKey` also considers commands with `Context: FileTree` and a `Run` (when `a.Tree().TreeHasFocus()`).
+- An ⌥ shortcut in the editor may type an extra character: a key that `OnKey` of a `TextClient` took still brings its
+  text (⇧⌥F is "Ï") to `InsertText`. ged drops that one insert, and clears the flag in a `Post`, or a candidate picked
+  later with the mouse would be lost (`dropText` in `ged/mount.go`). For ⌥-only keys in the editor, mark the command
+  `Local` (not registered on the window) and take the key in `docKeys` (`ui/merge.go`). The Tester doesn't send that
+  text on its own; simulate it in tests with a following `tt.Type("Ï")`.
+- A box that must tell ⏎ from ⇧⏎ uses `OnTextKey` and its `k.Mods`, which is from that key press. A box that grows from
+  one line to several is two elements: `growField` (`ui/search.go`) swaps `SearchField` for `TextArea` and carries the
+  focus and the caret over.
+- An element has only one `OnTextKey`; a handler set later replaces the earlier one. `growField` distinguishes ⏎ / ⇧⏎ /
+  ⌥⏎ all in one handler per box. Don't attach another one to the same box elsewhere.
+- Window-level Esc (zen mode, `ZenEsc`) only gets the presses nobody else uses: the editor clearing its selection, the
+  find bar and dialogs all get Esc first. Don't handle Esc in an `OnKey` near the root's focus chain, which would come
+  before the layers.
+- After clicking a toolbar button, keyboard focus moves to the button (a plain clickable `Box` doesn't take it), so the
+  next `=` `-` `0` lands on the button and the canvas never sees it. The image toolbar gives the focus back after each
+  click (`focus` of `imgCanvas`). The same goes for any other place where "keys should follow a button click";
+  `KeepFocus()` on the bar does it when nothing in it needs the keyboard.
+- `menuSignature` must include the keymap's `rev` and `recording` (`app/menu.go`): the menu bar is rebuilt only when the
+  signature changes. If changed shortcuts (`Keymap.apply` increments `rev`) or active key recording (the menu bar shows
+  no keys while recording) aren't part of the signature, the menu keeps showing the old shortcuts.
 - Read keys from the registry, don't hard-code them: context menu items use `shortcut(it, id)`, keys an element handles itself use `onKey` / `app.KeyOf(id)` (`ui/keybind.go`), and keys in help text use `app.Find(id).Keys()`.
   With hard-coded `wui.Modifiers` + key, once the user rebinds a key the menu labels no longer match the shortcut that actually responds. After changing commands run `go test -run TestShortcutDoc ./internal/app/ -update`.
 - Don't hard-code keys in tooltip text either (`app/commands.go`):
@@ -223,43 +352,64 @@ Add new problems to the matching section. If a similar entry already exists, upd
 
 ## Editor
 
-- For a self-drawn editing widget (`internal/ged`) to receive `InputText`, it must call `el.TextCaret(rect)` while focused: without it the input method doesn't engage, and a KeyDown that isn't taken won't be followed by text either.
-  On macOS KeyDown arrives first and text only comes if the KeyDown wasn't taken, so `HandleInput` must return false for a KeyDown for typing to work (keys like J and space, which ged takes in view mode, must be let through while editing).
-  `InputCompose`'s `Caret` is a rune index, and an empty `Text` means composition ended; the Edit menu's (`RoleEditMenu`) cut, paste, undo and redo arrive at the focused element as `InputCommand`.
+- ged receives text as a `TextClient` (`ged/mount.go`: `InsertText`, `Compose`, `Command`, `TextInputState`), which
+  engages the input method while it is focused. `Compose`'s caret is a rune index, and empty text means composition
+  ended; the Edit menu's (`RoleEditMenu`) cut, paste, undo and redo arrive as `Command`. Keys that ged takes in view
+  mode (J, space) must be let through while editing, or typing them does nothing.
 - Every `editor.Buffer.Edit` is one undo step: mygo's logic for merging consecutive typing into one step (`editTyping`) isn't exported, and only its own editor view can use it.
   ged records how many `Edit`s each group merged and calls `Undo` that many times on undo (`ged/edit.go`); if the buffer was changed elsewhere (version mismatch) it stops undoing by group.
-- A focused mygo `editor.View` keeps drawing: mygo's `ui/editor` schedules a frame every 500 ms to blink the caret, with no switch to turn it off, and frame memory is only released after 2 seconds without new frames,
-  so it costs an extra 100–200 MB and continuous CPU. This is one reason every text tab and Diff is drawn by ged (whose caret doesn't blink); don't bring `editor.View` back.
-- `editor.Buffer.Modified()`, whenever the current text and the saved text aren't the same rope (edited, even if undone back to identical), concatenates both into whole strings to compare them, a several-MB allocation each time for big files.
-  Anything that asks every frame (tab dot, status bar, menus) goes through `Doc.Modified`, which caches by buffer pointer, `Version()` and save count. `Buffer.MarkSaved()` doesn't change `Version()`,
-  so Grove calls it only through `Doc.markSaved` (which also invalidates the cache); never call `d.Buf.MarkSaved()` directly.
-- Problems reported by checks go only through `Doc.SetDiagnostics` (`app/problems/problems.go`), which ged draws as squiggles (`Style.Squiggles`) and hover text; no dots are drawn in the gutter. Conflict blocks are colored by ged's `Style.LineFill`,
-  recomputed every frame from `Doc.ConflictBlocks` (cached by `Buf.Version()`), so they never point at stale lines.
+- A focused mygo `editor.View` keeps drawing: it schedules a frame every 500 ms to blink the caret, with no switch to
+  turn it off, and frame memory is only released after 2 seconds without new frames, so it costs an extra 100–200 MB and
+  continuous CPU. This is one reason every text tab and Diff is drawn by ged (whose caret doesn't blink); don't bring
+  `editor.View` back.
+- `Buffer.Modified()`, whenever the current text and the saved text aren't the same rope (edited, even if undone back to
+  identical), compares the whole of both, which takes time for big files. Anything that asks on every beat (tab dot,
+  status bar, menus) goes through `Doc.Modified`, which caches by buffer pointer, `Version()` and save count.
+  `Buffer.MarkSaved()` doesn't change `Version()`, so Grove calls it only through `Doc.markSaved` (which also
+  invalidates the cache); never call `d.Buf.MarkSaved()` directly.
+- Problems reported by checks go only through `Doc.SetDiagnostics` (`app/problems/problems.go`), which ged draws as
+  squiggles (`Style.Squiggles`) and hover text; no dots are drawn in the gutter. Conflict blocks are colored by ged's
+  `Style.LineFill`, recomputed on every beat from `Doc.ConflictBlocks` (cached by `Buf.Version()`), so they never point
+  at stale lines.
 - The version in `SetDiagnostics(version, ds)` is the text version ds was computed against; the editor moves the positions to the present along the edit history after that version. If the buffer doesn't have that history (reloaded, version mismatch) it sets nothing and reports no error.
   So (`SyncProblems`): first clear with `SetDiagnostics(cur, nil)`, then set with the recorded version; if `Diagnostics()` is still empty afterwards, recompute against the current text and set with the current version.
   Positions are computed against the text and version at the moment the command ran (`snapOf` takes the snapshot on save / manual check), not against the current text when the result comes back.
-- Extra keys for a text tab go through ged's `Style.Keys` (`docKeys`, chained with `mergeKeys` / `searchDocKeys`), which sees keys, text and presses before ged handles them.
-  Returning true consumes the key event (⌃⌥1 doesn't also insert a character); handle only `InputKeyDown`, and compare keys against the command registry (`ev.Mods == cmd.Mods`, and `Key`, or `PhysicalKey` when `Key` is `KeyUnknown`).
-  These local commands (`Run` is nil) aren't window shortcuts and don't appear in the palette. In the Tester `tt.Key(wui.Ctrl|wui.Alt, wui.Key2)` reaches them; whether an input method swallows ⌃⌥ keys in a real window needs manual testing.
-- `editor.NewBuffer` can be built in the background: it only builds the rope and doesn't touch the UI, and `Buffer` methods are safe to call from any goroutine. Buffers for big files are built in `ReadFile`, and the main thread just swaps the pointer.
-  When the `St.Buffer` pointer is swapped, mygo resets selections, folds, find and scroll; save what should survive (caret, `ScrollY`) first and restore it after the swap (`docs.setText`).
+- Extra keys for a text tab go through ged's `Style.Keys` (`docKeys`, chained with `mergeKeys` / `searchDocKeys`), which
+  sees keys, text and presses before ged handles them. Returning true consumes the key event (⌃⌥1 doesn't also insert a
+  character); handle only `InputKeyDown`, and compare keys against the command registry with `keyIs` (which falls back
+  to `Physical` when `Key` is `KeyUnknown`). These local commands (`Run` is nil) aren't window shortcuts and don't
+  appear in the palette. In the Tester `tt.Key(wui.Ctrl|wui.Alt, wui.Key2)` reaches them; whether an input method
+  swallows ⌃⌥ keys in a real window needs manual testing.
+- `editor.NewBuffer` can be built in the background: it only builds the rope and doesn't touch the UI, and `Buffer`
+  methods are safe to call from any goroutine. Buffers for big files are built in `ReadFile`, and the main thread just
+  swaps the pointer. When ged is given another buffer (`SetBuffer`), selections, folds, find and scroll start over; save
+  what should survive (caret, `ScrollY`) first and restore it after the swap (`docs.setText`).
 - `Buffer.Reset` records the entire old text in the undo log (mygo keeps 256 entries), so every reload of a several-MB file keeps another copy of the old text. Big-file reloads don't use Reset; they swap in a new buffer built in the background.
 - ged's single-pane editor doesn't reserve a block of height between two lines for the caller to draw in, so the change peek card (`ui/peek.go`) is layered over the code, covering a few lines below the hunk,
   rather than inserted between lines as in VS Code.
-- The background of changed lines in mygo's Diff view is `Theme.Added` / `Deleted` blended into the background at fixed ratios (light: 12%, gutter 9%, words 15% opacity; dark: 20 / 15 / 20; still the case in v0.10.0), which never reaches VS Code's intensity, and `DiffState` doesn't pass `LineBackgrounds` / `TextBackgrounds` to the editors on either side.
-  This is one of the reasons Grove draws Diffs with its own `internal/ged` (mygo's `editor.DiffView` fallback was removed in refactor phase 1). Replacing the Diff editor with a WebView (Monaco, CodeMirror) is not an option: one WKWebView with its WebContent and GPU processes takes 200–300 MB (see `render.IdleClose`), over the memory limit.
-- In mygo v0.10.0 `Buffer` records each line's own line ending, and `Modified` compares line endings too; `SetLineEnding` doesn't bump the content version, so anything caching `Modified` by version (`docs.textModified`) must invalidate the cache itself when the line ending changes.
-- mygo's `DiffSeparator` (the fold bar of `editor.DiffView`) exports only the line count, `Step` and `First` / `Last`, not the line where the gap starts, so it can't show the enclosing function; ged's fold rows carry `Old` / `N` and `ged.ChangeAfter` gives the first changed line after a fold. Don't look up the enclosing function from the first visible line after a gap: that is often the previous function's `}`.
+- Don't go back to mygo's `editor.DiffView`: its background of changed lines never reaches VS Code's intensity, and its
+  fold bar doesn't say where the gap starts, so it can't show the enclosing function. ged's fold rows carry `Old` / `N`,
+  and `ged.ChangeAfter` gives the first changed line after a fold; don't look up the enclosing function from the first
+  visible line after a gap: that is often the previous function's `}`. Replacing the Diff editor with a WebView (Monaco,
+  CodeMirror) is not an option either: one WKWebView with its WebContent and GPU processes takes 200–300 MB (see
+  `render.IdleClose`), over the memory limit.
+- `Buffer` records each line's own line ending, and `Modified` compares line endings too; `SetLineEnding` doesn't bump
+  the content version, so anything caching `Modified` by version (`textModified` in `docs/docs.go`) must invalidate the
+  cache itself when the line ending changes.
 - `Loading` isn't set on reload: reloading a tab that already has a buffer doesn't clear it. In tests, wait for a reload by checking the content (`strings.HasSuffix(d.Buf.String(), …)`) or `Gen`, not `!d.Loading`.
 - `unsafe.String` is only for byte data the caller owns exclusively: `textenc.DecodeWith(data, …, owned=true, …)` borrows the UTF-8 `data` as a string without copying, and the caller must never modify `data` afterwards
   (fine for what `ReadFile` read or what `git.Blob` returned). For bytes passed in by others use `Decode` (which copies); `TestSameBaseHash` checks this convention.
-- Editor commands in the command palette must check `Enabled` themselves inside `Run` (`inEditorChecked`), not rely on the palette's disabled state alone; `Exec`, custom shortcuts and menus all go through `Run`.
-  (mygo's old `editor.State.Run` ignored ReadOnly, so read-only tabs got edited this way; ged and `Doc.Exec` check it now, but the rule stays.)
-- mygo editor commands that process the whole text compute on the main thread: Fold All / Fold Level N / Fold Recursively compute every fold range, and Select All Occurrences and splitting into one cursor per line scan the entire document.
-  On a 64 MB file Fold All hadn't finished after five minutes and splitting cursors took 18.7 s, so the command table marks these `whole`, disabled above `MaxWholeTextBytes` (1 MB). Before adding a command to the table, try it once on a 64 MB file.
-- The blame gutter must re-check the scroll position at draw time: the editor still scrolls itself inside `Draw` (caret jumping out of view, drag-selecting at an edge, soft wrap measuring new line heights), so `ScrollY` / `LineTop` read while building the UI
-  may have changed by the time it draws. The column's `Draw` compares them and, if they changed, calls `Invalidate` to build another frame; otherwise the gutter is one frame out of step with the code.
-  The gutter's width is reserved with the editor's left `Margin` (not as a column outside the editor), so the wheel still lands on the editor.
+- Editor commands in the command palette must check `Enabled` themselves inside `Run` (`inEditorChecked`), not rely on
+  the palette's disabled state alone; `Exec`, custom shortcuts and menus all go through `Run`. Read-only tabs got edited
+  this way once; ged and `Doc.Exec` check it now, but the rule stays.
+- Editor commands that process the whole text compute on the main thread: Fold All / Fold Level N / Fold Recursively
+  compute every fold range, and Select All Occurrences and splitting into one cursor per line scan the entire document.
+  On a 64 MB file Fold All hadn't finished after five minutes and splitting cursors took 18.7 s, so the command table
+  marks these `whole`, disabled above `MaxWholeTextBytes` (1 MB). Before adding a command to the table, try it once on a
+  64 MB file.
+- The blame column lies over a box that only reserves its width, and places its rows from what ged reports after it has
+  placed its own lines (`placed` in `ui/gedfile.go`, which sets the tab's `geom` signal): a scroll position read while
+  building is stale, because ged still scrolls by itself afterwards.
 - Outline names kept long-term need `strings.Clone` (`app/symindex.go`): `Name` / `Detail` found by per-line regexes are substrings of the whole document, and storing them in the index without copying keeps the entire file's text in memory.
   The index detects file list changes by the slice identity of `files.Tree.Paths` (`samePaths`): `Paths` is only ever replaced wholesale; don't `append` to or modify it in place.
 - Mirror tabs share one `*docs.Document` (`app/mirror.go`, `docs.Mirror`): put state that belongs to the file (anything read from disk or derived from the text) on `Document`, and state that belongs to one tab (caret, scroll, folds, find, preview) on `Doc`.
@@ -271,7 +421,8 @@ Add new problems to the matching section. If a similar entry already exists, upd
   When settings change elsewhere (the settings window, ⌘=, import), `syncSettingsDocs` in `SettingsChanged` replaces settings documents that haven't been edited and leaves edited ones alone.
 - `Doc`'s edit model (`docs/model.go`) has no view: `Selections` / `GoTo` / `Select` / `Insert` work on the buffer alone, but `Doc.Exec` runs only Undo / Redo / Select All, and `VisibleLines` / `TopLine` / `ScrollTo` (`docs/edit.go`) return nothing or do nothing until ged has drawn the tab (`Doc.UsingEd`).
   Headless tests that need editor commands (multi-cursor, line commands, folding) draw the tab and go through ged (`ui/gedfile_test.go`).
-- When testing ged's file editor the keyboard doesn't land on the editor by itself: after `OpenFile` call `a.RequestFocus(app.FocusEditor)` and wait for `d.EditorView().Focused()` before typing (`openGedFile`).
+- When testing ged's file editor the keyboard doesn't land on the editor by itself: after `OpenFile` call
+  `a.Win().RequestFocus(app.FocusEditor)` and wait for `d.EditorView().Focused()` before typing (`openGedFile`).
 
 ## Terminal and termd
 
@@ -298,6 +449,9 @@ Add new problems to the matching section. If a similar entry already exists, upd
   on the window side, closing the window or switching workspaces `Kill`s exited panes directly (panes taken over by another window, `lost`, are only disconnected), and `sessionTerms` records only sessions that haven't exited.
   When changing one side, check the other: rely only on termd and the next window may first connect to a session about to be removed; rely only on the window and sessions left behind by a crashed window are never cleaned up.
 - Don't rely on the bell alone to learn that an agent is waiting: Claude Code (2.1.322) picks its notification channel by `TERM_PROGRAM` and prints nothing in a terminal it doesn't know, Grove included. `AgentWaiting` therefore also counts an agent that worked and then went quiet.
+- The terminal's search runs a piece at a time as frames are drawn, and tells nobody else how far it has got: the count
+  in the find bar comes only through `Options.OnSearch` (`app/terminals.go`), which has to pass the news on
+  (`a.W.Update`), or the bar shows the numbers of a moment ago.
 
 ## Windows, tabs and lifecycle
 
@@ -315,21 +469,35 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - New per-window fields go into `Window`; fields in `Workspace` start fresh. A timer or callback that holds a pointer into the old `Workspace` (a `debounce`) keeps seeing the old one,
     so stop it in `Close`; one that reads through `a` sees the new one, so it needs a liveness check: capture `ws := wsScope(a)` and check `ws.Alive()` (the old `Workspace`'s ctx is cancelled in `Close`), plus `Doc.Gen.Is(gen)` for a document.
 - Always save through `a.store()` (the registry's `Store`), never `workspace.SaveState` directly, or you overwrite other windows' sessions.
-- Don't keep UI state in package-level variables: several windows draw on the main thread, so package-level variables get changed by each in turn (e.g. with one window full screen and one not, a log line every frame). Put it on the window (state only `ui` reads goes in `ui.winState`, reached with `winOf(win)`, e.g. `lastBar`; the part tied to the current workspace through `wsOf(win, wsp)`), or on the tab's view state when it belongs to one tab (ui's `tabView`, e.g. `imgView.Drag`);
-  only process-wide things (settings, language, theme) are global.
-- The loop that draws the tab strip may see things that modify the slice, such as `Drop` or the context menu's "Close": iterate over `slices.Clone(a.Ws.Editor.Docs)` / `slices.Clone(a.TermTabs(r))`,
-  not `range` over the original slice (modifying while iterating shifts items and duplicates Keys).
-- With split editor groups, `a.Ws.Editor.Docs` holds only the tabs of the currently focused group; other groups' tabs are in `Group.docs`, and `swapTo` exchanges them when switching groups. Code that changes "the current tab" keeps using `a.Ws.Editor.Docs` / `a.Ws.Editor.Sel`;
-  anything that needs all tabs (sessions, asking about unsaved changes before closing a window, finding an already open file, updating Diff tabs when Git status changes) uses `a.AllDocs()`, with `GroupOf` / `locate` to find which group.
-  Tests inspect groups with `a.Groups()` + `a.GroupDocs(g)`.
-- Which group has the keyboard with split groups: call `FocusGroup` in the frame where `groupCard`'s `FocusWithin` goes from false to true; don't set the current group from `FocusWithin` every frame (in the frame right after the program switched groups, before the keyboard has moved, it would switch back).
-  Programmatic group switches go through `toGroup` (requests `FocusEditor`; next frame that group's card `Focus()`es first, then the editor takes it); before switching, set `Rest.Woke = true` on the old editor,
-  or a resting editor grabs focus back every frame and other groups can't be focused.
-- A `FocusEditor` request means "next frame, give the keyboard to the current tab of the group that has the keyboard", and it keeps waiting while that tab is still loading (`Loading`). There is only one pending request, so a later `RequestFocus(app.FocusFiles)` replaces it; but a group switch made with `toGroup` files a new `FocusEditor` request.
-  If a test ⌥-clicks to open a file and, before it finishes loading, switches groups programmatically and then gives the file tree the keyboard, check which request is the last one. In tests, switch groups before giving the file tree the keyboard:
-  first wait for that file's `Buf != nil`, or do what a user would and click that group's editor (`mustClick(t, tt, "编辑 x")`).
-- Releasing a dragged tab is handled while drawing one of the groups, by which time `collapse` / `splitOff` have already modified the tree in place (`SplitNode.Cut` is `*n = *sibling`). `drawSplitNode` copies `n.A` and `n.B`
-  into local variables before drawing the two halves, otherwise it may get nil when drawing the second half. The new tree is drawn the next frame.
+- Don't keep UI state in package-level variables: several windows take turns on the main thread, so package-level
+  variables get changed by each in turn (e.g. with one window full screen and one not). Put it on the window (state only
+  `ui` reads goes in `ui.winState`, reached with `winOf(win)`, e.g. `room`; the part tied to the current workspace
+  through `wsOf(win, wsp)`), or on the tab's view state when it belongs to one tab (ui's `tabView`); only process-wide
+  things (settings, language, theme) are global.
+- The list a strip of tabs shows is read again on every beat (`readList`), so `GroupDocs` and `TermTabs` are free to
+  change in place. Code that loops over `a.Ws.Editor.Docs` / `a.Term().TermTabs(r)` and closes or moves tabs on the way
+  still iterates over `slices.Clone(…)`.
+- With split editor groups, `a.Ws.Editor.Docs` holds only the tabs of the currently focused group; other groups' tabs
+  are in `Group.docs`, and `swapTo` exchanges them when switching groups. Code that changes "the current tab" keeps
+  using `a.Ws.Editor.Docs` / `a.Ws.Editor.Sel`; anything that needs all tabs (sessions, asking about unsaved changes
+  before closing a window, finding an already open file, updating Diff tabs when Git status changes) uses
+  `a.Ed().AllDocs()`, with `GroupOf` / `locate` to find which group. Tests inspect groups with `a.Ed().Groups()` +
+  `a.Ed().GroupDocs(g)`.
+- Which group has the keyboard with split groups: `groupCard` watches its card's `FocusWithin` and calls `FocusGroup`
+  when it becomes true; don't set the current group from `FocusWithin` on every beat (right after the program switched
+  groups, before the keyboard has moved, it would switch back). Programmatic group switches go through `toGroup`, which
+  requests `FocusEditor`: that group's editor takes the keyboard on the next beat, and when its content doesn't take any
+  (a preview, an image) the card itself does, so the keyboard at least leaves the old group.
+- A `FocusEditor` request means "give the keyboard to the current tab of the group that has the keyboard", and it keeps
+  waiting while that tab is still loading (`Loading`), for at most `focusTTL`. There is only one pending request, so a
+  later `RequestFocus(app.FocusFiles)` replaces it; but a group switch made with `toGroup` files a new `FocusEditor`
+  request. If a test ⌥-clicks to open a file and, before it finishes loading, switches groups programmatically and then
+  gives the file tree the keyboard, check which request is the last one. In tests, switch groups before giving the file
+  tree the keyboard: first wait for that file's `Buf != nil`, or do what a user would and click that group's editor
+  (`mustClick(t, tt, "编辑 x")`).
+- `SplitNode` trees change in place (`Cut` is `*n = *sibling`): a binding that compares node pointers sees no change.
+  `drawSplitNode` keys each node on its contents (`splitShape`), and takes the two children from that key, not from the
+  node, which may have changed by then.
 - A session's `Tabs` are stored in tree order (top-left to bottom-right, left to right within a group), not opening order; `Layout` leaves record indices into this order.
 - Tabs in a session that aren't files must also write an absolute `path`: `State.clamp` deletes tabs whose `path` isn't absolute, which shifts every later `active` and `layout` index.
   Diff / historical version tabs write the repository root as `path`; `restoreTabs` sees a directory, skips it and leaves an empty slot so the indices still line up. Any new kind added later should do the same.
@@ -387,8 +555,11 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - Commands on `exec` lines in the todo go through `sh`, so wrap paths with `shellQuote` (single quotes; an embedded single quote is written as "close quote, `\'`, reopen quote").
   - `GIT_SEQUENCE_EDITOR` is passed to that one command only, through `Op.env` / `git.RunOpEnv` (appended after the default environment; a later value with the same name overrides the default). Never set it in the process environment.
   - The todo and message files can't be deleted while the rebase is stopped (later exec lines still read them). Delete them only when the rebase ends (`followRebase` sees `Ongoing` leave `Rebasing`, then confirms once more with `ReadOngoing`).
-- Renames / copies in `--numstat -z` are not in one segment: a normal entry is `added\tdeleted\tpath\0`; for a rename the path field is empty and is followed by two more segments, `oldpath\0newpath\0`. Binary files show `-` / `-` for added / deleted.
-  `git.addNumstatRecs` matches entries back to the files listed by `diff-tree` by new path and skips anything that doesn't match (if numstat fails, files just lack numbers and are still listed). Don't split the whole output on `\t`, and don't assume one entry per segment.
+- Renames / copies in `--numstat -z` are not in one segment: a normal entry is `added\tdeleted\tpath\0`; for a rename
+  the path field is empty and is followed by two more segments, `oldpath\0newpath\0`. Binary files show `-` / `-` for
+  added / deleted. `addNumstatBytes` (`git/ops.go`) matches entries back to the files listed by `diff-tree` by new path
+  and skips anything that doesn't match (if numstat fails, files just lack numbers and are still listed). Don't split
+  the whole output on `\t`, and don't assume one entry per segment.
 - Untracked files from `stash -u` live in the stash's third parent: comparing the stash commit itself (the working tree) with `^1` (HEAD at stash time) gives the changed files, but untracked ones aren't there.
   When `^3` exists, compare it with the empty tree (`diff-tree --root`); those files' `Change.Commit` is the hash of `^3` (the old side is empty when opening the Diff).
   Read the parents with `log -1 --format=%P`; don't build `stash@{n}^3` (a stash made without `-u` has no third parent and that errors).
@@ -433,8 +604,10 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Ignored directory rows sort after regular directories and before files; follow this when writing expected orders in tests.
 - Finding empty directories (`files.FindEmpty`): `find -empty` descends into submodules and nested repositories, and `-name .git -prune` alone isn't enough; empty directories inside nested repositories must be filtered out by repository path (`dropNested`),
   or they show up in the outer repository's file tree. Only leaf empty directories are listed (a parent with an empty subdirectory isn't empty); a directory containing only `.DS_Store` doesn't count as empty. Repositories above `files.MaxEmptyScan` (20,000 files) aren't scanned.
-- The file tree header buttons are only built while the pointer is in the sidebar or the sidebar has keyboard focus. The Tester's pointer isn't in the sidebar by default, so before clicking "New File…", "Add Repository…" and the like, a test must `tt.Move` into the sidebar
-  (or call `a.RequestFocus(app.FocusFiles)`) and then `Frame()` twice (`Hovered` looks at the previous frame's pointer).
+- The file tree header buttons are only built while the pointer is in the sidebar or the sidebar has keyboard focus. The
+  Tester's pointer isn't in the sidebar by default, so before clicking "New File…", "Add Repository…" and the like, a
+  test must `tt.Move` into the sidebar (or call `a.Win().RequestFocus(app.FocusFiles)`) and then `Frame()` twice
+  (`Hovered` looks at the previous frame's pointer).
 - Filtering:
   - Score against paths with their original case. `fuzzy` lowercases when comparing, but word starts (uppercase letters before lowercasing) need the original; don't `ToLower` before matching (`TreeSide` would lose its bonus).
   - Files at the repository root have `name` 0: the file tree uses `MatchPath` / `ScorePath` (which treat 0 as "the whole string is the name"); `Match` treats 0 as "no name" and is meant for the command palette.
@@ -522,83 +695,41 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - MathJax 4 line-breaks inline formulas by default, so a long inline formula is split into several `<svg>`s and `querySelector("svg")` only gets the first piece (wrong width). Use `svg.linebreaks.inline: false`.
 - MathJax 4's fonts aren't all in `tex-svg.js`: bold, calligraphic, double-struck and so on are loaded on demand from `[fonts]/mathjax-newcm-font/svg/dynamic/*.js`, by default from a CDN;
   `\ce{}` needs mhchem's font extension. `loader.paths.fonts` points to the local `mathjax/fonts`, and everything used must be bundled (`TestAssetsPresent` checks a few).
-- mygo's `ui.ParseSVG` doesn't draw `<text>`, `<image>`, `<marker>`, `<pattern>` or `filter`; it doesn't error on them, it just leaves them blank. In MathJax's SVG, characters missing from the font are `<text>`,
-  so the render page checks first (`vectorOK`) and renders anything containing these as PNG. mygo draws path-only SVGs very well, and `currentColor` is the text color at draw time.
+- mygo's `ui.ParseSVG` doesn't draw `<text>`, `<image>`, `<marker>`, `<pattern>` or `filter`; it doesn't error on them,
+  it just leaves them blank. In MathJax's SVG, characters missing from the font are `<text>`, so the render page checks
+  first (`vectorOK`) and renders anything containing these as PNG. mygo draws path-only SVGs very well, and
+  `currentColor` is the text color when an `Image` / `Icon` element draws it (black from `Painter.Image`).
 - In mermaid.js 11 without HTML labels (`htmlLabels: false`), text in mindmap circle nodes (`((root))`) is laid out from the center to the right, so half of it spills outside the circle (white text on a light background disappears):
   the render page's `polish` adds `text-anchor="middle"` to that text. Mermaid's config has no node corner radius either, so `polish` also changes `rx` / `ry`.
 - The rendering scripts are stored as `.gz` in the embed (16 MB → 5 MB). `mygo.FileServer` doesn't decompress them, so `web.go`'s `assetHandler` decompresses them itself and calls `http.ServeContent` (the type comes from the name without `.gz`).
-- mygo paragraphs only ask `InlineMath` again when their content changes: if an inline formula isn't ready the first time, the paragraph is laid out with the source text and won't re-lay itself out once the formula is ready. `mdRender` returns `Renderer.Gen()`,
-  and the preview uses it as part of the key, so the key changes whenever a batch is ready. `parser.ExtDollarMath` isn't in `parser.Default`; OR it in yourself to recognize `$…$`.
-- `ScrollIntoView` takes effect after this frame's layout, and it lays out the tree built this frame. A link's `Clicked` is only known midway through building the tree, so if a jump set then places its marker in the same frame,
-  the marker often lands before blocks already built, or never gets placed, and the next frame clears it as "already handled". The preview only honors the `d.Anchor` / `d.AnchorLine` present at the start of a frame (`mdEnv.anchor` / `line`).
-- In a `ui.List`, calling `ListState.ScrollTo` and then `ScrollIntoView` on a newly laid-out row in the same frame wastes the second call: the list lays out rows from the `ScrollTo` position, overriding the row's reveal.
-  The segmented preview waits for the frame after `ScrollTo` before placing the marker (`mdView.seek >= 2`).
-- To scroll a block to the top, use `ScrollIntoView` (default `ScrollNearest`) with a transparent marker taller than the view: anything taller than the view is revealed from its start, which puts it at the top.
-  But there must be enough content after it: the last section can't scroll to the top, only to the bottom of the scroll range. Tests must pad more than a screenful of text after the target, or it looks like "it didn't scroll".
-- `MeasureText(width, …)` can't measure min-content: when a word doesn't fit, mygo's text layout breaks it mid-word, so measuring at 1pt width gives the width of a single character, not the longest word.
-  Computing a table column's minimum width (`minContent` in `gmd/table.go`) splits at spaces, hyphens and every CJK character, and measures only the longest few pieces.
-- Children of `ScrollHorizontal` don't shrink to the viewport: `Shrink(1)`, `WidthPercent(100)` and `Grow(1)` are all computed against the content (infinite width). For "as wide as the viewport when it fits, scroll only when it doesn't",
-  don't wrap it in a scroll container when it fits (in a normal column, `FillWidth().MaxWidth(…).MinWidth(…)` clamps it in between); wrap it only when it doesn't. Decide from the previous frame's width,
-  and if `Draw` finds this frame's layout crossed over to the other case, call `c.Invalidate()` to request another frame (`Invalidate` can be called from anywhere).
-- After a side-by-side preview is dragged into the source file's group, the source editor stops drawing and ged's `TopLine` stays at the last drawn frame; once the preview pushes a line to it (`ScrollToFrac` only takes effect when drawn),
-  if the next frame arrives after the quiet period, the preview thinks the editor scrolled and pulls itself back. Check `a.EditorShown` before following the editor's scrolling.
+- `internal/gmd` makes a view once. Each block keeps a `blockRow` with its signals; a new source re-parses, matches rows
+  by `blockKey` (shifted by the length of the edit) and changes only what differs.
+  - After changing a plain field of `Options`, or when a hook (`Image`, `InlineMath`, `Block`) would answer differently,
+    call `Options.Refresh`. `CodeLinkVer` and `ImageVer` can read a signal instead and are followed by themselves. An
+    inline formula that isn't ready the first time is laid out as source text until then: `ui/mdblocks.go` watches the
+    renderer's `Gen()` (in `mdRend`) and refreshes whenever a batch is ready.
+  - A nested `ShareSelection` view that a hook makes later (the body of a `<details>` as it opens) must be made through
+    `gmd.Later`, or "Copy as Markdown" leaves it out.
+  - `parser.ExtDollarMath` isn't in `parser.Default`; OR it in yourself to recognize `$…$`.
+- Jumping to a line or heading takes several frames: the preview is a list of segments, and a segment out of view isn't
+  laid out, so its blocks have no position yet. `seekLine` / `seekHeading` (`ui/mdpreview.go`) scroll the list to the
+  segment and try again once it is laid out, giving up after `mdSeekTries`. The last section can't scroll to the top,
+  only to the bottom of the scroll range: tests must pad more than a screenful of text after the target, or it looks
+  like "it didn't scroll".
+- `ShapeText` with a width can't measure min-content: when a word doesn't fit, mygo's text layout breaks it mid-word, so
+  measuring at 1pt width gives the width of a single character, not the longest word. Computing a table column's minimum
+  width (`minContent` in `gmd/table.go`) splits at spaces, hyphens and every CJK character, and measures only the
+  longest few pieces.
+- A percentage or `Fill` width inside an `Overflow(ScrollX)` box has nothing to resolve against: children are laid out
+  with infinite width, so `MaxWidth`, `Grow` and shrinking never apply. For "as wide as the viewport when it fits,
+  scroll only when it doesn't", turn `Overflow(ScrollX)` on only when it doesn't fit, deciding from the `Size()` of an
+  element whose width doesn't depend on that (`table` in `gmd/table.go`).
+- After a side-by-side preview is dragged into the source file's group, the source editor is no longer laid out and
+  ged's `TopLine` stays at the last drawn frame; once the preview pushes a line to it (`ScrollToFrac` only takes effect
+  when drawn), if the next frame arrives after the quiet period, the preview thinks the editor scrolled and pulls itself
+  back. Check `a.Ed().EditorShown` before following the editor's scrolling.
 - In segmented Markdown, each segment is an independent `parser.Document`: the last block of a segment has `b.Next == doc.Len()`, and computing a line range "to the end of the document" sweeps in every later line;
   clamp it to the first line of the next segment.
-
-## mygo 1.0 (trial branch)
-
-The `mygo-v1` branch pins mygo `v1.0.0-beta.12` and ports `internal/ged`, `internal/gmd` and `internal/uikit` (plus one line of
-`internal/highlight`). `app`, `ui`, `uitest` and `cmd/workbench` don't compile there, so the branch can't be built or merged; the
-rest of this document still describes 0.11.
-
-How `ui` is to be ported:
-
-- `app` keeps its plain fields. Each window gets one `uikit.Pulse`; every event handler (`pulse.Do`) and `a.W.Update` beats it.
-- A view reads `app` through `uikit.Read` / `uikit.ReadList`: each beat reads everything again (2,000 reads cost about 0.06 ms),
-  and only what came out different changes elements. Read **values**, never pointers into `app` state: a pointer whose fields
-  changed compares equal and the view stays stale. A list row is a comparable struct holding all the row shows.
-- `BeginFrame` / `EndFrame` run once per beat rather than once per frame.
-- Order: `app` (types that moved: `Selection`, `ListState`, `Handle`, menus), then `uitest`, then `ui` region by region (status bar,
-  title bar, sidebar, editor groups, bottom bar, right panel, dialogs, Settings), then `cmd/workbench`.
-- `uikit.TreeTip` can go: a theme's `TooltipDelay` covers the delay and the warm start.
-
-How gmd works there:
-
-- A view is made once. Each block keeps a `blockRow` with its signals; a new source re-parses, matches rows by `blockKey` (shifted
-  by the length of the edit) and changes only what differs. Change a plain field of `Options` and call `Options.Refresh`.
-- `CodeLinkVer` and `Image` are read in bindings: have them read a signal, or call `Refresh`.
-- A nested `ShareSelection` view that a hook makes later (the body of a `<details>` as it opens) must be made through `gmd.Later`,
-  or "Copy as Markdown" leaves it out.
-
-How ged is mounted (`ged/mount.go`):
-
-- The view function runs once. `ged.View(d, style)` builds the element and its handlers; afterwards everything goes through
-  `Diff.Refresh`: take a new `Style`, run the rest timers, place, repaint. Input through the view refreshes by itself. Code that
-  changes a `Diff` from outside (a command, a reload, a setting that isn't a signal) must call `Refresh`, or nothing is redrawn.
-- Signals can't be written from a Draw or a Placer. Both only check whether what they found needs another pass and `Post` a refresh.
-- The scale of the display is known only in a Draw (`p.Scale()`), and the line height is rounded by it, so the first frame posts a
-  second refresh.
-
-Differences from 0.11 that aren't in mygo's migration guide:
-
-- **A right-click doesn't reach `OnPointer`** when the element or one around it has a `ContextMenu`: the menu opens first. What the menu acts on is
-  recorded in `ObserveInput`, which runs before. The press can't be swallowed either; `ContextMenu.None` tells the caller to add no items.
-- **`OnPointer` hears moves only while pressed.** Moves of the unpressed pointer come to the `PointerCursor` method of a `TextClient`.
-- **A key that types and that `OnKey` took still brings its text** to `TextClient.InsertText`. Drop that one insert, and clear the
-  flag in a `Post`, or a candidate picked later with the mouse is lost.
-- **Text positions are runes, not UTF-16 units** (`Caret`, `IndexAt`, `Selection`, `TextInputState`).
-- `ui.ShapeText` returns a type of an internal package, so it can't be named in a struct field. `ged/shape.go` stores it behind an
-  interface and gets the type back by inference from the `Painter` methods.
-- `ui.InputEvent` has no scroll distance and no pointer moves; ged has an `InputEvent` of its own.
-- **A percentage or `Fill` width inside an `Overflow(ScrollX)` box has nothing to resolve against**: children are laid out with
-  infinite width, so `MaxWidth` / `Shrink` never apply. Scroll only when needed, from the outer element's `Size()` (`gmd/table.go`).
-- **`OnScroll` on a `List` replaces the list's own scrolling**, touchpad included. Put it on an element around the list; it hears the
-  wheel first (`uikit.SideScroll.Attach`).
-- `ui.Image` sets its own `Width` and `Height`: for `AspectRatio` to apply, also set `Height(Auto)`.
-- `Tester.Find` / `Click` match a `Spans` run only by its `Label`, not its text. `HasText` matches labels too.
-- The Tester rasterizes only for `Image()`, while 0.11's did in every frame: `ns/op` of a benchmark calling `tt.Frame()` isn't
-  comparable between the two. Time ged's own functions instead.
-- Each diagonal `Painter.StrokePolyline` allocates (0.11's didn't): the hatching of a side-by-side Diff costs about 370 allocations a frame.
 
 ## Testing and Tester
 
@@ -608,35 +739,65 @@ Driving and frames:
 
 - `ui.NewTester` draws the first frame as soon as it's created, using the values already in state.json (or `Default`, with all three areas open, if there are none). For a test to start from a state like "bottom bar closed",
   write state.json before `newUI` (`termState` / `setBar` in `terms_test.go`); changing `a.W.Shared` / `a.W.Lay` after creation is too late, since the first frame has already started the terminal.
-- The Tester advances frame by frame: `tt.Advance(time.Second/60)` draws at most one frame, and `settle` (`Frame()`) draws up to 20 frames in a row. Results returned from the background through `a.W.Update` need `c.Invalidate()` on a retained `*wui.Context`
-  to schedule the next frame (`measureUI` in `TestMeasureBigFile`).
-- `OnTextKey` callbacks run between frames: state changes inside them go through `a.W.Update`, so tests must `wait` for the queue to drain before they can see them; calling `tt.Frame()` alone isn't enough.
-- An `Element` is only valid in the frame that built it; calling `.Bounds()` on it in the next frame panics ("element from pass N used in pass N") and aborts the whole package's tests.
-  To measure positions across frames use `wui.Handle`: `.Bind(&h)`, then outside the frame `h.Bounds(c)` (`c` is the `Context` the frame was built with).
-- Between two clicks on the same row, `tt.Advance(time.Second)`, or they're recognized as a double-click.
-- After `a.Ask`, call `tt.Frame()` before looking for the confirmation text: `Confirm` is an overlay drawn on the next frame.
-- An open dialog blocks the Tester's keys: while an alert / a confirmation card is open (`a.Alerting()` / `a.Confirming()`), `tt.Key` doesn't reach what's underneath. After closing it (`a.Dismiss(a.Alerting())`, `a.Cancel()` or clicking a button), `tt.Frame()` once before sending keys.
-- Toasts are cleared by the next frame (`a.Ws.Toast` is emptied): UI tests check notices with `tt.HasText`; only tests in the app package compare `a.Ws.Toast` directly.
+- Use `uitest.Tester`, not `wui.Tester`, for anything that shows `app` state: its `Frame()` first runs `Beat` (the
+  window reads `app` again), then draws until no more frames are requested, at most four. `newUI`, `newDriver` and
+  `newTester` set `Beat` up. The input helpers (`Click`, `Key`, `Move`…) deliberately don't beat: in a real window
+  nothing would, so a handler that forgot `act` shows in a test that looks at the screen right after the input. Don't
+  put a `Frame()` in between to make such a test pass.
+- The Tester advances frame by frame: each `Frame()` of mygo's moves the clock by 16 ms, and `tt.Advance(d)` runs the
+  frames and timers due within d. Time-based things (the preview re-lays out 150 ms after typing stops, tooltips,
+  animations) need an `Advance` past the interval; a few `Frame()`s don't get there.
+- `a.W.Update` in a loop on the test goroutine blocks: the queue that stands in for the main thread
+  (`testutil.NewQueue`) holds 256 callbacks and is drained only by the test itself (`wait`, `Drain`).
+- State changed through `a.W.Update` inside a callback is seen only after the queue is drained: `wait` for it,
+  `tt.Frame()` alone isn't enough.
+- An `Element` stays valid while it is mounted: keep it and read its `Bounds()` later. One that was replaced reports
+  zero bounds rather than failing, so a measurement of 0 usually means the block was remade.
+- Two `ClickAt` at the same point are a double click, three a triple click: between two separate clicks on the same row
+  call `tt.Advance(time.Second)`. (mygo's own `Tester.ClickAt` always sends single clicks; the count is kept in
+  `uitest`.) In an `ObserveInput` handler the release (`InputPointerUp`) has no click count in the Tester, though a real
+  window sends one; `OnPointer` has it on both press and release.
+- After `a.Ask`, call `tt.Frame()` before looking for the confirmation text: the dialog is built on the next beat.
+- An open dialog takes the Tester's keys: while an alert / a confirmation is open (`a.Win().Alerting()` /
+  `a.Win().Confirming()`), `tt.Key` doesn't reach what's underneath. After closing it (`Dismiss`, `Cancel` or clicking a
+  button), `tt.Frame()` once before sending keys.
+- Toasts: `a.Ws.Toast` is emptied on the next beat and handed to mygo. UI tests check notices with `tt.HasText`; only
+  tests in the app package compare `a.Ws.Toast` directly.
 - `app.New` only reads state and doesn't reopen the last tabs; in a real window `Start` is called by `Windows.Open` (`app/windows.go`). When testing session round-trips, call `a.Start()` yourself after recreating the App,
   or the tab list is empty and looks like an unsaved session.
-- The settings window is a second `mygo.Window` sharing one `App` with the main window; tests use a second `wui.NewTester(SettingsView(a), …)`, and after changing settings the main window's Tester needs one `Frame()` to see it.
-- `view.files` (⇧⌘E) toggles the sidebar, so calling it while the sidebar already shows Files closes the sidebar. To make sure Files is open in a test, use `a.ShowSidebar(workspace.ModeFiles)` + `a.EnsureFiles(r)`.
-- `mygo.App.SetMenu` can't be called under `go test`. The Tester's `Menu()` doesn't include the disabled state; to check whether a menu item is disabled, select it with `ChooseMenuItem`, confirm the error contains "disabled", then call `CloseMenu()`.
+- The settings window is a second `mygo.Window` sharing one `App` with the main window; tests use a second
+  `newTester(t, SettingsView(a), …)`, and after changing settings the main window's Tester needs one `Frame()` to see
+  it.
+- `view.files` (⇧⌘E) toggles the sidebar, so calling it while the sidebar already shows Files closes the sidebar. To
+  make sure Files is open in a test, use `a.Ed().ShowSidebar(workspace.ModeFiles)` + `a.Tree().EnsureFiles(r)`.
+- `mygo.App.SetMenu` can't be called under `go test`. Menus inside the window are drawn, and mygo's own `Tester.Menu` /
+  `ChooseMenuItem` know only system menus: use `uitest`'s `Menu()`, `ChooseMenuItem(path...)` (submenus too) and
+  `CloseMenu()`, which work on the accessibility tree. `Menu()` doesn't say what is disabled; select the item with
+  `ChooseMenuItem`, confirm the error contains "disabled", then call `CloseMenu()`.
 
 Finding elements:
 
 - Tester `Label`s / text must not be duplicated, or `tt.Click` may hit the wrong one: tab rows use `"标签 "+name` ("Tab %s"), editors use `"编辑 "+name` ("Edit %s").
-- `Find` returns the first match in tree order (title bar → sidebar → main area → bottom bar → right panel → status bar → dialogs); when the same text appears in two places, locate it by a unique Label.
+- `Find` prefers what is in a layer on top (a dialog, a menu), then goes in tree order (title bar → sidebar → main area
+  → bottom bar → right panel → status bar); when the same text appears in two places, locate it by a unique Label.
+- `Find` and `Texts` include elements scrolled out of sight or clipped, and `Find` returns the whole box even when part
+  of it is cut off. To assert that something is visible, or to click inside what shows, use `Visible` (the unclipped
+  part, false when there is none).
 - `tt.Click` / `tt.RightClick(text)` click the center of the element found. When a Markdown paragraph contains only a link, `Find("link text")` matches the whole paragraph spanning the column,
   whose center falls on the blank space right of the link, so the click misses (and the context menu is the selection's, not the link's). In tests, put the link in the middle of a sentence (`去看[另一篇](other.md)吧`).
-- The Tester's clock doesn't run: `c.Now()` only changes on `tt.Advance(d)`; `tt.Frame()` doesn't move it. Tests of time-based debouncing (the preview re-lays out 150 ms after typing stops) must `Advance` past that interval.
 - `Find` requires the whole text to be exactly equal; `HasText` is a substring match. Use `Find` for composed text like "2 stashes" or short text like "demo/docs" on the scope chip;
   result rows carry the path in their Label ("Result file demo/docs/b.md"), and `HasText` would match those.
-- Once a `Text` has a `.Label`, `Find` / `Texts` see the Label, not the displayed text. To find by displayed text, don't give the text a Label.
-- For rows with a Label (tree rows, history rows), `Find` returns the whole row's rectangle (tree rows start at x=4), not the span of the name. To measure positions, pin X with text that appears only once (a short hash); `Find(title).Y` is the row's top;
-  to measure names and icons, scan pixels with `inkRuns`. `Find` rectangles are in DIPs; `Image()` pixels must be multiplied by the `SetScale` factor. `wsOf(win, wsp).treeSpans` holds the previous frame's positions, so after changing scroll / rows, `Frame()` a few more times before checking the sticky stack.
-- `wui.Toggle` (the pill switch) is a toggle button in the accessibility tree (`roleToggleButton` 31, pressed = on), not a Switch (6): when searching `accessTree` for switches by role, use 31.
-- `TestAccessLabels` reads unexported Tester fields via reflect, which is why mygo is pinned. When upgrading mygo, `TestAccessProbe` fails first; update the field names according to its error.
+- A `Text` with a `.Label` is found by either, and `HasText` matches both. A `Spans` run is found (`Find`, `Click`) only
+  by its `Label`, not its text.
+- For rows with a Label (tree rows, history rows), `Find` returns the whole row's rectangle (tree rows start at x=4),
+  not the span of the name. To measure positions, pin X with text that appears only once (a short hash); `Find(title).Y`
+  is the row's top; to measure names and icons, scan pixels with `inkRuns`. `Find` rectangles are in DIPs; `Image()`
+  pixels must be multiplied by the `SetScale` factor.
+- `wui.Toggle` (the pill switch) is a toggle button in the accessibility tree (`wui.RoleToggleButton`, pressed = on),
+  not a switch: search `accessTree` for that role.
+- `TestAccessLabels` reads the accessibility tree through `Tester.Access()`; `TestAccessProbe` checks the check itself
+  (of three controls it must report exactly the unnamed one). The bits for "disabled" and "press" (`accessDisabled`,
+  `accessPress`) copy values of mygo's internal `platform` package: compare them when upgrading mygo.
 
 Pixel measurement:
 
@@ -645,30 +806,32 @@ Pixel measurement:
   To measure the file tree's colored badges, first set `a.W.Shared.Settings.TreeIconsPlain = true` + `SettingsChanged()` + `Frame()` twice.
 - Pixel-measuring tests (`TestCardGeometry`) need `Backdrop: "flat"` and dark mode (solid background, no shadows) to be clean; the soft color blobs bleed into gaps. The Tester isn't translucent by default, so the root is the window background color, and the default soft backdrop is drawn in every UI test.
 - With Tester `SetVibrancy(true)`, the material area is transparent pixels (same as `WORKBENCH_CAPTURE`). Screenshot tests use `writeMaterialShot` to lay down a synthetic frosted glass, which is only an approximation; how a real window looks through it must be tested by hand.
-- Native menus (context menus, a button's `Menu`) aren't in `tt.Image()` / `WORKBENCH_CAPTURE`; tests use `tt.Menu()`, `tt.ChooseMenuItem(…)`, `tt.CloseMenu()`.
-  `WORKBENCH_CAPTURE` images don't include the traffic lights either.
-- The system context menu (`ContextMenu` under `SystemMenus`) gets truncated near the bottom of the window on macOS (issue #6): mygo's darwin backend pops it with `popUpMenuPositioningItem:nil atLocation:inView:`, pinning the top-left corner at the click point so AppKit collapses it with scroll arrows instead of flipping upward.
-  Grove therefore sets `c.SetMenuPresentation(wui.PopoverMenus)` in both `root` and `SettingsView`: every context menu, button menu and text edit menu across the entire app renders as an in-window `PopoverMenu` that flips upward near the bottom of the window, scrolls only when taller than the window, supports submenu aiming, type-to-select, `Danger()` and tooltips on disabled items, and is visible in both `tt.Menu()` and the accessibility tree (`RoleMenu` / `RoleMenuItem`). (Earlier versions drew menus with a custom `uikit.PopMenu` + `ui/gmenu.go` engine before `mygo@v0.11.1` gained these features natively.)
-- Panels drawn inside the window get frosting from `Element.Material` + `plugins/glass` (v0.9.0, same module as mygo, no extra dependency): `glass.Blur{Radius}` only blurs and adds no tint,
-  and `Material` replaces `Background`, so the tint must either be a separate semi-transparent child layer or (the current approach, `frostMaterial` in `ui/frost.go`) a custom `Material`:
-  in `PaintMaterial`, call `glass.Blur.PaintMaterial` first, then `p.FillRadii` to lay the tint over it. The child-layer approach gets squeezed in panels with `Gap` / `Padding` (dialogs, the command palette), taking up a gap's worth of space; `glass.Glass{}` is the macOS 26 style glass with a bright edge.
-  It blurs the elements drawn beneath it in this frame, not the desktop behind the window (that's the window's `Vibrancy`). With "Reduce transparency" on, `glass.Blur` draws itself as the theme's `Background`,
-  so Grove checks `c.Preferences()` itself (`canFrost`) and falls back to an opaque `Background(bg)`. The headless Tester can draw it (glass has a CPU implementation),
-  and it has been compared against Metal offscreen rendering: corner radii and colors match.
-- mygo validates in `Tester.Click` / `RightClick`: the element holding the label (the first input-accepting ancestor) must be the same one that receives input at the click point;
-  if not, it reports `"xxx" is not the input target`. A list row's name (`ListOptions.Label`, used for type-to-jump and screen readers) is recorded on the List's cell, but clicks are received by the row inside the cell
-  (file tree rows' list-level press handler, Git panel section headers, command palette result rows, history rows); the history right panel's title row has its name "History" on the whole row, with the search box in the middle. In a real window, clicking that cell is clicking the row,
-  so it's not a regression. In tests, click such rows with `clickRow` / `rightClickRow` / `mustClickRow` / `mustRightClickRow` from `clickrow_test.go` (they find the cell by name and click its center);
-  use `Click` for everything else, keeping its validation.
-- All key presses go to `HandleInput`: Grove's callbacks (`treeCommands` only accepts `InputCommand`, `ged.ContextMenu.input` returns `false` for ⇧F10 / `KeyContextMenu` after computing `KeySpot`, the image viewer only accepts unmodified `= - 0`,
-  and the shortcut-recording card is meant to take everything) all filter by kind and key, so they don't take extra events or swallow keys.
-- List row presses (issue #46): `ListState.DragSelecting()` only reports true after the pointer has been dragged some distance while held, so it can't be used to mean "still pressed". The list selects an unselected row on press,
-  so the app can't tell press and release apart. To select on press and open on release, have the row take `InputPointerDown` itself through `HandleInput` (after that, moves and the release belong to it),
-  and keep attaching `HandleInput` every frame until the release (if it isn't attached, the callback on the state is gone and the release can't be delivered). Callbacks can't use the `wui.Element` from building the UI (it panics with
-  "element from pass … used in pass …"); for positions, use the rectangle recorded in the previous frame. For an element with `HandleInput` attached, mygo counts double-clicks against it even if the callback declines the press
-  (`countPress` takes whichever of handler and target is innermost), so a plain click on the same row right after a ⇧-click is counted as a double-click; in tests, `Advance` between the two clicks.
-- The headless Tester software-renders the whole window every frame, with a base cost of about 1.8 ms per frame, so measured frame times are higher than in a real window. A background highlighting catch-up frame takes 0.1 ms, and since the Tester draws frames back to back, 1800 frames finish in under 1 s
-  while the background work hasn't finished yet. So don't count frames when measuring time: `TestMeasureBigFile` measures wall-clock time (it stops only after both 1800 frames and 30 s have passed); "done in N frames" is only meaningful against a real 60 Hz window.
+- System menus and the traffic lights aren't in `tt.Image()` / `WORKBENCH_CAPTURE`; Grove's context menus and button
+  menus are, since they are drawn in the window.
+- Every menu in the window (context menus, button menus, text edit menus) is drawn by mygo because `setupWindow` sets
+  `SetMenuPresentation(wui.PopoverMenus)`. Don't go back to system menus: near the bottom of the window macOS truncates
+  them (issue #6), as mygo's darwin backend pops them with `popUpMenuPositioningItem:atLocation:inView:`, which pins the
+  top-left corner at the click point, so AppKit collapses the menu with scroll arrows instead of flipping it upward.
+- Panels drawn inside the window get frosting from a material (`frostFill` in `ui/frost.go`) made with `plugins/glass`:
+  `glass.Blur{Radius}` only blurs and adds no tint, and `Material` replaces `Background`, so the tint must either be a
+  separate semi-transparent child layer or (the current approach, `frostMaterial` in `ui/frost.go`) a custom `Material`:
+  in `PaintMaterial`, call `glass.Blur.PaintMaterial` first, then `p.FillRadii` to lay the tint over it. The child-layer
+  approach gets squeezed in panels with `Gap` / `Padding` (dialogs, the command palette), taking up a gap's worth of
+  space; `glass.Glass{}` is the macOS 26 style glass with a bright edge. It blurs the elements drawn beneath it in this
+  frame, not the desktop behind the window (that's the window's `Vibrancy`). With "Reduce transparency" on, `glass.Blur`
+  draws itself as the theme's `Background`, so Grove checks `c.Preferences()` itself (`canFrost`) and falls back to an
+  opaque `Background(bg)`. The headless Tester can draw it (glass has a CPU implementation), and it has been compared
+  against Metal offscreen rendering: corner radii and colors match.
+- `Tester.Click` / `RightClick` click, among the elements with that label, the first one that takes clicks and can be
+  reached at its middle, and report an error otherwise. A list row's name (`RowLabel`) is on the list's cell, while the
+  click belongs to the row inside; the history right panel's title row has its name "History" on the whole row, with the
+  search box in the middle. Click such rows with `clickRow` / `rightClickRow` / `mustClickRow` / `mustRightClickRow`
+  from `clickrow_test.go` (they find the cell by name and click the center of what is visible); use `Click` for
+  everything else, keeping its check.
+- The Tester rasterizes only when `tt.Image()` is called, so `tt.Frame()` measures building and layout, not drawing.
+  Background work runs in real time while the Tester draws frames back to back: 1800 frames finish in under a second. So
+  don't count frames when measuring time: `TestMeasureBigFile` measures wall-clock time (it stops only after both 1800
+  frames and 30 s have passed); "done in N frames" is only meaningful against a real 60 Hz window.
 
 Terminal, search, watching:
 
@@ -697,9 +860,11 @@ Don't disturb the development machine:
 
 Real windows and native drag and drop:
 
-- The Tester can't do native drag and drop: `DropData` only exists inside an AppKit dragging session, so tests call `App.DropOnDoc` / `DropOnTerm` directly. Try the UI layer in a built .app:
-  a small Swift `NSDraggingSource` window as the drag source (text / file URL / file URL + file-name text, the last mimicking Finder), with CGEvent press → drag → release. These scripts aren't in the repository.
-  Don't drive Finder with AppleScript: it times out (-1712) and may pop up authorization dialogs.
+- The Tester can't do native drag and drop: a drop of data only exists inside an AppKit dragging session, so tests call
+  `App.DropOnDoc` / `DropOnTerm` directly. Try the UI layer in a built .app: a small Swift `NSDraggingSource` window as
+  the drag source (text / file URL / file URL + file-name text, the last mimicking Finder), with CGEvent press → drag →
+  release. These scripts aren't in the repository. Don't drive Finder with AppleScript: it times out (-1712) and may pop
+  up authorization dialogs.
 - With unsaved tabs, TERM doesn't make the app quit: the app is asking whether to save, the process stays alive, and the next real-window test may hand its arguments to that instance. For an instance you started, first confirm `WORKBENCH_STATE` is a temp directory, then `kill -9` its own pid;
   never kill by process name, or you may hit the Grove in daily use.
 - A freshly ad hoc–signed build hangs when reading a removable volume: macOS requires an authorization the first time each newly signed app reads a removable volume (an external drive and the like), and with nobody to approve it, the app blocks in `open()` (visible with `sample`)

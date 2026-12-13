@@ -154,7 +154,7 @@ gh secret set MACOS_SIGN_IDENTITY --body "Grove Self-Signed"
 
 ## Auto-updates
 
-Grove uses mygo's updater (`updates` in `mygo.json`, plugin `plugins/updater/native`, a native window):
+Grove uses mygo's updater (`updates` in `mygo.json`, plugin `plugins/updater`, a native window):
 
 - **Keys**: `go tool mygo keygen` generates an Ed25519 key pair, written by default to
   `~/Library/Application Support/mygo/update-keys/`. The public key (the contents of `mygo-update.pub`) goes in

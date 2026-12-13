@@ -23,7 +23,8 @@ one line per repository, clicking opens the Git panel; with a single repository 
 
 ### Git panel
 
-Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (drawing).
+Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (the list and change rows), `ui/githeader.go` (section headers, banner), `ui/commitbox.go`, `ui/gitstash.go`,
+`ui/worktrees.go` / `ui/wtrows.go` (drawing).
 
 #### Row layout
 
@@ -55,7 +56,8 @@ With worktrees off:
 
 - `GitRows` emits no worktree block, `GitOpen`'s auto-expand ignores `HasWorktrees`, and the header draws no worktree count;
 - `NeedsYou` is empty and `GoToWorktree` does nothing;
-- `WtShown` / `WtTracked` are both false (no `WtInfo` is computed, no folders are watched; the session's `WtOpen` is kept).
+- `WtShown` / `wtTracked` are both false (no `WtInfo` is computed, no folders are watched; the session's `WtOpen` is
+  kept).
 
 When a toggle changes, `SettingsChanged` → each window's `syncShownGroups` finishes up: turning it off collapses `WtExp`,
 runs `clearRefHistories`, drops `WtInfo`, and stops watching via `syncWtWatch`; turning it on recomputes from `WtOpen` and
@@ -81,42 +83,50 @@ icon on the left, the status letter (`codeLetter`) at the end of the row; for fi
 line counts; on a hovered change row the letter gives way to the buttons. When space is short the path shrinks first; the
 file name is truncated only if it is longer than the whole row.
 
-The buttons on group titles (`showActions`) appear only when the pointer is over them; right-click (`groupMenu`) offers the same actions.
+The buttons on group titles (`groupRow`) appear only when the pointer is over them (or the title is selected and the
+list has the keyboard, `rowHot`); right-click (`groupMenu`) offers the same actions.
 
 #### Section header
 
-The section header (the header part of `ui/gitbar.go`), left to right: the fold arrow, the repository dot (`repoDot`), the
+The section header (`ui/githeader.go`), left to right: the fold arrow, the repository dot (`repoDot`), the
 repository name, the branch button, the linked-worktree marker, and the pill for an operation in progress; when collapsed,
 also the stash count / worktree count. On the right, depending on the situation: the queue button / a reading spinner /
 a ! for a read failure / "Not a Git repository" / a check when clean / the change count, then the ↓↑ counts, and finally
 this repository's pull / push buttons (`syncButton`).
 
 The reading spinner (here, in the panel header and Repositories header in place of the refresh button, and the status
-bar's "Refreshing…") goes through `showReading` / `anyReading` in `ui/gitbar.go`: a refresh only counts as reading once it
-has run for `readWait` (400 ms, from `Repo.LoadStart()`, set by `BeginLoad`), or at once when the repository has never been read or the refresh
-was `WhyManual`. Every git operation refreshes, and so does the watcher right after it; most take tens of milliseconds,
-and showing the spinner at once made the header's right side jump between spinner and count (moving Pull / Push).
+bar's "Refreshing…") goes through `showReading` (`ui/widgets.go`) / `anyReading` (`ui/gitbar.go`): a refresh only counts
+as reading once it has run for `readWait` (400 ms, from `Repo.LoadStart()`, set by `BeginLoad`), or at once when the
+repository has never been read or the refresh was `WhyManual`; until then `showReading` asks for a beat at the moment
+the wait is over (`wakeIn`). Every git operation refreshes, and so does the watcher right after it; most take tens of
+milliseconds, and showing the spinner at once made the header's right side jump between spinner and count (moving Pull /
+Push).
 
 The pull / push buttons share `syncOf` with the title bar's sync button (tooltip text, grayed out with no upstream,
-spinning while `Pulling(r)` / `Pushing(r)` is running or queued); clicking goes through `App.Pull` / `Push` — there is no
-separate set of git calls.
+spinning while `Pulling(r)` / `Pushing(r)` is running or queued); clicking goes through `OpsMod.Pull` / `Push` — there
+is no separate set of git calls.
 
 #### Selection, multi-select and inline buttons
 
-A row's identity is `ChangeRow.Key()` (repository + row kind + change kind + path). Selection `Workspace.Git.Sel`, hover (`HoverGitRow`)
-and multi-selection `Git.Chosen` are all recorded by key, so after a refresh moves rows around, the selection still points at the same item.
+A row's identity is `ChangeRow.Key()` (repository + row kind + change kind + path). The list selects by key (`Select`,
+and `SelectMany` over the `ui.Set` in `Git.Chosen`); the app keeps the selection as a row index, `Workspace.Git.Sel`,
+and `syncChangeSel` moves it with its row when a refresh moves rows around, so the selection still points at the same
+item. `gitList` copies the one to the other: the user's choice goes to `Sel` in `OnChange`, a selection the app moved
+goes to the list on the next beat. `HoverGitRow` tells the app whether the row was clicked or reached with the keyboard:
+arrow keys skip rows that can't be selected, a click on one doesn't move the selection.
 
 - Multi-select operations (`StageChanges` / `UnstageChanges` / `DiscardChanges` / `OpenDiffs`) are first grouped by
   repository (`byRepo`), then queued in each repository's own queue; opening more than 20 Diffs at once asks for confirmation first.
   Unstaging a staged rename passes both paths (`Unstage` adds `Change.Orig`), or the deletion of the old path would stay staged.
-- The inline buttons that appear on a hovered change row (or the selected row when the list has the keyboard;
+- The inline buttons that appear on a hovered change row (or the selected row when the list has the keyboard, `rowHot`;
   `changeActions` / `stageActions` in `ui/gitbar.go`) use `MenuChanges`, with the same convention as the context menu
-  (`actOn` in `app/chosen.go`): if the row under the pointer is part of a multi-selection of two or more rows, the action
-  applies to all selected rows; otherwise only to that row. Button actions are deferred via `gitFrame.do` until the list has been built.
+  (`actOn` in `app/chosen.go`): if the row under the pointer is part of a multi-selection of two or more rows, the
+  action applies to all selected rows; otherwise only to that row.
 - When the list has focus, Space / ⌘⌫ are `changes.toggleStage` / `changes.discard` (context `GitList`; the list handles
-  the keys itself, and they are also available in the Command Palette), acting on `KeyChanges`.
-- Return in the list (its `Submitted`) is `EnterGitRow`; double clicks are reported by each row itself
-  (`OnChangeSelected(true)`). Only Return expands / collapses the selected worktree, stash or untracked folder, so it
+  the keys itself, `gitKeys`, and they are also available in the Command Palette), acting on `KeyChanges`.
+- The list's `OnActivate` covers both Return and a double click, told apart by the last input the list saw (`gitPress`).
+  Return is `EnterGitRow`; a double click opens the file in a pinned tab (`OnChangeSelected(true)`) or opens the
+  worktree in the workspace. Only Return expands / collapses the selected worktree, stash or untracked folder, so it
   works even with the pointer resting on that row (a click on the row toggles it itself).
 - When staging / unstaging / discarding will move the selected row away, `markGitAfter` first records the first row after
   it (or before it, if none) that isn't selected; after the status is reread, if `syncChangeSel` can't follow the current tab, the selection lands on that row.
@@ -128,7 +138,10 @@ the change groups. Committing, amending the last commit and the commit message h
 
 - When it is expanded (`CommitShown`): there are staged changes, a message has been written, an amend is in progress,
   the conflicts of a merge are all resolved, or the user opened the commit box.
-- `ShowCommit` scrolls the section header to the top (`ui.Start`) so the sticky header doesn't cover it. ⌘↩ commits the box that has the keyboard.
+- `ShowCommit` scrolls the section header to the top (`ScrollStart`) so the sticky header doesn't cover it. ⌘↩
+  commits the box that has the keyboard.
+- The box is a row of the list, so its text, focus and input-method state survive whatever the other rows do (`gitItems`
+  replaces a row only when its `ChangeRow.Shape()` changes).
 - One box does it all (`commitRow`): collapsed or with no message it looks like a single-line input; once a message is
   written (or while amending), the explanation and split button (`commitFoot`) grow out of the bottom of the box.
 - In the Grove style the button shows only a paper plane (`iconSend`); the consequence is spelled out in the
@@ -137,8 +150,8 @@ the change groups. Committing, amending the last commit and the commit message h
   (`commitSplitButton(..., true)`) always below it, whose text is the consequence described above; clicking it with no message runs
   `OpenCommit`; any unusual explanation goes on a line below the button.
 - The button's ▾ and the box's context menu are the same menu (`commitBoxMenu`): Commit and Push (`CommitPush`, which
-  ignores the auto-push setting; when it can't push, `CommitPushWhy` gives the reason), Amend Last Commit, Undo Last Commit.
-  With no message, the ▾ only appears while the pointer is over the box.
+  ignores the auto-push setting; when it can't push, `CommitPushWhy` gives the reason), Amend Last Commit, Undo Last
+  Commit. With no message, the ▾ only appears while the pointer is over the box or its menu is open.
 - When committing isn't possible (`CanCommit`), the button is drawn gray and clicking it doesn't commit, but `Disabled` is
   not used (mygo's `Disabled` suppresses the tooltip); the tooltip gives the reason (`CommitWhy`).
 - The last 30 commit messages (`MaxCommitMsgs`, shared by all repositories) are stored in `St.CommitMsgs`; ↑↓ cycles through them when the box is empty.
@@ -161,7 +174,8 @@ When amending, if the last commit has already been pushed (`HeadPushed`), `AskDa
 
 ### Merged history
 
-Besides the "Current repository" page, the right-panel history has an "All Repositories" page (`histAll`).
+Besides the "Current repository" page, the right-panel history has an "All Repositories" page (`Window.Lay.HistAll`,
+drawn by `histPage.allRepos` in `ui/histall.go`).
 
 - `AllHistRows` does a k-way merge of each repository's page of commits by author time (`%aI`). Repositories load at
   different rates, so it only merges down to the time every repository has reached (the horizon); scrolling down calls
@@ -242,7 +256,7 @@ Write commands go through `git.RunRW` / `RunOp`: non-interactive (`GIT_TERMINAL_
 `GIT_SEQUENCE_EDITOR` replaced with `true`, the pager replaced with `cat`), a 2-minute timeout by default, run in their own
 process group; on cancel the whole group gets SIGTERM, then SIGKILL.
 
-Each repository has one queue (`app/queue.go`); `App.RunOp` enqueues into it, and only one command runs at a time.
+Each repository has one queue (`app/queue.go`); `OpsMod.RunOp` enqueues into it, and only one command runs at a time.
 
 An `Op` can carry a `Check` that runs in the background when the op reaches the front of the queue, just before the
 command; if it fails, the command doesn't run and the op fails with its message. It re-checks what may have changed
@@ -267,7 +281,8 @@ Long tasks with continuous output (like clone) use `RunStream` + `Keep`: `readCh
 `Touch` on progress to reset the timeout clock, so a task only times out once it stops making progress.
 
 On failure, `git.Explain` recognizes common errors (no upstream, rejected, authentication failed, merge conflict, etc.)
-and gives a short explanation; `AlertDetail` puts the last few lines of git's raw output into the details section.
+and gives a short explanation; the last few lines of git's raw output go into the dialog's details section
+(`Alert.Detail`).
 
 Git commands that need a terminal (`git.NeedsTerminal`: `-i`, `-p`, `commit` without `-m` and the like), when typed in the
 Command Palette's `>git`, aren't run in the background; a terminal opens to run them instead (`runGitInTerm`).
@@ -285,11 +300,11 @@ When git needs a username, password or SSH passphrase, Grove shows a credentials
 - The `Grove askpass <prompt>` child process (`askpass.Main`) connects to the socket, sends one line of JSON (the prompt
   and the value of `WORKBENCH_ASKPASS_ID`), waits for the answer and writes it to standard output.
 - The app finds the matching window and command by id (`askRegister` / `askDone`), `Classify` recognizes the kind of
-  prompt (four kinds), and the prompt goes into `a.Cred` to show the dialog; once the user answers, `AnswerCred` replies.
-  Canceling shows a "Canceled" toast. Answers never go into the log.
+  prompt (four kinds), and the prompt becomes a `CredReq` dialog (`OpsMod.Cred`); once the user answers, `AnswerCred`
+  replies. Canceling shows a "Canceled" toast. Answers never go into the log.
 - While the dialog is open, the command's timeout clock is paused (`Keep`'s `Hold` / `Release`).
-- In the HTTPS username dialog you can fill in the password at the same time: the password stays in `credCache` for
-  2 minutes and is used once, so the password prompt that follows doesn't show a dialog.
+- In the HTTPS username dialog you can fill in the password at the same time: the password is kept in memory
+  (`credPass`, `credKeep` = 2 minutes) and used once, so the password prompt that follows doesn't show a dialog.
 - The tests' `TestMain` also recognizes askpass mode, so the test binary can serve as the askpass script's entry point too.
 
 ### Conflicts and three-way merge
@@ -306,10 +321,9 @@ markers counted in the background before asking or staging.
   editor (`OpenConflict`, falling back to opening a Diff if the file is gone), and the conflicts are resolved there.
 - The context menu can open two kinds of Diff: HEAD vs. the working tree, or "both sides" (`Code: 'S'`, where
   `git ls-files -u` finds `:2:` ours and `:3:` theirs).
-- In a file tab, `ui/merge.go` colors the conflict blocks each frame from the parse result through ged's `Style.LineFill`
+- In a file tab, `ui/merge.go` colors the conflict blocks from the parse result through ged's `Style.LineFill`
   (`conflictFill`, a red bar on each `<<<<<<<` line); the buttons are on the conflict bar (`mergeBar`).
 - Shortcuts (`mergeKeys`): ⌃⌥1 / 2 / 3 accept ours / theirs / both; ⌥F7 / ⌥⇧F7 or ⌃⌥↓ / ↑ jump to the next / previous conflict.
-- mygo's change bar (GutterMarks) is used only for conflicts.
 
 ### Operations in progress
 
@@ -371,7 +385,7 @@ The right-panel history can show a branch's or tag's history (`Hist.At.Kind`), o
 - Dates are handed to git's own date parser (`git.ResolveDate`), so things like `2.weeks.ago` work.
 
 File history uses `--follow`; git can't combine `--follow` with search terms, so in that case up to `MaxFollowSearch`
-(5000) commits are read and filtered in Go (`matchLocal`).
+(5000) commits are read and filtered in Go (`localMatcher`).
 
 A page (`LogPage`) is 200 commits; scrolling down loads the next page. A refresh after the repository changed reads the
 same view again with as many pages as were loaded (rounded up to whole pages), so pages read with "Load 200 More" and a selected
@@ -383,8 +397,8 @@ far while there are more: it says there are no matching commits and still offers
 
 - The file list in commit details is `diffTreeFiles`: first `--name-status`, then `--numstat` for added / removed line counts.
 - Comparing two commits is in `app/compare.go` (`docs.Key.Parent` records which one is on the left). The compare
-  section's title toggles like a commit title: a click (`titleClick`) toggles it, the second click of a double click
-  doesn't, and Return toggles it wherever the pointer is.
+  section's title toggles like a commit title: a click (`histPage.titleClick`) toggles it, the second click of a double
+  click doesn't, and Return toggles it wherever the pointer is.
 - Stashes (`app/stash.go`) can be expanded to show their files (untracked files of a `-u` stash are in `^3`). Several can
   be open per repo: `PanelOf(r).StashOpen` is a set of stash hashes and `PanelOf(r).StashFiles` caches the files read per hash (a
   stash's content never changes, so collapsing keeps it; `syncStashOpen` drops both for stashes that are gone). Open
@@ -394,50 +408,57 @@ far while there are more: it says there are no matching commits and still offers
 
 #### List rows
 
-The right-panel history's list rows are in `ui/history.go`, one row per commit.
+The right panel is built in `ui/history.go` (header, search box, filter pills). Its two pages share `histPage`
+(`ui/histlist.go`), with All Repositories' own rows in `ui/histall.go`, a commit's row and details in `ui/histcommit.go`,
+dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one row per commit.
+
+- A row's identity is its `histKey` (kind, repository, hash, path), not its index: when a refresh adds commits on top, the
+  existing rows keep their elements and move. What can change on a row (branch labels, the unpushed arrow, whether it is
+  expanded, its part of the graph) is a binding that looks up where the commit is now (`readCommit`).
+- "Today", "3 minutes ago" and the like follow the clock: `today` and `agoNow` ask for a beat when their text is next due to change.
 
 - Date headers are separate list rows (`HistRow.CI == DayRow`; `AllDay` for All Repositories). Grouping is `app.Bucket`:
   Today, Yesterday, This week (starting Monday), Last week, This month, then one group per month for anything older; the
-  text is `groupLabel`, and the time at the end of each row (`rowWhen`) changes format with the group. Headers use
-  `ListState.Header`: pinned to the top while scrolling, pushed away by the next day, not selectable by keyboard or mouse, and they need a background.
+  text is `groupLabel`, and the time at the end of each row (`rowWhen`) changes format with the group. Headers use the
+  list's `Header`: pinned to the top while scrolling, pushed away by the next day, not selectable by keyboard or mouse,
+  and they need a background.
 - The first row, "Uncommitted changes", only exists when the working tree has changes (or the status hasn't been read,
-  or you're viewing a worktree / tag) (`uncommittedRow`); when it comes and goes, `keepRowSel` moves `Hist.Sel` by one row.
-- Expanding works as in VS Code's Source Control Graph: clicking a commit's title (`titleClick`, mygo's `RowClicked`)
-  or pressing Return expands it, doing it again collapses it (`App.ToggleCommit`), and expanding another one leaves the
-  first open; several commits can be open at once (`History.Open`, keyed by hash; `History.Expanded` is the latest one
-  still open, which `Files` / `FilesFor` / `FilesLoading` describe). Selecting alone (arrow keys, `OnHistSelected`)
-  never expands. A double click toggles once: its second click is `RowDoubleClicked` and the `Submitted` it brings is
-  skipped. For that, `histParts` builds the same element tree for a collapsed and an expanded commit (an extra `Column`
-  even without details): if the title row became a different element when it expanded, mygo would count the second
-  click from 1 again and a double click would open and then close. Clicking a blame chunk expands the commit with
-  `App.ExpandCommit` (never collapses). In All Repositories, `ToggleAllCommit` does the same per repository.
+  or you're viewing a worktree / tag) (`uncommittedRow`); when it comes and goes, `keepRowSel` moves `History.Sel` by
+  one row.
+- Expanding works as in VS Code's Source Control Graph: clicking a commit's title (`histPage.titleClick`: a plain click
+  within the title's height, so not one on the details below) or pressing Return expands it, doing it again collapses it
+  (`HistMod.ToggleCommit`), and expanding another one leaves the first open; several commits can be open at once
+  (`HistExpand.Open`, keyed by hash; `Expanded` is the latest one still open, which `Files` / `FilesFor` /
+  `FilesLoading` describe). Selecting alone (arrow keys, `OnHistSelected`) never expands. A double click toggles once:
+  only its first click does, and the `OnActivate` it brings is skipped (`histPage.doubled`). Clicking a blame chunk
+  expands the commit with `HistMod.ExpandCommit` (never collapses). In All Repositories, `ToggleAllCommit` does the same
+  per repository.
 - An expanded commit is laid out flat, as in VS Code's Source Control Graph: no card, border or raised background. Its
-  title row (`commitTitle`, the full title in the same weight as the one-line title and padded to sit exactly where
-  that sits when collapsed) gets the selection background like any selected row; the details below it (`commitCard`:
-  author · time, branches, body, hash and buttons) sit outside the selection background (`histParts`), indented to the title, on an opaque panel background (like the day headers) so that mygo's row hover
-  only shows on the title line instead of turning the whole expanded commit into a gray block. The expanded files are
-  separate list rows at the same indent (`histFileRow`); their selection fills the whole row, graph column included,
-  the same as the list's hover.
-- Expanding commits shouldn't make the panel jump: `History.files` keeps the files of up to `filesCacheMax` commits (a
-  commit never changes; when full, commits that aren't open are dropped), so reopening one lays its files out in the
-  same frame; "Loading files…" only
-  appears after `filesWait` (300 ms); the header spinner only spins for `git log` (`AllLogLoading`), not for a
-  commit's files; and `midDir` leaves a new row's folder empty for its first frame instead of showing the full path
-  and then cutting it.
-- The message body `bodyItems` is split into items, and `Hist.BodyOpen` records which commit's body is expanded; text
-  can't be measured in the list, so `bodyFits` estimates from character widths whether "Show all" is needed.
+  title row (`commitTitle`, the full title in the same weight as the one-line title and padded to sit exactly where that
+  sits when collapsed) gets the selection background like any selected row; the details below it (`commitCard`: author ·
+  time, branches, body, hash and buttons) sit outside the selection background (`commitRow`), indented to the title, on
+  an opaque panel background (like the day headers) so that mygo's row hover only shows on the title line instead of
+  turning the whole expanded commit into a gray block. The expanded files are separate list rows at the same indent
+  (`histPage.fileRow`); their selection fills the whole row, graph column included, the same as the list's hover.
+- Expanding commits shouldn't make the panel jump: `HistExpand.files` keeps the files of up to `filesCacheMax` commits
+  (a commit never changes; when full, commits that aren't open are dropped), so reopening one lays its files out at
+  once; "Loading files…" only appears after `filesWait` (300 ms); the header spinner only spins for `git log`
+  (`AllLogLoading`), not for a commit's files; and `midDir` leaves a new row's folder empty until the row's width is
+  known instead of showing the full path and then cutting it.
+- The message body is split into items (`bodyItems`), and `HistExpand.BodyOpen` records which commit's body is expanded;
+  `bodyFits` estimates from character widths whether "Show all" is needed, which is cheaper than laying out every item.
 - Branch labels go through `foldRefs`: a remote branch with the same name is folded into the local branch.
-- Narrow panel (`histTight`, below `histRoomy` = 380, which includes the default width of 320): `rowWhen` drops the
-  time for This week / Last week (the group header already says which week), and `refChip` shows only the last part of
-  a branch name, capped at `histChipTight`. The title has a minimum width of `histSubjectMin` × the panel width, so a
-  long branch label is cut before the title is.
-- The header (`histHeader`): search, a filter button (`histFilter`: a menu with All branches and Agent commits only;
-  the button looks pressed while either is on), All Repositories, then Close. `histTitle` measures the repository
-  name against last frame's width of the title area and leaves the branch name out when less than `histSubMin` of it
-  would show, instead of drawing just an icon and "…".
-- Changed files of the expanded commit (`histFileLabel`) show the status letter only when it isn't M. Their folder (as in the Git
-  panel, `pathLabel`) drops the middle when it doesn't fit (`midDir`: `.agents/…/app-foo`, then `…/app-foo`), keeping the
-  last folder, which is what tells two files of the same name apart.
+- Narrow panel (`histPage.tight`, below `histRoomy` = 380, which includes the default width of 320): `rowWhen` drops the
+  time for This week / Last week (the group header already says which week), and `refChip` shows only the last part of a
+  branch name, capped at `histChipTight`. The title has a minimum width of `histSubjectMin` × the panel width, so a long
+  branch label is cut before the title is.
+- The header (`histHeader`): search, a filter button (`histFilter`: a menu with All branches and Agent commits only; the
+  button looks pressed while either is on), All Repositories, then Close. `histTitle` measures the repository name
+  against the width of the title area (its `Size()` signal) and leaves the branch name out when less than `histSubMin`
+  of it would show, instead of drawing just an icon and "…".
+- Changed files of the expanded commit (`histPage.fileLabel`) show the status letter only when it isn't M. Their folder
+  (as in the Git panel, `pathLabel`) drops the middle when it doesn't fit (`midDir`: `.agents/…/app-foo`, then
+  `…/app-foo`), keeping the last folder, which is what tells two files of the same name apart.
 
 #### Agent marker
 
@@ -445,16 +466,18 @@ The right-panel history's list rows are in `ui/history.go`, one row per commit.
 matching the `agentPats` table) and fills in `Commit.Agent` while reading the log. List rows don't draw the marker; it goes
 on the info line of the expanded commit (`commitMeta`).
 
-"Agent commits only" (`App.HistAgent`, not saved to state.json) reads a page and then filters it; `Hist.read` records how
-many commits git log has read, and the next page continues from there.
+"Agent commits only" (`HistPanel.Agent`, not saved to state.json) reads a page and then filters it; `Hist.read` records
+how many commits git log has read, and the next page continues from there.
 
 #### Blame
 
 `app/blame.go`, `git/blame.go`: `ReadBlame` reads `blame --porcelain` and caches it by `BlameKey` (file + revision). A
-column is overlaid on the left of the editor (`ui/blame.go`, using the editor's Margin; blocks line up through `ged.Diff.Viewport().LineTop` on Grove's editor, `St.LineTop` on mygo's), and there is also an inline blame
-for the cursor line only. Clicking a block finds that commit in the right-panel history (`ShowInHistory`). While a new
-blame is being read (after a save, commit or branch switch) the column keeps the previous one, drawn faded (`BlameDim`,
-like an unsaved edit), since its lines may be off; the inline blame hides instead.
+column sits to the left of the editor (`blameColumn` in `ui/blame.go`, as wide as `blameWidth` says). Only the chunks in
+view are built; they are placed by `ged.Diff.Viewport().LineTop`, read through the editor's `geom` signal, so they
+follow scrolling, folding and row height. There is also an inline blame for the cursor line only. Clicking a block finds
+that commit in the right-panel history (`ShowInHistory`). While a new blame is being read (after a save, commit or
+branch switch) the column keeps the previous one, drawn faded (`BlameDim`, like an unsaved edit), since its lines may be
+off; the inline blame hides instead.
 
 The status bar shows the caret line's author and time (`StatusBlame`, `blameStatus` in `ui/blame.go`), like VS Code's
 `git.blame.statusBarItem`: on by default (`noBlameStatus`), click to find the commit in the history. It is drawn left of
@@ -476,17 +499,21 @@ to the next page. When viewing all branches, `Reserve` pins HEAD to lane 0. The 
 
 `ui/graph.go` draws it:
 
-- Lanes are 12 apart and at most 6 are drawn; anything further right isn't drawn (lines fade out at the edge).
+- What one row shows is first worked out as a comparable `graphCell` (`commitCell`, `passCell`, `dotCell`…) in a
+  binding; `graphBox` draws only from that, so rows that didn't change aren't repainted.
+- Lanes are 12 apart and at most 6 are drawn (`graphMax`); anything further right isn't drawn (lines fade out at the
+  edge).
 - Colors are muted (no red): lane 0 is the accent color shifted slightly toward the secondary text color (`accentLane`),
   then gray-green, gray-sand, gray-purple, gray-cyan, gray-brown and gray-blue, minus the one most similar to lane 0
-  (`laneColors`, one set remembered per accent color).
+  (`laneColors`).
 - Lines are 1.5 wide; lines that change lanes follow `graphBend` (vertical, rounded corner, horizontal, rounded corner,
   vertical). Nodes have no background-colored outline (no white halo on hovered or selected rows).
 - With a single lane (`GraphW <= 1`) it goes thin: a faint gray thin line and small dots, with gaps in the line before and
   after each node (`nodeGap`); HEAD is a thin ring in the accent color.
 - The "Uncommitted changes" row is an orange dashed ring, connected to HEAD's lane by an orange dashed line (`dirtyLine`).
-- When the list is filtered (search terms, agent commits only, file history), no lanes are computed and only dots are drawn
-  (`HistDots` / `dotGraph`); adjacent dots are connected by a line segment only if they are parent and child.
+- When the list is filtered (search terms, agent commits only, file history), no lanes are computed and only dots are
+  drawn (`HistDots`, `dotCell` / `dotPassCell`); adjacent dots are connected by a line segment only if they are parent
+  and child.
 - "Graph" in the header's context menu (`St.HistNoGraph`) turns the whole graph off.
 
 ### Worktrees
@@ -499,8 +526,8 @@ Settings (see [Show worktrees / stashes toggles](#show-worktrees--stashes-toggle
 #### Reading
 
 - `worktree list --porcelain -z` is only run when the `<common>/worktrees` directory exists, to avoid an extra command for ordinary repositories.
-- Each worktree's change status and ahead / behind counts are only computed when its state is needed (`WtInfo`, at most 4
-  concurrently, `WtConcurrency`); see `WtTracked` below.
+- Each worktree's change status and ahead / behind counts are only computed when its state is needed (`WtInfo`, at most
+  4 concurrently, `WtConcurrency`); see `wtTracked` below.
 - Path comparison always goes through `git.SamePath` / `Under` (handling case and symlinks).
 - When a worktree's folder is nested inside the repository root, the repository's file tree doesn't list the files under it (`dropNested`).
 
@@ -509,10 +536,10 @@ Settings (see [Show worktrees / stashes toggles](#show-worktrees--stashes-toggle
 `WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of eight states: waiting for you → running →
 to review → ready to merge → has changes → idle → no agent → merged (lower values need you more).
 
-- `TermMod.WtAgent` scans every terminal pane of every repository and resolves symlinks for agent panes, and one frame of
-  the Git panel asks it many times (`SyncWtAuto`, the "Needs you" bar, sorting in `GitRows`, the group header, each worktree
-  row, the terminal row). The Git module answers through `GitMod.WtAgent`, which caches per worktree between `BeginFrame` and
-  `EndFrame` (`wtAgentFrame`); outside a frame (input callbacks, commands, tests) it computes afresh.
+- `TermMod.WtAgent` scans every terminal pane of every repository and resolves symlinks for agent panes, and one beat of
+  the Git panel asks it many times (`SyncWtAuto`, the "Needs you" bar, sorting in `GitRows`, the group header, each
+  worktree row, the terminal row). The Git module answers through `GitMod.WtAgent`, which caches per worktree between
+  `BeginFrame` and `EndFrame` (`wtAgentFrame`); outside a beat (input callbacks, commands, tests) it computes afresh.
 
 - "To review" (`WtReview`) is an agent that stopped (idle, but still in its terminal) and left uncommitted changes. Until you
   have looked at its terminal it usually counts as waiting for you, which comes first ([terminal.md](terminal.md#agent-status)). Only
@@ -526,21 +553,22 @@ to review → ready to merge → has changes → idle → no agent → merged (l
 
 - The group is collapsed by default: whether rows are listed (`GitMod.WtShown`) depends only on the user opening it
   (`WtOpen`, saved in the session; `GoToWorktree` opens it too). Even with worktrees waiting for you / running / to review / ready to merge, it doesn't auto-expand.
-- Whether state is computed and folders are watched is separate: `wtTracked(r, settings)` = `Panel.WtOpen` or `Panel.wtAuto` (some worktree
-  is waiting for you / running / to review / ready to merge, checked every frame by `SyncWtAuto`; also an idle agent in a
-  repository with no `WtInfo` yet, whose changes have to be counted once to know), so even when collapsed, the
-  "Needs you" bar and the group header's symbol stay current. When it stops being tracked (or the repository has no
-  worktrees left) while a `WtInfo` round is running, that round is cancelled and `Wt.Loading` is cleared with it, so the
-  header doesn't keep spinning.
-- Only one worktree is expanded at a time (`App.WtExp`, not saved). Selecting a worktree row expands it; clicking the
-  row that is already selected toggles it (`gitFrame.again`, run only when the click didn't change the selection), as
+- Whether state is computed and folders are watched is separate: `wtTracked(r, settings)` = `Panel.WtOpen` or
+  `Panel.wtAuto` (some worktree is waiting for you / running / to review / ready to merge, checked on every beat by
+  `SyncWtAuto` while the Git panel is shown; also an idle agent in a repository with no `WtInfo` yet, whose changes have
+  to be counted once to know), so even when collapsed, the "Needs you" bar and the group header's symbol stay current.
+  When it stops being tracked (or the repository has no worktrees left) while a `WtInfo` round is running, that round is
+  cancelled and `Wt.Loading` is cleared with it, so the header doesn't keep spinning.
+- Only one worktree is expanded at a time (`GitPanel.WtExp`, not saved). Selecting a worktree row expands it; clicking
+  the row that is already selected toggles it (only when the click didn't change the selection, `gitPress.chose`), as
   Return does. `git.ReadWorktreeFiles` lists what the worktree adds over the main branch: `git.BranchFiles` finds the
   merge-base and lists merge-base → branch (i.e. `main...branch`), then every file with uncommitted changes (staged,
-  unstaged, untracked, at most 2,000 untracked) is replaced by its merge-base → disk change, so a file shows up once, with
-  committed and uncommitted changes together. Those have `Change.Work` set to the worktree's folder: `LoadDiffContent` reads
-  the new side from disk instead of from the commit, they are separate tabs from the committed version (`docs.Key`), and they
-  aren't saved in the session. A file that was committed and then changed back on disk stays listed with its committed
-  version, because that is what a merge brings over. The rows are `RowWtSummary` / `RowWtFile` / `RowWtTerm`.
+  unstaged, untracked, at most 2,000 untracked) is replaced by its merge-base → disk change, so a file shows up once,
+  with committed and uncommitted changes together. Those have `Change.Work` set to the worktree's folder:
+  `LoadDiffContent` reads the new side from disk instead of from the commit, they are separate tabs from the committed
+  version (`docs.Key`), and they aren't saved in the session. A file that was committed and then changed back on disk
+  stays listed with its committed version, because that is what a merge brings over. The rows are `RowWtSummary` /
+  `RowWtFile` / `RowWtTerm`.
 - When files change in a watched worktree, `wtInfoRead` (after `WtInfo` was recomputed) reads the expanded worktree's list
   again (`rereadWtExpand`: the old rows stay until the new ones arrive, and a change during a read queues one more) and
   reloads the open diffs of that folder (`EdMod.reloadWork`).
@@ -548,26 +576,27 @@ to review → ready to merge → has changes → idle → no agent → merged (l
 - When a refresh finds the expanded worktree's HEAD (or the main branch) moved, e.g. an agent committed in it,
   `syncWtExpand` (called from `setWorktrees`) reads its summary and files again; the old file rows stay listed until the new
   ones arrive.
-- "Merge into main" goes through `App.Merge` after an `Ask`; the reason it's grayed out is `MergeWorktreeWhy`.
+- "Merge into main" goes through `OpsMod.Merge` after an `Ask`; the reason it's grayed out is `MergeWorktreeWhy`.
 - The "Needs you" bar is `NeedsYou` (waiting-for-you first, then to-review, then ready-to-merge; the last two are only recognized for
   groups whose `WtInfo` has been computed); previous / next are `StepNeedsYou` → `GoToWorktree`.
 
 #### Operations
 
 - Clicking a worktree shows its branch's history in the right panel (`viewWorktree`); "Open in Workspace" adds it as a repository (`OpenWorktree`).
-- New / Lock / Unlock / Remove / Prune are all a dialog + `RunOp`. The New dialog doesn't touch the disk while drawing:
-  whether the typed folder exists is checked in the background when the text changes (`WtDirExists`, `core.GoLatest`), and
-  until the answer comes it counts as free (`git worktree add` refuses a non-empty folder itself). "Open in the workspace"
-  after creating resolves the repository root in the background too (`AddRepoDirs`). The Lock and Remove dialogs close as soon as their
-  worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed from a terminal or another window), and
-  confirming then runs nothing: git would fail, and Remove would go on to offer "Force Remove". Prune first runs `git.PruneList` (`prune --dry-run -v`,
-  reading what would be removed from stderr), and only after confirmation runs `worktree prune -v`.
+- New / Lock / Unlock / Remove / Prune are all a dialog + `RunOp`. The New dialog doesn't touch the disk on the main
+  thread: whether the typed folder exists is checked in the background when the text changes (`WtDirExists`,
+  `core.GoLatest`), and until the answer comes it counts as free (`git worktree add` refuses a non-empty folder itself).
+  "Open in the workspace" after creating resolves the repository root in the background too (`AddRepoDirs`). The Lock
+  and Remove dialogs close as soon as their worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed
+  from a terminal or another window), and confirming then runs nothing: git would fail, and Remove would go on to offer
+  "Force Remove". Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
+  and only after confirmation runs `worktree prune -v`.
 
 #### Watching
 
-While a repository's worktree block is tracked (`WtTracked`), each worktree in it gets its own watcher (`syncWtWatch` in
-`app/wtwatch.go`, `watch.StartTree`, at most `WtWatchMax` 16 per repository; prunable, bare and already-opened-as-a-repository
-worktrees aren't watched); a change refreshes only that row.
+While a repository's worktree block is tracked (`wtTracked`), each worktree in it gets its own watcher (`syncWtWatch` in
+`app/wtwatch.go`, `watch.StartTree`, at most `WtWatchMax` 16 per repository; prunable, bare and
+already-opened-as-a-repository worktrees aren't watched); a change refreshes only that row.
 
 ### Submodules
 
@@ -603,13 +632,13 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
 - The dialog takes the URL, the parent folder (defaulting to the last one, `St.CloneDir`) and the folder name (`CloneName`
   derives it from the URL), with an "Include submodules" checkbox (`--recurse-submodules`); if the clipboard holds
   something that looks like a git URL (`LooksGitURL`), it is prefilled.
-- Whether the parent folder exists and the destination is free is checked in the background (`cloneProbed`, again every 2 s
-  while the dialog is open), never while drawing; until the first answer the dialog reports no disk errors and Clone stays
-  enabled (`git clone` refuses a non-empty folder anyway).
+- Whether the parent folder exists and the destination is free is checked in the background (`cloneProbed`, again every
+  2 s while the dialog is open), never on the main thread; until the first answer the dialog reports no disk errors and
+  Clone stays enabled (`git clone` refuses a non-empty folder anyway).
 - `git clone --progress` runs in the parent folder via `RunStream`; stderr is read in chunks as progress (`CloneProgress`),
   shown on a line at the top of the sidebar's files page.
-- A clone doesn't belong to any repository's queue (the repository doesn't exist yet); it follows the window (`a.Clones`).
-  Credential prompts and the timeout clock work the same as for write commands.
+- A clone doesn't belong to any repository's queue (the repository doesn't exist yet); it follows the window's workspace
+  (`Net.Clones`). Credential prompts and the timeout clock work the same as for write commands.
 - URLs have the password scrubbed before they are shown or logged (`RedactURL`: the username stays, the password
   becomes `***`): the clone row's tooltip, the Remotes menu (the item's text; Copy URL still copies the real one), the
   Add Remote command preview, and every git command line that goes into an error or the log (`gitCmdLine` redacts each
@@ -623,9 +652,9 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
 `git/web.go`: `ParseWeb` turns a remote URL (ssh / https / scp syntax) into a web URL, `KindOf` recognizes GitHub /
 GitLab / Gitea / Bitbucket, and self-hosted hosts get their style assigned in `Settings.WebHosts`.
 
-`Web.Commit` / `File` / `Lines` build links to a commit, a file, or some lines of a file; `App.WebOf` (`app/stash.go`)
-applies the per-host style from Settings, and `Repo.WebRef` is the revision pinned when viewing working-tree files (HEAD
-if it has been pushed, otherwise the remote's default branch).
+`Web.Commit` / `File` / `Lines` build links to a commit, a file, or some lines of a file; `GitMod.WebOf`
+(`app/stash.go`) applies the per-host style from Settings, and `Repo.WebRef` is the revision pinned when viewing
+working-tree files (HEAD if it has been pushed, otherwise the remote's default branch).
 
 ### Plain folders
 

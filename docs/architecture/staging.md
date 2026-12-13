@@ -14,10 +14,10 @@ single-pane ged editor in file tabs, see [editor.md](editor.md#editor-component-
 - The model is Grove's own `docs.DiffModel` (`docs/diffmodel.go`, on `Doc.DiffModel`: both sides' buffers, `Unified`,
   `Trim`, `Editable`, `HunkActions`, `LineSelection` and `SelectedLines`), together with the hunk buttons `hunkActions`,
   the `linesBar` shown after selecting lines, and the staging logic in `app/hunks.go` / `app/lines.go`. `gedDiff` hands
-  the model its ged as a `docs.DiffView` (`gedDiffView`) every frame, so once ged has drawn, `Hunks` / `CurrentHunk` /
-  `GoToHunk` follow ged's alignment; before that (a freshly opened tab, or app tests that never draw) the model aligns
-  the two sides itself with `internal/linediff` (the same code ged uses, with the same `Trim`), so both give the same
-  hunks. The ged view itself is ui's (the tab's `tabView` attachment), not a `Doc` field.
+  the model its ged as a `docs.DiffView` (`gedDiffView`, in `diffSync`), so once the Diff is on screen, `Hunks` /
+  `CurrentHunk` / `GoToHunk` follow ged's alignment; before that (a freshly opened tab, or app tests that never draw)
+  the model aligns the two sides itself with `internal/linediff` (the same code ged uses, with the same `Trim`), so both
+  give the same hunks. The ged view itself is ui's (the tab's `edView` attachment), not a `Doc` field.
 
 ## Staging, unstaging and discarding
 
@@ -29,7 +29,8 @@ In a Diff tab, each hunk has stage / unstage / discard buttons on its first line
   staged modified / renamed file (`M` / `R`) can be unstaged. Untracked files, conflicted files, files in a commit, and
   whole files that were added / deleted / changed type have no hunk buttons (they're handled per file in the Git panel);
   neither do compare tabs or the replace preview.
-- `diffContent` (`ui/tabs.go`) sets `DiffModel.HunkActions` accordingly, also while there is unsaved text (see "Editing in a Diff" below).
+- `diffContent` (`ui/difftab.go`) passes the answer to `gedDiff`, which sets `DiffModel.HunkActions` accordingly
+  (`Present`), also while there is unsaved text (see "Editing in a Diff" below).
 - The patch (`hunkPatch`) is computed from the raw contents of both sides as read by this Diff tab (`Doc.Raw[0]` /
   `Raw[1]`; the new side of an editable Diff is its buffer, `newSide`): first `git.ReplaceLines` applies that hunk to one side to get the other full text, then `git.HunkPatch`
   diffs them into a patch containing only that hunk:
@@ -100,9 +101,9 @@ right, including local history ↔ working tree) is always editable. There is no
 Diffs, previews, clipboard compares, deleted files, submodules and symbolic links are read-only; typing there calls
 `SayDiffLocked`, a toast saying why (`Style.Denied`).
 
-- `BindDiffEdit` runs every frame for the shown Diffs (in `BeginFrame`). It makes the Diff hold the file
-  (`holdFile` → `Doc.EditDoc`), connects `DiffModel.New` to its buffer and sets `Editable`. Until the file has loaded, or
-  if it can't be edited (an encoding that can't be written back, hex), the Diff is view-only.
+- `BindDiffEdit` runs before every beat for the shown Diffs (in `BeginFrame`). It makes the Diff hold the file
+  (`holdFile` → `Doc.EditDoc`), connects `DiffModel.New` to its buffer and sets `Editable`. Until the file has loaded,
+  or if it can't be edited (an encoding that can't be written back, hex), the Diff is view-only.
 - If the file has a tab, the Diff shares that `Doc`. Otherwise the Diff holds a file `Doc` that is in no group. Work done
   per file (autosave, rereading from disk, Save All, the questions before quitting or switching workspaces, renames,
   replace, language server edits) goes over `LiveDocs` = tabs + held files; work done per tab uses `AllDocs`.
@@ -121,24 +122,29 @@ Diffs, previews, clipboard compares, deleted files, submodules and symbolic link
 - Key bindings are `DiffEditBindings` (no unmodified J / K). Without a caret J / K jump between changes; Esc drops the caret.
 - For typing and undo on the ged side, see "Editing in ged" below.
 
-### `diffLook`: per-frame layout
+### Layout of a Diff tab
 
-`diffLook` (`ui/tabs.go`) runs every frame for Diff tabs, compare tabs and the replace preview:
+`diffStateOf` (`ui/gedview.go`) reads what the look of a Diff depends on, for Diff tabs, compare tabs and the replace
+preview alike; when it changed, `diffSync` and `diffLiveStyle` pass it on to ged:
 
-- Side by side / unified: when one side is empty (`oneSided`: a new file, a deleted file; in an editable Diff only the old
-  side counts, so typing doesn't flip the layout), it is a single unified column
-  regardless of `unified`, and the side-by-side / unified button on the tab bar is grayed out. ged follows `DiffModel.Unified` (`SetUnified`).
+- Side by side / unified: when one side is empty (`oneSided`: a new file, a deleted file; in an editable Diff only the
+  old side counts, so typing doesn't flip the layout), it is a single unified column regardless of `unified`, and the
+  side-by-side / unified button on the tab bar is grayed out.
 - Soft wrap: `gedDiff` sets ged's `Style.Wrap` from `WrapOf` (⌥Z's `canWrap` also accepts text Diffs).
 - When freshly read, or after switching between around-changes and full-file (`Doc.ToHunk`), the hunk at the cursor is
-  scrolled into view; for ged this is `tabView.gedFocus` (ui): a positive number is the new-side line to land on (+1), and -1 means
-  the change just jumped to (or the first one if there isn't one yet).
-- The bottom bar's `compareLabel` reads "Staged changes" / "Unstaged changes" for staged / unstaged, with things like `HEAD ↔ index` in the tooltip.
+  scrolled into view: `gedDiff` takes the request (`Doc.TakeHunkFocus`) into `edView.focusHunk`, where a positive number
+  is the new-side line to land on (+1), and -1 means the change just jumped to (or the first one if there isn't one
+  yet).
+- The label in the bottom bar (`comparedOf`, `compareLabel`) reads "Staged changes" / "Unstaged changes" for staged /
+  unstaged, with things like `HEAD ↔ index` in the tooltip.
 
 ## The ged Diff (`internal/ged`)
 
-`internal/ged` is Grove's own editor widget. It only uses mygo's public interfaces (`ui.ShapeRichText` for text shaping,
-`Painter` for drawing, `Element.HandleInput` for input); from mygo's `ui/editor` package it takes only data types (the
-buffer, key bindings, tokenizers, command IDs), no widgets, and it knows nothing about Grove's theme or `internal/ui`. The UI-side wiring is in `ui/gedview.go` (`gedDiff`, `gedStyle`, `gedMenu`, `gedKeys`, `gedFindBar`).
+`internal/ged` is Grove's own editor widget. It only uses mygo's public interfaces (`ShapeText` / `ShapeRichText` for
+text shaping, `Painter` for drawing, a `Placer` for layout, a `TextClient` and the element's event callbacks for input);
+from mygo's `ui/editor` package it takes only data types (the buffer, key bindings, tokenizers, command IDs), no
+widgets, and it knows nothing about Grove's theme or `internal/ui`. The UI-side wiring is in `ui/gedview.go` (`gedDiff`,
+`gedStyle`, `gedMenu`, `gedKeys`) and `ui/gedfind.go` (`gedFindBar`).
 
 ### Model (`internal/linediff`, no UI; `ged/diff.go` aliases its types)
 
@@ -182,8 +188,8 @@ exported ones are handed out by an accessor on `Diff` of the same name:
 | `Collapse` (`collapse.go`) | diff | Context folding of diffs: Full-File Diff or only the lines around changes, how far each fold has been revealed (`open`), where each fold row came from (`folds`); `SetFull`, `Expand`, `ExpandMore`, `Dirs` |
 | `HunkNav` (`hunks.go`) | diff | The hunks, each hunk's row range and the row-to-hunk index (rebuilt by `index` after `refold`), the current hunk; `GoTo`, `Current`, `Refocus`, `AtLine`, where the hunk bar goes |
 | `folder` (`fold.go`) | diff | The single-pane editor's own folding (folded ranges, the fold gutter, the ellipses that can be clicked) |
-| `layoutCache` (`layout.go`) | view | Shaped `TextLayout`s per (side, line) and the widest one, invalidated as a whole or per range |
-| `Viewport` (`viewport.go`, `glide.go`) | view | Vertical scrolling: where to scroll next frame, wheel gliding, the scrollbar; `VisibleLines`, `TopLine`, `LineTop`, `RowOf` / `LineAtRow`, `ScrollToLine` |
+| `layoutCache` (`layout.go`) | view | Shaped lines (`lineLayout`) per (side, line) and the widest one, invalidated as a whole or per range |
+| `Viewport` (`viewport.go`, `glide.go`) | view | Vertical scrolling: where to scroll next, wheel gliding, the scrollbar; `VisibleLines`, `TopLine`, `LineTop`, `RowOf` / `LineAtRow`, `ScrollToLine` |
 | `wrapState` (`wrap.go`) | view | Word wrap: screen-row prefix sums, real and estimated |
 | `dwell` (`dwell.go`) | view | Pointer dwell on a word for `Style.Hover` |
 | `minimap`, `sticky`, `guides` | view | The minimap, sticky scroll and indent guides, each with its own `prep` / `paint` / `input` |
@@ -199,25 +205,27 @@ layer's fields (`fields/ged.diffLayer` / `viewCore` / `editLayer`) and the metho
 (`methods/ged.Diff`; promoted methods of the layers don't count, and neither do the components' own methods), and fails
 if any count rises above the one recorded in its `baseline.json`.
 
-### View (`ged/view.go`)
+### View (`ged/mount.go`, `ged/paint.go`)
 
 - A single element that manages its own scrolling: `ScrollY` moves both sides together, while horizontally each side
   scrolls on its own; `Draw` only lays out and paints visible lines, and the whole `paint` is clipped to the view (a
   half-visible last line doesn't paint over the bottom bar).
-- One mouse-wheel notch glides over 150 ms with ease-out, like mygo's own scroll containers (`ged/glide.go`: building the
-  view computes this frame's `ScrollY` from the start point and curve; consecutive notches chain together, reversing
-  direction turns around immediately, and gliding stops if something else moves `ScrollY`); the trackpad still tracks
-  your fingers directly, and with "Reduce motion" each notch jumps in one step.
-- Each laid-out line's `TextLayout` is kept per (side, line number) and invalidated when the font / colors change. Syntax
-  highlighting uses the language's `Tokenizer`, with the tokenizer state at the start of each line computed downward on demand.
-- The background of changed text is positioned with `TextLayout.SelectionRects` and fills the line height; lines facing a
-  blank get 45° hatching (`StrokePolyline`, since `Painter.Line` only draws horizontal and vertical lines).
+- One mouse-wheel notch glides over 150 ms with ease-out, like mygo's own scroll containers (`ged/glide.go`: while it
+  lasts, a frame loop refreshes the view, and `Viewport.step` computes `ScrollY` from the start point and curve;
+  consecutive notches chain together, reversing direction turns around immediately, and gliding stops if something else
+  moves `ScrollY`); the trackpad still tracks your fingers directly, and with "Reduce motion" each notch jumps in one
+  step.
+- Each laid-out line is kept per (side, line number) and invalidated when the font / colors change. Syntax highlighting
+  uses the language's `Tokenizer`, with the tokenizer state at the start of each line computed downward on demand.
+- The background of changed text is positioned from the laid-out line and fills the line height; lines facing a blank
+  get 45° hatching (`StrokePolyline`, since `Painter.Line` only draws horizontal and vertical lines).
 - A 14 pt overview ruler on the right (`rulerW`) marks the changes; press and drag on it to scroll. Marks that touch or
   overlap are merged into one rectangle (`rulerRuns`), so a fully rewritten 50,000-line file draws a handful of rectangles
   per frame instead of one per line.
-- The state, `ged.Diff`, lives in ui's per-tab `tabView` attachment (`viewOf(d).diff`), not on `Doc`; `SetBuffers` takes
-  both sides' buffers and reloads only when a version moved (inline edits are spliced in by ged itself, see
-  `ged/source.go`); `Collapse().SetFull` follows the window layout's `FullDiff` (`Window.Lay`; no folding in Full-File Diff).
+- The state, `ged.Diff`, lives in ui's per-tab `edView` attachment (`edViewOf(d).diff`), not on `Doc`; `SetBuffers`
+  takes both sides' buffers and reloads only when a version moved (inline edits are spliced in by ged itself, see
+  `ged/source.go`); `Collapse().SetFull` follows the window layout's `FullDiff` (`Window.Lay`; no folding in Full-File
+  Diff).
 - Colors are supplied by `gedStyle` from Grove's theme: the backgrounds are `diffAddedLine` / `diffDeletedLine`
   and `diffTint` (`ui/diffstyle.go`, VS Code's default-theme `#9bb95533` / `#ff000033`); in the VS Code style (the default) they switch to VS Code 2026's Diff colors,
   `PlainNumbers` keeps the line numbers of changed lines uncolored, and brackets are colored by nesting level (see [Appearance](look.md)).
@@ -226,19 +234,21 @@ if any count rises above the one recorded in its `baseline.json`.
 
 ### Hunk buttons, previous / next change
 
-- The buttons on the first line of the hunk under the pointer (or the hunk jumped to, if none) sit in a strip of their own
-  (`Style.HunkBarW`, `geom.act`), as in VS Code, so they never cover text you are editing: between the two sides in Side by
-  side, at the left edge in Unified. They are drawn by `Style.HunkBar` (Grove's `hunkActions`; only provided when `DiffModel.HunkActions`). It is an
-  absolutely positioned child that sticks to the top of the hunk while scrolling; its position is computed in `View` from
-  this frame's scroll, and `Bounds()` is only used for its size (last frame's position is wrong after jumping to another
-  change). It moves down only if the find bar is wide enough to reach it.
+- The buttons on the first line of the hunk under the pointer (or the hunk jumped to, if none) sit in a strip of their
+  own (`Style.HunkBarW`, `geom.act`), as in VS Code, so they never cover text you are editing: between the two sides in
+  Side by side, at the left edge in Unified. They are drawn by `Style.HunkBar` (Grove's `hunkActions`; only provided
+  when `DiffModel.HunkActions`). It is a child of the view's element that sticks to the top of the hunk while scrolling:
+  `mount.Place` places it from the current scroll position every time the view is laid out, and it is rebuilt only when
+  it belongs to another hunk. It moves down only if the find bar is wide enough to reach it.
 - J / K are taken by `Style.Keys` (`gedKeys`) using the keys from the command registry (`diff.nextHunk` / `diff.prevHunk`); Esc closes the find bar first.
-- `applyWant` in `View` turns the target line (`want`), the restored top (`wantTop`) and the line held across a soft-wrap toggle (`wrapAt`) into `ScrollY`.
+- `Viewport.apply`, called by `Diff.settle` whenever the view is refreshed, laid out or painted, turns the target line
+  (`want`), the restored top (`wantTop`) and the line held across a soft-wrap toggle (`wrapAt`) into `ScrollY`.
 
 ### Selecting text and lines
 
-- A text selection is a pair of (side, line, byte) positions; `HandleInput` handles drag selection, double-click to select
-  a word (`tokens`), triple-click to select a line and ⇧-click; `InputCommand`'s copy / selectAll go through `Style.Copy` (`a.W.Proc.CopyText`).
+- A text selection is a pair of (side, line, byte) positions; `Diff.input` (`ged/input.go`) handles drag selection,
+  double-click to select a word (`tokens`), triple-click to select a line and ⇧-click; `InputCommand`'s copy / selectAll
+  go through `Style.Copy` (`a.W.Proc.CopyText`).
 - The element is `Focusable` and takes focus on press; arrow keys, Page Up / Down, Space and Home / End scroll, Esc clears the selection.
 - Pressing on the line numbers or + − (`inGutter`, left of the text) selects lines: what `Style.Lines` / `SetLines` read
   and write is `DiffModel.SelectedLines` itself, so `linesBar` and `StageLines` /
@@ -246,9 +256,9 @@ if any count rises above the one recorded in its `baseline.json`.
 - Dragging extends the selection (`picking`, auto-scrolling at the top and bottom edges); ⇧-click extends from the start
   point (`anchor`; if the selection wasn't made here, from its original head) to that line. Selected lines are filled with
   `LineSel` plus a `LineMark` bar on the left.
-- Selected text (within one line, not all whitespace, at most `occurMax` 200 bytes) is recorded each frame as `occ`
-  (`occurs`, `ged/occur.go`); when painting each line, `occurs.in` finds the identical spots and fills them with
-  `Code.Occurrence` (case-sensitive; the selected spot itself isn't filled).
+- Selected text (within one line, not all whitespace, at most `occurMax` 200 bytes) is recorded when a frame is painted
+  as `occ` (`occurs`, `ged/occur.go`); when painting each line, `occurs.in` finds the identical spots and fills them
+  with `Code.Occurrence` (case-sensitive; the selected spot itself isn't filled).
 
 ### Unified view
 
@@ -267,9 +277,9 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 ### Editing in ged (`ged/edit.go`)
 
-- When `DiffModel.Editable`, `gedDiff` (on top of the shared `gedStyle`) sets `Style.Buf` to `DiffModel.New` (the file's buffer, connected
-  by `BindDiffEdit`), `Style.Paste` reads the clipboard (`a.W.Proc.ReadClipboard`), `Style.Bindings` is
-  `app.DiffEditBindings()`, and `Style.Indent` is `a.Repos().DocIndent(d)`.
+- When `DiffModel.Editable`, `gedDiff` (on top of the shared `gedStyle`) sets `Style.Buf` to `DiffModel.New` (the file's
+  buffer, connected by `BindDiffEdit`), `Style.Paste` reads the clipboard (`a.W.Proc.ReadClipboard`), `Style.Bindings`
+  is `Proc.Keys().DiffEditBindings()`, and `Style.Indent` is `a.Repos().DocIndent(d)`.
 - The caret is the b end of the new side's text selection (`caret`; a point when a == b); click, drag, ⇧-click and
   double-click work as before, and typing replaces the selected text. With no text selected, the caret line gets
   `Code.ActiveLine` behind it and its line number uses `ActiveLineNumber`.
@@ -286,11 +296,12 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 - After a change it immediately runs `reload` → `update`: if the old side didn't change, it keeps the fold expansions, the
   old side's layouts and the selection, discarding only the new side's layouts and tokenizer states. If the old side changed too (a hunk was
   staged), the folds reset but the carets stay.
-- Key events carry the pointer's position too: only pointer events (`onPointer`) are left to the hunk buttons and the find
-  bar, or typing would be lost while the pointer rests on them.
-- The caret doesn't blink (no extra frames while idle; see [the editor section of mygo-pitfalls](../mygo-pitfalls.md#editor));
-  `paintCaret` records `caretBox`, and `View` hands it to the input method via `el.TextCaret`; `revealCaret` scrolls the
-  caret into view in `View` and `Draw` (expanding a fold if it's inside one).
+- Key events carry the pointer's position too: only pointer events are left to the hunk buttons and the find bar, or
+  typing would be lost while the pointer rests on them.
+- The caret doesn't blink (no extra frames while idle; see [the editor section of
+  mygo-pitfalls](../mygo-pitfalls.md#editor)); `paintCaret` records `caretBox`, which the input method gets through
+  `mount.TextInputState`; `revealCaret`, also part of `Diff.settle`, scrolls the caret into view (expanding a fold if
+  it's inside one).
 
 ### Editing keys (`ged/keys.go`)
 
@@ -316,8 +327,9 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 ### Soft wrap (`ged/wrap.go`)
 
-- When `Style.Wrap` (`a.MD().WrapOf(d)`, ⌥Z) is on, `layout` lays out to the width of that cell's text (`setWrapWidth`; the
-  right cell leaves room for the overview ruler), and `lineLayout.n` is how many lines it wraps into.
+- When `Style.Wrap` (`a.MD().WrapOf(d)`, ⌥Z) is on, `layout` lays out to the width of that cell's text
+  (`wrapState.setWidth`; the right cell leaves room for the overview ruler), and `lineLayout.n` is how many lines it
+  wraps into.
 - How many "screen lines" (`lh` tall) a `Row` takes is the larger of the two sides' wrap counts (in the unified view, its
   one side). `tops` holds each row's screen-line count with its prefix sums in a Fenwick tree (`lineSums` in
   `linesums.go`: changing one row, `top(i)` and `rowIndex(v)` are O(log n)). Lines not yet laid out are estimated by cell
@@ -333,14 +345,13 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 ### Find and replace (`ged/find.go`)
 
-- `Diff.Find` is the find bar's state (open or not, the input text); the bar itself is drawn by `Style.FindBar`
-  (`gedFindBar`) and placed at the top right by `View`.
-- The matches are a `Search` (`Diff.Search()`). `Set` compares against the input text every frame and only searches again
-  when it changed (`run`: ASCII-only
-  case folding, recording in aligned order every line of the new side and the changed lines of the old side, at most
+- `Diff.Find` is the find bar's state (open or not, the input text); the bar itself is built by `Style.FindBar`
+  (`gedFindBar`, `ui/gedfind.go`) and placed at the top right by `mount.Place`.
+- The matches are a `Search` (`Diff.Search()`). `Set` searches only when the input text changed (`run`: ASCII-only case
+  folding, recording in aligned order every line of the new side and the changed lines of the old side, at most
   `findMax` (20000) matches); the current match is the first one from the viewport down.
-- `Step` jumps forward and backward with wrap-around, `reveal` expands folds and moves the bottom bar's current
-  change along (`HunkNav.pick`), and `scroll` scrolls there in `View`.
+- `Step` jumps forward and backward with wrap-around, `reveal` expands folds and moves the bottom bar's current change
+  along (`HunkNav.pick`), and `scroll` scrolls there (from `Diff.settle`).
 - `edit.find` / `edit.findNext` (`findIn`), when the current tab is drawn by ged (`findGed`: a Diff's `UsingGed`, or the
   single-pane editor's `UsingEd`), open the find bar / jump to the next match; before the tab has been drawn there is no
   find bar, and the command goes to `Doc.Run`, which without a view handles only Undo / Redo / Select All.
@@ -356,18 +367,18 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 - On a right-click (or ⌃-click) inside the content area (`ev.X < g.w-g.right`), `ContextMenu.input` calls `at` to record
   `Spot` (which side, which line, which change, and which new-side line to go to when jumping to the file; pressing
-  outside the selected text moves the selection/caret there and calls `Style.Changed`), then returns `false` from
-  `HandleInput` so mygo opens the element's `ContextMenu` (`PopoverMenus`). Right-clicking in the scrollbar/minimap is
-  swallowed so no stale menu opens.
-- The menu is `gedMenu` (`ui/gedview.go`, or `gedFileMenu` in `ui/gedfile.go` for file editors): undo / redo (editing in
+  outside the selected text moves the selection/caret there and calls `Style.Changed`), and mygo then opens the
+  element's `ContextMenu` (`PopoverMenus`); `ged/mount.go` sees the press first, through `ObserveInput`. On the
+  scrollbar or minimap it notes `None()` instead, and the builder adds no items, so no menu opens.
+- The menu is `gedMenu` (`ui/gedview.go`, or `edWire.menu` in `ui/gedfile.go` for file editors): undo / redo (editing in
   place), cut / copy / paste, expanding the fold bar, staging / unstaging / discarding this hunk, the same for the
   selected lines, Copy Line ("Copy Original Line" on the old side), find, previous / next change, Open Line in Editor,
-  unified / full-file / ignore leading/trailing whitespace / soft wrap, select all, and paths
-  (`pathItems`). It targets the spot where the right-click happened, which isn't necessarily the current tab, so every
-  action works on d (soft wrap uses `ToggleWrapOf(d)`).
+  unified / full-file / ignore leading/trailing whitespace / soft wrap, select all, and paths (`pathItems`). It targets
+  the spot where the right-click happened, which isn't necessarily the current tab, so every action works on d (soft
+  wrap uses `ToggleWrapOf(d)`).
 - Cut, copy, paste and select all go through `Diff.Run` to the same `InputCommand` as the Edit menu.
-- On ⇧F10 / `KeyContextMenu`, `ContextMenu.input` computes `KeySpot` (read-only, without expanding folds), stores it with
-  `SetSpot`, and returns `false` so mygo's `menuKey` opens `el.ContextMenu`.
+- On ⇧F10 / `KeyContextMenu`, `ContextMenu.input` computes `KeySpot` (read-only, without expanding folds), stores it
+  with `SetSpot` and leaves the key to mygo, which opens the same menu.
 
 ### Expanding fold bars step by step
 
@@ -381,28 +392,28 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 
 ### Indent guides and sticky scroll
 
-- Indent guides (`ged/guides.go`, `Style.Guides`): `guides.prep` determines each frame how many cells one level is from
-  `indentUnit`, and when editing in place finds the caret's block (the innermost guide on the caret line, plus the
-  consecutive lines above and below that are indented deeper; only as far as the lines that can be painted when the caret
-  is on screen, and remembered until the lines change when it isn't, see editor.md); `guides.paint` draws a 1 pt line per level starting at cell
-  0 of each cell's text (`Code.IndentGuide`; `ActiveIndentGuide` for that block). Blank lines look at the nearest non-blank
-  lines within `guideScan` (200) lines above and below (taking the shallower one plus one level, but no deeper than the deeper one).
+- Indent guides (`ged/guides.go`, `Style.Guides`): `guides.prep` determines on every paint how many cells one level is
+  from `indentUnit`, and when editing in place finds the caret's block (the innermost guide on the caret line, plus the
+  consecutive lines above and below that are indented deeper; only as far as the lines that can be painted when the
+  caret is on screen, and remembered until the lines change when it isn't, see editor.md); `guides.paint` draws a 1 pt
+  line per level starting at cell 0 of each cell's text (`Code.IndentGuide`; `ActiveIndentGuide` for that block). Blank
+  lines look at the nearest non-blank lines within `guideScan` (200) lines above and below (taking the shallower one
+  plus one level, but no deeper than the deeper one).
 - Sticky scroll (`ged/sticky.go`, `Style.Sticky`; not provided when turned off in Settings): at most `stickyMax` (5)
-  lines stick, and no more than a third of the view's height. `sticky.prep` asks the caller every frame, for each side (in
-  the unified view only the new side), which line sits below when k lines are stuck at the top (`rowLine`, searching
-  downward past blanks facing the other side); on the UI side, `gedDiff` answers with `outline.Tree.Sticky` from
-  `Doc.DiffStickyOutline(side)` (`DiffOutlineOf` parsed separately for each side, redone only when the buffer or version
-  changes; while editing a large or slow-to-parse side in place it keeps the old tree until typing pauses, like the editor's
-  `StickyOutline`).
-  `sticky.paint` covers the top of that column with the editor background, line numbers, the laid-out line (first wrapped
-  line only) and a 3 px fading shadow (`StickyShadow`); `sticky.input` adds a hover background, and a press scrolls to that
-  line so it just appears below the lines still stuck.
+  lines stick, and no more than a third of the view's height. `sticky.prep` asks the caller on every paint, for each
+  side (in the unified view only the new side), which line sits below when k lines are stuck at the top (`rowLine`,
+  searching downward past blanks facing the other side); on the UI side, `gedSticky` answers with `outline.Tree.Sticky`
+  from `Doc.DiffStickyOutline(side)` (`DiffOutlineOf` parsed separately for each side, redone only when the buffer or
+  version changes; while editing a large or slow-to-parse side in place it keeps the old tree until typing pauses, like
+  the editor's `StickyOutline`). `sticky.paint` covers the top of that column with the editor background, line numbers,
+  the laid-out line (first wrapped line only) and a 3 px fading shadow (`StickyShadow`); `sticky.input` adds a hover
+  background, and a press scrolls to that line so it just appears below the lines still stuck.
 
 ### Ignore leading/trailing whitespace
 
 - The window layout's `DiffTrim` (`Window.Lay`, a `workspace.Panels`; command `diff.ignoreTrim` / `ToggleDiffTrim`,
-  saved in state.json) is passed to ged every
-  frame via `SetIgnoreTrim`, and `AlignTrim` matches lines with leading and trailing whitespace removed.
+  saved in state.json) is passed to ged via `SetIgnoreTrim`, and `AlignTrim` matches lines with leading and trailing
+  whitespace removed.
 - A line that only changed whitespace is `Same`, but the two sides' text differs, so each side is painted with its own
   text; find uses `sameText` to decide whether the old side borrows the new side's results.
 - `gedDiff` also passes it to `DiffModel.Attach`, so the model's own alignment before the first draw uses the same
@@ -468,10 +479,10 @@ Staging itself: in the `git` package `TestHunkPatchApplies` / `TestHunkPatchOneO
 
 ## The ged editor in file tabs
 
-Every text tab uses ged too (the single-pane mode of `ged.NewEditor`, `ui/gedfile.go`): how it lines up with `Doc`'s edit model, completion and hover, the change bars, keys and the context menu, folding and the
-minimap are covered in [Editor widget (internal/ged)](editor.md#editor-component-internalged). Only one staging-related
-detail belongs here: the peek card opened by clicking the line number of a changed line (`Style.GutterClick` →
-`a.TogglePeek`) uses `peekCardAt` (`edPeekCard` computes the card's top from `CharBox`); see
+Every text tab uses ged too (the single-pane mode of `ged.NewEditor`, `ui/gedfile.go`): how it lines up with `Doc`'s
+edit model, completion and hover, the change bars, keys and the context menu, folding and the minimap are covered in
+[Editor widget (internal/ged)](editor.md#editor-component-internalged). Only one staging-related detail belongs here:
+the peek card opened by clicking the line number of a changed line (`Style.GutterClick` → `EdMod.TogglePeek`); see
 "Editor change bar and peek card" below.
 
 ## Editor change bar and peek card (`app/peek.go`, `ui/peek.go`)
@@ -480,8 +491,9 @@ The change bar next to the editor's line numbers can be clicked to see the origi
 bar (or a line number inside a changed hunk), or run the command `diff.peekHunk`, and a card pops up below the hunk.
 
 - State and actions are in `app/peek.go`: `Peek` (the open card: which tab, which hunk), `DocHunks`, `HunkAt`,
-  `TogglePeek`, `SyncPeek`, `PeekStep` (the card's ↑ ↓); the card is drawn in `ui/peek.go` (`peekCardAt`).
-- Handling clicks: ged's `Style.GutterClick`, and the card is placed by `edPeekCard`.
+  `TogglePeek`, `SyncPeek`, `PeekStep` (the card's ↑ ↓); the card is in `ui/peek.go` (`buildPeek`).
+- Handling clicks: ged's `Style.GutterClick`. The card is one of the editor's popups (`edPopups`, see
+  [editor.md](editor.md#completion-and-hover)) and is placed by `peekTop` / `peekRect` from `CharBox`.
 - What the card can do:
   - Revert (`PeekRevert`: the edit from `docs.RevertHunkEdit`, applied to the buffer directly; ⌘Z undoes it, no confirmation).
   - Stage (`PeekStage`): the file must be saved first; the patch is computed from the raw bytes in HEAD and the file on
@@ -489,15 +501,15 @@ bar (or a line number inside a changed hunk), or run the command `diff.peekHunk`
     to this file, git may reject it, and the error is reported.
   - The card lists at most `peekMaxLines` (300) old lines; a hunk that replaced more ends with a line saying how many
     weren't listed and pointing to Open in Diff.
-  - Open in Diff (`PeekOpenDiff`: unstaged preferred; sets `Doc.HunkLine`; `diffLook` copies it to `tabView.gedFocus`,
-    and `gedDiff` scrolls to the hunk containing that line of the new file (`HunkNav().AtLine`) — the Diff compares against the index, so the hunk index may differ).
+  - Open in Diff (`PeekOpenDiff`: unstaged preferred; sets `Doc.HunkLine`, which `gedDiff` takes as `edView.focusHunk`:
+    it scrolls to the hunk containing that line of the new file (`HunkNav().AtLine`) — the Diff compares against the
+    index, so the hunk index may differ).
 - Hunks are computed by a `docs.HunkTracker` comparing `d.Base` with `d.Buf` (against HEAD; historical revisions against
-  their parent commit); the change bar uses the same hunks. A tracker is kept per tab (the most recent `peekCacheMax` 4).
-  When the buffer changes it compares the previous text with the new one (common prefix / suffix), and re-diffs only the
-  changed lines plus a few unchanged ones around them (`hunkPad`, 3) and the hunks they touch; it compares
-  the whole texts only when the base changes, the buffer is replaced, a side is empty or the region passes 20,000 lines
-  (with the gutter taking over clicks, every frame has to ask whether there are hunks; `TestTypingNoFullRecompute` checks typing
-  never compares the whole file).
+  their parent commit); the change bar uses the same hunks. A tracker is kept per tab (the most recent `peekCacheMax`
+  4). When the buffer changes it compares the previous text with the new one (common prefix / suffix), and re-diffs only
+  the changed lines plus a few unchanged ones around them (`hunkPad`, 3) and the hunks they touch; it compares the whole
+  texts only when the base changes, the buffer is replaced, a side is empty or the region passes 20,000 lines (every
+  beat asks whether there are hunks; `TestTypingNoFullRecompute` checks typing never compares the whole file).
 - The editor's hunks are recomputed as the buffer changes, and `SyncPeek` follows along: if the hunk disappears, the card
   closes; when the selection changes, if the caret lands at the start of a hunk (previous / next change, the card's ↑ ↓) the card follows it, otherwise it closes.
 - The card is overlaid on the code (covering a few lines below the hunk). To insert it between two lines and push the

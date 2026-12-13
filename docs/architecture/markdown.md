@@ -10,13 +10,16 @@ The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), sour
 
 | Step | Code | What it does |
 |---|---|---|
-| Get the source | `markdownPreview` in `ui/mdpreview.go` | Fetches the source every frame (the side-by-side preview takes the source file's buffer via `EdMod.GroupOf`) |
+| Get the source | `markdownPreview` in `ui/mdpreview.go` | Takes the tab's buffer (`Doc.PreviewSource`); the side-by-side preview takes that of its source file |
 | Preprocess | `internal/mdprep` (`mdprep.Prepare`) | Turns front matter and HTML containers spanning several blocks into fenced code blocks (pre-parsing container align / summary / open / head HTML once into `Region.ParsedContainer`); finally replaces emoji shortcodes via `internal/emoji` |
-| Draw | `internal/gmd` (`mdShow` in `ui/gmdview.go` → `gmd.View`) | Parsing, layout, selection and copy |
+| Draw | `internal/gmd` (`mdPane.chunk` in `ui/mdpreview.go` → `gmd.ViewBlocks`) | Parsing, layout, selection and copy |
 | HTML blocks | `internal/css` + `gmd/html.go`, `gmd/htmlbox.go`, `gmd/htmlrender.go` | Unified native HTML + CSS cascade, pre-resolved `resolvedBox` layout (grid / flex / tables / `<details>` / `<picture>` / badge rows / `<pre><code>` highlighting) |
-| Content Grove adds | Hooks installed by `mdEnv.setup` in `ui/mdpreview.go` | Mermaid diagrams and TeX math (through the WebView in `internal/render`), tables with images (`ui/mdtable.go`), front matter cards, cross-block collapsible/aligned containers, Markdown image-link badge rows… |
+| Content Grove adds | Hooks installed by `mdPane.env` in `ui/mdblocks.go` | Mermaid diagrams and TeX math (through the WebView in `internal/render`), tables with images (`ui/mdtable.go`), front matter cards, cross-block collapsible/aligned containers, Markdown image-link badge rows… |
 
-`gmd.Options` exposes `Theme`, `Extensions`, `CodeBlock`, `Code`, `Block`, `HTML`, `Math`, `InlineMath`, `LinkMenu`, `OnLink`, `CodeLink`, `CodeLinkVer`, `Preview`, `LoadImage`, `Image`, `ImageError`, `CSS` and `Strings` (cached per language on `winState` via `ui.mdStringsFor`, including `Details`).
+`gmd.Options` exposes `Theme`, `Extensions`, `CodeBlock`, `Code`, `Block`, `HTML`, `Math`, `InlineMath`, `LinkMenu`,
+`OnLink`, `CodeLink`, `CodeLinkVer`, `Preview`, `LoadImage`, `Image`, `ImageVer`, `ImageError`, `CSS` and `Strings`
+(`mdStrings` in `ui/mdtheme.go`, including `Details`). A view doesn't notice a field being changed: `Options.Refresh`
+tells every view using these options to look at them again.
 
 ### internal/gmd: Grove's own Markdown view
 
@@ -30,9 +33,21 @@ Main files:
 - `spans.go`: a paragraph is styled text (RichText), split at links, with each link being a `ui.Link` inside; it records where each span of text sits in the source, for copying.
 - `code.go`: `CodeBlockView` and `DefaultCodeBlock` (the default look when no hook takes over, with a copy button); only changed lines are re-highlighted.
 - `table.go`: automatic table layout (see [Tables and tables with images](#tables-and-tables-with-images) below).
-- `image.go`: images. It asks `Options.Image` first (the caller manages the cache); if that isn't provided, it calls `LoadImage` in a background goroutine on first use and caches the result in `Options` (`sync.Map`).
+- `image.go`: images. It asks `Options.Image` first (the caller manages the cache); if that isn't provided, it calls
+  `LoadImage` in a background goroutine on first use and caches the result in `Options` (`sync.Map`). A view keeps only
+  an image's size and asks again for the pixels when it paints (`Picture`); with `Options.ImageVer` set, it asks again
+  only for images inside the window.
 - `html.go`, `htmlbox.go`, `htmlrender.go`: unified native HTML + CSS layout with pre-resolved `resolvedBox` properties cached on `htmlState` (see [HTML blocks](#html-blocks) below).
-- `copy.go`: selection and copying. Copying as text puts a blank line between paragraphs, code blocks and tight lists line by line, and table cells separated by Tab; a run of parts built by a nested `ShareSelection` view (a `<details>` body, a chunk) copies as that view copies it, with its own separators, and counts as one of this view's blocks. "Copy as Markdown" (context menu, or ⇧⌘C when the view has focus) copies the source between the two ends of the selection, completing any emphasis, code or link syntax that was cut off. Parts at the ends of the selection that the view doesn't know (text built by the `Block` / `CodeBlock` hooks: front matter, images not yet loaded) have no source it can place and are left out rather than turning the copy into plain text; an alert's title, which gmd writes itself, is noted with `lineTitle` and copies as the alert's `> [!NOTE]` line.
+- `blocks.go`: `ViewBlocks`, which also returns the view's top-level blocks (`Blocks`: their place in the source, their
+  bounds, and the heading with a given slug), for jumping and synchronized scrolling.
+- `copy.go`: selection and copying. Copying as text puts a blank line between paragraphs, code blocks and tight lists
+  line by line, and table cells separated by Tab; a run of parts built by a nested `ShareSelection` view (a `<details>`
+  body, a chunk) copies as that view copies it, with its own separators, and counts as one of this view's blocks. "Copy
+  as Markdown" (context menu, or ⇧⌘C when the view has focus) copies the source between the two ends of the selection,
+  completing any emphasis, code or link syntax that was cut off. Parts at the ends of the selection that the view
+  doesn't know (text built by the `Block` / `CodeBlock` hooks: front matter, images not yet loaded) have no source it
+  can place and are left out rather than turning the copy into plain text; an alert's title, which gmd writes itself, is
+  noted with `lineTitle` and copies as the alert's `> [!NOTE]` line.
 - `alert_icons.go`: Octicons icons for GitHub alerts (Note, Tip…).
 
 `ShareSelection`: when the view is embedded in another selectable container (the body of a `<details>`, a chunk of a large file, a table cell), it shares the selection with the outer container and is no longer Selectable itself or handles copy.
@@ -51,14 +66,37 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
 
 ### HTML blocks
 
-1. `gmd.DocCSS` collects `<style>` only from HTML blocks (not from fenced code). `ui` caches it per preprocessing result (`mdView.styles`), puts it in `mdEnv.css`, and passes it to `Options.CSS`, so large files drawn in chunks and paragraphs nested inside cross-block containers are all laid out with the whole document's style sheet.
-2. Grove leaves `Options.HTML` nil so every HTML block (as well as HTML-image-only CommonMark paragraphs recognized by `htmlImagesOnly`) goes directly through `gmd`'s unified native HTML + CSS engine (`st.htmlBlock`), eliminating the legacy dual-engine split. Cross-block container headers (`mdprep.Region.ParsedContainer`) use `Options.HTMLView` (which lays out again only when its source, style sheet or theme changed).
-3. `gmd/htmlbox.go` pre-resolves all static CSS box, flex, grid, border, color, font, margin, padding, shadow, gradient, image, `<picture>` source selection, `<details>` summary, and `<pre><code>` highlight properties once into a flat `resolvedBox` slice on `htmlState`, so `gmd/htmlrender.go` builds mygo elements on steady frames without re-parsing CSS values:
-   - block flow (with margin collapsing), flex (Row / Column, wrapping, alignment), grid (fr / px / `repeat` / `minmax` in `grid-template-columns`, `grid-column: span`; at most `css.MaxTracks` = 1000 tracks, no nested `repeat()`), tables (columns sized by content, `colspan` clamped to 1–1000 as in HTML, at most 1000 columns; cells placed on an occupancy grid as browsers do, so `rowspan` pushes later rows' cells right and `rowspan="0"` spans to the last row; the `<caption>` takes the first grid row; at most 30,000 rows; the placement is computed once per table and kept on the preview's state (`tablePlan`, dropped with the parsed document), and rows × columns is limited to `maxTableCells` (about a million), so a long table gets fewer columns and cells past the limit aren't drawn), images (`imgSide`: a percentage `width` / `height` resolves against the containing block, or is treated as auto when that has no definite size; a side given alone keeps the image's proportions; `Options.ImageError` maps failures to placeholder tooltips), `<picture>` (`<source media="prefers-color-scheme:...">` and `srcset`), image-only badge rows (centered wrap rows with clickable `linkBox` links), native collapsible `<details>` / `<summary>` (`Options.Strings.Details` fallback), unstyled `<pre><code>` syntax highlighting, subtle theme defaults for unstyled `<blockquote>`, `<mark>`, `<code>` and `<table>` (overridden whenever author CSS specifies styles), lists (item numbers are counted once per sibling run and cached on the node, `hnode.before`), absolute positioning;
+1. `gmd.DocCSS` collects `<style>` only from HTML blocks (not from fenced code). `ui` collects it once per preprocessing
+   result (`mdView.css`) and passes it to `Options.CSS` (`mdEnv.css` adds the alignment of an enclosing container), so
+   large files drawn in chunks and paragraphs nested inside cross-block containers are all laid out with the whole
+   document's style sheet.
+2. Grove leaves `Options.HTML` nil so every HTML block (as well as HTML-image-only CommonMark paragraphs recognized by
+   `htmlImagesOnly`) goes directly through `gmd`'s unified native HTML + CSS engine (`viewState.htmlContent`).
+   Cross-block container headers (`mdprep.Region.ParsedContainer`) use `Options.HTMLView` (which lays out again only
+   when its source, style sheet or theme changed).
+3. `gmd/htmlbox.go` pre-resolves all static CSS box, flex, grid, border, color, font, margin, padding, shadow, gradient,
+   image, `<picture>` source selection, `<details>` summary, and `<pre><code>` highlight properties once into a flat
+   `resolvedBox` slice on `htmlState`, so `gmd/htmlrender.go` builds mygo elements without parsing CSS values:
+   - block flow (with margin collapsing), flex (Row / Column, wrapping, alignment), grid (fr / px / `repeat` / `minmax`
+     in `grid-template-columns`, `grid-column: span`; at most `css.MaxTracks` = 1000 tracks, no nested `repeat()`),
+     tables (columns sized by content, `colspan` clamped to 1–1000 as in HTML, at most 1000 columns; cells placed on an
+     occupancy grid as browsers do, so `rowspan` pushes later rows' cells right and `rowspan="0"` spans to the last row;
+     the `<caption>` takes the first grid row; at most 30,000 rows; the placement is computed once per table and kept
+     with the parsed block (`tablePlan`), and rows × columns is limited to `maxTableCells` (about a million), so a long
+     table gets fewer columns and cells past the limit aren't drawn), images (`imgSide`: a percentage `width` / `height`
+     resolves against the containing block, or is treated as auto when that has no definite size; a side given alone
+     keeps the image's proportions; `Options.ImageError` maps failures to placeholder tooltips), `<picture>`
+     (`<source media="prefers-color-scheme:...">` and `srcset`), image-only badge rows (centered wrap rows with
+     clickable `linkBox` links), native collapsible `<details>` / `<summary>` (`Options.Strings.Details` fallback),
+     unstyled `<pre><code>` syntax highlighting, subtle theme defaults for unstyled `<blockquote>`, `<mark>`, `<code>`
+     and `<table>` (overridden whenever author CSS specifies styles), lists (item numbers are counted once per sibling
+     run and cached on the node, `hnode.before`), absolute positioning;
    - background colors and linear gradients, borders (native borders when all four sides match, trapezoids otherwise), rounded corners, shadows, opacity, `overflow: hidden`;
    - inline content joined into one run of rich text (links, decorations, inline backgrounds, empty inline-block dots drawn as objects).
 4. Text color (`textColor`): when the author sets a background but no text color, the text switches to a color that is readable on that background; when the author's text color is nearly indistinguishable from the background (for example dark gray text hard-coded into a page viewed in a dark theme), it is also switched to a readable one (`readable`).
-5. HTML blocks containing only `<style>` (plus comments, `<script>` and the like) take up no space and add no spacing around them (a heading above still sets the next block's gap); `invisibleBlock` still runs the `Block` hook so sync probes stay in place while skipping `Options.HTML` and `htmlBlock`.
+5. HTML blocks containing only `<style>` (plus comments, `<script>` and the like) take up no space and add no spacing
+   around them (a heading above still sets the next block's gap); the `Block` hook still runs for them, so the preview
+   knows which lines they cover.
 6. A block is a fragment without `<html>` / `<body>`, so `layoutHTML` computes a synthetic `html` and `body` against the author sheet (theme color, font size and line height as their inherited base), assigns `bodySt` to `hs.rootNode` (with `keepTop`/`keepBot` cleared) and inherits it into top-level elements: rules for `:root`, `html` and `body` (custom properties, color, fonts, `text-align`) apply to both wrapped and bare top-level content. `htmlState.root` stays the theme-only style, since `rootC` uses its color to tell text the author didn't color.
 
 ### Tables and tables with images
@@ -71,7 +109,11 @@ Tables follow the browser's automatic table layout (`gmd/table.go`):
 - When it fits, the whole table is sized by content; when it doesn't, the table takes the column's width and each cell gives way in proportion to what it asked for, via `Width(max).Shrink(1).MinWidth(min)`.
 - Only when even the sum of min-content widths doesn't fit does it scroll sideways, judged by the laid-out width of the element around it (`Size()`, known from the frame before).
 
-Tables with images are in `ui/mdtable.go`: when the `Block` hook meets a table with an image in a cell (`tableHasImage`), it builds the table itself — equal-width columns filling the column, an all-empty header row not drawn, and each cell a small `ShareSelection` preview view (`mdShow`; options are stored on the table element's `ui.Local`, so the image cache survives). `cellSource` backslash-escapes leading text that looks like block markers, so a cell isn't parsed on its own as a heading or list. Other tables are still laid out by the preview itself.
+Tables with images are in `ui/mdtable.go`: when the `Block` hook meets a table with an image in a cell
+(`tableHasImage`), it builds the table itself (`imageTable`) — equal-width columns filling the column, an all-empty
+header row not drawn, and each cell a small `ShareSelection` view (`gmd.View`; the cells of a table share one set of
+options per alignment). `cellSource` backslash-escapes leading text that looks like block markers, so a cell isn't
+parsed on its own as a heading or list. Other tables are still laid out by the preview itself.
 
 ### internal/mdprep and internal/emoji: preprocessing before parsing
 
@@ -100,8 +142,11 @@ Both steps only replace text within a line and never add or remove line breaks: 
 
 There is one `Renderer` per window (`a.MD().Renderer()` in `app/render.go`, created lazily; the `NoDiagrams` setting turns it off, showing only the code block and the raw TeX).
 
-- The preview requests results every frame (`Get`): a cache hit returns immediately; otherwise the request is queued, and in the meantime the version of the image from before the theme / scale change stands in, or, if there's no old version, the code block or raw TeX is shown.
-- A single background goroutine renders requests one by one and notifies the UI to redraw when each finishes.
+- The preview asks for a result (`Get`) on every beat while the picture is inside the window, and when it paints it: a
+  cache hit returns immediately; otherwise the request is queued, and in the meantime the version of the image from
+  before the theme / scale change stands in, or, if there's no old version, the code block or raw TeX is shown.
+- A single background goroutine renders requests one by one and notifies the UI when each finishes (a beat, see
+  [ui.md](ui.md#when-a-beat-happens)).
 - The cache holds at most 512 images / 32 MB; the queue holds 128 requests and drops the oldest when full (new requests take priority).
 - After 60 seconds idle the backend is destroyed and recreated when next needed. An error in the source itself (`SourceError`) only means that one image can't be drawn and is remembered until the source changes; any other error is treated as a broken backend, which is closed and recreated, and remembered only for `retryAfter` (30 s). `page.js` marks its own failures with a prefix that `evalError` in `web.go` reads: `grove:page:` (a script failed to load) is a broken backend; `grove:retry:` (the SVG wouldn't decode as an image, or the canvas wouldn't export) is a `SourceError` with `Retry`, so the backend stays but the error expires after `retryAfter`.
 
@@ -120,66 +165,119 @@ mermaid.js 12.3 draws all diagrams; their look is set by `groveConfig` in `page.
 - `htmlLabels: false`, so labels are drawn as SVG text, which is the only way the canvas can capture them. Every diagram is drawn onto a canvas and captured as PNG.
 - Mermaid 12 needs WebKit from Safari 17.4 or later: `mermaidSVG` checks first and throws `render.OldWebKit` on older versions, which the preview replaces with a message asking the user to update macOS ("Mermaid diagrams need Safari 17.4 or later: update macOS in System Settings → General → Software Update").
 
-Colors: `mdPalette` in `ui/mdrender.go` computes them from the theme (background, text, line, accent, node fill, border); the JSON goes in `Request.Palette` and is part of the cache key. When the theme changes, the old image stands in while the new one renders. The background is taken from the window background of mygo's light / dark theme, not from the current element's `Background` (if it differed between layout and drawing, the diagram would be rendered twice).
+Colors: `mdPalette` in `ui/mdrender.go` computes them from the theme (background, text, line, accent, node fill,
+border); the JSON goes in `Request.Palette` and is part of the cache key. When the theme changes, the old image stands
+in while the new one renders. The background is taken from the window background of mygo's light / dark theme, not from
+the `Background` around the preview, which is different in cards and on vibrancy.
 
 #### Math
 
 MathJax 4 (`tex-svg.js`, with the New Computer Modern font; the font chunks and the font extensions for mhchem / bbm / dsfont are in `mathjax/fonts/`, which `loader.paths.fonts` points to, so nothing is fetched from the network).
 
-- When the SVG contains only paths (`fontCache: "none"`, glyphs in `currentColor`), the SVG text is returned, `render` parses it with `ui.ParseSVG` into `Result.Vector`, and mygo draws it with the text color and pixel density at draw time.
+- When the SVG contains only paths (`fontCache: "none"`, glyphs in `currentColor`), the SVG text is returned, `render`
+  parses it with `ui.ParseSVG` into `Result.Vector`, and mygo draws it with the text color and pixel density at draw
+  time (inline math is painted from a bitmap of it in the text color, `mdPane.inkOf`).
 - Only output mygo can't draw, such as `<text>` (characters missing from the font, for example Chinese inside `\text{}`), is rendered as PNG.
 - Vector results don't depend on theme, scale or text color: `Get` hands back the same image (`near`) directly, without queuing.
 
 #### Hooking into the preview
 
-`mdRender` in `ui/mdrender.go` wires the renderer into `gmd.Options`: it installs `Code["mermaid"]`, `Math` and `InlineMath`, and `$…$` inline math relies on `ExtDollarMath`. Result keys include the theme and palette, and sizes are multiplied by the UI scale's `ZoomFactor`. It returns `Gen()`, which the preview uses as that column's key (when new inline math results arrive, paragraphs are laid out again). When there is no renderer (turned off in Settings, or not provided in tests), these hooks are removed and `$…$` isn't recognized either, staying as plain text.
+`mdPane.renderHooks` in `ui/mdrender.go` wires the renderer into `gmd.Options`: it installs `Code["mermaid"]`, `Math`
+and `InlineMath`, and `$…$` inline math relies on `ExtDollarMath`. Result keys include the theme and palette, and the
+pixel scale is the display's (noted while painting, `seenScale`) times the UI scale's `ZoomFactor`. The renderer, its
+`Gen()` and the scale are read into `mdRend` on every beat; when it changes (a new inline math result arrived, the
+window moved to another display), the views' options are refreshed and the paragraphs with math are laid out again. When
+there is no renderer (turned off in Settings, or not provided in tests), these hooks aren't installed and `$…$` isn't
+recognized either, staying as plain text; the preview is rebuilt when that changes.
 
 ### Preview hooks
 
-The preview (`markdownPreview` in `ui/mdpreview.go`) fetches the source every frame, runs it through `mdprep.Prepare`, then passes it to `mdShow`. Its options are `MarkdownOptions` from `app/markdown.go` (an attachment on the tab, `mdOptionsKey`; created on first preview and rebuilt after a rename or after the remote images setting changes, `ResetMarkdownOptions`), and all hooks are installed in `mdEnv.setup`:
+The preview (`markdownPreview` in `ui/mdpreview.go`) builds an `mdPane` over the tab's `mdView`. It compares the source
+on every beat (`mdPane.poll`), runs a new one through the `mdprep.Doc` (`Next`) and puts the result in the signals that
+gmd's views follow. Every gmd view in the preview (the whole document or a chunk, the body of a container, a table cell)
+gets its options and hooks from `mdPane.env`, an `mdEnv`; a changed style sheet, folder, renderer or remote images
+setting refreshes them:
 
-- Blocks: `CodeBlock` (`codeBlock` in `ui/mdblocks.go`) recognizes `grove-region` fences: front matter is drawn as a collapsible key-value card (`mdFrontMatter`), and cross-block containers read their pre-parsed align / summary / open / head HTML from `mdprep.Region.ParsedContainer()` and draw collapsible cards or aligned columns, rendering any header HTML through `Options.HTMLView` and the inner Markdown through a nested `ShareSelection` view (`mdEnv.nested`; options, `mdEnv`, alignment CSS and preprocessing result stay on the element's `ui.Local`). The `Block` hook is always installed: it places jump markers and the sync probes (below), and takes over Markdown paragraphs consisting only of images / linked images (`mdImageItems`) and tables with images (`ui/mdtable.go`).
+- Blocks: `CodeBlock` (`codeBlock` in `ui/mdblocks.go`) recognizes `grove-region` fences: front matter is drawn as a
+  collapsible key-value card (`mdEnv.frontMatter`), and cross-block containers read their pre-parsed align / summary /
+  open / head HTML from `mdprep.Region.ParsedContainer()` and draw collapsible cards or aligned columns, rendering any
+  header HTML through `Options.HTMLView` and the inner Markdown through a nested `ShareSelection` view (`mdEnv.nested`,
+  with its own `mdEnv` and preprocessing result). Cards stay open or collapsed while the text inside them is edited. The
+  `Block` hook (`mdEnv.block`) places the bar for the source's caret and the link button of headings (below), and takes
+  over Markdown paragraphs consisting only of images / linked images (`mdImageItems`) and tables with images
+  (`ui/mdtable.go`).
 - HTML: `Options.HTML` is left nil so every HTML block (and HTML-image-only paragraph) renders natively in `internal/gmd` (see [HTML blocks](#html-blocks) above); `Options.ImageError` (`mdImageError`) supplies the localized placeholder tooltips for `NoRemoteImages` and decode errors, and `Options.Strings.Details` supplies the default `<details>` summary.
-- Images all go through `PreviewImage` in `app/mdimages.go`, by two routes:
-  - Images gmd draws itself (Markdown's `![]()` that no hook took over, `<img>` / `<picture>` in HTML blocks, tables, nested views) reach it through `Options.Image` (`ImageSource`, set in `MarkdownOptions` and reused by `mdEnv.nested` and `mdImageTable`). gmd's own `Options.LoadImage` fallback, which keeps every image in the `Options` without a byte limit, isn't used by Grove.
-  - Images Grove builds itself (Markdown image-link badge rows in `mdImage` in `ui/mdblocks.go`) call `PreviewImage` directly.
-  - `PreviewImage` is a process-wide cache keyed by `imgCacheKey{key, scale}` (`scale = 0` for PNG/JPEG/native SVG so UI zoom changes never re-decode or duplicate bitmaps; non-zero `scale` only for WebKit-fallback SVGs), shared by all windows and previews, sized by pixel bytes (48 MB soft / 96 MB hard cap, max 256 entries; an SVG that mygo draws as vectors counts as `svgCostFactor` (4) × its source size, at least 64 KB; entries used within `imageHold` (2 s) are preserved up to the hard cap) that tells the UI to redraw once the background load finishes. At most `imageDecoders` (4) images are read and decoded at once. SVGs (including `<text>` badges) are parsed natively via `ui.ParseSVG` first without waking WebKit, falling back to the window's WebKit renderer only if native SVG parsing fails. When no Markdown preview is visible, `trimBackgroundTabs` periodically calls `MDMod.TrimIdleImages` and `MDMod.TrimIdleRender` (2 min idle threshold) to shrink idle image and diagram caches down to 4 MB, and trims hidden background tabs' `mdView` heavy caches, `svgCache`, and `Doc.TrimPreviewSource()` (preserving scroll state `mdView.list`).
+- Images all go through `PreviewImage` in `app/mdimages.go`:
+  - They reach it through `Options.Image` (`ImageSource`, set in `mdPane.env` for every gmd view of a preview), those
+    gmd draws itself as well as the badge rows Grove builds (`mdEnv.image`, over `Options.Picture`). gmd's own
+    `Options.LoadImage` fallback, which keeps every image in the `Options` without a byte limit, isn't used by Grove.
+  - `PreviewImage` is a process-wide cache keyed by `imgCacheKey{key, scale}` (`scale = 0` for PNG/JPEG/native SVG so UI
+    zoom changes never re-decode or duplicate bitmaps; non-zero `scale` only for WebKit-fallback SVGs), shared by all
+    windows and previews, sized by pixel bytes (48 MB soft / 96 MB hard cap, max 256 entries; an SVG that mygo draws as
+    vectors counts as `svgCostFactor` (4) × its source size, at least 64 KB; entries used within `imageHold` (2 s) are
+    preserved up to the hard cap) that tells the UI once the background load finishes; the views ask again on the next
+    beat (`Options.ImageVer`). At most `imageDecoders` (4) images are read and decoded at once. SVGs (including `<text>`
+    badges) are parsed natively via `ui.ParseSVG` first without waking WebKit, falling back to the window's WebKit
+    renderer only if native SVG parsing fails. Once no Markdown preview has been open in the window for 2 minutes
+    (`mdIdle`, `mdIdleTrimAge`), `MDMod.TrimIdleImages` and `MDMod.TrimIdleRender` shrink the image and diagram caches
+    to 4 MB. `trimBackgroundTabs` drops the preprocessed source of previews in tabs hidden for long (`mdTrim`,
+    `Doc.TrimPreviewSource`) and keeps their scroll position (`mdView.scroll`).
   - It accepts local files (read relative to the document's folder), `data:` URLs and remote URLs; remote ones are fetched in the background via `FetchImage` (GET only, no cookies, 8 MB limit, at most 6 at once; stubbed out in tests). Bitmaps whose header claims more than `docs.MaxImagePixels` (50 megapixels) aren't decoded and show an error. `http:` URLs aren't loaded (`imageKey` returns `errInsecure`). The `NoRemoteImages` setting turns off remote images, showing only their alt text. `ForgetImages` clears the process-wide cache (for tests).
-- Theme: `mdTheme` in `ui/mdtheme.go` adjusts font size, line height, and heading and block spacing on top of mygo's default theme, using the editor font for code; the VS Code style follows its `markdown.preview.fontSize` 14 / `lineHeight` 1.6. Cached per (UI theme, font, style).
+- Theme: `mdTheme` in `ui/mdtheme.go` adjusts font size, line height, and heading and block spacing on top of mygo's
+  default theme, using the editor font for code; the VS Code style follows its `markdown.preview.fontSize` 14 /
+  `lineHeight` 1.6. It is computed when the preview is built; a change of theme or style rebuilds the window
+  ([ui.md](ui.md#when-the-window-is-rebuilt)).
 - Emoji shortcodes: see `internal/emoji` above.
 - Links:
-  - `LinkMenu` (`mdLinkMenu` in `ui/mdlinks.go`): Open Link and Copy Link, plus Copy Path and Show in Finder for local files, followed by editing items for the selected text.
-  - `Preview` (`mdLinkPreview`): resting on a link to a local file shows its path within the repository (written as `~/…` outside a repository), or says if it can't be found. gmd asks for it for every link on every frame: `mdLinkRawPath` rejects external URLs and `#anchors` with zero allocations (ASCII byte scanning, no regex), and local path joining, stat and display formatting all stay inside the tooltip closure so they only run while hovered.
-  - `CodeLink` (`codeLink` in `ui/mdblocks.go`) turns inline code that looks like a path, and that exists under the document's folder or the repository root, into a link. ui only decides whether it looks like a path; whether the file exists is `MDMod.CodeLink` (`app/links.go`), which never stats on the main thread: answers are kept on the preview tab (`codeLinkState`, two generations of `mdCodeLinkMax`/2 entries, so the spans being drawn always stay), unknown ones are checked in a background batch and count as plain code until it answers and the view redraws. `MDMod.CodeLinkVer` feeds `Options.CodeLinkVer` (hashed from doc path, `checks` and `changed`) so steady frames skip per-span `CodeLink` re-checks in O(1). When the content changes (`adopt` → `RecheckCodeLinks`) the old answers keep being served and are checked again in the background, so a file created since then is found without the links flickering.
-  - All of these only stat on the main thread; they never read contents.
+  - `LinkMenu` (`mdPane.linkMenu` in `ui/mdlinks.go`): Open Link and Copy Link, plus Copy Path and Show in Finder for
+    local files, followed by editing items for the selected text.
+  - `Preview` (`mdLinkPreview`): resting on a link to a local file shows its path within the repository (written as
+    `~/…` outside a repository), or says if it can't be found. gmd asks for it when it builds a link: `mdLinkRawPath`
+    rejects external URLs and `#anchors` with zero allocations (ASCII byte scanning, no regex), and local path joining,
+    stat and display formatting all stay inside the tooltip closure so they only run while hovered.
+  - `CodeLink` (`mdPane.codeLink` in `ui/mdblocks.go`) turns inline code that looks like a path, and that exists under
+    the document's folder or the repository root, into a link. ui only decides whether it looks like a path; whether the
+    file exists is `MDMod.CodeLink` (`app/links.go`), which never stats on the main thread: answers are kept on the
+    preview tab (`codeLinkState`, two generations of `mdCodeLinkMax`/2 entries, so the spans being shown always stay),
+    unknown ones are checked in a background batch and count as plain code until it answers. `MDMod.CodeLinkVer` feeds
+    `Options.CodeLinkVer` (hashed from doc path, `checks` and `changed`): the view asks `CodeLink` about its spans again
+    only when it changes. When the content changes (`adopt` → `RecheckCodeLinks`) the old answers keep being served and
+    are checked again in the background, so a file created since then is found without the links flickering.
+  - The link menu and the tooltip stat on the main thread, when they open; none of these ever reads contents.
 
 Clicking a link (`MarkdownLink` in `app/markdown.go`): `#heading` scrolls to that heading; http, https and mailto are handed to the system; anything else is treated as a file path (relative to the document's folder, optionally with `:line[:col]`) and opened in the editor — Markdown files open straight into the preview (scrolling to the heading if there's a `#fragment`), and directories are revealed in the file tree. Other schemes aren't opened.
 
 ### Jumping
 
-Clicking a `#heading` link sets `d.Anchor`; clicking an item in the sidebar outline, or scrolling the editor alongside, sets `d.AnchorLine` (1-based).
+Clicking a `#heading` link sets `Doc.Anchor` (`SeekHeading`); clicking an item in the sidebar outline, or scrolling the
+editor alongside, sets `Doc.AnchorLine` (1-based, `SeekLine`). `mdPane.seek` serves both on the next beat by scrolling the
+block to the top of the view:
 
-- `markdownPreview` only honors values present at the start of the frame (one set by clicking a link during this frame takes effect next frame).
-- When the `Block` hook reaches that heading / the top-level block covering that line, it places an invisible marker taller than the view (`mdMarker`) and calls `ScrollIntoView`, which scrolls that block to the top.
-  In a top-level block the marker (and the source cursor's bar) goes inside the block's probe, so the hook adds the same
-  elements every frame; gmd also keys each block's own content (`blockBodyKey`). Otherwise the marker, present one frame
-  and gone the next, shifts the identity of the block after it: that frame the block reads someone else's frame from
-  the previous frame, and a table taking the 1-pixel marker's width as its column width lays out at min-content, over
-  a thousand pixels too tall, so the preview jumps on every step while following the editor.
-- Space below the content (`mdView.tail`): like the editor's `scrollBeyondLastLine` (ged's `Diff.tail`), a document
+- A line is looked up among the laid-out top-level blocks (`mdView.laidBlocks`), a heading by its slug in the chunks on
+  screen and in the nested views (open `<details>`), then among the slugs of the chunks that aren't laid out
+  (`mdChunk.slugs`).
+- When the target isn't laid out yet, the list first scrolls to its chunk (`mdPane.jump`) and a frame loop tries again on
+  the following frames, at most `mdSeekTries` (8) times.
+- Space below the content (`mdPane.tail`): like the editor's `scrollBeyondLastLine` (ged's `Diff.tail`), a document
   taller than the view gets roughly a view's height of space below its last block (the view's height minus 2 em), so the
   last block can scroll up to the top; at the end of the file the editor and the preview stop on the last line
   together instead of the preview reaching its bottom while the editor still has a screen to go. A document that fits
   gets the usual 48 px and doesn't scroll. Chunked previews are always large and always get it.
-- If nothing is found, it shows a notice (`#heading`) or gives up silently (line numbers).
+- If there is no such heading, it shows a notice; a line that can't be reached is given up silently.
 
 ### Large files
 
-After preprocessing, documents over 32 KB (`mdChunkMin`) with no footnotes are split into chunks by top-level blocks (`mdSplit`: a new chunk starts at the next heading once a chunk reaches 512 bytes, or at any block once it reaches 4 KB). Each chunk is its own `mdShow` view, placed in a `ui.List` that lays out only the visible ones.
+After preprocessing, documents over 32 KB (`mdChunkMin`) with no footnotes are split into chunks by top-level blocks
+(`mdSplit`: a new chunk starts at the next heading once a chunk reaches 512 bytes, or at any block once it reaches 4
+KB). Each chunk (`mdChunk`) is its own gmd view, a row of a `ui.List` that lays out only the visible ones.
 
-- When jumping to a place not yet laid out, it first does `ListState.ScrollTo` to that chunk (`seekChunk`), and places the marker next frame once the chunk is laid out, trying for at most a few frames.
+- When the source changes, `mdMatch` matches the new chunks to the old ones: unchanged chunks keep their views, and an
+  edited one only gets its new source, so its view changes just the blocks that differ.
 - The line range of each chunk's last block extends up to the first line of the next chunk.
-- `mdView` (in ui's per-tab `tabView`; started over when a side preview follows a different source) remembers the preprocessing result, the chunks and the list position: switching between source and preview doesn't preprocess again; when the source changes while typing, it waits for a 150 ms pause before laying out again (`mdSettle`), but right after switching over (not drawn for 500 ms, `mdIdle`) it lays out immediately.
+- `mdView` (an attachment on the tab, `mdViewKey`; started over when a side preview follows a different source) remembers
+  the preprocessing result, the chunks and the scroll position: switching between source and preview doesn't preprocess
+  again. When the source changes while typing, the preview waits for a 150 ms pause before taking it over (`mdSettle`);
+  a preview that has just been opened takes it at once.
 
 ### Side-by-side preview
 
@@ -187,37 +285,52 @@ After preprocessing, documents over 32 KB (`mdChunkMin`) with no footnotes are s
 
 - It is a `docs.MDPreview` tab: `Side.Source` (`docs.SidePreview`) points to the source file's Doc, and its Key is `(MDPreview, Root, Rel)` (an absolute path when outside a repository).
 - It goes into the neighboring group (moving there if a neighboring group already exists; with only one group, `splitOff` splits off a new group to the right), as a pinned tab. On opening, it scrolls to the section the editor is currently showing, and the keyboard goes back to the source file.
-- It doesn't read from disk; it takes `Side.Source`'s buffer every frame.
-- When the source file's editor isn't visible (the preview was dragged into the same group, or the source file is showing the in-place preview; `App.EditorShown`), the preview doesn't follow it: an invisible editor isn't laid out, and its `TopLine` stays at the last frame drawn.
+- It doesn't read from disk; it shows `Side.Source`'s buffer.
+- When the source file's editor isn't visible (the preview was dragged into the same group, or the source file is
+  showing the in-place preview; `EdMod.EditorShown`), the preview doesn't follow it: an invisible editor isn't laid out,
+  and its `TopLine` stays at the last frame drawn.
 - These tabs aren't saved in the session (state.json is unchanged).
 
 #### Mapping to the source (`ui/mdsync.go`)
 
 Modeled on VS Code's Markdown preview:
 
-- Probes: each top-level block contains an invisible probe filling it (`mdEnv.topBlock`), which records the block's line range and its frame from the previous frame in `mdView.blocks`; `lineAt(y)` converts a position within a block proportionally into a fractional line number.
-- Spread by screen rows: as in VS Code, the span from the top of one block to the top of the next (including the gap between them) maps to the span from the block's first line to the next block's first line. Within it, positions are spread by the source editor's screen rows (`Doc.RowOf` / `LineAtRow`, accounting for ged's wrapping and folding; in mygo's editor each line is one screen row), not by source line count. With line counts, a paragraph wrapped onto three rows and the blank line after it would each count as one line, so when the editor scrolls at a steady speed the preview would alternate between fast and slow frames.
-- When placing the jump marker, the frames of this block and the next are both taken from the previous frame's `mdView.prev` (measured in the same layout pass, so while scrolling the difference doesn't carry a frame's worth of scroll).
+- `mdView.laidBlocks` measures the laid-out top-level blocks whenever a position is needed: the source lines each covers
+  and its bounds in the window (`mdBlock`). `lineAt(y)` converts a position within a block proportionally into a
+  fractional line number, and `offset` converts a line back into a distance from the block's top.
+- Spread by screen rows: as in VS Code, the span from the top of one block to the top of the next (including the gap
+  between them) maps to the span from the block's first line to the next block's first line. Within it, positions are
+  spread by the source editor's screen rows (`Doc.RowOf` / `LineAtRow`, accounting for the editor's wrapping and
+  folding; when there is no editor, each line is one screen row), not by source line count. With line counts, a
+  paragraph wrapped onto three rows and the blank line after it would each count as one line, so when the editor scrolls
+  at a steady speed the preview would alternate between fast and slow frames.
 - `RowOf` / `LineAtRow` use ged's `etops`, computed only from estimated wrap counts (`TopLine` still uses `tops`, from actual layout): while scrolling, newly laid-out lines differ from the estimates, so `tops` changes and so does the denominator of the in-block ratio, making the preview jump around; `etops` is recomputed only when the lines, width or font change, and stays put while scrolling.
-- For a chunked preview (`seekChunk`), if the block that needs the marker was already laid out last frame, it places the marker directly instead of first doing `ScrollTo` to the chunk's start; otherwise it would flicker between the chunk start and the original spot every other frame.
-  Blocks that draw nothing (`<style>`, comments) are always zero height, so they count as laid out when another block in
-  the same chunk was (chunks are laid out whole); otherwise scrolling the editor through a long `<style>` block flickers the same way.
 
 #### Two-way sync
 
-- Editor → preview: when `Doc.TopLine()` changes (for ged it's `Editor.TopLine`, fractional: how much of the top line has scrolled past), `AnchorLine` is set and the fraction stored in `mdView.frac`, and when placing the marker it is moved proportionally into the block. This corresponds to VS Code's `scrollPreviewWithEditor`; the `NoPreviewSync` setting (`noPreviewScrollSync` in state.json) turns it off.
-- Preview → editor: when the pointer is over the preview and the line at the preview's top changes, `Doc.ScrollToFrac` (ged's `ScrollToLineFrac`, which stops partway through that line by the fraction) scrolls the editor. This corresponds to VS Code's `scrollEditorWithPreview`; the `NoEditorSync` setting (`noEditorScrollSync`) turns it off.
+- Editor → preview: when `Doc.TopLine()` changes (ged's `Viewport.TopLine`, fractional: how much of the top line has
+  scrolled past), `followEditor` sets `AnchorLine` and keeps the fraction beside it (`mdSync.frac`), so `seek` scrolls
+  proportionally into the block. This corresponds to VS Code's `scrollPreviewWithEditor`; the `NoPreviewSync` setting
+  (`noPreviewScrollSync` in state.json) turns it off.
+- Preview → editor: when the preview scrolls with the pointer over it, `leadEditor` finds the line at its top and
+  `Doc.ScrollToFrac` (ged's `ScrollToLineFrac`, which stops partway through that line by the fraction) scrolls the
+  editor. This corresponds to VS Code's `scrollEditorWithPreview`; the `NoEditorSync` setting (`noEditorScrollSync`)
+  turns it off.
 - After one side drags the other along, for `mdSyncQuiet` (200 ms) changes on the other side only update the baseline and aren't sent back, so the two sides don't pull each other back and forth.
 
 #### Other mappings
 
-- The block containing the source file's caret gets a vertical bar on its left (VS Code's `markEditorSelection`, drawn in `topBlock`).
-- Double-clicking the preview (the scroll container's `HandleInput`, `Clicks == 2`) runs `RevealSource` next frame to go back to that line (VS Code's `doubleClickToSwitchToEditor`).
+- The block containing the source file's caret gets a vertical bar on its left (VS Code's `markEditorSelection`, built
+  by `mdEnv.marks`).
+- Double-clicking the preview (`mdPane.track` observes the scroll container's input) runs `EdMod.RevealSource` once the
+  click is over, to go back to that line (VS Code's `doubleClickToSwitchToEditor`).
 - Hovering to the left of a heading shows 🔗 (`headingLink`); clicking it copies `repo-relative-path#slug` and scrolls to the heading.
 
 #### Following the current tab
 
-- When the keyboard switches to another Markdown file in another group (one without its own side-by-side preview), `FollowSidePreview` retargets this preview to it and scrolls to where that editor is currently looking.
+- When the keyboard switches to another Markdown file in another group (one without its own side-by-side preview),
+  `FollowSidePreview`, called on every beat, retargets this preview to it and scrolls to where that editor is currently
+  looking.
 - A preview whose source tab is gone (when the preview tab is pushed out by `addDoc` without going through `RemoveDoc`) also follows, so it follows first and then checks whether the source file still exists.
 - `view.markdownLockPreview` ("Lock Preview" is also in the tab context menu) locks it so it doesn't follow; its title becomes `[Preview] x` (unlocked it's `Preview x`).
 - When the source file is closed (`RemoveDoc` → `closeSidePreviews`), the preview switches to another copy of the same file, or closes along with it if there is none.

@@ -49,7 +49,7 @@ so fix it instead of retrying. The causes found so far:
   concurrently, so it sometimes asked another repo's server and waited out the full 15 s. Look things up by a key
   (the server's root, the file's path) rather than by position.
 - **Checking right after an asynchronous step.** "The server is up" doesn't mean "didOpen arrived". Wait for the
-  thing you check (`wait(…)` / `testutil.WaitFor`), not for an earlier step.
+  thing you check (`wait(…)`, from `testutil.Waiter`), not for an earlier step.
 - **A key pressed while a command is still starting.** `TestListJSON` pressed ⌃C as soon as `sleep 30` showed as busy,
   but the shell hands the terminal to the child before the child has become `sleep`; until then the child still
   ignores SIGINT like the interactive shell, so the ⌃C was lost and the wait ran out (seen on the macOS runner). Press
@@ -109,7 +109,7 @@ packages are unit tested with temporary directories and temporary repos, and run
 
 ### UI
 
-`internal/ui` uses `ui.NewTester` to drive the whole window in memory without opening a real window. The App + Tester
+`internal/ui` drives the whole window in memory with mygo's `Tester`, without opening a real window. The App + Tester
 setup, the waiting helpers and the state accessors come from the driver `internal/uitest` (`newUI` / `newDriver` wrap
 `uitest.Start`); the queue comes from `internal/testutil`. `Start` replaces every system seam on `a.W.Host`: the
 browser, Finder and Quick Look do nothing, the open / save panels answer as if cancelled and Move to Trash fails, so a
@@ -122,21 +122,34 @@ test can't reach the real Trash or system panels by accident; a test that needs 
   repos and their status (`Repos` / `Status` / `Worktrees` / `Queued`, in `repos.go`), a repo's history (`Commits` /
   `HistReady` / `ExpandedCommit`, in `history.go`), a tab's state (`Rel` / `Kind` / `Loading` / `Buf`, in `docs.go`) and
   the palette, search and terminals (`PaletteItems` / `SearchDone` / `Term`, in `workspace.go`).
-  The refactor moves `App` / `Repo` / `Doc` fields and replaces mygo's `editor.State`; going through the driver keeps
-  those moves out of the test files. If a test needs state the driver doesn't offer yet, add an accessor there.
-
+  `App` / `Repo` / `Doc` fields move; going through the driver keeps those moves out of the test files. If a test needs
+  state the driver doesn't offer yet, add an accessor there.
+- `uitest.Tester` wraps mygo's `Tester` (`tester.go`, `menu.go`):
+  - `Frame()` first has the window read `app`'s state again (`Beat`), then draws until no more frames are requested, at
+    most four. That lets a test change `app` directly and look at the result.
+  - The input helpers (`Click`, `Key`, `Move`, `Scroll`…) don't beat. A real window reads `app` again only after input, a
+    command or `a.W.Update`, so a callback that forgets to say it changed something (`act` in `ui/live.go`) fails a test
+    that looks at the screen right after the input, before any `Frame()`.
+  - `ClickAt` repeated at the same point is a double click, then a triple click; `Advance` half a second or more in
+    between for separate clicks. `Advance(d)` runs what is due within d; it is the only way to wait for a timer.
+  - `Find` returns the whole box of an element, clipped or scrolled out of sight or not. `Visible` returns the part that
+    shows, false when there is none.
+  - Menus are drawn in the window: `Menu()` lists the outermost open menu ("-" is a separator), `ChooseMenuItem(path...)`
+    clicks through submenus and reports a disabled item as an error, `CloseMenu()` closes without choosing.
+  - `newTester` makes one for a window or widget other than the workbench.
 - UI tests also run under `-race`. For example, renaming changes document fields on the main thread, so a background
   file read has to copy those fields first; only UI tests cover races like this.
 - Every entry point of a new feature (shortcut, title bar button, sidebar page, panel item, context menu, ⌘-click in
   the terminal) must actually be triggered by a Tester test.
-- The Settings window uses a second Tester (`ui.SettingsView(a)`) that shares one `App` with the main window.
-- `newUI` draws the editor area's start page empty (`bareStartPage = true`): the start page lists file names and words
-  like "Worktrees" that would collide with those in the sidebar and right panel (the Tester finds elements by text, and
+- The Settings window uses a second Tester (`newTester(t, SettingsView(a), …)`) that shares one `App` with the main
+  window.
+- `newUI` draws the editor area's start page empty (`winOf(a.W).bareStart = true`): the start page lists file names and
+  words like "Worktrees" that would collide with those in the sidebar and right panel (the Tester finds elements by text, and
   `HasText` matches substrings). Tests that need the start page set it back to `false` after `newUI` and restore it with
   `t.Cleanup`.
 - For the English UI use `i18n.Set("en")` + `Tester.SetLocale(i18n.Locale())`; `TestEnglishUI` checks that the main
   window, context menus and the Command Palette contain no Chinese.
-- Things to watch out for when writing Tester tests are in the "Tests and Tester" section of
+- Things to watch out for when writing Tester tests are in the "Testing and Tester" section of
   [mygo-pitfalls.md](mygo-pitfalls.md).
 
 ### Multiple repos
@@ -175,7 +188,7 @@ Tests involving write operations all use temporary repos; real repos are only us
   `TestGitOps` (stage / unstage / discard a hunk, J / K, ⌥J / ⌥K).
 - **Line staging**: `TestLinesPatch` feeds patches from `LinesPatch` to `git apply --cached` / `git apply` (paired
   lines, extra lines, only the old side selected, no trailing newline), and `TestLinesEdits` checks the pairing rules;
-  the UI's `TestLineStaging` selects lines with `DiffModel.LineSelection`, stages / unstages / discards once each, and
+  the UI's `TestLineStaging` selects lines with `DiffModel.SetSelectedLines`, stages / unstages / discards once each, and
   compares against `git diff --cached`.
 - **blame**: `TestBlameParse` in `internal/git` runs a real `git blame --porcelain` (`--author` / `--date` pin the
   author and time zone, a rename with `git mv`, an uncommitted change to the last line); the UI's `TestBlameGutter`
@@ -193,8 +206,9 @@ Tests involving write operations all use temporary repos; real repos are only us
 
 ### Web pages and clipboard
 
-Tests replace `App.OpenURL` with a function that only records the address without opening a browser, and use made-up
-remote URLs, so nothing touches the network. Clipboard operations go through the window's `Process` (`a.W.Proc.CopyText` /
+`uitest.Start` replaces `a.W.Host.OpenURL` with a function that opens nothing (a test that checks the address installs
+one that records it with `uitest.OnOpenURL`), and tests use made-up remote URLs, so nothing touches the network.
+Clipboard operations go through the window's `Process` (`a.W.Proc.CopyText` /
 `ReadClipboard` / `CopyFiles`); both test packages' `TestMain` set `app.System = app.System.Offline()`, an in-process
 clipboard, so the system clipboard is never touched. A test that checks what was copied replaces `a.W.Proc.CopyText`
 (or `app.System.CopyText` before it creates the App).
@@ -205,7 +219,7 @@ clipboard, so the system clipboard is never touched. A test that checks what was
   initial state (bottom panel open or closed, `terms` in the session) has to be written before `newUI`.
 - `readyPane` waits for the shell prompt; `typeLine` types a line and waits for output (`testutil.WaitTerm` /
   `WaitTermGone`).
-- Starting on demand is checked with `App.StartedPanes()` (the number of shells started and still running); sessions
+- Starting on demand is checked with `a.Term().StartedPanes()` (the number of shells started and still running); sessions
   are checked through `sessions[…].terms` after `Flush`, calling `EvalSymlinks` before comparing directories.
 - ⌘-click in the terminal uses `Tester.HoldModifiers(Cmd)` + `Move` vertically, finds link positions with
   `Terminal.HoveredLink()`, and checks opened URLs with `Tester.OpenedURLs()`.
@@ -222,7 +236,7 @@ clipboard, so the system clipboard is never touched. A test that checks what was
   `WORKBENCH_TERMD_HELPER=1` and the `termd` argument), and shuts it down at the end.
 - UI tests replace `app.System.TermdStart` with an in-process `Server`, and the `termDaemon` setting is written into
   state.json before `newUI`. `termKey` goes through `a.W.Update`, so after typing, use `wait(...)` until the queue has
-  been processed; to type into the terminal again after ⇧⌘C, first do `a.RequestTermFocus(nil); tt.Frame()`.
+  been processed; to type into the terminal again after ⇧⌘C, first do `a.Win().RequestTermFocus(nil); tt.Frame()`.
 - **Smoke test** (real app and termd): use a separate `WORKBENCH_STATE` / `WORKBENCH_LOGS` so the instance has its own
   termd.
   1. Launch the first time with `WORKBENCH_TERM_CMD='echo MARK-$$'`, wait for the prompt, then end the app with TERM;
@@ -244,8 +258,9 @@ clipboard, so the system clipboard is never touched. A test that checks what was
 
 - **Accessibility labels**: `TestAccessLabels` walks through a dozen or so states of the main window, every page of
   Settings and the About window, checking that buttons have names a screen reader can use. New regions / overlays /
-  windows need drawing steps added to the test before they are covered. `TestAccessProbe` checks that the fields read
-  via reflect still match; when upgrading mygo, it is the first to fail.
+  windows need drawing steps added to the test before they are covered. The check reads the accessibility tree
+  (`Tester.Access()`), which holds every element that can be clicked or focused, so anything clickable needs a name.
+  `TestAccessProbe` checks the check itself: of three controls it must report exactly the unnamed one.
 - **Opening paths**: `TestOpenArgs` tests on temporary repos (in the workspace, outside the workspace, a plain
   directory, not found, another `.code-workspace`), and confirms after "Add Repository" that the contents of the
   `.code-workspace` are completely unchanged.

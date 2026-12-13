@@ -55,8 +55,10 @@ Docs:
      `~/Library/Application Support/Grove/`, `~/Library/Logs/Grove/`, and a running Grove instance and its termd (see
      "Single instance" below).
 3. **mygo is pinned to the version in go.mod**. Before upgrading, run the full test suite (including `-race`).
-   `TestAccessLabels` uses reflect to read unexported Tester fields; if those fields change, `TestAccessProbe` fails
-   first. `TestVersions` checks that the compiled-in mygo version matches go.mod. Never run `go get -u` in CI.
+   `TestAccessLabels` reads the accessibility tree through the Tester's public `Access()`, but the bits it looks for
+   (`accessDisabled`, `accessPress`) copy values internal to mygo: compare them too. `TestAccessProbe` checks the check
+   itself (exactly the one unnamed control is reported). `TestVersions` checks that the compiled-in mygo version matches
+   go.mod. Never run `go get -u` in CI.
 4. **Look at the UI through screenshots**: coding agents usually lack Screen Recording / Accessibility permissions, so
    they inspect the UI through headless Tester screenshots (`WORKBENCH_SHOT`) and `WORKBENCH_CAPTURE`. Things that can't
    be captured (system menus, native dialogs, vibrancy, input methods, native drag and drop) must be called out in the
@@ -181,20 +183,22 @@ of [docs/release.md](docs/release.md)). A test that fails on CI and passes on re
 `race.go` / `norace.go`), otherwise it stays as written. Write new timing assertions the same way.
 
 **Icons and icon buttons**: icon sizes only use the three constants in `widgets.go`: `iconInline` (11, small marks that
-follow text), `iconRow` (13, list rows, tabs, input fields) and `iconTool` (16, icon buttons); large icons in the
-middle of empty states use `iconEmpty`. `TestIconSizes` scans the source and fails if `Icon(...).FontSize` is given a
-number. Icon buttons use `toolButton` / `iconButton` (`toolSize`, 28 square), `rowButton` (20) and `toggleButton`;
-hand-built buttons get their look from `toolStyle`, and their hover fill is `toolFill`, not `SurfaceHover`. Button hit
-areas (side length of the square) only come from the sizes in `widgets.go`: new buttons use `toolSize` (28; title bar,
-card headers, sidebar headers) or `rowToolSize` (20; inside list rows). The other sizes are reserved for a few existing
-spots: `headToolSize` 26 (right history panel header), `midToolSize` 24 (Pull / Push in Git section headers, the
-expanded commit card, Review / Merge on worktree rows), `smallToolSize` 22 (worktree rows, filter toggles), `closeSize`
-18 (the × on tabs) and `tinyToolSize` 16 (the stop button after the status bar progress); use them only to line up with
-what's next to them. `TestButtonSizes` fails if `squareButton` / `iconActionSize` or the `Size` of `ButtonBase` /
-`ToggleBase` is given a number. Font sizes 12 / 12.5 / 14.5 and corner radius 5 also have constants (`sideSub` /
-`barFont` / `noteFont`, `bodyFont` / `sideMono`, `repoFont`, `rowRadius` / `ctlRadius`); `TestVisualConsts` fails on
-literal numbers. Shadows use `shadowCard` / `shadowLow` / `shadowFloat` / `shadowDialog` … from `widgets.go`
-(`el.Shadow(shadowDialog())`), and tooltips get their look from `tipStyle`.
+follow text), `iconRow` (13, list rows, tabs, input fields) and `iconTool` (16, icon buttons); large icons in the middle
+of empty states use `iconEmpty`: `wui.Icon(ic).Style(style.FontSize(iconRow))`. `TestIconSizes` scans the source and
+fails if that `FontSize` is given a number. Icon buttons use `toolButton(ic, tip, disabled, fn)` /
+`iconButton(ic, tip, fn)` (`toolSize`, 28 square), `rowButton(ic, label, tip, fn)` (20) and
+`toggleButton(ic, tip, on, fn)`; hand-built buttons get their look from `toolStyle(on)`, and their hover fill is
+`toolFill`, not `SurfaceHover`. Button hit areas (side length of the square) only come from the sizes in `widgets.go`:
+new buttons use `toolSize` (28; title bar, card headers, sidebar headers) or `rowToolSize` (20; inside list rows). The
+other sizes are reserved for a few existing spots: `headToolSize` 26 (right history panel header), `midToolSize` 24
+(Pull / Push in Git section headers, the expanded commit card, Review / Merge on worktree rows), `smallToolSize` 22
+(worktree rows, filter toggles), `closeSize` 18 (the × on tabs) and `tinyToolSize` 16 (the stop button after the status
+bar progress); use them only to line up with what's next to them. `TestButtonSizes` fails if `squareButton` /
+`iconActionSize` or a square `Width` / `Height` on `ButtonBase` / `ToggleBase` is given a number. Font sizes 12 / 12.5 /
+14.5 and corner radius 5 also have constants (`sideSub` / `barFont` / `noteFont`, `bodyFont` / `sideMono`, `repoFont()`,
+`rowRadius` / `ctlRadius`); `TestVisualConsts` fails on literal numbers. Shadows use `shadowCard` / `shadowLow` /
+`shadowFloat` / `shadowDialog` … from `widgets.go` (`el.Style(shadowDialog())`), and tooltips get their look from
+`tipStyle`.
 
 **New actions** go into the registry in `internal/app/commands.go` first (menus, shortcuts, hover tooltips and
 `docs/shortcuts.md` all come from it), then the UI calls them.
@@ -213,10 +217,10 @@ it runs only from that command; if it loses data, changes a remote or rewrites h
 Then run `TestShortcutConflicts`, `TestShortcutDoc -update` and `TestCatalog -update` and fill in `en.json`.
 
 **A dialog.** Define a struct in `app` for its state, give it the `dialog()` marker in `dialogs.go`, push it with
-`a.Win().ShowDialog(d)` and close it with `a.Win().Dismiss(d)` (cancel, Esc, clicking the scrim, done). There is no "open" flag: the UI
-draws `a.Win().Dialogs()` bottom to top every frame, so add a case for the new type where they are drawn. Text fields bind
-through the dialog's `Inputs()` accessor in `bind.go`. Decide in `switchTo` whether it survives a workspace switch (only
-alerts do).
+`a.Win().ShowDialog(d)` and close it with `a.Win().Dismiss(d)` (cancel, Esc, clicking the scrim, done). There is no
+"open" flag: `dialogs` in `ui/dialogs.go` builds a dialog once when it enters `a.Win().Dialogs()` and removes it when it
+leaves, so add a case for the new type there. Text fields bind with `bound(…)` to the dialog's `Inputs()` accessor in
+`bind.go`. Decide in `switchTo` whether it survives a workspace switch (only alerts do).
 
 **Async work.** No bare `go` in `app` (`app/go-stmts` = 0). Use `core.Go(scope, work, apply)` (or `core.Do` without a
 result): `work` runs in the background with a context, `apply` runs on the main thread. Pick the scope by what the result
@@ -225,10 +229,12 @@ belongs to: `repoScope(a, r)` (dropped when the repo is removed), `wsScope(a)` (
 state and use `core.GoLatest`; don't hand-roll generation counters (`gen-fields` = 0). Long-lived loops (watchers, readers)
 use `core.Spawn`.
 
-**Giving a widget the keyboard.** In `app`: `a.Win().RequestFocus(FocusX)` (or `RequestFocusOn` / `RequestTermFocus` for a
-particular repo, pane or terminal tab). In the drawing function for that widget: `if act.TakeFocus(FocusX) { el.Focus(c) }` (`act` is the `app.WinMod` from `a.Win()`, through the view's consumer interface).
-A new target is a new `FocusTarget` constant in `focus.go`. There is one request per window; a later request replaces an
-earlier one.
+**Giving a widget the keyboard.** In `app`: `a.Win().RequestFocus(FocusX)` (or `RequestFocusOn` / `RequestTermFocus` for
+a particular repo, pane or terminal tab). Where that widget is built:
+`takeFocus(el, key, func() bool { return act.TakeFocus(app.FocusX) })` (`act` is the `app.WinMod` from `a.Win()`,
+through the view's consumer interface; `key` says which tab, repo or field it is, so the focus survives a rebuild of the
+window). A new target is a new `FocusTarget` constant in `focus.go`. There is one request per window; a later request
+replaces an earlier one.
 
 **Per-tab state.** State a module keeps per tab hangs on the tab as an attachment, not as a `docs.Doc` field
 (`fields/docs.Doc` only goes down): declare a key function `func xxxExtKey() docs.ExtKey[XxxState] { return
@@ -236,11 +242,12 @@ docs.ExtKey[XxxState]{Name: "app.xxx"} }` and read it with `docs.Ext(d, xxxExtKe
 `docs.ExtIf` (nil if never created). Set `Path: true` when the state depends on the file's path, so a rename rebuilds it.
 ui's view state for a tab is the `tabView` attachment.
 
-**Per-frame work.** Something every shown editor tab needs kept in sync each frame (diagnostics, LSP, inline blame…) goes
-into the sync list in `BeginFrame` (`frame.go`), never into a drawing function. Something that must wait until the frame
-has been built (changing a list while its rows are being drawn) is queued with `a.AfterFrame(fn)`; `EndFrame` runs it and
-asks for another frame. What a module must do after a repository has been read goes into `afterRefresh` in `watch.go`, in
-the order given there.
+**Per-beat work.** A window reads `app` again on every beat: after input, a command or `a.W.Update`. Something every
+shown editor tab needs kept in sync then (diagnostics, LSP, inline blame…) goes into the sync list in `BeginFrame`
+(`frame.go`), which runs before the views read, never into a view. Something that must wait until they have caught up
+(removing the repository whose menu is running) is queued with `a.AfterFrame(fn)`; `EndFrame` runs it and asks for
+another beat. What a module must do after a repository has been read goes into `afterRefresh` in `watch.go`, in the
+order given there.
 
 **A new `app` method.** It goes on the facade of the module whose state it reads or writes (`func (em EdMod) Xxx()` in an
 editors file; callers write `a.Ed().Xxx()`), not on `App`: `methods/app.App` only goes down. A module reaches another
@@ -260,15 +267,18 @@ accessor in the module's first file.
 on `Workspace` or `Repo`, and give other files methods rather than fields (`modules/cross-refs` = 0). Writes that must
 reach state.json call `a.MarkDirty()`, which queues a single `Flush`.
 
-**A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(a)` / `wsOf(a)`),
-concrete module facade values (`actEd app.EdMod`, `actTree app.TreeMod`, `actWin app.WinMod`, …), and either callbacks or
-one small interface (`xxxAppActs`, or a shared interface in `internal/ui/acts.go`) for what's left on `*app.App`, each at
-most 8 methods. Wider views also take `win *app.Window` / `wsp *app.Workspace` for window and workspace state. Only the ten
-composition functions (`View`, `root`, `center`, `sidebar`, `rightBar`,
-`bottomBar`, `titleBar`, `statusBar`, `dialogs`, `SettingsView`) take `*app.App` (`ui/app-param-funcs` = 10,
-`ui/narrowable-app-funcs` = 0). View-only state (scroll, hover, widget state) goes into
-`winState` / `wsView` in `ui/winstate.go`, not into `app`. See [docs/architecture/ui.md](docs/architecture/ui.md). A new
-region, overlay or window also needs a step in `TestAccessLabels`.
+**A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(win)` / `wsOf(win, wsp)`),
+concrete module facade values (`actEd app.EdMod`, `actTree app.TreeMod`, `actWin app.WinMod`, …), and either callbacks
+or one small interface (`xxxAppActs`, or a shared interface in `internal/ui/acts.go`) for what's left on `*app.App`,
+each at most 8 methods. A view function runs once: show `app` state through `read` / `readList` / `look` / `when`,
+rebuild a small block with `remake`, and wrap callbacks for pointer moves, scrolling, drag and drop and timers in `act`
+(`ui/live.go`). Wider views also take `win *app.Window` / `wsp *app.Workspace` for window and workspace state. Only the
+ten composition functions (`View`, `root`, `center`, `sidebar`, `rightBar`, `bottomBar`, `titleBar`, `statusBar`,
+`dialogs`, `SettingsView`) take `*app.App` (`ui/app-param-funcs` = 10, `ui/narrowable-app-funcs` = 0). View-only state
+is a signal or variable in the function that builds the element (hover, a half-done press), or, when it must outlive the
+element (scroll positions), goes into `winState` / `wsView` in `ui/winstate.go`; never into `app`. See
+[docs/architecture/ui.md](docs/architecture/ui.md). A new region, overlay or window also needs a step in
+`TestAccessLabels`.
 
 ## Single instance, real windows and measuring memory
 
@@ -332,16 +342,17 @@ Details are in [docs/architecture.md](docs/architecture.md) (overview and packag
   (`windows.go`) is the registry of open windows, and the windows share one `workspace.Store` (state.json);
   `internal/app/problems` is the problems module as its own package (it imports neither `app` nor `ui` and reaches the
   window through `problems.Host`, implemented in `app/probhost.go`)
-- `internal/ui`: pure UI. UI functions only read state and change it through `a.Exec(command id)` or `App` methods;
-  background goroutines get back to the main thread only via `a.W.Update`
+- `internal/ui`: pure UI. View functions run once and follow `app` through `ui/live.go`; they only read state and change
+  it through `a.Exec(command id)` or `App` methods; background goroutines get back to the main thread only via
+  `a.W.Update`
 - Logic that doesn't touch the UI: `internal/git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`,
   `graph`, `linediff` (line diff), `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`, `tasks`,
   `snippets`, `render` (Mermaid and math), the leaf packages `core` (async primitives: `core.Go` / `Do` / `Spawn` /
   `Latest`; no bare `go` in `app`), `textenc` (encoding detection), `shellrun` (running a formatter / linter command through the login shell), `text` (the text model over mygo's editor data types: its own `Buffer` / `Snapshot`, value types and aliases; the one seam to mygo's editor) and `langserver` (language server catalog). Logic
   packages may depend on the `i18n` leaf, never on `app` / `ui`
 - `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place; and the single-pane editor
-  that every text tab uses). It only uses
-  mygo's public text layout, drawing and input APIs, and knows nothing of Grove's theme or `internal/ui`
+  that every text tab uses), mounted by `mount.go` and redrawn through `Diff.Refresh`. It only uses mygo's public text
+  layout, drawing and input APIs, and knows nothing of Grove's theme or `internal/ui`
 - `internal/gmd`: Grove's own Markdown preview (parsing comes from mygo; layout, drawing, selection and copy are its
   own; styled HTML blocks are drawn as grid / flex / boxes using styles computed by `internal/css`).
   `internal/css`: CSS parsing and cascade (selectors, specificity, inheritance, `var()`), no UI

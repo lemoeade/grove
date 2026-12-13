@@ -4,6 +4,11 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Grove's interface is rebuilt on mygo 1.0 (still a beta): only what changed is updated, instead of going through the
+  whole window for every keystroke and pointer move. An update of the window takes a fourth to a seventh of the time it
+  used to, and typing in a large file a third.
+- Rows in context menus and button menus are a little closer together, so long menus fit on smaller screens.
+- In dark mode, text in the Settings and About windows has the same softer white as the main window.
 - Grove sends a macOS notification when an agent is waiting for you and its window isn't in front: which agent, which
   repository or worktree, and what it was doing. Click it to go to that terminal. It goes away once you've looked.
   "Notify when an agent is waiting for you" in Settings → Terminal turns it off.

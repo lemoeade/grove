@@ -2,8 +2,7 @@
 
 [← Architecture overview](../architecture.md)
 
-Per-repository file watching; the file tree's model, interaction and appearance; and Grove's own context menu (first
-built for the file tree, now used almost everywhere).
+Per-repository file watching; the file tree's model, interaction and appearance; and its context menu.
 
 ## File watching
 
@@ -128,63 +127,61 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   group, one file per row, with the matched characters highlighted (`HitRow`).
 - Following: switching tabs expands the tree down to that file, selects it and scrolls to it (`FollowCurrent`; the
   `TreeNoFollow` setting turns it off); ⌥⇧⌘E reveals it manually (`RevealCurrent`, command `file.revealCurrent`).
-- Sticky rows: while scrolling, the repository row and ancestor folders stick to the top (`stickyStack`, at most
+- Sticky rows: while scrolling, the repository row and ancestor folders stick to the top (`stickyPins` in `ui/treesticky.go`, at most
   `maxSticky` 3 levels), and the bottom level casts a shadow downward (`stickyShadow`: in light mode the same as the
   editor's sticky scroll, darker in dark mode), with no border line. Nothing sticks while filtering.
-  - The sticky stack reads `treeSpans` (`ui`'s view state) (the rows' positions in the previous frame), and after the list is built shifts
-    them to this frame by `sideShift` (the list's offset when last drawn minus this frame's), staying in the same frame as the rows.
+  - The stack is a `Placer` over the list. `List.Keep` has it placed again each time the list places its rows, so it works
+    from this frame's row positions and never trails the rows, however fast they scroll.
   - When the cursor row is covered, the stack yields (that level and the ones below aren't drawn), but only for the row
-    the cursor just moved to: `stickyYields` checks `wsOf(win, wsp).treeYield`; after the cursor moves, that row lands in the list,
-    and once the list scrolls again the stack stops yielding (otherwise the whole stack would vanish while scrolling past
-    the selected row). Rows entirely above the list (the two extra rows the list builds) don't make it yield.
-  - When `treeRootH` hasn't been measured, it is estimated from `treeRowH()`, and measured once the pinned level is drawn.
+    the cursor just moved to (`stickyYield`): once the list scrolls again the stack stops yielding (otherwise the whole
+    stack would vanish while scrolling past the selected row).
 - Indent guides are drawn by `drawGuides` (`el.Draw`); the `TreeNoGuides` setting turns them off.
 
 #### Scrolling
 
 `sideList` in `ui/widgets.go` is shared by the file tree, Git panel and search results; the state machine is in `uikit/sidescroll.go`.
 
-- The list `TrackScroll`s one `uikit.SideScroll` (`wsOf(win, wsp).sideScrolls`, keyed by `*ListState`).
-- Trackpad (precise) scrolling is left to mygo; mouse-wheel scrolling is handled by `sideWheel` (not with ⇧ / ⌃ held):
-  one notch (mygo's 40 DIP, `WheelLine`) is one row height, n rows after system acceleration move n rows, up to
-  `WheelMaxRows` 6 rows; `WheelGlide` glides to the accumulated target over 160 ms with a cubic ease-out, further notches in
-  the same direction keep accumulating, and the opposite direction restarts from the current position.
+- The list tracks the `ScrollState` in a `uikit.SideScroll`. The positions of the file tree, the Git panel and the
+  search results are kept in ui's view state (`wsView.scroll`), so they are where they were when the sidebar page comes
+  back.
+- Trackpad (precise) scrolling is left to mygo; mouse-wheel scrolling is handled by `SideScroll.wheel` (not with ⇧ / ⌃
+  held): one notch (mygo's 40 DIP, `WheelLine`) is one row height, n rows after system acceleration move n rows, up to
+  `WheelMaxRows` 6 rows; `WheelGlide` glides to the accumulated target over 160 ms with a cubic ease-out, further
+  notches in the same direction keep accumulating, and the opposite direction restarts from the current position.
 - The glide is `ScrollState.ScrollTo` with an animation: mygo keeps it going while the list measures new rows, and lets a list
   scroll issued midway (locating the current file, a click in the sticky stack) take over.
 - The wheel handler sits on the element around the list (`SideScroll.Attach`): on the list itself it would replace the list's own
   scrolling, the trackpad's too.
-- The file tree list installs its own `HandleInput` (for unselected-row press/drag selection and `treeCommands`), so it calls `sideWheel` inside that callback.
 
 #### Mouse clicks (issue #46)
 
-- A single click without ⌘ ⇧ ⌃ on an unselected file / folder row is handled by the row itself (`ui.treePress`;
-  `HandleInput` takes the press, move and release instead of passing them to the list):
-  - The row is selected on the frame of the press (`PressTreeRow`), with no separate "pressed" background (if it were one
-    shade darker than the selection, a click would go dark then light, which looks like a flash).
-  - Holding and dragging onto other rows selects while dragging (`DragTreePress`, finding rows via `treeSpans`; it doesn't auto-scroll at the list's edges).
-  - The file opens / folder expands only on release (`ReleaseTreePress`); mygo still reports that release as a click on
-    the row on the next frame, which `TreeRowClicked` swallows via `eat`. `eat` only covers the frame right after the
-    release (`ApplyTreeClick` clears it at the end of every frame), not a time window: however long you hold before releasing, it acts only once (issue #50).
-- Double-click: only file rows recognize it (open pinned; the second click on the same row within `treeDoubleClick`
-  500 ms). Folder / repository rows don't recognize double-clicks; every single click expands / collapses (like VS Code and
-  Zed). The row's own double-click count (`DoubleClicked`, reported on the second press) doesn't count for folders; only the release's `Clicked` does.
-- ⌘ / ⇧ clicks, double-clicks and presses on the arrow still go to the list / the arrow; an already selected row is still handled by itself (so it can be dragged). The arrow doesn't switch to a pointing-hand cursor.
-- Right-click doesn't change the selection (`fileList.MenuKeepsSelection = true`, so an existing multi-selection stays); when right-clicking a row outside the selection, the menu applies only to that row (`MenuRows`).
+- The list chooses on press (`SelectMany`, `DragSelect`); `fileTree.clicks` in `ui/treerow.go` opens on release, so there is
+  no separate "pressed" background (one shade darker than the selection, a click would go dark then light, which looks
+  like a flash). `treePress` remembers what the press found: whether the row was already selected (only then can it be
+  dragged, and a ⌘ / ⇧ click on it opens nothing), whether the drag selected other rows (the release opens nothing), and
+  whether it was the second press of a double click.
+- The cursor goes both ways: the list's `Select` signal is written back to `Tree.Sel` (`takeSel`), and moves made by `app`
+  (reveal, rows added or removed) reach the list on the next beat.
+- Double-click: only file rows recognize it (open pinned, `fileTree.activate`). Folder / repository rows don't recognize
+  double-clicks; every single click expands / collapses (like VS Code and Zed).
+- The arrow only expands / collapses: it leaves the selection alone and doesn't switch to a pointing-hand cursor.
+- Right-click doesn't change the selection (`MenuKeepsSelection`, so an existing multi-selection stays); when right-clicking a row outside the selection, the menu applies only to that row (`MenuRows`).
 
 #### Hover tooltips
 
-- Row tooltips don't use mygo's `Tooltip` (0.6 s, hard-coded in mygo): `uikit.TreeTip` (`uikit/treetip.go`) records since when
-  the pointer has rested on which row, and only after `TreeTipDelay` (0.5 s) does `ui/treetip.go` draw it in the Overlay,
-  attached below the row (`AttachTo`, flipping above when there's no room below).
-- Warm start: once one tooltip has shown, moving to another row shows its tooltip immediately; after the pointer leaves all
-  rows, or after a press / right-click, it waits again. After clicking a row (`Dismiss`) its tooltip doesn't show again until the pointer leaves.
+- Row tooltips are mygo's (`TooltipBase` in `ui/treetip.go`), after `treeTipDelay` (0.5 s, the theme's `TooltipDelay` around the
+  tree). mygo puts a tip centred above its element; a `Pose` moves it below the row, starting at the row's indent (above
+  when there's no room below), so it doesn't cover the previous row.
+- Warm start and dismissal are mygo's too: once one tooltip has shown, moving to another row shows its tooltip immediately;
+  after a press or a right-click it doesn't show again until the pointer leaves the row.
+- The text is asked for only while the pointer is on the row (a file takes an `Lstat`).
 - Small icons inside the row that have their own tooltips (the change dot, the link icon) take over when hovered. When the
   name is truncated (`cutName` measures text width), the first line of the tooltip is the full name.
 - Folder rows' tooltips include size and most recent change (`app/dirtip.go`): it only `Lstat`s files listed in the tree,
   computed in the background on first hover, counting at most `dirInfoCap` (50,000) files per folder.
-- File rows' tooltips include size and modification time, both the date and how long ago (`statTip` in `app/treeclip.go`). The `Lstat` runs in the background
-  (a network volume or a stalled disk must not hold up the frame): the first draw shows the tooltip without it (or with the
-  previous value) and the row redraws once the result is in.
+- File rows' tooltips include size and modification time, both the date and how long ago (`statTip` in
+  `app/treeclip.go`). The `Lstat` runs in the background (a network volume or a stalled disk must not hold up the
+  window): the tooltip first shows without it (or with the previous value) and is updated once the result is in.
 
 #### Multi-select and drag and drop
 
@@ -193,24 +190,24 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   within the same repository it's a move (`MoveTree`), from another repository it's a copy (`CopyTree`, asks first), and
   holding ⌥ copies (without asking); a selection spanning repositories doesn't move. When moving, folders, multiple items
   or tabs with unsaved changes ask first. Nothing is written to disk until you let go.
-- Every selected row hangs the same `TreeDrag` on itself every frame (`Element.Drag` reads it when the drag starts), so
-  `TreeDragOf` is cheap to ask again: with at most one row selected it is just that row (`MenuRows` doesn't scan the
+- A row asks for its `TreeDrag` when the drag starts (`dragSource` in `ui/treedrop.go`). `TreeDragOf` is cheap to ask again: with at most one row selected it is just that row (`MenuRows` doesn't scan the
   rows), with several it is cached against the row cache's key and the selected set (`treeDragCache`), and `outermost`
   looks up each row's parent folders instead of comparing every pair.
-- Hovering over a collapsed folder for a moment expands it (`DwellTree`).
+- Hovering over a collapsed folder for a moment expands it (`TreeDwell`, `OpenDropRow`). While a row is dragged, the rows it passes don't show their hover fill.
 - Dragging from Finder onto a folder row copies into it (asks first; items already in this repository are moved, `DropFiles`); dropping anywhere else in the window opens them.
 - Copying is implemented by `copyIn` / `copyDir` / `copyNode`: `os.CopyFS` errors out on symlinks, so here links are copied
   as links, regular files and folders keep their permission bits (both are chmodded after they are written, since the
   mode given at creation is masked by the umask), and pipes and the like aren't copied and report an error.
 - Dragging a tree row onto an editor group opens it in that group (`OpenDropped`), and onto a terminal pastes the absolute path; neither writes to disk or asks.
 - Drops from other apps (`app/datadrop.go`): onto an editor, inserts the text or opens the file (`DropOnDoc`); onto a terminal, inserts the paths (`DropOnTerm` / `ShellFiles`).
-- Repository rows can be dragged to reorder (`RepoDrag`; Move Up / Move Down in the repository menu do the same), landing in
-  `MoveRepo`: the repositories from the workspace file have their order written back to the `.code-workspace`'s `folders`
-  (`workspace.Reorder`, swapping only those entries and leaving everything else as is; entries are read the way `Load`
-  reads them, comments inside an entry included; if a repository isn't found among the entries or the file can't be
-  written, nothing is written and the change is rolled back); those added with "Add Repository" are recorded in the session; when a folder is open as the workspace, only
-  memory changes. In the UI, dragging and removing repositories only queue the move / removal with `a.AfterFrame`, which
-  `a.EndFrame()` runs after the list has been drawn, to avoid modifying the list in the middle of drawing a frame.
+- Repository rows can be dragged to reorder (`RepoDrag`; Move Up / Move Down in the repository menu do the same),
+  landing in `MoveRepo`: the repositories from the workspace file have their order written back to the
+  `.code-workspace`'s `folders` (`workspace.Reorder`, swapping only those entries and leaving everything else as is;
+  entries are read the way `Load` reads them, comments inside an entry included; if a repository isn't found among the
+  entries or the file can't be written, nothing is written and the change is rolled back); those added with "Add
+  Repository" are recorded in the session; when a folder is open as the workspace, only memory changes. In the UI,
+  dragging and removing repositories only queue the move / removal with `a.AfterFrame`, which `a.EndFrame()` runs once
+  the UI has caught up, so the list isn't changed from inside a handler of one of its own rows.
 
 #### File operations
 
@@ -222,8 +219,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 - Quick Look: Space (command `tree.quickLook`, `QuickLookChosen`) shows the cursor row (file, folder or repository row;
   with several rows selected, still only the cursor row, since the panel shows one item at a time) in the system Quick
   Look panel; it's also under More in the context menu.
-  - It goes through `App.Preview` (by default `mygo.Shell.PreviewItem`, available since mygo v0.9.0; replaced in tests),
-    view-only, never writing to disk; calling it again while the panel is open switches the item, and closing it is up to the panel.
+  - It goes through `Window.Host.Preview` (by default `mygo.Shell.PreviewItem`, available since mygo v0.9.0; replaced in
+    tests), view-only, never writing to disk; calling it again while the panel is open switches the item, and closing it
+    is up to the panel.
   - The panel is a system window, and while it's open it has the keyboard: ↑↓ don't move the file tree's selection; to
     switch, click back into the file tree and press Space again.
   - The file tree supports type-to-select (mygo's type-select): Space is registered as a shortcut, so when typing a name
@@ -271,7 +269,8 @@ UI icons are SVGs in `ui/icons/` (Phosphor 2.1.1, MIT; the file name is the icon
 
 #### Open Editors
 
-An "Open Editors" section can be added at the top of the sidebar (`ShowOpenEditors`, off by default, `app/openeditors.go`,
-UI in `ui/openeditors.go`): it lists all tabs by group (with a small title before each group when split), at most
-`OpenEditorsMax` 9 rows tall, scrolling beyond that; its collapsed state is in the workspace layout
-(`Panels.OpenEditorsFolded`). The section keeps no separate list; it is computed every frame by `OpenEditorRows()` (from `Groups()` / `GroupDocs`).
+An "Open Editors" section can be added at the top of the sidebar (`ShowOpenEditors`, off by default,
+`app/openeditors.go`, UI in `ui/openeditors.go`): it lists all tabs by group (with a small title before each group when
+split), at most `OpenEditorsMax` 9 rows tall, scrolling beyond that; its collapsed state is in the workspace layout
+(`Panels.OpenEditorsFolded`). The section keeps no separate list; it is computed on every beat by `OpenEditorRows()`
+(from `Groups()` / `GroupDocs`).

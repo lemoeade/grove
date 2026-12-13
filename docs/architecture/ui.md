@@ -1,79 +1,165 @@
 # The UI layer
 
-`internal/ui` draws every window from `app`'s state, once per frame. This page covers what a drawing function may read and
-change, where view-only state lives, how ui reports facts back to `app`, the shared widget package `internal/uikit`, and the
-checks that keep all of this in place. For `app`'s side of the protocol (frame phases, the dialog stack, focus requests,
-modules) see [app.md](app.md).
+`internal/ui` builds every window from `app`'s state and keeps it up to date. This page covers how a view is built and how
+state reaches it afterwards, what a view function may read and change, where view-only state lives, how ui reports facts
+back to `app`, the shared widget package `internal/uikit`, and the checks that keep all of this in place. For `app`'s side
+of the protocol (frame phases, the dialog stack, focus requests, modules) see [app.md](app.md).
+
+## How state reaches the screen
+
+A view function runs **once**: it builds elements, and from then on only bindings run. `app`'s state is plain Go fields
+that notify nobody, while mygo's bindings follow signals. The bridge between the two is `ui/live.go` on top of
+`uikit.Pulse`: one `winHook` per window content (the main window, Settings, About), created by `live`, whose pulse
+**beats** whenever app state may have changed. On a beat, everything read through the bridge is read again, and only what
+comes out different changes an element.
+
+### Reading
+
+| Helper | For |
+|---|---|
+| `read(fn)` | one value (a `Memo`): a text, a color's condition, a size |
+| `readList(fn)` | a list of values, for `wui.For` and `wui.List` |
+| `when(cond, then, otherwise)` | something that is there or not |
+| `remake(key, build)` | a small block that is rebuilt when the value read as its key changes |
+| `look(fn)` | a style that depends on state |
+| `bound(p, edited)` / `boundTo(get, set)` | a two-way signal for a text field, switch or select |
+| `onBeat(fn)` | an action after each beat: give focus, scroll a list, follow the app's selection |
+
+Rules:
+
+- A read returns a **value that `==` can compare** (a string, a small struct), not a pointer into app state. A pointer
+  stays the same when the fields behind it change, so the comparison says "unchanged" and the screen doesn't move. A
+  pointer is fine as an identity (`*app.Repo` as a key) next to the values that are shown.
+- State read outside a binding is read once, when the view is built. `if r.Loaded { … }` in a view function is a bug
+  unless the surrounding block is remade when it changes; write `when(func() bool { return r.Loaded }, …)`.
+- A block given to `remake` is thrown away and rebuilt: a text field's caret, an open menu or a half-finished click inside
+  it is lost. Keep blocks small, keep such elements outside them, or bind only the text and color that change.
+- What depends on the clock ("3 minutes ago", a spinner that only shows after a while) asks for its next beat with
+  `wakeIn` while it is being read; the earliest request wins and whoever still waits asks again.
+
+### When a beat happens
+
+`winHook.changed` schedules one beat after the current event; calling it several times in an event still gives one. It is
+called by:
+
+- any input inside the window: `observe` on the window's root, and on the root of each overlay (dialogs, the completion
+  list, hover cards). Click, key, text and menu handlers therefore change `app` directly and need nothing else;
+- `a.W.Changed()`, which `app` calls after a command has run (the menu bar doesn't go through window input) and after
+  every `a.W.Update` from a background goroutine;
+- `act` / `act1` / `act2` around the callbacks `observe` doesn't see: pointer moves, scrolling, dragging, timers, focus
+  changes. Such a handler that changes app state without the wrapper leaves the screen stale until something else causes a
+  beat;
+- `changedAll` for all windows at once: settings are shared, so a change in the Settings window reaches every window.
+
+One beat is `BeginFrame` (app) → `Pulse.Beat` → bindings and lists update → `EndFrame` (app), which may ask for another
+one; see [Frame phases](app.md#frame-phases). Frames that are drawn without a beat (caret blink, animations, scrolling,
+terminal output) run neither. Work that really belongs to every drawn frame, such as ged's scroll glide, uses mygo's
+`OnFrame` while it lasts.
+
+### When the window is rebuilt
+
+`View` builds `root` inside a `DynamicOn` over `rootKey`: the workspace, `lookKey` (theme, interface language, monospace
+font, window backdrop, selection style, frosted glass, vibrancy), plain tree icons, and `app.KeysRev` (shortcuts). When one
+of them changes, the whole content is built again. These change rarely and show up everywhere, which is why views use
+`vscode()`, `i18n.T`, `theme()` and `app.Tip` directly, without bindings. `Draw` callbacks take the theme from the painter
+(`p.Theme()`). The Settings and About windows (`sideWindow`) are rebuilt on `lookKey` only.
+
+A rebuild must not lose anything: state that has to survive it lives in `app`, in `winState` / `wsView` or on the tab
+([View state](#view-state)), and the keyboard goes back to where it was. mygo gives the focus to the element in the same
+place of the new content, so building twice from the same state has to produce the same tree (`TestRebuildKeepsFocus`);
+Settings also remembers which control had it (`settingsForm.keep`).
+
+What all three windows share is `setupWindow`: menus drawn in the window (see [menus.md](menus.md)), the theme
+(`followTheme`), zoom, the tooltip style and `observe` on the root.
+
+### Lists
+
+Long lists (file tree, Git panel, history, search results, palette) are `wui.List`s with a key per row. A row that keeps
+its key and item keeps its element: it moves, and its hover, a click in progress and the widgets in it survive. So the
+item is the row's identity plus what decides its **shape**, and what merely changes on a row (a count, a color, whether it
+is expanded) is read by the row itself:
+
+- The file tree's rows are keyed by `FileKey`; each row reads a comparable `treeRowVM` (`fileTree.rowVM`).
+- The Git panel's items are `ChangeRow.Shape()`, the row without the parts that change all the time (`gitItems`).
+- History rows are keyed by `histKey` and look up where their commit is now (`readCommit`).
+
+The list selects by key; `app` keeps a row index or a key of its own. `OnChange` carries the user's choice to `app`, and an
+`onBeat` carries a selection the app moved to the list. `listLook` (`look.go`) colors rows for the active and inactive
+list, see [look.md](look.md).
 
 ## Reading and changing state
 
-- ui reads state and changes it only through commands (`a.Exec(id)`) or named `App` methods. It never assigns to fields of
-  `app` types: `internal/arch` counts every such write, including taking a field's address, through any pointer
+- ui reads state and changes it only through commands (`a.Exec(id)`) or named `App` / module methods. It never assigns to
+  fields of `app` types: `internal/arch` counts every such write, including taking a field's address, through any pointer
   (`ui/state-writes`, gated at 0; `ARCH_DEBUG=1` lists them).
-- Widgets that need a pointer to bind to (a text field, a list selection, a splitter) get it from the binding accessors in
-  `app/bind.go`: `ListSel`, `PanelSize`, `SettingsInput`, `HistQueryInput`, each dialog's `Inputs()`, `EdNode.Share`,
-  `ViewSlot`… Nothing else hands ui a pointer into `app` state for writing.
+- Widgets that edit a field in place (a text field, a list selection, a splitter) get a pointer to it from the binding
+  accessors in `app/bind.go`: `ListSel`, `PanelSize`, `SettingsInput`, `HistQueryInput`, each dialog's `Inputs()`,
+  `EdNode.Share`, `ViewSlot`… `bound` turns such an accessor into the signal the widget binds to: it asks for the pointer
+  each time, so it stays right when the field moves (another repository, another tab), and writes the user's edit through
+  it. Nothing else hands ui a pointer into `app` state for writing.
 - Writes to `workspace` types (settings and layout) are counted separately (`ui/settings-writes`, gated at 0): ui never
   assigns to or takes the address of a field of `workspace.Settings`. Every single-value setting has a descriptor in the
   settings schema (`workspace/settings_schema.go`), looked up by its JSON key: `workspace.Choice(key)` (a closed list of
   values, or an open one such as font names), `Toggle` (switches stored inverted, `noXxx`, are flipped there, so `Get`
   is always "the switch is on"), `Number` (default, range and step; `Set` clamps and stores the default as zero) and `Text`.
-  Each has `Get(s)` / `Set(s, v)`, and the setters tidy values the same way `Clamp` and the named methods do. The
-  Settings window keeps only labels, descriptions, grouping and drawing: a row names its key
-  (`sf.toggle(c, l, d, s, "noDiagrams", done)`), reads with the getter, writes with the setter, then calls `done`
-  (`SettingsChanged`). The tables (web hosts, terminal profiles, formatters, linters, language servers) are edited
-  through named indexed methods on `workspace.Settings` (`settings_edit.go`: `SetWebHost(i, …)`, `SetProfileName`,
-  `SetFormatter(lang, cmd, hasDefault)`, `RemoveLinter`, `AddTermProfile`, `SetProfileEnv`, …). Text fields, which need a
-  `*string` to bind to, bind to per-form drafts (`settingsForm.draft(key, v)`), reloaded from the getter each frame and
-  saved through the setter on change. The terminal profiles' args and environment boxes keep their own text (splitting and
-  re-joining while typing would eat spaces and quotes) together with the stored value it stands for (`profileEdit`), and
-  re-read the stored value only when it no longer matches, as after Edit JSON… or Import Settings. The Settings window's own drawing state (search-hit flag, row padding, the control
-  a row labels, drafts, the language server page's expanded rows and half-filled forms) is a `settingsForm` that
-  `SettingsView` creates each time the window opens and hangs on `Process.SettingsViewSlot()`; its helpers (`field`,
-  `toggle`, `choice`, `number`, `textSetting`, …) are methods on it.
-  ui never assigns to
-  fields of `docs` types (`ui/docs-writes`, gated at 0): it consumes one-shot requests and moves selections through named
-  methods (`d.RestoreTop()`, `d.LineFound()`, `d.TakeHunkFocus()`, `Completions.Step`, the rebase plan's `Step` / `SelRef`).
-  Its own per-tab view state is the `tabView` attachment, a ui type.
+  Each has `Get(s)` / `Set(s, v)`, and the setters tidy values the same way `Clamp` and the named methods do.
+- The Settings window is a table of `settingRow`s (`ui/settingsrows.go`: page, label, description, how to draw the
+  control) made by `settingsTable` (`ui/settingsctl.go`): a row names its key
+  (`t.toggle(page, label, desc, "noDiagrams")`), and `toggle`, `choice`, `number` and `text` bind the control to the
+  descriptor, then call `done` (`SettingsChanged`). The setter may store something else than was typed (trimmed,
+  clamped); the control then shows the stored value. The tables (web hosts, terminal profiles, formatters, linters,
+  language servers) are edited through named indexed methods on `workspace.Settings` (`settings_edit.go`:
+  `SetWebHost(i, …)`, `SetProfileName`, `SetFormatter(lang, cmd, hasDefault)`, `RemoveLinter`, `AddTermProfile`,
+  `SetProfileEnv`, …). The terminal profiles' args and environment boxes keep their own text (splitting and re-joining
+  while typing would eat spaces and quotes), and take the stored value again only when it no longer matches what was
+  typed (`settingsTable.joined`), as after Edit JSON… or Import Settings.
+- The Settings window's own state (the page, the search text, scroll, which control has the keyboard, the language server
+  page's expanded rows and half-filled forms) is a `settingsForm` that `SettingsView` creates each time the window opens
+  and hangs on `Process.SettingsViewSlot()`; it survives a rebuild of the window.
+- ui never assigns to fields of `docs` types (`ui/docs-writes`, gated at 0): it consumes one-shot requests and moves
+  selections through named methods (`d.RestoreTop()`, `d.LineFound()`, `d.TakeHunkFocus()`, `Completions.Step`, the rebase
+  plan's `Step` / `SelRef`). Its own per-tab view state is attached to the tab as ui types.
 
-## What a drawing function takes
+## What a view function takes
 
-A drawing function takes the state it reads, not the whole `*app.App`:
+A view function takes the state it reads, not the whole `*app.App`:
 
 - **State** comes as pointers or values: `set *workspace.Settings` (`a.W.Settings()`), `lay *workspace.Panels`
   (`a.W.Layout()`), `repos []*app.Repo`, and the module states through read accessors on `Window` / `Workspace`
   (`TreeState()`, `HistState()`, `PaletteView()`, `SearchView()`, `NetView()`, `GitView()`, `ProbView()`, `Hooks()`,
-  `FromMain()`). The accessors return pointers so a view sees the current value every frame; writing through them is still
-  counted by `ui/state-writes`. ui's own view state comes as `win *winState` / `ws *wsView` (below).
+  `FromMain()`). The accessors return pointers, so a binding that reads through them sees the current value on each beat;
+  writing through them is still counted by `ui/state-writes`. State that can be replaced while the view stands (the current
+  repository, the current tab) comes as a function (`current func() *app.Repo`). ui's own view state comes as
+  `ws *wsView` (below).
 - **Actions** come as callbacks when there are one or two (`closeDoc func(d *docs.Doc)`, passed as the method value
   `a.Ed().CloseDoc`), as concrete module facade values (`actHist app.HistMod`, `actWin app.WinMod`, `actTree app.TreeMod`, …)
-  whose unexported `*App` field ensures a view can only call methods of the modules listed in its signature without
-  per-frame interface boxing, and—for the few methods remaining on `*app.App` (`Exec`, `Fail`, `ShowToast`, `AfterFrame`,
-  `UseRepo`, …)—as small consumer interfaces of at most eight methods (shared ones live in `internal/ui/acts.go`):
+  whose unexported `*App` field ensures a view can only call methods of the modules listed in its signature, and, for the
+  few methods remaining on `*app.App` (`Exec`, `Fail`, `ShowToast`, `AfterFrame`, `UseRepo`, …), as small consumer
+  interfaces of at most eight methods (shared ones live in `internal/ui/acts.go`):
 
   ```go
-  // histSearchAppActs 是 histSearch 要应用做的事（*app.App 满足它）。
-  type histSearchAppActs interface {
-  	HistQueryInput() *string
+  type execActs interface {
+  	Exec(id string)
   }
 
-  func histSearch(hist *app.HistPanel, ws *wsView, actHist app.HistMod, actApp histSearchAppActs, actWin app.WinMod, c *wui.Context) { … }
+  func filesHeader(wsp *app.Workspace, actApp execActs, actRepos app.ReposMod, actTree app.TreeMod, tools func() bool) { … }
   ```
 
-  Callers pass the facades (`histSearch(a.Ws.HistState(), wsOf(a.W, a.Ws), a.Hist(), a, a.Win(), c)`). Window- and
-  workspace-level state comes as `win *app.Window` and `wsp *app.Workspace` (read-only: `ui/state-writes` still counts
-  writes through them).
+  Window- and workspace-level state comes as `win *app.Window` and `wsp *app.Workspace` (read-only: `ui/state-writes`
+  still counts writes through them).
 
   ```go
-  func treeRow(win *app.Window, wsp *app.Workspace, actApp treeRowAppActs, actEd app.EdMod, actGit app.GitMod,
+  func gitView(win *app.Window, wsp *app.Workspace, actApp gitViewAppActs, actEd app.EdMod, actGit app.GitMod,
   	actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod,
-  	actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod, row wui.ListRow, tr app.TreeRow, …) { … }
+  	actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod) { … }
   ```
 
-  The signature is the dependency list: a facade can't reach `App` or another module, so `treeRow` can't touch the
-  terminal's or LSP's state unless its parameters say so. Parameters are ordered `win`, `wsp`, `actApp`, then facades by
-  module name. A long list is the honest size of that view's coupling; don't fold it into an aggregate "environment" struct,
-  which would only rename the dependency on everything.
+  The signature is the dependency list: a facade can't reach `App` or another module, so `gitView` can't touch the
+  language servers or the palette unless its parameters say so. Parameters are ordered `win`, `wsp`, `actApp`, then
+  facades by module name. A long list is the honest size of that view's coupling. A region whose functions all need the
+  same ones may keep them in a struct of its own (`area` for the editor groups, `fileTree`, `histPage`, `edActs`), built
+  from those same parameters and used only inside the region. Don't make one shared "environment" struct, which would only
+  rename the dependency on everything.
 - **Composition** functions keep `*app.App`, and there are at most ten (`ui/app-param-funcs`): `View`, `root`, `center`,
   `sidebar`, `rightBar`, `bottomBar`, `titleBar`, `statusBar`, `dialogs` and `SettingsView`. They pick the facades and state
   out of `a` for the views below them (`gitView(a.W, a.Ws, a, a.Ed(), a.Git(), …)`). `winOf(w *app.Window)` and
@@ -87,58 +173,62 @@ that stores either or passes it outside ui counts as needing all of it. The metr
 total number of ui functions that still take `*app.App` (`ui/app-param-funcs`) is a ratchet; it is 10, the composition
 functions above, and a new view below them takes facades and state instead.
 
-`winOf(a)` and `wsOf(a)` are the exceptions: they are how ui keys its own state to the window and to the workspace (next
-section), so they take the `App`.
-
 ## View state
 
-State that only ui reads (scroll positions, hover, list and input widget state, menus, tooltip timers, drag feedback,
-measured heights) lives in ui, not in `app`:
+State that only ui reads lives in ui, not in `app`. Where exactly depends on how long it has to live:
 
-- `winState` (`ui/winstate.go`) is per window, hung on the window as `a.W.View` (an `any` that `app` never looks into);
-  `winOf(a)` returns it. Theme-keyed caches that must hand out stable pointers (Markdown preview themes) live here too, not in
-  package variables (`pkg-vars-written/ui` = 0).
-- `wsView` is per workspace and lives inside `winState`; `wsOf(a)` returns it and starts a fresh one when `a.Ws` changes,
-  so switching workspaces drops the old view state with the old workspace. `prune` drops entries for repositories and
-  editor groups that have gone away.
-- Per-tab view state is a `tabView` attachment on the tab (`docs.Ext`), holding the ged views and their sync bookkeeping
-  (see [editor.md](editor.md)).
-- List widget state (`ListState`, `Handle`, `ScrollState`) is ui's. When `app` wants a list scrolled or a ⇧-range
-  extended it files a list request (`ListDo`), which ui applies when it builds that list (`listReq` / `TakeListReq`).
+- **As long as the element**: hover, pressed, a menu being open, a measured size. A variable or a signal in the function
+  that builds it (`wui.NewSignal(false)`, `el.Size()`); it goes away with the element.
+- **As long as the window**: `winState` (`ui/winstate.go`), hung on the window as `a.W.View` (an `any` that `app` never
+  looks into); `winOf(w)` returns it. It holds the window's `winHook`, how far the panels may be dragged and the Output
+  tab's scroll position.
+- **As long as the workspace**: `wsView`, inside `winState`; `wsOf(w, wsp)` returns it and starts a fresh one when the
+  workspace changes, so switching workspaces drops the old view state with the old workspace. It holds what must survive
+  the sidebar being closed or the window being rebuilt: lists' scroll positions (`scroll(ListID)`), per repository
+  (`repoView`) and per editor group (`groupView`), and the file tree's widget state. `prune` drops the entries of
+  repositories and editor groups that have gone away.
+- **As long as the tab**: attachments on the tab (`docs.Ext`): `tabView`, `edView` and the Markdown preview's (see
+  [Per-tab view state](editor.md#per-tab-view-state)). Only the current tab of each editor group has elements, so anything
+  that should survive switching tabs is here.
+
+When `app` wants a list scrolled or a ⇧-range extended it files a list request (`ListDo`); `listReqs` carries it out on the
+list on the next beat, or when the list is built if it isn't on screen yet.
 
 ## Reporting back to `app`
 
-What ui learns while drawing (which Git row is hovered, whether the file tree has focus, where a drag is) goes to `app`
-through named methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, …) during the frame. `app` reads these facts after
-the frame (`EndFrame` / `AfterFrame`, see [app.md](app.md#frame-phases)). Keyboard hand-offs go the other way: `app` files
-one focus request (`RequestFocus`), and the drawing function for that target takes it (`TakeFocus`) and calls `Focus(c)`.
+What ui learns and `app` needs (whether the last Git row was clicked or reached by key, whether the file tree has focus,
+where a drag is) goes to `app` through named methods (`HoverGitRow`, `NoteTreeFocus`, `NoteTreeDrag`, …), from the event
+handler or on a beat. `app` reads these facts in commands and at the end of the beat (`EndFrame` / `AfterFrame`, see
+[app.md](app.md#frame-phases)). Keyboard hand-offs go the other way: `app` files one focus request (`RequestFocus`), and
+`takeFocus`, which the view for that target put on its element, takes it on the next beat (`TakeFocus`) and focuses the
+element. A target that isn't built yet takes the request when it is.
 
 Hover and Signature Help bodies are data (`docs.Tip.Body`), so `app` never builds widgets; ui renders them.
 
 ## `internal/uikit`
 
-`uikit` holds ui's interaction helpers that need no app state: the bridge from `app`'s plain state to mygo v1's signals (`Pulse`,
-`Read`, `ReadList`), the sidebar scroll-wheel steps (`SideScroll`) and the file tree hover-tip timing (`TreeTip`). It imports mygo only; importing `app`, `docs`, `workspace`
-or `ui` counts as a layering inversion in `internal/arch` (gated at 0).
+`uikit` holds ui's helpers that need no app state: the bridge from `app`'s plain state to mygo's signals (`Pulse`,
+`Read`, `ReadList`) and the sidebar lists' scroll-wheel steps (`SideScroll`). It imports mygo only; importing `app`,
+`docs`, `workspace` or `ui` counts as a layering inversion in `internal/arch` (gated at 0).
 
 ## Package layout
 
 ui is one package, organized one file per area (see the directory table in [architecture.md](../architecture.md)).
 A file group moves into its own package only when it makes no sideways calls into the rest of ui. Measured with
-go/types:
+go/types, not counting the bridge (`live.go`) and the shared widgets:
 
-| Group | Calls into other ui files (besides shared widgets) |
+| Group | Uses from other ui files |
 |---|---|
-| History panel (`history.go`, `graph.go`) | 20 names: context menus, Git bar row helpers, local history views, per-workspace view state |
-| Terminal / Output / Problems (`bottom.go`) | 14 names: context menus, Problems, tab strip helpers, view state |
-| Command palette (`palette.go`) | 7 names: view state and list requests, file and symbol glyphs |
-| Settings (`settings.go`, `lspsettings.go`, `keybind.go`) | 6 names (icons and two small helpers), plus about 40 shared widget names |
+| History panel (`history.go`, `hist*.go`, `graph.go`, `localhist.go`) | 22 names: context menus, change-row helpers, per-workspace view state |
+| Terminal / Output tabs (`bottom.go`) | 16 names: Problems, tab strip and split helpers, the find bar, view state |
+| Command palette (`palette.go`) | 6 names: file and symbol glyphs |
+| Settings (`settings*.go`, `lspsettings.go`, `keybind.go`) | 10 names (icons, `lookKey`, `setupWindow` and small helpers), plus 54 from the bridge and shared widgets |
 
-Only Settings comes close. Splitting it off would first mean turning the shared widget layer (`widgets.go`, `look.go`,
-`accent.go`, `frost.go`, `dialogframe.go`, `icons.go`, about 1,700 lines that read `workspace.Settings`) into an exported
-package, which every ui file would have to switch to. That would only fence off three files. What the split is meant to
+None is free of them. Splitting one off would first mean turning the bridge and the shared widget layer (`widgets.go`,
+`look.go`, `accent.go`, `frost.go`, `dialogframe.go`, `icons.go`, `gmenu.go`, about 2,000 lines that read
+`workspace.Settings`) into an exported package, which every ui file would have to switch to. What the split is meant to
 achieve, a view that can't reach state it doesn't use, is already enforced function by function by the narrowing rule
-above. So ui stays one package, plus `uikit` for widget-free state machines.
+above. So ui stays one package, plus `uikit`.
 
 ## Visual constants
 
@@ -152,7 +242,14 @@ without a label. A new region, overlay or window needs a step there.
 
 ui tests drive a windowless `App` and a mygo Tester through `internal/uitest`: open files, wait for conditions, read
 document text, selections, readiness and module state through accessors instead of fields (`uitest.Settings`,
-`TreeSel`, `TermTabs`, `Docs`, …). The accessors are grouped by area: `uitest.go` (the driver, waiting, text and
+`TreeSel`, `TermTabs`, `Docs`, …).
+
+`uitest.Tester` wraps mygo's. Its `Frame` first causes a beat, because tests often change app state directly, which no
+real window does. Clicks, keys and pointer moves don't: a test that looks at the screen right after an input fails when
+the handler forgot to report the change (`act`). `Menu`, `ChooseMenuItem` and `CloseMenu` (`menu.go`) read and drive the
+menus drawn in the window through the accessibility tree.
+
+The accessors are grouped by area: `uitest.go` (the driver, waiting, text and
 selection, window layout, module views), `repos.go` (the workspace's repos, their status, worktrees and op queue),
 `history.go` (a repo's history: commits, selection, the expanded commit), `docs.go` (what a tab is, how far it has
 loaded, its flags, scroll anchors, completion / hover popups and the rebase plan), `workspace.go` (toast, palette,

@@ -64,10 +64,11 @@ Excluded files don't appear in the file tree, ⌘P, full-text search or `#`; the
 
 ### Settings
 
-`workspace.Settings` holds the options from the settings window. It is part of `workspace.Shared`, so every window reads the
-same copy (`a.W.Shared.Settings`; drawing code gets it as `a.W.Settings()`, and the settings window changes it through the settings schema and named methods on what it gets from
-`SettingsInput`). After a change, `SettingsChanged` brings every window up to date (`app/settings.go` applies fonts, theme,
-material, zoom, terminal options, language servers and so on, and reloads what depends on them) and calls `MarkDirty`.
+`workspace.Settings` holds the options from the settings window. It is part of `workspace.Shared`, so every window reads
+the same copy (`a.W.Shared.Settings`; the UI reads it as `a.W.Settings()`, and the settings window changes it through
+the settings schema and named methods on what it gets from `SettingsInput`). After a change, `SettingsChanged` brings
+every window up to date (`app/settings.go` applies fonts, theme, material, zoom, terminal options, language servers and
+so on, and reloads what depends on them) and calls `MarkDirty`.
 
 Settings can be changed in three ways, all of which end up updating the same `Settings`.
 
@@ -76,19 +77,24 @@ Settings can be changed in three ways, all of which end up updating the same `Se
 `ui/settings.go`, a second `mygo.Window` that shares the `App` that opened it.
 
 - The pages are listed in a sidebar on the left (`settingsPages`, one icon each in `settingsPageIcons`, drawn by
-  `settingsNavRow`; the selected row follows the "Faint selected rows" setting). The search box and "More" sit at the top of
-  the sidebar; the right side shows the page title and its options, each page keeping its own scroll position.
+  `settingsNavRow`; the selected row follows the "Faint selected rows" setting). The search box and "More" sit at the
+  top of the sidebar; the right side shows the page title and its options, from the top each time another page is
+  chosen. What the window shows (page, search text, scroll position, which control has the keyboard) is kept in
+  `settingsForm`, so it survives the rebuild after a change of appearance or language; opening the window again starts
+  afresh.
 - Each option is one row in the `settingRow` table; the search box filters every page by name and description
-  (`settingsResults`, titled "Search Results"). Clicking a page in the sidebar while searching clears the search and opens
-  that page.
+  (`settingsForm.results`, titled "Search Results"). Clicking a page in the sidebar while searching clears the search
+  and opens that page.
 - Drop-downs and text fields in the right column share one width (`settingCtlW`) so their right edges line up.
 - A page is split into blocks by `settingsGroups` (page number + name of the first option in the block → subheading);
-  `settingsCards` draws each block as a rounded card, with a thin line between rows (`settingsSep`).
-- A row is a `settingField`: name and description on the left, control on the right. Inside fn, the control recorded by
-  `settingControl` gets `LabelledBy` the name and `DescribedBy` the description (clicking the name is the same as clicking the
-  control, and screen readers can read it).
-- The text field inside `wui.NumberInput` can't be reached from outside, so numeric options use a hand-built `numberBox`.
-- "Material" is drawn only when the window backdrop is Translucent, indented by 18.
+  `settingsForm.cards` builds each block as a rounded card (`settingsCard`), with a thin line between rows
+  (`settingsSep`).
+- A row is a `settingField`: name and description on the left, control on the right. The control that the function given
+  to `settingField.row` returns gets `LabelledBy` the name and `DescribedBy` the description (clicking the name is the
+  same as clicking the control, and screen readers can read it).
+- Numeric options use a hand-built `numberBox`: the two buttons of `wui.NumberInput` are labelled only Increase and
+  Decrease, which doesn't say which option they belong to.
+- "Material" is there only when the window backdrop is Translucent, indented by 18.
 
 #### The settings document
 
@@ -107,15 +113,15 @@ An export is `{"workbench": version, "exported": time, "settings": {every key}}`
 
 ### Sessions
 
-`workspace.Session` is keyed by the absolute path of the workspace file and records: open tabs (at most 50), the current tab, the
-current repository, expanded repositories and folders, the collapsed / expanded state of each section and group in the Git
-panel, terminal tabs and splits, the editor group layout, the repositories whose worktree block is expanded, and panel
-visibility. Every `Flush` of the window rewrites its workspace's session (see [When it is written](#when-it-is-written)), and
-it is read back when the workspace is opened: `newApp` keeps it as `Workspace.saved`, restores the current repository,
-expanded folders and layout from it, and each module restores its own part (`RepoPanel.restore` for the Git panel section,
-`RepoTerms.restore` for terminals, which are built from it the first time they are shown); `restoreTabs` reopens the tabs
-once the workspace starts. Writing is the mirror image (`App.session`, with `RepoPanel.save` and the terminals module's
-`sessionTerms`).
+`workspace.Session` is keyed by the absolute path of the workspace file and records: open tabs (at most 50), the current
+tab, the current repository, expanded repositories and folders, the collapsed / expanded state of each section and group
+in the Git panel, terminal tabs and splits, the editor group layout, the repositories whose worktree block is expanded,
+and panel visibility. Every `Flush` of the window rewrites its workspace's session (see [When it is
+written](#when-it-is-written)), and it is read back when the workspace is opened: `newApp` keeps it as
+`Workspace.saved`, restores the current repository, expanded folders and layout from it, and each module restores its
+own part (`RepoPanel.restore` for the Git panel section, `RepoTerms.restore` for terminals, which are built from it the
+first time they are shown); `restoreTabs` reopens the tabs once the workspace starts. Writing is the mirror image
+(`SpaceMod.session`, with `RepoPanel.save` and the terminals module's `sessionTerms`).
 
 Some details of saving:
 
@@ -275,8 +281,9 @@ The change before that (version 4) was the meaning of `groups` in sessions: it u
 default state". Conflicts / staged / unstaged are expanded by default and stashes collapsed by default (`groupOpenByDefault`), so
 containing `"stash"` means "stashes are expanded". When reading a version 3 file, `"stash"` is removed from `groups`.
 
-Untracked files used to be a separate group (key `"untracked"`) and are now merged into unstaged (`GroupKey(git.Untracked)` is
-`"unstaged"`); `"untracked"` in old files is thrown away on read (`groupKeys` doesn't recognize it), without bumping the version.
+Untracked files used to be a separate group (key `"untracked"`) and are now merged into unstaged
+(`GroupKey(git.Untracked)` is `"unstaged"`); `"untracked"` in old files is thrown away on read (`knownGroupKey` doesn't
+recognize it), without bumping the version.
 
 **Older formats** are handled by `workspace.migratePanels`: the `panels` table of version 1, the even older four-element bool
 array, and the even older `repos.json`; top-level `added` / `hidden` are assigned to the first workspace opened. The next save
@@ -291,13 +298,13 @@ is still flat at the top level, and in memory all windows point at one copy (`Wi
 
 #### When it is written
 
-Changes call `a.MarkDirty()`, which queues one `Flush` through `a.W.Update`: however many changes a frame makes, state.json is
-written once, on the main thread, before the next frame. `Flush` writes immediately and is called where the state must be on
-disk now: closing a window (`Windows.Closed`), switching workspaces (`switchTo`, before the old session's key goes away), a
-quit that was given up (`leaveDropped`), and before the terminal history cleanup reads other windows' sessions. Tests that
-read state.json or reopen the same state directory go through `loadState` / `uitest.LoadState` and `newTestAppIn` /
-`uitest.Start`, which flush the test's live Apps for that directory first; a test that calls `app.New` itself calls
-`a.Flush()` before it.
+Changes call `a.MarkDirty()`, which queues one `Flush` through `a.W.Update`: however many changes an event makes,
+state.json is written once, on the main thread, right after it. `Flush` writes immediately and is called where the state
+must be on disk now: closing a window (`Windows.Closed`), switching workspaces (`switchTo`, before the old session's key
+goes away), a quit that was given up (`leaveDropped`), and before the terminal history cleanup reads other windows'
+sessions. Tests that read state.json or reopen the same state directory go through `loadState` / `uitest.LoadState` and
+`newTestAppIn` / `uitest.Start`, which flush the test's live Apps for that directory first; a test that calls `app.New`
+itself calls `a.Flush()` before it.
 
 Writes are atomic: `write` puts the new content in a temporary file in the same folder (`state.json.tmp-*`), syncs it, sets
 its mode to 0644 and renames it over state.json, so a crash or a full disk mid-write leaves the old file intact. A state.json
