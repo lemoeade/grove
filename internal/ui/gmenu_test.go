@@ -16,6 +16,54 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
+// ⇧F10 / 菜单键：键盘在历史列表上时开选中那个提交的菜单，Esc 关掉。
+func TestCtxMenuByKey(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, tt, wait := newUI(t, ws, t.TempDir())
+	uitest.SetBottomBar(a, false)
+	for _, r := range uitest.Repos(a) {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+	}
+	wait("三个仓库的状态", uitest.AllLoaded(a))
+	wait("alpha 的历史", func() bool { return tt.HasText("alpha 2") })
+
+	for _, key := range []struct {
+		mods wui.Modifiers
+		key  wui.Key
+	}{{wui.Shift, wui.KeyF10}, {0, wui.KeyContextMenu}} {
+		mustClickRow(t, tt, "alpha 2")
+		tt.Frame()
+		tt.Frame()
+		tt.Key(key.mods, key.key)
+		tt.Frame()
+		tt.Frame()
+		m := shownMenu(t, tt)
+		if !slices.Contains(m, "复制提交哈希") {
+			t.Fatalf("%v：该开选中提交的菜单：%q", key, m)
+		}
+		tt.Key(0, wui.KeyEscape)
+		tt.Frame()
+		tt.Frame()
+		if tt.Menu() != nil {
+			t.Fatal("Esc 该关")
+		}
+	}
+}
+
+// menuWithWhy 返回现在显示的菜单的项，灰着且带原因提示（Desc）的拼回“标签（原因）”，便于断言。不含分隔线。
+func menuWithWhy(t *testing.T, tt *uitest.Tester) []string {
+	t.Helper()
+	ms := popMenus(t, tt)
+	if len(ms) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(ms[len(ms)-1].Items))
+	for _, it := range ms[len(ms)-1].Items {
+		out = append(out, withWhy(it.Label, it.Desc))
+	}
+	return out
+}
+
 // 文件树右键菜单（mygo 原生 PopoverMenus）：右键开且不改选中、灰项带原因提示、子菜单可展开、
 // 点外面/Esc 关掉、键盘 ↓ 回车可选第一项。设了 WORKBENCH_SHOT 时顺便截图（浅色、深色）。
 func TestTreeGroveMenu(t *testing.T) {
@@ -79,10 +127,18 @@ func TestTreeGroveMenu(t *testing.T) {
 	}
 	if shot != "" {
 		writeShot(t, tt, shot, "tree-menu-why.png")
-		tt.SetDark(true)
-		writeShot(t, tt, shot, "tree-menu-why-dark.png")
-		tt.SetDark(false)
-		tt.Frame()
+		for _, dark := range []bool{true, false} { // 换深浅色整个窗口重建，开着的菜单跟着关：再开一次
+			tt.SetDark(dark)
+			tt.Frame()
+			open("menu.txt")
+			tt.Move(float32(d.X+d.W/2), float32(d.Y+d.H/2))
+			tt.Frame()
+			tt.Advance(700 * time.Millisecond)
+			tt.Frame()
+			if dark {
+				writeShot(t, tt, shot, "tree-menu-why-dark.png")
+			}
+		}
 	}
 
 	// 点外面关菜单
@@ -161,7 +217,7 @@ func TestTreeGroveMenuByKey(t *testing.T) {
 		if tt.Menu() == nil || !slices.Contains(shownMenu(t, tt), "打开") {
 			t.Fatalf("%v：该开 beta.go 的菜单：%q", key, shownMenu(t, tt))
 		}
-		row := wsOf(a.W, a.Ws).treeSpans[uitest.TreeSel(a)]
+		row, _ := treeBox(a, uitest.TreeSel(a))
 		ms := popMenus(t, tt)
 		if len(ms) != 1 {
 			t.Fatalf("开了 %d 层", len(ms))
@@ -232,7 +288,7 @@ func TestTreeMenuKeepsMultiSelectionAndBlank(t *testing.T) {
 	closeMenu(t, tt)
 
 	// 右键行下面的空白处：空白处的菜单
-	last := wsOf(a.W, a.Ws).treeSpans[len(a.Tree().TreeRows())-1]
+	last, _ := treeBox(a, len(a.Tree().TreeRows())-1)
 	tt.RightClickAt(last.X+10, last.Y+last.H+30)
 	tt.Frame()
 	if !slices.Contains(shownMenu(t, tt), "显示被忽略的文件") {
@@ -333,40 +389,6 @@ func TestTabMenuAfterTabClosed(t *testing.T) {
 	}
 }
 
-// ⇧F10 / 菜单键：键盘在历史列表上时开选中那个提交的菜单，Esc 关掉。
-func TestCtxMenuByKey(t *testing.T) {
-	_, _, _, ws := testutil.ThreeRepos(t)
-	a, tt, wait := newUI(t, ws, t.TempDir())
-	uitest.SetBottomBar(a, false)
-	for _, r := range uitest.Repos(a) {
-		a.Repos().RefreshRepo(r, app.WhyManual)
-	}
-	wait("三个仓库的状态", uitest.AllLoaded(a))
-	wait("alpha 的历史", func() bool { return tt.HasText("alpha 2") })
-
-	for _, key := range []struct {
-		mods wui.Modifiers
-		key  wui.Key
-	}{{wui.Shift, wui.KeyF10}, {0, wui.KeyContextMenu}} {
-		mustClickRow(t, tt, "alpha 2")
-		tt.Frame()
-		tt.Frame()
-		tt.Key(key.mods, key.key)
-		tt.Frame()
-		tt.Frame()
-		m := shownMenu(t, tt)
-		if !slices.Contains(m, "复制提交哈希") {
-			t.Fatalf("%v：该开选中提交的菜单：%q", key, m)
-		}
-		tt.Key(0, wui.KeyEscape)
-		tt.Frame()
-		tt.Frame()
-		if tt.Menu() != nil {
-			t.Fatal("Esc 该关")
-		}
-	}
-}
-
 // 弹出菜单的截图（设了 WORKBENCH_SHOT 才跑）：仓库菜单、它的“分支”子菜单（当前分支打勾）、状态栏语言菜单（带勾）、
 // 段头分支按钮的菜单，浅色深色各一张。
 func TestGroveMenuShots(t *testing.T) {
@@ -390,13 +412,16 @@ func TestGroveMenuShots(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	both := func(name string) {
+	// 浅色、深色各一张。换深浅色整个窗口重建，开着的菜单跟着关：每次都从 open 开起
+	both := func(name string, open func()) {
 		t.Helper()
-		writeShot(t, tt, shot, name+".png")
-		tt.SetDark(true)
-		writeShot(t, tt, shot, name+"-dark.png")
-		tt.SetDark(false)
-		tt.Frame()
+		for _, dark := range []bool{true, false} {
+			tt.SetDark(dark)
+			tt.Frame()
+			open()
+			writeShot(t, tt, shot, name+map[bool]string{true: "-dark.png", false: ".png"}[dark])
+			closeMenu(t, tt)
+		}
 	}
 	item := func(label string) accNode {
 		t.Helper()
@@ -412,112 +437,41 @@ func TestGroveMenuShots(t *testing.T) {
 		return accNode{}
 	}
 
-	if err := rightClickRow(tt, i18n.Tf("%s（仓库）", "alpha")); err != nil {
-		t.Fatal(err)
+	one := func(why string) {
+		t.Helper()
+		tt.Frame()
+		if len(popMenus(t, tt)) != 1 {
+			t.Fatalf("%s：%q", why, shownMenu(t, tt))
+		}
 	}
-	tt.Frame()
-	if len(popMenus(t, tt)) != 1 {
-		t.Fatalf("右键段头该开一层菜单：%q", shownMenu(t, tt))
+	repoMenu := func() {
+		t.Helper()
+		if err := rightClickRow(tt, i18n.Tf("%s（仓库）", "alpha")); err != nil {
+			t.Fatal(err)
+		}
+		one("右键段头该开一层菜单")
 	}
-	both("gmenu-repo")
-	br := item(i18n.T("分支"))
-	tt.Move(float32(br.X+br.W/2), float32(br.Y+br.H/2))
-	tt.Frame()
-	tt.Advance(300 * time.Millisecond)
-	tt.Frame()
-	if len(popMenus(t, tt)) != 2 {
-		t.Fatalf("停在“分支”上该开子菜单：%d 层", len(popMenus(t, tt)))
-	}
-	both("gmenu-submenu")
-	closeMenu(t, tt)
-
-	mustClick(t, tt, i18n.Tf("语言 %s", "Go"))
-	tt.Frame()
-	if len(popMenus(t, tt)) != 1 {
-		t.Fatalf("点状态栏的语言该开菜单：%q", shownMenu(t, tt))
-	}
-	both("gmenu-checked")
-	closeMenu(t, tt)
-
-	mustClick(t, tt, i18n.Tf("切换 %s 的分支", "alpha"))
-	tt.Frame()
-	if len(popMenus(t, tt)) != 1 {
-		t.Fatalf("点分支按钮该开菜单：%q", shownMenu(t, tt))
-	}
-	both("gmenu-branch")
-	closeMenu(t, tt)
+	both("gmenu-repo", repoMenu)
+	both("gmenu-submenu", func() {
+		repoMenu()
+		br := item(i18n.T("分支"))
+		tt.Move(float32(br.X+br.W/2), float32(br.Y+br.H/2))
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		if len(popMenus(t, tt)) != 2 {
+			t.Fatalf("停在“分支”上该开子菜单：%d 层", len(popMenus(t, tt)))
+		}
+	})
+	both("gmenu-checked", func() {
+		mustClick(t, tt, i18n.Tf("语言 %s", "Go"))
+		one("点状态栏的语言该开菜单")
+	})
+	both("gmenu-branch", func() {
+		mustClick(t, tt, i18n.Tf("切换 %s 的分支", "alpha"))
+		one("点分支按钮该开菜单")
+	})
 }
-
-// menuWithWhy 返回现在显示的菜单的项，灰着且带原因提示（Desc）的拼回“标签（原因）”，便于断言。不含分隔线。
-func menuWithWhy(t *testing.T, tt *wui.Tester) []string {
-	t.Helper()
-	ms := popMenus(t, tt)
-	if len(ms) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(ms[len(ms)-1].Items))
-	for _, it := range ms[len(ms)-1].Items {
-		out = append(out, withWhy(it.Label, it.Desc))
-	}
-	return out
-}
-
-// stubMenu 用于单测验证菜单结构（如 Danger 标记、分隔线整理与子菜单内容）。
-type stubEntry struct {
-	Label    string
-	Sep      bool
-	Disabled bool
-	Danger   bool
-	Why      string
-	Sub      []stubEntry
-}
-
-type stubMenu struct {
-	items   []stubEntry
-	hasItem bool
-	wantSep bool
-}
-
-func (s *stubMenu) flushSep() {
-	if s.hasItem && s.wantSep {
-		s.items = append(s.items, stubEntry{Sep: true})
-	}
-	s.hasItem, s.wantSep = true, false
-}
-
-func (s *stubMenu) Item(label string) menuItem {
-	s.flushSep()
-	s.items = append(s.items, stubEntry{Label: label})
-	return &stubItem{e: &s.items[len(s.items)-1]}
-}
-
-func (s *stubMenu) Separator() {
-	if s.hasItem {
-		s.wantSep = true
-	}
-}
-
-func (s *stubMenu) Submenu(label string, build func(menu)) menuItem {
-	s.flushSep()
-	sub := &stubMenu{}
-	build(sub)
-	s.items = append(s.items, stubEntry{Label: label, Sub: sub.items})
-	return &stubItem{e: &s.items[len(s.items)-1]}
-}
-
-type stubItem struct{ e *stubEntry }
-
-func (i *stubItem) Disabled(d bool) menuItem                 { i.e.Disabled = d; return i }
-func (i *stubItem) Checked(bool) menuItem                    { return i }
-func (i *stubItem) Shortcut(wui.Modifiers, wui.Key) menuItem { return i }
-func (i *stubItem) Why(why string) menuItem {
-	if why != "" {
-		i.e.Disabled, i.e.Why = true, why
-	}
-	return i
-}
-func (i *stubItem) Danger() menuItem { i.e.Danger = true; return i }
-func (i *stubItem) Chosen() bool     { return false }
 
 // 文件和目录的右键菜单顶层不超过 15 项（不常用的在"更多"里），文件行没有新建，破坏性的项标了 Danger。
 func TestFileMenuShape(t *testing.T) {
@@ -536,7 +490,7 @@ func TestFileMenuShape(t *testing.T) {
 		for _, tr := range a.Tree().TreeRows() {
 			if tr.Path == path {
 				sm := &stubMenu{}
-				treeRowMenu(a.W, a.Ws, a, a.Ed(), a.Git(), a.Hist(), a.Ops(), a.Repos(), a.Search(), a.Term(), a.Tree(), a.Wt(), sm, tr)
+				treeOf(a).rowMenu(sm, tr, uitest.TreeRowSeg(tr), false)
 				return sm.items
 			}
 		}
@@ -652,3 +606,123 @@ func TestTabMenuCloseSavedKey(t *testing.T) {
 		t.Errorf("右键键盘所在那组的标签，\"关闭已保存的\"该标 %s", key)
 	}
 }
+
+// issue #6：窗口底下右键文件树，mygo PopoverMenus 整份显示在窗口里、往上翻，不折叠、不滚；三个仓库，点的是最后一个仓库底下的文件。
+// 先在高窗口里右键同一个文件量出整份菜单，再把窗口压矮、让那个文件落到最底下一行再右键，两次的项要一样多、一样高。
+func TestTreeMenuFitsAtBottom(t *testing.T) {
+	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
+	for i := range 30 {
+		gamma.Write(fmt.Sprintf("g%02d.txt", i), "g\n")
+	}
+	gamma.Commit("多些文件")
+	k := newTreeKit(t, alpha.Root, beta.Root, gamma.Root)
+	tt := k.tt
+	const name = "g29.txt"
+	open := func(h int) (popPanel, float32) {
+		t.Helper()
+		tt.SetSize(1000, h)
+		tt.Frame()
+		k.a.Exec("file.closeAll")
+		tt.Frame()
+		treeOf(k.a).list.ScrollToEnd()
+		tt.Frame()
+		tt.Frame()
+		b, ok := tt.Find(name)
+		if !ok {
+			t.Fatalf("窗口高 %d：找不到 %s", h, name)
+		}
+		x, y := b.X+b.W/2, b.Y+b.H/2
+		tt.RightClickAt(x, y)
+		tt.Frame()
+		ms := popMenus(t, tt)
+		if len(ms) != 1 {
+			t.Fatalf("窗口高 %d：右键 %s 开了 %d 层菜单（tt.Menu %q）", h, name, len(ms), tt.Menu())
+		}
+		return ms[0], y
+	}
+	full, _ := open(1800)
+	closeMenu(t, tt)
+	if len(full.Items) < 10 {
+		t.Fatalf("高窗口里 %s 的菜单只有 %d 项", name, len(full.Items))
+	}
+
+	const h = 700
+	m, y := open(h)
+	defer closeMenu(t, tt)
+	p := m.Panel
+	t.Logf("点在 y=%.0f；菜单 %.0f..%.0f、%d 项（整份高 %.0f）；窗口高 %d", y, p.Y, p.Y+p.H, len(m.Items), full.Panel.H, h)
+	if room := h - float64(y); room >= full.Panel.H {
+		t.Fatalf("%s 下面还放得下整份菜单（y=%.0f，窗口高 %d，菜单高 %.0f），测不到", name, y, h, full.Panel.H)
+	}
+	if p.Y < 0 || p.Y+p.H > h+0.5 {
+		t.Fatalf("菜单出了窗口：%.0f..%.0f，窗口高 %d", p.Y, p.Y+p.H, h)
+	}
+	if float32(p.Y) >= y {
+		t.Fatalf("下面放不下时菜单该往上开：菜单顶 %.0f，点在 %.0f", p.Y, y)
+	}
+	if len(m.Items) != len(full.Items) || p.H < full.Panel.H-0.5 {
+		t.Fatalf("菜单折起来了：%d 项、高 %.0f，整份是 %d 项、高 %.0f", len(m.Items), p.H, len(full.Items), full.Panel.H)
+	}
+	for _, it := range m.Items {
+		if it.Y < p.Y-0.5 || it.Y+it.H > p.Y+p.H+0.5 || it.H < full.Items[0].H-0.5 {
+			t.Fatalf("菜单项 %q 没整个露出来：%.0f..%.0f，菜单 %.0f..%.0f", it.Label, it.Y, it.Y+it.H, p.Y, p.Y+p.H)
+		}
+	}
+}
+
+// stubMenu 用于单测验证菜单结构（如 Danger 标记、分隔线整理与子菜单内容）。
+type stubEntry struct {
+	Label    string
+	Sep      bool
+	Disabled bool
+	Danger   bool
+	Why      string
+	Sub      []stubEntry
+}
+
+type stubMenu struct {
+	items   []stubEntry
+	hasItem bool
+	wantSep bool
+}
+
+func (s *stubMenu) flushSep() {
+	if s.hasItem && s.wantSep {
+		s.items = append(s.items, stubEntry{Sep: true})
+	}
+	s.hasItem, s.wantSep = true, false
+}
+
+func (s *stubMenu) Item(label string) menuItem {
+	s.flushSep()
+	s.items = append(s.items, stubEntry{Label: label})
+	return &stubItem{e: &s.items[len(s.items)-1]}
+}
+
+func (s *stubMenu) Separator() {
+	if s.hasItem {
+		s.wantSep = true
+	}
+}
+
+func (s *stubMenu) Submenu(label string, build func(menu)) menuItem {
+	s.flushSep()
+	sub := &stubMenu{}
+	build(sub)
+	s.items = append(s.items, stubEntry{Label: label, Sub: sub.items})
+	return &stubItem{e: &s.items[len(s.items)-1]}
+}
+
+type stubItem struct{ e *stubEntry }
+
+func (i *stubItem) Disabled(d bool) menuItem                 { i.e.Disabled = d; return i }
+func (i *stubItem) Checked(bool) menuItem                    { return i }
+func (i *stubItem) Shortcut(wui.Modifiers, wui.Key) menuItem { return i }
+func (i *stubItem) Why(why string) menuItem {
+	if why != "" {
+		i.e.Disabled, i.e.Why = true, why
+	}
+	return i
+}
+func (i *stubItem) Danger() menuItem   { i.e.Danger = true; return i }
+func (i *stubItem) Do(func()) menuItem { return i }

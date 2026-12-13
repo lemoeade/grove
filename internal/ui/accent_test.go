@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -19,9 +20,10 @@ func TestApplyAccent(t *testing.T) {
 	a := app.Blank()
 	set := uitest.Settings(a)
 	set.Look = "grove"
+	setLook(set) // 窗口里是 followTheme 调的
 	defer vsLook.Store(true)
 	base := func(dark bool) wui.Theme {
-		th := wui.Theme{Dark: dark, Accent: wui.Hex("#0a84ff"), AccentText: wui.Hex("#ffffff"), Focus: wui.Hex("#0a84ff").Alpha(0.55)}
+		th := wui.Theme{Dark: dark, Accent: style.Hex("#0a84ff"), AccentText: style.Hex("#ffffff"), Focus: style.Hex("#0a84ff").Alpha(0.55)}
 		return th
 	}
 	for _, v := range []string{"system", "nope"} {
@@ -38,45 +40,45 @@ func TestApplyAccent(t *testing.T) {
 	set.Accent = workspace.DefaultAccent
 	th := base(false)
 	applyAccent(uitest.Settings(a), &th)
-	if def.Accent != wui.Hex("#333333") || def.AccentText != wui.Hex("#ffffff") || th != def {
+	if def.Accent != style.Hex("#333333") || def.AccentText != style.Hex("#ffffff") || th != def {
 		t.Errorf("默认的强调色该是黑：%v，选了黑 %v", def.Accent, th.Accent)
 	}
 	set.Accent = "blue"
 	th = base(false)
 	applyAccent(uitest.Settings(a), &th)
-	if th.Accent != wui.Hex("#0069CC") {
+	if th.Accent != style.Hex("#0069CC") {
 		t.Errorf("蓝：%v", th.Accent)
 	}
 	set.Accent = "blue"
 	th = base(true)
 	applyAccent(uitest.Settings(a), &th)
-	if th.Accent != wui.Hex("#297AA0") || th.AccentText != wui.Hex("#ffffff") {
+	if th.Accent != style.Hex("#297AA0") || th.AccentText != style.Hex("#ffffff") {
 		t.Errorf("深色蓝：%v，字 %v", th.Accent, th.AccentText)
 	}
 	set.Accent = ""
 	def = base(true)
 	applyAccent(uitest.Settings(a), &def)
-	if def.Accent != wui.Hex("#5C5C61") || def.AccentText != wui.Hex("#ffffff") {
+	if def.Accent != style.Hex("#5C5C61") || def.AccentText != style.Hex("#ffffff") {
 		t.Errorf("深色黑：%v，字 %v", def.Accent, def.AccentText)
 	}
 	set.Accent = "forest"
 	def = base(true)
 	applyAccent(uitest.Settings(a), &def)
-	if def.Accent != wui.Hex("#5DBB8C") || def.AccentText != wui.Hex("#0E1A14") {
+	if def.Accent != style.Hex("#5DBB8C") || def.AccentText != style.Hex("#0E1A14") {
 		t.Errorf("深色森绿：%v，字 %v", def.Accent, def.AccentText)
 	}
 
 	set.Accent = "teal"
 	th = base(false)
 	applyAccent(uitest.Settings(a), &th)
-	teal := wui.Hex("#2E8B78")
-	if th.Accent != teal || th.AccentText != wui.Hex("#ffffff") {
+	teal := style.Hex("#2E8B78")
+	if th.Accent != teal || th.AccentText != style.Hex("#ffffff") {
 		t.Errorf("浅色青绿：%v / %v", th.Accent, th.AccentText)
 	}
-	if want := teal.Mix(wui.Hex("#000000"), 0.08); th.AccentHover != want {
+	if want := teal.Mix(style.Hex("#000000"), 0.08); th.AccentHover != want {
 		t.Errorf("浅色悬停 %v，应是 %v", th.AccentHover, want)
 	}
-	if want := teal.Mix(wui.Hex("#000000"), 0.16); th.AccentPressed != want {
+	if want := teal.Mix(style.Hex("#000000"), 0.16); th.AccentPressed != want {
 		t.Errorf("浅色按下 %v，应是 %v", th.AccentPressed, want)
 	}
 	if th.Selection != teal.Alpha(0.25) || th.Focus != teal.Alpha(0.55) {
@@ -85,14 +87,14 @@ func TestApplyAccent(t *testing.T) {
 
 	th = base(true)
 	applyAccent(uitest.Settings(a), &th)
-	if th.Accent != wui.Hex("#4FB8A2") || th.AccentHover != wui.Hex("#4FB8A2").Mix(wui.Hex("#ffffff"), 0.08) || th.Selection != wui.Hex("#4FB8A2").Alpha(0.4) {
+	if th.Accent != style.Hex("#4FB8A2") || th.AccentHover != style.Hex("#4FB8A2").Mix(style.Hex("#ffffff"), 0.08) || th.Selection != style.Hex("#4FB8A2").Alpha(0.4) {
 		t.Errorf("深色青绿：%v / %v / %v", th.Accent, th.AccentHover, th.Selection)
 	}
 
 	set.Accent = "graphite"
 	th = base(true)
 	applyAccent(uitest.Settings(a), &th)
-	if th.Accent != wui.Hex("#9A9CA3") || th.AccentText != wui.Hex("#18181B") {
+	if th.Accent != style.Hex("#9A9CA3") || th.AccentText != style.Hex("#18181B") {
 		t.Errorf("深色石墨：%v，字 %v", th.Accent, th.AccentText)
 	}
 
@@ -101,6 +103,23 @@ func TestApplyAccent(t *testing.T) {
 	applyAccent(uitest.Settings(a), &th)
 	if th.Focus.A != 255 {
 		t.Errorf("高对比度时焦点环该不透明：%v", th.Focus)
+	}
+}
+
+// 默认的黑强调色在 Grove 风格的列表里：深色时活动选中叠的是浅灰，比非活动选中亮（中灰叠上去反而更暗）。
+func TestSoftFillsNeutral(t *testing.T) {
+	defer vsLook.Store(vsLook.Load())
+	vsLook.Store(false)
+	th := wui.DarkTheme()
+	th.Accent = style.Hex("#5C5C61")
+	bg := style.Hex("#1f1f22")
+	f := softFills(th)
+	lum := func(c style.Color) float32 {
+		m := bg.Mix(style.RGBA(c.R, c.G, c.B, 1), float32(c.A)/255)
+		return float32(m.R) + float32(m.G) + float32(m.B)
+	}
+	if lum(f.active) <= lum(f.inactive) {
+		t.Errorf("深色黑强调色：活动选中 %v 该比非活动选中 %v 显眼", f.active, f.inactive)
 	}
 }
 
@@ -134,12 +153,7 @@ func TestSelectedRowLook(t *testing.T) {
 		t.Helper()
 		tt.Frame()
 		tt.Frame()
-		name, ok := tt.Find("main.go")
-		other, ok2 := tt.Find("zz.txt")
-		if !ok || !ok2 {
-			t.Fatalf("找不到文件树的行：%q", tt.Texts())
-		}
-		return shot{tt.Image(), name, other}
+		return shot{tt.Image(), pathBox(t, a, "main.go"), pathBox(t, a, "zz.txt")}
 	}
 	px := func(s shot, x, y float32) color.RGBA { return s.img.RGBAAt(int(x*scale), int(y*scale)) }
 	// 行底色取行右边往里 20 pt 的地方，没选中的那行同一列是侧栏的底色
@@ -147,7 +161,7 @@ func TestSelectedRowLook(t *testing.T) {
 		x := s.name.X + s.name.W - 20
 		return px(s, x, s.name.Y+s.name.H/2), px(s, x, s.other.Y+s.other.H/2)
 	}
-	near := func(c color.RGBA, w wui.Color, tol int) bool {
+	near := func(c color.RGBA, w style.Color, tol int) bool {
 		d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 		return d(c.R, w.R) <= tol && d(c.G, w.G) <= tol && d(c.B, w.B) <= tol
 	}
@@ -166,19 +180,19 @@ func TestSelectedRowLook(t *testing.T) {
 
 	// 实心、跟随系统：系统的强调色；默认（存成 ""）是黑，不管系统
 	uitest.Settings(a).SolidSelection = true
-	pink := wui.Hex("#D9366B")
+	pink := style.Hex("#D9366B")
 	tt.SetPreferences(wui.Preferences{Accent: pink})
 	uitest.Settings(a).Accent = "system"
 	if sel, _ := rowBg(frame()); !near(sel, pink, 3) {
 		t.Errorf("跟随系统时选中行是 %v，系统的强调色 %v", sel, pink)
 	}
 	uitest.Settings(a).Accent = ""
-	if sel, _ := rowBg(frame()); !near(sel, wui.Hex("#333333"), 3) {
+	if sel, _ := rowBg(frame()); !near(sel, style.Hex("#333333"), 3) {
 		t.Errorf("默认的选中行是 %v，应是黑", sel)
 	}
 
 	// 青绿实心：字是白的（最深的像素也就是青绿本身）
-	teal := wui.Hex("#2E8B78")
+	teal := style.Hex("#2E8B78")
 	uitest.Settings(a).Accent = "teal"
 	s := frame()
 	if sel, _ := rowBg(s); !near(sel, teal, 3) {
@@ -193,7 +207,9 @@ func TestSelectedRowLook(t *testing.T) {
 	a.Win().DropFocus(app.FocusFiles)
 	s = frame()
 	sel, bg := rowBg(s)
-	opaque := func(c color.RGBA) wui.Color { return wui.Color{R: c.R, G: c.G, B: c.B, A: 255} }
+	opaque := func(c color.RGBA) style.Color {
+		return style.RGB(c.R, c.G, c.B)
+	}
 	if want := opaque(bg).Mix(lightTheme().Text, 0.08); !near(sel, want, 3) {
 		t.Errorf("非活动选中的行是 %v，侧栏底色 %v，应是 %v", sel, bg, want)
 	}
@@ -249,29 +265,5 @@ func TestSelectedRowLook(t *testing.T) {
 	tt.Frame()
 	if got, _ := rowBg(frame()); !near(got, opaque(active), 3) {
 		t.Errorf("焦点回到树时选中行是 %v，应是活动选中 %v", got, active)
-	}
-}
-
-// lightTheme 是默认设置下应用实际画的浅色主题：mygo 的浅色主题套上默认的强调色（森绿，不是 mygo 跟的系统色）。
-func lightTheme() *wui.Theme {
-	th := wui.LightTheme()
-	applyAccent(uitest.Settings(app.Blank()), th)
-	return th
-}
-
-// 默认的黑强调色在 Grove 风格的列表里：深色时活动选中叠的是浅灰，比非活动选中亮（中灰叠上去反而更暗）。
-func TestSoftFillsNeutral(t *testing.T) {
-	defer vsLook.Store(vsLook.Load())
-	vsLook.Store(false)
-	th := wui.DarkTheme()
-	th.Accent = wui.Hex("#5C5C61")
-	bg := wui.Hex("#1f1f22")
-	f := softFills(th)
-	lum := func(c wui.Color) float32 {
-		m := bg.Mix(wui.RGBA(c.R, c.G, c.B, 1), float32(c.A)/255)
-		return float32(m.R) + float32(m.G) + float32(m.B)
-	}
-	if lum(f.active) <= lum(f.inactive) {
-		t.Errorf("深色黑强调色：活动选中 %v 该比非活动选中 %v 显眼", f.active, f.inactive)
 	}
 }

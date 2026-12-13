@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -44,7 +42,7 @@ func benchGoSource(pkg string) string {
 // startBenchUI 构造 1280×800 的完整 Grove 窗口无头基准驱动。
 func startBenchUI(b *testing.B, ws string) *uitest.Driver {
 	b.Helper()
-	dr := uitest.Start(b, ws, "", func(a *app.App) func(*wui.Context) {
+	dr := uitest.Start(b, ws, "", func(a *app.App) func() {
 		winOf(a.W).bareStart = true
 		return View(a)
 	})

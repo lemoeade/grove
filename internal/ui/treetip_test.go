@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -40,14 +41,12 @@ func TestTreeRowTip(t *testing.T) {
 		t.Fatalf("树里没有 other/%s", path)
 		return app.TreeRow{}
 	}
-	// 找 other 里那一行：三个仓库都有同名的文件，按 TreeSpans 里那一行的位置
+	// 找 other 里那一行：三个仓库都有同名的文件，按那一行画在哪
 	box := func(path string) wui.Rect {
 		t.Helper()
 		key := rowOf(path).Key()
-		for i, b := range wsOf(a.W, a.Ws).treeSpans {
-			if row, ok := a.Tree().TreeRowAt(i); ok && row.Key() == key {
-				return b
-			}
+		if b, ok := treeBox(a, slices.IndexFunc(a.Tree().TreeRows(), func(r app.TreeRow) bool { return r.Key() == key })); ok {
+			return b
 		}
 		t.Fatalf("other/%s 没画出来", path)
 		return wui.Rect{}
@@ -101,9 +100,10 @@ func TestTreeRowTip(t *testing.T) {
 	k.click(0, "b.txt")
 	at := func(name string) {
 		t.Helper()
-		b, ok := tt.Find(name)
+		proj := k.repo("proj")
+		b, ok := treeBox(a, slices.IndexFunc(a.Tree().TreeRows(), func(r app.TreeRow) bool { return uitest.TreeRowRepo(r) == proj && r.Path == name }))
 		if !ok {
-			t.Fatalf("找不到 %q", name)
+			t.Fatalf("proj/%s 没画出来", name)
 		}
 		tt.Move(b.X+b.W/2, b.Y+b.H/2)
 		tt.Frame()
@@ -126,6 +126,7 @@ func TestTreeRowTip(t *testing.T) {
 	uitest.Layout(a).SidebarW = 200
 	tt.Frame()
 	tt.Frame()
+	tt.Advance(time.Second) // 过了暖启动的那一会儿，提示才不是一到就出
 	hover(long)
 	n0 := countText(tt, long)
 	tt.Advance(1100 * time.Millisecond)
@@ -136,6 +137,8 @@ func TestTreeRowTip(t *testing.T) {
 		t.Errorf("截断的名字提示里没有全名（%q 出提示前 %d 处、后 %d 处）", long, n0, n)
 	}
 	// 没截断的名字提示里不重复名字
+	tt.Move(700, 400)
+	tt.Advance(time.Second)
 	hover("b.txt")
 	n0 = countText(tt, "b.txt")
 	tt.Advance(1100 * time.Millisecond)

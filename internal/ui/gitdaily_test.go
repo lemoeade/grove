@@ -98,12 +98,14 @@ func TestGitDailyMenus(t *testing.T) {
 		t.Fatalf("右键合并提交: %v", err)
 	}
 	tt.Frame()
-	menu = shownMenu(t, tt)
+	menu = menuWithWhy(t, tt)
 	for _, want := range []string{"拣选这个提交（就是 HEAD）", "还原这个提交（合并提交，到终端里 revert -m）", "重置到这个提交（就是 HEAD）"} {
 		if !slices.Contains(menu, want) {
 			t.Errorf("合并提交的右键菜单没有 %q: %q", want, menu)
 		}
-		if err := chooseMenu(t, tt, want); err == nil || !strings.Contains(err.Error(), "disabled") {
+		label, _, _ := strings.Cut(want, "（")
+		label = shownMenu(t, tt)[slices.IndexFunc(shownMenu(t, tt), func(it string) bool { return strings.HasPrefix(it, label) })] // 原因在悬停说明里的，名字里没有
+		if err := chooseMenu(t, tt, label); err == nil || !strings.Contains(err.Error(), "disabled") {
 			t.Errorf("%q 应灰着: %v", want, err)
 		}
 	}
@@ -112,7 +114,7 @@ func TestGitDailyMenus(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if menu := shownMenu(t, tt); !slices.Contains(menu, "拣选这个提交（HEAD 里已经有了）") || !slices.Contains(menu, "还原这个提交…") {
+	if menu := menuWithWhy(t, tt); !slices.Contains(menu, "拣选这个提交（HEAD 里已经有了）") || !slices.Contains(menu, "还原这个提交…") {
 		t.Errorf("main two 的右键菜单: %q", menu)
 	}
 	closeMenu(t, tt)

@@ -4,12 +4,12 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -139,7 +139,7 @@ func TestTreeDragDwell(t *testing.T) {
 	tt.Press(x, y)
 	glide("docs")
 	tt.Advance(300 * time.Millisecond)
-	if tt.Cursor() == wui.CursorCopy {
+	if tt.Cursor() == style.CursorCopy {
 		t.Error("同一个仓库里不按 ⌥ 拖，光标成了复制的")
 	}
 	glide("u.txt")
@@ -165,7 +165,7 @@ func TestTreeDragDwell(t *testing.T) {
 	tt.HoldModifiers(wui.Alt)
 	tt.Frame()
 	tt.Frame()
-	if tt.Cursor() != wui.CursorCopy {
+	if tt.Cursor() != style.CursorCopy {
 		t.Errorf("按着 ⌥ 拖在目录上，光标 %v 不是复制的", tt.Cursor())
 	}
 	tt.HoldModifiers(0)
@@ -175,7 +175,7 @@ func TestTreeDragDwell(t *testing.T) {
 		t.Fatal("在收起的仓库行上停了 600 ms 没展开")
 	}
 	tt.Frame()
-	if tt.Cursor() != wui.CursorCopy {
+	if tt.Cursor() != style.CursorCopy {
 		t.Errorf("拖到别的仓库上，光标 %v 不是复制的", tt.Cursor())
 	}
 	tt.Release(x, y)
@@ -386,20 +386,14 @@ func TestTreeSymlinks(t *testing.T) {
 		desc string
 		x, y float32
 	}
-	// 元素树里带提示（mygo 记成 description）的图标
+	// 带提示（读屏的 description）的图标
 	var tips []tip
-	var walk func(n reflect.Value)
-	walk = func(n reflect.Value) {
-		for ; !n.IsNil(); n = field(t, n.Elem(), "next") {
-			e := n.Elem()
-			if d := field(t, e, "description").String(); field(t, e, "kind").Uint() == kindIcon && strings.HasPrefix(d, "→ ") {
-				tips = append(tips, tip{d, float32(field(t, e, "x").Float()), float32(field(t, e, "y").Float())})
-			}
-			walk(field(t, e, "first"))
+	tt.Frame()
+	for _, n := range tt.AccessAll() {
+		if strings.HasPrefix(n.Description, "→ ") {
+			tips = append(tips, tip{n.Description, n.Bounds.X, n.Bounds.Y})
 		}
 	}
-	tt.Frame()
-	walk(field(t, field(t, field(t, reflect.ValueOf(tt).Elem(), "rt").Elem(), "c"), "root"))
 	var got []string
 	for _, tp := range tips {
 		got = append(got, tp.desc)

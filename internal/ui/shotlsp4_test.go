@@ -5,8 +5,6 @@ import (
 	"testing"
 	"time"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -45,8 +43,8 @@ func TestScreenshotLSPSettings(t *testing.T) {
 }
 
 // lspShotTester 是拍设置窗口的 Tester：翻到语言服务器页。
-func lspShotTester(t *testing.T, a *app.App, h int, dark bool) *wui.Tester {
-	st := wui.NewTester(SettingsView(a), 860, h)
+func lspShotTester(t *testing.T, a *app.App, h float32, dark bool) *uitest.Tester {
+	st := newTester(t, SettingsView(a), 860, h)
 	st.SetScale(2)
 	st.SetDark(dark)
 	st.SetLocale(i18n.Locale())
@@ -56,7 +54,7 @@ func lspShotTester(t *testing.T, a *app.App, h int, dark bool) *wui.Tester {
 }
 
 // lspShotLang 按 lang 设界面语言（写进设置：SettingsChanged 按设置重设语言）。
-func lspShotLang(a *app.App, tt *wui.Tester, lang string) {
+func lspShotLang(a *app.App, tt *uitest.Tester, lang string) {
 	if lang == "en" {
 		uitest.Settings(a).Lang = "en"
 	}

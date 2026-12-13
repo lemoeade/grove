@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -13,16 +14,17 @@ import (
 // 卡片比编辑器还高，签名那一行被挤出编辑器）。
 func TestSigDocsLines(t *testing.T) {
 	long := strings.TrimSpace(strings.Repeat("参数的说明，一行一行往下写。\n", 60))
-	var size, h float32
-	tt := wui.NewTester(func(c *wui.Context) {
+	var size float32
+	var box wui.Element
+	tt := newTester(t, func() {
+		c := wui.Current()
 		size = c.Theme().FontSize - 1
-		box := wui.Column(c.Key("docs")).Width(300).AlignItems(wui.Start).Children(func() {
-			sigDocs(c, app.SignatureInfo{ParamDoc: long})
+		box = wui.Column().Style(s.Width(300), s.Align(s.Start)).Children(func() {
+			sigDocs(app.SignatureInfo{ParamDoc: long})
 		})
-		h = box.Bounds().H // 上一帧量的
 	}, 600, 4000)
 	tt.Frame()
-	tt.Frame()
+	h := box.Bounds().H
 	if h <= 0 {
 		t.Fatal("没画出来")
 	}

@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
@@ -15,68 +16,166 @@ import (
 // 这个文件是预览里 mygo 不画、或画得不像 GitHub 的几种块：front matter 卡片、跨块的 <details> / <div align>（mdprep 换成的围栏）、
 // 只有图片（或包着图片的链接）的 Markdown 段落、图片错误提示与代码里的路径链接。
 
-// codeBlock 是 CodeBlock 钩子：mdprep 的围栏画成卡片、折叠块，别的照 mygo 的。
-func (e *mdEnv) codeBlock(c *wui.Context, b *gmd.CodeBlockView) {
-	hasLine := e.hasCodeLine
-	e.hasCodeLine = false
-	if b.Language == mdprep.Lang {
-		var r *mdprep.Region
-		if hasLine && e.codeIdx == b.Index {
-			r = e.prep.RegionAt(b.Info, b.Code(), e.codeLine)
-		} else {
-			r = e.prep.Region(b.Info, b.Code())
-		}
-		if r != nil {
-			switch r.Kind {
-			case mdprep.FrontMatter:
-				mdFrontMatter(c, e, r)
-			default:
-				e.container(c, r)
-			}
-			return
-		}
-	}
-	gmd.DefaultCodeBlock(c, b)
+const mdMaxDepth = 6 // <details> 套 <details>…最多套几层（再深的照源码显示）
+
+// mdEnv 是一个 gmd 视图（不分段的整篇、大文件的一段、<details> 里的正文、表格的单元格）的选项和它的钩子要用的。
+type mdEnv struct {
+	*mdPane
+	o     *gmd.Options
+	prep  func() *mdprep.Doc // 视图画的源码是从哪份整理结果来的；钩子里现取
+	chunk *mdChunk           // 顶层的那段，嵌套的是 nil
+	depth int
+	align style.Alignment // 外面的 <div align> / <p align>：图片一行靠哪边
 }
 
-type mdOpenKey struct{}
+// env 建一个视图的选项。在建这个视图的地方调：它跟着的那些（全文的 <style>、渲染器、网上图片的开关）和视图一起没。
+func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment) *mdEnv {
+	e := &mdEnv{mdPane: m, prep: prep, depth: depth, align: align}
+	o := &gmd.Options{
+		Theme: m.th, Strings: m.strings, ShareSelection: true,
+		Image: m.md.ImageSource(m.d), ImageVer: m.h.pulse.Follow, ImageError: mdImageError,
+		OnLink:   m.openLink,
+		LinkMenu: m.linkMenu,
+		Preview:  m.linkTip,
+		CodeLink: m.codeLink, CodeLinkVer: m.linkVer.Get,
+		CodeBlock: e.codeBlock, Block: e.block,
+	}
+	e.o = o
+	m.renderHooks(o)
+	type asked struct {
+		css    string
+		rend   mdRend
+		remote bool
+		dir    string // 图片相对它：改名、换了源文件
+	}
+	first := true
+	wui.Watch(func() asked { return asked{e.css(m.v.css.Get()), m.rend.Get(), m.remote.Get(), m.dir.Get()} }, func(now, _ asked) {
+		o.CSS = now.css
+		if !first {
+			o.Refresh()
+		}
+		first = false
+	})
+	return e
+}
 
-// mdFrontMatter 是文件开头的元数据：一张淡底的卡片，标题行点了收起；读出了键值的一行一项，没读出的照原样等宽显示。
-func mdFrontMatter(c *wui.Context, e *mdEnv, r *mdprep.Region) {
+// css 是视图的样式表：全文的，加上外面的对齐（HTML 块里的字也要居中）。
+func (e *mdEnv) css(doc string) string {
+	a := mdAlignName(e.align)
+	if a == "" {
+		return doc
+	}
+	return "body{text-align:" + a + "}\n" + doc
+}
+
+// mdAlignName 是 a 在 HTML 里怎么写；靠左的（默认）为空。
+func mdAlignName(a style.Alignment) string {
+	switch a {
+	case style.Center:
+		return "center"
+	case style.End:
+		return "right"
+	}
+	return ""
+}
+
+func (e *mdEnv) em(v float32) float32 { return mdEm(e.th, v) }
+
+// block 是 Block 钩子：顶层的块放上光标竖条、标题链接，再接手只有图片的段落、带图片的表格。
+func (e *mdEnv) block(doc *parser.Document, i int) bool {
+	b := doc.Block(i)
+	if e.chunk != nil && b.Parent == 0 {
+		e.marks(e.chunk, gmd.Here(), b.Kind == parser.Heading)
+	}
+	switch b.Kind {
+	case parser.Paragraph:
+		if items := mdImageItems(doc, i); items != nil {
+			e.images(items)
+			return true
+		}
+	case parser.Table:
+		if tableHasImage(doc, i) {
+			e.imageTable(doc, i)
+			return true
+		}
+	}
+	return false
+}
+
+// codeBlock 是 CodeBlock 钩子：mdprep 的围栏画成卡片、折叠块，别的照 gmd 的。
+func (e *mdEnv) codeBlock(b *gmd.CodeBlockView) {
+	if b.Language != mdprep.Lang {
+		gmd.DefaultCodeBlock(b)
+		return
+	}
+	// 这一段现在是什么：源码变了跟着变。整理结果换了（开标签改了，围栏里面的字没变）由 rev 告诉
+	region := func() mdprep.Region {
+		code := b.Code()
+		e.v.rev.Get()
+		if r := e.prep().Region(b.Info, code); r != nil {
+			return *r
+		}
+		return mdprep.Region{Kind: mdNoRegion}
+	}
+	later := gmd.Later()
+	open := map[mdprep.Kind]*wui.Signal[bool]{} // 卡片、折叠块开没开：改了里面的字、换了标题，重做也留着
+	wui.DynamicOn(func() mdprep.Kind { return region().Kind }, func(k mdprep.Kind) {
+		later(func() {
+			switch k {
+			case mdNoRegion: // 源码里自己写的 ```grove-region
+				gmd.DefaultCodeBlock(b)
+			case mdprep.FrontMatter:
+				e.frontMatter(region, open)
+			default:
+				e.container(region, open)
+			}
+		})
+	})
+}
+
+const mdNoRegion = ^mdprep.Kind(0)
+
+// openState 是 open 里 k 那一种的开关，没有时从 first 起。
+func openState(open map[mdprep.Kind]*wui.Signal[bool], k mdprep.Kind, first func() bool) *wui.Signal[bool] {
+	if open[k] == nil {
+		open[k] = wui.NewSignal(wui.Untrack(first))
+	}
+	return open[k]
+}
+
+// frontMatter 是文件开头的元数据：一张淡底的卡片，标题行点了收起；读出了键值的一行一项，没读出的照原样等宽显示。
+func (e *mdEnv) frontMatter(region func() mdprep.Region, open map[mdprep.Kind]*wui.Signal[bool]) {
 	th := e.th
-	em := func(v float32) float32 { return mdEm(th, v) }
-	box := wui.Column(c).AlignSelf(wui.Stretch).Background(th.CodeBlockBackground).Border(1, th.CodeBlockBorder).
-		Radius(th.CodeBlockRadius).Clip().FontSize(em(0.86))
-	box.Role(wui.RoleGroup).Label(i18n.T("元数据"))
-	open := wui.Local(box, mdOpenKey{}, func() bool { return len(r.Meta) <= 12 })
-	box.Children(func() {
-		p := wui.CollapsibleBase(c, open)
-		p.Trigger.AlignSelf(wui.Stretch).AlignItems(wui.Center).Gap(6).Padding(em(0.45), em(0.85)).Cursor(wui.CursorPointer).
+	isOpen := openState(open, mdprep.FrontMatter, func() bool { return len(region().Meta) <= 12 })
+	card := wui.Column().Style(style.AlignSelf(style.Stretch), style.Background(th.CodeBlockBackground), style.BorderWidth(1), style.BorderColor(th.CodeBlockBorder),
+		style.Radius(th.CodeBlockRadius), style.Overflow(style.Clip), style.FontSize(e.em(0.86)))
+	card.Role(wui.RoleGroup).Label(i18n.T("元数据")).Children(func() {
+		p := wui.CollapsibleBase(isOpen)
+		p.Trigger.Style(style.AlignSelf(style.Stretch), style.Align(style.Center), style.Gap(6), style.Padding(e.em(0.45), e.em(0.85)), style.Cursor(style.CursorPointer)).
 			Label(i18n.T("元数据"))
 		p.Trigger.Children(func() {
-			ic := iconChevronRight
-			if *open {
-				ic = iconChevron
-			}
-			wui.Icon(c, ic).FontSize(iconInline).TextColor(th.Muted)
-			wui.Text(c, i18n.T("元数据")).TextColor(th.Muted).FontWeight(600).Unselectable()
-			n := strings.ToUpper(r.Format)
-			if len(r.Meta) > 0 {
-				n = i18n.Tn("%s · %d 项", n, len(r.Meta))
-			}
-			wui.Text(c, n).TextColor(th.Muted.Alpha(0.75)).Unselectable()
-		})
-		p.Panel(func() {
-			body := wui.Column(c).AlignSelf(wui.Stretch).Padding(0, em(0.85), em(0.6)).Gap(em(0.3))
-			body.Children(func() {
-				if len(r.Meta) == 0 {
-					wui.Text(c, strings.TrimRight(r.Code, "\n")).Font(th.CodeFont).TextColor(th.Text).Selectable()
-					return
+			e.chevron(isOpen)
+			wui.Text(i18n.T("元数据")).Style(style.TextColor(th.Muted), style.FontWeight(600)).Unselectable()
+			wui.Text(func() string {
+				r := region()
+				n := strings.ToUpper(r.Format)
+				if len(r.Meta) > 0 {
+					n = i18n.Tn("%s · %d 项", n, len(r.Meta))
 				}
-				for _, kv := range r.Meta {
-					wui.Row(c).AlignSelf(wui.Stretch).Gap(em(0.8)).AlignItems(wui.Start).Children(func() {
-						wui.Text(c, kv.Key).Font(th.CodeFont).TextColor(th.Muted).Width(em(9)).Shrink(0).Ellipsis("…").SingleLine()
-						wui.Text(c, kv.Value).TextColor(th.Text).Grow(1).MinWidth(0)
+				return n
+			}).Style(style.TextColor(th.Muted.Alpha(0.75))).Unselectable()
+		})
+		p.Panel(func(body wui.Element) {
+			body.Style(style.AlignSelf(style.Stretch), style.Padding(0, e.em(0.85), e.em(0.6)), style.Gap(e.em(0.3)))
+			wui.DynamicOn(func() string { return region().Code }, func(code string) {
+				meta := wui.Untrack(func() []mdprep.KV { return region().Meta })
+				if len(meta) == 0 {
+					wui.Text(strings.TrimRight(code, "\n")).Style(style.Font(th.CodeFont), style.TextColor(th.Text)).Selectable()
+				}
+				for _, kv := range meta {
+					wui.Row().Style(style.AlignSelf(style.Stretch), style.Gap(e.em(0.8)), style.Align(style.Start)).Children(func() {
+						wui.Text(kv.Key).Style(style.Font(th.CodeFont), style.TextColor(th.Muted), style.Width(e.em(9)), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…"))
+						wui.Text(kv.Value).Style(style.TextColor(th.Text), style.Grow(1), style.MinWidth(0))
 					})
 				}
 			})
@@ -84,112 +183,122 @@ func mdFrontMatter(c *wui.Context, e *mdEnv, r *mdprep.Region) {
 	})
 }
 
-// container 是跨块的 HTML 容器：<details> 折叠块（标题取 <summary>，带 open 的一开始展开），<div align> 等按 align 对齐，
-// <blockquote> 是引用；开标签块的元数据由 mdprep.Region.ParsedContainer 在解析期预计算，零正则零分配读取。
-func (e *mdEnv) container(c *wui.Context, r *mdprep.Region) {
-	th := e.th
-	em := func(v float32) float32 { return mdEm(th, v) }
-	alignStr, summary, openAttr, headHTML := r.ParsedContainer()
-	var align wui.Align
-	switch alignStr {
+// chevron 是折叠块标题前面的箭头。
+func (e *mdEnv) chevron(open *wui.Signal[bool]) {
+	wui.Icon(func() *wui.SVG {
+		if open.Get() {
+			return iconChevron
+		}
+		return iconChevronRight
+	}).Style(style.FontSize(iconInline), style.TextColor(e.th.Muted))
+}
+
+// mdBoxOf 是跨块的 HTML 容器的开标签写的。
+type mdBoxOf struct {
+	tag, summary string
+	align        style.Alignment
+	open         bool
+	head         string // 开标签那个块里剩下的 HTML（一行 <img> 之类）
+}
+
+func mdBoxFrom(r *mdprep.Region) mdBoxOf {
+	align, summary, open, head := r.ParsedContainer()
+	b := mdBoxOf{tag: r.Tag, summary: summary, open: open, head: head}
+	switch align {
 	case "center":
-		align = wui.Center
+		b.align = style.Center
 	case "right":
-		align = wui.End
+		b.align = style.End
 	}
+	return b
+}
+
+// container 是跨块的 HTML 容器：<details> 折叠块（标题取 <summary>，带 open 的一开始展开），<div align> 等按 align 对齐，
+// <blockquote> 是引用。开标签改了重做，里面的字改了只改里面。
+func (e *mdEnv) container(region func() mdprep.Region, open map[mdprep.Kind]*wui.Signal[bool]) {
+	th := e.th
 	if e.depth >= mdMaxDepth {
-		wui.Text(c, r.Open+r.Body+"</"+r.Tag+">").Font(th.CodeFont).FontSize(em(th.CodeSize)).TextColor(th.Muted).Selectable()
+		wui.Text(func() string { r := region(); return r.Open + r.Body + "</" + r.Tag + ">" }).
+			Style(style.Font(th.CodeFont), style.FontSize(e.em(th.CodeSize)), style.TextColor(th.Muted)).Selectable()
 		return
 	}
-	switch r.Tag {
-	case "details":
-		if summary == "" {
-			summary = mdStringsFor(winOf(e.win)).Details
-		}
-		e.detailsBlock(c, summary, openAttr, func(body wui.Element) {
-			e.containerBody(c, body, headHTML, r.Body, align)
-		})
-	case "blockquote":
-		q := wui.Column(c).AlignSelf(wui.Stretch).BorderStartWidth(th.QuoteBarWidth).BorderColor(th.QuoteBar).
-			PaddingStart(em(0.85)).TextColor(th.QuoteText)
-		e.containerBody(c, q, headHTML, r.Body, align)
-	default:
-		e.containerBody(c, wui.Column(c).AlignSelf(wui.Stretch), headHTML, r.Body, align)
-	}
-}
-
-// detailsBlock 画跨块 mdprep <details> 折叠卡片。
-func (e *mdEnv) detailsBlock(c *wui.Context, summary string, open0 bool, panel func(body wui.Element)) {
-	th := e.th
-	em := func(v float32) float32 { return mdEm(th, v) }
-	box := wui.Column(c).AlignSelf(wui.Stretch).Border(1, th.CodeBlockBorder).Radius(th.CodeBlockRadius).Clip()
-	box.Role(wui.RoleGroup).Label(summary)
-	isOpen := wui.Local(box, mdOpenKey{}, func() bool { return open0 })
-	box.Children(func() {
-		p := wui.CollapsibleBase(c, isOpen)
-		p.Trigger.AlignSelf(wui.Stretch).AlignItems(wui.Center).Gap(em(0.4)).Padding(em(0.45), em(0.75)).
-			Cursor(wui.CursorPointer).Label(summary)
-		if *isOpen {
-			p.Trigger.BorderWidth(0, 0, 1, 0).BorderColor(th.CodeBlockBorder)
-		}
-		if p.Trigger.Hovered() {
-			p.Trigger.Background(th.CodeBackground)
-		}
-		p.Trigger.Children(func() {
-			ic := iconChevronRight
-			if *isOpen {
-				ic = iconChevron
-			}
-			wui.Icon(c, ic).FontSize(iconInline).TextColor(th.Muted)
-			wui.Text(c, summary).FontWeight(th.StrongWeight).Grow(1).MinWidth(0)
-		})
-		p.Panel(func() {
-			panel(wui.Column(c).AlignSelf(wui.Stretch).Padding(em(0.7), em(0.9)))
-		})
-	})
-}
-
-type mdHeadKey struct{}
-
-type mdHeadCache struct {
-	raw   string
-	align wui.Align
-	src   string
-}
-
-// containerBody 画容器里的：开标签那个块里剩下的 HTML（一行 <img> 之类）交给 gmd.HTMLView 在前，
-// 正文的 Markdown 在后，按 align 对齐。
-func (e *mdEnv) containerBody(c *wui.Context, el wui.Element, head, body string, align wui.Align) {
-	mdAlign(el, align)
-	el.Children(func() {
-		if head != "" && e.o != nil {
-			headSrc := head
-			if align == wui.Center || align == wui.End {
-				hc := *wui.Local(el, mdHeadKey{}, func() *mdHeadCache { return &mdHeadCache{} })
-				if hc.raw != head || hc.align != align {
-					a := "center"
-					if align == wui.End {
-						a = "right"
-					}
-					hc.raw, hc.align = head, align
-					hc.src = `<div align="` + a + `">` + head + `</div>`
+	body := func() string { return region().Body }
+	later := gmd.Later()
+	wui.DynamicOn(func() mdBoxOf { r := region(); return mdBoxFrom(&r) }, func(b mdBoxOf) {
+		later(func() {
+			switch b.tag {
+			case "details":
+				if b.summary == "" {
+					b.summary = e.strings.Details
 				}
-				headSrc = hc.src
+				isOpen := openState(open, mdprep.Container, func() bool { return b.open })
+				e.details(b.summary, isOpen, func(panel wui.Element) { e.containerBody(panel, b, body) })
+			case "blockquote":
+				e.containerBody(wui.Column().Style(style.AlignSelf(style.Stretch), style.BorderWidth(0, 0, 0, th.QuoteBarWidth), style.BorderColor(th.QuoteBar),
+					style.PaddingLeft(e.em(0.85)), style.TextColor(th.QuoteText)), b, body)
+			default:
+				e.containerBody(wui.Column().Style(style.AlignSelf(style.Stretch)), b, body)
 			}
-			e.o.HTMLView(c, headSrc)
-		}
-		e.nested(c, wui.Column(c).AlignSelf(wui.Stretch), body, align)
+		})
 	})
 }
 
-// mdAlign 让 el 里的字和块按 a 对齐（居中的 README 头）。
-func mdAlign(el wui.Element, a wui.Align) {
-	if a == wui.Center || a == wui.End {
-		el.TextAlign(a).AlignItems(a)
-	}
+// details 画跨块 <details> 的折叠卡片。
+func (e *mdEnv) details(summary string, open *wui.Signal[bool], panel func(body wui.Element)) {
+	th := e.th
+	card := wui.Column().Style(style.AlignSelf(style.Stretch), style.BorderWidth(1), style.BorderColor(th.CodeBlockBorder), style.Radius(th.CodeBlockRadius), style.Overflow(style.Clip))
+	later := gmd.Later()
+	card.Role(wui.RoleGroup).Label(summary).Children(func() {
+		p := wui.CollapsibleBase(open)
+		p.Trigger.Style(style.AlignSelf(style.Stretch), style.Align(style.Center), style.Gap(e.em(0.4)), style.Padding(e.em(0.45), e.em(0.75)),
+			style.Cursor(style.CursorPointer), style.Hover(style.Background(th.CodeBackground)), style.Dynamic(func() style.Attr {
+				if !open.Get() {
+					return style.Attr{}
+				}
+				return style.Of(style.BorderWidth(0, 0, 1, 0), style.BorderColor(th.CodeBlockBorder))
+			})).Label(summary)
+		p.Trigger.Children(func() {
+			e.chevron(open)
+			wui.Text(summary).Style(style.FontWeight(th.StrongWeight), style.Grow(1), style.MinWidth(0))
+		})
+		p.Panel(func(wui.Element) {
+			later(func() { panel(wui.Column().Style(style.AlignSelf(style.Stretch), style.Padding(e.em(0.7), e.em(0.9)))) })
+		})
+	})
 }
 
-// mdImageError 把图片加载错误转成占位块上的悬停提示文案（传给 gmd.Options.ImageError 与 mdImage 共用）。
+// containerBody 画容器里的：开标签那个块里剩下的 HTML 在前，正文的 Markdown 在后，按 b.align 对齐。
+func (e *mdEnv) containerBody(el wui.Element, b mdBoxOf, body func() string) {
+	a := mdAlignName(b.align)
+	if a != "" {
+		el.Style(style.TextAlign(b.align), style.Align(b.align))
+	}
+	el.Children(func() {
+		if b.head != "" {
+			head := b.head
+			if a != "" {
+				head = `<div align="` + a + `">` + head + `</div>`
+			}
+			e.o.HTMLView(head)
+		}
+		wui.Column().Style(style.AlignSelf(style.Stretch)).Children(func() { e.nested(body, b.align) })
+	})
+}
+
+// nested 画一段嵌套的 Markdown（<details> 的正文、<div align> 里的内容），和外面共用选区。
+func (e *mdEnv) nested(body func() string, align style.Alignment) {
+	var prep *mdprep.Doc
+	text := wui.NewMemo(body)
+	src := wui.NewMemo(func() string { // 正文变了才重新整理
+		prep = prep.Next(text.Get())
+		return prep.Src
+	})
+	n := e.env(func() *mdprep.Doc { return prep }, e.depth+1, align)
+	_, bs := gmd.ViewBlocks(src, n.o)
+	e.keepNested(bs)
+}
+
+// mdImageError 把图片加载错误转成占位块上的悬停提示文案（gmd 的图和 image 共用）。
 func mdImageError(err error) string {
 	switch {
 	case app.RemoteImagesOff(err):
@@ -257,65 +366,63 @@ func mdIsBr(s string) bool {
 	return s == "<br>" || s == "<br/>"
 }
 
-// mdImages 是一排图片：放不下折行，按 e.align 对齐。
-func mdImages(c *wui.Context, e *mdEnv, items []mdImg) {
-	th := e.th
-	row := wui.Row(c).Wrap().Gap(mdEm(th, 0.3)).AlignSelf(wui.Stretch).AlignItems(wui.Center)
-	if e.align == wui.Center || e.align == wui.End {
-		row.Justify(e.align)
+// images 是一排图片：放不下折行，按 e.align 对齐。
+func (e *mdEnv) images(items []mdImg) {
+	row := wui.Row().Style(style.Wrap(true), style.Gap(e.em(0.3)), style.AlignSelf(style.Stretch), style.Align(style.Center))
+	if e.align == style.Center || e.align == style.End {
+		row.Style(style.Justify(e.align))
 	}
 	row.Children(func() {
 		for _, it := range items {
-			mdImage(c, e, it)
+			e.image(it)
 		}
 	})
 }
 
-// mdImage 是一张图片：读好了按本来的大小、最宽一栏宽；没好时是写着说明的一小块；包在链接里的点了开链接。
-func mdImage(c *wui.Context, e *mdEnv, it mdImg) {
+// image 是一张图片：读好了按本来的大小、最宽一栏宽；没好时是写着说明的一小块；包在链接里的点了开链接。
+func (e *mdEnv) image(it mdImg) {
 	th := e.th
-	d := e.d
-	img, ok := e.md.PreviewImage(d, it.src)
-	var box wui.Element
-	if ok && img.Err == nil && img.Src != nil && img.W > 0 && img.H > 0 {
-		w, h := img.W, img.H
-		src := img.Src
-		box = wui.Box(c).MaxWidthPercent(100).Width(w).AspectRatio(w / h).Shrink(1)
-		if h >= 48 && w >= 48 {
-			box.Radius(mdEm(th, 0.3)).Clip()
-		}
-		box.Role(wui.RoleImage).Label(it.alt).Draw(func(p *wui.Painter, rc wui.Rect) { p.Image(src, rc, wui.FillBox) })
-	} else {
-		label := it.alt
-		if label == "" {
-			label = mdStringsFor(winOf(e.win)).Image
-		}
-		box = wui.Row(c).Padding(mdEm(th, 0.3), mdEm(th, 0.6)).Radius(mdEm(th, 0.3)).Background(th.CodeBackground).
-			Role(wui.RoleImage).Label(it.alt)
-		box.Children(func() { wui.Text(c, label).TextColor(th.Muted).FontSize(mdEm(th, 0.8)).SingleLine() })
-		if ok && img.Err != nil {
-			if tip := mdImageError(img.Err); tip != "" {
-				box.Tooltip(tip)
+	pic := e.o.Picture(it.src)
+	wui.DynamicOn(pic.Look, func(im gmd.PictureLook) {
+		var box wui.Element
+		tip := it.title
+		if im.W > 0 && im.H > 0 {
+			box = pic.Box(it.alt).Style(style.MaxWidth(style.Percent(100)), style.Width(im.W), style.AspectRatio(im.W/im.H), style.Shrink(1))
+			if im.H >= 48 && im.W >= 48 {
+				box.Style(style.Radius(e.em(0.3)), style.Overflow(style.Clip))
+			}
+		} else {
+			label := it.alt
+			if label == "" {
+				label = e.strings.Image
+			}
+			box = wui.Row().Style(style.Padding(e.em(0.3), e.em(0.6)), style.Radius(e.em(0.3)), style.Background(th.CodeBackground)).Role(wui.RoleImage).Label(it.alt)
+			box.Children(func() {
+				wui.Text(label).Style(style.TextColor(th.Muted), style.FontSize(e.em(0.8)), style.SingleLine(true))
+			})
+			if it.href == "" && it.title == "" {
+				tip = mdImageError(im.Err)
 			}
 		}
-	}
-	switch {
-	case it.href != "":
-		box.Cursor(wui.CursorPointer).Description(it.href)
-		if it.title != "" || box.Hovered() {
-			box.Tooltip(strings.TrimSpace(it.title + "\n" + it.href))
+		if it.href != "" {
+			tip = strings.TrimSpace(it.title + "\n" + it.href)
+			box.Style(style.Cursor(style.CursorPointer)).Description(it.href).OnClick(func() { e.openLink(it.href) })
 		}
-		if box.Clicked() {
-			e.md.MarkdownLink(d, it.href)
+		if tip != "" {
+			box.Tooltip(tip)
 		}
-	case it.title != "":
-		box.Tooltip(it.title)
-	}
+	})
+}
+
+// openLink 开预览里点的链接。
+func (m *mdPane) openLink(u string) {
+	m.md.MarkdownLink(m.d, u)
+	m.h.changed()
 }
 
 // codeLink 是 CodeLink 钩子：`src/app.go`、`docs/guide.md:12` 这种行内代码，相对文件所在目录或仓库根找得到就成链接。
 // 找不找得到要看磁盘，交给 app（MDMod.CodeLink：后台看、记在标签上）；这里只先认出像不像路径。
-func (e *mdEnv) codeLink(code string) (string, bool) {
+func (m *mdPane) codeLink(code string) (string, bool) {
 	if len(code) < 3 || len(code) > 200 || strings.ContainsAny(code, " \t\n<>\"'`|*?") || !strings.ContainsAny(code, "./") ||
 		strings.Contains(code, "://") || strings.HasPrefix(code, "-") {
 		return "", false
@@ -327,5 +434,5 @@ func (e *mdEnv) codeLink(code string) (string, bool) {
 	if strings.HasSuffix(p, ".") || !strings.ContainsAny(p, "/") && !strings.Contains(strings.TrimPrefix(p, "."), ".") {
 		return "", false
 	}
-	return e.md.CodeLink(e.d, code, p)
+	return m.md.CodeLink(m.d, code, p)
 }

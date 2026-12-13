@@ -15,7 +15,7 @@ import (
 )
 
 // above 是界面上 a 画在 b 上面。
-func above(t *testing.T, tt *wui.Tester, a, b string) {
+func above(t *testing.T, tt *uitest.Tester, a, b string) {
 	t.Helper()
 	ea, ok1 := tt.Find(a)
 	eb, ok2 := tt.Find(b)
@@ -155,7 +155,7 @@ func TestGitBarAllRepos(t *testing.T) {
 }
 
 // hasCommitInput 是画面里有真的提交信息框（没写字的框收回去后只是看着像输入框）。
-func hasCommitInput(tt *wui.Tester) bool {
+func hasCommitInput(tt *uitest.Tester) bool {
 	_, ok := tt.Find("提交信息")
 	return ok
 }

@@ -7,14 +7,100 @@ import (
 	"strings"
 	"testing"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/version"
 )
+
+// TestGreet：启动时状态栏报版本号——第一次用"欢迎"、换了版本"已更新"、同一版本不说；上次崩了先说崩溃日志。
+func TestGreet(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	stateDir := termState(t, false)
+	a, tt, _ := newUI(t, ws, stateDir)
+	a.Space().Greet("0.1.0")
+	welcome := i18n.Tf("欢迎使用 Grove %s", "0.1.0")
+	if uitest.Toast(a) != welcome {
+		t.Errorf("第一次：%q", uitest.Toast(a))
+	}
+	tt.Frame() // 下一帧交给 mygo 的提示条（窗口底部，亮 4 秒）
+	if uitest.Toast(a) != "" || !tt.HasText(welcome) {
+		t.Errorf("提示条上没有 %q：%q", welcome, tt.Texts())
+	}
+	if st, _ := uitest.LoadState(stateDir); st.AppVersion != "0.1.0" {
+		t.Errorf("state.json 的 appVersion = %q", st.AppVersion)
+	}
+	uitest.ClearToast(a)
+	a.Space().Greet("0.1.0")
+	if uitest.Toast(a) != "" {
+		t.Errorf("同一版本也说了：%q", uitest.Toast(a))
+	}
+	a.Space().Greet("0.2.0")
+	if uitest.Toast(a) != i18n.Tf("已更新到 Grove %s", "0.2.0") {
+		t.Errorf("换版本：%q", uitest.Toast(a))
+	}
+	uitest.SetLastCrash(a, "/x/crash-20261029-120000.log")
+	a.Space().Greet("0.2.0")
+	if !strings.Contains(uitest.Toast(a), "crash-20261029-120000.log") {
+		t.Errorf("上次崩了：%q", uitest.Toast(a))
+	}
+}
+
+// TestAboutView：关于窗口有版本、mygo / Go 版本、日志目录；三个按钮都经 a.ShowPath（测试里只记不开），
+// 没有日志目录、没有许可目录时按钮灰掉；没有上次的崩溃日志就没有那个按钮。无障碍检查也走一遍。
+func TestAboutView(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, err := app.New(ws, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	var shown []string
+	uitest.OnShowPath(a, func(p string) error { shown = append(shown, p); return nil })
+	uitest.SetLogDir(a, t.TempDir())
+	uitest.SetLastCrash(a, filepath.Join(uitest.LogDir(a), "crash-20261029-120000.log"))
+	licenses, _ := filepath.Abs("../../resources/licenses")
+
+	tt := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses), 460, 640)
+	tt.SetLocale(i18n.Locale())
+	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.LogDir(a), "mygo", "purego", "SIL OFL 1.1"} {
+		if !tt.HasText(s) {
+			t.Errorf("关于窗口里没有 %q：%q", s, tt.Texts())
+		}
+	}
+	accessCheck(t, tt, "关于窗口")
+	mustClick(t, tt, i18n.T("打开日志目录"))
+	mustClick(t, tt, i18n.T("上次的崩溃日志"))
+	mustClick(t, tt, i18n.T("查看许可证全文"))
+	if !slices.Equal(shown, []string{uitest.LogDir(a), uitest.LastCrash(a), licenses}) {
+		t.Errorf("打开的是 %q", shown)
+	}
+	for _, f := range []string{"README.txt", "phosphor.txt", "simple-icons.txt", "mygo.txt", "ghostty.txt", "go.txt", "go-text-typesetting.txt", "purego.txt", "regexp2.txt", "mermaid.txt", "mathjax.txt", "jetbrains-mono-nerd-font.txt"} {
+		if _, err := os.Stat(filepath.Join(licenses, f)); err != nil {
+			t.Errorf("许可目录里少了 %s", f)
+		}
+	}
+
+	// 测试里（go run 也一样）没有日志目录和许可目录：按钮灰掉，点了不开
+	uitest.SetLogDir(a, "")
+	uitest.SetLastCrash(a, "")
+	shown = nil
+	tt2 := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
+	tt2.SetLocale(i18n.Locale())
+	tt2.Click(i18n.T("打开日志目录"))
+	tt2.Click(i18n.T("查看许可证全文"))
+	tt2.Frame()
+	if len(shown) != 0 || tt2.HasText(i18n.T("上次的崩溃日志")) {
+		t.Errorf("灰掉的按钮也开了：%q", shown)
+	}
+
+	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
+		uitest.SetLogDir(a, "/Users/me/Library/Logs/Grove")
+		tt.SetScale(2)
+		writeShot(t, tt, dir, "about.png")
+	}
+}
 
 // TestOpenArgs：外面交进来的路径（命令行、第二个实例、open -a、拖到 Dock）——文件开标签，
 // 列表里仓库的目录跳到那一段，不在列表里的仓库先问、点了"添加"才加（只记进 state.json，工作区文件不动），
@@ -134,93 +220,5 @@ func TestOpenArgs(t *testing.T) {
 	tt.Frame()
 	if a.Win().Alerting() == nil || !strings.Contains(uitest.AlertMsg(a), "没有 folders") || uitest.WsPath(a) != ws || len(uitest.Docs(a)) != 3 || !tt.HasText(i18n.T("打不开工作区")) {
 		t.Errorf("打不开的工作区文件：%v %q，%d 个标签", a.Win().Alerting() != nil, uitest.AlertMsg(a), len(uitest.Docs(a)))
-	}
-}
-
-// TestGreet：启动时状态栏报版本号——第一次用"欢迎"、换了版本"已更新"、同一版本不说；上次崩了先说崩溃日志。
-func TestGreet(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
-	stateDir := termState(t, false)
-	a, tt, _ := newUI(t, ws, stateDir)
-	a.Space().Greet("0.1.0")
-	welcome := i18n.Tf("欢迎使用 Grove %s", "0.1.0")
-	if uitest.Toast(a) != welcome {
-		t.Errorf("第一次：%q", uitest.Toast(a))
-	}
-	tt.Frame() // 下一帧交给 mygo 的提示条（窗口底部，亮 4 秒）
-	if uitest.Toast(a) != "" || !tt.HasText(welcome) {
-		t.Errorf("提示条上没有 %q：%q", welcome, tt.Texts())
-	}
-	if st, _ := uitest.LoadState(stateDir); st.AppVersion != "0.1.0" {
-		t.Errorf("state.json 的 appVersion = %q", st.AppVersion)
-	}
-	uitest.ClearToast(a)
-	a.Space().Greet("0.1.0")
-	if uitest.Toast(a) != "" {
-		t.Errorf("同一版本也说了：%q", uitest.Toast(a))
-	}
-	a.Space().Greet("0.2.0")
-	if uitest.Toast(a) != i18n.Tf("已更新到 Grove %s", "0.2.0") {
-		t.Errorf("换版本：%q", uitest.Toast(a))
-	}
-	uitest.SetLastCrash(a, "/x/crash-20261029-120000.log")
-	a.Space().Greet("0.2.0")
-	if !strings.Contains(uitest.Toast(a), "crash-20261029-120000.log") {
-		t.Errorf("上次崩了：%q", uitest.Toast(a))
-	}
-}
-
-// TestAboutView：关于窗口有版本、mygo / Go 版本、日志目录；三个按钮都经 a.ShowPath（测试里只记不开），
-// 没有日志目录、没有许可目录时按钮灰掉；没有上次的崩溃日志就没有那个按钮。无障碍检查也走一遍。
-func TestAboutView(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
-	a, err := app.New(ws, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(a.Close)
-	var shown []string
-	uitest.OnShowPath(a, func(p string) error { shown = append(shown, p); return nil })
-	uitest.SetLogDir(a, t.TempDir())
-	uitest.SetLastCrash(a, filepath.Join(uitest.LogDir(a), "crash-20261029-120000.log"))
-	licenses, _ := filepath.Abs("../../resources/licenses")
-
-	tt := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses), 460, 640)
-	tt.SetLocale(i18n.Locale())
-	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.LogDir(a), "mygo", "purego", "SIL OFL 1.1"} {
-		if !tt.HasText(s) {
-			t.Errorf("关于窗口里没有 %q：%q", s, tt.Texts())
-		}
-	}
-	accessCheck(t, tt, "关于窗口")
-	mustClick(t, tt, i18n.T("打开日志目录"))
-	mustClick(t, tt, i18n.T("上次的崩溃日志"))
-	mustClick(t, tt, i18n.T("查看许可证全文"))
-	if !slices.Equal(shown, []string{uitest.LogDir(a), uitest.LastCrash(a), licenses}) {
-		t.Errorf("打开的是 %q", shown)
-	}
-	for _, f := range []string{"README.txt", "phosphor.txt", "simple-icons.txt", "mygo.txt", "ghostty.txt", "go.txt", "go-text-typesetting.txt", "purego.txt", "regexp2.txt", "mermaid.txt", "mathjax.txt", "jetbrains-mono-nerd-font.txt"} {
-		if _, err := os.Stat(filepath.Join(licenses, f)); err != nil {
-			t.Errorf("许可目录里少了 %s", f)
-		}
-	}
-
-	// 测试里（go run 也一样）没有日志目录和许可目录：按钮灰掉，点了不开
-	uitest.SetLogDir(a, "")
-	uitest.SetLastCrash(a, "")
-	shown = nil
-	tt2 := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
-	tt2.SetLocale(i18n.Locale())
-	tt2.Click(i18n.T("打开日志目录"))
-	tt2.Click(i18n.T("查看许可证全文"))
-	tt2.Frame()
-	if len(shown) != 0 || tt2.HasText(i18n.T("上次的崩溃日志")) {
-		t.Errorf("灰掉的按钮也开了：%q", shown)
-	}
-
-	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
-		uitest.SetLogDir(a, "/Users/me/Library/Logs/Grove")
-		tt.SetScale(2)
-		writeShot(t, tt, dir, "about.png")
 	}
 }

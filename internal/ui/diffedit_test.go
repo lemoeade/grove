@@ -32,10 +32,7 @@ func TestDiffEditUI(t *testing.T) {
 
 	st, _ := r.ChangeOf("b.txt")
 	ds := a.Ed().OpenDiff(r, st, true)
-	wait("读 b.txt 的 diff", func() bool { tt.Frame(); return !uitest.Loading(ds) && viewOf(ds).diff != nil })
-	if !tt.HasText("只读 · ") {
-		t.Errorf("已暂存的 Diff 状态栏该写只读：%q", tt.Texts())
-	}
+	wait("读 b.txt 的 diff", func() bool { tt.Frame(); return !uitest.Loading(ds) && edViewOf(ds).diff != nil })
 	focusNewSide(t, tt, ds)
 	tt.Key(0, wui.KeyX)
 	tt.Frame()
@@ -45,11 +42,11 @@ func TestDiffEditUI(t *testing.T) {
 
 	ch, _ := r.ChangeOf("a.txt")
 	d := a.Ed().OpenDiff(r, ch, true)
-	wait("a.txt 的 diff 能改", func() bool { tt.Frame(); return uitest.DiffEditable(d) && viewOf(d).diff != nil })
+	wait("a.txt 的 diff 能改", func() bool { tt.Frame(); return uitest.DiffEditable(d) && edViewOf(d).diff != nil })
 	if n := len(a.Ed().AllDocs()); n != 2 || tt.HasText("只读 · ") {
 		t.Fatalf("该直接能改、不另开标签：%d 个标签，%q", n, tt.Texts())
 	}
-	g, f := viewOf(d).diff, uitest.EditDoc(d)
+	g, f := edViewOf(d).diff, uitest.EditDoc(d)
 	caret := func(want int) {
 		t.Helper()
 		if l, _, ok := g.Caret(); !ok || l != want {
@@ -61,6 +58,7 @@ func TestDiffEditUI(t *testing.T) {
 
 	// 没点之前：J 跳改动
 	g.Focus()
+	g.Refresh()
 	tt.Frame()
 	tt.Frame()
 	tt.Key(0, wui.KeyJ)
@@ -75,9 +73,6 @@ func TestDiffEditUI(t *testing.T) {
 	tt.Frame()
 	if got := uitest.Text(f); !strings.HasPrefix(got, "jk一\n") {
 		t.Fatalf("j、k 该打进文件：%q", got)
-	}
-	if !tt.HasText("未保存 · ") {
-		t.Errorf("状态栏该写没保存：%q", tt.Texts())
 	}
 	tt.Key(wui.Cmd, wui.KeyF8)
 	tt.Frame()
@@ -118,6 +113,7 @@ func TestDiffEditUI(t *testing.T) {
 
 	// ⌘D 两下：两处“改”一起改
 	g.PlaceCaret(1, 3)
+	g.Refresh()
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyD)
 	tt.Key(wui.Cmd, wui.KeyD)
@@ -163,18 +159,19 @@ func TestHunkBarGutter(t *testing.T) {
 	wait("读状态", uitest.Idle(r))
 	ch, _ := r.ChangeOf("a.ts")
 	d := a.Ed().OpenDiff(r, ch, true)
-	wait("能改", func() bool { tt.Frame(); return uitest.DiffEditable(d) && viewOf(d).diff != nil })
+	wait("能改", func() bool { tt.Frame(); return uitest.DiffEditable(d) && edViewOf(d).diff != nil })
 	for _, unified := range []bool{false, true} {
 		uitest.SetUnified(a, unified)
 		tt.Frame()
-		g := viewOf(d).diff
+		g := edViewOf(d).diff
 		g.PlaceCaret(2, 40)
 		g.Focus()
+		g.Refresh()
 		tt.Frame()
 		tt.Frame()
 		lo, hi := g.Bounds().X, g.LineX(1)
 		if !unified {
-			lo += (g.Bounds().W - hunkBarW(true, true)) / 2
+			lo += (g.Bounds().W - hunkBarW(hunkOps{stage: true, discard: true})) / 2
 		}
 		for _, name := range []string{"暂存这一块", "丢弃这一块"} {
 			e, ok := tt.Find(name)
@@ -190,7 +187,7 @@ func TestHunkBarGutter(t *testing.T) {
 }
 
 // diffEditShot 在 WORKBENCH_SHOT=目录 时存浅色、深色各一张。
-func diffEditShot(t *testing.T, tt *wui.Tester) func(name string) {
+func diffEditShot(t *testing.T, tt *uitest.Tester) func(name string) {
 	return func(name string) {
 		dir := os.Getenv("WORKBENCH_SHOT")
 		if dir == "" {
@@ -212,4 +209,38 @@ func diffEditShot(t *testing.T, tt *wui.Tester) func(name string) {
 }
 
 // found 是这一帧有元素显示或标着 s。
-func found(tt *wui.Tester, s string) bool { _, ok := tt.Find(s); return ok }
+func found(tt *uitest.Tester, s string) bool { _, ok := tt.Find(s); return ok }
+
+// Diff 标签的状态栏：已暂存的写只读，能改的改了写没保存。
+func TestDiffEditStatus(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n二\n")
+	m.Write("b.txt", "一\n二\n")
+	m.Commit("初始")
+	m.Write("a.txt", "一\n二改\n")
+	m.Write("b.txt", "一\n二改\n")
+	m.Git("add", "b.txt")
+	a, tt, wait := newUI(t, testutil.Workspace(t, m.Root), t.TempDir())
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyOpen)
+	wait("读状态", uitest.Idle(r))
+	st, _ := r.ChangeOf("b.txt")
+	ds := a.Ed().OpenDiff(r, st, true)
+	wait("读 b.txt 的 diff", func() bool { tt.Frame(); return !uitest.Loading(ds) && edViewOf(ds).diff != nil })
+	if !tt.HasText("只读 · ") {
+		t.Errorf("已暂存的 Diff 状态栏该写只读：%q", tt.Texts())
+	}
+	ch, _ := r.ChangeOf("a.txt")
+	d := a.Ed().OpenDiff(r, ch, true)
+	wait("能改", func() bool { tt.Frame(); return uitest.DiffEditable(d) && edViewOf(d).diff != nil })
+	g := edViewOf(d).diff
+	g.PlaceCaret(0, 0)
+	g.Focus()
+	g.Refresh()
+	tt.Frame()
+	tt.Type("j")
+	tt.Frame()
+	if !tt.HasText("未保存 · ") {
+		t.Errorf("状态栏该写没保存：%q", tt.Texts())
+	}
+}

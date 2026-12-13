@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -86,7 +84,7 @@ func TestScreenshotProblems(t *testing.T) {
 
 	s.LintOnSave = true
 	s.Linters = map[string]string{"TypeScript": "npx tsc --noEmit --pretty false", "Rust": "-"} // 一条改过的、一条关掉的，别的灰字默认
-	sv := wui.NewTester(SettingsView(a), 720, 640)
+	sv := newTester(t, SettingsView(a), 720, 640)
 	sv.SetScale(2)
 	sv.SetLocale(i18n.Locale())
 	mustClick(t, sv, "格式化")

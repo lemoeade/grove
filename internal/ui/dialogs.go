@@ -1,143 +1,112 @@
 package ui
 
 import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// dialogKey 给栈里每个对话框一份自己的元素状态（输入框、焦点）：换了一个对话框框里是新的。
-type dialogKey struct{ d app.Dialog }
-
 // dialogs 画窗口里的对话框：快速打开 / 命令面板在下面，上面是 a.Dialogs() 的栈（确认、出错、新建分支、工作树、
 // 分支 / 标签 / 远程、克隆、关标签和退出时的"没保存"、凭据），后推的在上面。都走 dialogFrame（命令面板是自己的框，脸对齐）；
-// 每个框画的时候 open 是真，Esc / 点遮罩 / 取消把它置假，画完就 a.Dismiss。
-func dialogs(a *app.App, c *wui.Context) {
-	palette(a.W, a.Ws, a, a.Palette(), a.Win(), c)
-	for _, d := range a.Win().Dialogs() {
-		cc := c.Key(dialogKey{d})
+// 在栈里就开着，Esc / 点遮罩 / 取消让应用把它拿掉（a.Dismiss）。
+func dialogs(a *app.App) {
+	palette(a.W.Settings(), a.Ws.PaletteView(), a, a.Palette(), a.Win())
+	wui.For(readList(a.Win().Dialogs), func(d app.Dialog) app.Dialog { return d }, func(d app.Dialog) {
 		switch d := d.(type) {
 		case *app.ConfirmReq:
-			confirmDialog(a.Win().AnswerConfirm, cc, d)
+			confirmDialog(a.Win().AnswerConfirm, d)
 		case *app.Alert:
-			alertDialog(a.Win().Dismiss, cc, d)
+			alertDialog(a.Win().Dismiss, d)
 		case *app.WorktreeDialog:
-			worktreeDialog(a.Ws, a, a.Win(), a.Wt(), cc, d)
+			worktreeDialog(a.Ws, a, a.Win(), a.Wt(), d)
 		case *app.RefDialog:
-			refDialog(a.Ws, a.Ops(), a.Win(), a, cc, d)
+			refDialog(a.Ws, a.Ops(), a.Win(), a, d)
 		case *app.CloneDialog:
-			cloneDialog(a.Ops(), a.Win(), cc, d)
+			cloneDialog(a.Ops(), a.Win(), d)
 		case *app.CloseAsk:
-			closeDialog(a.Win().AnswerClose, cc, d)
+			closeDialog(a.Win().AnswerClose, d)
 		case *app.Leave:
-			leaveDialog(a.Space().LeaveAnswer, a.Space().LeaveQuestion, cc, d)
+			leaveDialog(a.Space().LeaveAnswer, a.Space().LeaveQuestion)
 		case *app.CredReq:
-			credDialog(a.Ops().AnswerCred, a.Ops().Cred, cc, d)
+			credDialog(a.Ops().AnswerCred, a.Ops().Cred, d)
 		}
-	}
+	})
 }
 
 // confirmDialog 是 a.Ask / a.AskDanger 的确认：问号（危险的是红的警告和红按钮），⏎ 是确认、Esc 和点遮罩是取消。
-func confirmDialog(answerConfirm func(q *app.ConfirmReq, yes bool), c *wui.Context, q *app.ConfirmReq) {
+func confirmDialog(answerConfirm func(q *app.ConfirmReq, yes bool), q *app.ConfirmReq) {
 	kind, btn := dlgQuestion, btnPrimary
 	if q.Danger {
 		kind, btn = dlgDanger, btnDanger
 	}
-	yes, open := false, true
-	dialogFrame(c, &open, dialogOpts{Kind: kind, Title: q.Title, Note: q.Message, Width: dlgConfirm, Hint: q.Button,
-		Enter: func() { yes = true }}, nil, func() {
-		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			open = false
-		}
-		if dlgButton(c, q.Button, btn, false, true) {
-			yes = true
-		}
+	no, yes := func() { answerConfirm(q, false) }, func() { answerConfirm(q, true) } // 应用先关掉再跑 Fn：Fn 可能接着问下一个
+	dialogFrame(dialogOpts{Kind: kind, Title: q.Title, Note: q.Message, Width: dlgConfirm, Hint: q.Button, Enter: yes}, no, nil, func() {
+		dlgButton(i18n.T("取消"), btnPlain, nil, false, no)
+		dlgButton(q.Button, btn, nil, true, yes)
 	})
-	if yes || !open {
-		answerConfirm(q, yes) // 先关掉再跑 Fn：Fn 可能接着问下一个
-	}
 }
 
 // alertDialog 是 a.Fail 的出错提示（红的 ✕），一个"好"。认出了 git 的原话时（AlertDetail）说明是一句人话，原话的最后几行等宽小字放在下面、能选中拷走。
-func alertDialog(dismiss func(d app.Dialog), c *wui.Context, al *app.Alert) {
+func alertDialog(dismiss func(d app.Dialog), al *app.Alert) {
 	kind := dlgInfo
 	if al.Err {
 		kind = dlgError
 	}
-	ok := false
 	var body func()
 	width := float32(dlgConfirm)
 	if al.Detail != "" {
-		t := c.Theme()
 		width = cloneWidth // 原话里常有地址，宽一档
 		body = func() {
-			wui.Column(c).Padding(7, 10).Radius(6).Background(t.Text.Alpha(0.05)).Selectable().MinWidth(0).Children(func() {
-				wui.Text(c, al.Detail).Font(mono()).FontSize(10.5).LineHeight(1.45).TextColor(t.TextMuted).MinWidth(0)
+			wui.Column().Style(s.Padding(7, 10), s.Radius(6), s.Background(s.Palette.Text.Alpha(0.05)), s.MinWidth(0)).Selectable().Children(func() {
+				wui.Text(al.Detail).Style(s.Font(mono()), s.FontSize(10.5), s.LineHeight(1.45), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			})
 		}
 	}
-	open := true
-	dialogFrame(c, &open, dialogOpts{Kind: kind, Title: al.Title, Note: al.Msg, Width: width, Hint: i18n.T("好"),
-		Single: true, Enter: func() { ok = true }}, body, func() {
-		if dlgButton(c, i18n.T("好"), btnPrimary, false, true) {
-			ok = true
-		}
+	ok := func() { dismiss(al) }
+	dialogFrame(dialogOpts{Kind: kind, Title: al.Title, Note: al.Msg, Width: width, Hint: i18n.T("好"), Single: true, Enter: ok}, ok, body, func() {
+		dlgButton(i18n.T("好"), btnPrimary, nil, true, ok)
 	})
-	if ok || !open {
-		dismiss(al)
-	}
 }
 
 // closeDialog 是关一个有没保存改动的标签时的确认：⏎ 保存、Esc 取消。
-func closeDialog(answerClose func(q *app.CloseAsk, choice int), c *wui.Context, q *app.CloseAsk) {
-	d := q.Doc
-	choice, open := -1, true
-	o := dialogOpts{Kind: dlgWarning, Title: i18n.Tf("保存对 %s 的修改？", d.Title), Note: i18n.T("不保存的话这些改动就丢了。"),
-		Width: dlgConfirm, Hint: i18n.T("保存"), Enter: func() { choice = 2 }}
-	dialogFrame(c, &open, o, nil, func() {
-		for i, b := range []string{i18n.T("取消"), i18n.T("不保存"), i18n.T("保存")} {
-			k := btnPlain
-			if i == 2 {
-				k = btnPrimary
-			}
-			if dlgButton(c, b, k, false, i == 2) {
-				choice = i
-			}
-		}
+func closeDialog(answerClose func(q *app.CloseAsk, choice int), q *app.CloseAsk) {
+	answer := func(i int) func() { return func() { answerClose(q, i) } }
+	o := dialogOpts{Kind: dlgWarning, Title: i18n.Tf("保存对 %s 的修改？", q.Doc.Title), Note: i18n.T("不保存的话这些改动就丢了。"),
+		Width: dlgConfirm, Hint: i18n.T("保存"), Enter: answer(2)}
+	dialogFrame(o, answer(0), nil, func() {
+		dlgButton(i18n.T("取消"), btnPlain, nil, false, answer(0))
+		dlgButton(i18n.T("不保存"), btnPlain, nil, false, answer(1))
+		dlgButton(i18n.T("保存"), btnPrimary, nil, true, answer(2))
 	})
-	if choice < 0 && !open {
-		choice = 0
-	}
-	if choice >= 0 {
-		answerClose(q, choice)
-	}
 }
 
 // leaveDialog 是退出或换工作区之前问的（app.Leave）：没保存的文件、在跑的 git 写命令、终端里在跑的程序，一步一个。
-// 按钮的最后一个是主按钮（⏎），Esc 和点遮罩答 wui.AlertDismissed（和取消一样）。
-func leaveDialog(leaveAnswer func(i int), leaveQuestion func() (title string, msg string, buttons []string), c *wui.Context, l *app.Leave) {
-	title, msg, buttons := leaveQuestion()
-	choice, open := -1, true
-	o := dialogOpts{Kind: dlgWarning, Title: title, Note: msg, Width: dlgConfirm}
-	if n := len(buttons); n > 0 {
-		o.Hint, o.Enter = buttons[n-1], func() { choice = n - 1 }
-	}
-	dialogFrame(c, &open, o, nil, func() {
-		for i, b := range buttons {
-			k := btnPlain
-			if i == len(buttons)-1 {
-				k = btnPrimary
-			}
-			if dlgButton(c, b, k, false, i == len(buttons)-1) {
-				choice = i
-			}
+// 按钮的最后一个是主按钮（⏎），第一个是取消，Esc 和点遮罩和它一样。
+func leaveDialog(leaveAnswer func(i int), leaveQuestion func() (title string, msg string, buttons []string)) {
+	type step struct{ title, msg, buttons string }
+	remake(func() step {
+		title, msg, buttons := leaveQuestion()
+		return step{title, msg, strings.Join(buttons, "\n")}
+	}, func(st step) {
+		if st.title == "" {
+			return
 		}
+		answer := func(i int) func() { return func() { leaveAnswer(i) } }
+		buttons := strings.Split(st.buttons, "\n")
+		last := len(buttons) - 1
+		o := dialogOpts{Kind: dlgWarning, Title: st.title, Note: st.msg, Width: dlgConfirm, Hint: buttons[last], Enter: answer(last)}
+		dialogFrame(o, answer(0), nil, func() {
+			for i, b := range buttons {
+				k := btnPlain
+				if i == last {
+					k = btnPrimary
+				}
+				dlgButton(b, k, nil, i == last, answer(i))
+			}
+		})
 	})
-	switch {
-	case choice >= 0:
-		leaveAnswer(choice)
-	case !open:
-		leaveAnswer(wui.AlertDismissed)
-	}
 }

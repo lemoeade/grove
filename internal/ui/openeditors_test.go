@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -72,11 +73,8 @@ func TestOpenEditors(t *testing.T) {
 		t.Fatalf("点行没换到第一组的 a.txt：%v", a.Ed().CurrentDoc())
 	}
 	tt.Frame()
-	tt.Type("x")
+	uitest.Buf(a.Ed().CurrentDoc()).Edit(text.Edit{Text: "x"})
 	tt.Frame()
-	if a.Ed().DirtyDocs() != 1 {
-		t.Fatalf("在编辑器里打了字该有一个没保存的：%d", a.Ed().DirtyDocs())
-	}
 	// 悬停 b.go 那一行，× 关掉它（标签条上它不是当前标签，× 只有这一个）
 	hoverOn(t, tt, row("b.go"))
 	mustClick(t, tt, i18n.Tf("关闭 %s", "b.go"))
@@ -133,18 +131,43 @@ func TestOpenEditorsCap(t *testing.T) {
 		a.Ed().OpenFile(r, fmt.Sprintf("f%02d.txt", i), true)
 	}
 	uitest.Settings(a).ShowOpenEditors = true
-	wait("文件树画出行", func() bool { tt.Frame(); return wsOf(a.W, a.Ws).treeRowH > 0 })
+	wait("文件树画出行", func() bool { tt.Frame(); return tt.HasText("f00.txt") })
 	tt.Frame()
 	first, ok1 := tt.Find(i18n.Tf("打开的编辑器 %s", "f00.txt"))
 	head, ok2 := tt.Find("仓库")
-	if !ok1 || !ok2 || wsOf(a.W, a.Ws).treeRowH <= 0 {
-		t.Fatalf("没找到第一行或仓库头（行高 %v）：%q", wsOf(a.W, a.Ws).treeRowH, tt.Texts())
+	if !ok1 || !ok2 || treeOf(a).rowHeight() <= 0 {
+		t.Fatalf("没找到第一行或仓库头（行高 %v）：%q", treeOf(a).rowHeight(), tt.Texts())
 	}
-	if h := head.Y - first.Y; h > wsOf(a.W, a.Ws).treeRowH*app.OpenEditorsMax+16 {
-		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, wsOf(a.W, a.Ws).treeRowH)
+	if h := head.Y - first.Y; h > treeOf(a).rowHeight()*app.OpenEditorsMax+16 {
+		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, treeOf(a).rowHeight())
 	}
-	if h := head.Y - first.Y; h < wsOf(a.W, a.Ws).treeRowH*(app.OpenEditorsMax-1) {
-		t.Errorf("这一段只有 %.0f 高，不到 9 行（行高 %.0f）", h, wsOf(a.W, a.Ws).treeRowH)
+	if h := head.Y - first.Y; h < treeOf(a).rowHeight()*(app.OpenEditorsMax-1) {
+		t.Errorf("这一段只有 %.0f 高，不到 9 行（行高 %.0f）", h, treeOf(a).rowHeight())
+	}
+}
+
+// 点"打开的编辑器"里的一行键盘给编辑器，直接打得了字。
+func TestOpenEditorsType(t *testing.T) {
+	r0 := testutil.NewRepo(t, "oe")
+	r0.Write("a.txt", "a\n")
+	r0.Write("b.txt", "b\n")
+	r0.Commit("初始提交")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	a.Ed().OpenFileSide(r, "b.txt")
+	wait("读进来", func() bool { tt.Frame(); return uitest.Buf(d) != nil })
+	uitest.Settings(a).ShowOpenEditors = true
+	tt.Frame()
+	mustClick(t, tt, i18n.Tf("打开的编辑器 %s", "a.txt"))
+	tt.Frame()
+	tt.Type("x")
+	tt.Frame()
+	if a.Ed().DirtyDocs() != 1 {
+		t.Fatalf("在编辑器里打了字该有一个没保存的：%d", a.Ed().DirtyDocs())
 	}
 }
 

@@ -12,10 +12,9 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 编辑器的查找 / 替换 / 跳行（ged 的查找条；跳行是命令面板的 ":"）：编辑器有焦点时它自己接
-// ⌘F / ⌥⌘F / ⌃G；焦点在别处（筛选框）时窗口接到同一个键；命令面板里也有。⌥⌘F 在文件标签里是替换，
+// 编辑器的查找 / 替换（ged 的查找条）：编辑器有焦点时它自己接 ⌘F / ⌥⌘F。⌥⌘F 在文件标签里是替换，
 // 在 Diff 标签里是全文 diff。
-func TestFindReplaceGoToLine(t *testing.T) {
+func TestFindReplace(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
 	r := uitest.Repos(a)[0]
@@ -41,13 +40,13 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Type("第 2")
 	tt.Frame()
 	tt.Frame()
-	if _, n, _ := viewOf(d).ed.Search().Status(); n != 11 { // 第 2 行、第 20–29 行
+	if _, n, _ := edViewOf(d).ed.Search().Status(); n != 11 { // 第 2 行、第 20–29 行
 		t.Fatalf("“第 2” 找到 %d 处", n)
 	}
 	mustText(t, tt, "1 / 11")
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if viewOf(d).ed.Find.Open || !d.EditorFocused() {
+	if edViewOf(d).ed.Find.Open || !d.EditorFocused() {
 		t.Fatal("Esc 没关掉查找条、键盘没回到编辑器")
 	}
 
@@ -55,7 +54,7 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
 	tt.Frame()
 	tt.Frame()
-	if !viewOf(d).ed.Find.Replace || !tt.Focused("替换为") { // 查找框里已经有字：键盘直接到替换框
+	if !edViewOf(d).ed.Find.Replace || !tt.Focused("替换为") { // 查找框里已经有字：键盘直接到替换框
 		t.Fatal("⌥⌘F 没打开替换")
 	}
 	mustClick(t, tt, "在文件里查找")
@@ -75,6 +74,41 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	tt.Frame()
 	if d.Modified() {
 		t.Fatal("撤销后应回到没改的样子")
+	}
+
+	// ⌥⌘F 在 Diff 标签里是全文 diff（同一个键按当前标签分派）
+	a.Ed().OpenDiff(r, uitest.Status(r).Changes[0], false)
+	tt.Frame()
+	full := uitest.FullDiff(a)
+	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
+	tt.Frame()
+	if uitest.FullDiff(a) == full {
+		t.Fatal("Diff 标签里 ⌥⌘F 没切全文 diff")
+	}
+	if tt.HasText("全部替换") {
+		t.Fatal("Diff 标签里 ⌥⌘F 不该开替换")
+	}
+	// Diff 标签里查找走 ged 自己的查找条；右边是工作区的能替换。
+	// ged 视图要等 diff 在后台读完、画出一帧才有：机器忙时只隔一帧去问会早（等它，不是数帧）
+	wait("Diff 标签上能查找", func() bool { return a.CanRun(app.Find("edit.find")) })
+	wait("能改的 Diff 标签上能替换", func() bool { tt.Frame(); return a.CanRun(app.Find("edit.replace")) })
+}
+
+// ⌃G 跳行（命令面板的 ":"）；焦点在别处（筛选框）时窗口接到 ⌘F，开的还是当前标签的查找条。
+func TestGoToLineWindowFind(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	a.Ed().OpenFile(r, "a.txt", true)
+	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
+	d := a.Ed().CurrentDoc()
+	a.Win().RequestFocus(app.FocusEditor)
+	tt.Frame()
+	tt.Frame()
+	if !d.EditorFocused() || !d.UsingEd() {
+		t.Fatal("ged 的编辑器没拿到焦点")
 	}
 
 	// ⌃G：跳到行（命令面板的 ":"）
@@ -105,21 +139,4 @@ func TestFindReplaceGoToLine(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-
-	// ⌥⌘F 在 Diff 标签里是全文 diff（同一个键按当前标签分派）
-	a.Ed().OpenDiff(r, uitest.Status(r).Changes[0], false)
-	tt.Frame()
-	full := uitest.FullDiff(a)
-	tt.Key(wui.Cmd|wui.Alt, wui.KeyF)
-	tt.Frame()
-	if uitest.FullDiff(a) == full {
-		t.Fatal("Diff 标签里 ⌥⌘F 没切全文 diff")
-	}
-	if tt.HasText("全部替换") {
-		t.Fatal("Diff 标签里 ⌥⌘F 不该开替换")
-	}
-	// Diff 标签里查找走 ged 自己的查找条；右边是工作区的能替换。
-	// ged 视图要等 diff 在后台读完、画出一帧才有：机器忙时只隔一帧去问会早（等它，不是数帧）
-	wait("Diff 标签上能查找", func() bool { return a.CanRun(app.Find("edit.find")) })
-	wait("能改的 Diff 标签上能替换", func() bool { tt.Frame(); return a.CanRun(app.Find("edit.replace")) })
 }

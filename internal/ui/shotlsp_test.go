@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -70,7 +68,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	for _, state := range states {
 		want := map[string]lsp.State{"ready": lsp.Ready, "starting": lsp.Starting, "failed": lsp.Failed}[state]
 		label := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: want})
-		wait(label, func() bool { tt.Frame(); return shown(tt, label) })
+		wait(label, func() bool { tt.Frame(); return shows(tt, label) })
 		statusShot(t, tt, dir, "lsp-status-"+lang+"-"+state+".png")
 	}
 	if states[0] != "ready" {
@@ -79,12 +77,12 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	x := a.Ed().OpenFile(ra, "x.ts", true)
 	wait("读好 x.ts", func() bool { return uitest.Ready(x) })
 	missing := lspStatusLabel(app.LSPServerInfo{Name: langserver.TSServer, State: lsp.Missing})
-	wait(missing, func() bool { tt.Frame(); return shown(tt, missing) })
+	wait(missing, func() bool { tt.Frame(); return shows(tt, missing) })
 	statusShot(t, tt, dir, "lsp-status-"+lang+"-missing.png")
 	a.Ed().OpenFile(ra, "a.go", true)
 	tt.Frame()
 	for _, dark := range []bool{false, true} {
-		st := wui.NewTester(SettingsView(a), 860, 900)
+		st := newTester(t, SettingsView(a), 860, 900)
 		st.SetScale(2)
 		st.SetLocale(i18n.Locale())
 		if dark {
@@ -107,7 +105,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 }
 
 // statusShot 只存窗口底下状态栏的右半边（看得清那一项和它旁边的几项）。
-func statusShot(t *testing.T, tt *wui.Tester, dir, name string) {
+func statusShot(t *testing.T, tt *uitest.Tester, dir, name string) {
 	t.Helper()
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)

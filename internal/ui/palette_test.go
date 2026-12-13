@@ -13,7 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 快速打开 / 命令面板：⌘P 敲名字回车固定打开、焦点给编辑器；:行号 跳行；点标题栏的按钮和列表里的一项；
+// 快速打开 / 命令面板：⌘P 敲名字回车固定打开；点标题栏的按钮和列表里的一项；
 // ⇧⌘P 找命令、↓ 选、回车执行；Esc 关掉。
 func TestPalette(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
@@ -42,28 +42,6 @@ func TestPalette(t *testing.T) {
 	d := a.Ed().CurrentDoc()
 	if uitest.PaletteOpen(a) || d == nil || uitest.Rel(d) != "a.txt" || !uitest.Pinned(d) {
 		t.Fatalf("回车没固定打开 a.txt：open=%v doc=%+v", uitest.PaletteOpen(a), d)
-	}
-	wait("读 a.txt", func() bool { return uitest.Buf(d) != nil })
-	tt.Frame()
-	tt.Frame()
-	tt.Type("新")
-	tt.Frame()
-	if !d.Modified() {
-		t.Fatal("打开后焦点应在编辑器里（敲的字没进去）")
-	}
-	d.Exec(text.Undo)
-	tt.Frame()
-
-	// :行号 在当前文件里跳
-	tt.Key(wui.Cmd, wui.KeyP)
-	tt.Frame()
-	tt.Type(":20")
-	tt.Frame()
-	mustText(t, tt, "跳到第 20 行")
-	tt.Key(0, wui.KeyEnter)
-	tt.Frame()
-	if pos, _ := d.Cursor(); pos.Line != 19 || uitest.PaletteOpen(a) {
-		t.Fatalf("光标在 %+v，open=%v", pos, uitest.PaletteOpen(a))
 	}
 
 	// 标题栏的"快速打开"：空着时列最近打开的以外的……只有 a.txt 打开过，所以只有提示；
@@ -233,5 +211,47 @@ func TestPaletteSnippetDeletedRows(t *testing.T) {
 		if !shows(tt, s) {
 			t.Errorf(">restore 的行上没有 %q：%q", s, tt.Texts())
 		}
+	}
+}
+
+// 从快速打开打开文件后焦点给编辑器；:行号 在当前文件里跳行。要主区的编辑器。
+func TestPaletteToEditor(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	tt.Key(wui.Cmd, wui.KeyP)
+	tt.Frame()
+	wait("文件列表", func() bool { return uitest.Files(r).Loaded })
+	tt.Type("a.tx")
+	tt.Frame()
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	d := a.Ed().CurrentDoc()
+	if uitest.PaletteOpen(a) || d == nil || uitest.Rel(d) != "a.txt" {
+		t.Fatalf("回车没打开 a.txt：open=%v doc=%+v", uitest.PaletteOpen(a), d)
+	}
+	wait("读 a.txt", func() bool { return uitest.Buf(d) != nil })
+	tt.Frame()
+	tt.Frame()
+	tt.Type("新")
+	tt.Frame()
+	if !d.Modified() {
+		t.Fatal("打开后焦点应在编辑器里（敲的字没进去）")
+	}
+	d.Exec(text.Undo)
+	tt.Frame()
+
+	// :行号 在当前文件里跳
+	tt.Key(wui.Cmd, wui.KeyP)
+	tt.Frame()
+	tt.Type(":20")
+	tt.Frame()
+	mustText(t, tt, "跳到第 20 行")
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if pos, _ := d.Cursor(); pos.Line != 19 || uitest.PaletteOpen(a) {
+		t.Fatalf("光标在 %+v，open=%v", pos, uitest.PaletteOpen(a))
 	}
 }

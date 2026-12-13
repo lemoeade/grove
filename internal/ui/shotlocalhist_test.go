@@ -48,7 +48,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 		}
 		return "-light.png"
 	}
-	shots := func(tt *wui.Tester, name string) {
+	shots := func(tt *uitest.Tester, name string) {
 		t.Helper()
 		for _, dark := range []bool{false, true} {
 			tt.SetDark(dark)
@@ -107,7 +107,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	})
 	shots(tt, "gitbar-untracked-dir")
 
-	sv := wui.NewTester(SettingsView(a), 720, 560)
+	sv := newTester(t, SettingsView(a), 720, 560)
 	sv.SetScale(2)
 	sv.SetLocale(i18n.Locale())
 	sv.Frame()

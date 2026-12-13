@@ -1,7 +1,7 @@
 // Package uitest 是界面测试的驱动层：起一个不开窗口的 App + Tester，并把测试要读写的状态
 // （所有仓库读完没有、仓库闲不闲、文档读好没有、文档的文字、光标和选区、改设置）收成函数。
 //
-// 重构会挪 App / Repo / Doc 的字段、换掉 mygo 的 editor.State；测试经过这里取状态，
+// 重构会挪 App / Repo / Doc 的字段、换掉底下的编辑器、整个界面库；测试经过这里取状态，
 // 挪的时候只改这一个包，不用改 150 个测试文件（见 docs/architecture/ui.md 的 Tests 一节）。
 // internal/arch 的 uitest/*-field-refs 指标数测试里还直接碰字段的地方，只许降不许升。
 package uitest
@@ -34,16 +34,16 @@ const Timeout = 20 * time.Second
 type Driver struct {
 	t  testing.TB
 	A  *app.App
-	T  *wui.Tester
+	T  *Tester
 	ok func(what string, cond func() bool)
 }
 
-// Start 建一个读 ws 的 App（stateDir 为空就用临时目录），用 build(a) 返回的函数画每一帧。
+// Start 建一个读 ws 的 App（stateDir 为空就用临时目录），画 build(a) 返回的视图。
 // 后台回调排进队列，由 Wait 推帧时在测试 goroutine 上跑掉。
 // 测试里不开浏览器、访达、快速查看、系统的打开 / 存储面板（当成点了取消），不往废纸篓扔东西（报错），也不碰系统剪贴板：
 // 要看开了什么、扔了什么的测试自己再换成记下来的（OnTrash、OnOpenDialog……）。
 // 读不了工作区就 Skip（读真实工作区的只读测试靠这个在没设 WORKBENCH_TEST_WS 时跳过）。
-func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.Context)) *Driver {
+func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func()) *Driver {
 	t.Helper()
 	if stateDir == "" {
 		stateDir = t.TempDir()
@@ -62,7 +62,7 @@ func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.C
 		live.Unlock()
 	})
 	q := testutil.NewQueue()
-	a.W.Update = q.Post
+	a.W.SetUpdate(q.Post)
 	a.W.Host.OpenURL = func(string) error { return nil }
 	a.W.Host.ShowPath = func(string) error { return nil }
 	a.W.Host.InFinder = func(string) {}
@@ -71,7 +71,8 @@ func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func(*wui.C
 	a.W.Host.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) { return nil, nil } // 像点了取消
 	a.W.Host.SaveDialog = func(mygo.SaveDialogOptions) (string, error) { return "", nil }
 	t.Cleanup(a.Close)
-	tt := wui.NewTester(build(a), 1440, 880)
+	tt := NewTester(t, build(a), 1440, 880)
+	tt.Beat = a.W.Changed
 	tt.SetLocale(i18n.Locale())
 	return &Driver{t: t, A: a, T: tt, ok: testutil.Waiter(t, tt, q, Timeout)}
 }
@@ -309,7 +310,7 @@ func TreeSel(a *app.App) int { return a.Ws.Tree.Sel }
 func SetTreeSel(a *app.App, i int) { a.Ws.Tree.Sel = i }
 
 // TreeChosen 是文件树里选中的多行。
-func TreeChosen(a *app.App) *wui.Selection[app.FileKey] { return &a.Ws.Tree.Chosen }
+func TreeChosen(a *app.App) *wui.Set[app.FileKey] { return a.Ws.Tree.Chosen }
 
 // TreeClip 是文件树里 ⌘C 复制的文件。
 func TreeClip(a *app.App) []string { return a.Ws.Tree.Clip }
@@ -327,7 +328,7 @@ func GitSel(a *app.App) int { return a.Ws.Git.Sel }
 func SetGitSel(a *app.App, i int) { a.Ws.Git.Sel = i }
 
 // GitChosen 是 Git 栏里选中的多行。
-func GitChosen(a *app.App) *wui.Selection[app.ChangeKey] { return &a.Ws.Git.Chosen }
+func GitChosen(a *app.App) *wui.Set[app.ChangeKey] { return a.Ws.Git.Chosen }
 
 // GitWtExp 是 Git 栏里展开着的工作树，nil 为没有。
 func GitWtExp(a *app.App) *app.WtExpand { return a.Ws.Git.WtExp }
@@ -415,3 +416,6 @@ func HistAt(r *app.Repo) *app.HistRef { return &app.HistOf(r).At }
 
 // Settings 是 a 所在窗口的设置（进程共享的那份）：读，或者测试里直接改一项。
 func Settings(a *app.App) *workspace.Settings { return &a.W.Shared.Settings }
+
+// SetLoadedAt 改仓库 r 上次刷新的时间。
+func SetLoadedAt(r *app.Repo, at time.Time) { r.LoadedAt = at }

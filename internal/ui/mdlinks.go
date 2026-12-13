@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -53,7 +53,6 @@ func hasPrefixFoldASCII(s, prefix string) bool {
 }
 
 // mdLinkRawPath 把本地文件链接剥掉 file:、#片段、?查询、:行:列并解 %xx；网址、#标题、其它协议返回 false。
-// 外网 URL（https://、mailto:、#anchor）在稳态帧走零分配快路径。
 func mdLinkRawPath(u string) (string, bool) {
 	if u == "" || u[0] == '#' {
 		return "", false
@@ -102,37 +101,28 @@ func mdLinkPath(d *docs.Doc, u string) (string, bool) {
 	return filepath.Clean(p), true
 }
 
-// mdLinkMenu 是链接的右键菜单：打开、复制链接；本地文件还有复制路径、在访达中显示；后面是选中文字的拷贝、全选。
-func mdLinkMenu(proc *app.Process, host *app.Host, fail func(title string, err error), markdownLink func(d *docs.Doc, u string), d *docs.Doc, m *wui.Menu, u string) {
-	if m.Item(i18n.T("打开链接")).Chosen() {
-		markdownLink(d, u)
-	}
-	if m.Item(i18n.T("复制链接")).Chosen() {
-		proc.CopyText(u)
-	}
-	if p, ok := mdLinkPath(d, u); ok {
+// linkMenu 是链接 u 的右键菜单：打开、复制链接；本地文件还有复制路径、在访达中显示；后面是选中文字的拷贝、全选。
+func (m *mdPane) linkMenu(wm *wui.Menu, u string) {
+	mn := &wuiMenu{m: wm, h: m.h}
+	mn.Item(i18n.T("打开链接")).Do(func() { m.md.MarkdownLink(m.d, u) })
+	mn.Item(i18n.T("复制链接")).Do(func() { m.win.Proc.CopyText(u) })
+	if p, ok := mdLinkPath(m.d, u); ok {
 		_, err := os.Stat(p)
-		if it := m.Item(i18n.T("复制路径")); it.Chosen() {
-			proc.CopyText(p)
-		}
-		it := m.Item(i18n.T("在访达中显示"))
-		if err != nil {
-			it.Disabled(true)
-		}
-		if it.Chosen() {
-			if err := host.ShowPath(p); err != nil {
-				fail(i18n.T("在访达中显示失败"), err)
+		mn.Item(i18n.T("复制路径")).Do(func() { m.win.Proc.CopyText(p) })
+		mn.Item(i18n.T("在访达中显示")).Disabled(err != nil).Do(func() {
+			if err := m.win.Hooks().ShowPath(p); err != nil {
+				m.acts.Fail(i18n.T("在访达中显示失败"), err)
 			}
-		}
+		})
 	}
-	m.Separator()
-	m.EditItems()
+	wm.Separator()
+	wm.EditItems()
 }
 
 // mdLinkPreview 是停在链接上时的提示：本地文件显示它在仓库里的路径，找不到的说一声；网址、#标题只显示地址（mygo 默认的）。
-// 每一帧每个链接都调它，提示只在显示的时候才画：路径拼接、stat 和算显示路径都留在画提示的函数里，不显示就不碰磁盘也不分配路径。
+// 建链接的时候就要它，提示只在显示的时候才画：拼路径、stat 都留在画提示的函数里，不显示就不碰磁盘。
 // stat 看文件在不在（os.Stat；测试给数次数的）。
-func mdLinkPreview(d *docs.Doc, stat func(string) (os.FileInfo, error), c *wui.Context, dest string) func(wui.Element) {
+func mdLinkPreview(d *docs.Doc, stat func(string) (os.FileInfo, error), dest string) func(wui.Element) {
 	raw, ok := mdLinkRawPath(dest)
 	if !ok {
 		return nil
@@ -156,15 +146,12 @@ func mdLinkPreview(d *docs.Doc, stat func(string) (os.FileInfo, error), c *wui.C
 			show += dest[k:]
 		}
 		_, err := stat(p)
-		t := c.Theme()
-		tipStyle(t, tip).MaxWidth(480)
-		tip.Children(func() {
-			wui.Column(c).Gap(2).Children(func() {
-				wui.Text(c, show)
-				if err != nil {
-					wui.Text(c, i18n.T("找不到这个文件")).TextColor(t.Danger)
-				}
-			})
+		tip.Style(tipStyle(theme()), style.MaxWidth(480))
+		wui.Column().Style(style.Gap(2)).Children(func() {
+			wui.Text(show)
+			if err != nil {
+				wui.Text(i18n.T("找不到这个文件")).Style(style.TextColor(style.Palette.Danger))
+			}
 		})
 	}
 }

@@ -228,7 +228,7 @@ func TestCommitButton(t *testing.T) {
 	}
 
 	// 前面排着慢命令，提交排在后面：按钮灰着，点了不再排一条。
-	// 不调 Disabled（mygo 的 Disabled 不显示悬停提示），提示里写原因
+	// 不调 Disabled（那样 Tab 停不到它），提示里写原因
 	slowOp(a, r)
 	a.Git().Commit(r)
 	tt.Frame()
@@ -351,7 +351,7 @@ func TestCommitAndPush(t *testing.T) {
 }
 
 // openCommitMenu 开提交框的 ▾；没写信息时 ▾ 要指针在框上才有。
-func openCommitMenu(t *testing.T, tt *wui.Tester) {
+func openCommitMenu(t *testing.T, tt *uitest.Tester) {
 	t.Helper()
 	tt.Frame()
 	if _, ok := tt.Find("更多提交操作"); !ok {
@@ -367,7 +367,7 @@ func openCommitMenu(t *testing.T, tt *wui.Tester) {
 }
 
 // menuDisabled 是开着的菜单里 label 这一项灰着。
-func menuDisabled(t *testing.T, tt *wui.Tester, label string) bool {
+func menuDisabled(t *testing.T, tt *uitest.Tester, label string) bool {
 	t.Helper()
 	ms := popMenus(t, tt)
 	if len(ms) == 0 {
@@ -383,7 +383,7 @@ func menuDisabled(t *testing.T, tt *wui.Tester, label string) bool {
 }
 
 // chooseCommitMenu 选提交框 ▾ 里的一项。
-func chooseCommitMenu(t *testing.T, tt *wui.Tester, item ...string) {
+func chooseCommitMenu(t *testing.T, tt *uitest.Tester, item ...string) {
 	t.Helper()
 	openCommitMenu(t, tt)
 	if err := chooseMenu(t, tt, item...); err != nil {
@@ -394,7 +394,7 @@ func chooseCommitMenu(t *testing.T, tt *wui.Tester, item ...string) {
 }
 
 // focusCommitBox 点进提交信息框（光标放在最后）。
-func focusCommitBox(t *testing.T, tt *wui.Tester) {
+func focusCommitBox(t *testing.T, tt *uitest.Tester) {
 	t.Helper()
 	mustClick(t, tt, "提交信息")
 	tt.Key(wui.Cmd, wui.KeyDown)
@@ -402,7 +402,7 @@ func focusCommitBox(t *testing.T, tt *wui.Tester) {
 }
 
 // countText 是界面上正好是 s 的文字有几处。
-func countText(tt *wui.Tester, s string) int {
+func countText(tt *uitest.Tester, s string) int {
 	n := 0
 	for _, x := range tt.Texts() {
 		if x == s {
@@ -419,4 +419,50 @@ func outputTitles(a *app.App) []string {
 		out = append(out, uitest.EntryTitle(o))
 	}
 	return out
+}
+
+// 写着提交信息时别的程序（agent）在改文件：上下的行来了又走、前面的仓库多出一段，提交框还是那一个——字、光标、焦点和
+// 没上屏的拼音都在。
+func TestCommitBoxSurvivesRows(t *testing.T) {
+	ra, rb, _, ws := testutil.ThreeRepos(t)
+	a, tt, wait := newUI(t, ws, "")
+	a.Exec("view.git")
+	alpha, beta := uitest.Repos(a)[0], uitest.Repos(a)[1]
+	refresh := func() {
+		t.Helper()
+		for _, r := range uitest.Repos(a) {
+			a.Repos().RefreshRepo(r, app.WhyManual)
+		}
+		wait("状态", uitest.AllLoaded(a))
+		tt.Frame()
+	}
+	ra.Git("stash", "push", "-q", "-u") // alpha 先是干净的，排在前面
+	rb.Write("beta.go", "package beta // 改\n")
+	refresh()
+	a.Git().OpenCommit(beta)
+	tt.Frame()
+	if !tt.Focused("提交信息") {
+		t.Fatalf("开提交框没拿到焦点：%q", tt.Texts())
+	}
+	tt.Type("修复")
+	tt.Compose("deng", 4)
+	for i, f := range []string{"1.txt", "2.txt", "3.txt"} {
+		ra.Write(f, "a\n")
+		rb.Write("0"+f, "b\n")
+		if i == 1 {
+			rb.Git("add", "-A") // 多一个"已暂存"组，按钮上的字也变
+		}
+		refresh()
+		if !tt.Focused("提交信息") {
+			t.Fatalf("第 %d 次刷新丢了焦点", i+1)
+		}
+	}
+	if uitest.Status(alpha).Untracked == 0 {
+		t.Fatal("alpha 没读到新文件，这个测试没测到东西")
+	}
+	tt.Type("登录") // 输入法上屏，换掉没上屏的
+	tt.Frame()
+	if got := uitest.CommitMsg(beta); got != "修复登录" {
+		t.Errorf("提交信息 %q，要 \"修复登录\"", got)
+	}
 }

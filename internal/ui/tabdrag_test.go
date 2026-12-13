@@ -13,7 +13,7 @@ import (
 )
 
 // dragTo 按住 from 这个元素的中间，分几步挪到 to 的中间（左边 frac 处）再松开，像手拖一样。
-func dragTo(t *testing.T, tt *wui.Tester, from, to string, frac float32) {
+func dragTo(t *testing.T, tt *uitest.Tester, from, to string, frac float32) {
 	t.Helper()
 	f, ok := tt.Find(from)
 	g, ok2 := tt.Find(to)
@@ -97,10 +97,8 @@ func TestTabDrag(t *testing.T) {
 
 	// 改一下 a.txt，右键"关闭已保存的"：只留 a.txt
 	mustClick(t, tt, "标签 a.txt")
-	mustClick(t, tt, "编辑 a.txt")
 	ad := a.Ed().CurrentDoc()
-	uitest.Select(ad, 0, 0)
-	tt.Type("y")
+	ad.Insert("y")
 	tt.Frame()
 	if !ad.Modified() {
 		t.Fatal("输入后应是没保存的")

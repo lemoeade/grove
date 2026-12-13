@@ -7,6 +7,7 @@ import (
 	"math"
 	"sync"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -21,133 +22,109 @@ import (
 // imgPad 是图片四周留的空（适应时也算上）。
 const imgPad = 16
 
-type imgKey struct {
-	d    *docs.Doc
-	side int
+// imgCanvas 是开着的一个图片视图：一块画布，图片 diff 两块（src 没有图的那块不画），一起缩放。
+type imgCanvas struct {
+	v     *imgView
+	panes []*imgPane
 }
 
-// imageView 是一张图（位图，或 SVG 预览解析出来的）：工具栏和画布；focused 同 docContent，刚打开时画布拿键盘（= - 0 能用）。
-func imageView(canHex func(d *docs.Doc) bool, setHex func(d *docs.Doc, on bool), takeFocus func(to app.FocusTarget) bool, c *wui.Context, d *docs.Doc, src wui.ImageSource, focused bool) {
-	imageBar(canHex, setHex, c, d, d.Image != nil)
-	box := imagePane(c, d, 0, src, i18n.Tf("图片 %s", d.Title))
-	if focused && takeFocus(app.FocusEditor) {
-		box.Focus()
-	}
+// imgPane 是一块画布。
+type imgPane struct {
+	src    *wui.Memo[wui.ImageSource]
+	size   *wui.Signal[wui.Size] // 画布多大（能滚的那块）；还没排过是 0
+	zoom   *wui.Memo[float32]    // 现在画的倍数
+	scroll *wui.ScrollState
+	want   *wui.Point  // 刚要滚去、还没排版到的地方：一帧里连着缩放几下从它算起
+	box    wui.Element // 画布，拿键盘用
 }
 
-// imageBar 是图片视图上面的一条：适应、100%、缩小、放大、现在的倍数；位图（hex）右边“十六进制”。
-func imageBar(canHex func(d *docs.Doc) bool, setHex func(d *docs.Doc, on bool), c *wui.Context, d *docs.Doc, hex bool) {
-	t := c.Theme()
-	v := &viewOf(d).img
-	wui.Row(c).Height(28).Padding(0, 8).Gap(2).AlignItems(wui.Center).Shrink(0).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		// 点完键盘还给画布（接着按 = - 0）
-		zoom := func(f func()) func() { return func() { f(); v.Focus = 1 } }
-		textButtonCur(c, i18n.T("适应"), i18n.T("大图缩到放得下，小图照原大小（0）"), false, v.Zoom == 0, zoom(func() { fitImage(v) }))
-		textButtonCur(c, "100%", i18n.T("按原大小显示"), false, v.Zoom == 1, zoom(func() { zoomAt(v, 1, 0, -1, -1) }))
-		rowButton(c, iconMinus, i18n.T("缩小"), i18n.T("缩小（-，或按住 ⌥ 滚动、双指捏合）"), zoom(func() { zoomAt(v, docs.ZoomStep(v.Shown, false), 0, -1, -1) }))
-		rowButton(c, iconPlus, i18n.T("放大"), i18n.T("放大（=，或按住 ⌥ 滚动、双指张开）"), zoom(func() { zoomAt(v, docs.ZoomStep(v.Shown, true), 0, -1, -1) }))
-		wui.Text(c, zoomLabel(v.Shown)).FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0).Margin(0, 0, 0, 6)
-		wui.Spacer(c).Grow(1)
-		if hex && canHex(d) {
-			textButton(c, i18n.T("十六进制"), app.Tip(i18n.T("以十六进制查看"), "view.hex"), func() { setHex(d, true) })
-		}
-	})
-}
-
-// zoomLabel 是倍数的写法：125%。
-func zoomLabel(z float32) string { return fmt.Sprintf("%d%%", int(math.Round(float64(z)*100))) }
-
-// imagePane 是一块画布（图片 diff 有左右两块，side 0 / 1）：比画布小的图居中，大的能滚、能拖；返回画布好交键盘。
-func imagePane(c *wui.Context, d *docs.Doc, side int, src wui.ImageSource, label string) wui.Element {
-	v := &viewOf(d).img
-	sc := imgScroll(v, side)
-	iw, ih := wui.ImageSize(src)
-	box := wui.ScrollBoth(c.Key(imgKey{d, side})).Grow(1).MinWidth(0).MinHeight(0).TrackScroll(sc).Focusable().Label(label)
-	view := box.Bounds()
-	v.Pane[side] = imgPane{W: view.W, H: view.H, IW: iw, IH: ih}
-	if view.W <= 0 || view.H <= 0 {
-		if !v.sized[side] {
-			v.sized[side] = true
-			c.Invalidate() // 第一帧还不知道画布多大，只重画一次避免宽/高为 0 时无限死循环
-		}
-	} else {
-		v.sized[side] = false
-	}
-	z := paneZoom(v, v.Pane[side])
-	v.Shown = z
-	w, h := iw*z, ih*z
-	cw, ch := max(view.W, w+2*imgPad), max(view.H, h+2*imgPad)
-	if v.Focus == side+1 {
-		v.Focus = 0
-		box.Focus()
-	}
-	if w+2*imgPad > view.W || h+2*imgPad > view.H {
-		box.Cursor(wui.CursorGrab)
-		if v.Drag.Side == side+1 {
-			box.Cursor(wui.CursorGrabbing)
-		}
-	}
-	box.HandleInput(func(ev wui.InputEvent) bool { return imageInput(v, side, sc, ev) })
-	if bm, ok := src.(*wui.Bitmap); ok && z >= docs.PixelZoom {
-		src = v.Pixelated(side, bm) // 放得很大时一个像素一个方块，看得清
-	}
-	dark := c.Theme().Dark
-	box.Children(func() {
-		wui.Column(c).Size(cw, ch).Shrink(0).AlignItems(wui.Center).Justify(wui.Center).Children(func() {
-			wui.Box(c).Size(w, h).Shrink(0).Draw(func(p *wui.Painter, r wui.Rect) {
-				// 框里看得见的那块（按框的左上角算）：图放得很大时棋盘格只铺这一块
-				vis := wui.Rect{X: sc.X - (cw-w)/2, Y: sc.Y - (ch-h)/2, W: view.W, H: view.H}
-				checker(p, r, vis, dark)
-				p.Image(src, r, wui.FillBox)
-			})
+// newCanvas 备好画布，src 各是一块上画的图。
+func newCanvas(v *imgView, src ...func() wui.ImageSource) *imgCanvas {
+	cv := &imgCanvas{v: v}
+	for i, get := range src {
+		p := &imgPane{src: wui.NewMemo(get), size: wui.NewSignal(wui.Size{}), scroll: v.scroll[i]}
+		p.zoom = wui.NewMemo(func() float32 {
+			iw, ih := wui.ImageSize(p.src.Get())
+			return paneZoom(v.zoom.Get(), p.size.Get(), iw, ih)
 		})
-	})
-	return box
+		cv.panes = append(cv.panes, p)
+	}
+	wui.Watch(cv.shown, func(z, _ float32) { v.shown.Set(z) })
+	return cv
 }
 
-func imgScroll(v *imgView, side int) *wui.ScrollState {
-	if side == 1 {
-		return &v.Scroll2
+// shown 是工具栏写的倍数：两块画布适应时可能不一样，写右边的。
+func (cv *imgCanvas) shown() float32 {
+	for i := len(cv.panes) - 1; i >= 0; i-- {
+		if p := cv.panes[i]; p.src.Get() != nil {
+			return p.zoom.Get()
+		}
 	}
-	return &v.Scroll
+	return 0
 }
 
-// paneZoom 是画布 p 这一帧画的倍数：适应（Zoom 为 0）时大图缩到放得下、小图照原大小。
-func paneZoom(v *imgView, p imgPane) float32 {
-	if v.Zoom > 0 {
-		return v.Zoom
+// focus 把键盘给画布（点完工具栏接着按 = - 0）。
+func (cv *imgCanvas) focus() {
+	for _, p := range cv.panes {
+		if p.src.Peek() != nil {
+			p.box.Focus()
+			return
+		}
 	}
-	if p.W <= 0 || p.H <= 0 || p.IW <= 0 || p.IH <= 0 {
+}
+
+// paneZoom 是画布上画的倍数：适应（zoom 为 0）时大图缩到放得下、小图照原大小。
+func paneZoom(zoom float32, view wui.Size, iw, ih float32) float32 {
+	if zoom > 0 {
+		return zoom
+	}
+	if view.Width <= 0 || view.Height <= 0 || iw <= 0 || ih <= 0 {
 		return 1
 	}
-	return max(0.01, min(1, (p.W-2*imgPad)/p.IW, (p.H-2*imgPad)/p.IH))
+	return max(0.01, min(1, (view.Width-2*imgPad)/iw, (view.Height-2*imgPad)/ih))
 }
 
-// fitImage 回到适应（工具栏的“适应”、0 键）。
-func fitImage(v *imgView) {
-	v.Zoom = 0
-	v.Scroll.X, v.Scroll.Y, v.Scroll2.X, v.Scroll2.Y = 0, 0, 0, 0
+// fit 回到适应（工具栏的“适应”、0 键）。
+func (cv *imgCanvas) fit() {
+	cv.v.zoom.Set(0)
+	for _, p := range cv.panes {
+		p.scrollTo(0, 0)
+	}
 }
 
-// zoomAt 把 v 缩放到 z（夹在 ZoomSteps 两头之间）：第 side 块画布上 (ax, ay) 下面的那一点不动（ax < 0 是画布中心），
-// 另一块（图片 diff）按它自己的中心。
-func zoomAt(v *imgView, z float32, side int, ax, ay float32) {
+// step 放大 / 缩小一档，画布中心不动。
+func (cv *imgCanvas) step(up bool) { cv.zoomTo(docs.ZoomStep(cv.shown(), up), nil, 0, 0) }
+
+// zoomTo 缩放到 z（夹在 ZoomSteps 两头之间）：画布 at 上 (ax, ay) 下面的那一点不动，别的画布按各自的中心；at 为 nil 都按中心。
+func (cv *imgCanvas) zoomTo(z float32, at *imgPane, ax, ay float32) {
 	z = min(max(z, docs.ZoomSteps[0]), docs.ZoomSteps[len(docs.ZoomSteps)-1])
-	for i, p := range v.Pane {
-		if p.W <= 0 || p.H <= 0 || p.IW <= 0 || p.IH <= 0 {
+	for _, p := range cv.panes {
+		view := p.size.Peek()
+		iw, ih := wui.ImageSize(p.src.Peek())
+		if view.Width <= 0 || view.Height <= 0 || iw <= 0 || ih <= 0 {
 			continue
 		}
 		x, y := ax, ay
-		if i != side || ax < 0 {
-			x, y = p.W/2, p.H/2
+		if p != at {
+			x, y = view.Width/2, view.Height/2
 		}
-		z0 := paneZoom(v, p)
-		sc := imgScroll(v, i)
-		sc.X = keepPoint(sc.X, x, p.W, p.IW, z0, z)
-		sc.Y = keepPoint(sc.Y, y, p.H, p.IH, z0, z)
+		z0, from := p.zoom.Peek(), p.at()
+		p.scrollTo(keepPoint(from.X, x, view.Width, iw, z0, z), keepPoint(from.Y, y, view.Height, ih, z0, z))
 	}
-	v.Zoom = z
+	cv.v.zoom.Set(z)
+}
+
+// at 是画布滚到哪（要滚去的还没排版到时是那里）。
+func (p *imgPane) at() wui.Point {
+	if p.want != nil {
+		return *p.want
+	}
+	return wui.Point{X: p.scroll.X(), Y: p.scroll.Y()}
+}
+
+func (p *imgPane) scrollTo(x, y float32) {
+	p.want = &wui.Point{X: x, Y: y}
+	p.scroll.ScrollTo(x, y)
 }
 
 // keepPoint 是一个方向上缩放后的滚动位置：画布长 view、图长 n，从 z0 缩放到 z1，画布上 at 处的那一点不动。
@@ -158,62 +135,169 @@ func keepPoint(s, at, view, n, z0, z1 float32) float32 {
 	return max(0, min(img*z1+off(z1)-at, content(z1)-view))
 }
 
-// imageInput 是画布收到的输入：= - 0（⇧= 也是放大）、⌥ 滚轮和双指捏合缩放，左键按下拖着看。别的照常（滚轮滚动、Tab）。
-func imageInput(v *imgView, side int, sc *wui.ScrollState, ev wui.InputEvent) bool {
-	switch ev.Kind {
-	case wui.InputKeyDown:
+// imageView 是一张图（位图，或 SVG 预览解析出来的）：工具栏和画布；focused 同 docContent，刚打开时画布拿键盘（= - 0 能用）。
+func imageView(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, src func() wui.ImageSource, focused func() bool) {
+	cv := newCanvas(&viewOf(d).img, src)
+	imageBar(actMD, cv, d, d.Image != nil)
+	box := cv.pane(0, i18n.Tf("图片 %s", d.Title))
+	takeFocus(box, func() bool { return focused() && actWin.TakeFocus(app.FocusEditor) })
+}
+
+// imageBar 是图片视图上面的一条：适应、100%、缩小、放大、现在的倍数；位图（hex）右边“十六进制”。
+func imageBar(actMD app.MDMod, cv *imgCanvas, d *docs.Doc, hex bool) {
+	t := theme()
+	then := func(f func()) func() { return func() { f(); cv.focus() } }
+	at := func(z float32) func() bool { return func() bool { return cv.v.zoom.Get() == z } }
+	wui.Row().Style(style.Height(28), style.Padding(0, 8), style.Gap(2), style.Align(style.Center), style.NoShrink(true), style.BorderColor(t.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+		textButtonCur(i18n.T("适应"), i18n.T("大图缩到放得下，小图照原大小（0）"), nil, at(0), then(cv.fit))
+		textButtonCur("100%", i18n.T("按原大小显示"), nil, at(1), then(func() { cv.zoomTo(1, nil, 0, 0) }))
+		rowButton(iconMinus, i18n.T("缩小"), i18n.T("缩小（-，或按住 ⌥ 滚动、双指捏合）"), then(func() { cv.step(false) }))
+		rowButton(iconPlus, i18n.T("放大"), i18n.T("放大（=，或按住 ⌥ 滚动、双指张开）"), then(func() { cv.step(true) }))
+		wui.Text(func() string { return zoomLabel(cv.shown()) }).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, 0, 6))
+		wui.Spacer().Style(style.Grow(1))
+		if hex {
+			when(func() bool { return actMD.CanHex(d) }, func() {
+				textButton(i18n.T("十六进制"), app.Tip(i18n.T("以十六进制查看"), "view.hex"), func() { actMD.SetHex(d, true) })
+			})
+		}
+	})
+}
+
+// imageSource 是 bm，没有时是真的 nil（不是装着空指针的接口）。
+func imageSource(bm *wui.Bitmap) wui.ImageSource {
+	if bm == nil {
+		return nil
+	}
+	return bm
+}
+
+// zoomLabel 是倍数的写法：125%。
+func zoomLabel(z float32) string { return fmt.Sprintf("%d%%", int(math.Round(float64(z)*100))) }
+
+// pane 画第 i 块画布：比画布小的图居中，大的能滚、能拖；返回画布好交键盘。
+func (cv *imgCanvas) pane(i int, label string) wui.Element {
+	p := cv.panes[i]
+	p.want = nil
+	p.box = wui.ScrollView().Style(style.Overflow(style.ScrollBoth), style.Grow(1), style.MinWidth(0), style.MinHeight(0)).
+		TrackScroll(p.scroll).Focusable().Label(label)
+	wui.Watch(p.box.Size().Get, func(v, _ wui.Size) { p.size.Set(v) })
+	// 图画多大；四周留着空，比画布小时内容和画布一样大、图在中间
+	img := wui.NewMemo(func() wui.Size {
+		iw, ih := wui.ImageSize(p.src.Get())
+		z := p.zoom.Get()
+		return wui.Size{Width: iw * z, Height: ih * z}
+	})
+	content := func() wui.Size {
+		view, m := p.size.Get(), img.Get()
+		return wui.Size{Width: max(view.Width, m.Width+2*imgPad), Height: max(view.Height, m.Height+2*imgPad)}
+	}
+	big := func() bool { return content() != p.size.Get() }
+	cv.input(p, big)
+	p.box.Children(func() {
+		wui.Column().Style(style.Width(func() float32 { return content().Width }), style.Height(func() float32 { return content().Height }),
+			style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			p.picture(img, content)
+		})
+	})
+	return p.box
+}
+
+// picture 是画布里的那张图，下面垫棋盘格。图放得很大时棋盘格只铺框里看得见的那一片（按贴图取整，滚出去了再铺）。
+func (p *imgPane) picture(img *wui.Memo[wui.Size], content func() wui.Size) {
+	seen := wui.NewMemo(func() wui.Rect {
+		view, m, all := p.size.Get(), img.Get(), content()
+		return tiled(wui.Rect{X: p.scroll.X() - (all.Width-m.Width)/2, Y: p.scroll.Y() - (all.Height-m.Height)/2, W: view.Width, H: view.Height}, m)
+	})
+	src := wui.NewMemo(func() wui.ImageSource {
+		s := p.src.Get()
+		if bm, ok := s.(*wui.Bitmap); ok && p.zoom.Get() >= docs.PixelZoom {
+			// 放得很大时一个像素一个方块，看得清。Pixelated 是位图上的开关、没有关掉的办法：开在一份浅拷贝上
+			// （共用解码好的像素和纹理），原来那份照旧平滑
+			cp := *bm
+			return cp.Pixelated()
+		}
+		return s
+	})
+	dark := theme().Dark
+	box := wui.Box().Style(style.Width(func() float32 { return img.Get().Width }), style.Height(func() float32 { return img.Get().Height }), style.NoShrink(true))
+	box.Draw(func(pt *wui.Painter, r wui.Rect) {
+		if v := p.size.Peek(); v.Width <= 0 || src.Peek() == nil { // 还不知道画布多大：先不画，免得闪一下原大小
+			return
+		}
+		checker(pt, r, seen.Peek(), dark)
+		pt.Image(src.Peek(), r, wui.FillBox)
+	})
+	type shown struct {
+		seen wui.Rect
+		src  wui.ImageSource
+	}
+	wui.Watch(func() shown { return shown{seen.Get(), src.Get()} }, func(_, _ shown) { box.Repaint() })
+}
+
+// input 接画布的输入：= - 0（⇧= 也是放大）、⌥ 滚轮和双指捏合缩放，左键按下拖着看。别的照常（滚轮滚动、Tab）。
+func (cv *imgCanvas) input(p *imgPane, big func() bool) {
+	dragging := wui.NewSignal(false)
+	p.box.Style(style.Dynamic(func() style.Attr {
+		switch {
+		case !big():
+			return style.Of()
+		case dragging.Get():
+			return style.Cursor(style.CursorGrabbing)
+		}
+		return style.Cursor(style.CursorGrab)
+	}))
+	p.box.OnKey(func(ev wui.KeyEvent) bool {
 		if ev.Mods&^wui.Shift != 0 {
 			return false
 		}
 		switch ev.Key {
 		case wui.KeyEqual:
-			zoomAt(v, docs.ZoomStep(v.Shown, true), side, -1, -1)
+			cv.step(true)
 		case wui.KeyMinus:
-			zoomAt(v, docs.ZoomStep(v.Shown, false), side, -1, -1)
+			cv.step(false)
 		case wui.Key0:
-			fitImage(v)
+			cv.fit()
 		default:
 			return false
 		}
 		return true
-	case wui.InputScroll:
+	})
+	p.box.OnScroll(func(ev wui.ScrollEvent) bool {
 		if ev.Mods&wui.Alt == 0 || ev.DY == 0 {
 			return false
 		}
-		z := docs.ZoomStep(v.Shown, ev.DY < 0) // 鼠标滚轮一格一档
-		if ev.Precise {                        // 触控板一点点地滚
-			z = v.Shown * float32(math.Exp(float64(-ev.DY)/200))
+		z := docs.ZoomStep(cv.shown(), ev.DY < 0) // 鼠标滚轮一格一档
+		if ev.Precise {                           // 触控板一点点地滚
+			z = cv.shown() * float32(math.Exp(float64(-ev.DY)/200))
 		}
-		zoomAt(v, z, side, ev.X, ev.Y)
+		cv.zoomTo(z, p, ev.X, ev.Y)
 		return true
-	case wui.InputZoom:
-		if ev.Scale <= 0 {
-			return false
+	})
+	p.box.OnPinch(func(ev wui.Pinch) {
+		if ev.Scale > 0 {
+			cv.zoomTo(cv.shown()*ev.Scale, p, ev.X, ev.Y)
 		}
-		zoomAt(v, v.Shown*ev.Scale, side, ev.X, ev.Y)
-		return true
-	case wui.InputPointerDown:
-		if ev.Button != 0 {
-			return false
+	})
+	var down, from wui.Point
+	p.box.OnPointer(func(ev wui.PointerEvent) {
+		switch ev.Kind {
+		case wui.PointerPress:
+			if ev.Button == 0 {
+				p.box.Focus()
+				down, from = ev.Window, p.at()
+				dragging.Set(true)
+			}
+		case wui.PointerMove:
+			if dragging.Peek() {
+				p.scrollTo(max(0, from.X-(ev.Window.X-down.X)), max(0, from.Y-(ev.Window.Y-down.Y)))
+			}
+		default:
+			dragging.Set(false)
 		}
-		g := &v.Drag
-		v.Focus = side + 1
-		g.Side, g.X, g.Y, g.SX, g.SY = side+1, ev.X, ev.Y, sc.X, sc.Y
-		return true
-	case wui.InputPointerMove:
-		g := &v.Drag
-		if g.Side != side+1 {
-			return false
-		}
-		sc.X, sc.Y = max(0, g.SX-(ev.X-g.X)), max(0, g.SY-(ev.Y-g.Y))
-		return true
-	case wui.InputPointerUp:
-		if v.Drag.Side == side+1 {
-			v.Drag.Side = 0
-			return true
-		}
-	}
-	return false
+	})
+	wui.Watch(func() [4]float32 {
+		return [4]float32{p.scroll.X(), p.scroll.Y(), p.scroll.MaxX(), p.scroll.MaxY()}
+	}, func(_, _ [4]float32) { p.want = nil })
 }
 
 // checkerDIP 是棋盘格一块贴图画多大：128 像素见方、16 像素一格的贴图画成 64 DIP（一格 8 DIP）。
@@ -251,93 +335,137 @@ func newChecker(a, b color.RGBA) *wui.Bitmap {
 	return wui.NewBitmap(img).Pixelated()
 }
 
-// checker 在图的框 r 里垫棋盘格（透明的地方看得出来），只铺 vis（框里看得见的那块，按框的左上角算）。
+// checker 在图的框 r 里垫棋盘格（透明的地方看得出来），只铺 vis（看得见的那几块贴图，tiled；按框的左上角算）。
 func checker(p *wui.Painter, r, vis wui.Rect, dark bool) {
 	if vis.W <= 0 || vis.H <= 0 {
 		return
 	}
 	tile := checkerTile(dark)
-	x0 := float32(math.Floor(float64(max(0, vis.X)/checkerDIP))) * checkerDIP
-	y0 := float32(math.Floor(float64(max(0, vis.Y)/checkerDIP))) * checkerDIP
-	x1, y1 := min(r.W, vis.X+vis.W), min(r.H, vis.Y+vis.H)
 	p.Clip(r, 0, func() {
-		for y := y0; y < y1; y += checkerDIP {
-			for x := x0; x < x1; x += checkerDIP {
+		for y := vis.Y; y < vis.Y+vis.H; y += checkerDIP {
+			for x := vis.X; x < vis.X+vis.W; x += checkerDIP {
 				p.ImageRegion(tile, wui.Rect{}, wui.Rect{X: r.X + x, Y: r.Y + y, W: checkerDIP, H: checkerDIP}, wui.ImageOptions{})
 			}
 		}
 	})
 }
 
+// tiled 是 m 大的图里看得见的 vis 那一片，往外取整到棋盘格的贴图。
+func tiled(vis wui.Rect, m wui.Size) wui.Rect {
+	down := func(v float32) float32 { return float32(math.Floor(float64(max(0, v)/checkerDIP))) * checkerDIP }
+	up := func(v, n float32) float32 { return min(n, float32(math.Ceil(float64(v/checkerDIP)))*checkerDIP) }
+	x, y := down(vis.X), down(vis.Y)
+	return wui.Rect{X: x, Y: y, W: max(0, up(vis.X+vis.W, m.Width)-x), H: max(0, up(vis.Y+vis.H, m.Height)-y)}
+}
+
 // svgPreview 是 SVG 的预览（⇧⌘V）：按缓冲区现在的文字画，改了跟着变；解析失败上面一条红字、画布上留着上一张；
 // 里面有 mygo 画不出来的元素（文字、内嵌 HTML、内嵌图）淡淡地说一句。
-func svgPreview(actMD app.MDMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, focused bool) {
-	t := c.Theme()
-	img, errText, missing := svgParsed(d)
-	if errText != "" {
-		wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(t.Danger.Alpha(0.10)).
-			BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-			wui.Icon(c, iconAlert).FontSize(iconRow).TextColor(t.Danger)
-			wui.Text(c, i18n.Tf("SVG 解析失败：%s", errText)).FontSize(11.5).TextColor(t.Danger).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+func svgPreview(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, focused func() bool) {
+	type parsed struct {
+		img          *wui.SVG
+		err, missing string
+	}
+	svg := read(func() parsed {
+		img, errText, missing := svgParsed(d)
+		return parsed{img, errText, missingNames(missing)}
+	})
+	t := theme()
+	wui.Show(func() bool { return svg.Get().err != "" }, func() {
+		docBanner(5, t.Danger.Alpha(0.10), iconAlert, t.Danger, func() string { return i18n.Tf("SVG 解析失败：%s", svg.Get().err) }, t.Danger, nil)
+	})
+	wui.Show(func() bool { return svg.Get().missing != "" }, func() {
+		faintLine(func() string {
+			return i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", svg.Get().missing)
 		})
-	}
-	if len(missing) > 0 {
-		names := make([]string, len(missing))
-		for i, m := range missing {
-			switch m {
-			case "text":
-				names[i] = i18n.T("文字")
-			case "foreignObject":
-				names[i] = i18n.T("内嵌 HTML")
-			default:
-				names[i] = i18n.T("内嵌图")
+	})
+	wui.Show(func() bool { return svg.Get().img != nil }, func() {
+		imageView(actMD, actWin, d, func() wui.ImageSource {
+			if g := svg.Get().img; g != nil {
+				return g
 			}
-		}
-		wui.Text(c, i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", i18n.List(names))).FontSize(11).TextColor(t.TextMuted).
-			SingleLine().Ellipsis("…").Padding(3, 10).Shrink(0)
+			return nil
+		}, focused)
+	}, func() {
+		dropFocus(actWin, focused)
+		message(iconImage, i18n.T("SVG 画不出来"), app.KeyHint("view.markdownPreview", "改好源码（%s 回去）后这里跟着变", "改好源码后这里跟着变"), t.TextMuted)
+	})
+}
+
+// missingNames 把 svgMissing 的元素名说成人话，连成一句。
+func missingNames(missing []string) string {
+	if len(missing) == 0 {
+		return ""
 	}
-	if img == nil {
-		if focused {
-			actWin.DropFocus(app.FocusEditor)
+	names := make([]string, len(missing))
+	for i, m := range missing {
+		switch m {
+		case "text":
+			names[i] = i18n.T("文字")
+		case "foreignObject":
+			names[i] = i18n.T("内嵌 HTML")
+		default:
+			names[i] = i18n.T("内嵌图")
 		}
-		message(c, iconImage, i18n.T("SVG 画不出来"), app.KeyHint("view.markdownPreview", "改好源码（%s 回去）后这里跟着变", "改好源码后这里跟着变"), t.TextMuted)
-		return
 	}
-	imageView(actMD.CanHex, actMD.SetHex, actWin.TakeFocus, c, d, img, focused)
+	return i18n.List(names)
+}
+
+// diffSide 是图片 diff 的一边：解码好的位图，或者为什么没有（why，空着是这边本来就没有），和下面那行说明。
+type diffSide struct {
+	bm                 *wui.Bitmap
+	name, why, caption string
+}
+
+func diffSideOf(d *docs.Doc, i int) diffSide {
+	if d.ImgDiff == nil {
+		return diffSide{}
+	}
+	s := d.ImgDiff[i]
+	bm, bad := bitmapOf(d, i+1, s.Image)
+	if bad != "" {
+		bad = i18n.Tf("图片解码失败：%s", bad)
+	}
+	return diffSide{bm, s.Name, s.Err + bad, imgCaption(sideName(i), &s, bm)}
+}
+
+func sideName(i int) string {
+	if i == 1 {
+		return i18n.T("新")
+	}
+	return i18n.T("旧")
 }
 
 // imageDiff 是图片的 diff（工作区、暂存区、提交里的改动）：左边旧的、右边新的，一起缩放、各自滚动；
 // 每张下面一行“旧 · 名字 · 宽 × 高 · 大小”，没有的那边（新加、删掉的）写“没有”，解不出来的写为什么。
-func imageDiff(canHex func(d *docs.Doc) bool, setHex func(d *docs.Doc, on bool), c *wui.Context, d *docs.Doc) {
-	t := c.Theme()
-	s := d.ImgDiff
-	imageBar(canHex, setHex, c, d, false)
-	wui.Row(c).Grow(1).MinHeight(0).AlignItems(wui.Stretch).Children(func() {
-		for i := range s {
+func imageDiff(actMD app.MDMod, d *docs.Doc) {
+	t := theme()
+	var sides [2]*wui.Memo[diffSide]
+	var src [2]func() wui.ImageSource
+	for i := range sides {
+		sides[i] = read(func() diffSide { return diffSideOf(d, i) })
+		src[i] = func() wui.ImageSource { return imageSource(sides[i].Get().bm) }
+	}
+	cv := newCanvas(&viewOf(d).img, src[0], src[1])
+	imageBar(actMD, cv, d, false)
+	wui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
+		for i, side := range sides {
 			if i == 1 {
-				wui.Box(c).Width(1).Shrink(0).Background(t.Border)
+				wui.Box().Style(style.Width(1), style.NoShrink(true), style.Background(t.Border))
 			}
-			side := &s[i]
-			which := i18n.T("旧")
-			if i == 1 {
-				which = i18n.T("新")
-			}
-			wui.Column(c.Key(i)).Grow(1).Basis(0).MinWidth(0).Children(func() {
-				bm, bad := bitmapOf(d, i+1, side.Image)
-				if bad != "" {
-					bad = i18n.Tf("图片解码失败：%s", bad)
-				}
-				switch {
-				case bm != nil:
-					imagePane(c, d, i, bm, which+i18n.Colon()+side.Name)
-				case side.Err != "" || bad != "":
-					message(c, iconAlert, side.Err+bad, "", t.TextMuted)
-				default:
-					viewOf(d).img.Pane[i] = imgPane{}
-					message(c, iconImage, i18n.T("没有"), "", t.TextMuted)
-				}
-				wui.Text(c, imgCaption(which, side, bm)).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").
-					Padding(4, 10).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border)
+			wui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
+				wui.Show(func() bool { return side.Get().bm != nil }, func() {
+					cv.pane(i, sideName(i)+i18n.Colon()+side.Peek().name)
+				}, func() {
+					wui.DynamicOn(func() string { return side.Get().why }, func(why string) {
+						if why != "" {
+							message(iconAlert, why, "", t.TextMuted)
+							return
+						}
+						message(iconImage, i18n.T("没有"), "", t.TextMuted)
+					})
+				})
+				wui.Text(func() string { return side.Get().caption }).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.Padding(4, 10), style.NoShrink(true),
+					style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0))
 			})
 		}
 	})
@@ -357,29 +485,24 @@ func imgCaption(which string, s *docs.ImgSide, bm *wui.Bitmap) string {
 }
 
 // hexBar 是十六进制视图上面的一条：多少字节（只显示了前 1 MB 的说一声），右边用默认应用打开、按文本 / 图片打开（切回去）。
-func hexBar(canHex func(d *docs.Doc) bool, openDefault func(d *docs.Doc), setHex func(d *docs.Doc, on bool), c *wui.Context, d *docs.Doc) {
-	t := c.Theme()
-	note := d.HexNote()
-	if d.HexTotal > docs.HexMax {
-		note = i18n.Tf("十六进制 · 只显示前 1 MB，共 %s 字节", docs.Grouped(d.HexTotal))
-	}
-	wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(t.TextMuted.Alpha(0.08)).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		wui.Icon(c, iconFile).FontSize(iconRow).TextColor(t.TextMuted)
-		wui.Text(c, note).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-		if d.IsFile() && d.Abs != "" && linkButton(c, i18n.T("用默认应用打开"), i18n.T("交给系统里打开这种文件的应用")).Clicked() {
-			openDefault(d)
+func hexBar(actMD app.MDMod, d *docs.Doc) {
+	t := theme()
+	note := read(func() string {
+		if d.HexTotal > docs.HexMax {
+			return i18n.Tf("十六进制 · 只显示前 1 MB，共 %s 字节", docs.Grouped(d.HexTotal))
 		}
-		switch {
-		case !canHex(d):
-		case docs.IsImage(d.Name()):
-			if linkButton(c, i18n.T("按图片打开"), app.Tip(i18n.T("切回图片"), "view.hex")).Clicked() {
-				setHex(d, false)
-			}
-		default:
-			if linkButton(c, i18n.T("按文本打开"), app.Tip(i18n.T("切回文本"), "view.hex")).Clicked() {
-				setHex(d, false)
-			}
+		return d.HexNote()
+	})
+	docBanner(5, t.TextMuted.Alpha(0.08), iconFile, t.TextMuted, note, t.TextMuted, func() {
+		if d.IsFile() && d.Abs != "" {
+			linkButton(i18n.T("用默认应用打开"), i18n.T("交给系统里打开这种文件的应用")).OnClick(func() { actMD.OpenDefault(d) })
 		}
+		when(func() bool { return actMD.CanHex(d) }, func() {
+			label, tip := i18n.T("按文本打开"), i18n.T("切回文本")
+			if docs.IsImage(d.Name()) {
+				label, tip = i18n.T("按图片打开"), i18n.T("切回图片")
+			}
+			linkButton(label, app.Tip(tip, "view.hex")).OnClick(func() { actMD.SetHex(d, false) })
+		})
 	})
 }

@@ -98,7 +98,8 @@ func TestHistToggle(t *testing.T) {
 	x, y := titleAt(t, tt, "feat: third")
 	tt.ClickAt(x, y)
 	tt.Frame()
-	tt.ClickAt(x, y)
+	tt.Tester.PressButton(wui.Point{X: x, Y: y}, 0, 2)
+	tt.Release(x, y)
 	tt.Frame()
 	read()
 	if !uitest.OpenCommits(h)[third] {
@@ -125,7 +126,7 @@ func TestHistToggle(t *testing.T) {
 }
 
 // titleAt 是历史里提交 s 那一格第一行（标题）的中间。
-func titleAt(t *testing.T, tt *wui.Tester, s string) (float32, float32) {
+func titleAt(t *testing.T, tt *uitest.Tester, s string) (float32, float32) {
 	t.Helper()
 	r, ok := tt.Find(s)
 	if !ok {

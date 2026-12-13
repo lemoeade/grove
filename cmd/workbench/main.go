@@ -31,7 +31,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
-	updnative "github.com/egoist/mygo/plugins/updater/native"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -196,18 +195,11 @@ func main() {
 			mygo.App.SetLanguages(i18n.Locale())
 			if settingsWin != nil && !settingsWin.IsDestroyed() {
 				settingsWin.SetTitle(i18n.T("设置"))
-				settingsWin.Invalidate() // 缩放、别处改的值（⌘=、设置文档、导入）跟着重画
 			}
-			if aboutWin != nil && !aboutWin.IsDestroyed() {
-				aboutWin.Invalidate()
-			}
+			ui.ChangedAll() // 缩放、外观、别处改的值（⌘=、设置文档、导入）：每个窗口都跟上
 		}
-		// 自动更新的偏好、上次检查、找到的新版本变了（检查完、在更新窗口里答了）：设置窗口的“更新”页跟着重画。
-		updater.OnChange(func() {
-			if settingsWin != nil && !settingsWin.IsDestroyed() {
-				settingsWin.Invalidate()
-			}
-		})
+		// 自动更新的偏好、上次检查、找到的新版本变了（检查完、在更新窗口里答了）：设置窗口的“更新”页跟上。
+		updater.OnChange(ui.ChangedAll)
 		openSettings := func(a *app.App) {
 			if settingsWin != nil && !settingsWin.IsDestroyed() {
 				settingsWin.Show()
@@ -308,7 +300,8 @@ func main() {
 				opts.TitleBarStyle, opts.Vibrancy = mygo.TitleBarDefault, mygo.VibrancyNone
 			}
 			win := mygo.NewWindow(opts)
-			a.W.Win, a.W.Update = win, win.Update
+			a.W.Win = win
+			a.W.SetUpdate(win.Update)
 			win.OnReadyToShow(func() { wins.Ready(a) }) // 画完第一帧：还原时隔一会儿开下一个窗口（只来一次）
 			if from != nil {
 				if from.W.Win != nil && !from.W.Win.IsDestroyed() {
@@ -510,7 +503,7 @@ func vibrancy(s *workspace.Settings) mygo.Vibrancy {
 // 用另一份 state.json 时（WORKBENCH_STATE：量内存、手测）不在后台检查——更新窗口会抢前台；菜单里手动检查照旧。
 func setupUpdates() {
 	// 打包应用已有 bundle 图标，updater 在 Icon 为 nil 时会自动加载，省去每次启动同步绘制+PNG 编码
-	mygo.Use(updnative.New(updater.Options{
+	mygo.Use(updater.New(updater.Options{
 		DisableAutomaticChecks: os.Getenv("WORKBENCH_STATE") != "",
 	}))
 	app.System.Updates = &app.UpdateHooks{

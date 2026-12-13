@@ -35,9 +35,9 @@ func TestStickyLayersGeometry(t *testing.T) {
 		rows = append(rows, app.TreeRow{Repo: r, Row: files.Row{Path: strings.TrimPrefix(dir+"/x", "/"), Depth: d}})
 	}
 	const rootH, rowH = 26, 22
-	box := wui.Rect{X: 0, Y: 100, W: 270, H: 300}
-	a := app.Blank()
-	wsOf(a.W, a.Ws).treeRootH, wsOf(a.W, a.Ws).treeRowH, wsOf(a.W, a.Ws).treeSpans = rootH, rowH, map[int]wui.Rect{}
+	const boxH = 300
+	type span struct{ y, h float32 }
+	spans := map[int]span{} // 列表里的行在哪，列表顶往下算
 	name := func(i int) string {
 		if uitest.TreeRowIsRepo(rows[i]) {
 			return "deep"
@@ -47,26 +47,29 @@ func TestStickyLayersGeometry(t *testing.T) {
 	prev := map[int]float32{}
 	sawCap := false
 	for s := float32(0); s < 1100; s++ {
-		clear(wsOf(a.W, a.Ws).treeSpans)
-		first, last, y := -1, -1, box.Y+2-s
+		clear(spans)
+		first, last, y := -1, -1, 2-s
 		for i, row := range rows {
 			h := float32(rowH)
 			if uitest.TreeRowIsRepo(row) {
 				h = rootH
 			}
-			if y+h > box.Y && y < box.Y+box.H {
+			if y+h > 0 && y < boxH {
 				if first < 0 {
 					first = i
 				}
 				last = i
-				wsOf(a.W, a.Ws).treeSpans[i] = wui.Rect{X: 4, Y: y, W: 262, H: h}
+				spans[i] = span{y, h}
 			}
 			y += h
 		}
 		if first < 0 {
 			break
 		}
-		layers := stickyLayers(wsOf(a.W, a.Ws), rows, box, first, last)
+		layers := stickyLayers(stickyGeom{rows: rows, first: first, last: last, rowH: rowH, rootH: rootH, at: func(i int) (float32, float32, bool) {
+			b, ok := spans[i]
+			return b.y, b.h, ok
+		}})
 		desc := ""
 		for _, l := range layers {
 			desc += fmt.Sprintf(" %s@%.0f", name(l.i), l.y)
@@ -86,11 +89,11 @@ func TestStickyLayersGeometry(t *testing.T) {
 			prev = map[int]float32{}
 			continue
 		}
-		end := box.Y + layers[len(layers)-1].y + layers[len(layers)-1].h
+		end := layers[len(layers)-1].y + layers[len(layers)-1].h
 		now := map[int]float32{}
 		for _, l := range layers {
-			if b, ok := wsOf(a.W, a.Ws).treeSpans[l.i]; ok && b.Y+b.H > end+0.5 {
-				t.Errorf("滚了 %.0f：%s 钉着，真的那行还露在栈底下（%.0f–%.0f，栈底 %.0f）：%s", s, name(l.i), b.Y, b.Y+b.H, end, desc)
+			if b, ok := spans[l.i]; ok && b.y+b.h > end+0.5 {
+				t.Errorf("滚了 %.0f：%s 钉着，真的那行还露在栈底下（%.0f–%.0f，栈底 %.0f）：%s", s, name(l.i), b.y, b.y+b.h, end, desc)
 			}
 			if p, ok := prev[l.i]; ok && (l.y-p > 1.5 || p-l.y > 1.5) {
 				t.Errorf("滚了 %.0f：%s 那层从 %.1f 跳到 %.1f：%s", s, name(l.i), p, l.y, desc)
@@ -102,7 +105,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 			sawCap = true
 		}
 		// 滚到 d4 的最后一个文件也上去了：d4 那层不在了
-		if b, ok := wsOf(a.W, a.Ws).treeSpans[5+39]; ok && b.Y+b.H < box.Y+rootH+2*rowH-rowH {
+		if b, ok := spans[5+39]; ok && b.y+b.h < rootH+2*rowH-rowH {
 			for _, l := range layers {
 				if name(l.i) == "d1/d2/d3/d4" {
 					t.Fatalf("滚了 %.0f：d4 的文件都上去了还钉着 d4：%s", s, desc)

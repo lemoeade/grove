@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -87,7 +85,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 			return uitest.HistReady(app.HistOf(r)) && slices.Equal(subjects(), want)
 		})
 	}
-	shot := func(tt *wui.Tester, name string, dark bool) {
+	shot := func(tt *uitest.Tester, name string, dark bool) {
 		t.Helper()
 		tt.Frame()
 		tt.Frame()
@@ -133,7 +131,7 @@ func TestScreenshotGitPeek(t *testing.T) {
 		a.Hist().SetHistAll(false)
 
 		uitest.Settings(a).WebHosts = []workspace.WebHost{{Host: "git.example.com", Kind: "gitlab"}}
-		st := wui.NewTester(SettingsView(a), 640, 520)
+		st := newTester(t, SettingsView(a), 640, 520)
 		st.SetLocale(i18n.Locale())
 		st.SetScale(2)
 		st.SetDark(dark)

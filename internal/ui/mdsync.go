@@ -1,23 +1,49 @@
 package ui
 
 import (
-	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
-	"github.com/egoist/mygo/ui/markdown/parser"
+	"time"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/egoist/mygo/style"
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/gmd"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是 Markdown 预览和源码之间的对应（照 VS Code 的 markdown 预览）：
-//   - 每个顶层块里放一个看不见、铺满它的探针，记下这块对着源码哪几行、上一帧在窗口里的框（mdView.blocks）；
+//   - 每个顶层块对着源码哪几行、在窗口里的框（mdView.laidBlocks）；
 //   - 并排预览两边同步：编辑器顶上那一行（带小数）换算成块里的位置滚过去；指针在预览上滚它时反算回行号滚编辑器，
 //     一边拖着另一边走之后 mdSyncQuiet 之内另一边的变化不往回传；
 //   - 源文件光标所在的块左边一道竖条（markEditorSelection）；
 //   - 双击预览回到源码那一行（doubleClickToSwitchToEditor）；
 //   - 标题左边悬停出 🔗：点了复制这个标题的链接、滚到它（GitHub 的样子）。
+
+const (
+	mdSyncQuiet  = 200 * time.Millisecond // 一边拖着另一边走之后，多久之内另一边的变化不往回传
+	mdCaretGap   = 14                     // 光标竖条在块左边多远（VS Code 是 -12px 加 3px 的边）
+	mdCaretBar   = 3
+	mdLinkGutter = 28 // 标题左边放 🔗 的那一条
+)
+
+// mdSync 是 mdView 里跳转、并排同步的那些（照 VS Code 的 scroll-sync：按源码行在块里按比例对齐，两边谁被滚了另一边跟过去）。
+type mdSync struct {
+	pending  string    // 打字时新来的源码：停下来 mdSettle 才换上
+	blocks   []mdBlock // 排着的顶层块，用之前现量（laidBlocks）
+	tries    int       // 跳转等了几帧
+	srcTop   float64   // 上次看源文件编辑器时顶上那一行（带小数）；变了预览跟过去
+	srcSeen  bool      // srcTop 记过了
+	edQuiet  time.Time // 编辑器是预览拖过去的：到这时之前编辑器的变化不往回传（不然两边来回拉）
+	pvQuiet  time.Time // 预览是编辑器拖过去的：到这时之前预览的变化不往回传
+	frac     float64   // AnchorLine 的小数部分（编辑器顶上那一行滚上去了几分之几），只对 fracLine 那个 AnchorLine 算
+	fracLine int
+}
+
+// mdBlock 是预览里一个顶层块：源码的第 line 行到第 next 行之前（从 0 起），r 是它在窗口里的框（没排出来的高是 0）。
+type mdBlock struct {
+	line, next int
+	r          wui.Rect
+}
 
 func abs64(x float64) float64 {
 	if x < 0 {
@@ -26,23 +52,103 @@ func abs64(x float64) float64 {
 	return x
 }
 
-// track 在预览的滚动容器上接指针：记下指针在哪（标题的 🔗），双击记下地方（下一帧回到源码）。都不吃掉事件。
-func (v *mdView) track(el wui.Element) {
-	if !el.Hovered() {
-		v.ptrOK = false
-	}
-	r := el.Bounds() // 上一帧的框：事件在两帧之间送来，元素本身那时不能再用
-	el.HandleInput(func(ev wui.InputEvent) bool {
-		switch ev.Kind {
-		case wui.InputPointerMove:
-			v.ptr, v.ptrOK = wui.Point{X: r.X + ev.X, Y: r.Y + ev.Y}, true
-		case wui.InputPointerDown:
-			v.ptr, v.ptrOK = wui.Point{X: r.X + ev.X, Y: r.Y + ev.Y}, true
-			if ev.Button == 0 && ev.Clicks == 2 {
-				v.dblY, v.dblOK = r.Y+ev.Y, true
-			}
+// laidBlocks 量一遍排着的段里的顶层块，从上到下。
+func (v *mdView) laidBlocks() []mdBlock {
+	out := v.blocks[:0]
+	for _, ch := range v.chunks.Peek() {
+		if !ch.laidOut() {
+			continue
 		}
-		return false
+		for b := range ch.blocks.All() {
+			line, next := v.blockLines(ch, b)
+			out = append(out, mdBlock{line: line, next: next, r: b.Bounds()})
+		}
+	}
+	return out
+}
+
+// blockLines 是 ch 里的块 b 对着源码哪几行：到下一块的第一行，一段的最后一块到下一段的第一行，全文的最后一块到文末。
+func (v *mdView) blockLines(ch *mdChunk, b gmd.Block) (line, next int) {
+	start, end, last := b.Span()
+	at, to := ch.at.Get(), ch.end.Get()
+	line = v.lineOf(at + start)
+	switch {
+	case !last:
+		next = v.lineOf(at + end)
+	case to >= 0:
+		next = v.lineOf(to)
+	default:
+		next = len(v.lines)
+	}
+	return line, max(next, line+1)
+}
+
+// track 在预览的滚动容器上接指针：在不在上面（滚它时编辑器才跟），双击回到源码那一行。
+func (m *mdPane) track(el wui.Element) {
+	el.OnHover(func(in bool) { m.over = in })
+	el.ObserveInput(func(ev wui.InputEvent) {
+		if ev.Kind != wui.InputPointerDown || ev.Button != 0 || ev.Clicks != 2 {
+			return
+		}
+		if L, ok := m.lineAt(el.Bounds().Y + ev.Y); ok {
+			m.h.c.Post(m.h.act(func() { m.ed.RevealSource(m.d, int(L)) })) // 等这一下点完再换标签
+		}
+	})
+}
+
+// lineAt 现量一遍再算，见 mdView.lineAt。
+func (m *mdPane) lineAt(y float32) (float64, bool) {
+	m.v.blocks = m.v.laidBlocks()
+	return m.v.lineAt(y)
+}
+
+// followEditor 跟着源文件的编辑器滚：顶上那一行变了，预览把它在块里按比例滚到顶上。
+// 源文件的编辑器看不见（预览拖进了同一组、源文件在显示就地预览）时不跟：它不排版，TopLine 停在最后画的那一帧，
+// 预览一滚、过了安静期就被拉回那儿。再看得见的第一次只记下来，不跟。
+func (m *mdPane) followEditor() {
+	v := m.v
+	if !m.side() {
+		return
+	}
+	if !m.ed.EditorShown(v.src) {
+		v.srcSeen = false
+		return
+	}
+	L, ok := v.src.TopLine()
+	if !ok {
+		return
+	}
+	now := m.h.c.Now()
+	if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !m.win.Settings().NoPreviewSync {
+		m.d.SeekLine(int(L))
+		v.frac, v.fracLine = L-float64(int(L)), m.d.AnchorLine
+		v.tries = 0
+		v.pvQuiet = now.Add(mdSyncQuiet)
+	}
+	v.srcTop, v.srcSeen = L, true
+}
+
+// leadEditor 在预览滚了以后：是用户在预览上滚的，编辑器跟过去。
+func (m *mdPane) leadEditor() {
+	v, now := m.v, m.h.c.Now()
+	if !m.over || !now.After(v.pvQuiet) || m.d.AnchorLine != 0 || m.win.Settings().NoEditorSync {
+		return
+	}
+	L, ok := m.lineAt(m.view.Bounds().Y)
+	if !ok {
+		return
+	}
+	v.src.ScrollToFrac(L)
+	v.srcTop = L
+	v.edQuiet = now.Add(mdSyncQuiet)
+	m.h.changed()
+	if m.quiet != nil {
+		m.quiet()
+	}
+	// 编辑器停下来的地方和 L 差一点（到底了、对齐到像素）：安静期里记下来，不然下次一跳预览被拉过去
+	m.quiet = m.h.c.After(mdSyncQuiet*3/4, func() {
+		m.quiet = nil
+		m.h.changed()
 	})
 }
 
@@ -70,25 +176,6 @@ func (v *mdView) lineAt(y float32) (float64, bool) {
 		return float64(max(b.next-1, b.line)), true
 	}
 	return 0, false
-}
-
-// sync 在预览画完以后：指针在预览上、预览顶上对着的行变了（用户滚了预览），编辑器跟过去。
-func (v *mdView) sync(set *workspace.Settings, c *wui.Context, d *docs.Doc, el wui.Element) {
-	src := app.PreviewSource(d)
-	if src == nil {
-		return
-	}
-	L, ok := v.lineAt(el.Bounds().Y)
-	if !ok {
-		return
-	}
-	now := c.Now()
-	if v.pvSeen && abs64(L-v.pvTop) > 1e-3 && now.After(v.pvQuiet) && el.Hovered() && d.AnchorLine == 0 && !set.NoEditorSync {
-		src.ScrollToFrac(L)
-		v.srcTop = L
-		v.edQuiet = now.Add(mdSyncQuiet)
-	}
-	v.pvTop, v.pvSeen = L, true
 }
 
 // spanEnd 是 bs 里第 i 块管到的地方的底（窗口坐标）：下一块（从它的 next 行起的）排出来了是它的顶，不然是第 i 块自己的底。
@@ -124,98 +211,38 @@ func (v *mdView) unrow(r float64) float64 {
 	return v.src.LineAtRow(r)
 }
 
-// topBlock 处理顶层文档里的一个顶层块：放探针记下它的行和框，要跳到它里面的话放跳转记号（hit 是点了链接跳到这个标题），
-// 并排预览里源文件光标在它里面时画竖条，标题再放 🔗。
-// 跳转记号、竖条有时有有时没有，都放在探针里面：块里每一帧都是一个探针，后面块本身的 ID 不跟着挪
-// （挪了的话那一帧它拿到的上一帧的框是别人的，表格看错宽度、一帧缩到最窄，跟着编辑器滚时预览一帧一帧地跳）。
-func (e *mdEnv) topBlock(c *wui.Context, doc *parser.Document, i int, ready, hit bool) {
-	v := e.v
-	b := doc.Block(i)
-	start := v.lineOf(e.base + b.Start)
-	next := len(v.lines)
-	switch {
-	case b.Next < doc.Len():
-		next = v.lineOf(e.base + doc.Block(b.Next).Start)
-	case e.end >= 0: // 这一段的最后一块：到下一段的第一行为止，不是文末
-		next = v.lineOf(e.end)
+// marks 在顶层块 b 上放记号：并排预览里源文件光标在它里面时左边一道竖条，标题悬停时左边一个 🔗。
+func (e *mdEnv) marks(ch *mdChunk, b gmd.Block, heading bool) {
+	if e.caret != nil {
+		wui.Show(func() bool {
+			caret := e.caret.Get()
+			line, next := e.v.blockLines(ch, b)
+			return line <= caret && caret < next
+		}, func() {
+			wui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(-mdCaretGap), style.Width(mdCaretBar), style.Background(style.Palette.Text.Alpha(0.22))).
+				IgnoreInput(true).AccessHidden(true)
+		})
 	}
-	next = max(next, start+1)
-	probe := wui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).IgnoreInput(true).AccessHidden(true)
-	r := probe.Bounds()
-	v.blocks = append(v.blocks, mdBlock{line: start, next: next, r: r})
-	probe.Children(func() { e.blockMarks(c, start, next, i, r, ready, hit) })
-	if b.Kind == parser.Heading {
-		e.headingLink(c, doc, i, r)
+	if slug := b.Slug(); heading && slug != "" {
+		e.headingLink(b, slug)
 	}
 }
-
-// blockMarks 在顶层块的探针里放跳转记号、源文件光标的竖条（探针铺满这一块，位置照块算）。
-func (e *mdEnv) blockMarks(c *wui.Context, start, next, i int, r wui.Rect, ready, hit bool) {
-	v, d := e.v, e.d
-	if hit {
-		mdMarker(c, 0)
-	}
-	if ready && e.line > 0 && d.AnchorLine == e.line {
-		L := float64(e.line - 1)
-		if v.fracLine == e.line {
-			L += v.frac
-		}
-		if int(L) < next && (float64(start) <= L || i == 1) {
-			off := float32(0)
-			if r.H > 0 && L > float64(start) { // 和 lineAt 反过来：这块的第一行到下一块的第一行按屏幕行摊在这块的顶到下一块的顶上
-				span := r.H
-				for k, b := range v.prev { // 上一帧的框：和下一块的框是同一次排版的
-					if b.line == start && b.r.H > 0 {
-						span = v.spanEnd(v.prev, k) - b.r.Y
-					}
-				}
-				if r0, r1 := v.row(float64(start)), v.row(float64(next)); r1 > r0 {
-					off = float32(min((v.row(L)-r0)/(r1-r0), 1)) * span
-				}
-			}
-			mdMarker(c, off)
-			d.LineFound()
-			v.seek, v.fracLine = 0, 0
-		}
-	}
-	t := c.Theme()
-	if src := app.PreviewSource(d); src != nil {
-		if p, ok := src.Cursor(); ok && start <= p.Line && p.Line < next {
-			wui.Box(c).Absolute().Top(0).Bottom(0).Left(-mdCaretGap).Width(mdCaretBar).Background(t.Text.Alpha(0.22)).IgnoreInput(true).AccessHidden(true)
-		}
-	}
-}
-
-const (
-	mdCaretGap   = 14 // 光标竖条在块左边多远（VS Code 是 -12px 加 3px 的边）
-	mdCaretBar   = 3
-	mdLinkGutter = 28 // 标题左边放 🔗 的那一条
-)
 
 // headingLink 在标题左边留一条：指针在标题上或这一条上时出一个 🔗，点了复制这个标题的链接（仓库里的路径#slug）并滚到它。
-// 按块偏移做 key，悬停时才算 slug，稳态帧对每个标题零字符串分配。
-func (e *mdEnv) headingLink(c *wui.Context, doc *parser.Document, i int, r wui.Rect) {
-	v, d := e.v, e.d
-	b := doc.Block(i)
-	gutter := wui.Column(c.Key(mdLinkKey{e.base + b.Start})).Absolute().Top(0).Bottom(0).Left(-mdLinkGutter).Width(mdLinkGutter).Justify(wui.Center)
-	over := v.ptrOK && v.ptr.Y >= r.Y && v.ptr.Y < r.Y+r.H && v.ptr.X >= r.X-mdLinkGutter && v.ptr.X < r.X+r.W
-	if !over && !gutter.Hovered() {
-		return
-	}
-	slug := markdown.Slug(parser.PlainText(doc.Inlines(i)))
-	if slug == "" {
-		return
-	}
+func (m *mdPane) headingLink(b gmd.Block, slug string) {
+	over := wui.NewSignal(false)
+	b.Element().OnHover(func(in bool) { over.Set(in) })
+	gutter := wui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(-mdLinkGutter), style.Width(mdLinkGutter), style.Justify(style.Center))
 	gutter.Children(func() {
-		rowButton(c, iconLink, i18n.T("复制标题链接"), i18n.T("复制这个标题的链接，并滚到它"), func() {
-			e.win.Proc.CopyText(mdHeadingLink(d, slug))
-			e.acts.ShowToast(i18n.T("已复制标题链接"))
-			d.SeekHeading(slug)
+		wui.Show(over, func() {
+			rowButton(iconLink, i18n.T("复制标题链接"), i18n.T("复制这个标题的链接，并滚到它"), func() {
+				m.win.Proc.CopyText(mdHeadingLink(m.d, slug))
+				m.acts.ShowToast(i18n.T("已复制标题链接"))
+				m.d.SeekHeading(slug)
+			})
 		})
 	})
 }
-
-type mdLinkKey struct{ start int }
 
 // mdHeadingLink 是标题的链接：仓库里的文件写仓库里的相对路径，别的写绝对路径，后面接 #slug。
 func mdHeadingLink(d *docs.Doc, slug string) string {

@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/testutil"
@@ -23,7 +24,7 @@ func TestFileGlyph(t *testing.T) {
 		for _, size := range []float32{iconRow, iconTool} {
 			for _, c := range []struct {
 				name  string
-				ink   wui.Color
+				ink   s.Color
 				alpha float32
 			}{
 				{"main.go", tintCyan.color(th), alpha},
@@ -145,7 +146,7 @@ func TestFolderTint(t *testing.T) {
 		for _, c := range []struct {
 			dirs        []string
 			ignored, on bool
-			want        wui.Color
+			want        s.Color
 		}{
 			{[]string{"src"}, false, false, tintBlue.color(th)},
 			{[]string{"foo"}, false, false, grey},
@@ -183,7 +184,7 @@ func TestFolderTint(t *testing.T) {
 			if uitest.TreeRowRepo(row) != r || uitest.TreeRowIsRepo(row) || row.Path != dir {
 				continue
 			}
-			sp, ok := wsOf(a.W, a.Ws).treeSpans[i]
+			sp, ok := treeBox(a, i)
 			if !ok {
 				t.Fatalf("%s 那行没画出来", dir)
 			}
@@ -198,11 +199,11 @@ func TestFolderTint(t *testing.T) {
 		t.Fatalf("没有 %s 那行", dir)
 		return
 	}
-	rgba := func(c wui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
+	rgba := func(c s.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
 	th := wui.LightTheme()
 	for _, c := range []struct {
 		dir  string
-		want wui.Color
+		want s.Color
 	}{{"src", tintBlue.color(th)}, {"docs", tintKhaki.color(th)}, {"internal/ui", tintCyan.color(th)}} {
 		if px, _ := fill(c.dir); inkDist(px, rgba(c.want)) > 30 {
 			t.Errorf("%s 的实心夹是 %v，要 %v", c.dir, px, c.want)
@@ -226,10 +227,10 @@ func TestFolderTint(t *testing.T) {
 func TestQuietGlyph(t *testing.T) {
 	for _, th := range []*wui.Theme{wui.LightTheme(), wui.DarkTheme()} {
 		dark := th.Dark
-		seen := map[wui.Color]string{}
+		seen := map[s.Color]string{}
 		for _, name := range []string{"main.go", "data.json", "logo.png", "style.css", "lib.rs"} {
 			g, loud := quietGlyphOf(th, name, false, false, iconTool), glyphOf(th, name, false, false, iconTool)
-			if g.tile != wui.Transparent {
+			if g.tile != s.Transparent {
 				t.Errorf("dark=%v %s：树里的图标还有底块 %v", dark, name, g.tile)
 			}
 			if want := loud.ink.Mix(th.TextMuted, quietMix); g.ink != want {
@@ -244,7 +245,7 @@ func TestQuietGlyph(t *testing.T) {
 			t.Errorf("dark=%v README.md：文档本来是正文灰，不该再混", dark)
 		}
 		on := quietGlyphOf(th, "main.go", true, false, iconTool)
-		if on.ink != th.AccentText || on.tile != wui.Transparent {
+		if on.ink != th.AccentText || on.tile != s.Transparent {
 			t.Errorf("dark=%v 选中块上：图形 %v、底块 %v", dark, on.ink, on.tile)
 		}
 	}

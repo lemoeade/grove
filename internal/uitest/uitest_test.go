@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo"
-	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -22,7 +21,7 @@ func TestMain(m *testing.M) {
 // 先比函数再调：没换的话调一下就把文件扔进了真的废纸篓、开出了系统面板。
 func TestStartIsolatesHost(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	d := Start(t, ws, "", func(*app.App) func(*wui.Context) { return func(*wui.Context) {} })
+	d := Start(t, ws, "", func(*app.App) func() { return func() {} })
 	h := Host(d.A)
 	same := func(name string, got, real any) {
 		t.Helper()

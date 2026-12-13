@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"slices"
+	"strconv"
+
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -27,170 +30,240 @@ var rebaseKeys = []struct {
 var rebaseKeyNames = [...]string{"P", "R", "S", "F", "D", "E"}
 
 // rebaseContent 是交互式变基向导标签的内容；focused 是它在有键盘的那组。
-func rebaseContent(set *workspace.Settings, actEd app.EdMod, actOps app.OpsMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, focused bool) {
-	p := d.Rebase
-	p.Defaults()
-	rl := &viewOf(d).rebaseList
-	locked := p.Running || p.Stopped
-	rebaseBar(actEd.RepoOf, c, d)
-	rl.Selected = p.SelRef()
-	rl.Key = func(i int) any { return p.Steps[i].Commit.Hash } // 挪行时信息框跟着它的提交
-	l := newListLook(set, c, 0)
-	l.build(c, func() {
-		wui.List(c, l.prep(rl), len(p.Steps)).Label(i18n.T("交互式变基的提交")).Grow(1).MinHeight(0).PaddingX(6).PaddingY(4).Rows(l.rows(func(row wui.ListRow) {
-			rebaseRow(set, actOps.MoveRebaseStep, actOps.SetRebaseAction, row, p, row.Index, locked)
-		}))
-	})
-	// 只在列表自己有键盘时登记：信息框里打字时 P、S 是字
-	if !locked && rl.Focused(c) {
-		rl.OnShortcut(c, wui.Alt, wui.KeyUp, func() { actOps.MoveRebaseStep(p, p.Sel, -1) })
-		rl.OnShortcut(c, wui.Alt, wui.KeyDown, func() { actOps.MoveRebaseStep(p, p.Sel, 1) })
-		for _, k := range rebaseKeys {
-			rl.OnShortcut(c, 0, k.key, func() { actOps.SetRebaseAction(p, p.Sel, k.x) })
+func rebaseContent(set *workspace.Settings, actEd app.EdMod, actOps app.OpsMod, actWin app.WinMod, d *docs.Doc, focused func() bool) {
+	remake(func() *docs.RebasePlan { return d.Rebase }, func(p *docs.RebasePlan) { // 从历史里重新开一次会换成新的计划
+		if p == nil {
+			return
 		}
-	}
-	if focused && actWin.TakeFocus(app.FocusEditor) {
-		rl.Focus(c)
-	}
-	rebaseFooter(actEd, actOps, c, d)
+		p.Defaults()
+		rebaseBar(actEd.RepoOf, d, p)
+		list := rebaseList(set, actOps, p)
+		takeFocus(list, func() bool { return focused() && actWin.TakeFocus(app.FocusEditor) })
+		rebaseFooter(actEd, actOps, d, p)
+	})
 }
 
-// rebaseRow 是计划里的一步。
-func rebaseRow(set *workspace.Settings, moveRebaseStep func(p *docs.RebasePlan, i int, by int), setRebaseAction func(p *docs.RebasePlan, i int, x docs.RebaseAction), row wui.ListRow, p *docs.RebasePlan, i int, locked bool) {
-	c := row.Context
-	t := c.Theme()
-	s := p.Step(i)
-	sel := onAccent(set, row.Selected())
-	muted, mark := t.TextMuted, t.TextMuted // mark：短哈希（不上强调色）
-	if sel {
-		muted, mark = t.AccentText.Alpha(0.75), t.AccentText
+// rebaseList 是计划的列表：一行一个提交，按哈希认，挪行时信息框和里面的焦点跟着它的提交。
+func rebaseList(set *workspace.Settings, actOps app.OpsMod, p *docs.RebasePlan) wui.Element {
+	hash := func(i int) string {
+		if i < 0 || i >= len(p.Steps) {
+			return ""
+		}
+		return p.Steps[i].Commit.Hash
 	}
-	wui.Column(c).Padding(4, 6, 4, 8).Gap(4).Children(func() {
-		wui.Row(c).Gap(8).AlignItems(wui.Center).Children(func() {
-			wui.Textf(c, "%d", i+1).Font(mono()).FontSize(11).TextColor(muted).Width(20).Shrink(0)
-			// 动作选择：点开是弹出菜单（当前的打勾，不能合并的灰着）
-			act := wui.ButtonBase(c).Width(84).Height(22).Shrink(0).Padding(0, 4, 0, 8).Gap(4).AlignItems(wui.Center).
-				Radius(ctlRadius).Border(1, t.Border).Label(i18n.Tf("第 %d 行做什么：%s", i+1, s.Action)).Tooltip(s.Action.Text()).Disabled(locked)
-			if act.Hovered() && !locked {
-				act.Background(toolFill(t, 0.06))
-			}
-			act.Children(func() {
-				wui.Text(c, s.Action.String()).Font(mono()).FontSize(11.5).SingleLine().Grow(1).MinWidth(0)
-				wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
-			})
-			step, hash := i, s.Commit.Hash
-			menuButton(act, func(m menu) {
-				// 每帧重建：菜单开着时计划变了（行少了、换了顺序）就什么也不加，菜单关掉
-				if step >= len(p.Steps) || p.Steps[step].Commit.Hash != hash {
-					return
-				}
-				for k, x := range docs.RebaseActions {
-					it := m.Item(i18n.Tf("%s — %s（按 %s）", x, x.Text(), rebaseKeyNames[k])).Checked(p.Steps[step].Action == x).
-						Disabled(x.Melds() && !app.CanMeld(p, step))
-					if it.Chosen() {
-						setRebaseAction(p, step, x)
-					}
-				}
-			})
-			wui.Text(c, s.Commit.Short).Font(mono()).FontSize(11).TextColor(mark).SingleLine().Shrink(0)
-			subject := wui.Text(c, s.Commit.Subject).FontSize(bodyFont).FontWeight(500).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-			if s.Action == docs.RebaseDrop {
-				subject.Strikethrough().TextColor(muted)
-			}
-			if s.Pushed {
-				pill(c, i18n.T("已推送"), t.Warning, sel).Tooltip(i18n.T("已经推送到远程：改写以后要强制推送"))
-			}
-			wui.Text(c, s.Commit.Author).FontSize(10.5).TextColor(muted).SingleLine().Ellipsis("…").MaxWidth(120)
-			wui.Text(c, git.Ago(s.Commit.Date)).FontSize(10.5).TextColor(muted).SingleLine().Shrink(0).
-				Tooltip(s.Commit.Date.Local().Format("2006-01-02 15:04"))
-			squareButton(c, iconChevronUp, i18n.Tf("把第 %d 行上移", i+1), i18n.T("上移一行（⌥↑）"), rowToolSize, iconRow,
-				locked || i == 0, func() { moveRebaseStep(p, i, -1) })
-			squareButton(c, iconChevron, i18n.Tf("把第 %d 行下移", i+1), i18n.T("下移一行（⌥↓）"), rowToolSize, iconRow,
-				locked || i == len(p.Steps)-1, func() { moveRebaseStep(p, i, 1) })
-		})
-		switch {
-		case s.Action.HasMsg():
-			label := i18n.Tf("第 %d 行的新提交信息", i+1)
-			if s.Action == docs.RebaseSquash {
-				label = i18n.Tf("第 %d 行合在一起的提交信息", i+1)
-			}
-			wui.TextArea(c.Key("msg"), s.MsgRef()).Lines(2, 8).Label(label).Placeholder(i18n.T("提交信息")).
-				Font(mono()).FontSize(noteFont).ReadOnly(locked).Margin(0, 0, 0, 28)
-		case s.Action == docs.RebaseEdit:
-			wui.Text(c, i18n.T("会停在这里；改完用 Git 栏的横幅继续")).FontSize(11).TextColor(muted).Margin(0, 0, 0, 28)
+	keys := readList(func() []string {
+		out := make([]string, len(p.Steps))
+		for i := range out {
+			out[i] = hash(i)
+		}
+		return out
+	})
+	locked := read(func() bool { return p.Running || p.Stopped })
+	_, list := sideList(set, keys, func(h string) string { return h }, func(lk *listLook, h string, row wui.ListRow) {
+		lk.row(row, func() { rebaseRow(actOps, p, h, locked, lk.on(row)) })
+	})
+	sel := wui.NewSignal(hash(p.Sel))
+	list.Select(sel).RowLabel(func(h string) string {
+		if i := rebaseIndex(p, h); i >= 0 {
+			return p.Steps[i].Commit.Subject
+		}
+		return ""
+	})
+	list.Label(i18n.T("交互式变基的提交")).Style(s.Padding(4, 6)).OnChange(act(func() { *p.SelRef() = rebaseIndex(p, sel.Peek()) }))
+	onBeat(func() {
+		if h := hash(p.Sel); h != sel.Peek() {
+			sel.Set(h)
 		}
 	})
+	// 只在列表自己有键盘时：信息框里打字时 P、S 是字
+	free := func() bool { return !locked.Peek() }
+	listKey(list.Element, wui.Alt, wui.KeyUp, free, func() { actOps.MoveRebaseStep(p, p.Sel, -1) })
+	listKey(list.Element, wui.Alt, wui.KeyDown, free, func() { actOps.MoveRebaseStep(p, p.Sel, 1) })
+	for _, k := range rebaseKeys {
+		listKey(list.Element, 0, k.key, free, func() { actOps.SetRebaseAction(p, p.Sel, k.x) })
+	}
+	return list.Element
+}
+
+// rebaseIndex 是提交 hash 现在排在第几步，不在了是 -1。
+func rebaseIndex(p *docs.RebasePlan, hash string) int {
+	return slices.IndexFunc(p.Steps, func(st docs.RebaseStep) bool { return st.Commit.Hash == hash })
+}
+
+// rebaseStep 是一步里会变的：排在第几（从 0 起）、是不是最后一步、做什么。
+type rebaseStep struct {
+	i    int
+	last bool
+	x    docs.RebaseAction
+}
+
+// rebaseRow 是计划里的一步：提交 hash 那一行。
+func rebaseRow(actOps app.OpsMod, p *docs.RebasePlan, hash string, locked *wui.Memo[bool], on func() bool) {
+	at := rebaseIndex(p, hash)
+	if at < 0 {
+		return
+	}
+	cm, pushed := p.Steps[at].Commit, p.Steps[at].Pushed
+	st := read(func() rebaseStep {
+		i := rebaseIndex(p, hash)
+		if i < 0 {
+			return rebaseStep{} // 计划刚换，这一行马上就没了
+		}
+		return rebaseStep{i, i == len(p.Steps)-1, p.Steps[i].Action}
+	})
+	small := s.Of(s.FontSize(10.5), mutedText(on), s.SingleLine(true))
+	wui.Column().Style(s.Padding(4, 6, 4, 8), s.Gap(4)).Children(func() {
+		wui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			wui.Text(func() string { return strconv.Itoa(st.Get().i + 1) }).Style(s.Font(mono()), s.FontSize(11), mutedText(on), s.Width(20), s.NoShrink(true))
+			rebaseAction(actOps.SetRebaseAction, p, hash, st, locked)
+			wui.Text(cm.Short).Style(s.Font(mono()), s.FontSize(11), onAccentText(on, theme().TextMuted), s.SingleLine(true), s.NoShrink(true))
+			wui.Text(cm.Subject).Style(s.FontSize(bodyFont), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.Dynamic(func() s.Attr {
+				if st.Get().x == docs.RebaseDrop {
+					return s.Of(s.Strikethrough(true), mutedText(on))
+				}
+				return s.Attr{}
+			}))
+			if pushed {
+				pill(i18n.T("已推送"), theme().Warning, on).Tooltip(i18n.T("已经推送到远程：改写以后要强制推送"))
+			}
+			wui.Text(cm.Author).Style(small, s.Ellipsis("…"), s.MaxWidth(120))
+			wui.Text(read(func() string { return agoNow(cm.Date) })).Style(small, s.NoShrink(true)).Tooltip(cm.Date.Local().Format("2006-01-02 15:04"))
+			move := func(ic *wui.SVG, label, tip string, by int, off func() bool) {
+				squareButton(ic, func() string { return i18n.Tf(label, st.Get().i+1) }, tip, rowToolSize, iconRow,
+					func() bool { return locked.Get() || off() }, func() { actOps.MoveRebaseStep(p, rebaseIndex(p, hash), by) })
+			}
+			move(iconChevronUp, "把第 %d 行上移", i18n.T("上移一行（⌥↑）"), -1, func() bool { return st.Get().i == 0 })
+			move(iconChevron, "把第 %d 行下移", i18n.T("下移一行（⌥↓）"), 1, func() bool { return st.Get().last })
+		})
+		wui.DynamicOn(func() docs.RebaseAction { return st.Get().x }, func(x docs.RebaseAction) {
+			switch {
+			case x.HasMsg():
+				rebaseMsg(p, hash, x, st, locked)
+			case x == docs.RebaseEdit:
+				wui.Text(i18n.T("会停在这里；改完用 Git 栏的横幅继续")).Style(s.FontSize(11), mutedText(on), s.Margin(0, 0, 0, 28))
+			}
+		})
+	})
+}
+
+// rebaseAction 是一行上的动作选择：点开是弹出菜单（当前的打勾，不能合并的灰着）。
+func rebaseAction(setRebaseAction func(p *docs.RebasePlan, i int, x docs.RebaseAction), p *docs.RebasePlan, hash string, st *wui.Memo[rebaseStep], locked *wui.Memo[bool]) {
+	t := theme()
+	b := wui.ButtonBase().Style(s.Width(84), s.Height(22), s.NoShrink(true), s.Padding(0, 4, 0, 8), s.Gap(4), s.Align(s.Center),
+		s.Radius(ctlRadius), s.BorderWidth(1), s.BorderColor(t.Border), s.Dynamic(func() s.Attr {
+			if locked.Get() {
+				return s.Attr{}
+			}
+			return s.Hover(s.Background(toolFill(t, 0.06)))
+		})).
+		Label(func() string { return i18n.Tf("第 %d 行做什么：%s", st.Get().i+1, st.Get().x) }).Tooltip(func() string { return st.Get().x.Text() }).Disabled(locked).Children(func() {
+		wui.Text(func() string { return st.Get().x.String() }).Style(s.Font(mono()), s.FontSize(11.5), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		wui.Icon(iconChevron).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted))
+	})
+	menuButton(b, func(m menu) {
+		i := rebaseIndex(p, hash)
+		if i < 0 {
+			return
+		}
+		for k, x := range docs.RebaseActions {
+			m.Item(i18n.Tf("%s — %s（按 %s）", x, x.Text(), rebaseKeyNames[k])).Checked(p.Steps[i].Action == x).
+				Disabled(x.Melds() && !app.CanMeld(p, i)).Do(func() { setRebaseAction(p, rebaseIndex(p, hash), x) })
+		}
+	})
+}
+
+// rebaseMsg 是 reword / squash 下面的信息框。
+func rebaseMsg(p *docs.RebasePlan, hash string, x docs.RebaseAction, st *wui.Memo[rebaseStep], locked *wui.Memo[bool]) {
+	label := "第 %d 行的新提交信息"
+	if x == docs.RebaseSquash {
+		label = "第 %d 行合在一起的提交信息"
+	}
+	gone := ""
+	text := bound(func() *string {
+		if i := rebaseIndex(p, hash); i >= 0 {
+			return p.Step(i).MsgRef()
+		}
+		return &gone
+	}, p.Defaults) // 改了这一条，后面 squash 的默认信息要跟着变
+	ta := wui.TextArea(text).Lines(2, 8).Placeholder(i18n.T("提交信息")).ReadOnly(locked)
+	ta.Label(func() string { return i18n.Tf(label, st.Get().i+1) }).Style(s.Font(mono()), s.FontSize(noteFont), s.Margin(0, 0, 0, 28))
 }
 
 // rebaseBar 是向导上面说现在怎样的一栏：跑着、停下了（第几步、为什么）、停下以后结束了。没开始时没有。
-func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, c *wui.Context, d *docs.Doc) {
-	t := c.Theme()
-	p := d.Rebase
-	text, bg := "", bannerFill(t)
-	switch {
-	case p.Running:
-		text = i18n.T("正在变基…（底栏的输出里有 git 说的）")
-	case p.Stopped && p.Ended:
-		text = i18n.T("这次变基已经结束了，可以关掉这个标签")
-	case p.Stopped:
-		bg = t.Warning.Alpha(0.1)
-		text = i18n.Tf("停下了：%s，解决后用 Git 栏的横幅继续", p.Reason)
-		if r := repoOf(d); r != nil && r.Extra.Progress.Total > 0 {
-			pr := r.Extra.Progress
-			text = i18n.Tf("停在第 %d / %d 步：%s，解决后用 Git 栏的横幅继续", pr.Step, pr.Total, p.Reason)
-		}
-	default:
-		return
+func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, p *docs.RebasePlan) {
+	type note struct {
+		text string
+		warn bool
 	}
-	wui.Row(c).Padding(5, 10).Gap(8).AlignItems(wui.Center).Shrink(0).Background(bg).
-		BorderWidth(0, 0, 1, 0).BorderColor(t.Border).Children(func() {
-		wui.Icon(c, iconRebase).FontSize(iconRow).TextColor(t.TextMuted)
-		wui.Text(c, text).FontSize(11.5).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Tooltip(text)
+	remake(func() note {
+		switch {
+		case p.Running:
+			return note{text: i18n.T("正在变基…（底栏的输出里有 git 说的）")}
+		case p.Stopped && p.Ended:
+			return note{text: i18n.T("这次变基已经结束了，可以关掉这个标签")}
+		case p.Stopped:
+			if r := repoOf(d); r != nil && r.Extra.Progress.Total > 0 {
+				pr := r.Extra.Progress
+				return note{i18n.Tf("停在第 %d / %d 步：%s，解决后用 Git 栏的横幅继续", pr.Step, pr.Total, p.Reason), true}
+			}
+			return note{i18n.Tf("停下了：%s，解决后用 Git 栏的横幅继续", p.Reason), true}
+		}
+		return note{}
+	}, func(n note) {
+		if n.text == "" {
+			return
+		}
+		t := theme()
+		bg := bannerFill(t)
+		if n.warn {
+			bg = t.Warning.Alpha(0.1)
+		}
+		wui.Row().Style(s.Padding(5, 10), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Background(bg),
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
+			wui.Icon(iconRebase).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted))
+			wui.Text(n.text).Style(s.FontSize(11.5), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)).Tooltip(n.text)
+		})
 	})
 }
 
 // rebaseFooter 是向导底下一栏：几个提交变几个、推送过几个、要不要自动贮藏，"开始变基 / 重置 / 关闭"。
-func rebaseFooter(actEd app.EdMod, actOps app.OpsMod, c *wui.Context, d *docs.Doc) {
-	t := c.Theme()
-	p := d.Rebase
-	r := actEd.RepoOf(d)
-	wui.Row(c).Padding(6, 10).Gap(8).AlignItems(wui.Center).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(t.Border).Children(func() {
-		wui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-			wui.Row(c).Gap(10).AlignItems(wui.Center).Children(func() {
-				wui.Text(c, i18n.Tn("%d 个提交 → %d 个", len(p.Steps), app.RebaseResult(p))).FontSize(noteFont).FontWeight(600).SingleLine().Shrink(0)
-				pushed := app.RebasePushed(p)
-				color := t.TextMuted
+func rebaseFooter(actEd app.EdMod, actOps app.OpsMod, d *docs.Doc, p *docs.RebasePlan) {
+	t := theme()
+	line := s.Of(s.FontSize(11), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+	wui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border)).Children(func() {
+		wui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+			wui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				wui.Text(read(func() string { return i18n.Tn("%d 个提交 → %d 个", len(p.Steps), app.RebaseResult(p)) })).
+					Style(s.FontSize(noteFont), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true))
+				pushed, color := app.RebasePushed(p), t.TextMuted
 				if pushed > 0 {
 					color = t.Warning
 				}
-				wui.Text(c, i18n.Tf("%d 个已推送，完成后要强制推送（Git 菜单 → 强制推送）", pushed)).FontSize(11).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0)
+				wui.Text(i18n.Tf("%d 个已推送，完成后要强制推送（Git 菜单 → 强制推送）", pushed)).Style(line, s.TextColor(color))
 			})
-			if r != nil && r.Status.Staged+r.Status.Unstaged > 0 && !p.Stopped {
-				wui.Text(c, i18n.T("有未提交的改动：先自动贮藏，做完恢复（--autostash）")).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
-			}
+			when(func() bool {
+				r := actEd.RepoOf(d)
+				return r != nil && r.Status.Staged+r.Status.Unstaged > 0 && !p.Stopped
+			}, func() {
+				wui.Text(i18n.T("有未提交的改动：先自动贮藏，做完恢复（--autostash）")).Style(line, s.TextColor(t.TextMuted))
+			})
 		})
-		if !p.Stopped {
-			why := app.RebaseProblem(p)
-			if iconAction(c.Key("start"), iconPlay, i18n.T("开始变基"), i18n.T("先问一次，再跑 git rebase -i --autostash"), why, t.Accent) {
-				actOps.StartRebase(d)
+		busy := func() string {
+			if p.Running {
+				return i18n.T("正在变基")
 			}
-			resetWhy := ""
-			switch {
-			case p.Running:
-				resetWhy = i18n.T("正在变基")
-			case !p.Changed():
-				resetWhy = i18n.T("还没改过")
-			}
-			if iconAction(c.Key("reset"), iconUndo, i18n.T("重置"), i18n.T("换回全是 pick、原来的顺序"), resetWhy, wui.Transparent) {
-				actOps.ResetRebase(p)
-			}
+			return ""
 		}
-		closeWhy := ""
-		if p.Running {
-			closeWhy = i18n.T("正在变基")
-		}
-		if iconAction(c.Key("close"), iconClose, i18n.T("关闭"), i18n.T("关掉向导（什么都不改）"), closeWhy, wui.Transparent) {
-			actEd.CloseDoc(d)
-		}
+		when(func() bool { return !p.Stopped }, func() {
+			iconAction(iconPlay, i18n.T("开始变基"), i18n.T("先问一次，再跑 git rebase -i --autostash"), func() string { return app.RebaseProblem(p) }, t.Accent,
+				func() { actOps.StartRebase(d) })
+			iconAction(iconUndo, i18n.T("重置"), i18n.T("换回全是 pick、原来的顺序"), func() string {
+				if why := busy(); why != "" || p.Changed() {
+					return why
+				}
+				return i18n.T("还没改过")
+			}, s.Color{}, func() { actOps.ResetRebase(p) })
+		})
+		iconAction(iconClose, i18n.T("关闭"), i18n.T("关掉向导（什么都不改）"), busy, s.Color{}, func() { actEd.CloseDoc(d) })
 	})
 }

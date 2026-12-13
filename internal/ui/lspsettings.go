@@ -1,12 +1,13 @@
 package ui
 
 import (
+	"cmp"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -28,11 +29,8 @@ import (
 // 内存只在这一页画着时量，5 秒一次，量整个进程组（app.LSPMemory）。
 // 移除自定义服务器不问：和网页风格、终端配置、格式化 / 检查表的"移除"一样，是改设置，不丢数据（danger_test 的名单里没有）。
 
-// lspPage 是设置里"语言服务器"页的号；lspPageName 是它的名字（中文原文）。
-const (
-	lspPage     = 8
-	lspPageName = "语言服务器"
-)
+// lspPageName 是这一页的名字（中文原文）。
+const lspPageName = "语言服务器"
 
 // lspDescs 是每个内置服务器展开后的说明（中文原文，搜索时中英文都认）。
 var lspDescs = map[string]string{
@@ -65,76 +63,126 @@ const lspIdleLabel = "关掉文件多久后停止（分钟）"
 // lspFoot 是这一页底下那段说明。
 const lspFoot = "语言服务器可能在用户缓存目录里写缓存（gopls 在 ~/Library/Caches/gopls）；Grove 不让它们下载依赖（Go 关掉了模块代理和工具链下载，TypeScript 不自动取类型包）。每个打开的工作树单独加载一份，开的工作树越多内存越大。"
 
-// lspGroup 是语言服务器页从名为 label 的一项起要不要另起一块、块的小标题（中文原文）。
-func (sf *settingsForm) lspGroup(label string) (string, bool) {
-	switch label {
-	case sf.lsp.firstCustom:
-		return lspCustomTitle, true
-	case lspIdleLabel:
-		return "", true
-	}
-	return "", false
+// lspSettings 是画语言服务器页（和搜索结果里它的几项）要的东西。
+type lspSettings struct {
+	sf   *settingsForm
+	t    settingsTable
+	proc *app.Process
+	act  app.LSPMod
+	app  repoForToastActs
 }
 
-// lspSettingRows 是"语言服务器"页的几项：每个内置服务器一项，每个自定义服务器一项，"添加语言服务器"，空闲时长。
-// 整页每帧只调一次 LSPServers，把快照传给各行，避免每行再扫描 O(S²)。
-func (sf *settingsForm) lspSettingRows(win *app.Window, actApp repoForToastActs, actLSP app.LSPMod, s *workspace.Settings, done func()) []settingRow {
-	servers := actLSP.LSPServers()
-	var rows, customs []settingRow
-	for _, in := range servers {
-		info := in
-		if info.Custom {
-			customs = append(customs, settingRow{lspPage, info.Name, strings.Join(info.Exts, " "), func(c *wui.Context, l, d string) { sf.lspServerField(win, actApp, actLSP, c, info, l, "") }})
-			continue
-		}
-		rows = append(rows, settingRow{lspPage, info.Name, lspDescs[info.Name], func(c *wui.Context, l, d string) { sf.lspServerField(win, actApp, actLSP, c, info, l, d) }})
+// lspEvery 是这一页画着时多久看一次服务器的状态：它们在后台变，只告诉工作台窗口。正在启动的看得勤一点。
+const lspEvery, lspStartEvery = time.Second, 500 * time.Millisecond
+
+// servers 是所有服务器（内置的，后面是自定义的）。只在 read 里调。
+func (l lspSettings) servers(h *winHook) []app.LSPServerInfo {
+	all := l.act.LSPServers()
+	d := lspEvery
+	if slices.ContainsFunc(all, func(in app.LSPServerInfo) bool { return in.State == lsp.Starting }) {
+		d = lspStartEvery
 	}
-	sf.lsp.firstCustom = lspAddLabel
-	if len(customs) > 0 {
-		sf.lsp.firstCustom = customs[0].Label
-	}
-	rows = append(rows, customs...)
-	rows = append(rows, settingRow{lspPage, lspAddLabel, lspAddDesc, func(c *wui.Context, l, d string) { sf.lspAddField(win.Settings(), actLSP.LSPAddCustom, c, l, d) }})
-	rows = append(rows, settingRow{lspPage, lspIdleLabel, "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", func(c *wui.Context, l, d string) {
-		v := float64(s.LSPIdle)
-		if v == 0 {
-			v = float64(lsp.DefaultIdle / time.Minute)
-		}
-		sf.numberField(c, l, d, v, 1, workspace.MaxLSPIdle, 1, func(x float64) {
-			s.SetLSPIdle(int(x))
-			done()
+	h.wakeIn(d)
+	return all
+}
+
+// page 是语言服务器页的三块：内置的服务器，自定义服务器（最底下是"添加语言服务器"），空闲时长。
+func (l lspSettings) page() {
+	h := hook()
+	names := func(custom bool) *wui.Memo[[]string] {
+		return readList(func() []string {
+			var out []string
+			for _, in := range l.servers(h) {
+				if in.Custom == custom {
+					out = append(out, in.Name)
+				}
+			}
+			return out
 		})
-	}})
-	return rows
+	}
+	key := func(name string) string { return name }
+	settingsCard("", func() {
+		first := true
+		wui.For(names(false), key, func(name string) { // 内置的不增不减
+			if !first {
+				settingsSep()
+			}
+			first = false
+			l.server(l.sf.field(l.row(name), false), name)
+		})
+	})
+	settingsCard(lspCustomTitle, func() {
+		wui.For(names(true), key, func(name string) {
+			l.server(l.sf.field(l.row(name), false), name)
+			settingsSep()
+		})
+		add := l.addRow()
+		add.Draw(l.sf.field(add, false))
+	})
+	settingsCard("", func() {
+		idle := l.idleRow()
+		idle.Draw(l.sf.field(idle, false))
+	})
 }
 
-// lspPageState 是设置窗口里语言服务器页的状态（settingsForm.lsp）。firstCustom 是这一页第二块（自定义服务器）第一项的名字：
-// 第一个自定义服务器，没有时是"添加语言服务器"；lspSettingRows 每帧记下，settingsCards 按它分块（自定义服务器的名字是
-// 用户起的，没法列在 settingsGroups 里）。
+// rows 是这一页的各项，给搜索用：每个服务器一项，"添加语言服务器"，空闲时长。自定义服务器的说明是它的扩展名。
+func (l lspSettings) rows() []settingRow {
+	var out []settingRow
+	for _, in := range l.act.LSPServers() {
+		r := l.row(in.Name)
+		if in.Custom {
+			r.Desc = strings.Join(in.Exts, " ")
+		}
+		out = append(out, r)
+	}
+	return append(out, l.addRow(), l.idleRow())
+}
+
+// row 是服务器 name 那一项；Desc 是内置的说明，自定义的没有。
+func (l lspSettings) row(name string) settingRow {
+	return settingRow{Page: lspPage, Label: name, Desc: lspDescs[name], Draw: func(f settingField) { l.server(f, name) }}
+}
+
+func (l lspSettings) addRow() settingRow {
+	return settingRow{Page: lspPage, Label: lspAddLabel, Desc: lspAddDesc, Draw: l.add}
+}
+
+func (l lspSettings) idleRow() settingRow {
+	return settingRow{Page: lspPage, Label: lspIdleLabel, Desc: "一个仓库里这种语言的文件都关了，过这么久停掉它的语言服务器；再打开时重新启动", Draw: func(f settingField) {
+		f.row(func() wui.Element {
+			return numberBox(f, 1, workspace.MaxLSPIdle, 1, func() float64 {
+				return float64(cmp.Or(l.t.set.LSPIdle, int(lsp.DefaultIdle/time.Minute)))
+			}, func(v float64) {
+				l.t.set.SetLSPIdle(int(v))
+				l.t.done()
+			})
+		})
+	}}
+}
+
+// lspPageState 是设置窗口里语言服务器页的状态（settingsForm.lsp）。
 type lspPageState struct {
-	open        map[string]bool         // 展开着的服务器（按名字）
-	adding      bool                    // 添加表开着
-	forms       map[string]*lspForm     // 正在填的表，按服务器的名字（"" 是添加表）
-	cmds        map[string]*lspCmdDraft // 内置服务器命令框里的字，按名字
-	firstCustom string
+	open   map[string]bool         // 展开着的服务器（按名字）
+	adding bool                    // 添加表开着
+	forms  map[string]*lspForm     // 正在填的表，按服务器的名字（"" 是添加表）
+	cmds   map[string]*lspCmdDraft // 内置服务器命令框里的字，按名字
 }
 
-// lspCmdDraft 是内置服务器命令框里的字。放在设置窗口的状态里、不放元素状态：翻到别的页、收起这一项、关掉设置窗口时
-// 框不再画，元素状态跟着没了，打了没按回车的字就丢了；这里记着框上次画时有没有焦点，没再画的时候替它存。
+// lspCmdDraft 是内置服务器命令框里的字。放在设置窗口的状态里：翻到别的页、收起这一项、关掉设置窗口时框没了，打了没按
+// 回车的字要替它存（flushCmds）；换了外观、语言窗口重建时字还在。
 type lspCmdDraft struct {
-	buf     string
-	focused bool // 上次画的时候框有焦点（在打字）
-	drawn   bool // 上一帧画了这个框
+	buf    *wui.Signal[string]
+	typing bool // 敲过、还没存
+	shown  bool // 框在窗口里
 }
 
-// flushCmds 在每帧画之前看一遍：上一帧没画、之前在打字的命令框，替它存（和失焦一样）。
+// flushCmds 在每次跳完之后看一遍：框没了、字还没存的，替它存（和失焦一样）。
 func (st *lspPageState) flushCmds(lspSetCommand func(name string, cmd string)) {
 	for name, dr := range st.cmds {
-		if !dr.drawn && dr.focused {
-			lspSetCommand(name, dr.buf)
-			dr.focused = false
+		if !dr.shown && dr.typing {
+			dr.typing = false
+			lspSetCommand(name, dr.buf.Peek())
 		}
-		dr.drawn = false
 	}
 }
 
@@ -145,7 +193,7 @@ func SettingsClosed(proc *app.Process, lspSetCommand func(name string, cmd strin
 		return
 	}
 	for _, dr := range sf.lsp.cmds {
-		dr.drawn = false
+		dr.shown = false
 	}
 	sf.lsp.flushCmds(lspSetCommand)
 }
@@ -153,97 +201,87 @@ func SettingsClosed(proc *app.Process, lspSetCommand func(name string, cmd strin
 // lspIndent 是展开后的内容往里缩的量：和名字左边对齐（箭头 16 + 间距 8）。
 const lspIndent = 16 + 8
 
-// lspWake 是这一页已经约好了过一会儿重画（有服务器正在启动时，设置窗口收不到主窗口的重画）。
-var lspWake atomic.Bool
-
-// lspServerField 画一个服务器（内置的或自定义的）那一项：一行头（箭头、名字、语言 / 扩展名、短状态、开关），展开时下面是详情。
-// desc 是内置的说明（已过 i18n），自定义的为空。
-func (sf *settingsForm) lspServerField(win *app.Window, actApp repoForToastActs, actLSP app.LSPMod, c *wui.Context, in app.LSPServerInfo, label, desc string) {
-	name := in.Name
-	if in.State == lsp.Starting && lspWake.CompareAndSwap(false, true) {
-		inv := c.Services().Invalidate // Services 不带着这一帧的东西，哪个 goroutine 都能调
-		time.AfterFunc(500*time.Millisecond, func() {
-			lspWake.Store(false)
-			inv()
-		})
+// server 画一个服务器（内置的或自定义的）那一项：一行头（箭头、名字、语言 / 扩展名、短状态、开关），展开时下面是详情。
+func (l lspSettings) server(f settingField, name string) {
+	h := hook()
+	in := func() app.LSPServerInfo {
+		return lspServerInfo(func() []app.LSPServerInfo { return l.servers(h) }, name)
 	}
-	open := sf.lsp.open[name]
-	sf.lspHeader(actLSP.LSPToggle, c, in, label, open)
-	if !open {
-		return
-	}
-	wui.Column(c.Key("body")).Padding(0, 14, sf.padY+3, 14+lspIndent).Gap(10).Children(func() {
-		if desc != "" {
-			wui.Text(c, desc).FontSize(11.5).TextColor(c.Theme().TextMuted).MinWidth(0)
-		}
-		if in.Custom {
-			sf.lspCustomForm(win.Settings(), actLSP.LSPEditCustom, actLSP.LSPRemoveCustom, c, name)
-		} else {
-			sf.lsp.commandInput(win.Settings(), actLSP.LSPSetCommand, c, name)
-		}
-		lspStatusRow(win.Proc, actLSP, actApp, c, in)
-	})
-}
-
-// lspHeader 是一项的头：左边能点的一片（箭头、名字、副标题、短状态）展开 / 收起，右边是开关。
-func (sf *settingsForm) lspHeader(lspToggle func(name string), c *wui.Context, in app.LSPServerInfo, label string, open bool) {
-	t := c.Theme()
-	name := in.Name
-	sub := strings.Join(in.Langs, ", ")
-	if in.Custom {
-		sub = strings.Join(in.Exts, " ")
-	}
-	tip := i18n.Tf("展开 %s", name)
-	if open {
-		tip = i18n.Tf("收起 %s", name)
-	}
-	wui.Row(c).Padding(sf.padY, 14).Gap(12).AlignItems(wui.Center).Children(func() {
-		b := wui.ButtonBase(c).Label(tip).Grow(1).MinWidth(0).Gap(8).AlignItems(wui.Center).Cursor(wui.CursorPointer)
-		arrow := t.TextMuted
-		if b.Hovered() {
-			arrow = t.Text
-		}
-		b.Children(func() {
-			wui.Box(c).Size(16, 16).AlignItems(wui.Center).Justify(wui.Center).Shrink(0).Children(func() {
-				ic := wui.Icon(c, iconChevronRight).FontSize(iconInline).TextColor(arrow)
-				if open {
-					ic.Rotate(90)
-				}
-			})
-			x := wui.Text(c, label).FontSize(13).TextColor(t.Text).SingleLine().Shrink(0)
-			if sf.hit {
-				x.FontWeight(600)
+	l.header(f, name, in)
+	when(func() bool { return l.sf.lsp.open[name] }, func() {
+		wui.Column().Style(s.Padding(0, 14, f.pad+3, 14+lspIndent), s.Gap(10)).Children(func() {
+			if d := lspDescs[name]; d != "" {
+				wui.Text(i18n.T(d)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			}
-			wui.Text(c, sub).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Grow(1)
-			st, col := lspShortState(c, in)
-			wui.Text(c, st).FontSize(11.5).TextColor(col).SingleLine().Shrink(0)
+			if in().Custom {
+				l.customForm(name)
+			} else {
+				l.command(name)
+			}
+			l.status(name, in)
 		})
-		if b.Clicked() {
-			sf.lsp.open[name] = !open
-		}
-		on := in.On
-		if wui.Switch(c, &on).Label(i18n.Tf("启用 %s", name)).Tooltip(i18n.Tf("开着时打开 %s 管的文件就启动它", name)).Changed() {
-			lspToggle(name)
-		}
 	})
 }
 
-// lspShortState 是一项头上的短状态和它的颜色。
-func lspShortState(c *wui.Context, in app.LSPServerInfo) (string, wui.Color) {
-	t := c.Theme()
+// header 是一项的头：左边能点的一片（箭头、名字、副标题、短状态）展开 / 收起，右边是开关。
+func (l lspSettings) header(f settingField, name string, in func() app.LSPServerInfo) {
+	t, st := theme(), &l.sf.lsp
+	open := read(func() bool { return st.open[name] })
+	wui.Row().Style(s.Padding(f.pad, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
+		wui.ButtonBase().Label(func() string {
+			if open.Get() {
+				return i18n.Tf("收起 %s", name)
+			}
+			return i18n.Tf("展开 %s", name)
+		}).Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted), s.Hover(s.TextColor(t.Text))).
+			OnClick(func() { st.open[name] = !st.open[name] }).Children(func() {
+			wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+				wui.Icon(iconChevronRight).Style(s.FontSize(iconInline), s.Dynamic(func() s.Attr {
+					if open.Get() {
+						return s.Rotate(90)
+					}
+					return s.Attr{}
+				}))
+			})
+			x := wui.Text(f.label).Style(s.FontSize(13), s.TextColor(t.Text), s.SingleLine(true), s.NoShrink(true))
+			if f.hit {
+				x.Style(s.FontWeight(600))
+			}
+			wui.Text(read(func() string {
+				if in := in(); !in.Custom {
+					return strings.Join(in.Langs, ", ")
+				}
+				return strings.Join(in().Exts, " ")
+			})).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1))
+			now := read(func() lspLine { return lspShortState(t, in()) })
+			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(11.5), s.TextColor(func() s.Color { return now.Get().color }), s.SingleLine(true), s.NoShrink(true))
+		})
+		wui.Switch(boundTo(func() bool { return in().On }, func(bool) { l.act.LSPToggle(name) }), "").
+			Label(i18n.Tf("启用 %s", name)).Tooltip(i18n.Tf("开着时打开 %s 管的文件就启动它", name))
+	})
+}
+
+// lspLine 是一句状态和它的颜色。
+type lspLine struct {
+	text  string
+	color s.Color
+}
+
+// lspShortState 是一项头上的短状态。
+func lspShortState(t *wui.Theme, in app.LSPServerInfo) lspLine {
 	switch {
 	case !in.On:
-		return i18n.T("关着"), t.TextMuted
+		return lspLine{i18n.T("关着"), t.TextMuted}
 	case in.State == lsp.Missing:
-		return i18n.T("未找到"), t.Warning
+		return lspLine{i18n.T("未找到"), t.Warning}
 	case in.State == lsp.Failed:
-		return i18n.T("出错"), t.Warning
+		return lspLine{i18n.T("出错"), t.Warning}
 	case in.State == lsp.Disabled:
-		return i18n.T("已停用"), t.Warning
+		return lspLine{i18n.T("已停用"), t.Warning}
 	case in.State == lsp.Stopped:
-		return i18n.T("已停止"), t.TextMuted
+		return lspLine{i18n.T("已停止"), t.TextMuted}
 	case in.State == lsp.Starting && in.Pid == 0:
-		return i18n.T("正在启动…"), t.TextMuted
+		return lspLine{i18n.T("正在启动…"), t.TextMuted}
 	case in.Pid > 0:
 		n := 0
 		for _, p := range in.Procs {
@@ -252,49 +290,55 @@ func lspShortState(c *wui.Context, in app.LSPServerInfo) (string, wui.Color) {
 			}
 		}
 		if n > 1 {
-			return i18n.Tn("运行中 · %d 个进程", n), t.Success
+			return lspLine{i18n.Tn("运行中 · %d 个进程", n), t.Success}
 		}
-		return i18n.T("运行中"), t.Success
+		return lspLine{i18n.T("运行中"), t.Success}
 	}
-	return i18n.T("等待文件"), t.TextMuted // 开着、还没起：显示它管的文件时才起，不是出了错
+	return lspLine{i18n.T("等待文件"), t.TextMuted} // 开着、还没起：显示它管的文件时才起，不是出了错
 }
 
 // lspCaption 是表里一个框上面的小字（名字和一句提示）。
-func lspCaption(c *wui.Context, title, hint string) {
-	t := c.Theme()
-	wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Children(func() {
-		wui.Text(c, title).FontSize(11).FontWeight(500).TextColor(t.Text).SingleLine().Shrink(0)
+func lspCaption(title, hint string) {
+	wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+		wui.Text(title).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
 		if hint != "" {
-			wui.Text(c, hint).FontSize(11).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0)
+			wui.Text(hint).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 		}
 	})
 }
 
-// commandInput 是内置服务器展开后的命令框：回车、失焦或框不再画（翻页、收起、关窗口，见 flushCmds）时才存
+// command 是内置服务器展开后的命令框：回车、失焦或框没了（翻页、收起、关窗口，见 flushCmds）时才存
 // （打字中间存的话，半截命令也会被当成服务器起）。
-func (st *lspPageState) commandInput(set *workspace.Settings, lspSetCommand func(name string, cmd string), c *wui.Context, name string) {
+func (l lspSettings) command(name string) {
 	def := lspDefaultCmd(name)
-	col := wui.Column(c.Key("cmd")).Gap(4)
-	dr := st.cmds[name]
+	saved := read(func() string { return l.t.set.LangServers[name].Cmd })
+	dr := l.sf.lsp.cmds[name]
 	if dr == nil {
-		dr = &lspCmdDraft{buf: set.LangServers[name].Cmd}
-		st.cmds[name] = dr
+		dr = &lspCmdDraft{buf: wui.NewSignal(saved.Peek())}
+		l.sf.lsp.cmds[name] = dr
 	}
-	dr.drawn = true
-	buf, focused := &dr.buf, &dr.focused
-	col.Children(func() {
-		lspCaption(c, i18n.T("命令"), i18n.T("空着用内置的；回车生效"))
-		x := wui.TextInput(c, buf).Font(mono()).FontSize(bodyFont).Placeholder(def).Label(i18n.Tf("%s 的命令", name)).
-			Tooltip(i18n.Tf("内置的命令：%s", def))
-		now := x.Focused()
-		switch {
-		case x.Submitted(), *focused && !now:
-			lspSetCommand(name, *buf)
-			*buf = set.LangServers[name].Cmd
-		case !now:
-			*buf = set.LangServers[name].Cmd // 别处改了（JSON、导入）跟着变
+	dr.shown = true
+	wui.OnCleanup(func() { dr.shown = false })
+	wui.Watch(saved.Get, func(v, _ string) { // 别处改了（JSON、导入）跟着变
+		if !dr.typing {
+			dr.buf.Set(v)
 		}
-		*focused = now
+	})
+	save := func() {
+		if dr.typing {
+			dr.typing = false
+			l.act.LSPSetCommand(name, dr.buf.Peek())
+			dr.buf.Set(l.t.set.LangServers[name].Cmd)
+		}
+	}
+	wui.Column().Style(s.Gap(4)).Children(func() {
+		lspCaption(i18n.T("命令"), i18n.T("空着用内置的；回车生效"))
+		wui.TextInput(dr.buf).Placeholder(def).OnChange(func() { dr.typing = true }).OnSubmit(save).Style(s.Font(mono()), s.FontSize(bodyFont)).
+			Label(i18n.Tf("%s 的命令", name)).Tooltip(i18n.Tf("内置的命令：%s", def)).OnFocus(act1(func(on bool) {
+			if !on && dr.shown {
+				save()
+			}
+		}))
 	})
 }
 
@@ -308,40 +352,61 @@ func lspServerInfo(lspServers func() []app.LSPServerInfo, name string) app.LSPSe
 	return app.LSPServerInfo{}
 }
 
-// lspStatusRow 是展开后的状态：找不到时的安装命令，状态行（错误、一起来就退出的那行 stderr）和停止 / 重启，
+// status 是展开后的状态：状态行（错误、一起来就退出的那行 stderr）和停止 / 重启，找不到时的安装命令，
 // 下面是被别的服务器接手的扩展名、每个进程一行。
-func lspStatusRow(proc *app.Process, actLSP app.LSPMod, actApp repoForToastActs, c *wui.Context, in app.LSPServerInfo) {
-	t := c.Theme()
-	name := in.Name
-	wui.Column(c.Key("status")).Gap(4).Children(func() {
-		wui.Row(c).Gap(12).AlignItems(wui.Center).Children(func() {
-			msg, col := lspStatusLine(actLSP.LSPMemory, c, in)
-			st := wui.Text(c, msg).FontSize(bodyFont).TextColor(col).Grow(1).MinWidth(0).Selectable()
-			if in.Pid > 0 { // 运行中的一行（带着进度）不换行：进度来来去去，下面不跳；放不下截断，全文在悬停提示里
-				st.SingleLine().Ellipsis("…").Tooltip(msg)
-			}
-			running := in.Pid > 0 || in.State == lsp.Starting
-			wui.Row(c).Gap(8).Shrink(0).AlignItems(wui.Center).Children(func() {
-				if wui.Button(c, i18n.T("停止")).Label(i18n.Tf("停止 %s", name)).Tooltip(i18n.Tf("停掉 %s，到重启之前不再起", name)).Disabled(!running).Clicked() {
-					actLSP.LSPStop(name)
+func (l lspSettings) status(name string, in func() app.LSPServerInfo) {
+	t, h := theme(), hook()
+	remeasured := func() { h.c.Post(h.changed) }
+	wui.Column().Style(s.Gap(4)).Children(func() {
+		wui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
+			now := read(func() lspLine {
+				in := in()
+				var mem app.LSPMem
+				if in.Pid > 0 {
+					mem = l.act.LSPMemory(remeasured)[name]
 				}
-				if wui.Button(c, i18n.T("重启")).Label(i18n.Tf("重启 %s", name)).Tooltip(i18n.Tf("重新启动 %s（装好了以后也按这个）", name)).Disabled(!in.On).Clicked() {
-					actLSP.LSPRestart(name)
+				return lspStatusLine(t, in, mem)
+			})
+			up := read(func() bool { return in().Pid > 0 }) // 运行中的一行（带着进度）不换行：进度来来去去，下面不跳；放不下截断，全文在悬停提示里
+			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(bodyFont), s.Grow(1), s.MinWidth(0), s.TextColor(func() s.Color { return now.Get().color }), s.Dynamic(func() s.Attr {
+				if up.Get() {
+					return s.Of(s.SingleLine(true), s.Ellipsis("…"))
 				}
+				return s.Attr{}
+			})).Selectable().Tooltip(func() string {
+				if up.Get() {
+					return now.Get().text
+				}
+				return ""
+			})
+			wui.Row().Style(s.Gap(8), s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				wui.Button(i18n.T("停止")).Label(i18n.Tf("停止 %s", name)).Tooltip(i18n.Tf("停掉 %s，到重启之前不再起", name)).
+					Disabled(read(func() bool { return in().Pid == 0 && in().State != lsp.Starting })).OnClick(func() { l.act.LSPStop(name) })
+				wui.Button(i18n.T("重启")).Label(i18n.Tf("重启 %s", name)).Tooltip(i18n.Tf("重新启动 %s（装好了以后也按这个）", name)).
+					Disabled(read(func() bool { return !in().On })).OnClick(func() { l.act.LSPRestart(name) })
 			})
 		})
-		if in.State == lsp.Missing && in.Install != "" {
-			wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Children(func() {
-				wui.Text(c, in.Install).Font(mono()).FontSize(11.5).TextColor(t.Text).Selectable().MinWidth(0)
-				if linkButton(c, i18n.T("复制"), i18n.T("复制安装命令，到终端里自己跑")).Label(i18n.Tf("复制 %s 的安装命令", name)).Clicked() {
-					proc.CopyText(in.Install)
-					actApp.ShowToast(i18n.T("已复制安装命令"))
-				}
+		remake(func() string { // 找不到时的安装命令
+			if in := in(); in.State == lsp.Missing {
+				return in.Install
+			}
+			return ""
+		}, func(install string) {
+			if install == "" {
+				return
+			}
+			wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+				wui.Text(install).Style(s.Font(mono()), s.FontSize(11.5), s.TextColor(t.Text), s.MinWidth(0)).Selectable()
+				linkButton(i18n.T("复制"), i18n.T("复制安装命令，到终端里自己跑")).Label(i18n.Tf("复制 %s 的安装命令", name)).OnClick(func() {
+					l.proc.CopyText(install)
+					l.app.ShowToast(i18n.T("已复制安装命令"))
+				})
 			})
-		}
-		for _, l := range lspNotes(actApp.RepoFor, in) {
-			wui.Text(c, l).FontSize(11.5).TextColor(t.TextMuted).Selectable().MinWidth(0)
-		}
+		})
+		notes := readList(func() []string { return lspNotes(l.app.RepoFor, in()) })
+		eachRow(func() int { return len(notes.Get()) }, func(i int) {
+			wui.Text(func() string { return rowAt(notes.Get(), i) }).Style(s.FontSize(11.5), s.TextColor(t.TextMuted), s.MinWidth(0)).Selectable()
+		})
 	})
 }
 
@@ -415,53 +480,52 @@ func lspDefaultCmd(name string) string {
 	return ""
 }
 
-// lspStatusLine 是展开后的状态行和它的颜色："运行中 · 进程 123 · 180 MB · 2 个文件夹"、"没找到 gopls…"……
-func lspStatusLine(lspMemory func(redraw func()) map[string]app.LSPMem, c *wui.Context, in app.LSPServerInfo) (string, wui.Color) {
-	t := c.Theme()
+// lspStatusLine 是展开后的状态行："运行中 · 进程 123 · 180 MB · 2 个文件夹"、"没找到 gopls…"……mem 是量到的内存（没量到是零值）。
+func lspStatusLine(t *wui.Theme, in app.LSPServerInfo, mem app.LSPMem) lspLine {
 	switch {
 	case !in.On:
-		return i18n.T("关着"), t.TextMuted
+		return lspLine{i18n.T("关着"), t.TextMuted}
 	case in.State == lsp.Missing:
 		cmd, _, _ := strings.Cut(in.Cmd, " ")
 		if in.Install == "" {
-			return i18n.Tf("没找到 %s，装好后按“重启”", cmd), t.Warning
+			return lspLine{i18n.Tf("没找到 %s，装好后按“重启”", cmd), t.Warning}
 		}
-		return i18n.Tf("没找到 %s，装好后按“重启”：", cmd), t.Warning
+		return lspLine{i18n.Tf("没找到 %s，装好后按“重启”：", cmd), t.Warning}
 	case in.State == lsp.Failed:
 		msg := i18n.T("出错")
 		if in.Err != "" {
 			msg = i18n.Tf("出错：%s", firstLine(in.Err))
 		}
-		return msg, t.Warning
+		return lspLine{msg, t.Warning}
 	case in.State == lsp.Disabled:
 		msg := i18n.T("崩溃太多次，已停用；按“重启”再试")
 		if in.Err != "" {
 			msg += " · " + firstLine(in.Err)
 		}
-		return msg, t.Warning
+		return lspLine{msg, t.Warning}
 	case in.State == lsp.Stopped:
-		return i18n.T("已停止；按“重启”再起"), t.TextMuted
+		return lspLine{i18n.T("已停止；按“重启”再起"), t.TextMuted}
 	case in.State == lsp.Starting && in.Pid == 0:
-		return i18n.T("正在启动…"), t.TextMuted
+		return lspLine{i18n.T("正在启动…"), t.TextMuted}
 	case in.Pid > 0:
 		parts := []string{i18n.T("运行中"), i18n.Tf("进程 %d", in.Pid)}
 		if in.State == lsp.Starting {
 			parts[0] = i18n.T("正在启动")
 		}
-		if m, ok := lspMemory(c.Services().Invalidate)[in.Name]; ok {
-			mem := docs.HumanSize(m.RSS)
-			if m.Procs > 1 {
-				mem = i18n.Tn("%s（%d 个进程）", mem, m.Procs)
+		if mem != (app.LSPMem{}) {
+			size := docs.HumanSize(mem.RSS)
+			if mem.Procs > 1 {
+				size = i18n.Tn("%s（%d 个进程）", size, mem.Procs)
 			}
-			parts = append(parts, mem)
+			parts = append(parts, size)
 		}
 		parts = append(parts, i18n.Tn("%d 个文件夹", in.Folders))
 		if in.Progress != "" {
 			parts = append(parts, in.Progress)
 		}
-		return strings.Join(parts, " · "), t.TextMuted
+		return lspLine{strings.Join(parts, " · "), t.TextMuted}
 	}
-	return i18n.Tf("开着，还没启动：标签里显示 %s 文件时才启动", lspFiles(in)), t.TextMuted
+	return lspLine{i18n.Tf("开着，还没启动：标签里显示 %s 文件时才启动", lspFiles(in)), t.TextMuted}
 }
 
 // lspFiles 是一个服务器管的文件怎么称呼：内置的是语言名（"TypeScript, JavaScript"），自定义的是扩展名（".zig .zon"）。
@@ -519,110 +583,119 @@ func lspCustomEqual(x, y langserver.Custom) bool {
 	return x.Name == y.Name && x.Command == y.Command && x.LangID == y.LangID && slices.Equal(x.Exts, y.Exts)
 }
 
-// lspFormInputs 画表的四个框：名字、扩展名、languageId 一排，命令占一整行；每个框上面一行小字。
+// lspFormInputs 画表 form() 的四个框：名字、扩展名、languageId 一排，命令占一整行；每个框上面一行小字。
 // who 是框的无障碍名字里的服务器名（添加表是"新服务器"）。
-func lspFormInputs(c *wui.Context, f *lspForm, who string) {
-	field := func(key, title, hint string, buf *string, placeholder string, isMono bool, grow float32) {
-		wui.Column(c.Key(key)).Grow(grow).Basis(0).MinWidth(0).Gap(4).Children(func() {
-			lspCaption(c, title, "")
-			x := wui.TextInput(c, buf).FontSize(bodyFont).Placeholder(placeholder).Label(i18n.Tf("%s的%s", who, title)).Tooltip(hint)
-			if isMono {
-				x.Font(mono())
-			}
+func lspFormInputs(form func() *lspForm, who string) {
+	field := func(title, hint string, p func() *string, place func() string, grow float32, attrs ...s.Attr) {
+		wui.Column().Style(s.Grow(grow), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
+			lspCaption(title, "")
+			wui.TextInput(bound(p, nil)).Placeholder(place).Style(s.FontSize(bodyFont)).Style(attrs...).Label(i18n.Tf("%s的%s", who, title)).Tooltip(hint)
 		})
 	}
-	wui.Row(c.Key("line1")).Gap(10).Children(func() {
-		field("name", i18n.T("名字"), i18n.T("不能和内置的重名"), &f.name, "zls", false, 1)
-		field("exts", i18n.T("扩展名"), i18n.T("空格分开，如 .zig .zon"), &f.exts, ".zig .zon", true, 1.3)
-		lid := "zig" // 灰字是空着时实际用的（第一个扩展名去掉点）
-		if exts := f.custom().Exts; len(exts) > 0 {
-			lid = strings.ToLower(strings.TrimPrefix(exts[0], "."))
-		}
-		field("lid", "languageId", i18n.T("空着用扩展名去掉点"), &f.lid, lid, true, 1)
+	fixed := func(text string) func() string { return func() string { return text } }
+	wui.Row().Style(s.Gap(10)).Children(func() {
+		field(i18n.T("名字"), i18n.T("不能和内置的重名"), func() *string { return &form().name }, fixed("zls"), 1)
+		field(i18n.T("扩展名"), i18n.T("空格分开，如 .zig .zon"), func() *string { return &form().exts }, fixed(".zig .zon"), 1.3, s.Font(mono()))
+		lid := read(func() string { // 灰字是空着时实际用的（第一个扩展名去掉点）
+			if exts := form().custom().Exts; len(exts) > 0 {
+				return strings.ToLower(strings.TrimPrefix(exts[0], "."))
+			}
+			return "zig"
+		})
+		field("languageId", i18n.T("空着用扩展名去掉点"), func() *string { return &form().lid }, lid.Get, 1, s.Font(mono()))
 	})
-	wui.Row(c.Key("line2")).Children(func() {
-		field("cmd", i18n.T("命令"), i18n.T("程序和参数；程序带路径时写绝对路径"), &f.cmd, "zls --stdio", true, 1)
+	wui.Row().Children(func() {
+		field(i18n.T("命令"), i18n.T("程序和参数；程序带路径时写绝对路径"), func() *string { return &form().cmd }, fixed("zls --stdio"), 1, s.Font(mono()))
 	})
 }
 
 // lspFormButtons 是表最下面一行：左边被拒的原因（没有时空着），右边 buttons 画的按钮。
-func lspFormButtons(c *wui.Context, f *lspForm, buttons func()) {
-	wui.Row(c.Key("buttons")).Gap(8).AlignItems(wui.Center).Children(func() {
-		if f.err == "" {
-			wui.Box(c).Grow(1)
-		} else {
-			wui.Text(c, f.err).FontSize(bodyFont).TextColor(c.Theme().Warning).Selectable().Grow(1).MinWidth(0)
-		}
-		wui.Row(c).Gap(8).Shrink(0).AlignItems(wui.Center).Children(buttons)
+func lspFormButtons(form func() *lspForm, buttons func()) {
+	wui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		why := read(func() string { return form().err })
+		wui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+			when(func() bool { return why.Get() != "" }, func() {
+				wui.Text(why).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Warning)).Selectable()
+			})
+		})
+		wui.Row().Style(s.Gap(8), s.NoShrink(true), s.Align(s.Center)).Children(buttons)
 	})
 }
 
-// lspCustomForm 是自定义服务器展开后的表：四个框、还原 / 移除 / 保存、被拒的原因。
-func (sf *settingsForm) lspCustomForm(set *workspace.Settings, lspEditCustom func(name string, c langserver.Custom) error, lspRemoveCustom func(name string) error, c *wui.Context, name string) {
-	f := sf.lspFormOf(set, name)
-	wui.Column(c.Key("form")).Gap(8).Children(func() {
-		lspFormInputs(c, f, name)
-		lspFormButtons(c, f, func() {
-			changed := !lspCustomEqual(f.custom(), f.base)
-			if wui.Button(c, i18n.T("还原修改")).Label(i18n.Tf("还原 %s 的修改", name)).Tooltip(i18n.T("放弃没保存的修改")).Disabled(!changed).Clicked() {
-				f.reset(f.base)
-			}
-			if wui.Button(c, i18n.T("移除")).Label(i18n.Tf("移除 %s", name)).Tooltip(i18n.Tf("移除 %s，停掉它的进程", name)).Clicked() {
-				if err := lspRemoveCustom(name); err != nil {
-					f.err = app.LSPCustomErrorText(err)
-				} else {
-					delete(sf.lsp.forms, name)
-					delete(sf.lsp.open, name)
-				}
-			}
-			if wui.Button(c, i18n.T("保存")).Label(i18n.Tf("保存 %s", name)).Tooltip(i18n.T("改了的服务器的进程停掉，下次按新的样子启动")).Disabled(!changed).Clicked() {
-				nc := f.custom()
-				if err := lspEditCustom(name, nc); err != nil {
-					f.err = app.LSPCustomErrorText(err)
-				} else {
-					delete(sf.lsp.forms, name) // 改了名的下次按新名字取
-					delete(sf.lsp.open, name)
-					sf.lsp.open[strings.TrimSpace(nc.Name)] = true
-				}
-			}
-		})
-	})
-}
-
-// lspAddField 画自定义服务器那一块最底下的"添加语言服务器"：收起时是说明和一个按钮；点开是一张小表（四个框、
-// 那句提醒、取消 / 添加、被拒的原因）。加上就开着（打开它管的文件时才启动），表收起，新的一行就在上面。
-func (sf *settingsForm) lspAddField(set *workspace.Settings, lspAddCustom func(c langserver.Custom, on bool) error, c *wui.Context, label, desc string) {
-	t := c.Theme()
-	if !sf.lsp.adding {
-		wui.Row(c).Padding(sf.padY, 14).Gap(16).AlignItems(wui.Center).Children(func() {
-			wui.Text(c, desc).FontSize(11).TextColor(t.TextMuted).Grow(1).MinWidth(0)
-			if wui.Button(c, i18n.T(lspAddButton)).Label(label).Tooltip(i18n.T("给一种语言加一个语言服务器")).Clicked() {
-				sf.lsp.adding = true
-			}
-		})
-		return
+// customForm 是自定义服务器展开后的表：四个框、还原 / 移除 / 保存、被拒的原因。
+func (l lspSettings) customForm(name string) {
+	sf := l.sf
+	form := func() *lspForm { return sf.lspFormOf(l.t.set, name) }
+	forget := func() { // 改了名的下次按新名字取
+		delete(sf.lsp.forms, name)
+		delete(sf.lsp.open, name)
 	}
-	f := sf.lspFormOf(set, "")
-	wui.Column(c.Key("add")).Padding(sf.padY+2, 14).Gap(8).Children(func() {
-		wui.Column(c).Gap(2).Children(func() {
-			wui.Text(c, label).FontSize(13).TextColor(t.Text)
-			wui.Text(c, desc).FontSize(11).TextColor(t.TextMuted)
-		})
-		lspFormInputs(c, f, i18n.T("新服务器"))
-		wui.Text(c, i18n.T(lspTrust)).FontSize(11).TextColor(t.TextMuted).MinWidth(0)
-		lspFormButtons(c, f, func() {
-			if wui.Button(c, i18n.T("取消")).Label(i18n.T("取消添加")).Tooltip(i18n.T("收起，不添加")).Clicked() {
-				f.reset(langserver.Custom{})
-				sf.lsp.adding = false
-			}
-			if wui.Button(c, i18n.T("添加")).Label(i18n.T("添加这个语言服务器")).Tooltip(i18n.T("加上就开着；Grove 不替你装，命令要能在登录 shell 的 PATH 里找到")).Clicked() {
-				if err := lspAddCustom(f.custom(), true); err != nil {
-					f.err = app.LSPCustomErrorText(err)
-				} else {
-					f.reset(langserver.Custom{})
-					sf.lsp.adding = false
+	wui.Column().Style(s.Gap(8)).Children(func() {
+		lspFormInputs(form, name)
+		lspFormButtons(form, func() {
+			same := read(func() bool { return lspCustomEqual(form().custom(), form().base) })
+			wui.Button(i18n.T("还原修改")).Label(i18n.Tf("还原 %s 的修改", name)).Tooltip(i18n.T("放弃没保存的修改")).Disabled(same).OnClick(func() { form().reset(form().base) })
+			wui.Button(i18n.T("移除")).Label(i18n.Tf("移除 %s", name)).Tooltip(i18n.Tf("移除 %s，停掉它的进程", name)).OnClick(func() {
+				if err := l.act.LSPRemoveCustom(name); err != nil {
+					form().err = app.LSPCustomErrorText(err)
+					return
 				}
-			}
+				forget()
+			})
+			wui.Button(i18n.T("保存")).Label(i18n.Tf("保存 %s", name)).Tooltip(i18n.T("改了的服务器的进程停掉，下次按新的样子启动")).Disabled(same).OnClick(func() {
+				c := form().custom()
+				if err := l.act.LSPEditCustom(name, c); err != nil {
+					form().err = app.LSPCustomErrorText(err)
+					return
+				}
+				forget()
+				sf.lsp.open[strings.TrimSpace(c.Name)] = true
+			})
 		})
 	})
+}
+
+// add 画自定义服务器那一块最底下的"添加语言服务器"：收起时是说明和一个按钮；点开是一张小表（四个框、
+// 那句提醒、取消 / 添加、被拒的原因）。加上就开着（打开它管的文件时才启动），表收起，新的一行就在上面。
+func (l lspSettings) add(f settingField) {
+	st := &l.sf.lsp
+	desc := func() {
+		wui.Text(f.desc()).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0))
+	}
+	when(func() bool { return !st.adding }, func() {
+		wui.Row().Style(s.Padding(f.pad, 14), s.Gap(16), s.Align(s.Center)).Children(func() {
+			desc()
+			wui.Button(i18n.T(lspAddButton)).Label(f.label).Tooltip(i18n.T("给一种语言加一个语言服务器")).OnClick(func() { st.adding = true })
+		})
+	}, func() {
+		form := func() *lspForm { return l.sf.lspFormOf(l.t.set, "") }
+		done := func() {
+			form().reset(langserver.Custom{})
+			st.adding = false
+		}
+		wui.Column().Style(s.Padding(f.pad+2, 14), s.Gap(8)).Children(func() {
+			wui.Column().Style(s.Gap(2)).Children(func() {
+				wui.Text(f.label).Style(s.FontSize(13), s.TextColor(s.Palette.Text))
+				desc()
+			})
+			lspFormInputs(form, i18n.T("新服务器"))
+			wui.Text(i18n.T(lspTrust)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+			lspFormButtons(form, func() {
+				wui.Button(i18n.T("取消")).Label(i18n.T("取消添加")).Tooltip(i18n.T("收起，不添加")).OnClick(done)
+				wui.Button(i18n.T("添加")).Label(i18n.T("添加这个语言服务器")).Tooltip(i18n.T("加上就开着；Grove 不替你装，命令要能在登录 shell 的 PATH 里找到")).OnClick(func() {
+					if err := l.act.LSPAddCustom(form().custom(), true); err != nil {
+						form().err = app.LSPCustomErrorText(err)
+						return
+					}
+					done()
+				})
+			})
+		})
+	})
+}
+
+// firstLine 是 s 的第一行。
+func firstLine(s string) string {
+	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
+	return s
 }

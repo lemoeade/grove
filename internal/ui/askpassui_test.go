@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -15,19 +16,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// TestMain 分出 askpass 模式：写命令的 GIT_ASKPASS 脚本 exec 的是 os.Executable()，测试里就是这个测试程序，
-// 不分出去的话 git 要凭据时会把整套界面测试再跑一遍。
-func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "askpass" {
-		os.Exit(askpass.Main(os.Args[2:]))
-	}
-	app.System = app.System.Offline()      // 不碰真的剪贴板、不上网
-	app.System.LSPOptions = lspSafeOptions // 不起真的语言服务器、不跑登录 shell（lsp_test.go）
-	os.Exit(m.Run())
-}
-
 // shown 是界面上有整段等于 s 的字（或 Label）。
-func shown(tt *wui.Tester, s string) bool {
+func shown(tt *uitest.Tester, s string) bool {
 	_, ok := tt.Find(s)
 	return ok
 }
@@ -60,6 +50,15 @@ printf '%s|%s\n' "$u" "$p" > '` + out + "'\n"
 	tt.Type("octo")
 	tt.Key(0, wui.KeyTab)
 	tt.Type("tok-123")
+	tt.Frame()
+	for _, n := range tt.AccessAll() { // 屏幕上、读屏里都只有圆点
+		if strings.Contains(n.Name+n.Value+n.Description, "tok-123") {
+			t.Errorf("令牌露出来了：%v", n.Role)
+		}
+	}
+	if tt.HasText("tok-123") {
+		t.Error("令牌画出来了")
+	}
 	tt.Key(0, wui.KeyEnter)
 	wait("推送跑完", uitest.Idle(r))
 	if b, err := os.ReadFile(out); err != nil || string(b) != "octo|tok-123\n" {

@@ -40,8 +40,7 @@ func TestTabDirtyDot(t *testing.T) {
 		t.Fatalf("悬停非当前标签该有 ×：%q", tt.Texts())
 	}
 
-	mustClick(t, tt, "编辑 a.txt")
-	tt.Type("x")
+	d.Insert("x")
 	tt.Move(1, 1)
 	tt.Frame()
 	if !d.Modified() {
@@ -67,5 +66,39 @@ func TestTabDirtyDot(t *testing.T) {
 	tt.Frame()
 	if !shows(tt, closeA) || shows(tt, dot) {
 		t.Fatalf("保存以后当前标签该回到 ×：%q", tt.Texts())
+	}
+}
+
+// 双击预览标签（斜体）固定它；连着点两下别的标签的 × 只是关掉它，不固定别的。
+func TestTabDoubleClickPins(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	pinned := a.Ed().OpenFile(r, "README.md", true)
+	d := a.Ed().OpenFile(r, "a.txt", false)
+	wait("读好", func() bool { return uitest.Buf(d) != nil && uitest.Buf(pinned) != nil })
+	tt.Frame()
+	if uitest.Pinned(d) {
+		t.Fatal("预览标签一开始不该是固定的")
+	}
+	mustClick(t, tt, "标签 a.txt")
+	if uitest.Pinned(d) {
+		t.Fatal("单击不该固定")
+	}
+	hoverOn(t, tt, "标签 README.md")
+	x, _ := tt.Find("关闭 README.md")
+	tt.ClickCount(x.Center(), 2)
+	tt.Frame()
+	if len(uitest.Docs(a)) != 1 || uitest.Pinned(d) {
+		t.Fatalf("× 上双击：剩 %q，a.txt 固定 %v", titles(uitest.Docs(a)), uitest.Pinned(d))
+	}
+	b, _ := tt.Find("标签 a.txt")
+	tt.ClickCount(b.Center(), 1)
+	tt.ClickCount(b.Center(), 2)
+	tt.Frame()
+	if !uitest.Pinned(d) {
+		t.Fatal("双击标签该固定")
 	}
 }

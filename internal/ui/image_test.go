@@ -7,10 +7,9 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -37,11 +36,6 @@ func writePNG(t *testing.T, root, name string, w, h int, c color.RGBA) {
 	}
 }
 
-// hasPrefixText 是界面上有以 p 开头的字。
-func hasPrefixText(tt *wui.Tester, p string) bool {
-	return slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, p) })
-}
-
 // 图片视图：大图适应着放下、小图照原大小；画布拿着键盘，= - 0 缩放；“100%”居中；⌥ 滚轮一档、双指捏合按倍数；
 // 放大后拖着看；状态栏是宽 × 高 · 倍数。
 func TestImageZoom(t *testing.T) {
@@ -56,10 +50,10 @@ func TestImageZoom(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	v := &viewOf(d).img
-	p := v.Pane[0]
+	p, _ := tt.Find(i18n.T("图片 big.png"))
 	fit := min(1, (p.W-2*imgPad)/2000, (p.H-2*imgPad)/1000)
-	if p.W <= 0 || v.Zoom != 0 || v.Shown != fit || fit >= 1 {
-		t.Fatalf("适应：画布 %+v、倍数 %v（应是 %v）", p, v.Shown, fit)
+	if p.W <= 0 || v.zoom.Peek() != 0 || v.shown.Peek() != fit || fit >= 1 {
+		t.Fatalf("适应：画布 %+v、倍数 %v（应是 %v）", p, v.shown.Peek(), fit)
 	}
 	mustText(t, tt, "2000 × 1000 · "+zoomLabel(fit))
 	if !tt.Focused(i18n.T("图片 big.png")) {
@@ -67,28 +61,28 @@ func TestImageZoom(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEqual)
 	tt.Frame()
-	if want := docs.ZoomStep(fit, true); v.Zoom != want {
-		t.Fatalf("= 后 %v，应是 %v", v.Zoom, want)
+	if want := docs.ZoomStep(fit, true); v.zoom.Peek() != want {
+		t.Fatalf("= 后 %v，应是 %v", v.zoom.Peek(), want)
 	}
 	tt.Key(0, wui.KeyMinus)
 	tt.Key(0, wui.KeyMinus)
 	tt.Frame()
-	if v.Zoom >= fit {
-		t.Fatalf("两下 - 后 %v，应比适应（%v）小", v.Zoom, fit)
+	if v.zoom.Peek() >= fit {
+		t.Fatalf("两下 - 后 %v，应比适应（%v）小", v.zoom.Peek(), fit)
 	}
 	tt.Key(0, wui.Key0)
 	tt.Frame()
-	if v.Zoom != 0 || v.Shown != fit {
-		t.Fatalf("0 后没回到适应：%v", v.Zoom)
+	if v.zoom.Peek() != 0 || v.shown.Peek() != fit {
+		t.Fatalf("0 后没回到适应：%v", v.zoom.Peek())
 	}
 
 	mustClick(t, tt, "100%")
 	tt.Frame()
-	if v.Zoom != 1 || v.Scroll.MaxX <= 0 {
-		t.Fatalf("100%%：%v，能横着滚 %v", v.Zoom, v.Scroll.MaxX)
+	if v.zoom.Peek() != 1 || v.scroll[0].MaxX() <= 0 {
+		t.Fatalf("100%%：%v，能横着滚 %v", v.zoom.Peek(), v.scroll[0].MaxX())
 	}
-	if want := (2000 + 2*imgPad - p.W) / 2; v.Scroll.X < want-1 || v.Scroll.X > want+1 {
-		t.Errorf("100%% 应停在中间：滚到 %v，应 %v", v.Scroll.X, want)
+	if want := (2000 + 2*imgPad - p.W) / 2; v.scroll[0].X() < want-1 || v.scroll[0].X() > want+1 {
+		t.Errorf("100%% 应停在中间：滚到 %v，应 %v", v.scroll[0].X(), want)
 	}
 	mustText(t, tt, "2000 × 1000 · 100%")
 	if !tt.Focused(i18n.T("图片 big.png")) {
@@ -99,41 +93,38 @@ func TestImageZoom(t *testing.T) {
 	cx, cy := box.X+box.W/2, box.Y+box.H/2
 	tt.Wheel(cx, cy, 0, 40) // 不按 ⌥ 是滚动
 	tt.Frame()
-	if v.Zoom != 1 {
-		t.Fatalf("没按 ⌥ 的滚轮也缩放了：%v", v.Zoom)
+	if v.zoom.Peek() != 1 {
+		t.Fatalf("没按 ⌥ 的滚轮也缩放了：%v", v.zoom.Peek())
 	}
-	// Tester 的滚轮带不了修饰键（mygo 按事件自己的修饰键），直接交给画布的输入回调
-	if !imageInput(v, 0, &v.Scroll, wui.InputEvent{Kind: wui.InputScroll, Mods: wui.Alt, DY: -40, X: box.W / 2, Y: box.H / 2}) {
-		t.Fatal("⌥ 滚轮没接")
-	}
+	tt.Tester.Wheel(wui.Point{X: cx, Y: cy}, 0, -40, false, wui.Alt)
 	tt.Frame()
-	if v.Zoom != 1.5 {
-		t.Fatalf("⌥ 滚轮一格后 %v，应是 150%%", v.Zoom)
+	if v.zoom.Peek() != 1.5 {
+		t.Fatalf("⌥ 滚轮一格后 %v，应是 150%%", v.zoom.Peek())
 	}
 	tt.Pinch(cx, cy, 2)
 	tt.Frame()
-	if v.Zoom != 3 {
-		t.Fatalf("捏合 2 倍后 %v", v.Zoom)
+	if v.zoom.Peek() != 3 {
+		t.Fatalf("捏合 2 倍后 %v", v.zoom.Peek())
 	}
-	x0, y0 := v.Scroll.X, v.Scroll.Y
+	x0, y0 := v.scroll[0].X(), v.scroll[0].Y()
 	tt.Press(cx, cy)
 	tt.Move(cx-100, cy-50)
 	tt.Frame()
-	if tt.Cursor() != wui.CursorGrabbing {
+	if tt.Cursor() != style.CursorGrabbing {
 		t.Errorf("拖着时指针是 %v", tt.Cursor())
 	}
 	tt.Release(cx-100, cy-50)
 	tt.Frame()
-	if v.Scroll.X != x0+100 || v.Scroll.Y != y0+50 {
-		t.Errorf("拖了 (-100, -50)：滚动从 (%v, %v) 到 (%v, %v)", x0, y0, v.Scroll.X, v.Scroll.Y)
+	if v.scroll[0].X() != x0+100 || v.scroll[0].Y() != y0+50 {
+		t.Errorf("拖了 (-100, -50)：滚动从 (%v, %v) 到 (%v, %v)", x0, y0, v.scroll[0].X(), v.scroll[0].Y())
 	}
 
 	s := a.Ed().OpenFile(r, "small.png", true)
 	wait("读好小图", func() bool { return uitest.Image(s) != nil && !uitest.Loading(s) })
 	tt.Frame()
 	tt.Frame()
-	if viewOf(s).img.Shown != 1 {
-		t.Errorf("小图适应时不该放大：%v", viewOf(s).img.Shown)
+	if viewOf(s).img.shown.Peek() != 1 {
+		t.Errorf("小图适应时不该放大：%v", viewOf(s).img.shown.Peek())
 	}
 	mustText(t, tt, "20 × 10 · 100%")
 	if !tt.HasText(i18n.T("十六进制")) {
@@ -161,13 +152,13 @@ func TestSVGPreviewUI(t *testing.T) {
 		t.Fatalf("预览 %v，画布拿键盘 %v", uitest.Previewing(d), tt.Focused(i18n.T("图片 logo.svg")))
 	}
 	mustText(t, tt, i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", i18n.T("文字")))
-	if viewOf(d).img.Shown != 1 {
-		t.Errorf("200×100 的 SVG 适应时是 %v", viewOf(d).img.Shown)
+	if viewOf(d).img.shown.Peek() != 1 {
+		t.Errorf("200×100 的 SVG 适应时是 %v", viewOf(d).img.shown.Peek())
 	}
 	tt.Key(0, wui.KeyEqual)
 	tt.Frame()
-	if viewOf(d).img.Zoom != 1.5 {
-		t.Errorf("= 后 %v", viewOf(d).img.Zoom)
+	if viewOf(d).img.zoom.Peek() != 1.5 {
+		t.Errorf("= 后 %v", viewOf(d).img.zoom.Peek())
 	}
 	uitest.Buf(d).Set(`<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect`)
 	tt.Frame()
@@ -198,12 +189,14 @@ func TestImageDiffUI(t *testing.T) {
 	if !hasPrefixText(tt, i18n.T("旧")+" · logo.png · 40 × 40 · ") || !hasPrefixText(tt, i18n.T("新")+" · logo.png · 80 × 60 · ") {
 		t.Fatalf("两边的说明：%q", tt.Texts())
 	}
-	if viewOf(d).img.Pane[0].W <= 0 || viewOf(d).img.Pane[1].W <= 0 {
-		t.Fatalf("两块画布：%+v", viewOf(d).img.Pane)
+	old, _ := tt.Find(i18n.T("旧") + i18n.Colon() + "logo.png")
+	now, _ := tt.Find(i18n.T("新") + i18n.Colon() + "logo.png")
+	if old.W <= 0 || now.W <= 0 || old.X+old.W > now.X {
+		t.Fatalf("两块画布：%+v %+v", old, now)
 	}
 	mustClick(t, tt, "100%")
-	if viewOf(d).img.Zoom != 1 {
-		t.Errorf("100%% 后 %v", viewOf(d).img.Zoom)
+	if viewOf(d).img.zoom.Peek() != 1 {
+		t.Errorf("100%% 后 %v", viewOf(d).img.zoom.Peek())
 	}
 	a.Ed().ShowDiffFor(repo, "new.png")
 	n := a.Ed().CurrentDoc()
@@ -212,6 +205,43 @@ func TestImageDiffUI(t *testing.T) {
 	mustText(t, tt, i18n.T("旧")+" · "+i18n.T("没有"))
 	if !hasPrefixText(tt, i18n.T("新")+" · new.png · 16 × 16 · ") {
 		t.Errorf("新加的：%q", tt.Texts())
+	}
+}
+
+// 底栏最大化着、编辑区不画时当前标签成了一张没画过的图片（关了它前面的标签）：状态栏不写“0%”，也不为了状态栏在主线程上解码；
+// 还原后照常是宽 × 高 · 倍数。
+func TestImageStatusBottomMaxed(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writePNG(t, root, "big.png", 2000, 1000, color.RGBA{0, 128, 255, 200})
+	a, tt, wait := newUI(t, ws, termState(t, false))
+	r := uitest.Repos(a)[0]
+	img := a.Ed().OpenFile(r, "big.png", true)
+	readme := a.Ed().OpenFile(r, "README.md", true) // 图片标签还没画过一帧
+	wait("读好", func() bool { return uitest.Image(img) != nil && !uitest.Loading(img) && uitest.Buf(readme) != nil })
+	tt.Frame()
+	if b := viewOf(img).bm[0].bm; b != nil || viewOf(img).img.shown.Peek() != 0 {
+		t.Fatalf("图片还没画过，不该解码：%v，倍数 %v", b != nil, viewOf(img).img.shown.Peek())
+	}
+	uitest.SetBottomBar(a, true)
+	a.Exec("view.maximizeBottom")
+	tt.Frame()
+	a.Ed().CloseDoc(readme)
+	tt.Frame()
+	tt.Frame()
+	if !a.Win().BottomMaxed() || a.Ed().CurrentDoc() != img {
+		t.Fatalf("该是底栏最大化着、当前标签是图片：%v %v", a.Win().BottomMaxed(), a.Ed().CurrentDoc())
+	}
+	if hasPrefixText(tt, "2000 × 1000 · ") {
+		t.Errorf("编辑区不画时状态栏不该写图片的倍数：%q", tt.Texts())
+	}
+	if viewOf(img).bm[0].bm != nil {
+		t.Error("编辑区不画时不该为了状态栏解码图片")
+	}
+	a.Exec("view.maximizeBottom")
+	tt.Frame()
+	tt.Frame()
+	if fit := viewOf(img).img.shown.Peek(); fit <= 0 || !tt.HasText("2000 × 1000 · "+zoomLabel(fit)) {
+		t.Errorf("还原后状态栏该有宽 × 高 · 倍数（%v）：%q", fit, tt.Texts())
 	}
 }
 
@@ -258,42 +288,5 @@ func TestHexViewUI(t *testing.T) {
 	wait("切回文本", func() bool { return !uitest.Hex(d) && uitest.Ready(d) })
 	if uitest.Text(d) != "# demo\n\n第一行\n" {
 		t.Errorf("切回来 %q", uitest.Text(d))
-	}
-}
-
-// 底栏最大化着、编辑区不画时当前标签成了一张没画过的图片（关了它前面的标签）：状态栏不写“0%”，也不为了状态栏在主线程上解码；
-// 还原后照常是宽 × 高 · 倍数。
-func TestImageStatusBottomMaxed(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
-	writePNG(t, root, "big.png", 2000, 1000, color.RGBA{0, 128, 255, 200})
-	a, tt, wait := newUI(t, ws, termState(t, false))
-	r := uitest.Repos(a)[0]
-	img := a.Ed().OpenFile(r, "big.png", true)
-	readme := a.Ed().OpenFile(r, "README.md", true) // 图片标签还没画过一帧
-	wait("读好", func() bool { return uitest.Image(img) != nil && !uitest.Loading(img) && uitest.Buf(readme) != nil })
-	tt.Frame()
-	if b := viewOf(img).bm[0].bm; b != nil || viewOf(img).img.Shown != 0 {
-		t.Fatalf("图片还没画过，不该解码：%v，倍数 %v", b != nil, viewOf(img).img.Shown)
-	}
-	uitest.SetBottomBar(a, true)
-	a.Exec("view.maximizeBottom")
-	tt.Frame()
-	a.Ed().CloseDoc(readme)
-	tt.Frame()
-	tt.Frame()
-	if !a.Win().BottomMaxed() || a.Ed().CurrentDoc() != img {
-		t.Fatalf("该是底栏最大化着、当前标签是图片：%v %v", a.Win().BottomMaxed(), a.Ed().CurrentDoc())
-	}
-	if hasPrefixText(tt, "2000 × 1000 · ") {
-		t.Errorf("编辑区不画时状态栏不该写图片的倍数：%q", tt.Texts())
-	}
-	if viewOf(img).bm[0].bm != nil {
-		t.Error("编辑区不画时不该为了状态栏解码图片")
-	}
-	a.Exec("view.maximizeBottom")
-	tt.Frame()
-	tt.Frame()
-	if fit := viewOf(img).img.Shown; fit <= 0 || !tt.HasText("2000 × 1000 · "+zoomLabel(fit)) {
-		t.Errorf("还原后状态栏该有宽 × 高 · 倍数（%v）：%q", fit, tt.Texts())
 	}
 }

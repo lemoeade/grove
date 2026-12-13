@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -50,71 +51,35 @@ func statusFitFor(w float32) statusFit {
 // statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、刷新状态；
 // 右：当前标签的行列、语言、换行、大小和状态。高 statusHeight 加上卡片底下那条缝（center 底下不留 padding）：
 // 卡片底边到窗口底边整条带子是同色的，字在这一整条里居中（只在下面 22 里居中的话，上面空 11、下面空 6.5，看着偏下）。
-func statusBar(a *app.App, c *wui.Context) {
-	t := c.Theme()
-	st := winOf(a.W)
-	ws := wsOf(a.W, a.Ws)
-	muted := t.TextMuted
-	bar := wui.Row(c).Height(statusHeight+cardGap).Padding(0, statusPadR, 0, statusPadL).Gap(12).AlignItems(wui.Center).Shrink(0)
-	if vscode() { // VS Code：状态栏顶上一道线，不带卡片底下的缝
-		bar.Height(statusHeight).Draw(drawVSTopLine)
+func statusBar(a *app.App) {
+	muted := style.Palette.TextMuted
+	h := lookSize(statusHeight+cardGap, statusHeight) // VS Code 风格不带卡片底下的缝
+	bar := wui.Row().Style(style.Height(h), style.Padding(0, statusPadR, 0, statusPadL), style.Gap(12), style.Align(style.Center), style.NoShrink(true))
+	if vscode() { // VS Code：状态栏顶上一道线
+		bar.Draw(drawVSTopLine)
 	}
-	fit := statusFitFor(bar.Bounds().W)
+	width := bar.Size()
+	fit := wui.NewMemo(func() statusFit { return statusFitFor(width.Get().Width) })
 	bar.Children(func() {
-		r := a.Ws.Current()
-		wui.Row(c).Gap(12).AlignItems(wui.Center).Grow(1).MinWidth(0).Children(func() {
-			if b := a.Ws.Net.Batch; b != nil {
-				batchStatus(a.Ops().StopBatch, c, b)
-			}
-			if r == nil {
-				wui.Text(c, i18n.T("没有仓库")).FontSize(10.5).TextColor(muted).SingleLine()
-				return
-			}
-			// 所有仓库的总况（当前仓库和分支在标题栏、右栏头上已经有了）：点了打开 Git 栏
-			if text, bad, tip, label := cachedReposSummary(ws, a.Ws.Repos); text != "" || bad != "" {
-				x := wui.Row(c).Gap(6).AlignItems(wui.Center).MinWidth(0).Shrink(1).Cursor(wui.CursorPointer).
-					Label(label).Tooltip(tip)
-				fg := muted
-				if x.Hovered() {
-					fg = t.Text
-				}
-				x.Children(func() {
-					if text != "" {
-						wui.Text(c, text).FontSize(10.5).FontWeight(500).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-					}
-					if bad != "" {
-						wui.Text(c, bad).FontSize(10.5).FontWeight(500).TextColor(t.Danger).SingleLine().Shrink(0)
-					}
+		wui.Row().Style(style.Gap(12), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			batch := func() *app.Batch { return a.Ws.Net.Batch }
+			when(func() bool { return batch() != nil }, func() { batchStatus(a.Ops().StopBatch, batch) })
+			when(func() bool { return a.Ws.Current() == nil }, func() {
+				wui.Text(i18n.T("没有仓库")).Style(style.FontSize(10.5), style.TextColor(muted), style.SingleLine(true))
+			}, func() {
+				// 所有仓库的总况（当前仓库和分支在标题栏、右栏头上已经有了）
+				reposStatus(func() reposSum { return reposSummary(a.Ws.Repos) }, func() { a.Ed().ShowSidebar(workspace.ModeGit) })
+				problemStatus(a.Exec, a.Probs().ProblemList) // 检查报的问题（所有仓库一起）
+				state := read(func() string { return repoState(a.Ws.Current()) })
+				wui.Show(func() bool { return state.Get() != "" }, func() {
+					wui.Text(state).Style(style.FontSize(10.5), style.TextColor(muted.Alpha(0.8)), style.SingleLine(true), style.NoShrink(true)).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
 				})
-				if x.Clicked() {
-					a.Ed().ShowSidebar(workspace.ModeGit)
-				}
-			}
-			problemStatus(a.Exec, a.Probs().ProblemList, c) // 检查报的问题（所有仓库一起）
-			state := ""
-			switch {
-			case r.Ops.Busy != "":
-				state = i18n.Tf("正在%s…", r.Ops.Busy)
-			case showReading(c, r):
-				state = i18n.T("正在刷新…")
-			case r.Loaded:
-				ago := git.Ago(r.LoadedAt)
-				state = st.cachedFmt(fmtLoadedAgo, ago, "", func() string { return i18n.Tf("%s刷新", ago) })
-			}
-			if state != "" {
-				wui.Text(c, state).FontSize(10.5).TextColor(muted.Alpha(0.8)).SingleLine().Shrink(0).Tooltip(st.cachedTip(i18n.T("刷新"), "git.refresh"))
-			}
+			})
 		})
-		if d := a.Ed().CurrentDoc(); d != nil {
-			blameStatus(st, a.Hist(), a.Ed(), c, d, fit)
-		}
-		lspStatus(a.W.Proc, a, a.LSP(), c, fit) // 当前标签的语言服务器（开着时，lspstatus.go）
-		if d := a.Ed().CurrentDoc(); d != nil {
-			docStatus(a.W, a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), c, d, fit)
-		}
-		if a.Prefs().Zoomed() {
-			zoomStatus(a.W.Settings(), a.Prefs().SetZoom, a.Prefs().ZoomReset, c)
-		}
+		blameStatus(a.Hist(), a.Ed(), fit)
+		lspStatus(a.W.Proc, a, a.LSP(), fit) // 当前标签的语言服务器（开着时，lspstatus.go）
+		docStatus(a.W, a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), fit)
+		when(a.Prefs().Zoomed, func() { zoomStatus(a.W.Settings(), a.Prefs().SetZoom, a.Prefs().ZoomReset) })
 	})
 }
 
@@ -138,81 +103,26 @@ func zoomTip() string {
 }
 
 // zoomStatus 是状态栏最右边的界面缩放（不是 100% 时才有）：点开是缩放的几档和“实际大小”。
-func zoomStatus(set *workspace.Settings, setZoom func(p int), zoomReset func(), c *wui.Context) {
-	t := c.Theme()
-	z := set.ZoomPercent()
-	x := wui.Text(c, fmt.Sprintf("%d%%", z)).FontSize(10.5).FontWeight(500).TextColor(t.TextMuted).SingleLine().Shrink(0).
-		Label(i18n.Tf("界面缩放 %d%%", z)).Tooltip(zoomTip())
-	if x.Hovered() {
-		x.TextColor(t.Text)
-	}
+func zoomStatus(set *workspace.Settings, setZoom func(p int), zoomReset func()) {
+	x := statusLink(read(func() string { return fmt.Sprintf("%d%%", set.ZoomPercent()) })).Style(style.NoShrink(true)).
+		Label(read(func() string { return i18n.Tf("界面缩放 %d%%", set.ZoomPercent()) })).Tooltip(zoomTip())
 	menuButton(x, func(m menu) {
-		z := set.ZoomPercent() // 每帧重建：按现在的
+		z := set.ZoomPercent()
 		for _, s := range workspace.ZoomSteps {
-			if m.Item(fmt.Sprintf("%d%%", s)).Checked(s == z).Chosen() {
-				setZoom(s)
-			}
+			m.Item(fmt.Sprintf("%d%%", s)).Checked(s == z).Do(func() { setZoom(s) })
 		}
 		m.Separator()
-		if shortcut(m.Item(i18n.T("实际大小")), "view.zoomReset").Chosen() {
-			zoomReset()
-		}
+		shortcut(m.Item(i18n.T("实际大小")), "view.zoomReset").Do(zoomReset)
 	})
 }
 
-// cachedReposSummary 缓存 reposSummary 与无障碍标签：仓库列表的只读快照、语言和快捷键均未变时零分配复用。
-func cachedReposSummary(ws *wsView, repos []*app.Repo) (text, bad, tip, label string) {
-	lang := i18n.Lang()
-	mods, key, _ := app.KeyOf("view.git")
-	c := &ws.reposSum
-	same := c.valid && c.lang == lang && c.gitMods == mods && c.gitKey == key && len(c.snaps) == len(repos)
-	if same {
-		for i, r := range repos {
-			if c.snaps[i] != repoSumSnapOf(r) {
-				same = false
-				break
-			}
-		}
-	}
-	if same {
-		return c.text, c.bad, c.tip, c.label
-	}
-	c.snaps = c.snaps[:0]
-	for _, r := range repos {
-		c.snaps = append(c.snaps, repoSumSnapOf(r))
-	}
-	text, bad, tip = reposSummary(repos)
-	if text != "" || bad != "" {
-		label = i18n.Tf("所有仓库：%s", joinNonEmpty(" · ", text, bad))
-	} else {
-		label = ""
-	}
-	c.valid, c.lang, c.gitMods, c.gitKey = true, lang, mods, key
-	c.text, c.bad, c.tip, c.label = text, bad, tip, label
-	return text, bad, tip, label
-}
-
-func repoSumSnapOf(r *app.Repo) repoSumSnap {
-	return repoSumSnap{
-		plain:     r.Plain,
-		name:      r.Name,
-		hasErr:    r.Err != nil,
-		loaded:    r.Loaded,
-		count:     r.Status.Count,
-		conflicts: r.Status.Conflicts,
-		staged:    r.Status.Staged,
-		unstaged:  r.Status.Unstaged,
-		untracked: r.Status.Untracked,
-		ahead:     r.Status.Ahead,
-		behind:    r.Status.Behind,
-		ongoing:   uint8(r.Extra.Ongoing),
-	}
-}
+// reposSum 是 reposSummary 的结果。
+type reposSum struct{ text, bad, tip string }
 
 // reposSummary 是状态栏左边所有仓库的总况：text 如 "4 个仓库 · 2 个有改动 · 1 个要推送 · infra 合并中"，
 // 只有一个仓库时是它的 changeSummary（再加上合并中之类）；bad 是读取失败的（红字，"1 个读取失败"），
 // tip 是每个仓库一行的明细。不是 git 仓库的文件夹不算；一个都没有时三个都空。
-func reposSummary(repos []*app.Repo) (text, bad, tip string) {
+func reposSummary(repos []*app.Repo) reposSum {
 	var rs []*app.Repo
 	for _, r := range repos {
 		if !r.Plain {
@@ -220,7 +130,7 @@ func reposSummary(repos []*app.Repo) (text, bad, tip string) {
 		}
 	}
 	if len(rs) == 0 {
-		return "", "", ""
+		return reposSum{}
 	}
 	var parts, ongoing, lines []string
 	changed, ahead, failed, loaded := 0, 0, 0, 0
@@ -275,10 +185,11 @@ func reposSummary(repos []*app.Repo) (text, bad, tip string) {
 		}
 		parts = append(parts, ongoing...)
 	}
+	bad := ""
 	if failed > 0 {
 		bad = i18n.Tn("%d 个读取失败", failed)
 	}
-	return strings.Join(parts, " · "), bad, strings.Join(lines, "\n") + "\n" + app.Tip(i18n.T("点了打开 Git 栏"), "view.git")
+	return reposSum{strings.Join(parts, " · "), bad, strings.Join(lines, "\n") + "\n" + app.Tip(i18n.T("点了打开 Git 栏"), "view.git")}
 }
 
 // joinNonEmpty 用 sep 接起 parts 里不空的几段。
@@ -307,4 +218,40 @@ func changeSummary(st git.Status) string {
 		return i18n.T("工作区干净")
 	}
 	return strings.Join(parts, " · ")
+}
+
+// statusLink 是状态栏上能点的一项：次级色的小字，悬停换正文色。
+func statusLink[V wui.StringValue](text V) wui.Element {
+	return wui.Text(text).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text)), style.SingleLine(true))
+}
+
+// reposStatus 是所有仓库的总况，点了打开 Git 栏（open）；没有 git 仓库时不画。
+func reposStatus(sum func() reposSum, open func()) {
+	v := read(sum)
+	wui.Show(func() bool { return v.Get().text != "" || v.Get().bad != "" }, func() {
+		wui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.Cursor(style.CursorPointer), style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text))).
+			Label(func() string { return i18n.Tf("所有仓库：%s", joinNonEmpty(" · ", v.Get().text, v.Get().bad)) }).
+			Tooltip(func() string { return v.Get().tip }).OnClick(open).Children(func() {
+			wui.Show(func() bool { return v.Get().text != "" }, func() {
+				wui.Text(func() string { return v.Get().text }).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			})
+			wui.Show(func() bool { return v.Get().bad != "" }, func() {
+				wui.Text(func() string { return v.Get().bad }).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(style.Palette.Danger), style.SingleLine(true), style.NoShrink(true))
+			})
+		})
+	})
+}
+
+// repoState 是当前仓库正在做什么、上次什么时候刷新的；r 为 nil 时是 ""。在 read 的函数里调。
+func repoState(r *app.Repo) string {
+	switch {
+	case r == nil:
+	case r.Ops.Busy != "":
+		return i18n.Tf("正在%s…", r.Ops.Busy)
+	case showReading(r):
+		return i18n.T("正在刷新…")
+	case r.Loaded:
+		return i18n.Tf("%s刷新", agoNow(r.LoadedAt))
+	}
+	return ""
 }

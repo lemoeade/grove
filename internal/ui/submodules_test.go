@@ -30,7 +30,7 @@ func TestSubmodules(t *testing.T) {
 
 	// 文件树：两行文件，标着子模块的状态
 	a.Tree().Reveal(r, "vendor/lib")
-	wait("文件树", func() bool { return shows(tt, "lib 2") })
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && shows(tt, "lib 2") })
 	a.Tree().Reveal(r, "vendor/lib") // 文件列表读到以后再选中
 	rows := a.Tree().TreeRows()
 	sub := func(p string) byte {

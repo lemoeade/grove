@@ -7,6 +7,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -45,10 +46,9 @@ func TestScreenshotOpenEditors(t *testing.T) {
 	a.Ed().OpenFile(r, "README.md", false)
 	cart := a.Ed().OpenFile(r, "src/cart/cart.go", true)
 	wait("cart.go 打开", func() bool { tt.Frame(); return uitest.Ready(cart) })
-	mustClick(t, tt, "编辑 cart.go")
-	uitest.Select(cart, 0, 0)
-	tt.Type("// TODO 优惠券\n")
-	wait("文件树", func() bool { tt.Frame(); return wsOf(a.W, a.Ws).treeRowH > 0 && cart.Modified() })
+	uitest.Buf(cart).Edit(text.Edit{Text: "// TODO 优惠券\n"})
+	a.Win().RequestFocus(app.FocusEditor)
+	wait("文件树", func() bool { tt.Frame(); return treeOf(a).rowH > 0 && cart.Modified() })
 	if h, ok := tt.Find("打开的编辑器"); ok { // 鼠标在侧栏上：头上的全部保存、关闭全部露出来
 		tt.Move(h.X+h.W+40, h.Y+h.H/2)
 	}

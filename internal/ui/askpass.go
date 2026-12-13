@@ -3,6 +3,7 @@ package ui
 import (
 	"regexp"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -10,102 +11,75 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// credDlgKey 给每个凭据提示一份自己的输入框状态（换下一个提示时框是新的、焦点重新落到第一栏）。
-type credDlgKey struct{ q *app.CredReq }
-
 // credDialog 是 git / ssh 要凭据时的框（a.Cred()，app/askpass.go；排着的一次露一个）：HTTPS 用户名 + 密码 / 令牌、只要密码、
 // SSH 密钥口令、确认主机指纹、认不出的提示各一种脸。都是提问的图标，右上角是发起命令的仓库；Esc / 取消 = 回不 ok。
-func credDialog(answerCred func(ok bool), cred func() *app.CredReq, c *wui.Context, q *app.CredReq) {
-	c = c.Key(credDlgKey{q})
-	t := c.Theme()
-	ready := app.CredReady(q)
+func credDialog(answerCred func(ok bool), cred func() *app.CredReq, q *app.CredReq) {
 	submit := func() {
 		if app.CredReady(q) {
 			answerCred(true)
 		}
 	}
+	cancel := func() {
+		if cred() == q {
+			answerCred(false)
+		}
+	}
+	o, foot, body := credFace(q, submit)
+	dialogFrame(o, cancel, func() {
+		body()
+		if foot != "" {
+			wui.Text(foot).Selectable().Style(s.FontSize(11), s.LineHeight(16.0/11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+		}
+	}, func() {
+		dlgButton(i18n.T("取消"), btnPlain, nil, false, cancel)
+		dlgButton(o.Hint, btnPrimary, func() bool { return !app.CredReady(q) }, q.Kind == askpass.HostKey, submit)
+	})
+}
+
+// credFace 是这种提示的脸：标题和说明、底下一行小字（可以没有）、要填的。
+func credFace(q *app.CredReq, submit func()) (o dialogOpts, foot string, body func()) {
 	in := q.Inputs()
+	// input 是一栏；secret 的遮成点
+	input := func(label string, p *string, secret, focus bool) {
+		el := dlgInput(wui.TextInput(bound(func() *string { return p }, nil)).Password(secret).OnSubmit(submit)).Label(label)
+		if focus {
+			el.AutoFocus()
+		}
+	}
+	field := func(label string, p *string, secret, focus bool) {
+		dlgField(label, "", func() { input(label, p, secret, focus) })
+	}
 	token := i18n.T("GitHub / Gitee 这类 HTTPS 远程要的是个人访问令牌，不是网站密码。")
-	o := dialogOpts{Kind: dlgQuestion, Repo: q.Repo, Hint: i18n.T("继续")}
-	var body func()
-	foot := "" // 底下一行小字
+	remember := i18n.T("要让 git 记住：在终端里 git config --global credential.helper osxkeychain")
+	o = dialogOpts{Kind: dlgQuestion, Repo: q.Repo, Hint: i18n.T("继续")}
 	switch q.Kind {
 	case askpass.Username:
 		o.Title, o.Note, o.Hint = i18n.Tf("登录 %s", q.Host), token, i18n.T("登录")
-		foot = i18n.T("要让 git 记住：在终端里 git config --global credential.helper osxkeychain")
-		body = func() {
-			dlgField(c, i18n.T("用户名"), "", func() {
-				if dlgInput(c, wui.TextInput(c, in.User).Label(i18n.T("用户名")).AutoFocus()).Submitted() {
-					submit()
-				}
-			})
-			dlgField(c, i18n.T("密码 / 令牌"), "", func() {
-				if dlgInput(c, wui.TextInput(c, in.Pass).Label(i18n.T("密码 / 令牌")).Password()).Submitted() {
-					submit()
-				}
-			})
+		return o, remember, func() {
+			field(i18n.T("用户名"), in.User, false, true)
+			field(i18n.T("密码 / 令牌"), in.Pass, true, false)
 		}
 	case askpass.Password:
 		o.Title, o.Note, o.Hint = i18n.Tf("登录 %s", q.Host), token, i18n.T("登录")
 		if q.User != "" {
 			o.Note = i18n.Tf("用户 %s。", q.User) + token
 		}
-		foot = i18n.T("要让 git 记住：在终端里 git config --global credential.helper osxkeychain")
-		body = func() {
-			dlgField(c, i18n.T("密码 / 令牌"), "", func() {
-				if dlgInput(c, wui.TextInput(c, in.Pass).Label(i18n.T("密码 / 令牌")).Password().AutoFocus()).Submitted() {
-					submit()
-				}
-			})
-		}
+		return o, remember, func() { field(i18n.T("密码 / 令牌"), in.Pass, true, true) }
 	case askpass.Passphrase:
 		o.Title, o.Note = i18n.T("密钥口令"), i18n.Tf("解开 %s 要口令。", q.Key)
-		foot = i18n.Tf("不想每次输：在终端里 ssh-add --apple-use-keychain %s", q.Key)
-		body = func() {
-			dlgField(c, i18n.T("口令"), "", func() {
-				if dlgInput(c, wui.TextInput(c, in.Pass).Label(i18n.T("口令")).Password().AutoFocus()).Submitted() {
-					submit()
-				}
-			})
-		}
+		return o, i18n.Tf("不想每次输：在终端里 ssh-add --apple-use-keychain %s", q.Key), func() { field(i18n.T("口令"), in.Pass, true, true) }
 	case askpass.HostKey:
 		o.Title, o.Width, o.Hint, o.Enter = i18n.T("确认远程主机指纹"), 460, i18n.T("继续连接"), submit
 		o.Note = i18n.Tf("第一次连 %s：核对下面的指纹和服务方公布的一样再继续，之后 ssh 记在 ~/.ssh/known_hosts 里。", q.Host)
-		body = func() {
-			wui.Column(c).Padding(8, 10).Radius(6).Background(t.Text.Alpha(0.05)).Selectable().MinWidth(0).Children(func() {
-				wui.Text(c, q.Prompt.Text).Font(mono()).FontSize(11).LineHeight(1.45).TextColor(t.TextMuted).MinWidth(0)
-			})
-		}
-	default:
-		o.Title = q.Title()
-		body = func() {
-			dlgField(c, i18n.T("回答"), "", func() {
-				in := wui.TextInput(c, in.Answer).Label(q.Title()).AutoFocus()
-				if reSecret.MatchString(q.Prompt.Text) {
-					in.Password()
-				}
-				if dlgInput(c, in).Submitted() {
-					submit()
-				}
+		return o, "", func() {
+			wui.Column().Style(s.Padding(8, 10), s.Radius(6), s.Background(s.Palette.Text.Alpha(0.05)), s.MinWidth(0)).Selectable().Children(func() {
+				wui.Text(q.Prompt.Text).Style(s.Font(mono()), s.FontSize(11), s.LineHeight(1.45), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			})
 		}
 	}
-	open := true
-	dialogFrame(c, &open, o, func() {
-		body()
-		if foot != "" {
-			wui.Text(c, foot).FontSize(11).LineHeight(16.0 / 11).TextColor(t.TextMuted).MinWidth(0).Selectable()
-		}
-	}, func() {
-		if dlgButton(c, i18n.T("取消"), btnPlain, false, false) {
-			open = false
-		}
-		if dlgButton(c, o.Hint, btnPrimary, !ready, q.Kind == askpass.HostKey) {
-			submit()
-		}
-	})
-	if !open && cred() == q {
-		answerCred(false)
+	o.Title = q.Title()
+	return o, "", func() {
+		dlgField(i18n.T("回答"), "", func() { input(q.Title(), in.Answer, reSecret.MatchString(q.Prompt.Text), true) })
 	}
 }
 

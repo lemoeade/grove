@@ -13,6 +13,10 @@ type execActs interface {
 	Exec(id string)
 }
 
+type panelSizeActs interface {
+	PanelSize(p app.Panel, def float32) *float32
+}
+
 type useRepoActs interface {
 	UseRepo(r *app.Repo)
 }

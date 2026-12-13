@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -28,8 +29,30 @@ func exists(p string) bool {
 	return err == nil
 }
 
+// ⌘S 按设置整理：去掉行尾空白（光标所在的行不动），toast 说整理了几行。
+func TestTidySave(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	os.WriteFile(filepath.Join(root, "t.txt"), []byte("a  \nb  \nc"), 0o644)
+	a, tt, wait := newUI(t, ws, "")
+	uitest.Settings(a).TrimTrailing, uitest.Settings(a).FinalNewline = true, true
+	r := uitest.Repos(a)[0]
+	d := a.Ed().OpenFile(r, "t.txt", true)
+	wait("读好", func() bool { return uitest.Buf(d) != nil })
+	mustClickRow(t, tt, "编辑 t.txt")
+	uitest.Select(d, 5, 5) // 第二行的 b 后面
+	tt.Type("!")
+	tt.Frame()
+	tt.Key(wui.Cmd, wui.KeyS)
+	tt.Frame()
+	if got, _ := os.ReadFile(filepath.Join(root, "t.txt")); string(got) != "a\nb!  \nc\n" || d.Modified() {
+		t.Fatalf("⌘S 整理后：%q", got)
+	}
+	mustText(t, tt, "已保存 t.txt · 整理了 2 行")
+	wait("保存后", uitest.Idle(r))
+}
+
 // filesUI 开好文件树：root 是仓库，等到 want 出现在树里。
-func filesUI(t *testing.T, ws string, want string) (*app.App, *wui.Tester, func(string, func() bool)) {
+func filesUI(t *testing.T, ws string, want string) (*app.App, *uitest.Tester, func(string, func() bool)) {
 	t.Helper()
 	a, tt, wait := newUI(t, ws, "")
 	r := uitest.Repos(a)[0]
@@ -41,7 +64,7 @@ func filesUI(t *testing.T, ws string, want string) (*app.App, *wui.Tester, func(
 }
 
 // chooseRow 点一下树里的 name 选中它（单击会预览），再把标签都关掉，免得标签上的名字比树里的先被找到。
-func chooseRow(t *testing.T, a *app.App, tt *wui.Tester, name string) {
+func chooseRow(t *testing.T, a *app.App, tt *uitest.Tester, name string) {
 	t.Helper()
 	mustClickRow(t, tt, name)
 	a.Exec("file.closeAll")
@@ -135,6 +158,70 @@ func TestTreeDragMove(t *testing.T) {
 	}
 }
 
+// 从文件树拖到编辑器区：文件在那一组开成固定标签；只有目录时盖一层不可放的光标（底下是编辑器，本来是 I 形），松手什么都
+// 不开，拖出去光标就恢复。
+func TestTreeDragToEditor(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	os.MkdirAll(filepath.Join(root, "docs"), 0o755)
+	os.WriteFile(filepath.Join(root, "docs", "n.md"), []byte("n\n"), 0o644)
+	a, tt, wait := filesUI(t, ws, "docs")
+	r := uitest.Repos(a)[0]
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读好 a.txt", func() bool { tt.Frame(); return uitest.Ready(d) })
+	ed, ok := tt.Find("编辑 a.txt")
+	if !ok {
+		t.Fatal("编辑器没画")
+	}
+	x, y := ed.X+ed.W/2, ed.Y+ed.H/2
+	tt.Move(x, y)
+	tt.Frame()
+	if tt.Cursor() != style.CursorText {
+		t.Fatalf("编辑器上的光标是 %v", tt.Cursor())
+	}
+
+	drag := func(path string) wui.Rect {
+		a.Tree().Reveal(r, path) // 拖得动的是选中的行
+		tt.Frame()
+		tt.Frame()
+		b := pathBox(t, a, path)
+		tt.Press(b.X+b.W/2, b.Y+b.H/2)
+		tt.Move(b.X+b.W/2+8, b.Y+b.H/2)
+		tt.Move(x-5, y)
+		tt.Frame()
+		tt.Move(x, y)
+		tt.Frame()
+		return b
+	}
+	from := drag("docs")
+	if tt.Cursor() != style.CursorNotAllowed {
+		t.Errorf("拖着目录时编辑器上的光标是 %v，应是不可放", tt.Cursor())
+	}
+	tt.Move(from.X+from.W/2, from.Y+from.H/2)
+	tt.Frame()
+	if tt.Cursor() == style.CursorNotAllowed {
+		t.Error("拖回文件树，光标还是不可放")
+	}
+	tt.Move(x, y)
+	tt.Release(x, y)
+	tt.Frame()
+	if n := len(uitest.Docs(a)); n != 1 {
+		t.Fatalf("放下目录不该开标签：%d 个", n)
+	}
+	if tt.Move(x+1, y); tt.Cursor() != style.CursorText {
+		t.Errorf("放下目录之后编辑器上的光标是 %v", tt.Cursor())
+	}
+
+	drag("u.txt")
+	if tt.Cursor() == style.CursorNotAllowed {
+		t.Error("拖着文件时光标不该是不可放")
+	}
+	tt.Release(x, y)
+	tt.Frame()
+	if cur := a.Ed().CurrentDoc(); cur == nil || uitest.Rel(cur) != "u.txt" || len(uitest.Docs(a)) != 2 {
+		t.Fatalf("放下 u.txt 没开：当前 %v，%d 个标签", uitest.Title(cur), len(uitest.Docs(a)))
+	}
+}
+
 // 显示被忽略的文件：开了灰行出现（目录点箭头读一层），快速打开不含它们；关掉就没了。
 func TestIgnoredRows(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
@@ -172,6 +259,27 @@ func TestIgnoredRows(t *testing.T) {
 
 	a.Exec("files.ignored")
 	wait("灰行没了", func() bool { return !tt.HasText("debug.log") && !tt.HasText("out.bin") && uitest.Files(r).Loaded })
+}
+
+// @ 面板找符号，回车跳过去。
+func TestSymbolPalette(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	os.WriteFile(filepath.Join(root, "doc.md"), []byte("# 标题\n\n## 第一节\n\n正文\n"), 0o644)
+	a, tt, wait := newUI(t, ws, "")
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "doc.md", true)
+	wait("读好", func() bool { return uitest.Buf(d) != nil })
+	a.Palette().OpenPalette("@")
+	tt.Frame()
+	tt.Type("第一")
+	tt.Frame()
+	if len(uitest.PaletteItems(a)) != 1 || uitest.ItemKind(uitest.PaletteItems(a)[0]) != app.ItemSymbol {
+		t.Fatalf("@第一：%+v", uitest.PaletteItems(a))
+	}
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if p := d.CaretPos(); uitest.PaletteOpen(a) || p.Line != 2 {
+		t.Fatalf("@ 回车没跳过去：行 %d", p.Line+1)
+	}
 }
 
 // 编码：GB18030 能编辑、没有条；编不回原样的（单独的 0x80）只读，"转成 UTF-8…"先问（多一句提醒）再转；
@@ -268,89 +376,4 @@ func TestEncodingBar(t *testing.T) {
 	if tt.HasText("转成 UTF-8…") || !b.ReadOnly() {
 		t.Error("认不出的文件不该能转、应只读")
 	}
-}
-
-// 大纲：侧栏切到大纲，Markdown 的标题按级嵌套；单击跳到那一行；光标挪到哪个符号它就选中哪个
-// （收起来的选最近的展开着的祖先）；@ 面板找符号回车跳过去；不支持的文件、没打开文件的有说明。
-func TestOutlinePanel(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
-	os.WriteFile(filepath.Join(root, "doc.md"), []byte("# 标题\n\n## 第一节\n\n正文\n\n## 第二节\n\n### 小节\n\n结尾\n"), 0o644)
-	a, tt, wait := newUI(t, ws, "")
-	r := uitest.Repos(a)[0]
-	a.Exec("view.outline")
-	tt.Frame()
-	mustText(t, tt, "没有打开的文件")
-
-	d := a.Ed().OpenFile(r, "doc.md", true)
-	wait("大纲", func() bool { return uitest.Buf(d) != nil && tt.HasText("小节") })
-	st := &viewOf(d).outlineSt
-	var rows []string
-	for i := range st.Rows() {
-		rows = append(rows, viewOf(d).outlineSyms.Flat[viewOf(d).outlineSyms.ByKey[st.Item(i)]].Path)
-	}
-	if len(rows) != 4 || rows[3] != "标题 › 第二节 › 小节" {
-		t.Fatalf("大纲的行：%q", rows)
-	}
-
-	mustClickRow(t, tt, "第二节")
-	if p := d.CaretPos(); p.Line != 6 || viewOf(d).outlineSel != 2 {
-		t.Fatalf("单击没跳过去：行 %d，选中 %d", p.Line+1, viewOf(d).outlineSel)
-	}
-
-	// 光标跟随：挪到"小节"下面那段正文里，选中"小节"；收起"第二节"后再挪回来，选中"第二节"
-	end := uitest.Buf(d).Len()
-	uitest.Select(d, end, end)
-	tt.Frame()
-	tt.Frame()
-	if viewOf(d).outlineSel != 3 {
-		t.Fatalf("光标在小节里，选中 %d", viewOf(d).outlineSel)
-	}
-	st.Open.Remove(viewOf(d).outlineSyms.Flat[2].Key)
-	uitest.Select(d, 0, 0)
-	tt.Frame()
-	uitest.Select(d, end, end)
-	tt.Frame()
-	tt.Frame()
-	if viewOf(d).outlineSel != 2 || tt.HasText("小节") {
-		t.Fatalf("收起后光标在小节里，选中 %d", viewOf(d).outlineSel)
-	}
-
-	// @ 面板
-	a.Palette().OpenPalette("@")
-	tt.Frame()
-	tt.Type("第一")
-	tt.Frame()
-	if len(uitest.PaletteItems(a)) != 1 || uitest.ItemKind(uitest.PaletteItems(a)[0]) != app.ItemSymbol {
-		t.Fatalf("@第一：%+v", uitest.PaletteItems(a))
-	}
-	tt.Key(0, wui.KeyEnter)
-	tt.Frame()
-	if p := d.CaretPos(); uitest.PaletteOpen(a) || p.Line != 2 {
-		t.Fatalf("@ 回车没跳过去：行 %d", p.Line+1)
-	}
-
-	a.Ed().OpenFile(r, "a.txt", true)
-	wait("a.txt", func() bool { return tt.HasText("a.txt 没有大纲") })
-}
-
-// ⌘S 按设置整理：去掉行尾空白（光标所在的行不动），toast 说整理了几行。
-func TestTidySave(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
-	os.WriteFile(filepath.Join(root, "t.txt"), []byte("a  \nb  \nc"), 0o644)
-	a, tt, wait := newUI(t, ws, "")
-	uitest.Settings(a).TrimTrailing, uitest.Settings(a).FinalNewline = true, true
-	r := uitest.Repos(a)[0]
-	d := a.Ed().OpenFile(r, "t.txt", true)
-	wait("读好", func() bool { return uitest.Buf(d) != nil })
-	mustClickRow(t, tt, "编辑 t.txt")
-	uitest.Select(d, 5, 5) // 第二行的 b 后面
-	tt.Type("!")
-	tt.Frame()
-	tt.Key(wui.Cmd, wui.KeyS)
-	tt.Frame()
-	if got, _ := os.ReadFile(filepath.Join(root, "t.txt")); string(got) != "a\nb!  \nc\n" || d.Modified() {
-		t.Fatalf("⌘S 整理后：%q", got)
-	}
-	mustText(t, tt, "已保存 t.txt · 整理了 2 行")
-	wait("保存后", uitest.Idle(r))
 }

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -23,21 +24,18 @@ func TestSettingsWindow(t *testing.T) {
 	r0.Write("main.go", "package main\n\nfunc main() {\n\tprintln(\"一行很长很长的字\")\n}\n")
 	r0.Commit("初始提交")
 	stateDir := t.TempDir()
-	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), stateDir)
+	a, tt, _ := newUI(t, testutil.Workspace(t, r0.Root), stateDir)
 	var themes []string
 	uitest.OnSettings(a, func(s *workspace.Settings) { themes = append(themes, s.Theme) })
 	opened := 0
 	uitest.OnOpenSettings(a, func() { opened++ })
-	r := uitest.Repos(a)[0]
 	uitest.SetBottomBar(a, true)
-	d := a.Ed().OpenFile(r, "main.go", true)
-	wait("读文件", func() bool { return !uitest.Loading(d) })
 
 	tt.Key(wui.Cmd, wui.KeyComma)
 	if opened != 1 {
 		t.Fatalf("⌘, 没打开设置窗口（%d）", opened)
 	}
-	st := wui.NewTester(SettingsView(a), 600, 480)
+	st := newTester(t, SettingsView(a), 600, 480)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
 	pick := func(current, want string) {
@@ -110,19 +108,12 @@ func TestSettingsWindow(t *testing.T) {
 		t.Fatalf("换回默认应存成空：%q %v", uitest.Settings(a).Accent, uitest.Settings(a).SolidSelection)
 	}
 
-	// 编辑器：缩进跟文件里用的（main.go 用 Tab）→ 2 个空格；软换行默认只给文字文件，换成所有文件后 Go 也换行
-	if !tt.HasText("Tab 4") {
-		t.Fatalf("main.go 用 Tab 缩进，应是 Tab 4：%q", tt.Texts())
-	}
+	// 编辑器（编辑器、状态栏跟着变见 TestSettingsEditor）：缩进跟文件里用的 → 2 个空格；软换行默认只给文字文件，换成所有文件后 Go 也换行
 	mustClick(t, st, "编辑器")
 	pick("跟文件里用的", "2 个空格")
-	if d.SoftWrap() {
-		t.Fatal("Go 文件默认不该软换行")
-	}
 	pick("Markdown 和纯文本", "所有文件")
-	tt.Frame()
-	if !tt.HasText("空格 2") || d.TabSize() != 2 || !d.SoftWrap() {
-		t.Fatalf("编辑器没跟上：TabSize=%d SoftWrap=%v", d.TabSize(), d.SoftWrap())
+	if s := saved(); s.Indent != "2" || s.Wrap != "all" {
+		t.Fatalf("编辑器的设置没存：缩进 %q、软换行 %q", s.Indent, s.Wrap)
 	}
 
 	// 文件树：三个开关默认开，关掉存成反过来的 treeNo*，再开回去存成空
@@ -205,8 +196,72 @@ func TestSettingsWindow(t *testing.T) {
 			t.Errorf("设置窗口里没有 %q：%q", s, st.Texts())
 		}
 	}
-	if !tt.HasText("Spaces: 2") {
-		t.Errorf("主窗口状态栏没换成英文：%q", tt.Texts())
+	if _, ok := tt.Find("Outline"); !ok {
+		t.Errorf("主窗口没换成英文：%q", tt.Texts())
+	}
+}
+
+// 换外观、强调色、语言要重建设置窗口自己：停在原来那一页、滚在原来的地方，键盘还在原来那个控件上；搜着的时候接着搜。
+func TestSettingsRebuildKeeps(t *testing.T) {
+	t.Cleanup(func() { i18n.Set("") })
+	_, ws := testutil.TempRepo(t)
+	a, _, _ := newUI(t, ws, "")
+	st := newTester(t, SettingsView(a), 640, 420)
+	st.SetLocale(i18n.Locale())
+	st.Frame()
+	set := func(fn func(s *workspace.Settings)) {
+		t.Helper()
+		uitest.SetSettings(a, fn)
+		st.Frame()
+		st.Frame()
+	}
+
+	// 键盘在哪个控件上（Tester.Focused 按字找，名字是旁边那行字的控件它认不出）
+	focused := func(page int, label string) bool { return settingsFormOf(a.W.Proc).focus == strconv.Itoa(page)+label }
+
+	// Git 页滚下去，键盘在“作者名字”里
+	mustClick(t, st, "Git")
+	st.Move(400, 300)
+	st.Scroll(400, 300, 0, 100000)
+	st.Frame()
+	mustClick(t, st, "作者名字")
+	st.Type("某")
+	st.Frame()
+	at, _ := st.Find("作者名字")
+	for what, fn := range map[string]func(s *workspace.Settings){
+		"强调色": func(s *workspace.Settings) { s.Accent = "teal" },
+		"风格":  func(s *workspace.Settings) { s.Look = "grove" },
+	} {
+		set(fn)
+		if now, ok := st.Find("作者名字"); !ok || now.Y != at.Y {
+			t.Errorf("换%s后“作者名字”在 %+v，原来 %+v", what, now, at)
+		}
+		if !focused(pageGit, "作者名字") {
+			t.Errorf("换%s后键盘不在“作者名字”里了", what)
+		}
+	}
+	st.Type("人")
+	st.Frame()
+	if n := uitest.Settings(a).AuthorName; n != "某人" {
+		t.Errorf("重建后接着打字：%q", n)
+	}
+
+	// 换语言的那个下拉自己也重建：还在语言页、键盘还在它上面
+	mustClick(t, st, "语言")
+	mustClick(t, st, "中文")
+	mustClick(t, st, "English")
+	st.Frame()
+	if !st.HasText("Interface language") || !focused(pageLang, "界面语言") {
+		t.Errorf("换语言后：键盘在下拉上 %v；%q", focused(pageLang, "界面语言"), st.Texts())
+	}
+
+	// 搜着的时候换外观：字还在、键盘还在搜索框
+	st.Key(wui.Cmd, wui.KeyF)
+	st.Type("font size")
+	st.Frame()
+	set(func(s *workspace.Settings) { s.Accent = "" })
+	if !st.Focused("Search settings") || !st.HasText("Search Results") {
+		t.Errorf("搜着的时候换强调色：%q", st.Texts())
 	}
 }
 
@@ -274,4 +329,37 @@ func TestEnglishUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
+}
+
+// 设置里改缩进、软换行、语言，编辑器和主窗口的状态栏跟着变：main.go 用 Tab → 2 个空格 → 英文。
+func TestSettingsEditor(t *testing.T) {
+	t.Cleanup(func() { i18n.Set("") })
+	r0 := testutil.NewRepo(t, "work")
+	r0.Write("main.go", "package main\n\nfunc main() {\n\tprintln(1)\n}\n")
+	r0.Commit("初始提交")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	uitest.SetBottomBar(a, true)
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "main.go", true)
+	wait("读文件", func() bool { return !uitest.Loading(d) })
+	st := newTester(t, SettingsView(a), 600, 480)
+	st.Frame()
+	mustText(t, tt, "Tab 4")
+	mustClick(t, st, "编辑器")
+	mustClick(t, st, "跟文件里用的")
+	mustClick(t, st, "2 个空格")
+	if d.SoftWrap() {
+		t.Fatal("Go 文件默认不该软换行")
+	}
+	mustClick(t, st, "Markdown 和纯文本")
+	mustClick(t, st, "所有文件")
+	tt.Frame()
+	mustText(t, tt, "空格 2")
+	if d.TabSize() != 2 || !d.SoftWrap() {
+		t.Fatalf("编辑器没跟上：TabSize=%d SoftWrap=%v", d.TabSize(), d.SoftWrap())
+	}
+	mustClick(t, st, "语言")
+	mustClick(t, st, "中文")
+	mustClick(t, st, "English")
+	tt.Frame()
+	mustText(t, tt, "Spaces: 2")
 }

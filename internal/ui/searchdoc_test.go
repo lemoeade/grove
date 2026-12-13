@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -42,7 +43,7 @@ func TestSearchEditorUI(t *testing.T) {
 	}
 	marks := 0
 	for i, l := range strings.Split(uitest.Text(d), "\n") {
-		for _, m := range searchLineMarks(d, wui.Color{})(i) {
+		for _, m := range searchLineMarks(d, s.Color{})(i) {
 			if got := l[m.Start:m.End]; got != "改过" {
 				t.Errorf("第 %d 行涂了 %q", i, got)
 			}

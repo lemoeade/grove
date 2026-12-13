@@ -1,12 +1,13 @@
 package ui
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
-	"fmt"
-
 	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // clickRow / clickRowWith / rightClickRow 点名字是 s 的那一格的中间，不走 Tester.Click 的"标签所在的元素自己接输入"校验。
@@ -19,9 +20,9 @@ import (
 //
 // 真窗口里点那一格，落到的就是里面那一行（它铺满整格），这正是要的；所以这里只是换个点法，断言不变。
 // 找不到名字、没有可见面积时照旧报错。
-func clickRow(tt *wui.Tester, s string) error { return clickRowWith(tt, 0, s) }
+func clickRow(tt *uitest.Tester, s string) error { return clickRowWith(tt, 0, s) }
 
-func clickRowWith(tt *wui.Tester, mods wui.Modifiers, s string) error {
+func clickRowWith(tt *uitest.Tester, mods wui.Modifiers, s string) error {
 	x, y, err := rowCenter(tt, s)
 	if err != nil {
 		return err
@@ -30,7 +31,7 @@ func clickRowWith(tt *wui.Tester, mods wui.Modifiers, s string) error {
 	return nil
 }
 
-func rightClickRow(tt *wui.Tester, s string) error {
+func rightClickRow(tt *uitest.Tester, s string) error {
 	x, y, err := rowCenter(tt, s)
 	if err != nil {
 		return err
@@ -39,8 +40,11 @@ func rightClickRow(tt *wui.Tester, s string) error {
 	return nil
 }
 
-func rowCenter(tt *wui.Tester, s string) (float32, float32, error) {
-	r, ok := tt.Find(s)
+func rowCenter(tt *uitest.Tester, s string) (float32, float32, error) {
+	r, ok := tt.Visible(s) // 按读屏念的名字找：标题栏面包屑里也写着文件名，但它的名字是"位置 …"
+	if !ok {
+		r, ok = tt.Find(s)
+	}
 	if !ok {
 		return 0, 0, fmt.Errorf("ui: no element shows %q", s)
 	}
@@ -51,7 +55,7 @@ func rowCenter(tt *wui.Tester, s string) (float32, float32, error) {
 }
 
 // mustClickRow / mustRightClickRow 是 mustClick / mustRightClick 的 clickRow 版。
-func mustClickRow(t *testing.T, tt *wui.Tester, s string) {
+func mustClickRow(t *testing.T, tt *uitest.Tester, s string) {
 	t.Helper()
 	if err := clickRow(tt, s); err != nil {
 		t.Fatalf("点 %q: %v；texts=%q", s, err, tt.Texts())
@@ -59,7 +63,7 @@ func mustClickRow(t *testing.T, tt *wui.Tester, s string) {
 	tt.Frame()
 }
 
-func mustRightClickRow(t *testing.T, tt *wui.Tester, s string, item ...string) {
+func mustRightClickRow(t *testing.T, tt *uitest.Tester, s string, item ...string) {
 	t.Helper()
 	if err := rightClickRow(tt, s); err != nil {
 		t.Fatalf("右键 %q: %v", s, err)
@@ -75,7 +79,7 @@ func mustRightClickRow(t *testing.T, tt *wui.Tester, s string, item ...string) {
 // mustClickTitle 点历史里名字是 s 的提交那一格的第一行（标题）。展开的提交那一格往下还有作者、正文和文件，
 // 点正中会落在下面（只选中，不收起）；点标题才是"展开 / 收起"。Tester 的钟不走，先拨一秒，
 // 免得和上一下凑成双击。
-func mustClickTitle(t *testing.T, tt *wui.Tester, s string) {
+func mustClickTitle(t *testing.T, tt *uitest.Tester, s string) {
 	t.Helper()
 	tt.Advance(time.Second)
 	r, ok := tt.Find(s)

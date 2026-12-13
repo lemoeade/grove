@@ -20,8 +20,6 @@ type pxClass struct {
 	win, card color.RGBA
 }
 
-func rgba(c wui.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
-
 func (p pxClass) at(x, y int) byte {
 	c := p.img.RGBAAt(x, y)
 	sum := func(c color.RGBA) int { return int(c.R) + int(c.G) + int(c.B) }

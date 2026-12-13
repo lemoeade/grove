@@ -14,6 +14,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -69,7 +70,6 @@ func TestMarkdownPreview(t *testing.T) {
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.Ed().CurrentDoc()
-	mustText(t, tt, "空格 2") // 状态栏里的缩进（按语言：Markdown 是 2 个空格）
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyV)
 	wait("预览", func() bool { return uitest.Previewing(guide) && tt.HasText("单元格二") && tt.HasText("网站") })
@@ -91,13 +91,13 @@ func TestMarkdownPreview(t *testing.T) {
 	}
 
 	// #标题：滚到结尾那一节
-	if rc, ok := tt.Find("结尾一节"); ok && rc.H > 0 {
+	if rc, ok := tt.Visible("结尾一节"); ok && rc.H > 0 {
 		t.Fatalf("结尾一节一开始就在窗口里 %+v", rc)
 	}
 	mustClick(t, tt, "跳到结尾")
 	wait("滚到结尾", func() bool {
-		rc, ok := tt.Find("结尾一节")
-		return ok && rc.H > 0 && rc.Y < 160 && uitest.Anchor(guide) == "" // 滚到最上面；滚出去的元素框是 0
+		rc, ok := tt.Visible("结尾一节")
+		return ok && rc.H > 0 && rc.Y < 160 && uitest.Anchor(guide) == "" // 滚到最上面
 	})
 
 	// 找不到的文件、不认识的协议：提示，不开
@@ -154,6 +154,47 @@ func TestMarkdownPreview(t *testing.T) {
 	tt.Frame()
 	if a.CanRun(app.Find("view.markdownPreview")) {
 		t.Fatal("不是 Markdown 也能预览")
+	}
+}
+
+// toTop 把预览滚回最上面，等 s 露出来。
+func toTop(tt *uitest.Tester, wait func(string, func() bool), s string) {
+	tt.Move(700, 400)
+	tt.Scroll(700, 400, 0, -100000)
+	wait("滚回顶上", func() bool { rc, ok := tt.Visible(s); return ok && rc.H > 0 && rc.Y < 300 })
+}
+
+// 这个文件是 Markdown 预览的测试里要标签条、状态栏和真编辑器的那几处，合到一起以后再开。
+
+// 状态栏里的缩进按语言：Markdown 是 2 个空格。
+func TestMarkdownIndentStatus(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writeDoc(t, root, "guide.md", "# 指南\n")
+	a, tt, wait := newUI(t, ws, "")
+	a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
+	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
+	mustText(t, tt, "空格 2")
+}
+
+// Markdown 标签条上只有“在旁边打开预览”，没有眼睛；就地预览里留一个回源码的按钮。
+func TestMarkdownPreviewButtons(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writeDoc(t, root, "one.md", "# 第一篇\n")
+	a, tt, wait := newUI(t, ws, "")
+	one := a.Ed().OpenFile(uitest.Repos(a)[0], "one.md", true)
+	a.Win().RequestFocus(app.FocusEditor)
+	wait("打开 one.md", func() bool { return tt.Focused("编辑 one.md") })
+	if _, ok := tt.Find(app.Tip(i18n.T("Markdown 预览"), "view.markdownPreview")); ok {
+		t.Fatal("Markdown 标签条上还有眼睛")
+	}
+	mustClick(t, tt, "在旁边打开预览（左右并排，跟着编辑器滚）（⌥⇧⌘V）")
+	wait("并排预览", func() bool { return a.Ed().SidePreviewOf(one) != nil && tt.HasText("第一篇") })
+	a.Ed().FocusGroup(a.Ed().GroupOf(one))
+	a.Exec("view.markdownPreview")
+	wait("就地预览", func() bool { return uitest.Previewing(one) })
+	if _, ok := tt.Find(app.Tip(i18n.T("显示源码"), "view.markdownPreview")); !ok {
+		t.Fatal("就地预览里没有回源码的按钮")
 	}
 }
 
@@ -249,11 +290,4 @@ func TestEditorDisplayOptions(t *testing.T) {
 	if g := d.EditorView().(interface{ TabWidth() int }); g.TabWidth() != 4 {
 		t.Fatalf("editor tab width with tabs = %d, want 4", g.TabWidth())
 	}
-}
-
-// toTop 把预览滚回最上面，等 s 露出来（滚出去的元素框是 0）。
-func toTop(tt *wui.Tester, wait func(string, func() bool), s string) {
-	tt.Move(700, 400)
-	tt.Scroll(700, 400, 0, -100000)
-	wait("滚回顶上", func() bool { rc, ok := tt.Find(s); return ok && rc.H > 0 && rc.Y < 300 })
 }

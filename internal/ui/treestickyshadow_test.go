@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -42,11 +42,11 @@ func TestTreeStickyShadow(t *testing.T) {
 	if target < 0 {
 		t.Fatal("树里没有 internal/ui/f30_test.go")
 	}
-	wsOf(a.W, a.Ws).fileList.ScrollTo(target, wui.Start)
+	treeOf(a).list.ScrollTo(target, style.Start)
 	for range 4 {
 		tt.Frame()
 	}
-	if b, ok := wsOf(a.W, a.Ws).treeSpans[target]; ok { // 再滚半行：栈底下那行被顶住一半
+	if b, ok := treeBox(a, target); ok { // 再滚半行：栈底下那行被顶住一半
 		tt.Wheel(b.X+b.W/2, b.Y+b.H/2, 0, b.H/2)
 	}
 	tt.Move(1000, 400) // 指针挪开：底下那行悬停的底会盖过阴影

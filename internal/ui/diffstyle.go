@@ -4,6 +4,7 @@ import (
 	"github.com/lemoeade/grove/internal/ged"
 	"strings"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -13,12 +14,12 @@ import (
 // Diff 的颜色照 VS Code 的默认主题。改了的行的底色：diffEditor.insertedLineBackground #9bb95533、
 // removedLineBackground #ff000033，深浅色一样；ged 画在行底（Style.AddedLine / DeletedLine）。
 var (
-	diffAddedLine   = wui.RGBA(155, 185, 85, 0.2)
-	diffDeletedLine = wui.RGBA(255, 0, 0, 0.2)
+	diffAddedLine   = s.RGBA(155, 185, 85, 0.2)
+	diffDeletedLine = s.RGBA(255, 0, 0, 0.2)
 )
 
 // diffBase 是 Diff 里没改的行的底色（编辑器的默认底色；VS Code 风格是编辑器的底）。
-func diffBase(t *wui.Theme) wui.Color {
+func diffBase(t *wui.Theme) s.Color {
 	if vscode() {
 		return vsEditor(t)
 	}
@@ -29,11 +30,11 @@ func diffBase(t *wui.Theme) wui.Color {
 // removedTextBackground #ff0000 的两三成，叠在行底上。浅色里 #9ccc2c 的行号叠在浅绿的行底上看不清（对比度 1.6），
 // 换成深一点的绿（约 3.3）。
 func diffTint(ct *ged.Theme, t *wui.Theme) {
-	add := wui.Hex("#9ccc2c")
+	add := s.Hex("#9ccc2c")
 	if !t.Dark {
-		add = wui.Hex("#4f8a12")
+		add = s.Hex("#4f8a12")
 	}
-	ct.Added, ct.Deleted = add, wui.Hex("#ff0000")
+	ct.Added, ct.Deleted = add, s.Hex("#ff0000")
 }
 
 // scopeAt 是 Diff 旧的一边第 line 行所在的函数 / 类 / 标题（d.DiffOutline 里包着它的最里层符号）那一行的原文，

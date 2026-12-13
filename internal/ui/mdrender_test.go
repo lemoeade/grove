@@ -89,7 +89,7 @@ const diagramsMD = "# 图\n\n```mermaid\ngraph TD; A-->B\n```\n\n$$\nx^2+y^2=z^2
 func TestRenderHooks(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "m.md"), []byte(diagramsMD), 0o644)
-	a, tt, wait := newUI(t, ws, termState(t, false))
+	a, tt, wait := newUI(t, ws, "")
 	tt.SetScale(2) // Retina：跟没画过时猜的一样，不重画
 	f := &fakeRender{gate: make(chan struct{}), kinds: map[string]int{}}
 	opened := 0
@@ -156,7 +156,7 @@ func TestRenderHooks(t *testing.T) {
 func TestRenderVectorTheme(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	os.WriteFile(filepath.Join(root, "v.md"), []byte("# 矢量\n\n$$\n\\vec{v}=1\n$$\n\n```mermaid\ngraph TD; A-->B\n```\n"), 0o644)
-	a, tt, wait := newUI(t, ws, termState(t, false))
+	a, tt, wait := newUI(t, ws, "")
 	tt.SetScale(2)
 	tt.SetDark(false)
 	f := &fakeRender{gate: make(chan struct{}), kinds: map[string]int{}}

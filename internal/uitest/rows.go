@@ -5,6 +5,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/app/problems"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/lsp"
 )
@@ -51,17 +52,14 @@ func TreeRowRepo(row app.TreeRow) *app.Repo { return row.Repo }
 // TreeRowIsRepo 是这一行是仓库根。
 func TreeRowIsRepo(row app.TreeRow) bool { return row.Root }
 
+// TreeRowSeg 是这一行的最后一段目录（合并显示的空目录链有几段）。
+func TreeRowSeg(row app.TreeRow) files.Row { return row.Row }
+
 // TreeRowNote 是说明行的文字（"读取中…"之类）；普通的文件行为空。
 func TreeRowNote(row app.TreeRow) string { return row.Note }
 
 // TreeRowIsEdit 是这一行是新建 / 重命名的输入框。
 func TreeRowIsEdit(row app.TreeRow) bool { return row.Edit }
-
-// TreePressed 是文件树上按着（还没松开）的那一行的路径；没按着 ok 为 false。
-func TreePressed(a *app.App) (path string, ok bool) {
-	k, ok := a.Tree().TreePressed()
-	return k.Path, ok
-}
 
 // --- 右栏历史的行（app.HistRows / a.Hist().AllHistRows()）---
 

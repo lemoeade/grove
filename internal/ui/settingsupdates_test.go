@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -24,7 +22,7 @@ func TestSettingsUpdates(t *testing.T) {
 	if a.CanRun(app.Find("app.checkUpdates")) {
 		t.Fatal("没接 updater 时“检查更新…”该灰着")
 	}
-	st := wui.NewTester(SettingsView(a), 640, 560)
+	st := newTester(t, SettingsView(a), 640, 560)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
 	mustClick(t, st, i18n.T("更新"))

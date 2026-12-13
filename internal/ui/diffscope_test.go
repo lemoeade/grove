@@ -8,10 +8,33 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
+
+// foldScopes 是 Diff 里每条折叠条上写的所在符号，从上到下（和 ged 画折叠条一样：ged.ChangeAfter 找这段之后第一处改动，
+// 再用 scopeAt 认；后面没有改动的是空）。ged 还没画出来时是 nil。
+func foldScopes(d *docs.Doc) []string {
+	if d == nil || edViewOf(d).diff == nil {
+		return nil
+	}
+	rows := edViewOf(d).diff.Rows()
+	var out []string
+	for i, row := range rows {
+		if row.Kind != ged.Fold {
+			continue
+		}
+		text := ""
+		if old := ged.ChangeAfter(rows, i); old >= 0 {
+			text, _ = scopeAt(d, old)
+		}
+		out = append(out, text)
+	}
+	return out
+}
 
 // scopeFile 是两个长函数的 Go 文件（每个 40 行）；改了的是 First 和 Second 中间各一行，和一行超过 200 列的字符串。
 func scopeFile(changed bool) string {

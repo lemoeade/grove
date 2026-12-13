@@ -24,9 +24,8 @@ func TestStatusBarNarrow(t *testing.T) {
 	d := a.Ed().OpenFile(r, "main.go", true)
 	wait("main.go 读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
-	mustClick(t, tt, "编辑 main.go")
 	uitest.Select(d, 2, 0)
-	tt.Type("x")
+	d.Insert("x")
 	tt.Frame()
 	for _, z := range []int{100, 150, 175, 200, 250, 300} {
 		tt.SetSize(960, 600)

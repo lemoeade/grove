@@ -141,7 +141,7 @@ func TestWorktreeBlock(t *testing.T) {
 	// 移除：对话框写路径和"同时删除分支"，删掉后那一段也没了
 	a.UseRepo(pr)
 	tt.Advance(time.Second)
-	mustRightClick(t, tt, "feat2", i18n.T("移除工作树…"))
+	mustRightClickRow(t, tt, "feat2", i18n.T("移除工作树…"))
 	mustText(t, tt, i18n.Tf("移除工作树 %s？", "feat2"))
 	mustText(t, tt, newDir)
 	mustClick(t, tt, i18n.Tf("同时删除分支 %s", "feat2"))

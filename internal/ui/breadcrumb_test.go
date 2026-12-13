@@ -39,7 +39,7 @@ func TestBreadcrumbKeepsRepoName(t *testing.T) {
 		tt.SetSize(w, 880)
 		tt.Frame()
 		for i, s := range []string{repoLabel, fileLabel, "快速打开"} {
-			rc, ok := tt.Find(s)
+			rc, ok := tt.Visible(s)
 			if !ok {
 				t.Fatalf("宽 %d 时标题栏里没有 %q", w, s)
 			}
@@ -75,8 +75,8 @@ func TestBreadcrumbKeepsRepoName(t *testing.T) {
 	}
 }
 
-// 标题栏挤得面包屑一点宽度都没有（最窄的窗口放到最大的缩放）：面包屑这一行只在刚出来那一帧多要一帧量宽度，
-// 一直是 0 宽时不每帧都要重画（不然窗口一直 60 fps 地画）。
+// 标题栏挤得面包屑一点宽度都没有（最窄的窗口放到最大的缩放）：停着不动时不能每帧都要下一帧
+// （面包屑按量出来的宽度收，收完宽度又变的话会来回变，窗口一直画）。
 func TestBreadcrumbZeroWidthIdle(t *testing.T) {
 	root, _ := testutil.TempRepo(t)
 	ws := filepath.Join(t.TempDir(), "a-really-long-workspace-name-that-fills-the-title-bar.code-workspace")
@@ -92,14 +92,12 @@ func TestBreadcrumbZeroWidthIdle(t *testing.T) {
 	for range 5 {
 		tt.Frame()
 	}
-	if rc, ok := tt.Find("位置 demo/README.md"); !ok || rc.W > 0 {
-		t.Fatalf("测试要的是面包屑挤成 0 宽：%v %+v", ok, rc)
+	if rc, ok := tt.Visible("位置 demo/README.md"); ok {
+		t.Fatalf("测试要的是面包屑挤成 0 宽：%+v", rc)
 	}
 	tt.Advance(time.Second) // 缩放换了的动画走完
-	frames := 0
-	winOf(a.W).beforeFrame = func() { frames++ }
-	tt.Advance(time.Second)
-	if frames > 2 {
-		t.Errorf("面包屑 0 宽时停着不动一秒画了 %d 帧，不该每帧都要下一帧", frames)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Error("面包屑 0 宽时停着不动还要下一帧，窗口会一直画")
 	}
 }

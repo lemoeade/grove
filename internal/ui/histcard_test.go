@@ -71,7 +71,7 @@ func TestFoldRefs(t *testing.T) {
 }
 
 // histUI 开一个带历史的界面，等历史读完。
-func histUI(t *testing.T, repo *testutil.Repo, commits int) (*app.App, *wui.Tester, func(string, func() bool), *app.Repo) {
+func histUI(t *testing.T, repo *testutil.Repo, commits int) (*app.App, *uitest.Tester, func(string, func() bool), *app.Repo) {
 	t.Helper()
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
 	r := uitest.Repos(a)[0]
@@ -117,7 +117,7 @@ func TestHistDayHeader(t *testing.T) {
 	// 滚到第二天中间：它的段头钉在顶上，盖不住滚上来的那行
 	ci := slices.IndexFunc(uitest.Commits(h), func(c git.Commit) bool { return c.Subject == "第 1 天 5" })
 	i := slices.Index(rows, app.HistRow{CI: ci, File: -1})
-	wsOf(a.W, a.Ws).histList.ScrollTo(i, wui.Start)
+	a.Win().ListDo(app.ListHistory, app.ScrollStart, i)
 	tt.Frame()
 	tt.Frame()
 	head, ok := tt.Find(groupLabel(uitest.Commits(h)[ci].Date, time.Now()))
@@ -141,7 +141,7 @@ func TestHistDayHeader(t *testing.T) {
 	}
 
 	// 一天最后一个提交的文件行往下：跳过下一天的段头，落在提交上
-	wsOf(a.W, a.Ws).histList.ScrollTo(0, wui.Start)
+	a.Win().ListDo(app.ListHistory, app.ScrollStart, 0)
 	tt.Frame()
 	tt.Frame()
 	mustClickRow(t, tt, "第 2 天 0")

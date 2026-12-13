@@ -4,33 +4,10 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
-
-// foldScopes 是 Diff 里每条折叠条上写的所在符号，从上到下（和 ged 画折叠条一样：ged.ChangeAfter 找这段之后第一处改动，
-// 再用 scopeAt 认；后面没有改动的是空）。ged 还没画出来时是 nil。
-func foldScopes(d *docs.Doc) []string {
-	if d == nil || viewOf(d).diff == nil {
-		return nil
-	}
-	rows := viewOf(d).diff.Rows()
-	var out []string
-	for i, row := range rows {
-		if row.Kind != ged.Fold {
-			continue
-		}
-		text := ""
-		if old := ged.ChangeAfter(rows, i); old >= 0 {
-			text, _ = scopeAt(d, old)
-		}
-		out = append(out, text)
-	}
-	return out
-}
 
 // 新文件只有一边有内容：选着并排也画成一栏（统一），并排 / 统一的按钮灰着；有两边的照旧并排。
 // 底栏写"未暂存的改动"（git 的叫法在悬停提示里）。

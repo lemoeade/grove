@@ -6,7 +6,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 这个文件让面板（侧栏、底栏、放在右边的终端、右栏）放得进窗口：每帧按窗口大小算出能给面板的地方，
+// 这个文件让面板（侧栏、底栏、放在右边的终端、右栏）放得进窗口：每跳一次按窗口大小算出能给面板的地方，
 // 交给 workspace.Panels.Fit 收开着的面板，中间的编辑区至少留 mainMinW × mainMinH（窗口太小时留一半）；拖条最多拖到窗口还放得下的地方。
 
 const (

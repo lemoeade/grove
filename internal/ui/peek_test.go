@@ -30,14 +30,14 @@ func TestPeekCardUI(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	for _, s := range []string{"第 1 / 2 处改动", "−1", "+1", "2", "丢弃", "暂存", "在 Diff 中打开"} {
-		if !shown(tt, s) {
+		if !shows(tt, s) {
 			t.Fatalf("卡上没有 %q：%q", s, tt.Texts())
 		}
 	}
 	tt.Click("下一处改动")
 	tt.Frame()
 	tt.Frame()
-	if !shown(tt, "第 2 / 2 处改动") || !shown(tt, "新增 1 行，HEAD 里没有") {
+	if !shows(tt, "第 2 / 2 处改动") || !shows(tt, "新增 1 行，HEAD 里没有") {
 		t.Fatalf("↓ 后：%q", tt.Texts())
 	}
 	tt.Click("上一处改动")
@@ -50,7 +50,7 @@ func TestPeekCardUI(t *testing.T) {
 	if got := uitest.Line(d, 1); got != "2" || !d.Modified() {
 		t.Fatalf("还原后第 2 行 %q，脏 %v", got, d.Modified())
 	}
-	if !shown(tt, "第 1 / 1 处改动") {
+	if !shows(tt, "第 1 / 1 处改动") {
 		t.Fatalf("还原后卡落到剩下那块：%q", tt.Texts())
 	}
 	if b, ok := tt.Find("暂存"); !ok || b.W == 0 {
@@ -58,7 +58,7 @@ func TestPeekCardUI(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
-	if uitest.PeekDoc(a) != nil || shown(tt, "第 1 / 1 处改动") {
+	if uitest.PeekDoc(a) != nil || shows(tt, "第 1 / 1 处改动") {
 		t.Fatalf("Esc 该关：%+v", uitest.Peek(a))
 	}
 	if a.Ed().TogglePeek(d, 4) || uitest.PeekDoc(a) != nil { // 不接：ged 照旧选中那一行
@@ -88,7 +88,7 @@ func TestPeekCardCapsLines(t *testing.T) {
 	}
 	tt.Frame()
 	tt.Frame()
-	if !shown(tt, "−20000") || !shown(tt, "还有 19700 行没列出来，在 Diff 中打开看全部") {
+	if !shows(tt, "−20000") || !shows(tt, "还有 19700 行没列出来，在 Diff 中打开看全部") {
 		t.Fatalf("卡：%q", tt.Texts()[:min(len(tt.Texts()), 20)])
 	}
 	if n := len(tt.Texts()); n > 2000 {

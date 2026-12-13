@@ -202,7 +202,7 @@ func TestHistoryGraph(t *testing.T) {
 	if a.Hist().HistGraph(r) {
 		t.Error("搜索结果也画了提交图")
 	}
-	if w := histGraphW(a.Hist().HistDots, a.Hist().HistGraph, r); w != graphWidth(1) {
+	if w := histGraphW(a.Hist(), r); w != graphWidth(1) {
 		t.Errorf("搜索时图格宽 %.1f，应为 %.1f", w, graphWidth(1))
 	}
 	if n := count(x0, find("登录校验").Y, x0+graphWidth(3), find("登录页").Y+find("登录页").H, lane(2)); n > 0 {
@@ -256,13 +256,13 @@ func TestHistoryGraph(t *testing.T) {
 	if n := count(gx(0)-2, top.Y, gx(0)+2, top.Y+top.H, orange); n == 0 {
 		t.Error("虚线没穿过 topic 那行连到 HEAD")
 	}
-	if l, hi := dirtyLine(r); l != 0 || hi != 1 {
-		t.Errorf("虚线在泳道 %d、连到第 %d 个提交，应为泳道 0、第 1 个（HEAD）", l, hi)
+	if to := dirtyLine(r); to != (dirtyTo{lane: 0, head: 1}) {
+		t.Errorf("虚线在泳道 %d、连到第 %d 个提交，应为泳道 0、第 1 个（HEAD）", to.lane, to.head)
 	}
 
 	// 开关在头部的右键菜单里：关了图格没了，记进 state.json，新开的 App 也是关的
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if !uitest.Layout(a).HistNoGraph || a.Hist().HistGraph(r) || histGraphW(a.Hist().HistDots, a.Hist().HistGraph, r) != 0 {
+	if !uitest.Layout(a).HistNoGraph || a.Hist().HistGraph(r) || histGraphW(a.Hist(), r) != 0 {
 		t.Fatal("点了提交图开关没关掉")
 	}
 	a.Flush()
@@ -275,7 +275,7 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	b.Close()
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if uitest.Layout(a).HistNoGraph || histGraphW(a.Hist().HistDots, a.Hist().HistGraph, r) != graphWidth(3) {
+	if uitest.Layout(a).HistNoGraph || histGraphW(a.Hist(), r) != graphWidth(3) {
 		t.Error("再点一下提交图没回来")
 	}
 }

@@ -11,9 +11,10 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 临时仓库上走一遍文件树里的文件操作：⌘N 新建文件（输入框在树里、回车建、打开、焦点给编辑器）、
+// 临时仓库上走一遍文件树里的文件操作：⌘N 新建文件（输入框在树里、回车建、打开；焦点给编辑器见 TestNewFileFocus）、
 // 名字不行时红字提示、Esc 取消、右键新建文件夹、F2 重命名（先选中扩展名之前那段）、
 // ⌘⌫ 先确认再移到废纸篓（废纸篓换成测试目录）。
 func TestTreeFileOps(t *testing.T) {
@@ -26,7 +27,7 @@ func TestTreeFileOps(t *testing.T) {
 		return os.Rename(p, filepath.Join(trashDir, filepath.Base(p)))
 	})
 	r := uitest.Repos(a)[0]
-	a.Exec("view.files")
+	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Tree().EnsureFiles(r)
 	wait("文件树", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("a.txt") })
@@ -55,7 +56,7 @@ func TestTreeFileOps(t *testing.T) {
 	tt.Key(0, wui.KeyEnter)
 	wait("建好并打开", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && uitest.Rel(d) == "notes/todo.md" && uitest.Buf(d) != nil && tt.Focused("编辑 todo.md") && tt.HasText("todo.md")
+		return d != nil && uitest.Rel(d) == "notes/todo.md" && uitest.Buf(d) != nil && tt.HasText("todo.md")
 	})
 	if _, err := os.Stat(filepath.Join(root, "notes", "todo.md")); err != nil {
 		t.Fatal(err)
@@ -63,7 +64,13 @@ func TestTreeFileOps(t *testing.T) {
 
 	// 右键 notes → 新建文件夹…
 	wait("树里有 notes", func() bool { return !uitest.Files(r).Loading && tt.HasText("notes") })
-	mustRightClickRow(t, tt, "notes", "新建文件夹…")
+	b := pathBox(t, a, "notes")
+	tt.RightClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.Frame()
+	if err := chooseMenu(t, tt, "新建文件夹…"); err != nil {
+		t.Fatalf("右键 notes：%v；菜单=%q", err, shownMenu(t, tt))
+	}
+	tt.Frame()
 	wait("文件夹输入框", func() bool { return tt.Focused("新文件夹名") })
 	tt.Type("drafts")
 	tt.Key(0, wui.KeyEnter)
@@ -106,4 +113,22 @@ func TestTreeFileOps(t *testing.T) {
 
 func hasFile(r *app.Repo, rel string) bool {
 	return uitest.Files(r).Loaded && !uitest.Files(r).Loading && uitest.Files(r).Has(rel)
+}
+
+// ⌘N 建好文件以后焦点在它的编辑器里，接着就能打字。
+func TestNewFileFocus(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Tree().EnsureFiles(r)
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
+	tt.Key(wui.Cmd, wui.KeyN)
+	wait("输入框", func() bool { return tt.Focused("新文件名") })
+	tt.Type("notes/todo.md")
+	tt.Key(0, wui.KeyEnter)
+	wait("建好并打开，焦点在编辑器", func() bool {
+		d := a.Ed().CurrentDoc()
+		return d != nil && uitest.Rel(d) == "notes/todo.md" && uitest.Buf(d) != nil && tt.Focused("编辑 todo.md")
+	})
 }

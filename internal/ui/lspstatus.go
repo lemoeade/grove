@@ -3,6 +3,7 @@ package ui
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -89,84 +90,94 @@ func lspTipLines(in app.LSPServerInfo) []string {
 	return lines
 }
 
-// firstLine 是 s 的第一行。
-func firstLine(s string) string {
-	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
-	return s
+// lspItem 是状态栏语言服务器那一项写的：几个服务器的名字、转不转圈、有没有出错的、字要不要更淡。
+type lspItem struct {
+	names      string // ", " 连起来，菜单上用
+	shown      string // 状态栏上的字：找不到的带"未找到"
+	label, tip string
+	spin       bool
+	failed     bool
+	dim        bool
 }
 
-// lspStatus 是状态栏的语言服务器那一项（当前标签有开着的语言服务器时；主服务器、附加的几个合成一项）。
-// 状态栏挤（statusTight）时不写名字，只在转圈或出错时留那个小图标。
-func lspStatus(proc *app.Process, actApp execActs, actLSP app.LSPMod, c *wui.Context, fit statusFit) {
-	ins := actLSP.LSPStatuses()
+func lspItemOf(ins []app.LSPServerInfo) lspItem {
 	if len(ins) == 0 {
-		return
+		return lspItem{}
 	}
-	t := c.Theme()
-	names := make([]string, len(ins))
-	shown := make([]string, len(ins))
-	spin, failed, dim := false, false, true
+	names, shown := make([]string, len(ins)), make([]string, len(ins))
+	it := lspItem{dim: true, label: lspStatusesLabel(ins), tip: lspStatusesTip(ins)}
 	for i, in := range ins {
 		names[i], shown[i] = in.Name, in.Name
 		switch in.State {
 		case lsp.Missing:
 			shown[i] = i18n.Tf("%s 未找到", in.Name)
 		case lsp.Starting:
-			spin = true
+			it.spin = true
 		case lsp.Ready:
-			spin = spin || in.Progress != "" // 就绪了还在加载（进度）也转
+			it.spin = it.spin || in.Progress != "" // 就绪了还在加载（进度）也转
 		case lsp.Failed:
-			failed = true
+			it.failed = true
 		}
 		switch in.State {
 		case lsp.Missing, lsp.Disabled, lsp.Stopped, lsp.Idle:
 		default:
-			dim = false
+			it.dim = false
 		}
 	}
-	if fit == statusTight && !spin && !failed {
-		return
-	}
-	fg := t.TextMuted
-	if dim {
-		fg = t.TextMuted.Alpha(0.7)
-	}
-	x := wui.Row(c).Gap(4).AlignItems(wui.Center).Shrink(0).Cursor(wui.CursorPointer).
-		Label(lspStatusesLabel(ins)).Tooltip(lspStatusesTip(ins))
-	if x.Hovered() {
-		fg = t.Text
-	}
-	x.Children(func() {
-		// 转圈、圆点总占着一个小图标的位置（没有时空着）：进度来来去去，名字和左边几项不跳
-		wui.Row(c).Size(iconInline, iconInline).Shrink(0).AlignItems(wui.Center).Justify(wui.Center).Children(func() {
-			switch {
-			case spin:
-				wui.Spinner(c).Size(iconInline, iconInline)
-			case failed:
-				wui.Box(c).Size(lspDotD, lspDotD).Radius(lspDotD / 2).Background(t.Warning).Shrink(0)
-			}
+	it.names, it.shown = strings.Join(names, ", "), strings.Join(shown, ", ")
+	return it
+}
+
+// lspStatus 是状态栏的语言服务器那一项（当前标签有开着的语言服务器时；主服务器、附加的几个合成一项）。
+// 状态栏挤（statusTight）时不写名字，只在转圈或出错时留那个小图标。
+func lspStatus(proc *app.Process, actApp execActs, actLSP app.LSPMod, fit *wui.Memo[statusFit]) {
+	it := read(func() lspItem { return lspItemOf(actLSP.LSPStatuses()) })
+	tight := func() bool { return fit.Get() == statusTight }
+	wui.Show(func() bool {
+		v := it.Get()
+		return v.names != "" && (!tight() || v.spin || v.failed)
+	}, func() {
+		x := wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
+			style.Dynamic(func() style.Attr {
+				if it.Get().dim {
+					return style.TextColor(style.Palette.TextMuted.Alpha(0.7))
+				}
+				return style.TextColor(style.Palette.TextMuted)
+			}), style.Hover(style.TextColor(style.Palette.Text))).
+			Label(func() string { return it.Get().label }).Tooltip(func() string { return it.Get().tip })
+		x.Children(func() {
+			// 转圈、圆点总占着一个小图标的位置（没有时空着）：进度来来去去，名字和左边几项不跳
+			wui.Row().Style(style.Width(iconInline), style.Height(iconInline), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				wui.Show(func() bool { return it.Get().spin }, func() {
+					wui.Spinner().Style(style.Width(iconInline), style.Height(iconInline))
+				}, func() {
+					wui.Show(func() bool { return it.Get().failed }, func() {
+						wui.Box().Style(style.Width(lspDotD), style.Height(lspDotD), style.Radius(lspDotD/2), style.Background(style.Palette.Warning), style.NoShrink(true))
+					})
+				})
+			})
+			wui.Show(func() bool { return !tight() }, func() {
+				wui.Text(func() string { return it.Get().shown }).Style(style.FontSize(10.5), style.SingleLine(true), style.NoShrink(true))
+			})
 		})
-		if fit != statusTight {
-			wui.Text(c, strings.Join(shown, ", ")).FontSize(10.5).TextColor(fg).SingleLine().Shrink(0)
-		}
+		menuButton(x, func(m menu) { lspMenu(proc, actApp, actLSP, m, strings.Split(it.Peek().names, ", ")) })
 	})
-	menuButton(x, func(m menu) { lspMenu(proc, actApp, actLSP, m, names) })
 }
 
 // lspMenu 是点状态栏语言服务器那一项弹的菜单：重启、停止都对这个文件的几个服务器一起。
 func lspMenu(proc *app.Process, actApp execActs, actLSP app.LSPMod, m menu, names []string) {
 	all := strings.Join(names, ", ")
-	if m.Item(i18n.Tf("重启 %s", all)).Chosen() {
+	m.Item(i18n.Tf("重启 %s", all)).Do(func() {
 		actLSP.LSPRestart(names...)
-	}
-	if m.Item(i18n.Tf("停止 %s", all)).Chosen() {
+	})
+	m.Item(i18n.Tf("停止 %s", all)).Do(func() {
 		actLSP.LSPStop(names...)
-	}
+	})
 	m.Separator()
-	if shortcut(m.Item(i18n.T("显示语言服务器日志")), "lsp.log").Chosen() {
+	shortcut(m.Item(i18n.T("显示语言服务器日志")), "lsp.log").Do(func() {
 		actLSP.ShowLSPLog()
-	}
-	if m.Item(i18n.T("语言服务器设置…")).Chosen() {
+	})
+	m.Item(i18n.T("语言服务器设置…")).Do(func() {
 		OpenSettingsPage(proc, actApp.Exec, lspPageName)
-	}
+	})
 }

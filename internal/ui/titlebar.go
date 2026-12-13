@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -22,61 +23,62 @@ import (
 //
 // 左右两组都 Grow(1)（基准宽 0），所以中间的按钮正好居中。行高固定 barHeight，红绿灯（TrafficLights）
 // 和图标的中心都在 barHeight/2；字的墨迹比图标低半点，标题栏上的字都加 textNudge 往上挪回来。
-func titleBar(a *app.App, c *wui.Context) {
+func titleBar(a *app.App) {
+	c := wui.Current()
 	bar := c.TitleBar()
-	if bar != winOf(a.W).lastBar { // 红绿灯占的位置变了（启动、全屏）记一笔，对齐用；按窗口记
-		winOf(a.W).lastBar = bar
-		log.Printf("标题栏：窗口按钮 %+v，行高 %v，红绿灯放在 %+v", bar, barHeight, TrafficLights)
-	}
-	st := winOf(a.W)
-	r := a.Ws.Current()
-	tb := wui.Row(c).Height(barHeight).Padding(0, bar.Right+8, 0, bar.Left+8).Gap(10).
-		AlignItems(wui.Center).Shrink(0).DragWindow()
-	tb.Children(func() {
-		wui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(wui.Center).Children(func() {
-			toggleButton(c, iconSidebar, st.cachedTip(i18n.T("侧栏"), "view.sidebar"), a.W.Lay.Sidebar, func() { a.Exec("view.sidebar") })
-			wsButton(a.W, a.Ws, a, a.Ops(), a.Repos(), a.Space(), c)
+	wui.Watch(bar.Get, func(b, _ wui.TitleBar) { // 红绿灯占的位置（启动、全屏时变）记一笔，对齐用
+		log.Printf("标题栏：窗口按钮 %+v，行高 %v，红绿灯放在 %+v", b, barHeight, TrafficLights)
+	})
+	wui.Row().Style(style.Height(barHeight), style.Gap(10), style.Align(style.Center), style.NoShrink(true), style.Dynamic(func() style.Attr {
+		b := bar.Get()
+		return style.Padding(0, b.Right+8, 0, b.Left+8)
+	})).DragWindow().Children(func() {
+		wui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+			toggleButton(iconSidebar, app.Tip(i18n.T("侧栏"), "view.sidebar"), func() bool { return a.W.Lay.Sidebar }, func() { a.Exec("view.sidebar") })
+			wsButton(a.W, a.Ws, a, a.Ops(), a.Repos(), a.Space())
 			// ‹ › 挨着，看着是一对
-			wui.Row(c).AlignItems(wui.Center).Shrink(0).Children(func() {
-				back, fwd := st.cachedTip(i18n.T("后退"), "nav.back"), st.cachedTip(i18n.T("前进"), "nav.forward")
-				toolButton(c, iconChevronLeft, back, !a.Ed().CanBack(), a.Ed().Back)
-				toolButton(c, iconChevronRight, fwd, !a.Ed().CanForward(), a.Ed().Forward)
+			wui.Row().Style(style.Align(style.Center), style.NoShrink(true)).Children(func() {
+				ed := a.Ed()
+				toolButton(iconChevronLeft, app.Tip(i18n.T("后退"), "nav.back"), func() bool { return !ed.CanBack() }, ed.Back)
+				toolButton(iconChevronRight, app.Tip(i18n.T("前进"), "nav.forward"), func() bool { return !ed.CanForward() }, ed.Forward)
 			})
-			breadcrumb(a.W, a.Ed(), a.Tree(), a.Hist(), a.Term(), a.Win(), c, tb)
+			breadcrumb(a.W, a.Ed(), a.Tree(), a.Hist(), a.Term(), a.Win())
 		})
-		quickOpen(st, a.Exec, c)
-		wui.Row(c).Grow(1).MinWidth(0).Gap(2).AlignItems(wui.Center).Justify(wui.End).Children(func() {
-			if r != nil {
-				repoControls(a.W, a.Ws, a.Git(), a.Hist(), a.Ops(), a.Palette(), c, r)
-				divider(c)
-			}
-			toggleButton(c, iconRightbar, st.cachedTip(i18n.T("右栏（历史）"), "view.right"), a.W.Lay.RightBar, func() { a.Exec("view.right") })
-			toggleButton(c, iconBottombar, st.cachedTip(i18n.T("底栏（终端 / 输出）"), "view.bottom"), a.W.Lay.BottomBar, func() { a.Exec("view.bottom") })
+		quickOpen(a.Exec)
+		wui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2), style.Align(style.Center), style.Justify(style.End)).Children(func() {
+			remake(a.Ws.Current, func(r *app.Repo) {
+				if r != nil {
+					repoControls(a.W, a.Ws, a.Git(), a.Hist(), a.Ops(), a.Palette(), r)
+					divider()
+				}
+			})
+			toggleButton(iconRightbar, app.Tip(i18n.T("右栏（历史）"), "view.right"), func() bool { return a.W.Lay.RightBar }, func() { a.Exec("view.right") })
+			toggleButton(iconBottombar, app.Tip(i18n.T("底栏（终端 / 输出）"), "view.bottom"), func() bool { return a.W.Lay.BottomBar }, func() { a.Exec("view.bottom") })
 		})
 	})
 }
 
 // wsButton 是工作区名（空工作区写"没有打开的工作区"），点开是工作区菜单。
-func wsButton(win *app.Window, wsp *app.Workspace, actApp execActs, actOps app.OpsMod, actRepos app.ReposMod, actSpace app.SpaceMod, c *wui.Context) {
-	t := c.Theme()
-	st := winOf(win)
-	name := wsp.WsName()
-	var label string
-	if wsp.WsPath == "" {
-		name = i18n.T("没有打开的工作区")
-		label = name
-	} else {
-		label = st.cachedFmt(fmtWorkspace, name, "", func() string { return i18n.Tf("工作区 %s", name) })
+func wsButton(win *app.Window, wsp *app.Workspace, actApp execActs, actOps app.OpsMod, actRepos app.ReposMod, actSpace app.SpaceMod) {
+	name := read(func() string {
+		if wsp.WsPath == "" {
+			return i18n.T("没有打开的工作区")
+		}
+		return wsp.WsName()
+	})
+	label := func() string {
+		if n := name.Get(); wsp.WsPath != "" {
+			return i18n.Tf("工作区 %s", n)
+		}
+		return name.Get()
 	}
-	b := wui.ButtonBase(c).Label(label).Gap(4).AlignItems(wui.Center).Padding(3, 6).Radius(6).
-		Cursor(wui.CursorPointer).Tooltip(wsp.WsPath).MinWidth(0).MaxWidth(200).Shrink(0) // 面包屑先缩
-	if b.Hovered() {
-		b.Background(toolFill(t, 0.06))
-	}
+	b := wui.ButtonBase().Label(label).Tooltip(read(func() string { return wsp.WsPath })).Style(style.Gap(4), style.Align(style.Center), style.Padding(3, 6), style.Radius(6),
+		style.Cursor(style.CursorPointer), style.MinWidth(0), style.MaxWidth(200), style.NoShrink(true), // 面包屑先缩
+		style.Hover(style.Background(toolFill(theme(), 0.06))))
 	b.Children(func() {
-		wui.Icon(c, iconLayers).FontSize(iconRow).TextColor(t.TextMuted)
-		wui.Text(c, name).FontSize(bodyFont).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Margin(0, 0, textNudge, 0)
-		wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
+		wui.Icon(iconLayers).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted))
+		wui.Text(name).Style(style.FontSize(bodyFont), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
+		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 	})
 	menuButton(b, func(m menu) { wsMenu(win, wsp, actApp, actOps, actRepos, actSpace, m) })
 }
@@ -84,133 +86,29 @@ func wsButton(win *app.Window, wsp *app.Workspace, actApp execActs, actOps app.O
 // breadcrumb 是当前标签的位置：仓库 › 目录 › 文件，目录太深时中间收成"…"，位置不够时见 crumbFit。
 // 仓库和目录段点开是那个目录的菜单（在文件树里显示、子目录、文件），文件段点了在文件树里显示它。
 // 每段的文字带标签"位置 仓库/路径"，免得测试按文字找文件树里同名的行时找到这里。仓库外的文件只显示路径。
-// tb 是整条标题栏，用来算这一帧窗口变了多宽。
-func breadcrumb(win *app.Window, actEd app.EdMod, actTree app.TreeMod, actHist app.HistMod, actTerm app.TermMod, actWin app.WinMod, c *wui.Context, tb wui.Element) {
-	set := win.Settings()
-	st := winOf(win)
-	t := c.Theme()
-	d := actEd.CurrentDoc()
-	if d == nil {
-		return
-	}
-	tip := d.Abs
-	if tip == "" {
-		tip = d.Where()
-	}
-	r, rel := actEd.RepoOf(d), d.Rel
-	if app.IsLocalCompare(d) { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
-		tip = app.CompareRight(d)
-		r, rel = actHist.LocalCompareFile(d)
-	}
-	// 这一行 Grow(1)，宽度就是左边那组剩下的位置、和内容无关：拿上一帧的宽度，窗口这一帧变了多宽，左右两组各分一半。
-	// 新出来的这一行还没有上一帧（框整个是零），先不限宽、再要一帧；排过、只是挤得一点宽度都没有的（位置不是零）
-	// 不再要：不然每帧都要下一帧，窗口一直画。ClipX 兜底：算差了也不画到快速打开上。
-	row := wui.Row(c).Gap(1).AlignItems(wui.Center).MinWidth(0).Grow(1).Shrink(1).ClipX()
-	lb := row.LayoutBounds()
-	avail := lb.W
-	if lb == (wui.Rect{}) {
-		c.AnimationFrame()
-	} else if w, _ := c.Size(); avail > 0 && tb.LayoutBounds().W > 0 {
-		avail += (w - tb.LayoutBounds().W) / 2
+func breadcrumb(win *app.Window, actEd app.EdMod, actTree app.TreeMod, actHist app.HistMod, actTerm app.TermMod, actWin app.WinMod) {
+	// 这一行 Grow(1)，宽度就是左边那组剩下的位置、和内容无关，所以按它收不会来回变。ClipX 兜底：算差了也不画到快速打开上。
+	row := wui.Row().Style(style.Gap(1), style.Align(style.Center), style.MinWidth(0), style.Grow(1), style.Basis(0), style.Overflow(style.ClipX))
+	size := row.Size()
+	at := read(func() crumbAt { return crumbOf(actEd, actHist) })
+	type key struct {
+		at  crumbAt
+		fit crumbLayout
 	}
 	row.Children(func() {
-		// 标签的类型（文件、Diff、历史版本）的图标挨着最后的文件名那段
-		// 文件按类型上色（fileGlyph）
-		ic := docKindIcon(d)
-		if ic == nil {
-			ic = iconFile
-		}
-		kind := func() { // 墨迹（彩色底块是块的边）离文件名 3.5
-			if ic == iconFile {
-				gap := float32(-2)
-				if set.TreeIconsPlain {
-					gap = -3.5
-				}
-				fileGlyph(set, c, d.Abs, false).Shrink(0).Margin(0, gap, 0, 2)
-				return
+		wui.DynamicOn(func() key {
+			k := key{at: at.Get()}
+			if k.at.repo != nil && k.at.rel != "" {
+				dirs, file := k.at.parts()
+				k.fit = crumbFit(size.Get().Width, k.at.repo.Name, dirs, file)
 			}
-			wui.Icon(c, ic).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0).Margin(0, -3.5, 0, 2)
-		}
-		if r == nil || rel == "" {
-			kind()
-			wui.Text(c, tip).FontSize(barFont).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Tooltip(tip).
-				Margin(0, 0, textNudge, 4)
-			return
-		}
-		cc := crumbCached(st, c, avail, set.ZoomPercent(), r, rel, d.Rev(), tip)
-		l := cc.layout
-		crumb(actTree, actTerm, actEd, actWin, c, r, "", r.Name, cc.repoLabel, cc.repoTip, false).MaxWidth(l.repoMax)
-		sep := func() {
-			wui.Text(c, "›").FontSize(barFont).TextColor(t.TextMuted.Alpha(0.6)).Shrink(0).Margin(0, 0, textNudge, 0)
-		}
-		for i := 0; i < len(cc.segs); i++ {
-			sep()
-			if i == l.lo && l.hi > l.lo {
-				crumbMore(actTree, actTerm, actEd, actWin, c, r, cc.dirs, l.lo, l.hi, cc.moreTip)
-				i = l.hi - 1
-				continue
+			return k
+		}, func(k key) {
+			if k.at != (crumbAt{}) {
+				crumbs(win.Settings(), actEd, actTree, actTerm, actWin, k.at, k.fit)
 			}
-			seg := cc.segs[i]
-			crumb(actTree, actTerm, actEd, actWin, c, r, seg.path, seg.name, seg.label, seg.tip, false)
-		}
-		sep()
-		kind()
-		crumb(actTree, actTerm, actEd, actWin, c, r, rel, cc.file, cc.fileLabel, "", true).MaxWidth(l.fileMax).Tooltip(cc.fileTip)
-	})
-}
-
-// crumbCached 缓存面包屑的分段、标签、提示与 crumbFit 布局，输入未变时免去每帧 Split/MeasureText/i18n.Tf。
-func crumbCached(st *winState, c *wui.Context, avail float32, zoom int, r *app.Repo, rel, commit, tip string) *crumbCache {
-	key := crumbCacheKey{
-		avail:  avail,
-		zoom:   zoom,
-		root:   r.Root,
-		repo:   r.Name,
-		rel:    rel,
-		commit: commit,
-		tip:    tip,
-		lang:   i18n.Lang(),
-	}
-	cc := &st.crumbs
-	if cc.valid && cc.key == key {
-		return cc
-	}
-	dirs := strings.Split(rel, "/")
-	file := dirs[len(dirs)-1]
-	dirs = dirs[:len(dirs)-1]
-	if commit != "" {
-		file += " @ " + commit
-	}
-	l := crumbFit(c, avail, r.Name, dirs, file)
-	repoLabel := i18n.Tf("位置 %s", r.Name)
-	segs := cc.segs[:0]
-	for i := range dirs {
-		p := strings.Join(dirs[:i+1], "/")
-		segs = append(segs, crumbSeg{
-			path:  p,
-			name:  dirs[i],
-			label: repoLabel + "/" + p,
-			tip:   r.Root + "/" + p,
 		})
-	}
-	moreTip := ""
-	if l.hi > l.lo {
-		moreTip = strings.Join(dirs[l.lo:l.hi], "/")
-	}
-	*cc = crumbCache{
-		valid:     true,
-		key:       key,
-		file:      file,
-		fileLabel: repoLabel + "/" + files.JoinPath(files.DirOf(rel), file),
-		fileTip:   i18n.Tf("%s\n点一下在文件树里显示", tip),
-		repoLabel: repoLabel,
-		repoTip:   r.Root,
-		moreTip:   moreTip,
-		dirs:      dirs,
-		segs:      segs,
-		layout:    l,
-	}
-	return cc
+	})
 }
 
 // crumbDirs 是面包屑最多显示几层目录：第一层和最后几层，中间的收成"…"。
@@ -232,7 +130,7 @@ type crumbLayout struct {
 // 先缩目录段（一行里只有它们 Shrink），按每段缩到 crumbDirMin 算还放不下，就把目录全收进"…"
 // （仓库 › … › 文件）；再不够缩文件段，文件段到 crumbFileMin 了才缩仓库段。
 // avail 是这一行能用的宽度，0 为还不知道（只收中间的目录）。
-func crumbFit(c *wui.Context, avail float32, repo string, dirs []string, file string) crumbLayout {
+func crumbFit(avail float32, repo string, dirs []string, file string) crumbLayout {
 	l := crumbLayout{repoMax: crumbRepoMax, fileMax: crumbFileMax}
 	if n := len(dirs) - crumbDirs; n > 0 {
 		l.lo, l.hi = 1, n+1
@@ -240,11 +138,8 @@ func crumbFit(c *wui.Context, avail float32, repo string, dirs []string, file st
 	if avail <= 0 {
 		return l
 	}
-	w := func(s string) float32 {
-		x, _ := c.MeasureText(0, wui.Span{Text: s, Size: 12})
-		return x + 8 // 左右各 4 的内边距
-	}
-	sep := w("›") - 8 + 2 // 分隔符和它两边各 1 的间隔
+	w := func(s string) float32 { return wui.ShapeText(s, style.FontSize(barFont), 0).Width + 8 } // 左右各 4 的内边距
+	sep := w("›") - 8 + 2                                                                         // 分隔符和它两边各 1 的间隔
 	more := sep + w("…")
 	room := avail - 10.5 - sep // 文件段前面的类型图标（12，左右边距 2 和 −3.5）和分隔符
 	repoW, fileW := min(w(repo), crumbRepoMax), min(w(file), crumbFileMax)
@@ -274,21 +169,12 @@ func crumbFit(c *wui.Context, avail float32, repo string, dirs []string, file st
 }
 
 // crumbMore 是面包屑里收起来的目录 dirs[lo:hi]：点开列出它们，每个是那个目录的菜单。
-func crumbMore(actTree app.TreeMod, actTerm app.TermMod, actEd app.EdMod, actWin app.WinMod, c *wui.Context, r *app.Repo, dirs []string, lo, hi int, tip string) {
-	t := c.Theme()
-	b := wui.ButtonBase(c).Label(i18n.T("位置 省略的目录")).Padding(2, 4).Radius(ctlRadius).Shrink(0).Cursor(wui.CursorPointer).
-		Tooltip(tip)
-	if b.Hovered() {
-		b.Background(toolFill(t, 0.06))
-		actTree.EnsureFiles(r)
-	}
-	b.Children(func() {
-		wui.Text(c, "…").FontSize(barFont).TextColor(t.TextMuted).SingleLine().Margin(0, 0, textNudge, 0)
-	})
-	b.Menu(func(m *wui.Menu) {
+func crumbMore(actTree app.TreeMod, actTerm app.TermMod, actEd app.EdMod, actWin app.WinMod, r *app.Repo, dirs []string, lo, hi int) {
+	b := crumb("…", i18n.T("位置 省略的目录"), false, func() { actTree.EnsureFiles(r) }).Style(style.NoShrink(true)).Tooltip(strings.Join(dirs[lo:hi], "/"))
+	menuButton(b, func(m menu) {
 		for i := lo; i < hi; i++ { // 几个目录的菜单分 crumbMenuTotal 项
 			path := strings.Join(dirs[:i+1], "/")
-			m.Submenu(dirs[i], func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0, crumbMenuTotal/(hi-lo)) })
+			m.Submenu(dirs[i], func(m menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0, crumbMenuTotal/(hi-lo)) })
 		}
 	})
 }
@@ -302,51 +188,35 @@ const (
 	crumbSubMin    = 8
 )
 
-// crumb 是面包屑的一段：file 为最后一段（点了在文件树里显示），否则是目录（空 path 为仓库），点开菜单。
-func crumb(actTree app.TreeMod, actTerm app.TermMod, actEd app.EdMod, actWin app.WinMod, c *wui.Context, r *app.Repo, path, text, label, tip string, file bool) wui.Element {
-	t := c.Theme()
-	// 位置不够时只缩目录段，仓库段和文件段不让、由 breadcrumb 按 crumbFit 给最宽多少
-	b := wui.ButtonBase(c).Label(label).Padding(2, 4).Radius(ctlRadius).MinWidth(0).Shrink(1).MaxWidth(crumbDirMax).Cursor(wui.CursorPointer)
-	if file || path == "" {
-		b.Shrink(0)
+// crumb 是面包屑的一段；last 为最后的文件段（正文色）。ready 在鼠标移上来时跑：先读文件列表，点开菜单时就有了。
+// 位置不够时只缩目录段，仓库段和文件段由 crumbs 给最宽多少、不让。
+func crumb(text, label string, last bool, ready func()) wui.Element {
+	color := style.Palette.TextMuted
+	if last {
+		color = style.Palette.Text
 	}
-	if b.Hovered() {
-		b.Background(toolFill(t, 0.06))
-		actTree.EnsureFiles(r) // 先读文件列表，点开菜单时就有了
-	}
-	color := t.TextMuted
-	if file {
-		color = t.Text
-	}
-	b.Children(func() {
-		wui.Text(c, text).Label(label).FontSize(barFont).TextColor(color).SingleLine().Ellipsis("…").MinWidth(0).Margin(0, 0, textNudge, 0)
-	})
-	if file {
-		if b.Clicked() {
-			actTree.Reveal(r, path)
+	b := wui.ButtonBase().Label(label).Style(style.Padding(2, 4), style.Radius(ctlRadius), style.MinWidth(0), style.Shrink(1), style.MaxWidth(crumbDirMax), style.Cursor(style.CursorPointer),
+		style.Hover(style.Background(toolFill(theme(), 0.06))))
+	b.OnHover(act1(func(in bool) {
+		if in {
+			ready()
 		}
-		return b
-	}
-	b.Tooltip(tip)
-	b.Menu(func(m *wui.Menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0, crumbMenuTotal) })
-	return b
+	}))
+	return b.Children(func() {
+		wui.Text(text).Label(label).Style(style.FontSize(barFont), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
+	})
 }
 
 // dirMenu 是面包屑里目录段的菜单：在文件树里显示，然后是目录里的子目录（子菜单，最多两层）和文件（选了打开）。
-// 还是 mygo 的菜单（wui.Menu）：Grove 菜单每帧连子菜单一起重建，要先让子菜单按需建（docs/architecture/menus.md）。
-// mygo 的子菜单也不是展开时才建：建菜单时一起建，菜单开着时每帧整个重建，两层 × 每层 80 项不设总数能到上百万项。
+// mygo 的子菜单不是展开时才建：打开菜单时一起建，两层 × 每层 80 项不设总数能到上百万项。
 // 所以 budget 是这个菜单连同它的子菜单最多放几项（crumbMenuTotal 往下分）：自己的项先放（多了收进"还有 N 项"），
 // 剩下的平分给子目录的子菜单；分到的不够 crumbSubMin 项的子目录不再有子菜单，选了在文件树里显示它（同第三层）。返回放了几项。
-func dirMenu(actTree app.TreeMod, actTerm app.TermMod, actEd app.EdMod, actWin app.WinMod, m *wui.Menu, r *app.Repo, dir string, depth, budget int) int {
+func dirMenu(actTree app.TreeMod, actTerm app.TermMod, actEd app.EdMod, actWin app.WinMod, m menu, r *app.Repo, dir string, depth, budget int) int {
 	actTree.EnsureFiles(r)
 	items := 0
 	if depth == 0 {
-		if m.Item(i18n.T("在文件树里显示")).Chosen() {
-			actTree.Reveal(r, dir)
-		}
-		if m.Item(i18n.T("在此打开终端")).Chosen() {
-			actTerm.NewTerminal(r, filepath.Join(r.Root, filepath.FromSlash(dir)))
-		}
+		m.Item(i18n.T("在文件树里显示")).Do(func() { actTree.Reveal(r, dir) })
+		m.Item(i18n.T("在此打开终端")).Do(func() { actTerm.NewTerminal(r, filepath.Join(r.Root, filepath.FromSlash(dir))) })
 		m.Separator()
 		items += 3
 	}
@@ -368,24 +238,22 @@ func dirMenu(actTree app.TreeMod, actTerm app.TermMod, actEd app.EdMod, actWin a
 	if len(dirs) > 0 && depth < 2 {
 		share = (budget - items - most - 1) / len(dirs)
 	}
-	k := 0
 	for _, sub := range dirs {
-		k++
 		if share >= crumbSubMin {
-			m.Submenu(sub.Name, func(m *wui.Menu) { items += dirMenu(actTree, actTerm, actEd, actWin, m, r, sub.Path, depth+1, share) })
-		} else if m.Item(sub.Name + "/").Chosen() {
-			actTree.Reveal(r, sub.Path)
+			m.Submenu(sub.Name, func(m menu) { items += dirMenu(actTree, actTerm, actEd, actWin, m, r, sub.Path, depth+1, share) })
+		} else {
+			m.Item(sub.Name + "/").Do(func() { actTree.Reveal(r, sub.Path) })
 		}
 	}
-	for _, name := range n.Files[:min(len(n.Files), most-k)] {
-		k++
-		if m.Item(name).Chosen() {
+	names := n.Files[:min(len(n.Files), most-len(dirs))]
+	for _, name := range names {
+		m.Item(name).Do(func() {
 			actEd.OpenFile(r, files.JoinPath(dir, name), true)
 			actWin.RequestFocus(app.FocusEditor)
-		}
+		})
 	}
-	items += k
-	if rest := len(n.Dirs) + len(n.Files) - k; rest > 0 {
+	items += len(dirs) + len(names)
+	if rest := len(n.Dirs) + len(n.Files) - len(dirs) - len(names); rest > 0 {
 		m.Item(app.KeyHint("file.quickOpen", "还有 %d 项，用快速打开（%s）找", "还有 %d 项，用快速打开找", rest)).Disabled(true)
 		items++
 	}
@@ -393,117 +261,71 @@ func dirMenu(actTree app.TreeMod, actTerm app.TermMod, actEd app.EdMod, actWin a
 }
 
 // quickOpen 是标题栏中间的"快速打开"按钮（= ⌘P，打开快速打开面板）。
-func quickOpen(st *winState, exec func(id string), c *wui.Context) {
-	t := c.Theme()
-	tip := st.cachedTip(i18n.T("按文件名快速打开"), "file.quickOpen")
-	b := wui.ButtonBase(c).Label(i18n.T("快速打开")).Gap(6).AlignItems(wui.Center).Padding(3, 10).Radius(6).Width(260).MinWidth(120).Shrink(1).
-		Background(t.Text.Alpha(0.05)).BorderWidth(1).BorderColor(t.Border).Cursor(wui.CursorPointer).Tooltip(tip)
-	switch {
-	case vscode(): // VS Code 2026 的命令中心：白底（深色和标题栏一色）、#D8D8D8 2/3 的框，悬停淡淡一层灰（commandCenter.*）
-		bg := pick(t, wui.Hex("#ffffff"), vsSide(t))
-		if b.Hovered() {
-			bg = pick(t, wui.Hex("#dadada").Alpha(0x4f/255.0), wui.RGBA(255, 255, 255, 0x0f/255.0)).Over(bg)
-		}
-		b.Background(bg).BorderColor(pick(t, wui.Hex("#d8d8d8").Alpha(0xaa/255.0), wui.Hex("#2e3031")))
-	case b.Hovered():
-		b.Background(toolFill(t, 0.08))
+func quickOpen(exec func(id string)) {
+	t := theme()
+	b := wui.ButtonBase().Label(i18n.T("快速打开")).Tooltip(app.Tip(i18n.T("按文件名快速打开"), "file.quickOpen")).Style(style.Gap(6), style.Align(style.Center), style.Padding(3, 10),
+		style.Radius(6), style.Width(260), style.MinWidth(120), style.Shrink(1), style.BorderWidth(1), style.Cursor(style.CursorPointer))
+	if vscode() { // VS Code 2026 的命令中心：白底（深色和标题栏一色）、#D8D8D8 2/3 的框，悬停淡淡一层灰（commandCenter.*）
+		bg := pick(t, style.Hex("#ffffff"), vsSide(t))
+		b.Style(style.Background(bg), style.BorderColor(pick(t, style.Hex("#d8d8d8").Alpha(0xaa/255.0), style.Hex("#2e3031"))),
+			style.Hover(style.Background(pick(t, style.Hex("#dadada").Alpha(0x4f/255.0), style.RGBA(255, 255, 255, 0x0f/255.0)).Over(bg))))
+	} else {
+		b.Style(style.Background(t.Text.Alpha(0.05)), style.BorderColor(t.Border), style.Hover(style.Background(toolFill(t, 0.08))))
 	}
 	b.Children(func() {
-		wui.Icon(c, iconSearch).FontSize(iconRow).TextColor(t.TextMuted)
-		wui.Text(c, i18n.T("快速打开")).FontSize(barFont).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0).Margin(0, 0, textNudge, 0)
-		wui.Text(c, app.Find("file.quickOpen").Keys()).FontSize(11).TextColor(t.TextMuted.Alpha(0.7)).SingleLine().Shrink(0).Margin(0, 0, textNudge, 0)
-	})
-	if b.Clicked() {
-		exec("file.quickOpen")
-	}
+		wui.Icon(iconSearch).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted))
+		wui.Text(i18n.T("快速打开")).Style(style.FontSize(barFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
+		wui.Text(app.Find("file.quickOpen").Keys()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted.Alpha(0.7)), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
+	}).OnClick(func() { exec("file.quickOpen") })
 }
 
 // repoControls 是标题栏右边当前仓库的分支胶囊、同步按钮和"⋯ Git 操作"。
-func repoControls(win *app.Window, wsp *app.Workspace, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actPalette app.PaletteMod, c *wui.Context, r *app.Repo) {
-	t := c.Theme()
-	switch {
-	case r.Err != nil:
-		chip(c, iconAlert, i18n.Tf("%s：git status 失败", r.Name), t.Danger, t.Danger.Alpha(0.12)).Tooltip(r.Err.Error())
-		return
-	case !r.Loaded:
-		wui.Spinner(c)
-		return
+func repoControls(win *app.Window, wsp *app.Workspace, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actPalette app.PaletteMod, r *app.Repo) {
+	type state struct {
+		err          string
+		loaded, flat bool // flat 为普通文件夹，不是 Git 仓库
 	}
-	if r.Running() != nil || len(r.Ops.Queue) > 0 {
-		queueButton(wsp.NetView(), actOps, c, r)
-	}
-	if r.Plain { // 普通文件夹：灰的"无 Git"、点不了，git 按钮都灰着
-		chip(c, iconBranch, i18n.T("无 Git"), t.TextMuted, t.Text.Alpha(0.06)).Margin(0, 4, 0, 0).
-			Tooltip(i18n.Tf("%s 不是 Git 仓库", r.Name))
-		toolButton(c, iconFetch, i18n.T("抓取（git fetch --prune）"), true, nil)
-		toolButton(c, iconPull, i18n.T("拉取"), true, nil)
-		toolButton(c, iconPush, i18n.T("推送（git push）"), true, nil)
-		toolButton(c, iconMore, i18n.T("Git 操作"), true, nil)
-		return
-	}
-	st := winOf(win)
-	branchButton(win, wsp, actHist, actOps, c, r)
-	s := syncOfCached(st, win.Settings(), r)
-	fetchTip, fetchWhy := i18n.T("抓取（git fetch --prune）"), app.FetchWhy(r)
-	if fetchWhy != "" {
-		fetchTip = withWhyCached(st, i18n.T("抓取"), fetchWhy)
-	}
-	toolButton(c, iconFetch, fetchTip, fetchWhy != "", func() { actOps.Fetch(r) })
-	toolButton(c, iconPull, s.pullTip, s.pullOff, func() { actOps.Pull(r) })
-	push := toolButton(c, iconPush, s.pushTip, s.pushOff, func() { actOps.Push(r) })
-	ctxMenu(push, func(m menu) { pushMenu(actOps.PushForce, actOps.Sync, m, r) })
-	more := wui.ButtonBase(c).Label(i18n.T("Git 操作")).Size(toolSize, toolSize).Tooltip(i18n.T("更多 git 操作"))
-	fg := toolStyle(c, more, false, false)
-	more.Children(func() {
-		wui.Icon(c, iconMore).FontSize(iconTool).TextColor(fg)
+	remake(func() state {
+		s := state{loaded: r.Loaded, flat: r.Plain}
+		if r.Err != nil {
+			s.err = r.Err.Error()
+		}
+		return s
+	}, func(s state) {
+		switch {
+		case s.err != "":
+			chip(iconAlert, i18n.Tf("%s：git status 失败", r.Name), style.Palette.Danger, style.Palette.Danger.Alpha(0.12)).Tooltip(s.err)
+			return
+		case !s.loaded:
+			wui.Spinner()
+			return
+		}
+		when(func() bool { return r.Running() != nil || len(r.Ops.Queue) > 0 }, func() { queueButton(wsp.NetView(), actOps, r) })
+		if s.flat { // 普通文件夹：灰的"无 Git"、点不了，git 按钮都灰着
+			off := func() bool { return true }
+			chip(iconBranch, i18n.T("无 Git"), style.Palette.TextMuted, style.Palette.Text.Alpha(0.06)).Style(style.Margin(0, 4, 0, 0)).
+				Tooltip(i18n.Tf("%s 不是 Git 仓库", r.Name))
+			toolButton(iconFetch, i18n.T("抓取（git fetch --prune）"), off, nil)
+			toolButton(iconPull, i18n.T("拉取"), off, nil)
+			toolButton(iconPush, i18n.T("推送（git push）"), off, nil)
+			toolButton(iconMore, i18n.T("Git 操作"), off, nil)
+			return
+		}
+		branchButton(actHist, actOps, r)
+		sync := read(func() syncState { return syncOf(win.Settings(), r) })
+		toolButton(iconFetch, read(func() string {
+			if why := app.FetchWhy(r); why != "" {
+				return withWhy(i18n.T("抓取"), why)
+			}
+			return i18n.T("抓取（git fetch --prune）")
+		}), func() bool { return app.FetchWhy(r) != "" }, func() { actOps.Fetch(r) })
+		toolButton(iconPull, func() string { return sync.Get().pullTip }, func() bool { return sync.Get().pullOff }, func() { actOps.Pull(r) })
+		push := toolButton(iconPush, func() string { return sync.Get().pushTip }, func() bool { return sync.Get().pushOff }, func() { actOps.Push(r) })
+		ctxMenu(push, func(m menu) { pushMenu(actOps.PushForce, actOps.Sync, m, r) })
+		more := wui.ButtonBase().Label(i18n.T("Git 操作")).Tooltip(i18n.T("更多 git 操作")).Style(style.Width(toolSize), style.Height(toolSize), toolStyle(false))
+		more.Children(func() { wui.Icon(iconMore).Style(style.FontSize(iconTool)) })
+		menuButton(more, func(m menu) { gitMenu(wsp, actGit, actOps, actPalette, m, r) })
 	})
-	menuButton(more, func(m menu) { gitMenu(wsp, actGit, actOps, actPalette, m, r) })
-}
-
-// withWhyCached 缓存“label（why）”文案，稳态帧零分配。
-func withWhyCached(st *winState, label, why string) string {
-	if why == "" {
-		return label
-	}
-	return st.cachedFmt(fmtWithWhy, label, why, func() string { return withWhy(label, why) })
-}
-
-// syncOfCached 同 syncOf，复用窗口级文案缓存，避免每个仓库每帧重复拼 PullArgs 与 withWhy。
-func syncOfCached(st *winState, set *workspace.Settings, r *app.Repo) syncState {
-	pullTip := st.cachedFmt(fmtPullTip, set.PullMode, "", func() string {
-		return i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(set.PullMode), " "))
-	})
-	s := syncState{
-		pullTip:    pullTip,
-		pushTip:    i18n.T("推送（git push）"),
-		noUpstream: app.Upstream(r) == "",
-		ahead:      r.Status.Ahead,
-		behind:     r.Status.Behind,
-		pulling:    app.Pulling(r),
-		pushing:    app.Pushing(r),
-	}
-	if s.noUpstream {
-		s.pushTip = i18n.T("推送并设置上游（git push -u origin）")
-	}
-	if s.behind > 0 {
-		s.pullTip += i18n.Tf("，落后 %s", strconv.Itoa(s.behind))
-	}
-	if s.ahead > 0 {
-		s.pushTip += i18n.Tf("，领先 %s", strconv.Itoa(s.ahead))
-	}
-	if why := app.PullWhy(r); why != "" {
-		s.pullTip, s.pullOff = withWhyCached(st, i18n.T("拉取"), why), true
-	}
-	if why := app.PushWhy(r); why != "" {
-		s.pushTip, s.pushOff = withWhyCached(st, i18n.T("推送"), why), true
-	}
-	if s.pulling {
-		s.pullTip = i18n.Tf("正在%s…", i18n.T("拉取"))
-	}
-	if s.pushing {
-		s.pushTip = i18n.Tf("正在%s…", i18n.T("推送"))
-	}
-	return s
 }
 
 // syncState 是一个仓库的拉取 / 推送按钮该怎么画：悬停提示（带 git 命令和领先 / 落后的数）、灰不灰。
@@ -553,42 +375,115 @@ func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 
 // pushMenu 是推送按钮的右键菜单：强制推送、同步。
 func pushMenu(pushForce func(r *app.Repo), sync func(r *app.Repo), m menu, r *app.Repo) {
-	if whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Chosen() {
+	whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Do(func() {
 		pushForce(r)
-	}
-	if whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Chosen() {
+	})
+	whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Do(func() {
 		sync(r)
-	}
+	})
 }
 
 // branchButton 是分支名的胶囊（VS Code 风格是平放的字），点开是本地分支和远程分支的菜单，可以切换和新建。
-func branchButton(win *app.Window, wsp *app.Workspace, actHist app.HistMod, actOps app.OpsMod, c *wui.Context, r *app.Repo) {
-	t := c.Theme()
-	st := winOf(win)
-	label := r.Status.Branch
-	if s := app.UpDown(r.Status); s != "" {
-		label += "  " + s
-	}
-	brLabel := st.cachedFmt(fmtBranch, r.Status.Branch, "", func() string { return i18n.Tf("分支 %s", r.Status.Branch) })
-	brTip := st.cachedFmt(fmtSwitchBranch, r.Name, "", func() string { return i18n.Tf("切换 %s 的分支", r.Name) })
-	b := wui.ButtonBase(c).Label(brLabel).Gap(5).AlignItems(wui.Center).Padding(2, 6, 2, 8).Radius(999).
-		Background(quietFill(t)).Cursor(wui.CursorPointer).MinWidth(0).Shrink(1).Margin(0, 4, 0, 0).
-		Tooltip(brTip)
-	weight := 500
-	switch {
-	case vscode(): // VS Code 的标题栏上没有胶囊：平放的字，方一点的角，悬停才垫底（同标题栏的图标按钮）
-		b.Radius(ctlRadius).Background(wui.Transparent)
+func branchButton(actHist app.HistMod, actOps app.OpsMod, r *app.Repo) {
+	t := theme()
+	b := wui.ButtonBase().Label(read(func() string { return i18n.Tf("分支 %s", r.Status.Branch) })).Tooltip(i18n.Tf("切换 %s 的分支", r.Name)).
+		Style(style.Gap(5), style.Align(style.Center), style.Padding(2, 6, 2, 8), style.Cursor(style.CursorPointer), style.MinWidth(0), style.Shrink(1), style.Margin(0, 4, 0, 0))
+	weight := style.Weight(500)
+	if vscode() { // VS Code 的标题栏上没有胶囊：平放的字，方一点的角，悬停才垫底（同标题栏的图标按钮）
+		b.Style(style.Radius(ctlRadius), style.Hover(style.Background(toolFill(t, 0.08))))
 		weight = 400
-		if b.Hovered() {
-			b.Background(toolFill(t, 0.08))
-		}
-	case b.Hovered():
-		b.Background(toolFill(t, 0.12))
+	} else {
+		b.Style(style.Radius(999), style.Background(quietFill(t)), style.Hover(style.Background(toolFill(t, 0.12))))
 	}
 	b.Children(func() {
-		wui.Icon(c, iconBranch).FontSize(iconInline).TextColor(t.TextMuted)
-		wui.Text(c, label).FontSize(11).FontWeight(weight).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Margin(0, 0, textNudge, 0)
-		wui.Icon(c, iconChevron).FontSize(iconInline).TextColor(t.TextMuted)
+		wui.Icon(iconBranch).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
+		wui.Text(read(func() string {
+			if s := app.UpDown(r.Status); s != "" {
+				return r.Status.Branch + "  " + s
+			}
+			return r.Status.Branch
+		})).Style(style.FontSize(11), style.FontWeight(weight), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
+		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 	})
 	menuButton(b, func(m menu) { branchMenu(actHist, actOps, m, r) })
+}
+
+// crumbAt 是面包屑要写的位置：当前标签的种类（图标）、完整路径、在哪个仓库的哪里、历史版本的提交。没有标签时是零值。
+type crumbAt struct {
+	icon     *wui.SVG // nil 为文件，按名字上色（fileGlyph）
+	abs, tip string
+	repo     *app.Repo
+	rel, rev string
+}
+
+func crumbOf(actEd app.EdMod, actHist app.HistMod) crumbAt {
+	d := actEd.CurrentDoc()
+	if d == nil {
+		return crumbAt{}
+	}
+	at := crumbAt{icon: docKindIcon(d), abs: d.Abs, tip: d.Abs, repo: actEd.RepoOf(d), rel: d.Rel, rev: d.Rev()}
+	if at.tip == "" {
+		at.tip = d.Where()
+	}
+	if app.IsLocalCompare(d) { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
+		at.tip = app.CompareRight(d)
+		at.repo, at.rel = actHist.LocalCompareFile(d)
+	}
+	return at
+}
+
+// parts 是在仓库里的位置的目录各段和最后的文件名（历史版本后面带提交）。
+func (at crumbAt) parts() (dirs []string, file string) {
+	dirs = strings.Split(at.rel, "/")
+	file = dirs[len(dirs)-1]
+	if at.rev != "" {
+		file += " @ " + at.rev
+	}
+	return dirs[:len(dirs)-1], file
+}
+
+// crumbs 画一个位置 at 的面包屑，fit 是各段怎么摆。
+func crumbs(set *workspace.Settings, actEd app.EdMod, actTree app.TreeMod, actTerm app.TermMod, actWin app.WinMod, at crumbAt, fit crumbLayout) {
+	// 标签的类型（文件、Diff、历史版本）的图标挨着最后的文件名那段；墨迹（彩色底块是块的边）离文件名 3.5
+	kind := func() {
+		if at.icon != nil {
+			wui.Icon(at.icon).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true), style.Margin(0, -3.5, 0, 2))
+			return
+		}
+		gap := float32(-2)
+		if set.TreeIconsPlain {
+			gap = -3.5
+		}
+		fileGlyph(set, at.abs, nil).Style(style.Margin(0, gap, 0, 2))
+	}
+	r := at.repo
+	if r == nil || at.rel == "" {
+		kind()
+		wui.Text(at.tip).Style(style.FontSize(barFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Margin(0, 0, textNudge, 4)).Tooltip(at.tip)
+		return
+	}
+	dirs, file := at.parts()
+	base := i18n.Tf("位置 %s", r.Name)
+	menuOf := func(path string) func(menu) {
+		return func(m menu) { dirMenu(actTree, actTerm, actEd, actWin, m, r, path, 0, crumbMenuTotal) }
+	}
+	ready := func() { actTree.EnsureFiles(r) }
+	sep := func() {
+		wui.Text("›").Style(style.FontSize(barFont), style.TextColor(style.Palette.TextMuted.Alpha(0.6)), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
+	}
+	menuButton(crumb(r.Name, base, false, ready).Style(style.NoShrink(true), style.MaxWidth(fit.repoMax)).Tooltip(r.Root), menuOf(""))
+	for i := 0; i < len(dirs); i++ {
+		sep()
+		if i == fit.lo && fit.hi > fit.lo {
+			crumbMore(actTree, actTerm, actEd, actWin, r, dirs, fit.lo, fit.hi)
+			i = fit.hi - 1
+			continue
+		}
+		path := strings.Join(dirs[:i+1], "/")
+		menuButton(crumb(dirs[i], base+"/"+path, false, ready).Tooltip(r.Root+"/"+path), menuOf(path))
+	}
+	sep()
+	kind()
+	crumb(file, base+"/"+files.JoinPath(files.DirOf(at.rel), file), true, ready).Style(style.NoShrink(true), style.MaxWidth(fit.fileMax)).
+		Tooltip(i18n.Tf("%s\n点一下在文件树里显示", at.tip)).OnClick(func() { actTree.Reveal(r, at.rel) })
 }

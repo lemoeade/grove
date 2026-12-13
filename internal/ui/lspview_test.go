@@ -36,11 +36,11 @@ func rectsMeet(x, y wui.Rect) bool {
 func caretRect(t *testing.T, d *docs.Doc) wui.Rect {
 	t.Helper()
 	p := uitest.Buf(d).Pos(uitest.Cursor(d))
-	box, ok := viewOf(d).ed.CharBox(p.Line, p.Col)
+	box, ok := edViewOf(d).ed.CharBox(p.Line, p.Col)
 	if !ok {
 		t.Fatal("光标不在视图里")
 	}
-	b := viewOf(d).ed.Bounds()
+	b := edViewOf(d).ed.Bounds()
 	return wui.Rect{X: b.X + box.X, Y: b.Y + box.Y, W: max(box.W, 1), H: box.H}
 }
 
@@ -71,7 +71,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 		t.Fatal("列表里没画 fooServer")
 	}
 	docLabel := i18n.Tf("%s 的文档", langserver.Gopls)
-	if !shown(tt, docLabel) || !tt.HasText("func(ctx context.Context) error") {
+	if !shows(tt, docLabel) || !tt.HasText("func(ctx context.Context) error") {
 		t.Fatal("选中的服务器项旁边应先有 detail")
 	}
 	wait("文档", func() bool { tt.Frame(); return tt.HasText("fooServer starts the server") })
@@ -83,14 +83,14 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	if rectsMeet(panel, before) {
 		t.Errorf("文档盖住了列表：%v / %v", panel, before)
 	}
-	if ed := viewOf(d).ed.Bounds(); panel.X < ed.X || panel.X+panel.W > ed.X+ed.W+1 {
+	if ed := edViewOf(d).ed.Bounds(); panel.X < ed.X || panel.X+panel.W > ed.X+ed.W+1 {
 		t.Errorf("文档出了编辑器：%v / %v", panel, ed)
 	}
 	// 选中按名字的词（不是服务器的）：没有文档
 	selectCompl(t, d, "foobar")
 	tt.Frame()
 	tt.Frame()
-	if shown(tt, docLabel) {
+	if shows(tt, docLabel) {
 		t.Error("按名字的词不该有服务器的文档")
 	}
 
@@ -103,7 +103,7 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	if uitest.Completions(d) == nil {
 		t.Fatal("窄了以后列表没了")
 	}
-	ed := viewOf(d).ed.Bounds()
+	ed := edViewOf(d).ed.Bounds()
 	row, _ := tt.Find("fooServer")
 	if row.W < 100 || row.X+row.W > ed.X+ed.W-3 { // 行比列表窄 3（列表的内边距），没被裁掉
 		t.Errorf("列表出了编辑器：%v / %v", row, ed)
@@ -116,9 +116,9 @@ func TestLSPGedCompletionDoc(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	tt.Frame()
-	if uitest.Completions(d) != nil && shown(tt, docLabel) {
+	if uitest.Completions(d) != nil && shows(tt, docLabel) {
 		p, _ := tt.Find(docLabel)
-		if ed := viewOf(d).ed.Bounds(); p.Y < ed.Y || p.Y+p.H > ed.Y+ed.H+1 {
+		if ed := edViewOf(d).ed.Bounds(); p.Y < ed.Y || p.Y+p.H > ed.Y+ed.H+1 {
 			t.Errorf("矮的时候文档出了编辑器：%v / %v", p, ed)
 		}
 	}
@@ -142,7 +142,7 @@ func TestGedCompletionPlainWithoutLSP(t *testing.T) {
 	uitest.SetComplSel(d, slices.Index(edLabels(d), "foobar"))
 	tt.Frame()
 	tt.Frame()
-	if shown(tt, i18n.Tf("%s 的文档", langserver.Gopls)) || !shown(tt, "ab") {
+	if shows(tt, i18n.Tf("%s 的文档", langserver.Gopls)) || !shows(tt, "ab") {
 		t.Errorf("关着语言服务器时列表变了：%q", tt.Texts())
 	}
 }
@@ -168,9 +168,9 @@ func TestLSPGedSignatureCard(t *testing.T) {
 	wait("签名卡片", func() bool {
 		tt.Frame()
 		in, ok := a.LSP().SignatureInfo(d)
-		return ok && uitest.SigParam(in) == "b int" && shown(tt, sigLabel)
+		return ok && uitest.SigParam(in) == "b int" && shows(tt, sigLabel)
 	})
-	if !shown(tt, i18n.Tf("第 %d 个，共 %d 个", 1, 2)) {
+	if !shows(tt, i18n.Tf("第 %d 个，共 %d 个", 1, 2)) {
 		t.Errorf("有重载应写第几个：%q", tt.Texts())
 	}
 	tt.Frame()
@@ -187,7 +187,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 	selectCompl(t, d, "fooServer")
 	tt.Frame()
 	tt.Frame()
-	if !shown(tt, sigLabel) {
+	if !shows(tt, sigLabel) {
 		t.Fatal("补全列表开了签名卡片不该关")
 	}
 	card, _ = tt.Find(sigLabel)
@@ -207,11 +207,11 @@ func TestLSPGedSignatureCard(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	ed := viewOf(d).ed.Bounds()
+	ed := edViewOf(d).ed.Bounds()
 	if uitest.Completions(d) == nil {
 		t.Fatal("矮了以后补全列表没了")
 	}
-	if card, ok := tt.Find(sigLabel); ok && shown(tt, sigLabel) {
+	if card, ok := tt.Find(sigLabel); ok && shows(tt, sigLabel) {
 		row, _ := tt.Find("fooServer")
 		if rectsMeet(card, row) || rectsMeet(card, caretRect(t, d)) || card.Y < ed.Y || card.Y+card.H > ed.Y+ed.H+1 {
 			t.Errorf("矮的时候签名卡片压住列表或出了编辑器：%v / 列表 %v / 编辑器 %v", card, row, ed)
@@ -221,7 +221,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 	for range 3 {
 		tt.Frame()
 	}
-	if !shown(tt, sigLabel) {
+	if !shows(tt, sigLabel) {
 		t.Error("编辑器高回来以后签名卡片应再出来")
 	}
 	tt.Key(0, wui.KeyEscape)
@@ -242,7 +242,7 @@ func TestLSPStatusProgress(t *testing.T) {
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
 	label := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
-	wait("进度", func() bool { tt.Frame(); return shown(tt, label) })
+	wait("进度", func() bool { tt.Frame(); return shows(tt, label) })
 	if in, _ := a.LSP().LSPStatus(); !strings.Contains(lspStatusTip(in), "Loading: packages") {
 		t.Errorf("悬停提示应有进度：%q", lspStatusTip(in))
 	}
@@ -251,7 +251,7 @@ func TestLSPStatusProgress(t *testing.T) {
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
 	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
-	wait("进度完了", func() bool { tt.Frame(); return shown(tt, ready) })
+	wait("进度完了", func() bool { tt.Frame(); return shows(tt, ready) })
 	if n, _ := tt.Find(langserver.Gopls); n != name0 {
 		t.Errorf("进度完了名字挪了：%v → %v", name0, n)
 	}

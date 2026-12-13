@@ -24,7 +24,7 @@ func TestFormatUI(t *testing.T) {
 	wait("读好", func() bool { return uitest.Ready(d) })
 	tt.Frame()
 
-	st := wui.NewTester(SettingsView(a), 600, 1400)
+	st := newTester(t, SettingsView(a), 600, 1400)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
 	mustClick(t, st, "格式化")
@@ -53,8 +53,7 @@ func TestFormatUI(t *testing.T) {
 	if !d.EditorFocused() {
 		t.Fatal("编辑器没拿到焦点")
 	}
-	tt.Key(wui.Shift|wui.Alt, wui.KeyF)
-	tt.Type("Ï") // macOS 上 mygo 随后照样送 ⌥ 打出的字，要吞掉
+	tt.TypeKey(wui.Shift|wui.Alt, wui.KeyF, "Ï") // macOS 上按键后面照样跟着 ⌥ 打出的字，要吞掉
 	tt.Frame()
 	if !uitest.Formatting(d) || !tt.HasText("正在格式化…") || uitest.Text(d) != "package a\n" {
 		t.Fatalf("⇧⌥F：在跑 %v，文字 %q", uitest.Formatting(d), uitest.Text(d))

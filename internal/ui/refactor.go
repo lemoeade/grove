@@ -2,14 +2,15 @@ package ui
 
 import (
 	"path"
+	"slices"
 	"strconv"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 重构预览的尺寸：左边文件列表一般 260 宽，标签窄的时候缩到内容区的四成（不小于 120），diff 留得下地方；
@@ -27,179 +28,206 @@ const (
 // refactorContent 是重构预览标签（语言服务器的改名、代码操作改到别的文件时，app/lspedit.go）：顶上 refactorBar
 // （改什么、按“应用”会怎样，取消、应用），左边按仓库分组的文件列表（涉及的仓库都列，能收起；↑ ↓ 换文件、回车把键盘给 diff），
 // 右边是选中的那个文件的只读 diff（现在 ↔ 重构后），底栏和 Diff 标签一样。按“应用”之前什么都不写；关掉标签就是取消。
-func refactorContent(win *app.Window, wsp *app.Workspace, actEd app.EdMod, actGit app.GitMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, focused bool) {
-	refactorBar(actLSP, c, d)
-	row := wui.Row(c).Grow(1).MinHeight(0).AlignItems(wui.Stretch)
-	w := float32(refactorListW)
-	if bw := row.Bounds().W; bw > 0 {
-		w = min(w, max(refactorListMin, bw*0.4))
-	}
+func (m *area) refactorContent(d *docs.Doc, focused func() bool) {
+	refactorBar(m.lsp, d)
+	row := wui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch))
+	size := row.Size()
+	w := wui.NewMemo(func() float32 {
+		if bw := size.Get().Width; bw > 0 {
+			return min(refactorListW, max(refactorListMin, bw*0.4))
+		}
+		return refactorListW
+	})
 	row.Children(func() {
-		toDiff := refactorFiles(win.Settings(), wsp.Repos, wsOf(win, wsp), actLSP, actWin, c, d, w, focused)
-		wui.Column(c).Grow(1).Basis(0).MinWidth(0).MinHeight(0).Children(func() {
-			switch {
-			case d.Info != "":
-				message(c, iconAlert, d.Info, "", c.Theme().TextMuted)
-			case d.DiffModel != nil:
-				diffLook(win.Layout(), d, false)
-				if toDiff && viewOf(d).diff != nil {
-					viewOf(d).diff.Focus()
-				}
-				gedDiff(win, wsp, actEd, actGit, actMD, actOps, actRepos, c, d)
-			default:
-				wui.Spacer(c).Grow(1)
-			}
+		var toDiff func()
+		side := wui.Column().Style(style.Width(w), style.NoShrink(true), style.MinHeight(0), style.BorderWidth(0, 1, 0, 0), style.BorderColor(theme().Border))
+		side.Children(func() {
+			when(func() bool { return m.lsp.RefactorSel(d) != nil }, func() {
+				m.refactorFiles(d, w.Get, focused, func() { toDiff() })
+			})
+		})
+		wui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+			toDiff = m.plainDiff(d, func() string { return "" })
 		})
 	})
-	diffFooter(actEd.RepoOf, c, d)
+	diffFooter(m.ed.RepoOf, d)
 }
 
 // refactorBar 是重构预览上面的一条：第一行是这次编辑的名字和计数（几处改动 · 几个文件 · 几个仓库），第二行说按“应用”会怎样
 // （开着的几个改在编辑器里、不保存，没开着的几个写盘）。不能应用时（核对没过、开着的文件之后又改了、用过了）换成警告色，
 // 写“不能应用”和原因，“应用”灰掉。右边“取消”（关掉预览，什么都不写）和主按钮“应用”。
-func refactorBar(act app.LSPMod, c *wui.Context, d *docs.Doc) {
-	t := c.Theme()
-	why := act.RefactorWhy(d)
-	bg, ic, icFg := bannerFill(t), iconReplace, t.TextMuted
-	head, headFg, sub := act.RefactorTitle(d), t.Text, act.RefactorSummary(d)
-	line := act.RefactorEffect(d)
-	if why != "" {
-		bg, ic, icFg = t.Warning.Alpha(0.14), iconAlert, t.Warning
-		head, headFg, sub, line = i18n.T("不能应用"), t.Warning, act.RefactorTitle(d), why
+func refactorBar(act app.LSPMod, d *docs.Doc) {
+	type text struct{ why, head, sub, line string }
+	t := theme()
+	now := read(func() text {
+		why, title := act.RefactorWhy(d), act.RefactorTitle(d)
+		if why != "" {
+			return text{why, i18n.T("不能应用"), title, why}
+		}
+		return text{"", title, act.RefactorSummary(d), act.RefactorEffect(d)}
+	})
+	bad := func() bool { return now.Get().why != "" }
+	pick := func(ok, no style.Color) func() style.Color {
+		return func() style.Color {
+			if bad() {
+				return no
+			}
+			return ok
+		}
 	}
-	bar := wui.Column(c).Padding(6, 10).Gap(6).Shrink(0).Background(bg).BorderWidth(0, 0, 1, 0).BorderColor(t.Border)
-	bw := bar.Bounds().W
-	narrow := bw > 0 && bw < refactorBarNarrow // 窄：按钮放到字下面一行，字有整行宽
-	headMax := float32(420)
-	if bw > 0 {
-		headMax = min(headMax, bw*0.6)
+	bar := wui.Column().Style(style.Padding(6, 10), style.Gap(6), style.NoShrink(true), style.Background(pick(bannerFill(t), t.Warning.Alpha(0.14))),
+		style.BorderWidth(0, 0, 1, 0), style.BorderColor(t.Border))
+	size := bar.Size()
+	// line 画一行字，空的不占地方；提示是整句
+	line := func(of func(text) string, attrs ...style.Attr) {
+		s := func() string { return of(now.Get()) }
+		wui.Show(func() bool { return s() != "" }, func() {
+			wui.Text(s).Style(style.Ellipsis("…"), style.MinWidth(0), style.Of(attrs...)).Tooltip(s)
+		})
 	}
-	text := func() {
-		wui.Icon(c, ic).FontSize(iconTool).TextColor(icFg).Shrink(0)
-		wui.Column(c).Grow(1).Basis(0).MinWidth(0).Gap(1).Children(func() {
+	head := func(attrs ...style.Attr) {
+		line(func(v text) string { return v.head }, append(attrs, style.FontSize(noteFont), style.FontWeight(600), style.TextColor(pick(t.Text, t.Warning)), style.SingleLine(true))...)
+	}
+	sub := func(attrs ...style.Attr) {
+		line(func(v text) string { return v.sub }, append(attrs, style.FontSize(11.5), style.TextColor(t.TextMuted), style.SingleLine(true))...)
+	}
+	texts := func(narrow bool) {
+		wui.DynamicOn(bad, func(bad bool) {
+			ic := iconReplace
+			if bad {
+				ic = iconAlert
+			}
+			wui.Icon(ic).Style(style.FontSize(iconTool), style.TextColor(pick(t.TextMuted, t.Warning)), style.NoShrink(true))
+		})
+		wui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(1)).Children(func() {
+			lines := 2
 			if narrow { // 窄：名字、计数各占一行
-				wui.Text(c, head).FontSize(noteFont).FontWeight(600).TextColor(headFg).SingleLine().Ellipsis("…").MinWidth(0).Tooltip(head)
-				if sub != "" {
-					wui.Text(c, sub).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Tooltip(sub)
-				}
+				lines = 3
+				head()
+				sub()
 			} else {
-				wui.Row(c).Gap(8).AlignItems(wui.Baseline).MinWidth(0).Children(func() {
-					wui.Text(c, head).FontSize(noteFont).FontWeight(600).TextColor(headFg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(0).MaxWidth(headMax).Tooltip(head)
-					if sub != "" {
-						wui.Text(c, sub).FontSize(11.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).Tooltip(sub)
-					}
+				wui.Row().Style(style.Gap(8), style.Align(style.Baseline), style.MinWidth(0)).Children(func() {
+					head(style.NoShrink(true), style.MaxWidth(func() float32 {
+						if w := size.Get().Width; w > 0 {
+							return min(420, w*0.6)
+						}
+						return 420
+					}))
+					sub(style.Shrink(1))
 				})
 			}
-			if line != "" {
-				fg := t.TextMuted
-				if why != "" {
-					fg = t.Text
-				}
-				lines := 2
-				if narrow {
-					lines = 3
-				}
-				wui.Text(c, line).FontSize(11.5).TextColor(fg).MaxLines(lines).Ellipsis("…").MinWidth(0).Tooltip(line)
-			}
+			line(func(v text) string { return v.line }, style.FontSize(11.5), style.TextColor(pick(t.TextMuted, t.Text)), style.MaxLines(lines))
 		})
 	}
 	buttons := func() {
-		if bannerButton(c.Key("cancel"), i18n.T("取消"), i18n.T("关掉预览，什么都不改"), "", false) {
-			act.CancelRefactor(d)
-		}
-		if bannerButton(c.Key("apply"), i18n.T("应用改动"),
-			i18n.T("按预览改：开着的文件改编辑器里的（不保存，⌘Z 撤销），没开的写盘（记本地历史，能“撤销上次替换或重构”）"), why, true) {
-			act.ApplyRefactor(d)
-		}
+		bannerButton(i18n.T("取消"), i18n.T("关掉预览，什么都不改"), nil, false, func() { act.CancelRefactor(d) })
+		bannerButton(i18n.T("应用改动"), i18n.T("按预览改：开着的文件改编辑器里的（不保存，⌘Z 撤销），没开的写盘（记本地历史，能“撤销上次替换或重构”）"),
+			func() string { return act.RefactorWhy(d) }, true, func() { act.ApplyRefactor(d) })
 	}
 	bar.Children(func() {
-		if narrow {
-			wui.Row(c).Gap(10).AlignItems(wui.Center).MinWidth(0).Children(text)
-			wui.Row(c).Gap(10).AlignItems(wui.Center).Justify(wui.End).Children(buttons)
-			return
-		}
-		wui.Row(c).Gap(10).AlignItems(wui.Center).MinWidth(0).Children(func() {
-			text()
-			buttons()
+		narrow := func() bool { w := size.Get().Width; return w > 0 && w < refactorBarNarrow }
+		wui.DynamicOn(narrow, func(narrow bool) { // 窄：按钮放到字下面一行，字有整行宽
+			row := style.Of(style.Gap(10), style.Align(style.Center))
+			wui.Row().Style(row, style.MinWidth(0)).Children(func() {
+				texts(narrow)
+				if !narrow {
+					buttons()
+				}
+			})
+			if narrow {
+				wui.Row().Style(row, style.Justify(style.End)).Children(buttons)
+			}
 		})
 	})
+}
+
+// refactorItem 是重构预览文件列表的一行：一个仓库的标题（head），或者它的一个文件。
+type refactorItem struct {
+	head     bool
+	r        *app.Repo
+	repo     string
+	g        int // 第几个仓库
+	files, n int // 这个仓库几个文件、几处改动
+	folded   bool
+	f        app.RefactorFile
+}
+
+type refactorKey struct {
+	head bool
+	i    int // 第几个仓库 / 第几个文件
+}
+
+func (it refactorItem) key() refactorKey {
+	if it.head {
+		return refactorKey{true, it.g}
+	}
+	return refactorKey{false, it.f.I}
+}
+
+func refactorItems(act app.LSPMod, d *docs.Doc) (out []refactorItem, sel refactorKey) {
+	gs, rows := act.RefactorRows(d)
+	sel = refactorKey{false, -1}
+	for _, r := range rows {
+		g := gs[r.G]
+		it := refactorItem{r: g.R, repo: g.Repo, g: r.G}
+		if r.Head {
+			it.head, it.files, it.n, it.folded = true, len(g.Files), g.N, g.Folded
+		} else {
+			it.f = g.Files[r.F].Row() // 选中的在 sel 里
+			if g.Files[r.F].Sel {
+				sel = it.key()
+			}
+		}
+		out = append(out, it)
+	}
+	return out, sel
 }
 
 // refactorFiles 是重构预览左边的文件列表（宽 w）：一个仓库一行标题（名字、几处改动，点了收起 / 展开，滚动时贴在顶上），
 // 下面是它的文件（文件图标、名字、目录、几处，标出改在哪：编辑器里不保存 / 写盘）。选中的行是右边在看的那个文件；
-// ↑ ↓ 换文件，回车返回 true（把键盘给 diff）。
-func refactorFiles(set *workspace.Settings, repos []*app.Repo, ws *wsView, actLSP app.LSPMod, actWin app.WinMod, c *wui.Context, d *docs.Doc, w float32, focused bool) bool {
-	t := c.Theme()
-	sel := actLSP.RefactorSel(d)
-	gs, rows := actLSP.RefactorRows(d)
-	if sel == nil {
-		wui.Box(c).Width(w).Shrink(0).BorderWidth(0, 1, 0, 0).BorderColor(t.Border)
-		return false
-	}
-	v := ws
-	if v.refactorDoc != d {
-		v.refactorDoc, v.refactorList = d, wui.ListState{}
-	}
-	st := &v.refactorList
-	st.Selected = sel
-	st.Key = func(i int) any {
-		r := rows[i]
-		if r.Head {
-			return "repo\x00" + gs[r.G].Repo
+// ↑ ↓ 换文件，← → 收起 / 展开它所在的仓库，回车把键盘给 diff（toDiff）。
+func (m *area) refactorFiles(d *docs.Doc, w func() float32, focused func() bool, toDiff func()) {
+	set := m.win.Settings()
+	narrow := wui.NewMemo(func() bool { return w() < refactorRowNarrow })
+	tiny := wui.NewMemo(func() bool { return w() < refactorRowTiny })
+	rows := readList(func() []refactorItem { its, _ := refactorItems(m.lsp, d); return its })
+	now := read(func() refactorKey { _, sel := refactorItems(m.lsp, d); return sel })
+	cur := wui.NewSignal(now.Peek())
+	wui.Watch(now.Get, func(k, _ refactorKey) { cur.Set(k) })
+	lk := newListLook(set, rowRadius)
+	list := wui.List(rows, refactorItem.key, func(it refactorItem, r wui.ListRow) {
+		if it.head {
+			m.refactorHead(it, narrow.Get, func() { m.lsp.FoldRefactorRepo(d, it.g) })
+			return
 		}
-		return gs[r.G].Files[r.F].I
-	}
-	st.Header = func(i int) bool { return rows[i].Head }
-	st.Label = func(i int) string {
-		r := rows[i]
-		g := gs[r.G]
-		if r.Head {
-			return i18n.Tf("%s（仓库）", g.Repo) + i18n.Comma() + i18n.Tn("%d 处改动", g.N)
+		lk.row(r, func() { refactorFileRow(m, it.f, lk.on(r), narrow.Get, tiny.Get) })
+	}).Select(cur).Header(func(it refactorItem) bool { return it.head }).RowLabel(func(it refactorItem) string {
+		if it.head {
+			return i18n.Tf("%s（仓库）", it.repo) + i18n.Comma() + i18n.Tn("%d 处改动", it.n)
 		}
-		f := g.Files[r.F]
-		return g.Repo + "/" + f.Rel + i18n.Comma() + i18n.Tn("%d 处改动", f.N) + i18n.Comma() + refactorWhere(f)
-	}
-	l := newListLook(set, c, rowRadius)
-	var list wui.Element
-	fold := -1
-	wui.Column(c).Width(w).Shrink(0).MinHeight(0).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
-		l.build(c, func() {
-			list = wui.List(c.Key("files"), l.prep(st), len(rows)).Grow(1).MinHeight(0).PaddingX(4).PaddingY(4).
-				Label(i18n.T("要改的文件")).Rows(l.rows(func(row wui.ListRow) {
-				r := rows[row.Index]
-				if r.Head {
-					if refactorHead(repos, row.Context, gs[r.G], w < refactorRowNarrow) {
-						fold = r.G
-					}
-					return
-				}
-				refactorFileRow(set, row, gs[r.G].Files[r.F], w < refactorRowNarrow, w < refactorRowTiny)
-			}))
-		})
+		return it.repo + "/" + it.f.Rel + i18n.Comma() + i18n.Tn("%d 处改动", it.f.N) + i18n.Comma() + refactorWhere(it.f)
+	}).OnActivate(func(it refactorItem) {
+		if !it.head {
+			toDiff()
+		}
 	})
-	if fold >= 0 { // 列表建完再改行
-		actLSP.FoldRefactorRepo(d, fold)
-		c.Invalidate()
-	}
-	if list.Changed() {
-		actLSP.SelectRefactorRow(d, *st.Selected)
-	}
-	if focused && actWin.TakeFocus(app.FocusEditor) {
-		st.Focus(c)
-	}
-	if st.Focused(c) {
-		st.OnShortcut(c, 0, wui.KeyLeft, func() { refactorFoldSel(actLSP.FoldRefactorRepo, actLSP.RefactorGroups, d, rows, true) })
-		st.OnShortcut(c, 0, wui.KeyRight, func() { refactorFoldSel(actLSP.FoldRefactorRepo, actLSP.RefactorGroups, d, rows, false) })
-	}
-	return list.Submitted()
+	lookList(lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.Padding(4)).Label(i18n.T("要改的文件"))
+	list.TrackScroll(viewOf(d).files())
+	list.OnChange(func() {
+		if i := slices.IndexFunc(rows.Peek(), func(it refactorItem) bool { return it.key() == cur.Peek() }); i >= 0 {
+			m.lsp.SelectRefactorRow(d, i)
+		}
+	})
+	list.OnShortcut(0, wui.KeyLeft, func() { m.foldRefactorSel(d, true) })
+	list.OnShortcut(0, wui.KeyRight, func() { m.foldRefactorSel(d, false) })
+	takeFocus(list.Element, func() bool { return focused() && m.focus.TakeFocus(app.FocusEditor) })
 }
 
-// refactorFoldSel 是列表有键盘时的 ← →：收起 / 展开选中的文件所在的仓库。
-func refactorFoldSel(foldRefactorRepo func(d *docs.Doc, g int), refactorGroups func(d *docs.Doc) []app.RefactorGroup, d *docs.Doc, rows []app.RefactorRow, fold bool) {
-	gs := refactorGroups(d)
-	for _, r := range rows {
-		if !r.Head && gs[r.G].Files[r.F].Sel && gs[r.G].Folded != fold {
-			foldRefactorRepo(d, r.G)
+// foldRefactorSel 是列表有键盘时的 ← →：收起 / 展开选中的文件所在的仓库。
+func (m *area) foldRefactorSel(d *docs.Doc, fold bool) {
+	for i, g := range m.lsp.RefactorGroups(d) {
+		if g.Folded != fold && slices.ContainsFunc(g.Files, func(f app.RefactorFile) bool { return f.Sel }) {
+			m.lsp.FoldRefactorRepo(d, i)
 			return
 		}
 	}
@@ -213,71 +241,68 @@ func refactorWhere(f app.RefactorFile) string {
 	return i18n.T("写盘")
 }
 
-// refactorHead 是文件列表里一个仓库的标题行，返回它是不是被点了（收起 / 展开）。贴在顶上时要不透明的底；narrow 时右边只写数。
-func refactorHead(repos []*app.Repo, c *wui.Context, g app.RefactorGroup, narrow bool) bool {
-	t := c.Theme()
-	el := wui.Row(c).Height(refactorHeadH).Padding(0, 6, 0, 2).Gap(6).AlignItems(wui.Center).Background(cardBg(t)).
-		Cursor(wui.CursorPointer)
-	tooltip(c, el, g.Repo+"\n"+i18n.Tn("%d 个文件", len(g.Files))+" · "+i18n.Tn("%d 处改动", g.N))
-	clicked := el.Clicked()
+// refactorHead 是文件列表里一个仓库的标题行，点了 fold（收起 / 展开）。贴在顶上时要不透明的底；narrow 时右边只写数。
+func (m *area) refactorHead(it refactorItem, narrow func() bool, fold func()) {
+	t := theme()
+	el := wui.Row().Style(style.Height(refactorHeadH), style.Padding(0, 6, 0, 2), style.Gap(6), style.Align(style.Center), style.Background(cardBg(t)), style.Cursor(style.CursorPointer)).
+		OnClick(fold)
+	tooltip(el, it.repo+"\n"+i18n.Tn("%d 个文件", it.files)+" · "+i18n.Tn("%d 处改动", it.n))
 	el.Children(func() {
-		chevron(c, iconRow, !g.Folded, g.Repo, t.TextMuted, func() { clicked = true })
-		if g.R != nil {
-			repoDot(repos, c, g.R, false)
+		chevron(iconRow, func() bool { return !it.folded }, it.repo, style.TextColor(t.TextMuted), fold)
+		if it.r != nil {
+			repoDot(m.wsp.Repos, it.r, nil)
 		}
-		wui.Text(c, g.Repo).FontSize(noteFont).FontWeight(600).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
-		wui.Spacer(c).Grow(1)
-		n := i18n.Tn("%d 处改动", g.N)
-		if narrow {
-			n = strconv.Itoa(g.N)
-		}
-		pill(c, n, t.TextMuted, false).Shrink(0)
+		wui.Text(it.repo).Style(style.FontSize(noteFont), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		wui.Spacer().Style(style.Grow(1))
+		pill(func() string {
+			if narrow() {
+				return strconv.Itoa(it.n)
+			}
+			return i18n.Tn("%d 处改动", it.n)
+		}, t.TextMuted, nil)
 	})
-	return clicked
 }
 
 // refactorFileRow 是文件列表的一行：文件图标、名字、灰的目录，右边几处和改在哪（编辑器 / 磁盘；narrow 时只画图标）。
 // 地方不够时先缩目录、再缩名字，右边的数和标签不缩。
-func refactorFileRow(set *workspace.Settings, row wui.ListRow, f app.RefactorFile, narrow, tiny bool) {
-	c := row.Context
-	t := c.Theme()
-	sel := onAccent(set, row.Selected())
-	fg, muted := t.Text, t.TextMuted
-	if sel {
-		fg, muted = t.AccentText, t.AccentText.Alpha(0.75)
-	}
+func refactorFileRow(m *area, f app.RefactorFile, on, narrow, tiny func() bool) {
 	dir, base := path.Split(f.Rel)
-	el := wui.Row(c).Height(refactorRowH).Padding(0, 6, 0, 22).Gap(6).AlignItems(wui.Center).Cursor(wui.CursorPointer)
-	tooltip(c, el, f.Rel+"\n"+i18n.Tn("%d 处改动", f.N)+" · "+refactorWhere(f))
+	el := wui.Row().Style(style.Height(refactorRowH), style.Padding(0, 6, 0, 22), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer))
+	tooltip(el, f.Rel+"\n"+i18n.Tn("%d 处改动", f.N)+" · "+refactorWhere(f))
+	small := style.Of(style.FontSize(11), mutedText(on), style.SingleLine(true))
 	el.Children(func() {
-		fileGlyph(set, c, base, sel).Shrink(0)
-		wui.Text(c, base).FontSize(bodyFont).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1).MaxWidth(160)
-		if dir != "" && !narrow {
-			wui.Text(c, trimSlash(dir)).FontSize(11).TextColor(muted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1000)
+		fileGlyph(m.win.Settings(), base, on).Style(style.NoShrink(true))
+		wui.Text(base).Style(style.FontSize(bodyFont), onAccentText(on, theme().Text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.MaxWidth(160))
+		if dir != "" {
+			wui.Show(func() bool { return !narrow() }, func() {
+				wui.Text(trimSlash(dir)).Style(small, style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1000))
+			})
 		}
-		wui.Spacer(c).Grow(1)
-		if !tiny {
-			wui.Text(c, strconv.Itoa(f.N)).FontSize(11).TextColor(muted).SingleLine().Shrink(0)
-		}
-		refactorTag(c, f, sel, narrow)
+		wui.Spacer().Style(style.Grow(1))
+		wui.Show(func() bool { return !tiny() }, func() {
+			wui.Text(strconv.Itoa(f.N)).Style(small, style.NoShrink(true))
+		})
+		refactorTag(f, on, narrow)
 	})
 }
 
 // refactorTag 是文件行右边的小标签：开着的文件改在编辑器里（强调色的底、铅笔，不保存），没开着的写盘（灰、软盘）；iconOnly 只画图标。
-func refactorTag(c *wui.Context, f app.RefactorFile, onAccent, iconOnly bool) {
-	t := c.Theme()
+func refactorTag(f app.RefactorFile, on, iconOnly func() bool) {
+	t := theme()
 	ic, text, fg, bg := iconSave, i18n.T("磁盘"), t.TextMuted, quietFill(t)
 	if f.Open {
 		ic, text, fg, bg = iconPencil, i18n.T("编辑器"), t.Text, t.Accent.Alpha(0.2) // 强调色可能是灰的：字用正文色，对比够
 	}
-	if onAccent {
-		fg, bg = t.AccentText, t.AccentText.Alpha(0.22)
-	}
-	wui.Row(c).Gap(3).AlignItems(wui.Center).Padding(1, 6).Radius(999).Background(bg).Shrink(0).Children(func() {
-		wui.Icon(c, ic).FontSize(iconInline).TextColor(fg)
-		if !iconOnly {
-			wui.Text(c, text).FontSize(10.5).FontWeight(500).TextColor(fg).SingleLine()
+	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.NoShrink(true), onAccentText(on, fg), style.Background(func() style.Color {
+		if on != nil && on() {
+			return t.AccentText.Alpha(0.22)
 		}
+		return bg
+	})).Children(func() {
+		wui.Icon(ic).Style(style.FontSize(iconInline))
+		wui.Show(func() bool { return !iconOnly() }, func() {
+			wui.Text(text).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true))
+		})
 	})
 }
 

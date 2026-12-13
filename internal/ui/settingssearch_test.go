@@ -22,7 +22,7 @@ func TestSettingsSearch(t *testing.T) {
 	t.Cleanup(func() { i18n.Set("") })
 	_, ws := testutil.TempRepo(t)
 	a, _, _ := newUI(t, ws, "")
-	sv := wui.NewTester(SettingsView(a), 640, 560)
+	sv := newTester(t, SettingsView(a), 640, 560)
 	sv.SetLocale(i18n.Locale())
 	sv.Frame()
 	mustText(t, sv, "界面缩放（%）")
@@ -51,10 +51,10 @@ func TestSettingsSearch(t *testing.T) {
 		return n
 	}
 
-	// groups 是结果里有哪几组的小标题（侧栏一行的按钮名和字都是组名，多出来的那个是小标题）
+	// groups 是结果里有哪几组的小标题（侧栏的一行也是组名，多出来的那个是小标题）
 	groups := func(names ...string) bool {
 		for _, p := range []string{"外观", "编辑器", "格式化", "文件树", "终端", "Git", "语言", "Appearance", "Editor", "Terminal"} {
-			if want := slices.Contains(names, p); count(p) > 2 != want {
+			if want := slices.Contains(names, p); count(p) > 1 != want {
 				return false
 			}
 		}
@@ -109,7 +109,7 @@ func TestSettingsSearch(t *testing.T) {
 	sv.Frame()
 	sv.Key(wui.Cmd, wui.KeyF)
 	search("font size")
-	if !groups("Editor", "Terminal") || count("Appearance") > 2 {
+	if !groups("Editor", "Terminal") || count("Appearance") > 1 {
 		t.Fatalf("英文界面搜 font size：%q", sv.Texts())
 	}
 	search("字号")
@@ -175,15 +175,17 @@ func TestZoomKeys(t *testing.T) {
 	}
 
 	// 设置窗口、关于窗口每帧自己设一次（mygo 的缩放按窗口）：布局用的宽是窗口的 1/1.5
-	for name, view := range map[string]func(*wui.Context){"设置窗口": SettingsView(a), "关于窗口": AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, "")} {
-		var z, w float32
-		st := wui.NewTester(func(c *wui.Context) {
-			view(c)
+	for name, view := range map[string]func(){"设置窗口": SettingsView(a), "关于窗口": AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, "")} {
+		var z float32
+		var size wui.Reader[wui.Size]
+		st := newTester(t, func() {
+			c := wui.Current()
+			view()
 			z = c.Zoom()
-			w, _ = c.Size()
+			size = c.Size()
 		}, 600, 480)
 		st.Frame()
-		if z != 1.5 || w != 400 {
+		if w := size.Get().Width; z != 1.5 || w != 400 {
 			t.Errorf("%s的缩放 %v、布局宽 %v，要 1.5、400", name, z, w)
 		}
 	}

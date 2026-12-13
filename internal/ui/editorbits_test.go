@@ -136,7 +136,7 @@ func TestSnippetUI(t *testing.T) {
 		t.Fatal("Esc 没结束会话")
 	}
 
-	st := wui.NewTester(SettingsView(a), 640, 1400)
+	st := newTester(t, SettingsView(a), 640, 1400)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
 	mustClick(t, st, "片段")

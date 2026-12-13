@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"testing"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -27,7 +25,7 @@ func TestScreenshotSettingsPages(t *testing.T) {
 	a, _, _ := newUI(t, testutil.Workspace(t, shop.Root), termState(t, false))
 	shot := func(name string, page int) {
 		t.Helper()
-		st := wui.NewTester(SettingsView(a), 780, 1100)
+		st := newTester(t, SettingsView(a), 780, 1100)
 		st.SetScale(2)
 		st.SetLocale(i18n.Locale())
 		st.Frame()
@@ -58,7 +56,7 @@ func TestScreenshotSettingsWindow(t *testing.T) {
 	for _, lang := range []string{"zh", "en"} {
 		i18n.Set(lang)
 		for _, dark := range []bool{false, true} {
-			st := wui.NewTester(SettingsView(a), 860, 640)
+			st := newTester(t, SettingsView(a), 860, 640)
 			st.SetScale(2)
 			st.SetLocale(i18n.Locale())
 			st.SetDark(dark)

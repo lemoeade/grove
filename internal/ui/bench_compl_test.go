@@ -98,14 +98,14 @@ func BenchmarkEdCompletionsFilter(b *testing.B) {
 
 			cl := &docs.Completions{Start: start, Items: makeItems(tc.count)}
 			uitest.SetCompletions(d, cl)
-			tv := viewOf(d)
+			v := edViewOf(d)
 
 			b.ReportAllocs()
 			b.ResetTimer()
 			sink := 0
 			for range b.N {
-				// 失效光标缓存，模拟每次按键后的实时筛选
-				tv.complCur = -1
+				// 忘掉记着的那份，模拟每次按键后的实时筛选
+				v.compl = complMemo{}
 				got := edCompletions(d)
 				sink += len(got)
 			}

@@ -34,18 +34,6 @@ func mustRead(t *testing.T, p string) string {
 	return string(b)
 }
 
-// hoverOn 把指针挪到 label 那一行上，画一帧。
-func hoverOn(t *testing.T, tt *wui.Tester, label string) {
-	t.Helper()
-	b, ok := tt.Find(label)
-	if !ok {
-		t.Fatalf("没有 %q；texts=%q", label, tt.Texts())
-	}
-	tt.Move(b.X+b.W/2, b.Y+b.H/2)
-	tt.Frame()
-	tt.Frame()
-}
-
 // ⇧⌘H 打开替换框：结果里有换成什么，行上的按钮逐处 / 逐个文件替换、排除，⌘↩ / ⌫，全部替换先问。
 func TestReplaceRow(t *testing.T) {
 	repo, ws := replaceRepo(t)
@@ -218,23 +206,21 @@ func TestRecentList(t *testing.T) {
 	mustText(t, tt, "在所有仓库里搜文字")
 }
 
-// 文件树右键目录"在此搜索"、仓库"在此搜索"、结果文件"只在这个目录里搜"：范围胶囊，× 搜全部。
-func TestSearchInMenu(t *testing.T) {
+// 结果文件行右键"只在这个目录里搜"：范围胶囊，× 搜全部。（文件树上的"在此搜索"见 TestSearchInMenu。）
+func TestSearchScopePill(t *testing.T) {
 	_, ws := replaceRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	r := uitest.Repos(a)[0]
-	a.Ed().ShowSidebar(workspace.ModeFiles)
-	a.Repos().RefreshRepo(r, app.WhyManual)
-	a.Tree().EnsureFiles(r)
-	wait("树里有 docs", func() bool { return !uitest.Files(r).Loading && tt.HasText("docs") })
+	a.Ed().ShowSidebar(workspace.ModeSearch)
 	uitest.SetSearchText(a, "foo")
-
-	mustRightClickRow(t, tt, "docs", "在此搜索")
+	a.Search().SearchNow()
+	wait("搜索", func() bool { return uitest.SearchDone(a) })
+	tt.Frame()
+	mustRightClickRow(t, tt, "结果文件 demo/docs/b.md", "只在这个目录里搜")
 	wait("搜索", func() bool { return uitest.SearchDone(a) })
 	tt.Frame()
 	// 胶囊上的字：HasText 是包含，结果行的 Label 里也有 demo/docs，所以用 Find 整段比
-	if _, chip := tt.Find("demo/docs"); uitest.SidebarMode(a) != workspace.ModeSearch || uitest.SearchScope(a) == nil || !chip {
-		t.Fatalf("在此搜索：mode=%q scope=%+v", uitest.SidebarMode(a), uitest.SearchScope(a))
+	if _, chip := tt.Find("demo/docs"); uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo/docs" || !chip || len(uitest.SearchResult(a).Matches) != 1 {
+		t.Fatalf("只在这个目录里搜：%+v %d 胶囊 %v", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches), chip)
 	}
 	if !tt.HasText("结果文件 demo/docs/b.md") || tt.HasText("结果文件 demo/a.txt") {
 		t.Fatalf("范围外的也搜了；texts=%q", tt.Texts())
@@ -247,24 +233,6 @@ func TestSearchInMenu(t *testing.T) {
 	tt.Frame()
 	if _, chip := tt.Find("demo/docs"); uitest.SearchScope(a) != nil || chip {
 		t.Fatal("× 没去掉范围")
-	}
-
-	// 结果文件行右键：只在这个目录里搜
-	mustRightClickRow(t, tt, "结果文件 demo/docs/b.md", "只在这个目录里搜")
-	wait("搜索", func() bool { return uitest.SearchDone(a) })
-	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo/docs" || len(uitest.SearchResult(a).Matches) != 1 {
-		t.Fatalf("只在这个目录里搜：%+v %d", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches))
-	}
-
-	// 仓库行右键：在此搜索
-	a.Ed().ShowSidebar(workspace.ModeFiles)
-	tt.Frame()
-	mustRightClickRow(t, tt, "demo（仓库）", "在此搜索")
-	wait("搜索", func() bool {
-		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
-	})
-	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo" {
-		t.Fatalf("仓库行在此搜索：%+v", uitest.SearchScope(a))
 	}
 }
 
@@ -320,5 +288,55 @@ func TestSearchMenuStale(t *testing.T) {
 	tt.Frame()
 	if tt.Menu() != nil {
 		t.Fatal("下标指到了别的一处，菜单还开着")
+	}
+}
+
+// 文件树右键目录"在此搜索"、仓库"在此搜索"、结果文件"只在这个目录里搜"：范围胶囊，× 搜全部。
+func TestSearchInMenu(t *testing.T) {
+	_, ws := replaceRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	a.Tree().EnsureFiles(r)
+	wait("树里有 docs", func() bool { return !uitest.Files(r).Loading && tt.HasText("docs") })
+	uitest.SetSearchText(a, "foo")
+
+	mustRightClickRow(t, tt, "docs", "在此搜索")
+	wait("搜索", func() bool { return uitest.SearchDone(a) })
+	tt.Frame()
+	// 胶囊上的字：HasText 是包含，结果行的 Label 里也有 demo/docs，所以用 Find 整段比
+	if _, chip := tt.Find("demo/docs"); uitest.SidebarMode(a) != workspace.ModeSearch || uitest.SearchScope(a) == nil || !chip {
+		t.Fatalf("在此搜索：mode=%q scope=%+v", uitest.SidebarMode(a), uitest.SearchScope(a))
+	}
+	if !tt.HasText("结果文件 demo/docs/b.md") || tt.HasText("结果文件 demo/a.txt") {
+		t.Fatalf("范围外的也搜了；texts=%q", tt.Texts())
+	}
+	accessCheck(t, tt, "范围胶囊")
+	mustClickRow(t, tt, "清除范围")
+	wait("搜全部", func() bool {
+		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
+	})
+	tt.Frame()
+	if _, chip := tt.Find("demo/docs"); uitest.SearchScope(a) != nil || chip {
+		t.Fatal("× 没去掉范围")
+	}
+
+	// 结果文件行右键：只在这个目录里搜
+	mustRightClickRow(t, tt, "结果文件 demo/docs/b.md", "只在这个目录里搜")
+	wait("搜索", func() bool { return uitest.SearchDone(a) })
+	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo/docs" || len(uitest.SearchResult(a).Matches) != 1 {
+		t.Fatalf("只在这个目录里搜：%+v %d", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches))
+	}
+
+	// 仓库行右键：在此搜索
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	tt.Frame()
+	mustRightClickRow(t, tt, "demo（仓库）", "在此搜索")
+	wait("搜索", func() bool {
+		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
+	})
+	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo" {
+		t.Fatalf("仓库行在此搜索：%+v", uitest.SearchScope(a))
 	}
 }

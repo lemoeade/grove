@@ -65,8 +65,8 @@ func TestHistNarrow(t *testing.T) {
 	if uitest.Commits(app.HistOf(r))[ci].Subject != "docs: 同步成就徽章的说明和截图" {
 		t.Fatalf("第二个提交是 %q", uitest.Commits(app.HistOf(r))[ci].Subject)
 	}
-	if when := rowWhen(uitest.Commits(app.HistOf(r))[ci].Date, true); !tt.HasText(when) || when != rowWhen(lastWeek, true) {
-		t.Errorf("上周的行尾该是 %q；texts=%q", rowWhen(lastWeek, true), tt.Texts())
+	if when := rowWhen(uitest.Commits(app.HistOf(r))[ci].Date, true, time.Now()); !tt.HasText(when) || when != rowWhen(lastWeek, true, time.Now()) {
+		t.Errorf("上周的行尾该是 %q；texts=%q", rowWhen(lastWeek, true, time.Now()), tt.Texts())
 	}
 
 	mustClickRow(t, tt, "docs: 1115")

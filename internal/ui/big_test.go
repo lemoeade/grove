@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -40,72 +38,12 @@ func bigSource(n int) string {
 	return b.String()
 }
 
-// 9 MB 的文件：编辑区上面一条淡色说明（大小、只读、少了什么），大纲说文件太大；⌘F 照样能找。超过 64 MB 的只有说明。
-// 2–8 MB 跟踪了的：能编辑，只淡淡一句不和 HEAD 对比。
-func TestBigFileBar(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
-	text := bigSource(docs.MaxEditBytes + 1<<20)
-	os.WriteFile(filepath.Join(root, "big.go"), []byte(text), 0o644)
-	f, err := os.Create(filepath.Join(root, "huge.log"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.Truncate(docs.MaxViewBytes + 1)
-	f.Close()
-	a, tt, wait := newUI(t, ws, "")
-	r := uitest.Repos(a)[0]
-	d := a.Ed().OpenFile(r, "big.go", true)
-	wait("读好", func() bool { return uitest.Ready(d) })
-	tt.Frame()
-	mustText(t, tt, i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(int64(len(text)))))
-	if !d.ReadOnly() || tt.HasText("转成 UTF-8…") {
-		t.Error("大文件应只读、没有转换按钮")
-	}
-	a.Ed().ShowSidebar(workspace.ModeOutline)
-	tt.Frame()
-	mustText(t, tt, "文件太大，没有大纲")
-	if !d.UsingEd() {
-		t.Fatal("大文件也该用 Grove 的编辑器")
-	}
-	viewOf(d).ed.Search().Set("msg7 ")
-	if _, n, _ := viewOf(d).ed.Search().Status(); n != 1 {
-		t.Errorf("⌘F 找到 %d 处，应为 1", n)
-	}
-
-	if tt.HasText("文件较大，不和 HEAD 对比") {
-		t.Error("大文件的说明条里已经说了不对比")
-	}
-
-	h := a.Ed().OpenFile(r, "huge.log", true)
-	wait("读好", func() bool { return !uitest.Loading(h) && uitest.Info(h) != "" })
-	tt.Frame()
-	mustText(t, tt, "文件超过 64 MB，用默认应用打开")
-	if uitest.Buf(h) != nil {
-		t.Error("超过 64 MB 的不该读进来")
-	}
-
-	repo := testutil.NewRepo(t, "nobase")
-	mid := bigSource(docs.MaxDiffBaseBytes + 1<<10)
-	repo.Write("mid.go", mid)
-	repo.Commit("中等")
-	repo.Write("mid.go", mid+"// 改过\n")
-	a2, tt2, wait2 := newUI(t, testutil.Workspace(t, repo.Root), "")
-	m := a2.Ed().OpenFile(uitest.Repos(a2)[0], "mid.go", true)
-	wait2("读好", func() bool { return uitest.Ready(m) && !uitest.BasePending(m) }) // 基准在文字之后补上（#22）
-	tt2.Frame()
-	mustText(t, tt2, "文件较大，不和 HEAD 对比")
-	if m.ReadOnly() || m.DiffBase() != nil || tt2.HasText(i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(uitest.Size(m)))) {
-		t.Error("2–8 MB 的应能编辑、不对比、没有大文件说明条")
-	}
-}
-
 // measureUI 和 newUI 一样建 App 和 Tester，但一帧一帧地推：run 跑掉排着的回调、
 // 推一帧（有回调跑过就像窗口那样重建一次），记下每个回调和每帧在主线程上花的时间。
 type measureUI struct {
 	a      *app.App
-	tt     *wui.Tester
+	tt     *uitest.Tester
 	q      testutil.Queue
-	ctx    *wui.Context
 	step   time.Duration // 最长的一个回调
 	frame  time.Duration // 最长的一帧
 	frames []time.Duration
@@ -125,7 +63,7 @@ func newMeasureUI(t *testing.T, ws string) *measureUI {
 	uitest.OnPreview(a, func(string) error { return nil })
 	t.Cleanup(a.Close)
 	view := View(a)
-	m.tt = wui.NewTester(func(c *wui.Context) { m.ctx = c; view(c) }, 1440, 880)
+	m.tt = newTester(t, view, 1440, 880)
 	m.tt.SetLocale(i18n.Locale())
 	return m
 }
@@ -146,7 +84,7 @@ func (m *measureUI) once() {
 		break
 	}
 	if ran {
-		m.ctx.Invalidate()
+		m.a.W.Changed()
 	}
 	if !m.tt.FramePending() {
 		time.Sleep(time.Millisecond)
@@ -243,7 +181,7 @@ func TestMeasureBigFile(t *testing.T) {
 	small := a.Ed().OpenFile(repo, "small.go", true)
 	m.until(t, "小文件", func() bool { return uitest.Ready(small) })
 	for range 30 {
-		m.ctx.Invalidate()
+		m.a.W.Changed()
 		m.once()
 	}
 	t.Logf("一帧的底（小文件、整个界面重建、软件画）：平均 %s，最长 %s", ms(avg(m.frames)), ms(m.frame))
@@ -254,14 +192,14 @@ func TestMeasureBigFile(t *testing.T) {
 		t0 := time.Now()
 		d := a.Ed().OpenFile(repo, name, true)
 		m.until(t, name, func() bool { return uitest.Ready(d) })
-		m.ctx.Invalidate()
+		m.a.W.Changed()
 		m.once()
 		return d, time.Since(t0)
 	}
 	closeDoc := func(d *docs.Doc) {
 		a.Ed().CloseDoc(d)
 		for range 3 {
-			m.ctx.Invalidate()
+			m.a.W.Changed()
 			m.once()
 		}
 	}
@@ -295,13 +233,13 @@ func TestMeasureBigFile(t *testing.T) {
 				last := uitest.Buf(d).LineCount() - 1
 				d.GoTo(text.Pos{Line: last})
 				m.reset()
-				m.ctx.Invalidate()
+				m.a.W.Changed()
 				settled, prev := 0, -1.0
 				jump := time.Now()
 				for i := 0; (i < 1800 || time.Since(jump) < 30*time.Second) && m.tt.FramePending(); i++ {
 					m.once()
 					first, end := d.VisibleLines()
-					y := float64(viewOf(d).ed.Viewport().LineTop(last))
+					y := float64(edViewOf(d).ed.Viewport().LineTop(last))
 					if !(first <= last && last <= end) {
 						y = -1
 					}
@@ -330,7 +268,7 @@ func TestMeasureBigFile(t *testing.T) {
 					d.ApplyFile(gen, l)
 					apply := time.Since(s)
 					m.reset()
-					m.ctx.Invalidate()
+					m.a.W.Changed()
 					m.once()
 					t.Logf("  重读换缓冲区：ApplyFile %s，下一帧 %s", ms(apply), ms(m.frame))
 				}
@@ -339,5 +277,65 @@ func TestMeasureBigFile(t *testing.T) {
 				t.Logf("  堆：开之前 %.1f MB，开着 %.1f MB，关了 %.1f MB（差 %+.1f）", h0, opened, after, after-h0)
 			}
 		}
+	}
+}
+
+// 9 MB 的文件：编辑区上面一条淡色说明（大小、只读、少了什么），大纲说文件太大；⌘F 照样能找。超过 64 MB 的只有说明。
+// 2–8 MB 跟踪了的：能编辑，只淡淡一句不和 HEAD 对比。
+func TestBigFileBar(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	text := bigSource(docs.MaxEditBytes + 1<<20)
+	os.WriteFile(filepath.Join(root, "big.go"), []byte(text), 0o644)
+	f, err := os.Create(filepath.Join(root, "huge.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Truncate(docs.MaxViewBytes + 1)
+	f.Close()
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	d := a.Ed().OpenFile(r, "big.go", true)
+	wait("读好", func() bool { return uitest.Ready(d) })
+	tt.Frame()
+	mustText(t, tt, i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(int64(len(text)))))
+	if !d.ReadOnly() || tt.HasText("转成 UTF-8…") {
+		t.Error("大文件应只读、没有转换按钮")
+	}
+	a.Ed().ShowSidebar(workspace.ModeOutline)
+	tt.Frame()
+	mustText(t, tt, "文件太大，没有大纲")
+	if !d.UsingEd() {
+		t.Fatal("大文件也该用 Grove 的编辑器")
+	}
+	edViewOf(d).ed.Search().Set("msg7 ")
+	edViewOf(d).ed.Refresh()
+	if _, n, _ := edViewOf(d).ed.Search().Status(); n != 1 {
+		t.Errorf("⌘F 找到 %d 处，应为 1", n)
+	}
+
+	if tt.HasText("文件较大，不和 HEAD 对比") {
+		t.Error("大文件的说明条里已经说了不对比")
+	}
+
+	h := a.Ed().OpenFile(r, "huge.log", true)
+	wait("读好", func() bool { return !uitest.Loading(h) && uitest.Info(h) != "" })
+	tt.Frame()
+	mustText(t, tt, "文件超过 64 MB，用默认应用打开")
+	if uitest.Buf(h) != nil {
+		t.Error("超过 64 MB 的不该读进来")
+	}
+
+	repo := testutil.NewRepo(t, "nobase")
+	mid := bigSource(docs.MaxDiffBaseBytes + 1<<10)
+	repo.Write("mid.go", mid)
+	repo.Commit("中等")
+	repo.Write("mid.go", mid+"// 改过\n")
+	a2, tt2, wait2 := newUI(t, testutil.Workspace(t, repo.Root), "")
+	m := a2.Ed().OpenFile(uitest.Repos(a2)[0], "mid.go", true)
+	wait2("读好", func() bool { return uitest.Ready(m) && !uitest.BasePending(m) }) // 基准在文字之后补上（#22）
+	tt2.Frame()
+	mustText(t, tt2, "文件较大，不和 HEAD 对比")
+	if m.ReadOnly() || m.DiffBase() != nil || tt2.HasText(i18n.Tf("大文件（%s），只读：不和 HEAD 对比，没有大纲、冲突检查和 blame", docs.HumanSize(uitest.Size(m)))) {
+		t.Error("2–8 MB 的应能编辑、不对比、没有大文件说明条")
 	}
 }

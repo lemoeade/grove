@@ -10,7 +10,6 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -19,15 +18,6 @@ import (
 )
 
 // 会改仓库的操作只在临时仓库上测：用户的 5 个仓库从头到尾只读。
-
-// diffDoc 是当前标签，当它是读完了的、指定提交（空 = 工作区）的 Diff 标签时。
-func diffDoc(a *app.App, commit string) *docs.Doc {
-	d := a.Ed().CurrentDoc()
-	if d == nil || uitest.Kind(d) != docs.Diff || uitest.Loading(d) || uitest.DocCommit(d) != commit || uitest.DiffModel(d) == nil {
-		return nil
-	}
-	return d
-}
 
 // 临时仓库上走一遍界面里的 git 操作：Git 栏右键暂存、提交框提交、右栏展开提交看文件的 diff、
 // 全文 / 局部切换、分支菜单切分支、新建分支、⌘K 在命令面板里跑 `>git` 命令、确认后删未跟踪文件、

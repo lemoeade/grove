@@ -40,8 +40,10 @@ func TestStartPage(t *testing.T) {
 	}
 	rows := []string{"alpha/" + chs[0].Path, "alpha/" + chs[1].Path, "alpha/b.txt"}
 
-	wsOf(a.W, a.Ws).startFocus = 1
-	tt.Frame()
+	if err := tt.Focus("快速打开 ⌘P"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, wui.KeyDown) // 键盘在页上、不在哪一行：到第一行
 	tt.Frame()
 	focus := func(want int) {
 		t.Helper()
@@ -112,8 +114,10 @@ func TestStartPageThreeRepos(t *testing.T) {
 	if hasLabel(tt, "gamma/gamma.md") {
 		t.Fatal("干净的 gamma 不该列改动")
 	}
-	wsOf(a.W, a.Ws).startFocus = 1
-	tt.Frame()
+	if err := tt.Focus("快速打开 ⌘P"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, wui.KeyDown) // 键盘在页上、不在哪一行：到第一行
 	tt.Frame()
 	for i, want := range rows {
 		if i > 0 {

@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 历史里展开的提交：文件行右边是 +/−（是 0 的一边不画），二进制写"二进制"，详情里"N 个文件 · +A −D"。
@@ -418,6 +419,7 @@ func TestRemotesMenu(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", func() bool { return uitest.Idle(r)() && len(uitest.Extra(r).Remotes) == 1 })
+	a.Ed().ShowSidebar(workspace.ModeGit)
 	tt.Frame()
 	row := uitest.RepoName(r) + "（仓库）"
 	open := func() {
@@ -438,7 +440,7 @@ func TestRemotesMenu(t *testing.T) {
 		t.Errorf("复制地址：%q，提示 %q", copied, uitest.Toast(a))
 	}
 	open()
-	if err := chooseMenu(t, tt, "更多", "远程", "推送："+up.Root); err == nil || !strings.Contains(err.Error(), "no item") {
+	if err := chooseMenu(t, tt, "更多", "远程", "推送："+up.Root); err == nil || !strings.Contains(err.Error(), "no menu item") {
 		t.Errorf("推送地址一样时不该有那一行：%v", err)
 	}
 	closeMenu(t, tt)

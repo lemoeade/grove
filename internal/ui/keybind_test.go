@@ -35,7 +35,7 @@ func TestKeyRecorder(t *testing.T) {
 		}
 		return string(b)
 	}
-	st := wui.NewTester(SettingsView(a), 720, 520)
+	st := newTester(t, SettingsView(a), 720, 520)
 	st.Frame()
 	mustClick(t, st, "快捷键")
 	if !st.HasText("命令面板…") || !st.HasText("⇧⌘P") {
@@ -114,13 +114,34 @@ func TestKeyRecorder(t *testing.T) {
 	}
 
 	// 设置的搜索框：搜 cmd+shift+p 出命令面板那行
-	st2 := wui.NewTester(SettingsView(a), 720, 520)
+	st2 := newTester(t, SettingsView(a), 720, 520)
 	st2.Frame()
 	mustClick(t, st2, "搜索设置")
 	st2.Type("cmd+shift+p")
 	st2.Frame()
 	if !st2.HasText("快捷键") || !st2.HasText("命令面板…") || !st2.HasText("⇧⌘P") {
 		t.Errorf("设置搜索里的快捷键：%q", st2.Texts())
+	}
+}
+
+// 录着键时关了设置窗口（快捷键页的状态跟着窗口没了）：再开设置时不再录着，菜单栏的快捷键还回来。
+// 关窗口那一刻的复位在 cmd/workbench（OnClosed），这里测的是再开这条兜底。
+func TestKeyRecordingResetOnReopen(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, _, _ := newUI(t, ws, "")
+	st := newTester(t, SettingsView(a), 720, 520)
+	st.Frame()
+	mustClick(t, st, "快捷键")
+	mustClick(t, st, "命令面板…")
+	mustClick(t, st, "改…")
+	if !a.W.Proc.Keys().Recording() {
+		t.Fatal("录键卡片没开")
+	}
+	// 窗口关了：这个 Tester 不再画；再开是新的一份 SettingsView
+	st2 := newTester(t, SettingsView(a), 720, 520)
+	st2.Frame()
+	if a.W.Proc.Keys().Recording() {
+		t.Error("再开设置还录着键，菜单栏的快捷键回不来")
 	}
 }
 
@@ -158,26 +179,5 @@ func TestKeysFollowCustom(t *testing.T) {
 	wait("提交", func() bool { tt.Frame(); return uitest.Idle(r)() && subject() != "初始提交" })
 	if s := subject(); !strings.HasPrefix(s, "改 a") {
 		t.Errorf("⌥↩ 提交的信息：%q", s)
-	}
-}
-
-// 录着键时关了设置窗口（快捷键页的状态跟着窗口没了）：再开设置时不再录着，菜单栏的快捷键还回来。
-// 关窗口那一刻的复位在 cmd/workbench（OnClosed），这里测的是再开这条兜底。
-func TestKeyRecordingResetOnReopen(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
-	a, _, _ := newUI(t, ws, "")
-	st := wui.NewTester(SettingsView(a), 720, 520)
-	st.Frame()
-	mustClick(t, st, "快捷键")
-	mustClick(t, st, "命令面板…")
-	mustClick(t, st, "改…")
-	if !a.W.Proc.Keys().Recording() {
-		t.Fatal("录键卡片没开")
-	}
-	// 窗口关了：这个 Tester 不再画；再开是新的一份 SettingsView
-	st2 := wui.NewTester(SettingsView(a), 720, 520)
-	st2.Frame()
-	if a.W.Proc.Keys().Recording() {
-		t.Error("再开设置还录着键，菜单栏的快捷键回不来")
 	}
 }

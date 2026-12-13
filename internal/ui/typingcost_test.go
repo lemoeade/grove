@@ -50,8 +50,8 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	d.ScrollTo(line - 5)
 	tt.Frame()
 	tt.Frame()
-	if !slices.Contains(viewOf(d).ed.Stuck(1), head) {
-		t.Fatalf("该吸着 func F20() {（第 %d 行）：%v", head, viewOf(d).ed.Stuck(1))
+	if !slices.Contains(edViewOf(d).ed.Stuck(1), head) {
+		t.Fatalf("该吸着 func F20() {（第 %d 行）：%v", head, edViewOf(d).ed.Stuck(1))
 	}
 
 	parses, rebuilds := docs.OutlineParses(), app.HunkRebuilds()
@@ -78,8 +78,8 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	if got := docs.OutlineParses() - before; got != 1 {
 		t.Errorf("停手后该解析一次，解析了 %d 次", got)
 	}
-	if !slices.Contains(viewOf(d).ed.Stuck(1), head) {
-		t.Errorf("停手后该吸着 func F20() {：%v", viewOf(d).ed.Stuck(1))
+	if !slices.Contains(edViewOf(d).ed.Stuck(1), head) {
+		t.Errorf("停手后该吸着 func F20() {：%v", edViewOf(d).ed.Stuck(1))
 	}
 
 	// 增量算的块和从头算的一样：F3 里改的一处 + 这里打字的一处
@@ -90,7 +90,7 @@ func TestTypingNoFullRecompute(t *testing.T) {
 	a.Ed().TogglePeek(d, line)
 	tt.Frame()
 	tt.Frame()
-	if !shown(tt, "第 2 / 2 处改动") {
+	if !shows(tt, "第 2 / 2 处改动") {
 		t.Errorf("点打字那一行该开第 2 块的卡：%q", tt.Texts())
 	}
 }

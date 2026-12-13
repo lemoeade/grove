@@ -56,17 +56,21 @@ func TestGitWhyMenus(t *testing.T) {
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("一致", func() bool { return uitest.Idle(r)() && uitest.Status(r).Ahead == 0 })
 	uitest.ClearToast(a)
-	// 菜单画在窗口里（SetMenuPresentation），每帧重建：推送跟着状态变灰、标签里写原因，选不了
+	// 菜单是打开那一刻的样子：选了推送，跑之前再查一次，不推、说原因
 	tt.Frame()
-	if m := menuWithWhy(t, tt); !slices.Contains(m, "推送（和 origin 一致）") {
-		t.Fatalf("状态变了以后菜单里的推送该灰着说原因: %q", m)
+	if err := chooseMenu(t, tt, "推送"); err != nil {
+		t.Fatal(err)
 	}
-	if err := chooseMenu(t, tt, "推送"); err == nil {
-		t.Fatal("状态变了以后推送还能选")
+	if !tt.HasText("和 origin 一致") {
+		t.Errorf("没说为什么不推：%q", tt.Texts())
 	}
-	closeMenu(t, tt)
 	tt.Frame()
 	if len(uitest.Queued(r)) > 0 || r.Running() != nil {
 		t.Fatal("状态变了以后还排了推送")
 	}
+	mustClickRow(t, tt, "Git 操作") // 再打开就是灰的
+	if m := menuWithWhy(t, tt); !slices.Contains(m, "推送（和 origin 一致）") {
+		t.Fatalf("状态变了以后菜单里的推送该灰着说原因: %q", m)
+	}
+	closeMenu(t, tt)
 }

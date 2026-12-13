@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -26,7 +27,7 @@ func TestTerminalChineseAndVim(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer term.Close()
-	tt := wui.NewTester(func(c *wui.Context) { terminal.View(c, term).Fill().AutoFocus() }, 900, 500)
+	tt := newTester(t, func() { terminal.View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 900, 500)
 
 	tt.Type("pwd")
 	tt.Key(0, wui.KeyEnter)

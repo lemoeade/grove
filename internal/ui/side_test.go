@@ -16,9 +16,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 在侧边打开和"拆分"子菜单：文件行右键"在侧边打开"分成左右两组、新文件在右、键盘在右；⌥点在侧边打开（固定），
-// 进现有的右组；⌘点多选不受影响；⌥回车把选中的都在侧边打开（不当回车）。标签右键"拆分"在"固定标签"上面，
-// 四个方向都能分，放不下的方向灰，组里只有它一个时整项灰；编辑器右键也有。
+// 在侧边打开（"拆分"子菜单见 TestSplitTab）：文件行右键"在侧边打开"分成左右两组、新文件在右、键盘在右；⌥点在侧边打开（固定），
+// 进现有的右组；⌘点多选不受影响；⌥回车把选中的都在侧边打开（不当回车）。
 func TestOpenToSide(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	for _, n := range []string{"b.txt", "c.txt", "d.txt", "e.txt"} {
@@ -72,12 +71,9 @@ func TestOpenToSide(t *testing.T) {
 	if d := doc("b.txt"); d == nil || !uitest.Pinned(d) || a.Ed().CurrentDoc() != d {
 		t.Fatalf("⌥点后 b.txt：%+v", d)
 	}
-	// 点左边的编辑器把键盘拿回左组，再⌘点：照旧是多选，不开文件（文件树拿到键盘）
-	mustClickRow(t, tt, "编辑 README.md")
+	// 回到左组，再⌘点：照旧是多选，不开文件（文件树拿到键盘）
+	a.Ed().FocusGroup(uitest.EdGroup(uitest.EdA(uitest.EdRoot(a))))
 	tt.Frame()
-	if a.Ed().FocusedGroup() != uitest.EdGroup(uitest.EdA(uitest.EdRoot(a))) {
-		t.Fatalf("点左边的编辑器后键盘不在左组")
-	}
 	for _, n := range []string{"c.txt", "d.txt"} {
 		if err := clickRowWith(tt, wui.Cmd, n); err != nil {
 			t.Fatalf("⌘点 %s: %v", n, err)
@@ -101,6 +97,54 @@ func TestOpenToSide(t *testing.T) {
 	wait("都读好", func() bool {
 		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return uitest.Buf(d) == nil })
 	})
+	tt.Frame()
+}
+
+// 标签右键"拆分"在"固定标签"上面，四个方向都能分，放不下的方向灰，组里只有它一个时整项灰。
+// 点左边的编辑器键盘回到左组。
+func TestSplitTab(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	for _, n := range []string{"b.txt", "c.txt", "d.txt", "e.txt"} {
+		if err := os.WriteFile(filepath.Join(root, n), []byte(n+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.AllLoaded(a))
+	readme := a.Ed().OpenFile(r, "README.md", true)
+	for _, n := range []string{"a.txt", "b.txt", "c.txt", "d.txt"} {
+		a.Ed().FocusGroup(a.Ed().GroupOf(readme))
+		a.Ed().OpenFileSide(r, n)
+	}
+	wait("都读好", func() bool {
+		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return uitest.Buf(d) == nil })
+	})
+	tt.Frame()
+	doc := func(rel string) *docs.Doc {
+		for _, d := range a.Ed().AllDocs() {
+			if uitest.Rel(d) == rel {
+				return d
+			}
+		}
+		return nil
+	}
+	expect := func(what string, want ...[]string) {
+		t.Helper()
+		got := groupTitles(a)
+		if !slices.EqualFunc(got, want, slices.Equal) {
+			t.Fatalf("%s：%q，想要 %q", what, got, want)
+		}
+	}
+
+	expect("在侧边打开四个", []string{"README.md"}, []string{"a.txt", "b.txt", "c.txt", "d.txt"})
+	mustClickRow(t, tt, "编辑 README.md")
+	tt.Frame()
+	if a.Ed().FocusedGroup() != uitest.EdGroup(uitest.EdA(uitest.EdRoot(a))) {
+		t.Fatalf("点左边的编辑器后键盘不在左组")
+	}
+	a.Ed().FocusGroup(a.Ed().GroupOf(doc("d.txt")))
 	tt.Frame()
 
 	// 标签右键：d.txt 向右分出去（编辑器右键照 VS Code 没有拆分）

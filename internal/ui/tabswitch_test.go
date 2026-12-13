@@ -5,15 +5,19 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // 编辑器标签切换（#19）：三个仓库各开一个文件，⇧⌘] / ⇧⌘[ 和 ⌥⌘→ / ⌥⌘← 按标签条顺序走、到头绕回；
-// ⌃Tab 回到上一个用过的标签（连按两次来回），⌃⇧Tab 走到最久没用的；键盘在终端里时 ⇧⌘] / ⌥⌘→ 切的是终端标签。
+// ⌃Tab 回到上一个用过的标签（连按两次来回），⌃⇧Tab 走到最久没用的。
 func TestEditorTabSwitch(t *testing.T) {
 	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
-	a, tt, wait := termUI(t, ws, termState(t, true))
+	a, tt, wait := newUI(t, ws, "")
+	for _, r := range uitest.Repos(a) {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+	}
 	wait("读完状态", uitest.AllLoaded(a))
 	for _, f := range []struct {
 		root, rel string
@@ -47,7 +51,17 @@ func TestEditorTabSwitch(t *testing.T) {
 	tt.Frame()
 	press(wui.Ctrl, wui.KeyTab, 2, "切到 1 之后 ⌃Tab")
 	press(wui.Ctrl|wui.Shift, wui.KeyTab, 0, "⌃⇧Tab（最久没用的）")
+}
 
+// 键盘在终端里时 ⇧⌘] / ⌥⌘→ 切的是终端标签，编辑器的标签不动（编辑器的见 TestEditorTabSwitch）。
+func TestTermTabSwitch(t *testing.T) {
+	alpha, beta, _, ws := testutil.ThreeRepos(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	wait("读完状态", uitest.AllLoaded(a))
+	a.Ed().OpenFile(a.RepoFor(alpha.Root), "alpha.txt", true)
+	a.Ed().OpenFile(a.RepoFor(beta.Root), "beta.go", true)
+	wait("读文件", func() bool { d := a.Ed().CurrentDoc(); return d != nil && !uitest.Loading(d) })
+	tt.Frame()
 	// 键盘在终端里：⇧⌘] / ⌥⌘→ 切终端标签，编辑器标签不动
 	r := a.Term().TermRepo()
 	a.Exec("view.bottom")

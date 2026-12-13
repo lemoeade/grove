@@ -6,7 +6,6 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -25,10 +24,6 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
 )
-
-// shotBar 是截图里红绿灯占的位置：和真的窗口一样（启动日志"标题栏：窗口按钮 {Height:38 Left:72}"），
-// 截图里不画红绿灯，左边空着。
-var shotBar = wui.TitleBar{Height: barHeight, Left: 72}
 
 // TestScreenshot 把整个窗口渲染成 PNG（WORKBENCH_SHOT=目录 时才跑），用来在没有屏幕权限时看界面。
 // 用用户的真实工作区，只读：git status / diff / log、ls-files、读文件，终端里敲 echo 和 ls。
@@ -234,7 +229,7 @@ func TestScreenshotPreviewSettings(t *testing.T) {
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 
-	st := wui.NewTester(SettingsView(a), 600, 480)
+	st := newTester(t, SettingsView(a), 600, 480)
 	st.SetScale(2)
 	st.SetLocale(i18n.Locale())
 	st.Frame()
@@ -260,7 +255,7 @@ func shotAuthor(t *testing.T) {
 // shotEnglish 让 README 用的截图画英文界面（界面默认英文），测试结束换回中文，别的测试照旧断言中文。
 // 示例仓库里的提交信息、注释也写英文，截图里才不会中英混着。
 // 语言也写进设置：SettingsChanged（如 showGroups）按设置重设语言，不写会被换回中文。
-func shotEnglish(t *testing.T, a *app.App, tt *wui.Tester) {
+func shotEnglish(t *testing.T, a *app.App, tt *uitest.Tester) {
 	t.Helper()
 	uitest.Settings(a).Lang = "en"
 	i18n.Set("en")
@@ -268,87 +263,13 @@ func shotEnglish(t *testing.T, a *app.App, tt *wui.Tester) {
 	t.Cleanup(func() { i18n.Set("") })
 }
 
-func writeShot(t *testing.T, tt *wui.Tester, dir, name string) {
-	t.Helper()
-	tt.Frame()
-	tt.Advance(500 * time.Millisecond)
-	tt.Frame()
-	savePNG(t, filepath.Join(dir, name), tt.Image())
-}
-
 // writeMaterialShot 和 writeShot 一样，给开着通透背景（tt.SetVibrancy(true)）的窗口用：透明的材质那块铺上合成的毛玻璃。
-func writeMaterialShot(t *testing.T, tt *wui.Tester, dir, name string, dark bool) {
+func writeMaterialShot(t *testing.T, tt *uitest.Tester, dir, name string, dark bool) {
 	t.Helper()
 	tt.Frame()
 	tt.Advance(500 * time.Millisecond)
 	tt.Frame()
 	savePNG(t, filepath.Join(dir, name), material(tt.Image(), dark))
-}
-
-func savePNG(t *testing.T, path string, img image.Image) {
-	t.Helper()
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("写了 %s", path)
-}
-
-// material 把通透背景开着的截图（材质那块是透明像素）铺到一块合成的"毛玻璃"上，和设计样稿的画法一样：
-// 糊开的彩色壁纸（几团径向渐变）上盖 84% 的材质色。Tester 和 WORKBENCH_CAPTURE 都画不出系统的材质，
-// 这只是近似，真窗口里透出来的是桌面，要手测。
-func material(img *image.RGBA, dark bool) *image.RGBA {
-	type blob struct {
-		x, y, rx, ry float64 // 中心是窗口宽高的比例，半径按 1440 × 880 的窗口算
-		c            color.RGBA
-	}
-	base, tint := color.RGBA{0xdf, 0xe3, 0xea, 255}, color.RGBA{242, 242, 245, 255}
-	blobs := []blob{ // 底下的先画
-		{0.30, 0.75, 500, 500, color.RGBA{0x9f, 0xe0, 0xc8, 255}},
-		{0.55, 0.92, 640, 520, color.RGBA{0xf0, 0xa3, 0xc8, 255}},
-		{0.88, 0.22, 600, 460, color.RGBA{0xff, 0xc4, 0x8a, 255}},
-		{0.12, 0.18, 520, 420, color.RGBA{0x8f, 0xb6, 0xff, 255}},
-	}
-	if dark {
-		base, tint = color.RGBA{0x24, 0x26, 0x2c, 255}, color.RGBA{30, 30, 34, 255}
-		blobs = []blob{
-			{0.55, 0.92, 640, 520, color.RGBA{0x7a, 0x3a, 0x62, 255}},
-			{0.88, 0.22, 600, 460, color.RGBA{0x8a, 0x4e, 0x2a, 255}},
-			{0.12, 0.18, 520, 420, color.RGBA{0x2d, 0x4f, 0x9a, 255}},
-		}
-	}
-	b := img.Bounds()
-	w, h := float64(b.Dx()), float64(b.Dy())
-	sx, sy := w/1440, h/880
-	mix := func(dst *[3]float64, c color.RGBA, a float64) {
-		dst[0] += (float64(c.R) - dst[0]) * a
-		dst[1] += (float64(c.G) - dst[1]) * a
-		dst[2] += (float64(c.B) - dst[2]) * a
-	}
-	out := image.NewRGBA(b)
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			px := [3]float64{float64(base.R), float64(base.G), float64(base.B)}
-			for _, bl := range blobs {
-				dx, dy := (float64(x)-bl.x*w)/(bl.rx*sx), (float64(y)-bl.y*h)/(bl.ry*sy)
-				if d := dx*dx + dy*dy; d < 0.49 { // 渐变到半径的 70% 透明
-					mix(&px, bl.c, 1-math.Sqrt(d)/0.7)
-				}
-			}
-			mix(&px, tint, 0.84)
-			// 截图是预乘过的：结果 = 截图 + 材质 × (1 − 截图的不透明度)
-			s := img.RGBAAt(b.Min.X+x, b.Min.Y+y)
-			k := 1 - float64(s.A)/255
-			out.SetRGBA(b.Min.X+x, b.Min.Y+y, color.RGBA{
-				uint8(float64(s.R) + px[0]*k + 0.5), uint8(float64(s.G) + px[1]*k + 0.5), uint8(float64(s.B) + px[2]*k + 0.5), 255,
-			})
-		}
-	}
-	return out
 }
 
 // TestScreenshotGitBar 是 Git 栏改成"所有仓库同时列出"之后的截图（WORKBENCH_SHOT=目录 时才跑），在临时仓库里做：
@@ -535,7 +456,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 		return d != nil && !uitest.Loading(d) && uitest.HistLoaded(app.HistOf(r))
 	})
 	focusNewSide(t, tt, diffDoc(a, ""))
-	viewOf(diffDoc(a, "")).diff.HunkNav().GoTo(0)
+	uitest.DiffModel(diffDoc(a, "")).GoToHunk(0)
 	tt.Frame()
 	mustText(t, tt, "暂存这一块")
 	writeShot(t, tt, dir, "hunks.png")

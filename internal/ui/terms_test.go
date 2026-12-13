@@ -19,35 +19,8 @@ import (
 
 // 终端测试都在 t.TempDir() 的临时仓库里，shell 用 /bin/sh（不读用户的 zsh 配置，起得快）。
 
-// termState 是终端测试的状态目录：shell 用 /bin/sh，底栏开不开看 bar。写进 state.json，
-// 窗口的第一帧（NewTester 里就画）就按它来，懒启动才量得准。
-func termState(t *testing.T, bar bool) string {
-	t.Helper()
-	dir := t.TempDir()
-	setBar(t, dir, bar)
-	return dir
-}
-
-// setBar 改状态目录里的底栏开关（重开窗口前）。
-func setBar(t *testing.T, dir string, bar bool) {
-	t.Helper()
-	st, err := uitest.LoadState(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st.Settings.Shell, st.BottomBar = "/bin/sh", bar
-	for _, s := range st.Sessions { // 会话也记布局，打开时用会话的
-		if s.Panels != nil {
-			s.Panels.BottomBar = bar
-		}
-	}
-	if err := workspace.SaveState(dir, st); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // termUI 是终端测试的界面，在终端页；仓库都开始读状态。
-func termUI(t *testing.T, ws, stateDir string) (*app.App, *wui.Tester, func(string, func() bool)) {
+func termUI(t *testing.T, ws, stateDir string) (*app.App, *uitest.Tester, func(string, func() bool)) {
 	t.Helper()
 	a, tt, wait := newUI(t, ws, stateDir)
 	uitest.SetBottomTab(a, app.BottomTerminal)
@@ -58,7 +31,7 @@ func termUI(t *testing.T, ws, stateDir string) (*app.App, *wui.Tester, func(stri
 }
 
 // readyPane 画一帧（有键盘的那一格在这时才启动 shell）、把键盘给它、等出提示符。
-func readyPane(t *testing.T, a *app.App, tt *wui.Tester) *app.TermPane {
+func readyPane(t *testing.T, a *app.App, tt *uitest.Tester) *app.TermPane {
 	t.Helper()
 	a.Win().RequestTermFocus(nil)
 	tt.Frame()
@@ -72,7 +45,7 @@ func readyPane(t *testing.T, a *app.App, tt *wui.Tester) *app.TermPane {
 }
 
 // typeLine 在有键盘的终端里敲一行、回车，等屏幕上出现 want。
-func typeLine(t *testing.T, tt *wui.Tester, p *app.TermPane, line, want string) {
+func typeLine(t *testing.T, tt *uitest.Tester, p *app.TermPane, line, want string) {
 	t.Helper()
 	tt.Type(line)
 	tt.Key(0, wui.KeyEnter)
@@ -381,49 +354,6 @@ func TestTermSplit(t *testing.T) {
 	}
 }
 
-// 在此打开终端：文件树里目录的右键、面包屑的目录段，都新开一个终端标签、shell 在那个目录。
-func TestTermOpenHere(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
-	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "notes", "n.md"), []byte("n\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	a, tt, wait := termUI(t, ws, termState(t, false))
-	r := uitest.Repos(a)[0]
-	a.Ed().ShowSidebar(workspace.ModeFiles)
-	a.Tree().EnsureFiles(r)
-	wait("树里有 notes", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("notes") })
-	if n := a.Term().StartedPanes(); n != 0 {
-		t.Fatalf("底栏关着起了 %d 个 shell", n)
-	}
-	mustRightClickRow(t, tt, "notes", "在此打开终端")
-	if !uitest.BottomBar(a) || len(uitest.TermTabs(r)) != 2 || uitest.TermSel(r) != 1 {
-		t.Fatalf("没开新终端：bar=%v tabs=%d sel=%d", uitest.BottomBar(a), len(uitest.TermTabs(r)), uitest.TermSel(r))
-	}
-	p := readyPane(t, a, tt)
-	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))
-	if n := a.Term().StartedPanes(); n != 1 {
-		t.Fatalf("默认的终端标签没显示过，却起了 %d 个 shell", n)
-	}
-
-	// 面包屑：打开 notes/n.md，点 notes 段 → 在此打开终端
-	a.Ed().OpenFile(r, "notes/n.md", true)
-	wait("n.md 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
-	tt.Frame()
-	mustClick(t, tt, "位置 demo/notes")
-	if err := tt.ChooseMenuItem("在此打开终端"); err != nil {
-		t.Fatalf("%v；菜单 %q", err, tt.Menu())
-	}
-	tt.Frame()
-	if len(uitest.TermTabs(r)) != 3 || uitest.TermSel(r) != 2 {
-		t.Fatalf("面包屑没开新终端：tabs=%d sel=%d", len(uitest.TermTabs(r)), uitest.TermSel(r))
-	}
-	p = readyPane(t, a, tt)
-	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))
-}
-
 // ⌘K：键盘在终端里清屏（回看也清），不在终端里还是带着 >git 打开命令面板。⌘F 在终端里查找：数匹配、Esc 关掉。
 // 切到别的仓库再切回来，回看里的输出还在。
 func TestTermClearFindScrollback(t *testing.T) {
@@ -472,16 +402,39 @@ func TestTermClearFindScrollback(t *testing.T) {
 	}
 	uitest.Term(p).EndSearch()
 
-	// 把键盘挪到右栏的历史搜索框，⌘K 照旧带着 >git 开命令面板
-	mustClick(t, tt, "搜索历史")
+	// 把键盘挪到侧栏的搜索框，⌘K 照旧带着 >git 开命令面板
+	a.Exec("view.search")
 	tt.Frame()
-	if a.Term().TermHasFocus() || !tt.Focused("搜索提交") {
+	if a.Term().TermHasFocus() || !tt.Focused("搜索文字") {
 		t.Fatalf("键盘没离开终端：term=%v", a.Term().TermHasFocus())
 	}
 	tt.Key(wui.Cmd, wui.KeyK)
 	tt.Frame()
 	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != ">git " {
 		t.Fatalf("键盘不在终端里，⌘K 应打开 >git：open=%v text=%q", uitest.PaletteOpen(a), uitest.PaletteText(a))
+	}
+}
+
+// 终端的输出只重画终端自己：输出再多也不让整个窗口重读应用的状态。
+func TestTermOutputNoBeat(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	wait("读完状态", uitest.AllLoaded(a))
+	p := readyPane(t, a, tt)
+	tt.Type("seq 1 20000; echo do''ne")
+	beats := 0
+	var beat func()
+	beat = a.W.OnChanged(func() { beats++; beat() })
+	tt.Key(0, wui.KeyEnter)
+	for end := time.Now().Add(15 * time.Second); !strings.Contains(uitest.Term(p).Text(), "\ndone"); {
+		if time.Now().After(end) {
+			t.Fatalf("没输出完：\n%s", uitest.Term(p).Text())
+		}
+		tt.Tester.Frame() // 不经过 uitest 的 Frame：那个每次都先 Beat
+		time.Sleep(5 * time.Millisecond)
+	}
+	if beats > 0 {
+		t.Fatalf("终端输出让窗口重读了 %d 次", beats)
 	}
 }
 
@@ -576,4 +529,47 @@ func TestRunCommandToTerminal(t *testing.T) {
 		t.Fatalf("cd 走了 %d 个标签", n)
 	}
 	wait("又一个新标签里跑了", ran(a.Term().CurTermTab(r).Current(), "git bisect log"))
+}
+
+// 在此打开终端：文件树里目录的右键、面包屑的目录段，都新开一个终端标签、shell 在那个目录。
+func TestTermOpenHere(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "n.md"), []byte("n\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, tt, wait := termUI(t, ws, termState(t, false))
+	r := uitest.Repos(a)[0]
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Tree().EnsureFiles(r)
+	wait("树里有 notes", func() bool { return uitest.Idle(r)() && uitest.Files(r).Loaded && tt.HasText("notes") })
+	if n := a.Term().StartedPanes(); n != 0 {
+		t.Fatalf("底栏关着起了 %d 个 shell", n)
+	}
+	mustRightClickRow(t, tt, "notes", "在此打开终端")
+	if !uitest.BottomBar(a) || len(uitest.TermTabs(r)) != 2 || uitest.TermSel(r) != 1 {
+		t.Fatalf("没开新终端：bar=%v tabs=%d sel=%d", uitest.BottomBar(a), len(uitest.TermTabs(r)), uitest.TermSel(r))
+	}
+	p := readyPane(t, a, tt)
+	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))
+	if n := a.Term().StartedPanes(); n != 1 {
+		t.Fatalf("默认的终端标签没显示过，却起了 %d 个 shell", n)
+	}
+
+	// 面包屑：打开 notes/n.md，点 notes 段 → 在此打开终端
+	a.Ed().OpenFile(r, "notes/n.md", true)
+	wait("n.md 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
+	tt.Frame()
+	mustClick(t, tt, "位置 demo/notes")
+	if err := tt.ChooseMenuItem("在此打开终端"); err != nil {
+		t.Fatalf("%v；菜单 %q", err, tt.Menu())
+	}
+	tt.Frame()
+	if len(uitest.TermTabs(r)) != 3 || uitest.TermSel(r) != 2 {
+		t.Fatalf("面包屑没开新终端：tabs=%d sel=%d", len(uitest.TermTabs(r)), uitest.TermSel(r))
+	}
+	p = readyPane(t, a, tt)
+	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))
 }

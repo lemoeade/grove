@@ -45,7 +45,7 @@ func twoRepos(t *testing.T) (alpha, beta *testutil.Repo, ws string) {
 // graphPixels 是读 4 倍渲染像素的几个小工具：按标题找行、按短哈希找内容左边、读一个点、和颜色比。
 type graphPixels struct {
 	t  *testing.T
-	tt *wui.Tester
+	tt *uitest.Tester
 }
 
 const graphScale = 4
@@ -140,7 +140,7 @@ func TestAllHistGraphRows(t *testing.T) {
 
 	// 没有提交图：每行左边一个仓库圆点，颜色按仓库顺序轮换（alpha 第一个、beta 第二个）
 	g := graphPixels{t, tt}
-	if a.Hist().HistGraph(uitest.Repos(a)[0]) && histGraphW(a.Hist().HistDots, a.Hist().HistGraph, uitest.Repos(a)[0]) == 0 {
+	if a.Hist().HistGraph(uitest.Repos(a)[0]) && histGraphW(a.Hist(), uitest.Repos(a)[0]) == 0 {
 		t.Fatal("当前仓库视图应有提交图")
 	}
 	th := lightTheme()
@@ -210,7 +210,7 @@ func TestSearchGraphLinks(t *testing.T) {
 		}
 	}
 	// 一条直线的历史，提交图本来就一条泳道宽：搜出来的点和原来的节点在同一列
-	if w := histGraphW(a.Hist().HistDots, a.Hist().HistGraph, r); w != graphWidth(1) {
+	if w := histGraphW(a.Hist(), r); w != graphWidth(1) {
 		t.Errorf("搜索时图格宽 %.1f，应为一条泳道宽 %.1f", w, graphWidth(1))
 	}
 	x0 := g.find("甲 登录校验").X

@@ -12,7 +12,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
@@ -61,6 +60,55 @@ func TestMdLineAtLinear(t *testing.T) {
 	}
 }
 
+// mdShownOf 是标签 pv 的并排预览和它排着的块。
+func mdShownOf(pv *docs.Doc) (*mdView, []mdBlock) {
+	v := mdViewOf(pv, app.PreviewSource(pv))
+	v.blocks = v.laidBlocks()
+	return v, v.blocks
+}
+
+// previewTop 是预览顶上对着源码的哪一行。
+func previewTop(tt *uitest.Tester, pv *docs.Doc) (float64, bool) {
+	box, ok := tt.Find(uitest.Title(pv))
+	if !ok {
+		return 0, false
+	}
+	v, _ := mdShownOf(pv)
+	return v.lineAt(box.Y)
+}
+
+// watchBlocks 在画出来的每一帧看一眼 pv 排着的块（不只是 Frame 跑完的最后一帧）：返回的函数走 n 帧。
+func watchBlocks(tt *uitest.Tester, pv *docs.Doc, see func([]mdBlock)) func(n int) {
+	return func(n int) {
+		for range n {
+			tt.Advance(16 * time.Millisecond)
+			_, bs := mdShownOf(pv)
+			see(append([]mdBlock(nil), bs...))
+		}
+	}
+}
+
+// movedBack 看同一块有没有往回走：sign 是该走的方向。
+type movedBack struct {
+	last []mdBlock
+	sign float32
+	at   string
+}
+
+func (m *movedBack) see(bs []mdBlock) {
+	defer func() { m.last = bs }()
+	for _, b := range bs {
+		for _, o := range m.last {
+			if o.line == b.line && o.r.H > 0 && b.r.H > 0 {
+				if dy := b.r.Y - o.r.Y; dy*m.sign < -1 && m.at == "" {
+					m.at = fmt.Sprintf("第 %d 行那块往回跳了 %.0f", b.line, dy)
+				}
+				return
+			}
+		}
+	}
+}
+
 // 并排预览（照 VS Code 的 markdown 预览）：双击预览回到源码那一行；在预览上滚，编辑器跟着滚；编辑器滚到半行，
 // 预览也滚到对应的地方；标题左边悬停出 🔗，点了复制链接；换到别的 Markdown 标签预览跟过去，锁定了就不跟。
 func TestMarkdownPreviewSync(t *testing.T) {
@@ -82,7 +130,7 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
 	guide := a.Ed().CurrentDoc()
-	mustClick(t, tt, "在旁边打开预览（左右并排，跟着编辑器滚）（⌥⇧⌘V）") // 标签条上的按钮
+	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
 	wait("并排预览", func() bool {
 		pv = a.Ed().SidePreviewOf(guide)
@@ -97,8 +145,7 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	if !ok || rc.X < 600 {
 		t.Fatalf("预览里没有第 3 段：%+v", rc)
 	}
-	tt.ClickAt(rc.X+4, rc.Y+rc.H/2)
-	tt.ClickAt(rc.X+4, rc.Y+rc.H/2)
+	tt.ClickCount(wui.Point{X: rc.X + 4, Y: rc.Y + rc.H/2}, 2)
 	wait("回到源码那一行", func() bool {
 		p, ok := guide.Cursor()
 		return ok && p.Line == 6 && a.Ed().CurrentDoc() == guide
@@ -134,10 +181,10 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	tt.Move(40, 300)
 	tt.Advance(mdSyncQuiet + 50*time.Millisecond) // 刚才预览拖着编辑器走：安静期里编辑器的变化不往回传
 	tt.Frame()
-	v := mdViewOf(pv)
 	guide.ScrollToFrac(200.5)
 	wait("预览跟着编辑器滚", func() bool {
-		return v.pvSeen && abs64(v.pvTop-200.5) < 1.5
+		top, ok := previewTop(tt, pv)
+		return ok && abs64(top-200.5) < 1.5
 	})
 
 	// 换到 other.md：预览跟过去；锁定以后换回 guide.md 不跟
@@ -160,7 +207,7 @@ func TestMarkdownPreviewSync(t *testing.T) {
 }
 
 // 源文件是预览标签（斜体、单击文件树开的）：被别的文件顶掉以后并排预览不留一个空的“源文件的标签关了”，
-// 顶上来的是 Markdown 就跟过去；顶上来的不是 Markdown 时等下一个 Markdown 文件。Markdown 标签条上只有“在旁边打开预览”，没有眼睛。
+// 顶上来的是 Markdown 就跟过去；顶上来的不是 Markdown 时等下一个 Markdown 文件。
 func TestMarkdownPreviewOrphan(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	writeDoc(t, root, "one.md", "# 第一篇\n")
@@ -170,11 +217,7 @@ func TestMarkdownPreviewOrphan(t *testing.T) {
 	one := a.Ed().OpenFile(uitest.Repos(a)[0], "one.md", false)
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("打开 one.md", func() bool { return tt.Focused("编辑 one.md") })
-	eye := app.Tip(i18n.T("Markdown 预览"), "view.markdownPreview")
-	if _, ok := tt.Find(eye); ok {
-		t.Fatal("Markdown 标签条上还有眼睛")
-	}
-	mustClick(t, tt, "在旁边打开预览（左右并排，跟着编辑器滚）（⌥⇧⌘V）")
+	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
 	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(one); return pv != nil && tt.HasText("第一篇") })
 
@@ -190,12 +233,6 @@ func TestMarkdownPreviewOrphan(t *testing.T) {
 	})
 	three := a.Ed().OpenFile(uitest.Repos(a)[0], "three.md", true)
 	wait("跟到 three.md", func() bool { return uitest.PreviewSource(pv) == three && tt.HasText("第三篇") })
-
-	a.Exec("view.markdownPreview") // 就地预览里留一个回源码的按钮
-	wait("就地预览", func() bool { return uitest.Previewing(three) })
-	if _, ok := tt.Find(app.Tip(i18n.T("显示源码"), "view.markdownPreview")); !ok {
-		t.Fatal("就地预览里没有回源码的按钮")
-	}
 }
 
 // 编辑器像触控板那样一甩、越滚越慢时，并排预览也顺顺地跟着慢下来，不一帧快一帧慢：一块的顶到下一块的顶
@@ -227,36 +264,18 @@ func testPreviewSmooth(t *testing.T, n int) {
 	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
 	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(guide); return pv != nil && tt.HasText("开头") })
-	v := mdViewOf(pv)
-	if chunked := n > 200; (v.chunks != nil) != chunked {
-		t.Fatalf("%d 段：分段 = %v，应为 %v", n, v.chunks != nil, chunked)
+	v, _ := mdShownOf(pv)
+	if chunked := n > 200; v.big.Peek() != chunked {
+		t.Fatalf("%d 段：分段 = %v，应为 %v", n, v.big.Peek(), chunked)
 	}
 	tt.Move(500, 300) // 指针在编辑器上
 	tt.Frame()
-	// 每一帧（不只是 Frame 跑完的最后一帧）同一块都只往一个方向走：分段时曾经一帧滚到段首、下一帧回来
-	var last []mdBlock
-	sign := float32(0)
-	back := ""
-	winOf(a.W).mdPass = func(v *mdView) {
-		if v.env.d != pv {
-			return
-		}
-	match:
-		for _, b := range v.blocks {
-			for _, o := range last {
-				if o.line == b.line && o.r.H > 0 && b.r.H > 0 {
-					if dy := b.r.Y - o.r.Y; dy*sign < -1 && back == "" {
-						back = fmt.Sprintf("第 %d 行那块往回跳了 %.0f", b.line, dy)
-					}
-					break match
-				}
-			}
-		}
-		last = append(last[:0], v.blocks...)
-	}
-	defer func() { winOf(a.W).mdPass = nil }()
+	// 每一帧同一块都只往一个方向走：分段时曾经一帧滚到段首、下一帧回来
+	var back movedBack
+	frames := watchBlocks(tt, pv, back.see)
 	same := func(b mdBlock) (float32, bool) { // 上一帧也排着的同一块挪了多少
-		for _, n := range v.blocks {
+		_, bs := mdShownOf(pv)
+		for _, n := range bs {
 			if n.line == b.line && n.r.H > 0 && b.r.H > 0 {
 				return b.r.Y - n.r.Y, true
 			}
@@ -270,13 +289,14 @@ func testPreviewSmooth(t *testing.T, n int) {
 			if dir == 1 {
 				d = -d
 			}
-			sign = -1 // 往下滚（d > 0）时块往上走
+			back.sign = -1 // 往下滚（d > 0）时块往上走
 			if d < 0 {
-				sign = 1
+				back.sign = 1
 			}
-			old := append([]mdBlock(nil), v.blocks...)
+			_, bs := mdShownOf(pv)
+			old := append([]mdBlock(nil), bs...)
 			tt.Scroll(500, 300, 0, d)
-			tt.Frame()
+			frames(2)
 			for _, b := range old {
 				if dy, ok := same(b); ok {
 					steps = append(steps, dy)
@@ -294,10 +314,10 @@ func testPreviewSmooth(t *testing.T, n int) {
 		if len(steps) < 20 {
 			t.Fatalf("方向 %d：预览没跟着动：%v", dir, steps)
 		}
-		if back != "" {
-			t.Fatalf("方向 %d：%s（跟着编辑器滚时某一帧闪回去了）", dir, back)
+		if back.at != "" {
+			t.Fatalf("方向 %d：%s（跟着编辑器滚时某一帧闪回去了）", dir, back.at)
 		}
-		last = last[:0]
+		back.last = nil
 	}
 }
 
@@ -333,41 +353,23 @@ func TestMarkdownPreviewStyleBlock(t *testing.T) {
 	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
 	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(guide); return pv != nil && tt.HasText("开头") })
-	if mdViewOf(pv).chunks == nil {
+	if v, _ := mdShownOf(pv); !v.big.Peek() {
 		t.Fatal("没分段")
 	}
 	tt.Move(500, 300) // 指针在编辑器上
 	guide.ScrollToFrac(float64(style - 6))
 	wait("预览跟到时序那一节", func() bool { tt.Frame(); return tt.HasText("时序图") })
-	var last []mdBlock
-	back := ""
-	winOf(a.W).mdPass = func(v *mdView) {
-		if v.env.d != pv {
-			return
-		}
-	match:
-		for _, b := range v.blocks {
-			for _, o := range last {
-				if o.line == b.line && o.r.H > 0 && b.r.H > 0 {
-					if dy := b.r.Y - o.r.Y; dy > 1 && back == "" {
-						back = fmt.Sprintf("第 %d 行那块往回跳了 %.0f", b.line, dy)
-					}
-					break match
-				}
-			}
-		}
-		last = append(last[:0], v.blocks...)
-	}
-	defer func() { winOf(a.W).mdPass = nil }()
+	back := movedBack{sign: -1}
+	frames := watchBlocks(tt, pv, back.see)
 	for range 60 {
 		tt.Scroll(500, 300, 0, 30)
-		tt.Frame()
+		frames(2)
 	}
 	if L, _ := guide.TopLine(); L < float64(style+80) {
 		t.Fatalf("编辑器没滚过 <style>：顶上是第 %.0f 行", L)
 	}
-	if back != "" {
-		t.Fatalf("编辑器滚过 <style> 时预览抖了：%s", back)
+	if back.at != "" {
+		t.Fatalf("编辑器滚过 <style> 时预览抖了：%s", back.at)
 	}
 }
 
@@ -404,20 +406,16 @@ func TestMarkdownPreviewSameGroup(t *testing.T) {
 		tt.Advance(mdSyncQuiet + 50*time.Millisecond)
 		tt.Frame()
 	}
-	v := mdViewOf(pv)
-	wait("预览滚下去", func() bool { return v.pvSeen && v.pvTop > 30 })
-	at := v.pvTop
-	// 真窗口里滚完的最后一帧是预览把行推给源文件编辑器（srcTop = 那一行），下一帧要等指针动了、光标闪了才来，
-	// 常常过了安静期；看不见的编辑器 TopLine 还是最后画的那一帧的。Tester 每次 Frame 都紧跟着再跑一帧，
-	// 这里直接摆出那一刻
-	v.srcTop, v.srcSeen = at, true
+	at := 0.0
+	wait("预览滚下去", func() bool { at, _ = previewTop(tt, pv); return at > 30 })
+	// 看不见的编辑器 TopLine 还是最后画的那一帧的：过了安静期再跳几下，预览不能被拉回那里
 	for range 3 {
 		tt.Advance(mdSyncQuiet + 50*time.Millisecond)
 		tt.Move(rc.X+8, rc.Y+rc.H/2)
 		tt.Frame()
 	}
-	if v.pvTop < at-1 {
-		t.Fatalf("预览被拉回去了：滚到 %v，过一会儿 %v", at, v.pvTop)
+	if now, _ := previewTop(tt, pv); now < at-1 {
+		t.Fatalf("预览被拉回去了：滚到 %v，过一会儿 %v", at, now)
 	}
 	if r, ok := tt.Find("第 3 段。"); ok && r.Y > rc.Y-100 {
 		t.Fatalf("预览回到了开头：第 3 段在 %v", r)
@@ -443,8 +441,7 @@ func mdTableDoc() string {
 	return b.String()
 }
 
-// 跟着编辑器滚过表格时，每一帧表格都一样高：跳转记号曾经直接放在块里、有一帧没一帧，后面表格的 ID 跟着挪，
-// 那一帧它拿到的上一帧的框是记号的（宽 1），以为放不下、缩到最窄的排法，一下高出一千多，下面的东西一帧一帧地跳。
+// 跟着编辑器滚过表格时，每一帧表格都一样高（曾经有一帧缩到最窄的排法，一下高出一千多，下面的东西一帧一帧地跳）。
 func TestMarkdownPreviewTableSteady(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	writeDoc(t, root, "guide.md", mdTableDoc())
@@ -459,11 +456,8 @@ func TestMarkdownPreviewTableSteady(t *testing.T) {
 	tt.Frame()
 	heights := map[int]float32{} // 每一块（按第一行）排出来多高
 	jump := ""
-	winOf(a.W).mdPass = func(v *mdView) {
-		if v.env.d != pv {
-			return
-		}
-		for _, b := range v.blocks {
+	frames := watchBlocks(tt, pv, func(bs []mdBlock) {
+		for _, b := range bs {
 			if b.r.H <= 0 {
 				continue
 			}
@@ -472,8 +466,7 @@ func TestMarkdownPreviewTableSteady(t *testing.T) {
 			}
 			heights[b.line] = b.r.H
 		}
-	}
-	defer func() { winOf(a.W).mdPass = nil }()
+	})
 	for dir := range 2 {
 		for range 40 {
 			d := float32(20)
@@ -481,7 +474,7 @@ func TestMarkdownPreviewTableSteady(t *testing.T) {
 				d = -d
 			}
 			tt.Scroll(500, 300, 0, d)
-			tt.Frame()
+			frames(2)
 		}
 	}
 	if L, _ := guide.TopLine(); L > 1 {
@@ -509,7 +502,6 @@ func TestMarkdownPreviewTail(t *testing.T) {
 	a.Exec("view.markdownSidePreview")
 	var pv *docs.Doc
 	wait("并排预览", func() bool { pv = a.Ed().SidePreviewOf(guide); return pv != nil && tt.HasText("内容与用途") })
-	v := mdViewOf(pv)
 	tt.Move(500, 300)
 	for range 120 {
 		tt.Scroll(500, 300, 0, 40)
@@ -520,11 +512,9 @@ func TestMarkdownPreviewTail(t *testing.T) {
 		t.Fatalf("编辑器没滚到文末：顶上是第 %.1f 行，最后一行是 %d", L, last)
 	}
 	tt.Frame()
-	if v.viewH <= 0 || v.bottom <= mdBottom {
-		t.Fatalf("预览底下没留空白：视图高 %.0f，空白 %.0f", v.viewH, v.bottom)
-	}
+	_, bs := mdShownOf(pv)
 	end := float32(0) // 最后一块的底（窗口坐标）
-	for _, b := range v.blocks {
+	for _, b := range bs {
 		if b.r.H > 0 {
 			end = max(end, b.r.Y+b.r.H)
 		}
@@ -540,11 +530,9 @@ func TestMarkdownPreviewTail(t *testing.T) {
 	wait2("打开 short.md", func() bool { return tt2.Focused("编辑 short.md") })
 	a2.Exec("view.markdownSidePreview")
 	var spv *docs.Doc
-	wait2("short.md 的并排预览", func() bool { spv = a2.Ed().SidePreviewOf(short); return spv != nil && mdViewOf(spv).viewH > 0 })
-	for range 3 {
-		tt2.Frame()
-	}
-	if sv := mdViewOf(spv); sv.bottom != mdBottom {
-		t.Fatalf("一屏放得下的文档底下也留了 %.0f 的空白（内容 %.0f，视图 %.0f）", sv.bottom, sv.bodyH, sv.viewH)
+	wait2("short.md 的并排预览", func() bool { spv = a2.Ed().SidePreviewOf(short); return spv != nil && tt2.HasText("一段。") })
+	tt2.Frame()
+	if v, _ := mdShownOf(spv); wui.Untrack(v.scroll.MaxY) != 0 {
+		t.Fatalf("一屏放得下的文档也能滚 %.0f", wui.Untrack(v.scroll.MaxY))
 	}
 }

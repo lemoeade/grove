@@ -1,15 +1,13 @@
 package ui
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
-	"unsafe"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"golang.org/x/text/encoding/simplifiedchinese"
 
@@ -25,221 +23,19 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 无障碍标签的自动检查（AGENTS 第 6 条）：画出来的每个按钮都要有读屏念得出来的名字——
-// Label、Tooltip，或者按钮里的文字。只有图标的按钮两样都没给就会念成"按钮"，或者干脆读不到。
-//
-// mygo 的 Tester 不公开这些，这里用 reflect 读它没导出的两样东西（mygo 锁了版本；字段名、编号变了
-// field 会直接 Fatal，TestAccessProbe 核对编号，不会悄悄什么都不查）：
-//   - 元素树（engine.c.root 和浮层 overlay）：只 Clicked() 的 Box 不可聚焦，mygo 不把它当按钮，没有 Label 时
-//     根本不进无障碍树，所以要在元素树里找"可点、里面只有图标、没 Label 没 Tooltip"的元素；
-//   - 无障碍树：引擎收到 AccessibilityOn（有读屏的时候）才建，headless 宿主存在 h.access 里；打开开关（rt.access）
-//     画一帧再读，查按钮、标签、开关、输入框这些角色有没有名字。
-
-// accNode 是无障碍树里的一个元素。
-type accNode struct {
-	Role               int
-	Label, Desc, Place string
-	Parent             int
-	States             uint64
-	X, Y, W, H         float64
-}
-
-// mygo internal/platform 里 AccessRole 的编号（RoleGroup = 0 起的 iota）。roleButton 由 accessCheck 先用一个探针核对。
-const (
-	roleButton       = 2
-	roleLink         = 3
-	roleCheckBox     = 4
-	roleRadio        = 5
-	roleSwitch       = 6
-	roleTextField    = 9
-	rolePopUpButton  = 16
-	roleTab          = 18
-	roleMenuButton   = 28
-	roleToggleButton = 31
-	roleComboBox     = 32
-	roleDisclosure   = 33
-)
-
-// namedRoles 是读屏要念名字才知道是干什么的角色。
-var namedRoles = map[int]string{
-	roleButton: "按钮", roleLink: "链接", roleCheckBox: "复选框", roleRadio: "单选", roleSwitch: "开关",
-	rolePopUpButton: "弹出按钮", roleTab: "标签", roleMenuButton: "菜单按钮", roleToggleButton: "切换按钮", roleDisclosure: "展开按钮",
-	roleTextField: "输入框", roleComboBox: "组合框",
-}
-
-// field 取 v 里名叫 name 的字段（没导出的也行），没有就 Fatal。
-func field(t *testing.T, v reflect.Value, name string) reflect.Value {
-	t.Helper()
-	f := v.FieldByName(name)
-	if !f.IsValid() {
-		t.Fatalf("mygo 的 %s 没有字段 %s 了：无障碍检查要跟着改", v.Type(), name)
-	}
-	return f
-}
-
-// accessTree 打开 tt 的无障碍树、画一帧，返回这一帧的元素。
-func accessTree(t *testing.T, tt *wui.Tester) []accNode {
-	t.Helper()
-	tv := reflect.ValueOf(tt).Elem()
-	on := field(t, field(t, tv, "rt").Elem(), "access")
-	if on.Kind() != reflect.Bool {
-		t.Fatalf("mygo 的 engine.access 不是 bool 了（%s）", on.Kind())
-	}
-	reflect.NewAt(on.Type(), unsafe.Pointer(on.UnsafeAddr())).Elem().SetBool(true)
-	tt.Frame()
-	tree := field(t, field(t, tv, "h").Elem(), "access")
-	if tree.IsNil() {
-		t.Fatal("打开无障碍以后 headless 还是没有树")
-	}
-	nodes := field(t, tree.Elem(), "Nodes")
-	out := make([]accNode, nodes.Len())
-	for i := range out {
-		n := nodes.Index(i)
-		b := field(t, n, "Bounds")
-		out[i] = accNode{
-			Role: int(field(t, n, "Role").Uint()), Label: field(t, n, "Label").String(),
-			Desc: field(t, n, "Description").String(), Place: field(t, n, "Placeholder").String(),
-			Parent: int(field(t, n, "Parent").Int()), States: field(t, n, "States").Uint(),
-			X: field(t, b, "X").Float(), Y: field(t, b, "Y").Float(), W: field(t, b, "W").Float(), H: field(t, b, "H").Float(),
-		}
-	}
-	return out
-}
-
-// unnamed 列出 nodes 里没有名字的按钮（和输入框），每条带上它在哪、外面几层的名字，方便找到代码。
-func unnamed(nodes []accNode) []string {
-	var bad []string
-	for _, n := range nodes {
-		kind, ok := namedRoles[n.Role]
-		if !ok || strings.TrimSpace(n.Label) != "" || strings.TrimSpace(n.Desc) != "" {
-			continue
-		}
-		if (n.Role == roleTextField || n.Role == roleComboBox) && n.Place != "" {
-			continue
-		}
-		var path []string
-		for p := n.Parent; p >= 0 && len(path) < 3; p = nodes[p].Parent {
-			if l := nodes[p].Label; l != "" {
-				path = append(path, l)
-			}
-		}
-		bad = append(bad, fmt.Sprintf("%s @(%.0f,%.0f %.0f×%.0f) 在 %q 里", kind, n.X, n.Y, n.W, n.H, path))
-	}
-	return bad
-}
-
-// mygo ui/element.go 里的编号：flags 的位和元素的种类。
-const (
-	flagClickable = 1 << 0
-	flagInvisible = 1 << 18
-	kindText      = 1
-	kindIcon      = 4
-)
-
-// iconOnly 列出 tt 这一帧元素树里可点、里面只有图标、没有 Label / Tooltip 的元素。
-func iconOnly(t *testing.T, tt *wui.Tester) []string {
-	t.Helper()
-	c := field(t, field(t, reflect.ValueOf(tt).Elem(), "rt").Elem(), "c")
-	// texts 是元素和里面的文字（mygo innerText 的算法），icon 说里面有没有图标。
-	var texts func(n reflect.Value) (string, bool)
-	texts = func(n reflect.Value) (string, bool) {
-		e := n.Elem()
-		if field(t, e, "hidden").Bool() || field(t, e, "flags").Uint()&flagInvisible != 0 {
-			return "", false
-		}
-		switch field(t, e, "kind").Uint() {
-		case kindText:
-			return field(t, e, "text").String(), false
-		case kindIcon:
-			return "", true
-		}
-		var b strings.Builder
-		icon := false
-		for ch := field(t, e, "first"); !ch.IsNil(); ch = field(t, ch.Elem(), "next") {
-			s, i := texts(ch)
-			b.WriteString(s)
-			icon = icon || i
-		}
-		return b.String(), icon
-	}
-	// name 是元素自己的名字：Label、Tooltip（mygo 记成 description），或里面的文字。
-	name := func(n reflect.Value) string {
-		e := n.Elem()
-		if l := field(t, e, "label").String(); l != "" {
-			return l
-		}
-		if d := field(t, e, "description").String(); d != "" {
-			return d
-		}
-		s, _ := texts(n)
-		return s
-	}
-	var bad []string
-	var walk func(n reflect.Value)
-	walk = func(n reflect.Value) {
-		for ; !n.IsNil(); n = field(t, n.Elem(), "next") {
-			e := n.Elem()
-			if field(t, e, "hidden").Bool() || field(t, e, "flags").Uint()&flagInvisible != 0 {
-				continue
-			}
-			if field(t, e, "flags").Uint()&flagClickable != 0 {
-				if s, icon := texts(n); icon && strings.TrimSpace(s) == "" && field(t, e, "label").String() == "" && field(t, e, "description").String() == "" {
-					var path []string
-					for p := field(t, e, "parent"); !p.IsNil() && len(path) < 2; p = field(t, p.Elem(), "parent") {
-						if s := strings.TrimSpace(name(p)); s != "" {
-							path = append(path, s)
-						}
-					}
-					bad = append(bad, fmt.Sprintf("图标按钮 @(%.0f,%.0f) 在 %q 里", field(t, e, "x").Float(), field(t, e, "y").Float(), path))
-				}
-			}
-			walk(field(t, e, "first"))
-		}
-	}
-	walk(field(t, c, "root"))
-	walk(field(t, c, "overlay"))
-	return bad
-}
-
-// accessCheck 检查 tt 当前这一帧：what 说明是哪个界面状态，出错时带上。
-func accessCheck(t *testing.T, tt *wui.Tester, what string) {
-	t.Helper()
-	nodes := accessTree(t, tt)
-	if len(nodes) == 0 {
-		t.Fatalf("%s：无障碍树是空的", what)
-	}
-	bad := append(unnamed(nodes), iconOnly(t, tt)...)
-	if len(bad) > 0 {
-		t.Errorf("%s：%d 个没有名字的元素（给它 Label 或 Tooltip）：\n  %s", what, len(bad), strings.Join(bad, "\n  "))
-	}
-}
-
-// 先核对读树的办法本身：一个有字的按钮、一个只有 Tooltip 的图标按钮、一个什么都没有的图标按钮。
+// 先核对检查的办法本身：一个有字的按钮、一个只有 Tooltip 的图标按钮、一个只有图标、什么名字都没有的可点的 Box。
 func TestAccessProbe(t *testing.T) {
-	view := func(c *wui.Context) {
-		wui.Column(c).Children(func() {
-			wui.Button(c, "探针")
-			iconButton(c, iconClose, "关闭探针", func() {})
-			b := wui.Box(c).Padding(4).Cursor(wui.CursorPointer)
-			b.Children(func() { wui.Icon(c, iconClose).FontSize(14) })
-			b.Clicked()
+	tt := newTester(t, func() {
+		wui.Column().Children(func() {
+			wui.Button("探针")
+			iconButton(iconClose, "关闭探针", func() {})
+			wui.Box().Style(style.Padding(4)).OnClick(func() {}).Children(func() { wui.Icon(iconClose) })
 		})
+	}, 300, 200)
+	if _, ok := tt.AccessByRole(wui.RoleButton, "探针"); !ok {
+		t.Fatalf("没找到叫“探针”的按钮：%+v", accessTree(t, tt))
 	}
-	tt := wui.NewTester(view, 300, 200)
-	nodes := accessTree(t, tt)
-	var probe bool
-	for _, n := range nodes {
-		if n.Label == "探针" && n.Role == roleButton {
-			probe = true
-		}
-	}
-	if !probe {
-		t.Fatalf("没找到角色 %d、名字\"探针\"的按钮：mygo 的角色编号变了？%+v", roleButton, nodes)
-	}
-	if bad := unnamed(nodes); len(bad) != 0 {
-		t.Fatalf("探针的无障碍树里不该有没名字的按钮（只点得到的 Box 不进树）：%q", bad)
-	}
-	if bad := iconOnly(t, tt); len(bad) != 1 {
+	if bad := unnamed(accessTree(t, tt)); len(bad) != 1 {
 		t.Fatalf("探针里应该正好一个没名字的图标按钮，查出 %q", bad)
 	}
 }
@@ -326,7 +122,7 @@ func TestAccessLabels(t *testing.T) {
 		t.Error("历史头部没有筛选按钮")
 	}
 	for _, name := range []string{"搜索历史", "所有仓库"} {
-		if !slices.ContainsFunc(accessTree(t, tt), func(n accNode) bool { return n.Role == roleToggleButton && n.Label == name }) {
+		if !slices.ContainsFunc(accessTree(t, tt), func(n accNode) bool { return n.Role == wui.RoleToggleButton && n.Label == name }) {
 			t.Errorf("历史头部没有叫 %q 的开关", name)
 		}
 	}
@@ -418,7 +214,7 @@ func TestAccessLabels(t *testing.T) {
 	uitest.Buf(sd).Edit(text.Edit{Start: uitest.Buf(sd).Len(), End: uitest.Buf(sd).Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
 	uitest.Select(sd, uitest.Buf(sd).Len()-3, uitest.Buf(sd).Len()-3)
 	a.Win().RequestFocus(app.FocusEditor)
-	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && viewOf(sd).ed.Focused() })
+	wait("键盘给 src/a.go", func() bool { tt.Frame(); return sd.UsingEd() && edViewOf(sd).ed.Focused() })
 	for _, s := range []string{"add", "(", "1", ",", " "} {
 		tt.Type(s)
 		tt.Frame()
@@ -526,7 +322,7 @@ func TestAccessLabels(t *testing.T) {
 	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	st := wui.NewTester(SettingsView(a), 600, 480)
+	st := newTester(t, SettingsView(a), 600, 480)
 	st.SetLocale(i18n.Locale())
 	for i, page := range settingsPages {
 		if i > 0 {
@@ -536,7 +332,7 @@ func TestAccessLabels(t *testing.T) {
 	}
 	// 语言服务器页的几种样子：都收着（上面已查）；展开一个内置的、一个自定义的；添加表开着、有被拒的原因。
 	// 窗口高一点，展开的都画得出来。
-	lt := wui.NewTester(SettingsView(a), 600, 1400)
+	lt := newTester(t, SettingsView(a), 600, 1400)
 	settingsFormOf(a.W.Proc).lspFormOf(uitest.Settings(a), "").err = app.LSPCustomErrorText(langserver.ErrCustomNoExt)
 	lt.SetLocale(i18n.Locale())
 	lt.Frame()

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -77,13 +79,9 @@ func TestScreenshotTreeCompare(t *testing.T) {
 		}
 		writeShot(t, tt, dir, name+suffix)
 	}
-	hover := func(text string) {
+	hover := func(b wui.Rect) {
 		t.Helper()
 		tt.Frame()
-		b, ok := tt.Find(text)
-		if !ok {
-			t.Fatalf("找不到 %q", text)
-		}
 		tt.Move(b.X+b.W/2, b.Y+b.H/2)
 		tt.Advance(2 * time.Second)
 	}
@@ -92,7 +90,8 @@ func TestScreenshotTreeCompare(t *testing.T) {
 		uitest.SetBottomBar(a, false)
 		tt.Frame()
 
-		hover("shop")
+		root, _ := treeBox(a, 0)
+		hover(root)
 		shot("exclude", dark)
 		wait("算好大小", func() bool {
 			for _, row := range a.Tree().TreeRows() {
@@ -102,7 +101,7 @@ func TestScreenshotTreeCompare(t *testing.T) {
 			}
 			return false
 		})
-		hover("src")
+		hover(pathBox(t, a, "src"))
 		shot("dirtip", dark)
 		tt.Move(900, 500)
 

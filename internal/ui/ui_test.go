@@ -4,8 +4,6 @@ import (
 	"strconv"
 	"testing"
 
-	wui "github.com/egoist/mygo/ui"
-
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -15,7 +13,7 @@ import (
 // 会改仓库的测试只在 testutil.TempRepo 建的临时仓库上做；用户的真实工作区只做只读的 status / diff / log。
 
 // newUI 建一个读 ws 的 App 和画它的 Tester（1440×880），见 uitest.Start。stateDir 为空就用临时目录。
-func newUI(t *testing.T, ws, stateDir string) (*app.App, *wui.Tester, func(what string, cond func() bool)) {
+func newUI(t *testing.T, ws, stateDir string) (*app.App, *uitest.Tester, func(what string, cond func() bool)) {
 	t.Helper()
 	dr := newDriver(t, ws, stateDir)
 	return dr.A, dr.T, dr.Wait
@@ -24,20 +22,22 @@ func newUI(t *testing.T, ws, stateDir string) (*app.App, *wui.Tester, func(what 
 // newDriver 和 newUI 一样，返回整个驱动。
 func newDriver(t *testing.T, ws, stateDir string) *uitest.Driver {
 	t.Helper()
-	return uitest.Start(t, ws, stateDir, func(a *app.App) func(*wui.Context) {
+	return uitest.Start(t, ws, stateDir, func(a *app.App) func() {
 		w := winOf(a.W)
 		w.bareStart = true // 起始页上的字会和侧栏撞；测起始页的自己关（winOf(a.W).bareStart = false）
-		view := View(a)
-		return func(c *wui.Context) {
-			if w.beforeFrame != nil { // 要看每一帧的测试设的（winOf(a.W).beforeFrame）
-				w.beforeFrame()
-			}
-			view(c)
-		}
+		return View(a)
 	})
 }
 
-func mustClick(t *testing.T, tt *wui.Tester, s string) {
+// newTester 画一个不是工作台的窗口（设置、关于）或者单独一个小部件；Frame 时所有窗口都重读应用的状态。
+func newTester(t testing.TB, view func(), w, h float32) *uitest.Tester {
+	t.Helper()
+	tt := uitest.NewTester(t, view, w, h)
+	tt.Beat = changedAll
+	return tt
+}
+
+func mustClick(t *testing.T, tt *uitest.Tester, s string) {
 	t.Helper()
 	if err := tt.Click(s); err != nil {
 		t.Fatalf("点 %q: %v；texts=%q", s, err, tt.Texts())
@@ -45,7 +45,7 @@ func mustClick(t *testing.T, tt *wui.Tester, s string) {
 	tt.Frame()
 }
 
-func mustRightClick(t *testing.T, tt *wui.Tester, s string, item ...string) {
+func mustRightClick(t *testing.T, tt *uitest.Tester, s string, item ...string) {
 	t.Helper()
 	if err := tt.RightClick(s); err != nil {
 		t.Fatalf("右键 %q: %v", s, err)
@@ -58,7 +58,7 @@ func mustRightClick(t *testing.T, tt *wui.Tester, s string, item ...string) {
 	tt.Frame()
 }
 
-func mustText(t *testing.T, tt *wui.Tester, s string) {
+func mustText(t *testing.T, tt *uitest.Tester, s string) {
 	t.Helper()
 	if !tt.HasText(s) {
 		t.Fatalf("界面上没有 %q；texts=%q", s, tt.Texts())

@@ -119,7 +119,7 @@ func TestBreadcrumbAndNav(t *testing.T) {
 }
 
 // hasLabel 是界面上有没有正好是 s 的文字或标签。
-func hasLabel(tt *wui.Tester, s string) bool { return slices.Contains(tt.Texts(), s) }
+func hasLabel(tt *uitest.Tester, s string) bool { return slices.Contains(tt.Texts(), s) }
 
 // 面包屑的目录菜单在很宽的目录树上也有数：mygo 的子菜单是建菜单时一起建的，菜单开着时每帧整个重建，
 // 两层 × 每层 80 项不设总数能到上百万项。连子菜单一共不超过 crumbMenuTotal 项，第一层的子目录照样是子菜单；
@@ -148,8 +148,10 @@ func TestBreadcrumbMenuBounded(t *testing.T) {
 
 	// 一个只放这个菜单的小窗口：建一次菜单放了几项（连子菜单）
 	items := 0
-	mt := wui.NewTester(func(c *wui.Context) {
-		wui.Button(c, "菜单").Menu(func(m *wui.Menu) { items = dirMenu(a.Tree(), a.Term(), a.Ed(), a.Win(), m, r, "", 0, crumbMenuTotal) })
+	mt := newTester(t, func() {
+		live(nil, nil, func(*winHook) {
+			menuButton(wui.Button("菜单"), func(m menu) { items = dirMenu(a.Tree(), a.Term(), a.Ed(), a.Win(), m, r, "", 0, crumbMenuTotal) })
+		})
 	}, 200, 100)
 	mt.Frame()
 	if err := mt.Click("菜单"); err != nil {

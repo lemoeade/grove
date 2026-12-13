@@ -4,6 +4,7 @@ import (
 	"image/color"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -35,7 +36,7 @@ func TestVSListSelection(t *testing.T) {
 	wait("选中 main.go", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "main.go" })
 	tt.Move(1000, 400)
 
-	near := func(c color.RGBA, w wui.Color, tol int) bool {
+	near := func(c color.RGBA, w s.Color, tol int) bool {
 		d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 		return d(c.R, w.R) <= tol && d(c.G, w.G) <= tol && d(c.B, w.B) <= tol
 	}
@@ -53,7 +54,7 @@ func TestVSListSelection(t *testing.T) {
 
 	a.Win().DropFocus(app.FocusFiles)
 	px, row := shot()
-	inactive := vsSideLight.Mix(wui.Hex("#dadada"), 0x99/255.0)
+	inactive := vsSideLight.Mix(s.Hex("#dadada"), 0x99/255.0)
 	mid := row.Y + row.H/2
 	// 满宽：行的左头（侧栏的边往里半个像素）、右头往里 12 pt（滚动条之外）都是选中的底；方的：左上角那个像素也是
 	for _, p := range []struct {
@@ -67,7 +68,7 @@ func TestVSListSelection(t *testing.T) {
 
 	a.Win().RequestFocus(app.FocusFiles)
 	px, row = shot()
-	act := vsSideLight.Mix(wui.RGBA(0, 0, 0, 1), 0x25/255.0)
+	act := vsSideLight.Mix(s.RGBA(0, 0, 0, 1), 0x25/255.0)
 	for _, p := range []struct {
 		name string
 		x, y float32
@@ -169,11 +170,11 @@ func TestVSTreeHoverGuides(t *testing.T) {
 	tt.Frame()
 	img := tt.Image()
 	px := func(x, y float32) color.RGBA { return img.RGBAAt(int(x*scale), int(y*scale)) }
-	near := func(c color.RGBA, w wui.Color, tol int) bool {
+	near := func(c color.RGBA, w s.Color, tol int) bool {
 		d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 		return d(c.R, w.R) <= tol && d(c.G, w.G) <= tol && d(c.B, w.B) <= tol
 	}
-	black := wui.RGBA(0, 0, 0, 1)
+	black := s.RGBA(0, 0, 0, 1)
 
 	hov := vsSideLight.Mix(black, 0x14/255.0)
 	if c := px(other.X+0.5, other.Y+0.5); !near(c, hov, 3) {
@@ -189,7 +190,7 @@ func TestVSTreeHoverGuides(t *testing.T) {
 			t.Errorf("选中行第 %d 级参考线那里是 %v，比选中的底 %v 浅：底被切开了", k, c, act)
 		}
 	}
-	guide := wui.Hex("#a9a9a9")
+	guide := s.Hex("#a9a9a9")
 	tm := third.Y + third.H/2
 	if c := px(third.X+guideX(2), tm); !near(c, guide, 6) {
 		t.Errorf("选中行上一级的参考线是 %v，应是 %v", c, guide)

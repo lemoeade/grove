@@ -15,7 +15,7 @@ import (
 )
 
 // 临时仓库上走一遍右栏历史的筛选：搜索框按提交信息 / 作者 / 哈希开头找，"所有分支"开关（记进 state.json），
-// 文件树右键"查看目录历史 / 查看文件历史"（文件跟着重命名往前找）和胶囊上的 ×，展开的提交的详情。
+// 看一个文件的历史（文件跟着重命名往前找）和胶囊上的 ×，展开的提交的详情。文件树的右键菜单在 histfilter_x_test.go。
 func TestHistoryFilter(t *testing.T) {
 	repo := testutil.NewRepo(t, "hist")
 	repo.Write("a.txt", "a\n")
@@ -102,16 +102,8 @@ func TestHistoryFilter(t *testing.T) {
 	pickHistFilter(t, tt, "所有分支")
 	waitHist("只当前分支", all...)
 
-	// 文件树右键：目录历史只看动过 docs 的提交；文件历史跟着重命名往前找到 a.txt 的提交
-	a.Ed().ShowSidebar(workspace.ModeFiles)
-	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("docs") })
-	mustRightClickRow(t, tt, "docs", "更多", "查看目录历史")
-	waitHist("目录历史", "挪 a")
-	mustText(t, tt, "文件历史：docs")
-	a.Tree().ToggleDir(r, "docs")
-	wait("展开 docs", func() bool { return tt.HasText("a.txt") })
-	mustRightClickRow(t, tt, "a.txt", "查看文件历史")
+	// 文件历史跟着重命名往前找到 a.txt 的提交，能再搜
+	a.Hist().ShowFileHistory(r, "docs/a.txt", false)
 	waitHist("文件历史", "挪 a", "改 a", "初始提交")
 	mustText(t, tt, "文件历史：docs/a.txt")
 	search("改")
@@ -249,11 +241,50 @@ func TestAllHistoryAgentOlder(t *testing.T) {
 }
 
 // pickHistFilter 点历史头部的筛选按钮，在弹出的菜单里勾 / 取消 item。
-func pickHistFilter(t *testing.T, tt *wui.Tester, item string) {
+func pickHistFilter(t *testing.T, tt *uitest.Tester, item string) {
 	t.Helper()
 	mustClickRow(t, tt, "筛选历史")
 	if err := chooseMenu(t, tt, item); err != nil {
 		t.Fatalf("筛选菜单选 %q：%v；菜单 %q", item, err, shownMenu(t, tt))
 	}
 	tt.Frame()
+}
+
+// 文件树右键"查看目录历史 / 查看文件历史"：右栏只看动过它的提交，文件跟着重命名往前找。
+func TestTreeFileHistory(t *testing.T) {
+	repo := testutil.NewRepo(t, "hist")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("初始提交")
+	repo.Write("a.txt", "a（改过）\n")
+	repo.Commit("改 a")
+	repo.Write("docs/.keep", "")
+	repo.Git("mv", "a.txt", "docs/a.txt")
+	repo.Commit("挪 a")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	waitHist := func(what string, want ...string) {
+		t.Helper()
+		wait(what, func() bool {
+			var got []string
+			for _, c := range uitest.Commits(app.HistOf(r)) {
+				got = append(got, c.Subject)
+			}
+			return uitest.HistReady(app.HistOf(r)) && slices.Equal(got, want)
+		})
+	}
+
+	// 文件树右键：目录历史只看动过 docs 的提交；文件历史跟着重命名往前找到 a.txt 的提交
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	a.Tree().EnsureFiles(r)
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("docs") })
+	mustRightClickRow(t, tt, "docs", "更多", "查看目录历史")
+	waitHist("目录历史", "挪 a")
+	mustText(t, tt, "文件历史：docs")
+	a.Tree().ToggleDir(r, "docs")
+	wait("展开 docs", func() bool { return tt.HasText("a.txt") })
+	mustRightClickRow(t, tt, "a.txt", "查看文件历史")
+	waitHist("文件历史", "挪 a", "改 a", "初始提交")
+	mustText(t, tt, "文件历史：docs/a.txt")
 }

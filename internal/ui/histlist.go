@@ -1,0 +1,655 @@
+package ui
+
+import (
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/i18n"
+)
+
+// 这个文件是右栏历史的列表："当前仓库"和"所有仓库"两页共用的行（histPage），和"当前仓库"那一页自己的几种行。
+//
+// 历史有几万个提交，列表是虚拟的，只建看得见的那些行。一行按 histKey 认（哪个仓库、哪个提交、哪个文件），不按第几行：
+// 刷新之后上面多出几个提交，原来的行还是原来的元素，只挪地方，悬停、按到一半的点击、滚动的位置都不变。行里会变的
+// （分支胶囊、没推送的箭头、展开没有、提交图）各自用 read 读，读的时候照 histKey 找它现在是第几个提交。
+
+// histKind 是历史列表里一行是什么。
+type histKind uint8
+
+const (
+	rowCommit      histKind = iota + 1
+	rowFile                 // 展开的提交改的一个文件
+	rowDay                  // 日期段头，下面第一个提交是 hash
+	rowDirty                // 未提交的改动（"所有仓库"里一个有改动的仓库一行）
+	rowCompare              // 比较段的标题
+	rowCompareFile          // 比较的两个提交之间改了的一个文件
+	rowLocal                // 一条本地历史
+	rowHead                 // "所有仓库"的段头，字是 path
+)
+
+// histKey 是历史列表一行的身份；零值是没有。
+type histKey struct {
+	kind       histKind
+	repo       *app.Repo
+	hash, path string // 比较段的 hash 是两头的哈希
+	t          int64  // rowLocal：哪一条（history.Entry.T）
+}
+
+// histAt 是一行现在在应用状态里的哪里。
+type histAt struct {
+	ci, file int  // 第几个提交（日期段头是下面第一个），它的（比较的、本地历史的）第几个文件
+	turn     bool // 和上一个提交不是一个仓库的（"所有仓库"）
+}
+
+// histRows 是列表现在的行，建好就不改。
+type histRows struct {
+	keys []histKey
+	at   []histAt
+	near int // 上次找到的地方：挨着的几行接着从这里找
+}
+
+// find 是 k 现在是第几行，没有是 -1。
+func (h *histRows) find(k histKey) int {
+	n := len(h.keys)
+	from := max(0, min(h.near, n-1))
+	for d := 0; d < n; d++ {
+		for _, i := range [...]int{from + d, from - d} {
+			if i >= 0 && i < n && h.keys[i] == k {
+				h.near = i
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// histPage 是历史的一页，行里要用的都在这里。
+type histPage struct {
+	win   *app.Window
+	wsp   *app.Workspace
+	act   gitViewAppActs
+	ed    app.EdMod
+	git   app.GitMod
+	hist  app.HistMod
+	ops   app.OpsMod
+	width *wui.Memo[float32] // 右栏多宽
+
+	rows *wui.Memo[*histRows]
+	day  *wui.Memo[time.Time] // 今天（today）
+	lk   *listLook
+	all  bool // "所有仓库"：没有提交图，每行左边一个仓库圆点
+
+	// "当前仓库"那一页的提交图；"所有仓库"没有图，是零值
+	geo *wui.Memo[histGeo]
+	top *wui.Memo[histTop]
+
+	mods allMods // 只有"所有仓库"有的
+
+	doubled bool // 刚在提交（比较段）那一行上双击：第一下已经切过，接着来的 OnActivate 不再切
+}
+
+// histGeo 是行左边的图格怎么留。
+type histGeo struct {
+	graph, dots bool    // 画提交图；搜索结果、文件历史只画点（HistDots）
+	w, left     float32 // 提交的图格的宽，标题离图格（没有图格时离行左边）多远
+}
+
+// histTop 是提交图要知道的：HEAD 是哪个，"未提交的改动"的虚线怎么连过去。
+type histTop struct {
+	head  string
+	dirty dirtyTo
+}
+
+// histGraphW 是这个仓库的历史左边图格的宽：画提交图按最宽的一行，画圆点一条泳道，都不画是 0。
+func histGraphW(actHist app.HistMod, r *app.Repo) float32 {
+	switch {
+	case actHist.HistGraph(r):
+		return graphWidth(app.HistOf(r).GraphW)
+	case actHist.HistDots(r):
+		return graphWidth(1)
+	}
+	return 0
+}
+
+// histLeft 是图格宽 w 时标题离它多远（没有图格时离行左边多远）。
+func histLeft(w float32) float32 {
+	if w == 0 {
+		return 10
+	}
+	return 4
+}
+
+// histRowsOf 是一页的行：src 是应用那边的，它没换（同一个切片）就不重算。
+func histRowsOf[T any](src func() []T, build func(rows []T) *histRows) *wui.Memo[*histRows] {
+	var last []T
+	var out *histRows
+	return read(func() *histRows {
+		rows := src()
+		if out == nil || len(rows) != len(last) || len(rows) > 0 && &rows[0] != &last[0] {
+			last, out = rows, build(rows)
+		}
+		return out
+	})
+}
+
+// oneRepo 是右栏的"当前仓库"视图。
+func (p histPage) oneRepo(actWin app.WinMod, r *app.Repo) {
+	h := hook()
+	onBeat(func() {
+		if was := app.HistOf(r).Loading; r.Loaded {
+			if p.hist.EnsureHistory(r); app.HistOf(r).Loading != was {
+				h.changed() // 头部的转圈跟上
+			}
+		}
+	})
+	type state struct {
+		err    string
+		loaded bool
+	}
+	remake(func() state {
+		if err := app.HistOf(r).Err; err != nil {
+			return state{err: err.Error()}
+		}
+		return state{loaded: app.HistOf(r).Loaded}
+	}, func(v state) {
+		switch {
+		case v.err != "":
+			message(iconAlert, i18n.T("读历史失败"), v.err, style.Palette.Danger)
+		case v.loaded:
+			p.commits(actWin, r)
+		}
+	})
+}
+
+// commits 是仓库 r 读到的历史：未提交的改动、比较段、按日期分段的提交和夹在中间的本地历史。
+func (p histPage) commits(actWin app.WinMod, r *app.Repo) {
+	p.day = today()
+	p.geo = read(func() histGeo {
+		w := histGraphW(p.hist, r)
+		return histGeo{graph: p.hist.HistGraph(r), dots: p.hist.HistDots(r), w: w, left: histLeft(w)}
+	})
+	p.top = read(func() histTop {
+		head, _ := histHead(r)
+		top := histTop{head: head, dirty: dirtyTo{-1, -1}}
+		if p.hist.HistGraph(r) {
+			top.dirty = dirtyLine(r)
+		}
+		return top
+	})
+	p.rows = histRowsOf(func() []app.HistRow { return app.HistRows(r) }, func(rows []app.HistRow) *histRows { return repoRows(r, rows) })
+	p.list(app.ListHistory, r, wsOf(p.win, p.wsp).repo(r).hist, actWin, func() { p.hist.OnHistSelected(r) })
+
+	none := read(func() string {
+		switch {
+		case len(app.HistOf(r).Commits) > 0:
+			return ""
+		case p.hist.HistFiltered(r):
+			return i18n.T("没有对得上的提交")
+		}
+		return i18n.T("还没有提交")
+	})
+	wui.Show(func() bool { return none.Get() != "" }, func() { histNote(none) })
+	when(func() bool { return !app.HistOf(r).Done }, func() {
+		moreRow(func() int { return len(app.HistOf(r).Commits) }, "", func() {
+			if !app.HistOf(r).Loading {
+				p.hist.LoadHistory(r, false)
+			}
+		})
+	})
+}
+
+// histNote 是列表底下的一句灰字。
+func histNote[V wui.StringValue](s V) {
+	wui.Text(s).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(6, 14), style.NoShrink(true))
+}
+
+// moreRow 是列表底下的"已显示 N 条 · 再读 200 条"。
+func moreRow(shown func() int, tip string, more func()) {
+	wui.Row().Style(style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		wui.Text(read(func() string { return i18n.Tf("已显示 %d 条", shown()) })).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1)).Tooltip(tip)
+		linkButton(i18n.Tf("再读 %s 条", strconv.Itoa(git.LogPage)), "").OnClick(more)
+	})
+}
+
+// repoRows 是仓库 r 的历史的行 rows 换成按 histKey 认的。
+func repoRows(r *app.Repo, rows []app.HistRow) *histRows {
+	h := app.HistOf(r)
+	out := &histRows{keys: make([]histKey, len(rows)), at: make([]histAt, len(rows))}
+	for i, row := range rows {
+		k, at := histKey{repo: r}, histAt{ci: row.CI, file: row.File}
+		switch {
+		case row.CI == app.CompareRow:
+			k.kind, k.hash = rowCompare, h.Compare.From.Hash+".."+h.Compare.To.Hash
+			if row.File >= 0 {
+				k.kind, k.path = rowCompareFile, h.Compare.Files[row.File].Path
+			}
+		case row.CI == app.LocalRow:
+			k.kind, k.t = rowLocal, h.Local[row.File].T
+		case row.CI == app.DayRow:
+			at.ci = row.File
+			k.kind, k.hash = rowDay, h.Commits[at.ci].Hash
+		case row.CI < 0:
+			k.kind = rowDirty
+		case row.File < 0:
+			k.kind, k.hash = rowCommit, h.Commits[row.CI].Hash
+		default:
+			k.kind, k.hash, k.path = rowFile, h.Commits[row.CI].Hash, h.FileAt(row.CI, row.File).Path
+		}
+		out.keys[i], out.at[i] = k, at
+	}
+	return out
+}
+
+// list 建这一页的列表。应用按行号记选中的行（ListSel），列表按 histKey 选：用户选了一行，行号写回去、调 picked；
+// 应用挪了选中（方向键之外的：展开、刷新、跳到一个提交），下一次跳的时候跟上。
+func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, actWin app.WinMod, picked func()) {
+	p.lk = newListLook(p.win.Settings(), 0)
+	chosen := wui.NewSignal(histKey{})
+	list := wui.List(func() []histKey { return p.rows.Get().keys }, func(k histKey) histKey { return k }, p.row).
+		Select(chosen).RowLabel(p.label).OnActivate(p.enter).EstimatedRowHeight(histRowH()).
+		Header(func(k histKey) bool { return k.kind == rowDay || k.kind == rowHead })
+	lookList(p.lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.Padding(2, 6))
+	list.TrackScroll(scroll)
+	list.OnChange(func() {
+		*p.act.ListSel(id, r) = p.rows.Peek().find(chosen.Peek())
+		picked()
+	})
+	onBeat(func() {
+		rows, k := p.rows.Peek(), histKey{}
+		if i := *p.act.ListSel(id, r); i >= 0 && i < len(rows.keys) {
+			k = rows.keys[i]
+		}
+		chosen.Set(k)
+	})
+	listReqs(actWin.TakeListReq, id, list)
+}
+
+// at 是 k 现在在哪，不在了是 false。
+func (p *histPage) at(k histKey) (histAt, bool) {
+	rows := p.rows.Get()
+	if i := rows.find(k); i >= 0 {
+		return rows.at[i], true
+	}
+	return histAt{}, false
+}
+
+// commit 是行 k（提交、它的文件、日期段头）的提交现在是第几个；-1 是不在了（历史刚换过，这一行马上就拆）。
+func (p *histPage) commit(k histKey) int {
+	at, ok := p.at(k)
+	if cs := app.HistOf(k.repo).Commits; ok && at.ci < len(cs) && cs[at.ci].Hash == k.hash {
+		return at.ci
+	}
+	return -1
+}
+
+// readCommit 读行 k 的提交的一样东西：ci 是它现在是第几个。它不在了时还是上次读到的。
+func readCommit[T comparable](p *histPage, k histKey, fn func(h *app.History, ci int) T) *wui.Memo[T] {
+	var last T
+	return read(func() T {
+		if ci := p.commit(k); ci >= 0 {
+			last = fn(app.HistOf(k.repo), ci)
+		}
+		return last
+	})
+}
+
+// label 是读屏念的一行，也是在列表里打字找行时比的。
+func (p *histPage) label(k histKey) string {
+	if k.kind == rowHead {
+		return k.path
+	}
+	return wui.Untrack(func() string {
+		h := app.HistOf(k.repo)
+		switch k.kind {
+		case rowDirty:
+			if p.all {
+				return i18n.Tf("%s 未提交的改动", k.repo.Name)
+			}
+			return i18n.T("未提交的改动")
+		case rowCompare:
+			if h.Compare != nil {
+				return compareTitle(h.Compare)
+			}
+		case rowLocal:
+			if at, ok := p.at(k); ok && at.file < len(h.Local) {
+				return localLabel(h.Local[at.file])
+			}
+		case rowCommit, rowDay:
+			ci := p.commit(k)
+			switch {
+			case ci < 0:
+			case k.kind == rowDay:
+				return groupLabel(h.Commits[ci].Date, p.day.Get())
+			case p.all:
+				return k.repo.Name + " " + h.Commits[ci].Subject
+			default:
+				return h.Commits[ci].Subject
+			}
+		}
+		return k.path
+	})
+}
+
+// enter 是回车和双击：提交、比较段的标题展开 / 收起（双击的第一下已经切过），文件固定它的 Diff 标签。
+func (p *histPage) enter(k histKey) {
+	h := app.HistOf(k.repo)
+	if p.doubled {
+		p.doubled = false
+		return
+	}
+	switch k.kind {
+	case rowCommit:
+		p.toggle(k)
+	case rowCompare:
+		p.hist.ToggleCompare(k.repo)
+	case rowFile, rowCompareFile:
+		if ch := p.change(k); ch.Path != "" {
+			p.ed.OpenDiff(k.repo, ch, true)
+		}
+	case rowLocal:
+		if at, ok := p.at(k); ok && at.file < len(h.Local) {
+			p.hist.OpenLocalCompare(p.hist.LocalAbs(k.repo), h.Local[at.file], true)
+		}
+	}
+}
+
+// toggle 展开 / 收起提交 k。
+func (p *histPage) toggle(k histKey) {
+	ci := p.commit(k)
+	switch {
+	case ci < 0:
+	case p.all:
+		p.hist.ToggleAllCommit(app.AllHistRow{Kind: app.AllCommit, Repo: k.repo, CI: ci, File: -1})
+	default:
+		p.hist.ToggleCommit(k.repo, ci)
+	}
+}
+
+// change 是文件行 k 的那个文件；不在了（这一行马上就拆）是零值。
+func (p *histPage) change(k histKey) git.Change {
+	var fs []git.Change
+	if h := app.HistOf(k.repo); k.kind == rowFile {
+		fs, _ = h.FilesOf(k.hash)
+	} else if h.Compare != nil {
+		fs = h.Compare.Files
+	}
+	if at, ok := p.at(k); ok && at.file < len(fs) && fs[at.file].Path == k.path {
+		return fs[at.file]
+	}
+	return git.Change{}
+}
+
+// row 建一行。
+func (p *histPage) row(k histKey, r wui.ListRow) {
+	switch k.kind {
+	case rowCommit:
+		p.commitRow(k, r)
+	case rowDay:
+		p.dayRow(k, r)
+	case rowHead:
+		allHead(k.path)
+	default:
+		p.lk.row(r, func() {
+			on := p.lk.on(r)
+			switch k.kind {
+			case rowFile:
+				p.fileRow(k, on)
+			case rowCompare:
+				p.compareRow(k, r, on)
+			case rowCompareFile:
+				p.compareFileRow(k, on)
+			case rowLocal:
+				p.localRow(k, r, on)
+			case rowDirty:
+				if p.all {
+					p.repoRow(k, on)
+				} else {
+					p.dirtyRow(k, on)
+				}
+			}
+		})
+	}
+}
+
+// titleClick 让点 title（行 r 里提交或比较段的标题那一行）调 toggle，点到已经选着的行也算：方向键、⇧ / ⌘ 点不算，
+// 点在下面的详情上也不算（选字、按钮）。双击只切第一下。
+func (p *histPage) titleClick(r wui.ListRow, title wui.Element, toggle func()) {
+	hit := false
+	r.Element().OnPointer(func(ev wui.PointerEvent) {
+		if ev.Kind == wui.PointerPress && ev.Button == 0 {
+			hit = ev.Clicks == 1 && ev.Mods == 0 && ev.Y < title.LayoutBounds().H
+			p.doubled = ev.Clicks == 2
+		}
+	}).OnClick(func() {
+		if hit {
+			toggle()
+		}
+	})
+}
+
+// graphPart 是提交的哪一部分的图格。
+type graphPart int
+
+const (
+	graphSelf  graphPart = iota // 它自己那一行
+	graphBelow                  // 它下面的卡片、文件行
+	graphAbove                  // 它上面的日期段头
+)
+
+// graph 在行左边画提交 k 的图格。
+func (p *histPage) graph(k histKey, part graphPart, on func() bool) {
+	if p.all {
+		return
+	}
+	graphBox(func() float32 { return p.geo.Get().w }, readCommit(p, k, func(h *app.History, ci int) graphCell {
+		g, top := p.geo.Get(), p.top.Get()
+		if part == graphAbove {
+			ci--
+		}
+		switch {
+		case g.graph && part == graphSelf:
+			return commitCell(h, ci, top.head, top.dirty)
+		case g.graph:
+			return passCell(h, ci, top.dirty)
+		case g.dots && part == graphSelf:
+			return dotCell(h, ci, top.head)
+		case g.dots:
+			return dotPassCell(h, ci)
+		}
+		return graphCell{}
+	}), on)
+}
+
+// topPad 是提交上面的一行里面怎么留边：上下 y，没有图格时内容离行左边 left，有的话离图格 graph，几样东西之间 gap。
+type topPad struct{ y, left, graph, gap float32 }
+
+// topRow 把 el 做成提交上面的一行（未提交的改动、比较段）：有提交图时左边留一格同宽的，画 cell；只画点时不留。
+func (p *histPage) topRow(el wui.Element, pad topPad, cell func() graphCell, on func() bool, body func()) {
+	el.Style(style.Align(style.Stretch)).Children(func() {
+		graphBox(func() float32 {
+			if g := p.geo.Get(); g.graph {
+				return g.w
+			}
+			return 0
+		}, wui.NewMemo(func() graphCell {
+			if !p.geo.Get().graph {
+				return graphCell{}
+			}
+			return cell()
+		}), on)
+		wui.Row().Style(style.PaddingY(pad.y), style.PaddingRight(8), style.PaddingLeft(func() float32 {
+			if p.geo.Get().graph {
+				return pad.graph
+			}
+			return pad.left
+		}), style.Gap(pad.gap), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(body)
+	})
+}
+
+// dayHead 是日期段头（11.5 半粗灰字）：列表的 Header，滚动时钉在顶上，所以有底色；graph 画左边的图格，可以没有。
+func dayHead(text func() string, left func() float32, graph func()) {
+	wui.Row().Style(style.Height(histDayH), style.Align(style.Stretch), style.NoShrink(true), style.Background(style.Palette.Background)).Children(func() {
+		if graph != nil {
+			graph()
+		}
+		wui.Row().Style(style.Padding(4, 8, 0, 0), style.PaddingLeft(left), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			wui.Text(text).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+		})
+	})
+}
+
+// dayRow 是一个日期段头；左边的图格接着上一行的线。
+func (p *histPage) dayRow(k histKey, r wui.ListRow) {
+	text := readCommit(p, k, func(h *app.History, ci int) string { return groupLabel(h.Commits[ci].Date, p.day.Get()) })
+	r.Element().Label(text)
+	if p.all {
+		dayHead(text.Get, func() float32 { return 10 }, nil)
+		return
+	}
+	dayHead(text.Get, p.left, func() { p.graph(k, graphAbove, nil) })
+}
+
+// left 是标题、卡片、文件行的内容离图格（没有图格时离行左边）多远。
+func (p *histPage) left() float32 {
+	if p.all {
+		return allTitleLeft
+	}
+	return p.geo.Get().left
+}
+
+// fileRow 是展开的提交改的一个文件：文件图标、文件名、灰色的目录、+/− 计数。图标和标题左对齐，
+// 像 VS Code 的源代码管理图里提交下面的文件。选中的底和列表的悬停一样铺满整行（连图格），不是从图格右边起：
+// 两种底叠在相邻两行上时左边对得齐。
+func (p *histPage) fileRow(k histKey, on func() bool) {
+	ch := wui.Untrack(func() git.Change { return p.change(k) })
+	el := wui.Row().Style(style.Height(histFileH), style.Align(style.Stretch), style.NoShrink(true))
+	ctxMenu(el, func(m menu) { changeMenu(p.win, p.act, p.ed, p.git, p.hist, p.ops, m, k.repo, ch) })
+	el.Children(func() {
+		p.graph(k, graphBelow, on)
+		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.PaddingRight(8), style.PaddingLeft(p.left), style.Gap(8), style.Align(style.Center)).Children(func() {
+			p.fileLabel(ch, on)
+		})
+	})
+}
+
+// fileLabel 是历史里的一个文件：commitFileLabel 的小一号，行数不加粗，让文件名先被看到。
+// 状态字母只写不是 M 的（A / D / R……）：提交里的文件大多是改的，+/− 已经说了，省下一列给路径。
+func (p *histPage) fileLabel(ch git.Change, on func() bool) {
+	changeLabel(p.win.Settings(), ch, on, bodyFont)
+	lineCounts(ch, on, 400)
+	if ch.Code != 'M' {
+		codeLetter(ch.Code, on)
+	}
+}
+
+// dirtyRow 是历史列表的第一行：工作区里还没提交的改动，字加改动数；有提交图时左边是虚线圈，连到 HEAD。
+// 工作区干净时没有这一行，看工作树 / 标签时还在（圈是空的）。
+func (p *histPage) dirtyRow(k histKey, on func() bool) {
+	type state struct {
+		n     int // 改动数，-1 是还不知道
+		sides string
+	}
+	r := k.repo
+	now := read(func() state {
+		_, n := histHead(r)
+		v := state{n: n}
+		if !r.Loaded {
+			v.n = -1
+		}
+		if app.HistOf(r).At.Kind == app.RefNone {
+			v.sides = app.UpDown(r.Status)
+		}
+		return v
+	})
+	cell := read(func() graphCell {
+		if !p.geo.Get().graph { // 搜着、看一个文件的历史：没有提交图可取泳道
+			return graphCell{}
+		}
+		return uncommittedCell(r, p.top.Get().dirty)
+	})
+	el := wui.Row().Style(style.Height(histRowH())).Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
+	p.topRow(el, topPad{left: 10, graph: 4, gap: 6}, cell.Get, on, func() {
+		wui.Text(i18n.T("未提交的改动")).Style(style.FontSize(13), style.SingleLine(true), style.NoShrink(true))
+		wui.Show(func() bool { return now.Get().n > 0 }, func() {
+			pill(func() string { return strconv.Itoa(now.Get().n) }, theme().Warning, on)
+		})
+		wui.Show(func() bool { return now.Get().n == 0 }, func() {
+			wui.Icon(iconCheck).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted)).Tooltip(i18n.T("工作区干净"))
+		})
+		wui.Spacer().Style(style.Grow(1))
+		wui.Show(func() bool { return now.Get().sides != "" }, func() {
+			wui.Text(func() string { return now.Get().sides }).Style(style.FontSize(11), mutedText(on), style.SingleLine(true), style.NoShrink(true)).Tooltip(i18n.T("领先 / 落后上游的提交数"))
+		})
+	})
+}
+
+// compareRow 是比较段的标题：箭头、点它展开 / 收起，右键能清掉。
+func (p *histPage) compareRow(k histKey, row wui.ListRow, on func() bool) {
+	type state struct {
+		title, tip, ends string
+		open             bool
+	}
+	r := k.repo
+	var last state
+	now := read(func() state {
+		if cp := app.HistOf(r).Compare; cp != nil {
+			last = state{compareTitle(cp), compareTip(cp), cp.From.Short + " → " + cp.To.Short, cp.Open}
+		}
+		return last
+	})
+	toggle := func() { p.hist.ToggleCompare(r) }
+	el := wui.Row().Tooltip(func() string { return now.Get().tip })
+	ctxMenu(el, func(m menu) {
+		cp := app.HistOf(r).Compare
+		if cp == nil { // 刚没了：什么也不加，菜单不开
+			return
+		}
+		look := i18n.T("收起")
+		if !cp.Open {
+			look = i18n.T("展开")
+		}
+		m.Item(look).Do(toggle)
+		m.Item(i18n.T("不再比较")).Do(func() { p.hist.ClearCompare(r) })
+	})
+	p.titleClick(row, el, toggle)
+	p.topRow(el, topPad{y: 6, left: 8, graph: 4, gap: 8}, p.dashCell, on, func() {
+		chevron(iconRow, func() bool { return now.Get().open }, wui.Untrack(now.Get).ends, mutedText(on), toggle)
+		wui.Icon(iconDiff).Style(style.FontSize(iconRow), onAccentText(on, style.Palette.TextMuted))
+		wui.Text(func() string { return now.Get().title }).Style(style.FontSize(bodyFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+	})
+}
+
+// compareFileRow 是比较的两个提交之间改了的一个文件。
+func (p *histPage) compareFileRow(k histKey, on func() bool) {
+	ch := wui.Untrack(func() git.Change { return p.change(k) })
+	el := wui.Row()
+	ctxMenu(el, func(m menu) { changeMenu(p.win, p.act, p.ed, p.git, p.hist, p.ops, m, k.repo, ch) })
+	p.topRow(el, topPad{y: 3, left: 28, graph: 24, gap: 8}, p.dashCell, on, func() { p.fileLabel(ch, on) })
+}
+
+// compareTitle 是比较段的标题："比较 abc1234 → def5678（3 个文件，+12 −4）"。
+func compareTitle(cp *app.Compare) string {
+	from, to := cp.From.Short, cp.To.Short
+	switch add, del := lineTotals(cp.Files); {
+	case cp.Loading:
+		return i18n.Tf("比较 %s → %s（读取中…）", from, to)
+	case len(cp.Files) == 0:
+		return i18n.Tf("比较 %s → %s（没有不同）", from, to)
+	case add+del == 0:
+		return i18n.Tn("比较 %s → %s（%d 个文件）", from, to, len(cp.Files))
+	default:
+		return i18n.Tn("比较 %s → %s（%d 个文件，+%d −%d）", from, to, len(cp.Files), add, del)
+	}
+}
+
+// dashCell 是比较段那几行的图格：空白，只让"未提交的改动"连到 HEAD 的虚线穿过去。
+func (p *histPage) dashCell() graphCell {
+	var c graphCell
+	p.top.Get().dirty.span(&c, spanAll)
+	return c
+}

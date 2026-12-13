@@ -1,7 +1,12 @@
 package ui
 
 import (
+	"strings"
+
 	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // 右键菜单和按钮菜单统一走 mygo 原生 PopoverMenus（主窗口与设置窗口均调用 SetMenuPresentation(wui.PopoverMenus)）。
@@ -20,11 +25,12 @@ type menuItem interface {
 	Shortcut(wui.Modifiers, wui.Key) menuItem
 	Why(string) menuItem
 	Danger() menuItem
-	Chosen() bool
+	Do(fn func()) menuItem // 选了这一项时跑 fn
 }
 
 type wuiMenu struct {
 	m       *wui.Menu
+	h       *winHook
 	hasItem bool
 	wantSep bool
 }
@@ -39,7 +45,7 @@ func (w *wuiMenu) flushSep() {
 
 func (w *wuiMenu) Item(label string) menuItem {
 	w.flushSep()
-	return wuiItem{it: w.m.Item(label)}
+	return wuiItem{it: w.m.Item(label), h: w.h}
 }
 
 func (w *wuiMenu) Separator() {
@@ -51,13 +57,14 @@ func (w *wuiMenu) Separator() {
 func (w *wuiMenu) Submenu(label string, build func(menu)) menuItem {
 	w.flushSep()
 	it := w.m.Submenu(label, func(sub *wui.Menu) {
-		build(&wuiMenu{m: sub})
+		build(&wuiMenu{m: sub, h: w.h})
 	})
-	return wuiItem{it: it}
+	return wuiItem{it: it, h: w.h}
 }
 
 type wuiItem struct {
 	it *wui.MenuItem
+	h  *winHook
 }
 
 func (w wuiItem) Disabled(d bool) menuItem {
@@ -87,8 +94,9 @@ func (w wuiItem) Danger() menuItem {
 	return w
 }
 
-func (w wuiItem) Chosen() bool {
-	return w.it.Chosen()
+func (w wuiItem) Do(fn func()) menuItem {
+	w.it.OnClick(w.h.act(fn))
+	return w
 }
 
 // whyItem 加一项灰着说原因的（why 为空就是普通的一项）：mygo PopoverMenu 悬停出提示。
@@ -98,15 +106,42 @@ func whyItem(m menu, label, why string) menuItem {
 
 // ctxMenu 给 el 装上右键菜单（mygo PopoverMenus 呈现）。
 func ctxMenu(el wui.Element, build func(menu)) {
+	h := hook()
 	el.ContextMenu(func(m *wui.Menu) {
-		build(&wuiMenu{m: m})
+		build(&wuiMenu{m: m, h: h})
 	})
 }
 
 // menuButton 让按钮 b 点击或按键时在下方弹出菜单（mygo PopoverMenus 呈现），返回 b。
 func menuButton(b wui.Element, build func(menu)) wui.Element {
+	h := hook()
 	b.Menu(func(m *wui.Menu) {
-		build(&wuiMenu{m: m})
+		build(&wuiMenu{m: m, h: h})
 	})
 	return b
+}
+
+// withWhy 把灰着的原因括在菜单标签后面（原生菜单项没有悬停说明）；why 为空原样。
+func withWhy(label, why string) string {
+	if why == "" {
+		return label
+	}
+	return strings.TrimSuffix(label, "…") + i18n.Paren(why)
+}
+
+// shortcut 给菜单项标上命令 id 现在的键（keybindings.json 改过的照改后的；去掉了就不标）。
+func shortcut[T interface {
+	Shortcut(wui.Modifiers, wui.Key) T
+}](it T, id string) T {
+	if mods, key, ok := app.KeyOf(id); ok {
+		it.Shortcut(mods, key)
+	}
+	return it
+}
+
+// onKey 在 el 上（键盘在它里面时）登记命令 id 现在的键，去掉了就不登记。
+func onKey(el wui.Element, id string, f func()) {
+	if mods, key, ok := app.KeyOf(id); ok {
+		el.OnShortcut(mods, key, f)
+	}
 }

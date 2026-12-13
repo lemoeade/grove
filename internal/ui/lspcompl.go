@@ -1,8 +1,8 @@
 package ui
 
 import (
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
-	"github.com/lemoeade/grove/internal/ged"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
@@ -90,120 +90,95 @@ func lspComplMark(k lsp.CompletionItemKind) (string, text.TokenKind) {
 	return "ab", text.TokenText
 }
 
-// tokenColor 是代码配色里 k 那种字的颜色（没设的是正文色）。
-func tokenColor(ct *ged.Theme, k text.TokenKind) wui.Color {
-	if c := ct.Tokens[k].Color; c.A > 0 {
-		return c
-	}
-	return ct.Text
-}
-
 // edComplRichRow 画 rich 列表的一行：记号、名字（弃用的划掉）、紧跟的 labelDetails、靠右的 detail。
-func edComplRichRow(editorFont func() wui.Font, c *wui.Context, it text.Completion, in app.CompletionInfo, srv bool, ct *ged.Theme) {
-	t := c.Theme()
-	font := editorFont()
-	mark, col := completionMark(it.Kind), t.TextMuted
-	weight := 0
-	detail := it.Detail
-	if srv {
-		var tok text.TokenKind
-		mark, tok = lspComplMark(in.Kind)
-		if ct == nil {
-			ct = fullCodeTheme(t)
-		}
-		col, weight = tokenColor(ct, tok), 600
+func edComplRichRow(font wui.Font, r complRow) {
+	t, in := theme(), r.info
+	mark, col, weight, detail := completionMark(r.kind), s.Palette.TextMuted, 400, r.detail
+	if r.srv {
+		ct := fullCodeTheme(t)
+		m, tok := lspComplMark(in.Kind)
+		mark, col, weight = m, ct.TokenColor(tok), 600
 		if in.Detail != "" {
 			detail = in.Detail // resolve 回来的可能更全
 		} else if detail == "" {
 			detail = in.LabelDescription
 		}
 	}
-	m := wui.Text(c, mark).Font(font.Family).FontSize(t.FontSize - 2).TextColor(col).SingleLine().Width(16).Shrink(0)
-	if weight > 0 {
-		m.FontWeight(weight)
+	name := s.Of(s.TextColor(s.Palette.Text))
+	if in.Deprecated {
+		name = s.Of(s.TextColor(s.Palette.TextMuted), s.Strikethrough(true))
 	}
-	lbl := wui.Text(c, it.Label).Font(font.Family).FontSize(font.Size).TextColor(t.Text).SingleLine().Ellipsis("…").
-		Shrink(0).MaxWidth(edComplLabelMax)
-	if srv && in.Deprecated {
-		lbl.TextColor(t.TextMuted).Strikethrough()
+	wui.Text(mark).Style(s.Font(font.Family), s.FontSize(t.FontSize-2), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true), s.Width(16), s.NoShrink(true))
+	wui.Text(r.label).Style(s.Font(font.Family), s.FontSize(font.Size), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(edComplLabelMax), name)
+	if in.LabelDetail != "" {
+		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 	}
-	if srv && in.LabelDetail != "" {
-		wui.Text(c, in.LabelDetail).Font(font.Family).FontSize(font.Size).TextColor(t.TextMuted).SingleLine().Ellipsis("…").
-			MinWidth(0).Shrink(1)
-	}
-	wui.Spacer(c).Grow(1)
+	wui.Spacer().Style(s.Grow(1))
 	if detail != "" {
-		wui.Text(c, detail).FontSize(t.FontSize - 1).TextColor(t.TextMuted).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		wui.Text(detail).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 	}
 }
 
-// edComplDoc 画选中的服务器项旁边的文档。list 是列表那块（相对编辑器那一行），above 是列表在光标那行上面，
-// area 是编辑器那一行的大小。先放列表右边，放不下放左边；两边都放不下时贴着列表放在它外侧（列表在下面放列表下面，
-// 在上面放列表上面），和列表一样宽；那边也不够 edComplDocMinH 高就不画。返回画了的那块（上一帧的高；没画为空）。
-func edComplDoc(editorFont func() wui.Font, c *wui.Context, in app.CompletionInfo, list wui.Rect, above bool, maxH float32, area wui.Rect) wui.Rect {
+// buildDoc 画选中的服务器项旁边的文档：等宽的 detail，下面是文档。没有要写的不画。
+func (p *edPopups) buildDoc(in app.CompletionInfo) {
 	if in.Detail == "" && in.Doc == "" && !in.Deprecated {
-		return wui.Rect{}
+		return
 	}
+	t, font := theme(), p.w.md.EditorFont()
+	panel := frostFill(wui.Column().Style(s.Padding(6, 8), s.Gap(6), s.Radius(ctlRadius), s.Overflow(s.Clip)), widgetBg(t)).
+		Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat()).Label(i18n.Tf("%s 的文档", in.Server))
+	p.doc.show(panel)
+	panel.Children(func() {
+		if in.Detail != "" {
+			wui.Text(in.Detail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.NoShrink(true), s.MinWidth(0))
+		}
+		if in.Deprecated {
+			wui.Text(i18n.T("已弃用")).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.Warning), s.SingleLine(true), s.NoShrink(true))
+		}
+		if in.Doc != "" {
+			wui.Text(in.Doc).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), s.NoShrink(true), s.MinWidth(0))
+		}
+	})
+}
+
+// complDocRect 是文档那块 panel 放在哪，list 是补全列表，area 是编辑器的大小。先放列表右边，放不下放左边；两边都放不下时
+// 贴着列表放在它外侧（列表在下面放列表下面，在上面放列表上面），和列表一样宽；那边也不够 edComplDocMinH 高就不放。
+func complDocRect(panel wui.Element, list complBox, area wui.Rect) wui.Rect {
 	if area.W <= 0 {
 		return wui.Rect{}
 	}
-	x, w := list.X+list.W+edComplGap, float32(edComplDocW)
+	r := wui.Rect{X: list.X + list.W + edComplGap, Y: list.Y, W: edComplDocW}
 	stacked := false
 	switch {
-	case x+w <= area.W:
-	case list.X-edComplGap-w >= 0:
-		x = list.X - edComplGap - w
+	case r.X+r.W <= area.W:
+	case list.X-edComplGap-r.W >= 0:
+		r.X = list.X - edComplGap - r.W
 	default:
-		x, w, stacked = list.X, list.W, true
+		r.X, r.W, stacked = list.X, list.W, true
 	}
-	t := c.Theme()
-	font := editorFont()
+	maxH := edCompletionRows*list.rowH + 6
 	switch {
-	case stacked && above:
+	case stacked && list.above:
 		maxH = min(maxH, list.Y-edComplGap-2)
 	case stacked:
 		maxH = min(maxH, area.H-(list.Y+list.H+edComplGap)-2)
-	case above:
+	case list.above:
 		maxH = max(min(maxH, list.Y+list.H-2), list.H)
 	default:
 		maxH = max(min(maxH, area.H-list.Y-2), list.H)
 	}
 	if stacked && maxH < edComplDocMinH {
-		return wui.Rect{} // 哪边都放不下：不画，不压出编辑器
+		return wui.Rect{}
 	}
-	panel := frostFill(c, wui.Column(c.Key("edcompldoc")).Absolute().Left(x).Width(w).MaxHeight(maxH).
-		Padding(6, 8).Gap(6).Radius(ctlRadius).Clip(), widgetBg(t)).Border(1, t.Border).Shadow(shadowFloat()).
-		Label(i18n.Tf("%s 的文档", in.Server))
+	_, h := panel.MeasureWithin(r.W, unbounded)
+	r.H = min(h, maxH)
 	switch {
-	case stacked && above:
-		panel.Bottom(area.H - list.Y + edComplGap)
-	case stacked:
-		panel.Top(list.Y + list.H + edComplGap)
-	case above:
-		panel.Bottom(area.H - (list.Y + list.H))
-	default:
-		panel.Top(list.Y)
-	}
-	panel.Children(func() {
-		if in.Detail != "" {
-			wui.Text(c, in.Detail).Font(font.Family).FontSize(font.Size).TextColor(t.Text).Shrink(1).MinWidth(0)
-		}
-		if in.Deprecated {
-			wui.Text(c, i18n.T("已弃用")).FontSize(t.FontSize - 1).TextColor(t.Warning).SingleLine()
-		}
-		if in.Doc != "" {
-			wui.Text(c, in.Doc).FontSize(t.FontSize - 1).TextColor(t.TextMuted).Shrink(1).MinWidth(0)
-		}
-	})
-	h := min(panel.Bounds().H, maxH)
-	r := wui.Rect{X: x, Y: list.Y, W: w, H: h}
-	switch {
-	case stacked && above:
-		r.Y = list.Y - edComplGap - h
+	case stacked && list.above:
+		r.Y = list.Y - edComplGap - r.H
 	case stacked:
 		r.Y = list.Y + list.H + edComplGap
-	case above:
-		r.Y = list.Y + list.H - h
+	case list.above:
+		r.Y = list.Y + list.H - r.H
 	}
 	return r
 }

@@ -3,6 +3,7 @@ package ui
 import (
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -18,23 +19,26 @@ import (
 var iconAgentSpin = icon("spinner-ring")
 
 // agentWaitColor 是"等你"圆点的琥珀色。
-func agentWaitColor(t *wui.Theme) wui.Color {
+func agentWaitColor(t *wui.Theme) s.Color {
 	if t.Dark {
-		return wui.Hex("#F2A93B")
+		return s.Hex("#F2A93B")
 	}
-	return wui.Hex("#E8950C")
+	return s.Hex("#E8950C")
 }
 
-// agentMark 画 agent 状态 k 的符号（没有就不画）。
-func agentMark(c *wui.Context, k app.AgentKind) {
-	t := c.Theme()
+// agentMark 画 agent 状态的符号（没有就不画）；kind 在绑定里读，状态变了跟着换。
+func agentMark(kind func() app.AgentKind) { remake(kind, agentGlyph) }
+
+// agentGlyph 是状态 k 的符号：在等你是琥珀色的点，运行中是转着的圈，空闲不画。
+func agentGlyph(k app.AgentKind) {
 	switch k {
 	case app.AgentWaiting:
-		wui.Box(c.Key("agent-wait")).Size(7, 7).Radius(999).Shrink(0).Background(agentWaitColor(t)).
+		wui.Box().Style(s.Width(7), s.Height(7), s.Radius(999), s.NoShrink(true), s.Background(agentWaitColor(theme()))).
 			Label(i18n.T("agent 在等你")).Tooltip(i18n.T("agent 在等你"))
 	case app.AgentRunning:
-		spin := wui.Icon(c.Key("agent-run"), iconAgentSpin).FontSize(iconRow).TextColor(t.TextMuted).Shrink(0).
+		turn := wui.Loop(1600*time.Millisecond, wui.Linear)
+		wui.Icon(iconAgentSpin).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted), s.NoShrink(true),
+			wui.LivePose(func() s.Transform { return s.Transform{Rotate: turn.Get() * 360} })).
 			Label(i18n.T("agent 运行中")).Tooltip(i18n.T("agent 运行中"))
-		spin.Rotate(spin.Loop("spin", 1600*time.Millisecond, wui.Linear) * 360)
 	}
 }

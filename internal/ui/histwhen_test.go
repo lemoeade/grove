@@ -30,21 +30,21 @@ func TestHistWhen(t *testing.T) {
 		}
 	}
 	n := time.Now()
-	if got, want := rowWhen(n, false), n.Format("15:04"); got != want {
+	if got, want := rowWhen(n, false, time.Now()), n.Format("15:04"); got != want {
 		t.Errorf("今天的行尾 %q，要 %q", got, want)
 	}
 	w := n.AddDate(0, 0, -7) // 上周同一天
-	if got, want := rowWhen(w, false), i18n.T(weekdays[w.Weekday()])+" "+w.Format("15:04"); got != want {
+	if got, want := rowWhen(w, false, time.Now()), i18n.T(weekdays[w.Weekday()])+" "+w.Format("15:04"); got != want {
 		t.Errorf("上周的行尾 %q，要 %q", got, want)
 	}
-	if got, want := rowWhen(w, true), i18n.T(weekdays[w.Weekday()]); got != want {
+	if got, want := rowWhen(w, true, time.Now()), i18n.T(weekdays[w.Weekday()]); got != want {
 		t.Errorf("窄栏上周的行尾 %q，要 %q（段头说了是上周，只写星期几）", got, want)
 	}
-	if got, want := rowWhen(n, true), n.Format("15:04"); got != want {
+	if got, want := rowWhen(n, true, time.Now()), n.Format("15:04"); got != want {
 		t.Errorf("窄栏今天的行尾 %q，要 %q", got, want)
 	}
 	o := n.AddDate(0, -3, 0)
-	if got, want := rowWhen(o, false), o.Format("01-02"); got != want {
+	if got, want := rowWhen(o, false, time.Now()), o.Format("01-02"); got != want {
 		t.Errorf("三个月前的行尾 %q，要 %q", got, want)
 	}
 }

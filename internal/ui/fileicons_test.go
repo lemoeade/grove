@@ -3,6 +3,7 @@ package ui
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 )
 
@@ -68,7 +69,7 @@ func TestFileIcons(t *testing.T) {
 			t.Errorf("%q：图标不对", c.name)
 		}
 		l, d := k.tint.color(light), k.tint.color(dark)
-		if l == (wui.Color{}) || d == (wui.Color{}) {
+		if l == (s.Color{}) || d == (s.Color{}) {
 			t.Errorf("%q：颜色是零值 %v / %v", c.name, l, d)
 		}
 	}
@@ -86,7 +87,7 @@ func TestFileIcons(t *testing.T) {
 	}
 
 	// 类别色不超过 10 个（不是每种语言一个色）
-	colors := map[wui.Color]bool{}
+	colors := map[s.Color]bool{}
 	for _, k := range fileExts {
 		if k.tint.of == nil {
 			colors[k.tint.light] = true
@@ -139,6 +140,6 @@ func TestLanguageIcons(t *testing.T) {
 	}
 }
 
-func lum(c wui.Color) float32 {
+func lum(c s.Color) float32 {
 	return 0.2126*float32(c.R) + 0.7152*float32(c.G) + 0.0722*float32(c.B)
 }

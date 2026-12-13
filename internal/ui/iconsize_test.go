@@ -15,13 +15,13 @@ import (
 var sizedIcons = map[string]struct {
 	arg, nargs int
 }{
-	"squareButton":  {5, 8}, // squareButton(c, ic, label, tip, size, iconSize, disabled, fn)
-	"fileGlyphSize": {5, 6}, // fileGlyphSize(a, c, name, on, dim, size)
-	"chevron":       {1, 6}, // chevron(c, size, open, name, color, toggle)
+	"squareButton":  {4, 7}, // squareButton(ic, label, tip, size, iconSize, disabled, fn)
+	"fileGlyphSize": {4, 5}, // fileGlyphSize(set, name, on, dim, size)
+	"chevron":       {0, 5}, // chevron(size, open, name, color, toggle)
 }
 
 // TestIconSizes 扫界面各包（uiPackages）的源码：图标只有三档（iconInline / iconRow / iconTool，空态 iconEmpty），
-// Icon(...).FontSize 不能写数字，squareButton / fileGlyphSize / chevron 的图标大小也只能是这几个常量。
+// Icon(...).Style 里的 FontSize 不能写数字，squareButton / fileGlyphSize / chevron 的图标大小也只能是这几个常量。
 func TestIconSizes(t *testing.T) {
 	if iconInline != 11 || iconRow != 13 || iconTool != 16 {
 		t.Errorf("三档是 11 / 13 / 16，现在 %v / %v / %v", iconInline, iconRow, iconTool)
@@ -39,33 +39,35 @@ func TestIconSizes(t *testing.T) {
 			if !ok {
 				return true
 			}
-			var arg ast.Expr
+			var args []ast.Expr
 			switch fn := call.Fun.(type) {
-			case *ast.SelectorExpr: // wui.Icon(c, ic)....FontSize(x)
-				if fn.Sel.Name != "FontSize" || !onIcon(fn.X) || len(call.Args) != 1 {
+			case *ast.SelectorExpr: // wui.Icon(ic)....Style(style.FontSize(x), …)
+				if fn.Sel.Name != "Style" || !onIcon(fn.X) {
 					return true
 				}
-				arg = call.Args[0]
+				args = attrArgs(call, "FontSize")
 			case *ast.Ident:
 				s, ok := sizedIcons[fn.Name]
 				if !ok || len(call.Args) != s.nargs {
 					return true
 				}
-				arg = call.Args[s.arg]
+				args = []ast.Expr{call.Args[s.arg]}
 			default:
 				return true
 			}
-			if _, lit := arg.(*ast.BasicLit); !lit {
-				for name := range sizedIcons {
-					if inFunc(f, call, name) {
-						return true // 那个函数自己的参数或按它算出来的，调用的地方另外查
+			for _, arg := range args {
+				if _, lit := arg.(*ast.BasicLit); !lit {
+					for name := range sizedIcons {
+						if inFunc(f, call, name) {
+							return true // 那个函数自己的参数或按它算出来的，调用的地方另外查
+						}
 					}
 				}
-			}
-			n++
-			if id, ok := arg.(*ast.Ident); !ok || !tiers[id.Name] {
-				t.Errorf("%s：图标大小 %s 不是三档之一（iconInline / iconRow / iconTool，空态 iconEmpty）",
-					fset.Position(arg.Pos()), exprString(arg))
+				n++
+				if id, ok := arg.(*ast.Ident); !ok || !tiers[id.Name] {
+					t.Errorf("%s：图标大小 %s 不是三档之一（iconInline / iconRow / iconTool，空态 iconEmpty）",
+						fset.Position(arg.Pos()), exprString(arg))
+				}
 			}
 			return true
 		})
@@ -94,6 +96,21 @@ func onIcon(e ast.Expr) bool {
 			return false
 		}
 	}
+}
+
+// attrArgs 是 Style 调用 call 里样式属性 name 的参数（style.FontSize(x) 的 x），绑定函数里的也算。
+func attrArgs(call *ast.CallExpr, name string) (out []ast.Expr) {
+	for _, a := range call.Args {
+		ast.Inspect(a, func(n ast.Node) bool {
+			if c, ok := n.(*ast.CallExpr); ok && len(c.Args) == 1 {
+				if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == name {
+					out = append(out, c.Args[0])
+				}
+			}
+			return true
+		})
+	}
+	return out
 }
 
 // inFunc 报 node 是不是在函数 name 里面。

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -19,25 +20,21 @@ import (
 // ⏎ 是主按钮（只一次），Esc、点遮罩把 open 置 false；底部按钮在提示前面（按名字找先找到按钮）。
 func TestDialogFrame(t *testing.T) {
 	open := false
-	kind := dlgDanger
 	var th *wui.Theme
-	var ctx *wui.Context
-	var panel wui.Handle // 跨帧量框的位置要用 Handle，Element 只在建的那一帧里有效
 	enter, clicked, cancel := 0, 0, 0
-	tt := wui.NewTester(func(c *wui.Context) {
-		th, ctx = c.Theme(), c
-		wui.Column(c).Grow(1).Children(func() { wui.Text(c, "底下的界面") })
-		o := dialogOpts{Kind: kind, Title: "删除 x？", Note: "删了找不回来。", Repo: "demo", Width: dlgConfirm, Hint: "删除",
-			Enter: func() { enter++ }}
-		dialogFrame(c, &open, o, nil, func() {
-			if dlgButton(c, "取消", btnPlain, false, false) {
-				cancel++
-				open = false
-			}
-			if dlgButton(c, "删除", btnDanger, false, true) {
-				clicked++
-			}
-		}).Bind(&panel)
+	tt := newTester(t, func() {
+		live(nil, nil, func(*winHook) {
+			th = theme()
+			wui.Column().Style(style.Grow(1)).Children(func() { wui.Text("底下的界面") })
+			when(func() bool { return open }, func() {
+				o := dialogOpts{Kind: dlgDanger, Title: "删除 x？", Note: "删了找不回来。", Repo: "demo", Width: dlgConfirm, Hint: "删除",
+					Enter: func() { enter++ }}
+				dialogFrame(o, func() { open = false }, nil, func() {
+					dlgButton("取消", btnPlain, nil, false, func() { cancel++; open = false })
+					dlgButton("删除", btnDanger, nil, true, func() { clicked++ })
+				})
+			})
+		})
 	}, 1000, 700)
 	tt.Frame()
 	if tt.HasText("删除 x？") || tt.HasText("Esc") {
@@ -50,7 +47,11 @@ func TestDialogFrame(t *testing.T) {
 	for _, s := range []string{"删除 x？", "删了找不回来。", "demo", "Esc", "⏎"} {
 		mustText(t, tt, s)
 	}
-	b := panel.Bounds(ctx)
+	panel, ok := tt.AccessByRole(wui.RoleDialog, "删除 x？")
+	if !ok {
+		t.Fatalf("没有对话框：%+v", tt.AccessAll())
+	}
+	b := panel.Bounds
 	if b.W != dlgConfirm || b.X+b.W/2 < 499 || b.X+b.W/2 > 501 {
 		t.Errorf("宽 %v、中线 %v，要 %v 宽居中", b.W, b.X+b.W/2, dlgConfirm)
 	}
@@ -87,13 +88,49 @@ func TestDialogFrame(t *testing.T) {
 	}
 
 	// 图标块的颜色：问的、提示是强调色，警告、危险、出错是红的，表单没有
-	for k, want := range map[dlgKind]wui.Color{dlgInfo: th.Accent, dlgQuestion: th.Accent, dlgWarning: th.Danger, dlgDanger: th.Danger, dlgError: th.Danger} {
+	for k, want := range map[dlgKind]style.Color{dlgInfo: th.Accent, dlgQuestion: th.Accent, dlgWarning: th.Danger, dlgDanger: th.Danger, dlgError: th.Danger} {
 		if ic, fg := dlgIcon(th, k); ic == nil || fg != want {
 			t.Errorf("Kind %d：图标 %v 颜色 %v，要 %v", k, ic != nil, fg, want)
 		}
 	}
 	if ic, _ := dlgIcon(th, dlgPlain); ic != nil {
 		t.Error("表单不该有图标块")
+	}
+}
+
+// 真窗口里记过一笔：在窗口左边点遮罩，"新建分支"没关、改名的关了。换成 dialogFrame 后两种开法（⇧⌘B、命令）、
+// 左边和右上角点遮罩都关，关了以后状态清空（再开名字是空的）。
+func TestBranchDialogBackdrop(t *testing.T) {
+	r := testutil.NewRepo(t, "bd")
+	r.Write("a.txt", "a\n")
+	r.Commit("初始")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
+	repo := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(repo, app.WhyManual)
+	wait("git status", uitest.Idle(repo))
+	a.Ed().ShowSidebar(workspace.ModeGit)
+	if !uitest.RightBar(a) {
+		a.Exec("view.right")
+	}
+	for i, at := range [][2]float32{{40, 440}, {1400, 60}, {720, 860}, {20, 440}} {
+		if i == 0 {
+			tt.Key(wui.Alt|wui.Shift|wui.Cmd, wui.KeyB)
+		} else {
+			a.Exec("git.newBranch")
+		}
+		tt.Frame()
+		tt.Frame()
+		if a.Ops().RefDlg() == nil {
+			t.Fatalf("第 %d 次没开", i)
+		}
+		mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", uitest.RepoName(repo), uitest.Status(repo).Branch))
+		tt.Type("x")
+		tt.Frame()
+		tt.ClickAt(at[0], at[1])
+		tt.Frame()
+		if a.Ops().RefDlg() != nil || tt.HasText(i18n.T("分支名")) {
+			t.Errorf("点遮罩 %v 没关：open=%v", at, a.Ops().RefDlg() != nil)
+		}
 	}
 }
 
@@ -153,40 +190,4 @@ func TestGoToHunk(t *testing.T) {
 	uitest.RunCmd(a, c)
 	at(i18n.Tf("第 %d / %d 处改动", 1, 3))
 	accessCheck(t, tt, "Diff 标签条")
-}
-
-// 真窗口里记过一笔：在窗口左边点遮罩，"新建分支"没关、改名的关了。换成 dialogFrame 后两种开法（⇧⌘B、命令）、
-// 左边和右上角点遮罩都关，关了以后状态清空（再开名字是空的）。
-func TestBranchDialogBackdrop(t *testing.T) {
-	r := testutil.NewRepo(t, "bd")
-	r.Write("a.txt", "a\n")
-	r.Commit("初始")
-	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
-	repo := uitest.Repos(a)[0]
-	a.Repos().RefreshRepo(repo, app.WhyManual)
-	wait("git status", uitest.Idle(repo))
-	a.Ed().ShowSidebar(workspace.ModeGit)
-	if !uitest.RightBar(a) {
-		a.Exec("view.right")
-	}
-	for i, at := range [][2]float32{{40, 440}, {1400, 60}, {720, 860}, {20, 440}} {
-		if i == 0 {
-			tt.Key(wui.Alt|wui.Shift|wui.Cmd, wui.KeyB)
-		} else {
-			a.Exec("git.newBranch")
-		}
-		tt.Frame()
-		tt.Frame()
-		if a.Ops().RefDlg() == nil {
-			t.Fatalf("第 %d 次没开", i)
-		}
-		mustText(t, tt, i18n.Tf("在 %s 里从 %s 新建并切换过去", uitest.RepoName(repo), uitest.Status(repo).Branch))
-		tt.Type("x")
-		tt.Frame()
-		tt.ClickAt(at[0], at[1])
-		tt.Frame()
-		if a.Ops().RefDlg() != nil || tt.HasText(i18n.T("分支名")) {
-			t.Errorf("点遮罩 %v 没关：open=%v", at, a.Ops().RefDlg() != nil)
-		}
-	}
 }

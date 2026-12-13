@@ -152,32 +152,32 @@ func TestMarkdownBigPreview(t *testing.T) {
 	wait("读好 big.md", func() bool { return uitest.Buf(d) != nil })
 	a.Exec("view.markdownPreview")
 	wait("预览", func() bool { return tt.HasText("跳到结尾") })
-	v := mdViewOf(d)
-	if len(v.chunks) < 2 {
-		t.Fatalf("大文件没分段：%d 段", len(v.chunks))
+	v := mdViewOf(d, d)
+	chunks := v.chunks.Peek()
+	if len(chunks) < 2 || !v.big.Peek() {
+		t.Fatalf("大文件没分段：%d 段", len(chunks))
 	}
-	if rc, ok := tt.Find("结尾一节"); ok && rc.H > 0 {
+	if rc, ok := tt.Visible("结尾一节"); ok && rc.H > 0 {
 		t.Fatal("结尾一开始就排出来了")
 	}
 
 	mustClick(t, tt, "跳到结尾")
 	wait("滚到结尾", func() bool {
-		rc, ok := tt.Find("结尾一节")
+		rc, ok := tt.Visible("结尾一节")
 		return ok && rc.H > 0 && rc.Y < 160 && uitest.Anchor(d) == ""
 	})
 
 	uitest.SetAnchorLine(d, mid+1) // 大纲里点了“中间一节”
 	wait("滚到中间", func() bool {
-		rc, ok := tt.Find("中间一节")
+		rc, ok := tt.Visible("中间一节")
 		return ok && rc.H > 0 && rc.Y < 160 && uitest.AnchorLine(d) == 0
 	})
 
-	chunks := v.chunks
 	a.Exec("view.markdownPreview")
 	wait("源码", func() bool { return !uitest.Previewing(d) })
 	a.Exec("view.markdownPreview")
 	wait("又是预览", func() bool { return uitest.Previewing(d) && tt.HasText("中间一节") })
-	if mdViewOf(d) != v || len(v.chunks) != len(chunks) || &v.chunks[0] != &chunks[0] {
+	if mdViewOf(d, d) != v || !slices.Equal(v.chunks.Peek(), chunks) {
 		t.Fatal("切回来重新分了段")
 	}
 }
@@ -231,7 +231,7 @@ func TestMarkdownSidePreview(t *testing.T) {
 	// 编辑器滚到结尾那一节：预览把它滚到最上面
 	uitest.SetTop(guide, end)
 	wait("预览跟着滚", func() bool {
-		rc, ok := tt.Find("结尾一节")
+		rc, ok := tt.Visible("结尾一节")
 		return ok && rc.H > 0 && rc.Y < 200 && rc.X > 720
 	})
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
@@ -386,13 +386,12 @@ func TestMarkdownLinkPreviewLazy(t *testing.T) {
 	for i := range 200 {
 		dests = append(dests, "d/f"+itoa(i)+".md")
 	}
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Column(c).Children(func() {
+	tt := newTester(t, func() {
+		wui.Column().Children(func() {
 			for i, dest := range dests {
-				l := wui.Link(c.Key(i), "", "")
-				l.Children(func() { wui.Text(c, "链接"+itoa(i)) })
-				if fill := mdLinkPreview(d, stat, c, dest); fill != nil {
-					wui.TooltipBase(c, l, fill)
+				l := wui.Box().Children(func() { wui.Text("链接" + itoa(i)) })
+				if fill := mdLinkPreview(d, stat, dest); fill != nil {
+					wui.TooltipBase(l, dest, fill)
 				}
 			}
 		})
@@ -531,7 +530,7 @@ func BenchmarkMarkdownRichUIFrame(b *testing.B) {
 	}
 
 	b.Cleanup(app.System.ForgetImages)
-	dr := uitest.Start(b, ws, "", func(a *app.App) func(*wui.Context) {
+	dr := uitest.Start(b, ws, "", func(a *app.App) func() {
 		winOf(a.W).bareStart = true
 		return View(a)
 	})

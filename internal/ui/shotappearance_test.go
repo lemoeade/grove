@@ -16,13 +16,50 @@ import (
 
 // TestScreenshotAppearance 是外观的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一套，临时仓库 shop：
 //
-//	main             默认森绿：文件树（文件夹、改动数）、两个标签（文件、Diff）、settings.json 的说明条、右栏历史（引用、短哈希）
-//	git              左栏 Git：改动的仓库行、改动数、行内的增删
-//	image            图片的工具栏：“适应”是当前的
 //	about            关于窗口（新名字、新图标）
 //	settings-accent  设置的外观页：强调色那一项
 //	settings-search  设置窗口搜“字号”：命中的名字加粗、不用强调色
 func TestScreenshotAppearance(t *testing.T) {
+	dir := os.Getenv("WORKBENCH_SHOT")
+	if dir == "" {
+		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
+	}
+	shop := testutil.NewRepo(t, "shop")
+	shop.Write("README.md", "# Shop\n")
+	shop.Commit("初始")
+	a, _, _ := newUI(t, testutil.Workspace(t, shop.Root), termState(t, false))
+	shots := func(tt *uitest.Tester, name string) {
+		t.Helper()
+		for _, dark := range []bool{false, true} {
+			tt.SetDark(dark)
+			tt.Frame()
+			tt.Frame()
+			writeShot(t, tt, dir, name+map[bool]string{false: "-light.png", true: "-dark.png"}[dark])
+		}
+	}
+
+	ab := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
+	ab.SetScale(2)
+	ab.SetLocale(i18n.Locale())
+	shots(ab, "about")
+
+	sv := newTester(t, SettingsView(a), 640, 560)
+	sv.SetScale(2)
+	sv.SetLocale(i18n.Locale())
+	sv.Frame()
+	shots(sv, "settings-accent")
+	sv.Key(wui.Cmd, wui.KeyF)
+	sv.Type("字号")
+	sv.Frame()
+	shots(sv, "settings-search")
+}
+
+// TestScreenshotMain 是主窗口的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一套，临时仓库 shop：
+//
+//	main             默认森绿：文件树（文件夹、改动数）、两个标签（文件、Diff）、settings.json 的说明条、右栏历史（引用、短哈希）
+//	git              左栏 Git：改动的仓库行、改动数、行内的增删
+//	image            图片的工具栏：“适应”是当前的
+func TestScreenshotMain(t *testing.T) {
 	dir := os.Getenv("WORKBENCH_SHOT")
 	if dir == "" {
 		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
@@ -47,7 +84,7 @@ func TestScreenshotAppearance(t *testing.T) {
 		return "-light.png"
 	}
 
-	fresh := func() (*app.App, *wui.Tester, func(string, func() bool)) {
+	fresh := func() (*app.App, *uitest.Tester, func(string, func() bool)) {
 		a, tt, wait := newUI(t, ws, termState(t, false)) // 底栏关着、shell 是 /bin/sh
 		tt.SetScale(2)
 		tt.SetTitleBar(shotBar)
@@ -56,7 +93,7 @@ func TestScreenshotAppearance(t *testing.T) {
 		wait("git status", uitest.Idle(r))
 		return a, tt, wait
 	}
-	shots := func(tt *wui.Tester, name string) {
+	shots := func(tt *uitest.Tester, name string) {
 		t.Helper()
 		for _, dark := range []bool{false, true} {
 			tt.SetDark(dark)
@@ -92,19 +129,4 @@ func TestScreenshotAppearance(t *testing.T) {
 	d := a.Ed().OpenFile(uitest.Repos(a)[0], "assets/photo.png", true)
 	wait("photo.png", func() bool { return uitest.Image(d) != nil && !uitest.Loading(d) })
 	shots(tt, "image")
-
-	ab := wui.NewTester(AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, ""), 460, 600)
-	ab.SetScale(2)
-	ab.SetLocale(i18n.Locale())
-	shots(ab, "about")
-
-	sv := wui.NewTester(SettingsView(a), 640, 560)
-	sv.SetScale(2)
-	sv.SetLocale(i18n.Locale())
-	sv.Frame()
-	shots(sv, "settings-accent")
-	sv.Key(wui.Cmd, wui.KeyF)
-	sv.Type("字号")
-	sv.Frame()
-	shots(sv, "settings-search")
 }

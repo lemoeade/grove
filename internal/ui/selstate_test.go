@@ -11,7 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 文件树（淡底，默认）的三种行底色在浅色、深色主题里都分得开：悬停 < 非活动选中（焦点在编辑器，中性灰）< 活动选中
+// 文件树（淡底，默认）的三种行底色在浅色、深色主题里都分得开：悬停 < 非活动选中（键盘在别处，中性灰）< 活动选中
 // （树有键盘，强调色）；非活动选中是灰的（R、G、B 差不多），活动选中带强调色的色相。
 // WORKBENCH_SHOT=目录 时顺便出截图：tree-selection-active / tree-selection-inactive，各 -light / -dark。
 func TestSelectedRowStates(t *testing.T) {
@@ -45,10 +45,7 @@ func TestSelectedRowStates(t *testing.T) {
 		tt.Frame()
 		at := func(name string) color.RGBA {
 			t.Helper()
-			b, ok := tt.Find(name)
-			if !ok {
-				t.Fatalf("找不到 %s：%q", name, tt.Texts())
-			}
+			b := pathBox(t, a, name)
 			return tt.Image().RGBAAt(int((b.X+b.W-20)*scale), int((b.Y+b.H/2)*scale))
 		}
 		return px{at("main.go"), at("util.go"), at("zz.txt")}
@@ -65,10 +62,9 @@ func TestSelectedRowStates(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		theme := map[bool]string{false: "light", true: "dark"}[dark]
 		tt.SetDark(dark)
+		mustClickRow(t, tt, "筛选文件") // 键盘离开树
 		b, _ := tt.Find("util.go")
 		tt.Move(b.X+b.W-20, b.Y+b.H/2)
-
-		a.Win().RequestFocus(app.FocusEditor) // 点了编辑器
 		tt.Frame()
 		in := sample()
 		if dir != "" {
@@ -82,7 +78,7 @@ func TestSelectedRowStates(t *testing.T) {
 		}
 
 		if dist(in.sel, act.sel) < 12 {
-			t.Errorf("%s：树有键盘 %v 和编辑器有键盘 %v 时选中行的底色该不一样", theme, act.sel, in.sel)
+			t.Errorf("%s：树有键盘 %v 和键盘在别处 %v 时选中行的底色该不一样", theme, act.sel, in.sel)
 		}
 		if dist(in.hov, in.bg) < 6 || dist(in.hov, in.sel) < 6 || dist(act.hov, act.sel) < 12 {
 			t.Errorf("%s：悬停 %v 该和底 %v、非活动选中 %v、活动选中 %v 都分得开", theme, in.hov, in.bg, in.sel, act.sel)

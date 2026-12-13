@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -152,7 +153,7 @@ func TestTreeStickyStack(t *testing.T) {
 	}
 	pinned := "big（仓库，钉在顶上）"
 	scroll := func(i int) {
-		wsOf(a.W, a.Ws).fileList.ScrollTo(i, wui.Start)
+		treeOf(a).list.ScrollTo(i, style.Start)
 		for range 4 {
 			tt.Frame()
 		}
@@ -240,7 +241,7 @@ func TestTreeStickyStack(t *testing.T) {
 	if slices.Contains(got, "d4（钉在顶上）") {
 		t.Fatalf("点了 d4 那层还钉着它：%q", got)
 	}
-	d4, ok := wsOf(a.W, a.Ws).treeSpans[at(rd, "d1/d2/d3/d4")]
+	d4, ok := treeBox(a, at(rd, "d1/d2/d3/d4"))
 	if !ok || len(got) == 0 {
 		t.Fatalf("点了 d4 那层，真的 d4 那行没画出来（%v）或栈空了：%q", d4, got)
 	}

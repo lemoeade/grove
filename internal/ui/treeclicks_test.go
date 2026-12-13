@@ -21,8 +21,37 @@ import (
 type treeKit struct {
 	t    *testing.T
 	a    *app.App
-	tt   *wui.Tester
+	tt   *uitest.Tester
 	wait func(string, func() bool)
+}
+
+// treeOf 是 a 的窗口里建着的文件树。
+func treeOf(a *app.App) *fileTree { return wsOf(a.W, a.Ws).tree }
+
+// treeBox 是文件树第 i 行画在窗口的哪里，没画是 false。
+func treeBox(a *app.App, i int) (wui.Rect, bool) {
+	row, ok := a.Tree().TreeRowAt(i)
+	if !ok {
+		return wui.Rect{}, false
+	}
+	r, ok := treeOf(a).mounted[row.Key()]
+	if !ok {
+		return wui.Rect{}, false
+	}
+	return r.Element().Bounds(), true
+}
+
+// pathBox 是当前仓库里路径为 path 的那一行画在哪。和 tt.Find(名字) 不一样：标题栏的位置里也有打开着的文件和它的目录。
+func pathBox(t *testing.T, a *app.App, path string) wui.Rect {
+	t.Helper()
+	r := a.Ws.Current()
+	b, ok := treeBox(a, slices.IndexFunc(a.Tree().TreeRows(), func(tr app.TreeRow) bool {
+		return uitest.TreeRowRepo(tr) == r && !uitest.TreeRowIsRepo(tr) && tr.Path == path
+	}))
+	if !ok {
+		t.Fatalf("文件树里 %s 那一行没画出来", path)
+	}
+	return b
 }
 
 func newTreeKit(t *testing.T, roots ...string) *treeKit {
@@ -92,8 +121,9 @@ func (k *treeKit) doubleClick(name string) {
 	if !ok {
 		k.t.Fatalf("找不到 %q", name)
 	}
-	k.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
-	k.tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	at := wui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	k.tt.ClickCount(at, 1)
+	k.tt.ClickCount(at, 2)
 	k.tt.Frame()
 	k.tt.Frame()
 }

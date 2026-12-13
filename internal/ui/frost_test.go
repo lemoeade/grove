@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/workspace"
@@ -15,16 +16,25 @@ func TestFrostFill(t *testing.T) {
 	defer vsLook.Store(vsLook.Load())
 	defer frostPct.Store(frostPct.Load())
 	frostPct.Store(workspace.DefaultFrost)
-	bg := wui.RGBA(255, 255, 255, 1)
-	view := func(c *wui.Context) {
-		wui.Box(c).Width(200).Height(100).Background(wui.RGBA(0, 0, 0, 1)).Children(func() {
-			wui.Box(c).Absolute().Left(100).Top(0).Width(100).Height(100).Background(wui.RGBA(255, 255, 255, 1))
-			frostFill(c, wui.Box(c).Absolute().Left(40).Top(20).Width(120).Height(60).Radius(dlgRadius), bg)
+	bg := style.RGBA(255, 255, 255, 1)
+	type key struct {
+		prefs wui.Preferences
+		pct   int32
+	}
+	view := func() {
+		live(nil, nil, func(*winHook) {
+			c := wui.Current()
+			remake(func() key { return key{c.Preferences(), frostPct.Load()} }, func(key) { // 真的窗口里换了这些整个重建（look）
+				wui.Box().Style(style.Width(200), style.Height(100), style.Background(style.RGBA(0, 0, 0, 1))).Children(func() {
+					wui.Box().Style(style.Position(style.Absolute), style.Left(100), style.Top(0), style.Width(100), style.Height(100), style.Background(style.RGBA(255, 255, 255, 1)))
+					frostFill(wui.Box().Style(style.Position(style.Absolute), style.Left(40), style.Top(20), style.Width(120), style.Height(60), style.Radius(dlgRadius)), bg)
+				})
+			})
 		})
 	}
 	for _, vs := range []bool{true, false} {
 		vsLook.Store(vs)
-		tt := wui.NewTester(view, 200, 100)
+		tt := newTester(t, view, 200, 100)
 		at := func() (r, g, b uint8) {
 			tt.Frame()
 			img := tt.Image()
@@ -58,11 +68,11 @@ func TestFrostFill(t *testing.T) {
 func TestFrostContrast(t *testing.T) {
 	a := float32(workspace.DefaultFrost) / 100
 	for _, dark := range []bool{false, true} {
-		th, worst, text := wui.LightTheme(), wui.RGBA(0, 0, 0, 1), wui.Hex("#202020")
+		th, worst, text := wui.LightTheme(), style.RGBA(0, 0, 0, 1), style.Hex("#202020")
 		if dark {
-			th, worst, text = wui.DarkTheme(), wui.RGBA(255, 255, 255, 1), wui.Hex("#bfbfbf")
+			th, worst, text = wui.DarkTheme(), style.RGBA(255, 255, 255, 1), style.Hex("#bfbfbf")
 		}
-		for name, bg := range map[string]wui.Color{"菜单": vsOverlayBg(th), "命令面板": vsQuickBg(th), "悬停提示": vsWidgetBg(th)} {
+		for name, bg := range map[string]style.Color{"菜单": vsOverlayBg(th), "命令面板": vsQuickBg(th), "悬停提示": vsWidgetBg(th)} {
 			panel := worst.Mix(bg, a)
 			if r := contrast(text, panel); r < 2.5 {
 				t.Errorf("dark=%v %s：最坏的底上面板 %v，字只有 %.2f:1", dark, name, panel, r)
@@ -72,7 +82,7 @@ func TestFrostContrast(t *testing.T) {
 }
 
 // contrast 是两个颜色的对比度（WCAG 算法，1–21），不看透明度。
-func contrast(a, b wui.Color) float64 {
+func contrast(a, b style.Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	if la < lb {
 		la, lb = lb, la
@@ -80,7 +90,7 @@ func contrast(a, b wui.Color) float64 {
 	return (la + 0.05) / (lb + 0.05)
 }
 
-func luminance(c wui.Color) float64 {
+func luminance(c style.Color) float64 {
 	ch := func(v uint8) float64 {
 		f := float64(v) / 255
 		if f <= 0.03928 {

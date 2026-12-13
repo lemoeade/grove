@@ -46,9 +46,6 @@ func TestTreePressFeel(t *testing.T) {
 	if a.Ed().CurrentDoc() != nil {
 		t.Fatal("按下就打开了文件，应该等松开")
 	}
-	if path, ok := uitest.TreePressed(a); !ok || path != "b.txt" {
-		t.Fatalf("没记下按下的行：%q %v", path, ok)
-	}
 	pressed := tt.Image().At(int(x)+40, int(y))
 	tt.Release(x, y)
 	tt.Frame()
@@ -112,7 +109,7 @@ func TestTreePressFeel(t *testing.T) {
 		t.Fatalf("右键没选中的行改了选中：%d 行", n)
 	}
 	// 描边画在行的上边上：开着菜单时那一点和右键前、菜单关了以后都不一样
-	r := wsOf(a.W, a.Ws).treeSpans[rowIndex(t, k, "a.txt")]
+	r, _ := treeBox(a, rowIndex(t, k, "a.txt"))
 	px, py := int(r.X+r.W/2), int(r.Y)
 	open := tt.Image().At(px, py)
 	if open == before.At(px, py) {

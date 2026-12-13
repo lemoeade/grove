@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,27 +19,13 @@ func slowOp(a *app.App, r *app.Repo) {
 }
 
 // choose 选开着的菜单里的一项。
-func choose(t *testing.T, tt *wui.Tester, item ...string) {
+func choose(t *testing.T, tt *uitest.Tester, item ...string) {
 	t.Helper()
 	if err := chooseMenu(t, tt, item...); err != nil {
 		t.Fatalf("选 %q: %v；菜单=%q", item, err, shownMenu(t, tt))
 	}
 	tt.Frame()
 	tt.Frame()
-}
-
-// namedWs 在临时目录里写一个叫 name.code-workspace 的工作区文件。
-func namedWs(t *testing.T, name string, roots ...string) string {
-	t.Helper()
-	var folders []string
-	for _, r := range roots {
-		folders = append(folders, `{"path":"`+r+`"}`)
-	}
-	p := filepath.Join(t.TempDir(), name+".code-workspace")
-	if err := os.WriteFile(p, []byte(`{"folders":[`+strings.Join(folders, ",")+`]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 // git 写命令的队列：标题栏和 Git 栏段头的队列按钮、队列菜单里移出队列和取消；

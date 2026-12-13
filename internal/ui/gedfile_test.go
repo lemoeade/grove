@@ -21,7 +21,7 @@ import (
 const gedFileSrc = "package demo\n\nfunc foobar() int {\n\tif true {\n\t\treturn 1\n\t}\n\treturn 2\n}\n\nfunc g() {\n\tfoobar()\n}\n"
 
 // openGedFile 在临时仓库里开 demo.go，等到 ged 的编辑器画好。
-func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(string, func() bool)) {
+func openGedFile(t *testing.T) (*app.App, *uitest.Tester, *docs.Doc, string, func(string, func() bool)) {
 	t.Helper()
 	keepCopy, keepRead := app.System.CopyText, app.System.ReadClipboard
 	clip := ""
@@ -34,9 +34,9 @@ func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(s
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
 	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "demo.go", true)
-	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && viewOf(d).ed.Bounds().H > 0 })
+	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && edViewOf(d).ed.Bounds().H > 0 })
 	a.Win().RequestFocus(app.FocusEditor)
-	wait("键盘给编辑器", func() bool { tt.Frame(); return viewOf(d).ed.Focused() })
+	wait("键盘给编辑器", func() bool { tt.Frame(); return edViewOf(d).ed.Focused() })
 	return a, tt, d, filepath.Join(repo.Root, "demo.go"), wait
 }
 
@@ -44,7 +44,7 @@ func openGedFile(t *testing.T) (*app.App, *wui.Tester, *docs.Doc, string, func(s
 // 查找条、折叠命令都走 ged。
 func TestGedFileEdit(t *testing.T) {
 	a, tt, d, path, _ := openGedFile(t)
-	g := viewOf(d).ed
+	g := edViewOf(d).ed
 	line := func(i int) string { return strings.Split(uitest.Text(d), "\n")[i] }
 	box, lh := g.Bounds(), g.RowHeight()
 	tt.ClickAt(g.LineX(1)+1, box.Y+2.5*lh-g.ScrollY)
@@ -106,7 +106,7 @@ func TestGedFileEdit(t *testing.T) {
 // 多光标：模型有两个光标时打字两处都进；Esc 只留一个；⌥点击加光标；注册表里的多光标、删行命令走 ged。
 func TestGedFileMultiCursor(t *testing.T) {
 	a, tt, d, _, _ := openGedFile(t)
-	g := viewOf(d).ed
+	g := edViewOf(d).ed
 	line := func(i int) string { return strings.Split(uitest.Text(d), "\n")[i] }
 	off := func(l, c int) int { return uitest.Buf(d).Offset(text.Pos{Line: l, Col: c}) }
 	d.SetSelections(text.Selection{Anchor: off(4, 2), Head: off(4, 2)}, text.Selection{Anchor: off(6, 1), Head: off(6, 1)})
@@ -237,7 +237,7 @@ func TestGedFileCompletionClosedSameFrame(t *testing.T) {
 	accept := func(text.Completion) { accepted++ }
 	cancel := func() { cancelled++ }
 	key := func(k wui.Key) bool {
-		return edComplKey(pop, list, wui.InputEvent{Kind: wui.InputKeyDown, Key: k}, accept, cancel)
+		return edComplKey(pop, list, ged.InputEvent{Kind: ged.InputKeyDown, Key: k}, accept, cancel)
 	}
 	if !key(wui.KeyDown) || !key(wui.KeyEnter) || accepted != 1 {
 		t.Fatalf("列表开着：↓、回车该归列表（接受了 %d 次）", accepted)
@@ -260,7 +260,7 @@ func TestGedFileCompletionClosedSameFrame(t *testing.T) {
 func TestGedFileReadOnly(t *testing.T) {
 	_, tt, d, _, wait := openGedFile(t)
 	d.SetReadOnly(true)
-	wait("只读的还用 ged", func() bool { tt.Frame(); return d.UsingEd() && viewOf(d).ed.Focused() })
+	wait("只读的还用 ged", func() bool { tt.Frame(); return d.UsingEd() && edViewOf(d).ed.Focused() })
 	before := uitest.Text(d)
 	uitest.Select(d, 0, 0)
 	tt.Frame()
@@ -272,7 +272,7 @@ func TestGedFileReadOnly(t *testing.T) {
 	if uitest.Text(d) != before || d.Modified() {
 		t.Fatalf("只读时改了字：%q", uitest.Text(d)[:20])
 	}
-	if l, o, ok := viewOf(d).ed.Caret(); !ok || l != 0 || o != 1 {
+	if l, o, ok := edViewOf(d).ed.Caret(); !ok || l != 0 || o != 1 {
 		t.Errorf("只读时 → 没挪光标：%d:%d（%v）", l, o, ok)
 	}
 	d.SetReadOnly(false)
@@ -310,13 +310,13 @@ func TestGedFileHover(t *testing.T) {
 // 诊断画波浪线，指针停在上面的提示里有消息。
 func TestGedFileMarks(t *testing.T) {
 	a, tt, d, _, wait := openGedFile(t)
-	g := viewOf(d).ed
+	g := edViewOf(d).ed
 	d.GoTo(text.Pos{Line: 4, Col: 2})
 	tt.Frame()
 	tt.Type("y")
 	tt.Frame()
 	wait("改动块", func() bool { tt.Frame(); return len(a.Ed().DocHunks(d)) > 0 })
-	cs := edChanges(a.Ed().DocHunks(d), d)
+	cs := edChanges(a.Ed().DocHunks(d))
 	if len(cs) != 1 || cs[0].Start != 4 || cs[0].End != 5 || cs[0].Kind != 1 {
 		t.Fatalf("改了第 5 行：%+v", cs)
 	}
@@ -380,17 +380,17 @@ func TestWordOccurrenceUI(t *testing.T) {
 	d.GoTo(text.Pos{Line: 10, Col: 2}) // g 里调用的 foobar
 	tt.Frame()
 	tt.Frame()
-	if got := viewOf(d).ed.Occurrences(1, 2); len(got) != 0 {
+	if got := edViewOf(d).ed.Occurrences(1, 2); len(got) != 0 {
 		t.Fatalf("还没停稳就涂了：%v", got)
 	}
 	tt.Advance(ged.OccurRest + 50*time.Millisecond)
 	tt.Frame()
-	if got := viewOf(d).ed.Occurrences(1, 2); len(got) != 1 {
+	if got := edViewOf(d).ed.Occurrences(1, 2); len(got) != 1 {
 		t.Errorf("第 3 行声明的 foobar 该涂：%v", got)
 	}
 	tt.Type("x")
 	tt.Frame()
-	if got := viewOf(d).ed.Occurrences(1, 2); len(got) != 0 {
+	if got := edViewOf(d).ed.Occurrences(1, 2); len(got) != 0 {
 		t.Errorf("打了字还在涂：%v", got)
 	}
 }

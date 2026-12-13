@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -14,7 +15,7 @@ import (
 )
 
 // mergeUI 在合并到一半、c.txt 有冲突的临时仓库上开界面，侧栏是 Git 栏，状态读好。
-func mergeUI(t *testing.T, base, ours, theirs string) (*app.App, *app.Repo, *wui.Tester, func(string, func() bool)) {
+func mergeUI(t *testing.T, base, ours, theirs string) (*app.App, *app.Repo, *uitest.Tester, func(string, func() bool)) {
 	t.Helper()
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", base, ours, theirs)
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
@@ -88,6 +89,24 @@ func TestMergeBar(t *testing.T) {
 	}
 }
 
+// conflictPaint 数 ged 编辑器上冲突块涂了几行底、几道红条（conflictFill 对每一行问一遍）。
+func conflictPaint(d *docs.Doc) (backs, bars int) {
+	fill := conflictFill(wui.LightTheme(), d.ConflictBlocks())
+	if fill == nil {
+		return 0, 0
+	}
+	for i := range uitest.Buf(d).LineCount() {
+		back, bar := fill(i)
+		if back != (style.Color{}) {
+			backs++
+		}
+		if bar != (style.Color{}) {
+			bars++
+		}
+	}
+	return backs, bars
+}
+
 // Git 栏单击冲突行开编辑器（带冲突条）；右键"查看 diff（HEAD ↔ 工作区）"、"两边的 diff"各开一个 Diff；
 // 指针在行上时右边的 ✓ 是"标记为已解决"，还有标记就先问。
 func TestConflictRowOpensEditor(t *testing.T) {
@@ -154,22 +173,4 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	if uitest.Status(r).Conflicts != 1 {
 		t.Errorf("取消了还是暂存了: %+v", uitest.Status(r))
 	}
-}
-
-// conflictPaint 数 ged 编辑器上冲突块涂了几行底、几道红条（conflictFill 对每一行问一遍）。
-func conflictPaint(d *docs.Doc) (backs, bars int) {
-	fill := conflictFill(wui.LightTheme(), d.ConflictBlocks())
-	if fill == nil {
-		return 0, 0
-	}
-	for i := range uitest.Buf(d).LineCount() {
-		back, bar := fill(i)
-		if back != (wui.Color{}) {
-			backs++
-		}
-		if bar != (wui.Color{}) {
-			bars++
-		}
-	}
-	return backs, bars
 }

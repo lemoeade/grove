@@ -47,17 +47,18 @@ func TestHunkOps(t *testing.T) {
 	// 点进新的一侧，Esc 收掉光标，J / K 在两块之间跳
 	focusNewSide(t, tt, d)
 	tt.Key(0, wui.KeyEscape)
-	viewOf(d).diff.HunkNav().GoTo(0)
+	edViewOf(d).diff.HunkNav().GoTo(0)
+	edViewOf(d).diff.Refresh()
 	tt.Frame()
 	tt.Key(0, wui.KeyJ)
 	tt.Frame()
-	if i, in := viewOf(d).diff.HunkNav().Current(); i != 1 || !in {
+	if i, in := edViewOf(d).diff.HunkNav().Current(); i != 1 || !in {
 		t.Fatalf("J 后应在第 2 块: %d %v", i, in)
 	}
 
 	tt.Key(0, wui.KeyK)
 	tt.Frame()
-	if i, _ := viewOf(d).diff.HunkNav().Current(); i != 0 {
+	if i, _ := edViewOf(d).diff.HunkNav().Current(); i != 0 {
 		t.Fatalf("K 后应回第 1 块: %d", i)
 	}
 	if got := uitest.DiffNew(d).String(); strings.Contains(got, "j") || strings.Contains(got, "k") {
@@ -86,7 +87,8 @@ func TestHunkOps(t *testing.T) {
 	wait("已暂存的 diff", func() bool { d := diffDoc(a, ""); return d != nil && uitest.Change(d).Kind == git.Staged })
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)
-	viewOf(d).diff.HunkNav().GoTo(0)
+	edViewOf(d).diff.HunkNav().GoTo(0)
+	edViewOf(d).diff.Refresh()
 	tt.Frame()
 	if shows(tt, "暂存这一块") || shows(tt, "丢弃这一块") {
 		t.Error("已暂存的 diff 不该有暂存 / 丢弃这一块")
@@ -106,7 +108,8 @@ func TestHunkOps(t *testing.T) {
 	})
 	d = diffDoc(a, "")
 	focusNewSide(t, tt, d)
-	viewOf(d).diff.HunkNav().GoTo(1)
+	edViewOf(d).diff.HunkNav().GoTo(1)
+	edViewOf(d).diff.Refresh()
 	tt.Frame()
 	mustClick(t, tt, "丢弃这一块")
 	if a.Win().Confirming() != nil {
@@ -140,9 +143,9 @@ func TestHunkOps(t *testing.T) {
 
 // focusNewSide 点进 Diff 新的一侧第一个不是折叠条的行（折叠条点了会展开），再把指针移开，
 // 让块按钮跟着光标而不是指针。
-func focusNewSide(t *testing.T, tt *wui.Tester, d *docs.Doc) {
+func focusNewSide(t *testing.T, tt *uitest.Tester, d *docs.Doc) {
 	t.Helper()
-	g := viewOf(d).diff
+	g := edViewOf(d).diff
 	if g == nil {
 		t.Fatalf("diff 还没画出来: %q", tt.Texts())
 	}
@@ -154,12 +157,6 @@ func focusNewSide(t *testing.T, tt *wui.Tester, d *docs.Doc) {
 	tt.ClickAt(g.LineX(1)+1, box.Y+g.RowTop(i)+0.5*g.RowHeight()-g.ScrollY)
 	tt.Move(4, box.Y+box.H-4)
 	tt.Frame()
-}
-
-// shows 是界面上有一个元素正好显示 s（HasText 是子串，"暂存这一块" 会匹配到 "取消暂存这一块"）。
-func shows(tt *wui.Tester, s string) bool {
-	_, ok := tt.Find(s)
-	return ok
 }
 
 // 全文 diff 打开就停在第一处改动（原来停在文件顶上，300 行的文件看不到改动），
@@ -187,7 +184,7 @@ func TestDiffFirstHunk(t *testing.T) {
 	d := diffDoc(a, "")
 	check := func(what string, hunk int) {
 		t.Helper()
-		if i, in := viewOf(d).diff.HunkNav().Current(); i != hunk || !in {
+		if i, in := edViewOf(d).diff.HunkNav().Current(); i != hunk || !in {
 			t.Errorf("%s：光标应在第 %d 块，在 %d（inside=%v）", what, hunk+1, i+1, in)
 		}
 		if y, ok := changedRow(d); !ok || y > 0.6 {
@@ -198,7 +195,8 @@ func TestDiffFirstHunk(t *testing.T) {
 	a.Ed().ToggleScope()
 	tt.Frame()
 	check("切到局部", 0)
-	viewOf(d).diff.HunkNav().GoTo(1)
+	edViewOf(d).diff.HunkNav().GoTo(1)
+	edViewOf(d).diff.Refresh()
 	tt.Frame()
 	a.Ed().ToggleScope()
 	tt.Frame()
@@ -207,7 +205,7 @@ func TestDiffFirstHunk(t *testing.T) {
 
 // changedRow 是 Diff 里第一条改了的行的上沿在视图里的位置（0 顶、1 底），ged 还没画出来或没有改动就是 false。
 func changedRow(d *docs.Doc) (float32, bool) {
-	g := viewOf(d).diff
+	g := edViewOf(d).diff
 	if g == nil || g.Bounds().H <= 0 {
 		return 0, false
 	}

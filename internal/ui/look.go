@@ -4,6 +4,7 @@ import (
 	"github.com/lemoeade/grove/internal/ged"
 	"sync/atomic"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/highlight"
@@ -18,11 +19,11 @@ import (
 // 命中只加粗；强调色默认是黑（#333333，深色中灰 #5C5C61），只用在按钮、开关和选中的文字上，选了「蓝」才是 VS Code 的 #0069CC / #297AA0。“Grove”是原来的样子：柔和底（或纯色、通透）上的圆角卡片、GitHub 配色。
 //
 // 取颜色的小函数（cardBg、windowBg、headerBg……）只拿得到主题、拿不到 App，而设置是整个应用一份（几个窗口一样），
-// 所以每帧开头（root、设置窗口、关于窗口：applyAccent）照设置记在 vsLook 里。
+// 所以换主题时（followTheme）照设置记在 vsLook 里。
 
 var vsLook atomic.Bool
 
-// setLook 照设置记下这一帧是不是 VS Code 风格。
+// setLook 照设置记下是不是 VS Code 风格。
 // 浮层的不透明度（frost.go）也在这里记。
 func setLook(set *workspace.Settings) {
 	vsLook.Store(set.Look == "")
@@ -35,37 +36,49 @@ func vscode() bool { return vsLook.Load() }
 
 // VS Code 2026 主题的界面颜色：side 是标题栏、侧栏、面板、状态栏、标签条，editor 是编辑器，line 是它们之间的线。
 var (
-	vsSideLight, vsSideDark     = wui.Hex("#fafafd"), wui.Hex("#191a1b")
-	vsEditorLight, vsEditorDark = wui.Hex("#ffffff"), wui.Hex("#121314")
-	vsLineLight, vsLineDark     = wui.Hex("#f0f1f2"), wui.Hex("#2a2b2c")
+	vsSideLight, vsSideDark     = style.Hex("#fafafd"), style.Hex("#191a1b")
+	vsEditorLight, vsEditorDark = style.Hex("#ffffff"), style.Hex("#121314")
+	vsLineLight, vsLineDark     = style.Hex("#f0f1f2"), style.Hex("#2a2b2c")
 )
 
 // vsActiveLine 是当前标签顶上、底栏当前标题底下那道线（tab.activeBorderTop、panelTitle.activeBorder）：浅色是黑的，
 // 深色不照 2026 的 #3994BC（蓝），用正文色 #BFBFBF，和视图切换那道线一样是中性的。
-func vsActiveLine(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#000000"), wui.Hex("#bfbfbf")) }
+func vsActiveLine(t *wui.Theme) style.Color {
+	return pick(t, style.Hex("#000000"), style.Hex("#bfbfbf"))
+}
 
 // vsActivityLine 是视图切换（活动栏）当前那个底下的线（activityBarTop.activeBorder）：浅色黑、深色是正文色。
-func vsActivityLine(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#000000"), wui.Hex("#bfbfbf")) }
+func vsActivityLine(t *wui.Theme) style.Color {
+	return pick(t, style.Hex("#000000"), style.Hex("#bfbfbf"))
+}
 
 // vsSecondary 是次要按钮（对话框的“取消”）的底和框：button.secondaryBackground / secondaryBorder，浅色 #EAEAEA，
 // 深色透明（这里给对话框的底色）描 #333536。
-func vsSecondary(t *wui.Theme) (bg, border wui.Color) {
-	return pick(t, wui.Hex("#eaeaea"), vsOverlayBg(t)), pick(t, wui.Hex("#eaeaea"), wui.Hex("#333536"))
+func vsSecondary(t *wui.Theme) (bg, border style.Color) {
+	return pick(t, style.Hex("#eaeaea"), vsOverlayBg(t)), pick(t, style.Hex("#eaeaea"), style.Hex("#333536"))
 }
 
 // vsSide、vsEditor、vsLine 是 t 的深浅对应的那一个。
-func vsSide(t *wui.Theme) wui.Color   { return pick(t, vsSideLight, vsSideDark) }
-func vsEditor(t *wui.Theme) wui.Color { return pick(t, vsEditorLight, vsEditorDark) }
-func vsLine(t *wui.Theme) wui.Color   { return pick(t, vsLineLight, vsLineDark) }
+func vsSide(t *wui.Theme) style.Color   { return pick(t, vsSideLight, vsSideDark) }
+func vsEditor(t *wui.Theme) style.Color { return pick(t, vsEditorLight, vsEditorDark) }
+func vsLine(t *wui.Theme) style.Color   { return pick(t, vsLineLight, vsLineDark) }
 
-func pick(t *wui.Theme, light, dark wui.Color) wui.Color {
+func pick(t *wui.Theme, light, dark style.Color) style.Color {
 	if t.Dark {
 		return dark
 	}
 	return light
 }
 
-// applyLook 在 VS Code 风格时把这一帧的主题换成 VS Code 的字色、线色和弹出层的底：
+// pickF 是 t 的深浅对应的那个数。
+func pickF(t *wui.Theme, light, dark float32) float32 {
+	if t.Dark {
+		return dark
+	}
+	return light
+}
+
+// applyLook 在 VS Code 风格时把主题换成 VS Code 的字色、线色和弹出层的底：
 // 正文 #202020（深色 #BFBFBF）、次要的字 #606060（#8C8C8C）、线 #F0F1F2（#2A2B2C）、底白（#121314），
 // 控件的面（mygo 的输入框、下拉框、步进器拿它垫底）是 input.background 的白（#191A1B），悬停、按下深一档。强调色另由 applyAccent 换。
 func applyLook(t *wui.Theme) {
@@ -73,11 +86,11 @@ func applyLook(t *wui.Theme) {
 		return
 	}
 	if t.Dark {
-		t.Text, t.TextMuted = wui.Hex("#bfbfbf"), wui.Hex("#8c8c8c")
-		t.Surface, t.SurfaceHover, t.SurfacePressed = wui.Hex("#191a1b"), wui.Hex("#323233"), wui.Hex("#3c3d3e")
+		t.Text, t.TextMuted = style.Hex("#bfbfbf"), style.Hex("#8c8c8c")
+		t.Surface, t.SurfaceHover, t.SurfacePressed = style.Hex("#191a1b"), style.Hex("#323233"), style.Hex("#3c3d3e")
 	} else {
-		t.Text, t.TextMuted = wui.Hex("#202020"), wui.Hex("#606060")
-		t.Surface, t.SurfaceHover, t.SurfacePressed = wui.Hex("#ffffff"), wui.Hex("#e3e3e5"), wui.Hex("#d6d6d8")
+		t.Text, t.TextMuted = style.Hex("#202020"), style.Hex("#606060")
+		t.Surface, t.SurfaceHover, t.SurfacePressed = style.Hex("#ffffff"), style.Hex("#e3e3e5"), style.Hex("#d6d6d8")
 	}
 	t.Background, t.Border = vsEditor(t), vsLine(t)
 	t.ScrollbarStyle = vsScrollbar(t)
@@ -86,7 +99,7 @@ func applyLook(t *wui.Theme) {
 }
 
 // vsTipLine 是提示框的边（widget.border）。
-func vsTipLine(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#e2e2e5"), wui.Hex("#2a2b2c")) }
+func vsTipLine(t *wui.Theme) style.Color { return pick(t, style.Hex("#e2e2e5"), style.Hex("#2a2b2c")) }
 
 // vsScrollbar 是 VS Code 的滚动条：方的、贴着两头、10 宽（列表和编辑器；Diff 自己的概览条 14 宽），
 // 轨道透明，滑块是淡淡的灰：不照 2026 主题那块几乎不透的（#646464 的 75%），比 VS Code 以前的默认主题（Light+ / Dark+，40%）
@@ -94,36 +107,38 @@ func vsTipLine(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#e2e2e5"), wui.
 func vsScrollbar(t *wui.Theme) wui.ScrollbarStyle {
 	s := wui.ScrollbarStyle{TrackWidth: 10, ThumbWidth: 10, Square: true, Flush: true, MinLength: 20}
 	g := uint8(pickF(t, 100, 121))
-	s.Thumb, s.Hover, s.Active = wui.RGBA(g, g, g, 0x40/255.0), wui.RGBA(g, g, g, 0x66/255.0), wui.RGBA(g, g, g, 0x8c/255.0)
+	s.Thumb, s.Hover, s.Active = style.RGBA(g, g, g, 0x40/255.0), style.RGBA(g, g, g, 0x66/255.0), style.RGBA(g, g, g, 0x8c/255.0)
 	return s
 }
 
 // vsGuide 是文件树缩进参考线的颜色（VS Code 默认的 tree.indentGuidesStroke，2026 主题没改它）。
-func vsGuide(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#a9a9a9"), wui.Hex("#585858")) }
+func vsGuide(t *wui.Theme) style.Color { return pick(t, style.Hex("#a9a9a9"), style.Hex("#585858")) }
 
 // vsSelection 是编辑器里选中的底：强调色的 25%（深色 33%）。
-func vsSelection(t *wui.Theme) wui.Color { return accentTint(t).Alpha(pickF(t, 0x40, 0x55) / 255) }
+func vsSelection(t *wui.Theme) style.Color { return accentTint(t).Alpha(pickF(t, 0x40, 0x55) / 255) }
 
 // accentTint 是拿强调色叠淡底时用的颜色（编辑器里的选中、配对括号、查找命中，Grove 风格列表的活动选中、打开的编辑器、
 // ged 文件标签里的当前项）：一般是强调色；深色主题里强调色是灰的（默认的黑是中灰配白字）时，中灰叠在深底上几乎看不出，
 // 甚至比非活动的灰还暗，换成浅灰 #D4D4D4。
-func accentTint(t *wui.Theme) wui.Color {
+func accentTint(t *wui.Theme) style.Color {
 	a := t.Accent
 	if t.Dark && neutral(a) {
-		return wui.Hex("#d4d4d4")
+		return style.Hex("#d4d4d4")
 	}
 	return a
 }
 
 // neutral 报颜色是不是灰的（三个分量差不过 12）。
-func neutral(c wui.Color) bool {
+func neutral(c style.Color) bool {
 	hi, lo := max(c.R, c.G, c.B), min(c.R, c.G, c.B)
 	return hi-lo <= 12
 }
 
 // vsCodeText、vsLineNumber 是 VS Code 2026 编辑器的正文色和行号色。
-func vsCodeText(t *wui.Theme) wui.Color   { return pick(t, wui.Hex("#202020"), wui.Hex("#bbbebf")) }
-func vsLineNumber(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#606060"), wui.Hex("#858889")) }
+func vsCodeText(t *wui.Theme) style.Color { return pick(t, style.Hex("#202020"), style.Hex("#bbbebf")) }
+func vsLineNumber(t *wui.Theme) style.Color {
+	return pick(t, style.Hex("#606060"), style.Hex("#858889"))
+}
 
 // vsCodeTheme 把 ct 换成 VS Code 的代码配色：词的颜色是 Light Modern / Dark Modern 用的经典 Light+ / Dark+
 // （关键字和 true / nil 蓝、类型青、函数黄褐、变量和属性名深蓝（深色浅蓝）、数字绿、字符串红褐、注释绿；运算符和正文一色），
@@ -132,7 +147,7 @@ func vsLineNumber(t *wui.Theme) wui.Color { return pick(t, wui.Hex("#606060"), w
 // 不写死它的蓝，跟着强调色（vsSelection：浅色照它的透明度 25% / 10% / 15%，深色淡底配浅字，透明度提一档；默认的黑就是灰的），
 // 缩进参考线、空白符号是它的值。粗体、斜体照 mygo 的（Markdown 的标题、强调）。
 func vsCodeTheme(ct *ged.Theme, t *wui.Theme) {
-	rgb := func(r, g, b uint8) wui.Color { return wui.Color{R: r, G: g, B: b, A: 255} }
+	rgb := style.RGB // 直接写 style.Color{R: …} 的样式当它没设，字就成了默认色
 	ct.Background = vsEditor(t)
 	ct.Text, ct.LineNumber = vsCodeText(t), vsLineNumber(t)
 	ct.ActiveLineNumber, ct.Cursor = ct.Text, ct.Text
@@ -151,7 +166,7 @@ func vsCodeTheme(ct *ged.Theme, t *wui.Theme) {
 		ct.Added, ct.Deleted, ct.Modified = rgb(0x72, 0xc8, 0x92), rgb(0xf2, 0x87, 0x72), rgb(0x39, 0x94, 0xbc)
 		for _, p := range [...]struct {
 			k text.TokenKind
-			c wui.Color
+			c style.Color
 		}{
 			{text.TokenText, rgb(0xbb, 0xbe, 0xbf)}, {text.TokenKeyword, rgb(0x56, 0x9c, 0xd6)}, {text.TokenOperator, rgb(0xbb, 0xbe, 0xbf)}, {text.TokenPunctuation, rgb(0xbb, 0xbe, 0xbf)},
 			{text.TokenType, rgb(0x4e, 0xc9, 0xb0)}, {text.TokenFunction, rgb(0xdc, 0xdc, 0xaa)}, {text.TokenMeta, rgb(0xdc, 0xdc, 0xaa)}, {text.TokenVariable, rgb(0x9c, 0xdc, 0xfe)},
@@ -173,7 +188,7 @@ func vsCodeTheme(ct *ged.Theme, t *wui.Theme) {
 	ct.Added, ct.Deleted, ct.Modified = rgb(0x58, 0x7c, 0x0c), rgb(0xad, 0x07, 0x07), rgb(0x00, 0x69, 0xcc)
 	for _, p := range [...]struct {
 		k text.TokenKind
-		c wui.Color
+		c style.Color
 	}{
 		{text.TokenText, rgb(0x20, 0x20, 0x20)}, {text.TokenKeyword, rgb(0x00, 0x00, 0xff)}, {text.TokenOperator, rgb(0x20, 0x20, 0x20)}, {text.TokenPunctuation, rgb(0x20, 0x20, 0x20)},
 		{text.TokenType, rgb(0x26, 0x7f, 0x99)}, {text.TokenFunction, rgb(0x79, 0x5e, 0x26)}, {text.TokenMeta, rgb(0x79, 0x5e, 0x26)}, {text.TokenVariable, rgb(0x00, 0x10, 0x80)},
@@ -218,5 +233,5 @@ func histRowH() float32 { return lookSize(histRowGrove, histRowVS) }
 // sidePadX 是侧栏列表左右留的：Grove 内缩 4（圆角的选中块不贴边），VS Code 风格的行满宽、不留。
 func sidePadX() float32 { return lookSize(4, 0) }
 
-// sideRowRadius 是侧栏列表选中块的圆角：Grove 5，VS Code 风格方的（mygo 的实心选中块看它；淡底的由 rowAt 自己画方的）。
+// sideRowRadius 是侧栏列表选中块的圆角：Grove 5，VS Code 风格方的（mygo 的实心选中块看它；淡底的见 listLook）。
 func sideRowRadius() float32 { return lookSize(rowRadius, 0) }

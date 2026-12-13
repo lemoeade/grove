@@ -136,6 +136,7 @@ func TestStashAndWeb(t *testing.T) {
 	wait("推送后的状态", func() bool { return uitest.Idle(r)() && uitest.Extra(r).HeadPushed() })
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Tree().EnsureFiles(r)
+	tt.Frame()
 	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
 	mustRightClickRow(t, tt, "a.txt", "更多", "在 GitHub 打开")
 	mustClickRow(t, tt, "初始提交")
