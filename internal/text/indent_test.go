@@ -50,7 +50,7 @@ func TestBufferIndent(t *testing.T) {
 }
 
 // 一块块走出来的每行开头和一行行取的一样：改过很多次（切成很多块）、有长行、最后一行没有换行时也是。
-func TestLineHeads(t *testing.T) {
+func TestEachHead(t *testing.T) {
 	b := NewBuffer(strings.Repeat("  ab\n\n\tcd\n", 400) + strings.Repeat("长", 500) + "\n尾")
 	for i := range 200 {
 		at := b.Offset(Pos{Line: i * 6})
@@ -58,7 +58,8 @@ func TestLineHeads(t *testing.T) {
 	}
 	s := b.Snapshot()
 	for _, n := range []int{1, 7, 900, s.LineCount(), s.LineCount() + 5} {
-		got := s.lineHeads(n)
+		var got []string
+		s.eachHead(n, func(h string) { got = append(got, h) })
 		if len(got) != min(n, s.LineCount()) {
 			t.Fatalf("要 %d 行得到 %d 行，一共 %d 行", n, len(got), s.LineCount())
 		}
