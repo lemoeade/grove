@@ -117,8 +117,8 @@ Hover and Signature Help bodies are data (`docs.Tip.Body`), so `app` never build
 
 ## `internal/uikit`
 
-`uikit` holds ui's interaction state machines that need no widgets and no app state: the sidebar scroll-wheel glide
-(`SideScroll`) and the file tree hover-tip timing (`TreeTip`). It imports mygo only; importing `app`, `docs`, `workspace`
+`uikit` holds ui's interaction helpers that need no app state: the bridge from `app`'s plain state to mygo v1's signals (`Pulse`,
+`Read`, `ReadList`), the sidebar scroll-wheel steps (`SideScroll`) and the file tree hover-tip timing (`TreeTip`). It imports mygo only; importing `app`, `docs`, `workspace`
 or `ui` counts as a layering inversion in `internal/arch` (gated at 0).
 
 ## Package layout

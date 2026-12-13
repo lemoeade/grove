@@ -547,8 +547,28 @@ Add new problems to the matching section. If a similar entry already exists, upd
 
 ## mygo 1.0 (trial branch)
 
-The `mygo-v1` branch pins mygo `v1.0.0-beta.11` and ports `internal/ged` only (plus one line of `internal/highlight`). `gmd`,
-`uikit`, `ui`, `uitest`, `app` and `cmd/workbench` don't compile there; the rest of this document still describes 0.11.
+The `mygo-v1` branch pins mygo `v1.0.0-beta.12` and ports `internal/ged`, `internal/gmd` and `internal/uikit` (plus one line of
+`internal/highlight`). `app`, `ui`, `uitest` and `cmd/workbench` don't compile there, so the branch can't be built or merged; the
+rest of this document still describes 0.11.
+
+How `ui` is to be ported:
+
+- `app` keeps its plain fields. Each window gets one `uikit.Pulse`; every event handler (`pulse.Do`) and `a.W.Update` beats it.
+- A view reads `app` through `uikit.Read` / `uikit.ReadList`: each beat reads everything again (2,000 reads cost about 0.06 ms),
+  and only what came out different changes elements. Read **values**, never pointers into `app` state: a pointer whose fields
+  changed compares equal and the view stays stale. A list row is a comparable struct holding all the row shows.
+- `BeginFrame` / `EndFrame` run once per beat rather than once per frame.
+- Order: `app` (types that moved: `Selection`, `ListState`, `Handle`, menus), then `uitest`, then `ui` region by region (status bar,
+  title bar, sidebar, editor groups, bottom bar, right panel, dialogs, Settings), then `cmd/workbench`.
+- `uikit.TreeTip` can go: a theme's `TooltipDelay` covers the delay and the warm start.
+
+How gmd works there:
+
+- A view is made once. Each block keeps a `blockRow` with its signals; a new source re-parses, matches rows by `blockKey` (shifted
+  by the length of the edit) and changes only what differs. Change a plain field of `Options` and call `Options.Refresh`.
+- `CodeLinkVer` and `Image` are read in bindings: have them read a signal, or call `Refresh`.
+- A nested `ShareSelection` view that a hook makes later (the body of a `<details>` as it opens) must be made through `gmd.Later`,
+  or "Copy as Markdown" leaves it out.
 
 How ged is mounted (`ged/mount.go`):
 
@@ -570,6 +590,12 @@ Differences from 0.11 that aren't in mygo's migration guide:
 - `ui.ShapeText` returns a type of an internal package, so it can't be named in a struct field. `ged/shape.go` stores it behind an
   interface and gets the type back by inference from the `Painter` methods.
 - `ui.InputEvent` has no scroll distance and no pointer moves; ged has an `InputEvent` of its own.
+- **A percentage or `Fill` width inside an `Overflow(ScrollX)` box has nothing to resolve against**: children are laid out with
+  infinite width, so `MaxWidth` / `Shrink` never apply. Scroll only when needed, from the outer element's `Size()` (`gmd/table.go`).
+- **`OnScroll` on a `List` replaces the list's own scrolling**, touchpad included. Put it on an element around the list; it hears the
+  wheel first (`uikit.SideScroll.Attach`).
+- `ui.Image` sets its own `Width` and `Height`: for `AspectRatio` to apply, also set `Height(Auto)`.
+- `Tester.Find` / `Click` match a `Spans` run only by its `Label`, not its text. `HasText` matches labels too.
 - The Tester rasterizes only for `Image()`, while 0.11's did in every frame: `ns/op` of a benchmark calling `tt.Frame()` isn't
   comparable between the two. Time ged's own functions instead.
 - Each diagonal `Painter.StrokePolyline` allocates (0.11's didn't): the hatching of a side-by-side Diff costs about 370 allocations a frame.

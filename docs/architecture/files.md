@@ -149,12 +149,10 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   one notch (mygo's 40 DIP, `WheelLine`) is one row height, n rows after system acceleration move n rows, up to
   `WheelMaxRows` 6 rows; `WheelGlide` glides to the accumulated target over 160 ms with a cubic ease-out, further notches in
   the same direction keep accumulating, and the opposite direction restarts from the current position.
-- The glide writes `ScrollState.Y` itself every frame before the list is built (`SideScroll.Step`) instead of using
-  `ScrollState.ScrollTo`: the latter drags the offset back onto the glide path before layout every frame, swallowing any
-  `ListState.ScrollTo` / `ScrollIntoView` issued midway. Writing it ourselves means that if `S.Y` isn't what we wrote last
-  frame, something else moved it: a difference of more than one row means something else scrolled away, so the glide stops
-  and yields; less than one row means the list corrected the offset after measuring new rows, so the whole glide shifts by that amount and continues.
-- When gliding up from the bottom, each frame stays at least 1 DIP away from the bottom; otherwise a first frame that moves too little gets pulled back to the bottom by `ListState`.
+- The glide is `ScrollState.ScrollTo` with an animation: mygo keeps it going while the list measures new rows, and lets a list
+  scroll issued midway (locating the current file, a click in the sticky stack) take over.
+- The wheel handler sits on the element around the list (`SideScroll.Attach`): on the list itself it would replace the list's own
+  scrolling, the trackpad's too.
 - The file tree list installs its own `HandleInput` (for unselected-row press/drag selection and `treeCommands`), so it calls `sideWheel` inside that callback.
 
 #### Mouse clicks (issue #46)
