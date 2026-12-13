@@ -10,6 +10,12 @@ import "github.com/lemoeade/grove/internal/git"
 // 和别的文件比较、在文件树里定位。
 func (d *Doc) IsFile() bool { return d.Kind == File }
 
+// IsTerm 是开在编辑器区的终端标签：内容是一格终端，没有文字也没有要留的缓存。
+func (d *Doc) IsTerm() bool { return d.Kind == Term }
+
+// IsSearch 是搜索结果开成的文本标签：回车、双击打开那一处。
+func (d *Doc) IsSearch() bool { return d.Kind == SearchDoc }
+
 // WholeFile 是一个文件的全文：磁盘上的文件或历史里某次提交的版本（能看追溯、照十六进制开、当图片看）。
 func (d *Doc) WholeFile() bool { return d.Kind == File || d.Kind == Version }
 

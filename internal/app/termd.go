@@ -268,7 +268,7 @@ type TermdState struct {
 }
 
 // TermdStatus 是记下的 termd 的样子；旧了（2 秒）在后台重新查，查完变了就调 redraw（任意 goroutine 里；
-// 设置窗口给它自己的 Invalidate），nil 为重画这个窗口。
+// 设置窗口让自己跳一下），nil 为重画这个窗口。
 func (tm TermMod) TermdStatus(redraw func()) TermdState {
 	sock := tm.termdSock()
 	if sock == "" {

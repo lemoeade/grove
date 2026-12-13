@@ -530,6 +530,18 @@ type CompletionInfo struct {
 	Server           string
 }
 
+// Row 是画在那一行里的：没有文档，也不管文档是不是还在问（到了不重画这一行）。
+func (c CompletionInfo) Row() CompletionInfo {
+	c.Doc, c.Resolving = "", false
+	return c
+}
+
+// Card 是画在旁边那张说明卡里的：不管文档是不是还在问。
+func (c CompletionInfo) Card() CompletionInfo {
+	c.Resolving = false
+	return c
+}
+
 // CompletionInfo 是 d 的补全列表里 it 那项的说明。
 func (lm LSPMod) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, bool) {
 	c := &lm.a.Ws.lsps.compl

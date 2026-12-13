@@ -18,6 +18,14 @@ func (d *Doc) RestoreTop() bool {
 	return true
 }
 
+// SettleTop 是编辑器排过版、有了大小之后最后滚一次，滚完就清掉。
+func (d *Doc) SettleTop() {
+	if d.Top > 0 {
+		d.ScrollTo(d.Top)
+		d.Top = 0
+	}
+}
+
 // SeekHeading 让预览下一帧滚到 #slug 那个标题（预览里点了标题链接）。
 func (d *Doc) SeekHeading(slug string) { d.Anchor = slug }
 

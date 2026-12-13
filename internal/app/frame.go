@@ -6,11 +6,12 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 )
 
-// 一帧分几段，组合根（ui.root）按这个顺序调：
+// app 里说的"一帧"是界面的一跳（ui/live.go）：一个事件处理完，界面重读一遍状态，不是屏幕刷新一次；没有事件就没有。
+// 一帧分几段，界面按这个顺序调：
 //
 //  1. BeginFrame：菜单、自动保存，再给这一帧要画的每个编辑器标签跑一遍各模块的每帧同步（诊断、语言服务器、
 //     行内 blame、代码片段、补全、就地卡、Diff 里直接编辑）——界面不再在画的半路自己去调它们；
-//  2. 建树：界面只读状态、调方法；
+//  2. 界面重读状态，变了的地方跟着改；
 //  3. EndFrame：跑这一帧里 AfterFrame 排下的事（要等列表画完才能动列表的），再看要不要接着画一帧。
 //
 // 帧阶段只属于窗口：AfterFrame 排的事存在 Window 上，换工作区不丢（排的时候捕获了要动的仓库 / 标签）。
@@ -53,6 +54,7 @@ func (a *App) BeginFrame() {
 	for _, s := range shown {
 		a.docFrame(s.d, s.focused)
 	}
+	a.Palette().beginFrame()
 	a.W.ticked = a.W.ticked[:0]
 	for _, s := range shown {
 		a.W.ticked = append(a.W.ticked, s.d)
@@ -125,9 +127,6 @@ func (a *App) RevealDoc(d *docs.Doc) {
 	}
 	a.Tree().Reveal(r, d.Rel)
 }
-
-// 界面每帧报回来的这一帧的情形（指针在哪行、键盘在不在文件树、有没有行在拖）：应用据此分点击和按键、
-// 决定 ⌘N 建在哪、拖的时候树不跟着当前文件动。BeginFrame 清掉要每帧重报的那些。
 
 // ShowToast 在下一帧显示一句 toast（复制了、跳不到…）；后说的盖掉先说的。
 func (a *App) ShowToast(msg string) { a.Ws.Toast = msg }

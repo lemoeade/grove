@@ -208,6 +208,16 @@ func (pa PaletteMod) ClosePalette() {
 	pa.lspItems().lspCancelWsym()
 }
 
+// beginFrame 是开着时每帧重算一遍列表。
+func (pa PaletteMod) beginFrame() {
+	if pa.a.Ws.Palette.Open {
+		pa.UpdatePalette()
+	}
+}
+
+// Item 是列表里第 i 项。
+func (p *PaletteState) Item(i int) *PaletteItem { return &p.Items[i] }
+
 // UpdatePalette 在输入或文件列表变了之后重算列表；界面每帧画面板前调。
 func (pa PaletteMod) UpdatePalette() {
 	p := &pa.a.Ws.Palette

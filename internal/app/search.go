@@ -727,6 +727,9 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 // Search 是搜索页的状态（界面读；改它走下面的方法，控件绑着的值走 SearchInputs）。
 func (sm SearchMod) State() *SearchState { return &sm.a.Ws.Search }
 
+// Rev 是结果列表的版本：Rows（就地重算）、Res 或排除的变了就递增，界面按它决定要不要重读几千行。
+func (s *SearchState) Rev() int { return s.ver }
+
 // SearchInputs 是搜索页上的控件直接绑着的值：输入框改字、开关切换就写在这里，改完界面调 SearchEdited / SearchNow
 // （包含 / 排除的展开按钮调 SearchGlobsToggled），结果列表的选中行跟着键盘和点击走。
 type SearchInputs struct {

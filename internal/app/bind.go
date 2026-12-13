@@ -7,8 +7,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 控件绑定：立即模式的控件每帧要一个地址不变的值来改——输入框改字、开关切换、列表随键盘和点击改选中——
-// 这些值是应用的状态，界面从这里（和 SearchInputs）拿它们的指针交给控件，改完调对应的"变了"方法
+// 控件绑定：输入框改字、开关切换、列表随键盘和点击改选中，改的是应用的状态。界面从这里（和 SearchInputs）拿
+// 它们的指针，包成信号（ui 的 bound）交给控件，改完调对应的"变了"方法
 // （SearchEdited、HistQueryChanged、SetFilter…）。别的改动都走有名字的方法，界面不直接给应用的字段赋值。
 
 // ListSel 是列表 l 选中的行（-1 为无）；ListHistory 是仓库 r 的，别的列表不看 r。
@@ -80,7 +80,7 @@ type CredInputs struct{ User, Pass, Answer *string }
 // Inputs 是凭据框 q 的输入框。
 func (q *CredReq) Inputs() CredInputs { return CredInputs{&q.User, &q.Pass, &q.Answer} }
 
-// CloneInputs 是克隆框绑到控件上的几项（目录名每帧由 Sync 跟着地址推）。
+// CloneInputs 是克隆框绑到控件上的几项（目录名由 Sync 跟着地址推）。
 type CloneInputs struct {
 	URL, Parent, Name *string
 	Sub               *bool

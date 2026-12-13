@@ -76,7 +76,7 @@ func (gm GitMod) OpenDiffs(rows []ChangeRow) {
 		return
 	}
 	open := func() {
-		keys, cur := slices.Collect(gm.a.Ws.Git.Chosen.All()), gm.a.Ws.Git.Sel
+		keys, cur := gm.a.Ws.Git.Chosen.Keys(), gm.a.Ws.Git.Sel
 		for _, cr := range rows {
 			if cr.Change.Kind == git.Conflict {
 				gm.ops().OpenConflict(cr.Repo, cr.Change, true)

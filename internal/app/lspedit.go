@@ -473,6 +473,12 @@ type RefactorFile struct {
 	I    int  // 给 SelectRefactorFile 的下标
 }
 
+// Row 是画在列表里的那一行：现在显示的是哪个文件不算，换一个不用重做行。
+func (f RefactorFile) Row() RefactorFile {
+	f.Sel = false
+	return f
+}
+
 // RefactorGroup 是预览里一个仓库的那几个文件（涉及的仓库都列，按仓库在列表里的顺序）。
 type RefactorGroup struct {
 	Repo   string

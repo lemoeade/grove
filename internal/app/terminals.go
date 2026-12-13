@@ -19,6 +19,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/termd"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -483,6 +484,8 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 		// 响铃（BEL，OSC 里当结束符的不算）和通知（OSC 9 / 777）：用户没在看这一格就是 agent 在等你
 		OnBell:   func() { up(func() { tm.paneBell(p, gen, "") }) },
 		OnNotify: func(title, body string) { up(func() { tm.paneBell(p, gen, cmp.Or(body, title)) }) },
+		// 查找条的"3 / 12"：找到几处、选着第几处变了，界面重读 SearchStatus
+		OnSearch: func(terminal.SearchStatus) { up(func() {}) },
 		// 窗口没登记的键（⌘D 分屏、⇧⌘[ ⇧⌘] 切标签）先到这里；编辑器自己要 ⌘D，所以不放到窗口上
 		OnKey: func(mods ui.Modifiers, key ui.Key) bool { return tm.termKey(r, p, mods, key) },
 	}
@@ -495,18 +498,17 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 // 自定义的终端键可以不带 ⌘，所以每个键都查一遍注册表。
 func (tm TermMod) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) bool {
 	if zoom := tm.termZoomKeyFor(mods, key); mods&ui.Super != 0 && zoom != nil {
-		tm.a.W.Update(zoom)
+		zoom()
 		return true
 	}
 	if c := findTermCommand(tm.a.W.Proc, mods, key); c != nil {
-		tm.a.W.Update(func() { // 放到下一帧前跑：改了底栏要重画
-			tm.focusPane(r, p)
-			tm.a.Ws.Term.focused = true
-			c.Run(tm.a)
-		})
+		tm.focusPane(r, p)
+		tm.a.Ws.Term.focused = true
+		c.Run(tm.a)
 		return true
 	}
-	return false
+	// 窗口的快捷键（⌃⇧`、⌃- 这些不带 ⌘ 的）也先于 shell：有菜单栏时菜单先接，没有时有焦点的终端先拿到键
+	return slices.Contains(WindowKeys(), keys.Combo{Mods: mods, Key: key}) && tm.a.RunKey(mods, key)
 }
 
 // termZoomKeyFor 是终端里按到的界面缩放键要跑的；不是为 nil。

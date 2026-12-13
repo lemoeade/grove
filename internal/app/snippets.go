@@ -74,14 +74,9 @@ func (lm LSPMod) checkSnippets() {
 		if err != nil {
 			return
 		}
-		changed := l.snipDirOK != r.exists
 		l.snipDirOK = r.exists
 		if r.set != nil && l.snips == cur {
-			l.snips, changed = r.set, true
-		}
-		// 设置窗口是另一个窗口：回主线程只叫这个工作台窗口重画，"片段"页开着的话也叫它重画
-		if sw := lm.a.W.Main.SettingsWin; changed && sw != nil && !sw.IsDestroyed() {
-			sw.Invalidate()
+			l.snips = r.set
 		}
 	})
 }

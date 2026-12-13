@@ -27,10 +27,10 @@ type GitPanel struct {
 	stashDoc    *docs.Doc
 	dir         ChangeKey // Git 栏的选中停在这个未跟踪目录上（它那行的 Key），空为没有；和 stash 一样跟着 dirDoc
 	dirDoc      *docs.Doc
-	hover       int                     // 这一帧指针所在的行，用来区分点击和键盘移动
-	WtExp       *WtExpand               // Git 栏里展开着的工作树（wtstate.go），nil 为没有
-	Chosen      ui.Selection[ChangeKey] // Git 栏里选中的行（⌘点、⇧点、⌘A 多选），见 ChosenChanges；单选时就是 Sel 那行
-	multi       bool                    // 选着好几行（点击不预览），只要当前标签还是 multiDoc 就留着，见 syncChangeSel
+	hover       int                // 这一帧指针所在的行，用来区分点击和键盘移动
+	WtExp       *WtExpand          // Git 栏里展开着的工作树（wtstate.go），nil 为没有
+	Chosen      *ui.Set[ChangeKey] // Git 栏里选中的行（⌘点、⇧点、⌘A 多选），见 ChosenChanges；单选时就是 Sel 那行
+	multi       bool               // 选着好几行（点击不预览），只要当前标签还是 multiDoc 就留着，见 syncChangeSel
 	multiDoc    *docs.Doc
 	after       gitAfter // 暂存 / 取消暂存 / 丢弃了选中的行之后，那行没了时选中落到哪（gitchosen.go）
 	wtShowOn    bool     // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
@@ -39,6 +39,9 @@ type GitPanel struct {
 	wtAg      wtAgentFrame // 这一帧算过的各工作树上的 agent（wtstate.go）
 	rowsCache gitRowsCache // GitRows 的缓存（任意输入或状态变化时重算）
 }
+
+// initChosen 给多选一个空的集合：界面跟着它，工作区在就一直是这一个。
+func (s *GitPanel) initChosen() { s.Chosen = ui.NewSet[ChangeKey]() }
 
 func panelExtKey() repo.ExtKey[RepoPanel] { return repo.ExtKey[RepoPanel]{Name: "app.panel"} }
 
@@ -164,7 +167,7 @@ func (g *GitPanel) leaveWorktree(wt string) bool {
 }
 
 // ChangeSelection 是 Git 栏里选中的多行。
-func (gm GitMod) ChangeSelection() *ui.Selection[ChangeKey] { return &gm.a.Ws.Git.Chosen }
+func (gm GitMod) ChangeSelection() *ui.Set[ChangeKey] { return gm.a.Ws.Git.Chosen }
 
 // HoverGitRow 报 Git 栏指针所在的行（-1 为不在哪行上）。
 func (gm GitMod) HoverGitRow(i int) { gm.a.Ws.Git.hover = i }
@@ -252,6 +255,17 @@ type ChangeRow struct {
 	Stash  git.Stash  // RowStash：那条贮藏；RowStashFile 和展开的贮藏下面的说明：它所在的贮藏
 	Wt     Worktree   // RowWorktree：那个工作树
 	InDir  string     // 展开的未跟踪目录下面的行（RowChange 是里面的一个文件，RowNote 是“读取中…”“还有更多”）：那个目录的 Path
+}
+
+// Shape 是决定这一行摆成什么样的部分：分组的条数、进行中的操作的说明会自己变，跟着它们的字自己换，不用重做行。
+func (cr ChangeRow) Shape() ChangeRow {
+	switch cr.Kind {
+	case RowGroup, RowStashes, RowWorktrees:
+		cr.Count = 0
+	case RowOngoing:
+		cr.Title = ""
+	}
+	return cr
 }
 
 // ChangeKey 是 Git 栏一行的身份（列表的 Key、多选的 GitChosen）：仓库、种类、分组和路径。

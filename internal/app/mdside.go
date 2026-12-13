@@ -142,17 +142,17 @@ func sidePreviewTitle(src *docs.Doc, locked bool) string {
 }
 
 // FollowSidePreview 让没锁定的并排预览 pv 跟着换到当前的 Markdown 标签（照 VS Code：预览显示最近用的那个 Markdown 编辑器）。
-// 当前标签在 pv 那一组、不是 Markdown、已经有自己的并排预览时不换。预览画的时候每帧调。
-func (em EdMod) FollowSidePreview(pv *docs.Doc) {
+// 当前标签在 pv 那一组、不是 Markdown、已经有自己的并排预览时不换。预览画的时候每帧调；换了返回 true。
+func (em EdMod) FollowSidePreview(pv *docs.Doc) bool {
 	if pv == nil || pv.Kind != docs.MDPreview || pv.Side.Locked {
-		return
+		return false
 	}
 	cur := em.CurrentDoc()
 	if cur == nil || cur == pv.Side.Source || !cur.IsFile() || !cur.CanPreview() || !docs.IsMarkdown(cur.Name()) {
-		return
+		return false
 	}
 	if em.GroupOf(cur) == em.GroupOf(pv) || em.SidePreviewOf(cur) != nil {
-		return
+		return false
 	}
 	pv.Side.Source, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
 	pv.Title = sidePreviewTitle(cur, false)
@@ -161,6 +161,7 @@ func (em EdMod) FollowSidePreview(pv *docs.Doc) {
 	if first, last := cur.VisibleLines(); last > 0 && first > 0 {
 		pv.AnchorLine = first + 1
 	}
+	return true
 }
 
 // IsSidePreview 是 d 是旁边的 Markdown 预览标签。

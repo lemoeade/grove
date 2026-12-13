@@ -457,7 +457,7 @@ func TestTreeDragManyChosen(t *testing.T) {
 	}
 
 	_, d0 := treeRow(t, a, "d00")
-	a.Ws.Tree.Chosen.Remove(d0.Key())
+	a.Ws.Tree.Chosen.Delete(d0.Key())
 	d := a.Tree().TreeDragOf(row)
 	if slices.Contains(d.Paths, "d00") || !slices.Contains(d.Paths, "d00/f00.txt") || !slices.Contains(d.Paths, "d00/sub") {
 		t.Errorf("取消选中 d00 之后没重算：%v", d.Paths[:min(5, len(d.Paths))])

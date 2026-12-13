@@ -53,7 +53,7 @@ func TestFollowCurrent(t *testing.T) {
 
 	// 文件树自己打开的：光标已经在那行，不再动
 	i := slices.IndexFunc(a.Tree().TreeRows(), func(row TreeRow) bool { return row.Repo == r && row.Path == "u.txt" })
-	a.Ws.Tree.Sel, a.Ws.Tree.hover = i, i
+	a.Ws.Tree.Sel = i
 	a.Tree().chooseOnly(i)
 	a.Tree().ClickTreeRow(false, false)
 	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "u.txt" {
@@ -168,7 +168,7 @@ func TestCompactTree(t *testing.T) {
 	}
 	// 点这一行：收起只收最深那段
 	i := slices.IndexFunc(a.Tree().TreeRows(), func(row TreeRow) bool { return row.Path == "internal/ui" })
-	a.Ws.Tree.Sel, a.Ws.Tree.hover = i, i
+	a.Ws.Tree.Sel = i
 	a.Tree().chooseOnly(i)
 	a.Tree().ClickTreeRow(false, false)
 	if !FilesOf(r).Open["internal"] || FilesOf(r).Open["internal/ui"] {

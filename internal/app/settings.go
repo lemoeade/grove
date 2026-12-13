@@ -2,7 +2,7 @@ package app
 
 import (
 	"github.com/egoist/mygo/plugins/terminal"
-	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -57,7 +57,7 @@ func (ps PrefsMod) TermFont() terminal.Font {
 
 // CardDark 是深色外观里卡片（编辑器组、终端、右栏）的底色，比 mygo 深色主题的底 #18181b 亮一档；
 // 浅色的卡片是白色，就是主题的底色。
-var CardDark = wui.Hex("#202023")
+var CardDark = style.Hex("#202023")
 
 // termLight、termDark 是内置的浅色 / 深色终端配色：mygo 的配色，底色换成卡片的颜色，终端和它所在的卡片一色
 // （前景色表不动）。各只有一份：终端按指针认配色，换了才重新套。

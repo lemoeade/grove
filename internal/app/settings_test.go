@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
-	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -74,7 +74,7 @@ func TestTermSettings(t *testing.T) {
 	if f := a.Prefs().TermFont(); f.Family != "Menlo" || f.Size != 12.5 {
 		t.Fatalf("默认终端字体 %+v", f)
 	}
-	if l, d := a.Prefs().TermTheme(); l != termLight || d != termDark || l.Background != wui.Hex("#ffffff") || d.Background != CardDark {
+	if l, d := a.Prefs().TermTheme(); l != termLight || d != termDark || l.Background != style.Hex("#ffffff") || d.Background != CardDark {
 		t.Fatal("默认终端配色应跟着外观，底色和卡片一样（浅色白、深色 #202023）")
 	}
 	s := &a.W.Shared.Settings

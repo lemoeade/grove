@@ -298,7 +298,6 @@ func buildCommands() []*Command {
 	// 终端的键排最前（termcommands.go）：键盘在终端里时它们先于同键的全局、编辑器命令
 	cs := termKeyCommands()
 	cs = append(cs, []*Command{
-
 		// 文件
 		{ID: "file.new", Title: "新建文件…", Group: "文件", Mods: cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(false) }},
 		{ID: "file.newFolder", Title: "新建文件夹…", Group: "文件", Mods: shift | cmd, Key: ui.KeyN, Enabled: hasRepo, Run: func(a *App) { a.Tree().NewHere(true) }},
@@ -428,7 +427,6 @@ func buildCommands() []*Command {
 	cs = append(cs, blameCommands()...)
 	cs = append(cs, termMenuCommands()...)
 	cs = append(cs, []*Command{
-
 		// Git
 		{ID: "git.fetch", Title: "抓取（fetch --prune）", Group: "Git", Enabled: hasRepo, Why: repoWhy(FetchWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Fetch(p0) })},
 		{ID: "git.pull", Title: "拉取", Group: "Git", Mods: shift | cmd, Key: ui.KeyU,
@@ -744,6 +742,7 @@ func (a *App) run(c *Command) {
 	if c.Run == nil {
 		return
 	}
+	defer a.W.Changed() // 菜单栏来的命令不经过窗口里的输入事件
 	if !a.CanRun(c) {
 		if why := a.WhyNot(c); why != "" { // 菜单栏不置灰：点了不能做的 Git 操作说为什么
 			a.Ws.Toast = why
@@ -780,6 +779,7 @@ func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 	for _, c := range Commands {
 		if (windowKey(c) || (c.Context == Terminal || c.Context == FileTree) && c.Run != nil) && c.Mods == mods && c.Key == key && a.CanRun(c) {
 			c.Run(a)
+			a.W.Changed()
 			return true
 		}
 	}
@@ -792,6 +792,9 @@ func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
 func WindowKeys() []keys.Combo {
 	return cmdReg.windowKeys(System.Keys().rev)
 }
+
+// KeysRev 每改一次快捷键变一下：界面上写着快捷键的地方照它重建。
+func KeysRev() int { return System.Keys().rev }
 
 // Accel 是命令在菜单里的快捷键写法，如 "Cmd+Alt+L"；没有快捷键为空。
 func (c *Command) Accel() string { return keys.Accel(c.Mods, c.Key) }

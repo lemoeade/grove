@@ -72,7 +72,7 @@ func (tr TreeMod) ClearTreeSel() {
 	tr.a.Ws.Tree.Sel = -1
 	tr.a.Ws.Tree.Chosen.Clear()
 	tr.win().RequestFocus(FocusFiles)
-	tr.a.Ws.Tree.click.anchor, tr.a.Ws.Tree.click.own = FileKey{}, true // 之后的 ⇧点只选那一行
+	tr.a.Ws.Tree.anchor = treeAnchor{own: true} // 之后的 ⇧点只选那一行
 }
 
 // ClearTreeChosen 是文件树里的 Esc：不再多选，只留光标那行。
@@ -85,10 +85,10 @@ func (tr TreeMod) ClearTreeChosen() {
 // chooseOnly 把选中换成第 i 行（应用自己选的：显示文件、新建、重命名之后，键盘 ← →）；-1 清掉。⇧点从它选起。
 func (tr TreeMod) chooseOnly(i int) {
 	tr.a.Ws.Tree.Chosen.Clear()
-	tr.a.Ws.Tree.click.anchor, tr.a.Ws.Tree.click.own = FileKey{}, true
+	tr.a.Ws.Tree.anchor = treeAnchor{own: true}
 	if row, ok := tr.TreeRowAt(i); ok {
 		tr.a.Ws.Tree.Chosen.Add(row.Key())
-		tr.a.Ws.Tree.click.anchor = row.Key()
+		tr.a.Ws.Tree.anchor.key = row.Key()
 	}
 }
 

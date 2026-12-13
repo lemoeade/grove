@@ -89,7 +89,7 @@ func sampleLSPMem(pgids []int) map[int]LSPMem {
 const LSPMemEvery = 5 * time.Second
 
 // LSPMemory 是每个在跑的语言服务器（名字 → 合计）的内存；记下的旧了（LSPMemEvery）在后台重新量，量完调 redraw
-// （任意 goroutine 里；设置窗口给它自己的 Invalidate），LSPMemEvery 之后再调一次好接着量。只有设置页画着时调，
+// （任意 goroutine 里；设置窗口让自己跳一下），LSPMemEvery 之后再调一次好接着量。只有设置页画着时调，
 // 所以页面关了就不再量。主线程上调。
 func (lm LSPMod) LSPMemory(redraw func()) map[string]LSPMem {
 	pids := map[string][]int{}

@@ -88,12 +88,9 @@ func TestMDOptionsImageShared(t *testing.T) {
 	a.W.Proc.ForgetImages()
 	t.Cleanup(a.W.Proc.ForgetImages)
 	d := docs.NewPath(filepath.Join(dir, "README.md"))
-	o := a.MD().MarkdownOptions(d)
-	if o.Image == nil || o.LoadImage != nil {
-		t.Fatal("预览选项该给 Image、不给 LoadImage")
-	}
+	load := a.MD().ImageSource(d)
 	wait("图读好", func() bool {
-		src, err, ok := o.Image("a.png")
+		src, err, ok := load("a.png")
 		return ok && err == nil && src != nil
 	})
 	images := a.W.Proc.shared.images
@@ -103,7 +100,7 @@ func TestMDOptionsImageShared(t *testing.T) {
 	if n != 1 || size == 0 {
 		t.Errorf("没进共用的缓存：%d 张，%d 字节", n, size)
 	}
-	if _, err, ok := o.Image("http://example.com/x.png"); !ok || err == nil {
+	if _, err, ok := load("http://example.com/x.png"); !ok || err == nil {
 		t.Errorf("http: 的图：ok=%v err=%v", ok, err)
 	}
 }

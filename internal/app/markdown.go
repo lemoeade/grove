@@ -10,7 +10,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fonts"
-	"github.com/lemoeade/grove/internal/gmd"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -31,31 +30,6 @@ func (md MDMod) TogglePreview() {
 	} else {
 		md.win().DropFocus(FocusEditor)
 	}
-}
-
-// MarkdownOptions 是 d 的预览选项：图片走进程级的图片缓存（ImageSource，相对文件所在的目录），链接交给 MarkdownLink。
-// 第一次预览时建；换了设置里网上图片的开关重建。
-func (md MDMod) MarkdownOptions(d *docs.Doc) *gmd.Options {
-	m := docs.Ext(d, mdOptionsKey())
-	if off := md.a.W.Shared.Settings.NoRemoteImages; m.o.Image == nil || m.remoteOff != off {
-		m.remoteOff = off
-		m.o = gmd.Options{
-			Image:  md.ImageSource(d),
-			OnLink: func(u string) { md.MarkdownLink(d, u) },
-		}
-	}
-	return &m.o
-}
-
-// mdOptions 是标签上挂的预览选项，和建它时网上图片的开关。
-type mdOptions struct {
-	o         gmd.Options
-	remoteOff bool
-}
-
-// mdOptionsKey 是预览选项的钥匙：和路径有关（图片、链接相对文件所在的目录），改名后重建。
-func mdOptionsKey() docs.ExtKey[mdOptions] {
-	return docs.ExtKey[mdOptions]{Name: "app.mdOptions", Path: true}
 }
 
 // MarkdownLink 处理预览里点的链接：#标题 滚到那个标题；http、https、mailto 用系统浏览器 / 邮件开；

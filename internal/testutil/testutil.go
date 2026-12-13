@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
-	"github.com/egoist/mygo/ui"
 )
 
 // DefaultWorkspace 是真实工作区（环境变量 WORKBENCH_TEST_WS）：只读测试（status / diff / log、截图）用它，没设就跳过。
@@ -346,8 +345,14 @@ func (q Queue) Drain() {
 	}
 }
 
+// Tester 是推帧、看界面上有什么字：*ui.Tester，或者 uitest 包过的那个。
+type Tester interface {
+	Frame()
+	Texts() []string
+}
+
 // Waiter 返回一个等待函数：推帧、跑回调，直到 cond 成立；超时就 Fatal 并打出界面上的文字。
-func Waiter(t testing.TB, tt *ui.Tester, q Queue, timeout time.Duration) func(what string, cond func() bool) {
+func Waiter(t testing.TB, tt Tester, q Queue, timeout time.Duration) func(what string, cond func() bool) {
 	return func(what string, cond func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(timeout)
@@ -366,7 +371,7 @@ func Waiter(t testing.TB, tt *ui.Tester, q Queue, timeout time.Duration) func(wh
 }
 
 // WaitTerm 推帧直到终端屏幕上出现 want。
-func WaitTerm(t testing.TB, tt *ui.Tester, term *terminal.Terminal, want string, timeout time.Duration) {
+func WaitTerm(t testing.TB, tt Tester, term *terminal.Terminal, want string, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for !strings.Contains(term.Text(), want) {
@@ -380,7 +385,7 @@ func WaitTerm(t testing.TB, tt *ui.Tester, term *terminal.Terminal, want string,
 
 // WaitTermReady 推帧直到 shell 画出了提示符：屏幕上有字，且 settle 内没再变。在这之前敲的字
 // 会被终端先回显一遍、提示符出来后再画一遍（截图里多出一行）。
-func WaitTermReady(t testing.TB, tt *ui.Tester, term *terminal.Terminal, settle, timeout time.Duration) {
+func WaitTermReady(t testing.TB, tt Tester, term *terminal.Terminal, settle, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	last, since := "", time.Now()
@@ -400,7 +405,7 @@ func WaitTermReady(t testing.TB, tt *ui.Tester, term *terminal.Terminal, settle,
 }
 
 // WaitTermGone 推帧直到终端屏幕上不再有 s。
-func WaitTermGone(t testing.TB, tt *ui.Tester, term *terminal.Terminal, s string, timeout time.Duration) {
+func WaitTermGone(t testing.TB, tt Tester, term *terminal.Terminal, s string, timeout time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
 	for strings.Contains(term.Text(), s) {

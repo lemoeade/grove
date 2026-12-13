@@ -11,28 +11,29 @@ import (
 //
 // 搜索、开一批文件、算几十个工作树的状态会留下几十 MB 垃圾。应用一闲就没有新的分配去触发 GC，要等 Go 每 2 分钟一次的
 // 强制 GC 才收；收完的空闲页运行时还留一部分不还，都算在 footprint 里。以前是搜索、工作树各自在干完之后调
-// debug.FreeOSMemory，漏一处就多占一处。现在统一看帧：后台活儿干完总要画一帧，画了帧就约一次检查（每次约只有一个
+// debug.FreeOSMemory，漏一处就多占一处。现在统一看 BeginFrame（界面的一跳，见 frame.go）：后台活儿干完总要
+// 跳一次，跳了就约一次检查（每次约只有一个
 // 计时器，完全闲着时一个都没有），值得收才收。
 
 const (
-	// MemTrimDelay 是画了一帧之后隔多久看一次有没有内存可还。
+	// MemTrimDelay 是跳了一次之后隔多久看一次有没有内存可还。
 	MemTrimDelay = 5 * time.Second
-	// memTrimMaxWait 是一直在画（打字、滚动、转圈）时最多推多久：到了就收一次，不等停手。
+	// memTrimMaxWait 是一直在跳（打字）时最多推多久：到了就收一次，不等停手。
 	memTrimMaxWait = 30 * time.Second
-	// memBusyFrames 是 MemTrimDelay 里画了这么多帧算正忙着：光标闪 5 秒是 10 帧，不算。
+	// memBusyFrames 是 MemTrimDelay 里跳了这么多次算正忙着。光标闪、终端出字、滚动不跳，不算。
 	memBusyFrames = 25
 	// memTrimMin 是能还这么多才收：一次完整 GC 加还页要十几毫秒的后台 CPU，几 MB 不值得。
 	memTrimMin = 12 << 20
 )
 
-// memTrimmer 数所有窗口画的帧，闲下来时还内存。drawn 在主线程上调，check 在计时器的 goroutine 上。
+// memTrimmer 数所有窗口跳了几次，闲下来时还内存。drawn 在主线程上调，check 在计时器的 goroutine 上。
 type memTrimmer struct {
 	mu    sync.Mutex
 	armed time.Time // 这一轮检查第一次约的时间；零值是没约
-	n     int       // 上次约了之后画了几帧
+	n     int       // 上次约了之后跳了几次
 }
 
-// drawn 在每一帧开头调：没约着就约 delay 之后检查一次；delay 是 0 时什么都不做。
+// drawn 在每次跳的开头调：没约着就约 delay 之后检查一次；delay 是 0 时什么都不做。
 func (m *memTrimmer) drawn(delay time.Duration) {
 	if delay <= 0 {
 		return

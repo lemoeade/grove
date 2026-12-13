@@ -42,7 +42,7 @@ func (tr TreeMod) TreeDragOf(row TreeRow) TreeDrag {
 	multi := t.Chosen.Has(row.Key()) && t.Chosen.Len() >= 2
 	if multi {
 		tr.TreeRows() // 行的缓存先跟上，key 才是这一帧的
-		if c := &t.dragCache; c.ok && c.key == t.cache.key && c.same(&t.Chosen) {
+		if c := &t.dragCache; c.ok && c.key == t.cache.key && c.same(t.Chosen) {
 			return c.drag
 		}
 	}
@@ -58,7 +58,7 @@ func (tr TreeMod) TreeDragOf(row TreeRow) TreeDrag {
 		d.Rows = append(d.Rows, r)
 	}
 	if multi { // 选中的行都在选中里，拖哪一行带的都一样（Repo 也是：全在一个仓库就是 row 的仓库）
-		t.dragCache.keep(t.cache.key, &t.Chosen, d)
+		t.dragCache.keep(t.cache.key, t.Chosen, d)
 	}
 	return d
 }
@@ -72,11 +72,11 @@ type treeDragCache struct {
 }
 
 // same 是 s 和记着的选中一样（个数一样、每个都在）。
-func (c *treeDragCache) same(s *ui.Selection[FileKey]) bool {
+func (c *treeDragCache) same(s *ui.Set[FileKey]) bool {
 	if s.Len() != len(c.chosen) {
 		return false
 	}
-	for k := range s.All() {
+	for _, k := range s.Keys() {
 		if !c.chosen[k] {
 			return false
 		}
@@ -84,12 +84,12 @@ func (c *treeDragCache) same(s *ui.Selection[FileKey]) bool {
 	return true
 }
 
-func (c *treeDragCache) keep(key [2]int, s *ui.Selection[FileKey], d TreeDrag) {
+func (c *treeDragCache) keep(key [2]int, s *ui.Set[FileKey], d TreeDrag) {
 	if c.chosen == nil {
 		c.chosen = map[FileKey]bool{}
 	}
 	clear(c.chosen)
-	for k := range s.All() {
+	for _, k := range s.Keys() {
 		c.chosen[k] = true
 	}
 	c.ok, c.key, c.drag = true, key, d
@@ -284,60 +284,19 @@ func (tr TreeMod) CopyTree(d TreeDrag, r *Repo, dir string) {
 // TreeDwell 是拖着在收起的目录行 / 仓库行上停多久展开它。
 const TreeDwell = 500 * time.Millisecond
 
-// treeDwell 是拖着停在 repo 的哪一行上（仓库行 path 是 ""，合并行 chain 是那串目录）、从 since 起；
-// seen 是这一帧还在它上面，due 是停够了、行画完之后展开（画行的时候改树，这一帧的行会被重算的换掉）。
-type treeDwell struct {
-	repo  *Repo
-	path  string
-	chain []string
-	since time.Time
-	seen  bool
-	due   bool
-}
-
-// DwellTree 是这一帧拖着（文件树里拖的、访达拖进来的）停在 row（目录行或仓库行）上：换了一行重新计时，
-// 同一行停满 TreeDwell 而它还收着就在行画完之后展开（EndTreeDrop：仓库行展开仓库，合并行整条链都展开），挪走了不收回。
-// 返回还要等多久再来一帧（0 是不用等：已经展开着或停够了）。
-func (tr TreeMod) DwellTree(row TreeRow, now time.Time) time.Duration {
-	if !row.Root && !row.Dir {
-		return 0
-	}
-	p, open := row.Path, row.Open
-	if row.Root {
-		p, open = "", TreeOf(row.Repo).Expanded
-	}
-	w := &tr.a.Ws.Tree.dwell
-	if w.repo != row.Repo || w.path != p {
-		*w = treeDwell{repo: row.Repo, path: p, chain: row.Chain, since: now}
-	}
-	w.seen = true
-	if open {
-		return 0
-	}
-	left := TreeDwell - now.Sub(w.since)
-	w.due = left <= 0
-	return max(left, 0)
-}
-
-// EndTreeDrop 在文件树的行都画完之后：停够了的那行展开（返回 true：要再画一帧）；这一帧没停在哪一行上就忘掉停在哪儿。
-func (tr TreeMod) EndTreeDrop() bool {
-	w := &tr.a.Ws.Tree.dwell
-	opened := w.seen && w.due
+// OpenDropRow 展开拖着停满了 TreeDwell 的 row（收着的目录行或仓库行；合并行整条链都展开），挪走了不收回。
+func (tr TreeMod) OpenDropRow(row TreeRow) {
 	switch {
-	case !w.seen:
-		*w = treeDwell{}
-	case w.due && w.path == "":
-		if !TreeOf(w.repo).Expanded {
-			tr.ToggleRepo(w.repo)
+	case row.Root:
+		if !TreeOf(row.Repo).Expanded {
+			tr.ToggleRepo(row.Repo)
 		}
-	case w.due:
-		for _, q := range w.chain {
-			FilesOf(w.repo).SetOpen(q, true)
+	case row.Dir:
+		for _, p := range row.Chain {
+			FilesOf(row.Repo).SetOpen(p, true)
 		}
-		FilesOf(w.repo).SetOpen(w.path, true)
+		FilesOf(row.Repo).SetOpen(row.Path, true)
 	}
-	w.seen, w.due = false, false
-	return opened
 }
 
 // moveAll 依次把 items 移到 dir 下（rename，打开着的标签跟着换路径），第一个失败就停下报错；
@@ -629,134 +588,33 @@ func copyNode(src, dst string, fi fs.FileInfo) error {
 	return friendly(os.Chmod(dst, inFi.Mode().Perm()))
 }
 
-// treeDoubleClick 是认双击的间隔（和系统默认的一样）。
-const treeDoubleClick = 500 * time.Millisecond
-
-// treeClick 是文件树里选中的行自己接到的一次点击：选中的行可以拖（Drag），按下归它，列表收不到这次点击、
-// 也就不选、不报 Changed；列表建好之后 ApplyTreeClick 照列表的规矩补上。key / at 是上一次单击的行和时间：
-// 第一下点在没选中的行上是列表接的，第二下那行已经选中、归它自己，系统数的双击在两个元素之间重新数，
-// 这里按时间认出来。只有文件行认双击（固定打开）；目录 / 仓库行每一下单击都展开 / 收起（VS Code、Zed 也是），双击就是切两次。
-// dbl / dblAt 是上一次双击的行和时间：行自己数的双击在第二下按下时报，松开时还报一次单击，那次不算。
-// anchor 是 ⇧点从哪行选起，own 是它是这里记的：行自己接的单击 / ⌘点列表不知道（mygo 没有设锚点的接口），
-// 列表的锚点还在它上一次自己接的那行，那行可能已经收起看不见了；列表下一次自己接到没按 ⇧ 的改动时不再是。
-type treeClick struct {
-	pending     bool
-	row         int
-	mods        ui.Modifiers
-	double, alt bool
-	now         time.Time
-	key         FileKey
-	at          time.Time
-	dbl         FileKey
-	dblAt       time.Time
-	anchor      FileKey
-	own         bool
-	// press 是鼠标按下、还没松开的那行（PressTreeRow），pressing 是还按着，pressAlt 是按下时按着 ⌥，
-	// dragged 是按着拖到了别的行（拖着选），松开时就不打开。
-	press    FileKey
-	pressRow int
-	pressAlt bool
-	pressing bool
-	dragged  bool
-	// eat：松开时已经照单击做了的那行；那次松开 mygo 还会在紧接着的那一帧报成这一行的一次单击（TreeRowClicked），不再做一遍。
-	// 只管那一帧（ApplyTreeClick 每帧末尾清掉），按住多久再松开都只做一次。
-	eat FileKey
-}
-
-// PressTreeRow 是鼠标在第 i 行（没选中的文件 / 目录行，没按 ⌘ ⇧）上按下：选中这一帧就挪过去（VS Code 也是按下选中），
-// 提示收起；打开文件 / 展开目录等松开（ReleaseTreePress）。alt 是按着 ⌥（松开时在侧边打开），now 是按下的时间。
-func (tr TreeMod) PressTreeRow(i int, alt bool, now time.Time) {
-	row, ok := tr.TreeRowAt(i)
-	if !ok || row.Note != "" || row.Edit {
-		return
-	}
-	tr.win().RequestFocus(FocusFiles)
-	tr.chooseOnly(i)
-	tr.a.Ws.Tree.Sel = i
-	tc := &tr.a.Ws.Tree.click
-	tc.anchor, tc.own = row.Key(), true
-	tc.press, tc.pressRow, tc.pressAlt, tc.pressing, tc.dragged = row.Key(), i, alt, true, false
-	tc.key, tc.at = row.Key(), now // 第二下按在它上面时（那时它已经选中、归它自己）认成双击
-}
-
-// TreePressed 是按下还没松开、也没拖走的那行（PressTreeRow 记的），没有时第二个值为假。界面拿它让那一行接着收移动和松开（不画“按下”的底色）。
-func (tr TreeMod) TreePressed() (FileKey, bool) {
-	tc := &tr.a.Ws.Tree.click
-	return tc.press, tc.pressing && !tc.dragged
-}
-
-// DragTreePress 是按着拖到了第 j 行（-1 是不在任何一行上）：拖到别的行就是拖着选，选中从按下的那行到 j。
-func (tr TreeMod) DragTreePress(j int) {
-	tc := &tr.a.Ws.Tree.click
-	if !tc.pressing || j < 0 || j == tc.pressRow && !tc.dragged {
-		return
-	}
-	tc.dragged = true
-	tr.extendFrom(j)
-}
-
-// ReleaseTreePress 是按下的那次松开了：没拖走就照单击做按下的那行（文件预览 / 切到它的标签，⌥ 在侧边打开，目录展开 / 收起）。
-func (tr TreeMod) ReleaseTreePress() {
-	tc := &tr.a.Ws.Tree.click
-	if !tc.pressing {
-		return
-	}
-	tc.pressing = false
-	row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel)
-	if tc.dragged || !ok || row.Key() != tc.press {
-		return
-	}
-	tc.eat = row.Key()
-	tr.a.Ws.Tree.hover = tr.a.Ws.Tree.Sel // 松开时指针在它上面（ClickTreeRow 拿这个分点击和按键）
-	tr.ClickTreeRow(false, tc.pressAlt)
-}
-
-// TreeRowClicked 记下第 i 行（选中、可拖的那种）自己接到的点击：mods 是按着的键，clicked 是这一帧松开了一次
-// （el.Clicked），double 是它自己数到的双击（第二下按下时报，el.DoubleClicked），now 是这一帧的时间。
-// 目录 / 仓库行不认双击：只看松开的那次，按下时报的双击不算（不然第二下切两次）。
-func (tr TreeMod) TreeRowClicked(i int, mods ui.Modifiers, clicked, double bool, now time.Time) {
-	tc := &tr.a.Ws.Tree.click
-	row, ok := tr.TreeRowAt(i)
-	if ok && row.Dir {
-		if !clicked {
-			return
-		}
-		double = false
-	}
-	if ok && !double && mods&^ui.Alt == 0 && row.Key() == tc.eat {
-		tc.eat = FileKey{} // PressTreeRow / ReleaseTreePress 已经做了
-		return
-	}
-	tc.pending, tc.row, tc.mods, tc.double, tc.now = true, i, mods&^ui.Alt, double, now
-	tc.alt = mods&ui.Alt != 0
-}
-
-// NoteTreeClick 记下列表接的一次单击（第 i 行，没按 ⌘ ⇧），后面一下点在它自己上时认成双击。
-func (tr TreeMod) NoteTreeClick(i int, now time.Time) {
-	if row, ok := tr.TreeRowAt(i); ok {
-		tr.a.Ws.Tree.click.key, tr.a.Ws.Tree.click.at = row.Key(), now
-	}
+// treeAnchor 是 ⇧点从哪行选起：own 是它是应用记的——应用自己选了一行（chooseOnly）、清掉了选中（ClearTreeSel）时
+// mygo 的列表不知道（它没有设锚点的接口），它的锚点还在上一次点的那行，那行可能已经收起看不见了。
+// 列表下一次自己接到没按 ⇧ 的改动时不再是。
+type treeAnchor struct {
+	key FileKey
+	own bool
 }
 
 // TreeListChanged 是列表自己改了选中（点击、按键、拖着选），mods 是按着的键：没按 ⇧ 的，列表的锚点又对了；
 // 按着 ⇧、锚点是这里记的，就按这里的锚点重选（列表是从它自己那个旧锚点选的）。
 func (tr TreeMod) TreeListChanged(mods ui.Modifiers) {
-	switch tc := &tr.a.Ws.Tree.click; {
+	switch at := &tr.a.Ws.Tree.anchor; {
 	case mods&ui.Shift == 0:
-		tc.own = false
-	case tc.own:
+		at.own = false
+	case at.own:
 		tr.extendFrom(tr.a.Ws.Tree.Sel)
 	}
 }
 
-// extendFrom 把选中换成从 treeClick.anchor 到第 i 行的一段（说明行、输入框不算），光标在 i；
+// extendFrom 把选中换成从 anchor 到第 i 行的一段（说明行、输入框不算），光标在 i；
 // 锚点那行不在了（收起了、点空白处清掉了）只选 i，和列表没有锚点时一样。
 func (tr TreeMod) extendFrom(i int) {
 	rows := tr.TreeRows()
 	if i < 0 || i >= len(rows) {
 		return
 	}
-	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == tr.a.Ws.Tree.click.anchor })
+	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == tr.a.Ws.Tree.anchor.key })
 	if j < 0 {
 		j = i
 	}
@@ -767,59 +625,4 @@ func (tr TreeMod) extendFrom(i int) {
 		}
 	}
 	tr.a.Ws.Tree.Sel = i
-}
-
-// ApplyTreeClick 在列表建好之后照列表的规矩做记下的点击：⇧点从锚点选到它，⌘点把它从选中里去掉，
-// 单击把多选收成只选它、照点没选中的行那样做（目录展开 / 收起，文件切到它的标签或重新预览，⌥点在侧边打开），
-// 双击文件固定打开（同列表的 Submitted）；目录 / 仓库行不认双击，每一下单击都展开 / 收起。
-// 每帧在文件树的行画完之后调：顺带清掉 ReleaseTreePress 记的 eat（只管松开后紧接着的那一帧）。
-func (tr TreeMod) ApplyTreeClick() {
-	tc := &tr.a.Ws.Tree.click
-	tc.eat = FileKey{}
-	if !tc.pending {
-		return
-	}
-	tc.pending = false
-	row, ok := tr.TreeRowAt(tc.row)
-	if !ok || row.Note != "" || row.Edit {
-		return
-	}
-	tr.win().RequestFocus(FocusFiles)
-	switch {
-	case tc.mods&ui.Shift != 0 && tc.own:
-		tr.extendFrom(tc.row)
-		return
-	case tc.mods&ui.Shift != 0:
-		tr.win().ListDo(ListFiles, ExtendTo, tc.row)
-		return
-	case tc.mods&ui.Cmd != 0:
-		tr.a.Ws.Tree.Chosen.Remove(row.Key())
-		tr.a.Ws.Tree.Sel = tc.row
-		tc.anchor, tc.own = row.Key(), true
-		return
-	}
-	double := !row.Dir && (tc.double || tc.key == row.Key() && tc.now.Sub(tc.at) < treeDoubleClick)
-	switch {
-	case row.Dir:
-		tc.key, tc.dbl = FileKey{}, FileKey{}
-	case !double && tc.dbl == row.Key() && tc.now.Sub(tc.dblAt) < treeDoubleClick:
-		tc.dbl = FileKey{}
-		return // 双击第二下松开时的那次单击
-	case double:
-		tc.key = FileKey{}
-		tc.dbl, tc.dblAt = row.Key(), tc.now
-	default:
-		tc.key, tc.at = row.Key(), tc.now
-	}
-	collapse := tr.a.Ws.Tree.Chosen.Len() > 1
-	if collapse {
-		tr.chooseOnly(tc.row)
-	}
-	tr.a.Ws.Tree.Sel = tc.row
-	tc.anchor, tc.own = row.Key(), true
-	if double {
-		tr.ClickTreeRow(true, false)
-	} else {
-		tr.ClickTreeRow(false, tc.alt)
-	}
 }

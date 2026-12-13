@@ -9,7 +9,6 @@ package app
 import (
 	"context"
 	"errors"
-	"github.com/lemoeade/grove/internal/repo"
 	"log"
 	"path/filepath"
 	"slices"
@@ -24,6 +23,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -63,7 +63,8 @@ func (a *App) SetBottomTab(which int) { a.W.BottomTab = which }
 // 还没看完的提示。后台 goroutine、计时器、终端回调也别读 a.Update / a.Win，在主线程上先取出来（up := a.Update）再带进去。
 type Window struct {
 	Win        *mygo.Window
-	Update     func(fn func()) // 在主线程上跑 fn 并重绘；窗口建好后是 Win.Update，测试里由测试驱动
+	Update     func(fn func()) // 在主线程上跑 fn、再 Changed；窗口建好后经 SetUpdate 接上 Win.Update，测试里由测试驱动
+	beat       func()          // 应用的状态可能变了，界面重读一遍（ui.View 装上；窗口还没画、测试里没有界面时是 nil）
 	HasMenu    bool            // 有菜单栏（测试里没有）
 	Windows    *Windows        // 开着的所有窗口（windows.go）；测试里多半没有，只有这一个
 	Slot       int             // 窗口的槽位（1 起，见 StateKey）；没有注册表时是 0
@@ -223,6 +224,24 @@ func (a *App) defaults() {
 	a.W.Host.OpenDialog, a.W.Host.SaveDialog = mygo.Dialog.Open, mygo.Dialog.Save
 }
 
+// SetUpdate 让 Update 经 up（Win.Update、测试的队列）回主线程，跑完 fn 就 Changed。
+func (w *Window) SetUpdate(up func(fn func())) {
+	w.Update = func(fn func()) { up(func() { fn(); w.Changed() }) }
+}
+
+// Changed 说应用的状态可能变了：界面攒到这个事件处理完，一起重读（ui/live.go）。只在主线程上调。
+func (w *Window) Changed() {
+	if w.beat != nil {
+		w.beat()
+	}
+}
+
+// OnChanged 装上 Changed 叫的那一个（ui.View；nil 拆掉），返回原来的：测试包一层数次数。
+func (w *Window) OnChanged(fn func()) (was func()) {
+	was, w.beat = w.beat, fn
+	return was
+}
+
 // newWindow 是一个还没接上 mygo 窗口的 Window。
 func newWindow() *Window { return &Window{Proc: newProcess()} }
 
@@ -236,6 +255,8 @@ func Blank() *App {
 // newWorkspace 是一个零值的 Workspace，带着自己的 ctx。
 func newWorkspace() *Workspace {
 	w := &Workspace{}
+	w.Tree.initChosen()
+	w.Git.initChosen()
 	w.life.ctx, w.life.stop = context.WithCancel(context.Background())
 	return w
 }
