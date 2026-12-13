@@ -14,9 +14,6 @@ import (
 // Buf 是标签的缓冲区；还没读出来是 nil。要改文字的测试经过它（Edit、Set、Undo）。
 func Buf(d *docs.Doc) *text.Buffer { return d.Buf }
 
-// Buffered 是标签有缓冲区了（读出来过一次，可能还在重读）。
-func Buffered(d *docs.Doc) bool { return d.Buf != nil }
-
 // Loading 是标签正在（重）读。
 func Loading(d *docs.Doc) bool { return d.Loading }
 
@@ -49,12 +46,6 @@ func Info(d *docs.Doc) string { return d.Info }
 
 // Base 是对比基准（HEAD 里的版本），编辑器槽里按它标改动。
 func Base(d *docs.Doc) *text.Buffer { return d.Base }
-
-// Lang 是标签的语言；Indent 是缩进（"\t" 或几个空格）；Enc 是文件的编码。
-func Lang(d *docs.Doc) string { return d.Lang }
-
-// Indent 见 Lang。
-func Indent(d *docs.Doc) string { return d.Indent }
 
 // Enc 见 Lang。
 func Enc(d *docs.Doc) textenc.Encoding { return d.Enc }

@@ -356,18 +356,6 @@ func decodeRaw(b []byte) ([]byte, textenc.Encoding, bool) {
 	return sniffRaw(b)
 }
 
-// readFile 读一个候选文件，返回要搜的文字和编码：比 limit 大、二进制、读不了（删了、是目录）的返回 false。
-// 合法的 UTF-8（带不带 BOM）、前 8000 字节没有 NUL 的原样给（enc 为空，不多拷）；别的照编辑器的规矩认编码（textenc.Sniff）：
-// 解成 UTF-8 的文字，认不出的（Unknown）给原来的字节（ASCII 还搜得到），二进制的跳过。
-// buf 在同一个 worker 里重复用，返回的切片下次调用前有效。
-func readFile(name string, buf *[]byte, limit int64) ([]byte, textenc.Encoding, bool) {
-	b, ok := readRaw(name, buf, limit)
-	if !ok {
-		return nil, "", false
-	}
-	return decodeRaw(b)
-}
-
 // hasUTF16BOM 是字节以 UTF-16 LE / BE BOM 开头。
 func hasUTF16BOM(b []byte) bool {
 	return len(b) >= 2 && (b[0] == 0xFF && b[1] == 0xFE || b[0] == 0xFE && b[1] == 0xFF)
@@ -392,13 +380,6 @@ func readFileFor(name string, buf *[]byte, limit int64, m *Matcher) (data []byte
 	}
 	data, enc, ok = decodeRaw(b)
 	return data, enc, ok, false
-}
-
-// ReadText 照搜索读文件的规矩读 name（同 readFile，自己的缓冲区）：搜索编辑器取上下文行用，行和列跟搜出来的对得上。
-func ReadText(name string, limit int64) ([]byte, bool) {
-	var buf []byte
-	data, _, ok := readFile(name, &buf, limit)
-	return data, ok
 }
 
 // FindFile 重读一个文件（name 是绝对路径）再搜一遍：搜索结果跟着磁盘变的时候用。和 Search 读文件的规矩一样

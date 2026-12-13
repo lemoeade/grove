@@ -122,8 +122,6 @@ func (r *hctx) px(s *css.Style, p string) float32 {
 
 func toUI(c css.Color) Color { return style.RGBA(c.R, c.G, c.B, c.A) }
 
-func (r *hctx) color(v string) Color { return parseColorUI(v) }
-
 // luminance 是相对亮度（WCAG）。
 func luminance(c Color) float64 {
 	ch := func(v uint8) float64 {
@@ -152,12 +150,6 @@ func over(c, bg Color) Color {
 	a := float64(c.A) / 255
 	mix := func(x, y uint8) uint8 { return uint8(math.Round(float64(x)*a + float64(y)*(1-a))) }
 	return style.RGB(mix(c.R, bg.R), mix(c.G, bg.G), mix(c.B, bg.B))
-}
-
-// textColor 是 s 的字色：作者没写过、又在作者的底色上时用 ink；和底下的颜色几乎分不出时（暗色主题里写死的深灰字）换成看得清的。
-func (r *hctx) textColor(s *css.Style) Color {
-	v := s.Get("color")
-	return resolveTextColor(parseColorUI(v), v == r.rootC, r.bg, r.ink)
 }
 
 // readable 是 bg 上看得清的字色。

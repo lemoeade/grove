@@ -1457,11 +1457,6 @@ func GitDirsCtx(ctx context.Context, root string) (gitDir, commonDir string, err
 	return gitDir, filepath.Clean(commonDir), nil
 }
 
-// Ignored 是 root 下被 git 忽略的目录（相对 root、斜杠分隔、不带结尾的 /），只列最上面那层（只读）。
-func Ignored(root string) (map[string]bool, error) {
-	return IgnoredCtx(context.Background(), root)
-}
-
 // IgnoredCtx 同 Ignored，但支持通过 ctx 取消（文件监听关闭时可立刻中止）。
 func IgnoredCtx(ctx context.Context, root string) (map[string]bool, error) {
 	dirs := map[string]bool{}

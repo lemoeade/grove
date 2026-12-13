@@ -672,17 +672,6 @@ func lintFailure(res shellrun.Result, ps []Problem, timeout time.Duration) strin
 	return ""
 }
 
-// inScope 是问题 q 在 k 管的那一片里（跑完要换掉的）。
-func (k lintKey) inScope(q Problem) bool {
-	switch k.scope {
-	case scopeFile:
-		return q.Rel == k.path
-	case scopeDir:
-		return path.Dir(q.Rel) == k.path
-	}
-	return true
-}
-
 // setProblems 用 k 这次跑出来的 ps 换掉它那一片上次的；开着的标签里的诊断回头在 SyncProblems 里重设。
 // sn 是照着跑的标签那一刻的样子。
 func (m Mod) setProblems(k lintKey, ps []Problem, sn lintSnap) {

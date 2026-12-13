@@ -20,9 +20,6 @@ func hunkOpsOf(d *docs.Doc) hunkOps {
 	return hunkOps{stage: stage, unstage: unstage, discard: discard, editable: app.DiffEditable(d)}
 }
 
-// any 是有没有能做的。
-func (o hunkOps) any() bool { return o.stage || o.unstage || o.discard }
-
 // hunkBarW 是 Diff 给改动按钮让出多宽的一条（照 VS Code，在两栏中间；按钮不盖着正在改的字）。
 func hunkBarW(o hunkOps) float32 {
 	w := float32(4)

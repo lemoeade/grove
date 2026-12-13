@@ -8,7 +8,6 @@ package uitest
 
 import (
 	"errors"
-	"github.com/lemoeade/grove/internal/repo"
 	"slices"
 	"sync"
 	"testing"
@@ -117,12 +116,6 @@ func (d *Driver) WaitLoaded() {
 	d.ok("仓库读完", AllLoaded(d.A))
 }
 
-// WaitIdle 等仓库 r 没有在跑的操作、也没有在读状态。
-func (d *Driver) WaitIdle(r *app.Repo) {
-	d.t.Helper()
-	d.ok(r.Name+" 闲下来", Idle(r))
-}
-
 // WaitReady 等文档读好。
 func (d *Driver) WaitReady(doc *docs.Doc) {
 	d.t.Helper()
@@ -133,9 +126,6 @@ func (d *Driver) WaitReady(doc *docs.Doc) {
 func Replaced(a *app.App) func() bool {
 	return func() bool { return len(a.Ops().WritesRunning()) == 0 }
 }
-
-// SetSettings 改设置，和在设置窗口里改一样走 SettingsChanged。
-func (d *Driver) SetSettings(fn func(s *workspace.Settings)) { SetSettings(d.A, fn) }
 
 // --- 不需要 Driver 的条件和取值：给还拿着 a / tt / wait 三件套的测试用 ---
 
@@ -396,23 +386,8 @@ func Leave(a *app.App) *app.Leave { return a.Ws.Quit.Leave }
 // ForceClose 是问完了要退出、这次关窗口不再拦。
 func ForceClose(a *app.App) bool { return a.Ws.Quit.Force }
 
-// Wt 是仓库的 Git 工作树（列表、懒算的信息、自己是不是链接的工作树）。
-func Wt(r *app.Repo) *repo.Worktrees { return &r.Wt }
-
-// Ops 是仓库的 git 写命令队列。
-func Ops(r *app.Repo) *repo.OpQueue { return &r.Ops }
-
-// RepoTree 是文件树在仓库上记的（按 files.exclude 藏了多少……）。
-func RepoTree(r *app.Repo) *app.RepoTree { return app.TreeOf(r) }
-
 // StashFiles 是读过的贮藏改了的文件（按 Stash.Hash）。
 func StashFiles(r *app.Repo) map[string][]git.Change { return app.PanelOf(r).StashFiles }
-
-// HistExp 是仓库历史里展开着的提交和它的文件。
-func HistExp(r *app.Repo) *app.HistExpand { return &app.HistOf(r).Exp }
-
-// HistAt 是仓库历史在看的别处（工作树的分支、标签）。
-func HistAt(r *app.Repo) *app.HistRef { return &app.HistOf(r).At }
 
 // Settings 是 a 所在窗口的设置（进程共享的那份）：读，或者测试里直接改一项。
 func Settings(a *app.App) *workspace.Settings { return &a.W.Shared.Settings }

@@ -56,9 +56,6 @@ func SetSearchRegexp(a *app.App, on bool) { a.Ws.SearchView().Query.Regexp = on 
 // SearchRunning 是正在搜。
 func SearchRunning(a *app.App) bool { return a.Ws.SearchView().Running }
 
-// SearchHasResult 是搜完过一次、SearchResult 是那次的结果（可能又在搜了）。
-func SearchHasResult(a *app.App) bool { return a.Ws.SearchView().Done }
-
 // SearchDone 是搜完了、没在搜。
 func SearchDone(a *app.App) bool { s := a.Ws.SearchView(); return s.Done && !s.Running }
 
@@ -163,9 +160,6 @@ func NodeRow(n *app.TermNode) bool { return n.Row }
 
 // NodeRatio 是终端分屏树这一层 A 占的比例。
 func NodeRatio(n *app.TermNode) float32 { return n.Ratio }
-
-// NodeA 是终端分屏树这一层的前一半（左或上）。
-func NodeA(n *app.TermNode) *app.TermNode { return n.A }
 
 // NodeB 是终端分屏树这一层的后一半（右或下）。
 func NodeB(n *app.TermNode) *app.TermNode { return n.B }

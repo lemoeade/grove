@@ -39,7 +39,7 @@ func droppedText(d transfer.Data) string {
 }
 
 // DropOnDoc 是别的应用拖到可编辑的文件标签 d 上松手：带文件的照访达拖进窗口的规矩开（OpenArgs）；
-// 别的取文字插在光标处（和粘贴一样替换选中的，多个光标每个都插；mygo 的编辑器没有"点 → 位置"，落点做不了），键盘给这一组。
+// 别的取文字插在光标处（和粘贴一样替换选中的，多个光标每个都插；mygo 的 Drop 不带松手的位置，落点做不了），键盘给这一组。
 // 只读的标签界面那边不登记。
 func (a *App) DropOnDoc(d *docs.Doc, drop transfer.Drop) {
 	if paths, _ := drop.Data.Files(); len(paths) > 0 {

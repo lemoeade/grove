@@ -33,15 +33,6 @@ func GitRowChange(cr app.ChangeRow) git.Change { return cr.Change }
 // GitRowWt 是工作树行（和工作树下面的文件行）的那个工作树。
 func GitRowWt(cr app.ChangeRow) app.Worktree { return cr.Wt }
 
-// SelGitRow 是 Git 栏里光标所在的行；没选中或越界 ok 为 false。
-func SelGitRow(a *app.App) (app.ChangeRow, bool) {
-	rows, i := a.Git().GitRows(), GitSel(a)
-	if i < 0 || i >= len(rows) {
-		return app.ChangeRow{}, false
-	}
-	return rows[i], true
-}
-
 // --- 文件树的行（a.Tree().TreeRows() / TreeRowAt / ChosenRows）---
 //
 // 路径（Path）、状态码（Code）这些是 files.Row 的，直接读。

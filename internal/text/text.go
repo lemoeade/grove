@@ -16,22 +16,8 @@ func CommandNamed(name string) (Command, bool) { return editor.CommandNamed(name
 // LanguageFor 按文件名找语言，找不到是 nil。
 func LanguageFor(filename string) *Language { return editor.LanguageFor(filename) }
 
-// LanguageForText 按文件名和内容（shebang 等）找语言。
-func LanguageForText(filename, s string) *Language { return editor.LanguageForText(filename, s) }
-
 // LanguageNamed 按语言名找语言。
 func LanguageNamed(name string) *Language { return editor.LanguageNamed(name) }
 
 // Languages 是认得的所有语言。
 func Languages() []*Language { return editor.Languages() }
-
-// NewTokenHighlighter 用分词器给一份快照做高亮。
-func NewTokenHighlighter(t Tokenizer, s Snapshot) Highlighter {
-	return editor.NewTokenHighlighter(t, s.s)
-}
-
-// ParseSnippet 解析 LSP 片段语法。
-func ParseSnippet(source string) (*Snippet, error) { return editor.ParseSnippet(source) }
-
-// ParsePatch 解析统一格式的补丁。
-func ParsePatch(s string) ([]FilePatch, error) { return editor.ParsePatch(s) }
