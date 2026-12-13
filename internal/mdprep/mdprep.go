@@ -91,6 +91,7 @@ type Doc struct {
 	Footnotes bool
 
 	// token 是防伪造的 8 字节随机十六进制口令：只要文档整理出了任何 Region 就无条件生成并附在围栏信息串末尾，
+	// 改了再整理时沿用（Next），
 	// 防止正文（含引用块、列表里嵌套的转义围栏，如 > ```grove\-region 0）冒充真正的容器或 front matter。
 	token string
 }
@@ -152,8 +153,15 @@ var (
 )
 
 // Prepare 整理 src。没有要整理的地方时 Src 就是 src 本身（同一个字符串）。
-func Prepare(src string) *Doc {
-	d := prepare(src)
+func Prepare(src string) *Doc { return (*Doc)(nil).Next(src) }
+
+// Next 整理改过的 src，沿用 d 的口令（src 里有它才换）：没动过的围栏行一个字不变，预览才认得出那些块还是原来的。
+func (d *Doc) Next(src string) *Doc {
+	token := ""
+	if d != nil && !strings.Contains(src, d.token) {
+		token = d.token
+	}
+	d = prepare(src, token)
 	d.Src = emoji.Replace(d.Src) // 整理出来的围栏块（front matter、容器）里的不换：容器里的 Markdown 另外整理时再换
 	return d
 }
@@ -189,7 +197,8 @@ func trimSpaceRight(s string) string {
 	return ""
 }
 
-func prepare(src string) *Doc {
+// prepare 整理 src；token 不为空时围栏用它，不另生成。
+func prepare(src, token string) *Doc {
 	d := &Doc{Src: src}
 	if !strings.Contains(src, "---") && !strings.Contains(src, "+++") && !strings.Contains(src, "<") && !strings.Contains(src, "]:") {
 		return d
@@ -202,7 +211,10 @@ func prepare(src string) *Doc {
 	var reps []replacement
 	ensureToken := func() {
 		if d.token == "" {
-			d.token = newToken(src)
+			if token == "" {
+				token = newToken(src)
+			}
+			d.token = token
 		}
 	}
 	startLine := 0

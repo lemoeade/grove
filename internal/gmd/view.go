@@ -125,13 +125,15 @@ type viewState struct {
 	sheetPass int
 	notes     map[string]int
 	sb        spanBuilder
+	// synced 在行跟上新的源码以后动一下：读块的位置的（Block.Span）跟着它。
+	synced *wui.Signal[int]
 	// nested 是建在这个视图的块里、和它共用选区的视图（复制成 Markdown 时按块排进来）；cur 是正在建的块
 	nested []*nestedView
 	cur    *blockRow
 }
 
 func newState() *viewState {
-	return &viewState{look: wui.NewSignal(uint64(0)), root: newRow(blockKey{}), footnotes: newRow(blockKey{}), elems: map[uint64]elemNote{}}
+	return &viewState{look: wui.NewSignal(uint64(0)), synced: wui.NewSignal(0), root: newRow(blockKey{}), footnotes: newRow(blockKey{}), elems: map[uint64]elemNote{}}
 }
 
 // newStateWith 是当前窗口里照 o 画的一个新视图。
@@ -247,7 +249,7 @@ type blockKey struct {
 	header     bool
 	alert      parser.Alert
 	images     imagesKind
-	lang       string
+	info       string // 代码块围栏后面那一串
 }
 
 // imagesKind 是只有图片的段落：Markdown 的，还是 HTML 标签写的。
@@ -313,7 +315,7 @@ func (st *viewState) keyOf(i int) blockKey {
 			k.images = htmlImages
 		}
 	case parser.CodeBlock:
-		k.lang = b.Language()
+		k.info = b.Info()
 	}
 	return k
 }
@@ -340,6 +342,7 @@ func (st *viewState) update(src string) {
 	st.numberNotes()
 	st.syncKids(st.root, 0, false, spanStyle{})
 	st.syncFootnotes()
+	st.synced.Update(func(n int) int { return n + 1 })
 }
 
 func commonPrefix(a, b string) int {

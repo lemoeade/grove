@@ -1,4 +1,4 @@
-// Package ged 是 Grove 自己的编辑器部件，只用 mygo 公开的接口（ui.ShapeRichText / Painter / HandleInput），
+// Package ged 是 Grove 自己的编辑器部件，只用 mygo 公开的接口（ui.ShapeRichText / Painter / 元素的输入回调），
 // 不走 mygo 的 ui/editor：那个编辑器的底色、行间的块、装订线都改不了（见 docs/mygo-pitfalls.md）。
 //
 // 它画 Diff（View：并排、统一、就地编辑）和文件标签的单栏编辑器（NewEditor：一边的 Diff，编辑、查找、小地图、

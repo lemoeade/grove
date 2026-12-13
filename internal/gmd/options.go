@@ -40,10 +40,13 @@ type Options struct {
 	// LoadImage 读图片（在后台 goroutine 里调，同时最多几张）；Image 给了就先用 Image。读好的留在 Options 里、没有字节上限：
 	// 要管住内存的调用方给 Image、自己管缓存（Grove 的预览就是）。
 	LoadImage func(url string) (wui.ImageSource, error)
-	// Image 取图片（在主线程上调，读好了 ok 为 true，读不出来 err 不为空；还在读返回 false）。它读的信号变了会再问一遍，
-	// 不用信号的调用方读好了调 Refresh。
-	// 给了它 LoadImage 就不用了：调用方自己管缓存。
+	// Image 取图片（在主线程上调，读好了 ok 为 true，读不出来 err 不为空；还在读返回 false）。排版时问一遍，画的时候再问一遍
+	// 拿像素：视图只记图的大小，像素留多少、挤掉哪些归调用方的缓存。它读的信号变了会再问一遍，不用信号的调用方读好了调 Refresh。
+	// 给了它 LoadImage 就不用了。
 	Image func(url string) (src wui.ImageSource, err error, ok bool)
+	// ImageVer 可选：有图读好了、可能换了就变的信号。给了它，视图只跟着它再问露在窗口里的图，看不见的不问
+	// （问了就算刚用过，调用方的缓存分不出哪些在看）。
+	ImageVer func()
 	// ImageError 把图片加载失败的错误转成占位块上的悬停提示文案；nil 或返回空串时不显示错误提示。
 	ImageError func(error) string
 

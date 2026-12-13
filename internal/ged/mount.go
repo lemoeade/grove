@@ -48,8 +48,11 @@ func View(d *Diff, style func() Style) wui.Element {
 		dirty: wui.NewSignal(0), bg: newColor(), find: wui.NewSignal(false), hunk: wui.NewSignal(hunkKey{i: -1})}
 	m.root = wui.Box().Style(rootStyle(m.bg)).Label(wui.Untrack(style).Label).
 		Focusable().FocusRing(false).TextClient(m).Placer(m).Draw(m.draw).
-		OnKey(m.onKey).OnPointer(m.onPointer).OnScroll(m.onScroll).OnHover(m.onHover).ObserveInput(m.observe).
-		OnFocus(func(bool) { d.Refresh() })
+		OnKey(m.onKey).OnKeyUp(m.onKeyUp).OnPointer(m.onPointer).OnScroll(m.onScroll).OnHover(m.onHover).ObserveInput(m.observe).
+		OnFocus(func(bool) {
+			m.dropText = false // 松开的那下给了别处
+			d.Refresh()
+		})
 	d.m = m
 	wui.OnCleanup(m.gone)
 	m.glide = wui.OnFrame(func(wui.Frame) bool {
@@ -105,8 +108,13 @@ func (m *mount) bars() {
 		if k.i < 0 || d.style.HunkBar == nil {
 			return
 		}
-		m.hunkBar, m.hasHunk = wui.Row().Style(style.Justify(style.Center), style.Cursor(style.CursorDefault)).KeepFocus(), true
-		wui.OnCleanup(func() { m.hasHunk = false })
+		bar := wui.Row().Style(style.Justify(style.Center), style.Cursor(style.CursorDefault)).KeepFocus()
+		m.hunkBar, m.hasHunk = bar, true
+		wui.OnCleanup(func() { // 换一处时先建新的再收旧的：别把新的那排也算没了
+			if m.hunkBar == bar {
+				m.hasHunk = false
+			}
+		})
 		d.style.HunkBar(m.hunkBar, k.i, k.h)
 	})
 }
@@ -160,6 +168,14 @@ func (m *mount) refresh() {
 	m.hunk.Set(m.wantHunk())
 	m.root.Relayout()
 	m.root.Repaint()
+	m.placed()
+}
+
+// placed 告诉外面视图摆好了（Style.Placed）。
+func (m *mount) placed() {
+	if d := m.d; d.m == m && d.style.Placed != nil {
+		d.style.Placed()
+	}
 }
 
 // wantHunk 是改动上那排按钮现在该对着哪处。
@@ -208,7 +224,10 @@ func (m *mount) ContentSize() (w, h float32) { return 0, 0 }
 func (m *mount) Place(w, h float32) {
 	d := m.d
 	st := &d.style
-	d.w, d.h = w, h
+	if d.w != w || d.h != h {
+		d.w, d.h = w, h
+		m.c.Post(m.placed) // 正在布局，这里不能改别的东西
+	}
 	g := d.geomNow(st)
 	if d.lh > 0 {
 		d.settle(g, st)
@@ -289,14 +308,15 @@ func (m *mount) onKey(k wui.KeyEvent) bool {
 	if m.d.compose != "" && k.Mods&^wui.Shift == 0 {
 		return false // 正拼着字：键是输入法的（↩ 选候选）
 	}
-	m.dropText = false
-	took := m.send(InputEvent{Kind: InputKeyDown, Key: k.Key, Code: k.Code, Mods: k.Mods, Repeat: k.Repeat})
-	// 接了的键 mygo 照样交给输入法，它打出来的字还会来（InsertText）：丢掉那一次。没打出字的过了这一下就不算了。
-	if took && k.Mods&(wui.Super|wui.Ctrl) == 0 {
-		m.dropText = true
-		m.c.Post(func() { m.dropText = false })
-	}
+	took := m.send(InputEvent{Kind: InputKeyDown, Key: k.Key, Physical: k.Physical, Code: k.Code, Mods: k.Mods, Repeat: k.Repeat})
+	// 接了的键 mygo 照样交给输入法，它打出来的字还会来（InsertText）：丢掉那一次。字总在松开以前来，松开就不算了。
+	m.dropText = took && k.Mods&(wui.Super|wui.Ctrl) == 0
 	return took
+}
+
+func (m *mount) onKeyUp(wui.KeyEvent) bool {
+	m.dropText = false
+	return false
 }
 
 // secondary 是右键，或 ⌃点（macOS 上就是右键）。

@@ -21,6 +21,7 @@ const (
 type InputEvent struct {
 	Kind     InputKind
 	Key      wui.Key
+	Physical wui.Key // 键盘上那个位置的键：键盘布局打不出 Key 时按它认
 	Code     wui.KeyCode
 	Mods     wui.Modifiers
 	Repeat   bool

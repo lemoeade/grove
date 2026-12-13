@@ -30,7 +30,7 @@ var docComments atomic.Bool
 
 func init() { docComments.Store(true) }
 
-// SetDocComments 设 Python 的 docstring 画成注释（true）还是字符串（false）。界面每帧按风格设。
+// SetDocComments 设 Python 的 docstring 画成注释（true）还是字符串（false）。界面换风格时设。
 func SetDocComments(on bool) { docComments.Store(on) }
 
 type pyLexer struct{ base text.Tokenizer }

@@ -72,10 +72,10 @@ func newCodeState(lang string) *codeState {
 	return cs
 }
 
-// syncCode 让代码块的状态跟着第 j 块（语言在 blockKey 里，换了语言是另一行）。
+// syncCode 让代码块的状态跟着第 j 块（围栏后面那一串在 blockKey 里，换了语言是另一行）。
 func (st *viewState) syncCode(r *blockRow, j int) {
 	if r.code == nil {
-		r.code = newCodeState(r.key.lang)
+		r.code = newCodeState(st.doc.Block(j).Language())
 	}
 	r.code.text.Set(st.doc.Lines(j))
 	r.code.open.Set(st.doc.Block(j).Open)
@@ -84,7 +84,7 @@ func (st *viewState) syncCode(r *blockRow, j int) {
 
 // codeBlock builds a code block, through the hooks of the options.
 func (st *viewState) codeBlock(r *blockRow) {
-	cb := &CodeBlockView{Language: r.key.lang, Info: st.doc.Block(r.i).Info(), st: st, r: r, cs: r.code}
+	cb := &CodeBlockView{Language: r.code.lang, Info: r.key.info, st: st, r: r, cs: r.code}
 	switch f := st.o.Code[cb.Language]; {
 	case f != nil:
 		f(cb)

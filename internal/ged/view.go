@@ -65,7 +65,7 @@ type Style struct {
 	ReadOnly bool
 	// Paste 接编辑菜单的“粘贴”：剪贴板里的字；nil 不接。
 	Paste func() string
-	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，每帧 Search().Set；
+	// FindBar 往查找条（Diff.Find.Open 时在视图右上角）里放东西：输入框绑 Diff.Find.Text，变了就 Search().Set；
 	// ↩ / ⇧↩ 调 Search().Step，Esc 调 Search().Close。nil 不画（也不涂找到的字）。
 	FindBar func(bar wui.Element)
 	// Wrap 是长行折到下一行显示（自动换行）：一行占几行高按两边折出来多的那边算，不横着滚。
@@ -94,6 +94,9 @@ type Style struct {
 	Fallback func(cmd editor.Command) bool
 	// Changed 在视图接了一个输入以后调（光标挪了、字改了：界面那边同步给 mygo 的 State）。
 	Changed func()
+	// Placed 在视图照现在的样子摆好以后调（滚了、改了大小、重排了都算）：叠在上面的东西（补全列表、悬停卡、blame 那一列）
+	// 按 CharBox / Viewport.LineTop 重摆。nil 不接。
+	Placed func()
 	// Hover 是指针在字上停稳了（HoverDelay）：第 line 行第 off 个字节；指针走了、按了键调 Hover(-1, 0)。nil 不接。
 	Hover func(line, off int)
 	// Definition 是 ⌘点了第 line 行第 off 个字节（跳到定义）。nil 不接（⌘点和点一样）。

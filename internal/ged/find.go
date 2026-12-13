@@ -223,16 +223,16 @@ func (sr *Search) toggleScope() {
 // InSelection 是查找只找选区里的（开着“在选区里查找”）。
 func (sr *Search) InSelection() bool { return sr.scope != nil }
 
-// Set 按 q 找（和上次一样不重找）；q 变了时当前那处换成视口顶上往下的第一处，滚过去。
-func (sr *Search) Set(q string) {
+// Set 按 q 找（和上次一样不重找，返回 false）；q 变了时当前那处换成视口顶上往下的第一处，滚过去。
+func (sr *Search) Set(q string) bool {
 	if q == sr.q {
-		return
+		return false
 	}
 	sr.q = q
 	sr.run()
 	sr.cur = -1
 	if len(sr.matches) == 0 {
-		return
+		return true
 	}
 	top := sr.topLine()
 	sr.cur = 0
@@ -243,6 +243,7 @@ func (sr *Search) Set(q string) {
 		}
 	}
 	sr.reveal()
+	return true
 }
 
 // Step 跳到下一处（dir 1）/ 上一处（-1），到头了绕回去；在折起来的段里时展开那段。没有找到的返回 false。

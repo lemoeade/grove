@@ -26,6 +26,9 @@ func NewPulse() *Pulse { return &Pulse{ui.NewSignal(0)} }
 // Beat 说应用的状态可能变了。只在主线程上调；一个事件里调几次只算一次。
 func (p *Pulse) Beat() { p.n.Update(func(n int) int { return n + 1 }) }
 
+// Follow 让正在跑的绑定跟着每次 Beat 重跑。
+func (p *Pulse) Follow() { p.n.Get() }
+
 // Do 跑 fn，再 Beat：界面的事件处理都包在它里面。
 func (p *Pulse) Do(fn func()) func() {
 	return func() {

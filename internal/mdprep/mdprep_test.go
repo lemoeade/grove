@@ -397,3 +397,19 @@ func TestParsedContainer(t *testing.T) {
 		t.Errorf("openTag 分配了 %v 次，期望 0 次", allocs)
 	}
 }
+
+// 改了再整理：口令沿用，没动过的围栏行一个字不变；正文里写出了这个口令就换。
+func TestNextKeepsToken(t *testing.T) {
+	src := "---\na: 1\n---\n\n<details>\n\nx\n\n</details>\n\nend\n"
+	a := Prepare(src)
+	b := a.Next(src + "more\n")
+	if b.token != a.token || b.Src != a.Src+"more\n" {
+		t.Errorf("口令 %q → %q；Src=%q", a.token, b.token, b.Src)
+	}
+	if c := b.Next(src + b.token + "\n"); c.token == b.token || len(c.Regions) != 2 {
+		t.Errorf("正文里有口令还沿用：%q", c.token)
+	}
+	if d := a.Next("plain\n"); d.token != "" || d.Src != "plain\n" {
+		t.Errorf("没有要整理的：%+v", d)
+	}
+}

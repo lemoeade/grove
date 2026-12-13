@@ -121,21 +121,25 @@ func TestMountTakenKeyTypesNothing(t *testing.T) {
 	}, 600, 400)
 	tt.Frame()
 	tt.ClickAt(charAt(t, d, 0, 0))
-	m := d.m
-	if !m.onKey(wui.KeyEvent{Key: wui.KeyJ}) || took != 1 {
+	typeKey := func(key wui.Key, s string) { // 和 macOS 上一样：按下，字，松开
+		tt.KeyPress(0, key)
+		if s != "" {
+			tt.Type(s)
+		}
+		tt.KeyRelease(0, key)
+	}
+	typeKey(wui.KeyJ, "j")
+	if took != 1 {
 		t.Fatal("Keys 没接到 J")
 	}
-	m.InsertText("j", false, 0, 0)
 	if got := b.String(); got != "x\n" {
 		t.Fatalf("接了的键还打出了字：%q", got)
 	}
-	m.onKey(wui.KeyEvent{Key: wui.KeyK})
-	m.InsertText("k", false, 0, 0)
+	typeKey(wui.KeyK, "k")
 	if got := b.String(); got != "kx\n" {
 		t.Fatalf("没接的键没打出字：%q", got)
 	}
-	m.onKey(wui.KeyEvent{Key: wui.KeyJ}) // 接了、没有字跟着来：过了这一下，后面来的字（鼠标选的候选）不能丢
-	tt.Frame()
+	typeKey(wui.KeyJ, "") // 接了、没有字跟着来：松开以后来的字（鼠标选的候选）不能丢
 	tt.Type("好")
 	if got := b.String(); got != "k好x\n" {
 		t.Fatalf("后来的字被丢了：%q", got)
@@ -322,9 +326,15 @@ func TestMountHunkBar(t *testing.T) {
 		if made != n {
 			t.Errorf("没换改动却重建了按钮：%d → %d", n, made)
 		}
-		d.nav.GoTo(1)
-		tt.Frame()
-		tt.Frame()
+		tt.MoveTo(wui.Point{X: 500, Y: 395})
+		for i := range 2 { // 一处直接换到另一处：先建新的那排再收旧的，新的照样摆上、点得到
+			d.nav.GoTo(i)
+			d.Refresh()
+			tt.Frame()
+			if r, ok := tt.Find("按钮"); !ok || r.H != 16 {
+				t.Fatalf("unified=%v：跳到第 %d 处后按钮在 %+v（%v）", unified, i+1, r, ok)
+			}
+		}
 		d.Find.Open = true
 		tt.Frame()
 		tt.Frame()
@@ -521,5 +531,41 @@ func TestMountContextMenu(t *testing.T) {
 	tt.Release(p)
 	if n := len(at); len(tt.Menu()) != 1 || at[n-1] != 4 {
 		t.Errorf("⌃点：菜单 %v，对着 %v", tt.Menu(), at)
+	}
+}
+
+// Placed：第一次画出来、滚动、改了窗口里的大小以后都叫，叫的时候 CharBox 已经是新的位置（叠在上面的卡照它摆）。
+func TestMountPlaced(t *testing.T) {
+	d := NewEditor()
+	b := text.NewBuffer(strings.Repeat("line\n", 200))
+	th := DefaultTheme(wui.LightTheme())
+	h := wui.NewSignal[float32](400)
+	var box wui.Rect
+	n := 0
+	tt := wui.NewTester(func() {
+		d.SetBuffer(b, nil)
+		wui.Column().Style(style.Width(600), style.Height(h)).Children(func() {
+			View(d, func() Style {
+				return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: b, Placed: func() { n++; box, _ = d.CharBox(10, 0) }}
+			})
+		})
+	}, 600, 400)
+	tt.Frame()
+	if box.H <= 0 {
+		t.Fatal("画出来以后没叫 Placed")
+	}
+	y := box.Y
+	tt.Scroll(center(d.Bounds()), 0, 60)
+	tt.Advance(time.Second)
+	tt.Frame()
+	if box.Y >= y || box.Y != y-d.ScrollY {
+		t.Errorf("滚了 %v，Placed 里第 11 行从 %v 到 %v", d.ScrollY, y, box.Y)
+	}
+	n = 0
+	h.Set(300)
+	tt.Frame() // 布局时排上，下一轮叫
+	tt.Frame()
+	if n == 0 {
+		t.Error("改了大小没叫 Placed")
 	}
 }

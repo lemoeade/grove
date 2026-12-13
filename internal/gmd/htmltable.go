@@ -412,22 +412,23 @@ func (r *hctx) img(h *hnode, srcOverride string) *slot {
 	if url == "" {
 		url = h.box.imgSrc
 	}
-	return changing(func() shownImage { return st.image(url) }, func(im shownImage) ui.Element {
+	pic := st.o.Picture(url)
+	return changing(pic.Look, func(im PictureLook) ui.Element {
 		bx := h.box
-		if im.src == nil {
+		if !im.OK || im.Err != nil {
 			th := &st.th
-			return st.imagePlaceholder(bx.imgAlt, bx.imgTitle, im.err, em(th, 0.3), em(th, 0.5), bx.fontSize*0.875)
+			return st.imagePlaceholder(bx.imgAlt, bx.imgTitle, im.Err, em(th, 0.3), em(th, 0.5), bx.fontSize*0.875)
 		}
-		return st.loadedImg(bx, im.src)
+		return st.htmlImage(pic, bx, im.W, im.H)
 	})
 }
 
-func (st *viewState) loadedImg(bx *resolvedBox, src ui.ImageSource) ui.Element {
+// htmlImage 是读好了的 <img>，原图大 iw × ih。
+func (st *viewState) htmlImage(p *Picture, bx *resolvedBox, iw, ih float32) ui.Element {
 	th := &st.th
 	w, hh := bx.imgW, bx.imgH
-	img := ui.Image(func() ui.ImageSource { return src }).Label(bx.imgAlt)
+	img := p.Box(bx.imgAlt)
 	img.Style(style.MaxWidth(style.Percent(100)))
-	iw, ih := imageSize(src)
 	if w.ok && validDim(w.v) {
 		img.Style(style.Width(dimVal{v: w.v, set: true, pct: w.pct}.len()))
 	} else {
@@ -436,8 +437,6 @@ func (st *viewState) loadedImg(bx *resolvedBox, src ui.ImageSource) ui.Element {
 	if hh.ok && validDim(hh.v) {
 		img.Style(style.Height(hh.v))
 	} else {
-		// ui.Image 自己带着原图的宽高：高放开，才跟着宽按比例算
-		img.Style(style.Height(style.Auto))
 		hh.ok = false
 	}
 	effW, effH := iw, ih
@@ -467,7 +466,7 @@ func (st *viewState) loadedImg(bx *resolvedBox, src ui.ImageSource) ui.Element {
 	}
 	if bx.hasImgRad {
 		if bx.imgRad > 0 {
-			img.Style(style.Radius(bx.imgRad))
+			img.Style(style.Radius(bx.imgRad), style.Overflow(style.Clip))
 		}
 	} else if effW >= 48 && effH >= 48 {
 		img.Style(style.Radius(em(th, 0.3)), style.Overflow(style.Clip))
