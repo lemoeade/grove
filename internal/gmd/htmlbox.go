@@ -3,6 +3,7 @@ package gmd
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	ui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/css"
@@ -69,24 +70,24 @@ type resolvedBox struct {
 
 	// 边框、圆角、底色、渐变、阴影、透明度
 	bw            [4]float32
-	bc            [4]ui.Color
-	borderCol     ui.Color
+	bc            [4]Color
+	borderCol     Color
 	borderMode    uint8 // 0: 无, 1: 四边同宽同色, 2: 同色不同宽, 3: 多色或含透明边（自绘梯形）
 	borderDashed  bool
 	drawBorders   func(p *ui.Painter, rc ui.Rect)
 	rad           [4]float32
 	hasRad        bool
 	inlineRad     float32
-	bg            ui.Color
-	gradFrom      ui.Color
-	gradTo        ui.Color
+	bg            Color
+	gradFrom      Color
+	gradTo        Color
 	gradAngle     float32
 	hasGrad       bool
 	shadowX       float32
 	shadowY       float32
 	shadowBlur    float32
 	shadowSpread  float32
-	shadowCol     ui.Color
+	shadowCol     Color
 	hasShadow     bool
 	opacity       float32
 	hasOpacity    bool
@@ -98,37 +99,37 @@ type resolvedBox struct {
 	italic        bool
 	font          string
 	lineHeight    float32
-	textAlign     ui.Align
-	color         ui.Color
+	textAlign     style.Alignment
+	color         Color
 	isRootColor   bool
-	parentBg      ui.Color
-	parentInk     ui.Color
-	effBg         ui.Color
-	childInk      ui.Color
-	resolvedColor ui.Color
+	parentBg      Color
+	parentInk     Color
+	effBg         Color
+	childInk      Color
+	resolvedColor Color
 	hasColorCache bool
 
 	// Flex / Grid 容器与子项属性
 	flexCol           bool
 	flexWrap          bool
-	justifyContent    ui.Align
+	justifyContent    style.Alignment
 	hasJustifyContent bool
-	alignItems        ui.Align
+	alignItems        style.Alignment
 	hasAlignItems     bool
-	alignContent      ui.Align
+	alignContent      style.Alignment
 	hasAlignContent   bool
-	justifyItems      ui.Align
+	justifyItems      style.Alignment
 	hasJustifyItems   bool
 	gapX, gapY        float32
-	gridTracks        []ui.Track
+	gridTracks        []style.Track
 	hasGridTracks     bool
 	gridTooLarge      bool
 	flexGrow          float32
 	flexShrink        float32
 	flexBasis         dimVal
-	alignSelf         ui.Align
+	alignSelf         style.Alignment
 	hasAlignSelf      bool
-	justifySelf       ui.Align
+	justifySelf       style.Alignment
 	hasJustifySelf    bool
 	gridColStart      int
 	gridColSpan       int
@@ -162,13 +163,14 @@ type resolvedBox struct {
 	// <details> 折叠块
 	detailsSummary string
 	detailsOpen    bool
+	detailsN       int // 这段 HTML 里第几个 <details>
 	detailsBody    []*hnode
 
 	// 未设样式的 <pre><code> 代码块
 	prePlain          bool
 	preStyledFallback bool
 	preLang           string
-	preSpans          []ui.Span
+	preSpans          []span
 }
 
 func parseDisplay(v string) displayKind {
@@ -218,16 +220,16 @@ func displayIsBlockLevel(d displayKind) bool {
 	return true
 }
 
-func parseColorUI(v string) ui.Color {
+func parseColorUI(v string) Color {
 	c, ok := css.ParseColor(v)
 	if !ok {
-		return ui.Color{}
+		return Color{}
 	}
 	return toUI(c)
 }
 
 // resolveTextColor 根据当前底色 bg 与覆盖色 ink 算出可读的字色。
-func resolveTextColor(col ui.Color, isRoot bool, bg, ink ui.Color) ui.Color {
+func resolveTextColor(col Color, isRoot bool, bg, ink Color) Color {
 	if isRoot && ink.A > 0 {
 		return ink
 	}
@@ -285,11 +287,11 @@ func (st *viewState) resolveHTMLTree(hs *htmlState) {
 		hs.boxes = append(hs.boxes, resolvedBox{})
 		return &hs.boxes[len(hs.boxes)-1]
 	}
-	r.resolveOne(&hs.rootNode, allocBox(), st.uiTh.Background, ui.Color{})
+	r.resolveOne(&hs.rootNode, allocBox(), st.uiTh.Background, Color{})
 	// 片段根节点只是承载 body 继承样式的虚拟容器，不把 body 自身的 padding/border 当成保留首尾外边距的边界。
 	hs.rootNode.box.keepTop, hs.rootNode.box.keepBot = false, false
-	var walk func(list []*hnode, parentBg, parentInk ui.Color, depth int)
-	walk = func(list []*hnode, parentBg, parentInk ui.Color, depth int) {
+	var walk func(list []*hnode, parentBg, parentInk Color, depth int)
+	walk = func(list []*hnode, parentBg, parentInk Color, depth int) {
 		if depth >= maxHTMLDepth {
 			return
 		}
@@ -303,10 +305,10 @@ func (st *viewState) resolveHTMLTree(hs *htmlState) {
 			r.resolvePost(h, bx)
 		}
 	}
-	walk(hs.roots, st.uiTh.Background, ui.Color{}, 0)
+	walk(hs.roots, st.uiTh.Background, Color{}, 0)
 }
 
-func (r *hctx) resolveOne(h *hnode, bx *resolvedBox, parentBg, parentInk ui.Color) {
+func (r *hctx) resolveOne(h *hnode, bx *resolvedBox, parentBg, parentInk Color) {
 	h.box = bx
 	s := h.st
 	th := &r.st.th
@@ -356,7 +358,7 @@ func (r *hctx) resolveOne(h *hnode, bx *resolvedBox, parentBg, parentInk ui.Colo
 		if bx.bw[k] > 0 {
 			bx.bc[k] = parseColorUI(s.Get("border-" + sd + "-color"))
 			if bx.bc[k].A == 0 {
-				bx.bc[k] = ui.Color{}
+				bx.bc[k] = Color{}
 			}
 			stName := s.Get("border-" + sd + "-style")
 			dashed[k] = stName == "dashed" || stName == "dotted"
@@ -377,7 +379,7 @@ func (r *hctx) resolveOne(h *hnode, bx *resolvedBox, parentBg, parentInk ui.Colo
 
 	// 边框绘制模式
 	visible := 0
-	var col ui.Color
+	var col Color
 	uniform := true
 	for k := range bx.bw {
 		if bx.bw[k] > 0 && bx.bc[k].A > 0 {
@@ -493,7 +495,7 @@ func (r *hctx) resolveOne(h *hnode, bx *resolvedBox, parentBg, parentInk ui.Colo
 	for k, sd := range sides {
 		if s.Get("margin-"+sd) == "auto" {
 			bx.marginAuto[k] = true
-			bx.margin[k] = ui.Auto
+			bx.margin[k] = style.AutoMargin
 			bx.hasMargin = true
 			continue
 		}
@@ -588,7 +590,7 @@ func (r *hctx) resolveOne(h *hnode, bx *resolvedBox, parentBg, parentInk ui.Colo
 	effBg, childInk := parentBg, parentInk
 	if bx.bg.A > 0 {
 		effBg = over(bx.bg, parentBg)
-		childInk = ui.Color{}
+		childInk = Color{}
 		if bx.isRootColor && contrast(r.rootCol, effBg) < 3 {
 			childInk = readable(effBg)
 		}
@@ -603,15 +605,15 @@ func (r *hctx) resolveOne(h *hnode, bx *resolvedBox, parentBg, parentInk ui.Colo
 		bx.flexCol = strings.HasPrefix(s.Get("flex-direction"), "column")
 		w := s.Get("flex-wrap")
 		bx.flexWrap = w == "wrap" || w == "wrap-reverse"
-		if a, ok := alignOf(s.Get("justify-content")); ok && a != ui.Stretch {
+		if a, ok := alignOf(s.Get("justify-content")); ok && a != style.Stretch {
 			bx.justifyContent, bx.hasJustifyContent = a, true
 		}
-		bx.alignItems = ui.Stretch
+		bx.alignItems = style.Stretch
 		if a, ok := alignOf(s.Get("align-items")); ok {
 			bx.alignItems = a
 		}
 		bx.hasAlignItems = true
-		if a, ok := alignOf(s.Get("align-content")); ok && a != ui.Stretch {
+		if a, ok := alignOf(s.Get("align-content")); ok && a != style.Stretch {
 			bx.alignContent, bx.hasAlignContent = a, true
 		}
 		bx.gapY, bx.gapX = r.px(s, "row-gap"), r.px(s, "column-gap")
@@ -626,7 +628,7 @@ func (r *hctx) resolveOne(h *hnode, bx *resolvedBox, parentBg, parentInk ui.Colo
 		if a, ok := alignOf(s.Get("align-items")); ok {
 			bx.alignItems, bx.hasAlignItems = a, true
 		}
-		if a, ok := alignOf(s.Get("justify-content")); ok && a != ui.Stretch {
+		if a, ok := alignOf(s.Get("justify-content")); ok && a != style.Stretch {
 			bx.justifyContent, bx.hasJustifyContent = a, true
 		}
 		bx.gapY, bx.gapX = r.px(s, "row-gap"), r.px(s, "column-gap")
@@ -743,6 +745,8 @@ func (r *hctx) resolvePost(h *hnode, bx *resolvedBox) {
 		}
 	case "details":
 		_, bx.detailsOpen = h.Attr("open")
+		bx.detailsN = r.details
+		r.details++
 		var sumBuf strings.Builder
 		foundSummary := false
 		for _, k := range h.kids {

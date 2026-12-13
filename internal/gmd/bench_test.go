@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
@@ -128,10 +129,10 @@ func BenchmarkMarkdownRichFrame(b *testing.B) {
 			return "", false
 		},
 	}
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Scroll(c).Width(960).Height(800).Children(func() {
-			wui.Column(c).FillWidth().Padding(16, 24).Children(func() {
-				View(c, src, o)
+	tt := wui.NewTester(func() {
+		wui.ScrollView().Style(style.Width(960), style.Height(800)).Children(func() {
+			wui.Column().Style(style.Padding(16, 24)).Children(func() {
+				View(src, o)
 			})
 		})
 	}, 960, 800)
@@ -150,17 +151,12 @@ func BenchmarkHTMLRenderSteadyFrame(b *testing.B) {
 	// 60 张卡片 × 5 元素 = 300 个元素节点（不含文本节点）
 	src := benchStyledHTML(false, 60)
 	o := &Options{}
-	var st *viewState
-	var hs *htmlState
-	tt := wui.NewTester(func(c *wui.Context) {
-		if st == nil {
-			st = newState()
-			st.o = o
-			st.theme(c)
-			hs = st.layoutHTML(src, nil)
-		}
-		wui.Scroll(c).Width(960).Height(800).Children(func() {
-			st.renderHTML(c, hs, -1)
+	tt := wui.NewTester(func() {
+		st := newStateWith(o)
+		st.setup()
+		hs := st.layoutHTML(src, nil)
+		wui.ScrollView().Style(style.Width(960), style.Height(800)).Children(func() {
+			st.renderHTML(hs, st.root)
 		})
 	}, 960, 800)
 	tt.Frame()
@@ -178,9 +174,9 @@ func BenchmarkHTMLViewWithStyleFrame(b *testing.B) {
 	// 20 张卡片 × 5 元素 = 100 个元素节点 + <style>
 	src := benchStyledHTML(true, 20)
 	o := &Options{CSS: ".extra { color: #334155; }"}
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Scroll(c).Width(960).Height(800).Children(func() {
-			o.HTMLView(c, src)
+	tt := wui.NewTester(func() {
+		wui.ScrollView().Style(style.Width(960), style.Height(800)).Children(func() {
+			o.HTMLView(src)
 		})
 	}, 960, 800)
 	tt.Frame()

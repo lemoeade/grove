@@ -14,7 +14,7 @@ import (
 func selectAll(t *testing.T, tt *wui.Tester, s string) {
 	t.Helper()
 	r := find(t, tt, s)
-	tt.ClickAt(r.X+2, r.Y+r.H/2)
+	tt.ClickAt(pt(r.X+2, r.Y+r.H/2))
 	tt.Command("selectAll")
 }
 
@@ -44,9 +44,9 @@ func ink(tt *wui.Tester, r wui.Rect) (x0, x1 float32) {
 func drag(tt *wui.Tester, r wui.Rect, from, to float32) {
 	x0, x1 := ink(tt, r)
 	y := r.Y + r.H/2
-	tt.Press(x0+(x1-x0)*from, y)
-	tt.Move(x0+(x1-x0)*to, y)
-	tt.Release(x0+(x1-x0)*to, y)
+	tt.Press(pt(x0+(x1-x0)*from, y), 0)
+	tt.MoveTo(pt(x0+(x1-x0)*to, y))
+	tt.Release(pt(x0+(x1-x0)*to, y))
 }
 
 // 全选复制成纯文本：块之间空一行，紧凑列表的项、代码块的行之间一个换行，表格的格之间 Tab、行之间换行；
@@ -150,9 +150,9 @@ func TestCopyAcrossBlocks(t *testing.T) {
 	a, b := find(t, tt, "alpha beta"), find(t, tt, "gamma delta")
 	ax0, ax1 := ink(tt, a)
 	bx0, bx1 := ink(tt, b)
-	tt.Press(ax0+(ax1-ax0)*0.7, a.Y+a.H/2)
-	tt.Move(bx0+(bx1-bx0)*0.3, b.Y+b.H/2)
-	tt.Release(bx0+(bx1-bx0)*0.3, b.Y+b.H/2)
+	tt.Press(pt(ax0+(ax1-ax0)*0.7, a.Y+a.H/2), 0)
+	tt.MoveTo(pt(bx0+(bx1-bx0)*0.3, b.Y+b.H/2))
+	tt.Release(pt(bx0+(bx1-bx0)*0.3, b.Y+b.H/2))
 	tt.Command("copy")
 	got := tt.Clipboard()
 	if !strings.Contains(got, "eta\n\nga") || strings.Contains(got, "alpha") || strings.Contains(got, "delta") {
@@ -163,9 +163,9 @@ func TestCopyAcrossBlocks(t *testing.T) {
 // 选区头尾是视图自己不认得来源的字（Block 钩子画的 front matter 卡片、没读好的图）时，⇧⌘C 跳过它们照样复制成 Markdown，
 // 不退回纯文本；提示块的标题是视图自己写的，来源是 > [!NOTE] 那一行。
 func TestCopyMarkdownHookedEnds(t *testing.T) {
-	hook := &Options{Block: func(c *wui.Context, d *parser.Document, i int) bool {
+	hook := &Options{Block: func(d *parser.Document, i int) bool {
 		if b := d.Block(i); b.Kind == parser.CodeBlock && b.Language() == "meta" {
-			wui.Text(c, "META "+strings.TrimSpace(d.Lines(i)))
+			wui.Text("META " + strings.TrimSpace(d.Lines(i)))
 			return true
 		}
 		return false
@@ -192,8 +192,8 @@ func TestCopyMarkdownHookedEnds(t *testing.T) {
 // 段落之间空一行，和外面的块之间也空一行（以前它的字外面不认识，一律一个换行）。
 func TestCopyTextNested(t *testing.T) {
 	inner := "| a | b |\n|---|---|\n| 1 | 2 |\n\nP1\n\nP2\n"
-	o := &Options{Code: map[string]func(c *wui.Context, b *CodeBlockView){
-		"inner": func(c *wui.Context, b *CodeBlockView) { View(c, inner, &Options{ShareSelection: true}) },
+	o := &Options{Code: map[string]func(b *CodeBlockView){
+		"inner": func(b *CodeBlockView) { View(inner, &Options{ShareSelection: true}) },
 	}}
 	tt := show(t, "Intro\n\n```inner\nx\n```\n\nOutro\n", o, testW, 600, false)
 	selectAll(t, tt, "Intro")
@@ -241,7 +241,7 @@ func TestCopyBrCoordinatesAndLink(t *testing.T) {
 	// [LinkA<br>LinkB] 里的 <br> 应留在同一个链接 piece 里（整个段落只有：plain "Alpha\nBeta and " + link "LinkA\nLinkB"）
 	linkPieces := 0
 	for _, pc := range p.pieces {
-		if pc.link >= 0 {
+		if pc.id >= 0 {
 			linkPieces++
 		}
 	}

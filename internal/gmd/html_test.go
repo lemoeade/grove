@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -267,26 +268,22 @@ func TestHTMLLongListMarkers(t *testing.T) {
 	const n = 3000
 	src := `<ol style="list-style-type:decimal">` + strings.Repeat(`<li>x</li>`, n) + `</ol>`
 	var st *viewState
-	tt := wui.NewTester(func(c *wui.Context) {
-		wui.Scroll(c).Width(float32(testW)).Height(300).Children(func() {
-			st = *wui.Local(View(c, src, &Options{}), stateKey{}, newState)
-		})
-	}, testW, 300)
+	tt := showState(t, newStateFunc(src, nil, &st), testW, 300, false)
 	tt.Frame()
 	if !tt.HasText("1.") || !tt.HasText("2.") {
 		t.Fatalf("长列表没有 1. 2.；texts=%q", tt.Texts()[:min(10, len(tt.Texts()))])
 	}
 
-	// 画的是记下的那个：改掉它，下一帧就照改过的画（重排或重数都会变回 1.）。
-	if len(st.htmls) != 1 {
-		t.Fatalf("要一块 HTML，有 %d 块", len(st.htmls))
+	// 画的是记下的那个：改掉它，重做元素就照改过的画（重排或重数都会变回 1.）。
+	rows := st.root.kids.Peek()
+	if len(rows) != 1 {
+		t.Fatalf("要一块 HTML，有 %d 块", len(rows))
 	}
-	for _, hs := range st.htmls {
-		hs.roots[0].kids[0].box.listMarker = "记下的"
-	}
+	rows[0].html.Peek().roots[0].kids[0].box.listMarker = "记下的"
+	st.look.Update(func(n uint64) uint64 { return n + 1 })
 	tt.Frame()
 	if !tt.HasText("记下的") {
-		t.Errorf("每帧都在重数记号；texts=%q", tt.Texts()[:min(10, len(tt.Texts()))])
+		t.Errorf("做元素时又重数了记号；texts=%q", tt.Texts()[:min(10, len(tt.Texts()))])
 	}
 
 	// 号都对。
@@ -554,10 +551,10 @@ func TestHTMLExtremeDimsClamped(t *testing.T) {
 		t.Fatalf("ParseTracks 失败：ok=%v ts=%+v", ok, ts)
 	}
 	gotTracks := r.tracks(ts, 16)
-	wantTracks := []wui.Track{
-		wui.Fixed(maxLayoutDim),
-		wui.Fr(maxLayoutDim).Min(maxLayoutDim),
-		wui.Fr(maxLayoutDim),
+	wantTracks := []style.Track{
+		style.Fixed(maxLayoutDim),
+		style.Fr(maxLayoutDim).Min(maxLayoutDim),
+		style.Fr(maxLayoutDim),
 	}
 	if !slices.Equal(gotTracks, wantTracks) {
 		t.Errorf("tracks 夹紧结果不对：got=%+v want=%+v", gotTracks, wantTracks)
@@ -585,15 +582,15 @@ func TestHTMLExtremeDimsClamped(t *testing.T) {
 	r.hs = hs
 	r.rootC = hs.root.Get("color")
 	ir := r.buildRun(hs.roots[0], hs.roots[0].kids)
-	if len(ir.pieces) == 0 || len(ir.pieces[0].spans) == 0 {
-		t.Fatalf("inline-block 未生成 span：%#v", ir)
+	if len(ir.pieces) == 0 || ir.pieces[0].obj == nil {
+		t.Fatalf("inline-block 未生成对象：%#v", ir)
 	}
-	sp := ir.pieces[0].spans[0]
-	assertFinite32(t, "ObjectWidth", sp.ObjectWidth)
-	assertFinite32(t, "ObjectHeight", sp.ObjectHeight)
-	assertFinite32(t, "ObjectDescent", sp.ObjectDescent)
-	if sp.ObjectWidth <= 0 || sp.ObjectWidth > maxLayoutDim || sp.ObjectHeight < 0 || sp.ObjectHeight > maxLayoutDim || sp.ObjectDescent < 0 || sp.ObjectDescent > maxLayoutDim {
-		t.Errorf("inline-block 对象尺寸越界：w=%v h=%v d=%v", sp.ObjectWidth, sp.ObjectHeight, sp.ObjectDescent)
+	sp := ir.pieces[0].obj
+	assertFinite32(t, "ObjectWidth", sp.w)
+	assertFinite32(t, "ObjectHeight", sp.h)
+	assertFinite32(t, "ObjectDescent", sp.depth)
+	if sp.w <= 0 || sp.w > maxLayoutDim || sp.h < 0 || sp.h > maxLayoutDim || sp.depth < 0 || sp.depth > maxLayoutDim {
+		t.Errorf("inline-block 对象尺寸越界：w=%v h=%v d=%v", sp.w, sp.h, sp.depth)
 	}
 
 	// 端到端渲染所有极端 CSS，确保布局结果不含 NaN / ±Inf 且不崩溃。
@@ -633,18 +630,17 @@ func TestHTMLExtremeDimsClamped(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			var bounds []wui.Rect
-			o := &Options{Block: func(c *wui.Context, d *parser.Document, i int) bool {
-				p := wui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0)
-				bounds = append(bounds, p.Bounds())
+			var probes []wui.Element
+			o := &Options{Block: func(d *parser.Document, i int) bool {
+				probes = append(probes, wui.Box().Style(fillParent))
 				return false
 			}}
 			tt := show(t, tc.html+"\n\nTail\n", o, testW, 300, false)
-			if len(bounds) < 2 {
-				t.Fatalf("%s 未捕获块布局边界：got %d", tc.name, len(bounds))
+			if len(probes) < 2 {
+				t.Fatalf("%s 未捕获块布局边界：got %d", tc.name, len(probes))
 			}
-			for k, rc := range bounds {
-				assertFiniteRect(t, fmt.Sprintf("%s[%d]", tc.name, k), rc)
+			for k, p := range probes {
+				assertFiniteRect(t, fmt.Sprintf("%s[%d]", tc.name, k), p.Bounds())
 			}
 			if rc, ok := tt.Find(tc.probe); ok {
 				assertFiniteRect(t, tc.name+".probe", rc)
@@ -697,9 +693,12 @@ func TestHTMLDetailsCollapsible(t *testing.T) {
 	if !tt.HasText("隐藏正文内容") {
 		t.Fatalf("点击 <summary> 后正文未展开：%q", tt.Texts())
 	}
-	if err := tt.Click("展开详情"); err != nil {
-		t.Fatal(err)
+	// 外框和标题栏的标签一样，展开后外框的中间是正文：照标题栏的位置点
+	trigger, ok := tt.AccessByRole(wui.RoleDisclosure, "展开详情")
+	if !ok {
+		t.Fatal("<summary> 该是能展开收起的")
 	}
+	tt.ClickAt(trigger.Bounds.Center())
 	tt.Frame()
 	if tt.HasText("隐藏正文内容") {
 		t.Fatal("再次点击 <summary> 后正文未收起")
@@ -804,7 +803,7 @@ func TestHTMLBadgeRowAndImageErrorTooltip(t *testing.T) {
 	if abs(b1.Bounds.Y-b2.Bounds.Y) > 2 || b2.Bounds.X <= b1.Bounds.X+b1.Bounds.W+1 {
 		t.Errorf("徽章应横向同排且有间距：b1=%+v b2=%+v", b1.Bounds, b2.Bounds)
 	}
-	tt.ClickAt(b1.Bounds.X+b1.Bounds.W/2, b1.Bounds.Y+b1.Bounds.H/2)
+	tt.ClickAt(pt(b1.Bounds.X+b1.Bounds.W/2, b1.Bounds.Y+b1.Bounds.H/2))
 	tt.Frame()
 	if !slices.Equal(clicked, []string{"https://ci.example"}) {
 		t.Errorf("点击徽章链接未触发 OnLink：%q", clicked)
@@ -824,7 +823,7 @@ func TestHTMLBadgeRowAndImageErrorTooltip(t *testing.T) {
 	if !ok || !errTT.HasText("远程截图") {
 		t.Fatalf("加载失败时应展示 alt 占位与 RoleImage：ok=%v texts=%q", ok, errTT.Texts())
 	}
-	errTT.Move(ph.Bounds.X+ph.Bounds.W/2, ph.Bounds.Y+ph.Bounds.H/2)
+	errTT.MoveTo(pt(ph.Bounds.X+ph.Bounds.W/2, ph.Bounds.Y+ph.Bounds.H/2))
 	errTT.Frame()
 	errTT.Advance(time.Second)
 	errTT.Frame()
@@ -857,7 +856,7 @@ func TestHTMLPreCodeHighlightAndUnstyledFallbacks(t *testing.T) {
 
 	// 2. 作者给了 background 的 <pre>：不走默认代码盒回退，保留作者底色
 	styledPre := st.layoutHTML(`<pre style="background:#102030"><code class="language-go">x := 1</code></pre>`, nil).roots[0]
-	if styledPre.box.prePlain || styledPre.box.preStyledFallback || styledPre.box.bg != wui.Hex("#102030") {
+	if styledPre.box.prePlain || styledPre.box.preStyledFallback || styledPre.box.bg != style.Hex("#102030") {
 		t.Errorf("带作者底色的 <pre> 不应被默认样式覆盖：plain=%v fallback=%v bg=%v", styledPre.box.prePlain, styledPre.box.preStyledFallback, styledPre.box.bg)
 	}
 
@@ -888,14 +887,14 @@ func TestHTMLPreCodeHighlightAndUnstyledFallbacks(t *testing.T) {
 			}
 		}
 	}
-	if !plainCode.box.codePillFallback || styledCode.box.codePillFallback || styledCode.box.bg != wui.Hex("#00ff00") {
+	if !plainCode.box.codePillFallback || styledCode.box.codePillFallback || styledCode.box.bg != style.Hex("#00ff00") {
 		t.Errorf("<code> 回退/覆盖判断错误：plain=%v styled=%v bg=%v", plainCode.box.codePillFallback, styledCode.box.codePillFallback, styledCode.box.bg)
 	}
-	if !plainMark.box.markFallback || plainMark.box.bg != st.th.Mark || styledMark.box.markFallback || styledMark.box.bg != wui.Hex("#ff0000") {
+	if !plainMark.box.markFallback || plainMark.box.bg != st.th.Mark || styledMark.box.markFallback || styledMark.box.bg != style.Hex("#ff0000") {
 		t.Errorf("<mark> 回退/覆盖判断错误：plain=(%v,%v) styled=(%v,%v)", plainMark.box.markFallback, plainMark.box.bg, styledMark.box.markFallback, styledMark.box.bg)
 	}
 	q1, q2 := hsMixed.roots[1], hsMixed.roots[2]
-	if !q1.unstyledQuote || q1.box.bw[3] != st.th.QuoteBarWidth || q2.unstyledQuote || q2.box.borderCol != wui.Hex("#0000ff") {
+	if !q1.unstyledQuote || q1.box.bw[3] != st.th.QuoteBarWidth || q2.unstyledQuote || q2.box.borderCol != style.Hex("#0000ff") {
 		t.Errorf("<blockquote> 回退/覆盖判断错误：q1=(%v,%v) q2=(%v,%v)", q1.unstyledQuote, q1.box.bw[3], q2.unstyledQuote, q2.box.borderCol)
 	}
 	t1, t2 := hsMixed.roots[3], hsMixed.roots[4]
@@ -910,24 +909,21 @@ func TestHTMLViewZeroReparseAndPerfCaches(t *testing.T) {
 	src := `<style>.c { background: #eef5ff; padding: 6px; border: 1px solid #9ab8e8; }</style><div class="c">Hello</div>`
 	o := &Options{CSS: ".extra { color: #333; }"}
 	var capturedSt *viewState
-	tt := wui.NewTester(func(c *wui.Context) {
-		box := o.HTMLView(c, src)
-		capturedSt = *wui.Local(box, htmlKey{}, newState)
+	tt := wui.NewTester(func() {
+		capturedSt = newStateWith(o)
+		capturedSt.htmlView(stringReader(src))
 	}, 600, 200)
 	tt.Frame()
 	tt.Frame()
-	firstHS := capturedSt.htmlSingle
+	firstHS := capturedSt.root.html.Peek()
 	firstSheet := capturedSt.sheet
 	if firstHS == nil || firstSheet == nil {
 		t.Fatal("HTMLView 未初始化缓存")
 	}
-	if capturedSt.doc != nil {
-		t.Fatal("HTMLView 不应分配无用的 parser.Document")
-	}
 	for range 5 {
 		tt.Frame()
 	}
-	if capturedSt.htmlSingle != firstHS || capturedSt.sheet != firstSheet {
+	if capturedSt.root.html.Peek() != firstHS || capturedSt.sheet != firstSheet {
 		t.Fatal("HTMLView 稳态帧不应重新解析 <style> 或重建 htmlState")
 	}
 	if !testutil.Race {
@@ -938,25 +934,25 @@ func TestHTMLViewZeroReparseAndPerfCaches(t *testing.T) {
 	}
 	// 修改 o.CSS 触发失效
 	o.CSS = ".extra { color: #999; }"
+	o.Refresh()
 	tt.Frame()
-	if capturedSt.htmlSingle == firstHS || capturedSt.sheet == firstSheet {
+	if capturedSt.root.html.Peek() == firstHS || capturedSt.sheet == firstSheet {
 		t.Fatal("修改 Options.CSS 后 HTMLView 缓存未失效")
 	}
-	secondHS := capturedSt.htmlSingle
+	secondHS := capturedSt.root.html.Peek()
 	// 切到暗色模式触发失效
 	tt.SetDark(true)
 	tt.Frame()
-	if capturedSt.htmlSingle == secondHS || !capturedSt.htmlSingle.dark {
+	if capturedSt.root.html.Peek() == secondHS || !capturedSt.root.html.Peek().dark {
 		t.Fatal("切换暗色模式后 HTMLView 缓存未失效")
 	}
 
 	// 2. CodeLinkVer：版本号不变时稳态帧 0 次调用 CodeLink；版本号递增后刷新链接
-	var ver syncatomic.Uint64
-	ver.Store(1)
+	ver := wui.NewSignal(uint64(1))
 	var calls syncatomic.Int32
 	ready := false
 	clOpts := &Options{
-		CodeLinkVer: func() uint64 { return ver.Load() },
+		CodeLinkVer: ver.Get,
 		CodeLink: func(code string) (string, bool) {
 			calls.Add(1)
 			if ready && code == "a.go" {
@@ -974,7 +970,7 @@ func TestHTMLViewZeroReparseAndPerfCaches(t *testing.T) {
 		t.Errorf("CodeLinkVer 未变时 5 帧内又调了 %d 次 CodeLink", got)
 	}
 	ready = true
-	ver.Add(1)
+	ver.Set(2)
 	clTT.Frame()
 	if calls.Load() == afterInit {
 		t.Error("CodeLinkVer 递增后未重新检查 CodeLink")
@@ -984,8 +980,8 @@ func TestHTMLViewZeroReparseAndPerfCaches(t *testing.T) {
 	var htmlSeen []string
 	var blockCalls int
 	invisOpts := &Options{
-		HTML: func(c *wui.Context, h string) { htmlSeen = append(htmlSeen, h) },
-		Block: func(c *wui.Context, d *parser.Document, i int) bool {
+		HTML: func(h string) { htmlSeen = append(htmlSeen, h) },
+		Block: func(d *parser.Document, i int) bool {
 			if d.Block(i).Kind == parser.HTMLBlock {
 				blockCalls++
 			}

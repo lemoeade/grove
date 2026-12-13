@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
+	"github.com/egoist/mygo/style"
 	ui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/css"
@@ -15,14 +15,14 @@ import (
 // hctx 是摆 HTML 时往下传的：在哪个视图、哪一块，字底下是什么颜色。
 type hctx struct {
 	st      *viewState
-	c       *ui.Context
+	row     *blockRow // 画在哪一行里（复制用、<details> 开没开记在上面）
 	hs      *htmlState
-	block   int      // 块号（复制用），-1 是 HTMLView
-	bg      ui.Color // 字底下的颜色：作者的字色和它几乎看不出时换一个
-	ink     ui.Color // 作者给了底色、没给字色时字的颜色（A == 0 是照样式的）
-	rootC   string   // 根的 color：字色是它就是作者没写过
-	rootCol ui.Color // 根的 color 解析后的颜色值
+	bg      Color  // 字底下的颜色：作者的字色和它几乎看不出时换一个
+	ink     Color  // 作者给了底色、没给字色时字的颜色（A == 0 是照样式的）
+	rootC   string // 根的 color：字色是它就是作者没写过
+	rootCol Color  // 根的 color 解析后的颜色值
 	rem     float32
+	details int // 排版时数到第几个 <details>
 	depth   int // 当前递归嵌套层数（不超过 maxHTMLDepth）
 }
 
@@ -37,19 +37,18 @@ const (
 	pkInline
 )
 
-func (st *viewState) renderHTML(c *ui.Context, hs *htmlState, block int) ui.Element {
+// renderHTML 画排好样式的一段 HTML，字记在 row 名下。
+func (st *viewState) renderHTML(hs *htmlState, row *blockRow) {
 	r := &hctx{
 		st:      st,
-		c:       c,
+		row:     row,
 		hs:      hs,
-		block:   block,
 		bg:      st.uiTh.Background,
 		rootC:   hs.rootC,
 		rootCol: hs.rootCol,
 		rem:     st.th.FontSize,
 	}
-	col := ui.Column(c).AlignSelf(ui.Stretch).AlignItems(ui.Stretch)
-	return col.Children(func() { r.flow(&hs.rootNode) })
+	ui.Column().Children(func() { r.flow(&hs.rootNode) })
 }
 
 // ---- 长度、颜色
@@ -121,12 +120,12 @@ func (r *hctx) px(s *css.Style, p string) float32 {
 	return clampDim(l.Resolve(r.fontSize(s), r.rem, 0))
 }
 
-func toUI(c css.Color) ui.Color { return ui.RGBA(c.R, c.G, c.B, c.A) }
+func toUI(c css.Color) Color { return style.RGBA(c.R, c.G, c.B, c.A) }
 
-func (r *hctx) color(v string) ui.Color { return parseColorUI(v) }
+func (r *hctx) color(v string) Color { return parseColorUI(v) }
 
 // luminance 是相对亮度（WCAG）。
-func luminance(c ui.Color) float64 {
+func luminance(c Color) float64 {
 	ch := func(v uint8) float64 {
 		f := float64(v) / 255
 		if f <= 0.03928 {
@@ -137,7 +136,7 @@ func luminance(c ui.Color) float64 {
 	return 0.2126*ch(c.R) + 0.7152*ch(c.G) + 0.0722*ch(c.B)
 }
 
-func contrast(a, b ui.Color) float64 {
+func contrast(a, b Color) float64 {
 	la, lb := luminance(a), luminance(b)
 	if la < lb {
 		la, lb = lb, la
@@ -146,27 +145,27 @@ func contrast(a, b ui.Color) float64 {
 }
 
 // over 是 c 盖在 bg 上的颜色。
-func over(c, bg ui.Color) ui.Color {
+func over(c, bg Color) Color {
 	if c.A == 255 || bg.A == 0 {
 		return c
 	}
 	a := float64(c.A) / 255
 	mix := func(x, y uint8) uint8 { return uint8(math.Round(float64(x)*a + float64(y)*(1-a))) }
-	return ui.RGB(mix(c.R, bg.R), mix(c.G, bg.G), mix(c.B, bg.B))
+	return style.RGB(mix(c.R, bg.R), mix(c.G, bg.G), mix(c.B, bg.B))
 }
 
 // textColor 是 s 的字色：作者没写过、又在作者的底色上时用 ink；和底下的颜色几乎分不出时（暗色主题里写死的深灰字）换成看得清的。
-func (r *hctx) textColor(s *css.Style) ui.Color {
+func (r *hctx) textColor(s *css.Style) Color {
 	v := s.Get("color")
 	return resolveTextColor(parseColorUI(v), v == r.rootC, r.bg, r.ink)
 }
 
 // readable 是 bg 上看得清的字色。
-func readable(bg ui.Color) ui.Color {
+func readable(bg Color) Color {
 	if luminance(bg) > 0.4 {
-		return ui.Hex("#1f2328")
+		return style.Hex("#1f2328")
 	}
-	return ui.Hex("#e6edf3")
+	return style.Hex("#e6edf3")
 }
 
 // sized 是 s 写了 p（不是 auto）。
@@ -191,36 +190,36 @@ func atoi(v string, def int) int {
 	return n
 }
 
-func alignOf(v string) (ui.Align, bool) {
+func alignOf(v string) (style.Alignment, bool) {
 	switch strings.TrimSpace(strings.ToLower(v)) {
 	case "flex-start", "start", "left", "self-start":
-		return ui.Start, true
+		return style.Start, true
 	case "center", "safe center":
-		return ui.Center, true
+		return style.Center, true
 	case "flex-end", "end", "right", "self-end":
-		return ui.End, true
+		return style.End, true
 	case "stretch", "normal":
-		return ui.Stretch, true
+		return style.Stretch, true
 	case "baseline", "first baseline", "last baseline":
-		return ui.Baseline, true
+		return style.Baseline, true
 	case "space-between":
-		return ui.SpaceBetween, true
+		return style.SpaceBetween, true
 	case "space-around":
-		return ui.SpaceAround, true
+		return style.SpaceAround, true
 	case "space-evenly":
-		return ui.SpaceEvenly, true
+		return style.SpaceEvenly, true
 	}
 	return 0, false
 }
 
-func textAlign(v string) ui.Align {
+func textAlign(v string) style.Alignment {
 	switch v {
 	case "center":
-		return ui.Center
+		return style.Center
 	case "right", "end":
-		return ui.End
+		return style.End
 	}
-	return ui.Start
+	return style.Start
 }
 
 // ---- 分类
@@ -276,140 +275,111 @@ func (h *hnode) blank() bool {
 // ---- <pre> 原生块
 
 // preBlock 画未设样式的 <pre><code>：套用主题代码块底色、边框、圆角、横向滚动与语法高亮。
-func (r *hctx) preBlock(h *hnode, pk parentKind) ui.Element {
-	c := r.c
+func (r *hctx) preBlock(h *hnode, pk parentKind) *slot {
 	th := &r.st.th
 	bx := h.box
 	tx := &r.st.o.Strings
-	box := ui.Column(c).Direction(ui.LeftToRight).Background(th.CodeBlockBackground).
-		Border(1, th.CodeBlockBorder).AlignSelf(ui.Stretch).Clip()
+	box := fixed(ui.Column().Role(ui.RoleGroup).Label(codeLabel(tx.or(tx.Code, "Code"), bx.preLang)))
+	box.Style(codeBoxLook(th), style.Radius(th.CodeBlockRadius))
 	if bx.hasRad {
-		box.Radius(bx.rad[0], bx.rad[1], bx.rad[2], bx.rad[3])
-	} else {
-		box.Radius(th.CodeBlockRadius)
+		box.Style(corners(bx.rad))
 	}
-	if bx.width.set {
-		if bx.width.pct {
-			box.WidthPercent(bx.width.v)
-		} else {
-			box.Width(bx.width.v)
-		}
-	}
-	if bx.maxWidth.set {
-		if bx.maxWidth.pct {
-			box.MaxWidthPercent(bx.maxWidth.v)
-		} else {
-			box.MaxWidth(bx.maxWidth.v)
-		}
-	}
-	r.preBox(box, bx)
-	box.Role(ui.RoleGroup).Label(codeLabel(tx.or(tx.Code, "Code"), bx.preLang))
+	// 底色、边框、字体留主题代码块的（作者写了底色或边框的不走 preBlock）
+	r.sizes(box, bx)
+	r.effects(box, bx)
 	r.place(box, h, pk)
-	pad := em(th, th.CodeBlockPadding)
+	pad := style.Padding(em(th, th.CodeBlockPadding))
+	if bx.hasPad {
+		pad = edges(style.Padding, bx.pad)
+	}
 	prevBg, prevInk := r.bg, r.ink
 	r.bg = over(th.CodeBlockBackground, prevBg)
-	r.ink = ui.Color{}
-	box.Children(func() {
-		var outer ui.Element
-		if r.st.o.WrapCode {
-			outer = ui.Column(c)
-		} else {
-			outer = ui.ScrollHorizontal(c)
-		}
-		outer.Direction(ui.LeftToRight).AlignSelf(ui.Stretch).Font(th.CodeFont).FontSize(em(th, th.CodeSize)).LineHeight(th.CodeLineHeight)
-		outer.Children(func() {
-			col := ui.Column(c)
-			if bx.hasPad {
-				col.Padding(bx.pad[0], bx.pad[1], bx.pad[2], bx.pad[3])
-			} else {
-				col.Padding(pad)
-			}
-			if !r.st.o.WrapCode {
-				col.Shrink(0)
-			}
-			col.Children(func() {
-				if bx.prePlain {
-					el := ui.RichText(c, bx.preSpans...)
-					if !r.st.o.WrapCode {
-						el.NoWrap()
-					}
-					if r.block >= 0 {
-						r.st.note(el.ID(), r.block, -2)
-					}
-					return
-				}
+	r.ink = Color{}
+	box.el.Children(func() {
+		codeScroller(th, r.st.o.WrapCode, pad, func() {
+			if !bx.prePlain {
 				r.flow(h)
-			})
+				return
+			}
+			r.st.note(ui.Spans(uiSpans(bx.preSpans)).Style(style.NoWrap(!r.st.o.WrapCode)), r.row, lineHTML)
 		})
 	})
 	r.bg, r.ink = prevBg, prevInk
 	return box
 }
 
-// preBox 给代码块样子的 <pre> 上作者写的尺寸、位置和效果（高度、最小 / 最大尺寸、透明度、visibility、阴影、定位、层级）；
-// 底色、边框、字体留主题代码块的（作者写了底色或边框的不走 preBlock）。
-func (r *hctx) preBox(el ui.Element, bx *resolvedBox) {
-	if bx.height.set {
-		if bx.height.pct {
-			el.HeightPercent(bx.height.v)
-		} else {
-			el.Height(bx.height.v)
+// len 是 d 的长度：百分数对着父元素，别的是 px。
+func (d dimVal) len() style.Length {
+	if d.pct {
+		return style.Percent(d.v)
+	}
+	return style.Offset(d.v)
+}
+
+// edges 是四边（上右下左）的内外边距、边框宽。
+func edges(f func(float32, ...float32) style.Attr, v [4]float32) style.Attr {
+	return f(v[0], v[1], v[2], v[3])
+}
+
+func corners(v [4]float32) style.Attr { return style.Radius(v[0], v[1], v[2], v[3]) }
+
+// sizes 上作者写的宽高和最大最小。
+func (r *hctx) sizes(el *slot, bx *resolvedBox) {
+	for _, d := range [...]struct {
+		v  *dimVal
+		at func(style.Length) style.Attr
+	}{
+		{&bx.width, style.Width[style.Length]}, {&bx.height, style.Height[style.Length]},
+		{&bx.minWidth, style.MinWidth[style.Length]}, {&bx.maxWidth, style.MaxWidth[style.Length]},
+		{&bx.minHeight, style.MinHeight[style.Length]}, {&bx.maxHeight, style.MaxHeight[style.Length]},
+	} {
+		if d.v.set {
+			el.Style(d.at(d.v.len()))
 		}
 	}
-	if bx.minWidth.set {
-		if bx.minWidth.pct {
-			el.MinWidthPercent(bx.minWidth.v)
-		} else {
-			el.MinWidth(bx.minWidth.v)
-		}
-	}
-	if bx.minHeight.set {
-		el.MinHeight(bx.minHeight.v)
-	}
-	if bx.maxHeight.set {
-		el.MaxHeight(bx.maxHeight.v)
-	}
+}
+
+// effects 上阴影、透明度、裁剪、定位和层级。
+func (r *hctx) effects(el *slot, bx *resolvedBox) {
 	if bx.hasShadow {
-		el.Shadow(bx.shadowX, bx.shadowY, bx.shadowBlur, bx.shadowSpread, bx.shadowCol)
+		el.Style(style.Shadow(style.BoxShadow{X: bx.shadowX, Y: bx.shadowY, Blur: bx.shadowBlur, Spread: bx.shadowSpread, Color: bx.shadowCol}))
 	}
 	if bx.hasOpacity {
-		el.Opacity(bx.opacity)
+		el.Style(style.Opacity(bx.opacity))
 	}
-	if bx.posKind != 0 {
-		if bx.posKind == 2 {
-			el.Absolute()
-		}
-		if bx.hasOffsets {
-			applyOffsets(el, bx.offsets)
+	if bx.clip {
+		el.Style(style.Overflow(style.Clip))
+	}
+	if bx.posKind == 2 {
+		el.Style(style.Position(style.Absolute))
+	}
+	for k, at := range [4]func(style.Length) style.Attr{style.Top[style.Length], style.Right[style.Length], style.Bottom[style.Length], style.Left[style.Length]} {
+		if bx.offsets[k].set {
+			el.Style(at(bx.offsets[k].len()))
 		}
 	}
 	if bx.hasZIndex {
-		el.ZIndex(bx.zIndex)
+		el.Style(style.ZIndex(bx.zIndex))
 	}
 }
 
 // ---- 块
 
 // node 画一个元素：块、flex、grid、表格、<details>、未设样式的 <pre>，或者 flex / grid 里被当成块的行内元素。
-func (r *hctx) node(h *hnode, pk parentKind) ui.Element {
-	c := r.c
+func (r *hctx) node(h *hnode, pk parentKind) *slot {
 	if r.depth >= maxHTMLDepth {
-		return ui.Box(c)
+		return fixed(ui.Box())
 	}
 	r.depth++
 	defer func() { r.depth-- }()
 	bx := h.box
 	switch h.tag {
 	case "img":
-		el := r.img(h, "")
-		r.place(el, h, pk)
-		return el
+		return r.place(r.img(h, ""), h, pk)
 	case "picture":
-		el := r.picture(h)
-		r.place(el, h, pk)
-		return el
+		return r.place(r.picture(h), h, pk)
 	case "details":
-		return r.details(h, pk)
+		return r.detailsNode(h, pk)
 	case "pre":
 		if bx.prePlain || bx.preStyledFallback {
 			return r.preBlock(h, pk)
@@ -419,7 +389,7 @@ func (r *hctx) node(h *hnode, pk parentKind) ui.Element {
 	if d == dispTable || d == dispInlineTable {
 		return r.tableNode(h, pk)
 	}
-	var el ui.Element
+	var el *slot
 	kind := pkBlock
 	switch d {
 	case dispFlex, dispInlineFlex:
@@ -428,20 +398,20 @@ func (r *hctx) node(h *hnode, pk parentKind) ui.Element {
 	case dispGrid, dispInlineGrid:
 		el, kind = r.gridContainer(bx)
 	default:
-		el = ui.Column(c).AlignItems(ui.Stretch)
+		el = fixed(ui.Column())
 	}
 	if kind != pkBlock {
 		if bx.gapX > 0 {
-			el.GapX(bx.gapX)
+			el.Style(style.GapX(bx.gapX))
 		}
 		if bx.gapY > 0 {
-			el.GapY(bx.gapY)
+			el.Style(style.GapY(bx.gapY))
 		}
 	}
 	prevBg, prevInk := r.bg, r.ink
 	r.box(el, h)
 	r.place(el, h, pk)
-	el.Children(func() {
+	el.el.Children(func() {
 		if d == dispListItem {
 			r.marker(h)
 		}
@@ -456,7 +426,7 @@ func (r *hctx) node(h *hnode, pk parentKind) ui.Element {
 }
 
 type flowItem struct {
-	el         ui.Element
+	el         *slot
 	h          *hnode
 	mt, mb     float32
 	ml, mr     float32
@@ -488,7 +458,7 @@ func (r *hctx) flowKids(h *hnode, kids []*hnode) {
 			return
 		}
 		if el, ok := r.inline(h, run, pkBlock); ok {
-			items = append(items, flowItem{el: el})
+			items = append(items, flowItem{el: fixed(el)})
 		}
 		if len(runScratch) > 0 {
 			runScratch = runScratch[:0]
@@ -550,18 +520,18 @@ func (r *hctx) flowKids(h *hnode, kids []*hnode) {
 		}
 		l, rt := it.ml, it.mr
 		if it.autoL {
-			l = ui.Auto
+			l = style.AutoMargin
 		}
 		if it.aut {
-			rt = ui.Auto
+			rt = style.AutoMargin
 		}
-		it.el.Margin(top, rt, bot, l)
+		it.el.Style(style.Margin(top, rt, bot, l))
 		if it.autoL || it.aut {
 			switch {
 			case it.autoL && it.aut:
-				it.el.AlignSelf(ui.Center)
+				it.el.Style(style.AlignSelf(style.Center))
 			case it.autoL:
-				it.el.AlignSelf(ui.End)
+				it.el.Style(style.AlignSelf(style.End))
 			}
 		}
 		prev = it.mb
@@ -602,49 +572,16 @@ func (r *hctx) borderW(s *css.Style, side string) float32 {
 }
 
 // box 把预解析好的 resolvedBox 属性上到 el，并就地更新 r.bg / r.ink 供孩子使用（调用方恢复）。
-func (r *hctx) box(el ui.Element, h *hnode) {
+func (r *hctx) box(el *slot, h *hnode) {
 	bx := h.box
-	if bx.width.set {
-		if bx.width.pct {
-			el.WidthPercent(bx.width.v)
-		} else {
-			el.Width(bx.width.v)
-		}
-	}
-	if bx.height.set {
-		if bx.height.pct {
-			el.HeightPercent(bx.height.v)
-		} else {
-			el.Height(bx.height.v)
-		}
-	}
-	if bx.minWidth.set {
-		if bx.minWidth.pct {
-			el.MinWidthPercent(bx.minWidth.v)
-		} else {
-			el.MinWidth(bx.minWidth.v)
-		}
-	}
-	if bx.maxWidth.set {
-		if bx.maxWidth.pct {
-			el.MaxWidthPercent(bx.maxWidth.v)
-		} else {
-			el.MaxWidth(bx.maxWidth.v)
-		}
-	}
-	if bx.minHeight.set {
-		el.MinHeight(bx.minHeight.v)
-	}
-	if bx.maxHeight.set {
-		el.MaxHeight(bx.maxHeight.v)
+	r.sizes(el, bx)
+	if bx.bg.A > 0 {
+		el.Style(style.Background(bx.bg))
 	}
 	if bx.hasGrad {
-		el.Gradient(bx.gradFrom, bx.gradTo, bx.gradAngle)
+		el.Style(ui.GradientFill(ui.LinearGradient{From: bx.gradFrom, To: bx.gradTo, Angle: bx.gradAngle}))
 	}
-	if bx.bg.A > 0 {
-		el.Background(bx.bg)
-	}
-	var textCol ui.Color
+	var textCol Color
 	if bx.hasColorCache && r.bg == bx.parentBg && r.ink == bx.parentInk {
 		r.bg, r.ink = bx.effBg, bx.childInk
 		textCol = bx.resolvedColor
@@ -652,7 +589,7 @@ func (r *hctx) box(el ui.Element, h *hnode) {
 		if bx.bg.A > 0 {
 			eff := over(bx.bg, r.bg)
 			r.bg = eff
-			r.ink = ui.Color{}
+			r.ink = Color{}
 			if bx.isRootColor && contrast(r.rootCol, eff) < 3 {
 				r.ink = readable(eff)
 			}
@@ -660,89 +597,34 @@ func (r *hctx) box(el ui.Element, h *hnode) {
 		textCol = resolveTextColor(bx.color, bx.isRootColor, r.bg, r.ink)
 	}
 	switch bx.borderMode {
-	case 1:
-		el.Border(bx.bw[0], bx.borderCol)
+	case 1, 2:
+		el.Style(edges(style.BorderWidth, bx.bw), style.BorderColor(bx.borderCol))
 		if bx.borderDashed {
-			el.BorderStyle(ui.BorderDashed)
-		}
-	case 2:
-		el.BorderWidth(bx.bw[0], bx.bw[1], bx.bw[2], bx.bw[3]).BorderColor(bx.borderCol)
-		if bx.borderDashed {
-			el.BorderStyle(ui.BorderDashed)
+			el.Style(style.BorderStyle(style.Dashed))
 		}
 	case 3:
-		el.Draw(bx.drawBorders)
+		el.el.Draw(bx.drawBorders)
 	}
 	if bx.hasPad {
-		el.Padding(bx.pad[0], bx.pad[1], bx.pad[2], bx.pad[3])
+		el.Style(edges(style.Padding, bx.pad))
 	}
 	if bx.hasRad {
-		el.Radius(bx.rad[0], bx.rad[1], bx.rad[2], bx.rad[3])
+		el.Style(corners(bx.rad))
 	}
-	if bx.hasShadow {
-		el.Shadow(bx.shadowX, bx.shadowY, bx.shadowBlur, bx.shadowSpread, bx.shadowCol)
-	}
-	if bx.hasOpacity {
-		el.Opacity(bx.opacity)
-	}
-	if bx.clip {
-		el.Clip()
-	}
-	if bx.posKind != 0 {
-		if bx.posKind == 2 {
-			el.Absolute()
-		}
-		if bx.hasOffsets {
-			applyOffsets(el, bx.offsets)
-		}
-	}
-	if bx.hasZIndex {
-		el.ZIndex(bx.zIndex)
-	}
+	r.effects(el, bx)
 	// 字（孩子里的 Text、列表的记号用）
-	el.TextColor(textCol).FontSize(bx.fontSize)
+	el.Style(style.TextColor(textCol), style.FontSize(bx.fontSize))
 	if bx.fontWeight > 0 && bx.fontWeight != 400 {
-		el.FontWeight(bx.fontWeight)
+		el.Style(style.FontWeight(bx.fontWeight))
 	}
 	if bx.italic {
-		el.Italic()
+		el.Style(style.Italic(true))
 	}
 	if bx.font != "" {
-		el.Font(bx.font)
+		el.Style(style.Font(bx.font))
 	}
 	if bx.lineHeight > 0 {
-		el.LineHeight(bx.lineHeight)
-	}
-}
-
-func applyOffsets(el ui.Element, off [4]dimVal) {
-	if off[0].set {
-		if off[0].pct {
-			el.TopPercent(off[0].v)
-		} else {
-			el.Top(off[0].v)
-		}
-	}
-	if off[1].set {
-		if off[1].pct {
-			el.RightPercent(off[1].v)
-		} else {
-			el.Right(off[1].v)
-		}
-	}
-	if off[2].set {
-		if off[2].pct {
-			el.BottomPercent(off[2].v)
-		} else {
-			el.Bottom(off[2].v)
-		}
-	}
-	if off[3].set {
-		if off[3].pct {
-			el.LeftPercent(off[3].v)
-		} else {
-			el.Left(off[3].v)
-		}
+		el.Style(style.LineHeight(bx.lineHeight))
 	}
 }
 
@@ -785,14 +667,14 @@ func (r *hctx) lineHeight(s *css.Style, fs float32) float32 {
 }
 
 // gradient 读 linear-gradient(角度?, 颜色, …, 颜色)：取头尾两个颜色。
-func (r *hctx) gradient(v string) (from, to ui.Color, angle float32, ok bool) {
+func (r *hctx) gradient(v string) (from, to Color, angle float32, ok bool) {
 	i := strings.IndexByte(v, '(')
 	if i < 0 || !strings.HasSuffix(v, ")") {
 		return
 	}
 	args := css.SplitComma(v[i+1 : len(v)-1])
 	angle = 180
-	var cols []ui.Color
+	var cols []Color
 	for k, a := range args {
 		a = strings.TrimSpace(a)
 		if k == 0 {
@@ -832,10 +714,10 @@ func (r *hctx) gradient(v string) (from, to ui.Color, angle float32, ok bool) {
 }
 
 // shadow 读 box-shadow 的第一个（inset 的不画）。
-func (r *hctx) shadow(v string, fs float32) (x, y, blur, spread float32, c ui.Color, ok bool) {
+func (r *hctx) shadow(v string, fs float32) (x, y, blur, spread float32, c Color, ok bool) {
 	first := css.SplitComma(v)[0]
 	var ls []float32
-	c = ui.RGBA(0, 0, 0, 0.2)
+	c = style.RGBA(0, 0, 0, 0.2)
 	for _, f := range css.Fields(first) {
 		if strings.EqualFold(f, "inset") {
 			return
@@ -862,7 +744,7 @@ func (r *hctx) shadow(v string, fs float32) (x, y, blur, spread float32, c ui.Co
 }
 
 // paintBorders 画四条边：每条是一个梯形（两头斜着接），颜色可以各不一样，透明的不画——CSS 的三角形就是这样画出来的。
-func paintBorders(p *ui.Painter, r ui.Rect, w [4]float32, c [4]ui.Color) {
+func paintBorders(p *ui.Painter, r ui.Rect, w [4]float32, c [4]Color) {
 	x0, y0, x1, y1 := r.X, r.Y, r.X+r.W, r.Y+r.H
 	t, rt, b, l := w[0], w[1], w[2], w[3]
 	quads := [4][4][2]float32{
@@ -911,7 +793,7 @@ func (h *hnode) itemsBefore() int {
 	return h.before - 1
 }
 
-// marker 画列表项前面的记号：使用预计算好的标号字符串，零分配。
+// marker 画列表项前面的记号：标号是排版时算好的。
 func (r *hctx) marker(h *hnode) {
 	bx := h.box
 	if !bx.hasListMarker {
@@ -919,7 +801,8 @@ func (r *hctx) marker(h *hnode) {
 	}
 	fs := bx.fontSize
 	w := fs * 1.6
-	ui.Text(r.c, bx.listMarker).Absolute().Left(-w).Top(0).Width(w - fs*0.4).TextAlign(ui.End).Unselectable().FontFeatures("tnum")
+	ui.Text(bx.listMarker).Unselectable().Style(style.Position(style.Absolute), style.Left(-w), style.Top(0), style.Width(w-fs*0.4),
+		style.TextAlign(style.End), style.FontFeatures("tnum"))
 }
 
 // alpha 是字母编号（CSS 的 lower-alpha / upper-alpha）：a…z，过了 z 是 aa、ab……；0 和负数没有字母，照十进制。
@@ -957,26 +840,17 @@ func roman(n int) string {
 
 // irun 是一段行内内容建好的字：一个 RichText 的几段（链接是单独的一段）和字里的块。
 type irun struct {
-	pieces  []hpiece
-	objects []mathObject
-	drawFn  func(pa *ui.Painter, at int, rc ui.Rect)
-	align   ui.Align
-	nowrap  bool
-	empty   bool
-}
-
-type hpiece struct {
-	link        int // -1 不是链接；别的是 links 的下标
-	href, title string
-	spans       []ui.Span
+	pieces []piece
+	align  style.Alignment
+	nowrap bool
+	empty  bool
 }
 
 // ib 建一段行内内容的字。
 type ib struct {
 	r     *hctx
 	run   *irun
-	cur   *hpiece
-	runes int
+	cur   *piece
 	depth int
 	space bool // 前面是空白（或行首）：压掉接着的空白
 }
@@ -984,7 +858,7 @@ type ib struct {
 // ictx 是行内元素往里传的：装饰线、行内盒子的底色和圆角、在哪个链接里。
 type ictx struct {
 	underline, strike bool
-	bg                ui.Color
+	bg                Color
 	radius, padX      float32
 	padY              float32
 	link              int
@@ -1130,7 +1004,6 @@ func (r *hctx) inline(parent *hnode, run []*hnode, pk parentKind) (ui.Element, b
 	if allBlank(run) {
 		return ui.Element{}, false
 	}
-	c := r.c
 	hasAtomic := false
 	for _, k := range run {
 		if atomic(k) {
@@ -1140,17 +1013,12 @@ func (r *hctx) inline(parent *hnode, run []*hnode, pk parentKind) (ui.Element, b
 	}
 	if hasAtomic {
 		badgeRow := isImagesOnlyRun(run)
-		var row ui.Element
+		row := ui.Row().Style(style.Wrap(true), style.Align(style.Baseline))
 		if badgeRow {
-			row = ui.Row(c).Wrap().AlignItems(ui.Center).Gap(em(&r.st.th, 0.3))
-		} else {
-			row = ui.Row(c).Wrap().AlignItems(ui.Baseline)
+			row.Style(style.Align(style.Center), style.Gap(em(&r.st.th, 0.3)))
 		}
-		if a := parent.box.textAlign; a != ui.Start {
-			row.Justify(a)
-		}
-		if pk == pkFlex || pk == pkGrid || pk == pkTableCell {
-			row.Shrink(1)
+		if a := parent.box.textAlign; a != style.Start {
+			row.Style(style.Justify(a))
 		}
 		row.Children(func() { r.mixed(parent, run, badgeRow) })
 		return row, true
@@ -1164,10 +1032,7 @@ func (r *hctx) inline(parent *hnode, run []*hnode, pk parentKind) (ui.Element, b
 		return ui.Element{}, false
 	}
 	el := r.richText(ir)
-	el.TextAlign(ir.align)
-	if pk == pkFlex {
-		el.Shrink(1)
-	}
+	el.Style(style.TextAlign(ir.align))
 	return el, true
 }
 
@@ -1178,9 +1043,9 @@ func (r *hctx) mixed(parent *hnode, run []*hnode, badgeRow bool) {
 	}
 	r.depth++
 	defer func() { r.depth-- }()
-	align := ui.Baseline
+	align := style.Baseline
 	if badgeRow {
-		align = ui.Center
+		align = style.Center
 	}
 	textStart := -1
 	flush := func(end int) {
@@ -1215,31 +1080,23 @@ func (r *hctx) mixed(parent *hnode, run []*hnode, badgeRow bool) {
 		flush(idx)
 		switch {
 		case k.tag == "picture":
-			el := r.picture(k)
-			r.place(el, k, pkInline)
+			r.place(r.picture(k), k, pkInline)
 		case k.tag == "img":
-			el := r.img(k, "")
-			r.place(el, k, pkInline)
+			r.place(r.img(k, ""), k, pkInline)
 		case k.tag == "a":
 			gap := float32(0)
 			if badgeRow {
 				gap = em(&r.st.th, 0.3)
 			}
 			if href := k.box.href; href != "" {
-				r.st.linkBox(r.c, href, k.box.title, align, gap, func() {
-					r.mixed(k, k.kids, badgeRow)
-				})
+				r.st.linkBox(linkTo{dest: href, title: k.box.title}, align, gap, func() { r.mixed(k, k.kids, badgeRow) })
 				continue
 			}
-			inner := ui.Row(r.c).Wrap().AlignItems(align)
-			if gap > 0 {
-				inner.Gap(gap)
-			}
-			inner.Children(func() { r.mixed(k, k.kids, badgeRow) })
+			ui.Row().Style(style.Wrap(true), style.Align(align), style.Gap(gap)).Children(func() { r.mixed(k, k.kids, badgeRow) })
 		case k.box.disp == dispInline:
-			inner := ui.Row(r.c).Wrap().AlignItems(align)
+			inner := ui.Row().Style(style.Wrap(true), style.Align(align))
 			if badgeRow {
-				inner.Gap(em(&r.st.th, 0.3))
+				inner.Style(style.Gap(em(&r.st.th, 0.3)))
 			}
 			inner.Children(func() { r.mixed(k, k.kids, badgeRow) })
 		default:
@@ -1250,46 +1107,25 @@ func (r *hctx) mixed(parent *hnode, run []*hnode, badgeRow bool) {
 }
 
 func (r *hctx) richText(ir *irun) ui.Element {
-	c := r.c
-	ps := ir.pieces
-	var el ui.Element
-	if ps[0].link == -1 {
-		el = ui.RichText(c, ps[0].spans...)
-		ps = ps[1:]
-	} else {
-		el = ui.RichText(c)
-	}
-	if len(ps) > 0 {
-		el.Children(func() {
-			for k := range ps {
-				p := &ps[k]
-				if p.link == -1 {
-					ui.RichText(c, p.spans...)
-					continue
-				}
-				r.st.link(c, p.href, p.title, false, func() { ui.RichText(c, p.spans...) })
-			}
-		})
-	}
+	el := ui.RichText(func() { r.st.makePieces(ir.pieces) })
 	if ir.nowrap {
-		el.NoWrap()
+		el.Style(style.NoWrap(true))
 	}
-	if objects := ir.objects; len(objects) > 0 {
-		if ir.drawFn == nil {
-			ir.drawFn = func(pa *ui.Painter, at int, rc ui.Rect) {
-				for k := range objects {
-					if objects[k].rune == at && objects[k].draw != nil {
-						objects[k].draw(pa, rc)
-					}
-				}
-			}
-		}
-		el.DrawObjects(ir.drawFn)
-	}
-	if r.block >= 0 {
-		r.st.note(el.ID(), r.block, -2)
-	}
+	r.st.note(el, r.row, lineHTML)
 	return el
+}
+
+// linkBox 画包着非文字子元素（图片、inline-block）的链接：一行能点的，读屏认得是链接。
+func (st *viewState) linkBox(to linkTo, align style.Alignment, gap float32, children func()) {
+	label := to.title
+	if label == "" {
+		label = to.dest
+	}
+	box := ui.Row().Style(style.Wrap(true), style.Align(align), style.Gap(gap), style.Cursor(style.CursorPointer)).
+		Role(ui.RoleLink).Label(label).Description(to.dest)
+	box.OnClick(func() { st.follow(to) })
+	st.linkTips(box, to)
+	box.Children(children)
 }
 
 func (r *hctx) buildRun(parent *hnode, run []*hnode) *irun {
@@ -1306,12 +1142,15 @@ func (r *hctx) buildRun(parent *hnode, run []*hnode) *irun {
 	// 一段的最后一个空白不要
 	last := &ir.pieces[len(ir.pieces)-1]
 	if n := len(last.spans); n > 0 {
-		last.spans[n-1].Text = strings.TrimRight(last.spans[n-1].Text, " ")
+		last.spans[n-1].text = strings.TrimRight(last.spans[n-1].text, " ")
 	}
 	ir.empty = true
 	for _, p := range ir.pieces {
+		if p.obj != nil {
+			ir.empty = false
+		}
 		for _, sp := range p.spans {
-			if sp.Text != "" {
+			if sp.text != "" {
 				ir.empty = false
 			}
 		}
@@ -1319,9 +1158,9 @@ func (r *hctx) buildRun(parent *hnode, run []*hnode) *irun {
 	return ir
 }
 
-func (b *ib) piece(x ictx) *hpiece {
-	if b.cur == nil || b.cur.link != x.link {
-		b.run.pieces = append(b.run.pieces, hpiece{link: x.link, href: x.href, title: x.title})
+func (b *ib) piece(x ictx) *piece {
+	if b.cur == nil || b.cur.id != x.link || b.cur.obj != nil {
+		b.run.pieces = append(b.run.pieces, piece{id: x.link, to: linkTo{dest: x.href, title: x.title}})
 		b.cur = &b.run.pieces[len(b.run.pieces)-1]
 	}
 	return b.cur
@@ -1496,16 +1335,15 @@ func (b *ib) text(t string, s *css.Style, x ictx) {
 	b.add(text, s, x)
 }
 
-func (b *ib) span(text string, s *css.Style, x ictx) ui.Span {
+func (b *ib) span(text string, s *css.Style, x ictx) span {
 	r := b.r
 	th := &r.st.th
-	sp := ui.Span{Text: text, Font: th.Font, Size: r.fontSize(s), Weight: atoi(s.Get("font-weight"), 400),
-		Underline: x.underline, Strikethrough: x.strike}
+	sp := span{text: text, look: look{font: th.Font, size: r.fontSize(s), weight: atoi(s.Get("font-weight"), 400), under: x.underline, strike: x.strike}}
 	if f := r.family(s); f != "" {
-		sp.Font = f
+		sp.font = f
 	}
 	if fi := s.Get("font-style"); fi == "italic" || fi == "oblique" {
-		sp.Italic = true
+		sp.italic = true
 	}
 	bg, ink := r.bg, r.ink
 	if x.bg.A > 0 {
@@ -1515,19 +1353,19 @@ func (b *ib) span(text string, s *css.Style, x ictx) ui.Span {
 				ink = readable(bg)
 			}
 		}
-		sp.Background, sp.Radius, sp.PaddingX, sp.PaddingY = x.bg, x.radius, x.padX, x.padY
+		sp.bg, sp.radius, sp.padX, sp.padY = x.bg, x.radius, x.padX, x.padY
 	}
 	v := s.Get("color")
-	sp.Color = resolveTextColor(parseColorUI(v), v == r.rootC, bg, ink)
+	sp.color = resolveTextColor(parseColorUI(v), v == r.rootC, bg, ink)
 	if x.linkColor {
-		sp.Color = th.Link
+		sp.color = th.Link
 	}
 	if ls := s.Get("letter-spacing"); ls != "" && ls != "normal" {
-		sp.LetterSpacing = r.px(s, "letter-spacing")
+		sp.spacing = r.px(s, "letter-spacing")
 	}
 	switch s.Get("vertical-align") {
 	case "sub", "super":
-		sp.Size *= 0.8
+		sp.size *= 0.8
 	}
 	return sp
 }
@@ -1535,7 +1373,6 @@ func (b *ib) span(text string, s *css.Style, x ictx) ui.Span {
 func (b *ib) add(text string, s *css.Style, x ictx) {
 	p := b.piece(x)
 	p.spans = append(p.spans, b.span(text, s, x))
-	b.runes += utf8.RuneCountInString(text)
 }
 
 // object 把一个空的 inline-block（色块、圆点）放进字里：一块照它的大小、外边距，画底色和边框。
@@ -1560,7 +1397,7 @@ func (b *ib) object(h *hnode, x ictx) {
 	}
 	ml, mr := clampPosDim(r.px(s, "margin-left")), clampPosDim(r.px(s, "margin-right"))
 	bg := parseColorUI(s.Get("background-color"))
-	var bc [4]ui.Color
+	var bc [4]Color
 	for k, sd := range [4]string{"top", "right", "bottom", "left"} {
 		bc[k] = parseColorUI(s.Get("border-" + sd + "-color"))
 	}
@@ -1574,19 +1411,17 @@ func (b *ib) object(h *hnode, x ictx) {
 	}
 	objW := clampPosDim(ml + w + mr)
 	objH := clampPosDim(hh - descent)
-	b.run.objects = append(b.run.objects, mathObject{rune: b.runes, draw: func(p *ui.Painter, rc ui.Rect) {
+	b.run.pieces = append(b.run.pieces, piece{id: x.link, to: linkTo{dest: x.href, title: x.title}, obj: &object{w: objW, h: objH, depth: descent, draw: func(p *ui.Painter, rc ui.Rect) {
 		box := ui.Rect{X: rc.X + ml, Y: rc.Y, W: w, H: hh}
 		if bg.A > 0 {
 			p.Fill(box, bg, rad)
 		}
 		if bw[0] > 0 && bw[0] == bw[1] && bw[1] == bw[2] && bw[2] == bw[3] && bc[0] == bc[1] && bc[1] == bc[2] && bc[2] == bc[3] {
-			p.Stroke(box, bc[0], rad, bw[0])
+			p.Border(box, bc[0], bw[0], rad)
 		} else if bw != [4]float32{} {
 			paintBorders(p, box, bw, bc)
 		}
-	}})
-	pc := b.piece(x)
-	pc.spans = append(pc.spans, ui.Span{Text: "\uFFFC", Size: fs, ObjectWidth: objW, ObjectHeight: objH, ObjectDescent: descent})
-	b.runes++
+	}}})
+	b.cur = nil
 	b.space = false
 }

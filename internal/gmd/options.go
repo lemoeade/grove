@@ -32,31 +32,35 @@ type Options struct {
 	OnLink func(url string)
 	// CodeLink 让行内代码成链接（`src/app.go` 这种找得到的路径）：给出地址和 true。
 	CodeLink func(code string) (dest string, ok bool)
-	// CodeLinkVer 可选：返回 CodeLink 决议结果的版本号；版本号未变时，段落缓存直接跳过逐个行内代码重查 CodeLink。
+	// CodeLinkVer 可选：CodeLink 决议结果的版本号。视图跟着它读的信号走，号变了才把有行内代码的段落重查一遍；
+	// 没给的话要等 Refresh。
 	CodeLinkVer func() uint64
 	// Preview 给链接一个悬停的预览卡：返回往卡里画东西的函数，nil 是没有（照常显示地址）。
-	Preview func(c *wui.Context, dest string) func(tip wui.Element)
+	Preview func(dest string) func(tip wui.Element)
 	// LoadImage 读图片（在后台 goroutine 里调，同时最多几张）；Image 给了就先用 Image。读好的留在 Options 里、没有字节上限：
 	// 要管住内存的调用方给 Image、自己管缓存（Grove 的预览就是）。
 	LoadImage func(url string) (wui.ImageSource, error)
-	// Image 取图片（在主线程上调，读好了 ok 为 true，读不出来 err 不为空；还在读返回 false，读好了调用方让界面重画）。
+	// Image 取图片（在主线程上调，读好了 ok 为 true，读不出来 err 不为空；还在读返回 false）。它读的信号变了会再问一遍，
+	// 不用信号的调用方读好了调 Refresh。
 	// 给了它 LoadImage 就不用了：调用方自己管缓存。
 	Image func(url string) (src wui.ImageSource, err error, ok bool)
 	// ImageError 把图片加载失败的错误转成占位块上的悬停提示文案；nil 或返回空串时不显示错误提示。
 	ImageError func(error) string
 
 	// CodeBlock 接手代码块的画法，Code 按语言接手（"mermaid"）；DefaultCodeBlock 是不接手时的样子。
-	CodeBlock func(c *wui.Context, b *CodeBlockView)
-	Code      map[string]func(c *wui.Context, b *CodeBlockView)
+	// 钩子在块建的时候跑一次，代码改了要跟着变的在绑定里读 b.Code()。
+	CodeBlock func(b *CodeBlockView)
+	Code      map[string]func(b *CodeBlockView)
 	// WrapCode 让代码块里的长行折行（默认横着滚）。
 	WrapCode bool
 	// Math 画 $$…$$ 的块，InlineMath 把 $…$ 变成段落里的一块（没好返回 false，照 TeX 显示）。
-	Math       func(c *wui.Context, tex string)
+	Math       func(tex string)
 	InlineMath func(tex string, size float32) (InlineObject, bool)
 	// HTML 接手 HTML 块；nil 时用 gmd 自己的 HTML + CSS 排版（HTMLView）。
-	HTML func(c *wui.Context, html string)
-	// Block 先看每一块，接手了返回 true（只有图片的段落、带记号的块……）。
-	Block func(c *wui.Context, d *parser.Document, i int) bool
+	HTML func(html string)
+	// Block 先看每一块，接手了返回 true（只有图片的段落、带记号的块……）。块变了、它读的信号变了、Refresh 以后再问一遍，
+	// 上一遍做的元素换掉。
+	Block func(d *parser.Document, i int) bool
 
 	// ShareSelection：这个视图嵌在另一个 Selectable 的容器里（<details> 的正文、大文件的一段），和外面共用选区，
 	// 自己不再 Selectable、不接复制。
@@ -69,7 +73,20 @@ type Options struct {
 	Strings Strings
 
 	images sync.Map // url → *imageEntry（LoadImage 的缓存）
+	rev    *wui.Signal[int]
 }
+
+// revision 是 Refresh 动的信号，用它的视图都跟着。只在主线程上用。
+func (o *Options) revision() *wui.Signal[int] {
+	if o.rev == nil {
+		o.rev = wui.NewSignal(0)
+	}
+	return o.rev
+}
+
+// Refresh 让用这份选项的视图重新看一遍选项：Theme、CSS 换了，CodeLink、InlineMath、Image、Block 的答案变了。
+// 视图是建一次、之后跟着信号走的，直接改字段它不知道。只在主线程上、事件里调。
+func (o *Options) Refresh() { o.revision().Update(func(n int) int { return n + 1 }) }
 
 // Strings 是视图里写的字。
 type Strings struct {

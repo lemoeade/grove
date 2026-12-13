@@ -1,52 +1,85 @@
 package gmd
 
 import (
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
-	ui "github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
+	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// tableState keeps a table's column widths, which only grow while the
-// table is being written, so that its columns do not jump as its cells
-// fill, and whether it scrolled sideways the last frame.
-type tableState struct {
-	widths, mins []float32
-	sumMax       float32
-	sumMin       float32
-	doc          *parser.Document
-	src          string
-	thRev        uint64
-	base         spanStyle
-	cols         int
-	hasCodeLinks bool
-	codeLinkSet  bool
-	hasLinkVer   bool
-	linkVer      uint64
-	valid        bool
-	seen         bool
-	scroll       bool
-	drawCtx      *ui.Context
-	drawFn       func(p *ui.Painter, r ui.Rect)
+// tableDims 是一张表的列：每列要多宽、最窄多窄，加起来（带边框）是多少，怎么对齐。
+type tableDims struct {
+	widths, mins   []float32
+	sumMax, sumMin float32
+	aligns         []parser.Align
 }
 
-func resizeFloat32(s []float32, n int, keep bool) []float32 {
-	if cap(s) < n {
-		next := make([]float32, n)
-		if keep {
-			copy(next, s)
+func sameDims(a, b tableDims) bool {
+	return slices.Equal(a.widths, b.widths) && slices.Equal(a.mins, b.mins) && slices.Equal(a.aligns, b.aligns)
+}
+
+// syncTable 让表格的行、格和列宽跟着第 j 块。
+func (st *viewState) syncTable(r *blockRow, j int, base spanStyle) {
+	d := st.doc
+	th := &st.th
+	b := d.Block(j)
+	cols := len(b.Align)
+	padX := em(th, th.TableCellPadding[0])
+	dims := tableDims{widths: make([]float32, cols), mins: make([]float32, cols), sumMax: 2, sumMin: 2, aligns: slices.Clone(b.Align)} // 2 是表格的边框
+	if b.Open && r.dims != nil {
+		// 还在写的表格列只变宽，填着格子不来回跳
+		old := r.dims.Peek()
+		copy(dims.widths, old.widths)
+		copy(dims.mins, old.mins)
+	}
+	var rows []*blockRow
+	for k := j + 1; k < b.Next; k = d.Block(k).Next {
+		row := st.rowOf(r, k)
+		row.setNumber(len(rows))
+		cs := base
+		if row.key.header {
+			cs.weight = int(th.StrongWeight)
 		}
-		return next
+		var cells []*blockRow
+		for i := k + 1; i < d.Block(k).Next && len(cells) < cols; i = d.Block(i).Next {
+			cell := st.rowOf(row, i)
+			n := len(cells)
+			cell.setNumber(n)
+			st.syncPara(cell, i, cs)
+			p := &cell.para
+			if !p.measured {
+				p.width, p.minWidth, p.measured = 0, 0, true
+				for _, pc := range p.pieces {
+					if pc.obj != nil {
+						p.width += pc.obj.w
+						p.minWidth = max(p.minWidth, pc.obj.w)
+						continue
+					}
+					p.width += st.measure(pc.spans, "")
+					p.minWidth = max(p.minWidth, st.minContent(pc.spans))
+				}
+				p.minWidth = min(p.minWidth, p.width)
+			}
+			dims.widths[n] = max(dims.widths[n], p.width+2*padX+1)
+			dims.mins[n] = max(dims.mins[n], p.minWidth+2*padX+1)
+			cells = append(cells, cell)
+		}
+		st.setKids(row, cells)
+		rows = append(rows, row)
 	}
-	old := len(s)
-	s = s[:n]
-	if !keep {
-		clear(s)
-	} else if old < n {
-		clear(s[old:n])
+	st.setKids(r, rows)
+	for k := range dims.widths {
+		dims.sumMax += dims.widths[k]
+		dims.sumMin += dims.mins[k]
 	}
-	return s
+	if r.dims == nil {
+		r.dims = wui.NewSignalFunc(dims, sameDims)
+		return
+	}
+	r.dims.Set(dims)
 }
 
 // table builds a table the way a browser's automatic table layout does (VS
@@ -57,161 +90,82 @@ func resizeFloat32(s []float32, n int, keep bool) []float32 {
 // columns giving way in proportion to what they ask, so a long column wraps
 // more than a short one and none collapses to a letter a line; only a
 // table whose min-content widths do not fit scrolls sideways.
-func (st *viewState) table(c *ui.Context, i int, base spanStyle) ui.Element {
-	d := st.doc
+func (st *viewState) table(r *blockRow) {
 	th := &st.th
-	b := d.Block(i)
-	if st.tables == nil {
-		st.tables = map[int]*tableState{}
-	}
-	ts := st.tables[b.Start]
-	if ts == nil {
-		ts = &tableState{}
-		st.tables[b.Start] = ts
-	}
-	ts.seen = true
-	cols := len(b.Align)
-	padX, padY := em(th, th.TableCellPadding[0]), em(th, th.TableCellPadding[1])
-	src := d.Source()
-	ver, hasVer := st.curCodeLinkVer()
-	codeLinkSet := st.o.CodeLink != nil
-	hit := ts.valid && !b.Open && ts.doc == d && ts.src == src && ts.thRev == st.thRev && ts.base == base && ts.cols == cols &&
-		ts.codeLinkSet == codeLinkSet && (!ts.hasCodeLinks || !codeLinkSet || (hasVer && ts.hasLinkVer && ts.linkVer == ver))
-	var widths, mins []float32
-	var sumMax, sumMin float32
-	if hit {
-		widths, mins = ts.widths, ts.mins
-		sumMax, sumMin = ts.sumMax, ts.sumMin
-	} else {
-		// 复用底层切片，避免每帧分配两份列宽数组；闭合表格缓存计算结果，稳态帧直接跳过单元格扫描。
-		ts.widths = resizeFloat32(ts.widths, cols, b.Open)
-		ts.mins = resizeFloat32(ts.mins, cols, b.Open)
-		widths, mins = ts.widths, ts.mins
-		hasCodeLinks := false
-		for r := i + 1; r < d.Block(i).Next; r = d.Block(r).Next {
-			row := d.Block(r)
-			k := 0
-			for cell := r + 1; cell < d.Block(r).Next; cell = d.Block(cell).Next {
-				if k >= cols {
-					break
+	// 横着滚的栏里“占满”没有意义（v1 里那儿的宽是无穷大），所以放不下最窄的排法时才滚；这一栏多宽是上一帧排出来的。
+	wrap := wui.Column()
+	width := wrap.Size()
+	scroll := wui.NewMemo(func() bool { return r.dims.Get().sumMin > width.Get().Width+0.5 && width.Get().Width > 0 })
+	wrap.Style(s.Dynamic(func() s.Attr {
+		if scroll.Get() {
+			return s.Overflow(s.ScrollX)
+		}
+		return s.Attr{}
+	}))
+	wrap.Children(func() {
+		grid := wui.Column().Role(wui.RoleTable).Style(s.BorderWidth(1), s.BorderColor(th.TableBorder), s.Radius(em(th, 0.3)), s.Overflow(s.Clip),
+			s.NoShrink(true), s.AlignSelf(s.Start), s.Dynamic(func() s.Attr {
+				dims := r.dims.Get()
+				if scroll.Get() {
+					return s.Width(dims.sumMin)
 				}
-				s := base
-				if row.Header {
-					s.weight = th.StrongWeight
-				}
-				p := st.para(cell, s)
-				if len(p.refs) > 0 {
-					hasCodeLinks = true
-				}
-				if !p.measured {
-					p.width, p.minWidth, p.measured = 0, 0, true
-					for _, pc := range p.pieces {
-						pw, _ := c.MeasureText(0, pc.spans...)
-						p.width += pw
-						p.minWidth = max(p.minWidth, minContent(c, pc.spans))
-					}
-					p.minWidth = min(p.minWidth, p.width)
-				}
-				widths[k] = max(widths[k], p.width+2*padX+1)
-				mins[k] = max(mins[k], p.minWidth+2*padX+1)
-				k++
-			}
-		}
-		sumMax, sumMin = 2, 2 // 表格的边框
-		for k := range widths {
-			sumMax += widths[k]
-			sumMin += mins[k]
-		}
-		ts.sumMax, ts.sumMin = sumMax, sumMin
-		ts.doc, ts.src, ts.thRev, ts.base, ts.cols = d, src, st.thRev, base, cols
-		ts.hasCodeLinks, ts.codeLinkSet = hasCodeLinks, codeLinkSet
-		ts.hasLinkVer, ts.linkVer = hasVer, ver
-		ts.valid = !b.Open
-	}
-	// 放不下最窄的排法才横着滚。看上一帧这一栏多宽；这一帧排出来换了（窗口改了宽）就再要一帧
-	wrap := ui.Column(c).AlignSelf(ui.Stretch)
-	if w := wrap.Bounds().W; w > 0 {
-		ts.scroll = sumMin > w+0.5
-	}
-	scroll := ts.scroll
-	ts.drawCtx = c
-	if ts.drawFn == nil {
-		ts.drawFn = func(p *ui.Painter, r ui.Rect) {
-			if r.W > 0 && (ts.sumMin > r.W+0.5) != ts.scroll {
-				ts.drawCtx.Invalidate()
-			}
-		}
-	}
-	wrap.Draw(ts.drawFn)
-	return wrap.Children(func() {
-		body := func() {
-			grid := ui.Column(c).Border(1, th.TableBorder).Radius(em(th, 0.3)).Clip().Shrink(0).Role(ui.RoleTable)
-			if scroll {
-				grid.Width(sumMin)
-			} else {
-				grid.AlignSelf(ui.Start).FillWidth().MaxWidth(sumMax).MinWidth(sumMin)
-			}
-			st.tableRows(c, grid, i, widths, mins, padX, padY, base)
-		}
-		if scroll {
-			ui.ScrollHorizontal(c).AlignSelf(ui.Stretch).Children(body)
-		} else {
-			body()
-		}
+				return s.Of(s.Width(s.Fill), s.MaxWidth(dims.sumMax), s.MinWidth(dims.sumMin))
+			}))
+		grid.Children(func() { wui.For(r.kids, rowKey, func(row *blockRow) { st.tableRow(r, row) }) })
 	})
 }
 
-// tableRows fills a table's grid with its rows: a cell asks for its column's
-// max-content width and shrinks, with the others in its row, down to the
-// column's min-content width, so the columns line up row to row.
-func (st *viewState) tableRows(c *ui.Context, grid ui.Element, i int, widths, mins []float32, padX, padY float32, base spanStyle) {
-	d := st.doc
+// tableRow fills a row of a table: a cell asks for its column's max-content
+// width and shrinks, with the others in its row, down to the column's
+// min-content width, so the columns line up row to row.
+func (st *viewState) tableRow(table, row *blockRow) {
 	th := &st.th
-	b := d.Block(i)
-	cols := len(b.Align)
-	grid.Children(func() {
-		n := 0
-		for r := i + 1; r < d.Block(i).Next; r = d.Block(r).Next {
-			row := d.Block(r)
-			rowEl := ui.Row(c).Role(ui.RoleRow).AlignItems(ui.Stretch)
-			if row.Header {
-				rowEl.Background(th.TableHeader)
-			} else if n%2 == 1 && th.TableStripe.A > 0 {
-				rowEl.Background(th.TableStripe)
-			}
-			if n > 0 {
-				rowEl.BorderWidth(1, 0, 0, 0).BorderColor(th.TableBorder)
-			}
-			header := row.Header
-			rowEl.Children(func() {
-				k := 0
-				for cell := r + 1; cell < d.Block(r).Next; cell = d.Block(cell).Next {
-					if k >= cols {
-						break
-					}
-					s := base
-					role := ui.RoleCell
-					if header {
-						s.weight = th.StrongWeight
-						role = ui.RoleColumnHeader
-					}
-					box := ui.Column(c).Width(widths[k]).Shrink(1).MinWidth(mins[k]).Padding(padY, padX).Role(role)
-					if k > 0 {
-						box.BorderWidth(0, 0, 0, 1).BorderColor(th.TableBorder)
-					}
-					align := ui.Start
-					switch b.Align[k] {
-					case parser.AlignCenter:
-						align = ui.Center
-					case parser.AlignRight:
-						align = ui.End
-					}
-					box.Children(func() { st.paragraph(c, cell, s).TextAlign(align) })
-					k++
-				}
-			})
-			n++
+	padX, padY := em(th, th.TableCellPadding[0]), em(th, th.TableCellPadding[1])
+	header := row.key.header
+	el := wui.Row().Role(wui.RoleRow).Style(s.Align(s.Stretch), s.BorderColor(th.TableBorder), s.Dynamic(func() s.Attr {
+		n := row.number.Get()
+		var at s.Attr
+		if header {
+			at = s.Background(th.TableHeader)
+		} else if n%2 == 1 && th.TableStripe.A > 0 {
+			at = s.Background(th.TableStripe)
 		}
+		if n > 0 {
+			at = s.Of(at, s.BorderWidth(1, 0, 0, 0))
+		}
+		return at
+	}))
+	el.Children(func() {
+		wui.For(row.kids, rowKey, func(cell *blockRow) {
+			role := wui.RoleCell
+			if header {
+				role = wui.RoleColumnHeader
+			}
+			box := wui.Column().Role(role).Style(s.Padding(padY, padX), s.BorderColor(th.TableBorder), s.Dynamic(func() s.Attr {
+				n, dims := cell.number.Get(), table.dims.Get()
+				var at s.Attr
+				if n < len(dims.widths) {
+					at = s.Of(s.Width(dims.widths[n]), s.MinWidth(dims.mins[n]))
+				}
+				if n > 0 {
+					at = s.Of(at, s.BorderWidth(0, 0, 0, 1))
+				}
+				return at
+			}))
+			box.Children(func() {
+				st.paragraph(cell).Style(s.TextAlign(func() s.Alignment {
+					if n, dims := cell.number.Get(), table.dims.Get(); n < len(dims.aligns) {
+						switch dims.aligns[n] {
+						case parser.AlignCenter:
+							return s.Center
+						case parser.AlignRight:
+							return s.End
+						}
+					}
+					return s.Start
+				}))
+			})
+		})
 	})
 }
 
@@ -220,7 +174,7 @@ func (st *viewState) tableRows(c *ui.Context, grid ui.Element, i int, widths, mi
 // each CJK character. The text shaper would break a long word between any
 // two letters where it must, which is no measure of it. Only the longest
 // few pieces are measured.
-func minContent(c *ui.Context, spans []ui.Span) float32 {
+func (st *viewState) minContent(spans []span) float32 {
 	type seg struct {
 		span  int
 		text  string
@@ -229,7 +183,7 @@ func minContent(c *ui.Context, spans []ui.Span) float32 {
 	var segs []seg
 	most := 0
 	for k, sp := range spans {
-		t := sp.Text
+		t := sp.text
 		start := -1
 		cut := func(end int) {
 			if start >= 0 && end > start {
@@ -265,9 +219,8 @@ func minContent(c *ui.Context, spans []ui.Span) float32 {
 			continue
 		}
 		sp := spans[sg.span]
-		sp.Text = sg.text
-		sw, _ := c.MeasureText(0, sp)
-		w = max(w, sw)
+		sp.text = sg.text
+		w = max(w, st.measure([]span{sp}, ""))
 		measured++
 	}
 	return w

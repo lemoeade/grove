@@ -73,27 +73,26 @@ func parseSheetCached(src string) *css.Sheet {
 // HTML 块的排版：x/net/html 解析成树，internal/css 按全文的 <style>、style= 和默认样式层叠出每个元素的样式，
 // 再照样式摆成 mygo 的元素——块是 Column（上下外边距合并），一段行内内容是一个 RichText（链接是里面的 wui.Link，
 // 有底色、圆角的行内元素是带底色的字，空的 inline-block 是字里的一块），flex 是 Row / Column，grid 是 Grid，
-// position: absolute 是 Absolute。画不出来的（浮动、transform、动画、伪类状态）照静态的、不浮动的样子摆。
+// position: absolute 是 Absolute。元素建一次，HTML、样式表、主题变了整块重做。画不出来的（浮动、transform、动画、伪类状态）照静态的、不浮动的样子摆。
 
-// htmlState 是一个 HTML 块解析、排好样式并预解析盒子属性的树：源码、样式表和深浅主题没变就一直用它。
+// htmlState 是一个 HTML 块解析、排好样式并预解析盒子属性的树：源码、样式表和主题没变就一直用它。
 type htmlState struct {
 	src      string
 	sheet    *css.Sheet
 	dark     bool
 	roots    []*hnode
 	root     *css.Style // 根（块外面的正文）的样式
-	rootNode hnode      // 预建好的根节点，避免 renderHTML 每帧分配
+	rootNode hnode      // 预建好的根节点
 	rootC    string     // 根的 color 字符串
-	rootCol  ui.Color   // 根的 color 颜色值
+	rootCol  Color      // 根的 color 颜色值
 	boxes    []resolvedBox
-	seen     bool
+	thRev    uint64 // 照哪一版样子排的
 }
 
-// sheetCache 是全文的样式表：Options.CSS 加上文档里 HTML 块的 <style>。src 是收的时候的源码。
+// sheetCache 是全文的样式表：key 是 Options.CSS 加上文档里 HTML 块的 <style>。
 type sheetCache struct {
-	src, css string
-	key      string
-	sheet    *css.Sheet
+	key   string
+	sheet *css.Sheet
 }
 
 // hnode 是树上的一个节点：元素（tag 不空）或文字。
@@ -312,12 +311,12 @@ func invisible(src string) bool {
 	return strings.TrimSpace(invisibleRe.ReplaceAllString(src, "")) == ""
 }
 
-// cssSheet 是全文的样式表：源码没变就用上次的；收出来的 CSS 和上次一样也还是上次那份（HTML 块的样式不用重排）。
+// cssSheet 是全文的样式表，一次同步收一遍；收出来的 CSS 和上次一样就还是上次那份（HTML 块的样式不用重排）。
 func (st *viewState) cssSheet() *css.Sheet {
-	src := st.doc.Source()
-	if st.sheet != nil && st.sheet.src == src && st.sheet.css == st.o.CSS {
+	if st.sheet != nil && st.sheetPass == st.pass {
 		return st.sheet.sheet
 	}
+	st.sheetPass = st.pass
 	var b strings.Builder
 	b.WriteString(st.o.CSS)
 	d := st.doc
@@ -325,7 +324,7 @@ func (st *viewState) cssSheet() *css.Sheet {
 		if d.Block(i).Kind != parser.HTMLBlock {
 			continue
 		}
-		for _, s := range styles(st.blockLines(i)) {
+		for _, s := range styles(d.Lines(i)) {
 			if st.o.CSS != "" && strings.Contains(st.o.CSS, s) {
 				continue
 			}
@@ -333,12 +332,14 @@ func (st *viewState) cssSheet() *css.Sheet {
 			b.WriteString(s)
 		}
 	}
-	key := b.String()
-	if st.sheet != nil && st.sheet.key == key {
-		st.sheet.src, st.sheet.css = src, st.o.CSS
-		return st.sheet.sheet
+	return st.useSheet(b.String())
+}
+
+// useSheet 是 key 这份 CSS 解析好的样子；和上次一样就是上次那份（指针也一样，HTML 块靠它认样式变没变）。
+func (st *viewState) useSheet(key string) *css.Sheet {
+	if st.sheet == nil || st.sheet.key != key {
+		st.sheet = &sheetCache{key: key, sheet: parseSheetCached(key)}
 	}
-	st.sheet = &sheetCache{src: src, css: st.o.CSS, key: key, sheet: parseSheetCached(key)}
 	return st.sheet.sheet
 }
 
@@ -407,33 +408,72 @@ func hasStyleTag(l string) bool {
 
 var styleAttrRe = regexp.MustCompile(`style\s*=\s*(?:"([^"]*)"|'([^']*)')`)
 
-// htmlBlock 画第 i 块（HTML）：没有 Options.HTML 时到这里。
-func (st *viewState) htmlBlock(c *ui.Context, i int, src string) ui.Element {
-	if st.htmls == nil {
-		st.htmls = map[int]*htmlState{}
+// syncHTML 让 r（HTML 块，或只有 <img> 这些标签的段落）跟着源码 src：什么都不显示的是 nil；排过的没变就用上次的。
+func (st *viewState) syncHTML(r *blockRow, src string) {
+	if r.html == nil {
+		r.html = ui.NewSignal[*htmlState](nil)
 	}
-	start := st.doc.Block(i).Start
+	old := r.html.Peek()
+	if st.o.HTML != nil && r.key.images == 0 {
+		// 调用方自己画：这里只要知道它显不显示
+		if invisible(src) {
+			r.html.Set(nil)
+			r.setText("")
+			return
+		}
+		r.setText(src)
+		if old == nil {
+			r.html.Set(&htmlState{src: src})
+		}
+		return
+	}
 	sheet := st.cssSheet()
-	hs := st.htmls[start]
-	if hs == nil || hs.src != src || hs.sheet != sheet || hs.dark != st.uiTh.Dark {
-		hs = st.layoutHTML(src, sheet)
-		st.htmls[start] = hs
+	if old != nil && old.src == src && old.sheet == sheet && old.thRev == st.thRev {
+		return
 	}
-	hs.seen = true
-	return st.renderHTML(c, hs, i)
+	if r.key.images == 0 && invisible(src) {
+		r.html.Set(nil)
+		return
+	}
+	r.html.Set(st.layoutHTML(src, sheet))
 }
 
-// HTMLView 画一段 HTML（按 Options.CSS 和它自己的 <style>）：先查缓存命中，未命中才解析 <style> 与布局树。
-func (o *Options) HTMLView(c *ui.Context, src string) ui.Element {
-	if o == nil {
-		o = &defaultOptions
+// htmlContent 画 r 的 HTML。
+func (st *viewState) htmlContent(r *blockRow) {
+	if st.o.HTML != nil && r.key.images == 0 {
+		ui.DynamicOn(r.text.Get, func(src string) {
+			if src != "" {
+				st.making(r, func() { st.o.HTML(src) })
+			}
+		})
+		return
 	}
-	box := ui.Column(c).AlignSelf(ui.Stretch)
-	st := *ui.Local(box, htmlKey{}, newState)
-	st.o = o
-	st.theme(c)
-	hs := st.htmlSingle
-	if hs == nil || hs.src != src || st.sheet == nil || st.sheet.css != o.CSS || hs.sheet != st.sheet.sheet || hs.dark != st.uiTh.Dark {
+	ui.DynamicOn(r.html.Get, func(hs *htmlState) {
+		if hs != nil {
+			st.making(r, func() { st.renderHTML(hs, r) })
+		}
+	})
+}
+
+// HTMLView 画一段 HTML（按 Options.CSS 和它自己的 <style>）：src、选项、主题没变就不重新解析、排版。
+func (o *Options) HTMLView[V ui.StringValue](src V) ui.Element {
+	return newStateWith(o).htmlView(stringReader(src))
+}
+
+func (st *viewState) htmlView(src func() string) ui.Element {
+	o := st.o
+	st.setup()
+	r := st.root
+	r.html = ui.NewSignal[*htmlState](nil)
+	box := ui.Column().Style(st.rootLook())
+	box.Children(func() {
+		ui.DynamicOn(r.html.Get, func(hs *htmlState) {
+			if hs != nil {
+				st.renderHTML(hs, r)
+			}
+		})
+	})
+	st.follows(src, func(src string) {
 		key := o.CSS
 		if own := styles(src); len(own) > 0 {
 			var b strings.Builder
@@ -449,20 +489,13 @@ func (o *Options) HTMLView(c *ui.Context, src string) ui.Element {
 			}
 			key = b.String()
 		}
-		if st.sheet == nil || st.sheet.key != key {
-			st.sheet = &sheetCache{src: src, css: o.CSS, key: key, sheet: parseSheetCached(key)}
-		} else {
-			st.sheet.src, st.sheet.css = src, o.CSS
+		sheet := st.useSheet(key)
+		if hs := r.html.Peek(); hs == nil || hs.src != src || hs.sheet != sheet || hs.thRev != st.thRev {
+			r.html.Set(st.layoutHTML(src, sheet))
 		}
-		if hs == nil || hs.src != src || hs.sheet != st.sheet.sheet || hs.dark != st.uiTh.Dark {
-			hs = st.layoutHTML(src, st.sheet.sheet)
-			st.htmlSingle = hs
-		}
-	}
-	return box.Children(func() { st.renderHTML(c, hs, -1) })
+	})
+	return box
 }
-
-type htmlKey struct{}
 
 // declsHasAny 检查行内 CSS 声明里是否显式写了任一属性（用于判断作者是否覆盖了 UA 默认样式）。
 func declsHasAny(decls []css.Decl, props ...string) bool {
@@ -479,7 +512,7 @@ func declsHasAny(decls []css.Decl, props ...string) bool {
 // layoutHTML 解析 src、按 sheet 算每个元素的样式，并预解析静态盒子属性到 resolvedBox。
 func (st *viewState) layoutHTML(src string, sheet *css.Sheet) *htmlState {
 	th := &st.th
-	hs := &htmlState{src: src, sheet: sheet, dark: st.uiTh.Dark, roots: parseHTML(src)}
+	hs := &htmlState{src: src, sheet: sheet, thRev: st.thRev, dark: st.uiTh.Dark, roots: parseHTML(src)}
 	rootPx := th.FontSize
 	decls := []css.Decl{
 		{Prop: "color", Value: hexColor(th.Text)},
@@ -614,7 +647,7 @@ func isHexByte(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
 }
 
-func hexColor(c ui.Color) string {
+func hexColor(c Color) string {
 	const digits = "0123456789abcdef"
 	b := []byte{'#', 0, 0, 0, 0, 0, 0, 0, 0}
 	for k, v := range [4]uint8{c.R, c.G, c.B, c.A} {

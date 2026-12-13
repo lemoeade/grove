@@ -3,6 +3,7 @@ package gmd
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	ui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/css"
@@ -10,125 +11,131 @@ import (
 
 // ---- <details> 折叠块
 
-type detailsOpenKey struct{}
-
 var (
 	chevronRightIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5l4.5 4.5L6 12.5"/></svg>`))
 	chevronDownIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6l4.5 4.5L12.5 6"/></svg>`))
 )
 
-// details 原生画 <details>/<summary> 折叠卡片；尊重作者 CSS 覆盖（边框、圆角、底色、内边距）。
-func (r *hctx) details(h *hnode, pk parentKind) ui.Element {
-	c := r.c
+// detailsNode 原生画 <details>/<summary> 折叠卡片；尊重作者 CSS 覆盖（边框、圆角、底色、内边距）。
+func (r *hctx) detailsNode(h *hnode, pk parentKind) *slot {
 	th := &r.st.th
 	bx := h.box
 	summary := bx.detailsSummary
 	if summary == "" {
 		summary = r.st.o.Strings.or(r.st.o.Strings.Details, "Details")
 	}
-	box := ui.Column(c).AlignSelf(ui.Stretch).Clip()
+	open := r.row.open(bx.detailsN, bx.detailsOpen)
+	box := fixed(ui.Column().Role(ui.RoleGroup).Label(summary))
+	box.Style(style.Overflow(style.Clip))
 	prevBg, prevInk := r.bg, r.ink
 	r.box(box, h)
 	r.place(box, h, pk)
 	borderCol := th.CodeBlockBorder
 	if bx.borderMode == 0 && borderCol.A > 0 {
-		box.Border(1, borderCol)
+		box.Style(style.BorderWidth(1), style.BorderColor(borderCol))
 	} else if bx.borderMode == 1 || bx.borderMode == 2 {
 		borderCol = bx.borderCol
 	}
 	if !bx.hasRad && th.CodeBlockRadius > 0 {
-		box.Radius(th.CodeBlockRadius)
+		box.Style(style.Radius(th.CodeBlockRadius))
 	}
-	box.Role(ui.RoleGroup).Label(summary)
-	isOpen := ui.Local(box, detailsOpenKey{}, func() bool { return bx.detailsOpen })
-	box.Children(func() {
-		p := ui.CollapsibleBase(c, isOpen)
-		p.Trigger.AlignSelf(ui.Stretch).AlignItems(ui.Center).Gap(em(th, 0.4)).Padding(em(th, 0.45), em(th, 0.75)).
-			Cursor(ui.CursorPointer).Label(summary)
-		if *isOpen && borderCol.A > 0 {
-			p.Trigger.BorderWidth(0, 0, 1, 0).BorderColor(borderCol)
+	inside := *r // 正文是展开的时候才建的：那时 r 早画到别处去了
+	box.el.Children(func() {
+		p := ui.CollapsibleBase(open)
+		look := style.Of(style.Align(style.Center), style.Gap(em(th, 0.4)), style.Padding(em(th, 0.45), em(th, 0.75)), style.Cursor(style.CursorPointer))
+		if th.CodeBackground.A > 0 {
+			look = style.Of(look, style.Hover(style.Background(th.CodeBackground)))
 		}
-		if p.Trigger.Hovered() && th.CodeBackground.A > 0 {
-			p.Trigger.Background(th.CodeBackground)
+		if borderCol.A > 0 {
+			look = style.Of(look, style.When(open, style.BorderWidth(0, 0, 1, 0), style.BorderColor(borderCol)))
 		}
-		p.Trigger.Children(func() {
-			ic := chevronRightIcon
-			if *isOpen {
-				ic = chevronDownIcon
-			}
+		p.Trigger.Style(look).Label(summary).Children(func() {
 			sz := em(th, 0.78)
-			ui.Icon(c, ic).Size(sz, sz).TextColor(th.Muted)
-			ui.Text(c, summary).FontWeight(th.StrongWeight).Grow(1).MinWidth(0)
+			ui.Icon(func() *ui.SVG {
+				if open.Get() {
+					return chevronDownIcon
+				}
+				return chevronRightIcon
+			}).Style(style.Width(sz), style.Height(sz), style.TextColor(th.Muted))
+			ui.Text(summary).Style(style.FontWeight(th.StrongWeight), style.Grow(1), style.MinWidth(0))
 		})
-		p.Panel(func() {
-			body := ui.Column(c).AlignSelf(ui.Stretch).AlignItems(ui.Stretch)
+		p.Panel(func(ui.Element) {
+			body := ui.Column()
 			if !bx.hasPad {
-				body.Padding(em(th, 0.7), em(th, 0.9))
+				body.Style(style.Padding(em(th, 0.7), em(th, 0.9)))
 			}
-			body.Children(func() { r.flowKids(h, bx.detailsBody) })
+			in := inside
+			body.Children(func() { in.flowKids(h, bx.detailsBody) })
 		})
 	})
 	r.bg, r.ink = prevBg, prevInk
 	return box
 }
 
+// open 是 r 里第 n 个 <details> 开没开：HTML、主题变了重做元素，开合还是读的人点成的样子。
+func (r *blockRow) open(n int, def bool) *ui.Signal[bool] {
+	for len(r.opens) <= n {
+		r.opens = append(r.opens, nil)
+	}
+	if r.opens[n] == nil {
+		r.opens[n] = ui.NewSignal(def)
+	}
+	return r.opens[n]
+}
+
 // ---- HTML 表格
 
 // tableNode 画 <table>：未设样式的纯表格补上细腻的主题边框、圆角和横向滚动；带作者样式的完全按 CSS 排。
-func (r *hctx) tableNode(h *hnode, pk parentKind) ui.Element {
-	c := r.c
+func (r *hctx) tableNode(h *hnode, pk parentKind) *slot {
 	th := &r.st.th
 	bx := h.box
 	p := r.hs.tablePlan(h)
 	unstyled := !p.styled && th.TableBorder.A > 0
-	if unstyled && pk == pkBlock {
-		wrap := ui.ScrollHorizontal(c).AlignSelf(ui.Stretch)
-		r.place(wrap, h, pk)
-		wrap.Children(func() {
-			grid := ui.Grid(c).Border(1, th.TableBorder).Clip()
+	grid := func() *slot {
+		el := fixed(ui.Box())
+		if p.cols > 0 {
+			el.Style(style.Columns(style.Tracks(p.tracks...)))
+		}
+		if unstyled {
+			el.Style(style.BorderWidth(1), style.BorderColor(th.TableBorder), style.Overflow(style.Clip))
 			if !bx.hasRad {
-				grid.Radius(em(th, 0.3))
+				el.Style(style.Radius(em(th, 0.3)))
 			}
-			prevBg, prevInk := r.bg, r.ink
-			r.box(grid, h)
-			if !bx.hasWidth {
-				grid.AlignSelf(ui.Start)
-			}
-			grid.Children(func() { r.table(grid, h, p, true) })
-			r.bg, r.ink = prevBg, prevInk
+		}
+		r.box(el, h)
+		if pk == pkBlock && !bx.hasWidth {
+			el.Style(style.AlignSelf(style.Start)) // 表格照内容宽，不铺满（和浏览器一样）
+		}
+		return el
+	}
+	prevBg, prevInk := r.bg, r.ink
+	defer func() { r.bg, r.ink = prevBg, prevInk }()
+	if unstyled && pk == pkBlock {
+		wrap := fixed(ui.Column().Style(style.Overflow(style.ScrollX)))
+		r.place(wrap, h, pk)
+		wrap.el.Children(func() {
+			el := grid().Style(style.NoShrink(true))
+			el.el.Children(func() { r.table(el, h, p, true) })
 		})
 		return wrap
 	}
-	el := ui.Grid(c)
-	if unstyled {
-		el.Border(1, th.TableBorder).Clip()
-		if !bx.hasRad {
-			el.Radius(em(th, 0.3))
-		}
-	}
-	prevBg, prevInk := r.bg, r.ink
-	r.box(el, h)
+	el := grid()
 	r.place(el, h, pk)
-	if pk == pkBlock && !bx.hasWidth {
-		el.AlignSelf(ui.Start) // 表格照内容宽，不铺满（和浏览器一样）
-	}
-	el.Children(func() { r.table(el, h, p, unstyled) })
-	r.bg, r.ink = prevBg, prevInk
+	el.el.Children(func() { r.table(el, h, p, unstyled) })
 	return el
 }
 
-// table 画 <table>：一个 Grid，列数是最多的那一行，colspan 跨列。
-func (r *hctx) table(el ui.Element, h *hnode, p *tablePlan, unstyled bool) {
+// table 画 <table>：一个 grid，列数是最多的那一行，colspan 跨列。
+func (r *hctx) table(el *slot, h *hnode, p *tablePlan, unstyled bool) {
 	if p.cols == 0 {
 		return
 	}
-	el.ColumnTracks(p.tracks...)
 	if !unstyled && h.box.borderSpacing > 0 {
-		el.Gap(h.box.borderSpacing)
+		el.Style(style.Gap(h.box.borderSpacing))
 	}
-	top := 1 // 第一行表格行在 Grid 的第几行：有标题时标题占第 1 行
+	top := 1 // 第一行表格行在 grid 的第几行：有标题时标题占第 1 行
 	if p.caption != nil {
-		r.node(p.caption, pkTableCell).RowStart(1).ColumnStart(1).ColumnSpan(-1)
+		r.node(p.caption, pkTableCell).Style(style.RowStart(1), style.ColumnStart(1), style.ColumnSpan(-1))
 		top = 2
 	}
 	th := &r.st.th
@@ -144,14 +151,14 @@ func (r *hctx) table(el ui.Element, h *hnode, p *tablePlan, unstyled bool) {
 		if rowBg.A > 0 && cbx.bg.A == 0 {
 			r.bg = over(rowBg, prevBg)
 		}
-		ce := r.node(cell, pkTableCell).RowStart(top + tc.row).ColumnStart(tc.col + 1)
+		ce := r.node(cell, pkTableCell).Style(style.RowStart(top+tc.row), style.ColumnStart(tc.col+1))
 		r.bg, r.ink = prevBg, prevInk
 		if rowBg.A > 0 && cbx.bg.A == 0 {
-			ce.Background(rowBg)
+			ce.Style(style.Background(rowBg))
 		}
 		if unstyled {
 			if cbx.uaDefaultPad {
-				ce.Padding(padY, padX)
+				ce.Style(style.Padding(padY, padX))
 			}
 			var bt, bl float32
 			if tc.row > 0 || p.caption != nil {
@@ -161,14 +168,14 @@ func (r *hctx) table(el ui.Element, h *hnode, p *tablePlan, unstyled bool) {
 				bl = 1
 			}
 			if bt > 0 || bl > 0 {
-				ce.BorderWidth(bt, 0, 0, bl).BorderColor(th.TableBorder)
+				ce.Style(style.BorderWidth(bt, 0, 0, bl), style.BorderColor(th.TableBorder))
 			}
 		}
 		if tc.cols > 1 {
-			ce.ColumnSpan(tc.cols)
+			ce.Style(style.ColumnSpan(tc.cols))
 		}
 		if tc.span > 1 {
-			ce.RowSpan(tc.span)
+			ce.Style(style.RowSpan(tc.span))
 		}
 	}
 }
@@ -178,7 +185,7 @@ type tablePlan struct {
 	rows    []*hnode
 	caption *hnode
 	cells   []tableCell
-	tracks  []ui.Track
+	tracks  []style.Track
 	cols    int // 列数（Grid 的轨道数）；0 是没有格子
 	styled  bool
 }
@@ -283,9 +290,9 @@ func planTable(h *hnode) *tablePlan {
 		}
 	}
 	if p.cols > 0 {
-		p.tracks = make([]ui.Track, p.cols)
+		p.tracks = make([]style.Track, p.cols)
 		for k := range p.tracks {
-			p.tracks[k] = ui.FitContent()
+			p.tracks[k] = style.FitContent()
 		}
 	}
 	return p
@@ -389,58 +396,48 @@ func (r *hctx) contentHeight(h *hnode) (float32, bool) {
 }
 
 // picture 画 <picture>：把按 prefers-color-scheme 选出的图源交给内部的 <img> 画。
-func (r *hctx) picture(h *hnode) ui.Element {
+func (r *hctx) picture(h *hnode) *slot {
 	bx := h.box
 	if bx.picImg == nil {
-		return ui.Box(r.c)
+		return fixed(ui.Box())
 	}
 	return r.img(bx.picImg, bx.picSrc)
 }
 
-// img 画 <img>：读好了照 width / height（属性或 CSS）或原大小，最宽和容器一样、允许缩窄（Shrink(1)）；
+// img 画 <img>：读好了照 width / height（属性或 CSS）或原大小，最宽和容器一样、允许缩窄；
 // 未设 CSS 圆角且尺寸 >= 48×48 时自动补细腻圆角；没读好显示 alt 占位并附错误提示。
-func (r *hctx) img(h *hnode, srcOverride string) ui.Element {
-	c := r.c
-	th := &r.st.th
-	bx := h.box
+func (r *hctx) img(h *hnode, srcOverride string) *slot {
+	st := r.st
 	url := srcOverride
 	if url == "" {
-		url = bx.imgSrc
+		url = h.box.imgSrc
 	}
-	src, imgErr := r.st.image(c, url)
-	alt := bx.imgAlt
-	fs := bx.fontSize
+	return changing(func() shownImage { return st.image(url) }, func(im shownImage) ui.Element {
+		bx := h.box
+		if im.src == nil {
+			th := &st.th
+			return st.imagePlaceholder(bx.imgAlt, bx.imgTitle, im.err, em(th, 0.3), em(th, 0.5), bx.fontSize*0.875)
+		}
+		return st.loadedImg(bx, im.src)
+	})
+}
+
+func (st *viewState) loadedImg(bx *resolvedBox, src ui.ImageSource) ui.Element {
+	th := &st.th
 	w, hh := bx.imgW, bx.imgH
-	if src == nil {
-		label := alt
-		if label == "" {
-			label = r.st.o.Strings.or(r.st.o.Strings.Image, "Image")
-		}
-		ph := ui.Row(c).Padding(em(th, 0.3), em(th, 0.5)).Radius(em(th, 0.3)).Background(th.CodeBackground).Role(ui.RoleImage).Label(alt)
-		ph.Children(func() { ui.Text(c, label).TextColor(th.Muted).FontSize(fs * 0.875) })
-		if imgErr != nil && r.st.o.ImageError != nil {
-			if tip := r.st.o.ImageError(imgErr); tip != "" {
-				ph.Tooltip(tip)
-			}
-		} else if bx.imgTitle != "" {
-			ph.Tooltip(bx.imgTitle)
-		}
-		return ph
-	}
-	img := ui.Image(c, src).MaxWidthPercent(100).Shrink(1).Label(alt)
+	img := ui.Image(func() ui.ImageSource { return src }).Label(bx.imgAlt)
+	img.Style(style.MaxWidth(style.Percent(100)))
 	iw, ih := imageSize(src)
 	if w.ok && validDim(w.v) {
-		if w.pct {
-			img.WidthPercent(w.v)
-		} else {
-			img.Width(w.v)
-		}
+		img.Style(style.Width(dimVal{v: w.v, set: true, pct: w.pct}.len()))
 	} else {
 		w.ok = false
 	}
 	if hh.ok && validDim(hh.v) {
-		img.Height(hh.v)
+		img.Style(style.Height(hh.v))
 	} else {
+		// ui.Image 自己带着原图的宽高：高放开，才跟着宽按比例算
+		img.Style(style.Height(style.Auto))
 		hh.ok = false
 	}
 	effW, effH := iw, ih
@@ -450,16 +447,16 @@ func (r *hctx) img(h *hnode, srcOverride string) ui.Element {
 		case hh.ok:
 			// 只写了高：宽在这里照比例算好（只给 AspectRatio 的话，排版量宽时用的还是原图的宽，图就扁了）
 			if cw := hh.v * iw / ih; validDim(cw) {
-				img.Width(cw)
+				img.Style(style.Width(cw))
 				effW, effH = cw, hh.v
 			}
 		case !w.ok:
-			img.Width(iw)
+			img.Style(style.Width(iw))
 		case !w.pct:
 			effW, effH = w.v, w.v*ih/iw
 		}
 		if ar := iw / ih; finite32(ar) && ar > 0 {
-			img.AspectRatio(ar)
+			img.Style(style.AspectRatio(ar))
 		}
 	} else if w.ok && hh.ok {
 		if w.pct {
@@ -470,10 +467,10 @@ func (r *hctx) img(h *hnode, srcOverride string) ui.Element {
 	}
 	if bx.hasImgRad {
 		if bx.imgRad > 0 {
-			img.Radius(bx.imgRad)
+			img.Style(style.Radius(bx.imgRad))
 		}
 	} else if effW >= 48 && effH >= 48 {
-		img.Radius(em(th, 0.3)).Clip()
+		img.Style(style.Radius(em(th, 0.3)), style.Overflow(style.Clip))
 	}
 	if bx.imgTitle != "" {
 		img.Tooltip(bx.imgTitle)

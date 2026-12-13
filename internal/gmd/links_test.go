@@ -156,7 +156,7 @@ func TestFootnotes(t *testing.T) {
 	// 点 [2]（引用在段落里，按字宽找到它的位置）
 	p := find(t, tt, "First[2] then[1].")
 	x0, x1 := ink(tt, p)
-	tt.ClickAt(x0+(x1-x0)*0.33, p.Y+p.H/2)
+	tt.ClickAt(pt(x0+(x1-x0)*0.33, p.Y+p.H/2))
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()

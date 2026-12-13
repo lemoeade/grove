@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -24,18 +25,39 @@ func show(t *testing.T, src string, o *Options, w, h int, dark bool) *wui.Tester
 	if o == nil {
 		o = &Options{}
 	}
-	view := func(c *wui.Context) {
-		wui.Scroll(c).Width(float32(w)).Height(float32(h)).Children(func() {
-			wui.Column(c).FillWidth().Padding(16, 24).Children(func() { View(c, src, o) })
-		})
+	return showState(t, newStateFunc(src, o, nil), w, h, dark)
+}
+
+// newStateFunc 建一个 View，视图的状态留在 keep 里（可以是 nil）给测试看。
+func newStateFunc[V wui.StringValue](src V, o *Options, keep **viewState) func() {
+	return func() {
+		st := newStateWith(o)
+		if keep != nil {
+			*keep = st
+		}
+		st.view(stringReader(src))
 	}
-	tt := wui.NewTester(view, w, h)
+}
+
+func showState(t *testing.T, view func(), w, h int, dark bool) *wui.Tester {
+	t.Helper()
+	tt := wui.NewTester(func() {
+		wui.ScrollView().Style(style.Width(w), style.Height(h)).Children(func() {
+			wui.Column().Style(style.Padding(16, 24)).Children(view)
+		})
+	}, float32(w), float32(h))
+	t.Cleanup(tt.Close)
 	tt.SetDark(dark)
 	tt.Frame()
 	tt.Advance(100 * time.Millisecond)
 	tt.Frame()
 	return tt
 }
+
+func pt(x, y float32) wui.Point { return wui.Point{X: x, Y: y} }
+
+// fillParent 让一个探针盖住它所在的那一块。
+var fillParent = style.Of(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(0), style.Right(0))
 
 func find(t *testing.T, tt *wui.Tester, s string) wui.Rect {
 	t.Helper()
@@ -44,6 +66,16 @@ func find(t *testing.T, tt *wui.Tester, s string) wui.Rect {
 		t.Fatalf("界面上没有 %q；texts=%q", s, tt.Texts())
 	}
 	return rc
+}
+
+// boxes 是所有角色为 role 的元素的框。
+func boxes(tt *wui.Tester, role wui.AccessRole) (out []wui.Rect) {
+	for _, a := range tt.AccessAll() {
+		if a.Role == role {
+			out = append(out, a.Bounds)
+		}
+	}
+	return out
 }
 
 func shot(t *testing.T, tt *wui.Tester, name string) {
@@ -271,6 +303,10 @@ func TestTableAutoLayout(t *testing.T) {
 	if !(h1.X < h2.X && h2.X < h3.X) || h3.X > right-100 {
 		t.Fatalf("三列没都放进这一栏：%v %v %v", h1, h2, h3)
 	}
+	// 整张表都在这一栏里，没有横着滚出去：放不下时表的右边就是这一栏的右边
+	if tb := boxes(tt, wui.RoleColumnHeader); len(tb) != 3 || abs(tb[2].X+tb[2].W-(right-1)) > 1 {
+		t.Fatalf("表头的三格：%v，右边该在 %v", tb, right-1)
+	}
 	// 第三列最宽（要的最多），第一、二列不比它宽
 	if w3, w1 := right-h3.X, h2.X-h1.X; w3 < w1 {
 		t.Fatalf("长的那列反而窄：第一列 %v，第三列 %v", w1, w3)
@@ -296,8 +332,7 @@ func TestTableAutoLayout(t *testing.T) {
 	}
 }
 
-// Block 钩子在块前面放的东西有一帧没一帧（Grove 的跳转记号）：后面的表格照样排，不因为 ID 挪了拿到别人的框、
-// 以为放不下，一帧缩到最窄（高出一大截）。
+// Block 钩子在块前面放的东西时有时没有（Grove 的跳转记号）：后面的表格照样排，高度不变。
 func TestBlockHookSteady(t *testing.T) {
 	long := strings.Repeat("这一格写得很长，第二列窄的时候折成好多行；", 3)
 	var b strings.Builder
@@ -305,27 +340,26 @@ func TestBlockHookSteady(t *testing.T) {
 	for i := range 8 {
 		b.WriteString("| [入口](a.md) | " + long + strings.Repeat("。", i) + " |\n")
 	}
-	extra := false
+	extra := wui.NewSignal(false)
 	var heights []float32
-	o := &Options{Block: func(c *wui.Context, d *parser.Document, i int) bool {
+	var probe wui.Element
+	o := &Options{Block: func(d *parser.Document, i int) bool {
 		if d.Block(i).Kind == parser.Table {
-			probe := wui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0) // 量表格这一块多高；放在前面，自己的 ID 不挪
-			if h := probe.Bounds().H; h > 0 {
-				heights = append(heights, h)
-			}
-			if extra {
-				wui.Box(c).Absolute().Width(1).Height(1)
+			probe = wui.Box().Style(fillParent) // 量表格这一块多高
+			if extra.Get() {
+				wui.Box().Style(style.Position(style.Absolute), style.Width(1), style.Height(1))
 			}
 		}
 		return false
 	}}
 	tt := show(t, b.String(), o, testW, 700, false)
 	for k := range 6 {
-		extra = k%2 == 0
+		extra.Set(k%2 == 0)
 		tt.Frame()
+		heights = append(heights, probe.Bounds().H)
 	}
-	if len(heights) < 4 {
-		t.Fatalf("表格没排几帧：%v", heights)
+	if heights[0] <= 0 {
+		t.Fatalf("没量到表格：%v", heights)
 	}
 	for _, h := range heights {
 		if abs(h-heights[0]) > 1 {
@@ -552,118 +586,73 @@ func TestInvisibleHTMLWithHook(t *testing.T) {
 		return find(t, tt, "B").Y
 	}
 	plain := y(nil)
-	hooked := y(&Options{HTML: func(c *wui.Context, html string) {}}) // Grove 的钩子给 <style> 什么都不画
+	hooked := y(&Options{HTML: func(html string) {}}) // Grove 的钩子给 <style> 什么都不画
 	if hooked != plain {
 		t.Fatalf("heading B at %v with Options.HTML, %v without", hooked, plain)
 	}
 }
 
-// 空代码块不会因块数计算公式（(0+31)/32 == 0 != 1）每帧重建；非空代码块在 doc/源码未变时跳过逐行扫描；
-// 主题变化和流式追加仍能正常更新高亮。
+// 代码块没变就不重新分词、排字（空的也算没变）；主题变化和流式追加只重做该重做的几段。
 func TestCodeHighlightCachingAndEmptyBlock(t *testing.T) {
 	st := newState()
 	st.o = &Options{}
 	st.th = *markdown.DefaultTheme(&wui.Theme{})
 	st.doc = parser.New(parser.Default)
 
+	first := func(cs *codeState) []wui.Span { return cs.chunks[0].spans.Peek() }
+	mark := func(cs *codeState, s string) { cs.chunks[0].spans.Set([]wui.Span{{Text: s}}) }
+
 	// 1. 空代码块：二次 highlight 不得清空/重建 chunk
 	st.doc.Set("```go\n```\n")
-	cs := st.codeState(1)
+	cs := newCodeState("go")
 	st.highlight(cs, 1)
-	if len(cs.chunks) != 1 || !cs.chunks[0].ok || len(cs.chunks[0].spans) != 1 {
+	if len(cs.chunks) != 1 || !cs.chunks[0].ok || len(first(cs)) != 1 {
 		t.Fatalf("空代码块初始化异常：%+v", cs.chunks)
 	}
-	// 在 span 里塞一个哨兵标记：如果下一帧错误重建了，哨兵会被冲掉
-	cs.chunks[0].spans[0].Text = "SENTINEL"
+	// 在 span 里塞一个哨兵标记：如果错误重建了，哨兵会被冲掉
+	mark(cs, "SENTINEL")
 	st.highlight(cs, 1)
-	if cs.chunks[0].spans[0].Text != "SENTINEL" {
-		t.Fatal("空代码块在源码未变时每帧重建了 chunk")
-	}
-	// 即使其他块变动导致 d.Source() 改变（走逐行比较路径），空代码块仍不应重建
+	// 其他块变动也不该重建
 	st.doc.Set("```go\n```\n\n尾巴\n")
 	st.highlight(cs, 1)
-	if cs.chunks[0].spans[0].Text != "SENTINEL" {
-		t.Fatal("无关段落变动时，空代码块不应重建 chunk")
+	if first(cs)[0].Text != "SENTINEL" {
+		t.Fatal("空代码块没变，不应重建 chunk")
 	}
 
-	// 2. 非空代码块：源码未变时直接命中 (doc, src) 快路径，不逐行比对；追加新行后增量更新；主题变化（chunks 清零）后重建
+	// 2. 非空代码块：没变不重建；追加新行后增量更新；主题变化后重建
 	st.doc.Set("```go\nvar a = 1\nvar b = 2\n```\n")
-	cs2 := st.codeState(1)
+	cs2 := newCodeState("go")
 	st.highlight(cs2, 1)
 	if len(cs2.lines) != 2 || len(cs2.chunks) != 1 {
 		t.Fatalf("非空代码块状态异常：lines=%d chunks=%d", len(cs2.lines), len(cs2.chunks))
 	}
-	// 篡改 cs2.lines[0]：若快路径命中不会扫描 lines，哨兵保持原样
-	cs2.lines[0] = "TAMPERED"
-	cs2.chunks[0].spans[0].Text = "KEPT"
+	mark(cs2, "KEPT")
 	st.highlight(cs2, 1)
-	if cs2.chunks[0].spans[0].Text != "KEPT" {
-		t.Fatal("源码未变时应直接命中快路径跳过逐行扫描")
+	if first(cs2)[0].Text != "KEPT" {
+		t.Fatal("源码未变时不应重建 chunk")
 	}
-	// 恢复后流式追加新行：触发重建并包含新行
-	cs2.lines[0] = "var a = 1"
 	st.doc.Set("```go\nvar a = 1\nvar b = 2\nvar c = 3\n```\n")
 	st.highlight(cs2, 1)
-	if len(cs2.lines) != 3 || cs2.lines[2] != "var c = 3" {
+	if len(cs2.lines) != 3 || cs2.lines[2] != "var c = 3" || first(cs2)[0].Text == "KEPT" {
 		t.Fatalf("流式追加未更新：%q", cs2.lines)
 	}
-	// 主题变更清空 cs2.chunks 后，即使源码未变也会按新配色重建 chunk
-	cs2.chunks = cs2.chunks[:0]
+	mark(cs2, "KEPT")
+	st.thRev++
 	st.highlight(cs2, 1)
-	if len(cs2.chunks) != 1 || !cs2.chunks[0].ok {
-		t.Fatalf("主题变更后未重建 chunk：%+v", cs2.chunks)
-	}
-}
-
-// numberNotes 与 HTMLBlock 的 invisible 结果按 (doc, src) 缓存：文档未变时不重复遍历全块或跑正则，文档变化时失效重算。
-func TestViewPerFrameCaches(t *testing.T) {
-	st := newState()
-	st.o = &Options{}
-	st.doc = parser.New(parser.Default)
-	st.doc.Set("正文[^a]\n\n<style>.x{color:red}</style>\n\n<div>可见</div>\n\n[^a]: 注释一\n")
-
-	st.numberNotes()
-	if got := st.noteNumber("a"); got != 1 {
-		t.Fatalf("首次编号 = %d，要 1", got)
-	}
-	// 放一个哨兵验证二次调用未重扫
-	st.notes["sentinel"] = 99
-	st.numberNotes()
-	if st.notes["sentinel"] != 99 {
-		t.Fatal("文档未变时 numberNotes 不应重复遍历清空重建")
+	if first(cs2)[0].Text == "KEPT" {
+		t.Fatal("主题变更后未重建 chunk")
 	}
 
-	// 找到两个 HTMLBlock 并验证 isInvisibleHTML 缓存
-	var styleIdx, divIdx int
-	for i := 1; i < st.doc.Len(); i++ {
-		if st.doc.Block(i).Kind == parser.HTMLBlock {
-			if strings.Contains(st.doc.Lines(i), "<style>") {
-				styleIdx = i
-			} else {
-				divIdx = i
-			}
-		}
-	}
-	if styleIdx == 0 || divIdx == 0 {
-		t.Fatalf("未找到 HTMLBlock：style=%d div=%d", styleIdx, divIdx)
-	}
-	if !st.isInvisibleHTML(styleIdx) || st.isInvisibleHTML(divIdx) {
-		t.Fatal("isInvisibleHTML 初始判断不对")
-	}
-	// 翻转缓存条目验证未重跑正则
-	st.invis[styleIdx] = false
-	if st.isInvisibleHTML(styleIdx) {
-		t.Fatal("文档未变时 isInvisibleHTML 应命中缓存")
-	}
-
-	// 文档源码变化（含流式追加）：两个缓存都必须失效并重算
-	st.doc.Set(st.doc.Source() + "\n[^b]: 注释二\n")
-	st.numberNotes()
-	if _, stale := st.notes["sentinel"]; stale || st.noteNumber("b") != 2 {
-		t.Fatalf("源码变化后 numberNotes 未重算：%+v", st.notes)
-	}
-	if !st.isInvisibleHTML(styleIdx) {
-		t.Fatal("源码变化后 isInvisibleHTML 缓存未失效重算")
+	// 3. 长的代码块追加一行：前面那几段不重新排字
+	long := strings.Repeat("x := 1\n", 3*chunkLines)
+	st.doc.Set("```go\n" + long + "```\n")
+	cs3 := newCodeState("go")
+	st.highlight(cs3, 1)
+	mark(cs3, "KEPT")
+	st.doc.Set("```go\n" + long + "y := 2\n```\n")
+	st.highlight(cs3, 1)
+	if len(cs3.chunks) != 4 || first(cs3)[0].Text != "KEPT" {
+		t.Fatalf("追加一行重建了前面的 chunk：%d 段", len(cs3.chunks))
 	}
 }
 
@@ -675,7 +664,7 @@ func TestVueCodeBlockHighlighted(t *testing.T) {
 	st.doc = parser.New(parser.Default)
 	st.doc.Set("```vue\n<template><div class=\"box\">{{ msg }}</div></template>\n<script setup>\nconst msg = 'hi'\n</script>\n```\n")
 
-	cs := st.codeState(1)
+	cs := newCodeState("vue")
 	if cs.tok == nil {
 		t.Fatal("vue 代码块未获取到分词器")
 	}
@@ -687,7 +676,7 @@ func TestVueCodeBlockHighlighted(t *testing.T) {
 	if totalToks == 0 {
 		t.Fatal("vue 代码块未产生语法高亮 token")
 	}
-	if len(cs.chunks) == 0 || len(cs.chunks[0].spans) <= 1 {
+	if len(cs.chunks) == 0 || len(cs.chunks[0].spans.Peek()) <= 1 {
 		t.Fatalf("vue 代码块未生成高亮 span：%+v", cs.chunks)
 	}
 }

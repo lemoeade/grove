@@ -4,22 +4,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	ui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// A paragraph is the spans of its text, cut into pieces at its links,
-// which are elements of their own inside it (ui.Link), with where each
+// A paragraph is the spans of its text, cut into pieces at its links and
+// its math, which are elements of their own inside it, with where each
 // span's text is in the source, for copying.
-
-// piece is a run of spans: a link's, when link >= 0 (an index into the
-// block's inlines), else plain text.
-type piece struct {
-	link  int
-	spans []ui.Span
-	// dest 是 CodeLink 让行内代码链到哪。
-	dest string
-}
 
 // runMark notes that the text of a paragraph from rune comes from the
 // source's bytes [src, end): exact when it is those bytes, else written
@@ -29,30 +19,15 @@ type runMark struct {
 	exact          bool
 }
 
-// mathObject is math within a paragraph that Options.InlineMath made an
-// object of: its rune, the source of the math, delimiters included, and
-// how it draws. A link's icon (Options.LinkIcon) is one with no source.
-type mathObject struct {
-	rune, src, end int
-	draw           func(p *ui.Painter, r ui.Rect)
-}
-
 // para is what a paragraph, heading or cell shows.
 type para struct {
 	pieces []piece
 	marks  []runMark
-	// objects are its math drawn by the app, in order: a slice of each
-	// build's own, which the view's drawing keeps.
-	objects []mathObject
-	drawFn  func(pa *ui.Painter, at int, r ui.Rect)
+	// objects are its math drawn by the app, in order.
+	objects []*object
 	runes   int
-	// refs 是它的行内代码（第几个 inline），resolved 是 CodeLink 当时让它们链到哪（"" 是没成链接）；
-	// codeLinks 是建的时候有没有 CodeLink，linkVer 是建好或核对过时的 CodeLinkVer 版本号。答案变了重建。
-	refs       []int
-	resolved   []string
-	codeLinks  bool
-	hasLinkVer bool
-	linkVer    uint64
+	// asks 是建的时候问过 CodeLink 或 InlineMath（或者有行内代码、公式可问）：Options.Refresh 以后要重建。
+	asks bool
 	// width is the width of its text on one line, once measured; minWidth
 	// that of its widest piece that cannot wrap (a table's min-content).
 	width, minWidth float32
@@ -94,8 +69,7 @@ type spanBuilder struct {
 
 // build makes the paragraph of block i, of base style s.
 func (sb *spanBuilder) build(p *para, base spanStyle) {
-	clear(p.pieces)
-	*p = para{pieces: p.pieces[:0], marks: p.marks[:0], refs: p.refs[:0], resolved: p.resolved[:0], codeLinks: sb.codeLink != nil}
+	*p = para{marks: p.marks[:0]} // pieces 给了信号，不能就地改
 	sb.p = p
 	sb.in = sb.d.Inlines(sb.block)
 	sb.html = sb.html[:0]
@@ -103,12 +77,24 @@ func (sb *spanBuilder) build(p *para, base spanStyle) {
 	sb.inlines(0, len(sb.in), base)
 }
 
-func (sb *spanBuilder) piece(link int) *piece {
-	if sb.cur == nil || sb.cur.link != link {
-		sb.p.pieces = append(sb.p.pieces, piece{link: link})
+// piece 是接着加字的那一段：id 是链接的 inline 下标（脚注的引用是 -2-下标，不是链接是 -1）。
+func (sb *spanBuilder) piece(id int) *piece {
+	if sb.cur == nil || sb.cur.id != id || sb.cur.obj != nil {
+		sb.p.pieces = append(sb.p.pieces, piece{id: id, to: sb.linkOf(id)})
 		sb.cur = &sb.p.pieces[len(sb.p.pieces)-1]
 	}
 	return sb.cur
+}
+
+func (sb *spanBuilder) linkOf(id int) linkTo {
+	switch {
+	case id == -1:
+		return linkTo{}
+	case id < -1:
+		return linkTo{note: sb.in[-2-id].Text}
+	}
+	n := &sb.in[id]
+	return linkTo{dest: n.Dest, title: n.Title, auto: n.Auto}
 }
 
 // add adds text, which comes from the source's [src, end) (exact when it
@@ -176,36 +162,36 @@ func entityAt(source string, i int, text string) int {
 
 func (sb *spanBuilder) addSpan(text string, src, end int, exact bool, s spanStyle, link int) {
 	th := sb.th
-	sp := ui.Span{Text: text, Font: th.Font, Size: th.FontSize, Weight: s.weight, Italic: s.italic, Strikethrough: s.strike, Underline: s.underline}
+	sp := span{text: text, look: look{font: th.Font, size: th.FontSize, weight: s.weight, italic: s.italic, strike: s.strike, under: s.underline}}
 	if s.size != 0 {
-		sp.Size = s.size
+		sp.size = s.size
 	}
 	if s.font != "" {
-		sp.Font = s.font
+		sp.font = s.font
 	}
 	if s.code {
-		sp.Font = th.CodeFont
-		sp.Size = em(th, th.CodeSize)
+		sp.font = th.CodeFont
+		sp.size = em(th, th.CodeSize)
 		if s.size != 0 {
-			sp.Size = s.size * th.CodeSize
+			sp.size = s.size * th.CodeSize
 		}
-		sp.Background = th.CodeBackground
-		sp.Radius = max(3, sp.Size/4)
+		sp.bg = th.CodeBackground
+		sp.radius = max(3, sp.size/4)
 		if !s.inLink {
-			sp.Color = th.Code
+			sp.color = th.Code
 		}
 	}
-	if s.inLink && th.LinkWeight > s.weight {
-		sp.Weight = th.LinkWeight
+	if s.inLink && int(th.LinkWeight) > s.weight {
+		sp.weight = int(th.LinkWeight)
 	}
 	if s.sub {
-		sp.Size *= 0.75
+		sp.size *= 0.75
 	}
 	if s.mark {
-		sp.Background = th.Mark
+		sp.bg = th.Mark
 	}
 	if s.color.A > 0 {
-		sp.Color = s.color
+		sp.color = s.color
 	}
 	pc := sb.piece(link)
 	pc.spans = append(pc.spans, sp)
@@ -254,12 +240,11 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 				a++
 			}
 			dest := ""
+			sb.p.asks = true
 			if sb.codeLink != nil {
 				if d, ok := sb.codeLink(n.Text); ok {
 					dest = d
 				}
-				sb.p.refs = append(sb.p.refs, k)
-				sb.p.resolved = append(sb.p.resolved, dest)
 			}
 			if dest == "" || s.inLink {
 				sb.add(n.Text, a, min(a+len(n.Text), z), z-a == len(n.Text), cs, link)
@@ -268,14 +253,14 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			// A link of its own that keeps the code's look.
 			cs.inLink = true
 			sb.add(n.Text, a, min(a+len(n.Text), z), z-a == len(n.Text), cs, k)
-			sb.cur.dest = dest
+			sb.cur.to = linkTo{dest: dest, auto: true}
 		case parser.Emphasis:
 			cs := s
 			cs.italic = true
 			sb.inlines(k+1, n.Next, cs)
 		case parser.Strong:
 			cs := s
-			cs.weight = sb.th.StrongWeight
+			cs.weight = int(sb.th.StrongWeight)
 			if cs.color.A == 0 && !cs.inLink && sb.th.Strong != sb.th.Text {
 				cs.color = sb.th.Strong
 			}
@@ -311,6 +296,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 				sb.add(n.Text, n.Start, n.End, true, s, link)
 			}
 		case parser.Math:
+			sb.p.asks = true
 			if sb.mathObject(n, sb.htmlStyle(s), link) {
 				continue
 			}
@@ -356,10 +342,10 @@ func (sb *spanBuilder) mathObject(n *parser.Inline, s spanStyle, link int) bool 
 		return false
 	}
 	p := sb.p
-	p.objects = append(p.objects, mathObject{rune: p.runes, src: n.Start, end: n.End, draw: o.Draw})
-	sp := ui.Span{Text: "\uFFFC", Size: size, ObjectWidth: o.Width, ObjectHeight: max(o.Height, 0), ObjectDescent: max(o.Depth, 0)}
-	pc := sb.piece(link)
-	pc.spans = append(pc.spans, sp)
+	obj := &object{rune: p.runes, src: n.Start, end: n.End, w: o.Width, h: max(o.Height, 0), depth: max(o.Depth, 0), draw: o.Draw}
+	p.objects = append(p.objects, obj)
+	p.pieces = append(p.pieces, piece{id: link, to: sb.linkOf(link), obj: obj})
+	sb.cur = nil
 	p.marks = append(p.marks, runMark{rune: p.runes, src: n.Start, end: n.End})
 	p.runes++
 	return true
@@ -418,7 +404,7 @@ func (sb *spanBuilder) htmlStyle(s spanStyle) spanStyle {
 	for _, t := range sb.html {
 		switch t {
 		case "b", "strong":
-			s.weight = sb.th.StrongWeight
+			s.weight = int(sb.th.StrongWeight)
 		case "i", "em":
 			s.italic = true
 		case "u", "ins":

@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/lemoeade/grove/internal/css"
 )
 
@@ -108,14 +108,14 @@ func TestCodeLabel(t *testing.T) {
 
 // 颜色：WCAG 的相对亮度和对比度、半透明的叠在底色上、底色上看得清的字色。
 func TestColorMath(t *testing.T) {
-	white, black := ui.RGB(255, 255, 255), ui.RGB(0, 0, 0)
+	white, black := style.RGB(255, 255, 255), style.RGB(0, 0, 0)
 	if l := luminance(white); math.Abs(l-1) > 1e-9 {
 		t.Errorf("白的亮度 %v", l)
 	}
 	if l := luminance(black); l != 0 {
 		t.Errorf("黑的亮度 %v", l)
 	}
-	if l := luminance(ui.RGB(255, 0, 0)); math.Abs(l-0.2126) > 1e-9 {
+	if l := luminance(style.RGB(255, 0, 0)); math.Abs(l-0.2126) > 1e-9 {
 		t.Errorf("红的亮度 %v", l)
 	}
 	if c := contrast(white, black); math.Abs(c-21) > 1e-9 {
@@ -124,15 +124,15 @@ func TestColorMath(t *testing.T) {
 	if contrast(black, white) != contrast(white, black) {
 		t.Error("对比度不对称")
 	}
-	if c := contrast(ui.RGB(119, 119, 119), white); c < 4.4 || c > 4.6 { // #777 对白约 4.48
+	if c := contrast(style.RGB(119, 119, 119), white); c < 4.4 || c > 4.6 { // #777 对白约 4.48
 		t.Errorf("#777 对白 %v", c)
 	}
 
-	cases := []struct{ c, bg, want ui.Color }{
-		{ui.Color{R: 255, A: 51}, white, ui.RGB(255, 204, 204)},
-		{ui.Color{R: 255, A: 255}, white, ui.Color{R: 255, A: 255}},
-		{ui.Color{G: 200, A: 128}, ui.Color{}, ui.Color{G: 200, A: 128}}, // 底是透明的：原样
-		{ui.Color{A: 0}, ui.RGB(10, 20, 30), ui.RGB(10, 20, 30)},
+	cases := []struct{ c, bg, want Color }{
+		{Color{R: 255, A: 51}, white, style.RGB(255, 204, 204)},
+		{Color{R: 255, A: 255}, white, Color{R: 255, A: 255}},
+		{Color{G: 200, A: 128}, Color{}, Color{G: 200, A: 128}}, // 底是透明的：原样
+		{Color{A: 0}, style.RGB(10, 20, 30), style.RGB(10, 20, 30)},
 	}
 	for _, c := range cases {
 		if got := over(c.c, c.bg); got != c.want {
@@ -140,28 +140,28 @@ func TestColorMath(t *testing.T) {
 		}
 	}
 
-	if readable(white) != ui.Hex("#1f2328") || readable(ui.Hex("#fff4e5")) != ui.Hex("#1f2328") {
+	if readable(white) != style.Hex("#1f2328") || readable(style.Hex("#fff4e5")) != style.Hex("#1f2328") {
 		t.Error("浅底上该是深字")
 	}
-	if readable(black) != ui.Hex("#e6edf3") || readable(ui.Hex("#334155")) != ui.Hex("#e6edf3") {
+	if readable(black) != style.Hex("#e6edf3") || readable(style.Hex("#334155")) != style.Hex("#e6edf3") {
 		t.Error("深底上该是浅字")
 	}
-	if got := hexColor(ui.Color{R: 255, G: 128, B: 0, A: 255}); got != "#ff8000ff" {
+	if got := hexColor(Color{R: 255, G: 128, B: 0, A: 255}); got != "#ff8000ff" {
 		t.Errorf("hexColor = %q", got)
 	}
-	if got := hexColor(ui.Color{R: 1, G: 0x2a, B: 0xbc, A: 0}); got != "#012abc00" {
+	if got := hexColor(Color{R: 1, G: 0x2a, B: 0xbc, A: 0}); got != "#012abc00" {
 		t.Errorf("hexColor = %q", got)
 	}
 }
 
 func TestAlign(t *testing.T) {
-	cases := map[string]ui.Align{
-		"flex-start": ui.Start, "start": ui.Start, "left": ui.Start, "self-start": ui.Start,
-		"center": ui.Center, " CENTER ": ui.Center, "safe center": ui.Center,
-		"flex-end": ui.End, "end": ui.End, "right": ui.End,
-		"stretch": ui.Stretch, "normal": ui.Stretch,
-		"baseline": ui.Baseline, "last baseline": ui.Baseline,
-		"space-between": ui.SpaceBetween, "space-around": ui.SpaceAround, "space-evenly": ui.SpaceEvenly,
+	cases := map[string]style.Alignment{
+		"flex-start": style.Start, "start": style.Start, "left": style.Start, "self-start": style.Start,
+		"center": style.Center, " CENTER ": style.Center, "safe center": style.Center,
+		"flex-end": style.End, "end": style.End, "right": style.End,
+		"stretch": style.Stretch, "normal": style.Stretch,
+		"baseline": style.Baseline, "last baseline": style.Baseline,
+		"space-between": style.SpaceBetween, "space-around": style.SpaceAround, "space-evenly": style.SpaceEvenly,
 	}
 	for v, want := range cases {
 		if got, ok := alignOf(v); !ok || got != want {
@@ -173,7 +173,7 @@ func TestAlign(t *testing.T) {
 			t.Errorf("alignOf(%q) 不该认", v)
 		}
 	}
-	for v, want := range map[string]ui.Align{"center": ui.Center, "right": ui.End, "end": ui.End, "left": ui.Start, "justify": ui.Start, "": ui.Start} {
+	for v, want := range map[string]style.Alignment{"center": style.Center, "right": style.End, "end": style.End, "left": style.Start, "justify": style.Start, "": style.Start} {
 		if got := textAlign(v); got != want {
 			t.Errorf("textAlign(%q) = %v，要 %v", v, got, want)
 		}
@@ -332,10 +332,10 @@ func TestGridLine(t *testing.T) {
 // gradient 取 linear-gradient 头尾两个颜色和角度（默认 180，to right 是 90……）；颜色不够两个的不认。
 func TestGradient(t *testing.T) {
 	r := &hctx{rem: 16}
-	red, blue := ui.RGB(255, 0, 0), ui.RGB(0, 0, 255)
+	red, blue := style.RGB(255, 0, 0), style.RGB(0, 0, 255)
 	cases := []struct {
 		v        string
-		from, to ui.Color
+		from, to Color
 		angle    float32
 		ok       bool
 	}{
@@ -345,10 +345,10 @@ func TestGradient(t *testing.T) {
 		{"linear-gradient(to top, red, blue)", red, blue, 0, true},
 		{"linear-gradient(to left, red, blue)", red, blue, 270, true},
 		{"linear-gradient(45DEG, rgb(255, 0, 0), rgba(0,0,255,1))", red, blue, 45, true},
-		{"linear-gradient(red, transparent)", red, ui.Color{}, 180, true},
-		{"linear-gradient(red)", ui.Color{}, ui.Color{}, 0, false},
-		{"linear-gradient(red, notacolor)", ui.Color{}, ui.Color{}, 0, false},
-		{"red", ui.Color{}, ui.Color{}, 0, false},
+		{"linear-gradient(red, transparent)", red, style.Transparent, 180, true},
+		{"linear-gradient(red)", Color{}, Color{}, 0, false},
+		{"linear-gradient(red, notacolor)", Color{}, Color{}, 0, false},
+		{"red", Color{}, Color{}, 0, false},
 	}
 	for _, c := range cases {
 		from, to, angle, ok := r.gradient(c.v)
@@ -361,21 +361,21 @@ func TestGradient(t *testing.T) {
 // shadow 读 box-shadow 的第一个：x y [blur [spread]] 和颜色（没写是 20% 的黑）；inset 的、长度不够两个的不画。
 func TestShadow(t *testing.T) {
 	r := &hctx{rem: 16}
-	def := ui.RGBA(0, 0, 0, 0.2)
+	def := style.RGBA(0, 0, 0, 0.2)
 	cases := []struct {
 		v                  string
 		x, y, blur, spread float32
-		c                  ui.Color
+		c                  Color
 		ok                 bool
 	}{
 		{"1px 2px", 1, 2, 0, 0, def, true},
-		{"0 4px 8px rgba(0,0,0,.5)", 0, 4, 8, 0, ui.RGBA(0, 0, 0, 0.5), true},
-		{"red 1px 2px 3px 4px", 1, 2, 3, 4, ui.RGB(255, 0, 0), true},
+		{"0 4px 8px rgba(0,0,0,.5)", 0, 4, 8, 0, style.RGBA(0, 0, 0, 0.5), true},
+		{"red 1px 2px 3px 4px", 1, 2, 3, 4, style.RGB(255, 0, 0), true},
 		{"1em 0.5em", 10, 5, 0, 0, def, true},
-		{"1px 2px blue, 9px 9px red", 1, 2, 0, 0, ui.RGB(0, 0, 255), true},
-		{"inset 1px 2px", 0, 0, 0, 0, ui.Color{}, false},
-		{"1px", 0, 0, 0, 0, ui.Color{}, false},
-		{"none", 0, 0, 0, 0, ui.Color{}, false},
+		{"1px 2px blue, 9px 9px red", 1, 2, 0, 0, style.RGB(0, 0, 255), true},
+		{"inset 1px 2px", 0, 0, 0, 0, Color{}, false},
+		{"1px", 0, 0, 0, 0, Color{}, false},
+		{"none", 0, 0, 0, 0, Color{}, false},
 	}
 	for _, c := range cases {
 		x, y, blur, spread, col, ok := r.shadow(c.v, 10)

@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/transfer"
-	ui "github.com/egoist/mygo/ui"
+	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -17,24 +17,23 @@ import (
 // them completed.
 
 func (st *viewState) elem(id uint64) (elemInfo, bool) {
-	for _, e := range st.elems {
-		if e.id == id {
-			return e, true
-		}
+	e, ok := st.elems[id]
+	if !ok {
+		return elemInfo{}, false
 	}
-	return elemInfo{}, false
+	return elemInfo{row: e.row, block: e.row.i, line: e.line}, true
 }
 
 // copyText returns the text of the selected parts. Runs of parts built
 // by a view sharing the selection within this one (Options.ShareSelection)
 // copy as that view copies them, with its own separators between its
 // blocks, and as one block of this view's among its others.
-func (st *viewState) copyText(parts []ui.SelectedText) string {
+func (st *viewState) copyText(parts []wui.SelectedText) string {
 	var b strings.Builder
 	var prev elemInfo
 	prevOK := false
 	for k := 0; k < len(parts); {
-		owner, at, ok := st.owner(parts[k].ID)
+		owner, at, ok := st.owner(parts[k].Element.ID())
 		if k > 0 {
 			if ok && prevOK {
 				b.WriteString(st.separator(prev, at))
@@ -46,7 +45,7 @@ func (st *viewState) copyText(parts []ui.SelectedText) string {
 		case ok && owner != st:
 			j := k + 1
 			for j < len(parts) {
-				if o, _, ok := st.owner(parts[j].ID); !ok || o != owner {
+				if o, _, ok := st.owner(parts[j].Element.ID()); !ok || o != owner {
 					break
 				}
 				j++
@@ -68,17 +67,17 @@ func (st *viewState) copyText(parts []ui.SelectedText) string {
 // writeText writes the text of a selected part, with the source of the
 // math drawn as objects, as $x_i$, in place of their characters, and
 // without links' icons, which have no source, or their joiners.
-func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p ui.SelectedText) {
+func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p wui.SelectedText) {
 	text := runeSlice(p.Text, p.Start, p.End)
-	if inf.line != -1 || inf.block >= len(st.paras) || !st.paras[inf.block].ok || len(st.paras[inf.block].p.objects) == 0 {
+	if inf.line != lineText || len(inf.row.para.objects) == 0 {
 		b.WriteString(text)
 		return
 	}
-	objects := st.paras[inf.block].p.objects
+	objects := inf.row.para.objects
 	src := st.doc.Source()
 	r := p.Start
 	for _, c := range text {
-		k, found := slices.BinarySearchFunc(objects, r, func(o mathObject, r int) int { return o.rune - r })
+		k, found := slices.BinarySearchFunc(objects, r, func(o *object, r int) int { return o.rune - r })
 		if found && c == '\uFFFC' && objects[k].end <= len(src) {
 			b.WriteString(src[objects[k].src:objects[k].end])
 		} else {
@@ -90,7 +89,7 @@ func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p ui.SelectedTe
 
 // copyData returns the selection as Copy puts it on the clipboard: as
 // text, as HTML and as Markdown.
-func (st *viewState) copyData(parts []ui.SelectedText) transfer.Data {
+func (st *viewState) copyData(parts []wui.SelectedText) transfer.Data {
 	md := st.copyMarkdown(parts)
 	d := parser.New(st.doc.Extensions())
 	d.Set(md)
@@ -197,8 +196,8 @@ func (st *viewState) srcAt(inf elemInfo, r int, end bool) int {
 		}
 		return b.Start
 	}
-	if inf.block < len(st.paras) && st.paras[inf.block].ok {
-		return st.paras[inf.block].p.sourceAt(d.Source(), r, end)
+	if inf.row.built {
+		return inf.row.para.sourceAt(d.Source(), r, end)
 	}
 	return b.Start
 }
@@ -208,7 +207,7 @@ func (st *viewState) srcAt(inf elemInfo, r int, end bool) int {
 // selection (Options.ShareSelection) built within this one's blocks copy
 // as those views copy them, each as the Markdown of its own source,
 // between this one's.
-func (st *viewState) copyMarkdown(parts []ui.SelectedText) string {
+func (st *viewState) copyMarkdown(parts []wui.SelectedText) string {
 	if len(parts) == 0 {
 		return st.doc.Source()
 	}
@@ -243,10 +242,10 @@ type mdRun struct {
 // Parts no view knows within a run (the text of blocks built by
 // Options.Block, Math or HTML) stay in it, and those between runs or at
 // the ends go.
-func (st *viewState) runs(parts []ui.SelectedText) []mdRun {
+func (st *viewState) runs(parts []wui.SelectedText) []mdRun {
 	var runs []mdRun
 	for k, p := range parts {
-		owner, at, ok := st.owner(p.ID)
+		owner, at, ok := st.owner(p.Element.ID())
 		if !ok {
 			continue
 		}
@@ -268,7 +267,7 @@ func (st *viewState) owner(id uint64) (*viewState, elemInfo, bool) {
 	}
 	for _, n := range st.nested {
 		if n.st.knows(id) {
-			return n.st, elemInfo{id: id, block: n.block, line: -1}, true
+			return n.st, elemInfo{row: n.row, block: n.row.i, line: lineText}, true
 		}
 	}
 	return nil, elemInfo{}, false
@@ -285,9 +284,9 @@ func (st *viewState) knows(id uint64) bool {
 // own text. Parts it does not know at the ends (the text of blocks
 // built by Options.Block or CodeBlock: front matter, images not yet
 // loaded) have no source it can place, and go, as between runs.
-func (st *viewState) ownMarkdown(parts []ui.SelectedText) string {
+func (st *viewState) ownMarkdown(parts []wui.SelectedText) string {
 	d := st.doc
-	known := func(p ui.SelectedText) bool { _, ok := st.elem(p.ID); return ok }
+	known := func(p wui.SelectedText) bool { _, ok := st.elem(p.Element.ID()); return ok }
 	for len(parts) > 0 && !known(parts[0]) {
 		parts = parts[1:]
 	}
@@ -298,8 +297,8 @@ func (st *viewState) ownMarkdown(parts []ui.SelectedText) string {
 		return ""
 	}
 	first, last := parts[0], parts[len(parts)-1]
-	fi, _ := st.elem(first.ID)
-	li, _ := st.elem(last.ID)
+	fi, _ := st.elem(first.Element.ID())
+	li, _ := st.elem(last.Element.ID())
 	fb, lb := d.Block(fi.block), d.Block(li.block)
 	a := st.srcAt(fi, first.Start, false)
 	b := st.srcAt(li, last.End, true)

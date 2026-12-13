@@ -3,6 +3,7 @@ package gmd
 import (
 	"strings"
 
+	"github.com/egoist/mygo/style"
 	ui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/css"
@@ -11,44 +12,44 @@ import (
 // ---- CSS Flexbox 与 Grid 布局
 
 // flexContainer 按已解析的盒模型构造 flex 容器。
-func (r *hctx) flexContainer(bx *resolvedBox) ui.Element {
-	var el ui.Element
+func (r *hctx) flexContainer(bx *resolvedBox) *slot {
+	el := fixed(ui.Row())
 	if bx.flexCol {
-		el = ui.Column(r.c)
-	} else {
-		el = ui.Row(r.c)
+		el = fixed(ui.Column())
 	}
 	if bx.flexWrap {
-		el.Wrap()
+		el.Style(style.Wrap(true))
 	}
 	if bx.hasJustifyContent {
-		el.Justify(bx.justifyContent)
+		el.Style(style.Justify(bx.justifyContent))
 	}
-	el.AlignItems(bx.alignItems)
+	el.Style(style.Align(bx.alignItems))
 	if bx.hasAlignContent {
-		el.AlignContent(bx.alignContent)
+		el.Style(style.AlignContent(bx.alignContent))
 	}
 	return el
 }
 
 // gridContainer 按已解析的盒模型构造 grid 容器；总格数超过上限时退化成普通 Column。
-func (r *hctx) gridContainer(bx *resolvedBox) (ui.Element, parentKind) {
+func (r *hctx) gridContainer(bx *resolvedBox) (*slot, parentKind) {
 	if bx.gridTooLarge {
-		// 总格数超过 maxTableCells：退化成普通 Column，避免 ui.Grid 分配超大占位表 OOM
-		return ui.Column(r.c).AlignItems(ui.Stretch), pkBlock
+		// 总格数超过 maxTableCells：退化成普通 Column，避免 grid 分配超大占位表 OOM
+		return fixed(ui.Column()), pkBlock
 	}
-	el := ui.Grid(r.c)
-	if bx.hasGridTracks {
-		el.ColumnTracks(bx.gridTracks...)
+	el := fixed(ui.Box())
+	if bx.hasGridTracks && len(bx.gridTracks) > 0 {
+		el.Style(style.Columns(style.Tracks(bx.gridTracks...)))
+	} else {
+		el.Style(style.Columns(style.Tracks(style.FitContent()))) // 没写列的也是 grid：一列
 	}
 	if bx.hasJustifyItems {
-		el.JustifyItems(bx.justifyItems)
+		el.Style(style.JustifyItems(bx.justifyItems))
 	}
 	if bx.hasAlignItems {
-		el.AlignItems(bx.alignItems)
+		el.Style(style.Align(bx.alignItems))
 	}
 	if bx.hasJustifyContent {
-		el.Justify(bx.justifyContent)
+		el.Style(style.Justify(bx.justifyContent))
 	}
 	return el, pkGrid
 }
@@ -79,70 +80,47 @@ func (r *hctx) items(h *hnode, kind parentKind) {
 	flush(len(kids))
 }
 
-// place 照元素在什么里面摆，上 flex / grid 项的属性。
-func (r *hctx) place(el ui.Element, h *hnode, pk parentKind) {
+// place 照元素在什么里面摆，上 flex / grid 项的属性；返回 el。
+func (r *hctx) place(el *slot, h *hnode, pk parentKind) *slot {
 	bx := h.box
 	switch pk {
 	case pkFlex:
 		if bx.flexGrow > 0 {
-			el.Grow(bx.flexGrow)
+			el.Style(style.Grow(bx.flexGrow))
 		}
-		el.Shrink(bx.flexShrink)
+		el.Style(style.Shrink(bx.flexShrink))
 		if bx.flexBasis.set {
-			if bx.flexBasis.pct {
-				el.BasisPercent(bx.flexBasis.v)
-			} else {
-				el.Basis(bx.flexBasis.v)
-			}
-		}
-		if bx.hasAlignSelf {
-			el.AlignSelf(bx.alignSelf)
-		}
-		if bx.hasMargin {
-			el.Margin(bx.margin[0], bx.margin[1], bx.margin[2], bx.margin[3])
+			el.Style(style.Basis(bx.flexBasis.len()))
 		}
 	case pkGrid:
 		if bx.gridColStart != 0 {
-			el.ColumnStart(bx.gridColStart)
+			el.Style(style.ColumnStart(bx.gridColStart))
 		}
 		if bx.gridColSpan != 0 && bx.gridColSpan != 1 {
-			el.ColumnSpan(bx.gridColSpan)
+			el.Style(style.ColumnSpan(bx.gridColSpan))
 		}
 		if bx.gridRowStart != 0 {
-			el.RowStart(bx.gridRowStart)
+			el.Style(style.RowStart(bx.gridRowStart))
 		}
 		if bx.gridRowSpan != 0 && bx.gridRowSpan != 1 {
-			el.RowSpan(bx.gridRowSpan)
-		}
-		if bx.hasJustifySelf {
-			el.JustifySelf(bx.justifySelf)
-		}
-		if bx.hasAlignSelf {
-			el.AlignSelf(bx.alignSelf)
-		}
-		if bx.hasMargin {
-			el.Margin(bx.margin[0], bx.margin[1], bx.margin[2], bx.margin[3])
-		}
-	case pkTableCell:
-		// 表格的格和标题由 planTable 统一给行列和跨度，绝不套用 CSS grid-column / grid-row，免得绕开 maxTableCells 上限。
-		if bx.hasJustifySelf {
-			el.JustifySelf(bx.justifySelf)
-		}
-		if bx.hasAlignSelf {
-			el.AlignSelf(bx.alignSelf)
-		}
-		if bx.hasMargin {
-			el.Margin(bx.margin[0], bx.margin[1], bx.margin[2], bx.margin[3])
-		}
-	case pkInline:
-		if bx.hasMargin {
-			el.Margin(bx.margin[0], bx.margin[1], bx.margin[2], bx.margin[3])
+			el.Style(style.RowSpan(bx.gridRowSpan))
 		}
 	}
+	// 表格的格和标题由 planTable 统一给行列和跨度，绝不套用 CSS grid-column / grid-row，免得绕开 maxTableCells 上限。
+	if bx.hasJustifySelf && (pk == pkGrid || pk == pkTableCell) {
+		el.Style(style.JustifySelf(bx.justifySelf))
+	}
+	if bx.hasAlignSelf && (pk == pkFlex || pk == pkGrid || pk == pkTableCell) {
+		el.Style(style.AlignSelf(bx.alignSelf))
+	}
+	if bx.hasMargin && pk != pkBlock {
+		el.Style(edges(style.Margin, bx.margin))
+	}
+	return el
 }
 
 // gridTooLarge 估算一个 grid 容器所有直接子项会撑出的最大列数与行数：
-// 超过 maxTableCells（或 maxTableRows）时退化成普通 Column，避免 ui.Grid 分配超大占位表导致 OOM。
+// 超过 maxTableCells（或 maxTableRows）时退化成普通 Column，避免 grid 分配超大占位表导致 OOM。
 func gridTooLarge(h *hnode, nTracks int) bool {
 	maxCol := max(1, nTracks)
 	explicitRow := 0
@@ -265,12 +243,12 @@ func gridLine(s *css.Style, axis string) (start, span int) {
 }
 
 // tracks 把 CSS 的列换成 mygo 的。
-func (r *hctx) tracks(ts []css.Track, fs float32) []ui.Track {
-	out := make([]ui.Track, 0, len(ts))
+func (r *hctx) tracks(ts []css.Track, fs float32) []style.Track {
+	out := make([]style.Track, 0, len(ts))
 	for _, t := range ts {
 		switch {
 		case t.Max.U == css.Fr:
-			tr := ui.Fr(clampPosDim(t.Max.V))
+			tr := style.Fr(clampPosDim(t.Max.V))
 			switch {
 			case t.Min.U == css.Auto:
 				tr = tr.MinContent()
@@ -279,13 +257,13 @@ func (r *hctx) tracks(ts []css.Track, fs float32) []ui.Track {
 			}
 			out = append(out, tr)
 		case t.Max.U == css.Auto:
-			out = append(out, ui.FitContent())
+			out = append(out, style.FitContent())
 		case t.Max.U == css.Percent:
-			out = append(out, ui.Fr(clampPosDim(t.Max.V)))
+			out = append(out, style.Fr(clampPosDim(t.Max.V)))
 		case t.Min.U == css.Auto: // fit-content(x)
-			out = append(out, ui.FitContent())
+			out = append(out, style.FitContent())
 		default:
-			out = append(out, ui.Fixed(clampPosDim(t.Max.Resolve(fs, r.rem, 0))))
+			out = append(out, style.Fixed(clampPosDim(t.Max.Resolve(fs, r.rem, 0))))
 		}
 	}
 	return out

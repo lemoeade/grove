@@ -1,267 +1,410 @@
 package gmd
 
 import (
+	"reflect"
 	"slices"
 	"strings"
-	"sync"
 
+	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// View 画一篇 Markdown：一栏块，段落是带样式的字（RichText），链接是里面的 wui.Link。状态（解析结果、段落的字、
-// 代码块的高亮、表格的列宽、HTML 块排好的样式）留在返回的元素上，src 没变的块下一帧不重算。
-func View(c *wui.Context, src string, o *Options) wui.Element {
-	if o == nil {
-		o = &defaultOptions
-	}
-	root := wui.Column(c)
-	st := *wui.Local(root, stateKey{}, newState)
-	st.o = o
-	ext := o.Extensions
-	if ext == 0 {
-		ext = parser.Default
-	}
-	if st.doc == nil || st.ext != ext {
-		st.doc, st.ext = parser.New(ext), ext
-		st.forget()
-	}
-	st.theme(c)
-	th := &st.th
-	if src != st.doc.Source() {
-		if !strings.HasPrefix(src, st.doc.Source()) {
-			st.forget()
-		}
-		st.doc.Set(src)
-	}
-	root.FontSize(th.FontSize).LineHeight(th.LineHeight).TextColor(th.Text)
-	if th.Font != "" {
-		root.Font(th.Font)
-	}
-	if o.ShareSelection {
-		if outer := outerView(c); outer != nil {
-			outer.nested = append(outer.nested, nestedView{st, outer.cur})
-		}
-	} else {
-		root.Selectable()
-		root.CopyData(st.copyData)
+// View 画一篇 Markdown：一栏块，段落是带样式的字（RichText），链接是里面能点的一截。src 是字符串，或者给字符串的函数、信号。
+// 视图建一次，之后跟着 src、窗口的主题和 Options.Refresh 走：每一块是一行 blockRow，留着它的元素、解析好的字、
+// 代码的高亮、表格的列宽、HTML 排好的样式，变了哪一块就改哪一块的信号。
+func View[V wui.StringValue](src V, o *Options) wui.Element {
+	return newStateWith(o).view(stringReader(src))
+}
+
+// view 建这个视图的元素。
+func (st *viewState) view(src func() string) wui.Element {
+	o := st.o
+	root := wui.Column()
+	if !o.ShareSelection {
+		copyMarkdown := func() { st.c.Clipboard().SetData(markdownData(st.copyMarkdown(root.SelectedTexts()))) }
+		// 这两个要在 Selectable 前面给：选区不认的键、自己的菜单才留着
+		root.OnKey(func(k wui.KeyEvent) bool {
+			if k.Mods != wui.Cmd|wui.Shift || k.Key != wui.KeyC {
+				return false
+			}
+			copyMarkdown()
+			return true
+		})
 		root.ContextMenu(func(m *wui.Menu) {
 			m.EditItems()
-			if m.Item(o.Strings.or(o.Strings.CopyAsMarkdown, "Copy as Markdown")).Chosen() {
-				c.Services().WriteClipboardData(markdownData(st.copyMarkdown(root.SelectedTexts())))
-			}
+			m.Item(o.Strings.or(o.Strings.CopyAsMarkdown, "Copy as Markdown")).OnClick(copyMarkdown)
 		})
-		if root.FocusWithin() && root.Shortcut(wui.Cmd|wui.Shift, wui.KeyC) {
-			c.Services().WriteClipboardData(markdownData(st.copyMarkdown(root.SelectedTexts())))
-		}
+		root.Selectable().CopyData(st.copyData)
+	} else if outer := building; outer != nil && outer.cur != nil {
+		n := &nestedView{st, outer.cur}
+		outer.nested = append(outer.nested, n)
+		wui.OnCleanup(func() { outer.nested = slices.DeleteFunc(outer.nested, func(x *nestedView) bool { return x == n }) })
 	}
-	st.elems = st.elems[:0]
-	clear(st.nested)
-	st.nested, st.cur = st.nested[:0], 0
-	st.inFrame = true
-	if o.CodeLinkVer != nil {
-		st.frameLinkVer = o.CodeLinkVer()
-	}
-	defer func() { st.inFrame = false }()
-	st.numberNotes()
+	st.setup()
+	root.Style(st.rootLook())
 	root.Children(func() {
-		prev := outerView(c)
-		setBuilding(c, st)
-		defer setBuilding(c, prev)
-		st.blocks(c, 0, false, spanStyle{})
-		st.footnotes(c)
+		// 换了样子就整个重做：行（解析好的字、<details> 开没开）留着，元素照新的 th 再建一遍
+		wui.DynamicOn(st.look.Get, func(uint64) {
+			st.blocks(st.root)
+			wui.Show(func() bool { return len(st.footnotes.kids.Get()) > 0 }, func() {
+				th := &st.th
+				wui.Box().Style(s.Height(1), s.Background(th.Rule), s.Margin(em(th, 1.2), 0, em(th, 0.6), 0))
+				wui.For(st.footnotes.kids, rowKey, st.footnote)
+			})
+		})
 	})
-	st.sweep()
+	st.follows(src, st.update)
 	return root
 }
 
 var defaultOptions Options
 
-type stateKey struct{}
+// stringReader 是读一个 StringValue 的函数。
+func stringReader[V wui.StringValue](v V) func() string {
+	switch x := any(v).(type) {
+	case func() string:
+		return x
+	case *wui.Signal[string]:
+		return x.Get
+	case *wui.Memo[string]:
+		return x.Get
+	case *wui.Async[string]:
+		return x.Get
+	}
+	str := reflect.ValueOf(v).String()
+	return func() string { return str }
+}
 
-// viewState 是一个视图一帧一帧留着的。
+// viewInput 是视图跟着走的：源码、选项的 Refresh 次数、CodeLink 的版本号、窗口的主题。
+type viewInput struct {
+	src     string
+	rev     int
+	linkVer uint64
+	theme   wui.Theme
+}
+
+// follows 现在跑一遍 update，以后 src、选项、主题变了再跑。
+func (st *viewState) follows(src func() string, update func(string)) {
+	o := st.o
+	wui.Watch(func() viewInput {
+		in := viewInput{src: src(), rev: o.revision().Get(), theme: *st.c.Theme()}
+		if o.CodeLinkVer != nil {
+			in.linkVer = o.CodeLinkVer()
+		}
+		return in
+	}, func(in, prev viewInput) {
+		st.ask = in.rev != prev.rev || in.linkVer != prev.linkVer
+		st.theme(&in.theme)
+		update(in.src)
+		st.look.Set(st.thRev)
+	})
+}
+
+// viewState 是一个视图留着的。
 type viewState struct {
-	o          *Options
-	doc        *parser.Document
-	ext        parser.Extensions
-	uiTh       wui.Theme
-	def        *markdown.Theme
-	th         markdown.Theme
-	thRev      uint64
-	themeReady bool
-	hasOTheme  bool
-	lastOTheme markdown.Theme
-	paras      []paraCache
-	elems      []elemInfo // 复制用：每个字的元素是哪一块（代码块还有第几行起）
-	codes      map[int]*codeState
-	// tables 按表格在源码里的偏移留列宽；htmls 按 HTML 块的偏移留解析、排好样式的树
-	tables         map[int]*tableState
-	htmls          map[int]*htmlState
-	htmlSingle     *htmlState  // HTMLView 单个块的缓存（免建 map）
-	sheet          *sheetCache // 全文样式表 + 文档里所有 <style>：源码变了重收
-	scrollTo       int         // 要滚进视图的块，-1 是没有
-	notesDoc       *parser.Document
-	notesSrc       string
-	notes          map[string]int
-	invisDoc       *parser.Document
-	invisSrc       string
-	invis          map[int]bool // 按块号缓存 HTMLBlock 是否不可见（doc 或源码变了清空）
-	linesDoc       *parser.Document
-	linesSrc       string
-	lines          map[int]string // 按块号缓存 d.Lines(i)（doc 或源码变了清空）
-	listWidthDoc   *parser.Document
-	listWidthSrc   string
-	listWidthThRev uint64
-	listWidths     map[int]float32 // 按有序列表块号缓存测量好的标号宽度
-	inFrame        bool
-	frameLinkVer   uint64
-	sb             spanBuilder
+	c     *wui.Context
+	o     *Options
+	doc   *parser.Document
+	ext   parser.Extensions
+	uiTh  wui.Theme
+	th    markdown.Theme
+	thRev uint64
+	// look 是画着的是哪一版样子（thRev）。
+	look *wui.Signal[uint64]
+	// root 下面是正文各块的行，footnotes 下面是脚注的。
+	root, footnotes *blockRow
+	// gen 是第几篇：换了一篇，上一篇的行都不要。pass 是第几次同步：这次没见到的行去掉。
+	gen, pass int
+	// ask：这次同步要把问过 CodeLink、InlineMath、Block 的重新问一遍。
+	ask   bool
+	elems map[uint64]elemNote // 复制用：每个字的元素是哪一块的
+	sheet *sheetCache         // 全文样式表：Options.CSS 和文档里所有 <style>
+	// sheetPass 是哪一次同步收的 sheet。
+	sheetPass int
+	notes     map[string]int
+	sb        spanBuilder
 	// nested 是建在这个视图的块里、和它共用选区的视图（复制成 Markdown 时按块排进来）；cur 是正在建的块
-	nested []nestedView
-	cur    int
+	nested []*nestedView
+	cur    *blockRow
+}
+
+func newState() *viewState {
+	return &viewState{look: wui.NewSignal(uint64(0)), root: newRow(blockKey{}), footnotes: newRow(blockKey{}), elems: map[uint64]elemNote{}}
+}
+
+// newStateWith 是当前窗口里照 o 画的一个新视图。
+func newStateWith(o *Options) *viewState {
+	if o == nil {
+		o = &defaultOptions
+	}
+	st := newState()
+	st.c, st.o = wui.Current(), o
+	return st
+}
+
+// setup 在建元素之前把样子和解析器备好。
+func (st *viewState) setup() {
+	st.theme(wui.Untrack(st.c.Theme))
+	st.look.Set(st.thRev)
+	st.ext = st.o.Extensions
+	if st.ext == 0 {
+		st.ext = parser.Default
+	}
+	st.doc = parser.New(st.ext)
+}
+
+func (st *viewState) rootLook() s.Attr {
+	return s.Dynamic(func() s.Attr {
+		st.look.Get()
+		th := &st.th
+		at := s.Of(s.FontSize(th.FontSize), s.LineHeight(th.LineHeight), s.TextColor(th.Text))
+		if th.Font != "" {
+			at = s.Of(at, s.Font(th.Font))
+		}
+		return at
+	})
 }
 
 type nestedView struct {
-	st    *viewState
-	block int
+	st  *viewState
+	row *blockRow
 }
 
-// building 记着每个窗口的 Context 上正在建块的视图：里面共用选区的视图找到它、把自己记进去。
-var building struct {
-	sync.Mutex
-	m map[*wui.Context]*viewState
+// building 是正在建块的视图：里面共用选区的视图找到它、把自己记进去。元素只在主线程上建。
+var building *viewState
+
+// making 用 fn 建 r 这一块里的元素。
+func (st *viewState) making(r *blockRow, fn func()) {
+	prev, cur := building, st.cur
+	building, st.cur = st, r
+	defer func() { building, st.cur = prev, cur }()
+	fn()
 }
 
-func outerView(c *wui.Context) *viewState {
-	building.Lock()
-	defer building.Unlock()
-	return building.m[c]
-}
-
-func setBuilding(c *wui.Context, st *viewState) {
-	building.Lock()
-	defer building.Unlock()
+// Later 记下正在建的是哪个视图的哪一块，给钩子里过后才建的东西用（<details> 展开时的正文）：用返回的函数建，
+// 里面 ShareSelection 的视图才知道自己嵌在哪一块里，复制成 Markdown 时不漏。
+func Later() func(build func()) {
+	st := building
 	if st == nil {
-		delete(building.m, c)
+		return func(build func()) { build() }
+	}
+	r := st.cur
+	return func(build func()) { st.making(r, build) }
+}
+
+type elemNote struct {
+	row  *blockRow
+	line int
+}
+
+// elemInfo 是一个字的元素在哪：第几块、代码块的话这一段从第几行起；-1 是段落的字；-2 是 HTML 块里的字；lineTitle 是提示块的标题。
+type elemInfo struct {
+	row         *blockRow
+	block, line int
+}
+
+const (
+	lineText = -1
+	lineHTML = -2
+	// lineTitle 是提示块（> [!NOTE]）的标题那一行字：视图自己写的，源码是这一块的第一行。
+	lineTitle = -3
+)
+
+// note 记下 el 是 r 这一块的字；元素没了就忘掉。
+func (st *viewState) note(el wui.Element, r *blockRow, line int) {
+	if r == nil {
 		return
 	}
-	if building.m == nil {
-		building.m = map[*wui.Context]*viewState{}
-	}
-	building.m[c] = st
+	id := el.ID()
+	st.elems[id] = elemNote{r, line}
+	wui.OnCleanup(func() { delete(st.elems, id) })
 }
 
-type paraCache struct {
-	start, end int
-	kind       parser.Kind
-	rev        uint32
-	base       spanStyle
-	ok         bool
-	p          para
-}
-
-type elemInfo struct {
-	id    uint64
-	block int
-	line  int // 代码块的字：这一段从第几行起；-1 是段落的字；-2 是 HTML 块里的字；lineTitle 是提示块的标题
-}
-
-// lineTitle 是提示块（> [!NOTE]）的标题那一行字：视图自己写的，源码是这一块的第一行。
-const lineTitle = -3
-
-func newState() *viewState { return &viewState{scrollTo: -1} }
-
-// theme 算这一帧的样子；输入未变时直接返回，变了的话段落的字、代码的高亮、HTML 块都作废。
-func (st *viewState) theme(c *wui.Context) {
-	t := c.Theme()
-	uiChanged := st.def == nil || st.uiTh != *t
-	if uiChanged {
-		prevDark, prevBg := st.uiTh.Dark, st.uiTh.Background
-		st.uiTh = *t
-		st.def = markdown.DefaultTheme(t)
-		if st.themeReady && (prevDark != st.uiTh.Dark || prevBg != st.uiTh.Background) {
-			st.thRev++
-			clear(st.htmls)
-			st.htmlSingle = nil
-		}
-	} else if st.themeReady {
-		if (st.o.Theme == nil && !st.hasOTheme) || (st.o.Theme != nil && st.hasOTheme && *st.o.Theme == st.lastOTheme) {
-			st.sb.d, st.sb.th = st.doc, &st.th
-			return
-		}
-	}
-	th := resolve(st.o.Theme, st.def)
-	if st.o.Theme != nil {
-		st.hasOTheme, st.lastOTheme = true, *st.o.Theme
-	} else {
-		st.hasOTheme, st.lastOTheme = false, markdown.Theme{}
-	}
-	if !st.themeReady || th != st.th {
-		st.th = th
-		st.themeReady = true
+// theme 算窗口主题 t 下的样子；变了 thRev 加一。
+func (st *viewState) theme(t *wui.Theme) {
+	th := resolve(st.o.Theme, markdown.DefaultTheme(t))
+	concrete(&th, t)
+	if st.thRev == 0 || *t != st.uiTh || !sameTheme(&th, &st.th) {
+		st.uiTh, st.th = *t, th
 		st.thRev++
-		clear(st.paras)
-		for _, cs := range st.codes {
-			cs.chunks = cs.chunks[:0]
-		}
-		clear(st.htmls)
-		st.htmlSingle = nil
 	}
-	st.sb.d, st.sb.th = st.doc, &st.th
-}
-
-// forget 丢掉按块留着的东西（换了一篇）。
-func (st *viewState) forget() {
-	st.paras = st.paras[:0]
-	clear(st.codes)
-	clear(st.tables)
-	clear(st.htmls)
-	st.htmlSingle = nil
-	st.sheet = nil
-	st.notesDoc, st.notesSrc = nil, ""
-	clear(st.notes)
-	st.invisDoc, st.invisSrc = nil, ""
-	clear(st.invis)
-	st.linesDoc, st.linesSrc = nil, ""
-	clear(st.lines)
-	st.listWidthDoc, st.listWidthSrc = nil, ""
-	clear(st.listWidths)
-}
-
-// sweep 丢掉这一帧没画到的代码块、表格、HTML 块的状态（源码里没了）。
-func (st *viewState) sweep() {
-	for k, cs := range st.codes {
-		if !cs.seen {
-			delete(st.codes, k)
-		}
-		cs.seen = false
-	}
-	for k, ts := range st.tables {
-		if !ts.seen {
-			delete(st.tables, k)
-		}
-		ts.seen = false
-	}
-	for k, hs := range st.htmls {
-		if !hs.seen {
-			delete(st.htmls, k)
-		}
-		hs.seen = false
-	}
-}
-
-func (st *viewState) note(id uint64, block, line int) {
-	st.elems = append(st.elems, elemInfo{id, block, line})
 }
 
 // em 是 v 个 em 的 DIP。
 func em(th *markdown.Theme, v float32) float32 { return v * th.FontSize }
 
-// blocks 画 parent 的子块，上下隔开；tight 是紧凑列表的项。
-func (st *viewState) blocks(c *wui.Context, parent int, tight bool, base spanStyle) {
+// ---- 行：和解析出来的块对上
+
+// blockKey 认一块：从哪开始、是什么。还是它就留着那一行，成了别的东西（段落下面加了一行 --- 变成标题）是新的一行。
+type blockKey struct {
+	gen, start int
+	kind       parser.Kind
+	level      int
+	ordered    bool
+	marker     byte
+	header     bool
+	alert      parser.Alert
+	images     imagesKind
+	lang       string
+}
+
+// imagesKind 是只有图片的段落：Markdown 的，还是 HTML 标签写的。
+type imagesKind uint8
+
+const (
+	mdImages imagesKind = iota + 1
+	htmlImages
+)
+
+// blockRow 是一块在视图里的一行：它的元素跟着这里的信号走。
+type blockRow struct {
+	key blockKey
+	// i 是它现在是第几块，pass 是上次见到它的那次同步。
+	i, pass int
+	top     *wui.Signal[float32] // 上面空多少
+	el      wui.Element          // 画着它的元素，滚过去用
+
+	// 段落、标题、单元格的字：照什么建的、建出来的。
+	built      bool
+	start, end int
+	rev        uint32
+	thRev      uint64
+	base       spanStyle
+	para       para
+	pieces     *wui.Signal[[]piece]
+
+	kids   *wui.Signal[[]*blockRow]
+	kidMap map[blockKey]*blockRow
+
+	number *wui.Signal[int]         // 列表项、脚注的号，表格的第几行、第几格
+	task   *wui.Signal[parser.Task] // 列表项的勾选框
+	width  *wui.Signal[float32]     // 列表标号的宽
+	text   *wui.Signal[string]      // HTML、公式块的源码
+	code   *codeState
+	dims   *wui.Signal[tableDims]
+	imgs   *wui.Signal[[]imageRef]
+	html   *wui.Signal[*htmlState] // nil 是什么都不显示的 HTML
+	opens  []*wui.Signal[bool]     // HTML 里的 <details> 开没开，按先后
+
+	// ver 在 Options.Block 该再问一遍的时候动；seen 是上次问的时候块的样子。
+	ver  *wui.Signal[int]
+	seen [3]int
+}
+
+func newRow(k blockKey) *blockRow {
+	return &blockRow{key: k, top: wui.NewSignal(float32(0)),
+		kids: wui.NewSignalFunc[[]*blockRow](nil, slices.Equal), kidMap: map[blockKey]*blockRow{}}
+}
+
+func rowKey(r *blockRow) *blockRow { return r }
+
+func (st *viewState) keyOf(i int) blockKey {
+	b := st.doc.Block(i)
+	k := blockKey{gen: st.gen, start: b.Start, kind: b.Kind, level: b.Level, ordered: b.Ordered, header: b.Header, alert: b.Alert}
+	switch b.Kind {
+	case parser.List:
+		k.marker = b.Marker
+	case parser.Paragraph:
+		if in := st.doc.Inlines(i); imagesOnly(in) {
+			k.images = mdImages
+		} else if htmlImagesOnly(in) {
+			k.images = htmlImages
+		}
+	case parser.CodeBlock:
+		k.lang = b.Language()
+	}
+	return k
+}
+
+// update 换成 src：改过的那一段后面的行跟着挪，对得上的块留着元素。
+func (st *viewState) update(src string) {
+	if old := st.doc.Source(); src != old {
+		p := commonPrefix(old, src)
+		q := commonSuffix(old[p:], src[p:])
+		if (p+q)*4 < min(len(old), len(src)) {
+			st.gen++ // 差不多是另一篇了
+		} else if len(old) != len(src) {
+			from, by := len(old)-q, len(src)-len(old)
+			if at := from + by; at > 0 && src[at-1] != '\n' {
+				from++ // 改的是从 from 开始的那一块的开头（不是在它前面添了几行）：它没挪
+			}
+			shiftRows(st.root, from, by)
+			shiftRows(st.footnotes, from, by)
+		}
+		st.doc.Set(src)
+	}
+	st.pass++
+	st.sb.d, st.sb.th = st.doc, &st.th
+	st.numberNotes()
+	st.syncKids(st.root, 0, false, spanStyle{})
+	st.syncFootnotes()
+}
+
+func commonPrefix(a, b string) int {
+	n := min(len(a), len(b))
+	for i := range n {
+		if a[i] != b[i] {
+			return i
+		}
+	}
+	return n
+}
+
+func commonSuffix(a, b string) int {
+	n := min(len(a), len(b))
+	for i := range n {
+		if a[len(a)-1-i] != b[len(b)-1-i] {
+			return i
+		}
+	}
+	return n
+}
+
+// shiftRows 把从 from 和它后面开始的行的位置挪 by：改了前面的一段，后面的块还是原来那些。
+func shiftRows(r *blockRow, from, by int) {
+	if len(r.kidMap) == 0 {
+		return
+	}
+	next := make(map[blockKey]*blockRow, len(r.kidMap))
+	for _, k := range r.kids.Peek() {
+		if k.key.start >= from {
+			k.key.start += by
+		}
+		next[k.key] = k
+		shiftRows(k, from, by)
+	}
+	r.kidMap = next
+}
+
+// rowOf 是 r 下面第 j 块的行，没有就新建。
+func (st *viewState) rowOf(r *blockRow, j int) *blockRow {
+	k := st.keyOf(j)
+	row := r.kidMap[k]
+	if row == nil || row.pass == st.pass {
+		row = newRow(k)
+		r.kidMap[k] = row
+	}
+	row.i, row.pass = j, st.pass
+	return row
+}
+
+// setKids 让 r 下面是 kids 这几行，别的去掉。
+func (st *viewState) setKids(r *blockRow, kids []*blockRow) {
+	for k, row := range r.kidMap {
+		if row.pass != st.pass {
+			delete(r.kidMap, k)
+		}
+	}
+	r.kids.Set(kids)
+}
+
+// syncKids 让 r 下面的行跟着第 parent 块的子块，上下隔开；tight 是紧凑列表的项。
+func (st *viewState) syncKids(r *blockRow, parent int, tight bool, base spanStyle) {
 	d := st.doc
 	th := &st.th
+	var kids []*blockRow
 	first := true
 	prevHeading := 0
 	for j := parent + 1; j < d.Block(parent).Next; j = d.Block(j).Next {
@@ -269,17 +412,13 @@ func (st *viewState) blocks(c *wui.Context, parent int, tight bool, base spanSty
 		if b.Kind == parser.FootnoteDefinition || b.Kind == parser.Paragraph && d.LineCount(j) == 0 {
 			continue // 脚注在文末；提示块（> [!NOTE]）那一行记号不显示
 		}
-		if b.Kind == parser.HTMLBlock && st.isInvisibleHTML(j) {
+		row := st.rowOf(r, j)
+		kids = append(kids, row)
+		st.syncRow(row, j, base)
+		if b.Kind == parser.HTMLBlock && row.html.Peek() == nil {
 			// 只有 <style>、注释的 HTML 块：不占地方，也不隔开上下（上面是标题时下一块还按标题的间距）。
-			// Block 钩子在里面放的东西（预览同步的探针）照常建，但跳过 Options.HTML 与 htmlBlock，免得白解析一遍。
-			el, built := st.invisibleBlock(c, j)
-			if st.scrollTo == j {
-				if !built {
-					el = wui.Box(c)
-				}
-				el.ScrollIntoView()
-				st.scrollTo = -1
-			}
+			// 行还是有的：Block 钩子在里面放的东西（预览同步的探针）照常建。
+			row.top.Set(0)
 			continue
 		}
 		top := float32(0)
@@ -295,351 +434,386 @@ func (st *viewState) blocks(c *wui.Context, parent int, tight bool, base spanSty
 				top = max(top, em(th, th.Headings[b.Level-1].Top))
 			}
 		}
-		el := st.block(c, j, tight, base)
-		if top > 0 {
-			el.Margin(top, 0, 0, 0)
-		}
-		if st.scrollTo == j {
-			el.ScrollIntoView()
-			st.scrollTo = -1
-		}
+		row.top.Set(top)
 		prevHeading = 0
 		if b.Kind == parser.Heading {
 			prevHeading = b.Level
 		}
 		first = false
 	}
+	st.setKids(r, kids)
 }
 
-// invisibleBlock 只执行 Block 钩子（保留同步探针），不渲染不可见 HTML 块也不调 Options.HTML。
-func (st *viewState) invisibleBlock(c *wui.Context, i int) (wui.Element, bool) {
-	f := st.o.Block
-	if f == nil {
-		return wui.Element{}, false
-	}
-	defer func(prev int) { st.cur = prev }(st.cur)
-	st.cur = i
-	box := wui.Column(c)
-	box.Children(func() { f(c, st.doc, i) })
-	return box, true
-}
-
-// block 画第 i 块：先问 Options.Block。
-func (st *viewState) block(c *wui.Context, i int, tight bool, base spanStyle) wui.Element {
-	defer func(prev int) { st.cur = prev }(st.cur)
-	st.cur = i
-	if f := st.o.Block; f != nil {
-		box := wui.Column(c)
-		done := false
-		box.Children(func() { done = f(c, st.doc, i) })
-		if done {
-			return box
-		}
-		// 块本身带 key：钩子在前面放的东西有时有有时没有（跳转记号），不带 key 的话它的 ID 跟着挪，
-		// 上一帧的框（表格看它定横不横着滚）、状态都对不上，那一帧排错（表格一帧缩到最窄、高出一大截）
-		return box.Children(func() {
-			c.Key(blockBodyKey{})
-			st.defaultBlock(c, i, tight, base)
-		})
-	}
-	return st.defaultBlock(c, i, tight, base)
-}
-
-type blockBodyKey struct{}
-
-func (st *viewState) defaultBlock(c *wui.Context, i int, tight bool, base spanStyle) wui.Element {
+// syncRow 让 r 跟着第 j 块。
+func (st *viewState) syncRow(r *blockRow, j int, base spanStyle) {
 	d := st.doc
 	th := &st.th
-	b := d.Block(i)
+	b := d.Block(j)
+	if st.o.Block != nil {
+		d.Inlines(j)
+		now := [3]int{b.End - b.Start, int(b.Revision()), b.Next - j}
+		if r.ver == nil {
+			r.ver, r.seen = wui.NewSignal(0), now
+		} else if now != r.seen || st.ask {
+			r.seen = now
+			r.ver.Update(func(n int) int { return n + 1 })
+		}
+	}
 	switch b.Kind {
 	case parser.Paragraph:
-		in := d.Inlines(i)
-		if imagesOnly(in) {
-			return st.images(c, i)
+		switch r.key.images {
+		case mdImages:
+			st.syncImages(r, j)
+		case htmlImages:
+			st.syncHTML(r, strings.TrimRight(d.Lines(j), "\n"))
+		default:
+			st.syncPara(r, j, base)
 		}
-		if htmlImagesOnly(in) {
-			return st.htmlBlock(c, i, strings.TrimRight(st.blockLines(i), "\n"))
-		}
-		return st.paragraph(c, i, base)
 	case parser.Heading:
 		h := th.Headings[b.Level-1]
-		s := base
-		s.weight, s.size, s.color = h.Weight, em(th, h.Size), h.Color
-		el := st.paragraph(c, i, s).Role(wui.RoleHeading).Level(b.Level)
-		if h.Rule {
-			el.BorderWidth(0, 0, 1, 0).BorderColor(th.Rule).Padding(0, 0, em(th, 0.3), 0)
-		}
-		return el
-	case parser.ThematicBreak:
-		return wui.Box(c).Height(1).Background(th.Rule).AlignSelf(wui.Stretch).Margin(em(th, 0.25), 0)
+		base.weight, base.size, base.color = int(h.Weight), em(th, h.Size), h.Color
+		st.syncPara(r, j, base)
 	case parser.CodeBlock:
-		return st.codeBlock(c, i)
+		st.syncCode(r, j)
 	case parser.HTMLBlock:
-		html := strings.TrimRight(st.blockLines(i), "\n")
-		if f := st.o.HTML; f != nil {
-			box := wui.Column(c)
-			return box.Children(func() { f(c, html) })
-		}
-		return st.htmlBlock(c, i, html)
+		st.syncHTML(r, strings.TrimRight(d.Lines(j), "\n"))
 	case parser.MathBlock:
-		tex := strings.TrimRight(st.blockLines(i), "\n")
-		if f := st.o.Math; f != nil {
-			box := wui.Column(c)
-			return box.Children(func() { f(c, tex) })
-		}
-		box := wui.ScrollHorizontal(c).AlignSelf(wui.Stretch)
-		return box.Children(func() {
-			el := wui.Text(c, tex).Font(th.CodeFont).FontSize(em(th, th.CodeSize)).TextColor(th.Muted).NoWrap().Margin(0, wui.Auto)
-			st.note(el.ID(), i, 0)
-		})
+		r.setText(strings.TrimRight(d.Lines(j), "\n"))
 	case parser.Quote:
-		if b.Alert != parser.NoAlert {
-			return st.alert(c, i, b.Alert, base)
+		if b.Alert == parser.NoAlert {
+			base.color = th.QuoteText
 		}
-		s := base
-		s.color = th.QuoteText
-		q := wui.Column(c).BorderStartWidth(th.QuoteBarWidth).BorderColor(th.QuoteBar).PaddingStart(em(th, 0.85)).TextColor(th.QuoteText)
-		return q.Children(func() { st.blocks(c, i, false, s) })
+		st.syncKids(r, j, false, base)
 	case parser.List:
-		return st.list(c, i, base)
+		st.syncList(r, j, base)
 	case parser.Table:
-		return st.table(c, i, base)
+		st.syncTable(r, j, base)
 	}
-	return wui.Box(c)
 }
 
-// alert 是 GitHub 的提示块：竖条、图标和标题用它那一种的颜色，字照正文的颜色。
-func (st *viewState) alert(c *wui.Context, i int, a parser.Alert, base spanStyle) wui.Element {
-	th := &st.th
-	color := th.Alerts[a-1]
-	q := wui.Column(c).BorderStartWidth(th.QuoteBarWidth).BorderColor(color).PaddingStart(em(th, 0.85))
-	return q.Children(func() {
-		title := wui.Row(c).AlignItems(wui.Center).Gap(em(th, 0.5)).TextColor(color).Margin(0, 0, em(th, th.ItemSpacing*2), 0)
-		title.Children(func() {
-			if icon := alertIcon(a); icon != nil {
-				wui.Icon(c, icon)
-			}
-			el := wui.Text(c, a.String()).FontWeight(th.StrongWeight)
-			st.note(el.ID(), i, lineTitle)
-		})
-		st.blocks(c, i, false, base)
-	})
+func (r *blockRow) setText(v string) {
+	if r.text == nil {
+		r.text = wui.NewSignal(v)
+		return
+	}
+	r.text.Set(v)
 }
 
-// para 是第 i 块（段落、标题、单元格）在 base 样式下的字，块没变就用上次的。
-func (st *viewState) para(i int, base spanStyle) *para {
-	for len(st.paras) < st.doc.Len() {
-		st.paras = append(st.paras, paraCache{})
+func (r *blockRow) setNumber(n int) {
+	if r.number == nil {
+		r.number = wui.NewSignal(n)
+		return
 	}
-	b := st.doc.Block(i)
-	st.doc.Inlines(i) // 先解析：Revision 才是新的
-	pc := &st.paras[i]
-	if pc.ok && pc.start == b.Start && pc.end == b.End && pc.kind == b.Kind && pc.rev == b.Revision() && pc.base == base && st.sameLinks(i, &pc.p) {
-		return &pc.p
+	r.number.Set(n)
+}
+
+// syncPara 让第 j 块（段落、标题、单元格）的字跟着它，base 是外面的样式；没变就用上次的。
+func (st *viewState) syncPara(r *blockRow, j int, base spanStyle) {
+	b := st.doc.Block(j)
+	st.doc.Inlines(j) // 先解析：Revision 才是新的
+	if r.built && r.start == b.Start && r.end == b.End && r.rev == b.Revision() && r.thRev == st.thRev && r.base == base && !(st.ask && r.para.asks) {
+		return
 	}
-	pc.start, pc.end, pc.kind, pc.rev, pc.base, pc.ok = b.Start, b.End, b.Kind, b.Revision(), base, true
+	r.built, r.start, r.end, r.rev, r.thRev, r.base = true, b.Start, b.End, b.Revision(), st.thRev, base
 	sb := &st.sb
-	sb.block = i
+	sb.block = j
 	sb.notes = st.noteNumber
 	sb.math = st.o.InlineMath
 	sb.codeLink = st.o.CodeLink
-	sb.build(&pc.p, base)
-	if ver, ok := st.curCodeLinkVer(); ok {
-		pc.p.hasLinkVer, pc.p.linkVer = true, ver
-	} else {
-		pc.p.hasLinkVer, pc.p.linkVer = false, 0
-	}
-	return &pc.p
-}
-
-func (st *viewState) curCodeLinkVer() (uint64, bool) {
-	if st.o.CodeLinkVer == nil {
-		return 0, false
-	}
-	if st.inFrame {
-		return st.frameLinkVer, true
-	}
-	return st.o.CodeLinkVer(), true
-}
-
-// sameLinks 是第 i 块的行内代码现在成不成链接、链到哪，和建 p 的时候一样（CodeLink 的答案会变：文件新建了）。
-// 给了 Options.CodeLinkVer 且版本号未变时 O(1) 跳过逐个行内代码查询。
-func (st *viewState) sameLinks(i int, p *para) bool {
-	if (st.o.CodeLink != nil) != p.codeLinks {
-		return false
-	}
-	if len(p.refs) == 0 {
-		return true
-	}
-	ver, hasVer := st.curCodeLinkVer()
-	if hasVer && p.hasLinkVer && p.linkVer == ver {
-		return true
-	}
-	in := st.doc.Inlines(i)
-	for k, x := range p.refs {
-		dest, ok := st.o.CodeLink(in[x].Text)
-		if !ok {
-			dest = ""
-		}
-		if dest != p.resolved[k] {
-			return false
-		}
-	}
-	if hasVer {
-		p.hasLinkVer, p.linkVer = true, ver
-	}
-	return true
-}
-
-// paragraph 画第 i 块的字：段落、标题或单元格。
-func (st *viewState) paragraph(c *wui.Context, i int, base spanStyle) wui.Element {
-	p := st.para(i, base)
-	ps := p.pieces
-	var el wui.Element
-	switch {
-	case len(ps) == 0:
-		el = wui.Text(c, "")
-	case ps[0].link == -1:
-		el = wui.RichText(c, ps[0].spans...)
-		ps = ps[1:]
+	old := r.para
+	sb.build(&r.para, base)
+	switch p := &r.para; {
+	case r.pieces == nil:
+		r.pieces = wui.NewSignalFunc(p.pieces, nil)
+	case samePieces(old.pieces, p.pieces):
+		// 字没变（只是挪了位置）：元素留着，量好的宽也还算数
+		p.pieces, p.width, p.minWidth, p.measured = old.pieces, old.width, old.minWidth, old.measured
 	default:
-		el = wui.RichText(c)
+		r.pieces.Set(p.pieces)
 	}
-	if len(ps) > 0 {
-		el.Children(func() {
-			for k := range ps {
-				st.piece(c, i, &ps[k])
-			}
-		})
-	}
-	if objects := p.objects; len(objects) > 0 {
-		if p.drawFn == nil {
-			p.drawFn = func(pa *wui.Painter, at int, r wui.Rect) {
-				if k, ok := slices.BinarySearchFunc(objects, at, func(o mathObject, at int) int { return o.rune - at }); ok && objects[k].draw != nil {
-					objects[k].draw(pa, r)
-				}
+}
+
+// syncList 让列表的项跟着第 j 块。
+func (st *viewState) syncList(r *blockRow, j int, base spanStyle) {
+	d := st.doc
+	th := &st.th
+	b := d.Block(j)
+	var items []*blockRow
+	n := b.Number
+	for k := j + 1; k < b.Next; k = d.Block(k).Next {
+		item := st.rowOf(r, k)
+		item.setNumber(n)
+		if item.task == nil {
+			item.task = wui.NewSignal(parser.NoTask)
+		}
+		item.task.Set(d.Block(k).Task)
+		top := float32(0)
+		if len(items) > 0 {
+			top = em(th, th.BlockSpacing)
+			if b.Tight {
+				top = em(th, th.ItemSpacing)
 			}
 		}
-		el.DrawObjects(p.drawFn)
+		item.top.Set(top)
+		st.syncKids(item, k, b.Tight, base)
+		items = append(items, item)
+		n++
 	}
-	st.note(el.ID(), i, -1)
+	st.setKids(r, items)
+	width := em(th, th.ListIndent)
+	if b.Ordered {
+		last := b.Number + max(0, len(items)-1)
+		width = max(width, st.measure([]span{{orderedMarker(last, b.Marker), look{font: th.Font, size: th.FontSize}}}, "tnum")+em(th, 0.5))
+	}
+	if r.width == nil {
+		r.width = wui.NewSignal(width)
+	}
+	r.width.Set(width)
+}
+
+// measure 是 spans 排在一行里多宽；feature 是字体特性（等宽数字 tnum 比平常的宽）。
+func (st *viewState) measure(spans []span, feature string) float32 {
+	th := &st.th
+	at := s.FontSize(th.FontSize)
+	if feature != "" {
+		at = s.Of(at, s.FontFeatures(feature))
+	}
+	if th.Font != "" {
+		at = s.Of(at, s.Font(th.Font))
+	}
+	return st.c.ShapeRichText(uiSpans(spans), at, 0).Width
+}
+
+// ---- 画
+
+func (st *viewState) blocks(r *blockRow) { wui.For(r.kids, rowKey, st.block) }
+
+// block 画一块：先问 Options.Block。
+func (st *viewState) block(r *blockRow) {
+	r.el = wui.Column().Style(s.MarginTop(r.top))
+	r.el.Children(func() {
+		if st.o.Block == nil {
+			st.making(r, func() { st.content(r) })
+			return
+		}
+		claimed := wui.NewSignal(false).OwnedWrite()
+		wui.Dynamic(func() {
+			r.ver.Get()
+			made := false
+			st.making(r, func() { made = st.o.Block(st.doc, r.i) })
+			claimed.Set(made)
+		})
+		// 钩子在前面放的东西有时有有时没有（跳转记号）；它没接手的时候视图自己的只建一次
+		wui.Show(func() bool { return !claimed.Get() }, func() { st.making(r, func() { st.content(r) }) })
+	})
+}
+
+// content 画块里的东西。
+func (st *viewState) content(r *blockRow) {
+	th := &st.th
+	switch r.key.kind {
+	case parser.Paragraph:
+		switch r.key.images {
+		case mdImages:
+			st.images(r)
+		case htmlImages:
+			st.htmlContent(r)
+		default:
+			st.paragraph(r)
+		}
+	case parser.Heading:
+		el := st.paragraph(r).Role(wui.RoleHeading).Level(r.key.level)
+		if th.Headings[r.key.level-1].Rule {
+			el.Style(s.BorderWidth(0, 0, 1, 0), s.BorderColor(th.Rule), s.Padding(0, 0, em(th, 0.3), 0))
+		}
+	case parser.ThematicBreak:
+		wui.Box().Style(s.Height(1), s.Background(th.Rule))
+	case parser.CodeBlock:
+		st.codeBlock(r)
+	case parser.HTMLBlock:
+		st.htmlContent(r)
+	case parser.MathBlock:
+		if st.o.Math != nil {
+			wui.DynamicOn(r.text.Get, func(tex string) { st.making(r, func() { st.o.Math(tex) }) })
+			return
+		}
+		wui.Column().Style(s.Overflow(s.ScrollX)).Children(func() {
+			st.note(wui.Text(r.text).Style(s.Font(th.CodeFont), s.FontSize(em(th, th.CodeSize)), s.TextColor(th.Muted), s.NoWrap(true), s.Margin(0, s.AutoMargin)), r, 0)
+		})
+	case parser.Quote:
+		if r.key.alert != parser.NoAlert {
+			st.alert(r)
+			return
+		}
+		wui.Column().Style(quoteBar(th, th.QuoteBar), s.TextColor(th.QuoteText)).Children(func() { st.blocks(r) })
+	case parser.List:
+		st.list(r)
+	case parser.Table:
+		st.table(r)
+	}
+}
+
+func quoteBar(th *Theme, c Color) s.Attr {
+	return s.Of(s.BorderWidth(0, 0, 0, th.QuoteBarWidth), s.BorderColor(c), s.PaddingLeft(em(th, 0.85)))
+}
+
+// alert 是 GitHub 的提示块：竖条、图标和标题用它那一种的颜色，字照正文的颜色。
+func (st *viewState) alert(r *blockRow) {
+	th := &st.th
+	a := r.key.alert
+	color := th.Alerts[a-1]
+	wui.Column().Style(quoteBar(th, color)).Children(func() {
+		wui.Row().Style(s.Align(s.Center), s.Gap(em(th, 0.5)), s.TextColor(color), s.Margin(0, 0, em(th, th.ItemSpacing*2), 0)).Children(func() {
+			if icon := alertIcon(a); icon != nil {
+				wui.Icon(icon)
+			}
+			st.note(wui.Text(a.String()).Style(s.FontWeight(th.StrongWeight)), r, lineTitle)
+		})
+		st.blocks(r)
+	})
+}
+
+// paragraph 画 r 的字：段落、标题或单元格。外面的 RichText 一直是它，里面的几截变了才重做。
+func (st *viewState) paragraph(r *blockRow) wui.Element {
+	el := wui.RichText(func() { wui.Dynamic(func() { st.makePieces(r.pieces.Get()) }) })
+	st.note(el, r, lineText)
 	return el
 }
 
-// piece 画段落里的一个链接，或链接后面的字。
-func (st *viewState) piece(c *wui.Context, block int, pc *piece) {
-	switch {
-	case pc.link == -1:
-		wui.RichText(c, pc.spans...)
-	case pc.link < -1: // 脚注的引用：点了滚到脚注
-		in := st.doc.Inlines(block)[-2-pc.link]
-		l := wui.Link(c, "", "")
-		l.Children(func() { wui.RichText(c, pc.spans...) })
-		if l.Clicked() {
-			if i, ok := st.doc.Footnote(in.Text); ok {
-				st.scrollTo = i
+// list 画列表。
+func (st *viewState) list(r *blockRow) {
+	depth := 0
+	for p := st.doc.Block(r.i).Parent; p > 0; p = st.doc.Block(p).Parent {
+		if st.doc.Block(p).Kind == parser.List {
+			depth++
+		}
+	}
+	wui.Column().Role(wui.RoleList).Children(func() {
+		wui.For(r.kids, rowKey, func(item *blockRow) {
+			item.el = wui.Row().Role(wui.RoleListItem).Style(s.Align(s.Start), s.MarginTop(item.top))
+			item.el.Children(func() {
+				st.marker(r, item, depth)
+				wui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { st.blocks(item) })
+			})
+		})
+	})
+}
+
+// marker 画列表项前面的圆点、数字或勾选框（只读：Grove 的预览不改源码）。
+func (st *viewState) marker(list, item *blockRow, depth int) {
+	th := &st.th
+	width := func(less float32) s.Attr { return s.Width(func() float32 { return list.width.Get() - less }) }
+	wui.Row().Style(width(0), s.NoShrink(true)).Unselectable().Children(func() {
+		wui.DynamicOn(item.task.Get, func(task parser.Task) {
+			switch {
+			case task != parser.NoTask:
+				st.checkBox(task == parser.Checked)
+			case list.key.ordered:
+				wui.Text(func() string { return orderedMarker(item.number.Get(), list.key.marker) }).
+					Style(s.TextColor(th.Muted), width(em(th, 0.4)), s.TextAlign(s.End), s.FontFeatures("tnum"))
+			default:
+				bullets := [...]string{"•", "◦", "▪"}
+				wui.Text(bullets[min(depth, 2)]).Style(s.TextColor(th.Muted), width(em(th, 0.5)), s.TextAlign(s.Center))
+			}
+		})
+	})
+}
+
+func (st *viewState) checkBox(checked bool) {
+	th := &st.th
+	size := em(th, 0.95)
+	lineH := th.FontSize * th.LineHeight * 1.2
+	cb := wui.Box().Style(s.Width(size), s.Height(size), s.Radius(max(3, size/5)), s.Margin(max(0, (lineH-size)/2-1), 0, 0, 0)).
+		Role(wui.RoleCheckBox).Checked(checked).ReadOnly(true)
+	if !checked {
+		cb.Style(s.BorderWidth(1.5), s.BorderColor(th.Muted))
+		return
+	}
+	cb.Style(s.Background(th.Checkbox)).Draw(func(p *wui.Painter, r wui.Rect) {
+		path := &wui.Path{}
+		path.MoveTo(r.X+r.W*0.25, r.Y+r.H*0.52)
+		path.LineTo(r.X+r.W*0.43, r.Y+r.H*0.7)
+		path.LineTo(r.X+r.W*0.76, r.Y+r.H*0.32)
+		p.StrokePath(path, max(1.5, r.W/9), s.RGB(255, 255, 255))
+	})
+}
+
+// numberNotes 按脚注定义的先后编号。
+func (st *viewState) numberNotes() {
+	clear(st.notes)
+	n := 0
+	for i := 1; i < st.doc.Len(); i++ {
+		if b := st.doc.Block(i); b.Kind == parser.FootnoteDefinition {
+			if st.notes == nil {
+				st.notes = map[string]int{}
+			}
+			key := parser.NormalizeLabel(b.Label())
+			if _, ok := st.notes[key]; !ok {
+				n++
+				st.notes[key] = n
 			}
 		}
-	default:
-		in := st.doc.Inlines(block)[pc.link]
-		if pc.dest != "" { // CodeLink 让行内代码成了链接
-			in.Dest, in.Auto = pc.dest, true
-		}
-		st.link(c, in.Dest, in.Title, in.Auto, func() { wui.RichText(c, pc.spans...) })
 	}
 }
 
-// link 画一个到 dest 的链接，字由 children 画。
-func (st *viewState) link(c *wui.Context, dest, title string, auto bool, children func()) wui.Element {
-	o := st.o
-	var l wui.Element
-	switch {
-	case o.OnLink != nil:
-		l = wui.Link(c, "", "")
-		if l.Clicked() {
-			o.OnLink(dest)
-		}
-	case strings.HasPrefix(dest, "#"):
-		l = wui.Link(c, "", "")
-		if l.Clicked() {
-			st.scrollTo = st.headingNamed(dest[1:])
-		}
-	case linkAllowed(dest):
-		l = wui.Link(c, "", dest)
-	default:
-		l = wui.Link(c, "", "")
-	}
-	if o.LinkMenu != nil && dest != "" && !strings.HasPrefix(dest, "#") {
-		l.ContextMenu(func(m *wui.Menu) { o.LinkMenu(m, dest) })
-	}
-	l.TextColor(st.th.Link)
-	l.Children(children)
-	tip := title
-	if tip == "" && !auto && dest != "" && !strings.HasPrefix(dest, "#") {
-		tip = dest
-	}
-	if o.Preview != nil && dest != "" {
-		if fill := o.Preview(c, dest); fill != nil {
-			if tip != "" {
-				l.Description(tip)
+func (st *viewState) noteNumber(label string) int { return st.notes[parser.NormalizeLabel(label)] }
+
+// syncFootnotes 让文末的脚注跟着它们的定义，按先后。
+func (st *viewState) syncFootnotes() {
+	d := st.doc
+	th := &st.th
+	var rows []*blockRow
+	if len(st.notes) > 0 {
+		base := spanStyle{color: th.Muted, size: em(th, 0.875)}
+		for i := 1; i < d.Len(); i++ {
+			b := d.Block(i)
+			if b.Kind != parser.FootnoteDefinition {
+				continue
 			}
-			wui.TooltipBase(c, l, fill)
-			return l
+			row := st.rowOf(st.footnotes, i)
+			row.setNumber(st.notes[parser.NormalizeLabel(b.Label())])
+			st.syncKids(row, i, false, base)
+			rows = append(rows, row)
 		}
 	}
-	if tip != "" {
-		l.Tooltip(tip)
-	}
-	return l
+	st.setKids(st.footnotes, rows)
 }
 
-// linkBox 画包着非文字子元素（如图片、inline-block）的链接容器：mygo 的 ui.Link 只允许放文字子元素，
-// 因此用可点的 Row 承载点击、右键菜单、悬停预览和无障碍链接角色。
-func (st *viewState) linkBox(c *wui.Context, dest, title string, align wui.Align, gap float32, children func()) wui.Element {
-	o := st.o
-	box := wui.Row(c).Wrap().AlignItems(align).Cursor(wui.CursorPointer).Role(wui.RoleLink)
-	if gap > 0 {
-		box.Gap(gap)
+// footnote 画一条脚注：它的号，然后是里面的块。
+func (st *viewState) footnote(r *blockRow) {
+	th := &st.th
+	r.el = wui.Row().Style(s.Align(s.Start), s.Margin(em(th, 0.25), 0, 0, 0)).Children(func() {
+		wui.Text(func() string { return orderedMarker(r.number.Get(), '.') }).
+			Style(s.TextColor(th.Muted), s.FontSize(em(th, 0.875)), s.Width(em(th, 1.6)), s.NoShrink(true)).Unselectable()
+		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.TextColor(th.Muted)).Children(func() { st.blocks(r) })
+	})
+}
+
+// scrollToBlock 把第 i 块滚进视图（-1 是没有这一块）。
+func (st *viewState) scrollToBlock(i int) {
+	if i < 0 {
+		return
 	}
-	label := title
-	if label == "" {
-		label = dest
+	r := st.rowOfBlock(st.root, i)
+	if r == nil {
+		r = st.rowOfBlock(st.footnotes, i)
 	}
-	box.Label(label)
-	if dest != "" {
-		box.Description(dest)
+	if r != nil && r.el.Valid() {
+		r.el.ScrollIntoView(wui.ScrollIntoViewOptions{})
 	}
-	if box.Clicked() {
-		switch {
-		case o.OnLink != nil:
-			o.OnLink(dest)
-		case strings.HasPrefix(dest, "#"):
-			st.scrollTo = st.headingNamed(dest[1:])
-		case linkAllowed(dest):
-			c.Services().OpenURL(dest)
+}
+
+// rowOfBlock 是 r 下面画着第 i 块的那一行，没有是 nil。
+func (st *viewState) rowOfBlock(r *blockRow, i int) *blockRow {
+	for _, k := range r.kids.Peek() {
+		if k.i == i {
+			return k
+		}
+		if k.i < i && i < st.doc.Block(k.i).Next {
+			return st.rowOfBlock(k, i)
 		}
 	}
-	if o.LinkMenu != nil && dest != "" && !strings.HasPrefix(dest, "#") {
-		box.ContextMenu(func(m *wui.Menu) { o.LinkMenu(m, dest) })
-	}
-	box.Children(children)
-	tip := title
-	if tip == "" && dest != "" && !strings.HasPrefix(dest, "#") {
-		tip = dest
-	}
-	if o.Preview != nil && dest != "" {
-		if fill := o.Preview(c, dest); fill != nil {
-			if tip != "" {
-				box.Description(tip)
-			}
-			wui.TooltipBase(c, box, fill)
-			return box
-		}
-	}
-	if tip != "" {
-		box.Tooltip(tip)
-	}
-	return box
+	return nil
 }
 
 // linkAllowed：没有 OnLink 时哪些链接直接开（wui.SafeToOpen 认的地址）。
@@ -666,199 +840,6 @@ func (st *viewState) headingNamed(name string) int {
 		}
 	}
 	return -1
-}
-
-// list 画列表。
-func (st *viewState) list(c *wui.Context, i int, base spanStyle) wui.Element {
-	d := st.doc
-	th := &st.th
-	b := d.Block(i)
-	depth := 0
-	for p := b.Parent; p > 0; p = d.Block(p).Parent {
-		if d.Block(p).Kind == parser.List {
-			depth++
-		}
-	}
-	width := em(th, th.ListIndent)
-	if b.Ordered {
-		width = st.orderedListWidth(c, i)
-	}
-	col := wui.Column(c).Role(wui.RoleList)
-	return col.Children(func() {
-		n := b.Number
-		first := true
-		for j := i + 1; j < d.Block(i).Next; j = d.Block(j).Next {
-			row := wui.Row(c).AlignItems(wui.Start).Role(wui.RoleListItem)
-			if !first {
-				gap := th.BlockSpacing
-				if b.Tight {
-					gap = th.ItemSpacing
-				}
-				row.Margin(em(th, gap), 0, 0, 0)
-			}
-			if st.scrollTo == j {
-				row.ScrollIntoView()
-				st.scrollTo = -1
-			}
-			num := n
-			row.Children(func() {
-				st.marker(c, b, j, num, depth, width)
-				wui.Column(c).Grow(1).Shrink(1).MinWidth(0).Children(func() { st.blocks(c, j, b.Tight, base) })
-			})
-			n++
-			first = false
-		}
-	})
-}
-
-// marker 画列表项前面的圆点、数字或勾选框（只读：Grove 的预览不改源码）。
-func (st *viewState) marker(c *wui.Context, list *parser.Block, j, n, depth int, width float32) {
-	th := &st.th
-	item := st.doc.Block(j)
-	box := wui.Row(c).Width(width).Shrink(0).Unselectable()
-	box.Children(func() {
-		switch {
-		case item.Task != parser.NoTask:
-			size := em(th, 0.95)
-			lineH := th.FontSize * th.LineHeight * 1.2
-			checked := item.Task == parser.Checked
-			cb := wui.Box(c).Size(size, size).Radius(max(3, size/5)).Margin(max(0, (lineH-size)/2-1), 0, 0, 0).Role(wui.RoleCheckBox).Checked(checked).ReadOnly(true)
-			if checked {
-				cb.Background(th.Checkbox).Draw(func(p *wui.Painter, r wui.Rect) {
-					path := &wui.Path{}
-					path.MoveTo(r.X+r.W*0.25, r.Y+r.H*0.52)
-					path.LineTo(r.X+r.W*0.43, r.Y+r.H*0.7)
-					path.LineTo(r.X+r.W*0.76, r.Y+r.H*0.32)
-					p.StrokePath(path, max(1.5, r.W/9), wui.RGB(255, 255, 255))
-				})
-			} else {
-				cb.Border(1.5, th.Muted)
-			}
-		case list.Ordered:
-			wui.Text(c, orderedMarker(n, list.Marker)).TextColor(th.Muted).Width(width - em(th, 0.4)).TextAlign(wui.End).FontFeatures("tnum")
-		default:
-			bullets := [...]string{"•", "◦", "▪"}
-			wui.Text(c, bullets[min(depth, 2)]).TextColor(th.Muted).Width(width - em(th, 0.5)).TextAlign(wui.Center)
-		}
-	})
-}
-
-// blockLines 按 (doc, src) 缓存第 i 块的 d.Lines(i)，避免每帧反复用 strings.Builder 拼接源码。
-func (st *viewState) blockLines(i int) string {
-	d := st.doc
-	src := d.Source()
-	if st.linesDoc != d || st.linesSrc != src {
-		st.linesDoc, st.linesSrc = d, src
-		clear(st.lines)
-	}
-	if s, ok := st.lines[i]; ok {
-		return s
-	}
-	s := d.Lines(i)
-	if st.lines == nil {
-		st.lines = map[int]string{}
-	}
-	st.lines[i] = s
-	return s
-}
-
-// orderedListWidth 按 (doc, src, thRev, blockIdx) 缓存有序列表的最大标号列宽，避免每帧调 MeasureText。
-func (st *viewState) orderedListWidth(c *wui.Context, i int) float32 {
-	d := st.doc
-	th := &st.th
-	src := d.Source()
-	if st.listWidthDoc != d || st.listWidthSrc != src || st.listWidthThRev != st.thRev {
-		st.listWidthDoc, st.listWidthSrc, st.listWidthThRev = d, src, st.thRev
-		clear(st.listWidths)
-	}
-	if w, ok := st.listWidths[i]; ok {
-		return w
-	}
-	b := d.Block(i)
-	n := 0
-	for j := i + 1; j < b.Next; j = d.Block(j).Next {
-		n++
-	}
-	last := b.Number + max(0, n-1)
-	w, _ := c.MeasureText(0, wui.Span{Text: orderedMarker(last, b.Marker), Font: th.Font, Size: th.FontSize})
-	width := max(em(th, th.ListIndent), w+em(th, 0.5))
-	if st.listWidths == nil {
-		st.listWidths = map[int]float32{}
-	}
-	st.listWidths[i] = width
-	return width
-}
-
-// isInvisibleHTML 判断第 i 个 HTMLBlock 是否只含不可见内容（<style>、注释等），按文档缓存结果，避免每帧跑正则。
-func (st *viewState) isInvisibleHTML(i int) bool {
-	d := st.doc
-	src := d.Source()
-	if st.invisDoc != d || st.invisSrc != src {
-		st.invisDoc, st.invisSrc = d, src
-		clear(st.invis)
-	}
-	if v, ok := st.invis[i]; ok {
-		return v
-	}
-	v := invisible(st.blockLines(i))
-	if st.invis == nil {
-		st.invis = map[int]bool{}
-	}
-	st.invis[i] = v
-	return v
-}
-
-// numberNotes 按脚注定义的先后编号；文档与源码未变时直接复用缓存。
-func (st *viewState) numberNotes() {
-	d := st.doc
-	src := d.Source()
-	if st.notesDoc == d && st.notesSrc == src {
-		return
-	}
-	st.notesDoc, st.notesSrc = d, src
-	clear(st.notes)
-	n := 0
-	for i := 1; i < d.Len(); i++ {
-		if b := d.Block(i); b.Kind == parser.FootnoteDefinition {
-			if st.notes == nil {
-				st.notes = map[string]int{}
-			}
-			key := parser.NormalizeLabel(b.Label())
-			if _, ok := st.notes[key]; !ok {
-				n++
-				st.notes[key] = n
-			}
-		}
-	}
-}
-
-func (st *viewState) noteNumber(label string) int { return st.notes[parser.NormalizeLabel(label)] }
-
-// footnotes 在文末一条线下面按顺序画脚注。
-func (st *viewState) footnotes(c *wui.Context) {
-	if len(st.notes) == 0 {
-		return
-	}
-	d := st.doc
-	th := &st.th
-	wui.Box(c).Height(1).Background(th.Rule).AlignSelf(wui.Stretch).Margin(em(th, 1.2), 0, em(th, 0.6), 0)
-	base := spanStyle{color: th.Muted, size: em(th, 0.875)}
-	for i := 1; i < d.Len(); i++ {
-		b := d.Block(i)
-		if b.Kind != parser.FootnoteDefinition {
-			continue
-		}
-		num := st.notes[parser.NormalizeLabel(b.Label())]
-		row := wui.Row(c).AlignItems(wui.Start).Margin(em(th, 0.25), 0, 0, 0)
-		if st.scrollTo == i {
-			row.ScrollIntoView()
-			st.scrollTo = -1
-		}
-		row.Children(func() {
-			wui.Text(c, orderedMarker(num, '.')).TextColor(th.Muted).FontSize(em(th, 0.875)).Width(em(th, 1.6)).Shrink(0).Unselectable()
-			wui.Column(c).Grow(1).Shrink(1).MinWidth(0).TextColor(th.Muted).Children(func() { st.blocks(c, i, false, base) })
-		})
-	}
 }
 
 var (
