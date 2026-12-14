@@ -1034,3 +1034,57 @@ func TestDockMenu(t *testing.T) {
 		t.Errorf("清除最近工作区后程序坞菜单 %q", got)
 	}
 }
+
+// 在一个窗口的文件树里 ⌘C，到另一个窗口里 ⌘V：复制的文件几个窗口共用一份，后复制的算数；
+// 换了工作区、关了复制的那个窗口之后还能粘贴。
+func TestWindowsCopyPaste(t *testing.T) {
+	ws, roots := winWorkspaces(t, "甲", "乙", "丙")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a := h.w.Apps[0]
+	b := h.w.Open(ws[1], nil)
+	a.W.Proc.SetCopiedFiles(nil)
+	t.Cleanup(func() { a.W.Proc.SetCopiedFiles(nil) })
+	h.idle()
+
+	if a.Tree().CanPaste() || b.Tree().CanPaste() {
+		t.Fatal("还没复制过，不该能粘贴")
+	}
+	has := func(root, name, want string) func() bool {
+		return func() bool {
+			got, err := os.ReadFile(filepath.Join(root, name))
+			return err == nil && string(got) == want
+		}
+	}
+	copyReadme := func(a *App) {
+		a.Tree().CopyRows([]TreeRow{{Repo: a.Ws.Repos[0], Path: "README.md"}})
+	}
+
+	copyReadme(a)
+	if !b.Tree().CanPaste() {
+		t.Fatal("甲里复制了，乙里粘贴还灰着")
+	}
+	b.Tree().PasteChosen() // 没有光标：粘贴到当前仓库的根，重名的加"副本"
+	h.wait("粘贴到乙", has(roots[1], "README 副本.md", "甲\n"))
+	h.wait("乙里能撤销", func() bool { return len(b.Ws.Tree.Undo) == 1 })
+	if len(a.Ws.Tree.Undo) != 0 {
+		t.Errorf("粘贴在乙里做的，甲里不该有能撤销的：%v", a.Ws.Tree.Undo)
+	}
+
+	// 反过来：乙里后复制的换掉甲里先复制的
+	copyReadme(b)
+	a.Tree().PasteChosen()
+	h.wait("粘贴到甲", has(roots[0], "README 副本.md", "乙\n"))
+	h.idle()
+
+	// 甲换到丙、乙关了：还是能粘贴
+	a.Space().OpenWorkspace(ws[2])
+	h.close(b)
+	h.idle()
+	if a.Ws.WsPath != ws[2] || len(h.w.Apps) != 1 {
+		t.Fatalf("换到丙、关掉乙：%v", winPaths(h.w))
+	}
+	a.Tree().PasteChosen()
+	h.wait("粘贴到丙", has(roots[2], "README 副本.md", "乙\n"))
+	h.idle()
+}

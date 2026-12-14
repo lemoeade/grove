@@ -31,7 +31,9 @@ type procState struct {
 		wait []pidWaiter  // 所有窗口启动了、还没认领到进程号的格，按启动先后（shell 都是这个进程的子进程，只能一起排）
 	}
 
-	launchLogged bool // 已经给第一个窗口打过启动用时（ready.go）
+	launchLogged bool     // 已经给第一个窗口打过启动用时（ready.go）
+	copied       []string // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），在哪个窗口都能 ⌘V 粘贴；应用里记着，不读系统剪贴板；只在主线程上用
+
 	noticeDenied bool // 已经说过系统没让发通知（agentnotify.go；只在主线程上用）
 
 	lspMem struct {
@@ -81,6 +83,12 @@ type askRegistry struct {
 
 // Keys 是这个进程的快捷键表（keybindings.json 盖在默认键上的结果）。
 func (p *Process) Keys() *Keymap { return &p.shared.keys }
+
+// CopiedFiles 是文件树里最近一次 ⌘C 复制的文件 / 目录（绝对路径），哪个窗口复制的都算；没有为空。
+func (p *Process) CopiedFiles() []string { return p.shared.copied }
+
+// SetCopiedFiles 记下文件树里 ⌘C 复制的文件 / 目录，等着在任何一个窗口里粘贴。
+func (p *Process) SetCopiedFiles(paths []string) { p.shared.copied = paths }
 
 // WantSettingsPage 记下设置窗口下一帧要翻到名为 page 的那一页（中文原文）。
 func (p *Process) WantSettingsPage(page string) { p.shared.settingsPage = page }

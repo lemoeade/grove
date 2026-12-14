@@ -311,8 +311,8 @@ func SetTreeSel(a *app.App, i int) { a.Ws.Tree.Sel = i }
 // TreeChosen 是文件树里选中的多行。
 func TreeChosen(a *app.App) *wui.Selection[app.FileKey] { return &a.Ws.Tree.Chosen }
 
-// TreeClip 是文件树里 ⌘C 复制的文件。
-func TreeClip(a *app.App) []string { return a.Ws.Tree.Clip }
+// TreeClip 是文件树里 ⌘C 复制的文件（几个窗口共用一份）。
+func TreeClip(a *app.App) []string { return a.W.Proc.CopiedFiles() }
 
 // TreeEdit 是文件树里正在输入的名字，nil 为没有。
 func TreeEdit(a *app.App) *app.TreeEdit { return a.Ws.Tree.Edit }

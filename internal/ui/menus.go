@@ -416,7 +416,7 @@ func repoMenu(win *app.Window, wsp *app.Workspace, actApp treeMenuAppActs, actGi
 			actWt.NewWorktree(r)
 		}
 	}
-	if tree && shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(wsp.Tree.Clip) == 0).Chosen() {
+	if tree && shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(!actTree.CanPaste()).Chosen() {
 		actTree.PasteInto(r, "")
 	}
 	m.Separator()
@@ -556,7 +556,7 @@ func fileMenu(win *app.Window, wsp *app.Workspace, actApp failToastActs, actEd a
 		win.Proc.CopyText(row.Path)
 	}
 	m.Separator()
-	clipItems(wsp.TreeState(), actTree, m, tr, []app.TreeRow{tr})
+	clipItems(actTree, m, tr, []app.TreeRow{tr})
 	m.Separator()
 	if shortcut(m.Item(i18n.T("重命名…")), "tree.rename").Chosen() {
 		actTree.StartRename(r, row.Path, asDir)
@@ -647,7 +647,7 @@ func linkedMenu(proc *app.Process, host *app.Host, actEd app.EdMod, actTree app.
 }
 
 // clipItems 是复制 / 粘贴 / 创建副本：复制、创建副本对 rows，粘贴到 at 那行（PasteDir），⌘C 记下的没有时灰着。
-func clipItems(tree *app.TreeState, act app.TreeMod, m menu, at app.TreeRow, rows []app.TreeRow) {
+func clipItems(act app.TreeMod, m menu, at app.TreeRow, rows []app.TreeRow) {
 	copyLabel, dupLabel := i18n.T("复制"), i18n.T("创建副本")
 	if len(rows) > 1 {
 		copyLabel, dupLabel = i18n.Tn("复制 %d 项", len(rows)), i18n.Tn("创建 %d 个副本", len(rows))
@@ -655,7 +655,7 @@ func clipItems(tree *app.TreeState, act app.TreeMod, m menu, at app.TreeRow, row
 	if shortcut(m.Item(copyLabel), "tree.copy").Chosen() {
 		act.CopyRows(rows)
 	}
-	if shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(len(tree.Clip) == 0).Chosen() {
+	if shortcut(m.Item(i18n.T("粘贴")), "tree.paste").Disabled(!act.CanPaste()).Chosen() {
 		act.PasteInto(at.Repo, app.PasteDir(at))
 	}
 	if shortcut(m.Item(dupLabel), "tree.duplicate").Chosen() {
@@ -728,7 +728,7 @@ func chosenMenu(win *app.Window, wsp *app.Workspace, actTree app.TreeMod, m menu
 		win.Proc.CopyText(app.RowPaths(rows, true))
 	}
 	m.Separator()
-	clipItems(wsp.TreeState(), actTree, m, at, rows)
+	clipItems(actTree, m, at, rows)
 	m.Separator()
 	shortcut(whyItem(m, i18n.T("重命名…"), i18n.T("一次只能重命名一项")), "tree.rename")
 	if shortcut(m.Item(i18n.Tn("把 %d 项移到废纸篓…", n)).Danger(), "tree.trash").Disabled(app.HasRoot(rows)).Chosen() {

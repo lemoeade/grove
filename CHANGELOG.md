@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Files copied in the file tree (⌘C) can be pasted in another Grove window. Before, Paste was grayed out there, and
+  switching workspaces forgot what you had copied.
 - Grove sends a macOS notification when an agent is waiting for you and its window isn't in front: which agent, which
   repository or worktree, and what it was doing. Click it to go to that terminal. It goes away once you've looked.
   "Notify when an agent is waiting for you" in Settings → Terminal turns it off.

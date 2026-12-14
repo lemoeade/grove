@@ -19,7 +19,7 @@ import (
 )
 
 // 这个文件是文件树右键菜单和键盘的小件：复制 / 粘贴 / 创建副本（⌘C / ⌘V / ⌘D，都是复制不是移动，
-// 跨仓库也行，重名的加" 副本"），添加到 .gitignore，展开有改动的目录、收起其他仓库，行的悬停提示。
+// 跨仓库、跨窗口也行，重名的加" 副本"），添加到 .gitignore，展开有改动的目录、收起其他仓库，行的悬停提示。
 // 写磁盘的都只在点了菜单、按了键之后。
 
 // CopyChosen 是文件树里的 ⌘C：复制选中的文件 / 目录（CopyRows）。
@@ -29,7 +29,7 @@ func (tr TreeMod) CopyChosen() {
 	}
 }
 
-// CopyRows 记下 rows（仓库行不算，选了目录又选了它里面的只记目录）的绝对路径等着粘贴，系统剪贴板里放它们的文件 URL。
+// CopyRows 记下 rows（仓库行不算，选了目录又选了它里面的只记目录）的绝对路径等着粘贴（几个窗口共用一份，在别的窗口里也能粘贴），系统剪贴板里放它们的文件 URL。
 func (tr TreeMod) CopyRows(rows []TreeRow) {
 	var paths []string
 	for _, row := range outermost(rows) {
@@ -40,7 +40,7 @@ func (tr TreeMod) CopyRows(rows []TreeRow) {
 	if len(paths) == 0 {
 		return
 	}
-	tr.a.Ws.Tree.Clip = paths
+	tr.a.W.Proc.SetCopiedFiles(paths)
 	tr.a.W.Proc.CopyFiles(paths)
 }
 
@@ -68,10 +68,13 @@ func PasteDir(row TreeRow) string {
 	return FilesOf(row.Repo).OutsideLinks(files.DirOf(row.Path))
 }
 
+// CanPaste 是有没有 ⌘C 记下的文件可以粘贴（菜单里"粘贴"灰不灰）。
+func (tr TreeMod) CanPaste() bool { return len(tr.a.W.Proc.CopiedFiles()) > 0 }
+
 // PasteInto 把 ⌘C 记下的复制到 r 的 dir 下，重名的换成" 副本"（freeName）。
 func (tr TreeMod) PasteInto(r *Repo, dir string) {
-	if len(tr.a.Ws.Tree.Clip) > 0 && r != nil {
-		tr.copyAll(r, slices.Clone(tr.a.Ws.Tree.Clip), dir, true)
+	if tr.CanPaste() && r != nil {
+		tr.copyAll(r, slices.Clone(tr.a.W.Proc.CopiedFiles()), dir, true)
 	}
 }
 
