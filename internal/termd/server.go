@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"syscall"
 	"time"
@@ -44,7 +45,7 @@ const MaxLogSize = 1 << 20
 // ErrRunning 是这个套接字上已经有一个 termd 了。
 var ErrRunning = errors.New("termd: 已经在运行")
 
-// handshakeTimeout 是新连接发送首帧（及短请求回写）的超时，防止静默客户端永久占着连接、阻断空闲退出。
+// handshakeTimeout 是等新连接说要什么、等它收下回答各最多多久：连上不说话的不能一直占着，termd 就闲不下来。
 var handshakeTimeout = 5 * time.Second
 
 // Server 是一个 termd。
@@ -58,10 +59,9 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session
-	order    []string // 开的先后，list 按它排
-	conns    int
-	pending  map[net.Conn]struct{} // 尚未进入会话流的连接：Stop 时主动关掉
-	quiet    time.Time             // 最近一次变成没有会话、没有连接的时候
+	order    []string          // 开的先后，list 按它排
+	conns    map[net.Conn]bool // 现在的连接；值是接着会话（Stop 时跟着会话收尾，别的直接关）
+	quiet    time.Time         // 最近一次变成没有会话、没有连接的时候
 	ln       net.Listener
 	lock     *os.File
 	closing  bool
@@ -114,7 +114,7 @@ func (s *Server) Listen() error {
 	s.mu.Lock()
 	s.ln, s.lock = ln, lf
 	s.sessions = map[string]*session{}
-	s.pending = map[net.Conn]struct{}{}
+	s.conns = map[net.Conn]bool{}
 	s.quiet = time.Now()
 	s.done = make(chan struct{})
 	s.mu.Unlock()
@@ -146,14 +146,13 @@ func (s *Server) Serve() error {
 			c.Close()
 			return nil
 		}
-		s.conns++
-		s.pending[c] = struct{}{}
+		s.conns[c] = false
 		s.mu.Unlock()
 		go s.handle(c)
 	}
 }
 
-// Stop 挂断所有 shell、关掉套接字（保留 .lock 文件以维持 flock 互斥）。
+// Stop 挂断所有 shell、关掉套接字。
 func (s *Server) Stop() {
 	s.stopOnce.Do(func() {
 		s.mu.Lock()
@@ -163,25 +162,21 @@ func (s *Server) Stop() {
 		for _, id := range s.order {
 			all = append(all, s.sessions[id])
 		}
-		var pending []net.Conn
-		for c := range s.pending {
-			pending = append(pending, c)
+		for c, streaming := range s.conns {
+			if !streaming {
+				c.Close()
+			}
 		}
-		s.pending = nil
 		s.mu.Unlock()
 		if ln != nil {
 			ln.Close()
 			os.Remove(s.Sock)
 		}
-		for _, c := range pending {
-			c.Close()
-		}
 		for _, se := range all {
-			se.kill()
+			se.kill(nil)
 		}
 		if lf != nil {
-			// 不删 .lock 文件：unlink flock 锁文件会让并发启动的进程各自锁住不同 inode，破坏互斥
-			lf.Close()
+			lf.Close() // .lock 文件留着：删了的话，同时起来的两个会各锁各的 inode
 		}
 		close(s.done)
 	})
@@ -206,24 +201,18 @@ func (s *Server) idleLoop() {
 			return
 		case <-t.C:
 		}
-		if s.stopIfIdle(idle) {
+		s.mu.Lock()
+		quiet := len(s.sessions) == 0 && len(s.conns) == 0 && time.Since(s.quiet) >= idle
+		if quiet {
+			s.closing = true // 和判断在同一把锁里：之后进来的连接不会接了一半又被 Stop 关掉
+		}
+		s.mu.Unlock()
+		if quiet {
+			s.logf("没有会话、没有连接 %v，退出", idle)
+			s.Stop()
 			return
 		}
 	}
-}
-
-// stopIfIdle 在同一把锁内判断空闲并置 closing，防止判断空闲与 Stop 之间刚接入的新连接在握手中途被杀。
-func (s *Server) stopIfIdle(idle time.Duration) bool {
-	s.mu.Lock()
-	if s.closing || len(s.sessions) != 0 || s.conns != 0 || time.Since(s.quiet) < idle {
-		s.mu.Unlock()
-		return false
-	}
-	s.closing = true
-	s.mu.Unlock()
-	s.logf("没有会话、没有连接 %v，退出", idle)
-	s.Stop()
-	return true
 }
 
 // linger 是退出了的会话没人接着时再留多久。
@@ -239,17 +228,10 @@ func (s *Server) linger() time.Duration {
 
 func (s *Server) connDone(c net.Conn) {
 	s.mu.Lock()
-	delete(s.pending, c)
-	s.conns--
-	if s.conns == 0 && len(s.sessions) == 0 {
+	delete(s.conns, c)
+	if len(s.conns) == 0 && len(s.sessions) == 0 {
 		s.quiet = time.Now()
 	}
-	s.mu.Unlock()
-}
-
-func (s *Server) leavePending(c net.Conn) {
-	s.mu.Lock()
-	delete(s.pending, c)
 	s.mu.Unlock()
 }
 
@@ -271,13 +253,8 @@ func (s *Server) remove(se *session) {
 		return
 	}
 	delete(s.sessions, se.info.Sid)
-	for i, id := range s.order {
-		if id == se.info.Sid {
-			s.order = append(s.order[:i], s.order[i+1:]...)
-			break
-		}
-	}
-	if s.conns == 0 && len(s.sessions) == 0 {
+	s.order = slices.DeleteFunc(s.order, func(id string) bool { return id == se.info.Sid })
+	if len(s.conns) == 0 && len(s.sessions) == 0 {
 		s.quiet = time.Now()
 	}
 }
@@ -315,86 +292,78 @@ func (s *Server) handle(c net.Conn) {
 		c.Close()
 		return
 	}
-	_ = c.SetReadDeadline(time.Now().Add(handshakeTimeout))
+	c.SetReadDeadline(time.Now().Add(handshakeTimeout))
 	r := bufio.NewReaderSize(c, 64<<10)
 	typ, p, err := readFrame(r)
 	if err != nil {
 		c.Close()
 		return
 	}
-	_ = c.SetReadDeadline(time.Time{})
+	c.SetReadDeadline(time.Time{})
+	reply := func(typ byte, p []byte) {
+		c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
+		writeFrame(c, typ, p)
+		c.Close()
+	}
 	switch typ {
 	case framePing:
-		_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-		writeFrame(c, frameOK, nil)
+		reply(frameOK, nil)
 	case frameList:
-		_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-		writeJSON(c, frameListed, s.list())
+		b, _ := json.Marshal(s.list())
+		reply(frameListed, b)
 	case frameKillall:
 		all := s.list()
 		for _, in := range all {
 			if se := s.get(in.Sid); se != nil {
-				se.kill()
+				se.kill(nil)
 			}
 		}
 		s.logf("killall：%d 个会话", len(all))
-		_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-		writeFrame(c, frameOK, uint32s(len(all)))
+		reply(frameOK, uint32s(len(all)))
 	case frameStop:
-		_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-		writeFrame(c, frameOK, nil)
-		c.Close()
+		reply(frameOK, nil)
 		s.Stop()
-		return
 	case frameNew:
 		var req NewReq
 		if err := json.Unmarshal(p, &req); err != nil {
-			_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-			writeFrame(c, frameError, []byte(err.Error()))
-			break
+			reply(frameError, []byte(err.Error()))
+			return
 		}
 		se, err := newSession(s, newSid(), req)
 		if err != nil {
 			s.logf("开会话：%v", err)
-			_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-			writeFrame(c, frameError, []byte(err.Error()))
-			break
+			reply(frameError, []byte(err.Error()))
+			return
 		}
 		if !s.add(se) {
-			se.kill()
-			_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-			writeFrame(c, frameError, []byte("termd 正在退出"))
-			break
+			se.kill(nil)
+			reply(frameError, []byte("termd 正在退出"))
+			return
 		}
 		s.logf("会话 %s：shell %d 在 %s（%s）", se.info.Sid, se.info.Pid, se.info.Dir, se.info.Repo)
-		s.leavePending(c)
 		s.stream(c, r, se, 0, 0, 0, 0)
-		return
 	case frameAttach:
 		var req AttachReq
 		if err := json.Unmarshal(p, &req); err != nil {
-			_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-			writeFrame(c, frameError, []byte(err.Error()))
-			break
+			reply(frameError, []byte(err.Error()))
+			return
 		}
 		se := s.get(req.Sid)
 		if se == nil {
-			_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-			writeFrame(c, frameGone, nil)
-			break
+			reply(frameGone, nil)
+			return
 		}
-		s.leavePending(c)
 		s.stream(c, r, se, req.Cols, req.Rows, req.CellW, req.CellH)
-		return
 	default:
-		_ = c.SetWriteDeadline(time.Now().Add(handshakeTimeout))
-		writeFrame(c, frameError, fmt.Appendf(nil, "不认识的请求 %q", typ))
+		reply(frameError, fmt.Appendf(nil, "不认识的请求 %q", typ))
 	}
-	c.Close()
 }
 
 // stream 是接着会话的那条连接：先接上，再读窗口发来的帧，直到它断开、detach 或者关掉会话。
 func (s *Server) stream(c net.Conn, r *bufio.Reader, se *session, cols, rows, cellW, cellH int) {
+	s.mu.Lock()
+	s.conns[c] = true
+	s.mu.Unlock()
 	cl := newClient(c)
 	if !se.attach(cl, cols, rows, cellW, cellH) {
 		cl.send(frameGone, nil)
@@ -422,7 +391,7 @@ func (s *Server) stream(c net.Conn, r *bufio.Reader, se *session, cols, rows, ce
 		case frameClear:
 			se.clear(cl)
 		case frameKill:
-			se.killBy(cl)
+			se.kill(cl)
 			return
 		case frameDetach:
 			return
