@@ -274,3 +274,17 @@ func TestSnippetPaletteAfterBackgroundLoad(t *testing.T) {
 		return len(a.Ws.Palette.Items) == 1 && a.Ws.Palette.Items[0].Text == "helsnip"
 	})
 }
+
+// 没有片段以光标前的词开头时，既没有补全项也没有 Offer。
+func TestSnippetCompletionsMiss(t *testing.T) {
+	a, _ := newTestApp(t, "")
+	t.Cleanup(a.Close)
+	d := docs.NewFile("/tmp/r", "main.go")
+	d.Buf = text.NewBuffer("package main\n\nfunc main() {\n\tzzz\n}\n")
+	d.SetLang("Go")
+	req := text.CompletionRequest{Offset: d.Buf.Len() - 3, Prefix: "zzz", Version: d.Buf.Version()}
+	items, offer := a.LSP().snippetCompletions(d, req)
+	if len(items) != 0 || offer != nil {
+		t.Fatalf("不应匹配片段：%v %v", items, offer)
+	}
+}

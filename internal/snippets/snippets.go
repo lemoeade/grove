@@ -58,12 +58,10 @@ func (s Snippet) Description() string {
 
 // Set 是读好的一份：每种语言的片段（内置的和片段目录里的合起来，同名的文件优先），按前缀排。
 type Set struct {
-	Dir      string
-	Errs     []string // 读不了、解析不了的文件："go.json：…"
-	by       map[string][]Snippet
-	forCache map[string][]Snippet // 预计算各语言（含 alias）的只读切片
-	forEmpty []Snippet            // 预计算 "" 及未知语言兜底的 global 只读切片
-	sig      string
+	Dir  string
+	Errs []string // 读不了、解析不了的文件："go.json：…"
+	by   map[string][]Snippet
+	sig  string
 }
 
 // LangKey 是编辑器语言名对应的文件名（不带 .json）：小写；没有语言（纯文本）是 ""。
@@ -114,51 +112,7 @@ func load(dir string, files bool) *Set {
 		slices.SortStableFunc(list, func(a, b Snippet) int { return strings.Compare(a.Prefix, b.Prefix) })
 		s.by[lang] = list
 	}
-	s.buildForCache()
 	return s
-}
-
-// buildForCache 在加载时一次性预计算各语言（含 alias 与 "" 兜底）的完整片段列表，供 For 零分配只读返回。
-func (s *Set) buildForCache() {
-	s.forCache = make(map[string][]Snippet, len(s.by)+len(alias))
-	global := s.by[Global]
-	if len(global) > 0 {
-		s.forEmpty = global[:len(global):len(global)]
-	} else {
-		s.forEmpty = nil
-	}
-	build := func(lang string) []Snippet {
-		own := s.by[lang]
-		var borrowed []Snippet
-		if a := alias[lang]; a != "" {
-			borrowed = s.by[a]
-		}
-		total := len(own) + len(borrowed) + len(global)
-		if total == 0 {
-			return nil
-		}
-		switch {
-		case len(borrowed) == 0 && len(global) == 0:
-			return own[:len(own):len(own)]
-		case len(own) == 0 && len(global) == 0:
-			return borrowed[:len(borrowed):len(borrowed)]
-		case len(own) == 0 && len(borrowed) == 0:
-			return global[:len(global):len(global)]
-		}
-		out := make([]Snippet, 0, total)
-		out = append(out, own...)
-		out = append(out, borrowed...)
-		out = append(out, global...)
-		return out[:len(out):len(out)]
-	}
-	for lang := range s.by {
-		s.forCache[lang] = build(lang)
-	}
-	for lang := range alias {
-		if _, ok := s.forCache[lang]; !ok {
-			s.forCache[lang] = build(lang)
-		}
-	}
 }
 
 // add 把一种语言的一批放进来：文件里的和已有的同名时换掉已有的。
@@ -179,18 +133,16 @@ func (s *Set) add(lang string, list []Snippet, file bool) {
 	s.by[lang] = cur
 }
 
-// For 是 lang（LangKey）能用的：这种语言的、借来的（alias）、所有语言的。返回预计算的只读切片，零分配。
+// For 是 lang（LangKey）能用的：这种语言的、借来的（alias）、所有语言的。
 func (s *Set) For(lang string) []Snippet {
-	if s == nil {
-		return nil
+	var out []Snippet
+	if lang != "" {
+		out = append(out, s.by[lang]...)
+		if a := alias[lang]; a != "" {
+			out = append(out, s.by[a]...)
+		}
 	}
-	if lang == "" {
-		return s.forEmpty
-	}
-	if list, ok := s.forCache[lang]; ok {
-		return list
-	}
-	return s.forEmpty
+	return append(out, s.by[Global]...)
 }
 
 // Langs 是有片段的语言，所有语言的那份在最前，别的按名字排。

@@ -471,7 +471,8 @@ func TestWedgedClientClosedByDeadlineAndEnd(t *testing.T) {
 		}
 		defer raw.Close()
 		req := shReq(t)
-		if err := writeJSON(raw, frameNew, req); err != nil {
+		b, _ := json.Marshal(req)
+		if err := writeFrame(raw, frameNew, b); err != nil {
 			t.Fatal(err)
 		}
 		br := bufio.NewReader(raw)

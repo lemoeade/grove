@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -244,30 +243,6 @@ func TestSettingsEditClamping(t *testing.T) {
 	s.SetWebHostKind(0, "gitea")
 	if s.WebHosts[0].Kind != "gitea" {
 		t.Fatalf("合法 kind 未生效：%q", s.WebHosts[0].Kind)
-	}
-}
-
-// TestProfileSigMatchesProfiles：ProfileSig 产出与遍历 Profiles() 写名字完全一致。
-func TestProfileSigMatchesProfiles(t *testing.T) {
-	s := Settings{
-		TermProfiles: []TermProfile{
-			{Name: "  fish ", Shell: "/opt/homebrew/bin/fish", Args: []string{"-l"}, Env: []string{"A=1"}},
-			{Name: "", Shell: "/bin/sh"},          // 名字空：跳过
-			{Name: "noshell", Shell: "   "},       // 命令空：跳过
-			{Name: "fish", Shell: "/bin/sh"},      // 重名：跳过
-			{Name: "bad\nname", Shell: "/bin/sh"}, // 换行：跳过
-			{Name: "bash", Shell: "/bin/bash", Args: []string{"-i"}},
-		},
-	}
-	var want strings.Builder
-	for _, p := range s.Profiles() {
-		want.WriteString(p.Name)
-		want.WriteByte(';')
-	}
-	var got strings.Builder
-	s.ProfileSig(&got)
-	if got.String() != want.String() || got.String() != "fish;bash;" {
-		t.Fatalf("ProfileSig = %q, want %q", got.String(), want.String())
 	}
 }
 

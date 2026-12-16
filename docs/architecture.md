@@ -56,8 +56,9 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 
 - The logic packages depend on each other only a little: `search` uses `files` / `git` / `globs` / `textenc`; `docs`
   uses `files` / `git` / `highlight` / `linediff` / `outline` / `text` / `textenc`; `files` uses `fuzzy` / `git`;
-  `watch` uses `git`; `mdprep` uses `emoji`; `termd` and `askpass` use `peer`; `workspace` uses `langserver` /
-  `shellrun`; `lsp` uses `langserver` / `linediff` / `shellrun`. None of them depend on `app` or `ui`.
+  `watch` uses `git`; `mdprep` uses `emoji`; `termd` and `askpass` use `peer`; `tasks` uses `files` / `shellrun`;
+  `workspace` uses `langserver` / `shellrun`; `lsp` uses `langserver` / `linediff` / `shellrun`. None of them depend on
+  `app` or `ui`.
 - Shared pieces live in leaf packages so that peers don't import each other: `textenc` (encoding detection, decoding and
   encoding back) is used by both `docs` and `search`, so `search` doesn't import `docs`; `langserver` (the names of the
   built-in language servers and the rules for custom ones, standard library only) is used by `workspace` to clean settings
