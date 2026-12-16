@@ -1,11 +1,12 @@
 package mdprep
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// FuzzMDPrep 对 Prepare 和 Region 做模糊测试：保证不 panic、不增删行数，且所有产出的 Region 都可自洽查回。
+// FuzzMDPrep 随便什么源码：不 panic、不增删行，整理出来的每一段都查得回来。
 func FuzzMDPrep(f *testing.F) {
 	f.Add("---\ntitle: hi\n---\n\n<details>\n<summary>a</summary>\n\nbody\n\n</details>\n")
 	f.Add("---\r\ntitle: hi\r\n---\r\n\r\n<div align=\"center\">\r\n\r\n:tada:\r\n\r\n</div>\r\n")
@@ -17,28 +18,14 @@ func FuzzMDPrep(f *testing.F) {
 		if len(src) > 32<<10 {
 			return
 		}
-		d := Prepare(src)
+		d := prepare(src)
 		if strings.Count(d.Src, "\n") != strings.Count(src, "\n") {
 			t.Fatalf("行数变了：%d -> %d", strings.Count(src, "\n"), strings.Count(d.Src, "\n"))
 		}
 		for i, r := range d.Regions {
-			info := Lang + " " + itoa(i)
-			if d.token != "" {
-				info += " " + d.token
-			}
-			if got := d.Region(info, r.Code); got == nil {
+			if info := Lang + " " + strconv.Itoa(i) + " " + d.token; d.Region(info, r.Code) != &d.Regions[i] {
 				t.Fatalf("第 %d 段 Region(%q) 查不回", i, info)
-			}
-			if got := d.RegionAt(info, r.Code, r.Line); got == nil {
-				t.Fatalf("第 %d 段 RegionAt(line=%d) 查不回", i, r.Line)
 			}
 		}
 	})
-}
-
-func itoa(n int) string {
-	if n < 10 {
-		return string(rune('0' + n))
-	}
-	return itoa(n/10) + string(rune('0'+n%10))
 }

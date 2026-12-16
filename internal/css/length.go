@@ -1,9 +1,11 @@
 package css
 
 import (
+	"iter"
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Unit 是长度的单位。
@@ -42,7 +44,7 @@ func ParseLength(s string) (Length, bool) {
 		return Length{}, false
 	}
 	f, err := strconv.ParseFloat(s[:n], 32)
-	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+	if err != nil {
 		return Length{}, false
 	}
 	v := float32(f)
@@ -84,15 +86,7 @@ func ParseLength(s string) (Length, bool) {
 	default:
 		return Length{}, false
 	}
-	if !isFinite32(v) {
-		return Length{}, false
-	}
-	return Length{v, u}, true
-}
-
-func isFinite32(v float32) bool {
-	f := float64(v)
-	return !math.IsNaN(f) && !math.IsInf(f, 0)
+	return Length{v, u}, !math.IsInf(float64(v), 0) // 3e38in 换成 px 就超了
 }
 
 // numPrefix 是 s 开头的数有几个字节（[+-]数字.数字[e[+-]数字]），没有数是 0。
@@ -255,85 +249,59 @@ func scanQuote(s string, i int) int {
 
 // Fields 按顶层的空白切开一个值：括号、引号里的空白不切（"1px solid rgb(0 0 0)" 是三段）。
 func Fields(v string) []string {
-	return appendFields(nil, v)
-}
-
-// appendFields 把按顶层空白切开的分段追加进 dst，供内部配合栈缓冲零分配使用。
-func appendFields(dst []string, v string) []string {
-	depth, start := 0, -1
+	var out []string
+	depth, start := 0, 0
 	for i := 0; i < len(v); {
-		c := v[i]
-		switch {
+		switch c := v[i]; {
 		case c == '"' || c == '\'':
-			if start < 0 {
-				start = i
-			}
 			i = scanQuote(v, i)
 			continue
 		case c == '(':
 			depth++
 		case c == ')':
-			if depth > 0 {
-				depth--
-			}
+			depth = max(depth-1, 0)
 		case depth == 0 && isSpace(c):
-			if start >= 0 {
-				dst = append(dst, v[start:i])
-				start = -1
+			if i > start {
+				out = append(out, v[start:i])
 			}
-			i++
-			continue
-		}
-		if start < 0 {
-			start = i
+			start = i + 1
 		}
 		i++
 	}
-	if start >= 0 {
-		dst = append(dst, v[start:])
-	}
-	return dst
-}
-
-// SplitComma 按顶层的逗号切开（括号、引号里的不切），每段去掉两头空白。
-func SplitComma(v string) []string {
-	return splitTop(v, ',')
-}
-
-// splitTop 按顶层的 sep 切开，每段去掉两头空白。
-func splitTop(v string, sep byte) []string {
-	var out []string
-	for pos := 0; pos <= len(v); {
-		var seg string
-		seg, pos = nextTopPart(v, pos, sep)
-		out = append(out, seg)
+	if start < len(v) {
+		out = append(out, v[start:])
 	}
 	return out
 }
 
-// nextTopPart 从 v[pos:] 扫到下一个顶层 sep（引号、括号里的不算），返回去两头空白后的片段和下一个起点。
-// 扫完最后一段后返回的 next 为 len(v)+1，配合 for pos := 0; pos <= len(v) 终止且不分配切片。
-func nextTopPart(v string, pos int, sep byte) (string, int) {
-	depth, start := 0, pos
-	for i := pos; i < len(v); {
-		switch c := v[i]; c {
-		case '"', '\'':
+// SplitComma 按顶层的逗号切开（括号、引号里的不切），每段去掉两头空白。
+func SplitComma(v string) []string { return splitTop(v, ',') }
+
+// splitTop 按顶层的 sep 切开，每段去掉两头空白。
+func splitTop(v string, sep byte) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(v); {
+		switch c := v[i]; {
+		case c == '"' || c == '\'':
 			i = scanQuote(v, i)
 			continue
-		case '(', '[':
+		case c == '(' || c == '[':
 			depth++
-		case ')', ']':
-			if depth > 0 {
-				depth--
-			}
-		default:
-			if c == sep && depth == 0 {
-				return strings.TrimSpace(v[start:i]), i + 1
-			}
+		case c == ')' || c == ']':
+			depth = max(depth-1, 0)
+		case c == sep && depth == 0:
+			out = append(out, strings.TrimSpace(v[start:i]))
+			start = i + 1
 		}
 		i++
 	}
-	return strings.TrimSpace(v[start:]), len(v) + 1
+	return append(out, strings.TrimSpace(v[start:]))
+}
+
+// words 是按 ASCII 空白切开的词（class="a b"）。
+func words(s string) iter.Seq[string] {
+	return strings.FieldsFuncSeq(s, func(r rune) bool { return r < utf8.RuneSelf && isSpace(byte(r)) })
 }
 
 func isSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }

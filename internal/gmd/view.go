@@ -2,7 +2,9 @@ package gmd
 
 import (
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -845,63 +847,18 @@ func (st *viewState) headingNamed(name string) int {
 	return -1
 }
 
-var (
-	dotMarkers   [128]string
-	parenMarkers [128]string
-)
+// orderedMarker 是有序列表或脚注的标号。
+func orderedMarker(n int, marker byte) string { return strconv.Itoa(n) + string(rune(marker)) }
 
-func init() {
-	for i := range dotMarkers {
-		s := itoa(i)
-		dotMarkers[i] = s + "."
-		parenMarkers[i] = s + ")"
-	}
-}
+var imageTag = regexp.MustCompile(`(?i)^<(img|picture|source)\b`)
 
-// orderedMarker 返回有序列表或脚注的标号文字（常用序号零分配）。
-func orderedMarker(n int, marker byte) string {
-	if n >= 0 && n < len(dotMarkers) {
-		switch marker {
-		case '.':
-			return dotMarkers[n]
-		case ')':
-			return parenMarkers[n]
-		}
-	}
-	return itoa(n) + string(marker)
-}
-
-// hasTagPrefix 判断 HTML 片段是否以指定全小写 ASCII 标签前缀开头（如 "<img"），后接空白、'>' 或 '/'。
-func hasTagPrefix(s, prefix string) bool {
-	if len(s) < len(prefix) {
-		return false
-	}
-	for i := 0; i < len(prefix); i++ {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		if c != prefix[i] {
-			return false
-		}
-	}
-	if len(s) == len(prefix) {
-		return true
-	}
-	c := s[len(prefix)]
-	return c == '>' || c == '/' || c == ' ' || c == '\t' || c == '\n' || c == '\r'
-}
-
-// htmlImagesOnly 判断段落是否只含 HTML 图片标签（<img>、<picture>、包着它们的 <a> 等）与空白。
+// htmlImagesOnly 判断段落是否只有 HTML 的图片（<img>、<picture>、包着它们的 <a> 等）与空白。
 func htmlImagesOnly(in []parser.Inline) bool {
-	hasImg := false
+	images := false
 	for k := 0; k < len(in); k = in[k].Next {
-		n := &in[k]
-		switch n.Kind {
+		switch n := &in[k]; n.Kind {
 		case parser.HTML:
-			if hasTagPrefix(n.Text, "<img") || hasTagPrefix(n.Text, "<picture") || hasTagPrefix(n.Text, "<source") {
-				hasImg = true
-			}
+			images = images || imageTag.MatchString(n.Text)
 		case parser.SoftBreak, parser.LineBreak:
 		case parser.Text:
 			if strings.TrimSpace(n.Text) != "" {
@@ -911,27 +868,5 @@ func htmlImagesOnly(in []parser.Inline) bool {
 			return false
 		}
 	}
-	return hasImg
-}
-
-func itoa(n int) string {
-	if n >= 0 && n < 10 {
-		return string(rune('0' + n))
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
+	return images
 }

@@ -174,31 +174,22 @@ func (b *CodeBlockView) CopyButton() wui.Element {
 }
 
 // Body builds the block's code, highlighted, selectable with the view's
-// text, scrolling sideways unless Options.WrapCode.
+// text, scrolling sideways.
 func (b *CodeBlockView) Body() wui.Element {
 	st := b.st
 	th := &st.th
 	pad := em(th, th.CodeBlockPadding)
-	wrap := st.o.WrapCode
-	return codeScroller(th, wrap, s.Padding(em(th, 0.25), pad, pad, pad), func() {
+	return codeScroller(th, s.Padding(em(th, 0.25), pad, pad, pad), func() {
 		wui.For(b.cs.list, func(ch *codeChunk) *codeChunk { return ch }, func(ch *codeChunk) {
-			st.note(wui.Spans(ch.spans).Style(s.NoWrap(!wrap)), b.r, ch.first)
+			st.note(wui.Spans(ch.spans).Style(s.NoWrap(true)), b.r, ch.first)
 		})
 	})
 }
 
-// codeScroller 是代码的字外面那两层：横着滚的一栏（wrap 时不滚）和里面留白的一栏。
-func codeScroller(th *Theme, wrap bool, pad s.Attr, fill func()) wui.Element {
-	outer := wui.Column().Style(codeTextLook(th))
-	if !wrap {
-		outer.Style(s.Overflow(s.ScrollX), s.Align(s.Start))
-	}
-	return outer.Children(func() {
-		col := wui.Column().Style(pad)
-		if !wrap {
-			col.Style(s.NoShrink(true), s.Align(s.Start))
-		}
-		col.Children(fill)
+// codeScroller 是代码的字外面那两层：横着滚的一栏和里面留白的一栏。
+func codeScroller(th *Theme, pad s.Attr, fill func()) wui.Element {
+	return wui.Column().Style(codeTextLook(th), s.Overflow(s.ScrollX), s.Align(s.Start)).Children(func() {
+		wui.Column().Style(pad, s.NoShrink(true), s.Align(s.Start)).Children(fill)
 	})
 }
 
@@ -256,11 +247,7 @@ func (st *viewState) highlight(cs *codeState, i int) {
 
 // codeSpans 是几行代码按分词上色以后的字，行间是换行；一个字也没有的是一个空格（占住一行高）。
 func codeSpans(lines []string, toks [][]text.Token, th *Theme) []span {
-	n := 1
-	for k := range lines {
-		n += 2 + len(toks[k])
-	}
-	out := make([]span, 0, n)
+	var out []span
 	cc := th.CodeColors
 	var plain look
 	if cc != nil {
@@ -288,29 +275,15 @@ func codeSpans(lines []string, toks [][]text.Token, th *Theme) []span {
 	return out
 }
 
-// highlightCode 按语言 lang 把源码分词上色（供未设样式的 HTML <pre><code> 复用）。
+// highlightCode 是语言 lang 的一段代码上好色的字（HTML 的 <pre> 用）。
 func highlightCode(code, lang string, th *Theme) []span {
-	if code == "" {
-		return []span{{text: " "}}
-	}
-	var tok text.Tokenizer
-	if lang != "" {
-		if l := highlight.LanguageNamed(lang); l != nil {
-			tok = l.Tokenizer
-		}
-	}
-	if tok == nil || th.CodeColors == nil {
-		sp := span{text: code}
-		if th.CodeColors != nil {
-			sp.color = th.CodeColors.Text
-		}
-		return []span{sp}
-	}
 	lines := strings.Split(code, "\n")
 	toks := make([][]text.Token, len(lines))
-	state := uint64(0)
-	for k, line := range lines {
-		toks[k], state = tok.Tokenize(line, state, nil)
+	if l := highlight.LanguageNamed(lang); lang != "" && l != nil && l.Tokenizer != nil {
+		state := uint64(0)
+		for k, line := range lines {
+			toks[k], state = l.Tokenizer.Tokenize(line, state, nil)
+		}
 	}
 	return codeSpans(lines, toks, th)
 }

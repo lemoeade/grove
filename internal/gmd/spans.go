@@ -1,6 +1,7 @@
 package gmd
 
 import (
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -317,7 +318,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			}
 			label := n.Text
 			if num > 0 {
-				label = itoa(num)
+				label = strconv.Itoa(num)
 			}
 			sb.add("["+label+"]", n.Start, n.End, false, cs, -2-k)
 		}

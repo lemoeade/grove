@@ -204,7 +204,7 @@ func TestRefreshAsksAgain(t *testing.T) {
 
 // 图片读好了（Image 读的信号变了）：占位换成图，给过的大小照样在。
 func TestImageArrives(t *testing.T) {
-	bmp := benchBitmap()
+	bmp := grayBitmap()
 	ready := wui.NewSignal(false)
 	o := &Options{Image: func(string) (wui.ImageSource, error, bool) {
 		if !ready.Get() {
@@ -282,9 +282,13 @@ func TestTableScrollsWhenNarrow(t *testing.T) {
 // 钩子里过后才建的嵌套视图（展开的正文）用 Later 建：复制成 Markdown 时它选中的字排在它那一块的位置。
 func TestLaterNestedCopy(t *testing.T) {
 	open := wui.NewSignal(false)
-	o := &Options{HTML: func(string) {
+	o := &Options{Block: func(d *parser.Document, i int) bool {
+		if d.Block(i).Kind != parser.HTMLBlock {
+			return false
+		}
 		later := Later()
 		wui.Show(open, func() { later(func() { View("inner **bold**\n", &Options{ShareSelection: true}) }) })
+		return true
 	}}
 	tt := show(t, "before\n\n<div>x</div>\n\nafter\n", o, testW, 400, false)
 	open.Set(true)

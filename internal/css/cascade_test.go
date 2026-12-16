@@ -70,6 +70,7 @@ func TestVarResolution(t *testing.T) {
 		.space { --c:   lime  ; color: var( --c ) }
 		.nested { color: var(--n1, var(--n2, var(--n3, olive))) }
 		.ws { --empty: ; margin: var(--empty) 4px }
+		.empty { --empty: ; color: var(--empty); margin-top: var(--empty) }
 	`)
 	cases := []struct {
 		cls, style string
@@ -91,6 +92,8 @@ func TestVarResolution(t *testing.T) {
 		{cls: "space", want: map[string]string{"color": "lime"}},
 		{cls: "nested", want: map[string]string{"color": "olive"}},
 		{cls: "ws", want: map[string]string{"margin-top": "4px", "margin-right": "4px"}},
+		// 换出来什么都没有：等于没写
+		{cls: "empty", want: map[string]string{"color": "navy", "margin-top": "0"}},
 		// inline 的自定义属性压过样式表的
 		{cls: "upper", style: "--c: fuchsia", want: map[string]string{"color": "fuchsia"}},
 	}
@@ -104,7 +107,7 @@ func TestVarResolution(t *testing.T) {
 		st := styleOf(sh, k, "")
 		for p, v := range c.want {
 			if got := st.Get(p); got != v {
-				t.Errorf(".%s style=%q：%s = %q，要 %q（%v）", c.cls, c.style, p, got, v, st.dump())
+				t.Errorf(".%s style=%q：%s = %q，要 %q（%v）", c.cls, c.style, p, got, v, dump(st))
 			}
 		}
 		for _, p := range c.absent {
@@ -332,7 +335,7 @@ func TestVarCycleDeterministic(t *testing.T) {
 			st := styleOf(sh, el("div", "class="+c.cls), "")
 			for p, v := range c.want {
 				if got := st.Get(p); got != v {
-					t.Fatalf(".%s：%s = %q，要 %q（%v）", c.cls, p, got, v, st.dump())
+					t.Fatalf(".%s：%s = %q，要 %q（%v）", c.cls, p, got, v, dump(st))
 				}
 			}
 			for _, p := range c.absent {
@@ -398,6 +401,7 @@ func TestShorthandsMore(t *testing.T) {
 		{"overflow: a b c", map[string]string{"overflow-x": "-"}},
 		{"grid-row: 2", map[string]string{"grid-row-start": "2", "grid-row-end": "auto"}},
 		{"grid-column: span 2 / -1", map[string]string{"grid-column-start": "span 2", "grid-column-end": "-1"}},
+		{"grid-column: 2 /", map[string]string{"grid-column-start": "-", "grid-column-end": "-"}},
 		{"inset: 1px 2px", map[string]string{"top": "1px", "right": "2px", "bottom": "1px", "left": "2px"}},
 	}
 	for _, c := range cases {
@@ -412,7 +416,7 @@ func TestShorthandsMore(t *testing.T) {
 				continue
 			}
 			if got := st.Get(p); got != v {
-				t.Errorf("%q：%s = %q，要 %q（%v）", c.decl, p, got, v, st.dump())
+				t.Errorf("%q：%s = %q，要 %q（%v）", c.decl, p, got, v, dump(st))
 			}
 		}
 	}
@@ -435,7 +439,7 @@ func TestShorthandWideKeywords(t *testing.T) {
 		t.Helper()
 		for i := 0; i < len(kv); i += 2 {
 			if got := st.Get(kv[i]); got != kv[i+1] {
-				t.Errorf("%s = %q，要 %q（%v）", kv[i], got, kv[i+1], st.dump())
+				t.Errorf("%s = %q，要 %q（%v）", kv[i], got, kv[i+1], dump(st))
 			}
 		}
 	}
@@ -502,7 +506,7 @@ func TestStyleSetProps(t *testing.T) {
 		t.Errorf("Props = %q", got)
 	}
 	if !s.Has("color") || s.Get("color") != "red" || s.Has("margin") {
-		t.Errorf("Has / Get：%v", s.dump())
+		t.Errorf("Has / Get：%v", dump(&s))
 	}
 	s.Set("font-size", "1.5em")
 	if s.FontPx() != 0 {
@@ -603,8 +607,8 @@ func TestVarConcatBombAndQuotedStrings(t *testing.T) {
 	}
 }
 
-// hasWordToken 与类名栈缓冲：零分配匹配词表、超过 8 个类安全溢到堆上、部分前缀不误中。
-func TestHasWordTokenAndClassStack(t *testing.T) {
+// 类名、~= 按空白切开的词比，整个词一样才算。
+func TestWords(t *testing.T) {
 	cases := []struct {
 		s, want string
 		ok      bool
@@ -616,17 +620,11 @@ func TestHasWordTokenAndClassStack(t *testing.T) {
 		{"", "card", false},
 	}
 	for _, tc := range cases {
-		if got := hasWordToken(tc.s, tc.want); got != tc.ok {
-			t.Errorf("hasWordToken(%q, %q) = %v，要 %v", tc.s, tc.want, got, tc.ok)
+		if got := hasWord(tc.s, tc.want); got != tc.ok {
+			t.Errorf("hasWord(%q, %q) = %v，要 %v", tc.s, tc.want, got, tc.ok)
 		}
 	}
-	if allocs := testing.AllocsPerRun(50, func() {
-		_ = hasWordToken("alpha beta gamma delta", "gamma")
-	}); allocs != 0 {
-		t.Errorf("hasWordToken 分配了 %v 次，期望 0 次", allocs)
-	}
 
-	// 超过 8 个类名时安全溢出栈缓冲并照常命中。
 	sh := ParseSheet(`.c10 { color: teal } [data-tags~="urgent"] { font-weight: bold }`)
 	n := el("div", "")
 	n.attrs["class"] = "c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10"
@@ -637,8 +635,8 @@ func TestHasWordTokenAndClassStack(t *testing.T) {
 	}
 }
 
-// 解析期预展开静态简写、Style 字号/字重缓存与无 var() 自定义属性快速路径。
-func TestPreExpandedShorthandsAndStyleCache(t *testing.T) {
+// 没有 var() 的简写读表时就展开、有的算样式时才展开，先后照样对；自定义属性的关键字；手工造的根样式。
+func TestShorthandsAndRootStyle(t *testing.T) {
 	sh := ParseSheet(`
 		:root { --a: 10px; --b: 20px; --same: 1; --empty: ; }
 		.base { margin: 4px 8px; margin-left: 12px; border: 1px solid #112233; border-top-color: red !important }
@@ -657,23 +655,23 @@ func TestPreExpandedShorthandsAndStyleCache(t *testing.T) {
 	bst := Compute(sh, b, "", nil, rootSt, 16)
 	if bst.Get("margin-top") != "4px" || bst.Get("margin-right") != "8px" || bst.Get("margin-left") != "12px" ||
 		bst.Get("border-top-color") != "red" || bst.Get("border-bottom-color") != "#112233" {
-		t.Fatalf("静态简写预展开层叠错：%v", bst.dump())
+		t.Fatalf("静态简写预展开层叠错：%v", dump(bst))
 	}
 
 	vo := el("div", "class=var-override")
 	vost := Compute(sh, vo, "", nil, rootSt, 16)
 	if vost.Get("margin-top") != "4px" || vost.Get("margin-right") != "10px" || vost.Get("padding-top") != "20px" {
-		t.Fatalf("静态简写 + var() 覆盖错：%v", vost.dump())
+		t.Fatalf("静态简写 + var() 覆盖错：%v", dump(vost))
 	}
 
 	// wide 简写（margin: inherit）
 	w := el("div", "class=wide")
 	wst := Compute(sh, w, "", nil, bst, 16)
 	if wst.Get("margin-left") != "12px" || wst.Get("margin-top") != "4px" {
-		t.Fatalf("margin: inherit 错：%v", wst.dump())
+		t.Fatalf("margin: inherit 错：%v", dump(wst))
 	}
 
-	// customProps 无 var() 快速路径：--same 去重、--a initial 遮断、--b unset 继承、--c 新增
+	// 自定义属性：--same 去重、--a initial 遮断、--b unset 继承、--c 新增
 	cv := el("div", "class=child-vars")
 	cvst := Compute(sh, cv, "", nil, rootSt, 16)
 	if cvst.Has("--a") || cvst.Get("--b") != "20px" || cvst.Get("--c") != "30px" || cvst.Get("--same") != "1" {
@@ -683,7 +681,7 @@ func TestPreExpandedShorthandsAndStyleCache(t *testing.T) {
 		t.Error("与父元素相同的 --same 不应重复存进子 varScope.set")
 	}
 
-	// Style.Set 更新 fontPx / fontWeight 缓存，且子元素正确继承（含 12pt、0px、bold）
+	// Set 造的根样式，子元素照样继承（12pt 换成 px、bolder 对着 600）
 	manual := &Style{}
 	manual.Set("font-size", "12pt")
 	manual.Set("font-weight", "600")

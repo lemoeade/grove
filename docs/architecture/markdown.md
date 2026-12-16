@@ -11,13 +11,13 @@ The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), sour
 | Step | Code | What it does |
 |---|---|---|
 | Get the source | `markdownPreview` in `ui/mdpreview.go` | Takes the tab's buffer (`Doc.PreviewSource`); the side-by-side preview takes that of its source file |
-| Preprocess | `internal/mdprep` (`mdprep.Prepare`) | Turns front matter and HTML containers spanning several blocks into fenced code blocks (pre-parsing container align / summary / open / head HTML once into `Region.ParsedContainer`); finally replaces emoji shortcodes via `internal/emoji` |
+| Preprocess | `internal/mdprep` (`mdprep.Doc.Next`) | Turns front matter and HTML containers spanning several blocks into fenced code blocks; finally replaces emoji shortcodes via `internal/emoji` |
 | Draw | `internal/gmd` (`mdPane.chunk` in `ui/mdpreview.go` → `gmd.ViewBlocks`) | Parsing, layout, selection and copy |
-| HTML blocks | `internal/css` + `gmd/html.go`, `gmd/htmlbox.go`, `gmd/htmlrender.go` | Unified native HTML + CSS cascade, pre-resolved `resolvedBox` layout (grid / flex / tables / `<details>` / `<picture>` / badge rows / `<pre><code>` highlighting) |
+| HTML blocks | `internal/css` + `gmd/html*.go` | Native HTML + CSS layout (grid / flex / tables / `<details>` / `<picture>` / badge rows / `<pre><code>` highlighting) |
 | Content Grove adds | Hooks installed by `mdPane.env` in `ui/mdblocks.go` | Mermaid diagrams and TeX math (through the WebView in `internal/render`), tables with images (`ui/mdtable.go`), front matter cards, cross-block collapsible/aligned containers, Markdown image-link badge rows… |
 
-`gmd.Options` exposes `Theme`, `Extensions`, `CodeBlock`, `Code`, `Block`, `HTML`, `Math`, `InlineMath`, `LinkMenu`,
-`OnLink`, `CodeLink`, `CodeLinkVer`, `Preview`, `LoadImage`, `Image`, `ImageVer`, `ImageError`, `CSS` and `Strings`
+`gmd.Options` exposes `Theme`, `Extensions`, `CodeBlock`, `Code`, `Block`, `Math`, `InlineMath`, `LinkMenu`,
+`OnLink`, `CodeLink`, `CodeLinkVer`, `Preview`, `Image`, `ImageVer`, `ImageError`, `CSS` and `Strings`
 (`mdStrings` in `ui/mdtheme.go`, including `Details`). A view doesn't notice a field being changed: `Options.Refresh`
 tells every view using these options to look at them again.
 
@@ -33,11 +33,12 @@ Main files:
 - `spans.go`: a paragraph is styled text (RichText), split at links, with each link being a `ui.Link` inside; it records where each span of text sits in the source, for copying.
 - `code.go`: `CodeBlockView` and `DefaultCodeBlock` (the default look when no hook takes over, with a copy button); only changed lines are re-highlighted.
 - `table.go`: automatic table layout (see [Tables and tables with images](#tables-and-tables-with-images) below).
-- `image.go`: images. It asks `Options.Image` first (the caller manages the cache); if that isn't provided, it calls
-  `LoadImage` in a background goroutine on first use and caches the result in `Options` (`sync.Map`). A view keeps only
-  an image's size and asks again for the pixels when it paints (`Picture`); with `Options.ImageVer` set, it asks again
-  only for images inside the window.
-- `html.go`, `htmlbox.go`, `htmlrender.go`: unified native HTML + CSS layout with pre-resolved `resolvedBox` properties cached on `htmlState` (see [HTML blocks](#html-blocks) below).
+- `image.go`: images come from `Options.Image`; the caller manages the cache. A view keeps only an image's size and asks
+  again for the pixels when it paints (`Picture`); with `Options.ImageVer` set, it asks again only for images inside the
+  window.
+- `html.go` parses an HTML block and computes every element's style; `htmlbox.go` turns CSS values into mygo styles;
+  `htmlrender.go` makes the elements of block flow, lists, `<pre>` and `<details>`, `htmlinline.go` those of inline
+  content, `htmlflexgrid.go`, `htmltable.go` and `htmlimage.go` the rest (see [HTML blocks](#html-blocks) below).
 - `blocks.go`: `ViewBlocks`, which also returns the view's top-level blocks (`Blocks`: their place in the source, their
   bounds, and the heading with a given slug), for jumping and synchronized scrolling.
 - `copy.go`: selection and copying. Copying as text puts a blank line between paragraphs, code blocks and tight lists
@@ -56,10 +57,12 @@ Main files:
 
 UI-free CSS parsing and cascading. Elements are supplied by the caller implementing the `css.Element` interface (`Tag` / `Attr` / `Parent` / `Prev` / `Next`); gmd's `hnode` (`gmd/html.go`, a node parsed with `x/net/html`) is that implementation.
 
-- `parse.go`: `ParseSheet` (contents of `<style>` → `Sheet`), `ParseDecls` (`style=` → `[]Decl`); strips comments and recognizes `!important`. A rule's prelude ends at the first unquoted `{` / `;` / `}` even inside `(` / `[` (a selector never contains them there), so a missing `)` or `]` only drops that one rule, not every rule after it.
-- `selector.go`: selectors (compound selectors plus the `' '`, `>`, `+`, `~` combinators) and specificity. A selector is at most `maxParts` (32) compound selectors, and `:not()` / `:is()` / `:where()` nest at most `maxNest` (8) levels; a deeper one makes the whole selector invalid (each level rescans its parentheses, so unbounded nesting was O(n²) with unbounded recursion). Matching one selector against one element tries at most `matchBudget` (20,000) steps, the selectors inside its `:not()` / `:is()` included (they draw on the same budget, so a compound with many expensive `:not()` terms can't multiply it); a match that runs out of steps doesn't match.
-- `cascade.go`: `Compute(author, e, pseudo, inline, parent, rootPx)` computes the `Style` of an element (or of `::before` / `::after`). Cascade order: UA → presentational attributes → the document's `<style>` → `style=`; reversed for `!important`. Within the same level, by specificity, then by order. It expands shorthands and handles inheritance and `var()` (a value longer than `MaxVarLen`, 32 KB, after substitution is invalid, as CSS Variables §2.4 allows, so doubling chains can't grow exponentially; `var(` is found case-insensitively byte by byte in the original value, because `strings.ToLower` changes byte lengths for some letters); `font-size` is always converted to px, `font-weight` to a number, em / % / rem in `line-height` to px, and `currentcolor` to the element's `color`. Custom properties aren't copied into every element's `Style`: an element that declares none shares its parent's `varScope` pointer, and one that declares some adds a layer holding only its own on top of the parent's (`varScope.push`). A chain 16 layers deep (`maxVarDepth`) is flattened once, and that flattened layer is shared by all of that element's children. An element keeps at most `MaxCustomProps` (4,096) custom properties of its own; later ones are ignored. So memory is the declarations plus one pointer per element, not variables × elements.
-- `ua.go`: `UA` (following the Rendering section of the HTML standard, with the browser default styles that can't be drawn removed) and `Presentational` (declarations derived from `align`, `valign`, `width` / `height`, `bgcolor`, `<font>`, `<table>`'s `border` / `cellpadding` / `cellspacing`, and `nowrap`).
+- `parse.go`: `ParseSheet` (contents of `<style>` → `Sheet`), `ParseDecls` (`style=` → `[]Decl`); strips comments, recognizes `!important` and expands the shorthands of a rule (those with `var()` wait until `Compute` has substituted it). Rules are kept in buckets by the id, class or tag of their rightmost compound selector and their pseudo-element, so an element is only matched against the buckets it has a name for. A rule's prelude ends at the first unquoted `{` / `;` / `}` even inside `(` / `[` (a selector never contains them there), so a missing `)` or `]` only drops that one rule, not every rule after it.
+- `selector.go`: selectors (compound selectors plus the `' '`, `>`, `+`, `~` combinators) and specificity. A selector is at most `maxParts` (32) compound selectors, and its parentheses nest at most `maxNest` (9) levels; a deeper one makes the whole selector invalid (each level of `:not()` / `:is()` / `:where()` rescans its parentheses, so unbounded nesting was O(n²) with unbounded recursion). Matching one element against a sheet tries at most `matchBudget` (50,000) steps, the selectors inside `:not()` / `:is()` and the siblings counted for `:nth-*()` included; a match that runs out of steps doesn't match.
+- `cascade.go`: `Compute(author, e, pseudo, inline, parent, rootPx)` computes the `Style` of an element (or of `::before` / `::after`). Cascade order: UA → presentational attributes → the document's `<style>` → `style=`; reversed for `!important`. Within the same level, by specificity, then by order. It handles inheritance, then `finish` converts `font-size` to px, `font-weight` to a number, em / % / rem in `line-height` to px, and `currentcolor` to the element's `color`.
+- `shorthand.go`: the table of shorthands (`shorthands`), each with the longhands it sets and the function that reads its value.
+- `vars.go`: custom properties and `var()` (a value longer than `MaxVarLen`, 32 KB, after substitution is invalid, as CSS Variables §2.4 allows, so doubling chains can't grow exponentially; `var(` is found case-insensitively byte by byte in the original value, because `strings.ToLower` changes byte lengths for some letters). One element substitutes at most `maxVarSteps` (1,000) `var()`s, and properties refer to each other at most `maxVarResolveDepth` (32) deep; the ones in a cycle are all invalid, whatever their fallback. Custom properties aren't copied into every element's `Style`: an element that declares none shares its parent's `varScope` pointer, and one that declares some adds a layer holding only its own on top of the parent's (`varScope.push`). A chain 16 layers deep (`maxVarDepth`) is flattened once, and that flattened layer is shared by all of that element's children. An element keeps at most `MaxCustomProps` (4,096) custom properties of its own; later ones are ignored. So memory is the declarations plus one pointer per element, not variables × elements.
+- `ua.go`: `UA` (following the Rendering section of the HTML standard, with the browser default styles that can't be drawn removed) and `presentational` (declarations derived from `align`, `valign`, `width` / `height`, `bgcolor`, `<font>`, `<table>`'s `border` / `cellpadding` / `cellspacing`, and `nowrap`).
 - `color.go`, `length.go`: `ParseColor` (hex, `rgb()` / `hsl()`, color names), `ParseLength` (px, em, rem, %, fr, vw / vh; pt and the like are converted to px), `ParseTracks` (grid tracks).
 
 Only what the preview can actually draw is supported. Unrecognized rules, selectors and values are skipped silently — no errors, no panics.
@@ -70,34 +73,31 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
    result (`mdView.css`) and passes it to `Options.CSS` (`mdEnv.css` adds the alignment of an enclosing container), so
    large files drawn in chunks and paragraphs nested inside cross-block containers are all laid out with the whole
    document's style sheet.
-2. Grove leaves `Options.HTML` nil so every HTML block (as well as HTML-image-only CommonMark paragraphs recognized by
-   `htmlImagesOnly`) goes directly through `gmd`'s unified native HTML + CSS engine (`viewState.htmlContent`).
-   Cross-block container headers (`mdprep.Region.ParsedContainer`) use `Options.HTMLView` (which lays out again only
-   when its source, style sheet or theme changed).
-3. `gmd/htmlbox.go` pre-resolves all static CSS box, flex, grid, border, color, font, margin, padding, shadow, gradient,
-   image, `<picture>` source selection, `<details>` summary, and `<pre><code>` highlight properties once into a flat
-   `resolvedBox` slice on `htmlState`, so `gmd/htmlrender.go` builds mygo elements without parsing CSS values:
+2. Every HTML block, and every CommonMark paragraph of HTML images alone (`htmlImagesOnly`), goes through
+   `viewState.htmlContent`. Cross-block container headers (`mdprep.Opener.HTML`) use `Options.HTMLView`.
+   Both lay out again only when the source, style sheet or theme changed (`viewState.setHTML`).
+3. `viewState.layoutHTML` parses the block into `hnode`s, at most `maxHTMLDepth` (64) levels, and computes their styles;
+   `viewState.renderHTML` makes mygo elements of them, reading the computed `css.Style` as it goes, since elements are
+   made once per layout. Lengths are clamped to `maxLayoutDim` and NaN / ±Inf never reach the layout. Supported:
    - block flow (with margin collapsing), flex (Row / Column, wrapping, alignment), grid (fr / px / `repeat` / `minmax`
      in `grid-template-columns`, `grid-column: span`; at most `css.MaxTracks` = 1000 tracks, no nested `repeat()`),
      tables (columns sized by content, `colspan` clamped to 1–1000 as in HTML, at most 1000 columns; cells placed on an
      occupancy grid as browsers do, so `rowspan` pushes later rows' cells right and `rowspan="0"` spans to the last row;
-     the `<caption>` takes the first grid row; at most 30,000 rows; the placement is computed once per table and kept
-     with the parsed block (`tablePlan`), and rows × columns is limited to `maxTableCells` (about a million), so a long
+     the `<caption>` takes the first grid row; at most 30,000 rows, and rows × columns is limited to `maxTableCells` (about a million), so a long
      table gets fewer columns and cells past the limit aren't drawn), images (`imgSide`: a percentage `width` / `height`
      resolves against the containing block, or is treated as auto when that has no definite size; a side given alone
      keeps the image's proportions; `Options.ImageError` maps failures to placeholder tooltips), `<picture>`
      (`<source media="prefers-color-scheme:...">` and `srcset`), image-only badge rows (centered wrap rows with
      clickable `linkBox` links), native collapsible `<details>` / `<summary>` (`Options.Strings.Details` fallback),
-     unstyled `<pre><code>` syntax highlighting, subtle theme defaults for unstyled `<blockquote>`, `<mark>`, `<code>`
-     and `<table>` (overridden whenever author CSS specifies styles), lists (item numbers are counted once per sibling
-     run and cached on the node, `hnode.before`), absolute positioning;
+     unstyled `<pre><code>` syntax highlighting, theme defaults for `<blockquote>`, `<mark>` (`themeDefaults`), `<code>`
+     and `<table>` the author gave no style, lists, absolute positioning;
    - background colors and linear gradients, borders (native borders when all four sides match, trapezoids otherwise), rounded corners, shadows, opacity, `overflow: hidden`;
    - inline content joined into one run of rich text (links, decorations, inline backgrounds, empty inline-block dots drawn as objects).
 4. Text color (`textColor`): when the author sets a background but no text color, the text switches to a color that is readable on that background; when the author's text color is nearly indistinguishable from the background (for example dark gray text hard-coded into a page viewed in a dark theme), it is also switched to a readable one (`readable`).
 5. HTML blocks containing only `<style>` (plus comments, `<script>` and the like) take up no space and add no spacing
    around them (a heading above still sets the next block's gap); the `Block` hook still runs for them, so the preview
    knows which lines they cover.
-6. A block is a fragment without `<html>` / `<body>`, so `layoutHTML` computes a synthetic `html` and `body` against the author sheet (theme color, font size and line height as their inherited base), assigns `bodySt` to `hs.rootNode` (with `keepTop`/`keepBot` cleared) and inherits it into top-level elements: rules for `:root`, `html` and `body` (custom properties, color, fonts, `text-align`) apply to both wrapped and bare top-level content. `htmlState.root` stays the theme-only style, since `rootC` uses its color to tell text the author didn't color.
+6. A block is a fragment without `<html>` / `<body>`, so `layoutHTML` computes a synthetic `html` and `body` against the author sheet (theme color, font size and line height as their inherited base), makes that body the parent style of the top-level elements (`htmlState.body`): rules for `:root`, `html` and `body` (custom properties, color, fonts, `text-align`) apply to both wrapped and bare top-level content. `htmlState.root` stays the theme-only style, since `rootC` uses its color to tell text the author didn't color.
 
 ### Tables and tables with images
 
@@ -117,21 +117,21 @@ parsed on its own as a heading or list. Other tables are still laid out by the p
 
 ### internal/mdprep and internal/emoji: preprocessing before parsing
 
-`mdprep.Prepare` handles constructs that mygo's parser doesn't recognize but that are common in READMEs:
+`mdprep.Doc.Next` handles constructs that mygo's parser doesn't recognize but that are common in READMEs:
 
 - front matter at the start of the file (`---` YAML `---` or `+++` TOML `+++`);
 - HTML containers spanning several blocks (`<details>`, `<div align>`, `<p align>`, `<center>`… with Markdown written between the opening and closing tags, separated by blank lines).
 
-Containers are found in one pass: per container tag, `prepare` keeps the running difference of opening and closing
+Containers are found in one pass: per container tag, `scanner` keeps the running difference of opening and closing
 tags and a stack of unbalanced openers (each with the difference before it). When the difference falls to an opener's,
 that opener is settled: a region if it equals it on a line holding only the closing tag, otherwise not. Every opener
 line in an opener's HTML block (up to a blank line) is a candidate, so an inner one can match when the outer one doesn't;
 regions are then taken first to last, skipping candidates inside a taken one. Tags inside fenced code and `<!-- -->`
 comments don't count.
 
-Each such region is replaced with a fenced code block whose info string is `grove-region N`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. `Doc` also carries the link reference definitions (`Defs`, appended after each chunk when drawing in chunks) and whether there are footnotes (`Footnotes`; if so, no chunking).
+Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, appended after each chunk when drawing in chunks) and whether there are footnotes (`Footnotes`; if so, no chunking).
 
-At the end, `Prepare` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
+At the end, `Next` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
 
 - The table `emoji/gemoji.txt` holds GitHub's gemoji aliases (one "alias TAB emoji" per line, embedded in the binary and read into a map on first use; `Lookup` looks one up).
 - Shortcodes inside fenced code blocks (also in a blockquote: `>` markers are stripped before looking for fences), indented code blocks (4 spaces or a tab after a blank line, outside a list: inside a list item that indentation is the item's paragraph) and inline code aren't replaced, and colons with a letter or digit directly on either side (`10:100:20`) don't count; shortcodes inside the fenced blocks produced by preprocessing aren't replaced either (the Markdown inside a container is replaced when it is preprocessed separately).
@@ -199,18 +199,17 @@ gets its options and hooks from `mdPane.env`, an `mdEnv`; a changed style sheet,
 setting refreshes them:
 
 - Blocks: `CodeBlock` (`codeBlock` in `ui/mdblocks.go`) recognizes `grove-region` fences: front matter is drawn as a
-  collapsible key-value card (`mdEnv.frontMatter`), and cross-block containers read their pre-parsed align / summary /
-  open / head HTML from `mdprep.Region.ParsedContainer()` and draw collapsible cards or aligned columns, rendering any
+  collapsible key-value card (`mdEnv.frontMatter`), and cross-block containers read the align, summary, open
+  state and remaining HTML of their opening tag from `mdprep.Region.Opener` and draw collapsible cards or aligned columns, rendering any
   header HTML through `Options.HTMLView` and the inner Markdown through a nested `ShareSelection` view (`mdEnv.nested`,
   with its own `mdEnv` and preprocessing result). Cards stay open or collapsed while the text inside them is edited. The
   `Block` hook (`mdEnv.block`) places the bar for the source's caret and the link button of headings (below), and takes
   over Markdown paragraphs consisting only of images / linked images (`mdImageItems`) and tables with images
   (`ui/mdtable.go`).
-- HTML: `Options.HTML` is left nil so every HTML block (and HTML-image-only paragraph) renders natively in `internal/gmd` (see [HTML blocks](#html-blocks) above); `Options.ImageError` (`mdImageError`) supplies the localized placeholder tooltips for `NoRemoteImages` and decode errors, and `Options.Strings.Details` supplies the default `<details>` summary.
+- HTML blocks are drawn by `internal/gmd` itself (see [HTML blocks](#html-blocks) above); `Options.ImageError` (`mdImageError`) supplies the localized placeholder tooltips for `NoRemoteImages` and decode errors, and `Options.Strings.Details` supplies the default `<details>` summary.
 - Images all go through `PreviewImage` in `app/mdimages.go`:
   - They reach it through `Options.Image` (`ImageSource`, set in `mdPane.env` for every gmd view of a preview), those
-    gmd draws itself as well as the badge rows Grove builds (`mdEnv.image`, over `Options.Picture`). gmd's own
-    `Options.LoadImage` fallback, which keeps every image in the `Options` without a byte limit, isn't used by Grove.
+    gmd draws itself as well as the badge rows Grove builds (`mdEnv.image`, over `Options.Picture`).
   - `PreviewImage` is a process-wide cache keyed by `imgCacheKey{key, scale}` (`scale = 0` for PNG/JPEG/native SVG so UI
     zoom changes never re-decode or duplicate bitmaps; non-zero `scale` only for WebKit-fallback SVGs), shared by all
     windows and previews, sized by pixel bytes (48 MB soft / 96 MB hard cap, max 256 entries; an SVG that mygo draws as

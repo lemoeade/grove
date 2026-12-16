@@ -202,9 +202,9 @@ type mdBoxOf struct {
 }
 
 func mdBoxFrom(r *mdprep.Region) mdBoxOf {
-	align, summary, open, head := r.ParsedContainer()
-	b := mdBoxOf{tag: r.Tag, summary: summary, open: open, head: head}
-	switch align {
+	o := r.Opener()
+	b := mdBoxOf{tag: r.Tag, summary: o.Summary, open: o.Open, head: o.HTML}
+	switch o.Align {
 	case "center":
 		b.align = style.Center
 	case "right":

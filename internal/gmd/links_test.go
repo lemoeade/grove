@@ -2,6 +2,7 @@ package gmd
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -89,7 +90,7 @@ func filler(n int) string {
 	var b strings.Builder
 	for i := range n {
 		b.WriteString("Filler paragraph number ")
-		b.WriteString(itoa(i))
+		b.WriteString(strconv.Itoa(i))
 		b.WriteString(".\n\n")
 	}
 	return b.String()

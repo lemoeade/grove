@@ -6,15 +6,11 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/style"
+
 	"github.com/lemoeade/grove/internal/css"
 )
 
-func TestItoaRoman(t *testing.T) {
-	for n, want := range map[int]string{0: "0", 7: "7", 10: "10", 123: "123", -5: "-5", -120: "-120", 1 << 40: "1099511627776"} {
-		if got := itoa(n); got != want {
-			t.Errorf("itoa(%d) = %q，要 %q", n, got, want)
-		}
-	}
+func TestRoman(t *testing.T) {
 	// 罗马数字：减法记法（IV、IX、XL、XC、CD、CM），1–3999 之外照阿拉伯数字
 	for n, want := range map[int]string{1: "I", 4: "IV", 9: "IX", 14: "XIV", 40: "XL", 90: "XC", 400: "CD",
 		1994: "MCMXCIV", 2024: "MMXXIV", 3999: "MMMCMXCIX", 0: "0", 4000: "4000", -3: "-3"} {
@@ -279,59 +275,43 @@ func TestDocCSSMore(t *testing.T) {
 	}
 }
 
-func TestWantsCSSMore(t *testing.T) {
-	cases := []struct {
-		src, css string
-		want     bool
-	}{
-		{`<STYLE>.x{}</STYLE>`, "", true},
-		{`<div id="a">x</div>`, ".a{}", true},
-		{`<div id="a">x</div>`, "  \n", false}, // 全文样式表是空白：不算
-		{`<div style='display:flex'>x</div>`, "", true},
-		{`<div style="PADDING: 4px">x</div>`, "", true},
-		{`<td style="width:50%">x</td>`, "", true},
-		{`<span style="color:red">x</span>`, "", false},
-		{`<img src="x" width="20">`, "", false},
-	}
-	for _, c := range cases {
-		if got := WantsCSS(c.src, c.css); got != c.want {
-			t.Errorf("WantsCSS(%q, %q) = %v，要 %v", c.src, c.css, got, c.want)
-		}
-	}
+// styleOf 是一个 <div style="decls"> 的样式。
+func styleOf(decls string) *css.Style {
+	return css.Compute(nil, &hnode{tag: "div"}, "", css.ParseDecls(decls), nil, 16)
 }
 
 // gridLine 读 grid-column / grid-row（或 -start / -end）：起始线和跨几格；"1 / -1" 是到最后一条线。
 func TestGridLine(t *testing.T) {
 	cases := []struct {
-		props       map[string]string
+		decls       string
 		start, span int
 	}{
-		{nil, 0, 0},
-		{map[string]string{"grid-column": "2"}, 2, 0},
-		{map[string]string{"grid-column": "1 / 3"}, 1, 2},
-		{map[string]string{"grid-column": "span 2"}, 0, 2},
-		{map[string]string{"grid-column": "2 / span 3"}, 2, 3},
-		{map[string]string{"grid-column": "1 / -1"}, 1, -1},
-		{map[string]string{"grid-column": "auto / span 2"}, 0, 2},
-		{map[string]string{"grid-column": "auto"}, 0, 0},
-		{map[string]string{"grid-column-start": "3", "grid-column-end": "5"}, 3, 2},
-		{map[string]string{"grid-column-end": "span 4"}, 0, 4},
-		{map[string]string{"grid-row": "2 / 4"}, 0, 0}, // 问的是列
+		{"", 0, 0},
+		{"grid-column: 2", 2, 0},
+		{"grid-column: 1 / 3", 1, 2},
+		{"grid-column: 3 / 1", 3, 0},
+		{"grid-column: span 2", 0, 2},
+		{"grid-column: span 0", 0, 0},
+		{"grid-column: 2 / span 3", 2, 3},
+		{"grid-column: 1 / -1", 1, -1},
+		{"grid-column: span 2 / -1", 0, 2},
+		{"grid-column: auto / span 2", 0, 2},
+		{"grid-column: auto", 0, 0},
+		{"grid-column-start: 3; grid-column-end: 5", 3, 2},
+		{"grid-column-end: span 4", 0, 4},
+		{"grid-row: 2 / 4", 0, 0}, // 问的是列
+		{"grid-column: 200000000 / span 200000000", css.MaxTracks, 1},
+		{"grid-column: span 200000000", 0, css.MaxTracks},
 	}
 	for _, c := range cases {
-		s := &css.Style{}
-		for k, v := range c.props {
-			s.Set(k, v)
-		}
-		if start, span := gridLine(s, "column"); start != c.start || span != c.span {
-			t.Errorf("gridLine(%v) = %d, %d，要 %d, %d", c.props, start, span, c.start, c.span)
+		if start, span := gridLine(styleOf(c.decls), "column"); start != c.start || span != c.span {
+			t.Errorf("gridLine(%q) = %d, %d，要 %d, %d", c.decls, start, span, c.start, c.span)
 		}
 	}
 }
 
-// gradient 取 linear-gradient 头尾两个颜色和角度（默认 180，to right 是 90……）；颜色不够两个的不认。
+// parseGradient 取 linear-gradient 头尾两个颜色和角度（默认 180，to right 是 90……）；颜色不够两个的不认。
 func TestGradient(t *testing.T) {
-	r := &hctx{rem: 16}
 	red, blue := style.RGB(255, 0, 0), style.RGB(0, 0, 255)
 	cases := []struct {
 		v        string
@@ -351,9 +331,9 @@ func TestGradient(t *testing.T) {
 		{"red", Color{}, Color{}, 0, false},
 	}
 	for _, c := range cases {
-		from, to, angle, ok := r.gradient(c.v)
-		if ok != c.ok || ok && (from != c.from || to != c.to || angle != c.angle) {
-			t.Errorf("gradient(%q) = %v %v %v %v，要 %v %v %v %v", c.v, from, to, angle, ok, c.from, c.to, c.angle, c.ok)
+		g := parseGradient(c.v)
+		if (g != nil) != c.ok || g != nil && (g.From != c.from || g.To != c.to || g.Angle != c.angle) {
+			t.Errorf("parseGradient(%q) = %v，要 %v %v %v %v", c.v, g, c.from, c.to, c.angle, c.ok)
 		}
 	}
 }
@@ -378,9 +358,9 @@ func TestShadow(t *testing.T) {
 		{"none", 0, 0, 0, 0, Color{}, false},
 	}
 	for _, c := range cases {
-		x, y, blur, spread, col, ok := r.shadow(c.v, 10)
-		if ok != c.ok || ok && (x != c.x || y != c.y || blur != c.blur || spread != c.spread || col != c.c) {
-			t.Errorf("shadow(%q) = %v %v %v %v %v %v，要 %v %v %v %v %v %v", c.v, x, y, blur, spread, col, ok, c.x, c.y, c.blur, c.spread, c.c, c.ok)
+		got, ok := r.shadow(styleOf("font-size: 10px; box-shadow: " + c.v))
+		if want := (style.BoxShadow{X: c.x, Y: c.y, Blur: c.blur, Spread: c.spread, Color: c.c}); ok != c.ok || ok && got != want {
+			t.Errorf("shadow(%q) = %v %v，要 %v %v", c.v, got, ok, want, c.ok)
 		}
 	}
 }

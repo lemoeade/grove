@@ -3,24 +3,11 @@ package gmd
 import (
 	"reflect"
 	"slices"
-	"sync"
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
-
-// imageEntry 是 LoadImage 在读或读好的一张图。
-type imageEntry struct {
-	mu  sync.Mutex
-	src wui.ImageSource
-	err error
-	// done 在读完以后动一下：画着它的地方跟着换。只在主线程上用。
-	done *wui.Signal[bool]
-}
-
-// loadSlots 是 LoadImage 同时读几张（所有视图共用）：一页几百张图不一起读、一起解。
-var loadSlots = make(chan struct{}, 4)
 
 // PictureSource 是一张图从哪来。
 type PictureSource struct {
@@ -56,12 +43,14 @@ type PictureLook struct {
 // NewPicture 是从 from 来的一张图，建元素的时候调。
 func NewPicture(from PictureSource) *Picture { return &Picture{from: from, c: wui.Current()} }
 
-// Picture 是 url 那张图（Options.Image 或 LoadImage 读的），建元素的时候调。
+// Picture 是 url 那张图（Options.Image 读的），建元素的时候调。
 func (o *Options) Picture(url string) *Picture {
-	c := wui.Current()
 	return NewPicture(PictureSource{
 		Get: func() (wui.ImageSource, float32, float32, error, bool) {
-			src, err, ok := o.image(c, url)
+			if o.Image == nil || url == "" {
+				return nil, 0, 0, nil, false
+			}
+			src, err, ok := o.Image(url)
 			w, h := imageSize(src)
 			return src, w, h, err, ok
 		},
@@ -138,41 +127,6 @@ func sourceID(src wui.ImageSource) uintptr {
 		return 0
 	}
 	return reflect.ValueOf(src).Pointer()
-}
-
-// image 取 url 的图：先问 Options.Image（调用方管缓存），没给就第一次用的时候在后台 LoadImage；ok 为 false 是还在读。
-func (o *Options) image(c *wui.Context, url string) (src wui.ImageSource, err error, ok bool) {
-	switch {
-	case url == "":
-		return nil, nil, false
-	case o.Image != nil:
-		return o.Image(url)
-	case o.LoadImage == nil:
-		return nil, nil, false
-	}
-	v, loaded := o.images.Load(url)
-	if !loaded {
-		v, loaded = o.images.LoadOrStore(url, &imageEntry{done: wui.NewSignal(false)})
-	}
-	e := v.(*imageEntry)
-	if !loaded {
-		load := o.LoadImage
-		go func() {
-			src, err := func() (wui.ImageSource, error) {
-				loadSlots <- struct{}{}
-				defer func() { <-loadSlots }()
-				return load(url)
-			}()
-			e.mu.Lock()
-			e.src, e.err = src, err
-			e.mu.Unlock()
-			c.Post(func() { e.done.Set(true) })
-		}()
-	}
-	done := e.done.Get()
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.src, e.err, done
 }
 
 // imageSize 是图本来的大小（不知道是 0）。

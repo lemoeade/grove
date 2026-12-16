@@ -7,7 +7,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-	syncatomic "sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 	"github.com/lemoeade/grove/internal/css"
-	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // parseHTML：不显示的元素（<style>、<script>、<template>……）整个跳过，连里面的字；
@@ -68,7 +66,7 @@ func TestLayoutHTMLPseudo(t *testing.T) {
 	st.th.FontSize = 16
 	sheet := `.q::before{content:"«"} .q::after{content:"»" attr(data-x)} .e::before{content:""} .n::before{content:none}`
 	hs := st.layoutHTML(`<span class="q" data-x="!">mid</span><span class="e">e</span><span class="n">n</span>`, css.ParseSheet(sheet))
-	q := hs.roots[0]
+	q := hs.body.kids[0]
 	var parts []string
 	for _, k := range q.kids {
 		switch {
@@ -83,10 +81,10 @@ func TestLayoutHTMLPseudo(t *testing.T) {
 	if !slices.Equal(parts, []string{"::before=«", "mid", "::after=»!"}) {
 		t.Errorf(".q 的孩子 = %q", parts)
 	}
-	if e := hs.roots[1]; len(e.kids) != 2 || e.kids[0].tag != "::before" || len(e.kids[0].kids) != 0 {
+	if e := hs.body.kids[1]; len(e.kids) != 2 || e.kids[0].tag != "::before" || len(e.kids[0].kids) != 0 {
 		t.Errorf(`content:"" 该有一个空的 ::before：%d 个孩子`, len(e.kids))
 	}
-	if n := hs.roots[2]; len(n.kids) != 1 {
+	if n := hs.body.kids[2]; len(n.kids) != 1 {
 		t.Errorf("content:none 不该有 ::before：%d 个孩子", len(n.kids))
 	}
 	if txt := q.kids[1]; txt.st != q.st {
@@ -102,7 +100,7 @@ func TestLayoutHTMLRootRules(t *testing.T) {
 	st.th.FontSize = 16
 	sheet := `:root { --accent: #ff0000 } html { font-family: serif } body { letter-spacing: 2px } .a { color: var(--accent) }`
 	hs := st.layoutHTML(`<span class="a">a</span><span class="b">b</span>`, css.ParseSheet(sheet))
-	a, b := hs.roots[0], hs.roots[1]
+	a, b := hs.body.kids[0], hs.body.kids[1]
 	if got := a.get("color"); got != "#ff0000" {
 		t.Errorf(":root 的 --accent 没传下来：color = %q", got)
 	}
@@ -262,53 +260,29 @@ func TestHTMLListMarkers(t *testing.T) {
 	}
 }
 
-// 长列表的记号：每项从上一个数过的接着数，不从头数前面的兄弟（3000 项要数四百多万次）；数好的记在 box 里，
-// 每帧照着画，不重数。查的是看了哪些兄弟、画的是不是记下的，不看耗时：机器忙的时候画得慢，不等于数得多。
-func TestHTMLLongListMarkers(t *testing.T) {
+// 列表项的号从前面的列表项数起：不是列表项的兄弟不算，start、value 照写的。
+func TestHTMLListNumbers(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.th.FontSize = 16
 	const n = 3000
-	src := `<ol style="list-style-type:decimal">` + strings.Repeat(`<li>x</li>`, n) + `</ol>`
-	var st *viewState
-	tt := showState(t, newStateFunc(src, nil, &st), testW, 300, false)
-	tt.Frame()
-	if !tt.HasText("1.") || !tt.HasText("2.") {
-		t.Fatalf("长列表没有 1. 2.；texts=%q", tt.Texts()[:min(10, len(tt.Texts()))])
-	}
-
-	// 画的是记下的那个：改掉它，重做元素就照改过的画（重排或重数都会变回 1.）。
-	rows := st.root.kids.Peek()
-	if len(rows) != 1 {
-		t.Fatalf("要一块 HTML，有 %d 块", len(rows))
-	}
-	rows[0].html.Peek().roots[0].kids[0].box.listMarker = "记下的"
-	st.look.Update(func(n uint64) uint64 { return n + 1 })
-	tt.Frame()
-	if !tt.HasText("记下的") {
-		t.Errorf("做元素时又重数了记号；texts=%q", tt.Texts()[:min(10, len(tt.Texts()))])
-	}
-
-	// 号都对。
-	items := st.layoutHTML(src, nil).roots[0].kids
-	if len(items) != n {
-		t.Fatalf("列表有 %d 项，要 %d", len(items), n)
-	}
-	for i, li := range items {
-		if want := itoa(i+1) + "."; li.box.listMarker != want {
-			t.Fatalf("第 %d 项的记号是 %q，要 %q", i+1, li.box.listMarker, want)
+	src := `<ol start="5">` + strings.Repeat(`<li>x</li><p>y</p>`, n) + `<li value="9">z</li></ol>`
+	var got []string
+	for _, h := range st.layoutHTML(src, nil).body.kids[0].kids {
+		if h.disp == dispListItem {
+			got = append(got, listMarker(h))
 		}
 	}
-
-	// 重新按顺序数一遍，每数完一项就把它前面那项改成不是列表项：再回头看它的话，号就少了。
-	for _, li := range items {
-		li.before = 0
+	if len(got) != n+1 {
+		t.Fatalf("列表有 %d 项，要 %d", len(got), n+1)
 	}
-	for i, li := range items {
-		got, _ := computeListMarker(li)
-		if want := itoa(i+1) + "."; got != want {
-			t.Fatalf("数第 %d 项时又回头看了数过的兄弟：记号是 %q，要 %q", i+1, got, want)
+	for i, m := range got[:n] {
+		if want := fmt.Sprintf("%d.", i+5); m != want {
+			t.Fatalf("第 %d 项的记号是 %q，要 %q", i+1, m, want)
 		}
-		if i > 0 {
-			items[i-1].box.disp = dispBlock
-		}
+	}
+	if got[n] != "9." {
+		t.Errorf("value=9 的记号是 %q", got[n])
 	}
 }
 
@@ -401,27 +375,18 @@ func TestHTMLGridOOMPrevention(t *testing.T) {
 	}
 }
 
-// 超深 DOM 嵌套（> maxHTMLDepth）截断不爆栈，atomic 缓存避免每帧 O(D²) 递归。
-func TestHTMLDeepNestingAndAtomicCache(t *testing.T) {
-	deepDiv := strings.Repeat("<div>", 300) + "inner" + strings.Repeat("</div>", 300)
-	roots := parseHTML(deepDiv)
+// 套得比 maxHTMLDepth 深的不要，画起来不爆栈。
+func TestHTMLDeepNesting(t *testing.T) {
 	depth := 0
-	for cur := roots; len(cur) > 0; {
+	for cur := parseHTML(strings.Repeat("<div>", 300) + "inner" + strings.Repeat("</div>", 300)); len(cur) > 0; cur = cur[0].kids {
 		depth++
-		cur = cur[0].kids
 	}
-	if depth > maxHTMLDepth {
-		t.Errorf("DOM 深度 %d 超过上限 %d", depth, maxHTMLDepth)
+	if depth != maxHTMLDepth {
+		t.Errorf("解析了 %d 层，要 %d", depth, maxHTMLDepth)
 	}
-	// 超深内联嵌套渲染多帧仍很快
-	deepSpan := `<div style="padding:2px">` + strings.Repeat("<span>", 200) + "leaf" + strings.Repeat("</span>", 200) + `</div>`
-	tt := show(t, deepSpan, nil, testW, 200, false)
-	start := time.Now()
-	for range 10 {
-		tt.Frame()
-	}
-	if took := time.Since(start); took > testutil.Budget(500*time.Millisecond) {
-		t.Errorf("深层内联嵌套十帧花了 %v", took)
+	tt := show(t, `<div style="padding:2px">top`+strings.Repeat("<span>", 200)+"leaf"+strings.Repeat("</span>", 200)+`</div>`, nil, testW, 200, false)
+	if !tt.HasText("top") {
+		t.Errorf("没画出来：%q", tt.Texts())
 	}
 }
 
@@ -445,7 +410,7 @@ func TestHTMLNaNAndNegativeDims(t *testing.T) {
 	}
 }
 
-// 注释/属性里的 <style> 不应被提取或触发 WantsCSS；unescapeCSS 剥离 NUL；表头与 rowspan/colspan 不重叠；样式表解析复用缓存。
+// 注释/属性里的 <style> 不应被提取；unescapeCSS 剥离 NUL；表头与 rowspan/colspan 不重叠。
 func TestHTMLStyleCommentsUnescapeAndTableOverlap(t *testing.T) {
 	if got := styles(`<!-- <style>.a{color:red}</style> --><p>hi</p>`); len(got) != 0 {
 		t.Errorf("注释里的 <style> 不应提取：%q", got)
@@ -456,18 +421,12 @@ func TestHTMLStyleCommentsUnescapeAndTableOverlap(t *testing.T) {
 	if got := styles(`<style>/* <!-- */ .a{color:red}</style>`); len(got) != 1 || !strings.Contains(got[0], ".a{color:red}") {
 		t.Errorf("真实 <style> 含 <!-- 注释应保留：%q", got)
 	}
-	if WantsCSS(`<!-- <style>.a{}</style> --><p>hi</p>`, "") {
-		t.Error("注释里的 <style> 不应触发 WantsCSS")
-	}
-	if WantsCSS(`<!-- <div style="background:red"> --><p>hi</p>`, "") {
-		t.Error("注释里的 style= 不应触发 WantsCSS")
-	}
 	if got := unescapeCSS(`\0 a\000000b` + "\x00c"); got != "abc" || strings.ContainsRune(got, 0) {
 		t.Errorf("unescapeCSS 应剥离 NUL：得到 %q", got)
 	}
 
 	// planTable：第 0 行第 1 列 rowspan=2，第 1 行 colspan=2 必须跳到第 2 列，不能压在第 1 列上
-	_, _, p := planOf(t, `<table><tr><td>A</td><td rowspan="2">B</td><td>C</td></tr><tr><td colspan="2">D</td></tr></table>`)
+	p := planOf(t, `<table><tr><td>A</td><td rowspan="2">B</td><td>C</td></tr><tr><td colspan="2">D</td></tr></table>`)
 	if len(p.cells) != 4 {
 		t.Fatalf("cells = %d", len(p.cells))
 	}
@@ -477,22 +436,12 @@ func TestHTMLStyleCommentsUnescapeAndTableOverlap(t *testing.T) {
 	}
 
 	// rowspan="-1" 和浏览器一样按 1 算（解析非负整数失败取默认），不是夹成 0 跨到最后一行：下一行的 Y 留在第 1 列
-	_, _, p = planOf(t, `<table><tr><td rowspan="-1">X</td><td>A</td></tr><tr><td>Y</td><td>B</td></tr><tr><td>Z</td></tr></table>`)
+	p = planOf(t, `<table><tr><td rowspan="-1">X</td><td>A</td></tr><tr><td>Y</td><td>B</td></tr><tr><td>Z</td></tr></table>`)
 	if x := p.cells[0]; x.span != 1 {
 		t.Errorf("rowspan=-1 应按 1 行算，实际 span=%d", x.span)
 	}
 	if y := p.cells[2]; y.row != 1 || y.col != 0 {
 		t.Errorf("Y 应排在 (row=1, col=0)，实际 %+v", y)
-	}
-
-	// parseSheetCached 复用同一份解析结果
-	s1 := parseSheetCached(`.cache-test { color: red }`)
-	s2 := parseSheetCached(`.cache-test { color: red }`)
-	if s1 == nil || s1 != s2 {
-		t.Error("相同 CSS 原文应复用缓存的 *css.Sheet")
-	}
-	if s1.HasPseudo() {
-		t.Error("无伪元素规则时 HasPseudo 应为 false")
 	}
 }
 
@@ -531,18 +480,18 @@ func TestHTMLExtremeDimsClamped(t *testing.T) {
 	st := newState()
 	st.o = &Options{}
 	st.th.FontSize = 16
-	r := &hctx{st: st, rem: 16}
+	r := st.newHTML(nil, nil)
 
-	// r.px / r.borderW
-	sBox := css.Compute(nil, &hnode{tag: "div"}, "", css.ParseDecls("padding:1e38px;margin-left:-1e38em;border:1e38px solid red"), nil, 16)
+	// r.px / r.borderWidth
+	sBox := styleOf("padding:1e38px;margin-left:-1e38em;border:1e38px solid red")
 	if v := r.px(sBox, "padding-top"); v != maxLayoutDim {
 		t.Errorf("px(padding-top) = %v，期望 %v", v, float32(maxLayoutDim))
 	}
 	if v := r.px(sBox, "margin-left"); v != -maxLayoutDim {
 		t.Errorf("px(margin-left) = %v，期望 %v", v, float32(-maxLayoutDim))
 	}
-	if v := r.borderW(sBox, "top"); v != maxLayoutDim {
-		t.Errorf("borderW(top) = %v，期望 %v", v, float32(maxLayoutDim))
+	if v := r.borderWidth(sBox, "top"); v != maxLayoutDim {
+		t.Errorf("borderWidth(top) = %v，期望 %v", v, float32(maxLayoutDim))
 	}
 
 	// r.tracks
@@ -562,8 +511,7 @@ func TestHTMLExtremeDimsClamped(t *testing.T) {
 
 	// r.lineHeight
 	for _, decl := range []string{"line-height:1e38", "line-height:1e38em", "line-height:1e38%", "line-height:-5"} {
-		sLH := css.Compute(nil, &hnode{tag: "p"}, "", css.ParseDecls(decl), nil, 16)
-		lh := r.lineHeight(sLH, 16)
+		lh := r.lineHeight(styleOf(decl))
 		assertFinite32(t, decl, lh)
 		if lh < 0 || lh*16 > maxLayoutDim+1 {
 			t.Errorf("%s 算出非法行高倍数：%v", decl, lh)
@@ -571,21 +519,19 @@ func TestHTMLExtremeDimsClamped(t *testing.T) {
 	}
 
 	// r.shadow
-	x, y, blur, spread, _, ok := r.shadow("1e38em -1e38em 1e38em -1e38em red", 16)
-	if !ok || x != maxLayoutDim || y != -maxLayoutDim || blur != maxLayoutDim || spread != -maxLayoutDim {
-		t.Errorf("shadow 夹紧结果不对：ok=%v (%v,%v,%v,%v)", ok, x, y, blur, spread)
+	sh, ok := r.shadow(styleOf("box-shadow: 1e38em -1e38em 1e38em -1e38em red"))
+	if !ok || sh.X != maxLayoutDim || sh.Y != -maxLayoutDim || sh.Blur != maxLayoutDim || sh.Spread != -maxLayoutDim {
+		t.Errorf("shadow 夹紧结果不对：ok=%v %+v", ok, sh)
 	}
 
-	// ib.object：经典 NaN 注入（height:3e38px + padding-top:1e38px -> +Inf，vertical-align:middle -> +Inf - +Inf = NaN）
+	// inliner.object：经典 NaN 注入（height:3e38px + padding-top:1e38px -> +Inf，vertical-align:middle -> +Inf - +Inf = NaN）
 	ibSrc := `<p><span style="display:inline-block;width:1e38px;height:3e38px;padding-top:1e38px;margin-left:1e38px;margin-right:1e38px;border:1e38px solid red;vertical-align:middle"></span>after</p>`
-	hs := st.layoutHTML(ibSrc, nil)
-	r.hs = hs
-	r.rootC = hs.root.Get("color")
-	ir := r.buildRun(hs.roots[0], hs.roots[0].kids)
-	if len(ir.pieces) == 0 || ir.pieces[0].obj == nil {
-		t.Fatalf("inline-block 未生成对象：%#v", ir)
+	r.hs = st.layoutHTML(ibSrc, nil)
+	ps := r.pieces(r.hs.body.kids[0].kids)
+	if len(ps) == 0 || ps[0].obj == nil {
+		t.Fatalf("inline-block 未生成对象：%#v", ps)
 	}
-	sp := ir.pieces[0].obj
+	sp := ps[0].obj
 	assertFinite32(t, "ObjectWidth", sp.w)
 	assertFinite32(t, "ObjectHeight", sp.h)
 	assertFinite32(t, "ObjectDescent", sp.depth)
@@ -839,14 +785,18 @@ func TestHTMLPreCodeHighlightAndUnstyledFallbacks(t *testing.T) {
 	st := newState()
 	st.o = &Options{}
 	st.th = *markdown.DefaultTheme(wui.LightTheme())
+	concrete(&st.th, wui.LightTheme())
 
-	// 1. 未设样式的 <pre><code class="language-go">：走 highlightCode 语法高亮
-	hs := st.layoutHTML(`<pre><code class="language-go">package main`+"\n"+`func main() { return }`+"\n"+`</code></pre>`, nil)
-	pre := hs.roots[0]
-	if !pre.box.prePlain || pre.box.preLang != "go" || len(pre.box.preSpans) <= 1 {
-		t.Fatalf("未设样式的 Go <pre><code> 未走语法高亮：plain=%v lang=%q spans=%d", pre.box.prePlain, pre.box.preLang, len(pre.box.preSpans))
+	// 1. 未设样式的 <pre><code class="language-go">：画成代码块，走语法高亮
+	src := `<pre><code class="language-go">package main` + "\n" + `func main() { return }` + "\n" + `</code></pre>`
+	code, lang, ok := plainCode(st.layoutHTML(src, nil).body.kids[0])
+	if !ok || lang != "go" || code != "package main\nfunc main() { return }" {
+		t.Fatalf("plainCode = %q %q %v", code, lang, ok)
 	}
-	tt := show(t, `<pre><code class="language-go">package main`+"\n"+`func main() {}</code></pre>`, nil, testW, 240, false)
+	if n := len(highlightCode(code, lang, &st.th)); n <= 1 {
+		t.Fatalf("没有语法高亮：%d 截字", n)
+	}
+	tt := show(t, src, nil, testW, 240, false)
 	if _, ok := tt.AccessByRole(wui.RoleGroup, "Code, go"); !ok {
 		t.Fatal("<pre><code class=\"language-go\"> 缺少 RoleGroup \"Code, go\"")
 	}
@@ -854,167 +804,109 @@ func TestHTMLPreCodeHighlightAndUnstyledFallbacks(t *testing.T) {
 		t.Fatalf("<pre><code> 未渲染代码文本：%q", tt.Texts())
 	}
 
-	// 2. 作者给了 background 的 <pre>：不走默认代码盒回退，保留作者底色
-	styledPre := st.layoutHTML(`<pre style="background:#102030"><code class="language-go">x := 1</code></pre>`, nil).roots[0]
-	if styledPre.box.prePlain || styledPre.box.preStyledFallback || styledPre.box.bg != style.Hex("#102030") {
-		t.Errorf("带作者底色的 <pre> 不应被默认样式覆盖：plain=%v fallback=%v bg=%v", styledPre.box.prePlain, styledPre.box.preStyledFallback, styledPre.box.bg)
+	// 2. 作者给了 background 的 <pre>：不当代码块画，保留作者底色
+	tt = show(t, `<pre style="background:#102030"><code class="language-go">x := 1</code></pre>`, nil, testW, 240, false)
+	if _, ok := tt.AccessByRole(wui.RoleGroup, "Code, go"); ok {
+		t.Error("带作者底色的 <pre> 当成代码块画了")
+	}
+	if r, g, b := at(tt, float32(testW)/2, find(t, tt, "x := 1").Y+4); r != 0x10 || g != 0x20 || b != 0x30 {
+		t.Errorf("作者给 <pre> 的底色没画：%d %d %d", r, g, b)
 	}
 
-	// 3. <code> / <mark> / <blockquote> / <table>：未设样式用主题回退，设了样式完全以作者为准
-	hsMixed := st.layoutHTML(
+	// 3. <code> / <mark> / <blockquote>：未设样式用主题的，设了样式完全以作者为准
+	hs := st.layoutHTML(
 		`<p><code>plain</code> <code style="background:#00ff00">styled</code> <mark>m1</mark> <mark style="background:#ff0000">m2</mark></p>`+
 			`<blockquote><p>q1</p></blockquote>`+
-			`<blockquote style="border-left:5px solid #0000ff;padding:10px"><p>q2</p></blockquote>`+
-			`<table><tr><th>H</th></tr><tr><td>D</td></tr></table>`+
-			`<table border="1"><tr><td>S</td></tr></table>`,
+			`<blockquote style="border-left:5px solid #0000ff;padding:10px"><p>q2</p></blockquote>`,
 		nil,
 	)
-	pKids := hsMixed.roots[0].kids
-	var plainCode, styledCode, plainMark, styledMark *hnode
-	for _, k := range pKids {
-		switch k.tag {
-		case "code":
-			if plainCode == nil {
-				plainCode = k
-			} else {
-				styledCode = k
-			}
-		case "mark":
-			if plainMark == nil {
-				plainMark = k
-			} else {
-				styledMark = k
-			}
+	r := st.newHTML(hs, nil)
+	want := map[string]Color{"plain": st.th.CodeBackground, "styled": style.Hex("#00ff00"), "m1": st.th.Mark, "m2": style.Hex("#ff0000")}
+	for _, sp := range r.pieces(hs.body.kids[0].kids)[0].spans {
+		if bg, ok := want[sp.text]; ok && sp.bg != bg {
+			t.Errorf("%q 的底色是 %v，要 %v", sp.text, sp.bg, bg)
 		}
+		delete(want, sp.text)
 	}
-	if !plainCode.box.codePillFallback || styledCode.box.codePillFallback || styledCode.box.bg != style.Hex("#00ff00") {
-		t.Errorf("<code> 回退/覆盖判断错误：plain=%v styled=%v bg=%v", plainCode.box.codePillFallback, styledCode.box.codePillFallback, styledCode.box.bg)
+	if len(want) > 0 {
+		t.Errorf("没有这几截字：%v", want)
 	}
-	if !plainMark.box.markFallback || plainMark.box.bg != st.th.Mark || styledMark.box.markFallback || styledMark.box.bg != style.Hex("#ff0000") {
-		t.Errorf("<mark> 回退/覆盖判断错误：plain=(%v,%v) styled=(%v,%v)", plainMark.box.markFallback, plainMark.box.bg, styledMark.box.markFallback, styledMark.box.bg)
+	q1, q2 := r.borders(hs.body.kids[1].st), r.borders(hs.body.kids[2].st)
+	if q1.w != [4]float32{3: st.th.QuoteBarWidth} || q1.c[3] != st.th.QuoteBar || q2.w != [4]float32{3: 5} || q2.c[3] != style.Hex("#0000ff") {
+		t.Errorf("<blockquote> 的边框不对：%+v %+v", q1, q2)
 	}
-	q1, q2 := hsMixed.roots[1], hsMixed.roots[2]
-	if !q1.unstyledQuote || q1.box.bw[3] != st.th.QuoteBarWidth || q2.unstyledQuote || q2.box.borderCol != style.Hex("#0000ff") {
-		t.Errorf("<blockquote> 回退/覆盖判断错误：q1=(%v,%v) q2=(%v,%v)", q1.unstyledQuote, q1.box.bw[3], q2.unstyledQuote, q2.box.borderCol)
-	}
-	t1, t2 := hsMixed.roots[3], hsMixed.roots[4]
-	if hsMixed.tablePlan(t1).styled || !hsMixed.tablePlan(t2).styled {
-		t.Errorf("<table> 样式判断错误：unstyled.styled=%v bordered.styled=%v", hsMixed.tablePlan(t1).styled, hsMixed.tablePlan(t2).styled)
+
+	// 4. <table>：未设样式的格子用主题的内边距，有边框的照作者的
+	plain := find(t, show(t, `<table><tr><td>cell</td></tr></table>`, nil, testW, 200, false), "cell")
+	styled := find(t, show(t, `<table border="1"><tr><td>cell</td></tr></table>`, nil, testW, 200, false), "cell")
+	if pad := em(&st.th, st.th.TableCellPadding[0]); abs(plain.X-24-1-pad) > 0.5 || styled.X >= plain.X {
+		t.Errorf("没样式的表格格子里的字在 %v（内边距 %v），有边框的在 %v", plain.X, pad, styled.X)
 	}
 }
 
-// HTMLView 稳态零重解析零分配；CodeLinkVer 未变时跳过逐 span 重查；不可见 <style> 块不触发 Options.HTML。
-func TestHTMLViewZeroReparseAndPerfCaches(t *testing.T) {
-	// 1. HTMLView 含 <style>：稳态帧命中缓存（零分配），修改 CSS / src / 深浅主题时正确失效更新
+// HTMLView 跟着 Options.CSS 和窗口主题走，别的时候不重新解析、排版。
+func TestHTMLViewFollows(t *testing.T) {
 	src := `<style>.c { background: #eef5ff; padding: 6px; border: 1px solid #9ab8e8; }</style><div class="c">Hello</div>`
 	o := &Options{CSS: ".extra { color: #333; }"}
-	var capturedSt *viewState
+	var st *viewState
 	tt := wui.NewTester(func() {
-		capturedSt = newStateWith(o)
-		capturedSt.htmlView(stringReader(src))
+		st = newStateWith(o)
+		st.htmlView(stringReader(src))
 	}, 600, 200)
+	defer tt.Close()
 	tt.Frame()
+	first := st.root.html.Peek()
+	o.Refresh()
 	tt.Frame()
-	firstHS := capturedSt.root.html.Peek()
-	firstSheet := capturedSt.sheet
-	if firstHS == nil || firstSheet == nil {
-		t.Fatal("HTMLView 未初始化缓存")
+	if st.root.html.Peek() != first {
+		t.Error("什么都没变，重新排版了")
 	}
-	for range 5 {
-		tt.Frame()
-	}
-	if capturedSt.root.html.Peek() != firstHS || capturedSt.sheet != firstSheet {
-		t.Fatal("HTMLView 稳态帧不应重新解析 <style> 或重建 htmlState")
-	}
-	if !testutil.Race {
-		allocs := testing.AllocsPerRun(20, func() { tt.Frame() })
-		if allocs != 0 {
-			t.Errorf("HTMLView 稳态帧期望 0 次分配，实际 %.1f 次", allocs)
-		}
-	}
-	// 修改 o.CSS 触发失效
 	o.CSS = ".extra { color: #999; }"
 	o.Refresh()
 	tt.Frame()
-	if capturedSt.root.html.Peek() == firstHS || capturedSt.sheet == firstSheet {
-		t.Fatal("修改 Options.CSS 后 HTMLView 缓存未失效")
+	second := st.root.html.Peek()
+	if second == first {
+		t.Error("改了 Options.CSS 没有重新排版")
 	}
-	secondHS := capturedSt.root.html.Peek()
-	// 切到暗色模式触发失效
 	tt.SetDark(true)
 	tt.Frame()
-	if capturedSt.root.html.Peek() == secondHS || !capturedSt.root.html.Peek().dark {
-		t.Fatal("切换暗色模式后 HTMLView 缓存未失效")
-	}
-
-	// 2. CodeLinkVer：版本号不变时稳态帧 0 次调用 CodeLink；版本号递增后刷新链接
-	ver := wui.NewSignal(uint64(1))
-	var calls syncatomic.Int32
-	ready := false
-	clOpts := &Options{
-		CodeLinkVer: ver.Get,
-		CodeLink: func(code string) (string, bool) {
-			calls.Add(1)
-			if ready && code == "a.go" {
-				return "/repo/a.go", true
-			}
-			return "", false
-		},
-	}
-	clTT := show(t, "看 `a.go` 与 `b.go`。\n", clOpts, testW, 200, false)
-	afterInit := calls.Load()
-	for range 5 {
-		clTT.Frame()
-	}
-	if got := calls.Load() - afterInit; got != 0 {
-		t.Errorf("CodeLinkVer 未变时 5 帧内又调了 %d 次 CodeLink", got)
-	}
-	ready = true
-	ver.Set(2)
-	clTT.Frame()
-	if calls.Load() == afterInit {
-		t.Error("CodeLinkVer 递增后未重新检查 CodeLink")
-	}
-
-	// 3. 不可见 <style> / 注释 HTMLBlock：不调 Options.HTML，但仍执行 Options.Block 钩子
-	var htmlSeen []string
-	var blockCalls int
-	invisOpts := &Options{
-		HTML: func(h string) { htmlSeen = append(htmlSeen, h) },
-		Block: func(d *parser.Document, i int) bool {
-			if d.Block(i).Kind == parser.HTMLBlock {
-				blockCalls++
-			}
-			return false
-		},
-	}
-	show(t, "<style>.a{color:red}</style>\n\n<!-- only comment -->\n\n<div>visible</div>\n", invisOpts, testW, 200, false)
-	if len(htmlSeen) == 0 {
-		t.Fatal("可见 HTMLBlock 未调用 Options.HTML")
-	}
-	for _, h := range htmlSeen {
-		if h != "<div>visible</div>" {
-			t.Errorf("不可见 HTMLBlock 不应触发 Options.HTML：收到 %q", h)
-		}
-	}
-	if blockCalls != len(htmlSeen)*3 {
-		t.Errorf("不可见 HTMLBlock 仍应执行 Options.Block 钩子：blockCalls=%d htmlCalls=%d", blockCalls, len(htmlSeen))
+	if hs := st.root.html.Peek(); hs == second || !hs.dark {
+		t.Error("换成深色没有重新排版")
 	}
 }
 
-// 全局样式表缓存按原文字节数也有上限：几篇带大段 <style> 的文档不会让它一直留着几十 MB。
-func TestSheetCacheBytes(t *testing.T) {
-	big := strings.Repeat(".a{color:red}", (maxSheetBytes-64)/13)
-	for i := range 3 * maxSheetCacheBytes / len(big) {
-		parseSheetCached(big + fmt.Sprintf(".k%d{}", i))
+// 只有 <style>、注释的 HTML 块不画，Options.Block 还是要问：预览在里面放对行用的记号。
+func TestBlockHookSeesInvisibleHTML(t *testing.T) {
+	var seen []string
+	o := &Options{Block: func(d *parser.Document, i int) bool {
+		if s := strings.TrimSpace(d.Lines(i)); !slices.Contains(seen, s) {
+			seen = append(seen, s)
+		}
+		return false
+	}}
+	show(t, "<style>.a{color:red}</style>\n\n<!-- only comment -->\n\n<div>visible</div>\n", o, testW, 200, false)
+	if want := []string{"<style>.a{color:red}</style>", "<!-- only comment -->", "<div>visible</div>"}; !slices.Equal(seen, want) {
+		t.Errorf("Block 问过 %q，要 %q", seen, want)
 	}
-	parsedSheets.mu.Lock()
-	defer parsedSheets.mu.Unlock()
-	n := 0
-	for _, s := range parsedSheets.order {
-		n += len(s)
+}
+
+// CodeLinkVer 的号变了才把行内代码重新查一遍。
+func TestCodeLinkVer(t *testing.T) {
+	ver := wui.NewSignal(uint64(1))
+	calls := 0
+	o := &Options{
+		CodeLinkVer: ver.Get,
+		CodeLink:    func(code string) (string, bool) { calls++; return "/repo/" + code, true },
 	}
-	if n != parsedSheets.bytes || n > maxSheetCacheBytes || len(parsedSheets.m) != len(parsedSheets.order) {
-		t.Fatalf("缓存留了 %d 字节（记的 %d，上限 %d），%d 份 / %d 个键", n, parsedSheets.bytes, maxSheetCacheBytes, len(parsedSheets.order), len(parsedSheets.m))
+	tt := show(t, "看 `a.go` 与 `b.go`。\n", o, testW, 200, false)
+	before := calls
+	tt.Frame()
+	if calls != before {
+		t.Errorf("号没变又查了 %d 次", calls-before)
+	}
+	ver.Set(2)
+	tt.Frame()
+	if calls != before+2 {
+		t.Errorf("号变了查了 %d 次，要 2 次", calls-before)
 	}
 }
