@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -87,7 +86,7 @@ func TestGitDirsFastPath(t *testing.T) {
 }
 
 // TestReadRefsAndStatusFields 验证 ReadRefs（Head/HeadRoot/HasRemote/HasStash/UpstreamRemote/CurrentBranch）、
-// ReadHead、ReadStashesCtx 以及 Status.HasAB / HeadOID / HasDirs。
+// ReadHead、readStashes 以及 Status.HasAB / HeadOID / HasDirs。
 func TestReadRefsAndStatusFields(t *testing.T) {
 	ctx := context.Background()
 
@@ -138,9 +137,8 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	if refs.Head != c2 || refs.HeadRoot || !refs.HasRemote || refs.HasStash || !refs.UpstreamRemote || refs.CurrentBranch != "main" {
 		t.Fatalf("有远程跟踪 ReadRefs = %+v", refs)
 	}
-	bs, err := Branches(ctx, r.Root)
-	if err != nil || !reflect.DeepEqual(bs, refs.Branches) {
-		t.Errorf("Branches 与 ReadRefs.Branches 不一致：err=%v", err)
+	if len(refs.Branches) != 2 || refs.Branches[0].Upstream != "origin/main" && refs.Branches[1].Upstream != "origin/main" {
+		t.Errorf("分支 = %+v", refs.Branches)
 	}
 	if h, isRoot := ReadHead(ctx, r.Root); h != c2 || isRoot {
 		t.Errorf("非根提交 ReadHead = (%q, %v)", h, isRoot)
@@ -154,7 +152,6 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	if !st.HasAB || st.Ahead != 1 || st.Behind != 0 || st.HeadOID != c2 || st.HasDirs() {
 		t.Errorf("领先 1 提交 Status：HasAB=%v +%d -%d OID=%q HasDirs=%v", st.HasAB, st.Ahead, st.Behind, st.HeadOID, st.HasDirs())
 	}
-	// 手造 Status（byPath == nil）HasDirs 照常退回扫描
 	if !(Status{Changes: []Change{{Kind: Untracked, Path: "d/", Dir: true}}}).HasDirs() {
 		t.Error("手造带 Dir 的 Status.HasDirs 应为 true")
 	}
@@ -162,15 +159,15 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 		t.Error("手造无 Dir 的 Status.HasDirs 应为 false")
 	}
 
-	// 贮藏：HasStash 随 stash push / drop 准确变化，ReadStashesCtx 正常读出
+	// 贮藏：HasStash 随 stash push / drop 准确变化，readStashes 正常读出
 	r.Write("a.txt", "wip\n")
 	r.Git("stash", "push", "-q", "-m", "tmp")
 	refs, err = ReadRefs(ctx, r.Root)
 	if err != nil || !refs.HasStash {
 		t.Fatalf("stash 后 HasStash 应为 true：%+v %v", refs, err)
 	}
-	if ss := ReadStashesCtx(ctx, r.Root); len(ss) != 1 || !strings.Contains(ss[0].Message, "tmp") || ss[0].Date.IsZero() {
-		t.Errorf("ReadStashesCtx = %+v", ss)
+	if ss := readStashes(ctx, r.Root); len(ss) != 1 || !strings.Contains(ss[0].Message, "tmp") || ss[0].Date.IsZero() {
+		t.Errorf("readStashes = %+v", ss)
 	}
 	r.Git("stash", "drop", "-q")
 	refs, err = ReadRefs(ctx, r.Root)
@@ -194,7 +191,7 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	}
 }
 
-// TestParseDiffTreeOutOfOrderNumstat 验证 numstat 乱序时惰性 map 回退仍能正确匹配。
+// numstat 和前面的文件不是一个次序时也对得上；截断的、不成样子的不要，不 panic。
 func TestParseDiffTreeOutOfOrderNumstat(t *testing.T) {
 	raw := ":100644 100644 aaa bbb M\x00a.go\x00" +
 		":100644 100644 aaa bbb R100\x00old.go\x00new.go\x00" +
@@ -214,6 +211,11 @@ func TestParseDiffTreeOutOfOrderNumstat(t *testing.T) {
 	}
 	if fs[2].Path != "bin.dat" || !fs[2].Binary {
 		t.Errorf("fs[2] = %+v", fs[2])
+	}
+	for _, s := range []string{"", ":", ": ", ":100644 100644 a b \x00x\x00", "\t\t", "1\t2\t", "1\t2\t\x00old", "x"} {
+		if fs := parseDiffTree([]byte(s), "p", "c"); len(fs) != 0 {
+			t.Errorf("%q 解析成了 %+v", s, fs)
+		}
 	}
 }
 

@@ -118,12 +118,12 @@ func (om OpsMod) DeleteBranch(r *Repo, b git.Branch) {
 		return
 	}
 	root := r.Root
-	ref := "refs/heads/" + b.Name
+	revs := "HEAD..refs/heads/" + b.Name
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (revCounts, error) {
-		n, err := git.Count(ctx, root, ref, "--not", "HEAD")
+		n, err := git.Count(ctx, root, revs)
 		local := 0
 		if err == nil {
-			local, err = git.Count(ctx, root, ref, "--not", "HEAD", "--remotes")
+			local, err = git.CountUnpushed(ctx, root, revs)
 		}
 		return revCounts{n: n, local: local}, err
 	}, func(c revCounts, err error) {
@@ -159,7 +159,7 @@ func (om OpsMod) DeleteRemoteBranch(r *Repo, b git.Branch) {
 	remote, branch := splitRemote(r, b.Name)
 	root := r.Root
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (int, error) {
-		return git.Count(ctx, root, "refs/remotes/"+b.Name, "--not", "HEAD")
+		return git.Count(ctx, root, "HEAD..refs/remotes/"+b.Name)
 	}, func(n int, err error) {
 		if r.Gone() {
 			return

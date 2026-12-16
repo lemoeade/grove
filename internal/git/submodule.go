@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -49,105 +50,80 @@ func ReadSubmodules(ctx context.Context, root string) ([]Submodule, error) {
 	if _, err := os.Stat(filepath.Join(root, ".gitmodules")); err != nil {
 		return nil, nil
 	}
-	var (
-		wg        sync.WaitGroup
-		cfgOut    []byte
-		cfgErr    error
-		statusOut []byte
-		statusErr error
-	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		statusOut, statusErr = RunCtx(ctx, root, "submodule", "status", "--cached")
-	}()
-	cfgOut, cfgErr = RunCtx(ctx, root, "config", "-f", ".gitmodules", "-z", "--get-regexp", `^submodule\..*\.(path|url)$`)
+	var status []byte
+	var statusErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { status, statusErr = RunCtx(ctx, root, "submodule", "status", "--cached") })
+	conf, err := RunCtx(ctx, root, "config", "-f", ".gitmodules", "-z", "--get-regexp", `^submodule\..*\.(path|url)$`)
 	wg.Wait()
-	if cfgErr != nil { // 一项都没有时 git config 也是退出码 1
+	if err != nil { // 一项都没有时 git config 也是退出码 1
 		return nil, nil
 	}
-	var subs []Submodule
-	byName := map[string]int{}
-	prefixSub := []byte("submodule.")
-	rem := cfgOut
-	for len(rem) > 0 {
-		var rec []byte
-		rec, rem, _ = nextNul(rem)
-		keyB, valB, ok := cutByte(rec, '\n')
-		if !ok {
-			continue
-		}
-		trimmed := bytes.TrimPrefix(keyB, prefixSub)
-		dot := bytes.LastIndexByte(trimmed, '.')
-		if dot < 0 {
-			continue
-		}
-		nameB, fieldB := trimmed[:dot], trimmed[dot+1:]
-		i, seen := byName[string(nameB)]
-		if !seen {
-			if len(subs) == MaxSubmodules {
-				continue
-			}
-			i = len(subs)
-			name := string(nameB)
-			byName[name] = i
-			subs = append(subs, Submodule{Name: name, State: '-'})
-		}
-		switch string(fieldB) {
-		case "path":
-			subs[i].Path = string(bytes.TrimRight(valB, "/"))
-		case "url":
-			subs[i].URL = string(valB)
-		}
-	}
-	// 没写 path 或路径非法的都不算（防止 .gitmodules 路径穿越或指向 .git）
-	kept := subs[:0]
-	for _, s := range subs {
-		if validSubmodulePath(s.Path) {
-			kept = append(kept, s)
-		}
-	}
-	subs = kept
+	subs := parseGitmodules(conf)
 	if len(subs) == 0 {
 		return nil, nil
 	}
 	if statusErr != nil {
 		return subs, statusErr
 	}
-	applySubmoduleStatus(subs, statusOut)
+	applySubmoduleStatus(subs, status)
 	return subs, nil
 }
 
-// applySubmoduleStatus 把 `git submodule status --cached` 的结果填回 subs（路径尾斜杠统一裁掉后再匹配）。
-func applySubmoduleStatus(subs []Submodule, out []byte) {
-	byPath := make(map[string]int, len(subs))
-	for i, s := range subs {
-		byPath[strings.TrimRight(s.Path, "/")] = i
-	}
-	rem := out
-	for len(rem) > 0 {
-		var line []byte
-		line, rem, _ = nextLine(rem)
-		// <状态><哈希> <路径>[ (<describe>)]，路径里可以有空格
-		if len(line) < 3 {
+// parseGitmodules 拆 `git config -z --get-regexp` 列的 submodule.<名字>.path / .url（键和值之间是换行）。
+// 没写 path 的、path 指到仓库外面或 .git 里的不要。
+func parseGitmodules(out []byte) []Submodule {
+	var subs []Submodule
+	at := map[string]int{} // 名字 → 在 subs 里第几个
+	for _, rec := range splitZ(out) {
+		key, val, _ := strings.Cut(rec, "\n")
+		key = strings.TrimPrefix(key, "submodule.")
+		dot := strings.LastIndexByte(key, '.') // 名字里可以有点
+		if dot < 0 {
 			continue
 		}
-		hashB, rest, ok := cutByte(line[1:], ' ')
+		name := key[:dot]
+		i, ok := at[name]
+		if !ok {
+			if len(subs) == MaxSubmodules {
+				continue
+			}
+			i = len(subs)
+			at[name] = i
+			subs = append(subs, Submodule{Name: name, State: '-'})
+		}
+		if key[dot+1:] == "path" {
+			subs[i].Path = strings.TrimRight(val, "/")
+		} else {
+			subs[i].URL = val
+		}
+	}
+	return slices.DeleteFunc(subs, func(s Submodule) bool { return !validSubmodulePath(s.Path) })
+}
+
+// applySubmoduleStatus 把 `git submodule status --cached` 的结果填进 subs。一行是 "<状态><哈希> <路径>[ (<describe>)]"，
+// 路径里可以有空格，也可以以括号结尾：先当整段都是路径。
+func applySubmoduleStatus(subs []Submodule, out []byte) {
+	find := func(path string) int {
+		path = strings.TrimRight(path, "/")
+		return slices.IndexFunc(subs, func(s Submodule) bool { return s.Path == path })
+	}
+	for line := range strings.Lines(string(out)) {
+		line = strings.TrimRight(line, "\r\n")
+		if line == "" {
+			continue
+		}
+		hash, path, ok := strings.Cut(line[1:], " ")
 		if !ok {
 			continue
 		}
-		pathB := bytes.TrimRight(rest, "/")
-		var descB []byte
-		i, known := byPath[string(pathB)]
-		if !known && len(rest) > 0 && rest[len(rest)-1] == ')' {
-			if j := bytes.LastIndex(rest, bytesRemoteSep); j >= 0 {
-				pathB = bytes.TrimRight(rest[:j], "/")
-				descB = rest[j+2 : len(rest)-1]
-				i, known = byPath[string(pathB)]
-			}
+		desc := ""
+		i := find(path)
+		if j := strings.LastIndex(path, " ("); i < 0 && j >= 0 && strings.HasSuffix(path, ")") {
+			i, desc = find(path[:j]), path[j+2:len(path)-1]
 		}
-		if known {
-			subs[i].State, subs[i].Head, subs[i].Describe = line[0], string(hashB), string(descB)
+		if i >= 0 {
+			subs[i].State, subs[i].Head, subs[i].Describe = line[0], hash, desc
 		}
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -115,20 +117,14 @@ func ReadBlame(ctx context.Context, root, commit, rel string) (*Blame, error) {
 		args = append(args, commit)
 	}
 	args = append(args, "--", rel)
-	subctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	buf := &capBuffer{max: maxLsBytes, cancel: cancel}
-	err := runTo(subctx, root, buf, args...)
-	if ctx.Err() != nil {
-		return nil, ErrCanceled
-	}
-	if buf.over {
+	out, over, err := runCapped(ctx, root, maxLsBytes, args...)
+	if over {
 		return nil, ErrBlameTooBig
 	}
 	if err != nil {
 		return nil, err
 	}
-	b, err := ParseBlame(buf.buf.Bytes())
+	b, err := ParseBlame(out)
 	if b != nil {
 		b.Hash = commit
 	}
@@ -136,195 +132,67 @@ func ReadBlame(ctx context.Context, root, commit, rel string) (*Blame, error) {
 }
 
 // ParseBlame 解析 `git blame --porcelain` 的输出。
-// 直接在 []byte 上按行扫描，跳过 \t 源码行零分配，复用 BlameCommit.Hash、时区与作者/路径字符串，并按块分配提交对象。
 func ParseBlame(out []byte) (*Blame, error) {
-	commitCap := 16
-	lineCap := 0
-	if len(out) > 0 {
-		lineCap = max(len(out)/120, 64)
-		commitCap = max(len(out)/2000, 16)
-	}
-	b := &Blame{
-		Lines:   make([]BlameLine, 0, lineCap),
-		Commits: make(map[string]*BlameCommit, commitCap),
-	}
-	zones := make(map[string]*time.Location, 4)
-	intern := make(map[string]string, 32)
-	var strs strArena
-	var commitSlab []BlameCommit
-	var cur *BlameCommit  // 正在读的那一组的提交
-	var last *BlameCommit // 上一行命中的提交：连续同提交行跳过 map 查找
-	var tzBytes []byte
-	var at int64
-	rem := out
-	for len(rem) > 0 {
-		// 快路径：刚读完重复提交头后，下一行绝大多数就是 \t<源码行>，直接跳过到下一个 '\n'
-		if cur != nil && rem[0] == '\t' {
-			if cur.Time.IsZero() && at != 0 {
-				cur.Time = time.Unix(at, 0).In(cachedZone(zones, tzBytes))
+	b := &Blame{Commits: map[string]*BlameCommit{}}
+	var cur *BlameCommit // 正在读的那一组的提交；nil 是等下一组的头
+	var at, tz string
+	for line := range bytes.Lines(out) {
+		if line[0] == '\t' { // 这一行的内容：一组结束，提交的头也读完了
+			if cur != nil && cur.Time.IsZero() && at != "" {
+				cur.Time = unixTime(at).In(zone(tz))
 			}
-			cur, at, tzBytes = nil, 0, nil
-			if nl := bytes.IndexByte(rem, '\n'); nl >= 0 {
-				rem = rem[nl+1:]
-			} else {
-				rem = nil
-			}
+			cur, at, tz = nil, "", ""
 			continue
 		}
-		var line []byte
-		line, rem, _ = nextLine(rem)
-		switch {
-		case len(line) > 0 && line[0] == '\t': // 这一行的内容：一组结束，零分配跳过
-			if cur != nil && cur.Time.IsZero() && at != 0 {
-				cur.Time = time.Unix(at, 0).In(cachedZone(zones, tzBytes))
+		line := strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
+		if cur == nil { // "<哈希> <在那次提交里第几行> <现在第几行> [<这组几行>]"
+			f := strings.Fields(line)
+			if len(f) < 3 || len(f[0]) < 40 {
+				return nil, errors.New("blame: bad header: " + line)
 			}
-			cur, at, tzBytes = nil, 0, nil
-		case cur == nil:
-			// 快路径：40 字节 SHA-1 + 单空格 + 十进制 orig + 单空格 + final
-			var c *BlameCommit
-			var orig int
-			if len(line) >= 44 && line[40] == ' ' {
-				i := 41
-				v := 0
-				for i < len(line) && line[i] >= '0' && line[i] <= '9' {
-					v = v*10 + int(line[i]-'0')
-					i++
-				}
-				if i > 41 && i+1 < len(line) && line[i] == ' ' && line[i+1] != ' ' && line[i+1] != '\t' {
-					hBytes := line[:40]
-					if last != nil && string(hBytes) == last.Hash {
-						c, orig = last, v
-					} else if existing := b.Commits[string(hBytes)]; existing != nil {
-						c, last, orig = existing, existing, v
-					} else if bytes.IndexByte(hBytes, ' ') < 0 && bytes.IndexByte(hBytes, '\t') < 0 {
-						h := strs.copy(hBytes)
-						if len(commitSlab) == cap(commitSlab) {
-							commitSlab = make([]BlameCommit, 0, 64)
-						}
-						commitSlab = append(commitSlab, BlameCommit{Hash: h, Short: h[:7]})
-						c = &commitSlab[len(commitSlab)-1]
-						b.Commits[h] = c
-						last, orig = c, v
-					}
-				}
+			if cur = b.Commits[f[0]]; cur == nil {
+				cur = &BlameCommit{Hash: f[0], Short: Short(f[0])}
+				b.Commits[f[0]] = cur
 			}
-			if c == nil {
-				hashBytes, o, ok := parseBlameHeaderSlow(line)
-				if !ok {
-					return nil, errors.New("blame: bad header: " + string(line))
-				}
-				orig = o
-				c = b.Commits[string(hashBytes)]
-				if c == nil {
-					h := strs.copy(hashBytes)
-					if len(commitSlab) == cap(commitSlab) {
-						commitSlab = make([]BlameCommit, 0, 64)
-					}
-					commitSlab = append(commitSlab, BlameCommit{Hash: h, Short: h[:min(7, len(h))]})
-					c = &commitSlab[len(commitSlab)-1]
-					b.Commits[h] = c
-				}
-				last = c
+			orig, _ := strconv.Atoi(f[1])
+			b.Lines = append(b.Lines, BlameLine{Hash: cur.Hash, Orig: orig})
+			continue
+		}
+		key, val, _ := strings.Cut(line, " ")
+		switch key {
+		case "author":
+			if !cur.Uncommitted() {
+				cur.Author = val
 			}
-			cur = c
-			b.Lines = append(b.Lines, BlameLine{Hash: c.Hash, Orig: orig})
-		default:
-			key, val, _ := cutByte(line, ' ')
-			switch string(key) {
-			case "author":
-				if !cur.Uncommitted() {
-					cur.Author = strs.intern(intern, val)
-				}
-			case "author-mail":
-				if !cur.Uncommitted() {
-					if len(val) > 0 && val[0] == '<' {
-						val = val[1:]
-					}
-					if len(val) > 0 && val[len(val)-1] == '>' {
-						val = val[:len(val)-1]
-					}
-					cur.Email = strs.intern(intern, val)
-				}
-			case "author-time":
-				at, _ = parseInt64Bytes(val)
-			case "author-tz":
-				tzBytes = val
-			case "summary":
-				cur.Summary = strs.copy(val)
-			case "previous":
-				prev, prevPath, _ := cutByte(val, ' ')
-				if pc := b.Commits[string(prev)]; pc != nil {
-					cur.Previous = pc.Hash
-				} else {
-					cur.Previous = strs.copy(prev)
-				}
-				cur.PrevPath = strs.intern(intern, prevPath)
-			case "boundary":
-				cur.Boundary = true
-			case "filename":
-				if cur.Path == "" {
-					cur.Path = strs.intern(intern, val)
-				}
+		case "author-mail":
+			if !cur.Uncommitted() {
+				cur.Email = strings.TrimSuffix(strings.TrimPrefix(val, "<"), ">")
+			}
+		case "author-time":
+			at = val
+		case "author-tz":
+			tz = val
+		case "summary":
+			cur.Summary = val
+		case "previous":
+			cur.Previous, cur.PrevPath, _ = strings.Cut(val, " ")
+		case "boundary":
+			cur.Boundary = true
+		case "filename":
+			if cur.Path == "" {
+				cur.Path = val
 			}
 		}
 	}
 	return b, nil
 }
 
-// parseBlameHeaderSlow 在 []byte 上解析非常规（如 SHA-256 或含多余空白的）"<hash> <orig> <final> [<n>]"。
-func parseBlameHeaderSlow(line []byte) (hash []byte, orig int, ok bool) {
-	i := 0
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
-	}
-	hStart := i
-	for i < len(line) && line[i] != ' ' && line[i] != '\t' {
-		i++
-	}
-	hash = line[hStart:i]
-	if len(hash) < 40 {
-		return nil, 0, false
-	}
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
-	}
-	oStart := i
-	for i < len(line) && line[i] != ' ' && line[i] != '\t' {
-		i++
-	}
-	origBytes := line[oStart:i]
-	if len(origBytes) == 0 {
-		return nil, 0, false
-	}
-	for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
-		i++
-	}
-	if i >= len(line) {
-		return nil, 0, false
-	}
-	orig, _ = parseIntBytes(origBytes)
-	return hash, orig, true
-}
-
-// cachedZone 解析 author-tz（"+0800"）并缓存在局部 map 里，认不出时返回本地时间。
-func cachedZone(zones map[string]*time.Location, tz []byte) *time.Location {
-	if len(tz) != 5 || (tz[0] != '+' && tz[0] != '-') {
+// zone 是 author-tz（"+0800"）的时区，认不出时是本地时间。
+func zone(tz string) *time.Location {
+	t, err := time.Parse("-0700", tz)
+	if err != nil {
 		return time.Local
 	}
-	if loc, ok := zones[string(tz)]; ok {
-		return loc
-	}
-	h, ok1 := parseIntBytes(tz[1:3])
-	m, ok2 := parseIntBytes(tz[3:5])
-	if !ok1 || !ok2 {
-		return time.Local
-	}
-	off := h*3600 + m*60
-	if tz[0] == '-' {
-		off = -off
-	}
-	s := string(tz)
-	loc := time.FixedZone(s, off)
-	zones[s] = loc
-	return loc
+	_, off := t.Zone()
+	return time.FixedZone(tz, off)
 }
