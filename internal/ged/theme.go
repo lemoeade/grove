@@ -13,7 +13,7 @@ import (
 const tokenKinds = len(editor.Theme{}.Tokens)
 
 // Theme 是编辑器和 Diff 的代码颜色：底色、字、行号、选中、查找、诊断、改动和每种词的颜色。
-// 是 ged 自己的（ui 只填它），起点是 DefaultTheme。
+// 是 ged 自己的（ui 只填它），起点是 DefaultTheme。mygo 主题里 ged 不画的那几样不在这里（theme_test.go 的 unusedTheme）。
 type Theme struct {
 	Background style.Color
 	Text       style.Color
@@ -92,7 +92,7 @@ func fromMygo(m *editor.Theme) Theme {
 		Added: m.Added, Deleted: m.Deleted, Modified: m.Modified,
 	}
 	for i, s := range m.Tokens {
-		ct.Tokens[i] = TokenStyle(s)
+		ct.Tokens[i] = TokenStyle{Color: s.Color, Italic: s.Italic, Bold: s.Bold}
 	}
 	return ct
 }

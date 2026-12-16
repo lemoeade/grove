@@ -143,8 +143,8 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - What is laid over the code (completion list, peek card, the blame column) follows `Style.Placed`, which runs once
     ged has placed its lines, not a scroll position read while building: ged also scrolls by itself (the caret jumping
     out of view, drag-selecting at an edge, soft wrap measuring new line heights).
-  - The scale of the display is known only in a Draw (`p.Scale()`), and the line height is rounded by it, so the first
-    frame posts a second refresh.
+  - ged takes the scale of the display in its Draw (`p.Scale()`), and the line height is rounded by it, so the first
+    frame posts a second refresh. Since mygo 1.0.0-beta.13 `Context.Scale` gives it while building too.
   - `Painter.Line` only draws horizontal and vertical lines. When the two points differ in both x and y it draws the top
     or left edge of their bounding box; for diagonals (hatching) use `StrokePolyline`, one segment per line. Each
     diagonal `StrokePolyline` allocates: the hatching of a side-by-side Diff costs about 370 allocations a frame.
@@ -213,8 +213,9 @@ Add new problems to the matching section. If a similar entry already exists, upd
   `Git.wt`).
 - The list's own Return matches modifiers exactly, so ⌥Return isn't treated as a plain Return; it needs its own
   key handler (`tree.openSide`).
-- `list.Header` rows stick to the top and are never selected by clicks or arrow keys; give them a background yourself
-  (otherwise rows below show through while scrolling). The selection follows the key when row indices change.
+- `list.Header` rows stick to the top and are never selected by clicks or arrow keys (nor by ⇧-ranges, ⌘A or type-ahead
+  since mygo 1.0.0-beta.13); give them a background yourself (otherwise rows below show through while scrolling). The
+  selection follows the key when row indices change.
 - Two items with the same key in a `List`: the second silently disappears, without a panic or a message. When an item
   may be listed more than once, put what tells the two apart in the key.
 - `RowLabel` isn't reactive: it is read when the row is placed. When the name changes without the item changing, set the

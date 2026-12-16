@@ -316,7 +316,8 @@ directly).
 - Code colors are `ged.Theme` / `ged.TokenStyle` (`ged/theme.go`), ged's own: `ged.DefaultTheme(t)` copies mygo's
   default colors for window theme `t`, keeps the converted copy keyed on the theme value, and returns a fresh copy the
   caller may change (one allocation per call, as before). `TestThemeMatchesMygo` keeps its fields and defaults equal to
-  mygo's.
+  mygo's, except for the fields ged doesn't draw (gutter fill and border, token fonts and underlines), which the test
+  lists and which are zero in mygo's defaults.
 
 ## Editor component (internal/ged)
 

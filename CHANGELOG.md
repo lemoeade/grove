@@ -9,6 +9,7 @@ What changed in each version, newest first.
   used to, and typing in a large file a third.
 - Rows in context menus and button menus are a little closer together, so long menus fit on smaller screens.
 - In dark mode, text in the Settings and About windows has the same softer white as the main window.
+- In commit messages and other multi-line fields, ⌥↑ / ⌥↓ move by paragraphs, with ⇧ to select.
 - Files copied in the file tree (⌘C) can be pasted in another Grove window. Before, Paste was grayed out there, and
   switching workspaces forgot what you had copied.
 - Grove sends a macOS notification when an agent is waiting for you and its window isn't in front: which agent, which
