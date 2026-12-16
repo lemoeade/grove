@@ -8,49 +8,37 @@ import (
 
 // Buffer 是一份可以改、能撤销的文字（换行一律存成 \n，写出时按原来的换行写回）。
 // 现在底下是 mygo 的 editor.Buffer：Buffer 只包一层指针，方法一一转过去，不另存、不复制正文；
-// 换成 Grove 自己的缓冲区时只改这个文件。nil 的 *Buffer 读起来是空文字（和 mygo 一样）。
+// 换成 Grove 自己的缓冲区时只改这个文件。nil 的 *Buffer 读起来是空文字。
 type Buffer struct{ b *editor.Buffer }
 
 // NewBuffer 建一个内容是 s 的缓冲区（s 就是“存过的”那份）。
 func NewBuffer(s string) *Buffer { return &Buffer{editor.NewBuffer(s)} }
 
-// eb 是底下的 mygo 缓冲区；b 是 nil 时也是 nil（mygo 的读方法认 nil）。
+// none 是 nil 的 *Buffer 读起来的那份空文字。
+var none = editor.NewBuffer("")
+
+// eb 是读底下的哪个 mygo 缓冲区：b 是 nil（或零值）时是 none，mygo 自己只有一半的读方法认 nil。
 func (b *Buffer) eb() *editor.Buffer {
-	if b == nil {
-		return nil
+	if b == nil || b.b == nil {
+		return none
 	}
 	return b.b
 }
 
 // LineEnding 是多数行用的换行（\r\n、\r 或 \n）。
-func (b *Buffer) LineEnding() string {
-	if eb := b.eb(); eb != nil {
-		return eb.LineEnding()
-	}
-	return "\n"
-}
+func (b *Buffer) LineEnding() string { return b.eb().LineEnding() }
 
 // SetLineEnding 把每一行的换行都换成 ending（不算一步撤销；之后到存盘前算改过）。
 func (b *Buffer) SetLineEnding(ending string) { b.b.SetLineEnding(ending) }
 
 // Snapshot 是现在这一版文字，之后缓冲区再改它也不变，哪个 goroutine 都能读。
-func (b *Buffer) Snapshot() Snapshot {
-	if eb := b.eb(); eb != nil {
-		return Snapshot{eb.Snapshot()}
-	}
-	return Snapshot{}
-}
+func (b *Buffer) Snapshot() Snapshot { return Snapshot{b.eb().Snapshot()} }
 
 // String 是全文。
 func (b *Buffer) String() string { return b.eb().String() }
 
 // WriteTo 把全文写到 w，每行用它自己的换行。
-func (b *Buffer) WriteTo(w io.Writer) (int64, error) {
-	if eb := b.eb(); eb != nil {
-		return eb.WriteTo(w)
-	}
-	return 0, nil
-}
+func (b *Buffer) WriteTo(w io.Writer) (int64, error) { return b.eb().WriteTo(w) }
 
 // Len 是全文的字节数。
 func (b *Buffer) Len() int { return b.eb().Len() }
@@ -74,12 +62,7 @@ func (b *Buffer) Offset(p Pos) int { return b.eb().Offset(editor.Pos(p)) }
 func (b *Buffer) Version() uint64 { return b.eb().Version() }
 
 // Language 是缓冲区的语言，纯文本是 nil。
-func (b *Buffer) Language() *Language {
-	if eb := b.eb(); eb != nil {
-		return eb.Language()
-	}
-	return nil
-}
+func (b *Buffer) Language() *Language { return b.eb().Language() }
 
 // LanguageName 是缓冲区语言的名字（"Go"、"Markdown"……），纯文本是 ""。
 func (b *Buffer) LanguageName() string { return LanguageName(b.Language()) }
@@ -88,12 +71,7 @@ func (b *Buffer) LanguageName() string { return LanguageName(b.Language()) }
 func (b *Buffer) SetLanguage(l *Language) { b.b.SetLanguage(l) }
 
 // Modified 是文字（或换行）和存过的那份不一样。
-func (b *Buffer) Modified() bool {
-	if eb := b.eb(); eb != nil {
-		return eb.Modified()
-	}
-	return false
-}
+func (b *Buffer) Modified() bool { return b.eb().Modified() }
 
 // MarkSaved 把现在的文字记成存过的。
 func (b *Buffer) MarkSaved() { b.b.MarkSaved() }
@@ -111,19 +89,8 @@ func (b *Buffer) Edit(edits ...Edit) { b.b.Edit(mygoEdits(edits)...) }
 func (b *Buffer) Transact(fn func()) { b.b.Transact(fn) }
 
 // CanUndo、CanRedo 是还有没有可撤销、可重做的一步。
-func (b *Buffer) CanUndo() bool {
-	if eb := b.eb(); eb != nil {
-		return eb.CanUndo()
-	}
-	return false
-}
-
-func (b *Buffer) CanRedo() bool {
-	if eb := b.eb(); eb != nil {
-		return eb.CanRedo()
-	}
-	return false
-}
+func (b *Buffer) CanUndo() bool { return b.eb().CanUndo() }
+func (b *Buffer) CanRedo() bool { return b.eb().CanRedo() }
 
 // Undo 撤销一步，没有可撤的返回 false。
 func (b *Buffer) Undo() bool { return b.b.Undo() }

@@ -128,7 +128,7 @@ func TestConnQueueBounds(t *testing.T) {
 		t.Cleanup(func() { maxOutQueueBytes = oldBytes })
 
 		c, _ := newPair(t, nil) // 对端不读
-		chunk := strings.Repeat("a", 4<<10)
+		chunk := json.RawMessage(`"` + strings.Repeat("a", 4<<10) + `"`)
 		var lastErr error
 		for range 10 {
 			if err := c.Notify("flood", chunk); err != nil {
@@ -213,19 +213,19 @@ func TestEditsOnLineEqualsCountWithNonZeroChar(t *testing.T) {
 	}
 }
 
-// TestUnitOffMidSurrogateConsistentWithToOff：UTF-16 代理对中间的偏移退回到该字符开头，与 ToOff 保持一致。
-func TestUnitOffMidSurrogateConsistentWithToOff(t *testing.T) {
+// TestLabelOffsetMidSurrogate：签名参数用标签里的 UTF-16 偏移标出时，落在代理对中间的退回到该字符开头，与 ToOff 一致。
+func TestLabelOffsetMidSurrogate(t *testing.T) {
 	s := "😀x"
 	txt := TextOf(s)
 	for ch := 0; ch <= 4; ch++ {
-		got := unitOff(s, ch, UTF16)
+		got, _ := column(s, ch, UTF16)
 		want := ToOff(txt, Position{Line: 0, Character: ch}, UTF16)
 		if got != want {
-			t.Errorf("ch=%d: unitOff=%d, ToOff=%d", ch, got, want)
+			t.Errorf("ch=%d: column=%d, ToOff=%d", ch, got, want)
 		}
 	}
-	if unitOff(s, 1, UTF16) != 0 {
-		t.Fatalf("代理对中间 ch=1 应退回 0，得 %d", unitOff(s, 1, UTF16))
+	if got, _ := column(s, 1, UTF16); got != 0 {
+		t.Fatalf("代理对中间 ch=1 应退回 0，得 %d", got)
 	}
 }
 

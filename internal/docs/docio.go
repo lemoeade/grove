@@ -211,7 +211,6 @@ func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loade
 		l.Data, l.Size = data, int64(len(data))
 		return l
 	}
-	l.Size = int64(len(data))
 	l.decode(data, fresh, enc)
 	if !l.Big && l.Enc != textenc.Binary && root != "" {
 		l.base.root, l.base.rev, l.base.rel = root, "HEAD", rel
@@ -546,31 +545,6 @@ func SumOf(data []byte) Sum {
 	return Sum{OK: true, Len: len(data), Hash: sha256.Sum256(data)}
 }
 
-var errBufMismatch = errors.New("mismatch")
-
-// eqWriter 边写边和目标字符串比对，发现第一个不同的字节就立刻停下，避免整篇拷贝。
-// 实现 io.StringWriter，让 rope.WriteTo / io.WriteString 零分配直传绳块。
-type eqWriter struct {
-	want string
-	pos  int
-}
-
-func (w *eqWriter) Write(p []byte) (int, error) {
-	if len(p) > len(w.want)-w.pos || w.want[w.pos:w.pos+len(p)] != string(p) {
-		return 0, errBufMismatch
-	}
-	w.pos += len(p)
-	return len(p), nil
-}
-
-func (w *eqWriter) WriteString(s string) (int, error) {
-	if len(s) > len(w.want)-w.pos || w.want[w.pos:w.pos+len(s)] != s {
-		return 0, errBufMismatch
-	}
-	w.pos += len(s)
-	return len(s), nil
-}
-
 // bufIs 是缓冲区 b 的文字是不是 s。nil 和空的算一样：新增文件的旧一边、删掉的文件的新一边 git 给 nil，
 // 模型里是空缓冲区，不然这种 diff 每次刷新都重建（全文显示时还被拉回最后一处改动）。
 // 缓冲区里的换行一律是 \n（每行原来的换行另记着），s 是带着 \r\n / \r 的原文：按每行自己的换行写出来再比，
@@ -582,11 +556,10 @@ func bufIs(b *text.Buffer, s string) bool {
 	if b.Len() > len(s) { // 写出来只会更长（\n 换成 \r\n）
 		return false
 	}
-	w := eqWriter{want: s}
-	if _, err := b.WriteTo(&w); err != nil {
-		return false
-	}
-	return w.pos == len(s)
+	var sb strings.Builder
+	sb.Grow(len(s))
+	b.WriteTo(&sb)
+	return sb.String() == s
 }
 
 // Stat 是磁盘上文件现在的修改时间和大小。可以在后台调用。

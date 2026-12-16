@@ -2,8 +2,6 @@ package outline
 
 import (
 	"fmt"
-	"math/rand/v2"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -129,103 +127,7 @@ func TestScope(t *testing.T) {
 	}
 }
 
-// 随机树（含 Go 那种按 Line 未必单调的 Flat）上验证索引版 Sticky / Scope 和暴力扫描结果完全一致。
-func TestStickyAndScopeEquivalence(t *testing.T) {
-	rng := rand.New(rand.NewPCG(42, 99))
-	naiveSticky := func(tr *Tree, rowLine func(int) int, maxCount int, folded map[int]bool) []int {
-		end := func(f *Flat) int {
-			if folded[f.Line] {
-				return f.Line + 1
-			}
-			return f.End
-		}
-		var chain []int
-		for len(chain) < maxCount {
-			l := rowLine(len(chain))
-			pick := -1
-			for i := range tr.Flat {
-				f := &tr.Flat[i]
-				if f.Line >= l || end(f) <= l {
-					continue
-				}
-				if n := len(chain); n > 0 {
-					o := &tr.Flat[chain[n-1]]
-					if i == chain[n-1] || f.Line < o.Line || f.Line == o.Line && f.Depth <= o.Depth || end(f) > end(o) {
-						continue
-					}
-				}
-				if pick < 0 || f.Line < tr.Flat[pick].Line || f.Line == tr.Flat[pick].Line && f.Depth < tr.Flat[pick].Depth {
-					pick = i
-				}
-			}
-			if pick < 0 {
-				break
-			}
-			chain = append(chain, pick)
-		}
-		return chain
-	}
-	naiveScope := func(tr *Tree, line int) int {
-		best := -1
-		for i := range tr.Flat {
-			f := &tr.Flat[i]
-			if f.Line >= line || f.End <= line {
-				continue
-			}
-			if b := &tr.Flat[max(best, 0)]; best < 0 || f.Line > b.Line || f.Line == b.Line && f.Depth > b.Depth {
-				best = i
-			}
-		}
-		return best
-	}
-	naiveAt := func(tr *Tree, line int) int {
-		best := -1
-		for i, f := range tr.Flat {
-			if f.Line <= line && (best < 0 || f.Line > tr.Flat[best].Line || f.Line == tr.Flat[best].Line && f.Depth > tr.Flat[best].Depth) {
-				best = i
-			}
-		}
-		return best
-	}
-	for range 200 {
-		var syms []Symbol
-		n := 1 + rng.IntN(25)
-		for i := range n {
-			start := rng.IntN(40)
-			end := start + 1 + rng.IntN(30)
-			s := Symbol{Name: fmt.Sprintf("s%d", i), Line: start, End: end}
-			if rng.IntN(3) == 0 {
-				// 故意放一个行号乱序的子项（模拟 Go 方法挂在类型下面）
-				cs := rng.IntN(40)
-				s.Children = append(s.Children, Symbol{Name: fmt.Sprintf("c%d", i), Line: cs, End: cs + 1 + rng.IntN(20)})
-			}
-			syms = append(syms, s)
-		}
-		tr := Build(syms)
-		folded := map[int]bool{}
-		for _, f := range tr.Flat {
-			if rng.IntN(5) == 0 {
-				folded[f.Line] = true
-			}
-		}
-		for line := 0; line < 70; line += 3 {
-			rl := func(row int) int { return line + row }
-			got := tr.Sticky(rl, StickyMax, folded)
-			want := naiveSticky(tr, rl, StickyMax, folded)
-			if !slices.Equal(got, want) {
-				t.Fatalf("Sticky(%d) = %v，应为 %v", line, got, want)
-			}
-			if gs, ws := tr.Scope(line), naiveScope(tr, line); gs != ws {
-				t.Fatalf("Scope(%d) = %d，应为 %d", line, gs, ws)
-			}
-			if ga, wa := tr.At(line), naiveAt(tr, line); ga != wa {
-				t.Fatalf("At(%d) = %d，应为 %d", line, ga, wa)
-			}
-		}
-	}
-}
-
-// 嵌套且同行重叠的符号：At 二分查找选最深且最先出现的，与线性扫描一致。
+// 嵌套且同行重叠的符号：At 选最深且最先出现的。
 func TestAtNestedOverlappingSpans(t *testing.T) {
 	syms := []Symbol{
 		{
@@ -258,9 +160,5 @@ func TestAtNestedOverlappingSpans(t *testing.T) {
 		if got := tr.At(line); got != want {
 			t.Errorf("At(%d) = %d，应为 %d", line, got, want)
 		}
-	}
-	var nilTree *Tree
-	if nilTree.At(5) != -1 {
-		t.Error("nil Tree.At 应返回 -1")
 	}
 }

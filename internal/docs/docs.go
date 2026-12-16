@@ -644,68 +644,14 @@ func (d *Doc) TrimPreviewSource() {
 }
 
 // ConflictBlocks 是文件标签里的冲突标记块：缓冲区变了才重新扫一次（每帧都问）。没读好、大文件、历史版本、Diff 标签为 nil。
-// 先按绳块扫一眼有没有冲突起点 "<<<<<<<"，绝大多数没有冲突的文件不拼整篇字符串。
 func (d *Doc) ConflictBlocks() []ConflictBlock {
 	if d.Buf == nil || d.Kind != File || d.Big {
 		return nil
 	}
 	if v := d.Buf.Version(); d.derived.cfBuf != d.Buf || v != d.derived.cfVer {
-		var blocks []ConflictBlock
-		if hasConflictMarker(d.Buf.Snapshot()) {
-			blocks = ParseConflicts(d.Buf.String())
-		}
-		d.derived.cfBlocks, d.derived.cfVer, d.derived.cfBuf = blocks, v, d.Buf
+		d.derived.cfBlocks, d.derived.cfVer, d.derived.cfBuf = ParseConflicts(d.Buf.String()), v, d.Buf
 	}
 	return d.derived.cfBlocks
-}
-
-func hasConflictMarker(sn text.Snapshot) bool {
-	const mark = "<<<<<<<"
-	const need = len(mark) - 1 // 6
-	found := false
-	var seam [14]byte // 前一块末尾最多 6 字节 + 当前块开头最多 6 字节，栈上零分配
-	tailLen := 0
-	sn.Chunks(0, sn.Len(), func(chunk string) bool {
-		if len(chunk) == 0 {
-			return true
-		}
-		if strings.Contains(chunk, mark) {
-			found = true
-			return false
-		}
-		if tailLen > 0 {
-			headLen := min(len(chunk), need)
-			copy(seam[tailLen:], chunk[:headLen])
-			run := 0
-			for _, b := range seam[:tailLen+headLen] {
-				if b == '<' {
-					if run++; run == len(mark) {
-						found = true
-						return false
-					}
-				} else {
-					run = 0
-				}
-			}
-		}
-		if len(chunk) >= need {
-			copy(seam[:need], chunk[len(chunk)-need:])
-			tailLen = need
-		} else if tailLen == 0 {
-			copy(seam[:], chunk)
-			tailLen = len(chunk)
-		} else {
-			total := tailLen + len(chunk)
-			if total > need {
-				copy(seam[:need], seam[total-need:total])
-				tailLen = need
-			} else {
-				tailLen = total
-			}
-		}
-		return true
-	})
-	return found
 }
 
 // Outline 是文件 / 历史版本标签的大纲（outline.Parse 再 Build）：缓冲区变了才重新解析。没读好、Diff、大文件、

@@ -19,7 +19,7 @@ server off Grove behaves exactly as without this support. A server's edits chang
 
 | Package | Contents |
 |---|---|
-| `internal/lsp/` | The client, standard library only (no `app`, `ui` or mygo UI packages). `jsonrpc.go`: Content-Length framing, `Conn` (calls with context, `$/cancelRequest` on timeout, 16 MB message cap). `proto.go`: the hand-written protocol subset. `pos.go`: `Text` (a byte-offset view that `editor.Snapshot` satisfies) and UTF-8 / UTF-16 position conversion. `diff.go`: the incremental `didChange` range. `requests.go` / `results.go`: completion, resolve, signature help, document / workspace symbols and references, and their results reduced to plain types. `watch.go`: watched-file registrations and `FilesChanged` / `ReloadRoot`. `progress.go`: `$/progress`. `env.go`: the login environment and `LookPath`. `proc.go`: `Spawner` / `ExecSpawner` (direct exec, own process group; `EarlyExitError` for a server that quits during start-up, with the first stderr line). `orphan.go`: the per-process pid records and `CleanOrphans`. `server.go`: one server process and its state machine. `manager.go`: `Manager`, which shares processes between windows. `spec.go`: the built-in `Specs` (with each server's `EditCommands` allow-list), `Custom` / `CustomSpec` / `ValidateCustom` for custom servers, and `Resolve`. `edits.go`: `WorkspaceEdit` parsing (both `changes` and `documentChanges`, resource operations reported but never applied) and `ResolveEdits`. `write.go`: prepareRename, rename, code actions and resolve, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate. The package only asks and parses; it never changes a file or a buffer |
+| `internal/lsp/` | The client: the standard library and small UI-free packages such as `linediff` and `shellrun` only (no `app`, `ui` or mygo UI packages). `jsonrpc.go`: Content-Length framing, `Conn` (calls with context, `$/cancelRequest` on timeout, 16 MB message cap). `proto.go`: the hand-written protocol subset. `pos.go`: `Text` (a byte-offset view that `editor.Snapshot` satisfies) and UTF-8 / UTF-16 position conversion. `diff.go`: the incremental `didChange` range. `requests.go` / `results.go`: completion, resolve, signature help, document / workspace symbols and references, and their results reduced to plain types. `watch.go`: watched-file registrations and `FilesChanged` / `ReloadRoot`. `progress.go`: `$/progress`. `env.go`: the login environment and `LookPath`. `proc.go`: `Spawner` / `ExecSpawner` (direct exec, own process group; `EarlyExitError` for a server that quits during start-up, with the first stderr line). `orphan.go`: the per-process pid records and `CleanOrphans`. `server.go`: one server process and its state machine. `manager.go`: `Manager`, which shares processes between windows. `spec.go`: the built-in `Specs` (with each server's `EditCommands` allow-list), `Custom` / `CustomSpec` / `ValidateCustom` for custom servers, and `Resolve`. `edits.go`: `WorkspaceEdit` parsing (both `changes` and `documentChanges`, resource operations reported but never applied) and `ResolveEdits`. `write.go`: prepareRename, rename, code actions and resolve, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate. The package only asks and parses; it never changes a file or a buffer |
 | `internal/lsp/lsptest/` | A fake language server for tests (in-process `Spawner`, or the test binary re-executed as a real process), a fake `Env` and a manual `Clock` |
 | `internal/app/lsp.go` | Wiring into Grove: settings, document sync, definition, hover, diagnostics, status, commands |
 | `internal/app/lspmem.go` | `LSPSetCommand` and `LSPMemory` (process-group memory for the settings page) |
@@ -455,17 +455,17 @@ server name, which the panel draws at the end of the row (`ui/problems.go`).
   process's root) uses the repository containing the file. A publish for a file under no repository in the list, which
   this window doesn't have open as an outside file (it was queued before its repository was removed), is dropped rather
   than stored as an outside-the-workspace row. A file with two servers (ty and ruff) shows both servers'
-  problems, each labeled with its server; `dedupeLSP` doesn't merge servers' problems with each other, and identical rows
+  problems, each labeled with its server; `ProblemList` doesn't merge servers' problems with each other, and identical rows
   are ordered by source so they don't swap between frames.
 - **The default linter.** While `ruff` is attached to a file and not failed or missing, the built-in default Python linter
   (`ruff check`) isn't run for it (`LintByLSP`): saving starts no job, an explicit check says the ruff language server
   is already checking the file, and problems the command left for that file earlier are dropped (`LSPDropCoveredLint`). A
   linter command the user typed for Python in Settings still runs as usual.
 - Limits: 1000 per file (Manager), 10,000 per server. At the server's limit the file that just published wins:
-  `replaceFile` drops whole files of that server, last by repository then path first, until its rows fit, and touches
+  `State.evict` drops whole files of that server, last by repository then path first, until its rows fit, and touches
   the dropped files so their editors clear the squiggles; the publishing file is cut only when it alone is over the limit.
   Severity maps 1–4 to error / warning / info / hint.
-- Positions are converted with the text the server diagnosed, in the background (`problems.LSPDiagnostics`, on the
+- Positions are converted with the text the server diagnosed, in the background (`problems.FromLSP`, on the
   snapshot carried by the publish), so the main thread only stores the rows. For an open buffer, `LSPAnchor` records them
   as that server's anchor at that version and `SyncProblems` carries them along later edits (`docs.MoveDiagnostics`);
   files the server read from disk use line numbers as given. A publish identical to the rows already stored for that file
@@ -475,7 +475,7 @@ server name, which the panel draws at the end of the row (`ui/problems.go`).
   `lsp:<server>`): the problems, the text version they were placed on and their ranges. A publish replaces only its own
   server's anchor, and `SyncProblems` moves each anchor from its own version to the current text, so a linter's
   problems stay on the lines the linter ran on when a server publishes after edits.
-- **Merging.** `dedupeLSP` hides a check-command problem when a server reports the same message on the same line of the same
+- **Merging.** `saidBy` hides a check-command problem when a server reports the same message on the same line of the same
   file (case and whitespace ignored, or one message containing the other, at least 8 bytes, to cover prefixes like `vet: `).
 - **Staleness.** A server's problems are cleared when it stops, restarts, fails, is disabled or goes missing, and when its
   language is turned off. For a server with one process per root (clangd, custom servers), only that process's root is

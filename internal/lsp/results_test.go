@@ -415,8 +415,8 @@ func TestClientCapabilitiesPhase2(t *testing.T) {
 	}
 }
 
-// TestDecodeCompletionNoResolveAndLazyDefaults 验证 keepRaw=false 单遍解码与 itemDefaults.data 在 Server.Resolve 时延迟注入。
-func TestDecodeCompletionNoResolveAndLazyDefaults(t *testing.T) {
+// TestDecodeCompletionLazyDefaults：列表的 itemDefaults 给到每一项，其中 data 到 Server.Resolve 时才写进发回去的那一项。
+func TestDecodeCompletionLazyDefaults(t *testing.T) {
 	txt := TextOf("package main\n\tfmt.Pr\n")
 	raw := json.RawMessage(`{
 		"isIncomplete": true,
@@ -433,26 +433,17 @@ func TestDecodeCompletionNoResolveAndLazyDefaults(t *testing.T) {
 		]
 	}`)
 
-	incNoRaw, noRawItems, err := decodeCompletionOpts(raw, txt, UTF16, false)
-	if err != nil {
-		t.Fatal(err)
+	inc, items, err := decodeCompletion(raw, txt, UTF16)
+	if err != nil || !inc || len(items) != 3 {
+		t.Fatalf("inc=%v len=%d err=%v", inc, len(items), err)
 	}
-	incKeep, keepItems, err := decodeCompletionOpts(raw, txt, UTF16, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if incNoRaw != incKeep || len(noRawItems) != len(keepItems) {
-		t.Fatalf("mismatch inc=%v/%v len=%d/%d", incNoRaw, incKeep, len(noRawItems), len(keepItems))
-	}
-	for i := range noRawItems {
-		a, b := noRawItems[i], keepItems[i]
-		if a.raw != nil || a.defData != nil {
-			t.Fatalf("keepRaw=false 不应留 raw/defData：%d", i)
-		}
-		if a.Label != b.Label || a.InsertText != b.InsertText || a.Start != b.Start || a.End != b.End ||
-			a.ReplaceEnd != b.ReplaceEnd || a.Snippet != b.Snippet || !slices.Equal(a.CommitChars, b.CommitChars) ||
-			string(a.Data) != string(b.Data) {
-			t.Fatalf("item[%d] 字段不一致：\nnoRaw=%+v\nkeep=%+v", i, a, b)
+	for i, want := range []struct{ insert, data string }{
+		{"Print", `{"fromDefault": 42}`}, {"Printf($1)", `{"own": 7}`}, {"Println($1)", `{"fromDefault": 42}`},
+	} {
+		it := items[i]
+		if it.InsertText != want.insert || string(it.Data) != want.data || !it.Snippet || !slices.Equal(it.CommitChars, []string{"."}) ||
+			txt.Slice(it.Start, it.End) != "Pr" || it.ReplaceEnd != it.End {
+			t.Fatalf("item[%d] = %+v", i, it)
 		}
 	}
 
@@ -569,9 +560,6 @@ func TestDecodeCompletionNoResolveAndLazyDefaults(t *testing.T) {
 		comp, err := s.Completion(context.Background(), doc, txt.LineStart(1)+7, CompletionTrigger{})
 		if err != nil || len(comp.Items) != 3 {
 			t.Fatalf("Completion: %+v %v", comp, err)
-		}
-		if comp.Items[0].raw != nil {
-			t.Fatal("不支持 resolve 时不应保留 raw")
 		}
 		if _, err := s.Resolve(context.Background(), comp.Items[0]); !errors.Is(err, ErrUnsupported) {
 			t.Fatalf("Resolve err=%v，要 ErrUnsupported", err)

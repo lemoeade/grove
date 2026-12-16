@@ -214,7 +214,6 @@ func (m *Manager) Ensure(owner any, spec Spec, root string) *Server {
 		m.mu.Unlock()
 		s := newServer(m, key, spec)
 		s.state = Stopped
-		s.stateAtom.Store(int32(Stopped))
 		return s
 	}
 	s := m.servers[key]
@@ -378,28 +377,13 @@ func (m *Manager) Restart(name string) {
 	}
 }
 
-// ServerPid 是一个正在运行的语言服务器的名称和进程号（供内存统计等轻量查询，避免复制整份 Status 和 Stderr）。
+// ServerPid 是一个在跑的语言服务器的名称和进程号（内存统计用）。
 type ServerPid struct {
 	Name string
 	Pid  int
 }
 
-// HasWatchers 返回当前是否有任意就绪的语言服务器注册了文件监视（零分配，不复制 Stderr）。
-func (m *Manager) HasWatchers() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, s := range m.servers {
-		s.mu.Lock()
-		ok := s.sess != nil && s.sess.ready && watchingLocked(s.sess) > 0
-		s.mu.Unlock()
-		if ok {
-			return true
-		}
-	}
-	return false
-}
-
-// HasWatchersFor 返回当前是否有就绪的语言服务器以 root 为 folder 且注册了文件监视（零分配，不复制 Stderr）。
+// HasWatchersFor 是有没有就绪的语言服务器要看 root 里文件的变化。
 func (m *Manager) HasWatchersFor(root string) bool {
 	if root == "" {
 		return false
@@ -417,7 +401,7 @@ func (m *Manager) HasWatchersFor(root string) bool {
 	return false
 }
 
-// ServerPids 返回当前所有在跑的语言服务器的名称和 PID（按名称、根排序，不复制 Stderr / Folders）。
+// ServerPids 是在跑的语言服务器的名称和 PID，按名称、根排序。
 func (m *Manager) ServerPids() []ServerPid {
 	var out []ServerPid
 	for _, s := range m.list() {

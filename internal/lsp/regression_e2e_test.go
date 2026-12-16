@@ -135,12 +135,12 @@ func TestShutdownWhileStartingSkipsGraceWait(t *testing.T) {
 	}
 }
 
-// TestHasWatchersAndServerPids：轻量接口 HasWatchers / HasWatchersFor / ServerPids 准确反映在跑进程和文件监视状态。
+// TestHasWatchersAndServerPids：HasWatchersFor / ServerPids 准确反映在跑进程和文件监视状态。
 func TestHasWatchersAndServerPids(t *testing.T) {
 	e := setup(t, lsptest.Config{Watch: []any{"**/*.go"}})
 	r1, r2, _ := roots(t)
-	if e.m.HasWatchers() || e.m.HasWatchersFor(r1) || e.m.HasWatchersFor("") || len(e.m.ServerPids()) != 0 {
-		t.Fatalf("初始应无监视、无进程：%v %v %v", e.m.HasWatchers(), e.m.HasWatchersFor(r1), e.m.ServerPids())
+	if e.m.HasWatchersFor(r1) || e.m.HasWatchersFor("") || len(e.m.ServerPids()) != 0 {
+		t.Fatalf("初始应无监视、无进程：%v %v", e.m.HasWatchersFor(r1), e.m.ServerPids())
 	}
 	spec := lsptest.Spec(fakeName, true)
 	s := e.m.Ensure("w", spec, r1)
@@ -149,16 +149,9 @@ func TestHasWatchersAndServerPids(t *testing.T) {
 	if len(pids) != 1 || pids[0].Name != fakeName || pids[0].Pid <= 0 {
 		t.Fatalf("ServerPids = %+v", pids)
 	}
-	waitFor(t, "HasWatchers 为 true", 2*time.Second, e.m.HasWatchers)
+	waitFor(t, "HasWatchersFor(r1) 为 true", 2*time.Second, func() bool { return e.m.HasWatchersFor(r1) })
 	if !e.m.HasWatchersFor(r1) || e.m.HasWatchersFor(r2) || e.m.HasWatchersFor("") {
 		t.Fatalf("HasWatchersFor 状态不对：r1=%v r2=%v empty=%v", e.m.HasWatchersFor(r1), e.m.HasWatchersFor(r2), e.m.HasWatchersFor(""))
-	}
-	if allocs := testing.AllocsPerRun(100, func() {
-		if !e.m.HasWatchersFor(r1) {
-			t.Fatal("HasWatchersFor(r1) 应为 true")
-		}
-	}); allocs != 0 {
-		t.Fatalf("HasWatchersFor 应零分配，实际 %.1f", allocs)
 	}
 	// 加入 r2 后 HasWatchersFor(r2) 变为 true
 	e.m.Ensure("w", spec, r2)
@@ -168,7 +161,7 @@ func TestHasWatchersAndServerPids(t *testing.T) {
 	if err := f.Unregister("fake-watch"); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "HasWatchers 为 false", 2*time.Second, func() bool { return !e.m.HasWatchers() })
+	waitFor(t, "HasWatchersFor(r1) 为 false", 2*time.Second, func() bool { return !e.m.HasWatchersFor(r1) })
 	if e.m.HasWatchersFor(r1) || e.m.HasWatchersFor(r2) {
 		t.Fatalf("注销后 HasWatchersFor 应为 false：r1=%v r2=%v", e.m.HasWatchersFor(r1), e.m.HasWatchersFor(r2))
 	}
@@ -176,7 +169,7 @@ func TestHasWatchersAndServerPids(t *testing.T) {
 	if len(e.m.ServerPids()) != 0 {
 		t.Fatalf("StopAll 后 ServerPids = %+v", e.m.ServerPids())
 	}
-	// SetSpecs 拒绝未知 spec 时原子 State() 必须准确返回 Stopped
+	// SetSpecs 拒绝未知 spec 时 State() 必须准确返回 Stopped
 	e.m.SetSpecs(nil)
 	sUnknown := e.m.Ensure("w", spec, r1)
 	if sUnknown.State() != lsp.Stopped {

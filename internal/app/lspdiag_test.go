@@ -134,8 +134,8 @@ func TestLSPSameDiagnosticsKeepList(t *testing.T) {
 		ev := lsp.Diagnostics{Server: langserver.Gopls, Path: d.Abs, Shared: true, Holder: d.Buf, Text: d.Buf.Snapshot(),
 			Encoding: lsp.UTF8, Items: []lsp.Diagnostic{{Severity: 1, Message: "bad word",
 				Range: lsp.Range{Start: lsp.Position{Line: 2, Character: at - 14}, End: lsp.Position{Line: 2, Character: at - 11}}}}}
-		ps := problems.FromLSP(ev)
-		a.LSP().lspDiagnostics(ev, ps, problems.LSPDiagnostics(ev, ps))
+		ps, ds := problems.FromLSP(ev)
+		a.LSP().lspDiagnostics(ev, ps, ds)
 		a.Probs().SyncProblems(d)
 	}
 	publish()

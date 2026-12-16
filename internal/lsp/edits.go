@@ -225,13 +225,11 @@ func editsOn(t Text, in []TextEdit, enc Encoding) ([]Edit, error) {
 	if len(in) == 0 {
 		return nil, nil
 	}
-	var pm PosMapper
-	pm.init(t, enc)
-	n := pm.lineCount
+	pm := NewPosMapper(t, enc)
+	n := t.LineCount()
 	out := make([]Edit, len(in))
 	for i, e := range in {
-		if e.Range.Start.Line > n || (e.Range.Start.Line == n && e.Range.Start.Character > 0) ||
-			e.Range.End.Line > n || (e.Range.End.Line == n && e.Range.End.Character > 0) {
+		if end := (Position{Line: n}); posLess(end, e.Range.Start) || posLess(end, e.Range.End) {
 			return nil, fmt.Errorf("lsp: 改动 %v 在文本外（共 %d 行）", e.Range, n)
 		}
 		a, z := pm.ToOff(e.Range.Start), pm.ToOff(e.Range.End)
@@ -268,12 +266,7 @@ type contentText struct {
 }
 
 func newContentText(s string) *contentText {
-	est := strings.Count(s, "\n") + 1
-	t := &contentText{
-		s:      s,
-		starts: make([]int, 1, est),
-		ends:   make([]int, 0, est),
-	}
+	t := &contentText{s: s, starts: []int{0}}
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
 		case '\n':
@@ -322,15 +315,6 @@ func (t *contentText) Slice(start, end int) string {
 	start = min(max(start, 0), len(t.s))
 	end = min(max(end, start), len(t.s))
 	return t.s[start:end]
-}
-
-// Chunks 满足 chunker 接口，零复制交出 [start, end) 切片。
-func (t *contentText) Chunks(start, end int, fn func(string) bool) {
-	start = min(max(start, 0), len(t.s))
-	end = min(max(end, start), len(t.s))
-	if start < end {
-		fn(t.s[start:end])
-	}
 }
 
 // toWorkspaceEditLocked 把解好的编辑和文档状态对上：打开着的文档找回编辑对着的那份文本、换成字节偏移；

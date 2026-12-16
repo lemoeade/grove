@@ -12,11 +12,32 @@ import (
 // 里面的代码交给 mygo 的 TypeScript / JavaScript / CSS 分词器：<script lang="ts">（或 tsx）按 TypeScript，
 // 别的 <script> 按 JavaScript，<style>（不管 lang）按 CSS，{{ }} 和指令的值按 TypeScript（JavaScript 的超集）。
 
-// vueLexer 的状态：第 0–3 位是模式（下面的 v*），第 4–5 位是正在分的标签打开什么（vueEmbed*），第 6 位是 <script>
-// 带了 lang="ts"，第 7–8 位是刚分完名字的属性是什么（vueAttr*），第 24–63 位是里面那段代码的分词器的状态
-// （mygo 的分词器最多用 40 位：模式 8、括号深度 8、括号栈 24）。
 type vueLexer struct {
 	js, ts, css text.Tokenizer
+}
+
+// vueState 是分到一处的状态。压成一个数（pack）时第 0–3 位是 mode，第 4–5 位 embed，第 6 位 ts，第 7–8 位 attr，
+// 第 24–63 位 inner（mygo 的分词器最多用 40 位：模式 8、括号深度 8、括号栈 24）。
+type vueState struct {
+	mode  int    // 在哪里面（下面的 v*）
+	embed int    // 正在分的标签打开什么（vueEmbed*）
+	ts    bool   // <script> 带了 lang="ts"
+	attr  int    // 刚分完名字的属性是什么（vueAttr*）
+	inner uint64 // 里面那段代码的分词器的状态
+}
+
+const vueInnerShift = 24
+
+func unpackVue(s uint64) vueState {
+	return vueState{mode: int(s & 0xf), embed: int(s >> 4 & 3), ts: s>>6&1 == 1, attr: int(s >> 7 & 3), inner: s >> vueInnerShift}
+}
+
+func (s vueState) pack() uint64 {
+	n := uint64(s.mode) | uint64(s.embed)<<4 | uint64(s.attr)<<7 | s.inner<<vueInnerShift
+	if s.ts {
+		n |= 1 << 6
+	}
+	return n
 }
 
 const (
@@ -44,17 +65,22 @@ const (
 	vueAttrDirective
 )
 
-const vueInnerShift = 24
+// vueLine 是正在分的一行：line[:i] 已经分成了 toks。
+type vueLine struct {
+	vueState
+	line    string
+	i       int
+	toks    []text.Token
+	scratch []text.Token // 里面的分词器先写在这里
+}
 
-// vueOut 攒一行的词：和 mygo 的一样，同类的接上，到不了更后面的不要。
-type vueOut struct{ toks []text.Token }
-
-func (o *vueOut) add(end int, k text.TokenKind) {
+// add 让词分到 end：和 mygo 的一样，同类的接上，到不了更后面的不要。
+func (l *vueLine) add(end int, k text.TokenKind) {
 	if end <= 0 {
 		return
 	}
-	if n := len(o.toks); n > 0 {
-		last := &o.toks[n-1]
+	if n := len(l.toks); n > 0 {
+		last := &l.toks[n-1]
 		if last.End >= end {
 			return
 		}
@@ -63,238 +89,209 @@ func (o *vueOut) add(end int, k text.TokenKind) {
 			return
 		}
 	}
-	o.toks = append(o.toks, text.Token{End: end, Kind: k})
+	l.toks = append(l.toks, text.Token{End: end, Kind: k})
 }
 
-// code 用 t 从 inner 分 line[from:to]，词挪到这一行里；剩下没分到的算普通文字。返回 t 分完的状态。
-func (o *vueOut) code(t text.Tokenizer, line string, from, to int, inner uint64, scratch *[]text.Token) uint64 {
-	if t != nil && to > from {
-		*scratch, inner = t.Tokenize(line[from:to], inner, (*scratch)[:0])
-		for _, tk := range *scratch {
-			o.add(from+tk.End, tk.Kind)
+// take 把接下来的 n 个字节算成 k。
+func (l *vueLine) take(n int, k text.TokenKind) {
+	l.i += n
+	l.add(l.i, k)
+}
+
+// code 用 t 分接下来的 n 个字节（-1 是到行尾都没收尾），没分到的算普通文字；回收尾了没有。
+func (l *vueLine) code(t text.Tokenizer, n int) bool {
+	part := l.line[l.i:]
+	if n >= 0 {
+		part = part[:n]
+	}
+	if t != nil && part != "" {
+		l.scratch, l.inner = t.Tokenize(part, l.inner, l.scratch[:0])
+		for _, tk := range l.scratch {
+			l.add(l.i+tk.End, tk.Kind)
 		}
 	}
-	o.add(to, text.TokenText)
-	return inner
+	l.take(len(part), text.TokenText)
+	if n >= 0 {
+		l.inner = 0
+	}
+	return n >= 0
+}
+
+// until 把接下来的 n 个字节连同后面 end 个字节的收尾算成 k，换到 next；n 为 -1 是到行尾都没收尾。
+func (l *vueLine) until(n, end int, k text.TokenKind, next int) {
+	if n < 0 {
+		l.take(len(l.line)-l.i, k)
+		return
+	}
+	l.take(n+end, k)
+	l.mode = next
 }
 
 func (v *vueLexer) Tokenize(line string, state uint64, tokens []text.Token) ([]text.Token, uint64) {
-	out := vueOut{toks: tokens}
-	mode := int(state & 0xf)
-	embed := int(state >> 4 & 3)
-	ts := state>>6&1 == 1
-	attr := int(state >> 7 & 3)
-	inner := state >> vueInnerShift
-	var scratch []text.Token
-	n := len(line)
-	for i := 0; i < n; {
-		switch mode {
-		case vScript, vStyle:
-			tag, t := "</script", v.js
-			if mode == vStyle {
-				tag, t = "</style", v.css
-			} else if ts {
+	l := vueLine{vueState: unpackVue(state), line: line, toks: tokens}
+	for l.i < len(line) {
+		rest := line[l.i:]
+		switch l.mode {
+		case vScript:
+			t := v.js
+			if l.ts {
 				t = v.ts
 			}
-			end := indexFold(line[i:], tag)
-			stop := n
-			if end >= 0 {
-				stop = i + end
+			if l.code(t, indexFold(rest, "</script")) {
+				l.mode, l.ts = vText, false
 			}
-			inner = out.code(t, line, i, stop, inner, &scratch)
-			i = stop
-			if end >= 0 {
-				mode, inner, ts = vText, 0, false
+		case vStyle:
+			if l.code(v.css, indexFold(rest, "</style")) {
+				l.mode = vText
 			}
 		case vInterp:
-			end := strings.Index(line[i:], "}}")
-			stop := n
-			if end >= 0 {
-				stop = i + end
-			}
-			inner = out.code(v.ts, line, i, stop, inner, &scratch)
-			i = stop
-			if end >= 0 {
-				out.add(i+2, text.TokenPunctuation)
-				i += 2
-				mode, inner = vText, 0
+			if l.code(v.ts, strings.Index(rest, "}}")) {
+				l.take(2, text.TokenPunctuation)
+				l.mode = vText
 			}
 		case vExprDouble, vExprSingle:
-			q := byte('"')
-			if mode == vExprSingle {
-				q = '\''
+			if l.code(v.ts, strings.IndexByte(rest, l.quote())) {
+				l.take(1, text.TokenString)
+				l.mode = vTag
 			}
-			end := strings.IndexByte(line[i:], q)
-			stop := n
-			if end >= 0 {
-				stop = i + end
-			}
-			inner = out.code(v.ts, line, i, stop, inner, &scratch)
-			i = stop
-			if end >= 0 {
-				out.add(i+1, text.TokenString)
-				i++
-				mode, inner = vTag, 0
-			}
-		case vComment:
-			end := strings.Index(line[i:], "-->")
-			if end < 0 {
-				out.add(n, text.TokenComment)
-				i = n
-				continue
-			}
-			out.add(i+end+3, text.TokenComment)
-			i += end + 3
-			mode = vText
 		case vDouble, vSingle:
-			q := byte('"')
-			if mode == vSingle {
-				q = '\''
-			}
-			end := strings.IndexByte(line[i:], q)
-			if end < 0 {
-				out.add(n, text.TokenString)
-				i = n
-				continue
-			}
-			out.add(i+end+1, text.TokenString)
-			i += end + 1
-			mode = vTag
+			l.until(strings.IndexByte(rest, l.quote()), 1, text.TokenString, vTag)
+		case vComment:
+			l.until(strings.Index(rest, "-->"), 3, text.TokenComment, vText)
 		case vTag:
-			c := line[i]
-			switch {
-			case c == '>':
-				out.add(i+1, text.TokenPunctuation)
-				i++
-				mode = vText
-				switch embed {
-				case vueEmbedScript:
-					mode = vScript
-				case vueEmbedStyle:
-					mode = vStyle
-				}
-				if mode != vScript {
-					ts = false
-				}
-				embed, attr = vueEmbedNone, vueAttrPlain
-			case c == '/' && i+1 < n && line[i+1] == '>':
-				out.add(i+2, text.TokenPunctuation)
-				i += 2
-				mode, embed, attr, ts = vText, vueEmbedNone, vueAttrPlain, false
-			case c == '"' || c == '\'':
-				out.add(i+1, text.TokenString)
-				i++
-				switch {
-				case attr == vueAttrDirective && c == '"':
-					mode = vExprDouble
-				case attr == vueAttrDirective:
-					mode = vExprSingle
-				case c == '"':
-					mode = vDouble
-				default:
-					mode = vSingle
-				}
-				if attr == vueAttrLang && embed == vueEmbedScript {
-					val := line[i:]
-					if j := strings.IndexByte(val, c); j >= 0 {
-						val = val[:j]
-					}
-					switch strings.ToLower(strings.TrimSpace(val)) {
-					case "ts", "tsx", "typescript":
-						ts = true
-					default:
-						ts = false
-					}
-				}
-				attr = vueAttrPlain
-			case c == '=':
-				out.add(i+1, text.TokenOperator)
-				i++
-			case c == ' ' || c == '\t' || c == '\r':
-				out.add(i+1, text.TokenText)
-				i++
-			default:
-				j := i
-				for j < n && strings.IndexByte(" \t\r=>/\"'", line[j]) < 0 {
-					j++
-				}
-				if j == i {
-					j++
-				}
-				out.add(j, text.TokenAttribute)
-				attr = attrKind(line[i:j])
-				i = j
-			}
+			l.inTag(rest)
 		default:
-			c := line[i]
-			switch {
-			case strings.HasPrefix(line[i:], "<!--"):
-				out.add(i+4, text.TokenComment)
-				i += 4
-				mode = vComment
-			case strings.HasPrefix(line[i:], "{{"):
-				out.add(i+2, text.TokenPunctuation)
-				i += 2
-				mode, inner = vInterp, 0
-			case c == '<' && i+1 < n && (line[i+1] == '!' || line[i+1] == '?'):
-				j := i + 2
-				for j < n && line[j] != '>' && line[j] != ' ' {
-					j++
-				}
-				out.add(j, text.TokenMeta)
-				i = j
-				mode = vTag
-			case c == '<' && i+1 < n && (line[i+1] == '/' || isLetter(line[i+1])):
-				out.add(i+1, text.TokenPunctuation)
-				j := i + 1
-				closing := line[j] == '/'
-				if closing {
-					out.add(j+1, text.TokenPunctuation)
-					j++
-				}
-				k := j
-				for k < n && (isIdentByte(line[k]) || line[k] == '-' || line[k] == ':' || line[k] == '.') {
-					k++
-				}
-				out.add(k, text.TokenTag)
-				embed, attr, ts = vueEmbedNone, vueAttrPlain, false
-				if !closing {
-					switch strings.ToLower(line[j:k]) {
-					case "script":
-						embed = vueEmbedScript
-					case "style":
-						embed = vueEmbedStyle
-					}
-				}
-				i = k
-				mode = vTag
-			case c == '&':
-				j := i + 1
-				for j < n && j-i < 32 && (isIdentByte(line[j]) || line[j] == '#') {
-					j++
-				}
-				if j < n && line[j] == ';' {
-					out.add(j+1, text.TokenEscape)
-					i = j + 1
-				} else {
-					out.add(i+1, text.TokenText)
-					i++
-				}
-			default:
-				j := i + 1
-				for j < n && line[j] != '<' && line[j] != '&' && !strings.HasPrefix(line[j:], "{{") {
-					j++
-				}
-				out.add(j, text.TokenText)
-				i = j
-			}
+			l.inText(rest)
 		}
 	}
-	var b uint64
-	if ts {
-		b = 1
+	return l.toks, l.pack()
+}
+
+// quote 是正在分的属性值用哪种引号收尾。
+func (l *vueLine) quote() byte {
+	if l.mode == vSingle || l.mode == vExprSingle {
+		return '\''
 	}
-	return out.toks, uint64(mode) | uint64(embed)<<4 | b<<6 | uint64(attr)<<7 | inner<<vueInnerShift
+	return '"'
+}
+
+// inText 分标签外面的一个词：注释、{{、标签的开头、实体，或一段普通文字。
+func (l *vueLine) inText(rest string) {
+	next := byte(0)
+	if len(rest) > 1 {
+		next = rest[1]
+	}
+	switch {
+	case strings.HasPrefix(rest, "<!--"):
+		l.take(4, text.TokenComment)
+		l.mode = vComment
+	case strings.HasPrefix(rest, "{{"):
+		l.take(2, text.TokenPunctuation)
+		l.mode, l.inner = vInterp, 0
+	case rest[0] == '<' && (next == '!' || next == '?'):
+		n := strings.IndexAny(rest, "> ")
+		if n < 0 {
+			n = len(rest)
+		}
+		l.take(n, text.TokenMeta)
+		l.mode = vTag
+	case rest[0] == '<' && (next == '/' || isLetter(next)):
+		l.openTag(rest)
+	case rest[0] == '&':
+		n := 1
+		for n < len(rest) && n < 32 && (isIdentByte(rest[n]) || rest[n] == '#') {
+			n++
+		}
+		if n < len(rest) && rest[n] == ';' {
+			l.take(n+1, text.TokenEscape)
+		} else {
+			l.take(1, text.TokenText)
+		}
+	default:
+		n := 1
+		for n < len(rest) && rest[n] != '<' && rest[n] != '&' && !strings.HasPrefix(rest[n:], "{{") {
+			n++
+		}
+		l.take(n, text.TokenText)
+	}
+}
+
+// openTag 分 < 或 </ 和标签名，记下 <script>、<style> 里面是什么。
+func (l *vueLine) openTag(rest string) {
+	l.mode, l.embed, l.attr, l.ts = vTag, vueEmbedNone, vueAttrPlain, false
+	name, closing := strings.CutPrefix(rest[1:], "/")
+	l.take(len(rest)-len(name), text.TokenPunctuation)
+	n := 0
+	for n < len(name) && (isIdentByte(name[n]) || name[n] == '-' || name[n] == ':' || name[n] == '.') {
+		n++
+	}
+	l.take(n, text.TokenTag)
+	switch name = name[:n]; {
+	case closing:
+	case strings.EqualFold(name, "script"):
+		l.embed = vueEmbedScript
+	case strings.EqualFold(name, "style"):
+		l.embed = vueEmbedStyle
+	}
+}
+
+// inTag 分标签里的一个词：> 或 />、属性名、等号、属性值开头的引号，或一个空白。
+func (l *vueLine) inTag(rest string) {
+	switch c := rest[0]; {
+	case c == '>':
+		l.take(1, text.TokenPunctuation)
+		switch l.embed {
+		case vueEmbedScript:
+			l.mode = vScript
+		case vueEmbedStyle:
+			l.mode = vStyle
+		default:
+			l.mode = vText
+		}
+		l.embed, l.attr, l.ts = vueEmbedNone, vueAttrPlain, l.ts && l.mode == vScript
+	case strings.HasPrefix(rest, "/>"):
+		l.take(2, text.TokenPunctuation)
+		l.mode, l.embed, l.attr, l.ts = vText, vueEmbedNone, vueAttrPlain, false
+	case c == '"' || c == '\'':
+		l.take(1, text.TokenString)
+		l.openValue(c, rest[1:])
+	case c == '=':
+		l.take(1, text.TokenOperator)
+	case c == ' ' || c == '\t' || c == '\r':
+		l.take(1, text.TokenText)
+	default:
+		n := strings.IndexAny(rest, " \t\r=>/\"'")
+		if n < 0 {
+			n = len(rest)
+		}
+		n = max(n, 1) // 后面不是 > 的 /
+		l.take(n, text.TokenAttribute)
+		l.attr = attrKind(rest[:n])
+	}
+}
+
+// openValue 是属性值开头的引号 q 分完了，后面是 rest：指令的值按代码分，<script> 的 lang 看是不是 ts。
+func (l *vueLine) openValue(q byte, rest string) {
+	if l.attr == vueAttrLang && l.embed == vueEmbedScript {
+		val, _, _ := strings.Cut(rest, string(rune(q)))
+		switch strings.ToLower(strings.TrimSpace(val)) {
+		case "ts", "tsx", "typescript":
+			l.ts = true
+		default:
+			l.ts = false
+		}
+	}
+	switch code := l.attr == vueAttrDirective; {
+	case code && q == '"':
+		l.mode = vExprDouble
+	case code:
+		l.mode = vExprSingle
+	case q == '"':
+		l.mode = vDouble
+	default:
+		l.mode = vSingle
+	}
+	l.attr = vueAttrPlain
 }
 
 // attrKind 是叫 name 的属性的值怎么分：v-xxx、:xxx（v-bind）、@xxx（v-on）、#xxx（v-slot）的是代码，lang 要看是不是 ts。
