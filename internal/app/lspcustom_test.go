@@ -675,7 +675,8 @@ func TestLSPStatusErrText(t *testing.T) {
 
 // 语言服务器的命令不收控制字符和超长的（不截短了存），并提示。
 func TestLSPSetCommandRejects(t *testing.T) {
-	a := Blank()
+	_, ws := testutil.TempRepo(t)
+	a, _ := newTestApp(t, ws)
 	a.LSP().LSPSetCommand(langserver.Gopls, "gopls")
 	long := strings.Repeat("a", workspace.MaxLangServerCmd-1) + "中"
 	for _, bad := range []string{"gopls\x00evil", "gopls\nevil", "gopls\revil", long} {
