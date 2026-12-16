@@ -215,7 +215,7 @@ func clampSplit(s *TermSplit) *TermSplit {
 			return
 		}
 		s.Dir, s.Sid, s.Hist, s.Profile = "", "", "", ""
-		if badFloat(float64(s.Ratio)) || !(s.Ratio > 0 && s.Ratio < 1) {
+		if !(s.Ratio > 0 && s.Ratio < 1) {
 			s.Ratio = 0.5
 		}
 		fix(s.A)
@@ -613,7 +613,7 @@ func clampLayout(l *Layout, remap []int, depth int) *Layout {
 		if b == nil {
 			return a
 		}
-		if badFloat(float64(l.Ratio)) || !(l.Ratio > 0 && l.Ratio < 1) {
+		if !(l.Ratio > 0 && l.Ratio < 1) {
 			l.Ratio = 0.5
 		}
 		l.Tabs, l.Sel, l.Focus = nil, 0, false

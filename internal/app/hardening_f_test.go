@@ -466,7 +466,7 @@ func TestHardeningFReplaceConfinedPath(t *testing.T) {
 	}
 }
 
-// TestHardeningFCommandCacheAndMenuSig 验证 Find O(1)、WindowKeys 缓存、findTermCommand 和 ProfileSig。
+// TestHardeningFCommandCacheAndMenuSig 验证 Find O(1)、WindowKeys 缓存、findTermCommand 和菜单签名。
 func TestHardeningFCommandCacheAndMenuSig(t *testing.T) {
 	for _, c := range Commands {
 		if got := Find(c.ID); got != c {
@@ -491,7 +491,7 @@ func TestHardeningFCommandCacheAndMenuSig(t *testing.T) {
 		t.Fatalf("findTermCommand(0, 0) = %v，期望 nil", got)
 	}
 
-	// menuSignature 使用 ProfileSig：增删终端配置后签名变化
+	// 增删终端配置后菜单签名变化
 	a := Blank()
 	sig1 := a.menuSignature()
 	a.W.Shared.Settings.TermProfiles = []workspace.TermProfile{{Name: "fish", Shell: "/bin/sh"}}
