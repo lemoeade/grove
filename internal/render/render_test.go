@@ -8,16 +8,19 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"math"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // fake 是假的后端：Src 以 bad 开头是源码错（Mermaid 那样的多行），boom 开头是后端坏了，taint 开头是这一张在页面里没画成（Retry），slow 开头等 release，
-// vec 开头给一张矢量（只有路径的 SVG）；别的画一张 len(Src)×10 乘 20 DIP 的 PNG（按 Scale 放大）。记下渲染的顺序。
+// vec 开头给一张矢量（只有路径的 SVG）；别的画一张 len(Src)×10 乘 20 DIP 的 PNG（按 Scale 放大，最多 maxPixels 个像素）。记下渲染的顺序。
 type fake struct {
 	mu      sync.Mutex
 	order   []string
@@ -46,7 +49,8 @@ func (f *fake) Render(ctx context.Context, q Request, maxPixels int) (Output, er
 			`<path d="M0 0H%g V%g Z" fill="currentColor"/></svg>`, w, h, w, h, w, h)
 		return Output{SVG: svg, W: w, H: h, Depth: 4}, nil
 	}
-	return Output{PNG: pngOf(int(w*q.Scale), int(h*q.Scale)), W: w, H: h, Depth: 4}, nil
+	scale := min(float64(q.Scale), math.Sqrt(float64(maxPixels)/float64(w*h)))
+	return Output{PNG: pngOf(int(float64(w)*scale), int(float64(h)*scale)), W: w, H: h, Depth: 4}, nil
 }
 
 func (f *fake) Close() {
@@ -65,18 +69,24 @@ func (f *fake) rendered() []string {
 	return append([]string(nil), f.order...)
 }
 
+var pngs sync.Map // [2]int → []byte：大的编码慢，-race 下更慢
+
 func pngOf(w, h int) []byte {
+	if b, ok := pngs.Load([2]int{w, h}); ok {
+		return b.([]byte)
+	}
 	img := image.NewRGBA(image.Rect(0, 0, max(w, 1), max(h, 1)))
 	img.Set(0, 0, color.RGBA{255, 0, 255, 255})
 	var b bytes.Buffer
 	png.Encode(&b, img)
+	pngs.Store([2]int{w, h}, b.Bytes())
 	return b.Bytes()
 }
 
-// eventually 等 cond 成立（后台 goroutine 在渲染），最多 5 秒。
+// eventually 等 cond 成立（后台 goroutine 在渲染），最多 5 秒（-race 下放宽）。
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for end := time.Now().Add(5 * time.Second); !cond(); {
+	for end := time.Now().Add(testutil.Budget(5 * time.Second)); !cond(); {
 		if time.Now().After(end) {
 			t.Fatalf("等不到：%s", what)
 		}
@@ -557,6 +567,40 @@ func TestRenderHardMemoryCeiling(t *testing.T) {
 	}
 	if entries == 0 {
 		t.Fatal("不应清空全部缓存")
+	}
+}
+
+// 一直在显示的图合起来超过硬上限（窗口被盖住、不出帧时，一篇里的图每一拍都全问一遍）：几轮以后都拿得到、不再重画，
+// 大小不变。只挤不缩的话，挤掉的马上又排进队列，WebKit 就一直画下去。
+func TestRenderOverHardCap(t *testing.T) {
+	r, f, _ := newFake(t)
+	var qs []Request
+	for i := range 9 { // 每张 1000×20 DIP、10000×200 像素：8 MB，一共 72 MB
+		qs = append(qs, Request{Kind: Mermaid, Src: strings.Repeat("x", 98) + fmt.Sprintf("%02d", i), Scale: 10})
+	}
+	ask := func() bool {
+		all := true
+		for _, q := range qs {
+			res, ok := r.Get(q)
+			if ok && (res.Err != "" || res.W != 1000 || res.H != 20) {
+				t.Fatalf("%+v", res)
+			}
+			all = all && ok
+		}
+		return all
+	}
+	eventually(t, "都画好", ask)
+	n := len(f.rendered())
+	for range 3 {
+		if !ask() {
+			t.Fatal("都画好了又挤掉了")
+		}
+	}
+	if got := len(f.rendered()); got != n {
+		t.Errorf("都画好了还在重画：%d 次变 %d 次", n, got)
+	}
+	if _, _, _, nbytes := r.Stats(); nbytes > hardMaxBytes {
+		t.Errorf("占了 %d 字节，硬上限 %d", nbytes, hardMaxBytes)
 	}
 }
 

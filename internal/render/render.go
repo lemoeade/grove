@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -32,7 +33,7 @@ const (
 	maxEntries   = 512
 	maxBytes     = 32 << 20
 	idleMaxBytes = 4 << 20      // 没有预览可见时（TrimIdle）留多少
-	hardMaxBytes = 2 * maxBytes // 硬上限：哪怕都在显示（inUse 内），超过它也照挤，免得满屏几百张图钉死内存
+	hardMaxBytes = 2 * maxBytes // 硬上限：都在显示（inUse 内）的位图也不超过它，放不下的降了分辨率再画（trim）
 	maxQueue     = 128
 	// inUse 是多久之内取过的算正在显示：挤缓存时不挤它们（超上限也不挤，免得一屏装不下时画了挤、挤了再画转个不停），
 	// 闲下来（idle）再挤到上限里。
@@ -157,9 +158,16 @@ type entry struct {
 }
 
 type job struct {
-	k    key
-	req  Request
-	bump bool // 行内公式第一次要、没有可顶的：好了要让段落重排（Gen 加一）
+	k         key
+	req       Request
+	bump      bool // 行内公式第一次要、没有可顶的：好了要让段落重排（Gen 加一）
+	maxPixels int  // 最多画多少像素
+}
+
+// squeeze 是正在显示却放不下、刚挤掉的一张（trim）：马上又要它，就最多画 pixels 个像素。
+type squeeze struct {
+	pixels int
+	at     time.Time
 }
 
 // Renderer 是一个窗口的渲染器。方法可以在任何 goroutine 里调。
@@ -178,6 +186,7 @@ type Renderer struct {
 	queue    []job // 后来的先渲染：正在看的、刚改的先出来
 	queued   map[key]bool
 	waiters  map[key][]chan struct{} // Wait 等着的：渲染完（不管成败）关掉
+	squeezed map[key]squeeze
 	running  bool
 	timer    *time.Timer
 	gen      uint64
@@ -194,7 +203,7 @@ type Renderer struct {
 // New 是一个渲染器：open 建后端（web.go 的 WebView），wake 在有结果时叫界面重画。
 func New(open func() (Backend, error), wake func()) *Renderer {
 	return &Renderer{open: open, wake: wake, Idle: IdleClose, lru: list.New(), cache: map[key]*list.Element{},
-		near: map[base]*list.Element{}, queued: map[key]bool{}, waiters: map[key][]chan struct{}{}}
+		near: map[base]*list.Element{}, queued: map[key]bool{}, waiters: map[key][]chan struct{}{}, squeezed: map[key]squeeze{}}
 }
 
 // Get 是 q 渲染好的结果：有就给（ok）；没有就排进队列，先给同一张换主题 / 缩放之前的版本顶着（大小一样），
@@ -308,6 +317,11 @@ func (r *Renderer) enqueue(j job) {
 		delete(r.waiters, k)
 		r.queue = r.queue[1:]
 	}
+	j.maxPixels = MaxPixels
+	if sq, ok := r.squeezed[j.k]; ok && time.Since(sq.at) < inUse {
+		j.maxPixels = sq.pixels
+	}
+	delete(r.squeezed, j.k)
 	r.queue = append(r.queue, j)
 	r.queued[j.k] = true
 	if r.timer != nil {
@@ -348,7 +362,7 @@ func (r *Renderer) run() {
 		r.queue = r.queue[:len(r.queue)-1]
 		r.mu.Unlock()
 
-		res, broken, retry := r.render(j.req)
+		res, broken, retry := r.render(j.req, j.maxPixels)
 
 		r.mu.Lock()
 		delete(r.queued, j.k)
@@ -410,14 +424,14 @@ func (r *Renderer) backend() (Backend, error) {
 
 var errClosed = errors.New("closed")
 
-// render 渲染一张；broken 是后端该关掉重建（超时、页面没了），retry 是这个错过一会儿再试（不是源码的错）。
-func (r *Renderer) render(q Request) (res Result, broken, retry bool) {
+// render 渲染一张，最多 maxPixels 个像素；broken 是后端该关掉重建（超时、页面没了），retry 是这个错过一会儿再试（不是源码的错）。
+func (r *Renderer) render(q Request, maxPixels int) (res Result, broken, retry bool) {
 	be, err := r.backend()
 	if err != nil {
 		return Result{Err: err.Error()}, false, true
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), renderTimeout)
-	out, err := be.Render(ctx, q, MaxPixels)
+	out, err := be.Render(ctx, q, maxPixels)
 	cancel()
 	r.mu.Lock()
 	r.renders++
@@ -479,16 +493,39 @@ func (r *Renderer) store(k key, res Result, retry bool) {
 	r.trim(maxBytes, now.Add(-inUse))
 }
 
-// trim 挤掉最久没用的，直到条数在 maxEntries、字节数在 limit 里。before 之后取过的不挤（前面的都更近，停）；可总字节数
-// 超过 hardMaxBytes 时照挤，到 hardMaxBytes 以内或只剩一张为止。r.mu 锁着。
+// trim 挤掉最久没用的，直到条数在 maxEntries、字节数在 limit 里；before 之后取过的不挤（前面的都更近，停）。光这些就超过
+// hardMaxBytes 的，从最大的位图挤起，记进 squeezed：还在显示的马上又会来要，那时只画一半的分辨率，几轮就都放得下。
+// 只挤不降的话，挤了画、画了再挤，停不下来。矢量的留着。r.mu 锁着。
 func (r *Renderer) trim(limit int, before time.Time) {
 	for r.lru.Len() > maxEntries || r.bytes > limit {
 		e := r.lru.Back()
-		if e.Value.(*entry).used.After(before) && (r.bytes <= hardMaxBytes || r.lru.Len() == 1) {
-			return
+		if e.Value.(*entry).used.After(before) {
+			break
 		}
 		r.drop(e)
 	}
+	now := time.Now()
+	for r.bytes > hardMaxBytes {
+		e, pixels := r.biggest()
+		if e == nil {
+			return
+		}
+		r.drop(e)
+		maps.DeleteFunc(r.squeezed, func(_ key, sq squeeze) bool { return now.Sub(sq.at) >= inUse })
+		r.squeezed[e.Value.(*entry).k] = squeeze{pixels: pixels / 4, at: now}
+	}
+}
+
+// biggest 是缓存里最大的、还能再缩的位图（一样大的取最久没用的）和它有多少像素，没有为 nil。r.mu 锁着。
+func (r *Renderer) biggest() (big *list.Element, pixels int) {
+	for e := r.lru.Back(); e != nil; e = e.Prev() {
+		if bmp := e.Value.(*entry).res.Bitmap; bmp != nil {
+			if w, h := bmp.Size(); w*h > max(pixels, 4) {
+				big, pixels = e, w*h
+			}
+		}
+	}
+	return big, pixels
 }
 
 func (r *Renderer) drop(e *list.Element) {
