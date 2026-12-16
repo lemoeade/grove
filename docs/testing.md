@@ -64,6 +64,10 @@ so fix it instead of retrying. The causes found so far:
   generous: a wait only costs time when it fails. When the budget is about how much work the code does, compare
   `testutil.CPUTime(t)` before and after instead of the clock: time spent waiting for a core on a busy machine isn't
   counted (`TestHistogramScatteredBalanced` took 1.9 s by the clock at a load of about 50, and 0.2 s otherwise).
+- **Relying on a file being read within 40 ms.** Opening a tab waits up to `Process.QuickLoad` for the content and
+  otherwise finishes in the background, so a test that uses the buffer right after `OpenFile` fails when the disk or CPU
+  is busy. Wait until the tab has loaded, or, to test the immediate path itself, raise `a.W.Proc.QuickLoad`
+  (`TestTreeClickNoBlank`). Setting the default to 0 and running the tests shows every test that relies on it.
 - **An interval that has run out before the test gets to it.** `TestBigReloadThrottle` expects a change right after a
   read to be put off until 600 ms after that read *started*, but under `-race` and load reading the 9 MB file alone
   took up to 2.4 s, so reloading at once was correct. Don't raise the interval: let the test set the moment it is

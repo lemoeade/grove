@@ -245,6 +245,7 @@ func TestTreeClickNoBlank(t *testing.T) {
 	repo.Commit("init")
 	k := newTreeKit(t, repo.Root)
 	a, tt := k.a, k.tt
+	a.W.Proc.QuickLoad = testutil.Budget(10 * time.Second) // 这里只看读完就放上，不和机器快慢赛跑（平时是 40 ms）
 	a.Exec("file.closeAll")
 	tt.Frame()
 	tt.Advance(time.Second)
