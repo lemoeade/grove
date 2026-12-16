@@ -227,8 +227,12 @@ func (lm LSPMod) refreshSymbols() {
 	if len(jobs) == 0 {
 		return
 	}
-	stop, full := new(atomic.Bool), new(atomic.Bool)
-	ix.building, ix.stop, ix.full, ix.done, ix.total = true, stop, full, 0, len(jobs)
+	ix.building, ix.stop, ix.full, ix.done, ix.total = true, new(atomic.Bool), new(atomic.Bool), 0, len(jobs)
+	lm.readSymbolFiles(jobs, ix.stop, ix.full)
+}
+
+// readSymbolFiles 在后台几个 worker 一起读 jobs，读到一批就回主线程并进索引；stop 置上就停，full 置上就不再读新文件。
+func (lm LSPMod) readSymbolFiles(jobs []symJob, stop, full *atomic.Bool) {
 	// 挂在工作区上：换了工作区、关了窗口（Close）worker 读完手上那个就停，不接着把没人要的工作区读完
 	// （那时新工作区可能也在建自己的索引），也不再往主线程交
 	up, ws, read := lm.a.W.Update, wsScope(lm.a), lm.a.W.Proc.readSymbols
@@ -239,7 +243,7 @@ func (lm LSPMod) refreshSymbols() {
 		var wg sync.WaitGroup
 		for range min(symWorkers(), len(jobs)) {
 			wg.Add(1)
-			core.Spawn(func() { // 干活的，结果交给上面汇总，不回主线程
+			core.Spawn(func() { // 结果交给下面汇总，不回主线程
 				defer wg.Done()
 				for !stop.Load() && ws.Alive() {
 					i := int(next.Add(1)) - 1
@@ -416,12 +420,35 @@ func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 		}
 		return items, progress(i18n.T("敲符号名在所有仓库里找；名字@符号 只找一个文件"))
 	}
-	var best []symHit // 最好的 maxSymbolItems 个，排好序：几十万个符号匹配上大半时不用全排
-	total := 0
-	add := func(h symHit) {
-		total++
-		if len(best) == maxSymbolItems && h.cmp(best[len(best)-1]) >= 0 {
+	best, total := lm.matchSymbols(pat)
+	note := ""
+	switch {
+	case total == 0:
+		note = i18n.T("没有匹配的符号")
+	case total > maxSymbolItems:
+		note = i18n.Tf("%d 个符号匹配，只列最好的 %d 个", total, maxSymbolItems)
+	}
+	items := make([]PaletteItem, len(best))
+	for i, h := range best {
+		_, hits, _ := pat.MatchPath(h.s.Name, 0)
+		items[i] = PaletteItem{Kind: ItemSymbol, Text: h.s.Name, Hits: hits, Detail: h.s.Detail, Sym: h.s.Kind,
+			Loc: h.r.Name + "/" + h.rel + ":" + strconv.Itoa(int(h.s.Line)+1), repo: h.r, path: h.rel, jump: docs.Jump{Line: int(h.s.Line)}, at: true}
+	}
+	return lm.lspWorkspaceMerge(q, items, progress(note)) // 语言服务器的接在后面（lspsym.go）
+}
+
+// matchSymbols 在开着的文件和索引里找 pat，返回最好的 maxSymbolItems 个（排好序），一共匹配上 total 个。
+func (lm LSPMod) matchSymbols(pat fuzzy.Pattern) (best []symHit, total int) {
+	ix := &lm.a.Ws.lsps.syms
+	add := func(r *Repo, rel string, e symEntry) {
+		sc, ok := pat.ScorePath(e.Name, 0)
+		if !ok {
 			return
+		}
+		total++
+		h := symHit{r: r, rel: rel, s: e, score: sc}
+		if len(best) == maxSymbolItems && h.cmp(best[len(best)-1]) >= 0 {
+			return // 几十万个符号匹配上大半时不用全排
 		}
 		i, _ := slices.BinarySearchFunc(best, h, symHit.cmp)
 		best = slices.Insert(best, i, h)
@@ -443,9 +470,7 @@ func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 			continue
 		}
 		for _, f := range tree.Flat {
-			if sc, ok := pat.ScorePath(f.Name, 0); ok {
-				add(symHit{r: r, rel: rel, s: symEntry{Name: f.Name, Detail: f.Detail, Kind: f.Kind, Line: int32(f.Line)}, score: sc})
-			}
+			add(r, rel, symEntry{Name: f.Name, Detail: f.Detail, Kind: f.Kind, Line: int32(f.Line)})
 		}
 	}
 	live := map[*Repo]bool{}
@@ -456,26 +481,11 @@ func (lm LSPMod) workspaceSymbolItems(q string) ([]PaletteItem, string) {
 		if open[abs] || !live[f.r] {
 			continue
 		}
-		for _, s := range f.syms {
-			if sc, ok := pat.ScorePath(s.Name, 0); ok {
-				add(symHit{r: f.r, rel: f.rel, s: s, score: sc})
-			}
+		for _, e := range f.syms {
+			add(f.r, f.rel, e)
 		}
 	}
-	note := ""
-	switch {
-	case total == 0:
-		note = i18n.T("没有匹配的符号")
-	case total > maxSymbolItems:
-		note = i18n.Tf("%d 个符号匹配，只列最好的 %d 个", total, maxSymbolItems)
-	}
-	items := make([]PaletteItem, len(best))
-	for i, h := range best {
-		_, hits, _ := pat.MatchPath(h.s.Name, 0)
-		items[i] = PaletteItem{Kind: ItemSymbol, Text: h.s.Name, Hits: hits, Detail: h.s.Detail, Sym: h.s.Kind,
-			Loc: h.r.Name + "/" + h.rel + ":" + strconv.Itoa(int(h.s.Line)+1), repo: h.r, path: h.rel, jump: docs.Jump{Line: int(h.s.Line)}, at: true}
-	}
-	return lm.lspWorkspaceMerge(q, items, progress(note)) // 语言服务器的接在后面（lspsym.go）
+	return best, total
 }
 
 // symHit 是 "#" 匹配上的一个符号。

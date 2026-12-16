@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -278,169 +277,136 @@ type diskDone struct {
 	changed   bool
 }
 
-// replaceIn 换掉一个文件里的 ms：开着、能编辑的改缓冲区，否则读盘、换好写回；换完在内存里重搜这个文件。
+// replaceIn 换掉文件 root/rel 里的 ms：在编辑器里开着的改缓冲区，没开着的写盘。
 func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 	s := &sm.a.Ws.Search
 	res := replaced{repo: sm.a.RepoFor(root), root: root, path: rel}
 	if res.repo == nil {
-		res.keep, res.err = true, errors.New(i18n.Tf("%s 已经不在列表里了", ms[0].Repo))
-		return res
+		return res.fail(errors.New(i18n.Tf("%s 已经不在列表里了", ms[0].Repo)))
 	}
-	var (
-		data, out []byte
-		edits     []search.Edit
-	)
-	abs := filepath.Join(root, filepath.FromSlash(rel))
-	link := errors.New(i18n.T("是符号链接，没替换（会改到它指向的文件）"))
 	d := sm.openDocAt(root, rel)
-	if fi, err := os.Lstat(abs); d != nil && err == nil && fi.Mode()&os.ModeSymlink != 0 {
-		// 在编辑器里开着的符号链接也一样不换：改缓冲区、存盘都是改它指向的文件（可能在工作区外面）
-		res.keep, res.err = true, link
-		return res
-	}
 	if d != nil {
-		if _, _, err := files.ConfinedPath(root, abs); err != nil {
-			res.keep, res.err = true, err
+		if _, err := replaceablePath(root, rel); err != nil { // 改缓冲区、存盘也都是改链接指向的文件
+			return res.fail(err)
+		}
+		if !d.Editable() {
+			res.keep, res.readonly = true, true
+			if !d.Enc.Writable() || d.Lossy || d.Broken {
+				res.enc, res.lossy = d.Enc, d.Lossy
+			}
 			return res
 		}
+		if err := encodable(s.Replace, d.Enc); err != nil {
+			return res.fail(err)
+		}
 	}
-	switch {
-	case d != nil && !d.Editable():
-		res.keep, res.readonly = true, true
-		if !d.Enc.Writable() || d.Lossy || d.Broken {
-			res.enc, res.lossy = d.Enc, d.Lossy
-		}
-		return res
-	case d != nil && textenc.Unencodable(s.Replace, d.Enc) > 0:
-		res.keep, res.err = true, errors.New(i18n.Tn("替换成的文字有 %d 个字 %s 写不了", textenc.Unencodable(s.Replace, d.Enc), d.Enc.Label()))
-		return res
-	case d != nil && (d.Modified() || !d.NeedsOverwrite()):
-		// 编辑器里的就是最新的：改缓冲区（一步撤销）；本来没改过的顺手存盘（Write 按 d.Enc 编回），改过没存的只改不存
-		data = []byte(d.Buf.String())
-		edits, res.stale = s.matcher.Plan(data, ms, s.Replace)
-		if len(edits) > 0 {
-			clean := !d.Modified()
-			res.buf = true
-			d.Buf.Edit(bufEdits(edits)...)
-			if clean {
-				res.err = d.Write()
-				res.wrote = res.err == nil
-			}
-			res.dirty = !clean || res.err != nil
-		}
-	default:
+	if d == nil || !d.Modified() && d.NeedsOverwrite() {
 		// 开着没改、但磁盘上已经被别的程序改了（编辑器里那份是旧的）：直接改磁盘，和没开着的一样
-		d := replaceOnDisk(diskJob{repo: res.repo, name: res.repo.Name, root: root, rel: rel, ms: ms, dismissed: s.dismissedIn(root, rel)},
+		done := replaceOnDisk(diskJob{repo: res.repo, name: res.repo.Name, root: root, rel: rel, ms: ms, dismissed: s.dismissedIn(root, rel)},
 			s.matcher, s.Replace, s.resQ.MaxSize())
-		if d.changed {
-			s.setDismissedIn(root, rel, d.moved)
+		if done.changed {
+			s.setDismissedIn(root, rel, done.moved)
 		}
-		return d.res
+		return done.res
 	}
-	res.done = len(edits)
-	if out == nil {
-		out = search.Apply(data, edits)
+	// 编辑器里的就是最新的：改缓冲区（一步撤销）；本来没改过的顺手存盘（Write 按 d.Enc 编回），改过没存的只改不存
+	data := []byte(d.Buf.String())
+	edits, stale := s.matcher.Plan(data, ms, s.Replace)
+	res.stale = stale
+	if len(edits) > 0 {
+		clean := !d.Modified()
+		res.buf = true
+		d.Buf.Edit(bufEdits(edits)...)
+		if clean {
+			res.err = d.Write()
+			res.wrote = res.err == nil
+		}
+		res.dirty = !clean || res.err != nil
 	}
+	out := search.Apply(data, edits)
 	s.moveDismissed(root, rel, data, out, edits)
-	res.fresh = s.matcher.Find(out)
-	for k := range res.fresh {
-		res.fresh[k].Repo, res.fresh[k].Root, res.fresh[k].Path = res.repo.Name, root, rel
-	}
+	res.refind(s.matcher, res.repo.Name, out, len(edits))
 	return res
+}
+
+// fail 是没换成的结果：列表里照旧。
+func (r replaced) fail(err error) replaced {
+	r.keep, r.err = true, err
+	return r
+}
+
+// refind 记下换了 n 处，在换完的文字 out 里重搜；name 是仓库的名字（后台不读 repo）。
+func (r *replaced) refind(m *search.Matcher, name string, out []byte, n int) {
+	r.done, r.fresh = n, m.Find(out)
+	for k := range r.fresh {
+		r.fresh[k].Repo, r.fresh[k].Root, r.fresh[k].Path = name, r.root, r.path
+	}
+}
+
+// replaceablePath 是文件 root/rel 的真实路径；不能换的报错：它自己是符号链接（写盘会改到它指向的文件，可能在工作区外面，
+// 确认框和 Git 面板说的却是这个链接），或者落在仓库外面、.git 里。
+func replaceablePath(root, rel string) (string, error) {
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	if fi, err := os.Lstat(abs); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		return "", errors.New(i18n.T("是符号链接，没替换（会改到它指向的文件）"))
+	}
+	real, _, err := files.ConfinedPath(root, abs)
+	return real, err
+}
+
+// encodable 看 enc 写不写得了替换成的 repl。
+func encodable(repl string, enc textenc.Encoding) error {
+	if n := textenc.Unencodable(repl, enc); n > 0 {
+		return errors.New(i18n.Tn("替换成的文字有 %d 个字 %s 写不了", n, enc.Label()))
+	}
+	return nil
 }
 
 // replaceOnDisk 换掉一个没开着的文件里的 j.ms：读盘、在解出来的文字上换、按原来的编码写回；换完在内存里重搜。
 // 可以在后台调：只用 j 和传进来的值，不碰 App 的状态（排除了的几处算好挪到哪，主线程上再放回去）。
 func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) diskDone {
-	res := replaced{repo: j.repo, root: j.root, path: j.rel}
-	done := func() diskDone { return diskDone{i: j.i, root: j.root, rel: j.rel, res: res} }
-	ms, root, rel := j.ms, j.root, j.rel
-	abs := filepath.Join(root, filepath.FromSlash(rel))
-	link := errors.New(i18n.T("是符号链接，没替换（会改到它指向的文件）"))
-	var (
-		data, out []byte
-		edits     []search.Edit
-	)
-	fi, err := os.Lstat(abs)
+	d := diskDone{i: j.i, root: j.root, rel: j.rel, res: replaced{repo: j.repo, root: j.root, path: j.rel}}
+	fail := func(err error) diskDone {
+		d.res = d.res.fail(err)
+		return d
+	}
+	real, err := replaceablePath(j.root, j.rel)
 	if err != nil {
-		res.keep, res.err = true, err
-		return done()
+		return fail(err)
 	}
-	if fi.Mode()&os.ModeSymlink != 0 {
-		// 符号链接：写盘会改到它指向的文件（可能在工作区外面），确认框和 Git 面板说的却是这个链接（M26）
-		res.keep, res.err = true, link
-		return done()
-	}
-	realAbs, _, err := files.ConfinedPath(root, abs)
-	if err != nil {
-		res.keep, res.err = true, err
-		return done()
-	}
-	if !fi.Mode().IsRegular() || fi.Size() > maxSize {
-		res.stale = len(ms)
-		return done()
-	}
-	fp, _, err := files.OpenRegular(realAbs)
-	if err != nil {
-		if errors.Is(err, files.ErrNotRegular) {
-			res.stale = len(ms)
-			return done()
-		}
-		res.keep, res.err = true, err
-		return done()
-	}
-	raw, err := io.ReadAll(io.LimitReader(fp, maxSize+1))
-	_ = fp.Close()
-	if err != nil {
-		res.keep, res.err = true, err
-		return done()
-	}
-	if int64(len(raw)) > maxSize {
-		res.stale = len(ms)
-		return done()
-	}
+	raw, fi, err := files.ReadRegular(real, maxSize)
 	// 和打开时一样认编码（老编码编回去比对过）：在解出来的文字上换，按原来的编码写回（BOM 补回）；写不回的编码不动
 	text, enc, editable := textenc.Decode(raw)
-	if enc == textenc.Binary {
-		res.stale = len(ms)
-		return done()
+	switch {
+	case errors.Is(err, files.ErrNotRegular), errors.Is(err, files.ErrTooLarge), err == nil && enc == textenc.Binary:
+		d.res.stale = len(j.ms) // 搜过之后换成了搜索不看的那种
+		return d
+	case err != nil:
+		return fail(err)
+	case !editable:
+		d.res.keep, d.res.readonly, d.res.enc, d.res.lossy = true, true, enc, enc.Writable() // 能写的编码还不能编辑 = 编不回原样
+		return d
 	}
-	if !editable {
-		res.keep, res.readonly, res.enc, res.lossy = true, true, enc, enc.Writable() // 能写的编码还不能编辑 = 编不回原样
-		return done()
+	if err := encodable(repl, enc); err != nil {
+		return fail(err)
 	}
-	if n := textenc.Unencodable(repl, enc); n > 0 {
-		res.keep, res.err = true, errors.New(i18n.Tn("替换成的文字有 %d 个字 %s 写不了", n, enc.Label()))
-		return done()
-	}
-	data = []byte(text)
-	edits, res.stale = m.Plan(data, ms, repl)
+	data := []byte(text)
+	edits, stale := m.Plan(data, j.ms, repl)
+	d.res.stale = stale
+	out := search.Apply(data, edits)
 	if len(edits) > 0 {
-		out = search.Apply(data, edits)
 		b := textenc.Encode(string(out), enc)
 		if b == nil {
-			res.keep, res.err = true, errors.New(i18n.Tf("编不回 %s", enc.Label()))
-			return done()
+			return fail(errors.New(i18n.Tf("编不回 %s", enc.Label())))
 		}
-		if err := files.WriteAtomicNoSync(realAbs, b, fi.Mode().Perm()); err != nil {
-			res.keep, res.err = true, err
-			return done()
+		if err := files.WriteAtomicNoSync(real, b, fi.Mode().Perm()); err != nil {
+			return fail(err)
 		}
-		res.wrote = true
-		res.undo = &undoFile{root: root, rel: rel, before: raw, afterSum: sha256.Sum256(b), mode: fi.Mode().Perm()}
-	}
-	res.done = len(edits)
-	if out == nil {
-		out = search.Apply(data, edits)
-	}
-	res.fresh = m.Find(out)
-	for k := range res.fresh {
-		res.fresh[k].Repo, res.fresh[k].Root, res.fresh[k].Path = j.name, root, rel
-	}
-	d := done()
-	if len(edits) > 0 {
+		d.res.wrote = true
+		d.res.undo = &undoFile{root: j.root, rel: j.rel, before: raw, afterSum: sha256.Sum256(b), mode: fi.Mode().Perm()}
 		d.moved, d.changed = shiftDismissed(j.dismissed, data, out, edits), true
 	}
+	d.res.refind(m, j.name, out, len(edits))
 	return d
 }
 

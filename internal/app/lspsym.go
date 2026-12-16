@@ -41,35 +41,21 @@ type lspOutline struct {
 
 // lspOutlineTick 是 LSPTick 里大纲的那份（每帧）：服务器就绪、支持文档符号、这一版还没要过时去要。
 func (lm LSPMod) lspOutlineTick(d *docs.Doc) {
-	if d.Buf == nil || !outline.Supported(d.Name()) {
+	reg := lm.a.Ws.lsps.docs[d.Buf]
+	if reg == nil || !outline.Supported(d.Name()) {
 		return
 	}
 	t, _ := d.ServerOutline()
-	reg := lm.a.Ws.lsps.docs[d.Buf]
-	if reg == nil || reg.srv == nil {
-		if t != nil && reg != nil {
-			d.SetServerOutline(nil, 0) // 不交给语言服务器了（关了这种语言）
-		}
-		return
+	use, wait := reg.outlines()
+	if wait {
+		return // 先留着旧的
 	}
-	switch reg.srv.State() {
-	case lsp.Ready:
-	case lsp.Failed, lsp.Disabled, lsp.Missing, lsp.Stopped:
-		if t != nil {
-			d.SetServerOutline(nil, 0)
-		}
-		return
-	default:
-		return // 在起、空闲关了：先留着旧的
-	}
-	f := reg.srv.Features()
-	if !f.DocumentSymbols {
+	if !use {
 		if t != nil {
 			d.SetServerOutline(nil, 0)
 		}
 		return
 	}
-	ver := d.Buf.Version()
 	if lm.a.Ws.lsps.outline == nil {
 		lm.a.Ws.lsps.outline = map[*text.Buffer]*lspOutline{}
 	}
@@ -78,37 +64,53 @@ func (lm LSPMod) lspOutlineTick(d *docs.Doc) {
 		o = &lspOutline{}
 		lm.a.Ws.lsps.outline[d.Buf] = o
 	}
-	if o.got == ver && t != nil {
-		return
-	}
-	if o.got == ver && t == nil {
+	ver := d.Buf.Version()
+	if o.got == ver {
+		if t != nil {
+			return
+		}
 		// 同一个缓冲区的另一个标签已经要到了：抄过来
 		for _, od := range lm.edTabs().AllDocs() {
-			if od != d && od.Buf == d.Buf {
-				if ot, ov := od.ServerOutline(); ot != nil && ov == ver {
-					d.SetServerOutline(ot, ov)
-					return
-				}
+			if ot, ov := od.ServerOutline(); od.Buf == d.Buf && ot != nil && ov == ver {
+				d.SetServerOutline(ot, ov)
+				return
 			}
 		}
 	}
-	if o.inflight || o.hasFail && o.failed == ver {
-		return
+	if !o.inflight && !(o.hasFail && o.failed == ver) {
+		lm.askOutline(d, reg, o)
 	}
+}
+
+// outlines 是这个文件的服务器给不给大纲；wait 是还不知道（在起、空闲关了）。
+func (reg *lspReg) outlines() (use, wait bool) {
+	if reg.srv == nil {
+		return false, false // 不交给语言服务器了（关了这种语言）
+	}
+	switch reg.srv.State() {
+	case lsp.Ready:
+		return reg.srv.Features().DocumentSymbols, false
+	case lsp.Failed, lsp.Disabled, lsp.Missing, lsp.Stopped:
+		return false, false
+	}
+	return false, true
+}
+
+// askOutline 向服务器要 d 这一版的大纲，到了换上。
+func (lm LSPMod) askOutline(d *docs.Doc, reg *lspReg, o *lspOutline) {
 	o.inflight = true
 	seq := o.seq.Next()
 	doc := lm.lspDoc(d, reg)
 	srv, ws, buf := reg.srv, wsScope(lm.a), d.Buf
 	timeout := lm.a.W.Proc.LSPTimeout
-	core.Go(ws, func(parent context.Context) (*outline.Tree, error) {
-		ctx, cancel := context.WithTimeout(parent, timeout)
+	core.Go(ws, func(ctx context.Context) (*outline.Tree, error) {
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
 		res, err := srv.DocumentSymbols(ctx, doc)
-		cancel()
-		var tree *outline.Tree
-		if err == nil {
-			tree = outline.Build(outline.Cap(lspOutlineSymbols(res.Symbols, doc.Text)))
+		if err != nil {
+			return nil, err
 		}
-		return tree, err
+		return outline.Build(outline.Cap(lspOutlineSymbols(res.Symbols, doc.Text))), nil
 	}, func(tree *outline.Tree, err error) {
 		if !ws.Alive() || lm.a.Ws.lsps.outline[buf] != o || !o.seq.Is(seq) {
 			return
