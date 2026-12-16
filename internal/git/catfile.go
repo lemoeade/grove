@@ -23,7 +23,7 @@ import (
 //   - 它把索引读进了内存：索引变了就换一个（见 stale）；
 //   - 它开着包文件，Windows 上 gc / repack（fetch、pull 之后也会自己跑）就删不掉旧包：有写命令在跑时一个都不留（BeginBlobWrite）；
 //   - 它的工作目录固定在系统临时目录，不占着仓库的目录，不然工作树删不掉；
-//   - 它带着 --git-dir，git 不核对仓库的所有者：不是自己的仓库不起（见 ownGitDirs）。Windows 上没比所有者，现在都不起。
+//   - 它带着 --git-dir，git 不核对仓库的所有者：不是自己的仓库不起（见 ownGitDirs）。
 
 const (
 	blobIdlePerRepo = 2                // 一个仓库最多留几个空闲的：diff 两边一起读
