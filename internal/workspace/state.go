@@ -529,77 +529,87 @@ func (st *State) clamp() {
 			delete(st.Sessions, k)
 			continue
 		}
-		remap := make([]int, len(s.Tabs))
-		kept := s.Tabs[:0]
-		for i, t := range s.Tabs {
-			if !filepath.IsAbs(t.Path) || t.Line < 0 || t.Col < 0 || t.Top < 0 || t.TermNum < 0 || len(kept) >= MaxTabs {
-				remap[i] = -1
-				continue
-			}
-			remap[i] = len(kept)
-			kept = append(kept, t)
-		}
-		s.Tabs = kept
-		if s.Active >= 0 && s.Active < len(remap) {
-			s.Active = remap[s.Active]
+		s.clamp()
+	}
+}
+
+func (s *Session) clamp() {
+	rel := func(p string) bool { return !filepath.IsAbs(p) }
+	s.clampTabs()
+	if s.Panels != nil {
+		s.Panels.Clamp()
+	}
+	s.Added, s.Hidden = slices.DeleteFunc(s.Added, rel), slices.DeleteFunc(s.Hidden, rel)
+	s.Open, s.WtOpen = slices.DeleteFunc(s.Open, rel), slices.DeleteFunc(s.WtOpen, rel)
+	if rel(s.Repo) {
+		s.Repo = ""
+	}
+	for root, dirs := range s.Dirs {
+		// 目录是仓库内的相对路径，绝对路径的不认
+		if dirs = slices.DeleteFunc(dirs, func(d string) bool { return d == "" || filepath.IsAbs(d) }); rel(root) || len(dirs) == 0 {
+			delete(s.Dirs, root)
 		} else {
-			s.Active = -1
+			s.Dirs[root] = dirs
 		}
-		if s.Layout != nil {
-			s.Layout = clampLayout(s.Layout, remap, 0)
-			if s.Layout != nil && s.Layout.A == nil && s.Layout.B == nil {
-				s.Layout = nil
-			}
+	}
+	for root, fold := range s.Git {
+		if rel(root) || fold != "open" && fold != "closed" {
+			delete(s.Git, root)
 		}
-		if s.Panels != nil {
-			s.Panels.Clamp()
+	}
+	for root := range s.Groups {
+		if rel(root) {
+			delete(s.Groups, root)
 		}
-		s.Added, s.Hidden = slices.DeleteFunc(s.Added, rel), slices.DeleteFunc(s.Hidden, rel)
-		s.Open, s.WtOpen = slices.DeleteFunc(s.Open, rel), slices.DeleteFunc(s.WtOpen, rel)
-		if rel(s.Repo) {
-			s.Repo = ""
+	}
+	for root, ts := range s.Terms {
+		if ts == nil || !filepath.IsAbs(root) {
+			delete(s.Terms, root)
+			continue
 		}
-		for root, dirs := range s.Dirs {
-			// 目录是仓库内的相对路径，绝对路径的不认
-			if dirs = slices.DeleteFunc(dirs, func(d string) bool { return d == "" || filepath.IsAbs(d) }); rel(root) || len(dirs) == 0 {
-				delete(s.Dirs, root)
-			} else {
-				s.Dirs[root] = dirs
-			}
+		ts.Tabs = slices.DeleteFunc(ts.Tabs, func(t TermTab) bool { return t.Dir != "" && !filepath.IsAbs(t.Dir) })
+		if len(ts.Tabs) > MaxTermTabs {
+			ts.Tabs = ts.Tabs[:MaxTermTabs]
 		}
-		for root, fold := range s.Git {
-			if rel(root) || fold != "open" && fold != "closed" {
-				delete(s.Git, root)
-			}
+		for i := range ts.Tabs {
+			ts.Tabs[i].Split = clampSplit(ts.Tabs[i].Split)
 		}
-		for root := range s.Groups {
-			if rel(root) {
-				delete(s.Groups, root)
-			}
-		}
-		for root, ts := range s.Terms {
-			if ts == nil || !filepath.IsAbs(root) {
-				delete(s.Terms, root)
-				continue
-			}
-			ts.Tabs = slices.DeleteFunc(ts.Tabs, func(t TermTab) bool { return t.Dir != "" && !filepath.IsAbs(t.Dir) })
-			if len(ts.Tabs) > MaxTermTabs {
-				ts.Tabs = ts.Tabs[:MaxTermTabs]
-			}
-			for i := range ts.Tabs {
-				ts.Tabs[i].Split = clampSplit(ts.Tabs[i].Split)
-			}
-			if ts.Active < 0 || ts.Active >= len(ts.Tabs) {
-				ts.Active = 0
-			}
+		if ts.Active < 0 || ts.Active >= len(ts.Tabs) {
+			ts.Active = 0
 		}
 	}
 }
 
-// maxLayoutDepth 限制编辑器拆分树的最大深度，防止恶意/损坏的深层嵌套 JSON 栈溢出。
+// clampTabs 去掉路径、位置不对的标签和超过 MaxTabs 的，选中的和拆分里记的下标跟着改。
+func (s *Session) clampTabs() {
+	remap := make([]int, len(s.Tabs))
+	kept := s.Tabs[:0]
+	for i, t := range s.Tabs {
+		if !filepath.IsAbs(t.Path) || t.Line < 0 || t.Col < 0 || t.Top < 0 || t.TermNum < 0 || len(kept) >= MaxTabs {
+			remap[i] = -1
+			continue
+		}
+		remap[i] = len(kept)
+		kept = append(kept, t)
+	}
+	s.Tabs = kept
+	if s.Active >= 0 && s.Active < len(remap) {
+		s.Active = remap[s.Active]
+	} else {
+		s.Active = -1
+	}
+	if s.Layout != nil {
+		s.Layout = clampLayout(s.Layout, remap, 0)
+		if s.Layout != nil && s.Layout.A == nil && s.Layout.B == nil {
+			s.Layout = nil
+		}
+	}
+}
+
+// maxLayoutDepth 是编辑器拆分最多几层：state.json 坏了、嵌得很深时不一直往下走。
 const maxLayoutDepth = 32
 
-// clampLayout 按 remap 修正拆分树叶子节点中的标签下标和 Sel，并校验分支节点的 Ratio。
+// clampLayout 整理一棵拆分：remap 是原来的标签下标到现在的（-1 是去掉了），空了的格子去掉，没有剩下的返回 nil。
 func clampLayout(l *Layout, remap []int, depth int) *Layout {
 	if l == nil || depth > maxLayoutDepth {
 		return nil
