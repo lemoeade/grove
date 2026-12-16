@@ -79,11 +79,11 @@ so fix it instead of retrying. The causes found so far:
   budget on three nightly runs in a week: the CSS parser scanned the whole 200 KB selector over ten times before
   noticing it was nested too deep. Before raising a budget, profile the test; where you can, also assert the amount of
   work (bytes scanned, steps taken), which doesn't depend on the machine.
-- **A time budget that no longer covers the work it was written for.** `TestHTMLLongListMarkers` timed five frames of a
+- **A time budget that no longer covers the work it was written for.** A test timed five frames of a
   3000-item list to make sure numbering an item doesn't count its siblings from the start. Numbering later moved from
   drawing to layout, which ran before the clock started: the test went over its budget on a busy machine, yet passed
-  with the slow counting put back. It now checks the work itself: items already counted are changed so that looking at
-  them again gives a wrong number. Put the old code back and see the test fail before trusting it.
+  with the slow counting put back. Check the work itself, and put the old code back and see the test fail before trusting
+  it.
 
 To check a suspect, run it many times under load, e.g.
 `GOTOOLCHAIN=auto go test -count=20 -run '^TestX$' ./internal/app/` while another package's tests run alongside. When
@@ -99,7 +99,7 @@ packages are unit tested with temporary directories and temporary repos, and run
 
 - The search acceptance criterion (100,000 lines < 1 s) is checked by `TestHundredThousandLines` in `internal/search`.
   Performance tests are `BenchmarkHundredThousandLines`, `BenchmarkWorkspace` (on the real workspace
-  `WORKBENCH_TEST_WS` points to, read-only, skipped when unset) and `BenchmarkMatch` in `internal/fuzzy`.
+  `WORKBENCH_TEST_WS` points to, read-only, skipped when unset) and `BenchmarkScorePath` in `internal/fuzzy`.
 - The watch acceptance criterion (updates within 1 s of an external file change or commit) is checked by
   `TestWatchRepo` in `internal/watch` and `TestWatchFollowsExternalChanges` in `internal/app`. They cover external
   edits, new files, commits, switching branches and switching back, and measure the time from the change to the UI

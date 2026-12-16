@@ -339,7 +339,7 @@ func loadingSlow(d *docs.Doc) {
 	wui.Spacer().Style(style.Grow(1))
 }
 
-// termContent 是编辑器区的终端标签：和底栏同一套分屏树（termNode），切到这个标签时键盘给它有键盘的那一格。
+// termContent 是编辑器区的终端标签：和底栏同一套分屏树（termView），切到这个标签时键盘给它有键盘的那一格。
 func (m *area) termContent(d *docs.Doc, focused func() bool) {
 	h := hook()
 	wui.DynamicOn(read(func() *app.TermTab { _, tab := m.term.TermTabOf(d); return tab }).Get, func(tab *app.TermTab) {

@@ -17,12 +17,12 @@ The model and operations live in `app/terminals.go`; the bottom panel UI is in `
   halves left / right or top / bottom), at most `MaxPanes` 8 panes (session validation uses `workspace.MaxTermPanes`, also 8). Each
   pane (`TermPane`) runs one shell.
 - Shells start on demand: only when first needed for display (the bottom panel is open, its repository is current, and
-  it is the current tab), via `EnsurePane`, called when `termPane` builds that pane. Switching to another repository and
+  it is the current tab), via `EnsurePane`, called when `termView.pane` builds that pane. Switching to another repository and
   back keeps the same shell.
 - Recorded in the session: tab names, order, splits, each pane's shell folder (as reported by OSC 7), and the terminal profile used.
 
 The bottom panel UI (`ui/bottom.go`): `bottomBar` builds the tab strip (`termTab`, renamable, with a context menu) and
-the Output and Problems pages; `termNode` builds panes and drag handles following the split tree; `termPane` is one pane
+the Output and Problems pages; `termView` builds panes and drag handles following the split tree, and its `pane` one pane
 (dragging file tree rows into it pastes their quoted absolute paths); `termFind` is the find bar; `exitedBar` is the bar
 shown when the shell has exited / the connection to termd is lost; `newTermButton` is the "+", and right-clicking or
 ⌥-clicking it creates a terminal from a profile. When the panel is narrower than `bottomNarrow` (360 pt; a right-docked

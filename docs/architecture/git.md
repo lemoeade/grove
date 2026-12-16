@@ -408,7 +408,7 @@ The right-panel history can show a branch's or tag's history (`Hist.At.Kind`), o
 - Dates are handed to git's own date parser (`git.ResolveDate`), so things like `2.weeks.ago` work.
 
 File history uses `--follow`; git can't combine `--follow` with search terms, so in that case up to `MaxFollowSearch`
-(5000) commits are read and filtered in Go (`localMatcher`).
+(5000) commits are read and filtered in Go (`followLog`).
 
 A page (`LogPage`) is 200 commits; scrolling down loads the next page. A refresh after the repository changed reads the
 same view again with as many pages as were loaded (rounded up to whole pages), so pages read with "Load 200 More" and a selected

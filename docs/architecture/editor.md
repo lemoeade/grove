@@ -30,7 +30,8 @@ module that opens a kind reads its payload (`docs/payload-files`), and others as
 outside those owners doesn't compare `d.Kind` either (`kind-files`): it asks what the tab can do through the predicates
 in `docs/caps.go` (`IsFile`, `WholeFile`, `IsChangeDiff`, `FromGit`, `OpensInWorkTree`, `Generated`, `TextTab`) and the
 `Kind` methods in `docs/docs.go` (`InMemory`, `Reopenable`, `Titled`). What differs per kind for every kind is a table
-in one dispatch file per package: `app/docload.go` (`readDoc`: one `docLoad` method per kind), `app/tabs.go` (reopening a closed tab, `listsLocation`) and
+in one dispatch file per package: `app/tabs.go` (`readDoc` picks the `docLoad` method in `app/docload.go`; reopening a
+closed tab, `listsLocation`) and
 `ui/tabkind.go` (`contentOf` picks the view, `docKindIcon`, `docStateOf` for the status bar, `barOf` / `barTools` for
 the buttons at the end of the tab strip). A new kind adds a case there, a classification in `TestKindClasses`, and the
 predicates it answers yes to. One-shot requests from `app` to the view (restore the top line, seek a heading or line)

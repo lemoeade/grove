@@ -9,7 +9,7 @@ import (
 )
 
 // 这个文件是开在编辑器区的终端：一个终端标签要么在底栏（Repo.Terms）、要么在编辑器区（Repo.EdTerms），
-// 编辑器区的各是一个 docs.Term 标签（Root + TermNum 认回 TermTab），画法和底栏同一套（ui.termNode）。
+// 编辑器区的各是一个 docs.Term 标签（Root + TermNum 认回 TermTab），画法和底栏同一套（ui.termView）。
 // 挪来挪去 shell 不重启：同一个 TermTab 换个地方画。会话里记在 Terms 里（InEditor、Num）和标签列表里（TabTerm）；
 // 最近打开、⇧⌘T 不记。
 

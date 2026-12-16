@@ -558,8 +558,8 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - The todo and message files can't be deleted while the rebase is stopped (later exec lines still read them). Delete them only when the rebase ends (`followRebase` sees `Ongoing` leave `Rebasing`, then confirms once more with `ReadOngoing`).
 - Renames / copies in `--numstat -z` are not in one segment: a normal entry is `added\tdeleted\tpath\0`; for a rename
   the path field is empty and is followed by two more segments, `oldpath\0newpath\0`. Binary files show `-` / `-` for
-  added / deleted. `addNumstatBytes` (`git/ops.go`) matches entries back to the files listed by `diff-tree` by new path
-  and skips anything that doesn't match (if numstat fails, files just lack numbers and are still listed). Don't split
+  added / deleted. `parseDiffTree` (`git/difftree.go`) reads `--raw` and `--numstat` from one command: first a status entry
+  per file, then a numstat entry per file. Don't split
   the whole output on `\t`, and don't assume one entry per segment.
 - Untracked files from `stash -u` live in the stash's third parent: comparing the stash commit itself (the working tree) with `^1` (HEAD at stash time) gives the changed files, but untracked ones aren't there.
   When `^3` exists, compare it with the empty tree (`diff-tree --root`); those files' `Change.Commit` is the hash of `^3` (the old side is empty when opening the Diff).
@@ -634,7 +634,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   BOM-less UTF-16 stays read-only. To test the read-only bar, use a sample that doesn't round-trip (a lone 0x80 at the end); don't treat ordinary Big5 as read-only.
 - `Settings` contains a map (`Formatters`), so compare two settings values in tests with `reflect.DeepEqual`, not `==`.
 - Search works on decoded text, so coordinates are buffer coordinates:
-  - `search.readText` first checks `utf8.Valid` (no extra allocation for UTF-8); only if that fails does it call `docs.Sniff` (the same detection used when opening files). The decoded string is borrowed as a read-only `[]byte` via `unsafe` and dropped after searching;
+  - `search.readText` first checks `utf8.Valid` (no extra allocation for UTF-8); only if that fails does it call `textenc.Sniff` (the same detection used when opening files). The decoded string is borrowed as a read-only `[]byte` via `unsafe` and dropped after searching;
     `Match.Enc` records the encoding. Unrecognized files are searched as raw bytes, with U+FFFD in the preview.
   - Replace: for open documents, `Plan` on `Buf.String()` → `Buf.Edit` (clean documents are encoded back with `d.Enc` and written to disk); for unopened files, replace only if `docs.Decode` says editable, then write back with `Encode` (nil reports "can't encode back to %s" and doesn't write).
   - If a tab's encoding was changed manually and differs from what search detected, `Plan`'s check fails and the result counts as stale. Details in "Search and replace" in [architecture/editor.md](architecture/editor.md).

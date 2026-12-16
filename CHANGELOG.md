@@ -70,6 +70,14 @@ What changed in each version, newest first.
 - File tooltips in the tree show the modification date as well as how long ago it was; hovering the file size in the
   status bar shows it for the open file.
 - Repositories cloned with `--filter` (partial clones) have their web page links and show the address they fetch from.
+- Fixed a repository's change count being one short after a file was removed from Git but kept on disk
+  (`git rm --cached`).
+- Fixed problems from a check command staying underlined after removing a repository, in files that a repository nested
+  in it still shows.
+- Diffs and change bars in a repository that belongs to another user follow Git's `safe.directory` check, like every other
+  Git command Grove runs.
+- Markdown preview: an HTML container whose opening tag breaks off right after its name (`<div`, attributes on the next
+  line) is laid out like any other.
 - Mermaid is updated to 12.4.1. A state, flowchart, class or ER diagram with a container nested inside itself is drawn
   instead of staying at "Rendering…".
 - Built with Go 1.27.5, which fixes security issues in network and JSON code Grove uses to load web images and check for
