@@ -2,6 +2,7 @@ package ged
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
@@ -16,7 +17,7 @@ import (
 func NewEditor() *Diff {
 	d := NewDiff()
 	d.plain, d.unified, d.coll.full = true, true, true
-	d.fold.folded = map[int]int{}
+	d.fold.folded, d.fold.manual = map[int]int{}, map[int]bool{}
 	return d
 }
 
@@ -91,17 +92,12 @@ func (d *viewCore) TabWidth() int { return d.tabSize() }
 
 func (d *viewCore) tabSize() int { return d.style.tabSize() }
 
-func indentWidth(s string, tab int) int {
-	cols, _ := scanIndent(s, tab)
-	return cols
-}
-
 // Folded 是折起来的行（头一行，从小到大）。
 func (d *diffLayer) Folded() []int { return d.fold.sorted() }
 
 // plainNumbersW 是单栏编辑器行号那一格的右边（按行数的位数）。
 func plainNumbersW(n int, cw float32) float32 {
-	return 18 + float32(digitCount(max(n, 1)))*cw
+	return 18 + float32(len(strconv.Itoa(n)))*cw
 }
 
 // plainRow 是第 line 行在 rows 里是第几行（单栏，藏着的返回 -1）：rows 按行号从小到大，二分找。
@@ -202,7 +198,7 @@ func (d *diffLayer) lineAtRow(v float64, top, index func(int) int) float64 {
 // CharBox 是第 line 行第 off 个字节那个字在视图里的框（本地坐标，按上一帧的滚动）：悬停提示、补全列表跟着它摆。
 // 那一行藏着、还没画过时 ok 为 false。
 func (d *Diff) CharBox(line, off int) (wui.Rect, bool) {
-	if !d.hasStyle() || d.lh <= 0 || line < 0 || line >= len(d.lines[1]) {
+	if d.lh <= 0 || line < 0 || line >= len(d.lines[1]) {
 		return wui.Rect{}, false
 	}
 	i := d.diffRow(1, line)
@@ -225,9 +221,9 @@ func (d *editLayer) Focused() bool { return d.focused }
 func (d *editLayer) Focus() { d.focus = true }
 
 // Command 执行一个编辑器命令（菜单、命令面板来的，和按了它的键一样），做了返回 true；ged 不做的交给 Style.Fallback。
-// 还没画过（没有 Style）或新的一边为空时什么都不做。
+// 还没画过或新的一边为空时什么都不做。
 func (d *Diff) Command(cmd editor.Command) bool {
-	if !d.hasStyle() || d.w <= 0 || len(d.lines[1]) == 0 {
+	if d.w <= 0 || len(d.lines[1]) == 0 {
 		return false
 	}
 	s := &d.style

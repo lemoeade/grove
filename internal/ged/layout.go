@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"maps"
 	"math"
 	"slices"
 	"sort"
@@ -9,91 +10,31 @@ import (
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
-// shapedCacheCap 是折叠条与行尾淡字排字缓存的最大条目数。
-const shapedCacheCap = 256
-
-// spaces64 是展开制表符用的静态空白串，避免每遇到 Tab 调用 strings.Repeat 分配。
-const spaces64 = "                                                                "
-
-type shapedKey struct {
-	font wui.Font
-	text string
-}
-
-// colorGlyphRun 是单行纯 ASCII 多色快路里按色分段的预排字形，绘制时直接调 p.Glyphs 避免每帧构建 spanPaint。
-type colorGlyphRun struct {
-	gs  []wui.Glyph
-	x   float32
-	col style.Color
-}
-
-// lineLayout 是一行排好后的几何与字节↔字（rune）映射。
-// 纯 ASCII 且无行中 Tab 时 runes 留 nil（零分配），通过 srcLen / leadTabs / tab O(1) 换算。
+// lineLayout 是一行排好后的几何，和原文的字节、排出来的字（rune）之间的换算。
 type lineLayout struct {
-	l         textLayout
-	runes     []int32                       // 非纯 ASCII 或含行中 Tab 时存每字节对应的是第几个字（长度 srcLen+1）
-	glyphRuns []colorGlyphRun               // 单行纯 ASCII 普通样式多色行的预排字形段（非空时跳过逐字问颜色）
-	glyphBase float32                       // glyphRuns 相对 ty 的基线偏移（等于排出来的第一行的 Baseline）
-	colorAt   func(int) (style.Color, bool) // 多色行里第几个字是什么颜色（nil 是整行 fg）
-	fg        style.Color                   // ShapeText 单色快路的前景色（多段富文本时为 ct.Text）
-	w         float32
-	lt        float32 // 排出来的一行多高（画的时候按行高 lh 摆：第 k 行的顶是 k·lh）
-	n         int     // 折成了几行（不换行时是 1）
-	srcLen    int32   // 原文 clean 后的字节数
-	leadTabs  int16   // 纯 ASCII 快路下行首 Tab 个数
-	tab       int16   // 制表符宽度
-	bidi      bool    // 含潜在 RTL/双向字符（为假且单行时 eachRect 走 O(log L) Caret 快路）
+	l       textLayout
+	runes   []int32                       // 原文每个字节在第几个字（比字节数多一个，最后是总字数）：制表符展开成几个空格就算几个字
+	fg      style.Color                   // 整行一种颜色时是它
+	colorAt func(int) (style.Color, bool) // 颜色不止一种时第几个字是什么颜色（一种时是 nil）
+	w       float32
+	lt      float32 // 排出来的一行多高（画的时候按行高 lh 摆：第 k 行的顶是 k·lh）
+	n       int     // 折成了几行（不换行时是 1）
 }
 
-// runeAt 把原文第 off 个字节（自动夹到 [0, srcLen]）换算成排字结果里的第几个字（rune）。
-func (l *lineLayout) runeAt(off int) int {
-	n := int(l.srcLen)
-	if off < 0 {
-		off = 0
-	} else if off > n {
-		off = n
-	}
-	if l.runes != nil {
-		return int(l.runes[off])
-	}
-	lead := int(l.leadTabs)
-	tab := int(l.tab)
-	if off <= lead {
-		return off * tab
-	}
-	return lead*tab + (off - lead)
-}
+// size 是原文（clean 过的，连着输入法正拼着的字）几个字节。
+func (l *lineLayout) size() int { return len(l.runes) - 1 }
 
-// byteAt 是排出来的字里第 idx 个字（rune）对着原文的第几个字节：落在展开的制表符中间时取近的那头（平局取右）。
+// runeAt 把原文第 off 个字节（夹到范围里）换算成排出来的第几个字。
+func (l *lineLayout) runeAt(off int) int { return int(l.runes[min(max(off, 0), l.size())]) }
+
+// byteAt 是排出来的第 idx 个字对着原文的第几个字节：落在展开的制表符中间时取近的那头（一样近取右）。
 func (l *lineLayout) byteAt(idx int) int {
-	if l.runes == nil {
-		if idx <= 0 {
-			return 0
-		}
-		lead := int(l.leadTabs)
-		tab := int(l.tab)
-		leadUnits := lead * tab
-		if idx < leadUnits {
-			q := idx / tab
-			rem := idx % tab
-			if 2*rem < tab {
-				return q
-			}
-			return q + 1
-		}
-		off := lead + (idx - leadUnits)
-		if off > int(l.srcLen) {
-			return int(l.srcLen)
-		}
-		return off
-	}
 	runes := l.runes
 	b := sort.Search(len(runes), func(k int) bool { return int(runes[k]) >= idx })
 	if b >= len(runes) {
-		return len(runes) - 1
+		return l.size()
 	}
 	if int(runes[b]) > idx && b > 0 {
 		p := b - 1
@@ -115,349 +56,94 @@ func (l *lineLayout) lineY(y, lh, ly float32) float32 {
 	return y + float32(math.Round(float64(ly/l.lt)))*lh
 }
 
-// eachRect 对原文 [a, b) 字节区间在排字结果里的每段视觉矩形调用 fn(rx, ry, rw)（rx 相对正文起点 sx，ry 为画布 y）。
-// 单行且无双向文字时直接用 O(log L) 零分配的 Caret(u0)..Caret(u1)，避免 rects 的切片分配与逐字扫描。
-func (l *lineLayout) eachRect(a, b int, y, lh float32, fn func(rx, ry, rw float32)) {
-	n := int(l.srcLen)
-	a, b = min(max(a, 0), n), min(max(b, 0), n)
-	if b <= a {
-		return
+// caretAt 是原文第 off 个字节前的光标画在哪（那一行的顶）：这一行的字从 (sx, y) 画起、行高 lh。
+func (l *lineLayout) caretAt(off int, sx, y, lh float32) wui.Point {
+	c := l.l.Caret(l.runeAt(off))
+	return wui.Point{X: sx + c.X, Y: l.lineY(y, lh, c.Y)}
+}
+
+// rects 是原文 [a, b) 字节盖着的几块（折行、双向文字时不止一块），坐标同 caretAt。
+func (l *lineLayout) rects(a, b int, sx, y, lh float32) []wui.Rect {
+	from, to := l.runeAt(a), l.runeAt(b)
+	if to <= from {
+		return nil
 	}
-	u0, u1 := l.runeAt(a), l.runeAt(b)
-	if u1 <= u0 {
-		return
+	rs := l.l.rects(from, to)
+	for i, r := range rs {
+		rs[i] = wui.Rect{X: sx + r.X, Y: l.lineY(y, lh, r.Y), W: r.W, H: lh}
 	}
-	if l.n <= 1 && !l.bidi {
-		x0 := l.l.Caret(u0).X
-		x1 := l.l.Caret(u1).X
-		if x1 > x0 {
-			fn(x0, y, x1-x0)
-		}
-		return
-	}
-	for _, rc := range l.l.rects(u0, u1) {
-		fn(rc.X, l.lineY(y, lh, rc.Y), rc.W)
-	}
+	return rs
 }
 
-// isBidiRune 判定 r 是否属于 RTL 文字或双向控制字符（CJK/表情均返回 false，不退化到 rects）。
-func isBidiRune(r rune) bool {
-	return r >= 0x0590 && r <= 0x08FF ||
-		r == 0x200F || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 ||
-		r >= 0xFB1D && r <= 0xFDFF || r >= 0xFE70 && r <= 0xFEFF ||
-		r >= 0x10800 && r <= 0x10FFF || r >= 0x1E800 && r <= 0x1EFFF
-}
+// paint 在 (x, y) 画这一行的字。
+func (l *lineLayout) paint(p *wui.Painter, x, y float32) { l.l.paint(p, x, y, l.fg, l.colorAt) }
 
-// brkMemo 是光标处配对括号查找的跨帧缓存（按内容版本号、语言与光标位置校验，不钉住旧的 lines 切片）。
-type brkMemo struct {
-	ver  uint64
-	lang *editor.Language
-	p    pos
-	at   pos
-	m    pos
-	ok   bool
-	set  bool
-}
-
-// marksMemo 缓存排好序的诊断波浪线和行尾淡字（按数据指针、长度、首尾元素校验），稳态帧零分配零重排。
-type marksMemo struct {
-	sqPtr     *Squiggle
-	sqLen     int
-	sqFirst   Squiggle
-	sqLast    Squiggle
-	squiggles []Squiggle // nil 表示原切片已有序，直接复用
-
-	ntPtr   *Note
-	ntLen   int
-	ntFirst Note
-	ntLast  Note
-	notes   []Note // nil 表示原切片已有序，直接复用
-}
-
-// rulerMemo 缓存概览标尺上合并后的改动区间，输入未变时稳态帧 O(1) 复用。
-type rulerMemo struct {
-	buf       [2][]rulerRun
-	refoldVer uint64
-	totalV    int
-	y0        float32
-	scale     float32
-	mh        float32
-	valid     bool
-}
-
-// runSeg 是合并完相邻同样式词之后的单段。
-type runSeg struct {
-	start, end int
-	col        style.Color
-	weight     int
-	italic     bool
-}
-
-// layoutCache 是排好的行：按 (边, 行) 留着，换了字体、深浅色、括号颜色、折行的宽或者行变了就作废（整个或者一段）。
+// layoutCache 是排好的行：按 (边, 行) 留着，换了字体、深浅色、制表符宽、括号颜色、折行的宽或者行变了就作废（整个或者一段）。
 // widest 是排过的行里最宽的（横着滚到哪为止），跟着一起作废。
 type layoutCache struct {
 	d           *Diff
 	m           map[lineKey]*lineLayout
-	font        wui.Font // m 是按这个字体、这套颜色、这个 Tab 宽排的
+	font        wui.Font // m 是按这个字体、这套颜色、这个制表符宽排的
 	theme       Theme
 	tab         int
 	brackColors []style.Color
 	widest      [2]float32
-	hasStyle    bool // viewCore.style 已经设置过
-
-	glyphFont   wui.Font                  // digits/plus/minus/dots 对应的字体
-	glyphsReady bool                      // 常用装订线字形是否已排好
-	digits      [10][]wui.Glyph           // '0'..'9'
-	digitAdv    [10]float32               // '0'..'9' 各自排字后的总步进宽（兼容非等宽字体）
-	plus        []wui.Glyph               // '+'
-	minus       []wui.Glyph               // '−'
-	dots        []wui.Glyph               // '⋯'
-	shaped      map[shapedKey][]wui.Glyph // 折叠条与行尾淡字的短文本排字缓存
-	brk         brkMemo                   // 光标配对括号的跨帧缓存
-	sqMax       []int                     // prepMarks 复用的前缀最大 BL 切片
-	marks       marksMemo                 // 诊断与行尾注释排序缓存
-	ruler       rulerMemo                 // 概览标尺合并区间缓存
-	markBuf     []int                     // line() 复用的括号位置与层数缓冲
-	runBuf      []runSeg                  // line() 复用的合并样式段缓冲
-	spanBuf     []wui.Span                // line() 复用的富文本 Span 缓冲（用后清零不钉住字符串）
+	dropped     bool // 扔掉过最宽的行：画完这一帧重算 widest（narrow）
 }
 
-// TrimCaches 释放非活跃标签的排字与小地图缓存（保留滚动位置、选区、折叠与查找状态）。
+// TrimCaches 放掉不看的标签排好的字、小地图、对齐（滚动位置、选区、折叠、查找都留着）。
 func TrimCaches(d *Diff) {
 	if d == nil {
 		return
 	}
-	d.cache.m = nil
-	d.cache.shaped = nil
-	d.cache.brk = brkMemo{}
-	d.cache.sqMax = nil
-	d.cache.marks = marksMemo{}
-	d.cache.ruler = rulerMemo{}
-	d.cache.markBuf = nil
-	d.cache.runBuf = nil
-	d.cache.spanBuf = nil
-	d.mm.lines = nil
-	d.al = nil
-	d.fold.clearCanCache()
-}
-
-// digitCount 返回正整数 n 的十进制位数（零分配）。
-func digitCount(n int) int {
-	d := 1
-	for n >= 10 {
-		n /= 10
-		d++
-	}
-	return d
-}
-
-// ensureGlyphs 为字体 f 一次性排好数字 0-9、+、−、⋯ 字形并预计算各数字总步进宽。
-func (lc *layoutCache) ensureGlyphs(f wui.Font) {
-	if lc.glyphsReady && lc.glyphFont == f {
-		return
-	}
-	for i := range 10 {
-		gs := wui.Shape(string(rune('0'+i)), f)
-		lc.digits[i] = gs
-		var adv float32
-		if len(gs) > 0 {
-			last := gs[len(gs)-1]
-			adv = last.X + last.Advance
-		}
-		lc.digitAdv[i] = adv
-	}
-	lc.plus = wui.Shape("+", f)
-	lc.minus = wui.Shape("−", f)
-	lc.dots = wui.Shape("⋯", f)
-	lc.glyphFont = f
-	lc.glyphsReady = true
-}
-
-// paintNumber 用缓存的 0-9 字形按各数字实际步进（缺失时退回 cw）右对齐画行号 n（不调 wui.Shape，也不做 strconv.Itoa 分配）。
-func (lc *layoutCache) paintNumber(p *wui.Painter, n int, xRight, base, cw float32, f wui.Font, c style.Color) {
-	if n <= 0 {
-		return
-	}
-	lc.ensureGlyphs(f)
-	var ds [20]uint8
-	nd := 0
-	for v := n; v > 0; v /= 10 {
-		ds[nd] = uint8(v % 10)
-		nd++
-	}
-	var stack [24]wui.Glyph
-	buf := stack[:0]
-	var curX float32
-	for i := nd - 1; i >= 0; i-- {
-		d := ds[i]
-		gs := lc.digits[d]
-		for _, gl := range gs {
-			gl.X += curX
-			buf = append(buf, gl)
-		}
-		adv := lc.digitAdv[d]
-		if adv <= 0 {
-			adv = cw
-		}
-		curX += adv
-	}
-	if len(buf) > 0 {
-		p.Glyphs(buf, xRight-curX, base, c)
-	}
-}
-
-// signGlyphs 返回缓存的 "+"（added=true）或 "−" 字形。
-func (lc *layoutCache) signGlyphs(added bool, f wui.Font) []wui.Glyph {
-	lc.ensureGlyphs(f)
-	if added {
-		return lc.plus
-	}
-	return lc.minus
-}
-
-// dotsGlyphs 返回缓存的 "⋯" 字形。
-func (lc *layoutCache) dotsGlyphs(f wui.Font) []wui.Glyph {
-	lc.ensureGlyphs(f)
-	return lc.dots
-}
-
-// shapeCached 缓存折叠条或行尾淡字的排字结果，超限后清空重建。
-func (lc *layoutCache) shapeCached(text string, f wui.Font) []wui.Glyph {
-	if text == "" {
-		return nil
-	}
-	k := shapedKey{font: f, text: text}
-	if gs, ok := lc.shaped[k]; ok {
-		return gs
-	}
-	if lc.shaped == nil || len(lc.shaped) >= shapedCacheCap {
-		lc.shaped = make(map[shapedKey][]wui.Glyph, 32)
-	}
-	gs := wui.Shape(text, f)
-	lc.shaped[k] = gs
-	return gs
-}
-
-// clearBrk 清空配对括号缓存。
-func (lc *layoutCache) clearBrk() { lc.brk = brkMemo{} }
-
-// matchBracket 按 (linesVer, 语言, 光标位置) 缓存新的一边光标处的括号配对结果。
-func (lc *layoutCache) matchBracket(p pos) (at, m pos, ok bool) {
-	d := lc.d
-	bm := &lc.brk
-	if bm.set && bm.ver == d.linesVer && bm.lang == d.lang && bm.p == p {
-		return bm.at, bm.m, bm.ok
-	}
-	at, m, ok = d.matchBracket(1, p)
-	*bm = brkMemo{ver: d.linesVer, lang: d.lang, p: p, at: at, m: m, ok: ok, set: true}
-	return at, m, ok
+	d.cache.m, d.mm.lines, d.al = nil, nil, nil
 }
 
 // reset 把排好的都扔掉（换了内容、换了折行的宽）。
-func (lc *layoutCache) reset() { lc.m, lc.widest = nil, [2]float32{} }
+func (lc *layoutCache) reset() { lc.m, lc.widest, lc.dropped = nil, [2]float32{}, false }
 
-// dropFrom 扔掉 first 行往后排好的（单栏改了字：前面的还对）。
-func (lc *layoutCache) dropFrom(first int) {
-	var wide [2]bool
-	for k, v := range lc.m {
-		if k.line >= first {
-			wide[k.side] = wide[k.side] || lc.isWidest(k.side, v)
-			delete(lc.m, k)
+// edited 在新的一边改了几处以后跟上：改了的行和颜色跟着变了的扔掉，它们后面的挪行号，别的不动。
+func (lc *layoutCache) edited(edits []lineEdit) {
+	kept := make(map[lineKey]*lineLayout, len(lc.m))
+	for k, l := range lc.m {
+		ok := true
+		if k.side == 1 {
+			k.line, ok = movedLine(k.line, edits)
+		}
+		if ok {
+			kept[k] = l
+		} else if l.w >= lc.widest[1] {
+			lc.dropped = true
 		}
 	}
-	for side, w := range wide {
-		if w {
-			lc.rewiden(side)
-		}
-	}
+	lc.m = kept
 }
 
-// dropSideFrom 扔掉 side 那边 first 行往后排好的。
-func (lc *layoutCache) dropSideFrom(side, first int) {
-	wide := false
-	for k, v := range lc.m {
-		if k.side == side && k.line >= first {
-			wide = wide || lc.isWidest(side, v)
-			delete(lc.m, k)
-		}
-	}
-	if wide {
-		lc.rewiden(side)
-	}
-}
-
-// isWidest 是扔掉的这行可能就是 side 那边最宽的（横向能滚多远按它算）。
-func (lc *layoutCache) isWidest(side int, v *lineLayout) bool {
-	return v != nil && v.w >= lc.widest[side]
-}
-
-// rewiden 是最宽的那行被扔了（改短了、删了）：按还排着的行重算 side 那边的最宽，横向滚动的范围跟着缩回来；
-// 改了的行下一帧重排时再按新的宽算进来。
-func (lc *layoutCache) rewiden(side int) {
-	w := float32(0)
-	for k, v := range lc.m {
-		if k.side == side {
-			w = max(w, v.w)
-		}
-	}
-	lc.widest[side] = w
-}
-
-// applyEdit 在 side 那边增量分词收敛后精确作废脏行并平移下方缓存键：
-// delta == 0 时只删 [at, dirtyEnd)（单行编辑 O(1) 不遍历 map）；
-// delta != 0 时删 [at, dirtyEnd-delta) 并把 >= dirtyEnd-delta 的缓存键平移 delta。
-func (lc *layoutCache) applyEdit(side, at, del, add, dirtyEnd int) {
-	if len(lc.m) == 0 {
-		return
-	}
-	delta := add - del
-	wide := false
-	defer func() {
-		if wide {
-			lc.rewiden(side)
-		}
-	}()
-	if delta == 0 {
-		if dirtyEnd-at <= 64 {
-			for line := at; line < dirtyEnd; line++ {
-				k := lineKey{side, line}
-				if v, ok := lc.m[k]; ok {
-					wide = wide || lc.isWidest(side, v)
-					delete(lc.m, k)
-				}
-			}
-			return
-		}
-		for k, v := range lc.m {
-			if k.side == side && k.line >= at && k.line < dirtyEnd {
-				wide = wide || lc.isWidest(side, v)
-				delete(lc.m, k)
-			}
-		}
-		return
-	}
-	oldCleanStart := dirtyEnd - delta
-	type moved struct {
-		k lineKey
-		v *lineLayout
-	}
-	var shift []moved
-	for k, v := range lc.m {
-		if k.side != side {
+// movedLine 是原来的第 line 行改完 edits 以后在第几行；那行改了、或者颜色跟着变了时 ok 为 false。
+func movedLine(line int, edits []lineEdit) (now int, ok bool) {
+	for _, e := range edits {
+		if line < e.at {
 			continue
 		}
-		if k.line >= at && k.line < oldCleanStart {
-			wide = wide || lc.isWidest(side, v)
-			delete(lc.m, k)
-		} else if k.line >= oldCleanStart {
-			delete(lc.m, k)
-			k.line += delta
-			shift = append(shift, moved{k, v})
+		if line += e.add - e.del; line < e.same {
+			return 0, false
 		}
 	}
-	for _, m := range shift {
-		lc.m[m.k] = m.v
+	return line, true
+}
+
+// narrow 在最宽的那行改了、删了以后按排着的行重算 widest，变窄了返回 true（横着能滚的范围跟着缩）。要等这一帧的行排完
+// 才算：改了的行还没重排就缩的话，在长行中间打字时横着滚的位置会先被夹回去，光标跳到最右边。
+func (lc *layoutCache) narrow() bool {
+	if !lc.dropped {
+		return false
 	}
+	old := lc.widest
+	lc.widest, lc.dropped = [2]float32{}, false
+	for k, l := range lc.m {
+		lc.widest[k.side] = max(lc.widest[k.side], l.w)
+	}
+	return lc.widest[0] < old[0] || lc.widest[1] < old[1]
 }
 
 // restyle 是这一帧的字体、深浅色、制表符宽、括号的颜色和排的时候不一样：排好的扔掉，记下新的。
@@ -466,117 +152,13 @@ func (lc *layoutCache) restyle(s *Style) bool {
 	if lc.font == s.Font && lc.theme == *s.Code && lc.tab == tab && slices.Equal(lc.brackColors, s.Brackets) {
 		return false
 	}
-	lc.m, lc.widest, lc.font, lc.theme, lc.tab, lc.brackColors = nil, [2]float32{}, s.Font, *s.Code, tab, slices.Clone(s.Brackets)
-	lc.glyphsReady, lc.shaped = false, nil
+	lc.reset()
+	lc.font, lc.theme, lc.tab, lc.brackColors = s.Font, *s.Code, tab, slices.Clone(s.Brackets)
 	return true
 }
 
 // peek 是排好的那一行，没排过为 nil（不排）。
 func (lc *layoutCache) peek(side, line int) *lineLayout { return lc.m[lineKey{side, line}] }
-
-// writeSpaces 用静态 spaces64 往 Builder 写入 n 个空格，零临时分配。
-func writeSpaces(b *strings.Builder, n int) {
-	for n > 0 {
-		k := min(n, len(spaces64))
-		b.WriteString(spaces64[:k])
-		n -= k
-	}
-}
-
-// expandTabs 把 segText 里的制表符按当前列 col 和制表宽 tab 展开成空格，返回展开后的字符串和新的列号。
-// 不含 Tab 时直接返回原切片零拷贝；若整段都是行首 Tab 且总宽 ≤ 64，直接切 spaces64 零分配。
-func expandTabs(b *strings.Builder, segText string, col, tab int, pureASCII bool) (string, int) {
-	firstTab := strings.IndexByte(segText, '\t')
-	if firstTab < 0 {
-		if pureASCII {
-			return segText, col + len(segText)
-		}
-		return segText, col + utf8.RuneCountInString(segText)
-	}
-	// 纯行首 Tab 零分配快路（Go 缩进极常见）
-	if col%tab == 0 && firstTab == 0 {
-		allTab := true
-		for i := 1; i < len(segText); i++ {
-			if segText[i] != '\t' {
-				allTab = false
-				break
-			}
-		}
-		if allTab {
-			n := len(segText) * tab
-			if n <= len(spaces64) {
-				return spaces64[:n], col + n
-			}
-		}
-	}
-	b.Reset()
-	chunkStart := 0
-	for i := 0; i < len(segText); {
-		c := segText[i]
-		if c == '\t' {
-			if i > chunkStart {
-				b.WriteString(segText[chunkStart:i])
-			}
-			n := tab - col%tab
-			writeSpaces(b, n)
-			col += n
-			i++
-			chunkStart = i
-		} else if c < 0x80 {
-			col++
-			i++
-		} else {
-			_, w := utf8.DecodeRuneInString(segText[i:])
-			col++
-			i += w
-		}
-	}
-	if chunkStart < len(segText) {
-		b.WriteString(segText[chunkStart:])
-	}
-	return b.String(), col
-}
-
-// isASCIIBlank 判断非空切片是否全为空格或制表符（无可见字形，合并到相邻同字重/斜体段不影响像素输出）。
-func isASCIIBlank(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] != ' ' && s[i] != '\t' {
-			return false
-		}
-	}
-	return len(s) > 0
-}
-
-// isPrintableASCII 判断展开 Tab 后的 ASCII 串是否全为可打印字符（0x20..0x7e），排除控制字符对排字的影响。
-func isPrintableASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] < 0x20 || s[i] >= 0x7f {
-			return false
-		}
-	}
-	return true
-}
-
-// runsPlainStyle 判断所有样式段是否都是常规字重且非斜体。
-func runsPlainStyle(runs []runSeg) bool {
-	for _, r := range runs {
-		if r.weight != 0 || r.italic {
-			return false
-		}
-	}
-	return true
-}
-
-// expandedASCIIOff 把纯 ASCII 原文字节偏移 off 换算成 Tab 展开后的偏移（等同第几个字）。
-func expandedASCIIOff(off int, runes []int32, leadTabs, tab int) int {
-	if runes != nil {
-		return int(runes[off])
-	}
-	if off <= leadTabs {
-		return off * tab
-	}
-	return leadTabs*tab + (off - leadTabs)
-}
 
 // most 是最多留几行排好的：一行四五 KB，一屏两边也就一二百行。自动换行时多留：一行折成几行，没排着的只能估，
 // 扔早了改字以后上面那些行的高度变回估的，滚动位置会跟着挪。
@@ -587,23 +169,9 @@ func (lc *layoutCache) most() int {
 	return 600
 }
 
-// line 排一行字：语法高亮的颜色、制表符展开成空格。排好的留着，留太多了优先淘汰远离当前行的一半，避免整表清空引起卡顿。
+// line 排一行字：语法高亮的颜色、制表符展开成空格。排好的留着。
 func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	d := lc.d
-	if lc.m == nil {
-		lc.m = map[lineKey]*lineLayout{}
-	} else if most := lc.most(); len(lc.m) > most {
-		for _, near := range [2]int{most / 8, most / 40} {
-			for ek := range lc.m {
-				if len(lc.m) <= most/2 {
-					break
-				}
-				if ek.line < line-near || ek.line > line+near {
-					delete(lc.m, ek)
-				}
-			}
-		}
-	}
 	k := lineKey{side, line}
 	composing := side == 1 && d.compose != "" && d.sel.side == 1 && line == d.sel.b.line // 输入法拼着的字排进去，不留
 	if l := lc.m[k]; l != nil && !composing {
@@ -614,308 +182,124 @@ func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 		o := min(d.sel.b.off, len(src))
 		src = src[:o] + d.compose + src[o:]
 	}
-	ct := s.Code
-	// 直接把词段与括号染色合并进复用缓冲 lc.runBuf，省掉中间 segs 切片分配并让单色行命中 ShapeText 快路。
-	runs := lc.runBuf[:0]
-	appendRun := func(start, end int, kind editor.TokenKind, tok bool, level int) {
-		col := ct.Text
-		weight := 0
-		italic := false
-		if tok {
-			ts := ct.Tokens[kind]
-			col, italic = ct.TokenColor(kind), ts.Italic
-			if ts.Bold {
-				weight = 600
-			}
-		}
-		if level >= 0 && len(s.Brackets) > 0 {
-			col = s.Brackets[level%len(s.Brackets)]
-		}
-		if n := len(runs); n > 0 {
-			last := &runs[n-1]
-			if last.col == col && last.weight == weight && last.italic == italic {
-				last.end = end
-				return
-			}
-			// 纯空白段无可见像素：字重与斜体相同时直接并入相邻段，减少 Span 数量并让缩进单色行命中 ShapeText 快路
-			if weight == 0 && !italic && last.weight == 0 && !last.italic {
-				if isASCIIBlank(src[start:end]) {
-					last.end = end
-					return
-				}
-				if isASCIIBlank(src[last.start:last.end]) {
-					last.end = end
-					last.col = col
-					return
-				}
-			}
-		}
-		runs = append(runs, runSeg{start: start, end: end, col: col, weight: weight, italic: italic})
+	var width float32
+	if d.wrap.on {
+		width = d.wrap.wrapW[side]
 	}
+	runs, ready := d.colorRuns(side, line, src, s)
+	l := shapeLine(src, runs, s, width)
+	lc.widest[side] = max(lc.widest[side], l.w)
+	if composing || !ready { // 没分到词的没有颜色，下一帧重排
+		return l
+	}
+	if most := lc.most(); len(lc.m) >= most { // 太多了：扔掉离这一行远的
+		maps.DeleteFunc(lc.m, func(k lineKey, _ *lineLayout) bool { return k.line < line-most/5 || k.line > line+most/5 })
+	}
+	if lc.m == nil {
+		lc.m = map[lineKey]*lineLayout{}
+	}
+	lc.m[k] = l
+	if d.wrap.on && l.n != d.wrap.estimate(side, line, s) { // 估的不对：tops 里这一行按排出来的改
+		d.wrap.shaped(side, line, s)
+	}
+	return l
+}
 
-	st, depth, ready := d.stateNow(side, line) // 这一帧没分到这一行：先不高亮，排好的不留
+// colorRun 是一行里从上一段末尾到第 end 个字节的一段：颜色、字重、斜体都一样。
+type colorRun struct {
+	end          int
+	col          style.Color
+	bold, italic bool
+}
+
+// colorRuns 按语法高亮和括号的层把第 line 行（字是 src）分成一段段；这一帧还没分词分到这一行时整行一段，ok 为 false。
+func (d *diffLayer) colorRuns(side, line int, src string, s *Style) (runs []colorRun, ok bool) {
+	plain := colorRun{col: s.Code.Text}
+	st, depth, ok := d.stateNow(side, line)
+	if !ok || d.lang == nil || d.lang.Tokenizer == nil || src == "" {
+		plain.end = len(src)
+		return []colorRun{plain}, ok
+	}
+	d.toks, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
+	var brackets []colorRun // 括号按层上色，每个单独一段
+	if len(s.Brackets) > 0 {
+		d.walkBrackets(src, d.toks, depth, func(off, level int) {
+			brackets = append(brackets, colorRun{end: off + 1, col: s.Brackets[level%len(s.Brackets)]})
+		})
+	}
 	at := 0
-	if ready && d.lang != nil && d.lang.Tokenizer != nil {
-		var toks []editor.Token
-		toks, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
-		d.toks = toks
-		marks := lc.markBuf[:0] // 括号：在哪、第几层，一对一对
-		if len(s.Brackets) > 0 {
-			d.walkBrackets(src, toks, depth, func(off, level int) { marks = append(marks, off, level) })
+	add := func(end int, look colorRun) {
+		if end <= at {
+			return
 		}
-		lc.markBuf = marks
-		for _, t := range toks {
-			if t.End <= at || t.End > len(src) {
-				continue
-			}
-			for len(marks) > 0 && marks[0] < t.End { // 这个词里的括号单独一段
-				if marks[0] > at {
-					appendRun(at, marks[0], t.Kind, true, -1)
-				}
-				appendRun(marks[0], marks[0]+1, t.Kind, true, marks[1])
-				at, marks = marks[0]+1, marks[2:]
-			}
-			if t.End > at {
-				appendRun(at, t.End, t.Kind, true, -1)
-			}
-			at = t.End
+		at, look.end = end, end
+		if n := len(runs); n > 0 && runs[n-1].col == look.col && runs[n-1].bold == look.bold && runs[n-1].italic == look.italic {
+			runs[n-1].end = end
+			return
 		}
-		for len(marks) > 0 { // 词后面没分到词的括号
-			if marks[0] > at {
-				appendRun(at, marks[0], 0, false, -1)
-			}
-			appendRun(marks[0], marks[0]+1, 0, false, marks[1])
-			at, marks = marks[0]+1, marks[2:]
+		runs = append(runs, look)
+	}
+	fill := func(end int, look colorRun) {
+		for ; len(brackets) > 0 && brackets[0].end <= end; brackets = brackets[1:] {
+			add(brackets[0].end-1, look)
+			add(brackets[0].end, colorRun{col: brackets[0].col, bold: look.bold, italic: look.italic})
+		}
+		add(end, look)
+	}
+	for _, t := range d.toks {
+		if t.End <= len(src) {
+			ts := s.Code.Tokens[t.Kind]
+			fill(t.End, colorRun{col: s.Code.TokenColor(t.Kind), bold: ts.Bold, italic: ts.Italic})
 		}
 	}
-	if len(runs) == 0 || at < len(src) {
-		appendRun(at, len(src), 0, false, -1)
-	}
-	lc.runBuf = runs
+	fill(len(src), plain) // 词后面没分到词的
+	return runs, true
+}
 
-	// 单遍扫描检查纯 ASCII 与行首 Tab：满足条件时跳过 runes 切片分配（0 B），否则只分配半宽 []int32。
+// shapeLine 把 src 按 runs 排成一行，width 不是 0 时按它折行。
+func shapeLine(src string, runs []colorRun, s *Style, width float32) *lineLayout {
 	tab := s.tabSize()
-	leadTabs := 0
-	for leadTabs < len(src) && src[leadTabs] == '\t' {
-		leadTabs++
-	}
-	pureASCII := true
-	hasMidTab := false
-	// 两样都知道了才停：先碰到非 ASCII 就停会漏掉后面的 Tab（"中文\tx"），Tab 不展开，和下面按制表宽算的 runes 对不上
-	for i := leadTabs; i < len(src) && (pureASCII || !hasMidTab); i++ {
-		c := src[i]
-		if c == '\t' {
-			hasMidTab = true
-		} else if c >= 0x80 {
-			pureASCII = false
-		}
-	}
-	var runes []int32
-	bidi := false
-	if !pureASCII || hasMidTab || leadTabs > math.MaxInt16 || tab > math.MaxInt16 {
-		runes = make([]int32, len(src)+1)
-		col, units := 0, int32(0)
-		for i := 0; i < len(src); {
-			c := src[i]
-			if c < 0x80 {
-				runes[i] = units
-				if c == '\t' {
-					n := tab - col%tab
-					col += n
-					units += int32(n)
-				} else {
-					col++
-					units++
-				}
-				i++
-				continue
-			}
-			r, w := utf8.DecodeRuneInString(src[i:])
-			if !bidi && isBidiRune(r) {
-				bidi = true
-			}
-			for j := range w {
-				runes[i+j] = units
-			}
-			col++
-			units++
-			i += w
-		}
-		runes[len(src)] = units
-	}
-
-	f := s.Font
-	var ww float32
-	if d.wrap.on {
-		ww = d.wrap.wrapW[side]
-	}
-
+	l := &lineLayout{runes: make([]int32, len(src)+1), fg: runs[0].col, n: 1}
+	spans := make([]wui.Span, 0, len(runs))
+	cols := make([]runeColor, 0, len(runs))
+	at, n := 0, 0 // 到了原文第几个字节、排出来第几个字（也是第几格：制表符按它补到下一格）
 	var b strings.Builder
-	var tl textLayout
-	var glyphRuns []colorGlyphRun
-	var glyphBase float32
-	var colorAt func(int) (style.Color, bool)
-	fg := ct.Text
-	hasAnyTab := leadTabs > 0 || hasMidTab
-	if len(runs) == 1 {
-		// 单段同色快路：走 ShapeText，画的时候不用逐字问颜色
-		r := runs[0]
-		if r.weight != 0 {
-			f.Weight = r.weight
-		}
-		if r.italic {
-			f.Italic = true
-		}
-		txt := src[r.start:r.end]
-		if hasAnyTab {
-			txt, _ = expandTabs(&b, txt, 0, tab, pureASCII)
-		}
-		tl = shapeText(txt, f, s.lineHeight(), ww)
-		fg = r.col
-	} else {
-		// 多色普通样式单行纯 ASCII 快路：整行用 ShapeText 保留几何与光标信息，
-		// 再用一次 wui.Shape(fullTxt, f) 按色切分字形段并与整行 Caret 校验；一致时绘制直接调 p.Glyphs 零分配。
-		if !d.wrap.on && !bidi && pureASCII && runsPlainStyle(runs) {
-			fullTxt := src
-			if hasAnyTab {
-				fullTxt, _ = expandTabs(&b, src, 0, tab, true)
+	for _, r := range runs {
+		b.Reset()
+		for at < r.end {
+			c, w := utf8.DecodeRuneInString(src[at:])
+			for j := range w {
+				l.runes[at+j] = int32(n)
 			}
-			if isPrintableASCII(fullTxt) {
-				cand := shapeText(fullTxt, f, s.lineHeight(), 0)
-				if cand.n == 1 && !cand.rtl {
-					allGlyphs := wui.Shape(fullTxt, f)
-					grs := make([]colorGlyphRun, 0, len(runs))
-					gi := 0
-					prevCluster := 0
-					ok := true
-					for _, r := range runs {
-						e0 := expandedASCIIOff(r.start, runes, leadTabs, tab)
-						e1 := expandedASCIIOff(r.end, runes, leadTabs, tab)
-						for gi < len(allGlyphs) && allGlyphs[gi].Cluster < e0 {
-							if allGlyphs[gi].Cluster+allGlyphs[gi].Runes > e0 {
-								ok = false
-								break
-							}
-							gi++
-						}
-						if !ok {
-							break
-						}
-						startG := gi
-						for gi < len(allGlyphs) && allGlyphs[gi].Cluster < e1 {
-							g := allGlyphs[gi]
-							if g.RTL || g.Runes <= 0 || g.Cluster < prevCluster || g.Cluster+g.Runes > e1 {
-								ok = false
-								break
-							}
-							prevCluster = g.Cluster
-							gi++
-						}
-						if !ok {
-							break
-						}
-						sub := allGlyphs[startG:gi]
-						// 去掉段头尾空格：空格无可见字形，且 u0/u1 仍通过整行 cand.Caret 精确定位。
-						u0, u1 := e0, e1
-						for u0 < u1 && fullTxt[u0] == ' ' {
-							u0++
-						}
-						for u1 > u0 && fullTxt[u1-1] == ' ' {
-							u1--
-						}
-						for len(sub) > 0 && sub[0].Runes == 1 && fullTxt[sub[0].Cluster] == ' ' {
-							sub = sub[1:]
-						}
-						for len(sub) > 0 && sub[len(sub)-1].Runes == 1 && fullTxt[sub[len(sub)-1].Cluster] == ' ' {
-							sub = sub[:len(sub)-1]
-						}
-						if u0 >= u1 {
-							if len(sub) != 0 {
-								ok = false
-								break
-							}
-							continue
-						}
-						if len(sub) == 0 || sub[0].Cluster != u0 || sub[len(sub)-1].Cluster+sub[len(sub)-1].Runes != u1 {
-							ok = false
-							break
-						}
-						x0 := sub[0].X
-						last := sub[len(sub)-1]
-						segAdv := (last.X + last.Advance) - x0
-						wantX0 := cand.Caret(u0).X
-						wantW := cand.Caret(u1).X - wantX0
-						if math.Abs(float64(x0-wantX0)) > 0.1 || math.Abs(float64(segAdv-wantW)) > 0.1 {
-							ok = false
-							break
-						}
-						for i := range sub {
-							sub[i].X -= x0
-						}
-						col := r.col
-						if col.A == 0 {
-							col = fg
-						}
-						grs = append(grs, colorGlyphRun{gs: sub, x: x0, col: col})
-					}
-					if ok && len(grs) > 0 {
-						tl = cand
-						glyphRuns = grs
-						glyphBase = cand.base
-					}
-				}
+			if c == '\t' {
+				spaces := tab - n%tab
+				b.WriteString(strings.Repeat(" ", spaces))
+				n += spaces
+			} else {
+				b.WriteString(src[at : at+w])
+				n++
 			}
+			at += w
 		}
-		if !tl.ok() {
-			spans := lc.spanBuf[:0]
-			cols := make([]runeColor, 0, len(runs))
-			col, end := 0, 0
-			for _, r := range runs {
-				txt := src[r.start:r.end]
-				if hasAnyTab {
-					txt, col = expandTabs(&b, txt, col, tab, pureASCII)
-				}
-				sp := wui.Span{Text: txt}
-				if r.weight != 0 || r.italic {
-					sp.Style = style.Of(style.FontWeight(style.Weight(r.weight)), style.Italic(r.italic))
-				}
-				spans = append(spans, sp)
-				end += utf8.RuneCountInString(txt)
-				cols = append(cols, runeColor{end: end, col: r.col})
+		sp := wui.Span{Text: b.String()}
+		if r.bold || r.italic {
+			as := []style.Attr{style.Italic(r.italic)}
+			if r.bold {
+				as = append(as, style.FontWeight(600))
 			}
-			tl = shapeSpans(spans, f, s.lineHeight(), ww)
-			colorAt = runeColors(cols)
-			clear(spans) // 清除 Text 引用，避免缓冲长期钉住旧行字符串
-			lc.spanBuf = spans[:0]
+			sp.Style = style.Of(as...)
 		}
+		spans = append(spans, sp)
+		cols = append(cols, runeColor{end: n, col: r.col})
 	}
-
-	w, th := tl.w, tl.h
-	n := 1
-	if d.wrap.on {
-		n = max(1, tl.n)
+	l.runes[len(src)] = int32(n)
+	if len(cols) > 1 {
+		l.colorAt = runeColors(cols)
 	}
-	l := &lineLayout{
-		l:         tl,
-		runes:     runes,
-		glyphRuns: glyphRuns,
-		glyphBase: glyphBase,
-		colorAt:   colorAt,
-		fg:        fg,
-		w:         w,
-		lt:        th / float32(n),
-		n:         n,
-		srcLen:    int32(len(src)),
-		leadTabs:  int16(min(leadTabs, math.MaxInt16)),
-		tab:       int16(min(tab, math.MaxInt16)),
-		bidi:      bidi,
+	l.l = shapeSpans(spans, s.Font, s.lineHeight(), width)
+	if width > 0 {
+		l.n = max(1, l.l.n)
 	}
-	if !composing && ready {
-		lc.m[k] = l
-		if d.wrap.on && n != d.wrap.estimate(side, line, s) { // 估的不对：tops 按排出来的单行改
-			d.wrap.shaped(side, line, s)
-		}
-	}
-	lc.widest[side] = max(lc.widest[side], w)
+	l.w, l.lt = l.l.w, l.l.h/float32(l.n)
 	return l
 }

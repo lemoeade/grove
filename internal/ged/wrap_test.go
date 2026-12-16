@@ -114,13 +114,12 @@ func TestWrapTypingBigFile(t *testing.T) {
 	if !testutil.Race && frames > testutil.Budget(1200*time.Millisecond) {
 		t.Errorf("打 300 个字，画用了 %v CPU（墙上一共 %v）", frames, time.Since(start))
 	}
-	if n := d.nrows(); d.wrap.tops.len() != n || d.wrap.etops.len() != n || n != 100000+6+1 {
-		t.Fatalf("行 %d，tops %d，etops %d", n, d.wrap.tops.len(), d.wrap.etops.len())
+	if n := d.nrows(); len(d.wrap.tops.n) != n || len(d.wrap.etops.n) != n || n != 100000+6+1 {
+		t.Fatalf("行 %d，tops %d，etops %d", n, len(d.wrap.tops.n), len(d.wrap.etops.n))
 	}
 	got := slices.Clone(d.wrap.etops.n)
-	d.wrap.etopsDirty = true
-	d.wrap.ensureETops()
-	if !slices.Equal(got, d.wrap.etops.n) {
+	d.wrap.redo()
+	if !slices.Equal(got, d.wrap.sums(&st, true).n) {
 		t.Errorf("一行行改的 etops 和整个重算的不一样")
 	}
 }

@@ -19,16 +19,6 @@ type folder struct {
 	manual   map[int]bool     // FoldSelection 手动折起来的头一行：在范围外编辑时保留，不被 fix 清掉
 	hover    bool             // 指针在行号那块上（画能折的箭头）
 	ellipses map[int]wui.Rect // 这一帧折起来的行后面那个“⋯”在哪（本地坐标）
-	canCache map[int]bool     // 按行缓存 can(line) 结果，避免悬停装订线时每帧重复分词和括号扫描
-	canVer   uint64           // canCache 对应的 linesVer
-	canTab   int
-	canLang  *editor.Language
-}
-
-// clearCanCache 清空 can(line) 缓存。
-func (fo *folder) clearCanCache() {
-	fo.canCache = nil
-	fo.canVer = 0
 }
 
 // sorted 是折起来的行（头一行，从小到大）。
@@ -58,6 +48,17 @@ func (fo *folder) rows() []Row {
 	return rows
 }
 
+// closer 是第 line 行行尾的开括号在哪一行配上；行尾不是开括号、没配上的 ok 为 false。
+func (fo *folder) closer(line int) (at int, ok bool) {
+	d := fo.d
+	open, ok := d.trailingOpener(line, d.lines[1][line])
+	if !ok {
+		return 0, false
+	}
+	_, m, ok := d.matchBracket(1, pos{line, open})
+	return m.line, ok && m.line > line
+}
+
 // end 是第 line 行能折到第几行（含），不能折 ok 为 false。
 func (fo *folder) end(line int) (int, bool) {
 	d := fo.d
@@ -69,21 +70,13 @@ func (fo *folder) end(line int) (int, bool) {
 	if line < 0 || line >= n-1 {
 		return 0, false
 	}
-	s := lines[line]
 	tab := d.tabSize()
-	in := indentCols(s, tab)
+	in := indentCols(lines[line], tab)
 	if in < 0 {
 		return 0, false
 	}
-	if open, ok := d.trailingOpener(line, s); ok {
-		if _, m, ok := d.matchBracket(1, pos{line, open}); ok {
-			switch {
-			case m.line > line+1:
-				return m.line - 1, true
-			case m.line == line+1:
-				return 0, false
-			}
-		}
+	if at, ok := fo.closer(line); ok {
+		return at - 1, at > line+1
 	}
 	end := line
 	for i := line + 1; i < n; i++ {
@@ -99,47 +92,20 @@ func (fo *folder) end(line int) (int, bool) {
 	return end, end > line
 }
 
-// can 是第 line 行能不能折（画行号右边的箭头用，按行缓存结果，按 linesVer / 语言 / 制表符校验）。
+// can 是第 line 行能不能折（画行号右边的箭头用）：同 end，但按缩进折的不用找到哪。
 func (fo *folder) can(line int) bool {
 	d := fo.d
-	if d.bare {
-		return false
-	}
 	lines := d.lines[1]
-	if line < 0 || line >= len(lines)-1 {
+	if d.bare || line < 0 || line >= len(lines)-1 {
 		return false
 	}
 	tab := d.tabSize()
-	if fo.canCache == nil || fo.canVer != d.linesVer || fo.canTab != tab || fo.canLang != d.lang {
-		fo.canCache = nil
-		fo.canVer, fo.canTab, fo.canLang = d.linesVer, tab, d.lang
-	}
-	if v, ok := fo.canCache[line]; ok {
-		return v
-	}
-	res := fo.computeCan(line, lines, tab)
-	if fo.canCache == nil || len(fo.canCache) >= 4096 {
-		fo.canCache = make(map[int]bool, 64)
-	}
-	fo.canCache[line] = res
-	return res
-}
-
-func (fo *folder) computeCan(line int, lines []string, tab int) bool {
-	d := fo.d
 	in := indentCols(lines[line], tab)
 	if in < 0 {
 		return false
 	}
-	if open, ok := d.trailingOpener(line, lines[line]); ok {
-		if _, m, ok := d.matchBracket(1, pos{line, open}); ok {
-			switch {
-			case m.line > line+1:
-				return true
-			case m.line == line+1:
-				return false
-			}
-		}
+	if at, ok := fo.closer(line); ok {
+		return at > line+1
 	}
 	for i := line + 1; i < min(len(lines), line+50); i++ {
 		if c := indentCols(lines[i], tab); c >= 0 {
@@ -244,22 +210,14 @@ func (fo *folder) ranges() []foldRange {
 		for len(stack) > 0 && stack[len(stack)-1] < i {
 			stack = stack[:len(stack)-1]
 		}
-		s := lines[i]
-		if indentCols(s, tab) < 0 {
+		if indentCols(lines[i], tab) < 0 {
 			continue
 		}
-		end, ok := indentEnd[i], indentEnd[i] > i
-		if open, hasOpen := d.trailingOpener(i, s); hasOpen {
-			if _, m, found := d.matchBracket(1, pos{i, open}); found {
-				switch {
-				case m.line > i+1:
-					end, ok = m.line-1, true
-				case m.line == i+1:
-					ok = false
-				}
-			}
+		end := indentEnd[i]
+		if at, ok := fo.closer(i); ok {
+			end = at - 1
 		}
-		if ok {
+		if end > i {
 			out = append(out, foldRange{i, end, len(stack) + 1})
 			stack = append(stack, end)
 		}
@@ -370,11 +328,7 @@ func (fo *folder) command(cmd editor.Command) (done, ok bool) {
 	case editor.FoldSelection:
 		a, b := d.sel.span()
 		if b.line > a.line {
-			fo.folded[a.line] = b.line
-			if fo.manual == nil {
-				fo.manual = map[int]bool{}
-			}
-			fo.manual[a.line] = true
+			fo.folded[a.line], fo.manual[a.line] = b.line, true
 			fo.after()
 		}
 		return true, true
@@ -413,13 +367,11 @@ func (fo *folder) after() {
 	}
 	hide(&d.sel.a)
 	hide(&d.sel.b)
-	if len(d.extra) > 0 {
-		for i := range d.extra {
-			hide(&d.extra[i].a)
-			hide(&d.extra[i].b)
-		}
-		normalizeCursors(d, false)
+	for i := range d.extra {
+		hide(&d.extra[i].a)
+		hide(&d.extra[i].b)
 	}
+	d.clampCursors()
 }
 
 // hiddenBy 是第 line 行藏在哪一行的折叠里（最外层的头一行）。
@@ -485,45 +437,41 @@ func (fo *folder) inGutter(x float32, g geom) bool {
 }
 
 // paintMark 画第 line 行行号右边的折叠箭头：折着的一直画（›），能折的指针在行号那块上时才画（⌄），像 VS Code。
-func (fo *folder) paintMark(p *wui.Painter, x0, y float32, line int, g geom, s *Style) {
-	folded := fo.has(line)
+func (fo *folder) paintMark(c *cell) {
+	folded := fo.has(c.line)
 	if !folded {
 		if !fo.hover {
 			return
 		}
 		// can 要这一行的分词状态（行尾的括号是不是在注释、字符串里）：画的时候只用这一帧的预算算，没算到的先不画箭头
 		// （下一帧接着算）——不然刚跳到大文件末尾时指针一进行号那块，这一帧就同步从头分到这里，卡住几百毫秒。
-		if _, _, ok := fo.d.stateNow(1, line); !ok || !fo.can(line) {
+		if _, _, ok := fo.d.stateNow(1, c.line); !ok || !fo.can(c.line) {
 			return
 		}
 	}
-	c := s.Code.LineNumber
-	cx, cy := x0+g.numR+4+foldGutterW/2, y+g.lh/2
+	x, y := c.box.X+c.g.numR+4+foldGutterW/2, c.box.Y+c.g.lh/2
 	const k = 3.5
+	arrow := [][2]float32{{x - k, y - k/2}, {x, y + k/2}, {x + k, y - k/2}}
 	if folded {
-		pts := [3][2]float32{{cx - k/2, cy - k}, {cx + k/2, cy}, {cx - k/2, cy + k}}
-		p.StrokePolyline(pts[:], 1.3, c)
-		return
+		arrow = [][2]float32{{x - k/2, y - k}, {x + k/2, y}, {x - k/2, y + k}}
 	}
-	pts := [3][2]float32{{cx - k, cy - k/2}, {cx, cy + k/2}, {cx + k, cy - k/2}}
-	p.StrokePolyline(pts[:], 1.3, c)
+	c.p.StrokePolyline(arrow, 1.3, c.s.Code.LineNumber)
 }
 
 // paintEllipsis 在折起来的那一行的字后面画一个“⋯”的小框（点了展开），记下它在哪（本地坐标）。
-func (fo *folder) paintEllipsis(p *wui.Painter, r wui.Rect, l *lineLayout, line int, sx, y float32, g geom, s *Style) {
-	if !fo.has(line) {
+func (fo *folder) paintEllipsis(c *cell) {
+	if !fo.has(c.line) {
 		return
 	}
-	x := sx + l.w + g.cw
-	box := wui.Rect{X: x, Y: y + 3, W: 2.4 * g.cw, H: g.lh - 6}
-	p.Fill(box, s.Code.LineNumber.Alpha(0.18), 3)
-	gs := fo.d.cache.dotsGlyphs(s.Font)
-	base := y + (g.lh-(g.asc+g.desc))/2 + g.asc
-	p.Glyphs(gs, box.X+(box.W-glyphsW(gs))/2, base, s.Code.LineNumber)
+	box := wui.Rect{X: c.sx + c.l.w + c.g.cw, Y: c.box.Y + 3, W: 2.4 * c.g.cw, H: c.g.lh - 6}
+	col := c.s.Code.LineNumber
+	c.p.Fill(box, col.Alpha(0.18), 3)
+	gs := wui.Shape("⋯", c.s.Font)
+	c.p.Glyphs(gs, box.X+(box.W-glyphsW(gs))/2, c.g.baseline(c.box.Y), col)
 	if fo.ellipses == nil {
 		fo.ellipses = map[int]wui.Rect{}
 	}
-	fo.ellipses[line] = wui.Rect{X: box.X - r.X, Y: box.Y - r.Y, W: box.W, H: box.H}
+	fo.ellipses[c.line] = wui.Rect{X: box.X - c.view.X, Y: box.Y - c.view.Y, W: box.W, H: box.H}
 }
 
 // ellipsisAt 是 (x, y)（本地坐标）点在哪一行的“⋯”上。
@@ -536,57 +484,30 @@ func (fo *folder) ellipsisAt(x, y float32) (int, bool) {
 	return 0, false
 }
 
-// shiftRange 按已知编辑区间 [at, at+del) → [at, at+add) 挪折叠并校验，避免在已知范围时再扫整篇行切片。
-func (fo *folder) shiftRange(at, del, add int) {
-	if len(fo.folded) == 0 {
-		return
-	}
-	delta := add - del
-	oneLine := del == 1 && add == 1 // 只改了第 at 行，行数没变
-	editEnd := at + del
-	out := map[int]int{}
-	var outManual map[int]bool
-	markManual := func(h int) {
-		if outManual == nil {
-			outManual = map[int]bool{}
-		}
-		outManual[h] = true
-	}
-	for h, end := range fo.folded {
-		man := fo.manual[h]
-		switch {
-		case h < at:
-			if man && end >= editEnd {
-				end += delta
-			}
-			out[h] = end
-			if man {
-				markManual(h)
-			}
-		case h == at && oneLine:
-			out[h] = end
-			if man {
-				markManual(h)
-			}
-		case h >= editEnd:
-			out[h+delta] = end + delta
-			if man {
-				markManual(h + delta)
+// shift 在内容改了几处以后挪折叠：改的那段前面的不动，后面的跟着挪行号，头一行在改的那段里的丢掉
+// ——只改了头一行这一行的（在折起来的那行上打字，光标就在那里）留着。折到哪由 fix 按现在的字重算，手动折的跟着挪。
+func (fo *folder) shift(edits []lineEdit) {
+	folded, manual := fo.folded, fo.manual
+	fo.folded, fo.manual = make(map[int]int, len(folded)), map[int]bool{}
+next:
+	for h, end := range folded {
+		man := manual[h]
+		for _, e := range edits {
+			switch n := e.add - e.del; {
+			case h >= e.at+e.del:
+				h, end = h+n, end+n
+			case h > e.at || h == e.at && (e.del != 1 || e.add != 1):
+				continue next
+			case man && end >= e.at+e.del:
+				end += n
 			}
 		}
+		fo.folded[h] = end
+		if man {
+			fo.manual[h] = true
+		}
 	}
-	fo.folded, fo.manual = out, outManual
 	fo.fix()
-}
-
-// shift 在内容从 before 变成 now 以后挪折叠：改的那段前面的不动，后面的跟着挪行号，头一行在改的那段里的丢掉
-// ——只改了头一行这一行的（在折起来的那行上打字，光标就在那里）留着；然后按现在的字重算每个折到哪（不能折了的丢掉）。
-func (fo *folder) shift(before, now []string) {
-	if len(fo.folded) == 0 {
-		return
-	}
-	first, del, add := diffSpan(before, now)
-	fo.shiftRange(first, del, add)
 }
 
 // imports 折起前 200 行里第一段能折的导入（import ( / import { / use {……），折了返回 true。

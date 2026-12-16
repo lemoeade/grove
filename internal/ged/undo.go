@@ -64,11 +64,9 @@ func (u *undoLog) edit(b *text.Buffer, kind editKind, do func()) {
 // undoMark 是撤销分组在一串 Edit 之前的样子（squash 按它把这串合成一步）。
 type undoMark struct{ n, last int }
 
-// mark 记下现在的撤销分组（b 不是 nil 时先 sync）。
+// mark 记下现在的撤销分组。
 func (u *undoLog) mark(b *text.Buffer) undoMark {
-	if b != nil {
-		u.sync(b)
-	}
+	u.sync(b)
 	m := undoMark{n: len(u.undos)}
 	if m.n > 0 {
 		m.last = u.undos[m.n-1]
@@ -91,16 +89,6 @@ func (u *undoLog) squash(m undoMark) {
 		u.undos[m.n-1] = m.last + 1
 	} else {
 		u.undos = append(u.undos, 1)
-	}
-}
-
-// group 让 f 里的几次 Edit（一个 Transact）在撤销分组里算一步。
-func (u *undoLog) group(b *text.Buffer, f func()) {
-	u.sync(b)
-	n0 := len(u.undos)
-	f()
-	if len(u.undos) > n0+1 {
-		u.undos = append(u.undos[:n0], 1)
 	}
 }
 

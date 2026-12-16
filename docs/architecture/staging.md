@@ -172,8 +172,8 @@ widgets, and it knows nothing about Grove's theme or `internal/ui`. The UI-side 
 needs (Go promotes them to `Diff`, so callers still write `d.X`):
 
 - `diffLayer`: the model of what is compared: both sides' lines and language, aligned rows, word ranges, tokenizer states
-  and bracket depths; loading buffers (`SetBuffer` / `SetBuffers`) and splicing inline edits into the line list
-  (`spliceLines`) are in `ged/source.go`. While you type in a diff only the new side changes, so `applyDiffEdit` goes on
+  and bracket depths; loading buffers (`SetBuffer` / `SetBuffers`) and carrying inline edits into the line list
+  (`edited`, `flush`) are in `ged/source.go`. While you type in a diff only the new side changes, so `flush` goes on
   from the last alignment (`linediff.Aligner`): it renumbers the edited lines, reuses its buffers and runs the same
   histogram diff, so the rows are exactly those of `AlignTrim` (`TestAlignerMatchesAlignTrim`,
   `TestDiffEditsMatchFreshDiff`). `TrimCaches` drops it when the tab is hidden.
@@ -296,9 +296,9 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
   deleting within 1 s into one group; if the buffer version doesn't match — something else changed it — the groups are
   cleared); `undo` calls `Buf.Undo` / `Redo` that many times per group and puts the caret at `changedEnd`. (A
   command applied at several carets is wrapped in one `Buffer.Transact`, so it is one undo step.)
-- After a change it immediately runs `reload` → `update`: if the old side didn't change, it keeps the fold expansions, the
-  old side's layouts and the selection, discarding only the new side's layouts and tokenizer states. If the old side changed too (a hunk was
-  staged), the folds reset but the carets stay.
+- After a change `edited` → `flush` replaces the changed lines and keeps the fold expansions, the scroll position, the old
+  side's layouts and the new side's layouts outside the change; `update` does the same for a change made elsewhere that
+  left the old side alone. If the old side changed too (a hunk was staged), the folds reset but the carets stay.
 - Key events carry the pointer's position too: only pointer events are left to the hunk buttons and the find bar, or
   typing would be lost while the pointer rests on them.
 - The caret doesn't blink (no extra frames while idle; see [the editor section of
@@ -337,10 +337,9 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
   one side). `tops` holds each row's screen-line count with its prefix sums in a Fenwick tree (`lineSums` in
   `linesums.go`: changing one row, `top(i)` and `rowIndex(v)` are O(log n)). Lines not yet laid out are estimated by cell
   count (wide characters count as two); when a laid-out line differs from the estimate, the single-pane editor changes just
-  that row (`wrapState.shaped`), and the diff marks `topsDirty` to recompute it — so the visible stretch is exact and the
-  unseen part above is estimated. Typing in the single-pane editor without folds replaces only the changed rows of `tops`
-  and `etops` (`update` records a `wrapEdit`, `refold` applies it through `wrapState.edited`); everything else (folds,
-  width, font, the diff) rebuilds them.
+  that row (`wrapState.shaped`), and the diff recomputes them all — so the visible stretch is exact and the unseen part
+  above is estimated. Typing in the single-pane editor without folds replaces only the changed rows of `tops` and `etops`
+  (`wrapState.edited`); everything else (folds, width, font, the diff) rebuilds them (`redo`).
 - Without wrapping, `top(i)` / `rowIndex(v)` are just i / v; scrolling, clicking, painting, the overview ruler and
   previous / next change all ask them instead. The kth wrapped line is painted at `top(i)+k` (`rowY`), `posAt` asks
   `IndexAt` by wrapped line, and ↑ ↓ first move among a line's wrapped lines (`vertical`).
@@ -466,7 +465,7 @@ when the new side is empty; `rowOfLine` expands folds and `want` scrolls there).
 
 - `TestAlignTrim`, `TestExpandMore` (expanding the whole run when few remain), `TestOccurrences` (all-whitespace and
   multi-line selections aren't highlighted).
-- `TestSpliceLines` / `TestSetBufferTyping` / `TestLinesOf` (`ged/source.go`: inline edits spliced into the line list).
+- `TestEditedLines` / `TestSetBufferTyping` / `TestLinesOf` (`ged/source.go`: inline edits carried into the line list).
 - `TestChangedEnd` / `TestWordMoves` (the caret after undo, moving by word), `TestChangeAfter` (the change a fold bar finds).
 - `TestEditCommands` / `TestAutoClose` / `TestEditCommandUndo` / `TestCommandLookup` / `TestMatchBracket` / `TestReplace`.
 - Multiple carets (`ged/multi.go`): `TestMultiCursorCommands` / `TestMultiCursorTypeUndo` / `TestMultiCursorCopyPaste` /

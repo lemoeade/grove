@@ -1,7 +1,6 @@
 package ged
 
 import (
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -17,7 +16,6 @@ type occurs struct {
 	text string  // 这一帧选中的字（或停稳了的光标下的词，见 pick）
 	word bool    // text 是光标下的词（整词才算，见 tick），不是选中的字
 	rest occRest // 光标停在哪个词上、停了多久（tick）
-	buf  []int   // paintCell 复用的单行匹配偏移缓冲（零分配）
 }
 
 // occurMax 是选中的字多长以内才涂别处一样的（再长就不像是在看“这个词还在哪用了”）。
@@ -114,14 +112,13 @@ func (oc *occurs) pick() string {
 	return t
 }
 
-// inBuf 是 side 那边第 line 行里和选中的字（或光标下的词，整词）一样的几处（复用 oc.buf，仅供本行即时绘制）。
-func (oc *occurs) inBuf(side, line int) []int {
+// in 是 side 那边第 line 行里和选中的字（或光标下的词，整词）一样的几处。
+func (oc *occurs) in(side, line int) (out []int) {
 	d := oc.d
 	if oc.text == "" || line < 0 || line >= len(d.lines[side]) {
 		return nil
 	}
 	src := clean(d.lines[side][line])
-	out := oc.buf[:0]
 	a, _ := d.sel.span()
 	own := a.off
 	if oc.word {
@@ -130,7 +127,6 @@ func (oc *occurs) inBuf(side, line int) []int {
 	for at := 0; ; {
 		k := strings.Index(src[at:], oc.text)
 		if k < 0 {
-			oc.buf = out
 			return out
 		}
 		o := at + k
@@ -142,15 +138,6 @@ func (oc *occurs) inBuf(side, line int) []int {
 			out = append(out, o)
 		}
 	}
-}
-
-// in 返回独立的切片副本，供导出接口与测试安全持有。
-func (oc *occurs) in(side, line int) []int {
-	hits := oc.inBuf(side, line)
-	if len(hits) == 0 {
-		return nil
-	}
-	return slices.Clone(hits)
 }
 
 // wholeWord 是 src[a:b] 前后都不挨着标识符的字。

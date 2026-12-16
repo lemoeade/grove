@@ -9,7 +9,6 @@ import (
 	"net/http/httptest"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"testing/fstest"
 )
@@ -186,36 +185,6 @@ func TestPageHardening(t *testing.T) {
 		if !strings.Contains(js, needle) {
 			t.Errorf("page.js 缺少安全加固项 %q", needle)
 		}
-	}
-}
-
-// countingFS 统计 Open 次数，验证 assetHandler 的内存缓存避免重复解压 .gz。
-type countingFS struct {
-	fs.FS
-	opens atomic.Int64
-}
-
-func (c *countingFS) Open(name string) (fs.File, error) {
-	c.opens.Add(1)
-	return c.FS.Open(name)
-}
-
-func TestAssetHandlerCache(t *testing.T) {
-	base := fstest.MapFS{"big.js.gz": {Data: gz(t, "console.log('ok')")}}
-	cfs := &countingFS{FS: base}
-	h := assetHandler(cfs)
-	h.retain()
-	defer h.release()
-	for range 5 {
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "wbrender://localhost/big.js", nil))
-		if w.Code != 200 || w.Body.String() != "console.log('ok')" {
-			t.Fatalf("code=%d body=%q", w.Code, w.Body.String())
-		}
-	}
-	// 第一次会先 Stat("big.js") 一次再 Open("big.js.gz") 一次；后续 4 次命中缓存不应再 Open
-	if got := cfs.opens.Load(); got > 2 {
-		t.Errorf("重复解压了 %d 次，应缓存命中", got)
 	}
 }
 

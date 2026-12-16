@@ -3,6 +3,8 @@ package ged
 import (
 	"strings"
 	"time"
+
+	wui "github.com/egoist/mygo/ui"
 )
 
 // dwell 是指针在字上停稳（单栏编辑器报 Style.Hover 用）：停在哪个字上、停到的时候、报过没有。
@@ -16,7 +18,6 @@ type dwell struct {
 }
 
 // track 记指针停在哪个字上（Style.Hover）：换了字重新计时，出了正文（行号、过了行尾、概览条）算走了。
-// 直接复用调用方传入的 g 与已缓存的 l.w 判断是否越过行尾，不再经过 CharBox → geomNow → Font.Metrics。
 func (dw *dwell) track(x, y float32, i int, inBar bool, g geom, s *Style) {
 	d := dw.d
 	on := d.plain && !inBar && i >= 0 && x >= g.paneX[1]+g.textX && !d.selecting && len(d.lines[1]) > 0
@@ -29,11 +30,8 @@ func (dw *dwell) track(x, y float32, i int, inBar bool, g geom, s *Style) {
 		} else if note = dw.onNote(x, y, p.line, g, s); note {
 			p.off = 0 // 在淡字上挪来挪去不重新计时
 		} else if !d.wrap.on {
-			l := d.cache.line(1, p.line, s)
-			endX := g.paneX[1] + g.textX - d.scrollX[1] + l.w
-			if x > endX+g.cw/2 {
-				on = false // 过了行尾
-			}
+			end := g.paneX[1] + g.textX - d.scrollX[1] + d.cache.line(1, p.line, s).w
+			on = x <= end+g.cw/2 // 过了行尾不算
 		}
 	}
 	if !on {
@@ -59,12 +57,12 @@ func (dw *dwell) onNote(x, y float32, line int, g geom, s *Style) bool {
 		if n.Line != line || n.Text == "" {
 			continue
 		}
-		b, ok := d.CharBox(line, int(d.cache.line(1, line, s).srcLen))
+		b, ok := d.CharBox(line, d.cache.line(1, line, s).size())
 		if !ok || y < b.Y || y >= b.Y+b.H {
 			return false
 		}
 		pad := float32(len(n.Text)-len(strings.TrimLeft(n.Text, " "))) * g.cw
-		return x >= b.X+pad && x < b.X+glyphsW(d.cache.shapeCached(n.Text, s.Font))
+		return x >= b.X+pad && x < b.X+glyphsW(wui.Shape(n.Text, s.Font))
 	}
 	return false
 }

@@ -15,7 +15,6 @@ import (
 	"net/http"
 	"path"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -40,76 +39,21 @@ func Register() error {
 	if err != nil {
 		return err
 	}
-	store := assetHandler(sub)
-	if err := mygo.Protocol.Handle(scheme, store); err != nil {
-		return err
-	}
-	registeredAssets.Store(store)
-	return nil
+	return mygo.Protocol.Handle(scheme, assetHandler(sub))
 }
 
-// registeredAssets 指向当前注册给 wbrender:// 协议的资源缓存，供 webBackend 在生命周期结束时清空。
-var registeredAssets atomic.Pointer[assetStore]
-
-// assetStore 给 fsys 里的文件：有原样的给原样的，没有就找 <名字>.gz 解开了给；别的（目录、找不到）404。
-// 解压后的内容只在 WebView 存活期间缓存在内存里，避免重连时反复解压；最后一个 WebView 关闭（含 IdleClose）时
-// 清空缓存，避免空闲时常驻几 MB–几十 MB 的未压缩脚本。
-type assetStore struct {
-	fsys   fs.FS
-	mu     sync.RWMutex
-	cache  map[string][]byte
-	active int
-	epoch  uint64
-}
-
-func assetHandler(fsys fs.FS) *assetStore {
-	return &assetStore{fsys: fsys}
-}
-
-func (s *assetStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
-	s.mu.RLock()
-	data, ok := s.cache[name]
-	epoch := s.epoch
-	s.mu.RUnlock()
-	if !ok {
-		var err error
-		data, err = readAsset(s.fsys, name)
+// assetHandler 给 fsys 里的文件：有原样的给原样的，没有就找 <名字>.gz 解开了给。别的（目录、找不到）404。
+// 解开的不留：一个页面每个脚本只要一次。
+func assetHandler(fsys fs.FS) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+		data, err := readAsset(fsys, name)
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		s.mu.Lock()
-		// 仅在仍有存活 WebView 且代际未变时写入缓存，避免空闲后晚到的请求把几 MB 解压脚本留在内存里
-		if s.epoch == epoch && s.active > 0 {
-			if s.cache == nil {
-				s.cache = map[string][]byte{}
-			}
-			s.cache[name] = data
-		}
-		s.mu.Unlock()
-	}
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
-}
-
-// retain 登记一个存活中的 WebView。
-func (s *assetStore) retain() {
-	s.mu.Lock()
-	s.active++
-	s.mu.Unlock()
-}
-
-// release 登记一个 WebView 已销毁；没有存活中的 WebView 时清空解压缓存。
-func (s *assetStore) release() {
-	s.mu.Lock()
-	if s.active > 0 {
-		s.active--
-	}
-	if s.active == 0 {
-		s.epoch++
-		s.cache = nil
-	}
-	s.mu.Unlock()
+		http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+	})
 }
 
 // readAsset 读 fsys 里的 name，没有就读 name.gz 解开。
@@ -132,22 +76,12 @@ func readAsset(fsys fs.FS, name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer zr.Close()
-	data, err := io.ReadAll(zr)
-	if err != nil {
-		return nil, err
-	}
-	if err := zr.Close(); err != nil {
-		return nil, err
-	}
-	return data, nil
+	return io.ReadAll(zr)
 }
 
 // webBackend 是看不见的 web view：建了不放 ui.WebView 元素，它就只在后台跑页面。
 type webBackend struct {
-	v     *mygo.WebView
-	store *assetStore
-	once  sync.Once
+	v *mygo.WebView
 }
 
 // webViewOptions 是渲染页的 WebView 选项：按不可信页面隔离（不能调 Go 绑定、收不到广播、默认拒绝权限与弹窗）。
@@ -191,100 +125,71 @@ func WebView(win *mygo.Window) func() (Backend, error) {
 		if err != nil {
 			return nil, err
 		}
-		store := registeredAssets.Load()
-		if store != nil {
-			store.retain()
-		}
-		p := v.Page()
-		var initialLoaded atomic.Bool
-		hardenPage(p, &initialLoaded)
-		loaded := make(chan error, 1)
-		var once sync.Once
-		done := func(err error) { once.Do(func() { loaded <- err }) }
-		off1 := p.OnDidFinishLoad(func() {
-			initialLoaded.Store(true)
-			done(nil)
-		})
-		off2 := p.OnDidFailLoad(func(e *mygo.LoadError) { done(e) })
-		defer off1()
-		defer off2()
-		if err := p.LoadURL(pageURL); err != nil {
+		if err := loadPage(v.Page()); err != nil {
 			v.Destroy()
-			if store != nil {
-				store.release()
-			}
 			return nil, err
 		}
-		select {
-		case err = <-loaded:
-		case <-time.After(10 * time.Second):
-			err = errors.New("render page did not load")
-		}
-		if err != nil {
-			v.Destroy()
-			if store != nil {
-				store.release()
-			}
-			return nil, err
-		}
-		return &webBackend{v: v, store: store}, nil
+		return &webBackend{v: v}, nil
 	}
 }
 
-// validRequest 校验传给页面的浮点参数，拦截 NaN / Inf / 负数，避免拼出非法 JS 或溢出。
-func validRequest(q Request) error {
-	if !finiteNonNeg(float64(q.Scale)) {
-		return &SourceError{Msg: fmt.Sprintf("invalid render scale: %v", q.Scale)}
+// loadPage 在 p 里打开渲染页，等它加载完。
+func loadPage(p *mygo.Page) error {
+	var loaded atomic.Bool
+	hardenPage(p, &loaded)
+	result := make(chan error, 1)
+	done := func(err error) {
+		select {
+		case result <- err:
+		default: // 已经有结果了
+		}
 	}
-	if !finiteNonNeg(float64(q.Size)) {
-		return &SourceError{Msg: fmt.Sprintf("invalid render size: %v", q.Size)}
+	defer p.OnDidFinishLoad(func() {
+		loaded.Store(true)
+		done(nil)
+	})()
+	defer p.OnDidFailLoad(func(e *mygo.LoadError) { done(e) })()
+	if err := p.LoadURL(pageURL); err != nil {
+		return err
+	}
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(10 * time.Second):
+		return errors.New("render page did not load")
+	}
+}
+
+// finite 是 f 是放得进 float32 的非负数（NaN、Inf、负数、溢出的都不是）。
+func finite(f float64) bool { return f >= 0 && f <= math.MaxFloat32 }
+
+// validRequest 拦下不像话的缩放和字号，免得拼出来的 JS 不对。
+func validRequest(q Request) error {
+	if !finite(float64(q.Scale)) || !finite(float64(q.Size)) {
+		return &SourceError{Msg: fmt.Sprintf("invalid render scale %v or size %v", q.Scale, q.Size)}
 	}
 	return nil
 }
 
-func finiteNonNeg(f float64) bool {
-	return !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0
-}
-
-func finitePos32(f float64) (float32, bool) {
-	if math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 {
-		return 0, false
-	}
-	f32 := float32(f)
-	if math.IsNaN(float64(f32)) || math.IsInf(float64(f32), 0) || f32 <= 0 {
-		return 0, false
-	}
-	return f32, true
-}
-
-// parseRenderOutput 校验并解出 wbRender 返回的结果（宽高必须是有限正数，depth 有限非负）。
+// parseRenderOutput 解出 wbRender 返回的结果；宽高要是正数，depth 不能是负的。
 func parseRenderOutput(v any) (Output, error) {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return Output{}, errors.New("bad result from the render page")
 	}
-	wf, _ := m["w"].(float64)
-	hf, _ := m["h"].(float64)
-	w, okW := finitePos32(wf)
-	h, okH := finitePos32(hf)
-	if !okW || !okH {
-		return Output{}, fmt.Errorf("invalid picture dimensions from the render page: %v x %v", wf, hf)
+	w, _ := m["w"].(float64)
+	h, _ := m["h"].(float64)
+	depth, _ := m["depth"].(float64)
+	out := Output{W: float32(w), H: float32(h), Depth: float32(depth)}
+	if !finite(w) || !finite(h) || !finite(depth) || out.W == 0 || out.H == 0 {
+		return Output{}, fmt.Errorf("invalid picture size from the render page: %v x %v, depth %v", w, h, depth)
 	}
-	var depth float32
-	if df, hasDepth := m["depth"].(float64); hasDepth {
-		if !finiteNonNeg(df) || math.IsInf(float64(float32(df)), 0) {
-			return Output{}, fmt.Errorf("invalid picture depth from the render page: %v", df)
-		}
-		depth = float32(df)
-	}
-	out := Output{W: w, H: h, Depth: depth}
-	if s, _ := m["svg"].(string); s != "" {
-		out.SVG = s
+	if out.SVG, _ = m["svg"].(string); out.SVG != "" {
 		return out, nil
 	}
-	s, _ := m["png"].(string)
+	png, _ := m["png"].(string)
 	var err error
-	if out.PNG, err = base64.StdEncoding.DecodeString(s); err != nil || len(out.PNG) == 0 {
+	if out.PNG, err = base64.StdEncoding.DecodeString(png); err != nil || len(out.PNG) == 0 {
 		return Output{}, fmt.Errorf("bad picture from the render page: %v", err)
 	}
 	return out, nil
@@ -322,14 +227,9 @@ func evalError(msg string) error {
 }
 
 func (b *webBackend) Close() {
-	b.once.Do(func() {
-		if b.v != nil && !b.v.IsDestroyed() {
-			b.v.Destroy()
-		}
-		if b.store != nil {
-			b.store.release()
-		}
-	})
+	if !b.v.IsDestroyed() {
+		b.v.Destroy()
+	}
 }
 
 // js 是 s 的 JavaScript 字符串字面量。

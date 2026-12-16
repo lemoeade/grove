@@ -1,6 +1,8 @@
 package ged
 
 import (
+	"slices"
+
 	wui "github.com/egoist/mygo/ui"
 )
 
@@ -11,16 +13,15 @@ import (
 // sticky 是粘性滚动：这一帧两边吸在顶上的行，和指针在哪一行上。
 type sticky struct {
 	d     *Diff
-	rows  [2][]int          // 这一帧两边吸在顶上的行（从外到里）
-	buf   [2][stickyMax]int // 复用缓冲，每帧 prep 零分配
-	hover stickyHit         // 指针在吸着的哪一行上
+	rows  [2][]int  // 这一帧两边吸在顶上的行（从外到里）
+	hover stickyHit // 指针在吸着的哪一行上
 }
 
 // stickyMax 是最多吸几行。
 const stickyMax = 5
 
-// wantInto 把 side 那边这一帧该吸的行（从外到里）写入 dst 并返回结果切片。
-func (st *sticky) wantInto(side int, g geom, s *Style, dst []int) []int {
+// want 是 side 那边这一帧该吸的行（从外到里）。
+func (st *sticky) want(side int, g geom, s *Style) []int {
 	d := st.d
 	if s.Sticky == nil || g.lh <= 0 || len(d.lines[side]) == 0 {
 		return nil
@@ -29,9 +30,8 @@ func (st *sticky) wantInto(side int, g geom, s *Style, dst []int) []int {
 	if n <= 0 {
 		return nil
 	}
-	lh := g.lh
 	rowLine := func(k int) int { // 顶上吸了 k 行时，紧挨着它们下面那一行在 side 那边是第几行（对面多的空行往下找）
-		v := int((d.ScrollY + float32(k)*lh) / lh)
+		v := int((d.ScrollY + float32(k)*g.lh) / g.lh)
 		for i := d.wrap.rowIndex(v); i < d.nrows(); i++ {
 			if l := lineOf(d.row(i), side); l >= 0 {
 				return l
@@ -39,33 +39,14 @@ func (st *sticky) wantInto(side int, g geom, s *Style, dst []int) []int {
 		}
 		return 1 << 30
 	}
-	out := dst[:0]
-	for _, l := range s.Sticky(side, rowLine, n) {
-		if l >= 0 && l < len(d.lines[side]) {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
-// want 是 side 那边这一帧该吸的行（复用 st.buf[side]）。
-func (st *sticky) want(side int, g geom, s *Style) []int {
-	return st.wantInto(side, g, s, st.buf[side][:0])
+	return slices.DeleteFunc(slices.Clone(s.Sticky(side, rowLine, n)), func(l int) bool { return l < 0 || l >= len(d.lines[side]) })
 }
 
 // prep 每帧画之前算两边吸着的行。
 func (st *sticky) prep(g geom, s *Style) {
-	d := st.d
-	st.rows = [2][]int{}
-	if s.Sticky == nil {
-		return
-	}
-	if d.unified {
-		st.rows[1] = st.want(1, g, s)
-		return
-	}
-	for side := range 2 {
-		st.rows[side] = st.want(side, g, s)
+	st.rows = [2][]int{1: st.want(1, g, s)}
+	if !st.d.unified {
+		st.rows[0] = st.want(0, g, s)
 	}
 }
 
@@ -98,16 +79,15 @@ func (st *sticky) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			if st.hover == (stickyHit{side, k, true}) {
 				p.Fill(wui.Rect{X: x0, Y: y, W: pw, H: g.lh}, s.FoldHover, 0)
 			}
-			base := y + (g.lh-(g.asc+g.desc))/2 + g.asc
 			right := g.numR
 			if d.unified {
 				right = g.numR2
 			}
-			d.cache.paintNumber(p, line+1, x0+right, base, g.cw, s.Font, s.Code.LineNumber)
+			paintNumber(p, line, x0+right, g.baseline(y), s.Font, s.Code.LineNumber)
 			tx := x0 + g.textX
 			l := d.cache.line(side, line, s)
 			p.Clip(wui.Rect{X: tx, Y: y, W: max(0, x0+pw-tx), H: g.lh}, 0, func() {
-				l.paintText(p, tx-d.scrollX[side], y+(g.lh-l.lt)/2)
+				l.paint(p, tx-d.scrollX[side], y+(g.lh-l.lt)/2)
 			})
 		}
 		for i, a := range [3]float32{1, 0.5, 0.2} {

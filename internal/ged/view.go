@@ -2,9 +2,9 @@ package ged
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -194,6 +194,7 @@ type diffLayer struct {
 	nav     HunkNav  // 改动和在它们之间跳（hunks.go）
 	alignMemo
 	tokState
+	pending []lineEdit // 新的一边改了、还没跟上的（touch 记，flush 用掉）
 }
 
 // alignMemo 是跟着对齐好的行（diffLayer.aligned）算、留着下次用的。
@@ -208,7 +209,7 @@ type alignMemo struct {
 type viewCore struct {
 	wrap     wrapState // 自动换行（wrap.go）
 	dwell    dwell     // 指针在字上停稳（dwell.go）
-	style    Style     // 上一次 View 的样子按值存放（避免 View 逃逸 600B 到堆；是否已设看 cache.hasStyle）
+	style    Style     // 上一次刷新时的样子（还没挂上时是零值：Code 是 nil）
 	key      any
 	guide    guides      // 这一帧的缩进参考线
 	sticky   sticky      // 粘性滚动（sticky.go）
@@ -231,29 +232,15 @@ type viewCore struct {
 	m        *mount      // 挂在哪个窗口里（mount.go），没挂着为 nil
 }
 
-// setStyle 把本帧样式按值写进 viewCore 并标记已设置。
-func (d *viewCore) setStyle(s Style) {
-	d.style = s
-	d.cache.hasStyle = true
-}
-
-// hasStyle 返回 viewCore.style 是否已设置过。
-func (d *viewCore) hasStyle() bool {
-	return d.cache.hasStyle || d.style.Code != nil || d.style.Buf != nil || d.style.Tab > 0 || d.style.Wrap
-}
-
 // wrapState 是自动换行（wrap.go）。
 type wrapState struct {
-	d          *Diff
-	on         bool       // 这一帧 Style.Wrap
-	wrapW      [2]float32 // 两边折行的宽（layouts 是按它排的）
-	tops       lineSums   // rows 的每一行占几个“屏幕行”和前缀和（top(i) 是第 i 行从第几个屏幕行开始）；不换行时不用
-	etops      lineSums   // 同 tops，但每行都按估的折行数（RowOf / LineAtRow 用）：滚动时新排出来的行不会让它变
-	hasEdit    bool       // edit 是否有效（按值存放，避免 &wrapEdit{} 堆逃逸）
-	edit       wrapEdit   // 单栏刚改了字（update / applyPlainEdit 记下、refold 用掉）：tops 只换改了的几行
-	etopsDirty bool       // 行、宽、字体变了：etops 要重算（新排的行和估的不一样时不算）
-	topsDirty  bool       // 行变了、宽变了、新排的行和估的行数不一样：tops 要重算
-	wrapAt     int        // 开关换行前顶上的那行（rows 的下标），下一帧滚回它；-1 没有
+	d      *Diff
+	on     bool       // 这一帧 Style.Wrap
+	wrapW  [2]float32 // 两边折行的宽（layouts 是按它排的）
+	cw     float32    // 一个数字多宽（估的时候用）
+	tops   lineSums   // rows 的每一行占几个“屏幕行”和前缀和（top(i) 是第 i 行从第几个屏幕行开始）；不换行时不用
+	etops  lineSums   // 同 tops，但每行都按估的折行数（RowOf / LineAtRow 用）：滚动时新排出来的行不会让它变
+	wrapAt int        // 开关换行前顶上的那行（rows 的下标），下一帧滚回它；-1 没有
 }
 
 // editLayer 是 Diff 怎么改：就地编辑、光标和选区、选行，加上查找条（Find、search）、涂别处一样的字（occ）、
@@ -325,40 +312,18 @@ type lineKey struct{ side, line int }
 func NewDiff() *Diff {
 	d := &Diff{}
 	d.coll.open, d.hover, d.nav.cur, d.vp.want, d.side, d.anchor, d.goalX, d.wrap.wrapAt, d.search.cur = map[int]Reveal{}, -1, -1, -1, 1, -1, -1, -1, -1
-	d.linesVer, d.unitVer, d.refoldVer = 1, 1, 1
 	d.wrap.d, d.cache.d, d.vp.d, d.fold.d, d.hist.d, d.search.d, d.occ.d, d.mm.d, d.sticky.d, d.guide.d, d.menu.d, d.split.d, d.dwell.d, d.nav.d, d.coll.d = d, d, d, d, d, d, d, d, d, d, d, d, d, d, d
 	return d
 }
 
-// diffSpan 返回 before 变成 now 时最小改动区间：从 first 起旧的 del 行换成了新的 add 行。
-func diffSpan(before, now []string) (first, del, add int) {
-	first = firstDiff(before, now)
+// diffSpan 是 before 变成 now 最少换了哪几行。
+func diffSpan(before, now []string) lineEdit {
+	first := firstDiff(before, now)
 	q := 0
 	for q < len(before)-first && q < len(now)-first && before[len(before)-1-q] == now[len(now)-1-q] {
 		q++
 	}
-	return first, len(before) - first - q, len(now) - first - q
-}
-
-// normalizeCursors 在内容或折叠变动后把所有副光标夹到有效范围（clamp 为真时）并去重合并。
-func normalizeCursors(d *Diff, clamp bool) {
-	if len(d.extra) == 0 {
-		return
-	}
-	all := make([]selection, 0, len(d.extra)+1)
-	for _, e := range d.extra {
-		if clamp {
-			e = selection{side: 1, a: d.clampPos(e.a), b: d.clampPos(e.b)}
-		}
-		all = append(all, e)
-	}
-	all = append(all, d.sel)
-	all, prim := sortSels(all, len(all)-1)
-	d.sel = all[prim]
-	d.extra = append(append(d.extra[:0], all[:prim]...), all[prim+1:]...)
-	if len(d.extra) == 0 {
-		d.extra = nil
-	}
+	return lineEdit{at: first, del: len(before) - first - q, add: len(now) - first - q}
 }
 
 // Set 换上两边的内容：key 和上次一样就什么都不做（调用方拿两边的版本号当 key），不一样才调 load，
@@ -369,156 +334,47 @@ func (d *Diff) Set(key any, load func() (old, new []string), lang *editor.Langua
 		return false
 	}
 	if d.lang != lang {
-		d.aligned = nil // 换了语言：排好的字、分词状态、小地图、括号与折叠缓存都得重来
-		d.mm.lines = nil
-		d.cache.clearBrk()
-		d.fold.clearCanCache()
+		d.aligned = nil // 换了语言：排好的字、分词状态、小地图都得重来
 	}
 	d.key, d.lang = key, lang
 	old, new := load()
 	return d.update(old, new)
 }
 
-// applyPlainEdit 在单栏编辑器就地改完 d.lines[1]（[at, at+del) 换成 [at, at+add)）后直接做增量同步：
-// 跳过整篇 sameLines / firstDiff / 后缀扫描，按增量分词收敛结果只作废脏行的排版与小地图缓存，
-// 并增量更新自动换行、折叠与查找结果。
-func applyPlainEdit(d *Diff, at, del, add int) {
-	d.linesVer++
-	if at <= 2000 {
-		d.unitVer++
-	}
-	d.cache.clearBrk()
-	d.fold.clearCanCache()
-	d.wrap.hasEdit, d.wrap.edit = true, wrapEdit{at: at, del: del, add: add}
-	converged, dirtyEnd := d.syncEditTokens(1, at, del, add)
-	if len(d.states[0]) > at+1 {
-		d.states[0], d.depths[0] = d.states[0][:at+1], d.depths[0][:at+1]
-	}
-	if converged {
-		d.cache.applyEdit(1, at, del, add, dirtyEnd)
-		d.mm.applyEdit(at, del, add, dirtyEnd)
-	} else {
-		d.cache.dropFrom(at)
-		d.mm.dropFrom(at)
-	}
-	if d.sel.side == 1 {
-		d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
-	}
-	normalizeCursors(d, true)
-	d.fold.shiftRange(at, del, add)
-	d.refold()
-	if d.search.q != "" {
-		d.search.applyPlainEdit(at, del, add)
-	}
-}
-
-// applyDiffEdit 在 Diff 的新的一边（d.lines[1]）第 at 行起的 del 行换成了 add 行以后同步：接着上次的对齐重算改动，
-// 新的一边增量分词、只作废改了的行；旧的一边、折叠的展开、滚动位置都不动。
-func applyDiffEdit(d *Diff, at, del, add int) {
-	d.linesVer++
-	if at <= 2000 {
-		d.unitVer++
-	}
-	if d.al == nil {
-		d.al = linediff.NewAligner(d.lines[0], d.lines[1], d.trim)
-	} else {
-		d.al.Edit(d.lines[1], at, del, add)
-	}
-	d.setAligned(d.al.Rows(d.lines[0], d.lines[1]))
-	d.cache.clearBrk()
-	d.fold.clearCanCache()
-	converged, dirtyEnd := d.syncEditTokens(1, at, del, add)
-	if converged {
-		d.cache.applyEdit(1, at, del, add, dirtyEnd)
-	} else {
-		d.cache.dropSideFrom(1, at)
-	}
-	d.nav.clamp()
-	if d.sel.side == 1 {
-		d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
-	}
-	normalizeCursors(d, true)
-	d.refold()
-	if d.search.q != "" { // 内容变了：重找，当前那处留着（夹到新的个数里）
-		d.search.run()
-		d.search.cur = min(d.search.cur, len(d.search.matches)-1)
-	}
-}
-
-// update 换上两边的行，变了才重新对齐。旧的一边没变时留着折叠的展开、旧的一边排好的字、选中的字（夹到新的行里）。
+// update 换上两边的行，变了才重新对齐。旧的一边没变时（单栏：同一个文件改了）只跟上改了的那几行：折叠的展开、
+// 旧的一边排好的字、选中的字都留着。
 func (d *Diff) update(old, new []string) bool {
-	keep := d.aligned != nil && sameLines(old, d.lines[0])
-	beforeNew := d.lines[1]
-	if d.plain { // 单栏：只有一份行，内容变了也是同一个文件
-		keep = d.aligned != nil
-		if keep && sameLines(new, beforeNew) {
-			return false
-		}
-		d.lines = [2][]string{new, new}
+	if d.plain { // 单栏只有一份行
+		old = new
 	}
-	if keep && !d.plain && sameLines(new, beforeNew) {
+	before := d.lines[1]
+	keep := d.aligned != nil && (d.plain || sameLines(old, d.lines[0]))
+	if keep && sameLines(new, before) {
 		return false
 	}
-	if !d.plain {
-		d.lines = [2][]string{old, new}
-	}
-	if keep && !d.plain { // Diff 的新的一边改了，旧的没动
-		first, del, add := diffSpan(beforeNew, new)
-		applyDiffEdit(d, first, del, add)
+	d.lines = [2][]string{old, new}
+	if keep {
+		d.touch(diffSpan(before, new))
+		d.flush()
 		return true
 	}
-	d.linesVer++
+	d.pending = nil
 	d.align()
-	d.cache.clearBrk()
-	d.fold.clearCanCache()
-	if keep && d.plain { // 单栏：增量同步分词状态，按收敛结果精确作废缓存
-		first, del, add := diffSpan(beforeNew, new)
-		if first <= 2000 {
-			d.unitVer++
-		}
-		d.wrap.hasEdit, d.wrap.edit = true, wrapEdit{at: first, del: del, add: add}
-		converged, dirtyEnd := d.syncEditTokens(1, first, del, add)
-		if len(d.states[0]) > first+1 {
-			d.states[0], d.depths[0] = d.states[0][:first+1], d.depths[0][:first+1]
-		}
-		if converged {
-			d.cache.applyEdit(1, first, del, add, dirtyEnd)
-			d.mm.applyEdit(first, del, add, dirtyEnd)
-		} else {
-			d.cache.dropFrom(first)
-			d.mm.dropFrom(first)
-		}
-		if d.sel.side == 1 {
-			d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
-		}
-		normalizeCursors(d, true)
-		d.fold.shiftRange(first, del, add)
-		d.refold()
-		if d.search.q != "" {
-			d.search.applyPlainEdit(first, del, add)
-		}
-		return true
-	}
-	d.unitVer++
 	d.coll.reset()
-	d.states, d.depths = [2][]uint64{}, [2][]int32{}
-	d.cache.reset()
-	d.mm.lines = nil
 	d.nav.cur = -1
+	d.states, d.depths = [2][]uint64{}, [2][]int{}
+	d.cache.reset()
+	d.mm.lines, d.guide.last = nil, block{}
 	if d.buf == nil || d.sel.side != 1 {
 		d.sel, d.extra, d.selecting = selection{}, nil, false
 	} else { // 就地编辑着、旧的一边变了（暂存了一块、提交了）：光标留着
-		d.sel.a, d.sel.b = d.clampPos(d.sel.a), d.clampPos(d.sel.b)
-		normalizeCursors(d, true)
+		d.clampCursors()
 	}
 	if d.plain {
-		d.fold.shift(beforeNew, new)
+		d.fold.shift([]lineEdit{diffSpan(before, new)})
 	}
 	d.refold()
-	if d.search.q != "" { // 内容变了：重找，当前那处留着（夹到新的个数里）
-		d.search.run()
-		d.search.cur = min(d.search.cur, len(d.search.matches)-1)
-	}
+	d.search.run()
 	return true
 }
 
@@ -566,10 +422,7 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 	d.coll.reset()
 	d.nav.clamp()
 	d.refold()
-	if d.search.q != "" {
-		d.search.run()
-		d.search.cur = min(d.search.cur, len(d.search.matches)-1)
-	}
+	d.search.run()
 }
 
 // IgnoreTrim 是现在忽不忽略行首行尾空白。
@@ -586,26 +439,19 @@ func (d *Diff) SetUnified(on bool) {
 // Unified 是现在是不是统一的一栏。
 func (d *diffLayer) Unified() bool { return d.unified }
 
-// refold 按怎么折（coll）、unified 重排显示的行，跟着重算行和改动的对应。
+// refold 按怎么折重排显示的行，每行占几个屏幕行也重算。
 func (d *Diff) refold() {
-	d.refoldVer++
-	if d.plain { // 单栏没有改动（nav 不存），没折起来时 rows 也不存（row(i) 就是第 i 行）
-		flat := d.rows == nil
+	d.layRows()
+	d.wrap.redo()
+}
+
+// layRows 按怎么折（coll、fold）、unified 重排显示的行，跟着重算行和改动的对应。
+func (d *diffLayer) layRows() {
+	if d.plain { // 单栏没有改动，没折起来时 rows 也不存（row(i) 就是第 i 行）
 		d.rows = d.fold.rows()
-		if d.wrap.hasEdit && flat && d.rows == nil { // 改了字、前后都没折：只换改了的那几行
-			d.wrap.edited(d.wrap.edit)
-		} else {
-			d.wrap.topsDirty, d.wrap.etopsDirty = true, true
-		}
-		d.wrap.hasEdit = false
-		d.nav.index()
-		return
-	}
-	d.rows = d.coll.rows(d.aligned)
-	if d.unified {
+	} else if d.rows = d.coll.rows(d.aligned); d.unified {
 		d.rows = linediff.Unified(d.rows)
 	}
-	d.wrap.topsDirty, d.wrap.etopsDirty = true, true
 	d.nav.index()
 }
 
@@ -648,22 +494,13 @@ func (d *diffLayer) nrows() int {
 // Selected 是选中的字（没选是 ""）。行尾的 \r 不算。
 func (d *Diff) Selected() string { return d.textOf(d.sel) }
 
-// textOf 是 c 选中的字（没选是 ""）。行尾的 \r 不算。单行选区直接切原串零分配。
+// textOf 是 c 选中的字（没选是 ""）。行尾的 \r 不算。
 func (d *diffLayer) textOf(c selection) string {
 	if c.empty() {
 		return ""
 	}
 	a, b := c.span()
 	lines := d.lines[c.side]
-	if a.line == b.line {
-		if a.line < 0 || a.line >= len(lines) {
-			return ""
-		}
-		t := strings.TrimSuffix(lines[a.line], "\r")
-		s := min(a.off, len(t))
-		e := min(b.off, len(t))
-		return t[s:max(s, e)]
-	}
 	var out strings.Builder
 	for l := a.line; l <= b.line && l < len(lines); l++ {
 		t := strings.TrimSuffix(lines[l], "\r")
@@ -750,12 +587,11 @@ func (d *viewCore) ScrollX(side int) float32 { return d.scrollX[side] }
 
 // FoldArrowX 是 rows[i] 那条折叠上 dir 那个箭头的中间在窗口里的 x（新的一边那格）；没有那个箭头时 ok 是 false。给测试用。
 func (d *Diff) FoldArrowX(i, dir int) (x float32, ok bool) {
-	if !d.hasStyle() {
+	if d.lh <= 0 {
 		return 0, false
 	}
 	g := d.geomNow(&d.style)
-	arrows, n := d.foldArrows(i, g)
-	for _, a := range arrows[:n] {
+	for _, a := range d.foldArrows(i, g) {
 		if a.dir == dir {
 			return d.box.X + g.paneX[1] + a.x + a.w/2, true
 		}
@@ -763,23 +599,13 @@ func (d *Diff) FoldArrowX(i, dir int) (x float32, ok bool) {
 	return 0, false
 }
 
+// wordsOf 是配成对的一行里改了的字，两边各一份。一行只比前 lineMax 字节（clean）：词一多对齐要很久。
 func (d *diffLayer) wordsOf(r Row) [2][]Span {
 	if w, ok := d.words[r.Old]; ok {
 		return w
 	}
-	// 超长压缩行先按 lineMax 在字符边界截断再算词级 diff，避免在单行上花 O(L^2)；同时限制缓存大小。
-	if len(d.words) > 2000 {
-		for k := range d.words {
-			if k < r.Old-500 || k > r.Old+500 {
-				delete(d.words, k)
-				if len(d.words) <= 1000 {
-					break
-				}
-			}
-		}
-		if len(d.words) > 2000 {
-			clear(d.words)
-		}
+	if len(d.words) >= 2000 {
+		clear(d.words)
 	}
 	o, n := linediff.Words(clean(d.lines[0][r.Old]), clean(d.lines[1][r.New]))
 	w := [2][]Span{o, n}
@@ -835,26 +661,26 @@ func (s *Style) canPick() bool { return s.Lines != nil && s.SetLines != nil }
 
 // geom 是这一帧的版面（本地坐标，左上角是 0, 0）。
 type geom struct {
-	w, h      float32
-	lh        float32
-	act       float32 // 放改动按钮的那一条多宽（Style.HunkBarW），在新的一边（统一视图那一栏）左边
-	paneX     [2]float32
-	paneW     [2]float32
-	numR      float32 // 行号右边对齐到格子里的哪（统一视图：旧的行号）
-	numR2     float32 // 统一视图：新的行号右边对齐到哪（并排时和 numR 一样）
-	markX     float32 // + − 的位置
-	textX     float32 // 正文从格子里的哪开始
-	content   float32 // 全部行多高
-	ruler     wui.Rect
-	mm        wui.Rect // 小地图（没有时 W 为 0），在概览条左边
-	right     float32  // 右边让出多宽：概览条，有小地图时再加它
-	asc       float32
-	desc      float32
-	cw        float32    // 一个数字多宽
-	squiggles []Squiggle // 排好序的诊断波浪线（prepMarks 填充）
-	sqMax     []int      // squiggles[0..i] 的前缀最大 BL，供 paintSquiggles 二分跳查
-	notes     []Note     // 排好序的行尾淡字（prepMarks 填充）
+	w, h    float32
+	lh      float32
+	act     float32 // 放改动按钮的那一条多宽（Style.HunkBarW），在新的一边（统一视图那一栏）左边
+	paneX   [2]float32
+	paneW   [2]float32
+	numR    float32 // 行号右边对齐到格子里的哪（统一视图：旧的行号）
+	numR2   float32 // 统一视图：新的行号右边对齐到哪（并排时和 numR 一样）
+	markX   float32 // + − 的位置
+	textX   float32 // 正文从格子里的哪开始
+	content float32 // 全部行多高
+	ruler   wui.Rect
+	mm      wui.Rect // 小地图（没有时 W 为 0），在概览条左边
+	right   float32  // 右边让出多宽：概览条，有小地图时再加它
+	asc     float32
+	desc    float32
+	cw      float32 // 一个数字多宽
 }
+
+// baseline 是顶在 y、一行高的一行字的基线。
+func (g *geom) baseline(y float32) float32 { return y + (g.lh-(g.asc+g.desc))/2 + g.asc }
 
 // paneAt 返回本地坐标 x 落在哪一栏（0 左、1 右）；放改动按钮的那一条算右边的行号。
 func (g geom) paneAt(x float32) int {
@@ -880,7 +706,7 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	scale = max(scale, 1)
 	g := geom{w: w, h: h}
 	g.lh = float32(math.Round(float64(size*s.lineHeight()*scale))) / scale
-	digits := digitCount(max(len(d.lines[0]), len(d.lines[1]), 1))
+	digits := len(strconv.Itoa(max(len(d.lines[0]), len(d.lines[1]))))
 	fi := fontInfo(s.Font)
 	cw := fi.w
 	g.cw = cw
@@ -936,38 +762,26 @@ func (d *Diff) geomNow(s *Style) geom {
 	return g
 }
 
-var widthCache sync.Map // wui.Font → *fontWidth（含数字宽与字体度量，避免每帧调 CoreText Metrics）
+var fontInfos sync.Map // wui.Font → fontWidth
 
+// fontWidth 是一个字体的数字多宽和它的高低。
 type fontWidth struct {
-	f wui.Font
 	w float32
 	m wui.FontMetrics
 }
 
-// lastWidth 是 fontInfo 上一次问的字体和缓存条目（无锁 O(1) 快路）。
-var lastWidth atomic.Pointer[fontWidth]
-
-func fontInfo(f wui.Font) *fontWidth {
-	if l := lastWidth.Load(); l != nil && l.f == f {
-		return l
+// fontInfo 是 f 的宽和高低：每帧都要，量过的记着。
+func fontInfo(f wui.Font) fontWidth {
+	if v, ok := fontInfos.Load(f); ok {
+		return v.(fontWidth)
 	}
-	if v, ok := widthCache.Load(f); ok {
-		fw := v.(*fontWidth)
-		lastWidth.Store(fw)
-		return fw
-	}
-	w := float32(7.8)
+	fw := fontWidth{w: 7.8, m: f.Metrics()}
 	if gs := wui.Shape("0", f); len(gs) > 0 {
-		w = gs[0].Advance
+		fw.w = gs[0].Advance
 	}
-	fw := &fontWidth{f: f, w: w, m: f.Metrics()}
-	widthCache.Store(f, fw)
-	lastWidth.Store(fw)
+	fontInfos.Store(f, fw)
 	return fw
 }
-
-func charWidth(f wui.Font) float32           { return fontInfo(f).w }
-func fontMetrics(f wui.Font) wui.FontMetrics { return fontInfo(f).m }
 
 // tail 是最后一行下面还能滚出来多少：照 VS Code 的 scrollBeyondLastLine，单栏编辑器和 Diff（并排、统一）都能把最后一行
 // 滚到顶上；一屏放得下的不滚，只留三行。恢复的标签滚回原来的顶、跳到文件末尾的定义、跳到最后一处改动都靠它。

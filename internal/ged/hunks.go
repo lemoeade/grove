@@ -1,9 +1,6 @@
 package ged
 
-import (
-	"slices"
-	"sort"
-)
+import "sort"
 
 // HunkNav 是一处处改动和在它们之间跳：改动在显示的行里从哪到哪、显示的每行属于哪处、当前的那处（标签条的上 / 下一处、
 // 底栏的“第 i / n 处改动”、改动上那排按钮都按它）。单栏编辑器没有改动，都是空的。
@@ -35,9 +32,7 @@ func (hn *HunkNav) index() {
 	// 改了的行折不起来，按改动的顺序挨着：第 k 个改了的行属于哪处改动按个数数（并排时一处占 Row1 - Row0 行，
 	// 统一时占两边的行数之和）
 	n := len(hn.list)
-	hn.of = slices.Grow(hn.of[:0], d.nrows())[:d.nrows()] // 每个元素下面都重写
-	hn.row = slices.Grow(hn.row[:0], n)[:n]
-	hn.end = slices.Grow(hn.end[:0], n)[:n]
+	hn.of, hn.row, hn.end = make([]int, d.nrows()), make([]int, n), make([]int, n)
 	h, left := -1, 0
 	for i := range d.nrows() {
 		r := d.row(i)
@@ -118,7 +113,7 @@ func (hn *HunkNav) Refocus() bool {
 	return true
 }
 
-// AtLine 是 side（0 旧、1 新）那边第 line 行所在的、或者它后面的第一处改动；都在它前面时是最后一处，没有改动是 -1。O(log H)。
+// AtLine 是 side（0 旧、1 新）那边第 line 行所在的、或者它后面的第一处改动；都在它前面时是最后一处，没有改动是 -1。
 func (hn *HunkNav) AtLine(side, line int) int {
 	if len(hn.list) == 0 {
 		return -1
@@ -145,7 +140,7 @@ func (hn *HunkNav) curRow() int {
 }
 
 // Current 是标签条的上 / 下一处、底栏的“第 i / n 处改动”按的那处：刚跳到、点过的那处还在视图里就是它（inside）；
-// 不然按视口，顶上往下三行以前开始的最后一处（inside 是它还看得见），一处都没有是 -1。O(log H)。
+// 不然按视口，顶上往下三行以前开始的最后一处（inside 是它还看得见），一处都没有是 -1。
 func (hn *HunkNav) Current() (cur int, inside bool) {
 	d := hn.d
 	if len(hn.list) == 0 {

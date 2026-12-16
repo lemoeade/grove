@@ -1,6 +1,8 @@
 package ged
 
 import (
+	"sort"
+
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 )
@@ -14,33 +16,17 @@ type shaped interface {
 	IndexAt(x, y float32) int
 }
 
-// textLayout 是排好的一段字；零值是没排过（ok 为 false）。
+// textLayout 是排好的一段字。
 type textLayout struct {
 	l    shaped
 	w, h float32
-	base float32 // 第一行的基线
-	n    int     // 折成了几行
-	rtl  bool    // 第一行是从右到左的
+	n    int // 折成了几行
 }
 
-// shapeText 把 s 按 f 排成一段（宽 width，0 不折行）；lh 是行高是字号的几倍。
-func shapeText(s string, f wui.Font, lh, width float32) textLayout {
-	l := wui.ShapeText(s, fontAttr(f, lh), width)
-	t := textLayout{l: l, w: l.Width, h: l.Height, n: len(l.Lines)}
-	if t.n > 0 {
-		t.base, t.rtl = l.Lines[0].Baseline, l.Lines[0].RTL
-	}
-	return t
-}
-
-// shapeSpans 同 shapeText，但每段可以有自己的字重、斜体。
+// shapeSpans 把几段字（每段可以有自己的字重、斜体）按 f 排在一起（宽 width，0 不折行）；lh 是行高是字号的几倍。
 func shapeSpans(spans []wui.Span, f wui.Font, lh, width float32) textLayout {
 	l := wui.ShapeRichText(spans, fontAttr(f, lh), width)
-	t := textLayout{l: l, w: l.Width, h: l.Height, n: len(l.Lines)}
-	if t.n > 0 {
-		t.base, t.rtl = l.Lines[0].Baseline, l.Lines[0].RTL
-	}
-	return t
+	return textLayout{l: l, w: l.Width, h: l.Height, n: len(l.Lines)}
 }
 
 // fontAttr 把 f 和行高写成 mygo 的样式属性（零值的不写，用默认的）。
@@ -66,8 +52,6 @@ func fontAttr(f wui.Font, lh float32) style.Attr {
 	}
 	return style.Of(as...)
 }
-
-func (t *textLayout) ok() bool { return t.l != nil }
 
 // Caret 是第 i 个字前的光标在哪（那一行的顶）。
 func (t *textLayout) Caret(i int) wui.Point {
@@ -118,22 +102,11 @@ type runeColor struct {
 	col style.Color
 }
 
-// runeColors 给 p.TextColored 用：第 i 个字的颜色。画一行时基本上从左到右问，先看上次那段，不是再二分。
+// runeColors 给 p.TextColored 用：第 i 个字的颜色。
 func runeColors(cs []runeColor) func(int) (style.Color, bool) {
-	k := 0
 	return func(i int) (style.Color, bool) {
-		if k >= len(cs) || i >= cs[k].end || k > 0 && i < cs[k-1].end {
-			lo, hi := 0, len(cs)
-			for lo < hi {
-				if m := (lo + hi) / 2; cs[m].end <= i {
-					lo = m + 1
-				} else {
-					hi = m
-				}
-			}
-			k = lo
-		}
-		if k >= len(cs) {
+		k := sort.Search(len(cs), func(k int) bool { return cs[k].end > i })
+		if k == len(cs) {
 			return style.Color{}, false
 		}
 		return cs[k].col, cs[k].col.A > 0

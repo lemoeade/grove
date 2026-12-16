@@ -183,11 +183,15 @@ func TestBracketLevels(t *testing.T) {
 	lines := []string{"func f() {", "\ts := \"(\" // )", "\tg(a[0])", "}", "}"}
 	d.SetText(1, func() []string { return lines }, editor.LanguageFor("main.go"))
 	type mark struct{ off, level int }
+	depthAt := func(line int) int {
+		d.stateAt(1, line)
+		return d.depths[1][line]
+	}
 	got := func(line int) []mark {
 		var out []mark
 		src := lines[line]
 		toks, _ := d.lang.Tokenizer.Tokenize(src, d.stateAt(1, line), nil)
-		d.walkBrackets(src, toks, d.depthAt(1, line), func(off, level int) { out = append(out, mark{off, level}) })
+		d.walkBrackets(src, toks, depthAt(line), func(off, level int) { out = append(out, mark{off, level}) })
 		return out
 	}
 	if m := got(0); !slices.Equal(m, []mark{{6, 0}, {7, 0}, {9, 0}}) {
@@ -199,8 +203,8 @@ func TestBracketLevels(t *testing.T) {
 	if m := got(2); !slices.Equal(m, []mark{{2, 1}, {4, 2}, {6, 2}, {7, 1}}) {
 		t.Errorf("第 3 行 %v", m)
 	}
-	if d.depthAt(1, 3) != 1 || d.depthAt(1, 4) != 0 || d.walkBrackets("}", nil, 0, nil) != 0 {
-		t.Errorf("层数 %d %d", d.depthAt(1, 3), d.depthAt(1, 4))
+	if depthAt(3) != 1 || depthAt(4) != 0 || d.walkBrackets("}", nil, 0, nil) != 0 {
+		t.Errorf("层数 %d %d", depthAt(3), depthAt(4))
 	}
 }
 
@@ -224,7 +228,7 @@ func TestMinimap(t *testing.T) {
 	if g.mm.W != minimapW || g.mm.X != 800-rulerW-minimapW || g.right != rulerW+minimapW {
 		t.Fatalf("小地图的位置 %+v right %v", g.mm, g.right)
 	}
-	d.setStyle(*s)
+	d.style = *s
 	d.w, d.h, d.lh = 800, 600, g.lh
 
 	runs := d.mm.runs(0, s)
@@ -310,7 +314,7 @@ func TestEditorRowOf(t *testing.T) {
 	d.fold.unfoldAll()
 	// 第 0 行估的折成三个屏幕行；排出来是两行（tops）也不改 RowOf：排出来的数是滚到眼前才有的，
 	// 拿它算的话往下滚时一块里的屏幕行数一帧一帧地变，预览一跳一跳
-	d.wrap.on, d.wrap.topsDirty, d.wrap.etopsDirty = true, false, false
+	d.wrap.on, d.wrap.tops.dirty, d.wrap.etops.dirty = true, false, false
 	d.wrap.tops.n, d.wrap.etops.n = make([]int32, d.nrows()), make([]int32, d.nrows())
 	for i := range d.nrows() {
 		d.wrap.tops.n[i], d.wrap.etops.n[i] = 1, 1
