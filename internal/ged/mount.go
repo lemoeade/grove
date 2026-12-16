@@ -268,6 +268,9 @@ func (m *mount) draw(p *wui.Painter, r wui.Rect) {
 	d.textLeft = [2]float32{r.X + g.paneX[0] + g.textX, r.X + g.paneX[1] + g.textX}
 	d.settle(g, st)
 	p.Clip(r, 0, func() { d.paint(p, r, g, st) }) // 最后一行露一半时别画到下面那栏上
+	if !d.behind && d.cache.narrow() {
+		again = true
+	}
 	k := m.hunk.Peek()
 	if !again && k != m.wantHunk() {
 		again = true

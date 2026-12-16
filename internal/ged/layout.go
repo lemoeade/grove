@@ -88,6 +88,7 @@ type layoutCache struct {
 	tab         int
 	brackColors []style.Color
 	widest      [2]float32
+	dropped     bool // 扔掉过最宽的行：画完这一帧重算 widest（narrow）
 }
 
 // TrimCaches 放掉不看的标签排好的字、小地图、对齐（滚动位置、选区、折叠、查找都留着）。
@@ -99,13 +100,11 @@ func TrimCaches(d *Diff) {
 }
 
 // reset 把排好的都扔掉（换了内容、换了折行的宽）。
-func (lc *layoutCache) reset() { lc.m, lc.widest = nil, [2]float32{} }
+func (lc *layoutCache) reset() { lc.m, lc.widest, lc.dropped = nil, [2]float32{}, false }
 
-// edited 在新的一边改了几处以后跟上：改了的行和颜色跟着变了的扔掉，它们后面的挪行号，别的不动。最宽的那行扔掉时
-// 按还排着的重算 widest（横着能滚的范围跟着缩）。
+// edited 在新的一边改了几处以后跟上：改了的行和颜色跟着变了的扔掉，它们后面的挪行号，别的不动。
 func (lc *layoutCache) edited(edits []lineEdit) {
 	kept := make(map[lineKey]*lineLayout, len(lc.m))
-	dropped := false
 	for k, l := range lc.m {
 		ok := true
 		if k.side == 1 {
@@ -114,16 +113,10 @@ func (lc *layoutCache) edited(edits []lineEdit) {
 		if ok {
 			kept[k] = l
 		} else if l.w >= lc.widest[1] {
-			dropped = true
+			lc.dropped = true
 		}
 	}
 	lc.m = kept
-	if dropped {
-		lc.widest[1] = 0
-		for k, l := range kept {
-			lc.widest[k.side] = max(lc.widest[k.side], l.w)
-		}
-	}
 }
 
 // movedLine 是原来的第 line 行改完 edits 以后在第几行；那行改了、或者颜色跟着变了时 ok 为 false。
@@ -137,6 +130,20 @@ func movedLine(line int, edits []lineEdit) (now int, ok bool) {
 		}
 	}
 	return line, true
+}
+
+// narrow 在最宽的那行改了、删了以后按排着的行重算 widest，变窄了返回 true（横着能滚的范围跟着缩）。要等这一帧的行排完
+// 才算：改了的行还没重排就缩的话，在长行中间打字时横着滚的位置会先被夹回去，光标跳到最右边。
+func (lc *layoutCache) narrow() bool {
+	if !lc.dropped {
+		return false
+	}
+	old := lc.widest
+	lc.widest, lc.dropped = [2]float32{}, false
+	for k, l := range lc.m {
+		lc.widest[k.side] = max(lc.widest[k.side], l.w)
+	}
+	return lc.widest[0] < old[0] || lc.widest[1] < old[1]
 }
 
 // restyle 是这一帧的字体、深浅色、制表符宽、括号的颜色和排的时候不一样：排好的扔掉，记下新的。

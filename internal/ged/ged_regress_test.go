@@ -722,14 +722,27 @@ func TestRestyleResetsWidest(t *testing.T) {
 	}
 }
 
-// 最宽的那行删短了：横着能滚多远跟着缩回来（不一直停在历史最大）。
+// 在最宽的那行中间打字：横着滚的位置不动（光标不跳到最右边）；那行删短了，能横着滚多远跟着缩回来。
 func TestWidestAfterEdit(t *testing.T) {
 	tt, d, b := editable(t, "short\n"+strings.Repeat("word ", 100)+"\nshort\n")
+	d.focus = true
+	d.PlaceCaret(1, 250)
+	tt.Frame()
 	d.scrollX = [2]float32{1750, 1750}
 	tt.Frame()
+	at, _ := d.CharBox(1, 250)
+	tt.Type("x")
+	tt.Frame()
+	if d.scrollX[1] != 1750 {
+		t.Errorf("在长行中间打了一个字，横着从 1750 滚到了 %v", d.scrollX[1])
+	}
+	if now, _ := d.CharBox(1, 250); now.X != at.X {
+		t.Errorf("打字以后那个字从 x=%v 挪到了 %v", at.X, now.X)
+	}
 	line := b.Offset(text.Pos{Line: 1})
 	b.Edit(text.Edit{Start: line, End: line + 480})
 	d.SetBuffer(b, nil)
+	tt.Frame()
 	tt.Frame()
 	if d.scrollX[1] != 0 {
 		t.Errorf("最宽的行删短以后还能横着滚到 %v", d.scrollX[1])
