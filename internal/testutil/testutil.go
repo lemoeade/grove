@@ -5,6 +5,7 @@ package testutil
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -415,4 +416,31 @@ func WaitTermGone(t testing.TB, tt Tester, term *terminal.Terminal, s string, ti
 		time.Sleep(20 * time.Millisecond)
 		tt.Frame()
 	}
+}
+
+// HoldGit 让带着参数 arg 的 git 命令（如 "blob"）都停住，到调用返回的函数（或测试结束）才接着跑：假装读得慢。
+// 靠 PATH 里放一个同名的脚本。
+func HoldGit(t testing.TB, arg string) (release func()) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("没有 git")
+	}
+	bin := t.TempDir()
+	hold := filepath.Join(bin, "hold")
+	script := fmt.Sprintf(`#!/bin/sh
+for a; do
+	if [ "$a" = '%s' ]; then
+		while [ -e '%s' ]; do sleep 0.02; done
+	fi
+done
+exec '%s' "$@"
+`, arg, hold, real)
+	if err := errors.Join(os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755), os.WriteFile(hold, nil, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	release = func() { os.Remove(hold) }
+	t.Cleanup(release)
+	return release
 }

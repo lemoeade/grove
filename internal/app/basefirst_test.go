@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -147,19 +146,18 @@ func TestOpenVersionTextBeforeBase(t *testing.T) {
 	}
 }
 
-// 读得慢（这里是读一个还没人写的命名管道）的过了 loadingDelay 才置上 SlowLoad（界面这时才画"读取中…"），读完就放上内容。
+// 读得慢的（这里是 git 停住的历史版本）过了 loadingDelay 才置上 SlowLoad（界面这时才画"读取中…"），读完就放上内容。
 func TestSlowLoadAfterDelay(t *testing.T) {
 	keep := System.LoadingDelay
 	System.LoadingDelay = 10 * time.Millisecond
 	t.Cleanup(func() { System.LoadingDelay = keep })
-	dir := t.TempDir()
-	fifo := filepath.Join(dir, "slow.txt")
-	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
-		t.Skip("建不了命名管道：", err)
-	}
-	a, wait := newTestApp(t, testutil.Workspace(t, dir))
+	r := testutil.NewRepo(t, "demo")
+	r.Write("slow.txt", "hi\n")
+	r.Commit("一")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	release := testutil.HoldGit(t, "blob")
 	start := time.Now()
-	d := a.Ed().OpenPath(fifo)
+	d := a.Ed().OpenVersion(a.Ws.Repos[0], git.Change{Kind: git.InCommit, Path: "slow.txt", Code: 'A', Commit: r.Git("rev-parse", "HEAD")})
 	// 主线程最多等 quickLoad 就回来（issue #50：读得快的同步放上，读得慢的照旧在后台读），不卡死
 	if took := time.Since(start); took > a.W.Proc.QuickLoad+testutil.Budget(500*time.Millisecond) {
 		t.Fatalf("打开读不完的文件在主线程上等了 %v", took)
@@ -168,12 +166,7 @@ func TestSlowLoadAfterDelay(t *testing.T) {
 		t.Fatalf("刚开：loading=%v slow=%v", d.Loading, d.SlowLoad)
 	}
 	wait("SlowLoad", func() bool { return d.SlowLoad })
-	f, err := os.OpenFile(fifo, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.WriteString("hi\n")
-	f.Close()
+	release()
 	wait("读完", func() bool { return !d.Loading && d.Buf != nil })
 	if d.Buf.String() != "hi\n" {
 		t.Fatalf("内容 %q", d.Buf.String())

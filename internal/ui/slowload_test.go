@@ -1,27 +1,22 @@
 package ui
 
 import (
-	"os"
-	"path/filepath"
-	"syscall"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 预览标签换成一个读得慢的文件（这里是还没人写的命名管道）："读取中…"只在 SlowLoad（读了约 150 ms 还没读完）时画，
+// 打开一个读得慢的标签（这里是 git 停住的历史版本）："读取中…"只在 SlowLoad（读了约 150 ms 还没读完）时画，
 // 在那之前编辑区只露底；大纲也一样。读完放上内容。
 func TestLoadingOnlyWhenSlow(t *testing.T) {
 	r := testutil.NewRepo(t, "demo")
 	r.Write("a.txt", "hello\n")
+	r.Write("slow.txt", "slow text\n")
 	r.Commit("一")
-	fifo := filepath.Join(r.Root, "slow.txt")
-	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
-		t.Skip("建不了命名管道：", err)
-	}
 	a, tt, wait := newUI(t, testutil.Workspace(t, r.Root), "")
 	repo := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(repo, app.WhyManual)
@@ -30,9 +25,10 @@ func TestLoadingOnlyWhenSlow(t *testing.T) {
 	wait("读文件", func() bool { return !uitest.Loading(first) && uitest.Buf(first) != nil })
 	tt.Frame()
 
-	d := a.Ed().OpenFile(repo, "slow.txt", false) // 换掉预览标签
+	release := testutil.HoldGit(t, "blob")
+	d := a.Ed().OpenVersion(repo, git.Change{Kind: git.InCommit, Path: "slow.txt", Code: 'A', Commit: r.Git("rev-parse", "HEAD")})
 	if a.Ed().CurrentDoc() != d || !uitest.Loading(d) {
-		t.Fatalf("应换成正在读的预览标签：loading=%v", uitest.Loading(d))
+		t.Fatalf("应换成正在读的标签：loading=%v", uitest.Loading(d))
 	}
 	label := i18n.T("读取中…")
 	tt.Frame()
@@ -45,12 +41,7 @@ func TestLoadingOnlyWhenSlow(t *testing.T) {
 		t.Fatal("读得慢了应画读取中…")
 	}
 
-	f, err := os.OpenFile(fifo, os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.WriteString("slow text\n")
-	f.Close()
+	release()
 	wait("读完", func() bool { return !uitest.Loading(d) && uitest.Buf(d) != nil })
 	tt.Frame()
 	if tt.HasText(label) {
