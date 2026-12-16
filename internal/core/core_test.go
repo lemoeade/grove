@@ -153,26 +153,32 @@ func TestLatest(t *testing.T) {
 	}
 }
 
-func TestLatestNextCtx(t *testing.T) {
-	var l Latest
-	seq1, ctx1 := l.NextCtx(context.Background())
-	if seq1 != 1 || !l.Is(1) || ctx1.Err() != nil {
-		t.Fatalf("seq1=%d err=%v", seq1, ctx1.Err())
-	}
-	seq2, ctx2 := l.NextCtx(context.Background())
-	if seq2 != 2 || l.Is(1) || !l.Is(2) || !errors.Is(ctx1.Err(), context.Canceled) || ctx2.Err() != nil {
-		t.Fatalf("seq2=%d ctx1=%v ctx2=%v", seq2, ctx1.Err(), ctx2.Err())
-	}
-	// Next 也会取消之前的 NextCtx
-	seq3 := l.Next()
-	if seq3 != 3 || !errors.Is(ctx2.Err(), context.Canceled) {
-		t.Fatalf("seq3=%d ctx2=%v", seq3, ctx2.Err())
-	}
-	// Cancel 也会取消 NextCtx
-	_, ctx4 := l.NextCtx(context.Background())
-	l.Cancel()
-	if !errors.Is(ctx4.Err(), context.Canceled) {
-		t.Fatalf("Cancel 后 ctx4=%v", ctx4.Err())
+// Next 和 Cancel 也作废、取消 GoLatest 起的那一次；号一次加一。
+func TestLatestNextCancels(t *testing.T) {
+	q := make(queue, 4)
+	for name, drop := range map[string]func(l *Latest){
+		"Next":   func(l *Latest) { l.Next() },
+		"Cancel": func(l *Latest) { l.Cancel() },
+	} {
+		var l Latest
+		canceled := make(chan struct{})
+		GoLatest(&l, Scope{Up: q.up}, func(ctx context.Context) (int, error) {
+			<-ctx.Done()
+			close(canceled)
+			return 0, nil
+		}, func(int, error) { t.Errorf("%s 作废了的还调 apply", name) })
+		if !l.Is(1) {
+			t.Errorf("%s：第一次的号不是 1", name)
+		}
+		drop(&l)
+		select {
+		case <-canceled:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s 没取消 ctx", name)
+		}
+		if l.Is(1) || !l.Is(2) || l.Count() != 2 {
+			t.Errorf("%s 以后 Count %d", name, l.Count())
+		}
 	}
 }
 

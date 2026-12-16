@@ -248,7 +248,7 @@ func (hm HistMod) EnsureBlame(d *docs.Doc) {
 		}
 		return git.ReadBlame(ctx, root, commit, rel)
 	}, func(b *git.Blame, err error) {
-		if !run.latest.Is(int(n)) {
+		if !run.latest.Is(n) {
 			return // 顶掉的：状态在顶掉的时候收拾过了
 		}
 		run.latest.Cancel()
