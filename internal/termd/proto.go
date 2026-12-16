@@ -3,7 +3,6 @@ package termd
 import (
 	"bufio"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -111,14 +110,6 @@ func encodeFrame(typ byte, p []byte) []byte {
 func writeFrame(w io.Writer, typ byte, p []byte) error {
 	_, err := w.Write(encodeFrame(typ, p))
 	return err
-}
-
-func writeJSON(w io.Writer, typ byte, v any) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	return writeFrame(w, typ, b)
 }
 
 func readFrame(r *bufio.Reader) (byte, []byte, error) {
