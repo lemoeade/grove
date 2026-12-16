@@ -51,7 +51,7 @@ type pseudoSel struct {
 const maxParts = 32
 
 // maxNest 是选择器里的括号最多套几层；再深的不认。每层都要把括号里的再扫一遍，不限层数，一万层的 :not(:not(…))
-// 要扫 O(n²) 遍、递归一万层（M56）。
+// 要扫 O(n²) 遍、递归一万层。
 const maxNest = 9
 
 // parseSelector 读一个选择器（选择器列表先按逗号拆开）。读不出的给 false；用了认不出的伪类的读得出，但 never。

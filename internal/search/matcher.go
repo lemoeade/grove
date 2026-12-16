@@ -138,7 +138,7 @@ func (m *Matcher) eachRE(data []byte, limit int, emit func(s, e int) bool) {
 	if len(locs) < 2*limit {
 		return
 	}
-	// 没收的太多（全词模式下在标识符中间的、匹配空串的）还不够数：后面的不能不看，不然真的匹配悄悄漏掉（M51）。
+	// 没收的太多（全词模式下在标识符中间的、匹配空串的）还不够数：后面的不能不看，不然真的匹配悄悄漏掉。
 	// RE2 不能从中间接着找（^、\b 要看前一个字），只能从头再扫一遍：ReplaceAllFunc 一处一处交出来、不攒位置，
 	// 交出来的是 data 的切片，起点从 cap 算出来；跳过前面交过的那些，够数之后的不再交。
 	whole := data[:len(data):len(data)]

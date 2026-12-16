@@ -308,7 +308,7 @@ func (t *Tree) Done(gen int, paths []string, err error, ignored []string, dirs .
 		}
 		for _, d := range igDirs {
 			// 应用里在里面新建的（Extra 和它的各层上级目录）Build 也会长出子节点：去掉，不然这个目录不再是被忽略的，
-			// 展开只剩新建的那一项，真正的内容都不见了（M50）。新建的读磁盘时照样列出来。
+			// 展开只剩新建的那一项，真正的内容都不见了。新建的读磁盘时照样列出来。
 			if n := t.Dir(d); n != nil && !listedIn[d] {
 				n.Dirs, n.Files, n.paths, n.Ignored = nil, nil, nil, true
 			}

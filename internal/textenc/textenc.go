@@ -214,7 +214,7 @@ func detect(data []byte, str func([]byte) string) Decoded {
 				case valid:
 					return Decoded{Text: text, Enc: enc}
 				case !badControl(text):
-					// 单独的代理项、末尾多一个字节：解码器不报错，悄悄换成替换字符，存回去就丢了这些字节（M49）。
+					// 单独的代理项、末尾多一个字节：解码器不报错，悄悄换成替换字符，存回去就丢了这些字节。
 					return Decoded{Text: text, Enc: enc, Broken: true}
 				}
 			}

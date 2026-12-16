@@ -339,7 +339,7 @@ func LoadState(dir string) (State, error) {
 	data, err := os.ReadFile(filepath.Join(dir, StateFile))
 	if err != nil && !os.IsNotExist(err) {
 		// 有 state.json 却读不了（权限不对、I/O 错）：和读不懂的一样挪开再用默认值，
-		// 不然下次存盘拿默认值把它盖掉，设置、会话都找不回来（M59）
+		// 不然下次存盘拿默认值把它盖掉，设置、会话都找不回来
 		return st, setAside(dir, err)
 	}
 	if err != nil {
