@@ -138,3 +138,45 @@ func TestTrimHist(t *testing.T) {
 		t.Fatalf("一行都放不下：%q", got)
 	}
 }
+
+// termhist.go：同一毫秒内保存不自删刚写的文件；takeHist / dropHist 拒绝路径穿越名。
+func TestTermHistSameMsAndNames(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	stateDir := t.TempDir()
+	a, _ := newTestAppIn(t, ws, stateDir)
+	t.Cleanup(a.Close)
+
+	r := a.Ws.Repos[0]
+	a.Term().initTerms(r)
+	p := TermsOf(r).Tabs[0].Current()
+	fakeTerm(t, a, r, p, 900111)
+	p.Term.Feed([]byte("hello termhist\r\n"))
+
+	// 模拟同一毫秒内重复保存：先跑一次保存拿到 name，立刻再把 p.hist 设为相同或连续再保存，文件绝不能被自删
+	a.Term().saveTermHist()
+	if p.hist == "" {
+		t.Fatal("第一次 saveTermHist 未生成回滚文件")
+	}
+	dir := a.Term().termHistDir()
+	// 连续调用多次（同一毫秒内触发 p.hist == name 路径）
+	for range 5 {
+		a.Term().saveTermHist()
+	}
+	if _, err := os.Stat(filepath.Join(dir, p.hist)); err != nil {
+		t.Fatalf("同毫秒重复 saveTermHist 把刚写的回滚文件删掉了：%v", err)
+	}
+
+	// 路径穿越名必须被 takeHist 与 dropHist 拒绝，不能删或读上级目录文件
+	outside := filepath.Join(filepath.Dir(dir), "keep-me.vt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.hist = "../keep-me.vt"
+	if got := a.Term().takeHist(p); got != nil {
+		t.Fatalf("takeHist 不应读取上级目录文件：%q", got)
+	}
+	a.Term().dropHist("../keep-me.vt")
+	if _, err := os.Stat(outside); err != nil {
+		t.Fatalf("takeHist / dropHist 误删了上级目录文件：%v", err)
+	}
+}

@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
@@ -527,5 +529,74 @@ func TestPaletteCommandAvailability(t *testing.T) {
 	a.Palette().AcceptPalette(p.Sel)
 	if ran != 1 || p.Open {
 		t.Errorf("回车应执行：ran=%d open=%v toast=%q", ran, p.Open, a.Ws.Toast)
+	}
+}
+
+// TestSymbolItemsWithoutOutline 验证大纲为 nil（纯文本覆盖 / 十六进制模式）不 panic，
+// 且 .txt 覆盖为 Go 语言后能正常列出大纲符号。
+func TestSymbolItemsWithoutOutline(t *testing.T) {
+	r := testutil.NewRepo(t, "sym")
+	r.Write("main.go", "package main\n\nfunc HelloWorld() {}\n")
+	r.Write("notes.txt", "package notes\n\nfunc FromTxt() {}\n")
+	r.Commit("init")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	rp := a.Ws.Repos[0]
+
+	goDoc := a.Ed().OpenFile(rp, "main.go", true)
+	wait("读 main.go", func() bool { return !goDoc.Loading && goDoc.Buf != nil })
+
+	// 1. .go 文件语言强制改为 plaintext -> Outline() 为 nil，不能 panic
+	goDoc.Lang = "plaintext"
+	a.Palette().OpenPalette("@")
+	a.Palette().UpdatePalette()
+	if len(a.Ws.Palette.Items) != 0 || !strings.Contains(a.Ws.Palette.Note, "没有大纲") {
+		t.Fatalf("plaintext 覆盖的 .go：items=%v note=%q", a.Ws.Palette.Items, a.Ws.Palette.Note)
+	}
+
+	// 2. .go 文件处于十六进制视图 -> Outline() 为 nil，不能 panic
+	goDoc.Lang = ""
+	goDoc.Hex = true
+	a.Palette().OpenPalette("@")
+	a.Palette().UpdatePalette()
+	if len(a.Ws.Palette.Items) != 0 || !strings.Contains(a.Ws.Palette.Note, "没有大纲") {
+		t.Fatalf("Hex 视图的 .go：items=%v note=%q", a.Ws.Palette.Items, a.Ws.Palette.Note)
+	}
+	goDoc.Hex = false
+
+	// 3. .txt 文件语言强制改为 Go -> 应该正常显示大纲符号
+	txtDoc := a.Ed().OpenFile(rp, "notes.txt", true)
+	wait("读 notes.txt", func() bool { return !txtDoc.Loading && txtDoc.Buf != nil })
+	txtDoc.Lang = "Go"
+	a.Palette().OpenPalette("@")
+	a.Palette().UpdatePalette()
+	if !slices.ContainsFunc(a.Ws.Palette.Items, func(it PaletteItem) bool { return strings.Contains(it.Text, "FromTxt") }) {
+		t.Fatalf("Go 覆盖的 .txt 应列出符号：items=%+v note=%q", a.Ws.Palette.Items, a.Ws.Palette.Note)
+	}
+}
+
+// TestPaletteFileItemsBest 验证 fileItems 使用 ScorePath + top-100 堆后排序、高亮和计数准确。
+func TestPaletteFileItemsBest(t *testing.T) {
+	a := Blank()
+	rp := repo.New("/tmp/bigrepo")
+	paths := make([]string, 250)
+	for i := range paths {
+		paths[i] = fmt.Sprintf("pkg/dir%02d/file_%03d.go", i%10, i)
+	}
+	FilesOf(rp).Loaded = true
+	FilesOf(rp).Paths = paths
+	a.Ws.Repos = []*Repo{rp}
+
+	items, note := a.Palette().fileItems("file", docs.Jump{}, false)
+	if len(items) != maxPaletteItems {
+		t.Fatalf("fileItems 长度 = %d，期望 %d", len(items), maxPaletteItems)
+	}
+	if !strings.Contains(note, "250") || !strings.Contains(note, "100") {
+		t.Fatalf("fileItems 提示应包含总数和上限：%q", note)
+	}
+	for i, it := range items {
+		if len(it.Hits) != 4 {
+			t.Fatalf("第 %d 项 %q 缺少高亮下标：%v", i, it.Text, it.Hits)
+		}
 	}
 }

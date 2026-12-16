@@ -2,14 +2,19 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/history"
+	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/watch"
 )
@@ -171,4 +176,144 @@ func TestDirLinkRows(t *testing.T) {
 	if !exists(filepath.Join(r0.Root, "src", "b.go")) {
 		t.Error("复制出来把原来的拿走了")
 	}
+}
+
+// replacepreview / localhist / hover / palettesym / peek / treedrag / mdimages：拒绝 FIFO 且不阻塞，上限受控。
+func TestFIFOsDoNotHang(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("base.go", "package a\n\nfunc Hello() {}\n")
+	alpha.Write("tracked.txt", "line1\nline2\n")
+	alpha.Commit("init")
+	alpha.Write("tracked.txt", "line1\nchanged\n")
+
+	fifo := filepath.Join(alpha.Root, "fifo.go")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatalf("Mkfifo: %v", err)
+	}
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(alpha.Root, "esc.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	stateDir := t.TempDir()
+	a, wait := newTestAppIn(t, ws, stateDir)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+
+	mustFinish := func(name string, fn func()) {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			fn()
+		}()
+		select {
+		case <-done:
+		case <-time.After(testutil.Budget(2 * time.Second)):
+			t.Fatalf("%s 在 FIFO 上阻塞超时", name)
+		}
+	}
+
+	// 5a. replacepreview.textNow：FIFO、越界符号链接、超大文件均被拒绝且不阻塞
+	mustFinish("replacepreview.textNow(FIFO)", func() {
+		if _, err := a.Search().textNow(r.Root, "fifo.go"); err == nil {
+			t.Error("textNow 应拒绝 FIFO")
+		}
+	})
+	if _, err := a.Search().textNow(r.Root, "esc.txt"); err == nil {
+		t.Error("textNow 应拒绝指向仓库外的符号链接")
+	}
+	if _, err := a.Search().textNow(r.Root, "../../outside"); err == nil {
+		t.Error("textNow 应拒绝路径穿越")
+	}
+
+	// 5b. localhist.recordLocal：FIFO 与超大文件立刻返回，不阻塞、不写历史
+	mustFinish("localhist.recordLocal(FIFO)", func() {
+		a.Hist().recordLocal(fifo, history.WhySave)
+	})
+	if es := a.Hist().LocalHist().Load(fifo).Entries; len(es) != 0 {
+		t.Fatalf("FIFO 不应记录本地历史：%d", len(es))
+	}
+
+	// 5c. hover.readAround：FIFO 立刻返回 nil；超长单行受限于单行上限
+	mustFinish("hover.readAround(FIFO)", func() {
+		if lines, _ := readAround(fifo, 0); lines != nil {
+			t.Errorf("readAround FIFO 应返回 nil，实际 %v", lines)
+		}
+	})
+	longLinePath := filepath.Join(r.Root, "longline.go")
+	if err := os.WriteFile(longLinePath, []byte(strings.Repeat("x", 400<<10)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lines, at := readAround(longLinePath, 0)
+	if len(lines) < 1 || at != 0 || len(lines[0]) > 256<<10 {
+		t.Fatalf("readAround 超长单行未封顶：len(lines)=%d at=%d lineLen=%d", len(lines), at, len(lines[0]))
+	}
+
+	// 5d. palettesym.parseOutline：FIFO 与超大文件立刻返回 nil
+	mustFinish("palettesym.parseOutline(FIFO)", func() {
+		if tree := parseOutline(fifo, "fifo.go"); tree != nil {
+			t.Error("parseOutline FIFO 应返回 nil")
+		}
+	})
+	bigOutline := filepath.Join(r.Root, "big_outline.go")
+	if err := os.WriteFile(bigOutline, make([]byte, outline.MaxBytes+32), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if tree := parseOutline(bigOutline, "big_outline.go"); tree != nil {
+		t.Error("parseOutline 超大文件应返回 nil")
+	}
+
+	// 5e. peek.PeekStage：磁盘文件被换成 FIFO 时立刻报错，不阻塞
+	d := a.Ed().OpenFile(r, "tracked.txt", true)
+	wait("读 tracked.txt", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
+	if !a.Ed().TogglePeek(d, 1) {
+		t.Fatal("应能打开第 1 块改动卡")
+	}
+	trackedAbs := filepath.Join(r.Root, "tracked.txt")
+	if err := os.Remove(trackedAbs); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(trackedAbs, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.Ed().PeekStage()
+	wait("PeekStage FIFO 失败提示", func() bool { return a.Win().Alerting() != nil })
+	if al := a.Win().Alerting(); !strings.Contains(al.Msg, files.ErrNotRegular.Error()) {
+		t.Fatalf("PeekStage FIFO 错误信息不对：%+v", al)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+
+	// 5f. treedrag.copyNode：伪造过期 regular FileInfo 模拟 TOCTOU 换成 FIFO 或符号链接，均拒绝不阻塞
+	regFile := filepath.Join(r.Root, "reg.txt")
+	if err := os.WriteFile(regFile, []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	staleRegFi, err := os.Lstat(regFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst1 := filepath.Join(t.TempDir(), "copied1.txt")
+	mustFinish("treedrag.copyNode(FIFO TOCTOU)", func() {
+		if err := copyNode(fifo, dst1, staleRegFi); err == nil {
+			t.Error("copyNode 遇到 FIFO TOCTOU 应拒绝")
+		}
+	})
+	dst2 := filepath.Join(t.TempDir(), "copied2.txt")
+	if err := copyNode(filepath.Join(r.Root, "esc.txt"), dst2, staleRegFi); err == nil {
+		t.Error("copyNode 遇到符号链接 TOCTOU 应拒绝")
+	}
+	if _, err := os.Stat(dst2); !os.IsNotExist(err) {
+		t.Fatal("copyNode 符号链接 TOCTOU 不应写出目标文件")
+	}
+
+	// 5g. mdimages.readLocalImage：FIFO 立刻返回 ErrNotRegular，不阻塞
+	mustFinish("mdimages.readLocalImage(FIFO)", func() {
+		if _, err := readLocalImage(r.Root, r.Root, "fifo.go"); !errors.Is(err, files.ErrNotRegular) {
+			t.Errorf("readLocalImage FIFO 应返回 ErrNotRegular，实际 %v", err)
+		}
+	})
 }

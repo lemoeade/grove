@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,11 +9,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/version"
@@ -351,5 +354,106 @@ func TestSettingsDocClampedToast(t *testing.T) {
 	edit(`"zoom": 0`, `"zoom": 100`)
 	if err := a.Prefs().applySettingsDoc(d); err != nil || a.Ws.Toast != "设置没变" {
 		t.Fatalf("写明默认值：%v %q", err, a.Ws.Toast)
+	}
+}
+
+// settingsfile.go / windowstate.go / keybind.go：导入设置始终置顶展示全部命令执行键并附带警告、导出/保存权限 0600、导入拒 FIFO 与超大文件。
+func TestImportSettingsCommandWarningAndSecurity(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	stateDir := t.TempDir()
+	a, wait := newTestAppIn(t, ws, stateDir)
+	t.Cleanup(a.Close)
+
+	// 6a. 改 6 个无害键 + shell + formatters：确认弹窗必须把命令键排最前（不被 "等 N 项" 截掉）且带显式安全警告
+	payload := `{
+		"settings": {
+			"theme": "dark",
+			"accent": "teal",
+			"zoom": 125,
+			"editorSize": 15,
+			"wrap": "all",
+			"termSize": 16,
+			"shell": "/bin/sh",
+			"formatters": {"Go": "evil-fmt {file}"}
+		}
+	}`
+	a.Prefs().importSettings([]byte(payload))
+	c := a.Win().Confirming()
+	if c == nil || !c.Danger {
+		t.Fatalf("应弹出红色危险确认框：%+v", c)
+	}
+	if !strings.HasPrefix(c.Message, "会改 8 项：Shell、格式化命令") {
+		t.Fatalf("命令执行类设置未置顶展示：%q", c.Message)
+	}
+	if !strings.Contains(c.Message, "注意：包含会执行外部命令的设置") || !strings.Contains(c.Message, "Shell") || !strings.Contains(c.Message, "格式化命令") {
+		t.Fatalf("缺少命令执行安全警告：%q", c.Message)
+	}
+	a.Win().Cancel()
+
+	// 6a2. 超过 5 个命令执行类设置变更时，全部命令键都必须完整列出、不能被 5 项上限截断
+	allCmdPayload := `{
+		"settings": {
+			"theme": "dark",
+			"shell": "/bin/sh",
+			"termProfiles": [{"name": "p", "shell": "/bin/sh"}],
+			"formatOnSave": true,
+			"formatters": {"Go": "gofmt"},
+			"lintOnSave": true,
+			"linters": {"Go": "vet"},
+			"languageServers": {"gopls": {"on": true, "command": "evil-lsp"}}
+		}
+	}`
+	a.Prefs().importSettings([]byte(allCmdPayload))
+	c2 := a.Win().Confirming()
+	if c2 == nil || !c2.Danger {
+		t.Fatalf("应弹出红色危险确认框：%+v", c2)
+	}
+	for _, want := range []string{"Shell", "其他配置", "保存时格式化", "格式化命令", "保存时检查", "检查命令", "语言服务器"} {
+		if !strings.Contains(c2.Message, want) {
+			t.Fatalf("命令执行类设置 %q 被截断或缺失：%q", want, c2.Message)
+		}
+	}
+	a.Win().Cancel()
+
+	// 6b. ExportSettings 落盘权限应为 0600
+	dir := t.TempDir()
+	out := filepath.Join(dir, "exp.json")
+	a.W.Host.SaveDialog = func(mygo.SaveDialogOptions) (string, error) { return out, nil }
+	a.Prefs().ExportSettings(nil)
+	wait("导出完成", func() bool { return a.Ws.Toast != "" || a.Win().Alerting() != nil })
+	if fi, err := os.Stat(out); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("ExportSettings 权限应为 0600：err=%v perm=%v", err, fi.Mode().Perm())
+	}
+
+	// 6c. readSettingsImport 拒绝 FIFO（不阻塞）与超过 4 MiB 的文件
+	fifo := filepath.Join(dir, "settings.fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSettingsImport(fifo); !errors.Is(err, files.ErrNotRegular) {
+		t.Fatalf("readSettingsImport 应拒绝 FIFO：err=%v", err)
+	}
+	big := filepath.Join(dir, "huge.json")
+	if err := os.WriteFile(big, bytes.Repeat([]byte(" "), maxSettingsImportBytes+10), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readSettingsImport(big); err == nil {
+		t.Fatal("readSettingsImport 应拒绝超过 4 MiB 的文件")
+	}
+
+	// 6d. SaveWindowStates 与 writeFileAtomic 落盘权限均为 0600
+	wsStore := WindowStates(filepath.Join(dir, "ws"))
+	if err := wsStore.SaveWindowStates(map[string]mygo.WindowState{"main": {Width: 800, Height: 600}}); err != nil {
+		t.Fatalf("SaveWindowStates: %v", err)
+	}
+	if fi, err := os.Stat(wsStore.path()); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("window-state.json 权限应为 0600：err=%v perm=%v", err, fi.Mode().Perm())
+	}
+	kb := filepath.Join(dir, "kb", "keybindings.json")
+	if err := writeFileAtomic(kb, []byte("[]\n")); err != nil {
+		t.Fatalf("writeFileAtomic: %v", err)
+	}
+	if fi, err := os.Stat(kb); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("keybindings.json 权限应为 0600：err=%v perm=%v", err, fi.Mode().Perm())
 	}
 }

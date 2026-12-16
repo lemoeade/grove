@@ -672,3 +672,20 @@ func TestLSPStatusErrText(t *testing.T) {
 		}
 	}
 }
+
+// 语言服务器的命令不收控制字符和超长的（不截短了存），并提示。
+func TestLSPSetCommandRejects(t *testing.T) {
+	a := Blank()
+	a.LSP().LSPSetCommand(langserver.Gopls, "gopls")
+	long := strings.Repeat("a", workspace.MaxLangServerCmd-1) + "中"
+	for _, bad := range []string{"gopls\x00evil", "gopls\nevil", "gopls\revil", long} {
+		a.Ws.Toast = ""
+		a.LSP().LSPSetCommand(langserver.Gopls, bad)
+		if got := a.W.Shared.Settings.LangServers[langserver.Gopls].Cmd; got != "gopls" {
+			t.Fatalf("LSPSetCommand(%q) 不应被接受，实际 %q", bad, got)
+		}
+		if !strings.HasPrefix(a.Ws.Toast, "命令最长") {
+			t.Errorf("LSPSetCommand(%.20q) 被拒该提示，提示 %q", bad, a.Ws.Toast)
+		}
+	}
+}

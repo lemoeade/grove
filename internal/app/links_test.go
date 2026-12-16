@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -119,5 +121,127 @@ func TestCodeLinkCacheBounded(t *testing.T) {
 	}
 	if !ok || l.dest != hot.dest {
 		t.Error("一直在问的那条被挤掉了")
+	}
+}
+
+// TerminalLink / OpenLink / MarkdownLink：拦截危险协议与远程 file://，绝不落回 mygo OpenURL；
+// 放行安全 https/mailto 与仓库内文件；MarkdownLink 打开 file:///.../100%25.md 不二次解码。
+func TestUnsafeLinksNotOpened(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("a.txt", "line1\nline2\nline3\n")
+	alpha.Write("100%.md", "# 百\n")
+	alpha.Write("100%20.md", "# 百分二十\n")
+	alpha.Write("index.md", "# 首页\n")
+	alpha.Commit("links")
+
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+
+	var opened []string
+	a.W.Host.OpenURL = func(u string) error {
+		opened = append(opened, u)
+		return nil
+	}
+
+	// 仓库外的 .app 目录（模拟 /System/Applications/Calculator.app）
+	fakeApp := filepath.Join(t.TempDir(), "Calculator.app")
+	if err := os.MkdirAll(fakeApp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// 危险链接：TerminalLink 一律返回 true（绝不交给 mygo 默认 OpenURL），且绝不调 Host.OpenURL
+	blocked := []struct {
+		link      string
+		wantToast string
+	}{
+		{"FILE:///tmp/nonexistent-evil-pass3.command", "不打开 file: 链接"},
+		{"file:///System/Applications/Calculator.app", "不打开 file: 链接"},
+		{"file://" + fakeApp, "不打开 file: 链接"},
+		{"shortcuts://run-shortcut?name=pwn", "不打开 shortcuts: 链接"},
+		{"file://attacker/x", "不打开 file: 链接"},
+		{"javascript:alert(1)", "不打开 javascript: 链接"},
+		{"https://example.org/a\nfoo", "不打开这个链接："},
+		{"https://example.org/a\\foo", "不打开这个链接："},
+		{"https://example.org/a\x00foo", "不打开这个链接："},
+	}
+	for _, tc := range blocked {
+		a.Ws.Toast = ""
+		if !a.MD().TerminalLink(r.Root, tc.link) {
+			t.Errorf("TerminalLink(%q) 返回 false，会落回 mygo 未过滤 OpenURL", tc.link)
+		}
+		if len(opened) != 0 {
+			t.Errorf("TerminalLink(%q) 不应调用 Host.OpenURL，实际打开 %v", tc.link, opened)
+			opened = nil
+		}
+		if !strings.Contains(a.Ws.Toast, tc.wantToast) {
+			t.Errorf("TerminalLink(%q) Toast=%q，应包含 %q", tc.link, a.Ws.Toast, tc.wantToast)
+		}
+	}
+
+	// 找不到的普通路径也必须返回 true，不触发系统打开
+	a.Ws.Toast = ""
+	if !a.MD().TerminalLink(r.Root, "no-such-path.go:10") {
+		t.Fatal("找不到的路径 TerminalLink 必须返回 true")
+	}
+	if len(opened) != 0 {
+		t.Fatalf("找不到的路径不应调用 Host.OpenURL：%v", opened)
+	}
+
+	// 安全的 https / mailto 通过 Host.OpenURL 打开，并返回 true
+	for _, u := range []string{"https://example.org/docs", "mailto:dev@example.org"} {
+		if !a.MD().TerminalLink(r.Root, u) {
+			t.Fatalf("TerminalLink(%q) 应返回 true", u)
+		}
+	}
+	if !slices.Equal(opened, []string{"https://example.org/docs", "mailto:dev@example.org"}) {
+		t.Fatalf("安全链接打开记录不对：%v", opened)
+	}
+	opened = nil
+
+	// 仓库文件、大小写不敏感 FILE://、file://localhost 都通过 OpenLink 在编辑器打开，不走 Host.OpenURL
+	if !a.MD().TerminalLink(r.Root, "a.txt:2") || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Rel != "a.txt" {
+		t.Fatalf("TerminalLink 打开仓库文件失败：%+v", a.Ed().CurrentDoc())
+	}
+	if !a.MD().TerminalLink(r.Root, "FILE://"+filepath.Join(r.Root, "index.md")) || a.Ed().CurrentDoc().Rel != "index.md" {
+		t.Fatalf("FILE:// 大小写不敏感打开失败：%+v", a.Ed().CurrentDoc())
+	}
+	if !a.MD().TerminalLink(r.Root, "file://LOCALHOST"+filepath.Join(r.Root, "a.txt")) || a.Ed().CurrentDoc().Rel != "a.txt" {
+		t.Fatalf("file://LOCALHOST 打开失败：%+v", a.Ed().CurrentDoc())
+	}
+	// rg / ls / eza 的 OSC 8 链接写的是 file://<本机主机名>/路径：带不带 .local、大小写都当本机
+	if host, err := os.Hostname(); err == nil && host != "" {
+		for _, h := range []string{host, strings.ToUpper(host), strings.TrimSuffix(host, ".local") + ".local"} {
+			a.MD().TerminalLink(r.Root, "a.txt") // 先切到别的标签，看主机名链接确实切回 index.md
+			if !a.MD().TerminalLink(r.Root, "file://"+h+filepath.Join(r.Root, "index.md")) || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Rel != "index.md" {
+				t.Fatalf("file://%s 本机主机名打开失败：%+v toast=%q", h, a.Ed().CurrentDoc(), a.Ws.Toast)
+			}
+		}
+	}
+	if a.MD().OpenLink(r.Root, "file://attacker"+filepath.Join(r.Root, "a.txt")) {
+		t.Fatal("OpenLink 不应接受非 localhost 的 file:// 主机")
+	}
+	if a.MD().OpenLink(r.Root, "shortcuts://run-shortcut?name=x") {
+		t.Fatal("OpenLink 不应接受非 file 协议")
+	}
+	if len(opened) != 0 {
+		t.Fatalf("本地路径不应调用 Host.OpenURL：%v", opened)
+	}
+
+	// MarkdownLink 打开 file:///.../100%25.md 与 100%2520.md 不做二次 PathUnescape
+	idx := a.Ed().OpenFile(r, "index.md", true)
+	wait("读 index.md", func() bool { return !idx.Loading && idx.Buf != nil })
+
+	a.Ws.Toast = ""
+	a.MD().MarkdownLink(idx, "file://"+filepath.Join(r.Root, "100%25.md"))
+	cur := a.Ed().CurrentDoc()
+	if cur == nil || cur.Rel != "100%.md" || !cur.Preview {
+		t.Fatalf("file:///.../100%%25.md 应打开 100%%.md 预览，实际 doc=%+v toast=%q", cur, a.Ws.Toast)
+	}
+	a.Ws.Toast = ""
+	a.MD().MarkdownLink(idx, "file://"+filepath.Join(r.Root, "100%2520.md"))
+	cur = a.Ed().CurrentDoc()
+	if cur == nil || cur.Rel != "100%20.md" || !cur.Preview {
+		t.Fatalf("file:///.../100%%2520.md 不应二次解码，实际 doc=%+v toast=%q", cur, a.Ws.Toast)
 	}
 }

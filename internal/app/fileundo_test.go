@@ -5,7 +5,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -232,4 +234,53 @@ func TestUndoStale(t *testing.T) {
 		t.Fatalf("toast %q，栈 %d", a.Ws.Toast, len(a.Ws.Tree.Undo))
 	}
 	wait("树里", func() bool { return idle(r)() && hasFile(r, "v.txt") })
+}
+
+// fileundo.go：UndoFile 确认期间 Undo 栈被清空或栈顶换了另一条操作时，回调不 panic 也不误删/误弹。
+func TestUndoFileStackChangedWhileAsking(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("nonempty.txt", "hello\n")
+	alpha.Write("second.txt", "world\n")
+
+	a, _ := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+
+	var trashed []string
+	var mu sync.Mutex
+	a.W.Host.Trash = func(p string) error {
+		mu.Lock()
+		trashed = append(trashed, p)
+		mu.Unlock()
+		return nil
+	}
+
+	// 7a. 确认期间栈被清空：回调不得 panic，也不调用 Trash
+	a.Tree().pushUndo(FileOp{Repo: r, Kind: OpCreate, To: []string{"nonempty.txt"}, Label: "新建 nonempty.txt"})
+	a.Tree().UndoFile()
+	if a.Win().Confirming() == nil {
+		t.Fatal("非空文件撤销应弹确认框")
+	}
+	fn1 := a.Win().Confirming().Fn
+	a.Win().Cancel()
+	a.Tree().dropUndo(r) // 栈已空
+	fn1()                // 不得 panic
+
+	// 7b. 确认期间栈顶压入了另一条操作：旧回调不得弹出新条目
+	a.Tree().pushUndo(FileOp{Repo: r, Kind: OpCreate, To: []string{"nonempty.txt"}, Label: "第一条"})
+	a.Tree().UndoFile()
+	fn2 := a.Win().Confirming().Fn
+	a.Win().Cancel()
+	a.Tree().pushUndo(FileOp{Repo: r, Kind: OpCreate, To: []string{"second.txt"}, Label: "第二条"})
+	fn2()
+	if len(a.Ws.Tree.Undo) != 2 || a.Ws.Tree.Undo[1].Label != "第二条" {
+		t.Fatalf("旧撤销回调误弹了栈顶：%+v", a.Ws.Tree.Undo)
+	}
+	time.Sleep(30 * time.Millisecond)
+	mu.Lock()
+	n := len(trashed)
+	mu.Unlock()
+	if n != 0 {
+		t.Fatalf("失效回调不应触发废纸篓：%v", trashed)
+	}
 }

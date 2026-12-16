@@ -1,13 +1,18 @@
 package app
 
 import (
+	"errors"
+	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -306,5 +311,198 @@ func TestTrashAsksFirst(t *testing.T) {
 	wait("失败提示", func() bool { return a.Win().Alerting() != nil })
 	if e := a.W.Output[len(a.W.Output)-1]; !e.Failed || e.Title != "移到废纸篓 README.md" {
 		t.Fatalf("输出栏 %+v", e)
+	}
+}
+
+// fileops.go：rename 拦截源父目录符号链接与 .git、保留仓库内叶子符号链接改名；trashAll 拦截父目录符号链接与 .git。
+func TestRenameAndTrashPaths(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.txt")
+	if err := os.WriteFile(secret, []byte("top-secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(alpha.Root, "esc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(alpha.Root, "leaf_link")); err != nil {
+		t.Fatal(err)
+	}
+
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+
+	var trashed []string
+	var mu sync.Mutex
+	a.W.Host.Trash = func(p string) error {
+		mu.Lock()
+		trashed = append(trashed, p)
+		mu.Unlock()
+		return nil
+	}
+
+	// 5a. rename 源路径经过指向仓库外的父符号链接：拒绝
+	if err := a.Tree().rename(r, "esc/secret.txt", "stolen.txt"); err == nil {
+		t.Fatal("rename 源父符号链接越界应被拒绝")
+	}
+	if _, err := os.Stat(secret); err != nil {
+		t.Fatalf("仓库外文件不应被移动：%v", err)
+	}
+
+	// 5b. rename 源路径含 .GIT：拒绝
+	if err := a.Tree().rename(r, ".GIT/config", "stolen_cfg"); err == nil {
+		t.Fatal("rename .GIT 源路径应被拒绝")
+	}
+
+	// 5c. 仓库内的叶子符号链接本身仍允许改名，且不移动目标文件
+	if err := a.Tree().rename(r, "leaf_link", "leaf_link2"); err != nil {
+		t.Fatalf("仓库内叶子符号链接改名失败：%v", err)
+	}
+	if fi, err := os.Lstat(filepath.Join(alpha.Root, "leaf_link2")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("改名后应仍是符号链接：%v %v", fi, err)
+	}
+	if _, err := os.Stat(secret); err != nil {
+		t.Fatalf("叶子符号链接改名不应动目标：%v", err)
+	}
+
+	// 5d. trashAll 拦截父符号链接越界与 .git
+	a.Tree().trashAll([]trashItem{{r, "esc/secret.txt"}})
+	wait("trashAll 拒绝越界", func() bool { return a.Win().Alerting() != nil })
+	a.Win().Dismiss(a.Win().Alerting())
+	a.Tree().trashAll([]trashItem{{r, ".GIT/config"}})
+	wait("trashAll 拒绝 .GIT", func() bool { return a.Win().Alerting() != nil })
+	a.Win().Dismiss(a.Win().Alerting())
+	mu.Lock()
+	nTrashed := len(trashed)
+	mu.Unlock()
+	if nTrashed != 0 {
+		t.Fatalf("越界/.GIT 不应调用 Host.Trash：%v", trashed)
+	}
+
+	// 5e. TrashPath 确认回调在仓库已移除（r.Gone()）后不再执行
+	a.Tree().TrashPath(r, "alpha.txt", false)
+	fn := a.Win().Confirming().Fn
+	a.Win().Cancel()
+	a.Repos().removeRepo(r)
+	fn()
+	time.Sleep(30 * time.Millisecond)
+	mu.Lock()
+	nTrashed = len(trashed)
+	mu.Unlock()
+	if nTrashed != 0 {
+		t.Fatalf("仓库已移除后 TrashPath 回调不应调用 Host.Trash：%v", trashed)
+	}
+}
+
+// fileops / treedrag / localhist：符号链接逃逸拦截、.git 拦截、循环符号链接复制拦截、
+// 本地历史启动清理不产生数据竞争、本地历史恢复拦截符号链接祖先。
+func TestFileOpsThroughSymlinks(t *testing.T) {
+	r0 := testutil.NewRepo(t, "filesec")
+	r0.Write("sub/a.txt", "v1\n")
+	r0.Commit("init")
+	outside := t.TempDir()
+	_ = os.Symlink(outside, filepath.Join(r0.Root, "esc_dir"))
+	_ = os.Symlink(filepath.Join(r0.Root, ".git"), filepath.Join(r0.Root, "git_link"))
+
+	a, _ := newTestApp(t, testutil.Workspace(t, r0.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+
+	// 7a. fileops.create：拦截穿过符号链接目录写到仓库外或 .git 内
+	if err := a.Tree().create(r, "esc_dir/sub/pwn.txt", false); err == nil {
+		t.Fatal("create 应拒绝穿过符号链接写到仓库外")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "sub", "pwn.txt")); err == nil {
+		t.Fatal("在仓库外创建了文件！")
+	}
+	if err := a.Tree().create(r, "git_link/hooks/pre-commit", false); err == nil {
+		t.Fatal("create 应拒绝穿过符号链接写进 .git")
+	}
+	if _, err := os.Stat(filepath.Join(r0.Root, ".git", "hooks", "pre-commit")); err == nil {
+		t.Fatal("在 .git/hooks 内创建了文件！")
+	}
+
+	// 7b. treedrag：拒绝拖放 .git / .GIT；copyIn 经 EvalSymlinks 拦截符号链接递归自复制；copyDir 拒绝嵌套 .git
+	ext := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(ext, ".GIT"), 0o755)
+	_ = os.WriteFile(filepath.Join(ext, ".GIT", "config"), []byte("x"), 0o644)
+	a.Tree().DropFiles([]string{filepath.Join(ext, ".GIT")}, r, "")
+	if a.Win().Confirming() != nil || !strings.Contains(a.Ws.Toast, ".git") {
+		t.Fatalf("DropFiles 应拒绝 .GIT：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+	}
+	// 符号链接循环：src/loop -> src，copyIn(src, src/loop/copy) 必须识别出真实路径在 src 之内并立刻拒绝
+	loopBase := t.TempDir()
+	srcDir := filepath.Join(loopBase, "dir")
+	_ = os.MkdirAll(srcDir, 0o755)
+	_ = os.WriteFile(filepath.Join(srcDir, "f.txt"), []byte("hi"), 0o644)
+	linkToSrc := filepath.Join(loopBase, "alias")
+	_ = os.Symlink(srcDir, linkToSrc)
+	if _, err := copyIn(srcDir, filepath.Join(linkToSrc, "nested")); err == nil || !strings.Contains(err.Error(), "不能复制到它自己里面") {
+		t.Fatalf("经符号链接自复制未被拦截：%v", err)
+	}
+	// 嵌套 .git 的目录不允许复制
+	// （先看完再动手：排在 .git 前面的 .DS_Store、.editorconfig 也不能先被复制过去、留下半个目录）
+	nestedGit := filepath.Join(ext, "withgit")
+	_ = os.MkdirAll(filepath.Join(nestedGit, ".git"), 0o755)
+	_ = os.WriteFile(filepath.Join(nestedGit, ".editorconfig"), []byte("root = true\n"), 0o644)
+	_ = os.MkdirAll(filepath.Join(nestedGit, "a", "sub", ".git"), 0o755) // 深一层的子模块也算
+	if _, err := copyIn(nestedGit, filepath.Join(r0.Root, "withgit")); err == nil || !strings.Contains(err.Error(), ".git") {
+		t.Fatalf("包含 .git 的目录复制未被拦截：%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(r0.Root, "withgit")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("拦下的复制不该留下半个目录：%v", err)
+	}
+	_ = os.RemoveAll(filepath.Join(nestedGit, ".git"))
+	if _, err := copyIn(nestedGit, filepath.Join(r0.Root, "withgit")); err == nil || !strings.Contains(err.Error(), "a/sub/.git") {
+		t.Fatalf("深层 .git 应在动手前拦下并报出路径：%v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(r0.Root, "withgit")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("深层 .git 拦下后不该留下半个目录：%v", err)
+	}
+
+	// 7c. localhist：RestoreLocal / RestoreDeleted 拒绝经被替换为符号链接的祖先目录写到仓库外
+	s := a.Hist().LocalHist()
+	targetAbs := filepath.Join(r0.Root, "sub", "a.txt")
+	if _, err := s.Record(targetAbs, []byte("saved\n"), history.WhySave); err != nil {
+		t.Fatal(err)
+	}
+	e, _ := s.Load(targetAbs).Latest()
+	_ = os.RemoveAll(filepath.Join(r0.Root, "sub"))
+	_ = os.Symlink(outside, filepath.Join(r0.Root, "sub"))
+
+	a.Hist().RestoreLocal(targetAbs, e)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "恢复失败" {
+		t.Fatalf("RestoreLocal 应拒绝符号链接祖先：%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+	if _, err := os.Stat(filepath.Join(outside, "a.txt")); err == nil {
+		t.Fatal("RestoreLocal 穿过了符号链接写到仓库外！")
+	}
+
+	a.Hist().RestoreDeleted(targetAbs)
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "恢复失败" {
+		t.Fatalf("RestoreDeleted 应拒绝符号链接祖先：%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+	if _, err := os.Stat(filepath.Join(outside, "a.txt")); err == nil {
+		t.Fatal("RestoreDeleted 穿过了符号链接写到仓库外！")
+	}
+
+	// 7d. startLocalHistory：短 PruneDelay 下立刻 Close 不产生数据竞争或误操作已关闭窗口
+	origDelay := PruneDelay
+	PruneDelay = 15 * time.Millisecond
+	t.Cleanup(func() { PruneDelay = origDelay })
+	a2, _ := newTestAppIn(t, testutil.Workspace(t, r0.Root), t.TempDir())
+	a2.Hist().startLocalHistory()
+	a2.Close()
+	time.Sleep(40 * time.Millisecond)
+
+	// 7e. URL scheme parser edge case sanity
+	if got := credScheme("Username for 'HTTPS://user@host.test': "); got != "https" {
+		t.Fatalf("credScheme = %q", got)
+	}
+	if _, err := url.Parse("https://example.com"); err != nil {
+		t.Fatal(err)
 	}
 }

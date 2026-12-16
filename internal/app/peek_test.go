@@ -186,3 +186,47 @@ func TestPeekStage(t *testing.T) {
 		t.Errorf("该停在第 1 块：第 %d 行，改动 %+v", line, hs)
 	}
 }
+
+// peek.go：PeekStage 在 apply.whitespace=error 下照常暂存，且与并发 d.Moved 在 -race 下无数据竞争。
+func TestPeekStageWhitespaceAndMove(t *testing.T) {
+	r0 := testutil.NewRepo(t, "peekws")
+	r0.Write("a.txt", "line1\nline2\nline3\n")
+	r0.Commit("init")
+	r0.Git("config", "apply.whitespace", "error")
+	// 改动行带尾随空格
+	r0.Write("a.txt", "line1\nline2 changed   \nline3\n")
+
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", idle(r))
+
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读文件", func() bool { return d.Buf != nil && !d.Loading && d.Base != nil })
+	if !a.Ed().TogglePeek(d, 1) {
+		t.Fatal("未能在第 2 行打开 peek")
+	}
+	a.Ed().PeekStage()
+	wait("暂存完成", func() bool {
+		return idle(r)() && strings.Contains(a.Ws.Toast, "暂存这一块") || a.Win().Alerting() != nil
+	})
+	if a.Win().Alerting() != nil {
+		t.Fatalf("apply.whitespace=error 下 PeekStage 失败：%+v", a.Win().AlertShown())
+	}
+	if staged := r0.Git("diff", "--cached", "--", "a.txt"); !strings.Contains(staged, "+line2 changed   ") {
+		t.Fatalf("带尾随空格的块未成功暂存：%q", staged)
+	}
+
+	// 并发调用 d.Moved 验证 -race 下无数据竞争
+	r0.Write("a.txt", "line1\nline2 changed   \nline3 changed\n")
+	d2 := a.Ed().OpenFile(r, "a.txt", true)
+	a.Ed().Reload(d2)
+	wait("重读", func() bool { return d2.Buf != nil && !d2.Loading && d2.Base != nil })
+	if a.Ed().TogglePeek(d2, 2) {
+		a.Ed().PeekStage()
+		d2.Moved("moved.txt") // 立即在主线程改名，后台 goroutine 不应读 d2.Rel/d2.Abs
+		wait("等待告警或空闲", func() bool { return a.Win().Alerting() != nil || idle(r)() })
+		a.Win().Dismiss(a.Win().Alerting())
+	}
+}

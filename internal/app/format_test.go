@@ -1,13 +1,19 @@
 package app
 
 import (
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/langserver"
+	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -218,5 +224,116 @@ func TestFormatOnSave(t *testing.T) {
 	a.Ed().Save(d)
 	if FormatOf(d).Running || d.Modified() {
 		t.Error("关掉格式化的语言没马上存")
+	}
+}
+
+// crlfFormatProc 是只用来测 lspFormat 去掉 CRLF 里 \r 的进程内最小假语言服务器。
+type crlfFormatProc struct {
+	inW  *io.PipeWriter
+	outR *io.PipeReader
+	conn *lsp.Conn
+	done chan struct{}
+	once sync.Once
+}
+
+func (p *crlfFormatProc) Stdin() io.WriteCloser { return p.inW }
+
+func (p *crlfFormatProc) Stdout() io.ReadCloser { return p.outR }
+
+func (p *crlfFormatProc) Pid() int { return 1 }
+
+func (p *crlfFormatProc) Kill() error {
+	p.once.Do(func() {
+		_ = p.inW.Close()
+		_ = p.outR.Close()
+		close(p.done)
+	})
+	return nil
+}
+
+func (p *crlfFormatProc) Wait() error {
+	<-p.done
+	return nil
+}
+
+type crlfFormatSpawner struct{}
+
+func (crlfFormatSpawner) Spawn(lsp.Command) (lsp.Process, error) {
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	p := &crlfFormatProc{inW: inW, outR: outR, done: make(chan struct{})}
+	p.conn = lsp.NewConn(inR, outW, io.NopCloser(nil), func(m *lsp.Incoming) (any, error) {
+		switch m.Method {
+		case lsp.MethodInitialize:
+			return map[string]any{
+				"capabilities": map[string]any{
+					"positionEncoding":           "utf-8",
+					"textDocumentSync":           1,
+					"documentFormattingProvider": true,
+				},
+			}, nil
+		case lsp.MethodShutdown:
+			return nil, nil
+		case lsp.MethodExit:
+			_ = p.Kill()
+			return nil, nil
+		case lsp.MethodFormatting:
+			// 故意返回带 \r\n 的编辑文本，验证 lspformat.go 剥掉 \r
+			return []map[string]any{{
+				"range": map[string]any{
+					"start": map[string]int{"line": 0, "character": 0},
+					"end":   map[string]int{"line": 2, "character": 0},
+				},
+				"newText": "package a\r\nvar x = 1\r\n",
+			}}, nil
+		default:
+			if m.IsCall() {
+				var raw json.RawMessage
+				_ = raw
+				return nil, nil
+			}
+			return nil, nil
+		}
+	}, nil)
+	go func() {
+		p.conn.Wait()
+		_ = outW.Close()
+		_ = p.Kill()
+	}()
+	return p, nil
+}
+
+// 服务器给的改动带 \r\n：格式化进缓冲区时去掉 \r。
+func TestLSPFormatStripsCR(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("f.go", "package a\nvar x  = 1\n")
+	alpha.Commit("init")
+
+	env := lsptest.Env(t, langserver.Gopls)
+	oldOpt := System.LSPOptions
+	System.LSPOptions = func() lsp.Options {
+		return lsp.Options{
+			Spawner:     crlfFormatSpawner{},
+			Env:         env,
+			Debounce:    -1,
+			StopTimeout: 200 * time.Millisecond,
+			InitTimeout: 2 * time.Second,
+		}
+	}
+	t.Cleanup(func() { System.LSPOptions = oldOpt })
+
+	a, wait := lspApp(t, ws)
+	a.W.Shared.Settings.Formatters = map[string]string{"Go": FormatLSP}
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "f.go")
+	wait("gopls 就绪", func() bool {
+		if reg := a.Ws.lsps.docs[d.Buf]; reg != nil && reg.srv != nil {
+			return reg.srv.State() == lsp.Ready
+		}
+		return false
+	})
+	a.LSP().Format(d)
+	wait("LSP 格式化完成", func() bool { return !FormatOf(d).Running })
+	if got := d.Buf.String(); got != "package a\nvar x = 1\n" || strings.Contains(got, "\r") {
+		t.Fatalf("lspFormat 未剥离 CRLF 中的 \\r：%q", got)
 	}
 }

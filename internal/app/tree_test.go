@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -242,4 +243,126 @@ func TestEmptyDirsInTree(t *testing.T) {
 	if !FilesOf(r).Extra["src/keep"] {
 		t.Error("还空着的 src/keep 掉了")
 	}
+}
+
+// TestTreeRowParent 验证多仓库嵌套目录下 TreeRow.Parent 链与 TreeLeft 一致（含紧凑、非紧凑、筛选和新建输入框）。
+func TestTreeRowParent(t *testing.T) {
+	r1 := testutil.NewRepo(t, "alpha")
+	r1.Write("pkg/sub/deep/a.go", "package deep\n")
+	r1.Write("pkg/other.go", "package pkg\n")
+	r1.Write("root.txt", "root\n")
+	r1.Commit("init")
+
+	r2 := testutil.NewRepo(t, "beta")
+	r2.Write("src/app/main.go", "package main\n")
+	r2.Write("src/app/util.go", "package main\n")
+	r2.Commit("init")
+
+	a, wait := newTestApp(t, testutil.Workspace(t, r1.Root, r2.Root))
+	t.Cleanup(a.Close)
+	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
+	a.Tree().expandRepo(alpha)
+	a.Tree().expandRepo(beta)
+	a.Tree().EnsureFiles(alpha)
+	a.Tree().EnsureFiles(beta)
+	wait("文件树读完", func() bool { return FilesOf(alpha).Loaded && FilesOf(beta).Loaded })
+
+	FilesOf(alpha).Reveal("pkg/sub/deep/a.go")
+	FilesOf(beta).Reveal("src/app/main.go")
+
+	checkParents := func(label string, rows []TreeRow) {
+		t.Helper()
+		for i, tr := range rows {
+			if tr.Root {
+				if tr.Parent != -1 {
+					t.Fatalf("%s: 仓库根行 %d (%s) Parent = %d，期望 -1", label, i, tr.Name, tr.Parent)
+				}
+				continue
+			}
+			// 线性回溯参照实现
+			want := -1
+			for j := i - 1; j >= 0; j-- {
+				if rows[j].Repo == tr.Repo && rows[j].Depth < tr.Depth && (rows[j].Root || rows[j].Dir) {
+					want = j
+					break
+				}
+			}
+			if tr.Parent != want {
+				t.Fatalf("%s: 第 %d 行 (%s depth=%d) Parent = %d，期望 %d", label, i, tr.Path, tr.Depth, tr.Parent, want)
+			}
+		}
+	}
+
+	// 1. 紧凑模式
+	rowsCompact := a.Tree().TreeRows()
+	checkParents("紧凑模式", rowsCompact)
+
+	// 沿着最深文件 a.go 的 Parent 链走到仓库根 alpha
+	idxA := slices.IndexFunc(rowsCompact, func(tr TreeRow) bool { return tr.Repo == alpha && tr.Path == "pkg/sub/deep/a.go" })
+	if idxA < 0 {
+		t.Fatal("未找到 pkg/sub/deep/a.go")
+	}
+	var chain []string
+	for cur := rowsCompact[idxA].Parent; cur >= 0; cur = rowsCompact[cur].Parent {
+		if rowsCompact[cur].Root {
+			chain = append(chain, "ROOT:"+rowsCompact[cur].Repo.Name)
+		} else {
+			chain = append(chain, rowsCompact[cur].Path)
+		}
+	}
+	if want := []string{"pkg/sub/deep", "pkg", "ROOT:alpha"}; !slices.Equal(chain, want) {
+		t.Fatalf("紧凑模式祖先链 = %v，期望 %v", chain, want)
+	}
+
+	// 2. 非紧凑模式
+	a.W.Shared.Settings.TreeNoCompact = true
+	a.Tree().rowsChanged()
+	rowsFull := a.Tree().TreeRows()
+	checkParents("非紧凑模式", rowsFull)
+
+	// 3. 新建输入框插入后 Parent 下标不偏移
+	a.Tree().StartNew(alpha, "pkg", false)
+	rowsEdit := a.Tree().TreeRows()
+	checkParents("新建输入框模式", rowsEdit)
+	a.Tree().CancelEdit()
+
+	// 4. 筛选模式
+	a.Tree().SetFilter("main")
+	rowsFilter := a.Tree().TreeRows()
+	checkParents("筛选模式", rowsFilter)
+	a.Tree().SetFilter("")
+
+	// 5. TreeLeft 借助 Parent 跳回上一级目录
+	rowsAfter := a.Tree().TreeRows()
+	idxMain := slices.IndexFunc(rowsAfter, func(tr TreeRow) bool { return tr.Repo == beta && tr.Path == "src/app/main.go" })
+	if idxMain < 0 {
+		t.Fatal("未找到 beta/src/app/main.go")
+	}
+	a.Ws.Tree.Sel = idxMain
+	a.Tree().TreeLeft()
+	if a.Ws.Tree.Sel != rowsAfter[idxMain].Parent {
+		t.Fatalf("TreeLeft 落到 %d，期望 Parent=%d", a.Ws.Tree.Sel, rowsAfter[idxMain].Parent)
+	}
+}
+
+// 没有窗口（Update 是 nil）时 lazyEmpty 直接返回。
+func TestLazyEmptyWithoutWindow(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	oldCap := files.MaxEmptyScan
+	files.MaxEmptyScan = 1
+	t.Cleanup(func() { files.MaxEmptyScan = oldCap })
+	if err := os.MkdirAll(filepath.Join(root, "empty_dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	headless, err := New(ws, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(headless.Close)
+	hr := headless.Ws.Repos[0]
+	FilesOf(hr).Loaded = true
+	FilesOf(hr).Count = 10
+	FilesOf(hr).Root = &files.Node{}
+	TreeOf(hr).Expanded = true
+	headless.Tree().lazyEmpty(hr) // Update == nil：应直接返回，不 panic
 }

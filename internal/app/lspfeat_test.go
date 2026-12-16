@@ -1042,3 +1042,38 @@ func TestLSPSignatureAutoPair(t *testing.T) {
 		t.Error("isClosers")
 	}
 }
+
+// lspcomplete.go：lspExtraEdits 排序、拒绝重叠/越界编辑，并要求光标后的附加编辑满足 x.Start >= en0。
+func TestLSPExtraEdits(t *testing.T) {
+	// 正常：乱序传入一条 st 之前和一条 en0 之后的编辑，返回排序结果与正确 shift
+	es, shift := lspExtraEdits([]lsp.Edit{
+		{Start: 20, End: 22, NewText: "Z"},
+		{Start: 0, End: 2, NewText: "IMPORT"},
+	}, 10, 12, 15, 14, 30)
+	if len(es) != 2 || shift != 4 || es[0].Start != 0 || es[1].Start != 22 || es[1].End != 24 {
+		t.Fatalf("正常附加编辑结果不对：es=%+v shift=%d", es, shift)
+	}
+
+	// 两条彼此重叠的附加编辑：拒绝
+	if es, shift := lspExtraEdits([]lsp.Edit{
+		{Start: 0, End: 5, NewText: "a"},
+		{Start: 3, End: 7, NewText: "b"},
+	}, 10, 12, 12, 12, 30); len(es) != 0 || shift != 0 {
+		t.Fatalf("重叠附加编辑应被拒绝：es=%+v shift=%d", es, shift)
+	}
+
+	// 落在 [cur0, en0) 区间（与主替换尾端 ReplaceEnd 重叠）的编辑：拒绝
+	if es, shift := lspExtraEdits([]lsp.Edit{
+		{Start: 13, End: 14, NewText: "x"},
+	}, 10, 12, 15, 12, 30); len(es) != 0 || shift != 0 {
+		t.Fatalf("落在 ReplaceEnd 之前的附加编辑应被拒绝：es=%+v shift=%d", es, shift)
+	}
+
+	// 越界 / 负偏移编辑：拒绝
+	if es, _ := lspExtraEdits([]lsp.Edit{{Start: 25, End: 35, NewText: "x"}}, 10, 12, 12, 12, 30); len(es) != 0 {
+		t.Fatalf("越界编辑应被拒绝：%+v", es)
+	}
+	if es, _ := lspExtraEdits([]lsp.Edit{{Start: -1, End: 1, NewText: "x"}}, 10, 12, 12, 12, 30); len(es) != 0 {
+		t.Fatalf("负偏移编辑应被拒绝：%+v", es)
+	}
+}

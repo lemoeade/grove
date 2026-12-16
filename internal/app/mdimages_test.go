@@ -1,0 +1,208 @@
+package app
+
+import (
+	"bytes"
+	"errors"
+	"image"
+	"image/png"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/lemoeade/grove/internal/render"
+	"github.com/lemoeade/grove/internal/testutil"
+)
+
+// mdimages.go：本地路径 1.5s TTL 键缓存、data: URL 哈希键缓存、imageCache 硬内存上限与条目数上限。
+func TestMDImageCacheLimits(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewGray(image.Rect(0, 0, 2, 2)))
+	imgPath := filepath.Join(alpha.Root, "pic.png")
+	if err := os.WriteFile(imgPath, pngBuf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	a, _ := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	a.W.Proc.ForgetImages()
+	t.Cleanup(a.W.Proc.ForgetImages)
+
+	// 14a. 本地路径键在 1.5s TTL 内命中缓存（改文件后 TTL 内仍回旧键，TTL 过期或 ForgetImages 后更新）
+	k1, _, err := a.MD().imageKey(alpha.Root, alpha.Root, "pic.png")
+	if err != nil || k1 == "" {
+		t.Fatalf("第一次 imageKey 失败：%q %v", k1, err)
+	}
+	later := time.Now().Add(time.Minute)
+	if err := os.WriteFile(imgPath, append(pngBuf.Bytes(), 0, 1, 2), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(imgPath, later, later)
+	k2, _, err := a.MD().imageKey(alpha.Root, alpha.Root, "pic.png")
+	if err != nil || k2 != k1 {
+		t.Fatalf("TTL 内应命中路径键缓存：k1=%q k2=%q err=%v", k1, k2, err)
+	}
+	// 模拟 TTL 过期
+	images := a.W.Proc.shared.images
+	images.mu.Lock()
+	pk := imgPathKey{root: alpha.Root, dir: alpha.Root, u: "pic.png"}
+	v := images.pathKeys[pk]
+	v.checkedAt = time.Now().Add(-2 * imagePathTTL)
+	images.pathKeys[pk] = v
+	images.mu.Unlock()
+	k3, _, err := a.MD().imageKey(alpha.Root, alpha.Root, "pic.png")
+	if err != nil || k3 == k1 {
+		t.Fatalf("TTL 过期后应重新 stat 得到新键：k1=%q k3=%q err=%v", k1, k3, err)
+	}
+
+	// 14c. imageCache 硬上限：即使全部条目都在 imageHold 内，总字节也不超过 imageHardMaxBytes、条目不超过 imageMaxEntries
+	a.W.Proc.ForgetImages()
+	now := time.Now()
+	images.mu.Lock()
+	for i := range 4 {
+		en := &imageEntry{key: imgCacheKey{key: strings.Repeat("b", i+1)}, done: true, bytes: 40 << 20, used: now}
+		images.m[en.key] = images.lru.PushFront(en)
+		images.bytes += en.bytes
+	}
+	images.trim(now)
+	gotBytes := images.bytes
+	images.mu.Unlock()
+	if gotBytes > imageHardMaxBytes {
+		t.Fatalf("可视大图超过硬上限：%d > %d", gotBytes, imageHardMaxBytes)
+	}
+
+	a.W.Proc.ForgetImages()
+	images.mu.Lock()
+	for i := range imageMaxEntries + 50 {
+		en := &imageEntry{key: imgCacheKey{key: strings.Repeat("e", 1) + string(rune(0x100+i))}, done: true, bytes: 1024, used: now}
+		images.m[en.key] = images.lru.PushFront(en)
+		images.bytes += en.bytes
+	}
+	images.trim(now)
+	gotEntries := images.lru.Len()
+	images.mu.Unlock()
+	if gotEntries > imageMaxEntries {
+		t.Fatalf("条目数超过硬上限：%d > %d", gotEntries, imageMaxEntries)
+	}
+}
+
+// mdimages：原生 SVG <text> 不唤醒 WebKit、SSRF 拦截、本地路径/file:/FIFO 拦截、data: URL 大小限制与哈希键。
+func TestMDImageSources(t *testing.T) {
+	// 4a. 原生 SVG <text> 直接由 ui.ParseSVG 解析，绝不唤醒 WebKit Renderer
+	var woke atomic.Int32
+	rend := render.New(func() (render.Backend, error) {
+		woke.Add(1)
+		return nil, errors.New("should not wake webkit")
+	}, func() {})
+	t.Cleanup(rend.Close)
+
+	badge := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20"><rect width="120" height="20" fill="#555"/><text x="60" y="14" fill="#fff">passing</text></svg>`)
+	img := decodeImage(badge, rend, 2)
+	if img.Err != nil || img.Src == nil {
+		t.Fatalf("原生解析带 <text> 的 SVG 失败：%+v", img)
+	}
+	if _, ok := img.Src.(*ui.SVG); !ok {
+		t.Fatalf("带 <text> 的 SVG 应返回 *ui.SVG，实际 %T", img.Src)
+	}
+	if woke.Load() != 0 {
+		t.Fatalf("带 <text> 的 SVG 仍唤醒了 WebKit（%d 次）", woke.Load())
+	}
+
+	// 4b. SSRF IP 拦截：本机、链路本地（云元数据）、多播、保留段拦；内网和 100.64/10（Tailscale）放行
+	blockedIPs := []string{
+		"127.0.0.1", "127.255.0.1", "::1",
+		"169.254.169.254", "fe80::1",
+		"224.0.0.1", "ff02::1",
+		"0.0.0.0", "::",
+		"240.0.0.1",
+		"::ffff:127.0.0.1", "::ffff:169.254.169.254",
+	}
+	for _, s := range blockedIPs {
+		ip := netip.MustParseAddr(s)
+		if isSafeImageIP(ip) {
+			t.Errorf("非公网 IP %s 应被拦截", s)
+		}
+	}
+	for _, s := range []string{"1.1.1.1", "8.8.8.8", "2606:4700:4700::1111",
+		"10.0.0.1", "172.16.0.1", "192.168.1.1", "fc00::1", "fd12:3456::1", "100.64.0.1", "100.100.100.100", "::ffff:10.0.0.1"} {
+		ip := netip.MustParseAddr(s)
+		if !isSafeImageIP(ip) {
+			t.Errorf("公网 / 内网 IP %s 被误拦", s)
+		}
+	}
+
+	// CheckRedirect：拒绝重定向到 http:// 与超过 5 次重定向
+	httpReq, _ := http.NewRequest(http.MethodGet, "http://example.com/a.png", nil)
+	if err := imageClient.CheckRedirect(httpReq, []*http.Request{{}}); err == nil {
+		t.Error("CheckRedirect 应拒绝降级到 http://")
+	}
+	httpsReq, _ := http.NewRequest(http.MethodGet, "https://example.com/a.png", nil)
+	if err := imageClient.CheckRedirect(httpsReq, make([]*http.Request, 5)); err == nil {
+		t.Error("CheckRedirect 应拒绝超过 5 次重定向")
+	}
+	// fetchImage 拒绝 http:// 与回环地址
+	if _, err := fetchImage("http://example.com/a.png"); err == nil {
+		t.Error("fetchImage 应拒绝 http://")
+	}
+	if _, err := fetchImage("https://127.0.0.1:1/a.png"); err == nil {
+		t.Error("fetchImage 应拒绝 127.0.0.1")
+	}
+
+	// 4c. 本地路径限制：拒绝 file:、绝对路径、仓库外逃逸、.git、FIFO；允许同仓库相对 ../assets/ok.png
+	r0 := testutil.NewRepo(t, "mdsec")
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewGray(image.Rect(0, 0, 2, 2)))
+	r0.Write("assets/ok.png", pngBuf.String())
+	r0.Write("docs/guide.md", "# guide\n")
+	outside := filepath.Join(t.TempDir(), "secret.png")
+	_ = os.WriteFile(outside, pngBuf.Bytes(), 0o644)
+	_ = os.Symlink(outside, filepath.Join(r0.Root, "docs", "esc.png"))
+	fifo := filepath.Join(r0.Root, "docs", "pipe.png")
+	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r0.Commit("init")
+
+	a, _ := newTestApp(t, testutil.Workspace(t, r0.Root))
+	t.Cleanup(a.Close)
+	docsDir := filepath.Join(r0.Root, "docs")
+
+	for _, bad := range []string{
+		"file:/etc/passwd",
+		"FILE:/etc/passwd",
+		"file:///etc/passwd",
+		"/etc/passwd",
+		"/dev/zero",
+		"../../etc/passwd",
+		"../.git/HEAD",
+		"../.GIT/HEAD",
+		"esc.png",
+		"pipe.png",
+	} {
+		if _, _, err := a.MD().imageKey(r0.Root, docsDir, bad); err == nil {
+			t.Errorf("imageKey 应拒绝 %q", bad)
+		}
+		if _, err := readLocalImage(r0.Root, docsDir, bad); err == nil {
+			t.Errorf("readLocalImage 应拒绝 %q", bad)
+		}
+	}
+	if _, _, err := a.MD().imageKey(r0.Root, docsDir, "../assets/ok.png"); err != nil {
+		t.Errorf("同仓库内相对路径 ../assets/ok.png 应允许：%v", err)
+	}
+
+	// 4d. data: URL 大小上限
+	hugeData := "data:image/png;base64," + strings.Repeat("A", maxDataURLBytes+10)
+	if _, _, err := a.MD().imageKey(r0.Root, docsDir, hugeData); err == nil {
+		t.Error("imageKey 应拒绝超长 data: URL")
+	}
+	if _, err := decodeDataURL(hugeData); err == nil {
+		t.Error("decodeDataURL 应拒绝超长 data: URL")
+	}
+}

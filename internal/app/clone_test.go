@@ -314,3 +314,31 @@ exec sleep 30`)
 		t.Error("取消了还留着目录")
 	}
 }
+
+// clone.go：切换工作区后旧克隆的 cloneDone 不得污染新工作区。
+func TestCloneDoneAfterSwitch(t *testing.T) {
+	alpha, _, _, ws1 := testutil.ThreeRepos(t)
+	_, ws2 := testutil.TempRepo(t)
+	a, _ := newTestApp(t, ws1)
+	t.Cleanup(a.Close)
+
+	oldScope := wsScope(a)
+	cl := &Clone{
+		URL:    "https://example.com/repo.git",
+		Parent: filepath.Dir(alpha.Root),
+		Name:   "cloned",
+		Dest:   filepath.Join(t.TempDir(), "cloned"),
+		ask:    &askOwner{},
+		ws:     oldScope,
+	}
+	a.Space().OpenWorkspace(ws2)
+	if oldScope.Alive() {
+		t.Fatal("切换工作区后旧 wsScope 应已取消")
+	}
+	a.Ws.Toast = ""
+	a.Ops().cloneDone(cl, "", errors.New("network failed"))
+	a.Ops().cloneDone(cl, "", nil)
+	if a.Ws.Toast != "" || a.Win().Alerting() != nil {
+		t.Fatalf("旧克隆回调污染了新工作区：toast=%q alert=%v", a.Ws.Toast, a.Win().Alerting() != nil)
+	}
+}

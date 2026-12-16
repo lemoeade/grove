@@ -1,10 +1,12 @@
 package app
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -47,5 +49,35 @@ func TestTreeUntrackedNestedRepo(t *testing.T) {
 	}
 	if !slices.Contains(names, "x.go") {
 		t.Errorf("展开嵌套仓库：%q", names)
+	}
+}
+
+// TestRepoOfPath 验证 .. 前缀文件名（..env / ...md）以及嵌套仓库的最长前缀匹配。
+func TestRepoOfPath(t *testing.T) {
+	base := t.TempDir()
+	outer := repo.New(filepath.Join(base, "outer"))
+	nested := repo.New(filepath.Join(base, "outer", "sub"))
+	ws := &Workspace{Repos: []*Repo{outer, nested}}
+
+	// .. 开头的文件名仍在 outer 内
+	for _, name := range []string{"..env", "...md", "dir/..hidden"} {
+		r, rel := ws.repoOfPath(filepath.Join(outer.Root, filepath.FromSlash(name)))
+		if r != outer || rel != name {
+			t.Errorf("repoOfPath(%q) = (%v, %q)，期望 (outer, %q)", name, r, rel, name)
+		}
+	}
+
+	// 嵌套仓库里的文件应匹配最深（最长前缀）的 nested，而非排在前面的 outer
+	r, rel := ws.repoOfPath(filepath.Join(nested.Root, "pkg", "a.go"))
+	if r != nested || rel != "pkg/a.go" {
+		t.Errorf("嵌套仓库 repoOfPath = (%v, %q)，期望 (nested, pkg/a.go)", r, rel)
+	}
+
+	// 仓库外的文件不能误匹配
+	if r, rel := ws.repoOfPath(filepath.Join(base, "other", "x.go")); r != nil || rel != "" {
+		t.Errorf("仓库外路径误匹配：(%v, %q)", r, rel)
+	}
+	if r, rel := ws.repoOfPath(filepath.Join(base, "outer2", "x.go")); r != nil || rel != "" {
+		t.Errorf("同前缀兄弟目录误匹配：(%v, %q)", r, rel)
 	}
 }

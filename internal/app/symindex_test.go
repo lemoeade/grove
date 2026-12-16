@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
@@ -342,5 +343,40 @@ func TestReadSymbols(t *testing.T) {
 				t.Errorf("%s[%d] got %+v, want Name=%q Detail=%q Kind=%v Line=%d", rel, i, got, f.Name, wantDetail, f.Kind, f.Line)
 			}
 		}
+	}
+}
+
+// symindex：打开超过 1 MiB 的大代码文件（d.Outline() 返回 nil）时，查工作区符号不能 panic。
+func TestWorkspaceSymbolsWithoutOutline(t *testing.T) {
+	r0 := testutil.NewRepo(t, "bigsym")
+	r0.Write("small.go", "package p\n\nfunc SmallTarget() {}\n")
+	// 超过 outline.MaxBytes（1 MiB）的 Go 文件：d.Outline() 返回 nil
+	var big strings.Builder
+	big.WriteString("package p\n\n")
+	line := "// 填充一行用于超过大纲上限的注释内容\n"
+	for big.Len() <= outline.MaxBytes+4096 {
+		big.WriteString(line)
+	}
+	r0.Write("huge.go", big.String())
+	r0.Commit("init")
+
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	a.Tree().EnsureFiles(r)
+	wait("文件树", func() bool { return FilesOf(r).Loaded && !FilesOf(r).Loading })
+
+	d := a.Ed().OpenFile(r, "huge.go", true)
+	wait("读大文件", func() bool { return d.Buf != nil && !d.Loading })
+	if d.Outline() != nil {
+		t.Fatalf("期望超过 1 MiB 的文件 Outline() 为 nil，实际非 nil（len=%d）", d.Buf.Len())
+	}
+
+	// 不应 panic，且小文件的符号照常可查
+	items, _ := a.LSP().workspaceSymbolItems("SmallTarget")
+	wait("索引建完", func() bool { _, _, building := a.LSP().SymbolIndexBuilding(); return !building })
+	items, _ = a.LSP().workspaceSymbolItems("SmallTarget")
+	if !slices.ContainsFunc(items, func(it PaletteItem) bool { return it.Text == "SmallTarget" }) {
+		t.Fatalf("未找到 SmallTarget：%v", items)
 	}
 }

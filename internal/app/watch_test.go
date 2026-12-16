@@ -417,3 +417,39 @@ func TestRefreshTreeDiffTimesOut(t *testing.T) {
 		t.Errorf("git 状态读到了，不该报错：%v", r.Err)
 	}
 }
+
+// TestFilesOnlyRefreshSkipsBranches 验证 filesOnly 刷新跳过 Branches/Tags 与 git.Blob，
+// 同时保留已有 Branches 与 d.Base 不被清空。
+func TestFilesOnlyRefreshSkipsBranches(t *testing.T) {
+	r := testutil.NewRepo(t, "savefast")
+	r.Write("a.go", "package a\n\nvar X = 1\n")
+	r.Commit("init")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	rp := a.Ws.Repos[0]
+
+	a.Repos().RefreshRepo(rp, WhyOpen)
+	wait("首次刷新", func() bool { return rp.Loaded && !rp.Loading && len(rp.Branches) > 0 })
+	origBranches := slices.Clone(rp.Branches)
+
+	d := a.Ed().OpenFile(rp, "a.go", true)
+	wait("读文件和 HEAD 基准", func() bool { return !d.Loading && !d.BasePending && d.Buf != nil && d.Base != nil })
+	origBase, origSum := d.Base, d.BaseSum
+
+	d.Buf.Set("package a\n\nvar X = 2\n")
+	if err := a.Ed().WriteDoc(d, false); err != nil {
+		t.Fatalf("保存失败：%v", err)
+	}
+	wait("保存后刷新完", func() bool { return !rp.Loading })
+
+	if !slices.Equal(rp.Branches, origBranches) {
+		t.Fatalf("WhySave 后 Branches 被清空或改变：%v vs %v", rp.Branches, origBranches)
+	}
+	if d.Base != origBase || d.BaseSum != origSum {
+		t.Fatalf("WhySave 后 HEAD 基准不应被清空或重建：base=%v sum=%v", d.Base, d.BaseSum)
+	}
+	if got := rp.Status.Count; got != 1 {
+		t.Fatalf("WhySave 后应检测到 1 处改动，实际 %d", got)
+	}
+	_ = files.ErrOutsideRoot
+}

@@ -1,14 +1,17 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/testutil"
 )
@@ -649,4 +652,121 @@ func TestClearAllLocalHistoryAsync(t *testing.T) {
 		t.Fatalf("热缓存时应立即弹出确认框：%+v", a.Win().Confirming())
 	}
 	a.Win().Cancel()
+}
+
+// localhist.go：拒绝仓库外深层祖先符号链接与 .git，且 macOS 上 /tmp 规范根符号链接可正常恢复。
+func TestLocalHistRestorePaths(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	stateDir := t.TempDir()
+	a, _ := newTestAppIn(t, ws, stateDir)
+	t.Cleanup(a.Close)
+
+	// 4a. keepsHistory 拒绝 .git 与 .GIT
+	if a.Hist().keepsHistory(filepath.Join(alpha.Root, ".GIT", "config")) {
+		t.Fatal("keepsHistory 应拒绝大写 .GIT")
+	}
+	if a.Hist().keepsHistory(filepath.Join(alpha.Root, ".git")) {
+		t.Fatal("keepsHistory 应拒绝 .git 尾段")
+	}
+
+	// 4b. 仓库外：祖先符号链接下面还有已存在的真子目录（ancestor_link/nested/file.txt）必须被拒绝
+	base := t.TempDir()
+	victim := filepath.Join(base, "victim")
+	if err := os.MkdirAll(filepath.Join(victim, "nested"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	victimFile := filepath.Join(victim, "nested", "target.txt")
+	if err := os.WriteFile(victimFile, []byte("original-victim\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	holder := filepath.Join(base, "holder")
+	if err := os.MkdirAll(holder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, filepath.Join(holder, "ancestor_link")); err != nil {
+		t.Fatal(err)
+	}
+	attackPath := filepath.Join(holder, "ancestor_link", "nested", "target.txt")
+	if _, err := a.Hist().checkRestoreTarget(attackPath); !errors.Is(err, files.ErrOutsideRoot) {
+		t.Fatalf("深层祖先符号链接未被拦截：err=%v", err)
+	}
+	st := a.Hist().LocalHist()
+	if _, err := st.Record(attackPath, []byte("restored-payload\n"), "save"); err != nil {
+		t.Fatal(err)
+	}
+	entry, ok := st.Load(attackPath).Latest()
+	if !ok {
+		t.Fatal("期望记录到本地历史")
+	}
+	a.Hist().RestoreLocal(attackPath, entry)
+	if got, _ := os.ReadFile(victimFile); string(got) != "original-victim\n" {
+		t.Fatalf("RestoreLocal 穿过了深层祖先符号链接：%q", got)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+
+	// 4c. 仓库外：macOS /tmp（系统根规范符号链接 /tmp -> /private/tmp）下正常恢复与恢复已删文件均应成功
+	if runtime.GOOS == "darwin" {
+		tmpSub, err := os.MkdirTemp("/tmp", "grove-localhist-*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(tmpSub) })
+		tmpTarget := filepath.Join(tmpSub, "deep", "note.txt")
+		if _, err := st.Record(tmpTarget, []byte("hello from /tmp\n"), "save"); err != nil {
+			t.Fatal(err)
+		}
+		e, ok := st.Load(tmpTarget).Latest()
+		if !ok {
+			t.Fatal("期望记录到本地历史")
+		}
+		real, err := a.Hist().checkRestoreTarget(tmpTarget)
+		if err != nil || !strings.HasPrefix(real, "/private/tmp/") {
+			t.Fatalf("darwin /tmp 应放行并返回 /private/tmp 路径：real=%q err=%v", real, err)
+		}
+		a.Hist().RestoreLocal(tmpTarget, e)
+		if a.Win().Alerting() != nil {
+			t.Fatalf("darwin /tmp RestoreLocal 失败：%+v", a.Win().AlertShown())
+		}
+		if got, err := os.ReadFile(tmpTarget); err != nil || string(got) != "hello from /tmp\n" {
+			t.Fatalf("RestoreLocal 写入不对：%q %v", got, err)
+		}
+		// 删除后用 RestoreDeleted 写回
+		_ = os.RemoveAll(filepath.Join(tmpSub, "deep"))
+		a.Hist().RestoreDeleted(tmpTarget)
+		if a.Win().Alerting() != nil {
+			t.Fatalf("darwin /tmp RestoreDeleted 失败：%+v", a.Win().AlertShown())
+		}
+		if got, err := os.ReadFile(tmpTarget); err != nil || string(got) != "hello from /tmp\n" {
+			t.Fatalf("RestoreDeleted 写入不对：%q %v", got, err)
+		}
+	}
+}
+
+// localhist.go resolveOutsideTarget：Unix 下 '\' 不能被当成路径分隔符绕过符号链接祖先校验。
+func TestResolveOutsideTargetBackslash(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("仅测 Unix 反斜杠文件名语义")
+	}
+	holder := t.TempDir()
+	victim := t.TempDir()
+	symName := `dir\link`
+	if err := os.Symlink(victim, filepath.Join(holder, symName)); err != nil {
+		t.Fatal(err)
+	}
+	if real, err := resolveOutsideTarget(filepath.Join(holder, symName, "secret.txt")); !errors.Is(err, files.ErrOutsideRoot) {
+		t.Fatalf("含反斜杠的符号链接目录必须被拒绝：real=%q err=%v", real, err)
+	}
+
+	// 普通含反斜杠文件名（非符号链接）仍应正常解析且保留文件名中的反斜杠
+	plain := filepath.Join(holder, `plain\name.txt`)
+	if err := os.WriteFile(plain, []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := resolveOutsideTarget(plain)
+	if err != nil {
+		t.Fatalf("普通含反斜杠路径不应报错：%v", err)
+	}
+	if filepath.Base(got) != `plain\name.txt` {
+		t.Fatalf("普通含反斜杠路径被错误切分：%q", got)
+	}
 }

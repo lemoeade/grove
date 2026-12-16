@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -243,5 +244,53 @@ func TestSessionGitTabs(t *testing.T) {
 	}
 	if got := b.Space().session(); len(got.Tabs) != 4 {
 		t.Fatalf("下次记 %d 个（提交没了的两个不记）", len(got.Tabs))
+	}
+}
+
+// TestSessionLayoutRatioAndDepth 验证 EdNode/TermNode.Share 挡住 NaN/Inf，
+// 且 restoreLayout 限制递归深度并规范化非法 Ratio。
+func TestSessionLayoutRatioAndDepth(t *testing.T) {
+	for _, bad := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1)), 0, 1, -0.5, 2} {
+		en := &EdNode{Ratio: bad}
+		if got := *en.Share(); got != 0.5 {
+			t.Errorf("EdNode.Share(%v) = %v，期望 0.5", bad, got)
+		}
+		tn := &TermNode{Ratio: bad}
+		if got := *tn.Share(); got != 0.5 {
+			t.Errorf("TermNode.Share(%v) = %v，期望 0.5", bad, got)
+		}
+	}
+
+	a := Blank()
+	d1 := docs.NewPath("/tmp/a.go")
+	d2 := docs.NewPath("/tmp/b.go")
+	a.Ed().addDoc(d1, true)
+	a.Ed().addDoc(d2, true)
+
+	// 含 NaN Ratio 的两列布局应被修正为 0.5，不让 NaN 进入拆分树
+	nanLay := &workspace.Layout{
+		Row:   true,
+		Ratio: float32(math.NaN()),
+		A:     &workspace.Layout{Tabs: []int{0}, Focus: true},
+		B:     &workspace.Layout{Tabs: []int{1}},
+	}
+	a.Ed().restoreLayout(nanLay, []*docs.Doc{d1, d2})
+	if r := a.Ed().Editors().Ratio; math.IsNaN(float64(r)) || r != 0.5 {
+		t.Fatalf("restoreLayout(NaN) Ratio = %v，期望 0.5", r)
+	}
+
+	// 100 层恶意嵌套布局不能栈溢出，且所有标签都保留
+	a2 := Blank()
+	d3 := docs.NewPath("/tmp/c.go")
+	d4 := docs.NewPath("/tmp/d.go")
+	a2.Ed().addDoc(d3, true)
+	a2.Ed().addDoc(d4, true)
+	deep := &workspace.Layout{Tabs: []int{0, 1}, Focus: true}
+	for range 100 {
+		deep = &workspace.Layout{Row: true, Ratio: 0.5, A: deep, B: &workspace.Layout{}}
+	}
+	a2.Ed().restoreLayout(deep, []*docs.Doc{d3, d4})
+	if got := len(a2.Ed().AllDocs()); got != 2 {
+		t.Fatalf("深嵌套 restoreLayout 后标签数 = %d，期望 2", got)
 	}
 }

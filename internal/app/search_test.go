@@ -219,3 +219,40 @@ func TestShowSearchSeedsSelection(t *testing.T) {
 		t.Errorf("跨行的选择也拿来搜了：%q", a.Ws.Search.Query.Text)
 	}
 }
+
+// TestSearchSummaryCounts 验证 SearchSummary / Count / Dismissed 缓存与变更一致，且 close 停掉 followTimer。
+func TestSearchSummaryCounts(t *testing.T) {
+	a := Blank()
+	s := &a.Ws.Search
+	ms := []search.Match{
+		{Repo: "one", Root: "/r", Path: "a.go", Line: 1, Col: 0, Len: 3},
+		{Repo: "one", Root: "/r", Path: "a.go", Line: 2, Col: 0, Len: 3},
+		{Repo: "one", Root: "/r", Path: "b.go", Line: 1, Col: 0, Len: 3},
+	}
+	s.show(search.Result{Matches: ms, Files: 2}, search.Query{Text: "foo"})
+
+	if n, f := s.Count(); n != 3 || f != 2 || s.Dismissed() != 0 {
+		t.Fatalf("初始统计不对：n=%d f=%d dis=%d", n, f, s.Dismissed())
+	}
+	if sum, failed := a.Search().SearchSummary(); failed || !strings.HasPrefix(sum, "3 处，2 个文件") {
+		t.Fatalf("SearchSummary = %q failed=%v", sum, failed)
+	}
+
+	a.Search().DismissMatch(0)
+	if n, f := s.Count(); n != 2 || f != 2 || s.Dismissed() != 1 {
+		t.Fatalf("排除 1 处后：n=%d f=%d dis=%d", n, f, s.Dismissed())
+	}
+	a.Search().DismissFile(2)
+	if n, f := s.Count(); n != 1 || f != 1 || s.Dismissed() != 2 {
+		t.Fatalf("排除文件后：n=%d f=%d dis=%d", n, f, s.Dismissed())
+	}
+
+	// close 应停掉 followTimer 并调用 replaceCancel
+	canceled := false
+	s.followTimer = time.AfterFunc(time.Hour, func() {})
+	s.replaceCancel = func() { canceled = true }
+	s.close()
+	if s.followTimer != nil || !canceled || s.replaceCancel != nil {
+		t.Fatalf("close 未清理 followTimer/replaceCancel：timer=%v canceled=%v", s.followTimer, canceled)
+	}
+}

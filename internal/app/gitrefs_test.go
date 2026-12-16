@@ -240,3 +240,50 @@ func TestRemotes(t *testing.T) {
 		t.Errorf("没有 origin 时添加远程: %+v", d)
 	}
 }
+
+// TestNewBranchDialog 验证 Ops().OpenNewBranch 复用 RefDialog{Kind: DlgNewBranch} 的打开、取消与提交。
+func TestNewBranchDialog(t *testing.T) {
+	// 空工作区不打开
+	empty := Blank()
+	empty.Ops().OpenNewBranch(nil, "")
+	if empty.Ops().RefDlg() != nil {
+		t.Fatal("空工作区不应打开新建分支对话框")
+	}
+
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	alpha, beta := a.Ws.Repos[0], a.Ws.Repos[1]
+	a.Repos().RefreshAll(WhyOpen)
+	wait("仓库读完", func() bool { return alpha.Loaded && beta.Loaded })
+
+	// 通过命令 git.newBranch 打开（nil 仓库落到当前仓库 alpha）
+	a.Exec("git.newBranch")
+	d := a.Ops().RefDlg()
+	if d == nil || d.Kind != DlgNewBranch || d.Repo != alpha || d.From != "" {
+		t.Fatalf("git.newBranch 打开不对：%+v", d)
+	}
+
+	// 取消关闭
+	a.Win().Dismiss(d)
+	if a.Ops().RefDlg() != nil {
+		t.Fatal("Dismiss 后 RefDlg 应为 nil")
+	}
+
+	// 指定仓库 beta 和起点提交，填写名字并提交创建分支
+	a.Hist().EnsureHistory(beta)
+	wait("beta 历史读完", func() bool { return HistOf(beta).Loaded && len(HistOf(beta).Commits) > 0 })
+	from := HistOf(beta).Commits[0].Short
+	a.Ops().OpenNewBranch(beta, from)
+	d = a.Ops().RefDlg()
+	if d == nil || d.Kind != DlgNewBranch || d.Repo != beta || d.From != from {
+		t.Fatalf("指定仓库 / 起点打开不对：%+v", d)
+	}
+	*d.Inputs().Name = "feat-refdlg"
+	a.Win().Dismiss(d)
+	a.Ops().CreateBranch(d.Repo, d.Name, d.From)
+	wait("beta 切到新分支", func() bool { return idle(beta)() && beta.Status.Branch == "feat-refdlg" })
+	if alpha.Status.Branch == "feat-refdlg" {
+		t.Fatal("新建分支只应作用于 beta，不应影响 alpha")
+	}
+}

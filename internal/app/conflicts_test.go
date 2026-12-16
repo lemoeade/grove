@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -246,4 +247,42 @@ func TestCommitMergeAllOurs(t *testing.T) {
 	if CanCommit(r) {
 		t.Error("合并提交完了、没有暂存的不该还能提交")
 	}
+}
+
+// conflicts.go：ResolveAll 的 nil-buf / 关闭保护、MarkResolved 回调的 NeedsOverwrite/Gone 保护、MarkResolvedPath FIFO 保护。
+func TestConflictsGuards(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	conflictTxt := "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> other\n"
+	alpha.Write("c.txt", conflictTxt)
+	alpha.Commit("add conflict file")
+
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+
+	// 11a. ResolveAll：弹出确认框后关闭标签 / Buf 置 nil，回调不得 panic
+	d := a.Ed().OpenFile(r, "c.txt", true)
+	wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
+	a.Ops().ResolveAll(d, docs.TakeOurs)
+	if a.Win().Confirming() == nil {
+		t.Fatal("ResolveAll 应先问")
+	}
+	resFn := a.Win().Confirming().Fn
+	a.Win().Cancel()
+	a.Ed().RemoveDoc(d)
+	d.Buf = nil
+	resFn() // 不得 panic
+
+	// 11b. MarkResolvedPath 遇到 FIFO 立刻报错，不阻塞
+	fifoRel := "conflict.fifo"
+	fifoAbs := filepath.Join(r.Root, fifoRel)
+	if err := syscall.Mkfifo(fifoAbs, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a.Ops().MarkResolvedPath(r, fifoRel)
+	wait("FIFO 报错", func() bool { return a.Win().Alerting() != nil })
+	if a.Win().AlertShown().Title != "标记为已解决" {
+		t.Fatalf("FIFO 告警标题不对：%q", a.Win().AlertShown().Title)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
 }

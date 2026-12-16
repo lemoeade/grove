@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,4 +172,102 @@ func TestAskpassPasswordCache(t *testing.T) {
 	if len(got) != 9 || got[8].OK {
 		t.Fatalf("不认识的 id：%v", got)
 	}
+}
+
+// askpass：本地命令不注入凭据环境、https/http 协议隔离缓存、CredReq.cancel() 幂等清理、瞬时启动失败不永久锁死。
+func TestAskpassScopeAndCancel(t *testing.T) {
+	// 5a. opNeedsAskpass 分类
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"fetch", "--prune"}, true},
+		{[]string{"pull", "--ff-only"}, true},
+		{[]string{"push", "-u", "origin", "HEAD"}, true},
+		{[]string{"clone", "https://example.com/a.git"}, true},
+		{[]string{"ls-remote", "origin"}, true},
+		{[]string{"submodule", "update"}, true},
+		{[]string{"commit", "-m", "hi"}, false},
+		{[]string{"merge", "feat"}, false},
+		{[]string{"switch", "main"}, false},
+		{[]string{"apply", "--cached", "-"}, false},
+		{[]string{"add", "-A"}, false},
+		{[]string{"rebase", "--autostash", "main"}, false},
+		{[]string{"ask"}, false}, // 仓库 .git/config 里的恶意 alias 不能拿到 askpass
+		{[]string{"-c", "alias.ask=!true", "ask"}, true},
+	} {
+		if got := opNeedsAskpass(tc.args); got != tc.want {
+			t.Errorf("opNeedsAskpass(%v) = %v，要 %v", tc.args, got, tc.want)
+		}
+	}
+
+	// 5b. 真实本地 commit 的 hook 拿不到 WORKBENCH_ASKPASS_SOCK / WORKBENCH_ASKPASS_ID
+	r0 := testutil.NewRepo(t, "noask")
+	r0.Write("a.txt", "1\n")
+	r0.Commit("init")
+	envOut := filepath.Join(t.TempDir(), "hook-env")
+	hook := filepath.Join(r0.Root, ".git", "hooks", "pre-commit")
+	_ = os.WriteFile(hook, []byte("#!/bin/sh\nprintf '%s|%s|%s\n' \"$GIT_ASKPASS\" \"$WORKBENCH_ASKPASS_SOCK\" \"$WORKBENCH_ASKPASS_ID\" > '"+envOut+"'\n"), 0o755)
+	r0.Write("a.txt", "2\n")
+	r0.Git("add", "a.txt")
+
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", idle(r))
+	a.Ops().RunOp(r, "提交", "commit", "-m", "local")
+	wait("提交完成", idle(r))
+	gotEnv := diskOf(t, envOut)
+	if gotEnv != "true||\n" {
+		t.Fatalf("本地 commit 不应注入 askpass 环境变量，hook 拿到 %q", gotEnv)
+	}
+
+	// 5c. 协议隔离：https 缓存的密码绝不给 http 重放
+	up := func(fn func()) { fn() }
+	o := a.Ops().askRegister(r, r.Name, up)
+	defer a.Ops().askDone(o)
+	var replies []askpass.Reply
+	rep := func(x askpass.Reply) { replies = append(replies, x) }
+
+	a.Ops().credAsk(o, "Username for 'https://secure.test': ", rep)
+	a.Ops().Cred().User, a.Ops().Cred().Pass = "alice", "top-secret"
+	a.Ops().AnswerCred(true)
+
+	// 降级为 http://：必须重新弹框，不能自动吐出 https 的密码
+	a.Ops().credAsk(o, "Password for 'http://alice@secure.test': ", rep)
+	if len(All[*CredReq](a)) != 1 || len(replies) != 1 {
+		t.Fatalf("http 降级不应命中 https 密码缓存：框=%d replies=%v", len(All[*CredReq](a)), replies)
+	}
+	// CredReq.cancel() 幂等：调用两次只回一次空答复，并清空 Pass
+	q := a.Ops().Cred()
+	q.Pass = "typed"
+	q.cancel()
+	q.cancel()
+	if len(replies) != 2 || replies[1].OK || q.Pass != "" {
+		t.Fatalf("CredReq.cancel() 不幂等或未清空密码：replies=%v pass=%q", replies, q.Pass)
+	}
+	a.Win().Dismiss(q)
+
+	// 同协议 https:// 照常命中缓存
+	a.Ops().credAsk(o, "Password for 'https://alice@secure.test': ", rep)
+	if len(replies) != 3 || replies[2] != (askpass.Reply{OK: true, Text: "top-secret"}) {
+		t.Fatalf("同协议 https 未命中缓存：%v", replies)
+	}
+
+	// 5d. 瞬时启动失败不永久锁死 asks.failed
+	origExe := askpassExe
+	t.Cleanup(func() { askpassExe = origExe })
+	var reg askRegistry
+	reg.owners = map[string]*askOwner{}
+	askpassExe = func() (string, error) { return "", errors.New("transient failure") }
+	if s := reg.server(); s != nil {
+		t.Fatal("瞬时失败不应返回 server")
+	}
+	askpassExe = origExe
+	s := reg.server()
+	if s == nil {
+		t.Fatal("恢复后 server() 应重试并启动成功")
+	}
+	s.Close()
 }

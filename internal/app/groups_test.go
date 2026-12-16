@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -392,5 +394,98 @@ func TestSplitDoc(t *testing.T) {
 	a.Ed().SplitDoc(at, SideRight)
 	if a.Ed().Split() {
 		t.Fatal("太窄也分了")
+	}
+}
+
+// TestCloseOthersAndViewMarksCap 验证 CloseOthers / CloseAllEditors 行为差异与 EditorState.views 上限（<= 256）。
+func TestCloseOthersAndViewMarksCap(t *testing.T) {
+	r := testutil.NewRepo(t, "ed")
+	r.Write("a.txt", "a\n")
+	r.Write("b.txt", "b\n")
+	r.Write("c.txt", "c\n")
+	r.Commit("init")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	rp := a.Ws.Repos[0]
+
+	da := a.Ed().OpenFile(rp, "a.txt", true)
+	db := a.Ed().OpenFile(rp, "b.txt", true)
+	dc := a.Ed().OpenFile(rp, "c.txt", true)
+	wait("读完三个文件", func() bool { return da.Buf != nil && db.Buf != nil && dc.Buf != nil })
+
+	// 拆分成两组：左组 [a, b]，右组 [c]
+	a.Ed().SplitEditor(true)
+	if !a.Ed().Split() || len(a.Ed().Groups()) != 2 {
+		t.Fatalf("拆分失败：groups=%d", len(a.Ed().Groups()))
+	}
+	// 焦点回左组，CloseOthers(da) 只关左组里除 da 外的（db），不动右组的 dc
+	a.Ed().FocusGroup(a.Ed().GroupOf(da))
+	a.Ed().CloseOthers(da)
+	if len(a.Ed().AllDocs()) != 2 || a.Ed().GroupOf(da) == nil || a.Ed().GroupOf(dc) == nil || a.Ed().GroupOf(db) != nil {
+		t.Fatalf("CloseOthers 应只关当前组：docs=%d", len(a.Ed().AllDocs()))
+	}
+
+	// 标记 da 为已修改，CloseAllEditors 应关掉所有组里未修改的（dc），留着 da 并提示
+	da.Buf.Set("modified\n")
+	a.Ed().CloseAllEditors()
+	if len(a.Ed().AllDocs()) != 1 || a.Ed().AllDocs()[0] != da || a.Ws.Toast == "" {
+		t.Fatalf("CloseAllEditors 结果不对：docs=%v toast=%q", a.Ed().AllDocs(), a.Ws.Toast)
+	}
+}
+
+type stubEdView struct {
+	docs.EditorView
+	first, last int
+}
+
+func (s stubEdView) VisibleLines() (int, int) { return s.first, s.last }
+
+// TestViewMarksEviction 直接通过 noteView 逻辑验证 views 严格受 maxViewMarks(=256) 限制且淘汰最旧项。
+func TestViewMarksEviction(t *testing.T) {
+	a := Blank()
+	makeDrawnDoc := func(i int) *docs.Doc {
+		d := docs.NewPath(fmt.Sprintf("/tmp/evict_%03d.go", i))
+		d.Buf = text.NewBuffer("line0\nline1\nline2\nline3\n")
+		d.SetEditorView(stubEdView{first: 1, last: 3})
+		off := d.Buf.Offset(text.Pos{Line: 2, Col: 1})
+		d.SetSelections(text.Selection{Anchor: off, Head: off})
+		return d
+	}
+	d0 := makeDrawnDoc(0)
+	d1 := makeDrawnDoc(1)
+	a.Ed().noteView(d0)
+	a.Ed().noteView(d1)
+	// 再次 noteView(d0) 把 d0 刷新到最新（顺序：[d1, d0]）；再加 maxViewMarks-1 个不同文件（总数 257），只应淘汰最旧的 d1、保住 d0
+	a.Ed().noteView(d0)
+	for i := 2; i < maxViewMarks+1; i++ {
+		a.Ed().noteView(makeDrawnDoc(i))
+	}
+	if got := len(a.Ws.Editor.views); got != maxViewMarks {
+		t.Fatalf("EditorState.views 长度 = %d，期望上限 %d", got, maxViewMarks)
+	}
+	if got := len(a.Ws.Editor.viewOrder); got != len(a.Ws.Editor.views) {
+		t.Fatalf("viewOrder(%d) 与 views(%d) 不同步", got, len(a.Ws.Editor.views))
+	}
+	if _, ok := a.Ws.Editor.views[d1.Key()]; ok {
+		t.Fatal("最旧的 d1 应已被淘汰")
+	}
+	if _, ok := a.Ws.Editor.views[d0.Key()]; !ok {
+		t.Fatal("被刷新过的 d0 应保留在缓存里")
+	}
+	// resumeView 恢复并删掉记录
+	d0New := docs.NewPath(d0.Abs)
+	a.Ed().resumeView(d0New)
+	if d0New.Top != 1 {
+		t.Fatalf("resumeView 未恢复 Top=1：实际 %d", d0New.Top)
+	}
+	if _, ok := a.Ws.Editor.views[d0.Key()]; ok {
+		t.Fatal("resumeView 后应删除已恢复的记录")
+	}
+	// 再连续灌入大量不同文件，始终不超过 maxViewMarks
+	for i := maxViewMarks + 1; i < maxViewMarks+100; i++ {
+		a.Ed().noteView(makeDrawnDoc(i))
+	}
+	if got := len(a.Ws.Editor.views); got > maxViewMarks || len(a.Ws.Editor.viewOrder) != got {
+		t.Fatalf("连续写入后仍应受限：views=%d order=%d cap=%d", got, len(a.Ws.Editor.viewOrder), maxViewMarks)
 	}
 }

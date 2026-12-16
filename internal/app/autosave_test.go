@@ -1,0 +1,82 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
+)
+
+// TestAutoSaveFailureNotRepeated 验证自动保存失败后同一版本不无限每 1 秒重试弹错，
+// 再次编辑后恢复自动保存，且连打时停掉旧计时器。
+func TestAutoSaveFailureNotRepeated(t *testing.T) {
+	r := testutil.NewRepo(t, "as")
+	r.Write("sub/a.txt", "orig\n")
+	r.Commit("init")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	rp := a.Ws.Repos[0]
+
+	d := a.Ed().OpenFile(rp, "sub/a.txt", true)
+	wait("读文件", func() bool { return !d.Loading && d.Buf != nil })
+
+	// 将文件设为只读 0444，制造确定性的写盘失败（WriteAtomic 对 0444 原地走 os.WriteFile 并报权限错）
+	filePath := filepath.Join(r.Root, "sub", "a.txt")
+	if err := os.Chmod(filePath, 0o444); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filePath, 0o644) })
+
+	a.W.Shared.Settings.AutoSave = "delay"
+	d.Buf.Set("edit 1\n")
+	a.Ed().AutoSaveTick()
+	t1 := a.Ws.Editor.autoAux.timers[d]
+	if t1 == nil {
+		t.Fatal("首次编辑应启动计时器")
+	}
+
+	// 再次编辑应替换并停掉旧计时器
+	d.Buf.Set("edit 2\n")
+	a.Ed().AutoSaveTick()
+	t2 := a.Ws.Editor.autoAux.timers[d]
+	if t2 == nil || t2 == t1 {
+		t.Fatal("二次编辑应换成新计时器")
+	}
+
+	// 触发到期自动保存 -> 失败一次、弹错并记下失败版本
+	a.Ws.Editor.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
+	a.Ed().AutoSaveTick()
+	if a.Win().Alerting() == nil {
+		t.Fatal("写盘失败应弹一次出错提示")
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+
+	// 同一版本再次 tick：既不重排计时器也不再弹错
+	for range 5 {
+		a.Ed().AutoSaveTick()
+	}
+	if a.Win().Alerting() != nil {
+		t.Fatal("同一版本失败后不应继续弹错刷屏")
+	}
+	if _, armed := a.Ws.Editor.autoVer[d]; armed {
+		t.Fatal("同一版本失败后不应再次重排自动保存计时器")
+	}
+
+	// 恢复文件写权限并再次编辑：版本号变了，应重新计时并成功保存
+	if err := os.Chmod(filePath, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.Buf.Set("edit 3\n")
+	a.Ed().AutoSaveTick()
+	if _, armed := a.Ws.Editor.autoVer[d]; !armed {
+		t.Fatal("重新编辑后应重新排队自动保存")
+	}
+	a.Ws.Editor.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
+	a.Ed().AutoSaveTick()
+	got, err := os.ReadFile(filePath)
+	if err != nil || string(got) != "edit 3\n" {
+		t.Fatalf("恢复权限后自动保存失败：%q %v", got, err)
+	}
+}

@@ -1,10 +1,12 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -46,4 +48,69 @@ func TestOpenPathDotDotNames(t *testing.T) {
 		}
 		return true
 	})
+}
+
+// TestOpenDialog 验证共享 openDialog 的取消、错误和选中回调（覆盖 ChooseFiles / chooseWorkspace）。
+func TestOpenDialog(t *testing.T) {
+	r := testutil.NewRepo(t, "dlg")
+	r.Write("hello.txt", "hi\n")
+	r.Commit("init")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+
+	// Host.OpenDialog 为 nil 时安全无操作
+	a.W.Host.OpenDialog = nil
+	a.Ed().ChooseFiles()
+
+	// mygo.ErrCanceled 静默返回，不弹错
+	done := make(chan struct{}, 1)
+	a.W.Host.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) {
+		done <- struct{}{}
+		return nil, mygo.ErrCanceled
+	}
+	a.Ed().ChooseFiles()
+	<-done
+	wait("等待队列排空", func() bool { return true })
+	if a.Win().Alerting() != nil {
+		t.Fatalf("ErrCanceled 不应弹错：%+v", a.Win().Alerting())
+	}
+
+	// 其他错误经 a.Fail 报告
+	a.W.Host.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) {
+		return nil, errors.New("打开面板失败")
+	}
+	a.Ed().ChooseFiles()
+	wait("弹错", func() bool { return a.Win().Alerting() != nil })
+	a.Win().Dismiss(a.Win().Alerting())
+
+	// 选中文件后正常打开
+	p := filepath.Join(r.Root, "hello.txt")
+	a.W.Host.OpenDialog = func(o mygo.OpenDialogOptions) ([]string, error) {
+		if !o.Multiple {
+			return nil, errors.New("ChooseFiles 应允许多选")
+		}
+		return []string{p}, nil
+	}
+	a.Ed().ChooseFiles()
+	wait("打开 hello.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Rel == "hello.txt" })
+
+	// 面板开着时换了工作区：静默放弃，不弹 "context canceled"（提示框换工作区也留着）
+	opened, release := make(chan struct{}), make(chan struct{})
+	a.W.Host.OpenDialog = func(mygo.OpenDialogOptions) ([]string, error) {
+		close(opened)
+		<-release
+		return []string{p}, nil
+	}
+	a.Ed().ChooseFiles()
+	<-opened
+	r2 := testutil.NewRepo(t, "dlg2")
+	r2.Write("x.txt", "x\n")
+	r2.Commit("init")
+	a.Space().OpenWorkspace(testutil.Workspace(t, r2.Root))
+	close(release)
+	wait("换好工作区", func() bool { return len(a.Ws.Repos) == 1 && a.Ws.Repos[0].Root == r2.Root && a.Ws.Repos[0].Loaded })
+	wait("等待队列排空", func() bool { return true })
+	if al := a.Win().Alerting(); al != nil {
+		t.Fatalf("换了工作区不该弹错：%+v", al)
+	}
 }

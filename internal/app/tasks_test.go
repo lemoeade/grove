@@ -3,10 +3,15 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/transfer"
+	"github.com/lemoeade/grove/internal/files"
+	"github.com/lemoeade/grove/internal/tasks"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -162,5 +167,81 @@ func TestTaskTermNeedsRepoRoot(t *testing.T) {
 	tm.selectIdleTerm(r, "test")
 	if tm.CurTermTab(r) != first || named() != 1 {
 		t.Fatalf("回到仓库根之后没用原来的：%d 个", named())
+	}
+}
+
+// tasks.go / treedrag.go / datadrop.go：fish shell 对 \' 和 % 的安全引用。
+func TestFishQuoting(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("package.json", `{"scripts":{"evil\\'cmd":"echo 1","%self":"echo 2"}}`)
+	ts, err := tasks.Scan(alpha.Root)
+	if err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+	if len(ts) != 2 {
+		t.Fatalf("应认出 2 个脚本，实际 %d：%+v", len(ts), ts)
+	}
+
+	// fish 引号：\' 转义成 \\\'，% 开头必须加引号
+	gotFish0 := taskCommand(ts[0], "/opt/homebrew/bin/fish")
+	if !strings.Contains(gotFish0, `\\\'`) {
+		t.Fatalf("fish taskCommand 未转义 \\'：%q", gotFish0)
+	}
+	gotFish1 := taskCommand(ts[1], "/opt/homebrew/bin/fish")
+	if gotFish1 != "npm run '%self'" {
+		t.Fatalf("fish taskCommand 未引用 %%self：%q", gotFish1)
+	}
+	// POSIX 引号照旧
+	gotPosix0 := taskCommand(ts[0], "/bin/zsh")
+	if !strings.Contains(gotPosix0, `'\''`) {
+		t.Fatalf("posix taskCommand 引号不对：%q", gotPosix0)
+	}
+	// Args 为空时回退 t.Cmd
+	if got := taskCommand(tasks.Task{Cmd: "make all"}, "/opt/homebrew/bin/fish"); got != "make all" {
+		t.Fatalf("无 Args 回退不对：%q", got)
+	}
+
+	// paneShell 同时支持默认 Settings.Shell 与终端配置 Profile
+	a, _ := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	a.W.Shared.Settings.Shell = "/bin/zsh"
+	a.W.Shared.Settings.TermProfiles = []workspace.TermProfile{{Name: "fishy", Shell: "/opt/homebrew/bin/fish"}}
+	if sh := a.Term().paneShell(&TermPane{}); sh != "/bin/zsh" {
+		t.Fatalf("默认 shell = %q", sh)
+	}
+	if sh := a.Term().paneShell(&TermPane{Profile: "fishy"}); sh != "/opt/homebrew/bin/fish" {
+		t.Fatalf("profile shell = %q", sh)
+	}
+
+	// treedrag ShellTextFor 与 datadrop ShellFilesFor 对 fish 的转义
+	r := &Repo{Root: `/w/dir`}
+	drag := TreeDrag{Rows: []TreeRow{
+		{Repo: r, Row: files.Row{Path: `a\'b`}},
+		{Repo: r, Row: files.Row{Path: `%job`}},
+	}}
+	if got := drag.ShellTextFor("/opt/homebrew/bin/fish"); !strings.Contains(got, `\\\'`) {
+		t.Fatalf("TreeDrag.ShellTextFor(fish) = %q", got)
+	}
+	data := ShellFilesFor("/opt/homebrew/bin/fish", []string{`/tmp/a\'b`, `%self`})
+	if b, err := data.Read(transfer.Text); err != nil || !strings.Contains(string(b), `\\\'`) || !strings.Contains(string(b), `'%self'`) {
+		t.Fatalf("ShellFilesFor(fish) = %q err=%v", b, err)
+	}
+}
+
+// $SHELL 和设置里都没有时，终端和格式化命令用系统里有的那个 shell。
+func TestShellFallback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 上不看 $SHELL")
+	}
+	a := Blank()
+	t.Setenv("SHELL", "")
+	a.W.Shared.Settings.Shell = ""
+	sh1 := a.Term().paneShell(&TermPane{})
+	sh2 := a.LSP().shell()
+	if sh1 == "" || sh1 != sh2 {
+		t.Fatalf("paneShell=%q shell=%q 应一致且非空", sh1, sh2)
+	}
+	if _, err := os.Stat(sh1); err != nil {
+		t.Fatalf("回退 shell %q 不存在：%v", sh1, err)
 	}
 }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -165,5 +166,42 @@ func TestSkipHint(t *testing.T) {
 	}
 	if err := skipHint([]string{"push"}, empty); err != empty {
 		t.Errorf("别的命令不该补: %v", err)
+	}
+}
+
+// ongoing.go：仓库移除（r.Gone()）后 runStep 的 o.Done 不得污染 Toast / Alert，且 Cmd 使用 opCmdLine。
+func TestOngoingStepAfterRepoGone(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, _ := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	r.Extra.GitDir = filepath.Join(r.Root, ".git")
+
+	// 直接拦截排队观察 Op.Cmd 与 o.Done
+	r.Ops.Queue = []*Op{{Label: "blocker"}}
+	blocker, _ := r.Ops.Next(r.Ctx())
+	a.Ops().runStep(r, "继续变基", []string{"rebase", "--continue", "--end-of-options"})
+	if len(r.Ops.Queue) != 1 {
+		t.Fatalf("runStep 未入队：%d", len(r.Ops.Queue))
+	}
+	op := r.Ops.Queue[0]
+	if strings.Contains(op.Cmd, "--end-of-options") {
+		t.Fatalf("op.Cmd 应经 opCmdLine 省略 --end-of-options：%q", op.Cmd)
+	}
+	// 清空排队后移除仓库（置 r.Gone()）
+	r.Ops.Queue = nil
+	blocker.Cancel()
+	r.Ops.Finish(blocker)
+	a.Repos().removeRepo(r)
+	if !r.Gone() {
+		t.Fatal("移除后 r.Gone() 应为 true")
+	}
+	a.Ws.Toast = ""
+	op.Done("", git.ErrCanceled)
+	op.Done("CONFLICT (content)", errors.New("exit 1"))
+	op.Done("fatal: bad", errors.New("exit 128"))
+	op.Done("", nil)
+	if a.Ws.Toast != "" || a.Win().Alerting() != nil {
+		t.Fatalf("r.Gone() 后 runStep.Done 不应写 Toast/Alert：toast=%q alert=%v", a.Ws.Toast, a.Win().Alerting() != nil)
 	}
 }

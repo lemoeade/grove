@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+	"unsafe"
 
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
@@ -728,5 +730,116 @@ func TestLSPDefinitionCmdClick(t *testing.T) {
 	wait("等一会儿", func() bool { return time.Now().After(deadline) })
 	if d.Caret() != 3 {
 		t.Errorf("挪走了不该跳，光标在 %d", d.Caret())
+	}
+}
+
+// lsp.go & wordcomplete.go：lspRelease / lspSweep 在 lsps.docs 为空时仍彻底释放 ticks / outline / hovers / words / anchors，
+// 且 docWords 使用紧凑独立字符串不钉住整篇 d.Buf.String()。
+func TestLSPReleaseAndSweep(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("big.go", "package p\n\nfunc AlphaSymbol() {}\n"+strings.Repeat("// filler comment line\n", 500))
+	alpha.Commit("init")
+
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	d := a.Ed().OpenFile(r, "big.go", true)
+	wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
+
+	// 12a. docWords 提取的词应来自独立的紧凑 backing string，不指向原始大字符串
+	raw := d.Buf.String()
+	words := a.LSP().docWords(d)
+	if !slices.Contains(words, "AlphaSymbol") {
+		t.Fatalf("docWords 未提取 AlphaSymbol：%v", words)
+	}
+	rawStart := uintptr(unsafe.Pointer(unsafe.StringData(raw)))
+	rawEnd := rawStart + uintptr(len(raw))
+	for _, w := range words {
+		p := uintptr(unsafe.Pointer(unsafe.StringData(w)))
+		if p >= rawStart && p < rawEnd {
+			t.Fatalf("词 %q 仍指向原始缓冲字符串", w)
+		}
+	}
+
+	// 12b. 在 lsps.docs 为空的情况下填满各项缓存，关闭标签经 lspRelease 必须全部释放
+	ls := &a.Ws.lsps
+	populate := func(doc *docs.Doc) {
+		ls.ticks = map[*docs.Doc]*lspTick{doc: {buf: doc.Buf}}
+		ls.outline = map[*text.Buffer]*lspOutline{doc.Buf: {}}
+		ls.hovers = []lspHoverHit{{key: lspHoverKey{buf: doc.Buf}}}
+		ls.hoverWait = map[lspHoverKey]bool{{buf: doc.Buf}: true}
+		ls.hoverWant = lspHoverKey{buf: doc.Buf}
+		ls.words.docs = map[*docs.Doc]wordList{doc: {ver: doc.Buf.Version(), words: []string{"AlphaSymbol"}}}
+		ls.words.offer = &wordOffer{d: doc}
+		ls.compl.d, ls.compl.buf = doc, doc.Buf
+		ls.sig.d, ls.sig.buf = doc, doc.Buf
+		a.Probs().SetLint(r.Root, "Go", []problems.Problem{{Root: r.Root, Rel: "big.go", Line: 1, Col: 1, Sev: text.SeverityError, Msg: "x"}})
+		a.Probs().SyncProblems(doc)
+	}
+	populate(d)
+	a.Ed().RemoveDoc(d) // RemoveDoc 会调 lspRelease(d)
+	if len(ls.ticks) != 0 || len(ls.outline) != 0 || len(ls.hovers) != 0 || len(ls.hoverWait) != 0 ||
+		ls.hoverWant.buf != nil || len(ls.words.docs) != 0 || ls.words.offer != nil ||
+		ls.compl.buf != nil || ls.sig.buf != nil {
+		t.Fatalf("lspRelease 未清净缓存：ticks=%d outline=%d hovers=%d words=%d offer=%v compl=%v sig=%v",
+			len(ls.ticks), len(ls.outline), len(ls.hovers), len(ls.words.docs), ls.words.offer, ls.compl.buf, ls.sig.buf)
+	}
+
+	// 12c. lspSweep 在 len(ls.docs) == 0 时也必须扫掉已关闭标签的 ticks / outline / hovers / words.docs
+	orphan := docs.NewFile(r.Root, "big.go")
+	orphan.Buf = text.NewBuffer("package p\n")
+	ls.docs = nil
+	ls.ticks = map[*docs.Doc]*lspTick{orphan: {buf: orphan.Buf}}
+	ls.outline = map[*text.Buffer]*lspOutline{orphan.Buf: {}}
+	ls.hovers = []lspHoverHit{{key: lspHoverKey{buf: orphan.Buf}}}
+	ls.words.docs = map[*docs.Doc]wordList{orphan: {words: []string{"foo"}}}
+	ls.words.offer = &wordOffer{d: orphan}
+	ls.swept = time.Time{}
+	a.LSP().lspSweep()
+	if len(ls.ticks) != 0 || len(ls.outline) != 0 || len(ls.hovers) != 0 || len(ls.words.docs) != 0 || ls.words.offer != nil {
+		t.Fatalf("lspSweep 在 docs 为空时未清净缓存：ticks=%d outline=%d hovers=%d words=%d offer=%v",
+			len(ls.ticks), len(ls.outline), len(ls.hovers), len(ls.words.docs), ls.words.offer)
+	}
+}
+
+// lsp.go & format.go：lspTargets UTF-8 截断、lspDiagHome 放行 ..env、fish shell 引号转义。
+func TestLSPTargetsDiagHomeAndShellQuote(t *testing.T) {
+	r0 := testutil.NewRepo(t, "misc")
+	longLine := strings.Repeat("中文", 100) + "\n" // 600 字节多字节 UTF-8
+	r0.Write("utf8.go", longLine)
+	r0.Write("..env", "SECRET=1\n")
+	r0.Commit("init")
+
+	ts := lspTargets(lsp.Definition{
+		Encoding: lsp.UTF8,
+		Locations: []lsp.Location{{
+			URI:   lsp.FileURI(filepath.Join(r0.Root, "utf8.go")),
+			Range: lsp.Range{Start: lsp.Position{Line: 0, Character: 0}},
+		}},
+	})
+	if len(ts) != 1 || !utf8.ValidString(ts[0].text) || len(ts[0].text) > 160 || !strings.HasSuffix(ts[0].text, "…") {
+		t.Fatalf("lspTargets UTF-8 截断异常：%q (valid=%v len=%d)", ts[0].text, utf8.ValidString(ts[0].text), len(ts[0].text))
+	}
+
+	a, _ := newTestApp(t, testutil.Workspace(t, r0.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	envAbs := filepath.Join(r.Root, "..env")
+	root, rel, ok := a.LSP().lspDiagHome(lsp.Diagnostics{Root: r.Root, Path: envAbs}, envAbs)
+	if !ok || root != r.Root || rel != "..env" {
+		t.Fatalf("lspDiagHome 误拒 ..env：root=%q rel=%q ok=%v", root, rel, ok)
+	}
+
+	// fish shell 格式化命令应对 \ 和 ' 做 fish 风格转义
+	a.W.Shared.Settings.Shell = "/opt/homebrew/bin/fish"
+	d := docs.NewFile(r.Root, `evil\';echo pwned;'.go`)
+	d.Buf = text.NewBuffer("package a\n")
+	a.W.Shared.Settings.Formatters = map[string]string{"纯文本": "fmt-tool {file}"}
+	cmd, why := a.LSP().formatCommand(d)
+	if why != "" {
+		t.Fatalf("formatCommand 失败：%q", why)
+	}
+	if !strings.Contains(cmd, `\\\'`) {
+		t.Fatalf("fish shell 未转义反斜杠与单引号：%s", cmd)
 	}
 }

@@ -2,12 +2,14 @@ package app
 
 import (
 	"flag"
-	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/repo"
+	"github.com/lemoeade/grove/internal/workspace"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -361,5 +363,40 @@ func TestRunlessCommandsHandled(t *testing.T) {
 	}
 	if n == 0 {
 		t.Error("一个没有 Run 的命令都没数到，注册表读错了？")
+	}
+}
+
+// TestCommandLookup 验证 Find O(1)、WindowKeys 缓存、findTermCommand 和 ProfileSig。
+func TestCommandLookup(t *testing.T) {
+	for _, c := range Commands {
+		if got := Find(c.ID); got != c {
+			t.Fatalf("Find(%q) = %v，期望 %v", c.ID, got, c)
+		}
+	}
+	if Find("no.such.command") != nil {
+		t.Fatal("不存在的命令应返回 nil")
+	}
+
+	wk1 := WindowKeys()
+	wk2 := WindowKeys()
+	if len(wk1) == 0 || &wk1[0] != &wk2[0] {
+		t.Fatal("WindowKeys 连续两次调用应返回缓存切片")
+	}
+
+	// 终端快捷键 O(1) 查找
+	if got := findTermCommand(nil, ui.Cmd, ui.KeyK); got == nil || got.ID != "term.clear" {
+		t.Fatalf("findTermCommand(⌘K) = %v，期望 term.clear", got)
+	}
+	if got := findTermCommand(nil, 0, 0); got != nil {
+		t.Fatalf("findTermCommand(0, 0) = %v，期望 nil", got)
+	}
+
+	// menuSignature 使用 ProfileSig：增删终端配置后签名变化
+	a := Blank()
+	sig1 := a.menuSignature()
+	a.W.Shared.Settings.TermProfiles = []workspace.TermProfile{{Name: "fish", Shell: "/bin/sh"}}
+	sig2 := a.menuSignature()
+	if sig1 == sig2 {
+		t.Fatalf("增加终端配置后 menuSignature 未变化：%x", sig1)
 	}
 }

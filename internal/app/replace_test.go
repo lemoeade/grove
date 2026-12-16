@@ -1,6 +1,7 @@
 package app
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/search"
@@ -631,5 +633,182 @@ func TestReplaceAllInBackground(t *testing.T) {
 	confirm(t, a, wait, "撤销上次替换？")
 	if got := mustRead(t, filepath.Join(repo.Root, "f01.txt")); got != "foo one\nfoo two\n" {
 		t.Errorf("撤销后 f01.txt：%q", got)
+	}
+}
+
+// TestReplaceStaysInRepo 验证替换会拒绝父目录符号链接逃逸到仓库外或指向 .git 的路径
+// （即使目标文件本身不是符号链接，且无论是否已在编辑器里打开）。
+func TestReplaceStaysInRepo(t *testing.T) {
+	r := testutil.NewRepo(t, "confine")
+	r.Write("real.txt", "foo ok\n")
+	r.Commit("init")
+
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "secret.txt")
+	if err := os.WriteFile(outsideFile, []byte("foo secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// 父目录是符号链接，目标 secret.txt 本身是普通文件：os.Lstat(sub/secret.txt) 看不出符号链接，必须靠 ConfinedPath 拦住
+	if err := os.Symlink(outsideDir, filepath.Join(r.Root, "esc")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(r.Root, ".git"), filepath.Join(r.Root, "dotgit")); err != nil {
+		t.Fatal(err)
+	}
+
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	rp := a.Ws.Repos[0]
+
+	m, err := search.Compile(search.Query{Text: "foo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 后台 replaceOnDisk 拒绝父目录符号链接逃逸
+	job := diskJob{
+		repo: rp, name: rp.Name, root: rp.Root, rel: "esc/secret.txt",
+		ms: []search.Match{{Repo: rp.Name, Root: rp.Root, Path: "esc/secret.txt", Line: 0, Col: 0, Len: 3, Span: 3}},
+	}
+	done := replaceOnDisk(job, m, "bar", 1<<20)
+	if done.res.err == nil || done.res.wrote {
+		t.Fatalf("replaceOnDisk 应拒绝父目录符号链接逃逸：%+v", done.res)
+	}
+	if got, _ := os.ReadFile(outsideFile); string(got) != "foo secret\n" {
+		t.Fatalf("仓库外文件被改写了：%q", got)
+	}
+
+	// 2. 后台 replaceOnDisk 拒绝指向 .git 的符号链接
+	gitCfg := filepath.Join(r.Root, ".git", "config")
+	beforeCfg, err := os.ReadFile(gitCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitJob := diskJob{
+		repo: rp, name: rp.Name, root: rp.Root, rel: "dotgit/config",
+		ms: []search.Match{{Repo: rp.Name, Root: rp.Root, Path: "dotgit/config", Line: 0, Col: 0, Len: 3, Span: 3}},
+	}
+	gitDone := replaceOnDisk(gitJob, m, "bar", 1<<20)
+	if gitDone.res.err == nil || gitDone.res.wrote {
+		t.Fatalf("replaceOnDisk 应拒绝 .git 路径：%+v", gitDone.res)
+	}
+	if afterCfg, _ := os.ReadFile(gitCfg); string(afterCfg) != string(beforeCfg) {
+		t.Fatal(".git/config 被改写了")
+	}
+
+	// 3. 已打开在编辑器里的父目录逃逸文件也必须被 replaceIn 拒绝
+	d := a.Ed().OpenFile(rp, "esc/secret.txt", true)
+	wait("读逃逸文件", func() bool { return !d.Loading && d.Buf != nil })
+	a.Ws.Search.matcher = m
+	a.Ws.Search.Replace = "bar"
+	res := a.Search().replaceIn(rp.Root, "esc/secret.txt", job.ms)
+	if res.err == nil || res.wrote || d.Modified() {
+		t.Fatalf("replaceIn 应拒绝已打开的父目录逃逸文件：res=%+v modified=%v", res, d.Modified())
+	}
+	if got, _ := os.ReadFile(outsideFile); string(got) != "foo secret\n" {
+		t.Fatalf("仓库外文件被 replaceIn 改写了：%q", got)
+	}
+}
+
+// replaceundo.go & replace.go：UndoReplace 拒绝符号链接/父目录符号链接/.git、拦截并发 replaceRun，
+// ReplaceAll 确认回调核对 Replace 文本未变。
+func TestUndoReplacePathsAndRace(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("sub/a.txt", "before\n")
+	alpha.Write("leaf.txt", "before\n")
+	alpha.Write("other.txt", "after\n")
+	alpha.Commit("init")
+
+	a, _ := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+
+	outsideDir := t.TempDir()
+	outsideFile := filepath.Join(outsideDir, "a.txt")
+	if err := os.WriteFile(outsideFile, []byte("after\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3a. 替换与重构的撤销：父目录换成指向仓库外的符号链接、叶子文件换成指向仓库内别的文件的符号链接，均拒绝写回
+	for _, refactor := range []bool{false, true} {
+		// 先恢复真实 sub/a.txt 与 leaf.txt
+		_ = os.RemoveAll(filepath.Join(r.Root, "sub"))
+		_ = os.Remove(filepath.Join(r.Root, "leaf.txt"))
+		if err := os.Symlink(outsideDir, filepath.Join(r.Root, "sub")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(r.Root, "other.txt"), filepath.Join(r.Root, "leaf.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(r.Root, "other.txt"), []byte("after\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(outsideFile, []byte("after\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		sum := sha256.Sum256([]byte("after\n"))
+		u := &replaceUndo{
+			at:       time.Now(),
+			refactor: refactor,
+			files: []undoFile{
+				{root: r.Root, rel: "sub/a.txt", before: []byte("before\n"), afterSum: sum, mode: 0o644},
+				{root: r.Root, rel: "leaf.txt", before: []byte("before\n"), afterSum: sum, mode: 0o644},
+				{root: r.Root, rel: ".GIT/HEAD", before: []byte("before\n"), afterSum: sum, mode: 0o644},
+			},
+		}
+		a.Ws.Search.lastReplace = u
+		a.Search().undoReplace(u)
+
+		if got, _ := os.ReadFile(outsideFile); string(got) != "after\n" {
+			t.Fatalf("refactor=%v：穿越父符号链接写坏了仓库外文件：%q", refactor, got)
+		}
+		if got, _ := os.ReadFile(filepath.Join(r.Root, "other.txt")); string(got) != "after\n" {
+			t.Fatalf("refactor=%v：经叶子符号链接写坏了仓库内其它文件：%q", refactor, got)
+		}
+	}
+
+	// 3b. replaceRun 正在跑时：UndoReplace 直接不弹确认框；已弹确认框后 replaceRun 变为非空时回调中止
+	a.Ws.Search.lastReplace = &replaceUndo{at: time.Now(), files: []undoFile{{root: r.Root, rel: "other.txt"}}}
+	a.Ws.Search.replaceRun = &replaceRun{files: 1}
+	a.Search().UndoReplace()
+	if a.Win().Confirming() != nil {
+		t.Fatal("replaceRun 进行中时 UndoReplace 不应弹确认框")
+	}
+	a.Ws.Search.replaceRun = nil
+	a.Search().UndoReplace()
+	if a.Win().Confirming() == nil {
+		t.Fatal("replaceRun 为空时应弹确认框")
+	}
+	fn := a.Win().Confirming().Fn
+	a.Win().Cancel()
+	a.Ws.Search.replaceRun = &replaceRun{files: 2}
+	a.Ws.Toast = ""
+	fn()
+	if a.Ws.Toast != "问的时候又替换或重构了一次，没有撤销" {
+		t.Fatalf("确认回调未拦住并发 replaceRun：toast=%q", a.Ws.Toast)
+	}
+	a.Ws.Search.replaceRun = nil
+
+	// 3c. ReplaceAll 确认回调：ver 未变但 Replace 文本改了时必须中止
+	_ = os.Remove(filepath.Join(r.Root, "leaf.txt"))
+	alpha.Write("plain.txt", "needle\n")
+	a2, wait2 := newTestApp(t, ws)
+	t.Cleanup(a2.Close)
+	searchFor(t, a2, wait2, search.Query{Text: "needle"})
+	a2.Ws.Search.Replace = "one"
+	a2.Search().ReplaceAll()
+	if a2.Win().Confirming() == nil {
+		t.Fatal("ReplaceAll 应弹确认框")
+	}
+	repFn := a2.Win().Confirming().Fn
+	a2.Win().Cancel()
+	a2.Ws.Search.Replace = "two"
+	repFn()
+	if got, _ := os.ReadFile(filepath.Join(alpha.Root, "plain.txt")); string(got) != "needle\n" {
+		t.Fatalf("Replace 文本变更后不应执行替换：%q", got)
+	}
+	if !strings.Contains(a2.Ws.Toast, "没有替换") {
+		t.Fatalf("Replace 文本变更后提示不对：%q", a2.Ws.Toast)
 	}
 }

@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // dailyApp 在仓库上开应用、读好状态。
@@ -505,5 +507,75 @@ func TestSync(t *testing.T) {
 	}
 	if got := testutil.GitOut(t, remote, "log", "-1", "--format=%s", "main"); got != "theirs" {
 		t.Fatalf("远程不该变：%q", got)
+	}
+}
+
+// Git 参数注入防护、hunks/lines --whitespace=nowarn、Batch 切工作区保护。
+func TestGitNamesLikeOptionsAndWhitespace(t *testing.T) {
+	// 6a. FetchRemote 传 --upload-pack=... 不会执行命令（被 --end-of-options 挡成普通远程名）
+	r0 := testutil.NewRepo(t, "inj")
+	r0.Write("a.txt", "1\n")
+	r0.Commit("init")
+	pwn := filepath.Join(t.TempDir(), "pwned")
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", idle(r))
+
+	evil := "--upload-pack=touch " + pwn
+	a.Ops().FetchRemote(r, evil)
+	wait("抓取失败", idle(r))
+	if _, err := os.Stat(pwn); err == nil {
+		t.Fatal("--upload-pack 参数注入被执行了！")
+	}
+	if a.Win().Alerting() != nil {
+		a.Win().Dismiss(a.Win().Alerting())
+	}
+
+	// 6b. SwitchBranch 对含 / 的远程名（如 me/fork/feat）按 splitRemote 正确拆分
+	r.Extra.Remotes = []git.Remote{{Name: "me/fork"}}
+	if rm, br := splitRemote(r, "me/fork/feat"); rm != "me/fork" || br != "feat" {
+		t.Fatalf("splitRemote = %q %q", rm, br)
+	}
+	// opCmdLine 省略 --end-of-options 保持输出栏整洁
+	if got := opCmdLine([]string{"fetch", "--prune", "--end-of-options", "origin"}); got != "$ git fetch --prune origin" {
+		t.Fatalf("opCmdLine = %q", got)
+	}
+
+	// 6c. 行级暂存
+	r0.Write("a.txt", "1\n2   \n") // 带行尾空格，测试 --whitespace=nowarn
+	r0.Git("config", "apply.whitespace", "error")
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("重读", idle(r))
+	ch, ok := r.ChangeOf("a.txt")
+	if !ok {
+		t.Fatal("没有 a.txt 改动")
+	}
+	d := a.Ed().OpenDiff(r, ch, true)
+	wait("diff", func() bool { return !d.Loading && d.DiffModel != nil && len(d.DiffModel.Hunks()) == 1 })
+	d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: text.DiffNew, Start: 1, End: 1}, true)
+	if st, _, disc := LinesOps(d); !st || !disc {
+		t.Fatalf("应允许行级操作：stage=%v discard=%v", st, disc)
+	}
+	// 带行尾空格的行级暂存在 apply.whitespace=error 下仍应成功（--whitespace=nowarn）
+	a.Ops().StageLines(d)
+	wait("行级暂存", idle(r))
+	if a.Win().Alerting() != nil {
+		t.Fatalf("apply.whitespace=error 下 --whitespace=nowarn 未生效：%q", a.Win().AlertShown().Msg)
+	}
+	if got := string(git.Blob(r0.Root, "", "a.txt")); got != "1\n2   \n" {
+		t.Fatalf("行级暂存结果不对：%q", got)
+	}
+
+	// 6d. Batch（全部抓取）在工作区切换（wsScope 取消）后不得污染新工作区的 Toast
+	wsCtx, wsCancel := context.WithCancel(context.Background())
+	wsCancel()
+	a.Ws.Toast = "新工作区提示"
+	deadBatch := &Batch{Label: "抓取", Total: 1, repos: []*Repo{r}, ws: core.Scope{Ctx: wsCtx}}
+	a.Ops().batchNext(deadBatch)
+	a.Ops().batchEnd(deadBatch)
+	if a.Ws.Toast != "新工作区提示" {
+		t.Fatalf("已取消工作区的 Batch 覆盖了新工作区 Toast：%q", a.Ws.Toast)
 	}
 }
