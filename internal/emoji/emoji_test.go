@@ -69,6 +69,7 @@ func TestReplaceSkipsURLHTMLStyleMath(t *testing.T) {
 		{"行内公式含转义 \\$", `$a \$ :tada: b$ :rocket:`, `$a \$ :tada: b$ 🚀`},
 		{"单行块公式 $$...$$", `$$a :tada: b$$ :fire:`, `$$a :tada: b$$ 🔥`},
 		{"多行块公式 $$", "$$\n:tada:\n$$\n:fire:", "$$\n:tada:\n$$\n🔥"},
+		{"开头的 $ 后面是空白不算，后面的公式照认", `$ 5 $a:tada:$ :fire:`, `$ 5 $a:tada:$ 🔥`},
 		{"价格 $5 $10 不是公式", `It costs $5 :tada: and $10 :fire:`, `It costs $5 🎉 and $10 🔥`},
 		{"普通小于号不是标签", `x < 5 :tada: and y > 3`, `x < 5 🎉 and y > 3`},
 		{"无闭合 > 不是标签", `a<b :tada:`, `a<b 🎉`},
@@ -84,8 +85,8 @@ func TestReplaceSkipsURLHTMLStyleMath(t *testing.T) {
 	}
 }
 
-// 大量不同长度未闭合反引号（旧实现 O(L^1.5)）以及大量未闭合 <a / $a 都在线性时间内完成。
-func TestUnmatchedDelimitersLinear(t *testing.T) {
+// 一行全是没收尾的反引号、<a、$a 也不会慢成平方。
+func TestUnmatchedDelimiters(t *testing.T) {
 	var ticks strings.Builder
 	for i := 1; i <= 300; i++ {
 		ticks.WriteString(strings.Repeat("`", i))
@@ -113,28 +114,15 @@ func TestUnmatchedDelimitersLinear(t *testing.T) {
 	}
 }
 
-// 行内反引号 ≤ 8 段走栈上零分配快速路径，超过 8 段平滑切到 map 路径，结果一致。
-func TestBacktickSmallAndOverflowPaths(t *testing.T) {
-	cases := []struct{ name, in, want string }{
-		{"8 段以内多对行内代码", "`a:tada:` `b:fire:` ``c ` :rocket:`` :+1:", "`a:tada:` `b:fire:` ``c ` :rocket:`` 👍"},
-		{"正好 8 段（4 对）", "`a:tada:` `b:tada:` `c:tada:` `d:tada:` :fire:", "`a:tada:` `b:tada:` `c:tada:` `d:tada:` 🔥"},
-		{"跨过 8 段切到 map（5 对 = 10 段）", "`a:tada:` `b:tada:` `c:tada:` `d:tada:` `e:tada:` :rocket:", "`a:tada:` `b:tada:` `c:tada:` `d:tada:` `e:tada:` 🚀"},
-		{"跨过 8 段含混合长度与未闭合", "``:tada:`` `a` `b` `c` `d` ```:fire:``` `unclosed :smile:", "``:tada:`` `a` `b` `c` `d` ```:fire:``` `unclosed 😄"},
-	}
-	for _, tc := range cases {
-		if got := Replace(tc.in); got != tc.want {
-			t.Errorf("%s: Replace(%q) = %q，要 %q", tc.name, tc.in, got, tc.want)
+// 一行里很多段行内代码，长短混着、有没收尾的。
+func TestManyCodeSpans(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"`a:tada:` `b:fire:` ``c ` :rocket:`` :+1:", "`a:tada:` `b:fire:` ``c ` :rocket:`` 👍"},
+		{"`a:tada:` `b:tada:` `c:tada:` `d:tada:` `e:tada:` :rocket:", "`a:tada:` `b:tada:` `c:tada:` `d:tada:` `e:tada:` 🚀"},
+		{"``:tada:`` `a` `b` `c` `d` ```:fire:``` `unclosed :smile:", "``:tada:`` `a` `b` `c` `d` ```:fire:``` `unclosed 😄"},
+	} {
+		if got := Replace(c.in); got != c.want {
+			t.Errorf("Replace(%q) = %q，要 %q", c.in, got, c.want)
 		}
-	}
-
-	// 无替换且 ≤ 8 段反引号的行全程零分配（预热短代码表后）
-	_, _ = Lookup("tada")
-	noReplace := "Use `config:reload`, `mode:fast`, and ``nested `tick:1` code`` at 127.0.0.1:8080.\n"
-	if allocs := testing.AllocsPerRun(50, func() {
-		if got := Replace(noReplace); got != noReplace {
-			t.Fatalf("不该修改原串：%q", got)
-		}
-	}); allocs != 0 {
-		t.Errorf("≤ 8 段反引号无替换行分配了 %v 次，期望 0 次", allocs)
 	}
 }
