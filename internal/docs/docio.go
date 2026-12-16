@@ -183,7 +183,11 @@ func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loade
 	if l.Note = sizeNote(l.Info.Size(), l.Image, true); l.Note != "" {
 		return l
 	}
-	data, err := os.ReadFile(abs)
+	data, _, err := files.ReadRegular(abs, MaxViewBytes) // 命名管道这类不读：会一直等另一头写
+	if errors.Is(err, files.ErrTooLarge) {
+		l.Note = sizeNote(MaxViewBytes+1, l.Image, true)
+		return l
+	}
 	if err != nil {
 		l.Err = err
 		return l

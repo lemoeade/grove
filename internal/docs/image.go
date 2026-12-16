@@ -16,6 +16,7 @@ import (
 	_ "golang.org/x/image/bmp" // decodeImage
 	_ "golang.org/x/image/webp"
 
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
@@ -182,7 +183,7 @@ func ReadHexFile(abs string) Loaded {
 	if l.Note = sizeNote(l.Info.Size(), false, true); l.Note != "" {
 		return l
 	}
-	f, err := os.Open(abs)
+	f, _, err := files.OpenRegular(abs)
 	if err != nil {
 		l.Err = err
 		return l

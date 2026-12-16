@@ -76,6 +76,7 @@ What changed in each version, newest first.
   in it still shows.
 - Diffs and change bars in a repository that belongs to another user follow Git's `safe.directory` check, like every other
   Git command Grove runs.
+- Opening a named pipe as a tab says it isn't a regular file instead of loading forever.
 - Markdown preview: an HTML container whose opening tag breaks off right after its name (`<div`, attributes on the next
   line) is laid out like any other.
 - Mermaid is updated to 12.4.1. A state, flowchart, class or ER diagram with a container nested inside itself is drawn
