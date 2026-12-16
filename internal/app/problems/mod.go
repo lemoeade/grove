@@ -69,38 +69,19 @@ func (m Mod) SetLint(root, lang string, ps []Problem) {
 	set := lintSet{root, lang}
 	abs := map[string]bool{}
 	p.delSet(set, abs)
-	if len(ps) > 0 {
-		byRel := map[string][]Problem{}
-		for _, q := range ps {
-			abs[q.Abs()] = true
-			byRel[q.Rel] = append(byRel[q.Rel], q)
-		}
-		for rel, qs := range byRel {
-			p.putFile(set, rel, qs)
-		}
-	}
+	p.add(set, ps, abs)
 	m.touchProblems(abs)
 }
 
 // LintSet 是仓库 root 语言 lang 这一份检查命令报的问题（没去重、没排）。
-func (m Mod) LintSet(root, lang string) []Problem {
-	p := m.h.ProblemState()
-	set := lintSet{root, lang}
-	n := p.setCounts[set]
-	if n == 0 {
-		return nil
-	}
-	out := make([]Problem, 0, n)
-	for _, qs := range p.byFile[set] {
+func (m Mod) LintSet(root, lang string) (out []Problem) {
+	for _, qs := range m.h.ProblemState().byFile[lintSet{root, lang}] {
 		out = append(out, qs...)
 	}
 	return out
 }
 
-// ReleaseBuf 丢掉缓冲区 buf 记着的问题锚点（标签关闭时由 lspRelease 调用，避免悬挂引用缓冲区的历史快照）。
+// ReleaseBuf 丢掉缓冲区 buf 记着的锚点：标签关了，它指着的旧快照别跟着留在内存里。
 func (m Mod) ReleaseBuf(buf *text.Buffer) {
-	if buf == nil {
-		return
-	}
 	delete(m.h.ProblemState().anchors, buf)
 }
