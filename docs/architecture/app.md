@@ -41,7 +41,7 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   shares, so what one window changes the others see: the keymap (`Proc.Keys()`, a `Keymap` that applies
   keybindings.json onto the command table), the local history stores, the Markdown image cache, the askpass server and
   its registry, the claimed terminal pids and the panes queued to claim one, the language server memory sample and orphan sweep, the termd status, the
-  hunk caches, the settings page another window asked for (`WantSettingsPage` / `TakeSettingsPage`), the open Settings
+  hunk caches, the files copied in a file tree (`CopiedFiles` / `SetCopiedFiles`), the settings page another window asked for (`WantSettingsPage` / `TakeSettingsPage`), the open Settings
   window's view state (`SettingsViewSlot`, opaque to `app` like `Window.ViewSlot`) and the once-per-process launch log
   flag. `System` is the only package variable in `app` written after init
   (`pkg-vars-written/app` = 1); the command table is built in init and only has its keys applied by the keymap.

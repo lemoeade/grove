@@ -271,6 +271,7 @@ func TestTreeContextMenus(t *testing.T) {
 	rp, ro := k.repo("proj"), k.repo("other")
 	var clipped []string
 	a.W.Proc.CopyFiles = func(p []string) { clipped = p }
+	a.W.Proc.SetCopiedFiles(nil) // 整个进程共用一份：别的测试复制过的不算
 	wait("文件树", func() bool { return tt.HasText("new.txt") && tt.HasText("o.txt") })
 
 	// 悬停提示：文件是大小 · 修改时间 · 状态，目录是文件数

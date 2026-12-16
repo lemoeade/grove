@@ -60,7 +60,6 @@ type TreeState struct {
 	revealLater *revealReq
 	follow      follow               // 文件树跟随当前文件（FollowCurrent）
 	dragging    bool                 // 文件树里有行在拖（界面写，FollowCurrent 读：拖的时候树不跟着动）
-	Clip        []string             // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），⌘V 粘贴它们；应用里记着，不读系统剪贴板
 	rowTips     map[FileKey]rowTip   // 文件树行的悬停提示，仓库刷新之后重算（RowTip）
 	dirInfos    map[FileKey]*dirInfo // 目录行悬停提示的大小、最近改动（dirtip.go）
 	Edit        *TreeEdit            // 文件树里正在输入的名字（新建 / 重命名），nil 为没有
