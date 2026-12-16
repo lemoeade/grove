@@ -71,6 +71,10 @@ so fix it instead of retrying. The causes found so far:
 - **A time limit of the app itself.** `TestTermTabs` found no folder for a terminal: closing a window gives `lsof` 500 ms
   to answer, because it waits on the main thread, and next to the other packages' tests that wasn't enough. Such limits
   are fields of `app.Process` that `Offline()` relaxes for every test (`CwdTimeout`).
+- **A fake that records calls without a lock.** Moving to the Trash runs in the background, so a fake that appends to a
+  slice races with the test reading it (`TestTreeMultiSelect`). Use `uitest.FakeTrash`, or put a mutex in the fake. To
+  bring out races like this, run the suite under `-race` with a short sleep at the start of the goroutines in
+  `internal/core`.
 - **An interval that has run out before the test gets to it.** `TestBigReloadThrottle` expects a change right after a
   read to be put off until 600 ms after that read *started*, but under `-race` and load reading the 9 MB file alone
   took up to 2.4 s, so reloading at once was correct. Don't raise the interval: let the test set the moment it is
@@ -123,7 +127,7 @@ setup, the waiting helpers and the state accessors come from the driver `interna
 `uitest.Start`); the queue comes from `internal/testutil`. `Start` replaces every system seam on `a.W.Host`: the
 browser, Finder and Quick Look do nothing, the open / save panels answer as if cancelled and Move to Trash fails, so a
 test can't reach the real Trash or system panels by accident; a test that needs one installs a recording fake
-(`uitest.OnTrash`, `OnOpenDialog`, …).
+(`uitest.FakeTrash`, `OnOpenDialog`, …).
 
 - Read and change state through `uitest` rather than through fields: document text, caret and selection
   (`uitest.Text` / `Select` / `Cursor` / `Selected`), readiness (`AllLoaded` / `Idle` / `Ready`), settings

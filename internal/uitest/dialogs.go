@@ -1,6 +1,13 @@
 package uitest
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"sync"
+	"testing"
+
 	"github.com/egoist/mygo"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -106,8 +113,23 @@ func TreeEditDir(a *app.App) string {
 //
 // 测试里不开浏览器、访达、快速查看、系统面板（Start 已换成什么都不做的）；要看开了什么的测试经这里换成记下来的。
 
-// OnTrash 换掉"移到废纸篓"。
-func OnTrash(a *app.App, fn func(path string) error) { Host(a).Trash = fn }
+// FakeTrash 把"移到废纸篓"换成挪进测试自己的目录，返回的函数给出挪走了哪些。Trash 在后台跑，所以带锁。
+func FakeTrash(t testing.TB, a *app.App) func() []string {
+	dir := t.TempDir()
+	var mu sync.Mutex
+	var moved []string
+	Host(a).Trash = func(p string) error {
+		mu.Lock()
+		defer mu.Unlock()
+		moved = append(moved, p)
+		return os.Rename(p, filepath.Join(dir, strconv.Itoa(len(moved))+"-"+filepath.Base(p)))
+	}
+	return func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(moved)
+	}
+}
 
 // OnInFinder 换掉"在访达里显示"。
 func OnInFinder(a *app.App, fn func(path string)) { Host(a).InFinder = fn }

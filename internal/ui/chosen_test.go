@@ -2,10 +2,8 @@ package ui
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"testing"
 	"time"
 
@@ -27,12 +25,8 @@ func TestTreeMultiSelect(t *testing.T) {
 	alpha.Write("docs/x.md", "x\n")
 	alpha.Write("docs/y.md", "y\n")
 	a, tt, wait := newUI(t, ws, "")
-	trashDir := t.TempDir()
-	var trashed, revealed []string
-	uitest.OnTrash(a, func(p string) error {
-		trashed = append(trashed, p)
-		return os.Rename(p, filepath.Join(trashDir, strconv.Itoa(len(trashed))+"-"+filepath.Base(p)))
-	})
+	trashed := uitest.FakeTrash(t, a)
+	var revealed []string
 	uitest.OnInFinder(a, func(p string) { revealed = append(revealed, p) })
 	var copied string
 	a.W.Proc.CopyText = func(s string) { copied = s }
@@ -208,15 +202,15 @@ func TestTreeMultiSelect(t *testing.T) {
 	expect("docs 到 alpha.txt 加 gamma.md", "alpha:docs", "alpha:docs/x.md", "alpha:docs/y.md", "alpha:alpha.txt", "gamma:gamma.md")
 	treeKey(wui.Cmd, wui.KeyBackspace)
 	wait("确认框", func() bool { return tt.HasText("把 3 项移到废纸篓？") })
-	if len(trashed) != 0 {
+	if len(trashed()) != 0 {
 		t.Fatal("没确认就挪了")
 	}
 	mustClickRow(t, tt, "移到废纸篓")
 	wait("挪走", func() bool {
-		return len(trashed) == 3 && !hasFile(ra, "alpha.txt") && !hasFile(ra, "docs/x.md") && !hasFile(rc, "gamma.md")
+		return len(trashed()) == 3 && !hasFile(ra, "alpha.txt") && !hasFile(ra, "docs/x.md") && !hasFile(rc, "gamma.md")
 	})
-	if want := []string{filepath.Join(uitest.RepoRoot(ra), "docs"), filepath.Join(uitest.RepoRoot(ra), "alpha.txt"), filepath.Join(uitest.RepoRoot(rc), "gamma.md")}; !slices.Equal(trashed, want) {
-		t.Fatalf("挪的是 %q，想要 %q", trashed, want)
+	if want := []string{filepath.Join(uitest.RepoRoot(ra), "docs"), filepath.Join(uitest.RepoRoot(ra), "alpha.txt"), filepath.Join(uitest.RepoRoot(rc), "gamma.md")}; !slices.Equal(trashed(), want) {
+		t.Fatalf("挪的是 %q，想要 %q", trashed(), want)
 	}
 	if fileDoc("alpha.txt") != nil || fileDoc("gamma.md") != nil {
 		t.Fatal("挪走的文件的标签（没改过）该关掉")

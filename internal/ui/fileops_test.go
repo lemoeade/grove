@@ -20,12 +20,7 @@ import (
 func TestTreeFileOps(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	trashDir := t.TempDir()
-	var trashed []string
-	uitest.OnTrash(a, func(p string) error {
-		trashed = append(trashed, p)
-		return os.Rename(p, filepath.Join(trashDir, filepath.Base(p)))
-	})
+	trashed := uitest.FakeTrash(t, a)
 	r := uitest.Repos(a)[0]
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	a.Repos().RefreshRepo(r, app.WhyManual)
@@ -101,13 +96,13 @@ func TestTreeFileOps(t *testing.T) {
 	// ⌘⌫：先确认，点了"移到废纸篓"才挪
 	tt.Key(wui.Cmd, wui.KeyBackspace)
 	wait("确认框", func() bool { return tt.HasText("把文件“v.txt”移到废纸篓？") })
-	if len(trashed) != 0 {
+	if len(trashed()) != 0 {
 		t.Fatal("没确认就挪了")
 	}
 	mustClickRow(t, tt, "移到废纸篓")
-	wait("挪走", func() bool { return len(trashed) == 1 && !hasFile(r, "v.txt") })
-	if !slices.Contains(trashed, filepath.Join(root, "v.txt")) {
-		t.Fatalf("挪的是 %v", trashed)
+	wait("挪走", func() bool { return len(trashed()) == 1 && !hasFile(r, "v.txt") })
+	if !slices.Contains(trashed(), filepath.Join(root, "v.txt")) {
+		t.Fatalf("挪的是 %v", trashed())
 	}
 }
 

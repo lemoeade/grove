@@ -40,7 +40,7 @@ type Driver struct {
 // Start 建一个读 ws 的 App（stateDir 为空就用临时目录），画 build(a) 返回的视图。
 // 后台回调排进队列，由 Wait 推帧时在测试 goroutine 上跑掉。
 // 测试里不开浏览器、访达、快速查看、系统的打开 / 存储面板（当成点了取消），不往废纸篓扔东西（报错），也不碰系统剪贴板：
-// 要看开了什么、扔了什么的测试自己再换成记下来的（OnTrash、OnOpenDialog……）。
+// 要看开了什么、扔了什么的测试自己再换成记下来的（FakeTrash、OnOpenDialog……）。
 // 读不了工作区就 Skip（读真实工作区的只读测试靠这个在没设 WORKBENCH_TEST_WS 时跳过）。
 func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func()) *Driver {
 	t.Helper()
@@ -76,8 +76,8 @@ func Start(t testing.TB, ws, stateDir string, build func(a *app.App) func()) *Dr
 	return &Driver{t: t, A: a, T: tt, ok: testutil.Waiter(t, tt, q, Timeout)}
 }
 
-// errNoTrash 是 Start 换上的"移到废纸篓"报的错：测试要扔东西就用 OnTrash 换成记下来的。
-var errNoTrash = errors.New("uitest: 测试里没有废纸篓（用 OnTrash）")
+// errNoTrash 是 Start 换上的"移到废纸篓"报的错：测试要扔东西就用 FakeTrash 换成挪进自己的目录的。
+var errNoTrash = errors.New("uitest: 测试里没有废纸篓（用 FakeTrash）")
 
 // live 是 Start 建的、还没收掉的 App：重开同一个 stateDir、读 state.json 之前先把它们排着的存盘做掉
 // （真窗口是关窗口 / 退出时 Flush）。
