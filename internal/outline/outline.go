@@ -27,7 +27,7 @@ const MaxBytes = 1 << 20
 const MaxSymbols = 2000
 
 // Kind 是符号的种类。
-type Kind int
+type Kind uint8
 
 const (
 	Heading Kind = iota // Markdown 标题

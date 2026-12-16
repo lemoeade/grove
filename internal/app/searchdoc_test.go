@@ -266,3 +266,36 @@ func TestSearchEditorBOM(t *testing.T) {
 		t.Errorf("标出来的 %q（文字 %q）", marked, text)
 	}
 }
+
+// TestSearchDocDiskLinesReuse 验证 diskLines 复用缓冲读多个文件时处理 BOM、CRLF、空行、末尾 \r 均正确无串扰。
+func TestSearchDocDiskLinesReuse(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.txt"), []byte("\xef\xbb\xbfone foo\r\ntwo\r\n"), 0o644)
+	os.WriteFile(filepath.Join(dir, "b.txt"), []byte("alpha\nfoo\r"), 0o644)
+	ms := []search.Match{
+		{Repo: "r", Root: dir, Path: "a.txt", Line: 0, Col: 4, Len: 3, Span: 3},
+		{Repo: "r", Root: dir, Path: "b.txt", Line: 1, Col: 0, Len: 3, Span: 3},
+	}
+	text, hits := SearchEditorText(search.Result{Matches: ms}, search.Query{Text: "foo"}, "", 0, 1, diskLines(search.Query{Text: "foo"}))
+	want := strings.Join([]string{
+		"# 2 处，2 个文件 · “foo”",
+		"",
+		"r/a.txt:",
+		"  1: one foo",
+		"  2  two",
+		"",
+		"r/b.txt:",
+		"  1  alpha",
+		"  2: foo",
+	}, "\n")
+	if text != want {
+		t.Fatalf("输出不符：\n%s\n应为：\n%s", text, want)
+	}
+	for _, h := range hits {
+		for _, m := range h.Marks {
+			if got := text[m.Start:m.End]; got != "foo" {
+				t.Errorf("标出的不是 foo：%q", got)
+			}
+		}
+	}
+}

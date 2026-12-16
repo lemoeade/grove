@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -296,5 +297,50 @@ func TestSymbolIndexByName(t *testing.T) {
 	}
 	if _, ok := ix.byName["Shared2"]; ok {
 		t.Error("没有文件声明的名字不该留在表里")
+	}
+}
+
+// TestReadSymbols 是建索引时读一个文件：和它的大纲一样（小字太长的截短），二进制的不要。
+func TestReadSymbols(t *testing.T) {
+	longSig := strings.Repeat("a", maxSymDetail+40)
+	dir := t.TempDir()
+	filesData := map[string]string{
+		"bom.go": "\xef\xbb\xbfpackage p\n\ntype S struct{}\nfunc (s *S) M(" + longSig + ") {}\nconst (\n\tC1 = 1\n\tC2 = 2\n)\n",
+		"mod.py": "class Cls:\n    def meth(self):\n        pass\n\ndef top_fn():\n    pass\n",
+		"doc.md": "# H1\n## H2\n### H3\n",
+	}
+	for rel, content := range filesData {
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 另写一个二进制文件，readSymbols 必须判 gone
+	binPath := filepath.Join(dir, "bin.go")
+	if err := os.WriteFile(binPath, []byte("package p\x00\x01\x02"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if res := readSymbols(symJob{rel: "bin.go", abs: binPath}); !res.gone {
+		t.Fatalf("二进制文件应判 gone：%+v", res)
+	}
+	for rel := range filesData {
+		res := readSymbols(symJob{rel: rel, abs: filepath.Join(dir, rel)})
+		if res.gone || res.same {
+			t.Fatalf("%s 不应 gone / same：%+v", rel, res)
+		}
+		tree := parseOutline(filepath.Join(dir, rel), rel)
+		if tree == nil {
+			t.Fatalf("parseOutline(%s) 为 nil", rel)
+		}
+		if len(res.syms) != len(tree.Flat) {
+			t.Fatalf("%s 符号数 %d != %d", rel, len(res.syms), len(tree.Flat))
+		}
+		for i, f := range tree.Flat {
+			got := res.syms[i]
+			wantDetail := search.Clip(f.Detail, maxSymDetail)
+			if got.Name != f.Name || got.Detail != wantDetail || got.Kind != f.Kind || int(got.Line) != f.Line {
+				t.Errorf("%s[%d] got %+v, want Name=%q Detail=%q Kind=%v Line=%d", rel, i, got, f.Name, wantDetail, f.Kind, f.Line)
+			}
+		}
 	}
 }
