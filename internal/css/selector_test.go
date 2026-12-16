@@ -45,8 +45,8 @@ func TestParseNth(t *testing.T) {
 	}
 }
 
-// nthMatch：第 k 个（从 1 数）中不中 an+b，n 取 0、1、2……；a 为负时只中前几个。
-func TestNthMatch(t *testing.T) {
+// isNth：第 k 个（从 1 数）中不中 an+b，n 取 0、1、2……；a 为负时只中前几个。
+func TestIsNth(t *testing.T) {
 	cases := []struct {
 		a, b, k int
 		want    bool
@@ -72,8 +72,8 @@ func TestNthMatch(t *testing.T) {
 		{-2, 5, 2, false},
 	}
 	for _, c := range cases {
-		if got := nthMatch(c.a, c.b, c.k); got != c.want {
-			t.Errorf("nthMatch(%d, %d, %d) = %v，要 %v", c.a, c.b, c.k, got, c.want)
+		if got := isNth(c.a, c.b, c.k); got != c.want {
+			t.Errorf("isNth(%d, %d, %d) = %v，要 %v", c.a, c.b, c.k, got, c.want)
 		}
 	}
 }
@@ -145,7 +145,7 @@ func TestSelectorSyntax(t *testing.T) {
 			t.Errorf("parseSelector(%q) 读不出", c.sel)
 			continue
 		}
-		if got := sel.match(e); got != c.want {
+		if got := matches(sel, e); got != c.want {
 			t.Errorf("%q 对 %v = %v，要 %v", c.sel, e.attrs, got, c.want)
 		}
 	}
@@ -170,7 +170,7 @@ func TestSelectorInvalid(t *testing.T) {
 		t.Errorf("p::before:hover：ok=%v", ok)
 	}
 	// 伪元素不在最后一段：读得出，永远不中。
-	if sel, ok := parseSelector("p::before span"); ok && sel.match(el("span", "")) {
+	if sel, ok := parseSelector("p::before span"); ok && matches(sel, el("span", "")) {
 		t.Error("p::before span 不该中")
 	}
 }
@@ -202,7 +202,7 @@ func TestCascadeSpecificity(t *testing.T) {
 	}
 }
 
-// :is() / :not() 优先级按分量相加再夹紧（修复 | 与 + 的运算符优先级 bug）。
+// :is() / :not() 的优先级加在各自的那一位上。
 func TestSpecificityIsNotPrecedence(t *testing.T) {
 	check := func(sel string, a, b, c int) {
 		t.Helper()
@@ -210,9 +210,8 @@ func TestSpecificityIsNotPrecedence(t *testing.T) {
 		if !ok {
 			t.Fatalf("parseSelector(%q) 失败", sel)
 		}
-		want := a<<20 | b<<10 | c
-		if got := s.spec(); got != want {
-			t.Errorf("spec(%q) = (%d,%d,%d)，要 (%d,%d,%d)", sel, got>>20, (got>>10)&1023, got&1023, a, b, c)
+		if got, want := s.spec(), (specificity{a, b, c}); got != want {
+			t.Errorf("spec(%q) = %v，要 %v", sel, got, want)
 		}
 	}
 	check("#a:is(#b)", 2, 0, 0)
@@ -231,8 +230,8 @@ func TestSpecificityIsNotPrecedence(t *testing.T) {
 	}
 }
 
-// siblingIndex 遍历兄弟从 *budget 里扣步数；预算耗尽时不假中 :first-of-type，也不会无限扫。
-func TestSiblingIndexBudget(t *testing.T) {
+// 数兄弟也从 budget 里扣步数；用完时不假中 :first-of-type，也不会无限扫。
+func TestSiblingBudget(t *testing.T) {
 	const n = 2000
 	kids := make([]*node, n)
 	for i := range n {
@@ -248,19 +247,19 @@ func TestSiblingIndexBudget(t *testing.T) {
 	}
 	// 预算只给 50 步：前面有 1998 个 span 和第 0 个 p，预算耗尽时不能假判为 first-of-type
 	small := 50
-	if sel.matchIn(kids[n-1], &small) {
+	if sel.match(kids[n-1], &small) {
 		t.Error("预算耗尽不应误判为 :first-of-type")
 	}
 	if small > 0 {
-		t.Errorf("siblingIndex 没从 budget 扣步数：剩 %d", small)
+		t.Errorf("数兄弟没从 budget 扣步数：剩 %d", small)
 	}
 	// 预算充足时：kids[0] 命中，kids[n-1] 不中
-	if !sel.match(kids[0]) || sel.match(kids[n-1]) {
+	if !matches(sel, kids[0]) || matches(sel, kids[n-1]) {
 		t.Error("预算充足时 :first-of-type 结果错误")
 	}
 }
 
-// 单个元素 Compute 的作者选择器匹配受总步数上限保护，E*R*matchBudget 不会卡死。
+// 单个元素 Compute 的作者选择器匹配受总步数上限保护，规则再多也不会卡死。
 func TestComputeTotalMatchBudget(t *testing.T) {
 	leaf := el("i", "")
 	n := leaf
@@ -278,13 +277,13 @@ func TestComputeTotalMatchBudget(t *testing.T) {
 	if took := time.Since(start); took > testutil.Budget(200*time.Millisecond) {
 		t.Fatalf("Compute 40 条病态规则花了 %v", took)
 	}
-	if calls > 2*computeMatchBudget {
-		t.Errorf("总步数 %d 超过单次 Compute 预算 %d", calls, computeMatchBudget)
+	if calls > 2*matchBudget {
+		t.Errorf("总步数 %d 超过单次 Compute 预算 %d", calls, matchBudget)
 	}
 }
 
-// Sheet 分桶索引与 HasPseudo：只测候选桶、保持层叠顺序、重复 class 不重复匹配、Add 同步更新索引与 HasPseudo。
-func TestSheetIndexAndHasPseudo(t *testing.T) {
+// Sheet 的分堆与 HasPseudo：元素只试自己的那几堆，先后照源码的，Add 进来的也算。
+func TestSheetBucketsAndHasPseudo(t *testing.T) {
 	var nilSh *Sheet
 	if nilSh.HasPseudo() || (&Sheet{}).HasPseudo() {
 		t.Error("空表 HasPseudo 应为 false")

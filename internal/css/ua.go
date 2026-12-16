@@ -1,7 +1,6 @@
 package css
 
 import (
-	"math"
 	"strconv"
 	"strings"
 )
@@ -62,199 +61,153 @@ summary { display: list-item }
 // UA 是浏览器自带的样式表，Compute 总是先用它。
 var UA = ParseSheet(uaSrc)
 
-// Presentational 是元素上的表现属性折成的声明：align、valign、width / height、bgcolor、<font> 的 color / size / face、
+// presentational 是元素上的表现属性折成的声明：align、valign、width / height、bgcolor、<font> 的 color / size / face、
 // <table> 的 border / cellpadding / cellspacing、nowrap。它们排在 UA 后面、文档的 CSS 前面。
-func Presentational(e Element) []Decl {
-	if e == nil {
-		return nil
-	}
-	return appendPresentational(nil, e, strings.ToLower(e.Tag()))
-}
-
-// appendPresentational 按已小写的标签名先分流再查对应属性，把声明追加进 dst（配合栈缓冲零分配）。
-func appendPresentational(out []Decl, e Element, tag string) []Decl {
+func presentational(e Element) []Decl {
+	tag := strings.ToLower(e.Tag())
+	h := hints{e: e}
+	h.align(tag, strings.ToLower(h.attr("align")))
 	switch tag {
-	case "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "tr", "caption", "thead", "tbody", "tfoot",
-		"section", "article", "header", "footer", "legend":
-		if a := trimAttrLower(e, "align"); a != "" {
-			switch a {
-			case "left", "right", "center", "justify":
-				out = append(out, Decl{Prop: "text-align", Value: a})
-			case "middle":
-				out = append(out, Decl{Prop: "text-align", Value: "center"})
-			}
-		}
-	case "table":
-		if a := trimAttrLower(e, "align"); a != "" {
-			switch a {
-			case "center":
-				out = append(out, Decl{Prop: "margin-left", Value: "auto"}, Decl{Prop: "margin-right", Value: "auto"})
-			case "left", "right":
-				out = append(out, Decl{Prop: "float", Value: a})
-			}
-		}
-	case "img", "object", "iframe", "video":
-		if a := trimAttrLower(e, "align"); a != "" {
-			switch a {
-			case "left", "right":
-				out = append(out, Decl{Prop: "float", Value: a})
-			case "top", "middle", "bottom":
-				out = append(out, Decl{Prop: "vertical-align", Value: a})
-			}
-		}
-	case "hr":
-		if a := trimAttrLower(e, "align"); a != "" {
-			switch a {
-			case "left":
-				out = append(out, Decl{Prop: "margin-left", Value: "0"}, Decl{Prop: "margin-right", Value: "auto"})
-			case "right":
-				out = append(out, Decl{Prop: "margin-left", Value: "auto"}, Decl{Prop: "margin-right", Value: "0"})
-			case "center":
-				out = append(out, Decl{Prop: "margin-left", Value: "auto"}, Decl{Prop: "margin-right", Value: "auto"})
-			}
-		}
+	case "img", "table", "td", "th", "col", "colgroup", "video", "iframe", "canvas", "hr", "object", "embed", "svg":
+		h.add("width", htmlLength(h.attr("width")))
+		h.add("height", htmlLength(h.attr("height")))
+	case "pre":
+		h.add("width", htmlLength(h.attr("width")))
+	case "font", "basefont":
+		h.add("color", htmlColor(h.attr("color")))
+		h.add("font-family", h.attr("face"))
+		h.add("font-size", fontSizeAttr(h.attr("size")))
 	}
-
-	switch tag {
-	case "img", "table", "td", "th", "col", "colgroup", "video", "iframe", "canvas", "hr", "object", "embed", "svg", "pre":
-		if v, ok := htmlLength(trimAttr(e, "width")); ok {
-			out = append(out, Decl{Prop: "width", Value: v})
-		}
-		if tag != "pre" {
-			if v, ok := htmlLength(trimAttr(e, "height")); ok {
-				out = append(out, Decl{Prop: "height", Value: v})
-			}
-		}
-	}
-
 	switch tag {
 	case "body", "table", "tr", "td", "th", "thead", "tbody", "tfoot":
-		if c := trimAttr(e, "bgcolor"); c != "" {
-			if _, ok := ParseColor(c); ok {
-				out = append(out, Decl{Prop: "background-color", Value: c})
-			}
-		}
+		h.add("background-color", htmlColor(h.attr("bgcolor")))
 	}
-
 	switch tag {
 	case "td", "th", "tr", "thead", "tbody", "tfoot", "col", "colgroup":
-		if v := trimAttrLower(e, "valign"); v != "" {
-			switch v {
-			case "top", "middle", "bottom", "baseline":
-				out = append(out, Decl{Prop: "vertical-align", Value: v})
-			}
+		switch v := strings.ToLower(h.attr("valign")); v {
+		case "top", "middle", "bottom", "baseline":
+			h.add("vertical-align", v)
 		}
 	}
-
 	switch tag {
-	case "font", "basefont":
-		if c := trimAttr(e, "color"); c != "" {
-			if _, ok := ParseColor(c); ok {
-				out = append(out, Decl{Prop: "color", Value: c})
-			}
-		}
-		if f := trimAttr(e, "face"); f != "" {
-			out = append(out, Decl{Prop: "font-family", Value: f})
-		}
-		if s := trimAttr(e, "size"); s != "" {
-			if k, ok := fontSizeAttr(s); ok {
-				out = append(out, Decl{Prop: "font-size", Value: k})
-			}
-		}
 	case "table":
-		if n, ok := tableBorder(e); ok && n > 0 {
-			val := "1px outset gray"
-			if n != 1 {
-				val = strconv.Itoa(n) + "px outset gray"
-			}
-			out = append(out, Decl{Prop: "border", Value: val})
+		if n := tableBorder(e); n > 0 {
+			h.add("border", strconv.Itoa(n)+"px outset gray")
 		}
-		if v := trimAttr(e, "cellspacing"); v != "" {
-			if px, ok := pixels(v); ok {
-				out = append(out, Decl{Prop: "border-spacing", Value: px})
-			}
-		}
+		h.add("border-spacing", pixels(h.attr("cellspacing")))
 	case "td", "th":
 		if t := enclosingTable(e); t != nil {
-			if n, ok := tableBorder(t); ok && n > 0 {
-				out = append(out, Decl{Prop: "border", Value: "1px inset gray"})
+			if tableBorder(t) > 0 {
+				h.add("border", "1px inset gray")
 			}
-			if v, ok := t.Attr("cellpadding"); ok {
-				if px, ok := pixels(strings.TrimSpace(v)); ok {
-					out = append(out, Decl{Prop: "padding", Value: px})
-				}
-			}
+			v, _ := t.Attr("cellpadding")
+			h.add("padding", pixels(v))
 		}
 		if _, ok := e.Attr("nowrap"); ok {
-			out = append(out, Decl{Prop: "white-space", Value: "nowrap"})
+			h.add("white-space", "nowrap")
 		}
 	}
-	return out
+	return h.decls
 }
 
-func trimAttr(e Element, name string) string {
-	v, _ := e.Attr(name)
+type hints struct {
+	e     Element
+	decls []Decl
+}
+
+// add 加一条；v 为空（没写、读不出）的不加。
+func (h *hints) add(prop, v string) {
+	if v != "" {
+		h.decls = append(h.decls, Decl{Prop: prop, Value: v})
+	}
+}
+
+func (h *hints) attr(name string) string {
+	v, _ := h.e.Attr(name)
 	return strings.TrimSpace(v)
 }
 
-func trimAttrLower(e Element, name string) string {
-	v, _ := e.Attr(name)
-	return strings.ToLower(strings.TrimSpace(v))
+// align 是 align=：文字的对齐、表格和 <hr> 自己靠哪边、图片浮动或者跟字怎么对齐。
+func (h *hints) align(tag, align string) {
+	switch tag {
+	case "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "td", "th", "tr", "caption", "thead", "tbody", "tfoot",
+		"section", "article", "header", "footer", "legend":
+		switch align {
+		case "left", "right", "center", "justify":
+			h.add("text-align", align)
+		case "middle":
+			h.add("text-align", "center")
+		}
+	case "table", "hr":
+		switch {
+		case align == "center":
+			h.add("margin-left", "auto")
+			h.add("margin-right", "auto")
+		case align != "left" && align != "right":
+		case tag == "table":
+			h.add("float", align)
+		case align == "left":
+			h.add("margin-left", "0")
+			h.add("margin-right", "auto")
+		default:
+			h.add("margin-left", "auto")
+			h.add("margin-right", "0")
+		}
+	case "img", "object", "iframe", "video":
+		switch align {
+		case "left", "right":
+			h.add("float", align)
+		case "top", "middle", "bottom":
+			h.add("vertical-align", align)
+		}
+	}
 }
 
-// htmlLength 读 width= / height=：数是 px，带 % 的是百分数。
-func htmlLength(s string) (string, bool) {
-	if s == "" {
-		return "", false
+// htmlColor 是 bgcolor= / color= 写的颜色，读不出的是空的。
+func htmlColor(s string) string {
+	if _, ok := ParseColor(s); !ok {
+		return ""
 	}
+	return s
+}
+
+// htmlLength 读 width= / height=：数是 px，带 % 的是百分数；读不出的是空的。
+func htmlLength(s string) string {
 	if p, ok := strings.CutSuffix(s, "%"); ok {
-		f, err := strconv.ParseFloat(strings.TrimSpace(p), 32)
-		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 100000 {
-			return "", false
-		}
-		return strconv.FormatFloat(f, 'f', -1, 32) + "%", true
+		return htmlNumber(p, "%")
 	}
 	return pixels(strings.TrimSuffix(s, "px"))
 }
 
-// pixels 读一个非负的数，给 "Npx"。
-func pixels(s string) (string, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "", false
+// pixels 读一个非负的数，给 "Npx"；读不出的是空的。
+func pixels(s string) string { return htmlNumber(s, "px") }
+
+func htmlNumber(s, unit string) string {
+	f, err := strconv.ParseFloat(strings.TrimSpace(s), 32)
+	if err != nil || !(f >= 0 && f <= 100000) { // NaN 也不要
+		return ""
 	}
-	f, err := strconv.ParseFloat(s, 32)
-	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 100000 {
-		return "", false
-	}
-	return strconv.FormatFloat(f, 'f', -1, 32) + "px", true
+	return strconv.FormatFloat(f, 'f', -1, 32) + unit
 }
 
-// tableBorder 读 <table border>：只写 border（空值）是 1。
-func tableBorder(t Element) (int, bool) {
+// tableBorder 读 <table border>：没写是 0，只写 border（空值）、读不出的是 1。
+func tableBorder(t Element) int {
 	v, ok := t.Attr("border")
 	if !ok {
-		return 0, false
+		return 0
 	}
-	v = strings.TrimSpace(v)
-	if v == "" {
-		return 1, true
-	}
-	n, err := strconv.Atoi(strings.TrimSuffix(v, "px"))
+	n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(v), "px"))
 	if err != nil || n < 0 {
-		return 1, true
+		return 1
 	}
-	return min(n, 100), true
+	return min(n, 100)
 }
 
 // enclosingTable 是单元格所在的 <table>（往上最多找三层：tr、thead / tbody / tfoot、table）。
 func enclosingTable(e Element) Element {
 	p := e.Parent()
 	for range 3 {
-		if p == nil {
-			return nil
-		}
-		if strings.EqualFold(p.Tag(), "table") {
+		if p == nil || strings.EqualFold(p.Tag(), "table") {
 			return p
 		}
 		p = p.Parent()
@@ -262,19 +215,15 @@ func enclosingTable(e Element) Element {
 	return nil
 }
 
-// fontSizeAttr 把 <font size> 的 1–7（或 +n / -n，对着 3）换成字号关键字。
-func fontSizeAttr(s string) (string, bool) {
-	n := 0
-	rel := s[0] == '+' || s[0] == '-'
-	v, err := strconv.Atoi(s)
+// fontSizeAttr 把 <font size> 的 1–7（或 +n / -n，对着 3）换成字号关键字；读不出的是空的。
+func fontSizeAttr(s string) string {
+	n, err := strconv.Atoi(s)
 	if err != nil {
-		return "", false
+		return ""
 	}
-	if rel {
-		n = 3 + v
-	} else {
-		n = v
+	if s[0] == '+' || s[0] == '-' {
+		n += 3
 	}
-	keys := [...]string{"x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"}
-	return keys[min(max(n, 1), 7)-1], true
+	keys := []string{"x-small", "small", "medium", "large", "x-large", "xx-large", "xxx-large"}
+	return keys[min(max(n, 1), 7)-1]
 }
