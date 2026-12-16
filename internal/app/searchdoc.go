@@ -194,7 +194,7 @@ func diskLines(q search.Query) func(root, rel string) []string {
 	var ls []string
 	limit := q.MaxSize()
 	return func(root, rel string) []string {
-		raw, _, _, err := files.ReadRegularInto(filepath.Join(root, filepath.FromSlash(rel)), &buf, limit)
+		raw, _, err := files.ReadRegularInto(filepath.Join(root, filepath.FromSlash(rel)), &buf, limit)
 		if err != nil {
 			return nil
 		}

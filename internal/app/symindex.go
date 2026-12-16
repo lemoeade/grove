@@ -375,12 +375,12 @@ func readSymbolsBuf(j symJob, buf *[]byte) symResult {
 			return res
 		}
 	}
-	raw, size, mtimeNano, err := files.ReadRegularInto(j.abs, buf, outline.MaxBytes)
+	raw, fi, err := files.ReadRegularInto(j.abs, buf, outline.MaxBytes)
 	if err != nil {
 		res.gone = true
 		return res
 	}
-	res.key = olKey{abs: j.abs, size: size, mtime: mtimeNano}
+	res.key = olKey{abs: j.abs, size: fi.Size(), mtime: fi.ModTime().UnixNano()}
 	if res.key == j.old {
 		res.same = true
 		return res

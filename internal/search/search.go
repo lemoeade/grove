@@ -300,7 +300,7 @@ func (m *Matcher) FindFile(name string, size int64, buf *[]byte) []Match {
 // 解成 UTF-8 的文字，认不出的（Unknown）给原来的字节（ASCII 还搜得到），二进制的跳过。
 // buf 在同一个 worker 里重复用，返回的切片下次调用前有效。
 func readText(name string, buf *[]byte, limit int64) ([]byte, textenc.Encoding, bool) {
-	b, _, _, err := files.ReadRegularInto(name, buf, limit)
+	b, _, err := files.ReadRegularInto(name, buf, limit)
 	if err != nil {
 		return nil, "", false
 	}
