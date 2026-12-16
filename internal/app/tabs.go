@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -369,135 +368,36 @@ func (em EdMod) loadDoc(d *docs.Doc) {
 
 // readDoc 是 loadDoc；fresh 时在后台建一个新的缓冲区换上（光标、滚动留着），不在主线程上 Reset（Reset 的旧文字进撤销）。
 func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
-	gen := d.Start()
-	abs, root, rel, ch, enc, hex := d.Abs, d.Root, d.Rel, d.Change, d.ForcedEnc, d.Hex // 后台只读拷贝：标签可能同时在主线程上改名（Moved）
+	ld := &docLoad{em: em, d: d, gen: d.Start(), up: em.a.W.Update, fresh: fresh, abs: d.Abs, root: d.Root, rel: d.Rel, ch: d.Change,
+		enc: d.ForcedEnc, hex: d.Hex, held: d.IsFile() && em.GroupOf(d) == nil}
 	em.noteBaseHead(d)
 	d.ReloadAt = time.Now()
-	up := em.a.W.Update
-	var slowTimer *time.Timer
 	if d.Loading { // 读得快的不画"读取中…"：过了 loadingDelay 还没读完才画（SlowLoad），在那之前只露编辑区的底
-		slowTimer = time.AfterFunc(em.a.W.Proc.LoadingDelay, func() {
-			up(func() {
-				if d.Gen.Is(gen) && d.Loading {
+		ld.slow = time.AfterFunc(em.a.W.Proc.LoadingDelay, func() {
+			ld.up(func() {
+				if d.Gen.Is(ld.gen) && d.Loading {
 					d.SlowLoad = true
 				}
 			})
 		})
-	}
-	// base 在文字放上之后接着在同一个 goroutine 里读对比基准（HEAD / 父提交里的那份），读好再放上：
-	// 点文件不用等一个 git 进程；放的时候这次读过期了（重读、关掉又开）ApplyBase 什么都不做。
-	held := d.IsFile() && em.GroupOf(d) == nil // 在 Diff 手里、没开成标签：没有编辑器槽，开成标签时再读（readBase）
-	base := func(l *docs.Loaded) {
-		if held || !l.BasePending() {
-			return
-		}
-		b, sum := l.LoadBase()
-		up(func() {
-			d.ApplyBase(gen, b, sum)
-		})
-	}
-	// 新开的标签（Loading）读得快的不空一帧：主线程在下面最多等 quickLoad，后台读完先试着把"放上去"交给等着的主线程
-	// （无缓冲，没人等就走 a.Update，和原来一样）。对比基准照旧在后台接着读，不在主线程等 git。
-	var got chan func()
-	if d.Loading && em.a.W.Proc.QuickLoad > 0 {
-		got = make(chan func())
-	}
-	hand := func(f func()) {
-		if slowTimer != nil {
-			slowTimer.Stop()
-		}
-		select {
-		case got <- f: // got 是 nil（不等）时这一支永远不选
-		default:
-			up(f)
+		// 新开的标签读得快的不空一帧：主线程在 waitQuick 里最多等 quickLoad
+		if em.a.W.Proc.QuickLoad > 0 {
+			ld.got = make(chan func())
 		}
 	}
 	// 下面几个不用 core.Go：结果要先试着交给在等的主线程（hand），文件、版本放上之后还要接着读对比基准再回一次
 	switch d.Kind {
 	case docs.File:
-		// 开始读时缓冲区是哪一版：读的时候（大文件、慢盘能好几秒）有人打了字，读到的就不能盖上去——
-		// 会清掉刚打的字和撤销栈。改成冲突条（磁盘上真变了的话），让人自己选
-		buf0, ver0 := d.Buf, uint64(0)
-		if buf0 != nil {
-			ver0 = buf0.Version()
-		}
-		mtime, size := d.Mtime, d.Size
-		core.Spawn(func() {
-			var l docs.Loaded
-			if hex { // 十六进制视图：只读前 HexMax 字节
-				l = docs.ReadHexFile(abs)
-			} else {
-				l = docs.ReadFileText(abs, root, rel, fresh, enc)
-			}
-			hand(func() {
-				if buf0 != nil && d.Buf == buf0 && buf0.Version() != ver0 && d.Gen.Is(gen) {
-					d.Loading, d.SlowLoad = false, false
-					// 读的时候还存过盘：读到的是那之前的，不能和现在的比（同 syncFile）
-					saved := d.ChangedOnDisk(mtime, size)
-					if !saved && l.Info != nil && d.ChangedOnDisk(l.Info.ModTime(), l.Info.Size()) {
-						d.Conflict = true
-					}
-					return
-				}
-				if d.ApplyFile(gen, l) {
-					em.relink(d) // 镜像：别的几份还没跳的跳转这时跳
-				}
-			})
-			base(&l)
-		})
+		ld.file()
 	case docs.Version:
-		core.Spawn(func() {
-			var l docs.Loaded
-			if hex {
-				l = docs.ReadHexVersion(root, ch)
-			} else {
-				l = docs.ReadVersionText(root, ch, fresh, enc)
-			}
-			hand(func() { d.ApplyVersion(gen, l) })
-			base(&l)
-		})
+		ld.version()
 	case docs.Compare:
-		read := compareReader(d, abs)
-		core.Spawn(func() {
-			dc, err := read()
-			hand(func() { d.ApplyDiff(gen, dc, err, em.a.W.Lay.FullDiff) })
-		})
+		ld.compare()
 	case docs.Diff:
-		ctx := context.Background()
-		if r := em.a.RepoFor(root); r != nil {
-			ctx = r.Ctx() // 切工作区、移除仓库时没读完的 diff 不读了
-		}
-		limit := git.MaxDiffBytes
-		if docs.IsImage(ch.Path) {
-			limit = docs.MaxEditBytes // 图片并排看两边，每边到 8 MB
-		}
-		core.Spawn(func() {
-			dc, err := git.LoadDiffContentMax(ctx, root, ch, limit)
-			var gone string
-			if err != nil && ch.Kind == git.InCommit {
-				if gone = docs.GoneCommit(root, ch.Commit, ch.Parent); gone != "" {
-					dc, err = git.DiffContent{Note: docs.CommitGoneNote(gone)}, nil
-				}
-			}
-			hand(func() {
-				if d.Gen.Is(gen) && em.diffGone(d, dc, err) {
-					em.setGone(d)
-					return
-				}
-				if d.ApplyDiff(gen, dc, err, em.a.W.Lay.FullDiff) {
-					d.Gone = gone != ""
-				}
-			})
-		})
+		ld.diff()
 	}
-	if got != nil && (d.WholeFile() || d.Kind == docs.Compare || d.IsChangeDiff()) {
-		t := time.NewTimer(em.a.W.Proc.QuickLoad)
-		select {
-		case f := <-got:
-			f()
-		case <-t.C: // 读得慢：后台读完走 a.Update，过了 loadingDelay 画"读取中…"
-		}
-		t.Stop()
+	if d.WholeFile() || d.Kind == docs.Compare || d.IsChangeDiff() {
+		ld.waitQuick()
 	}
 }
 

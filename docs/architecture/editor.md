@@ -30,7 +30,7 @@ module that opens a kind reads its payload (`docs/payload-files`), and others as
 outside those owners doesn't compare `d.Kind` either (`kind-files`): it asks what the tab can do through the predicates
 in `docs/caps.go` (`IsFile`, `WholeFile`, `IsChangeDiff`, `FromGit`, `OpensInWorkTree`, `Generated`, `TextTab`) and the
 `Kind` methods in `docs/docs.go` (`InMemory`, `Reopenable`, `Titled`). What differs per kind for every kind is a table
-in one dispatch file per package: `app/tabs.go` (`readDoc` loading, reopening a closed tab, `listsLocation`) and
+in one dispatch file per package: `app/docload.go` (`readDoc`: one `docLoad` method per kind), `app/tabs.go` (reopening a closed tab, `listsLocation`) and
 `ui/tabkind.go` (`contentOf` picks the view, `docKindIcon`, `docStateOf` for the status bar, `barOf` / `barTools` for
 the buttons at the end of the tab strip). A new kind adds a case there, a classification in `TestKindClasses`, and the
 predicates it answers yes to. One-shot requests from `app` to the view (restore the top line, seek a heading or line)
@@ -68,7 +68,7 @@ Files are read in the background (`docs.Loaded`) and swapped in with `setText` o
 
 - Reading happens in two steps on the same background goroutine: first `ReadFileText` / `ReadVersionText` reads the text and `a.W.Update` puts it in place (at this point `Doc.BasePending` is set), then `Loaded.LoadBase` reads the HEAD copy (for history versions: the parent commit's) and `ApplyBase` puts it in place.
 - `Gen` tells whether a result still belongs to the current version: if `Gen` has changed (the file was reloaded), the result and base are discarded, and during a reload the slot keeps the old base in the meantime. The `fresh` parameter of `readDoc` is a separate matter: when true, a new buffer is built in the background instead of `Reset`-ing the old one on the main thread.
-- For newly opened file / history version / diff tabs (`Loading`), the main thread waits in `readDoc` for up to `Process.QuickLoad` (40 ms): when the background read finishes, it first tries to hand the "put in place" step over an unbuffered channel to the waiting main thread and apply it synchronously (so the editor area doesn't go blank for a frame when the preview tab switches files, issue #50); if nobody is waiting any more (timed out), it goes through `a.W.Update` as usual.
+- For newly opened file / history version / diff tabs (`Loading`), the main thread waits (`docLoad.waitQuick`) for up to `Process.QuickLoad` (40 ms): when the background read finishes, it first tries to hand the "put in place" step over an unbuffered channel to the waiting main thread and apply it synchronously (so the editor area doesn't go blank for a frame when the preview tab switches files, issue #50); if nobody is waiting any more (timed out), it goes through `a.W.Update` as usual.
 - The base is not waited for in this step; it keeps loading in the background. Until it arrives — and for files with no base in the repository (untracked) — the text itself serves as the diff base (`Doc.DiffBase`), reserving the change-bar strip in the gutter (`holdGutter`) so the code doesn't shift sideways when the base arrives.
 - `Doc.SlowLoad` is set and "Loading…" drawn only if a tab is still loading after `Process.LoadingDelay` (150 ms); before that, only the editor background shows.
 - When a read-only large file changes on disk, it is reloaded (`reloadBig`) after 2 seconds (`Process.BigReloadGap`), to avoid constant reloads while a log file is being written.
@@ -576,7 +576,7 @@ Replace preview (`app/replacepreview.go`): opens a diff-style tab with the origi
 `app/localhist.go` decides when to record:
 
 - All file writes go through `diskWrite` (save, save all, save after formatting, auto save, convert to UTF-8 and replace all use it).
-- Before writing, if the copy on disk hasn't been recorded yet, an "On disk before save" entry is recorded first (on the first save, or when another program has changed the file); after a successful write, the written copy is recorded.
+- Writing and recording is one step, `HistMod.recorded`, which refactors and undoing them use too. Before writing, if the copy on disk hasn't been recorded yet, an "On disk before save" entry is recorded first (on the first save, or when another program has changed the file); after a successful write, the written copy is recorded.
 - Files in the state folder, under `.git`, images, and files hidden by `files.exclude` aren't recorded (`keepsHistory`).
 - Renames and moves inside the app carry the history along (`localMoved` → `Store.Move`). The move runs in the background (a folder move walks the whole store), in the order the renames happened (`Store.Mover` hands out moves that each wait for the previous one: renaming `a/` to `b/` and then `b/x` to `b/y` needs the first move done before the second can find `b/x`). The path-mode history panel and local history compare tabs switch to the new path at once; a compare tab's left side (the content file, which moves with the history) is switched and reloaded when the move is done. Side-by-side Markdown previews follow their source tab's new path (`sidePreviewsMoved`).
 

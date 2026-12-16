@@ -83,7 +83,7 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
-| filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
+| filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treeload.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
 | editors | `Ed()` `EdMod` | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
@@ -91,7 +91,7 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
 | workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`) |
 | settings | `Prefs()` `PrefsMod` | `settingsfile.go`, `settings.go`, `keybind.go` | `workspace.Settings` (state.json) |
-| markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
+| markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `mdimagenet.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
 | window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `ZenMode` (`Workspace.Zen`), `Workspace.BottomMax` |
 
 What stays on `App` (63 methods: the 16 accessors and 47 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
@@ -163,7 +163,7 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
 - **Commands** are registered from the module's own `*commands.go` file (`termKeyCommands`, `searchMenuCommands`,
   `treeKeyCommands`, `gitPanelKeyCommands`, ...); see [Command registry](#command-registry).
 - **Frame and refresh hooks.** A module that needs work on every beat gets a call in `BeginFrame` (below); one that has
-  to follow a repository refresh gets a step in `afterRefresh` (`app/watch.go`). `RefreshRepo`'s callback puts the new
+  to follow a repository refresh gets a step in `afterRefresh` (`app/watch.go`). `repoLoad.apply` (`app/repoload.go`) puts the new
   state into the `Repo` and calls `afterRefresh(r, refreshDelta)`, which runs the steps in a fixed order: language
   servers after a branch switch, the Git panel's stashes and the file tree's submodule states, the running rebase, the
   history selection, plain folder / repository changes, worktrees, ref history, the file tree increment, change marks,

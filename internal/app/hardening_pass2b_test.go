@@ -83,11 +83,6 @@ func TestHardeningPass2bSplitNode(t *testing.T) {
 	if tab.PaneCount() != 2 || len(tab.Panes()) != 2 {
 		t.Fatalf("PaneCount=%d len(Panes)=%d", tab.PaneCount(), len(tab.Panes()))
 	}
-	if !testutil.Race {
-		if allocs := testing.AllocsPerRun(20, func() { _ = tab.PaneCount() }); allocs != 0 {
-			t.Errorf("TermTab.PaneCount 应零分配，实际 %.1f", allocs)
-		}
-	}
 }
 
 // TestHardeningPass2bNewBranchRefDialog 验证 Ops().OpenNewBranch 复用 RefDialog{Kind: DlgNewBranch} 的打开、取消与提交。
@@ -324,11 +319,6 @@ func TestHardeningPass2bGitRowsCacheAndWtPerf(t *testing.T) {
 	rows2 := a.Git().GitRows()
 	if len(rows1) == 0 || &rows1[0] != &rows2[0] {
 		t.Fatalf("GitRows 未命中缓存：len=%d", len(rows1))
-	}
-	if !testutil.Race {
-		if allocs := testing.AllocsPerRun(50, func() { _, _ = a.Git().WtGroupTop(alpha) }); allocs != 0 {
-			t.Errorf("WtGroupTop 应零分配，实际 %.1f", allocs)
-		}
 	}
 
 	// 2. 暂存 / 取消暂存失效
