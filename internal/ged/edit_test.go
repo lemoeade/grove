@@ -3,7 +3,10 @@ package ged
 import (
 	"testing"
 
+	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"github.com/lemoeade/grove/internal/linediff"
+	"github.com/lemoeade/grove/internal/text"
 )
 
 func TestAfter(t *testing.T) {
@@ -106,5 +109,34 @@ func TestChangeAfter(t *testing.T) {
 	d.refold()
 	if got := ChangeAfter(d.rows, 0); got != 10 {
 		t.Errorf("第 9 行后面加了一行：%d", got)
+	}
+}
+
+// 三击最后一行不越界 panic，正确选中整行（覆盖单行、多行、空文件）。
+func TestTripleClickLastLine(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	for _, src := range []string{"only", "first\nlast", ""} {
+		buf := text.NewBuffer(src)
+		d := NewEditor()
+		d.SetBuffer(buf, editor.LanguageFor("a.txt"))
+		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf}
+		tt := mounted(d, func() Style { return st }, 400, 200)
+		tt.Frame()
+		g := d.geomNow(&st)
+		last := len(d.lines[1]) - 1
+		ev := InputEvent{
+			Kind:   InputPointerDown,
+			Button: 0,
+			Clicks: 3,
+			X:      g.paneX[1] + g.textX + 2,
+			Y:      float32(last)*g.lh + g.lh/2,
+		}
+		if !d.input(ev, &st) {
+			t.Fatalf("%q：三击未处理", src)
+		}
+		wantEnd := pos{last, len(d.lines[1][last])}
+		if d.sel.a != (pos{last, 0}) || d.sel.b != wantEnd {
+			t.Errorf("%q：三击选区 = %v..%v，要 %v..%v", src, d.sel.a, d.sel.b, pos{last, 0}, wantEnd)
+		}
 	}
 }

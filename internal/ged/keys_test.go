@@ -1,9 +1,10 @@
 package ged
 
 import (
-	"github.com/lemoeade/grove/internal/text"
 	"strings"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/text"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -380,5 +381,29 @@ func TestChordCancelled(t *testing.T) {
 	key(wui.KeyL)
 	if !d.fold.has(line) {
 		t.Error("⌘K ⌘L 没折起来")
+	}
+}
+
+// 新的一边一行也没有时，命令、改字什么也不做。
+func TestCommandsOnNoLines(t *testing.T) {
+	d := NewDiff()
+	s := &Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}}
+	d.style = *s
+	d.w, d.lh = 400, 20
+	if d.Command(editor.SelectAll) {
+		t.Error("空 Diff 执行 Command 应返回 false")
+	}
+	if d.runEdit(editor.Backspace, pos{0, 0}, geom{h: 200, lh: 20}, s) {
+		t.Error("空 Diff 执行 runEdit 应返回 false")
+	}
+}
+
+// 缩进用空格时，减少缩进去掉行首最多一格宽的空格。
+func TestOutdentSpaces(t *testing.T) {
+	d, s := editState(t, "    code|", "a.go")
+	s.Tab = 4
+	d.exec(editor.Outdent, d.sel.b, geom{h: 200, lh: 20}, s)
+	if d.lines[1][0] != "code" {
+		t.Errorf("Tab 模式 Outdent 空格 = %q，要 \"code\"", d.lines[1][0])
 	}
 }

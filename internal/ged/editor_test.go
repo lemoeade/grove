@@ -1,11 +1,15 @@
 package ged
 
 import (
-	"github.com/lemoeade/grove/internal/text"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -615,5 +619,188 @@ func TestDragSelectOverBars(t *testing.T) {
 	d.input(InputEvent{Kind: InputPointerUp, X: bx, Y: by}, &s)
 	if d.picking {
 		t.Error("在查找条上松开了还在选行")
+	}
+}
+
+// 按缩进算的折叠段和一行行找的一样，一万行也很快；往上找折叠头最多找 5000 行；手动折的段在别处改字以后还在，跟着挪行。
+func TestFoldRangesAndManualFolds(t *testing.T) {
+	// 1) 万行缩进文件：ranges() O(N) 快速算完并与逐行 end() 一致
+	const n = 10000
+	lines := make([]string, n)
+	for i := range n {
+		switch i % 10 {
+		case 0:
+			lines[i] = "def f():"
+		case 1, 2, 3, 4:
+			lines[i] = "    if x:"
+		case 5, 6, 7, 8:
+			lines[i] = "        pass"
+		case 9:
+			lines[i] = ""
+		}
+	}
+	d := NewEditor()
+	d.update(lines, lines)
+	start := time.Now()
+	rs := d.fold.ranges()
+	elapsed := time.Since(start)
+	if !testutil.Race && elapsed > testutil.Budget(250*time.Millisecond) {
+		t.Errorf("10000 行缩进折叠 ranges() 耗时 %v", elapsed)
+	}
+	if len(rs) == 0 {
+		t.Fatal("ranges() 为空")
+	}
+	// 抽样校验前 50 个区间与 end() 完全一致
+	for _, r := range rs[:min(50, len(rs))] {
+		end, ok := d.fold.end(r.start)
+		if !ok || end != r.end {
+			t.Fatalf("line %d：ranges 给 %d，end 给 %d %v", r.start, r.end, end, ok)
+		}
+	}
+
+	// 2) foldAt 向上扫描超过 5000 行上限时停止返回 false
+	deep := make([]string, 6000)
+	deep[0] = "root"
+	for i := 1; i < len(deep); i++ {
+		deep[i] = "    child"
+	}
+	d2 := NewEditor()
+	d2.update(deep, deep)
+	d2.sel = selection{side: 1, a: pos{5900, 0}, b: pos{5900, 0}}
+	if d2.fold.foldAt() {
+		t.Error("超过 5000 行的 foldAt 应提前放弃")
+	}
+
+	// 3) FoldSelection 在折叠范围外编辑时保留并正确平移行号
+	buf := text.NewBuffer("line0\nline1\nline2\nline3\nline4\nline5")
+	d3 := NewEditor()
+	s3 := &Style{Buf: buf}
+	d3.SetBuffer(buf, editor.LanguageFor("a.txt"))
+	d3.editable = true
+	d3.sel = selection{side: 1, a: pos{3, 0}, b: pos{5, 0}}
+	if done, _ := d3.fold.command(editor.FoldSelection); !done {
+		t.Fatal("FoldSelection 失败")
+	}
+	if d3.fold.folded[3] != 5 || !d3.fold.manual[3] {
+		t.Fatalf("手动折叠状态不对：%v %v", d3.fold.folded, d3.fold.manual)
+	}
+	// 在第 0 行插入一行，手动折叠应保留并移到 4..6
+	d3.sel = selection{side: 1, a: pos{0, 0}, b: pos{0, 0}}
+	d3.replace(s3, pos{0, 0}, pos{0, 0}, "inserted\n", editOther)
+	if d3.fold.folded[4] != 6 || !d3.fold.manual[4] {
+		t.Errorf("在范围外插入行后手动折叠丢失或未平移：folded=%v manual=%v", d3.fold.folded, d3.fold.manual)
+	}
+}
+
+// 滚到文件末尾时小地图的滑块不超出底边。
+func TestMinimapSliderAtEnd(t *testing.T) {
+	for _, n := range []int{20, 500, 5000} {
+		d := NewEditor()
+		lines := make([]string, n)
+		for i := range lines {
+			lines[i] = "code"
+		}
+		d.update(lines, lines)
+		g := geom{h: 400, lh: 20, content: float32(n) * 20}
+		d.ScrollY = g.content - g.h + d.tail(g)
+		top, h := d.mm.slider(g)
+		if top < 0 || top+h > g.h+0.01 {
+			t.Errorf("n=%d：滑块越界 top=%v h=%v g.h=%v", n, top, h, g.h)
+		}
+	}
+}
+
+// 把光标放进折起来的段里，那几段都展开（副光标的也算）。
+func TestSelectionsOpenFolds(t *testing.T) {
+	buf := text.NewBuffer("func a() {\n\tx := 1\n\ty := 2\n}\nfunc b() {\n\tz := 3\n\tw := 4\n}")
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("a.go"))
+	d.fold.foldAll()
+	if len(d.fold.folded) < 2 {
+		t.Fatalf("应折起两段：%v", d.fold.folded)
+	}
+	d.SetSelections([]Range{{AL: 1, AO: 1, BL: 1, BO: 1}, {AL: 5, AO: 1, BL: 5, BO: 1}}, false)
+	if len(d.fold.folded) != 0 {
+		t.Errorf("SetSelections 后副光标所在折叠应被展开：%v", d.fold.folded)
+	}
+}
+
+// 行尾的开括号：后面的注释里有好几个 // 也认得出；块注释里的 { 不算；字符串里的 // 不当注释。
+func TestTrailingOpener(t *testing.T) {
+	d := NewEditor()
+	lines := []string{
+		"package p",
+		"func foo() { // a // b",
+		"\treturn",
+		"}",
+		"/*",
+		"{",
+		"*/",
+		`if s == "http://x" { // first // second`,
+		"\treturn",
+		"}",
+	}
+	d.Set(1, func() ([]string, []string) { return lines, lines }, editor.LanguageFor("a.go"))
+
+	if off, ok := d.trailingOpener(1, lines[1]); !ok || off != strings.IndexByte(lines[1], '{') {
+		t.Errorf("func foo() { // a // b：得到 (%d, %v)，要 (%d, true)", off, ok, strings.IndexByte(lines[1], '{'))
+	}
+	if off, ok := d.trailingOpener(5, lines[5]); ok {
+		t.Errorf("块注释内第 0 列 '{' 不应判为开括号：得到 (%d, %v)", off, ok)
+	}
+	if off, ok := d.trailingOpener(7, lines[7]); !ok || off != strings.IndexByte(lines[7], '{') {
+		t.Errorf("字符串内含 // 的开括号：得到 (%d, %v)，要 (%d, true)", off, ok, strings.IndexByte(lines[7], '{'))
+	}
+}
+
+// 问光标画在哪（KeySpot）不改任何东西：光标在折叠里时折叠不展开。
+func TestKeySpotKeepsFolds(t *testing.T) {
+	// 1) Diff 折叠模式
+	var old, cur []string
+	for i := range 60 {
+		s := fmt.Sprintf("line %02d", i)
+		old = append(old, s)
+		cur = append(cur, s)
+	}
+	cur[2] = "changed 2"
+	cur[57] = "changed 57"
+	d := NewDiff()
+	d.Set(1, func() ([]string, []string) { return old, cur }, nil)
+	rowsBefore := d.nrows()
+	openBefore := len(d.coll.open)
+	// 把选区指向被折叠的中间行（第 30 行）
+	d.Select(1, 30, 0, 30, 4)
+	d.lh, d.h = 20, 200
+	_, _, _ = d.ContextMenu().KeySpot()
+	if d.nrows() != rowsBefore || len(d.coll.open) != openBefore {
+		t.Errorf("Diff KeySpot 展开了折叠：nrows %d -> %d, open %d -> %d", rowsBefore, d.nrows(), openBefore, len(d.coll.open))
+	}
+	// 可见改动行（第 2 行）应准确命中
+	d.Select(1, 2, 0, 2, 4)
+	sp, _, _ := d.ContextMenu().KeySpot()
+	if sp.Line != 2 {
+		t.Errorf("Diff KeySpot 可见行 = %d，要 2", sp.Line)
+	}
+
+	// 2) 单栏编辑器折叠模式
+	src := "func f() {\n\ta := 1\n\tb := 2\n\tc := 3\n}\n"
+	buf := text.NewBuffer(src)
+	ed := NewEditor()
+	ed.SetBuffer(buf, editor.LanguageFor("a.go"))
+	ed.buf = buf
+	ed.lh, ed.h = 20, 200
+	if !ed.fold.fold(0) {
+		t.Fatal("折叠失败")
+	}
+	foldedBefore := len(ed.fold.folded)
+	ed.sel = selection{side: 1, a: pos{2, 0}, b: pos{2, 0}} // 藏在折叠块里的行
+	_, _, _ = ed.ContextMenu().KeySpot()
+	if len(ed.fold.folded) != foldedBefore {
+		t.Errorf("单栏 KeySpot 展开了折叠：folded %d -> %d", foldedBefore, len(ed.fold.folded))
+	}
+	ed.sel = selection{side: 1, a: pos{4, 0}, b: pos{4, 0}} // 可见的 '}' 行
+	sp2, _, _ := ed.ContextMenu().KeySpot()
+	if sp2.Line != 4 {
+		t.Errorf("单栏 KeySpot 可见行 = %d，要 4", sp2.Line)
 	}
 }

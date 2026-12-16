@@ -1,11 +1,16 @@
 package ged
 
 import (
-	"github.com/lemoeade/grove/internal/text"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
+
+	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -276,5 +281,174 @@ func TestNoopEditNoUndoStep(t *testing.T) {
 	d.eachCursor(s, func(i int) { d.replace(s, pos{i, 0}, pos{i, 1}, d.lines[1][i][:1], editOther) })
 	if len(d.hist.undos) != n {
 		t.Fatalf("no-op multi-cursor edit recorded an undo step: %v", d.hist.undos)
+	}
+}
+
+// 字从外面换了：多出来的光标夹到还在的行里、叠在一起的并掉。换了内容、放光标、跳到某行、⌘ 点、在选区外右键：只剩一个光标。
+func TestExtraCursorsFollowContent(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	d, s := cursorsState(t, "abcdef|\n123456|\nxyz|")
+	// 模拟外部修改让文件缩短为 1 行 "ab"（keep=true）
+	d.update([]string{"ab"}, []string{"ab"})
+	if len(d.extra) != 0 {
+		t.Errorf("缩成同一位置后 d.extra 应去重为空，得到 %v", d.extra)
+	}
+	if d.sel.b != (pos{0, 2}) {
+		t.Errorf("主光标 = %v，要 {0 2}", d.sel.b)
+	}
+
+	// !keep 时直接清空 d.extra
+	d, _ = cursorsState(t, "a|\nb|\nc|")
+	d.aligned = nil
+	d.update([]string{"a", "b", "c"}, []string{"a", "b", "c"})
+	if len(d.extra) != 0 {
+		t.Errorf("!keep 应清空 d.extra：%v", d.extra)
+	}
+
+	// PlaceCaret 清空 d.extra
+	d, s = cursorsState(t, "a|\nb|\nc|")
+	d.PlaceCaret(0, 0)
+	if len(d.extra) != 0 {
+		t.Errorf("PlaceCaret 后 d.extra = %v", d.extra)
+	}
+
+	// GoToLine 清空 d.extra
+	d, _ = cursorsState(t, "a|\nb|\nc|")
+	d.GoToLine(1)
+	if len(d.extra) != 0 {
+		t.Errorf("GoToLine 后 d.extra = %v", d.extra)
+	}
+
+	// ⌘点（跳转定义）清空 d.extra；右键选区外也清空 d.extra
+	d, s = cursorsState(t, "alpha|\nbeta|\ngamma|")
+	s.Code = th
+	s.Font = wui.Font{Family: "monospace", Size: 13}
+	jumped := false
+	s.Definition = func(line, off int) { jumped = true }
+	tt := mounted(d, func() Style { return *s }, 400, 200)
+	tt.Frame()
+	g := d.geomNow(s)
+	d.input(InputEvent{
+		Kind:   InputPointerDown,
+		Button: 0,
+		Clicks: 1,
+		Mods:   wui.Super,
+		X:      g.paneX[1] + g.textX + 2,
+		Y:      g.lh / 2,
+	}, s)
+	if !jumped || len(d.extra) != 0 {
+		t.Errorf("⌘点：jumped=%v extra=%v", jumped, d.extra)
+	}
+
+	d, s = cursorsState(t, "alpha|\nbeta|\ngamma|")
+	s.Code = th
+	s.Font = wui.Font{Family: "monospace", Size: 13}
+	d.style = *s
+	d.w, d.lh = 400, 20
+	d.menu.at(InputEvent{X: g.paneX[1] + g.textX + 2, Y: g.lh / 2}, g, s)
+	if len(d.extra) != 0 {
+		t.Errorf("右键后 d.extra = %v", d.extra)
+	}
+}
+
+// 一千个光标一起打字、退格、粘贴、换行：字、每个光标的位置都对，一步撤销，不慢。
+func TestMultiCursor1000(t *testing.T) {
+	prevVerify := verifyLines
+	verifyLines = true
+	defer func() { verifyLines = prevVerify }()
+
+	const n = 1000
+	var b strings.Builder
+	for i := range n {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "item_%04d", i)
+	}
+	buf := text.NewBuffer(b.String())
+	s := &Style{Buf: buf}
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("a.go"))
+	d.editable = true
+	sels := make([]selection, n)
+	for i := range n {
+		p := pos{i, len("item_0000")}
+		sels[i] = selection{side: 1, a: p, b: p}
+	}
+	d.setCursors(sels, n-1)
+	g := geom{h: 600, lh: 20}
+
+	start := time.Now()
+	// 1) 打字
+	d.editInput(InputEvent{Kind: InputText, Text: "_ok"}, g, s)
+	// 2) 退格
+	d.exec(editor.Backspace, d.sel.b, g, s)
+	// 3) 粘贴
+	s.Paste = func() string { return "K!" }
+	d.editInput(InputEvent{Kind: InputCommand, Text: "paste"}, g, s)
+	// 4) 换行
+	d.exec(editor.Newline, d.sel.b, g, s)
+	elapsed := time.Since(start)
+
+	if len(d.lines[1]) != 2*n {
+		t.Fatalf("换行后行数 = %d，要 %d", len(d.lines[1]), 2*n)
+	}
+	for i := range n {
+		want := fmt.Sprintf("item_%04d_oK!", i)
+		if d.lines[1][2*i] != want || d.lines[1][2*i+1] != "" {
+			t.Fatalf("第 %d 组行不对：%q / %q（要 %q / \"\"）", i, d.lines[1][2*i], d.lines[1][2*i+1], want)
+		}
+	}
+	gotSels := d.snapSel()
+	if len(gotSels) != n {
+		t.Fatalf("光标数 = %d，要 %d", len(gotSels), n)
+	}
+	for i, c := range gotSels {
+		want := pos{2*i + 1, 0}
+		if c.a != want || c.b != want {
+			t.Fatalf("光标 %d = %v..%v，要 %v", i, c.a, c.b, want)
+		}
+	}
+	if !testutil.Race && elapsed > testutil.Budget(500*time.Millisecond) {
+		t.Errorf("1000 个光标改 4 次用了 %v", elapsed)
+	}
+
+	// 单步撤销撤回最后一次批量换行
+	d.exec(editor.Undo, d.sel.b, g, s)
+	if len(d.lines[1]) != n {
+		t.Fatalf("撤销换行后行数 = %d，要 %d", len(d.lines[1]), n)
+	}
+}
+
+// 几个光标改的字叠在一起（配对括号退格、同行删到行首）也不乱位。
+func TestMultiCursorOverlap(t *testing.T) {
+	g := geom{h: 400, lh: 20}
+	for _, c := range []struct {
+		name     string
+		cmd      editor.Command
+		in, want string
+	}{
+		{"括号间双光标退格", editor.Backspace, "a(|)|", "a|"},
+		{"同行双光标删到行首", editor.DeleteToLineStart, "ab|cd|", "|"},
+		{"同行双光标向右删词", editor.DeleteWordRight, "a|b|c", "a|"},
+		{"同行双光标剪到行尾", editor.CutToLineEnd, "ab|cd|ef", "ab|"},
+	} {
+		d, s := cursorsState(t, c.in)
+		d.exec(c.cmd, d.sel.b, g, s)
+		if got := cursorsText(d); got != c.want {
+			t.Errorf("%s：得到 %q，要 %q", c.name, got, c.want)
+		}
+	}
+
+	// CutToLineEnd 多光标把各处剪掉的文字按行拼进剪贴板
+	var copied string
+	d, s := cursorsState(t, "a|bc\nd|ef\ng|h")
+	s.Copy = func(text string) { copied = text }
+	d.exec(editor.CutToLineEnd, d.sel.b, g, s)
+	if got := cursorsText(d); got != "a|\nd|\ng|" {
+		t.Errorf("CutToLineEnd 文本 = %q", got)
+	}
+	if copied != "bc\nef\nh" {
+		t.Errorf("CutToLineEnd 剪贴板 = %q，要 %q", copied, "bc\nef\nh")
 	}
 }

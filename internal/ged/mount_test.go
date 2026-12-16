@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -567,5 +568,19 @@ func TestMountPlaced(t *testing.T) {
 	tt.Frame()
 	if n == 0 {
 		t.Error("改了大小没叫 Placed")
+	}
+}
+
+// 指针不在编辑器上：粘住的行、折叠箭头的悬停都去掉。
+func TestHoverClearedOffEditor(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	d := NewEditor()
+	d.SetBuffer(text.NewBuffer("a\nb\n"), editor.LanguageFor("a.go"))
+	d.sticky.hover, d.fold.hover = stickyHit{side: 1, k: 0, ok: true}, true
+	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}}
+	tt := mounted(d, func() Style { return st }, 400, 200)
+	tt.Frame()
+	if d.sticky.hover != (stickyHit{}) || d.fold.hover {
+		t.Errorf("未悬停时未清状态：sticky.hover=%+v fold.hover=%v", d.sticky.hover, d.fold.hover)
 	}
 }

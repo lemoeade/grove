@@ -151,8 +151,8 @@ func TestPageCSP(t *testing.T) {
 	}
 }
 
-// WebView 隔离选项、导航白名单、Mermaid secure 列表与 MathJax 危险扩展禁用、画布尺寸夹紧检查。
-func TestPageHardening(t *testing.T) {
+// 渲染页不受信任：隔离着开、只许第一次打开自己那一页；page.js 关掉 Mermaid、MathJax 里能执行代码、取外面东西的开关，画布大小有上限。
+func TestPageRestricted(t *testing.T) {
 	opts := webViewOptions()
 	if !opts.Page.Untrusted {
 		t.Error("WebView 渲染页必须开启 Page.Untrusted")

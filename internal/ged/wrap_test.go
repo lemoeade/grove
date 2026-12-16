@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -121,5 +122,43 @@ func TestWrapTypingBigFile(t *testing.T) {
 	d.wrap.redo()
 	if !slices.Equal(got, d.wrap.sums(&st, true).n) {
 		t.Errorf("一行行改的 etops 和整个重算的不一样")
+	}
+}
+
+// Diff 折行时排出来的行数和估的不一样，只改那一行的 tops，和整个重算的一样。
+func TestDiffWrapShaped(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	long := strings.Repeat("token ", 50)
+	var old, cur []string
+	for i := range 200 {
+		old = append(old, fmt.Sprintf("line %03d short", i))
+		if i == 10 || i == 11 {
+			cur = append(cur, fmt.Sprintf("line %03d %s", i, long))
+		} else {
+			cur = append(cur, fmt.Sprintf("line %03d short", i))
+		}
+	}
+	for _, unified := range []bool{false, true} {
+		d := NewDiff()
+		d.SetUnified(unified)
+		d.Set(1, func() ([]string, []string) { return old, cur }, nil)
+		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: true}
+		tt := mounted(d, func() Style { return st }, 500, 300)
+		tt.Frame()
+		// 把第 10 行记成一行高，当它是估错了
+		rowIdx := d.diffRow(1, 10)
+		if rowIdx < 0 {
+			t.Fatalf("unified=%v：diffRow(1, 10) < 0", unified)
+		}
+		d.wrap.sums(&st, false).set(rowIdx, 1)
+		d.wrap.shaped(1, 10, &st)
+		if d.wrap.tops.dirty {
+			t.Errorf("unified=%v：shaped 让整个 tops 重算了", unified)
+		}
+		got := slices.Clone(d.wrap.tops.n)
+		d.wrap.redo()
+		if !slices.Equal(got, d.wrap.sums(&st, false).n) {
+			t.Errorf("unified=%v：只改一行的 tops 和整个重算的不一样", unified)
+		}
 	}
 }

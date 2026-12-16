@@ -559,3 +559,181 @@ func TestTrailingBlanks(t *testing.T) {
 		t.Errorf("行尾的空格选中的底色是 %v", rs)
 	}
 }
+
+// 排好的行：制表符宽变了重排；留太多时扔掉远的、留着附近的；换了语言、换了内容，小地图重画。
+func TestLayoutCacheDrops(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	buf := text.NewBuffer(strings.Repeat("\tfoo\n", 50))
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("a.go"))
+	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Tab: 4, Buf: buf}
+	if !d.cache.restyle(&st) {
+		t.Fatal("首次 restyle 应返回 true")
+	}
+	if d.cache.restyle(&st) {
+		t.Fatal("未变化时 restyle 应返回 false")
+	}
+	st.Tab = 2
+	if !d.cache.restyle(&st) {
+		t.Fatal("Tab 变化后 restyle 应返回 true")
+	}
+
+	// 填充超过上限的缓存，访问第 2500 行应保留附近条目而不整表清空；自动换行时留得多（上面的行高靠它）
+	d2 := NewEditor()
+	lines := make([]string, 5000)
+	for i := range lines {
+		lines[i] = "x"
+	}
+	d2.update(lines, lines)
+	for _, wrap := range []bool{false, true} {
+		d2.wrap.on = wrap
+		d2.cache.m = make(map[lineKey]*lineLayout, 4050)
+		sentinel := &lineLayout{}
+		for i := range 4050 {
+			d2.cache.m[lineKey{1, i}] = sentinel
+		}
+		delete(d2.cache.m, lineKey{1, 2500})
+		d2.cache.line(1, 2500, &st)
+		if n, most := len(d2.cache.m), d2.cache.most(); n == 0 || n > most/2+1 {
+			t.Errorf("换行 %v：部分淘汰后大小 = %d，应在 (0, %d]", wrap, n, most/2+1)
+		}
+		if d2.cache.peek(1, 2501) == nil {
+			t.Errorf("换行 %v：当前行附近缓存被误清", wrap)
+		}
+	}
+
+	// 小地图缓存在语言变化和 !keep 时清空
+	d.mm.lines = map[int]mmLine{0: {src: "x"}}
+	d.SetBuffer(buf, editor.LanguageFor("a.py"))
+	if d.mm.lines != nil {
+		t.Error("语言变化后 d.mm.lines 应清空")
+	}
+	d.mm.lines = map[int]mmLine{0: {src: "x"}}
+	d.aligned = nil
+	d.update([]string{"other"}, []string{"other"})
+	if d.mm.lines != nil {
+		t.Error("!keep 后 d.mm.lines 应清空")
+	}
+}
+
+// 跳到屏幕外很靠右的地方：横着也滚过去。
+func TestSelectionScrollsSideways(t *testing.T) {
+	d := NewEditor()
+	lines := make([]string, 100)
+	for i := range lines {
+		lines[i] = strings.Repeat("x", 200)
+	}
+	d.update(lines, lines)
+	d.lh, d.h = 20, 200
+	d.reveal = false
+	d.SetSelection(Range{AL: 80, AO: 150, BL: 80, BO: 150}, true)
+	if !d.reveal {
+		t.Error("SetSelection 滚到屏幕外时应置 d.reveal = true")
+	}
+}
+
+// 诊断、行尾的淡字不按顺序给、跨好几行也画得出来。
+func TestDecorationsAnyOrder(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	d := NewEditor()
+	d.SetBuffer(text.NewBuffer("line0\nline1\nline2\nline3\nline4\n"), editor.LanguageFor("a.go"))
+	st := Style{
+		Code: th,
+		Font: wui.Font{Family: "monospace", Size: 13},
+		Squiggles: []Squiggle{
+			{Range: Range{AL: 3, AO: 0, BL: 3, BO: 4}, Color: th.Modified},
+			{Range: Range{AL: 0, AO: 0, BL: 4, BO: 4}, Color: th.Deleted}, // 跨全部行的重叠诊断（乱序放在后面）
+			{Range: Range{AL: 1, AO: 1, BL: 2, BO: 3}, Color: th.Modified},
+		},
+		Notes: []Note{
+			{Line: 3, Text: "later"},
+			{Line: 1, Text: "earlier"},
+		},
+	}
+	tt := mounted(d, func() Style { return st }, 400, 200)
+	tt.Frame()
+}
+
+// TrimCaches 只放掉排好的字、小地图、对齐：滚动、选区、折叠、查找都留着，下一帧照样画。
+func TestTrimCachesKeepsView(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	buf := text.NewBuffer("func f() {\n\tx := (1 + 2)\n\ty := 3\n}\n" + strings.Repeat("var pad = 0\n", 40))
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("a.go"))
+	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Minimap: true}
+	tt := mounted(d, func() Style { return st }, 600, 200)
+	d.fold.fold(0)
+	d.ScrollY = 24
+	d.sel = selection{side: 1, a: pos{0, 2}, b: pos{0, 5}}
+	d.Find.Open, d.Find.Text = true, "func"
+	for range 2 {
+		tt.Frame()
+		if len(d.cache.m) == 0 || len(d.mm.lines) == 0 {
+			t.Fatalf("画过以后没有留下排好的：%d 行、小地图 %d 行", len(d.cache.m), len(d.mm.lines))
+		}
+		TrimCaches(d)
+		if d.cache.m != nil || d.mm.lines != nil {
+			t.Errorf("TrimCaches 没放掉：%d 行、小地图 %d 行", len(d.cache.m), len(d.mm.lines))
+		}
+		if d.ScrollY != 24 || d.sel.a != (pos{0, 2}) || d.sel.b != (pos{0, 5}) || !d.fold.has(0) || !d.Find.Open || d.Find.Text != "func" {
+			t.Errorf("TrimCaches 动了别的：scroll=%v sel=%v fold=%v find=%+v", d.ScrollY, d.sel, d.fold.folded, d.Find)
+		}
+	}
+	TrimCaches(nil) // 没有视图也行
+}
+
+// 换字号以后最宽的行按新字号重新算，不沿用旧的。
+func TestRestyleResetsWidest(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	buf := text.NewBuffer("\t" + strings.Repeat("wideToken ", 20) + "\n")
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("a.go"))
+
+	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 20}, Tab: 8, Buf: buf}
+	d.cache.restyle(&st)
+	d.cache.line(1, 0, &st)
+	if d.cache.widest[1] <= 0 {
+		t.Fatalf("排版后 widest[1] 应大于 0，得 %v", d.cache.widest)
+	}
+	oldWidest := d.cache.widest[1]
+
+	// 换小字号：restyle 必须清零 widest，重新排版后不再沿用旧的最大宽
+	st.Font.Size = 10
+	if !d.cache.restyle(&st) {
+		t.Fatal("字号变化后 restyle 应返回 true")
+	}
+	if d.cache.widest != ([2]float32{}) {
+		t.Fatalf("restyle 后 widest 未清零：%v", d.cache.widest)
+	}
+	d.cache.line(1, 0, &st)
+	if d.cache.widest[1] <= 0 || d.cache.widest[1] >= oldWidest {
+		t.Fatalf("缩小字号后 widest[1]=%v，应小于旧值 %v", d.cache.widest[1], oldWidest)
+	}
+}
+
+// 在最宽的那行中间打字：横着滚的位置不动（光标不跳到最右边）；那行删短了，能横着滚多远跟着缩回来。
+func TestWidestAfterEdit(t *testing.T) {
+	tt, d, b := editable(t, "short\n"+strings.Repeat("word ", 100)+"\nshort\n")
+	d.focus = true
+	d.PlaceCaret(1, 250)
+	tt.Frame()
+	d.scrollX = [2]float32{1750, 1750}
+	tt.Frame()
+	at, _ := d.CharBox(1, 250)
+	tt.Type("x")
+	tt.Frame()
+	if d.scrollX[1] != 1750 {
+		t.Errorf("在长行中间打了一个字，横着从 1750 滚到了 %v", d.scrollX[1])
+	}
+	if now, _ := d.CharBox(1, 250); now.X != at.X {
+		t.Errorf("打字以后那个字从 x=%v 挪到了 %v", at.X, now.X)
+	}
+	line := b.Offset(text.Pos{Line: 1})
+	b.Edit(text.Edit{Start: line, End: line + 480})
+	d.SetBuffer(b, nil)
+	tt.Frame()
+	tt.Frame()
+	if d.scrollX[1] != 0 {
+		t.Errorf("最宽的行删短以后还能横着滚到 %v", d.scrollX[1])
+	}
+}

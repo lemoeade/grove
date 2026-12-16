@@ -67,3 +67,29 @@ func TestFindCloseForgets(t *testing.T) {
 		t.Errorf("再开找到 %d 处", total)
 	}
 }
+
+// 换成的字有好几行：选区、只在里面找的范围都跟着到对的地方。
+func TestReplaceWithLines(t *testing.T) {
+	d := replaceState(t, "foo bar foo|")
+	d.Find.With = "A\nB"
+	d.search.Set("foo")
+	if !d.search.ReplaceOne() {
+		t.Fatal("ReplaceOne 失败")
+	}
+	if got := strings.Join(d.lines[1], "\n"); got != "A\nB bar foo" {
+		t.Errorf("ReplaceOne 多行替换 = %q", got)
+	}
+	in := replaceState(t, "x\n^foo foo|\ny")
+	in.search.toggleScope()
+	in.Find.With = "1\n2"
+	in.search.Set("foo")
+	if n := in.search.ReplaceAll(); n != 2 {
+		t.Fatalf("ReplaceAll 换了 %d 处", n)
+	}
+	if got := strings.Join(in.lines[1], "\n"); got != "x\n1\n2 1\n2\ny" {
+		t.Errorf("ReplaceAll 多行替换 = %q", got)
+	}
+	if sc := in.search.scope; sc == nil || sc[1] != (pos{3, 1}) {
+		t.Errorf("多行 ReplaceAll 后 scope 尾 = %v，要 {3 1}", sc)
+	}
+}

@@ -2,6 +2,7 @@ package ged
 
 import (
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/linediff"
@@ -107,5 +108,33 @@ func TestOccurrences(t *testing.T) {
 	d.sel = selection{side: 1, a: pos{0, 0}, b: pos{1, 2}} // 跨行：不涂
 	if d.occ.pick() != "" {
 		t.Error("跨行的不该涂别处")
+	}
+}
+
+// 很长的行只比前 lineMax 个字节里哪些词改了；算过的留太多时清掉。
+func TestChangedWordsLimits(t *testing.T) {
+	d := NewDiff()
+	prefix := strings.Repeat("a", lineMax)
+	old := []string{prefix + "OLD_TAIL"}
+	cur := []string{prefix + "NEW_TAIL"}
+	d.update(old, cur)
+	// lineMax 之后的不同截断后相同，词级差异为空
+	if ws := d.wordsOf(d.row(0)); len(ws[0]) != 0 || len(ws[1]) != 0 {
+		t.Errorf("超过 lineMax 的尾部不应参与词级差异：%v", ws)
+	}
+	// 超过 2000 条时触发清理，不会无限增长
+	const n = 2200
+	o2, c2 := make([]string, n), make([]string, n)
+	for i := range n {
+		o2[i] = "foo " + strconv.Itoa(i)
+		c2[i] = "bar " + strconv.Itoa(i)
+	}
+	d2 := NewDiff()
+	d2.update(o2, c2)
+	for i := range n {
+		d2.wordsOf(d2.row(i))
+	}
+	if len(d2.words) > 2001 {
+		t.Errorf("d.words 未封顶：%d", len(d2.words))
 	}
 }
