@@ -1,11 +1,9 @@
 package history
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -587,196 +585,6 @@ func TestHistoryHardening(t *testing.T) {
 	})
 }
 
-// TestIndexCodecEquivalence 验证无反射 marshalIndex / unmarshalIndex 与 encoding/json 完全等价：
-// 包括 Unicode、引号、反斜杠、控制字符、HTML 字符、非法 UTF-8、极值整数、超 MaxEntries 条目、非标准 JSON 及损坏 JSON。
-func TestIndexCodecEquivalence(t *testing.T) {
-	// 构造含所有控制字符（0x00..0x1f）及 DEL（0x7f）的路径
-	var ctrl strings.Builder
-	ctrl.WriteString("/tmp/")
-	for b := byte(0); b < 0x20; b++ {
-		ctrl.WriteByte(b)
-	}
-	ctrl.WriteString(`"quote"\backslash<tag>&amp;`)
-	ctrl.WriteByte(0x7f)
-	ctrl.WriteString("\u2028\u2029中文🚀.go")
-
-	many := make([]Entry, MaxEntries+15)
-	for i := range many {
-		many[i] = Entry{
-			T:    1762000000000 + int64(i)*1000,
-			Size: int64(i * 17),
-			SHA:  strconv.FormatInt(int64(i+1000000), 16),
-			Why:  WhySave,
-		}
-		if i%10 == 0 {
-			many[i].Why = WhyRename
-			many[i].From = `C:\Users\dev\old_` + strconv.Itoa(i) + ".go"
-		}
-	}
-
-	cases := []struct {
-		name string
-		idx  Index
-	}{
-		{"Zero", Index{}},
-		{"EmptyEntriesSlice", Index{Path: "/a/b.go", Entries: []Entry{}}},
-		{"Normal50", makeBenchIndex50()},
-		{"ControlAndUnicode", Index{
-			Path: ctrl.String(),
-			Entries: []Entry{
-				{T: 0, Size: 0, SHA: "", Why: ""},
-				{T: 1, Size: 42, SHA: "0123456789abcdef", Why: WhyDisk},
-				{T: 2, Size: 42, SHA: "0123456789abcdef", Why: WhyRestore},
-				{T: 3, Size: 42, SHA: "0123456789abcdef", Why: WhyRefactor},
-				{T: 4, Size: 42, SHA: "0123456789abcdef", Why: WhyRename, From: ctrl.String()},
-				{T: 5, Size: 42, SHA: `a"b\c`, Why: "custom"},
-			},
-		}},
-		{"WindowsPath", Index{
-			Path: `C:\Users\Alice\Code\proj\main.go`,
-			Entries: []Entry{
-				{T: 1762000000123, Size: 1024, SHA: "deadbeef00112233", Why: WhySave},
-				{T: 1762000000456, Size: 1024, SHA: "deadbeef00112233", Why: WhyRename, From: `C:\Users\Alice\Code\proj\old.go`},
-			},
-		}},
-		{"InvalidUTF8", Index{
-			Path: "/tmp/bad\xff\xfeutf8.go",
-			Entries: []Entry{
-				{T: 100, Size: 5, SHA: "abc", Why: WhySave, From: "/old/\x80\x81"},
-			},
-		}},
-		{"ExtremeInts", Index{
-			Path: "/extreme.go",
-			Entries: []Entry{
-				{T: math.MinInt64, Size: -1, SHA: "a", Why: WhySave},
-				{T: 0, Size: 0, SHA: "b", Why: WhyDisk},
-				{T: math.MaxInt64, Size: math.MaxInt64, SHA: "c", Why: WhyRestore},
-			},
-		}},
-		{"OverMaxEntries", Index{Path: "/many.go", Entries: many}},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			wantBytes, err := json.Marshal(tc.idx)
-			if err != nil {
-				t.Fatalf("json.Marshal: %v", err)
-			}
-			gotBytes := marshalIndex(tc.idx)
-			if !bytes.Equal(gotBytes, wantBytes) {
-				t.Fatalf("marshalIndex 与 json.Marshal 不一致:\ngot:  %s\nwant: %s", gotBytes, wantBytes)
-			}
-			var wantIdx Index
-			if err := json.Unmarshal(wantBytes, &wantIdx); err != nil {
-				t.Fatalf("json.Unmarshal: %v", err)
-			}
-			gotIdx, err := unmarshalIndex(gotBytes)
-			if err != nil {
-				t.Fatalf("unmarshalIndex: %v", err)
-			}
-			if !reflect.DeepEqual(gotIdx, wantIdx) {
-				t.Fatalf("unmarshalIndex 与 json.Unmarshal 不一致:\ngot:  %+v\nwant: %+v", gotIdx, wantIdx)
-			}
-		})
-	}
-
-	// 非标准但合法的 JSON：必须透明回退并得到与 encoding/json 完全一致的结果
-	nonCanonical := []string{
-		`{ "path" : "/pretty/a.go" , "entries" : [ { "t" : 10 , "size" : 2 , "sha" : "aa" , "why" : "save" } ] }` + "\n",
-		`{"entries":[{"why":"disk","sha":"bb","size":3,"t":20,"extra":123}],"path":"/reordered.go","future":true}`,
-		`{"path":"\u4e2d\u6587.go","entries":[{"t":30,"size":4,"sha":"cc","why":"rename","from":"\u65e7.go"}]}`,
-		`{"path":"/neg.go","entries":[{"t":-5,"size":0,"sha":"dd","why":"save"}]}`,
-	}
-	for i, raw := range nonCanonical {
-		var want Index
-		if err := json.Unmarshal([]byte(raw), &want); err != nil {
-			t.Fatalf("case %d json.Unmarshal: %v", i, err)
-		}
-		got, err := unmarshalIndex([]byte(raw))
-		if err != nil {
-			t.Fatalf("case %d unmarshalIndex: %v", i, err)
-		}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("case %d mismatch:\ngot:  %+v\nwant: %+v", i, got, want)
-		}
-	}
-
-	// 损坏 / 截断 / 类型错误的 JSON：必须报错且 isCorruptOrMissing 为真
-	corrupt := []string{
-		``,
-		`{`,
-		`{"path":"/a.go"`,
-		`{"path":"/a.go","entries":[`,
-		`{"path":"/a.go","entries":[{"t":01,"size":1,"sha":"a","why":"save"}]}`,
-		`{"path":"/a.go","entries":[{"t":"bad","size":1,"sha":"a","why":"save"}]}`,
-		`{"path":"/a.go","entries":[{"t":1e3,"size":1,"sha":"a","why":"save"}]}`,
-		`{"path":"/a.go","entries":[]}trailing`,
-		"{\"path\":\"/a\x00b\",\"entries\":[]}",
-		`{"path":"/a.go","entries":[{"t":1,"size":1,"sha":"a","why":"save",}]}`,
-	}
-	for i, raw := range corrupt {
-		_, err := unmarshalIndex([]byte(raw))
-		if err == nil {
-			t.Errorf("corrupt %d (%q) 应报错", i, raw)
-			continue
-		}
-		if !isCorruptOrMissing(err) {
-			t.Errorf("corrupt %d (%q) 错误 %T(%v) 不满足 isCorruptOrMissing", i, raw, err, err)
-		}
-	}
-}
-
-func TestReadIndexPathAndParsePosInt64(t *testing.T) {
-	pathCases := []struct {
-		raw  string
-		want string
-		ok   bool
-	}{
-		{`{"path":"/a/b.go","entries":[]}`, "/a/b.go", true},
-		{`{"path":"/Users/中文/a \"b\".go","entries":null}`, `/Users/中文/a "b".go`, true},
-		{`{"path":"C:\\Users\\dev\\a.go","entries":[]}`, `C:\Users\dev\a.go`, true},
-		{`{"entries":[],"path":"/reordered.go"}`, "/reordered.go", true},
-		{"  {\n  \"path\": \"/pretty.go\",\n  \"entries\": []\n}\n", "/pretty.go", true},
-		{`{"path":"\u4e2d\u6587.go","entries":[]}`, "中文.go", true},
-		{`{"path":"","entries":[]}`, "", false},
-		{`{"entries":[]}`, "", false},
-		{`{"path":"/truncated`, "", false},
-		{`{corrupt`, "", false},
-	}
-	for _, tc := range pathCases {
-		got, ok := readIndexPath([]byte(tc.raw))
-		if ok != tc.ok || got != tc.want {
-			t.Errorf("readIndexPath(%q) = (%q, %v), want (%q, %v)", tc.raw, got, ok, tc.want, tc.ok)
-		}
-	}
-
-	intCases := []struct {
-		s    string
-		want int64
-		ok   bool
-	}{
-		{"0", 0, true},
-		{"1", 1, true},
-		{"1762000000000", 1762000000000, true},
-		{strconv.FormatInt(math.MaxInt64, 10), math.MaxInt64, true},
-		{"", 0, false},
-		{"00", 0, false},
-		{"0123", 0, false},
-		{"+1", 0, false},
-		{"-1", 0, false},
-		{"123a", 0, false},
-		{"index.json", 0, false},
-		{"9223372036854775808", 0, false},
-		{"99999999999999999999", 0, false},
-	}
-	for _, tc := range intCases {
-		got, ok := parsePosInt64(tc.s)
-		if ok != tc.ok || got != tc.want {
-			t.Errorf("parsePosInt64(%q) = (%d, %v), want (%d, %v)", tc.s, got, ok, tc.want, tc.ok)
-		}
-	}
-}
-
 func TestRecordEntriesAndPermissions(t *testing.T) {
 	s, c := newStore(t)
 	abs := filepath.Join(t.TempDir(), "entry.go")
@@ -838,10 +646,7 @@ func TestRecordEntriesAndPermissions(t *testing.T) {
 	victim := filepath.Join(t.TempDir(), "col.go")
 	vdir := filepath.Join(s.Dir, Key(victim))
 	os.MkdirAll(vdir, 0o700)
-	os.WriteFile(filepath.Join(vdir, indexName), marshalIndex(Index{
-		Path:    "/someone/else.go",
-		Entries: []Entry{{T: 1, Size: 1, SHA: "aa", Why: WhySave}},
-	}), 0o600)
+	os.WriteFile(filepath.Join(vdir, indexName), []byte(`{"path":"/someone/else.go","entries":[{"t":1,"size":1,"sha":"aa","why":"save"}]}`), 0o600)
 	esCol, ok, err := s.RecordEntries(victim, []byte("x"), WhySave)
 	if !errors.Is(err, ErrKeyCollision) || ok || esCol != nil {
 		t.Fatalf("碰撞 RecordEntries: es=%+v ok=%v err=%v", esCol, ok, err)
@@ -852,7 +657,7 @@ func TestDeletedAndMoveEdgeCases(t *testing.T) {
 	s, c := newStore(t)
 	root := t.TempDir()
 
-	// 1. 超过 512 字节的长路径（触发 readDirPath 续读分支）
+	// 1. 超过 512 字节的长路径
 	longSub := filepath.Join(root, strings.Repeat("d/", 260))
 	longMissing := filepath.Join(longSub, "missing_long.go")
 	s.Record(longMissing, []byte("long"), WhySave)
@@ -1022,4 +827,31 @@ func TestRenameKeepsHistoryOnError(t *testing.T) {
 			t.Errorf("new 的目录里留下了没人引用的文件：%v", names)
 		}
 	})
+}
+
+// TestCorruptIndex：读坏了的 index.json 要认得出来（Prune 据此删那个目录），和瞬时的 I/O 错误分得开。
+func TestCorruptIndex(t *testing.T) {
+	for _, raw := range []string{
+		``,
+		`{`,
+		`{"path":"/a.go"`,
+		`{"path":"/a.go","entries":[`,
+		`{"path":"/a.go","entries":[{"t":01,"size":1,"sha":"a","why":"save"}]}`,
+		`{"path":"/a.go","entries":[{"t":"bad","size":1,"sha":"a","why":"save"}]}`,
+		`{"path":"/a.go","entries":[{"t":1e3,"size":1,"sha":"a","why":"save"}]}`,
+		`{"path":"/a.go","entries":[]}trailing`,
+		"{\"path\":\"/a\x00b\",\"entries\":[]}",
+		`{"path":"/a.go","entries":[{"t":1,"size":1,"sha":"a","why":"save",}]}`,
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, indexName), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := New(dir).load(dir); err == nil || !isCorruptOrMissing(err) {
+			t.Errorf("%q：load 的错误是 %T(%v)，要认得出是坏的", raw, err, err)
+		}
+	}
+	if isCorruptOrMissing(os.ErrPermission) {
+		t.Error("没有权限读不等于坏了")
+	}
 }

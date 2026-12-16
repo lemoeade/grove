@@ -3,9 +3,9 @@
 // 并检查 en.json 每条都有、占位符对得上）；en.json 先是机翻。
 package i18n
 
-//go:generate go run gen.go
-
 import (
+	_ "embed"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -16,11 +16,21 @@ import (
 var Langs = []string{"en", "zh"}
 
 var (
-	lang   atomic.Value // string："" 中文、"en" 英文
-	def    atomic.Value // string：Set("") 用的语言
-	enOnce sync.Once
-	en     map[string]string
+	lang atomic.Value // string："" 中文、"en" 英文
+	def  atomic.Value // string：Set("") 用的语言
 )
+
+//go:embed en.json
+var enJSON []byte
+
+// English 是英文表（中文 → 英文），第一次要时从 en.json 读（一毫秒多一点）。
+var English = sync.OnceValue(func() map[string]string {
+	var en map[string]string
+	if err := json.Unmarshal(enJSON, &en); err != nil {
+		panic("i18n: en.json: " + err.Error())
+	}
+	return en
+})
 
 // Default 定 Set("")（设置里没选过语言）用哪种语言："en" 英文，别的是中文。
 // 不调时是中文（代码里文案的原文，测试都按它写）；应用启动时 cmd/workbench 先调 Default("en")，
@@ -59,7 +69,7 @@ func T(s string) string {
 	if Lang() != "en" {
 		return s
 	}
-	if t, ok := lookupEn(s); ok && t != "" {
+	if t := English()[s]; t != "" {
 		return t
 	}
 	return s
@@ -129,7 +139,7 @@ func Tn(format string, args ...any) string {
 		return fmt.Sprintf(format, args...)
 	}
 	for _, k := range PluralKeys(format, args...) {
-		if t, ok := lookupEn(format + k); ok && t != "" {
+		if t := English()[format+k]; t != "" {
 			return fmt.Sprintf(t, args...)
 		}
 	}
@@ -192,36 +202,4 @@ func intOf(v any) int64 {
 		return int64(x)
 	}
 	return 0
-}
-
-// lookupEn 在编译期生成的有序静态表中二分查找 s 对应的英文译文（零分配、无 GC 指针）。
-func lookupEn(s string) (string, bool) {
-	lo, hi := 0, len(enEntries)
-	for lo < hi {
-		mid := int(uint(lo+hi) >> 1)
-		e := enEntries[mid]
-		k := enBlob[e.kOff : e.kOff+uint32(e.kLen)]
-		if k < s {
-			lo = mid + 1
-		} else if k > s {
-			hi = mid
-		} else {
-			return enBlob[e.vOff : e.vOff+uint32(e.vLen)], true
-		}
-	}
-	return "", false
-}
-
-// English 是英文表（中文 → 英文），按需从静态表构建。
-func English() map[string]string {
-	enOnce.Do(func() {
-		m := make(map[string]string, len(enEntries))
-		for _, e := range enEntries {
-			k := enBlob[e.kOff : e.kOff+uint32(e.kLen)]
-			v := enBlob[e.vOff : e.vOff+uint32(e.vLen)]
-			m[k] = v
-		}
-		en = m
-	})
-	return en
 }

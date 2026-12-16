@@ -6,7 +6,6 @@
 package history
 
 import (
-	"bytes"
 	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,7 +13,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,7 +21,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf8"
 )
 
 // ErrKeyCollision 是两个不同路径哈希到了同一个目录键（48 位碰撞），拒绝覆盖另一个文件的历史。
@@ -118,6 +115,9 @@ func (s *Store) limit() int64 {
 	return MaxTotal
 }
 
+// contentName 是条目 t 的内容文件在它那个目录里的名字。
+func contentName(t int64) string { return strconv.FormatInt(t, 10) }
+
 // step 是走遍目录时做完了一个目录（没拿着 mu）。
 func (s *Store) step() {
 	if s.between != nil {
@@ -140,554 +140,13 @@ func (s *Store) Load(abs string) Index {
 }
 
 func (s *Store) load(dir string) (Index, error) {
+	var x Index
 	b, err := os.ReadFile(filepath.Join(dir, indexName))
 	if err != nil {
-		return Index{}, err
+		return x, err
 	}
-	return unmarshalIndex(b)
-}
-
-// loadInto 复用 buf 读并反序列化 dir 下的 index.json，避免批量遍历时反复 f.Stat 与分配读缓冲。
-func (s *Store) loadInto(dir string, buf []byte) (Index, []byte, error) {
-	b, err := readFileReuse(filepath.Join(dir, indexName), buf)
-	if err != nil {
-		return Index{}, b, err
-	}
-	x, err := unmarshalIndex(b)
-	return x, b, err
-}
-
-// readFileReuse 复用 buf 读完整个文件，避免 os.ReadFile 每次额外 f.Stat 与分配缓冲区。
-func readFileReuse(path string, buf []byte) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return buf[:0], err
-	}
-	defer f.Close()
-	return readAllReuse(f, buf[:0])
-}
-
-func readAllReuse(f *os.File, buf []byte) ([]byte, error) {
-	if cap(buf) < 4096 {
-		next := make([]byte, len(buf), max(4096, len(buf)*2))
-		copy(next, buf)
-		buf = next
-	}
-	for {
-		if len(buf) == cap(buf) {
-			next := make([]byte, len(buf), cap(buf)*2)
-			copy(next, buf)
-			buf = next
-		}
-		n, err := f.Read(buf[len(buf):cap(buf)])
-		buf = buf[:len(buf)+n]
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return buf, nil
-			}
-			return buf, err
-		}
-	}
-}
-
-// readIndexFilePath 读 indexPath（index.json）的 Path：优先只读开头 512 字节提取 "path"，
-// 非标准格式或超长路径再读完整个文件回退到 readIndexPath。
-func readIndexFilePath(indexPath string, buf []byte) (string, []byte, bool) {
-	f, err := os.Open(indexPath)
-	if err != nil {
-		return "", buf[:0], false
-	}
-	defer f.Close()
-	if cap(buf) < 512 {
-		buf = make([]byte, 0, 512)
-	}
-	n, rerr := f.Read(buf[:512])
-	buf = buf[:n]
-	if n > 0 {
-		if p, ok := parseIndexPathPrefix(buf); ok {
-			return p, buf, true
-		}
-	}
-	if rerr != nil {
-		if errors.Is(rerr, io.EOF) && n > 0 {
-			p, ok := readIndexPath(buf)
-			return p, buf, ok
-		}
-		return "", buf[:0], false
-	}
-	full, err := readAllReuse(f, buf)
-	if err != nil {
-		return "", full[:0], false
-	}
-	p, ok := readIndexPath(full)
-	return p, full, ok
-}
-
-// readDirNames 列出 dir 下的文件名（不排序、不分配 fs.DirEntry）。
-func readDirNames(dir string) ([]string, error) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return nil, err
-	}
-	names, err := f.Readdirnames(-1)
-	_ = f.Close()
-	return names, err
-}
-
-// parsePosInt64 零分配解析规范非负十进制整数（不接受前导零或符号，与 strconv.FormatInt 一致）。
-func parsePosInt64(s string) (int64, bool) {
-	if len(s) == 0 || len(s) > 19 {
-		return 0, false
-	}
-	if s == "0" {
-		return 0, true
-	}
-	if s[0] < '1' || s[0] > '9' {
-		return 0, false
-	}
-	var n int64
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < '0' || c > '9' {
-			return 0, false
-		}
-		d := int64(c - '0')
-		if n > (math.MaxInt64-d)/10 {
-			return 0, false
-		}
-		n = n*10 + d
-	}
-	return n, true
-}
-
-const hexDigits = "0123456789abcdef"
-
-// safeJSONByte 标出可直接原样写入 JSON 字符串的 ASCII 字节（与 encoding/json 一致：转义控制字符、"、\、<、>、&）。
-var safeJSONByte = [128]bool{
-	' ': true, '!': true, '#': true, '$': true, '%': true, '\'': true, '(': true, ')': true,
-	'*': true, '+': true, ',': true, '-': true, '.': true, '/': true,
-	'0': true, '1': true, '2': true, '3': true, '4': true, '5': true, '6': true, '7': true,
-	'8': true, '9': true, ':': true, ';': true, '=': true, '?': true, '@': true,
-	'A': true, 'B': true, 'C': true, 'D': true, 'E': true, 'F': true, 'G': true, 'H': true,
-	'I': true, 'J': true, 'K': true, 'L': true, 'M': true, 'N': true, 'O': true, 'P': true,
-	'Q': true, 'R': true, 'S': true, 'T': true, 'U': true, 'V': true, 'W': true, 'X': true,
-	'Y': true, 'Z': true, '[': true, ']': true, '^': true, '_': true, '`': true,
-	'a': true, 'b': true, 'c': true, 'd': true, 'e': true, 'f': true, 'g': true, 'h': true,
-	'i': true, 'j': true, 'k': true, 'l': true, 'm': true, 'n': true, 'o': true, 'p': true,
-	'q': true, 'r': true, 's': true, 't': true, 'u': true, 'v': true, 'w': true, 'x': true,
-	'y': true, 'z': true, '{': true, '|': true, '}': true, '~': true, 0x7f: true,
-}
-
-func appendJSONString(dst []byte, s string) []byte {
-	dst = append(dst, '"')
-	start := 0
-	for i := 0; i < len(s); {
-		if b := s[i]; b < utf8.RuneSelf {
-			if safeJSONByte[b] {
-				i++
-				continue
-			}
-			dst = append(dst, s[start:i]...)
-			switch b {
-			case '\\', '"':
-				dst = append(dst, '\\', b)
-			case '\b':
-				dst = append(dst, '\\', 'b')
-			case '\f':
-				dst = append(dst, '\\', 'f')
-			case '\n':
-				dst = append(dst, '\\', 'n')
-			case '\r':
-				dst = append(dst, '\\', 'r')
-			case '\t':
-				dst = append(dst, '\\', 't')
-			default:
-				dst = append(dst, '\\', 'u', '0', '0', hexDigits[b>>4], hexDigits[b&0xF])
-			}
-			i++
-			start = i
-			continue
-		}
-		c, size := utf8.DecodeRuneInString(s[i:])
-		if c == utf8.RuneError && size == 1 {
-			dst = append(dst, s[start:i]...)
-			dst = append(dst, "\ufffd"...)
-			i += size
-			start = i
-			continue
-		}
-		if c == '\u2028' || c == '\u2029' {
-			dst = append(dst, s[start:i]...)
-			dst = append(dst, '\\', 'u', '2', '0', '2', hexDigits[c&0xF])
-			i += size
-			start = i
-			continue
-		}
-		i += size
-	}
-	dst = append(dst, s[start:]...)
-	return append(dst, '"')
-}
-
-// marshalIndex 无反射序列化 Index，输出与 encoding/json.Marshal 逐字节一致。
-func marshalIndex(x Index) []byte {
-	n := 32 + len(x.Path) + len(x.Entries)*56
-	for i := range x.Entries {
-		e := &x.Entries[i]
-		n += len(e.SHA) + len(e.Why)
-		if e.From != "" {
-			n += 10 + len(e.From)
-		}
-	}
-	b := make([]byte, 0, n)
-	b = append(b, `{"path":`...)
-	b = appendJSONString(b, x.Path)
-	if x.Entries == nil {
-		b = append(b, `,"entries":null}`...)
-		return b
-	}
-	b = append(b, `,"entries":[`...)
-	for i := range x.Entries {
-		if i > 0 {
-			b = append(b, ',')
-		}
-		e := &x.Entries[i]
-		b = append(b, `{"t":`...)
-		b = strconv.AppendInt(b, e.T, 10)
-		b = append(b, `,"size":`...)
-		b = strconv.AppendInt(b, e.Size, 10)
-		b = append(b, `,"sha":`...)
-		b = appendJSONString(b, e.SHA)
-		b = append(b, `,"why":`...)
-		b = appendJSONString(b, e.Why)
-		if e.From != "" {
-			b = append(b, `,"from":`...)
-			b = appendJSONString(b, e.From)
-		}
-		b = append(b, '}')
-	}
-	b = append(b, "]}"...)
-	return b
-}
-
-func trimPrefixBytes(b []byte, p string) ([]byte, bool) {
-	if len(b) < len(p) || string(b[:len(p)]) != p {
-		return nil, false
-	}
-	return b[len(p):], true
-}
-
-// scanJSONString 扫描 JSON 字符串字面量；遇到 \uXXXX、非法控制字符或无效 UTF-8 时返回 ok=false，由调用方回退到 encoding/json。
-func scanJSONString(b []byte) (raw, rest []byte, hasEsc, ok bool) {
-	if len(b) < 2 || b[0] != '"' {
-		return nil, nil, false, false
-	}
-	nonASCII := false
-	for i := 1; i < len(b); {
-		c := b[i]
-		if c == '"' {
-			if nonASCII && !utf8.Valid(b[1:i]) {
-				return nil, nil, false, false
-			}
-			return b[1:i], b[i+1:], hasEsc, true
-		}
-		if c == '\\' {
-			if i+1 >= len(b) {
-				return nil, nil, false, false
-			}
-			switch b[i+1] {
-			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
-				hasEsc = true
-				i += 2
-				continue
-			default:
-				return nil, nil, false, false
-			}
-		}
-		if c < 0x20 {
-			return nil, nil, false, false
-		}
-		if c >= utf8.RuneSelf {
-			nonASCII = true
-		}
-		i++
-	}
-	return nil, nil, false, false
-}
-
-func unescapeJSONString(raw []byte) string {
-	var stack [256]byte
-	dst := stack[:0]
-	if len(raw) > len(stack) {
-		dst = make([]byte, 0, len(raw))
-	}
-	for i := 0; i < len(raw); i++ {
-		if raw[i] != '\\' {
-			dst = append(dst, raw[i])
-			continue
-		}
-		i++
-		switch raw[i] {
-		case '"', '\\', '/':
-			dst = append(dst, raw[i])
-		case 'b':
-			dst = append(dst, '\b')
-		case 'f':
-			dst = append(dst, '\f')
-		case 'n':
-			dst = append(dst, '\n')
-		case 'r':
-			dst = append(dst, '\r')
-		case 't':
-			dst = append(dst, '\t')
-		}
-	}
-	return string(dst)
-}
-
-func parseJSONInt64(b []byte) (int64, []byte, bool) {
-	if len(b) == 0 {
-		return 0, nil, false
-	}
-	if b[0] == '0' {
-		if len(b) > 1 && b[1] >= '0' && b[1] <= '9' {
-			return 0, nil, false
-		}
-		return 0, b[1:], true
-	}
-	if b[0] < '1' || b[0] > '9' {
-		return 0, nil, false
-	}
-	var v int64
-	i := 0
-	for i < len(b) {
-		c := b[i]
-		if c < '0' || c > '9' {
-			break
-		}
-		if i == 18 {
-			return 0, nil, false
-		}
-		v = v*10 + int64(c-'0')
-		i++
-	}
-	return v, b[i:], true
-}
-
-func internWhy(raw []byte, hasEsc bool) string {
-	if !hasEsc {
-		switch string(raw) {
-		case WhySave:
-			return WhySave
-		case WhyDisk:
-			return WhyDisk
-		case WhyRestore:
-			return WhyRestore
-		case WhyRename:
-			return WhyRename
-		case WhyRefactor:
-			return WhyRefactor
-		}
-		return string(raw)
-	}
-	return unescapeJSONString(raw)
-}
-
-// parseIndexPathPrefix 从 index.json 开头快速提取 "path"（允许只读了文件前缀）。
-func parseIndexPathPrefix(b []byte) (string, bool) {
-	rem, ok := trimPrefixBytes(b, `{"path":`)
-	if !ok {
-		return "", false
-	}
-	raw, rem, hasEsc, ok := scanJSONString(rem)
-	if !ok || len(raw) == 0 || len(rem) == 0 || (rem[0] != ',' && rem[0] != '}') {
-		return "", false
-	}
-	if hasEsc {
-		return unescapeJSONString(raw), true
-	}
-	return string(raw), true
-}
-
-// readIndexPath 从完整 index.json 字节中快速提取 path，无需反序列化 entries；
-// 非标准格式或转义字符透明回退到 encoding/json。
-func readIndexPath(b []byte) (string, bool) {
-	if len(b) > 0 && b[len(b)-1] == '}' {
-		if p, ok := parseIndexPathPrefix(b); ok {
-			return p, true
-		}
-	}
-	var hdr struct {
-		Path string `json:"path"`
-	}
-	if json.Unmarshal(b, &hdr) != nil || hdr.Path == "" {
-		return "", false
-	}
-	return hdr.Path, true
-}
-
-// unmarshalIndex 快速解析标准格式的 index.json；任何非标准格式、\u 转义或损坏均透明回退到 encoding/json，
-// 保持完整兼容性与错误类型（isCorruptOrMissing）。
-func unmarshalIndex(b []byte) (Index, error) {
-	if x, ok := unmarshalIndexFast(b); ok {
-		return x, nil
-	}
-	var x Index
-	err := json.Unmarshal(b, &x)
+	err = json.Unmarshal(b, &x)
 	return x, err
-}
-
-func unmarshalIndexFast(b []byte) (Index, bool) {
-	rem, ok := trimPrefixBytes(b, `{"path":`)
-	if !ok {
-		return Index{}, false
-	}
-	pathRaw, rem, pathEsc, ok := scanJSONString(rem)
-	if !ok {
-		return Index{}, false
-	}
-	rem, ok = trimPrefixBytes(rem, `,"entries":`)
-	if !ok || len(rem) == 0 {
-		return Index{}, false
-	}
-	var path string
-	if pathEsc {
-		path = unescapeJSONString(pathRaw)
-	} else {
-		path = string(pathRaw)
-	}
-	if rem[0] == 'n' {
-		if len(rem) == 5 && string(rem) == "null}" {
-			return Index{Path: path, Entries: nil}, true
-		}
-		return Index{}, false
-	}
-	if rem[0] != '[' {
-		return Index{}, false
-	}
-	rem = rem[1:]
-	if len(rem) == 0 {
-		return Index{}, false
-	}
-	if rem[0] == ']' {
-		if len(rem) == 2 && rem[1] == '}' {
-			return Index{Path: path, Entries: []Entry{}}, true
-		}
-		return Index{}, false
-	}
-
-	capEst := bytes.Count(rem, []byte{'}'}) - 1
-	if capEst < 1 {
-		capEst = 1
-	} else if maxCap := len(rem) / 20; capEst > maxCap {
-		capEst = max(maxCap, 1)
-	}
-	entries := make([]Entry, 0, capEst)
-
-	// 将最多 MaxEntries 条短未转义 SHA 拼进同一个 strings.Builder，把几十次小字符串分配合并为 1 次
-	type span struct{ off, n int32 }
-	var shaSpans [MaxEntries]span
-	var shaBuf strings.Builder
-	shaCount := 0
-
-	for {
-		var e Entry
-		rem, ok = trimPrefixBytes(rem, `{"t":`)
-		if !ok {
-			return Index{}, false
-		}
-		e.T, rem, ok = parseJSONInt64(rem)
-		if !ok {
-			return Index{}, false
-		}
-		rem, ok = trimPrefixBytes(rem, `,"size":`)
-		if !ok {
-			return Index{}, false
-		}
-		e.Size, rem, ok = parseJSONInt64(rem)
-		if !ok {
-			return Index{}, false
-		}
-		rem, ok = trimPrefixBytes(rem, `,"sha":`)
-		if !ok {
-			return Index{}, false
-		}
-		shaRaw, nextRem, shaEsc, ok := scanJSONString(rem)
-		if !ok {
-			return Index{}, false
-		}
-		rem = nextRem
-		if !shaEsc && len(shaRaw) > 0 && len(shaRaw) <= 64 && len(entries) < len(shaSpans) {
-			if shaCount == 0 {
-				shaBuf.Grow(min(capEst, len(shaSpans)) * len(shaRaw))
-			}
-			off := shaBuf.Len()
-			shaBuf.Write(shaRaw)
-			shaSpans[len(entries)] = span{off: int32(off), n: int32(len(shaRaw))}
-			shaCount++
-		} else if shaEsc {
-			e.SHA = unescapeJSONString(shaRaw)
-		} else if len(shaRaw) > 0 {
-			e.SHA = string(shaRaw)
-		}
-
-		rem, ok = trimPrefixBytes(rem, `,"why":`)
-		if !ok {
-			return Index{}, false
-		}
-		whyRaw, nextRem, whyEsc, ok := scanJSONString(rem)
-		if !ok {
-			return Index{}, false
-		}
-		rem = nextRem
-		e.Why = internWhy(whyRaw, whyEsc)
-
-		if len(rem) == 0 {
-			return Index{}, false
-		}
-		if rem[0] == ',' {
-			rem, ok = trimPrefixBytes(rem, `,"from":`)
-			if !ok {
-				return Index{}, false
-			}
-			fromRaw, nextRem, fromEsc, ok := scanJSONString(rem)
-			if !ok {
-				return Index{}, false
-			}
-			rem = nextRem
-			if fromEsc {
-				e.From = unescapeJSONString(fromRaw)
-			} else {
-				e.From = string(fromRaw)
-			}
-		}
-		if len(rem) < 2 || rem[0] != '}' {
-			return Index{}, false
-		}
-		entries = append(entries, e)
-		sep := rem[1]
-		rem = rem[2:]
-		if sep == ',' {
-			continue
-		}
-		if sep == ']' {
-			break
-		}
-		return Index{}, false
-	}
-	if len(rem) != 1 || rem[0] != '}' {
-		return Index{}, false
-	}
-	if shaCount > 0 {
-		allSHA := shaBuf.String()
-		limit := min(len(entries), len(shaSpans))
-		for i := range limit {
-			if sp := shaSpans[i]; sp.n > 0 {
-				entries[i].SHA = allSHA[sp.off : sp.off+sp.n]
-			}
-		}
-	}
-	return Index{Path: path, Entries: entries}, true
 }
 
 // isCorruptOrMissing 判断读 index.json 失败是因为文件不存在或 JSON 已损坏（可安全清理目录），
@@ -725,7 +184,11 @@ func (s *Store) save(dir string, x Index) error {
 	if len(x.Entries) == 0 {
 		return os.RemoveAll(dir)
 	}
-	return writeAtomic(filepath.Join(dir, indexName), marshalIndex(x))
+	b, err := json.Marshal(x)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(dir, indexName), b)
 }
 
 func writeAtomic(path string, data []byte) error {
@@ -764,7 +227,7 @@ func writeAtomic(path string, data []byte) error {
 // removeEntries 在 index.json 已经落盘后删掉不再引用的旧内容文件。
 func removeEntries(dir string, ts []int64) {
 	for _, t := range ts {
-		_ = os.Remove(filepath.Join(dir, strconv.FormatInt(t, 10)))
+		_ = os.Remove(filepath.Join(dir, contentName(t)))
 	}
 }
 
@@ -818,7 +281,7 @@ func (s *Store) record(abs string, data []byte, why string) ([]Entry, bool, erro
 			return nil, false, err
 		}
 	}
-	newPath := filepath.Join(dir, strconv.FormatInt(t, 10))
+	newPath := filepath.Join(dir, contentName(t))
 	if err := writeAtomic(newPath, data); err != nil {
 		return nil, false, err
 	}
@@ -933,7 +396,7 @@ func (s *Store) contentPathLocked(abs string, e Entry) (string, error) {
 		}
 		t = x.Entries[r].T
 	}
-	p := filepath.Join(dir, strconv.FormatInt(t, 10))
+	p := filepath.Join(dir, contentName(t))
 	if _, err := os.Stat(p); err != nil {
 		return "", err
 	}
@@ -1001,8 +464,8 @@ func (s *Store) rename(old, new string) (bool, error) {
 					t++
 				}
 				if e.Why != WhyRename {
-					dst := filepath.Join(nd, strconv.FormatInt(t, 10))
-					if err := linkOrCopy(filepath.Join(od, strconv.FormatInt(e.T, 10)), dst); err != nil {
+					dst := filepath.Join(nd, contentName(t))
+					if err := linkOrCopy(filepath.Join(od, contentName(e.T)), dst); err != nil {
 						undo()
 						return false, err
 					}
@@ -1052,7 +515,7 @@ func (s *Store) rename(old, new string) (bool, error) {
 }
 
 // Move 跟着应用里的重命名 / 移动：文件就是 Rename；目录（dir）是它下面记过的每个文件各 Rename 一次。目录的要走一遍
-// 整个 history 目录、按路径前缀筛过再改名（没有总索引），记得多了要好一会儿：调用的人放到后台做。
+// 整个 history 目录、每个 index.json 都读（没有总索引），记得多了要好一会儿：调用的人放到后台做。
 // 返回挪了几个文件的历史，出错的接着挪别的、返回第一个错。
 func (s *Store) Move(old, new string, dir bool) (int, error) {
 	if !dir {
@@ -1064,16 +527,8 @@ func (s *Store) Move(old, new string, dir bool) (int, error) {
 	}
 	prefix := old + string(filepath.Separator)
 	var olds []string
-	var buf []byte
-	s.eachPath(func(name, path string) {
-		if !strings.HasPrefix(path, prefix) {
-			return
-		}
-		s.mu.Lock()
-		x, nextBuf, err := s.loadInto(filepath.Join(s.Dir, name), buf)
-		s.mu.Unlock()
-		buf = nextBuf
-		if err == nil && len(x.Entries) > 0 && strings.HasPrefix(x.Path, prefix) {
+	s.each(func(x Index) {
+		if strings.HasPrefix(x.Path, prefix) {
 			olds = append(olds, x.Path)
 		}
 	})
@@ -1159,39 +614,15 @@ func (s *Store) ClearAll() error {
 // each 走一遍 history 目录，记过的每个文件调一次 fn（读不出 index、没有条目的跳过）。mu 一个目录拿一次。
 func (s *Store) each(fn func(x Index)) {
 	ents, _ := os.ReadDir(s.Dir)
-	var buf []byte
 	for _, d := range ents {
 		if !d.IsDir() {
 			continue
 		}
 		s.mu.Lock()
-		x, nextBuf, err := s.loadInto(filepath.Join(s.Dir, d.Name()), buf)
+		x, err := s.load(filepath.Join(s.Dir, d.Name()))
 		s.mu.Unlock()
-		buf = nextBuf
 		if err == nil && len(x.Entries) > 0 && x.Path != "" {
 			fn(x)
-		}
-		s.step()
-	}
-}
-
-// eachPath 走一遍 history 目录，只提取每个目录 index.json 的 Path 调一次 fn（读不出或空路径跳过）。
-// mu 一个目录拿一次，fn 在锁外执行，参数 name 是子目录名（仅在命中时由调用方拼完整目录路径）。
-func (s *Store) eachPath(fn func(name, path string)) {
-	ents, _ := os.ReadDir(s.Dir)
-	buf := make([]byte, 0, 512)
-	for _, d := range ents {
-		if !d.IsDir() {
-			continue
-		}
-		name := d.Name()
-		idxPath := filepath.Join(s.Dir, name, indexName)
-		s.mu.Lock()
-		path, nextBuf, ok := readIndexFilePath(idxPath, buf)
-		s.mu.Unlock()
-		buf = nextBuf
-		if ok {
-			fn(name, path)
 		}
 		s.step()
 	}
@@ -1211,32 +642,10 @@ func (s *Store) All() []Index {
 
 // Deleted 是记过、但磁盘上已经没有的文件（“从本地历史恢复文件…”列的），按最新一条的时间降序。
 func (s *Store) Deleted() []Index {
-	var out []Index
-	var buf []byte
-	s.eachPath(func(name, path string) {
-		if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
-			return
-		}
-		s.mu.Lock()
-		x, nextBuf, err := s.loadInto(filepath.Join(s.Dir, name), buf)
-		s.mu.Unlock()
-		buf = nextBuf
-		if err != nil || len(x.Entries) == 0 || x.Path == "" {
-			return
-		}
-		if x.Path != path {
-			if _, err := os.Lstat(x.Path); !errors.Is(err, fs.ErrNotExist) {
-				return
-			}
-		}
-		out = append(out, x)
+	return slices.DeleteFunc(s.All(), func(x Index) bool {
+		_, err := os.Lstat(x.Path)
+		return !errors.Is(err, fs.ErrNotExist)
 	})
-	slices.SortFunc(out, func(a, b Index) int {
-		la, _ := a.Latest()
-		lb, _ := b.Latest()
-		return cmp.Compare(lb.T, la.T)
-	})
-	return out
 }
 
 // Usage 是占了多少字节、记了几个文件。只看目录项和大小，不拿 mu（走的时候正好在记的那个文件差一份，不要紧）。
@@ -1270,11 +679,10 @@ func (s *Store) Prune(days int) (int, error) {
 	s.pruning.Lock()
 	defer s.pruning.Unlock()
 	cut := s.now().Add(-time.Duration(days) * 24 * time.Hour).UnixMilli()
-	// pruneItem 无指针（24 字节），大幅降低 GC 扫描与排序开销；目录路径单独存 dirNames 按索引引用
-	type pruneItem struct {
-		dirIdx int32
-		t      int64
-		size   int64
+	type item struct {
+		dir  string
+		t    int64
+		size int64
 	}
 	ents, err := os.ReadDir(s.Dir)
 	if err != nil {
@@ -1284,59 +692,46 @@ func (s *Store) Prune(days int) (int, error) {
 		return 0, err
 	}
 	var removed int
+	var items []item // 留下的有内容的条目
 	var total int64
-	dirNames := make([]string, 0, len(ents))
-	items := make([]pruneItem, 0, len(ents)*4)
-	keepSet := make(map[int64]struct{}, MaxEntries)
-	var loadBuf []byte
 
-	// expire 清一个目录里过期的条目和没人引用的文件，返回存活条目在锁外记进 items
-	expire := func(dir string) ([]Entry, error) {
+	// expire 清一个目录里过期的条目和没人引用的文件，剩下的有内容的条目记进 items
+	expire := func(dir string) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		x, nextBuf, err := s.loadInto(dir, loadBuf)
-		loadBuf = nextBuf
+		x, err := s.load(dir)
 		if err != nil {
 			// 只在 index 缺失或 JSON 损坏时删目录；EACCES / EMFILE 等瞬时 I/O 错误绝不删历史
 			if isCorruptOrMissing(err) {
 				_ = os.RemoveAll(dir)
 			}
-			return nil, nil
+			return nil
 		}
 		n := len(x.Entries)
 		x.Entries = slices.DeleteFunc(x.Entries, func(e Entry) bool { return e.T < cut })
 		trim(&x)
-		changed := len(x.Entries) != n
-		removed += n - len(x.Entries)
-		// 只在条目真的变了（或已清空需删目录）时重写 index.json，避免每次 Prune 空重写所有文件；先存索引再删孤儿文件
-		if changed || len(x.Entries) == 0 {
-			if err := s.save(dir, x); err != nil {
-				return nil, err
-			}
-			if len(x.Entries) == 0 {
-				return nil, nil
+		// 条目变了（或已清空、该删目录）才重写 index.json；先存索引再删没人引用的文件
+		if len(x.Entries) != n || n == 0 {
+			removed += n - len(x.Entries)
+			if err := s.save(dir, x); err != nil || len(x.Entries) == 0 {
+				return err
 			}
 		}
-		clear(keepSet)
+		keep := map[string]bool{indexName: true}
 		for _, e := range x.Entries {
 			if e.Why != WhyRename {
-				keepSet[e.T] = struct{}{}
+				keep[contentName(e.T)] = true
+				items = append(items, item{dir, e.T, e.Size})
+				total += e.Size
 			}
 		}
-		if names, err := readDirNames(dir); err == nil {
-			for _, name := range names {
-				if name == indexName {
-					continue
-				}
-				if t, ok := parsePosInt64(name); ok {
-					if _, keep := keepSet[t]; keep {
-						continue
-					}
-				}
-				_ = os.RemoveAll(filepath.Join(dir, name))
+		files, _ := os.ReadDir(dir)
+		for _, f := range files {
+			if !keep[f.Name()] {
+				_ = os.RemoveAll(filepath.Join(dir, f.Name()))
 			}
 		}
-		return x.Entries, nil
+		return nil
 	}
 	for _, d := range ents {
 		dir := filepath.Join(s.Dir, d.Name())
@@ -1344,19 +739,8 @@ func (s *Store) Prune(days int) (int, error) {
 			os.Remove(dir)
 			continue
 		}
-		entries, err := expire(dir)
-		if err != nil {
+		if err := expire(dir); err != nil {
 			return removed, err
-		}
-		if len(entries) > 0 {
-			dirIdx := int32(len(dirNames))
-			dirNames = append(dirNames, dir)
-			for _, e := range entries {
-				if e.Why != WhyRename {
-					items = append(items, pruneItem{dirIdx: dirIdx, t: e.T, size: e.Size})
-					total += e.Size
-				}
-			}
 		}
 		s.step()
 	}
@@ -1365,43 +749,40 @@ func (s *Store) Prune(days int) (int, error) {
 		return removed, nil
 	}
 	// 先按时间从早到晚挑出要删的条目，再按目录分组：每个目录的 index.json 只重写一次（先写索引再删内容文件）
-	slices.SortFunc(items, func(a, b pruneItem) int { return cmp.Compare(a.t, b.t) })
-	dropSets := make([]map[int64]struct{}, len(dirNames))
-	var dropDirs []int32
+	slices.SortFunc(items, func(a, b item) int { return cmp.Compare(a.t, b.t) })
+	drop := map[string]map[int64]bool{} // 目录 → 要删的条目
+	var dirs []string                   // drop 的键，最早的条目所在的目录在前
 	for _, it := range items {
 		if total <= limit {
 			break
 		}
 		total -= it.size
-		ds := dropSets[it.dirIdx]
-		if ds == nil {
-			ds = make(map[int64]struct{}, 4)
-			dropSets[it.dirIdx] = ds
-			dropDirs = append(dropDirs, it.dirIdx)
+		if drop[it.dir] == nil {
+			drop[it.dir] = map[int64]bool{}
+			dirs = append(dirs, it.dir)
 		}
-		ds[it.t] = struct{}{}
+		drop[it.dir][it.t] = true
 	}
-	dropDir := func(dir string, dropSet map[int64]struct{}) error {
+	dropFrom := func(dir string) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		x, nextBuf, err := s.loadInto(dir, loadBuf)
-		loadBuf = nextBuf
+		x, err := s.load(dir)
 		if err != nil {
-			return nil
+			return nil // 这期间整个目录被清掉或挪走了
 		}
 		before := len(x.Entries)
 		var stale []int64
 		x.Entries = slices.DeleteFunc(x.Entries, func(e Entry) bool {
-			if _, ok := dropSet[e.T]; ok {
-				if e.Why != WhyRename {
-					stale = append(stale, e.T)
-				}
-				return true
+			if !drop[dir][e.T] {
+				return false
 			}
-			return false
+			if e.Why != WhyRename {
+				stale = append(stale, e.T)
+			}
+			return true
 		})
-		droppedCount := before - len(x.Entries)
-		if droppedCount == 0 {
+		dropped := before - len(x.Entries)
+		if dropped == 0 {
 			return nil
 		}
 		stale = append(stale, trim(&x)...)
@@ -1411,11 +792,11 @@ func (s *Store) Prune(days int) (int, error) {
 		if len(x.Entries) > 0 {
 			removeEntries(dir, stale)
 		}
-		removed += droppedCount
+		removed += dropped
 		return nil
 	}
-	for _, idx := range dropDirs {
-		if err := dropDir(dirNames[idx], dropSets[idx]); err != nil {
+	for _, dir := range dirs {
+		if err := dropFrom(dir); err != nil {
 			return removed, err
 		}
 		s.step()

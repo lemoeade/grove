@@ -225,36 +225,6 @@ func makeBenchIndex50() Index {
 	}
 }
 
-func BenchmarkHistoryIndexCodec(b *testing.B) {
-	idx := makeBenchIndex50()
-	raw, err := json.Marshal(idx)
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	b.Run("Marshal", func(b *testing.B) {
-		b.ReportAllocs()
-		b.SetBytes(int64(len(raw)))
-		for range b.N {
-			out := marshalIndex(idx)
-			if len(out) == 0 {
-				b.Fatal("empty marshal output")
-			}
-		}
-	})
-
-	b.Run("Unmarshal", func(b *testing.B) {
-		b.ReportAllocs()
-		b.SetBytes(int64(len(raw)))
-		for range b.N {
-			got, err := unmarshalIndex(raw)
-			if err != nil || len(got.Entries) != 50 {
-				b.Fatalf("unmarshalIndex: len=%d err=%v", len(got.Entries), err)
-			}
-		}
-	})
-}
-
 func BenchmarkHistoryMoveDir_1000x20(b *testing.B) {
 	// 1000×20 中只有 1 个子目录 pkg00 下的 50 个文件（实际匹配 0 个文件测纯扫描，或者 5 个文件测过滤）
 	fx := buildBenchFixture(b, 1000, 20, 0, false)
