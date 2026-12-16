@@ -110,9 +110,7 @@ func (s *Server) callRaw(ctx context.Context, d *Doc, method string, need func(S
 	} else {
 		s.syncAllLocked()
 	}
-	ss.inFlight++
-	s.stopTimer(&s.idle)
-	k, at := ss.conn.start(method, params), s.wire
+	k, at := s.requestLocked(ss, method, params), s.wire
 	s.mu.Unlock()
 	defer s.reqDone(ss)
 	if err := k.wait(ctx, dst); err != nil {
@@ -152,11 +150,9 @@ type completionContext struct {
 // Completion 问 d 里字节 off 处的补全。见文件开头的约定。
 func (s *Server) Completion(ctx context.Context, d Doc, off int, tr CompletionTrigger) (Completion, error) {
 	var triggers []string
-	var keepRaw bool
 	var raw json.RawMessage
 	ss, enc, _, err := s.callRaw(ctx, &d, MethodCompletion, func(c ServerCapabilities) bool {
 		triggers = c.TriggerCharacters
-		keepRaw = c.CompletionResolve
 		return c.CompletionProvider
 	}, func(uri DocumentURI, enc Encoding) any {
 		p := completionParams{TextDocument: TextDocumentIdentifier{URI: uri}, Position: ToPos(d.Text, off, enc)}
@@ -173,7 +169,7 @@ func (s *Server) Completion(ctx context.Context, d Doc, off int, tr CompletionTr
 	if err != nil {
 		return Completion{}, err
 	}
-	inc, items, err := decodeCompletionOpts(raw, d.Text, enc, keepRaw)
+	inc, items, err := decodeCompletion(raw, d.Text, enc)
 	if err != nil {
 		return Completion{}, err
 	}
@@ -190,7 +186,6 @@ func (s *Server) Resolve(ctx context.Context, it CompletionItem) (CompletionItem
 	if err := ctx.Err(); err != nil {
 		return it, err
 	}
-	payload := it.resolvePayload()
 	s.mu.Lock()
 	ss := s.sess
 	if ss == nil || !ss.ready || ss != it.ss {
@@ -201,13 +196,7 @@ func (s *Server) Resolve(ctx context.Context, it CompletionItem) (CompletionItem
 		s.mu.Unlock()
 		return it, ErrUnsupported
 	}
-	if payload == nil {
-		s.mu.Unlock()
-		return it, ErrNotReady
-	}
-	ss.inFlight++
-	s.stopTimer(&s.idle)
-	k := ss.conn.start(MethodCompletionResolve, payload)
+	k := s.requestLocked(ss, MethodCompletionResolve, it.resolvePayload())
 	s.mu.Unlock()
 	defer s.reqDone(ss)
 	var raw json.RawMessage

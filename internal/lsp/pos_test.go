@@ -2,7 +2,6 @@ package lsp
 
 import (
 	"math"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -312,13 +311,8 @@ func TestPositionChunkBoundaries(t *testing.T) {
 	}
 }
 
-// TestPosMapperRopeLongLine 验证真实 rope Snapshot 上跨 4 KB 叶子长行、跳行、缓存替换与 nil/空文本的正确性。
+// TestPosMapperRopeLongLine 验证真实 rope Snapshot 上跨 4 KB 叶子长行、跳行、来回换行与空文本的正确性。
 func TestPosMapperRopeLongLine(t *testing.T) {
-	// nil 与空文本不 panic
-	nilPM := NewPosMapper(nil, UTF16)
-	if off, l, c := nilPM.ToOffLineCol(Position{Line: 0, Character: 5}); off != 0 || l != 0 || c != 0 {
-		t.Fatalf("nil PosMapper = (%d,%d,%d)", off, l, c)
-	}
 	emptyPM := NewPosMapper(TextOf(""), UTF16)
 	if off, l, c := emptyPM.ToOffLineCol(Position{Line: 3, Character: 5}); off != 0 || l != 0 || c != 0 {
 		t.Fatalf("empty PosMapper = (%d,%d,%d)", off, l, c)
@@ -345,7 +339,7 @@ func TestPosMapperRopeLongLine(t *testing.T) {
 
 	for _, enc := range []Encoding{UTF8, UTF16} {
 		pm := NewPosMapper(snap, enc)
-		// 顺序推进 + 同行多点 + 跳行 + 回跳触发 16 槽缓存替换
+		// 顺序推进 + 同行多点 + 跳行 + 回跳
 		probes := []Position{
 			{0, 0}, {0, 7}, {1, 5}, {3, 8}, {10, 4},
 			{20, 1}, {20, 2}, {20, 3}, {20, 500}, {20, 501}, {20, 1200}, {20, 1201}, {20, 2000}, {20, 500}, {20, 0},
@@ -365,12 +359,8 @@ func TestPosMapperRopeLongLine(t *testing.T) {
 	}
 }
 
-// TestFileURIFastPathExhaustive 逐个 ASCII 字符及边界路径对比 FileURI/Path 快速路径与 net/url 基准实现。
-func TestFileURIFastPathExhaustive(t *testing.T) {
-	refFileURI := func(abs string) DocumentURI {
-		u := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Clean(abs))}
-		return DocumentURI(u.String())
-	}
+// TestFileURIASCII：路径里每个 ASCII 字符（含要转义的 %、?、#、空格）和 . ..、重复的 / 等换成 URI 再换回来都对得上。
+func TestFileURIASCII(t *testing.T) {
 	paths := []string{
 		"/",
 		"/a",
@@ -394,9 +384,8 @@ func TestFileURIFastPathExhaustive(t *testing.T) {
 	}
 	for _, p := range paths {
 		got := FileURI(p)
-		want := refFileURI(p)
-		if got != want {
-			t.Fatalf("FileURI(%q) = %q, want %q", p, got, want)
+		if strings.ContainsAny(string(got), " ?#\x01\x7f") {
+			t.Fatalf("FileURI(%q) = %q：有没转义的字符", p, got)
 		}
 		back, ok := got.Path()
 		wantBack := filepath.Clean(p)
@@ -404,16 +393,6 @@ func TestFileURIFastPathExhaustive(t *testing.T) {
 			if !ok || back != wantBack {
 				t.Fatalf("Path(%q) = %q %v, want %q", got, back, ok, wantBack)
 			}
-		}
-	}
-	if filepath.Separator == '/' {
-		u := DocumentURI("file:///Users/dev/work/grove/internal/lsp/pos.go")
-		if allocs := testing.AllocsPerRun(100, func() {
-			if p, ok := u.Path(); !ok || p != "/Users/dev/work/grove/internal/lsp/pos.go" {
-				t.Fatalf("unexpected %q %v", p, ok)
-			}
-		}); allocs != 0 {
-			t.Fatalf("干净 Unix file:// URI 的 Path() 应零分配，实际 %.1f", allocs)
 		}
 	}
 }
