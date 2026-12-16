@@ -673,6 +673,13 @@ func TestReadRemotes(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("远程 %+v，要 %+v", got, want)
 	}
+
+	// 部分克隆的远程，git remote -v 在抓取那行后面多写 " [blob:none]"
+	r.Git("config", "remote.backup.promisor", "true")
+	r.Git("config", "remote.backup.partialclonefilter", "blob:none")
+	if got := ReadRemotes(context.Background(), r.Root); !slices.Equal(got, want) {
+		t.Errorf("部分克隆的远程 %+v，要 %+v", got, want)
+	}
 }
 
 // 被忽略的未跟踪文件：整个被忽略的目录只列它自己（带 /），跟踪着的、没被忽略的不列。临时仓库，只读。

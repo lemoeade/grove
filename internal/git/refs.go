@@ -130,8 +130,11 @@ func ReadRemotes(ctx context.Context, root string) []Remote {
 		return nil
 	}
 	var rs []Remote
-	for line := range strings.Lines(string(out)) { // "名字\t地址 (fetch)"
+	for line := range strings.Lines(string(out)) { // "名字\t地址 (fetch)"，部分克隆的后面还有 " [blob:none]"
 		name, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), "\t")
+		if i := strings.LastIndex(rest, " ["); i >= 0 && strings.HasSuffix(rest, "]") {
+			rest = rest[:i]
+		}
 		i := strings.LastIndex(rest, " (")
 		if i < 0 {
 			continue

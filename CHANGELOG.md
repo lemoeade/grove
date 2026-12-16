@@ -69,6 +69,7 @@ What changed in each version, newest first.
 - Expanding a commit in the history no longer turns its title bold.
 - File tooltips in the tree show the modification date as well as how long ago it was; hovering the file size in the
   status bar shows it for the open file.
+- Repositories cloned with `--filter` (partial clones) have their web page links and show the address they fetch from.
 - Windows: opening a workspace no longer flashes a console window for every Git command. The same goes for language
   servers, formatters and linters.
 - Windows: empty folders show in the file tree.
