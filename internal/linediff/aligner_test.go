@@ -16,6 +16,9 @@ func TestAlignerMatchesAlignTrim(t *testing.T) {
 		words := []int{2, 5, 40, 1000}[seed%4]
 		trim := seed%8 >= 4
 		line := func() string {
+			if r.IntN(6) == 0 { // 空行：缩进启发式爱停的地方
+				return ""
+			}
 			return strings.Repeat(" ", r.IntN(3)) + fmt.Sprint(r.IntN(words)) + strings.Repeat("\t", r.IntN(2))
 		}
 		lines := func(n int) []string {
@@ -68,24 +71,5 @@ func TestAlignerRenumbers(t *testing.T) {
 	}
 	if al.Rows(old, now); len(al.ids) > 2000 {
 		t.Errorf("攒着 %d 个编号，没有重编", len(al.ids))
-	}
-}
-
-func BenchmarkAlignerEdit50k(b *testing.B) {
-	old := make([]string, 50000)
-	for i := range old {
-		old[i] = fmt.Sprintf("line %d", i)
-	}
-	now := slices.Clone(old)
-	for i := 25; i < len(now); i += 50 {
-		now[i] += " changed"
-	}
-	al := NewAligner(old, now, false)
-	al.Rows(old, now)
-	b.ReportAllocs()
-	for i := 0; b.Loop(); i++ {
-		now[30000] = fmt.Sprint("typed ", i%10)
-		al.Edit(now, 30000, 1, 1)
-		al.Rows(old, now)
 	}
 }
