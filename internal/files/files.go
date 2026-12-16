@@ -4,6 +4,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"io/fs"
 	"maps"
@@ -11,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/fuzzy"
@@ -34,7 +34,7 @@ type Node struct {
 	// node_modules、点开头的目录：里面的不在树里，展开时一层一层读磁盘（Tree.ReadLazy）。
 	Ignored bool
 
-	paths []string // Files 的完整路径（仓库内），筛选用；第一次筛选时算，Files 变了清掉（见 filePaths）
+	paths []string // Files 的完整路径（仓库内）；Files 变了清掉，用到时再算（见 FilePaths）
 }
 
 // Tree 是一个仓库的文件树和它的展开状态。
@@ -65,14 +65,10 @@ type Tree struct {
 	// Lazy 是展开过的被忽略目录、指向目录的符号链接里的一层（ReadLazy 读的，目录在前、名字后面带 /，按名字排），
 	// 最多 FilterCap 项，lazyMore 是那个目录还有几项没列，lazyLinks 是这些层里读到的符号链接（同 Links）。
 	// 每次 Done 清掉，收起时清掉它和它下面的，展开着的下次画行时重读。
-	Lazy       map[string][]string
-	lazyMore   map[string]int
-	lazyLinks  map[string]Link
-	lazyVer    int // 上次 ReadLazy 扫完时的 Version+1，未变且关联映射长度未变时跳过扫描 Open
-	lazyOpen   int
-	lazyLinksN int
-	lazyIgnN   int
-	lazyDone   int
+	Lazy      map[string][]string
+	lazyMore  map[string]int
+	lazyLinks map[string]Link
+	lazyVer   int // 上次 ReadLazy 时的 Version：每次画都调，没变就不用把展开着的目录都看一遍
 
 	// Subs 是父仓库里的子模块（仓库内路径 → git submodule status 的第一位，见 git.Submodule.State）：
 	// 树里是一行文件（ls-files 列的是 gitlink），不展开。SetSubs 换掉。
@@ -344,10 +340,7 @@ func (t *Tree) lazyDir(p string) bool {
 // 读过、列着它才读（收起着的、上次留下的展开状态不读）。读到的符号链接记进 lazyLinks（ReadLinks 那样看一遍，
 // 穿过的链接目录已经有 MaxLinkDepth 层的标 Deep），可以展开的当目录列。
 func (t *Tree) ReadLazy(root string) bool {
-	if len(t.Ignored)+len(t.Links) == 0 {
-		return false
-	}
-	if t.lazyVer == t.Version+1 && t.lazyOpen == len(t.Open) && t.lazyLinksN == len(t.Links) && t.lazyIgnN == len(t.Ignored) && t.lazyDone == len(t.Lazy) {
+	if len(t.Ignored)+len(t.Links) == 0 || t.lazyVer == t.Version {
 		return false
 	}
 	var todo []string
@@ -356,51 +349,13 @@ func (t *Tree) ReadLazy(root string) bool {
 			todo = append(todo, p)
 		}
 	}
-	if len(todo) == 0 {
-		t.markLazyClean()
-		return false
-	}
 	slices.Sort(todo) // 外面的在里面的前面
 	read := false
 	for _, p := range todo {
 		if up := DirOf(p); t.lazyDir(up) && !slices.Contains(t.Lazy[up], BaseName(p)+"/") {
 			continue
 		}
-		ents, _ := os.ReadDir(filepath.Join(root, filepath.FromSlash(p)))
-		var ds, fs []string
-		for _, e := range ents {
-			switch {
-			case e.Name() == ".DS_Store":
-			case e.IsDir():
-				ds = append(ds, e.Name())
-			case e.Type()&os.ModeSymlink != 0:
-				q := JoinPath(p, e.Name())
-				l, ok := readLink(filepath.Join(root, filepath.FromSlash(q)))
-				if !ok {
-					fs = append(fs, e.Name())
-					break
-				}
-				l.Deep = l.Dir && t.linkDepth(q) >= MaxLinkDepth
-				if t.lazyLinks == nil {
-					t.lazyLinks = map[string]Link{}
-				}
-				t.lazyLinks[q] = l
-				if l.Expands() {
-					ds = append(ds, e.Name())
-				} else {
-					fs = append(fs, e.Name())
-				}
-			default:
-				fs = append(fs, e.Name())
-			}
-		}
-		slices.SortFunc(ds, LessName)
-		slices.SortFunc(fs, LessName)
-		list := make([]string, 0, min(len(ds)+len(fs), FilterCap))
-		for _, d := range ds {
-			list = append(list, d+"/")
-		}
-		list = append(list, fs...)
+		list := t.readLazyDir(root, p)
 		if t.Lazy == nil {
 			t.Lazy, t.lazyMore = map[string][]string{}, map[string]int{}
 		}
@@ -414,17 +369,42 @@ func (t *Tree) ReadLazy(root string) bool {
 	if read {
 		t.Version++
 	}
-	t.markLazyClean()
+	t.lazyVer = t.Version
 	return read
 }
 
-// markLazyClean 记录本次 ReadLazy 扫完时的树版本与相关映射大小，后续无变更帧 O(1) 跳过。
-func (t *Tree) markLazyClean() {
-	t.lazyVer = t.Version + 1
-	t.lazyOpen = len(t.Open)
-	t.lazyLinksN = len(t.Links)
-	t.lazyIgnN = len(t.Ignored)
-	t.lazyDone = len(t.Lazy)
+// readLazyDir 读一层目录 p：目录（名字后面带 /）在前、文件在后，各按名字排；读到的符号链接记进 lazyLinks。
+func (t *Tree) readLazyDir(root, p string) []string {
+	ents, _ := os.ReadDir(filepath.Join(root, filepath.FromSlash(p)))
+	var dirs, files []string
+	for _, e := range ents {
+		if e.Name() == ".DS_Store" {
+			continue
+		}
+		isDir := e.IsDir()
+		if e.Type()&os.ModeSymlink != 0 {
+			q := JoinPath(p, e.Name())
+			if l, ok := readLink(filepath.Join(root, filepath.FromSlash(q))); ok {
+				l.Deep = l.Dir && t.linkDepth(q) >= MaxLinkDepth
+				if t.lazyLinks == nil {
+					t.lazyLinks = map[string]Link{}
+				}
+				t.lazyLinks[q] = l
+				isDir = l.Expands()
+			}
+		}
+		if isDir {
+			dirs = append(dirs, e.Name())
+		} else {
+			files = append(files, e.Name())
+		}
+	}
+	slices.SortFunc(dirs, LessName)
+	slices.SortFunc(files, LessName)
+	for i := range dirs {
+		dirs[i] += "/"
+	}
+	return append(dirs, files...)
 }
 
 // DirOf 是仓库内路径的目录部分，顶层为空。
@@ -443,171 +423,46 @@ func JoinPath(dir, name string) string {
 	return dir + "/" + name
 }
 
-// LessName 按名字排序：先不分大小写，再分，和 Finder 差不多。纯 ASCII 零分配逐字节比。
+// LessName 按名字排序：先不分大小写，再分，和 Finder 差不多。
 func LessName(a, b string) int {
-	n := min(len(a), len(b))
-	for i := 0; i < n; i++ {
-		ca, cb := a[i], b[i]
-		if ca >= utf8.RuneSelf || cb >= utf8.RuneSelf {
-			if c := strings.Compare(strings.ToLower(a[i:]), strings.ToLower(b[i:])); c != 0 {
-				return c
-			}
-			return strings.Compare(a, b)
-		}
-		if 'A' <= ca && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if 'A' <= cb && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			if ca < cb {
-				return -1
-			}
-			return 1
-		}
-	}
-	if len(a) != len(b) {
-		if len(a) < len(b) {
-			return -1
-		}
-		return 1
-	}
-	return strings.Compare(a, b)
-}
-
-// buildDir 是 Build 两趟建树时的临时目录元数据。
-type buildDir struct {
-	path   string
-	parent int32
-	nFiles int32
-	nDirs  int32
-	fOff   int32
-	dOff   int32
+	return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
 }
 
 // Build 把路径列表组成一棵树；empty 是另外要有的（空）目录。
-// 两趟扫描把所有节点与切片打平到连续底层数组，并用三下标封顶容量防止 Apply 增删时串改相邻节点；
-// 同时直接保留原路径到 Node.paths，避免 Rows / Match 重复 JoinPath 分配。
 func Build(paths []string, empty ...string) *Node {
-	estDirs := max(16, len(paths)/8+len(empty)+1)
-	dirs := make(map[string]int32, estDirs)
-	dirs[""] = 0
-	meta := make([]buildDir, 1, estDirs)
-	meta[0] = buildDir{parent: -1}
-
-	var get func(p string) int32
-	get = func(p string) int32 {
-		if id, ok := dirs[p]; ok {
-			return id
+	root := &Node{}
+	dirs := map[string]*Node{"": root}
+	var get func(p string) *Node
+	get = func(p string) *Node {
+		if n, ok := dirs[p]; ok {
+			return n
 		}
 		parent := get(DirOf(p))
-		id := int32(len(meta))
-		meta = append(meta, buildDir{path: p, parent: parent})
-		meta[parent].nDirs++
-		dirs[p] = id
-		return id
+		n := &Node{Name: BaseName(p), Path: p}
+		parent.Dirs = append(parent.Dirs, n)
+		dirs[p] = n
+		return n
 	}
-
-	fileOwner := make([]int32, len(paths))
-	var lastDir string
-	var lastID int32
-	for i, p := range paths {
-		dir := DirOf(p)
-		id := lastID
-		if dir != lastDir {
-			id = get(dir)
-			lastDir, lastID = dir, id
-		}
-		fileOwner[i] = id
-		meta[id].nFiles++
+	for _, p := range paths {
+		n := get(DirOf(p))
+		n.paths = append(n.paths, p)
 	}
 	for _, d := range empty {
 		get(d)
 	}
-
-	numNodes := len(meta)
-	nodes := make([]Node, numNodes)
-	var allPaths, allFiles []string
-	if len(paths) > 0 {
-		allPaths = make([]string, len(paths))
-		allFiles = make([]string, len(paths))
-	}
-	var allDirs []*Node
-	if numNodes > 1 {
-		allDirs = make([]*Node, numNodes-1)
-	}
-
-	var fCur, dCur int32
-	for i := range meta {
-		m := &meta[i]
-		n := &nodes[i]
-		if i > 0 {
-			n.Path = m.path
-			n.Name = m.path[strings.LastIndexByte(m.path, '/')+1:]
-		}
-		m.fOff = fCur
-		if m.nFiles > 0 {
-			end := fCur + m.nFiles
-			n.paths = allPaths[fCur:end:end]
-			n.Files = allFiles[fCur:end:end]
-			fCur = end
-		}
-		m.dOff = dCur
-		if m.nDirs > 0 {
-			end := dCur + m.nDirs
-			n.Dirs = allDirs[dCur:end:end]
-			dCur = end
+	for _, n := range dirs {
+		slices.SortFunc(n.Dirs, func(a, b *Node) int { return LessName(a.Name, b.Name) })
+		slices.SortFunc(n.paths, func(a, b string) int { return LessName(BaseName(a), BaseName(b)) })
+		n.Files = make([]string, len(n.paths))
+		for i, p := range n.paths {
+			n.Files[i] = BaseName(p)
 		}
 	}
-
-	for i := 1; i < numNodes; i++ {
-		p := meta[i].parent
-		allDirs[meta[p].dOff] = &nodes[i]
-		meta[p].dOff++
-	}
-	for i, p := range paths {
-		id := fileOwner[i]
-		allPaths[meta[id].fOff] = p
-		meta[id].fOff++
-	}
-
-	for i := range nodes {
-		n := &nodes[i]
-		if len(n.Dirs) > 1 {
-			slices.SortFunc(n.Dirs, func(a, b *Node) int { return LessName(a.Name, b.Name) })
-		}
-		if len(n.paths) == 0 {
-			continue
-		}
-		if n.Path != "" {
-			off := len(n.Path) + 1
-			if len(n.paths) > 1 {
-				slices.SortFunc(n.paths, func(a, b string) int { return LessName(a[off:], b[off:]) })
-			}
-			for j, p := range n.paths {
-				n.Files[j] = p[off:]
-			}
-		} else {
-			for j, p := range n.paths {
-				if strings.IndexByte(p, '/') >= 0 {
-					n.paths[j] = BaseName(p)
-				}
-			}
-			if len(n.paths) > 1 {
-				slices.SortFunc(n.paths, LessName)
-			}
-			copy(n.Files, n.paths)
-		}
-	}
-	return &nodes[0]
+	return root
 }
 
 // Marks 是 git 状态里每个文件的状态字母，和所有含改动文件的目录。
 func Marks(changes []git.Change) (codes map[string]byte, marks map[string]bool) {
-	if len(changes) == 0 {
-		return nil, nil
-	}
 	codes = make(map[string]byte, len(changes))
 	marks = make(map[string]bool)
 	for _, ch := range changes {
@@ -629,9 +484,6 @@ func (t *Tree) Rows(depth int, codes map[string]byte, marks map[string]bool, row
 	if t.Root == nil {
 		return rows
 	}
-	if need := t.estimateRows(t.Root); need > cap(rows)-len(rows) {
-		rows = slices.Grow(rows, need)
-	}
 	return t.treeRows(t.Root, depth, &rowOpts{codes: codes, marks: marks}, rows)
 }
 
@@ -642,24 +494,7 @@ func (t *Tree) CompactRows(depth int, keep string, codes map[string]byte, marks 
 	if t.Root == nil {
 		return rows
 	}
-	if need := t.estimateRows(t.Root); need > cap(rows)-len(rows) {
-		rows = slices.Grow(rows, need)
-	}
 	return t.treeRows(t.Root, depth, &rowOpts{codes: codes, marks: marks, compact: true, keep: keep}, rows)
-}
-
-// estimateRows 估算当前展开状态下的行数，供 Rows / CompactRows 一次预分配。
-func (t *Tree) estimateRows(n *Node) int {
-	total := len(n.Dirs) + len(n.Files)
-	if len(t.Open) == 0 {
-		return total
-	}
-	for _, d := range n.Dirs {
-		if !d.Ignored && t.Open[d.Path] {
-			total += t.estimateRows(d)
-		}
-	}
-	return total
 }
 
 // rowOpts 是摊平时的选项，见 Rows / CompactRows。
@@ -677,12 +512,18 @@ func (o *rowOpts) merges(d *Node) bool {
 }
 
 func (t *Tree) treeRows(n *Node, depth int, o *rowOpts, rows []Row) []Row {
-	paths := n.filePaths()
-	links := t.dirLinks(paths)
+	paths := n.FilePaths()
+	var links []string // 画成目录行的符号链接，按名字的顺序插在子目录之间
+	if len(t.Links) > 0 {
+		for _, p := range paths {
+			if t.DirLink(p) {
+				links = append(links, p)
+			}
+		}
+	}
 	for _, d := range n.Dirs {
-		for len(links) > 0 && LessName(n.Files[links[0]], d.Name) < 0 {
-			idx := links[0]
-			rows = t.linkRow(paths[idx], n.Files[idx], depth, o, rows)
+		for len(links) > 0 && LessName(BaseName(links[0]), d.Name) < 0 {
+			rows = t.linkRow(links[0], depth, o, rows)
 			links = links[1:]
 		}
 		var chain []string
@@ -705,54 +546,26 @@ func (t *Tree) treeRows(n *Node, depth int, o *rowOpts, rows []Row) []Row {
 			rows = t.treeRows(d, depth+1, o, rows)
 		}
 	}
-	for _, idx := range links {
-		rows = t.linkRow(paths[idx], n.Files[idx], depth, o, rows)
+	for _, p := range links {
+		rows = t.linkRow(p, depth, o, rows)
 	}
-	hasLinks := len(t.Links)+len(t.lazyLinks) > 0
-	hasIgnored := len(t.Ignored) > 0
-	hasSubs := len(t.Subs) > 0
-	hasCodes := len(o.codes) > 0
-	for i, name := range n.Files {
-		p := paths[i]
-		if hasLinks && t.DirLink(p) {
+	for i, p := range paths {
+		if t.DirLink(p) {
 			continue
 		}
-		if hasIgnored {
-			if _, ig := t.Ignored[p]; ig {
-				rows = append(rows, Row{Path: p, Name: name, Depth: depth, Ignored: true})
-				continue
-			}
+		row := Row{Path: p, Name: n.Files[i], Depth: depth}
+		if _, row.Ignored = t.Ignored[p]; !row.Ignored {
+			row.Code, row.Sub = o.codes[p], t.Subs[p]
 		}
-		var code, sub byte
-		if hasCodes {
-			code = o.codes[p]
-		}
-		if hasSubs {
-			sub = t.Subs[p]
-		}
-		rows = append(rows, Row{Path: p, Name: name, Depth: depth, Code: code, Sub: sub})
+		rows = append(rows, row)
 	}
 	return rows
 }
 
-// dirLinks 是目录里画成目录行的符号链接（Link.Expands）在 n.Files 中的下标，按名字的顺序；没有为 nil。
-func (t *Tree) dirLinks(paths []string) []int {
-	if len(t.Links) == 0 {
-		return nil
-	}
-	var idxs []int
-	for i, p := range paths {
-		if t.DirLink(p) {
-			idxs = append(idxs, i)
-		}
-	}
-	return idxs
-}
-
 // linkRow 是树里指向目录的链接 p 那行（目录行，git 状态字母照文件那样给），展开着时接着是读到的那层。
-func (t *Tree) linkRow(p, name string, depth int, o *rowOpts, rows []Row) []Row {
+func (t *Tree) linkRow(p string, depth int, o *rowOpts, rows []Row) []Row {
 	open := t.Open[p]
-	rows = append(rows, Row{Path: p, Name: name, Depth: depth, Dir: true, Open: open, Code: o.codes[p]})
+	rows = append(rows, Row{Path: p, Name: BaseName(p), Depth: depth, Dir: true, Open: open, Code: o.codes[p]})
 	if open {
 		rows = t.lazyRows(p, depth+1, false, true, rows)
 	}
@@ -796,13 +609,9 @@ func (t *Tree) Match(pat fuzzy.Pattern, yield func(Scored)) {
 	if t.Root == nil {
 		return
 	}
-	hasLinks := len(t.Links)+len(t.lazyLinks) > 0
-	t.matchNode(t.Root, &pat, hasLinks, yield)
-	if len(t.Lazy) == 0 {
-		return
-	}
+	t.matchNode(t.Root, pat, yield)
 	for _, d := range slices.Sorted(maps.Keys(t.Lazy)) {
-		if hasLinks && t.throughLink(d) {
+		if t.throughLink(d) {
 			continue
 		}
 		for _, name := range t.Lazy[d] {
@@ -818,16 +627,16 @@ func (t *Tree) Match(pat fuzzy.Pattern, yield func(Scored)) {
 	}
 }
 
-func (t *Tree) matchNode(n *Node, pat *fuzzy.Pattern, hasLinks bool, yield func(Scored)) {
+func (t *Tree) matchNode(n *Node, pat fuzzy.Pattern, yield func(Scored)) {
 	for _, d := range n.Dirs {
-		t.matchNode(d, pat, hasLinks, yield)
+		t.matchNode(d, pat, yield)
 	}
 	name := 0 // 文件名在完整路径里开始的地方
 	if n.Path != "" {
 		name = len(n.Path) + 1
 	}
-	for _, p := range n.filePaths() {
-		if sc, ok := pat.ScorePath(p, name); ok && (!hasLinks || !t.DirLink(p)) {
+	for _, p := range n.FilePaths() {
+		if sc, ok := pat.ScorePath(p, name); ok && !t.DirLink(p) {
 			yield(Scored{p, int32(sc), int32(name), false})
 		}
 	}
@@ -849,23 +658,26 @@ func (t *Tree) HitRow(pat fuzzy.Pattern, s Scored, depth int, codes map[string]b
 	return row
 }
 
-// filePaths 是 n.Files 的完整路径（筛选每敲一个字都要比一遍所有文件，不每次都拼）。
-func (n *Node) filePaths() []string {
+// FilePaths 是 n.Files 的仓库内完整路径（筛选每敲一个字都要比一遍所有文件，不每次都拼）。只读。
+func (n *Node) FilePaths() []string {
 	if len(n.paths) != len(n.Files) {
-		if len(n.Files) == 0 {
-			n.paths = nil
-		} else {
-			n.paths = make([]string, len(n.Files))
-			for i, name := range n.Files {
-				n.paths[i] = JoinPath(n.Path, name)
-			}
+		n.paths = make([]string, len(n.Files))
+		for i, name := range n.Files {
+			n.paths[i] = JoinPath(n.Path, name)
 		}
 	}
 	return n.paths
 }
 
-// FilePaths 返回 n.Files 对应的仓库内完整路径切片（只读，调用方勿修改）。
-func (n *Node) FilePaths() []string { return n.filePaths() }
+// file 是文件 name 在 n.Files 里的下标；没有时 ok 为假，给的是该插在哪里。
+func (n *Node) file(name string) (i int, ok bool) {
+	return slices.BinarySearchFunc(n.Files, name, LessName)
+}
+
+// dir 同 file，找子目录。
+func (n *Node) dir(name string) (i int, ok bool) {
+	return slices.BinarySearchFunc(n.Dirs, name, func(d *Node, name string) int { return LessName(d.Name, name) })
+}
 
 // Toggle 展开或收起一个目录。
 func (t *Tree) Toggle(p string) {
@@ -938,7 +750,7 @@ func (t *Tree) Has(p string) bool {
 	if n == nil {
 		return false
 	}
-	_, ok := slices.BinarySearchFunc(n.Files, BaseName(p), LessName)
+	_, ok := n.file(BaseName(p))
 	return ok
 }
 
@@ -957,7 +769,7 @@ func (t *Tree) Apply(added, removed, unlinked []string, links map[string]Link) b
 		if n == nil {
 			continue
 		}
-		i, ok := slices.BinarySearchFunc(n.Files, BaseName(p), LessName)
+		i, ok := n.file(BaseName(p))
 		if !ok {
 			continue
 		}
@@ -975,7 +787,7 @@ func (t *Tree) Apply(added, removed, unlinked []string, links map[string]Link) b
 		}
 		n := t.mkdirs(DirOf(p))
 		name := BaseName(p)
-		i, _ := slices.BinarySearchFunc(n.Files, name, LessName)
+		i, _ := n.file(name)
 		n.Files, n.paths = slices.Insert(n.Files, i, name), nil
 		add = append(add, p)
 	}
@@ -1002,12 +814,7 @@ func (t *Tree) Apply(added, removed, unlinked []string, links map[string]Link) b
 		}
 		return relinked
 	}
-	paths := make([]string, 0, max(0, len(t.Paths)-len(gone)+len(add)))
-	for _, p := range t.Paths {
-		if !gone[p] {
-			paths = append(paths, p)
-		}
-	}
+	paths := slices.DeleteFunc(slices.Clone(t.Paths), func(p string) bool { return gone[p] })
 	t.Paths = append(paths, add...)
 	t.Count = len(t.Paths)
 	t.Version++
@@ -1033,7 +840,7 @@ func (t *Tree) mkdirs(dir string) *Node {
 		return n
 	}
 	for _, part := range strings.Split(dir, "/") {
-		i, ok := slices.BinarySearchFunc(n.Dirs, part, func(d *Node, name string) int { return LessName(d.Name, name) })
+		i, ok := n.dir(part)
 		if !ok {
 			n.Dirs = slices.Insert(n.Dirs, i, &Node{Name: part, Path: JoinPath(n.Path, part)})
 		}
@@ -1066,160 +873,147 @@ type Delta struct {
 // 不列 .DS_Store。只读磁盘和树，在后台调：t 是 Snapshot 拷出来的一份（主线程上的树这期间照样会改）；
 // root 是仓库根的磁盘路径。
 func (t *Tree) Diff(root string, dirs, paths []string) Delta {
-	var d Delta
 	if t.Root == nil {
 		return Delta{Full: true}
 	}
-	disk := func(p string) string { return filepath.Join(root, filepath.FromSlash(p)) }
-	walked := map[string]map[string]fs.FileMode{} // 读过的目录 → 磁盘上的精确名字和类型（复用于 Links 和 paths 检查）
-	readDir := func(dir string) (map[string]fs.FileMode, bool) {
-		if seen, ok := walked[dir]; ok {
-			return seen, seen != nil
-		}
-		ents, err := os.ReadDir(disk(dir))
-		if err != nil {
-			walked[dir] = nil
-			return nil, false
-		}
-		seen := make(map[string]fs.FileMode, len(ents))
-		for _, e := range ents {
-			if e.Name() != ".DS_Store" {
-				seen[e.Name()] = e.Type()
-			}
-		}
-		walked[dir] = seen
-		return seen, true
-	}
-	var walk func(n *Node) bool
-	walk = func(n *Node) bool {
-		if slices.Contains(n.Files, "") {
-			return true // 未跟踪的嵌套仓库（ls-files 里是一条 "x/"）：git 不往里列，这里也不看
-		}
-		seen, ok := readDir(n.Path)
-		if !ok {
-			return false
-		}
-		known := make(map[string]bool, len(n.Files)+len(n.Dirs))
-		for _, f := range n.Files {
-			known[f] = true
-			switch typ, ok := seen[f]; {
-			case !ok:
-				d.Removed = append(d.Removed, JoinPath(n.Path, f))
-			case typ.IsDir():
-				return false // 文件在磁盘上被换成了目录：整棵重读
-			case typ&fs.ModeSymlink != 0:
-				if p := JoinPath(n.Path, f); !hasKey(t.Links, p) {
-					d.Relinked = append(d.Relinked, p)
-				}
-			}
-		}
-		for _, sub := range n.Dirs {
-			known[sub.Name] = true
-			if typ, ok := seen[sub.Name]; !ok || !typ.IsDir() {
-				return false
-			}
-			if !sub.Ignored && !walk(sub) {
-				return false
-			}
-		}
-		for name, typ := range seen {
-			if known[name] {
-				continue
-			}
-			if p := JoinPath(n.Path, name); typ.IsDir() {
-				d.NewDirs = append(d.NewDirs, p)
-			} else {
-				d.Added = append(d.Added, p)
-			}
-		}
-		return true
-	}
+	d := differ{t: t, root: root, read: map[string]map[string]fs.FileMode{}}
 	for _, dir := range dirs {
-		fi, err := os.Lstat(disk(dir))
+		fi, err := os.Lstat(d.disk(dir))
 		switch n := t.Dir(dir); {
 		case n == nil && err == nil && fi.IsDir():
 			d.NewDirs = append(d.NewDirs, dir)
 		case n == nil:
 			// 不在树里的目录没了（被忽略的、空的）：树不用动
-		case err != nil || !fi.IsDir() || !walk(n):
+		case err != nil || !fi.IsDir() || !d.dir(n):
 			return Delta{Full: true}
 		}
 	}
 	for _, p := range paths {
-		parent, base := DirOf(p), BaseName(p)
-		if base == "" || base == ".DS_Store" {
-			continue
-		}
-		has := t.Has(p)
-		isDirNode := t.Dir(p) != nil
-		// 通过父目录的真实目录项比对精确大小写：识别 APFS 仅改大小写的重命名以及文件↔目录替换。
-		seen, ok := readDir(parent)
-		if !ok {
-			if isDirNode {
-				return Delta{Full: true}
-			}
-			if has {
-				d.Removed = append(d.Removed, p)
-			}
-			continue
-		}
-		typ, exact := seen[base]
-		if isDirNode {
-			if !exact || !typ.IsDir() {
-				return Delta{Full: true}
-			}
-			continue
-		}
-		switch {
-		case exact && has && typ.IsDir():
-			return Delta{Full: true} // 树里的文件被同名目录替换
-		case exact && !has && typ.IsDir():
-			d.NewDirs = append(d.NewDirs, p)
-		case exact && !has:
-			d.Added = append(d.Added, p)
-			// 大小写不敏感文件系统上若树里存在仅大小写不同但磁盘上已不在的旧文件，一并标为删除
-			if pn := t.Dir(parent); pn != nil {
-				for _, f := range pn.Files {
-					if f != base && strings.EqualFold(f, base) {
-						if _, still := seen[f]; !still {
-							d.Removed = append(d.Removed, JoinPath(parent, f))
-						}
-					}
-				}
-			}
-		case !exact && has:
-			d.Removed = append(d.Removed, p)
-			// 仅改大小写重命名时，即便事件只报了旧名字，也把磁盘上对应的新名字补进 Added/NewDirs
-			for name, nt := range seen {
-				if name != base && strings.EqualFold(name, base) {
-					q := JoinPath(parent, name)
-					if nt.IsDir() {
-						if t.Dir(q) == nil {
-							d.NewDirs = append(d.NewDirs, q)
-						}
-					} else if !t.Has(q) {
-						d.Added = append(d.Added, q)
-					}
-				}
-			}
-		case exact && has && typ&fs.ModeSymlink != 0:
-			d.Relinked = append(d.Relinked, p) // 提示的链接重读一次：ln -sf 换了指向的也认得出
-		case exact && has && hasKey(t.Links, p):
-			d.Unlinked = append(d.Unlinked, p)
+		if base := BaseName(p); base != "" && base != ".DS_Store" && !d.hint(p) {
+			return Delta{Full: true}
 		}
 	}
 	for p := range t.Links {
-		if seen := walked[DirOf(p)]; seen != nil {
-			if typ, ok := seen[BaseName(p)]; ok && typ&fs.ModeSymlink == 0 {
-				d.Unlinked = append(d.Unlinked, p)
-			}
+		if typ, ok := d.read[DirOf(p)][BaseName(p)]; ok && typ&fs.ModeSymlink == 0 {
+			d.Unlinked = append(d.Unlinked, p)
 		}
 	}
 	for _, l := range []*[]string{&d.Added, &d.Removed, &d.NewDirs, &d.Relinked, &d.Unlinked} {
 		slices.Sort(*l)
 		*l = slices.Compact(*l)
 	}
-	return d
+	return d.Delta
+}
+
+// differ 是一次 Diff。它的方法返回假是要整棵重读（Delta.Full）。
+type differ struct {
+	Delta
+	t    *Tree
+	root string
+	read map[string]map[string]fs.FileMode // 读过的目录 → 磁盘上的名字和类型；读不了的是 nil
+}
+
+func (d *differ) disk(p string) string { return filepath.Join(d.root, filepath.FromSlash(p)) }
+
+// names 是目录 dir 在磁盘上的名字和类型，读不了为 nil。
+func (d *differ) names(dir string) map[string]fs.FileMode {
+	seen, ok := d.read[dir]
+	if ok {
+		return seen
+	}
+	if ents, err := os.ReadDir(d.disk(dir)); err == nil {
+		seen = make(map[string]fs.FileMode, len(ents))
+		for _, e := range ents {
+			if e.Name() != ".DS_Store" {
+				seen[e.Name()] = e.Type()
+			}
+		}
+	}
+	d.read[dir] = seen
+	return seen
+}
+
+// dir 比目录 n 和它下面在树里的目录。
+func (d *differ) dir(n *Node) bool {
+	if slices.Contains(n.Files, "") {
+		return true // 未跟踪的嵌套仓库（ls-files 里是一条 "x/"）：git 不往里列，这里也不看
+	}
+	seen := d.names(n.Path)
+	if seen == nil {
+		return false
+	}
+	known := make(map[string]bool, len(n.Files)+len(n.Dirs))
+	for _, f := range n.Files {
+		known[f] = true
+		switch typ, ok := seen[f]; {
+		case !ok:
+			d.Removed = append(d.Removed, JoinPath(n.Path, f))
+		case typ.IsDir():
+			return false // 文件换成了目录
+		case typ&fs.ModeSymlink != 0:
+			if p := JoinPath(n.Path, f); !hasKey(d.t.Links, p) {
+				d.Relinked = append(d.Relinked, p)
+			}
+		}
+	}
+	for _, sub := range n.Dirs {
+		known[sub.Name] = true
+		if !seen[sub.Name].IsDir() || !sub.Ignored && !d.dir(sub) {
+			return false
+		}
+	}
+	for name, typ := range seen {
+		if !known[name] {
+			d.add(JoinPath(n.Path, name), typ)
+		}
+	}
+	return true
+}
+
+// add 记下磁盘上有、树里没有的 p。
+func (d *differ) add(p string, typ fs.FileMode) {
+	if typ.IsDir() {
+		d.NewDirs = append(d.NewDirs, p)
+	} else {
+		d.Added = append(d.Added, p)
+	}
+}
+
+// hint 比提示的那个路径 p。磁盘上有没有看的是它那层目录列出来的名字，不是 Lstat：APFS 不分大小写，
+// foo.go 改名成 Foo.go 以后 Lstat("foo.go") 照样有。
+func (d *differ) hint(p string) bool {
+	parent, base := DirOf(p), BaseName(p)
+	seen := d.names(parent)
+	typ, onDisk := seen[base]
+	inTree := d.t.Has(p)
+	switch {
+	case d.t.Dir(p) != nil:
+		return onDisk && typ.IsDir()
+	case onDisk && inTree:
+		if typ&fs.ModeSymlink != 0 {
+			d.Relinked = append(d.Relinked, p) // 提示的链接重读一次：ln -sf 换了指向的也认得出
+		}
+		return !typ.IsDir()
+	case onDisk:
+		d.add(p, typ)
+		// 只改大小写的改名可能只提示新名字：树里的旧名字也没了
+		if n := d.t.Dir(parent); n != nil {
+			for _, f := range n.Files {
+				if strings.EqualFold(f, base) && !hasKey(seen, f) {
+					d.Removed = append(d.Removed, JoinPath(parent, f))
+				}
+			}
+		}
+	case inTree:
+		d.Removed = append(d.Removed, p)
+		// 也可能只提示旧名字：磁盘上的新名字还没在树里
+		for name, typ := range seen {
+			if q := JoinPath(parent, name); strings.EqualFold(name, base) && !d.t.Has(q) && d.t.Dir(q) == nil {
+				d.add(q, typ)
+			}
+		}
+	}
+	return true
 }
 
 // MaxEmptyScan 是后台整棵找空目录的仓库最多有几个文件：再多的整棵 find 一遍太久，改成展开到哪一层读哪一层
@@ -1377,16 +1171,6 @@ func (t *Tree) Removed(p string) {
 // .git 不列也不进，不列 .DS_Store；读不了的子目录跳过；最多 WalkCap 个文件。
 // 只读磁盘，可以在后台调用；ctx 取消了就停下返回它的错。
 func Walk(ctx context.Context, root string) (paths, dirs, links, lazy []string, err error) {
-	cleanRoot := filepath.Clean(root)
-	var prefix string
-	if cleanRoot != "." {
-		sep := string(filepath.Separator)
-		if strings.HasSuffix(cleanRoot, sep) {
-			prefix = cleanRoot
-		} else {
-			prefix = cleanRoot + sep
-		}
-	}
 	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -1394,17 +1178,8 @@ func Walk(ctx context.Context, root string) (paths, dirs, links, lazy []string, 
 		if p == root {
 			return err
 		}
-		var rel string
-		if prefix == "" {
-			rel = p
-		} else if strings.HasPrefix(p, prefix) {
-			rel = p[len(prefix):]
-		} else {
-			rel, _ = filepath.Rel(root, p)
-		}
-		if filepath.Separator != '/' {
-			rel = filepath.ToSlash(rel)
-		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			switch name := d.Name(); {
 			case name == ".git" || err != nil:
@@ -1419,15 +1194,15 @@ func Walk(ctx context.Context, root string) (paths, dirs, links, lazy []string, 
 		if err != nil || d.Name() == ".DS_Store" {
 			return nil
 		}
-		typ := d.Type()
-		if !typ.IsRegular() && typ&fs.ModeSymlink == 0 {
-			return nil // 跳过命名管道、套接字、设备节点等特殊文件，避免非 Git 搜索或打开时阻塞
+		link := d.Type()&fs.ModeSymlink != 0
+		if !link && !d.Type().IsRegular() {
+			return nil // 命名管道、套接字、设备：打开会卡住
 		}
 		if len(paths) >= WalkCap {
 			return filepath.SkipAll
 		}
 		paths = append(paths, rel)
-		if typ&fs.ModeSymlink != 0 {
+		if link {
 			links = append(links, rel)
 		}
 		return nil
@@ -1440,7 +1215,8 @@ func Walk(ctx context.Context, root string) (paths, dirs, links, lazy []string, 
 
 // Under 是 p 是 dir 本身或在它下面。
 func Under(p, dir string) bool {
-	return p == dir || len(p) > len(dir) && p[len(dir)] == '/' && strings.HasPrefix(p, dir)
+	rest, ok := strings.CutPrefix(p, dir)
+	return ok && (rest == "" || rest[0] == '/')
 }
 
 func movePaths[V any](m map[string]V, from, to string) map[string]V {
@@ -1473,13 +1249,13 @@ func (t *Tree) Snapshot(dirs, paths []string) *Tree {
 		if p == "" {
 			return src, dst
 		}
-		for _, part := range strings.Split(p, "/") {
-			i, ok := slices.BinarySearchFunc(src.Dirs, part, func(d *Node, name string) int { return LessName(d.Name, name) })
+		for part := range strings.SplitSeq(p, "/") {
+			i, ok := src.dir(part)
 			if !ok {
 				return nil, nil
 			}
 			src = src.Dirs[i]
-			j, ok := slices.BinarySearchFunc(dst.Dirs, part, func(d *Node, name string) int { return LessName(d.Name, name) })
+			j, ok := dst.dir(part)
 			if !ok {
 				dst.Dirs = slices.Insert(dst.Dirs, j, shell(src))
 			}
@@ -1505,10 +1281,7 @@ func (t *Tree) Snapshot(dirs, paths []string) *Tree {
 		if src, dst := chain(DirOf(p)); src != nil && dst.Files == nil {
 			dst.Files = slices.Clone(src.Files)
 		}
-		if p != "" {
-			// p 本身在树里可能是目录节点：一并拷进快照，让 Snapshot().Diff 识别“目录被同名文件替换”
-			chain(p)
-		}
+		chain(p) // p 在树里可能是目录：也拷过去，Diff 才认得出它被换成了文件
 	}
 	return s
 }
@@ -1519,20 +1292,12 @@ func (t *Tree) Dir(p string) *Node {
 	if n == nil || p == "" {
 		return n
 	}
-	for {
-		slash := strings.IndexByte(p, '/')
-		part := p
-		if slash >= 0 {
-			part = p[:slash]
-		}
-		i, ok := slices.BinarySearchFunc(n.Dirs, part, func(d *Node, name string) int { return LessName(d.Name, name) })
+	for part := range strings.SplitSeq(p, "/") {
+		i, ok := n.dir(part)
 		if !ok {
 			return nil
 		}
 		n = n.Dirs[i]
-		if slash < 0 {
-			return n
-		}
-		p = p[slash+1:]
 	}
+	return n
 }

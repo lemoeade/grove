@@ -1003,8 +1003,8 @@ func TestDiffCaseOnlyRenameAndKindFlip(t *testing.T) {
 	}
 }
 
-// ReadLazy 在树版本未变化时 O(1) 跳过扫描 Open，Toggle / Done / Apply 改变状态后仍正常按需读取。
-func TestReadLazySkipsWhenVersionUnchanged(t *testing.T) {
+// ReadLazy 每次画都调：读过了、树没变就不再读，展开了里面的目录又读。
+func TestReadLazyOnce(t *testing.T) {
 	root := t.TempDir()
 	for _, p := range []string{"ignored/a.txt", "ignored/sub/b.txt", "keep.go"} {
 		abs := filepath.Join(root, filepath.FromSlash(p))
@@ -1017,22 +1017,12 @@ func TestReadLazySkipsWhenVersionUnchanged(t *testing.T) {
 	}
 	var tr Tree
 	tr.Done(tr.Start(), []string{"keep.go"}, nil, []string{"ignored/"})
-	for i := range 200 {
-		tr.SetOpen(filepath.ToSlash(filepath.Join("fake", string(rune('a'+i%26)), string(rune('a'+i/26)))), true)
-	}
 	tr.SetOpen("ignored", true)
 	if !tr.ReadLazy(root) {
 		t.Fatal("首次展开被忽略目录应读取")
 	}
 	if tr.ReadLazy(root) {
 		t.Fatal("无变更再次调用 ReadLazy 应直接返回 false")
-	}
-	if n := testing.AllocsPerRun(50, func() {
-		if tr.ReadLazy(root) {
-			t.Fatal("不应再次读取")
-		}
-	}); n != 0 {
-		t.Errorf("版本未变时 ReadLazy 分配了 %v 次", n)
 	}
 	// 展开子目录后必须能正常读取
 	tr.SetOpen("ignored/sub", true)
@@ -1044,34 +1034,21 @@ func TestReadLazySkipsWhenVersionUnchanged(t *testing.T) {
 	}
 }
 
-// LessName 在混合大小写 ASCII 上零分配，且和原来的小写比较结果一致；Dir / Has 二分查找正确。
-func TestLessNameZeroAllocAndBinarySearch(t *testing.T) {
-	pairs := [][2]string{
+// LessName 先不分大小写再分；Dir / Has 按它二分查找。
+func TestLessName(t *testing.T) {
+	for _, p := range [][2]string{
 		{"Alpha.go", "beta.go"},
 		{"README.md", "readme.md"},
 		{"a_1.go", "A_2.go"},
-		{"Z.go", "a.go"},
-		{"same", "same"},
+		{"a.go", "Z.go"},
 		{"Same", "same"},
+		{"same", "Same.go"},
 		{"中文A", "中文b"},
 		{"Ä.txt", "ä.txt"},
-	}
-	for _, p := range pairs {
-		got := LessName(p[0], p[1])
-		la, lb := strings.ToLower(p[0]), strings.ToLower(p[1])
-		want := strings.Compare(la, lb)
-		if want == 0 {
-			want = strings.Compare(p[0], p[1])
+	} {
+		if LessName(p[0], p[1]) >= 0 || LessName(p[1], p[0]) <= 0 || LessName(p[0], p[0]) != 0 {
+			t.Errorf("%q 没排在 %q 前面", p[0], p[1])
 		}
-		if (got < 0) != (want < 0) || (got > 0) != (want > 0) {
-			t.Errorf("LessName(%q, %q) = %d，要 %d", p[0], p[1], got, want)
-		}
-	}
-	if n := testing.AllocsPerRun(50, func() {
-		_ = LessName("MyComponent.tsx", "mycomponent.tsx")
-		_ = LessName("AlphaBeta.go", "alphaGamma.go")
-	}); n != 0 {
-		t.Errorf("LessName ASCII 分配了 %v 次", n)
 	}
 
 	var tr Tree
@@ -1084,45 +1061,28 @@ func TestLessNameZeroAllocAndBinarySearch(t *testing.T) {
 	}
 }
 
-// Under 零分配且与 p == dir || strings.HasPrefix(p, dir+"/") 完全等价；空 Marks 零分配。
-func TestUnderAndEmptyMarksZeroAlloc(t *testing.T) {
-	cases := [][2]string{
-		{"", ""},
-		{"a", ""},
-		{"/a", ""},
-		{"a", "a"},
-		{"a/", "a"},
-		{"a/b", "a"},
-		{"ab", "a"},
-		{"a/b/c", "a/b"},
-		{"a/bc", "a/b"},
-		{"a", "a/b"},
-	}
-	for _, c := range cases {
-		want := c[0] == c[1] || strings.HasPrefix(c[0], c[1]+"/")
-		if got := Under(c[0], c[1]); got != want {
-			t.Errorf("Under(%q, %q) = %v，要 %v", c[0], c[1], got, want)
+func TestUnder(t *testing.T) {
+	for _, c := range []struct {
+		p, dir string
+		want   bool
+	}{
+		{"a", "a", true},
+		{"a/", "a", true},
+		{"a/b", "a", true},
+		{"a/b/c", "a/b", true},
+		{"ab", "a", false},
+		{"a/bc", "a/b", false},
+		{"a", "a/b", false},
+		{"a", "", false},
+	} {
+		if got := Under(c.p, c.dir); got != c.want {
+			t.Errorf("Under(%q, %q) = %v，要 %v", c.p, c.dir, got, c.want)
 		}
-	}
-	if n := testing.AllocsPerRun(50, func() {
-		_ = Under("internal/files/files.go", "internal/files")
-		_ = Under("internal/files_extra/a.go", "internal/files")
-		_ = Under("internal/files", "internal/files")
-	}); n != 0 {
-		t.Errorf("Under 分配了 %v 次", n)
-	}
-	if c, m := Marks(nil); c != nil || m != nil {
-		t.Errorf("Marks(nil) = %v, %v", c, m)
-	}
-	if n := testing.AllocsPerRun(50, func() {
-		_, _ = Marks(nil)
-	}); n != 0 {
-		t.Errorf("Marks(nil) 分配了 %v 次", n)
 	}
 }
 
-// Build 封顶切片容量：对相邻节点做 Apply 增删或直接 append(n.Files, ...) 绝不串改兄弟节点，且 FilePaths 自动同步。
-func TestBuildCappedCapAndApplyIsolation(t *testing.T) {
+// 改一个目录（Apply 增删、直接往 Files 里加）不动旁边的目录，FilePaths 跟着 Files 变。
+func TestApplyIsolation(t *testing.T) {
 	var tr Tree
 	tr.Done(tr.Start(), []string{
 		"a/f1.go", "a/f2.go",
@@ -1132,17 +1092,6 @@ func TestBuildCappedCapAndApplyIsolation(t *testing.T) {
 	}, nil, nil)
 
 	na, nb, nc := tr.Dir("a"), tr.Dir("b"), tr.Dir("c")
-	for _, n := range []*Node{tr.Root, na, nb, nc} {
-		if cap(n.Files) != len(n.Files) {
-			t.Errorf("%q Files cap=%d != len=%d", n.Path, cap(n.Files), len(n.Files))
-		}
-		if cap(n.Dirs) != len(n.Dirs) {
-			t.Errorf("%q Dirs cap=%d != len=%d", n.Path, cap(n.Dirs), len(n.Dirs))
-		}
-		if cap(n.paths) != len(n.paths) {
-			t.Errorf("%q paths cap=%d != len=%d", n.Path, cap(n.paths), len(n.paths))
-		}
-	}
 	if !slices.Equal(na.FilePaths(), []string{"a/f1.go", "a/f2.go"}) {
 		t.Errorf("na.FilePaths = %v", na.FilePaths())
 	}
