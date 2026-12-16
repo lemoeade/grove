@@ -43,7 +43,7 @@ const (
 	imageRetry        = time.Minute     // 网上的读不到：过这么久再试
 	imageFetchers     = 6               // 同时取几张网上的
 	imageDecoders     = 4               // 同时读、解几张（本地文件和取回来的）：一页几百张图也不会一起占着内存
-	imageHold         = 2 * time.Second // 这么久里画过（或刚读好）的不挤：屏幕上的图一张就超过上限时，挤掉了下一帧又得重读
+	imageHold         = 2 * time.Second // 这么久里画过（或刚读好）的不挤；隔这么久再要图算新的一轮（imageCache.ask）
 )
 
 // MDImage 是预览里的一张图片：Src 拿去画，W、H 是它本来的大小（DIP）；读不出来时 Err 不为空。
@@ -122,6 +122,7 @@ type imageCache struct {
 	dec      chan struct{} // 读、解图片的名额（imageDecoders）
 	pathKeys map[imgPathKey]imgPathVal
 	squeezed map[string]squeeze // 键同 imgCacheKey.key
+	round    time.Time          // 这一轮要图是什么时候开始的（trim）
 }
 
 // squeeze 是在画着却放不下、刚挤掉的一张位图（trim）：马上又要它，就缩到最长边 side 再解，版面上还是 w×h。
@@ -148,6 +149,8 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	ks := imgCacheKey{key: baseKey, scale: scale}
 	images := md.a.W.Proc.shared.images
 	images.mu.Lock()
+	now := time.Now()
+	images.ask(now)
 	e, ok := images.m[k0]
 	if !ok && scale > 0 {
 		e, ok = images.m[ks]
@@ -158,12 +161,9 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 			images.mu.Unlock()
 			return nil, false
 		}
-		if now := time.Now(); en.expires.IsZero() || now.Before(en.expires) {
+		if en.expires.IsZero() || now.Before(en.expires) {
 			images.lru.MoveToFront(e)
 			en.used = now
-			if images.bytes > imageCacheBytes || images.lru.Len() > imageMaxEntries {
-				images.trim(now) // 先前屏幕上的图撑过了上限：没在画的现在挤掉
-			}
 			images.mu.Unlock()
 			return en.img, true
 		}
@@ -173,7 +173,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	images.m[k0] = images.lru.PushFront(en)
 	sq := images.squeezed[baseKey]
 	delete(images.squeezed, baseKey)
-	if time.Since(sq.at) >= imageHold {
+	if now.Sub(sq.at) >= imageHold {
 		sq = squeeze{} // 早不画了，现在多半放得下
 	}
 	images.mu.Unlock()
@@ -477,13 +477,26 @@ func decodeDataURL(u string) ([]byte, error) {
 	return data, nil
 }
 
-// trim 挤掉最久没用的直到在上限里，imageHold 里画过的留着。光这些就超过 imageHardMaxBytes 的，从最大的位图挤起，记进
+// ask 在每次要图时调。预览不是每一帧都要，窗口有动静了才把露着的图挨个要一遍：离这一轮开始过了 imageHold 就是新的一轮，
+// 上一轮要过的还在屏幕上，更早的这时挤掉。c.mu 锁着。
+func (c *imageCache) ask(now time.Time) {
+	if now.Sub(c.round) >= imageHold {
+		c.trim(now)
+		c.round = now
+	}
+}
+
+// trim 挤掉最久没用的直到在上限里，这一轮开始以后、imageHold 里用过的留着。光这些就超过 imageHardMaxBytes 的，从最大的位图挤起，记进
 // squeezed：还在画的马上又会来要，那时缩小一半再解，几轮就都放得下。只挤不缩的话，一屏的图合起来超过上限就每一拍都在重读。
-// 缩不了的（矢量图、渲染器画的）留着。images.mu 锁着。
+// 缩不了的（矢量图、渲染器画的）留着。c.mu 锁着。
 func (c *imageCache) trim(now time.Time) {
+	keep := now.Add(-imageHold)
+	if c.round.Before(keep) {
+		keep = c.round
+	}
 	for e := c.lru.Back(); e != nil && (c.bytes > imageCacheBytes || c.lru.Len() > imageMaxEntries); {
 		prev := e.Prev()
-		if en := e.Value.(*imageEntry); en.done && now.Sub(en.used) >= imageHold {
+		if en := e.Value.(*imageEntry); en.done && en.used.Before(keep) {
 			c.drop(e)
 		}
 		e = prev
@@ -558,6 +571,6 @@ func (p *Process) ForgetImages() {
 	clear(images.m)
 	clear(images.pathKeys)
 	clear(images.squeezed)
-	images.bytes = 0
+	images.bytes, images.round = 0, time.Time{}
 	images.mu.Unlock()
 }

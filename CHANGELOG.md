@@ -80,6 +80,8 @@ What changed in each version, newest first.
 - A Markdown preview with several large images no longer decodes them over and over. A README with seven Retina
   screenshots kept two to three CPU cores busy for as long as its window was covered, and so did images that together
   take more than 96 MB when all are on screen. A document with many large Mermaid diagrams had the same problem.
+  With more than 48 MB of images on screen (three such screenshots), some were also decoded again each time the window
+  did something after a pause.
 - Markdown preview: an HTML container whose opening tag breaks off right after its name (`<div`, attributes on the next
   line) is laid out like any other.
 - Mermaid is updated to 12.4.1. A state, flowchart, class or ER diagram with a container nested inside itself is drawn

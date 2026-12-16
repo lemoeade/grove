@@ -35,7 +35,7 @@ const (
 	idleMaxBytes = 4 << 20      // 没有预览可见时（TrimIdle）留多少
 	hardMaxBytes = 2 * maxBytes // 硬上限：都在显示（inUse 内）的位图也不超过它，放不下的降了分辨率再画（trim）
 	maxQueue     = 128
-	// inUse 是多久之内取过的算正在显示：挤缓存时不挤它们（超上限也不挤，免得一屏装不下时画了挤、挤了再画转个不停），
+	// inUse 是多久之内取过的算正在显示（shown）：挤缓存时不挤它们（超上限也不挤，免得一屏装不下时画了挤、挤了再画转个不停），
 	// 闲下来（idle）再挤到上限里。
 	inUse = 2 * time.Second
 	// MaxPixels 是一张位图最多多少像素（4 字节一个）：超了按比例降分辨率，免得一张大图吃掉整个缓存。
@@ -187,6 +187,7 @@ type Renderer struct {
 	queued   map[key]bool
 	waiters  map[key][]chan struct{} // Wait 等着的：渲染完（不管成败）关掉
 	squeezed map[key]squeeze
+	round    time.Time // 这一轮 Get 是什么时候开始的（shown）
 	running  bool
 	timer    *time.Timer
 	gen      uint64
@@ -214,6 +215,9 @@ func (r *Renderer) Get(q Request) (res Result, ok bool) {
 	defer r.mu.Unlock()
 	if r.closed {
 		return Result{}, false
+	}
+	if now := time.Now(); now.Sub(r.round) >= inUse {
+		r.round = now
 	}
 	if res, ok := r.cached(k); ok {
 		return res, true
@@ -468,7 +472,7 @@ func errLine(s string) string {
 	return first
 }
 
-// store 把结果放进缓存，挤掉最久没用的直到条数和字节数都在上限里；正在显示的（inUse 之内取过的）不挤。
+// store 把结果放进缓存，挤掉最久没用的直到条数和字节数都在上限里；正在显示的（shown）不挤。
 // retry 的（不是源码的错）retryAfter 之后失效。r.mu 锁着。
 func (r *Renderer) store(k key, res Result, retry bool) {
 	if e, ok := r.cache[k]; ok {
@@ -490,7 +494,17 @@ func (r *Renderer) store(k key, res Result, retry bool) {
 	e := r.lru.PushFront(en)
 	r.cache[k], r.near[k.base] = e, e
 	r.bytes += n
-	r.trim(maxBytes, now.Add(-inUse))
+	r.trim(maxBytes, r.shown())
+}
+
+// shown 是什么时候以后取过的算正在显示：inUse 之内，或这一轮开始以后。预览不是每一帧都取，窗口有动静了才把露着的挨个取
+// 一遍（隔了 inUse 再取是新的一轮）：窗口闲着时早就过了 inUse，图可还在屏幕上。r.mu 锁着。
+func (r *Renderer) shown() time.Time {
+	t := time.Now().Add(-inUse)
+	if !r.round.IsZero() && r.round.Before(t) {
+		return r.round
+	}
+	return t
 }
 
 // trim 挤掉最久没用的，直到条数在 maxEntries、字节数在 limit 里；before 之后取过的不挤（前面的都更近，停）。光这些就超过
@@ -553,7 +567,7 @@ func (r *Renderer) idle() {
 		r.mu.Unlock()
 		return
 	}
-	r.trim(maxBytes, time.Now().Add(-inUse))
+	r.trim(maxBytes, r.shown())
 	be := r.be
 	r.be = nil
 	r.mu.Unlock()

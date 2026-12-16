@@ -36,7 +36,7 @@ func TestMDImageTooManyPixels(t *testing.T) {
 }
 
 // 一张解出来超过缓存上限（48 MB）的图（4032×3024 的手机照片就是）：读好了要能拿到，不能一读好就被挤掉、每帧重读、永远画不出来。
-// 不在画了的，过了 imageHold 再有别的读好就挤掉。
+// 不在画了的，过了两轮就挤掉。
 func TestMDImageBiggerThanCache(t *testing.T) {
 	dir := t.TempDir()
 	var b bytes.Buffer
@@ -67,7 +67,7 @@ func TestMDImageBiggerThanCache(t *testing.T) {
 	if len(images.m) != 1 {
 		t.Fatalf("刚画过的被挤掉了：%d", len(images.m))
 	}
-	images.trim(time.Now().Add(imageHold))
+	images.pass()
 	if len(images.m) != 0 || images.bytes != 0 {
 		t.Fatalf("不画了还留着：%d 张，%d 字节", len(images.m), images.bytes)
 	}
@@ -104,7 +104,7 @@ func TestMDOptionsImageShared(t *testing.T) {
 }
 
 // 矢量图按源文件大小记进缓存：三张 4 MB 的 SVG（导出的图表）不能只当 64 KiB 一张，怎么读都挤不满 48 MB、一直留着。
-// 不在画了、过了 imageHold，缓存要回到上限以内。
+// 不在画了、过了两轮，缓存要回到上限以内。
 func TestMDImageSVGCost(t *testing.T) {
 	dir := t.TempDir()
 	var b strings.Builder
@@ -140,7 +140,7 @@ func TestMDImageSVGCost(t *testing.T) {
 	images := a.W.Proc.shared.images
 	images.mu.Lock()
 	defer images.mu.Unlock()
-	images.trim(time.Now().Add(imageHold))
+	images.pass()
 	if images.bytes > imageCacheBytes || len(images.m) >= len(names) {
 		t.Fatalf("三张大 SVG 都留着：%d 张，记了 %d MB（上限 %d MB）", len(images.m), images.bytes>>20, imageCacheBytes>>20)
 	}
@@ -400,4 +400,64 @@ func TestMDImagesOverHardCap(t *testing.T) {
 		}
 		images.mu.Unlock()
 	}
+}
+
+// 窗口闲了一阵再动一下（每分钟刷新相对时间、按一个键）：预览把一屏的图挨个要一遍。要头一张时别的都好久没要过了，可它们还在
+// 屏幕上，不能挤掉：合起来超过 imageCacheBytes 的（三张 Retina 截图）以前每动一下就重读两张。真的不画了的，下一轮挤掉。
+func TestMDImagesKeptBetweenBeats(t *testing.T) {
+	dir := t.TempDir()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 2880, 1760))); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"a.png", "b.png", "c.png", "d.png"}
+	for _, n := range names {
+		if err := os.WriteFile(filepath.Join(dir, n), b.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, wait := newTestApp(t, testutil.Workspace(t, dir))
+	a.W.Proc.ForgetImages()
+	t.Cleanup(a.W.Proc.ForgetImages)
+	d := docs.NewPath(filepath.Join(dir, "README.md"))
+	images := a.W.Proc.shared.images
+	ask := func(names ...string) (n int) {
+		for _, name := range names {
+			if _, ok := a.MD().PreviewImage(d, name); ok {
+				n++
+			}
+		}
+		return n
+	}
+	quiet := func() { // 过去一分钟，什么也没画
+		images.mu.Lock()
+		defer images.mu.Unlock()
+		for _, e := range images.m {
+			en := e.Value.(*imageEntry)
+			en.used = en.used.Add(-time.Minute)
+		}
+		images.round = images.round.Add(-time.Minute)
+	}
+	wait("都读好", func() bool { return ask(names...) == len(names) })
+	for range 3 {
+		quiet()
+		if n := ask(names...); n != len(names) {
+			t.Fatalf("隔了一分钟再要：%d 张里只剩 %d 张", len(names), n)
+		}
+	}
+	quiet()
+	ask("a.png") // 滚走了，只剩一张
+	quiet()
+	ask("a.png")
+	images.mu.Lock()
+	defer images.mu.Unlock()
+	if images.bytes > imageCacheBytes {
+		t.Errorf("不画了的还留着：%d 张，%d MB", len(images.m), images.bytes>>20)
+	}
+}
+
+// pass 过两轮，缓存里的一张也没再要。c.mu 锁着。
+func (c *imageCache) pass() {
+	c.ask(time.Now().Add(imageHold))
+	c.ask(time.Now().Add(3 * imageHold))
 }

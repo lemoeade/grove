@@ -604,6 +604,51 @@ func TestRenderOverHardCap(t *testing.T) {
 	}
 }
 
+// 窗口闲了一分钟再动一下：正在显示的图这期间没人取过，可还在屏幕上。闲下来（idle）、又画好一张时都不挤它们；
+// 这一轮没取的才挤。
+func TestRenderKeptBetweenBeats(t *testing.T) {
+	r, f, _ := newFake(t)
+	r.Idle = time.Hour
+	var qs []Request
+	for i := range 5 { // 每张 8 MB，一共 40 MB，超过 maxBytes
+		qs = append(qs, Request{Kind: Mermaid, Src: strings.Repeat("x", 98) + fmt.Sprintf("%02d", i), Scale: 10})
+	}
+	ask := func(qs []Request) (n int) {
+		for _, q := range qs {
+			if _, ok := r.Get(q); ok {
+				n++
+			}
+		}
+		return n
+	}
+	eventually(t, "都画好", func() bool { return ask(qs) == len(qs) })
+	quiet := func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for e := r.lru.Front(); e != nil; e = e.Next() {
+			en := e.Value.(*entry)
+			en.used = en.used.Add(-time.Minute)
+		}
+		r.round = r.round.Add(-time.Minute)
+	}
+	settle := func() {
+		eventually(t, "停下来", func() bool { r.mu.Lock(); defer r.mu.Unlock(); return !r.running })
+	}
+	settle()
+	n := len(f.rendered())
+	quiet()
+	r.idle()
+	if got := ask(qs); got != len(qs) || len(f.rendered()) != n {
+		t.Fatalf("隔了一分钟再取：%d 张里只剩 %d 张，重画了 %d 张", len(qs), got, len(f.rendered())-n)
+	}
+	quiet()
+	ask(qs[:1]) // 滚走了，只剩一张
+	r.idle()
+	if _, _, _, nbytes := r.Stats(); nbytes > maxBytes {
+		t.Errorf("不显示的还留着：%d 字节", nbytes)
+	}
+}
+
 // Wait 的 ctx 取消后，对应的 waiter 通道会从 r.waiters[k] 里摘掉，不会在长队列上越积越多。
 func TestWaitCancelRemovesWaiter(t *testing.T) {
 	r, f, _ := newFake(t)

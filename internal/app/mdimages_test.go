@@ -62,7 +62,7 @@ func TestMDImageCacheLimits(t *testing.T) {
 		t.Fatalf("TTL 过期后应重新 stat 得到新键：k1=%q k3=%q err=%v", k1, k3, err)
 	}
 
-	// 14c. 条目数：在画着的不挤（挤了下一拍又来要），过了 imageHold 缩回 imageMaxEntries
+	// 14c. 条目数：在画着的不挤（挤了下一拍又来要），不画了缩回 imageMaxEntries
 	now := time.Now()
 	a.W.Proc.ForgetImages()
 	images.mu.Lock()
@@ -73,7 +73,7 @@ func TestMDImageCacheLimits(t *testing.T) {
 	}
 	images.trim(now)
 	held := images.lru.Len()
-	images.trim(now.Add(imageHold))
+	images.pass()
 	left := images.lru.Len()
 	images.mu.Unlock()
 	if held != imageMaxEntries+50 || left > imageMaxEntries {

@@ -147,7 +147,7 @@ There is one `Renderer` per window (`a.MD().Renderer()` in `app/render.go`, crea
   before the theme / scale change stands in, or, if there's no old version, the code block or raw TeX is shown.
 - A single background goroutine renders requests one by one and notifies the UI when each finishes (a beat, see
   [ui.md](ui.md#when-a-beat-happens)).
-- The cache holds at most 512 images / 32 MB, not counting those asked for within `inUse` (2 s). When these alone pass
+- The cache holds at most 512 images / 32 MB, not counting those in use (`shown`: asked for within `inUse`, 2 s, or in the current round, as for images). When these alone pass
   64 MB (`hardMaxBytes`), `trim` drops the largest bitmaps, and they are rendered again at half the resolution, for the
   same reason as images (`squeezed`, [Preview hooks](#preview-hooks)). The queue holds 128 requests and drops the oldest when full (new requests take priority).
 - After 60 seconds idle the backend is destroyed and recreated when next needed. An error in the source itself (`SourceError`) only means that one image can't be drawn and is remembered until the source changes; any other error is treated as a broken backend, which is closed and recreated, and remembered only for `retryAfter` (30 s). `page.js` marks its own failures with a prefix that `evalError` in `web.go` reads: `grove:page:` (a script failed to load) is a broken backend; `grove:retry:` (the SVG wouldn't decode as an image, or the canvas wouldn't export) is a `SourceError` with `Retry`, so the backend stays but the error expires after `retryAfter`.
@@ -215,11 +215,13 @@ setting refreshes them:
   - `PreviewImage` is a process-wide cache keyed by `imgCacheKey{key, scale}` (`scale = 0` for PNG/JPEG/native SVG so UI
     zoom changes never re-decode or duplicate bitmaps; non-zero `scale` only for WebKit-fallback SVGs), shared by all
     windows and previews, sized by pixel bytes (48 MB, max 256 entries; an SVG that mygo draws as vectors counts as
-    `svgCostFactor` (4) × its source size, at least 64 KB; entries used within `imageHold` (2 s) stay) that tells the UI
+    `svgCostFactor` (4) × its source size, at least 64 KB; entries in use stay) that tells the UI
     once the background load finishes; the views ask again on the next beat (`Options.ImageVer`). When the images in use
     alone pass 96 MB (`imageHardMaxBytes`), `trim` drops the largest bitmaps and notes them in `squeezed`; asked for again
-    within `imageHold`, they are decoded at half the size and laid out at their own. Dropping them without shrinking would
-    decode them again on every beat. At most `imageDecoders` (4) images are read and decoded at once. SVGs (including `<text>`
+    within `imageHold` (2 s), they are decoded at half the size and laid out at their own. Dropping them without shrinking would
+    decode them again on every beat. In use means asked for since the current round of asking began or within `imageHold`:
+    a quiet window asks for nothing, then for every image it shows one after the other, so a gap of `imageHold` starts a
+    new round (`imageCache.ask`), and what the last round asked for is still on screen. At most `imageDecoders` (4) images are read and decoded at once. SVGs (including `<text>`
     badges) are parsed natively via `render.ParseSVG` first without waking WebKit (mygo leaves out `<image>`, which is how
     shields.io badges embed their logo, so it first turns an `<image>` holding a `data:` SVG into a nested `<svg>`),
     falling back to the window's WebKit
