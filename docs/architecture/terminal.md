@@ -205,7 +205,7 @@ seen after reopening:
 
 When "Keep terminals running after the window closes" (`TermDaemon`) is turned on in the settings, the shells of newly created
 panes run in the terminal background process termd, and terminals in the window are just mirrors. The package is `internal/termd`
-(`server.go`, `session.go`, `client.go`, `proto.go`, `spawn.go`, `pty_darwin.go`); the app side is in `app/termd.go`.
+(`server.go`, `session.go`, `client.go`, `proto.go`, `spawn.go`, `pty_unix.go`); the app side is in `app/termd.go`.
 
 - Process: it's Grove itself with the `termd` argument (`Grove termd <sock> <log>`), branched off on the first line of `main`,
   without starting `mygo.App`. `termd.Spawn` starts it with `Setsid` and waits until it can connect.
@@ -216,7 +216,7 @@ panes run in the terminal background process termd, and terminals in the window 
   and it never falls back to the shared temp directory itself.
   If two are started at once, a flock on `<sock>.lock` keeps only one. There is one termd per state folder, so `WORKBENCH_STATE`
   instances have their own.
-- Session: one pty (the home-grown `pty_darwin.go`, using `/dev/ptmx` + `ioctl`), one shell and one headless `terminal.Terminal`.
+- Session: one pty (the home-grown `pty_unix.go`, using `/dev/ptmx` + `ioctl`), one shell and one headless `terminal.Terminal`.
   Shell output feeds the headless terminal, and the terminal in the window receives mirror frames through `terminal.Options.Conn`
   (`ResizeByConn`: the screen size follows the termd side), keeping screen and scrollback in sync.
 - Input: frames from the window are queued per session (`inq`, 256 frames) and written to the pty by the session's own

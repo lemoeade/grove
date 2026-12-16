@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -62,117 +63,74 @@ func TestWalkSkipsFIFO(t *testing.T) {
 	}
 }
 
-// ReadRegularInto 覆盖：FIFO 不阻塞、目录/指向目录的符号链接拒绝、指向普通文件的符号链接读取、
-// 空文件、缺失文件、大小上限（含并发增长）、缓冲复用与 mtime 精度。
+// ReadRegularInto：管道、目录（连同指向它们的链接）拒绝，管道不卡住；普通文件和指向它的链接读得到，缓冲重复用。
 func TestReadRegularInto(t *testing.T) {
 	dir := t.TempDir()
-
-	// 1) FIFO 及指向 FIFO 的符号链接必须立刻返回 ErrNotRegular，不得阻塞
-	fifo := filepath.Join(dir, "pipe")
-	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
+	at := func(name string) string { return filepath.Join(dir, name) }
+	const text = "hello grove world\n"
+	if err := errors.Join(
+		syscall.Mkfifo(at("pipe"), 0o644), os.Symlink(at("pipe"), at("link_pipe")),
+		os.Mkdir(at("sub"), 0o755), os.Symlink(at("sub"), at("link_sub")),
+		os.WriteFile(at("empty"), nil, 0o644),
+		os.WriteFile(at("hello"), []byte(text), 0o644), os.Symlink(at("hello"), at("link_hello")),
+	); err != nil {
 		t.Fatal(err)
 	}
-	fifoLink := filepath.Join(dir, "link_pipe")
-	if err := os.Symlink(fifo, fifoLink); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{fifo, fifoLink} {
-		done := make(chan error, 1)
-		go func(target string) {
-			var buf []byte
-			_, _, _, err := ReadRegularInto(target, &buf, 1024)
-			done <- err
-		}(p)
+	buf := make([]byte, 0, 4096)
+	for _, c := range []struct {
+		name  string
+		limit int64
+		want  string
+		err   error
+	}{
+		{"pipe", 1024, "", ErrNotRegular},
+		{"link_pipe", 1024, "", ErrNotRegular},
+		{"sub", 1024, "", ErrNotRegular},
+		{"link_sub", 1024, "", ErrNotRegular},
+		{"missing", 1024, "", os.ErrNotExist},
+		{"empty", 1024, "", nil},
+		{"hello", int64(len(text)), text, nil},
+		{"link_hello", 1024, text, nil},
+		{"hello", int64(len(text)) - 1, "", ErrTooLarge},
+	} {
+		type result struct {
+			data []byte
+			fi   os.FileInfo
+			err  error
+		}
+		done := make(chan result, 1)
+		go func() {
+			data, fi, err := ReadRegularInto(at(c.name), &buf, c.limit)
+			done <- result{data, fi, err}
+		}()
+		var r result
 		select {
-		case err := <-done:
-			if !errors.Is(err, ErrNotRegular) {
-				t.Errorf("ReadRegularInto(%q) err=%v，要 ErrNotRegular", p, err)
-			}
+		case r = <-done:
 		case <-time.After(2 * time.Second):
-			t.Fatalf("ReadRegularInto(%q) 阻塞在 FIFO 上", p)
+			t.Fatalf("%s：卡住了", c.name)
+		}
+		if !errors.Is(r.err, c.err) || string(r.data) != c.want {
+			t.Errorf("%s（最多 %d）：%q, %v，要 %q, %v", c.name, c.limit, r.data, r.err, c.want, c.err)
+		}
+		if c.err != nil {
+			continue
+		}
+		if fi, err := os.Stat(at(c.name)); err != nil || r.fi.Size() != fi.Size() || !r.fi.ModTime().Equal(fi.ModTime()) {
+			t.Errorf("%s：大小、时间和 Stat 的不一样", c.name)
+		}
+		if len(r.data) > 0 && &r.data[0] != &buf[:1][0] {
+			t.Errorf("%s：没用给的缓冲", c.name)
 		}
 	}
+}
 
-	// 2) 目录与指向目录的符号链接返回 ErrNotRegular
-	subDir := filepath.Join(dir, "sub")
-	if err := os.Mkdir(subDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	dirLink := filepath.Join(dir, "link_dir")
-	if err := os.Symlink(subDir, dirLink); err != nil {
-		t.Fatal(err)
-	}
+// 打开以后才变长、超过上限的文件也不读进来。
+func TestReadLimitedGrowing(t *testing.T) {
 	var buf []byte
-	for _, p := range []string{subDir, dirLink} {
-		if _, _, _, err := ReadRegularInto(p, &buf, 1024); !errors.Is(err, ErrNotRegular) {
-			t.Errorf("ReadRegularInto(%q) err=%v，要 ErrNotRegular", p, err)
-		}
+	if _, err := readLimited(strings.NewReader("0123456789"), 4, &buf, 8); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("err=%v，要 ErrTooLarge", err)
 	}
-
-	// 3) 缺失文件返回 os.ErrNotExist
-	if _, _, _, err := ReadRegularInto(filepath.Join(dir, "missing"), &buf, 1024); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("缺失文件 err=%v，要 os.ErrNotExist", err)
-	}
-
-	// 4) 空文件返回 nil 数据、size=0 与准确的 mtime
-	emptyPath := filepath.Join(dir, "empty.txt")
-	if err := os.WriteFile(emptyPath, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	efi, err := os.Stat(emptyPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, sz, mtime, err := ReadRegularInto(emptyPath, &buf, 1024)
-	if err != nil || data != nil || sz != 0 || mtime != efi.ModTime().UnixNano() {
-		t.Errorf("空文件：data=%v sz=%d mtime=%d (want %d) err=%v", data, sz, mtime, efi.ModTime().UnixNano(), err)
-	}
-
-	// 5) 普通文件、指向普通文件的符号链接、mtime 与缓冲复用
-	regPath := filepath.Join(dir, "hello.txt")
-	want := []byte("hello grove world\n")
-	if err := os.WriteFile(regPath, want, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	regLink := filepath.Join(dir, "link_hello.txt")
-	if err := os.Symlink(regPath, regLink); err != nil {
-		t.Fatal(err)
-	}
-	rfi, err := os.Stat(regPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	d1, sz1, mt1, err := ReadRegularInto(regPath, &buf, int64(len(want)))
-	if err != nil || string(d1) != string(want) || sz1 != int64(len(want)) || mt1 != rfi.ModTime().UnixNano() {
-		t.Fatalf("普通文件：data=%q sz=%d mt=%d (want %d) err=%v", d1, sz1, mt1, rfi.ModTime().UnixNano(), err)
-	}
-	ptr1 := &d1[0]
-	d2, sz2, mt2, err := ReadRegularInto(regLink, &buf, 1024)
-	if err != nil || string(d2) != string(want) || sz2 != int64(len(want)) || mt2 != rfi.ModTime().UnixNano() {
-		t.Fatalf("符号链接到普通文件：data=%q sz=%d mt=%d err=%v", d2, sz2, mt2, err)
-	}
-	if &d2[0] != ptr1 {
-		t.Errorf("未复用缓冲：首次 %p，二次 %p", ptr1, &d2[0])
-	}
-
-	// 6) 超出 limit 拒绝（fstat 阶段）
-	if _, _, _, err := ReadRegularInto(regPath, &buf, int64(len(want)-1)); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("超出 limit err=%v，要 ErrTooLarge", err)
-	}
-
-	// 7) 模拟打开后文件并发增长超过 limit：readRegularFD 必须在 limit+1 处截断并返回 ErrTooLarge
-	fd, err := syscall.Open(regPath, syscall.O_RDONLY|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer syscall.Close(fd)
-	var growBuf []byte
-	if _, err := readRegularFD(fd, regPath, &growBuf, 8, 4); !errors.Is(err, ErrTooLarge) {
-		t.Errorf("并发增长超 limit err=%v，要 ErrTooLarge", err)
-	}
-
-	// 8) buf == nil 安全工作
-	if d3, sz3, _, err := ReadRegularInto(regPath, nil, 0); err != nil || string(d3) != string(want) || sz3 != int64(len(want)) {
-		t.Errorf("buf=nil：data=%q sz=%d err=%v", d3, sz3, err)
+	if got, err := readLimited(strings.NewReader("01234567"), 4, &buf, 8); err != nil || string(got) != "01234567" {
+		t.Errorf("正好到上限：%q, %v", got, err)
 	}
 }

@@ -193,7 +193,7 @@ func (f *undoFile) untouched() (real string, err error) {
 	if fi, err := os.Lstat(f.abs()); err != nil || !fi.Mode().IsRegular() {
 		return "", files.ErrNotRegular
 	}
-	cur, _, _, err := files.ReadRegularInto(real, nil, max(MaxUndoReplace*4, 64<<20))
+	cur, _, err := files.ReadRegular(real, max(MaxUndoReplace*4, 64<<20))
 	if err != nil {
 		return "", err
 	}

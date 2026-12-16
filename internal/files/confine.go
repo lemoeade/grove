@@ -26,333 +26,143 @@ var (
 	ErrTooLarge error = pathErr("文件太大")
 )
 
-// HasDotGit 报告路径 rel（兼容 / 和 \ 分隔符）里是否有任意一段大小写不敏感地等于 ".git"。
+// HasDotGit 是路径 rel（/ 和 \ 都当分隔符）里有没有一段是 .git（不分大小写）。
 func HasDotGit(rel string) bool {
-	if rel == "" {
-		return false
-	}
-	start := 0
-	for i := 0; i <= len(rel); i++ {
-		if i < len(rel) && rel[i] != '/' && rel[i] != '\\' {
-			continue
-		}
-		seg := rel[start:i]
+	for seg := range strings.FieldsFuncSeq(rel, func(r rune) bool { return r == '/' || r == '\\' }) {
 		if runtime.GOOS == "windows" {
-			seg = strings.TrimRight(seg, ". ")
+			seg = strings.TrimRight(seg, ". ") // 那里 ".git. " 打开的也是 .git
 		}
 		if strings.EqualFold(seg, ".git") {
 			return true
 		}
-		start = i + 1
 	}
 	return false
 }
 
-// ConfinedPath 按 POSIX namei 语义从左到右逐段解析 target（不提前做词法 Clean/Join，防止 <symlink>/..
-// 被词法抵消而绕过越界或 .git 检查），校验最终路径仍在 root 之内且途中与终点均不经过 .git。
-// 返回解析后的真实磁盘路径 real 和相对 root 的斜杠路径 rel（等于 root 时 rel 为 ""）。
+// ConfinedPath 解析 target（相对 root 的或绝对的，后面几段可以还不存在），只放行落在 root 里面、途中和终点都不碰
+// .git 的。返回真实的磁盘路径 real 和它相对 root 的斜杠路径 rel（就是 root 时为空）。
 func ConfinedPath(root, target string) (real, rel string, err error) {
 	if root == "" || target == "" {
 		return "", "", ErrOutsideRoot
 	}
-	absRoot, err := filepath.Abs(root)
-	if err != nil {
+	if root, err = filepath.Abs(root); err != nil {
 		return "", "", err
 	}
-	realRoot, err := filepath.EvalSymlinks(absRoot)
-	if err != nil {
+	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return "", "", err
 	}
-	realRoot = filepath.Clean(realRoot)
-
-	// 先检查未清理的原始输入是否经过 .git（拦住 .git/../foo 或 /repo/.git/../foo）
-	targetVol, isAbs, segs, err := parseRawPath(target, filepath.VolumeName(realRoot))
-	if err != nil {
+	if real, err = resolveNamei(root, target); err != nil {
 		return "", "", err
 	}
-	if !isAbs {
-		if HasDotGit(target) {
-			return "", "", ErrDotGit
-		}
-	} else {
-		for _, base := range []string{root, absRoot, realRoot} {
-			if rawRel, ok := rawRelative(base, target); ok && HasDotGit(rawRel) {
-				return "", "", ErrDotGit
-			}
-		}
-	}
-
-	rootVol, rootPrefix := splitCleanRoot(realRoot)
-	volRoot := rootVol
-	var prefix []string
-	if isAbs {
-		volRoot = targetVol
-	} else {
-		prefix = append(prefix, rootPrefix...)
-	}
-
-	finalPath, err := resolveNamei(realRoot, volRoot, prefix, segs)
-	if err != nil {
-		return "", "", err
-	}
-	finalPath = filepath.Clean(finalPath)
-	rel, ok := relWithin(realRoot, finalPath)
+	rel, ok := relWithin(root, real)
 	if !ok {
 		return "", "", ErrOutsideRoot
 	}
-	if HasDotGit(rel) {
-		return "", "", ErrDotGit
-	}
-	return finalPath, rel, nil
+	return real, rel, nil
 }
 
-// maxSymlinkHops 是逐段解析时允许展开符号链接的最大跳数，防止循环链接死循环。
+// maxSymlinkHops 是最多跟几个符号链接（链接可能绕成圈）。
 const maxSymlinkHops = 40
 
-// resolveNamei 模拟 POSIX namei 从左到右逐段解析：遇到符号链接立刻 Readlink 并把目标原始段插回队头，
-// 绝不提前把 <symlink>/.. 词法抵消；遇到不存在段进入尾段模式，若 .. 退回已存在前缀则重新 Lstat；
-// 任意一步落入 realRoot 下且经过 .git 时立刻返回 ErrDotGit。
-func resolveNamei(realRoot, volRoot string, prefix, queue []string) (string, error) {
-	var tail []string
+// resolveNamei 像内核那样从左到右一段段走 target，遇到符号链接马上跟过去，返回走到的地方；走到 root 里的 .git 就是
+// ErrDotGit。不能先 Clean：link/.. 是链接目标的上级，不是 link 所在的目录。
+func resolveNamei(root, target string) (string, error) {
+	cur, todo, err := rawSegs(target, filepath.VolumeName(target), filepath.VolumeName(root), runtime.GOOS)
+	if err != nil {
+		return "", err
+	}
+	if cur == "" {
+		if HasDotGit(target) {
+			return "", ErrDotGit
+		}
+		cur = root
+	}
 	hops := 0
-
-	for len(queue) > 0 {
-		seg := queue[0]
-		queue = queue[1:]
-		if seg == "" || seg == "." {
+	for len(todo) > 0 {
+		seg := todo[0]
+		todo = todo[1:]
+		if seg == "." {
 			continue
 		}
 		if seg == ".." {
-			if len(tail) > 0 {
-				tail = tail[:len(tail)-1]
-			} else if len(prefix) > 0 {
-				prefix = prefix[:len(prefix)-1]
-			}
+			cur = filepath.Dir(cur)
 			continue
 		}
-
-		if len(tail) > 0 {
-			tail = append(tail, seg)
-			cand := joinSegs(volRoot, prefix, tail)
-			if r, ok := relWithin(realRoot, cand); ok && HasDotGit(r) {
-				return "", ErrDotGit
-			}
-			continue
-		}
-
-		next := joinNext(volRoot, prefix, seg)
-		if r, ok := relWithin(realRoot, next); ok && HasDotGit(r) {
+		next := filepath.Join(cur, seg)
+		if rel, ok := relWithin(root, next); ok && HasDotGit(rel) {
 			return "", ErrDotGit
 		}
-		fi, lerr := os.Lstat(next)
-		if lerr != nil {
-			if errors.Is(lerr, os.ErrNotExist) {
-				tail = append(tail, seg)
-				continue
-			}
-			return "", lerr
+		fi, err := os.Lstat(next)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
 		}
-		if fi.Mode()&os.ModeSymlink != 0 {
-			hops++
-			if hops > maxSymlinkHops {
-				return "", errors.New(i18n.T("符号链接层级过多"))
-			}
-			linkTo, err := os.Readlink(next)
-			if err != nil {
-				return "", err
-			}
-			if linkTo == "" {
-				return "", ErrOutsideRoot
-			}
-			// 用当前卷（volRoot）而非根卷作为驱动器相对根路径的回退卷，防跨盘符号链接切回仓库盘
-			linkVol, linkAbs, linkSegs, err := parseRawPath(linkTo, filepath.VolumeName(volRoot))
-			if err != nil {
-				return "", err
-			}
-			if linkAbs {
-				volRoot = linkVol
-				prefix = prefix[:0]
-			}
-			// 符号链接目标的原始段插在剩余队列前，保持从左到右解析语义
-			if len(linkSegs) > 0 {
-				nextQueue := make([]string, 0, len(linkSegs)+len(queue))
-				nextQueue = append(nextQueue, linkSegs...)
-				nextQueue = append(nextQueue, queue...)
-				queue = nextQueue
-			}
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			cur = next
 			continue
 		}
-		prefix = append(prefix, seg)
+		if hops++; hops > maxSymlinkHops {
+			return "", errors.New(i18n.T("符号链接层级过多"))
+		}
+		link, err := os.Readlink(next)
+		if err != nil {
+			return "", err
+		}
+		if link == "" {
+			return "", ErrOutsideRoot
+		}
+		// 没写盘符的从链接所在的盘算起，不是仓库那个盘
+		start, segs, err := rawSegs(link, filepath.VolumeName(link), filepath.VolumeName(cur), runtime.GOOS)
+		if err != nil {
+			return "", err
+		}
+		if start != "" {
+			cur = start
+		}
+		todo = append(segs, todo...)
 	}
-	return joinSegs(volRoot, prefix, tail), nil
+	return cur, nil
 }
 
-// parseRawPath 拆分未清理的路径 p（不折叠 ..），返回卷根、是否绝对路径以及原始路径段。
-func parseRawPath(p, fallbackVol string) (volRoot string, isAbs bool, segs []string, err error) {
-	if runtime.GOOS == "windows" {
-		return parseWinRawPath(p, fallbackVol, filepath.VolumeName(p))
+// rawSegs 把没清理过的路径 p 切成一段段（.. 留着）；绝对路径的 start 是它的卷根，相对路径的为空。
+// vol 是 p 的卷（filepath.VolumeName），Windows 上 \foo 那样没写盘符的用 curVol；C:foo（那个盘的当前目录）不收。
+func rawSegs(p, vol, curVol, goos string) (start string, segs []string, err error) {
+	sep := "/"
+	isSep := func(r rune) bool { return r == '/' }
+	if goos == "windows" {
+		sep = `\`
+		isSep = func(r rune) bool { return r == '/' || r == '\\' }
 	}
-	if strings.HasPrefix(p, "/") {
-		return "/", true, splitRawSegs(p[1:]), nil
-	}
-	return "", false, splitRawSegs(p), nil
-}
-
-// parseWinRawPath 按 Windows 规则拆分路径 p（vol 由调用方以 filepath.VolumeName 算出）；
-// UNC 共享根（\\server\share）无剩余段时同样合法，纯盘符相对路径（C: / C:foo）仍判越界。
-func parseWinRawPath(p, fallbackVol, vol string) (volRoot string, isAbs bool, segs []string, err error) {
 	rest := p[len(vol):]
-	if vol != "" {
-		if len(rest) == 0 {
-			if strings.HasPrefix(vol, `\\`) || strings.HasPrefix(vol, "//") {
-				return vol + `\`, true, nil, nil
-			}
-			return "", false, nil, ErrOutsideRoot
+	segs = strings.FieldsFunc(rest, isSep)
+	switch {
+	case rest != "" && isSep(rune(rest[0])):
+		if vol == "" {
+			vol = curVol
 		}
-		if rest[0] != '/' && rest[0] != '\\' {
-			return "", false, nil, ErrOutsideRoot
-		}
-		return vol + `\`, true, splitRawSegsFor(rest[1:], true), nil
+		return vol + sep, segs, nil
+	case vol == "":
+		return "", segs, nil
+	case rest == "" && isSep(rune(vol[0])): // \\server\share
+		return vol + sep, nil, nil
 	}
-	if len(p) > 0 && (p[0] == '/' || p[0] == '\\') {
-		return fallbackVol + `\`, true, splitRawSegsFor(p[1:], true), nil
-	}
-	return "", false, splitRawSegsFor(p, true), nil
+	return "", nil, ErrOutsideRoot
 }
 
-// splitCleanRoot 把已清理的绝对路径拆成卷根（如 "/" 或 "C:\\"）和各级目录段。
-// 仅在 Windows 上把 '\' 视作路径分隔符，Unix 上保留文件名里的反斜杠。
-func splitCleanRoot(cleanAbs string) (volRoot string, segs []string) {
-	vol := filepath.VolumeName(cleanAbs)
-	volRoot = vol + string(filepath.Separator)
-	return volRoot, splitRawSegs(cleanAbs[len(vol):])
-}
-
-// splitRawSegs 切出原始路径段（跳过空段与 "."，保留 ".."）；仅 Windows 把 '\' 当分隔符。
-func splitRawSegs(s string) []string {
-	return splitRawSegsFor(s, runtime.GOOS == "windows")
-}
-
-func splitRawSegsFor(s string, win bool) []string {
-	var out []string
-	start := 0
-	for i := 0; i <= len(s); i++ {
-		if i < len(s) && s[i] != '/' && (!win || s[i] != '\\') {
-			continue
-		}
-		seg := s[start:i]
-		if seg != "" && seg != "." {
-			out = append(out, seg)
-		}
-		start = i + 1
-	}
-	return out
-}
-
-// joinNext 拼接 volRoot + prefix + seg（不调用 filepath.Clean/Join）。
-func joinNext(volRoot string, prefix []string, seg string) string {
-	var b strings.Builder
-	b.WriteString(volRoot)
-	for _, p := range prefix {
-		b.WriteString(p)
-		b.WriteByte(filepath.Separator)
-	}
-	b.WriteString(seg)
-	return b.String()
-}
-
-// joinSegs 拼接 volRoot + prefix + tail（不调用 filepath.Clean/Join）。
-func joinSegs(volRoot string, prefix, tail []string) string {
-	if len(prefix) == 0 && len(tail) == 0 {
-		return volRoot
-	}
-	var b strings.Builder
-	b.WriteString(volRoot)
-	first := true
-	for _, s := range prefix {
-		if !first {
-			b.WriteByte(filepath.Separator)
-		}
-		b.WriteString(s)
-		first = false
-	}
-	for _, s := range tail {
-		if !first {
-			b.WriteByte(filepath.Separator)
-		}
-		b.WriteString(s)
-		first = false
-	}
-	return b.String()
-}
-
-// rawRelative 若 target 原样以 base 开头（后接路径分隔符或结束），返回后面的未清理段。
-func rawRelative(base, target string) (string, bool) {
-	return rawRelativeFor(base, target, runtime.GOOS)
-}
-
-func rawRelativeFor(base, target, goos string) (string, bool) {
-	win := goos == "windows"
-	trim := "/"
-	if win {
-		trim = `/\`
-	}
-	b := strings.TrimRight(base, trim)
-	if len(target) < len(b) {
+// relWithin 是 p 在 root 里面时它相对 root 的斜杠路径（就是 root 时为空）；两个都是清理过的绝对路径。
+// macOS、Windows 的文件系统多半不分大小写，root 那段大小写不一样的也算在里面。
+func relWithin(root, p string) (string, bool) {
+	if len(p) < len(root) {
 		return "", false
 	}
-	prefix := target[:len(b)]
-	match := prefix == b
-	if !match && (goos == "darwin" || win) {
-		match = strings.EqualFold(prefix, b)
-	}
-	if !match {
+	head, rest := p[:len(root)], p[len(root):]
+	if head != root && (runtime.GOOS != "darwin" && runtime.GOOS != "windows" || !strings.EqualFold(head, root)) {
 		return "", false
 	}
-	rest := target[len(b):]
-	if rest == "" {
-		return "", true
-	}
-	if rest[0] == '/' || (win && rest[0] == '\\') {
-		return rest[1:], true
-	}
-	return "", false
-}
-
-// relWithin 检查 cleanTarget 是否位于 cleanRoot 之内，返回斜杠分隔的相对路径（相等时返回 ""）。
-// darwin / windows 上在精确匹配失败后按大小写不敏感比较根前缀，兼顾 APFS / NTFS。
-func relWithin(cleanRoot, cleanTarget string) (string, bool) {
-	if rel, err := filepath.Rel(cleanRoot, cleanTarget); err == nil {
-		if rel == "." {
-			return "", true
+	if rest != "" && !os.IsPathSeparator(root[len(root)-1]) { // root 是 / 时已经带着分隔符
+		if !os.IsPathSeparator(rest[0]) {
+			return "", false
 		}
-		if rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return filepath.ToSlash(rel), true
-		}
+		rest = rest[1:]
 	}
-	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" {
-		return "", false
-	}
-	sep := string(filepath.Separator)
-	r := strings.TrimRight(cleanRoot, sep)
-	if r == "" {
-		r = sep
-	}
-	if strings.EqualFold(cleanTarget, cleanRoot) {
-		return "", true
-	}
-	prefix := r + sep
-	if r == sep {
-		prefix = sep
-	}
-	if len(cleanTarget) >= len(prefix) && strings.EqualFold(cleanTarget[:len(prefix)], prefix) {
-		rel := filepath.ToSlash(cleanTarget[len(prefix):])
-		if rel == "" || rel == "." {
-			return "", true
-		}
-		if rel != ".." && !strings.HasPrefix(rel, "../") {
-			return rel, true
-		}
-	}
-	return "", false
+	return filepath.ToSlash(rest), true
 }

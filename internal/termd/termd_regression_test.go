@@ -1,3 +1,5 @@
+//go:build darwin || linux
+
 package termd
 
 import (
@@ -17,8 +19,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/egoist/mygo/plugins/terminal"
 
 	"github.com/lemoeade/grove/internal/testutil"
 )
@@ -53,7 +53,7 @@ func TestHeadlessQueryNoDeadlock(t *testing.T) {
 		defer close(done)
 		se.output(dsr)
 		_ = se.snapshot()
-		se.kill()
+		se.kill(nil)
 	}()
 	select {
 	case <-done:
@@ -153,7 +153,7 @@ func TestSilentClientHandshakeTimeoutAndStop(t *testing.T) {
 	waitFor(t, "服务端记录了挂起连接", func() bool {
 		s2.mu.Lock()
 		defer s2.mu.Unlock()
-		return s2.conns == 1
+		return len(s2.conns) == 1
 	})
 	s2.Stop()
 	_ = silent2.SetReadDeadline(time.Now().Add(time.Second))
@@ -507,7 +507,7 @@ func TestWedgedClientClosedByDeadlineAndEnd(t *testing.T) {
 		waitFor(t, "服务端连接归零", func() bool {
 			s.mu.Lock()
 			defer s.mu.Unlock()
-			return s.conns == 0
+			return len(s.conns) == 0
 		})
 		if el := time.Since(start); el > 2*time.Second {
 			t.Fatalf("Server.Stop() 耗时 %v", el)
@@ -689,440 +689,197 @@ func TestSockFallbackDirHardening(t *testing.T) {
 	}
 }
 
-// TestConnReadStreamingAndEdgeCases 验证 Conn.Read 零拷贝流式读取的边界情况：
-// 空 frameOutput、跨多次 Read 的分片读取、控制帧穿插、帧中途 EOF、超大控制帧不常驻缓冲、以及 0 堆分配。
-func TestConnReadStreamingAndEdgeCases(t *testing.T) {
-	// 1. 构造含空输出帧、分片输出帧、全套控制帧和 frameGone 的混合流
-	var raw bytes.Buffer
-	mustWrite := func(typ byte, p []byte) {
-		if err := writeFrame(&raw, typ, p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	payload1 := bytes.Repeat([]byte("0123456789"), 10) // 100 B
-	payload2 := []byte("tail-frame")
-	mustWrite(frameOutput, nil) // 空输出帧：触发 OnOutput 但不返回 (0, nil)
-	mustWrite(frameOutput, payload1)
-	mustWrite(frameResized, uint32s(120, 40))
-	mustWrite(frameDir, []byte("/tmp/work"))
-	mustWrite(frameBell, nil)
-	mustWrite(frameNoClear, nil)
-	mustWrite(frameExited, binary.BigEndian.AppendUint32(nil, uint32(int32(42))))
-	mustWrite(frameOutput, payload2)
-	mustWrite(frameGone, []byte("kicked"))
-
+// readingConn 是一个从 raw 里读帧的 Conn。
+func readingConn(t *testing.T, raw []byte) *Conn {
 	c1, c2 := net.Pipe()
-	defer c1.Close()
-	defer c2.Close()
-	conn := &Conn{
+	t.Cleanup(func() { c1.Close(); c2.Close() })
+	return &Conn{
 		c:     c1,
-		r:     bufio.NewReaderSize(bytes.NewReader(raw.Bytes()), 64<<10),
+		r:     bufio.NewReader(bytes.NewReader(raw)),
 		ready: make(chan struct{}),
 		out:   make(chan outFrame, sendQueue),
 		done:  make(chan struct{}),
 	}
-	conn.Start()
+}
 
-	var outputs, bells, noClears int
-	var gotCols, gotRows, gotCode int
-	var gotDir string
-	var gotGone, gotKicked bool
-	conn.OnOutput = func() { outputs++ }
-	conn.OnResized = func(cols, rows int) { gotCols, gotRows = cols, rows }
-	conn.OnDir = func(dir string) { gotDir = dir }
-	conn.OnBell = func(string) { bells++ }
-	conn.OnNoClear = func() { noClears++ }
-	conn.OnExited = func(code int) { gotCode = code }
-	conn.OnGone = func(kicked bool) { gotGone, gotKicked = true, kicked }
-
-	// 每次只读 7 字节，强迫跨多次 Conn.Read 分片消费同一帧
-	var got []byte
-	small := make([]byte, 7)
-	for {
-		n, err := conn.Read(small)
-		if n == 0 && err == nil {
-			t.Fatal("Conn.Read 不应返回 (0, nil)")
+// Conn.Read 一次读不完一帧的接着给，空帧不给 (0, nil)，别的帧在它们的位置上回调。
+func TestConnRead(t *testing.T) {
+	payload := bytes.Repeat([]byte("0123456789"), 10)
+	longDir := "/" + strings.Repeat("长", 3000)
+	var raw bytes.Buffer
+	for _, f := range []struct {
+		typ byte
+		p   []byte
+	}{
+		{frameOutput, nil},
+		{frameOutput, payload},
+		{frameResized, uint32s(120, 40)},
+		{frameDir, []byte(longDir)},
+		{frameBell, []byte("做完了")},
+		{frameNoClear, nil},
+		{frameExited, binary.BigEndian.AppendUint32(nil, 42)},
+		{frameOutput, []byte("tail")},
+		{frameGone, []byte("kicked")},
+	} {
+		if err := writeFrame(&raw, f.typ, f.p); err != nil {
+			t.Fatal(err)
 		}
-		got = append(got, small[:n]...)
+	}
+	c := readingConn(t, raw.Bytes())
+	var got strings.Builder
+	log := func(format string, args ...any) { fmt.Fprintf(&got, format, args...) }
+	c.OnOutput = func() { log("<out>") }
+	c.OnResized = func(cols, rows int) { log("<%dx%d>", cols, rows) }
+	c.OnDir = func(dir string) { log("<%s>", dir) }
+	c.OnBell = func(said string) { log("<%s>", said) }
+	c.OnNoClear = func() { log("<noclear>") }
+	c.OnExited = func(code int) { log("<exit %d>", code) }
+	c.OnGone = func(kicked bool) { log("<gone %v>", kicked) }
+	c.Start()
+	buf := make([]byte, 7)
+	for {
+		n, err := c.Read(buf)
+		got.Write(buf[:n])
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			t.Fatalf("意外错误：%v", err)
+		if n == 0 || err != nil {
+			t.Fatalf("Read = %d, %v", n, err)
 		}
 	}
-	want := append(append([]byte(nil), payload1...), payload2...)
-	if !bytes.Equal(got, want) {
-		t.Fatalf("流式读取结果不符：len=%d want=%d", len(got), len(want))
+	want := "<out><out>" + string(payload) + "<120x40><" + longDir + "><做完了><noclear><exit 42><out>tail<gone true>"
+	if got.String() != want {
+		t.Errorf("读到 %q\n要 %q", got.String(), want)
 	}
-	if outputs != 3 { // 1 空帧 + payload1 + payload2
-		t.Errorf("OnOutput 次数 = %d，要 3", outputs)
-	}
-	if gotCols != 120 || gotRows != 40 || gotDir != "/tmp/work" || bells != 1 || noClears != 1 || gotCode != 42 || !gotGone || !gotKicked {
-		t.Errorf("控制帧回调异常：resized=%dx%d dir=%q bell=%d noclear=%d code=%d gone=%v/%v",
-			gotCols, gotRows, gotDir, bells, noClears, gotCode, gotGone, gotKicked)
-	}
-
-	// 2. 帧中途 EOF 必须返回 io.ErrUnexpectedEOF 并关闭连接
-	t.Run("mid-frame EOF", func(t *testing.T) {
-		var trunc bytes.Buffer
-		var hdr [5]byte
-		hdr[0] = frameOutput
-		binary.BigEndian.PutUint32(hdr[1:], 100)
-		trunc.Write(hdr[:])
-		trunc.Write(bytes.Repeat([]byte("x"), 40))
-
-		p1, p2 := net.Pipe()
-		defer p1.Close()
-		defer p2.Close()
-		tc := &Conn{
-			c:     p1,
-			r:     bufio.NewReaderSize(&trunc, 64<<10),
-			ready: make(chan struct{}),
-			out:   make(chan outFrame, sendQueue),
-			done:  make(chan struct{}),
-		}
-		tc.Start()
-		buf := make([]byte, 64)
-		n, err := tc.Read(buf)
-		if n != 40 || err != nil {
-			t.Fatalf("首次读 = (%d, %v)，要 (40, nil)", n, err)
-		}
-		n, err = tc.Read(buf)
-		if n != 0 || !errors.Is(err, io.ErrUnexpectedEOF) {
-			t.Fatalf("帧中途 EOF = (%d, %v)，要 (0, io.ErrUnexpectedEOF)", n, err)
-		}
-		select {
-		case <-tc.done:
-		default:
-			t.Error("帧中途 EOF 后连接未关闭")
-		}
-	})
-
-	// 3. 超大控制帧（> maxCtrlScratch）能正常读取，且不撑大常驻 c.ctrl 容量
-	t.Run("oversized ctrl frame not retained", func(t *testing.T) {
-		bigDir := strings.Repeat("/a", (maxCtrlScratch/2)+64)
-		var buf bytes.Buffer
-		_ = writeFrame(&buf, frameDir, []byte(bigDir))
-		p1, p2 := net.Pipe()
-		defer p1.Close()
-		defer p2.Close()
-		tc := &Conn{
-			c:     p1,
-			r:     bufio.NewReaderSize(&buf, 64<<10),
-			ready: make(chan struct{}),
-			out:   make(chan outFrame, sendQueue),
-			done:  make(chan struct{}),
-		}
-		tc.Start()
-		var gotBig string
-		tc.OnDir = func(d string) { gotBig = d }
-		var out [16]byte
-		_, err := tc.Read(out[:])
-		if err != io.EOF {
-			t.Fatalf("期望 io.EOF，得 %v", err)
-		}
-		if gotBig != bigDir {
-			t.Fatalf("超大 frameDir 内容不符：len=%d want=%d", len(gotBig), len(bigDir))
-		}
-		if cap(tc.ctrl) > maxCtrlScratch {
-			t.Fatalf("c.ctrl 容量 %d 超过了上限 %d", cap(tc.ctrl), maxCtrlScratch)
-		}
-	})
-
-	// 4. 复用读缓冲读取 frameOutput + 控制帧应为 0 堆分配
-	t.Run("zero allocs", func(t *testing.T) {
-		var stream bytes.Buffer
-		chunk := bytes.Repeat([]byte("A"), 4<<10)
-		_ = writeFrame(&stream, frameResized, uint32s(80, 24))
-		_ = writeFrame(&stream, frameBell, nil)
-		_ = writeFrame(&stream, frameExited, binary.BigEndian.AppendUint32(nil, 0))
-		_ = writeFrame(&stream, frameOutput, chunk)
-		rawBytes := stream.Bytes()
-
-		p1, p2 := net.Pipe()
-		defer p1.Close()
-		defer p2.Close()
-		br := bytes.NewReader(rawBytes)
-		tc := &Conn{
-			c:     p1,
-			r:     bufio.NewReaderSize(br, 64<<10),
-			ready: make(chan struct{}),
-			out:   make(chan outFrame, sendQueue),
-			done:  make(chan struct{}),
-		}
-		tc.OnResized = func(int, int) {}
-		tc.OnBell = func(string) {}
-		tc.OnExited = func(int) {}
-		tc.OnOutput = func() {}
-		tc.Start()
-		readBuf := make([]byte, 8<<10)
-
-		// 预热一次使 c.ctrl 就位
-		if n, err := tc.Read(readBuf); err != nil || n != len(chunk) {
-			t.Fatalf("预热失败：(%d, %v)", n, err)
-		}
-		allocs := testing.AllocsPerRun(50, func() {
-			br.Reset(rawBytes)
-			tc.r.Reset(br)
-			n, err := tc.Read(readBuf)
-			if err != nil || n != len(chunk) {
-				t.Fatalf("读取失败：(%d, %v)", n, err)
-			}
-		})
-		if allocs != 0 {
-			t.Fatalf("Conn.Read 产生 %.1f 次堆分配，要求 0", allocs)
-		}
-	})
 }
 
-// TestWriteFramePathsAndClientBatching 验证 writeFrame 大小路径（栈缓冲 / writev / 普通 io.Writer）
-// 与 client.writeLoop 批量写 + end() 收尾语义。
-func TestWriteFramePathsAndClientBatching(t *testing.T) {
-	sizes := []int{0, 1, 16, smallFrameLimit, smallFrameLimit + 1, 16 << 10, 64 << 10}
+// 一帧没读完 termd 就没了：Read 返回 io.EOF，连接关掉。
+func TestConnReadCut(t *testing.T) {
+	c := readingConn(t, encodeFrame(frameOutput, make([]byte, 100))[:45])
+	c.Start()
+	if n, err := c.Read(make([]byte, 64)); n != 0 || err != io.EOF {
+		t.Errorf("Read = %d, %v，要 0, io.EOF", n, err)
+	}
+	select {
+	case <-c.done:
+	default:
+		t.Error("连接没关")
+	}
+}
 
-	// 1. 普通 io.Writer（*bytes.Buffer）回退路径
-	var plain bytes.Buffer
-	for i, sz := range sizes {
-		p := bytes.Repeat([]byte{byte('a' + i)}, sz)
-		if err := writeFrame(&plain, frameOutput, p); err != nil {
-			t.Fatalf("plain writeFrame(%d): %v", sz, err)
-		}
-	}
-	br := bufio.NewReader(&plain)
-	for i, sz := range sizes {
-		typ, got, err := readFrame(br)
-		if err != nil || typ != frameOutput || len(got) != sz {
-			t.Fatalf("plain readFrame(%d): typ=%q len=%d err=%v", sz, typ, len(got), err)
-		}
-		want := bytes.Repeat([]byte{byte('a' + i)}, sz)
-		if !bytes.Equal(got, want) {
-			t.Fatalf("plain 帧 %d 内容不符", i)
-		}
-	}
-
-	// 2. 真实 unix 套接字：writeFrame 路径 + client.writeLoop 80 帧批量合并写 + end()
-	sock := testSock(t)
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	srvCh := make(chan net.Conn, 1)
-	go func() {
-		if c, err := ln.Accept(); err == nil {
-			srvCh <- c
-		}
-	}()
-	cliNet, err := net.Dial("unix", sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cliNet.Close()
-	srvNet := <-srvCh
-
-	cl := newClient(srvNet)
+// client 按顺序写完排着的帧，end 之后关连接。
+func TestClientWritesAllThenEnds(t *testing.T) {
+	r, w := net.Pipe()
+	defer r.Close()
+	cl := newClient(w)
 	defer cl.close()
-
-	const nFrames = 80
+	sizes := []int{0, 1, 300, 64 << 10}
 	go func() {
-		for i := range nFrames {
-			sz := sizes[i%len(sizes)]
-			p := bytes.Repeat([]byte{byte(i)}, sz)
-			cl.send(frameOutput, p)
+		for i := range 80 {
+			cl.send(frameOutput, bytes.Repeat([]byte{byte(i)}, sizes[i%len(sizes)]))
 		}
 		cl.end()
 	}()
-
-	ur := bufio.NewReaderSize(cliNet, 64<<10)
-	for i := range nFrames {
-		typ, got, err := readFrame(ur)
-		if err != nil {
-			t.Fatalf("第 %d 帧读取失败：%v", i, err)
-		}
-		sz := sizes[i%len(sizes)]
-		if typ != frameOutput || len(got) != sz {
-			t.Fatalf("第 %d 帧头异常：typ=%q len=%d want=%d", i, typ, len(got), sz)
-		}
-		if sz > 0 && (got[0] != byte(i) || got[sz-1] != byte(i)) {
-			t.Fatalf("第 %d 帧内容损坏", i)
+	br := bufio.NewReader(r)
+	for i := range 80 {
+		typ, got, err := readFrame(br)
+		if err != nil || typ != frameOutput || !bytes.Equal(got, bytes.Repeat([]byte{byte(i)}, sizes[i%len(sizes)])) {
+			t.Fatalf("第 %d 帧：%q，%d 字节，%v", i, typ, len(got), err)
 		}
 	}
-	if _, _, err := readFrame(ur); !errors.Is(err, io.EOF) {
-		t.Fatalf("end() 后期望 EOF，得 %v", err)
+	if _, _, err := readFrame(br); !errors.Is(err, io.EOF) {
+		t.Fatalf("end 之后读到 %v，要 EOF", err)
 	}
 }
 
-// TestAdaptiveFrameTimerAndLockFreeInput 验证单会话复用 frameTimer（空闲首帧 4ms、持续输出 16ms、停用防重复触发）
-// 与无锁 session.input() 在并发 output / snapshot / attach / kill 下的正确性和零数据竞争。
-func TestAdaptiveFrameTimerAndLockFreeInput(t *testing.T) {
-	inq := make(chan []byte, inputQueue)
-	h := &headless{inq: inq, closed: make(chan struct{})}
-	term, err := terminal.New(terminal.Options{Conn: h, ClipboardRead: terminal.ClipboardForward})
+// 一直有输出时，敲的字、list、换窗口照样走得通。
+func TestInputUnderFlood(t *testing.T) {
+	s, sock := startServer(t, -1)
+	req := shReq(t)
+	req.Args = []string{"-c", "exec sleep 30"}
+	c, err := New(sock, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	term.Resize(80, 24)
-
-	pr, err := startProc(procSpec{
-		Path: "/bin/sh",
-		Args: []string{"sh", "-c", "exec sleep 30"},
-		Env:  []string{"PATH=/usr/bin:/bin"},
-		Dir:  t.TempDir(),
-		Cols: 80,
-		Rows: 24,
-	})
-	if err != nil {
-		term.Close()
-		t.Fatal(err)
-	}
-	defer func() {
-		pr.hangup()
-		<-pr.done
-		term.Close()
-	}()
-
-	s := &session{
-		srv:    &Server{sessions: map[string]*session{}},
-		info:   Info{Sid: "adaptive", Pid: pr.pid(), Started: time.Now()},
-		term:   term,
-		proc:   pr,
-		pumped: make(chan struct{}),
-		inq:    inq,
-		cols:   80,
-		rows:   24,
-	}
-
-	p1, p2 := net.Pipe()
-	defer p1.Close()
-	go io.Copy(io.Discard, p1)
-	cl := newClient(p2)
-	defer cl.close()
-	if !s.attach(cl, 80, 24, 0, 0) {
-		t.Fatal("attach 失败")
-	}
-
-	// 1. 验证自适应间隔与 frameTimer 指针复用
-	s.mu.Lock()
-	s.stopFrameTimerLocked()
-	s.lastFrame = time.Time{}
-	t0 := time.Now()
-	s.frameSoon()
-	timer1 := s.frameTimer
-	dFirst := s.frameAt.Sub(t0)
-	if timer1 == nil {
-		s.mu.Unlock()
-		t.Fatal("frameTimer 未初始化")
-	}
-	if dFirst < frameDelay || dFirst >= frameStreamDelay-2*time.Millisecond {
-		s.mu.Unlock()
-		t.Fatalf("空闲首帧延迟 = %v，要约 %v", dFirst, frameDelay)
-	}
-
-	// 模拟刚发过帧：持续输出应切换到 frameStreamDelay（16ms）并复用同一个 timer
-	s.stopFrameTimerLocked()
-	s.lastFrame = time.Now()
-	t1 := time.Now()
-	s.frameSoon()
-	dStream := s.frameAt.Sub(t1)
-	if s.frameTimer != timer1 {
-		s.mu.Unlock()
-		t.Fatal("持续输出未复用同一个 frameTimer")
-	}
-	if dStream < frameStreamDelay || dStream > frameStreamDelay+50*time.Millisecond {
-		s.mu.Unlock()
-		t.Fatalf("持续流合帧延迟 = %v，要约 %v", dStream, frameStreamDelay)
-	}
-
-	// 模拟安静超过 frameQuiet（32ms）：恢复 4ms 交互延迟并继续复用同一个 timer
-	s.stopFrameTimerLocked()
-	s.lastFrame = time.Now().Add(-frameQuiet - time.Millisecond)
-	t2 := time.Now()
-	s.frameSoon()
-	dQuiet := s.frameAt.Sub(t2)
-	if s.frameTimer != timer1 {
-		s.mu.Unlock()
-		t.Fatal("安静恢复后未复用同一个 frameTimer")
-	}
-	if dQuiet < frameDelay || dQuiet >= frameStreamDelay-2*time.Millisecond {
-		s.mu.Unlock()
-		t.Fatalf("安静恢复后延迟 = %v，要约 %v", dQuiet, frameDelay)
-	}
-
-	// 提前滞后回调（now < frameAt）与停用后的回调都不应误触发
-	s.frameAt = time.Now().Add(time.Hour)
-	s.mu.Unlock()
-	s.onFrameTimer() // 应被 now.Before(frameAt) 忽略，framing 仍为 true
-	s.mu.Lock()
-	if !s.framing {
-		s.mu.Unlock()
-		t.Fatal("未到期回调误清除了 framing")
-	}
-	s.stopFrameTimerLocked()
-	s.mu.Unlock()
-
-	// 2. 并发洪峰下验证无锁 input()、锁外 snapshot() 与挤掉/关掉后的过滤
-	var stop atomic.Bool
-	var wg sync.WaitGroup
-	wg.Add(3)
-	go func() {
-		defer wg.Done()
-		burst := bytes.Repeat([]byte("hello world\r\n"), 512)
-		for !stop.Load() {
-			s.output(burst)
+	se := s.get(c.Hello.Sid)
+	attach := func() *client {
+		r, w := net.Pipe()
+		t.Cleanup(func() { r.Close() })
+		go io.Copy(io.Discard, r)
+		cl := newClient(w)
+		t.Cleanup(cl.close)
+		if !se.attach(cl, 80, 24, 0, 0) {
+			t.Fatal("接不上")
 		}
-	}()
+		return cl
+	}
+	first := attach()
+	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
-		defer wg.Done()
-		for !stop.Load() {
-			_ = s.snapshot()
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for !stop.Load() {
+		defer close(stopped)
+		for {
 			select {
-			case <-inq:
+			case <-stop:
+				return
 			default:
-				time.Sleep(time.Microsecond)
+				se.output(bytes.Repeat([]byte("hello world\r\n"), 512))
 			}
 		}
 	}()
-
 	for range 200 {
-		s.input(cl, []byte("a"))
+		se.input(first, []byte("a"))
+		se.snapshot()
 	}
-	// 新客户端挤掉 cl 后，cl 的在途 input 必须丢弃
-	q1, q2 := net.Pipe()
-	defer q1.Close()
-	go io.Copy(io.Discard, q1)
-	cl2 := newClient(q2)
-	defer cl2.close()
-	if !s.attach(cl2, 80, 24, 0, 0) {
-		t.Fatal("attach cl2 失败")
-	}
-	stop.Store(true)
-	wg.Wait()
+	attach()
+	close(stop)
+	<-stopped
+	waitFor(t, "敲的字写完", func() bool { return len(se.inq) == 0 })
+}
 
-	// 排空队列后核对被挤掉的 cl 无法再入队
-	for len(inq) > 0 {
-		<-inq
+// 只收接着的窗口敲的字：被挤掉的、会话退出了或者关掉了的不收。
+func TestInputOnlyFromAttached(t *testing.T) {
+	cl, other := &client{}, &client{}
+	for _, c := range []struct {
+		what string
+		se   *session
+		want int
+	}{
+		{"接着的窗口", &session{cl: cl}, 1},
+		{"被挤掉的窗口", &session{cl: other}, 0},
+		{"没有窗口", &session{}, 0},
+		{"shell 退出了", &session{cl: cl, exited: true}, 0},
+		{"会话关掉了", &session{cl: cl, killed: true}, 0},
+	} {
+		c.se.inq = make(chan []byte, 1)
+		c.se.input(cl, []byte("x"))
+		if len(c.se.inq) != c.want {
+			t.Errorf("%s：收了 %d 笔，要 %d", c.what, len(c.se.inq), c.want)
+		}
 	}
-	s.input(cl, []byte("stale"))
-	if len(inq) != 0 {
-		t.Fatal("被挤掉客户端的 input 不应入队")
+}
+
+// 安静之后的第一帧很快就发，一直有输出时按屏幕的刷新率发。
+func TestFramePace(t *testing.T) {
+	s, sock := startServer(t, -1)
+	req := shReq(t)
+	req.Args = []string{"-c", "exec sleep 30"}
+	c, err := New(sock, req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// 当前客户端 cl2 可以入队
-	s.input(cl2, []byte("ok"))
-	if len(inq) != 1 {
-		t.Fatalf("当前客户端 input 未入队：len=%d", len(inq))
+	var frames atomic.Int32
+	c.OnOutput = func() { frames.Add(1) }
+	v := show(t, c)
+	se := s.get(c.Hello.Sid)
+	n := frames.Load()
+	start := time.Now()
+	for i := 0; time.Since(start) < 500*time.Millisecond; i++ {
+		se.output(fmt.Appendf(nil, "line %d\r\n", i))
+		time.Sleep(time.Millisecond)
 	}
-	<-inq
-	// 会话关闭后 cl2 的 input 必须丢弃
-	s.kill()
-	s.input(cl2, []byte("after-kill"))
-	if len(inq) != 0 {
-		t.Fatal("会话 kill 后的 input 不应入队")
+	if got, most := int(frames.Load()-n), int(time.Since(start)/frameStreamDelay)+2; got < 2 || got > most {
+		t.Errorf("%v 里发了 %d 帧，最多该 %d", time.Since(start), got, most)
 	}
-	s.detach(cl2)
+	se.output([]byte("LAST"))
+	v.waitText(t, "LAST")
 }

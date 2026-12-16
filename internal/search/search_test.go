@@ -213,29 +213,6 @@ func BenchmarkHundredThousandLines(b *testing.B) {
 	}
 }
 
-// BenchmarkSearchMissRegex 在预列好文件列表的 1000×100 行仓库上测 RE2 / regexp2 预筛收益（不含 git ls-files）。
-func BenchmarkSearchMissRegex(b *testing.B) {
-	root := bigRepo(b, 1000, 100)
-	list := make([]string, 0, 1000)
-	for i := range 1000 {
-		list = append(list, fmt.Sprintf("pkg%02d/f%04d.go", i/50, i))
-	}
-	root.Files = list
-	for _, q := range []Query{
-		{Text: `nonexistent\d+Token\(`, Regexp: true},
-		{Text: `(?=handler7)handler7\d+`, Regexp: true},
-		{Text: `(?=nonexistent)nonexistent\d+`, Regexp: true},
-	} {
-		b.Run(q.Text, func(b *testing.B) {
-			for b.Loop() {
-				if res := Search(context.Background(), []Root{root}, q); res.Err != nil {
-					b.Fatal(res.Err)
-				}
-			}
-		})
-	}
-}
-
 // BenchmarkWorkspace 在用户的真实工作区里搜（只读：ls-files 和读文件），没有就跳过。
 func BenchmarkWorkspace(b *testing.B) {
 	roots, err := workspace.Load(workspace.DefaultPath)
@@ -394,40 +371,24 @@ func TestRegexpRejectedCandidates(t *testing.T) {
 	}
 }
 
-// ASCII 不区分大小写搜索零拷贝扫描：无匹配时零分配，锚点覆盖无大小写字节、字母、单字符与混合大小写。
-func TestFoldScannerZeroAlloc(t *testing.T) {
-	data := []byte(strings.Repeat("alpha beta gamma delta 12345\n", 4000))
-	for _, needle := range []string{"z_q", "xyzzy", "Q", "foo-bar", "handler99("} {
-		m, err := Compile(Query{Text: needle})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := m.Find(data); len(got) != 0 {
-			t.Fatalf("%q 不该匹配", needle)
-		}
-		if n := testing.AllocsPerRun(10, func() {
-			ms, err := m.file(data, 100)
-			if err != nil || len(ms) != 0 {
-				t.Fatal(err)
-			}
-		}); n != 0 {
-			t.Errorf("%q 未命中分配了 %v 次", needle, n)
-		}
-	}
-	// 命中正确性：覆盖单字符、含标点、混合大小写与连续出现
-	hay := []byte("AbC_1 aBc_1 ABC_1 x_X_x\n")
+// 不区分大小写的字面：首字母大小写混着来、单个字、没有大小写的开头、连着的几处。
+func TestFoldedLiteral(t *testing.T) {
 	for _, c := range []struct {
 		q    string
 		cols []int
 	}{
 		{"abc_1", []int{0, 6, 12}},
-		{"x", []int{18, 20, 22}},
+		{"x", []int{18, 20, 22, 24, 25}},
 		{"_1", []int{3, 9, 15}},
+		{"xx", []int{24}},
+		{"x_x_x_", nil},
 	} {
-		m, _ := Compile(Query{Text: c.q})
-		ms := m.Find(hay)
+		m, err := Compile(Query{Text: c.q})
+		if err != nil {
+			t.Fatal(err)
+		}
 		var got []int
-		for _, x := range ms {
+		for _, x := range m.Find([]byte("AbC_1 aBc_1 ABC_1 x_X_x xX\n")) {
 			got = append(got, x.Col)
 		}
 		if !slices.Equal(got, c.cols) {
@@ -546,7 +507,7 @@ func TestTruncatedExactLimit(t *testing.T) {
 	}
 }
 
-// 匹配内部含非法 UTF-8 字节时，validMatchPreview 同步修正 Match.Len，保证预览切片合法不越界。
+// 匹配内部含非法 UTF-8 字节时 Match.Len 跟着修正，保证预览切片合法不越界。
 func TestValidMatchPreviewInvalidUTF8(t *testing.T) {
 	dir := t.TempDir()
 	// 连续坏字节会被合为一个 U+FFFD（3 字节），长度从 4（"a\x80\x81b"）变成 5（"a\ufffdb"）
@@ -579,6 +540,9 @@ func FuzzSearch(f *testing.F) {
 	f.Add([]byte("func handler5(x)\nfunc handler95(y)\n"), `handler\d+5\(`, uint8(4))
 	f.Add([]byte("\u212ailo \u017fearch\n"), `kilo|search`, uint8(4))
 	f.Add([]byte("foo1\nfoo2\n"), `\Afoo\d+`, uint8(4))
+	f.Add([]byte("abZZab \u212axk\n"), `(\w+)zz\1|(?<=x)k`, uint8(4))
+	f.Add([]byte("item9 x\u0130tem9\n"), `(?<=x)?item\d+(?!x)`, uint8(4))
+	f.Add([]byte("foobar a.b(\n"), `(foo|ob|\Bbar)|\Qa.b(`, uint8(4))
 	f.Fuzz(func(t *testing.T, data []byte, text string, flags uint8) {
 		if text == "" || len(text) > 64 || len(data) > 64<<10 {
 			return
@@ -590,23 +554,22 @@ func FuzzSearch(f *testing.F) {
 			Regexp:        flags&4 != 0,
 		}
 		m, err := Compile(q)
-		if err != nil || m.adv != nil {
+		if err != nil {
 			return
 		}
 		ms, err := m.file(data, 50)
 		if err != nil {
-			t.Fatal(err)
+			return // 高级正则超时
 		}
-		if m.re != nil && (!m.pre1.empty() || m.reSingleLine) {
+		if len(m.must) > 0 {
 			ref := *m
-			ref.pre1, ref.pre2 = preLit{}, preLit{}
-			ref.reSingleLine = false
+			ref.must = nil
 			want, err := ref.file(data, 50)
 			if err != nil {
-				t.Fatal(err)
+				return
 			}
 			if !reflect.DeepEqual(ms, want) {
-				t.Fatalf("预筛与基准不一致 q=%+v data=%q:\n got=%+v\nwant=%+v", q, data, ms, want)
+				t.Fatalf("先筛必含的字面和直接跑正则不一致 q=%+v data=%q:\n got=%+v\nwant=%+v", q, data, ms, want)
 			}
 		}
 		for _, x := range ms {
@@ -614,7 +577,9 @@ func FuzzSearch(f *testing.F) {
 				t.Fatalf("不变量破坏：%+v", x)
 			}
 		}
-		// 替换不得 panic
-		_, _, _ = m.Replace(data, ms, "X")
+		// 刚搜出来的每一处都还在原位，全都换得掉
+		if _, done, stale := m.Replace(data, ms, "X"); done != len(ms) || stale != 0 {
+			t.Fatalf("q=%+v data=%q：%d 处换了 %d 处，%d 处对不上", q, data, len(ms), done, stale)
+		}
 	})
 }

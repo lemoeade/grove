@@ -191,7 +191,7 @@ func (sm SearchMod) fillSearchDoc(d *docs.Doc) {
 func diskLines(q search.Query) func(root, rel string) []string {
 	limit := q.MaxSize()
 	return func(root, rel string) []string {
-		raw, _, _, err := files.ReadRegularInto(filepath.Join(root, filepath.FromSlash(rel)), nil, limit)
+		raw, _, err := files.ReadRegular(filepath.Join(root, filepath.FromSlash(rel)), limit)
 		if err != nil {
 			return nil
 		}

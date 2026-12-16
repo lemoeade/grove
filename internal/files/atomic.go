@@ -29,11 +29,7 @@ func writeAtomic(path string, data []byte, mode os.FileMode, sync bool) error {
 		return os.WriteFile(path, data, mode)
 	}
 	fi, err := os.Stat(real)
-	if err != nil {
-		return os.WriteFile(path, data, mode)
-	}
-	meta, ok := inspectAtomic(fi)
-	if !ok {
+	if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm()&0o200 == 0 || !sameIdentity(fi) {
 		return os.WriteFile(path, data, mode)
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(real), "."+filepath.Base(real)+".*")
@@ -42,7 +38,7 @@ func writeAtomic(path string, data []byte, mode os.FileMode, sync bool) error {
 	}
 	name := tmp.Name()
 	// 先把临时文件弄成和原文件一样的身份；弄不成（组改不了之类）就别换，原地写
-	if err := likeOriginal(tmp, real, fi, meta); err != nil {
+	if err := likeOriginal(tmp, real, fi); err != nil {
 		tmp.Close()
 		os.Remove(name)
 		return os.WriteFile(path, data, mode)

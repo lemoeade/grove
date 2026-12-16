@@ -42,7 +42,7 @@ func statOutline(abs string) (olKey, bool) {
 
 // parseOutline 读盘、解码、解析 abs 的大纲（按 rel 认语言）；读不了、不是普通文件、太大、是二进制为 nil。在后台调。
 func parseOutline(abs, rel string) *outline.Tree {
-	data, _, _, err := files.ReadRegularInto(abs, nil, outline.MaxBytes)
+	data, _, err := files.ReadRegular(abs, outline.MaxBytes)
 	if err != nil {
 		return nil
 	}

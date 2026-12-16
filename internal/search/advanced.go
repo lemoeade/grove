@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"github.com/dlclark/regexp2/v2"
+	"github.com/dlclark/regexp2/v2/syntax"
 
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -61,9 +62,25 @@ func (m *Matcher) compileAdvanced(q Query) error {
 	}
 	quick := regexp2.MustCompile(q.Text, opt, regexp2.OptionMaintainCaptureOrder())
 	adv.MatchTimeout, quick.MatchTimeout = advTimeout, previewTimeout
-	m.adv, m.quick, m.expand = adv, quick, true
-	m.pre1, m.pre2 = extractAdvPrefilter(q.Text, !q.CaseSensitive)
+	tree, err := syntax.Parse(q.Text, syntax.ParseOptions{RegexOptions: syntax.RegexOptions(opt), MaintainCaptureOrder: true})
+	if err != nil {
+		return err
+	}
+	m.adv, m.quick, m.must = adv, quick, requiredAdvanced(tree.Root)
 	return nil
+}
+
+// eachAdv 把 adv 在 data 里的每一处按顺序交给 emit，emit 返回假就停；超时报错。
+func (m *Matcher) eachAdv(data []byte, emit func(s, e int) bool) error {
+	hit, err := m.adv.FindStringMatch(bytesString(data))
+	for hit != nil && err == nil {
+		at, n := hit.ByteRange()
+		if !emit(at, at+n) {
+			return nil
+		}
+		hit, err = m.adv.FindNextMatch(hit)
+	}
+	return err
 }
 
 // bytesString 不拷贝地把 b 当字符串借给 regexp2（它的字节位置只有字符串的接口才给）；b 在用完之前不能改。

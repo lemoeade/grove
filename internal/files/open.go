@@ -1,0 +1,67 @@
+package files
+
+import (
+	"bytes"
+	"io"
+	"os"
+	"syscall"
+)
+
+// OpenRegular 只读打开普通文件，别的（目录、管道、设备）返回 ErrNotRegular。打开前后各看一次类型：
+// 两次之间可能被换成管道，所以带 O_NONBLOCK 打开，不会卡在等写的那头上（Windows 不理这个标志）。
+func OpenRegular(path string) (*os.File, os.FileInfo, error) {
+	notRegular := &os.PathError{Op: "open", Path: path, Err: ErrNotRegular}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, nil, notRegular
+	}
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	if fi, err = f.Stat(); err == nil && !fi.Mode().IsRegular() {
+		err = notRegular
+	}
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, fi, nil
+}
+
+// ReadRegular 用 OpenRegular 打开、读完整个文件；超过 limit 字节返回 ErrTooLarge。
+func ReadRegular(path string, limit int64) ([]byte, os.FileInfo, error) {
+	return ReadRegularInto(path, new([]byte), limit)
+}
+
+// ReadRegularInto 是 ReadRegular，读进 *buf（不够大就换一块），返回的内容引用它：一个接一个读很多文件时用。
+func ReadRegularInto(path string, buf *[]byte, limit int64) ([]byte, os.FileInfo, error) {
+	f, fi, err := OpenRegular(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	data, err := readLimited(f, fi.Size(), buf, limit)
+	if err != nil {
+		return nil, nil, &os.PathError{Op: "read", Path: path, Err: err}
+	}
+	return data, fi, nil
+}
+
+// readLimited 读完 r；size 是打开时的大小，读的时候还可能变长，所以最多读到 limit+1 字节。
+func readLimited(r io.Reader, size int64, buf *[]byte, limit int64) ([]byte, error) {
+	if size > limit {
+		return nil, ErrTooLarge
+	}
+	b := bytes.NewBuffer((*buf)[:0])
+	b.Grow(int(size) + bytes.MinRead)
+	_, err := b.ReadFrom(io.LimitReader(r, limit+1))
+	*buf = b.Bytes()
+	if err == nil && int64(b.Len()) > limit {
+		err = ErrTooLarge
+	}
+	return b.Bytes(), err
+}
