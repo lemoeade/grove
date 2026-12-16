@@ -1,7 +1,7 @@
 // Package lsp 是 Grove 的语言服务器客户端：JSON-RPC 分帧和连接、手写的协议子集、位置换算、登录环境、
 // 进程管理，以及按 (Spec, 命令, env) 共享服务器进程的 Manager。
 //
-// 这个包只用标准库，不碰 app、ui 或任何 mygo UI 包；所有可能阻塞的操作都带 context，
+// 这个包只用标准库和 linediff、shellrun 两个小包，不碰 app、ui 或任何 mygo UI 包；所有可能阻塞的操作都带 context，
 // 给主线程调的方法（Manager.Ensure、Server.Open/Change/Save/Close…）只改内存里的表、把要发的消息排进队列，立即返回。
 // 回调（Sub.Diagnostics、Sub.Changed）在后台 goroutine 上调用，接收方只该把结果转回自己的主线程。
 package lsp

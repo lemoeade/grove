@@ -2,7 +2,8 @@ package lsp
 
 import (
 	"encoding/json"
-	"unicode/utf8"
+
+	"github.com/lemoeade/grove/internal/linediff"
 )
 
 // 增量同步：服务器的 textDocumentSync.change 是 2 时，每次冲刷只发一处改动，范围是上次发给这个 URI 的文本
@@ -46,92 +47,12 @@ func pieces(t Text) []string {
 	return out
 }
 
-// commonPrefix 是两组段拼成的文本的公共前缀字节数。
-func commonPrefix(a, b []string) int {
-	n := 0
-	i, x, j, y := 0, 0, 0, 0 // a[i][x:]、b[j][y:] 是还没比的部分
-	for i < len(a) && j < len(b) {
-		sa, sb := a[i][x:], b[j][y:]
-		k := min(len(sa), len(sb))
-		if sa[:k] != sb[:k] { // 共用的叶子指针相同，这里不读内容
-			for q := 0; q < k; q++ {
-				if sa[q] != sb[q] {
-					return n + q
-				}
-			}
-		}
-		n += k
-		if x += k; x == len(a[i]) {
-			i, x = i+1, 0
-		}
-		if y += k; y == len(b[j]) {
-			j, y = j+1, 0
-		}
-	}
-	return n
-}
-
-// commonSuffix 是两组段拼成的文本的公共后缀字节数，最多 limit。
-func commonSuffix(a, b []string, limit int) int {
-	n := 0
-	i, j := len(a)-1, len(b)-1
-	x, y := 0, 0 // a[i][:x]、b[j][:y] 是还没比的部分
-	if i >= 0 {
-		x = len(a[i])
-	}
-	if j >= 0 {
-		y = len(b[j])
-	}
-	for i >= 0 && j >= 0 && n < limit {
-		k := min(x, y, limit-n)
-		sa, sb := a[i][x-k:x], b[j][y-k:y]
-		if sa != sb {
-			for q := 1; q <= k; q++ {
-				if sa[k-q] != sb[k-q] {
-					return n + q - 1
-				}
-			}
-		}
-		n += k
-		if x -= k; x == 0 {
-			if i--; i >= 0 {
-				x = len(a[i])
-			}
-		}
-		if y -= k; y == 0 {
-			if j--; j >= 0 {
-				y = len(b[j])
-			}
-		}
-	}
-	return n
-}
-
-// midChar 是 off 落在 t 里一个字符的中间（off 处是 UTF-8 的后续字节）。
-func midChar(t Text, off int) bool {
-	if off <= 0 || off >= t.Len() {
-		return false
-	}
-	b := t.Slice(off, off+1)
-	return b != "" && !utf8.RuneStart(b[0])
-}
-
 // Diff 是从 old 改成 cur 的一处改动：Range 按 enc 数、在 old 里有效，Text 是新内容。两边一样时是一处空改动
 // （空范围、空文本）。改动占了大半个文件（含 old 为空）时给整份文本（Range 为 nil）。
 // 范围的两头都落在字符边界上：不切开 UTF-8 的多字节字符，所以 UTF-16 下也不会切开代理对。
 func Diff(old, cur Text, enc Encoding) ContentChange {
 	la, lb := old.Len(), cur.Len()
-	pa, pb := pieces(old), pieces(cur)
-	p := commonPrefix(pa, pb)
-	// 退到字符开头：两边的前 p 个字节一样，第 p 个字节在任何一边是后续字节，就是切开了那边的一个字符
-	for p > 0 && (midChar(old, p) || midChar(cur, p)) {
-		p--
-	}
-	s := commonSuffix(pa, pb, min(la, lb)-p)
-	// 后缀一样，old 的 la-s 处和 cur 的 lb-s 处是同一个字节，看一边就够
-	for s > 0 && midChar(old, la-s) {
-		s--
-	}
+	p, s := linediff.Ends(pieces(old), pieces(cur))
 	if (la-p-s)+(lb-p-s) > (la+lb)/2 {
 		return ContentChange{Text: textString(cur)}
 	}

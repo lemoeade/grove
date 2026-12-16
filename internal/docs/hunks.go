@@ -1,7 +1,7 @@
 package docs
 
 import (
-	"sort"
+	"slices"
 
 	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
@@ -47,7 +47,7 @@ func (t *HunkTracker) Hunks(old, nw *text.Buffer) []text.DiffHunk {
 	}
 	prev := t.prev
 	t.prev = now
-	r := diffSnapRevs(prev, now)
+	r := diffRevs(prev, now)
 	if r.pre == r.oldEnd && r.pre == r.newEnd {
 		return t.hunks // 撤销又重做回同样的字
 	}
@@ -66,109 +66,99 @@ func (t *HunkTracker) full(old, nw text.Snapshot) {
 	t.hunks = lineHunks(snapLines(old, 0, old.LineCount()), snapLines(nw, 0, nw.LineCount()), 0, 0)
 }
 
-// redo 把新文字的 from..to 行（含两头）连同前后几行没改的、碰到的块重比：范围放大到没有块跨过它的两头，
-// 这样它前后的行在两边是对得上的。原有块按新文件行号严格递增且互不重叠，用二分定位并在一次遍历中拼回。
+// redo 把新文字的 from..to 行（含两头，上一版是 lo..hi，后面的行都挪了 delta）连同前后几行没改的、碰到的块重比：
+// 范围放大到没有块跨过它的两头，这样它前后的行在两边是对得上的。块按行号排好、互不重叠。
 func (t *HunkTracker) redo(old, nw text.Snapshot, lo, hi, from, to, delta int) {
-	hs := t.hunks
-	// [0, t0) 在改动前，[t0, t1) 碰到了改动，[t1, len(hs)) 在改动后（平移 delta）
-	t0 := sort.Search(len(hs), func(i int) bool { return hs[i].NewEnd >= lo })
-	t1 := t0 + sort.Search(len(hs)-t0, func(i int) bool { return hs[t0+i].NewStart > hi+1 })
-
 	nNew, nOld := nw.LineCount(), old.LineCount()
-	newFrom := max(0, from-hunkPad)
-	newTo := min(nNew, to+1+hunkPad)
-	for _, h := range hs[t0:t1] {
-		ns := min(h.NewStart, from)
-		ne := max(h.NewEnd+delta, ns)
-		newFrom = max(0, min(newFrom, ns-1))
-		newTo = min(nNew, max(newTo, ne+1))
+	newFrom, newTo := max(0, from-hunkPad), min(nNew, to+1+hunkPad)
+	var before, after []text.DiffHunk // 在改动前面、后面的
+	for _, h := range t.hunks {
+		switch {
+		case h.NewEnd < lo:
+			before = append(before, h)
+		case h.NewStart > hi+1:
+			h.NewStart, h.NewEnd = h.NewStart+delta, h.NewEnd+delta
+			after = append(after, h)
+		default:
+			newFrom = max(0, min(newFrom, h.NewStart-1))
+			newTo = min(nNew, max(newTo, h.NewEnd+delta+1))
+		}
 	}
-	// 前后未碰到的块互不重叠且有序：最多各有一个块跨过 newFrom / newTo，二分一次即定。
-	bEnd := sort.Search(t0, func(i int) bool { return hs[i].NewEnd > newFrom })
-	if bEnd < t0 && hs[bEnd].NewStart < newFrom {
-		newFrom = hs[bEnd].NewStart
+	for n := len(before); n > 0 && before[n-1].NewEnd > newFrom; n-- {
+		newFrom, before = min(newFrom, before[n-1].NewStart), before[:n-1]
 	}
-	aOff := sort.Search(len(hs)-t1, func(i int) bool { return hs[t1+i].NewEnd+delta > newTo })
-	if t1+aOff < len(hs) && hs[t1+aOff].NewStart+delta < newTo {
-		newTo = hs[t1+aOff].NewEnd + delta
+	for len(after) > 0 && after[0].NewStart < newTo {
+		newTo, after = max(newTo, after[0].NewEnd), after[1:]
 	}
 	if newTo-newFrom > hunkMaxRegion {
 		t.full(old, nw)
 		return
 	}
-	// 范围前面留 hs[:bEnd]，后面留 hs[aStart:]（平移 delta）；前后净行差可直接从相邻块端点 O(1) 得到。
-	aStart := t1 + sort.Search(len(hs)-t1, func(i int) bool { return hs[t1+i].NewStart+delta >= newTo })
-	oldFrom := newFrom
-	if bEnd > 0 {
-		oldFrom = newFrom + (hs[bEnd-1].OldEnd - hs[bEnd-1].NewEnd)
+	// 范围两头在旧文字的哪一行：看挨着的块，没有的从头尾数
+	oldFrom, oldTo := newFrom, nOld-(nNew-newTo)
+	if n := len(before); n > 0 {
+		oldFrom += before[n-1].OldEnd - before[n-1].NewEnd
 	}
-	oldTo := nOld - (nNew - newTo)
-	if aStart < len(hs) {
-		oldTo = newTo + (hs[aStart].OldStart - (hs[aStart].NewStart + delta))
+	if len(after) > 0 {
+		oldTo = newTo + after[0].OldStart - after[0].NewStart
 	}
 	if oldFrom < 0 || oldTo < oldFrom || oldTo > nOld {
 		t.full(old, nw)
 		return
 	}
 	mid := lineHunks(snapLines(old, oldFrom, oldTo), snapLines(nw, newFrom, newTo), oldFrom, newFrom)
-	// 插进来的行在好几处都说得通（一堆空行里多一行空的）时，标在改的那里：回车开出来的那行是加的
-	for i := range mid {
-		h := &mid[i]
+	slideHunks(mid, nw, newFrom, newTo, from, to+1)
+	t.hunks = mergeHunks(slices.Concat(before, mid, after))
+}
+
+// slideHunks 挪一挪 hs（[first, last) 行里重比出来的块）里只加了行的块：插进来的行在好几处都说得通时（一堆空行里多一行
+// 空的）标在改的 [from, to) 行那里，回车开出来的那行是加的。
+func slideHunks(hs []text.DiffHunk, nw text.Snapshot, first, last, from, to int) {
+	for i := range hs {
+		h := &hs[i]
 		if h.OldStart != h.OldEnd {
 			continue
 		}
 		n := h.NewEnd - h.NewStart
-		sl, sh := h.NewStart, h.NewStart
-		limLo, limHi := newFrom, newTo-n
+		lo, hi := h.NewStart, h.NewStart // 能挪到 lo..hi，不碰前后的块
+		minLo, maxHi := first, last-n
 		if i > 0 {
-			limLo = max(limLo, mid[i-1].NewEnd+1)
+			minLo = max(minLo, hs[i-1].NewEnd+1)
 		}
-		if i+1 < len(mid) {
-			limHi = min(limHi, mid[i+1].NewStart-1-n)
+		if i+1 < len(hs) {
+			maxHi = min(maxHi, hs[i+1].NewStart-1-n)
 		}
-		for sl > limLo && nw.Line(sl-1) == nw.Line(sl-1+n) {
-			sl--
+		for lo > minLo && nw.Line(lo-1) == nw.Line(lo-1+n) {
+			lo--
 		}
-		for sh < limHi && nw.Line(sh) == nw.Line(sh+n) {
-			sh++
+		for hi < maxHi && nw.Line(hi) == nw.Line(hi+n) {
+			hi++
 		}
-		best, bestOver := h.NewStart, overlap(h.NewStart, h.NewEnd, from, to+1)
-		for p := sl; p <= sh; p++ {
-			if o := overlap(p, p+n, from, to+1); o > bestOver {
-				best, bestOver = p, o
+		best := h.NewStart
+		for p := lo; p <= hi; p++ {
+			if overlap(p, p+n, from, to) > overlap(best, best+n, from, to) {
+				best = p
 			}
 		}
-		shift := best - h.NewStart
-		h.OldStart, h.OldEnd, h.NewStart, h.NewEnd = h.OldStart+shift, h.OldEnd+shift, h.NewStart+shift, h.NewEnd+shift
+		d := best - h.NewStart
+		h.OldStart, h.OldEnd, h.NewStart, h.NewEnd = h.OldStart+d, h.OldEnd+d, h.NewStart+d, h.NewEnd+d
 	}
-	// before、mid、after 三段已按顺序排好，单次预分配拼出并合并挨着的块。
-	out := make([]text.DiffHunk, 0, bEnd+len(mid)+(len(hs)-aStart))
-	appendMerged := func(h text.DiffHunk) {
+}
+
+// mergeHunks 把挨着的块并成一块，去掉空的；hs 按行号排好，就地改。
+func mergeHunks(hs []text.DiffHunk) []text.DiffHunk {
+	out := hs[:0]
+	for _, h := range hs {
 		if h.OldStart == h.OldEnd && h.NewStart == h.NewEnd {
-			return
+			continue
 		}
 		if n := len(out); n > 0 && out[n-1].OldEnd == h.OldStart && out[n-1].NewEnd == h.NewStart {
 			out[n-1].OldEnd, out[n-1].NewEnd = h.OldEnd, h.NewEnd
-			return
+			continue
 		}
 		out = append(out, h)
 	}
-	out = append(out, hs[:bEnd]...)
-	for _, h := range mid {
-		appendMerged(h)
-	}
-	if aStart < len(hs) {
-		h := hs[aStart]
-		h.NewStart += delta
-		h.NewEnd += delta
-		appendMerged(h)
-		for _, h := range hs[aStart+1:] {
-			h.NewStart += delta
-			h.NewEnd += delta
-			out = append(out, h)
-		}
-	}
-	t.hunks = out
+	return out
 }
 
 func overlap(a0, a1, b0, b1 int) int { return max(0, min(a1, b1)-max(a0, b0)) }

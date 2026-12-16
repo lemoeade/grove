@@ -37,14 +37,8 @@ func ParseConflicts(text string) []ConflictBlock {
 	var blocks []ConflictBlock
 	var cur ConflictBlock
 	state := outside
-	for i := 0; ; i++ {
-		nl := strings.IndexByte(text, '\n')
-		var line string
-		if nl < 0 {
-			line = text
-		} else {
-			line = text[:nl]
-		}
+	i := 0
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSuffix(line, "\r")
 		switch state {
 		case outside:
@@ -67,10 +61,7 @@ func ParseConflicts(text string) []ConflictBlock {
 				blocks, state = append(blocks, cur), outside
 			}
 		}
-		if nl < 0 {
-			break
-		}
-		text = text[nl+1:]
+		i++
 	}
 	return blocks
 }
