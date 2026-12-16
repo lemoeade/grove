@@ -1,11 +1,12 @@
 package ui
 
 import (
-	"github.com/lemoeade/grove/internal/app"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/lemoeade/grove/internal/app"
 
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"

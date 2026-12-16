@@ -22,9 +22,8 @@ import (
 type area struct {
 	win     *app.Window
 	wsp     *app.Workspace
-	app     editorAreaAppActs
+	app     areaActs
 	ed      app.EdMod
-	git     app.GitMod
 	hist    app.HistMod
 	lsp     app.LSPMod
 	md      app.MDMod
@@ -37,13 +36,13 @@ type area struct {
 	tree    app.TreeMod
 	focus   app.WinMod
 	wt      app.WtMod
+	menus   *ctxMenus
 	held    *app.Group // 最近有过键盘的那组（groupCard）
 }
 
-// mainArea 是主区：一组编辑器，或分屏的几组（左右 / 上下、可以嵌套），组之间一条 4 pt 能拖的缝。
-func mainArea(win *app.Window, wsp *app.Workspace, actApp editorAreaAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actLSP app.LSPMod, actMD app.MDMod, actOps app.OpsMod, actPalette app.PaletteMod, actPrefs app.PrefsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod) {
-	m := &area{win, wsp, actApp, actEd, actGit, actHist, actLSP, actMD, actOps, actPalette, actPrefs, actRepos, actSearch, actTerm, actTree, actWin, actWt, nil}
-	remake(actEd.Editors, func(n *app.EdNode) { drawSplitNode(n, m.groupCard) }) // 换了会话时是另一棵树
+// view 是主区：一组编辑器，或分屏的几组（左右 / 上下、可以嵌套），组之间一条 4 pt 能拖的缝。
+func (m *area) view() {
+	remake(m.ed.Editors, func(n *app.EdNode) { drawSplitNode(n, m.groupCard) }) // 换了会话时是另一棵树
 	m.trim()
 }
 
@@ -356,7 +355,7 @@ func (m *area) termContent(d *docs.Doc, focused func() bool) {
 			}
 		})
 		wui.Box().Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-			termNode(m.wsp, m.app, m.term, m.tree, m.focus, r, tab)
+			(&termView{wsp: m.wsp, app: m.app, term: m.term, tree: m.tree, focus: m.focus, r: r, tab: tab}).view()
 		})
 	})
 }

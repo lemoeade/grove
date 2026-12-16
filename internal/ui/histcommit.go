@@ -40,7 +40,7 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 				return style.Height(histRowH())
 			}))
 			p.titleClick(r, title, func() { p.toggle(k) })
-			ctxMenu(title, func(m menu) { commitMenu(p.win, p.act, p.git, p.hist, p.ops, m, k.repo, cm) })
+			ctxMenu(title, func(m menu) { p.menus.commitMenu(m, k.repo, cm) })
 			hover := wui.NewSignal(false)
 			title.OnHover(func(in bool) { hover.Set(in) })
 			title.Children(func() {
@@ -294,7 +294,7 @@ func (p *histPage) commitCard(k histKey, cm git.Commit) {
 		wui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 			wui.Row().Style(style.Align(style.Center), style.Padding(2, 0), style.NoShrink(true), style.Cursor(style.CursorPointer)).Label(i18n.T("复制提交哈希")).Tooltip(i18n.T("复制提交哈希") + "\n" + cm.Hash).OnClick(func() {
 				p.win.Proc.CopyText(cm.Hash)
-				p.act.ShowToast(i18n.T("已复制提交哈希"))
+				p.app.ShowToast(i18n.T("已复制提交哈希"))
 			}).Children(func() {
 				wui.Text(cm.Short).Style(small, style.Font(mono()), style.SingleLine(true))
 			})
@@ -338,7 +338,7 @@ func (p *histPage) commitTools(k histKey, cm git.Commit) {
 			squareButton(iconExternal, web, web, midToolSize, iconRow, func() bool { return !p.git.WebOf(r).OK() || !p.hist.Pushed(r, cm.Hash) }, func() { p.git.OpenWeb(p.git.WebOf(r).Commit(cm.Hash)) })
 		})
 		more := squareButton(iconMore, i18n.T("更多"), i18n.T("更多：完整哈希、邮箱、时间、父提交和提交的操作"), midToolSize, iconRow, nil, func() {})
-		menuButton(more, func(m menu) { commitMoreMenu(p.win, p.act, p.git, p.hist, p.ops, m, r, cm) })
+		menuButton(more, func(m menu) { p.menus.commitMoreMenu(m, r, cm) })
 	})
 }
 
@@ -481,11 +481,11 @@ func histHeadCommit(r *app.Repo) (git.Commit, bool) {
 }
 
 // commitMoreMenu 是卡片上"更多"的菜单：完整哈希、作者和邮箱、精确时间、父提交（点了复制），然后是提交的右键菜单。
-func commitMoreMenu(win *app.Window, actApp commitMetaAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, m menu, r *app.Repo, cm git.Commit) {
+func (c *ctxMenus) commitMoreMenu(m menu, r *app.Repo, cm git.Commit) {
 	copyItem := func(label, text string) {
 		m.Item(label).Do(func() {
-			win.Proc.CopyText(text)
-			actApp.ShowToast(i18n.T("已复制"))
+			c.win.Proc.CopyText(text)
+			c.app.ShowToast(i18n.T("已复制"))
 		})
 	}
 	copyItem(cm.Hash, cm.Hash)
@@ -506,7 +506,7 @@ func commitMoreMenu(win *app.Window, actApp commitMetaAppActs, actGit app.GitMod
 	m.Separator()
 	headCm, ok := histHeadCommit(r)
 	m.Item(i18n.T("和 HEAD 比较")).Disabled(!ok || headCm.Hash == cm.Hash).Do(func() {
-		actHist.CompareCommits(r, cm, headCm)
+		c.hist.CompareCommits(r, cm, headCm)
 	})
-	commitMenu(win, actApp, actGit, actHist, actOps, m, r, cm)
+	c.commitMenu(m, r, cm)
 }

@@ -78,7 +78,7 @@ func statusBar(a *app.App) {
 		})
 		blameStatus(a.Hist(), a.Ed(), fit)
 		lspStatus(a.W.Proc, a, a.LSP(), fit) // 当前标签的语言服务器（开着时，lspstatus.go）
-		docStatus(a.W, a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), fit)
+		docStatus(a.Ed(), a.Hist(), a.MD(), a.Ops(), a.Repos(), a.Term(), fit)
 		when(a.Prefs().Zoomed, func() { zoomStatus(a.W.Settings(), a.Prefs().SetZoom, a.Prefs().ZoomReset) })
 	})
 }

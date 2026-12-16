@@ -10,7 +10,6 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是 Git 栏里一个仓库的段头，和它下面合并 / 变基停在一半时的横幅。
@@ -26,13 +25,13 @@ type headState struct {
 	stashes, wt int // 收着时才写的贮藏、工作树条数（设置里开着才有）
 }
 
-func headOf(set *workspace.Settings, wsp *app.Workspace, actGit app.GitMod, r *app.Repo) headState {
-	h := headState{plain: r.Plain, ready: r.Loaded && r.Err == nil && !r.Plain, current: r == wsp.Current(), open: actGit.GitOpen(r), linked: r.Wt.Linked, ongoing: r.Extra.Ongoing}
+func (p *gitPanel) headOf(r *app.Repo) headState {
+	h := headState{plain: r.Plain, ready: r.Loaded && r.Err == nil && !r.Plain, current: r == p.wsp.Current(), open: p.git.GitOpen(r), linked: r.Wt.Linked, ongoing: r.Extra.Ongoing}
 	if !h.open {
-		if set.ShowStashes {
+		if p.win.Settings().ShowStashes {
 			h.stashes = len(r.Extra.Stashes)
 		}
-		if set.ShowWorktrees {
+		if p.win.Settings().ShowWorktrees {
 			h.wt = len(r.Wt.List)
 		}
 	}
@@ -42,16 +41,16 @@ func headOf(set *workspace.Settings, wsp *app.Workspace, actGit app.GitMod, r *a
 // repoHeader 是一个仓库段的段头（el 是列表的那一行）：箭头、仓库名、分支和领先 / 落后、（收起时）贮藏条数，右边是收起时的改动数
 // （展开时下面的分组标题上就有，不写两遍；干净的是一个勾）、拉取和推送，在读状态或跑 git 操作时转圈。
 // 暂存的按钮在分组标题上。点它展开 / 收起并切成当前仓库，右键是仓库菜单。它会贴在列表顶上，要有底色。
-func repoHeader(win *app.Window, wsp *app.Workspace, actApp gitRowSharedAppActs, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWt app.WtMod, el wui.Element, r *app.Repo) {
+func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 	t := theme()
 	vibrancy := wui.Current().Vibrancy()
-	h := read(func() headState { return headOf(win.Settings(), wsp, actGit, r) })
+	h := read(func() headState { return p.headOf(r) })
 	el.OnClick(func() {
-		actGit.ToggleGitRepo(r)
-		actApp.UseRepo(r)
+		p.git.ToggleGitRepo(r)
+		p.app.UseRepo(r)
 	})
 	ctxMenu(el, func(m menu) {
-		repoMenu(win, wsp, actApp, actGit, actHist, actOps, actRepos, actSearch, actTerm, actTree, actWt, m, r, false)
+		p.menus.repoMenu(m, r, false)
 	})
 	row := wui.Row().Style(s.Height(34), s.Padding(0, 4, 0, 2), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer),
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border.Alpha(0.6)), s.Background(func() s.Color {
@@ -60,13 +59,13 @@ func repoHeader(win *app.Window, wsp *app.Workspace, actApp gitRowSharedAppActs,
 			}
 			return windowBg(t)
 		}))
-	underBackdrop(win.Settings(), row)
+	underBackdrop(p.win.Settings(), row)
 	row.Children(func() {
 		wui.Show(func() bool { return h.Get().plain }, func() {
 			wui.Box().Style(s.Width(16), s.NoShrink(true))
 		}, func() {
-			chevron(iconRow, func() bool { return actGit.GitOpen(r) }, r.Name, s.TextColor(t.TextMuted), func() { actGit.ToggleGitRepo(r) })
-			repoDot(wsp.Repos, r, nil)
+			chevron(iconRow, func() bool { return p.git.GitOpen(r) }, r.Name, s.TextColor(t.TextMuted), func() { p.git.ToggleGitRepo(r) })
+			repoDot(p.wsp.Repos, r, nil)
 		})
 		wui.Text(r.Name).Style(s.FontSize(repoFont()), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.TextColor(func() s.Color {
 			switch h := h.Get(); {
@@ -77,7 +76,7 @@ func repoHeader(win *app.Window, wsp *app.Workspace, actApp gitRowSharedAppActs,
 			}
 			return t.Text
 		}))
-		wui.Show(func() bool { return h.Get().ready }, func() { headBranch(actHist, actOps, r) })
+		wui.Show(func() bool { return h.Get().ready }, func() { p.headBranch(r) })
 		wui.Show(func() bool { return h.Get().linked }, func() { linkedTag(r, nil) })
 		wui.DynamicOn(func() git.Ongoing { return h.Get().ongoing }, func(op git.Ongoing) {
 			if op != git.NoOp {
@@ -87,8 +86,8 @@ func repoHeader(win *app.Window, wsp *app.Workspace, actApp gitRowSharedAppActs,
 		headCount(iconArchive, "%s 条贮藏", func() int { return h.Get().stashes })
 		headCount(iconWorktree, "%s 个工作树", func() int { return h.Get().wt })
 		wui.Spacer().Style(s.Grow(1))
-		when(func() bool { return repoBusy(r) }, func() { queueButton(wsp.NetView(), actOps, r) }, func() { headStatus(r, func() bool { return h.Get().open }) })
-		wui.Show(func() bool { return h.Get().ready }, func() { headSync(win.Settings(), actApp.UseRepo, actOps, r) })
+		when(func() bool { return repoBusy(r) }, func() { queueButton(p.wsp.NetView(), p.ops, r) }, func() { headStatus(r, func() bool { return h.Get().open }) })
+		wui.Show(func() bool { return h.Get().ready }, func() { p.headSync(r) })
 	})
 }
 
@@ -97,7 +96,7 @@ func repoBusy(r *app.Repo) bool { return r.Running() != nil || len(r.Ops.Queue) 
 
 // headBranch 是段头上的分支名，点开这个仓库的分支菜单（别的仓库就地切，不用先切当前仓库）；点它不折叠段落。
 // 段头挤的时候分支先缩到只剩图标（只剩图标也能点），再轮到仓库名。
-func headBranch(actHist app.HistMod, actOps app.OpsMod, r *app.Repo) {
+func (p *gitPanel) headBranch(r *app.Repo) {
 	t := theme()
 	tip := i18n.Tf("切换 %s 的分支", r.Name)
 	b := wui.ButtonBase().Label(tip).Tooltip(tip).Style(s.Gap(3), s.Align(s.Center), s.MinWidth(iconInline), s.Shrink(1000), s.Padding(1, 3), s.Margin(0, -3),
@@ -105,7 +104,7 @@ func headBranch(actHist app.HistMod, actOps app.OpsMod, r *app.Repo) {
 		wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted), s.NoShrink(true))
 		wui.Text(read(func() string { return r.Status.Branch })).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 	})
-	menuButton(b, func(m menu) { branchMenu(actHist, actOps, m, r) })
+	menuButton(b, func(m menu) { p.menus.branchMenu(m, r) })
 }
 
 // headCount 是收着的段头上一个小图标加个数（贮藏、工作树），是 0 时没有；tip 是说明，%s 处是个数。
@@ -171,8 +170,8 @@ func headStatus(r *app.Repo, open func() bool) {
 }
 
 // headSync 是段头最右边的领先 / 落后和拉取、推送两个按钮。
-func headSync(set *workspace.Settings, useRepo func(r *app.Repo), actOps app.OpsMod, r *app.Repo) {
-	sync := read(func() syncState { return syncOf(set, r) })
+func (p *gitPanel) headSync(r *app.Repo) {
+	sync := read(func() syncState { return syncOf(p.win.Settings(), r) })
 	upDown := func() string {
 		st, parts := sync.Get(), []string(nil)
 		if st.behind > 0 {
@@ -188,14 +187,14 @@ func headSync(set *workspace.Settings, useRepo func(r *app.Repo), actOps app.Ops
 			Tooltip(i18n.T("和上游比：↓ 落后、↑ 领先"))
 	})
 	syncButton(iconPull, i18n.Tf("拉取 %s", r.Name), func() string { return sync.Get().pullTip }, func() bool { return sync.Get().pullOff }, func() bool { return sync.Get().pulling }, func() {
-		useRepo(r)
-		actOps.Pull(r)
+		p.app.UseRepo(r)
+		p.ops.Pull(r)
 	})
 	push := syncButton(iconPush, i18n.Tf("推送 %s", r.Name), func() string { return sync.Get().pushTip }, func() bool { return sync.Get().pushOff }, func() bool { return sync.Get().pushing }, func() {
-		useRepo(r)
-		actOps.Push(r)
+		p.app.UseRepo(r)
+		p.ops.Push(r)
 	})
-	ctxMenu(push, func(m menu) { pushMenu(actOps.PushForce, actOps.Sync, m, r) })
+	ctxMenu(push, func(m menu) { pushMenu(p.ops.PushForce, p.ops.Sync, m, r) })
 }
 
 // syncButton 是段头右边的拉取 / 推送按钮（midToolSize 见方）：busy（这个仓库的这条在跑或在排队）时图标换成转圈。
@@ -220,7 +219,7 @@ func syncButton(ic *wui.SVG, label string, tip func() string, off, busy func() b
 
 // ongoingRow 是段头下面的进行中横幅：停在哪一步、还有没有冲突，继续 / 跳过 / 放弃（都在 app/ongoing.go）。
 // 这一行不能选中；按钮的点击归按钮。
-func ongoingRow(actOps app.OpsMod, r *app.Repo) {
+func (p *gitPanel) ongoingRow(r *app.Repo) {
 	t := theme()
 	const indent = iconRow + 6
 	sub := s.Of(s.FontSize(sideSub), s.TextColor(t.TextMuted))
@@ -231,8 +230,8 @@ func ongoingRow(actOps app.OpsMod, r *app.Repo) {
 		})
 		wui.Row().Style(s.Gap(6), s.Wrap(true), s.Padding(0, 0, 0, indent)).Children(func() {
 			onto := read(func() string {
-				if p := r.Extra.Progress; r.Extra.Ongoing == git.Rebasing && p.Branch != "" && p.Onto != "" {
-					return p.Branch + " → " + p.Onto
+				if at := r.Extra.Progress; r.Extra.Ongoing == git.Rebasing && at.Branch != "" && at.Onto != "" {
+					return at.Branch + " → " + at.Onto
 				}
 				return ""
 			})
@@ -245,23 +244,23 @@ func ongoingRow(actOps app.OpsMod, r *app.Repo) {
 			if op == git.NoOp { // 刚结束，这一行马上就没了
 				return
 			}
-			wui.Row().Style(s.Gap(6), s.Padding(2, 0, 0, indent), s.Align(s.Center)).Children(func() { ongoingButtons(actOps, r, op) })
+			wui.Row().Style(s.Gap(6), s.Padding(2, 0, 0, indent), s.Align(s.Center)).Children(func() { p.ongoingButtons(r, op) })
 		})
 	})
 }
 
 // ongoingButtons 是横幅上的继续 / 跳过 / 放弃。继续是强调色底的小按钮，有冲突时灰、提示里写还剩几个文件。
-func ongoingButtons(actOps app.OpsMod, r *app.Repo, op git.Ongoing) {
+func (p *gitPanel) ongoingButtons(r *app.Repo, op git.Ongoing) {
 	bannerButton(op.ContinueLabel(), i18n.Tf("git %s，用原来的提交信息", strings.Join(op.ContinueArgs(), " ")), func() string {
 		if n := r.Status.Conflicts; n > 0 {
 			return i18n.Tn("还有 %d 个文件有冲突：先解决、标记为已解决，才能继续", n)
 		}
 		return ""
-	}, true, func() { actOps.ContinueOngoing(r) })
+	}, true, func() { p.ops.ContinueOngoing(r) })
 	if args := op.SkipArgs(); args != nil {
-		bannerButton(i18n.T("跳过"), i18n.Tf("跳过停在的这个提交（git %s，会先问）", strings.Join(args, " ")), nil, false, func() { actOps.SkipOngoing(r) })
+		bannerButton(i18n.T("跳过"), i18n.Tf("跳过停在的这个提交（git %s，会先问）", strings.Join(args, " ")), nil, false, func() { p.ops.SkipOngoing(r) })
 	}
-	bannerButton(i18n.T("放弃"), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")), nil, false, func() { actOps.AbortOngoing(r) })
+	bannerButton(i18n.T("放弃"), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")), nil, false, func() { p.ops.AbortOngoing(r) })
 }
 
 // bannerButton 是合并 / 变基横幅里的小文字按钮（高 22）：primary 是强调色底（继续），其余是一层淡底；

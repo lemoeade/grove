@@ -18,42 +18,38 @@ import (
 
 // filesView 是侧栏的文件模式：一棵树，每个仓库是根节点，下面是它的文件；底部筛选框筛所有仓库。
 // 单击预览、双击 / 回车固定打开，改过的文件带状态字母，含改动的目录带个点。
-// tools 是画不画头部那排按钮（VS Code 也是指针进了侧栏才出来）；不画时留一样高的空，行不跳；读着状态的转圈一直画。
-func filesView(win *app.Window, wsp *app.Workspace, actApp filesViewAppActs, actEd app.EdMod, actGit app.GitMod, actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod, tools func() bool) {
+// 头部那排按钮指针进了侧栏才画（tools，VS Code 也是）；不画时留一样高的空，行不跳；读着状态的转圈一直画。
+func (t *fileTree) filesView() {
 	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
-		when(func() bool { return win.Settings().ShowOpenEditors }, func() {
-			openEditors(win, actApp, actEd, actGit, actHist, actTerm, tools)
-		})
-		filesHeader(wsp, actApp, actRepos, actTree, tools)
-		cloneRows(wsp.NetView(), actOps.CancelClone)
-		when(func() bool { return len(wsp.Repos) > 0 }, func() {
-			t := &fileTree{win: win, wsp: wsp, app: actApp, ed: actEd, git: actGit, hist: actHist, ops: actOps, repos: actRepos,
-				search: actSearch, term: actTerm, tree: actTree, winMod: actWin, wt: actWt, mounted: map[app.FileKey]wui.ListRow{}}
+		when(func() bool { return t.win.Settings().ShowOpenEditors }, t.openEditors)
+		t.filesHeader()
+		cloneRows(t.wsp.NetView(), t.ops.CancelClone)
+		when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
 			t.view()
-			treeFilter(actTree)
+			t.treeFilter()
 		}, func() {
-			remake(func() bool { return len(wsp.Hidden) > 0 }, func(bool) { noRepos(wsp.WsPath, wsp.Hidden, actRepos, actApp, actOps) })
+			remake(func() bool { return len(t.wsp.Hidden) > 0 }, func(bool) { noRepos(t.wsp.WsPath, t.wsp.Hidden, t.repos, t.app, t.ops) })
 		})
 	})
 }
 
 // filesHeader 是"仓库"那一行：标题和右边的按钮。
-func filesHeader(wsp *app.Workspace, actApp execActs, actRepos app.ReposMod, actTree app.TreeMod, tools func() bool) {
-	exec := func(id string) func() { return func() { actApp.Exec(id) } }
-	reading := func() bool { return anyReading(wsp) }
+func (t *fileTree) filesHeader() {
+	exec := func(id string) func() { return func() { t.app.Exec(id) } }
+	reading := func() bool { return anyReading(t.wsp) }
 	spin := func() { wui.Spinner() }
 	wui.Row().Style(style.Padding(0, 8, 2, 14), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		wui.Text(i18n.T("仓库")).Style(style.FontSize(sideTitle()), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Grow(1))
-		wui.Show(tools, func() {
-			when(func() bool { return len(wsp.Repos) > 0 }, func() {
+		wui.Show(t.tools, func() {
+			when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
 				iconButton(iconFilePlus, app.Tip(i18n.T("新建文件…"), "file.new"), exec("file.new"))
 				iconButton(iconFolderPlus, app.Tip(i18n.T("新建文件夹…"), "file.newFolder"), exec("file.newFolder"))
 			})
-			if wsp.WsPath != "" { // 空工作区没有可以加进去的工作区文件
-				iconButton(iconPlus, app.Tip(i18n.T("添加仓库…"), "repo.add"), actRepos.ChooseRepoDir)
+			if t.wsp.WsPath != "" { // 空工作区没有可以加进去的工作区文件
+				iconButton(iconPlus, app.Tip(i18n.T("添加仓库…"), "repo.add"), t.repos.ChooseRepoDir)
 			}
-			toolButton(iconLocate, app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), func() bool { return !actTree.CanRevealCurrent() }, actTree.RevealCurrent)
-			iconButton(iconCollapseAll, i18n.T("收起所有目录"), actTree.CollapseAll)
+			toolButton(iconLocate, app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), func() bool { return !t.tree.CanRevealCurrent() }, t.tree.RevealCurrent)
+			iconButton(iconCollapseAll, i18n.T("收起所有目录"), t.tree.CollapseAll)
 			when(reading, spin, func() {
 				iconButton(iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), exec("git.refresh"))
 			})
@@ -65,29 +61,27 @@ func filesHeader(wsp *app.Workspace, actApp execActs, actRepos app.ReposMod, act
 }
 
 // treeFilter 是底下的筛选框。底下不留 padding：筛选框的底边和右边卡片的底边一条线（卡片下面的缝算在状态栏里）。
-func treeFilter(actTree app.TreeMod) {
+func (t *fileTree) treeFilter() {
 	wui.Box().Style(style.Padding(6, 8, 0, 8), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		wui.SearchField(bound(actTree.FilterInput, func() { actTree.SetFilter(*actTree.FilterInput()) })).Placeholder(i18n.T("搜索")).OnSubmit(actTree.OpenFirstMatch).Label(i18n.T("筛选文件")).
+		wui.SearchField(bound(t.tree.FilterInput, func() { t.tree.SetFilter(*t.tree.FilterInput()) })).Placeholder(i18n.T("搜索")).OnSubmit(t.tree.OpenFirstMatch).Label(i18n.T("筛选文件")).
 			Tooltip(app.Tip(i18n.T("按名字筛选所有仓库的文件；跨仓库模糊找文件用快速打开"), "file.quickOpen")).
 			Style(style.FontSize(sideSub), style.Width(style.Fill))
 	})
 }
 
-// fileTree 是建好的一棵文件树：要调的应用模块，和行、拖放、吸顶栈几处一起看的东西。
+// fileTree 是侧栏的文件模式：要调的应用模块，和行、拖放、吸顶栈几处一起看的东西。
 type fileTree struct {
-	win    *app.Window
-	wsp    *app.Workspace
-	app    filesViewAppActs
-	ed     app.EdMod
-	git    app.GitMod
-	hist   app.HistMod
-	ops    app.OpsMod
-	repos  app.ReposMod
-	search app.SearchMod
-	term   app.TermMod
-	tree   app.TreeMod
-	winMod app.WinMod
-	wt     app.WtMod
+	win   *app.Window
+	wsp   *app.Workspace
+	app   fileTreeActs
+	ed    app.EdMod
+	ops   app.OpsMod
+	repos app.ReposMod
+	term  app.TermMod
+	tree  app.TreeMod
+	focus app.WinMod
+	menus *ctxMenus
+	tools func() bool // 画不画头部那排按钮：指针进了侧栏才出来
 
 	list     *wui.ListElement[treeItem, app.FileKey]
 	lk       *listLook
@@ -127,6 +121,7 @@ type treePress struct {
 
 // view 建列表、吸顶栈，没有匹配的文件时是一句话。
 func (t *fileTree) view() {
+	t.mounted = map[app.FileKey]wui.ListRow{}
 	t.what = read(func() treeWhat {
 		return treeWhat{rows: t.tree.TreeRowsVersion(), filtering: t.tree.Filtering(), plain: t.win.Settings().TreeNoStatusColors}
 	})
@@ -208,8 +203,8 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 		t.sel.Set(t.keyAt(t.wsp.Tree.Sel))
 		t.tree.NoteTreeFocus(t.list.Focused())
 	})
-	listReqs(t.winMod.TakeListReq, app.ListFiles, t.list)
-	takeFocus(t.list.Element, func() bool { return t.winMod.TakeFocus(app.FocusFiles) })
+	listReqs(t.focus.TakeListReq, app.ListFiles, t.list)
+	takeFocus(t.list.Element, func() bool { return t.focus.TakeFocus(app.FocusFiles) })
 }
 
 // treeListPad 是列表上下的留白。
@@ -322,15 +317,15 @@ func (t *fileTree) blankMenu(m menu) {
 func (t *fileTree) rowMenu(m menu, tr app.TreeRow, seg files.Row, pinned bool) {
 	if !pinned {
 		if rows := t.tree.MenuRows(tr); len(rows) > 1 {
-			chosenMenu(t.win, t.wsp, t.tree, m, tr.At(seg), rows)
+			t.menus.chosenMenu(m, tr.At(seg), rows)
 			return
 		}
 	}
 	if tr.Root {
-		repoMenu(t.win, t.wsp, t.app, t.git, t.hist, t.ops, t.repos, t.search, t.term, t.tree, t.wt, m, tr.Repo, true)
+		t.menus.repoMenu(m, tr.Repo, true)
 		return
 	}
-	fileMenu(t.win, t.wsp, t.app, t.ed, t.git, t.hist, t.ops, t.search, t.term, t.tree, m, tr.Repo, seg)
+	t.menus.fileMenu(m, tr.Repo, seg)
 }
 
 // treeRowVM 是画一行要的：应用给的那一行，加上树的设置。

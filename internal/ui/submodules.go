@@ -20,54 +20,54 @@ func subTip(r *app.Repo, p string) string {
 }
 
 // submoduleMenu 是文件树里子模块那一行的右键菜单。
-func submoduleMenu(proc *app.Process, host *app.Host, actOps app.OpsMod, actApp toastActs, m menu, r *app.Repo, p string) {
+func (c *ctxMenus) submoduleMenu(m menu, r *app.Repo, p string) {
 	s, _ := r.Submodule(p)
 	inited := s.Inited()
 	m.Item(i18n.T("添加为仓库…")).Disabled(!inited).Do(func() {
-		actOps.AddSubmoduleRepo(r, p)
+		c.ops.AddSubmoduleRepo(r, p)
 	})
 	m.Item(i18n.T("在新窗口中打开")).Disabled(!inited).Do(func() {
-		actOps.SubmoduleWindow(r, p)
+		c.ops.SubmoduleWindow(r, p)
 	})
 	m.Separator()
 	if !inited {
 		m.Item(i18n.T("初始化并更新…")).Do(func() {
-			actOps.InitSubmodule(r, p)
+			c.ops.InitSubmodule(r, p)
 		})
 	} else {
 		m.Item(i18n.T("更新到父仓库记录的提交…")).Do(func() {
-			actOps.UpdateSubmodule(r, p)
+			c.ops.UpdateSubmodule(r, p)
 		})
 	}
 	m.Separator()
 	m.Item(i18n.T("在 Finder 中显示")).Do(func() {
-		if dir, ok := actOps.SubmoduleDir(r, p); ok {
-			host.InFinder(dir)
+		if dir, ok := c.ops.SubmoduleDir(r, p); ok {
+			c.win.Hooks().InFinder(dir)
 		}
 	})
 	m.Item(i18n.T("复制 URL")).Disabled(s.URL == "").Do(func() {
-		proc.CopyText(s.URL)
-		actApp.ShowToast(i18n.Tf("已复制 %s 的地址", p))
+		c.win.Proc.CopyText(s.URL)
+		c.app.ShowToast(i18n.Tf("已复制 %s 的地址", p))
 	})
 	m.Item(i18n.T("复制仓库内路径")).Do(func() {
-		proc.CopyText(p)
+		c.win.Proc.CopyText(p)
 	})
 }
 
 // submoduleItems 是仓库菜单里"子模块"下面的：每个子模块一项（点了在文件树里选中它），最后全部初始化并更新。
-func submoduleItems(initAllSubmodules func(r *app.Repo), reveal func(r *app.Repo, rel string), m menu, r *app.Repo) {
+func (c *ctxMenus) submoduleItems(m menu, r *app.Repo) {
 	if len(r.Extra.Subs) == 0 {
 		m.Item(i18n.T("没有子模块")).Disabled(true)
 		return
 	}
 	for _, s := range r.Extra.Subs {
 		m.Item(s.Path + " · " + git.Short(s.Head) + " · " + s.StateText()).Do(func() {
-			reveal(r, s.Path)
+			c.tree.Reveal(r, s.Path)
 		})
 	}
 	m.Separator()
 	m.Item(i18n.T("全部初始化并更新…")).Do(func() {
-		initAllSubmodules(r)
+		c.ops.InitAllSubmodules(r)
 	})
 }
 

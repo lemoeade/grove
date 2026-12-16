@@ -414,7 +414,7 @@ func (t *fileTree) editRow(depth int, on func() bool) {
 					return false
 				}
 				t.tree.CancelEdit()
-				t.winMod.RequestFocus(app.FocusFiles)
+				t.focus.RequestFocus(app.FocusFiles)
 				return true
 			})
 			in.OnFocus(act1(func(in bool) {

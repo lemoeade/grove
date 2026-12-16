@@ -51,7 +51,7 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 	active := read(func() bool { return m.current(g) == d })
 	// 当前标签和卡身同色、盖住卡片头底下那条线；别的标签是头上的一个圆角块，悬停才有底色
 	el := tooltip(panelTab(active.Get).Label(read(func() string { return i18n.Tf("标签 %s", d.Title) })), read(d.Where))
-	ctxMenu(el, func(mn menu) { tabMenu(m.win, m.app, m.ed, m.git, m.hist, m.term, mn, d) })
+	ctxMenu(el, func(mn menu) { m.menus.tabMenu(mn, d) })
 	hover := wui.NewSignal(false)
 	el.OnHover(hover.Set)
 	// 换了当前标签（点、新开的、关掉别的、后退 / 前进）：滚到看得见

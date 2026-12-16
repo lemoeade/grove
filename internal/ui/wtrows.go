@@ -11,7 +11,6 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // Git 栏里"工作树就是 agent 的工位"的界面：状态符号、展开的工作树（摘要、main...分支 的文件、终端）、"需要你"条。
@@ -132,10 +131,10 @@ func shortDur(d time.Duration) string {
 
 // wtSummaryRow 是展开的工作树下面的摘要行（高 36）：左边提交数、文件数和 +增 −删（main...分支，加上没提交的；其中几个没提交在提示里），右边是审查（灰底眼睛）
 // 和合并到 main（强调色实心、白色合并图标；灰着时提示里写原因，点了先问）。
-func wtSummaryRow(panel *app.GitPanel, actGit app.GitMod, r *app.Repo, w app.Worktree) {
+func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 	t := theme()
 	wui.Row().Style(s.Height(36), s.Padding(0, 6, 0, 48), s.Gap(8), s.Align(s.Center)).Children(func() {
-		remake(func() wtSummary { return wtSummaryOf(panel.WtExp) }, func(v wtSummary) {
+		remake(func() wtSummary { return wtSummaryOf(p.wsp.GitView().WtExp) }, func(v wtSummary) {
 			line := s.Of(s.FontSize(sideSub), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
 			switch {
 			case v.loading:
@@ -156,14 +155,14 @@ func wtSummaryRow(panel *app.GitPanel, actGit app.GitMod, r *app.Repo, w app.Wor
 			}
 		})
 		wui.Spacer().Style(s.Grow(1))
-		squareButton(iconEye, i18n.T("审查"), wtReviewTip(), midToolSize, iconRow, nil, func() { actGit.ReviewWorktree(r, w) })
+		squareButton(iconEye, i18n.T("审查"), wtReviewTip(), midToolSize, iconRow, nil, func() { p.git.ReviewWorktree(r, w) })
 		// 合并：普通图标按钮、强调色的图标（不再是实心的方底）；不能合并时灰着、提示里写原因
 		remake(func() string { return r.Status.Branch }, func(into string) {
 			if into == "" {
 				into = "main"
 			}
 			label := i18n.Tf("合并到 %s…", into)
-			iconActionSize(midToolSize, iconMerge, label, label, func() string { return app.MergeWorktreeWhy(r, w) }, t.Accent, func() { actGit.MergeWorktree(r, w) })
+			iconActionSize(midToolSize, iconMerge, label, label, func() string { return app.MergeWorktreeWhy(r, w) }, t.Accent, func() { p.git.MergeWorktree(r, w) })
 		})
 	})
 }
@@ -175,7 +174,7 @@ func wtReviewTip() string {
 
 // wtFileRow 是展开的工作树比主分支多出的一个文件（高 26）：状态徽标、文件名、灰色的目录、+/− 计数；
 // 有没提交改动的最左边一个小点（别的行留着那个位置，图标对得齐）。选中开它的 Diff。
-func wtFileRow(set *workspace.Settings, ch git.Change, on func() bool) {
+func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 	dirty := ch.Work != ""
 	tip := ch.Path
 	if dirty {
@@ -192,27 +191,27 @@ func wtFileRow(set *workspace.Settings, ch git.Change, on func() bool) {
 				return amberText(t)
 			})).Label(i18n.T("有没提交的改动"))
 		}
-		commitFileLabel(set, ch, on)
+		commitFileLabel(p.win.Settings(), ch, on)
 	})
 }
 
 // wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名，做完了（空闲）是绿勾，加多久以前；点它跳到那个终端。
-func wtTermRow(actTerm app.TermMod, actGit app.GitMod, r *app.Repo, w app.Worktree) {
+func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 	t := theme()
 	wui.Row().Style(s.Height(26), s.Padding(0, 8, 0, 48), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(6), s.Hover(s.Background(toolFill(t, 0.06)))).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端")).OnClick(func() {
-		if ag := actGit.WtAgent(r, w); ag.Pane != nil {
-			actTerm.GoToPane(ag.Repo, ag.Tab, ag.Pane)
+		if ag := p.git.WtAgent(r, w); ag.Pane != nil {
+			p.term.GoToPane(ag.Repo, ag.Tab, ag.Pane)
 		}
 	}).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted), s.NoShrink(true))
 		wui.Text(read(func() string {
-			if ag := actGit.WtAgent(r, w); ag.Pane != nil {
+			if ag := p.git.WtAgent(r, w); ag.Pane != nil {
 				return ag.Pane.AgentJob()
 			}
 			return ""
 		})).Style(s.FontSize(sideFont()), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-		remake(func() app.AgentKind { return actGit.WtAgent(r, w).State }, func(k app.AgentKind) {
+		remake(func() app.AgentKind { return p.git.WtAgent(r, w).State }, func(k app.AgentKind) {
 			if k == app.AgentIdle {
 				wui.Icon(iconCheck).Style(s.FontSize(iconInline), s.TextColor(t.Success), s.NoShrink(true)).Label(i18n.T("做完了")).Tooltip(i18n.T("做完了"))
 				return
@@ -221,8 +220,8 @@ func wtTermRow(actTerm app.TermMod, actGit app.GitMod, r *app.Repo, w app.Worktr
 		})
 		wui.Spacer().Style(s.Grow(1))
 		wui.Text(read(func() string {
-			if at := actGit.WtAgent(r, w).Since(); !at.IsZero() {
-				return sinceDur(actGit.Now, at)
+			if at := p.git.WtAgent(r, w).Since(); !at.IsZero() {
+				return sinceDur(p.git.Now, at)
 			}
 			return ""
 		})).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), s.SingleLine(true), s.FontFeatures("tnum"))

@@ -49,8 +49,9 @@ func bottomBar(a *app.App) {
 		}
 		return s.Of()
 	})
+	b := &bottomPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), palette: a.Palette(), probs: a.Probs(), term: a.Term(), focus: a.Win()}
 	panelCard(func() {
-		bottomHead(a.W, a.Ws, a, a.Ed(), a.Git(), a.Palette(), a.Probs(), a.Term(), a.Win(), repo)
+		b.bottomHead(repo)
 		wui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
 			wui.DynamicOn(shown.Get, func(p page) {
 				switch r := repo.Peek(); {
@@ -61,11 +62,24 @@ func bottomBar(a *app.App) {
 				case p.tab == nil:
 					noTerminal(a.Term().NewTerminal, a.Term().TermRepo)
 				default:
-					termNode(a.Ws, a, a.Term(), a.Tree(), a.Win(), r, p.tab)
+					(&termView{wsp: a.Ws, app: a, term: a.Term(), tree: a.Tree(), focus: a.Win(), r: r, tab: p.tab}).view()
 				}
 			})
 		})
 	}, s.NoShrink(true), size, split)
+}
+
+// bottomPanel 是底栏的标题行要用的：窗口、工作区和各个模块。
+type bottomPanel struct {
+	win     *app.Window
+	wsp     *app.Workspace
+	app     bottomHeadActs
+	ed      app.EdMod
+	git     app.GitMod
+	palette app.PaletteMod
+	probs   problems.Mod
+	term    app.TermMod
+	focus   app.WinMod
 }
 
 type bottomHeadActs interface {
@@ -75,40 +89,40 @@ type bottomHeadActs interface {
 
 // bottomHead 是底栏的标题行：终端标签多了横向滚动（同编辑器的标签条），标签少时「+」紧跟着最后一个；输出、问题固定在后面，
 // 右边的按钮总在。
-func bottomHead(win *app.Window, wsp *app.Workspace, act bottomHeadActs, actEd app.EdMod, actGit app.GitMod, actPalette app.PaletteMod, actProbs problems.Mod, tm app.TermMod, actWin app.WinMod, repo *wui.Memo[*app.Repo]) {
-	on := func(which int) func() bool { return func() bool { return win.BottomTab == which } }
+func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
+	on := func(which int) func() bool { return func() bool { return b.win.BottomTab == which } }
 	head := cardHeader().Style(s.Padding(0, 6, 0, 0), s.Gap(2)) // 左边 0：第一个标签贴着卡片左边
 	width := head.Size()
 	narrow := wui.NewMemo(func() bool { w := width.Get().Width; return w > 0 && w < bottomNarrow })
 	head.Children(func() {
 		wui.DynamicOn(repo.Get, func(r *app.Repo) {
-			scrollStrip(wsOf(win, wsp).repo(r).strip, false, func() {
+			scrollStrip(wsOf(b.win, b.wsp).repo(r).strip, false, func() {
 				self := func(tt *app.TermTab) *app.TermTab { return tt }
-				wui.For(readList(func() []*app.TermTab { return tm.TermTabs(r) }), self, func(tt *app.TermTab) {
-					when(func() bool { return tm.TermRenaming(tt) != nil }, func() { renameTab(tm, r, tt) }, func() {
-						termTab(wsp, tm, r, tt, func() bool { return win.BottomTab == app.BottomTerminal && tm.CurTermTab(r) == tt })
+				wui.For(readList(func() []*app.TermTab { return b.term.TermTabs(r) }), self, func(tt *app.TermTab) {
+					when(func() bool { return b.term.TermRenaming(tt) != nil }, func() { renameTab(b.term, r, tt) }, func() {
+						b.termTab(r, tt, func() bool { return b.win.BottomTab == app.BottomTerminal && b.term.CurTermTab(r) == tt })
 					})
 				})
 			})
-			newTermButton(win.Settings(), tm, actPalette, r)
+			b.newTermButton(r)
 		})
-		logs := func() int { return len(win.Output) }
+		logs := func() int { return len(b.win.Output) }
 		bottomTab(iconOutput, on(app.BottomOutput), func() string {
 			if n := logs(); n > 0 {
 				return i18n.T("输出") + " " + strconv.Itoa(n)
 			}
 			return i18n.T("输出")
-		}, logs, true, func() { act.SetBottomTab(app.BottomOutput) })
-		bottomTab(iconAlert, on(app.BottomProblems), func() string { return problemsTabLabel(actProbs.ProblemList) }, func() int {
-			_, errs, warns := actProbs.ProblemList()
+		}, logs, true, func() { b.app.SetBottomTab(app.BottomOutput) })
+		bottomTab(iconAlert, on(app.BottomProblems), func() string { return problemsTabLabel(b.probs.ProblemList) }, func() int {
+			_, errs, warns := b.probs.ProblemList()
 			return errs + warns
-		}, false, func() { act.SetBottomTab(app.BottomProblems) })
+		}, false, func() { b.app.SetBottomTab(app.BottomProblems) })
 
-		maximize := func() { act.Exec("view.maximizeBottom") }
+		maximize := func() { b.app.Exec("view.maximizeBottom") }
 		// shell 的标题只拿标签和按钮剩下的地方（Basis 0）：长标题（user@host:很长的路径）先省略，标签不让
 		// 双击标题行的空白处（标签和按钮以外）最大化 / 还原底栏
 		title := read(func() string {
-			r, p := shownPane(win, tm)
+			r, p := b.shownPane()
 			if p == nil || p.Title == r.Name {
 				return ""
 			}
@@ -123,32 +137,32 @@ func bottomHead(win *app.Window, wsp *app.Workspace, act bottomHeadActs, actEd a
 				wui.Text(title).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Margin(0, 0, 0, 6))
 			})
 		})
-		remake(func() int { return win.BottomTab }, func(which int) {
+		remake(func() int { return b.win.BottomTab }, func(which int) {
 			switch which {
 			case app.BottomProblems:
-				problemsHeader(actProbs, actEd, act)
+				b.problemsHeader()
 			case app.BottomOutput:
-				when(func() bool { return logs() > 0 }, func() { iconButton(iconTrash, i18n.T("清空输出"), actGit.ClearOutput) })
+				when(func() bool { return logs() > 0 }, func() { iconButton(iconTrash, i18n.T("清空输出"), b.git.ClearOutput) })
 			default:
-				paneHead(win, tm, narrow)
+				b.paneHead(narrow)
 			}
 		})
-		when(actWin.BottomMaxed, func() {
+		when(b.focus.BottomMaxed, func() {
 			iconButton(iconMinimize, app.Tip(i18n.T("还原底栏"), "view.maximizeBottom"), maximize)
 		}, func() {
 			iconButton(iconMaximize, app.Tip(i18n.T("最大化底栏"), "view.maximizeBottom"), maximize)
 		})
-		iconButton(iconClose, app.Tip(i18n.T("关闭底栏"), "view.bottom"), func() { act.Exec("view.bottom") })
+		iconButton(iconClose, app.Tip(i18n.T("关闭底栏"), "view.bottom"), func() { b.app.Exec("view.bottom") })
 	})
 }
 
 // shownPane 是底栏上有键盘的那一格和它的仓库；底栏不在终端页、终端标签都关了时格是 nil。
-func shownPane(win *app.Window, tm app.TermMod) (*app.Repo, *app.TermPane) {
-	r := tm.TermRepo()
-	if win.BottomTab != app.BottomTerminal {
+func (b *bottomPanel) shownPane() (*app.Repo, *app.TermPane) {
+	r := b.term.TermRepo()
+	if b.win.BottomTab != app.BottomTerminal {
 		return r, nil
 	}
-	tab := tm.CurTermTab(r)
+	tab := b.term.CurTermTab(r)
 	if tab == nil {
 		return r, nil
 	}
@@ -160,18 +174,18 @@ const bottomNarrow = 360
 
 // paneHead 是标题行上对着有键盘的那一格的：启动失败 / 已退出，查找、分屏、关这一格、重新启动。窄了（终端放在右边、拉到最窄）
 // 放不下这一排：收进"更多"，状态也不写（那一格里有退出 / 失败的条）。
-func paneHead(win *app.Window, tm app.TermMod, narrow *wui.Memo[bool]) {
+func (b *bottomPanel) paneHead(narrow *wui.Memo[bool]) {
 	type state struct {
 		pane                        *app.TermPane
 		failed, exited, live, split bool
 		code                        int
 	}
 	st := read(func() state {
-		r, p := shownPane(win, tm)
+		r, p := b.shownPane()
 		if p == nil {
 			return state{}
 		}
-		return state{pane: p, failed: p.Err != nil, exited: p.Exited, code: p.ExitCode, live: p.Term != nil, split: tm.CurTermTab(r).Root.Leaf == nil}
+		return state{pane: p, failed: p.Err != nil, exited: p.Exited, code: p.ExitCode, live: p.Term != nil, split: b.term.CurTermTab(r).Root.Leaf == nil}
 	})
 	type face struct {
 		state
@@ -188,18 +202,18 @@ func paneHead(win *app.Window, tm app.TermMod, narrow *wui.Memo[bool]) {
 		case f.exited:
 			chip(nil, i18n.Tf("已退出 %d", f.code), t.TextMuted, t.Text.Alpha(0.06))
 		}
-		r := tm.TermRepo()
+		r := b.term.TermRepo()
 		var acts []paneAct
 		if f.live {
-			acts = append(acts, paneAct{iconSearch, i18n.T("在终端里查找…"), "term.find", func() { tm.FocusPane(r, p); tm.FindInTerm() }})
+			acts = append(acts, paneAct{iconSearch, i18n.T("在终端里查找…"), "term.find", func() { b.term.FocusPane(r, p); b.term.FindInTerm() }})
 		}
 		acts = append(acts,
-			paneAct{iconColumns, i18n.T("左右分屏"), "term.splitRight", func() { tm.SplitTerm(r, true) }},
-			paneAct{iconRows, i18n.T("上下分屏"), "term.splitDown", func() { tm.SplitTerm(r, false) }})
+			paneAct{iconColumns, i18n.T("左右分屏"), "term.splitRight", func() { b.term.SplitTerm(r, true) }},
+			paneAct{iconRows, i18n.T("上下分屏"), "term.splitDown", func() { b.term.SplitTerm(r, false) }})
 		if f.split {
-			acts = append(acts, paneAct{iconPaneClose, i18n.T("关闭有键盘的那一格分屏"), "term.closePane", func() { tm.ClosePane(r, tm.CurTermTab(r), p) }})
+			acts = append(acts, paneAct{iconPaneClose, i18n.T("关闭有键盘的那一格分屏"), "term.closePane", func() { b.term.ClosePane(r, b.term.CurTermTab(r), p) }})
 		}
-		paneActs(append(acts, paneAct{iconRefresh, i18n.T("重新启动终端"), "", func() { tm.RestartPane(r, p) }}), f.narrow)
+		paneActs(append(acts, paneAct{iconRefresh, i18n.T("重新启动终端"), "", func() { b.term.RestartPane(r, p) }}), f.narrow)
 	})
 }
 
@@ -232,63 +246,63 @@ func paneActs(acts []paneAct, narrow bool) {
 
 // termTab 是标题行里的一个终端标签：点了切过去，双击改名，× 关掉（有命令在跑先问），右键有改名、挪位置、关闭。
 // 分了屏的标签名字后面写格数。
-func termTab(wsp *app.Workspace, tm app.TermMod, r *app.Repo, tt *app.TermTab, on func() bool) {
+func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 	t, active := theme(), read(on)
 	hover, dragging := wui.NewSignal(false), wui.NewSignal(false)
 	over := wui.NewSignal[*app.TermTab](nil) // 拖着停在这个标签上的
-	at := func(tt *app.TermTab) int { return slices.Index(tm.TermTabs(r), tt) }
+	at := func(tt *app.TermTab) int { return slices.Index(b.term.TermTabs(r), tt) }
 	label := read(func() string { return app.TermLabel(r, tt) })
-	b := panelTitle(active.Get).Label(label).Tooltip(i18n.T("双击改名")).OnHover(hover.Set)
-	b.Style(s.Opacity(func() float32 {
+	el := panelTitle(active.Get).Label(label).Tooltip(i18n.T("双击改名")).OnHover(hover.Set)
+	el.Style(s.Opacity(func() float32 {
 		if dragging.Get() {
 			return 0.5
 		}
 		return 1
 	}))
 	double := false
-	b.OnPointer(func(ev wui.PointerEvent) {
+	el.OnPointer(func(ev wui.PointerEvent) {
 		if ev.Kind == wui.PointerPress {
 			double = ev.Clicks == 2
 		}
 	})
-	b.OnClick(func() {
+	el.OnClick(func() {
 		if double {
-			tm.StartRenameTerm(r, tt)
+			b.term.StartRenameTerm(r, tt)
 		} else if i := at(tt); i >= 0 {
-			tm.SelectTermTab(r, i)
+			b.term.SelectTermTab(r, i)
 		}
 	})
-	ctxMenu(b, func(m menu) { termTabMenu(tm, m, r, tt) })
+	ctxMenu(el, func(m menu) { termTabMenu(b.term, m, r, tt) })
 	wui.Watch(active.Get, func(on, _ bool) { // 换了当前终端标签：滚到看得见（同编辑器组的标签条）
 		if on {
-			b.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
+			el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
 		}
 	})
 	if active.Peek() {
-		b.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
+		el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
 	}
 	// 拖标签换位置（只在这个仓库的终端标签之间）
-	b.Drag(tt).OnDragging(dragging.Set)
-	b.OnDragOver(func(v *app.TermTab, in bool) {
+	el.Drag(tt).OnDragging(dragging.Set)
+	el.OnDragOver(func(v *app.TermTab, in bool) {
 		if !in {
 			v = nil
 		}
 		over.Set(v)
 	})
-	b.OnDrop(act2(func(v *app.TermTab, _ wui.Point) {
+	el.OnDrop(act2(func(v *app.TermTab, _ wui.Point) {
 		if v != tt {
-			tm.MoveTermTab(r, at(v), at(tt))
+			b.term.MoveTermTab(r, at(v), at(tt))
 		}
 	}))
-	b.Children(func() {
+	el.Children(func() {
 		wui.DynamicOn(over.Get, func(v *app.TermTab) {
 			if j := at(v); v != tt && j >= 0 {
 				dropMark(j > at(tt))
 			}
 		})
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow))
-		repoDot(wsp.Repos, r, nil)
-		agentMark(func() app.AgentKind { return tm.TabAgent(tt) })
+		repoDot(b.wsp.Repos, r, nil)
+		agentMark(func() app.AgentKind { return b.term.TabAgent(tt) })
 		panelTabText(label)
 		remake(tt.PaneCount, func(n int) {
 			if n > 1 {
@@ -303,7 +317,7 @@ func termTab(wsp *app.Workspace, tm app.TermMod, r *app.Repo, tt *app.TermTab, o
 				return s.Of(s.TextColor(t.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.Background(toolFill(t, 0.06))))
 			}
 			return s.TextColor(s.Transparent)
-		})).Label(i18n.T("关闭终端标签")).Tooltip(i18n.T("关闭终端标签")).OnClick(func() { tm.CloseTermTab(r, tt) }).Children(func() {
+		})).Label(i18n.T("关闭终端标签")).Tooltip(i18n.T("关闭终端标签")).OnClick(func() { b.term.CloseTermTab(r, tt) }).Children(func() {
 			wui.Icon(iconClose).Style(s.FontSize(iconRow))
 		})
 	})
@@ -361,25 +375,36 @@ func noTerminal(newTerminal func(r *app.Repo, dir string), repo func() *app.Repo
 	})
 }
 
-// termNode 画终端标签 tab 里的一棵分屏树：叶子是一格终端，别的是左右（Row）/ 上下排开的两半，中间一条能拖的缝。
+// termView 是仓库 r 的终端标签 tab：底栏和编辑器区都能摆，每次画出来各建一个。
+type termView struct {
+	wsp   *app.Workspace
+	app   dropTermActs
+	term  app.TermMod
+	tree  app.TreeMod
+	focus app.WinMod
+	r     *app.Repo
+	tab   *app.TermTab
+}
+
+// view 画终端标签 tab 里的一棵分屏树：叶子是一格终端，别的是左右（Row）/ 上下排开的两半，中间一条能拖的缝。
 // 底栏和编辑器区的终端标签都用它；一个终端同时只能画在一处。
-func termNode(wsp *app.Workspace, actApp dropTermActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, r *app.Repo, tab *app.TermTab) {
-	drawSplitNode(tab.Root, func(p *app.TermPane) {
-		termPane(wsp, actApp, actTerm, actTree, actWin, r, tab, p)
+func (v *termView) view() {
+	drawSplitNode(v.tab.Root, func(p *app.TermPane) {
+		v.pane(p)
 	})
 }
 
-// termPane 是一格终端：shell 第一次画出来时才启动。分屏时每格自己铺卡片的底，有键盘的一格顶上一条强调色。
+// pane 是一格终端：shell 第一次画出来时才启动。分屏时每格自己铺卡片的底，有键盘的一格顶上一条强调色。
 // shell 活着时接文件树拖来的行（app.PastePaths）和别的应用拖来的文字、文件（app.DropOnTerm，访达的文件和文件树的一样
 // 单引号写法），拖着停在上面整格一层淡强调色加一圈边；shell 退出了的格子只接访达拖来的文件，照窗口的规矩打开（不然落到
 // 终端视图自己那儿，写进没有 shell 的终端）。
 //
 // 输出不经过这里：终端视图自己攒着、重画变了的几行，整个窗口不跳。
-func termPane(wsp *app.Workspace, actApp dropTermActs, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, r *app.Repo, tab *app.TermTab, p *app.TermPane) {
+func (v *termView) pane(p *app.TermPane) {
 	h, t := hook(), theme()
-	wui.Untrack(func() bool { actTerm.EnsurePane(r, p); return true })
-	multi := read(func() bool { return tab.Root.Leaf == nil })
-	active := read(func() bool { return tab.Active == p })
+	wui.Untrack(func() bool { v.term.EnsurePane(v.r, p); return true })
+	multi := read(func() bool { return v.tab.Root.Leaf == nil })
+	active := read(func() bool { return v.tab.Active == p })
 	finding := read(func() bool { return p.Term != nil && p.Find.Open })
 	live := read(func() bool { return p.Term != nil && !p.Exited })
 	exited := read(func() bool { return p.Term != nil && p.Exited })
@@ -396,15 +421,15 @@ func termPane(wsp *app.Workspace, actApp dropTermActs, actTerm app.TermMod, actT
 	// 跳到另一格）而这一格还没拆掉、键盘还没交出去时不说，不然又把选中的拉回来；关掉菜单时键盘先回到这一格，
 	// 菜单里选的新建、分屏要的焦点还排着，也不说
 	wui.Watch(box.FocusWithin, func(in, _ bool) {
-		if in && actWin.Focusing().To == app.FocusNone {
-			actTerm.FocusPane(r, p)
+		if in && v.focus.Focusing().To == app.FocusNone {
+			v.term.FocusPane(v.r, p)
 		}
 		h.changed()
 	})
 	onBeat(func() {
-		if box.FocusWithin() && tab.Active == p && (tab.InEditor || actTerm.CurTermTab(r) == tab) {
-			kind := actTerm.PaneAgent(p)
-			if actTerm.FocusPane(r, p); kind != actTerm.PaneAgent(p) { // 看过了就不再"在等你"
+		if box.FocusWithin() && v.tab.Active == p && (v.tab.InEditor || v.term.CurTermTab(v.r) == v.tab) {
+			kind := v.term.PaneAgent(p)
+			if v.term.FocusPane(v.r, p); kind != v.term.PaneAgent(p) { // 看过了就不再"在等你"
 				h.changed()
 			}
 		}
@@ -412,9 +437,9 @@ func termPane(wsp *app.Workspace, actApp dropTermActs, actTerm app.TermMod, actT
 	wui.OnCleanup(h.changed) // 键盘可能跟着这一格没了：再跳一次，应用那边清掉
 
 	// 文件树的行拖到这一格：贴引号过的绝对路径；shell 没了不接
-	box.OnDrop(act2(func(v app.TreeDrag, _ wui.Point) {
+	box.OnDrop(act2(func(d app.TreeDrag, _ wui.Point) {
 		if over.Set(false); live.Peek() {
-			actTree.PastePaths(r, p, v)
+			v.tree.PastePaths(v.r, p, d)
 		}
 	}))
 	box.OnDragOver(func(_ app.TreeDrag, in bool) { over.Set(in && live.Peek()) })
@@ -427,9 +452,9 @@ func termPane(wsp *app.Workspace, actApp dropTermActs, actTerm app.TermMod, actT
 		}
 		return transfer.DropOptions{}
 	}
-	drop := act1(func(d transfer.Drop) { over.Set(false); actApp.DropOnTerm(r, p, d) })
+	drop := act1(func(d transfer.Drop) { over.Set(false); v.app.DropOnTerm(v.r, p, d) })
 	box.OnDataDrop(takes(live.Peek(), exited.Peek()), drop)
-	wui.Watch(func() [2]bool { return [2]bool{live.Get(), exited.Get()} }, func(v, _ [2]bool) { box.OnDataDrop(takes(v[0], v[1]), drop) })
+	wui.Watch(func() [2]bool { return [2]bool{live.Get(), exited.Get()} }, func(on, _ [2]bool) { box.OnDataDrop(takes(on[0], on[1]), drop) })
 	box.OnDataDragOver(func(_ transfer.Offer, in bool) { over.Set(in && live.Peek()) })
 
 	type face struct {
@@ -455,14 +480,14 @@ func termPane(wsp *app.Workspace, actApp dropTermActs, actTerm app.TermMod, actT
 				})
 			case f.term != nil:
 				takeFocus(terminal.View(f.term).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)), func() bool {
-					return tab.Active == p && !p.Find.Open && wsp.Term.Rename == nil && actWin.TakeTermFocus(tab, tab.InEditor)
+					return v.tab.Active == p && !p.Find.Open && v.wsp.Term.Rename == nil && v.focus.TakeTermFocus(v.tab, v.tab.InEditor)
 				})
 			}
 		})
-		wui.Show(exited, func() { exitedBar(actTerm.ClosePane, actTerm.RestartPane, r, tab, p) })
-		wui.Show(finding, func() { termFind(actTerm.EndTermFind, actTerm.SearchTerm, actWin.TakeFocusOn, p) })
+		wui.Show(exited, func() { exitedBar(v.term.ClosePane, v.term.RestartPane, v.r, v.tab, p) })
+		wui.Show(finding, func() { termFind(v.term.EndTermFind, v.term.SearchTerm, v.focus.TakeFocusOn, p) })
 		wui.Show(func() bool { return multi.Get() && active.Get() }, focusBar)
-		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { paneClose(actTerm.ClosePane, r, tab, p) })
+		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { paneClose(v.term.ClosePane, v.r, v.tab, p) })
 		wui.Show(over, func() {
 			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
 				s.Background(t.Accent.Alpha(0.08)), s.BorderWidth(2), s.BorderColor(t.Accent.Alpha(0.6)))
@@ -583,23 +608,23 @@ func logEntry(e app.LogEntry) {
 
 // newTermButton 是终端标签后面的「+」：点了用默认的 shell 开一个；右键是菜单（默认 + 每个终端配置），
 // ⌥点开命令面板的 ">term "。
-func newTermButton(set *workspace.Settings, actTerm app.TermMod, actPalette app.PaletteMod, r *app.Repo) {
+func (b *bottomPanel) newTermButton(r *app.Repo) {
 	label := app.Tip(i18n.T("新建终端"), "term.new")
 	tip := read(func() string {
-		if len(set.Profiles()) > 0 {
+		if len(b.win.Settings().Profiles()) > 0 {
 			return label + "\n" + i18n.T("右键或 ⌥点：用配置新建")
 		}
 		return label
 	})
 	c := wui.Current()
-	b := squareButton(iconPlus, label, tip, toolSize, iconTool, nil, func() {
-		if c.Modifiers()&wui.Alt != 0 && len(set.Profiles()) > 0 {
-			actPalette.OpenPalette(">term ")
+	el := squareButton(iconPlus, label, tip, toolSize, iconTool, nil, func() {
+		if c.Modifiers()&wui.Alt != 0 && len(b.win.Settings().Profiles()) > 0 {
+			b.palette.OpenPalette(">term ")
 		} else {
-			actTerm.NewTerminal(r, "")
+			b.term.NewTerminal(r, "")
 		}
 	})
-	ctxMenu(b, func(m menu) { profileItems(set, actTerm.NewTerminal, actTerm.NewTerminalProfile, m, r) })
+	ctxMenu(el, func(m menu) { profileItems(b.win.Settings(), b.term.NewTerminal, b.term.NewTerminalProfile, m, r) })
 }
 
 // profileItems 是「+」右键菜单的几项：默认的 shell，再是设置里的每个终端配置；没有配置时最后一行灰着说去哪加。

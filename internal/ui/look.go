@@ -1,8 +1,9 @@
 package ui
 
 import (
-	"github.com/lemoeade/grove/internal/ged"
 	"sync/atomic"
+
+	"github.com/lemoeade/grove/internal/ged"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"

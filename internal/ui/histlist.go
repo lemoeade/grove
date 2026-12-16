@@ -72,11 +72,12 @@ func (h *histRows) find(k histKey) int {
 type histPage struct {
 	win   *app.Window
 	wsp   *app.Workspace
-	act   gitViewAppActs
+	app   histActs
 	ed    app.EdMod
 	git   app.GitMod
 	hist  app.HistMod
-	ops   app.OpsMod
+	focus app.WinMod
+	menus *ctxMenus
 	width *wui.Memo[float32] // 右栏多宽
 
 	rows *wui.Memo[*histRows]
@@ -87,8 +88,6 @@ type histPage struct {
 	// "当前仓库"那一页的提交图；"所有仓库"没有图，是零值
 	geo *wui.Memo[histGeo]
 	top *wui.Memo[histTop]
-
-	mods allMods // 只有"所有仓库"有的
 
 	doubled bool // 刚在提交（比较段）那一行上双击：第一下已经切过，接着来的 OnActivate 不再切
 }
@@ -138,7 +137,7 @@ func histRowsOf[T any](src func() []T, build func(rows []T) *histRows) *wui.Memo
 }
 
 // oneRepo 是右栏的"当前仓库"视图。
-func (p histPage) oneRepo(actWin app.WinMod, r *app.Repo) {
+func (p histPage) oneRepo(r *app.Repo) {
 	h := hook()
 	onBeat(func() {
 		if was := app.HistOf(r).Loading; r.Loaded {
@@ -161,13 +160,13 @@ func (p histPage) oneRepo(actWin app.WinMod, r *app.Repo) {
 		case v.err != "":
 			message(iconAlert, i18n.T("读历史失败"), v.err, style.Palette.Danger)
 		case v.loaded:
-			p.commits(actWin, r)
+			p.commits(r)
 		}
 	})
 }
 
 // commits 是仓库 r 读到的历史：未提交的改动、比较段、按日期分段的提交和夹在中间的本地历史。
-func (p histPage) commits(actWin app.WinMod, r *app.Repo) {
+func (p histPage) commits(r *app.Repo) {
 	p.day = today()
 	p.geo = read(func() histGeo {
 		w := histGraphW(p.hist, r)
@@ -182,7 +181,7 @@ func (p histPage) commits(actWin app.WinMod, r *app.Repo) {
 		return top
 	})
 	p.rows = histRowsOf(func() []app.HistRow { return app.HistRows(r) }, func(rows []app.HistRow) *histRows { return repoRows(r, rows) })
-	p.list(app.ListHistory, r, wsOf(p.win, p.wsp).repo(r).hist, actWin, func() { p.hist.OnHistSelected(r) })
+	p.list(app.ListHistory, r, wsOf(p.win, p.wsp).repo(r).hist, func() { p.hist.OnHistSelected(r) })
 
 	none := read(func() string {
 		switch {
@@ -247,7 +246,7 @@ func repoRows(r *app.Repo, rows []app.HistRow) *histRows {
 
 // list 建这一页的列表。应用按行号记选中的行（ListSel），列表按 histKey 选：用户选了一行，行号写回去、调 picked；
 // 应用挪了选中（方向键之外的：展开、刷新、跳到一个提交），下一次跳的时候跟上。
-func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, actWin app.WinMod, picked func()) {
+func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, picked func()) {
 	p.lk = newListLook(p.win.Settings(), 0)
 	chosen := wui.NewSignal(histKey{})
 	list := wui.List(func() []histKey { return p.rows.Get().keys }, func(k histKey) histKey { return k }, p.row).
@@ -256,17 +255,17 @@ func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, act
 	lookList(p.lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.Padding(2, 6))
 	list.TrackScroll(scroll)
 	list.OnChange(func() {
-		*p.act.ListSel(id, r) = p.rows.Peek().find(chosen.Peek())
+		*p.app.ListSel(id, r) = p.rows.Peek().find(chosen.Peek())
 		picked()
 	})
 	onBeat(func() {
 		rows, k := p.rows.Peek(), histKey{}
-		if i := *p.act.ListSel(id, r); i >= 0 && i < len(rows.keys) {
+		if i := *p.app.ListSel(id, r); i >= 0 && i < len(rows.keys) {
 			k = rows.keys[i]
 		}
 		chosen.Set(k)
 	})
-	listReqs(actWin.TakeListReq, id, list)
+	listReqs(p.focus.TakeListReq, id, list)
 }
 
 // at 是 k 现在在哪，不在了是 false。
@@ -528,7 +527,7 @@ func (p *histPage) left() float32 {
 func (p *histPage) fileRow(k histKey, on func() bool) {
 	ch := wui.Untrack(func() git.Change { return p.change(k) })
 	el := wui.Row().Style(style.Height(histFileH), style.Align(style.Stretch), style.NoShrink(true))
-	ctxMenu(el, func(m menu) { changeMenu(p.win, p.act, p.ed, p.git, p.hist, p.ops, m, k.repo, ch) })
+	ctxMenu(el, func(m menu) { p.menus.changeMenu(m, k.repo, ch) })
 	el.Children(func() {
 		p.graph(k, graphBelow, on)
 		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.PaddingRight(8), style.PaddingLeft(p.left), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -628,7 +627,7 @@ func (p *histPage) compareRow(k histKey, row wui.ListRow, on func() bool) {
 func (p *histPage) compareFileRow(k histKey, on func() bool) {
 	ch := wui.Untrack(func() git.Change { return p.change(k) })
 	el := wui.Row()
-	ctxMenu(el, func(m menu) { changeMenu(p.win, p.act, p.ed, p.git, p.hist, p.ops, m, k.repo, ch) })
+	ctxMenu(el, func(m menu) { p.menus.changeMenu(m, k.repo, ch) })
 	p.topRow(el, topPad{y: 3, left: 28, graph: 24, gap: 8}, p.dashCell, on, func() { p.fileLabel(ch, on) })
 }
 

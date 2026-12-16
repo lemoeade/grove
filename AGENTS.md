@@ -270,7 +270,9 @@ reach state.json call `a.MarkDirty()`, which queues a single `Flush`.
 **A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(win)` / `wsOf(win, wsp)`),
 concrete module facade values (`actEd app.EdMod`, `actTree app.TreeMod`, `actWin app.WinMod`, …), and either callbacks
 or one small interface (`xxxAppActs`, or a shared interface in `internal/ui/acts.go`) for what's left on `*app.App`,
-each at most 8 methods. A view function runs once: show `app` state through `read` / `readList` / `look` / `when`,
+each at most 8 methods. When several functions of a panel need the same ones, they become methods of the region's struct
+(`gitPanel`, `fileTree`, `histPage`, `area`, `bottomPanel`…), which the composition function fills in with a keyed literal;
+no ui function takes more than 8 parameters (`ui/wide-param-funcs` = 0). A view function runs once: show `app` state through `read` / `readList` / `look` / `when`,
 rebuild a small block with `remake`, and wrap callbacks for pointer moves, scrolling, drag and drop and timers in `act`
 (`ui/live.go`). Wider views also take `win *app.Window` / `wsp *app.Workspace` for window and workspace state. Only the
 ten composition functions (`View`, `root`, `center`, `sidebar`, `rightBar`, `bottomBar`, `titleBar`, `statusBar`,

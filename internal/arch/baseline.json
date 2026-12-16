@@ -12,7 +12,7 @@
   "fields/app.Workspace": 25,
   "fields/docs.Doc": 33,
   "fields/ged.Diff": 3,
-  "fields/ged.diffLayer": 14,
+  "fields/ged.diffLayer": 13,
   "fields/ged.editLayer": 23,
   "fields/ged.viewCore": 24,
   "gen-fields": 0,
@@ -42,6 +42,7 @@
   "ui/settings-writes": 0,
   "ui/state-writes": 0,
   "ui/useGedEditor-conds": 0,
+  "ui/wide-param-funcs": 0,
   "uitest/app-field-refs": 0,
   "uitest/docs-field-refs": 0
 }

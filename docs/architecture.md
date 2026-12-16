@@ -47,7 +47,8 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
     (`ListDo`), and widgets bind to app state only through binding accessors (`app/bind.go`).
 - A view function takes the state it reads (`*workspace.Settings`, a module's state, `[]*app.Repo`, ui's own `*wsView`),
   module facades directly (`app.EdMod`, `app.WinMod`, `app.GitMod`, ...), and either callbacks or small interfaces
-  (`internal/ui/acts.go` for common ones, at most eight methods each) for what's left on `*app.App`. Only composition
+  (`internal/ui/acts.go` for common ones, at most eight methods each) for what's left on `*app.App`. The functions of one panel are methods of a
+  struct holding what they share (`gitPanel`, `fileTree`, …). Only composition
   functions (whole panels, the root view, Settings) take `*app.App`. `internal/arch` checks this
   (`ui/narrowable-app-funcs` = 0, `ui/app-param-funcs` = 10); see [The UI layer](architecture/ui.md).
 
@@ -207,6 +208,8 @@ Held at 0 (a new hit is a design error):
 
 - layering: `inversions` (docs → ged / gmd / mygo ui, search → docs, workspace → lsp, uikit → app / docs / workspace / ui,
   repo → app / ui / mygo ui, app/problems → app / ui);
+- `ui/wide-param-funcs` (a ui function with more than eight parameters: what a panel's functions share goes into the
+  region's struct, see [ui.md](architecture/ui.md#what-a-view-function-takes));
 - ownership: `ui/state-writes` (ui writing `app` or `repo` fields), `ui/settings-writes` (ui writing `workspace` fields: the
   Settings window reads and writes each single-value setting through its descriptor in the `workspace` settings schema
   (`settings_schema.go`, by JSON key), and the tables through named indexed `workspace.Settings` methods such as

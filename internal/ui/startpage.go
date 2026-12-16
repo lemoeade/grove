@@ -43,7 +43,7 @@ const (
 // 三块都没有时写一句怎么打开文件。最底下一行快速打开 / 打开文件。
 //
 // 行是按钮：Tab 进来，↑↓ 在行间走（到头停住），⏎ / 空格打开。
-func startPage(win *app.Window, wsp *app.Workspace, actApp editorAreaAppActs, actEd app.EdMod, actPalette app.PaletteMod, actWt app.WtMod) {
+func startPage(win *app.Window, wsp *app.Workspace, actApp areaActs, actEd app.EdMod, actPalette app.PaletteMod, actWt app.WtMod) {
 	when(func() bool { return winOf(win).bareStart }, func() { wui.Box().Style(s.Grow(1)) }, func() {
 		p := &startView{set: win.Settings(), wsp: wsp, app: actApp, ed: actEd, wt: actWt, focus: wui.NewSignal(startItem{})}
 		p.changes = readList(func() []startItem { return startChangesOf(wsp.Repos) })
@@ -57,7 +57,7 @@ func startPage(win *app.Window, wsp *app.Workspace, actApp editorAreaAppActs, ac
 type startView struct {
 	set                    *workspace.Settings
 	wsp                    *app.Workspace
-	app                    editorAreaAppActs
+	app                    areaActs
 	ed                     app.EdMod
 	wt                     app.WtMod
 	changes, recent, trees *wui.Memo[[]startItem]

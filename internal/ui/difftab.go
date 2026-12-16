@@ -50,7 +50,7 @@ func (m *area) diffContent(k contentKey) {
 		imageDiff(m.md, d)
 	case viewDiff:
 		m.diffConflict(d)
-		gedDiff(m.win, m.ed, m.git, m.md, m.ops, m.repos, d, func() bool { stage, unstage, discard := app.HunkOps(d); return stage || unstage || discard })
+		m.gedDiff(d, func() bool { stage, unstage, discard := app.HunkOps(d); return stage || unstage || discard })
 		linesBar(m.ops, d)
 	default:
 		wui.Spacer().Style(style.Grow(1))
@@ -78,7 +78,7 @@ func (m *area) plainDiff(d *docs.Doc, sub func() string) (focus func()) {
 			message(iconAlert, k.info, sub(), theme().TextMuted)
 		case k.diff:
 			m.diffConflict(d)
-			el = gedDiff(m.win, m.ed, m.git, m.md, m.ops, m.repos, d, nil)
+			el = m.gedDiff(d, nil)
 		default:
 			wui.Spacer().Style(style.Grow(1))
 		}

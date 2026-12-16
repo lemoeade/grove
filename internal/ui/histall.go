@@ -19,18 +19,9 @@ const (
 	allTitleLeft = allDotLeft + histDotD + allDotGap // 标题离行左边多远：卡片、文件行和它对齐
 )
 
-// allMods 是有改动的仓库那一行的右键菜单要的。
-type allMods struct {
-	repos  app.ReposMod
-	search app.SearchMod
-	term   app.TermMod
-	tree   app.TreeMod
-	wt     app.WtMod
-}
-
 // allRepos 是"所有仓库"视图。
-func (p histPage) allRepos(actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod, actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod) {
-	p.all, p.day, p.mods = true, today(), allMods{actRepos, actSearch, actTerm, actTree, actWt}
+func (p histPage) allRepos() {
+	p.all, p.day = true, today()
 	p.rows = histRowsOf(p.hist.AllHistRows, allRows)
 	h := hook()
 	loading := p.hist.AllHistLoading
@@ -78,7 +69,7 @@ func (p histPage) allRepos(actRepos app.ReposMod, actSearch app.SearchMod, actTe
 	}, func(v view) {
 		switch v.state {
 		case list:
-			p.list(app.ListAllHist, nil, wsOf(p.win, p.wsp).scroll(app.ListAllHist), actWin, p.hist.OnAllHistSelected)
+			p.list(app.ListAllHist, nil, wsOf(p.win, p.wsp).scroll(app.ListAllHist), p.hist.OnAllHistSelected)
 			when(func() bool { return !p.hist.AllHistDone() }, func() {
 				more(func() int { _, n := p.hist.AllHistRowsWithShown(); return n })
 			})
@@ -134,10 +125,10 @@ func allHead(title string) {
 
 // repoRow 是有改动的一个仓库：圆点、名字、改动数。
 func (p *histPage) repoRow(k histKey, on func() bool) {
-	r, m := k.repo, p.mods
+	r := k.repo
 	el := wui.Row().Style(style.Height(histRowH()), style.PaddingRight(8), style.PaddingLeft(allDotLeft), style.Gap(allDotGap), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
 	ctxMenu(el, func(mn menu) {
-		repoMenu(p.win, p.wsp, p.act, p.git, p.hist, p.ops, m.repos, m.search, m.term, m.tree, m.wt, mn, r, false)
+		p.menus.repoMenu(mn, r, false)
 	})
 	el.Children(func() {
 		repoDot(p.wsp.Repos, r, on)

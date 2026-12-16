@@ -14,7 +14,7 @@ import (
 var sidebarModes = []string{workspace.ModeFiles, workspace.ModeSearch, workspace.ModeGit, workspace.ModeOutline}
 
 // sidebar 是左侧栏：顶部 文件 | 搜索 | Git | 大纲 四段切换，下面是对应的内容。
-func sidebar(a *app.App) {
+func sidebar(a *app.App, mn *ctxMenus) {
 	// 侧栏不是卡片：直接画在窗口的材质（或"通透背景"关了时的纯色底）上
 	col := wui.Column().Style(style.Width(panelSize(a, app.PanelSidebar, defaultSidebarW)), style.NoShrink(true), style.MinHeight(0))
 	inside := wui.NewSignal(false)
@@ -39,11 +39,15 @@ func sidebar(a *app.App) {
 			case workspace.ModeSearch:
 				searchView(a.W, a.Ws, a, a.Ops(), a.Repos(), a.Search(), a.Win())
 			case workspace.ModeGit:
-				gitView(a.W, a.Ws, a, a.Ed(), a.Git(), a.Hist(), a.Ops(), a.Repos(), a.Search(), a.Term(), a.Tree(), a.Win(), a.Wt())
+				p := &gitPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), ops: a.Ops(),
+					repos: a.Repos(), term: a.Term(), focus: a.Win(), wt: a.Wt(), menus: mn}
+				p.view()
 			case workspace.ModeOutline:
 				outlineView(a.W.Settings(), a.Ed(), a.Win())
 			default:
-				filesView(a.W, a.Ws, a, a.Ed(), a.Git(), a.Hist(), a.Ops(), a.Repos(), a.Search(), a.Term(), a.Tree(), a.Win(), a.Wt(), tools)
+				t := &fileTree{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), ops: a.Ops(), repos: a.Repos(),
+					term: a.Term(), tree: a.Tree(), focus: a.Win(), menus: mn, tools: tools}
+				t.filesView()
 			}
 		})
 	})

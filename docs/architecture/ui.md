@@ -146,23 +146,28 @@ A view function takes the state it reads, not the whole `*app.App`:
   ```
 
   Window- and workspace-level state comes as `win *app.Window` and `wsp *app.Workspace` (read-only: `ui/state-writes`
-  still counts writes through them).
+  still counts writes through them). Parameters are ordered `win`, `wsp`, `actApp`, then facades by module name.
+
+- **Regions.** A panel made of many functions is a struct of the facades and state its functions use, and the functions are
+  its methods, so nothing is handed down by hand. The composition function that places the region fills it in with a keyed
+  literal; that literal is the region's dependency list:
 
   ```go
-  func gitView(win *app.Window, wsp *app.Workspace, actApp gitViewAppActs, actEd app.EdMod, actGit app.GitMod,
-  	actHist app.HistMod, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actTerm app.TermMod,
-  	actTree app.TreeMod, actWin app.WinMod, actWt app.WtMod) { … }
+  p := &gitPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), ops: a.Ops(), repos: a.Repos(), term: a.Term(),
+  	focus: a.Win(), wt: a.Wt(), menus: mn}
+  p.view()
   ```
 
-  The signature is the dependency list: a facade can't reach `App` or another module, so `gitView` can't touch the
-  language servers or the palette unless its parameters say so. Parameters are ordered `win`, `wsp`, `actApp`, then
-  facades by module name. A long list is the honest size of that view's coupling. A region whose functions all need the
-  same ones may keep them in a struct of its own (`area` for the editor groups, `fileTree`, `histPage`, `edActs`), built
-  from those same parameters and used only inside the region. Don't make one shared "environment" struct, which would only
-  rename the dependency on everything.
+  A facade can't reach `App` or another module, so the Git panel can't touch the language servers or the Command Palette
+  unless the struct has a field for them. The regions are `titleItems`, `fileTree`, `gitPanel`, `area` (the editor groups),
+  `histPage`, `bottomPanel` and `termView` (one terminal tab, in the bottom bar or in an editor group). `ctxMenus` holds the
+  context menus that several regions open; `root` builds it once and the regions keep it as `menus`. What only one row or
+  one closure needs stays a parameter, and a function that needs one or two things stays a plain function. A function with
+  more than eight parameters fails `ui/wide-param-funcs`. Don't make one struct for all of ui: it would only rename the
+  dependency on everything.
 - **Composition** functions keep `*app.App`, and there are at most ten (`ui/app-param-funcs`): `View`, `root`, `center`,
   `sidebar`, `rightBar`, `bottomBar`, `titleBar`, `statusBar`, `dialogs` and `SettingsView`. They pick the facades and state
-  out of `a` for the views below them (`gitView(a.W, a.Ws, a, a.Ed(), a.Git(), …)`). `winOf(w *app.Window)` and
+  out of `a` for the views and regions below them. `winOf(w *app.Window)` and
   `wsOf(w, wsp)` find ui's own view state from the window and workspace.
 
 The rule is checked, not just written down. `ui/narrowable-app-funcs` counts ui functions that take `*app.App` although

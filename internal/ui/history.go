@@ -32,15 +32,15 @@ const (
 // 文件历史、工作树、比较的胶囊在头部下面。"当前仓库"工作区有改动时第一行是"未提交的改动"，然后一个提交一行、
 // 按日期分段，段头滚动时钉在顶上；"所有仓库"先是有改动的仓库各一行，再是各仓库的提交按时间合并、每行左边一个仓库圆点。
 // 选中的提交展开成一张卡片：标题读全、作者 / agent / 时间、分支、正文、短哈希、几个按钮，和它改的文件（点文件在主区开 Diff 标签）。
-func rightBar(a *app.App) {
+func rightBar(a *app.App, mn *ctxMenus) {
 	width := panelSize(a, app.PanelRight, defaultRightW)
-	p := histPage{win: a.W, wsp: a.Ws, act: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), ops: a.Ops(), width: width}
+	p := histPage{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), focus: a.Win(), menus: mn, width: width}
 	local := func() string { return a.Ws.Hist.LocalPath }
 	panelCard(func() {
-		histHeader(a.W, a.Ws, a, a.Hist(), a.Win())
+		p.histHeader()
 		when(func() bool { return local() == "" }, func() {
-			histSearch(a.Ws.HistState(), wsOf(a.W, a.Ws), a.Hist(), a.HistQueryInput, a.Win())
-			when(func() bool { return !a.W.Lay.HistAll }, func() { histPills(a.Hist(), a.Ws.Current) })
+			p.histSearch()
+			when(func() bool { return !a.W.Lay.HistAll }, func() { p.histPills() })
 		})
 		type page struct {
 			local, title string // 本地历史的路径模式盖过别的；title 是空着时的那句话
@@ -65,15 +65,15 @@ func rightBar(a *app.App) {
 		}, func(v page) {
 			switch {
 			case v.local != "":
-				localPathView(a.W.Settings(), a.Ws.HistState(), wsOf(a.W, a.Ws), a.Hist(), a, a.Win(), v.local)
+				p.localPathView(v.local)
 			case v.title != "" && v.r != nil:
 				message(iconFolder, v.title, "", style.Palette.TextMuted)
 			case v.title != "":
 				message(iconHistory, v.title, "", style.Palette.TextMuted)
 			case v.all:
-				p.allRepos(a.Repos(), a.Search(), a.Term(), a.Tree(), a.Win(), a.Wt())
+				p.allRepos()
 			default:
-				p.oneRepo(a.Win(), v.r)
+				p.oneRepo(v.r)
 			}
 		})
 	}, style.Width(width), style.NoShrink(true))
@@ -81,43 +81,43 @@ func rightBar(a *app.App) {
 
 // histHeader 是右栏的头部：左边是看的是什么，右边一排 26 见方的图标按钮（开着是灰底）：搜索、筛选（所有分支 /
 // 只看 agent 写的，收在一个菜单里，开着哪个按钮都是灰底）、所有仓库，竖线后是关闭。右键头部能开关提交图。
-func histHeader(win *app.Window, wsp *app.Workspace, actApp execActs, actHist app.HistMod, actWin app.WinMod) {
+func (p histPage) histHeader() {
 	head := wui.Row().Style(style.Height(histHeadH), style.Padding(0, 8, 0, 14), style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Label(i18n.T("历史")).
 		Draw(drawCardBottomLine)
 	ctxMenu(head, func(m menu) {
-		m.Item(i18n.T("提交图")).Checked(!win.Lay.HistNoGraph).Do(actHist.ToggleHistGraph)
+		m.Item(i18n.T("提交图")).Checked(!p.win.Lay.HistNoGraph).Do(p.hist.ToggleHistGraph)
 	})
 	head.Children(func() {
-		histTitle(win, wsp)
+		p.histTitle()
 		// 只管读历史：展开一个提交时读它的文件很快，在这转一下圈会挤动标题（窄时分支名一隐一现）
 		when(func() bool {
-			if win.Lay.HistAll {
-				return actHist.AllLogLoading()
+			if p.win.Lay.HistAll {
+				return p.hist.AllLogLoading()
 			}
-			r := wsp.Current()
+			r := p.wsp.Current()
 			return r != nil && app.HistOf(r).Loading
 		}, func() { wui.Spinner() })
-		ws := wsOf(win, wsp)
-		histToggle(iconSearch, i18n.T("搜索历史"), i18n.T("在历史里找提交信息、作者或哈希"), func() bool { return ws.histFind || wsp.Hist.Query != "" }, func(on bool) {
+		ws := wsOf(p.win, p.wsp)
+		histToggle(iconSearch, i18n.T("搜索历史"), i18n.T("在历史里找提交信息、作者或哈希"), func() bool { return ws.histFind || p.wsp.Hist.Query != "" }, func(on bool) {
 			if !on {
-				closeHistSearch(ws, actHist)
+				p.closeHistSearch()
 				return
 			}
 			ws.histFind = true
-			actWin.RequestFocus(app.FocusHistory)
+			p.focus.RequestFocus(app.FocusHistory)
 		})
-		histFilter(win, wsp.HistState(), actHist)
-		histToggle(iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), func() bool { return win.Lay.HistAll }, actHist.SetHistAll)
+		p.histFilter()
+		histToggle(iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), func() bool { return p.win.Lay.HistAll }, p.hist.SetHistAll)
 		wui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4), style.Background(cardLine(theme())), style.NoShrink(true))
 		closeTip := app.Tip(i18n.T("关闭右栏"), "view.right")
-		squareButton(iconClose, closeTip, closeTip, headToolSize, iconRow, nil, func() { actApp.Exec("view.right") })
+		squareButton(iconClose, closeTip, closeTip, headToolSize, iconRow, nil, func() { p.app.Exec("view.right") })
 	})
 }
 
 // histTitle 是头部左边：仓库名（repoFont() 半粗）加灰色的分支图标和分支名；看工作树 / 标签时是它们；"所有仓库"是层叠图标和"全部仓库"。
 // 仓库名写全以后分支名放不下 histSubMin（短的放不下全名）就不写，免得只剩一个图标和"…"（标题栏的分支胶囊里有分支名；
 // 看工作树 / 标签时下面的胶囊里还写着）。
-func histTitle(win *app.Window, wsp *app.Workspace) {
+func (p histPage) histTitle() {
 	type title struct {
 		all       bool
 		name      string
@@ -129,11 +129,11 @@ func histTitle(win *app.Window, wsp *app.Workspace) {
 	muted := style.TextColor(style.Palette.TextMuted)
 	box.Children(func() {
 		remake(func() title {
-			r := wsp.Current()
+			r := p.wsp.Current()
 			switch {
-			case win.Lay.HistAll && wsp.Hist.LocalPath == "":
+			case p.win.Lay.HistAll && p.wsp.Hist.LocalPath == "":
 				return title{all: true, name: i18n.T("全部仓库")}
-			case r == nil || wsp.Hist.LocalPath != "":
+			case r == nil || p.wsp.Hist.LocalPath != "":
 				return title{name: i18n.T("历史")}
 			}
 			v := title{name: r.Name}
@@ -179,8 +179,8 @@ func histToggle(ic *wui.SVG, label, tip string, on func() bool, set func(on bool
 
 // histFilter 是头部的筛选按钮：点开一个菜单，勾"所有分支""只看 agent 写的"；开着哪个按钮都是灰底。
 // 悬停提示一条一行说明两个筛选，开着的前面打 ✓。
-func histFilter(win *app.Window, hist *app.HistPanel, actHist app.HistMod) {
-	branches, agent := read(func() bool { return win.Lay.HistBranches }), read(func() bool { return hist.Agent })
+func (p histPage) histFilter() {
+	branches, agent := read(func() bool { return p.win.Lay.HistBranches }), read(func() bool { return p.wsp.HistState().Agent })
 	mark := func(on bool) string {
 		if on {
 			return "✓ "
@@ -194,27 +194,27 @@ func histFilter(win *app.Window, hist *app.HistPanel, actHist app.HistMod) {
 			mark(agent.Get()) + i18n.T("只看 agent 写的：正文里有编码 agent（Claude、Codex、Copilot、Gemini……）的 Co-Authored-By 的提交")
 	}).Children(func() { wui.Icon(iconFilter).Style(style.FontSize(iconRow)) })
 	menuButton(b, func(m menu) {
-		m.Item(i18n.T("所有分支")).Checked(win.Lay.HistBranches).Do(actHist.ToggleHistBranches)
-		m.Item(i18n.T("只看 agent 写的")).Checked(hist.Agent).Do(actHist.ToggleHistAgent)
+		m.Item(i18n.T("所有分支")).Checked(p.win.Lay.HistBranches).Do(p.hist.ToggleHistBranches)
+		m.Item(i18n.T("只看 agent 写的")).Checked(p.wsp.HistState().Agent).Do(p.hist.ToggleHistAgent)
 	})
 }
 
 // closeHistSearch 收起历史的搜索框；里面有字就清掉、按不筛重读。
-func closeHistSearch(ws *wsView, actHist app.HistMod) {
-	ws.histFind = false
-	actHist.ClearHistQuery()
+func (p histPage) closeHistSearch() {
+	wsOf(p.win, p.wsp).histFind = false
+	p.hist.ClearHistQuery()
 }
 
 // histSearch 是头部下面展开的搜索框（点放大镜才有，有字时一直在）：Esc 收起（有字先清掉），右边的 ? 是查询语法。
-func histSearch(hist *app.HistPanel, ws *wsView, actHist app.HistMod, input func() *string, actWin app.WinMod) {
-	when(func() bool { return ws.histFind || hist.Query != "" }, func() {
+func (p histPage) histSearch() {
+	when(func() bool { return wsOf(p.win, p.wsp).histFind || p.wsp.HistState().Query != "" }, func() {
 		wui.Row().Style(style.Padding(6, 8, 2, 8), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			f := wui.SearchField(bound(input, actHist.HistQueryChanged)).Placeholder(i18n.T("提交信息、作者或哈希")).OnSubmit(actHist.ReloadHistories)
+			f := wui.SearchField(bound(p.app.HistQueryInput, p.hist.HistQueryChanged)).Placeholder(i18n.T("提交信息、作者或哈希")).OnSubmit(p.hist.ReloadHistories)
 			f.Label(i18n.T("搜索提交")).Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).Style(style.FontSize(sideSub), style.Grow(1), style.MinWidth(0))
-			takeFocus(f.Element, func() bool { return actWin.TakeFocus(app.FocusHistory) })
+			takeFocus(f.Element, func() bool { return p.focus.TakeFocus(app.FocusHistory) })
 			wui.Icon(iconQuestion).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true)).Tooltip(histSyntaxTip())
-		}).OnShortcut(0, wui.KeyEscape, func() { closeHistSearch(ws, actHist) })
-		bad := read(actHist.HistQueryErr)
+		}).OnShortcut(0, wui.KeyEscape, func() { p.closeHistSearch() })
+		bad := read(p.hist.HistQueryErr)
 		wui.Show(func() bool { return bad.Get() != "" }, func() {
 			wui.Text(bad).Style(style.FontSize(11), style.TextColor(style.Palette.Danger), style.Padding(0, 10, 2, 10), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(bad)
 		})
@@ -222,7 +222,7 @@ func histSearch(hist *app.HistPanel, ws *wsView, actHist app.HistMod, input func
 }
 
 // histPills 是看工作树 / 标签 / 文件历史 / 比较时头部下面的胶囊（× 去掉）。
-func histPills(actHist app.HistMod, current func() *app.Repo) {
+func (p histPage) histPills() {
 	type kind int
 	const (
 		ref kind = iota
@@ -235,7 +235,7 @@ func histPills(actHist app.HistMod, current func() *app.Repo) {
 		text, tip, close string
 	}
 	pills := readList(func() []pill {
-		r := current()
+		r := p.wsp.Current()
 		if r == nil {
 			return nil
 		}
@@ -262,19 +262,19 @@ func histPills(actHist app.HistMod, current func() *app.Repo) {
 	clear := func(k kind, r *app.Repo) {
 		switch k {
 		case ref:
-			actHist.ClearRefHistory(r)
+			p.hist.ClearRefHistory(r)
 		case file:
-			actHist.ClearFileHistory(r)
+			p.hist.ClearFileHistory(r)
 		case compare:
-			actHist.ClearCompare(r)
+			p.hist.ClearCompare(r)
 		}
 	}
 	wui.Show(func() bool { return len(pills.Get()) > 0 }, func() {
 		wui.Row().Style(style.Padding(6, 8, 2, 8), style.Gap(6), style.NoShrink(true)).Children(func() {
-			wui.For(pills, func(p pill) kind { return p.kind }, func(p pill) {
-				filterPill(p.icon, p.text, p.tip, p.close, func() {
-					if r := current(); r != nil {
-						clear(p.kind, r)
+			wui.For(pills, func(x pill) kind { return x.kind }, func(x pill) {
+				filterPill(x.icon, x.text, x.tip, x.close, func() {
+					if r := p.wsp.Current(); r != nil {
+						clear(x.kind, r)
 					}
 				})
 			})

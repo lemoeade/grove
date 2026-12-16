@@ -150,7 +150,9 @@ func TestBreadcrumbMenuBounded(t *testing.T) {
 	items := 0
 	mt := newTester(t, func() {
 		live(nil, nil, func(*winHook) {
-			menuButton(wui.Button("菜单"), func(m menu) { items = dirMenu(a.Tree(), a.Term(), a.Ed(), a.Win(), m, r, "", 0, crumbMenuTotal) })
+			menuButton(wui.Button("菜单"), func(m menu) {
+				items = (&ctxMenus{ed: a.Ed(), term: a.Term(), tree: a.Tree(), focus: a.Win()}).dirMenu(m, r, "", 0, crumbMenuTotal)
+			})
 		})
 	}, 200, 100)
 	mt.Frame()

@@ -107,13 +107,13 @@ type diffState struct {
 // gedDiff 建 ged 的 Diff（并排、统一、就地编辑），返回视图本身（好交键盘）：内容取 DiffModel 的两个缓冲区，颜色见
 // diffstyle.go。一边是空的（新文件、删掉的文件）总是统一，不然一半宽度是斜纹。actions（nil 是没有）是每块上放暂存 /
 // 取消暂存 / 丢弃、能点行号选行：只有 Diff 标签按改动的种类有，替换预览、重构预览、比较没有。
-func gedDiff(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, d *docs.Doc, actions func() bool) wui.Element {
+func (m *area) gedDiff(d *docs.Doc, actions func() bool) wui.Element {
 	h, v := hook(), edViewOf(d)
 	g := v.differ()
 	if actions == nil {
 		actions = func() bool { return false }
 	}
-	state := read(func() diffState { return diffStateOf(win, actMD, actRepos, d, actions()) })
+	state := read(func() diffState { return diffStateOf(m.win, m.md, m.repos, d, actions()) })
 	onBeat(func() { // 刚读出来、切了局部 / 全文：把光标所在（还没动过就是第一处；替换预览从一处进来的是那一处的）那处滚进视图
 		if d.DiffModel == nil {
 			return
@@ -126,8 +126,8 @@ func gedDiff(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 			g.Refresh()
 		}
 	})
-	font := read(actMD.EditorFont)
-	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(win, actOps, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
+	font := read(m.md.EditorFont)
+	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(m.win, m.ops, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
 	at := -2 // 上次摆好时的当前那处
 	placed := func() {
 		if cur, _, _ := app.HunkPos(d); cur != at { // 滚动也会换当前那处：底栏、标签条上的按钮跟着
@@ -145,9 +145,9 @@ func gedDiff(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 		}
 		return s
 	})
-	ctxMenu(el, func(m menu) {
+	ctxMenu(el, func(mn menu) {
 		if !g.ContextMenu().None() {
-			gedMenu(win, actEd, actGit, actMD, actOps, m, d)
+			m.menus.gedMenu(mn, d)
 		}
 	})
 	return el
@@ -273,13 +273,13 @@ func gedSticky(s *ged.Style, g *ged.Diff, outlineOf func(side int, now time.Time
 // gedMenu 是 ged 的 Diff 的右键菜单，照 VS Code 的 Diff 编辑器：剪切 / 复制 / 粘贴；指针下那处改动的暂存 / 取消暂存 / 丢弃，
 // 选中的行的；复制这一行；查找、上 / 下一处；在编辑器中打开这一行；统一、全文、软换行；全选；路径。
 // 对着的是右键按下的那一处（ged.Diff.ContextMenu().Spot），不一定是当前标签，所以动作都按 d 做。
-func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMod, actOps app.OpsMod, m menu, d *docs.Doc) {
+func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 	g, st := edViewOf(d).diff, d.DiffModel
 	if g == nil || st == nil {
 		return
 	}
 	sp := g.ContextMenu().Spot()
-	cur := actEd.CurrentDoc() == d
+	cur := c.ed.CurrentDoc() == d
 	key := func(it menuItem, id string) menuItem {
 		if cur {
 			shortcut(it, id)
@@ -289,34 +289,34 @@ func gedMenu(win *app.Window, actEd app.EdMod, actGit app.GitMod, actMD app.MDMo
 	diffEditItems(m, g, sp)
 	foldItems(m, g, sp.Fold)
 	if hs := g.Hunks(); st.HunkActions && sp.Hunk >= 0 && sp.Hunk < len(hs) {
-		hunkItems(actOps, m, d, diffHunk(hs[sp.Hunk]))
+		hunkItems(c.ops, m, d, diffHunk(hs[sp.Hunk]))
 	}
-	linesItems(actOps, m, d, key)
+	linesItems(c.ops, m, d, key)
 	m.Separator()
 	if t, ok := g.ContextMenu().SpotLine(); ok {
 		label := i18n.T("复制这一行")
 		if sp.Side == 0 {
 			label = i18n.T("复制旧版本的这一行")
 		}
-		m.Item(label).Do(func() { win.Proc.CopyText(t) })
+		m.Item(label).Do(func() { c.win.Proc.CopyText(t) })
 	}
 	key(m.Item(i18n.T("查找…")), "edit.find").Do(func() {
 		g.Search().Open()
 		g.Refresh()
 	})
-	key(m.Item(i18n.T("下一处改动")), "diff.nextHunk").Disabled(!app.CanGoToHunk(d, 1)).Do(func() { actOps.GoToHunk(d, 1) })
-	key(m.Item(i18n.T("上一处改动")), "diff.prevHunk").Disabled(!app.CanGoToHunk(d, -1)).Do(func() { actOps.GoToHunk(d, -1) })
-	if r := actEd.RepoOf(d); r != nil && d.OpensInWorkTree() {
-		m.Item(i18n.T("在编辑器中打开这一行")).Do(func() { actEd.OpenAt(r, d.Rel, docs.Jump{Line: sp.New}, true) })
+	key(m.Item(i18n.T("下一处改动")), "diff.nextHunk").Disabled(!app.CanGoToHunk(d, 1)).Do(func() { c.ops.GoToHunk(d, 1) })
+	key(m.Item(i18n.T("上一处改动")), "diff.prevHunk").Disabled(!app.CanGoToHunk(d, -1)).Do(func() { c.ops.GoToHunk(d, -1) })
+	if r := c.ed.RepoOf(d); r != nil && d.OpensInWorkTree() {
+		m.Item(i18n.T("在编辑器中打开这一行")).Do(func() { c.ed.OpenAt(r, d.Rel, docs.Jump{Line: sp.New}, true) })
 	}
 	m.Separator()
-	key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(win.Lay.Unified).Disabled(oneSided(st)).Do(actEd.ToggleLayout)
-	key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(win.Lay.FullDiff).Do(actEd.ToggleScope)
-	key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(win.Lay.DiffTrim).Do(actEd.ToggleDiffTrim)
-	key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(actMD.WrapOf(d)).Do(func() { actMD.ToggleWrapOf(d) })
+	key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(c.win.Lay.Unified).Disabled(oneSided(st)).Do(c.ed.ToggleLayout)
+	key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(c.win.Lay.FullDiff).Do(c.ed.ToggleScope)
+	key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(c.win.Lay.DiffTrim).Do(c.ed.ToggleDiffTrim)
+	key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(c.md.WrapOf(d)).Do(func() { c.md.ToggleWrapOf(d) })
 	m.Separator()
 	m.Item(i18n.T("全选")).Shortcut(wui.Super, wui.KeyA).Do(gedRun(g, "selectAll"))
-	pathItems(win.Proc, win.Hooks(), actGit, actEd, m, d)
+	c.pathItems(m, d)
 }
 
 // gedRun 是在 g 上跑一条编辑菜单的命令（菜单项用）。

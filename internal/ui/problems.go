@@ -27,9 +27,9 @@ func problemsTabLabel(problemList func() (list []problems.Problem, errs int, war
 }
 
 // problemsHeader 是在问题页时标题行右边的：在跑时一句“正在检查 go…”，重新检查当前文件、清空。
-func problemsHeader(actProbs problems.Mod, actEd app.EdMod, actApp execActs) {
+func (b *bottomPanel) problemsHeader() {
 	running := read(func() string {
-		if run := actProbs.LintRunning(); len(run) > 0 {
+		if run := b.probs.LintRunning(); len(run) > 0 {
 			return i18n.Tf("正在检查 %s…", i18n.List(run))
 		}
 		return ""
@@ -38,10 +38,10 @@ func problemsHeader(actProbs problems.Mod, actEd app.EdMod, actApp execActs) {
 		wui.Text(running).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.Margin(0, 6, 0, 0))
 	})
 	toolButton(iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), func() bool {
-		cur := actEd.CurrentDoc()
-		return !problems.CanLint(cur) || actProbs.Linting(cur)
-	}, func() { actApp.Exec("lint.run") })
-	when(actProbs.HasProblems, func() { iconButton(iconTrash, i18n.T("清空"), actProbs.ClearProblems) })
+		cur := b.ed.CurrentDoc()
+		return !problems.CanLint(cur) || b.probs.Linting(cur)
+	}, func() { b.app.Exec("lint.run") })
+	when(b.probs.HasProblems, func() { iconButton(iconTrash, i18n.T("清空"), b.probs.ClearProblems) })
 }
 
 // probRow 是问题列表的一行：nth 是前面有几条一模一样的（键要各不相同），place 是它在哪。

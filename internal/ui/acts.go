@@ -17,62 +17,38 @@ type panelSizeActs interface {
 	PanelSize(p app.Panel, def float32) *float32
 }
 
-type useRepoActs interface {
-	UseRepo(r *app.Repo)
-}
-
-type failActs interface {
-	Fail(title string, err error)
-}
-
-type toastActs interface {
-	ShowToast(msg string)
-}
-
 type failToastActs interface {
 	Fail(title string, err error)
 	ShowToast(msg string)
 }
 
-type afterToastActs interface {
+type menuActs interface {
 	AfterFrame(fn func())
-	ShowToast(msg string)
-}
-
-type treeMenuAppActs interface {
-	AfterFrame(fn func())
+	Exec(id string)
 	Fail(title string, err error)
-	ShowToast(msg string)
-}
-
-type gitRowSharedAppActs interface {
-	AfterFrame(fn func())
-	Fail(title string, err error)
+	RevealDoc(d *docs.Doc)
 	ShowToast(msg string)
 	UseRepo(r *app.Repo)
 }
 
-type filesViewAppActs interface {
+type fileTreeActs interface {
 	AfterFrame(fn func())
 	Exec(id string)
-	Fail(title string, err error)
 	ListSel(l app.ListID, r *app.Repo) *int
-	RevealDoc(d *docs.Doc)
 	ShowToast(msg string)
 }
 
-type gitViewAppActs interface {
-	AfterFrame(fn func())
+type gitPanelActs interface {
 	Exec(id string)
-	Fail(title string, err error)
 	ListSel(l app.ListID, r *app.Repo) *int
-	ShowToast(msg string)
 	UseRepo(r *app.Repo)
 }
 
-type tabRevealAppActs interface {
-	AfterFrame(fn func())
-	RevealDoc(d *docs.Doc)
+type histActs interface {
+	Exec(id string)
+	HistQueryInput() *string
+	ListSel(l app.ListID, r *app.Repo) *int
+	ShowToast(msg string)
 }
 
 type repoForActs interface {
@@ -88,22 +64,15 @@ type listSelActs interface {
 	ListSel(l app.ListID, r *app.Repo) *int
 }
 
-type editorAreaAppActs interface {
-	AfterFrame(fn func())
+type areaActs interface {
 	DropOnDoc(d *docs.Doc, drop transfer.Drop)
 	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
 	Exec(id string)
 	Fail(title string, err error)
-	RevealDoc(d *docs.Doc)
 	ShowToast(msg string)
 	UseRepo(r *app.Repo)
 }
 
 type dropTermActs interface {
 	DropOnTerm(r *app.Repo, p *app.TermPane, drop transfer.Drop)
-}
-
-type commitMetaAppActs interface {
-	ShowToast(msg string)
-	UseRepo(r *app.Repo)
 }

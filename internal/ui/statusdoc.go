@@ -115,7 +115,7 @@ func (it *docItems) text(indentLabel func(d *docs.Doc) string, d *docs.Doc, fit 
 
 // docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码、大小、状态。
 // 几个菜单点开时才看当前是哪个标签。
-func docStatus(win *app.Window, actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, fit *wui.Memo[statusFit]) {
+func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, fit *wui.Memo[statusFit]) {
 	cur := actEd.CurrentDoc
 	it := read(func() docItems {
 		return docItemsOf(actEd.RepoOf, actMD.IndentLabel, actTerm.TermTabOf, cur(), fit.Get())

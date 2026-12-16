@@ -1,8 +1,9 @@
 package ui
 
 import (
-	"github.com/lemoeade/grove/internal/ged"
 	"strings"
+
+	"github.com/lemoeade/grove/internal/ged"
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"

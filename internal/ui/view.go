@@ -130,18 +130,20 @@ func root(a *app.App) {
 	altKeys := func(k wui.KeyEvent) bool {
 		return k.Mods&wui.Alt != 0 && k.Mods&(wui.Super|wui.Ctrl) == 0 && a.RunKey(k.Mods, k.Key)
 	}
+	mn := &ctxMenus{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), md: a.MD(), ops: a.Ops(), palette: a.Palette(),
+		repos: a.Repos(), search: a.Search(), space: a.Space(), term: a.Term(), tree: a.Tree(), focus: a.Win(), wt: a.Wt()}
 	wui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).OnKey(altKeys).Children(func() {
-		titleBar(a)
+		titleBar(a, mn)
 		mid := wui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch))
 		if vscode() { // VS Code：标题栏底下一道线（编辑器组贴着它，自己的上边线和它重合）
 			mid.Draw(drawVSTopLine)
 		}
 		mid.Children(func() {
 			when(func() bool { return a.W.Lay.Sidebar }, func() {
-				sidebar(a)
+				sidebar(a, mn)
 				resizer(i18n.T("调整侧栏宽度"), true, true, a.PanelSize(app.PanelSidebar, defaultSidebarW), workspace.SidebarMinW, func() float32 { return winOf(a.W).room.Side }, a.MarkDirty)
 			})
-			center(a)
+			center(a, mn)
 		})
 		statusBar(a)
 	})
@@ -160,7 +162,7 @@ func panelSize(a panelSizeActs, p app.Panel, def float32) *wui.Memo[float32] {
 
 // center 是侧栏右边的卡片：编辑器组和它下面的底栏，最右是右栏；卡片之间、卡片和窗口边之间是 6 pt 的缝，
 // 侧栏和卡片之间的缝是 root 里那个拖条；卡片底下的缝算在状态栏里（statusBar），底栏文字在卡片底边和窗口底边中间。
-func center(a *app.App) {
+func center(a *app.App, mn *ctxMenus) {
 	gap := lookSize(cardGap, 0) // VS Code 风格：卡片贴着标题栏、窗口右边，不留缝
 	lay := a.W.Layout
 	right := func() bool { return a.W.Shared.Settings.TermDock == "right" }
@@ -193,7 +195,9 @@ func center(a *app.App) {
 			}))
 			col.Children(func() {
 				when(func() bool { return !maxed() }, func() {
-					mainArea(a.W, a.Ws, a, a.Ed(), a.Git(), a.Hist(), a.LSP(), a.MD(), a.Ops(), a.Palette(), a.Prefs(), a.Repos(), a.Search(), a.Term(), a.Tree(), a.Win(), a.Wt())
+					m := &area{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), hist: a.Hist(), lsp: a.LSP(), md: a.MD(), ops: a.Ops(),
+						palette: a.Palette(), prefs: a.Prefs(), repos: a.Repos(), search: a.Search(), term: a.Term(), tree: a.Tree(), focus: a.Win(), menus: mn}
+					m.view()
 				})
 				when(func() bool { return lay().BottomBar && !right() }, func() {
 					when(func() bool { return !maxed() }, func() {
@@ -211,7 +215,7 @@ func center(a *app.App) {
 		})
 		when(func() bool { return lay().RightBar }, func() {
 			resizer(i18n.T("调整右栏宽度"), true, false, a.PanelSize(app.PanelRight, defaultRightW), workspace.RightMinW, func() float32 { return winOf(a.W).room.Right }, a.MarkDirty)
-			rightBar(a)
+			rightBar(a, mn)
 		})
 	})
 }
