@@ -534,7 +534,8 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 - Multi-line literal terms are converted to regular expressions, with line breaks written as `\r?\n`. `Match.Len` extends only to the end of the line, `Match.Span` is the length of the whole match, and `CR` / `BufLen` convert byte positions in CRLF files to buffer positions.
 - Many matches on one long line (minified code, one-line JSON) stay linear: counting lines resumes where the previous match left off, and the end of the line for each match's preview comes from a one-entry cache (`lineEnds`) shared by the matches on that line, both when searching and when `Plan` checks the matches before replacing.
 - Regular expressions use Go's RE2 first; if that fails to compile and the pattern uses backreferences or lookaround, `regexp2` takes over (`advanced.go`), with a 2-second limit per match (`advTimeout`). Files that time out are treated as skipped and flagged in the results (`Result.TimedOut`).
-- A regular expression takes at most twice the limit of matches from a file at once (`.` has two million in 2 MB). When too many of those are rejected (inside a word with Whole Word on, or empty matches), the file is scanned again one match at a time (`ReplaceAllFunc` for RE2, `FindNextMatch` for `regexp2`) until enough are accepted, so later matches aren't silently missed.
+- A regular expression takes at most twice the limit of matches from a file at once (`.` has two million in 2 MB). When too many of those are rejected (inside a word with Whole Word on, or empty matches), the file is scanned again one match at a time (`ReplaceAllFunc`), so later matches aren't silently missed. `regexp2` always goes one match at a time (`FindNextMatch`).
+- Running a regular expression over every file of a large workspace takes many seconds, so `Compile` reads from the syntax tree the ASCII text every match must contain (`required`, `requiredAdvanced`), and files that lack any of it are passed over without running the expression.
 
 App side (`app/search.go`): searching starts 150 ms after typing stops, and a new search cancels the previous one; results are grouped by file. The memory of the candidate list and the file contents read goes back to the system once the window is quiet (`app/memtrim.go`, see [app.md](app.md)).
 
@@ -548,7 +549,7 @@ App side (`app/search.go`): searching starts 150 ms after typing stops, and a ne
 ### Replace
 
 `Matcher.Plan` (`internal/search`) first verifies that every match is still in place (the file may have just changed),
-then computes the edits; `$1` in regex replacements is expanded by `Expand`.
+then computes the edits; `$1` in regex replacements is expanded by `Expand`. A regular expression is checked at the match's position with the character before it still in view (`matchAt`), since `^`, `\b` and `\B` depend on it.
 
 `ReplaceMatches` in `app/replace.go`:
 

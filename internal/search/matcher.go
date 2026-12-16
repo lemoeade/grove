@@ -1,0 +1,289 @@
+package search
+
+import (
+	"bytes"
+	"errors"
+	"regexp"
+	"regexp/syntax"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/dlclark/regexp2/v2"
+
+	"github.com/lemoeade/grove/internal/i18n"
+)
+
+// Matcher 是编译好的搜索条件：lit、re、adv 里用一个。
+type Matcher struct {
+	lit    needle         // 字面搜索
+	re     *regexp.Regexp // 正则，或跨行的、带非 ASCII 字母又不区分大小写的字面搜索
+	must   []needle       // 正则匹配到的文字里一定有的几段（required）：缺一段的文件不用跑正则
+	pinned *regexp.Regexp // 钉在开头的 re，前面多配一个字，matchAt 用
+	expand bool           // 真的是正则：替换的文字按 $1 展开（re 是转义过的字面时不展开）
+	whole  bool
+	// adv 是 RE2 编不了的正则（反向引用、环视）：regexp2 的回溯引擎，一次匹配最多跑 advTimeout；
+	// quick 是同一个表达式、超时很短，每帧给结果预览展开替换的文字，回溯爆炸的表达式卡不住界面。
+	adv, quick *regexp2.Regexp
+}
+
+// Compile 检查并编译 q：空的、正则写错的报错。
+func Compile(q Query) (*Matcher, error) {
+	if q.Text == "" {
+		return nil, ErrEmpty
+	}
+	m := &Matcher{whole: q.WholeWord}
+	flags := ""
+	if !q.CaseSensitive {
+		flags = "(?i)"
+	}
+	var err error
+	switch {
+	case q.Regexp:
+		m.expand = true
+		if err = m.compileRE("(?m)" + flags + q.Text); err != nil && advancedSyntax(q.Text) {
+			return m, m.compileAdvanced(q)
+		}
+	case !utf8.ValidString(q.Text): // 正则不收坏字节：一个字节一个字节地比
+		m.lit = needle{text: []byte(q.Text)}
+	case strings.Contains(q.Text, "\n"):
+		// 多行的字面：走正则，换行配 \n 和 \r\n
+		text := regexp.QuoteMeta(strings.ReplaceAll(q.Text, "\r", ""))
+		err = m.compileRE(flags + strings.ReplaceAll(text, "\n", `\r?\n`))
+	case q.CaseSensitive || !hasCase(q.Text):
+		m.lit = needle{text: []byte(q.Text)}
+	case isASCII(q.Text):
+		m.lit = needle{text: []byte(strings.ToLower(q.Text)), fold: true}
+	default:
+		err = m.compileRE(flags + regexp.QuoteMeta(q.Text))
+	}
+	if err != nil {
+		return nil, errors.New(i18n.Tf("正则写错了：%s", strings.TrimPrefix(err.Error(), "error parsing regexp: ")))
+	}
+	return m, nil
+}
+
+// compileRE 编 expr 放进 re，连同 must 和 pinned。
+func (m *Matcher) compileRE(expr string) error {
+	re, err := regexp.Compile(expr)
+	if err != nil {
+		return err
+	}
+	tree, err := syntax.Parse(expr, syntax.Perl)
+	if err != nil {
+		return err
+	}
+	// 用语法树的写法：expr 里可能有没配对的 \Q，直接套括号会把括号也引进去
+	pinned, err := regexp.Compile(`\A(?s:.)(?:` + tree.String() + `)`)
+	if err != nil {
+		return err
+	}
+	m.re, m.must, m.pinned = re, required(tree), pinned
+	return nil
+}
+
+// matchAt 是 re 在 b 的 s 处那一处匹配和各组的位置（同 FindSubmatchIndex），那里配不上时是 nil。
+// 不能从 s 切开再配：^、\b、\B 要看前一个字。
+func (m *Matcher) matchAt(b []byte, s int) []int {
+	if s == 0 {
+		if loc := m.re.FindSubmatchIndex(b); loc != nil && loc[0] == 0 {
+			return loc
+		}
+		return nil
+	}
+	_, prev := utf8.DecodeLastRune(b[:s])
+	loc := m.pinned.FindSubmatchIndex(b[s-prev:])
+	for i := range loc {
+		if loc[i] >= 0 {
+			loc[i] += s - prev
+		}
+	}
+	if loc != nil {
+		loc[0] = s
+	}
+	return loc
+}
+
+// file 找 data 里最多 limit 处匹配，填好行、列、预览（仓库和路径由调用方填）。只有高级正则超时会报错。
+func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
+	// 开头的 BOM 编辑器里没有：不算进第一行的列，^、\b 也不该看到它
+	c := collector{data: data[bomLen(data):], whole: m.whole, limit: limit}
+	for _, n := range m.must {
+		if !n.in(c.data) {
+			return nil, nil
+		}
+	}
+	switch {
+	case m.adv != nil:
+		if err := m.eachAdv(c.data, c.add); err != nil {
+			return nil, err
+		}
+	case m.re != nil:
+		m.eachRE(c.data, limit, c.add)
+	default:
+		m.lit.each(c.data, func(i int) bool { return c.add(i, i+len(m.lit.text)) })
+	}
+	return c.out, nil
+}
+
+// eachRE 把 re 在 data 里的每一处按顺序交给 emit，emit 返回假就停；limit 是 emit 大约收多少处。
+func (m *Matcher) eachRE(data []byte, limit int, emit func(s, e int) bool) {
+	// 先最多取 2 倍：`.` 这样的正则在 2 MB 的文件里有两百万处，全取出来光位置就上百 MB
+	locs := m.re.FindAllIndex(data, 2*limit)
+	for _, loc := range locs {
+		if !emit(loc[0], loc[1]) {
+			return
+		}
+	}
+	if len(locs) < 2*limit {
+		return
+	}
+	// 没收的太多（全词模式下在标识符中间的、匹配空串的）还不够数：后面的不能不看，不然真的匹配悄悄漏掉（M51）。
+	// RE2 不能从中间接着找（^、\b 要看前一个字），只能从头再扫一遍：ReplaceAllFunc 一处一处交出来、不攒位置，
+	// 交出来的是 data 的切片，起点从 cap 算出来；跳过前面交过的那些，够数之后的不再交。
+	whole := data[:len(data):len(data)]
+	n, full := 0, false
+	m.re.ReplaceAllFunc(whole, func(hit []byte) []byte {
+		if n++; n > len(locs) && !full {
+			at := cap(whole) - cap(hit)
+			full = !emit(at, at+len(hit))
+		}
+		return nil
+	})
+}
+
+// collector 把 data 里一处一处的匹配（按位置递增）收成 Match，最多 limit 处。
+type collector struct {
+	data  []byte
+	whole bool // 整词：两边是字的不收
+	limit int
+	out   []Match
+
+	line, lineStart int // 扫到的行和它的起点：往前数换行就行
+	seen            int // lineStart 到 seen 之间没有换行：一行很长、匹配很多时不每处都从行首数
+	eol             lineEnds
+}
+
+// add 收 data 里 s 到 e 的一处（空的、整词模式下不是整词的不收）；够数了返回假。
+func (c *collector) add(s, e int) bool {
+	if e <= s || c.whole && !wordBounded(c.data, s, e) {
+		return true
+	}
+	between := c.data[c.seen:s]
+	if n := bytes.Count(between, []byte("\n")); n > 0 {
+		c.line += n
+		c.lineStart = c.seen + bytes.LastIndexByte(between, '\n') + 1
+	}
+	c.seen = s
+	p, pc, n := matchPreview(c.data, c.lineStart, s, e, &c.eol)
+	cr := bytes.Count(c.data[s:e], []byte("\r\n"))
+	c.out = append(c.out, Match{Line: c.line, Col: s - c.lineStart, Len: n, Span: e - s, CR: cr, Preview: p, PreviewCol: pc})
+	return len(c.out) < c.limit
+}
+
+// lineEnds 记着上一次找的行尾：from 到 end 之间没有换行，所以这中间任何位置往后的第一个换行（没有时是 len(data)）都是 end。
+// 一行很长、上面有很多处匹配时，每处找行尾不用都从匹配扫到行尾（那样是平方的）。
+type lineEnds struct{ from, end int }
+
+// at 是 data 里 i 往后第一个 \n 的位置，没有时是 len(data)。
+func (c *lineEnds) at(data []byte, i int) int {
+	if c.end > 0 && i >= c.from && i <= c.end {
+		return c.end
+	}
+	end := len(data)
+	if j := bytes.IndexByte(data[i:], '\n'); j >= 0 {
+		end = i + j
+	}
+	c.from, c.end = i, end
+	return end
+}
+
+// matchPreview 是 data 里 s 到 e 那一处（lineStart 是它那一行的起点）的预览、匹配在预览里的起点和标出来的长度。
+// 一行内的照 preview；跨行的是第一行匹配前的那段、匹配本身（换行画成 ⏎，太长截到 previewAfter）、最后一行匹配后的那段。
+func matchPreview(data []byte, lineStart, s, e int, eol *lineEnds) (p string, pc, n int) {
+	lineEnd := eol.at(data, s)
+	if e <= lineEnd {
+		p, pc = preview(data[lineStart:lineEnd], s-lineStart, e-lineStart)
+		return p, pc, e - s
+	}
+	head, pc := preview(data[lineStart:lineEnd], s-lineStart, lineEnd-lineStart)
+	head = head[:min(pc, len(head))] // 第一行匹配后面的都是匹配
+	hit := strings.NewReplacer("\r\n", "⏎", "\n", "⏎", "\t", " ").Replace(string(data[s:e]))
+	if len(hit) > previewAfter {
+		cut := RuneFloor(hit, previewAfter)
+		return head + hit[:cut] + "…", pc, cut
+	}
+	lastEnd := eol.at(data, e)
+	after := data[e:lastEnd]
+	cut := len(after) > previewAfter
+	if cut {
+		after = after[:RuneFloor(after, previewAfter)]
+	}
+	tail := strings.TrimRight(strings.ReplaceAll(string(after), "\t", " "), " \r")
+	if cut {
+		tail += "…"
+	}
+	return head + hit + tail, pc, len(hit)
+}
+
+// preview 把一行截成预览：匹配前最多 previewBefore 字节、后面最多 previewAfter 字节（在字符边界上），
+// 制表符换成空格，去掉开头的空白；返回预览和匹配在预览里的起点。
+func preview(line []byte, s, e int) (string, int) {
+	if n := len(line); n > 0 && line[n-1] == '\r' && e < n {
+		line = line[:n-1] // \r\n 换行的 \r：编辑器里没有它，预览不该因为它多个"…"
+	}
+	from, to := RuneFloor(line, max(0, s-previewBefore)), RuneCeil(line, min(len(line), e+previewAfter))
+	cut := from > 0
+	for from < s && (line[from] == ' ' || line[from] == '\t') {
+		from++
+	}
+	text := strings.ReplaceAll(string(line[from:to]), "\t", " ")
+	// 只去匹配后面的空白：匹配本身在行尾空白里（跨行正则从行尾空格起）时，去了它 pre 就越过文字末尾
+	keep := min(e-from, len(text))
+	text = text[:keep] + strings.TrimRight(text[keep:], " \r")
+	pre := s - from
+	if cut {
+		text, pre = "…"+text, pre+len("…")
+	}
+	if to < len(line) {
+		text += "…"
+	}
+	return text, pre
+}
+
+func wordBounded(data []byte, s, e int) bool {
+	if s > 0 {
+		r, _ := utf8.DecodeLastRune(data[:s])
+		if isWord(r) {
+			return false
+		}
+	}
+	if e < len(data) {
+		r, _ := utf8.DecodeRune(data[e:])
+		if isWord(r) {
+			return false
+		}
+	}
+	return true
+}
+
+func isWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// hasCase 是文字里有分大小写的字母（中文没有，这时区不区分大小写都一样，走最快的字面搜索）。
+func hasCase(s string) bool {
+	for _, r := range s {
+		if unicode.ToLower(r) != unicode.ToUpper(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}

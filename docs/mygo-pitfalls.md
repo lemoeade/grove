@@ -634,7 +634,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   BOM-less UTF-16 stays read-only. To test the read-only bar, use a sample that doesn't round-trip (a lone 0x80 at the end); don't treat ordinary Big5 as read-only.
 - `Settings` contains a map (`Formatters`), so compare two settings values in tests with `reflect.DeepEqual`, not `==`.
 - Search works on decoded text, so coordinates are buffer coordinates:
-  - `search.readFile` first checks `utf8.Valid` (no extra allocation for UTF-8); only if that fails does it call `docs.Sniff` (the same detection used when opening files). The decoded string is borrowed as a read-only `[]byte` via `unsafe` and dropped after searching;
+  - `search.readText` first checks `utf8.Valid` (no extra allocation for UTF-8); only if that fails does it call `docs.Sniff` (the same detection used when opening files). The decoded string is borrowed as a read-only `[]byte` via `unsafe` and dropped after searching;
     `Match.Enc` records the encoding. Unrecognized files are searched as raw bytes, with U+FFFD in the preview.
   - Replace: for open documents, `Plan` on `Buf.String()` → `Buf.Edit` (clean documents are encoded back with `d.Enc` and written to disk); for unopened files, replace only if `docs.Decode` says editable, then write back with `Encode` (nil reports "can't encode back to %s" and doesn't write).
   - If a tab's encoding was changed manually and differs from what search detected, `Plan`'s check fails and the result counts as stale. Details in "Search and replace" in [architecture/editor.md](architecture/editor.md).

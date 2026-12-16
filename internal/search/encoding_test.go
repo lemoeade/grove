@@ -125,20 +125,22 @@ func TestSearchEncodings(t *testing.T) {
 	check(find("讀"), "tw.txt", 0, len("# 設定檔"), textenc.Big5)
 }
 
+// 认不出编码的文件里预览洗成合法的 UTF-8：起点跟着挪，匹配里面的坏字节也换、长度跟着变。
 func TestValidPreview(t *testing.T) {
 	for _, c := range []struct {
-		p    string
-		pc   int
-		want string
-		at   int
+		p     string
+		pc, n int
+		want  string
+		at, l int
 	}{
-		{"合法 foo", len("合法 "), "合法 foo", len("合法 ")},
-		{"\x80\x81 foo \xff", 3, "� foo �", len("� ")},
-		{"…\xe4 foo", len("…\xe4 "), "…� foo", len("…� ")},
-		{"\xff", 5, "�", 5 + len("�") - 1}, // 越界的起点不切，只挪
+		{"合法 foo", len("合法 "), 3, "合法 foo", len("合法 "), 3},
+		{"\x80\x81 foo \xff", 3, 3, "� foo �", len("� "), 3},
+		{"…\xe4 foo", len("…\xe4 "), 3, "…� foo", len("…� "), 3},
+		{"a\x80\x81b \x80", 0, 4, "a�b �", 0, len("a�b")},
 	} {
-		if got, at := validPreview(c.p, c.pc); got != c.want || at != c.at {
-			t.Errorf("%q @%d → %q @%d，要 %q @%d", c.p, c.pc, got, at, c.want, c.at)
+		m := Match{Preview: c.p, PreviewCol: c.pc, Len: c.n}
+		if m.toValidUTF8(); m.Preview != c.want || m.PreviewCol != c.at || m.Len != c.l {
+			t.Errorf("%q @%d+%d → %q @%d+%d，要 %q @%d+%d", c.p, c.pc, c.n, m.Preview, m.PreviewCol, m.Len, c.want, c.at, c.l)
 		}
 	}
 }
