@@ -247,3 +247,40 @@ func TestParallelRangeCountAndBranchFiles(t *testing.T) {
 		t.Errorf("BranchFiles = (%q, len=%d, %d, %v)", mb, len(files), commits, err)
 	}
 }
+
+// ReadRefs 和 ReadTags 在分支与标签同名时不会因 %(refname:short) 歧义带上 heads/ 或 tags/，且工作树路径含换行也不拆坏。
+func TestBranchesTagsFullRef(t *testing.T) {
+	ctx := context.Background()
+	r := testutil.NewRepo(t, "ambig")
+	r.Write("a.txt", "a\n")
+	r.Commit("init")
+	r.Git("branch", "v1")
+	r.Git("tag", "v1")
+
+	wt := filepath.Join(t.TempDir(), "wt\nnewline")
+	r.Git("worktree", "add", "-q", "-b", "nl-branch", wt)
+
+	refs, err := ReadRefs(ctx, r.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs := refs.Branches
+	byName := map[string]Branch{}
+	for _, b := range bs {
+		byName[b.Name] = b
+	}
+	if _, ok := byName["v1"]; !ok {
+		t.Errorf("同名标签下分支 v1 名字不对：%+v", bs)
+	}
+	if b, ok := byName["nl-branch"]; !ok || !SamePath(b.Worktree, wt) {
+		t.Errorf("含换行工作树路径解析不对：%+v（要 %q）", b, wt)
+	}
+
+	ts, err := ReadTags(ctx, r.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ts) != 1 || ts[0].Name != "v1" {
+		t.Errorf("同名分支下标签名不对：%+v", ts)
+	}
+}

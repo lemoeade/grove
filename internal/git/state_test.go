@@ -41,3 +41,19 @@ func TestReadOngoing(t *testing.T) {
 		}
 	}
 }
+
+// git am 和 git rebase --apply 都用 rebase-apply 目录，靠里面的文件分：git am 不算变基。
+func TestOngoingAmIsNotRebase(t *testing.T) {
+	amDir := t.TempDir()
+	os.MkdirAll(filepath.Join(amDir, "rebase-apply"), 0o755)
+	os.WriteFile(filepath.Join(amDir, "rebase-apply", "applying"), nil, 0o644)
+	if got := ReadOngoing(amDir); got != NoOp {
+		t.Errorf("git am 误判为 %v，应为 NoOp", got)
+	}
+	rbDir := t.TempDir()
+	os.MkdirAll(filepath.Join(rbDir, "rebase-apply"), 0o755)
+	os.WriteFile(filepath.Join(rbDir, "rebase-apply", "rebasing"), nil, 0o644)
+	if got := ReadOngoing(rbDir); got != Rebasing {
+		t.Errorf("rebase --apply 判为 %v，应为 Rebasing", got)
+	}
+}

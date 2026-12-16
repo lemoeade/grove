@@ -1,8 +1,10 @@
 package workspace
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -832,4 +834,192 @@ func TestJSONCBOM(t *testing.T) {
 	if s, err := LoadFolderSettings(dir); err != nil || !slices.Equal(s.Exclude, []string{"*.log"}) {
 		t.Errorf("带 BOM 的 settings.json：%v，%v", s, err)
 	}
+}
+
+// TestSaveBadFloat：存不进 JSON 的数（NaN、无穷）SaveState、Store.Save 都报错，磁盘上原来的 state.json 一个字节不动。
+func TestSaveBadFloat(t *testing.T) {
+	dir := t.TempDir()
+	good := Default()
+	good.Settings.Theme = "dark"
+	good.SidebarW = 280
+	if err := SaveState(dir, good); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(dir, StateFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// SaveState 遇到 NaN / +Inf / -Inf 必须报错且不破坏现有 state.json
+	for _, bad := range []float32{float32(math.NaN()), float32(math.Inf(1)), float32(math.Inf(-1))} {
+		st := good.Clone()
+		st.SidebarW = bad
+		if err := SaveState(dir, st); err == nil {
+			t.Fatalf("SidebarW=%v 应该编码失败", bad)
+		}
+		after, _ := os.ReadFile(filepath.Join(dir, StateFile))
+		if !bytes.Equal(before, after) {
+			t.Fatalf("SaveState 失败后破坏了 state.json：%q", after)
+		}
+	}
+
+	// Store.Save 同样不能覆盖 state.json
+	store := NewStore(dir, good)
+	changed, err := store.Save(func(st *State) {
+		st.Settings.EditorSize = float32(math.NaN())
+	})
+	if changed || err == nil {
+		t.Fatalf("Store.Save(NaN) changed=%v err=%v", changed, err)
+	}
+	after, _ := os.ReadFile(filepath.Join(dir, StateFile))
+	if !bytes.Equal(before, after) {
+		t.Fatalf("Store.Save 失败后破坏了 state.json：%q", after)
+	}
+}
+
+// TestClampNaN：Clamp、Set 把 NaN、无穷换成能用的值。
+func TestClampNaN(t *testing.T) {
+	nan32 := float32(math.NaN())
+	inf32 := float32(math.Inf(1))
+	p := Panels{SidebarW: nan32, RightW: inf32, BottomH: -inf32, TermW: nan32}
+	p.Clamp()
+	if p.SidebarW != 0 || p.RightW != 0 || p.BottomH != 0 || p.TermW != 0 {
+		t.Fatalf("Panels.Clamp 未清除 NaN/Inf：%+v", p)
+	}
+	s := Settings{EditorSize: nan32, TermSize: inf32}
+	s.Clamp()
+	if s.EditorSize != 0 || s.TermSize != 0 {
+		t.Fatalf("Settings.Clamp 未清除 NaN/Inf：%+v", s)
+	}
+	Number("editorSize").Set(&s, math.NaN())
+	if math.IsNaN(float64(s.EditorSize)) || s.EditorSize != 12.5 {
+		t.Fatalf("NumberSetting.Set(NaN) 存了 %v", s.EditorSize)
+	}
+	sp := clampSplit(&TermSplit{Row: true, Ratio: nan32, A: &TermSplit{}, B: &TermSplit{}})
+	if sp == nil || sp.Ratio != 0.5 {
+		t.Fatalf("clampSplit 未修复 NaN 比例：%+v", sp)
+	}
+	lay := clampLayout(&Layout{Row: true, Ratio: nan32, A: &Layout{Tabs: []int{0}}, B: &Layout{Tabs: []int{1}}}, []int{0, 1}, 0)
+	if lay == nil || lay.Ratio != 0.5 {
+		t.Fatalf("clampLayout 未修复 NaN 比例：%+v", lay)
+	}
+}
+
+// TestStateNotAnObject：内容是 "null"、数组、数字或空白的 state.json 必须当损坏文件隔离，
+// 不能静默重置成默认值。
+func TestStateNotAnObject(t *testing.T) {
+	for _, raw := range []string{"null", "  null\n", "[1,2,3]", "42", `""`, "   "} {
+		t.Run(raw, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(raw), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			st, err := LoadState(dir)
+			if err == nil {
+				t.Fatalf("LoadState(%q) 应该报错并隔离", raw)
+			}
+			if !reflect.DeepEqual(st, Default()) {
+				t.Fatalf("报错时应返回 Default：%+v", st)
+			}
+			if _, statErr := os.Stat(filepath.Join(dir, StateFile)); !os.IsNotExist(statErr) {
+				t.Fatalf("损坏的 state.json 未被挪开：%v", statErr)
+			}
+			broken, _ := filepath.Glob(filepath.Join(dir, StateFile+".broken-*"))
+			if len(broken) != 1 {
+				t.Fatalf("隔离文件数 = %d：%v", len(broken), broken)
+			}
+		})
+	}
+}
+
+// TestClampRemapsLayout：移除非法 Tab 时，Active 与 Layout 叶子节点的下标按新表重映射，不会错位。
+func TestClampRemapsLayout(t *testing.T) {
+	dir := t.TempDir()
+	raw := `{
+  "version": 5,
+  "sessions": {
+    "/w/ws": {
+      "tabs": [
+        {"path": "rel.go"},
+        {"path": "/a.go"},
+        {"path": "/bad.go", "line": -1},
+        {"path": "/c.go"},
+        {"path": "/d.go"}
+      ],
+      "active": 3,
+      "layout": {
+        "row": true,
+        "ratio": 0.4,
+        "a": {"tabs": [0, 1], "sel": 1},
+        "b": {"tabs": [2, 3, 4], "sel": 2, "focus": true}
+      }
+    },
+    "/w/collapse": {
+      "tabs": [
+        {"path": "rel.go"},
+        {"path": "/only.go"}
+      ],
+      "active": 0,
+      "layout": {
+        "row": true,
+        "ratio": 0.5,
+        "a": {"tabs": [0]},
+        "b": {"tabs": [1], "sel": 0}
+      }
+    }
+  }
+}`
+	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st, err := LoadState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := st.Sessions["/w/ws"]
+	if len(s.Tabs) != 3 || s.Tabs[0].Path != "/a.go" || s.Tabs[1].Path != "/c.go" || s.Tabs[2].Path != "/d.go" {
+		t.Fatalf("Tabs = %+v", s.Tabs)
+	}
+	if s.Active != 1 {
+		t.Fatalf("Active = %d，要 1（/c.go）", s.Active)
+	}
+	if s.Layout == nil || s.Layout.A == nil || s.Layout.B == nil {
+		t.Fatalf("Layout = %+v", s.Layout)
+	}
+	if !slices.Equal(s.Layout.A.Tabs, []int{0}) || s.Layout.A.Sel != 0 {
+		t.Fatalf("Layout.A = %+v，要 tabs=[0] sel=0", s.Layout.A)
+	}
+	if !slices.Equal(s.Layout.B.Tabs, []int{1, 2}) || s.Layout.B.Sel != 1 || !s.Layout.B.Focus {
+		t.Fatalf("Layout.B = %+v，要 tabs=[1 2] sel=1 focus=true", s.Layout.B)
+	}
+
+	// Active 指向被删掉的标签 → -1；只剩一个叶子组 → Layout 折叠为 nil
+	sc := st.Sessions["/w/collapse"]
+	if len(sc.Tabs) != 1 || sc.Tabs[0].Path != "/only.go" || sc.Active != -1 || sc.Layout != nil {
+		t.Fatalf("collapse session = %+v", sc)
+	}
+}
+
+// FuzzLoadState：任意字节内容喂给 LoadState 都不应 panic；读成功的状态一定能正常 encode 回 JSON。
+func FuzzLoadState(f *testing.F) {
+	f.Add([]byte(`{}`))
+	f.Add([]byte(`null`))
+	f.Add([]byte(`[]`))
+	f.Add([]byte(`{"version":5,"sidebar":true,"settings":{"theme":"dark","editorSize":14}}`))
+	f.Add([]byte(`{"version":3,"sessions":{"/w":{"tabs":[{"path":"rel"},{"path":"/a"}],"active":1,"layout":{"row":true,"ratio":0.5,"a":{"tabs":[0]},"b":{"tabs":[1]}}}}}`))
+	f.Add([]byte(`{"panels":[true,false,true,false]}`))
+	f.Add([]byte(`{"version":4,"searches":["a",""]}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, StateFile), data, 0o644); err != nil {
+			return
+		}
+		st, err := LoadState(dir)
+		if err != nil {
+			return
+		}
+		if _, err := encode(st); err != nil {
+			t.Fatalf("LoadState 成功但 encode 失败：%v", err)
+		}
+	})
 }

@@ -18,9 +18,9 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// 第 4 期：新的内置服务器、自定义服务器（校验、优先级、换集合时只停改了的）、进程一起来就退出的错误、孤儿记录。
+// 内置的服务器、自定义服务器（校验、优先级、换集合时只停改了的）、进程一起来就退出的错误、孤儿记录。
 
-func TestPhase4Builtins(t *testing.T) {
+func TestBuiltinSpecs(t *testing.T) {
 	ss := lsp.Specs()
 	var names []string
 	for _, s := range ss {

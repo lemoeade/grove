@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -1070,4 +1071,160 @@ func TestClosedStreamsRestarts(t *testing.T) {
 	clock.Advance(time.Second)
 	e.nth(2)
 	e.state(s, lsp.Ready)
+}
+
+// TestIdleWaitsForWorkspaceSymbols：没有打开文档但有在途 WorkspaceSymbols 请求时，
+// 空闲计时不能把会话杀掉；请求结束后再按空闲时长关闭。
+func TestIdleWaitsForWorkspaceSymbols(t *testing.T) {
+	clock := lsptest.NewClock()
+	e := setup(t, lsptest.Config{}, withClock(clock), func(o *lsp.Options) { o.Idle = 5 * time.Second })
+	r1, _, _ := roots(t)
+	s := e.m.Ensure("w", lsptest.Spec(fakeName, true), r1)
+	e.state(s, lsp.Ready)
+
+	f := e.nth(1)
+	f.SetSlow(lsp.MethodWorkspaceSymbol, 200*time.Millisecond)
+	errc := make(chan error, 1)
+	go func() {
+		_, err := s.WorkspaceSymbols(context.Background(), "Foo")
+		errc <- err
+	}()
+	waitFor(t, "workspace/symbol 发出", 2*time.Second, func() bool { return len(f.RequestIDs(lsp.MethodWorkspaceSymbol)) == 1 })
+	// 请求在途时把假时钟拨过 Idle：绝不能杀会话
+	clock.Advance(10 * time.Second)
+	if err := <-errc; err != nil {
+		t.Fatalf("在途 WorkspaceSymbols 被空闲关闭打断：%v", err)
+	}
+	if s.State() != lsp.Ready {
+		t.Fatalf("请求刚完状态成了 %v", s.State())
+	}
+	// 请求结束后再空闲满 Idle，正常关闭
+	clock.Advance(5 * time.Second)
+	waitFor(t, "空闲关闭", 2*time.Second, func() bool { return s.State() == lsp.Idle })
+}
+
+// TestStopDuringLoginEnv：在 LoginEnv 阻塞期间 Stop / SetSpecs 必须立即取消其 ctx，
+// 且绝不能在停用后继续 Spawn 进程。
+func TestStopDuringLoginEnv(t *testing.T) {
+	inEnv := make(chan struct{})
+	envCanceled := make(chan struct{})
+	var spawned atomic.Int32
+	fakeSpawner := lsptest.NewSpawner(lsptest.Config{})
+	counting := spawnerFunc(func(cmd lsp.Command) (lsp.Process, error) {
+		spawned.Add(1)
+		return fakeSpawner.Spawn(cmd)
+	})
+	m := lsp.NewManager(lsp.Options{
+		Spawner: counting,
+		Env: func(ctx context.Context) ([]string, error) {
+			close(inEnv)
+			<-ctx.Done()
+			close(envCanceled)
+			return nil, ctx.Err()
+		},
+		InitTimeout: 30 * time.Second,
+	})
+	t.Cleanup(func() { m.StopAll(time.Second) })
+	r1, _, _ := roots(t)
+	s := m.Ensure("w", lsptest.Spec(fakeName, true), r1)
+
+	select {
+	case <-inEnv:
+	case <-time.After(2 * time.Second):
+		t.Fatal("未进入 Env")
+	}
+	m.Stop(fakeName)
+	select {
+	case <-envCanceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Stop 没有取消进行中的 LoginEnv ctx")
+	}
+	time.Sleep(30 * time.Millisecond)
+	if n := spawned.Load(); n != 0 {
+		t.Fatalf("已停止的服务器仍被 Spawn 了 %d 次", n)
+	}
+	if s.State() != lsp.Stopped {
+		t.Fatalf("状态 = %v，要 Stopped", s.State())
+	}
+}
+
+type spawnerFunc func(cmd lsp.Command) (lsp.Process, error)
+
+func (f spawnerFunc) Spawn(cmd lsp.Command) (lsp.Process, error) { return f(cmd) }
+
+// TestShutdownWhileStarting：initialize 尚未完成时停掉服务器，应立即 kill 而不白等 90% 超时。
+func TestShutdownWhileStarting(t *testing.T) {
+	e := setup(t, lsptest.Config{Slow: map[string]time.Duration{lsp.MethodInitialize: 10 * time.Second}})
+	r1, _, _ := roots(t)
+	_ = e.m.Ensure("w", lsptest.Spec(fakeName, true), r1)
+	waitFor(t, "fake 进程起来", 2*time.Second, func() bool { return len(e.sp.Servers()) == 1 })
+
+	start := time.Now()
+	e.m.StopAll(2 * time.Second)
+	if el := time.Since(start); el > 600*time.Millisecond {
+		t.Fatalf("未就绪时 StopAll 白等了 %v（超时 2s）", el)
+	}
+}
+
+// TestHasWatchersAndServerPids：HasWatchersFor / ServerPids 准确反映在跑进程和文件监视状态。
+func TestHasWatchersAndServerPids(t *testing.T) {
+	e := setup(t, lsptest.Config{Watch: []any{"**/*.go"}})
+	r1, r2, _ := roots(t)
+	if e.m.HasWatchersFor(r1) || e.m.HasWatchersFor("") || len(e.m.ServerPids()) != 0 {
+		t.Fatalf("初始应无监视、无进程：%v %v", e.m.HasWatchersFor(r1), e.m.ServerPids())
+	}
+	spec := lsptest.Spec(fakeName, true)
+	s := e.m.Ensure("w", spec, r1)
+	e.state(s, lsp.Ready)
+	pids := e.m.ServerPids()
+	if len(pids) != 1 || pids[0].Name != fakeName || pids[0].Pid <= 0 {
+		t.Fatalf("ServerPids = %+v", pids)
+	}
+	waitFor(t, "HasWatchersFor(r1) 为 true", 2*time.Second, func() bool { return e.m.HasWatchersFor(r1) })
+	if !e.m.HasWatchersFor(r1) || e.m.HasWatchersFor(r2) || e.m.HasWatchersFor("") {
+		t.Fatalf("HasWatchersFor 状态不对：r1=%v r2=%v empty=%v", e.m.HasWatchersFor(r1), e.m.HasWatchersFor(r2), e.m.HasWatchersFor(""))
+	}
+	// 加入 r2 后 HasWatchersFor(r2) 变为 true
+	e.m.Ensure("w", spec, r2)
+	waitFor(t, "HasWatchersFor(r2) 为 true", 2*time.Second, func() bool { return e.m.HasWatchersFor(r2) })
+
+	f := e.nth(1)
+	if err := f.Unregister("fake-watch"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "HasWatchersFor(r1) 为 false", 2*time.Second, func() bool { return !e.m.HasWatchersFor(r1) })
+	if e.m.HasWatchersFor(r1) || e.m.HasWatchersFor(r2) {
+		t.Fatalf("注销后 HasWatchersFor 应为 false：r1=%v r2=%v", e.m.HasWatchersFor(r1), e.m.HasWatchersFor(r2))
+	}
+	e.m.StopAll(time.Second)
+	if len(e.m.ServerPids()) != 0 {
+		t.Fatalf("StopAll 后 ServerPids = %+v", e.m.ServerPids())
+	}
+	// SetSpecs 拒绝未知 spec 时 State() 必须准确返回 Stopped
+	e.m.SetSpecs(nil)
+	sUnknown := e.m.Ensure("w", spec, r1)
+	if sUnknown.State() != lsp.Stopped {
+		t.Fatalf("未知 spec 的 Server.State() = %v，要 Stopped", sUnknown.State())
+	}
+}
+
+// TestSetSpecsMarksGone：SetSpecs 移除某规格后，旧 Server 标为 gone 且停止，新 Ensure 不会复活它。
+func TestSetSpecsMarksGone(t *testing.T) {
+	e := setup(t, lsptest.Config{})
+	r1, _, _ := roots(t)
+	spec := lsptest.Spec(fakeName, true)
+	e.m.SetSpecs([]lsp.Spec{spec})
+	s := e.m.Ensure("w", spec, r1)
+	e.state(s, lsp.Ready)
+
+	e.m.SetSpecs(nil)
+	waitFor(t, "旧服务器停止", 2*time.Second, func() bool { return s.State() == lsp.Stopped })
+	if len(e.m.Status()) != 0 {
+		t.Fatalf("SetSpecs(nil) 后 Status 应为空：%+v", e.m.Status())
+	}
+	// 不在集合里的 Ensure 返回未登记的 Stopped Server
+	s2 := e.m.Ensure("w", spec, r1)
+	if s2.State() != lsp.Stopped || len(e.m.Status()) != 0 {
+		t.Fatalf("不在集合中的 Ensure 复活了服务器：state=%v status=%+v", s2.State(), e.m.Status())
+	}
 }

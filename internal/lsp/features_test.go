@@ -698,3 +698,32 @@ func TestProgressThrottled(t *testing.T) {
 		}
 	}
 }
+
+// TestRequestWithStaleVersion：滞后的后台请求拿着旧版本快照（d.Version < h.version）调用请求，
+// 必须直接返回 ErrEditVersion，既不把旧坐标发给服务器，也不把服务器文档版本往回覆盖成旧文本。
+func TestRequestWithStaleVersion(t *testing.T) {
+	e := setup(t, lsptest.Config{})
+	r1, _, _ := roots(t)
+	s := e.m.Ensure("w", lsptest.Spec(fakeName, true), r1)
+	p := filepath.Join(r1, "main.go")
+	uri := lsp.FileURI(p)
+
+	s.Open(doc("w", "h", p, r1, 1, "package p\nfunc V1() {}\n"))
+	e.state(s, lsp.Ready)
+	v3 := doc("w", "h", p, r1, 3, "package p\nfunc V3() {}\nvar _ = V3\n")
+	s.Change(v3)
+
+	// 用过时的版本 2 调 Hover：直接返回 ErrEditVersion，且不得覆盖服务器里的版本 3
+	stale := doc("w", "h", p, r1, 2, "package p\nfunc V2() {}\n")
+	if _, err := s.Hover(context.Background(), stale, 15); !errors.Is(err, lsp.ErrEditVersion) {
+		t.Fatalf("旧版本请求 err=%v，要 ErrEditVersion", err)
+	}
+	// 用最新版本 3 触发同步后，服务器文本必须是 V3 而非 V2
+	if _, err := s.Hover(context.Background(), v3, 15); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ := e.nth(1).Text(uri)
+	if !strings.Contains(got, "func V3()") || strings.Contains(got, "func V2()") {
+		t.Fatalf("服务器文本被旧快照倒退覆盖：%q", got)
+	}
+}

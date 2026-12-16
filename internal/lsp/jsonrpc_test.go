@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -537,4 +538,207 @@ func TestOutBytesIncremental(t *testing.T) {
 	if full < 2<<20 {
 		t.Fatalf("全量 didChangeWire 估算过小：%d", full)
 	}
+}
+
+// TestFrameHeaderFoldsLonger：含 Unicode 大小写变长字符（如 İ U+0130：2 字节 → 3 字节）的杂行
+// 绝不能因 ToLower 偏移错位引发切片越界 panic。
+func TestFrameHeaderFoldsLonger(t *testing.T) {
+	a := `{"a":1}`
+	cases := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{"单 İ 接头", "İContent-Length: 7\r\n\r\n" + a, []string{a}},
+		{"多 İ 接头", "İİİİContent-Length: 7\r\n\r\n" + a, []string{a}},
+		{"İ 杂行后正常帧", "İİİ日志行\r\n" + frame(a), []string{a}},
+		{"İ 接零长度帧", "İContent-Length: 0\r\n\r\n" + frame(a), []string{"", a}},
+		{"İ 后非法长度不越界", "İContent-Length: abc\r\n\r\n" + frame(a), []string{a}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFrameReader(strings.NewReader(tc.in))
+			var got []string
+			for {
+				b, err := f.read()
+				if err != nil {
+					var fe *FrameError
+					if errors.As(err, &fe) {
+						continue
+					}
+					if err == io.EOF {
+						break
+					}
+					t.Fatalf("read: %v", err)
+				}
+				got = append(got, string(b))
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFrameContentLength：拒绝重复/冲突 Content-Length；忽略其他头字段值或前缀里的 Content-Length。
+func TestFrameContentLength(t *testing.T) {
+	a, b := `{"a":1}`, `{"b":2}`
+	cases := []struct {
+		name string
+		in   string
+		want []string
+		bad  int
+	}{
+		{"冲突的重复 Content-Length", "Content-Length: 7\r\nContent-Length: 99\r\n\r\n" + frame(b), []string{b}, 1},
+		{"相同的重复 Content-Length", "Content-Length: 7\r\nContent-Length: 7\r\n\r\n" + frame(b), []string{b}, 1},
+		{"其他头值含 Content-Length", "Content-Length: 7\r\nX-Note: Content-Length: 99\r\n\r\n" + a, []string{a}, 0},
+		{"其他头名含 Content-Length 后缀", "Content-Length: 7\r\nX-Content-Length: 99\r\n\r\n" + a, []string{a}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, bad := readAll(t, strings.NewReader(tc.in), 0)
+			if !slices.Equal(got, tc.want) || bad != tc.bad {
+				t.Fatalf("got %q bad=%d, want %q bad=%d", got, bad, tc.want, tc.bad)
+			}
+		})
+	}
+}
+
+// TestIncomingNullIDIsNotification："id": null 必须视为通知（IsCall() == false），连接不回响应。
+func TestIncomingNullIDIsNotification(t *testing.T) {
+	for _, raw := range []json.RawMessage{nil, {}, json.RawMessage("null"), json.RawMessage(" null ")} {
+		if (&Incoming{Method: "m", ID: raw}).IsCall() {
+			t.Fatalf("ID=%q 不应视为请求", raw)
+		}
+	}
+	if !(&Incoming{Method: "m", ID: json.RawMessage("0")}).IsCall() {
+		t.Fatal("ID=0 应视为请求")
+	}
+
+	gotNote := make(chan bool, 1)
+	_, p := newPair(t, func(m *Incoming) (any, error) {
+		if m.Method == "nullnote" {
+			gotNote <- m.IsCall()
+			return "ignored", nil
+		}
+		return "ok", nil
+	})
+	p.send(map[string]any{"jsonrpc": "2.0", "id": nil, "method": "nullnote"})
+	p.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "realcall"})
+
+	select {
+	case isCall := <-gotNote:
+		if isCall {
+			t.Fatal("id:null 到达 handler 时 IsCall() 仍为 true")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("未收到 nullnote")
+	}
+	// 对端收到的第一条回复必须是 realcall（id=1），不能给 nullnote 回响应
+	rep := p.next()
+	if string(rep.ID) != "1" {
+		t.Fatalf("收到了意外回复：%+v", rep)
+	}
+}
+
+// TestConnQueueBounds：收发队列超过上限时自动断连，防止失控服务器或卡死写端撑爆内存。
+func TestConnQueueBounds(t *testing.T) {
+	t.Run("出队字节上限", func(t *testing.T) {
+		oldBytes := maxOutQueueBytes
+		maxOutQueueBytes = 8 << 10
+		t.Cleanup(func() { maxOutQueueBytes = oldBytes })
+
+		c, _ := newPair(t, nil) // 对端不读
+		chunk := json.RawMessage(`"` + strings.Repeat("a", 4<<10) + `"`)
+		var lastErr error
+		for range 10 {
+			if err := c.Notify("flood", chunk); err != nil {
+				lastErr = err
+				break
+			}
+		}
+		if !errors.Is(lastErr, ErrClosed) {
+			t.Fatalf("出队超限未断连：err=%v", lastErr)
+		}
+		select {
+		case <-c.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatal("Conn.Done 未关闭")
+		}
+	})
+
+	t.Run("入队条数上限", func(t *testing.T) {
+		oldMsgs := maxInQueueMsgs
+		maxInQueueMsgs = 4
+		t.Cleanup(func() { maxInQueueMsgs = oldMsgs })
+
+		block := make(chan struct{})
+		entered := make(chan struct{}, 1)
+		var once sync.Once
+		cr, pw := io.Pipe()
+		pr, cw := io.Pipe()
+		c := NewConn(cr, cw, closeAll{cr, cw}, func(m *Incoming) (any, error) {
+			once.Do(func() { close(entered) })
+			<-block
+			return nil, nil
+		}, nil)
+		defer func() {
+			close(block)
+			c.Close()
+			pr.Close()
+			pw.Close()
+			c.Wait()
+		}()
+		go io.Copy(io.Discard, pr)
+
+		msg := frame(`{"jsonrpc":"2.0","method":"spam"}`)
+		if _, err := io.WriteString(pw, msg); err != nil {
+			t.Fatalf("写入首条消息失败：%v", err)
+		}
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("handler 未进入")
+		}
+		// 确认 handler 已阻塞后再连续灌入超额消息，避免调度竞争导致 readLoop 在首条分发前就先触发上限
+		go func() {
+			for range 20 {
+				if _, err := io.WriteString(pw, msg); err != nil {
+					return
+				}
+			}
+		}()
+		select {
+		case <-c.Done():
+		case <-time.After(3 * time.Second):
+			t.Fatal("入队超限后连接未断开")
+		}
+		if !errors.Is(c.Err(), ErrClosed) {
+			t.Fatalf("Err = %v", c.Err())
+		}
+	})
+}
+
+// FuzzFrameReader：任意字节流喂给 frameReader 都不应 panic 或无限循环。
+func FuzzFrameReader(f *testing.F) {
+	f.Add([]byte("Content-Length: 7\r\n\r\n{\"a\":1}"))
+	f.Add([]byte("İContent-Length: 7\r\n\r\n{\"a\":1}"))
+	f.Add([]byte("Content-Length: 7\r\nContent-Length: 8\r\n\r\n{\"a\":1}"))
+	f.Add([]byte("Content-Length: -1\r\n\r\n"))
+	f.Add([]byte("Content-Length: 9999999999\r\n\r\n"))
+	f.Add([]byte("Content-Type: x\r\n\r\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		r := newFrameReader(bytes.NewReader(data))
+		r.max = 4096
+		for range 128 {
+			_, err := r.read()
+			if err != nil {
+				var fe *FrameError
+				if errors.As(err, &fe) {
+					continue
+				}
+				return
+			}
+		}
+	})
 }

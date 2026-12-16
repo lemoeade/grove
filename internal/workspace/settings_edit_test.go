@@ -82,3 +82,52 @@ func TestSetFrostKeepsDraftProfile(t *testing.T) {
 		t.Errorf("越界的 Frost 存成了 %d", s.Frost)
 	}
 }
+
+// TestSettingsEditClamping：SetLang / SetHistoryDays / SetScrollback / SetWebHostKind 各自整理非法输入。
+func TestSettingsEditClamping(t *testing.T) {
+	var s Settings
+	s.SetLang("zh")
+	if s.Lang != "zh" {
+		t.Fatalf("SetLang(zh) = %q", s.Lang)
+	}
+	s.SetLang("fr")
+	if s.Lang != "" {
+		t.Fatalf("SetLang(fr) = %q，要空", s.Lang)
+	}
+
+	s.SetHistoryDays(90)
+	if s.HistoryDays != 90 {
+		t.Fatalf("SetHistoryDays(90) = %d", s.HistoryDays)
+	}
+	s.SetHistoryDays(DefaultHistoryDays)
+	if s.HistoryDays != 0 {
+		t.Fatalf("SetHistoryDays(default) = %d，要 0", s.HistoryDays)
+	}
+	s.SetHistoryDays(13)
+	if s.HistoryDays != 0 {
+		t.Fatalf("SetHistoryDays(13) = %d，要 0", s.HistoryDays)
+	}
+
+	s.SetScrollback(200)
+	if s.Scrollback != 200 {
+		t.Fatalf("SetScrollback(200) = %d", s.Scrollback)
+	}
+	s.SetScrollback(-1)
+	if s.Scrollback != 0 {
+		t.Fatalf("SetScrollback(-1) = %d，要 0", s.Scrollback)
+	}
+	s.SetScrollback(5000)
+	if s.Scrollback != 0 {
+		t.Fatalf("SetScrollback(5000) = %d，要 0", s.Scrollback)
+	}
+
+	s.AddWebHost("git.internal", "gitlab")
+	s.SetWebHostKind(0, "unknown")
+	if s.WebHosts[0].Kind != "gitlab" {
+		t.Fatalf("非法 kind 不应覆盖：%q", s.WebHosts[0].Kind)
+	}
+	s.SetWebHostKind(0, "gitea")
+	if s.WebHosts[0].Kind != "gitea" {
+		t.Fatalf("合法 kind 未生效：%q", s.WebHosts[0].Kind)
+	}
+}

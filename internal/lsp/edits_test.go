@@ -210,7 +210,7 @@ func TestDecodeCodeAction(t *testing.T) {
 	}
 }
 
-func TestClientCapabilitiesPhase3(t *testing.T) {
+func TestClientCapabilitiesEdit(t *testing.T) {
 	b, _ := json.Marshal(clientCapabilities())
 	var m map[string]any
 	json.Unmarshal(b, &m)
@@ -253,7 +253,7 @@ func TestClientCapabilitiesPhase3(t *testing.T) {
 	}
 }
 
-func TestServerCapabilitiesPhase3(t *testing.T) {
+func TestServerCapabilitiesEdit(t *testing.T) {
 	var c ServerCapabilities
 	js := `{"renameProvider":{"prepareProvider":true},"codeActionProvider":{"codeActionKinds":["quickfix"],"resolveProvider":true},
 	"documentFormattingProvider":true,"executeCommandProvider":{"commands":["a","b"]}}`
@@ -275,5 +275,20 @@ func TestServerCapabilitiesPhase3(t *testing.T) {
 	json.Unmarshal([]byte(`{"renameProvider":false,"codeActionProvider":false}`), &none)
 	if f := featuresOf(none, UTF8); f.Rename || f.CodeActions {
 		t.Fatalf("%+v", f)
+	}
+}
+
+// TestEditsPastLastLine：Line == LineCount() 仅允许 Character == 0（文件末尾），Character > 0 报错。
+func TestEditsPastLastLine(t *testing.T) {
+	txt := TextOf("a\nb") // LineCount() == 2
+	okEdits, err := editsOn(txt, []TextEdit{{Range: Range{Start: Position{Line: 2, Character: 0}, End: Position{Line: 2, Character: 0}}, NewText: "\nc"}}, UTF8)
+	if err != nil || len(okEdits) != 1 || okEdits[0].Start != txt.Len() {
+		t.Fatalf("Line==n,Char==0 应允许：%+v %v", okEdits, err)
+	}
+	if _, err := editsOn(txt, []TextEdit{{Range: Range{Start: Position{Line: 2, Character: 1}, End: Position{Line: 2, Character: 1}}, NewText: "x"}}, UTF8); err == nil {
+		t.Fatal("Line==n,Char>0 应报错")
+	}
+	if _, err := editsOn(txt, []TextEdit{{Range: Range{Start: Position{Line: 1, Character: 0}, End: Position{Line: 2, Character: 2}}, NewText: "x"}}, UTF8); err == nil {
+		t.Fatal("End Line==n,Char>0 应报错")
 	}
 }

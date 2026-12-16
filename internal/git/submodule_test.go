@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
@@ -146,5 +147,119 @@ func TestSubmoduleRenameNote(t *testing.T) {
 	d, err = LoadDiffContent(ctx, m.Root, Change{Kind: InCommit, Commit: c, Parent: p, Path: "vendor/lib3", Orig: "vendor/lib", Code: 'R'}, MaxDiffBytes)
 	if want := "子模块 vendor/lib3：" + Short(head); err != nil || !d.Submodule || d.Note != want {
 		t.Errorf("提交里的改名：%q %v %v，要 %q", d.Note, d.Submodule, err, want)
+	}
+}
+
+// 没初始化的子模块是个空目录，不往上读到父仓库的 HEAD；.gitmodules 里路径末尾的斜杠去掉。
+func TestSubmoduleUninitializedAndTrailingSlash(t *testing.T) {
+	ctx := context.Background()
+	m, lib := testutil.SubmoduleRepo(t, "main")
+	libHead := lib.Git("rev-parse", "HEAD")
+	parentHead := m.Git("rev-parse", "HEAD")
+
+	// vendor/lib 2 是未初始化的空目录：Unstaged subDiffNote 不该把父仓库 HEAD 当成子模块检出的提交
+	note, ok := subDiffNote(ctx, m.Root, Change{Kind: Unstaged, Path: "vendor/lib 2", Code: 'M', Sub: "C.."})
+	if !ok {
+		t.Fatal("未初始化子模块 subDiffNote 返回 false")
+	}
+	if strings.Contains(note, Short(parentHead)) && Short(parentHead) != Short(libHead) {
+		t.Errorf("未初始化子模块误读了父仓库 HEAD：%q", note)
+	}
+	if !strings.Contains(note, "（没有）") {
+		t.Errorf("未初始化子模块右侧应为（没有）：%q", note)
+	}
+
+	// .gitmodules 里 path 带尾斜杠时，ReadSubmodules 仍会规范成不带尾斜杠的路径，且 applySubmoduleStatus 能匹配上
+	gmPath := filepath.Join(m.Root, ".gitmodules")
+	raw, err := os.ReadFile(gmPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(raw), "path = vendor/lib\n", "path = vendor/lib/\n", 1)
+	if err := os.WriteFile(gmPath, []byte(updated), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	subs, _ := ReadSubmodules(ctx, m.Root)
+	if len(subs) != 2 || subs[0].Path != "vendor/lib" {
+		t.Errorf("尾斜杠 .gitmodules 路径未规范：%+v", subs)
+	}
+	applySubmoduleStatus(subs, []byte(" "+libHead+" vendor/lib/ (v1.0)\n-"+libHead+" vendor/lib 2/\n"))
+	if subs[0].State != ' ' || subs[0].Head != libHead || subs[0].Describe != "v1.0" || subs[1].Head != libHead {
+		t.Errorf("applySubmoduleStatus 尾斜杠匹配不对：%+v", subs)
+	}
+}
+
+// ReadSubmodules 过滤 .gitmodules 里的危险路径（越界 ..、绝对路径、反斜杠、.git 段、控制字符等），只留合法的。
+func TestReadSubmodulesRejectsUnsafePaths(t *testing.T) {
+	for _, tc := range []struct {
+		p    string
+		want bool
+	}{
+		{"vendor/lib", true},
+		{"vendor/lib 2", true},
+		{"vendor/.github/tools", true},
+		{"vendor/foo.git", true},
+		{"", false},
+		{".", false},
+		{"..", false},
+		{"../outside", false},
+		{"vendor/../outside", false},
+		{"vendor/./lib", false},
+		{"vendor//lib", false},
+		{"/etc/passwd", false},
+		{`\outside`, false},
+		{`vendor\lib`, false},
+		{"C:/outside", false},
+		{".git", false},
+		{".GIT/hooks", false},
+		{"vendor/.git/sub", false},
+		{"vendor/.git.", false},
+		{"vendor/a\x00b", false},
+		{"vendor/a\nb", false},
+		{"vendor/a\x7fb", false},
+	} {
+		if got := validSubmodulePath(tc.p); got != tc.want {
+			t.Errorf("validSubmodulePath(%q) = %v，要 %v", tc.p, got, tc.want)
+		}
+	}
+
+	ctx := context.Background()
+	r := testutil.NewRepo(t, "subsec")
+	r.Write("README.md", "hi\n")
+	r.Write(".gitmodules", strings.Join([]string{
+		`[submodule "escape1"]`,
+		`	path = ../outside`,
+		`	url = https://example.com/e1.git`,
+		`[submodule "escape2"]`,
+		`	path = vendor/../outside`,
+		`	url = https://example.com/e2.git`,
+		`[submodule "abs"]`,
+		`	path = /tmp/evil`,
+		`	url = https://example.com/abs.git`,
+		`[submodule "bs"]`,
+		`	path = vendor\\evil`,
+		`	url = https://example.com/bs.git`,
+		`[submodule "dotgit"]`,
+		`	path = .git/hooks`,
+		`	url = https://example.com/dg.git`,
+		`[submodule "dotgit2"]`,
+		`	path = sub/.GIT/x`,
+		`	url = https://example.com/dg2.git`,
+		`[submodule "dot"]`,
+		`	path = .`,
+		`	url = https://example.com/dot.git`,
+		`[submodule "ctrl"]`,
+		"	path = vendor/bad\tname",
+		`	url = https://example.com/ctrl.git`,
+		`[submodule "safe"]`,
+		`	path = vendor/safe`,
+		`	url = https://example.com/safe.git`,
+		"",
+	}, "\n"))
+	r.Commit("init")
+
+	subs, _ := ReadSubmodules(ctx, r.Root)
+	if len(subs) != 1 || subs[0].Path != "vendor/safe" {
+		t.Fatalf("ReadSubmodules 未拦住危险路径：%+v", subs)
 	}
 }

@@ -1,0 +1,250 @@
+//go:build darwin || linux
+
+package termd
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"os"
+	"testing"
+	"time"
+)
+
+// TestStopKeepsLockFile：Stop 关闭锁文件句柄但不 unlink .lock，避免并发进程锁到不同 inode。
+func TestStopKeepsLockFile(t *testing.T) {
+	sock := testSock(t)
+	s := &Server{Sock: sock, Idle: -1}
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan struct{})
+	go func() {
+		s.Serve()
+		close(served)
+	}()
+	s.Stop()
+	<-served
+
+	if _, err := os.Stat(sock); !os.IsNotExist(err) {
+		t.Errorf("套接字应已删除：%v", err)
+	}
+	if _, err := os.Stat(sock + ".lock"); err != nil {
+		t.Errorf(".lock 文件不应在 Stop 时被 unlink：%v", err)
+	}
+
+	// 同路径可以立刻重新 Listen（前一个锁已随 Close 释放）
+	s2 := &Server{Sock: sock, Idle: -1}
+	if err := s2.Listen(); err != nil {
+		t.Fatalf("重启 Listen 失败：%v", err)
+	}
+	s2.Stop()
+}
+
+// TestSilentClient：只建连不发首帧的客户端会在 handshakeTimeout 后被断开，
+// 不会永久阻断空闲退出；Stop 也会主动关闭尚未完成握手的连接。
+func TestSilentClient(t *testing.T) {
+	oldTimeout := handshakeTimeout
+	handshakeTimeout = 120 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = oldTimeout })
+
+	s, sock := startServer(t, 120*time.Millisecond)
+	silent, err := net.DialTimeout("unix", sock, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+
+	// 静默客户端超时断开后，服务端应照常空闲退出
+	select {
+	case <-s.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("静默客户端阻断了服务端空闲退出")
+	}
+
+	// Stop 时立即关闭挂起中的非会话连接
+	handshakeTimeout = 10 * time.Second
+	s2, sock2 := startServer(t, -1)
+	silent2, err := net.DialTimeout("unix", sock2, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent2.Close()
+	waitFor(t, "服务端记录了挂起连接", func() bool {
+		s2.mu.Lock()
+		defer s2.mu.Unlock()
+		return len(s2.conns) == 1
+	})
+	s2.Stop()
+	_ = silent2.SetReadDeadline(time.Now().Add(time.Second))
+	var b [1]byte
+	if _, err := silent2.Read(b[:]); err == nil {
+		t.Fatal("Stop 后静默连接未关闭")
+	}
+}
+
+// TestSlowClientDisconnected：慢客户端待写队列超过 clientMaxBytes 时主动断开，防止撑爆内存。
+func TestSlowClientDisconnected(t *testing.T) {
+	oldCap := clientMaxBytes
+	clientMaxBytes = 16 << 10
+	t.Cleanup(func() { clientMaxBytes = oldCap })
+
+	r, w := net.Pipe()
+	defer r.Close()
+	defer w.Close()
+	cl := newClient(w)
+	defer cl.close()
+
+	payload := bytes.Repeat([]byte("z"), 4<<10)
+	for range 16 {
+		cl.send(frameOutput, payload)
+	}
+	select {
+	case <-cl.done:
+	case <-time.After(time.Second):
+		t.Fatal("超过 clientMaxBytes 后慢客户端没有被断开")
+	}
+}
+
+// TestStuckClientClosed：对端卡住不读时，writeLoop 写超时和 end() 宽限都能及时关闭套接字，
+// Server.Stop() 不会被卡住的连接挂死。
+func TestStuckClientClosed(t *testing.T) {
+	// 1. writeLoop 写超时：对端不读时在 clientWriteTimeout 后自动断连
+	t.Run("write deadline", func(t *testing.T) {
+		oldWrite := clientWriteTimeout
+		clientWriteTimeout = 80 * time.Millisecond
+		t.Cleanup(func() { clientWriteTimeout = oldWrite })
+
+		r, w := net.Pipe()
+		defer r.Close()
+		defer w.Close()
+		cl := newClient(w)
+		defer cl.close()
+
+		cl.send(frameOutput, []byte("blocked"))
+		select {
+		case <-cl.done:
+		case <-time.After(time.Second):
+			t.Fatal("卡住的写未在 clientWriteTimeout 内关闭连接")
+		}
+	})
+
+	// 2. end() 宽限计时器：即使 writeTimeout 很长，end() 在 clientEndGrace 后立即强关，不拖慢退出
+	t.Run("end grace", func(t *testing.T) {
+		oldWrite, oldGrace := clientWriteTimeout, clientEndGrace
+		clientWriteTimeout = 5 * time.Second
+		clientEndGrace = 80 * time.Millisecond
+		t.Cleanup(func() {
+			clientWriteTimeout = oldWrite
+			clientEndGrace = oldGrace
+		})
+
+		r, w := net.Pipe()
+		defer r.Close()
+		defer w.Close()
+		cl := newClient(w)
+		defer cl.close()
+
+		cl.send(frameOutput, []byte("blocked"))
+		time.Sleep(20 * time.Millisecond) // 让 writeLoop 进到阻塞写
+		start := time.Now()
+		cl.end()
+		select {
+		case <-cl.done:
+		case <-time.After(time.Second):
+			t.Fatal("end() 未在 clientEndGrace 内强关阻塞连接")
+		}
+		if el := time.Since(start); el > time.Second {
+			t.Fatalf("end() 耗时 %v", el)
+		}
+	})
+
+	// 3. 真实 Server.Stop() 面对卡住不读的客户端不会挂死，且连接计数及时归零
+	t.Run("server stop with wedged client", func(t *testing.T) {
+		oldWrite, oldGrace := clientWriteTimeout, clientEndGrace
+		clientWriteTimeout = 5 * time.Second
+		clientEndGrace = 80 * time.Millisecond
+		t.Cleanup(func() {
+			clientWriteTimeout = oldWrite
+			clientEndGrace = oldGrace
+		})
+
+		s, sock := startServer(t, -1)
+		raw, err := net.DialTimeout("unix", sock, time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer raw.Close()
+		req := shReq(t)
+		b, _ := json.Marshal(req)
+		if err := writeFrame(raw, frameNew, b); err != nil {
+			t.Fatal(err)
+		}
+		br := bufio.NewReader(raw)
+		typ, payload, err := readFrame(br)
+		if err != nil || typ != frameHello {
+			t.Fatalf("期望 frameHello，得 %q %v", typ, err)
+		}
+		var hello Hello
+		if err := json.Unmarshal(payload, &hello); err != nil {
+			t.Fatal(err)
+		}
+		se := s.get(hello.Sid)
+		if se == nil {
+			t.Fatal("找不到会话")
+		}
+		// 停止读 raw，往会话灌入足够帧让服务端 writeLoop 阻塞在套接字写上
+		big := bytes.Repeat([]byte("W"), 32<<10)
+		se.mu.Lock()
+		cl := se.cl
+		se.mu.Unlock()
+		for range 32 {
+			cl.send(frameOutput, big)
+		}
+		time.Sleep(20 * time.Millisecond)
+
+		start := time.Now()
+		s.Stop()
+		select {
+		case <-s.Done():
+		case <-time.After(2 * time.Second):
+			t.Fatal("Server.Stop() 被卡住的客户端阻塞")
+		}
+		waitFor(t, "服务端连接归零", func() bool {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return len(s.conns) == 0
+		})
+		if el := time.Since(start); el > 2*time.Second {
+			t.Fatalf("Server.Stop() 耗时 %v", el)
+		}
+	})
+}
+
+// client 按顺序写完排着的帧，end 之后关连接。
+func TestClientWritesAllThenEnds(t *testing.T) {
+	r, w := net.Pipe()
+	defer r.Close()
+	cl := newClient(w)
+	defer cl.close()
+	sizes := []int{0, 1, 300, 64 << 10}
+	go func() {
+		for i := range 80 {
+			cl.send(frameOutput, bytes.Repeat([]byte{byte(i)}, sizes[i%len(sizes)]))
+		}
+		cl.end()
+	}()
+	br := bufio.NewReader(r)
+	for i := range 80 {
+		typ, got, err := readFrame(br)
+		if err != nil || typ != frameOutput || !bytes.Equal(got, bytes.Repeat([]byte{byte(i)}, sizes[i%len(sizes)])) {
+			t.Fatalf("第 %d 帧：%q，%d 字节，%v", i, typ, len(got), err)
+		}
+	}
+	if _, _, err := readFrame(br); !errors.Is(err, io.EOF) {
+		t.Fatalf("end 之后读到 %v，要 EOF", err)
+	}
+}

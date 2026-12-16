@@ -359,7 +359,7 @@ func TestDecodeWorkspaceSymbols(t *testing.T) {
 	}
 }
 
-func TestServerCapabilitiesPhase2(t *testing.T) {
+func TestServerCapabilitiesComplete(t *testing.T) {
 	var c ServerCapabilities
 	js := `{"textDocumentSync":{"openClose":true,"change":2},"completionProvider":{"triggerCharacters":["."],"resolveProvider":true},
 	"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"referencesProvider":{"workDoneProgress":true},
@@ -413,7 +413,7 @@ func TestServerCapabilityForms(t *testing.T) {
 	}
 }
 
-func TestClientCapabilitiesPhase2(t *testing.T) {
+func TestClientCapabilitiesComplete(t *testing.T) {
 	b, _ := json.Marshal(clientCapabilities())
 	var m map[string]any
 	json.Unmarshal(b, &m)
@@ -621,6 +621,57 @@ func TestDiagCodeUnmarshal(t *testing.T) {
 		}
 		if c != tc.want {
 			t.Errorf("%s -> %q, want %q", tc.in, c, tc.want)
+		}
+	}
+}
+
+// TestLabelOffsetMidSurrogate：签名参数用标签里的 UTF-16 偏移标出时，落在代理对中间的退回到该字符开头，与 ToOff 一致。
+func TestLabelOffsetMidSurrogate(t *testing.T) {
+	s := "😀x"
+	txt := TextOf(s)
+	for ch := 0; ch <= 4; ch++ {
+		got, _ := column(s, ch, UTF16)
+		want := ToOff(txt, Position{Line: 0, Character: ch}, UTF16)
+		if got != want {
+			t.Errorf("ch=%d: column=%d, ToOff=%d", ch, got, want)
+		}
+	}
+	if got, _ := column(s, 1, UTF16); got != 0 {
+		t.Fatalf("代理对中间 ch=1 应退回 0，得 %d", got)
+	}
+}
+
+// TestDecodeCompletionItemDefaults：itemDefaults.editRange 不经 JSON 往返也正确产出范围与文本。
+func TestDecodeCompletionItemDefaults(t *testing.T) {
+	txt := TextOf("foo.ba\n")
+	raw := json.RawMessage(`{
+		"isIncomplete": false,
+		"itemDefaults": {
+			"editRange": {"insert":{"start":{"line":0,"character":4},"end":{"line":0,"character":6}},"replace":{"start":{"line":0,"character":4},"end":{"line":0,"character":6}}},
+			"insertTextFormat": 2
+		},
+		"items": [
+			{"label": "bar", "textEditText": "bar($1)"},
+			{"label": "baz", "insertText": "baz()"},
+			{"label": "qux"}
+		]
+	}`)
+	_, items, err := decodeCompletion(raw, txt, UTF8)
+	if err != nil || len(items) != 3 {
+		t.Fatalf("decodeCompletion: %+v %v", items, err)
+	}
+	wants := []struct {
+		text            string
+		start, end, rep int
+	}{
+		{"bar($1)", 4, 6, 6},
+		{"baz()", 4, 6, 6},
+		{"qux", 4, 6, 6},
+	}
+	for i, w := range wants {
+		it := items[i]
+		if it.InsertText != w.text || it.Start != w.start || it.End != w.end || it.ReplaceEnd != w.rep || !it.Snippet {
+			t.Errorf("item[%d] = %+v, want %+v", i, it, w)
 		}
 	}
 }

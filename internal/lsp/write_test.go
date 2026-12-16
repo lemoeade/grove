@@ -82,7 +82,7 @@ func action(t *testing.T, as lsp.CodeActions, title string) lsp.CodeAction {
 	return lsp.CodeAction{}
 }
 
-func TestFeaturesPhase3(t *testing.T) {
+func TestFeaturesEdit(t *testing.T) {
 	_, s, _, _ := ready(t, lsptest.Config{})
 	f := s.Features()
 	if !f.Rename || !f.PrepareRename || !f.CodeActions || !f.CodeActionResolve || !f.Formatting ||
@@ -811,4 +811,86 @@ func TestApplyEditPlainUsesRequestWire(t *testing.T) {
 	if err := <-errc; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestExecuteCommandFromTwoWindows：两个窗口并发向共享服务器执行命令时，令牌队列互不覆盖，
+// 各自收到属于自己文件的 workspace/applyEdit；未触发 applyEdit 的命令结束后令牌及时清理。
+func TestExecuteCommandFromTwoWindows(t *testing.T) {
+	e := setup(t, lsptest.Config{})
+	r1, r2, _ := roots(t)
+	spec := lsptest.Spec(fakeName, true)
+	spec.EditCommands = []string{lsptest.CmdApplyEdit, lsptest.CmdRun}
+	s := e.m.Ensure("w1", spec, r1)
+	_ = e.m.Ensure("w2", spec, r2)
+
+	rec1 := newEdits()
+	rec2 := newEdits()
+	e.m.Subscribe("w1", rec1.sub())
+	e.m.Subscribe("w2", rec2.sub())
+
+	d1 := doc("w1", "b1", filepath.Join(r1, "a.go"), r1, 1, "package p\nvar alpha = 1\n")
+	d2 := doc("w2", "b2", filepath.Join(r2, "b.go"), r2, 1, "package p\nvar beta = 2\n")
+	s.Open(d1)
+	s.Open(d2)
+	e.state(s, lsp.Ready)
+	f := e.nth(1)
+
+	as1, err := s.CodeActions(context.Background(), d1, 16, 16, lsp.CodeActionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	as2, err := s.CodeActions(context.Background(), d2, 16, 16, lsp.CodeActionOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	act1 := action(t, as1, lsptest.TitleExtract)
+	act2 := action(t, as2, lsptest.TitleExtract)
+	run1 := action(t, as1, lsptest.TitleRunTool)
+
+	// 略微放慢 executeCommand，确保两个窗口的令牌在第一个 applyEdit 到达前同时存在于队列中
+	f.SetSlow(lsp.MethodExecuteCommand, 80*time.Millisecond)
+	err1 := make(chan error, 1)
+	err2 := make(chan error, 1)
+	go func() { err1 <- s.ExecuteCommand(context.Background(), act1) }()
+	go func() { err2 <- s.ExecuteCommand(context.Background(), act2) }()
+
+	got1, got2 := 0, 0
+	for range 2 {
+		select {
+		case req := <-rec1.ch:
+			got1++
+			if len(req.Edit.Files) != 1 || req.Edit.Files[0].Path != d1.Path {
+				t.Fatalf("w1 收到错误文件的编辑：%+v", req.Edit.Files)
+			}
+			req.Reply(true, "")
+		case req := <-rec2.ch:
+			got2++
+			if len(req.Edit.Files) != 1 || req.Edit.Files[0].Path != d2.Path {
+				t.Fatalf("w2 收到错误文件的编辑：%+v", req.Edit.Files)
+			}
+			req.Reply(true, "")
+		case <-time.After(5 * time.Second):
+			t.Fatalf("等待并发 applyEdit 超时：got1=%d got2=%d", got1, got2)
+		}
+	}
+	if got1 != 1 || got2 != 1 {
+		t.Fatalf("got1=%d got2=%d，要各 1 次", got1, got2)
+	}
+	if err := <-err1; err != nil {
+		t.Fatalf("w1 ExecuteCommand: %v", err)
+	}
+	if err := <-err2; err != nil {
+		t.Fatalf("w2 ExecuteCommand: %v", err)
+	}
+
+	// 不发 applyEdit 的命令执行完后，其令牌经派发屏障清理，随后的主动 applyEdit 必须被拒绝
+	f.SetSlow(lsp.MethodExecuteCommand, 0)
+	if err := s.ExecuteCommand(context.Background(), run1); err != nil {
+		t.Fatalf("run1 ExecuteCommand: %v", err)
+	}
+	// 等派发屏障执行后，服务器主动发 applyEdit 应被拒绝
+	waitFor(t, "未使用令牌已清理", 2*time.Second, func() bool {
+		res, err := f.ApplyEdit("after-run", map[string]any{"changes": map[string]any{string(lsp.FileURI(d1.Path)): []any{}}}, time.Second)
+		return err == nil && !res.Applied
+	})
 }

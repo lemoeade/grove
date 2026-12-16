@@ -949,3 +949,100 @@ func TestLogFollowDateUsesCommitter(t *testing.T) {
 		}
 	}
 }
+
+// --end-of-options 与 '-' 参数防护：恶意引用名（--all、--contents=…、--exec=… 等）绝不被 git 当成选项执行。
+func TestNamesLikeOptions(t *testing.T) {
+	ctx := context.Background()
+	r := testutil.NewRepo(t, "inject")
+	r.Write("a.txt", "line1\nline2\n")
+	r.Commit("first")
+	r.Write("a.txt", "line1\nline2\nline3\n")
+	r.Commit("second")
+
+	if !HasDashPrefix("--all") || HasDashPrefix("main") {
+		t.Error("HasDashPrefix 判断错")
+	}
+	if h := RevHash(ctx, r.Root, "--all"); h != "" {
+		t.Errorf("RevHash(--all) = %q，应为空", h)
+	}
+	if _, err := ReadBlame(ctx, r.Root, "--contents=/etc/passwd", "a.txt"); err == nil {
+		t.Error("ReadBlame 接受了 --contents= 选项注入")
+	}
+	if _, err := Count(ctx, r.Root, "--all"); err == nil {
+		t.Error("Count(--all) 应失败")
+	}
+	if _, err := CountUnpushed(ctx, r.Root, "--all"); err == nil {
+		t.Error("CountUnpushed(--all) 应失败")
+	}
+	if _, _, err := RangeCount(ctx, r.Root, "--all"); err == nil {
+		t.Error("RangeCount(--all) 应失败")
+	}
+	if _, _, err := AheadBehind(ctx, r.Root, "--all", "HEAD"); err == nil {
+		t.Error("AheadBehind(--all) 应失败")
+	}
+	if _, _, _, err := BranchFiles(ctx, r.Root, "--all", "HEAD"); err == nil {
+		t.Error("BranchFiles(--all) 应失败")
+	}
+	if ts := CommitTimes(ctx, r.Root, []string{"--all"}); len(ts) != 0 {
+		t.Errorf("CommitTimes(--all) = %v，应为空", ts)
+	}
+	if b := Blob(r.Root, "--help", "a.txt"); b != nil {
+		t.Errorf("Blob(--help) = %q，应为 nil", b)
+	}
+	if _, err := readBlob(ctx, r.Root, "--help", 4096); err == nil {
+		t.Error("readBlob(--help) 应失败")
+	}
+	if _, err := DiffFiles(ctx, r.Root, "--stat", "HEAD"); err == nil {
+		t.Error("DiffFiles(--stat) 应失败")
+	}
+	if cs, err := Log(ctx, r.Root, 0, 10, LogQuery{Rev: "--all"}); err == nil && len(cs) > 0 {
+		t.Errorf("Log(Rev=--all) 返回了 %d 条，不应按选项展开", len(cs))
+	}
+	if got := refName(ctx, r.Root, "--all"); got != Short("--all") {
+		t.Errorf("refName(--all) = %q，应退回短串", got)
+	}
+}
+
+// 提交正文里有解析用的分隔符（\x1f）也不截断；有远程仓库的给得出网页地址。
+func TestLogBodyWithSeparatorAndWeb(t *testing.T) {
+	ctx := context.Background()
+	r := testutil.NewRepo(t, "extra")
+	r.Write("a.txt", "a\n")
+	r.Git("add", "a.txt")
+	body := "第一段\x1f第二段"
+	r.Git("commit", "-q", "-m", "标题\n\n"+body)
+	r.Git("remote", "add", "origin", "https://github.com/octo/demo.git")
+
+	res, err := ReadRefresh(ctx, r.Root, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := res.Extra
+	if x.Head == "" || !x.HeadRoot || len(x.Remotes) != 1 || x.Web.Kind != WebGitHub || x.Web.Base != "https://github.com/octo/demo" {
+		t.Errorf("Extra 不对：%+v", x)
+	}
+
+	cs, err := Log(ctx, r.Root, 0, 5, LogQuery{})
+	if err != nil || len(cs) != 1 || cs[0].Body != body {
+		t.Errorf("含 \\x1f 正文被截断：%q (err=%v)", cs, err)
+	}
+}
+
+// 取消了的 IgnoredCtx 报错，不当成"一个忽略的都没有"；CheckIgnore 认得中文路径。
+func TestIgnoredCanceledAndQuoting(t *testing.T) {
+	r := testutil.NewRepo(t, "ignctx")
+	r.Write("a.txt", "a\n")
+	r.Commit("init")
+	cctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := IgnoredCtx(cctx, r.Root); err == nil {
+		t.Error("已取消 ctx 下 IgnoredCtx 应返回错误")
+	}
+	// CheckIgnore 带非 ASCII 路径照常识别（-c core.quotePath=false）
+	r.Write(".gitignore", "中文.log\n")
+	r.Write("中文.log", "x\n")
+	ig, err := CheckIgnore(context.Background(), r.Root, []string{"中文.log", "a.txt"})
+	if err != nil || !ig["中文.log"] || ig["a.txt"] {
+		t.Errorf("CheckIgnore 中文路径：%v %v", ig, err)
+	}
+}

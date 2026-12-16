@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -230,5 +231,45 @@ func TestSamePathUnder(t *testing.T) {
 		if got := Under(real, p); got != "" {
 			t.Errorf("Under(%s) = %q，应为空", p, got)
 		}
+	}
+}
+
+// 还没有提交的工作树 HEAD 是全 0：问提交时间、领先 / 落后、改了哪些文件都不出错；没暂存的改名（mv + add -N）只算一条。
+func TestWorktreeZeroHashAndRename(t *testing.T) {
+	ctx := context.Background()
+	r := testutil.NewRepo(t, "wtfix")
+	r.Write("old.txt", "1\n2\n3\n4\n5\n6\n7\n8\n")
+	r.Commit("init")
+	head := r.Git("rev-parse", "HEAD")
+
+	times := CommitTimes(ctx, r.Root, []string{head, ZeroHash})
+	if len(times) != 1 || times[head].IsZero() {
+		t.Errorf("CommitTimes 应过滤 ZeroHash 并保留有效提交：%v", times)
+	}
+	if a, b, err := AheadBehind(ctx, r.Root, head, ZeroHash); err != nil || a != 0 || b != 0 {
+		t.Errorf("AheadBehind(ZeroHash) = %d %d %v", a, b, err)
+	}
+	if mb, fs, n, err := BranchFiles(ctx, r.Root, head, ZeroHash); err != nil || mb != "" || len(fs) != 0 || n != 0 {
+		t.Errorf("BranchFiles(ZeroHash) = %q %v %d %v", mb, fs, n, err)
+	}
+
+	if err := os.Rename(filepath.Join(r.Root, "old.txt"), filepath.Join(r.Root, "new.txt")); err != nil {
+		t.Fatal(err)
+	}
+	r.Git("add", "-N", "new.txt")
+	n, err := WorktreeDirty(ctx, r.Root)
+	if err != nil || n != 1 {
+		t.Errorf("未暂存重命名 WorktreeDirty = %d (%v)，应为 1", n, err)
+	}
+}
+
+// Under 在 macOS 上不分大小写，给出的路径还是原来的大小写；路径不存在也一样。
+func TestUnderFoldsCase(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("只有 macOS 这样")
+	}
+	base := RealPath(t.TempDir())
+	if got := Under(filepath.Join(base, "MyRepo"), filepath.Join(base, "myrepo", "SubDir", "WorkTree")); got != "SubDir/WorkTree" {
+		t.Errorf("Under = %q，要 SubDir/WorkTree", got)
 	}
 }

@@ -1,6 +1,8 @@
 package lsp
 
 import (
+	"bytes"
+
 	"github.com/lemoeade/grove/internal/langserver"
 
 	"context"
@@ -306,5 +308,61 @@ func TestLoginEnvSetShell(t *testing.T) {
 	e.Get(ctx)
 	if !slices.Equal(shells, []string{"/bin/fakesh", "/opt/fish"}) {
 		t.Fatalf("跑过的 shell：%q", shells)
+	}
+}
+
+// TestParseEnvNoise：结束标记之后的（shell 退出时 trap 打印的）不算；名字里有控制字符的不要。
+func TestParseEnvNoise(t *testing.T) {
+	raw := []byte("banner\n" + envMarker +
+		"GOOD=1\x00BAD\tKEY=2\x00CTRL\x01=3\x00DEL\x7f=4\x00OK_2=v\x00" +
+		envEndMarker + "TRAP_POLLUTED=999\x00bye\n")
+	env, err := ParseEnv(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(env, []string{"GOOD=1", "OK_2=v"}) {
+		t.Fatalf("ParseEnv = %q", env)
+	}
+}
+
+// TestCappedBuffer：满了之后的扔掉，写的一方看不出来。
+func TestCappedBuffer(t *testing.T) {
+	cb := &cappedBuffer{max: 16}
+	n, err := cb.Write(bytes.Repeat([]byte("x"), 100))
+	if err != nil || n != 100 || cb.buf.Len() != 16 {
+		t.Fatalf("cappedBuffer n=%d err=%v len=%d", n, err, cb.buf.Len())
+	}
+}
+
+// TestLoginEnvRetriesAfterTimeout：超时的过 EnvErrorTTL 就再试，不像读到的那样留 EnvTTL。
+func TestLoginEnvRetriesAfterTimeout(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	calls := 0
+	fail := true
+	le := &LoginEnv{
+		Shell: "/bin/fakesh",
+		Now:   func() time.Time { return now },
+		Run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+			calls++
+			if fail {
+				return nil, context.DeadlineExceeded
+			}
+			return []byte(envMarker + "PATH=/recovered\x00" + envEndMarker), nil
+		},
+	}
+	if _, err := le.Get(context.Background()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("第一次应超时：%v", err)
+	}
+	// 短退避期内复用缓存，避免惊群
+	now = now.Add(EnvErrorTTL - time.Second)
+	if _, err := le.Get(context.Background()); err == nil || calls != 1 {
+		t.Fatalf("退避期内不应重跑：calls=%d err=%v", calls, err)
+	}
+	// 超过 EnvErrorTTL（远小于 10 分钟 EnvTTL）即恢复重试
+	fail = false
+	now = now.Add(2 * time.Second)
+	got, err := le.Get(context.Background())
+	if err != nil || Getenv(got, "PATH") != "/recovered" || calls != 2 {
+		t.Fatalf("短退避过期后未重试恢复：calls=%d env=%q err=%v", calls, got, err)
 	}
 }

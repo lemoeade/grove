@@ -251,3 +251,39 @@ func TestHunkPatchLineEnds(t *testing.T) {
 		}
 	}
 }
+
+// LinesPatch 在 CRLF 文件上保留 \r\n，且含 " b/" 或尾随空格的路径安全加引号并能被 git apply 打上。
+func TestLinesPatchCRLFAndSpecialPath(t *testing.T) {
+	for _, tc := range []struct {
+		name, path, old string
+		edits           []LineEdit
+		want            string
+	}{
+		{"CRLF 末尾无换行后追加", "w.txt", "a\r\nb", []LineEdit{{Start: 2, End: 2, With: []string{"c"}}}, "a\r\nb\r\nc"},
+		{"CRLF 替换行无换行补 CRLF", "w.txt", "a\r\nb\r\nc\r\n", []LineEdit{{Start: 1, End: 2, With: []string{"B"}}}, "a\r\nB\r\nc\r\n"},
+		{"路径含空格 b/", "foo b/bar.txt", "a\nb\n", []LineEdit{{Start: 1, End: 2, With: []string{"B\n"}}}, "a\nB\n"},
+		{"路径含尾随空格", "trail ", "a\nb\n", []LineEdit{{Start: 1, End: 2, With: []string{"B\n"}}}, "a\nB\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := testutil.NewRepo(t, "crlf")
+			r.Write(tc.path, tc.old)
+			r.Commit("init")
+			patch := LinesPatch(tc.path, Lines([]byte(tc.old)), tc.edits)
+			if patch == "" {
+				t.Fatal("生成了空补丁")
+			}
+			if out, err := RunOp(context.Background(), r.Root, patch, "apply", "--cached", "-"); err != nil {
+				t.Fatalf("git apply 失败：%v\n%s\n补丁:\n%s", err, out, patch)
+			}
+			if got := string(Blob(r.Root, "", tc.path)); got != tc.want {
+				t.Errorf("结果 %q，应为 %q", got, tc.want)
+			}
+		})
+	}
+	if p := patchName("a/", "foo b/bar.txt"); p != `"a/foo b/bar.txt"` {
+		t.Errorf("含 ' b/' 应加引号：%s", p)
+	}
+	if p := patchName("a/", "trail "); p != `"a/trail "` {
+		t.Errorf("尾随空格应加引号：%s", p)
+	}
+}

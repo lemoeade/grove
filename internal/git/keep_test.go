@@ -177,3 +177,23 @@ func TestReadChunks(t *testing.T) {
 		t.Errorf("留了 %d 行，第一行 %q", len(lines), lines[0])
 	}
 }
+
+// readChunks 一行最长 maxStreamLine，只留最后 maxStreamLines 行，底层数组不跟着一直长。
+func TestReadChunksCapped(t *testing.T) {
+	huge := strings.Repeat("x", maxStreamLine*2) + "\nend\n"
+	var chunks []string
+	lines := readChunks(strings.NewReader(huge), func(s string) { chunks = append(chunks, s) })
+	if len(lines) != 2 || len(lines[0]) != maxStreamLine || lines[1] != "end" {
+		t.Fatalf("单行未封顶：len=%d first=%d last=%q", len(lines), len(lines[0]), lines[len(lines)-1])
+	}
+	var b strings.Builder
+	for i := range maxStreamLines * 5 {
+		b.WriteString(strings.Repeat("a", 8))
+		b.WriteByte(byte('0' + i%10))
+		b.WriteByte('\n')
+	}
+	lines = readChunks(strings.NewReader(b.String()), func(string) {})
+	if len(lines) != maxStreamLines || cap(lines) > maxStreamLines*2 {
+		t.Errorf("滚动后 len=%d cap=%d，底层数组不应无限膨胀", len(lines), cap(lines))
+	}
+}

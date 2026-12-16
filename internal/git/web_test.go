@@ -73,3 +73,29 @@ func TestWebOf(t *testing.T) {
 		t.Errorf("没有网页时 With 不该变出来：%+v", w)
 	}
 }
+
+// ParseWeb 的边界：含 :// 但非法 URL 不跌落 scp、空主机、多 @、scp ?/# 与空白、IPv6 [::1]:8443。
+func TestParseWebEdgeCases(t *testing.T) {
+	for _, tc := range []struct {
+		remote string
+		kind   WebKind
+		host   string
+		base   string
+	}{
+		{"https://bad host/o/r.git", "", "", ""},
+		{"https://[::1/o/r.git", "", "", ""},
+		{"git@:o/r.git", "", "", ""},
+		{"@:o/r.git", "", "", ""},
+		{"user@org@github.com:o/r.git", WebGitHub, "github.com", "https://github.com/o/r"},
+		{"git@github.com:o/r.git?tab=readme#top", WebGitHub, "github.com", "https://github.com/o/r"},
+		{"  git@github.com:o/r.git  ", WebGitHub, "github.com", "https://github.com/o/r"},
+		{"https://[::1]:8443/o/r.git", WebGeneric, "[::1]:8443", "https://[::1]:8443/o/r"},
+		{"ssh://git@[::1]:2222/o/r.git", WebGeneric, "[::1]", "https://[::1]/o/r"},
+		{"https://gitlab.internal:8443/g/p.git", WebGitLab, "gitlab.internal:8443", "https://gitlab.internal:8443/g/p"},
+	} {
+		w := ParseWeb(tc.remote)
+		if w.Kind != tc.kind || w.Host != tc.host || w.Base != tc.base {
+			t.Errorf("ParseWeb(%q) = %+v，应为 kind=%q host=%q base=%q", tc.remote, w, tc.kind, tc.host, tc.base)
+		}
+	}
+}

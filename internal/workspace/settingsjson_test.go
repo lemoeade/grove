@@ -178,3 +178,27 @@ func TestClampedKeys(t *testing.T) {
 		t.Fatalf("没有读不懂的值：%q", got)
 	}
 }
+
+// TestReadSettingsFileTreeStatusColorsMigration：ReadSettingsFile 与 LoadState 一样迁移老键 treeStatusColors。
+func TestReadSettingsFileTreeStatusColorsMigration(t *testing.T) {
+	s, ignored, err := ReadSettingsFile([]byte(`{"settings":{"treeStatusColors":false,"theme":"dark"}}`))
+	if err != nil || !s.TreeNoStatusColors || s.Theme != "dark" || len(ignored) != 0 {
+		t.Fatalf("false 迁移失败：%+v ignored=%v err=%v", s, ignored, err)
+	}
+	s, ignored, err = ReadSettingsFile([]byte(`{"settings":{"treeStatusColors":true}}`))
+	if err != nil || s.TreeNoStatusColors || len(ignored) != 0 {
+		t.Fatalf("true 迁移失败：%+v ignored=%v err=%v", s, ignored, err)
+	}
+	s, ignored, err = ReadSettingsFile([]byte(`{"settings":{"treeStatusColors":false,"treeNoStatusColors":false}}`))
+	if err != nil || s.TreeNoStatusColors || len(ignored) != 0 {
+		t.Fatalf("已有新键时不应被老键覆盖：%+v ignored=%v err=%v", s, ignored, err)
+	}
+	s, ignored, err = ReadSettingsFile([]byte(`{"settings":{"inlineBlame":true}}`)) // 行内 blame 的老键一样
+	if err != nil || s.NoInlineBlame || len(ignored) != 0 {
+		t.Fatalf("inlineBlame 迁移失败：%+v ignored=%v err=%v", s, ignored, err)
+	}
+	_, ignored, err = ReadSettingsFile([]byte(`{"settings":{"treeStatusColors":"nope"}}`))
+	if err != nil || !slices.Equal(ignored, []string{"treeStatusColors"}) {
+		t.Fatalf("非法类型应记入 ignored：%v %v", ignored, err)
+	}
+}

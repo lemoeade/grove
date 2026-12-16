@@ -922,7 +922,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   rename input, the code-action list and its busy row, and the context menu. `TestAccessLabels` draws the preview
   (appliable and refused), the rename input and the code-action list; `TestScreenshotLSPWrite` writes their screenshots
   plus the undo link and the settings help.
-- Phase 4: `internal/lsp/phase4_test.go` covers the new built-in specs, `CustomSpec` validation, `Resolve`, a custom
+- Phase 4: `internal/lsp/spec_test.go` covers the new built-in specs, `CustomSpec` validation, `Resolve`, a custom
   server on three repositories (one process each), missing and early-exit servers (including a rustup proxy without the
   component) and pid records with real and fake processes; `orphan_test.go` covers `ps` parsing and `CleanOrphans` (kill
   conditions, reused pids, a process that ignores `SIGTERM`) on processes the test starts itself.
@@ -944,7 +944,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   built-in spec through the `Manager`, `HOME` / caches in temporary directories, and checks that the repositories are byte
   for byte unchanged (`realSnap` also catches new empty directories) and that the processes exit on stop. Run them after
   changing `internal/lsp`, a built-in spec or upgrading a server, and update the findings above.
-- Phase 5: `internal/lsp/phase4_test.go` also covers the `ruff` spec, `Extras` and `Resolve` skipping additional servers.
+- Phase 5: `internal/lsp/spec_test.go` also covers the `ruff` spec, `Extras` and `Resolve` skipping additional servers.
   `internal/app/lspextra_test.go` uses `testutil.ThreeRepos` with the fake server under the names `ty` and `ruff`: both
   servers receiving open, change, save and close; diagnostics merged and cleared independently (one turned off, one
   crashing); code actions merged, resolved and executed per server, with the applyEdit gate per server, a slow server
