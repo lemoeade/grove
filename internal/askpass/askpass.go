@@ -27,6 +27,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lemoeade/grove/internal/peer"
 )
 
 // 环境变量：套接字路径、这条命令的 id（应用拿它找是谁在问，不认识的 id 一律回不 ok）。
@@ -47,12 +49,9 @@ type Reply struct {
 	Text string `json:"text,omitempty"`
 }
 
-// maxLine 是一行 JSON 最长多少（主机指纹那段提示也就几百字节）；
-// connReadTimeout / connWriteTimeout 是读写本地 unix 套接字单行 JSON 的超时（不含等用户输入的时间）。
 const (
-	maxLine          = 64 << 10
-	connReadTimeout  = 5 * time.Second
-	connWriteTimeout = 5 * time.Second
+	maxLine     = 64 << 10        // 一行 JSON 最长多少（主机指纹那段提示也就几百字节）
+	lineTimeout = 5 * time.Second // 应用读、写一行最多多久（不含等用户输入的时间）
 )
 
 // Main 是 helper 模式（Grove askpass <提示…>）：git / ssh 把提示当一个参数传进来。返回退出码。
@@ -108,7 +107,6 @@ type Server struct {
 
 	dir    string // 0700 私有临时目录，同时放套接字和脚本
 	ln     net.Listener
-	closed chan struct{}
 	handle func(req Request, reply func(Reply))
 	once   sync.Once
 }
@@ -116,106 +114,82 @@ type Server struct {
 // prefix 是临时目录及旧格式文件名的前缀，后面是进程号。
 const prefix = "grove-askpass-"
 
-// Listen 在 dir 里原子建一个 0700 临时目录 grove-askpass-<pid>-<随机>/，在里面监听套接字（0600）、
+// Listen 在 dir 里建一个 0700 的临时目录 grove-askpass-<pid>-<随机>/，在里面监听套接字（0600）、
 // 写脚本（0700，exec exe askpass "$@"），先删掉同前缀、进程已经不在了的旧目录 / 旧文件。
 // handle 在 Server 自己的 goroutine 上调，reply 调一次（之后关连接）；不调 reply 的话连接一直开着，
 // helper 一直等（git 被取消时 helper 跟着进程组没了，连接也就断了）。
 func Listen(dir, exe string, handle func(req Request, reply func(Reply))) (*Server, error) {
 	CleanStale(dir)
-	pid := strconv.Itoa(os.Getpid())
-	tmpDir, err := os.MkdirTemp(dir, prefix+pid+"-")
+	tmp, err := os.MkdirTemp(dir, prefix+strconv.Itoa(os.Getpid())+"-")
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{
-		Sock:   filepath.Join(tmpDir, "s"),
-		Script: filepath.Join(tmpDir, "ask.sh"),
-		dir:    tmpDir,
-		closed: make(chan struct{}),
-		handle: handle,
-	}
-	ln, err := net.Listen("unix", s.Sock)
-	if err != nil {
-		os.RemoveAll(tmpDir)
+	s := &Server{Sock: filepath.Join(tmp, "s"), Script: filepath.Join(tmp, "ask.sh"), dir: tmp, handle: handle}
+	if err := s.listen(exe); err != nil {
+		if s.ln != nil {
+			s.ln.Close()
+		}
+		os.RemoveAll(tmp)
 		return nil, err
+	}
+	go s.serve()
+	return s, nil
+}
+
+func (s *Server) listen(exe string) (err error) {
+	if s.ln, err = net.Listen("unix", s.Sock); err != nil {
+		return err
 	}
 	if err := os.Chmod(s.Sock, 0o600); err != nil {
-		ln.Close()
-		os.RemoveAll(tmpDir)
-		return nil, err
+		return err
 	}
 	if runtime.GOOS == "windows" {
 		// 不写 .bat：cmd 转发 %* 时按自己的规则重新解析提示（git 用 \" 转义引号，cmd 不认），远程 URL 里的 " 和 &
 		// 就成了命令分隔。GIT_ASKPASS / SSH_ASKPASS 直接指 Grove.exe，参数照 CreateProcess 的规则原样到 os.Args，
 		// 由 HelperArgs 靠 EnvSock 认出 helper 模式。
 		s.Script = exe
-		s.ln = ln
-		go s.serve()
-		return s, nil
+		return nil
 	}
 	script := "#!/bin/sh\nexec " + shellQuote(exe) + " askpass \"$@\"\n"
 	if err := os.WriteFile(s.Script, []byte(script), 0o700); err != nil {
-		ln.Close()
-		os.RemoveAll(tmpDir)
-		return nil, err
+		return err
 	}
-	if err := os.Chmod(s.Script, 0o700); err != nil {
-		ln.Close()
-		os.RemoveAll(tmpDir)
-		return nil, err
-	}
-	s.ln = ln
-	go s.serve()
-	return s, nil
+	return os.Chmod(s.Script, 0o700) // umask 可能去掉了几位
 }
 
 func (s *Server) serve() {
-	var backoff time.Duration
 	for {
 		conn, err := s.ln.Accept()
-		if err != nil {
-			if errors.Is(err, net.ErrClosed) {
-				return
-			}
-			// 遇到 EMFILE 等临时错误时指数退避，避免空转打满 CPU；Close 时立即唤醒退出
-			if backoff == 0 {
-				backoff = 5 * time.Millisecond
-			} else {
-				backoff = min(backoff*2, time.Second)
-			}
-			t := time.NewTimer(backoff)
-			select {
-			case <-s.closed:
-				t.Stop()
-				return
-			case <-t.C:
-			}
+		if errors.Is(err, net.ErrClosed) {
+			return
+		}
+		if err != nil { // 多半是文件描述符用完了：等一下再接，不空转
+			time.Sleep(50 * time.Millisecond)
 			continue
 		}
-		backoff = 0
 		go s.conn(conn)
 	}
 }
 
 func (s *Server) conn(conn net.Conn) {
-	if !peerSameUser(conn) {
+	if peer.Check(conn) != nil {
 		conn.Close()
 		return
 	}
-	_ = conn.SetReadDeadline(time.Now().Add(connReadTimeout))
+	conn.SetReadDeadline(time.Now().Add(lineTimeout))
 	line, err := bufio.NewReader(io.LimitReader(conn, maxLine)).ReadBytes('\n')
 	var req Request
 	if err != nil || json.Unmarshal(line, &req) != nil {
 		conn.Close()
 		return
 	}
-	_ = conn.SetReadDeadline(time.Time{})
+	conn.SetReadDeadline(time.Time{})
 	var once sync.Once
 	s.handle(req, func(rep Reply) {
 		once.Do(func() {
 			b, _ := json.Marshal(rep)
-			_ = conn.SetWriteDeadline(time.Now().Add(connWriteTimeout))
-			_, _ = conn.Write(append(b, '\n'))
+			conn.SetWriteDeadline(time.Now().Add(lineTimeout))
+			conn.Write(append(b, '\n'))
 			conn.Close()
 		})
 	})
@@ -224,7 +198,6 @@ func (s *Server) conn(conn net.Conn) {
 // Close 关掉监听，删掉整个临时目录（含套接字和脚本）。
 func (s *Server) Close() {
 	s.once.Do(func() {
-		close(s.closed)
 		s.ln.Close()
 		os.RemoveAll(s.dir)
 	})
@@ -242,10 +215,8 @@ func CleanStale(dir string) {
 		if !ok {
 			continue
 		}
-		num := rest
-		if i := strings.IndexAny(rest, ".-"); i >= 0 {
-			num = rest[:i]
-		}
+		num, _, _ := strings.Cut(rest, "-") // 目录是 <pid>-<随机>，旧版本的文件是 <pid>.sock、<pid>.sh
+		num, _, _ = strings.Cut(num, ".")
 		pid, err := strconv.Atoi(num)
 		if err != nil || pid <= 0 || pid == os.Getpid() {
 			continue

@@ -134,7 +134,7 @@ Each such region is replaced with a fenced code block whose info string is `grov
 At the end, `Next` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
 
 - The table `emoji/gemoji.txt` holds GitHub's gemoji aliases (one "alias TAB emoji" per line, embedded in the binary and read into a map on first use; `Lookup` looks one up).
-- Shortcodes inside fenced code blocks (also in a blockquote: `>` markers are stripped before looking for fences), indented code blocks (4 spaces or a tab after a blank line, outside a list: inside a list item that indentation is the item's paragraph) and inline code aren't replaced, and colons with a letter or digit directly on either side (`10:100:20`) don't count; shortcodes inside the fenced blocks produced by preprocessing aren't replaced either (the Markdown inside a container is replaced when it is preprocessed separately).
+- Shortcodes inside fenced code blocks (also in a blockquote: `>` markers are stripped before looking for fences), indented code blocks (4 spaces or a tab after a blank line, outside a list: inside a list item that indentation is the item's paragraph) and inline code aren't replaced, and colons with a letter or digit directly on either side (`10:100:20`) don't count; neither do shortcodes in URLs, HTML tags and comments, `<style>` and `$…$` / `$$…$$` math; shortcodes inside the fenced blocks produced by preprocessing aren't replaced either (the Markdown inside a container is replaced when it is preprocessed separately).
 
 Both steps only replace text within a line and never add or remove line breaks: line k of the source is still line k after preprocessing, so outline navigation and synchronized scrolling line up by line number.
 

@@ -31,6 +31,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+
+	"github.com/lemoeade/grove/internal/peer"
 )
 
 // DefaultIdle 是没有会话、没有连接多久后 termd 自己退出。
@@ -287,7 +289,7 @@ func newSid() string {
 
 func (s *Server) handle(c net.Conn) {
 	defer s.connDone(c)
-	if err := verifyPeer(c); err != nil {
+	if err := peer.Check(c); err != nil {
 		s.logf("拒绝连接：%v", err)
 		c.Close()
 		return

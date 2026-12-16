@@ -304,9 +304,10 @@ Command Palette's `>git`, aren't run in the background; a terminal opens to run 
 When git needs a username, password or SSH passphrase, Grove shows a credentials dialog. The code is in `internal/askpass`
 (the inter-process layer) and `app/askpass.go` (the dialog).
 
-- It starts lazily, just before the first write command runs: it creates `grove-askpass-<pid>.sock` (a 0600 socket) and
-  `grove-askpass-<pid>.sh` (a 0700 script whose content is just `exec Grove askpass "$@"`) under `os.TempDir()`. `Listen`
-  first runs `CleanStale` to remove these two files left behind by processes that have exited.
+- It starts lazily, just before the first write command runs: it creates a 0700 folder `grove-askpass-<pid>-<random>`
+  under `os.TempDir()` with a 0600 socket and a 0700 script whose content is just `exec Grove askpass "$@"`. `Listen`
+  first runs `CleanStale` to remove the folders left behind by processes that have exited. On Windows there is no script:
+  `GIT_ASKPASS` is Grove itself (`HelperArgs`). A connection from another user's process is refused (`internal/peer`).
 - Only write commands' environments carry `GIT_ASKPASS` / `SSH_ASKPASS` / `SSH_ASKPASS_REQUIRE=force` pointing at it,
   plus `WORKBENCH_ASKPASS_SOCK` / `WORKBENCH_ASKPASS_ID`; read commands don't, so a refresh never pops up a dialog.
 - The `Grove askpass <prompt>` child process (`askpass.Main`) connects to the socket, sends one line of JSON (the prompt
