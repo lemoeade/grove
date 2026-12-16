@@ -13,35 +13,26 @@ import (
 // HideConsole 只在 Windows 上有事做（不弹控制台窗口）。
 func HideConsole(*exec.Cmd) {}
 
-// SetProcGroup 让命令独占一个进程组；ctx 取消或超时时，若 grace > 0 先向整组发 SIGTERM、
-// 等进程组清空或超过 grace 再 SIGKILL，grace <= 0 直接 SIGKILL，并设置 WaitDelay（在 Wait 回收前结束残留子进程，避免 PID 复用误杀）。
+// SetProcGroup 让命令独占一个进程组。ctx 取消或超时时整组一起结束：grace 大于 0 先发 SIGTERM，最多等 grace，还有没退的再 SIGKILL。
 func SetProcGroup(c *exec.Cmd, grace time.Duration) {
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	c.Cancel = func() error {
-		if c.Process == nil {
-			return nil
-		}
-		pid := c.Process.Pid
-		if grace <= 0 {
-			if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-				return err
-			}
-			return nil
-		}
-		if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
+		group := -c.Process.Pid
+		if grace > 0 {
+			err := syscall.Kill(group, syscall.SIGTERM)
 			if errors.Is(err, syscall.ESRCH) {
 				return os.ErrProcessDone
 			}
-			return err
-		}
-		deadline := time.Now().Add(grace)
-		for time.Now().Before(deadline) {
-			if errors.Is(syscall.Kill(-pid, 0), syscall.ESRCH) {
-				return nil
+			if err != nil {
+				return err
 			}
-			time.Sleep(15 * time.Millisecond)
+			for deadline := time.Now().Add(grace); time.Now().Before(deadline); time.Sleep(15 * time.Millisecond) {
+				if errors.Is(syscall.Kill(group, 0), syscall.ESRCH) {
+					return nil
+				}
+			}
 		}
-		if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+		if err := syscall.Kill(group, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
 			return err
 		}
 		return nil

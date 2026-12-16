@@ -111,30 +111,26 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-// Quote 把 s 写成 POSIX shell（sh / bash / zsh）的一个参数：只有字母、数字和 _@%+=:,./- 且不以 '='
-// （防 zsh EQUALS 展开 `=cmd`）或 '%'（防 fish 进程/作业展开 `%self` / `%1`）开头的原样，别的整个用单引号包，里面的单引号换成 '\” 。
+// Quote 把 s 写成 sh / bash / zsh 的一个参数：不用引号的原样，别的用单引号包，里面的单引号先收掉引号、
+// 写一个反斜杠转义的单引号、再开引号。
 func Quote(s string) string {
-	if s != "" && s[0] != '=' && s[0] != '%' && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0 {
+	if plain(s) {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// QuoteFish 把 s 写成 fish shell 的一个参数：fish 单引号内反斜杠是转义符，必须把 \ 转成 \\、把 ' 转成 \'。
-func QuoteFish(s string) string {
-	if s != "" && s[0] != '=' && s[0] != '%' && strings.IndexFunc(s, func(r rune) bool { return !shellSafe(r) }) < 0 {
-		return s
+// QuoteFor 把 s 写成 shell 的一个参数。fish 的单引号里反斜杠也是转义，要写成两个。
+func QuoteFor(shell, s string) string {
+	if plain(s) || !isFish(shell) {
+		return Quote(s)
 	}
-	r := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
-	return "'" + r.Replace(s) + "'"
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
 }
 
-// QuoteFor 按 shell 类型（fish 与 POSIX sh / bash / zsh）安全引用 s。
-func QuoteFor(shell, s string) string {
-	if isFish(shell) {
-		return QuoteFish(s)
-	}
-	return Quote(s)
+// plain 是 s 不用加引号：只有字母、数字和 _@%+=:,./-，开头不是 =（zsh 把 =cmd 换成命令的路径）和 %（fish 的作业）。
+func plain(s string) bool {
+	return s != "" && s[0] != '=' && s[0] != '%' && !strings.ContainsFunc(s, func(r rune) bool { return !shellSafe(r) })
 }
 
 func isFish(shell string) bool {

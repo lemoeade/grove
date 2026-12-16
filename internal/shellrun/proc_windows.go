@@ -24,11 +24,6 @@ func HideConsole(c *exec.Cmd) {
 // SetProcGroup 在 Windows 上取消或超时时结束子进程，并且不弹控制台窗口（HideConsole）。
 func SetProcGroup(c *exec.Cmd, _ time.Duration) {
 	HideConsole(c)
-	c.Cancel = func() error {
-		if c.Process == nil {
-			return nil
-		}
-		return c.Process.Kill()
-	}
+	c.Cancel = func() error { return c.Process.Kill() }
 	c.WaitDelay = time.Second
 }

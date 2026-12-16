@@ -50,7 +50,7 @@ func TestRunMissing(t *testing.T) {
 	}
 }
 
-// Quote / QuoteFish / QuoteFor：以 '=' 或 '%' 开头的参数加引号（防 zsh EQUALS 与 fish 作业展开）；fish 单引号内转义 '\' 与 '\” 防注入。
+// Quote / QuoteFor：以 '=' 或 '%' 开头的参数加引号（防 zsh EQUALS 与 fish 作业展开）；fish 单引号内转义 '\' 与 '\” 防注入。
 func TestQuoteAndFish(t *testing.T) {
 	for _, tc := range []struct{ in, posix, fish string }{
 		{"plain.go", "plain.go", "plain.go"},
@@ -65,9 +65,6 @@ func TestQuoteAndFish(t *testing.T) {
 	} {
 		if got := Quote(tc.in); got != tc.posix {
 			t.Errorf("Quote(%q) = %q，应为 %q", tc.in, got, tc.posix)
-		}
-		if got := QuoteFish(tc.in); got != tc.fish {
-			t.Errorf("QuoteFish(%q) = %q，应为 %q", tc.in, got, tc.fish)
 		}
 		if got := QuoteFor("/opt/homebrew/bin/fish", tc.in); got != tc.fish {
 			t.Errorf("QuoteFor(fish, %q) = %q，应为 %q", tc.in, got, tc.fish)
