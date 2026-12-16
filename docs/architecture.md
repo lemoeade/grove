@@ -55,8 +55,8 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 
 - The logic packages depend on each other only a little: `search` uses `files` / `git` / `globs` / `textenc`; `docs`
   uses `files` / `git` / `highlight` / `linediff` / `outline` / `text` / `textenc`; `files` uses `fuzzy` / `git`;
-  `watch` uses `git`; `mdprep` uses `emoji`; `workspace` and `lsp` both use `langserver`. None of them depend on `app`
-  or `ui`.
+  `watch` uses `git`; `mdprep` uses `emoji`; `termd` and `askpass` use `peer`; `workspace` and `lsp` both use
+  `langserver`. None of them depend on `app` or `ui`.
 - Shared pieces live in leaf packages so that peers don't import each other: `textenc` (encoding detection, decoding and
   encoding back) is used by both `docs` and `search`, so `search` doesn't import `docs`; `langserver` (the names of the
   built-in language servers and the rules for custom ones, standard library only) is used by `workspace` to clean settings
@@ -174,6 +174,7 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/outline/` | Outline: parses Markdown headings and Go (`go/parser`); other languages are recognized by per-line regexes or brace nesting; computes the pinned lines for sticky scroll (`sticky.go`) |
 | `internal/history/` | Local history storage: one folder per file, containing `index.json` and content files; when snapshots are taken and how restoring works lives in `app/localhist.go` |
 | `internal/termd/` | The terminal background process: frame protocol (`proto.go`), `Server`, sessions (pty + shell + headless terminal), the app-side `client.go`, a home-grown pty (`pty_unix.go`), `Spawn` |
+| `internal/peer/` | `Check`: is the process at the other end of a unix socket this user's (peer credentials on macOS / Linux, the process token on Windows); used by `termd` and `askpass` |
 | `internal/lsp/` | Language-server client, standard library only: JSON-RPC framing, the protocol subset, UTF-8 / UTF-16 positions, the login environment, process spawning in its own process group, `Server` (one process and its states) and `Manager` (shared by every window, keyed by server; lazy start, idle stop, crash backoff), the built-in `Specs`, custom servers (`CustomSpec`, `Resolve`), pid records and `CleanOrphans` for servers left behind by a killed Grove, incremental `didChange`, watched-file registrations and `$/progress`, `WorkspaceEdit` parsing, rename / code actions / formatting and the `EditCommands` allow-list with the `workspace/applyEdit` gate (it never changes a file itself); `lsptest/` is the fake server for tests. See [lsp.md](architecture/lsp.md) |
 | `internal/langserver/` | The language-server catalog, standard library only: the built-in server names (`Builtins`) and the rules for custom servers (limits, validation, errors). `workspace` uses it to clean saved settings, `lsp` to build `Spec`s; `lsp`'s tests check that its `Specs` match `Builtins` |
 | `internal/tasks/` | Reads task definitions at repository roots: package.json scripts, Makefile / justfile targets, common commands for Cargo.toml / go.mod; only reads files |

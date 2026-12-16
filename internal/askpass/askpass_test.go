@@ -2,7 +2,6 @@ package askpass
 
 import (
 	"bytes"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // shortDir 是一个短的临时目录：t.TempDir() 在 macOS 上太长，unix 套接字路径超过 104 字节。
@@ -144,41 +142,6 @@ func TestAskpassClassifyNoYesNoSpoof(t *testing.T) {
 		if got := Classify(tc.in); got.Kind != tc.want {
 			t.Errorf("%q 误判为 %v，应为 %v", tc.in, got.Kind, tc.want)
 		}
-	}
-}
-
-// 对端 UID 校验与非 unix 连接拒绝、慢连接读超时关闭。
-func TestAskpassPeerAndDeadlines(t *testing.T) {
-	// 非 UnixConn（net.Pipe）在支持对端校验的平台上必须被拒
-	c1, c2 := net.Pipe()
-	defer c1.Close()
-	defer c2.Close()
-	if peerSameUser(c1) {
-		t.Error("非 UnixConn 不应通过 peerSameUser")
-	}
-
-	dir := shortDir(t)
-	s, err := Listen(dir, "/bin/echo", func(req Request, reply func(Reply)) {
-		reply(Reply{OK: true, Text: "ok"})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	// 同用户 unix 连接可通过并正常读写
-	conn, err := net.Dial("unix", s.Sock)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
-	if _, err := conn.Write([]byte(`{"id":"1","prompt":"p"}` + "\n")); err != nil {
-		t.Fatal(err)
-	}
-	buf := make([]byte, 64)
-	n, err := conn.Read(buf)
-	if err != nil || !strings.Contains(string(buf[:n]), `"ok":true`) {
-		t.Errorf("同用户 unix 连接响应：%q %v", buf[:n], err)
 	}
 }
 
