@@ -484,14 +484,7 @@ func (hm HistMod) loadHistory(r *Repo, reset, ifMoved bool) {
 	if listUnpushed && h.unpushed == nil { // 上次读时还不知道有远端，没列
 		keep = ""
 	}
-	const histFirstBatch = 50
-	scope := repoScope(hm.a, r)
-	firstBatch := 0
-	earlyShown := 0 // 先摆出来的首批有几条（主线程上读写）：整页读失败时它们还在，再读从它们后面接
-	if reset && skip == 0 && count > histFirstBatch && scope.Up != nil && !agent && len(h.Commits) == 0 {
-		firstBatch = histFirstBatch
-	}
-	core.Go(scope, func(ctx context.Context) (histPage, error) {
+	core.Go(repoScope(hm.a, r), func(ctx context.Context) (histPage, error) {
 		var refs string // 先记指纹再读：读的时候又变了的，下次对不上，会重读
 		if reset {
 			if refs = git.RefStamp(ctx, r.Root); refs != "" && refs == keep {
@@ -503,32 +496,7 @@ func (hm HistMod) loadHistory(r *Repo, reset, ifMoved bool) {
 			head = git.RevHash(ctx, r.Root, cmp.Or(q.Rev, "HEAD"))
 		}
 		bad := hq.resolveDates(ctx, r.Root, &q)
-		var onFirst func([]git.Commit)
-		if firstBatch > 0 {
-			onFirst = func(early []git.Commit) {
-				if ctx.Err() != nil {
-					return
-				}
-				scope.Up(func() {
-					if !h.gen.Is(gen) || r.Gone() || len(h.Commits) != 0 {
-						return
-					}
-					h.Commits = early
-					earlyShown = len(early)
-					h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
-					h.lanes.Reserve(head)
-					if !q.Narrowed() && q.Path == "" {
-						h.Graph = make([]graph.Row, 0, len(early))
-						for _, c := range early {
-							row := h.lanes.Next(c.Hash, c.Parents)
-							h.Graph = append(h.Graph, row)
-							h.GraphW = max(h.GraphW, row.Width())
-						}
-					}
-				})
-			}
-		}
-		cs, err := git.LogStream(ctx, r.Root, skip, count, q, firstBatch, onFirst)
+		cs, err := git.Log(ctx, r.Root, skip, count, q)
 		var unpushed map[string]bool
 		if err == nil && listUnpushed {
 			unpushed, _, _ = git.UnpushedN(ctx, r.Root, skip+count) // 读不了就算了：退回 Extra 列的那些
@@ -566,10 +534,6 @@ func (hm HistMod) loadHistory(r *Repo, reset, ifMoved bool) {
 		h.src.query, h.src.path, h.src.all, h.src.ref, h.BadDates, h.src.agent = raw, q.Path, q.All, q.Rev, bad, agent
 		if err != nil {
 			h.want.hash = ""
-			if earlyShown > 0 && len(h.Commits) == earlyShown {
-				// 首批已经摆出来了：记成读过这么多，"再读"从后面接（不然按 skip=0 再读一遍，前 50 条重复）
-				h.src.read = earlyShown
-			}
 			return
 		}
 		n := len(cs)

@@ -593,80 +593,6 @@ func isHashPrefix(s string) bool {
 	})
 }
 
-// LogStream 流式读首页历史：在单条 `git log -z` 场景下，读到第 firstBatch 条提交时先经 onFirst 交出首批副本，
-// 再继续读完并返回完整切片；分页、搜索或本地筛选场景直接委托给 Log。
-func LogStream(ctx context.Context, root string, skip, count int, q LogQuery, firstBatch int, onFirst func([]Commit)) ([]Commit, error) {
-	if firstBatch <= 0 || onFirst == nil || count <= firstBatch || skip > 0 ||
-		q.Search != "" || (q.Follow && q.Path != "" && q.Narrowed()) {
-		return Log(ctx, root, skip, count, q)
-	}
-	filter := q.filterArgs()
-	extra := append(filter, "--date-order", "--skip="+strconv.Itoa(skip), "-n", strconv.Itoa(count))
-	args := logArgs(q, "", logFormat, extra...)
-	sw := &logStreamWriter{
-		parser:     newLogParser(count),
-		firstBatch: firstBatch,
-		onFirst:    onFirst,
-	}
-	if err := runTo(ctx, root, sw, args...); err != nil {
-		if isEmptyLogErr(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	sw.flush()
-	if len(sw.parser.cs) == 0 {
-		return nil, nil
-	}
-	return sw.parser.cs, nil
-}
-
-type logStreamWriter struct {
-	parser     logParser
-	cur        []byte
-	firstBatch int
-	sentFirst  bool
-	onFirst    func([]Commit)
-}
-
-func (w *logStreamWriter) push(rec []byte) {
-	if len(rec) == 0 {
-		return
-	}
-	w.parser.parseRecord(rec)
-	if !w.sentFirst && len(w.parser.cs) == w.firstBatch {
-		w.sentFirst = true
-		w.onFirst(slices.Clone(w.parser.cs))
-	}
-}
-
-func (w *logStreamWriter) Write(p []byte) (int, error) {
-	n := len(p)
-	for len(p) > 0 {
-		i := bytes.IndexByte(p, 0)
-		if i < 0 {
-			w.cur = append(w.cur, p...)
-			return n, nil
-		}
-		if len(w.cur) > 0 {
-			w.cur = append(w.cur, p[:i]...)
-			w.push(w.cur)
-			w.cur = w.cur[:0]
-		} else {
-			w.push(p[:i])
-		}
-		p = p[i+1:]
-	}
-	return n, nil
-}
-
-func (w *logStreamWriter) flush() {
-	if len(w.cur) > 0 {
-		w.push(w.cur)
-		w.cur = w.cur[:0]
-	}
-}
-
 // logRun 跑一次 git log 并解析：从 rev 往前读，rev 空时按 q 从 HEAD 或所有分支读；extra 是别的参数。
 func logRun(ctx context.Context, root string, q LogQuery, rev string, extra ...string) ([]Commit, error) {
 	out, err := logOut(ctx, root, q, rev, logFormat, extra...)
@@ -748,7 +674,7 @@ var (
 	sepCommaSpace   = []byte(", ")
 )
 
-// logParser 保存单次 git log -z 解析过程的缓冲与字符串驻留表，供 parseLog 与 LogStream 共用。
+// logParser 保存单次 git log -z 解析过程的缓冲与字符串驻留表。
 type logParser struct {
 	cs        []Commit
 	parentBuf []string
