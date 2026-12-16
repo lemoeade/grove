@@ -30,7 +30,7 @@ var AppModules = []AppModule{
 		"symindex.go", "wordcomplete.go", "snippets.go", "lspcommands.go", "format.go"}, []string{"lspState"}},
 	{"search", "SearchMod", []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
 		"searchcommands.go"}, []string{"SearchState"}},
-	{"history", "HistMod", []string{"history.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
+	{"history", "HistMod", []string{"history.go", "histload.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
 		[]string{"HistPanel", "History"}},
 	{"palette", "PaletteMod", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
 	{"filetree", "TreeMod", []string{"chosen.go", "dirtip.go", "emptylazy.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treecommands.go"}, []string{"TreeState", "RepoTree"}},

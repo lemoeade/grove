@@ -182,7 +182,6 @@ type wsLife struct {
 	watching    bool      // StartWatching 之后、Close 之前：新加的仓库也开监听
 	lastRefresh time.Time // 上一次切回窗口时重读没监听的仓库（RefreshOnFocus）
 	ready       *readyLog // 启动计时还在等的几步（ready.go），打过就是 nil
-	menuHash    uint64    // 上次重建菜单栏时的 FNV-1a 签名（menu.go）
 }
 
 // New 读取自己的 state.json 和工作区（.code-workspace 或目录，见 workspaceRoots），建好仓库列表；

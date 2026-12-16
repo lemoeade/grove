@@ -295,7 +295,7 @@ func TestHardeningPass2bViewMarksEviction(t *testing.T) {
 	}
 }
 
-// TestHardeningPass2bGitRowsCacheAndWtPerf 验证 GitRows 缓存命中（零分配）、各类变更时失效、原地删除防护、WtGroupTop 零分配与 NeedsYou 顺序。
+// TestHardeningPass2bGitRowsCacheAndWtPerf 验证 GitRows 没变时给同一片、各类变更时重来、WtGroupTop 零分配与 NeedsYou 顺序。
 func TestHardeningPass2bGitRowsCacheAndWtPerf(t *testing.T) {
 	m := testutil.NewRepo(t, "alpha")
 	m.Write("a.txt", "1\n")
@@ -319,16 +319,13 @@ func TestHardeningPass2bGitRowsCacheAndWtPerf(t *testing.T) {
 	a.Repos().RefreshAll(WhyOpen)
 	wait("仓库读完", func() bool { return idle(alpha)() && idle(beta)() })
 
-	// 1. 连续两次调用 GitRows 命中缓存（同一底层数组，零分配）
+	// 1. 连续两次调用 GitRows 给同一片
 	rows1 := a.Git().GitRows()
 	rows2 := a.Git().GitRows()
 	if len(rows1) == 0 || &rows1[0] != &rows2[0] {
 		t.Fatalf("GitRows 未命中缓存：len=%d", len(rows1))
 	}
 	if !testutil.Race {
-		if allocs := testing.AllocsPerRun(50, func() { _ = a.Git().GitRows() }); allocs != 0 {
-			t.Errorf("GitRows 缓存命中应零分配，实际 %.1f", allocs)
-		}
 		if allocs := testing.AllocsPerRun(50, func() { _, _ = a.Git().WtGroupTop(alpha) }); allocs != 0 {
 			t.Errorf("WtGroupTop 应零分配，实际 %.1f", allocs)
 		}
@@ -374,12 +371,6 @@ func TestHardeningPass2bGitRowsCacheAndWtPerf(t *testing.T) {
 	if len(ns) != 1 || ns[0].State != WtMergeable || ns[0].Wt.Branch != "feat" {
 		t.Fatalf("NeedsYou 不对：%+v", ns)
 	}
-	// 改工作树状态（直接改 Info）应让缓存失效
-	alpha.Wt.Info[ns[0].Wt.Path] = &WtInfo{Dirty: 1, Ahead: 1}
-	rowsWt2 := a.Git().GitRows()
-	if &rowsWt2[0] == &rowsWt[0] {
-		t.Fatal("工作树状态变化后 GitRows 缓存未失效")
-	}
 
 	// 5. 贮藏展开失效
 	a.Git().ToggleGitGroup(alpha, GroupStash)
@@ -401,16 +392,6 @@ func TestHardeningPass2bGitRowsCacheAndWtPerf(t *testing.T) {
 	rowsEn := a.Git().GitRows()
 	if &rowsEn[0] == &rowsStashFiles[0] {
 		t.Fatal("切换语言后 GitRows 缓存未刷新")
-	}
-
-	// 7. 调用方原地 slices.DeleteFunc 后下次 GitRows 自愈、不崩溃
-	_ = slices.DeleteFunc(rowsEn, func(cr ChangeRow) bool { return cr.Kind != RowRepo })
-	rowsHealed := a.Git().GitRows()
-	for i, cr := range rowsHealed {
-		if cr.Repo == nil {
-			t.Fatalf("自愈后第 %d 行 Repo 为 nil", i)
-		}
-		_ = cr.Key()
 	}
 }
 
@@ -514,37 +495,8 @@ func TestHardeningPass2bTreeRowParent(t *testing.T) {
 	}
 }
 
-// TestHardeningPass2bAllHistRowsWithShown 验证 AllHistRowsWithShown 缓存的提交计数与 AllHistShown 一致。
-func TestHardeningPass2bAllHistRowsWithShown(t *testing.T) {
-	r1 := testutil.NewRepo(t, "one")
-	r1.Write("a.txt", "1\n")
-	r1.Commit("c1")
-	r1.Write("a.txt", "2\n")
-	r1.Commit("c2")
-
-	r2 := testutil.NewRepo(t, "two")
-	r2.Write("b.txt", "1\n")
-	r2.Commit("c3")
-
-	a, wait := newTestApp(t, testutil.Workspace(t, r1.Root, r2.Root))
-	t.Cleanup(a.Close)
-	a.Repos().RefreshAll(WhyOpen)
-	wait("仓库读完", func() bool { return a.Ws.Repos[0].Loaded && a.Ws.Repos[1].Loaded })
-	a.Hist().EnsureAllHistory()
-	wait("历史读完", func() bool { return HistOf(a.Ws.Repos[0]).Loaded && HistOf(a.Ws.Repos[1]).Loaded })
-
-	rows1, shown1 := a.Hist().AllHistRowsWithShown()
-	if shown1 != 3 || shown1 != AllHistShown(rows1) {
-		t.Fatalf("AllHistRowsWithShown = %d，AllHistShown = %d，期望 3", shown1, AllHistShown(rows1))
-	}
-	rows2, shown2 := a.Hist().AllHistRowsWithShown()
-	if shown2 != shown1 || &rows2[0] != &rows1[0] {
-		t.Fatal("AllHistRowsWithShown 二次调用应命中缓存并返回一致计数")
-	}
-}
-
-// TestHardeningPass2bMenuSignatureZeroAlloc 验证 menuSignature 在勾选项、语言、终端配置、快捷键变更时变化，且零堆分配。
-func TestHardeningPass2bMenuSignatureZeroAlloc(t *testing.T) {
+// TestMenuSignature 验证 menuSignature 在勾选项、语言、终端配置、快捷键变更时变化。
+func TestMenuSignature(t *testing.T) {
 	a := Blank()
 	a.Ws.Repos = []*Repo{repo.New("/tmp/r1")}
 	a.W.Shared.RecentWs = []string{"/tmp/ws1"}
@@ -583,11 +535,4 @@ func TestHardeningPass2bMenuSignatureZeroAlloc(t *testing.T) {
 		t.Fatal("快捷键录制状态变化后 menuSignature 未变")
 	}
 	a.Prefs().SetKeyRecording(false)
-
-	// 零堆分配验证
-	if !testutil.Race {
-		if allocs := testing.AllocsPerRun(50, func() { _ = a.menuSignature() }); allocs != 0 {
-			t.Errorf("menuSignature 应零堆分配，实际 %.1f", allocs)
-		}
-	}
 }

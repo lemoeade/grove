@@ -603,3 +603,50 @@ func TestLocalHistoryPruned(t *testing.T) {
 		t.Errorf("toast %q，提示 %q，%d 行", a.Ws.Toast, a.Win().AlertShown().Msg, len(a.Ws.Hist.LocalRows))
 	}
 }
+
+// TestClearAllLocalHistoryAsync 验证 ClearAllLocalHistory 在后台算占用再弹红色确认，不阻塞主线程，且缓存命中时立即可弹。
+func TestClearAllLocalHistoryAsync(t *testing.T) {
+	r0 := testutil.NewRepo(t, "clearall")
+	r0.Write("a.txt", "v1\n")
+	r0.Commit("init")
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	s := a.Hist().LocalHist()
+
+	// 空历史：后台算完后弹 toast，不弹确认框
+	a.Hist().ClearAllLocalHistory()
+	wait("空历史提示", func() bool { return a.Ws.Toast == "还没有本地历史" })
+	if a.Win().Confirming() != nil {
+		t.Fatalf("空历史不应弹确认框：%+v", a.Win().Confirming())
+	}
+
+	// 写入一条本地历史：再清，后台算完弹红色确认，接受后清空并清 localUsage
+	abs := filepath.Join(r0.Root, "a.txt")
+	if _, err := s.Record(abs, []byte("v1\n"), history.WhySave); err != nil {
+		t.Fatal(err)
+	}
+	a.Ws.Hist.localUsage = localUsage{} // 模拟冷缓存，走异步统计路径
+	a.Hist().ClearAllLocalHistory()
+	wait("弹出红色确认框", func() bool { return a.Win().Confirming() != nil })
+	q := a.Win().Confirming()
+	if !q.Danger || q.Button != "全部删掉" {
+		t.Fatalf("确认框异常：%+v", q)
+	}
+	a.Win().Accept()
+	if a.Ws.Toast != "已清除本地历史" {
+		t.Fatalf("toast = %q", a.Ws.Toast)
+	}
+	if _, n := s.Usage(); n != 0 {
+		t.Fatalf("清空后仍有 %d 个文件", n)
+	}
+
+	// 命中 10 s 内热缓存时同步直接弹确认，不额外起后台扫描
+	if _, err := s.Record(abs, []byte("v2\n"), history.WhySave); err != nil {
+		t.Fatal(err)
+	}
+	a.Ws.Hist.localUsage = localUsage{bytes: 3, files: 1, at: time.Now()}
+	a.Hist().ClearAllLocalHistory()
+	if a.Win().Confirming() == nil || !a.Win().Confirming().Danger {
+		t.Fatalf("热缓存时应立即弹出确认框：%+v", a.Win().Confirming())
+	}
+	a.Win().Cancel()
+}

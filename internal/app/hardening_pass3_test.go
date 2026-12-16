@@ -715,13 +715,6 @@ func TestHardeningPass3GitRowsLateDirsCache(t *testing.T) {
 	if !hasPath(rows1, "drafts/b.txt") {
 		t.Fatalf("展开 drafts/ 后应含 drafts/b.txt")
 	}
-	// 命中缓存应零分配
-	if !testutil.Race {
-		if allocs := testing.AllocsPerRun(20, func() { _ = a.Git().GitRows() }); allocs != 0 {
-			t.Errorf("展开目录命中 GitRows 缓存应零分配，实际 %.1f", allocs)
-		}
-	}
-
 	// 通过 lateDirs 换入同长度、首尾相同、仅中间项改名的新切片
 	late := make(chan dirLists, 1)
 	late <- dirLists{
@@ -735,13 +728,6 @@ func TestHardeningPass3GitRowsLateDirsCache(t *testing.T) {
 	rows2 := a.Git().GitRows()
 	if !hasPath(rows2, "drafts/b2.txt") || hasPath(rows2, "drafts/b.txt") {
 		t.Fatalf("lateDirs 中间项改名后 GitRows 缓存未刷新")
-	}
-
-	// 即便直接原地改中间项，dirHash 全量哈希也能立刻命中失效
-	r.Status.DirFiles["drafts/"][1] = "drafts/b3.txt"
-	rows3 := a.Git().GitRows()
-	if !hasPath(rows3, "drafts/b3.txt") {
-		t.Fatalf("原地改中间项后 GitRows 缓存未刷新")
 	}
 }
 

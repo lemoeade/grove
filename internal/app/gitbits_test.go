@@ -136,11 +136,13 @@ func TestStashExpand(t *testing.T) {
 	uniq("读完")
 	read := PanelOf(r).StashFiles
 	PanelOf(r).StashFiles = nil
-	if n := len(slices.DeleteFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Title != "读取中…" })); n != 2 {
+	PanelOf(r).ver++
+	if n := len(slices.DeleteFunc(slices.Clone(a.Git().GitRows()), func(cr ChangeRow) bool { return cr.Title != "读取中…" })); n != 2 {
 		t.Errorf("两条都在读应各有一句读取中…: %d", n)
 	}
 	uniq("都在读")
 	PanelOf(r).StashFiles = read
+	PanelOf(r).ver++
 	// 收起再展开：读过的不再读，文件马上就在
 	a.Git().ToggleStash(r, two)
 	a.Git().ToggleStash(r, two)

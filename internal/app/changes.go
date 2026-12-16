@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
-	"github.com/lemoeade/grove/internal/repo"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 	"unsafe"
+
+	"github.com/lemoeade/grove/internal/repo"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/lemoeade/grove/internal/docs"
@@ -36,8 +38,8 @@ type GitPanel struct {
 	wtShowOn    bool     // 上次套上的"在 Git 栏显示工作树"（syncShownGroups 比它认出开关变了）
 	stashShowOn bool     // 上次套上的"在 Git 栏显示贮藏"
 
-	wtAg      wtAgentFrame // 这一帧算过的各工作树上的 agent（wtstate.go）
-	rowsCache gitRowsCache // GitRows 的缓存（任意输入或状态变化时重算）
+	wtAg      wtAgentFrame        // 这一帧算过的各工作树上的 agent（wtstate.go）
+	rowsCache rowCache[ChangeRow] // GitRows 上次的行
 }
 
 // initChosen 给多选一个空的集合：界面跟着它，工作区在就一直是这一个。
@@ -365,326 +367,66 @@ func (gm GitMod) OpenCommit(r *Repo) {
 	gm.a.UseRepo(r)
 }
 
-type gitRowsKey struct {
-	lang          string
-	showWt        bool
-	showStash     bool
-	wtExp         *WtExpand
-	wtExpRepo     *Repo
-	wtExpPath     string
-	wtExpFilesPtr *git.Change
-	wtExpFilesLen int
-	wtExpCommits  int
-	wtExpLoading  bool
-}
-
-type gitRepoSnap struct {
-	r           *Repo
-	plain       bool
-	loaded      bool
-	loadedAt    int64
-	hasErr      bool
-	errMsg      string
-	count       int
-	staged      int
-	unstaged    int
-	untracked   int
-	conflicts   int
-	changesPtr  *git.Change
-	changesLen  int
-	firstChange git.Change
-	lastChange  git.Change
-	ongoing     git.Ongoing
-	progress    git.Progress
-	stashesPtr  *git.Stash
-	stashesLen  int
-	fold        int
-	panelVer    int
-	commitShown bool
-	toggledMask uint8
-	wtOpen      bool
-	hasWt       bool
-	wtLen       int
-	wtPtr       *Worktree
-	stashHash   uint64
-	dirHash     uint64
-	wtHash      uint64
-}
-
-type gitRowsCache struct {
-	valid bool
-	key   gitRowsKey
-	repos []gitRepoSnap
-	rows  []ChangeRow
-	// dirs 留着算 repos 时展开的目录的文件切片：dirHash 里有切片的底指针，旧切片还被引用就不会被回收、
-	// 新切片不会正好放在同一个地址上（否则首中尾三项也一样时缓存就错认没变）
-	dirs [][]string
-}
-
-func (gm GitMod) gitRowsKeyOf() gitRowsKey {
-	s := &gm.a.W.Shared.Settings
-	k := gitRowsKey{
-		lang:      i18n.Lang(),
-		showWt:    s.ShowWorktrees,
-		showStash: s.ShowStashes,
-		wtExp:     gm.a.Ws.Git.WtExp,
+// rowsDeps 是 GitRows 由哪些东西定，挨个比一遍就知道要不要重来。读到的状态、贮藏、工作树列表都是整片换的：认那一片
+// 在不在原处就够了，不看里面；展开、收起和展开后读到的文件归 RepoPanel.ver 管。
+func (gm GitMod) rowsDeps() []any {
+	set, x := gm.a.W.Settings(), gm.a.Ws.Git.WtExp
+	deps := []any{i18n.Lang(), set.ShowWorktrees, set.ShowStashes, x}
+	if x != nil {
+		deps = append(deps, unsafe.SliceData(x.Files), len(x.Files))
 	}
-	if x := k.wtExp; x != nil {
-		k.wtExpRepo = x.Repo
-		k.wtExpPath = x.Path
-		k.wtExpFilesLen = len(x.Files)
-		k.wtExpCommits = x.Commits
-		k.wtExpLoading = x.Loading
-		if len(x.Files) > 0 {
-			k.wtExpFilesPtr = &x.Files[0]
-		}
-	}
-	return k
-}
-
-func (gm GitMod) gitRepoSnapOf(r *Repo, showWt, showStash bool) gitRepoSnap {
-	p := PanelOf(r)
-	s := gitRepoSnap{
-		r:           r,
-		plain:       r.Plain,
-		loaded:      r.Loaded,
-		loadedAt:    r.LoadedAt.UnixNano(),
-		count:       r.Status.Count,
-		staged:      r.Status.Staged,
-		unstaged:    r.Status.Unstaged,
-		untracked:   r.Status.Untracked,
-		conflicts:   r.Status.Conflicts,
-		changesLen:  len(r.Status.Changes),
-		ongoing:     r.Extra.Ongoing,
-		progress:    r.Extra.Progress,
-		stashesLen:  len(r.Extra.Stashes),
-		fold:        p.Fold,
-		panelVer:    p.ver,
-		commitShown: CommitShown(r),
-		wtOpen:      p.WtOpen,
-		hasWt:       r.HasWorktrees(),
-		wtLen:       len(r.Wt.List),
-	}
-	if r.Err != nil {
-		s.hasErr, s.errMsg = true, r.Err.Error()
-	}
-	if len(r.Status.Changes) > 0 {
-		s.changesPtr = &r.Status.Changes[0]
-		s.firstChange = r.Status.Changes[0]
-		s.lastChange = r.Status.Changes[len(r.Status.Changes)-1]
-	}
-	if len(r.Extra.Stashes) > 0 {
-		s.stashesPtr = &r.Extra.Stashes[0]
-	}
-	if len(r.Wt.List) > 0 {
-		s.wtPtr = &r.Wt.List[0]
-	}
-	if p.Toggled[GroupConflict] {
-		s.toggledMask |= 1 << 0
-	}
-	if p.Toggled[GroupStaged] {
-		s.toggledMask |= 1 << 1
-	}
-	if p.Toggled[GroupUnstaged] {
-		s.toggledMask |= 1 << 2
-	}
-	if p.Toggled[GroupStash] {
-		s.toggledMask |= 1 << 3
-	}
-	if !gm.GitOpen(r) {
-		return s
-	}
-	if showStash && len(r.Extra.Stashes) > 0 && p.GroupOpen(GroupStash) {
-		sh := newFNV64()
-		for _, st := range r.Extra.Stashes {
-			sh.writeString(st.Hash)
-			sh.writeByte(0)
-			sh.writeString(st.Ref)
-			sh.writeByte(0)
-			sh.writeString(st.Message)
-			sh.writeByte(0)
-			if p.StashOpen[st.Hash] {
-				sh.writeByte(1)
-				if fs, read := p.StashFiles[st.Hash]; read {
-					sh.writeByte(1)
-					sh.writeUint64(uint64(len(fs)))
-					if len(fs) > 0 {
-						sh.writeString(fs[0].Path)
-						sh.writeByte(0)
-						sh.writeString(fs[len(fs)-1].Path)
-					}
-				} else {
-					sh.writeByte(0)
-				}
-			} else {
-				sh.writeByte(0)
-			}
-		}
-		s.stashHash = uint64(sh)
-	}
-	if len(p.DirOpen) > 0 && r.Status.Count > 0 {
-		cs := r.Status.Changes
-		tail := cs
-		if u := r.Status.Untracked; u > 0 && u <= len(cs) && r.Status.Conflicts+r.Status.Staged+r.Status.Unstaged+u == len(cs) {
-			tail = cs[len(cs)-u:]
-		}
-		dh := newFNV64()
-		for _, ch := range tail {
-			if !ch.Dir || !p.DirOpen[ch.Path] {
-				continue
-			}
-			dh.writeString(ch.Path)
-			dh.writeByte(0)
-			if fs, ok := r.Status.DirFiles[ch.Path]; ok {
-				dh.writeByte(1)
-				dh.writeUint64(uint64(len(fs)))
-				if len(fs) > 0 {
-					// O(1) 校验：切片底指针、长度与首/中/尾三项即可发现换切片与常见改写，避免每帧对上千文件名全量哈希；
-					// 底指针不会被新切片复用：gitRowsCache.dirs 留着旧切片的引用
-					dh.writeUint64(uint64(uintptr(unsafe.Pointer(unsafe.SliceData(fs)))))
-					dh.writeString(fs[0])
-					dh.writeByte(0)
-					if len(fs) > 2 {
-						dh.writeString(fs[len(fs)/2])
-						dh.writeByte(0)
-					}
-					if len(fs) > 1 {
-						dh.writeString(fs[len(fs)-1])
-					}
-				}
-			} else {
-				dh.writeByte(0)
-			}
-			if r.Status.DirMore[ch.Path] {
-				dh.writeByte(1)
-			} else {
-				dh.writeByte(0)
-			}
-		}
-		s.dirHash = uint64(dh)
-	}
-	if r.Err == nil && r.Loaded && showWt && r.HasWorktrees() && gm.WtShown(r) {
-		wh := newFNV64()
-		for _, w := range r.Wt.List {
-			wh.writeString(w.Path)
-			wh.writeByte(0)
-			wh.writeString(w.Head)
-			wh.writeByte(0)
-			wh.writeString(w.Branch)
-			wh.writeByte(0)
-			wh.writeString(w.LockReason)
-			wh.writeByte(0)
-			wh.writeString(w.PruneReason)
-			var flags byte
-			if w.Main {
-				flags |= 1 << 0
-			}
-			if w.Bare {
-				flags |= 1 << 1
-			}
-			if w.Detached {
-				flags |= 1 << 2
-			}
-			if w.Locked {
-				flags |= 1 << 3
-			}
-			if w.Prunable {
-				flags |= 1 << 4
-			}
-			if gm.WtExpanded(r, w) && !w.Main && gm.term().agentHasPane(gm.WtAgent(r, w)) {
-				flags |= 1 << 5
-			}
-			wh.writeByte(flags)
-			wh.writeUint64(uint64(gm.WtState(r, w)))
-		}
-		s.wtHash = uint64(wh)
-	}
-	return s
-}
-
-// GitRows 是 Git 栏现在的行：每个仓库一段，按列表里仓库的顺序。
-// 结果缓存在 GitPanel 上，输入、仓库状态、工作树 / 贮藏展开或语言不变时零分配复用。
-func (gm GitMod) GitRows() []ChangeRow {
-	rs := gm.a.Ws.Repos
-	key := gm.gitRowsKeyOf()
-	cache := &gm.a.Ws.Git.rowsCache
-	// 若调用方误用原地修改切片（如测试里的 slices.DeleteFunc），末行 Repo 会被清成 nil，此时直接失效重算
-	intact := len(cache.rows) == 0 || (cache.rows[0].Kind == RowRepo && cache.rows[len(cache.rows)-1].Repo != nil)
-	if cache.valid && intact && cache.key == key && len(cache.repos) == len(rs) {
-		hit := true
-		for i, r := range rs {
-			if gm.gitRepoSnapOf(r, key.showWt, key.showStash) != cache.repos[i] {
-				hit = false
-				break
-			}
-		}
-		if hit {
-			return cache.rows
-		}
-	}
-	n := 0
-	for _, r := range rs {
-		if !gm.GitOpen(r) {
-			n++
-			continue
-		}
-		p := PanelOf(r)
-		n += 1 + len(r.Status.Changes) + 8 + len(r.Extra.Stashes)
-		for h := range p.StashOpen {
-			n += len(p.StashFiles[h])
-		}
-		for d := range p.DirOpen {
-			n += len(r.Status.DirFiles[d])
-		}
+	for _, r := range gm.a.Ws.Repos {
+		deps = append(deps, r, PanelOf(r).ver, gm.GitOpen(r), CommitShown(r), r.Loaded, r.LoadedAt, fmt.Sprint(r.Err),
+			unsafe.SliceData(r.Status.Changes), r.Status.Count, unsafe.SliceData(r.Extra.Stashes), r.Extra.Ongoing, r.Extra.Progress,
+			unsafe.SliceData(r.Wt.List))
 		if gm.WtShown(r) {
-			n += len(r.Wt.List)
-		}
-	}
-	rows := make([]ChangeRow, 0, n)
-	for _, r := range rs {
-		rows = append(rows, ChangeRow{Kind: RowRepo, Repo: r})
-		if !gm.GitOpen(r) {
-			continue
-		}
-		if r.Err == nil && r.Loaded && r.Extra.Ongoing != git.NoOp {
-			rows = append(rows, ChangeRow{Kind: RowOngoing, Repo: r, Title: OngoingTitle(r)})
-		}
-		if r.Err == nil && r.Loaded && gm.a.W.Shared.Settings.ShowWorktrees && r.HasWorktrees() {
-			rows = gm.appendWorktrees(rows, r)
-		}
-		switch {
-		case r.Err != nil:
-			rows = append(rows, ChangeRow{Kind: RowNote, Repo: r, Title: r.Err.Error()})
-		case !r.Loaded:
-			// 段头在转圈
-		case r.Status.Count == 0: // 干净由段头的勾表示，不再写一行"没有未提交的变更"
-			if CommitShown(r) { // 干净的仓库也能修改上一次提交（只改信息）
-				rows = append(rows, ChangeRow{Kind: RowCommit, Repo: r})
-			}
-			rows = appendStashes(rows, r, &gm.a.W.Shared.Settings)
-		default: // 提交框在改动上面：文件多时不用滚到段底才够得着
-			rows = append(rows, ChangeRow{Kind: RowCommit, Repo: r})
-			rows = appendChanges(rows, r)
-			rows = appendStashes(rows, r, &gm.a.W.Shared.Settings)
-		}
-	}
-	if cap(cache.repos) < len(rs) {
-		cache.repos = make([]gitRepoSnap, len(rs))
-	} else {
-		cache.repos = cache.repos[:len(rs)]
-	}
-	clear(cache.dirs)
-	cache.dirs = cache.dirs[:0]
-	for i, r := range rs {
-		cache.repos[i] = gm.gitRepoSnapOf(r, key.showWt, key.showStash)
-		for d := range PanelOf(r).DirOpen {
-			if fs := r.Status.DirFiles[d]; len(fs) > 0 {
-				cache.dirs = append(cache.dirs, fs)
+			for _, w := range gm.SortedWorktrees(r) { // 顺序跟着各工作树的状态变
+				deps = append(deps, w.Path, gm.term().agentHasPane(gm.WtAgent(r, w)))
 			}
 		}
 	}
-	cache.valid, cache.key, cache.rows = true, key, rows
-	return rows
+	return deps
+}
+
+// GitRows 是 Git 栏现在的行：每个仓库一段，按列表里仓库的顺序。没变时给的是同一片，调用的人不能改它：
+// 一次跳里要看好几遍，几千个改动时每次重建要一毫秒左右，界面也靠它在不在原处认出没变（ui 的 gitItems）。
+func (gm GitMod) GitRows() []ChangeRow {
+	return gm.a.Ws.Git.rowsCache.get(gm.rowsDeps(), func() []ChangeRow {
+		var rows []ChangeRow
+		for _, r := range gm.a.Ws.Repos {
+			rows = append(rows, ChangeRow{Kind: RowRepo, Repo: r})
+			if gm.GitOpen(r) {
+				rows = gm.appendRepo(rows, r)
+			}
+		}
+		return rows
+	})
+}
+
+// appendRepo 加上展开着的仓库段段头下面的行。
+func (gm GitMod) appendRepo(rows []ChangeRow, r *Repo) []ChangeRow {
+	set := gm.a.W.Settings()
+	switch {
+	case r.Err != nil:
+		return append(rows, ChangeRow{Kind: RowNote, Repo: r, Title: r.Err.Error()})
+	case !r.Loaded: // 段头在转圈
+		return rows
+	}
+	if r.Extra.Ongoing != git.NoOp {
+		rows = append(rows, ChangeRow{Kind: RowOngoing, Repo: r, Title: OngoingTitle(r)})
+	}
+	if set.ShowWorktrees && r.HasWorktrees() {
+		rows = gm.appendWorktrees(rows, r)
+	}
+	// 提交框在改动上面：文件多时不用滚到段底才够得着。干净由段头的勾表示，不再写一行"没有未提交的变更"；
+	// 干净的仓库也能修改上一次提交（只改信息）
+	if r.Status.Count > 0 || CommitShown(r) {
+		rows = append(rows, ChangeRow{Kind: RowCommit, Repo: r})
+	}
+	if r.Status.Count > 0 {
+		rows = appendChanges(rows, r)
+	}
+	return appendStashes(rows, r, set)
 }
 
 // appendWorktrees 加上仓库的"工作树"块：一行组头，展开时下面每个工作树一行（按状态排，SortedWorktrees）；

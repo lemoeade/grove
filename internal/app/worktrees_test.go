@@ -107,7 +107,7 @@ func TestRepoWorktrees(t *testing.T) {
 		t.Error("干净、没有工作树的仓库应收着")
 	}
 	a.Git().ToggleWorktrees(mr)
-	if n := len(slices.DeleteFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Repo != mr || cr.Kind != RowWorktree })); n != 3 || !mr.Wt.Loading {
+	if n := len(slices.DeleteFunc(slices.Clone(a.Git().GitRows()), func(cr ChangeRow) bool { return cr.Repo != mr || cr.Kind != RowWorktree })); n != 3 || !mr.Wt.Loading {
 		t.Fatalf("展开后 %d 行、loading=%v", n, mr.Wt.Loading)
 	}
 	wait("懒算", func() bool { return mr.Wt.Info != nil })

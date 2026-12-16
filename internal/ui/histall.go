@@ -80,7 +80,7 @@ func (p histPage) allRepos(actRepos app.ReposMod, actSearch app.SearchMod, actTe
 		case list:
 			p.list(app.ListAllHist, nil, wsOf(p.win, p.wsp).scroll(app.ListAllHist), actWin, p.hist.OnAllHistSelected)
 			when(func() bool { return !p.hist.AllHistDone() }, func() {
-				more(func() int { _, n := p.hist.AllHistRowsWithShown(); return n })
+				more(func() int { return app.AllHistShown(p.hist.AllHistRows()) })
 			})
 		case later:
 			histNote(i18n.T("没有对得上的提交"))
