@@ -549,17 +549,55 @@ func (s *Server) startLocked() {
 
 // run 在后台起进程、initialize，成功后发 initialized 和所有登记文档的 didOpen。
 func (s *Server) run(ss *session, folders []string) {
+	ctx, cancel := context.WithTimeout(ss.ctx, s.m.o.InitTimeout)
+	defer cancel()
+	if !s.launch(ctx, ss, folders) {
+		return
+	}
+	res, ok := s.initialize(ctx, ss, folders)
+	if !ok {
+		return
+	}
+	ss.rec.refresh()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess != ss || ss.stopping {
+		return
+	}
+	ss.conn.Notify(MethodInitialized, struct{}{})
+	if len(s.spec.Settings) > 0 {
+		ss.conn.Notify(MethodDidChangeConfiguration, DidChangeConfigurationParams{Settings: s.spec.Settings})
+	}
+	ss.caps = res.Capabilities
+	ss.enc = res.Capabilities.PositionEncoding
+	if ss.enc != UTF8 {
+		ss.enc = UTF16
+	}
+	ss.ready = true
+	s.feats.Store(featuresOf(ss.caps, ss.enc))
+	s.setStateLocked(Ready, nil)
+	s.syncFoldersLocked()
+	if s.sess != ss {
+		return // 为了加 folder 重启了
+	}
+	s.syncAllLocked()
+	if len(s.docs) == 0 {
+		s.armIdleLocked()
+	}
+}
+
+// launch 取登录环境、找到命令、起进程，连上以后由 watch、watchConn 看着。回 false 是没起来（状态已经设好），
+// 或者起的时候被停了、移除了。
+func (s *Server) launch(ctx context.Context, ss *session, folders []string) bool {
 	watched := false
 	defer func() {
 		if !watched {
 			close(ss.exited)
 		}
 	}()
-	ctx, cancel := context.WithTimeout(ss.ctx, s.m.o.InitTimeout)
-	defer cancel()
 	env, err := s.m.env(ctx)
 	if ss.ctx.Err() != nil {
-		return // 取环境期间已被停掉或移除，绝不再找路径或起进程
+		return false // 取环境期间已被停掉或移除，绝不再找路径或起进程
 	}
 	if err != nil {
 		s.logf("登录环境：%v", err)
@@ -571,19 +609,19 @@ func (s *Server) run(ss *session, folders []string) {
 		path, err = LookPath(s.spec.Cmd[0], env)
 	}
 	if ss.ctx.Err() != nil {
-		return
+		return false
 	}
 	if err != nil {
 		s.mu.Lock()
 		s.failLocked(ss, Missing, err)
 		s.mu.Unlock()
-		return
+		return false
 	}
 	s.mu.Lock()
 	stopped := s.sess != ss || ss.stopping
 	s.mu.Unlock()
 	if stopped {
-		return
+		return false
 	}
 	dir := s.root
 	if dir == "" && len(folders) > 0 {
@@ -597,7 +635,7 @@ func (s *Server) run(ss *session, folders []string) {
 		s.mu.Lock()
 		s.crashLocked(ss, fmt.Errorf("%w：%v", ErrCrashed, err))
 		s.mu.Unlock()
-		return
+		return false
 	}
 	rec := newRecord(s.m.o.PidDir, proc.Pid(), path, s.spec.Name)
 	conn := NewConn(proc.Stdout(), proc.Stdin(), closers{proc.Stdin(), proc.Stdout()}, s.handler(ss), func(msg string) { s.logf("%s", msg) })
@@ -609,20 +647,23 @@ func (s *Server) run(ss *session, folders []string) {
 		ss.kill()
 		proc.Wait()
 		rec.remove()
-		return
+		return false
 	}
 	watched = true
 	go s.watch(ss)
 	go s.watchConn(ss)
 	s.mu.Unlock()
+	return true
+}
 
+// initialize 发 initialize、等服务器答；回 false 是没答成（状态已经设好）。
+func (s *Server) initialize(ctx context.Context, ss *session, folders []string) (res InitializeResult, ok bool) {
 	var root *DocumentURI
 	if len(folders) > 0 {
 		u := FileURI(folders[0])
 		root = &u
 	}
-	var res InitializeResult
-	k := conn.start(MethodInitialize, InitializeParams{
+	k := ss.conn.start(MethodInitialize, InitializeParams{
 		ProcessID:             os.Getpid(),
 		ClientInfo:            &ClientInfo{Name: "Grove"},
 		RootURI:               root,
@@ -645,34 +686,9 @@ func (s *Server) run(ss *session, folders []string) {
 			s.crashLocked(ss, fmt.Errorf("%w：%v", ErrInitFailed, err))
 		}
 		s.mu.Unlock()
-		return
+		return res, false
 	}
-	rec.refresh()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.sess != ss || ss.stopping {
-		return
-	}
-	conn.Notify(MethodInitialized, struct{}{})
-	if len(s.spec.Settings) > 0 {
-		conn.Notify(MethodDidChangeConfiguration, DidChangeConfigurationParams{Settings: s.spec.Settings})
-	}
-	ss.caps = res.Capabilities
-	ss.enc = res.Capabilities.PositionEncoding
-	if ss.enc != UTF8 {
-		ss.enc = UTF16
-	}
-	ss.ready = true
-	s.feats.Store(featuresOf(ss.caps, ss.enc))
-	s.setStateLocked(Ready, nil)
-	s.syncFoldersLocked()
-	if s.sess != ss {
-		return // 为了加 folder 重启了
-	}
-	s.syncAllLocked()
-	if len(s.docs) == 0 {
-		s.armIdleLocked()
-	}
+	return res, true
 }
 
 // closers 一起关掉 stdin 和 stdout。
