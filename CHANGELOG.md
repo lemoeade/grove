@@ -32,6 +32,8 @@ What changed in each version, newest first.
   automatic setting is now called "Match the file".
 - Grove uses less memory. Memory freed by searches, Git refreshes and closed tabs goes back to the system within seconds
   of the window going quiet.
+- Large images take far less memory. Image tabs and image diffs keep a copy scaled to the window and load the original in
+  the background when you zoom in.
 - Typing in a large diff takes less than half the time, and editors and diffs keep less memory after scrolling through a
   long file.
 - Staging files, in Grove or in a terminal, no longer rereads the history when no branch, tag or HEAD moved. In a

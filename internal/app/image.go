@@ -1,6 +1,11 @@
 package app
 
 import (
+	"context"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -41,4 +46,17 @@ func (md MDMod) OpenDefault(d *docs.Doc) {
 	if err := md.a.W.Host.ShowPath(d.Abs); err != nil {
 		md.a.Ws.Toast = i18n.Tf("打不开 %s：%s", d.Title, err.Error())
 	}
+}
+
+// DecodeBitmap 解码 data：side 不是 0 时缩到最长的那边 side 个像素（照片走更省内存的 docs.ShrinkPhoto），0 是原图。
+func DecodeBitmap(data []byte, side int) (*ui.Bitmap, error) {
+	if img := docs.ShrinkPhoto(data, side); img != nil {
+		return ui.NewBitmap(img), nil
+	}
+	return ui.DecodeBitmapScaled(data, side)
+}
+
+// DecodeImage 在后台 DecodeBitmap，好了在主线程上调 apply；换了工作区 apply 拿到的是取消的错。
+func (md MDMod) DecodeImage(data []byte, side int, apply func(*ui.Bitmap, error)) {
+	core.Go(wsScope(md.a), func(context.Context) (*ui.Bitmap, error) { return DecodeBitmap(data, side) }, apply)
 }

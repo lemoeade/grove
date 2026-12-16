@@ -32,7 +32,7 @@ type imgCanvas struct {
 
 // imgPane 是一块画布。
 type imgPane struct {
-	src    *wui.Memo[wui.ImageSource]
+	src    *wui.Memo[picture]
 	size   *wui.Signal[wui.Size] // 画布多大（能滚的那块）；还没排过是 0
 	zoom   *wui.Memo[float32]    // 现在画的倍数
 	scroll *wui.ScrollState
@@ -41,13 +41,13 @@ type imgPane struct {
 }
 
 // newCanvas 备好画布，src 各是一块上画的图。
-func newCanvas(v *imgView, src ...func() wui.ImageSource) *imgCanvas {
+func newCanvas(v *imgView, src ...func() picture) *imgCanvas {
 	cv := &imgCanvas{v: v}
 	for i, get := range src {
 		p := &imgPane{src: wui.NewMemo(get), size: wui.NewSignal(wui.Size{}), scroll: v.scroll[i]}
 		p.zoom = wui.NewMemo(func() float32 {
-			iw, ih := wui.ImageSize(p.src.Get())
-			return paneZoom(v.zoom.Get(), p.size.Get(), iw, ih)
+			pic := p.src.Get()
+			return paneZoom(v.zoom.Get(), p.size.Get(), pic.w, pic.h)
 		})
 		cv.panes = append(cv.panes, p)
 	}
@@ -55,10 +55,25 @@ func newCanvas(v *imgView, src ...func() wui.ImageSource) *imgCanvas {
 	return cv
 }
 
+// watchDetail 在第 i 块画布要的粗细变了时（缩放、窗口变大、换了显示器）调 sharpen，建好时也调一次。
+func (cv *imgCanvas) watchDetail(i int, sharpen func(to detail)) {
+	p, c := cv.panes[i], wui.Current()
+	wui.Watch(func() detail {
+		if p.size.Get().Width <= 0 { // 还不知道画布多大，倍数是假的
+			return detail{}
+		}
+		return detailOf(p.src.Get(), p.zoom.Get(), density(c), cv.v.zoom.Get() == 0)
+	}, func(to, _ detail) {
+		if to.small > 0 {
+			sharpen(to)
+		}
+	})
+}
+
 // shown 是工具栏写的倍数：两块画布适应时可能不一样，写右边的。
 func (cv *imgCanvas) shown() float32 {
 	for i := len(cv.panes) - 1; i >= 0; i-- {
-		if p := cv.panes[i]; p.src.Get() != nil {
+		if p := cv.panes[i]; p.src.Get().src != nil {
 			return p.zoom.Get()
 		}
 	}
@@ -68,7 +83,7 @@ func (cv *imgCanvas) shown() float32 {
 // focus 把键盘给画布（点完工具栏接着按 = - 0）。
 func (cv *imgCanvas) focus() {
 	for _, p := range cv.panes {
-		if p.src.Peek() != nil {
+		if p.src.Peek().src != nil {
 			p.box.Focus()
 			return
 		}
@@ -102,7 +117,7 @@ func (cv *imgCanvas) zoomTo(z float32, at *imgPane, ax, ay float32) {
 	z = min(max(z, docs.ZoomSteps[0]), docs.ZoomSteps[len(docs.ZoomSteps)-1])
 	for _, p := range cv.panes {
 		view := p.size.Peek()
-		iw, ih := wui.ImageSize(p.src.Peek())
+		iw, ih := p.src.Peek().w, p.src.Peek().h
 		if view.Width <= 0 || view.Height <= 0 || iw <= 0 || ih <= 0 {
 			continue
 		}
@@ -137,9 +152,13 @@ func keepPoint(s, at, view, n, z0, z1 float32) float32 {
 	return max(0, min(img*z1+off(z1)-at, content(z1)-view))
 }
 
-// imageView 是一张图（位图，或 SVG 预览解析出来的）：工具栏和画布；focused 同 docContent，刚打开时画布拿键盘（= - 0 能用）。
-func imageView(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, src func() wui.ImageSource, focused func() bool) {
+// imageView 是一张图（位图，或 SVG 预览解析出来的）：工具栏和画布；画布要的粗细变了调 sharpen（矢量图没有，是 nil）；
+// focused 同 docContent，刚打开时画布拿键盘（= - 0 能用）。
+func imageView(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, src func() picture, sharpen func(to detail), focused func() bool) {
 	cv := newCanvas(&viewOf(d).img, src)
+	if sharpen != nil {
+		cv.watchDetail(0, sharpen)
+	}
 	imageBar(actMD, cv, d, d.Image != nil)
 	box := cv.pane(0, i18n.Tf("图片 %s", d.Title))
 	takeFocus(box, func() bool { return focused() && actWin.TakeFocus(app.FocusEditor) })
@@ -165,14 +184,6 @@ func imageBar(actMD app.MDMod, cv *imgCanvas, d *docs.Doc, hex bool) {
 	})
 }
 
-// imageSource 是 bm，没有时是真的 nil（不是装着空指针的接口）。
-func imageSource(bm *wui.Bitmap) wui.ImageSource {
-	if bm == nil {
-		return nil
-	}
-	return bm
-}
-
 // zoomLabel 是倍数的写法：125%。
 func zoomLabel(z float32) string { return fmt.Sprintf("%d%%", int(math.Round(float64(z)*100))) }
 
@@ -185,9 +196,8 @@ func (cv *imgCanvas) pane(i int, label string) wui.Element {
 	wui.Watch(p.box.Size().Get, func(v, _ wui.Size) { p.size.Set(v) })
 	// 图画多大；四周留着空，比画布小时内容和画布一样大、图在中间
 	img := wui.NewMemo(func() wui.Size {
-		iw, ih := wui.ImageSize(p.src.Get())
-		z := p.zoom.Get()
-		return wui.Size{Width: iw * z, Height: ih * z}
+		pic, z := p.src.Get(), p.zoom.Get()
+		return wui.Size{Width: pic.w * z, Height: pic.h * z}
 	})
 	content := func() wui.Size {
 		view, m := p.size.Get(), img.Get()
@@ -211,8 +221,9 @@ func (p *imgPane) picture(img *wui.Memo[wui.Size], content func() wui.Size) {
 		return tiled(wui.Rect{X: p.scroll.X() - (all.Width-m.Width)/2, Y: p.scroll.Y() - (all.Height-m.Height)/2, W: view.Width, H: view.Height}, m)
 	})
 	src := wui.NewMemo(func() wui.ImageSource {
-		s := p.src.Get()
-		if bm, ok := s.(*wui.Bitmap); ok && p.zoom.Get() >= docs.PixelZoom {
+		pic := p.src.Get()
+		s := pic.src
+		if bm, ok := s.(*wui.Bitmap); ok && p.zoom.Get() >= docs.PixelZoom && pic.whole() {
 			// 放得很大时一个像素一个方块，看得清。Pixelated 是位图上的开关、没有关掉的办法：开在一份浅拷贝上
 			// （共用解码好的像素和纹理），原来那份照旧平滑
 			cp := *bm
@@ -381,12 +392,7 @@ func svgPreview(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, focused func() 
 		})
 	})
 	wui.Show(func() bool { return svg.Get().img != nil }, func() {
-		imageView(actMD, actWin, d, func() wui.ImageSource {
-			if g := svg.Get().img; g != nil {
-				return g
-			}
-			return nil
-		}, focused)
+		imageView(actMD, actWin, d, func() picture { return vector(svg.Get().img) }, nil, focused)
 	}, func() {
 		dropFocus(actWin, focused)
 		message(iconImage, i18n.T("SVG 画不出来"), app.KeyHint("view.markdownPreview", "改好源码（%s 回去）后这里跟着变", "改好源码后这里跟着变"), t.TextMuted)
@@ -421,22 +427,24 @@ func missingNames(missing []string) string {
 	return i18n.List(names)
 }
 
-// diffSide 是图片 diff 的一边：解码好的位图，或者为什么没有（why，空着是这边本来就没有），和下面那行说明。
+// diffSide 是图片 diff 的一边：画的图，或者为什么没有（why，空着是这边本来就没有），和下面那行说明。
 type diffSide struct {
-	bm                 *wui.Bitmap
+	pic                picture
 	name, why, caption string
 }
 
-func diffSideOf(d *docs.Doc, i int) diffSide {
+func diffSideOf(d *docs.Doc, i int, room wui.Size) diffSide {
 	if d.ImgDiff == nil {
 		return diffSide{}
 	}
 	s := d.ImgDiff[i]
-	bm, bad := bitmapOf(d, i+1, s.Image)
+	b := bitmapOf(d, i+1, s.Image, room)
+	bad := b.err
 	if bad != "" {
 		bad = i18n.Tf("图片解码失败：%s", bad)
 	}
-	return diffSide{bm, s.Name, s.Err + bad, imgCaption(sideName(i), &s, bm)}
+	pic := b.picture()
+	return diffSide{pic, s.Name, s.Err + bad, imgCaption(sideName(i), &s, pic)}
 }
 
 func sideName(i int) string {
@@ -451,12 +459,16 @@ func sideName(i int) string {
 func imageDiff(actMD app.MDMod, d *docs.Doc) {
 	t := theme()
 	var sides [2]*wui.Memo[diffSide]
-	var src [2]func() wui.ImageSource
+	var src [2]func() picture
+	h := hook()
 	for i := range sides {
-		sides[i] = read(func() diffSide { return diffSideOf(d, i) })
-		src[i] = func() wui.ImageSource { return imageSource(sides[i].Get().bm) }
+		sides[i] = read(func() diffSide { return diffSideOf(d, i, roomOf(h.c)) })
+		src[i] = func() picture { return sides[i].Get().pic }
 	}
 	cv := newCanvas(&viewOf(d).img, src[0], src[1])
+	for i := range sides {
+		cv.watchDetail(i, func(to detail) { h.sharpen(actMD, d, i+1, to) })
+	}
 	imageBar(actMD, cv, d, false)
 	wui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 		for i, side := range sides {
@@ -464,7 +476,7 @@ func imageDiff(actMD app.MDMod, d *docs.Doc) {
 				wui.Box().Style(style.Width(1), style.NoShrink(true), style.Background(t.Border))
 			}
 			wui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0)).Children(func() {
-				wui.Show(func() bool { return side.Get().bm != nil }, func() {
+				wui.Show(func() bool { return side.Get().pic.src != nil }, func() {
 					cv.pane(i, sideName(i)+i18n.Colon()+side.Peek().name)
 				}, func() {
 					wui.DynamicOn(func() string { return side.Get().why }, func(why string) {
@@ -482,15 +494,14 @@ func imageDiff(actMD app.MDMod, d *docs.Doc) {
 	})
 }
 
-// imgCaption 是图片 diff 一边下面的那行（bm 是这边解码好的位图）。
-func imgCaption(which string, s *docs.ImgSide, bm *wui.Bitmap) string {
+// imgCaption 是图片 diff 一边下面的那行（pic 是这边画的图）。
+func imgCaption(which string, s *docs.ImgSide, pic picture) string {
 	if s.Image == nil && s.Err == "" {
 		return which + " · " + i18n.T("没有")
 	}
 	out := which + " · " + s.Name
-	if bm != nil {
-		w, h := bm.Size()
-		out += fmt.Sprintf(" · %d × %d", w, h)
+	if pic.src != nil {
+		out += fmt.Sprintf(" · %.0f × %.0f", pic.w, pic.h)
 	}
 	return out + " · " + docs.HumanSize(int64(s.Size))
 }

@@ -671,6 +671,16 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - The Go heap doesn't shrink right away once the app goes idle: after a burst of short-lived allocations (search reading tens of thousands of files), an idle app has no new allocations to trip the GC threshold, so the garbage waits for Go's forced GC every 2 minutes,
   and meanwhile it all counts toward the footprint (~23 MiB extra in "all open"). Don't sprinkle `debug.FreeOSMemory()` over background jobs: that was tried, and the calls got lost in later
   changes. `app/memtrim.go` does it in one place, a few seconds after the last frame.
+- Memory the Go heap has given back often still counts toward the footprint, so what matters is the heap's **peak**. Go
+  returns pages with `madvise(MADV_FREE_REUSABLE)`. Measured on macOS 27.2.1 (2026-12-16, Apple silicon), that usually
+  leaves `phys_footprint` where it was and sometimes lowers it, with the same program and the same sizes; we don't know
+  what decides it. `munmap`, or mapping over the region, lowered it every time. With a 48-megapixel photo open, one
+  launch went from 187 to 94 MB when `app/memtrim.go` ran, and the next stayed at 159 MB. Later allocations reuse those
+  pages. Compare `runtime.MemStats` (`HeapAlloc`, `HeapReleased`) with `footprint` before looking for a leak, measure
+  more than once, and avoid large temporary buffers.
+- Don't call `Bitmap.ReleasePixels` on an image that stays on screen. 2 s after the last frame (0.5 s when covered) mygo
+  drops its textures, so the next frame decodes the image again on the main thread: 0.1–0.5 s for a photo, every time the
+  window wakes up. Keep a scaled copy instead (`ui/bitmaps.go`).
 - Each window drawing at the same moment costs 3 drawables plus the driver's frame memory, and only drops to 1 drawable
   2 s after its last frame. Measured with three maximized 1920×992 windows at 2x: 87 MB of drawables per window while it
   draws, ~110 MB of driver memory across them, so working in all three within 2 s of each other goes over 400 MB, while

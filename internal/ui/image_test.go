@@ -219,7 +219,7 @@ func TestImageStatusBottomMaxed(t *testing.T) {
 	readme := a.Ed().OpenFile(r, "README.md", true) // 图片标签还没画过一帧
 	wait("读好", func() bool { return uitest.Image(img) != nil && !uitest.Loading(img) && uitest.Buf(readme) != nil })
 	tt.Frame()
-	if b := viewOf(img).bm[0].bm; b != nil || viewOf(img).img.shown.Peek() != 0 {
+	if b := viewOf(img).bm[0].full; b != nil || viewOf(img).img.shown.Peek() != 0 {
 		t.Fatalf("图片还没画过，不该解码：%v，倍数 %v", b != nil, viewOf(img).img.shown.Peek())
 	}
 	uitest.SetBottomBar(a, true)
@@ -234,7 +234,7 @@ func TestImageStatusBottomMaxed(t *testing.T) {
 	if hasPrefixText(tt, "2000 × 1000 · ") {
 		t.Errorf("编辑区不画时状态栏不该写图片的倍数：%q", tt.Texts())
 	}
-	if viewOf(img).bm[0].bm != nil {
+	if viewOf(img).bm[0].full != nil {
 		t.Error("编辑区不画时不该为了状态栏解码图片")
 	}
 	a.Exec("view.maximizeBottom")

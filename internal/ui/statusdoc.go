@@ -205,9 +205,8 @@ func imageStatus(d *docs.Doc) string {
 	}
 	v := viewOf(d)
 	z := v.img.shown.Get()
-	if b := &v.bm[0]; b.of == d.Image && b.bm != nil && z > 0 {
-		w, h := b.bm.Size()
-		return fmt.Sprintf("%d × %d · %s", w, h, zoomLabel(z))
+	if b := &v.bm[0]; b.of == d.Image && b.w > 0 && z > 0 {
+		return fmt.Sprintf("%d × %d · %s", b.w, b.h, zoomLabel(z))
 	}
 	return ""
 }

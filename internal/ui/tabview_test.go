@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -54,27 +56,29 @@ func TestBitmapOf(t *testing.T) {
 	png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 3, 2)))
 	d := &docs.Doc{Kind: docs.File, Document: &docs.Document{}}
 	img := &docs.Image{Data: b.Bytes(), W: 3, H: 2}
-	bm, errText := bitmapOf(d, 0, img)
-	if bm == nil || errText != "" {
-		t.Fatalf("解码：%v %q", bm, errText)
+	none := wui.Size{}
+	b0 := bitmapOf(d, 0, img, none)
+	bm := b0.full
+	if bm == nil || b0.err != "" {
+		t.Fatalf("解码：%v %q", bm, b0.err)
 	}
-	if w, h := bm.Size(); w != 3 || h != 2 {
-		t.Errorf("大小 %v×%v", w, h)
+	if b0.w != 3 || b0.h != 2 || b0.small != nil {
+		t.Errorf("大小 %v×%v，缩小的 %v", b0.w, b0.h, b0.small != nil)
 	}
-	if again, _ := bitmapOf(d, 0, img); again != bm {
+	if bitmapOf(d, 0, img, none).full != bm {
 		t.Error("同一张图又解码了")
 	}
 	cut := &docs.Image{Data: b.Bytes()[:b.Len()/2], W: 3, H: 2}
-	if bm, errText := bitmapOf(d, 0, cut); bm != nil || errText == "" {
-		t.Errorf("坏了的图：%v %q", bm, errText)
+	if b := bitmapOf(d, 0, cut, none); b.picture().src != nil || b.err == "" {
+		t.Errorf("坏了的图：%+v", b)
 	}
-	if bm, errText := bitmapOf(d, 1, nil); bm != nil || errText != "" {
-		t.Errorf("没有图：%v %q", bm, errText)
+	if b := bitmapOf(d, 1, nil, none); b.picture().src != nil || b.err != "" {
+		t.Errorf("没有图：%+v", b)
 	}
 	// 图头写的像素超过上限：不解码（这几个字节解得出来，解了就会给位图）
 	huge := &docs.Image{Data: b.Bytes(), W: 20000, H: 20000}
-	if bm, errText := bitmapOf(d, 0, huge); bm != nil || !strings.Contains(errText, "20000×20000") {
-		t.Errorf("太大的图：%v %q", bm, errText)
+	if b := bitmapOf(d, 0, huge, none); b.picture().src != nil || !strings.Contains(b.err, "20000×20000") {
+		t.Errorf("太大的图：%+v", b)
 	}
 }
 
@@ -118,8 +122,8 @@ func TestBackgroundTabCacheTrimming(t *testing.T) {
 	r := uitest.Repos(a)[0]
 
 	pic := a.Ed().OpenFile(r, "pic.png", true)
-	wait("pic 解码", func() bool { return viewOf(pic).bm[0].bm != nil })
-	if w, h := viewOf(pic).bm[0].bm.Size(); w != 8 || h != 6 {
+	wait("pic 解码", func() bool { return viewOf(pic).bm[0].full != nil })
+	if w, h := viewOf(pic).bm[0].full.Size(); w != 8 || h != 6 {
 		t.Fatalf("初始位图大小 %v×%v，应为 8×6", w, h)
 	}
 
@@ -132,8 +136,8 @@ func TestBackgroundTabCacheTrimming(t *testing.T) {
 	}
 
 	// 现在一共 warmTabs+2 个标签：pic 与 f0.go 已跌出最近 6 个，应被裁剪；f1..f6 保持热缓存
-	if !viewOf(pic).trimmed || viewOf(pic).bm[0].bm != nil || viewOf(pic).bm[0].of != nil {
-		t.Errorf("最老的图片标签未释放位图缓存：trimmed=%v bm=%v", viewOf(pic).trimmed, viewOf(pic).bm[0].bm != nil)
+	if !viewOf(pic).trimmed || viewOf(pic).bm[0].full != nil || viewOf(pic).bm[0].of != nil {
+		t.Errorf("最老的图片标签未释放位图缓存：trimmed=%v bm=%v", viewOf(pic).trimmed, viewOf(pic).bm[0].full != nil)
 	}
 	if !viewOf(codeDocs[0]).trimmed {
 		t.Errorf("跌出 warmTabs 的代码标签 f0.go 未被裁剪")
@@ -147,10 +151,10 @@ func TestBackgroundTabCacheTrimming(t *testing.T) {
 	// 切回已裁剪的图片标签和代码标签：应无缝重新解码与重画
 	a.Ed().OpenFile(r, "pic.png", true)
 	tt.Frame()
-	if viewOf(pic).trimmed || viewOf(pic).bm[0].bm == nil {
-		t.Fatalf("切回图片标签后未重新解码：trimmed=%v bm=%v", viewOf(pic).trimmed, viewOf(pic).bm[0].bm != nil)
+	if viewOf(pic).trimmed || viewOf(pic).bm[0].full == nil {
+		t.Fatalf("切回图片标签后未重新解码：trimmed=%v bm=%v", viewOf(pic).trimmed, viewOf(pic).bm[0].full != nil)
 	}
-	if w, h := viewOf(pic).bm[0].bm.Size(); w != 8 || h != 6 {
+	if w, h := viewOf(pic).bm[0].full.Size(); w != 8 || h != 6 {
 		t.Errorf("重新解码后大小 %v×%v，应为 8×6", w, h)
 	}
 	a.Ed().OpenFile(r, "f0.go", true)

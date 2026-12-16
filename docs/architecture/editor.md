@@ -596,10 +596,8 @@ made through a mirror sharing the document), because what it holds depends on th
 - ui's `edView` (`ui/edview.go`, `edViewOf(d)`): the ged used for a Diff and for the single-pane editor and their sync
   bookkeeping. Switching away from a tab takes its elements down; the ged stays here, so scroll position, folds and the
   find bar are there when the tab comes back.
-- ui's `tabView` (`ui/tabview.go`, `viewOf(d)`): the image view's zoom and scroll, decoded bitmaps (`bitmapOf`: images are kept as bytes in `docs.Image`, checked by `image.DecodeConfig` when read and decoded
-  by the UI the first time they are drawn; a file whose header is fine but whose data is corrupt shows the decode error
-  in the view, and one whose header claims more than `docs.MaxImagePixels` (50 megapixels) isn't decoded at all and
-  shows that limit instead), the SVG preview's parse (`svgParsed`, keyed by buffer and version), and when the
+- ui's `tabView` (`ui/tabview.go`, `viewOf(d)`): the image view's zoom and scroll, decoded bitmaps (see
+  [Decoded images](#decoded-images)), the SVG preview's parse (`svgParsed`, keyed by buffer and version), and when the
   tab was last shown.
 - ui's `outlineState` (`ui/outline.go`: the Outline page's expansion and selection) and `mdView` (`ui/mdpreview.go`: the
   Markdown preview).
@@ -613,4 +611,26 @@ editor commands) and `DiffView` (hunks, current hunk, go to hunk / line).
 Only the current tab of each group has elements. Of the hidden ones, the `warmTabs` (6) shown most recently keep what
 can be computed again (shaped text, the minimap, decoded bitmaps, the laid-out preview); `trimBackgroundTabs` drops it
 for the rest, which get it back when shown.
+
+### Decoded images
+
+Images are kept as bytes in `docs.Image`, checked by `image.DecodeConfig` when read and decoded by the UI the first time
+they are drawn (`bitmapOf` in `ui/bitmaps.go`). A file whose header is fine but whose data is corrupt shows the decode
+error in the view, and one whose header claims more than `docs.MaxImagePixels` (50 megapixels) isn't decoded at all and
+shows that limit instead.
+
+A decoded pixel takes 4 bytes, so a 48-megapixel photo is 195 MB. Images above 8 megapixels therefore keep only a copy
+scaled to the window in screen pixels (`bitmap.small`, about 16 MB), unless scaling saves less than 30%:
+
+- The canvas works with `picture`, which carries the size of the original next to the bitmap to draw, so zoom, scrolling
+  and the status bar don't depend on which of the two is shown.
+- `watchDetail` compares what the canvas needs (zoom × display scale × UI zoom) with the scaled copy. When it is too
+  coarse, `sharpen` decodes in the background: the original (`bitmap.full`) when zoomed in, a larger copy when the window
+  grew while fitting. The scaled copy is drawn until then.
+- The original is dropped `fullKeep` (5 s) after it stops being needed, and at once when the tab is hidden.
+- `trimPictures` keeps at most `hiddenBytes` (48 MiB) of bitmaps in all hidden tabs together, most recently shown first.
+- JPEG and lossy WebP go through `docs.ShrinkPhoto`, which averages the decoder's YCbCr planes directly. mygo's
+  `DecodeBitmapScaled` converts the whole photo to RGBA first: 285 MB of allocations instead of 90 for 48 megapixels,
+  which matters because the peak often stays in the footprint (see
+  [mygo-pitfalls.md](../mygo-pitfalls.md#memory-and-performance)).
 

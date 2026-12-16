@@ -17,7 +17,7 @@ type tabView struct {
 	trimmed bool   // 缓存已经丢了，再显示时重来
 
 	img imgView   // 图片视图（图片、SVG 预览、图片 diff）的缩放和滚动
-	bm  [3]bitmap // 解码好的位图：0 是图片标签的，1、2 是图片 diff 的旧、新
+	bm  [3]bitmap // 解码好的位图（bitmaps.go）：0 是图片标签的，1、2 是图片 diff 的旧、新
 	svg svgCache
 
 	list *wui.ScrollState // 重构预览左边的列表滚到哪（files）
@@ -46,8 +46,10 @@ func (v *tabView) files() *wui.ScrollState {
 // warmTabs 是主区最多给几个标签留着缓存；更久没显示的隐藏标签丢掉排好的字、小地图和解码好的位图。
 const warmTabs = 6
 
-// trimBackgroundTabs 记下现在显示着的标签（shown），只给最近显示过的 warmTabs 个留着缓存，别的丢掉。
+// trimBackgroundTabs 记下现在显示着的标签（shown），只给最近显示过的 warmTabs 个留着缓存，别的丢掉；留着的位图再按大小收一遍
+// （trimPictures）。
 func trimBackgroundTabs(all, shown []*docs.Doc) {
+	defer trimPictures(all, shown)
 	var last uint64
 	var warm []*tabView
 	for _, d := range all {
@@ -96,32 +98,6 @@ type imgView struct {
 
 func newImgView() imgView {
 	return imgView{wui.NewSignal[float32](0), wui.NewSignal[float32](0), [2]*wui.ScrollState{wui.NewScrollState(), wui.NewScrollState()}}
-}
-
-// bitmap 是一张 docs.Image 解码好的位图（换了图才重新解码）；err 是解不出来的说明。
-type bitmap struct {
-	of  *docs.Image
-	bm  *wui.Bitmap
-	err string
-}
-
-// bitmapOf 是 d 的第 slot 张图（img）的位图：第一次画时解码，图头认得、后面坏了的解不出来，返回说明。
-func bitmapOf(d *docs.Doc, slot int, img *docs.Image) (*wui.Bitmap, string) {
-	if img == nil {
-		return nil, ""
-	}
-	b := &viewOf(d).bm[slot]
-	if b.of != img {
-		b.of, b.bm, b.err = img, nil, ""
-		if err := docs.TooManyPixels(img.W, img.H); err != nil {
-			b.err = err.Error() // 太大的不解码：解码就是在主线程上分配宽×高×4 字节
-		} else if bm, err := wui.DecodeBitmap(img.Data); err != nil {
-			b.err = err.Error()
-		} else {
-			b.bm = bm
-		}
-	}
-	return b.bm, b.err
 }
 
 // svgCache 是 SVG 预览按哪份源码解析的结果（PreviewSource 缓冲区没变时给的是同一个字符串）。

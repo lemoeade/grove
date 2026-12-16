@@ -303,15 +303,17 @@ func (m *area) fileContent(k contentKey, focused func() bool) {
 
 // imageContent 是图片标签；解不出来的写为什么。
 func (m *area) imageContent(d *docs.Doc, focused func() bool) {
-	bad := read(func() string { _, bad := bitmapOf(d, 0, d.Image); return bad })
+	h := hook()
+	of := func() *bitmap { return bitmapOf(d, 0, d.Image, roomOf(h.c)) }
+	bad := read(func() string { return of().err })
 	wui.DynamicOn(bad.Get, func(bad string) {
 		if bad != "" {
 			dropFocus(m.focus, focused)
 			message(iconAlert, i18n.Tf("图片解码失败：%s", bad), d.Where(), theme().TextMuted)
 			return
 		}
-		src := read(func() *wui.Bitmap { bm, _ := bitmapOf(d, 0, d.Image); return bm })
-		imageView(m.md, m.focus, d, func() wui.ImageSource { return imageSource(src.Get()) }, focused)
+		src := read(func() picture { return of().picture() })
+		imageView(m.md, m.focus, d, src.Get, func(to detail) { h.sharpen(m.md, d, 0, to) }, focused)
 	})
 }
 
