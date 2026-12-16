@@ -11,72 +11,51 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// TestGitDirsFastPath 验证 GitDirs / GitDirsCtx：普通仓库走零子进程快路径并与 rev-parse 一致；
-// 链接工作树、子模块、符号链接 .git、子目录均正确回退到 rev-parse；非仓库报错。
-func TestGitDirsFastPath(t *testing.T) {
-	ctx := context.Background()
+// GitDirs 找到的和 git rev-parse 说的一样：普通仓库、子目录、链接的工作树、子模块、.git 是符号链接。
+// 除了子目录和符号链接，看磁盘就知道，不起进程。
+func TestGitDirs(t *testing.T) {
 	r := testutil.NewRepo(t, "dirs")
 	r.Write("sub/a.txt", "a\n")
 	r.Commit("init")
-
-	// 普通仓库：命中快路径
-	if d, ok := fastGitDirs(r.Root); !ok || !SamePath(d, filepath.Join(r.Root, ".git")) {
-		t.Fatalf("普通仓库应命中 fastGitDirs：d=%q ok=%v", d, ok)
-	}
-	gd, cd, err := GitDirsCtx(ctx, r.Root)
-	if err != nil || !SamePath(gd, filepath.Join(r.Root, ".git")) || !SamePath(gd, cd) {
-		t.Fatalf("普通仓库 GitDirs：gd=%q cd=%q err=%v", gd, cd, err)
-	}
-
-	// 子目录：不命中快路径，回退 rev-parse
-	subDir := filepath.Join(r.Root, "sub")
-	if _, ok := fastGitDirs(subDir); ok {
-		t.Error("子目录不应命中 fastGitDirs")
-	}
-	sgd, scd, err := GitDirs(subDir)
-	if err != nil || !SamePath(sgd, gd) || !SamePath(scd, cd) {
-		t.Fatalf("子目录 GitDirs：gd=%q cd=%q err=%v", sgd, scd, err)
-	}
-
-	// 链接工作树：.git 是文件，不命中快路径，GitDir 与 CommonDir 不同
-	wtDir := filepath.Join(t.TempDir(), "wt")
-	r.Git("worktree", "add", "-q", "-b", "feat", wtDir)
-	if _, ok := fastGitDirs(wtDir); ok {
-		t.Error("链接工作树不应命中 fastGitDirs")
-	}
-	wgd, wcd, err := GitDirsCtx(ctx, wtDir)
-	if err != nil || SamePath(wgd, wcd) || !SamePath(wcd, cd) {
-		t.Fatalf("链接工作树 GitDirs：gd=%q cd=%q (主 %q) err=%v", wgd, wcd, cd, err)
-	}
-
-	// 符号链接 .git 目录：不命中快路径，回退 rev-parse
-	symRepo := filepath.Join(t.TempDir(), "symrepo")
-	if err := os.MkdirAll(symRepo, 0o755); err != nil {
+	wt := filepath.Join(t.TempDir(), "wt")
+	r.Git("worktree", "add", "-q", "-b", "feat", wt)
+	sym := filepath.Join(t.TempDir(), "symrepo")
+	if err := os.MkdirAll(sym, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(filepath.Join(r.Root, ".git"), filepath.Join(symRepo, ".git")); err != nil {
+	if err := os.Symlink(filepath.Join(r.Root, ".git"), filepath.Join(sym, ".git")); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := fastGitDirs(symRepo); ok {
-		t.Error("符号链接 .git 不应命中 fastGitDirs")
-	}
-	if sgd2, scd2, err := GitDirs(symRepo); err != nil || !SamePath(sgd2, gd) || !SamePath(scd2, cd) {
-		t.Fatalf("符号链接 .git GitDirs：gd=%q cd=%q err=%v", sgd2, scd2, err)
-	}
-
-	// 子模块：.git 是文件，不命中快路径
 	m, _ := testutil.SubmoduleRepo(t, "subm")
-	subRoot := filepath.Join(m.Root, "vendor", "lib")
-	if _, ok := fastGitDirs(subRoot); ok {
-		t.Error("子模块不应命中 fastGitDirs")
+	for _, tc := range []struct {
+		name, root     string
+		linked, onDisk bool
+	}{
+		{"普通仓库", r.Root, false, true},
+		{"子目录", filepath.Join(r.Root, "sub"), false, false},
+		{"链接的工作树", wt, true, true},
+		{"子模块", filepath.Join(m.Root, "vendor", "lib"), false, true},
+		{".git 是符号链接", sym, false, false},
+	} {
+		want := strings.Split(testutil.GitOut(t, tc.root, "rev-parse", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir"), "\n")
+		gitDir, common, err := GitDirs(tc.root)
+		if err != nil || !SamePath(gitDir, want[0]) || !SamePath(common, want[1]) || SamePath(gitDir, common) == tc.linked {
+			t.Errorf("%s：%q %q %v，git 说是 %q", tc.name, gitDir, common, err, want)
+		}
+		if _, _, ok := gitDirsOnDisk(tc.root); ok != tc.onDisk {
+			t.Errorf("%s：看磁盘找到 = %v，要 %v", tc.name, ok, tc.onDisk)
+		}
 	}
-	if mgd, _, err := GitDirs(subRoot); err != nil || mgd == "" {
-		t.Fatalf("子模块 GitDirs：%q err=%v", mgd, err)
-	}
-
-	// 非仓库目录：报错
 	if _, _, err := GitDirs(t.TempDir()); err == nil {
 		t.Error("非仓库目录 GitDirs 应报错")
+	}
+	// .git 文件指着的地方没有了：不当成找到了
+	broken := t.TempDir()
+	if err := os.WriteFile(filepath.Join(broken, ".git"), []byte("gitdir: /nonexistent/x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if d, _, err := GitDirs(broken); err == nil {
+		t.Errorf("坏的 .git 文件得到了 %q", d)
 	}
 }
 

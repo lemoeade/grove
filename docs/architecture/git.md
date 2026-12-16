@@ -220,8 +220,17 @@ A diff reads both sides with `LoadDiffContentMax` (`MaxDiffBytes` 2 MB per side;
 read by `readWorkFile`: it `lstat`s first, returns a symbolic link's target text (what Git stores for mode 120000) rather
 than following it, refuses anything that isn't a regular file (FIFO, device, directory → `errNotRegular`, shown as a
 `Note`), and opens with `O_NOFOLLOW | O_NONBLOCK`, checks the opened file again and reads at most the limit + 1 bytes, so a
-file swapped for a FIFO or a link to `/dev/zero` can't hang or exhaust memory. Blobs from the index or a commit are read with `cat-file blob` through `readBlob`, which stops
-reading (`capBuffer`) as soon as the limit is passed, so a huge blob is marked `TooLarge` without being loaded whole.
+file swapped for a FIFO or a link to `/dev/zero` can't hang or exhaust memory. Blobs from the index or a commit are read
+through `readBlob`; one over the limit is marked `TooLarge` without being loaded whole.
+
+`readBlob` (`git/catfile.go`) asks a `git cat-file --batch` process that stays open for 20 seconds after its last use:
+starting git takes 20 ms or more, a question to an open process well under 1 ms. At most two idle ones are kept per repository.
+Before the index is read again its file is checked, and the process replaced if it may hold an older copy. While a write
+command runs, no process is kept for the repository or any worktree sharing its objects (`BeginBlobWrite`): an open pack
+file can't be deleted on Windows. Their working directory is the system's temporary one, so they never hold a repository's
+folder. When such a process can't be started or breaks off, a single `git cat-file blob` answers instead, with git's own
+error message.
+
 The old side of an unstaged change is the index entry of `OldName` (`:<old path>`), which differs from the path for a
 rename git reports in the working tree (`git mv` then edit, a rename recorded with `git add -N`).
 

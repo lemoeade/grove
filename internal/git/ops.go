@@ -208,32 +208,47 @@ func NotRepo(dir string) bool {
 	return err != nil && strings.Contains(err.Error(), "not a git repository")
 }
 
-// fastGitDirs 对普通仓库（.git 是真实目录、非符号链接、含 HEAD 和 objects 目录且没有 commondir）
-// 直接通过本地 stat 得到规范路径，0 子进程；链接工作树、子模块、符号链接和子目录返回 false 回退到 rev-parse。
-func fastGitDirs(root string) (string, bool) {
+// gitDirsOnDisk 看磁盘找 root 的 git 目录和公共目录，不用起进程：.git 是目录（普通仓库），或者是写着 "gitdir: …" 的文件
+// （链接的工作树、子模块）。.git 是符号链接、root 是仓库里的子目录，或者看着不对时 ok 为假，得问 git。
+func gitDirsOnDisk(root string) (gitDir, commonDir string, ok bool) {
 	dotGit := filepath.Join(root, ".git")
 	fi, err := os.Lstat(dotGit)
-	if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
-		return "", false
+	switch {
+	case err != nil || !filepath.IsAbs(root):
+		return "", "", false
+	case fi.IsDir():
+		gitDir = dotGit
+	case fi.Mode().IsRegular():
+		gitDir, ok = readDirFile(dotGit, "gitdir: ")
 	}
-	if _, err := os.Stat(filepath.Join(dotGit, "HEAD")); err != nil {
-		return "", false
+	if gitDir == "" {
+		return "", "", false
 	}
-	objFi, err := os.Stat(filepath.Join(dotGit, "objects"))
-	if err != nil || !objFi.IsDir() {
-		return "", false
+	if commonDir, ok = readDirFile(filepath.Join(gitDir, "commondir"), ""); !ok {
+		commonDir = gitDir
 	}
-	if _, err := os.Lstat(filepath.Join(dotGit, "commondir")); !os.IsNotExist(err) {
-		return "", false
-	}
-	if !filepath.IsAbs(dotGit) {
-		abs, err := filepath.Abs(dotGit)
-		if err != nil {
-			return "", false
+	for _, p := range []string{filepath.Join(gitDir, "HEAD"), filepath.Join(commonDir, "objects")} {
+		if _, err := os.Stat(p); err != nil {
+			return "", "", false
 		}
-		dotGit = abs
 	}
-	return RealPath(dotGit), true
+	return RealPath(gitDir), RealPath(commonDir), true
+}
+
+// readDirFile 读文件 name 里 prefix 后面写着的目录（相对的是相对 name 所在的目录）。
+func readDirFile(name, prefix string) (dir string, ok bool) {
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return "", false
+	}
+	dir, ok = strings.CutPrefix(strings.TrimRight(string(b), "\r\n"), prefix)
+	if !ok || dir == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(filepath.Dir(name), dir)
+	}
+	return dir, true
 }
 
 // GitDirs 是仓库的 git 目录和公共目录（绝对路径）：普通仓库看一眼磁盘就知道，别的问 git（只读的 rev-parse）。
@@ -245,8 +260,8 @@ func GitDirs(root string) (gitDir, commonDir string, err error) {
 
 // GitDirsCtx 同 GitDirs，ctx 能取消。
 func GitDirsCtx(ctx context.Context, root string) (gitDir, commonDir string, err error) {
-	if d, ok := fastGitDirs(root); ok {
-		return d, d, nil
+	if gitDir, commonDir, ok := gitDirsOnDisk(root); ok {
+		return gitDir, commonDir, nil
 	}
 	out, err := RunCtx(ctx, root, "rev-parse", "--absolute-git-dir", "--git-common-dir")
 	if err != nil {

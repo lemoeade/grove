@@ -157,37 +157,6 @@ func splitZ(out []byte) []string {
 	return recs
 }
 
-// readBlob 读 spec（"rev:path"、":path"、":2:path"）这个 blob，最多 limit 字节；更大就停下返回 errTooLarge，
-// 不先把几百 MB 的 blob 整个读进内存再嫌它大。默认走常驻 cat-file --batch 进程池。
-func readBlob(ctx context.Context, root, spec string, limit int) ([]byte, error) {
-	return readBlobBatch(ctx, root, spec, limit)
-}
-
-// readBlobOneShot 用单次 `git cat-file blob` 读 spec（用于含控制字符或回退路径）。
-func readBlobOneShot(ctx context.Context, root, spec string, limit int) ([]byte, error) {
-	if limit <= 0 {
-		out, err := RunCtx(ctx, root, "cat-file", "--end-of-options", "blob", spec)
-		if err != nil {
-			return nil, err
-		}
-		return out, nil
-	}
-	subctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	b := &capBuffer{max: limit, cancel: cancel}
-	err := runTo(subctx, root, b, "cat-file", "--end-of-options", "blob", spec)
-	if ctx.Err() != nil {
-		return nil, ErrCanceled
-	}
-	if b.over {
-		return nil, errTooLarge
-	}
-	if err != nil {
-		return nil, err
-	}
-	return b.buf.Bytes(), nil
-}
-
 // DiffContent 是一项变更的两侧内容。
 type DiffContent struct {
 	Old, New         []byte

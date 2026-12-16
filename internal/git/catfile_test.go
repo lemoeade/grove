@@ -3,15 +3,28 @@ package git
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/lemoeade/grove/internal/testutil"
 )
+
+// idleReaders 是仓库 root 留着的空闲 cat-file 进程。
+func idleReaders(root string) []*blobReader {
+	blobs.mu.Lock()
+	defer blobs.mu.Unlock()
+	var rs []*blobReader
+	for _, r := range blobs.readers {
+		if r.root == root && !r.busy {
+			rs = append(rs, r)
+		}
+	}
+	return rs
+}
 
 // TestCatfilePoolBasic 验证常驻 cat-file --batch 池的基础读写、空文件、带空格路径、缺失与非法参数、
 // worker 复用、以及 ClosePool 清理后仍可正常再建。
@@ -31,6 +44,10 @@ func TestCatfilePoolBasic(t *testing.T) {
 	got, err := readBlob(ctx, r.Root, "HEAD:hello.txt", MaxDiffBytes)
 	if err != nil || string(got) != "hello world\n" {
 		t.Fatalf("HEAD:hello.txt = %q, %v", got, err)
+	}
+	first := idleReaders(r.Root)
+	if len(first) != 1 {
+		t.Fatalf("读完应留一个空闲进程，有 %d 个", len(first))
 	}
 	got, err = readBlob(ctx, r.Root, "HEAD:empty.txt", MaxDiffBytes)
 	if err != nil || len(got) != 0 {
@@ -56,34 +73,12 @@ func TestCatfilePoolBasic(t *testing.T) {
 		t.Fatal("- 开头 spec 应报错")
 	}
 
-	// 校验池里确实存在该仓库的空闲 worker，且 uses > 1（复用成功）
-	gd, _, err := GitDirs(r.Root)
-	if err != nil {
-		t.Fatal(err)
+	if now := idleReaders(r.Root); !slices.Equal(now, first) {
+		t.Fatalf("上面这些应该都是同一个进程答的：%d 个，换过 = %v", len(now), !slices.Equal(now, first))
 	}
-	gd = RealPath(gd)
-	defaultCatfilePool.mu.Lock()
-	b := defaultCatfilePool.repos[gd]
-	idleCount := 0
-	uses := 0
-	if b != nil {
-		idleCount = len(b.idle)
-		if idleCount > 0 {
-			uses = b.idle[0].uses
-		}
-	}
-	defaultCatfilePool.mu.Unlock()
-	if idleCount == 0 || uses < 3 {
-		t.Fatalf("期望复用同一 worker：idle=%d uses=%d", idleCount, uses)
-	}
-
-	// ClosePool 后桶和空闲 worker 全部清理
 	ClosePool(r.Root)
-	defaultCatfilePool.mu.Lock()
-	_, stillExists := defaultCatfilePool.repos[gd]
-	defaultCatfilePool.mu.Unlock()
-	if stillExists {
-		t.Fatal("ClosePool 后不应保留池条目")
+	if now := idleReaders(r.Root); len(now) != 0 {
+		t.Fatalf("ClosePool 后还留着 %d 个", len(now))
 	}
 
 	// ClosePool 后仍可重新拉起 worker 读取
@@ -101,19 +96,7 @@ func TestCatfileNoIdleDuringWrite(t *testing.T) {
 	r.Write("a.txt", "a\n")
 	r.Commit("init")
 	ctx := context.Background()
-	gd, _, err := GitDirs(r.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gd = RealPath(gd)
-	idle := func() int {
-		defaultCatfilePool.mu.Lock()
-		defer defaultCatfilePool.mu.Unlock()
-		if b := defaultCatfilePool.repos[gd]; b != nil {
-			return len(b.idle)
-		}
-		return 0
-	}
+	idle := func() int { return len(idleReaders(r.Root)) }
 	read := func(label string) {
 		t.Helper()
 		if got, err := readBlob(ctx, r.Root, "HEAD:a.txt", MaxDiffBytes); err != nil || string(got) != "a\n" {
@@ -155,19 +138,7 @@ func TestCatfileWriteCoversWorktrees(t *testing.T) {
 	r.Git("worktree", "add", "-q", "-b", "wt-branch", wtDir)
 	t.Cleanup(func() { ClosePool(wtDir) })
 	ctx := context.Background()
-	wtGit, _, err := GitDirs(wtDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wtGit = RealPath(wtGit)
-	idle := func() int {
-		defaultCatfilePool.mu.Lock()
-		defer defaultCatfilePool.mu.Unlock()
-		if b := defaultCatfilePool.repos[wtGit]; b != nil {
-			return len(b.idle)
-		}
-		return 0
-	}
+	idle := func() int { return len(idleReaders(wtDir)) }
 	read := func(label string) {
 		t.Helper()
 		if got, err := readBlob(ctx, wtDir, "HEAD:a.txt", MaxDiffBytes); err != nil || string(got) != "a\n" {
@@ -230,7 +201,7 @@ func TestCatfileIndexStalenessAndRacyWindow(t *testing.T) {
 	// 把 index mtime 调到很久以前（超出 racy 窗口），先建立一个“非 racy”worker，再走外部 git add 改变 mtime/size
 	oldTime := time.Now().Add(-10 * time.Second)
 	_ = os.Chtimes(idxPath, oldTime, oldTime)
-	InvalidateBlobPool(r.Root)
+	ClosePool(r.Root)
 	got, err = readBlob(ctx, r.Root, ":a.txt", MaxDiffBytes)
 	if err != nil || string(got) != "cccc2\n" {
 		t.Fatalf("重读旧 mtime 索引 = %q, %v", got, err)
@@ -243,7 +214,7 @@ func TestCatfileIndexStalenessAndRacyWindow(t *testing.T) {
 		t.Fatalf("mtime/size 变化后应读到新索引 = %q, %v", got, err)
 	}
 
-	// 通过 RunRW 修改索引也应主动触发 InvalidateBlobPool
+	// 通过 RunRW 改索引
 	r.Write("a.txt", "eeee4\n")
 	if _, err := RunRW(r.Root, "add", "a.txt"); err != nil {
 		t.Fatal(err)
@@ -329,50 +300,40 @@ func TestCatfileCancelAndWorktree(t *testing.T) {
 	}
 }
 
-// BenchmarkReadBlobBatch 对比常驻 cat-file --batch 池与单次起进程读取 blob 的吞吐与开销。
-func BenchmarkReadBlobBatch(b *testing.B) {
-	r := testutil.NewRepo(b, "bench-catfile")
-	b.Cleanup(func() { ClosePool(r.Root) })
-
-	const numFiles = 32
-	specs := make([]string, numFiles)
-	body := strings.Repeat("func example(x int) int { return x + 1 }\n", 80)
-	for i := range numFiles {
-		name := fmt.Sprintf("pkg/file_%02d.go", i)
-		r.Write(name, fmt.Sprintf("// file %d\n%s", i, body))
-		specs[i] = "HEAD:" + name
-	}
+// 借出去的时候仓库写过了，或者一下子借了好几个：还回来的不多留；进程被杀掉了，下一次照样读得出来。
+func TestCatfileReturns(t *testing.T) {
+	r := testutil.NewRepo(t, "catfile-return")
+	t.Cleanup(func() { ClosePool(r.Root) })
+	r.Write("a.txt", "a\n")
 	r.Commit("init")
-
 	ctx := context.Background()
-	// 预热
-	if _, err := readBlobBatch(ctx, r.Root, specs[0], MaxDiffBytes); err != nil {
-		b.Fatal(err)
+	borrow := func() *blobReader {
+		t.Helper()
+		b, err := blobs.start(ctx, r.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
 	}
-
-	b.Run("BatchPool", func(b *testing.B) {
-		b.ReportAllocs()
-		i := 0
-		for b.Loop() {
-			data, err := readBlobBatch(ctx, r.Root, specs[i%numFiles], MaxDiffBytes)
-			if err != nil || len(data) == 0 {
-				b.Fatalf("readBlobBatch failed: len=%d err=%v", len(data), err)
-			}
-			i++
-		}
-	})
-
-	b.Run("OneShot", func(b *testing.B) {
-		b.ReportAllocs()
-		i := 0
-		for b.Loop() {
-			data, err := readBlobOneShot(ctx, r.Root, specs[i%numFiles], MaxDiffBytes)
-			if err != nil || len(data) == 0 {
-				b.Fatalf("readBlobOneShot failed: len=%d err=%v", len(data), err)
-			}
-			i++
-		}
-	})
+	b := borrow()
+	BeginBlobWrite(r.Root)()
+	blobs.put(b, true)
+	if n := len(idleReaders(r.Root)); n != 0 {
+		t.Errorf("借出去时写过的不该留，留了 %d 个", n)
+	}
+	for _, b := range []*blobReader{borrow(), borrow(), borrow()} {
+		blobs.put(b, true)
+	}
+	idle := idleReaders(r.Root)
+	if len(idle) != blobIdlePerRepo {
+		t.Errorf("留了 %d 个，最多 %d 个", len(idle), blobIdlePerRepo)
+	}
+	for _, b := range idle {
+		b.kill()
+	}
+	if got, err := readBlob(ctx, r.Root, "HEAD:a.txt", MaxDiffBytes); err != nil || string(got) != "a\n" {
+		t.Errorf("进程没了以后读到 %q，%v", got, err)
+	}
 }
 
 // TestCatfileGitRefusesError：git 一起来就退出时（这里是 .git/config 坏了；dubious ownership 同理），报的是 git 自己的
