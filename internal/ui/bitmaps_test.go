@@ -20,9 +20,11 @@ import (
 
 // 大图平时只留缩到窗口那么大的：适应时画它、状态栏和画布照原图的大小算；放大到不够细了后台解码原图换上（好之前先画着缩小的），
 // 缩回去马上画缩小的、过 fullKeep 丢掉原图；放大着切走，原图也丢，切回来再要。
+//
+// 图取 3600×2400，比 smallMin 大一点就够：-race 下编码、解码 2400 万像素平时各要几秒，机器忙时等不到。
 func TestBigImageKeepsSmall(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	writePNG(t, root, "big.png", 6000, 4000, color.RGBA{0, 128, 255, 255})
+	writePNG(t, root, "big.png", 3600, 2400, color.RGBA{0, 128, 255, 255})
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "big.png", true)
@@ -33,14 +35,14 @@ func TestBigImageKeepsSmall(t *testing.T) {
 	v := &viewOf(d).img
 	fit := v.shown.Peek()
 	w, _ := b.small.Size()
-	if b.full != nil || b.want || w >= 6000 || b.bytes() > 6000*4000*4/2 {
+	if b.full != nil || b.want || w >= 3600 || b.bytes() > 3600*2400*4/2 {
 		t.Fatalf("适应时：原图 %v、要原图 %v、缩小的 %d 宽、一共 %d 字节", b.full != nil, b.want, w, b.bytes())
 	}
 	p, _ := tt.Find(i18n.T("图片 big.png"))
-	if want := min((p.W-2*imgPad)/6000, (p.H-2*imgPad)/4000); fit != want {
+	if want := min((p.W-2*imgPad)/3600, (p.H-2*imgPad)/2400); fit != want {
 		t.Errorf("适应的倍数 %v，按原图算应是 %v", fit, want)
 	}
-	mustText(t, tt, "6000 × 4000 · "+zoomLabel(fit))
+	mustText(t, tt, "3600 × 2400 · "+zoomLabel(fit))
 
 	mustClick(t, tt, "100%")
 	if b.picture().src != wui.ImageSource(b.small) {
@@ -80,7 +82,7 @@ func TestBigImageKeepsSmall(t *testing.T) {
 // 窗口变大、适应时缩小的那张不够细了：按新的大小重新缩一张，不留原图。
 func TestBigImageWindowGrows(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	writePNG(t, root, "big.png", 6000, 4000, color.RGBA{0, 128, 255, 255})
+	writePNG(t, root, "big.png", 3600, 2400, color.RGBA{0, 128, 255, 255})
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	d := a.Ed().OpenFile(uitest.Repos(a)[0], "big.png", true)
 	b := &viewOf(d).bm[0]

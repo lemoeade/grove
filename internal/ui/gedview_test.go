@@ -791,6 +791,7 @@ func TestGedMenu(t *testing.T) {
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "demo.go"}, true)
 	wait("demo.go 的 ged diff", func() bool { d := diffDoc(a, ""); return d != nil && !uitest.Loading(d) && edViewOf(d).diff != nil })
+	wait("Diff 能编辑", func() bool { return uitest.DiffEditable(diffDoc(a, "")) }) // 只看时没有剪切、粘贴
 	tt.Frame()
 	d := diffDoc(a, "")
 	g := edViewOf(d).diff

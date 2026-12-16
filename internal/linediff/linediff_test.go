@@ -429,10 +429,10 @@ func TestHistogramScatteredBalanced(t *testing.T) {
 			nw[i] = "X " + strconv.Itoa(i)
 		}
 	}
-	start := time.Now()
+	start, cpu := time.Now(), testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍，量不出算法的快慢
 	rows := Align(old, nw)
-	if el := time.Since(start); el > testutil.Budget(300*time.Millisecond) {
-		t.Errorf("十万行分散改动用了 %v", el)
+	if el := testutil.CPUTime(t) - cpu; el > testutil.Budget(300*time.Millisecond) {
+		t.Errorf("十万行分散改动用了 %v CPU（墙上 %v）", el, time.Since(start))
 	}
 	same := 0
 	for _, r := range rows {

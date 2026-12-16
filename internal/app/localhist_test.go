@@ -428,6 +428,7 @@ func TestRestoreDeleted(t *testing.T) {
 
 	// 磁盘上又被删了、开着的标签改过没保存：恢复会丢掉这些改动，也先问
 	c := a.Ed().CurrentDoc()
+	wait("读文件", func() bool { return !c.Loading })
 	os.Remove(gone)
 	c.Buf.Set("没保存的\n")
 	a.Hist().RestoreDeleted(gone)

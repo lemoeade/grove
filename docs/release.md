@@ -340,10 +340,10 @@ everyday `.github/workflows/ci.yml` runs on `macos-latest`:
 - A test that fails on CI but passes when rerun is a bug to fix, not to retry: CI doesn't rerun failed tests. Find
   what the test assumes about timing or order (see "Flaky tests" in [testing.md](testing.md)).
 
-`GOTOOLCHAIN=auto` is set in env (go.mod requires 1.27.3); mygo uses the version pinned in go.mod, and CI must not run
-`go get -u`. If UI tests and terminal tests are flaky on GitHub runners, check environment differences first: runners
-have no login session, and the shell is `/bin/zsh`. CI doesn't set `WORKBENCH_TEST_WS`, so the read-only tests against
-a real workspace are skipped.
+`GOTOOLCHAIN=auto` is set in env (go.mod may require a newer Go than the runner has); mygo uses the version pinned in
+go.mod, and CI must not run `go get -u`. If UI tests and terminal tests are flaky on GitHub runners, check environment
+differences first: runners have no login session, and the shell is `/bin/zsh`. CI doesn't set `WORKBENCH_TEST_WS`, so
+the read-only tests against a real workspace are skipped.
 
 `.github/workflows/claude.yml`: when the repo's owner, a member or a collaborator writes `@claude` in an issue or PR
 comment, Claude runs on `macos-latest`. It uses the Claude Agent SDK (`.github/claude/agent.mjs`, versions pinned by

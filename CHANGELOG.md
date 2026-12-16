@@ -70,6 +70,10 @@ What changed in each version, newest first.
 - File tooltips in the tree show the modification date as well as how long ago it was; hovering the file size in the
   status bar shows it for the open file.
 - Repositories cloned with `--filter` (partial clones) have their web page links and show the address they fetch from.
+- Mermaid is updated to 12.4.1. A state, flowchart, class or ER diagram with a container nested inside itself is drawn
+  instead of staying at "Rendering…".
+- Built with Go 1.27.5, which fixes security issues in network and JSON code Grove uses to load web images and check for
+  updates (excessive CPU and memory use, among others).
 - Windows: opening a workspace no longer flashes a console window for every Git command. The same goes for language
   servers, formatters and linters.
 - Windows: empty folders show in the file tree.

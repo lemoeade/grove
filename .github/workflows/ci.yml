@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  GOTOOLCHAIN: auto # go.mod 要 go 1.27.3；mygo 锁在 go.mod 里的版本，不要升级
+  GOTOOLCHAIN: auto # go.mod 要的 Go 可能比 runner 上的新；mygo 锁在 go.mod 里的版本，不要升级
 
 jobs:
   check:
