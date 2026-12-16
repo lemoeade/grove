@@ -9,235 +9,194 @@ import (
 	"github.com/lemoeade/grove/internal/css"
 )
 
-// ---- CSS Flexbox 与 Grid 布局
-
-// flexContainer 按已解析的盒模型构造 flex 容器。
-func (r *hctx) flexContainer(bx *resolvedBox) *slot {
+// flexContainer 是照 s 排孩子的 flex 容器。
+func (r *hctx) flexContainer(s *css.Style) *slot {
 	el := fixed(ui.Row())
-	if bx.flexCol {
+	if strings.HasPrefix(s.Get("flex-direction"), "column") {
 		el = fixed(ui.Column())
 	}
-	if bx.flexWrap {
+	if w := s.Get("flex-wrap"); w == "wrap" || w == "wrap-reverse" {
 		el.Style(style.Wrap(true))
 	}
-	if bx.hasJustifyContent {
-		el.Style(style.Justify(bx.justifyContent))
+	if a, ok := alignOf(s.Get("justify-content")); ok && a != style.Stretch {
+		el.Style(style.Justify(a))
 	}
-	el.Style(style.Align(bx.alignItems))
-	if bx.hasAlignContent {
-		el.Style(style.AlignContent(bx.alignContent))
+	el.Style(style.Align(style.Stretch))
+	if a, ok := alignOf(s.Get("align-items")); ok {
+		el.Style(style.Align(a))
 	}
+	if a, ok := alignOf(s.Get("align-content")); ok && a != style.Stretch {
+		el.Style(style.AlignContent(a))
+	}
+	r.gaps(el, s)
 	return el
 }
 
-// gridContainer 按已解析的盒模型构造 grid 容器；总格数超过上限时退化成普通 Column。
-func (r *hctx) gridContainer(bx *resolvedBox) (*slot, parentKind) {
-	if bx.gridTooLarge {
-		// 总格数超过 maxTableCells：退化成普通 Column，避免 grid 分配超大占位表 OOM
+// gridContainer 是照 h 的样式排孩子的 grid；太大的当普通的一栏。
+func (r *hctx) gridContainer(h *hnode) (*slot, parentKind) {
+	s := h.st
+	ts, _ := css.ParseTracks(s.Get("grid-template-columns"))
+	if gridTooLarge(h, len(ts)) {
 		return fixed(ui.Column()), pkBlock
 	}
-	el := fixed(ui.Box())
-	if bx.hasGridTracks && len(bx.gridTracks) > 0 {
-		el.Style(style.Columns(style.Tracks(bx.gridTracks...)))
-	} else {
-		el.Style(style.Columns(style.Tracks(style.FitContent()))) // 没写列的也是 grid：一列
+	tracks := r.tracks(ts, r.fontSize(s))
+	if len(tracks) == 0 {
+		tracks = []style.Track{style.FitContent()} // 没写列的也是 grid：一列
 	}
-	if bx.hasJustifyItems {
-		el.Style(style.JustifyItems(bx.justifyItems))
+	el := fixed(ui.Box()).Style(style.Columns(style.Tracks(tracks...)))
+	if a, ok := alignOf(s.Get("justify-items")); ok {
+		el.Style(style.JustifyItems(a))
 	}
-	if bx.hasAlignItems {
-		el.Style(style.Align(bx.alignItems))
+	if a, ok := alignOf(s.Get("align-items")); ok {
+		el.Style(style.Align(a))
 	}
-	if bx.hasJustifyContent {
-		el.Style(style.Justify(bx.justifyContent))
+	if a, ok := alignOf(s.Get("justify-content")); ok && a != style.Stretch {
+		el.Style(style.Justify(a))
 	}
+	r.gaps(el, s)
 	return el, pkGrid
+}
+
+func (r *hctx) gaps(el *slot, s *css.Style) {
+	el.Style(style.GapX(r.posPx(s, "column-gap")), style.GapY(r.posPx(s, "row-gap")))
 }
 
 // items 画 flex / grid 容器的孩子：每个元素一项，连着的字是一项。
 func (r *hctx) items(h *hnode, kind parentKind) {
-	kids := h.kids
-	runStart := -1
-	flush := func(end int) {
-		if runStart >= 0 && runStart < end {
-			r.inline(h, kids[runStart:end], kind)
-			runStart = -1
-		}
+	var words []*hnode
+	flush := func() {
+		r.inline(h, words)
+		words = nil
 	}
-	for idx, k := range kids {
-		switch {
-		case k.tag == "":
-			if runStart < 0 {
-				runStart = idx
-			}
-		case k.box.disp == dispNone:
-			flush(idx)
-		default:
-			flush(idx)
+	for _, k := range h.kids {
+		if k.tag == "" {
+			words = append(words, k)
+			continue
+		}
+		flush()
+		if k.disp != dispNone {
 			r.node(k, kind)
 		}
 	}
-	flush(len(kids))
+	flush()
 }
 
 // place 照元素在什么里面摆，上 flex / grid 项的属性；返回 el。
 func (r *hctx) place(el *slot, h *hnode, pk parentKind) *slot {
-	bx := h.box
+	if pk == pkBlock {
+		return el // 外边距要和上下的合并，见 flow
+	}
+	s := h.st
+	el.Style(fourSides(style.Margin, r.margins(s)))
 	switch pk {
 	case pkFlex:
-		if bx.flexGrow > 0 {
-			el.Style(style.Grow(bx.flexGrow))
+		if v, ok := num(s.Get("flex-grow")); ok && v > 0 {
+			el.Style(style.Grow(clampPosDim(v)))
 		}
-		el.Style(style.Shrink(bx.flexShrink))
-		if bx.flexBasis.set {
-			el.Style(style.Basis(bx.flexBasis.len()))
+		shrink := float32(1)
+		if v, ok := num(s.Get("flex-shrink")); ok && v >= 0 {
+			shrink = clampPosDim(v)
+		}
+		el.Style(style.Shrink(shrink))
+		if v, ok := r.size(s, "flex-basis", 0); ok {
+			el.Style(style.Basis(v))
 		}
 	case pkGrid:
-		if bx.gridColStart != 0 {
-			el.Style(style.ColumnStart(bx.gridColStart))
+		col, cols := gridLine(s, "column")
+		row, rows := gridLine(s, "row")
+		if col != 0 {
+			el.Style(style.ColumnStart(col))
 		}
-		if bx.gridColSpan != 0 && bx.gridColSpan != 1 {
-			el.Style(style.ColumnSpan(bx.gridColSpan))
+		if cols != 0 {
+			el.Style(style.ColumnSpan(cols))
 		}
-		if bx.gridRowStart != 0 {
-			el.Style(style.RowStart(bx.gridRowStart))
+		if row != 0 {
+			el.Style(style.RowStart(row))
 		}
-		if bx.gridRowSpan != 0 && bx.gridRowSpan != 1 {
-			el.Style(style.RowSpan(bx.gridRowSpan))
+		if rows != 0 {
+			el.Style(style.RowSpan(rows))
 		}
+	case pkInline:
+		return el
 	}
-	// 表格的格和标题由 planTable 统一给行列和跨度，绝不套用 CSS grid-column / grid-row，免得绕开 maxTableCells 上限。
-	if bx.hasJustifySelf && (pk == pkGrid || pk == pkTableCell) {
-		el.Style(style.JustifySelf(bx.justifySelf))
+	// 表格的格子在第几行第几列由 planTable 给，不看 grid-column / grid-row：不能绕开 maxTableCells
+	if a, ok := alignOf(s.Get("justify-self")); ok && pk != pkFlex {
+		el.Style(style.JustifySelf(a))
 	}
-	if bx.hasAlignSelf && (pk == pkFlex || pk == pkGrid || pk == pkTableCell) {
-		el.Style(style.AlignSelf(bx.alignSelf))
-	}
-	if bx.hasMargin && pk != pkBlock {
-		el.Style(edges(style.Margin, bx.margin))
+	if a, ok := alignOf(s.Get("align-self")); ok {
+		el.Style(style.AlignSelf(a))
 	}
 	return el
 }
 
-// gridTooLarge 估算一个 grid 容器所有直接子项会撑出的最大列数与行数：
-// 超过 maxTableCells（或 maxTableRows）时退化成普通 Column，避免 grid 分配超大占位表导致 OOM。
+// gridTooLarge 估算 h 的孩子会撑出多少行、多少列：超过 maxTableCells（或 maxTableRows）的 grid 要分配的占位表太大，
+// 不当 grid 排。
 func gridTooLarge(h *hnode, nTracks int) bool {
-	maxCol := max(1, nTracks)
-	explicitRow := 0
-	pinnedColRows := 0
-	freeSlots := int64(0)
-	maxFreeRowSpan := 0
-
-	hasText := false
-	flushText := func() {
-		if !hasText {
-			return
-		}
-		hasText = false
-		freeSlots++
-		maxFreeRowSpan = max(maxFreeRowSpan, 1)
+	cols := max(1, nTracks)
+	explicit := 0  // 写明了行的最远到第几行
+	pinned := 0    // 只写明了列的：最坏一个占一行
+	cells := 0     // 位置都不写明的一共占多少格（跨几列的换行时前面会空出来，按两倍算）
+	tallest := 0   // 它们里面跨行最多的
+	words := false // 前面有一段字没数
+	free := func(w, h int) {
+		cells += (2*w - 1) * h
+		tallest = max(tallest, h)
 	}
 	for _, k := range h.kids {
 		if k.tag == "" {
-			if !k.blank() {
-				hasText = true
-			}
+			words = words || !k.blank()
 			continue
 		}
-		var disp displayKind
-		var oob bool
-		var cs, cspan, rs, rspan int
-		if k.box != nil {
-			disp, oob = k.box.disp, k.box.outOfFlow
-			cs, cspan = k.box.gridColStart, k.box.gridColSpan
-			rs, rspan = k.box.gridRowStart, k.box.gridRowSpan
-		} else {
-			disp, oob = parseDisplay(k.get("display")), k.outOfFlow()
-			cs, cspan = gridLine(k.st, "column")
-			rs, rspan = gridLine(k.st, "row")
-		}
-		if disp == dispNone || oob {
+		if k.disp == dispNone || k.outOfFlow() {
 			continue
 		}
-		flushText()
-		cw := max(cspan, 1)
-		rh := max(rspan, 1)
-		if cs > 0 {
-			if cspan > 0 {
-				maxCol = max(maxCol, cs+cspan-1)
-			} else {
-				maxCol = max(maxCol, cs)
-			}
-		} else if cspan > 0 {
-			maxCol = max(maxCol, cspan)
+		if words {
+			free(1, 1)
+			words = false
 		}
-		if rs > 0 {
-			if rspan > 0 {
-				explicitRow = max(explicitRow, rs+rspan-1)
-			} else {
-				explicitRow = max(explicitRow, rs)
-			}
-		} else if cs > 0 {
-			pinnedColRows += rh
-		} else {
-			freeSlots += int64(2*cw-1) * int64(rh)
-			maxFreeRowSpan = max(maxFreeRowSpan, rh)
+		col, w := gridLine(k.st, "column")
+		row, tall := gridLine(k.st, "row")
+		w, tall = max(w, 1), max(tall, 1)
+		cols = max(cols, max(col, 1)+w-1)
+		switch {
+		case row > 0:
+			explicit = max(explicit, row+tall-1)
+		case col > 0:
+			pinned += tall
+		default:
+			free(w, tall)
 		}
 	}
-	flushText()
-	freeRows := 0
-	if freeSlots > 0 {
-		freeRows = int((freeSlots+int64(maxCol)-1)/int64(maxCol)) + maxFreeRowSpan
+	if words {
+		free(1, 1)
 	}
-	estRows := max(1, explicitRow+pinnedColRows+freeRows)
-	return estRows > maxTableRows || int64(maxCol)*int64(estRows) > maxTableCells
+	rows := max(1, explicit+pinned+(cells+cols-1)/cols+tallest)
+	return rows > maxTableRows || cols*rows > maxTableCells
 }
 
-// gridLine 读 grid-column / grid-row：起始线（0 是自动，显式位置夹在 1..css.MaxTracks）
-// 和跨几格（0 是默认 1，正数夹在 1..css.MaxTracks，-1 是到最后一条线）。
+// gridLine 读 grid-column / grid-row：从第几条线起（0 是自动）、跨几格（0 是没写，就是 1；-1 是到最后一条线），
+// 都不超过 css.MaxTracks。
 func gridLine(s *css.Style, axis string) (start, span int) {
-	a, b := s.Get("grid-"+axis+"-start"), s.Get("grid-"+axis+"-end")
-	if a == "" && b == "" {
-		v := s.Get("grid-" + axis)
-		if v == "" {
-			return 0, 0
-		}
-		parts := strings.SplitN(v, "/", 2)
-		a = strings.TrimSpace(parts[0])
-		if len(parts) == 2 {
-			b = strings.TrimSpace(parts[1])
-		}
-	}
-	spanOf := func(v string) (int, bool) {
+	// line 读一头：第几条线（-1 是从后面数），或者 "span n"。
+	line := func(v string) (n, span int) {
 		if f := strings.Fields(v); len(f) == 2 && strings.EqualFold(f[0], "span") {
-			n := atoi(f[1], 0)
-			if n < 1 {
-				return 0, false
-			}
-			return min(n, css.MaxTracks), true
+			return 0, min(max(atoi(f[1], 0), 0), css.MaxTracks)
 		}
-		return 0, false
+		return atoi(v, 0), 0
 	}
-	if n, ok := spanOf(a); ok {
-		span = n
-	} else if a != "" && a != "auto" {
-		if n := atoi(a, 0); n >= 1 {
-			start = min(n, css.MaxTracks)
-		}
+	start, span = line(s.Get("grid-" + axis + "-start"))
+	end, endSpan := line(s.Get("grid-" + axis + "-end"))
+	start = min(max(start, 0), css.MaxTracks)
+	switch {
+	case endSpan > 0:
+		span = endSpan
+	case start > 0 && end < 0:
+		return start, -1
+	case start > 0 && end > start:
+		span = end - start
 	}
-	if n, ok := spanOf(b); ok {
-		span = n
-	} else if b != "" && b != "auto" {
-		end := atoi(b, 0)
-		switch {
-		case end < 0 && start > 0:
-			span = -1 // 到最后一条线
-		case end > start && start > 0:
-			span = min(end-start, css.MaxTracks)
-		}
-	}
-	if start > 0 && span > 0 {
-		span = min(span, max(1, css.MaxTracks-start+1))
+	if start > 0 {
+		span = min(span, css.MaxTracks-start+1)
 	}
 	return start, span
 }

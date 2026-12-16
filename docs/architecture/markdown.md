@@ -13,11 +13,11 @@ The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), sour
 | Get the source | `markdownPreview` in `ui/mdpreview.go` | Takes the tab's buffer (`Doc.PreviewSource`); the side-by-side preview takes that of its source file |
 | Preprocess | `internal/mdprep` (`mdprep.Prepare`) | Turns front matter and HTML containers spanning several blocks into fenced code blocks (pre-parsing container align / summary / open / head HTML once into `Region.ParsedContainer`); finally replaces emoji shortcodes via `internal/emoji` |
 | Draw | `internal/gmd` (`mdPane.chunk` in `ui/mdpreview.go` → `gmd.ViewBlocks`) | Parsing, layout, selection and copy |
-| HTML blocks | `internal/css` + `gmd/html.go`, `gmd/htmlbox.go`, `gmd/htmlrender.go` | Unified native HTML + CSS cascade, pre-resolved `resolvedBox` layout (grid / flex / tables / `<details>` / `<picture>` / badge rows / `<pre><code>` highlighting) |
+| HTML blocks | `internal/css` + `gmd/html*.go` | Native HTML + CSS layout (grid / flex / tables / `<details>` / `<picture>` / badge rows / `<pre><code>` highlighting) |
 | Content Grove adds | Hooks installed by `mdPane.env` in `ui/mdblocks.go` | Mermaid diagrams and TeX math (through the WebView in `internal/render`), tables with images (`ui/mdtable.go`), front matter cards, cross-block collapsible/aligned containers, Markdown image-link badge rows… |
 
-`gmd.Options` exposes `Theme`, `Extensions`, `CodeBlock`, `Code`, `Block`, `HTML`, `Math`, `InlineMath`, `LinkMenu`,
-`OnLink`, `CodeLink`, `CodeLinkVer`, `Preview`, `LoadImage`, `Image`, `ImageVer`, `ImageError`, `CSS` and `Strings`
+`gmd.Options` exposes `Theme`, `Extensions`, `CodeBlock`, `Code`, `Block`, `Math`, `InlineMath`, `LinkMenu`,
+`OnLink`, `CodeLink`, `CodeLinkVer`, `Preview`, `Image`, `ImageVer`, `ImageError`, `CSS` and `Strings`
 (`mdStrings` in `ui/mdtheme.go`, including `Details`). A view doesn't notice a field being changed: `Options.Refresh`
 tells every view using these options to look at them again.
 
@@ -33,11 +33,12 @@ Main files:
 - `spans.go`: a paragraph is styled text (RichText), split at links, with each link being a `ui.Link` inside; it records where each span of text sits in the source, for copying.
 - `code.go`: `CodeBlockView` and `DefaultCodeBlock` (the default look when no hook takes over, with a copy button); only changed lines are re-highlighted.
 - `table.go`: automatic table layout (see [Tables and tables with images](#tables-and-tables-with-images) below).
-- `image.go`: images. It asks `Options.Image` first (the caller manages the cache); if that isn't provided, it calls
-  `LoadImage` in a background goroutine on first use and caches the result in `Options` (`sync.Map`). A view keeps only
-  an image's size and asks again for the pixels when it paints (`Picture`); with `Options.ImageVer` set, it asks again
-  only for images inside the window.
-- `html.go`, `htmlbox.go`, `htmlrender.go`: unified native HTML + CSS layout with pre-resolved `resolvedBox` properties cached on `htmlState` (see [HTML blocks](#html-blocks) below).
+- `image.go`: images come from `Options.Image`; the caller manages the cache. A view keeps only an image's size and asks
+  again for the pixels when it paints (`Picture`); with `Options.ImageVer` set, it asks again only for images inside the
+  window.
+- `html.go` parses an HTML block and computes every element's style; `htmlbox.go` turns CSS values into mygo styles;
+  `htmlrender.go` makes the elements of block flow, lists, `<pre>` and `<details>`, `htmlinline.go` those of inline
+  content, `htmlflexgrid.go`, `htmltable.go` and `htmlimage.go` the rest (see [HTML blocks](#html-blocks) below).
 - `blocks.go`: `ViewBlocks`, which also returns the view's top-level blocks (`Blocks`: their place in the source, their
   bounds, and the heading with a given slug), for jumping and synchronized scrolling.
 - `copy.go`: selection and copying. Copying as text puts a blank line between paragraphs, code blocks and tight lists
@@ -70,34 +71,31 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
    result (`mdView.css`) and passes it to `Options.CSS` (`mdEnv.css` adds the alignment of an enclosing container), so
    large files drawn in chunks and paragraphs nested inside cross-block containers are all laid out with the whole
    document's style sheet.
-2. Grove leaves `Options.HTML` nil so every HTML block (as well as HTML-image-only CommonMark paragraphs recognized by
-   `htmlImagesOnly`) goes directly through `gmd`'s unified native HTML + CSS engine (`viewState.htmlContent`).
-   Cross-block container headers (`mdprep.Region.ParsedContainer`) use `Options.HTMLView` (which lays out again only
-   when its source, style sheet or theme changed).
-3. `gmd/htmlbox.go` pre-resolves all static CSS box, flex, grid, border, color, font, margin, padding, shadow, gradient,
-   image, `<picture>` source selection, `<details>` summary, and `<pre><code>` highlight properties once into a flat
-   `resolvedBox` slice on `htmlState`, so `gmd/htmlrender.go` builds mygo elements without parsing CSS values:
+2. Every HTML block, and every CommonMark paragraph of HTML images alone (`htmlImagesOnly`), goes through
+   `viewState.htmlContent`. Cross-block container headers (`mdprep.Region.ParsedContainer`) use `Options.HTMLView`.
+   Both lay out again only when the source, style sheet or theme changed (`viewState.setHTML`).
+3. `viewState.layoutHTML` parses the block into `hnode`s, at most `maxHTMLDepth` (64) levels, and computes their styles;
+   `viewState.renderHTML` makes mygo elements of them, reading the computed `css.Style` as it goes, since elements are
+   made once per layout. Lengths are clamped to `maxLayoutDim` and NaN / ±Inf never reach the layout. Supported:
    - block flow (with margin collapsing), flex (Row / Column, wrapping, alignment), grid (fr / px / `repeat` / `minmax`
      in `grid-template-columns`, `grid-column: span`; at most `css.MaxTracks` = 1000 tracks, no nested `repeat()`),
      tables (columns sized by content, `colspan` clamped to 1–1000 as in HTML, at most 1000 columns; cells placed on an
      occupancy grid as browsers do, so `rowspan` pushes later rows' cells right and `rowspan="0"` spans to the last row;
-     the `<caption>` takes the first grid row; at most 30,000 rows; the placement is computed once per table and kept
-     with the parsed block (`tablePlan`), and rows × columns is limited to `maxTableCells` (about a million), so a long
+     the `<caption>` takes the first grid row; at most 30,000 rows, and rows × columns is limited to `maxTableCells` (about a million), so a long
      table gets fewer columns and cells past the limit aren't drawn), images (`imgSide`: a percentage `width` / `height`
      resolves against the containing block, or is treated as auto when that has no definite size; a side given alone
      keeps the image's proportions; `Options.ImageError` maps failures to placeholder tooltips), `<picture>`
      (`<source media="prefers-color-scheme:...">` and `srcset`), image-only badge rows (centered wrap rows with
      clickable `linkBox` links), native collapsible `<details>` / `<summary>` (`Options.Strings.Details` fallback),
-     unstyled `<pre><code>` syntax highlighting, subtle theme defaults for unstyled `<blockquote>`, `<mark>`, `<code>`
-     and `<table>` (overridden whenever author CSS specifies styles), lists (item numbers are counted once per sibling
-     run and cached on the node, `hnode.before`), absolute positioning;
+     unstyled `<pre><code>` syntax highlighting, theme defaults for `<blockquote>`, `<mark>` (`themeDefaults`), `<code>`
+     and `<table>` the author gave no style, lists, absolute positioning;
    - background colors and linear gradients, borders (native borders when all four sides match, trapezoids otherwise), rounded corners, shadows, opacity, `overflow: hidden`;
    - inline content joined into one run of rich text (links, decorations, inline backgrounds, empty inline-block dots drawn as objects).
 4. Text color (`textColor`): when the author sets a background but no text color, the text switches to a color that is readable on that background; when the author's text color is nearly indistinguishable from the background (for example dark gray text hard-coded into a page viewed in a dark theme), it is also switched to a readable one (`readable`).
 5. HTML blocks containing only `<style>` (plus comments, `<script>` and the like) take up no space and add no spacing
    around them (a heading above still sets the next block's gap); the `Block` hook still runs for them, so the preview
    knows which lines they cover.
-6. A block is a fragment without `<html>` / `<body>`, so `layoutHTML` computes a synthetic `html` and `body` against the author sheet (theme color, font size and line height as their inherited base), assigns `bodySt` to `hs.rootNode` (with `keepTop`/`keepBot` cleared) and inherits it into top-level elements: rules for `:root`, `html` and `body` (custom properties, color, fonts, `text-align`) apply to both wrapped and bare top-level content. `htmlState.root` stays the theme-only style, since `rootC` uses its color to tell text the author didn't color.
+6. A block is a fragment without `<html>` / `<body>`, so `layoutHTML` computes a synthetic `html` and `body` against the author sheet (theme color, font size and line height as their inherited base), makes that body the parent style of the top-level elements (`htmlState.body`): rules for `:root`, `html` and `body` (custom properties, color, fonts, `text-align`) apply to both wrapped and bare top-level content. `htmlState.root` stays the theme-only style, since `rootC` uses its color to tell text the author didn't color.
 
 ### Tables and tables with images
 
@@ -206,11 +204,10 @@ setting refreshes them:
   `Block` hook (`mdEnv.block`) places the bar for the source's caret and the link button of headings (below), and takes
   over Markdown paragraphs consisting only of images / linked images (`mdImageItems`) and tables with images
   (`ui/mdtable.go`).
-- HTML: `Options.HTML` is left nil so every HTML block (and HTML-image-only paragraph) renders natively in `internal/gmd` (see [HTML blocks](#html-blocks) above); `Options.ImageError` (`mdImageError`) supplies the localized placeholder tooltips for `NoRemoteImages` and decode errors, and `Options.Strings.Details` supplies the default `<details>` summary.
+- HTML blocks are drawn by `internal/gmd` itself (see [HTML blocks](#html-blocks) above); `Options.ImageError` (`mdImageError`) supplies the localized placeholder tooltips for `NoRemoteImages` and decode errors, and `Options.Strings.Details` supplies the default `<details>` summary.
 - Images all go through `PreviewImage` in `app/mdimages.go`:
   - They reach it through `Options.Image` (`ImageSource`, set in `mdPane.env` for every gmd view of a preview), those
-    gmd draws itself as well as the badge rows Grove builds (`mdEnv.image`, over `Options.Picture`). gmd's own
-    `Options.LoadImage` fallback, which keeps every image in the `Options` without a byte limit, isn't used by Grove.
+    gmd draws itself as well as the badge rows Grove builds (`mdEnv.image`, over `Options.Picture`).
   - `PreviewImage` is a process-wide cache keyed by `imgCacheKey{key, scale}` (`scale = 0` for PNG/JPEG/native SVG so UI
     zoom changes never re-decode or duplicate bitmaps; non-zero `scale` only for WebKit-fallback SVGs), shared by all
     windows and previews, sized by pixel bytes (48 MB soft / 96 MB hard cap, max 256 entries; an SVG that mygo draws as

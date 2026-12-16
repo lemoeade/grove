@@ -23,8 +23,7 @@ type look struct {
 }
 
 func (l *look) attr() s.Attr {
-	var buf [12]s.Attr
-	at := buf[:0]
+	var at []s.Attr
 	if l.font != "" {
 		at = append(at, s.Font(l.font))
 	}

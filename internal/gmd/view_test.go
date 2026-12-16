@@ -1,11 +1,12 @@
 package gmd
 
 import (
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,15 @@ var testW = 900
 
 func scaleOf(tt *wui.Tester) float32 {
 	return float32(tt.Image().Bounds().Dx()) / float32(testW)
+}
+
+// grayBitmap 是一张 120×40 的灰图。
+func grayBitmap() *wui.Bitmap {
+	pic := image.NewRGBA(image.Rect(0, 0, 120, 40))
+	for i := range pic.Pix {
+		pic.Pix[i] = 0x80
+	}
+	return wui.NewBitmap(pic)
 }
 
 func TestMarkdownBasics(t *testing.T) {
@@ -250,25 +260,6 @@ func TestDocCSS(t *testing.T) {
 	}
 	if DocCSS("# 没有样式\n") != "" {
 		t.Fatal("没有 <style> 该是空的")
-	}
-}
-
-func TestWantsCSS(t *testing.T) {
-	cases := []struct {
-		src, css string
-		want     bool
-	}{
-		{`<p align="center"><img src="x.png"></p>`, "", false},
-		{`<div class="card">x</div>`, "", false},
-		{`<div class="card">x</div>`, ".card{}", true},
-		{`<div style="background:#eee">x</div>`, "", true},
-		{`<div style="text-align:center">x</div>`, "", false},
-		{`<style>.x{}</style><div>x</div>`, "", true},
-	}
-	for _, c := range cases {
-		if got := WantsCSS(c.src, c.css); got != c.want {
-			t.Errorf("WantsCSS(%q, %q) = %v", c.src, c.css, got)
-		}
 	}
 }
 
@@ -425,32 +416,33 @@ func TestHTMLTableRows(t *testing.T) {
 	}
 }
 
-// planOf 解析 src、算好样式，排出里面第一张表。
-func planOf(t *testing.T, src string) (*htmlState, *hnode, *tablePlan) {
+// planOf 排出 src 里第一张表的格子。
+func planOf(t *testing.T, src string) *tablePlan {
 	t.Helper()
 	st := newState()
 	st.o = &Options{}
 	st.th.FontSize = 16
-	hs := st.layoutHTML(src, css.ParseSheet(""))
-	var table *hnode
-	var walk func([]*hnode)
-	walk = func(ns []*hnode) {
+	var find func([]*hnode) *hnode
+	find = func(ns []*hnode) *hnode {
 		for _, n := range ns {
-			if table == nil && n.tag == "table" {
-				table = n
+			if n.tag == "table" {
+				return n
 			}
-			walk(n.kids)
+			if h := find(n.kids); h != nil {
+				return h
+			}
 		}
+		return nil
 	}
-	walk(hs.roots)
+	table := find(st.layoutHTML(src, nil).body.kids)
 	if table == nil {
 		t.Fatal("没有 table")
 	}
-	return hs, table, hs.tablePlan(table)
+	return planTable(table)
 }
 
-// 排表格不再每帧建一张行 × 列的占位表，每列只记“被上面的格子占到第几行”：排出来的位置要和用二维占位表排的一模一样，
-// 且任何跨行跨列的格子之间都不会重叠（跨行跨列、rowspan="0"、参差的行）。一张表只排一次。
+// 排表格每列只记“被上面的格子占到第几行”：排出来的位置要和用二维占位表排的一模一样，
+// 且任何跨行跨列的格子之间都不会重叠（跨行跨列、rowspan="0"、参差的行）。
 func TestHTMLTablePlan(t *testing.T) {
 	type pos struct{ row, col, cols, span int }
 	// dense 是用二维 taken[行][列] 占位表的参考实现：推进 c 直到 c..c+colspan-1 全空，且检验绝无重叠。
@@ -460,7 +452,7 @@ func TestHTMLTablePlan(t *testing.T) {
 		for ri, row := range p.rows {
 			c := 0
 			for _, cell := range row.kids {
-				if cell.tag == "" || cell.display() != "table-cell" {
+				if cell.disp != dispTableCell {
 					continue
 				}
 				n := colspan(cell)
@@ -496,7 +488,7 @@ func TestHTMLTablePlan(t *testing.T) {
 		return out
 	}
 	td := func(cs, rs int) string {
-		return `<td colspan="` + itoa(cs) + `" rowspan="` + itoa(rs) + `">x</td>`
+		return `<td colspan="` + strconv.Itoa(cs) + `" rowspan="` + strconv.Itoa(rs) + `">x</td>`
 	}
 	tables := []string{
 		`<table><tr>` + td(1, 1) + `</tr><tr>` + td(1, 2) + td(1, 1) + td(1, 0) + `</tr><tr>` + td(1, 1) + `</tr><tr>` + td(1, 1) + td(1, 1) + `</tr></table>`,
@@ -524,7 +516,7 @@ func TestHTMLTablePlan(t *testing.T) {
 		tables = append(tables, b.String())
 	}
 	for _, src := range tables {
-		hs, table, p := planOf(t, src)
+		p := planOf(t, src)
 		var got []pos
 		for _, c := range p.cells {
 			got = append(got, pos{c.row, c.col, c.cols, c.span})
@@ -532,14 +524,11 @@ func TestHTMLTablePlan(t *testing.T) {
 		if want := dense(p); !slices.Equal(got, want) {
 			t.Errorf("%s\n排成 %v\n该是   %v", src, got, want)
 		}
-		if hs.tablePlan(table) != p {
-			t.Error("同一张表排了两次")
-		}
 	}
 }
 
-// 行数 × 列数不超过 maxTableCells：三万行、每行一个 colspan="1000" 的格子，以前每帧建三千万格的占位表
-// （Grid 自己还要一张），现在列数的上限跟着行数降，行都还在。小表不受影响。
+// 行数 × 列数不超过 maxTableCells：三万行、每行一个 colspan="1000" 的格子，Grid 要建三千万格的占位表；
+// 列数的上限跟着行数降，行都还在。小表不受影响。
 func TestHTMLTableCellsCap(t *testing.T) {
 	var b strings.Builder
 	b.WriteString(`<table><tr><td colspan="1000" rowspan="0">宽格子</td><td>右边</td></tr>`)
@@ -548,7 +537,7 @@ func TestHTMLTableCellsCap(t *testing.T) {
 	}
 	b.WriteString("</table>")
 	src := b.String()
-	_, _, p := planOf(t, src)
+	p := planOf(t, src)
 	if len(p.rows) != maxTableRows || p.cols == 0 || len(p.rows)*p.cols > maxTableCells {
 		t.Fatalf("%d 行 × %d 列，超过 %d 格", len(p.rows), p.cols, maxTableCells)
 	}
@@ -557,39 +546,15 @@ func TestHTMLTableCellsCap(t *testing.T) {
 			t.Fatalf("格子 %+v 出了 %d 行 × %d 列", c, len(p.rows), p.cols)
 		}
 	}
-	if _, _, small := planOf(t, `<table><tr><td colspan="1000">a</td><td>b</td></tr><tr><td>c</td></tr></table>`); small.cols != css.MaxTracks {
+	if small := planOf(t, `<table><tr><td colspan="1000">a</td><td>b</td></tr><tr><td>c</td></tr></table>`); small.cols != css.MaxTracks {
 		t.Errorf("两行的表列数不该降：%d 列", small.cols)
 	}
 
 	if testutil.Race {
-		return // 下面量的是分配，-race 下画三万行要二十多秒，不多跑一遍
+		return // -race 下画三万行要二十多秒
 	}
-	// 画起来每帧不再分配行 × 列那么多：以前五帧 500 多 MB，现在二十几 MB（三万个格子自己的元素）。
 	tt := show(t, src+"\n\n正文。\n", nil, testW, 400, false)
 	find(t, tt, "宽格子")
-	var m0, m1 runtime.MemStats
-	runtime.ReadMemStats(&m0)
-	for range 5 {
-		tt.Frame()
-	}
-	runtime.ReadMemStats(&m1)
-	if mb := (m1.TotalAlloc - m0.TotalAlloc) >> 20; mb > 100 {
-		t.Errorf("三万行的表画五帧分配了 %d MB", mb)
-	}
-}
-
-// 只有 <style> 的 HTML 块不占地方：接手 HTML 块（Options.HTML，Grove 的预览总是给）时也一样，下面的标题不多隔一块。
-func TestInvisibleHTMLWithHook(t *testing.T) {
-	src := "# A\n\n<style>p { color: red }</style>\n\n# B\n"
-	y := func(o *Options) float32 {
-		tt := show(t, src, o, testW, 400, false)
-		return find(t, tt, "B").Y
-	}
-	plain := y(nil)
-	hooked := y(&Options{HTML: func(html string) {}}) // Grove 的钩子给 <style> 什么都不画
-	if hooked != plain {
-		t.Fatalf("heading B at %v with Options.HTML, %v without", hooked, plain)
-	}
 }
 
 // 代码块没变就不重新分词、排字（空的也算没变）；主题变化和流式追加只重做该重做的几段。

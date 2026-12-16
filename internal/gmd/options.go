@@ -8,8 +8,6 @@
 package gmd
 
 import (
-	"sync"
-
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -37,12 +35,8 @@ type Options struct {
 	CodeLinkVer func() uint64
 	// Preview 给链接一个悬停的预览卡：返回往卡里画东西的函数，nil 是没有（照常显示地址）。
 	Preview func(dest string) func(tip wui.Element)
-	// LoadImage 读图片（在后台 goroutine 里调，同时最多几张）；Image 给了就先用 Image。读好的留在 Options 里、没有字节上限：
-	// 要管住内存的调用方给 Image、自己管缓存（Grove 的预览就是）。
-	LoadImage func(url string) (wui.ImageSource, error)
 	// Image 取图片（在主线程上调，读好了 ok 为 true，读不出来 err 不为空；还在读返回 false）。排版时问一遍，画的时候再问一遍
 	// 拿像素：视图只记图的大小，像素留多少、挤掉哪些归调用方的缓存。它读的信号变了会再问一遍，不用信号的调用方读好了调 Refresh。
-	// 给了它 LoadImage 就不用了。
 	Image func(url string) (src wui.ImageSource, err error, ok bool)
 	// ImageVer 可选：有图读好了、可能换了就变的信号。给了它，视图只跟着它再问露在窗口里的图，看不见的不问
 	// （问了就算刚用过，调用方的缓存分不出哪些在看）。
@@ -54,13 +48,9 @@ type Options struct {
 	// 钩子在块建的时候跑一次，代码改了要跟着变的在绑定里读 b.Code()。
 	CodeBlock func(b *CodeBlockView)
 	Code      map[string]func(b *CodeBlockView)
-	// WrapCode 让代码块里的长行折行（默认横着滚）。
-	WrapCode bool
 	// Math 画 $$…$$ 的块，InlineMath 把 $…$ 变成段落里的一块（没好返回 false，照 TeX 显示）。
 	Math       func(tex string)
 	InlineMath func(tex string, size float32) (InlineObject, bool)
-	// HTML 接手 HTML 块；nil 时用 gmd 自己的 HTML + CSS 排版（HTMLView）。
-	HTML func(html string)
 	// Block 先看每一块，接手了返回 true（只有图片的段落、带记号的块……）。块变了、它读的信号变了、Refresh 以后再问一遍，
 	// 上一遍做的元素换掉。
 	Block func(d *parser.Document, i int) bool
@@ -75,8 +65,7 @@ type Options struct {
 	// Strings 是视图里的几句文案（Grove 给译好的），空的用英文。
 	Strings Strings
 
-	images sync.Map // url → *imageEntry（LoadImage 的缓存）
-	rev    *wui.Signal[int]
+	rev *wui.Signal[int]
 }
 
 // revision 是 Refresh 动的信号，用它的视图都跟着。只在主线程上用。
