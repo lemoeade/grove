@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -277,46 +276,64 @@ func TestConfinedPathUnixBackslash(t *testing.T) {
 			t.Errorf("Unix 反斜杠 .git 逃逸 %q：real=%q rel=%q err=%v，要 ErrDotGit", target, r, rel, err)
 		}
 	}
+}
 
-	// 4) rawRelative 在 Unix 上不把 '\' 当成路径分隔符
-	if rel, ok := rawRelativeFor("/tmp/repo", `/tmp/repo\.git`, "darwin"); ok || rel != "" {
-		t.Errorf("Unix rawRelative 误把 '\\' 当分隔符：rel=%q ok=%v", rel, ok)
+// 仓库根是符号链接、大小写写得不一样（macOS）的绝对路径也认得出里面的 .git。
+func TestConfinedPathRootAlias(t *testing.T) {
+	base := t.TempDir()
+	root, alias := filepath.Join(base, "repo"), filepath.Join(base, "alias")
+	if err := os.MkdirAll(filepath.Join(root, ".git"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if rel, ok := rawRelativeFor(`/tmp/repo\`, `/tmp/repo\/.git`, "linux"); !ok || rel != ".git" {
-		t.Errorf("Unix rawRelative 误裁掉目录名尾反斜杠：rel=%q ok=%v", rel, ok)
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{root, alias}
+	if up := filepath.Join(base, "REPO"); exists(up) {
+		names = append(names, up)
+	}
+	for _, r := range []string{root, alias} {
+		for _, name := range names {
+			if _, _, err := ConfinedPath(r, name+"/.git/../new.txt"); !errors.Is(err, ErrDotGit) {
+				t.Errorf("仓库 %s，%s/.git/../new.txt：%v，要 ErrDotGit", r, name, err)
+			}
+			if _, rel, err := ConfinedPath(r, name+"/new.txt"); err != nil || rel != "new.txt" {
+				t.Errorf("仓库 %s，%s/new.txt：%q, %v", r, name, rel, err)
+			}
+			if _, _, err := ConfinedPath(r, name+`2/new.txt`); !errors.Is(err, ErrOutsideRoot) {
+				t.Errorf("仓库 %s，%s2/new.txt：%v，要 ErrOutsideRoot", r, name, err)
+			}
+		}
 	}
 }
 
-// 回归测试：Windows UNC 共享根（\\server\share）合法放行，纯盘符相对路径仍拒绝，
-// 跨盘相对根路径（\repo\ok.txt）停留在当前卷而不切回仓库根卷。
-func TestParseWinRawPathUNCAndCrossDrive(t *testing.T) {
-	// UNC 共享根无后续段时应合法
-	volRoot, isAbs, segs, err := parseWinRawPath(`\\server\share`, `D:`, `\\server\share`)
-	if err != nil || !isAbs || volRoot != `\\server\share\` || len(segs) != 0 {
-		t.Fatalf("UNC 根解析不对：volRoot=%q isAbs=%v segs=%q err=%v", volRoot, isAbs, segs, err)
-	}
-	// UNC 共享下子路径
-	volRoot, isAbs, segs, err = parseWinRawPath(`\\server\share\repo\a.go`, `D:`, `\\server\share`)
-	if err != nil || !isAbs || volRoot != `\\server\share\` || !slices.Equal(segs, []string{"repo", "a.go"}) {
-		t.Fatalf("UNC 子路径解析不对：volRoot=%q isAbs=%v segs=%q err=%v", volRoot, isAbs, segs, err)
-	}
-	// 裸盘符 / 盘符相对路径必须继续判越界
-	for _, tc := range []struct{ p, vol string }{
-		{`C:`, `C:`},
-		{`C:relative\file.txt`, `C:`},
+func exists(p string) bool {
+	_, err := os.Lstat(p)
+	return err == nil
+}
+
+// 没清理过的路径怎么拆：Unix 上反斜杠是名字里的字；Windows 的 UNC 共享根放行，C:foo 不收，
+// 没写盘符的（\repo\ok.txt）留在现在的盘，不切回仓库的盘。
+func TestRawSegs(t *testing.T) {
+	for _, c := range []struct {
+		goos, p, vol, curVol string
+		start                string
+		segs                 []string
+		err                  error
+	}{
+		{"linux", "/a//b/../c/", "", "", "/", []string{"a", "b", "..", "c"}, nil},
+		{"darwin", `x\.git/./y`, "", "", "", []string{`x\.git`, ".", "y"}, nil},
+		{"windows", `a/b\..\c`, "", "D:", "", []string{"a", "b", "..", "c"}, nil},
+		{"windows", `\\server\share`, `\\server\share`, "D:", `\\server\share\`, nil, nil},
+		{"windows", `\\server\share\repo\a.go`, `\\server\share`, "D:", `\\server\share\`, []string{"repo", "a.go"}, nil},
+		{"windows", `C:\outside\b`, "C:", "D:", `C:\`, []string{"outside", "b"}, nil},
+		{"windows", `\repo\ok.txt`, "", "C:", `C:\`, []string{"repo", "ok.txt"}, nil},
+		{"windows", "C:", "C:", "D:", "", nil, ErrOutsideRoot},
+		{"windows", `C:relative\file.txt`, "C:", "D:", "", nil, ErrOutsideRoot},
 	} {
-		if _, _, _, err := parseWinRawPath(tc.p, `D:`, tc.vol); !errors.Is(err, ErrOutsideRoot) {
-			t.Errorf("盘符相对路径 %q err=%v，要 ErrOutsideRoot", tc.p, err)
+		start, segs, err := rawSegs(c.p, c.vol, c.curVol, c.goos)
+		if start != c.start || !slices.Equal(segs, c.segs) || !errors.Is(err, c.err) {
+			t.Errorf("%s %q：%q %q %v，要 %q %q %v", c.goos, c.p, start, segs, err, c.start, c.segs, c.err)
 		}
-	}
-	// 跨盘符号链接：第一步落到 C:\outside\b 后当前卷是 C:，第二步目标为 \repo\ok.txt 必须留在 C:\ 而不能切回 D:\
-	vol1, abs1, segs1, err := parseWinRawPath(`C:\outside\b`, `D:`, `C:`)
-	if err != nil || !abs1 || vol1 != `C:\` || !slices.Equal(segs1, []string{"outside", "b"}) {
-		t.Fatalf("第一步跨盘解析不对：vol=%q abs=%v segs=%q err=%v", vol1, abs1, segs1, err)
-	}
-	curVol := strings.TrimRight(vol1, `\`) // 对应 Windows 上 filepath.VolumeName(volRoot) == "C:"
-	vol2, abs2, segs2, err := parseWinRawPath(`\repo\ok.txt`, curVol, "")
-	if err != nil || !abs2 || vol2 != `C:\` || !slices.Equal(segs2, []string{"repo", "ok.txt"}) {
-		t.Fatalf("第二步相对根切错了盘：vol=%q abs=%v segs=%q err=%v", vol2, abs2, segs2, err)
 	}
 }
