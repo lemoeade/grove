@@ -69,7 +69,7 @@ func TestReplaceFileCap(t *testing.T) {
 		t.Fatalf("big.go = %d, want %d", n, limit)
 	}
 	total := 0
-	for s, cnt := range p.setCounts {
+	for s, cnt := range p.counts {
 		if s.lang == lang {
 			total += cnt
 		}

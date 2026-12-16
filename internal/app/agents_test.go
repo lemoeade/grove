@@ -1,10 +1,8 @@
 package app
 
 import (
-	"hash/fnv"
 	"io"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -281,23 +279,14 @@ func TestParseProcs(t *testing.T) {
 	}
 }
 
-// TestFNV64aStringAndSplitEach 核对零分配 FNV-1a 哈希与标准库一致、SplitNode.Each 顺序与 Leaves 一致、parseShellPGIDs 与 foregroundJobs 行为。
-func TestFNV64aStringAndSplitEach(t *testing.T) {
-	for _, s := range []string{"", "hello", "中文终端输出\x1b[32mOK\x1b[0m\n", strings.Repeat("abcdef0123456789", 1024)} {
-		h := fnv.New64a()
-		h.Write([]byte(s))
-		if got, want := fnv64aString(s), h.Sum64(); got != want {
-			t.Fatalf("fnv64aString(%q) = %x, want %x", s[:min(len(s), 20)], got, want)
-		}
-	}
+// TestSplitLeavesAndShellPGIDs 核对拆分树的叶子从左到右、parseShellPGIDs 与 foregroundJobs 行为。
+func TestSplitLeavesAndShellPGIDs(t *testing.T) {
 	tree := &SplitNode[int]{
 		A: &SplitNode[int]{A: &SplitNode[int]{Leaf: 1}, B: &SplitNode[int]{Leaf: 2}},
 		B: &SplitNode[int]{Leaf: 3},
 	}
-	var got []int
-	tree.Each(func(v int) { got = append(got, v) })
-	if !slices.Equal(got, tree.Leaves()) {
-		t.Fatalf("Each = %v, want %v", got, tree.Leaves())
+	if got := tree.Leaves(); !slices.Equal(got, []int{1, 2, 3}) {
+		t.Fatalf("Leaves = %v", got)
 	}
 	if rows := parseShellPGIDs("  PID  PGID TPGID\n  900   900   950\n  901   901   901\n"); len(rows) != 2 || rows[900].tpgid != 950 || rows[901].pgid != 901 {
 		t.Fatalf("parseShellPGIDs = %+v", rows)

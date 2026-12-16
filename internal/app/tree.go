@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"container/heap"
 	"context"
 	"maps"
 	"slices"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
@@ -315,45 +315,27 @@ func (h repoHit) rank() int64 {
 
 // topHits 是一边匹配一边留着的最好的 files.FilterCap 个：h 是堆，最差的那个在 h[0]，比它好的才换进来；seen 是匹配到了几个。
 type topHits struct {
-	h    []repoHit
+	h    hitHeap
 	seen int32
 }
 
 func (t *topHits) offer(x repoHit) {
 	t.seen++
-	h := t.h
-	if len(h) < files.FilterCap {
-		h = append(h, x)
-		for i := len(h) - 1; i > 0; { // 往上浮：比父节点差就换上去
-			p := (i - 1) / 2
-			if h[p].rank() <= h[i].rank() {
-				break
-			}
-			h[p], h[i] = h[i], h[p]
-			i = p
-		}
-		t.h = h
-		return
-	}
-	if x.rank() <= h[0].rank() {
-		return
-	}
-	h[0] = x
-	for i := 0; ; { // 往下沉：换到更差的那个子节点的位置
-		m, l := i, 2*i+1
-		if l < len(h) && h[l].rank() < h[m].rank() {
-			m = l
-		}
-		if r := l + 1; r < len(h) && h[r].rank() < h[m].rank() {
-			m = r
-		}
-		if m == i {
-			break
-		}
-		h[i], h[m] = h[m], h[i]
-		i = m
+	if len(t.h) < files.FilterCap {
+		heap.Push(&t.h, x)
+	} else if x.rank() > t.h[0].rank() {
+		t.h[0] = x
+		heap.Fix(&t.h, 0)
 	}
 }
+
+type hitHeap []repoHit
+
+func (h hitHeap) Len() int           { return len(h) }
+func (h hitHeap) Less(i, j int) bool { return h[i].rank() < h[j].rank() }
+func (h hitHeap) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *hitHeap) Push(x any)        { *h = append(*h, x.(repoHit)) }
+func (h *hitHeap) Pop() any          { panic("topHits 只换最差的，不往外拿") }
 
 // filtering 是筛选框里有字（只有空格不算，和 fuzzy.New 去掉的一样）。
 func filtering(q string) bool { return strings.TrimSpace(q) != "" }
@@ -418,109 +400,6 @@ func (tr TreeMod) TreeRowAt(i int) (TreeRow, bool) {
 		return TreeRow{}, false
 	}
 	return rows[i], true
-}
-
-// LoadFiles 在后台（重）读仓库的文件列表，并上应用里新建的空目录和被忽略的文件（Files.Extra）。
-// 普通文件夹（还没读状态的也是：ls-files 失败了再看）直接列目录。
-func (tr TreeMod) LoadFiles(r *Repo) {
-	gen := FilesOf(r).Start()
-	extra := maps.Clone(FilesOf(r).Extra)
-	plain := r.Plain
-	nested := r.Wt.Nested()
-	showIgnored := tr.a.W.Shared.Settings.ShowIgnored
-	tr.a.Ws.Tree.ignoredOn = showIgnored
-	base := tr.excludeBase()
-	up := tr.a.W.Update
-	// 包级开关在主线程上读好，后台 goroutine 只用局部的：测试会换 lsFiles、改 files.MaxEmptyScan，
-	// 上一个测试的 goroutine 可能还在跑
-	ls, maxScan := tr.a.W.Proc.LsFiles, files.MaxEmptyScan
-	tr.repos().readyAsk(r, readyTree)
-	t0 := time.Now()
-	// 不用 core.Go：回主线程两次（先贴文件列表，再补空目录）
-	core.Spawn(func() {
-		var paths, dirs, ignored, ignoredDirs, cands []string
-		var haveIgnored bool
-		var err error
-		ex, exKey := repoExclude(r.Root, base)
-		hide := ex.Matcher()
-		hidden := 0
-		if !plain {
-			var l git.Listing
-			l, err = ls(r.Ctx(), r.Root)
-			paths, cands = l.Paths, slices.Concat(l.Links, l.Others) // 符号链接：已跟踪的看索引，未跟踪的才看磁盘
-			plain = err != nil && r.Ctx().Err() == nil && git.NotRepo(r.Root)
-			if err == nil && showIgnored {
-				if ig, ierr := git.LsIgnored(r.Ctx(), r.Root); ierr == nil { // 读不到只是不显示
-					ignored, haveIgnored = ig, true
-					for _, p := range ig {
-						if strings.HasSuffix(p, "/") {
-							ignoredDirs = append(ignoredDirs, p)
-						}
-					}
-				}
-			}
-			// 未跟踪的嵌套仓库（不在工作区里的那种）不归这个仓库管：像被忽略的目录那样灰着列，展开时从磁盘读一层
-			for _, d := range l.Nested {
-				if !slices.Contains(ignored, d+"/") {
-					ignored = append(ignored, d+"/")
-				}
-			}
-			ignored = dropNested(ignored, nested)
-		}
-		if plain {
-			// 不往里走的 node_modules、点开头的目录当被忽略的目录列（不管"显示被忽略的文件"）
-			paths, dirs, cands, ignored, err = files.Walk(r.Ctx(), r.Root)
-		}
-		var links map[string]files.Link
-		if err == nil {
-			var more []string
-			paths, more, extra = files.WithExtra(r.Root, paths, extra)
-			dirs = append(dirs, more...)
-			paths, dirs = dropNested(paths, nested), dropNested(dirs, nested)
-			var n1, n2, n3 int // files.exclude（exclude.go）：目录合了底下整棵去掉
-			paths, n1 = hide.Filter(paths)
-			dirs, n2 = hide.Filter(dirs)
-			ignored, n3 = hide.Filter(ignored)
-			cands, _ = hide.Filter(cands)
-			hidden = n1 + n2 + n3
-			links = files.ReadLinks(r.Root, dropNested(cands, nested))
-		}
-		took := time.Since(t0)
-		scan := err == nil && !plain && len(paths) <= maxScan
-		up(func() {
-			if FilesOf(r).Done(gen, paths, err, ignored, dirs...) {
-				defer tr.repos().readyTreeDone(r, took, FilesOf(r).Count, hidden, scan)
-				if err == nil {
-					FilesOf(r).Extra, FilesOf(r).Links = extra, links
-					TreeOf(r).exclude, TreeOf(r).excludeKey, TreeOf(r).Excluded = ex, exKey, hidden
-				}
-				if tr.a.Ws.Tree.Edit != nil && tr.a.Ws.Tree.Edit.Repo == r {
-					tr.selectEditRow() // 输入框是在文件列表读到之前开的
-				}
-				tr.lsp().defFilesLoaded() // 跳到定义在等文件列表
-				if q := tr.a.Ws.Tree.revealLater; q != nil && q.repo == r {
-					tr.a.Ws.Tree.revealLater = nil
-					switch {
-					case !q.follow:
-						tr.Reveal(r, q.rel)
-					case tr.treeShown() && tr.a.Ws.Tree.Edit == nil && FilesOf(r).Has(q.rel):
-						tr.revealIn(r, q.rel, true)
-					}
-				}
-			}
-		})
-		if err != nil || plain || len(paths) > maxScan {
-			return // 普通文件夹的空目录 Walk 已经列了
-		}
-		t1 := time.Now()
-		empty, _ := hide.Filter(emptyDirs(r.Ctx(), r.Root, nested, showIgnored, ignoredDirs, haveIgnored)) // 树先画出来，空目录随后补上
-		// 另起一个变量：上面那个闭包可能还没在界面线程上跑，它读的 took 不能再改
-		emptyTook := time.Since(t1)
-		up(func() {
-			FilesOf(r).SetEmpty(gen, empty)
-			tr.repos().readyStep(r, readyEmpty, emptyTook)
-		})
-	})
 }
 
 // emptyDirs 是整棵找到的空目录（files.FindEmptySkip）：被忽略的目录（git ls-files --directory 列出来的 node_modules/ 那样的）

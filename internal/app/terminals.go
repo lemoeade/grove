@@ -43,8 +43,6 @@ type Terminals struct {
 	Rename     *TermRename       // 正在改名的终端标签，nil 为没有
 	pidPolling bool              // 在后台找排队的格的 shell 进程号（pollPids；队是几个窗口共用的，procState.claim.wait）
 	home       *Repo             // 没有仓库时（空工作区）终端所在的家目录，不在 Repos 里，见 TermRepo
-	agentCfg   string            // 上次解析的 Settings.AgentNames，未变时零分配复用 agentExtra
-	agentExtra []string          // 设置里额外配置的 agent 命令名（不含 DefaultAgents）
 	realCache  map[string]string // 路径 → git.RealPath 缓存（最多 64 条，避免每帧反复 EvalSymlinks）
 	realAt     time.Time         // 上次重建 realCache 的时刻
 }

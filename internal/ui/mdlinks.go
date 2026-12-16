@@ -15,41 +15,27 @@ import (
 
 // 这个文件是预览里链接的右键菜单和悬停提示：网址、#标题、相对的文件。
 
-// lineSuffixStart 返回 s 末尾 ":行" 或 ":行:列" 后缀的起始下标；没有返回 -1（零分配替代正则 :\d+(:\d+)?$）。
+// lineSuffixStart 返回 s 末尾 ":行" 或 ":行:列" 后缀的起始下标；没有返回 -1。
 func lineSuffixStart(s string) int {
-	j := len(s)
-	for j > 0 && s[j-1] >= '0' && s[j-1] <= '9' {
-		j--
+	cut := func(s string) int { // s 末尾 ":数字" 的起始下标
+		rest := strings.TrimRight(s, "0123456789")
+		if rest == s || !strings.HasSuffix(rest, ":") {
+			return -1
+		}
+		return len(rest) - 1
 	}
-	if j == len(s) || j == 0 || s[j-1] != ':' {
-		return -1
+	at := cut(s)
+	if at > 0 {
+		if line := cut(s[:at]); line >= 0 {
+			return line
+		}
 	}
-	pos := j - 1
-	k := pos
-	for k > 0 && s[k-1] >= '0' && s[k-1] <= '9' {
-		k--
-	}
-	if k < pos && k > 0 && s[k-1] == ':' {
-		pos = k - 1
-	}
-	return pos
+	return at
 }
 
-// hasPrefixFoldASCII 不分配地判断 s 是否以全小写 ASCII 前缀 prefix 开头。
-func hasPrefixFoldASCII(s, prefix string) bool {
-	if len(s) < len(prefix) {
-		return false
-	}
-	for i := 0; i < len(prefix); i++ {
-		c := s[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
-		}
-		if c != prefix[i] {
-			return false
-		}
-	}
-	return true
+// hasPrefixFold 是 s 以 prefix 开头（不分大小写）。
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
 }
 
 // mdLinkRawPath 把本地文件链接剥掉 file:、#片段、?查询、:行:列并解 %xx；网址、#标题、其它协议返回 false。
@@ -59,7 +45,7 @@ func mdLinkRawPath(u string) (string, bool) {
 	}
 	isFile := false
 	if i := strings.IndexByte(u, ':'); i > 1 {
-		if hasPrefixFoldASCII(u, "file:") {
+		if hasPrefixFold(u, "file:") {
 			isFile = true
 		} else if !filepath.IsAbs(u) && lineSuffixStart(u[i:]) != 0 {
 			return "", false
@@ -67,7 +53,7 @@ func mdLinkRawPath(u string) (string, bool) {
 	}
 	p := u
 	if isFile {
-		if hasPrefixFoldASCII(p, "file://") {
+		if hasPrefixFold(p, "file://") {
 			p = p[len("file://"):]
 		} else {
 			p = p[len("file:"):]

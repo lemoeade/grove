@@ -1,12 +1,12 @@
 package app
 
 import (
-	"cmp"
 	"context"
-	"github.com/lemoeade/grove/internal/repo"
 	"slices"
-	"strings"
 	"time"
+	"unsafe"
+
+	"github.com/lemoeade/grove/internal/repo"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -31,13 +31,12 @@ type HistPanel struct {
 	AllSel int      // "所有仓库"视图里选中的行，-1 为无
 
 	LocalPath  string
-	LocalRows  []history.Entry // LocalPath 的条目（旧的在前，界面倒着列）
-	LocalSel   int             // 选中的行（倒序后的下标），-1 为无
-	localUsage localUsage      // 设置页那行的占用（后台算）
-	deleted    deletedList     // ">restore " 列的删掉的文件（面板这次打开后在后台读一次）
-	allCache   allHistCache    // AllHistRows 的缓存（任意输入变化或跨天时重算）
-	lineBlame  lineBlameRun    // 正在为光标所在行读的 blame（blame.go）
-	qCache     histQueryCache  // ParseHistQuery 缓存（HistQueryErr 每帧调用避免重复跑正则）
+	LocalRows  []history.Entry      // LocalPath 的条目（旧的在前，界面倒着列）
+	LocalSel   int                  // 选中的行（倒序后的下标），-1 为无
+	localUsage localUsage           // 设置页那行的占用（后台算）
+	deleted    deletedList          // ">restore " 列的删掉的文件（面板这次打开后在后台读一次）
+	allCache   rowCache[AllHistRow] // AllHistRows 上次的行
+	lineBlame  lineBlameRun         // 正在为光标所在行读的 blame（blame.go）
 }
 
 func (h *HistPanel) init()  { h.AllSel, h.LocalSel = -1, -1 }
@@ -59,16 +58,6 @@ func (h *History) reset() {
 
 // selRef 是历史列表选中行的绑定（ListSel）。
 func (h *History) selRef() *int { return &h.Sel }
-
-// withPrefix 是读到的 HEAD 往前的提交里哈希以 short 开头的那个。
-func (h *History) withPrefix(short string) (string, bool) {
-	for _, c := range h.Commits {
-		if strings.HasPrefix(c.Hash, short) {
-			return c.Hash, true
-		}
-	}
-	return "", false
-}
 
 func histExtKey() repo.ExtKey[History] { return repo.ExtKey[History]{Name: "app.hist"} }
 
@@ -119,7 +108,7 @@ type History struct {
 	// unpushed 是当前分支的历史读到的那些里没推送的（读了不止 git.MaxUnpushed 条时另列的，见 HistMod.Unpushed）；
 	// 没另列时为 nil
 	unpushed  map[string]bool
-	rowsCache histRowsCache // HistRows 的缓存（提交、展开、比较、本地历史或日期段变化时重算）
+	rowsCache rowCache[HistRow] // HistRows 上次的行
 }
 
 // Unpushed 是提交 hash 在 HEAD 往前、还没在任何远程分支里（历史里标"未推送"）。仓库的 Extra 只列最新的
@@ -231,110 +220,46 @@ func Bucket(d, now time.Time) (n int, start time.Time) {
 	return 10 + (now.Year()*12 + int(now.Month())) - (d.Year()*12 + int(d.Month())), time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.Local)
 }
 
-// dayStamp 是本地日期和时区偏移：Bucket 依赖本地当天日期，跨天或切时区时缓存失效。
-type dayStamp struct {
-	year, yday, off int
-}
-
-func dayStampOf(now time.Time) dayStamp {
-	now = now.Local()
-	_, off := now.Zone()
-	return dayStamp{now.Year(), now.YearDay(), off}
-}
-
-// bucketClock 预先算好某一刻对应的日期段边界（Unix 秒），避免在遍历提交列表时对每条提交反复调 time.Now / Local / AddDate。
+// bucketClock 是某一刻的各日期段的开头，列几万条提交时不用每条都从 now 算一遍：bucket(d) 和 Bucket(d, now) 的段号一样。
 type bucketClock struct {
-	today, yesterday, week, lastWeek, month int64
-	ym                                      int
+	now    time.Time
+	starts [5]time.Time // 今天、昨天、本周、上周、本月
 }
 
 func newBucketClock(now time.Time) bucketClock {
 	now = now.Local()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	week := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7)) // 这周一
-	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
-	return bucketClock{
-		today:     today.Unix(),
-		yesterday: today.AddDate(0, 0, -1).Unix(),
-		week:      week.Unix(),
-		lastWeek:  week.AddDate(0, 0, -7).Unix(),
-		month:     month.Unix(),
-		ym:        now.Year()*12 + int(now.Month()),
-	}
+	return bucketClock{now, [...]time.Time{
+		today, today.AddDate(0, 0, -1), week, week.AddDate(0, 0, -7),
+		time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local),
+	}}
 }
 
 func (bc bucketClock) bucket(d time.Time) int {
-	return bc.bucketSec(d.Unix(), d)
-}
-
-func (bc bucketClock) bucketSec(sec int64, d time.Time) int {
-	switch {
-	case sec >= bc.today:
-		return 0
-	case sec >= bc.yesterday:
-		return 1
-	case sec >= bc.week:
-		return 2
-	case sec >= bc.lastWeek:
-		return 3
-	case sec >= bc.month:
-		return 4
+	for n, start := range bc.starts {
+		if !d.Before(start) {
+			return n
+		}
 	}
 	d = d.Local()
-	return 10 + bc.ym - (d.Year()*12 + int(d.Month()))
+	return 10 + (bc.now.Year()*12 + int(bc.now.Month())) - (d.Year()*12 + int(d.Month()))
 }
 
-type histRowsKey struct {
-	uncommitted bool
-	commitsPtr  *git.Commit
-	commitsLen  int
-	firstHash   string
-	lastHash    string
-	done        bool
-	expRev      int
-	expOpen     int
-	expFiles    int
-	cmpPtr      *Compare
-	cmpOpen     bool
-	cmpFiles    int
-	localPtr    *history.Entry
-	localLen    int
-	localLastT  int64
-	day         dayStamp
+// dayDeps 是日期段头由哪些东西定：本地的今天和时区（过了半夜、换了时区要重排）。
+func dayDeps(now time.Time) []any {
+	_, off := now.Local().Zone()
+	return []any{now.Local().Format(time.DateOnly), off}
 }
 
-type histRowsCache struct {
-	valid bool
-	key   histRowsKey
-	rows  []HistRow
-}
-
-func histRowsKeyOf(r *Repo, h *History, now time.Time) histRowsKey {
-	k := histRowsKey{
-		uncommitted: uncommittedRow(r),
-		commitsLen:  len(h.Commits),
-		done:        h.Done,
-		expRev:      h.Exp.rev,
-		expOpen:     len(h.Exp.Open),
-		expFiles:    len(h.Exp.files),
-		cmpPtr:      h.Compare,
-		localLen:    len(h.Local),
-		day:         dayStampOf(now),
+// histDeps 是仓库 r 的历史列出哪些提交、展开着哪些文件由哪些东西定。
+func histDeps(r *Repo) []any {
+	h := HistOf(r)
+	deps := []any{r, h.Loaded, h.Done, h.Err != nil, unsafe.SliceData(h.Commits), len(h.Commits), h.Exp.rev}
+	if n := len(h.Commits); n > 0 {
+		deps = append(deps, h.Commits[0].Hash, h.Commits[n-1].Hash)
 	}
-	if len(h.Commits) > 0 {
-		k.commitsPtr = &h.Commits[0]
-		k.firstHash = h.Commits[0].Hash
-		k.lastHash = h.Commits[len(h.Commits)-1].Hash
-	}
-	if h.Compare != nil {
-		k.cmpOpen = h.Compare.Open
-		k.cmpFiles = len(h.Compare.Files)
-	}
-	if len(h.Local) > 0 {
-		k.localPtr = &h.Local[0]
-		k.localLastT = h.Local[len(h.Local)-1].T
-	}
-	return k
+	return deps
 }
 
 // uncommittedRow 是历史列表第一行要不要"未提交的改动"：这个仓库自己的历史、工作区干净时没有这一行。
@@ -354,17 +279,21 @@ func keepRowSel(r *Repo, had bool) {
 	}
 }
 
-// HistRows 是历史列表现在的行（缓存结果，输入或日期变化时重算）。
+// HistRows 是历史列表现在的行。没变时给的是同一片，调用的人不能改它。
 func HistRows(r *Repo) []HistRow {
-	h := HistOf(r)
-	now := time.Now()
-	key := histRowsKeyOf(r, h, now)
-	if h.rowsCache.valid && h.rowsCache.key == key {
-		return h.rowsCache.rows
+	h, now := HistOf(r), time.Now()
+	deps := append(dayDeps(now), uncommittedRow(r), h.Compare, unsafe.SliceData(h.Local), len(h.Local))
+	if cp := h.Compare; cp != nil {
+		deps = append(deps, cp.Open, len(cp.Files))
 	}
+	return h.rowsCache.get(append(deps, histDeps(r)...), func() []HistRow { return buildHistRows(r, now) })
+}
+
+func buildHistRows(r *Repo, now time.Time) []HistRow {
+	h := HistOf(r)
 	rows := make([]HistRow, 0, 2+len(h.Commits)+len(h.Exp.Files))
 	// 展开的几个提交的文件各自跟在它下面（File 是 FilesOf(那个提交) 的下标）
-	if key.uncommitted {
+	if uncommittedRow(r) {
 		rows = append(rows, HistRow{-1, -1})
 	}
 	if cp := h.Compare; cp != nil {
@@ -401,7 +330,6 @@ func HistRows(r *Repo) []HistRow {
 	if h.Done || len(h.Commits) == 0 {
 		local(time.Time{})
 	}
-	h.rowsCache = histRowsCache{valid: true, key: key, rows: rows}
 	return rows
 }
 
@@ -435,199 +363,6 @@ func (hm HistMod) LoadHistory(r *Repo, reset bool) { hm.loadHistory(r, reset, fa
 // reloadHistory 是 .git 里有东西变了、跟着重读第一页：分支、标签、HEAD 都没动（只是暂存、git status 改写了 index）时
 // 历史还是那些，不跑 git log——提交多又没有 commit-graph 的仓库里，它是一次刷新里最慢的一条。must 是一定要重读（⌘R）。
 func (hm HistMod) reloadHistory(r *Repo, must bool) { hm.loadHistory(r, true, !must) }
-
-// loadHistory 是 LoadHistory；ifMoved 是引用和上次读时一样就留着读好的。
-func (hm HistMod) loadHistory(r *Repo, reset, ifMoved bool) {
-	h := HistOf(r)
-	if r.Plain {
-		return
-	}
-	if h.Loading && !reset {
-		return
-	}
-	gen := h.gen.Next()
-	h.Loading = true
-	skip := 0
-	if !reset {
-		skip = h.src.read
-	}
-	agent := hm.a.Ws.Hist.Agent
-	ci, file := histKey(r)
-	var selHash, selPath string
-	var selLocal int64 // 选着的本地历史那条的 T
-	if ci == LocalRow && file >= 0 && file < len(h.Local) {
-		selLocal = h.Local[file].T
-	}
-	if ci >= 0 {
-		selHash = h.Commits[ci].Hash
-		if fs, ok := h.FilesOf(selHash); ok && file >= 0 && file < len(fs) {
-			selPath = fs[file].Path
-		}
-	}
-	q, hq := hm.logQuery(r)
-	raw := strings.TrimSpace(hm.a.Ws.Hist.Query)
-	// 按同样的条件重读（仓库变了刷新）：读过几页就重读几页，"再读"读出来的、选在后面几页的提交都还在；换了筛选只读第一页
-	count := git.LogPage
-	keep := "" // 读好的历史对着的引用：现在还是这样就不重读
-	if reset && h.Loaded && h.Err == nil && h.src == (histSrc{query: raw, path: q.Path, ref: q.Rev, all: q.All, agent: agent, read: h.src.read, refs: h.src.refs}) {
-		count = max(1, (h.src.read+git.LogPage-1)/git.LogPage) * git.LogPage
-		if ifMoved && !q.Narrowed() { // 搜索条件里的日期可以是相对今天的，照样重读
-			keep = h.src.refs
-		}
-	}
-	hm.repos().readyAsk(r, readyHist)
-	t0 := time.Now()
-	// 当前分支的历史（--date-order，和 git.UnpushedN 同一个次序）读到的比仓库 Extra 列的没推送的多：读到几条就列几个，
-	// 不然更老的没推送的提交当成推送过（没有"未推送"标记，"在网页上打开"能点、打开是 404）
-	plainHead := q.Rev == "" && !q.All && q.Path == "" && len(q.Paths) == 0 && !q.Narrowed()
-	listUnpushed := plainHead && r.Extra.HasRemote && skip+count > git.MaxUnpushed
-	if listUnpushed && h.unpushed == nil { // 上次读时还不知道有远端，没列
-		keep = ""
-	}
-	const histFirstBatch = 50
-	scope := repoScope(hm.a, r)
-	firstBatch := 0
-	earlyShown := 0 // 先摆出来的首批有几条（主线程上读写）：整页读失败时它们还在，再读从它们后面接
-	if reset && skip == 0 && count > histFirstBatch && scope.Up != nil && !agent && len(h.Commits) == 0 {
-		firstBatch = histFirstBatch
-	}
-	core.Go(scope, func(ctx context.Context) (histPage, error) {
-		var refs string // 先记指纹再读：读的时候又变了的，下次对不上，会重读
-		if reset {
-			if refs = git.RefStamp(ctx, r.Root); refs != "" && refs == keep {
-				return histPage{same: true}, nil
-			}
-		}
-		var head string // 开着"所有分支"时提交图把泳道 0 留给它（看工作树的历史时是那个工作树的 HEAD）
-		if reset && q.All {
-			head = git.RevHash(ctx, r.Root, cmp.Or(q.Rev, "HEAD"))
-		}
-		bad := hq.resolveDates(ctx, r.Root, &q)
-		var onFirst func([]git.Commit)
-		if firstBatch > 0 {
-			onFirst = func(early []git.Commit) {
-				if ctx.Err() != nil {
-					return
-				}
-				scope.Up(func() {
-					if !h.gen.Is(gen) || r.Gone() || len(h.Commits) != 0 {
-						return
-					}
-					h.Commits = early
-					earlyShown = len(early)
-					h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
-					h.lanes.Reserve(head)
-					if !q.Narrowed() && q.Path == "" {
-						h.Graph = make([]graph.Row, 0, len(early))
-						for _, c := range early {
-							row := h.lanes.Next(c.Hash, c.Parents)
-							h.Graph = append(h.Graph, row)
-							h.GraphW = max(h.GraphW, row.Width())
-						}
-					}
-				})
-			}
-		}
-		cs, err := git.LogStream(ctx, r.Root, skip, count, q, firstBatch, onFirst)
-		var unpushed map[string]bool
-		if err == nil && listUnpushed {
-			unpushed, _, _ = git.UnpushedN(ctx, r.Root, skip+count) // 读不了就算了：退回 Extra 列的那些
-		}
-		took := time.Since(t0)
-		return histPage{head: head, bad: bad, cs: cs, took: took, unpushed: unpushed, refs: refs}, err
-	}, func(p histPage, err error) {
-		head, bad, cs, took := p.head, p.bad, p.cs, p.took
-		if !h.gen.Is(gen) || r.Gone() {
-			return
-		}
-		hm.repos().readyStep(r, readyHist, took)
-		// 选中的提交 / 文件还在就还选着它
-		keepSel := func() {
-			if selHash != "" {
-				ci := slices.IndexFunc(h.Commits, func(c git.Commit) bool { return c.Hash == selHash })
-				file := -1
-				if fs, ok := h.ShownFiles(selHash); ok && selPath != "" {
-					file = slices.IndexFunc(fs, func(c git.Change) bool { return c.Path == selPath })
-				}
-				setHistSel(r, ci, file)
-			}
-			if selLocal != 0 {
-				setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selLocal }))
-			}
-		}
-		if p.same { // 提交还是那些，本地历史可能多了
-			h.Loading = false
-			hm.readLocal(r)
-			keepSel()
-			hm.findWanted(r)
-			return
-		}
-		h.Loading, h.Loaded, h.Err = false, true, err
-		h.src.query, h.src.path, h.src.all, h.src.ref, h.BadDates, h.src.agent = raw, q.Path, q.All, q.Rev, bad, agent
-		if err != nil {
-			h.want.hash = ""
-			if earlyShown > 0 && len(h.Commits) == earlyShown {
-				// 首批已经摆出来了：记成读过这么多，"再读"从后面接（不然按 skip=0 再读一遍，前 50 条重复）
-				h.src.read = earlyShown
-			}
-			return
-		}
-		n := len(cs)
-		if agent { // 只看 agent 写的：读一页再筛，提交不连续，和搜索一样不算提交图
-			cs = slices.DeleteFunc(cs, func(c git.Commit) bool { return c.Agent == "" })
-		}
-		if reset || p.unpushed != nil {
-			h.unpushed = p.unpushed // 列的是读到的全部（skip+count 个）：接着读的那页也换掉整份
-		}
-		if reset {
-			h.src.read, h.src.refs = n, p.refs
-			h.Commits = cs
-			h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
-			h.lanes.Reserve(head)
-			hm.readLocal(r)
-		} else {
-			h.src.read += n
-			h.Commits = append(h.Commits, cs...)
-		}
-		if !agent && !q.Narrowed() && q.Path == "" && len(h.Graph) == len(h.Commits)-len(cs) {
-			// 上一页的 Lanes 接着算；汇入时会改上一页最后一行的 Edges（Graph 里存的就是那一份）
-			h.Graph = slices.Grow(h.Graph, len(cs))
-			for _, c := range cs {
-				row := h.lanes.Next(c.Hash, c.Parents)
-				h.Graph = append(h.Graph, row)
-				h.GraphW = max(h.GraphW, row.Width())
-			}
-		}
-		h.Done = n < count
-		// 展开着的提交不在新读的里面了（换了筛选、改写了历史）就收起；还在的不用重读文件（提交不会变）
-		if reset {
-			for hash := range h.Exp.Open {
-				if !slices.ContainsFunc(h.Commits, func(c git.Commit) bool { return c.Hash == hash }) {
-					delete(h.Exp.Open, hash)
-					h.Exp.rev++
-				}
-			}
-			if !h.Exp.Open[h.Exp.Expanded] {
-				h.Exp.Expanded = ""
-			}
-			h.syncCur()
-			keepSel()
-		}
-		hm.findWanted(r)
-	})
-}
-
-// histPage 是后台读到的一页历史：提交图泳道 0 留给的 HEAD、认不出的日期、提交、读了多久，
-// 读到的当前分支历史里没推送的（History.unpushed；没另列为 nil）、读第一页之前的 git.RefStamp。same 是引用没动、没读。
-type histPage struct {
-	head     string
-	bad      []string
-	cs       []git.Commit
-	took     time.Duration
-	unpushed map[string]bool
-	refs     string
-	same     bool
-}
 
 // CommitFiles 是仓库 r 的历史里读过的提交 hash 改的文件。
 func (hm HistMod) CommitFiles(r *Repo, hash string) ([]git.Change, bool) {
@@ -903,303 +638,82 @@ func (row AllHistRow) Key() any {
 // Commit 是这一行的提交（AllCommit / AllFile / AllDay）。
 func (row AllHistRow) Commit() git.Commit { return HistOf(row.Repo).Commits[row.CI] }
 
-type allRepoSnap struct {
-	r          *Repo
-	dirty      bool
-	skip       bool
-	loaded     bool
-	done       bool
-	commitsPtr *git.Commit
-	commitsLen int
-	firstHash  string
-	lastHash   string
-	expRev     int
-	expOpen    int
-	expFiles   int
-}
-
-type allHistCache struct {
-	valid bool
-	day   dayStamp
-	lang  string
-	repos []allRepoSnap
-	rows  []AllHistRow
-	shown int
-}
-
-func allRepoSnapOf(r *Repo, h *History) allRepoSnap {
-	s := allRepoSnap{
-		r:          r,
-		dirty:      r.Loaded && r.Err == nil && r.Status.Count > 0,
-		skip:       r.Plain || r.Err != nil || h.Err != nil,
-		loaded:     h.Loaded,
-		done:       h.Done,
-		commitsLen: len(h.Commits),
-		expRev:     h.Exp.rev,
-		expOpen:    len(h.Exp.Open),
-		expFiles:   len(h.Exp.files),
-	}
-	if len(h.Commits) > 0 {
-		s.commitsPtr = &h.Commits[0]
-		s.firstHash = h.Commits[0].Hash
-		s.lastHash = h.Commits[len(h.Commits)-1].Hash
-	}
-	return s
-}
-
-// AllHistRows 是"所有仓库"视图现在的行（结果缓存在 HistPanel 上，见 AllHistRowsWithShown）。
+// AllHistRows 是"所有仓库"视图现在的行：先一段"未提交的改动"（有改动的仓库各一行，都干净就没有这段），再是各仓库
+// 读到的提交按时间合并。没变时给的是同一片，调用的人不能改它。
 func (hm HistMod) AllHistRows() []AllHistRow {
-	rows, _ := hm.AllHistRowsWithShown()
+	now := time.Now()
+	deps := append(dayDeps(now), i18n.Lang())
+	for _, r := range hm.a.Ws.Repos {
+		deps = append(deps, r.Loaded, r.Err != nil, r.Plain, r.Status.Count > 0)
+		deps = append(deps, histDeps(r)...)
+	}
+	return hm.a.Ws.Hist.allCache.get(deps, func() []AllHistRow {
+		return hm.appendAllCommits(hm.allDirtyRows(), now)
+	})
+}
+
+// allDirtyRows 是"未提交的改动"那段，连着它后面"提交"的段头。
+func (hm HistMod) allDirtyRows() []AllHistRow {
+	var rows []AllHistRow
+	for _, r := range hm.a.Ws.Repos {
+		if r.Loaded && r.Err == nil && r.Status.Count > 0 {
+			if len(rows) == 0 {
+				rows = append(rows, AllHistRow{Kind: AllHeader, Title: i18n.T("未提交的改动")})
+			}
+			rows = append(rows, AllHistRow{Kind: AllDirty, Repo: r})
+		}
+	}
+	if len(rows) > 0 {
+		rows = append(rows, AllHistRow{Kind: AllHeader, Title: i18n.T("提交")})
+	}
 	return rows
 }
 
-// AllHistRowsWithShown 是"所有仓库"视图现在的行和排出来的提交数（O(1) 命中缓存）：
-// 先一段"未提交的改动"（有改动的仓库各一行，都干净就没有这段），再是各仓库读到的提交按时间合并
-// （每个仓库自己的顺序不变），换一个日期段（Bucket）先是一个段头。有仓库读到的那页用完了、后面还有没读的，
-// 就停在那里：再往下的提交可能比它没读的那些早，等"再读"读了下一页再接着排，免得顺序错。
-// 结果缓存在 HistPanel 上，输入、语言或日期变化时才重算。
-func (hm HistMod) AllHistRowsWithShown() ([]AllHistRow, int) {
-	rs := hm.a.Ws.Repos
-	now := time.Now()
-	day := dayStampOf(now)
-	lang := i18n.Lang()
-	cache := &hm.a.Ws.Hist.allCache
-
-	if cache.valid && cache.day == day && cache.lang == lang && len(cache.repos) == len(rs) {
-		hit := true
-		for i, r := range rs {
-			if allRepoSnapOf(r, HistOf(r)) != cache.repos[i] {
-				hit = false
-				break
-			}
-		}
-		if hit {
-			return cache.rows, cache.shown
+// appendAllCommits 把各仓库读到的提交按时间合并加到 rows 后面（每个仓库自己的顺序不变，同一时刻的按仓库的顺序），
+// 换一个日期段（Bucket）先是一个段头。有仓库读到的那页用完了、后面还有没读的，就停在那里：再往下的提交可能比它没读的
+// 那些早，等"再读"读了下一页再接着排，免得顺序错。
+func (hm HistMod) appendAllCommits(rows []AllHistRow, now time.Time) []AllHistRow {
+	type source struct {
+		r    *Repo
+		h    *History
+		next int // 下一个没排的提交
+	}
+	var srcs []*source
+	for _, r := range hm.a.Ws.Repos {
+		if h := HistOf(r); !r.Plain && r.Err == nil && h.Err == nil { // 普通文件夹没有历史，读不了的仓库不挡别的
+			srcs = append(srcs, &source{r: r, h: h})
 		}
 	}
-	var hsBuf [16]*History
-	var hs []*History
-	if len(rs) <= len(hsBuf) {
-		hs = hsBuf[:len(rs)]
-	} else {
-		hs = make([]*History, len(rs))
-	}
-	var reposBuf [8]mergeRepo
-	mrepos := reposBuf[:0]
-	var nodesBuf [8]mergeNode
-	nodes := nodesBuf[:0]
-	if len(rs) > len(reposBuf) {
-		mrepos = make([]mergeRepo, 0, len(rs))
-		nodes = make([]mergeNode, 0, len(rs))
-	}
-	dirtyCount := 0
-	blocked := false
-	estCommits := 0
-	estExpFiles := 0
-	for i, r := range rs {
-		h := HistOf(r)
-		hs[i] = h
-		if r.Loaded && r.Err == nil && r.Status.Count > 0 {
-			dirtyCount++
-		}
-		if r.Plain || r.Err != nil || h.Err != nil {
-			continue // 普通文件夹没有历史，读不了的仓库不挡别的
-		}
-		if len(h.Commits) == 0 {
-			if !h.Loaded || !h.Done {
-				blocked = true // 它后面的还没读到
-			}
-			continue
-		}
-		slot := int32(len(mrepos))
-		d0 := h.Commits[0].Date
-		mrepos = append(mrepos, mergeRepo{
-			r:       r,
-			h:       h,
-			commits: h.Commits,
-			hasOpen: len(h.Exp.Open) > 0,
-			done:    h.Loaded && h.Done,
-		})
-		nodes = append(nodes, mergeNode{
-			sec:  d0.Unix(),
-			nsec: int32(d0.Nanosecond()),
-			slot: slot,
-		})
-		estCommits += len(h.Commits)
-		if len(h.Exp.Open) > 0 {
-			for hash := range h.Exp.Open {
-				estExpFiles += len(h.Exp.files[hash])
-			}
-		}
-	}
-
-	var rows []AllHistRow
-	capRows := 0
-	if dirtyCount > 0 {
-		capRows += dirtyCount + 2
-	}
-	if !blocked && len(nodes) > 0 {
-		capRows += estCommits + estExpFiles + min(estCommits, 16)
-	}
-	if capRows > 0 {
-		rows = make([]AllHistRow, 0, capRows)
-	}
-	shown := 0
-	if dirtyCount > 0 {
-		rows = append(rows, AllHistRow{Kind: AllHeader, Title: i18n.T("未提交的改动")})
-		for _, r := range rs {
-			if r.Loaded && r.Err == nil && r.Status.Count > 0 {
-				rows = append(rows, AllHistRow{Kind: AllDirty, Repo: r})
-			}
-		}
-		rows = append(rows, AllHistRow{Kind: AllHeader, Title: i18n.T("提交")})
-	}
-	if !blocked && len(nodes) > 0 {
-		bc := newBucketClock(now)
-		prevBucket := -1
-		if len(nodes) <= 4 {
-			for len(nodes) > 0 {
-				best := 0
-				for i := 1; i < len(nodes); i++ {
-					if mergeNodeBetter(nodes[i], nodes[best]) {
-						best = i
-					}
-				}
-				nd := nodes[best]
-				mr := &mrepos[nd.slot]
-				ci := mr.ci
-				c := &mr.commits[ci]
-				if b := bc.bucketSec(nd.sec, c.Date); prevBucket < 0 || b != prevBucket {
-					rows = append(rows, AllHistRow{Kind: AllDay, Repo: mr.r, CI: ci, File: -1})
-					prevBucket = b
-				}
-				rows = append(rows, AllHistRow{Kind: AllCommit, Repo: mr.r, CI: ci, File: -1})
-				shown++
-				if mr.hasOpen {
-					if fs, ok := mr.h.ShownFiles(c.Hash); ok {
-						for j := range fs {
-							rows = append(rows, AllHistRow{Kind: AllFile, Repo: mr.r, CI: ci, File: j})
-						}
-					}
-				}
-				ci++
-				mr.ci = ci
-				if ci >= len(mr.commits) {
-					if !mr.done {
-						break
-					}
-					last := len(nodes) - 1
-					nodes[best] = nodes[last]
-					nodes = nodes[:last]
-				} else {
-					dn := mr.commits[ci].Date
-					nodes[best].sec = dn.Unix()
-					nodes[best].nsec = int32(dn.Nanosecond())
-				}
-			}
-		} else {
-			for i := len(nodes)/2 - 1; i >= 0; i-- {
-				siftDownMerge(nodes, i)
-			}
-			for len(nodes) > 0 {
-				nd := nodes[0]
-				mr := &mrepos[nd.slot]
-				ci := mr.ci
-				c := &mr.commits[ci]
-				if b := bc.bucketSec(nd.sec, c.Date); prevBucket < 0 || b != prevBucket {
-					rows = append(rows, AllHistRow{Kind: AllDay, Repo: mr.r, CI: ci, File: -1})
-					prevBucket = b
-				}
-				rows = append(rows, AllHistRow{Kind: AllCommit, Repo: mr.r, CI: ci, File: -1})
-				shown++
-				if mr.hasOpen {
-					if fs, ok := mr.h.ShownFiles(c.Hash); ok {
-						for j := range fs {
-							rows = append(rows, AllHistRow{Kind: AllFile, Repo: mr.r, CI: ci, File: j})
-						}
-					}
-				}
-				ci++
-				mr.ci = ci
-				if ci >= len(mr.commits) {
-					if !mr.done {
-						break
-					}
-					last := len(nodes) - 1
-					nodes[0] = nodes[last]
-					nodes = nodes[:last]
-					if len(nodes) > 1 {
-						siftDownMerge(nodes, 0)
-					}
-				} else {
-					dn := mr.commits[ci].Date
-					nodes[0].sec = dn.Unix()
-					nodes[0].nsec = int32(dn.Nanosecond())
-					siftDownMerge(nodes, 0)
-				}
-			}
-		}
-	}
-	if cap(cache.repos) < len(rs) {
-		cache.repos = make([]allRepoSnap, len(rs))
-	} else {
-		cache.repos = cache.repos[:len(rs)]
-	}
-	for i, r := range rs {
-		cache.repos[i] = allRepoSnapOf(r, hs[i])
-	}
-	cache.valid, cache.day, cache.lang, cache.rows, cache.shown = true, day, lang, rows, shown
-	return rows, shown
-}
-
-// mergeRepo 存每个活跃仓库在 AllHistRowsWithShown 多路归并里的静态元信息与游标下标。
-type mergeRepo struct {
-	r       *Repo
-	h       *History
-	commits []git.Commit
-	ci      int
-	hasOpen bool
-	done    bool
-}
-
-// mergeNode 是无指针 16 字节堆节点：堆调整零写屏障、纯整数比较（slot 按原仓库顺序递增，与下标同序）。
-type mergeNode struct {
-	sec  int64
-	nsec int32
-	slot int32
-}
-
-// mergeNodeBetter 比较两个堆节点谁先输出：时间更新的在前，同时间按原仓库下标（slot）小的在前。
-func mergeNodeBetter(a, b mergeNode) bool {
-	if a.sec != b.sec {
-		return a.sec > b.sec
-	}
-	if a.nsec != b.nsec {
-		return a.nsec > b.nsec
-	}
-	return a.slot < b.slot
-}
-
-// siftDownMerge 在无指针大顶堆里用空洞下沉法把第 i 位往下调，减少一半写入次数。
-func siftDownMerge(h []mergeNode, i int) {
-	n := len(h)
-	v := h[i]
+	bc, prev := newBucketClock(now), -1
 	for {
-		left := 2*i + 1
-		if left >= n {
-			break
+		var best *source
+		for _, s := range srcs {
+			switch {
+			case s.next < len(s.h.Commits):
+				if best == nil || s.h.Commits[s.next].Date.After(best.h.Commits[best.next].Date) {
+					best = s
+				}
+			case !s.h.Loaded || !s.h.Done:
+				return rows // 它后面的还没读到
+			}
 		}
-		best := left
-		if right := left + 1; right < n && mergeNodeBetter(h[right], h[left]) {
-			best = right
+		if best == nil {
+			return rows
 		}
-		if !mergeNodeBetter(h[best], v) {
-			break
+		ci := best.next
+		best.next++
+		c := &best.h.Commits[ci]
+		if b := bc.bucket(c.Date); b != prev {
+			rows = append(rows, AllHistRow{Kind: AllDay, Repo: best.r, CI: ci, File: -1})
+			prev = b
 		}
-		h[i] = h[best]
-		i = best
+		rows = append(rows, AllHistRow{Kind: AllCommit, Repo: best.r, CI: ci, File: -1})
+		if fs, ok := best.h.ShownFiles(c.Hash); ok {
+			for j := range fs {
+				rows = append(rows, AllHistRow{Kind: AllFile, Repo: best.r, CI: ci, File: j})
+			}
+		}
 	}
-	h[i] = v
 }
 
 // AllHistShown 是"所有仓库"视图里排出来的提交数。

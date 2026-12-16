@@ -151,26 +151,7 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 	if !s.CanReplace() {
 		return
 	}
-	type group struct {
-		root, path string
-		ms         []search.Match
-	}
-	var groups []*group
-	byFile := map[fileKey]*group{}
-	for _, i := range idx {
-		if i < 0 || i >= len(s.Res.Matches) || s.dismissed[keyOf(s.Res.Matches[i])] {
-			continue
-		}
-		m := s.Res.Matches[i]
-		k := fileKey{m.Root, m.Path}
-		g := byFile[k]
-		if g == nil {
-			g = &group{root: m.Root, path: m.Path}
-			byFile[k] = g
-			groups = append(groups, g)
-		}
-		g.ms = append(g.ms, m)
-	}
+	groups := s.byFile(idx)
 	if len(groups) == 0 {
 		return
 	}
@@ -219,22 +200,40 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 				s.setDismissedIn(d.root, d.rel, d.moved)
 			}
 		}
-		if len(done) < len(jobs) { // 中断了：没轮到的那几个文件没动，不是失败（它们在 results 里还是零值）
-			skip := make(map[int]bool, len(jobs)-len(done))
-			for _, j := range jobs[len(done):] {
-				skip[j.i] = true
-			}
-			kept := results[:0]
-			for i, r := range results {
-				if !skip[i] {
-					kept = append(kept, r)
-				}
-			}
-			results = kept
+		// 中断了：没轮到的那几个文件没动，不是失败（它们在 results 里还是零值）
+		for _, j := range slices.Backward(jobs[len(done):]) {
+			results = slices.Delete(results, j.i, j.i+1)
 		}
 		sm.finishReplace(results, same, what)
 		sm.space().writesStopped() // 在等写完的退出 / 换工作区接着走
 	})
+}
+
+// fileMatches 是一个文件里要替换的几处。
+type fileMatches struct {
+	root, path string
+	ms         []search.Match
+}
+
+// byFile 把结果里的第 idx 处（排除了的不算）按文件分开，文件的顺序照 idx 里先后。
+func (s *SearchState) byFile(idx []int) []*fileMatches {
+	var groups []*fileMatches
+	at := map[fileKey]*fileMatches{}
+	for _, i := range idx {
+		if i < 0 || i >= len(s.Res.Matches) || s.dismissed[keyOf(s.Res.Matches[i])] {
+			continue
+		}
+		m := s.Res.Matches[i]
+		k := fileKey{m.Root, m.Path}
+		g := at[k]
+		if g == nil {
+			g = &fileMatches{root: m.Root, path: m.Path}
+			at[k] = g
+			groups = append(groups, g)
+		}
+		g.ms = append(g.ms, m)
+	}
+	return groups
 }
 
 // replaceWhat 是一次替换开始时的搜索词和替换成的字：后台写着时用户可能已经开了新搜索，报告和日志用开始时的。
@@ -533,15 +532,9 @@ func (s *SearchState) splice(fresh map[fileKey][]search.Match) {
 // reportReplace 说换了多少（提示），记进输出栏（每个仓库一条），刷新写过盘的仓库的 Git 状态；有出错的弹出来。
 func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 	var done, files, stale, dirty, readonly int
-	var fails, encs []string // encs：因为编码只读的文件各是哪种（去重，按出现的顺序）
+	var logs fileLogs
+	var encs []string // 因为编码只读的文件各是哪种（去重，按出现的顺序）
 	encRO := 0
-	type repoLog struct {
-		n, files int
-		lines    []string
-		failed   bool
-	}
-	logs := map[*Repo]*repoLog{}
-	var order []*Repo
 	for _, r := range results {
 		done, stale = done+r.done, stale+r.stale
 		if r.done > 0 {
@@ -564,31 +557,22 @@ func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 			readonly++
 		}
 		if r.repo == nil {
-			fails = append(fails, fmt.Sprintf("%s%s%v", r.path, i18n.Colon(), r.err))
+			logs.fails = append(logs.fails, fmt.Sprintf("%s%s%v", r.path, i18n.Colon(), r.err))
 			continue
-		}
-		l := logs[r.repo]
-		if l == nil {
-			l = &repoLog{}
-			logs[r.repo] = l
-			order = append(order, r.repo)
 		}
 		switch {
 		case r.err != nil:
-			fails = append(fails, fmt.Sprintf("%s/%s%s%v", r.repo.Name, r.path, i18n.Colon(), r.err))
-			l.lines, l.failed = append(l.lines, fmt.Sprintf("%s%s%v", r.path, i18n.Colon(), r.err)), true
+			logs.fail(r.repo, r.path, r.err)
 		case r.done > 0:
+			l := logs.add(r.repo, i18n.Tf("%s：%d 处", r.path, r.done))
 			l.n, l.files = l.n+r.done, l.files+1
-			l.lines = append(l.lines, i18n.Tf("%s：%d 处", r.path, r.done))
 		}
 		if r.wrote && !r.repo.Gone() { // 后台写的时候移除了的仓库不刷新
 			sm.repos().RefreshRepo(r.repo, WhyFileOp)
 		}
 	}
-	for _, r := range order {
-		if l := logs[r]; len(l.lines) > 0 {
-			sm.a.Log(r, i18n.Tn("替换 “%s” → “%s”：%d 处 / %d 个文件", what.query, what.repl, l.n, l.files), strings.Join(l.lines, "\n"), l.failed)
-		}
+	for _, l := range logs.repos {
+		sm.a.Log(l.repo, i18n.Tn("替换 “%s” → “%s”：%d 处 / %d 个文件", what.query, what.repl, l.n, l.files), l.text(), l.failed)
 	}
 	switch {
 	case done > 0:
@@ -617,8 +601,8 @@ func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 	if dirty > 0 {
 		sm.a.Ws.Toast += i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty)
 	}
-	if len(fails) > 0 {
-		slices.Sort(fails)
-		sm.a.Fail(i18n.T("替换失败"), errors.New(strings.Join(fails, "\n")))
+	slices.Sort(logs.fails)
+	if err := logs.err(); err != nil {
+		sm.a.Fail(i18n.T("替换失败"), err)
 	}
 }

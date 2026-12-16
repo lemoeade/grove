@@ -193,7 +193,7 @@ func MergeWhy(r *Repo, b git.Branch) string {
 	switch {
 	case b.Current:
 		return i18n.T("就是当前分支")
-	case b.Hash != "" && headHasPrefix(r, b.Hash):
+	case inHead(r, b.Hash):
 		return i18n.T("已经合并")
 	}
 	return RefWhy(r)

@@ -100,7 +100,7 @@ func TestTopHits(t *testing.T) {
 		}
 		slices.SortFunc(all, func(x, y repoHit) int { return cmp.Compare(y.rank(), x.rank()) })
 		all = all[:min(n, files.FilterCap)]
-		got := slices.Clone(top.h)
+		got := slices.Clone([]repoHit(top.h))
 		slices.SortFunc(got, func(x, y repoHit) int { return cmp.Compare(y.rank(), x.rank()) })
 		if !reflect.DeepEqual(got, all) || int(top.seen) != n {
 			t.Errorf("%d 个：留下 %d 个、seen %d，和全排的前 %d 个不一样", n, len(got), top.seen, len(all))

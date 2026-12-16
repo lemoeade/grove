@@ -1,6 +1,7 @@
 package docs
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/text"
@@ -23,15 +24,12 @@ func (d *Doc) CaretPos() text.Pos {
 
 // Selection 是主选择。
 func (d *Doc) Selection() text.Selection {
-	s := d.syncSelections()
-	if len(s) == 0 {
-		return text.Selection{}
-	}
+	s := d.selections()
 	return s[len(s)-1]
 }
 
 // Selections 是所有选择（多光标时不止一个），按位置排好。
-func (d *Doc) Selections() []text.Selection { return sorted(d.selections()) }
+func (d *Doc) Selections() []text.Selection { return sorted(slices.Clone(d.selections())) }
 
 // SetSelections 换掉所有选择（最后一个是主选择）。
 func (d *Doc) SetSelections(sels ...text.Selection) { d.setSelections(sels) }

@@ -117,34 +117,7 @@ func TestModelDiagnostics(t *testing.T) {
 	}
 }
 
-// splitChunkRev 故意把字符串切成极小且不等长的块，用来压测 diffChunkRevs 在跨块与 UTF-8 字符中间边界上的正确性。
-type splitChunkRev struct {
-	s    string
-	step int
-}
-
-func (r splitChunkRev) Len() int                    { return len(r.s) }
-func (r splitChunkRev) Slice(start, end int) string { return r.s[start:end] }
-func (r splitChunkRev) Chunks(start, end int, fn func(string) bool) {
-	start = max(0, min(start, len(r.s)))
-	end = max(start, min(end, len(r.s)))
-	step := max(1, r.step)
-	for p := start; p < end; {
-		e := min(p+step, end)
-		if !fn(r.s[p:e]) {
-			return
-		}
-		p = e
-	}
-}
-
-// sliceOnlyRev 只实现 Revision（不实现 Chunks），用来测试 diffRevsSlice 兜底路径。
-type sliceOnlyRev string
-
-func (s sliceOnlyRev) Len() int                    { return len(s) }
-func (s sliceOnlyRev) Slice(start, end int) string { return string(s)[start:end] }
-
-// TestDiffRevsUTF8AndBoundaries 压测多字节 UTF-8、块边界、跨叶绳子与三条 diffRevs 路径完全一致，并确认 diffSnapRevs 零分配。
+// TestDiffRevsUTF8AndBoundaries：多字节 UTF-8、跨叶的绳子，快照和整份字符串比出来的一样，都不切开字符。
 func TestDiffRevsUTF8AndBoundaries(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -196,8 +169,8 @@ func TestDiffRevsUTF8AndBoundaries(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			want := diffRevs(sliceOnlyRev(tc.old), sliceOnlyRev(tc.now))
-			checkUTF8Bounds(t, tc.name+"/slice", tc.old, tc.now, want)
+			want := diffRevs(StringRev(tc.old), StringRev(tc.now))
+			checkUTF8Bounds(t, tc.name, tc.old, tc.now, want)
 
 			// Snapshot vs Snapshot
 			bo, bn := text.NewBuffer(tc.old), text.NewBuffer(tc.now)
@@ -207,15 +180,6 @@ func TestDiffRevsUTF8AndBoundaries(t *testing.T) {
 			// StringRev vs Snapshot
 			if got := diffRevs(StringRev(tc.old), bn.Snapshot()); got != want {
 				t.Fatalf("StringRev->Snapshot = %+v, want %+v", got, want)
-			}
-			// 极端小块（1、2、3、7 字节）把多字节 UTF-8 从中间劈开
-			if len(tc.old) < 4096 {
-				for _, steps := range [][2]int{{1, 1}, {1, 2}, {2, 3}, {3, 5}} {
-					got := diffRevs(splitChunkRev{tc.old, steps[0]}, splitChunkRev{tc.now, steps[1]})
-					if got != want {
-						t.Fatalf("splitChunkRev(%v) = %+v, want %+v", steps, got, want)
-					}
-				}
 			}
 		})
 	}
@@ -250,14 +214,11 @@ func TestDiffRevsUTF8AndBoundaries(t *testing.T) {
 		nowSnap := buf.Snapshot()
 		nowStr := nowSnap.String()
 		got := diffRevs(oldSnap, nowSnap)
-		want := diffRevs(sliceOnlyRev(oldStr), sliceOnlyRev(nowStr))
+		want := diffRevs(StringRev(oldStr), StringRev(nowStr))
 		if got != want {
 			t.Fatalf("#%d: diffRevs(snap) = %+v, want %+v", iter, got, want)
 		}
 		checkUTF8Bounds(t, "rand", oldStr, nowStr, got)
-		if got2 := diffRevs(splitChunkRev{oldStr, 2}, splitChunkRev{nowStr, 3}); got2 != want {
-			t.Fatalf("#%d: splitChunkRev = %+v, want %+v", iter, got2, want)
-		}
 		ds := MoveDiagnostics(buf, oldSnap, []text.Diagnostic{{Start: 0, End: len(oldStr), Message: "m"}})
 		for _, g := range ds {
 			if g.Start < 0 || g.End > len(nowStr) || g.Start > g.End {
@@ -266,17 +227,14 @@ func TestDiffRevsUTF8AndBoundaries(t *testing.T) {
 		}
 	}
 
-	// 验证 diffSnapRevs 在大快照上零分配
+	// 大快照中间改一个字
 	big := strings.Repeat("func foo(x int) int { return x + 1 }\n", 5000)
 	buf := text.NewBuffer(big)
 	oldSnap := buf.Snapshot()
 	mid := len(big) / 2
 	buf.Edit(text.Edit{Start: mid, End: mid + 1, Text: "Z"})
 	nowSnap := buf.Snapshot()
-	if got := diffSnapRevs(oldSnap, nowSnap); got.pre != mid || got.oldEnd != mid+1 || got.newEnd != mid+1 {
-		t.Fatalf("大快照 diffSnapRevs = %+v", got)
-	}
-	if allocs := testing.AllocsPerRun(10, func() { _ = diffSnapRevs(oldSnap, nowSnap) }); allocs != 0 {
-		t.Errorf("diffSnapRevs 分配了 %.1f 次，期望 0 次", allocs)
+	if got := diffRevs(oldSnap, nowSnap); got.pre != mid || got.oldEnd != mid+1 || got.newEnd != mid+1 {
+		t.Fatalf("大快照 diffRevs = %+v", got)
 	}
 }

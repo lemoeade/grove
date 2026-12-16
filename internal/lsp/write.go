@@ -377,9 +377,7 @@ func (s *Server) ResolveCodeAction(ctx context.Context, a CodeAction) (CodeActio
 	}
 	s.syncAllLocked() // 防抖里还没发的改动先发：服务器按它手里的文本算编辑
 	at := s.wire
-	ss.inFlight++
-	s.stopTimer(&s.idle)
-	k := ss.conn.start(MethodCodeActionResolve, a.raw)
+	k := s.requestLocked(ss, MethodCodeActionResolve, a.raw)
 	allowed := s.spec.EditCommands
 	s.mu.Unlock()
 	defer s.reqDone(ss)
@@ -526,9 +524,7 @@ func (s *Server) ExecuteCommand(ctx context.Context, a CodeAction) error {
 	ss.tokens = slices.DeleteFunc(ss.tokens, func(x *editToken) bool { return !now.Before(x.expires) })
 	tok := &editToken{expires: now.Add(EditTokenTTL), owner: a.owner, command: a.Command, title: a.Title, at: s.wire}
 	ss.tokens = append(ss.tokens, tok)
-	ss.inFlight++
-	s.stopTimer(&s.idle)
-	k := ss.conn.start(MethodExecuteCommand, executeCommandParams{Command: a.Command, Arguments: a.cmd.Arguments})
+	k := s.requestLocked(ss, MethodExecuteCommand, executeCommandParams{Command: a.Command, Arguments: a.cmd.Arguments})
 	s.mu.Unlock()
 	defer s.reqDone(ss)
 	var raw json.RawMessage
@@ -624,19 +620,10 @@ func (s *Server) onApplyEdit(ss *session, params json.RawMessage) any {
 	}
 	// 多窗口并发执行命令时，优先挑持有编辑涉及文件的窗口令牌，否则按先进先出取队首
 	pick := 0
-	if len(ss.tokens) > 1 && parseErr == nil && len(pe.files) > 0 {
-		matched := false
-		for i, x := range ss.tokens {
-			for _, f := range pe.files {
-				if slices.Contains(s.ownersLocked(f.uri, f.path), x.owner) {
-					pick, matched = i, true
-					break
-				}
-			}
-			if matched {
-				break
-			}
-		}
+	if parseErr == nil && len(ss.tokens) > 1 {
+		pick = max(0, slices.IndexFunc(ss.tokens, func(x *editToken) bool {
+			return slices.ContainsFunc(pe.files, func(f parsedFile) bool { return slices.Contains(s.ownersLocked(f.uri, f.path), x.owner) })
+		}))
 	}
 	tok := ss.tokens[pick]
 	ss.tokens = slices.Delete(ss.tokens, pick, pick+1) // 一次性：不管后面成不成

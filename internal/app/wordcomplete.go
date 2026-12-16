@@ -82,75 +82,24 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 		return nil
 	}
 	start := req.Offset - len(req.Prefix)
-	// first（以前缀开头的）、rest（字按顺序出现的）各最多 wordMaxItems 个：rest 满了只再找 first 的；
-	// first 满了、或者没有前缀（⌃Space：全进 rest）rest 满了就不再扫（full），不为用不上的词在主线程上分配
-	var first, rest []text.Completion
-	full := false
-	seen := map[string]bool{req.Prefix: true}
-	lowPrefix := strings.ToLower(req.Prefix)
-	asciiPrefix := isASCIIString(lowPrefix)
+	p := &wordPick{low: strings.ToLower(req.Prefix), seen: map[string]bool{req.Prefix: true}}
+	matches := func(w string) bool { _, ok := wordMatch(w, p.low); return ok }
 
 	// 这个文件：光标附近的，近的在前；种类看上次解析的大纲（每个键都整篇解析太贵，见 TestTypingNoFullRecompute）
-	// 只把匹配当前前缀的声明放进 kinds，避免大文件每敲一个键就建几千项的 map
-	var kinds map[string]outline.Kind
-	if t := d.LastOutline(); t != nil && len(t.Flat) > 0 {
+	kinds := map[string]outline.Kind{}
+	if t := d.LastOutline(); t != nil {
 		for _, f := range t.Flat {
-			if !isDefKind(f.Kind) {
-				continue
+			if isDefKind(f.Kind) && matches(f.Name) {
+				kinds[f.Name] = f.Kind
 			}
-			if lowPrefix != "" && !hasPrefixFold(f.Name, lowPrefix, asciiPrefix) && !subseqFold(f.Name, lowPrefix, asciiPrefix) {
-				continue
-			}
-			if kinds == nil {
-				kinds = map[string]outline.Kind{}
-			}
-			kinds[f.Name] = f.Kind
 		}
 	}
-
-	add := func(w string, kind text.CompletionKind, detail, doc string, useKinds bool) bool {
-		if full {
-			return false
+	for w := range nearWords(d.Buf, req.Offset, start, matches) {
+		kind := text.CompletionText
+		if k, ok := kinds[w]; ok {
+			kind = completionKind(k)
 		}
-		if lowPrefix == "" {
-			if len(rest) >= wordMaxItems || seen[w] {
-				return true
-			}
-			if useKinds && len(kinds) > 0 {
-				if sk, ok := kinds[w]; ok {
-					kind = completionKind(sk)
-				}
-			}
-			seen[w] = true
-			rest = append(rest, text.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
-		} else if hasPrefixFold(w, lowPrefix, asciiPrefix) {
-			if seen[w] {
-				return true
-			}
-			if useKinds && len(kinds) > 0 {
-				if sk, ok := kinds[w]; ok {
-					kind = completionKind(sk)
-				}
-			}
-			seen[w] = true
-			first = append(first, text.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
-		} else if len(rest) >= wordMaxItems || !subseqFold(w, lowPrefix, asciiPrefix) || seen[w] {
-			return true // 以前缀开头与否只看词本身，这个词以后也进不了 first，不用记 seen
-		} else {
-			if useKinds && len(kinds) > 0 {
-				if sk, ok := kinds[w]; ok {
-					kind = completionKind(sk)
-				}
-			}
-			seen[w] = true
-			rest = append(rest, text.Completion{Label: w, Kind: kind, Detail: detail, Documentation: doc})
-		}
-		full = len(first) >= wordMaxItems || lowPrefix == "" && len(rest) >= wordMaxItems
-		return !full
-	}
-
-	for w := range nearWords(d.Buf, req.Offset, start, lowPrefix, asciiPrefix) {
-		if !add(w, text.CompletionText, "", "", true) {
+		if !p.add(text.Completion{Label: w, Kind: kind}) {
 			break
 		}
 	}
@@ -161,7 +110,7 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 	open := map[string]bool{d.Abs: true}
 	n := 0
 	for _, od := range all {
-		if full {
+		if p.full() {
 			break
 		}
 		if od == d || !od.IsFile() || od.Buf == nil || od.Abs == "" || open[od.Abs] || langFamily(od.Name()) != fam {
@@ -172,7 +121,7 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 			break
 		}
 		for _, w := range lm.docWords(od) {
-			if !add(w, text.CompletionText, od.Name(), "", false) {
+			if !p.add(text.Completion{Label: w, Kind: text.CompletionText, Detail: od.Name()}) {
 				break
 			}
 		}
@@ -182,29 +131,73 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 	// 符号索引里同一仓库的（建过才用，不为补全去建）
 	if r, _ := lm.a.Ws.repoOfPath(d.Abs); r != nil && fam != "" {
 		for abs, f := range lm.a.Ws.lsps.syms.files {
-			if full {
+			if p.full() {
 				break
 			}
-			if f.r != r || open[abs] {
-				continue
-			}
-			fl := f.lang
-			if fl == "" {
-				fl = langFamily(f.rel)
-			}
-			if fl != fam {
+			if f.r != r || f.lang != fam || open[abs] {
 				continue
 			}
 			for _, s := range f.syms {
-				k := outline.Kind(s.Kind)
-				if isDefKind(k) && !add(s.Name, completionKind(k), f.rel, s.Detail, false) {
+				if isDefKind(s.Kind) && !p.add(text.Completion{Label: s.Name, Kind: completionKind(s.Kind), Detail: f.rel, Documentation: s.Detail}) {
 					break
 				}
 			}
 		}
 	}
-	out := append(first, rest...)
+	out := append(p.first, p.rest...)
 	return out[:min(len(out), wordMaxItems)]
+}
+
+// wordPick 挑补全里的词：first 是以 low 开头的，rest 是字按顺序出现的，各最多 wordMaxItems 个，重复的只要头一个。
+type wordPick struct {
+	low         string // 正在打的词，小写；空为什么都算（⌃Space，全进 rest）
+	first, rest []text.Completion
+	seen        map[string]bool
+}
+
+// full 是不用再找了：rest 满了只再找 first 的，first 满了（没有前缀时 rest 满了）就都不找。
+func (p *wordPick) full() bool {
+	return len(p.first) >= wordMaxItems || p.low == "" && len(p.rest) >= wordMaxItems
+}
+
+// add 收下对得上的 c，返回还要不要接着找。
+func (p *wordPick) add(c text.Completion) bool {
+	head, ok := wordMatch(c.Label, p.low)
+	switch {
+	case !ok || p.seen[c.Label]:
+	case head && p.low != "":
+		p.seen[c.Label] = true
+		p.first = append(p.first, c)
+	case len(p.rest) < wordMaxItems:
+		p.seen[c.Label] = true
+		p.rest = append(p.rest, c)
+	}
+	return !p.full()
+}
+
+// wordMatch 是 low（小写的）的字按顺序出现在 w 里（不分大小写）；head 是 w 以它开头。
+func wordMatch(w, low string) (head, ok bool) {
+	if low == "" {
+		return true, true
+	}
+	head = true
+	want, n := utf8.DecodeRuneInString(low)
+	for _, r := range w {
+		if 'A' <= r && r <= 'Z' {
+			r += 'a' - 'A'
+		} else if r >= utf8.RuneSelf {
+			r = unicode.ToLower(r)
+		}
+		if r != want {
+			head = false
+			continue
+		}
+		if low = low[n:]; low == "" {
+			return head, true
+		}
+		want, n = utf8.DecodeRuneInString(low)
+	}
+	return false, false
 }
 
 // CompleteTick 每帧（画编辑器前）跟上 d：给过词、光标往后打了字，打出来的正好是列表里的一个词时把它拿掉重给一遍
@@ -245,28 +238,20 @@ func (lm LSPMod) CompleteTick(d *docs.Doc) {
 	showCompletions(d, o.start, o.items)
 }
 
-// nearWords 是 b 里 off 前后 wordWindow 以内的词，离 off 近的在前（按出现顺序由近到远给，调用方去重）；
-// 从 skip 开始的那个词（正在打的）不算。有前缀时边扫边筛，只留匹配前缀或子序列的，省掉几万个无关词的切片与合并开销。
-func nearWords(b *text.Buffer, off, skip int, lowPrefix string, asciiPrefix bool) iter.Seq[string] {
+// nearWords 是 b 里 off 前后 wordWindow 以内 keep 要的词，离 off 近的在前（同一个词出现几处就给几次）；
+// 从 skip 开始的那个词（正在打的）不算。按需一个个给：调用方够了就停（break）。
+func nearWords(b *text.Buffer, off, skip int, keep func(w string) bool) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		n := b.Len()
 		lo, hi := max(0, off-wordWindow), min(n, off+wordWindow)
 		txt := b.Slice(lo, hi)
 		// 每处词在 txt 里的起止（按位置排着）；词本身是 txt 的子串，不另外分配
 		type occ struct{ at, end int32 }
-		var occBuf [256]occ
-		occs := occBuf[:0]
-		if lowPrefix == "" && len(txt) > 2048 {
-			occs = make([]occ, 0, min(len(txt)/8, 4096))
-		}
+		var occs []occ
 		scanWords(txt, lo > 0, hi < n, func(w string, at int) {
-			if lo+at == skip {
-				return
+			if lo+at != skip && keep(w) {
+				occs = append(occs, occ{int32(at), int32(at + len(w))})
 			}
-			if lowPrefix != "" && !hasPrefixFold(w, lowPrefix, asciiPrefix) && !subseqFold(w, lowPrefix, asciiPrefix) {
-				return
-			}
-			occs = append(occs, occ{int32(at), int32(at + len(w))})
 		})
 		// 从 off 往两边合并：先碰到的那处就是这个词离 off 最近的一处，一样近时前面的先
 		rel := off - lo
@@ -295,25 +280,13 @@ func (lm LSPMod) docWords(d *docs.Doc) []string {
 	var words []string
 	if d.Buf.Len() <= wordOtherMax {
 		seen := map[string]bool{}
-		var b strings.Builder
-		var ends []int
 		scanWords(d.Buf.String(), false, false, func(w string, _ int) {
 			if !seen[w] {
+				w = strings.Clone(w) // 不拷的话整篇文字（最多 1 MB）跟着留在内存里
 				seen[w] = true
-				b.WriteString(w)
-				ends = append(ends, b.Len())
+				words = append(words, w)
 			}
 		})
-		// 把提取出的词拷进一块紧凑的字符串再切片，避免子串钉住高达 1 MB 的整篇 d.Buf.String()
-		if len(ends) > 0 {
-			packed := b.String()
-			words = make([]string, len(ends))
-			start := 0
-			for i, end := range ends {
-				words[i] = packed[start:end]
-				start = end
-			}
-		}
 	}
 	if lm.a.Ws.lsps.words.docs == nil {
 		lm.a.Ws.lsps.words.docs = map[*docs.Doc]wordList{}
@@ -334,65 +307,27 @@ func (lm LSPMod) pruneWords(all []*docs.Doc) {
 	}
 }
 
-// isASCIIIdent 是 ASCII 标识符字节：字母、数字、下划线、JS 的 $（不用包级查表，避免增加 pkg-vars/app）。
-func isASCIIIdent(c byte) bool {
-	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || c == '_' || c == '$'
-}
-
-// isASCIIString 是 s 全由 ASCII 字节组成。
-func isASCIIString(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
-}
-
 // scanWords 对 text 里每个能补全的词（标识符，不以数字开头，wordMinRunes 到 wordMaxBytes）调 fn(词, 起点)；
 // cutHead / cutTail 是 text 的头 / 尾是从中间切开的，挨着的那个词不完整、不要。
 func scanWords(text string, cutHead, cutTail bool, fn func(w string, at int)) {
-	n := len(text)
-	for i := 0; i < n; {
-		c := text[i]
-		var firstDigit bool
-		var j, runes int
-		if c < utf8.RuneSelf {
-			if !isASCIIIdent(c) {
-				i++
-				continue
-			}
-			firstDigit = '0' <= c && c <= '9'
-			j, runes = i+1, 1
-		} else {
-			r, size := utf8.DecodeRuneInString(text[i:])
-			if !isIdentRune(r) {
-				i += size
-				continue
-			}
-			firstDigit = unicode.IsDigit(r)
-			j, runes = i+size, 1
+	for i := 0; i < len(text); {
+		first, size := utf8.DecodeRuneInString(text[i:])
+		if !isIdentRune(first) {
+			i += size
+			continue
 		}
-		for j < n {
-			b := text[j]
-			if b < utf8.RuneSelf {
-				if !isASCIIIdent(b) {
-					break
-				}
-				j++
-				runes++
-			} else {
-				r, sz := utf8.DecodeRuneInString(text[j:])
-				if !isIdentRune(r) {
-					break
-				}
-				j += sz
-				runes++
+		j, runes := i, 0
+		for j < len(text) {
+			r, size := utf8.DecodeRuneInString(text[j:])
+			if !isIdentRune(r) {
+				break
 			}
+			j += size
+			runes++
 		}
 		switch {
-		case i == 0 && cutHead, j == n && cutTail:
-		case runes < wordMinRunes || j-i > wordMaxBytes || firstDigit:
+		case i == 0 && cutHead, j == len(text) && cutTail:
+		case runes < wordMinRunes || j-i > wordMaxBytes || unicode.IsDigit(first):
 		default:
 			fn(text[i:j], i)
 		}
@@ -400,103 +335,9 @@ func scanWords(text string, cutHead, cutTail bool, fn func(w string, at int)) {
 	}
 }
 
-// hasPrefixFold 是 w 以已小写的 lowPrefix 开头（不分大小写）：纯 ASCII 前缀零分配快路径，遇非 ASCII 退回 Unicode。
-func hasPrefixFold(w, lowPrefix string, asciiPrefix bool) bool {
-	if lowPrefix == "" {
-		return true
-	}
-	if !asciiPrefix {
-		return strings.HasPrefix(strings.ToLower(w), lowPrefix)
-	}
-	if len(w) < len(lowPrefix) {
-		return false
-	}
-	for i := 0; i < len(lowPrefix); i++ {
-		c := w[i]
-		want := lowPrefix[i]
-		if c == want {
-			continue
-		}
-		if c >= utf8.RuneSelf {
-			return strings.HasPrefix(strings.ToLower(w), lowPrefix)
-		}
-		var mask byte
-		if 'a' <= want && want <= 'z' {
-			mask = 0x20
-		}
-		if (c | mask) != want {
-			return false
-		}
-	}
-	return true
-}
-
-// subseqFold 是已小写的 lowPrefix 的字按顺序出现在 w 里（不分大小写）：纯 ASCII 零分配快路径，遇非 ASCII 退回 Unicode。
-func subseqFold(w, lowPrefix string, asciiPrefix bool) bool {
-	if lowPrefix == "" {
-		return true
-	}
-	if !asciiPrefix {
-		return subseqLower(strings.ToLower(w), lowPrefix)
-	}
-	if len(w) < len(lowPrefix) {
-		return false
-	}
-	j := 0
-	want := lowPrefix[0]
-	var mask byte
-	if 'a' <= want && want <= 'z' {
-		mask = 0x20
-	}
-	for i := 0; i < len(w); i++ {
-		c := w[i]
-		if c >= utf8.RuneSelf {
-			return subseqLower(strings.ToLower(w[i:]), lowPrefix[j:])
-		}
-		if (c | mask) == want {
-			j++
-			if j == len(lowPrefix) {
-				return true
-			}
-			want = lowPrefix[j]
-			if 'a' <= want && want <= 'z' {
-				mask = 0x20
-			} else {
-				mask = 0
-			}
-		}
-	}
-	return false
-}
-
-func subseqLower(lowW, lowQ string) bool {
-	for _, c := range lowQ {
-		i := strings.IndexRune(lowW, c)
-		if i < 0 {
-			return false
-		}
-		lowW = lowW[i+utf8.RuneLen(c):]
-	}
-	return true
-}
-
 // isIdentText 是 s 全是标识符里的字（空的也算）。
 func isIdentText(s string) bool {
-	for i := 0; i < len(s); {
-		if c := s[i]; c < utf8.RuneSelf {
-			if !isASCIIIdent(c) {
-				return false
-			}
-			i++
-			continue
-		}
-		r, sz := utf8.DecodeRuneInString(s[i:])
-		if !isIdentRune(r) {
-			return false
-		}
-		i += sz
-	}
-	return true
+	return !strings.ContainsFunc(s, func(r rune) bool { return !isIdentRune(r) })
 }
 
 // completionKind 是大纲里的种类在补全列表里的图标。

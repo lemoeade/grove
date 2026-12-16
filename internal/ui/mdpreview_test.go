@@ -280,18 +280,6 @@ func TestMarkdownLinkPath(t *testing.T) {
 		}
 	}
 
-	// 外网链接与锚点在稳态帧应零分配返回
-	if !testutil.Race {
-		for _, u := range []string{"https://example.com/a.md", "https://example.com:8080", "mailto:x@y.z", "#heading", ""} {
-			if n := testing.AllocsPerRun(20, func() {
-				if _, ok := mdLinkPath(d, u); ok {
-					t.Fatalf("意外识别为本地路径：%q", u)
-				}
-			}); n != 0 {
-				t.Errorf("mdLinkPath(%q) 分配了 %.1f 次，期望 0 次", u, n)
-			}
-		}
-	}
 }
 
 // 带样式的 HTML（<style> 里的 class、grid）在预览里照 CSS 排：三张卡片一行。

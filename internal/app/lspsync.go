@@ -34,7 +34,7 @@ func (lm LSPMod) lspSubscribe() {
 	lm.lsp().Subscribe(lm.a, lsp.Sub{
 		Diagnostics: func(ev lsp.Diagnostics) {
 			// 换算行列、编辑器里的位置都在后台一次遍历做完（主线程上不拷缓冲区、不扫文字）
-			ps, ds := problems.FromLSPWithDiags(ev)
+			ps, ds := problems.FromLSP(ev)
 			up(func() {
 				if ws.Alive() {
 					lm.lspDiagnostics(ev, ps, ds)

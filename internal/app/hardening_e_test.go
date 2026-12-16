@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"image"
 	"image/png"
@@ -347,18 +346,13 @@ func TestHardeningEMDImages(t *testing.T) {
 		t.Errorf("同仓库内相对路径 ../assets/ok.png 应允许：%v", err)
 	}
 
-	// 4d. data: URL 大小上限与超长键 SHA-256 哈希
+	// 4d. data: URL 大小上限
 	hugeData := "data:image/png;base64," + strings.Repeat("A", maxDataURLBytes+10)
 	if _, _, err := a.MD().imageKey(r0.Root, docsDir, hugeData); err == nil {
 		t.Error("imageKey 应拒绝超长 data: URL")
 	}
 	if _, err := decodeDataURL(hugeData); err == nil {
 		t.Error("decodeDataURL 应拒绝超长 data: URL")
-	}
-	longData := "data:image/png;base64," + base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("x"), 400))
-	key, _, err := a.MD().imageKey(r0.Root, docsDir, longData)
-	if err != nil || !strings.HasPrefix(key, "data:sha256:") || len(key) > 96 {
-		t.Fatalf("长 data: URL 应哈希为短键：%q %v", key, err)
 	}
 }
 

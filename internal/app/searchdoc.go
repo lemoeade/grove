@@ -2,16 +2,15 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
-	"unsafe"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/textenc"
@@ -188,46 +187,21 @@ func (sm SearchMod) fillSearchDoc(d *docs.Doc) {
 }
 
 // diskLines 照搜索读文件的规矩（大小上限按 q）读一个文件、切成行（不带换行和开头的 BOM，末尾的换行后面不算一行）：
-// 读不了、二进制的为 nil。单次 SearchEditorText 内复用读盘缓冲与行切片（调用方逐文件同步消费、不保留返回的切片）。
+// 读不了、二进制的为 nil。
 func diskLines(q search.Query) func(root, rel string) []string {
-	var buf []byte
-	var ls []string
 	limit := q.MaxSize()
 	return func(root, rel string) []string {
-		raw, _, _, err := files.ReadRegularInto(filepath.Join(root, filepath.FromSlash(rel)), &buf, limit)
+		raw, _, _, err := files.ReadRegularInto(filepath.Join(root, filepath.FromSlash(rel)), nil, limit)
 		if err != nil {
 			return nil
 		}
-		var text string
-		if len(raw) > 0 {
-			if !git.IsBinary(raw) && utf8.Valid(raw) {
-				b := raw
-				// 开头的 UTF-8 BOM 不算第一行的字：搜索的列不算它（search 的 bomLen），这里也去掉，第一行的高亮才对得上
-				if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
-					b = b[3:]
-				}
-				if len(b) > 0 {
-					text = unsafe.String(unsafe.SliceData(b), len(b))
-				}
-			} else {
-				dec := textenc.DecodeWith(raw, "", true, false)
-				if dec.Enc == textenc.Binary {
-					return nil
-				}
-				text = strings.TrimPrefix(dec.Text, "\ufeff")
-			}
+		dec := textenc.DecodeWith(raw, "", true, false)
+		if dec.Enc == textenc.Binary {
+			return nil
 		}
-		ls = ls[:0]
-		for {
-			i := strings.IndexByte(text, '\n')
-			if i < 0 {
-				if len(ls) == 0 || text != "" { // 末尾的换行后面不算一行
-					ls = append(ls, strings.TrimSuffix(text, "\r"))
-				}
-				break
-			}
-			ls = append(ls, strings.TrimSuffix(text[:i], "\r"))
-			text = text[i+1:]
+		ls := strings.Split(strings.TrimSuffix(strings.TrimPrefix(dec.Text, "\ufeff"), "\n"), "\n")
+		for i := range ls {
+			ls[i] = strings.TrimSuffix(ls[i], "\r")
 		}
 		return ls
 	}
@@ -393,7 +367,6 @@ func searchHeader(res search.Result, q search.Query, scope string, dismissed int
 type searchWriter struct {
 	b    strings.Builder
 	hits []docs.SearchHit
-	num  [24]byte // strconv.AppendInt 复用，避免每行 fmt.Sprintf 分配
 }
 
 func (w *searchWriter) nextLine() {
@@ -406,17 +379,6 @@ func (w *searchWriter) line(s string, h docs.SearchHit) {
 	w.nextLine()
 	w.b.WriteString(s)
 	w.hits = append(w.hits, h)
-}
-
-// writePrefix 写入 "  %*d" + sep（右对齐行号，零分配）。
-func (w *searchWriter) writePrefix(width, num int, sep string) {
-	w.b.WriteString("  ")
-	ds := strconv.AppendInt(w.num[:0], int64(num), 10)
-	for pad := width - len(ds); pad > 0; pad-- {
-		w.b.WriteByte(' ')
-	}
-	w.b.Write(ds)
-	w.b.WriteString(sep)
 }
 
 // file 写一个文件：文件名那行，下面每段连着的行（匹配行和上下文），段之间一行 ⋯。ms 是这个文件的几处，ls 是它的所有行（可以为 nil）。
@@ -441,7 +403,7 @@ func (w *searchWriter) file(ms []search.Match, ls []string, ctx int) {
 		}
 		spans = append(spans, span{lo, hi})
 	}
-	width := len(strconv.AppendInt(w.num[:0], int64(spans[len(spans)-1].hi+1), 10))
+	width := len(strconv.Itoa(spans[len(spans)-1].hi + 1))
 	k := 0 // ms 里下一处
 	for si, sp := range spans {
 		if si > 0 {
@@ -460,13 +422,13 @@ func (w *searchWriter) file(ms []search.Match, ls []string, ctx int) {
 				l, _ := lineAt(ls, ln)
 				text, _ := clipLine(l, 0)
 				w.nextLine()
-				w.writePrefix(width, ln+1, "  ")
+				fmt.Fprintf(&w.b, "  %*d  ", width, ln+1)
 				w.b.WriteString(text)
 				w.hits = append(w.hits, h)
 				continue
 			}
 			w.nextLine()
-			w.writePrefix(width, ln+1, ": ")
+			fmt.Fprintf(&w.b, "  %*d: ", width, ln+1)
 			textStart := w.b.Len()
 			l, ok := lineAt(ls, ln)
 			text, marks := matchLine(ms[k:e], l, ok)

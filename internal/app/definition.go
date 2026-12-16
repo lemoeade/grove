@@ -88,7 +88,10 @@ func identBounds(s string, k int) (i, j int) {
 
 // isIdentRune 是标识符里的字：字母、数字、下划线，JS 的 $。
 func isIdentRune(r rune) bool {
-	return r == '_' || r == '$' || unicode.IsLetter(r) || unicode.IsDigit(r)
+	if r < utf8.RuneSelf { // 按词补全每敲一个字要看几十万个字
+		return 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || '0' <= r && r <= '9' || r == '_' || r == '$'
+	}
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 // isDefKind 是能当定义的符号：标题、分组不算。
@@ -236,7 +239,7 @@ func (lm LSPMod) definitions(word string) []defSite {
 			continue
 		}
 		for _, s := range f.syms {
-			k := outline.Kind(s.Kind)
+			k := s.Kind
 			if s.Name == word && isDefKind(k) {
 				out = append(out, defSite{r: f.r, rel: f.rel, abs: abs, detail: s.Detail, kind: k, line: int(s.Line)})
 			}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -692,90 +691,40 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 		}
 		return
 	}
-	type repoLog struct {
-		lines  []string
-		disk   bool
-		failed bool
-	}
-	logs := map[*Repo]*repoLog{}
-	var order []*Repo
+	var logs fileLogs
 	var undo []undoFile
-	var fails []string
-	open, wrote := 0, 0
+	open := 0
 	for i, f := range p.files {
-		l := logs[f.repo]
-		if l == nil {
-			l = &repoLog{}
-			logs[f.repo] = l
-			order = append(order, f.repo)
-		}
 		if f.buf != nil {
 			f.buf.Edit(f.edits...)
 			open++
-			l.lines = append(l.lines, i18n.Tn("%s：改了 %d 处（编辑器里，没保存）", f.rel, f.n))
+			logs.add(f.repo, i18n.Tn("%s：改了 %d 处（编辑器里，没保存）", f.rel, f.n))
 			continue
 		}
-		histRel := cmp.Or(f.realRel, f.rel)
-		histAbs := filepath.Join(f.root, filepath.FromSlash(histRel))
-		keep := lm.hist().keepsHistory(histAbs)
-		if keep {
-			if _, err := lm.hist().LocalHist().BeforeWrite(histAbs); err != nil {
-				log.Printf("本地历史：记 %s 重构前的那份：%v", histAbs, err)
+		uf, err := lm.writeRefactored(f)
+		if err != nil { // 写不了就停：后面的一个都不写
+			logs.fail(f.repo, f.rel, err)
+			const maxShow = 10
+			rest := p.files[i+1:]
+			for _, f := range rest[:min(len(rest), maxShow)] {
+				logs.skip(f.repo, f.rel, i18n.T("没应用"))
 			}
-		}
-		out := f.output()
-		if err := files.WriteAtomicNoSync(f.real, out, f.mode); err != nil {
-			fails = append(fails, fmt.Sprintf("%s/%s%s%v", f.repo.Name, f.rel, i18n.Colon(), err))
-			l.lines, l.failed = append(l.lines, fmt.Sprintf("%s%s%v", f.rel, i18n.Colon(), err)), true
-			if rest := p.files[i+1:]; len(rest) > 0 {
-				const maxShow = 10
-				for j, rem := range rest {
-					if j == maxShow {
-						fails = append(fails, i18n.Tf("…还有 %d 个", len(rest)-maxShow))
-						break
-					}
-					fails = append(fails, fmt.Sprintf("%s/%s%s%s", rem.repo.Name, rem.rel, i18n.Colon(), i18n.T("没应用")))
-				}
+			if n := len(rest) - maxShow; n > 0 {
+				logs.fails = append(logs.fails, i18n.Tf("…还有 %d 个", n))
 			}
 			break
 		}
-		if keep {
-			lm.hist().recordLocal(histAbs, history.WhyRefactor)
-		}
-		wrote++
-		l.disk = true
-		l.lines = append(l.lines, i18n.Tn("%s：改了 %d 处，写了盘", f.rel, f.n))
-		undo = append(undo, undoFile{root: f.root, rel: histRel, before: f.raw, afterSum: sha256.Sum256(out), mode: f.mode})
-	}
-	big := false
-	if wrote > 0 {
-		big = lm.search().noteRefactor(undo, open)
-	}
-	for _, r := range order {
-		l := logs[r]
-		if l.disk {
-			lm.repos().RefreshRepo(r, WhyFileOp)
-		}
-		lm.a.Log(r, p.title, strings.Join(l.lines, "\n"), l.failed)
+		undo = append(undo, uf)
+		logs.add(f.repo, i18n.Tn("%s：改了 %d 处，写了盘", f.rel, f.n)).n++
 	}
 	lm.a.Ws.lsps.edit.plan = nil
 	lm.edTabs().RemoveDoc(p.doc)
-	lm.a.Ws.Toast = i18n.Tn("%s：改了 %d 个文件", p.title, open+wrote)
-	if open > 0 {
-		lm.a.Ws.Toast += i18n.Tn("；开着的 %d 个没保存，在编辑器里 ⌘Z 撤销", open)
-	}
-	if wrote > 0 && !big {
-		lm.a.Ws.Toast += i18n.T("；写了盘的可以“撤销上次替换或重构”")
-	}
-	if big {
-		lm.a.Ws.Toast += i18n.T("；这次太大（原文件合计超过 20 MB），写了盘的不能撤销")
-	}
-	if len(fails) > 0 {
-		reason := strings.Join(fails, "\n")
+	lm.reportRefactor(p.title, &logs, open, undo)
+	if err := logs.err(); err != nil {
 		if p.req != nil {
-			p.req.Reply(false, reason)
+			p.req.Reply(false, err.Error())
 		}
-		lm.a.Fail(i18n.T("重构没写完"), errors.New(reason))
+		lm.a.Fail(i18n.T("重构没写完"), err)
 		return
 	}
 	if p.req != nil {
@@ -784,6 +733,36 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 	if p.after != nil {
 		p.after()
 	}
+}
+
+// writeRefactored 把没开着的文件 f 改好写盘（记本地历史），返回撤销要的。
+func (lm LSPMod) writeRefactored(f *refactorFile) (undoFile, error) {
+	out, rel := f.output(), cmp.Or(f.realRel, f.rel)
+	uf := undoFile{root: f.root, rel: rel, before: f.raw, afterSum: sha256.Sum256(out), mode: f.mode}
+	err := lm.hist().recorded(filepath.Join(f.root, filepath.FromSlash(rel)), history.WhyRefactor, func() error { return files.WriteAtomicNoSync(f.real, out, f.mode) })
+	return uf, err
+}
+
+// reportRefactor 说重构改了多少（提示）：open 个在编辑器里、undo 是写了盘的；记进输出栏和"撤销上次重构"，刷新写过盘的仓库。
+func (lm LSPMod) reportRefactor(title string, logs *fileLogs, open int, undo []undoFile) {
+	for _, l := range logs.repos {
+		if l.n > 0 {
+			lm.repos().RefreshRepo(l.repo, WhyFileOp)
+		}
+		lm.a.Log(l.repo, title, l.text(), l.failed)
+	}
+	toast := i18n.Tn("%s：改了 %d 个文件", title, open+len(undo))
+	if open > 0 {
+		toast += i18n.Tn("；开着的 %d 个没保存，在编辑器里 ⌘Z 撤销", open)
+	}
+	switch {
+	case len(undo) == 0:
+	case lm.search().noteRefactor(undo, open):
+		toast += i18n.T("；这次太大（原文件合计超过 20 MB），写了盘的不能撤销")
+	default:
+		toast += i18n.T("；写了盘的可以“撤销上次替换或重构”")
+	}
+	lm.a.Ws.Toast = toast
 }
 
 // recheck 按现在的缓冲区和磁盘核对预览里的每个文件：仓库还在，开着的还是那个缓冲区那一版，没开着的磁盘上还是那些字节、

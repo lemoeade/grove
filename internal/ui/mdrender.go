@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image/color"
 	"math"
 
@@ -175,8 +176,4 @@ func mdPalette(t *wui.Theme) string {
 }
 
 // hexColor 是 c 的 #rrggbb。
-func hexColor(c style.Color) string {
-	const digits = "0123456789abcdef"
-	buf := [7]byte{'#', digits[c.R>>4], digits[c.R&15], digits[c.G>>4], digits[c.G&15], digits[c.B>>4], digits[c.B&15]}
-	return string(buf[:])
-}
+func hexColor(c style.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }

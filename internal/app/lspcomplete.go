@@ -237,90 +237,25 @@ func lspComplFresh(d *docs.Doc, start, cur0, n0 int, pre string) bool {
 	return isIdentText(word) && strings.HasPrefix(word, pre)
 }
 
-// cmpComplIdx 按 sortText、label、原下标比较 items[i] 与 items[j]（严格全序，等价于 SortStableFunc）。
-func cmpComplIdx(items []lsp.CompletionItem, i, j int) int {
-	if c := cmp.Compare(items[i].SortText, items[j].SortText); c != 0 {
-		return c
-	}
-	if c := cmp.Compare(items[i].Label, items[j].Label); c != 0 {
-		return c
-	}
-	return cmp.Compare(i, j)
-}
-
-// siftDownComplMax 维护以 cmpComplIdx 为序的最大堆（堆顶是当前前 K 名里最差的那项）。
-func siftDownComplMax(items []lsp.CompletionItem, heap []int, root int) {
-	n := len(heap)
-	for {
-		child := root*2 + 1
-		if child >= n {
-			return
-		}
-		if right := child + 1; right < n && cmpComplIdx(items, heap[right], heap[child]) > 0 {
-			child = right
-		}
-		if cmpComplIdx(items, heap[child], heap[root]) <= 0 {
-			return
-		}
-		heap[root], heap[child] = heap[child], heap[root]
-		root = child
-	}
-}
-
-// lspComplEntries 把服务器的项按 sortText（一样的按名字）挑出前 lspComplMax 项、展开片段（后台）。
-// 仅按 int 下标排序/建堆，不复制也不交换大体积 CompletionItem，且用单块连续数组存放条目。
+// lspComplEntries 把服务器的项按 sortText（一样的按名字）排好，留前 lspComplMax 项、展开片段（后台）。
 func lspComplEntries(items []lsp.CompletionItem, srv *lsp.Server, indent, unit string) []*lspComplEntry {
-	n := len(items)
-	if n == 0 {
-		return nil
+	order := make([]int, len(items)) // 排下标：一项几百字节，搬来搬去比比较还慢
+	for i := range order {
+		order[i] = i
 	}
-	var idx []int
-	var smallBuf [lspComplMax * 2]int
-	var heapBuf [lspComplMax]int
-	if n <= lspComplMax*2 {
-		idx = smallBuf[:n]
-		for i := range n {
-			idx[i] = i
-		}
-		slices.SortFunc(idx, func(a, b int) int { return cmpComplIdx(items, a, b) })
-		if len(idx) > lspComplMax {
-			idx = idx[:lspComplMax]
-		}
-	} else {
-		// 超过 2*lspComplMax 项时用栈上定长最大堆做 O(N log K) Top-K 选择，随后原地堆排成升序
-		for i := range lspComplMax {
-			heapBuf[i] = i
-		}
-		for i := lspComplMax/2 - 1; i >= 0; i-- {
-			siftDownComplMax(items, heapBuf[:], i)
-		}
-		for i := lspComplMax; i < n; i++ {
-			top := heapBuf[0]
-			if items[i].SortText > items[top].SortText {
-				continue
-			}
-			if cmpComplIdx(items, i, top) < 0 {
-				heapBuf[0] = i
-				siftDownComplMax(items, heapBuf[:], 0)
-			}
-		}
-		for end := lspComplMax - 1; end > 0; end-- {
-			heapBuf[0], heapBuf[end] = heapBuf[end], heapBuf[0]
-			siftDownComplMax(items, heapBuf[:end], 0)
-		}
-		idx = heapBuf[:]
-	}
-	backing := make([]lspComplEntry, len(idx))
-	out := make([]*lspComplEntry, len(idx))
-	for k, i := range idx {
+	slices.SortFunc(order, func(i, j int) int {
+		x, y := &items[i], &items[j]
+		return cmp.Or(strings.Compare(x.SortText, y.SortText), strings.Compare(x.Label, y.Label), i-j)
+	})
+	var out []*lspComplEntry
+	for _, i := range order[:min(len(order), lspComplMax)] {
 		it := items[i]
-		e := &backing[k]
-		*e = lspComplEntry{it: it, srv: srv, text: it.InsertText, doc: complDoc(it.Documentation)}
+		e := &lspComplEntry{it: it, srv: srv, text: it.InsertText, doc: complDoc(it.Documentation)}
 		if it.Snippet {
 			e.ex = snippets.Expand(it.InsertText, indent, unit)
 			e.text = e.ex.Text
 		}
-		out[k] = e
+		out = append(out, e)
 	}
 	return out
 }

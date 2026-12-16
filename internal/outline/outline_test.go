@@ -263,3 +263,91 @@ int after(int x) {
 		t.Fatalf("认出的符号 %q", names)
 	}
 }
+
+// Go 的边角：没有声明的文件没有大纲，缺 package 的不崩；方法写在类型前面、带类型参数的接收者也挂到类型下面。
+func TestParseGoEdges(t *testing.T) {
+	for _, src := range []string{"", "package p\n\nimport \"fmt\"\n"} {
+		if got := Parse("a.go", src); got != nil {
+			t.Errorf("%q 的大纲应为 nil，得到 %+v", src, got)
+		}
+	}
+	_ = Parse("a.go", "func Broken() {}")
+	check(t, "a.go", "package p\n\nvar (\n\tV1 = 1\n\t_ = 2\n)\n\nfunc (m *Map[K, V]) Get() {}\ntype Map[K comparable, V any] struct{}\nfunc (m *Map[K, V]) Set() {}\n",
+		"var (…) @2\n  V1 @3\nMap @8\n  Get [*Map] @7\n  Set [*Map] @9\n")
+}
+
+// 按行认的几种语言里像声明又不是的、写法少见的。
+func TestParseTrickyLines(t *testing.T) {
+	check(t, "a.py", strings.Join([]string{
+		"class MixedTabs:",
+		"\tdef a(self):",
+		"\t    def nested():",
+		"    async   def b(self):",
+		"        s = \"\"\"hello \\\"\"\" still open",
+		"        def fake(): pass",
+		"        \"\"\"",
+		"        def real_inner(): pass",
+		"def_not_func = 1",
+		"async_var = 3",
+		"async class Odd:",
+		"\fdef formfeed(): pass",
+		"   \r",
+		"def crlf_end():\r",
+	}, "\n"), `MixedTabs @0
+  a @1
+    nested @2
+  b @3
+    real_inner @7
+Odd @10
+formfeed @11
+crlf_end @13
+`)
+	check(t, "a.js", strings.Join([]string{
+		"export default async function* gen1() {}",
+		"function*nospace() {}",
+		"export const arrowNoSpace = async() => 1",
+		"const nestedArrow = (a = x => x) => a",
+		"var spaced = ( a , b )   =>  { return a }",
+		"export default const bad = () => 1",
+		"const notArrow = (a) + 1",
+		"const fakeArrow = a => b",
+		"const parenAfterArrow = x => (1)",
+		"  async handle(req) {}",
+		"export class\tTabbed {}",
+	}, "\n"), `gen1 @0
+arrowNoSpace @2
+nestedArrow @3
+spaced @4
+Tabbed [class] @10
+`)
+	check(t, "a.rs", strings.Join([]string{
+		"pub(super::sub) struct C;",
+		"pub() fn bad1() {}",
+		"pub_fn x() {}",
+		"const X: i32 = 1;",
+		"unsafe const async fn d() {}",
+		"  impl Foo for Bar {}",
+		"fn () {}",
+		"self.run();",
+	}, "\n"), `C [struct] @0
+d @4
+Foo [impl] @5
+`)
+	check(t, "a.sh", strings.Join([]string{
+		"  inner() { :; }",
+		"bar-baz_1\t() { :; }",
+		"function() { :; }",
+		"function   multi_space {",
+		"function -bad {",
+		"function-x () {",
+		"# comment()",
+	}, "\n"), `bar-baz_1 @1
+function @2
+multi_space @3
+function-x @5
+`)
+	check(t, "a.yaml", "# comment: ignored\nx-build.step_1:\n\ttabbed: ignored\n: empty-key\n- list-item: ignored\nk1:v1\nk2:\r\n", `x-build.step_1 @1
+k1 @5
+k2 @6
+`)
+}

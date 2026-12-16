@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -149,83 +150,32 @@ func (h *History) viewsWorktree() bool { return h.At.Kind == RefWorktree }
 // viewsWorktree 是仓库 r 的右栏在看它的一个工作树的历史。
 func (hm HistMod) viewsWorktree(r *Repo) bool { return HistOf(r).viewsWorktree() }
 
-// headHasPrefix 是 HEAD 往前的历史里有哈希以 short 开头的提交（分支列表里是短哈希）。
-// 7 位及以上前缀走 headReach.short7 O(1) 查找（7 位碰撞或不足 7 位时退回线性扫描）。
-func headHasPrefix(r *Repo, short string) bool {
-	h := HistOf(r)
-	if r.Extra.Head == "" || len(h.Commits) == 0 {
-		return false
-	}
-	c := ensureHeadReach(r, h)
-	if len(short) < 7 {
-		if full, ok := h.withPrefix(short); ok {
-			return c.set[full]
-		}
-		return false
-	}
-	if c.short7 == nil {
-		m := make(map[string]string, min(len(h.Commits), len(c.set)))
-		for _, cm := range h.Commits {
-			if len(cm.Hash) < 7 || !c.set[cm.Hash] {
-				continue
-			}
-			k := cm.Hash[:7]
-			if prev, dup := m[k]; dup {
-				if prev != cm.Hash {
-					m[k] = "" // 7 位冲突哨兵：命中时回退线性扫描
-				}
-			} else {
-				m[k] = cm.Hash
-			}
-		}
-		c.short7 = m
-	}
-	full, ok := c.short7[short[:7]]
-	if !ok {
-		return false
-	}
-	if full != "" {
-		return strings.HasPrefix(full, short)
-	}
-	for _, cm := range h.Commits {
-		if strings.HasPrefix(cm.Hash, short) && c.set[cm.Hash] {
-			return true
-		}
-	}
-	return false
-}
-
-// headReach 是 inHead 算过的那份：哪个 HEAD、哪份历史（第一项的地址和长度：重读换新切片，往下读加长）。
+// headReach 是从 HEAD 走得到的提交的哈希（排好序），和它是照哪个 HEAD、哪份历史算的（第一项的地址和长度：重读换新切片，
+// 往下读加长）。分支菜单一次对每个分支问一遍，不用每次重走整段历史。
 type headReach struct {
 	head   string
 	first  *git.Commit
 	n      int
-	set    map[string]bool
-	short7 map[string]string // 7 位前缀 → 完整哈希（仅含 h.Commits 中 HEAD 可达提交）；"" 表示 7 位碰撞
+	hashes []string
 }
 
-// ensureHeadReach 保证 h.reach 对齐当前的 r.Extra.Head 与 h.Commits。
-func ensureHeadReach(r *Repo, h *History) *headReach {
-	c := &h.reach
-	if c.set == nil || c.head != r.Extra.Head || c.first != &h.Commits[0] || c.n != len(h.Commits) {
-		*c = headReach{head: r.Extra.Head, first: &h.Commits[0], n: len(h.Commits), set: headSet(h.Commits, r.Extra.Head)}
-	}
-	return c
-}
-
-// inHead 是 hash 在 HEAD 往前的历史里：照右栏读进来的历史走父提交，读到的范围外的算不在。
-// 只看当前分支的历史时每一行都在；拣选这样的提交只会停在空提交上。
-// 走到的集合按 HEAD 和历史记着：分支菜单一次对每个分支问一遍，不用每次重走整段历史。
+// inHead 是 HEAD 往前的历史里有哈希以 hash 开头的提交（分支列表里是短哈希）：照右栏读进来的历史走父提交，
+// 读到的范围外的算不在。只看当前分支的历史时每一行都在；拣选这样的提交只会停在空提交上。
 func inHead(r *Repo, hash string) bool {
 	h := HistOf(r)
-	if r.Extra.Head == "" || len(h.Commits) == 0 {
+	if hash == "" || r.Extra.Head == "" || len(h.Commits) == 0 {
 		return false
 	}
-	return ensureHeadReach(r, h).set[hash]
+	c := &h.reach
+	if c.head != r.Extra.Head || c.first != &h.Commits[0] || c.n != len(h.Commits) {
+		*c = headReach{r.Extra.Head, &h.Commits[0], len(h.Commits), reachable(h.Commits, r.Extra.Head)}
+	}
+	i, _ := slices.BinarySearch(c.hashes, hash)
+	return i < len(c.hashes) && strings.HasPrefix(c.hashes[i], hash)
 }
 
-// headSet 从 head 照 commits 里的父提交往前走，返回走到的所有哈希（commits 里没有的父提交也算走到，不再往前）。
-func headSet(commits []git.Commit, head string) map[string]bool {
+// reachable 从 head 照 commits 里的父提交往前走，返回走到的所有哈希，排好序（commits 里没有的父提交也算走到，不再往前）。
+func reachable(commits []git.Commit, head string) []string {
 	at := make(map[string]int, len(commits))
 	for i, c := range commits {
 		at[c.Hash] = i
@@ -242,7 +192,7 @@ func headSet(commits []git.Commit, head string) map[string]bool {
 			todo = append(todo, commits[i].Parents...)
 		}
 	}
-	return seen
+	return slices.Sorted(maps.Keys(seen))
 }
 
 // RebaseView 是 r 的右栏历史现在是当前分支的完整历史：不筛、不是所有分支、不是别的工作树 / 标签、

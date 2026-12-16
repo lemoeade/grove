@@ -65,9 +65,8 @@ func drainUntil(t *testing.T, ch chan func(), cond func() bool) {
 	}
 }
 
-// fish shell 下检查命令的 {file} 与 {dir} 使用 shellrun.QuoteFor 转义反斜杠和单引号，
-// 且同一文件的多条问题只对磁盘做去重后的检查。
-func TestLintFishQuotingAndDedupStat(t *testing.T) {
+// fish shell 下检查命令的 {file} 与 {dir} 按 fish 的规则转义反斜杠和单引号；不存在的文件的行不算。
+func TestLintFishQuotingAndGhostFiles(t *testing.T) {
 	dir := t.TempDir()
 	rel := `sub\'dir/a.txt`
 	abs := filepath.Join(dir, filepath.FromSlash(rel))
@@ -81,7 +80,7 @@ func TestLintFishQuotingAndDedupStat(t *testing.T) {
 	d := docs.NewFile(dir, rel)
 	d.Buf = text.NewBuffer("hello\nworld\n")
 
-	// 1. 真实 /bin/sh 输出同一文件的多条问题与一条不存在的文件，核对去重 stat 后全部保留真实问题、滤掉幽灵文件
+	// 1. 真实 /bin/sh 输出同一文件的多条问题和一条不存在的文件：真的都留着，不存在的滤掉
 	r := &repo.Repo{Root: dir}
 	h2 := &fakeHost{
 		repo:  r,
@@ -164,7 +163,7 @@ func TestDiagnosticsAtOverflowCapAndReleaseBuf(t *testing.T) {
 		k := lintKey{root: dir, lang: "Go", scope: scopeFile, path: rel}
 		m.setProblems(k, batchPs, lintSnap{d: d, buf: d.Buf})
 	}
-	if got := h.st.setCounts[lintSet{dir, "Go"}]; got > lspMaxPerSrv {
+	if got := h.st.counts[lintSet{dir, "Go"}]; got > lspMaxPerSrv {
 		t.Fatalf("setProblems 未封顶：got %d > %d", got, lspMaxPerSrv)
 	}
 	if len(h.st.absVer) == 0 {
@@ -203,57 +202,53 @@ func TestDiagnosticsAtOverflowCapAndReleaseBuf(t *testing.T) {
 	}
 }
 
-type plainText struct{ lsp.Text }
-
-// TestFromLSPWithDiagsEquivalence 核对 FromLSPWithDiags 在 UTF-8/UTF-16、chunker/非 chunker、空范围、多行、越界与 nil 文本下与旧路径完全一致。
-func TestFromLSPWithDiagsEquivalence(t *testing.T) {
-	src := "package main\n\tvar 中文变量 = \"😀\"\n\tresult_1 := foo()\n\t// end"
-	buf := text.NewBuffer(src)
-	snap := buf.Snapshot()
-	items := []lsp.Diagnostic{
-		{Range: lsp.Range{Start: lsp.Position{Line: 0, Character: 0}, End: lsp.Position{Line: 0, Character: 7}}, Severity: lsp.SeverityError, Message: "  err0  "},
-		{Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 5}, End: lsp.Position{Line: 1, Character: 5}}, Severity: lsp.SeverityWarning, Message: "empty chinese ident"},
-		{Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 12}, End: lsp.Position{Line: 1, Character: 15}}, Severity: lsp.SeverityInformation, Message: "emoji range"},
-		{Range: lsp.Range{Start: lsp.Position{Line: 2, Character: 1}, End: lsp.Position{Line: 2, Character: 1}}, Severity: lsp.SeverityHint, Message: "empty ascii ident"},
-		{Range: lsp.Range{Start: lsp.Position{Line: 2, Character: 10}, End: lsp.Position{Line: 3, Character: 4}}, Severity: lsp.SeverityError, Message: "multi line"},
-		{Range: lsp.Range{Start: lsp.Position{Line: -1, Character: -5}, End: lsp.Position{Line: 99, Character: 999}}, Severity: lsp.SeverityError, Message: "oob"},
-		{Range: lsp.Range{Start: lsp.Position{Line: 2, Character: 8}, End: lsp.Position{Line: 2, Character: 3}}, Severity: lsp.SeverityError, Message: "reversed"},
+// FromLSP 的行列、范围和位置：UTF-16、UTF-8 的列、空范围按标识符尾、跨行、越界、倒着的范围，没有文本时按字符数近似。
+func TestFromLSP(t *testing.T) {
+	txt := text.NewBuffer("package main\n\tvar 中文变量 = \"😀\"\n\tresult_1 := foo()\n\t// end").Snapshot()
+	rng := func(l1, c1, l2, c2 int) lsp.Range {
+		return lsp.Range{Start: lsp.Position{Line: l1, Character: c1}, End: lsp.Position{Line: l2, Character: c2}}
+	}
+	type want struct {
+		line, col, endLine, endCol int
+		text                       string // 画线的那一段
 	}
 	for _, tc := range []struct {
 		name string
-		txt  lsp.Text
 		enc  lsp.Encoding
+		rng  lsp.Range
+		want want
 	}{
-		{"snap-utf16", snap, lsp.UTF16},
-		{"snap-utf8", snap, lsp.UTF8},
-		{"plain-utf16", plainText{snap}, lsp.UTF16},
-		{"plain-utf8", plainText{snap}, lsp.UTF8},
-		{"nil-text", nil, lsp.UTF16},
+		{"一段", lsp.UTF16, rng(0, 0, 0, 7), want{1, 1, 1, 8, "package"}},
+		{"空范围按标识符尾", lsp.UTF16, rng(1, 5, 1, 5), want{2, 6, 0, 0, "中文变量"}},
+		{"空范围按标识符尾（UTF-8）", lsp.UTF8, rng(2, 1, 2, 1), want{3, 2, 0, 0, "result_1"}},
+		{"代理对算两个", lsp.UTF16, rng(1, 12, 1, 16), want{2, 21, 2, 27, "\"😀\""}},
+		{"UTF-8 按字节", lsp.UTF8, rng(1, 20, 1, 26), want{2, 21, 2, 27, "\"😀\""}},
+		{"跨行", lsp.UTF16, rng(2, 13, 3, 3), want{3, 14, 4, 4, "foo()\n\t//"}},
+		{"越界夹到头尾", lsp.UTF16, rng(-1, -5, 99, 999), want{1, 1, 4, 8, txt.Slice(0, txt.Len())}},
+		{"倒着的当空范围", lsp.UTF16, rng(2, 13, 2, 3), want{3, 14, 0, 0, "foo"}},
 	} {
-		ev := lsp.Diagnostics{Server: "gopls", Text: tc.txt, Encoding: tc.enc, Items: items}
-		ps, ds := FromLSPWithDiags(ev)
-		wantPS := FromLSP(ev)
-		wantDS := LSPDiagnostics(ev, wantPS)
-		if len(ps) != len(wantPS) {
-			t.Fatalf("%s: ps len %d != %d", tc.name, len(ps), len(wantPS))
+		ps, ds := FromLSP(lsp.Diagnostics{Server: "gopls", Text: txt, Encoding: tc.enc,
+			Items: []lsp.Diagnostic{{Range: tc.rng, Severity: lsp.SeverityWarning, Message: "  m  "}}})
+		if len(ps) != 1 || len(ds) != 1 {
+			t.Fatalf("%s: %d 条问题、%d 个位置", tc.name, len(ps), len(ds))
 		}
-		for i := range ps {
-			if ps[i] != wantPS[i] {
-				t.Fatalf("%s: ps[%d] = %+v, want %+v", tc.name, i, ps[i], wantPS[i])
-			}
+		w := Problem{Line: tc.want.line, Col: tc.want.col, EndLine: tc.want.endLine, EndCol: tc.want.endCol,
+			Sev: text.SeverityWarning, Msg: "m", Source: "gopls"}
+		if ps[0] != w {
+			t.Errorf("%s: 问题 = %+v，要 %+v", tc.name, ps[0], w)
 		}
-		if len(ds) != len(wantDS) {
-			t.Fatalf("%s: ds len %d != %d", tc.name, len(ds), len(wantDS))
+		if got := txt.Slice(ds[0].Start, ds[0].End); got != tc.want.text || ds[0].Message != "m" || ds[0].Source != "gopls" || ds[0].Severity != text.SeverityWarning {
+			t.Errorf("%s: 位置 = %+v（%q），要 %q", tc.name, ds[0], got, tc.want.text)
 		}
-		for i := range ds {
-			if ds[i] != wantDS[i] {
-				t.Fatalf("%s: ds[%d] = %+v, want %+v", tc.name, i, ds[i], wantDS[i])
-			}
-		}
+	}
+
+	ps, ds := FromLSP(lsp.Diagnostics{Server: "gopls", Items: []lsp.Diagnostic{{Range: rng(4, 2, 4, 6), Message: "m"}}})
+	if w := (Problem{Line: 5, Col: 3, EndLine: 5, EndCol: 7, Sev: text.SeverityError, Msg: "m", Source: "gopls"}); len(ps) != 1 || ps[0] != w || ds != nil {
+		t.Errorf("没有文本: %+v、%v，要 %+v、没有位置", ps, ds, w)
 	}
 }
 
-// TestSyncProblemsMultiSourceDedup 验证单文件同时存在 LSP 与检查命令诊断时，SyncProblems 只去重同一行同义问题且不触发全仓库排序。
+// 一个文件里语言服务器和检查命令都报了的同一句只画一遍；检查命令的没了以后只剩语言服务器的。
 func TestSyncProblemsMultiSourceDedup(t *testing.T) {
 	dir := t.TempDir()
 	r := &repo.Repo{Root: dir}
@@ -281,5 +276,37 @@ func TestSyncProblemsMultiSourceDedup(t *testing.T) {
 	got = d.Diagnostics()
 	if len(got) != 1 || got[0].Source != "gopls" {
 		t.Fatalf("单来源后应剩 1 条 gopls 诊断，实际 %+v", got)
+	}
+}
+
+// 仓库套着仓库：移出外面那个，里面那个报的同一个文件的问题还在，外面报的不再画；再移出里面那个就都没了。
+func TestDropProblemsNestedRepo(t *testing.T) {
+	outer := t.TempDir()
+	inner := filepath.Join(outer, "in")
+	h := &fakeHost{repo: &repo.Repo{Root: outer}, uiCh: make(chan func(), 4)}
+	h.st.Init()
+	m := New(h)
+	d := docs.NewFile(inner, "a.go")
+	d.Buf = text.NewBuffer("package main\n")
+	m.LSPReplace("outer", d.Abs, outer, "in/a.go", []Problem{{Line: 1, Col: 1, Msg: "from outer", Source: "outer"}})
+	m.LSPReplace("inner", d.Abs, inner, "a.go", []Problem{{Line: 1, Col: 1, Msg: "from inner", Source: "inner"}})
+	shown := func() string {
+		m.SyncProblems(d)
+		var out []string
+		for _, g := range d.Diagnostics() {
+			out = append(out, g.Message)
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := shown(); got != "from inner, from outer" {
+		t.Fatalf("开始: %q", got)
+	}
+	m.DropProblems(outer)
+	if got := shown(); got != "from inner" {
+		t.Fatalf("移出外面的仓库以后: %q", got)
+	}
+	m.DropProblems(inner)
+	if got := shown(); got != "" {
+		t.Fatalf("移出里面的仓库以后: %q", got)
 	}
 }

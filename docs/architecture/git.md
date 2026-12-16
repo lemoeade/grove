@@ -28,7 +28,12 @@ Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (the list a
 
 #### Row layout
 
-`GitRows` arranges all repositories into one table. Each repository is a section; from top to bottom:
+`GitRows` arranges all repositories into one table. It is asked several times a beat, so the rows are kept in a `rowCache`
+(`app/rowcache.go`) together with the list of what they were built from (`rowsDeps`). While nothing in that list has
+changed, callers get the same slice back, and the ui's lists take that as "nothing to redo": whatever decides which rows
+there are must be in the list. The history panel's rows (`HistRows`, `AllHistRows`) are kept the same way.
+
+Each repository is a section; from top to bottom:
 
 1. The section header (`RowRepo`, sticky)
 2. The banner for an operation in progress (`RowOngoing`)
@@ -225,7 +230,9 @@ reading (`capBuffer`) as soon as the limit is passed, so a huge blob is marked `
 The old side of an unstaged change is the index entry of `OldName` (`:<old path>`), which differs from the path for a
 rename git reports in the working tree (`git mv` then edit, a rename recorded with `git add -N`).
 
-Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`.
+Refreshing has exactly one entry point: `RefreshRepo(r, why)` in `app/watch.go`. One read is a `repoLoad`
+(`app/repoload.go`): `planLoad` decides on the main thread what to read, `read` runs in the background, `apply` puts the
+result into the `Repo`.
 
 - `why` is one of `WhyManual` / `WhyOpen` / `WhyOp` / `WhySave` / `WhyFileOp` / `WhyWatchGit` / `WhyWatchFiles` /
   `WhyFocus`, recorded in `Repo.LastWhy()` for logs and tests.

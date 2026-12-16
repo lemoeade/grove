@@ -512,21 +512,12 @@ func TestParseID(t *testing.T) {
 			t.Errorf("parseID(%s) = (%d, %v), want (%d, %v)", tc.raw, got, ok, tc.want, tc.ok)
 		}
 	}
-	for _, raw := range []json.RawMessage{json.RawMessage(`12345`), json.RawMessage(`"12345"`)} {
-		if allocs := testing.AllocsPerRun(100, func() {
-			if id, ok := parseID(raw); !ok || id != 12345 {
-				t.Fatalf("parseID=%d %v", id, ok)
-			}
-		}); allocs != 0 {
-			t.Fatalf("parseID(%s) 应零分配，实际 %.1f", raw, allocs)
-		}
-	}
 }
 
-func TestEstimateOutBytesIncremental(t *testing.T) {
+func TestOutBytesIncremental(t *testing.T) {
 	big := TextOf(strings.Repeat("a", 2<<20))
 	bigPlus1 := TextOf(strings.Repeat("a", (2<<20)+1))
-	inc := estimateOutBytes(outRequest{
+	inc := outBytes(outRequest{
 		JSONRPC: "2.0",
 		Method:  MethodDidChange,
 		Params: didChangeWire{
@@ -536,7 +527,7 @@ func TestEstimateOutBytesIncremental(t *testing.T) {
 	if inc > 8192 {
 		t.Fatalf("增量 didChangeWire 估算过大：%d（不应按全文 2 MB 计）", inc)
 	}
-	full := estimateOutBytes(outRequest{
+	full := outBytes(outRequest{
 		JSONRPC: "2.0",
 		Method:  MethodDidChange,
 		Params: didChangeWire{

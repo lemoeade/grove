@@ -306,7 +306,7 @@ func TestWtExpandFollowsHead(t *testing.T) {
 		t.Fatalf("HEAD 动了之后应是 2 个提交 2 个文件：%+v", x)
 	}
 	rows := a.Git().GitRows()
-	if n := len(slices.DeleteFunc(rows, func(cr ChangeRow) bool { return cr.Kind != RowWtFile })); n != 2 {
+	if n := len(slices.DeleteFunc(slices.Clone(rows), func(cr ChangeRow) bool { return cr.Kind != RowWtFile })); n != 2 {
 		t.Fatalf("展开的工作树下面应列 2 个文件，列了 %d 个", n)
 	}
 }

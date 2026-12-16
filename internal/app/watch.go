@@ -13,7 +13,6 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/repo"
-	"github.com/lemoeade/grove/internal/tasks"
 	"github.com/lemoeade/grove/internal/watch"
 )
 
@@ -95,21 +94,6 @@ func (rm ReposMod) RefreshOnFocus() {
 	}
 }
 
-// repoRead 是 RefreshRepo 在后台读到的一次（状态读失败的错误另外交回去）。
-type repoRead struct {
-	plain bool
-	st    git.Status
-	bs    []git.Branch
-	tags  []git.Tag
-	x     git.Extra
-	wts   wtList
-	stamp string
-	tks   []tasks.Task
-	dl    dirLists
-	late  chan dirLists // 未跟踪目录还没列完，贴上去之后接着等（lateDirs）
-	inc   *treeDiff     // 文件树只看变了的地方算出来的；没在算是 nil，到时限没算完的是一个"整棵读"
-}
-
 // RefreshRepo 在后台重读仓库的状态和分支；文件树和（不是只有文件变了时）历史已经读过的也重读；
 // 跟着更新这个仓库的文件标签和 Diff 标签。正在读的时候又来一次，就等这次读完再读一遍，变化不会丢。
 // 文件树：只有监听报的工作区变化和保存时按 r.hints 只看变了的地方（treediff.go），别的原因整棵读。
@@ -125,162 +109,12 @@ func (rm ReposMod) RefreshRepo(r *Repo, why string) {
 		return
 	}
 	r.BeginLoad(time.Now())
-	extra := !filesOnly(why) || !r.Loaded || r.Plain // 只有工作区的文件变了时 HEAD、合并、分支、标签没变
-	wasPlain := r.Plain
-	var inc *treeDiff
-	hints := r.TakeHints()
-	if FilesOf(r).Loaded || FilesOf(r).Loading {
-		inc = rm.treeFiles().startTreeDiff(r, hints)
-	}
-	var (
-		prevStatus  git.Status
-		statusPaths []string
-	)
-	if !extra && !hints.Full && r.Loaded && r.Err == nil {
-		if ps := hintStatusPaths(hints); len(ps) >= 1 && len(ps) <= 8 {
-			prevStatus = r.Status
-			statusPaths = ps
-		}
-	}
-	tf := rm.treeFiles()
-	oldStamp := r.TaskStamp()
-	t0 := time.Now()
-	limit := rm.a.W.Proc.RepoReadTimeout
-	core.Go(repoScope(rm.a, r), func(context.Context) (repoRead, error) {
-		// 读 git 的几条命令有时限（见 RepoReadTimeout）；仓库移除、切工作区照样跟着 r.Ctx() 取消
-		ctx, cancel := context.WithTimeout(r.Ctx(), limit)
-		defer cancel()
-		done := make(chan struct{})
-		if inc != nil { // 和下面读状态一起跑，读完由 done 交回来，不单独回主线程
-			core.Spawn(func() { tf.runTreeDiff(ctx, inc, r.Root); close(done) }) // 同一个时限：它问的 git 卡住了也杀掉
-		} else {
-			close(done)
-		}
-		// 普通文件夹每次先看一眼是不是 git init 了；仓库读状态失败再看是不是 .git 没了（或本来就不是仓库）
-		plain := wasPlain && git.NotRepo(r.Root)
-		var (
-			st   git.Status
-			bs   []git.Branch
-			tags []git.Tag
-			x    git.Extra
-			wts  wtList
-			dirs chan dirLists // 有未跟踪目录时另外列里面的文件，和元数据一起跑
-			err  error
-		)
-		if !plain {
-			var rr git.RefreshResult
-			if len(statusPaths) > 0 {
-				var st0 git.Status
-				st0, err = git.ReadStatusPaths(ctx, r.Root, prevStatus, statusPaths)
-				if err == nil && st0.HasDirs() {
-					ch := make(chan dirLists, 1)
-					dirs = ch
-					core.Spawn(func() {
-						dctx, dcancel := context.WithTimeout(r.Ctx(), limit)
-						defer dcancel()
-						ch <- listDirs(dctx, r, st0)
-					})
-				}
-				rr = git.RefreshResult{Status: st0}
-			} else {
-				rr, err = git.ReadRefresh(ctx, r.Root, extra, func(got git.Status) {
-					if !got.HasDirs() {
-						return
-					}
-					ch := make(chan dirLists, 1)
-					dirs = ch
-					core.Spawn(func() {
-						dctx, dcancel := context.WithTimeout(r.Ctx(), limit)
-						defer dcancel()
-						ch <- listDirs(dctx, r, got)
-					}) // 结果从 dirs 交回来（waitDirs / lateDirs）
-				})
-			}
-			st = rr.Status
-			switch {
-			case err != nil && r.Ctx().Err() == nil && ctx.Err() != nil:
-				err = errors.New(i18n.Tn("读仓库状态超过 %d 秒没读完，停下了（git 卡住了？）", int((limit+time.Second-1)/time.Second)))
-			case err != nil && r.Ctx().Err() == nil && git.NotRepo(r.Root):
-				plain, err = true, nil
-			}
-			if err == nil && !plain && extra {
-				bs, tags, x = rr.Branches, rr.Tags, rr.Extra
-				wts = buildWtList(r.Root, rr.Worktrees, rr.CommitTimes, rr.WorktreeErr)
-			}
-		}
-		stamp := tasks.Stamp(r.Root) // 任务：那几个文件变了才重扫
-		var tks []tasks.Task
-		if stamp != oldStamp {
-			var terr error
-			if tks, terr = tasks.Scan(r.Root); terr != nil {
-				log.Printf("认 %s 的任务: %v", r.Root, terr)
-			}
-		}
-		// 等文件树那一半，也只等到时限：对磁盘的那几步（lstat、读目录）取消不了，卡住的卷上会一直不回来。
-		// 那样 Loading 永远不清，之后监听、⌘R、切回窗口来的刷新全在开头返回。到点没回来的不要了（它还在写 inc，
-		// 不能再读），换一个"整棵读"交回去。
-		got := inc
-		select {
-		case <-done: // 没在算（inc 为 nil）的一开始就关了，走这里
-		default:
-			select {
-			case <-done:
-			case <-ctx.Done():
-				if r.Ctx().Err() == nil {
-					log.Printf("读 %s 的文件树变化超过 %v 没读完，改成整棵读", r.Root, limit)
-				}
-				got = tf.fullTreeDiff(inc)
-			}
-		}
-		dl, late := waitDirs(dirs)
-		return repoRead{plain, st, bs, tags, x, wts, stamp, tks, dl, late, got}, err
-	}, func(rr repoRead, err error) {
-		if r.Gone() { // 读的时候移除了仓库、切了工作区（scope 取消也在这里返回）
-			r.Loading = false
-			return
-		}
-		plain, st, bs, tags, x, wts := rr.plain, rr.st, rr.bs, rr.tags, rr.x, rr.wts
-		stamp, tks, dl, late := rr.stamp, rr.tks, rr.dl, rr.late
-		if stamp != oldStamp {
-			r.SetTasks(tks, stamp)
-			rm.a.Ws.taskVer++
-		}
-		if err != nil && (r.Err == nil || r.Err.Error() != err.Error()) {
-			log.Printf("读 %s 的状态: %v", r.Root, err) // 同一个错只记一次
-		}
-		first, dirtyRow := !r.Loaded, uncommittedRow(r)
-		took := time.Since(t0)
-		r.Loading, r.Loaded, r.LoadedAt = false, true, time.Now()
-		if late != nil {
-			st.DirFiles, st.DirMore = keepDirs(r.Status, st)
-			rm.lateDirs(r, late)
-		} else {
-			st.DirFiles, st.DirMore = dl.files, dl.more
-		}
-		moved := !first && err == nil && r.Err == nil && !plain && r.Status.Branch != st.Branch // 切了分支：语言服务器整个重读
-		prevHead := r.Extra.Head
-		r.Status, r.Err = st, err
-		if err != nil {
-			r.Status = git.Status{}
-		}
-		if extra || err != nil || plain {
-			r.Branches, r.Tags, r.Extra = bs, tags, x
-		}
-		checkBase := first || err != nil || plain || why == WhyFileOp || (extra && r.Extra.Head != prevHead)
-		rm.afterRefresh(r, refreshDelta{first: first, moved: moved, extra: extra, checkBase: checkBase, failed: err != nil, plain: plain,
-			wts: wts, inc: rr.inc, dirtyRow: dirtyRow})
-		if again := r.Again(); again != "" {
-			r.SetAgain("")
-			rm.RefreshRepo(r, again)
-		}
-		if first {
-			rm.readyStatus(r, took)
-		}
-	})
+	ld := rm.planLoad(r, why)
+	core.Go(repoScope(rm.a, r), func(context.Context) (repoRead, error) { return ld.read() }, ld.apply)
 	if !filesOnly(why) && rm.hist().historyActive(r) {
 		rm.hist().reloadHistory(r, why == WhyManual)
 	}
-	if inc == nil && (FilesOf(r).Loaded || FilesOf(r).Loading) {
+	if ld.inc == nil && (FilesOf(r).Loaded || FilesOf(r).Loading) {
 		rm.treeFiles().LoadFiles(r)
 	}
 }

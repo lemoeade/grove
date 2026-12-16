@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -14,94 +15,35 @@ import (
 // 菜单栏是整个应用的：几个窗口时只有前台的那个同步它（换到前台时 Windows.Focus 让它重建），
 // 点了交给 Click 带来的那个窗口（target），不是建菜单的那个。
 
-const (
-	fnvOffset64 uint64 = 14695981039346656037
-	fnvPrime64  uint64 = 1099511628211
-)
-
-// fnv64 是零分配的 FNV-1a 64 位哈希（供 menuSignature、GitRows 缓存等热路径使用）。
-type fnv64 uint64
-
-func newFNV64() fnv64 { return fnv64(fnvOffset64) }
-
-func (h *fnv64) writeByte(b byte) {
-	*h = fnv64((uint64(*h) ^ uint64(b)) * fnvPrime64)
-}
-
-func (h *fnv64) writeString(s string) {
-	v := uint64(*h)
-	for i := 0; i < len(s); i++ {
-		v ^= uint64(s[i])
-		v *= fnvPrime64
+// menuSignature 是决定菜单长什么样的状态：勾选项、仓库列表、最近和开着的工作区、终端配置、语言、快捷键。
+func (a *App) menuSignature() string {
+	var b strings.Builder
+	add := func(parts ...string) {
+		for _, p := range parts {
+			b.WriteString(p)
+			b.WriteByte(0)
+		}
+		b.WriteByte('\n')
 	}
-	*h = fnv64(v)
-}
-
-func (h *fnv64) writeUint64(x uint64) {
-	v := uint64(*h)
-	for range 8 {
-		v ^= x & 0xff
-		v *= fnvPrime64
-		x >>= 8
-	}
-	*h = fnv64(v)
-}
-
-// menuSignature 是决定菜单长什么样的状态签名（FNV-1a 64 位哈希，零堆分配）：勾选项、仓库列表、最近工作区、终端配置、语言、快捷键。
-func (a *App) menuSignature() uint64 {
-	h := newFNV64()
 	for _, c := range Commands {
 		if c.Checked != nil && c.Checked(a) {
-			h.writeString(c.ID)
-			h.writeByte(';')
+			add(c.ID)
 		}
 	}
-	h.writeByte('|')
 	for _, r := range a.Ws.Repos {
-		h.writeString(r.Root)
-		h.writeByte(0)
-		h.writeString(r.Name)
-		h.writeByte(';')
+		add("repo", r.Root, r.Name)
 	}
-	h.writeByte('|')
-	for _, p := range a.W.Shared.RecentWs {
-		h.writeString(p)
-		h.writeByte(';')
+	add(a.W.Shared.RecentWs...)
+	for _, o := range a.Space().peers() { // 开着的工作区不进程序坞菜单
+		add("open", o.Ws.WsPath)
 	}
-	h.writeByte('|')
-	if a.W.Windows != nil {
-		for _, o := range a.W.Windows.Apps { // 开着的工作区不进程序坞菜单
-			h.writeString(o.Ws.WsPath)
-			h.writeByte(';')
-		}
-	} else {
-		h.writeString(a.Ws.WsPath)
-		h.writeByte(';')
+	for _, p := range a.W.Shared.Settings.TermProfiles {
+		add("term", p.Name, p.Shell)
+		add(p.Args...)
 	}
-	h.writeByte('|')
-	for i := range a.W.Shared.Settings.TermProfiles {
-		p := &a.W.Shared.Settings.TermProfiles[i]
-		h.writeString(p.Name)
-		h.writeByte(0)
-		h.writeString(p.Shell)
-		h.writeByte(0)
-		for _, arg := range p.Args {
-			h.writeString(arg)
-			h.writeByte(0)
-		}
-		h.writeByte(';')
-	}
-	h.writeByte('|')
-	h.writeString(i18n.Lang())
-	h.writeByte('|')
-	km := a.W.Proc.Keys()
-	h.writeUint64(uint64(km.rev))
-	if km.recording {
-		h.writeByte(1)
-	} else {
-		h.writeByte(0)
-	}
-	return uint64(h)
+	km := a.W.Proc.Keys() // 改了快捷键、正在录键（keybind.go）
+	add(i18n.Lang(), strconv.Itoa(km.rev), strconv.FormatBool(km.recording))
+	return b.String()
 }
 
 // SyncMenu 在菜单需要变的时候重建它；每帧在 View 里调。没有菜单栏（测试）或不是前台窗口时什么都不做。
@@ -109,9 +51,8 @@ func (a *App) SyncMenu() {
 	if !a.W.HasMenu || a.W.Windows != nil && a.W.Windows.Focused() != a {
 		return
 	}
-	if sig := a.menuSignature(); a.Ws.menuSig == "" || sig != a.Ws.life.menuHash {
-		a.Ws.life.menuHash = sig
-		a.Ws.menuSig = "1" // 非空哨兵：Windows.Focus / Show 置 "" 强制切回前台时重建菜单栏
+	if sig := a.menuSignature(); sig != a.Ws.menuSig { // Windows.Focus / Show 置空：切回前台时重建
+		a.Ws.menuSig = sig
 		mygo.App.SetMenu(a.BuildMenu())
 		mygo.App.Dock.SetMenu(a.DockMenu())
 	}

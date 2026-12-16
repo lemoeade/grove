@@ -78,18 +78,9 @@ func narrow(old string, e text.Edit) text.Edit {
 
 // splitLines 按 \n 切行，每行带着自己的 \n（最后一行没有就没有）。
 func splitLines(s string) []string {
-	if s == "" {
-		return nil
+	ls := strings.SplitAfter(s, "\n")
+	if n := len(ls) - 1; ls[n] == "" {
+		return ls[:n]
 	}
-	out := make([]string, 0, strings.Count(s, "\n")+1)
-	for s != "" {
-		i := strings.IndexByte(s, '\n')
-		if i < 0 {
-			out = append(out, s)
-			break
-		}
-		out = append(out, s[:i+1])
-		s = s[i+1:]
-	}
-	return out
+	return ls
 }

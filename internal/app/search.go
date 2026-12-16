@@ -11,7 +11,6 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/globs"
-	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -804,9 +803,7 @@ func (sm SearchMod) edTabs() searchEdTabsDeps { return sm.a.Ed() }
 
 // searchHistDeps 是搜索模块用的历史模块方法。
 type searchHistDeps interface {
-	LocalHist() *history.Store
-	keepsHistory(abs string) bool
-	recordLocal(abs string, why string)
+	recorded(abs, why string, write func() error) error
 }
 
 func (sm SearchMod) hist() searchHistDeps { return sm.a.Hist() }

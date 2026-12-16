@@ -894,19 +894,6 @@ func TestHardeningPass2MDImagesCacheAndHardCap(t *testing.T) {
 		t.Fatalf("TTL 过期后应重新 stat 得到新键：k1=%q k3=%q err=%v", k1, k3, err)
 	}
 
-	// 14b. 长 data: URL 键进 dataKeys 缓存且受 imageDataKeyMax 封顶
-	longData := "data:image/png;base64," + strings.Repeat("A", 400)
-	dk1, _, err := a.MD().imageKey(alpha.Root, alpha.Root, longData)
-	if err != nil || !strings.HasPrefix(dk1, "data:sha256:") {
-		t.Fatalf("长 data: URL 键不对：%q %v", dk1, err)
-	}
-	images.mu.Lock()
-	_, cached := images.dataKeys[longData]
-	images.mu.Unlock()
-	if !cached {
-		t.Fatal("长 data: URL 哈希键未写入 dataKeys 缓存")
-	}
-
 	// 14c. imageCache 硬上限：即使全部条目都在 imageHold 内，总字节也不超过 imageHardMaxBytes、条目不超过 imageMaxEntries
 	a.W.Proc.ForgetImages()
 	now := time.Now()
@@ -980,14 +967,14 @@ func TestHardeningPass2TermHistSameMsAndTraversal(t *testing.T) {
 	}
 }
 
-// 16. blame.go / replacepreview.go / repos.go：inlineBlame 缓存复用与清理、PreviewCount 零分配、ChangedIn O(1) 查询。
+// 16. blame.go / replacepreview.go / repos.go：行内 blame、PreviewCount、ChangedIn。
 func TestHardeningPass2BlamePreviewAndChangedIn(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	a, _ := newTestApp(t, ws)
 	t.Cleanup(a.Close)
 	r := a.Ws.Repos[0]
 
-	// 16a. inlineBlame 命中缓存且 dropBlame 清理缓存指针
+	// 16a. 行内 blame 的那一条；dropBlame 之后没有
 	d := docs.NewFile(r.Root, "alpha.txt")
 	d.Buf = text.NewBuffer("line0\nline1\n")
 	b := &git.Blame{
@@ -997,14 +984,12 @@ func TestHardeningPass2BlamePreviewAndChangedIn(t *testing.T) {
 		},
 	}
 	BlameOf(d).Blame = b
-	in1 := inlineBlame(d)
-	in2 := inlineBlame(d)
-	if in1.Text == "" || in1 != in2 || BlameOf(d).inCache.b != b {
-		t.Fatalf("inlineBlame 缓存未生效：in1=%+v in2=%+v", in1, in2)
+	if in := inlineBlame(d); !strings.Contains(in.Text, "Alice") || strings.Contains(in.Text, "\t") {
+		t.Fatalf("inlineBlame = %+v", in)
 	}
 	dropBlame(d)
-	if BlameOf(d).inCache.b != nil {
-		t.Fatal("dropBlame 未清空 inlineBlame 缓存")
+	if in := inlineBlame(d); in.Text != "" {
+		t.Fatalf("dropBlame 之后还有 %+v", in)
 	}
 
 	// 16b. PreviewCount 计数准确且零分配
@@ -1018,9 +1003,6 @@ func TestHardeningPass2BlamePreviewAndChangedIn(t *testing.T) {
 	pd := docs.NewReplacePreview(alpha.Root, "a.txt")
 	if got := a.Search().PreviewCount(pd); got != 2 {
 		t.Fatalf("PreviewCount = %d，要 2", got)
-	}
-	if allocs := testing.AllocsPerRun(20, func() { _ = a.Search().PreviewCount(pd) }); allocs != 0 {
-		t.Fatalf("PreviewCount 应零分配，实际 %.1f", allocs)
 	}
 
 	// 16c. ChangedIn 经 ChangeAt 查询

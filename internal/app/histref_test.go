@@ -27,12 +27,22 @@ func TestInHeadCache(t *testing.T) {
 			t.Errorf("inHead(%s) = %v，应为 %v", hash, got, want)
 		}
 	}
-	set := h.reach.set
+	old, first := h.Commits, &h.reach.hashes[0]
 	inHead(r, "c2")
-	if len(set) == 0 || !sameSet(set, h.reach.set) {
+	if first != &h.reach.hashes[0] {
 		t.Error("HEAD 和历史都没变，不该重算")
 	}
 
+	// 短哈希：前缀一样的几个里有走得到的就算
+	h.Commits = []git.Commit{{Hash: "abc2"}, {Hash: "abc1", Parents: []string{"def0"}}}
+	r.Extra.Head = "abc1"
+	for short, want := range map[string]bool{"abc": true, "abc1": true, "abc2": false, "de": true, "": false} {
+		if got := inHead(r, short); got != want {
+			t.Errorf("inHead(%q) = %v，应为 %v", short, got, want)
+		}
+	}
+
+	h.Commits = old
 	r.Extra.Head = "s1" // 换到旁边分支
 	if !inHead(r, "s1") || inHead(r, "c3") {
 		t.Error("HEAD 换了没重算")
@@ -42,13 +52,6 @@ func TestInHeadCache(t *testing.T) {
 	if !inHead(r, "s2") || !inHead(r, "c1") || inHead(r, "c2") {
 		t.Error("历史重读了没重算")
 	}
-}
-
-// sameSet 是 x 和 y 是同一个 map（不是内容一样的两个）。
-func sameSet(x, y map[string]bool) bool {
-	x["\x00probe"] = true
-	defer delete(x, "\x00probe")
-	return y["\x00probe"]
 }
 
 // 仓库变了（暂存、提交、抓取……）重读历史：读过几页就重读几页，"再读"读出来的还在，选在后面几页的提交还选着；

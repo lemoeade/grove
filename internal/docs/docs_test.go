@@ -298,8 +298,8 @@ func TestReadCompareBasicLimitsAndDir(t *testing.T) {
 	}
 }
 
-// TestBufIsAndConflictMarker 验证 bufIs 覆盖 LF/CRLF/CR/混合换行与早停，以及 hasConflictMarker 跨多块接缝。
-func TestBufIsAndConflictMarker(t *testing.T) {
+// TestBufIs：LF / CRLF / CR / 混着的换行都按原文比。
+func TestBufIs(t *testing.T) {
 	if !bufIs(nil, "") || bufIs(nil, "a") {
 		t.Fatal("nil 缓冲区判断错误")
 	}
@@ -326,25 +326,5 @@ func TestBufIsAndConflictMarker(t *testing.T) {
 	}
 	if bufIs(text.NewBuffer("a\r\nb\r\n"), "a\nb\n") {
 		t.Error("CRLF 缓冲区不应等于 LF 字符串")
-	}
-
-	// hasConflictMarker：把 "<<<<<<<" 逐字节插入，刻意切在多个绳块接缝上
-	b := text.NewBuffer(strings.Repeat("x", 10000) + "\n" + strings.Repeat("y", 10000))
-	if hasConflictMarker(b.Snapshot()) {
-		t.Fatal("无标记不应检出")
-	}
-	pos := 10001
-	for i := range 6 {
-		b.Edit(text.Edit{Start: pos + i, End: pos + i, Text: "<"})
-		if hasConflictMarker(b.Snapshot()) {
-			t.Fatalf("只有 %d 个 < 不应检出", i+1)
-		}
-	}
-	b.Edit(text.Edit{Start: pos + 6, End: pos + 6, Text: "<"})
-	if !hasConflictMarker(b.Snapshot()) {
-		t.Fatal("7 个跨块 < 应检出")
-	}
-	if allocs := testing.AllocsPerRun(10, func() { _ = hasConflictMarker(b.Snapshot()) }); allocs != 0 {
-		t.Errorf("hasConflictMarker 分配了 %.1f 次，期望 0 次", allocs)
 	}
 }

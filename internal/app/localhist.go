@@ -66,22 +66,33 @@ func (hm HistMod) keepsHistory(abs string) bool {
 	return true
 }
 
-// diskWrite 是文件标签写盘的唯一的口：write 之前磁盘上的那份还没记过就先记一条"保存前磁盘上的"（第一次保存、
-// 别的程序改过的那份），write 成功后记写进去的那份（10 s 内连着存的合成一条）。d 是 keybindings.json 时重读快捷键。
-func (hm HistMod) diskWrite(d *docs.Doc, write func() error) error {
-	keep := d.IsFile() && d.Enc != textenc.Binary && hm.keepsHistory(d.Abs)
-	if keep {
-		if _, err := hm.LocalHist().BeforeWrite(d.Abs); err != nil {
-			log.Printf("本地历史：记 %s 保存前的那份：%v", d.Abs, err)
-		}
+// diskWrite 是文件标签写盘的唯一的口：本地历史记下写之前和写进去的那份（recorded；10 s 内连着存的合成一条）。
+// d 是 keybindings.json 时重读快捷键。
+func (hm HistMod) diskWrite(d *docs.Doc, write func() error) (err error) {
+	if d.IsFile() && d.Enc != textenc.Binary {
+		err = hm.recorded(d.Abs, history.WhySave, write)
+	} else {
+		err = write()
+	}
+	if err == nil {
+		hm.prefs().keybindingsSaved(d)
+	}
+	return err
+}
+
+// recorded 用 write 写文件 abs，本地历史跟着记：写之前磁盘上的那份还没记过就先记一条（第一次写、别的程序改过的那份），
+// 写成了再记一条 why。这个文件不记本地历史就只写。
+func (hm HistMod) recorded(abs, why string, write func() error) error {
+	if !hm.keepsHistory(abs) {
+		return write()
+	}
+	if _, err := hm.LocalHist().BeforeWrite(abs); err != nil {
+		log.Printf("本地历史：记 %s 写之前的那份：%v", abs, err)
 	}
 	if err := write(); err != nil {
 		return err
 	}
-	if keep {
-		hm.recordLocal(d.Abs, history.WhySave)
-	}
-	hm.prefs().keybindingsSaved(d)
+	hm.recordLocal(abs, why)
 	return nil
 }
 
