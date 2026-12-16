@@ -139,22 +139,9 @@ func (pa PaletteMod) fileSymbolItems(text, name, sym string) ([]PaletteItem, str
 }
 
 // symbolsOf 是大纲 flat 里模糊匹配 q 的符号（匹配"父 › 子"，名字里命中的靠前），q 为空时按文件里的顺序；
-// limit > 0 时最多返回前 limit 项（先零分配 Score 排序再对留下的算高亮下标与文案）。"@"（当前文件）和"名字@符号"共用。
+// limit > 0 时最多返回前 limit 项（先打分排序，留下的才算命中的字和文案）。"@"（当前文件）和"名字@符号"共用。
 func symbolsOf(flat []outline.Flat, q string, limit int) []PaletteItem {
 	pat := fuzzy.New(q)
-	if pat.Empty() {
-		n := len(flat)
-		if limit > 0 && n > limit {
-			n = limit
-		}
-		items := make([]PaletteItem, n)
-		for i := range n {
-			f := flat[i]
-			items[i] = PaletteItem{Kind: ItemSymbol, Text: f.Path, Name: len(f.Path) - len(f.Name),
-				Detail: i18n.Tf("第 %d 行", f.Line+1), Sym: f.Kind, jump: docs.Jump{Line: f.Line}, at: true}
-		}
-		return items
-	}
 	type hit struct {
 		idx   int
 		name  int

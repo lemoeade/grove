@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -222,48 +223,35 @@ func (p *PaletteState) Item(i int) *PaletteItem { return &p.Items[i] }
 // UpdatePalette 在输入或文件列表变了之后重算列表；界面每帧画面板前调。
 func (pa PaletteMod) UpdatePalette() {
 	p := &pa.a.Ws.Palette
-	var buf [256]byte
-	b := append(buf[:0], p.Text...)
+	var b strings.Builder // 列表跟着变的东西拼成一串：和上次的不一样就重算
+	b.WriteString(p.Text)
 	for _, r := range pa.a.Ws.Repos {
 		f := FilesOf(r)
-		b = append(b, 0)
-		b = append(b, r.Root...)
-		if f.Loaded {
-			b = append(b, ":1:"...)
-		} else {
-			b = append(b, ":0:"...)
-		}
-		b = strconv.AppendInt(b, int64(f.Count), 10)
+		fmt.Fprintf(&b, "\x00%s:%t:%d", r.Root, f.Loaded, f.Count)
 	}
 	var doc *docs.Doc
 	var snips *snippets.Set
 	if strings.HasPrefix(p.Text, "@") {
 		if d := pa.ed().CurrentDoc(); d != nil && d.Buf != nil {
 			doc = d
-			b = append(b, "\x00@"...)
-			b = strconv.AppendUint(b, d.Buf.Version(), 10) // 符号跟着当前标签和它的内容
+			fmt.Fprintf(&b, "\x00@%d", d.Buf.Version()) // 符号跟着当前标签和它的内容
 		}
 	}
 	if strings.HasPrefix(p.Text, "#") {
 		iv, sv := pa.lspItems().symVer()
-		b = append(b, "\x00#"...)
-		b = strconv.AppendInt(b, int64(iv), 10)
-		b = append(b, ':')
-		b = strconv.AppendInt(b, int64(sv), 10) // 索引建着、更新了，语言服务器的结果回来了
+		fmt.Fprintf(&b, "\x00#%d:%d", iv, sv) // 索引建着、更新了，语言服务器的结果回来了
 	}
 	if strings.HasPrefix(p.Text, "!") {
-		b = append(b, "\x00!"...)
-		b = strconv.AppendInt(b, int64(pa.a.Ws.taskVer), 10) // 读完状态才有任务
+		fmt.Fprintf(&b, "\x00!%d", pa.a.Ws.taskVer) // 读完状态才有任务
 	}
 	if strings.HasPrefix(p.Text, ">") {
-		b = append(b, "\x00>"...)
-		b = strconv.AppendInt(b, int64(pa.hist().deletedVer()), 10) // ">restore " 的删掉的文件在后台读，回来了重算
+		fmt.Fprintf(&b, "\x00>%d", pa.hist().deletedVer()) // ">restore " 的删掉的文件在后台读，回来了重算
 	}
 	if strings.HasPrefix(p.Text, ">snip ") {
 		snips = pa.lspItems().Snippets() // 片段目录在后台读，读好换了一份就重算
 	}
-	if string(b) != p.sig || doc != p.sigDoc || snips != p.sigSnips {
-		p.sig, p.sigDoc, p.sigSnips = string(b), doc, snips
+	if sig := b.String(); sig != p.sig || doc != p.sigDoc || snips != p.sigSnips {
+		p.sig, p.sigDoc, p.sigSnips = sig, doc, snips
 		p.Items, p.Note = pa.paletteItems(p.Text)
 		p.Sel = min(0, len(p.Items)-1)
 		pa.win().ListDo(ListPalette, ScrollStart, 0)

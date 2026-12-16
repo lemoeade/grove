@@ -1,7 +1,7 @@
 package ui
 
 import (
-	"slices"
+	"cmp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -119,101 +119,18 @@ type complKey struct {
 
 // complFilter 是 items 里对得上 typed 的：开头对得上的在前，字按顺序出现的在后，各自保持原来的先后。
 func complFilter(items []text.Completion, typed string) []text.Completion {
-	ascii := complIsASCII(typed)
-	if !ascii {
-		typed = strings.ToLower(typed)
-	}
-	// 一次分配：开头对得上的从前往后放，别的从后往前放，最后把后一半倒过来
-	out := make([]text.Completion, len(items))
-	head, tail := 0, len(items)
+	typed = strings.ToLower(typed)
+	var head, rest []text.Completion
 	for _, it := range items {
-		key := it.FilterText
-		if key == "" {
-			key = it.Label
-		}
+		key := strings.ToLower(cmp.Or(it.FilterText, it.Label))
 		switch {
-		case complHasPrefixFold(key, typed, ascii):
-			out[head] = it
-			head++
-		case complSubseqFold(key, typed, ascii):
-			tail--
-			out[tail] = it
+		case strings.HasPrefix(key, typed):
+			head = append(head, it)
+		case subsequence(key, typed):
+			rest = append(rest, it)
 		}
 	}
-	rest := out[tail:]
-	slices.Reverse(rest)
-	return append(out[:head], rest...)
-}
-
-func complIsASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= utf8.RuneSelf {
-			return false
-		}
-	}
-	return true
-}
-
-func complASCIILower(b byte) byte {
-	if b >= 'A' && b <= 'Z' {
-		return b + ('a' - 'A')
-	}
-	return b
-}
-
-// complHasPrefixFold 忽略大小写判断 key 是否以 q 开头（ASCII 快路径零分配，含非 ASCII 时退回 strings.ToLower）。
-func complHasPrefixFold(key, q string, asciiQ bool) bool {
-	if !asciiQ {
-		return strings.HasPrefix(strings.ToLower(key), q)
-	}
-	if len(key) < len(q) {
-		return false
-	}
-	for i := 0; i < len(q); i++ {
-		c := key[i]
-		if c >= utf8.RuneSelf {
-			return strings.HasPrefix(strings.ToLower(key), strings.ToLower(q))
-		}
-		if c != q[i] && complASCIILower(c) != complASCIILower(q[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-// complSubseqFold 忽略大小写判断 q 的字符是否按顺序出现在 key 里（ASCII 快路径零分配）。
-func complSubseqFold(key, q string, asciiQ bool) bool {
-	if !asciiQ {
-		return subsequence(strings.ToLower(key), q)
-	}
-	if len(q) == 0 {
-		return true
-	}
-	qi := 0
-	want := complASCIILower(q[0])
-	var mask byte
-	if want >= 'a' && want <= 'z' {
-		mask = 0x20
-	}
-	for i := 0; i < len(key); i++ {
-		c := key[i]
-		if c >= utf8.RuneSelf {
-			return subsequence(strings.ToLower(key[i:]), strings.ToLower(q[qi:]))
-		}
-		if (c | mask) == want {
-			qi++
-			if qi == len(q) {
-				return true
-			}
-			want = complASCIILower(q[qi])
-			if want >= 'a' && want <= 'z' {
-				mask = 0x20
-			} else {
-				mask = 0
-			}
-		}
-	}
-	return false
+	return append(head, rest...)
 }
 
 // subsequence 是 q 的字按顺序出现在 w 里（两个都已经是小写）。
