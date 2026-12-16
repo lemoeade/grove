@@ -6,12 +6,52 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// assertRefreshMatches 把 ReadRefresh 的全部字段与串行组合 ReadStatus + Branches + ReadTags + ReadExtra 逐字段核对。
+// serialRefresh 一样一样地问 git，凑出 ReadRefresh 该读到的：不看状态和引用里带着的，也不跳过什么。
+func serialRefresh(t *testing.T, root string) RefreshResult {
+	t.Helper()
+	ctx := context.Background()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var res RefreshResult
+	var err error
+	res.Status, err = ReadStatus(ctx, root)
+	must(err)
+	refs, err := ReadRefs(ctx, root)
+	must(err)
+	res.Branches = refs.Branches
+	res.Tags, err = ReadTags(ctx, root)
+	must(err)
+	x := &res.Extra
+	dirs := strings.Split(testutil.GitOut(t, root, "rev-parse", "--absolute-git-dir", "--path-format=absolute", "--git-common-dir"), "\n")
+	x.GitDir, x.CommonDir = dirs[0], dirs[1]
+	x.Linked = !SamePath(x.GitDir, x.CommonDir)
+	if x.Ongoing = ReadOngoing(x.GitDir); x.Ongoing != NoOp {
+		x.Progress = ReadProgress(ctx, root, x.GitDir, x.Ongoing)
+	}
+	x.Head, x.HeadRoot = ReadHead(ctx, root)
+	x.HasRemote = testutil.GitOut(t, root, "for-each-ref", "refs/remotes") != ""
+	if x.Head != "" && x.HasRemote {
+		x.Unpushed, x.UnpushedCut, err = UnpushedN(ctx, root, MaxUnpushed)
+		must(err)
+	}
+	x.Stashes = readStashes(ctx, root)
+	x.Remotes = ReadRemotes(ctx, root)
+	x.Web = WebFromRemotes(x.Remotes)
+	x.Subs, _ = ReadSubmodules(ctx, root)
+	return res
+}
+
+// assertRefreshMatches 把 ReadRefresh 读到的和 serialRefresh 逐项核对。
 func assertRefreshMatches(t *testing.T, root string) RefreshResult {
 	t.Helper()
 	ctx := context.Background()
@@ -32,22 +72,8 @@ func assertRefreshMatches(t *testing.T, root string) RefreshResult {
 		t.Fatalf("onStatus 回调状态与返回值不符: cb=%+v got=%+v", statusFromCB, got.Status)
 	}
 
-	wantSt, err := ReadStatus(ctx, root)
-	if err != nil {
-		t.Fatalf("ReadStatus(%s) 失败: %v", root, err)
-	}
-	wantBs, err := Branches(ctx, root)
-	if err != nil {
-		t.Fatalf("Branches(%s) 失败: %v", root, err)
-	}
-	wantTags, err := ReadTags(ctx, root)
-	if err != nil {
-		t.Fatalf("ReadTags(%s) 失败: %v", root, err)
-	}
-	wantX, err := ReadExtra(ctx, root)
-	if err != nil {
-		t.Fatalf("ReadExtra(%s) 失败: %v", root, err)
-	}
+	want := serialRefresh(t, root)
+	wantSt, wantBs, wantTags, wantX := want.Status, want.Branches, want.Tags, want.Extra
 
 	// Status 逐字段核对
 	if got.Status.Branch != wantSt.Branch ||
@@ -110,8 +136,8 @@ func setupBareOrigin(t *testing.T, r *testutil.Repo) string {
 	return bare
 }
 
-// TestReadRefreshEquivalence 覆盖常见仓库形态，核对 ReadRefresh 与 ReadStatus/Branches/ReadTags/ReadExtra 逐字段完全一致。
-func TestReadRefreshEquivalence(t *testing.T) {
+// 各种样子的仓库里，ReadRefresh 读到的和一样一样问 git 的一致。
+func TestReadRefresh(t *testing.T) {
 	t.Run("unborn_initial", func(t *testing.T) {
 		r := testutil.NewRepo(t, "unborn")
 		got := assertRefreshMatches(t, r.Root)
@@ -145,7 +171,7 @@ func TestReadRefreshEquivalence(t *testing.T) {
 		r.Commit("init")
 		bare := setupBareOrigin(t, r)
 
-		// 1. 与远程上游完全同步（走 UnpushedN 零子进程跳过分支）
+		// 1. 与远程上游完全同步（不跑 UnpushedN）
 		got := assertRefreshMatches(t, r.Root)
 		if !got.Extra.HasRemote || !got.Status.HasAB || got.Status.Ahead != 0 || len(got.Extra.Unpushed) != 0 {
 			t.Fatalf("同步态异常: st=%+v extra=%+v", got.Status, got.Extra)

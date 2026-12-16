@@ -161,10 +161,11 @@ func TestLogAndBranches(t *testing.T) {
 	if files, _ := CommitFiles(context.Background(), root, cs[1]); len(files) != 1 || files[0].Path != "README.md" || files[0].Parent != "" {
 		t.Errorf("根提交的文件 %+v", files)
 	}
-	bs, err := Branches(context.Background(), root)
+	refs, err := ReadRefs(context.Background(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	bs := refs.Branches
 	names := map[string]bool{}
 	for _, b := range bs {
 		names[b.Name] = b.Current
@@ -294,7 +295,7 @@ func TestStashFiles(t *testing.T) {
 	r.Git("stash", "push", "-q", "-u", "-m", "带未跟踪的")
 	r.Write("a.txt", "only\n")
 	r.Git("stash", "push", "-q", "-m", "只有 a")
-	ss := ReadStashes(r.Root)
+	ss := readStashes(context.Background(), r.Root)
 	if len(ss) != 2 {
 		t.Fatalf("贮藏 %+v", ss)
 	}

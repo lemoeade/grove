@@ -53,15 +53,18 @@ func TestReadSubmodules(t *testing.T) {
 // 提交里加子模块的那次也是两次提交。
 func TestStatusSubField(t *testing.T) {
 	for rec, want := range map[string]string{
-		"1 .M SC.U 160000 160000 160000 aaa aaa vendor/lib": "C.U",
-		"1 M. S... 160000 160000 160000 aaa bbb a b/c d":    "...",
-		"1 .M N... 100644 100644 100644 aaa aaa f.txt":      "",
-		"2 R. N... 100644 100644 100644 aaa aaa R100 n o":   "",
-		"1 .M SCMU": "CMU",
-		"1 .M":      "",
+		"1 .M SC.U 160000 160000 160000 aaa aaa vendor/lib":      "C.U",
+		"1 M. S... 160000 160000 160000 aaa bbb a b/c d":         "...",
+		"1 .M N... 100644 100644 100644 aaa aaa f.txt":           "",
+		"2 R. N... 100644 100644 100644 aaa aaa R100 n o\x00old": "",
 	} {
-		if got := subField(rec); got != want {
-			t.Errorf("subField(%q) = %q，要 %q", rec, got, want)
+		if st := parseStatus([]byte(rec + "\x00")); len(st.Changes) != 1 || st.Changes[0].Sub != want {
+			t.Errorf("%q 的 Sub 要 %q：%+v", rec, want, st.Changes)
+		}
+	}
+	for _, rec := range []string{"1 .M SCMU", "1 .M", "1", ""} { // 截断的不要
+		if st := parseStatus([]byte(rec)); len(st.Changes) != 0 {
+			t.Errorf("%q 解析成了 %+v", rec, st.Changes)
 		}
 	}
 

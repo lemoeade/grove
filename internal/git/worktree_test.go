@@ -138,12 +138,12 @@ func TestBranchesWorktreePath(t *testing.T) {
 	feat := filepath.Join(dir, "main-feat")
 	r.Git("worktree", "add", "-q", "-b", "feat", feat)
 	r.Git("branch", "free")
-	bs, err := Branches(context.Background(), r.Root)
+	refs, err := ReadRefs(context.Background(), r.Root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := map[string]Branch{}
-	for _, b := range bs {
+	for _, b := range refs.Branches {
 		got[b.Name] = b
 	}
 	if b := got["main"]; !SamePath(b.Worktree, r.Root) || b.CheckedOutElsewhere(r.Root) {
