@@ -47,7 +47,8 @@ func TestRepoWorktrees(t *testing.T) {
 		root string
 		runs bool
 	}{{o.Root, false}, {m.Root, true}} {
-		x, err := git.ReadExtra(context.Background(), c.root)
+		res, err := git.ReadRefresh(context.Background(), c.root, true, nil)
+		x := res.Extra
 		if err != nil || x.CommonDir == "" || x.Linked {
 			t.Fatalf("%s：%+v %v", c.root, x, err)
 		}
