@@ -37,7 +37,8 @@ type Options struct {
 	Preview func(dest string) func(tip wui.Element)
 	// Image 取图片（在主线程上调，读好了 ok 为 true，读不出来 err 不为空；还在读返回 false）。排版时问一遍，画的时候再问一遍
 	// 拿像素：视图只记图的大小，像素留多少、挤掉哪些归调用方的缓存。它读的信号变了会再问一遍，不用信号的调用方读好了调 Refresh。
-	Image func(url string) (src wui.ImageSource, err error, ok bool)
+	// w、h 是版面上照多大算（DIP，像素可以比它少）。
+	Image func(url string) (src wui.ImageSource, w, h float32, err error, ok bool)
 	// ImageVer 可选：有图读好了、可能换了就变的信号。给了它，视图只跟着它再问露在窗口里的图，看不见的不问
 	// （问了就算刚用过，调用方的缓存分不出哪些在看）。
 	ImageVer func()

@@ -70,9 +70,9 @@ func TestImagesStayInCache(t *testing.T) {
 	bmp := wui.NewBitmap(black)
 	o := &Options{
 		ImageVer: func() { ver.Get() },
-		Image: func(u string) (wui.ImageSource, error, bool) {
+		Image: func(u string) (wui.ImageSource, float32, float32, error, bool) {
 			asked[u]++
-			return bmp, nil, !evicted
+			return bmp, 120, 40, nil, !evicted
 		},
 	}
 	scroll := wui.NewScrollState()

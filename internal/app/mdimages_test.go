@@ -62,22 +62,8 @@ func TestMDImageCacheLimits(t *testing.T) {
 		t.Fatalf("TTL 过期后应重新 stat 得到新键：k1=%q k3=%q err=%v", k1, k3, err)
 	}
 
-	// 14c. imageCache 硬上限：即使全部条目都在 imageHold 内，总字节也不超过 imageHardMaxBytes、条目不超过 imageMaxEntries
-	a.W.Proc.ForgetImages()
+	// 14c. 条目数：在画着的不挤（挤了下一拍又来要），过了 imageHold 缩回 imageMaxEntries
 	now := time.Now()
-	images.mu.Lock()
-	for i := range 4 {
-		en := &imageEntry{key: imgCacheKey{key: strings.Repeat("b", i+1)}, done: true, bytes: 40 << 20, used: now}
-		images.m[en.key] = images.lru.PushFront(en)
-		images.bytes += en.bytes
-	}
-	images.trim(now)
-	gotBytes := images.bytes
-	images.mu.Unlock()
-	if gotBytes > imageHardMaxBytes {
-		t.Fatalf("可视大图超过硬上限：%d > %d", gotBytes, imageHardMaxBytes)
-	}
-
 	a.W.Proc.ForgetImages()
 	images.mu.Lock()
 	for i := range imageMaxEntries + 50 {
@@ -86,10 +72,12 @@ func TestMDImageCacheLimits(t *testing.T) {
 		images.bytes += en.bytes
 	}
 	images.trim(now)
-	gotEntries := images.lru.Len()
+	held := images.lru.Len()
+	images.trim(now.Add(imageHold))
+	left := images.lru.Len()
 	images.mu.Unlock()
-	if gotEntries > imageMaxEntries {
-		t.Fatalf("条目数超过硬上限：%d > %d", gotEntries, imageMaxEntries)
+	if held != imageMaxEntries+50 || left > imageMaxEntries {
+		t.Fatalf("在画着时留了 %d 张，过后留了 %d 张（上限 %d）", held, left, imageMaxEntries)
 	}
 }
 
@@ -104,7 +92,7 @@ func TestMDImageSources(t *testing.T) {
 	t.Cleanup(rend.Close)
 
 	badge := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20"><rect width="120" height="20" fill="#555"/><text x="60" y="14" fill="#fff">passing</text></svg>`)
-	img, _ := decodeNative(badge)
+	img, _ := decodeNative(badge, squeeze{})
 	if img == nil {
 		img = renderSVGFallback(badge, rend, 2, nil)
 	}

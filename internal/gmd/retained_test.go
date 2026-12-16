@@ -206,11 +206,11 @@ func TestRefreshAsksAgain(t *testing.T) {
 func TestImageArrives(t *testing.T) {
 	bmp := grayBitmap()
 	ready := wui.NewSignal(false)
-	o := &Options{Image: func(string) (wui.ImageSource, error, bool) {
+	o := &Options{Image: func(string) (wui.ImageSource, float32, float32, error, bool) {
 		if !ready.Get() {
-			return nil, nil, false
+			return nil, 0, 0, nil, false
 		}
-		return bmp, nil, true
+		return picture(bmp)
 	}}
 	tt := show(t, "![md](a.png)\n\n<div style=\"padding:0\"><img src=\"b.png\" alt=\"html\" width=\"60\" style=\"margin-left:30px\"></div>\n", o, testW, 400, false)
 	if !tt.HasText("md") || !tt.HasText("html") {
@@ -233,7 +233,7 @@ func TestImageArrives(t *testing.T) {
 // 比一栏宽的图缩到一栏宽，高照比例。
 func TestWideImageShrinks(t *testing.T) {
 	bmp := wui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 1704, 400)))
-	o := &Options{Image: func(string) (wui.ImageSource, error, bool) { return bmp, nil, true }}
+	o := &Options{Image: func(string) (wui.ImageSource, float32, float32, error, bool) { return picture(bmp) }}
 	tt := show(t, "![wide](a.png)\n", o, testW, 400, false)
 	if a, ok := tt.AccessByRole(wui.RoleImage, "wide"); !ok || abs(a.Bounds.W-852) > 1 || abs(a.Bounds.H-200) > 1 {
 		t.Errorf("图是 %v×%v，要 852×200", a.Bounds.W, a.Bounds.H)
@@ -314,4 +314,10 @@ func TestViewGone(t *testing.T) {
 	if st.pass != pass || len(st.elems) != 0 {
 		t.Errorf("视图没了还在同步（%d → %d），记着 %d 个元素", pass, st.pass, len(st.elems))
 	}
+}
+
+// picture 是 Options.Image 读好了的 src，照它本来的大小。
+func picture(src wui.ImageSource) (wui.ImageSource, float32, float32, error, bool) {
+	w, h := wui.ImageSize(src)
+	return src, w, h, nil, true
 }

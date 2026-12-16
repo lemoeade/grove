@@ -212,10 +212,12 @@ setting refreshes them:
     gmd draws itself as well as the badge rows Grove builds (`mdEnv.image`, over `Options.Picture`).
   - `PreviewImage` is a process-wide cache keyed by `imgCacheKey{key, scale}` (`scale = 0` for PNG/JPEG/native SVG so UI
     zoom changes never re-decode or duplicate bitmaps; non-zero `scale` only for WebKit-fallback SVGs), shared by all
-    windows and previews, sized by pixel bytes (48 MB soft / 96 MB hard cap, max 256 entries; an SVG that mygo draws as
-    vectors counts as `svgCostFactor` (4) × its source size, at least 64 KB; entries used within `imageHold` (2 s) are
-    preserved up to the hard cap) that tells the UI once the background load finishes; the views ask again on the next
-    beat (`Options.ImageVer`). At most `imageDecoders` (4) images are read and decoded at once. SVGs (including `<text>`
+    windows and previews, sized by pixel bytes (48 MB, max 256 entries; an SVG that mygo draws as vectors counts as
+    `svgCostFactor` (4) × its source size, at least 64 KB; entries used within `imageHold` (2 s) stay) that tells the UI
+    once the background load finishes; the views ask again on the next beat (`Options.ImageVer`). When the images in use
+    alone pass 96 MB (`imageHardMaxBytes`), `trim` drops the largest bitmaps and notes them in `squeezed`; asked for again
+    within `imageHold`, they are decoded at half the size and laid out at their own. Dropping them without shrinking would
+    decode them again on every beat. At most `imageDecoders` (4) images are read and decoded at once. SVGs (including `<text>`
     badges) are parsed natively via `render.ParseSVG` first without waking WebKit (mygo leaves out `<image>`, which is how
     shields.io badges embed their logo, so it first turns an `<image>` holding a `data:` SVG into a nested `<svg>`),
     falling back to the window's WebKit

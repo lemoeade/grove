@@ -50,9 +50,7 @@ func (o *Options) Picture(url string) *Picture {
 			if o.Image == nil || url == "" {
 				return nil, 0, 0, nil, false
 			}
-			src, err, ok := o.Image(url)
-			w, h := imageSize(src)
-			return src, w, h, err, ok
+			return o.Image(url)
 		},
 		Key:  func() any { return o.revision().Get() },
 		Tick: o.ImageVer,
@@ -127,18 +125,6 @@ func sourceID(src wui.ImageSource) uintptr {
 		return 0
 	}
 	return reflect.ValueOf(src).Pointer()
-}
-
-// imageSize 是图本来的大小（不知道是 0）。
-func imageSize(src wui.ImageSource) (w, h float32) {
-	switch im := src.(type) {
-	case *wui.Bitmap:
-		iw, ih := im.Size()
-		return float32(iw), float32(ih)
-	case *wui.SVG:
-		return im.Size()
-	}
-	return 0, 0
 }
 
 // imageRef 是只有图片的段落里的一张；n 是第几张（同一张图可以放两遍）。

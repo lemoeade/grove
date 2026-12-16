@@ -294,7 +294,7 @@ func TestHTMLImgPercentSize(t *testing.T) {
 		pic.Pix[i] = 0xff
 	}
 	bmp := wui.NewBitmap(pic)
-	o := &Options{Image: func(string) (wui.ImageSource, error, bool) { return bmp, nil, true }}
+	o := &Options{Image: func(string) (wui.ImageSource, float32, float32, error, bool) { return picture(bmp) }}
 	const content = float32(900 - 48) // 内容宽：两边各 24 的内边距
 	cases := []struct {
 		name, img string
@@ -399,7 +399,7 @@ func TestHTMLNaNAndNegativeDims(t *testing.T) {
 	}
 	pic := image.NewRGBA(image.Rect(0, 0, 40, 20))
 	bmp := wui.NewBitmap(pic)
-	o := &Options{Image: func(string) (wui.ImageSource, error, bool) { return bmp, nil, true }}
+	o := &Options{Image: func(string) (wui.ImageSource, float32, float32, error, bool) { return picture(bmp) }}
 	src := `<div style="width:-20px;height:NaNpx;border-width:-5px">` +
 		`<img alt="bad1" src="a.png" width="-50" height="NaN">` +
 		`<img alt="bad2" src="a.png" style="height:1e38px">` +
@@ -687,9 +687,9 @@ func TestHTMLPictureDarkLightAndSrcset(t *testing.T) {
 		"  <img src=\"fallback.png\" alt=\"主题图\" width=\"80\" height=\"40\">\n" +
 		"</picture>\n"
 	var requested []string
-	o := &Options{Image: func(u string) (wui.ImageSource, error, bool) {
+	o := &Options{Image: func(u string) (wui.ImageSource, float32, float32, error, bool) {
 		requested = append(requested, u)
-		return bmp, nil, true
+		return picture(bmp)
 	}}
 	tt := show(t, src, o, testW, 300, false)
 	if !slices.Contains(requested, "light.png") || slices.Contains(requested, "dark.png") || slices.Contains(requested, "fallback.png") {
@@ -733,8 +733,8 @@ func TestHTMLBadgeRowAndImageErrorTooltip(t *testing.T) {
 
 	var clicked []string
 	o := &Options{
-		Image: func(u string) (wui.ImageSource, error, bool) {
-			return badgeBmp, nil, true
+		Image: func(u string) (wui.ImageSource, float32, float32, error, bool) {
+			return picture(badgeBmp)
 		},
 		OnLink: func(u string) { clicked = append(clicked, u) },
 	}
@@ -757,8 +757,8 @@ func TestHTMLBadgeRowAndImageErrorTooltip(t *testing.T) {
 
 	// 图片加载失败：保留 RoleImage + alt，悬停显示 ImageError 提示
 	errOpts := &Options{
-		Image: func(string) (wui.ImageSource, error, bool) {
-			return nil, errors.New("remote disabled"), true
+		Image: func(string) (wui.ImageSource, float32, float32, error, bool) {
+			return nil, 0, 0, errors.New("remote disabled"), true
 		},
 		ImageError: func(err error) string {
 			return "Image error: " + err.Error()

@@ -64,7 +64,7 @@ type procState struct {
 }
 
 func newProcState() *procState {
-	s := &procState{images: &imageCache{lru: list.New(), m: map[imgCacheKey]*list.Element{}, sem: make(chan struct{}, imageFetchers), dec: make(chan struct{}, imageDecoders)}}
+	s := &procState{images: &imageCache{lru: list.New(), m: map[imgCacheKey]*list.Element{}, squeezed: map[string]squeeze{}, sem: make(chan struct{}, imageFetchers), dec: make(chan struct{}, imageDecoders)}}
 	s.keys.defaults = map[*Command]keyDefault{}
 	s.hist.stores = map[string]*history.Store{}
 	s.hist.pruned = map[string]bool{}

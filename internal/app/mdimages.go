@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -34,8 +35,8 @@ const (
 	maxDataURLBytes   = imageMaxBytes*4/3 + 1024 // data: 地址的字符上限，防止解码前就爆内存
 	imageCacheBytes   = 48 << 20                 // 缓存里的图片一共占多少字节（位图按像素算）
 	imageIdleBytes    = 4 << 20                  // 空闲缩减（TrimIdleImages）时保留的字节上限，避免闲置 Markdown 会话长期钉住 48 MB
-	imageHardMaxBytes = 2 * imageCacheBytes      // 就算都在 imageHold 内也绝不超过的硬上限，防屏幕大图无界撑爆内存
-	imageMaxEntries   = 256                      // 缓存条目数硬上限
+	imageHardMaxBytes = 2 * imageCacheBytes      // 就算都在 imageHold 内位图也不超过的硬上限：放不下的缩小了再放（trim）
+	imageMaxEntries   = 256                      // 不在画的最多留几张
 	imagePathTTL      = 1500 * time.Millisecond  // 本地图片路径解析与 stat 键缓存有效期，避免每帧主线程 EvalSymlinks + Stat
 	imagePathCacheMax = 512                      // 本地路径键缓存上限
 	imageTimeout      = 15 * time.Second
@@ -120,6 +121,14 @@ type imageCache struct {
 	sem      chan struct{} // 取网上的图片的名额（imageFetchers）
 	dec      chan struct{} // 读、解图片的名额（imageDecoders）
 	pathKeys map[imgPathKey]imgPathVal
+	squeezed map[string]squeeze // 键同 imgCacheKey.key
+}
+
+// squeeze 是在画着却放不下、刚挤掉的一张位图（trim）：马上又要它，就缩到最长边 side 再解，版面上还是 w×h。
+type squeeze struct {
+	side int
+	w, h float32
+	at   time.Time
 }
 
 // PreviewImage 是 d 的预览里地址 u 的图片：读好了给（ok 为 true，读不出来时 Err 不为空）；没读过就在后台读，
@@ -162,12 +171,17 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	}
 	en := &imageEntry{key: k0}
 	images.m[k0] = images.lru.PushFront(en)
+	sq := images.squeezed[baseKey]
+	delete(images.squeezed, baseKey)
+	if time.Since(sq.at) >= imageHold {
+		sq = squeeze{} // 早不画了，现在多半放得下
+	}
 	images.mu.Unlock()
 
 	fetch := md.a.W.Proc.FetchImage // 后台 goroutine 别读 a
 	// 读好的图放进进程共用的缓存，回主线程只是让它重画一帧：缓存不跟着工作区走，所以不挂会取消的 scope
 	core.Do(keepScope(md.a), func(context.Context) {
-		img, scaled := loadImage(images, fetch, root, dir, u, rend, scale)
+		img, scaled := loadImage(images, fetch, root, dir, u, sq, rend, scale)
 		images.mu.Lock()
 		en.done, en.img, en.used = true, img, time.Now()
 		en.bytes = imageCost(img)
@@ -193,13 +207,13 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 
 // ImageSource 是给预览的 gmd.Options.Image（预览里自己没接手的图片：HTML 块里的 <img>、表格、嵌套的正文）：
 // 和预览自己画的图走同一个进程级缓存（imageCacheBytes 封顶、同时读的有数），不再每个视图各留一份没上限的。主线程上调。
-func (md MDMod) ImageSource(d *docs.Doc) func(string) (ui.ImageSource, error, bool) {
-	return func(u string) (ui.ImageSource, error, bool) {
+func (md MDMod) ImageSource(d *docs.Doc) func(string) (ui.ImageSource, float32, float32, error, bool) {
+	return func(u string) (ui.ImageSource, float32, float32, error, bool) {
 		img, ok := md.PreviewImage(d, u)
 		if !ok {
-			return nil, nil, false
+			return nil, 0, 0, nil, false
 		}
-		return img.Src, img.Err, true
+		return img.Src, img.W, img.H, img.Err, true
 	}
 }
 
@@ -337,8 +351,8 @@ func readLocalImage(root, dir, u string) ([]byte, error) {
 
 // loadImage 读一张图片并解码（网上的用 fetch 取，同时在取的不超过 sem 的容量）。
 // 原生解析失败的 SVG 才在释放解码名额 c.dec 之后交给 WebKit 渲染器兜底，避免在 rend.Wait 上长期占着解码槽。
-// scaled 为真表示结果依赖像素密度 scale（走了 WebKit 兜底渲染），需按 scale 入键。
-func loadImage(c *imageCache, fetch func(string) ([]byte, error), root, dir, u string, rend *render.Renderer, scale float32) (*MDImage, bool) {
+// sq 不是零值时缩小了解。scaled 为真表示结果依赖像素密度 scale（走了 WebKit 兜底渲染），需按 scale 入键。
+func loadImage(c *imageCache, fetch func(string) ([]byte, error), root, dir, u string, sq squeeze, rend *render.Renderer, scale float32) (*MDImage, bool) {
 	var data []byte
 	var err error
 	remote := isRemote(u)
@@ -362,7 +376,7 @@ func loadImage(c *imageCache, fetch func(string) ([]byte, error), root, dir, u s
 		<-c.dec
 		return &MDImage{Err: err}, false
 	}
-	img, svgErr := decodeNative(data)
+	img, svgErr := decodeNative(data, sq)
 	<-c.dec
 	if svgErr == nil {
 		return img, false
@@ -371,8 +385,8 @@ func loadImage(c *imageCache, fetch func(string) ([]byte, error), root, dir, u s
 }
 
 // decodeNative 先用 mygo 原生解码位图或 SVG（mygo 已原生支持 SVG <text>，不必唤醒 WebKit）；
-// 仅当是 SVG 且原生解析失败时返回非 nil 的 svgErr 交给渲染器兜底。
-func decodeNative(data []byte) (img *MDImage, svgErr error) {
+// 仅当是 SVG 且原生解析失败时返回非 nil 的 svgErr 交给渲染器兜底。sq 不是零值时位图缩小了解。
+func decodeNative(data []byte, sq squeeze) (img *MDImage, svgErr error) {
 	if isSVG(data) {
 		svg, err := render.ParseSVG(data)
 		if err != nil {
@@ -383,6 +397,13 @@ func decodeNative(data []byte) (img *MDImage, svgErr error) {
 	}
 	if err := docs.CheckPixels(data); err != nil {
 		return &MDImage{Err: err}, nil // 图头写着几万×几万的：不解码（文件大小的上限管不住压缩得很小的）
+	}
+	if sq.side > 0 {
+		bmp, err := ui.DecodeBitmapScaled(data, sq.side)
+		if err != nil {
+			return &MDImage{Err: err}, nil
+		}
+		return &MDImage{Src: bmp, W: sq.w, H: sq.h}, nil
 	}
 	bmp, err := ui.DecodeBitmap(data)
 	if err != nil {
@@ -456,8 +477,9 @@ func decodeDataURL(u string) ([]byte, error) {
 	return data, nil
 }
 
-// trim 挤掉最久没用的直到在上限里。第一轮尊重 imageHold（屏幕上的单张大图不至于刚读好就被挤掉）；
-// 若可视图片合计仍超过硬上限（imageHardMaxBytes）或条目数超限（imageMaxEntries），第二轮强制从最久未用端回收，防止内存无界增长。images.mu 锁着。
+// trim 挤掉最久没用的直到在上限里，imageHold 里画过的留着。光这些就超过 imageHardMaxBytes 的，从最大的位图挤起，记进
+// squeezed：还在画的马上又会来要，那时缩小一半再解，几轮就都放得下。只挤不缩的话，一屏的图合起来超过上限就每一拍都在重读。
+// 缩不了的（矢量图、渲染器画的）留着。images.mu 锁着。
 func (c *imageCache) trim(now time.Time) {
 	for e := c.lru.Back(); e != nil && (c.bytes > imageCacheBytes || c.lru.Len() > imageMaxEntries); {
 		prev := e.Prev()
@@ -466,13 +488,33 @@ func (c *imageCache) trim(now time.Time) {
 		}
 		e = prev
 	}
-	for e := c.lru.Back(); e != nil && (c.bytes > imageHardMaxBytes || c.lru.Len() > imageMaxEntries); {
-		prev := e.Prev()
-		if en := e.Value.(*imageEntry); en.done {
-			c.drop(e)
+	for c.bytes > imageHardMaxBytes {
+		e, side := c.biggest()
+		if e == nil {
+			return
 		}
-		e = prev
+		en := e.Value.(*imageEntry)
+		c.drop(e)
+		maps.DeleteFunc(c.squeezed, func(_ string, sq squeeze) bool { return now.Sub(sq.at) >= imageHold })
+		c.squeezed[en.key.key] = squeeze{side: side / 2, w: en.img.W, h: en.img.H, at: now}
 	}
+}
+
+// biggest 是缓存里最大的、还能再缩的位图（一样大的取最久没用的）和它的最长边，没有为 nil。
+func (c *imageCache) biggest() (big *list.Element, side int) {
+	most := 0
+	for e := c.lru.Back(); e != nil; e = e.Prev() {
+		en := e.Value.(*imageEntry)
+		if !en.done || en.bytes <= most || en.key.scale != 0 {
+			continue
+		}
+		if bmp, ok := en.img.Src.(*ui.Bitmap); ok {
+			if w, h := bmp.Size(); max(w, h) > 1 {
+				big, side, most = e, max(w, h), en.bytes
+			}
+		}
+	}
+	return big, side
 }
 
 func (c *imageCache) drop(e *list.Element) {
@@ -515,6 +557,7 @@ func (p *Process) ForgetImages() {
 	images.lru.Init()
 	clear(images.m)
 	clear(images.pathKeys)
+	clear(images.squeezed)
 	images.bytes = 0
 	images.mu.Unlock()
 }

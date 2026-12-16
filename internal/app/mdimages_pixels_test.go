@@ -29,7 +29,7 @@ func TestMDImageTooManyPixels(t *testing.T) {
 	binary.BigEndian.PutUint32(ihdr[4:], 20000)
 	binary.BigEndian.PutUint32(ihdr[8:], 20000)
 	binary.BigEndian.PutUint32(data[8+4+4+13:], crc32.ChecksumIEEE(ihdr))
-	img, _ := decodeNative(data)
+	img, _ := decodeNative(data, squeeze{})
 	if img == nil || img.Err == nil || img.Src != nil || !strings.Contains(img.Err.Error(), "20000×20000") {
 		t.Errorf("太大的图：%+v", img)
 	}
@@ -88,7 +88,7 @@ func TestMDOptionsImageShared(t *testing.T) {
 	d := docs.NewPath(filepath.Join(dir, "README.md"))
 	load := a.MD().ImageSource(d)
 	wait("图读好", func() bool {
-		src, err, ok := load("a.png")
+		src, _, _, err, ok := load("a.png")
 		return ok && err == nil && src != nil
 	})
 	images := a.W.Proc.shared.images
@@ -98,7 +98,7 @@ func TestMDOptionsImageShared(t *testing.T) {
 	if n != 1 || size == 0 {
 		t.Errorf("没进共用的缓存：%d 张，%d 字节", n, size)
 	}
-	if _, err, ok := load("http://example.com/x.png"); !ok || err == nil {
+	if _, _, _, err, ok := load("http://example.com/x.png"); !ok || err == nil {
 		t.Errorf("http: 的图：ok=%v err=%v", ok, err)
 	}
 }
@@ -347,5 +347,57 @@ func TestImageRetryLater(t *testing.T) {
 	bad := &MDImage{Err: errors.New("坏图")}
 	if retryLater(bad, false) || !retryLater(bad, true) {
 		t.Error("本地坏图不再试、网上的再试")
+	}
+}
+
+// 一屏的图合起来超过 imageHardMaxBytes（一篇 README 里的六张 Retina 截图、一张两千多万像素的照片）：预览每一拍都把它们
+// 全问一遍，几轮以后要能同时都拿到、不再重读，版面大小还是原来的。以前每读好一张就挤掉另一张，一直占着几个核解码。
+func TestMDImagesOverHardCap(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, w, h int) {
+		var b bytes.Buffer
+		if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), b.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shots := []string{"a.png", "b.png", "c.png", "d.png", "e.png", "f.png"}
+	for _, n := range shots {
+		write(n, 2880, 1760)
+	}
+	write("photo.png", 5600, 4600)
+	a, wait := newTestApp(t, testutil.Workspace(t, dir))
+	t.Cleanup(a.W.Proc.ForgetImages)
+	d := docs.NewPath(filepath.Join(dir, "README.md"))
+	images := a.W.Proc.shared.images
+	for _, c := range []struct {
+		names []string
+		w, h  float32
+	}{{shots, 2880, 1760}, {[]string{"photo.png"}, 5600, 4600}} {
+		a.W.Proc.ForgetImages()
+		ask := func() bool {
+			all := true
+			for _, n := range c.names {
+				img, ok := a.MD().PreviewImage(d, n)
+				if ok && (img.Err != nil || img.W != c.w || img.H != c.h) {
+					t.Fatalf("%s：%+v", n, img)
+				}
+				all = all && ok
+			}
+			return all
+		}
+		wait("都读好", ask)
+		for range 3 {
+			if !ask() {
+				t.Fatalf("%v：都读好了又挤掉了", c.names)
+			}
+		}
+		images.mu.Lock()
+		if images.bytes > imageHardMaxBytes {
+			t.Errorf("占了 %d MB，上限 %d MB", images.bytes>>20, imageHardMaxBytes>>20)
+		}
+		images.mu.Unlock()
 	}
 }
