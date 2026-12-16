@@ -154,7 +154,7 @@ The backend (`web.go`) is an invisible `mygo.WebView` running `page.html` + `pag
 
 #### Mermaid
 
-mermaid.js 12.3 draws all diagrams; their look is set by `groveConfig` in `page.js`:
+mermaid.js 12.4 draws all diagrams; their look is set by `groveConfig` in `page.js`:
 
 - `theme: "base"`, `look: "classic"`; `layout` is left unset so Mermaid 12 picks one itself (flowcharts, state diagrams, class diagrams and ER diagrams use ELK, with right-angle edges and rounded corners; setting `elk` globally breaks mind maps).
 - `themeVariables` are blended from the palette into the black-and-white document style common in VS Code's Markdown preview: nodes with white fill (in dark mode, a gray one step lighter than the background) and thin dark borders, edges in the text color, edge labels on a light gray background, and nodes with Mermaid's own faint drop shadow offset to the lower right (`themeCSS` applies it only to shapes, not text).
