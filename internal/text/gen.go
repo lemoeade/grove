@@ -20,6 +20,17 @@ import (
 var types = strings.Fields(`Change Command CompletionKind DiffSide Highlighter IndentStyle Language Range Replacement Severity
 Snippet Token TokenKind Tokenizer TokenizerFunc Whitespace FilePatch PatchHunk`)
 
+// syntaxType 是没写类型的常量 v 的类型：editor 包把词的种类转自 ui/syntax（TokenText = syntax.TokenText），是 TokenKind；
+// 别的认不出来，是空。
+func syntaxType(v ast.Expr) string {
+	if sel, ok := v.(*ast.SelectorExpr); ok && strings.HasPrefix(sel.Sel.Name, "Token") {
+		if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "syntax" {
+			return "TokenKind"
+		}
+	}
+	return ""
+}
+
 func main() {
 	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/egoist/mygo").Output()
 	if err != nil {
@@ -52,6 +63,8 @@ func main() {
 						} else {
 							typ = ""
 						}
+					} else if len(v.Values) > 0 {
+						typ = syntaxType(v.Values[0])
 					}
 					if !want[typ] {
 						continue

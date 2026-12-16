@@ -180,6 +180,7 @@ const (
 	IndentAuto   = editor.IndentAuto
 	IndentSpaces = editor.IndentSpaces
 	IndentTabs   = editor.IndentTabs
+	IndentDetect = editor.IndentDetect
 )
 
 // Severity
