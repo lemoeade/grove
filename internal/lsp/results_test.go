@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -379,6 +380,36 @@ func TestServerCapabilitiesPhase2(t *testing.T) {
 	json.Unmarshal([]byte(`{"referencesProvider":false}`), &none)
 	if none.CompletionProvider || none.SignatureHelpProvider || none.ReferencesProvider || none.DocumentSymbolProvider {
 		t.Fatalf("%+v", none)
+	}
+}
+
+// 同一项能力有几种写法：bool、对象、null、不写；写得不对的只丢那一项的选项，不丢别的能力。
+func TestServerCapabilityForms(t *testing.T) {
+	for js, want := range map[string]ServerCapabilities{
+		`{}`: {},
+		`{"textDocumentSync":null,"hoverProvider":null,"workspace":null}`: {},
+		`{"textDocumentSync":0}`:                                                            {},
+		`{"textDocumentSync":1}`:                                                            {Sync: TextDocumentSync{OpenClose: true, Kind: 1}},
+		`{"textDocumentSync":{"change":2,"save":true}}`:                                     {Sync: TextDocumentSync{Kind: 2, Save: true}},
+		`{"textDocumentSync":{"openClose":true,"save":{"includeText":true}}}`:               {Sync: TextDocumentSync{OpenClose: true, Save: true}},
+		`{"hoverProvider":false,"definitionProvider":{"workDoneProgress":true}}`:            {DefinitionProvider: true},
+		`{"renameProvider":true,"codeActionProvider":{"codeActionKinds":"quickfix"}}`:       {RenameProvider: true, CodeActionProvider: true},
+		`{"workspace":{"workspaceFolders":{"supported":true,"changeNotifications":"id"}}}`:  {Folders: true, FolderChanges: true},
+		`{"workspace":{"workspaceFolders":{"supported":true,"changeNotifications":false}}}`: {Folders: true},
+		`{"workspace":{"workspaceFolders":{"changeNotifications":true}}}`:                   {},
+	} {
+		var got ServerCapabilities
+		if err := json.Unmarshal([]byte(js), &got); err != nil {
+			t.Errorf("%s：%v", js, err)
+			continue
+		}
+		want.PositionEncoding = UTF16
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s：\n得 %+v\n要 %+v", js, got, want)
+		}
+	}
+	if err := json.Unmarshal([]byte(`{"textDocumentSync":"x"}`), new(ServerCapabilities)); err == nil {
+		t.Error("同步方式看不懂该报错")
 	}
 }
 

@@ -378,52 +378,7 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 	}
 	switch m.Method {
 	case lsp.MethodInitialize:
-		var p lsp.InitializeParams
-		if err := json.Unmarshal(m.Params, &p); err != nil {
-			return nil, &lsp.Error{Code: lsp.CodeInvalidParams, Message: err.Error()}
-		}
-		s.mu.Lock()
-		s.init = p
-		s.folders = nil
-		for _, f := range p.WorkspaceFolders {
-			if path, ok := f.URI.Path(); ok {
-				s.folders = append(s.folders, path)
-			}
-		}
-		slices.Sort(s.folders)
-		s.mu.Unlock()
-		change := 2
-		if s.cfg.FullSync {
-			change = 1
-		}
-		caps := map[string]any{
-			"textDocumentSync":   map[string]any{"openClose": true, "change": change, "save": map[string]any{"includeText": false}},
-			"hoverProvider":      true,
-			"definitionProvider": true,
-		}
-		phase2Caps(caps)
-		phase3Caps(caps)
-		for _, k := range s.cfg.Without {
-			// "a.b" 去掉 caps["a"] 这个对象里的 b（如 "codeActionProvider.resolveProvider"）
-			if top, sub, ok := strings.Cut(k, "."); ok {
-				if m, ok := caps[top].(map[string]any); ok {
-					delete(m, sub)
-				}
-				continue
-			}
-			delete(caps, k)
-		}
-		if s.enc() == lsp.UTF8 {
-			caps["positionEncoding"] = "utf-8"
-		}
-		switch s.cfg.Mode {
-		case NoFolders:
-		case NoFolderChanges:
-			caps["workspace"] = map[string]any{"workspaceFolders": map[string]any{"supported": true}}
-		default:
-			caps["workspace"] = map[string]any{"workspaceFolders": map[string]any{"supported": true, "changeNotifications": true}}
-		}
-		return map[string]any{"capabilities": caps, "serverInfo": map[string]any{"name": "fake-lsp"}}, nil
+		return s.initialize(m.Params)
 	case lsp.MethodInitialized:
 		if s.cfg.Mode == Crash {
 			go s.exitFn(2)
@@ -462,20 +417,7 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 		s.mu.Unlock()
 		s.Publish(p.TextDocument.URI, nil, nil)
 	case lsp.MethodDidChangeFolders:
-		var p lsp.DidChangeWorkspaceFoldersParams
-		json.Unmarshal(m.Params, &p)
-		s.mu.Lock()
-		for _, f := range p.Event.Removed {
-			path, _ := f.URI.Path()
-			s.folders = slices.DeleteFunc(s.folders, func(x string) bool { return x == path })
-		}
-		for _, f := range p.Event.Added {
-			if path, ok := f.URI.Path(); ok && !slices.Contains(s.folders, path) {
-				s.folders = append(s.folders, path)
-			}
-		}
-		slices.Sort(s.folders)
-		s.mu.Unlock()
+		s.changeFolders(m.Params)
 	case lsp.MethodDefinition:
 		return s.definition(m.Params)
 	case lsp.MethodHover:
@@ -500,6 +442,78 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 		}
 	}
 	return nil, nil
+}
+
+// initialize 记下客户端说的，回自己的能力。
+func (s *Server) initialize(params json.RawMessage) (any, error) {
+	var p lsp.InitializeParams
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, &lsp.Error{Code: lsp.CodeInvalidParams, Message: err.Error()}
+	}
+	s.mu.Lock()
+	s.init = p
+	s.folders = nil
+	for _, f := range p.WorkspaceFolders {
+		if path, ok := f.URI.Path(); ok {
+			s.folders = append(s.folders, path)
+		}
+	}
+	slices.Sort(s.folders)
+	s.mu.Unlock()
+	return map[string]any{"capabilities": s.capabilities(), "serverInfo": map[string]any{"name": "fake-lsp"}}, nil
+}
+
+// capabilities 是这个服务器说它会的：全套，减去配置里不要的（Without）。
+func (s *Server) capabilities() map[string]any {
+	change := 2
+	if s.cfg.FullSync {
+		change = 1
+	}
+	caps := map[string]any{
+		"textDocumentSync":   map[string]any{"openClose": true, "change": change, "save": map[string]any{"includeText": false}},
+		"hoverProvider":      true,
+		"definitionProvider": true,
+	}
+	phase2Caps(caps)
+	phase3Caps(caps)
+	for _, k := range s.cfg.Without {
+		// "a.b" 去掉 caps["a"] 这个对象里的 b（如 "codeActionProvider.resolveProvider"）
+		if top, sub, ok := strings.Cut(k, "."); ok {
+			if m, ok := caps[top].(map[string]any); ok {
+				delete(m, sub)
+			}
+			continue
+		}
+		delete(caps, k)
+	}
+	if s.enc() == lsp.UTF8 {
+		caps["positionEncoding"] = "utf-8"
+	}
+	switch s.cfg.Mode {
+	case NoFolders:
+	case NoFolderChanges:
+		caps["workspace"] = map[string]any{"workspaceFolders": map[string]any{"supported": true}}
+	default:
+		caps["workspace"] = map[string]any{"workspaceFolders": map[string]any{"supported": true, "changeNotifications": true}}
+	}
+	return caps
+}
+
+func (s *Server) changeFolders(params json.RawMessage) {
+	var p lsp.DidChangeWorkspaceFoldersParams
+	json.Unmarshal(params, &p)
+	s.mu.Lock()
+	for _, f := range p.Event.Removed {
+		path, _ := f.URI.Path()
+		s.folders = slices.DeleteFunc(s.folders, func(x string) bool { return x == path })
+	}
+	for _, f := range p.Event.Added {
+		if path, ok := f.URI.Path(); ok && !slices.Contains(s.folders, path) {
+			s.folders = append(s.folders, path)
+		}
+	}
+	slices.Sort(s.folders)
+	s.mu.Unlock()
 }
 
 func (s *Server) setText(uri lsp.DocumentURI, text string, version int32) {

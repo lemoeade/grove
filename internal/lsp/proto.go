@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"cmp"
 	"encoding/json"
 	"strings"
 )
@@ -608,7 +609,7 @@ type InitializeResult struct {
 	} `json:"serverInfo,omitempty"`
 }
 
-// ServerCapabilities 是服务器能力里第 1 期要看的部分；Raw 是整份原文，后面几期要别的字段时从它解。
+// ServerCapabilities 是服务器能力里要看的部分。
 type ServerCapabilities struct {
 	PositionEncoding   Encoding
 	Sync               TextDocumentSync
@@ -633,7 +634,6 @@ type ServerCapabilities struct {
 	FormattingProvider                    bool
 	ExecuteCommandProvider                bool
 	ExecuteCommands                       []string
-	Raw                                   json.RawMessage
 }
 
 // TextDocumentSync 是服务器要的同步方式：Kind 0 不同步、1 全量、2 增量；Save 是要不要 didSave。
@@ -643,119 +643,110 @@ type TextDocumentSync struct {
 	Save      bool
 }
 
-// boolOrObject 是 "bool | Options" 形状的能力：true 或任何对象都算支持。
-func boolOrObject(b json.RawMessage) bool {
-	s := strings.TrimSpace(string(b))
-	return s == "true" || strings.HasPrefix(s, "{")
+// UnmarshalJSON 认两种写法：一个数字（怎么发改动，大于 0 时也要 didOpen / didClose，不要 didSave），或者分开写的对象。
+func (t *TextDocumentSync) UnmarshalJSON(b []byte) error {
+	if !strings.HasPrefix(string(b), "{") { // null 解成 0：都不要
+		err := json.Unmarshal(b, &t.Kind)
+		t.OpenClose = t.Kind > 0
+		return err
+	}
+	var o struct {
+		OpenClose bool             `json:"openClose"`
+		Change    int              `json:"change"`
+		Save      option[struct{}] `json:"save"`
+	}
+	err := json.Unmarshal(b, &o)
+	*t = TextDocumentSync{OpenClose: o.OpenClose, Kind: o.Change, Save: o.Save.On}
+	return err
+}
+
+// option 是 "bool | Options" 形状的能力：true 和任何对象都算支持，Opt 是对象里要看的字段（写得不对的留空，不影响别的能力）。
+type option[T any] struct {
+	On  bool
+	Opt T
+}
+
+func (o *option[T]) UnmarshalJSON(b []byte) error {
+	o.On = string(b) == "true" || strings.HasPrefix(string(b), "{")
+	if o.On {
+		json.Unmarshal(b, &o.Opt)
+	}
+	return nil
 }
 
 // UnmarshalJSON 只解要看的字段。
 func (c *ServerCapabilities) UnmarshalJSON(b []byte) error {
+	type none = struct{}
 	var raw struct {
-		PositionEncoding   Encoding        `json:"positionEncoding"`
-		TextDocumentSync   json.RawMessage `json:"textDocumentSync"`
-		HoverProvider      json.RawMessage `json:"hoverProvider"`
-		DefinitionProvider json.RawMessage `json:"definitionProvider"`
-		CompletionProvider *struct {
+		PositionEncoding Encoding         `json:"positionEncoding"`
+		Sync             TextDocumentSync `json:"textDocumentSync"`
+		Hover            option[none]     `json:"hoverProvider"`
+		Definition       option[none]     `json:"definitionProvider"`
+		References       option[none]     `json:"referencesProvider"`
+		DocumentSymbol   option[none]     `json:"documentSymbolProvider"`
+		WorkspaceSymbol  option[none]     `json:"workspaceSymbolProvider"`
+		Formatting       option[none]     `json:"documentFormattingProvider"`
+		Completion       option[struct {
 			TriggerCharacters []string `json:"triggerCharacters"`
 			ResolveProvider   bool     `json:"resolveProvider"`
-		} `json:"completionProvider"`
-		SignatureHelpProvider *struct {
+		}] `json:"completionProvider"`
+		SignatureHelp option[struct {
 			TriggerCharacters   []string `json:"triggerCharacters"`
 			RetriggerCharacters []string `json:"retriggerCharacters"`
-		} `json:"signatureHelpProvider"`
-		ReferencesProvider      json.RawMessage `json:"referencesProvider"`
-		DocumentSymbolProvider  json.RawMessage `json:"documentSymbolProvider"`
-		WorkspaceSymbolProvider json.RawMessage `json:"workspaceSymbolProvider"`
-		RenameProvider          json.RawMessage `json:"renameProvider"`
-		CodeActionProvider      json.RawMessage `json:"codeActionProvider"`
-		FormattingProvider      json.RawMessage `json:"documentFormattingProvider"`
-		ExecuteCommandProvider  *struct {
+		}] `json:"signatureHelpProvider"`
+		Rename option[struct {
+			PrepareProvider bool `json:"prepareProvider"`
+		}] `json:"renameProvider"`
+		CodeAction option[struct {
+			CodeActionKinds []string `json:"codeActionKinds"`
+			ResolveProvider bool     `json:"resolveProvider"`
+		}] `json:"codeActionProvider"`
+		ExecuteCommand option[struct {
 			Commands []string `json:"commands"`
-		} `json:"executeCommandProvider"`
-		Workspace *struct {
-			WorkspaceFolders *struct {
-				Supported           bool            `json:"supported"`
-				ChangeNotifications json.RawMessage `json:"changeNotifications"`
+		}] `json:"executeCommandProvider"`
+		Workspace struct {
+			Folders struct {
+				Supported           bool `json:"supported"`
+				ChangeNotifications any  `json:"changeNotifications"` // true，或者注册用的编号
 			} `json:"workspaceFolders"`
 		} `json:"workspace"`
 	}
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
 	}
+	folders := raw.Workspace.Folders
+	_, changeID := folders.ChangeNotifications.(string)
 	*c = ServerCapabilities{
-		PositionEncoding:   raw.PositionEncoding,
-		HoverProvider:      boolOrObject(raw.HoverProvider),
-		DefinitionProvider: boolOrObject(raw.DefinitionProvider),
-		Raw:                append(json.RawMessage(nil), b...),
+		PositionEncoding: cmp.Or(raw.PositionEncoding, UTF16), // 协议的默认
+		Sync:             raw.Sync,
 
-		ReferencesProvider:      boolOrObject(raw.ReferencesProvider),
-		DocumentSymbolProvider:  boolOrObject(raw.DocumentSymbolProvider),
-		WorkspaceSymbolProvider: boolOrObject(raw.WorkspaceSymbolProvider),
+		HoverProvider:           raw.Hover.On,
+		DefinitionProvider:      raw.Definition.On,
+		ReferencesProvider:      raw.References.On,
+		DocumentSymbolProvider:  raw.DocumentSymbol.On,
+		WorkspaceSymbolProvider: raw.WorkspaceSymbol.On,
+		FormattingProvider:      raw.Formatting.On,
 
-		RenameProvider:     boolOrObject(raw.RenameProvider),
-		CodeActionProvider: boolOrObject(raw.CodeActionProvider),
-		FormattingProvider: boolOrObject(raw.FormattingProvider),
-	}
-	if c.RenameProvider && strings.HasPrefix(strings.TrimSpace(string(raw.RenameProvider)), "{") {
-		var o struct {
-			PrepareProvider bool `json:"prepareProvider"`
-		}
-		json.Unmarshal(raw.RenameProvider, &o)
-		c.PrepareRename = o.PrepareProvider
-	}
-	if c.CodeActionProvider && strings.HasPrefix(strings.TrimSpace(string(raw.CodeActionProvider)), "{") {
-		var o struct {
-			CodeActionKinds []string `json:"codeActionKinds"`
-			ResolveProvider bool     `json:"resolveProvider"`
-		}
-		json.Unmarshal(raw.CodeActionProvider, &o)
-		c.CodeActionKinds, c.CodeActionResolve = o.CodeActionKinds, o.ResolveProvider
-	}
-	if raw.ExecuteCommandProvider != nil {
-		c.ExecuteCommandProvider = true
-		c.ExecuteCommands = raw.ExecuteCommandProvider.Commands
-	}
-	if c.PositionEncoding == "" {
-		c.PositionEncoding = UTF16 // 协议的默认
-	}
-	if raw.CompletionProvider != nil {
-		c.CompletionProvider = true
-		c.TriggerCharacters = raw.CompletionProvider.TriggerCharacters
-		c.CompletionResolve = raw.CompletionProvider.ResolveProvider
-	}
-	if raw.SignatureHelpProvider != nil {
-		c.SignatureHelpProvider = true
-		c.SignatureTriggers = raw.SignatureHelpProvider.TriggerCharacters
-		c.SignatureRetriggers = raw.SignatureHelpProvider.RetriggerCharacters
-	}
-	if raw.Workspace != nil && raw.Workspace.WorkspaceFolders != nil {
-		wf := raw.Workspace.WorkspaceFolders
-		c.Folders = wf.Supported
-		cn := strings.TrimSpace(string(wf.ChangeNotifications))
-		c.FolderChanges = wf.Supported && (cn == "true" || strings.HasPrefix(cn, `"`))
-	}
-	s := strings.TrimSpace(string(raw.TextDocumentSync))
-	switch {
-	case s == "" || s == "null":
-		c.Sync = TextDocumentSync{}
-	case s[0] == '{':
-		var o struct {
-			OpenClose bool            `json:"openClose"`
-			Change    int             `json:"change"`
-			Save      json.RawMessage `json:"save"`
-		}
-		if err := json.Unmarshal(raw.TextDocumentSync, &o); err != nil {
-			return err
-		}
-		c.Sync = TextDocumentSync{OpenClose: o.OpenClose, Kind: o.Change, Save: boolOrObject(o.Save)}
-	default:
-		var k int
-		if err := json.Unmarshal(raw.TextDocumentSync, &k); err != nil {
-			return err
-		}
-		// 只给一个数字时：openClose 和 change 都按它来，不要 didSave
-		c.Sync = TextDocumentSync{OpenClose: k > 0, Kind: k}
+		CompletionProvider: raw.Completion.On,
+		TriggerCharacters:  raw.Completion.Opt.TriggerCharacters,
+		CompletionResolve:  raw.Completion.Opt.ResolveProvider,
+
+		SignatureHelpProvider: raw.SignatureHelp.On,
+		SignatureTriggers:     raw.SignatureHelp.Opt.TriggerCharacters,
+		SignatureRetriggers:   raw.SignatureHelp.Opt.RetriggerCharacters,
+
+		RenameProvider: raw.Rename.On,
+		PrepareRename:  raw.Rename.Opt.PrepareProvider,
+
+		CodeActionProvider: raw.CodeAction.On,
+		CodeActionKinds:    raw.CodeAction.Opt.CodeActionKinds,
+		CodeActionResolve:  raw.CodeAction.Opt.ResolveProvider,
+
+		ExecuteCommandProvider: raw.ExecuteCommand.On,
+		ExecuteCommands:        raw.ExecuteCommand.Opt.Commands,
+
+		Folders:       folders.Supported,
+		FolderChanges: folders.Supported && (changeID || folders.ChangeNotifications == true),
 	}
 	return nil
 }
