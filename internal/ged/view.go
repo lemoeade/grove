@@ -194,7 +194,6 @@ type diffLayer struct {
 	nav     HunkNav  // 改动和在它们之间跳（hunks.go）
 	alignMemo
 	tokState
-	pending []lineEdit // 新的一边改了、还没跟上的（touch 记，flush 用掉）
 }
 
 // alignMemo 是跟着对齐好的行（diffLayer.aligned）算、留着下次用的。
@@ -354,7 +353,7 @@ func (d *Diff) update(old, new []string) bool {
 	}
 	d.lines = [2][]string{old, new}
 	if keep {
-		d.touch(diffSpan(before, new))
+		d.pending = append(d.pending, d.touch(diffSpan(before, new)))
 		d.flush()
 		return true
 	}

@@ -88,7 +88,7 @@ func (d *Diff) edited(s *Style, pre uint64, a, b pos, text string) {
 		d.lines[0] = d.lines[1]
 	}
 	d.keyTo(s.Buf)
-	d.touch(e)
+	d.pending = append(d.pending, d.touch(e))
 	if !d.inMulti { // 几个光标一起改字：都改完了再 flush
 		d.verify(s.Buf)
 		d.flush()
@@ -114,13 +114,13 @@ func (e lineEdit) then(n lineEdit) lineEdit {
 	return lineEdit{at: e.at - above, del: e.del + above + below, add: e.add + above + below + n.add - n.del}
 }
 
-// touch 在新的一边的行（d.lines[1]）按 e 换好以后更新分词状态，别的记着等 flush。
-func (d *diffLayer) touch(e lineEdit) {
+// touch 在新的一边的行（d.lines[1]）按 e 换好以后更新分词状态，返回填好 same 的 e；别的记在 pending 里等 flush。
+func (d *diffLayer) touch(e lineEdit) lineEdit {
 	e.same = d.resync(1, e.at, e.del, e.add)
-	d.pending = append(d.pending, e)
+	return e
 }
 
-// flush 让别的跟着行走的东西跟上 touch 记下的改动；旧的一边、折叠的展开、滚动位置都不动。
+// flush 让别的跟着行走的东西跟上 pending 里的改动；旧的一边、折叠的展开、滚动位置都不动。
 func (d *Diff) flush() {
 	edits := d.pending
 	if len(edits) == 0 {

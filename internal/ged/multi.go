@@ -20,6 +20,7 @@ type multiState struct {
 	extra    []selection   // 别的光标（不含主光标）
 	inMulti  bool          // 正在一个个光标上做（命令看见的 d.sel 只是其中一个）
 	recs     []change      // inMulti 时在这个光标上改了哪些字
+	pending  []lineEdit    // 新的一边改了、别的还没跟上的（flush 用掉）：inMulti 时几个光标的攒在一起
 	cutParts []string      // inMulti 时 CutToLineEnd 剪下的字（从下往上），做完一起放进剪贴板
 	selUndo  [][]selection // 撤销选区变化：以前的光标们（最后一个是主光标）
 	selRedo  [][]selection
