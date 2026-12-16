@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -24,11 +25,7 @@ import (
 func writePNG(t *testing.T, root, name string, w, h int, c color.RGBA) {
 	t.Helper()
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := range h {
-		for x := range w {
-			img.SetRGBA(x, y, c)
-		}
-	}
+	draw.Draw(img, img.Bounds(), image.NewUniform(c), image.Point{}, draw.Src) // 整行拷，-race 下比一个个像素写快得多
 	var b bytes.Buffer
 	png.Encode(&b, img)
 	if err := os.WriteFile(filepath.Join(root, name), b.Bytes(), 0o644); err != nil {

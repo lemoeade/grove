@@ -61,7 +61,9 @@ so fix it instead of retrying. The causes found so far:
   current one. To test such an order without relying on load, hold the result back by swapping `a.W.Update` while the
   work starts (`TestSyncAfterSave`).
 - **Fixed time budgets.** Write timing assertions as `testutil.Budget(…)` (relaxed under `-race`), and make waits
-  generous: a wait only costs time when it fails.
+  generous: a wait only costs time when it fails. When the budget is about how much work the code does, compare
+  `testutil.CPUTime(t)` before and after instead of the clock: time spent waiting for a core on a busy machine isn't
+  counted (`TestHistogramScatteredBalanced` took 1.9 s by the clock at a load of about 50, and 0.2 s otherwise).
 - **An interval that has run out before the test gets to it.** `TestBigReloadThrottle` expects a change right after a
   read to be put off until 600 ms after that read *started*, but under `-race` and load reading the 9 MB file alone
   took up to 2.4 s, so reloading at once was correct. Don't raise the interval: let the test set the moment it is

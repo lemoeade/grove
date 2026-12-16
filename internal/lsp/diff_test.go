@@ -191,11 +191,11 @@ func TestDiffBigDocCost(t *testing.T) {
 		t.Helper()
 		var ch ContentChange
 		const n = 50
-		start := time.Now()
+		start := testutil.CPUTime(t) // 不用墙上时间：机器忙时等核的那段会算进来
 		for range n {
 			ch = Diff(o, c, UTF16)
 		}
-		per := time.Since(start) / n
+		per := (testutil.CPUTime(t) - start) / n
 		if ch.Range == nil || ch.Text != "插" {
 			t.Fatalf("%s：改动不对 %+v", name, ch)
 		}
