@@ -1,6 +1,6 @@
 //go:build unix
 
-package history
+package safefile
 
 import (
 	"os"
@@ -12,7 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// openNoFollow：路径在 Lstat 之后被换成符号链接也不跟过去；FIFO 不会卡住。
+// OpenNoFollow：路径在 Lstat 之后被换成符号链接也不跟过去；FIFO 不会卡住。
 func TestOpenNoFollow(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "real.txt")
@@ -21,7 +21,7 @@ func TestOpenNoFollow(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
-	if f, err := openNoFollow(link); err == nil {
+	if f, err := OpenNoFollow(link); err == nil {
 		f.Close()
 		t.Error("符号链接不该打开")
 	}
@@ -31,7 +31,7 @@ func TestOpenNoFollow(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		if f, err := openNoFollow(fifo); err == nil {
+		if f, err := OpenNoFollow(fifo); err == nil {
 			f.Close()
 		}
 		close(done)

@@ -124,7 +124,7 @@ func TestLocalHistoryRows(t *testing.T) {
 	for i, h := range []int{-1, 1, 3} { // 比 c1 早、c1 和 c2 之间、比 c2 晚
 		at := base.Add(time.Duration(h) * time.Hour)
 		s.Now = func() time.Time { return at }
-		if _, err := s.Record(abs, []byte(strings.Repeat("x", i+1)), history.WhySave); err != nil {
+		if _, _, err := s.Record(abs, []byte(strings.Repeat("x", i+1)), history.WhySave); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -504,7 +504,7 @@ func TestLocalHistoryFollowsRename(t *testing.T) {
 	s := a.Hist().LocalHist()
 	oldAbs := filepath.Join(r0.Root, "docs", "guide.md")
 	newAbs := filepath.Join(r0.Root, "notes", "guide.md")
-	if _, err := s.Record(oldAbs, []byte("# 早先\n"), history.WhySave); err != nil {
+	if _, _, err := s.Record(oldAbs, []byte("# 早先\n"), history.WhySave); err != nil {
 		t.Fatal(err)
 	}
 	e, _ := s.Load(oldAbs).Latest()
@@ -624,7 +624,7 @@ func TestClearAllLocalHistoryAsync(t *testing.T) {
 
 	// 写入一条本地历史：再清，后台算完弹红色确认，接受后清空并清 localUsage
 	abs := filepath.Join(r0.Root, "a.txt")
-	if _, err := s.Record(abs, []byte("v1\n"), history.WhySave); err != nil {
+	if _, _, err := s.Record(abs, []byte("v1\n"), history.WhySave); err != nil {
 		t.Fatal(err)
 	}
 	a.Ws.Hist.localUsage = localUsage{} // 模拟冷缓存，走异步统计路径
@@ -643,7 +643,7 @@ func TestClearAllLocalHistoryAsync(t *testing.T) {
 	}
 
 	// 命中 10 s 内热缓存时同步直接弹确认，不额外起后台扫描
-	if _, err := s.Record(abs, []byte("v2\n"), history.WhySave); err != nil {
+	if _, _, err := s.Record(abs, []byte("v2\n"), history.WhySave); err != nil {
 		t.Fatal(err)
 	}
 	a.Ws.Hist.localUsage = localUsage{bytes: 3, files: 1, at: time.Now()}
@@ -691,7 +691,7 @@ func TestLocalHistRestorePaths(t *testing.T) {
 		t.Fatalf("深层祖先符号链接未被拦截：err=%v", err)
 	}
 	st := a.Hist().LocalHist()
-	if _, err := st.Record(attackPath, []byte("restored-payload\n"), "save"); err != nil {
+	if _, _, err := st.Record(attackPath, []byte("restored-payload\n"), "save"); err != nil {
 		t.Fatal(err)
 	}
 	entry, ok := st.Load(attackPath).Latest()
@@ -712,7 +712,7 @@ func TestLocalHistRestorePaths(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = os.RemoveAll(tmpSub) })
 		tmpTarget := filepath.Join(tmpSub, "deep", "note.txt")
-		if _, err := st.Record(tmpTarget, []byte("hello from /tmp\n"), "save"); err != nil {
+		if _, _, err := st.Record(tmpTarget, []byte("hello from /tmp\n"), "save"); err != nil {
 			t.Fatal(err)
 		}
 		e, ok := st.Load(tmpTarget).Latest()

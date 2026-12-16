@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lemoeade/grove/internal/safefile"
 )
 
 // badFloat 返回 v 是否为 NaN 或无穷大（它们无法编码为 JSON，且 IEEE-754 比较会绕过普通范围检查）。
@@ -708,32 +710,10 @@ func setAside(dir string, err error) error {
 	return fmt.Errorf("%w (set aside as %s)", err, filepath.Base(to))
 }
 
-// write 把 data 写成 dir/state.json：先写同目录的临时文件、落盘，再改名换上，
-// 中途崩溃、断电、磁盘满留下的是旧的完整文件，不是截了一半的。
+// write 把 data 写成 dir/state.json。
 func write(dir string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, StateFile+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Chmod(tmp, 0o644)
-	}
-	if err == nil {
-		err = os.Rename(tmp, filepath.Join(dir, StateFile))
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
+	return safefile.Replace(filepath.Join(dir, StateFile), data, 0o644)
 }

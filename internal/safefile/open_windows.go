@@ -1,15 +1,15 @@
 //go:build windows
 
-package git
+package safefile
 
 import (
 	"os"
 	"syscall"
 )
 
-// openNoFollow 在 Windows 上只读打开文件，不跟符号链接 / 联接点：带 FILE_FLAG_OPEN_REPARSE_POINT 打开的是链接本身，
+// OpenNoFollow 在 Windows 上只读打开文件，不跟符号链接 / 联接点：带 FILE_FLAG_OPEN_REPARSE_POINT 打开的是链接本身，
 // 打开后按句柄看属性，是重解析点就拒绝（ELOOP，同 unix 上 O_NOFOLLOW 的报错）。检查和读的是同一个句柄，路径中途被换也读不到别处。
-func openNoFollow(p string) (*os.File, error) {
+func OpenNoFollow(p string) (*os.File, error) {
 	name, err := syscall.UTF16PtrFromString(p)
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: p, Err: err}

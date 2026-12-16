@@ -464,7 +464,7 @@ func TestFileOpsThroughSymlinks(t *testing.T) {
 	// 7c. localhist：RestoreLocal / RestoreDeleted 拒绝经被替换为符号链接的祖先目录写到仓库外
 	s := a.Hist().LocalHist()
 	targetAbs := filepath.Join(r0.Root, "sub", "a.txt")
-	if _, err := s.Record(targetAbs, []byte("saved\n"), history.WhySave); err != nil {
+	if _, _, err := s.Record(targetAbs, []byte("saved\n"), history.WhySave); err != nil {
 		t.Fatal(err)
 	}
 	e, _ := s.Load(targetAbs).Latest()

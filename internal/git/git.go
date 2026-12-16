@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/safefile"
 	"github.com/lemoeade/grove/internal/shellrun"
 )
 
@@ -333,7 +334,7 @@ func readWorkFile(root, rel string, limit int) ([]byte, error) {
 		return nil, errTooLarge
 	}
 	// 看过是普通文件，打开前也可能被换成 FIFO / 链接：不跟链接、不阻塞地开，开了再看一次；读也最多读 limit+1
-	f, err := openNoFollow(p)
+	f, err := safefile.OpenNoFollow(p)
 	if err != nil {
 		return nil, err
 	}

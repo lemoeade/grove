@@ -79,7 +79,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	} {
 		at := now.Add(-e.ago)
 		s.Now = func() time.Time { return at }
-		if _, err := s.Record(abs, []byte(e.body), e.why); err != nil {
+		if _, _, err := s.Record(abs, []byte(e.body), e.why); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lemoeade/grove/internal/safefile"
 	"github.com/lemoeade/grove/internal/shellrun"
 )
 
@@ -142,7 +143,7 @@ func (r *pidRecord) refresh() {
 	r.writeLocked()
 }
 
-// writeLocked 原子地写记录（临时文件再改名：别的 Grove 读不到写了一半的文件）。
+// writeLocked 写记录：改名换上去，别的 Grove 读不到写了一半的。
 func (r *pidRecord) writeLocked() error {
 	if r.gone {
 		return nil
@@ -154,21 +155,7 @@ func (r *pidRecord) writeLocked() error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(r.dir, "."+strconv.Itoa(r.Pid)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), recordFile(r.dir, r.Pid))
-	}
-	if err != nil {
-		os.Remove(f.Name())
-	}
-	return err
+	return safefile.ReplaceNoSync(recordFile(r.dir, r.Pid), b, 0o600)
 }
 
 // remove 删掉记录（进程已经退出、被 Wait 收走之后调）：文件里还是这个进程（pid 和开始时间都对）时才删，

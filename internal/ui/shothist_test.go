@@ -95,7 +95,7 @@ func TestScreenshotHistory(t *testing.T) {
 		for i, body := range []string{"一\n", "二\n"} {
 			at := time.Now().Add(-time.Duration(40-i*30) * time.Minute)
 			s.Now = func() time.Time { return at }
-			if _, err := s.Record(abs, []byte(body), lhist.WhySave); err != nil {
+			if _, _, err := s.Record(abs, []byte(body), lhist.WhySave); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -104,7 +104,7 @@ func TestScreenshotHistory(t *testing.T) {
 		wait("文件历史", func() bool { return uitest.HistReady(h) && len(uitest.LocalEntries(h)) == 2 })
 		shot("hist-local")
 		out := filepath.Join(t.TempDir(), "notes.txt")
-		if _, err := s.Record(out, []byte("x\n"), lhist.WhySave); err != nil {
+		if _, _, err := s.Record(out, []byte("x\n"), lhist.WhySave); err != nil {
 			t.Fatal(err)
 		}
 		a.Hist().ShowLocalHistory(out)

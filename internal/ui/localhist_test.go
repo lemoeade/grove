@@ -25,7 +25,7 @@ func TestLocalCompareBreadcrumb(t *testing.T) {
 		t.Fatal("没有本地历史")
 	}
 	abs := filepath.Join(r0.Root, "src", "a.go")
-	if _, err := s.Record(abs, []byte("package a // 旧的\n"), lhist.WhySave); err != nil {
+	if _, _, err := s.Record(abs, []byte("package a // 旧的\n"), lhist.WhySave); err != nil {
 		t.Fatal(err)
 	}
 	e, ok := s.Load(abs).Latest()

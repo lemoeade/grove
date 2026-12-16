@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/lemoeade/grove/internal/safefile"
 )
 
 // Reorder 把工作区文件 path 的 folders 按 roots（绝对路径）的先后重排：指向 roots 里的那几项互相换位置，
@@ -29,29 +31,9 @@ func Reorder(path string, roots []string) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(real), "."+filepath.Base(real)+".*")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.Write(out)
-	if err == nil {
-		err = tmp.Chmod(fi.Mode().Perm())
-	}
-	if err == nil {
-		// 落盘了再换上去：不然断电后换上去的可能是空的或半截的，工作区文件是用户自己写的、没有别的备份（L21）。
-		// （不用 files.WriteAtomic：files 引 git，git 的测试又引 workspace，成环）
-		err = tmp.Sync()
-	}
-	if err2 := tmp.Close(); err == nil {
-		err = err2
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), real)
-	}
-	if err != nil {
-		os.Remove(tmp.Name())
-	}
-	return err
+	// 先落盘再换上去：工作区文件是用户自己写的，没有别的备份。
+	// （不用 files.WriteAtomic：files 引 git，git 的测试又引 workspace，成环）
+	return safefile.Replace(real, out, fi.Mode().Perm())
 }
 
 // errFolders 是 folders 找不到或不是数组：不认识的写法不动它。

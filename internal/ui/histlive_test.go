@@ -87,7 +87,7 @@ func TestLocalPathList(t *testing.T) {
 	at := time.Now().Add(-5 * time.Minute)
 	s.Now = func() time.Time { return at }
 	for _, e := range []struct{ body, why string }{{"一\n", lhist.WhySave}, {"二\n", lhist.WhyDisk}} {
-		if _, err := s.Record(abs, []byte(e.body), e.why); err != nil {
+		if _, _, err := s.Record(abs, []byte(e.body), e.why); err != nil {
 			t.Fatal(err)
 		}
 		at = time.Now().Add(-59 * time.Second)

@@ -116,7 +116,7 @@ func (hm HistMod) recordLocal(abs, why string) {
 		ok bool
 	)
 	if err == nil {
-		es, ok, err = hm.LocalHist().RecordEntries(abs, data, why)
+		es, ok, err = hm.LocalHist().Record(abs, data, why)
 	}
 	if err != nil {
 		log.Printf("本地历史：记 %s：%v", abs, err)
@@ -724,7 +724,7 @@ func (hm HistMod) keepBeforeRestore(abs, real string, bigOK bool) error {
 		ok bool
 	)
 	if err == nil {
-		es, ok, err = hm.LocalHist().RecordEntries(abs, data, history.WhyRestore)
+		es, ok, err = hm.LocalHist().Record(abs, data, history.WhyRestore)
 	}
 	if err != nil {
 		hm.localChanged(abs)

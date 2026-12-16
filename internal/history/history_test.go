@@ -48,7 +48,7 @@ func TestHistoryRecord(t *testing.T) {
 			t.Fatal(err)
 		}
 		os.WriteFile(abs, []byte(body), 0o644)
-		if _, err := s.Record(abs, []byte(body), WhySave); err != nil {
+		if _, _, err := s.Record(abs, []byte(body), WhySave); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -111,7 +111,7 @@ func TestHistoryRecord(t *testing.T) {
 	if y := s.Load(nf); whys(y) != "save" {
 		t.Errorf("新文件：%q", whys(y))
 	}
-	if ok, _ := s.Record(nf, make([]byte, MaxSnapshot+1), WhySave); ok {
+	if _, ok, _ := s.Record(nf, make([]byte, MaxSnapshot+1), WhySave); ok {
 		t.Error("大于 MaxSnapshot 的记了")
 	}
 	if b, n := s.Usage(); n != 3 || b == 0 {
@@ -208,7 +208,7 @@ func TestHistoryRename(t *testing.T) {
 	c.tick(time.Minute)
 	s.Record(a, []byte("a2"), WhySave)
 	c.tick(time.Minute)
-	if err := s.Rename(a, b); err != nil {
+	if _, err := s.Rename(a, b); err != nil {
 		t.Fatal(err)
 	}
 	if x := s.Load(a); len(x.Entries) != 0 {
@@ -221,7 +221,7 @@ func TestHistoryRename(t *testing.T) {
 	if body, _ := s.Content(b, x.Entries[2]); string(body) != "a2" {
 		t.Errorf("改名条的内容 %q", body)
 	}
-	if err := s.Rename(filepath.Join(dir, "没记过.go"), a); err != nil || len(s.Load(a).Entries) != 0 {
+	if _, err := s.Rename(filepath.Join(dir, "没记过.go"), a); err != nil || len(s.Load(a).Entries) != 0 {
 		t.Error("没记过的改名不该动")
 	}
 
@@ -230,7 +230,7 @@ func TestHistoryRename(t *testing.T) {
 	c.tick(time.Minute)
 	s.Record(c2, []byte("c1"), WhySave)
 	c.tick(time.Minute)
-	if err := s.Rename(b, c2); err != nil {
+	if _, err := s.Rename(b, c2); err != nil {
 		t.Fatal(err)
 	}
 	x = s.Load(c2)
@@ -297,7 +297,7 @@ func TestPruneLetsSavesThrough(t *testing.T) {
 		done := make(chan error, 1)
 		go func() { // 界面线程上的保存
 			c := strconv.Itoa(steps)
-			_, err := s.Record(saved, []byte(c), WhySave)
+			_, _, err := s.Record(saved, []byte(c), WhySave)
 			done <- err
 		}()
 		select {
@@ -394,10 +394,8 @@ func TestMoverOrder(t *testing.T) {
 	}
 }
 
-// TestHistoryHardening 覆盖关键数据安全与性能修复：
-// 同路径 Rename 不删自己目录、48 位键碰撞保护、时钟回拨不覆写旧保存、Prune 不因瞬时 EACCES 删历史且无过期不重写 index、
-// Prune.drop 按目录分组重写、BeforeWrite 跳过符号链接、并发 Content / Prune 无竞争。
-func TestHistoryHardening(t *testing.T) {
+// 历史不该丢的几种情形：改名改成自己、目录键碰撞、时钟回拨、读不了的索引、符号链接，和几个 goroutine 一起用。
+func TestHistoryKept(t *testing.T) {
 	// 1. Rename(a, a)（od == nd）：不能把自己目录删光，原地追加 rename 记录并保留所有快照
 	t.Run("RenameSameDir", func(t *testing.T) {
 		s, c := newStore(t)
@@ -406,7 +404,7 @@ func TestHistoryHardening(t *testing.T) {
 		c.tick(time.Minute)
 		s.Record(p, []byte("v2"), WhySave)
 		c.tick(time.Minute)
-		if err := s.Rename(p, p); err != nil {
+		if _, err := s.Rename(p, p); err != nil {
 			t.Fatal(err)
 		}
 		x := s.Load(p)
@@ -436,7 +434,7 @@ func TestHistoryHardening(t *testing.T) {
 		if x := s.Load(victim); len(x.Entries) != 0 || x.Path != victim {
 			t.Errorf("碰撞时 Load 泄露了别的文件条目：%+v", x)
 		}
-		if _, err := s.Record(victim, []byte("new"), WhySave); !errors.Is(err, ErrKeyCollision) {
+		if _, _, err := s.Record(victim, []byte("new"), WhySave); !errors.Is(err, ErrKeyCollision) {
 			t.Errorf("碰撞时 Record 应返回 ErrKeyCollision：%v", err)
 		}
 		if _, err := s.Content(victim, idx.Entries[0]); !errors.Is(err, fs.ErrNotExist) {
@@ -454,7 +452,7 @@ func TestHistoryHardening(t *testing.T) {
 		}
 		// Rename 到碰撞目标也应拒绝
 		s.Record(other, []byte("o1"), WhySave)
-		if err := s.Rename(other, victim); !errors.Is(err, ErrKeyCollision) {
+		if _, err := s.Rename(other, victim); !errors.Is(err, ErrKeyCollision) {
 			t.Errorf("Rename 到碰撞目标应返回 ErrKeyCollision：%v", err)
 		}
 	})
@@ -563,7 +561,7 @@ func TestHistoryHardening(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for i := range 30 {
-				_, _ = s.Record(p, []byte(strings.Repeat("x", 100+i)), WhySave)
+				_, _, _ = s.Record(p, []byte(strings.Repeat("x", 100+i)), WhySave)
 			}
 		}()
 		go func() {
@@ -585,20 +583,20 @@ func TestHistoryHardening(t *testing.T) {
 	})
 }
 
-func TestRecordEntriesAndPermissions(t *testing.T) {
+func TestRecordResult(t *testing.T) {
 	s, c := newStore(t)
 	abs := filepath.Join(t.TempDir(), "entry.go")
 
 	// 1. 首次写入返回完整条目列表且 ok=true
-	es, ok, err := s.RecordEntries(abs, []byte("v1"), WhySave)
+	es, ok, err := s.Record(abs, []byte("v1"), WhySave)
 	if err != nil || !ok || len(es) != 1 || es[0].Why != WhySave {
-		t.Fatalf("首次 RecordEntries: es=%+v ok=%v err=%v", es, ok, err)
+		t.Fatalf("首次 Record: es=%+v ok=%v err=%v", es, ok, err)
 	}
 	if !reflect.DeepEqual(es, s.Load(abs).Entries) {
 		t.Errorf("首次返回条目与 Load 不一致")
 	}
 
-	// 验证 writeAtomic 去掉冗余 Chmod 后在 Unix 上仍是 0600 权限
+	// 只有自己读得了
 	if runtime.GOOS != "windows" {
 		dir := filepath.Join(s.Dir, Key(abs))
 		for _, name := range []string{indexName, strconv.FormatInt(es[0].T, 10)} {
@@ -614,16 +612,16 @@ func TestRecordEntriesAndPermissions(t *testing.T) {
 
 	// 2. 内容相同：ok=false，但仍返回当前条目列表（无需调用方再 Load）
 	c.tick(2 * time.Second)
-	es2, ok, err := s.RecordEntries(abs, []byte("v1"), WhySave)
+	es2, ok, err := s.Record(abs, []byte("v1"), WhySave)
 	if err != nil || ok || !reflect.DeepEqual(es2, es) {
-		t.Fatalf("重复内容 RecordEntries: es=%+v ok=%v err=%v", es2, ok, err)
+		t.Fatalf("重复内容 Record: es=%+v ok=%v err=%v", es2, ok, err)
 	}
 
 	// 3. MergeWindow 内替换：返回合并后的条目列表（距第 1 条共 4 秒 < 10 秒）
 	c.tick(2 * time.Second)
-	es3, ok, err := s.RecordEntries(abs, []byte("v2"), WhySave)
+	es3, ok, err := s.Record(abs, []byte("v2"), WhySave)
 	if err != nil || !ok || len(es3) != 1 || es3[0].SHA != Sum([]byte("v2")) {
-		t.Fatalf("合并保存 RecordEntries: es=%+v ok=%v err=%v", es3, ok, err)
+		t.Fatalf("合并保存 Record: es=%+v ok=%v err=%v", es3, ok, err)
 	}
 	if !reflect.DeepEqual(es3, s.Load(abs).Entries) {
 		t.Errorf("合并后返回条目与 Load 不一致")
@@ -631,15 +629,15 @@ func TestRecordEntriesAndPermissions(t *testing.T) {
 
 	// 4. 隔久了追加：返回 2 条
 	c.tick(time.Minute)
-	es4, ok, err := s.RecordEntries(abs, []byte("v3"), WhySave)
+	es4, ok, err := s.Record(abs, []byte("v3"), WhySave)
 	if err != nil || !ok || len(es4) != 2 {
-		t.Fatalf("追加保存 RecordEntries: es=%+v ok=%v err=%v", es4, ok, err)
+		t.Fatalf("追加保存 Record: es=%+v ok=%v err=%v", es4, ok, err)
 	}
 
 	// 5. 超过 MaxSnapshot：返回 (nil, false, nil)
-	esBig, ok, err := s.RecordEntries(abs, make([]byte, MaxSnapshot+1), WhySave)
+	esBig, ok, err := s.Record(abs, make([]byte, MaxSnapshot+1), WhySave)
 	if err != nil || ok || esBig != nil {
-		t.Fatalf("超大文件 RecordEntries: es=%+v ok=%v err=%v", esBig, ok, err)
+		t.Fatalf("超大文件 Record: es=%+v ok=%v err=%v", esBig, ok, err)
 	}
 
 	// 6. 碰撞目录：返回 (nil, false, ErrKeyCollision)
@@ -647,9 +645,9 @@ func TestRecordEntriesAndPermissions(t *testing.T) {
 	vdir := filepath.Join(s.Dir, Key(victim))
 	os.MkdirAll(vdir, 0o700)
 	os.WriteFile(filepath.Join(vdir, indexName), []byte(`{"path":"/someone/else.go","entries":[{"t":1,"size":1,"sha":"aa","why":"save"}]}`), 0o600)
-	esCol, ok, err := s.RecordEntries(victim, []byte("x"), WhySave)
+	esCol, ok, err := s.Record(victim, []byte("x"), WhySave)
 	if !errors.Is(err, ErrKeyCollision) || ok || esCol != nil {
-		t.Fatalf("碰撞 RecordEntries: es=%+v ok=%v err=%v", esCol, ok, err)
+		t.Fatalf("碰撞 Record: es=%+v ok=%v err=%v", esCol, ok, err)
 	}
 }
 
@@ -782,7 +780,7 @@ func TestRenameKeepsHistoryOnError(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(idx, 0o600) })
-		if err := s.Rename(a, b); err == nil {
+		if _, err := s.Rename(a, b); err == nil {
 			t.Error("目标 index 读不出来时 Rename 该报错")
 		}
 		os.Chmod(idx, 0o600)
@@ -810,7 +808,7 @@ func TestRenameKeepsHistoryOnError(t *testing.T) {
 		xa := s.Load(a)
 		// 第三份内容文件不见了：合并挪到它时失败
 		os.Remove(filepath.Join(s.Dir, Key(a), strconv.FormatInt(xa.Entries[2].T, 10)))
-		if err := s.Rename(a, b); err == nil {
+		if _, err := s.Rename(a, b); err == nil {
 			t.Fatal("内容文件不见了，合并该报错")
 		}
 		for i, want := range []string{"a1", "a2"} {
