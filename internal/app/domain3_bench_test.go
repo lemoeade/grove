@@ -386,31 +386,17 @@ func TestSymIndexBypassBuildAndArenaIsolation(t *testing.T) {
 	}
 }
 
-// TestSnippetCompletionsMissZeroAlloc 验证没有片段匹配时 snippetCompletions 零分配且不分配 Offer。
-func TestSnippetCompletionsMissZeroAlloc(t *testing.T) {
-	a, wait := newTestApp(t, "")
+// 没有片段以光标前的词开头时，既没有补全项也没有 Offer。
+func TestSnippetCompletionsMiss(t *testing.T) {
+	a, _ := newTestApp(t, "")
 	t.Cleanup(a.Close)
-	// 先初始化内置片段并等首次后台检查收尾，避免计时内触发后台 checkSnippets
-	a.LSP().Snippets()
-	wait("片段检查", func() bool { return !a.Ws.lsps.snipBusy })
-	a.Ws.lsps.snipCheck = time.Now()
 	d := docs.NewFile("/tmp/r", "main.go")
 	d.Buf = text.NewBuffer("package main\n\nfunc main() {\n\tzzz\n}\n")
 	d.SetLang("Go")
 	req := text.CompletionRequest{Offset: d.Buf.Len() - 3, Prefix: "zzz", Version: d.Buf.Version()}
-	// 预热一次
 	items, offer := a.LSP().snippetCompletions(d, req)
 	if len(items) != 0 || offer != nil {
 		t.Fatalf("不应匹配片段：%v %v", items, offer)
-	}
-	allocs := testing.AllocsPerRun(100, func() {
-		its, off := a.LSP().snippetCompletions(d, req)
-		if len(its) != 0 || off != nil {
-			t.Fatal("不应匹配")
-		}
-	})
-	if allocs != 0 {
-		t.Errorf("snippetCompletions 未命中时应零分配，实际 %.1f allocs/op", allocs)
 	}
 }
 

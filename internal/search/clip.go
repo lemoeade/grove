@@ -1,6 +1,7 @@
 package search
 
-// 按字边界截一段文字：搜索结果的预览（preview）、搜索编辑器里太长的行（app 的 clipLine）、符号索引的说明都用。
+// 这个文件是"按字边界截一段文字"：搜索结果的预览（preview）、搜索编辑器里太长的行（app 的 clipLine）、
+// 符号索引的说明都用它，免得各写一遍往回退到 UTF-8 字边界的循环。
 
 import "unicode/utf8"
 
@@ -18,4 +19,12 @@ func RuneCeil[T ~string | ~[]byte](s T, i int) int {
 		i++
 	}
 	return i
+}
+
+// Clip 把 s 截到最多 n 字节（往回退到字边界），截了就在后面加"…"；不超过 n 字节原样返回。
+func Clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:RuneFloor(s, n)] + "…"
 }
