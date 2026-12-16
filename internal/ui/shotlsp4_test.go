@@ -15,7 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// TestScreenshotLSPSettings 是第 4 期设置“语言服务器”页的截图（WORKBENCH_SHOT=目录 时才跑），三个临时仓库 + 进程内的假服务器：
+// TestScreenshotLSPSettings 是设置“语言服务器”页的截图（WORKBENCH_SHOT=目录 时才跑），三个临时仓库 + 进程内的假服务器：
 // gopls 在跑，TypeScript 开着但找不到，自定义的 zz（.zz、.h）在三个仓库各一个进程，clangd 的 .h 归了 zz。
 //
 //	lsp4-collapsed-{zh,en}-{light,dark}   整页都收着：每行名字、语言 / 扩展名、短状态、开关

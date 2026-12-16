@@ -177,7 +177,7 @@ type lspState struct {
 	hoverWant lspHoverKey // 最后一次要的悬停：回来的不是它就只进缓存
 	hoverRead hoverRead   // 按名字找的悬停上一次从磁盘读的那段（hover.go）
 
-	// 第 2 期（lspcomplete.go、lspsig.go、lspsym.go）
+	// 补全、签名、符号（lspcomplete.go、lspsig.go、lspsym.go）
 	ticks   map[*docs.Doc]*lspTick // LSPTick 上一帧看到的版本、光标、长度：认出这一帧是不是打字
 	compl   lspCompl               // 补全：在等的请求、合并好的那批
 	sig     lspSig                 // 签名帮助
@@ -185,7 +185,7 @@ type lspState struct {
 	wsym    lspWsym     // 命令面板 # 的工作区符号
 	refSeq  core.Latest // 查找引用的请求号：只认最后一次
 
-	// 第 3 期（lspedit.go、lsprename.go、lspaction.go）
+	// 写操作（lspedit.go、lsprename.go、lspaction.go）
 	edit lspEdit // 改名、代码操作：等用户按“应用”的预览、在等的命令
 
 	syms      symIndex      // 工作区符号的索引（"#"，symindex.go）

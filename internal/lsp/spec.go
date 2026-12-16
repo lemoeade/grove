@@ -29,7 +29,7 @@ type Spec struct {
 	Settings map[string]any
 	// Install 是找不到时给用户看的安装命令（Grove 自己不装）。
 	Install string
-	// EditCommands 是“只产生编辑”的服务器命令白名单（第 3 期）：只有这些命令会用 workspace/executeCommand 发出去
+	// EditCommands 是“只产生编辑”的服务器命令白名单：只有这些命令会用 workspace/executeCommand 发出去
 	// （见 Server.ExecuteCommand），服务器在那之后 10 秒内发来的一次 workspace/applyEdit 才交给 app。
 	// 别的命令（可能联网、跑工具、改 go.mod）一律不执行。
 	EditCommands []string

@@ -22,7 +22,7 @@ import (
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
-// 这个文件是语言服务器的写操作（第 3 期：改名符号、代码操作、执行命令引出的 applyEdit）应用 WorkspaceEdit 的唯一的口。
+// 这个文件是语言服务器的写操作（改名符号、代码操作、执行命令引出的 applyEdit）应用 WorkspaceEdit 的唯一的口。
 //
 //   - 先整个核对（planEdit），有一个文件不行就整个不做、说清哪个文件为什么：仓库外的（解开符号链接再比，.git 下面的也算）、
 //     编码会丢字的、不是 UTF-8 的、只读的、大文件 / 十六进制、对着的版本不对、改动重叠、建 / 改名 / 删文件、文件不见了。

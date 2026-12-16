@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// 第 2 期结果的解码：每种形状（包括少见的）一张表。
+// 补全、签名、符号、引用结果的解码：每种形状（包括少见的）一张表。
 
 func TestDecodeCompletion(t *testing.T) {
 	// 第 1 行是 "\tfmt.Pr😀x"：😀 在 utf-16 里占两个码元
@@ -431,7 +431,7 @@ func TestClientCapabilitiesComplete(t *testing.T) {
 		"textDocument.documentSymbol.hierarchicalDocumentSymbolSupport":                           true,
 		"workspace.didChangeWatchedFiles.dynamicRegistration":                                     true,
 		"workspace.didChangeWatchedFiles.relativePatternSupport":                                  true,
-		"workspace.applyEdit": true, // 第 3 期：只在 ExecuteCommand 的令牌内接受（见 write.go）
+		"workspace.applyEdit": true, // 只在 ExecuteCommand 的令牌内接受（见 write.go）
 	} {
 		if got := get(path); got != want {
 			t.Errorf("%s = %v，要 %v", path, got, want)

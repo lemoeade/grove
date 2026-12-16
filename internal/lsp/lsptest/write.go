@@ -12,7 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 )
 
-// 假服务器的第 3 期部分：改名、prepareRename、代码操作（带编辑、要 resolve、只带命令、光秃秃的命令、禁用的）、
+// 假服务器的写操作部分：改名、prepareRename、代码操作（带编辑、要 resolve、只带命令、光秃秃的命令、禁用的）、
 // resolve、格式化、执行命令（CmdApplyEdit 反过来发 workspace/applyEdit），以及测试主动发的 applyEdit。
 // 都只看文本（打开着的和 Index 过的）。
 
@@ -36,8 +36,8 @@ const (
 	DisabledReason = "not here"
 )
 
-// phase3Caps 加上第 3 期的能力。
-func phase3Caps(caps map[string]any) {
+// writeCaps 加上写操作的能力。
+func writeCaps(caps map[string]any) {
 	caps["renameProvider"] = map[string]any{"prepareProvider": true}
 	caps["codeActionProvider"] = map[string]any{
 		"codeActionKinds": []string{lsp.KindQuickFix, lsp.KindRefactor, lsp.KindRefactorInline, lsp.KindRefactorExtract, lsp.KindRefactorRewrite},
@@ -109,7 +109,7 @@ func (s *Server) ApplyEdit(label string, edit any, timeout time.Duration) (lsp.A
 	return res, err
 }
 
-func (s *Server) phase3(m *lsp.Incoming) (any, error) {
+func (s *Server) writeRequest(m *lsp.Incoming) (any, error) {
 	switch m.Method {
 	case lsp.MethodPrepareRename:
 		return s.prepareRename(m.Params)

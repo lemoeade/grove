@@ -15,7 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// TestScreenshotLSPWrite 是第 3 期语言服务器写操作的截图（WORKBENCH_SHOT=目录 时才跑），三个临时仓库 + 进程内的假 gopls：
+// TestScreenshotLSPWrite 是语言服务器写操作的截图（WORKBENCH_SHOT=目录 时才跑），三个临时仓库 + 进程内的假 gopls：
 //
 //	lsp-rename-{zh,en}-{light,dark}        F2 的输入框：标题行“重命名 Shared · gopls”、旧名字选着、灰着的“和原来的名字一样”
 //	lsp-preview-{zh,en}-{light,dark}       改名改到三个仓库的预览标签：顶栏（计数、按“应用改动”会怎样、取消 / 应用改动）、按仓库分组的文件、diff

@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 第 4 期对着真服务器的测试（rust-analyzer、typescript-language-server、ty）共用的小工具。
+// 对着真服务器的测试（rust-analyzer、typescript-language-server、ty）共用的小工具。
 
 // realWrite 在 root 下写文件（名字可以带子目录）。
 func realWrite(t *testing.T, root string, files map[string]string) {

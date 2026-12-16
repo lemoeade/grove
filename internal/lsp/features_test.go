@@ -17,7 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// 第 2 期的请求、增量同步、文件监视、进度，对着假服务器从头到尾走一遍。
+// 补全等请求、增量同步、文件监视、进度，对着假服务器从头到尾走一遍。
 
 var bg = context.Background()
 

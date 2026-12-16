@@ -23,7 +23,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 第 3 期（写操作）的测试：改名、代码操作、执行命令引出的 applyEdit、格式化走 "lsp"。都是假服务器、临时仓库。
+// 写操作的测试：改名、代码操作、执行命令引出的 applyEdit、格式化走 "lsp"。都是假服务器、临时仓库。
 
 // 改名用的三个仓库：alpha/main.go、beta/use.go 开着，alpha/other.go、gamma/def.go（CRLF）没开、交给假服务器 Index。
 const (

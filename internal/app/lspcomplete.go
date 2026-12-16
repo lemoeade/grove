@@ -16,7 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/text"
 )
 
-// 这个文件是语言服务器的补全（第 2 期）。按词补全（wordcomplete.go）照旧先给片段和词，服务器开着、就绪时同时问它：
+// 这个文件是语言服务器的补全。按词补全（wordcomplete.go）照旧先给片段和词，服务器开着、就绪时同时问它：
 //   - LSPCompleteTimeout 以内回来、还是同一个起点、之间只打了字，就把列表换成合并的：服务器的（按 sortText）在前，
 //     片段其次，词里和服务器的名字重复的拿掉，一共不超过 lspComplMax 个。ged 上列表关了、换了起点的不换；
 //     mygo 的编辑器看不到列表开没开（见 docs/architecture/lsp.md 的降级）。

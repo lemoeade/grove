@@ -16,7 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// 第 3 期：改名、代码操作、格式化、执行命令和 applyEdit 的闸门（对着假服务器）。
+// 写操作：改名、代码操作、格式化、执行命令和 applyEdit 的闸门（对着假服务器）。
 
 // applyEdits 把排好序的字节偏移改动用到 text 上（测试里验证编辑对不对；包本身从不应用编辑）。
 func applyEdits(text string, es []lsp.Edit) string {

@@ -20,8 +20,8 @@ import (
 // 仓库是 t.TempDir() 里现写的两个模块；HOME 也指到临时目录，gopls 的缓存、GOPATH、构建缓存都落在那里，
 // 不碰开发机上真的 ~/Library/Caches。假服务器测不到的东西在这里看：真的 initialize / 能力 / 设置、
 // 位置换算（行里有中文）、一个进程管两个根、诊断来了又清、跳到标准库、停得掉、不往仓库里写东西；
-// 第 2 期：增量改动后的诊断范围、补全（含自动 import）、resolve、签名帮助、符号、引用、文件监视、进度（realPhase2）。
-// 第 3 期（realPhase3）：prepareRename / rename（跨文件、跨模块）、代码操作和 resolve、整理 import、格式化（和 gofmt 比），
+// 编辑器里用的：增量改动后的诊断范围、补全（含自动 import）、resolve、签名帮助、符号、引用、文件监视、进度（realEditor）。
+// 写操作（realEdits）：prepareRename / rename（跨文件、跨模块）、代码操作和 resolve、整理 import、格式化（和 gofmt 比），
 // 命令一个都不执行；编辑只在内存里拿来核对，从不写盘。
 // TestRealLoginEnv 真的跑一次用户的登录 shell（只读环境，不改任何东西），看取不取得到 PATH。
 
@@ -118,7 +118,7 @@ func TestRealGopls(t *testing.T) {
 	mainB := "package main\n\nfunc main() { println(other()) }\n\n// other 在第二个仓库里。\nfunc other() int { return 1 }\n"
 	rootA := realRepo(t, tmp, "repoa", map[string]string{"main.go": mainA, "util.go": utilA, "lib/lib.go": realLib})
 	rootB := realRepo(t, tmp, "repob", map[string]string{"main.go": mainB})
-	// 第三个模块用 replace 依赖 repoa/lib（第 3 期看跨模块改名）；本地 replace 不要 go.sum、不联网
+	// 第三个模块用 replace 依赖 repoa/lib（看跨模块改名）；本地 replace 不要 go.sum、不联网
 	rootC := realRepo(t, tmp, "repoc", map[string]string{"main.go": realMainC})
 	if err := os.WriteFile(filepath.Join(rootC, "go.mod"), []byte(realModC), 0o644); err != nil {
 		t.Fatal(err)
@@ -254,8 +254,8 @@ func TestRealGopls(t *testing.T) {
 		t.Errorf("改过以后 helper 的定义：%+v %v", def, err)
 	}
 
-	docA = realPhase2(t, ctx, m, s, owner, &diags, rootA, docA, fixed)
-	realPhase3(t, ctx, m, s, owner, spec, rootA, rootC, docA)
+	docA = realEditor(t, ctx, m, s, owner, &diags, rootA, docA, fixed)
+	realEdits(t, ctx, m, s, owner, spec, rootA, rootC, docA)
 	progMu.Lock()
 	t.Logf("进度文本：%q", progress)
 	progMu.Unlock()
@@ -286,12 +286,12 @@ func TestRealGopls(t *testing.T) {
 	}
 }
 
-// realExtra 是第 2 期测试在磁盘上新建的文件（看文件监视）。
+// realExtra 是 realEditor 在磁盘上新建的文件（看文件监视）。
 const realExtra = "package main\n\n// extraThing 是后来在磁盘上建的。\nfunc extraThing() int { return 2 }\n"
 
-// realPhase2 是第 2 期的部分：增量改动后的诊断、补全（含自动 import）、resolve、签名帮助、文档符号、
+// realEditor 是编辑器里用的部分：增量改动后的诊断、补全（含自动 import）、resolve、签名帮助、文档符号、
 // 工作区符号、跨文件引用、文件监视。docA 现在是 text（没有错误）。返回最后的 docA。
-func realPhase2(t *testing.T, ctx context.Context, m *Manager, s *Server, owner any, diags *realDiags, rootA string, docA Doc, text string) Doc {
+func realEditor(t *testing.T, ctx context.Context, m *Manager, s *Server, owner any, diags *realDiags, rootA string, docA Doc, text string) Doc {
 	pathA := docA.Path
 	f := s.Features()
 	t.Logf("能力：同步 %d，编码 %s，补全触发 %q，resolve %v，签名触发 %q / %q", f.SyncKind, f.Encoding, f.CompletionTriggers,
@@ -502,7 +502,7 @@ func realPhase2(t *testing.T, ctx context.Context, m *Manager, s *Server, owner 
 	return docA
 }
 
-// 第 3 期的跨模块改名：repoa/lib 被 repoc 用 replace 依赖。
+// 跨模块改名：repoa/lib 被 repoc 用 replace 依赖。
 const (
 	realLib   = "package lib\n\n// Shared 给别的模块用。\nfunc Shared() int { return 3 }\n"
 	realMainC = "package main\n\nimport \"repoa/lib\"\n\nfunc main() { println(lib.Shared()) }\n"
@@ -541,14 +541,14 @@ func realLogEdit(t *testing.T, what string, we WorkspaceEdit) {
 	}
 }
 
-// realPhase3 是第 3 期的部分：改名、代码操作、整理 import、格式化、命令不执行。所有编辑只在内存里核对。
+// realEdits 是写操作的部分：改名、代码操作、整理 import、格式化、命令不执行。所有编辑只在内存里核对。
 // docA 是 repoa/main.go 现在的样子（打开着，没有 util.go）。
-func realPhase3(t *testing.T, ctx context.Context, m *Manager, s *Server, owner any, spec Spec, rootA, rootC string, docA Doc) {
+func realEdits(t *testing.T, ctx context.Context, m *Manager, s *Server, owner any, spec Spec, rootA, rootC string, docA Doc) {
 	f := s.Features()
-	t.Logf("第 3 期能力：rename %v prepare %v codeAction %v resolve %v formatting %v，命令 %d 个 %q", f.Rename, f.PrepareRename,
+	t.Logf("写操作的能力：rename %v prepare %v codeAction %v resolve %v formatting %v，命令 %d 个 %q", f.Rename, f.PrepareRename,
 		f.CodeActions, f.CodeActionResolve, f.Formatting, len(f.Commands), f.Commands)
 	if !f.Rename || !f.PrepareRename || !f.CodeActions || !f.Formatting {
-		t.Fatalf("第 3 期能力不全：%+v", f)
+		t.Fatalf("写操作的能力不全：%+v", f)
 	}
 	if len(spec.EditCommands) != 0 {
 		t.Fatalf("gopls 不该有可执行的命令：%q", spec.EditCommands)

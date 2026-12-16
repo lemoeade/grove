@@ -21,7 +21,7 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// TestScreenshotLSPEditor 是第 2 期语言服务器在编辑器里那几样的截图（WORKBENCH_SHOT=目录 时才跑），用进程内的假 gopls：
+// TestScreenshotLSPEditor 是语言服务器在编辑器里那几样的截图（WORKBENCH_SHOT=目录 时才跑），用进程内的假 gopls：
 //
 //	lsp-compl-{zh,en}-{light,dark}        补全列表：服务器的项带种类记号、detail 靠右，选中的旁边是文档
 //	lsp-compl-narrow-{zh,en}              窄的编辑器：文档放不下不画，列表变窄

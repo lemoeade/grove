@@ -74,7 +74,7 @@ func TestCustomServerClamp(t *testing.T) {
 }
 
 // 新的两个键（extensions、languageId）：设置 JSON 写出来再解回去、导入（ReadSettingsFile）、state.json 存了再读都不丢；
-// 没有这两个键的老 state.json（第 3 期的样子）照样读进来，一点不变。
+// 没有这两个键的老 state.json（只有 on / command 的样子）照样读进来，一点不变。
 func TestCustomServerJSON(t *testing.T) {
 	ls := map[string]LangServer{
 		langserver.Gopls: {On: true},

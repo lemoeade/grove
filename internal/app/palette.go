@@ -65,7 +65,7 @@ type PaletteState struct {
 	lspDefs []PaletteItem // 语言服务器给的几处（lsp.go）：有就列它们，不按名字找
 	lspNote string        // 列 lspDefs 时的提示（查找引用："N 处引用"）
 
-	// 语言服务器的写操作借面板问用户（第 3 期）：有一个时输入不按开头分模式
+	// 语言服务器的写操作借面板问用户：有一个时输入不按开头分模式
 	rename    *renameAsk // 改名模式：输入是新名字（lsprename.go）
 	actions   *actionAsk // 代码操作模式：输入筛标题（lspaction.go）
 	askSym    string     // 标题里对着的符号（改名时的旧名字）

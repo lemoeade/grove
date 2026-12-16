@@ -13,7 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/watch"
 )
 
-// 这个文件把文件监听看到的变化告诉语言服务器（第 2 期）：gopls 只从 workspace/didChangeWatchedFiles 知道磁盘上新建、
+// 这个文件把文件监听看到的变化告诉语言服务器：gopls 只从 workspace/didChangeWatchedFiles 知道磁盘上新建、
 // 删掉、在别处改了的文件（切分支、git pull、终端里生成代码）。
 //   - watchChanged 里（Files 时）先记下文件树原来的路径，后台看变了的目录：最近改过的、原来有的是 Changed，原来没有的
 //     是 Created；原来有、磁盘上没了的是 Deleted；交给 Manager.FilesChanged（它按服务器注册的 glob 筛、超过上限改重载）。

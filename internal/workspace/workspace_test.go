@@ -89,7 +89,7 @@ func TestStateMigration(t *testing.T) {
 			}
 		})
 	}
-	// 语言服务器：第 3 期的设置（只有 on / command）读进来不变；第 4 期的自定义服务器（extensions、languageId）也读得进来
+	// 语言服务器：只有 on / command 的读进来不变；自定义服务器（extensions、languageId）也读得进来
 	t.Run("语言服务器", func(t *testing.T) {
 		dir := t.TempDir()
 		data := `{"version":5,"settings":{"lang":"en","languageServers":{"gopls":{"on":true,"command":"gopls -rpc.trace"},` +

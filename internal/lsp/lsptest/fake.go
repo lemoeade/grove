@@ -7,14 +7,14 @@
 //   - 真进程：在 TestMain 开头调 Main()，用 ExecSpec 得到起测试二进制自己的 Spec，配 lsp.ExecSpawner；
 //     用来测真的进程退出、进程组被杀。收到的方法名写进日志文件（ReadLog）。
 //
-// 行为：initialize 回 hover / definition / 增量同步（Config.FullSync 时全量）/ workspace folder 的能力，以及第 2 期的
-// 补全（含 resolve）、签名帮助、文档符号、工作区符号、引用（见 features.go）；记下 didOpen / didChange 的文本和版本
+// 行为：initialize 回 hover / definition / 增量同步（Config.FullSync 时全量）/ workspace folder 的能力，以及补全（含 resolve）、
+// 签名帮助、文档符号、工作区符号、引用（见 features.go）；记下 didOpen / didChange 的文本和版本
 // （增量改动用到自己那份文本上，范围不合法记进 SyncErrors），每次都对含 "BAD" 的行发诊断（带版本）；
 // definition 在已知文本（打开着的，和 Index 给的）里找 "func <词>"；hover 回 "func <词>" 的代码块。
-// 第 3 期的改名、代码操作、格式化、执行命令见 write.go。
+// 改名、代码操作、格式化、执行命令见 write.go。
 // 模式（Mode）：ok、slow（initialize 之外的每个请求晚 Delay 才回，包括 shutdown）、crash（收到 initialized 就退出）、
 // garbage（只往 stdout 写杂行、从不回复；杂行不算坏帧，连接不断，等 initialize 超时）、nofolders（不声明 workspace folder 能力）、
-// earlyexit（第 4 期：往 stderr 写 Config.ExitLine 后以退出码 1 退出，不回 initialize，像命令写错、rustup 的代理没装组件）。
+// earlyexit（往 stderr 写 Config.ExitLine 后以退出码 1 退出，不回 initialize，像命令写错、rustup 的代理没装组件）。
 package lsptest
 
 import (
@@ -99,7 +99,7 @@ type Config struct {
 	// 如 "renameProvider.prepareProvider"）：测客户端在服务器不支持时退回。
 	Without []string
 
-	// 第 3 期（见 write.go）
+	// 写操作（见 write.go）
 	// RenameShape 是 rename 回复的形状：""（documentChanges，打开着的带版本、Index 过的版本为 null）、"changes"、
 	// "unversioned"（documentChanges，版本都是 null）、"annotated"（AnnotatedTextEdit + changeAnnotations）、
 	// "resource"（再加一个改文件名的操作）、"null"。
@@ -116,7 +116,7 @@ type Config struct {
 	// 再等测试往里送一个才发 applyEdit：测服务器算完编辑、发出来之前用户又打了字。
 	CommandGate chan struct{}
 
-	// 第 4 期
+	// 进程一起来就退出
 	// ExitLine 是 earlyexit 模式往 stderr 写的内容（可以多行）；空是 DefaultExitLine。
 	ExitLine string
 }
@@ -144,7 +144,7 @@ type Server struct {
 	quit     chan struct{}
 	exitFn   func(code int)
 
-	// 第 2 期
+	// 编辑器里用的
 	slow      map[string]time.Duration
 	fail      map[string]bool
 	ids       map[string][]string // 方法 → 收到的请求 id 原文
@@ -154,7 +154,7 @@ type Server struct {
 	ranged    int // 收到的带范围的改动
 	full      int // 收到的整份改动（didChange 里 range 为空的）
 
-	// 第 3 期
+	// 写操作
 	actx     []json.RawMessage // 收到的 codeAction 的 context
 	fmtOpts  []json.RawMessage // 收到的 formatting 的 options
 	executed []string          // 收到的 executeCommand 的命令名
@@ -372,7 +372,7 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 		return nil, errors.New("killed")
 	}
 	if m.IsCall() {
-		if res, err, done := s.phase2Pre(m); done {
+		if res, err, done := s.intercept(m); done {
 			return res, err
 		}
 	}
@@ -432,10 +432,10 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 		s.mu.Unlock()
 	case lsp.MethodCompletion, lsp.MethodCompletionResolve, lsp.MethodSignatureHelp, lsp.MethodDocumentSymbol,
 		lsp.MethodWorkspaceSymbol, lsp.MethodReferences, lsp.MethodDidChangeWatchedFiles:
-		return s.phase2(m)
+		return s.editorRequest(m)
 	case lsp.MethodRename, lsp.MethodPrepareRename, lsp.MethodCodeAction, lsp.MethodCodeActionResolve,
 		lsp.MethodFormatting, lsp.MethodExecuteCommand:
-		return s.phase3(m)
+		return s.writeRequest(m)
 	default:
 		if m.IsCall() {
 			return nil, &lsp.Error{Code: lsp.CodeMethodNotFound, Message: m.Method}
@@ -474,8 +474,8 @@ func (s *Server) capabilities() map[string]any {
 		"hoverProvider":      true,
 		"definitionProvider": true,
 	}
-	phase2Caps(caps)
-	phase3Caps(caps)
+	editorCaps(caps)
+	writeCaps(caps)
 	for _, k := range s.cfg.Without {
 		// "a.b" 去掉 caps["a"] 这个对象里的 b（如 "codeActionProvider.resolveProvider"）
 		if top, sub, ok := strings.Cut(k, "."); ok {

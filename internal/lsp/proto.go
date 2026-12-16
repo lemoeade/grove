@@ -37,7 +37,7 @@ const (
 	MethodLogMessage             = "window/logMessage"
 	MethodProgress               = "$/progress"
 
-	// 第 2 期
+	// 编辑器里用的
 	MethodCompletion            = "textDocument/completion"
 	MethodCompletionResolve     = "completionItem/resolve"
 	MethodSignatureHelp         = "textDocument/signatureHelp"
@@ -46,7 +46,7 @@ const (
 	MethodReferences            = "textDocument/references"
 	MethodDidChangeWatchedFiles = "workspace/didChangeWatchedFiles"
 
-	// 第 3 期
+	// 写操作
 	MethodRename            = "textDocument/rename"
 	MethodPrepareRename     = "textDocument/prepareRename"
 	MethodCodeAction        = "textDocument/codeAction"
@@ -168,7 +168,7 @@ type DidChangeParams struct {
 	ContentChanges []ContentChange                 `json:"contentChanges"`
 }
 
-// DidSaveParams 是 textDocument/didSave 的参数；第 1 期不带 Text。
+// DidSaveParams 是 textDocument/didSave 的参数；不带 Text。
 type DidSaveParams struct {
 	TextDocument TextDocumentIdentifier `json:"textDocument"`
 	Text         *string                `json:"text,omitempty"`
@@ -372,7 +372,7 @@ type InitializeParams struct {
 	WorkspaceFolders      []WorkspaceFolder  `json:"workspaceFolders"`
 }
 
-// ClientCapabilities 是 Grove 声明的能力。第 3 期起声明 workspaceEdit 和 applyEdit，但不建、改名、删文件
+// ClientCapabilities 是 Grove 声明的能力。声明 workspaceEdit 和 applyEdit，但不建、改名、删文件
 // （resourceOperations 为空），服务器发来的 applyEdit 只在用户执行白名单命令后的令牌有效期内接受（见 ExecuteCommand）。
 type ClientCapabilities struct {
 	General      GeneralClientCapabilities      `json:"general"`
@@ -396,7 +396,7 @@ type TextDocumentClientCapabilities struct {
 	SignatureHelp      SignatureHelpClientCapabilities  `json:"signatureHelp"`
 	DocumentSymbol     DocumentSymbolClientCapabilities `json:"documentSymbol"`
 	References         struct{}                         `json:"references"`
-	// 第 3 期
+	// 写操作
 	Rename     RenameClientCapabilities     `json:"rename"`
 	CodeAction CodeActionClientCapabilities `json:"codeAction"`
 	Formatting struct{}                     `json:"formatting"`
@@ -424,7 +424,7 @@ type CodeActionClientCapabilities struct {
 	} `json:"resolveSupport"`
 }
 
-// CompletionClientCapabilities 是补全能力（第 2 期）。
+// CompletionClientCapabilities 是补全能力。
 type CompletionClientCapabilities struct {
 	CompletionItem     CompletionItemClientCaps `json:"completionItem"`
 	CompletionItemKind ValueSet                 `json:"completionItemKind"`
@@ -507,13 +507,13 @@ type DefinitionClientCapabilities struct {
 	LinkSupport bool `json:"linkSupport"`
 }
 
-// WorkspaceClientCapabilities 是工作区能力。ApplyEdit 为 true（第 3 期；有令牌才真的接受），ResourceOperations 为空。
+// WorkspaceClientCapabilities 是工作区能力。ApplyEdit 为 true（有令牌才真的接受），ResourceOperations 为空。
 type WorkspaceClientCapabilities struct {
 	ApplyEdit        bool                   `json:"applyEdit"`
 	WorkspaceEdit    WorkspaceEditClientCap `json:"workspaceEdit"`
 	WorkspaceFolders bool                   `json:"workspaceFolders"`
 	Configuration    bool                   `json:"configuration"`
-	// DidChangeWatchedFiles：服务器用 client/registerCapability 告诉要看哪些文件（第 2 期）。
+	// DidChangeWatchedFiles：服务器用 client/registerCapability 告诉要看哪些文件。
 	DidChangeWatchedFiles struct {
 		DynamicRegistration    bool `json:"dynamicRegistration"`
 		RelativePatternSupport bool `json:"relativePatternSupport"`
@@ -523,7 +523,7 @@ type WorkspaceClientCapabilities struct {
 		SymbolKind ValueSet `json:"symbolKind"`
 		TagSupport ValueSet `json:"tagSupport"`
 	} `json:"symbol"`
-	// ExecuteCommand：只发 Spec.EditCommands 里的命令（第 3 期）。
+	// ExecuteCommand：只发 Spec.EditCommands 里的命令。
 	ExecuteCommand struct{} `json:"executeCommand"`
 }
 
@@ -588,7 +588,7 @@ func clientCapabilities() ClientCapabilities {
 	c.Workspace.DidChangeWatchedFiles.RelativePatternSupport = true
 	c.Workspace.Symbol.SymbolKind = ValueSet{span(26)}
 	c.Workspace.Symbol.TagSupport = ValueSet{[]int{1}}
-	// 第 3 期
+	// 写操作
 	c.TextDocument.Rename = RenameClientCapabilities{PrepareSupport: true, PrepareSupportDefaultBehavior: 1}
 	ca := &c.TextDocument.CodeAction
 	ca.CodeActionLiteralSupport.CodeActionKind.ValueSet = []string{
@@ -619,14 +619,14 @@ type ServerCapabilities struct {
 	Folders, FolderChanges bool
 	// TriggerCharacters 是补全的触发字符。
 	TriggerCharacters []string
-	// 第 2 期的请求：CompletionResolve 是补全项可以 resolve；SignatureTriggers / SignatureRetriggers 是签名帮助的
+	// CompletionResolve 是补全项可以 resolve；SignatureTriggers / SignatureRetriggers 是签名帮助的
 	// 触发字符和重新触发字符。
 	CompletionProvider, CompletionResolve      bool
 	SignatureHelpProvider                      bool
 	SignatureTriggers, SignatureRetriggers     []string
 	ReferencesProvider, DocumentSymbolProvider bool
 	WorkspaceSymbolProvider                    bool
-	// 第 3 期：PrepareRename 是 renameProvider.prepareProvider；CodeActionKinds 是服务器说会给的种类（没说时为空）；
+	// PrepareRename 是 renameProvider.prepareProvider；CodeActionKinds 是服务器说会给的种类（没说时为空）；
 	// ExecuteCommands 是 executeCommandProvider.commands（ExecuteCommandProvider 为 false 时为空）。
 	RenameProvider, PrepareRename         bool
 	CodeActionProvider, CodeActionResolve bool

@@ -4,12 +4,11 @@
 
 Optional language-server support: six built-in servers (`gopls`, `typescript-language-server`, `clangd`, `rust-analyzer`,
 `ty`, `ruff`, see [Servers](#servers)) plus custom servers the user adds in Settings (see [Custom servers](#custom-servers)).
-Phase 1 brought Go to Definition, hover and diagnostics; phase 2 added completion, Signature Help, the outline and workspace
-symbols, Find References, incremental sync, watched files and progress; phase 3 added the write operations: Rename Symbol,
-Code Actions and formatting, behind validation, a preview and undo (see [Write operations](#write-operations)); phase 4
-added the three new built-ins, custom servers and the cleanup of server processes left behind by a killed Grove (see
-[Orphaned processes](#orphaned-processes)); phase 5 let one file be served by a primary server plus additional ones, with
-`ruff server` running alongside `ty` (see [Primary and additional servers](#primary-and-additional-servers)). The name-based lookup of [editor.md](editor.md#go-to-definition-completion-hover-find-references)
+They give Go to Definition, hover, diagnostics, completion, Signature Help, the outline and workspace symbols and Find
+References; the write operations (Rename Symbol, Code Actions and formatting) go through validation, a preview and undo
+(see [Write operations](#write-operations)). One file can be served by a primary server plus additional ones, as `ruff
+server` runs alongside `ty` (see [Primary and additional servers](#primary-and-additional-servers)), and processes left
+behind by a killed Grove are cleaned up (see [Orphaned processes](#orphaned-processes)). The name-based lookup of [editor.md](editor.md#go-to-definition-completion-hover-find-references)
 stays the fallback whenever a server is off, missing, not ready, wrong or slow. Everything is off by default, and with every
 server off Grove behaves exactly as without this support. A server's edits change files only after an explicit user action
 (F2 and Return, choosing a code action, Apply in the preview, Format Document or a save with `lsp` formatting), and a server's
@@ -606,7 +605,7 @@ too.
 
 ## Write operations
 
-Phase 3: Rename Symbol (`editor.rename`, F2), Code Actions (`editor.codeAction`, ⌘.) and formatting through the server.
+Rename Symbol (`editor.rename`, F2), Code Actions (`editor.codeAction`, ⌘.) and formatting through the server.
 Both commands are in the command registry with a `Why` (no code file, read-only file, "No language server is on for this
 file type", "gopls isn't ready", the server doesn't support it), so the Command Palette greys them out with the reason;
 the editor context menu lists them after Find References only when a server is on for the file's language
@@ -766,7 +765,7 @@ shown (once per file on save). Format on save still saves in every case. Range a
 
 ### Findings from real gopls 0.21.1
 
-`TestRealGopls` (with `WORKBENCH_LSP_REAL=1`) also covers phase 3, with every edit only checked in memory:
+`TestRealGopls` (with `WORKBENCH_LSP_REAL=1`) also covers the write operations, with every edit only checked in memory:
 
 - prepareRename gives the identifier's range; rename across two open files returns both as open documents.
 - A cross-module rename (module `repoc` using `repoa/lib` through a `replace`) only reaches the dependent module when it is
@@ -894,7 +893,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   into the repositories. Run it after changing `internal/lsp` or upgrading `gopls`.
 - `internal/app/lsp_test.go` uses `testutil.ThreeRepos`: one process for all repositories, definition across
   repositories, fallback and staleness, hover, diagnostics, detach and workspace switch, excluded files, toggling, and
-  the cost of a `SyncLSP` that finds nothing changed. `internal/app/lspfeat_test.go` covers phase 2 the same way:
+  the cost of a `SyncLSP` that finds nothing changed. `internal/app/lspfeat_test.go` covers the editor features the same way:
   merging, incomplete lists, accepting with additional edits as one undo step, snippets, resolve, Signature Help
   (including the auto-paired `)`), the server outline, ⌘T merging, references and their fallback, watched files and
   progress.
@@ -910,7 +909,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   documentation panel and the Signature Help card, and the status item with progress. `TestScreenshotLSP` and
   `TestScreenshotLSPEditor` write screenshots (with `WORKBENCH_SHOT`): completion, Signature Help, both together, narrow
   and short editors, progress, references and ⌘T, in both languages and both themes.
-- Phase 3: the fake server (`lsptest/write.go`) supports prepareRename and rename over open and `Index`ed texts, code
+- Write operations: the fake server (`lsptest/write.go`) supports prepareRename and rename over open and `Index`ed texts, code
   actions of every shape (with an edit, needing resolve, carrying only the allowed command `fake.applyEdit`, a bare
   disallowed command `fake.run`, disabled), formatting, and `fake.applyEdit`, which sends a `workspace/applyEdit` back.
   `internal/lsp/edits_test.go` and `write_test.go` cover parsing, version matching, multi-root rename, the allow-list and
@@ -922,7 +921,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   rename input, the code-action list and its busy row, and the context menu. `TestAccessLabels` draws the preview
   (appliable and refused), the rename input and the code-action list; `TestScreenshotLSPWrite` writes their screenshots
   plus the undo link and the settings help.
-- Phase 4: `internal/lsp/spec_test.go` covers the new built-in specs, `CustomSpec` validation, `Resolve`, a custom
+- Custom servers and processes: `internal/lsp/spec_test.go` covers the new built-in specs, `CustomSpec` validation, `Resolve`, a custom
   server on three repositories (one process each), missing and early-exit servers (including a rustup proxy without the
   component) and pid records with real and fake processes; `orphan_test.go` covers `ps` parsing and `CleanOrphans` (kill
   conditions, reused pids, a process that ignores `SIGTERM`) on processes the test starts itself.
@@ -944,7 +943,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   built-in spec through the `Manager`, `HOME` / caches in temporary directories, and checks that the repositories are byte
   for byte unchanged (`realSnap` also catches new empty directories) and that the processes exit on stop. Run them after
   changing `internal/lsp`, a built-in spec or upgrading a server, and update the findings above.
-- Phase 5: `internal/lsp/spec_test.go` also covers the `ruff` spec, `Extras` and `Resolve` skipping additional servers.
+- Additional servers: `internal/lsp/spec_test.go` also covers the `ruff` spec, `Extras` and `Resolve` skipping additional servers.
   `internal/app/lspextra_test.go` uses `testutil.ThreeRepos` with the fake server under the names `ty` and `ruff`: both
   servers receiving open, change, save and close; diagnostics merged and cleared independently (one turned off, one
   crashing); code actions merged, resolved and executed per server, with the applyEdit gate per server, a slow server

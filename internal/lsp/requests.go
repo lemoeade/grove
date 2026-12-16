@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// 第 2 期的请求：补全、resolve、签名帮助、文档符号、工作区符号、引用。约定同 Definition / Hover：
+// 编辑器里用的请求：补全、resolve、签名帮助、文档符号、工作区符号、引用。约定同 Definition / Hover：
 //   - 带 ctx：ctx 已经取消时什么都不发，直接返回 ctx.Err()；等回复时取消会给服务器发 $/cancelRequest。
 //   - 先把 d 的文本同步给服务器（d.Holder 成为发送者，有排着的改动立刻发），请求排在它后面。
 //   - 没就绪返回 ErrNotReady，服务器没声明这项能力返回 ErrUnsupported，d 没登记返回 ErrNotOpen。
@@ -28,7 +28,7 @@ type Features struct {
 	// 触发字符。切片和服务器的能力共用，不要改。
 	CompletionTriggers                     []string
 	SignatureTriggers, SignatureRetriggers []string
-	// 第 3 期
+	// 写操作
 	Rename, PrepareRename          bool
 	CodeActions, CodeActionResolve bool
 	Formatting                     bool

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// 第 3 期：WorkspaceEdit 的解析（rename、代码操作、服务器发来的 applyEdit 共用）。这个包只解析、换算、校验，
+// WorkspaceEdit 的解析（rename、代码操作、服务器发来的 applyEdit 共用）。这个包只解析、换算、校验，
 // 从不改任何文件或文本：怎么预览、怎么应用由 app 决定。
 
 // WorkspaceEdit 是解析好的 WorkspaceEdit。

@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// TestRealClangd 是对着真的 clangd 的冒烟测试（第 4 期）：WORKBENCH_LSP_REAL=1 才跑，PATH 上没有 clangd 时跳过。
+// TestRealClangd 是对着真的 clangd 的冒烟测试：WORKBENCH_LSP_REAL=1 才跑，PATH 上没有 clangd 时跳过。
 // 仓库是 t.TempDir() 里现写的两个 C 项目（一个有 compile_flags.txt，一个没有），HOME 指到临时目录。
 // 看：内置 Spec 的设置、位置编码（行里有中文）、诊断、跳到定义、悬停、补全、文档符号、引用、改名、格式化、
 // 修复和重构怎么到（修复带 edit；重构是 clangd.applyTweak 命令，走 workspace/applyEdit）、白名单之外的命令不发、

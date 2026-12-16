@@ -12,7 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 )
 
-// 假服务器的第 2 期部分：补全、resolve、签名帮助、文档符号、工作区符号、引用、增量同步、文件监视、进度，
+// 假服务器在编辑器里用的部分：补全、resolve、签名帮助、文档符号、工作区符号、引用、增量同步、文件监视、进度，
 // 以及按方法的慢 / 出错。都只看文本（打开着的和 Index 过的），按 "func name(a, b)"、"type T struct" 这种行认符号。
 
 // Completion 是补全表里的一项。
@@ -28,8 +28,8 @@ type Completion struct {
 	Replace  bool   // 给 InsertReplaceEdit：插入范围到光标，替换范围接着盖住光标后面的标识符
 }
 
-// phase2Caps 加上第 2 期的能力。
-func phase2Caps(caps map[string]any) {
+// editorCaps 加上补全、签名、符号、引用的能力。
+func editorCaps(caps map[string]any) {
 	caps["completionProvider"] = map[string]any{"triggerCharacters": []string{"."}, "resolveProvider": true}
 	caps["signatureHelpProvider"] = map[string]any{"triggerCharacters": []string{"(", ","}, "retriggerCharacters": []string{")"}}
 	caps["documentSymbolProvider"] = true
@@ -142,8 +142,8 @@ func (s *Server) Progress(token string, v lsp.WorkDoneProgress) {
 	}
 }
 
-// phase2Pre 记请求 id，按配置慢一下或回错误；done 为 true 时直接用 res、err 回复。
-func (s *Server) phase2Pre(m *lsp.Incoming) (res any, err error, done bool) {
+// intercept 记请求 id，按配置慢一下或回错误；done 为 true 时直接用 res、err 回复。
+func (s *Server) intercept(m *lsp.Incoming) (res any, err error, done bool) {
 	s.mu.Lock()
 	if s.ids == nil {
 		s.ids = map[string][]string{}
@@ -202,7 +202,7 @@ func badRange(t lsp.Text, r lsp.Range, enc lsp.Encoding) string {
 	return ""
 }
 
-func (s *Server) phase2(m *lsp.Incoming) (any, error) {
+func (s *Server) editorRequest(m *lsp.Incoming) (any, error) {
 	switch m.Method {
 	case lsp.MethodCompletion:
 		return s.completion(m.Params)
