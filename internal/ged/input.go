@@ -3,7 +3,6 @@ package ged
 import (
 	"math"
 	"slices"
-	"unicode/utf8"
 
 	wui "github.com/egoist/mygo/ui"
 )
@@ -70,208 +69,36 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 	if took, handled := d.editInput(ev, g, s); handled {
 		return took
 	}
+	e := received{InputEvent: ev, d: d, g: g, s: s}
 	switch ev.Kind {
 	case InputKeyDown:
-		if _, ok := d.caret(s); ok { // 就地编辑：方向键挪光标、退格删字……打字的键不接，字跟着来
-			if d.editKey(ev, g, s) {
-				return true
-			}
-			if ev.Mods&(wui.Super|wui.Ctrl) == 0 && ev.Key != wui.KeyEscape {
-				return false
-			}
-		}
-		if !d.plain && s.Keys != nil && s.Keys(ev) {
-			return true
-		}
-		if d.onKey(ev, g, s) {
-			return true
-		}
-		if s.Denied != nil && s.Buf == nil && d.sel.side == 1 && typingKey(ev) { // 点进新的一边就打字：说为什么改不了
-			s.Denied()
-			return true
-		}
-		return false
+		return e.key()
 	case InputCommand:
-		switch ev.Text {
-		case "copy":
-			t := d.copyText(d.snapSel())
-			if t == "" || s.Copy == nil {
-				return false
-			}
-			s.Copy(t)
-			return true
-		case "selectAll":
-			d.collapse()
-			d.SelectAll(d.side)
-			return true
-		}
-		return false
+		return e.menuCommand()
 	case InputScroll:
-		y, x := d.ScrollY, d.scrollX
-		glided := false
-		switch {
-		case ev.DY == 0:
-		case !ev.Precise && !d.vp.still: // 滚轮一格：滑过去（glide.go），这一帧先不挪
-			glided = d.vp.wheel(ev.DY, g)
-		default:
-			d.vp.glide.on = false
-			d.ScrollY += ev.DY
-		}
-		side := g.paneAt(ev.X)
-		if d.unified {
-			side = d.side
-		}
-		d.scrollX[side] += ev.DX
-		d.vp.clamp(g)
-		return glided || d.ScrollY != y || d.scrollX != x
+		return e.scroll()
 	case InputPointerDown:
 		if ev.Button != 0 {
 			return false
 		}
 		if inBar {
-			sb := d.vp.bar(g)
-			start, n := sb.Thumb()
-			if ev.Y >= start && ev.Y < start+n {
-				d.vp.dragOff = ev.Y - start
-			} else {
-				d.vp.dragOff = n / 2
-				d.ScrollY = sb.OffsetAt(ev.Y - d.vp.dragOff)
-				d.vp.clamp(g)
-			}
-			d.vp.drag = true
+			d.vp.grab(ev.Y, g)
 			return true
 		}
-		d.focus = true
-		d.goalX = -1
-		d.hist.cut()
-		i := d.vp.rowAt(ev.Y, g)
-		if d.plain && i >= 0 {
-			if line, ok := d.fold.ellipsisAt(ev.X, ev.Y); ok {
-				d.fold.unfold(line)
-				return true
-			}
-			if d.fold.inGutter(ev.X, g) && d.fold.toggle(d.row(i).New) {
-				return true
-			}
-			if s.GutterClick != nil && ev.X < g.paneX[1]+g.textX && ev.Mods == 0 && ev.Clicks == 1 && s.GutterClick(d.row(i).New) {
-				return true
-			}
-		}
-		if i >= 0 && d.coll.ExpandMore(i, d.foldZone(i, ev.X, g)) {
-			d.hoverZ = 0
-			return true
-		}
-		d.nav.pick(i)
-		side := g.paneAt(ev.X)
-		if d.unified && i >= 0 {
-			side = rowSide(d.row(i))
-		}
-		d.side = side
-		if d.pickLine(ev, i, side, g, s) {
-			return true
-		}
-		p := d.posAt(ev.X, ev.Y, side, g, s)
-		if d.plain && s.Definition != nil && ev.Mods&(wui.Super|wui.Shift|wui.Alt|wui.Ctrl) == wui.Super && ev.Clicks == 1 {
-			d.sel, d.extra = selection{side: 1, a: p, b: p}, nil // ⌘点：光标放过去，跳到那个名字的定义
-			s.Definition(p.line, p.off)
-			return true
-		}
-		before := d.snapSel()
-		defer d.noteSel(before)
-		if d.buf != nil && d.sel.side == 1 && side == 1 && ev.Mods&(wui.Super|wui.Shift|wui.Alt|wui.Ctrl) == wui.Alt && ev.Clicks == 1 {
-			d.extra = append(d.extra, d.sel) // ⌥点：多加一个光标（拖着选的是新的这个）
-			all := append(slices.Clone(d.extra), selection{side: 1, a: p, b: p})
-			d.setCursors(all, len(all)-1)
-			d.reveal = false
-			d.selecting = true
-			return true
-		}
-		if ev.Mods&wui.Shift == 0 {
-			d.collapse()
-		}
-		switch {
-		case ev.Mods&wui.Shift != 0 && !d.sel.empty() && d.sel.side == side: // ⇧ 点：从原来的起点选到这
-			d.sel.b = p
-		case ev.Clicks == 2: // 双击选一个词
-			d.sel = d.wordAt(side, p)
-		case ev.Clicks >= 3: // 三击选一行（连着行尾的换行；最后一行停在行尾）
-			end := pos{p.line + 1, 0}
-			if end.line >= len(d.lines[side]) {
-				end = pos{p.line, 0}
-				if p.line >= 0 && p.line < len(d.lines[side]) {
-					end.off = len(d.lines[side][p.line])
-				}
-			}
-			d.sel = selection{side: side, a: pos{p.line, 0}, b: end}
-		default:
-			d.sel = selection{side: side, a: p, b: p}
-		}
-		d.selecting = true
-		return true
+		return e.press()
 	case InputPointerMove:
 		if d.vp.drag {
 			d.ScrollY = d.vp.bar(g).OffsetAt(ev.Y - d.vp.dragOff)
 			d.vp.clamp(g)
 			return true
 		}
-		if d.picking {
-			if ev.Y < 0 {
-				d.ScrollY += ev.Y
-			} else if ev.Y > g.h {
-				d.ScrollY += ev.Y - g.h
-			}
-			d.vp.clamp(g)
-			if i := d.vp.rowAt(min(max(ev.Y, 0), g.h-1), g); i >= 0 && d.row(i).Kind != Fold {
-				if line := lineOf(d.row(i), d.lsel.side); line >= 0 && d.anchor >= 0 {
-					s.SetLines(d.lsel.side, d.anchor, line, true)
-				}
-			}
+		if pulling {
+			e.pull()
 			return true
 		}
-		if d.selecting {
-			// 拖出视图上下边时跟着滚（只在指针动的时候滚）
-			if ev.Y < 0 {
-				d.ScrollY += ev.Y
-			} else if ev.Y > g.h {
-				d.ScrollY += ev.Y - g.h
-			}
-			// 拖出那边正文的左右边时横着跟着滚（两边一起，clamp 对齐）
-			sx := d.sel.side
-			left, right := g.paneX[d.sel.side]+g.textX, g.paneX[d.sel.side]+g.paneW[d.sel.side]
-			if d.sel.side == 1 || d.unified {
-				right -= g.right
-			}
-			if ev.X < left {
-				d.scrollX[sx] -= left - ev.X
-			} else if ev.X > right {
-				d.scrollX[sx] += ev.X - right
-			}
-			d.vp.clamp(g)
-			x := min(max(ev.X, g.paneX[d.sel.side]), right-1)
-			d.sel.b = d.posAt(x, min(max(ev.Y, 0), g.h-1), d.sel.side, g, s)
-			return true
-		}
-		hv := d.vp.rowAt(ev.Y, g)
-		inBar = inBar || onH > 0 // 横滚动条上和竖的一样：不算在行上
-		if s.Hover != nil || s.NoteHover != nil {
-			d.dwell.track(ev.X, ev.Y, hv, inBar, g, s)
-		}
-		if gh := d.plain && !inBar && hv >= 0 && ev.X < g.textX; gh != d.fold.hover {
-			d.fold.hover = gh
-			d.hover = hv
-			return true
-		}
-		gut := !inBar && s.canPick() && g.inGutter(ev.X)
-		z := 0
-		if hv >= 0 && !inBar {
-			z = d.foldZone(hv, ev.X, g)
-		}
-		if hv != d.hover || inBar != d.onBar || onH != d.vp.hover || gut != d.gutter || z != d.hoverZ {
-			d.hover, d.onBar, d.vp.hover, d.gutter, d.hoverZ = hv, inBar, onH, gut, z
-			return true
-		}
+		return e.hover(inBar, onH)
 	case InputPointerUp:
-		if d.vp.drag || d.selecting || d.picking {
+		if d.vp.drag || pulling {
 			d.vp.drag, d.selecting, d.picking = false, false, false
 			return true
 		}
@@ -279,10 +106,226 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 	return false
 }
 
+// received 是视图正在处理的一个输入，没有别的（滚动条、小地图、菜单、编辑……）接的。
+type received struct {
+	InputEvent
+	d *Diff
+	g geom
+	s *Style
+}
+
+// key 是视图有键盘焦点时按下的键。
+func (e received) key() bool {
+	d, s := e.d, e.s
+	if c, ok := d.caret(s); ok { // 就地编辑：方向键挪光标、退格删字……打字的键不接，字跟着来
+		if d.compose == "" && d.exec(d.keys.lookup(e.InputEvent, s, d.plain), c, e.g, s) { // 输入法正拼着字：键归它
+			d.vp.clamp(e.g)
+			return true
+		}
+		if e.Mods&(wui.Super|wui.Ctrl) == 0 && e.Key != wui.KeyEscape {
+			return false
+		}
+	}
+	if !d.plain && s.Keys != nil && s.Keys(e.InputEvent) {
+		return true
+	}
+	if e.scrollKey() {
+		return true
+	}
+	if s.Denied != nil && s.Buf == nil && d.sel.side == 1 && typingKey(e.InputEvent) { // 点进新的一边就打字：说为什么改不了
+		s.Denied()
+		return true
+	}
+	return false
+}
+
+// menuCommand 是编辑菜单的命令里只看也能做的（改字的在 editInput）。
+func (e received) menuCommand() bool {
+	d, s := e.d, e.s
+	switch e.Text {
+	case "copy":
+		t := d.copyText(d.snapSel())
+		if t == "" || s.Copy == nil {
+			return false
+		}
+		s.Copy(t)
+		return true
+	case "selectAll":
+		d.collapse()
+		d.SelectAll(d.side)
+		return true
+	}
+	return false
+}
+
+// scroll 是滚轮、触控板：竖着的滚轮滑过去（glide.go），别的直接挪。
+func (e received) scroll() bool {
+	d, g := e.d, e.g
+	y, x := d.ScrollY, d.scrollX
+	glided := false
+	switch {
+	case e.DY == 0:
+	case !e.Precise && !d.vp.still: // 滚轮一格：这一帧先不挪
+		glided = d.vp.wheel(e.DY, g)
+	default:
+		d.vp.glide.on = false
+		d.ScrollY += e.DY
+	}
+	side := g.paneAt(e.X)
+	if d.unified {
+		side = d.side
+	}
+	d.scrollX[side] += e.DX
+	d.vp.clamp(g)
+	return glided || d.ScrollY != y || d.scrollX != x
+}
+
+// press 是在正文、行号上按下左键：行号那块和折叠条先看，剩下的放光标、选字。
+func (e received) press() bool {
+	d, g := e.d, e.g
+	d.focus = true
+	d.goalX = -1
+	d.hist.cut()
+	i := d.vp.rowAt(e.Y, g)
+	if d.plain && i >= 0 && e.pressGutter(d.row(i).New) {
+		return true
+	}
+	if i >= 0 && d.coll.ExpandMore(i, d.foldZone(i, e.X, g)) {
+		d.hoverZ = 0
+		return true
+	}
+	d.nav.pick(i)
+	side := g.paneAt(e.X)
+	if d.unified && i >= 0 {
+		side = rowSide(d.row(i))
+	}
+	d.side = side
+	if !e.pickLine(i, side) {
+		e.pressText(side, d.posAt(e.X, e.Y, side, g, e.s))
+	}
+	return true
+}
+
+// pressGutter 是单栏编辑器里按在第 line 行的“⋯”、折叠箭头、行号上；按的不是这些时返回 false。
+func (e received) pressGutter(line int) bool {
+	d, g, s := e.d, e.g, e.s
+	if head, ok := d.fold.ellipsisAt(e.X, e.Y); ok {
+		d.fold.unfold(head)
+		return true
+	}
+	if d.fold.inGutter(e.X, g) && d.fold.toggle(line) {
+		return true
+	}
+	return s.GutterClick != nil && e.X < g.paneX[1]+g.textX && e.Mods == 0 && e.Clicks == 1 && s.GutterClick(line)
+}
+
+// pressText 是在 side 那边的 p 按下：放光标、选词、选行，⇧ 接着选，⌥ 多加一个光标，⌘ 跳到定义。
+func (e received) pressText(side int, p pos) {
+	d, s := e.d, e.s
+	mods := e.Mods & (wui.Super | wui.Shift | wui.Alt | wui.Ctrl)
+	if d.plain && s.Definition != nil && mods == wui.Super && e.Clicks == 1 {
+		d.sel, d.extra = selection{side: 1, a: p, b: p}, nil // 光标放过去，跳到那个名字的定义
+		s.Definition(p.line, p.off)
+		return
+	}
+	defer d.noteSel(d.snapSel())
+	d.selecting = true
+	if d.buf != nil && d.sel.side == 1 && side == 1 && mods == wui.Alt && e.Clicks == 1 {
+		all := append(slices.Clone(d.extra), d.sel, selection{side: 1, a: p, b: p}) // 拖着选的是新的这个
+		d.setCursors(all, len(all)-1)
+		d.reveal = false
+		return
+	}
+	extend := mods&wui.Shift != 0
+	if !extend {
+		d.collapse()
+	}
+	switch {
+	case extend && !d.sel.empty() && d.sel.side == side: // 从原来的起点选到这
+		d.sel.b = p
+	case e.Clicks == 2:
+		d.sel = d.wordAt(side, p)
+	case e.Clicks >= 3:
+		d.sel = d.lineAt(side, p.line)
+	default:
+		d.sel = selection{side: side, a: p, b: p}
+	}
+}
+
+// lineAt 是 side 那边的第 line 行连着行尾的换行；最后一行停在行尾。
+func (d *diffLayer) lineAt(side, line int) selection {
+	end := pos{line + 1, 0}
+	if lines := d.lines[side]; end.line >= len(lines) {
+		end = pos{line, 0}
+		if line < len(lines) {
+			end.off = len(lines[line])
+		}
+	}
+	return selection{side: side, a: pos{line, 0}, b: end}
+}
+
+// pull 是按着拖：选字、选行接到指针下，拖出视图时跟着滚（只在指针动的时候滚）。
+func (e received) pull() {
+	d, g, s := e.d, e.g, e.s
+	if e.Y < 0 {
+		d.ScrollY += e.Y
+	} else if e.Y > g.h {
+		d.ScrollY += e.Y - g.h
+	}
+	y := min(max(e.Y, 0), g.h-1)
+	if d.picking {
+		d.vp.clamp(g)
+		if i := d.vp.rowAt(y, g); i >= 0 && d.row(i).Kind != Fold {
+			if line := lineOf(d.row(i), d.lsel.side); line >= 0 && d.anchor >= 0 {
+				s.SetLines(d.lsel.side, d.anchor, line, true)
+			}
+		}
+		return
+	}
+	side := d.sel.side // 拖出那边正文的左右边时横着跟着滚（两边一起，clamp 对齐）
+	left, right := g.paneX[side]+g.textX, g.paneX[side]+g.paneW[side]
+	if side == 1 || d.unified {
+		right -= g.right
+	}
+	if e.X < left {
+		d.scrollX[side] -= left - e.X
+	} else if e.X > right {
+		d.scrollX[side] += e.X - right
+	}
+	d.vp.clamp(g)
+	d.sel.b = d.posAt(min(max(e.X, g.paneX[side]), right-1), y, side, g, s)
+}
+
+// hover 是指针没按着挪动：记下它在哪（inBar 在竖滚动条上，onH 在哪边的横滚动条上），要重画时返回 true。
+func (e received) hover(inBar bool, onH int) bool {
+	d, g, s := e.d, e.g, e.s
+	row := d.vp.rowAt(e.Y, g)
+	inBar = inBar || onH > 0 // 横滚动条上和竖的一样：不算在行上
+	if s.Hover != nil || s.NoteHover != nil {
+		d.dwell.track(e.X, e.Y, row, inBar, g, s)
+	}
+	if on := d.plain && !inBar && row >= 0 && e.X < g.textX; on != d.fold.hover {
+		d.fold.hover = on
+		d.hover = row
+		return true
+	}
+	gutter := !inBar && s.canPick() && g.inGutter(e.X)
+	zone := 0
+	if row >= 0 && !inBar {
+		zone = d.foldZone(row, e.X, g)
+	}
+	if row == d.hover && inBar == d.onBar && onH == d.vp.hover && gutter == d.gutter && zone == d.hoverZ {
+		return false
+	}
+	d.hover, d.onBar, d.vp.hover, d.gutter, d.hoverZ = row, inBar, onH, gutter, zone
+	return true
+}
+
 // pickLine 是按在行号上：选那一行（⇧ 点从起点选到这，同一边才算），接着拖动扩大。按的不是行号、那边是空行、
 // 不能选行时返回 false，照选字走。
-func (d *Diff) pickLine(ev InputEvent, i, side int, g geom, s *Style) bool {
-	if !s.canPick() || i < 0 || d.row(i).Kind == Fold || !g.inGutter(ev.X) {
+func (e received) pickLine(i, side int) bool {
+	d, s := e.d, e.s
+	if !s.canPick() || i < 0 || d.row(i).Kind == Fold || !e.g.inGutter(e.X) {
 		return false
 	}
 	line := lineOf(d.row(i), side)
@@ -291,7 +334,7 @@ func (d *Diff) pickLine(ev InputEvent, i, side int, g geom, s *Style) bool {
 	}
 	d.sel = selection{}
 	ls, a, b, ok := s.Lines()
-	if ev.Mods&wui.Shift != 0 && ok && ls == side {
+	if e.Mods&wui.Shift != 0 && ok && ls == side {
 		if d.anchor < a || d.anchor > b { // 不是在这里选的（mygo 那个 Diff 选的、或者换过）：从原来的头算
 			d.anchor = a
 		}
@@ -304,13 +347,14 @@ func (d *Diff) pickLine(ev InputEvent, i, side int, g geom, s *Style) bool {
 	return true
 }
 
-// onKey 是视图自己接的键：↑ ↓ 一行，翻页、空格一屏，Home / End、⌘↑ / ⌘↓ 到头尾，← → 横着滚上次按的那边，
+// scrollKey 是视图自己接的键：↑ ↓ 一行，翻页、空格一屏，Home / End、⌘↑ / ⌘↓ 到头尾，← → 横着滚上次按的那边，
 // Esc 取消选中的字，没有选中的字时取消选中的行。
-func (d *Diff) onKey(ev InputEvent, g geom, s *Style) bool {
+func (e received) scrollKey() bool {
+	d, g, s := e.d, e.g, e.s
 	page := max(g.lh, g.h-2*g.lh)
-	cmd := ev.Mods&wui.Super != 0
+	cmd := e.Mods&wui.Super != 0
 	switch {
-	case ev.Key == wui.KeyEscape && ev.Mods == 0:
+	case e.Key == wui.KeyEscape && e.Mods == 0:
 		if !d.sel.empty() {
 			d.sel = selection{}
 			return true
@@ -328,23 +372,23 @@ func (d *Diff) onKey(ev InputEvent, g geom, s *Style) bool {
 			return true
 		}
 		return false
-	case ev.Key == wui.KeyHome || cmd && ev.Key == wui.KeyUp:
+	case e.Key == wui.KeyHome || cmd && e.Key == wui.KeyUp:
 		d.ScrollY = 0
-	case ev.Key == wui.KeyEnd || cmd && ev.Key == wui.KeyDown:
+	case e.Key == wui.KeyEnd || cmd && e.Key == wui.KeyDown:
 		d.ScrollY = g.content
-	case ev.Mods&^wui.Shift != 0:
+	case e.Mods&^wui.Shift != 0:
 		return false
-	case ev.Key == wui.KeyUp:
+	case e.Key == wui.KeyUp:
 		d.ScrollY -= g.lh
-	case ev.Key == wui.KeyDown:
+	case e.Key == wui.KeyDown:
 		d.ScrollY += g.lh
-	case ev.Key == wui.KeyPageUp || ev.Key == wui.KeySpace && ev.Mods&wui.Shift != 0:
+	case e.Key == wui.KeyPageUp || e.Key == wui.KeySpace && e.Mods&wui.Shift != 0:
 		d.ScrollY -= page
-	case ev.Key == wui.KeyPageDown || ev.Key == wui.KeySpace:
+	case e.Key == wui.KeyPageDown || e.Key == wui.KeySpace:
 		d.ScrollY += page
-	case ev.Key == wui.KeyLeft:
+	case e.Key == wui.KeyLeft:
 		d.scrollX[d.side] -= 4 * g.cw
-	case ev.Key == wui.KeyRight:
+	case e.Key == wui.KeyRight:
 		d.scrollX[d.side] += 4 * g.cw
 	default:
 		return false
@@ -410,32 +454,12 @@ func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
 	return pos{line, l.byteAt(l.l.IndexAt(wui.Point{X: max(tx, 0), Y: (float32(k) + 0.5) * l.lt}))}
 }
 
-// wordAt 是 p 所在的那个词（局部扫描，与 linediff.Tokens 三类语义完全一致：字母数字下划线连成一个，空白连成一个，
-// 标点与中日韩每个字符一个；O(wordLen) 零分配）。
+// wordAt 是 p 所在的那个词（p 在行尾时是空的）。
 func (d *diffLayer) wordAt(side int, p pos) selection {
 	src := clean(d.lines[side][p.line])
 	if p.off < 0 || p.off >= len(src) {
 		return selection{side: side, a: p, b: p}
 	}
-	start := runeFloor(src, p.off)
-	r, w := utf8.DecodeRuneInString(src[start:])
-	cls := tokenClass(r)
-	a, b := start, start+w
-	if cls != 0 {
-		for a > 0 {
-			pr, pw := utf8.DecodeLastRuneInString(src[:a])
-			if tokenClass(pr) != cls {
-				break
-			}
-			a -= pw
-		}
-		for b < len(src) {
-			nr, nw := utf8.DecodeRuneInString(src[b:])
-			if tokenClass(nr) != cls {
-				break
-			}
-			b += nw
-		}
-	}
-	return selection{side: side, a: pos{p.line, a}, b: pos{p.line, b}}
+	b := wordEnd(src, runeFloor(src, p.off))
+	return selection{side: side, a: pos{p.line, wordStart(src, b)}, b: pos{p.line, b}}
 }

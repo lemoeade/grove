@@ -103,7 +103,7 @@ func TestExtraCursorsClampedAndCleared(t *testing.T) {
 	d, s = cursorsState(t, "alpha|\nbeta|\ngamma|")
 	s.Code = th
 	s.Font = wui.Font{Family: "monospace", Size: 13}
-	d.setStyle(*s)
+	d.style = *s
 	d.w, d.lh = 400, 20
 	d.menu.at(InputEvent{X: g.paneX[1] + g.textX + 2, Y: g.lh / 2}, g, s)
 	if len(d.extra) != 0 {
@@ -115,7 +115,7 @@ func TestExtraCursorsClampedAndCleared(t *testing.T) {
 func TestEmptyLinesCommandAndRunEditSafe(t *testing.T) {
 	d := NewDiff()
 	s := &Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}}
-	d.setStyle(*s)
+	d.style = *s
 	d.w, d.lh = 400, 20
 	if d.Command(editor.SelectAll) {
 		t.Error("空 Diff 执行 Command 应返回 false")
@@ -125,11 +125,11 @@ func TestEmptyLinesCommandAndRunEditSafe(t *testing.T) {
 	}
 }
 
-// 1,000+ 光标批量编辑：验证文本、所有光标位置、单步撤销、splice 一致性以及无 O(C*N) 性能退化。
-func TestMultiCursorBatch1000(t *testing.T) {
-	prevVerify := verifySplice
-	verifySplice = true
-	defer func() { verifySplice = prevVerify }()
+// 一千个光标一起打字、退格、粘贴、换行：字、每个光标的位置都对，一步撤销，不慢。
+func TestMultiCursor1000(t *testing.T) {
+	prevVerify := verifyLines
+	verifyLines = true
+	defer func() { verifyLines = prevVerify }()
 
 	const n = 1000
 	var b strings.Builder
@@ -142,8 +142,7 @@ func TestMultiCursorBatch1000(t *testing.T) {
 	buf := text.NewBuffer(b.String())
 	s := &Style{Buf: buf}
 	d := NewEditor()
-	d.lang = editor.LanguageFor("a.go")
-	d.update(linesOf(buf), linesOf(buf))
+	d.SetBuffer(buf, editor.LanguageFor("a.go"))
 	d.editable = true
 	sels := make([]selection, n)
 	for i := range n {
@@ -185,7 +184,7 @@ func TestMultiCursorBatch1000(t *testing.T) {
 		}
 	}
 	if !testutil.Race && elapsed > testutil.Budget(500*time.Millisecond) {
-		t.Errorf("1000 光标 4 次批量编辑耗时 %v，疑似退化", elapsed)
+		t.Errorf("1000 个光标改 4 次用了 %v", elapsed)
 	}
 
 	// 单步撤销撤回最后一次批量换行
@@ -195,37 +194,7 @@ func TestMultiCursorBatch1000(t *testing.T) {
 	}
 }
 
-func BenchmarkMultiCursor1000(b *testing.B) {
-	const n = 1000
-	var sb strings.Builder
-	for i := range n {
-		if i > 0 {
-			sb.WriteByte('\n')
-		}
-		fmt.Fprintf(&sb, "func line%04d() { return %d }", i, i)
-	}
-	src := sb.String()
-	g := geom{h: 600, lh: 20}
-	b.ResetTimer()
-	for b.Loop() {
-		b.StopTimer()
-		buf := text.NewBuffer(src)
-		s := &Style{Buf: buf}
-		d := NewEditor()
-		d.update(linesOf(buf), linesOf(buf))
-		d.editable = true
-		sels := make([]selection, n)
-		for i := range n {
-			p := pos{i, 4}
-			sels[i] = selection{side: 1, a: p, b: p}
-		}
-		d.setCursors(sels, n-1)
-		b.StartTimer()
-		d.editInput(InputEvent{Kind: InputText, Text: "x"}, g, s)
-	}
-}
-
-// 多光标重叠编辑（如配对括号退格、同行删到行首、闭括号对齐）安全回退顺序执行不乱位。
+// 几个光标改的字叠在一起（配对括号退格、同行删到行首）也不乱位。
 func TestMultiCursorOverlapAndCutToLineEnd(t *testing.T) {
 	g := geom{h: 400, lh: 20}
 	for _, c := range []struct {
@@ -236,6 +205,7 @@ func TestMultiCursorOverlapAndCutToLineEnd(t *testing.T) {
 		{"括号间双光标退格", editor.Backspace, "a(|)|", "a|"},
 		{"同行双光标删到行首", editor.DeleteToLineStart, "ab|cd|", "|"},
 		{"同行双光标向右删词", editor.DeleteWordRight, "a|b|c", "a|"},
+		{"同行双光标剪到行尾", editor.CutToLineEnd, "ab|cd|ef", "ab|"},
 	} {
 		d, s := cursorsState(t, c.in)
 		d.exec(c.cmd, d.sel.b, g, s)
@@ -257,8 +227,8 @@ func TestMultiCursorOverlapAndCutToLineEnd(t *testing.T) {
 	}
 }
 
-// Diff 模式下开启折行时，wrapState.shaped 单行 O(log N) 更新 tops（不置 topsDirty），结果与全量重建一致。
-func TestDiffWrapShapedNoRebuild(t *testing.T) {
+// Diff 折行时排出来的行数和估的不一样，只改那一行的 tops，和整个重算的一样。
+func TestDiffWrapShaped(t *testing.T) {
 	th := DefaultTheme(wui.LightTheme())
 	long := strings.Repeat("token ", 50)
 	var old, cur []string
@@ -277,23 +247,20 @@ func TestDiffWrapShapedNoRebuild(t *testing.T) {
 		st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: true}
 		tt := mounted(d, func() Style { return st }, 500, 300)
 		tt.Frame()
-		d.wrap.ensureTops()
-		// 模拟第 10 行排完后视觉行数与估算不同：修改已存估算再调 shaped
+		// 把第 10 行记成一行高，当它是估错了
 		rowIdx := d.diffRow(1, 10)
 		if rowIdx < 0 {
 			t.Fatalf("unified=%v：diffRow(1, 10) < 0", unified)
 		}
-		d.wrap.tops.set(rowIdx, 1) // 故意改小，迫使 shaped 触发增量更新
-		d.wrap.topsDirty = false
+		d.wrap.sums(&st, false).set(rowIdx, 1)
 		d.wrap.shaped(1, 10, &st)
-		if d.wrap.topsDirty {
-			t.Errorf("unified=%v：Diff 模式下 shaped 不应触发全表 topsDirty", unified)
+		if d.wrap.tops.dirty {
+			t.Errorf("unified=%v：shaped 让整个 tops 重算了", unified)
 		}
 		got := slices.Clone(d.wrap.tops.n)
-		d.wrap.topsDirty = true
-		d.wrap.ensureTops()
-		if !slices.Equal(got, d.wrap.tops.n) {
-			t.Errorf("unified=%v：增量更新后的 tops 与全量重建不一致", unified)
+		d.wrap.redo()
+		if !slices.Equal(got, d.wrap.sums(&st, false).n) {
+			t.Errorf("unified=%v：只改一行的 tops 和整个重算的不一样", unified)
 		}
 	}
 }
@@ -412,6 +379,7 @@ func TestLayoutCacheTabEvictAndMinimapReset(t *testing.T) {
 		for i := range 4050 {
 			d2.cache.m[lineKey{1, i}] = sentinel
 		}
+		delete(d2.cache.m, lineKey{1, 2500})
 		d2.cache.line(1, 2500, &st)
 		if n, most := len(d2.cache.m), d2.cache.most(); n == 0 || n > most/2+1 {
 			t.Errorf("换行 %v：部分淘汰后大小 = %d，应在 (0, %d]", wrap, n, most/2+1)
@@ -597,7 +565,7 @@ func TestMiscGedRegressions(t *testing.T) {
 		t.Errorf("多行 ReplaceAll 后 scope 尾 = %v，要 {3 1}", sc)
 	}
 
-	// 6) prepMarks + paintSquiggles / paintNotes 在乱序及跨行重叠诊断下正常绘制不漏不崩
+	// 6) 诊断、行尾的淡字不按顺序给、跨好几行也画得出来
 	d5 := NewEditor()
 	d5.SetBuffer(text.NewBuffer("line0\nline1\nline2\nline3\nline4\n"), editor.LanguageFor("a.go"))
 	st5 := Style{
@@ -697,87 +665,36 @@ func TestKeySpotReadOnlyDoesNotExpandFolds(t *testing.T) {
 	}
 }
 
-// TrimCaches、小地图增量失活、装订线字形缓存、括号/折叠缓存及 prepMarks 缓冲复用。
-func TestCachesTrimAndMemoization(t *testing.T) {
+// TrimCaches 只放掉排好的字、小地图、对齐：滚动、选区、折叠、查找都留着，下一帧照样画。
+func TestTrimCachesKeepsView(t *testing.T) {
 	th := DefaultTheme(wui.LightTheme())
-	src := "func f() {\n\tx := (1 + 2)\n\ty := 3\n}\n"
-	buf := text.NewBuffer(src)
+	buf := text.NewBuffer("func f() {\n\tx := (1 + 2)\n\ty := 3\n}\n" + strings.Repeat("var pad = 0\n", 40))
 	d := NewEditor()
 	d.SetBuffer(buf, editor.LanguageFor("a.go"))
-	d.ScrollY = 40
-	d.Find.Open, d.Find.Text = true, "x"
-	d.fold.fold(0)
-
-	st := Style{
-		Code:      th,
-		Font:      wui.Font{Family: "monospace", Size: 13},
-		Buf:       buf,
-		Minimap:   true,
-		Notes:     []Note{{Line: 0, Text: "  blame note"}},
-		NoteColor: th.LineNumber,
-		Squiggles: []Squiggle{{Range: Range{AL: 0, AO: 0, BL: 0, BO: 4}, Color: th.Deleted}},
-	}
+	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf, Minimap: true}
 	tt := mounted(d, func() Style { return st }, 600, 200)
-	tt.Frame()
-	if !d.cache.glyphsReady || len(d.cache.shaped) == 0 || len(d.cache.m) == 0 {
-		t.Fatalf("首帧后缓存应已建立：glyphsReady=%v shaped=%d m=%d", d.cache.glyphsReady, len(d.cache.shaped), len(d.cache.m))
-	}
-	sqPtr := &d.cache.sqMax[0]
-	tt.Frame()
-	if &d.cache.sqMax[0] != sqPtr {
-		t.Error("第二帧 prepMarks 应复用 sqMax 底层切片")
-	}
-
-	// fold.can 与 matchBracket 缓存命中与失活
-	d.fold.unfold(0)
-	if !d.fold.can(0) || len(d.fold.canCache) == 0 {
-		t.Fatalf("fold.can(0) 应返回 true 并写入缓存：%v", d.fold.canCache)
-	}
-	at, m, ok := d.cache.matchBracket(pos{1, strings.IndexByte(d.lines[1][1], '(')})
-	if !ok || at.line != 1 || m.line != 1 || !d.cache.brk.set {
-		t.Fatalf("matchBracket 缓存未生效：at=%v m=%v ok=%v set=%v", at, m, ok, d.cache.brk.set)
-	}
-
-	// 单栏编辑仅保留 first 之前的小地图缓存，删掉修改点及之后的旧行缓存
-	d.mm.lines = map[int]mmLine{0: {src: d.lines[1][0]}, 1: {src: d.lines[1][1]}, 2: {src: d.lines[1][2]}, 3: {src: d.lines[1][3]}}
-	edited := []string{d.lines[1][0], "\tx := (9 + 9)"}
-	d.update(edited, edited)
-	if _, keep0 := d.mm.lines[0]; !keep0 {
-		t.Error("未改动的前缀行 0 小地图缓存应保留")
-	}
-	for _, k := range []int{1, 2, 3} {
-		if _, stale := d.mm.lines[k]; stale {
-			t.Errorf("改动点及已删除行 %d 的小地图缓存未被清理", k)
-		}
-	}
-	if d.cache.brk.set || len(d.fold.canCache) != 0 {
-		t.Error("update 后应清空括号与折叠判定缓存")
-	}
-
-	// TrimCaches 清理重缓存但保留滚动、选区、折叠与查找状态
-	longBuf := text.NewBuffer("func f() {\n\tx := (1 + 2)\n\ty := 3\n}\n" + strings.Repeat("var pad = 0\n", 40))
-	st.Buf = longBuf
-	d.SetBuffer(longBuf, editor.LanguageFor("a.go"))
 	d.fold.fold(0)
 	d.ScrollY = 24
 	d.sel = selection{side: 1, a: pos{0, 2}, b: pos{0, 5}}
 	d.Find.Open, d.Find.Text = true, "func"
-	tt.Frame()
-	if d.ScrollY != 24 {
-		t.Fatalf("TrimCaches 前 ScrollY 被夹紧为 %v，测试样本行数不够", d.ScrollY)
+	for range 2 {
+		tt.Frame()
+		if len(d.cache.m) == 0 || len(d.mm.lines) == 0 {
+			t.Fatalf("画过以后没有留下排好的：%d 行、小地图 %d 行", len(d.cache.m), len(d.mm.lines))
+		}
+		TrimCaches(d)
+		if d.cache.m != nil || d.mm.lines != nil {
+			t.Errorf("TrimCaches 没放掉：%d 行、小地图 %d 行", len(d.cache.m), len(d.mm.lines))
+		}
+		if d.ScrollY != 24 || d.sel.a != (pos{0, 2}) || d.sel.b != (pos{0, 5}) || !d.fold.has(0) || !d.Find.Open || d.Find.Text != "func" {
+			t.Errorf("TrimCaches 动了别的：scroll=%v sel=%v fold=%v find=%+v", d.ScrollY, d.sel, d.fold.folded, d.Find)
+		}
 	}
-	TrimCaches(d)
-	if d.cache.m != nil || d.cache.shaped != nil || d.mm.lines != nil || d.fold.canCache != nil {
-		t.Errorf("TrimCaches 未清干净：m=%v shaped=%v mm=%v can=%v", d.cache.m, d.cache.shaped, d.mm.lines, d.fold.canCache)
-	}
-	if d.ScrollY != 24 || d.sel.a != (pos{0, 2}) || d.sel.b != (pos{0, 5}) || !d.fold.has(0) || !d.Find.Open || d.Find.Text != "func" {
-		t.Errorf("TrimCaches 破坏了用户状态：scroll=%v sel=%v fold=%v find=%+v", d.ScrollY, d.sel, d.fold.folded, d.Find)
-	}
-	TrimCaches(nil) // nil 安全
+	TrimCaches(nil) // 没有视图也行
 }
 
-// 回归测试：restyle() 换字体/字号/Tab 宽时必须重置 lc.widest，同时 ensureGlyphs 预计算 0-9 的实际步进宽 digitAdv。
-func TestRestyleResetsWidestAndDigitAdv(t *testing.T) {
+// 换字号以后最宽的行按新字号重新算，不沿用旧的。
+func TestRestyleResetsWidest(t *testing.T) {
 	th := DefaultTheme(wui.LightTheme())
 	buf := text.NewBuffer("\t" + strings.Repeat("wideToken ", 20) + "\n")
 	d := NewEditor()
@@ -803,37 +720,18 @@ func TestRestyleResetsWidestAndDigitAdv(t *testing.T) {
 	if d.cache.widest[1] <= 0 || d.cache.widest[1] >= oldWidest {
 		t.Fatalf("缩小字号后 widest[1]=%v，应小于旧值 %v", d.cache.widest[1], oldWidest)
 	}
-
-	// ensureGlyphs 为 0-9 预计算正值步进宽
-	d.cache.ensureGlyphs(st.Font)
-	for i, adv := range d.cache.digitAdv {
-		if adv <= 0 {
-			t.Errorf("digitAdv[%d] = %v，应 > 0", i, adv)
-		}
-	}
 }
 
-// 最宽的那行改短了：排好的那行扔掉时按还排着的重算最宽，横向滚动的范围跟着缩回来（不一直停在历史最大）。
-func TestWidestShrinksAfterEdit(t *testing.T) {
-	th := DefaultTheme(wui.LightTheme())
-	buf := text.NewBuffer("short\n" + strings.Repeat("wideToken ", 40) + "\n")
-	d := NewEditor()
-	d.SetBuffer(buf, editor.LanguageFor("a.go"))
-	st := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 14}, Tab: 4, Buf: buf}
-	d.cache.restyle(&st)
-	short := d.cache.line(1, 0, &st).w
-	d.cache.line(1, 1, &st)
-	if d.cache.widest[1] <= short {
-		t.Fatalf("长行排好后 widest 该比短行宽：%v ≤ %v", d.cache.widest[1], short)
-	}
-	// 同一行内改（行数不变）、和删掉那一行（行数变）两条路都要缩
-	d.cache.applyEdit(1, 1, 1, 1, 2)
-	if d.cache.widest[1] != short {
-		t.Errorf("改了最宽那行后 widest=%v，该回到还排着的 %v", d.cache.widest[1], short)
-	}
-	d.cache.line(1, 1, &st)
-	d.cache.applyEdit(1, 1, 2, 1, 2)
-	if d.cache.widest[1] != short {
-		t.Errorf("删了最宽那行后 widest=%v，该回到还排着的 %v", d.cache.widest[1], short)
+// 最宽的那行删短了：横着能滚多远跟着缩回来（不一直停在历史最大）。
+func TestWidestAfterEdit(t *testing.T) {
+	tt, d, b := editable(t, "short\n"+strings.Repeat("word ", 100)+"\nshort\n")
+	d.scrollX = [2]float32{1750, 1750}
+	tt.Frame()
+	line := b.Offset(text.Pos{Line: 1})
+	b.Edit(text.Edit{Start: line, End: line + 480})
+	d.SetBuffer(b, nil)
+	tt.Frame()
+	if d.scrollX[1] != 0 {
+		t.Errorf("最宽的行删短以后还能横着滚到 %v", d.scrollX[1])
 	}
 }

@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -15,20 +14,79 @@ import (
 
 func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	d.until, d.behind = time.Now().Add(tokBudget), false
-	defer func() {
-		if d.behind { // 有行没分到词：下一帧接着分、重画
-			p.RepaintNext()
+	d.prepFrame(g, s)
+	vis := p.Visible()
+	top, bottom := max(vis.Y, r.Y), min(vis.Y+vis.H, r.Y+r.H)
+	var gaps [2]gap
+	flush := func(side int) {
+		if gp := gaps[side]; gp.y1 > gp.y0 {
+			box := wui.Rect{X: r.X + g.paneX[side], Y: gp.y0, W: g.paneW[side], H: gp.y1 - gp.y0}
+			hatch(p, box, d.ScrollY+gp.y0-r.Y, s.Filler)
 		}
-	}()
+		gaps[side] = gap{}
+	}
+	for i := d.wrap.rowIndex(max(0, int((top-r.Y+d.ScrollY)/g.lh))); i < d.nrows(); i++ {
+		y := r.Y + float32(d.wrap.top(i))*g.lh - d.ScrollY // 排了上一行才知道这一行从哪开始（折行时）
+		if y >= bottom {
+			break
+		}
+		row := d.row(i)
+		if row.Kind == Fold {
+			flush(0)
+			flush(1)
+			z := 2 // 不在这条上
+			if i == d.hover && !d.onBar {
+				z = d.hoverZ
+			}
+			d.paintFold(p, r, g, s, i, y, z)
+			continue
+		}
+		words, h := d.rowWords(row), d.wrap.rowH(i, s, g)
+		for side := range 2 {
+			if d.unified && side != rowSide(row) {
+				continue
+			}
+			line := lineOf(row, side)
+			if line < 0 {
+				if gaps[side].y1 == 0 {
+					gaps[side].y0 = y
+				}
+				gaps[side].y1 = y + h
+				continue
+			}
+			flush(side)
+			c := cell{d: d, p: p, view: r, g: g, s: s, row: row, side: side, line: line,
+				box: wui.Rect{X: r.X + g.paneX[side], Y: y, W: g.paneW[side], H: h}}
+			c.paint(words[side])
+		}
+	}
+	flush(0)
+	flush(1)
+	d.sticky.paint(p, r, g, s)
+	d.mm.paint(p, r, g, s)
+	if !d.unified { // 中间的线
+		p.Fill(wui.Rect{X: r.X + g.paneW[0], Y: r.Y, W: 1, H: r.H}, s.Divider, 0)
+	}
+	d.paintRuler(p, r, g, s)
+	d.vp.paintHBars(p, r, g, s)
+	if d.behind { // 有行没分到词：下一帧接着分、重画
+		p.RepaintNext()
+	}
+}
+
+// gap 是并排时一边连着的几个空行（对面多出来的）从哪到哪：攒着一次画，一行行画的话一屏的斜线要多几千笔。
+type gap struct{ y0, y1 float32 }
+
+// prepFrame 算这一帧每行都要用的：配对的括号、选中的字、参考线、吸着的行。
+func (d *Diff) prepFrame(g geom, s *Style) {
 	if d.cache.restyle(s) { // 换了字体、深浅色、括号的颜色：排好的字作废
 		d.mm.lines = nil
-		d.wrap.topsDirty, d.wrap.etopsDirty = true, true
+		d.wrap.redo()
 	}
 	d.occ.text = d.occ.pick()
 	d.brkOK = false
 	if d.buf != nil && d.focused && d.sel.side == 1 && d.sel.empty() && len(d.lines[1]) > 0 {
-		at, m, ok := d.cache.matchBracket(d.sel.b)
-		d.brk, d.brkOK = [2]pos{at, m}, ok
+		d.brk[0], d.brk[1], d.brkOK = d.matchBracket(1, d.sel.b)
 	}
 	d.guide.prep(s)
 	d.sticky.prep(g, s)
@@ -38,357 +96,302 @@ func (d *Diff) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		side, a, b, ok := s.Lines()
 		d.lsel = lineSel{side: side, a: min(a, b), b: max(a, b), ok: ok}
 	}
-	if d.plain {
-		prepMarks(&g, s, &d.cache)
-	}
-	vis := p.Visible()
-	top := max(vis.Y, r.Y)
-	bottom := min(vis.Y+vis.H, r.Y+r.H)
-	first := d.wrap.rowIndex(max(0, int(math.Floor(float64((top-r.Y+d.ScrollY)/g.lh)))))
-
-	// 并排视图把每边连续的空填充行（line < 0）合并成一次 hatch，大幅减少 Clip 与斜线折线绘制次数。
-	var hatchOn [2]bool
-	var hatchY0, hatchY1 [2]float32
-	flushHatch := func(side int) {
-		if !hatchOn[side] {
-			return
-		}
-		hatchOn[side] = false
-		cell := wui.Rect{X: r.X + g.paneX[side], Y: hatchY0[side], W: g.paneW[side], H: hatchY1[side] - hatchY0[side]}
-		hatch(p, cell, d.ScrollY+hatchY0[side]-r.Y, s.Filler)
-	}
-
-	for i := first; i < d.nrows(); i++ {
-		y := r.Y + float32(d.wrap.top(i))*g.lh - d.ScrollY // 排了上一行才知道这一行从哪开始（折行时）
-		if y >= bottom {
-			break
-		}
-		row := d.row(i)
-		if row.Kind == Fold {
-			flushHatch(0)
-			flushHatch(1)
-			z := 2 // 不在这条上
-			if i == d.hover && !d.onBar {
-				z = d.hoverZ
-			}
-			d.paintFold(p, &d.cache, r, g, s, i, y, z)
-			continue
-		}
-		if d.unified {
-			side := rowSide(row)
-			line := lineOf(row, side)
-			var w []Span
-			if o, ok := d.pairOf(side, line); ok { // 配成对的删 / 加：行里改了的字
-				pr := Row{Old: line, New: o}
-				if side == 1 {
-					pr = Row{Old: o, New: line}
-				}
-				w = d.wordsOf(pr)[side]
-			}
-			d.paintCell(p, r, g, s, side, row, w, y, d.wrap.rowH(i, s, g))
-			continue
-		}
-		var w [2][]Span
-		if row.Kind == Changed {
-			w = d.wordsOf(row)
-		}
-		h := d.wrap.rowH(i, s, g)
-		for side := range 2 {
-			if lineOf(row, side) < 0 {
-				if !hatchOn[side] {
-					hatchOn[side], hatchY0[side], hatchY1[side] = true, y, y+h
-				} else {
-					hatchY1[side] = y + h
-				}
-				continue
-			}
-			flushHatch(side)
-			d.paintCell(p, r, g, s, side, row, w[side], y, h)
-		}
-	}
-	flushHatch(0)
-	flushHatch(1)
-	d.sticky.paint(p, r, g, s)
-	d.mm.paint(p, r, g, s)
-	if !d.unified { // 中间的线
-		p.Fill(wui.Rect{X: r.X + g.paneW[0], Y: r.Y, W: 1, H: r.H}, s.Divider, 0)
-	}
-	d.paintRuler(p, r, g, s)
-	d.vp.paintHBars(p, r, g, s)
 }
 
-// paintCell 画 row 在 side 那边的格子（统一视图里是整行：两列行号，字是 side 那边的）。
-// h 是这一行多高（折行时几行高）。
-func (d *Diff) paintCell(p *wui.Painter, r wui.Rect, g geom, s *Style, side int, row Row, words []Span, y, h float32) {
-	x0, pw := r.X+g.paneX[side], g.paneW[side]
-	cell := wui.Rect{X: x0, Y: y, W: pw, H: h}
-	line, kind := lineOf(row, side), row.Kind
-	if line < 0 {
-		hatch(p, cell, d.ScrollY+y-r.Y, s.Filler)
-		return
-	}
-	changed := kind == Changed || kind == Deleted || kind == Added
-	lineBg, wordBg, mark := s.AddedLine, s.AddedWord, s.AddedMark
-	if side == 0 {
-		lineBg, wordBg, mark = s.DeletedLine, s.DeletedWord, s.DeletedMark
-	}
-	if changed {
-		p.Fill(cell, lineBg, 0)
-	}
-	if side == 1 && s.LineFill != nil {
-		back, bar := s.LineFill(line)
-		if back != (style.Color{}) {
-			p.Fill(cell, back, 0)
+// rowWords 是显示的这一行里改了的字，两边各一份。统一视图里一对改了的行分成删、加两行，各找各的另一半。
+func (d *diffLayer) rowWords(row Row) [2][]Span {
+	if d.unified && row.Kind != Same {
+		side := rowSide(row)
+		other, ok := d.pairOf(side, lineOf(row, side))
+		if !ok {
+			return [2][]Span{}
 		}
-		if bar != (style.Color{}) {
-			p.Fill(wui.Rect{X: x0, Y: y, W: 3, H: h}, bar, 0)
+		row.Kind = Changed
+		if side == 0 {
+			row.New = other
+		} else {
+			row.Old = other
 		}
 	}
-	caretLine := side == 1 && d.buf != nil && (d.focused || d.plain) && d.sel.side == 1 && line == d.sel.b.line && d.sel.empty()
-	if caretLine { // 光标那一行：垫一层（VS Code 的 current line highlight），行号亮一点
-		p.Fill(cell, s.Code.ActiveLine, 0)
+	if row.Kind != Changed {
+		return [2][]Span{}
 	}
-	if d.lsel.has(side, line) || d.unified && kind == Same && d.lsel.has(1-side, lineOf(row, 1-side)) { // 叠在红绿底上看不太出来：左边再画一道竖条
-		p.Fill(cell, s.LineSel, 0)
-		p.Fill(wui.Rect{X: x0, Y: y, W: 3, H: h}, s.LineMark, 0)
+	return d.wordsOf(row)
+}
+
+// cell 是正在画的一格：显示的一行 row 在 side 那边（统一视图里是整行：两列行号，字是 side 那边的）。
+type cell struct {
+	d    *Diff
+	p    *wui.Painter
+	view wui.Rect // 整个视图画在哪
+	box  wui.Rect // 这一格画在哪（折行时几行高）
+	g    geom
+	s    *Style
+	row  Row
+	side int
+	line int // 那边第几行
+	l    *lineLayout
+	sx   float32 // 字从哪开始画（横着滚了就在格子左边外面）
+}
+
+func (c *cell) changed() bool { return c.row.Kind != Same }
+
+// hasCaret 是光标（不是选中的字）在这一行。
+func (c *cell) hasCaret() bool {
+	d := c.d
+	return c.side == 1 && d.buf != nil && (d.focused || d.plain) && d.sel.side == 1 && c.line == d.sel.b.line && d.sel.empty()
+}
+
+func (c *cell) paint(words []Span) {
+	d, tx := c.d, c.box.X+c.g.textX
+	c.paintBack()
+	c.paintGutter()
+	w := c.box.X + c.box.W - tx
+	if c.side == 1 || d.unified { // 右边那格让出概览条（和小地图），不然字画到它们底下、文件不够长时还从概览条那列露出来
+		w -= c.g.right
 	}
-	base := y + (g.lh-(g.asc+g.desc))/2 + g.asc
-	nc := s.Code.LineNumber
-	switch {
-	case changed && !s.PlainNumbers:
-		nc = mark
-	case caretLine:
-		nc = s.Code.ActiveLineNumber
-	}
-	number := func(l int, right float32) {
-		if l < 0 {
-			return
-		}
-		d.cache.paintNumber(p, l+1, x0+right, base, g.cw, s.Font, nc)
-	}
-	if d.plain {
-		if !d.bare {
-			number(row.New, g.numR)
-			d.fold.paintMark(p, x0, y, line, g, s)
-		}
-		d.paintChange(p, x0, y, h, line, g, s)
-	} else if d.unified { // 两列：旧的行号、新的行号（删掉的行只有旧的，加的只有新的）
-		number(row.Old, g.numR)
-		number(row.New, g.numR2)
-	} else {
-		number(line, g.numR)
-	}
-	if changed {
-		p.Glyphs(d.cache.signGlyphs(side == 1, s.Font), x0+g.markX, base, mark)
-	}
-	tx := x0 + g.textX
-	cw := x0 + pw - tx
-	if side == 1 || d.unified { // 右边那格让出概览条（和小地图），不然字画到它们底下、文件不够长时还从概览条那列露出来
-		cw -= g.right
-	}
-	clip := wui.Rect{X: tx, Y: y, W: max(0, cw), H: h}
-	l := d.cache.line(side, line, s)
-	ty := y + (g.lh-l.lt)/2
-	sx := tx - d.scrollX[side]
-	p.Clip(clip, 0, func() {
-		d.guide.paint(p, side, line, sx, y, h, g, s)
-		for _, w := range words {
-			l.eachRect(w.Start, w.End, y, g.lh, func(rx, ry, rw float32) {
-				p.Fill(wui.Rect{X: sx + rx, Y: ry, W: rw, H: g.lh}, wordBg, 2)
-			})
-		}
-		for _, o := range d.occ.inBuf(side, line) { // 和选中的字一样的别处：淡淡的一层
-			l.eachRect(o, o+len(d.occ.text), y, g.lh, func(rx, ry, rw float32) {
-				p.Fill(wui.Rect{X: sx + rx, Y: ry + 1, W: rw, H: g.lh - 2}, s.Code.Occurrence, 2)
-			})
-		}
-		if side == 1 {
-			d.paintMarks(p, l, line, sx, y, g, s)
-		}
-		for _, k := range d.search.spans(side, row) { // 找到的字：当前那处深一点
-			m := d.search.matches[k]
-			c := s.Code.Match
-			if k == d.search.cur {
-				c = s.Code.CurrentMatch
-			}
-			l.eachRect(m.start, m.end, y, g.lh, func(rx, ry, rw float32) {
-				p.Fill(wui.Rect{X: sx + rx, Y: ry + 1, W: rw, H: g.lh - 2}, c, 2)
-			})
-		}
-		for _, e := range d.extra { // 多光标：另外几个选中的字
-			if side != 1 {
-				break
-			}
-			paintSel(e, p, l, line, sx, y, g, s)
-		}
-		if !d.sel.empty() {
-			switch {
-			case d.sel.side == side:
-				paintSel(d.sel, p, l, line, sx, y, g, s)
-			case d.unified && kind == Same: // 统一视图里没改的行两边一样：选的是旧的一边也涂
-				paintSel(d.sel, p, l, lineOf(row, d.sel.side), sx, y, g, s)
-			}
-		}
-		d.paintSpaces(p, l, side, line, sx, y, g, s)
-		if side == 1 && d.brkOK { // 配对的括号：各画一个框（VS Code 的 bracket match）
-			for _, b := range d.brk {
-				if b.line != line || b.off >= int(l.srcLen) {
-					continue
-				}
-				l.eachRect(b.off, b.off+1, y, g.lh, func(rx, ry, rw float32) {
-					p.Border(wui.Rect{X: sx + rx, Y: ry + 1, W: rw, H: g.lh - 2}, s.Code.MatchingBracket, 1, 2)
-				})
-			}
-		}
-		l.paintText(p, sx, ty)
-		if d.plain {
-			d.paintSquiggles(p, l, line, sx, y, g, s)
-			paintNotes(p, &d.cache, l, line, sx, y, g, s)
-			d.fold.paintEllipsis(p, r, l, line, sx, y, g, s)
-		}
-		if side == 1 && d.buf != nil && d.focused && d.sel.side == 1 && line == d.sel.b.line {
-			d.paintCaret(p, r, l, sx, y, g, s)
-		}
-		if side == 1 && d.buf != nil && d.focused {
-			for _, e := range d.extra {
-				if e.b.line == line {
-					paintBar(p, l, e.b.off, sx, y, g, s)
-				}
-			}
-		}
+	c.l, c.sx = d.cache.line(c.side, c.line, c.s), tx-d.scrollX[c.side]
+	c.p.Clip(wui.Rect{X: tx, Y: c.box.Y, W: max(0, w), H: c.box.H}, 0, func() {
+		c.paintUnder(words)
+		c.l.paint(c.p, c.sx, c.box.Y+(c.g.lh-c.l.lt)/2)
+		c.paintOver()
 	})
 }
 
-// paintText 在 (sx, ty) 绘制整行文字：命中预排字形快路时分段调 p.Glyphs（零分配），否则整段画（多色的逐字问颜色）。
-func (l *lineLayout) paintText(p *wui.Painter, sx, ty float32) {
-	if len(l.glyphRuns) > 0 {
-		base := ty + l.glyphBase
-		for _, gr := range l.glyphRuns {
-			p.Glyphs(gr.gs, sx+gr.x, base, gr.col)
-		}
-		return
+// paintBack 画整格的底：改动、外面给的底色、光标那一行、选中的行。
+func (c *cell) paintBack() {
+	d, p, s := c.d, c.p, c.s
+	bar := wui.Rect{X: c.box.X, Y: c.box.Y, W: 3, H: c.box.H}
+	if c.changed() {
+		p.Fill(c.box, [2]style.Color{s.DeletedLine, s.AddedLine}[c.side], 0)
 	}
-	l.l.paint(p, sx, ty, l.fg, l.colorAt)
+	if c.side == 1 && s.LineFill != nil {
+		back, mark := s.LineFill(c.line)
+		if back != (style.Color{}) {
+			p.Fill(c.box, back, 0)
+		}
+		if mark != (style.Color{}) {
+			p.Fill(bar, mark, 0)
+		}
+	}
+	if c.hasCaret() { // 光标那一行垫一层（VS Code 的 current line highlight）
+		p.Fill(c.box, s.Code.ActiveLine, 0)
+	}
+	if d.lsel.has(c.side, c.line) || d.unified && !c.changed() && d.lsel.has(1-c.side, lineOf(c.row, 1-c.side)) {
+		p.Fill(c.box, s.LineSel, 0)
+		p.Fill(bar, s.LineMark, 0) // 叠在红绿底上看不太出来：左边再画一道竖条
+	}
 }
 
-// paintBar 画多光标里另外的一个光标（和主的一样，2 pt 宽）。
-func paintBar(p *wui.Painter, l *lineLayout, off int, sx, y float32, g geom, s *Style) {
-	cr := l.l.Caret(l.runeAt(off))
-	c := s.Code.Cursor
-	if c.A == 0 {
-		c = s.Code.Text
+// paintGutter 画行号、+ −、折叠箭头、改动竖条。
+func (c *cell) paintGutter() {
+	d, g, s := c.d, &c.g, c.s
+	mark := [2]style.Color{s.DeletedMark, s.AddedMark}[c.side]
+	nc := s.Code.LineNumber
+	switch {
+	case c.changed() && !s.PlainNumbers:
+		nc = mark
+	case c.hasCaret():
+		nc = s.Code.ActiveLineNumber
 	}
-	p.Fill(wui.Rect{X: sx + cr.X - 1, Y: l.lineY(y, g.lh, cr.Y), W: 2, H: g.lh}, c, 0)
+	base := g.baseline(c.box.Y)
+	number := func(line int, right float32) {
+		if line >= 0 {
+			paintNumber(c.p, line, c.box.X+right, base, s.Font, nc)
+		}
+	}
+	switch {
+	case d.bare:
+	case d.plain:
+		number(c.line, g.numR)
+		d.fold.paintMark(c)
+	case d.unified: // 两列：旧的行号、新的行号（删掉的行只有旧的，加的只有新的）
+		number(c.row.Old, g.numR)
+		number(c.row.New, g.numR2)
+	default:
+		number(c.line, g.numR)
+	}
+	if d.plain {
+		c.paintChange()
+	}
+	if c.changed() {
+		sign := wui.Shape([2]string{"−", "+"}[c.side], s.Font)
+		c.p.Glyphs(sign, c.box.X+g.markX, base, mark)
+	}
+}
+
+// fill 给原文 [a, b) 字节垫一块圆角的底，上下各留 inset。
+func (c *cell) fill(a, b int, inset float32, col style.Color) {
+	for _, r := range c.l.rects(a, b, c.sx, c.box.Y, c.g.lh) {
+		c.p.Fill(wui.Rect{X: r.X, Y: r.Y + inset, W: r.W, H: r.H - 2*inset}, col, 2)
+	}
+}
+
+// paintUnder 画字下面的：参考线、改了的字、一样的字、找到的字、选中的字、空白符、配对的括号。
+func (c *cell) paintUnder(words []Span) {
+	d, s := c.d, c.s
+	d.guide.paint(c)
+	for _, w := range words {
+		c.fill(w.Start, w.End, 0, [2]style.Color{s.DeletedWord, s.AddedWord}[c.side])
+	}
+	for _, o := range d.occ.in(c.side, c.line) { // 和选中的字一样的别处：淡淡的一层
+		c.fill(o, o+len(d.occ.text), 1, s.Code.Occurrence)
+	}
+	if c.side == 1 && s.LineMarks != nil {
+		for _, m := range s.LineMarks(c.line) {
+			c.fill(m.Start, m.End, 1, m.Color)
+		}
+	}
+	for _, k := range d.search.spans(c.side, c.row) { // 找到的字：当前那处深一点
+		m, col := d.search.matches[k], s.Code.Match
+		if k == d.search.cur {
+			col = s.Code.CurrentMatch
+		}
+		c.fill(m.start, m.end, 1, col)
+	}
+	if c.side == 1 {
+		for _, e := range d.extra { // 多光标：另外几个选中的字
+			c.paintSel(e, c.line)
+		}
+	}
+	switch {
+	case d.sel.side == c.side:
+		c.paintSel(d.sel, c.line)
+	case d.unified && !c.changed(): // 统一视图里没改的行两边一样：选的是旧的一边也涂
+		c.paintSel(d.sel, lineOf(c.row, d.sel.side))
+	}
+	c.paintSpaces()
+	if c.side == 1 && d.brkOK { // 配对的括号：各画一个框（VS Code 的 bracket match）
+		for _, b := range d.brk {
+			if b.line != c.line {
+				continue
+			}
+			for _, r := range c.l.rects(b.off, b.off+1, c.sx, c.box.Y, c.g.lh) {
+				c.p.Border(wui.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: r.H - 2}, s.Code.MatchingBracket, 1, 2)
+			}
+		}
+	}
+}
+
+// paintOver 画字上面的：波浪线、行尾的淡字、折叠的“⋯”、光标。
+func (c *cell) paintOver() {
+	d := c.d
+	if d.plain {
+		c.paintSquiggles()
+		c.paintNotes()
+		d.fold.paintEllipsis(c)
+	}
+	if c.side != 1 || d.buf == nil || !d.focused {
+		return
+	}
+	if d.sel.side == 1 && c.line == d.sel.b.line {
+		c.paintCaret()
+	}
+	for _, e := range d.extra {
+		if e.b.line == c.line {
+			c.paintBar(e.b.off)
+		}
+	}
+}
+
+// paintBar 在第 off 个字节前画一个光标（2 pt 宽、一行高），返回画在哪。
+func (c *cell) paintBar(off int) wui.Rect {
+	at := c.l.caretAt(off, c.sx, c.box.Y, c.g.lh)
+	r := wui.Rect{X: at.X - 1, Y: at.Y, W: 2, H: c.g.lh}
+	col := c.s.Code.Cursor
+	if col.A == 0 {
+		col = c.s.Code.Text
+	}
+	c.p.Fill(r, col, 0)
+	return r
+}
+
+// paintCaret 画主光标；输入法拼着字时字下面画一道线，光标在拼着的字里。
+func (c *cell) paintCaret() {
+	d := c.d
+	off := min(d.sel.b.off, c.l.size())
+	if d.compose != "" {
+		for _, r := range c.l.rects(off, off+len(d.compose), c.sx, c.box.Y, c.g.lh) {
+			c.p.Fill(wui.Rect{X: r.X, Y: r.Y + (c.g.lh+c.l.lt)/2 - 1, W: r.W, H: 1}, c.s.Code.Text, 0)
+		}
+		off += byteOfRune(d.compose, d.composeCaret)
+	}
+	r := c.paintBar(off)
+	d.caretBox = wui.Rect{X: r.X - c.view.X, Y: r.Y - c.view.Y, W: r.W, H: r.H}
 }
 
 // paintSpaces 按 Style.Whitespace 画空白：空格一个小点，Tab 一道横线。默认只画选中的字里的（和 VS Code 的
 // renderWhitespace: selection 一样），"all" 都画，"trailing" 只画行尾的，"none" 不画。
-func (d *Diff) paintSpaces(p *wui.Painter, l *lineLayout, side, line int, sx, y float32, g geom, s *Style) {
-	mode := s.Whitespace
-	if mode == "none" || s.Code.Whitespace.A == 0 {
+func (c *cell) paintSpaces() {
+	d, col := c.d, c.s.Code.Whitespace
+	if col.A == 0 || c.side == 1 && d.compose != "" && c.line == d.sel.b.line {
 		return
 	}
-	lo, hi := 0, 0 // 要画的那段（字节）
-	t := clean(d.lines[side][line])
-	switch mode {
+	t := clean(d.lines[c.side][c.line])
+	lo, hi := 0, len(t) // 要画的那段（字节）
+	switch c.s.Whitespace {
+	case "none":
+		return
 	case "all":
-		hi = len(t)
 	case "trailing":
-		lo, hi = len(strings.TrimRight(t, " \t")), len(t)
+		lo = len(strings.TrimRight(t, " \t"))
 	default:
-		if d.sel.empty() || d.sel.side != side {
-			return
-		}
 		a, b := d.sel.span()
-		if line < a.line || line > b.line {
+		if d.sel.side != c.side || c.line < a.line || c.line > b.line {
 			return
 		}
-		hi = len(t)
-		if line == a.line {
+		if c.line == a.line {
 			lo = a.off
 		}
-		if line == b.line {
+		if c.line == b.line {
 			hi = min(hi, b.off)
 		}
 	}
-	if lo >= hi || side == 1 && d.compose != "" && line == d.sel.b.line || int(l.srcLen) < hi {
-		return
-	}
-	c := s.Code.Whitespace
 	for i := lo; i < hi; i++ {
-		ch := t[i]
-		if ch != ' ' && ch != '\t' {
+		if t[i] != ' ' && t[i] != '\t' {
 			continue
 		}
-		c0, c1 := l.l.Caret(l.runeAt(i)), l.l.Caret(l.runeAt(i+1))
-		cy := l.lineY(y, g.lh, c0.Y) + g.lh/2
-		if c1.Y != c0.Y || c1.X <= c0.X { // 折行处
+		from, to := c.l.caretAt(i, c.sx, c.box.Y, c.g.lh), c.l.caretAt(i+1, c.sx, c.box.Y, c.g.lh)
+		if to.Y != from.Y || to.X <= from.X { // 折行处
 			continue
 		}
-		x0, x1 := sx+c0.X, sx+c1.X
-		if ch == ' ' {
-			p.Fill(wui.Rect{X: (x0+x1)/2 - 1, Y: cy - 1, W: 2, H: 2}, c, 1)
+		y := from.Y + c.g.lh/2
+		if t[i] == ' ' {
+			c.p.Fill(wui.Rect{X: (from.X+to.X)/2 - 1, Y: y - 1, W: 2, H: 2}, col, 1)
 		} else {
-			p.Line(x0+2, cy, x1-2, cy, 1, c)
-			p.Line(x1-5, cy-3, x1-2, cy, 1, c)
-			p.Line(x1-5, cy+3, x1-2, cy, 1, c)
+			c.p.Line(from.X+2, y, to.X-2, y, 1, col)
+			c.p.Line(to.X-5, y-3, to.X-2, y, 1, col)
+			c.p.Line(to.X-5, y+3, to.X-2, y, 1, col)
 		}
 	}
 }
 
-// paintCaret 画光标（2 pt 宽、一行高）；输入法拼着字时字下面画一道线，光标在拼着的字里。
-func (d *editLayer) paintCaret(p *wui.Painter, r wui.Rect, l *lineLayout, sx, y float32, g geom, s *Style) {
-	n := int(l.srcLen)
-	off := min(d.sel.b.off, n)
-	if d.compose != "" {
-		e := min(off+len(d.compose), n)
-		l.eachRect(off, e, y, g.lh, func(rx, ry, rw float32) {
-			p.Fill(wui.Rect{X: sx + rx, Y: ry + (g.lh+l.lt)/2 - 1, W: rw, H: 1}, s.Code.Text, 0)
-		})
-		cb := 0 // 拼着的字里光标前面的字节数
-		for k := 0; cb < len(d.compose) && k < d.composeCaret; k++ {
-			_, w := utf8.DecodeRuneInString(d.compose[cb:])
-			cb += w
-		}
-		off = min(off+cb, n)
-	}
-	cr := l.l.Caret(l.runeAt(off))
-	x, cy := sx+cr.X, l.lineY(y, g.lh, cr.Y)
-	c := s.Code.Cursor
-	if c.A == 0 {
-		c = s.Code.Text
-	}
-	p.Fill(wui.Rect{X: x - 1, Y: cy, W: 2, H: g.lh}, c, 0)
-	d.caretBox = wui.Rect{X: x - 1 - r.X, Y: cy - r.Y, W: 2, H: g.lh}
-}
-
-// paintSel 涂 sl 在第 line 行里选中的那段。
-func paintSel(sl selection, p *wui.Painter, l *lineLayout, line int, sx, y float32, g geom, s *Style) {
-	if sl.empty() {
-		return
-	}
+// paintSel 涂 sl 在第 line 行（统一视图里可以是另一边的行号）里选中的那段。
+func (c *cell) paintSel(sl selection, line int) {
 	a, b := sl.span()
-	if line < a.line || line > b.line {
+	if a == b || line < a.line || line > b.line {
 		return
 	}
-	n := int(l.srcLen)
-	from, to := 0, n
+	from, to := 0, c.l.size()
 	if line == a.line {
-		from = min(a.off, n)
+		from = min(a.off, to)
 	}
 	if line == b.line {
-		to = min(b.off, n)
+		to = max(from, min(b.off, to))
 	}
-	to = max(from, to)
-	if to > from {
-		l.eachRect(from, to, y, g.lh, func(rx, ry, rw float32) {
-			p.Fill(wui.Rect{X: sx + rx, Y: ry, W: rw, H: g.lh}, s.Code.Selection, 0)
-		})
+	for _, r := range c.l.rects(from, to, c.sx, c.box.Y, c.g.lh) {
+		c.p.Fill(r, c.s.Code.Selection, 0)
 	}
 	if line < b.line { // 选到了换行
-		c := l.l.Caret(l.runeAt(to))
-		p.Fill(wui.Rect{X: sx + c.X, Y: l.lineY(y, g.lh, c.Y), W: g.cw / 2, H: g.lh}, s.Code.Selection, 0)
+		at := c.l.caretAt(to, c.sx, c.box.Y, c.g.lh)
+		c.p.Fill(wui.Rect{X: at.X, Y: at.Y, W: c.g.cw / 2, H: c.g.lh}, c.s.Code.Selection, 0)
 	}
+}
+
+// paintNumber 画第 line 行的行号，右边对齐到 right。
+func paintNumber(p *wui.Painter, line int, right, base float32, f wui.Font, c style.Color) {
+	gs := wui.Shape(strconv.Itoa(line+1), f)
+	p.Glyphs(gs, right-glyphsW(gs), base, c)
 }
 
 // hatch 在 r 里画 45° 的斜线（对面多出来的行在这边留的空）。cy 是 r 顶上在整个内容里的 y，斜线按内容对齐，滚动时不跳。
@@ -398,62 +401,42 @@ func hatch(p *wui.Painter, r wui.Rect, cy float32, c style.Color) {
 	}
 	const step = 8
 	p.Clip(r, 0, func() {
-		var seg [2][2]float32
-		// 线是 x + 内容 y = k·step
-		k := float32(math.Floor(float64(cy/step))) * step
-		for ; k <= r.W+cy+r.H; k += step {
-			bx := r.X + k - cy - r.H // 底边上的 x
-			seg[0] = [2]float32{bx, r.Y + r.H}
-			seg[1] = [2]float32{bx + r.H, r.Y}
-			p.StrokePolyline(seg[:], 1, c) // Line 只画横竖
+		for k := float32(math.Floor(float64(cy/step))) * step; k <= r.W+cy+r.H; k += step { // 线是 x + 内容 y = k
+			x := r.X + k - cy - r.H                                              // 底边上的 x
+			p.StrokePolyline([][2]float32{{x, r.Y + r.H}, {x + r.H, r.Y}}, 1, c) // Line 只画横竖
 		}
 	})
 }
 
 // paintFold 画折叠条。z 是指针在哪：2 不在这条上，0 在条上（点了整段展开），-1 / 1 在那个箭头上。
-func (d *diffLayer) paintFold(p *wui.Painter, lc *layoutCache, r wui.Rect, g geom, s *Style, i int, y float32, z int) {
-	row := d.row(i)
+func (d *diffLayer) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i int, y float32, z int) {
 	bg := s.FoldBack
 	if z == 0 {
 		bg = s.FoldHover
 	}
 	p.Fill(wui.Rect{X: r.X, Y: y, W: r.W, H: g.lh}, bg, 0)
-	var label string
+	n := d.row(i).N
+	label := strconv.Itoa(n)
 	if s.FoldLabel != nil {
-		label = s.FoldLabel(row.N)
-	} else {
-		label = strconv.Itoa(row.N)
+		label = s.FoldLabel(n)
 	}
 	f := s.UIFont
 	if f.Size <= 0 {
 		f.Size = 12
 	}
-	m := fontMetrics(f)
+	m := fontInfo(f).m
 	base := y + (g.lh-(m.Ascent+m.Descent))/2 + m.Ascent
-	dots := lc.shapeCached("⋯  ", f)
-	lg := lc.shapeCached(label, f)
-	dotsW := glyphsW(dots)
 	var mark, scope string
 	if s.FoldScope != nil {
 		if old := ChangeAfter(d.rows, i); old >= 0 {
 			mark, scope = s.FoldScope(old)
 		}
 	}
-	var ms, ss []wui.Glyph
-	var sf wui.Font
-	if scope != "" {
-		mf := f
-		mf.Weight = 600
-		ms = lc.shapeCached(mark, mf)
-		sf = s.Font
-		sf.Size -= 0.5
-		ss = lc.shapeCached(scope, sf)
-	}
 	sc := s.ScopeText
 	if sc.A == 0 {
 		sc = s.FoldText
 	}
-	arrows, na := d.foldArrows(i, g)
+	arrows := d.foldArrows(i, g)
 	for side := range 2 {
 		if d.unified && side == 0 { // 一栏只写一次
 			continue
@@ -461,7 +444,7 @@ func (d *diffLayer) paintFold(p *wui.Painter, lc *layoutCache, r wui.Rect, g geo
 		x0 := r.X + g.paneX[side]
 		clip := wui.Rect{X: x0, Y: y, W: g.paneW[side] - g.right*float32(side), H: g.lh} // 右边那格让出概览条（和小地图）
 		p.Clip(clip, 0, func() {
-			for _, a := range arrows[:na] {
+			for _, a := range arrows {
 				ax := x0 + a.x
 				if z == a.dir {
 					p.Fill(wui.Rect{X: ax, Y: y + 2, W: a.w, H: g.lh - 4}, s.FoldText.Alpha(0.18), 3)
@@ -469,17 +452,26 @@ func (d *diffLayer) paintFold(p *wui.Painter, lc *layoutCache, r wui.Rect, g geo
 				paintFoldArrow(p, ax+a.w/2, y+g.lh/2, a.dir, s.FoldText)
 			}
 			x := x0 + g.textX
-			p.Glyphs(dots, x, base, s.FoldText)
-			p.Glyphs(lg, x+dotsW, base, s.FoldText)
+			write := func(t string, f wui.Font, c style.Color) {
+				gs := wui.Shape(t, f)
+				p.Glyphs(gs, x, base, c)
+				x += glyphsW(gs)
+			}
+			write("⋯  ", f, s.FoldText)
+			write(label, f, s.FoldText)
 			if scope == "" {
 				return
 			}
-			x += dotsW + glyphsW(lg) + 14
-			if len(ms) > 0 {
-				p.Glyphs(ms, x, base, s.FoldText)
-				x += glyphsW(ms) + 6
+			x += 14
+			if mark != "" {
+				bold := f
+				bold.Weight = 600
+				write(mark, bold, s.FoldText)
+				x += 6
 			}
-			p.Glyphs(ss, x, base, sc)
+			code := s.Font
+			code.Size -= 0.5
+			write(scope, code, sc)
 		})
 	}
 }
@@ -491,28 +483,27 @@ type foldArrow struct {
 	x, w float32
 }
 
-// foldArrows 是 rows[i] 那条折叠上画哪几个箭头（按值返回避免堆分配）：剩的不比 FoldStep 多时一个也不画（点哪都是整段展开）。
+// foldArrows 是 rows[i] 那条折叠上画哪几个箭头：剩的不比 FoldStep 多时一个也不画（点哪都是整段展开）。
 // 两个都有时往下露的在左、往上露的在右，只有一个时靠右（挨着正文）。
-func (d *diffLayer) foldArrows(i int, g geom) (out [2]foldArrow, n int) {
-	if i < 0 || i >= d.nrows() || d.row(i).Kind != Fold || d.row(i).N <= FoldStep+1 {
-		return out, 0
+func (d *diffLayer) foldArrows(i int, g geom) []foldArrow {
+	if d.FoldSize(i) <= FoldStep+1 {
+		return nil
 	}
-	up, down := d.coll.Dirs(i)
 	const aw = 18
 	right := g.textX - 6
-	if up && down {
-		out[n] = foldArrow{-1, max(2, right-2*aw), aw}
-		n++
-	}
-	switch {
+	last := foldArrow{x: max(2, right-aw), w: aw}
+	switch up, down := d.coll.Dirs(i); {
+	case up && down:
+		last.dir = 1
+		return []foldArrow{{-1, max(2, right-2*aw), aw}, last}
 	case down:
-		out[n] = foldArrow{1, max(2, right-aw), aw}
-		n++
+		last.dir = 1
 	case up:
-		out[n] = foldArrow{-1, max(2, right-aw), aw}
-		n++
+		last.dir = -1
+	default:
+		return nil
 	}
-	return out, n
+	return []foldArrow{last}
 }
 
 // foldZone 是 x（本地坐标）在 rows[i] 那条折叠的哪个箭头上（-1 / 1），别处（或不是折叠）是 0。
@@ -522,8 +513,7 @@ func (d *diffLayer) foldZone(i int, x float32, g geom) int {
 		side = g.paneAt(x)
 	}
 	xx := x - g.paneX[side]
-	arrows, n := d.foldArrows(i, g)
-	for _, a := range arrows[:n] {
+	for _, a := range d.foldArrows(i, g) {
 		if xx >= a.x && xx < a.x+a.w {
 			return a.dir
 		}
@@ -536,10 +526,8 @@ func paintFoldArrow(p *wui.Painter, cx, cy float32, dir int, c style.Color) {
 	const w, h = 4, 2.5
 	f := float32(-dir) // 朝下时 +1
 	bar := cy - f*4.5
-	line := [2][2]float32{{cx - w - 1, bar}, {cx + w + 1, bar}}
-	chev := [3][2]float32{{cx - w, cy - f*h + f*1.5}, {cx, cy + f*h + f*1.5}, {cx + w, cy - f*h + f*1.5}}
-	p.StrokePolyline(line[:], 1.2, c)
-	p.StrokePolyline(chev[:], 1.2, c)
+	p.StrokePolyline([][2]float32{{cx - w - 1, bar}, {cx + w + 1, bar}}, 1.2, c)
+	p.StrokePolyline([][2]float32{{cx - w, cy - f*h + f*1.5}, {cx, cy + f*h + f*1.5}, {cx + w, cy - f*h + f*1.5}}, 1.2, c)
 }
 
 // glyphsW 是排好的一串字多宽。
@@ -572,79 +560,30 @@ func ChangeAfter(rows []Row, i int) int {
 // rulerRun 是概览标尺上一段连着的改动记号（y0 到 y1）。
 type rulerRun struct{ y0, y1 float32 }
 
-// rulerRuns 是概览标尺上的记号，旧的一边（删）、新的一边（加）各一串：第 i 行在 y0 + top(i)·scale，高 mh，
-// 挨着、叠着的并成一段。直接遍历 d.nav 里的改动块范围并按 refoldVer 与版面参数缓存复用缓冲，稳态帧 O(1) 零分配。
-func rulerRuns(d *Diff, y0, scale, mh float32) [2][]rulerRun {
-	if d.plain {
-		return [2][]rulerRun{}
-	}
-	rm := &d.cache.ruler
-	totalV := d.wrap.top(d.nrows())
-	if rm.valid && rm.refoldVer == d.refoldVer && rm.totalV == totalV && rm.y0 == y0 && rm.scale == scale && rm.mh == mh {
-		return rm.buf
-	}
-	out := [2][]rulerRun{rm.buf[0][:0], rm.buf[1][:0]}
-	addSpan := func(k int, yStart, yEnd float32) {
-		if n := len(out[k]); n > 0 && yStart <= out[k][n-1].y1+0.5 {
-			out[k][n-1].y1 = max(out[k][n-1].y1, yEnd)
+// rulerRuns 是概览标尺上的记号，旧的一边（删）、新的一边（加）各一串：第 i 行在 y0 + top(i)·scale，一行至少 least 高，
+// 挨着、叠着的并成一段。一处改动里的行是连着的，按处算（不一行行看）。
+func rulerRuns(d *Diff, y0, scale, least float32) (runs [2][]rulerRun) {
+	add := func(side, from, to int) { // 第 from 到第 to 行（不含）
+		if from == to {
 			return
 		}
-		out[k] = append(out[k], rulerRun{yStart, yEnd})
-	}
-	addRange := func(k, a, b int) {
-		if a >= b {
+		at := func(i int) float32 { return y0 + float32(d.wrap.top(i))*scale }
+		r := rulerRun{at(from), max(at(to), at(to-1)+least)}
+		if n := len(runs[side]); n > 0 && r.y0 <= runs[side][n-1].y1+0.5 {
+			runs[side][n-1].y1 = max(runs[side][n-1].y1, r.y1)
 			return
 		}
-		// 不折行或本段内没有折行，且单行步长不超过 mh+0.5 时，整段必然合并为一条连续区间，O(1) 算出。
-		if scale <= mh+0.5 && (!d.wrap.on || d.wrap.top(b)-d.wrap.top(a) == b-a) {
-			yStart := y0 + float32(d.wrap.top(a))*scale
-			yEnd := y0 + float32(d.wrap.top(b-1))*scale + mh
-			addSpan(k, yStart, yEnd)
-			return
-		}
-		for i := a; i < b; i++ {
-			y := y0 + float32(d.wrap.top(i))*scale
-			addSpan(k, y, y+mh)
-		}
+		runs[side] = append(runs[side], r)
 	}
-	if len(d.nav.list) == len(d.nav.row) {
-		for h, hk := range d.nav.list {
-			r0 := d.nav.row[h]
-			oldN := hk.OldEnd - hk.OldStart
-			newN := hk.NewEnd - hk.NewStart
-			if d.unified {
-				addRange(0, r0, r0+oldN)
-				addRange(1, r0+oldN, r0+oldN+newN)
-			} else {
-				addRange(0, r0, r0+oldN)
-				addRange(1, r0, r0+newN)
-			}
+	for k, h := range d.nav.list {
+		row, del, ins := d.nav.row[k], h.OldEnd-h.OldStart, h.NewEnd-h.NewStart
+		add(0, row, row+del)
+		if d.unified { // 统一视图里加的列在删的后面
+			row += del
 		}
-	} else {
-		for i := range d.nrows() {
-			row := d.row(i)
-			if row.Kind == Same || row.Kind == Fold {
-				continue
-			}
-			y := y0 + float32(d.wrap.top(i))*scale
-			if row.Old >= 0 {
-				addSpan(0, y, y+mh)
-			}
-			if row.New >= 0 {
-				addSpan(1, y, y+mh)
-			}
-		}
+		add(1, row, row+ins)
 	}
-	*rm = rulerMemo{
-		buf:       out,
-		refoldVer: d.refoldVer,
-		totalV:    totalV,
-		y0:        y0,
-		scale:     scale,
-		mh:        mh,
-		valid:     true,
-	}
-	return out
+	return runs
 }
 
 func (d *Diff) paintRuler(p *wui.Painter, r wui.Rect, g geom, s *Style) {

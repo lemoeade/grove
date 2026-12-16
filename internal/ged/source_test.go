@@ -2,17 +2,18 @@ package ged
 
 import (
 	"fmt"
-	"github.com/lemoeade/grove/internal/text"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
-func init() { verifySplice = true } // ged 的测试里每次拼行都和缓冲区比一遍
+func init() { verifyLines = true } // ged 的测试里每次拼行都和缓冲区比一遍
 
-// TestSpliceLines：改一行里、跨行换、插进换行、删掉换行，拼出来的和整篇重取的一样，没改的行是同一个 string。
-func TestSpliceLines(t *testing.T) {
-	lines := []string{"alpha", "beta", "gamma", "delta"}
+// TestEditedLines：改一行里、跨行换、插进换行、删掉换行，行换得和缓冲区一样，并排时旧的一边不动。
+func TestEditedLines(t *testing.T) {
+	src := "alpha\nbeta\ngamma\ndelta"
 	cases := []struct {
 		a, b pos
 		text string
@@ -25,18 +26,25 @@ func TestSpliceLines(t *testing.T) {
 		{pos{3, 5}, pos{3, 5}, "\n", []string{"alpha", "beta", "gamma", "delta", ""}},
 	}
 	for _, c := range cases {
-		got := spliceLines(lines, c.a, c.b, c.text)
-		if !slices.Equal(got, c.want) {
-			t.Errorf("splice %v-%v %q = %q, want %q", c.a, c.b, c.text, got, c.want)
+		old, buf := text.NewBuffer(src), text.NewBuffer(src)
+		ed, diff := NewEditor(), NewDiff()
+		ed.SetBuffer(buf, nil)
+		diff.SetBuffers(old, buf, nil)
+		ed.replace(&Style{Buf: buf}, c.a, c.b, c.text, editOther)
+		if !slices.Equal(ed.Lines(), c.want) {
+			t.Errorf("编辑器 %v-%v 换成 %q：%q，要 %q", c.a, c.b, c.text, ed.Lines(), c.want)
 		}
-	}
-	if !slices.Equal(lines, []string{"alpha", "beta", "gamma", "delta"}) {
-		t.Fatalf("splice changed its input: %q", lines)
+		buf = text.NewBuffer(src)
+		diff.SetBuffers(old, buf, nil)
+		diff.replace(&Style{Buf: buf}, c.a, c.b, c.text, editOther)
+		if !slices.Equal(diff.Lines(), c.want) || !slices.Equal(diff.lines[0], strings.Split(src, "\n")) {
+			t.Errorf("Diff %v-%v 换成 %q：%q / %q，要 %q", c.a, c.b, c.text, diff.lines[0], diff.Lines(), c.want)
+		}
 	}
 }
 
 // TestSetBufferTyping：打字以后 key 跟上缓冲区的版本，下一帧 SetBuffer 不再重取；别处改了缓冲区才重取。
-// CRLF 的文件拼出来的也和缓冲区一样（verifySplice）。
+// CRLF 的文件拼出来的也和缓冲区一样（verifyLines）。
 func TestSetBufferTyping(t *testing.T) {
 	for _, src := range []string{"one\ntwo\nthree", "one\r\ntwo\r\nthree"} {
 		buf := text.NewBuffer(src)

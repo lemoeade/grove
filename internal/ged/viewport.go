@@ -96,28 +96,8 @@ func (vp *Viewport) RowOf(line float64) float64 {
 		i, _ = d.plainSearch(l)
 	} else {
 		i = d.diffSearch(1, l)
-		// 对齐旧的 r.New >= l 线性查找语义：Fold 含 l 但开头 < l 时越过折叠条；Deleted 行按 hunk O(1) 跳过。
-		if i < nrows {
-			r := d.row(i)
-			if r.Kind == Fold && r.New < l {
-				i++
-			} else if r.New < 0 {
-				if h := d.nav.at(i); h >= 0 {
-					if d.unified {
-						firstNew := d.nav.row[h] + (d.nav.list[h].OldEnd - d.nav.list[h].OldStart)
-						if firstNew < d.nav.end[h] {
-							i = firstNew
-						} else {
-							i = d.nav.end[h]
-						}
-					} else {
-						i = d.nav.end[h]
-					}
-				}
-			}
-			for i < nrows && d.row(i).New < l {
-				i++
-			}
+		for i < nrows && d.row(i).New < l { // 开头在 l 前面的折叠条、删掉的行
+			i++
 		}
 	}
 	if i >= nrows || d.row(i).New != l {
@@ -138,8 +118,7 @@ func (vp *Viewport) LineAtRow(v float64) float64 {
 		if !d.wrap.on {
 			return d.wrap.rowIndex(v)
 		}
-		d.wrap.ensureETops()
-		return d.wrap.etops.find(v)
+		return d.wrap.sums(&d.style, true).find(v)
 	})
 }
 
@@ -196,12 +175,12 @@ func (vp *Viewport) hbar(g geom, side int) wui.Scrollbar {
 		Style: wui.ScrollbarStyle{TrackWidth: hbarW, ThumbWidth: hbarW, Square: true, Flush: true}}
 }
 
-// hbarSides 是有横滚动条的几边（按值返回避免切片分配）：并排两边各一条，统一的一栏（单栏编辑器也是）一条。
-func (vp *Viewport) hbarSides() ([2]int, int) {
+// hbarSides 是有横滚动条的几边：并排两边各一条，统一的一栏（单栏编辑器也是）一条。
+func (vp *Viewport) hbarSides() []int {
 	if vp.d.unified {
-		return [2]int{1}, 1
+		return []int{1}
 	}
-	return [2]int{0, 1}, 2
+	return []int{0, 1}
 }
 
 // hbarAt 是 (x, y) 在哪边的横滚动条上：边 + 1，0 不在（那边不用横着滚时没有条）。
@@ -209,8 +188,7 @@ func (vp *Viewport) hbarAt(x, y float32, g geom) int {
 	if y < g.h-hbarW || y >= g.h {
 		return 0
 	}
-	sides, n := vp.hbarSides()
-	for _, side := range sides[:n] {
+	for _, side := range vp.hbarSides() {
 		sb := vp.hbar(g, side)
 		if sb.Scrolls() && x >= sb.Box.X && x < sb.Box.X+sb.Box.W {
 			return side + 1
@@ -223,6 +201,18 @@ func (vp *Viewport) hbarAt(x, y float32, g geom) int {
 func (vp *Viewport) hscrollTo(x float32, g geom) {
 	vp.d.scrollX = [2]float32{x, x}
 	vp.clamp(g)
+}
+
+// grab 是在竖滚动条的 y 处按下：按在滑块外先把滑块中间挪到那，再跟着拖。
+func (vp *Viewport) grab(y float32, g geom) {
+	sb := vp.bar(g)
+	start, n := sb.Thumb()
+	vp.drag, vp.dragOff = true, y-start
+	if y < start || y >= start+n {
+		vp.dragOff = n / 2
+		vp.d.ScrollY = sb.OffsetAt(y - vp.dragOff)
+		vp.clamp(g)
+	}
 }
 
 // hinput 是横滚动条上的按下、拖动、松开：按在滑块外先把滑块中间挪到那，再跟着拖。handled 为假的事件不归它。
@@ -304,8 +294,7 @@ func (vp *Viewport) rowAt(y float32, g geom) int {
 
 // paintHBars 画横滚动条（Viewport.hbar）：滑块一直在，指针在条上、拖着时才铺底色。
 func (vp *Viewport) paintHBars(p *wui.Painter, r wui.Rect, g geom, s *Style) {
-	sides, n := vp.hbarSides()
-	for _, side := range sides[:n] {
+	for _, side := range vp.hbarSides() {
 		sb := vp.hbar(g, side)
 		if !sb.Scrolls() {
 			continue

@@ -27,7 +27,7 @@ func (w *wrapState) set(on bool) {
 	w.on = on
 	d.cache.reset()
 	w.wrapW = [2]float32{}
-	w.topsDirty, w.etopsDirty = true, true
+	w.redo()
 	d.scrollX = [2]float32{}
 	if at >= 0 && at < d.nrows() && d.vp.want < 0 {
 		w.wrapAt = at // 知道宽了再滚过去（applyWant）
@@ -45,10 +45,10 @@ func (w *wrapState) setWidth(g geom) {
 		}
 		ww[side] = max(room, 10*g.cw)
 	}
-	if ww != w.wrapW {
-		w.wrapW = ww
+	if ww != w.wrapW || g.cw != w.cw {
+		w.wrapW, w.cw = ww, g.cw
 		d.cache.reset()
-		w.topsDirty, w.etopsDirty = true, true
+		w.redo()
 	}
 }
 
@@ -60,39 +60,27 @@ func (w *wrapState) estimate(side, line int, s *Style) int {
 	}
 	tab := s.tabSize()
 	src := clean(d.lines[side][line])
-	cw := charWidth(s.Font)
-	// 快路：行首的制表符之后没有制表符时，显示的格数最多是行首几格加上字节数（宽字三四个字节才两格），
-	// 这样都放得下就是一行，不用一个个字地数（大文件折行时每行都估一次）
+	// 行首的制表符之后没有制表符时，显示的格数最多是行首几格加上字节数（宽字三四个字节才两格），这样都放得下就是
+	// 一行，不用一个个字地数（大文件折行时每行都估一次）
 	lead := 0
 	for lead < len(src) && src[lead] == '\t' {
 		lead++
 	}
-	if strings.IndexByte(src[lead:], '\t') < 0 && float32(lead*tab+len(src)-lead)*cw <= w.wrapW[side] {
+	if strings.IndexByte(src[lead:], '\t') < 0 && float32(lead*tab+len(src)-lead)*w.cw <= w.wrapW[side] {
 		return 1
 	}
-	// ASCII 字节快路：遇到首个非 ASCII 字节再切回 rune 解码与宽字符判定
-	col := lead * tab
-	for i := lead; i < len(src); i++ {
-		c := src[i]
-		if c == '\t' {
+	col := 0
+	for _, r := range src {
+		switch {
+		case r == '\t':
 			col += tab - col%tab
-		} else if c < 0x80 {
+		case wide(r):
+			col += 2
+		default:
 			col++
-		} else {
-			for _, r := range src[i:] {
-				switch {
-				case r == '\t':
-					col += tab - col%tab
-				case wide(r):
-					col += 2
-				default:
-					col++
-				}
-			}
-			break
 		}
 	}
-	return max(1, int(math.Ceil(float64(float32(col)*cw/w.wrapW[side]))))
+	return max(1, int(math.Ceil(float64(float32(col)*w.cw/w.wrapW[side]))))
 }
 
 // wide 是 East Asian 宽字（中日韩、全角标点、表情）：等宽字体里占两格。
@@ -133,24 +121,24 @@ func (w *wrapState) rowLines(r Row, s *Style, est bool) int {
 	return n
 }
 
-// buildTops 重算 tops。s 只用来估（制表符几格、字体）；排过的行不用它。
-func (w *wrapState) buildTops(s *Style) {
-	d := w.d
-	n := d.nrows()
-	w.tops.n = growTo(w.tops.n, n)
-	for ri := range n {
-		w.tops.n[ri] = int32(w.rowLines(d.row(ri), s, false))
+// sums 是显示的每一行占几个屏幕行：est 为真时是按估的折行数算的那份。行变了就重算。s 只用来估（制表符几格）。
+func (w *wrapState) sums(s *Style, est bool) *lineSums {
+	ls, d := &w.tops, w.d
+	if est {
+		ls = &w.etops
 	}
-	w.tops.build()
-	w.topsDirty = false
+	if n := d.nrows(); ls.dirty || len(ls.n) != n {
+		ls.n, ls.dirty = ls.n[:0], false
+		for i := range n {
+			ls.n = append(ls.n, int32(w.rowLines(d.row(i), s, est)))
+		}
+		ls.build()
+	}
+	return ls
 }
 
-func growTo(s []int32, n int) []int32 {
-	if cap(s) < n {
-		return make([]int32, n)
-	}
-	return s[:n]
-}
+// redo 让每行占几个屏幕行下次用到时重算。
+func (w *wrapState) redo() { w.tops.dirty, w.etops.dirty = true, true }
 
 // diffSearch 在非单栏 rows 里二分定位 side 那边包含或达到 line 的第一行下标（含 Fold）。
 func (d *diffLayer) diffSearch(side, line int) int {
@@ -192,8 +180,8 @@ func (d *diffLayer) diffRow(side, line int) int {
 // shaped 是 side 那边第 line 行刚排出来，折的行数和估的不一样：单栏和 Diff 都在 tops 里单行 O(log N) 更新。
 func (w *wrapState) shaped(side, line int, s *Style) {
 	d := w.d
-	if w.topsDirty || w.tops.len() != d.nrows() {
-		w.topsDirty = true
+	if w.tops.dirty || len(w.tops.n) != d.nrows() {
+		w.tops.dirty = true
 		return
 	}
 	if i := d.diffRow(side, line); i >= 0 {
@@ -201,30 +189,25 @@ func (w *wrapState) shaped(side, line int, s *Style) {
 	}
 }
 
-// wrapEdit 是单栏改了字：从第 at 行起旧的 del 行换成了新的 add 行，前后别的行原样。
-type wrapEdit struct{ at, del, add int }
-
-// edited 在单栏改了字、没有折叠（行就是 Row）时只换 tops、etops 里改了的那几行：
-// 行数未变（del == add）直接 O(log N) 单点更新树状数组，不触发 O(N) 重建；
-// 行数变化时原地 splice 并重建；本来就要重算或行数对不上的照旧整个重算。
-func (w *wrapState) edited(e wrapEdit) {
-	d := w.d
-	s := &d.style
-	n := d.nrows()
-	for k, ls := range [2]*lineSums{&w.tops, &w.etops} {
-		dirty := &w.topsDirty
-		if k == 1 {
-			dirty = &w.etopsDirty
+// edited 在单栏改了字、没有折叠（行就是 Row）时只换 tops、etops 里改了的那几行；本来就要重算的照旧整个重算。
+func (w *wrapState) edited(e lineEdit) {
+	if !w.on {
+		return
+	}
+	for _, est := range []bool{false, true} {
+		ls := &w.tops
+		if est {
+			ls = &w.etops
 		}
-		if !w.on || *dirty || ls.len()-e.del+e.add != n || e.at+e.del > ls.len() {
-			*dirty = true
+		if ls.dirty || len(ls.n)-e.del+e.add != w.d.nrows() {
+			ls.dirty = true
 			continue
 		}
 		if e.del != e.add {
 			ls.splice(e.at, e.del, e.add)
 		}
 		for i := e.at; i < e.at+e.add; i++ {
-			ls.set(i, int32(w.rowLines(d.row(i), s, k == 1)))
+			ls.set(i, int32(w.rowLines(w.d.row(i), &w.d.style, est)))
 		}
 	}
 }
@@ -234,8 +217,7 @@ func (w *wrapState) top(i int) int {
 	if !w.on {
 		return i
 	}
-	w.ensureTops()
-	return w.tops.sum(i)
+	return w.sums(&w.d.style, false).sum(i)
 }
 
 // etop 同 top，但每行都按估的折行数算：只看字和宽，不看排没排过，所以滚动时不变（RowOf / LineAtRow 用）。
@@ -243,23 +225,7 @@ func (w *wrapState) etop(i int) int {
 	if !w.on {
 		return i
 	}
-	w.ensureETops()
-	return w.etops.sum(i)
-}
-
-func (w *wrapState) ensureETops() {
-	d := w.d
-	if !w.etopsDirty && w.etops.len() == d.nrows() {
-		return
-	}
-	s := &d.style
-	n := d.nrows()
-	w.etops.n = growTo(w.etops.n, n)
-	for ri := range n {
-		w.etops.n[ri] = int32(w.rowLines(d.row(ri), s, true))
-	}
-	w.etops.build()
-	w.etopsDirty = false
+	return w.sums(&w.d.style, true).sum(i)
 }
 
 // rowIndex 是第 v 个屏幕行在哪个 Row 里；过了最后一行是 len(rows)。
@@ -268,15 +234,7 @@ func (w *wrapState) rowIndex(v int) int {
 	if !w.on {
 		return max(0, min(v, d.nrows()))
 	}
-	w.ensureTops()
-	return w.tops.find(v)
-}
-
-func (w *wrapState) ensureTops() {
-	d := w.d
-	if w.topsDirty || w.tops.len() != d.nrows() {
-		w.buildTops(&d.style)
-	}
+	return w.sums(&d.style, false).find(v)
 }
 
 // rowH 是 rows[i] 画出来多高：折行时先把它两边排了（排了才知道折成几行）。

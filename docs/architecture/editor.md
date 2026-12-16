@@ -345,7 +345,7 @@ single-pane editor and the parts shared by both. Known pitfalls are in the "Edit
 | `event.go`, `input.go` | `InputEvent`, and what the view itself does with one |
 | `paint.go` | Painting a frame: text, change and word highlights, selections, whitespace, carets, filler, fold bars, the overview ruler |
 | `shape.go` | `textLayout`: shaped text from mygo, kept in a field |
-| `layout.go` | `layoutCache`: shaped lines per (side, line), invalidated whole or per range. At most 600 are kept (4–5 KB each; `most`), 4000 with word wrap on, where the height of the lines above the viewport comes from them |
+| `layout.go` | `layoutCache`: shaped lines per (side, line). An edit drops the lines it changed or recolored and renumbers the ones below. At most 600 are kept (4–5 KB each; `most`), 4000 with word wrap on, where the height of the lines above the viewport comes from them |
 | `viewport.go` | `Viewport` (`Diff.Viewport()`): vertical scrolling, the scrollbar, the horizontal scrollbars (`hbar`, `hinput`), and line / row queries for the App (`VisibleLines`, `ScrollToLine`, `TopLine`, `LineTop`, `RowOf` / `LineAtRow`) |
 | `collapse.go` | `Collapse` (`Diff.Collapse()`): which unchanged runs of a diff are folded, Full-File Diff, revealing a fold step by step |
 | `hunks.go` | `HunkNav` (`Diff.HunkNav()`): the hunks, their row ranges and the current one; going to a hunk |
@@ -353,7 +353,7 @@ single-pane editor and the parts shared by both. Known pitfalls are in the "Edit
 | `edit.go` | In-place editing: buffer changes (`replace`), `Caret` / `PlaceCaret`, `revealCaret` |
 | `undo.go` | `undoLog`: grouping consecutive typing into one undo step and undoing / redoing a group; an edit that leaves the text as it was (replacing with the same text) records no step, as mygo records none |
 | `multi.go` | Multiple carets (`sel` plus `extra`): running a command once per caret (`eachCursor`) or per block of touching lines (`eachBlock`) as one undo step (`Buffer.Transact`), the selection commands (add cursor above / below, select all occurrences, expand / shrink selection, undo / redo selection…), case conversion and sort / reverse / unique lines |
-| `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves (`linesOf` slices the buffer's chunks instead of copying the text, so a line costs its 16-byte header); ged's own edits are spliced into the existing lines (`spliceLines`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing |
+| `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves (`linesOf` slices the buffer's chunks instead of copying the text, so a line costs its 16-byte header); ged's own edits replace only the lines they touch (`edited`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing. `flush` then carries everything that goes by line number (folds, alignment, shaped lines, wrap sums, matches) along, once per command however many carets edited |
 | `editor.go` | The single-pane editor: `NewEditor`, `SetText`, selection and other queries for the App, `Command` / `Lookup` |
 | `keys.go` | Editing commands, and `keymap` (chords, looking keys up in the bindings) |
 | `tokens.go` | Per-line tokenizer state and bracket depth, with the per-frame budget (`stateNow`) |
@@ -488,7 +488,7 @@ When it's taller than the editor, it scrolls proportionally (when the editor rea
 
 ### Guides, brackets, whitespace
 
-- Indent guides (`guides.go`, `Style.Guides`): the block containing the caret is one shade darker. Finding that block doesn't walk the whole block every frame: with the caret on screen the walk stops at the first and last lines that can be painted, and with it off screen the block is walked once and remembered (`guideMemo`, keyed on the lines slice itself — lines are only ever replaced as a whole, never changed in place — the caret's guide column and the walk bounds; dropped as soon as the lines change so it never keeps old text alive), as is the automatic indent unit (which looks at the first 2001 lines).
+- Indent guides (`guides.go`, `Style.Guides`): the block containing the caret is one shade darker. Finding that block doesn't walk the whole block every frame: with the caret on screen the walk stops at the first and last lines that can be painted, and with it off screen the block is walked once and remembered (`guides.last`) until the text, the indent width or the caret's guide column changes.
 - Bracket colorization by depth (`Style.Brackets`, supplied only in the VS Code style, with the three Light+ / Dark+ colors; ged's diff gets it in the VS Code style too): the bracket depth at the start of each line is cached together with the tokenizer state (`depths` / `stateAt`), and `walkBrackets` skips brackets inside strings and comments.
 - Whitespace rendering (`Style.Whitespace`) follows the setting.
 

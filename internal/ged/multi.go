@@ -7,8 +7,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui/editor"
-
-	"github.com/lemoeade/grove/internal/text"
 )
 
 // 多光标：主光标是 d.sel，别的在 d.extra（都在新的一边，按位置排好、不重叠）。改字的命令在每个光标上各做一遍
@@ -18,27 +16,14 @@ import (
 
 // multiState 是多光标的状态。
 type multiState struct {
-	sel        selection     // 主光标
-	extra      []selection   // 别的光标（不含主光标）
-	recOn      bool          // replace 把改动记进 recs
-	recs       []change      // 这次在一个光标上做时改了哪些字
-	inMulti    bool          // 正在一个个光标上做（命令看见的 d.sel 只是其中一个）
-	batchOn    bool          // eachCursor 批量收集改动中（不逐个改缓冲区）
-	batchAbort bool          // 遇到重叠改动或二次改动，中止批量退回逐光标执行
-	batchIdx   int           // 当前收集的是第几个光标
-	batch      []batchEdit   // 批量收集到的改动（按光标升序、互不重叠）
-	cutParts   []string      // 多光标 CutToLineEnd 汇总的剪切文本
-	selUndo    [][]selection // 撤销选区变化：以前的光标们（最后一个是主光标）
-	selRedo    [][]selection
-	larger     [][]selection // 扩大选区前的光标们（缩小选区时一层层退回去）
-}
-
-// batchEdit 是多光标批量收集到的一处改动（改动前的坐标）。
-type batchEdit struct {
-	a, b pos
-	ins  string
-	kind editKind
-	idx  int
+	sel      selection     // 主光标
+	extra    []selection   // 别的光标（不含主光标）
+	inMulti  bool          // 正在一个个光标上做（命令看见的 d.sel 只是其中一个）
+	recs     []change      // inMulti 时在这个光标上改了哪些字
+	cutParts []string      // inMulti 时 CutToLineEnd 剪下的字（从下往上），做完一起放进剪贴板
+	selUndo  [][]selection // 撤销选区变化：以前的光标们（最后一个是主光标）
+	selRedo  [][]selection
+	larger   [][]selection // 扩大选区前的光标们（缩小选区时一层层退回去）
 }
 
 // change 是一次改字：[a, b) 换成了到 e 为止的字。
@@ -70,25 +55,10 @@ func (m *multiState) cursors() (all []selection, prim int) {
 	return all, prim
 }
 
-// sortSels 按开头排好、把重叠（或一样）的并起来；prim 跟着主光标走。已经严格有序且互不重叠时零分配直接返回。
+// sortSels 按开头排好、把重叠（或一样）的并起来；prim 跟着主光标走。
 func sortSels(all []selection, prim int) ([]selection, int) {
 	if len(all) <= 1 {
 		return all, 0
-	}
-	ordered := true
-	_, prevB := all[0].span()
-	prevEmpty := all[0].empty()
-	for i := 1; i < len(all); i++ {
-		a, b := all[i].span()
-		curEmpty := all[i].empty()
-		if a.less(prevB) || a == prevB && (curEmpty || prevEmpty) {
-			ordered = false
-			break
-		}
-		prevB, prevEmpty = b, curEmpty
-	}
-	if ordered {
-		return all, prim
 	}
 	type item struct {
 		s    selection
@@ -139,16 +109,27 @@ func sortSels(all []selection, prim int) ([]selection, int) {
 	return sels, prim
 }
 
-// setCursors 换上所有光标（排好、并好），all[prim] 是主光标。
+// setCursors 换上所有光标（排好、并好），all[prim] 是主光标，滚到看得见。
 func (d *editLayer) setCursors(all []selection, prim int) {
-	all, prim = sortSels(all, prim)
-	d.sel = all[prim]
-	d.extra = append(d.extra[:0], all[:prim]...)
-	d.extra = append(d.extra, all[prim+1:]...)
-	if len(d.extra) == 0 {
-		d.extra = nil
-	}
+	d.place(all, prim)
 	d.side, d.reveal = 1, true
+}
+
+func (d *editLayer) place(all []selection, prim int) {
+	all, prim = sortSels(all, prim)
+	d.sel, d.extra = all[prim], slices.Concat(all[:prim], all[prim+1:])
+}
+
+// clampCursors 在行变了、折叠了以后把光标们夹到现在的行里，到了一处的并成一个。
+func (d *Diff) clampCursors() {
+	if d.sel.side != 1 {
+		return
+	}
+	all := d.snapSel()
+	for i, c := range all {
+		all[i] = selection{side: 1, a: d.clampPos(c.a), b: d.clampPos(c.b)}
+	}
+	d.place(all, len(all)-1)
 }
 
 // collapse 只留主光标。
@@ -219,155 +200,91 @@ func (d *editLayer) stepSel(redo bool, clamp func(pos) pos) {
 	d.setCursors(prev, len(prev)-1)
 }
 
-// eachCursor 在每个光标上做一遍 f（i 是这个光标按位置排第几个）：多光标时先按升序收集全部改动，
-// 互不重叠时一次 Buffer.Edit + 一次行拼接和 update + O(C) 累积平移光标；遇到重叠等情况自动退回逐光标事务。
-func (d *editLayer) eachCursor(s *Style, f func(i int)) {
+// eachCursor 在每个光标上做一遍 f（i 是这个光标按位置排第几个），从下往上：改的字不动上面还没做的。
+func (d *Diff) eachCursor(s *Style, f func(i int)) {
 	all, prim := d.cursors()
-	diff := d.hist.d
-	if diff == nil || len(all) <= 1 || s.Buf == nil || s.ReadOnly {
-		runEachCursorSeq(d, s, all, prim, f)
+	if len(all) == 1 {
+		f(0)
+		d.setCursors([]selection{d.sel}, 0)
 		return
 	}
-	d.inMulti = true
-	d.batchOn = true
-	d.batchAbort = false
-	d.batch = d.batch[:0]
-	d.cutParts = d.cutParts[:0]
-
-	localSel := make([]selection, len(all))
-	for i := range all {
-		d.sel = all[i]
-		d.goalX = -1
-		d.batchIdx = i
-		f(i)
-		if d.batchAbort {
-			break
+	m := movedSels{all: all, upTo: make([]int, len(all))}
+	d.together(s, func() {
+		for i := len(all) - 1; i >= 0; i-- {
+			d.sel, d.goalX, d.recs = all[i], -1, d.recs[:0]
+			f(i)
+			all[i] = d.sel
+			m.follow(d.recs, i, i)
 		}
-		localSel[i] = d.sel
+	})
+	m.finish()
+	if len(d.cutParts) > 0 {
+		slices.Reverse(d.cutParts) // 按文件里的顺序拼
+		s.Copy(strings.Join(d.cutParts, "\n"))
+		d.cutParts = nil
 	}
-	aborted := d.batchAbort
-	edits := d.batch
-	cuts := d.cutParts
-	d.inMulti, d.batchOn, d.batchAbort = false, false, false
-
-	if aborted {
-		d.batch = d.batch[:0]
-		d.cutParts = d.cutParts[:0]
-		runEachCursorSeq(d, s, all, prim, f)
-		return
-	}
-	if len(cuts) > 0 && s.Copy != nil {
-		s.Copy(strings.Join(cuts, "\n"))
-	}
-	d.cutParts = d.cutParts[:0]
-
-	if len(edits) == 0 {
-		d.setCursors(localSel, prim)
-		return
-	}
-
-	// 过滤掉内容完全未变的空改动，避免记下无意义的撤销步。
-	lines := diff.lines[1]
-	realEdits := edits[:0]
-	bufEdits := make([]text.Edit, 0, len(edits))
-	hasReal := make([]bool, len(all))
-	const noKind editKind = 255
-	batchKind := noKind
-	for _, e := range edits {
-		if e.a.line == e.b.line && e.a.line < len(lines) && lines[e.a.line][e.a.off:e.b.off] == e.ins {
-			continue
-		}
-		if batchKind == noKind {
-			batchKind = e.kind
-		} else if batchKind != e.kind {
-			batchKind = editOther
-		}
-		realEdits = append(realEdits, e)
-		hasReal[e.idx] = true
-		startOff := s.Buf.Offset(text.Pos{Line: e.a.line, Col: e.a.off})
-		endOff := startOff
-		if e.b != e.a {
-			endOff = s.Buf.Offset(text.Pos{Line: e.b.line, Col: e.b.off})
-		}
-		bufEdits = append(bufEdits, text.Edit{
-			Start: startOff,
-			End:   endOff,
-			Text:  e.ins,
-		})
-	}
-	if len(bufEdits) > 0 {
-		pre := s.Buf.Version()
-		d.hist.edit(s.Buf, batchKind, func() { s.Buf.Edit(bufEdits...) })
-		editedBatch(diff, s, pre, realEdits)
-	}
-
-	// 单趟 O(C) 累积平移全部光标：处理第 i 个光标前，(lineDelta, lastOrigLine, colDelta) 是前面所有改动对后续坐标的偏移。
-	lineDelta, lastOrigLine, colDelta := 0, -1, 0
-	shiftPos := func(p pos) pos {
-		if p.line == lastOrigLine {
-			return pos{p.line + lineDelta, p.off + colDelta}
-		}
-		return pos{p.line + lineDelta, p.off}
-	}
-	ei := 0
-	for i := range all {
-		ls := localSel[i]
-		all[i] = selection{side: 1, a: shiftPos(ls.a), b: shiftPos(ls.b)}
-		if hasReal[i] {
-			e := realEdits[ei]
-			ei++
-			sa := shiftPos(e.a)
-			se := after(sa, e.ins)
-			lineDelta = se.line - e.b.line
-			lastOrigLine = e.b.line
-			colDelta = se.off - e.b.off
-		}
-	}
-	d.batch = d.batch[:0]
 	d.setCursors(all, prim)
 }
 
-// runEachCursorSeq 是逐光标从下往上执行的回退路径（单光标、只读、或存在重叠改动的命令）。
-func runEachCursorSeq(d *editLayer, s *Style, all []selection, prim int, f func(i int)) {
-	edits := 0
-	mark := d.hist.mark(s.Buf)
-	d.cutParts = d.cutParts[:0]
-	run := func() {
-		d.inMulti = len(all) > 1
-		defer func() { d.inMulti, d.recOn = false, false }()
-		for i := len(all) - 1; i >= 0; i-- {
-			d.sel = all[i]
-			if len(all) > 1 {
-				d.goalX = -1
-			}
-			d.recs, d.recOn = d.recs[:0], true
-			f(i)
-			d.recOn = false
-			all[i] = d.sel
-			edits += len(d.recs)
-			for _, c := range d.recs {
-				for j := range all {
-					if j != i {
-						all[j] = all[j].mapped(c)
-					}
-				}
-			}
-		}
-	}
-	if s.Buf != nil && len(all) > 1 {
-		s.Buf.Transact(run)
+// together 让 f 里在几个光标上改的字合成一步撤销；都改完了视图才跟上（flush）。
+func (d *Diff) together(s *Style, f func()) {
+	d.inMulti = true
+	if s.Buf == nil {
+		f()
 	} else {
-		run()
-	}
-	if len(d.cutParts) > 0 && s.Copy != nil {
-		slices.Reverse(d.cutParts) // 从下往上收集的，反过来按文件顺序拼
-		s.Copy(strings.Join(d.cutParts, "\n"))
-	}
-	d.cutParts = d.cutParts[:0]
-	if len(all) > 1 && edits > 1 { // 几次 Edit 在一个 Transact 里：撤销时是一步
+		mark := d.hist.mark(s.Buf)
+		s.Buf.Transact(f)
 		d.hist.squash(mark)
+		d.verify(s.Buf)
 	}
-	d.setCursors(all, prim)
+	d.inMulti = false
+	d.flush()
+}
+
+// movedSels 是从下往上一处处改字时别的光标跟着挪。下面做过的光标大多只是行号差几行，攒着（lines），最后一起加：
+// 每改一处都全挪一遍的话，几千个光标时打一个字要几百毫秒。
+type movedSels struct {
+	all   []selection
+	upTo  []int // all[i] 的行号加到 lines 是几的时候了
+	lines int   // 到现在一共多了几行
+}
+
+// follow 在第 i0 到 i1 个光标（它们自己已经挪好了）改了 cs 以后挪别的光标。
+func (m *movedSels) follow(cs []change, i0, i1 int) {
+	for _, c := range cs {
+		for j := i0 - 1; j >= 0; j-- { // 上面的：改到它那里才动
+			if _, end := m.all[j].span(); end.less(c.a) {
+				break
+			}
+			m.all[j] = m.all[j].mapped(c)
+		}
+		n := c.e.line - c.b.line
+		for j := i1 + 1; j < len(m.all); j++ { // 下面的：和改的末尾在一行的，行里的位置也要挪
+			m.catchUp(j)
+			if start, _ := m.all[j].span(); start.line > c.b.line {
+				break
+			}
+			m.all[j] = m.all[j].mapped(c)
+			m.upTo[j] += n
+		}
+		m.lines += n
+	}
+	for i := i0; i <= i1; i++ {
+		m.upTo[i] = m.lines
+	}
+}
+
+func (m *movedSels) catchUp(j int) {
+	n := m.lines - m.upTo[j]
+	m.all[j].a.line += n
+	m.all[j].b.line += n
+	m.upTo[j] = m.lines
+}
+
+func (m *movedSels) finish() {
+	for j := range m.all {
+		m.catchUp(j)
+	}
 }
 
 // collapseCmd 是多光标时先收成一个光标、只照主光标做的命令（全选、撤销、查找、跳行、补全……）。
@@ -427,9 +344,8 @@ func (d *Diff) eachBlock(cmd editor.Command, g geom, s *Style) bool {
 	}
 	ok := false
 	drop := map[int]bool{}
-	run := func() {
-		d.inMulti = true
-		defer func() { d.inMulti, d.recOn = false, false }()
+	m := movedSels{all: all, upTo: make([]int, len(all))}
+	d.together(s, func() {
 		for k := len(blocks) - 1; k >= 0; k-- {
 			b := blocks[k]
 			oldBlock := slices.Clone(d.lines[1][b.l0 : b.l1+1])
@@ -438,12 +354,10 @@ func (d *Diff) eachBlock(cmd editor.Command, g geom, s *Style) bool {
 			if !one {
 				union = selection{side: 1, a: pos{b.l0, 0}, b: pos{b.l1, len(oldBlock[b.l1-b.l0])}}
 			}
-			d.sel = union
-			d.recs, d.recOn = d.recs[:0], true
+			d.sel, d.recs = union, d.recs[:0]
 			if d.runEdit(cmd, union.b, g, s) {
 				ok = true
 			}
-			d.recOn = false
 			ua, _ := union.span()
 			na, _ := d.sel.span()
 			shift := na.line - ua.line
@@ -455,24 +369,14 @@ func (d *Diff) eachBlock(cmd editor.Command, g geom, s *Style) bool {
 						drop[j] = true
 					}
 				default:
-					all[j] = selection{side: 1, a: lineMappedBlock(all[j].a, shift, b.l0, oldBlock, d.lines[1]),
-						b: lineMappedBlock(all[j].b, shift, b.l0, oldBlock, d.lines[1])}
+					all[j] = selection{side: 1, a: lineMapped(all[j].a, shift, b.l0, oldBlock, d.lines[1]),
+						b: lineMapped(all[j].b, shift, b.l0, oldBlock, d.lines[1])}
 				}
 			}
-			for _, c := range d.recs {
-				for j := range all {
-					if j < b.i0 || j > b.i1 {
-						all[j] = all[j].mapped(c)
-					}
-				}
-			}
+			m.follow(d.recs, b.i0, b.i1)
 		}
-	}
-	if s.Buf != nil {
-		d.hist.group(s.Buf, func() { s.Buf.Transact(run) })
-	} else {
-		run()
-	}
+	})
+	m.finish()
 	keep := all[:0]
 	np := 0
 	for j, c := range all {
@@ -498,37 +402,21 @@ func spanLines(s selection) (l0, l1 int) {
 	return a.line, l1
 }
 
-// lineMapped 是按行的命令以后 p 在哪：行号挪 shift，行里的位置跟着那一行（old → now）前面多出 / 少了的字挪。
-func lineMapped(p pos, shift int, old, now []string) pos {
+// lineMapped 是按行的命令以后 p 在哪：行号挪 shift，行里的位置跟着那一行前面多出 / 少了的字挪。old 是改之前从第
+// base 行起的几行，now 是现在的全部行。
+func lineMapped(p pos, shift, base int, old, now []string) pos {
 	nl := min(max(p.line+shift, 0), len(now)-1)
-	if p.line < 0 || p.line >= len(old) || nl < 0 {
-		return pos{}
+	if k := p.line - base; k >= 0 && k < len(old) {
+		ot, nt := old[k], now[nl]
+		pre := 0
+		for pre < len(ot) && pre < len(nt) && ot[pre] == nt[pre] {
+			pre++
+		}
+		if p.off >= pre {
+			p.off = max(pre, p.off+len(nt)-len(ot))
+		}
 	}
-	return lineMappedText(p.off, nl, old[p.line], now[nl])
-}
-
-// lineMappedBlock 同 lineMapped，但 oldBlock 仅克隆了 [base, base+len(oldBlock)) 这一块行切片。
-func lineMappedBlock(p pos, shift, base int, oldBlock, now []string) pos {
-	nl := min(max(p.line+shift, 0), len(now)-1)
-	if nl < 0 {
-		return pos{}
-	}
-	idx := p.line - base
-	if idx < 0 || idx >= len(oldBlock) {
-		return pos{nl, runeFloor(now[nl], p.off)}
-	}
-	return lineMappedText(p.off, nl, oldBlock[idx], now[nl])
-}
-
-func lineMappedText(off, nl int, ot, nt string) pos {
-	pre := 0
-	for pre < len(ot) && pre < len(nt) && ot[pre] == nt[pre] {
-		pre++
-	}
-	if off >= pre {
-		off = max(pre, off+len(nt)-len(ot))
-	}
-	return pos{nl, runeFloor(nt, off)}
+	return pos{nl, runeFloor(now[nl], p.off)}
 }
 
 // nextCursors 是 ⌘D 以后的光标们：没选字时选中每个光标处的词；选了时在主光标后面下一处一样的字上多加一个光标
@@ -977,9 +865,19 @@ func nextChange(changes []Change, line, dir int) (int, bool) {
 	return changes[len(changes)-1].Start, true
 }
 
-// selCommand 是选区、多光标、按选中的字查找、跳改动的命令（单栏编辑器和就地编辑的 Diff 都认）。
-func (d *Diff) selCommand(cmd editor.Command, g geom, s *Style) bool {
+// sel 是选区、多光标、按选中的字查找、跳改动（单栏编辑器和就地编辑的 Diff 都认）。
+func (r command) sel() bool {
+	d, cmd, g, s := r.d, r.cmd, r.g, r.s
 	switch cmd {
+	case editor.SelectAll:
+		d.SelectAll(1)
+	case editor.SelectLine: // 选中光标所在的行（连着换行）；已经是整行时往下多选一行
+		a, b := d.sel.span()
+		d.sel = selection{side: 1, a: pos{a.line, 0}, b: d.lineAt(1, b.line).b}
+		d.reveal = true
+	case editor.SelectNext, editor.SelectPrevious:
+		all, prim := d.cursors()
+		d.setCursors(d.nextCursors(all, prim, cmd == editor.SelectPrevious))
 	case editor.SelectAllMatches:
 		if all, prim := d.allMatches(d.sel); all != nil {
 			d.setCursors(all, prim)
@@ -1055,6 +953,8 @@ func (d *Diff) selCommand(cmd editor.Command, g geom, s *Style) bool {
 		}
 		d.moveTo(pos{l, 0}, false)
 		d.keyed = true
+	default:
+		return false
 	}
 	return true
 }

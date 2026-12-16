@@ -8,23 +8,16 @@ import (
 // lineSums 是每个 Row 占几个屏幕行（n）和它们的前缀和，用树状数组存：改一行的数、求前 i 行的和、
 // 按屏幕行找是哪一行都是 O(log n)，自动换行时排出一行、和估的不一样只改它自己，不用把整个文件重算一遍。
 type lineSums struct {
-	n    []int32 // 每个 Row 占几个屏幕行（都 ≥ 1）
-	tree []int32 // 树状数组，下标从 1 开始，长度 len(n)+1
+	n     []int32 // 每个 Row 占几个屏幕行（都 ≥ 1）
+	tree  []int32 // 树状数组，下标从 1 开始，长度 len(n)+1
+	dirty bool    // 行变了，用之前要重算（wrapState.sums）
 }
-
-func (ls *lineSums) len() int { return len(ls.n) }
 
 // build 按 n 重建树：O(n)，只有整数加法。
 func (ls *lineSums) build() {
-	m := len(ls.n)
-	if cap(ls.tree) < m+1 {
-		ls.tree = make([]int32, m+1)
-	}
-	ls.tree = ls.tree[:m+1]
-	ls.tree[0] = 0
-	copy(ls.tree[1:], ls.n)
-	for i := 1; i <= m; i++ {
-		if j := i + i&-i; j <= m {
+	ls.tree = append(append(ls.tree[:0], 0), ls.n...)
+	for i := range ls.tree {
+		if j := i + i&-i; i > 0 && j < len(ls.tree) {
 			ls.tree[j] += ls.tree[i]
 		}
 	}
@@ -69,15 +62,6 @@ func (ls *lineSums) find(v int) int {
 
 // splice 把从第 at 行起的 del 行换成 add 行（数先记 1，调用方再填），然后重建树。
 func (ls *lineSums) splice(at, del, add int) {
-	tail := len(ls.n) - at - del
-	newLen := at + add + tail
-	if grow := add - del; grow > 0 {
-		ls.n = slices.Grow(ls.n, grow)[:newLen]
-	}
-	copy(ls.n[at+add:], ls.n[at+del:at+del+tail])
-	ls.n = ls.n[:newLen]
-	for i := at; i < at+add; i++ {
-		ls.n[i] = 1
-	}
+	ls.n = slices.Replace(ls.n, at, at+del, slices.Repeat([]int32{1}, add)...)
 	ls.build()
 }

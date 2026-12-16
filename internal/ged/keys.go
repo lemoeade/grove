@@ -1,7 +1,6 @@
 package ged
 
 import (
-	"github.com/lemoeade/grove/internal/text"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +9,8 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 就地编辑时的键：和 Grove 的编辑器（mygo 的 editor）用一张键位表（Style.Bindings 叠在 editor.DefaultBindings 上，
@@ -74,19 +75,6 @@ const (
 	chordDropped
 )
 
-// editKey 是就地编辑、有光标时视图自己接的键；没接的（打字的键、ged 没有的命令）返回 false。
-func (d *Diff) editKey(ev InputEvent, g geom, s *Style) bool {
-	c, ok := d.caret(s)
-	if !ok || d.compose != "" { // 输入法正拼着字：键归它
-		return false
-	}
-	if !d.exec(d.keys.lookup(ev, s, d.plain), c, g, s) {
-		return false
-	}
-	d.vp.clamp(g)
-	return true
-}
-
 // exec 做一个编辑器命令：几个光标时各自做（multiCmd）；记下选区变化（撤销选区变化用）。
 func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 	before := d.snapSel()
@@ -124,32 +112,14 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 
 // runEdit 做一个编辑器命令；ged 不做的返回 false。
 func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
-	lines := d.lines[1]
-	if len(lines) == 0 {
+	if len(d.lines[1]) == 0 {
 		return false
 	}
-	page := max(1, int((g.h-2*g.lh)/max(g.lh, 1)))
-	last := pos{len(lines) - 1, len(lines[len(lines)-1])}
-	a, b := d.sel.span()
 	if d.plain {
 		if done, ok := d.fold.command(cmd); ok {
 			return done
 		}
-		switch cmd { // 单栏编辑器的查找条是 ged 的（Diff 的查找由 App 的命令开）
-		case editor.Find:
-			d.search.Open()
-			return true
-		case editor.FindReplace:
-			d.search.OpenReplace()
-			return true
-		case editor.FindNext, editor.FindPrevious:
-			if !d.Find.Open || d.Find.Text == "" {
-				d.search.Open()
-			} else if cmd == editor.FindNext {
-				d.search.Step(1)
-			} else {
-				d.search.Step(-1)
-			}
+		if d.search.command(cmd) {
 			return true
 		}
 	}
@@ -162,90 +132,15 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 			return true // 改字的命令吞掉，什么都不做
 		}
 	}
+	r := command{d: d, cmd: cmd, c: c, g: g, s: s}
+	if r.move() || r.sel() || r.delete() || r.line() {
+		return true
+	}
 	switch cmd {
 	case chordPending, chordDropped:
-		return true
-	case editor.MoveLeft:
-		if !d.sel.empty() { // 有选中的字：收到前头
-			d.moveTo(a, false)
-		} else {
-			d.moveTo(d.left(c), false)
-		}
-	case editor.SelectLeft:
-		d.moveTo(d.left(c), true)
-	case editor.MoveRight:
-		if !d.sel.empty() {
-			d.moveTo(b, false)
-		} else {
-			d.moveTo(d.right(c), false)
-		}
-	case editor.SelectRight:
-		d.moveTo(d.right(c), true)
-	case editor.MoveUp, editor.SelectUp:
-		d.vertical(c, -1, cmd == editor.SelectUp, s)
-	case editor.MoveDown, editor.SelectDown:
-		d.vertical(c, 1, cmd == editor.SelectDown, s)
-	case editor.MoveWordLeft, editor.MoveSubwordLeft, editor.SelectWordLeft, editor.SelectSubwordLeft:
-		d.moveTo(d.wordLeft(c), cmd == editor.SelectWordLeft || cmd == editor.SelectSubwordLeft)
-	case editor.MoveWordRight, editor.MoveSubwordRight, editor.SelectWordRight, editor.SelectSubwordRight:
-		d.moveTo(d.wordRight(c), cmd == editor.SelectWordRight || cmd == editor.SelectSubwordRight)
-	case editor.MoveLineStart, editor.SelectLineStart:
-		d.moveTo(pos{c.line, d.home(c)}, cmd == editor.SelectLineStart)
-	case editor.MoveLineEnd, editor.SelectLineEnd:
-		d.moveTo(pos{c.line, len(lines[c.line])}, cmd == editor.SelectLineEnd)
-	case editor.MoveDocStart, editor.SelectDocStart:
-		d.moveTo(pos{}, cmd == editor.SelectDocStart)
-	case editor.MoveDocEnd, editor.SelectDocEnd:
-		d.moveTo(last, cmd == editor.SelectDocEnd)
-	case editor.MoveParagraphUp, editor.SelectParagraphUp:
-		d.moveTo(d.paragraph(c, -1), cmd == editor.SelectParagraphUp)
-	case editor.MoveParagraphDown, editor.SelectParagraphDown:
-		d.moveTo(d.paragraph(c, 1), cmd == editor.SelectParagraphDown)
-	case editor.MovePageUp, editor.SelectPageUp:
-		d.ScrollY -= float32(page) * g.lh
-		d.vertical(c, -page, cmd == editor.SelectPageUp, s)
-	case editor.MovePageDown, editor.SelectPageDown:
-		d.ScrollY += float32(page) * g.lh
-		d.vertical(c, page, cmd == editor.SelectPageDown, s)
-	case editor.MoveToBracket, editor.SelectToBracket:
-		at, m, ok := d.matchBracket(1, c)
-		if !ok {
-			return true
-		}
-		if cmd == editor.MoveToBracket {
-			d.moveTo(m, false)
-			break
-		}
-		lo, hi := at, m // 连着两个括号一起选
-		if hi.less(lo) {
-			lo, hi = hi, lo
-		}
-		d.sel = selection{side: 1, a: lo, b: d.right(hi)}
-		d.reveal = true
-	case editor.SelectAll:
-		d.SelectAll(1)
-	case editor.SelectLine: // 选中光标所在的行（连着换行）；已经是整行时往下多选一行
-		if d.sel.empty() || a.off != 0 || b.off != 0 || b.line == a.line {
-			a = pos{a.line, 0}
-		}
-		end := pos{b.line + 1, 0}
-		if end.line >= len(lines) {
-			end = last
-		}
-		d.sel = selection{side: 1, a: a, b: end}
-		d.reveal = true
-	case editor.SelectNext, editor.SelectPrevious:
-		all, prim := d.cursors()
-		d.setCursors(d.nextCursors(all, prim, cmd == editor.SelectPrevious))
-	case editor.SelectAllMatches, editor.AddCursorAbove, editor.AddCursorBelow, editor.SplitSelectionIntoLines,
-		editor.SelectLarger, editor.SelectSmaller, editor.UndoSelection, editor.RedoSelection, editor.DuplicateSelection,
-		editor.UseSelectionForFind, editor.FindInSelection, editor.NextHunk, editor.PreviousHunk:
-		return d.selCommand(cmd, g, s)
 	case editor.Uppercase, editor.Lowercase, editor.TitleCase, editor.SnakeCase, editor.KebabCase, editor.CamelCase,
 		editor.PascalCase:
 		d.convertCase(s, caseFunc(cmd))
-	case editor.SortLines, editor.SortLinesCaseInsensitive, editor.ReverseLines, editor.UniqueLines:
-		d.manipLines(s, lineFunc(cmd))
 	case editor.Undo, editor.Redo:
 		d.hist.undo(s, cmd == editor.Redo)
 	case editor.Cancel:
@@ -253,6 +148,118 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 			return false
 		}
 		d.moveTo(d.sel.b, false)
+	case editor.Transpose:
+		d.transpose(s, c)
+	case editor.ToggleComment:
+		return d.toggleComment(s)
+	case editor.ToggleBlockComment:
+		return d.toggleBlockComment(s)
+	case editor.ScrollCursorCenter:
+		if i := d.rowOfLine(1, c.line); i >= 0 {
+			d.ScrollY = max(0, float32(d.wrap.top(i))*g.lh-g.h/2)
+		}
+	case editor.ScrollLineUp:
+		d.ScrollY -= g.lh
+	case editor.ScrollLineDown:
+		d.ScrollY += g.lh
+	default:
+		return cmd != editor.NoCommand && s.Fallback != nil && s.Fallback(cmd)
+	}
+	return true
+}
+
+// command 是正在光标 c 上做的一个编辑器命令。move、sel、delete、line 各做一类，不是那一类的返回 false。
+type command struct {
+	d   *Diff
+	cmd editor.Command
+	c   pos
+	g   geom
+	s   *Style
+}
+
+// extends 是带着选的挪光标命令。
+func (r command) extends() bool {
+	switch r.cmd {
+	case editor.SelectLeft, editor.SelectRight, editor.SelectUp, editor.SelectDown, editor.SelectWordLeft, editor.SelectSubwordLeft,
+		editor.SelectWordRight, editor.SelectSubwordRight, editor.SelectLineStart, editor.SelectLineEnd, editor.SelectDocStart,
+		editor.SelectDocEnd, editor.SelectParagraphUp, editor.SelectParagraphDown, editor.SelectPageUp, editor.SelectPageDown:
+		return true
+	}
+	return false
+}
+
+// move 挪光标（连着带选的）：从 c 挪到 to。
+func (r command) move() bool {
+	d, c, g, s := r.d, r.c, r.g, r.s
+	lines, sel := d.lines[1], r.extends()
+	a, b := d.sel.span()
+	page := max(1, int((g.h-2*g.lh)/max(g.lh, 1)))
+	to := c
+	switch r.cmd {
+	case editor.MoveLeft, editor.SelectLeft:
+		if to = d.left(c); !sel && !d.sel.empty() { // 有选中的字：收到前头
+			to = a
+		}
+	case editor.MoveRight, editor.SelectRight:
+		if to = d.right(c); !sel && !d.sel.empty() {
+			to = b
+		}
+	case editor.MoveUp, editor.SelectUp:
+		d.vertical(c, -1, sel, s)
+		return true
+	case editor.MoveDown, editor.SelectDown:
+		d.vertical(c, 1, sel, s)
+		return true
+	case editor.MovePageUp, editor.SelectPageUp:
+		d.ScrollY -= float32(page) * g.lh
+		d.vertical(c, -page, sel, s)
+		return true
+	case editor.MovePageDown, editor.SelectPageDown:
+		d.ScrollY += float32(page) * g.lh
+		d.vertical(c, page, sel, s)
+		return true
+	case editor.MoveWordLeft, editor.MoveSubwordLeft, editor.SelectWordLeft, editor.SelectSubwordLeft:
+		to = d.wordLeft(c)
+	case editor.MoveWordRight, editor.MoveSubwordRight, editor.SelectWordRight, editor.SelectSubwordRight:
+		to = d.wordRight(c)
+	case editor.MoveLineStart, editor.SelectLineStart:
+		to.off = d.home(c)
+	case editor.MoveLineEnd, editor.SelectLineEnd:
+		to.off = len(lines[c.line])
+	case editor.MoveDocStart, editor.SelectDocStart:
+		to = pos{}
+	case editor.MoveDocEnd, editor.SelectDocEnd:
+		to = pos{len(lines) - 1, len(lines[len(lines)-1])}
+	case editor.MoveParagraphUp, editor.SelectParagraphUp:
+		to = d.paragraph(c, -1)
+	case editor.MoveParagraphDown, editor.SelectParagraphDown:
+		to = d.paragraph(c, 1)
+	case editor.MoveToBracket, editor.SelectToBracket:
+		at, m, ok := d.matchBracket(1, c)
+		switch {
+		case !ok:
+			return true
+		case r.cmd == editor.MoveToBracket:
+			to = m
+		default: // 连着两个括号一起选
+			if m.less(at) {
+				at, m = m, at
+			}
+			d.sel = selection{side: 1, a: at, b: d.right(m)}
+			d.reveal = true
+			return true
+		}
+	default:
+		return false
+	}
+	d.moveTo(to, sel)
+	return true
+}
+
+// delete 删字：有选中的字时删选中的，没有时从光标删到哪看命令。
+func (r command) delete() bool {
+	d, c, s := r.d, r.c, r.s
+	switch r.cmd {
 	case editor.Backspace:
 		switch {
 		case !d.sel.empty():
@@ -275,69 +282,76 @@ func (d *Diff) runEdit(cmd editor.Command, c pos, g geom, s *Style) bool {
 	case editor.DeleteToLineStart:
 		d.deleteTo(s, pos{c.line, 0})
 	case editor.DeleteToLineEnd:
-		d.deleteTo(s, pos{c.line, len(lines[c.line])})
+		d.deleteTo(s, pos{c.line, len(d.lines[1][c.line])})
 	case editor.CutToLineEnd: // ⌃K：剪到行尾，已经在行尾时剪掉换行
-		e := pos{c.line, len(lines[c.line])}
-		if c.off == e.off {
-			e = d.right(c)
+		r.cut()
+	default:
+		return false
+	}
+	return true
+}
+
+// cut 把选中的字（没选时从光标到行尾，已经在行尾时是换行）剪进剪贴板；几个光标时先攒着（cutParts）。
+func (r command) cut() {
+	d, c, s := r.d, r.c, r.s
+	e := pos{c.line, len(d.lines[1][c.line])}
+	if c == e {
+		e = d.right(c)
+	}
+	if !d.sel.empty() {
+		c, e = d.sel.span()
+	}
+	if s.Copy != nil && c != e {
+		d.sel = selection{side: 1, a: c, b: e}
+		if d.inMulti {
+			d.cutParts = append(d.cutParts, d.Selected())
+		} else {
+			s.Copy(d.Selected())
 		}
-		if !d.sel.empty() {
-			c, e = a, b
-		}
-		if s.Copy != nil && c != e {
-			d.sel = selection{side: 1, a: c, b: e}
-			if d.inMulti {
-				d.cutParts = append(d.cutParts, d.Selected())
-			} else {
-				s.Copy(d.Selected())
-			}
-		}
-		d.replace(s, c, e, "", editOther)
-	case editor.DeleteLine:
-		d.deleteLines(s)
+	}
+	d.replace(s, c, e, "", editOther)
+}
+
+// line 按行改：换行、缩进、挪行、复制行、删行……。
+func (r command) line() bool {
+	d, c, s := r.d, r.c, r.s
+	line := d.lines[1][c.line]
+	switch r.cmd {
 	case editor.Newline:
 		d.newline(s)
 	case editor.NewlineBelow:
-		ind := indentOf(lines[c.line])
-		d.replace(s, pos{c.line, len(lines[c.line])}, pos{c.line, len(lines[c.line])}, "\n"+ind, editOther)
+		end := pos{c.line, len(line)}
+		d.replace(s, end, end, "\n"+indentOf(line), editOther)
 	case editor.NewlineAbove:
-		ind := indentOf(lines[c.line])
-		d.replace(s, pos{c.line, 0}, pos{c.line, 0}, ind+"\n", editOther)
-		d.sel = selection{side: 1, a: pos{c.line, len(ind)}, b: pos{c.line, len(ind)}}
-	case editor.MoveLinesUp, editor.MoveLinesDown:
-		d.moveLines(s, map[bool]int{true: -1, false: 1}[cmd == editor.MoveLinesUp])
+		start, ind := pos{c.line, 0}, indentOf(line)
+		d.replace(s, start, start, ind+"\n", editOther)
+		p := pos{c.line, len(ind)}
+		d.sel = selection{side: 1, a: p, b: p}
+	case editor.DeleteLine:
+		d.deleteLines(s)
+	case editor.MoveLinesUp:
+		d.moveLines(s, -1)
+	case editor.MoveLinesDown:
+		d.moveLines(s, 1)
 	case editor.DuplicateLinesUp, editor.DuplicateLinesDown:
-		d.duplicateLines(s, cmd == editor.DuplicateLinesDown)
+		d.duplicateLines(s, r.cmd == editor.DuplicateLinesDown)
 	case editor.JoinLines:
 		d.joinLines(s)
-	case editor.Transpose:
-		d.transpose(s, c)
+	case editor.SortLines, editor.SortLinesCaseInsensitive, editor.ReverseLines, editor.UniqueLines:
+		d.manipLines(s, lineFunc(r.cmd))
 	case editor.Tab:
-		if a.line != b.line {
+		if a, b := d.sel.span(); a.line == b.line {
+			d.typeText(s, d.indentAt(s, a, d.indentUnit(s)), editTyping)
+		} else {
 			d.indentLines(s, 1)
-			break
 		}
-		d.typeText(s, d.indentAt(s, a, d.guide.indentUnit(s)), editTyping)
 	case editor.Indent:
 		d.indentLines(s, 1)
 	case editor.Outdent, editor.Backtab:
 		d.indentLines(s, -1)
-	case editor.ToggleComment:
-		return d.toggleComment(s)
-	case editor.ToggleBlockComment:
-		return d.toggleBlockComment(s)
 	case editor.TrimTrailingWhitespace:
 		d.trimTrailing(s)
-	case editor.ScrollCursorCenter:
-		if i := d.rowOfLine(1, c.line); i >= 0 {
-			d.ScrollY = max(0, float32(d.wrap.top(i))*g.lh-g.h/2)
-		}
-	case editor.ScrollLineUp, editor.ScrollLineDown:
-		d.ScrollY += map[bool]float32{true: -g.lh, false: g.lh}[cmd == editor.ScrollLineUp]
 	default:
-		if cmd != editor.NoCommand && s.Fallback != nil {
-			return s.Fallback(cmd)
-		}
 		return false
 	}
 	return true
@@ -372,10 +386,6 @@ func (d *editLayer) lineSpan() (l0, l1 int) { return spanLines(d.sel) }
 // rewriteLines 把新的一边第 l0 到 l1 行换成 out（一步撤销）；选中的字两头按那一行在 at[k] 处多出 / 少了的字挪
 // （at 为 nil 时光标放在 out 最后一行的行尾）。
 func (d *Diff) rewriteLines(s *Style, l0, l1 int, out []string, at []int) {
-	if d.batchOn {
-		d.batchAbort = true
-		return
-	}
 	old := slices.Clone(d.lines[1][l0 : l1+1])
 	sel := d.sel
 	d.replace(s, pos{l0, 0}, pos{l1, len(d.lines[1][l1])}, strings.Join(out, "\n"), editOther)
@@ -417,7 +427,7 @@ func (d *diffLayer) indentUnit(s *Style) string {
 	return "\t"
 }
 
-// indentAt 是在 p 按 Tab 打进去的：用 Tab 缩进时是一个 Tab，用空格时补到下一格。u 是缓存好的一级缩进。
+// indentAt 是在 p 按 Tab 打进去的：用 Tab 缩进时是一个 Tab，用空格时补到下一格。u 是缩进一级打什么。
 func (d *diffLayer) indentAt(s *Style, p pos, u string) string {
 	if u == "\t" {
 		return u
@@ -437,7 +447,7 @@ func (d *diffLayer) indentAt(s *Style, p pos, u string) string {
 // indentLines 给选中的几行（没选是光标那一行）加（dir 1）/ 减（-1）一级缩进；空行不加。
 func (d *Diff) indentLines(s *Style, dir int) {
 	l0, l1 := d.lineSpan()
-	u := d.guide.indentUnit(s)
+	u := d.indentUnit(s)
 	step := len(u)
 	if u == "\t" {
 		step = s.tabSize()
@@ -574,7 +584,7 @@ func (d *Diff) newline(s *Style) {
 	ind := indentOf(before)
 	text := "\n" + ind
 	if d.opensIndent(before) {
-		u := d.guide.indentUnit(s)
+		u := d.indentUnit(s)
 		if d.closesFirst(after) {
 			d.replace(s, a, b, "\n"+ind+u+"\n"+ind, editOther)
 			p := pos{a.line + 1, len(ind + u)}
@@ -738,16 +748,6 @@ func wordRune(t string) bool {
 
 // alignCloser 在刚打了右括号、它前面只有空白时，把这一行的缩进改成配对的左括号那一行的。
 func (d *Diff) alignCloser(s *Style) {
-	if d.batchOn {
-		// 批量模式下右括号还没写进缓冲区，若有任意光标所在行前面全是空白则退回逐光标模式以正确对齐。
-		if len(d.batch) > 0 {
-			last := d.batch[len(d.batch)-1]
-			if strings.TrimSpace(d.lines[1][last.a.line][:last.a.off]) == "" {
-				d.batchAbort = true
-			}
-		}
-		return
-	}
 	c := d.sel.b
 	t := d.lines[1][c.line]
 	if c.off == 0 || strings.TrimSpace(t[:c.off-1]) != "" {

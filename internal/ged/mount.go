@@ -131,7 +131,7 @@ func (m *mount) refresh() {
 	if d.nav.cur >= len(d.nav.list) {
 		d.nav.cur = -1
 	}
-	d.setStyle(m.next)
+	d.style = m.next
 	st := &d.style
 	d.wrap.set(st.Wrap)
 	d.editable, d.buf = st.Buf != nil && !st.ReadOnly, st.Buf
@@ -261,9 +261,6 @@ func place(el wui.Element, r wui.Rect) { el.Place(r.X, r.Y, r.W, r.H) }
 // 让按钮该换地方时，再来一次。
 func (m *mount) draw(p *wui.Painter, r wui.Rect) {
 	d := m.d
-	if !d.hasStyle() {
-		return
-	}
 	st := &d.style
 	g := d.geom(st, r.W, r.H, p.Scale())
 	again := d.lh != g.lh
@@ -287,7 +284,7 @@ func (m *mount) draw(p *wui.Painter, r wui.Rect) {
 func (m *mount) send(ev InputEvent) bool {
 	d := m.d
 	st := &d.style
-	if d.m != m || !d.hasStyle() {
+	if d.m != m {
 		return false
 	}
 	took := st.Intercept != nil && st.Intercept(ev)

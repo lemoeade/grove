@@ -208,11 +208,17 @@ func TestIndentWidth(t *testing.T) {
 		{"x\t", 4, 0},
 	}
 	for _, c := range cases {
-		if got := indentWidth(c.s, c.tab); got != c.want {
-			t.Errorf("indentWidth(%q, %d) = %d，要 %d", c.s, c.tab, got, c.want)
+		s := c.s + "y"
+		if got := indentCols(s, c.tab); got != c.want {
+			t.Errorf("indentCols(%q, %d) = %d，要 %d", s, c.tab, got, c.want)
 		}
-		if got := indentOf(c.s + "y"); indentWidth(got, c.tab) != c.want {
-			t.Errorf("indentOf(%q) = %q 宽度不对", c.s+"y", got)
+		if got := indentOf(s); indentCols(got+"y", c.tab) != c.want {
+			t.Errorf("indentOf(%q) = %q 宽度不对", s, got)
+		}
+	}
+	for _, s := range []string{"", " \t", "  \r"} { // 整行空白
+		if got := indentCols(s, 4); got != -1 {
+			t.Errorf("indentCols(%q) = %d，要 -1", s, got)
 		}
 	}
 }
@@ -258,7 +264,7 @@ func TestLineMapped(t *testing.T) {
 		{"行号超出原来的", pos{3, 0}, 0, []string{"a"}, []string{"a"}, pos{}},
 	}
 	for _, c := range cases {
-		if got := lineMapped(c.p, c.shift, c.old, c.now); got != c.want {
+		if got := lineMapped(c.p, c.shift, 0, c.old, c.now); got != c.want {
 			t.Errorf("%s：lineMapped(%v, %d) = %v，要 %v", c.name, c.p, c.shift, got, c.want)
 		}
 	}

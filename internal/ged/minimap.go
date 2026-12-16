@@ -1,88 +1,27 @@
 package ged
 
 import (
-	"unicode/utf8"
-
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // 小地图：单栏编辑器右边、概览条左边的一条缩略图（照 VS Code 的 minimap）。每行 mmLH 高，每个字 mmCW 宽，
 // 按词的颜色画成细条（空白不画）；整个文件比小地图高时它跟着编辑器按比例滚（编辑器滚到底它也到底）。
 // 当前一屏的那块（滑块）一直淡淡地画着，指针在上面时深一档；按在滑块上拖着滚，按在别处先把滑块挪到指针下、接着拖。
 const (
-	minimapW    = 100  // 多宽（VS Code 默认一行最多画 120 个字，常见的宽差不多这么多）
-	minimapMinW = 480  // 编辑器比这窄就不画
-	mmLH        = 2    // 一行多高
-	mmCW        = 1    // 一个字多宽（VS Code 的 minimap.scale 1）
-	mmPad       = 2    // 左边空多少
-	mmCacheCap  = 4096 // 小地图缓存条目上限（超出按视口距离淘汰远离 ±600 行的条目）
+	minimapW    = 100 // 多宽（VS Code 默认一行最多画 120 个字，常见的宽差不多这么多）
+	minimapMinW = 480 // 编辑器比这窄就不画
+	mmLH        = 2   // 一行多高
+	mmCW        = 1   // 一个字多宽（VS Code 的 minimap.scale 1）
+	mmPad       = 2   // 左边空多少
 )
 
 // minimap 是小地图：指针在不在上面、拖着滑块没有，和每行细条的缓存。
 type minimap struct {
 	d        *Diff
 	on, drag bool
-	off      float32 // 拖的时候指针离滑块顶多远
-	lines    map[int]mmLine
-}
-
-// dropFrom 扔掉第 first 行及之后的小地图缓存，避免编辑或缩行后继续钉住旧行字符串。
-func (mm *minimap) dropFrom(first int) {
-	if len(mm.lines) == 0 {
-		return
-	}
-	if first <= 0 {
-		mm.lines = nil
-		return
-	}
-	for k := range mm.lines {
-		if k >= first {
-			delete(mm.lines, k)
-		}
-	}
-}
-
-// applyEdit 在增量分词收敛后精确作废脏行并平移下方小地图缓存键：
-// delta == 0 时只删 [at, dirtyEnd)（单行编辑 O(1) 不遍历 map）；
-// delta != 0 时删 [at, dirtyEnd-delta) 并把 >= dirtyEnd-delta 的键平移 delta。
-func (mm *minimap) applyEdit(at, del, add, dirtyEnd int) {
-	if len(mm.lines) == 0 {
-		return
-	}
-	delta := add - del
-	if delta == 0 {
-		if dirtyEnd-at <= 64 {
-			for line := at; line < dirtyEnd; line++ {
-				delete(mm.lines, line)
-			}
-			return
-		}
-		for k := range mm.lines {
-			if k >= at && k < dirtyEnd {
-				delete(mm.lines, k)
-			}
-		}
-		return
-	}
-	oldCleanStart := dirtyEnd - delta
-	type moved struct {
-		k int
-		v mmLine
-	}
-	var shift []moved
-	for k, v := range mm.lines {
-		if k >= at && k < oldCleanStart {
-			delete(mm.lines, k)
-		} else if k >= oldCleanStart {
-			delete(mm.lines, k)
-			shift = append(shift, moved{k + delta, v})
-		}
-	}
-	for _, m := range shift {
-		mm.lines[m.k] = m.v
-	}
+	off      float32        // 拖的时候指针离滑块顶多远
+	lines    map[int]mmLine // 每行的细条：字、行首的分词状态没变就还是它
 }
 
 type mmLine struct {
@@ -128,85 +67,51 @@ func (mm *minimap) slider(g geom) (top, h float32) {
 	return top, h
 }
 
-// runs 是第 line 行在小地图上的细条；按行的字和行首的分词状态缓存（超限按视口距离部分淘汰，留住 ±600 行）。
+// runs 是第 line 行在小地图上的细条。
 func (mm *minimap) runs(line int, s *Style) []mmRun {
 	d := mm.d
 	src := clean(d.lines[1][line])
 	st, _, ready := d.stateNow(1, line)
-	tk := ready && d.lang != nil && d.lang.Tokenizer != nil
 	if c, ok := mm.lines[line]; ok && ready && c.src == src && c.state == st {
 		return c.runs
 	}
-	if mm.lines == nil {
-		mm.lines = make(map[int]mmLine, 256)
-	} else if len(mm.lines) > mmCacheCap {
-		for ek := range mm.lines {
-			if ek < line-600 || ek > line+600 {
-				delete(mm.lines, ek)
-				if len(mm.lines) <= mmCacheCap/2 {
-					break
-				}
-			}
-		}
-		if len(mm.lines) > mmCacheCap/2 {
-			for ek := range mm.lines {
-				if ek < line-200 || ek > line+200 {
-					delete(mm.lines, ek)
-					if len(mm.lines) <= mmCacheCap/2 {
-						break
-					}
-				}
-			}
-		}
+	d.toks = d.toks[:0]
+	if ready && d.lang != nil && d.lang.Tokenizer != nil {
+		d.toks, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks)
 	}
-	ct := s.Code
 	var runs []mmRun
-	if len(src) > 0 {
-		var ts []editor.Token
-		if tk {
-			ts, _ = d.lang.Tokenizer.Tokenize(src, st, d.toks[:0])
-			d.toks = ts
+	tab, toks := s.tabSize(), d.toks
+	col := 0
+	for i, r := range src {
+		if col >= (minimapW-mmPad)/mmCW {
+			break
 		}
-		tab := s.tabSize()
-		maxCols := int(float32(minimapW-mmPad) / mmCW)
-		col, ti := 0, 0
-		defaultCol := ct.Text.Alpha(0.75)
-		curTokIdx := -1
-		curTokCol := defaultCol
-		for i := 0; i < len(src) && col < maxCols; {
-			ch := src[i]
-			w := 1
-			if ch >= 0x80 {
-				_, w = utf8.DecodeRuneInString(src[i:])
+		switch r {
+		case '\t':
+			col += tab - col%tab
+		case ' ':
+			col++
+		default:
+			for len(toks) > 0 && toks[0].End <= i {
+				toks = toks[1:]
 			}
-			switch ch {
-			case '\t':
-				col += tab - col%tab
-			case ' ':
-				col++
-			default:
-				for ti < len(ts) && ts[ti].End <= i {
-					ti++
-				}
-				c := defaultCol
-				if ti < len(ts) {
-					if ti != curTokIdx {
-						curTokIdx = ti
-						curTokCol = ct.TokenColor(ts[ti].Kind).Alpha(0.75)
-					}
-					c = curTokCol
-				}
-				if n := len(runs); n > 0 && runs[n-1].c1 == float32(col) && runs[n-1].col == c {
-					runs[n-1].c1++
-				} else {
-					runs = append(runs, mmRun{float32(col), float32(col + 1), c})
-				}
-				col++
+			c := s.Code.Text
+			if len(toks) > 0 {
+				c = s.Code.TokenColor(toks[0].Kind)
 			}
-			i += w
+			c = c.Alpha(0.75)
+			if n := len(runs); n > 0 && runs[n-1].c1 == float32(col) && runs[n-1].col == c {
+				runs[n-1].c1++
+			} else {
+				runs = append(runs, mmRun{float32(col), float32(col + 1), c})
+			}
+			col++
 		}
 	}
 	if ready {
+		if mm.lines == nil || len(mm.lines) > 4096 { // 一屏四五百行
+			mm.lines = map[int]mmLine{}
+		}
 		mm.lines[line] = mmLine{src, st, runs}
 	}
 	return runs
@@ -222,18 +127,10 @@ func (mm *minimap) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 	scroll := mm.scroll(g)
 	right := box.X + box.W
 	first := d.wrap.rowIndex(max(0, int(scroll/mmLH)))
-	curTop := d.wrap.top(first)
-	wrapOn := d.wrap.on
-	nrows := d.nrows()
-	for i := first; i < nrows; i++ {
-		y := box.Y + float32(curTop)*mmLH - scroll
+	for i := first; i < d.nrows(); i++ {
+		y := box.Y + float32(d.wrap.top(i))*mmLH - scroll
 		if y >= box.Y+box.H {
 			break
-		}
-		if wrapOn {
-			curTop += int(d.wrap.tops.n[i])
-		} else {
-			curTop++
 		}
 		row := d.row(i)
 		if row.Kind == Fold || row.New < 0 || row.New >= len(d.lines[1]) {
@@ -311,7 +208,7 @@ func (mm *minimap) input(ev InputEvent, g geom) (took, handled bool) {
 
 // Minimap 是小地图在本地坐标里的位置（没有时 W 为 0）。给测试用。
 func (d *Diff) Minimap() wui.Rect {
-	if !d.hasStyle() || d.w <= 0 {
+	if d.w <= 0 {
 		return wui.Rect{}
 	}
 	return d.geomNow(&d.style).mm

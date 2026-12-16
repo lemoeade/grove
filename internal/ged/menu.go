@@ -162,7 +162,7 @@ func (cm *ContextMenu) SpotLine() (string, bool) {
 
 // Run 执行编辑菜单的命令（"copy" "cut" "paste" "selectAll" "undo" "redo"），和菜单栏的一样；没接返回 false。
 func (d *Diff) Run(cmd string) bool {
-	if !d.hasStyle() || d.w <= 0 {
+	if d.w <= 0 {
 		return false
 	}
 	d.focus = true
