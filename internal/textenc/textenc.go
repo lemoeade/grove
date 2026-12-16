@@ -272,11 +272,8 @@ func decodeAs(data []byte, want Encoding, str func([]byte) string) Decoded {
 
 // clean 按 enc 解 data，解得通、结果里没有替换字符才 ok。
 func clean(enc Encoding, data []byte) (string, bool) {
-	b, ok := cleanBytes(enc, data)
-	if !ok {
-		return "", false
-	}
-	return string(b), true
+	b, ok := cleanBytes(enc, data, false)
+	return string(b), ok
 }
 
 // cleanChunk 是 cleanBytes 每一段最多解出来的字节。
@@ -284,31 +281,20 @@ const cleanChunk = 4 << 10
 
 // cleanBytes 是 clean 的 []byte 版：一段一段地解，一出现替换字符就停。pickCJK 挨个试的时候，解不通的多半在前几 KB 就露馅，
 // 不用解完（搜索要给每个不是 UTF-8 的文件认编码，量 10 KB 的中文，四种都试从约 157 µs 降到约 99 µs；再加上 pickFrom 的跳过约 34 µs）。
-// 按需增长容量，大文件尽早失败时不多分配大块内存。
-func cleanBytes(enc Encoding, data []byte) ([]byte, bool) {
-	return cleanBytesMode(enc, data, false)
-}
-
-// cleanBytesMode 在 partial 为 true 时允许末尾有最多 3 字节未收尾的多字节字符（64 KB 样本里没找到 < 0x30 的切点时）。
-func cleanBytesMode(enc Encoding, data []byte, partial bool) ([]byte, bool) {
+// cut 是 data 可能切在一个字中间：末尾不够一个字的几个字节不算解不通。
+func cleanBytes(enc Encoding, data []byte, cut bool) ([]byte, bool) {
 	dec := enc.codec().NewDecoder()
-	chunk := cleanChunk
-	if len(data) < cleanChunk/3 {
-		chunk = max(len(data)*3, 64)
-	}
-	out := make([]byte, 0, chunk)
+	var out []byte
 	for {
-		out = slices.Grow(out, chunk)
-		dst := out[len(out) : len(out)+chunk]
-		n, m, err := dec.Transform(dst, data, !partial)
+		out = slices.Grow(out, cleanChunk)
+		dst := out[len(out) : len(out)+cleanChunk]
+		n, m, err := dec.Transform(dst, data, !cut)
 		if bytes.ContainsRune(dst[:n], utf8.RuneError) {
 			return nil, false
 		}
 		out, data = out[:len(out)+n], data[m:]
 		switch {
-		case err == nil:
-			return out, true
-		case partial && err == transform.ErrShortSrc && len(data) < 4:
+		case err == nil, cut && err == transform.ErrShortSrc:
 			return out, true
 		case err != transform.ErrShortDst:
 			return nil, false
@@ -418,19 +404,14 @@ func pickCJK(data []byte) (string, Encoding) {
 // （TestPickSkip 比对两种），中文的 GB18030 只解一遍（搜索要给每个不是 UTF-8 的文件认编码）。
 // 没解的排在后面的先后照旧：样本是整份的开头、切在 ASCII 后面，整份解得通样本就解得通，后面直接整份试。
 func pickFrom(data []byte, skip bool) (string, Encoding) {
-	sample := data
-	partial := false
-	if len(sample) > cjkSample {
-		sample = sample[:cjkSample]
-		cut := false
-		for i := len(sample) - 1; i > 0; i-- {
-			if sample[i] < 0x30 {
-				sample = sample[:i+1]
-				cut = true
-				break
-			}
+	sample, cut := data, false // cut：样本里没有 0x30 以下的字节，可能切在一个字中间
+	if len(data) > cjkSample {
+		sample = data[:cjkSample]
+		if i := bytes.LastIndexFunc(sample, func(r rune) bool { return r < 0x30 }); i > 0 {
+			sample = sample[:i+1]
+		} else {
+			cut = true
 		}
-		partial = !cut
 	}
 	var ok, skipped []Encoding
 	texts := map[Encoding][]byte{}
@@ -439,7 +420,7 @@ func pickFrom(data []byte, skip bool) (string, Encoding) {
 			skipped = append(skipped, enc)
 			continue
 		}
-		if s, good := cleanBytesMode(enc, sample, partial); good {
+		if s, good := cleanBytes(enc, sample, cut); good {
 			ok = append(ok, enc)
 			texts[enc] = s
 		}
