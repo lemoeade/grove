@@ -355,3 +355,52 @@ func TestCatfileGitRefusesError(t *testing.T) {
 		t.Fatalf("要 git 的原因（bad config），拿到的是：%v", err)
 	}
 }
+
+// 不是当前用户的仓库不起常驻进程：它带着 --git-dir，git 就不核对所有者了（safe.directory），会照着别人仓库里的配置做事。
+// 交给单次的 cat-file，报的是 git 自己的 dubious ownership。root、.git、git 目录哪个是别人的都算。
+func TestCatfileOtherOwner(t *testing.T) {
+	r := testutil.NewRepo(t, "catfile-owner")
+	r.Write("a.txt", "a\n")
+	r.Commit("init")
+	wt := RealPath(t.TempDir()) + "/wt"
+	r.Git("worktree", "add", "-q", "-b", "w", wt)
+	ctx := context.Background()
+	real := ownedByUser
+	t.Cleanup(func() { ownedByUser = real; ClosePool(r.Root); ClosePool(wt) })
+
+	// git 当所有仓库都是别人的；机器上配的 safe.directory 不算
+	t.Setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
+	for name, root := range map[string]string{"普通仓库": r.Root, "链接的工作树": wt} {
+		gitDir, _, ok := gitDirsOnDisk(root)
+		if !ok {
+			t.Fatalf("%s：没找到 git 目录", name)
+		}
+		for _, other := range []string{RealPath(root), filepath.Join(root, ".git"), gitDir} {
+			ownedByUser = func(p string) bool { return p != other && real(p) }
+			b, err := readBlob(ctx, root, "HEAD:a.txt", MaxDiffBytes)
+			if err == nil || !strings.Contains(err.Error(), "dubious ownership") {
+				t.Errorf("%s，%s 是别人的：读到 %q，%v；要 git 的 dubious ownership", name, other, b, err)
+			}
+			if n := len(idleReaders(root)); n != 0 {
+				t.Errorf("%s，%s 是别人的：留了 %d 个常驻进程", name, other, n)
+			}
+			ClosePool(root)
+		}
+	}
+}
+
+func TestOwnedByUser(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("root（或者 Windows）：/ 也是自己的，或者不比")
+	}
+	if dir := t.TempDir(); !ownedByUser(dir) {
+		t.Errorf("%s 是刚建的，应该是自己的", dir)
+	}
+	for _, p := range []string{"/", filepath.Join(t.TempDir(), "none")} {
+		if ownedByUser(p) {
+			t.Errorf("%s 不是自己的", p)
+		}
+	}
+}

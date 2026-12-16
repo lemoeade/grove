@@ -234,7 +234,9 @@ Before the index is read again its file is checked, and the process replaced if 
 command runs, no process is kept for the repository or any worktree sharing its objects (`BeginBlobWrite`): an open pack
 file can't be deleted on Windows. Their working directory is the system's temporary one, so they never hold a repository's
 folder. When such a process can't be started or breaks off, a single `git cat-file blob` answers instead, with git's own
-error message.
+error message. The same goes for a repository whose folder, `.git` or git directory belongs to another user, and for every
+repository on Windows, where owners aren't compared: the open process is started with `--git-dir`, which skips git's own
+ownership check (`safe.directory`).
 
 The old side of an unstaged change is the index entry of `OldName` (`:<old path>`), which differs from the path for a
 rename git reports in the working tree (`git mv` then edit, a rename recorded with `git add -N`).

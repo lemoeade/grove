@@ -103,6 +103,12 @@ func TestReadStatusPathsOracle(t *testing.T) {
 	}
 	check("已跟踪目录删除未跟踪文件", []string{"a/extra.txt"})
 
+	// 不再跟踪、文件还在：已暂存的删除和未跟踪的各算一条
+	r.Git("rm", "-q", "--cached", "root.txt")
+	check("git rm --cached", []string{"root.txt"})
+	r.Git("add", "root.txt")
+	check("又加回来", []string{"root.txt"})
+
 	// 7. 全新未跟踪目录：按文件路径触发折叠（必须回退并折叠成 newdir/），再修改其内文件，最后删掉
 	r.Write("newdir/sub/f.txt", "nd-1\n")
 	check("全新未跟踪目录(文件路径)", []string{"newdir/sub/f.txt"})

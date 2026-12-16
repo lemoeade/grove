@@ -307,11 +307,11 @@ func mergeStatus(prev, scoped Status, paths []string) Status {
 	}
 	st := Status{Branch: scoped.Branch, HeadOID: scoped.HeadOID, Ahead: scoped.Ahead, Behind: scoped.Behind, HasAB: scoped.HasAB}
 	g.fill(&st)
-	seen := map[string]bool{}
-	for _, ch := range st.Changes {
-		seen[ch.Path] = true
+	tracked := map[string]bool{}
+	for _, ch := range slices.Concat(g.staged, g.unstaged) {
+		tracked[ch.Path] = true
 	}
-	st.Count = len(seen)
+	st.Count = len(tracked) + len(g.untracked) // git rm --cached 之后文件还在：同一个路径 git 列两行
 	return st
 }
 

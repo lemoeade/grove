@@ -19,10 +19,11 @@ import (
 )
 
 // 这个文件读 blob（diff 的两边、编辑器的基准版本）。起一个 git 要二十毫秒上下，问一个开着的 git cat-file --batch 不到一毫秒，
-// 所以读完的进程留一会儿给下一次用。留着它要当心三件事：
+// 所以读完的进程留一会儿给下一次用。留着它要当心四件事：
 //   - 它把索引读进了内存：索引变了就换一个（见 stale）；
 //   - 它开着包文件，Windows 上 gc / repack（fetch、pull 之后也会自己跑）就删不掉旧包：有写命令在跑时一个都不留（BeginBlobWrite）；
-//   - 它的工作目录固定在系统临时目录，不占着仓库的目录，不然工作树删不掉。
+//   - 它的工作目录固定在系统临时目录，不占着仓库的目录，不然工作树删不掉；
+//   - 它带着 --git-dir，git 不核对仓库的所有者：不是自己的仓库不起（见 ownGitDirs）。Windows 上没比所有者，现在都不起。
 
 const (
 	blobIdlePerRepo = 2                // 一个仓库最多留几个空闲的：diff 两边一起读
@@ -152,8 +153,8 @@ func (p *blobPool) start(ctx context.Context, root string) (*blobReader, error) 
 		return nil, ErrCanceled
 	}
 	r := &blobReader{root: root, busy: true}
-	var err error
-	if r.gitDir, r.commonDir, err = GitDirsCtx(ctx, root); err != nil {
+	var ok bool
+	if r.gitDir, r.commonDir, ok = ownGitDirs(ctx, root); !ok {
 		return nil, errReaderGone
 	}
 	p.mu.Lock()
@@ -166,6 +167,17 @@ func (p *blobPool) start(ctx context.Context, root string) (*blobReader, error) 
 		return nil, errReaderGone
 	}
 	return r, nil
+}
+
+// ownGitDirs 同 GitDirsCtx，只认当前用户自己的仓库：带着 --git-dir 起的 git 不核对仓库是谁的（safe.directory），
+// 会照着别人仓库里的配置做事（比如取缺的对象时跑里面写的命令）。比的和 git 一样：根目录、.git、git 目录的所有者。
+// 比不过的由单次的 git cat-file 在仓库里答，准不准读 git 自己定。
+func ownGitDirs(ctx context.Context, root string) (gitDir, commonDir string, ok bool) {
+	if !ownedByUser(RealPath(root)) || !ownedByUser(filepath.Join(root, ".git")) {
+		return "", "", false
+	}
+	gitDir, commonDir, err := GitDirsCtx(ctx, root)
+	return gitDir, commonDir, err == nil && ownedByUser(gitDir)
 }
 
 // put 还回来：clean 为真（答完了、没有剩下没读的）而且用不着扔时留着，不然关掉。
