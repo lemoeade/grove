@@ -14,7 +14,6 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
-	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -467,84 +466,96 @@ func (lm LSPMod) LSPServers() []LSPServerInfo {
 		}
 		return h.info
 	}
-	all := h.m.Status()
-	set := lm.a.W.Shared.Settings.LangServers
-	type entry struct {
-		in LSPServerInfo
-		sp lsp.Spec // 生效的样子（开着时和集合里的一样）；自定义的填得不对时为零
+	all, mem := h.m.Status(), lm.a.W.Proc.lastLSPMem()
+	var out []LSPServerInfo
+	for _, en := range lm.lspKnown() {
+		if en.in.Err == "" { // 自定义的填得不对（Clamp 过的设置里不会有）的只说错在哪
+			en.in.addProcs(all, mem)
+			if en.in.Err == "" && en.in.State == lsp.Idle && h.missing[en.in.Name] {
+				en.in.State = lsp.Missing
+			}
+			en.in.Taken = lm.lspTaken(en)
+			en.in.AllTaken = len(en.in.Exts) > 0 && len(en.in.Taken) == len(en.in.Exts)
+		}
+		out = append(out, en.in)
 	}
-	var list []entry
-	for _, base := range lm.a.W.Proc.LSPSpecs() {
-		e := set[base.Name]
-		sp := base
-		if c := strings.Fields(e.Cmd); len(c) > 0 {
+	h.info, h.infoAt, h.infoSet, h.dirty = out, time.Now(), lm.a.Ws.lsps.set, false
+	return out
+}
+
+// lspKnownServer 是内置表或设置里的一个服务器：in 先只有设置定的那些字段，sp 是生效的样子（开着时和集合里的一样），
+// 自定义的填得不对时为零。
+type lspKnownServer struct {
+	in LSPServerInfo
+	sp lsp.Spec
+}
+
+// lspKnown 列内置的（按内置表的顺序）和自定义的（按名字）。
+func (lm LSPMod) lspKnown() []lspKnownServer {
+	set := lm.a.W.Shared.Settings.LangServers
+	var list []lspKnownServer
+	for _, sp := range lm.a.W.Proc.LSPSpecs() {
+		e := set[sp.Name]
+		c := strings.Fields(e.Cmd)
+		if len(c) > 0 {
 			sp.Cmd = c
 		}
-		list = append(list, entry{LSPServerInfo{Name: base.Name, Langs: slices.Clone(base.Langs), On: e.On, Cmd: strings.Join(sp.Cmd, " "),
-			CmdSet: strings.TrimSpace(e.Cmd) != "", Exts: slices.Sorted(maps.Keys(base.LangIDs)), Install: base.Install, Extra: base.Extra}, sp})
+		list = append(list, lspKnownServer{LSPServerInfo{Name: sp.Name, Langs: slices.Clone(sp.Langs), On: e.On, State: lsp.Idle,
+			Cmd: strings.Join(sp.Cmd, " "), CmdSet: len(c) > 0, Exts: slices.Sorted(maps.Keys(sp.LangIDs)),
+			Install: sp.Install, Extra: sp.Extra}, sp})
 	}
 	for _, name := range slices.Sorted(maps.Keys(set)) {
 		e := set[name]
 		if !workspace.IsCustomServer(name, e) {
 			continue
 		}
-		in := LSPServerInfo{Name: name, On: e.On, Cmd: strings.Join(strings.Fields(e.Cmd), " "), Custom: true,
+		in := LSPServerInfo{Name: name, On: e.On, State: lsp.Idle, Cmd: strings.Join(strings.Fields(e.Cmd), " "), Custom: true,
 			Exts: slices.Clone(e.Exts), LangID: e.LangID}
 		sp, err := lsp.CustomSpec(e.Custom(name))
 		if err != nil {
-			in.Err, in.State = LSPCustomErrorText(err), lsp.Failed
-			list = append(list, entry{in, lsp.Spec{}})
+			in.Err, in.State, sp = LSPCustomErrorText(err), lsp.Failed, lsp.Spec{}
+		}
+		list = append(list, lspKnownServer{in, sp})
+	}
+	return list
+}
+
+// addProcs 从 all 里挑出它的进程填上；State、Pid 这些取最"活"的那个的。
+func (in *LSPServerInfo) addProcs(all []lsp.Status, mem map[int]LSPMem) {
+	rank := 99
+	for _, st := range all {
+		if st.Name != in.Name || strings.Join(st.Cmd, " ") != in.Cmd {
 			continue
 		}
-		list = append(list, entry{in, sp})
+		p := LSPProc{Pid: st.Pid, Root: st.Root, State: st.State, Folders: len(st.Folders), Docs: st.Docs, Progress: st.Progress, Mem: mem[st.Pid]}
+		if st.Err != nil {
+			p.Err = lspStatusErr(st.Err)
+		}
+		in.Procs = append(in.Procs, p)
+		in.Folders += len(st.Folders)
+		in.Docs += st.Docs
+		if r := stateRank(st.State); r < rank {
+			rank, in.State, in.Pid, in.Log = r, st.State, st.Pid, st.Stderr
+			in.Progress, in.Watching, in.Err = st.Progress, st.Watching, p.Err
+		}
 	}
-	mem := lm.a.W.Proc.lastLSPMem()
-	out := make([]LSPServerInfo, 0, len(list))
-	for _, en := range list {
-		in := en.in
-		if in.Err != "" { // 自定义的填得不对（Clamp 过的设置里不会有）
-			out = append(out, in)
-			continue
-		}
-		in.State = lsp.Idle
-		rank := 99
-		for _, st := range all {
-			if st.Name != in.Name || strings.Join(st.Cmd, " ") != in.Cmd {
-				continue
-			}
-			p := LSPProc{Pid: st.Pid, Root: st.Root, State: st.State, Folders: len(st.Folders), Docs: st.Docs, Progress: st.Progress, Mem: mem[st.Pid]}
-			if st.Err != nil {
-				p.Err = lspStatusErr(st.Err)
-			}
-			in.Procs = append(in.Procs, p)
-			in.Folders += len(st.Folders)
-			in.Docs += st.Docs
-			if r := stateRank(st.State); r < rank {
-				rank, in.State, in.Pid, in.Log = r, st.State, st.Pid, st.Stderr
-				in.Progress, in.Watching, in.Err = st.Progress, st.Watching, p.Err
-			}
-		}
-		slices.SortFunc(in.Procs, func(x, y LSPProc) int { return strings.Compare(x.Root, y.Root) })
-		if in.Err == "" && in.State == lsp.Idle && h.missing[in.Name] {
-			in.State = lsp.Missing
-		}
-		// 扩展名归谁：在生效集合里（关着的当它开着）按 lsp.Resolve 挑；附加的不归谁管
-		specs := lm.a.Ws.lsps.specs
-		if !lspHasSpec(specs, en.sp) {
-			specs = append(slices.Clone(specs), en.sp)
-		}
-		for _, ext := range in.Exts {
-			if in.Extra {
-				break
-			}
-			if by, ok := lsp.Resolve(specs, "f"+ext); ok && by.Name != in.Name {
-				in.Taken = append(in.Taken, LSPTaken{Ext: ext, By: by.Name})
-			}
-		}
-		in.AllTaken = len(in.Exts) > 0 && len(in.Taken) == len(in.Exts)
-		out = append(out, in)
+	slices.SortFunc(in.Procs, func(x, y LSPProc) int { return strings.Compare(x.Root, y.Root) })
+}
+
+// lspTaken 是 en 的扩展名里归别的服务器管的：在生效的集合里（关着的当它开着）按 lsp.Resolve 挑；附加的不归谁管。
+func (lm LSPMod) lspTaken(en lspKnownServer) (out []LSPTaken) {
+	if en.in.Extra {
+		return nil
 	}
-	h.info, h.infoAt, h.infoSet, h.dirty = out, time.Now(), lm.a.Ws.lsps.set, false
+	specs := lm.a.Ws.lsps.specs
+	if !lspHasSpec(specs, en.sp) {
+		specs = append(slices.Clone(specs), en.sp)
+	}
+	for _, ext := range en.in.Exts {
+		if by, ok := lsp.Resolve(specs, "f"+ext); ok && by.Name != en.in.Name {
+			out = append(out, LSPTaken{Ext: ext, By: by.Name})
+		}
+	}
 	return out
 }
 
@@ -802,9 +813,7 @@ func (lm LSPMod) edTabs() lspEdTabsDeps { return lm.a.Ed() }
 
 // lspHistDeps 是语言服务模块用的历史模块方法。
 type lspHistDeps interface {
-	LocalHist() *history.Store
-	keepsHistory(abs string) bool
-	recordLocal(abs string, why string)
+	recorded(abs, why string, write func() error) error
 }
 
 func (lm LSPMod) hist() lspHistDeps { return lm.a.Hist() }

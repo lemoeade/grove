@@ -670,9 +670,9 @@ the SHA-256 recorded when the preview was built. If anything changed, nothing is
 in its bar and Apply disabled. Otherwise:
 
 - open files: their buffer gets the edits as one undo step, not saved;
-- unopened files: written with `os.WriteFile` in their original encoding (BOM kept) and line endings, with the original
-  permissions; before the write local history records the copy on disk if it hasn't yet (`BeforeWrite`), and after it a
-  "Refactor" entry (`history.WhyRefactor`), for files local history keeps (`keepsHistory`);
+- unopened files: written atomically (`files.WriteAtomicNoSync`) in their original encoding (BOM kept) and line endings, with the original
+  permissions; local history records the copy on disk before the write if it hasn't yet, and a "Refactor" entry
+  (`history.WhyRefactor`) after it (`HistMod.recorded`);
 - each repository gets one line in the Output panel listing its files, and repositories whose files were written are
   refreshed (`WhyFileOp`);
 - the written files' previous bytes go to "Undo Last Replace or Refactor…" (`search.undoReplace`, `app/replaceundo.go`),

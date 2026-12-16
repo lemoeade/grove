@@ -4,9 +4,6 @@ import (
 	"cmp"
 	"crypto/sha256"
 	"errors"
-	"fmt"
-	"io"
-	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,55 +40,39 @@ type undoFile struct {
 	mode      os.FileMode
 }
 
-// noteUndo 在一次替换之后记下能撤销的：换了东西的替换盖掉上一条（只改了缓冲区的清掉），什么都没换的不算一次。
-// 原文件合计超过 MaxUndoReplace 的也清掉，big 为 true（报告里说）。
+// noteUndo 在一次替换之后记下能撤销的：什么都没换的不算一次。big 见 remember。
 func (s *SearchState) noteUndo(results []replaced) (big bool) {
 	u := &replaceUndo{at: time.Now()}
-	done, size := 0, 0
+	done := 0
 	for _, r := range results {
 		done += r.done
 		switch {
 		case r.undo != nil:
 			u.files = append(u.files, *r.undo)
-			size += len(r.undo.before)
 		case r.buf && r.done > 0:
 			u.open++
 		}
 	}
-	switch {
-	case done == 0:
-	case len(u.files) == 0:
-		s.lastReplace = nil
-	case size > MaxUndoReplace:
-		s.lastReplace = nil
-		return true
-	default:
-		s.lastReplace = u
-	}
-	return false
+	return done > 0 && s.remember(u)
 }
 
-// noteRefactor 在语言服务器的一次重构写了盘之后记下能撤销的（见 SearchState.noteRefactor）。
+// noteRefactor 在语言服务器的一次重构写了盘之后记下能撤销的。
 func (sm SearchMod) noteRefactor(files []undoFile, open int) (big bool) {
-	return sm.a.Ws.Search.noteRefactor(files, open)
+	return sm.a.Ws.Search.remember(&replaceUndo{at: time.Now(), files: files, open: open, refactor: true})
 }
 
-// noteRefactor 在一次重构写了盘之后记下能撤销的（盖掉上一次替换或重构）；原文件合计超过 MaxUndoReplace 的清掉，返回 true。
-func (s *SearchState) noteRefactor(files []undoFile, open int) (big bool) {
+// remember 用 u 盖掉上一次能撤销的；没有文件写过盘（只改了缓冲区）的清掉。原文件合计超过 MaxUndoReplace 的也清掉，
+// big 为 true（报告里说）。
+func (s *SearchState) remember(u *replaceUndo) (big bool) {
 	size := 0
-	for _, f := range files {
+	for _, f := range u.files {
 		size += len(f.before)
 	}
-	switch {
-	case len(files) == 0:
-		s.lastReplace = nil
-	case size > MaxUndoReplace:
-		s.lastReplace = nil
-		return true
-	default:
-		s.lastReplace = &replaceUndo{at: time.Now(), files: files, open: open, refactor: true}
+	s.lastReplace = nil
+	if big = size > MaxUndoReplace; !big && len(u.files) > 0 {
+		s.lastReplace = u
 	}
-	return false
+	return big
 }
 
 // CanUndoReplace 是有能撤销的替换或重构（摘要行的"撤销上次替换"、命令面板）。
@@ -147,15 +128,8 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 		return
 	}
 	s.lastReplace = nil
-	type repoLog struct {
-		n      int
-		lines  []string
-		failed bool
-	}
-	logs := map[*Repo]*repoLog{}
-	var order []*Repo
+	var logs fileLogs
 	var restored, changed int
-	var fails []string
 	fresh := map[fileKey][]search.Match{}
 	find := s.Done && s.matcher != nil && s.Res.Err == nil
 	var buf []byte
@@ -165,109 +139,105 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 			changed++
 			continue
 		}
-		l := logs[r]
-		if l == nil {
-			l = &repoLog{}
-			logs[r] = l
-			order = append(order, r)
-		}
-		abs := filepath.Join(f.root, filepath.FromSlash(f.rel))
-		realAbs, _, err := files.ConfinedPath(f.root, abs)
-		if err == nil {
-			// 替换与重构写的都是仓库内的普通文件：现在成了符号链接或非普通文件就是之后换过了，绝不跟着链接读或写
-			if fi, lerr := os.Lstat(abs); lerr != nil || !fi.Mode().IsRegular() {
-				err = files.ErrNotRegular
-			}
-		}
-		var cur []byte
-		if err == nil {
-			if fp, fi, oerr := files.OpenRegular(realAbs); oerr != nil {
-				err = oerr
-			} else {
-				limit := max(int64(MaxUndoReplace)*4, 64<<20)
-				if fi.Size() > limit {
-					err = files.ErrTooLarge
-				} else {
-					cur, err = io.ReadAll(io.LimitReader(fp, limit+1))
-				}
-				_ = fp.Close()
-			}
-		}
+		real, err := f.untouched()
 		switch {
-		case err != nil || sha256.Sum256(cur) != f.afterSum:
+		case err != nil && u.refactor:
 			changed++
-			if u.refactor {
-				l.lines = append(l.lines, i18n.Tf("%s：重构之后改过了，没动", f.rel))
-			} else {
-				l.lines = append(l.lines, i18n.Tf("%s：替换之后改过了，没动", f.rel))
-			}
+			logs.add(r, i18n.Tf("%s：重构之后改过了，没动", f.rel))
+			continue
+		case err != nil:
+			changed++
+			logs.add(r, i18n.Tf("%s：替换之后改过了，没动", f.rel))
 			continue
 		case sm.openDocModified(f.root, f.rel):
 			changed++
-			l.lines = append(l.lines, i18n.Tf("%s：在编辑器里改了还没保存，没动", f.rel))
+			logs.add(r, i18n.Tf("%s：在编辑器里改了还没保存，没动", f.rel))
 			continue
 		}
-		keep := u.refactor && sm.hist().keepsHistory(abs) // 重构写进去的那份已经记过；写回的这份也记一条
-		if keep {
-			if _, err := sm.hist().LocalHist().BeforeWrite(abs); err != nil {
-				log.Printf("本地历史：记 %s 撤销重构前的那份：%v", abs, err)
-			}
+		write := func() error { return files.WriteAtomicNoSync(real, f.before, f.mode) }
+		if u.refactor { // 重构写进去的那份记过本地历史；写回的这份也记一条
+			err = sm.hist().recorded(f.abs(), history.WhyRefactor, write)
+		} else {
+			err = write()
 		}
-		if err := files.WriteAtomicNoSync(realAbs, f.before, f.mode); err != nil {
-			fails = append(fails, fmt.Sprintf("%s/%s%s%v", r.Name, f.rel, i18n.Colon(), err))
-			l.lines, l.failed = append(l.lines, fmt.Sprintf("%s%s%v", f.rel, i18n.Colon(), err)), true
+		if err != nil {
+			logs.fail(r, f.rel, err)
 			continue
-		}
-		if keep {
-			sm.hist().recordLocal(abs, history.WhyRefactor)
 		}
 		restored++
-		l.n++
-		l.lines = append(l.lines, i18n.Tf("%s：写回了", f.rel))
+		logs.add(r, i18n.Tf("%s：写回了", f.rel)).n++
 		if find {
-			ms := s.matcher.FindFile(realAbs, s.resQ.MaxSize(), &buf)
+			ms := s.matcher.FindFile(real, s.resQ.MaxSize(), &buf)
 			for i := range ms {
 				ms[i].Repo, ms[i].Root, ms[i].Path = r.Name, f.root, f.rel
 			}
 			fresh[fileKey{f.root, f.rel}] = ms
 		}
 	}
-	for _, r := range order {
-		l := logs[r]
-		if l.n > 0 {
-			sm.repos().RefreshRepo(r, WhyFileOp)
-		}
-		if u.refactor {
-			sm.a.Log(r, i18n.Tn("撤销重构：写回 %d 个文件", l.n), strings.Join(l.lines, "\n"), l.failed)
-		} else {
-			sm.a.Log(r, i18n.Tn("撤销替换：写回 %d 个文件", l.n), strings.Join(l.lines, "\n"), l.failed)
-		}
-	}
 	if len(fresh) > 0 {
 		sm.spliceBack(fresh)
 	}
+	sm.reportUndo(u.refactor, &logs, restored, changed)
+}
+
+// abs 是这个文件的绝对路径。
+func (f *undoFile) abs() string { return filepath.Join(f.root, filepath.FromSlash(f.rel)) }
+
+// untouched 核对磁盘上的还是写进去的那份，返回解开符号链接的路径。写的是仓库里的普通文件：现在成了符号链接、
+// 不是普通文件就是之后换过了，不跟着链接读或写。
+func (f *undoFile) untouched() (real string, err error) {
+	real, _, err = files.ConfinedPath(f.root, f.abs())
+	if err != nil {
+		return "", err
+	}
+	if fi, err := os.Lstat(f.abs()); err != nil || !fi.Mode().IsRegular() {
+		return "", files.ErrNotRegular
+	}
+	cur, _, _, err := files.ReadRegularInto(real, nil, max(MaxUndoReplace*4, 64<<20))
+	if err != nil {
+		return "", err
+	}
+	if sha256.Sum256(cur) != f.afterSum {
+		return "", errors.New("changed on disk")
+	}
+	return real, nil
+}
+
+// reportUndo 说撤销了多少（提示）：写回 restored 个，changed 个之后改过了没动；记进输出栏，刷新写过盘的仓库，出错的弹出来。
+func (sm SearchMod) reportUndo(refactor bool, logs *fileLogs, restored, changed int) {
+	for _, l := range logs.repos {
+		if l.n > 0 {
+			sm.repos().RefreshRepo(l.repo, WhyFileOp)
+		}
+		title := i18n.Tn("撤销替换：写回 %d 个文件", l.n)
+		if refactor {
+			title = i18n.Tn("撤销重构：写回 %d 个文件", l.n)
+		}
+		sm.a.Log(l.repo, title, l.text(), l.failed)
+	}
+	toast := &sm.a.Ws.Toast
 	switch {
-	case restored > 0 && u.refactor:
-		sm.a.Ws.Toast = i18n.Tn("撤销了重构，写回 %d 个文件", restored)
+	case restored > 0 && refactor:
+		*toast = i18n.Tn("撤销了重构，写回 %d 个文件", restored)
 		if changed > 0 {
-			sm.a.Ws.Toast += i18n.Tn("；%d 个文件重构之后改过了，没动（见输出栏）", changed)
+			*toast += i18n.Tn("；%d 个文件重构之后改过了，没动（见输出栏）", changed)
 		}
 	case restored > 0:
-		sm.a.Ws.Toast = i18n.Tn("撤销了替换，写回 %d 个文件", restored)
+		*toast = i18n.Tn("撤销了替换，写回 %d 个文件", restored)
 		if changed > 0 {
-			sm.a.Ws.Toast += i18n.Tn("；%d 个文件替换之后改过了，没动（见输出栏）", changed)
+			*toast += i18n.Tn("；%d 个文件替换之后改过了，没动（见输出栏）", changed)
 		}
-	case changed > 0 && u.refactor:
-		sm.a.Ws.Toast = i18n.Tn("这 %d 个文件重构之后都改过了，没动（见输出栏）", changed)
+	case changed > 0 && refactor:
+		*toast = i18n.Tn("这 %d 个文件重构之后都改过了，没动（见输出栏）", changed)
 	case changed > 0:
-		sm.a.Ws.Toast = i18n.Tn("这 %d 个文件替换之后都改过了，没动（见输出栏）", changed)
+		*toast = i18n.Tn("这 %d 个文件替换之后都改过了，没动（见输出栏）", changed)
 	}
-	if len(fails) > 0 {
-		if u.refactor {
-			sm.a.Fail(i18n.T("撤销重构失败"), errors.New(strings.Join(fails, "\n")))
-		} else {
-			sm.a.Fail(i18n.T("撤销替换失败"), errors.New(strings.Join(fails, "\n")))
+	if err := logs.err(); err != nil {
+		title := i18n.T("撤销替换失败")
+		if refactor {
+			title = i18n.T("撤销重构失败")
 		}
+		sm.a.Fail(title, err)
 	}
 }
 
