@@ -100,84 +100,95 @@ func (lm LSPMod) CodeAction(d *docs.Doc) {
 	doc := lm.lspDoc(d, reg)
 	sel := d.Selection()
 	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
-	names := make([]string, len(srvs))
-	for i, s := range srvs {
-		names[i] = s.Name()
-	}
 	ws := wsScope(lm.a)
 	buf, dgen := d.Buf, d.Gen.Count()
 	seq := lm.a.Ws.lsps.edit.seq.Next()
 	timeout, grace := lm.a.W.Proc.LSPEditTimeout, lm.a.W.Proc.LSPActionGrace // 包级开关在主线程上读好
-	type answer struct {
-		i   int
-		res lsp.CodeActions
-		err error
-	}
-	core.Go(ws, func(parent context.Context) ([]*answer, error) {
-		ch := make(chan answer, len(srvs))
-		for i, s := range srvs {
-			core.Spawn(func() { // 各服务器一个，答案交给上面这个 goroutine 汇总，不回主线程
-				ctx, cancel := context.WithTimeout(parent, timeout)
-				res, err := s.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
-				cancel()
-				ch <- answer{i, res, err}
-			})
-		}
-		got := make([]*answer, len(srvs))
-		var late <-chan time.Time
-	wait:
-		for range srvs {
-			select {
-			case an := <-ch:
-				got[an.i] = &an
-				if late == nil && an.err == nil && len(an.res.Actions) > 0 {
-					late = time.After(grace)
-				}
-			case <-late:
-				break wait // 别的还没回：不等了
-			case <-parent.Done():
-				break wait
-			}
-		}
-		return got, nil
-	}, func(got []*answer, _ error) {
+	core.Go(ws, func(ctx context.Context) ([]*actionAnswer, error) {
+		return askEach(ctx, srvs, timeout, grace, func(ctx context.Context, s *lsp.Server) (lsp.CodeActions, error) {
+			return s.CodeActions(ctx, doc, from, to, lsp.CodeActionOptions{})
+		}), nil
+	}, func(got []*actionAnswer, _ error) {
 		if !ws.Alive() || !lm.a.Ws.lsps.edit.seq.Is(seq) {
 			return
 		}
 		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version {
 			return // 等的时候改了、换了：这次作废
 		}
-		var list []lspAction
-		var errs []string
-		from := 0
-		for i, an := range got {
-			switch {
-			case an == nil:
-			case an.err != nil:
-				errs = append(errs, names[i]+i18n.Colon()+lspErrText(an.err))
-			default:
-				part := lspActionList(an.res.Actions)
-				for j := range part {
-					part[j].srv = srvs[i]
-				}
-				if len(part) > 0 {
-					from++
-				}
-				list = append(list, part...)
-			}
-		}
-		if len(list) == 0 {
-			if len(errs) > 0 {
-				lm.a.Ws.Toast = i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma()))
-			} else {
-				lm.a.Ws.Toast = i18n.T("这里没有代码操作")
-			}
-			return
-		}
-		lm.palette().OpenPalette("")
-		name := strings.Join(names, ", ")
-		lm.paletteAsk().askActions(&actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, name: name, many: from > 1, list: list}, name)
+		lm.offerActions(&actionAsk{d: d, buf: buf, gen: dgen, ver: doc.Version}, srvs, got)
 	})
+}
+
+// actionAnswer 是第 i 个服务器对"这里有什么代码操作"的答复。
+type actionAnswer struct {
+	i   int
+	res lsp.CodeActions
+	err error
+}
+
+// askEach 在后台一起问 srvs，每个最多等 timeout；有一个给了操作之后，别的再等 grace。没等到的那个是 nil。
+func askEach(parent context.Context, srvs []*lsp.Server, timeout, grace time.Duration,
+	ask func(context.Context, *lsp.Server) (lsp.CodeActions, error)) []*actionAnswer {
+	ch := make(chan *actionAnswer, len(srvs))
+	for i, s := range srvs {
+		core.Spawn(func() { // 各服务器一个，答案交给等在下面的这个 goroutine 汇总，不回主线程
+			ctx, cancel := context.WithTimeout(parent, timeout)
+			defer cancel()
+			res, err := ask(ctx, s)
+			ch <- &actionAnswer{i, res, err}
+		})
+	}
+	got := make([]*actionAnswer, len(srvs))
+	var late <-chan time.Time
+wait:
+	for range srvs {
+		select {
+		case an := <-ch:
+			got[an.i] = an
+			if late == nil && an.err == nil && len(an.res.Actions) > 0 {
+				late = time.After(grace)
+			}
+		case <-late:
+			break wait // 别的还没回：不等了
+		case <-parent.Done():
+			break wait
+		}
+	}
+	return got
+}
+
+// offerActions 把 srvs 给的操作合成一张表，在命令面板里让人挑；一个都没有的说一声。
+func (lm LSPMod) offerActions(ask *actionAsk, srvs []*lsp.Server, got []*actionAnswer) {
+	var names, errs []string
+	from := 0
+	for i, an := range got {
+		name := srvs[i].Name()
+		names = append(names, name)
+		switch {
+		case an == nil:
+		case an.err != nil:
+			errs = append(errs, name+i18n.Colon()+lspErrText(an.err))
+		default:
+			part := lspActionList(an.res.Actions)
+			for j := range part {
+				part[j].srv = srvs[i]
+			}
+			if len(part) > 0 {
+				from++
+			}
+			ask.list = append(ask.list, part...)
+		}
+	}
+	switch {
+	case len(ask.list) > 0:
+		ask.name, ask.many = strings.Join(names, ", "), from > 1
+		lm.palette().OpenPalette("")
+		lm.paletteAsk().askActions(ask, ask.name)
+	case len(errs) > 0:
+		lm.a.Ws.Toast = i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma()))
+	default:
+		lm.a.Ws.Toast = i18n.T("这里没有代码操作")
+	}
 }
 
 // lspActionList 挑出要列的、排好：只有命令而命令不在白名单里的、什么都不做的不列；推荐的在前，再按分组，同组按服务器的顺序。
