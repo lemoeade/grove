@@ -62,6 +62,9 @@ so fix it instead of retrying. The causes found so far:
   work starts (`TestSyncAfterSave`).
 - **Fixed time budgets.** Write timing assertions as `testutil.Budget(…)` (relaxed under `-race`), and make waits
   generous: a wait only costs time when it fails.
+- **A time limit of the app itself.** `TestTermTabs` found no folder for a terminal: closing a window gives `lsof` 500 ms
+  to answer, because it waits on the main thread, and next to the other packages' tests that wasn't enough. Such limits
+  are fields of `app.Process` that `Offline()` relaxes for every test (`CwdTimeout`).
 - **An interval that has run out before the test gets to it.** `TestBigReloadThrottle` expects a change right after a
   read to be put off until 600 ms after that read *started*, but under `-race` and load reading the 9 MB file alone
   took up to 2.4 s, so reloading at once was correct. Don't raise the interval: let the test set the moment it is

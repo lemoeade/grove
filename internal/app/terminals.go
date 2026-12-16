@@ -88,7 +88,7 @@ func (tm TermMod) selectIdleTerm(r *Repo, name string) {
 			continue
 		}
 		p := tab.Current()
-		if job := p.Job(); (job == "" || job == "?") && atRoot(r, p.workDir(true)) {
+		if job := p.Job(); (job == "" || job == "?") && atRoot(r, tm.liveDir(p)) {
 			at = i
 			break
 		}
@@ -363,7 +363,7 @@ func (tm TermMod) restoreSplit(r *Repo, tab *TermTab, s *workspace.TermSplit) (g
 // splitOf 是分屏树 n 在会话里的样子。
 func (tm TermMod) splitOf(r *Repo, n *TermNode) *workspace.TermSplit {
 	if p := n.Leaf; p != nil {
-		dir := p.workDir(false)
+		dir := p.workDir()
 		if atRoot(r, dir) {
 			dir = ""
 		}
@@ -642,7 +642,7 @@ func (tm TermMod) SplitPane(r *Repo, tab *TermTab, p *TermPane, row bool) {
 		tm.a.Ws.Toast = i18n.Tf("一个终端标签最多分 %d 格", MaxPanes)
 		return
 	}
-	q := tm.newPane(r, p.workDir(true))
+	q := tm.newPane(r, tm.liveDir(p))
 	q.Profile = p.Profile
 	old := *leaf
 	*leaf = TermNode{Row: row, Ratio: 0.5, A: &old, B: &TermNode{Leaf: q}}
@@ -654,23 +654,24 @@ func (tm TermMod) SplitPane(r *Repo, tab *TermTab, p *TermPane, row bool) {
 	tm.showTerm(r)
 }
 
-// workDir 是 shell 现在的目录：shell 报告的（OSC 7），或 lsof 读的（live 为真时现读，否则用上次读的），
-// 都没有就是启动的目录；在仓库根为 ""。
-func (p *TermPane) workDir(live bool) string {
-	d := ""
+// workDir 是 shell 现在的目录：shell 报告的（OSC 7），不然是上次 lsof 读的，都没有就是启动的目录；在仓库根为 ""。
+func (p *TermPane) workDir() string {
 	if p.Term != nil && !p.Exited {
-		d = p.shellDir()
-		if d == "" && live && p.pid != 0 {
-			d = procCwd(p.pid)
+		if d := p.shellDir(); d != "" {
+			return d
 		}
 	}
-	if d == "" {
-		d = p.cwd
+	return cmp.Or(p.cwd, p.Dir)
+}
+
+// liveDir 是 workDir，shell 没报告过的现在用 lsof 读。
+func (tm TermMod) liveDir(p *TermPane) string {
+	if p.Term != nil && !p.Exited && p.pid != 0 && p.shellDir() == "" {
+		if d := tm.termCwds()([]int{p.pid})[p.pid]; d != "" {
+			return d
+		}
 	}
-	if d == "" {
-		d = p.Dir
-	}
-	return d
+	return p.workDir()
 }
 
 // ClosePane 关掉一格（⌘W、退出条上的"关闭"）：前台有命令在跑先问。分屏里关一格另一半占满，标签里最后一格关了标签也关。
@@ -998,7 +999,7 @@ func (tm TermMod) runGitInTerm(r *Repo, line string) {
 	if tab := tm.CurTermTab(r); tab != nil {
 		p := tab.Current()
 		job := p.Job()
-		reuse = (job == "" || job == "?") && r.HasDir(p.workDir(true))
+		reuse = (job == "" || job == "?") && r.HasDir(tm.liveDir(p))
 	}
 	tm.termInput(r, "git "+line, true, !reuse)
 }
@@ -1245,7 +1246,8 @@ func (tm TermMod) termCwds() func([]int) map[int]string {
 	if f := tm.a.W.Host.cwds; f != nil {
 		return f
 	}
-	return procCwds
+	timeout := tm.a.W.Proc.CwdTimeout
+	return func(pids []int) map[int]string { return procCwds(pids, timeout) }
 }
 
 // noteTermDirsLater 是后台的 NoteTermDirs，读完有变化再存一次（窗口切走时）。
@@ -1302,7 +1304,7 @@ func (tm TermMod) sessionTerms(r *Repo) *workspace.Terms {
 		if p == nil || t.Root.Find(p) == nil {
 			p = t.Root.First()
 		}
-		dir := p.workDir(false)
+		dir := p.workDir()
 		if atRoot(r, dir) {
 			dir = ""
 		}

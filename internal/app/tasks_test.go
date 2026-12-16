@@ -157,7 +157,7 @@ func TestTaskTermNeedsRepoRoot(t *testing.T) {
 		if cur == first || cur.Name != "test" || named() != n+1 {
 			t.Fatalf("shell 在 %s：用了原来的终端（%v），%d 个", dir, cur == first, named())
 		}
-		if d := cur.Current().workDir(false); d != "" {
+		if d := cur.Current().workDir(); d != "" {
 			t.Fatalf("新开的不在仓库根：%q", d)
 		}
 		tm.closeTab(r, cur)

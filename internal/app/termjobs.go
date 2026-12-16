@@ -322,6 +322,3 @@ func jobName(comm string, args []string) string {
 	}
 	return name
 }
-
-// procCwd 是进程现在的工作目录，读不到为 ""。
-func procCwd(pid int) string { return procCwds([]int{pid})[pid] }

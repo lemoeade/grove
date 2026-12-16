@@ -174,7 +174,7 @@ func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 		if k <= best.State {
 			return
 		}
-		dir := p.workDir(false)
+		dir := p.workDir()
 		if dir == "" {
 			dir = pr.Root
 		}

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -143,7 +144,7 @@ func TestNoteTermDirsOneLsof(t *testing.T) {
 	}
 	d1, d2 := t.TempDir(), t.TempDir()
 	p1, p2 := start(d1), start(d2)
-	dirs := procCwds([]int{p1, gone.Process.Pid, p2})
+	dirs := procCwds([]int{p1, gone.Process.Pid, p2}, 15*time.Second)
 	for pid, want := range map[int]string{p1: d1, p2: d2} {
 		if real, _ := filepath.EvalSymlinks(want); dirs[pid] != real && dirs[pid] != want {
 			t.Errorf("进程 %d 的目录是 %q，该是 %q", pid, dirs[pid], want)
@@ -151,9 +152,6 @@ func TestNoteTermDirsOneLsof(t *testing.T) {
 	}
 	if d, ok := dirs[gone.Process.Pid]; ok {
 		t.Errorf("没了的进程也有目录 %q", d)
-	}
-	if procCwd(p1) != dirs[p1] {
-		t.Errorf("procCwd 和 procCwds 不一样：%q", procCwd(p1))
 	}
 }
 

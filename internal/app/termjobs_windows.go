@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -165,4 +166,4 @@ func deepestDescendant(root int, children map[int][]winProcInfo) string {
 }
 
 // procCwds 在 Windows 上依赖终端 OSC 7 上报目录，不调用外部工具。
-func procCwds([]int) map[int]string { return nil }
+func procCwds([]int, time.Duration) map[int]string { return nil }

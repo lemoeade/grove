@@ -42,6 +42,7 @@ type Process struct {
 	OrphanLogf   func(format string, args ...any)
 
 	// 时限和上限（测试调短、调小）。
+	CwdTimeout          time.Duration // 读 shell 现在的目录最多等多久：关窗口、换工作区时在主线程上读
 	LSPTimeout          time.Duration // 跳到定义、悬停等语言服务器回复的时限：过了走按名字找
 	LSPEditTimeout      time.Duration // 改名、代码操作、resolve 等回复的时限（比悬停的长：gopls 改名要看整个模块）
 	LSPSignatureTimeout time.Duration // 等签名帮助的时限
@@ -104,6 +105,7 @@ var System = Process{
 	LsFiles:      git.LsFilesModes,
 	readSymbols:  readSymbols,
 
+	CwdTimeout:          500 * time.Millisecond,
 	LSPTimeout:          1500 * time.Millisecond,
 	LSPEditTimeout:      10 * time.Second,
 	LSPSignatureTimeout: 1500 * time.Millisecond,
@@ -142,7 +144,8 @@ func (p Process) Offline() Process {
 	p.CopyFiles = func([]string) {}
 	p.FetchImage = func(string) ([]byte, error) { return nil, errOffline }
 	p.Notify, p.Unnotify = func(Notice) error { return nil }, func(string) {}
-	p.MemTrim = 0 // 测试里不在背后跑整堆的 GC（测试会拖慢、计时的断言会抖）
+	p.CwdTimeout = 15 * time.Second // 一起跑的测试多时 lsof 半秒跑不完
+	p.MemTrim = 0                   // 测试里不在背后跑整堆的 GC（测试会拖慢、计时的断言会抖）
 	return p
 }
 

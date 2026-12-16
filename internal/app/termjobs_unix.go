@@ -107,8 +107,8 @@ func foregroundJobs(pids []int) map[int]string {
 }
 
 // procCwds 是几个进程现在的工作目录，一次 lsof 读完（关窗口、换工作区时在主线程上读每个终端：一格一次 lsof 就卡）；
-// 读不到的不在表里。
-func procCwds(pids []int) map[int]string {
+// 读不到的、timeout 里没读完的不在表里。
+func procCwds(pids []int, timeout time.Duration) map[int]string {
 	if len(pids) == 0 {
 		return nil
 	}
@@ -116,7 +116,7 @@ func procCwds(pids []int) map[int]string {
 	for i, pid := range pids {
 		ps[i] = strconv.Itoa(pid)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	// 有的进程已经没了时 lsof 退出码是 1，还在的照样列出来：不看 err，读到多少算多少；-n -P 跳过主机名和端口解析
 	out, _ := exec.CommandContext(ctx, "lsof", "-n", "-P", "-a", "-p", strings.Join(ps, ","), "-d", "cwd", "-Fn").Output()

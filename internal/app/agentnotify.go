@@ -149,7 +149,7 @@ func (p *TermPane) unnotify(proc *Process) {
 
 // paneWhere 是这一格在哪：仓库名，在链接工作树里的后面跟着它的目录名。
 func (tm TermMod) paneWhere(r *Repo, p *TermPane) string {
-	dir := p.workDir(false)
+	dir := p.workDir()
 	if dir == "" {
 		return r.Name
 	}
