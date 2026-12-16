@@ -312,7 +312,7 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
   `editor.DefaultBindings`, and `runEdit` carries it out itself: move line, copy line, delete line, indent, comment, join
   lines, transpose, change case, ⌘L, ⌘D, matching bracket…
 - Multi-caret and selection commands (add caret above / below, select all occurrences, expand / shrink selection,
-  previous / next change…; `selCommand`, `ged/multi.go`) run in the single-pane editor and in editable Diffs; in a Diff,
+  previous / next change…; `command.sel`, `ged/multi.go`) run in the single-pane editor and in editable Diffs; in a Diff,
   previous / next change step through its own hunks (`HunkNav.step`) and take the caret along. Commands ged doesn't do itself (completion, go to definition, hover, go to line, Revert Change) are handed to
   `Style.Fallback` (`edFallback` in `ui/gedfile.go`; an editable Diff's only does Revert Change, `RevertDiffHunk`); without it, it returns
   false and the key goes back to `Style.Keys` / the window. Chords (like ⌘K ⌘L) and folding are only recognized in the

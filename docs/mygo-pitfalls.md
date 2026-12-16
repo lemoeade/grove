@@ -151,7 +151,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - The colors in a layout from `ShapeRichText` are fixed at shaping time. If you keep layouts for reuse, invalidate all
     of them when switching between light and dark (the theme) or changing fonts, or dark mode still shows light-mode
     text.
-  - Text positions (`Caret`, `IndexAt`, `SelectionRects`, `Selection`, `TextInputState`) are rune indices, not bytes and
+  - Text positions (`Caret`, `IndexAt`, `Selection`, `TextInputState`) are rune indices, not bytes and
     not UTF-16 units: convert byte ranges first.
   - `ui.ShapeText` returns a type of an internal package, so it can't be named in a struct field. `ged/shape.go` stores
     it behind an interface and gets the type back by inference from the `Painter` methods.
