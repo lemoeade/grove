@@ -48,11 +48,6 @@ func TestGitDirsFastPath(t *testing.T) {
 	if err != nil || SamePath(wgd, wcd) || !SamePath(wcd, cd) {
 		t.Fatalf("链接工作树 GitDirs：gd=%q cd=%q (主 %q) err=%v", wgd, wcd, cd, err)
 	}
-	// ReadExtra 在链接工作树上（走并发回退路径）仍能正确读出 Linked / GitDir / CommonDir
-	wx, err := ReadExtra(ctx, wtDir)
-	if err != nil || !wx.Linked || !SamePath(wx.GitDir, wgd) || !SamePath(wx.CommonDir, wcd) {
-		t.Fatalf("链接工作树 ReadExtra：%+v err=%v", wx, err)
-	}
 
 	// 符号链接 .git 目录：不命中快路径，回退 rev-parse
 	symRepo := filepath.Join(t.TempDir(), "symrepo")

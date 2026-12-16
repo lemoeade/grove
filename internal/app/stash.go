@@ -13,7 +13,7 @@ import (
 )
 
 // 这个文件是贮藏（git stash）：贮藏改动、Git 栏里每个仓库段的贮藏列表上的应用 / 弹出 / 丢弃、展开看文件、只应用其中几个文件，
-// 和仓库的网页（GitHub、GitLab、Bitbucket、Gitea 或通用，设置里能按主机指定）。列表本身是 git.ReadExtra 只读读来的。
+// 和仓库的网页（GitHub、GitLab、Bitbucket、Gitea 或通用，设置里能按主机指定）。列表本身是 git.ReadRefresh 只读读来的。
 
 // Stash 贮藏改动。
 func (gm GitMod) Stash(r *Repo) {
