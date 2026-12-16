@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"errors"
 	"slices"
@@ -435,139 +436,66 @@ func (pa PaletteMod) recentItems() []PaletteItem {
 	return items
 }
 
-// cmpRepoPath 按字节序比较 r1+"/"+p1 与 r2+"/"+p2，不拼接字符串。
-func cmpRepoPath(r1, p1, r2, p2 string) int {
-	if r1 == r2 {
-		return strings.Compare(p1, p2)
+// fileHit 是快速打开匹配上的一个文件；命中的字等留下来的定了再算。
+type fileHit struct {
+	repo   *Repo
+	rel    string
+	score  int
+	recent bool
+}
+
+func (h fileHit) text() string { return h.repo.Name + "/" + h.rel }
+
+// cmpFileHit 排快速打开的文件：分高的、短的靠前，再按字母。
+func cmpFileHit(x, y fileHit) int {
+	if c := cmp.Or(y.score-x.score, len(x.repo.Name)+len(x.rel)-len(y.repo.Name)-len(y.rel)); c != 0 {
+		return c
 	}
-	n1 := len(r1) + 1 + len(p1)
-	n2 := len(r2) + 1 + len(p2)
-	n := min(n1, n2)
-	for i := range n {
-		var c1, c2 byte
-		switch {
-		case i < len(r1):
-			c1 = r1[i]
-		case i == len(r1):
-			c1 = '/'
-		default:
-			c1 = p1[i-len(r1)-1]
-		}
-		switch {
-		case i < len(r2):
-			c2 = r2[i]
-		case i == len(r2):
-			c2 = '/'
-		default:
-			c2 = p2[i-len(r2)-1]
-		}
-		if c1 != c2 {
-			if c1 < c2 {
-				return -1
-			}
-			return 1
-		}
-	}
-	return cmp.Compare(n1, n2)
+	return strings.Compare(x.text(), y.text())
 }
 
 // fileItems 是所有仓库里按"仓库/路径"模糊匹配 q 的文件，分高的、最近打开的、短的靠前，最多 maxPaletteItems 个。
-// 第一遍复用字节缓冲调用 ScorePathBytes 零分配打分并维护前 maxPaletteItems 个最小堆，最后只对留下的最多 100 项拼接字符串与算高亮下标。
+// 每敲一个字所有文件都要过一遍：先只打分，只有最好的那些才算命中了哪些字。
 func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
-	var recent map[*Repo]map[string]int
-	if len(pa.a.W.Shared.Recent) > 0 {
-		recent = make(map[*Repo]map[string]int, len(pa.a.Ws.Repos))
-		for i, abs := range pa.a.W.Shared.Recent {
-			if r, rel := pa.a.Ws.repoOfPath(abs); r != nil {
-				m := recent[r]
-				if m == nil {
-					m = map[string]int{}
-					recent[r] = m
-				}
-				m[rel] = i
-			}
+	type file struct {
+		repo *Repo
+		rel  string
+	}
+	recent := map[file]int{}
+	for i, abs := range pa.a.W.Shared.Recent {
+		if r, rel := pa.a.Ws.repoOfPath(abs); r != nil {
+			recent[file{r, rel}] = i
 		}
 	}
-	type hit struct {
-		repo   *Repo
-		rel    string
-		name   int
-		score  int
-		recent bool
-	}
-	cmpHit := func(x, y hit) int {
-		if d := y.score - x.score; d != 0 {
-			return d
-		}
-		if d := (len(x.repo.Name) + len(x.rel)) - (len(y.repo.Name) + len(y.rel)); d != 0 {
-			return d
-		}
-		return cmpRepoPath(x.repo.Name, x.rel, y.repo.Name, y.rel)
-	}
-	top := make([]hit, 0, maxPaletteItems)
+	var top []fileHit // 排好的，最多 maxPaletteItems 个
 	total := 0
 	loading := false
-	var scratchBuf [256]byte
-	scratch := scratchBuf[:0]
+	var text []byte
 	for _, r := range pa.a.Ws.Repos {
 		if !FilesOf(r).Loaded {
 			loading = true
 			continue
 		}
-		scratch = append(scratch[:0], r.Name...)
-		scratch = append(scratch, '/')
-		plen := len(scratch)
-		rec := recent[r]
+		text = append(append(text[:0], r.Name...), '/')
+		prefix := len(text)
 		for _, rel := range FilesOf(r).Paths {
-			scratch = append(scratch[:plen], rel...)
-			name := plen + strings.LastIndexByte(rel, '/') + 1
-			sc, ok := pat.ScorePathBytes(scratch, name)
+			text = append(text[:prefix], rel...)
+			sc, ok := pat.ScoreBytes(text, bytes.LastIndexByte(text, '/')+1)
 			if !ok {
 				continue
 			}
 			total++
-			isRec := false
-			if len(rec) > 0 {
-				if k, ok := rec[rel]; ok {
-					sc += recentBonus * (maxRecent - k) / maxRecent
-					isRec = true
-				}
+			h := fileHit{repo: r, rel: rel, score: sc}
+			if k, ok := recent[file{r, rel}]; ok {
+				h.score += recentBonus * (maxRecent - k) / maxRecent
+				h.recent = true
 			}
-			cand := hit{repo: r, rel: rel, name: name, score: sc, recent: isRec}
-			if len(top) < maxPaletteItems {
-				top = append(top, cand)
-				for i := len(top) - 1; i > 0; {
-					p := (i - 1) / 2
-					if cmpHit(top[p], top[i]) >= 0 { // 最小堆：最差的（cmpHit 结果更大的）在堆顶
-						break
-					}
-					top[p], top[i] = top[i], top[p]
-					i = p
-				}
-				continue
-			}
-			if cmpHit(cand, top[0]) >= 0 {
-				continue
-			}
-			top[0] = cand
-			for i := 0; ; {
-				w, l := i, 2*i+1
-				if l < len(top) && cmpHit(top[l], top[w]) > 0 {
-					w = l
-				}
-				if rIdx := l + 1; rIdx < len(top) && cmpHit(top[rIdx], top[w]) > 0 {
-					w = rIdx
-				}
-				if w == i {
-					break
-				}
-				top[i], top[w] = top[w], top[i]
-				i = w
+			if i, _ := slices.BinarySearchFunc(top, h, cmpFileHit); i < maxPaletteItems {
+				top = slices.Insert(top[:min(len(top), maxPaletteItems-1)], i, h)
 			}
 		}
 	}
-	slices.SortFunc(top, cmpHit)
 	note := ""
 	switch {
 	case total == 0 && loading:
@@ -582,9 +510,10 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 	}
 	items := make([]PaletteItem, len(top))
 	for i, h := range top {
-		text := h.repo.Name + "/" + h.rel
-		_, hits, _ := pat.MatchPath(text, h.name)
-		items[i] = PaletteItem{Kind: ItemFile, Text: text, Name: h.name, Hits: hits, Recent: h.recent, repo: h.repo, path: h.rel, jump: j, at: at}
+		text := h.text()
+		name := strings.LastIndexByte(text, '/') + 1
+		_, hits, _ := pat.Match(text, name)
+		items[i] = PaletteItem{Kind: ItemFile, Text: text, Name: name, Hits: hits, Recent: h.recent, repo: h.repo, path: h.rel, jump: j, at: at}
 	}
 	return items, note
 }

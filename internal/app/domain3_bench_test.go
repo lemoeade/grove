@@ -267,28 +267,6 @@ func BenchmarkSymIndex500Files(b *testing.B) {
 	})
 }
 
-// TestPaletteCmpRepoPath 验证 cmpRepoPath 与直接拼接 "r/p" 比较完全一致（含前缀仓库名如 "a" vs "a-b" vs "ab"）。
-func TestPaletteCmpRepoPath(t *testing.T) {
-	pairs := [][2]string{
-		{"a", "z.go"},
-		{"a-b", "a.go"},
-		{"ab", "a.go"},
-		{"alpha", "pkg/a.go"},
-		{"alpha", "pkg/b.go"},
-		{"a", "a/b.go"},
-		{"a/b", "c.go"},
-	}
-	for _, x := range pairs {
-		for _, y := range pairs {
-			got := cmpRepoPath(x[0], x[1], y[0], y[1])
-			want := strings.Compare(x[0]+"/"+x[1], y[0]+"/"+y[1])
-			if (got < 0) != (want < 0) || (got > 0) != (want > 0) || (got == 0) != (want == 0) {
-				t.Fatalf("cmpRepoPath(%q,%q vs %q,%q) = %d，应同号于 %d", x[0], x[1], y[0], y[1], got, want)
-			}
-		}
-	}
-}
-
 // TestWordCompleteFoldAndScanEquivalence 验证 ASCII 快路径的 hasPrefixFold、subseqFold 与 scanWords 同参考实现完全等价。
 func TestWordCompleteFoldAndScanEquivalence(t *testing.T) {
 	words := []string{"", "han", "Handler", "exchangeChannel", "$jqueryVar", "_private_1", "İstanbul", "变量Handler", "ÜberCode", "foo123"}
