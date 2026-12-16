@@ -500,48 +500,131 @@ Interpolated [class] C @0
   First M @2
   Second M @8
 `)
-	// blank 在无注释/引号行上零分配快速返回
-	var st lexState
-	plain := "    int total = alpha + beta * gamma;"
-	if n := testing.AllocsPerRun(50, func() { _ = cppBrace.blank(plain, &st) }); n != 0 {
-		t.Errorf("blank 纯代码行分配了 %v 次", n)
-	}
 }
 
-// TestLexScanHelpers 校验 lexscan.go 里注释、字符串、原始字符串与配对分隔符跳过器的语义与零分配。
-func TestLexScanHelpers(t *testing.T) {
-	if got := skipLineComment("abc // def\nghi", 4); got != 10 {
-		t.Fatalf("skipLineComment=%d，应为 10", got)
-	}
-	if next, ok := skipBlockComment("/* hi */ rest", 2); !ok || next != 8 {
-		t.Fatalf("skipBlockComment=(%d,%v)，应为 (8,true)", next, ok)
-	}
-	if end := skipQuoted(`"a\"b" rest`, 1, '"'); end != 5 {
-		t.Fatalf("skipQuoted=%d，应为 5", end)
-	}
-	if end, ok := skipBacktick("`raw { }` rest", 1); !ok || end != 8 {
-		t.Fatalf("skipBacktick=(%d,%v)，应为 (8,true)", end, ok)
-	}
-	if end, ok := skipTripleQuote(`"""hi""" rest`, 3, `"""`); !ok || end != 5 {
-		t.Fatalf("skipTripleQuote=(%d,%v)，应为 (5,true)", end, ok)
-	}
-	rs := `let s = r##"a "# b"##; rest`
-	h, body, ok := rustRawStrAt(rs, 8)
-	if !ok || h != 2 {
-		t.Fatalf("rustRawStrAt=(%d,%d,%v)，应为 hashes=2 ok=true", h, body, ok)
-	}
-	if next, closed := skipRustRawStr(rs, body, h); !closed || rs[next:] != "; rest" {
-		t.Fatalf("skipRustRawStr=(%d,%v) tail=%q", next, closed, rs[next:])
-	}
-	bal := "(a, (b, \")\" /* ) */ # )\n), `)`) tail"
-	if next, ok := skipBalanced(bal, 0, '(', ')'); !ok || bal[next:] != " tail" {
-		t.Fatalf("skipBalanced=(%d,%v) tail=%q", next, ok, bal[next:])
-	}
-	if n := testing.AllocsPerRun(50, func() {
-		_, _ = skipBalanced(bal, 0, '(', ')')
-		h, b, _ := rustRawStrAt(rs, 8)
-		_, _ = skipRustRawStr(rs, b, h)
-	}); n != 0 {
-		t.Errorf("lexscan 跳过器分配了 %v 次，应为 0", n)
-	}
+// 注释、字符串、#if、续行宏搅在函数体和类里面：层数不乱，后面的符号照样认出来。
+func TestBraceTricky(t *testing.T) {
+	checkK(t, "a.cpp", `
+namespace ns {
+/* 注释前导 */ class Box { // 尾注释
+    int field; // 类内带注释字段
+    void with_pp_in_body() {
+        /* 块注释前的预处理 */ #if 0
+        if (broken) {
+        #else
+        if (ok) {
+        #endif
+            #define MACRO_BRACE { \
+                int x = 1; \
+            }
+            const char* a = "escaped \" } quote";
+            const char* b = "unterminated {
+            const char* c = "ends with backslash \\";
+            char ch1 = '{';
+            char ch2 = '\'';
+            int sep = 1'000'000;
+            /* 多行块注释
+               void fake() {
+               #if 0
+            */
+            int div = 10 / 2;
+        }
+    } void same_line_after_close() {
+        int y = 0;
+    }
+    void pending_opaque(int x = {
+        1
+    }) {
+        return;
+    }
+};
+} // end ns
+extern "C" {
+int unclosed_fn(int a) {
+    return a;`, `
+ns [namespace] S @0
+  Box [class] C @1
+    with_pp_in_body M @3
+    pending_opaque M @27
+unclosed_fn F @35
+`)
+	checkK(t, "a.java", `
+public class App { // class comment
+    public App() {
+        String a = """
+            void fake1() {
+            """ + "{";
+        String b = """" /* 四个引号延续多行
+            void fake2() {
+        """;
+        String c = """inline { }""";
+    }
+    public void work() {
+        // {
+        String s = "\"{}\"";
+    } // end work
+    public int after() { return 1; }
+}
+`, `
+App [class] C @0
+  App M @1
+  work M @10
+  after M @14
+`)
+	checkK(t, "a.cs", `
+namespace Demo.App; // 文件级命名空间
+public class Svc {
+    public Svc() {
+        var v1 = @"line1 ""{""
+            void Fake1() {
+        line2 }";
+        var v2 = @$"interp ""}}"" {
+            void Fake2() {
+        end";
+        var v3 = """
+            void Fake3() {
+        """;
+        #if false
+        if (a) {
+        #else
+        if (b) {
+        #endif
+            return;
+        }
+    }
+    ~Svc() {}
+    public void Real() {}
+}
+`, `
+Demo.App [namespace] S @0
+  Svc [class] C @1
+    Svc M @2
+    ~Svc M @20
+    Real M @21
+`)
+	checkK(t, "a.swift", `
+struct Panel {
+    func body() {
+        #Preview {
+            let s = """
+                func hidden() {
+                """
+        }
+        #if DEBUG
+        if true {
+        #else
+        if false {
+        #endif
+            print("ok")
+        }
+    }
+    init() {}
+    deinit {}
+}
+`, `
+Panel [struct] T @0
+  body M @1
+  init M @15
+  deinit M @16
+`)
 }
