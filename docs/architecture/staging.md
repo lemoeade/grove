@@ -72,7 +72,7 @@ commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and 
 
 - `HunkPatch(path, from, to)`: `from` and `to` differ in only one contiguous run; strip the identical head and tail, and
   what's left in the middle is the hunk, which is handed to `LinesPatch`.
-- `LinesPatch(path, old, edits)`: git diff format, one hunk per change, each with `HunkContext` (3) lines of context
+- `LinesPatch(path, old, edits)` (`old` is the text split by `git.Lines`): git diff format, one hunk per change, each with `HunkContext` (3) lines of context
   above and below; changes close together (no more than 2×`HunkContext` unchanged lines between them) are merged into one hunk.
   `edits` must be sorted by `Start` and non-overlapping; anything out of range returns "". When something is inserted
   after a last line with no trailing newline, that line is counted as changed too and gets its newline; file names with

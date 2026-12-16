@@ -48,7 +48,7 @@ func FuzzLinesPatch(f *testing.F) {
 		if with != "" {
 			w = Lines([]byte(with))
 		}
-		p := LinesPatch(path, []byte(old), []LineEdit{{Start: start, End: end, With: w}})
+		p := LinesPatch(path, Lines([]byte(old)), []LineEdit{{Start: start, End: end, With: w}})
 		if p != "" && !strings.HasPrefix(p, "diff --git ") {
 			t.Errorf("补丁缺少 diff 头：%q", p)
 		}

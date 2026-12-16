@@ -1,16 +1,97 @@
 package git
 
 import (
-	"bytes"
+	"cmp"
 	"context"
-	"fmt"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// 这个文件是标签和远程：分支菜单里的"标签"、仓库菜单里的"远程"，都只读。
+// 这个文件是分支、标签和远程：分支菜单、仓库菜单里的"远程"用，都只读。
+
+// Branch 是一个本地或远程分支。
+type Branch struct {
+	Name     string // 本地名，或 origin/x
+	Remote   bool
+	Current  bool
+	Upstream string
+	Hash     string
+	Date     time.Time
+	Worktree string // 检出在哪个工作树（绝对路径）；没在任何地方检出为空，在 root 自己这里检出就是 root 的路径
+}
+
+// CheckedOutElsewhere 是这个本地分支检出在 root 以外的工作树里（git switch 过去会被拒绝）。
+func (b Branch) CheckedOutElsewhere(root string) bool {
+	return !b.Remote && b.Worktree != "" && !SamePath(b.Worktree, root)
+}
+
+// RefsResult 是 ReadRefs 一次 for-each-ref 读出的分支列表与头部/远程/贮藏摘要。
+type RefsResult struct {
+	Branches       []Branch
+	Head           string // 当前分支（%(HEAD) == "*"）的完整提交哈希；分离 HEAD 或空仓库为空
+	HeadRoot       bool   // 当前分支指向根提交（无父提交）
+	HasRemote      bool   // 存在任意 refs/remotes/* 引用（含 origin/HEAD 这类符号引用）
+	HasStash       bool   // 存在 refs/stash（兼容松散引用、packed-refs 与 reftable）
+	UpstreamRemote bool   // 当前分支的原始 %(upstream) 以 "refs/remotes/" 开头
+	CurrentBranch  string // 当前分支短名（%(HEAD) == "*"）；分离 HEAD 为空
+}
+
+// refFormat 里名字用完整的 %(refname) 自己去掉前缀：有同名标签时 %(refname:short) 会变成
+// "heads/…"；用 %00 隔开：工作树的路径里可以有换行。
+const refFormat = "--format=%(refname)%00%(objectname:short)%00%(upstream)%00%(committerdate:unix)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(objectname)%00%(parent)%00"
+
+// ReadRefs 一条 for-each-ref 列出本地和远程分支（最近提交的在前），顺带认出当前分支的提交、有没有远程分支和贮藏。
+func ReadRefs(ctx context.Context, root string) (RefsResult, error) {
+	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-committerdate", refFormat, "refs/heads", "refs/remotes", "refs/stash")
+	if err != nil {
+		return RefsResult{}, err
+	}
+	return parseRefs(out), nil
+}
+
+func parseRefs(out []byte) RefsResult {
+	var res RefsResult
+	for _, f := range refRecords(out, 9) {
+		if f[0] == "refs/stash" {
+			res.HasStash = true
+			continue
+		}
+		name, local := strings.CutPrefix(f[0], "refs/heads/")
+		if !local {
+			name = strings.TrimPrefix(f[0], "refs/remotes/")
+			res.HasRemote = true
+		}
+		if f[5] != "" { // origin/HEAD 这种符号引用
+			continue
+		}
+		b := Branch{Name: name, Hash: f[1], Remote: !local, Current: f[4] == "*", Date: unixTime(f[3]),
+			Upstream: strings.TrimPrefix(strings.TrimPrefix(f[2], "refs/remotes/"), "refs/heads/")}
+		if f[6] != "" {
+			b.Worktree = filepath.Clean(f[6])
+		}
+		if b.Current {
+			res.CurrentBranch, res.Head, res.HeadRoot = name, f[7], f[8] == ""
+			res.UpstreamRemote = strings.HasPrefix(f[2], "refs/remotes/")
+		}
+		res.Branches = append(res.Branches, b)
+	}
+	return res
+}
+
+// refRecords 拆 for-each-ref 的输出：每条 n 个字段，每个后面一个 NUL，条与条之间是换行。
+func refRecords(out []byte, n int) [][]string {
+	var recs [][]string
+	for rec := range strings.SplitSeq(string(out), "\x00\n") {
+		if f := strings.Split(rec, "\x00"); len(f) == n {
+			recs = append(recs, f)
+		}
+	}
+	return recs
+}
 
 // Tag 是一个标签。Hash 是它指着的提交：附注标签是解开一层的 *objectname，轻量标签就是它自己指着的。
 type Tag struct {
@@ -23,53 +104,16 @@ type Tag struct {
 // MaxTags 是最多读几个标签（新的在前）。
 const MaxTags = 200
 
-var (
-	prefixRefsTags = []byte("refs/tags/")
-	bytesTagType   = []byte("tag")
-	bytesRemoteSep = []byte(" (")
-	bytesFetchEnd  = []byte("fetch)")
-	bytesPushEnd   = []byte("push)")
-)
-
-// ReadTags 列出标签，新的在前，最多 MaxTags 个。用完整的 %(refname) 剥 "refs/tags/"（避免同名分支导致歧义），%00 分隔。
+// ReadTags 列出标签，新的在前，最多 MaxTags 个。名字用完整的 %(refname)，同 refFormat。
 func ReadTags(ctx context.Context, root string) ([]Tag, error) {
 	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-creatordate", "--count="+strconv.Itoa(MaxTags),
 		"--format=%(refname)%00%(objectname)%00%(*objectname)%00%(creatordate:unix)%00%(objecttype)%00", "refs/tags")
 	if err != nil {
 		return nil, err
 	}
-	if len(out) == 0 {
-		return nil, nil
-	}
-	ts := make([]Tag, 0, bytes.Count(out, refsRecSep))
-	rem := out
-	for len(rem) > 0 {
-		var rec []byte
-		if i := bytes.Index(rem, refsRecSep); i >= 0 {
-			rec, rem = rem[:i], rem[i+2:]
-		} else {
-			rec, rem = bytes.TrimSuffix(rem, []byte{0}), nil
-		}
-		if len(rec) == 0 {
-			continue
-		}
-		f0, r, ok0 := cutByte(rec, 0) // %(refname)
-		f1, r, ok1 := cutByte(r, 0)   // %(objectname)
-		f2, r, ok2 := cutByte(r, 0)   // %(*objectname)
-		f3, f4, ok3 := cutByte(r, 0)  // %(creatordate:unix), %(objecttype)
-		if !(ok0 && ok1 && ok2 && ok3) || !bytes.HasPrefix(f0, prefixRefsTags) {
-			continue
-		}
-		hashB := f1
-		if len(f2) > 0 {
-			hashB = f2
-		}
-		ts = append(ts, Tag{
-			Name:      string(f0[len(prefixRefsTags):]),
-			Hash:      string(hashB),
-			Date:      parseUnixOrRFC3339(f3),
-			Annotated: bytes.Equal(f4, bytesTagType),
-		})
+	var ts []Tag
+	for _, f := range refRecords(out, 5) {
+		ts = append(ts, Tag{Name: strings.TrimPrefix(f[0], "refs/tags/"), Hash: cmp.Or(f[2], f[1]), Date: unixTime(f[3]), Annotated: f[4] == "tag"})
 	}
 	return ts, nil
 }
@@ -86,28 +130,21 @@ func ReadRemotes(ctx context.Context, root string) []Remote {
 		return nil
 	}
 	var rs []Remote
-	rem := out
-	for len(rem) > 0 {
-		var line []byte
-		line, rem, _ = nextLine(rem)
-		nameB, rest, ok := cutByte(line, '\t')
-		if !ok {
-			continue
-		}
-		i := bytes.LastIndex(rest, bytesRemoteSep)
+	for line := range strings.Lines(string(out)) { // "名字\t地址 (fetch)"
+		name, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), "\t")
+		i := strings.LastIndex(rest, " (")
 		if i < 0 {
 			continue
 		}
 		u, kind := rest[:i], rest[i+2:]
-		if len(rs) == 0 || rs[len(rs)-1].Name != string(nameB) {
-			rs = append(rs, Remote{Name: string(nameB)})
+		if len(rs) == 0 || rs[len(rs)-1].Name != name {
+			rs = append(rs, Remote{Name: name})
 		}
-		r := &rs[len(rs)-1]
-		switch {
-		case bytes.Equal(kind, bytesFetchEnd):
-			r.URL = string(u)
-		case bytes.Equal(kind, bytesPushEnd):
-			r.Push = string(u)
+		switch r := &rs[len(rs)-1]; kind {
+		case "fetch)":
+			r.URL = u
+		case "push)":
+			r.Push = u
 		}
 	}
 	for i := range rs {
@@ -119,60 +156,33 @@ func ReadRemotes(ctx context.Context, root string) []Remote {
 }
 
 // RangeCount 是 base..HEAD 的提交数（重置 / 变基到 base 时会离开当前分支或被重写的那些），
-// pushed 是其中已经在某个远程分支里的（之后要强制推送）。两次独立只读 rev-list --count 并发执行。
+// pushed 是其中已经在某个远程分支里的（之后要强制推送）。只读的两次 rev-list --count，一起跑。
 func RangeCount(ctx context.Context, root, base string) (n, pushed int, err error) {
-	var (
-		wg       sync.WaitGroup
-		local    int
-		errN     error
-		errLocal error
-	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		// --not --remotes --not 把所有远程分支标为排除、再切回包含模式，随后 --end-of-options 防止 base 注入选项
-		local, errLocal = countArgs(ctx, root, "--not", "--remotes", "--not", "--end-of-options", base+"..HEAD", "--")
-	}()
-	n, errN = countArgs(ctx, root, "--end-of-options", base+"..HEAD", "--")
+	var local int
+	var errLocal error
+	var wg sync.WaitGroup
+	wg.Go(func() { local, errLocal = CountUnpushed(ctx, root, base+"..HEAD") })
+	n, err = Count(ctx, root, base+"..HEAD")
 	wg.Wait()
-	if errN != nil {
-		return 0, 0, errN
-	}
-	if errLocal != nil {
-		return 0, 0, errLocal
+	if err = cmp.Or(err, errLocal); err != nil {
+		return 0, 0, err
 	}
 	return n, n - local, nil
 }
 
-// Count 是 rev-list --count 数出来的提交数（只读），revs 是范围和允许的选择项（--not、--remotes）。
-func Count(ctx context.Context, root string, revs ...string) (int, error) {
-	hasFlag := false
-	for _, r := range revs {
-		if r == "--not" || r == "--remotes" {
-			hasFlag = true
-		}
-	}
-	if !hasFlag {
-		args := make([]string, 0, len(revs)+2)
-		args = append(args, "--end-of-options")
-		args = append(args, revs...)
-		args = append(args, "--")
-		return countArgs(ctx, root, args...)
-	}
-	// 带 --not / --remotes 时，其余参数不允许以 '-' 开头，避免选项注入
-	for _, r := range revs {
-		if r != "--not" && r != "--remotes" && HasDashPrefix(r) {
-			return 0, fmt.Errorf("rev-list: invalid revision %q", r)
-		}
-	}
-	args := make([]string, 0, len(revs)+1)
-	args = append(args, revs...)
-	args = append(args, "--")
-	return countArgs(ctx, root, args...)
+// Count 是范围 revs（"a..b"）里有几个提交（rev-list --count，只读）。
+func Count(ctx context.Context, root, revs string) (int, error) {
+	return revCount(ctx, root, "--end-of-options", revs)
 }
 
-func countArgs(ctx context.Context, root string, extra ...string) (int, error) {
-	out, err := RunCtx(ctx, root, append([]string{"rev-list", "--count"}, extra...)...)
+// CountUnpushed 同 Count，只数不在任何远程分支里的。
+func CountUnpushed(ctx context.Context, root, revs string) (int, error) {
+	// --not 管它后面的所有版本，第二个 --not 再反回来；--end-of-options 只能在选项都写完之后
+	return revCount(ctx, root, "--not", "--remotes", "--not", "--end-of-options", revs)
+}
+
+func revCount(ctx context.Context, root string, args ...string) (int, error) {
+	out, err := RunCtx(ctx, root, slices.Concat([]string{"rev-list", "--count"}, args, []string{"--"})...)
 	if err != nil {
 		return 0, err
 	}

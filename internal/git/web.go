@@ -1,7 +1,6 @@
 package git
 
 import (
-	"context"
 	"net"
 	"net/url"
 	"strconv"
@@ -77,26 +76,7 @@ func KindOf(host string) WebKind {
 	return WebGeneric
 }
 
-// ReadWebCtx 读 origin（没有就第一个远程）的地址，推出它的网页（git config / git remote，只读，支持 ctx 取消）。
-func ReadWebCtx(ctx context.Context, root string) Web {
-	out, err := RunCtx(ctx, root, "config", "--get", "remote.origin.url")
-	if err != nil {
-		names, err := RunCtx(ctx, root, "remote")
-		if err != nil {
-			return Web{}
-		}
-		first, _, _ := strings.Cut(strings.TrimSpace(string(names)), "\n")
-		if first == "" {
-			return Web{}
-		}
-		if out, err = RunCtx(ctx, root, "config", "--get", "remote."+first+".url"); err != nil {
-			return Web{}
-		}
-	}
-	return ParseWeb(strings.TrimSpace(string(out)))
-}
-
-// WebFromRemotes 从已读出的远程列表里选 origin（没有就第一个）推出网页，省掉额外的 git 进程。
+// WebFromRemotes 是 origin（没有就第一个远程）的网页。
 func WebFromRemotes(remotes []Remote) Web {
 	if len(remotes) == 0 {
 		return Web{}

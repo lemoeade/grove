@@ -1,11 +1,9 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -88,7 +86,7 @@ func TestGitDirsFastPath(t *testing.T) {
 }
 
 // TestReadRefsAndStatusFields 验证 ReadRefs（Head/HeadRoot/HasRemote/HasStash/UpstreamRemote/CurrentBranch）、
-// ReadHead、ReadStashesCtx 以及 Status.HasAB / HeadOID / HasDirs。
+// ReadHead、readStashes 以及 Status.HasAB / HeadOID / HasDirs。
 func TestReadRefsAndStatusFields(t *testing.T) {
 	ctx := context.Background()
 
@@ -139,9 +137,8 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	if refs.Head != c2 || refs.HeadRoot || !refs.HasRemote || refs.HasStash || !refs.UpstreamRemote || refs.CurrentBranch != "main" {
 		t.Fatalf("有远程跟踪 ReadRefs = %+v", refs)
 	}
-	bs, err := Branches(ctx, r.Root)
-	if err != nil || !reflect.DeepEqual(bs, refs.Branches) {
-		t.Errorf("Branches 与 ReadRefs.Branches 不一致：err=%v", err)
+	if len(refs.Branches) != 2 || refs.Branches[0].Upstream != "origin/main" && refs.Branches[1].Upstream != "origin/main" {
+		t.Errorf("分支 = %+v", refs.Branches)
 	}
 	if h, isRoot := ReadHead(ctx, r.Root); h != c2 || isRoot {
 		t.Errorf("非根提交 ReadHead = (%q, %v)", h, isRoot)
@@ -155,7 +152,6 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	if !st.HasAB || st.Ahead != 1 || st.Behind != 0 || st.HeadOID != c2 || st.HasDirs() {
 		t.Errorf("领先 1 提交 Status：HasAB=%v +%d -%d OID=%q HasDirs=%v", st.HasAB, st.Ahead, st.Behind, st.HeadOID, st.HasDirs())
 	}
-	// 手造 Status（byPath == nil）HasDirs 照常退回扫描
 	if !(Status{Changes: []Change{{Kind: Untracked, Path: "d/", Dir: true}}}).HasDirs() {
 		t.Error("手造带 Dir 的 Status.HasDirs 应为 true")
 	}
@@ -163,15 +159,15 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 		t.Error("手造无 Dir 的 Status.HasDirs 应为 false")
 	}
 
-	// 贮藏：HasStash 随 stash push / drop 准确变化，ReadStashesCtx 正常读出
+	// 贮藏：HasStash 随 stash push / drop 准确变化，readStashes 正常读出
 	r.Write("a.txt", "wip\n")
 	r.Git("stash", "push", "-q", "-m", "tmp")
 	refs, err = ReadRefs(ctx, r.Root)
 	if err != nil || !refs.HasStash {
 		t.Fatalf("stash 后 HasStash 应为 true：%+v %v", refs, err)
 	}
-	if ss := ReadStashesCtx(ctx, r.Root); len(ss) != 1 || !strings.Contains(ss[0].Message, "tmp") || ss[0].Date.IsZero() {
-		t.Errorf("ReadStashesCtx = %+v", ss)
+	if ss := readStashes(ctx, r.Root); len(ss) != 1 || !strings.Contains(ss[0].Message, "tmp") || ss[0].Date.IsZero() {
+		t.Errorf("readStashes = %+v", ss)
 	}
 	r.Git("stash", "drop", "-q")
 	refs, err = ReadRefs(ctx, r.Root)
@@ -195,111 +191,7 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	}
 }
 
-// TestReplaceLinesAndHunkPatchEquivalence 穷举对比 ReplaceLines 与 strings.Split/Join 参考实现，
-// 以及字节级 HunkPatch 与 LinesPatch 参考实现，并校验 LinesPatchFrom 与 LinesPatch 完全一致。
-func TestReplaceLinesAndHunkPatchEquivalence(t *testing.T) {
-	refReplace := func(text []byte, from, to int, with []byte, wFrom, wTo int) ([]byte, bool) {
-		a, b := strings.Split(string(text), "\n"), strings.Split(string(with), "\n")
-		if from < 0 || from > to || to > len(a) || wFrom < 0 || wFrom > wTo || wTo > len(b) {
-			return nil, false
-		}
-		lines := make([]string, 0, len(a)-(to-from)+(wTo-wFrom))
-		lines = append(append(append(lines, a[:from]...), b[wFrom:wTo]...), a[to:]...)
-		return []byte(strings.Join(lines, "\n")), true
-	}
-
-	samples := []string{
-		"",
-		"\n",
-		"\n\n",
-		"a",
-		"a\n",
-		"a\nb",
-		"a\nb\n",
-		"a\r\nb\r\nc\r\n",
-		"a\nb\nc\nd\ne\n",
-		"a\nb\nc\nd\ne",
-	}
-	for _, s1 := range samples {
-		n1 := strings.Count(s1, "\n") + 1
-		for _, s2 := range samples {
-			n2 := strings.Count(s2, "\n") + 1
-			for from := -1; from <= n1+1; from++ {
-				for to := from; to <= n1+1; to++ {
-					for wf := 0; wf <= n2; wf++ {
-						for wt := wf; wt <= n2; wt++ {
-							got, ok := ReplaceLines([]byte(s1), from, to, []byte(s2), wf, wt)
-							want, wantOK := refReplace([]byte(s1), from, to, []byte(s2), wf, wt)
-							if ok != wantOK || (ok && !bytes.Equal(got, want)) {
-								t.Fatalf("ReplaceLines(%q, %d,%d, %q, %d,%d) = (%q,%v)，要 (%q,%v)",
-									s1, from, to, s2, wf, wt, got, ok, want, wantOK)
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// HunkPatch 与旧版 gitLines + LinesPatch 逐字节等价
-	refHunkPatch := func(path string, from, to []byte) string {
-		a, b := gitLines(from), gitLines(to)
-		p := 0
-		for p < len(a) && p < len(b) && a[p] == b[p] {
-			p++
-		}
-		if p == len(a) && p == len(b) {
-			return ""
-		}
-		s := 0
-		for s < len(a)-p && s < len(b)-p && a[len(a)-1-s] == b[len(b)-1-s] {
-			s++
-		}
-		return LinesPatch(path, from, []LineEdit{{Start: p, End: len(a) - s, With: b[p : len(b)-s]}})
-	}
-
-	pairs := [][2]string{
-		{"", ""},
-		{"", "one\n"},
-		{"", "one"},
-		{"one\n", ""},
-		{"one", ""},
-		{"a\nb", "a\nb\n"},
-		{"a\nb\n", "a\nb"},
-		{"a\nb", "a\nb\nc"},
-		{"a\nb\nc", "a\nb"},
-		{"a\nb\nc\n", "a\nB\nc\n"},
-		{"a\nxb\nc\n", "a\nyb\nc\n"},
-		{"a\nbx\nc\n", "a\nby\nc\n"},
-		{"a\n\nc\n", "a\nc\n"},
-		{"a\nc\n", "a\n\nc\n"},
-		{"a\nb\nc", "a\nb\nd\nc"},
-		{"ab\n", "b\n"},
-		{"b\n", "ab\n"},
-		{"a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n"},
-		{"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n", "1\n2\n3\n4\nX\nY\n6\n7\n8\n9\n10\n"},
-		{"1\n2\n3\n4\n5\n6\n7\n8\n9\n10", "1\n2\n3\n4\n5\n6\n7\n8\n9\nX"},
-		{"x\nx\nx\nx\nx\n", "x\nx\ny\nx\nx\n"},
-	}
-	for _, path := range []string{"a.txt", "foo b/bar.txt", `we"ird\path`, "trail "} {
-		for _, pair := range pairs {
-			got := HunkPatch(path, []byte(pair[0]), []byte(pair[1]))
-			want := refHunkPatch(path, []byte(pair[0]), []byte(pair[1]))
-			if got != want {
-				t.Fatalf("HunkPatch(%q, %q, %q):\n got:\n%s\nwant:\n%s", path, pair[0], pair[1], got, want)
-			}
-		}
-	}
-
-	// LinesPatchFrom 与 LinesPatch 完全一致
-	base := []byte("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
-	edits := []LineEdit{{Start: 1, End: 2, With: []string{"TWO\n"}}, {Start: 8, End: 9}}
-	if got, want := LinesPatchFrom("a.txt", Lines(base), edits), LinesPatch("a.txt", base, edits); got != want {
-		t.Errorf("LinesPatchFrom 与 LinesPatch 不一致:\n got:\n%s\nwant:\n%s", got, want)
-	}
-}
-
-// TestParseDiffTreeOutOfOrderNumstat 验证 numstat 乱序时惰性 map 回退仍能正确匹配。
+// numstat 和前面的文件不是一个次序时也对得上；截断的、不成样子的不要，不 panic。
 func TestParseDiffTreeOutOfOrderNumstat(t *testing.T) {
 	raw := ":100644 100644 aaa bbb M\x00a.go\x00" +
 		":100644 100644 aaa bbb R100\x00old.go\x00new.go\x00" +
@@ -319,6 +211,11 @@ func TestParseDiffTreeOutOfOrderNumstat(t *testing.T) {
 	}
 	if fs[2].Path != "bin.dat" || !fs[2].Binary {
 		t.Errorf("fs[2] = %+v", fs[2])
+	}
+	for _, s := range []string{"", ":", ": ", ":100644 100644 a b \x00x\x00", "\t\t", "1\t2\t", "1\t2\t\x00old", "x"} {
+		if fs := parseDiffTree([]byte(s), "p", "c"); len(fs) != 0 {
+			t.Errorf("%q 解析成了 %+v", s, fs)
+		}
 	}
 }
 

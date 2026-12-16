@@ -13,11 +13,11 @@ func TestReadProgress(t *testing.T) {
 	ctx := context.Background()
 	extra := func(r *testutil.Repo, want Ongoing) Progress {
 		t.Helper()
-		x, err := ReadExtra(ctx, r.Root)
-		if err != nil || x.Ongoing != want {
+		res, err := ReadRefresh(ctx, r.Root, true, nil)
+		if x := res.Extra; err != nil || x.Ongoing != want {
 			t.Fatalf("应是 %v: %v (%v)", want, x.Ongoing, err)
 		}
-		return x.Progress
+		return res.Extra.Progress
 	}
 
 	rb := testutil.RebaseRepo(t, "rebase")

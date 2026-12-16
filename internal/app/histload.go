@@ -15,17 +15,13 @@ import (
 
 // 这个文件是读一遍提交历史：start 在主线程上定好读什么，read 在后台跑 git，apply 回到主线程放进 History。
 
-// histFirstBatch 是头一次读时先摆出来的提交数：整页读完要等，先看到最上面一屏。
-const histFirstBatch = 50
-
 // histLoad 是仓库 r 的一次读历史。
 type histLoad struct {
-	hm    HistMod
-	r     *Repo
-	h     *History
-	gen   int
-	scope core.Scope
-	at    time.Time // 什么时候开始的
+	hm  HistMod
+	r   *Repo
+	h   *History
+	gen int
+	at  time.Time // 什么时候开始的
 
 	reset        bool         // 从第一页读起；false 是接着读下一页
 	src          histSrc      // 按什么读（read、refs 读完才有）
@@ -34,8 +30,6 @@ type histLoad struct {
 	skip, count  int
 	keep         string // 读好的历史对着的引用（git.RefStamp）：现在还是这样就不重读；空为一定要读
 	listUnpushed bool   // 另外列一遍没推送的（History.unpushed）
-	first        int    // 读到几条就先摆出来，0 为不先摆
-	early        int    // 先摆出来的首批有几条（主线程上读写）
 
 	selHash, selPath string // 开始时选着的提交和它的文件
 	selLocal         int64  // 开始时选着的本地历史那条的 T
@@ -58,12 +52,12 @@ func (hm HistMod) loadHistory(r *Repo, reset, ifMoved bool) {
 	if r.Plain || h.Loading && !reset {
 		return
 	}
-	ld := &histLoad{hm: hm, r: r, h: h, gen: h.gen.Next(), scope: repoScope(hm.a, r), at: time.Now(), reset: reset}
+	ld := &histLoad{hm: hm, r: r, h: h, gen: h.gen.Next(), at: time.Now(), reset: reset}
 	h.Loading = true
 	ld.saveSel()
 	ld.plan(ifMoved)
 	hm.repos().readyAsk(r, readyHist)
-	core.Go(ld.scope, ld.read, ld.apply)
+	core.Go(repoScope(hm.a, r), ld.read, ld.apply)
 }
 
 // plan 定读哪几条、要不要重读。
@@ -84,9 +78,6 @@ func (ld *histLoad) plan(ifMoved bool) {
 		if ifMoved && !q.Narrowed() && ld.hq.After == "" && ld.hq.Before == "" { // 日期可以是相对今天的，照样重读
 			ld.keep = h.src.refs
 		}
-	}
-	if ld.reset && ld.count > histFirstBatch && !ld.src.agent && len(h.Commits) == 0 {
-		ld.first = histFirstBatch
 	}
 	// 当前分支的历史（--date-order，和 git.UnpushedN 同一个次序）读到的比仓库 Extra 列的没推送的多：读到几条就列几个，
 	// 不然更老的没推送的提交当成推送过（没有"未推送"标记，"在网页上打开"能点、打开是 404）
@@ -112,11 +103,7 @@ func (ld *histLoad) read(ctx context.Context) (histPage, error) {
 	}
 	p.bad = ld.hq.resolveDates(ctx, root, q)
 	var err error
-	p.cs, err = git.LogStream(ctx, root, ld.skip, ld.count, *q, ld.first, func(early []git.Commit) {
-		if ctx.Err() == nil {
-			ld.scope.Up(func() { ld.showEarly(early, p.head) })
-		}
-	})
+	p.cs, err = git.Log(ctx, root, ld.skip, ld.count, *q)
 	if err == nil && ld.listUnpushed {
 		p.unpushed, _, _ = git.UnpushedN(ctx, root, ld.skip+ld.count) // 读不了就算了：退回 Extra 列的那些
 	}
@@ -124,21 +111,11 @@ func (ld *histLoad) read(ctx context.Context) (histPage, error) {
 	return p, err
 }
 
-// showEarly 先摆出首批提交（整页还在读）；列表里已经有东西就不动它。
-func (ld *histLoad) showEarly(cs []git.Commit, head string) {
-	if ld.stale() || len(ld.h.Commits) > 0 {
-		return
-	}
-	ld.h.Commits, ld.early = cs, len(cs)
-	ld.resetGraph(head)
-	ld.growGraph(cs)
-}
-
 // apply 把读到的放进 History。
 func (ld *histLoad) apply(p histPage, err error) {
 	h, r, hm := ld.h, ld.r, ld.hm
-	if ld.stale() {
-		return
+	if !h.gen.Is(ld.gen) || r.Gone() {
+		return // 又读了一遍，或仓库移除了
 	}
 	hm.repos().readyStep(r, readyHist, p.took)
 	h.Loading = false
@@ -152,9 +129,6 @@ func (ld *histLoad) apply(p histPage, err error) {
 	h.Loaded, h.Err, h.BadDates, h.src = true, err, p.bad, ld.src
 	if err != nil {
 		h.want.hash = ""
-		if ld.early > 0 && len(h.Commits) == ld.early {
-			h.src.read = ld.early // 首批已经摆出来了："再读"从它们后面接，不然前几十条重复
-		}
 		return
 	}
 	cs := p.cs
@@ -166,7 +140,8 @@ func (ld *histLoad) apply(p histPage, err error) {
 	}
 	if ld.reset {
 		h.src.read, h.src.refs, h.Commits = len(p.cs), p.refs, cs
-		ld.resetGraph(p.head)
+		h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
+		h.lanes.Reserve(p.head)
 		hm.readLocal(r)
 	} else {
 		h.src.read += len(p.cs)
@@ -179,15 +154,6 @@ func (ld *histLoad) apply(p histPage, err error) {
 		ld.restoreSel()
 	}
 	hm.findWanted(r)
-}
-
-// stale 是这次读作废了：又读了一遍，或仓库移除了。
-func (ld *histLoad) stale() bool { return !ld.h.gen.Is(ld.gen) || ld.r.Gone() }
-
-// resetGraph 从头算提交图，泳道 0 留给 head（空为不留）。
-func (ld *histLoad) resetGraph(head string) {
-	ld.h.Graph, ld.h.GraphW, ld.h.lanes = nil, 0, graph.Lanes{}
-	ld.h.lanes.Reserve(head)
 }
 
 // growGraph 给刚放到 Commits 末尾的 cs 接着算提交图；搜索、文件历史里的提交不连续，没有提交图。

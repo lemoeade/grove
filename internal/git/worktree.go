@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"path/filepath"
 	"runtime"
@@ -49,52 +50,36 @@ func Worktrees(ctx context.Context, root string) ([]Worktree, error) {
 // ParseWorktrees 解析 `git worktree list --porcelain`：带 -z 的（字段以 NUL 结尾、块之间多一个 NUL）
 // 和不带的（换行、块之间空行）都认。路径到字段末尾（可以有空格），不认识的键不要。
 func ParseWorktrees(out []byte) []Worktree {
-	if len(out) == 0 {
-		return nil
-	}
-	sep := byte('\n')
+	sep := "\n"
 	if bytes.IndexByte(out, 0) >= 0 {
-		sep = 0
+		sep = "\x00"
 	}
 	var wts []Worktree
-	var cur *Worktree
-	rem := out
-	for len(rem) > 0 {
-		var line []byte
-		if i := bytes.IndexByte(rem, sep); i >= 0 {
-			line, rem = rem[:i], rem[i+1:]
-		} else {
-			line, rem = rem, nil
+	var cur *Worktree // 正在读的那一块
+	for line := range strings.SplitSeq(string(out), sep) {
+		if sep == "\n" {
+			line = strings.TrimSuffix(line, "\r")
 		}
-		if sep == '\n' && len(line) > 0 && line[len(line)-1] == '\r' {
-			line = line[:len(line)-1]
-		}
-		if len(line) == 0 {
+		key, val, _ := strings.Cut(line, " ")
+		switch {
+		case line == "":
 			cur = nil
-			continue
-		}
-		key, val, _ := cutByte(line, ' ')
-		if string(key) == "worktree" {
-			wts = append(wts, Worktree{Path: filepath.Clean(string(val)), Main: len(wts) == 0})
+		case key == "worktree":
+			wts = append(wts, Worktree{Path: filepath.Clean(val), Main: len(wts) == 0})
 			cur = &wts[len(wts)-1]
-			continue
-		}
-		if cur == nil {
-			continue
-		}
-		switch string(key) {
-		case "HEAD":
-			cur.Head = string(val)
-		case "branch":
-			cur.Branch = string(bytes.TrimPrefix(val, prefixRefsHeads))
-		case "detached":
+		case cur == nil:
+		case key == "HEAD":
+			cur.Head = val
+		case key == "branch":
+			cur.Branch = strings.TrimPrefix(val, "refs/heads/")
+		case key == "detached":
 			cur.Detached = true
-		case "bare":
+		case key == "bare":
 			cur.Bare = true
-		case "locked":
-			cur.Locked, cur.LockReason = true, string(val)
-		case "prunable":
-			cur.Prunable, cur.PruneReason = true, string(val)
+		case key == "locked":
+			cur.Locked, cur.LockReason = true, val
+		case key == "prunable":
+			cur.Prunable, cur.PruneReason = true, val
 		}
 	}
 	return wts
@@ -153,28 +138,35 @@ func tailComponents(p string, n int) string {
 	return p
 }
 
-// WorktreeDirty 是工作树里有几处未提交的改动：`git status --porcelain` 的条数（未跟踪的目录算一条），零分配扫描。
-func WorktreeDirty(ctx context.Context, wt string) (int, error) {
-	out, err := RunCtx(ctx, wt, "status", "--porcelain", "-z")
+// dirtyFile 是 git status --porcelain 的一条：两位状态（"??" 是未跟踪的）、路径，改名 / 复制的还有原来的路径。
+type dirtyFile struct{ code, path, orig string }
+
+// readDirty 列出工作树 wt 里没提交的改动；args 是给 git status 的别的参数。
+func readDirty(ctx context.Context, wt string, args ...string) ([]dirtyFile, error) {
+	out, err := RunCtx(ctx, wt, append([]string{"status", "--porcelain", "-z"}, args...)...)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
-	rem := out
-	for len(rem) > 0 {
-		var rec []byte
-		rec, rem, _ = nextNul(rem)
-		if len(rec) < 3 {
+	var fs []dirtyFile
+	for recs := splitZ(out); len(recs) > 0; {
+		rec := recs[0]
+		recs = recs[1:]
+		if len(rec) < 4 {
 			continue
 		}
-		n++
-		if rec[0] == 'R' || rec[0] == 'C' || rec[1] == 'R' || rec[1] == 'C' { // 改名、复制（已暂存或未暂存）：下一条是原来的路径
-			if len(rem) > 0 {
-				_, rem, _ = nextNul(rem)
-			}
+		f := dirtyFile{code: rec[:2], path: rec[3:]}
+		if strings.ContainsAny(f.code, "RC") && len(recs) > 0 { // 下一条是原来的路径
+			f.orig, recs = recs[0], recs[1:]
 		}
+		fs = append(fs, f)
 	}
-	return n, nil
+	return fs, nil
+}
+
+// WorktreeDirty 是工作树里有几处未提交的改动（未跟踪的目录算一处）。
+func WorktreeDirty(ctx context.Context, wt string) (int, error) {
+	fs, err := readDirty(ctx, wt)
+	return len(fs), err
 }
 
 // AheadBehind 是 head 比 base 多几个提交（领先）、少几个（落后），在 root 里跑
@@ -206,56 +198,22 @@ func ReadWorktreeInfo(ctx context.Context, root, base string, w Worktree, needAB
 		dirty, err = WorktreeDirty(ctx, w.Path)
 		return dirty, 0, 0, err
 	}
-	var (
-		wg    sync.WaitGroup
-		abErr error
-	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		ahead, behind, abErr = AheadBehind(ctx, root, base, w.Head)
-	}()
+	var wg sync.WaitGroup
+	var abErr error
+	wg.Go(func() { ahead, behind, abErr = AheadBehind(ctx, root, base, w.Head) })
 	dirty, err = WorktreeDirty(ctx, w.Path)
 	wg.Wait()
-	if err == nil {
-		err = abErr
-	}
-	return dirty, ahead, behind, err
+	return dirty, ahead, behind, cmp.Or(err, abErr)
 }
 
 // CommitTimes 是这些提交的提交时间（一条 `git log --no-walk`），读不出来的不在里面。
 func CommitTimes(ctx context.Context, root string, hashes []string) map[string]time.Time {
-	ts := map[string]time.Time{}
-	valid := make([]string, 0, len(hashes))
-	for _, h := range hashes {
-		if h != "" && h != ZeroHash {
-			valid = append(valid, h)
-		}
+	hashes = slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return h == "" || h == ZeroHash })
+	if len(hashes) == 0 {
+		return map[string]time.Time{}
 	}
-	if len(valid) == 0 {
-		return ts
-	}
-	args := make([]string, 0, len(valid)+5)
-	args = append(args, "log", "--no-walk=unsorted", "--format=%H%x1f%ct", "--end-of-options")
-	args = append(args, valid...)
-	args = append(args, "--")
-	out, err := RunCtx(ctx, root, args...)
-	if err != nil {
-		return ts
-	}
-	rem := out
-	for len(rem) > 0 {
-		var line []byte
-		line, rem, _ = nextLine(rem)
-		h, ct, ok := cutByte(line, 0x1f)
-		if !ok {
-			continue
-		}
-		if unix, ok := parseInt64Bytes(ct); ok {
-			ts[string(h)] = time.Unix(unix, 0)
-		}
-	}
-	return ts
+	out, _ := RunCtx(ctx, root, slices.Concat([]string{"log", "-z", "--no-walk=unsorted", timeFormat, "--end-of-options"}, hashes, []string{"--"})...)
+	return parseTimes(out)
 }
 
 // PruneList 是 git worktree prune 会清掉的记录（`--dry-run -v`，git 写在 stderr 上），一条一行，如
@@ -285,21 +243,13 @@ func BranchFiles(ctx context.Context, root, base, head string) (mb string, files
 		return "", nil, 0, err
 	}
 	mb = strings.TrimSpace(string(out))
-	// DiffFiles 与 Count 互相独立，拿到 merge-base 后并发执行
-	var (
-		wg       sync.WaitGroup
-		errFiles error
-		errCount error
-	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		commits, errCount = Count(ctx, root, mb+".."+head)
-	}()
-	files, errFiles = DiffFiles(ctx, root, mb, head)
+	var wg sync.WaitGroup
+	var errCount error
+	wg.Go(func() { commits, errCount = Count(ctx, root, mb+".."+head) })
+	files, err = DiffFiles(ctx, root, mb, head)
 	wg.Wait()
-	if errFiles != nil {
-		return mb, nil, 0, errFiles
+	if err != nil {
+		return mb, nil, 0, err
 	}
 	return mb, files, commits, errCount
 }
@@ -375,29 +325,21 @@ func ReadWorktreeFiles(ctx context.Context, root, base, head, dir string) (w Wor
 // dirtyPaths 是工作树 dir 里有没提交改动的路径（改名的新旧两个都算），和未跟踪的文件（一个个列，最多 maxWorkUntracked 个；
 // 套在里面的别的仓库是个目录，不算）。
 func dirtyPaths(ctx context.Context, dir string) (dirty map[string]bool, untracked []string, err error) {
-	out, err := RunCtx(ctx, dir, "status", "--porcelain", "-z", "-uall")
+	fs, err := readDirty(ctx, dir, "-uall")
 	if err != nil {
 		return nil, nil, err
 	}
 	dirty = map[string]bool{}
-	for rem := out; len(rem) > 0; {
-		var rec []byte
-		rec, rem, _ = nextNul(rem)
-		if len(rec) < 4 {
-			continue
-		}
-		p := string(rec[3:])
-		if rec[0] == '?' {
-			if len(untracked) < maxWorkUntracked && !strings.HasSuffix(p, "/") {
-				untracked = append(untracked, p)
+	for _, f := range fs {
+		if f.code == "??" {
+			if len(untracked) < maxWorkUntracked && !strings.HasSuffix(f.path, "/") {
+				untracked = append(untracked, f.path)
 			}
 			continue
 		}
-		dirty[p] = true
-		if (rec[0] == 'R' || rec[0] == 'C' || rec[1] == 'R' || rec[1] == 'C') && len(rem) > 0 {
-			var old []byte
-			old, rem, _ = nextNul(rem)
-			dirty[string(old)] = true
+		dirty[f.path] = true
+		if f.orig != "" {
+			dirty[f.orig] = true
 		}
 	}
 	return dirty, untracked, nil

@@ -2,7 +2,6 @@ package git
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -215,47 +214,4 @@ func TestReadStatusPathsSubmodule(t *testing.T) {
 	if pathsInNestedRepo(main.Root, []string{"README.md", "vendor"}) {
 		t.Error("README.md / vendor 不在子模块里")
 	}
-}
-
-// BenchmarkReadStatusPaths 对比大工作树下限定路径增量 ReadStatusPaths 与全量 ReadStatus 的耗时。
-func BenchmarkReadStatusPaths(b *testing.B) {
-	r := testutil.NewRepo(b, "bench-status-paths")
-	b.Cleanup(func() { ClosePool(r.Root) })
-
-	for dir := range 25 {
-		for f := range 20 {
-			name := fmt.Sprintf("pkg_%02d/file_%02d.go", dir, f)
-			r.Write(name, fmt.Sprintf("package pkg_%02d\n\nfunc F_%02d() int { return %d }\n", dir, f, f))
-		}
-	}
-	r.Commit("init")
-
-	ctx := context.Background()
-	target := "pkg_00/file_00.go"
-	r.Write(target, "package pkg_00\n\nfunc F_00() int { return 999 }\n")
-	prev, err := ReadStatus(ctx, r.Root)
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	b.Run("Scoped_1Path", func(b *testing.B) {
-		b.ReportAllocs()
-		paths := []string{target}
-		for b.Loop() {
-			st, err := ReadStatusPaths(ctx, r.Root, prev, paths)
-			if err != nil || st.Unstaged != 1 {
-				b.Fatalf("ReadStatusPaths: st=%+v err=%v", st, err)
-			}
-		}
-	})
-
-	b.Run("Full", func(b *testing.B) {
-		b.ReportAllocs()
-		for b.Loop() {
-			st, err := ReadStatus(ctx, r.Root)
-			if err != nil || st.Unstaged != 1 {
-				b.Fatalf("ReadStatus: st=%+v err=%v", st, err)
-			}
-		}
-	})
 }

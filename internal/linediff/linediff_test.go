@@ -3,6 +3,7 @@ package linediff
 import (
 	"math/rand/v2"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestMyersLCS(t *testing.T) {
 		for i := range b {
 			b[i] = int32(r.IntN(4))
 		}
-		got := matches(a, b)
+		got := matches(a, b, diffMax)
 		pi, pj := -1, -1
 		for _, p := range got {
 			if p[0] <= pi || p[1] <= pj || a[p[0]] != b[p[1]] {
@@ -43,11 +44,14 @@ func TestMyersLCS(t *testing.T) {
 			lb[i] = strconv.Itoa(int(b[i]))
 		}
 		pi, pj = -1, -1
-		for _, p := range lineMatches(a, b, 4, la, lb) {
-			if p[0] <= pi || p[1] <= pj || a[p[0]] != b[p[1]] {
+		for _, r := range Align(la, lb) {
+			if r.Kind != Same {
+				continue
+			}
+			if r.Old <= pi || r.New <= pj || la[r.Old] != lb[r.New] {
 				t.Fatalf("%v %v：histogram 配对不对", a, b)
 			}
-			pi, pj = p[0], p[1]
+			pi, pj = r.Old, r.New
 		}
 	}
 }
@@ -113,6 +117,16 @@ func TestAlign(t *testing.T) {
 	}
 }
 
+// folded 是折过的行；open 里的段整段展开。
+func folded(rows []Row, context int, open ...int) []Row {
+	rv := map[int]Reveal{}
+	for _, k := range open {
+		rv[k] = Reveal{All: true}
+	}
+	out, _ := FoldRows(rows, context, rv)
+	return out
+}
+
 func TestFolded(t *testing.T) {
 	var old, new []string
 	for i := range 20 {
@@ -121,7 +135,7 @@ func TestFolded(t *testing.T) {
 	new = append(new, old...)
 	new[10] = "改"
 	rows := Align(old, new)
-	got := Folded(rows, 3, nil)
+	got := folded(rows, 3)
 	// 0..6 折（7 行），7 8 9 留着，10 改，11 12 13 留着，14..19 折（6 行）
 	want := []Row{{Fold, 0, 0, 7}, {Same, 7, 7, 0}, {Same, 8, 8, 0}, {Same, 9, 9, 0}, {Changed, 10, 10, 0},
 		{Same, 11, 11, 0}, {Same, 12, 12, 0}, {Same, 13, 13, 0}, {Fold, 14, 14, 6}}
@@ -129,14 +143,14 @@ func TestFolded(t *testing.T) {
 		t.Errorf("Folded =\n%v\n应为\n%v", got, want)
 	}
 	// 展开开头那段
-	if got := Folded(rows, 3, map[int]bool{0: true}); got[0] != (Row{Same, 0, 0, 0}) || len(got) != 15 {
+	if got := folded(rows, 3, 0); got[0] != (Row{Same, 0, 0, 0}) || len(got) != 15 {
 		t.Errorf("展开开头：%v", got)
 	}
 	// 没有改动不折；只多一行的不折
-	if got := Folded(Align(old, old), 3, nil); len(got) != 20 {
+	if got := folded(Align(old, old), 3); len(got) != 20 {
 		t.Errorf("没有改动也折了：%v", got)
 	}
-	if got := Folded(Align(old[:5], append(append([]string{}, old[:4]...), "改")), 3, nil); got[0].Kind != Same {
+	if got := folded(Align(old[:5], append(append([]string{}, old[:4]...), "改")), 3); got[0].Kind != Same {
 		t.Errorf("只多一行的折了：%v", got)
 	}
 }
@@ -229,7 +243,7 @@ func TestUnified(t *testing.T) {
 	}
 	b = append(b, a...)
 	b[10] = "改"
-	got := Unified(Folded(Align(a, b), 3, nil))
+	got := Unified(folded(Align(a, b), 3))
 	if len(got) != 10 || got[0].Kind != Fold || got[4] != (Row{Deleted, 10, -1, 0}) || got[5] != (Row{Added, -1, 10, 0}) || got[9].Kind != Fold {
 		t.Errorf("折过的再排成一栏：%v", got)
 	}
@@ -336,15 +350,12 @@ func FuzzLineDiff(f *testing.F) {
 		if !reflect.DeepEqual(gotOld, old) || !reflect.DeepEqual(gotNew, nw) {
 			t.Fatalf("Align 还原不回原输入")
 		}
-		trimRows := AlignTrim(old, nw, true)
-		if got, want := DiffHunks(old, nw, false), Hunks(rows); !reflect.DeepEqual(got, want) {
-			t.Fatalf("DiffHunks(false) = %+v, want %+v", got, want)
+		for _, r := range AlignTrim(old, nw, true) {
+			if r.Kind == Same && strings.TrimSpace(old[r.Old]) != strings.TrimSpace(nw[r.New]) {
+				t.Fatalf("忽略首尾空白时 Same 行不相等：%q vs %q", old[r.Old], nw[r.New])
+			}
 		}
-		if got, want := DiffHunks(old, nw, true), Hunks(trimRows); !reflect.DeepEqual(got, want) {
-			t.Fatalf("DiffHunks(true) = %+v, want %+v", got, want)
-		}
-		folded, _ := FoldRows(rows, 2, nil)
-		_ = Unified(folded)
+		_ = Unified(folded(rows, 2))
 		if utf8.ValidString(a) && utf8.ValidString(b) {
 			lo := a
 			if len(lo) > 512 {
@@ -391,110 +402,17 @@ func TestMyersExported(t *testing.T) {
 	}
 }
 
-// 验证剥离公共前后缀 + 边界 compact 与全量编号 + compact 逐行完全一致，以及 DiffHunks 与 Hunks(AlignTrim) 一致。
-func TestStripPrefixSuffixExact(t *testing.T) {
-	// 无前后缀剥离的全量参照实现
-	refAlign := func(old, nw []string, trim bool) []Row {
-		ko, kn := old, nw
-		if trim {
-			ko, kn = trimmed(old), trimmed(nw)
-		}
-		ia, ib, numIDs := intern(ko, kn)
-		pairs := lineMatches(ia, ib, numIDs, old, nw)
-		rows := make([]Row, 0, max(len(old), len(nw)))
-		i, j := 0, 0
-		gap := func(ti, tj int) {
-			for i < ti || j < tj {
-				switch {
-				case i < ti && j < tj:
-					rows = append(rows, Row{Kind: Changed, Old: i, New: j})
-					i, j = i+1, j+1
-				case i < ti:
-					rows = append(rows, Row{Kind: Deleted, Old: i, New: -1})
-					i++
-				default:
-					rows = append(rows, Row{Kind: Added, Old: -1, New: j})
-					j++
-				}
-			}
-		}
-		for _, p := range pairs {
-			gap(p[0], p[1])
-			rows = append(rows, Row{Kind: Same, Old: i, New: j})
-			i, j = i+1, j+1
-		}
-		gap(len(ia), len(ib))
-		return rows
-	}
-
-	r := rand.New(rand.NewPCG(7, 11))
-	vocab := []string{"", " ", "\t", "a()", " a() ", "\ta()", "b()", "}", "\t}", "x()", "  x()  ", "y()"}
-	for iter := range 1000 {
-		nOld, nNew := r.IntN(25), r.IntN(25)
-		old, nw := make([]string, nOld), make([]string, nNew)
-		for i := range old {
-			old[i] = vocab[r.IntN(len(vocab))]
-		}
-		// 一半情况从 old 派生，刻意制造长前后缀与纯插入/纯删除
-		if iter%2 == 0 {
-			nw = append([]string(nil), old...)
-			if len(nw) > 0 {
-				pos := r.IntN(len(nw) + 1)
-				switch r.IntN(3) {
-				case 0: // 插入 1-3 行（含空行与重复行）
-					k := 1 + r.IntN(3)
-					ins := make([]string, k)
-					for i := range ins {
-						ins[i] = vocab[r.IntN(len(vocab))]
-					}
-					nw = append(nw[:pos], append(ins, nw[pos:]...)...)
-				case 1: // 删除 1-3 行
-					end := min(len(nw), pos+1+r.IntN(3))
-					nw = append(nw[:pos], nw[end:]...)
-				case 2: // 修改 1-2 行
-					if pos < len(nw) {
-						nw[pos] = vocab[r.IntN(len(vocab))]
-					}
-				}
-			}
-		} else {
-			for i := range nw {
-				nw[i] = vocab[r.IntN(len(vocab))]
-			}
-		}
-		for _, trim := range []bool{false, true} {
-			got := AlignTrim(old, nw, trim)
-			want := refAlign(old, nw, trim)
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("#%d trim=%v:\nold=%q\nnew=%q\ngot =%v\nwant=%v", iter, trim, old, nw, got, want)
-			}
-			gh := DiffHunks(old, nw, trim)
-			wh := Hunks(got)
-			if !reflect.DeepEqual(gh, wh) {
-				t.Fatalf("#%d trim=%v DiffHunks = %+v, want %+v", iter, trim, gh, wh)
-			}
-		}
-	}
-}
-
-// 验证 Tokens 的 ASCII 查表快路径与 runeClass 逐字节等价。
-func TestTokensASCIIExact(t *testing.T) {
-	for b := range 128 {
-		if got, want := asciiClass[b], runeClass(rune(b)); got != want {
-			t.Fatalf("byte %d (%q): asciiClass=%d, runeClass=%d", b, rune(b), got, want)
-		}
-	}
+func TestTokens(t *testing.T) {
 	if got := Tokens(""); got != nil {
 		t.Fatalf("空串 Tokens = %v, 应为 nil", got)
 	}
 	s := "foo_123  \t中文+=bar_9\n"
-	ts := Tokens(s)
-	var recon strings.Builder
-	for _, sp := range ts {
-		recon.WriteString(s[sp.Start:sp.End])
+	var got []string
+	for _, sp := range Tokens(s) {
+		got = append(got, s[sp.Start:sp.End])
 	}
-	if recon.String() != s {
-		t.Fatalf("Tokens 拼不回原串：%q vs %q", recon.String(), s)
+	if want := []string{"foo_123", "  \t", "中", "文", "+", "=", "bar_9", "\n"}; !slices.Equal(got, want) {
+		t.Errorf("Tokens(%q) = %q，应为 %q", s, got, want)
 	}
 }
 

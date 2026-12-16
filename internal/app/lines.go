@@ -100,7 +100,7 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if toOld {
 		base = a
 	}
-	patch = git.LinesPatchFrom(d.Change.Path, base, linesEditsFrom(a, b, d.DiffModel.Hunks(), sel, toOld))
+	patch = git.LinesPatch(d.Change.Path, base, linesEditsFrom(a, b, d.DiffModel.Hunks(), sel, toOld))
 	if patch == "" {
 		om.a.Ws.Toast = i18n.T("选中的行里没有改动")
 	}

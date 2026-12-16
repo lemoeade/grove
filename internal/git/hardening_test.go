@@ -5,10 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/lemoeade/grove/internal/testutil"
 )
@@ -25,9 +23,6 @@ func TestOptionInjectionRejected(t *testing.T) {
 	if !HasDashPrefix("--all") || HasDashPrefix("main") {
 		t.Error("HasDashPrefix 判断错")
 	}
-	if !SafeArg("main") || SafeArg("") || SafeArg("-x") || SafeArg("a\x00b") {
-		t.Error("SafeArg 判断错")
-	}
 	if h := RevHash(ctx, r.Root, "--all"); h != "" {
 		t.Errorf("RevHash(--all) = %q，应为空", h)
 	}
@@ -37,8 +32,8 @@ func TestOptionInjectionRejected(t *testing.T) {
 	if _, err := Count(ctx, r.Root, "--all"); err == nil {
 		t.Error("Count(--all) 应失败")
 	}
-	if _, err := Count(ctx, r.Root, "--all", "--not", "HEAD"); err == nil {
-		t.Error("Count(--all, --not, HEAD) 应失败")
+	if _, err := CountUnpushed(ctx, r.Root, "--all"); err == nil {
+		t.Error("CountUnpushed(--all) 应失败")
 	}
 	if _, _, err := RangeCount(ctx, r.Root, "--all"); err == nil {
 		t.Error("RangeCount(--all) 应失败")
@@ -148,7 +143,7 @@ func TestReadStatusFixes(t *testing.T) {
 	}
 }
 
-// 验证 Branches 和 ReadTags 在分支与标签同名时不会因 %(refname:short) 歧义带上 heads/ 或 tags/，且工作树路径含换行也不拆坏。
+// 验证 ReadRefs 和 ReadTags 在分支与标签同名时不会因 %(refname:short) 歧义带上 heads/ 或 tags/，且工作树路径含换行也不拆坏。
 func TestBranchesTagsFullRef(t *testing.T) {
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "ambig")
@@ -160,10 +155,11 @@ func TestBranchesTagsFullRef(t *testing.T) {
 	wt := filepath.Join(t.TempDir(), "wt\nnewline")
 	r.Git("worktree", "add", "-q", "-b", "nl-branch", wt)
 
-	bs, err := Branches(ctx, r.Root)
+	refs, err := ReadRefs(ctx, r.Root)
 	if err != nil {
 		t.Fatal(err)
 	}
+	bs := refs.Branches
 	byName := map[string]Branch{}
 	for _, b := range bs {
 		byName[b.Name] = b
@@ -264,7 +260,7 @@ func TestSubmoduleUninitializedAndTrailingSlash(t *testing.T) {
 	}
 }
 
-// 验证 ReadOngoing 不把 git am 误判为 Rebasing；ReadExtra 并发读取并直接从 Remotes 推导 Web；logRun 保留正文里的 \x1f。
+// 验证 ReadOngoing 不把 git am 误判为 Rebasing；从 Remotes 推导 Web；logRun 保留正文里的 \x1f。
 func TestStateAndLogFixes(t *testing.T) {
 	ctx := context.Background()
 
@@ -283,7 +279,7 @@ func TestStateAndLogFixes(t *testing.T) {
 		t.Errorf("rebase --apply 判为 %v，应为 Rebasing", got)
 	}
 
-	// ReadExtra 并发读取 + 从 Remotes 推导 Web + 提交正文含 \x1f 不截断
+	// 从 Remotes 推导 Web + 提交正文含 \x1f 不截断
 	r := testutil.NewRepo(t, "extra")
 	r.Write("a.txt", "a\n")
 	r.Git("add", "a.txt")
@@ -291,24 +287,18 @@ func TestStateAndLogFixes(t *testing.T) {
 	r.Git("commit", "-q", "-m", "标题\n\n"+body)
 	r.Git("remote", "add", "origin", "https://github.com/octo/demo.git")
 
-	x, err := ReadExtra(ctx, r.Root)
+	res, err := ReadRefresh(ctx, r.Root, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
+	x := res.Extra
 	if x.Head == "" || !x.HeadRoot || len(x.Remotes) != 1 || x.Web.Kind != WebGitHub || x.Web.Base != "https://github.com/octo/demo" {
-		t.Errorf("ReadExtra 不对：%+v", x)
+		t.Errorf("Extra 不对：%+v", x)
 	}
 
 	cs, err := Log(ctx, r.Root, 0, 5, LogQuery{})
 	if err != nil || len(cs) != 1 || cs[0].Body != body {
 		t.Errorf("含 \\x1f 正文被截断：%q (err=%v)", cs, err)
-	}
-
-	// ReadWebCtx 取消后返回空
-	cctx, cancel := context.WithCancel(ctx)
-	cancel()
-	if w := ReadWebCtx(cctx, r.Root); w.OK() {
-		t.Errorf("已取消 ctx 下 ReadWebCtx 不应成功：%+v", w)
 	}
 }
 
@@ -354,7 +344,7 @@ func TestLinesPatchCRLFAndSpecialPath(t *testing.T) {
 			r := testutil.NewRepo(t, "crlf")
 			r.Write(tc.path, tc.old)
 			r.Commit("init")
-			patch := LinesPatch(tc.path, []byte(tc.old), tc.edits)
+			patch := LinesPatch(tc.path, Lines([]byte(tc.old)), tc.edits)
 			if patch == "" {
 				t.Fatal("生成了空补丁")
 			}
@@ -394,22 +384,8 @@ func TestReadChunksCappedAndNoLeak(t *testing.T) {
 	}
 }
 
-// 验证 environ 缓存：未改环境时复用切片且 append 不污染缓存；t.Setenv 改动后立即生效。
-func TestEnvironCacheInvalidatesOnSetenv(t *testing.T) {
-	e1 := environ()
-	e2 := environ()
-	if !slices.Equal(e1, e2) {
-		t.Fatal("连续两次 environ 不一致")
-	}
-	_ = append(e1, "EXTRA_SHOULD_NOT_LEAK=1")
-	if slices.Contains(environ(), "EXTRA_SHOULD_NOT_LEAK=1") {
-		t.Fatal("append 污染了 environ 缓存")
-	}
-	t.Setenv("GROVE_ENV_CACHE_TEST", "yes")
-	if !slices.Contains(environ(), "GROVE_ENV_CACHE_TEST=yes") {
-		t.Fatal("t.Setenv 后 environ 缓存未更新")
-	}
-	// 验证 IgnoredCtx 在已取消 ctx 下迅速返回 ErrCanceled
+// 取消了的 IgnoredCtx 报错，不当成"一个忽略的都没有"；CheckIgnore 认得中文路径。
+func TestIgnoredCanceledAndQuoting(t *testing.T) {
 	r := testutil.NewRepo(t, "ignctx")
 	r.Write("a.txt", "a\n")
 	r.Commit("init")
@@ -425,21 +401,9 @@ func TestEnvironCacheInvalidatesOnSetenv(t *testing.T) {
 	if err != nil || !ig["中文.log"] || ig["a.txt"] {
 		t.Errorf("CheckIgnore 中文路径：%v %v", ig, err)
 	}
-	// 确认 ReadExtra 并发调用无数据竞争
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_, _ = ReadExtra(context.Background(), r.Root)
-	}()
-	_, _ = ReadExtra(context.Background(), r.Root)
-	select {
-	case <-done:
-	case <-time.After(testutil.Budget(5 * time.Second)):
-		t.Fatal("ReadExtra 超时")
-	}
 }
 
-// 验证 Status.ChangeAt：O(1) 路径索引、同路径兼有已暂存与未暂存时优先未暂存、按值拷贝共用索引、手造 Status 退回线性扫描。
+// Status.ChangeAt：同一个路径既有已暂存又有未暂存时给未暂存的那项。
 func TestStatusChangeAt(t *testing.T) {
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "changeat")
@@ -458,39 +422,17 @@ func TestStatusChangeAt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.byPath == nil {
-		t.Fatal("ReadStatus 应填充 byPath 索引")
-	}
-	// 按值拷贝后照常 O(1) 查询
-	cp := st
-	if ch, ok := cp.ChangeAt("both.txt"); !ok || ch.Kind != Unstaged || ch.Path != "both.txt" {
+	if ch, ok := st.ChangeAt("both.txt"); !ok || ch.Kind != Unstaged || ch.Path != "both.txt" {
 		t.Errorf("both.txt 应优先返回未暂存：%+v ok=%v", ch, ok)
 	}
-	if ch, ok := cp.ChangeAt("staged.txt"); !ok || ch.Kind != Staged {
+	if ch, ok := st.ChangeAt("staged.txt"); !ok || ch.Kind != Staged {
 		t.Errorf("staged.txt：%+v ok=%v", ch, ok)
 	}
-	if ch, ok := cp.ChangeAt("new.txt"); !ok || ch.Kind != Untracked {
+	if ch, ok := st.ChangeAt("new.txt"); !ok || ch.Kind != Untracked {
 		t.Errorf("new.txt：%+v ok=%v", ch, ok)
 	}
-	if _, ok := cp.ChangeAt("missing.txt"); ok {
+	if _, ok := st.ChangeAt("missing.txt"); ok {
 		t.Error("不存在的路径不应命中")
-	}
-
-	// 手造 Status（byPath == nil）退回线性扫描，保持相同优先级语义
-	manual := Status{Changes: []Change{
-		{Kind: Staged, Path: "a.go", Code: 'M'},
-		{Kind: Unstaged, Path: "a.go", Code: 'M'},
-		{Kind: Untracked, Path: "b.go", Code: '?'},
-	}}
-	if ch, ok := manual.ChangeAt("a.go"); !ok || ch.Kind != Unstaged {
-		t.Errorf("手造 Status 查 a.go：%+v ok=%v", ch, ok)
-	}
-	if ch, ok := manual.ChangeAt("b.go"); !ok || ch.Kind != Untracked {
-		t.Errorf("手造 Status 查 b.go：%+v ok=%v", ch, ok)
-	}
-	var nilStatus *Status
-	if _, ok := nilStatus.ChangeAt("a.go"); ok {
-		t.Error("nil Status 不应命中")
 	}
 }
 
