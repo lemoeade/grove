@@ -42,7 +42,7 @@ var AppModules = []AppModule{
 	{"worktrees", "WtMod", []string{"worktrees.go"}, nil},
 	{"workspaces", "SpaceMod", []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "allopen.go", "updates.go"}, []string{"QuitState"}},
 	{"settings", "PrefsMod", []string{"settingsfile.go", "settings.go", "keybind.go"}, nil},
-	{"markdown", "MDMod", []string{"markdown.go", "mdimages.go", "render.go", "image.go", "links.go"}, nil},
+	{"markdown", "MDMod", []string{"markdown.go", "mdimages.go", "mdimagenet.go", "render.go", "image.go", "links.go"}, nil},
 	{"window", "WinMod", []string{"dialogs.go", "focus.go", "lists.go", "zen.go", "bottommax.go"}, []string{"ZenMode"}},
 }
 

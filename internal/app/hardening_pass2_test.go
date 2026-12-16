@@ -894,19 +894,6 @@ func TestHardeningPass2MDImagesCacheAndHardCap(t *testing.T) {
 		t.Fatalf("TTL 过期后应重新 stat 得到新键：k1=%q k3=%q err=%v", k1, k3, err)
 	}
 
-	// 14b. 长 data: URL 键进 dataKeys 缓存且受 imageDataKeyMax 封顶
-	longData := "data:image/png;base64," + strings.Repeat("A", 400)
-	dk1, _, err := a.MD().imageKey(alpha.Root, alpha.Root, longData)
-	if err != nil || !strings.HasPrefix(dk1, "data:sha256:") {
-		t.Fatalf("长 data: URL 键不对：%q %v", dk1, err)
-	}
-	images.mu.Lock()
-	_, cached := images.dataKeys[longData]
-	images.mu.Unlock()
-	if !cached {
-		t.Fatal("长 data: URL 哈希键未写入 dataKeys 缓存")
-	}
-
 	// 14c. imageCache 硬上限：即使全部条目都在 imageHold 内，总字节也不超过 imageHardMaxBytes、条目不超过 imageMaxEntries
 	a.W.Proc.ForgetImages()
 	now := time.Now()

@@ -17,7 +17,7 @@ func (n *SplitNode[T]) isLeaf() bool {
 	return n.Leaf != zero
 }
 
-// Count 返回树里叶子的个数（零分配）。
+// Count 返回树里叶子的个数。
 func (n *SplitNode[T]) Count() int {
 	if n == nil {
 		return 0
@@ -28,7 +28,7 @@ func (n *SplitNode[T]) Count() int {
 	return n.A.Count() + n.B.Count()
 }
 
-// Each 按从左到右、从上到下的顺序对树里每个叶子调用 fn（零分配，顺序同 Leaves）。
+// Each 按从左到右、从上到下的顺序对树里每个叶子调用 fn。
 func (n *SplitNode[T]) Each(fn func(T)) {
 	if n == nil {
 		return
@@ -43,23 +43,8 @@ func (n *SplitNode[T]) Each(fn func(T)) {
 
 // Leaves 按从左到右、从上到下的顺序返回树里所有叶子。
 func (n *SplitNode[T]) Leaves() []T {
-	if n == nil {
-		return nil
-	}
-	out := make([]T, 0, n.Count())
-	var walk func(x *SplitNode[T])
-	walk = func(x *SplitNode[T]) {
-		if x == nil {
-			return
-		}
-		if x.isLeaf() {
-			out = append(out, x.Leaf)
-			return
-		}
-		walk(x.A)
-		walk(x.B)
-	}
-	walk(n)
+	var out []T
+	n.Each(func(v T) { out = append(out, v) })
 	return out
 }
 

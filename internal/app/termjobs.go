@@ -198,12 +198,7 @@ func parseProcs(out string) map[int]proc {
 		return nil
 	}
 	rows := map[int]proc{}
-	for len(rest) > 0 {
-		var line string
-		line, rest, _ = strings.Cut(rest, "\n")
-		if line == "" {
-			continue
-		}
+	for line := range strings.SplitSeq(rest, "\n") {
 		var comm string
 		var args []string
 		num := strings.Fields(line[:min(cs, len(line))])
@@ -240,18 +235,13 @@ func fgJob(rows map[int]proc, sh proc) string {
 
 // formatPIDs 把正整数 pid 列表拼成逗号分隔的字符串（供 ps -p 使用）。
 func formatPIDs(pids []int) string {
-	var buf [64]byte
-	b := buf[:0]
+	var ss []string
 	for _, pid := range pids {
-		if pid <= 0 {
-			continue
+		if pid > 0 {
+			ss = append(ss, strconv.Itoa(pid))
 		}
-		if len(b) > 0 {
-			b = append(b, ',')
-		}
-		b = strconv.AppendInt(b, int64(pid), 10)
 	}
-	return string(b)
+	return strings.Join(ss, ",")
 }
 
 // parseShellPGIDs 解析 ps -p <pids> -o pid,pgid,tpgid 的轻量输出。
@@ -261,9 +251,7 @@ func parseShellPGIDs(out string) map[int]proc {
 		return nil
 	}
 	rows := map[int]proc{}
-	for len(rest) > 0 {
-		var line string
-		line, rest, _ = strings.Cut(rest, "\n")
+	for line := range strings.SplitSeq(rest, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 3 {
 			continue

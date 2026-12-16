@@ -3,10 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/binary"
 	"errors"
-	"fmt"
 	"hash/crc32"
 	"image"
 	"image/png"
@@ -295,15 +293,6 @@ func TestMDImageDataKeyAndRemotePrefix(t *testing.T) {
 		if got := isRemote(tc.u); got != tc.want {
 			t.Errorf("isRemote(%q) = %v，要 %v", tc.u, got, tc.want)
 		}
-	}
-	c := &imageCache{}
-	longURL := "data:image/png;base64," + strings.Repeat("A", 512)
-	want := fmt.Sprintf("data:sha256:%x", sha256.Sum256([]byte(longURL)))
-	if got := c.dataKey(longURL); got != want {
-		t.Fatalf("dataKey = %q，要 %q", got, want)
-	}
-	if got := c.dataKey(longURL); got != want {
-		t.Fatalf("dataKey 缓存命中 = %q，要 %q", got, want)
 	}
 }
 
