@@ -354,7 +354,7 @@ func TestLinesPatchCRLFAndSpecialPath(t *testing.T) {
 			r := testutil.NewRepo(t, "crlf")
 			r.Write(tc.path, tc.old)
 			r.Commit("init")
-			patch := LinesPatch(tc.path, []byte(tc.old), tc.edits)
+			patch := LinesPatch(tc.path, Lines([]byte(tc.old)), tc.edits)
 			if patch == "" {
 				t.Fatal("生成了空补丁")
 			}

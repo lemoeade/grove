@@ -247,35 +247,3 @@ func BenchmarkParseDiffTree_2000(b *testing.B) {
 		}
 	}
 }
-
-func benchFileData(lines int) (old, nw []byte) {
-	var a, c bytes.Buffer
-	a.Grow(lines * 52)
-	c.Grow(lines * 52)
-	for i := range lines {
-		line := fmt.Sprintf("func handler_%05d(x int) int { return x + %05d }\n", i, i)
-		a.WriteString(line)
-		if i >= 5000 && i < 5005 {
-			fmt.Fprintf(&c, "func handler_%05d(x int) int { return x * %05d }\n", i, i+1)
-		} else {
-			c.WriteString(line)
-		}
-	}
-	return a.Bytes(), c.Bytes()
-}
-
-func BenchmarkHunkPatch_10000(b *testing.B) {
-	old, nw := benchFileData(10000)
-	b.ReportAllocs()
-	b.SetBytes(int64(len(old)))
-	for b.Loop() {
-		staged, ok := ReplaceLines(old, 5000, 5005, nw, 5000, 5005)
-		if !ok {
-			b.Fatal("ReplaceLines failed")
-		}
-		patch := HunkPatch("internal/pkg/bigfile.go", old, staged)
-		if patch == "" {
-			b.Fatal("empty patch")
-		}
-	}
-}

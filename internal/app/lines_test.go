@@ -57,7 +57,7 @@ func TestLinesEdits(t *testing.T) {
 			}
 			r.Write("f.txt", base)
 			r.Git("add", "f.txt")
-			patch := git.LinesPatch("f.txt", []byte(base), LinesEdits([]byte(old), []byte(nw), hunks, tc.sel, tc.toOld))
+			patch := git.LinesPatch("f.txt", git.Lines([]byte(base)), LinesEdits([]byte(old), []byte(nw), hunks, tc.sel, tc.toOld))
 			if out, err := git.RunRWInput(r.Root, patch, "apply", "--check", "--cached", "-"); err != nil {
 				t.Fatalf("--check: %v\n%s\n补丁:\n%s", err, out, patch)
 			}
@@ -72,7 +72,7 @@ func TestLinesEdits(t *testing.T) {
 
 	// 丢弃：工作区（新的）上去掉选中的没配对的那一行
 	r.Write("f.txt", nw)
-	patch := git.LinesPatch("f.txt", []byte(nw), LinesEdits([]byte(old), []byte(nw), hunks, newSide(4, 4), false))
+	patch := git.LinesPatch("f.txt", git.Lines([]byte(nw)), LinesEdits([]byte(old), []byte(nw), hunks, newSide(4, 4), false))
 	if out, err := git.RunRWInput(r.Root, patch, "apply", "-"); err != nil {
 		t.Fatalf("丢弃: %v\n%s", err, out)
 	}

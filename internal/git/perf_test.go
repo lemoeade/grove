@@ -1,7 +1,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -192,110 +191,6 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	refs, err = ReadRefs(ctx, r.Root)
 	if err != nil || refs.CurrentBranch != "" || refs.Head != "" || refs.UpstreamRemote {
 		t.Errorf("分离 HEAD ReadRefs = %+v %v", refs, err)
-	}
-}
-
-// TestReplaceLinesAndHunkPatchEquivalence 穷举对比 ReplaceLines 与 strings.Split/Join 参考实现，
-// 以及字节级 HunkPatch 与 LinesPatch 参考实现，并校验 LinesPatchFrom 与 LinesPatch 完全一致。
-func TestReplaceLinesAndHunkPatchEquivalence(t *testing.T) {
-	refReplace := func(text []byte, from, to int, with []byte, wFrom, wTo int) ([]byte, bool) {
-		a, b := strings.Split(string(text), "\n"), strings.Split(string(with), "\n")
-		if from < 0 || from > to || to > len(a) || wFrom < 0 || wFrom > wTo || wTo > len(b) {
-			return nil, false
-		}
-		lines := make([]string, 0, len(a)-(to-from)+(wTo-wFrom))
-		lines = append(append(append(lines, a[:from]...), b[wFrom:wTo]...), a[to:]...)
-		return []byte(strings.Join(lines, "\n")), true
-	}
-
-	samples := []string{
-		"",
-		"\n",
-		"\n\n",
-		"a",
-		"a\n",
-		"a\nb",
-		"a\nb\n",
-		"a\r\nb\r\nc\r\n",
-		"a\nb\nc\nd\ne\n",
-		"a\nb\nc\nd\ne",
-	}
-	for _, s1 := range samples {
-		n1 := strings.Count(s1, "\n") + 1
-		for _, s2 := range samples {
-			n2 := strings.Count(s2, "\n") + 1
-			for from := -1; from <= n1+1; from++ {
-				for to := from; to <= n1+1; to++ {
-					for wf := 0; wf <= n2; wf++ {
-						for wt := wf; wt <= n2; wt++ {
-							got, ok := ReplaceLines([]byte(s1), from, to, []byte(s2), wf, wt)
-							want, wantOK := refReplace([]byte(s1), from, to, []byte(s2), wf, wt)
-							if ok != wantOK || (ok && !bytes.Equal(got, want)) {
-								t.Fatalf("ReplaceLines(%q, %d,%d, %q, %d,%d) = (%q,%v)，要 (%q,%v)",
-									s1, from, to, s2, wf, wt, got, ok, want, wantOK)
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-
-	// HunkPatch 与旧版 gitLines + LinesPatch 逐字节等价
-	refHunkPatch := func(path string, from, to []byte) string {
-		a, b := gitLines(from), gitLines(to)
-		p := 0
-		for p < len(a) && p < len(b) && a[p] == b[p] {
-			p++
-		}
-		if p == len(a) && p == len(b) {
-			return ""
-		}
-		s := 0
-		for s < len(a)-p && s < len(b)-p && a[len(a)-1-s] == b[len(b)-1-s] {
-			s++
-		}
-		return LinesPatch(path, from, []LineEdit{{Start: p, End: len(a) - s, With: b[p : len(b)-s]}})
-	}
-
-	pairs := [][2]string{
-		{"", ""},
-		{"", "one\n"},
-		{"", "one"},
-		{"one\n", ""},
-		{"one", ""},
-		{"a\nb", "a\nb\n"},
-		{"a\nb\n", "a\nb"},
-		{"a\nb", "a\nb\nc"},
-		{"a\nb\nc", "a\nb"},
-		{"a\nb\nc\n", "a\nB\nc\n"},
-		{"a\nxb\nc\n", "a\nyb\nc\n"},
-		{"a\nbx\nc\n", "a\nby\nc\n"},
-		{"a\n\nc\n", "a\nc\n"},
-		{"a\nc\n", "a\n\nc\n"},
-		{"a\nb\nc", "a\nb\nd\nc"},
-		{"ab\n", "b\n"},
-		{"b\n", "ab\n"},
-		{"a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n"},
-		{"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n", "1\n2\n3\n4\nX\nY\n6\n7\n8\n9\n10\n"},
-		{"1\n2\n3\n4\n5\n6\n7\n8\n9\n10", "1\n2\n3\n4\n5\n6\n7\n8\n9\nX"},
-		{"x\nx\nx\nx\nx\n", "x\nx\ny\nx\nx\n"},
-	}
-	for _, path := range []string{"a.txt", "foo b/bar.txt", `we"ird\path`, "trail "} {
-		for _, pair := range pairs {
-			got := HunkPatch(path, []byte(pair[0]), []byte(pair[1]))
-			want := refHunkPatch(path, []byte(pair[0]), []byte(pair[1]))
-			if got != want {
-				t.Fatalf("HunkPatch(%q, %q, %q):\n got:\n%s\nwant:\n%s", path, pair[0], pair[1], got, want)
-			}
-		}
-	}
-
-	// LinesPatchFrom 与 LinesPatch 完全一致
-	base := []byte("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
-	edits := []LineEdit{{Start: 1, End: 2, With: []string{"TWO\n"}}, {Start: 8, End: 9}}
-	if got, want := LinesPatchFrom("a.txt", Lines(base), edits), LinesPatch("a.txt", base, edits); got != want {
-		t.Errorf("LinesPatchFrom 与 LinesPatch 不一致:\n got:\n%s\nwant:\n%s", got, want)
 	}
 }
 

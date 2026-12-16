@@ -163,7 +163,7 @@ func TestLinesPatch(t *testing.T) {
 			r := testutil.NewRepo(t, "lines")
 			r.Write("f.txt", tc.old)
 			r.Commit("初始")
-			patch := LinesPatch("f.txt", []byte(tc.old), tc.edits)
+			patch := LinesPatch("f.txt", Lines([]byte(tc.old)), tc.edits)
 			if n := strings.Count("\n"+patch, "\n@@ "); n != tc.hunks {
 				t.Errorf("应有 %d 块，有 %d:\n%s", tc.hunks, n, patch)
 			}
@@ -184,8 +184,69 @@ func TestLinesPatch(t *testing.T) {
 		"超出范围": {{Start: 3, End: 5}},
 		"没改":   {{Start: 1, End: 1}},
 	} {
-		if p := LinesPatch("f.txt", []byte("a\nb\nc\n"), es); p != "" {
+		if p := LinesPatch("f.txt", Lines([]byte("a\nb\nc\n")), es); p != "" {
 			t.Errorf("%s 应是空补丁: %q", name, p)
+		}
+	}
+}
+
+// ReplaceLines 按 Diff 视图的行号算：以换行结尾的文件最后还有一个空行；只换掉、只插入、只删掉、换到没有换行的末尾。
+func TestReplaceLines(t *testing.T) {
+	for _, tc := range []struct {
+		text       string
+		from, to   int
+		with       string
+		wFrom, wTo int
+		want       string
+		ok         bool
+	}{
+		{"a\nb\nc\n", 1, 2, "x\ny\n", 0, 2, "a\nx\ny\nc\n", true},
+		{"a\nb\nc\n", 1, 1, "x\n", 0, 1, "a\nx\nb\nc\n", true},
+		{"a\nb\nc\n", 0, 2, "", 0, 0, "c\n", true},
+		{"a\nb\n", 2, 3, "x", 0, 0, "a\nb", true},
+		{"a\nb", 2, 2, "x\n", 0, 2, "a\nb\nx\n", true},
+		{"a\r\nb\r\n", 0, 1, "x\r\n", 0, 1, "x\r\nb\r\n", true},
+		{"a", 0, 1, "x", 0, 0, "", true},
+		{"", 0, 1, "x\n", 0, 2, "x\n", true},
+		{"a\n", 1, 3, "x", 0, 1, "", false},
+		{"a\n", -1, 1, "x", 0, 1, "", false},
+		{"a\n", 1, 0, "x", 0, 1, "", false},
+		{"a\n", 0, 1, "x", 0, 2, "", false},
+	} {
+		got, ok := ReplaceLines([]byte(tc.text), tc.from, tc.to, []byte(tc.with), tc.wFrom, tc.wTo)
+		if ok != tc.ok || string(got) != tc.want {
+			t.Errorf("ReplaceLines(%q, %d, %d, %q, %d, %d) = %q %v，要 %q %v", tc.text, tc.from, tc.to, tc.with, tc.wFrom, tc.wTo, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// HunkPatch 的补丁 git 打得上、打完就是 to：头尾有没有换行、重复的行、空行、CRLF。
+func TestHunkPatchLineEnds(t *testing.T) {
+	r := testutil.NewRepo(t, "hunkapply")
+	for _, tc := range [][2]string{
+		{"one\n", ""},
+		{"a\nb", "a\nb\n"},
+		{"a\nb\n", "a\nb"},
+		{"a\nb", "a\nb\nc"},
+		{"a\nb\nc", "a\nb"},
+		{"a\nxb\nc\n", "a\nyb\nc\n"},
+		{"a\n\nc\n", "a\nc\n"},
+		{"a\nc\n", "a\n\nc\n"},
+		{"a\nb\nc", "a\nb\nd\nc"},
+		{"b\n", "ab\n"},
+		{"a\r\nb\r\nc\r\n", "a\r\nB\r\nc\r\n"},
+		{"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n", "1\n2\n3\n4\nX\nY\n6\n7\n8\n9\n10\n"},
+		{"1\n2\n3\n4\n5\n6\n7\n8\n9\n10", "1\n2\n3\n4\n5\n6\n7\n8\n9\nX"},
+		{"x\nx\nx\nx\nx\n", "x\nx\ny\nx\nx\n"},
+	} {
+		r.Write("f.txt", tc[0])
+		patch := HunkPatch("f.txt", []byte(tc[0]), []byte(tc[1]))
+		if out, err := RunRWInput(r.Root, patch, "apply", "-"); err != nil {
+			t.Errorf("%q → %q：%v %s\n%s", tc[0], tc[1], err, out, patch)
+			continue
+		}
+		if got, _ := os.ReadFile(filepath.Join(r.Root, "f.txt")); string(got) != tc[1] {
+			t.Errorf("%q → %q 打成了 %q", tc[0], tc[1], got)
 		}
 	}
 }
