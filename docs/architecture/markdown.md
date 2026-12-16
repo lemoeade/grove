@@ -11,7 +11,7 @@ The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), sour
 | Step | Code | What it does |
 |---|---|---|
 | Get the source | `markdownPreview` in `ui/mdpreview.go` | Takes the tab's buffer (`Doc.PreviewSource`); the side-by-side preview takes that of its source file |
-| Preprocess | `internal/mdprep` (`mdprep.Prepare`) | Turns front matter and HTML containers spanning several blocks into fenced code blocks (pre-parsing container align / summary / open / head HTML once into `Region.ParsedContainer`); finally replaces emoji shortcodes via `internal/emoji` |
+| Preprocess | `internal/mdprep` (`mdprep.Doc.Next`) | Turns front matter and HTML containers spanning several blocks into fenced code blocks; finally replaces emoji shortcodes via `internal/emoji` |
 | Draw | `internal/gmd` (`mdPane.chunk` in `ui/mdpreview.go` → `gmd.ViewBlocks`) | Parsing, layout, selection and copy |
 | HTML blocks | `internal/css` + `gmd/html*.go` | Native HTML + CSS layout (grid / flex / tables / `<details>` / `<picture>` / badge rows / `<pre><code>` highlighting) |
 | Content Grove adds | Hooks installed by `mdPane.env` in `ui/mdblocks.go` | Mermaid diagrams and TeX math (through the WebView in `internal/render`), tables with images (`ui/mdtable.go`), front matter cards, cross-block collapsible/aligned containers, Markdown image-link badge rows… |
@@ -72,7 +72,7 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
    large files drawn in chunks and paragraphs nested inside cross-block containers are all laid out with the whole
    document's style sheet.
 2. Every HTML block, and every CommonMark paragraph of HTML images alone (`htmlImagesOnly`), goes through
-   `viewState.htmlContent`. Cross-block container headers (`mdprep.Region.ParsedContainer`) use `Options.HTMLView`.
+   `viewState.htmlContent`. Cross-block container headers (`mdprep.Opener.HTML`) use `Options.HTMLView`.
    Both lay out again only when the source, style sheet or theme changed (`viewState.setHTML`).
 3. `viewState.layoutHTML` parses the block into `hnode`s, at most `maxHTMLDepth` (64) levels, and computes their styles;
    `viewState.renderHTML` makes mygo elements of them, reading the computed `css.Style` as it goes, since elements are
@@ -115,21 +115,21 @@ parsed on its own as a heading or list. Other tables are still laid out by the p
 
 ### internal/mdprep and internal/emoji: preprocessing before parsing
 
-`mdprep.Prepare` handles constructs that mygo's parser doesn't recognize but that are common in READMEs:
+`mdprep.Doc.Next` handles constructs that mygo's parser doesn't recognize but that are common in READMEs:
 
 - front matter at the start of the file (`---` YAML `---` or `+++` TOML `+++`);
 - HTML containers spanning several blocks (`<details>`, `<div align>`, `<p align>`, `<center>`… with Markdown written between the opening and closing tags, separated by blank lines).
 
-Containers are found in one pass: per container tag, `prepare` keeps the running difference of opening and closing
+Containers are found in one pass: per container tag, `scanner` keeps the running difference of opening and closing
 tags and a stack of unbalanced openers (each with the difference before it). When the difference falls to an opener's,
 that opener is settled: a region if it equals it on a line holding only the closing tag, otherwise not. Every opener
 line in an opener's HTML block (up to a blank line) is a candidate, so an inner one can match when the outer one doesn't;
 regions are then taken first to last, skipping candidates inside a taken one. Tags inside fenced code and `<!-- -->`
 comments don't count.
 
-Each such region is replaced with a fenced code block whose info string is `grove-region N`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. `Doc` also carries the link reference definitions (`Defs`, appended after each chunk when drawing in chunks) and whether there are footnotes (`Footnotes`; if so, no chunking).
+Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, appended after each chunk when drawing in chunks) and whether there are footnotes (`Footnotes`; if so, no chunking).
 
-At the end, `Prepare` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
+At the end, `Next` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
 
 - The table `emoji/gemoji.txt` holds GitHub's gemoji aliases (one "alias TAB emoji" per line, embedded in the binary and read into a map on first use; `Lookup` looks one up).
 - Shortcodes inside fenced code blocks (also in a blockquote: `>` markers are stripped before looking for fences), indented code blocks (4 spaces or a tab after a blank line, outside a list: inside a list item that indentation is the item's paragraph) and inline code aren't replaced, and colons with a letter or digit directly on either side (`10:100:20`) don't count; shortcodes inside the fenced blocks produced by preprocessing aren't replaced either (the Markdown inside a container is replaced when it is preprocessed separately).
@@ -197,8 +197,8 @@ gets its options and hooks from `mdPane.env`, an `mdEnv`; a changed style sheet,
 setting refreshes them:
 
 - Blocks: `CodeBlock` (`codeBlock` in `ui/mdblocks.go`) recognizes `grove-region` fences: front matter is drawn as a
-  collapsible key-value card (`mdEnv.frontMatter`), and cross-block containers read their pre-parsed align / summary /
-  open / head HTML from `mdprep.Region.ParsedContainer()` and draw collapsible cards or aligned columns, rendering any
+  collapsible key-value card (`mdEnv.frontMatter`), and cross-block containers read the align, summary, open
+  state and remaining HTML of their opening tag from `mdprep.Region.Opener` and draw collapsible cards or aligned columns, rendering any
   header HTML through `Options.HTMLView` and the inner Markdown through a nested `ShareSelection` view (`mdEnv.nested`,
   with its own `mdEnv` and preprocessing result). Cards stay open or collapsed while the text inside them is edited. The
   `Block` hook (`mdEnv.block`) places the bar for the source's caret and the link button of headings (below), and takes
