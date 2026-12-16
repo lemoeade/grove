@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,11 +58,11 @@ func TestLinesEdits(t *testing.T) {
 			}
 			r.Write("f.txt", base)
 			r.Git("add", "f.txt")
-			patch := git.LinesPatch("f.txt", git.Lines([]byte(base)), LinesEdits([]byte(old), []byte(nw), hunks, tc.sel, tc.toOld))
-			if out, err := git.RunRWInput(r.Root, patch, "apply", "--check", "--cached", "-"); err != nil {
+			patch := git.LinesPatch("f.txt", git.Lines([]byte(base)), linesEdits(git.Lines([]byte(old)), git.Lines([]byte(nw)), hunks, tc.sel, tc.toOld))
+			if out, err := git.RunOp(context.Background(), r.Root, patch, "apply", "--check", "--cached", "-"); err != nil {
 				t.Fatalf("--check: %v\n%s\n补丁:\n%s", err, out, patch)
 			}
-			if out, err := git.RunRWInput(r.Root, patch, "apply", "--cached", "-"); err != nil {
+			if out, err := git.RunOp(context.Background(), r.Root, patch, "apply", "--cached", "-"); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			if got := string(git.Blob(r.Root, "", "f.txt")); got != tc.want {
@@ -72,8 +73,8 @@ func TestLinesEdits(t *testing.T) {
 
 	// 丢弃：工作区（新的）上去掉选中的没配对的那一行
 	r.Write("f.txt", nw)
-	patch := git.LinesPatch("f.txt", git.Lines([]byte(nw)), LinesEdits([]byte(old), []byte(nw), hunks, newSide(4, 4), false))
-	if out, err := git.RunRWInput(r.Root, patch, "apply", "-"); err != nil {
+	patch := git.LinesPatch("f.txt", git.Lines([]byte(nw)), linesEdits(git.Lines([]byte(old)), git.Lines([]byte(nw)), hunks, newSide(4, 4), false))
+	if out, err := git.RunOp(context.Background(), r.Root, patch, "apply", "-"); err != nil {
 		t.Fatalf("丢弃: %v\n%s", err, out)
 	}
 	if got, _ := os.ReadFile(filepath.Join(r.Root, "f.txt")); string(got) != join("1", "2", "3x", "4x", "5", "6", "7", "9", "10") {
@@ -82,7 +83,7 @@ func TestLinesEdits(t *testing.T) {
 
 	// 只选了没改的行
 	for _, sel := range []text.DiffLineRange{newSide(0, 1), oldSide(4, 6), newSide(9, 9)} {
-		if es := LinesEdits([]byte(old), []byte(nw), hunks, sel, true); len(es) != 0 {
+		if es := linesEdits(git.Lines([]byte(old)), git.Lines([]byte(nw)), hunks, sel, true); len(es) != 0 {
 			t.Errorf("%+v 选的都是没改的行，却有改动 %+v", sel, es)
 		}
 	}

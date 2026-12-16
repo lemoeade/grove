@@ -262,7 +262,7 @@ func TestMeasureBigFile(t *testing.T) {
 				opened := heapMB()
 				// 重读：后台读好、建好缓冲区，主线程只换上
 				if wrap && ext == "log" {
-					l := docs.ReadFile(uitest.Abs(d), uitest.DocRoot(d), uitest.Rel(d), true)
+					l := docs.ReadFileText(uitest.Abs(d), uitest.DocRoot(d), uitest.Rel(d), true, "")
 					gen := d.Start()
 					s := time.Now()
 					d.ApplyFile(gen, l)

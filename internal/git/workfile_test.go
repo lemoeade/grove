@@ -40,7 +40,7 @@ func TestWorkFileKinds(t *testing.T) {
 		}
 		done := make(chan res, 1)
 		go func() {
-			d, err := LoadDiffContentMax(context.Background(), r.Root, ch, 4096)
+			d, err := LoadDiffContent(context.Background(), r.Root, ch, 4096)
 			done <- res{d, err}
 		}()
 		select {

@@ -51,7 +51,7 @@ Selecting a few lines and staging them is line staging: click line numbers to se
 line), then stage / unstage / discard only the selected lines. What's allowed is the same as for hunks (`LinesOps`); the
 commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and the `linesBar` under the Diff has buttons too.
 
-- `LinesEdits` turns the selected lines into a list of `git.LineEdit`: within a hunk, old line i and new line i form a
+- `linesEdits` turns the selected lines into a list of `git.LineEdit`: within a hunk, old line i and new line i form a
   pair (for i less than the smaller of the two sides' line counts).
   - Stage (changes the old side): for a selected new line, a paired one replaces its counterpart, an unpaired one is
     inserted at the end of the hunk's old lines; a selected old line is deleted.

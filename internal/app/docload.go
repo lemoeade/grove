@@ -132,7 +132,7 @@ func (ld *docLoad) diff() {
 		limit = docs.MaxEditBytes // 图片并排看两边，每边到 8 MB
 	}
 	core.Spawn(func() {
-		dc, err := git.LoadDiffContentMax(ctx, root, ch, limit)
+		dc, err := git.LoadDiffContent(ctx, root, ch, limit)
 		var gone string
 		if err != nil && ch.Kind == git.InCommit {
 			if gone = docs.GoneCommit(root, ch.Commit, ch.Parent); gone != "" {

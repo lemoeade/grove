@@ -111,7 +111,7 @@ func (l *Loaded) LoadBase() (*text.Buffer, Sum) {
 	if !DiffBaseFits(l.Size, len(blob)) {
 		return nil, sum
 	}
-	return BaseBufferAs(blob, l.Enc), sum
+	return BaseBuffer(blob, l.Enc), sum
 }
 
 // blobReader 是读 HEAD 版本用的（git.Blob）；测试换成慢的，看文字是不是先出来（SetBlobReader）。
@@ -164,30 +164,14 @@ func (l *Loaded) decode(data []byte, fresh bool, enc textenc.Encoding) {
 	}
 }
 
-// readBase 当场读完 BasePending 记下的对比基准，放进 l.Base / l.BaseSum（ReadFileAs / ReadVersionAs 一步读完时用）。
-func (l *Loaded) readBase() {
-	l.Base, l.BaseSum = l.LoadBase()
-	l.base.rev = ""
-}
-
 // DiffBaseFits 是 size 字节的文件和 base 字节的 HEAD 版本能不能对比：两份都不超过 MaxDiffBaseBytes
 // （全删了、全换了的，diff 的代价看两份里大的那份）。
 func DiffBaseFits(size int64, base int) bool {
 	return size <= MaxDiffBaseBytes && base <= MaxDiffBaseBytes
 }
 
-// ReadFile 读磁盘上的文件并解码（过大的不读），仓库里的不大的文本同时读 HEAD 里的版本；fresh 是标签还没有缓冲区
-// （或是大文件，重读也换一个新的）：在这里建好，主线程上只换指针。可以在后台调用。
-func ReadFile(abs, root, rel string, fresh bool) Loaded { return ReadFileAs(abs, root, rel, fresh, "") }
-
-// ReadFileAs 和 ReadFile 一样，但按 enc 解码（Doc.ForcedEnc；"" 为自动认）。
-func ReadFileAs(abs, root, rel string, fresh bool, enc textenc.Encoding) Loaded {
-	l := ReadFileText(abs, root, rel, fresh, enc)
-	l.readBase()
-	return l
-}
-
-// ReadFileText 和 ReadFileAs 一样，但不读 HEAD 里的版本，只记下要读（BasePending）：文字先放上，
+// ReadFileText 读磁盘上的文件、按 enc（Doc.ForcedEnc；"" 为自动认）解码，过大的不读；fresh 是标签还没有缓冲区（或是大文件，重读也换
+// 一个新的）：在这里建好，主线程上只换指针。可以在后台调用。仓库里不大的文本的 HEAD 版本不读，只记下要读（BasePending）：文字先放上，
 // 基准在后台另读（LoadBase → ApplyBase），点文件不用等一个 git 进程。
 func ReadFileText(abs, root, rel string, fresh bool, enc textenc.Encoding) Loaded {
 	var l Loaded
@@ -227,7 +211,7 @@ func (d *Doc) Start() int {
 	return n
 }
 
-// ApplyFile 把 ReadFile 的结果放进标签：文本进编辑器（已经开着的话保留撤销之外的状态），
+// ApplyFile 把 ReadFileText 的结果放进标签：文本进编辑器（已经开着的话保留撤销之外的状态），
 // 图片解码，二进制给一句说明。gen 过期时什么都不做并返回 false。
 func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 	if !d.Gen.Is(gen) {
@@ -266,20 +250,7 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 	return true
 }
 
-// ReadVersion 读某次提交里的文件并解码，不大的同时读它在父提交里的样子（新加的文件没有）；fresh 同 ReadFile。
-// 可以在后台调用。
-func ReadVersion(root string, ch git.Change, fresh bool) Loaded {
-	return ReadVersionAs(root, ch, fresh, "")
-}
-
-// ReadVersionAs 和 ReadVersion 一样，但按 enc 解码（"" 为自动认）。
-func ReadVersionAs(root string, ch git.Change, fresh bool, enc textenc.Encoding) Loaded {
-	l := ReadVersionText(root, ch, fresh, enc)
-	l.readBase()
-	return l
-}
-
-// ReadVersionText 和 ReadVersionAs 一样，但父提交里的那份只记下要读（BasePending），同 ReadFileText。
+// ReadVersionText 读某次提交里的文件，规矩同 ReadFileText；父提交里的那份（新加的文件没有）只记下要读。
 func ReadVersionText(root string, ch git.Change, fresh bool, enc textenc.Encoding) Loaded {
 	var l Loaded
 	data, err := git.Run(root, "cat-file", "blob", ch.Commit+":"+ch.Path)
@@ -324,7 +295,7 @@ func CommitGoneNote(sha string) string {
 	return i18n.Tf("提交 %s 已经不在了（可能被变基或清理掉了）", git.Short(sha))
 }
 
-// ApplyVersion 把 ReadVersion 的结果放进只读的编辑器。
+// ApplyVersion 把 ReadVersionText 的结果放进只读的编辑器。
 func (d *Doc) ApplyVersion(gen int, l Loaded) bool {
 	if !d.Gen.Is(gen) {
 		return false
@@ -375,7 +346,7 @@ func (d *Doc) ApplyDiff(gen int, dc git.DiffContent, err error, expand bool) boo
 		d.Info, d.DiffModel = dc.Note, nil
 	case dc.TooLarge:
 		d.Info, d.DiffModel = i18n.T("文件超过 2 MB，不显示 diff"), nil
-	case d.Kind == Diff && IsImage(dc.NewName): // 图片并排看两边；读的时候按 MaxEditBytes 放宽（git.LoadDiffContentMax）
+	case d.Kind == Diff && IsImage(dc.NewName): // 图片并排看两边；读的时候按 MaxEditBytes 放宽（git.LoadDiffContent）
 		d.Size, d.DiffModel, d.ImgDiff = int64(len(dc.New)), nil, imgSides(dc)
 	case dc.Binary:
 		d.Info, d.DiffModel = i18n.T("二进制文件，不显示 diff"), nil
@@ -508,12 +479,9 @@ func (d *Doc) language() *text.Language {
 	return l
 }
 
-// BaseBuffer 把 HEAD 里的版本（git.Blob 读到的原始字节，拿走它）和文件一样解码、建成缓冲区；nil 为没有。可以在后台调用。
-func BaseBuffer(data []byte) *text.Buffer { return BaseBufferAs(data, "") }
-
-// BaseBufferAs 和 BaseBuffer 一样，但先按文件的编码 enc 解（解得通才用，不然自动认）：短的 HEAD 版本自己认可能认成别的，
-// 手动换的编码也跟着换。
-func BaseBufferAs(data []byte, enc textenc.Encoding) *text.Buffer {
+// BaseBuffer 把 HEAD 里的版本（git.Blob 读到的原始字节，拿走它）解码、建成缓冲区；nil 为没有。先按文件的编码 enc 解
+// （解得通才用，不然自动认）：短的 HEAD 版本自己认可能认成别的，手动换的编码也跟着换。可以在后台调用。
+func BaseBuffer(data []byte, enc textenc.Encoding) *text.Buffer {
 	if data == nil {
 		return nil
 	}

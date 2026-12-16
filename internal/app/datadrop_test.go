@@ -14,7 +14,7 @@ import (
 // 别的应用拖进来的：拖来的文字插在编辑器光标处、文件照旧打开，拖到终端的文件是单引号写法。
 
 func TestShellFiles(t *testing.T) {
-	d := ShellFiles([]string{"/tmp/a b.txt", "/tmp/c"})
+	d := ShellFiles("", []string{"/tmp/a b.txt", "/tmp/c"})
 	if b, err := d.Read(transfer.Text); err != nil || string(b) != "'/tmp/a b.txt' /tmp/c " {
 		t.Fatalf("文字 %q %v", b, err)
 	}
@@ -26,7 +26,7 @@ func TestShellFiles(t *testing.T) {
 		slices.Contains(items[1].Formats(), transfer.Text) {
 		t.Fatalf("第一项带文件列表、URL 和文字，后面的不带文字：%d 项", len(items))
 	}
-	if b, _ := ShellFiles([]string{"rel"}).Read(transfer.Text); string(b) != "rel " {
+	if b, _ := ShellFiles("", []string{"rel"}).Read(transfer.Text); string(b) != "rel " {
 		t.Fatalf("不是绝对路径的只有文字：%q", b)
 	}
 }

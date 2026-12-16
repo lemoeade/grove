@@ -24,8 +24,6 @@ const (
 	WheelGlide   = 160 * time.Millisecond
 )
 
-func NewSideScroll() *SideScroll { return &SideScroll{S: ui.NewScrollState()} }
-
 // WheelRows 把一次滚轮事件的 dy（DIP，mygo 一行 40）换成走几行：一行走一行，加速后的 n 行走 n 行、最多 WheelMaxRows；
 // 不到一行的（Tester、细分的滚轮）照比例。
 func WheelRows(dy float32) float32 {

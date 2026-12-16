@@ -194,7 +194,7 @@ func TestReadFileAs(t *testing.T) {
 		{"bin.dat", textenc.ShiftJIS, textenc.Binary, false, ""},
 		{"gb.txt", textenc.ShiftJIS, textenc.ShiftJIS, false, "ﾖﾐﾎﾄ\n"}, // 解得通的照样是乱码：D6 D0 CE C4 是四个半角片假名
 	} {
-		l := ReadFileAs(filepath.Join(r.Root, c.name), r.Root, c.name, true, c.as)
+		l := withBase(ReadFileText(filepath.Join(r.Root, c.name), r.Root, c.name, true, c.as))
 		if l.Enc != c.enc || l.Broken != c.broken || c.text != "" && l.Text != c.text {
 			t.Errorf("%s 按 %q：%q broken %v %q", c.name, c.as, l.Enc, l.Broken, l.Text)
 		}
@@ -220,18 +220,18 @@ func TestReadFileAs(t *testing.T) {
 }
 
 // HEAD 版本按文件的编码解（短的自己认会认成别的）；按它解不通的自动认。
-func TestBaseBufferAs(t *testing.T) {
+func TestBaseBuffer(t *testing.T) {
 	short := encodeWith(t, traditionalchinese.Big5, "中文\n")
-	if got := BaseBuffer(bytes.Clone(short)).String(); got == "中文\n" {
+	if got := BaseBuffer(bytes.Clone(short), "").String(); got == "中文\n" {
 		t.Fatal("这个样本自己认就认对了，测不出来")
 	}
-	if got := BaseBufferAs(bytes.Clone(short), textenc.Big5).String(); got != "中文\n" {
+	if got := BaseBuffer(bytes.Clone(short), textenc.Big5).String(); got != "中文\n" {
 		t.Errorf("按 Big5：%q", got)
 	}
-	if got := BaseBufferAs([]byte("ascii 和中文\n"), textenc.ShiftJIS).String(); got != "ascii 和中文\n" {
+	if got := BaseBuffer([]byte("ascii 和中文\n"), textenc.ShiftJIS).String(); got != "ascii 和中文\n" {
 		t.Errorf("按 Shift-JIS 解不通的应自动认：%q", got)
 	}
-	if got := BaseBufferAs([]byte{1, 0, 2}, textenc.GB18030).String(); got != "\x01\x00\x02" {
+	if got := BaseBuffer([]byte{1, 0, 2}, textenc.GB18030).String(); got != "\x01\x00\x02" {
 		t.Errorf("二进制：%q", got)
 	}
 }

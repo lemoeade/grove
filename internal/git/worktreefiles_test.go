@@ -81,7 +81,7 @@ func TestReadWorktreeFiles(t *testing.T) {
 		if ch.Code != r.code || (ch.Work != "") != r.work || ch.Add != r.add || ch.Del != r.del || !ch.Range || ch.Commit != head {
 			t.Errorf("%s：%+v，要 %+v", ch.Path, ch, r)
 		}
-		dc, err := git.LoadDiffContent(ctx, m.Root, ch)
+		dc, err := git.LoadDiffContent(ctx, m.Root, ch, git.MaxDiffBytes)
 		if err != nil || string(dc.New) != r.new || ch.Code != 'A' && ch.Code != 'R' && string(dc.Old) != "一\n二\n三\n" || ch.Code == 'R' && string(dc.Old) != r.new {
 			t.Errorf("%s 的两边：%q ↔ %q（%v）", ch.Path, dc.Old, dc.New, err)
 		}
@@ -96,7 +96,7 @@ func TestReadWorktreeFiles(t *testing.T) {
 	// 列出来之后文件又没了：当删掉，不报错
 	gone := git.Change{Kind: git.InCommit, Code: 'M', Path: "没有.txt", Commit: head, Parent: base, Range: true, Work: dir}
 	gone.Code = 'A'
-	if dc, err := git.LoadDiffContent(ctx, m.Root, gone); err != nil || len(dc.New) != 0 {
+	if dc, err := git.LoadDiffContent(ctx, m.Root, gone, git.MaxDiffBytes); err != nil || len(dc.New) != 0 {
 		t.Errorf("没了的文件：%q %v", dc.New, err)
 	}
 	// 目录没了：报错，不是当干净的

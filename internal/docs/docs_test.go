@@ -23,7 +23,7 @@ func open(t *testing.T, d *Doc) {
 	if d.Loading != first {
 		t.Error("第一次读应该是 Loading")
 	}
-	if !d.ApplyFile(gen, ReadFile(d.Abs, d.Root, d.Rel, d.Buf == nil || d.Big)) {
+	if !d.ApplyFile(gen, readFile(d.Abs, d.Root, d.Rel, d.Buf == nil || d.Big)) {
 		t.Fatal("ApplyFile 丢了结果")
 	}
 }
@@ -151,7 +151,7 @@ func TestVersionAndDiff(t *testing.T) {
 		t.Errorf("版本标题 %q / %q", d.Title, d.Where())
 	}
 	gen := d.Start()
-	d.ApplyVersion(gen, ReadVersion(root, files[0], true))
+	d.ApplyVersion(gen, readVersion(root, files[0], true))
 	if !d.ReadOnly() || d.Base != nil || !strings.HasPrefix(d.Buf.String(), "第 1 行") || d.Modified() || d.Editable() {
 		t.Errorf("版本 readOnly=%v base=%v", d.ReadOnly(), d.Base)
 	}
@@ -162,7 +162,7 @@ func TestVersionAndDiff(t *testing.T) {
 		t.Errorf("diff 标题 %q", d.Title)
 	}
 	gen = d.Start()
-	dc, err := git.LoadDiffContent(context.Background(), root, ch)
+	dc, err := git.LoadDiffContent(context.Background(), root, ch, git.MaxDiffBytes)
 	d.ApplyDiff(gen, dc, err, false)
 	if d.DiffModel == nil || d.Info != "" {
 		t.Fatalf("diff info=%q", d.Info)

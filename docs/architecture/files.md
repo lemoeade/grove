@@ -257,7 +257,7 @@ style (`lookSize` in `ui/look.go`; for the default VS Code style and the Grove s
 
 - Files are colored by status (modified, added, conflicted, ignored); `TreeNoStatusColors` turns this off.
 - File icons are by default the colored squares from `ui/fileicons.go` (by extension); the file tree and Open Editors, at
-  the `iconTool` size, use `quietGlyphOf`: no background square, with the color mixed toward the secondary text color by
+  the `iconTool` size, use `quiet`: no background square, with the color mixed toward the secondary text color by
   `quietMix`, so dozens of them on a screen aren't as heavy. `TreeIconsPlain` switches to line icons.
 - Folder icons are colored by name and carry a purpose symbol (`folderKinds`).
 

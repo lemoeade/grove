@@ -1,8 +1,6 @@
 package app
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,23 +36,6 @@ func TestRepoWorktrees(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "feat-link")
 	if err := os.Symlink(feat, link); err != nil {
 		t.Fatal(err)
-	}
-
-	// 没有 .git/worktrees 的仓库：ctx 取消了也不报错，说明一条命令都没跑；有的就要跑
-	canceled, cancel := context.WithCancel(context.Background())
-	cancel()
-	for _, c := range []struct {
-		root string
-		runs bool
-	}{{o.Root, false}, {m.Root, true}} {
-		res, err := git.ReadRefresh(context.Background(), c.root, true, nil)
-		x := res.Extra
-		if err != nil || x.CommonDir == "" || x.Linked {
-			t.Fatalf("%s：%+v %v", c.root, x, err)
-		}
-		if l := readWorktrees(canceled, c.root, x); errors.Is(l.err, git.ErrCanceled) != c.runs || len(l.wts) != 0 {
-			t.Errorf("%s 跑命令 = %v，要 %v（%+v）", c.root, l.err, c.runs, l.wts)
-		}
 	}
 
 	stateDir := t.TempDir()

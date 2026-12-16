@@ -104,7 +104,7 @@ func TestReadStatusFixes(t *testing.T) {
 	if unstagedCh == nil || unstagedCh.Code != 'M' || unstagedCh.Path != "new.txt" || unstagedCh.Orig != "" {
 		t.Fatalf("2 RM 未暂存项不应带 Orig：%+v", unstagedCh)
 	}
-	dc, err := LoadDiffContent(ctx, r.Root, *unstagedCh)
+	dc, err := LoadDiffContent(ctx, r.Root, *unstagedCh, MaxDiffBytes)
 	if err != nil {
 		t.Fatalf("2 RM 未暂存 LoadDiffContent 失败：%v", err)
 	}
@@ -129,7 +129,7 @@ func TestReadStatusFixes(t *testing.T) {
 	if unstagedCh == nil || unstagedCh.Code != 'D' || unstagedCh.Orig != "" {
 		t.Fatalf("2 RD 未暂存项不对：%+v", unstagedCh)
 	}
-	if dc, err := LoadDiffContent(ctx, r.Root, *unstagedCh); err != nil || string(dc.Old) != "1\n2\n3\n4\n5\n6\n7\n8\n" || len(dc.New) != 0 {
+	if dc, err := LoadDiffContent(ctx, r.Root, *unstagedCh, MaxDiffBytes); err != nil || string(dc.Old) != "1\n2\n3\n4\n5\n6\n7\n8\n" || len(dc.New) != 0 {
 		t.Errorf("2 RD 未暂存 diff：%+v %v", dc, err)
 	}
 
@@ -348,7 +348,7 @@ func TestLinesPatchCRLFAndSpecialPath(t *testing.T) {
 			if patch == "" {
 				t.Fatal("生成了空补丁")
 			}
-			if out, err := RunRWInput(r.Root, patch, "apply", "--cached", "-"); err != nil {
+			if out, err := RunOp(context.Background(), r.Root, patch, "apply", "--cached", "-"); err != nil {
 				t.Fatalf("git apply 失败：%v\n%s\n补丁:\n%s", err, out, patch)
 			}
 			if got := string(Blob(r.Root, "", tc.path)); got != tc.want {

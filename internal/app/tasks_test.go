@@ -213,7 +213,7 @@ func TestFishQuoting(t *testing.T) {
 		t.Fatalf("profile shell = %q", sh)
 	}
 
-	// treedrag ShellTextFor 与 datadrop ShellFilesFor 对 fish 的转义
+	// treedrag ShellTextFor 与 datadrop ShellFiles 对 fish 的转义
 	r := &Repo{Root: `/w/dir`}
 	drag := TreeDrag{Rows: []TreeRow{
 		{Repo: r, Row: files.Row{Path: `a\'b`}},
@@ -222,9 +222,9 @@ func TestFishQuoting(t *testing.T) {
 	if got := drag.ShellTextFor("/opt/homebrew/bin/fish"); !strings.Contains(got, `\\\'`) {
 		t.Fatalf("TreeDrag.ShellTextFor(fish) = %q", got)
 	}
-	data := ShellFilesFor("/opt/homebrew/bin/fish", []string{`/tmp/a\'b`, `%self`})
+	data := ShellFiles("/opt/homebrew/bin/fish", []string{`/tmp/a\'b`, `%self`})
 	if b, err := data.Read(transfer.Text); err != nil || !strings.Contains(string(b), `\\\'`) || !strings.Contains(string(b), `'%self'`) {
-		t.Fatalf("ShellFilesFor(fish) = %q err=%v", b, err)
+		t.Fatalf("ShellFiles(fish) = %q err=%v", b, err)
 	}
 }
 

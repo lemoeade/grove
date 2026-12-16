@@ -104,7 +104,10 @@ func TestMDImageSources(t *testing.T) {
 	t.Cleanup(rend.Close)
 
 	badge := []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="120" height="20"><rect width="120" height="20" fill="#555"/><text x="60" y="14" fill="#fff">passing</text></svg>`)
-	img := decodeImage(badge, rend, 2)
+	img, _ := decodeNative(badge)
+	if img == nil {
+		img = renderSVGFallback(badge, rend, 2, nil)
+	}
 	if img.Err != nil || img.Src == nil {
 		t.Fatalf("原生解析带 <text> 的 SVG 失败：%+v", img)
 	}

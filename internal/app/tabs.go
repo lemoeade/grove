@@ -809,13 +809,10 @@ func (em EdMod) ToggleScope() {
 // GoneNote 是 Diff 标签那项改动已经不在了（暂存、提交或丢弃之后）时的说明。
 const GoneNote = "这项改动已经不在了（可能已暂存、提交或丢弃）"
 
-// syncDocs 在仓库状态重读后让它的标签跟上：默认同时核对 HEAD 基准（供测试或未知变化调用）。
-func (em EdMod) syncDocs(r *Repo) { em.syncRepoDocs(r, true) }
-
-// syncRepoDocs 在仓库状态重读后让它的标签跟上：没改过的文件在别处变了就重读，改过的标出冲突；
+// syncDocs 在仓库状态重读后让它的标签跟上：没改过的文件在别处变了就重读，改过的标出冲突；
 // checkBase 为真（HEAD 变了或文件操作）时核对并更新槽里的 HEAD 对比基准；未提交改动的 Diff 重读，
 // 改动没了就显示一句说明、标签留着（在 Diff 里改过的先重读，见 diffGone）。
-func (em EdMod) syncRepoDocs(r *Repo, checkBase bool) {
+func (em EdMod) syncDocs(r *Repo, checkBase bool) {
 	for _, d := range em.LiveDocs() {
 		if d.Kind == docs.Compare && !d.Loading && compareTouches(d, r) {
 			em.loadDoc(d) // 两边可能在不同的仓库里；没变的 ApplyDiff 留着滚动位置
@@ -893,7 +890,7 @@ func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 		if !noBase {
 			blob := git.Blob(root, "HEAD", rel)
 			if nsum = docs.SumOf(blob); nsum != sum && docs.DiffBaseFits(size, len(blob)) {
-				base = docs.BaseBufferAs(blob, enc)
+				base = docs.BaseBuffer(blob, enc)
 			}
 		}
 		if !changed && nsum == sum {

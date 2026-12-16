@@ -69,7 +69,7 @@ func (a *App) DropOnTerm(r *Repo, p *TermPane, drop transfer.Drop) {
 		return
 	}
 	if len(paths) > 0 {
-		p.Term.PasteData(ShellFilesFor(a.Term().paneShell(p), paths))
+		p.Term.PasteData(ShellFiles(a.Term().paneShell(p), paths))
 	} else if text := droppedText(drop.Data); text != "" {
 		p.Term.Paste(text)
 	} else {
@@ -79,12 +79,9 @@ func (a *App) DropOnTerm(r *Repo, p *TermPane, drop transfer.Drop) {
 	a.Term().FocusTermTab(tabOf(r, p))
 }
 
-// ShellFiles 是拖到终端的文件（POSIX shell 写法）：文字是 shellJoin（和文件树拖来的一样）；读剪贴板的程序（mode 5522）
+// ShellFiles 是拖到终端的文件：文字按终端的 shell（fish 或 POSIX）引用，和文件树拖来的一样（shellJoin）；读剪贴板的程序（mode 5522）
 // 另外拿到文件列表（照 mygo 终端自己接文件时的拼法：第一项带文件列表、URL 和全部的文字）。
-func ShellFiles(paths []string) transfer.Data { return ShellFilesFor("", paths) }
-
-// ShellFilesFor 同 ShellFiles，文字按目标终端使用的 shell（fish 或 POSIX）安全引用。
-func ShellFilesFor(shell string, paths []string) transfer.Data {
+func ShellFiles(shell string, paths []string) transfer.Data {
 	text := transfer.Bytes(transfer.Text, []byte(shellJoin(shell, paths)))
 	d, err := transfer.FileData(paths...)
 	if err != nil {

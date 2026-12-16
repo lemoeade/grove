@@ -20,7 +20,7 @@ func sideList(t *testing.T) (*ui.Tester, *SideScroll, *ui.ListElement[int, int])
 	for i := range items {
 		items[i] = i
 	}
-	s := NewSideScroll()
+	s := &SideScroll{S: ui.NewScrollState()}
 	var l *ui.ListElement[int, int]
 	tt := ui.NewTester(func() {
 		box := ui.Column().Style(style.Grow(1), style.MinHeight(0))

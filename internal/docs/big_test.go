@@ -33,7 +33,7 @@ func TestReadFileBig(t *testing.T) {
 	r.Commit("大文件")
 	abs := filepath.Join(r.Root, "big.go")
 
-	l := ReadFile(abs, r.Root, "big.go", true)
+	l := readFile(abs, r.Root, "big.go", true)
 	if l.Err != nil || l.Note != "" {
 		t.Fatalf("9 MB 应能读：err=%v note=%q", l.Err, l.Note)
 	}
@@ -44,7 +44,7 @@ func TestReadFileBig(t *testing.T) {
 		t.Error("大文件不该读 HEAD 版本")
 	}
 	// 重读已经开着的小文件（fresh 为假）不在后台建缓冲区；HEAD 版本照读
-	l = ReadFile(filepath.Join(r.Root, "small.go"), r.Root, "small.go", false)
+	l = readFile(filepath.Join(r.Root, "small.go"), r.Root, "small.go", false)
 	if l.Big || !l.Editable || l.Buf != nil || l.Text != "package small\n" || l.Base == nil || l.Base.String() != "package small\n" || !l.BaseSum.OK {
 		t.Errorf("小文件：big=%v buf=%v base=%v", l.Big, l.Buf != nil, l.Base != nil)
 	}
@@ -57,7 +57,7 @@ func TestReadFileBig(t *testing.T) {
 	}
 	f.Truncate(MaxViewBytes + 1)
 	f.Close()
-	if l := ReadFile(huge, r.Root, "huge.log", true); l.Note != "文件超过 64 MB，用默认应用打开" || l.Err != nil || l.Buf != nil {
+	if l := readFile(huge, r.Root, "huge.log", true); l.Note != "文件超过 64 MB，用默认应用打开" || l.Err != nil || l.Buf != nil {
 		t.Errorf("65 MB：note=%q err=%v", l.Note, l.Err)
 	}
 	// 超过 8 MB 的图片照旧不打开
@@ -65,7 +65,7 @@ func TestReadFileBig(t *testing.T) {
 	f, _ = os.Create(png)
 	f.Truncate(MaxEditBytes + 1)
 	f.Close()
-	if l := ReadFile(png, r.Root, "big.png", true); l.Note != "文件超过 8 MB，不打开" || l.Data != nil {
+	if l := readFile(png, r.Root, "big.png", true); l.Note != "文件超过 8 MB，不打开" || l.Data != nil {
 		t.Errorf("9 MB 图片：note=%q", l.Note)
 	}
 }
@@ -137,7 +137,7 @@ func TestReadVersionBig(t *testing.T) {
 	files, _ := git.CommitFiles(context.Background(), r.Root, cs[0])
 	d := NewVersion(r.Root, files[0])
 	gen := d.Start()
-	d.ApplyVersion(gen, ReadVersion(r.Root, files[0], true))
+	d.ApplyVersion(gen, readVersion(r.Root, files[0], true))
 	if !d.Big || !d.ReadOnly() || d.Base != nil || d.Buf == nil || d.Size != int64(d.Buf.Len()) {
 		t.Errorf("大的历史版本：big=%v base=%v size=%d", d.Big, d.Base != nil, d.Size)
 	}
@@ -152,7 +152,7 @@ func TestSameBaseHash(t *testing.T) {
 	if SumOf([]byte("第 1 行\r\n")) == a || SumOf(nil) != (Sum{}) || SumOf([]byte{}) == (Sum{}) {
 		t.Error("不同的内容、空文件和没有要分得开")
 	}
-	if BaseBuffer(nil) != nil || BaseBuffer([]byte("\xEF\xBB\xBFx\n")).String() != "x\n" {
+	if BaseBuffer(nil, "") != nil || BaseBuffer([]byte("\xEF\xBB\xBFx\n"), "").String() != "x\n" {
 		t.Error("BaseBuffer 没像文件一样去掉 BOM")
 	}
 }
@@ -198,7 +198,7 @@ func TestNoBase(t *testing.T) {
 	r.Write("big.go", text+"// 改过\n")
 	r.Write("new.go", text)
 
-	l := ReadFile(filepath.Join(r.Root, "big.go"), r.Root, "big.go", true)
+	l := readFile(filepath.Join(r.Root, "big.go"), r.Root, "big.go", true)
 	if l.Big || !l.Editable || l.Base != nil || !l.BaseSum.OK {
 		t.Fatalf("2 MB 以上：big=%v base=%v sum=%v", l.Big, l.Base != nil, l.BaseSum.OK)
 	}
@@ -233,7 +233,7 @@ func TestNoBase(t *testing.T) {
 	for _, ch := range files {
 		v := NewVersion(r.Root, ch)
 		gen := v.Start()
-		v.ApplyVersion(gen, ReadVersion(r.Root, ch, true))
+		v.ApplyVersion(gen, readVersion(r.Root, ch, true))
 		switch ch.Path {
 		case "big.go": // 改小了，可父版本超过 2 MB
 			if !v.NoBase || v.Base != nil {
@@ -253,7 +253,7 @@ func TestNoBase(t *testing.T) {
 	files, _ = git.CommitFiles(context.Background(), r.Root, cs[0])
 	v := NewVersion(r.Root, files[0])
 	gen := v.Start()
-	v.ApplyVersion(gen, ReadVersion(r.Root, files[0], true))
+	v.ApplyVersion(gen, readVersion(r.Root, files[0], true))
 	if !v.NoBase || v.Base != nil || v.Big {
 		t.Errorf("2 MB 以上的历史版本：noBase=%v base=%v", v.NoBase, v.Base != nil)
 	}

@@ -47,14 +47,10 @@ func ClearSelectedLines(d *docs.Doc) {
 	}
 }
 
-// LinesEdits 是选中的行 sel 要套的改动：toOld 为真时改旧的一边（暂存），否则改新的一边（取消暂存、丢弃）。
-// old、nw 是两边原样的内容，hunks 是 Diff 视图里的每一块（行号和 git.Lines 分的一样，只是视图在以换行结尾的文件
-// 后面多一行空的，那一行不算）。选中的行里不在任何一块里的（没改的上下文）什么也不做。
-func LinesEdits(old, nw []byte, hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
-	return linesEditsFrom(git.Lines(old), git.Lines(nw), hunks, sel, toOld)
-}
-
-func linesEditsFrom(a, b []string, hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
+// linesEdits 是选中的行 sel 要套的改动：toOld 为真时改旧的一边（暂存），否则改新的一边（取消暂存、丢弃）。
+// a、b 是两边的行（git.Lines），hunks 是 Diff 视图里的每一块（行号一样，只是视图在以换行结尾的文件后面多一行空的，
+// 那一行不算）。选中的行里不在任何一块里的（没改的上下文）什么也不做。
+func linesEdits(a, b []string, hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
 	var es []git.LineEdit
 	for _, h := range hunks {
 		o0, o1 := min(h.OldStart, len(a)), min(h.OldEnd, len(a))
@@ -100,7 +96,7 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if toOld {
 		base = a
 	}
-	patch = git.LinesPatch(d.Change.Path, base, linesEditsFrom(a, b, d.DiffModel.Hunks(), sel, toOld))
+	patch = git.LinesPatch(d.Change.Path, base, linesEdits(a, b, d.DiffModel.Hunks(), sel, toOld))
 	if patch == "" {
 		om.a.Ws.Toast = i18n.T("选中的行里没有改动")
 	}
@@ -157,7 +153,7 @@ func (om OpsMod) DiscardLines(d *docs.Doc) {
 		sel, _ := d.DiffModel.SelectedLines()
 		now := f.Buf.String()
 		a, b := git.Lines([]byte(d.DiffModel.Old.String())), git.Lines([]byte(now))
-		to := withEdits(b, linesEditsFrom(a, b, d.DiffModel.Hunks(), sel, false))
+		to := withEdits(b, linesEdits(a, b, d.DiffModel.Hunks(), sel, false))
 		ClearSelectedLines(d)
 		om.discardIn(d, i18n.T("丢弃选中的行"), docs.LineEdits(now, to)...)
 		return

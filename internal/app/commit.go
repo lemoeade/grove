@@ -65,11 +65,6 @@ func Committing(r *Repo) bool {
 	return r.Queued(i18n.T("提交")) || r.Queued(i18n.T("修改上一次提交"))
 }
 
-// CanCommit 是提交按钮能不能点：有信息，有已暂存的改动（修改上一次提交时可以没有，只改信息；
-// 合并的冲突都解决了时也可以没有，提交的是这次合并），没有一条提交已经在跑或排队
-// （连点两下不排进两条；前面排着暂存的话，提交排在它后面）。不能点的原因见 CommitWhy。
-func CanCommit(r *Repo) bool { return CommitWhy(r) == "" }
-
 // MergeReady 是合并停在一半、冲突都标成已解决了：没有已暂存的改动也能提交（比如冲突都用了我的，
 // git add 之后和 HEAD 一样）。拣选、变基没有这一说，git commit 会说没有可提交的。
 func MergeReady(r *Repo) bool {
@@ -203,7 +198,7 @@ func (gm GitMod) refillCommit(r *Repo, msg string) {
 	gm.a.Ws.Toast = i18n.T("信息已复制到提交信息历史（↑）")
 }
 
-// CommitWhy 是提交框里的提交按钮不能点的原因（CanCommit 是假时），能点是 ""。灰着时写在按钮左边和悬停提示里。
+// CommitWhy 是提交框里的提交按钮不能点的原因，能点是 ""。灰着时写在按钮左边和悬停提示里。
 // 什么都没暂存时按钮是"提交全部"（CommitsAll），能不能点看工作区。
 func CommitWhy(r *Repo) string {
 	st := r.Status

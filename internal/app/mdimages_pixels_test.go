@@ -29,8 +29,8 @@ func TestMDImageTooManyPixels(t *testing.T) {
 	binary.BigEndian.PutUint32(ihdr[4:], 20000)
 	binary.BigEndian.PutUint32(ihdr[8:], 20000)
 	binary.BigEndian.PutUint32(data[8+4+4+13:], crc32.ChecksumIEEE(ihdr))
-	img := decodeImage(data, nil, 1)
-	if img.Err == nil || img.Src != nil || !strings.Contains(img.Err.Error(), "20000×20000") {
+	img, _ := decodeNative(data)
+	if img == nil || img.Err == nil || img.Src != nil || !strings.Contains(img.Err.Error(), "20000×20000") {
 		t.Errorf("太大的图：%+v", img)
 	}
 }

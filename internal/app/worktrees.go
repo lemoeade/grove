@@ -34,29 +34,6 @@ type wtList struct {
 	err    error
 }
 
-// readWorktrees 读仓库的别的工作树。普通仓库先看一眼 <公共目录>/worktrees：没有就是没有工作树，一条命令都不跑。
-func readWorktrees(ctx context.Context, root string, x git.Extra) wtList {
-	if x.CommonDir == "" {
-		return wtList{real: git.RealPath(root)}
-	}
-	if !x.Linked {
-		if _, err := os.Stat(filepath.Join(x.CommonDir, "worktrees")); err != nil {
-			return wtList{real: git.RealPath(root)}
-		}
-	}
-	all, err := git.Worktrees(ctx, root)
-	if err != nil {
-		return wtList{real: git.RealPath(root), err: err}
-	}
-	heads := make([]string, 0, len(all))
-	for _, w := range all {
-		if w.Head != "" && w.Head != git.ZeroHash && !slices.Contains(heads, w.Head) {
-			heads = append(heads, w.Head)
-		}
-	}
-	return buildWtList(root, all, git.CommitTimes(ctx, root, heads), nil)
-}
-
 // buildWtList 把 git.Worktrees 与 git.CommitTimes 的结果整理成 wtList（排除自己、算嵌套路径、按主工作树和时间排）。
 func buildWtList(root string, all []git.Worktree, times map[string]time.Time, err error) wtList {
 	l := wtList{real: git.RealPath(root), err: err}

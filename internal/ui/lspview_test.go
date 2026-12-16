@@ -243,8 +243,8 @@ func TestLSPStatusProgress(t *testing.T) {
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
 	label := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
 	wait("进度", func() bool { tt.Frame(); return shows(tt, label) })
-	if in, _ := a.LSP().LSPStatus(); !strings.Contains(lspStatusTip(in), "Loading: packages") {
-		t.Errorf("悬停提示应有进度：%q", lspStatusTip(in))
+	if in, _ := a.LSP().LSPStatus(); !strings.Contains(lspStatusTip([]app.LSPServerInfo{in}), "Loading: packages") {
+		t.Errorf("悬停提示应有进度：%q", lspStatusTip([]app.LSPServerInfo{in}))
 	}
 	if n, _ := tt.Find(langserver.Gopls); n != name0 {
 		t.Errorf("进度来了名字挪了：%v → %v", name0, n)

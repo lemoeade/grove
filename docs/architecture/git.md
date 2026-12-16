@@ -157,7 +157,7 @@ the change groups. Committing, amending the last commit and the commit message h
 - The button's ▾ and the box's context menu are the same menu (`commitBoxMenu`): Commit and Push (`CommitPush`, which
   ignores the auto-push setting; when it can't push, `CommitPushWhy` gives the reason), Amend Last Commit, Undo Last
   Commit. With no message, the ▾ only appears while the pointer is over the box or its menu is open.
-- When committing isn't possible (`CanCommit`), the button is drawn gray and clicking it doesn't commit, but `Disabled` is
+- When committing isn't possible (`CommitWhy`), the button is drawn gray and clicking it doesn't commit, but `Disabled` is
   not used (mygo's `Disabled` suppresses the tooltip); the tooltip gives the reason (`CommitWhy`).
 - The last 30 commit messages (`MaxCommitMsgs`, shared by all repositories) are stored in `St.CommitMsgs`; ↑↓ cycles through them when the box is empty.
 
@@ -221,7 +221,7 @@ A repository's status is `git status --porcelain=v2 -z --branch` plus `git.Extra
 - `GitDir` / `CommonDir` / `Linked` (whether it is a linked worktree)
 - Submodules (`Subs`, at most 200)
 
-A diff reads both sides with `LoadDiffContentMax` (`MaxDiffBytes` 2 MB per side; image diffs 8 MB). Working-tree files are
+A diff reads both sides with `LoadDiffContent` (`MaxDiffBytes` 2 MB per side; image diffs 8 MB). Working-tree files are
 read by `readWorkFile`: it `lstat`s first, returns a symbolic link's target text (what Git stores for mode 120000) rather
 than following it, refuses anything that isn't a regular file (FIFO, device, directory → `errNotRegular`, shown as a
 `Note`), and opens with `O_NOFOLLOW | O_NONBLOCK`, checks the opened file again and reads at most the limit + 1 bytes, so a
@@ -274,7 +274,7 @@ result into the `Repo`.
 
 ### Write commands and the queue
 
-Write commands go through `git.RunRW` / `RunOp`: non-interactive (`GIT_TERMINAL_PROMPT=0`, `GIT_EDITOR` /
+Write commands go through `git.RunOp`: non-interactive (`GIT_TERMINAL_PROMPT=0`, `GIT_EDITOR` /
 `GIT_SEQUENCE_EDITOR` replaced with `true`, the pager replaced with `cat`), a 2-minute timeout by default, run in their own
 process group; on cancel the whole group gets SIGTERM, then SIGKILL.
 
@@ -568,7 +568,7 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   have looked at its terminal it usually counts as waiting for you, which comes first ([terminal.md](terminal.md#agent-status)). Only
   linked worktrees get it: the main worktree's changes are already listed right above. Uncommitted changes without an agent
   stay "has changes", since they are most likely your own work in progress, and don't count as needing you.
-- `SortWts` sorts by it (the main worktree first), and `WtTop` is the level shown on the collapsed group header.
+- `SortWts` sorts by it (the main worktree first), and `WtGroupTop` is the level shown on the collapsed group header.
 - "Merged" means 0 ahead and at least 1 behind (the branch is already in the mainline); a worktree whose folder is gone
   (prunable) also counts. A freshly created worktree that is 0 ahead and 0 behind doesn't count as merged.
 

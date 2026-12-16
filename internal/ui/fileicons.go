@@ -244,13 +244,8 @@ func glyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
 	return g
 }
 
-// quietGlyphOf 是文件树里的彩色图标（见 quietMix）：glyphOf 去掉底块，图形的类别色往次级字色混一些；
-// 选中块上、灰显的行和 glyphOf 一样（本来就是单色的）。
-func quietGlyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
-	return quiet(t, glyphOf(t, name, on, dim, size), on, dim)
-}
-
-// quiet 把带底块的 g 换成文件树里安静的那种（quietGlyphOf）。
+// quiet 把 glyphOf 给的 g 换成文件树里的彩色图标（见 quietMix）：去掉底块，图形的类别色往次级字色混一些；
+// 选中块上、灰显的行只去底块（本来就是单色的）。
 func quiet(t *wui.Theme, g glyph, on, dim bool) glyph {
 	g.tile = s.Transparent
 	if !on && !dim && g.kind.tint.of == nil {
@@ -259,7 +254,7 @@ func quiet(t *wui.Theme, g glyph, on, dim bool) glyph {
 	return g
 }
 
-// fileGlyphOf 是 fileGlyphSize 画的彩色图标：iconTool 那档（文件树）是安静的（quietGlyphOf），小的带底块（glyphOf）。
+// fileGlyphOf 是 fileGlyphSize 画的彩色图标：iconTool 那档（文件树）是安静的（quiet），小的带底块（glyphOf）。
 // 类别只认一遍：文件树每帧每行都要。
 func fileGlyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
 	g := glyphOf(t, name, on, dim, size)
@@ -419,14 +414,9 @@ func folderKindOf(dirs []string) (k folderKind, ok bool) {
 	return folderKind{icons: plainFolder}, false
 }
 
-// folderColor 是彩色底块风格里目录的颜色：表里有的按名字（folderKindOf），没有的灰；被忽略的更淡；on（实心选中块上）是 AccentText。
-func folderColor(t *wui.Theme, dirs []string, ignored, on bool) s.Color {
-	k, ok := folderKindOf(dirs)
-	return folderKindColor(t, k, ok, ignored, on)
-}
-
-// folderKindColor 是认好了的目录类别 k（ok 为要上色，见 folderKindOf）的颜色，规则同 folderColor。
-func folderKindColor(t *wui.Theme, k folderKind, ok, ignored, on bool) s.Color {
+// folderColor 是彩色底块风格里目录的颜色：k、ok 是 folderKindOf 认的，表里有的按名字，没有的（ok 为假）灰；被忽略的更淡；
+// on（实心选中块上）是 AccentText。
+func folderColor(t *wui.Theme, k folderKind, ok, ignored, on bool) s.Color {
 	switch {
 	case on && ignored:
 		return t.AccentText.Alpha(0.75)
@@ -472,7 +462,7 @@ func folderInk(t *wui.Theme, dirs []string, open, ignored, on bool) (*wui.SVG, s
 	if open {
 		ic = k.icons.open
 	}
-	return ic, folderKindColor(t, k, ok, ignored, on)
+	return ic, folderColor(t, k, ok, ignored, on)
 }
 
 // onColor 是平时 c、画在强调色底上（on）时 accent 的字色。

@@ -27,7 +27,7 @@ var notInSchema = []string{"languageServerIdleMinutes"}
 func TestSettingsSchemaCoversFields(t *testing.T) {
 	keys := SettingsKeys()
 	seen := map[string]bool{}
-	for _, d := range SettingsSchema() {
+	for _, d := range settingsSchema {
 		k := d.SettingKey()
 		if !slices.Contains(keys, k) {
 			t.Errorf("表里的 %q 不是 Settings 的键", k)
@@ -82,7 +82,7 @@ func TestSettingsSchemaRoundTrip(t *testing.T) {
 			}
 		}
 	}
-	for _, d := range SettingsSchema() {
+	for _, d := range settingsSchema {
 		key := d.SettingKey()
 		switch d := d.(type) {
 		case ChoiceSetting:
@@ -155,7 +155,7 @@ func TestSettingsSchemaRoundTrip(t *testing.T) {
 // TestSettingsSchemaInverted：存反面的开关（noXxx、treeNoXxx、solidSelection）零值时是开着的，别的零值关着。
 func TestSettingsSchemaInverted(t *testing.T) {
 	var inv []string
-	for _, d := range SettingsSchema() {
+	for _, d := range settingsSchema {
 		tg, ok := d.(ToggleSetting)
 		if !ok {
 			continue

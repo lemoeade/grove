@@ -236,9 +236,6 @@ var settingsSchema = []Setting{
 	ChoiceSetting{"lang", Langs, func(s *Settings) string { return s.Lang }, func(s *Settings, v string) { s.SetLang(v) }},
 }
 
-// SettingsSchema 是设置的表（照 Settings 字段的顺序）；返回的切片是新的，描述本身别改。
-func SettingsSchema() []Setting { return slices.Clone(settingsSchema) }
-
 // LookupSetting 是键为 key 的那一项；表里没有为 nil, false。
 func LookupSetting(key string) (Setting, bool) {
 	for _, d := range settingsSchema {

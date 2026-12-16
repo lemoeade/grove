@@ -829,3 +829,14 @@ func TestTrimIdle(t *testing.T) {
 		t.Fatalf("活跃条目被误挤：%d(%d B) -> %d(%d B)", beforeEntries, beforeBytes, afterEntries, afterBytes)
 	}
 }
+
+// cachedStats 返回当前缓存里的文件数与总字节数。
+func (s *assetStore) cachedStats() (entries, totalBytes int) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, b := range s.cache {
+		entries++
+		totalBytes += len(b)
+	}
+	return entries, totalBytes
+}

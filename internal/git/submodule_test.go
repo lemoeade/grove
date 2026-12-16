@@ -85,7 +85,7 @@ func TestStatusSubField(t *testing.T) {
 	if ch.Kind != Unstaged || ch.Path != "vendor/lib" || ch.Code != 'M' || ch.Sub != "C.U" {
 		t.Fatalf("子模块那一项是 %+v", ch)
 	}
-	d, err := LoadDiffContent(ctx, m.Root, ch)
+	d, err := LoadDiffContent(ctx, m.Root, ch, MaxDiffBytes)
 	if want := "子模块 vendor/lib：" + Short(head) + " → " + Short(prev) + "（里面有未跟踪的文件）"; err != nil || !d.Submodule || d.Note != want {
 		t.Errorf("未暂存的 Diff：%q %v %v，要 %q", d.Note, d.Submodule, err, want)
 	}
@@ -99,19 +99,19 @@ func TestStatusSubField(t *testing.T) {
 	if len(st.Changes) != 2 || st.Changes[0].Kind != Staged || st.Changes[1].Kind != Unstaged || st.Changes[1].Sub != "..U" {
 		t.Fatalf("暂存以后：%+v", st.Changes)
 	}
-	d, err = LoadDiffContent(ctx, m.Root, st.Changes[0])
+	d, err = LoadDiffContent(ctx, m.Root, st.Changes[0], MaxDiffBytes)
 	if want := "子模块 vendor/lib：" + Short(head) + " → " + Short(prev); err != nil || !d.Submodule || d.Note != want {
 		t.Errorf("已暂存的 Diff：%q %v %v，要 %q", d.Note, d.Submodule, err, want)
 	}
 
 	// 提交里：加子模块的那次（父仓库里没有子模块的提交，cat-file 读不了）
 	c, p := m.Git("rev-parse", "HEAD"), m.Git("rev-parse", "HEAD~1")
-	d, err = LoadDiffContent(ctx, m.Root, Change{Kind: InCommit, Commit: c, Parent: p, Path: "vendor/lib", Code: 'A'})
+	d, err = LoadDiffContent(ctx, m.Root, Change{Kind: InCommit, Commit: c, Parent: p, Path: "vendor/lib", Code: 'A'}, MaxDiffBytes)
 	if want := "子模块 vendor/lib：（没有） → " + Short(head); err != nil || !d.Submodule || d.Note != want {
 		t.Errorf("提交里的 Diff：%q %v %v，要 %q", d.Note, d.Submodule, err, want)
 	}
 	// 同一次提交里的普通文件照旧
-	d, err = LoadDiffContent(ctx, m.Root, Change{Kind: InCommit, Commit: c, Parent: p, Path: ".gitmodules", Code: 'A'})
+	d, err = LoadDiffContent(ctx, m.Root, Change{Kind: InCommit, Commit: c, Parent: p, Path: ".gitmodules", Code: 'A'}, MaxDiffBytes)
 	if err != nil || d.Submodule || len(d.New) == 0 {
 		t.Errorf(".gitmodules 的 Diff：%+v %v", d, err)
 	}
@@ -137,13 +137,13 @@ func TestSubmoduleRenameNote(t *testing.T) {
 	if ch.Orig != "vendor/lib" || ch.Sub == "" {
 		t.Fatalf("改名的子模块：%+v（全部 %+v）", ch, st.Changes)
 	}
-	d, err := LoadDiffContent(ctx, m.Root, ch)
+	d, err := LoadDiffContent(ctx, m.Root, ch, MaxDiffBytes)
 	if want := "子模块 vendor/lib3：" + Short(head); err != nil || !d.Submodule || d.Note != want {
 		t.Errorf("已暂存的改名：%q %v %v，要 %q", d.Note, d.Submodule, err, want)
 	}
 	m.Commit("改名")
 	c, p := m.Git("rev-parse", "HEAD"), m.Git("rev-parse", "HEAD~1")
-	d, err = LoadDiffContent(ctx, m.Root, Change{Kind: InCommit, Commit: c, Parent: p, Path: "vendor/lib3", Orig: "vendor/lib", Code: 'R'})
+	d, err = LoadDiffContent(ctx, m.Root, Change{Kind: InCommit, Commit: c, Parent: p, Path: "vendor/lib3", Orig: "vendor/lib", Code: 'R'}, MaxDiffBytes)
 	if want := "子模块 vendor/lib3：" + Short(head); err != nil || !d.Submodule || d.Note != want {
 		t.Errorf("提交里的改名：%q %v %v，要 %q", d.Note, d.Submodule, err, want)
 	}

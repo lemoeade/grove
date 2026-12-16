@@ -223,14 +223,14 @@ func TestConflictKey(t *testing.T) {
 func TestCommitMergeAllOurs(t *testing.T) {
 	a, r, d, wait := conflictApp(t, "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
 	PanelOf(r).CommitMsg = "合并 feature"
-	if CanCommit(r) || MergeReady(r) {
+	if CommitWhy(r) == "" || MergeReady(r) {
 		t.Fatal("还有冲突时不该能提交")
 	}
 	a.Ops().ResolveConflict(d, 0, docs.TakeOurs)
 	a.Ops().MarkResolved(d)
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
-	if r.Status.Staged != 0 || !MergeReady(r) || !CanCommit(r) || !CommitShown(r) {
-		t.Fatalf("冲突都解决了应能提交合并: %+v，%v %v", r.Status, MergeReady(r), CanCommit(r))
+	if r.Status.Staged != 0 || !MergeReady(r) || CommitWhy(r) != "" || !CommitShown(r) {
+		t.Fatalf("冲突都解决了应能提交合并: %+v，%v %q", r.Status, MergeReady(r), CommitWhy(r))
 	}
 	a.Git().Commit(r)
 	wait("提交", func() bool { return idle(r)() && r.Extra.Ongoing != git.Merging })
@@ -244,7 +244,7 @@ func TestCommitMergeAllOurs(t *testing.T) {
 		t.Errorf("提交信息 %q", got)
 	}
 	PanelOf(r).CommitMsg = "再来"
-	if CanCommit(r) {
+	if CommitWhy(r) == "" {
 		t.Error("合并提交完了、没有暂存的不该还能提交")
 	}
 }

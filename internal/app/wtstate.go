@@ -2,9 +2,10 @@ package app
 
 import (
 	"context"
-	"github.com/lemoeade/grove/internal/workspace"
 	"slices"
 	"time"
+
+	"github.com/lemoeade/grove/internal/workspace"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/git"
@@ -78,15 +79,6 @@ func SortWts(wts []Worktree, state func(Worktree) WtState) []Worktree {
 	return out
 }
 
-// WtTop 是收起的工作树组头右边要放的那一档：组里最需要你的状态，只算等你、运行中、待审查、可合并；都没有 ok 为假。
-func WtTop(states []WtState) (top WtState, ok bool) {
-	top = WtMerged
-	for _, s := range states {
-		top = min(top, s)
-	}
-	return top, len(states) > 0 && top <= WtMergeable
-}
-
 // WtState 是仓库 r 里工作树 w 现在的状态。
 func (gm GitMod) WtState(r *Repo, w Worktree) WtState {
 	return WtStateOf(gm.term().agentKind(gm.WtAgent(r, w)), w, r.Wt.Info[w.Path])
@@ -151,19 +143,12 @@ func (gm GitMod) WtAgent(r *Repo, w Worktree) AgentState {
 	return s
 }
 
-// WtGroupTop 是仓库 r 的工作树组收起时组头右边的那一档（WtTop，零切片分配）。
-func (gm GitMod) WtGroupTop(r *Repo) (WtState, bool) {
-	if len(r.Wt.List) == 0 {
-		return WtMerged, false
-	}
-	top := WtMerged
+// WtGroupTop 是仓库 r 的工作树组收起时组头右边的那一档：组里最需要你的状态，只算等你、运行中、待审查、可合并；
+// 都没有 ok 为假。
+func (gm GitMod) WtGroupTop(r *Repo) (top WtState, ok bool) {
+	top = WtMerged
 	for _, w := range r.Wt.List {
-		if s := gm.WtState(r, w); s < top {
-			top = s
-			if top == WtWaiting {
-				break
-			}
-		}
+		top = min(top, gm.WtState(r, w))
 	}
 	return top, top <= WtMergeable
 }

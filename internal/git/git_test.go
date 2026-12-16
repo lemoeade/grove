@@ -50,7 +50,7 @@ func TestStatusMatchesPorcelain(t *testing.T) {
 			t.Errorf("%s: 分支 %q，期望 %q", root, st.Branch, branch)
 		}
 		for _, ch := range st.Changes {
-			dc, err := LoadDiffContent(context.Background(), root, ch)
+			dc, err := LoadDiffContent(context.Background(), root, ch, MaxDiffBytes)
 			if err != nil {
 				t.Errorf("%s: diff %s %s: %v", root, ch.Kind, ch.Path, err)
 				continue
@@ -84,18 +84,18 @@ func TestReadOps(t *testing.T) {
 	if st.Changes[0].Path != "README.md" || st.Changes[1].Path != "a.txt" || st.Changes[2].Path != "u.txt" {
 		t.Errorf("路径 %+v", st.Changes)
 	}
-	dc, err := LoadDiffContent(context.Background(), root, st.Changes[1])
+	dc, err := LoadDiffContent(context.Background(), root, st.Changes[1], MaxDiffBytes)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(dc.Old), "第 20 行\n") || !strings.Contains(string(dc.New), "第 20 行（改过）") {
 		t.Errorf("未暂存 diff 两侧不对")
 	}
-	dc, _ = LoadDiffContent(context.Background(), root, st.Changes[0])
+	dc, _ = LoadDiffContent(context.Background(), root, st.Changes[0], MaxDiffBytes)
 	if string(dc.Old) != "# demo\n\n第一行\n" || string(dc.New) != "# demo\n\n改了\n" {
 		t.Errorf("已暂存 diff: %q → %q", dc.Old, dc.New)
 	}
-	dc, _ = LoadDiffContent(context.Background(), root, st.Changes[2])
+	dc, _ = LoadDiffContent(context.Background(), root, st.Changes[2], MaxDiffBytes)
 	if dc.Old != nil || string(dc.New) != "未跟踪\n" {
 		t.Errorf("未跟踪 diff: %q → %q", dc.Old, dc.New)
 	}
@@ -315,7 +315,7 @@ func TestStashFiles(t *testing.T) {
 	if len(files) == 3 && (files[0].Commit != ss[1].Hash || files[0].Parent != head || files[2].Commit != third || files[2].Parent != "") {
 		t.Errorf("Commit / Parent 不对: %+v", files)
 	}
-	if b, err := LoadDiffContent(context.Background(), r.Root, files[2]); err != nil || string(b.New) != "n\n" {
+	if b, err := LoadDiffContent(context.Background(), r.Root, files[2], MaxDiffBytes); err != nil || string(b.New) != "n\n" {
 		t.Errorf("未跟踪文件的内容 %+v %v", b, err)
 	}
 	if files, _ := StashFiles(context.Background(), r.Root, ss[0]); len(files) != 1 || files[0].Path != "a.txt" {
@@ -472,20 +472,20 @@ func TestResolveDate(t *testing.T) {
 	}
 }
 
-// 写操作只在临时仓库上：RunRW 合并输出、失败带信息、不会等输入。
-func TestRunRW(t *testing.T) {
+// 写操作只在临时仓库上：RunOp 合并输出、失败带信息、不会等输入。
+func TestRunOp(t *testing.T) {
 	root, _ := testutil.TempRepo(t)
-	out, err := RunRW(root, "add", "-A")
+	out, err := RunOp(context.Background(), root, "", "add", "-A")
 	if err != nil {
 		t.Fatalf("add: %v %s", err, out)
 	}
 	if st, _ := ReadStatus(context.Background(), root); st.Staged != 2 || st.Unstaged != 0 {
 		t.Errorf("add 之后 %+v", st)
 	}
-	if _, err := RunRW(root, "commit"); err == nil {
+	if _, err := RunOp(context.Background(), root, "", "commit"); err == nil {
 		t.Error("没有 -m 的 commit 应该失败而不是等编辑器")
 	}
-	if _, err := RunRW(root, "no-such-cmd"); err == nil || !strings.Contains(err.Error(), "not a git command") {
+	if _, err := RunOp(context.Background(), root, "", "no-such-cmd"); err == nil || !strings.Contains(err.Error(), "not a git command") {
 		t.Errorf("坏命令: %v", err)
 	}
 }
@@ -906,7 +906,7 @@ func TestUnstagedRenameDiff(t *testing.T) {
 	if ch == nil || ch.Orig != "old.txt" {
 		t.Fatalf("要有一项没暂存的改名 old.txt → new.txt：%+v", st.Changes)
 	}
-	dc, err := LoadDiffContent(context.Background(), r.Root, *ch)
+	dc, err := LoadDiffContent(context.Background(), r.Root, *ch, MaxDiffBytes)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -175,12 +175,8 @@ var errNotRegular = errors.New("not a regular file")
 // LoadDiffContent 读取变更的两侧：
 // 已暂存比较 HEAD 与索引，未暂存比较索引与工作区，未跟踪整个文件算新增，
 // 冲突比较 HEAD 与工作区（索引里有多个版本；Code 'S' 比较两边：:2 我们的与 :3 他们的），历史里的文件比较父提交与该提交。
-func LoadDiffContent(ctx context.Context, root string, ch Change) (DiffContent, error) {
-	return LoadDiffContentMax(ctx, root, ch, MaxDiffBytes)
-}
-
-// LoadDiffContentMax 和 LoadDiffContent 一样，但每边最多 limit 字节（图片 diff 放宽到 8 MB）。
-func LoadDiffContentMax(ctx context.Context, root string, ch Change, limit int) (DiffContent, error) {
+// 每边最多 limit 字节（一般是 MaxDiffBytes，图片放宽到 8 MB）。
+func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (DiffContent, error) {
 	d := DiffContent{OldName: ch.Path, NewName: ch.Path}
 	if ch.Orig != "" {
 		d.OldName = ch.Orig

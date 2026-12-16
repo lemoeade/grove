@@ -236,8 +236,8 @@ func TestLSPStatusTwoServers(t *testing.T) {
 	// ty 崩了：ruff 照常，标签里 ty 出错
 	sp.Named(langserver.TyServer)[0].Crash()
 	wait("ty 出错", func() bool { tt.Frame(); return shows(tt, label(lsp.Failed, lsp.Ready)) })
-	if !strings.Contains(lspStatusesTip(a.LSP().LSPStatuses()), i18n.Tf("语言服务器：%s（%s）", langserver.Ruff, lspStateWord(lsp.Ready))) {
-		t.Errorf("悬停提示：%q", lspStatusesTip(a.LSP().LSPStatuses()))
+	if !strings.Contains(lspStatusTip(a.LSP().LSPStatuses()), i18n.Tf("语言服务器：%s（%s）", langserver.Ruff, lspStateWord(lsp.Ready))) {
+		t.Errorf("悬停提示：%q", lspStatusTip(a.LSP().LSPStatuses()))
 	}
 }
 

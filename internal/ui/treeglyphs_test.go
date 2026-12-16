@@ -101,7 +101,7 @@ func TestFileGlyph(t *testing.T) {
 		return w, h, inkDist(img.RGBAAt(b.x0+scale, (b.top+b.bottom)/2), bg)
 	}
 	for _, name := range []string{"main.go", "run.sh", "a.xyz"} {
-		// 文件树里不画底块（quietGlyphOf）：墨迹只有图形，比 16 见方的块小
+		// 文件树里不画底块（quiet）：墨迹只有图形，比 16 见方的块小
 		if w, h, _ := box(name); w > 15 || h > 15 {
 			t.Errorf("%s 的图标 %.1f × %.1f：文件树里不该有 16 见方的底块", name, w, h)
 		}
@@ -155,7 +155,8 @@ func TestFolderTint(t *testing.T) {
 			{[]string{"src"}, false, true, th.AccentText},
 			{[]string{"foo"}, true, true, th.AccentText.Alpha(0.75)},
 		} {
-			if got := folderColor(th, c.dirs, c.ignored, c.on); got != c.want {
+			k, ok := folderKindOf(c.dirs)
+			if got := folderColor(th, k, ok, c.ignored, c.on); got != c.want {
 				t.Errorf("%q 忽略 %v 选中 %v（深色 %v）：%v，要 %v", c.dirs, c.ignored, c.on, th.Dark, got, c.want)
 			}
 		}
@@ -229,7 +230,7 @@ func TestQuietGlyph(t *testing.T) {
 		dark := th.Dark
 		seen := map[s.Color]string{}
 		for _, name := range []string{"main.go", "data.json", "logo.png", "style.css", "lib.rs"} {
-			g, loud := quietGlyphOf(th, name, false, false, iconTool), glyphOf(th, name, false, false, iconTool)
+			g, loud := quiet(th, glyphOf(th, name, false, false, iconTool), false, false), glyphOf(th, name, false, false, iconTool)
 			if g.tile != s.Transparent {
 				t.Errorf("dark=%v %s：树里的图标还有底块 %v", dark, name, g.tile)
 			}
@@ -241,10 +242,10 @@ func TestQuietGlyph(t *testing.T) {
 			}
 			seen[g.ink] = name
 		}
-		if g := quietGlyphOf(th, "README.md", false, false, iconTool); g.ink != glyphOf(th, "README.md", false, false, iconTool).ink {
+		if g := quiet(th, glyphOf(th, "README.md", false, false, iconTool), false, false); g.ink != glyphOf(th, "README.md", false, false, iconTool).ink {
 			t.Errorf("dark=%v README.md：文档本来是正文灰，不该再混", dark)
 		}
-		on := quietGlyphOf(th, "main.go", true, false, iconTool)
+		on := quiet(th, glyphOf(th, "main.go", true, false, iconTool), true, false)
 		if on.ink != th.AccentText || on.tile != s.Transparent {
 			t.Errorf("dark=%v 选中块上：图形 %v、底块 %v", dark, on.ink, on.tile)
 		}

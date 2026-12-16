@@ -419,15 +419,6 @@ func retryLater(img *MDImage, remote bool) bool {
 	return img.Err != nil && (remote || errors.As(img.Err, &re))
 }
 
-// decodeImage 把图片文件解成能画的：位图（PNG、JPEG、GIF、WebP、BMP）或 SVG。
-func decodeImage(data []byte, rend *render.Renderer, scale float32) *MDImage {
-	if img, svgErr := decodeNative(data); svgErr == nil {
-		return img
-	} else {
-		return renderSVGFallback(data, rend, scale, svgErr)
-	}
-}
-
 // isSVG 看开头像不像 SVG（网上的徽章地址常常没有 .svg 后缀）。
 func isSVG(data []byte) bool {
 	head := data[:min(len(data), 1024)]

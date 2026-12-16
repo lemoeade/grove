@@ -109,7 +109,7 @@ func (f settingField) row(control func() wui.Element) {
 	})
 }
 
-// settingsTable 照设置表（workspace.SettingsSchema）造各项：set 是改的那份设置，done 是改完之后（存下来、别的窗口跟上）。
+// settingsTable 照设置表（workspace.LookupSetting）造各项：set 是改的那份设置，done 是改完之后（存下来、别的窗口跟上）。
 // 控件按键（json 名）找表里的那一项来读、改，不碰 Settings 的字段；存反面的开关表里已经翻过来了（开 = 功能开着）。
 // 表格一样的几项走 workspace 带下标的方法。
 type settingsTable struct {

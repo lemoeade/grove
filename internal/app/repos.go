@@ -3,11 +3,12 @@ package app
 import (
 	"context"
 	"fmt"
-	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/lemoeade/grove/internal/repo"
 
 	"github.com/egoist/mygo"
 
@@ -360,7 +361,7 @@ func (a *App) Repos() ReposMod { return ReposMod{a} }
 type reposEdDeps interface {
 	AllDocs() []*docs.Doc
 	RemoveDoc(d *docs.Doc)
-	syncRepoDocs(r *Repo, checkBase bool)
+	syncDocs(r *Repo, checkBase bool)
 }
 
 func (rm ReposMod) ed() reposEdDeps { return rm.a.Ed() }

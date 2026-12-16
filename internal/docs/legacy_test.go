@@ -21,7 +21,7 @@ func openAs(t *testing.T, d *Doc, enc textenc.Encoding) {
 	t.Helper()
 	d.ForcedEnc = enc
 	gen := d.Start()
-	if !d.ApplyFile(gen, ReadFileAs(d.Abs, d.Root, d.Rel, d.Buf == nil || d.Big, enc)) {
+	if !d.ApplyFile(gen, withBase(ReadFileText(d.Abs, d.Root, d.Rel, d.Buf == nil || d.Big, enc))) {
 		t.Fatal("ApplyFile 丢了结果")
 	}
 }

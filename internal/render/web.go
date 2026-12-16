@@ -112,17 +112,6 @@ func (s *assetStore) release() {
 	s.mu.Unlock()
 }
 
-// cachedStats 返回当前缓存里的文件数与总字节数（测试用）。
-func (s *assetStore) cachedStats() (entries, totalBytes int) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, b := range s.cache {
-		entries++
-		totalBytes += len(b)
-	}
-	return entries, totalBytes
-}
-
 // readAsset 读 fsys 里的 name，没有就读 name.gz 解开。
 func readAsset(fsys fs.FS, name string) ([]byte, error) {
 	if name == "" || strings.HasSuffix(name, ".gz") {

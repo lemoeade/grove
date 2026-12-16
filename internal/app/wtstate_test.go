@@ -73,23 +73,23 @@ func TestSortWts(t *testing.T) {
 	}
 }
 
-// 收起的组头只放等你 / 运行中 / 可合并里最需要你的那一档。
-func TestWtTop(t *testing.T) {
+// 收起的组头只放要你管的那几档里最靠前的；有改动、空闲、已合并的不放（有 agent 的见 TestWtReview、TestNeedsYou 那几个）。
+func TestWtGroupTop(t *testing.T) {
+	a := Blank()
+	dirty, ahead, merged := &WtInfo{Dirty: 3}, &WtInfo{Ahead: 2}, &WtInfo{Behind: 1}
 	for _, c := range []struct {
-		in   []WtState
-		want WtState
-		ok   bool
-	}{
-		{nil, WtMerged, false},
-		{[]WtState{WtDirty, WtIdle, WtMerged}, WtDirty, false},
-		{[]WtState{WtDirty, WtMergeable}, WtMergeable, true},
-		{[]WtState{WtMergeable, WtReview}, WtReview, true},
-		{[]WtState{WtMergeable, WtRunning, WtPlain}, WtRunning, true},
-		{[]WtState{WtRunning, WtWaiting}, WtWaiting, true},
-	} {
-		got, ok := WtTop(c.in)
-		if ok != c.ok || ok && got != c.want {
-			t.Errorf("WtTop(%v) = %v %v，要 %v %v", c.in, got, ok, c.want, c.ok)
+		in []*WtInfo
+		ok bool
+	}{{nil, false}, {[]*WtInfo{dirty, merged, nil}, false}, {[]*WtInfo{merged, dirty, ahead, dirty}, true}} {
+		r := &Repo{}
+		r.Wt.Info = map[string]*WtInfo{}
+		for i, info := range c.in {
+			w := wt(string(rune('a'+i)), false)
+			r.Wt.List = append(r.Wt.List, w)
+			r.Wt.Info[w.Path] = info
+		}
+		if top, ok := a.Git().WtGroupTop(r); ok != c.ok || ok && top != WtMergeable {
+			t.Errorf("%d 个：%v %v，要 %v", len(c.in), top, ok, c.ok)
 		}
 	}
 }

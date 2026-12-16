@@ -160,9 +160,9 @@ func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	if d.inc != nil {
 		rm.treeFiles().applyTreeDiff(r, d.inc) // filetree
 	}
-	FilesOf(r).Version++                 // 文件树上的改动标记跟着状态变
-	rm.ed().syncRepoDocs(r, d.checkBase) // editors
-	rm.git().syncChangeSel()             // gitpanel
+	FilesOf(r).Version++             // 文件树上的改动标记跟着状态变
+	rm.ed().syncDocs(r, d.checkBase) // editors
+	rm.git().syncChangeSel()         // gitpanel
 }
 
 // refreshSaved 是保存了 d（写回了磁盘）：重读它仓库的状态，文件树只看这一个文件。

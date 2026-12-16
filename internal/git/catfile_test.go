@@ -121,10 +121,10 @@ func TestCatfileNoIdleDuringWrite(t *testing.T) {
 	if idle() == 0 {
 		t.Fatal("写命令结束后读完应该又留着空闲进程")
 	}
-	if _, err := RunRW(r.Root, "add", "a.txt"); err != nil {
+	if _, err := RunOp(context.Background(), r.Root, "", "add", "a.txt"); err != nil {
 		t.Fatal(err)
 	}
-	read("RunRW 之后")
+	read("RunOp 之后")
 }
 
 // TestCatfileWriteCoversWorktrees：主仓库跑写命令时（gc / repack 会删共用的包文件），它链接的工作树的空闲进程也关掉、
@@ -214,14 +214,14 @@ func TestCatfileIndexStalenessAndRacyWindow(t *testing.T) {
 		t.Fatalf("mtime/size 变化后应读到新索引 = %q, %v", got, err)
 	}
 
-	// 通过 RunRW 改索引
+	// 通过 RunOp 改索引
 	r.Write("a.txt", "eeee4\n")
-	if _, err := RunRW(r.Root, "add", "a.txt"); err != nil {
+	if _, err := RunOp(context.Background(), r.Root, "", "add", "a.txt"); err != nil {
 		t.Fatal(err)
 	}
 	got, err = readBlob(ctx, r.Root, ":a.txt", MaxDiffBytes)
 	if err != nil || string(got) != "eeee4\n" {
-		t.Fatalf("RunRW 后应读到新索引 = %q, %v", got, err)
+		t.Fatalf("RunOp 后应读到新索引 = %q, %v", got, err)
 	}
 }
 
@@ -257,7 +257,7 @@ func TestCatfileNonBlobAndTooLarge(t *testing.T) {
 	parent, _ := testutil.SubmoduleRepo(t, "catfile-sub")
 	t.Cleanup(func() { ClosePool(parent.Root) })
 	head := strings.TrimSpace(parent.Git("rev-parse", "HEAD"))
-	dc, err := LoadDiffContent(ctx, parent.Root, Change{Kind: InCommit, Code: 'A', Path: "vendor/lib", Commit: head})
+	dc, err := LoadDiffContent(ctx, parent.Root, Change{Kind: InCommit, Code: 'A', Path: "vendor/lib", Commit: head}, MaxDiffBytes)
 	if err != nil || !dc.Submodule || dc.Note == "" {
 		t.Fatalf("子模块 diff 回退异常：dc=%+v err=%v", dc, err)
 	}

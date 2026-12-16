@@ -27,14 +27,6 @@ const killAfter = 3 * time.Second
 // ErrCanceled 是命令被取消了（用户点了取消、切工作区、退出）。
 var ErrCanceled = errors.New("已取消")
 
-// RunRW 跑一条可能改仓库的 git 命令（不能取消，测试和一次性的小命令用），见 RunOp。
-func RunRW(root string, args ...string) (string, error) { return RunRWInput(root, "", args...) }
-
-// RunRWInput 同 RunRW，input 不空时从标准输入喂给命令（git apply 的补丁）。
-func RunRWInput(root, input string, args ...string) (string, error) {
-	return RunOp(context.Background(), root, input, args...)
-}
-
 // RunOp 跑一条可能改仓库的 git 命令，stdout 和 stderr 合在一起返回；input 不空时从标准输入喂给它。
 // 不交互：不会弹凭据提示、不会开编辑器（没给 -m 的 commit 会因为空信息而失败）。
 // git 在自己的进程组里跑：ctx 取消时整组先收到 SIGTERM，killAfter 后还没退的整组 SIGKILL，

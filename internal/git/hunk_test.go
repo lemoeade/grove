@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -49,7 +50,7 @@ func TestHunkPatchApplies(t *testing.T) {
 			if string(want) != tc.new {
 				t.Fatalf("只有一块时暂存后应和工作区一样: %q", want)
 			}
-			if out, err := RunRWInput(r.Root, HunkPatch(tc.path, []byte(tc.old), want), "apply", "--cached", "-"); err != nil {
+			if out, err := RunOp(context.Background(), r.Root, HunkPatch(tc.path, []byte(tc.old), want), "apply", "--cached", "-"); err != nil {
 				t.Fatalf("暂存这一块: %v\n%s\n补丁:\n%s", err, out, HunkPatch(tc.path, []byte(tc.old), want))
 			}
 			if got := string(Blob(r.Root, "", tc.path)); got != tc.new {
@@ -58,7 +59,7 @@ func TestHunkPatchApplies(t *testing.T) {
 
 			// 取消暂存这一块：索引（= new）去掉这一块
 			back, _ := ReplaceLines([]byte(tc.new), tc.b0, tc.b1, []byte(tc.old), tc.a0, tc.a1)
-			if out, err := RunRWInput(r.Root, HunkPatch(tc.path, back, []byte(tc.new)), "apply", "--cached", "-R", "-"); err != nil {
+			if out, err := RunOp(context.Background(), r.Root, HunkPatch(tc.path, back, []byte(tc.new)), "apply", "--cached", "-R", "-"); err != nil {
 				t.Fatalf("取消暂存这一块: %v\n%s", err, out)
 			}
 			if got := string(Blob(r.Root, "", tc.path)); got != tc.old {
@@ -66,7 +67,7 @@ func TestHunkPatchApplies(t *testing.T) {
 			}
 
 			// 丢弃这一块：工作区（= new）去掉这一块
-			if out, err := RunRWInput(r.Root, HunkPatch(tc.path, back, []byte(tc.new)), "apply", "-R", "-"); err != nil {
+			if out, err := RunOp(context.Background(), r.Root, HunkPatch(tc.path, back, []byte(tc.new)), "apply", "-R", "-"); err != nil {
 				t.Fatalf("丢弃这一块: %v\n%s", err, out)
 			}
 			if got, _ := os.ReadFile(filepath.Join(r.Root, tc.path)); string(got) != tc.old {
@@ -96,7 +97,7 @@ func TestHunkPatchOneOfTwo(t *testing.T) {
 	if strings.Contains(patch, "改 c") || strings.Count(patch, "\n@@ ") != 1 {
 		t.Errorf("补丁应只有第二块:\n%s", patch)
 	}
-	if out, err := RunRWInput(r.Root, patch, "apply", "--cached", "-"); err != nil {
+	if out, err := RunOp(context.Background(), r.Root, patch, "apply", "--cached", "-"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if got := testutil.GitOut(t, r.Root, "diff", "--cached", "--stat"); !strings.Contains(got, "1 insertion(+), 1 deletion(-)") {
@@ -112,7 +113,7 @@ func TestHunkPatchOneOfTwo(t *testing.T) {
 	l[1] = "别处改的"
 	moved := strings.Join(l, "\n") + "\n"
 	r.Write("f.txt", moved)
-	if _, err := RunRWInput(r.Root, stale, "apply", "-R", "-"); err == nil {
+	if _, err := RunOp(context.Background(), r.Root, stale, "apply", "-R", "-"); err == nil {
 		t.Error("上下文对不上时应失败")
 	}
 	if got, _ := os.ReadFile(filepath.Join(r.Root, "f.txt")); string(got) != moved {
@@ -167,10 +168,10 @@ func TestLinesPatch(t *testing.T) {
 			if n := strings.Count("\n"+patch, "\n@@ "); n != tc.hunks {
 				t.Errorf("应有 %d 块，有 %d:\n%s", tc.hunks, n, patch)
 			}
-			if out, err := RunRWInput(r.Root, patch, "apply", "--check", "--cached", "-"); err != nil {
+			if out, err := RunOp(context.Background(), r.Root, patch, "apply", "--check", "--cached", "-"); err != nil {
 				t.Fatalf("--check: %v\n%s\n补丁:\n%s", err, out, patch)
 			}
-			if out, err := RunRWInput(r.Root, patch, "apply", "--cached", "-"); err != nil {
+			if out, err := RunOp(context.Background(), r.Root, patch, "apply", "--cached", "-"); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			if got := string(Blob(r.Root, "", "f.txt")); got != tc.want {
@@ -241,7 +242,7 @@ func TestHunkPatchLineEnds(t *testing.T) {
 	} {
 		r.Write("f.txt", tc[0])
 		patch := HunkPatch("f.txt", []byte(tc[0]), []byte(tc[1]))
-		if out, err := RunRWInput(r.Root, patch, "apply", "-"); err != nil {
+		if out, err := RunOp(context.Background(), r.Root, patch, "apply", "-"); err != nil {
 			t.Errorf("%q → %q：%v %s\n%s", tc[0], tc[1], err, out, patch)
 			continue
 		}

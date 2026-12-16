@@ -60,7 +60,7 @@ func TestCompareFiles(t *testing.T) {
 
 	// 磁盘上改了右边：syncDocs 重读
 	r0.Write("b.go", "package a\n\nfunc A() int { return 1 }\n")
-	a.Ed().syncDocs(r)
+	a.Ed().syncDocs(r, true)
 	wait("重读", func() bool {
 		if d.DiffModel == nil {
 			return false

@@ -9,7 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// 超过上限的 blob 不整个读进内存：readBlob 收到 limit 字节就停，LoadDiffContentMax 的每种变更都标 TooLarge。临时仓库。
+// 超过上限的 blob 不整个读进内存：readBlob 收到 limit 字节就停，LoadDiffContent 的每种变更都标 TooLarge。临时仓库。
 func TestBigBlobDiff(t *testing.T) {
 	r := testutil.NewRepo(t, "big")
 	big := strings.Repeat("0123456789abcdef\n", 64<<10) // 1 MB 多
@@ -39,7 +39,7 @@ func TestBigBlobDiff(t *testing.T) {
 		{Kind: Conflict, Code: 'U', Path: "big.txt"},
 		{Kind: InCommit, Code: 'A', Path: "big.txt", Commit: head},
 	} {
-		d, err := LoadDiffContentMax(ctx, r.Root, ch, limit)
+		d, err := LoadDiffContent(ctx, r.Root, ch, limit)
 		if err != nil || !d.TooLarge {
 			t.Errorf("%v：TooLarge=%v，%v", ch.Kind, d.TooLarge, err)
 		}
@@ -47,7 +47,7 @@ func TestBigBlobDiff(t *testing.T) {
 			t.Errorf("%v：读进了 %d / %d 字节", ch.Kind, len(d.Old), len(d.New))
 		}
 	}
-	d, err := LoadDiffContentMax(ctx, r.Root, Change{Kind: InCommit, Code: 'A', Path: "small.txt", Commit: head}, limit)
+	d, err := LoadDiffContent(ctx, r.Root, Change{Kind: InCommit, Code: 'A', Path: "small.txt", Commit: head}, limit)
 	if err != nil || d.TooLarge || string(d.New) != "a\n" {
 		t.Errorf("小文件：%q TooLarge=%v，%v", d.New, d.TooLarge, err)
 	}

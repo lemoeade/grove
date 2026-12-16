@@ -214,7 +214,7 @@ func TestConflictGroup(t *testing.T) {
 		a.Git().GitRows()[i].Count != 2 {
 		t.Errorf("未暂存一组应是 2 条（含未跟踪的）")
 	}
-	dc, err := git.LoadDiffContent(context.Background(), repo.Root, repo.Status.Changes[0])
+	dc, err := git.LoadDiffContent(context.Background(), repo.Root, repo.Status.Changes[0], git.MaxDiffBytes)
 	if err != nil || !strings.Contains(string(dc.Old), "main 改的") || !strings.Contains(string(dc.New), "<<<<<<<") {
 		t.Errorf("冲突的 diff 应是 HEAD ↔ 带冲突标记的工作区: err=%v old=%q new=%q", err, dc.Old, dc.New)
 	}

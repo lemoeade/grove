@@ -94,7 +94,7 @@ func TestBigReloadThrottle(t *testing.T) {
 		}
 	}
 	appendLine("第一次追加\n")
-	a.Ed().syncDocs(repo)
+	a.Ed().syncDocs(repo, true)
 	wait("排上到点的重读", decided)
 	if !d.Gen.Is(gen) {
 		t.Fatal("刚读过的大文件不该马上重读")
@@ -103,7 +103,7 @@ func TestBigReloadThrottle(t *testing.T) {
 	start := d.ReloadAt
 	// 到点的回调也要等 wait 才跑：这里再慢，第二次追加也赶在重读之前
 	appendLine("第二次追加\n")
-	a.Ed().syncDocs(repo)
+	a.Ed().syncDocs(repo, true)
 	// 重读时缓冲区还在，Loading 不置上：等内容换上
 	wait("重读", func() bool { return ends("第二次追加\n") })
 	// 隔了多久看两次开始读的时候，不算读花的时间
@@ -117,7 +117,7 @@ func TestBigReloadThrottle(t *testing.T) {
 	time.Sleep(a.W.Proc.BigReloadGap)
 	appendLine("第三次追加\n")
 	gen = d.Gen.Count()
-	a.Ed().syncDocs(repo)
+	a.Ed().syncDocs(repo, true)
 	wait("马上重读", decided)
 	if d.ReloadQueued || !d.Gen.Is(gen+1) {
 		t.Error("隔够了应马上重读")

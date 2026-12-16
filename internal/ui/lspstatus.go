@@ -57,13 +57,8 @@ func lspStatusesLabel(ins []app.LSPServerInfo) string {
 	return strings.Join(parts, i18n.Comma())
 }
 
-// lspStatusTip 是状态栏那一项的悬停提示：状态、进程号、管着几个仓库、出错的原因，最后一句点开做什么。
-func lspStatusTip(in app.LSPServerInfo) string {
-	return lspStatusesTip([]app.LSPServerInfo{in})
-}
-
-// lspStatusesTip 是几个服务器时的悬停提示：每个服务器一段（lspTipLines），最后一句点开做什么。
-func lspStatusesTip(ins []app.LSPServerInfo) string {
+// lspStatusTip 是状态栏那一项的悬停提示：每个服务器一段（lspTipLines），最后一句点开做什么。
+func lspStatusTip(ins []app.LSPServerInfo) string {
 	var lines []string
 	for _, in := range ins {
 		lines = append(lines, lspTipLines(in)...)
@@ -105,7 +100,7 @@ func lspItemOf(ins []app.LSPServerInfo) lspItem {
 		return lspItem{}
 	}
 	names, shown := make([]string, len(ins)), make([]string, len(ins))
-	it := lspItem{dim: true, label: lspStatusesLabel(ins), tip: lspStatusesTip(ins)}
+	it := lspItem{dim: true, label: lspStatusesLabel(ins), tip: lspStatusTip(ins)}
 	for i, in := range ins {
 		names[i], shown[i] = in.Name, in.Name
 		switch in.State {
