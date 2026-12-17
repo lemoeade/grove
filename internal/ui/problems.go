@@ -73,7 +73,7 @@ func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, style.Color) {
 // 选中的行号记在应用里（sel）。
 func problemsPanel(set *workspace.Settings, ws *wsView, sel func() *int, actProbs problems.Mod) {
 	when(func() bool { list, _, _ := actProbs.ProblemList(); return len(list) == 0 }, func() {
-		sub := app.KeyHint("lint.run", "开着“保存时检查”时保存后列在这里，或按 %s 检查当前文件", "开着“保存时检查”（设置 → 格式化）时保存后列在这里，或右键编辑器“检查”")
+		sub := app.KeyHint("lint.run", "开着“保存时检查”时保存后列在这里，或按 %s 检查当前文件", "开着“保存时检查”（设置 → 格式化）时保存后列在这里，或用命令面板“检查当前文件”")
 		message(iconCheck, i18n.T("没有问题"), sub, style.Palette.TextMuted)
 	}, func() { problemRows(set, ws, sel, actProbs) })
 }
