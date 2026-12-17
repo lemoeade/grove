@@ -44,7 +44,7 @@ func onPaths(paths []string, args ...string) []string {
 	return slices.Concat([]string{"--literal-pathspecs"}, args, []string{"--"}, paths)
 }
 
-// pathOp 是对 paths 跑 args（add、restore、reset：认 --pathspec-from-file 的）的一条命令，路径同 onPaths 照原样认。
+// pathOp 是对 paths 跑 args（add、restore、reset、rm：认 --pathspec-from-file 的）的一条命令，路径同 onPaths 照原样认。
 // 一条命令的参数里写不下的（上万个文件）从标准输入给，一次做完；平时写在参数里，输出栏里看得到是哪些。
 func pathOp(label string, paths []string, args ...string) *Op {
 	o := &Op{Label: label, Args: onPaths(paths, args...)}
@@ -168,20 +168,25 @@ func (om OpsMod) StageUnstaged(r *Repo) {
 	om.Stage(r, paths...)
 }
 
-// Discard 丢掉一项未暂存的改动（恢复成索引里的版本）或删掉一个未跟踪的文件 / 目录；先问。
+// Discard 丢掉一项未暂存的改动（恢复成索引里的版本）或删掉一个未跟踪的文件 / 目录；先问。git add -N 加进来的新文件
+// 没有能恢复的版本，同未跟踪的，问的是删除。
 func (om OpsMod) Discard(r *Repo, ch git.Change) {
 	switch {
 	case ch.Kind == git.Unstaged && ch.Sub != "":
 		om.discardSub(r, ch)
-	case ch.Kind == git.Unstaged:
+	case ch.Kind == git.Unstaged && !ch.IntentToAdd():
 		om.a.AskDanger(i18n.Tf("丢弃 %s 的改动？", ch.Path), i18n.T("工作区里对它的修改会恢复成暂存区 / 上次提交的样子，不能撤销。"), i18n.T("丢弃"), func() {
 			om.git().markGitAfter(r, []string{ch.Path})
 			om.RunOp(r, i18n.T("丢弃改动"), onPaths([]string{ch.Path}, "restore")...)
 		})
-	case ch.Kind == git.Untracked:
+	case ch.Kind == git.Untracked || ch.IntentToAdd():
+		args := []string{"clean", "-fdq"}
+		if ch.IntentToAdd() {
+			args = []string{"rm", "-fq"} // git clean 不管暂存区里有名字的
+		}
 		om.a.AskDanger(i18n.Tf("删除未跟踪的 %s？", ch.Path), i18n.T("它还没进过 Git，删了就找不回来。"), i18n.T("删除"), func() {
 			om.git().markGitAfter(r, []string{ch.Path})
-			om.RunOp(r, i18n.T("删除"), onPaths([]string{ch.Path}, "clean", "-fdq")...)
+			om.RunOp(r, i18n.T("删除"), onPaths([]string{ch.Path}, args...)...)
 		})
 	}
 }
@@ -206,16 +211,18 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 
 // DiscardAll 丢掉所有未暂存的改动；先问，只丢问的时候列着的那些：git restore . 会连问着的时候才改的一起丢，有冲突的
 // 文件时整条失败。git restore 管不到子模块（同 DiscardChanges）：检出的提交变了的检出回记录的提交；只有里面的改动的
-// 不算进 N 项、单说一句（这里丢不了），全是这种时不问、只提示。
+// 不算进 N 项、单说一句（这里丢不了）；git add -N 加进来的新文件和未跟踪的一样不动，也单说一句。全是这两种时不问、只提示。
 func (om OpsMod) DiscardAll(r *Repo) {
 	if om.Blocked(DiscardAllWhy(r)) {
 		return
 	}
 	var paths, moved []string
-	inner := 0
+	inner, added := 0, 0
 	for _, ch := range r.Status.Changes {
 		switch {
 		case ch.Kind != git.Unstaged:
+		case ch.IntentToAdd():
+			added++
 		case ch.Sub == "":
 			paths = append(paths, ch.Path)
 		case strings.Contains(ch.Sub, "C"):
@@ -224,18 +231,24 @@ func (om OpsMod) DiscardAll(r *Repo) {
 			inner++
 		}
 	}
-	innerMsg := i18n.Tn("其中 %d 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）", inner)
+	var left []string
+	if inner > 0 {
+		left = append(left, i18n.Tn("其中 %d 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）", inner))
+	}
+	if added > 0 {
+		left = append(left, i18n.Tn("其中 %d 个是 git add -N 加进来的新文件，这里不动（要删就单独丢弃）", added))
+	}
 	n := len(paths) + len(moved)
 	if n == 0 {
-		om.a.Ws.Toast = innerMsg
+		om.a.Ws.Toast = strings.Join(left, "\n")
 		return
 	}
 	msg := i18n.T("已暂存和未跟踪的不动；工作区里其余修改会恢复成暂存区的样子，不能撤销。")
 	if len(moved) > 0 {
 		msg += "\n" + i18n.Tn("其中 %d 个是子模块：检出回父仓库记录的提交（git submodule update），子模块里没提交的改动不动。", len(moved))
 	}
-	if inner > 0 {
-		msg += "\n" + innerMsg
+	if len(left) > 0 {
+		msg += "\n" + strings.Join(left, "\n")
 	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tn("丢弃 %d 项未暂存的改动？", n)), msg, i18n.T("丢弃"), func() {
 		if len(paths) > 0 {

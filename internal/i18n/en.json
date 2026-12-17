@@ -695,6 +695,8 @@
   "其中 %d 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）|1": "%d submodule only has changes inside it and is left alone (discard those in the submodule's own repository)",
   "其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。": "%d of them have been pushed; you'll need to force push afterwards (Git menu → Force Push).",
   "其中 %d 个是子模块：检出回父仓库记录的提交（git submodule update），子模块里没提交的改动不动。": "%d of them are submodules: they're checked out back to the commits recorded by the parent repository (git submodule update); uncommitted changes inside them are left alone.",
+  "其中 %d 个是 git add -N 加进来的新文件，这里不动（要删就单独丢弃）": "%d of them are new files added with git add -N and are left alone (discard them one by one to delete them)",
+  "其中 %d 个是 git add -N 加进来的新文件，这里不动（要删就单独丢弃）|1": "%d of them is a new file added with git add -N and is left alone (discard it on its own to delete it)",
   "其他": "Other",
   "其他配置": "Other Profiles",
   "内容换回现在的设置（这里没保存的改动先问）": "Replace the contents with the current settings (asks first if there are unsaved changes here)",

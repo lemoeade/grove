@@ -732,6 +732,53 @@ func TestDiscardAllSubs(t *testing.T) {
 	}
 }
 
+// git add -N 加进来的新文件，暂存区里是空的：恢复成那样内容就没了。单个、多选丢弃的是删掉它（问的也是删除）；
+// “丢弃所有未暂存的改动”和没跟踪的一样不动它。
+func TestDiscardIntentToAdd(t *testing.T) {
+	m := testutil.NewRepo(t, "ita")
+	m.Write("a.txt", "a\n")
+	m.Commit("初始")
+	for _, p := range []string{"a.txt", "[n]1.txt", "n1.txt", "n2.txt"} {
+		m.Write(p, "新写的\n")
+	}
+	m.Git("add", "-N", ".")
+	a, r, wait := dailyApp(t, m)
+	step := func(title, left string) {
+		t.Helper()
+		confirm(t, a, wait, title)
+		wait("丢弃", idle(r))
+		refresh(a, r, wait)
+		if got := strings.Join(strings.Fields(m.Git("status", "--porcelain")), " "); got != left {
+			t.Fatalf("%s后剩 %q，应为 %q", title, got, left)
+		}
+	}
+	a.Ops().DiscardAll(r)
+	added := "其中 3 个是 git add -N 加进来的新文件，这里不动（要删就单独丢弃）"
+	if c := a.Win().Confirming(); c == nil || !strings.HasSuffix(c.Message, "\n"+added) {
+		t.Fatalf("问 %+v", c)
+	}
+	step("丢弃 1 项未暂存的改动？", "A [n]1.txt A n1.txt A n2.txt")
+	a.Ws.Toast = ""
+	a.Ops().DiscardAll(r)
+	if a.Win().Confirming() != nil || a.Ws.Toast != added {
+		t.Fatalf("只剩新文件：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+	}
+	for _, p := range []string{"[n]1.txt", "n1.txt", "n2.txt"} {
+		if got := mustRead(t, filepath.Join(m.Root, p)); got != "新写的\n" {
+			t.Errorf("%s 的内容 %q", p, got)
+		}
+	}
+	ch, _ := r.ChangeOf("[n]1.txt")
+	a.Ops().Discard(r, ch)
+	step("删除未跟踪的 [n]1.txt？", "A n1.txt A n2.txt")
+	m.Write("a.txt", "又改了\n")
+	m.Write("u.txt", "没跟踪\n")
+	refresh(a, r, wait)
+	chooseGitRows(t, a, "a.txt", "n1.txt", "n2.txt", "u.txt")
+	a.Git().DiscardChanges(a.Git().ChosenChanges())
+	step("丢弃 1 项未暂存的改动、删除 3 个未跟踪的文件？", "")
+}
+
 // “丢弃所有未暂存的改动”只丢问的时候列着的那些：问着的时候（终端、agent）才改的文件不在问的 N 项里，不动。
 // 停在冲突上时照样能丢别的，冲突的文件不动。
 func TestDiscardAllOnlyAsked(t *testing.T) {

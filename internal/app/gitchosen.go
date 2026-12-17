@@ -246,15 +246,15 @@ func (gm GitMod) ToggleStageChosen() { gm.ToggleStageRows(gm.KeyChanges()) }
 func (gm GitMod) DiscardChosen() { gm.DiscardRows(gm.KeyChanges()) }
 
 // DiscardChanges 丢掉 rows 里未暂存的改动、删掉未跟踪的文件：只问一次（列出前 5 个），
-// 然后每个仓库一条 git restore、一条 git clean。已暂存的、冲突不动。
+// 然后每个仓库一条 git restore、一条 git clean。已暂存的、冲突不动。git add -N 加进来的新文件算未跟踪的（同 Discard），删它用 git rm。
 // 子模块 git restore 管不到：检出的提交变了的（Sub 里有 C）检出回记录的提交（同 Discard），里面的改动不动；
 // 只有里面的改动 / 未跟踪文件的不算进 N 项、单说一句（这里丢不了，要到子模块自己的仓库里），选中的全是这种时不问、只提示。
 func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 	isSub := func(ch git.Change) bool { return ch.Kind == git.Unstaged && ch.Sub != "" }
 	isInner := func(ch git.Change) bool { return isSub(ch) && !strings.Contains(ch.Sub, "C") }
 	isSubMoved := func(ch git.Change) bool { return isSub(ch) && strings.Contains(ch.Sub, "C") }
-	isUnstaged := func(ch git.Change) bool { return ch.Kind == git.Unstaged && !isInner(ch) }
-	isUntracked := func(ch git.Change) bool { return ch.Kind == git.Untracked }
+	isUnstaged := func(ch git.Change) bool { return ch.Kind == git.Unstaged && !isInner(ch) && !ch.IntentToAdd() }
+	isUntracked := func(ch git.Change) bool { return ch.Kind == git.Untracked || ch.IntentToAdd() }
 	nu, nn, ni := CountChanges(rows, isUnstaged), CountChanges(rows, isUntracked), CountChanges(rows, isInner)
 	inner := i18n.Tn("其中 %d 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）", ni)
 	var title string
@@ -290,11 +290,12 @@ func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 		msg += "\n" + inner
 	}
 	gm.a.AskDanger(title, msg, i18n.T("丢弃"), func() {
-		_, restore := byRepo(rows, func(ch git.Change) bool { return ch.Kind == git.Unstaged && ch.Sub == "" })
+		_, restore := byRepo(rows, func(ch git.Change) bool { return isUnstaged(ch) && ch.Sub == "" })
 		_, subs := byRepo(rows, isSubMoved)
-		_, clean := byRepo(rows, isUntracked)
+		_, clean := byRepo(rows, func(ch git.Change) bool { return ch.Kind == git.Untracked })
+		_, added := byRepo(rows, git.Change.IntentToAdd)
 		for _, r := range gm.a.Ws.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
-			gm.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r]))
+			gm.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r], added[r]))
 			if ps := restore[r]; len(ps) > 0 {
 				gm.opsQueue().enqueue(r, pathOp(i18n.T("丢弃改动"), ps, "restore"))
 			}
@@ -303,6 +304,9 @@ func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 			}
 			for _, ps := range git.ArgBatches(clean[r]) { // git clean 不认 --pathspec-from-file
 				gm.opsQueue().RunOp(r, i18n.T("删除"), onPaths(ps, "clean", "-fdq")...)
+			}
+			if ps := added[r]; len(ps) > 0 {
+				gm.opsQueue().enqueue(r, pathOp(i18n.T("删除"), ps, "rm", "-fq"))
 			}
 		}
 	})
