@@ -91,6 +91,10 @@ func parse(s string, i int, inner bool) ([]node, int) {
 	return out, i
 }
 
+// maxCopied 是跟着别处的默认值抄来的字（和占位符）最多多少，再多的当空的：${1:$2$2}${2:$3$3}… 每层翻一倍，
+// 不限的话语言服务器给的一条短片段就能把界面卡住、把内存占满。
+const maxCopied = 64 << 10
+
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 // Expand 展开 body：占位符换成默认值（同号没写默认的跟着写了默认的那处），第二行起补 indent（当前行的缩进），
@@ -140,9 +144,16 @@ func Expand(body, indent, unit string) Expansion {
 	}
 	// open 是正在展开默认值的号：${1:$1}、${1:$2} ${2:$1} 这样引用回自己的，里面那处当空的，不再展开（不然无限递归）
 	open := map[int]bool{}
+	copied := 0
 	var emit func(ns []node, record bool)
 	emit = func(ns []node, record bool) {
 		for _, n := range ns {
+			if !record {
+				if copied >= maxCopied {
+					return
+				}
+				copied += 1 + len(n.text)
+			}
 			if n.n < 0 {
 				write(n.text)
 				continue

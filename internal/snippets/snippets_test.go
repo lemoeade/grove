@@ -1,6 +1,7 @@
 package snippets
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -93,8 +94,6 @@ func (b *buf) edit(rs [][2]int, text string) {
 
 func (b *buf) slice(x, y int) string { return b.s[x:y] }
 
-// 跳位会话：在 $1 的三处一起打字，后面的跳位、End 跟着挪；Tab 到 $2 再打；⇧Tab 回去；到 $0 结束；
-// 别处改了对不上就结束；挨着的空跳位，打的字在前一个里。
 // 一层套一层、都没有收尾的 }：照原样，时间跟长度走（每套一层就把后面的重拆一遍的话，几十层就拆不完了）。
 func TestExpandUnclosed(t *testing.T) {
 	body := strings.Repeat("${1:a", 22) + " $2"
@@ -108,6 +107,24 @@ func TestExpandUnclosed(t *testing.T) {
 	}
 }
 
+// 默认值一个引用下一个两次，展开的字每层翻倍（40 层就是 1 TB）：抄来的字到了上限就停，跳位照样都有。
+func TestExpandDoubling(t *testing.T) {
+	const n = 24
+	var body strings.Builder
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&body, "${%d:a$%d$%d}", i, i+1, i+1)
+	}
+	e := Expand(body.String(), "", "\t")
+	if most := body.Len() + maxCopied; len(e.Text) > most {
+		t.Errorf("展开成 %d 字节，最多该是 %d", len(e.Text), most)
+	}
+	if len(e.Stops) != n+2 { // 还有没写默认值的 $25 和 $0
+		t.Errorf("跳位 %d 个", len(e.Stops))
+	}
+}
+
+// 跳位会话：在 $1 的三处一起打字，后面的跳位、End 跟着挪；Tab 到 $2 再打；⇧Tab 回去；到 $0 结束；
+// 别处改了对不上就结束；挨着的空跳位，打的字在前一个里。
 func TestSession(t *testing.T) {
 	e := Expand("for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$0\n}", "", "\t")
 	b := &buf{s: "// head\n"}
