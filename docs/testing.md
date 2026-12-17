@@ -253,7 +253,7 @@ clipboard, so the system clipboard is never touched. A test that checks what was
   state.json before `newUI`. `termKey` goes through `a.W.Update`, so after typing, use `wait(...)` until the queue has
   been processed; to type into the terminal again after ⇧⌘C, first do `a.Win().RequestTermFocus(nil); tt.Frame()`.
 - **Smoke test** (real app and termd): use a separate `WORKBENCH_STATE` / `WORKBENCH_LOGS` so the instance has its own
-  termd.
+  termd, and an app built with `mygo build -debug` (the release build ignores the two variables below).
   1. Launch the first time with `WORKBENCH_TERM_CMD='echo MARK-$$'`, wait for the prompt, then end the app with TERM;
      use `pgrep -f 'Grove.app/Contents/MacOS/Grove termd'` to confirm termd is still running and the shell is still its
      child.

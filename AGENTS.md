@@ -114,6 +114,8 @@ footprint -p <pid> --noCategories -f bytes                         # measure aft
 ### Environment variables
 
 All of these are for development, testing and memory measurement; users don't need them.
+`WORKBENCH_PANIC`, `WORKBENCH_CAPTURE` and `WORKBENCH_TERM_CMD` only work in a development build: `mygo dev`, `go run`, or
+`mygo build -debug` with the other flags as usual.
 
 ```sh
 WORKBENCH_TEST_WS=<.code-workspace or directory>   # real workspace for read-only tests and screenshots; those tests skip when unset
