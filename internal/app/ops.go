@@ -168,20 +168,49 @@ func (om OpsMod) StageUnstaged(r *Repo) {
 	om.Stage(r, paths...)
 }
 
+// discardWay 是一项改动怎么丢弃。Discard（一项）、DiscardChanges（选中的）、DiscardAll（全部）都照它分。
+type discardWay uint8
+
+const (
+	discardNone     discardWay = iota // 没有要丢的：已暂存的、冲突
+	discardRestore                    // git restore 恢复成暂存区里的
+	discardCheckout                   // 子模块检出的提交变了：git submodule update 检出回记录的，里面的改动不动
+	discardInner                      // 子模块只有里面的改动：这里丢不了，要到它自己的仓库里
+	discardAdded                      // git add -N 加进来的新文件：没有能恢复的版本，git rm 删掉
+	discardClean                      // 未跟踪的：git clean 删掉
+)
+
+func discardWayOf(ch git.Change) discardWay {
+	switch {
+	case ch.Kind == git.Untracked:
+		return discardClean
+	case ch.Kind != git.Unstaged:
+		return discardNone
+	case strings.Contains(ch.Sub, "C"):
+		return discardCheckout
+	case ch.Sub != "":
+		return discardInner
+	case ch.IntentToAdd():
+		return discardAdded
+	}
+	return discardRestore
+}
+
 // Discard 丢掉一项未暂存的改动（恢复成索引里的版本）或删掉一个未跟踪的文件 / 目录；先问。git add -N 加进来的新文件
 // 没有能恢复的版本，同未跟踪的，问的是删除。
 func (om OpsMod) Discard(r *Repo, ch git.Change) {
-	switch {
-	case ch.Kind == git.Unstaged && ch.Sub != "":
+	way := discardWayOf(ch)
+	switch way {
+	case discardCheckout, discardInner:
 		om.discardSub(r, ch)
-	case ch.Kind == git.Unstaged && !ch.IntentToAdd():
+	case discardRestore:
 		om.a.AskDanger(i18n.Tf("丢弃 %s 的改动？", ch.Path), i18n.T("工作区里对它的修改会恢复成暂存区 / 上次提交的样子，不能撤销。"), i18n.T("丢弃"), func() {
 			om.git().markGitAfter(r, []string{ch.Path})
 			om.RunOp(r, i18n.T("丢弃改动"), onPaths([]string{ch.Path}, "restore")...)
 		})
-	case ch.Kind == git.Untracked || ch.IntentToAdd():
+	case discardClean, discardAdded:
 		args := []string{"clean", "-fdq"}
-		if ch.IntentToAdd() {
+		if way == discardAdded {
 			args = []string{"rm", "-fq"} // git clean 不管暂存区里有名字的
 		}
 		om.a.AskDanger(i18n.Tf("删除未跟踪的 %s？", ch.Path), i18n.T("它还没进过 Git，删了就找不回来。"), i18n.T("删除"), func() {
@@ -197,7 +226,7 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 	if _, ok := subDir(r, ch.Path); !ok {
 		return
 	}
-	if !strings.Contains(ch.Sub, "C") {
+	if discardWayOf(ch) == discardInner {
 		om.a.Ws.Toast = i18n.Tf("子模块 %s 检出的还是记录的提交；里面的改动要在子模块自己里丢弃（把它添加为仓库）", ch.Path)
 		return
 	}
@@ -219,16 +248,15 @@ func (om OpsMod) DiscardAll(r *Repo) {
 	var paths, moved []string
 	inner, added := 0, 0
 	for _, ch := range r.Status.Changes {
-		switch {
-		case ch.Kind != git.Unstaged:
-		case ch.IntentToAdd():
-			added++
-		case ch.Sub == "":
+		switch discardWayOf(ch) {
+		case discardRestore:
 			paths = append(paths, ch.Path)
-		case strings.Contains(ch.Sub, "C"):
+		case discardCheckout:
 			moved = append(moved, ch.Path)
-		default:
+		case discardInner:
 			inner++
+		case discardAdded:
+			added++
 		}
 	}
 	var left []string
