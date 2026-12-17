@@ -301,7 +301,7 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 			}
 		})
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow))
-		repoDot(b.wsp.Repos, r, nil)
+		repoDot(b.wsp, r, nil)
 		agentMark(func() app.AgentKind { return b.term.TabAgent(tt) })
 		panelTabText(label)
 		remake(tt.PaneCount, func(n int) {

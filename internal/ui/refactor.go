@@ -250,7 +250,7 @@ func (m *area) refactorHead(it refactorItem, narrow func() bool, fold func()) {
 	el.Children(func() {
 		chevron(iconRow, func() bool { return !it.folded }, it.repo, style.TextColor(t.TextMuted), fold)
 		if it.r != nil {
-			repoDot(m.wsp.Repos, it.r, nil)
+			repoDot(m.wsp, it.r, nil)
 		}
 		wui.Text(it.repo).Style(style.FontSize(noteFont), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		wui.Spacer().Style(style.Grow(1))

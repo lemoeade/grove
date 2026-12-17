@@ -65,7 +65,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 			wui.Box().Style(s.Width(16), s.NoShrink(true))
 		}, func() {
 			chevron(iconRow, func() bool { return p.git.GitOpen(r) }, r.Name, s.TextColor(t.TextMuted), func() { p.git.ToggleGitRepo(r) })
-			repoDot(p.wsp.Repos, r, nil)
+			repoDot(p.wsp, r, nil)
 		})
 		wui.Text(r.Name).Style(s.FontSize(repoFont()), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.TextColor(func() s.Color {
 			switch h := h.Get(); {

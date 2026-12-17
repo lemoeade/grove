@@ -45,29 +45,21 @@ func (p histPage) allRepos() {
 			}
 		})
 	}
-	type view struct {
-		state int
-		order string // 仓库的顺序：圆点、胶囊的颜色照它，换了整张列表重做
-	}
-	remake(func() view {
+	remake(func() int {
 		filtered := strings.TrimSpace(p.wsp.Hist.Query) != "" || p.wsp.Hist.Agent
 		switch {
 		case len(p.rows.Get().keys) > 0:
-			var order strings.Builder
-			for _, r := range p.wsp.Repos {
-				order.WriteString(r.Root + "\n")
-			}
-			return view{list, order.String()}
+			return list
 		case loading() || p.wsp.AnyLoading():
-			return view{state: reading}
+			return reading
 		case filtered && !p.hist.AllHistDone():
-			return view{state: later}
+			return later
 		case filtered:
-			return view{state: nomatch}
+			return nomatch
 		}
-		return view{state: none}
-	}, func(v view) {
-		switch v.state {
+		return none
+	}, func(state int) {
+		switch state {
 		case list:
 			p.list(app.ListAllHist, nil, wsOf(p.win, p.wsp).scroll(app.ListAllHist), p.hist.OnAllHistSelected)
 			when(func() bool { return !p.hist.AllHistDone() }, func() {
@@ -131,21 +123,20 @@ func (p *histPage) repoRow(k histKey, on func() bool) {
 		p.menus.repoMenu(mn, r, false)
 	})
 	el.Children(func() {
-		repoDot(p.wsp.Repos, r, on)
+		repoDot(p.wsp, r, on)
 		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(13), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0)).Tooltip(read(func() string { return changeSummary(r.Status) }))
 		pill(read(func() string { return strconv.Itoa(r.Status.Count) }), theme().Warning, on)
 	})
 }
 
 // repoChip 是一行右边写着仓库名的胶囊：仓库颜色（和左边的圆点、文件树里的一样）的淡底、深一点的字。
-func repoChip(repos []*app.Repo, r *app.Repo, on func() bool) {
-	t := theme()
-	col := repoColor(repos, t, r)
+func repoChip(wsp *app.Workspace, r *app.Repo, on func() bool) {
+	t, tone := theme(), repoTone(wsp, r)
 	wui.Row().Style(style.Padding(1, 6), style.Radius(999), style.NoShrink(true), style.MaxWidth(96), style.Dynamic(func() style.Attr {
 		if on != nil && on() {
 			return style.Of(style.Background(t.AccentText.Alpha(0.18)), style.TextColor(t.AccentText))
 		}
-		return style.Of(style.Background(col.Alpha(0.22)), style.TextColor(col.MixOklab(t.Text, 0.35)))
+		return style.Of(style.Background(tone.Get().Alpha(0.22)), style.TextColor(tone.Get().MixOklab(t.Text, 0.35)))
 	})).Tooltip(r.Root).Children(func() {
 		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(11), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
 	})

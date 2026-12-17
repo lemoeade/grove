@@ -71,14 +71,20 @@ func repoColor(repos []*app.Repo, t *wui.Theme, r *app.Repo) style.Color {
 // histDotD 是仓库圆点的直径。
 const histDotD = 7
 
-// repoDot 是仓库行、"所有仓库"视图每行左边 7 px 的仓库圆点（悬停是仓库的路径）。
-func repoDot(repos []*app.Repo, r *app.Repo, on func() bool) {
+// repoTone 是 wsp 里仓库 r 的颜色（repoColor），挪了、移除了前面的仓库跟着换。
+func repoTone(wsp *app.Workspace, r *app.Repo) *wui.Memo[style.Color] {
 	t := theme()
+	return read(func() style.Color { return repoColor(wsp.Repos, t, r) })
+}
+
+// repoDot 是仓库行、"所有仓库"视图每行左边 7 px 的仓库圆点（悬停是仓库的路径）。
+func repoDot(wsp *app.Workspace, r *app.Repo, on func() bool) {
+	t, tone := theme(), repoTone(wsp, r)
 	wui.Box().Style(s.Width(histDotD), s.Height(histDotD), s.Radius(histDotD/2), s.NoShrink(true), s.Background(func() s.Color {
 		if on != nil && on() {
 			return t.AccentText
 		}
-		return repoColor(repos, t, r)
+		return tone.Get()
 	})).Tooltip(r.Name + "\n" + r.Root)
 }
 

@@ -47,7 +47,7 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 				p.graph(k, graphSelf, on)
 				left := p.left
 				if p.all { // 圆点在第一行的高度里居中，开着收着都一样
-					wui.Row().Style(style.Height(histRowH()), style.PaddingLeft(allDotLeft), style.Align(style.Center), style.NoShrink(true)).Children(func() { repoDot(p.wsp.Repos, k.repo, on) })
+					wui.Row().Style(style.Height(histRowH()), style.PaddingLeft(allDotLeft), style.Align(style.Center), style.NoShrink(true)).Children(func() { repoDot(p.wsp, k.repo, on) })
 					left = func() float32 { return allDotGap }
 				}
 				wui.Show(open, func() { commitTitle(cm.Subject, left) }, func() { p.commitLine(k, cm, left, hover, on) })
@@ -88,7 +88,7 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 		p.unpushedMark(k, on)
 		if p.all {
 			turn := read(func() bool { at, _ := p.at(k); return at.turn })
-			wui.Show(turn, func() { repoChip(p.wsp.Repos, k.repo, on) })
+			wui.Show(turn, func() { repoChip(p.wsp, k.repo, on) })
 		}
 		wui.Row().Style(style.MinWidth(48), style.Justify(style.End), style.NoShrink(true)).Children(func() {
 			wui.Text(func() string {
