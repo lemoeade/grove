@@ -167,3 +167,43 @@ func TestShiftClick(t *testing.T) {
 		}
 	}
 }
+
+// 光标按看得见的字走、删：一家人的 emoji、带肤色的、旗帜、带变体选择符的、字母加组合记号都是一个字，光标不停在中间；
+// 退格把 emoji 整个删掉，组合记号一个个删（和 VS Code 一样）。
+func TestWholeCharacters(t *testing.T) {
+	g := geom{h: 400, lh: 20}
+	for _, c := range []struct{ name, char, back string }{
+		{"家庭", "👨‍👩‍👧", ""},
+		{"肤色", "👍🏽", ""},
+		{"旗帜", "🇨🇳", ""},
+		{"红心", "❤️", ""},
+		{"组合记号", "é", "e"},
+		{"汉字", "字", ""},
+	} {
+		for _, k := range []struct {
+			cmd      editor.Command
+			in, want string
+		}{
+			{editor.MoveRight, "a|" + c.char + "b", "a" + c.char + "|b"},
+			{editor.MoveLeft, "a" + c.char + "|b", "a|" + c.char + "b"},
+			{editor.Delete, "a|" + c.char + "b", "a|b"},
+			{editor.Backspace, "a" + c.char + "|b", "a" + c.back + "|b"},
+			{editor.Transpose, "a" + c.char + "|", c.char + "a|"},
+			{editor.Transpose, "x\n" + c.char + "|", "x\n" + c.char + "|"},
+		} {
+			d, s := editState(t, k.in, "a.txt")
+			d.runEdit(k.cmd, d.sel.b, g, s)
+			if got := editText(d); got != k.want {
+				t.Errorf("%s，命令 %v：%q 得到 %q，要 %q", c.name, k.cmd, k.in, got, k.want)
+			}
+		}
+	}
+	d, s := editState(t, "🇨🇳🇯🇵|", "a.txt")
+	if d.runEdit(editor.Backspace, d.sel.b, g, s); editText(d) != "🇨🇳|" {
+		t.Errorf("两面旗删一面：%q", editText(d))
+	}
+	d, s = editState(t, "un cafés| x", "a.txt")
+	if d.runEdit(editor.DeleteWordLeft, d.sel.b, g, s); editText(d) != "un | x" {
+		t.Errorf("带组合记号的词：%q", editText(d))
+	}
+}

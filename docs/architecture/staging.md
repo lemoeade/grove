@@ -289,6 +289,9 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 - `editKey` handles the arrow keys, ⌫ / ⌦, Return (copying the indentation), Tab, Home / End and Page Up / Down. Keys it
   doesn't handle (no ⌘ / ⌃, not Esc) make `input` return false right away without asking `Style.Keys`, so that the
   following `InputText` reaches it (which is why J / K are text, not change navigation, while there's a caret).
+- The caret steps over whole characters as you see them (`linediff.CharStart` / `CharEnd`: an emoji with its joiners,
+  skin tone and selectors, a flag, a letter with its combining marks), and words are made of those. ⌫ takes an emoji
+  whole but combining marks one at a time.
 - `editInput` handles text, composition (`InputCompose`; composed text is only inserted into that line in `layout`, not
   cached) and the Edit menu's cut / paste / delete / undo / redo.
 - Changes go through `replace`. `Buf.Edit` is one undo step per call and mygo's typing coalescing isn't exported, so ged

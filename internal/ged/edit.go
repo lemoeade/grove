@@ -3,9 +3,8 @@ package ged
 import (
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -62,11 +61,10 @@ func (d *Diff) moveTo(p pos, extend bool) {
 	d.hist.cut()
 }
 
-// left / right 是往左 / 右一个字（行头往上一行的行尾，行尾往下一行的行头）。
+// left / right 是往左 / 右一个字（行头往上一行的行尾，行尾往下一行的行头）；emoji、带组合记号的字母是一个字。
 func (d *diffLayer) left(p pos) pos {
 	if p.off > 0 {
-		_, w := utf8.DecodeLastRuneInString(d.lines[1][p.line][:p.off])
-		return pos{p.line, p.off - w}
+		return pos{p.line, linediff.CharStart(d.lines[1][p.line], p.off)}
 	}
 	if p.line > 0 {
 		return pos{p.line - 1, len(d.lines[1][p.line-1])}
@@ -77,8 +75,7 @@ func (d *diffLayer) left(p pos) pos {
 func (d *diffLayer) right(p pos) pos {
 	t := d.lines[1][p.line]
 	if p.off < len(t) {
-		_, w := utf8.DecodeRuneInString(t[p.off:])
-		return pos{p.line, p.off + w}
+		return pos{p.line, linediff.CharEnd(t, p.off)}
 	}
 	if p.line+1 < len(d.lines[1]) {
 		return pos{p.line + 1, 0}
@@ -86,41 +83,25 @@ func (d *diffLayer) right(p pos) pos {
 	return p
 }
 
-// tokenClass 是 r 归哪类字，分法和 linediff.Tokens 一样：连着的字母、数字、下划线（1）是一个词，连着的空白（2）是一个词，
-// 标点和中日韩（0）一个字一个词。
-func tokenClass(r rune) int {
-	switch {
-	case r == '_' || unicode.IsLetter(r) && r < 0x2E80 || unicode.IsDigit(r):
-		return 1
-	case unicode.IsSpace(r):
-		return 2
-	}
-	return 0
-}
-
-// wordStart 是 t 里在 end 结束的那个词从哪起，wordEnd 是从 start 起的那个词到哪。
+// wordStart 是 t 里在 end 结束的那个词从哪起，wordEnd 是从 start 起的那个词到哪（词怎么分见 linediff.Tokens）。
 func wordStart(t string, end int) int {
-	r, w := utf8.DecodeLastRuneInString(t[:end])
-	class := tokenClass(r)
-	start := end - w
+	start := linediff.CharStart(t, end)
+	class := linediff.Class(t, start)
 	for class != 0 && start > 0 {
-		if r, w = utf8.DecodeLastRuneInString(t[:start]); tokenClass(r) != class {
+		p := linediff.CharStart(t, start)
+		if linediff.Class(t, p) != class {
 			break
 		}
-		start -= w
+		start = p
 	}
 	return start
 }
 
 func wordEnd(t string, start int) int {
-	r, w := utf8.DecodeRuneInString(t[start:])
-	class := tokenClass(r)
-	end := start + w
-	for class != 0 && end < len(t) {
-		if r, w = utf8.DecodeRuneInString(t[end:]); tokenClass(r) != class {
-			break
-		}
-		end += w
+	class := linediff.Class(t, start)
+	end := linediff.CharEnd(t, start)
+	for class != 0 && end < len(t) && linediff.Class(t, end) == class {
+		end = linediff.CharEnd(t, end)
 	}
 	return end
 }

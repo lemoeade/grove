@@ -275,7 +275,11 @@ func (r command) delete() bool {
 		case d.inPair(c):
 			d.replace(s, d.left(c), d.right(c), "", editOther)
 		default:
-			d.replace(s, d.left(c), c, "", editDeleting)
+			from := d.left(c)
+			if r, w := utf8.DecodeLastRuneInString(d.lines[1][c.line][:c.off]); unicode.IsMark(r) && !unicode.Is(unicode.Variation_Selector, r) {
+				from = pos{c.line, c.off - w} // 组合记号一个个删，和系统、VS Code 一样
+			}
+			d.replace(s, from, c, "", editDeleting)
 		}
 	case editor.Delete:
 		if !d.sel.empty() {
@@ -566,12 +570,11 @@ func (d *Diff) joinLines(s *Style) {
 // transpose 把光标两边的字对调（在行尾时对调前面两个），光标往后一个。
 func (d *Diff) transpose(s *Style, c pos) {
 	t := d.lines[1][c.line]
-	_, w := utf8.DecodeRuneInString(t)
-	if !d.sel.empty() || len(t) <= w || c.off == 0 {
-		return
-	}
-	if c.off == len(t) {
+	if c.off > 0 && c.off == len(t) {
 		c = d.left(c)
+	}
+	if !d.sel.empty() || c.off == 0 {
+		return
 	}
 	l := d.left(c)
 	r := d.right(c)

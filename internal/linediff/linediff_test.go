@@ -444,3 +444,30 @@ func TestHistogramScatteredBalanced(t *testing.T) {
 		t.Fatalf("保留未改行 %d，应为 %d", same, want)
 	}
 }
+
+// 一个个字从前往后走（CharEnd）和从后往前走（CharStart）停在一样的地方；带组合记号、零宽不连字符的词还是一个词。
+func TestChars(t *testing.T) {
+	chars := []string{"a", "👨‍👩‍👧", "ẹ́", "🇨🇳", "🇯🇵", "👍🏽", "❤️", "字", "กี้", " ", "🏴\U000E0067\U000E0062\U000E007F", "\xff", "_"}
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 200 {
+		var s string
+		ends := []int{0}
+		for range r.IntN(8) {
+			s += chars[r.IntN(len(chars))]
+			ends = append(ends, len(s))
+		}
+		for i := 1; i < len(ends); i++ {
+			if got := CharEnd(s, ends[i-1]); got != ends[i] {
+				t.Fatalf("CharEnd(%q, %d) = %d，要 %d", s, ends[i-1], got, ends[i])
+			}
+			if got := CharStart(s, ends[i]); got != ends[i-1] {
+				t.Fatalf("CharStart(%q, %d) = %d，要 %d", s, ends[i], got, ends[i-1])
+			}
+		}
+	}
+	for _, w := range []string{"cafés", "हिन्दी", "می‌خواهم"} {
+		if got := Tokens(w); len(got) != 1 {
+			t.Errorf("%q 切成了 %v", w, got)
+		}
+	}
+}

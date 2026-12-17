@@ -259,8 +259,60 @@ func whole(s string) []Span {
 	return []Span{{a, b}}
 }
 
-// runeClass 是 Tokens 里 r 归哪类：1 字母数字下划线，2 空白，0 是标点和中日韩的字（一个字一个词）。
-func runeClass(r rune) uint8 {
+// CharEnd 是 s 从 at 起的那个字到哪：看得见的一个字算一个，后面的组合记号、变体选择符、肤色、零宽连接符接着的 emoji、
+// 旗帜的另一半都是它的。CharStart 是在 end 结束的那个字从哪起。
+func CharEnd(s string, at int) int {
+	r, w := utf8.DecodeRuneInString(s[at:])
+	at += w
+	flag := regional(r)
+	for at < len(s) && s[at] >= utf8.RuneSelf {
+		next, w := utf8.DecodeRuneInString(s[at:])
+		if !extends(next) && r != joiner && !(flag && regional(next)) {
+			break
+		}
+		r, flag = next, false
+		at += w
+	}
+	return at
+}
+
+func CharStart(s string, end int) int {
+	for end > 0 {
+		r, w := utf8.DecodeLastRuneInString(s[:end])
+		end -= w
+		if r < utf8.RuneSelf {
+			break
+		}
+		before := s[:end]
+		if extends(r) || strings.HasSuffix(before, string(joiner)) {
+			continue
+		}
+		if regional(r) { // 两个一组，从这一串的头上数：前面剩单数个时它是后一半
+			n := len(before) - len(strings.TrimRightFunc(before, regional))
+			if n/w%2 == 1 {
+				end -= w
+			}
+		}
+		break
+	}
+	return end
+}
+
+// joiner 是零宽连接符：把前后两个 emoji 接成一个字。
+const joiner = '\u200d'
+
+// extends 是 r 和它前面的字合成一个字：组合记号（变体选择符也是）、零宽连接符和不连字符、肤色、旗帜的标签。
+func extends(r rune) bool {
+	return unicode.IsMark(r) || r == joiner || r == '\u200c' || r >= 0x1F3FB && r <= 0x1F3FF || r >= 0xE0020 && r <= 0xE007F
+}
+
+// regional 是拼旗帜的字母，两个一面旗。
+func regional(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }
+
+// Class 是 s 从 at 起的那个字归哪类：连着的字母、数字、下划线（1）是一个词，连着的空白（2）是一个词，
+// 标点和中日韩的字（0）一个字一个词。
+func Class(s string, at int) int {
+	r, _ := utf8.DecodeRuneInString(s[at:])
 	switch {
 	case r == '_' || unicode.IsLetter(r) && r < 0x2E80 || unicode.IsDigit(r):
 		return 1
@@ -270,12 +322,12 @@ func runeClass(r rune) uint8 {
 	return 0
 }
 
-// Tokens 把一行切成词：字母数字下划线连成一个，空白连成一个，别的每个字符一个。
+// Tokens 把一行切成词（见 Class）。
 func Tokens(s string) []Span {
 	var out []Span
-	start, class := 0, uint8(0)
-	for i, r := range s {
-		c := runeClass(r)
+	start, class := 0, 0
+	for i := 0; i < len(s); i = CharEnd(s, i) {
+		c := Class(s, i)
 		if i > 0 && (c == 0 || c != class) {
 			out = append(out, Span{start, i})
 			start = i
