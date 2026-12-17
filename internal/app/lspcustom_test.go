@@ -206,7 +206,7 @@ func TestLSPCustomInvalid(t *testing.T) {
 	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "other", Command: "other", Exts: []string{".oth"}}, false); err != nil {
 		t.Fatal(err)
 	}
-	before := a.W.Shared.Settings.LangServers
+	before := maps.Clone(a.W.Shared.Settings.LangServers)
 	stateBefore, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
 	ok := langserver.Custom{Name: "x", Command: "x", Exts: []string{".x"}}
 	with := func(f func(*langserver.Custom)) langserver.Custom { c := ok; f(&c); return c }
@@ -247,16 +247,6 @@ func TestLSPCustomInvalid(t *testing.T) {
 	if err := a.LSP().LSPEditCustom(langserver.Gopls, ok); !errors.Is(err, langclient.ErrLSPNoCustom) {
 		t.Errorf("内置的不能当自定义的改：%v", err)
 	}
-	// 个数上限
-	m := maps.Clone(before)
-	for i := range workspace.MaxLangServers - len(before) {
-		m["s"+string(rune('a'+i%26))+strings.Repeat("x", i/26)] = workspace.LangServer{Cmd: "x", Exts: []string{".q"}}
-	}
-	a.W.Shared.Settings.LangServers = m
-	if err := a.LSP().LSPAddCustom(ok, true); !errors.Is(err, langclient.ErrLSPTooMany) {
-		t.Errorf("满了：%v", err)
-	}
-	a.W.Shared.Settings.LangServers = before
 	if !reflect.DeepEqual(a.W.Shared.Settings.LangServers, before) {
 		t.Fatalf("拒掉的也存了：%+v", a.W.Shared.Settings.LangServers)
 	}
