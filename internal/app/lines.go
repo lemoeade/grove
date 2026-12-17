@@ -91,7 +91,11 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if !ok {
 		return "", 0
 	}
-	a, b := git.Lines(d.Raw[0]), git.Lines(newSide(d))
+	old, nw := d.Raw[0], newSide(d)
+	if toOld {
+		nw = likeIndex(old, nw)
+	}
+	a, b := git.Lines(old), git.Lines(nw)
 	base := b
 	if toOld {
 		base = a
