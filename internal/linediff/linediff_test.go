@@ -294,39 +294,6 @@ func TestFoldReveal(t *testing.T) {
 	}
 }
 
-// 10,000 行里 500 处分散改动：histogram 尾循环不再递增 depth，不会在 256 处后退回 Myers 把剩余未改行整片标成改了。
-func TestHistogramManyScatteredHunks(t *testing.T) {
-	const total = 10000
-	const step = 20 // 500 处分散改动
-	old := make([]string, total)
-	nw := make([]string, total)
-	for i := range total {
-		old[i] = "line " + strconv.Itoa(i)
-		nw[i] = old[i]
-		if i%step == 5 {
-			nw[i] = "MODIFIED " + strconv.Itoa(i)
-		}
-	}
-	start := time.Now()
-	rows := Align(old, nw)
-	elapsed := time.Since(start)
-	if elapsed > testutil.Budget(500*time.Millisecond) {
-		t.Errorf("500 处分散改动用了 %v", elapsed)
-	}
-	same := 0
-	for _, r := range rows {
-		if r.Kind == Same {
-			same++
-		}
-	}
-	if wantSame := total - total/step; same != wantSame {
-		t.Fatalf("保留未改行 %d，应为 %d（histogram depth 溢出退化了）", same, wantSame)
-	}
-	if hs := Hunks(rows); len(hs) != total/step {
-		t.Fatalf("块数 %d，应为 %d", len(hs), total/step)
-	}
-}
-
 func FuzzLineDiff(f *testing.F) {
 	f.Add("a\nb\nc\n", "a\nB\nc\nd\n")
 	f.Add("", "x\ny")

@@ -206,28 +206,6 @@ func TestManipLines(t *testing.T) {
 	}
 }
 
-// 大小写转换的几种写法。
-func TestCaseFuncs(t *testing.T) {
-	for _, c := range []struct {
-		cmd      editor.Command
-		in, want string
-	}{
-		{editor.TitleCase, "hello world", "Hello World"},
-		{editor.SnakeCase, "helloWorld", "hello_world"},
-		{editor.CamelCase, "hello_world", "helloWorld"},
-		{editor.KebabCase, "HelloWorld", "hello-world"},
-	} {
-		f := caseFunc(c.cmd)
-		if f == nil {
-			t.Errorf("%v：没有转换", c.cmd)
-			continue
-		}
-		if got := f(c.in); got != c.want {
-			t.Errorf("%v(%q) = %q，应为 %q", c.cmd, c.in, got, c.want)
-		}
-	}
-}
-
 // 在选中的字里查找：只找选区里的。
 func TestFindInSelection(t *testing.T) {
 	d, _ := cursorsState(t, "ab\n^ab\nab|\nab")

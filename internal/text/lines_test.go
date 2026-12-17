@@ -82,3 +82,22 @@ func TestLinesRangeMatchesLines(t *testing.T) {
 		}
 	}
 }
+
+// 行是缓冲区那几块字的切片：和一行行取的一样，跨块的行、空行、结尾的换行、\r\n 都对。
+func TestLines(t *testing.T) {
+	long := strings.Repeat("x", 5000)
+	var many strings.Builder
+	for i := range 3000 {
+		fmt.Fprintf(&many, "line %d %s\n", i, strings.Repeat("y", i%37))
+	}
+	for _, src := range []string{"", "a", "a\n", "\n\n", "a\r\nb\r\n", long, long + "\n" + long, many.String(), many.String() + "tail"} {
+		b := NewBuffer(src)
+		want := make([]string, b.LineCount())
+		for i := range want {
+			want[i] = b.Line(i)
+		}
+		if got := Lines(b); !slices.Equal(got, want) {
+			t.Errorf("Lines(%d 字节)：%d 行，要 %d 行", len(src), len(got), len(want))
+		}
+	}
+}

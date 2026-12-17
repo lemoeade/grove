@@ -468,11 +468,11 @@ when the new side is empty; `rowOfLine` expands folds and `want` scrolls there).
 
 - `TestAlignTrim`, `TestExpandMore` (expanding the whole run when few remain), `TestOccurrences` (all-whitespace and
   multi-line selections aren't highlighted).
-- `TestEditedLines` / `TestSetBufferTyping` / `TestLinesOf` (`ged/source.go`: inline edits carried into the line list).
+- `TestEditedLines` / `TestSetBufferTyping` (`ged/source.go`: inline edits carried into the line list).
 - `TestChangedEnd` / `TestWordMoves` (the caret after undo, moving by word), `TestChangeAfter` (the change a fold bar finds).
 - `TestEditCommands` / `TestAutoClose` / `TestEditCommandUndo` / `TestCommandLookup` / `TestMatchBracket` / `TestReplace`.
 - Multiple carets (`ged/multi.go`): `TestMultiCursorCommands` / `TestMultiCursorTypeUndo` / `TestMultiCursorCopyPaste` /
-  `TestSelectNextAddsCursor` / `TestSelectLargerSmaller` / `TestManipLines` / `TestCaseFuncs` / `TestFindInSelection` /
+  `TestSelectNextAddsCursor` / `TestSelectLargerSmaller` / `TestManipLines` / `TestCaseConversions` / `TestFindInSelection` /
   `TestNextChange`.
 
 `internal/docs`: `TestHunkTracker` (the editor change bar's hunks), `TestDiffRevs` / `TestModelFollowsEdits` /
