@@ -221,10 +221,15 @@ func (om OpsMod) DiscardAll(r *Repo) {
 	})
 }
 
+// switchArgs 是 git switch 的参数：那边有、这里忽略着的文件（.env），git 默认不说一声就盖掉磁盘上的，加上这个才停下来说是哪几个。
+func switchArgs(args ...string) []string {
+	return append([]string{"switch", "--no-overwrite-ignore"}, args...)
+}
+
 // SwitchBranch 切到一个本地分支，或由远程分支建一个同名的跟踪分支再切过去。
 // 有未提交的改动时先问一声（git switch 会试着把改动带过去，带不过去就失败）。
 func (om OpsMod) SwitchBranch(r *Repo, b git.Branch) {
-	args := []string{"switch", "--end-of-options", b.Name}
+	args := switchArgs("--end-of-options", b.Name)
 	target := b.Name
 	if b.Remote {
 		_, target = splitRemote(r, b.Name)
@@ -233,9 +238,9 @@ func (om OpsMod) SwitchBranch(r *Repo, b git.Branch) {
 		}
 		if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Name == target }); i >= 0 {
 			b = r.Branches[i]
-			args = []string{"switch", "--end-of-options", target}
+			args = switchArgs("--end-of-options", target)
 		} else {
-			args = []string{"switch", "--create=" + target, "--track", "--end-of-options", b.Name}
+			args = switchArgs("--create="+target, "--track", "--end-of-options", b.Name)
 		}
 	}
 	if b.CheckedOutElsewhere(r.Root) { // git 会拒绝：一个分支只能在一个工作树里检出（SwitchWhy 的第二条，这里说全一点）
@@ -260,7 +265,7 @@ func (om OpsMod) CreateBranch(r *Repo, name, from string) {
 	if name == "" {
 		return
 	}
-	args := []string{"switch", "--create=" + name}
+	args := switchArgs("--create=" + name)
 	if from != "" {
 		args = append(args, "--end-of-options", from)
 	}
@@ -270,7 +275,7 @@ func (om OpsMod) CreateBranch(r *Repo, name, from string) {
 // Checkout 检出一个提交（分离 HEAD）；先问。
 func (om OpsMod) Checkout(r *Repo, c git.Commit) {
 	om.a.Ask(i18n.Tf("检出 %s？", c.Short), i18n.T("HEAD 会离开分支（detached）。之后要回来就在分支菜单里切回去。"), i18n.T("检出"), func() {
-		om.RunOp(r, i18n.Tf("检出 %s", c.Short), "switch", "--detach", "--end-of-options", c.Hash)
+		om.RunOp(r, i18n.Tf("检出 %s", c.Short), switchArgs("--detach", "--end-of-options", c.Hash)...)
 	})
 }
 

@@ -383,6 +383,42 @@ func TestHardResetOverUntracked(t *testing.T) {
 	}
 }
 
+// 要去的分支、提交里有一个这里忽略着的文件：git switch 默认不说一声就盖掉磁盘上的那份，这里要停下来，文件原样。
+func TestSwitchKeepsIgnored(t *testing.T) {
+	repo := testutil.NewRepo(t, "switch")
+	repo.Write(".env", "KEY=例子\n")
+	repo.Commit("c1")
+	repo.Git("branch", "old")
+	repo.Git("rm", "-q", "--cached", ".env")
+	repo.Write(".gitignore", ".env\n")
+	repo.Commit("c2")
+	repo.Write(".env", "KEY=真的\n")
+	a, r, wait := dailyApp(t, repo)
+	c1 := commitNamed(t, repo.Root, "c1")
+	for _, tc := range []struct {
+		name string
+		do   func()
+	}{
+		{"切换分支", func() { a.Ops().SwitchBranch(r, git.Branch{Name: "old"}) }},
+		{"新建分支", func() { a.Ops().CreateBranch(r, "fresh", c1.Hash) }},
+		{"检出", func() { a.Ops().Checkout(r, c1); a.Win().Accept() }},
+	} {
+		tc.do()
+		wait(tc.name, idle(r))
+		if got := readFile(t, repo.Root, ".env"); got != "KEY=真的\n" {
+			t.Errorf("%s盖掉了忽略的 .env：%q", tc.name, got)
+		}
+		if d := a.Win().Alerting(); d != nil {
+			a.Win().Dismiss(d)
+		} else {
+			t.Errorf("%s没做成，该说一声", tc.name)
+		}
+		repo.Git("switch", "-q", "main")
+		repo.Write(".env", "KEY=真的\n")
+		refresh(a, r, wait)
+	}
+}
+
 // 撤销上次提交：没推送过不问；改动回到暂存区，信息回到空的提交框；框里有字时不覆盖、放进提交信息历史；
 // 第一个提交灰着；推送过的先问。
 func TestUndoCommit(t *testing.T) {
