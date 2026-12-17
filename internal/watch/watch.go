@@ -1,5 +1,5 @@
 // Package watch 盯着一个仓库：工作区里除了 .git、node_modules 和被 git 忽略的目录都看，.git 里只看
-// HEAD、index、packed-refs 这些、refs/ 和 worktrees/<名字>（objects、logs 等不看）。变化合并 300 ms（一直在变时最多 1 s）
+// HEAD、index、packed-refs 这些、refs/、reftable/ 和 worktrees/<名字>（objects、logs 等不看）。变化合并 300 ms（一直在变时最多 1 s）
 // 之后报一次，由 app 统一重读状态。
 //
 // 用 mygo.WatchFiles 的 HintsOnly 模式：不留快照、不 stat 文件，只知道哪个目录里有东西变了。
@@ -328,14 +328,15 @@ func ignorePlain(p string, isDir bool) bool {
 	return isDir && (name == "node_modules" || strings.HasPrefix(name, "."))
 }
 
-// ignoreGitDir 是 git 目录里不看的子目录（p 相对 git 目录）：只看 refs/，和 worktrees/ 下一层
+// ignoreGitDir 是 git 目录里不看的子目录（p 相对 git 目录）：只看 refs/、reftable/（换了存法的引用），和 worktrees/ 下一层
 // （链接的工作树各自的 HEAD、index：新建 / 移除工作树、在工作树里切分支，主仓库的工作树列表要跟着变）。
 func ignoreGitDir(p string, _ bool) bool {
-	if p == "refs" || strings.HasPrefix(p, "refs/") || p == "worktrees" {
+	if p == "refs" || strings.HasPrefix(p, "refs/") || p == "reftable" || p == "worktrees" {
 		return false
 	}
 	if rest, ok := strings.CutPrefix(p, "worktrees/"); ok {
-		return strings.Contains(rest, "/")
+		_, sub, deep := strings.Cut(rest, "/")
+		return deep && sub != "reftable"
 	}
 	return true
 }
@@ -356,7 +357,7 @@ func workChange(p string) Change {
 func gitStamp(gitDir string) string {
 	names := []string{
 		"HEAD", "index", "packed-refs",
-		"refs", "refs/heads", "refs/tags", "refs/remotes", "worktrees",
+		"refs", "refs/heads", "refs/tags", "refs/remotes", "reftable/tables.list", "worktrees",
 		"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply",
 	}
 	head, _ := os.ReadFile(filepath.Join(gitDir, "HEAD"))
