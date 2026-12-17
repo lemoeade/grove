@@ -187,6 +187,32 @@ func TestPeekStage(t *testing.T) {
 	}
 }
 
+// 工作区里是 CRLF、提交里是 LF 的文件（core.autocrlf）：放进暂存区的那一块也是 LF，不混着。
+func TestPeekStageCRLF(t *testing.T) {
+	r0 := testutil.NewRepo(t, "crlf")
+	r0.Git("config", "core.autocrlf", "true")
+	r0.Write("a.txt", "1\r\n2\r\n3\r\n")
+	r0.Commit("初始")
+	r0.Write("a.txt", "1\r\n二\r\n3\r\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", idle(r))
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读文件", func() bool { return d.Buf != nil && !d.Loading && d.Base != nil })
+	if !a.Ed().TogglePeek(d, 1) {
+		t.Fatal("第 2 行没有改动")
+	}
+	a.Ed().PeekStage()
+	wait("暂存", func() bool {
+		return a.Win().Alerting() != nil || idle(r)() && strings.Contains(a.Ws.Toast, "暂存这一块")
+	})
+	if got := r0.Git("show", ":a.txt"); got != "1\n二\n3" && got != "1\n二\n3\n" {
+		t.Fatalf("暂存区里是 %q，提示 %+v", got, a.Win().AlertShown())
+	}
+}
+
 // 磁盘上刚被别的程序改了、标签还没重读：卡上看到的不是磁盘上的那几行，不暂存，说对不上了。
 func TestPeekStageChangedOnDisk(t *testing.T) {
 	a, r, repo, wait := peekRepo(t)

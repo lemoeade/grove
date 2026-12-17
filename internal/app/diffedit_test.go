@@ -383,6 +383,15 @@ func TestStageHunkConverted(t *testing.T) {
 			d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: text.DiffNew, Start: 1, End: 1}, true)
 			c.a.Ops().StageLines(d)
 			refused("暂存选中的行")
+
+			f := c.a.Ed().OpenFile(c.r, "a.x", true) // 编辑器里速览改动的卡也一样
+			c.wait("读文件", func() bool { return f.Buf != nil && !f.Loading && f.Base != nil })
+			if !c.a.Ed().TogglePeek(f, 1) {
+				t.Fatal("第 2 行没有改动")
+			}
+			c.a.Ed().PeekStage()
+			c.wait("暂存卡上这一块", func() bool { return c.a.Win().Alerting() != nil })
+			refused("暂存卡上这一块")
 		})
 	}
 }

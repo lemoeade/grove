@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -1089,7 +1090,7 @@ func (em EdMod) md() edMDDeps { return em.a.MD() }
 // edOpsDeps 是编辑器模块用的Git 操作模块方法。
 type edOpsDeps interface {
 	rebaseClosed(d *docs.Doc)
-	runOp(r *Repo, label string, input string, note string, then func(out string), args ...string)
+	stagePatch(r *Repo, label, patch, note string, check func(ctx context.Context, root string) error)
 }
 
 func (em EdMod) ops() edOpsDeps { return em.a.Ops() }

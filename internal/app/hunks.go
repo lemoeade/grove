@@ -103,6 +103,12 @@ func (om OpsMod) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage boo
 	om.applyPatch(d, r, label, patch, hunkNote(d, h), check, nil, args...)
 }
 
+// stagePatch 把补丁 patch 放进 r 的暂存区（git apply --cached）；check 见 Op.Check。
+func (om OpsMod) stagePatch(r *Repo, label, patch, note string, check func(ctx context.Context, root string) error) {
+	args := []string{"apply", "--cached", "--whitespace=nowarn", "-"}
+	om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args) + note, Args: args, Input: patch, Check: check})
+}
+
 // applyPatch 把 d 里没保存的字存盘以后，把补丁交给 git apply（args）；check 见 Op.Check。
 func (om OpsMod) applyPatch(d *docs.Doc, r *Repo, label, patch, note string, check func(ctx context.Context, root string) error, then func(string), args ...string) {
 	args = append(args, "-")

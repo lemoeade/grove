@@ -211,8 +211,9 @@ func (em EdMod) revertHunk(d *docs.Doc, i int) {
 	docs.RevertHunk(d.Base, d.Buf, hs[i])
 }
 
-// PeekStage 暂存卡上那块：文件得先保存（磁盘上就是编辑器里这份）。补丁按 HEAD 里的原样字节和磁盘上的算（行号同编辑器里的块），
-// 交给 git apply --cached；暂存区里这个文件已经有别的改动、和这一块挨着时 git 可能不接，报出来。
+// PeekStage 暂存卡上那块：文件得先保存（磁盘上就是编辑器里这份）。补丁按 HEAD 里的原样字节和磁盘上的算（行号同编辑器里的块，
+// 换行照 HEAD 的，见 likeIndex），交给 git apply --cached；暂存区里这个文件已经有别的改动、和这一块挨着时 git 可能不接，
+// 报出来。git add 会转换内容的文件不做（stagesAsIs）。
 func (em EdMod) PeekStage() {
 	d := em.a.Ws.Editor.Peek.Doc
 	h, _, _, ok := em.PeekHunk(d)
@@ -224,27 +225,32 @@ func (em EdMod) PeekStage() {
 	// 主线程先拷贝路径，避免后台读取 d.Rel / d.Abs 时与 d.Moved 产生数据竞争
 	root, rel, abs := r.Root, d.Rel, d.Abs
 	mtime, size, base := d.Mtime, d.Size, d.BaseSum
-	core.Go(repoScope(em.a, r), func(context.Context) (patch string, err error) {
+	type staging struct {
+		patch string
+		check func(ctx context.Context, root string) error
+	}
+	core.Go(repoScope(em.a, r), func(context.Context) (st staging, err error) {
 		disk, fi, err := files.ReadRegular(abs, git.MaxDiffBytes)
 		if errors.Is(err, files.ErrTooLarge) {
-			return "", errors.New(i18n.T("文件超过 2 MB"))
+			return st, errors.New(i18n.T("文件超过 2 MB"))
 		}
 		if err != nil {
-			return "", err
+			return st, err
 		}
 		head := git.Blob(root, "HEAD", rel)
 		// 卡上的块是拿标签里的文字和基准算的：磁盘上、HEAD 里已经不是那两份，行号就指着没看过的行了
 		if !fi.ModTime().Equal(mtime) || fi.Size() != size || docs.SumOf(head) != base {
-			return "", errHunkStale()
+			return st, errHunkStale()
 		}
-		if to, ok := git.ReplaceLines(head, h.OldStart, h.OldEnd, disk, h.NewStart, h.NewEnd); ok {
-			patch = git.HunkPatch(rel, head, to)
+		if to, ok := git.ReplaceLines(head, h.OldStart, h.OldEnd, likeIndex(head, disk), h.NewStart, h.NewEnd); ok {
+			st.patch = git.HunkPatch(rel, head, to)
 		}
-		if patch == "" {
-			return "", errHunkStale()
+		if st.patch == "" {
+			return st, errHunkStale()
 		}
-		return patch, nil
-	}, func(patch string, err error) {
+		st.check = stagesAsIs(rel, head, disk)
+		return st, nil
+	}, func(st staging, err error) {
 		if r.Gone() || errors.Is(err, context.Canceled) {
 			return
 		}
@@ -255,7 +261,7 @@ func (em EdMod) PeekStage() {
 			em.a.Fail(label, err)
 			return
 		}
-		em.ops().runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", rel, h.NewStart+1), nil, "apply", "--cached", "--whitespace=nowarn", "-")
+		em.ops().stagePatch(r, label, st.patch, i18n.Tf("（%s 第 %d 行起的一块）", rel, h.NewStart+1), st.check)
 	})
 }
 
