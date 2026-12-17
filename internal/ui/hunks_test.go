@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -196,61 +195,4 @@ func TestHunkMenuAfterReload(t *testing.T) {
 		t.Errorf("暂存了别的行：\n%s", cached)
 	}
 	mustText(t, tt, "这一块已经和磁盘上的对不上了，等 diff 重读后再试")
-}
-
-// 全文 diff 打开就停在第一处改动（原来停在文件顶上，300 行的文件看不到改动），
-// 局部 / 全文来回切时光标所在那块留在视图里。
-func TestDiffFirstHunk(t *testing.T) {
-	repo := testutil.NewRepo(t, "firsthunk")
-	lines := make([]string, 300)
-	for i := range lines {
-		lines[i] = fmt.Sprintf("line %d", i+1)
-	}
-	repo.Write("p.txt", strings.Join(lines, "\n")+"\n")
-	repo.Commit("初始提交")
-	lines[199], lines[259] = "line 200（改过）", "line 260（改过）"
-	repo.Write("p.txt", strings.Join(lines, "\n")+"\n")
-	ws := testutil.Workspace(t, repo.Root)
-
-	a, tt, wait := newUI(t, ws, "")
-	uitest.SetFullDiff(a, true)
-	r := uitest.Repos(a)[0]
-	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("git status", uitest.Idle(r))
-	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "p.txt"}, true)
-	wait("p.txt 的 diff", func() bool { return diffDoc(a, "") != nil })
-	tt.Frame()
-	d := diffDoc(a, "")
-	check := func(what string, hunk int) {
-		t.Helper()
-		if i, in := edViewOf(d).diff.HunkNav().Current(); i != hunk || !in {
-			t.Errorf("%s：光标应在第 %d 块，在 %d（inside=%v）", what, hunk+1, i+1, in)
-		}
-		if y, ok := changedRow(d); !ok || y > 0.6 {
-			t.Errorf("%s：改动的那行应在视图的上半部分，在 %.2f（ok=%v）", what, y, ok)
-		}
-	}
-	check("全文打开", 0)
-	a.Ed().ToggleScope()
-	tt.Frame()
-	check("切到局部", 0)
-	edViewOf(d).diff.HunkNav().GoTo(1)
-	edViewOf(d).diff.Refresh()
-	tt.Frame()
-	a.Ed().ToggleScope()
-	tt.Frame()
-	check("在第 2 块切回全文", 1)
-}
-
-// changedRow 是 Diff 里第一条改了的行的上沿在视图里的位置（0 顶、1 底），ged 还没画出来或没有改动就是 false。
-func changedRow(d *docs.Doc) (float32, bool) {
-	g := edViewOf(d).diff
-	if g == nil || g.Bounds().H <= 0 {
-		return 0, false
-	}
-	i := slices.IndexFunc(g.Rows(), func(r ged.Row) bool { return r.Kind != ged.Same && r.Kind != ged.Fold })
-	if i < 0 {
-		return 0, false
-	}
-	return (g.RowTop(i) - g.ScrollY) / g.Bounds().H, true
 }

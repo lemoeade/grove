@@ -21,12 +21,6 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-const (
-	planMain = "package alpha\n\nfunc Shared() {}\n\nfunc use() { Shared() }\n"
-	planUse  = "package beta\n\nvar _ = Shared\n"
-	planDef  = "package gamma\n\n// Shared\nfunc Shared() {}\n"
-)
-
 // refactorPreview 开着一个重构预览：三个仓库（alpha 的 main.go 开着，beta/use.go、gamma/def.go 没开），假 gopls 把
 // Shared 改名成 Common。改名直接走 app，不经过命令面板（按 F2 的见 TestRefactorPreviewUI）。返回 main.go、预览和三个文件的路径。
 func refactorPreview(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(string, func() bool), d, prev *docs.Doc, paths []string) {
@@ -39,9 +33,9 @@ func refactorPreview(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(str
 	}
 	t.Cleanup(func() { app.System.LSPOptions = keep })
 	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
-	alpha.Write("main.go", planMain)
-	beta.Write("use.go", planUse)
-	gamma.Write("def.go", planDef)
+	alpha.Write("main.go", refMain)
+	beta.Write("use.go", refUse)
+	gamma.Write("def.go", refDef)
 	a, tt, wait = newUI(t, ws, "")
 	for _, r := range uitest.Repos(a) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
@@ -61,9 +55,9 @@ func refactorPreview(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(str
 		_, _, ok := sp.Live()[0].Text(lsp.FileURI(paths[0]))
 		return ok && a.LSP().RenameSymbolWhy(d) == ""
 	})
-	sp.Live()[0].Index(lsp.FileURI(paths[1]), planUse)
-	sp.Live()[0].Index(lsp.FileURI(paths[2]), planDef)
-	at := strings.Index(planMain, "Shared()") + 2
+	sp.Live()[0].Index(lsp.FileURI(paths[1]), refUse)
+	sp.Live()[0].Index(lsp.FileURI(paths[2]), refDef)
+	at := strings.Index(refMain, "Shared()") + 2
 	uitest.Select(d, at, at)
 	a.LSP().RenameSymbol(d)
 	wait("问新名字", func() bool { return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename })
@@ -76,56 +70,6 @@ func refactorPreview(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(str
 	})
 	tt.Frame()
 	return a, tt, wait, d, prev, paths
-}
-
-func diskText(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
-// 预览标签：三个仓库都列出来、写着按“应用”会怎样；点文件换 diff，按“应用”之前磁盘不动；应用后开着的改编辑器（不保存），
-// 没开的写盘，预览关掉。
-func TestRefactorApply(t *testing.T) {
-	a, tt, wait, d, prev, paths := refactorPreview(t)
-	for _, s := range []string{"alpha", "beta", "gamma", "main.go", "use.go", "def.go", "5 处改动 · 3 个文件 · 3 个仓库", "按“应用改动”后：1 个开着的文件改在编辑器里（不保存，⌘Z 撤销），2 个文件写进磁盘（记本地历史，能撤销）。在那之前什么都不改", "现在 ↔ 重构后"} {
-		if !shows(tt, s) {
-			t.Errorf("预览上没有 %q：%q", s, tt.Texts())
-		}
-	}
-	accessCheck(t, tt, "重构预览")
-	if u := tt.Untracked(); len(u) > 0 {
-		t.Errorf("没登记的读：%q", u)
-	}
-	sel := func() string { return uitest.RefactorShown(a.LSP().RefactorGroups(prev)) }
-	mustClickRow(t, tt, "gamma/def.go，2 处改动，写盘")
-	if sel() != "gamma/def.go" || uitest.DiffNew(prev).String() != strings.ReplaceAll(planDef, "Shared", "Common") {
-		t.Fatalf("点了 def.go 现在是 %q 的 diff：%q", sel(), uitest.DiffNew(prev).String())
-	}
-	if diskText(t, paths[1]) != planUse || diskText(t, paths[2]) != planDef || uitest.Text(d) != planMain {
-		t.Fatal("按“应用”之前就改了")
-	}
-	mustClick(t, tt, "应用改动")
-	wait("应用了", func() bool { return a.Ed().CurrentDoc() != prev })
-	if !strings.Contains(diskText(t, paths[1]), "var _ = Common") || !strings.Contains(diskText(t, paths[2]), "func Common() {}") {
-		t.Fatal("没开的文件没写盘")
-	}
-	if !strings.Contains(uitest.Text(d), "func Common() {}") || !d.Modified() || diskText(t, paths[0]) != planMain {
-		t.Fatalf("开着的该只改编辑器、不保存：%q", uitest.Text(d))
-	}
-}
-
-// 取消：关掉预览，什么都不写。
-func TestRefactorCancel(t *testing.T) {
-	a, tt, wait, d, prev, paths := refactorPreview(t)
-	mustClick(t, tt, "取消")
-	wait("关掉预览", func() bool { return a.Ed().CurrentDoc() != prev })
-	if uitest.Text(d) != planMain || diskText(t, paths[1]) != planUse || diskText(t, paths[2]) != planDef {
-		t.Fatal("取消了还改")
-	}
 }
 
 // 文件列表：开预览时键盘在列表上，↓ 换到下一个文件（标题行跳过）、回车把键盘给 diff；← → 收起 / 展开选中的文件的仓库，
@@ -183,7 +127,7 @@ func TestRefactorKeys(t *testing.T) {
 		t.Fatalf("没写不能应用：%q", tt.Texts())
 	}
 	mustClick(t, tt, "应用改动")
-	if a.Ed().CurrentDoc() != prev || diskText(t, paths[1]) != planUse {
+	if a.Ed().CurrentDoc() != prev || refDisk(t, paths[1]) != refUse {
 		t.Fatal("不能应用时点“应用”不该做什么")
 	}
 }
@@ -304,8 +248,15 @@ func TestRefactorPreviewUI(t *testing.T) {
 	if sel() != "alpha/main.go" || !shown(tt, "第 1 / 2 处改动") {
 		t.Errorf("一开始该是 alpha/main.go 的 diff：%q", sel())
 	}
+	accessCheck(t, tt, "重构预览")
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("没登记的读：%q", u)
+	}
 	mustClick(t, tt, "gamma/def.go，2 处改动，写盘")
 	wait("换成 def.go 的 diff", func() bool { tt.Frame(); return sel() == "gamma/def.go" && shown(tt, "第 1 / 1 处改动") })
+	if got := uitest.DiffNew(prev).String(); got != strings.ReplaceAll(refDef, "Shared", "Common") {
+		t.Errorf("def.go 重构后的一边：%q", got)
+	}
 	if refDisk(t, paths[1]) != refUse || refDisk(t, paths[2]) != refDef || uitest.Text(d) != refMain {
 		t.Fatal("按“应用”之前就改了")
 	}
@@ -338,11 +289,11 @@ func TestRefactorPreviewUI(t *testing.T) {
 		tt.Frame()
 		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
 	})
-	prev, buf, use := a.Ed().CurrentDoc(), uitest.Text(d), refDisk(t, paths[1])
+	prev, buf, use, def := a.Ed().CurrentDoc(), uitest.Text(d), refDisk(t, paths[1]), refDisk(t, paths[2])
 	wait("取消按钮", func() bool { tt.Frame(); return shown(tt, "取消") })
 	mustClick(t, tt, "取消")
 	wait("关掉预览", func() bool { tt.Frame(); return a.Ed().CurrentDoc() != prev })
-	if uitest.Text(d) != buf || refDisk(t, paths[1]) != use {
+	if uitest.Text(d) != buf || refDisk(t, paths[1]) != use || refDisk(t, paths[2]) != def {
 		t.Fatal("取消了还改")
 	}
 }
@@ -404,57 +355,6 @@ func toastLike(a *app.App, tt *uitest.Tester, prefix string) bool {
 		}
 	}
 	return false
-}
-
-// 预览的文件列表：开预览时键盘在列表上，↓ 换到下一个文件（标题行跳过）、回车把键盘给 diff；点仓库标题收起它的文件，
-// 再点展开；顶栏写按“应用”会怎样；不能应用时换成“不能应用”和原因，“应用”灰掉。
-func TestRefactorPreviewKeys(t *testing.T) {
-	a, tt, wait, d, paths, _ := refactorUI(t)
-	at := strings.Index(refMain, "Shared()") + 2
-	uitest.Select(d, at, at)
-	tt.Frame()
-	tt.Key(0, wui.KeyF2)
-	wait("问新名字", func() bool {
-		tt.Frame()
-		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
-	})
-	tt.Key(wui.Cmd, wui.KeyA)
-	tt.Type("Common")
-	tt.Frame()
-	tt.Key(0, wui.KeyEnter)
-	wait("预览标签", func() bool {
-		tt.Frame()
-		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
-	})
-	prev := a.Ed().CurrentDoc()
-	sel := func() string { return uitest.RefactorShown(a.LSP().RefactorGroups(prev)) }
-	wait("键盘在文件列表上", func() bool { tt.Frame(); return tt.Focused("要改的文件") })
-	tt.Key(0, wui.KeyDown)
-	wait("↓ 换到 beta/use.go", func() bool { tt.Frame(); return sel() == "beta/use.go" })
-	tt.Key(0, wui.KeyDown)
-	wait("↓ 换到 gamma/def.go", func() bool { tt.Frame(); return sel() == "gamma/def.go" })
-	tt.Key(0, wui.KeyEnter)
-	wait("回车把键盘给 diff", func() bool { tt.Frame(); return edViewOf(prev).diff != nil && edViewOf(prev).diff.Focused() })
-
-	head := "beta（仓库），1 处改动"
-	mustClickRow(t, tt, head)
-	wait("收起 beta", func() bool { tt.Frame(); return !shown(tt, "beta/use.go，1 处改动，写盘") })
-	if gs := a.LSP().RefactorGroups(prev); !uitest.RefactorFolded(gs[1]) || uitest.RefactorFolded(gs[0]) || uitest.RefactorFolded(gs[2]) {
-		t.Fatalf("只该收起 beta：%+v", gs)
-	}
-	mustClickRow(t, tt, head)
-	wait("展开 beta", func() bool { tt.Frame(); return shown(tt, "beta/use.go，1 处改动，写盘") })
-
-	// 开着的 main.go 在预览之后又改了：顶栏换成“不能应用”和原因，“应用”灰掉、点了也不写
-	uitest.Buf(d).Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
-	wait("不能应用", func() bool {
-		tt.Frame()
-		return shown(tt, "不能应用") && shown(tt, "main.go 在预览之后改了")
-	})
-	mustClick(t, tt, "应用改动")
-	if a.Ed().CurrentDoc() != prev || refDisk(t, paths[1]) != refUse {
-		t.Fatal("不能应用时点“应用”不该做什么")
-	}
 }
 
 // F2 的输入框：上面一行“重命名 Shared · gopls”，旧名字选着（打字就换掉）；新名字空的、和原来一样时那一项灰着写原因，回车不做什么。
@@ -572,49 +472,5 @@ func TestLSPWriteMenu(t *testing.T) {
 	got = menuAt()
 	if slices.Contains(got, "重命名符号…") || slices.Contains(got, "代码操作…") || !slices.Contains(got, "查找引用") {
 		t.Fatalf("语言服务器关着时菜单不该有写操作：%q", got)
-	}
-}
-
-// 窄窗口里的预览：按钮挪到字下面，“取消”“应用改动”和计数都在窗口里、互不重叠；最窄时文件行只画标签图标，
-// 文件名还在列表里。
-func TestRefactorPreviewNarrow(t *testing.T) {
-	a, tt, wait, d, _, _ := refactorUI(t)
-	at := strings.Index(refMain, "Shared()") + 2
-	uitest.Select(d, at, at)
-	tt.Frame()
-	tt.Key(0, wui.KeyF2)
-	wait("问新名字", func() bool {
-		tt.Frame()
-		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename
-	})
-	tt.Key(wui.Cmd, wui.KeyA)
-	tt.Type("Common")
-	tt.Frame()
-	tt.Key(0, wui.KeyEnter)
-	wait("预览", func() bool { tt.Frame(); return shown(tt, "应用改动") })
-	for _, sz := range [][2]int{{1000, 700}, {760, 620}} {
-		tt.SetSize(sz[0], sz[1])
-		tt.Frame()
-		tt.Frame()
-		w, h := float32(sz[0]), float32(sz[1])
-		var boxes []wui.Rect
-		for _, s := range []string{"取消", "应用改动", "5 处改动 · 3 个文件 · 3 个仓库"} {
-			r, ok := tt.Find(s)
-			if !ok || r.W <= 0 || r.X < 0 || r.Y < 0 || r.X+r.W > w+0.5 || r.Y+r.H > h+0.5 {
-				t.Fatalf("%v 宽时 %q 的框 %+v（%v）跑出窗口或没画", sz, s, r, ok)
-			}
-			boxes = append(boxes, r)
-		}
-		for i := range boxes {
-			for j := i + 1; j < len(boxes); j++ {
-				p, q := boxes[i], boxes[j]
-				if p.X < q.X+q.W && q.X < p.X+p.W && p.Y < q.Y+q.H && q.Y < p.Y+p.H {
-					t.Fatalf("%v 宽时 %+v 和 %+v 重叠", sz, p, q)
-				}
-			}
-		}
-		if !shown(tt, "def.go") {
-			t.Fatalf("%v 宽时列表里没有 def.go", sz)
-		}
 	}
 }

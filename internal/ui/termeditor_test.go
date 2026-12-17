@@ -48,7 +48,7 @@ func TestTermInEditor(t *testing.T) {
 	if len(ds) != 1 || len(uitest.EdTerms(r)) != 1 || len(a.Term().TermTabs(r)) != 1 || a.Ed().CurrentDoc() != ds[0] || uitest.Title(ds[0]) != "终端 2" {
 		t.Fatalf("⌃⇧⌘`：标签 %d 个（当前 %v），编辑器区 %d、底栏 %d", len(ds), a.Ed().CurrentDoc(), len(uitest.EdTerms(r)), len(a.Term().TermTabs(r)))
 	}
-	d, tab := ds[0], uitest.EdTerms(r)[0]
+	tab := uitest.EdTerms(r)[0]
 	p := ready(tab)
 	if _, at, ap := a.Term().ActivePane(); at != tab || ap != p || !a.Term().TermHasFocus() {
 		t.Fatalf("键盘不在编辑器区的终端里：%v %v", at == tab, a.Term().TermHasFocus())
@@ -73,7 +73,7 @@ func TestTermInEditor(t *testing.T) {
 	if ds = termDocs(); len(ds) != 1 || len(uitest.EdTerms(r)) != 1 || len(a.Term().TermTabs(r)) != 1 || uitest.TermSel(r) != 0 || a.Ed().CurrentDoc() != ds[0] {
 		t.Fatalf("挪到编辑器区后：标签 %d，编辑器区 %d，底栏 %d", len(ds), len(uitest.EdTerms(r)), len(a.Term().TermTabs(r)))
 	}
-	d = ds[0]
+	d := ds[0]
 	tt.Frame()
 	if uitest.Term(p) != term || !strings.Contains(uitest.Term(p).Text(), "bottom-5") {
 		t.Fatal("挪到编辑器区后 shell 换了或屏幕丢了")

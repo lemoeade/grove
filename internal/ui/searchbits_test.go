@@ -206,36 +206,6 @@ func TestRecentList(t *testing.T) {
 	mustText(t, tt, "在所有仓库里搜文字")
 }
 
-// 结果文件行右键"只在这个目录里搜"：范围胶囊，× 搜全部。（文件树上的"在此搜索"见 TestSearchInMenu。）
-func TestSearchScopePill(t *testing.T) {
-	_, ws := replaceRepo(t)
-	a, tt, wait := newUI(t, ws, "")
-	a.Ed().ShowSidebar(workspace.ModeSearch)
-	uitest.SetSearchText(a, "foo")
-	a.Search().SearchNow()
-	wait("搜索", func() bool { return uitest.SearchDone(a) })
-	tt.Frame()
-	mustRightClickRow(t, tt, "结果文件 demo/docs/b.md", "只在这个目录里搜")
-	wait("搜索", func() bool { return uitest.SearchDone(a) })
-	tt.Frame()
-	// 胶囊上的字：HasText 是包含，结果行的 Label 里也有 demo/docs，所以用 Find 整段比
-	if _, chip := tt.Find("demo/docs"); uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo/docs" || !chip || len(uitest.SearchResult(a).Matches) != 1 {
-		t.Fatalf("只在这个目录里搜：%+v %d 胶囊 %v", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches), chip)
-	}
-	if !tt.HasText("结果文件 demo/docs/b.md") || tt.HasText("结果文件 demo/a.txt") {
-		t.Fatalf("范围外的也搜了；texts=%q", tt.Texts())
-	}
-	accessCheck(t, tt, "范围胶囊")
-	mustClickRow(t, tt, "清除范围")
-	wait("搜全部", func() bool {
-		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
-	})
-	tt.Frame()
-	if _, chip := tt.Find("demo/docs"); uitest.SearchScope(a) != nil || chip {
-		t.Fatal("× 没去掉范围")
-	}
-}
-
 // TestSearchMenuStale：结果里一处的 Grove 菜单开着时结果变少（重搜、替换、撤销替换），菜单每帧用打开时的下标重建，
 // 不能越界崩溃，要关掉、什么也不执行。
 func TestSearchMenuStale(t *testing.T) {

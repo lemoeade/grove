@@ -228,7 +228,7 @@ func TestGitOps(t *testing.T) {
 		t.Fatalf("没弹确认: confirm=%v texts=%q", a.Win().Confirming(), tt.Texts())
 	}
 	mustClickRow(t, tt, "取消")
-	if a.Win().Confirming() != nil || a.Win().Confirming() != nil {
+	if a.Win().Confirming() != nil {
 		t.Error("取消后确认框还在")
 	}
 	if _, err := os.Stat(filepath.Join(root, "u.txt")); err != nil {

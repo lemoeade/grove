@@ -151,7 +151,7 @@ func TestOpenArgs(t *testing.T) {
 	// 不在列表里的仓库：先问；取消就不加
 	a.Space().OpenArg(other.Root)
 	tt.Frame()
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(uitest.ConfirmMsg(a), otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
+	if a.Win().Confirming() == nil || !strings.Contains(uitest.ConfirmMsg(a), otherRoot) || !tt.HasText(i18n.T("添加仓库")) {
 		t.Fatalf("应该问要不要加 other：%+v", a.Win().Confirming())
 	}
 	mustClick(t, tt, i18n.T("取消"))
@@ -186,7 +186,7 @@ func TestOpenArgs(t *testing.T) {
 	os.MkdirAll(filepath.Join(plain, "sub"), 0o755)
 	a.Space().OpenArg(plain)
 	tt.Frame()
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(uitest.ConfirmMsg(a), plain) {
+	if a.Win().Confirming() == nil || !strings.Contains(uitest.ConfirmMsg(a), plain) {
 		t.Fatalf("应该问要不要加 %s：%+v", plain, a.Win().Confirming())
 	}
 	mustClick(t, tt, i18n.T("添加"))

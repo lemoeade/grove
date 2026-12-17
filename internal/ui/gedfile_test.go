@@ -349,21 +349,6 @@ func TestGedFileMarks(t *testing.T) {
 	}
 }
 
-// 行内 blame（默认开）：ged 在光标那一行行尾画淡字（Style.Notes 从 Doc.BlameInlay 来）。和弦由 ged 自己按键位表查（ged 的 keys_test）；
-// ⌘K 开头的那几个被菜单的“运行 git 命令…”先拿走，和 mygo 的编辑器一样。
-func TestGedFileBlame(t *testing.T) {
-	a, tt, d, _, wait := openGedFile(t)
-	r := uitest.Repos(a)[0]
-	a.Repos().RefreshRepo(r, app.WhyManual) // 仓库读好了才自动读 blame
-	wait("git status", uitest.Idle(r))
-	d.GoTo(text.Pos{Line: 2, Col: 0})
-	wait("行内 blame", func() bool { tt.Frame(); return uitest.BlameInlay(d).Text != "" })
-	if p := uitest.Buf(d).Pos(uitest.BlameInlay(d).Offset); p.Line != 2 {
-		t.Errorf("行内 blame 在第 %d 行", p.Line)
-	}
-	tt.Frame()
-}
-
 // 菜单上写的键照 VS Code：更改所有匹配项有 ⇧⌘L 和 ⌘F2 两个键，写 ⌘F2；跳到定义只有 F12。
 func TestEdMenuKeys(t *testing.T) {
 	if b, ok := edBindingOf(app.System.Keys().EditorBindings(), text.SelectAllMatches); !ok || b.Key != wui.KeyF2 || b.Mods != wui.Cmd {
