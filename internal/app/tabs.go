@@ -312,13 +312,18 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 	return d
 }
 
-// OpenPath 打开一个磁盘路径（"打开文件…"对话框）：在列表里某个仓库下的算那个仓库的文件。
+// OpenPath 打开一个磁盘路径（"打开文件…"对话框）：在列表里某个仓库下的算那个仓库的文件。路径换了大小写、
+// 经过符号链接写的也认得出是哪个仓库的、是不是已经开着：同一个文件不开两份。
 func (em EdMod) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
-	if r, rel := em.a.Ws.repoOfPath(abs); r != nil {
+	r, rel := em.a.Ws.repoOfPath(abs)
+	if r == nil {
+		r, rel = em.md().linkRepo(abs)
+	}
+	if r != nil && rel != "" {
 		return em.OpenFile(r, files.OnDisk(r.Root, rel), true)
 	}
-	d := docs.NewPath(abs)
+	d := docs.NewPath(em.openAs(abs))
 	if old := em.reuse(d.Key(), true); old != nil {
 		return old
 	}
@@ -328,6 +333,25 @@ func (em EdMod) OpenPath(abs string) *docs.Doc {
 	em.addDoc(d, true)
 	em.loadDoc(d)
 	return d
+}
+
+// openAs 是仓库外的文件 abs 开着的标签用的路径，没开着就是 abs。
+func (em EdMod) openAs(abs string) string {
+	real := ""
+	for _, d := range em.LiveDocs() {
+		if !d.IsFile() || d.Root != "" || d.Abs == "" || d.Abs == abs {
+			continue
+		}
+		if real == "" {
+			if real = files.RealPath(abs); real == "" {
+				return abs
+			}
+		}
+		if files.RealPath(d.Abs) == real {
+			return d.Abs
+		}
+	}
+	return abs
 }
 
 // OpenVersion 只读地打开历史里某次提交的一个文件；槽里标出它相对父提交的改动。
@@ -1037,6 +1061,13 @@ type edLSPDeps interface {
 }
 
 func (em EdMod) lsp() edLSPDeps { return em.a.LSP() }
+
+// edMDDeps 是编辑器模块用的 Markdown 模块方法。
+type edMDDeps interface {
+	linkRepo(p string) (*Repo, string)
+}
+
+func (em EdMod) md() edMDDeps { return em.a.MD() }
 
 // edOpsDeps 是编辑器模块用的Git 操作模块方法。
 type edOpsDeps interface {

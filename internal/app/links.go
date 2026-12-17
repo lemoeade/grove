@@ -105,7 +105,8 @@ func localFileHost(host string) bool {
 }
 
 // linkRepo 是磁盘路径 p 落在哪个仓库、仓库里的路径（仓库根自己是 ""）；仓库套着仓库时是最里层的（同 repoOfPath：
-// 不然同一个文件会开成两个标签）。shell 报的目录可能是解开符号链接的（/var → /private/var），对不上时两边都解开再比一次。
+// 不然同一个文件会开成两个标签）。shell 报的目录可能是解开符号链接的（/var → /private/var），不分大小写的卷上仓库的路径
+// 也可能换了大小写写，对不上时两边都换成真正的写法（files.RealPath）再比一次。
 func (md MDMod) linkRepo(p string) (*Repo, string) {
 	find := func(p string, rootOf func(r *Repo) string) (best *Repo, bestRel string) {
 		deepest := -1
@@ -123,14 +124,11 @@ func (md MDMod) linkRepo(p string) (*Repo, string) {
 	if r, rel := find(p, func(r *Repo) string { return r.Root }); r != nil {
 		return r, rel
 	}
-	real, err := filepath.EvalSymlinks(p)
-	if err != nil {
+	real := files.RealPath(p)
+	if real == "" {
 		return nil, ""
 	}
-	return find(real, func(r *Repo) string {
-		root, _ := filepath.EvalSymlinks(r.Root) // 解不开的是空的：和绝对路径比不出相对路径，跳过
-		return root
-	})
+	return find(real, func(r *Repo) string { return files.RealPath(r.Root) }) // 解不开的是空的：和绝对路径比不出相对路径，跳过
 }
 
 // Markdown 预览里行内代码当路径认（`src/app.go`、`docs/guide.md:12`，ui 的 mdEnv.codeLink）：认不认得看文件在不在，
