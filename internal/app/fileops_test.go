@@ -243,6 +243,19 @@ func TestRename(t *testing.T) {
 	if a.Tree().CommitEdit() || a.Ws.Tree.Edit != nil || mustRead(t, filepath.Join(root, " 空格 .txt")) != "x\n" {
 		t.Fatal("没改带空格的名字也做了")
 	}
+	// 硬链接的两个名字是同一个文件，系统的 rename 什么都不做：要当成已经有了，不能说改成了
+	if err := os.Link(filepath.Join(root, "B.md"), filepath.Join(root, "hard.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tree().rename(r, "B.md", "hard.md"); err == nil || err.Error() != "已经有 hard.md 了" || d.Rel != "B.md" {
+		t.Fatalf("改成硬链接的另一个名字：%v，标签 %q", err, d.Rel)
+	}
+	if err := a.Tree().rename(r, "B.md", "b.md"); err != nil || d.Rel != "b.md" {
+		t.Fatalf("有硬链接的只改大小写：%v，标签 %q", err, d.Rel)
+	}
+	if err := a.Tree().rename(r, "b.md", "B.md"); err != nil {
+		t.Fatal(err)
+	}
 
 	// 目录：里面打开着的标签和展开状态都跟着换
 	a.Tree().StartRename(r, "src", true)

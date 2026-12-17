@@ -337,7 +337,8 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 	newCand := filepath.Join(newParentReal, newBase)
 	var newReal string
 	if fi, serr := os.Lstat(newCand); serr == nil {
-		if !os.SameFile(oldFi, fi) {
+		// 同一个文件也可能是它的另一个硬链接：那时系统的 rename 什么都不做就算成功
+		if !os.SameFile(oldFi, fi) || hasEntry(newParentReal, newBase) {
 			return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(to))
 		}
 		// 仅大小写改名（包括仓库内的叶子符号链接）：直接落在已校验的 newParentReal 内，不展开叶子链接
@@ -368,6 +369,12 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 		tr.a.Log(r, i18n.Tf("重命名 %s → %s", from, to), "", false)
 	}
 	return nil
+}
+
+// hasEntry 是目录 dir 里有没有名字一字不差是 name 的一项；Lstat 在不分大小写的卷上 a.txt 也认作 A.txt。
+func hasEntry(dir, name string) bool {
+	ents, _ := os.ReadDir(dir)
+	return slices.ContainsFunc(ents, func(e os.DirEntry) bool { return e.Name() == name })
 }
 
 // friendly 把文件系统的错误换成一句中文（路径用户已经知道，不再重复）。
