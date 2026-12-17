@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 )
 
@@ -64,4 +67,29 @@ func readLimited(r io.Reader, size int64, buf *[]byte, limit int64) ([]byte, err
 		err = ErrTooLarge
 	}
 	return b.Bytes(), err
+}
+
+// OnDisk 是 root 下的 rel（/ 分隔）在磁盘上的写法：不分大小写的卷上 readme.MD 也打得开 README.md，标签、git、
+// 文件树认的是磁盘上的那个名字。逐段看目录列表，没有一字不差的就换成只差大小写、是同一个文件的那项；
+// 找不到（文件不在、目录读不了）的照原样。
+func OnDisk(root, rel string) string {
+	dir, segs := root, strings.Split(rel, "/")
+	for i, seg := range segs {
+		ents, _ := os.ReadDir(dir)
+		if !slices.ContainsFunc(ents, func(e os.DirEntry) bool { return e.Name() == seg }) {
+			want, err := os.Lstat(filepath.Join(dir, seg))
+			j := slices.IndexFunc(ents, func(e os.DirEntry) bool {
+				if err != nil || !strings.EqualFold(e.Name(), seg) {
+					return false
+				}
+				fi, err := e.Info()
+				return err == nil && os.SameFile(fi, want)
+			})
+			if j >= 0 {
+				segs[i] = ents[j].Name()
+			}
+		}
+		dir = filepath.Join(dir, segs[i])
+	}
+	return strings.Join(segs, "/")
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
@@ -62,6 +63,9 @@ func (md MDMod) OpenLink(dir, link string) bool {
 		return false
 	}
 	r, rel := md.linkRepo(p)
+	if r != nil {
+		rel = files.OnDisk(r.Root, rel)
+	}
 	if fi.IsDir() {
 		if r == nil {
 			return false

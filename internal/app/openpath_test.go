@@ -114,3 +114,28 @@ func TestOpenDialog(t *testing.T) {
 		t.Fatalf("换了工作区不该弹错：%+v", al)
 	}
 }
+
+// 不分大小写的卷上换了大小写写的路径（终端里点的、命令行参数、Markdown 里的链接）：打开的是磁盘上那个名字的标签，
+// 不另开一份（两个缓冲区各改各的、名字 git 不认得、没有改动条）。
+func TestOpenOtherCase(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, "Docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Docs", "Guide.md"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "docs", "guide.MD")); err != nil {
+		t.Skip("这个卷分大小写")
+	}
+	a, wait := newTestApp(t, ws)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "Docs/Guide.md", true)
+	wait("读完", func() bool { return !d.Loading })
+	if got := a.Ed().OpenPath(filepath.Join(root, "docs", "guide.MD")); got != d {
+		t.Errorf("OpenPath 另开了 %q", got.Rel)
+	}
+	if !a.MD().OpenLink(root, "DOCS/guide.md:1") || a.Ed().CurrentDoc() != d {
+		t.Errorf("OpenLink 另开了 %q", a.Ed().CurrentDoc().Rel)
+	}
+	wait("读完", func() bool { return !a.Ed().CurrentDoc().Loading })
+}

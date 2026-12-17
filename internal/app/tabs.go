@@ -316,7 +316,7 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 func (em EdMod) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
 	if r, rel := em.a.Ws.repoOfPath(abs); r != nil {
-		return em.OpenFile(r, rel, true)
+		return em.OpenFile(r, files.OnDisk(r.Root, rel), true)
 	}
 	d := docs.NewPath(abs)
 	if old := em.reuse(d.Key(), true); old != nil {

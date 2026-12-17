@@ -45,6 +45,7 @@ Tab rules (`app/tabs.go`):
 
 - A single click opens a preview tab (italic), which the next preview replaces; double-click, Return or an edit pins it. A replaced preview tab is released exactly like a closed one (`release`: cancels its reads, closes its peek, find and terminal, tells the language server it closed; a side preview that showed it stays and follows the next Markdown file); autosave forgets the versions of tabs no longer in any group. The file being replaced records its caret and top visible line (`noteView`), and reopening it resumes from there (`resumeView`, only within the current run); opens that specify a line via `jumpIn` skip this.
 - Reading files, history versions and diffs happens in the background; writing to disk happens only when the user saves, or chooses Save in the confirmation dialog when closing a tab or quitting.
+- A path typed in another case (`readme.MD` for `README.md`: terminal and Markdown links, command-line arguments) opens the tab of the name on disk (`files.OnDisk` in `OpenPath` / `OpenLink`), not a second one for the same file.
 - ⇧⌘T reopens closed tabs; ‹ › go back and forward (`Back` / `Forward`, ⌃- / ⌃⇧-), and jumping to another line in the same file counts as a step.
 - Switching tabs in the current group (`app/tabswitch.go`):
   - ⇧⌘[ / ⇧⌘] and ⌥⌘← / ⌥⌘→ walk the tab strip in order, wrapping around at the ends (`StepTab`).
