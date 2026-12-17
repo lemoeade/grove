@@ -813,13 +813,15 @@ func TestLsFilesModes(t *testing.T) {
 	r.Write("sub/b.txt", "b\n")
 	r.Write("gone.txt", "g\n")
 	r.Write("tab\tname.txt", "t\n")
-	for link, target := range map[string]string{"l": "a.txt", "dl": "sub", "bad": "nope", "sub/up": "../a.txt"} {
+	r.Write("dir with space/f 1.txt", "f\n")
+	for link, target := range map[string]string{"l": "a.txt", "dl": "sub", "bad": "nope", "sub/up": "../a.txt", "gone-link": "a.txt"} {
 		if err := os.Symlink(target, filepath.Join(r.Root, filepath.FromSlash(link))); err != nil {
 			t.Fatal(err)
 		}
 	}
 	r.Commit("root")
 	os.Remove(filepath.Join(r.Root, "gone.txt"))
+	os.Remove(filepath.Join(r.Root, "gone-link"))
 	r.Write("u.txt", "u\n")
 	if err := os.Symlink("a.txt", filepath.Join(r.Root, "ul")); err != nil {
 		t.Fatal(err)
@@ -837,7 +839,7 @@ func TestLsFilesModes(t *testing.T) {
 	}
 	slices.Sort(l.Paths)
 	slices.Sort(plain)
-	if want := []string{"a.txt", "bad", "dl", "l", "sub/b.txt", "sub/up", "tab\tname.txt", "u.txt", "ul"}; !slices.Equal(l.Paths, want) || !slices.Equal(plain, want) {
+	if want := []string{"a.txt", "bad", "dir with space/f 1.txt", "dl", "l", "sub/b.txt", "sub/up", "tab\tname.txt", "u.txt", "ul"}; !slices.Equal(l.Paths, want) || !slices.Equal(plain, want) {
 		t.Errorf("Paths %q / LsFiles %q，要 %q", l.Paths, plain, want)
 	}
 	slices.Sort(l.Links)

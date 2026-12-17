@@ -150,7 +150,8 @@ func (om OpsMod) DeleteBranch(r *Repo, b git.Branch) {
 	})
 }
 
-// DeleteRemoteBranch 删远程分支（git push 远程 --delete 分支）：先数它上面不在 HEAD 里的提交，问过再删。
+// DeleteRemoteBranch 删远程分支（git push 远程 --delete 分支）：先数它上面不在 HEAD 里的提交，问过再删。带着 lease：
+// 远程上的已经不是数的那个提交（上次抓取之后别人又推了）就不删。
 func (om OpsMod) DeleteRemoteBranch(r *Repo, b git.Branch) {
 	if !b.Remote {
 		return
@@ -158,7 +159,7 @@ func (om OpsMod) DeleteRemoteBranch(r *Repo, b git.Branch) {
 	remote, branch := splitRemote(r, b.Name)
 	root := r.Root
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (int, error) {
-		return git.Count(ctx, root, "HEAD..refs/remotes/"+b.Name)
+		return git.Count(ctx, root, "HEAD.."+b.Hash)
 	}, func(n int, err error) {
 		if r.Gone() {
 			return
@@ -175,7 +176,8 @@ func (om OpsMod) DeleteRemoteBranch(r *Repo, b git.Branch) {
 			msg += i18n.Tf("本地分支 %s 留着，只是没了上游。", r.Branches[i].Name)
 		}
 		om.a.AskDanger(om.a.inRepo(r, i18n.Tf("删除远程分支 %s？", b.Name)), msg, i18n.T("删除远程分支"), func() {
-			om.RunOp(r, i18n.Tf("删除远程分支 %s", b.Name), "push", "--delete", "--end-of-options", remote, "refs/heads/"+branch)
+			om.RunOp(r, i18n.Tf("删除远程分支 %s", b.Name), "push", "--delete",
+				"--force-with-lease=refs/heads/"+branch+":"+b.Hash, "--end-of-options", remote, "refs/heads/"+branch)
 		})
 	})
 }

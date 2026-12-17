@@ -21,8 +21,10 @@ type Branch struct {
 	Remote   bool
 	Current  bool
 	Upstream string
+	Push     string // 当前分支推到哪（origin/main），和上游可以不是一个；别的分支为空，git 会拒绝推的也为空
 	Hash     string
 	Date     time.Time
+	Tagged   bool   // 有同名的标签（ReadRefresh 填的）：短名字 git 先认成那个标签
 	Worktree string // 检出在哪个工作树（绝对路径）；没在任何地方检出为空，在 root 自己这里检出就是 root 的路径
 }
 
@@ -43,8 +45,9 @@ type RefsResult struct {
 }
 
 // refFormat 里名字用完整的 %(refname) 自己去掉前缀：有同名标签时 %(refname:short) 会变成
-// "heads/…"；用 %00 隔开：工作树的路径里可以有换行。
-const refFormat = "--format=%(refname)%00%(objectname:short)%00%(upstream)%00%(committerdate:unix)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(objectname)%00%(parent)%00"
+// "heads/…"；用 %00 隔开：工作树的路径里可以有换行。最后三个字段推送用，只问当前分支的：别的分支用不着，一个个算要时间。
+const refFormat = "--format=%(refname)%00%(objectname:short)%00%(upstream)%00%(committerdate:unix)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(objectname)%00%(parent)%00" +
+	"%(if)%(HEAD)%(then)%(push)%(end)%00%(if)%(HEAD)%(then)%(push:remotename)%(end)%00%(if)%(HEAD)%(then)%(upstream:remotename)%(end)%00"
 
 // ReadRefs 一条 for-each-ref 列出本地和远程分支（最近提交的在前），顺带认出当前分支的提交、有没有远程分支和贮藏。
 func ReadRefs(ctx context.Context, root string) (RefsResult, error) {
@@ -57,7 +60,7 @@ func ReadRefs(ctx context.Context, root string) (RefsResult, error) {
 
 func parseRefs(out []byte) RefsResult {
 	var res RefsResult
-	for _, f := range refRecords(out, 9) {
+	for _, f := range refRecords(out, 12) {
 		if f[0] == "refs/stash" {
 			res.HasStash = true
 			continue
@@ -78,10 +81,24 @@ func parseRefs(out []byte) RefsResult {
 		if b.Current {
 			res.CurrentBranch, res.Head, res.HeadRoot = name, f[7], f[8] == ""
 			res.UpstreamRemote = strings.HasPrefix(f[2], "refs/remotes/")
+			b.Push = pushTarget(name, f[9], f[10], f[11])
 		}
 		res.Branches = append(res.Branches, b)
 	}
 	return res
+}
+
+// pushTarget 是 git push 会把分支 branch 推到哪个远程分支：push 是 git 照 push.default、remote.*.push 算的（%(push)），
+// pushRemote、upRemote 是推到、拉自哪个远程。两个远程不一样（remote.pushDefault 指着自己的 fork）时 git 推到同名的分支，
+// 但 %(push) 不说。认不出的、git 会拒绝的为空。
+func pushTarget(branch, push, pushRemote, upRemote string) string {
+	if push == "" && pushRemote != upRemote {
+		return pushRemote + "/" + branch
+	}
+	if name, ok := strings.CutPrefix(push, "refs/remotes/"); ok && strings.HasPrefix(name, pushRemote+"/") {
+		return name
+	}
+	return ""
 }
 
 // refRecords 拆 for-each-ref 的输出：每条 n 个字段，每个后面一个 NUL，条与条之间是换行。
@@ -103,12 +120,12 @@ type Tag struct {
 	Annotated bool
 }
 
-// MaxTags 是最多读几个标签（新的在前）。
+// MaxTags 是 ReadRefresh 最多留几个标签（新的在前）。
 const MaxTags = 200
 
-// ReadTags 列出标签，新的在前，最多 MaxTags 个。名字用完整的 %(refname)，同 refFormat。
+// ReadTags 列出标签，新的在前。名字用完整的 %(refname)，同 refFormat。
 func ReadTags(ctx context.Context, root string) ([]Tag, error) {
-	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-creatordate", "--count="+strconv.Itoa(MaxTags),
+	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-creatordate",
 		"--format=%(refname)%00%(objectname)%00%(*objectname)%00%(creatordate:unix)%00%(objecttype)%00", "refs/tags")
 	if err != nil {
 		return nil, err
@@ -118,6 +135,17 @@ func ReadTags(ctx context.Context, root string) ([]Tag, error) {
 		ts = append(ts, Tag{Name: strings.TrimPrefix(f[0], "refs/tags/"), Hash: cmp.Or(f[2], f[1]), Date: unixTime(f[3]), Annotated: f[4] == "tag"})
 	}
 	return ts, nil
+}
+
+// markTagged 在 branches 里标出有同名标签的。
+func markTagged(branches []Branch, tags []Tag) {
+	names := make(map[string]bool, len(tags))
+	for _, t := range tags {
+		names[t.Name] = true
+	}
+	for i := range branches {
+		branches[i].Tagged = names[branches[i].Name]
+	}
 }
 
 // Remote 是一个远程：名字和抓取地址；推送地址和抓取的不一样时是 Push，一样时为空。
@@ -197,21 +225,20 @@ func AddOverwrites(ctx context.Context, root, revs string) ([]string, error) {
 
 // overwrites 是 paths 里没跟踪、磁盘上有、内容和提交 commit 里的不一样的。
 func overwrites(ctx context.Context, root, commit string, paths []string) ([]string, error) {
-	args := []string{"--literal-pathspecs", "ls-files", "-z", "--others", "--"}
-	n := len(args)
+	var onDisk, others []string
 	for _, p := range paths {
 		if _, err := os.Lstat(filepath.Join(root, p)); err == nil {
-			args = append(args, p)
+			onDisk = append(onDisk, p)
 		}
 	}
-	if len(args) == n {
-		return nil, nil
+	for _, ps := range ArgBatches(onDisk) { // 磁盘上有的也可能跟踪着：只改了大小写
+		out, err := RunCtx(ctx, root, append([]string{"--literal-pathspecs", "ls-files", "-z", "--others", "--"}, ps...)...)
+		if err != nil {
+			return nil, err
+		}
+		others = append(others, splitZ(out)...)
 	}
-	out, err := RunCtx(ctx, root, args...) // 磁盘上有的也可能跟踪着：只改了大小写
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(splitZ(out), func(p string) bool {
+	return slices.DeleteFunc(others, func(p string) bool {
 		b, err := readWorkFile(root, p, MaxDiffBytes)
 		old := Blob(root, commit, p)
 		return err == nil && old != nil && bytes.Equal(b, old)

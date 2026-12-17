@@ -83,8 +83,14 @@ Untracked files and unstaged changes share the "Changes" group (`groupKind`, `gr
   listed (`addAll`: with `status.showUntrackedFiles=no`, `-A` would add files nobody saw); with conflicts it passes paths,
   `git add -A -- …`, never a path-less `add -A` / `-u` (that would stage the conflicted files too, which marks them resolved).
 - The group header's discard leaves untracked files alone; it is hidden when the group is entirely untracked files. It
-  restores exactly the files listed when it asked, with their paths on stdin (`git restore --pathspec-from-file=-`): a
-  plain `git restore .` would also drop edits made while the question was open, and fails as a whole when a file has conflicts.
+  restores exactly the files listed when it asked (`pathOp`): a plain `git restore .` would also drop edits made while
+  the question was open, and fails as a whole when a file has conflicts.
+- A new file added with `git add -N` (`Change.IntentToAdd`) has only its name in the index, so `git restore` would empty
+  it. Discarding one treats it like an untracked file: the question says delete, and `git rm -f` removes file and entry;
+  the group header's discard leaves it alone and says so.
+- The new name of an unstaged rename (`mv`, then `git add -N`) has only its name in the index too. Discarding the rename,
+  alone, in a selection or with the group, restores the old name and removes the new one (`discardWayOf` says how each
+  change is discarded).
 
 Change rows, files in a stash and files in a commit are all rendered the same way (`changeLabel`): the file tree's file
 icon on the left, the status letter (`codeLetter`) at the end of the row; for files in a commit it sits to the right of the
@@ -289,12 +295,18 @@ between the confirmation and the run: stash pop / drop (`stashCheck`) verify `st
 hash, and interactive rebase (`rebaseCheck`) verifies HEAD is still the wizard's and nothing is in progress. Amend, undo
 and reset verify HEAD is the commit that was shown (`verifyHead`), a hard reset also that no tracked file has changes the
 question didn't count (`noNewChanges`), and Force Push that the remote branch hasn't moved since (a fetch in between would
-satisfy `--force-with-lease`). Staging verifies there are no conflicts that weren't there when it was clicked
-(`noNewConflicts`): behind a pull that stops on one, `git add` would mark it resolved, markers included. Stash apply
-uses the stash's hash instead of `stash@{n}`, so a shifted list can't make it apply another stash.
+satisfy `--force-with-lease`). Force Push also spells out the branch and where it goes (`Branch.Push`, git's `%(push)`),
+the same as in its question: a bare `git push` would follow `push.default=matching`, `remote.*.push` or
+`remote.pushDefault` and overwrite other branches too, or push to another remote than the upstream's. Deleting a remote
+branch passes the commit whose count the question showed as the lease, so a push by someone else since the last fetch
+keeps the branch. Staging verifies there are no conflicts that weren't there when it was clicked (`noNewConflicts`):
+behind a pull that stops on one, `git add` would mark it resolved, markers included. Stash apply uses the stash's hash
+instead of `stash@{n}`, so a shifted list can't make it apply another stash.
 
 File paths go after `onPaths`, which adds `--literal-pathspecs`: otherwise `app/[id]/page.tsx` is a wildcard that also
-matches `app/i/page.tsx`.
+matches `app/i/page.tsx`. Ten thousand selected files don't fit on a command line (macOS allows 1 MB, arguments and
+environment together): `pathOp` then feeds them to `add`, `restore` and `reset` over stdin (`--pathspec-from-file`), and
+commands that can't read them from there (`clean`, `ls-files`) run in batches (`git.ArgBatches`).
 
 - The queue button (`ui/queue.go`) sits in the Git panel's section header and in the title bar, spinning while something
   runs; in its menu, `CancelOp` cancels the running command and `Dequeue` removes one that hasn't started.
@@ -380,7 +392,8 @@ repository's section shows a banner (`RowOngoing`) with progress (`ReadProgress`
 The buttons are Continue / Skip / Abort (`app/ongoing.go`: `ContinueOngoing`, `SkipOngoing`, `AbortOngoing`):
 
 - You can't continue while there are still conflicted files.
-- Skip and Abort go through `AskDanger` first; a merge has no Skip.
+- Skip and Abort go through `AskDanger` first; a merge has no Skip. Both run only if the operation is still stopped at
+  the commit it was stopped at when asked (`stillStopped`): a terminal may have finished it and started another one.
 - Continue and Skip go through `runStep`: a non-zero exit code with `CONFLICT (` in the output is treated as stopping
   again, not as an error; only other non-zero exits are failures.
 
@@ -435,7 +448,9 @@ File history uses `--follow`; git can't combine `--follow` with search terms, so
 A page (`LogPage`) is 200 commits; scrolling down loads the next page. `git log --skip=N` walks the whole history again
 for every page, so `git.LogNext` lists the hashes in order once (`LogOrder`, up to 100 pages at a time) and reads each
 page's commits by hash (`--no-walk=unsorted --stdin`). `History.next` keeps the order for the following page; reading
-from the top drops it. Searches still use `--skip`, and a file's history is read from the top every time, because with
+from the top drops it. If a reference moved since the first page was read (`RefStamp`; the refresh may not have arrived
+yet), counting on from the last commit would repeat or skip some, so the pages read so far are read again together with
+the next one. Searches still use `--skip`, and a file's history is read from the top every time, because with
 `--follow` `--skip` counts the commits walked, not the ones shown. A refresh after the repository changed reads the
 same view again with as many pages as were loaded (rounded up to whole pages), so pages read with "Load 200 More" and a selected
 commit on them survive staging or committing; changing the search, filter or ref reads only the first page. With "Agent
@@ -639,7 +654,9 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   and Remove dialogs close as soon as their worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed
   from a terminal or another window), and confirming then runs nothing: git would fail, and Remove would go on to offer
   "Force Remove". Removing a worktree whose HEAD is detached asks again when commits on it are on no branch or tag
-  (`git.CountLoose`): its reflog goes with it. Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
+  (`git.CountLoose`): its reflog goes with it. An agent may still be working in there, so after either question
+  (those commits, Force Remove) `wtSame` first checks in the background that the worktree is on the same commit with the
+  same changed files as when it was asked; otherwise nothing is removed. Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
   and only after confirmation runs `worktree prune -v`.
 
 #### Watching
@@ -695,7 +712,8 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
   argument). A token written as the username with no password (`https://<token>@host/…`) can't be told from a user name
   and is left as it is.
 - When the clone finishes, it is added to the list (or opened as the workspace if the workspace is empty); on cancel or
-  failure, the half-cloned folder is deleted — but only if that folder didn't exist before the clone.
+  failure, the half-cloned folder is deleted — but only if nothing was there before the clone (a dangling symbolic link
+  counts as something) and git didn't refuse because someone else filled the folder first.
 
 ### Remote web pages
 

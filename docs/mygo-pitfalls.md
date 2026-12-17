@@ -579,8 +579,10 @@ Add new problems to the matching section. If a similar entry already exists, upd
   When `^3` exists, compare it with the empty tree (`diff-tree --root`); those files' `Change.Commit` is the hash of `^3` (the old side is empty when opening the Diff).
   Read the parents with `log -1 --format=%P`; don't build `stash@{n}^3` (a stash made without `-u` has no third parent and that errors).
 - `git restore` does nothing to submodules: discarding a submodule entry (gitlink) is `git submodule update -- <path>` (check out the commit the parent repository records),
-  and there is only something to discard when the checked-out commit changed (`Change.Sub` contains `C`). Changes or untracked files inside belong to the submodule itself; tell the user to handle them inside the submodule. `DiscardAll` skips submodules.
+  and there is only something to discard when the checked-out commit changed (`Change.Sub` contains `C`). Changes or untracked files inside belong to the submodule itself; tell the user to handle them inside the submodule.
   The commit a submodule records is not in the parent repository, so `cat-file` / `show <commit>:<path>` can't read it: to tell whether something is a submodule, check for mode `160000` in `ls-tree -z <commit> -- <path>`.
+- `git add -N` puts an empty entry in the index, so `git restore` on such a file empties it. Status shows it as `.A`, but also as the new name of an unstaged rename (`.R`, after a plain `mv`) or copy (`.C`, with `status.renames=copies`),
+  and a repository added that way as a submodule (`.A S...`), which `git rm` refuses. `discardWayOf` (`app/ops.go`) tells them apart (`TestDiscardIntentToAdd`, `TestDiscardUnstagedRename`).
 - Line-level staging always applies patches forward: unstaging / discarding doesn't use `git apply -R`; instead it writes a "change it back" patch against the new side and applies that forward (the pairing rules of `linesEdits` are in [architecture/staging.md](architecture/staging.md)).
   For a file ending in a newline, the Diff view shows one extra empty line at the end; selecting it doesn't count as a changed line.
 - `git ls-files -s` prints tracked and untracked files differently: with `--others`, tracked files are `mode sha stage\tpath` and untracked files are just the path (git records nothing about them).

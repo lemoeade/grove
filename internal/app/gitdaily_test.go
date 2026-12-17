@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,11 +114,22 @@ func TestMergeBranch(t *testing.T) {
 	repo.Write("f.txt", "1\nM\n3\n")
 	repo.Commit("main change")
 	repo.Git("tag", "side", "ff") // 有同名的标签：git 先认标签，合并的还得是分支
+	newer := []string{"fetch", "-q", "."}
+	for i := range git.MaxTags { // 比它新的标签有一大堆，标签菜单里列不到它
+		newer = append(newer, fmt.Sprintf("HEAD:refs/tags/a%03d", i))
+	}
+	repo.Git(newer...)
 	refresh(a, r, wait)
+	if slices.ContainsFunc(r.Tags, func(t git.Tag) bool { return t.Name == "side" }) {
+		t.Fatal("要的是列不到的标签")
+	}
 	a.Ops().Merge(r, branchNamed(t, r, "side"))
 	wait("合并 side", idle(r))
 	if parents := strings.Fields(repo.Git("log", "-1", "--format=%P")); len(parents) != 2 {
 		t.Fatalf("两边都有提交应生成合并提交：父提交 %v", parents)
+	}
+	if got := repo.Git("log", "-1", "--format=%s"); got != "Merge branch 'heads/side'" {
+		t.Errorf("合并提交的标题 %q", got)
 	}
 
 	a.Ops().Merge(r, branchNamed(t, r, "clash"))
@@ -710,6 +723,61 @@ func TestPushForceLease(t *testing.T) {
 	}
 }
 
+// 强制推送只推问的那个分支、推到问的那个地方：git push 不带引用时还看 push.default、remote.*.push 和 remote.pushDefault，
+// 会连别的改写过的分支一起盖掉，或者推去另一个远程。
+func TestPushForceOnlyAsked(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		conf  [][]string
+		title string
+		dest  string // 推到哪个远程的 main
+	}{
+		{"matching", [][]string{{"push.default", "matching"}}, "强制推送 main → origin/main？", "origin"},
+		{"remote.push", [][]string{{"remote.origin.push", "+refs/heads/*:refs/heads/*"}}, "强制推送 main → origin/main？", "origin"},
+		{"推到自己的 fork", [][]string{{"remote.pushDefault", "fork"}}, "强制推送 main → fork/main？", "fork"},
+		{"推到自己的 fork matching", [][]string{{"remote.pushDefault", "fork"}, {"push.default", "matching"}}, "强制推送 main → fork/main？", "fork"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repo := testutil.NewRepo(t, "force")
+			repo.Write("a.txt", "1\n")
+			repo.Commit("base")
+			repo.Git("branch", "other")
+			bare := map[string]string{"origin": bareRemote(t, repo), "fork": filepath.Join(t.TempDir(), "fork.git")}
+			repo.Git("init", "-q", "--bare", "-b", "main", bare["fork"])
+			repo.Git("remote", "add", "fork", bare["fork"])
+			for rm := range bare {
+				repo.Git("push", "-q", rm, "main", "other")
+			}
+			for _, b := range []string{"other", "main"} {
+				repo.Git("switch", "-q", b)
+				repo.Git("commit", "-q", "--amend", "-m", b+" 改写了")
+			}
+			for _, kv := range c.conf {
+				repo.Git("config", kv[0], kv[1])
+			}
+			a, r, wait := dailyApp(t, repo)
+			a.Ops().PushForce(r)
+			confirm(t, a, wait, c.title)
+			wait("强制推送", idle(r))
+			if a.Win().Alerting() != nil {
+				t.Fatalf("没推成：%s", a.Win().AlertShown().Msg)
+			}
+			for rm, dir := range bare {
+				want := "base"
+				if rm == c.dest {
+					want = "main 改写了"
+				}
+				if got := testutil.GitOut(t, dir, "log", "-1", "--format=%s", "main"); got != want {
+					t.Errorf("%s 的 main 是 %q，该是 %q", rm, got, want)
+				}
+				if got := testutil.GitOut(t, dir, "log", "-1", "--format=%s", "other"); got != "base" {
+					t.Errorf("没问的 %s/other 也盖掉了：%q", rm, got)
+				}
+			}
+		})
+	}
+}
+
 // 同步：拉取成功再推送；拉取失败（不能快进）就停，不推；领先落后都是 0 只提示；没上游和推送一样。
 func TestSync(t *testing.T) {
 	repo := testutil.NewRepo(t, "sync")
@@ -792,12 +860,7 @@ func TestGitNamesLikeOptionsAndWhitespace(t *testing.T) {
 		a.Win().Dismiss(a.Win().Alerting())
 	}
 
-	// 6b. SwitchBranch 对含 / 的远程名（如 me/fork/feat）按 splitRemote 正确拆分
-	r.Extra.Remotes = []git.Remote{{Name: "me/fork"}}
-	if rm, br := splitRemote(r, "me/fork/feat"); rm != "me/fork" || br != "feat" {
-		t.Fatalf("splitRemote = %q %q", rm, br)
-	}
-	// opCmdLine 省略 --end-of-options 保持输出栏整洁
+	// 6b. opCmdLine 省略 --end-of-options 保持输出栏整洁
 	if got := opCmdLine([]string{"fetch", "--prune", "--end-of-options", "origin"}); got != "$ git fetch --prune origin" {
 		t.Fatalf("opCmdLine = %q", got)
 	}

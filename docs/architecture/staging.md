@@ -81,6 +81,10 @@ commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and 
   does (each line keeps its own `"\n"`); for a file ending in a newline the view has one extra empty line compared with git, which isn't counted.
 - Line endings: when the index has only LF and the working tree only CRLF (`eol=crlf` in `.gitattributes`,
   `core.autocrlf`), staging puts LF lines in (`likeIndex`): `git apply --cached` doesn't convert them the way `git add` does.
+- Other conversions (`working-tree-encoding`, `filter` such as Git LFS, `ident`, mixed line endings under `text`): the
+  patch holds the file's bytes as they are on disk, which would corrupt the staged version. Before staging a hunk or lines,
+  `stagesAsIs` compares the hash `git add` would store (`git.HashAdded`) with the hash of the bytes as they are
+  (`git.HashRaw`); when they differ nothing is staged and the alert says to stage the whole file.
 
 ## Diff tabs
 

@@ -101,11 +101,11 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 	}
 	run := func() {
 		for i, c := range order {
-			var then func(string)
+			o := pathOp(i18n.T("应用贮藏里的文件"), groups[c], "restore", "--source="+c, "--worktree")
 			if i == len(order)-1 {
-				then = func(string) { gm.a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
+				o.Then = func(string) { gm.a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
 			}
-			gm.opsQueue().RunOpThen(r, i18n.T("应用贮藏里的文件"), then, onPaths(groups[c], "restore", "--source="+c, "--worktree")...)
+			gm.opsQueue().enqueue(r, o)
 		}
 	}
 	if len(dirty) == 0 {

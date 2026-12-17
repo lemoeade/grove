@@ -65,6 +65,12 @@ type Change struct {
 	Work string
 }
 
+// IntentToAdd 报告 c 是不是 git add -N 加进来的新文件（status.renames=copies 时可能认成复制）：暂存区里只记了名字，内容是空的，
+// git restore 会把它清空。这样加进来的整个仓库不算：它同子模块，git rm 不认。
+func (c Change) IntentToAdd() bool {
+	return c.Kind == Unstaged && (c.Code == 'A' || c.Code == 'C') && c.Sub == ""
+}
+
 // Run 在仓库里跑一条只读的 git 命令。
 // GIT_OPTIONAL_LOCKS=0 让 git status 不去刷新磁盘上的索引（不写 index.lock）。
 func Run(root string, args ...string) ([]byte, error) {
@@ -99,14 +105,21 @@ func runPipe(ctx context.Context, root string, in io.Reader, w io.Writer, args .
 		if ctx.Err() != nil {
 			return ErrCanceled
 		}
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			return errors.New(msg)
 		}
-		return errors.New(msg)
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+			return errSilent{exit}
+		}
+		return errors.New(err.Error())
 	}
 	return nil
 }
+
+// errSilent 是只读的 git 命令一个字没说就失败了（rev-parse -q、没有共同祖先的 merge-base）。
+type errSilent struct{ exit *exec.ExitError }
+
+func (e errSilent) Error() string { return i18n.Tf("git 没说原因就失败了（%v）", e.exit) }
 
 // maxLsBytes 是 ls-files、blame 这些命令的输出最多收多少字节，防极端大仓库撑爆内存。
 const maxLsBytes = 32 << 20

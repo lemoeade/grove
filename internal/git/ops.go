@@ -2,12 +2,14 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -64,12 +66,39 @@ func RunOpKeep(ctx context.Context, root, input string, env []string, keep *Keep
 	case timedOut.Load():
 		return text, fmt.Errorf(i18n.T("超过 %s 没结束，已终止"), opTimeout)
 	case err != nil:
-		if text == "" {
-			text = err.Error()
+		if exit := (*exec.ExitError)(nil); text == "" && errors.As(err, &exit) {
+			text = i18n.Tf("git 没说原因就失败了（%v），多半是仓库里的钩子（hook）拦下的", exit)
 		}
+		text = cmp.Or(text, err.Error())
 		return text, errors.New(text)
 	}
 	return text, nil
+}
+
+// maxArgBytes 是一条命令的参数里最多放多少字节的路径。系统给的是参数和环境变量一共 1 MB（macOS）、整行 32 K 个字符（Windows）。
+var maxArgBytes = func() int {
+	if runtime.GOOS == "windows" {
+		return 24 << 10
+	}
+	return 512 << 10
+}()
+
+// ArgBatches 把 paths 分成几批，每批写得进一条命令的参数：一万来个文件的路径就超过系统的上限，命令起都起不来（E2BIG）。
+func ArgBatches(paths []string) [][]string {
+	var out [][]string
+	start, size := 0, 0
+	for i, p := range paths {
+		n := len(p) + 9 // 结尾的 NUL 和参数表里的指针也算在 1 MB 里
+		if size+n > maxArgBytes && i > start {
+			out = append(out, paths[start:i:i])
+			start, size = i, 0
+		}
+		size += n
+	}
+	if start < len(paths) {
+		out = append(out, paths[start:])
+	}
+	return out
 }
 
 // newOp 是写命令共用的 git 进程：默认的环境（不交互、英文、不开编辑器和分页）接上 env，自己一个进程组，

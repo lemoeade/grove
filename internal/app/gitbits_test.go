@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -411,10 +412,13 @@ func TestUnstageChosen(t *testing.T) {
 	}
 }
 
-// 取消暂存一个已暂存的重命名：原路径的删除一起取消，不留"删了 a、b 没跟踪"的一半。
+// 取消暂存一个已暂存的重命名：原路径的删除一起取消，不留"删了 a、b 没跟踪"的一半；没选中的重命名不动。
 func TestUnstageRename(t *testing.T) {
 	a, wait, _, beta, _, roots := threeApp(t)
+	roots[1].Write("other.go", "package other\n")
+	roots[1].Commit("other")
 	roots[1].Git("mv", "beta.go", "renamed.go")
+	roots[1].Git("mv", "other.go", "kept.go")
 	a.Repos().RefreshRepo(beta, WhyManual)
 	wait("重读", idle(beta))
 	chooseGitRows(t, a, "renamed.go")
@@ -424,7 +428,7 @@ func TestUnstageRename(t *testing.T) {
 	}
 	a.Git().UnstageChanges(rows)
 	wait("取消暂存", idle(beta))
-	if got := testutil.GitOut(t, roots[1].Root, "status", "--porcelain"); got != "D beta.go\n?? renamed.go" {
+	if got := testutil.GitOut(t, roots[1].Root, "status", "--porcelain"); got != "D beta.go\nR  other.go -> kept.go\n?? renamed.go" {
 		t.Fatalf("取消暂存后\n%s", got)
 	}
 }
@@ -621,9 +625,9 @@ func TestRefHistoryTag(t *testing.T) {
 	wait("标签删了", func() bool { return idle(r)() && loaded() && h.At.Kind == RefNone && len(h.Commits) == 2 })
 }
 
-// 多选丢弃里的子模块：检出的提交变了的照旧检出回记录的提交；只有里面改动 / 未跟踪文件的不算进 N 项、
-// 单说一句、什么都不动；选中的全是这种时不问，只提示。
-func TestDiscardChosenSubs(t *testing.T) {
+// 多选丢弃和“丢弃所有未暂存的改动”里的子模块：检出的提交变了的检出回记录的提交；只有里面改动 / 未跟踪文件的
+// 不算进 N 项、单说一句、什么都不动；全是这种时不问，只提示。
+func TestDiscardSubs(t *testing.T) {
 	t.Setenv("GIT_CONFIG_COUNT", "1")
 	t.Setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
 	t.Setenv("GIT_CONFIG_VALUE_0", "always")
@@ -639,96 +643,161 @@ func TestDiscardChosenSubs(t *testing.T) {
 		m.Git("-c", "protocol.file.allow=always", "submodule", "add", "-q", lib.Root, p)
 	}
 	m.Commit("加子模块")
-	m.In(filepath.Join(m.Root, "s/c")).Git("checkout", "-q", "HEAD~1")
 	m.Write("s/m/a.txt", "改了\n")
 	m.Write("s/u/new.txt", "新\n")
-	m.Write("README.md", "改了\n")
-	a, wait := newTestApp(t, testutil.Workspace(t, m.Root))
-	t.Cleanup(a.Close)
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("git status", idle(r))
+	a, r, wait := dailyApp(t, m)
 
 	inner := "其中 2 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）"
-	chooseGitRows(t, a, "README.md", "s/c", "s/m", "s/u")
-	a.Git().DiscardChanges(a.Git().ChosenChanges())
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "丢弃 2 项未暂存的改动？" {
-		t.Fatalf("问 %+v", a.Win().Confirming())
-	}
-	if msg := a.Win().Confirming().Message; !strings.HasPrefix(msg, "  README.md\n  c\n") || !strings.Contains(msg, "其中 1 个是子模块") || !strings.HasSuffix(msg, "\n"+inner) {
-		t.Errorf("问的内容 %q", msg)
-	}
-	a.Win().Accept()
-	wait("丢弃", func() bool { return idle(r)() && len(outputsFor(a, "main")) == 2 })
-	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore -- README.md", "$ git submodule update -- s/c"}) {
-		t.Errorf("输出 %q", got)
-	}
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("重读", idle(r))
-	subs := map[string]string{}
-	for _, ch := range r.Status.Changes {
-		subs[ch.Path] = ch.Sub
-	}
-	if len(subs) != 2 || subs["s/m"] != ".M." || subs["s/u"] != "..U" {
-		t.Fatalf("丢弃后还剩 %q", subs)
-	}
+	for _, way := range []struct {
+		name    string
+		discard func(all ...string)
+		names   string // 问的内容先列的文件名
+	}{
+		{"多选", func(all ...string) { chooseGitRows(t, a, all...); a.Git().DiscardChanges(a.Git().ChosenChanges()) }, "  README.md\n  c\n"},
+		{"全部", func(...string) { a.Ops().DiscardAll(r) }, ""},
+	} {
+		m.In(filepath.Join(m.Root, "s/c")).Git("checkout", "-q", "HEAD~1")
+		m.Write("README.md", "改了\n")
+		refresh(a, r, wait)
+		ran := len(outputsFor(a, "main"))
+		way.discard("README.md", "s/c", "s/m", "s/u")
+		c := a.Win().Confirming()
+		if c == nil || c.Title != "丢弃 2 项未暂存的改动？" {
+			t.Fatalf("%s：问 %+v", way.name, c)
+		}
+		if !strings.HasPrefix(c.Message, way.names) || !strings.Contains(c.Message, "其中 1 个是子模块") || !strings.HasSuffix(c.Message, "\n"+inner) {
+			t.Errorf("%s：问的内容 %q", way.name, c.Message)
+		}
+		a.Win().Accept()
+		wait("丢弃", func() bool { return idle(r)() && len(outputsFor(a, "main")) == ran+2 })
+		if got := outputsFor(a, "main")[ran:]; !slices.Equal(got, []string{"$ git restore -- README.md", "$ git submodule update -- s/c"}) {
+			t.Errorf("%s：输出 %q", way.name, got)
+		}
+		refresh(a, r, wait)
+		subs := map[string]string{}
+		for _, ch := range r.Status.Changes {
+			subs[ch.Path] = ch.Sub
+		}
+		if len(subs) != 2 || subs["s/m"] != ".M." || subs["s/u"] != "..U" {
+			t.Fatalf("%s：丢弃后还剩 %q", way.name, subs)
+		}
 
-	a.Ws.Toast = ""
-	chooseGitRows(t, a, "s/m", "s/u")
-	a.Git().DiscardChanges(a.Git().ChosenChanges())
-	if a.Win().Confirming() != nil || a.Ws.Toast != inner {
-		t.Fatalf("全是里面改动的子模块：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+		a.Ws.Toast = ""
+		way.discard("s/m", "s/u")
+		if a.Win().Confirming() != nil || a.Ws.Toast != inner {
+			t.Fatalf("%s：全是里面改动的子模块：confirm=%v toast=%q", way.name, a.Win().Confirming() != nil, a.Ws.Toast)
+		}
 	}
 }
 
-// “丢弃所有未暂存的改动”同多选丢弃：检出的提交变了的子模块检出回记录的提交；只有里面改动的不算进 N 项、单说一句；
-// 剩下的全是这种时不问，只提示。
-func TestDiscardAllSubs(t *testing.T) {
-	t.Setenv("GIT_CONFIG_COUNT", "1")
-	t.Setenv("GIT_CONFIG_KEY_0", "protocol.file.allow")
-	t.Setenv("GIT_CONFIG_VALUE_0", "always")
-	lib := testutil.NewRepo(t, "lib")
-	lib.Write("a.txt", "a\n")
-	lib.Commit("a")
-	lib.Write("a.txt", "b\n")
-	lib.Commit("b")
-	m := testutil.NewRepo(t, "main")
-	m.Write("README.md", "main\n")
+// git add -N 加进来的新文件，暂存区里是空的：恢复成那样内容就没了。单个、多选丢弃的是删掉它（问的也是删除）；
+// “丢弃所有未暂存的改动”和没跟踪的一样不动它。
+func TestDiscardIntentToAdd(t *testing.T) {
+	m := testutil.NewRepo(t, "ita")
+	m.Write("a.txt", "a\n")
 	m.Commit("初始")
-	for _, p := range []string{"s/c", "s/m"} {
-		m.Git("-c", "protocol.file.allow=always", "submodule", "add", "-q", lib.Root, p)
+	for _, p := range []string{"a.txt", "[n]1.txt", "n1.txt", "n2.txt"} {
+		m.Write(p, "新写的\n")
 	}
-	m.Commit("加子模块")
-	m.In(filepath.Join(m.Root, "s/c")).Git("checkout", "-q", "HEAD~1")
-	m.Write("s/m/a.txt", "改了\n")
-	m.Write("README.md", "改了\n")
-	a, wait := newTestApp(t, testutil.Workspace(t, m.Root))
-	t.Cleanup(a.Close)
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("git status", idle(r))
-
-	inner := "其中 1 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）"
+	m.Git("add", "-N", ".")
+	a, r, wait := dailyApp(t, m)
+	step := func(title, left string) {
+		t.Helper()
+		confirm(t, a, wait, title)
+		wait("丢弃", idle(r))
+		refresh(a, r, wait)
+		if got := strings.Join(strings.Fields(m.Git("status", "--porcelain")), " "); got != left {
+			t.Fatalf("%s后剩 %q，应为 %q", title, got, left)
+		}
+	}
 	a.Ops().DiscardAll(r)
-	c := a.Win().Confirming()
-	if c == nil || !strings.Contains(c.Title, "丢弃 2 项未暂存的改动？") || !strings.Contains(c.Message, "其中 1 个是子模块") || !strings.HasSuffix(c.Message, "\n"+inner) {
+	added := "其中 3 个是 git add -N 加进来的新文件，这里不动（要删就单独丢弃）"
+	if c := a.Win().Confirming(); c == nil || !strings.HasSuffix(c.Message, "\n"+added) {
 		t.Fatalf("问 %+v", c)
 	}
-	a.Win().Accept()
-	wait("丢弃", func() bool { return idle(r)() && len(outputsFor(a, "main")) == 2 })
-	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore --pathspec-from-file=- --pathspec-file-nul", "$ git submodule update -- s/c"}) {
-		t.Errorf("输出 %q", got)
-	}
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("重读", idle(r))
-	if len(r.Status.Changes) != 1 || r.Status.Changes[0].Path != "s/m" {
-		t.Fatalf("丢弃后还剩 %+v", r.Status.Changes)
-	}
-
+	step("丢弃 1 项未暂存的改动？", "A [n]1.txt A n1.txt A n2.txt")
 	a.Ws.Toast = ""
 	a.Ops().DiscardAll(r)
-	if a.Win().Confirming() != nil || a.Ws.Toast != inner {
-		t.Fatalf("只剩里面改动的子模块：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.Toast != added {
+		t.Fatalf("只剩新文件：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+	}
+	for _, p := range []string{"[n]1.txt", "n1.txt", "n2.txt"} {
+		if got := mustRead(t, filepath.Join(m.Root, p)); got != "新写的\n" {
+			t.Errorf("%s 的内容 %q", p, got)
+		}
+	}
+	ch, _ := r.ChangeOf("[n]1.txt")
+	a.Ops().Discard(r, ch)
+	step("删除未跟踪的 [n]1.txt？", "A n1.txt A n2.txt")
+	m.Write("a.txt", "又改了\n")
+	m.Write("u.txt", "没跟踪\n")
+	refresh(a, r, wait)
+	chooseGitRows(t, a, "a.txt", "n1.txt", "n2.txt", "u.txt")
+	a.Git().DiscardChanges(a.Git().ChosenChanges())
+	step("丢弃 1 项未暂存的改动、删除 3 个未跟踪的文件？", "")
+
+	// 套着的仓库也能 add -N 进来：它同子模块，git rm 不认，一起选中的新文件照样删
+	dep := m.In(filepath.Join(m.Root, "dep"))
+	m.Git("init", "-q", "dep")
+	dep.Write("x.txt", "x\n")
+	dep.Commit("dep")
+	m.Write("n3.txt", "新写的\n")
+	m.Git("add", "-N", "dep", "n3.txt")
+	refresh(a, r, wait)
+	chooseGitRows(t, a, "dep", "n3.txt")
+	a.Git().DiscardChanges(a.Git().ChosenChanges())
+	step("删除 1 个未跟踪的文件？", "A dep")
+}
+
+// 没暂存的改名（mv 之后 add -N 新名字）：新名字在暂存区里是空的，恢复它文件就空了。丢弃是改回去：旧名字恢复出来、新的删掉；
+// 单个、多选、全部都一样。status.renames=copies 认出来的复制只删新的，原来那个上没提交的改动不动。
+func TestDiscardUnstagedRename(t *testing.T) {
+	body := strings.Join(testutil.DemoLines(), "\n") + "\n"
+	m := testutil.NewRepo(t, "mv")
+	m.Write("[o]ld.txt", body)
+	m.Write("old.txt", "不相干\n")
+	m.Write("src.txt", "源 "+body)
+	m.Commit("初始")
+	m.Git("config", "status.renames", "copies")
+	a, r, wait := dailyApp(t, m)
+	for _, way := range []struct {
+		name, title string
+		do          func()
+	}{
+		{"一个", "丢弃 new.txt 的改动？", func() { ch, _ := r.ChangeOf("new.txt"); a.Ops().Discard(r, ch) }},
+		{"多选", "丢弃 1 项未暂存的改动？", func() { chooseGitRows(t, a, "new.txt"); a.Git().DiscardChanges(a.Git().ChosenChanges()) }},
+		{"全部", "丢弃 1 项未暂存的改动？", func() { a.Ops().DiscardAll(r) }},
+	} {
+		if err := os.Rename(filepath.Join(m.Root, "[o]ld.txt"), filepath.Join(m.Root, "new.txt")); err != nil {
+			t.Fatal(err)
+		}
+		m.Write("new.txt", body+"加一行\n")
+		m.Git("add", "-N", "new.txt")
+		refresh(a, r, wait)
+		if ch, _ := r.ChangeOf("new.txt"); ch.Code != 'R' || ch.Orig != "[o]ld.txt" {
+			t.Fatalf("%s：要一项改名：%+v", way.name, r.Status.Changes)
+		}
+		way.do()
+		confirm(t, a, wait, way.title)
+		wait("丢弃", idle(r))
+		if got := m.Git("--literal-pathspecs", "status", "--porcelain"); got != "" || mustRead(t, filepath.Join(m.Root, "[o]ld.txt")) != body {
+			t.Fatalf("%s：丢弃后\n%s", way.name, got)
+		}
+	}
+
+	m.Write("src.txt", "源 "+body+"改了源\n")
+	m.Write("copy.txt", "源 "+body)
+	m.Git("add", "-N", "copy.txt")
+	refresh(a, r, wait)
+	ch, _ := r.ChangeOf("copy.txt")
+	if ch.Code != 'C' {
+		t.Fatalf("要一项复制：%+v", r.Status.Changes)
+	}
+	a.Ops().Discard(r, ch)
+	confirm(t, a, wait, "删除未跟踪的 copy.txt？")
+	wait("丢弃", idle(r))
+	if got := m.Git("status", "--porcelain"); got != "M src.txt" {
+		t.Errorf("丢弃复制后\n%s", got)
 	}
 }
 

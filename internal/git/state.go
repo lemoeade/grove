@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -223,6 +224,7 @@ type refresh struct {
 	wg      sync.WaitGroup
 	res     RefreshResult
 	refs    RefsResult
+	tags    []Tag // 全部的，res.Tags 只留最新的
 	dirsErr error
 }
 
@@ -256,7 +258,7 @@ func ReadRefresh(ctx context.Context, root string, wantExtra bool, onStatus func
 	}
 	first.Go(func() { r.refs, _ = ReadRefs(ctx, root) })
 	x := &r.res.Extra
-	r.wg.Go(func() { r.res.Tags, _ = ReadTags(ctx, root) })
+	r.wg.Go(func() { r.tags, _ = ReadTags(ctx, root) })
 	r.wg.Go(func() { x.Remotes = ReadRemotes(ctx, root) })
 	r.wg.Go(func() { x.Subs, _ = ReadSubmodules(ctx, root) })
 	r.wg.Go(r.readDirs)
@@ -269,6 +271,8 @@ func ReadRefresh(ctx context.Context, root string, wantExtra bool, onStatus func
 		return RefreshResult{Status: r.res.Status}, statusErr
 	}
 	r.res.Branches = r.refs.Branches
+	markTagged(r.res.Branches, r.tags)
+	r.res.Tags = slices.Clone(r.tags[:min(len(r.tags), MaxTags)])
 	if r.dirsErr != nil {
 		return RefreshResult{Status: r.res.Status, Branches: r.res.Branches, Tags: r.res.Tags}, nil
 	}

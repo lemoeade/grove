@@ -92,75 +92,81 @@ func (gm GitMod) CommitPush(r *Repo) {
 	gm.commit(r, true)
 }
 
+// commit 提交 r 里已暂存的（什么都没暂存时先暂存全部），push 为成功后推送；修改推送过的提交先问。
 func (gm GitMod) commit(r *Repo, push bool) {
-	msg := strings.TrimSpace(PanelOf(r).CommitMsg)
+	p := PanelOf(r)
+	msg, amend, all := strings.TrimSpace(p.CommitMsg), p.Amend, CommitsAll(r)
 	label := i18n.T("提交")
-	if PanelOf(r).Amend {
+	if amend {
 		label = i18n.T("修改上一次提交")
 	}
-	switch {
-	case Committing(r):
-		gm.a.Ws.Toast = i18n.Tf("%s已经在队列里", label)
-		return
-	case msg == "":
-		gm.a.Fail(label, errors.New(i18n.T("先写一句提交信息")))
-		return
-	case PanelOf(r).Amend && r.Extra.Head == "":
-		gm.a.Fail(label, errors.New(i18n.T("还没有提交，没有可以修改的")))
-		return
-	case !PanelOf(r).Amend && r.Status.Staged == 0 && !MergeReady(r) && !CommitsAll(r):
-		gm.a.Fail(label, errors.New(i18n.T("没有已暂存的改动；先把要提交的文件暂存")))
-		return
-	}
-	amend, head := PanelOf(r).Amend, r.Extra.Head
-	if at := PanelOf(r).amendHead; amend && at != "" && at != head { // 勾上之后又有了新的提交：框里的信息不是它的
-		gm.SetAmend(r, false)
-		gm.a.Fail(label, humanErr(headMoved()))
-		return
-	}
-	all := CommitsAll(r)
-	switch { // 前面排着的可能是暂存，刚跑完的暂存状态也还没读回来：等一下，不然把别的文件一起提交了
-	case all && (r.Running() != nil || len(r.Ops.Queue) > 0):
-		gm.a.Ws.Toast = i18n.T("有 git 命令在跑")
-		return
-	case all && r.Loading:
-		gm.a.Ws.Toast = i18n.T("正在读状态，稍后再提交")
+	if gm.commitRefused(r, label, msg, all) {
 		return
 	}
 	args := gm.prefs().commitArgs(msg)
 	var check func(context.Context, string) error
 	if amend { // 排在前面的命令（拉取、合并）或终端挪了 HEAD 就不跑：改写的会是另一个提交
+		head := r.Extra.Head
 		args = append(args, "--amend")
 		check = func(ctx context.Context, root string) error { return verifyHead(ctx, root, head, headMoved()) }
 	}
-	commit := func() {
+	run := func() {
 		gm.opsQueue().runChecked(r, label, check, func(string) {
-			gm.noteCommitMsg(msg)
-			if strings.TrimSpace(PanelOf(r).CommitMsg) == msg { // 提交跑着（钩子慢）的时候在框里写了别的就留着
-				PanelOf(r).CommitMsg, PanelOf(r).CommitOpen = "", false
-			}
-			PanelOf(r).msgPos = 0
-			if amend {
-				PanelOf(r).Amend, PanelOf(r).amendKeep, PanelOf(r).amendMsg, PanelOf(r).amendHead = false, "", "", ""
-			}
+			gm.committed(r, msg, amend)
 			if push && !amend {
 				gm.ops().pushNow(r) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
 			}
 		}, args...)
 	}
-	run := commit
-	if all { // 暂存失败就不提交（then 只在成功后跑）
-		run = func() {
-			gm.opsQueue().runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), func(string) { commit() }, addAll(r)...)
-		}
-	}
-	if amend && r.Extra.HeadPushed() {
+	switch {
+	case all: // 暂存失败就不提交（then 只在成功后跑）
+		gm.opsQueue().runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), func(string) { run() }, addAll(r)...)
+	case amend && r.Extra.HeadPushed():
 		gm.a.AskDanger(gm.a.inRepo(r, i18n.T("修改已经推送过的提交？")),
 			i18n.Tf("上一次提交 %s 已经在远程分支里了。修改后它会变成新的提交，要强推才能推上去，已经拉过它的人那边会对不上。",
 				git.Short(r.Extra.Head)), i18n.T("修改"), run)
-		return
+	default:
+		run()
 	}
-	run()
+}
+
+// commitRefused 是现在不能提交（说了原因）。
+func (gm GitMod) commitRefused(r *Repo, label, msg string, all bool) bool {
+	p := PanelOf(r)
+	switch {
+	case Committing(r):
+		gm.a.Ws.Toast = i18n.Tf("%s已经在队列里", label)
+	case msg == "":
+		gm.a.Fail(label, errors.New(i18n.T("先写一句提交信息")))
+	case p.Amend && r.Extra.Head == "":
+		gm.a.Fail(label, errors.New(i18n.T("还没有提交，没有可以修改的")))
+	case !p.Amend && r.Status.Staged == 0 && !MergeReady(r) && !all:
+		gm.a.Fail(label, errors.New(i18n.T("没有已暂存的改动；先把要提交的文件暂存")))
+	case p.Amend && p.amendHead != "" && p.amendHead != r.Extra.Head: // 勾上之后又有了新的提交：框里的信息不是它的
+		gm.SetAmend(r, false)
+		gm.a.Fail(label, humanErr(headMoved()))
+	// 前面排着的可能是暂存，刚跑完的暂存状态也还没读回来：等一下，不然把别的文件一起提交了
+	case all && (r.Running() != nil || len(r.Ops.Queue) > 0):
+		gm.a.Ws.Toast = i18n.T("有 git 命令在跑")
+	case all && r.Loading:
+		gm.a.Ws.Toast = i18n.T("正在读状态，稍后再提交")
+	default:
+		return false
+	}
+	return true
+}
+
+// committed 在提交成功后收拾提交框：信息记进历史、框清空、"修改上一次提交"取消。
+func (gm GitMod) committed(r *Repo, msg string, amend bool) {
+	gm.noteCommitMsg(msg)
+	p := PanelOf(r)
+	if strings.TrimSpace(p.CommitMsg) == msg { // 提交跑着（钩子慢）的时候在框里写了别的就留着
+		p.CommitMsg, p.CommitOpen = "", false
+	}
+	p.msgPos = 0
+	if amend {
+		p.Amend, p.amendKeep, p.amendMsg, p.amendHead = false, "", "", ""
+	}
 }
 
 // noteCommitMsg 把刚提交成功的信息记到提交信息历史最前面（去重，最多 MaxCommitMsgs 条）。

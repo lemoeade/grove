@@ -246,16 +246,16 @@ func (gm GitMod) ToggleStageChosen() { gm.ToggleStageRows(gm.KeyChanges()) }
 func (gm GitMod) DiscardChosen() { gm.DiscardRows(gm.KeyChanges()) }
 
 // DiscardChanges 丢掉 rows 里未暂存的改动、删掉未跟踪的文件：只问一次（列出前 5 个），
-// 然后每个仓库一条 git restore、一条 git clean。已暂存的、冲突不动。
+// 然后每个仓库一条 git restore、一条 git clean。已暂存的、冲突不动。git add -N 加进来的新文件算未跟踪的、没暂存的改名改回去
+// （同 Discard），新名字用 git rm 删。
 // 子模块 git restore 管不到：检出的提交变了的（Sub 里有 C）检出回记录的提交（同 Discard），里面的改动不动；
 // 只有里面的改动 / 未跟踪文件的不算进 N 项、单说一句（这里丢不了，要到子模块自己的仓库里），选中的全是这种时不问、只提示。
 func (gm GitMod) DiscardChanges(rows []ChangeRow) {
-	isSub := func(ch git.Change) bool { return ch.Kind == git.Unstaged && ch.Sub != "" }
-	isInner := func(ch git.Change) bool { return isSub(ch) && !strings.Contains(ch.Sub, "C") }
-	isSubMoved := func(ch git.Change) bool { return isSub(ch) && strings.Contains(ch.Sub, "C") }
-	isUnstaged := func(ch git.Change) bool { return ch.Kind == git.Unstaged && !isInner(ch) }
-	isUntracked := func(ch git.Change) bool { return ch.Kind == git.Untracked }
-	nu, nn, ni := CountChanges(rows, isUnstaged), CountChanges(rows, isUntracked), CountChanges(rows, isInner)
+	by := func(ways ...discardWay) func(git.Change) bool {
+		return func(ch git.Change) bool { return slices.Contains(ways, discardWayOf(ch)) }
+	}
+	nu, nn := CountChanges(rows, by(discardRestore, discardRename, discardCheckout)), CountChanges(rows, by(discardAdded, discardClean))
+	ni := CountChanges(rows, by(discardInner))
 	inner := i18n.Tn("其中 %d 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）", ni)
 	var title string
 	switch {
@@ -273,7 +273,7 @@ func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 	}
 	names := make([]string, 0, 6)
 	for _, cr := range rows {
-		if cr.Kind != RowChange || !CanStage(cr.Change) || isInner(cr.Change) {
+		if cr.Kind != RowChange || by(discardNone, discardInner)(cr.Change) {
 			continue
 		}
 		if len(names) == 5 {
@@ -283,25 +283,29 @@ func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 		names = append(names, "  "+path.Base(strings.TrimSuffix(cr.Change.Path, "/")))
 	}
 	msg := strings.Join(names, "\n") + "\n" + i18n.T("未暂存的改动会恢复成暂存区 / 上次提交的样子，未跟踪的文件删了就找不回来；不能撤销。")
-	if ns := CountChanges(rows, isSubMoved); ns > 0 {
+	if ns := CountChanges(rows, by(discardCheckout)); ns > 0 {
 		msg += "\n" + i18n.Tn("其中 %d 个是子模块：检出回父仓库记录的提交（git submodule update），子模块里没提交的改动不动。", ns)
 	}
 	if ni > 0 {
 		msg += "\n" + inner
 	}
 	gm.a.AskDanger(title, msg, i18n.T("丢弃"), func() {
-		_, restore := byRepo(rows, func(ch git.Change) bool { return ch.Kind == git.Unstaged && ch.Sub == "" })
-		_, subs := byRepo(rows, isSubMoved)
-		_, clean := byRepo(rows, isUntracked)
-		for _, r := range gm.a.Ws.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
-			gm.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r]))
-			if ps := restore[r]; len(ps) > 0 {
-				gm.opsQueue().RunOp(r, i18n.T("丢弃改动"), onPaths(ps, "restore")...)
+		_, restore := byRepo(rows, by(discardRestore))
+		_, subs := byRepo(rows, by(discardCheckout))
+		_, clean := byRepo(rows, by(discardClean))
+		_, added := byRepo(rows, by(discardAdded, discardRename))
+		for _, cr := range rows {
+			if cr.Kind == RowChange && discardWayOf(cr.Change) == discardRename {
+				restore[cr.Repo] = append(restore[cr.Repo], cr.Change.Orig)
 			}
+		}
+		for _, r := range gm.a.Ws.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
+			gm.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r], added[r]))
+			gm.opsQueue().restore(r, restore[r], added[r])
 			if ps := subs[r]; len(ps) > 0 {
 				gm.opsQueue().RunOp(r, i18n.T("更新子模块"), onPaths(ps, "submodule", "update")...)
 			}
-			if ps := clean[r]; len(ps) > 0 {
+			for _, ps := range git.ArgBatches(clean[r]) { // git clean 不认 --pathspec-from-file
 				gm.opsQueue().RunOp(r, i18n.T("删除"), onPaths(ps, "clean", "-fdq")...)
 			}
 		}

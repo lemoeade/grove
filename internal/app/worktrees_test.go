@@ -241,6 +241,21 @@ func TestWorktreeOps(t *testing.T) {
 		t.Errorf("分支还在：%q", got)
 	}
 
+	// 从一个有同名标签的分支新建
+	m.Git("tag", "free")
+	a.Wt().NewWorktree(r)
+	a.Wt().WtDlg().Name, a.Wt().WtDlg().OpenAfter = "from-free", false
+	a.Wt().WtSetBase("free")
+	a.Wt().WtDirFollow()
+	fromDir := a.Wt().WtDlg().Dir
+	a.Wt().CreateWorktree()
+	wait("从 free 新建", idle(r))
+	if a.Win().Alerting() != nil || len(r.Wt.List) != 1 {
+		t.Fatalf("从 free 新建：%q %+v", a.Win().AlertShown().Msg, r.Wt.List)
+	}
+	m.Git("worktree", "remove", fromDir)
+	refresh(a, r, wait)
+
 	// 检出已有的分支，不打开
 	a.Wt().NewWorktree(r)
 	a.Wt().WtDlg().NewBranch, a.Wt().WtDlg().Existing, a.Wt().WtDlg().OpenAfter = false, "free", false
@@ -276,7 +291,7 @@ func TestWorktreeOps(t *testing.T) {
 }
 
 // 工作树的 HEAD 不在分支上（agent 常这么建）、里面的提交哪个分支都没有：移除后找不回来（它的 reflog 也跟着删），先问；
-// 有分支留着那些提交时不多问。
+// 有分支留着那些提交时不多问。问着的时候里面又多了提交、改动（agent 还在干活）就不移除。
 func TestRemoveDetachedWorktree(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
 	m.Write("a.txt", "一\n")
@@ -296,8 +311,29 @@ func TestRemoveDetachedWorktree(t *testing.T) {
 	if q := a.Win().Confirming(); q == nil || gone() || !strings.Contains(q.Message, "1 个提交") {
 		t.Fatalf("没问就移除了：%+v", q)
 	}
-	a.Win().Cancel()
+	kept := func(what string) {
+		t.Helper()
+		a.Win().Accept()
+		wait(what, func() bool { return a.Win().Alerting() != nil || gone() })
+		if al := a.Win().AlertShown(); gone() || al.Msg != "工作树 proj-agent 里又有了新的提交或改动，这次没做；看一眼再试" {
+			t.Fatalf("%s：%+v", what, al)
+		}
+		a.Win().Dismiss(a.Win().Alerting())
+		wait(what, idle(r))
+	}
+	m.In(dir).Write("b.txt", "三\n")
+	m.In(dir).Commit("问着的时候又提交了")
+	kept("只说了 1 个提交")
+
 	m.In(dir).Git("branch", "keep")
+	m.In(dir).Write("scratch.txt", "没提交\n")
+	a.Wt().RemoveWorktree(r, r.Wt.List[0])
+	a.Wt().DoRemoveWorktree()
+	wait("有改动，再问", func() bool { return a.Win().Confirming() != nil || gone() })
+	m.In(dir).Write("later.txt", "问着的时候 agent 又写了\n")
+	kept("强制移除")
+
+	m.In(dir).Git("clean", "-fdq")
 	a.Wt().RemoveWorktree(r, r.Wt.List[0])
 	a.Wt().DoRemoveWorktree()
 	wait("移除", func() bool { return gone() || a.Win().Confirming() != nil })

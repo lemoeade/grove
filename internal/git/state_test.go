@@ -7,6 +7,7 @@ import (
 )
 
 // git 目录里的记号文件 → 进行到一半的操作；变基优先（变基停在冲突上时也可能有 CHERRY_PICK_HEAD 之类）。
+// git am 和 git rebase --apply 都用 rebase-apply 目录，靠里面的文件分：git am 不算变基。
 func TestReadOngoing(t *testing.T) {
 	for _, c := range []struct {
 		marks []string
@@ -16,6 +17,8 @@ func TestReadOngoing(t *testing.T) {
 		{[]string{"MERGE_HEAD"}, Merging},
 		{[]string{"rebase-merge/"}, Rebasing},
 		{[]string{"rebase-apply/"}, Rebasing},
+		{[]string{"rebase-apply/", "rebase-apply/rebasing"}, Rebasing},
+		{[]string{"rebase-apply/", "rebase-apply/applying"}, NoOp},
 		{[]string{"rebase-merge/", "CHERRY_PICK_HEAD"}, Rebasing},
 		{[]string{"CHERRY_PICK_HEAD"}, CherryPicking},
 		{[]string{"REVERT_HEAD"}, Reverting},
@@ -39,21 +42,5 @@ func TestReadOngoing(t *testing.T) {
 		if c.want != NoOp && (c.want.AbortLabel() == "" || len(c.want.AbortArgs()) != 2 || c.want.AbortArgs()[1] != "--abort") {
 			t.Errorf("%v: 中止 %q %v", c.want, c.want.AbortLabel(), c.want.AbortArgs())
 		}
-	}
-}
-
-// git am 和 git rebase --apply 都用 rebase-apply 目录，靠里面的文件分：git am 不算变基。
-func TestOngoingAmIsNotRebase(t *testing.T) {
-	amDir := t.TempDir()
-	os.MkdirAll(filepath.Join(amDir, "rebase-apply"), 0o755)
-	os.WriteFile(filepath.Join(amDir, "rebase-apply", "applying"), nil, 0o644)
-	if got := ReadOngoing(amDir); got != NoOp {
-		t.Errorf("git am 误判为 %v，应为 NoOp", got)
-	}
-	rbDir := t.TempDir()
-	os.MkdirAll(filepath.Join(rbDir, "rebase-apply"), 0o755)
-	os.WriteFile(filepath.Join(rbDir, "rebase-apply", "rebasing"), nil, 0o644)
-	if got := ReadOngoing(rbDir); got != Rebasing {
-		t.Errorf("rebase --apply 判为 %v，应为 Rebasing", got)
 	}
 }

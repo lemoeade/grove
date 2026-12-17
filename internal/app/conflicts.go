@@ -167,29 +167,7 @@ func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 	}
 	abs := filepath.Join(r.Root, filepath.FromSlash(rel))
 	core.Go(repoScope(om.a, r), func(context.Context) (int, error) {
-		f, _, err := files.OpenRegular(abs)
-		if errors.Is(err, os.ErrNotExist) { // 一边删了：git add -A 按删掉记
-			return 0, nil
-		}
-		if errors.Is(err, files.ErrNotRegular) {
-			// 目录（如子模块冲突）无需扫冲突标记；FIFO / 套接字 / 设备节点直接拒绝，不阻塞
-			if fi, lerr := os.Lstat(abs); lerr == nil && fi.IsDir() {
-				return 0, nil
-			}
-			return 0, err
-		}
-		if err != nil {
-			return 0, err
-		}
-		defer f.Close()
-		b, err := io.ReadAll(io.LimitReader(f, git.MaxDiffBytes+1))
-		if err != nil {
-			return 0, err
-		}
-		if len(b) > git.MaxDiffBytes {
-			return 0, nil // 超大文件不做全量冲突扫描，避免 OOM
-		}
-		return len(docs.ParseConflicts(string(b))), nil
+		return conflictsOnDisk(abs)
 	}, func(n int, err error) {
 		if r.Gone() || errors.Is(err, context.Canceled) {
 			return
@@ -203,6 +181,29 @@ func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 			mark()
 		}
 	})
+}
+
+// conflictsOnDisk 数磁盘上的文件 abs 里还有几处冲突标记。文件没了（一边删了：git add -A 按删掉记）、是目录（子模块的冲突）、
+// 大过 git.MaxDiffBytes（不为了数标记把它整个读进来）都算没有；FIFO、套接字、设备报错，读它们会一直卡着。
+func conflictsOnDisk(abs string) (int, error) {
+	f, _, err := files.OpenRegular(abs)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return 0, nil
+	case errors.Is(err, files.ErrNotRegular):
+		if fi, lerr := os.Lstat(abs); lerr == nil && fi.IsDir() {
+			return 0, nil
+		}
+		return 0, err
+	case err != nil:
+		return 0, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, git.MaxDiffBytes+1))
+	if err != nil || len(b) > git.MaxDiffBytes {
+		return 0, err
+	}
+	return len(docs.ParseConflicts(string(b))), nil
 }
 
 func (om OpsMod) askMarkers(n int, fn func()) {
