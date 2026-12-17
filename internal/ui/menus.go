@@ -411,12 +411,12 @@ func (c *ctxMenus) repoMoreItems(m menu, r *app.Repo, tree bool) {
 	// 和拖仓库行一样（MoveRepo）：只在同一组里挪，到头了灰着。键盘走法：文件树里光标停在仓库行上按 ⇧F10 / 菜单键，
 	// 在那一行下面打开 Grove 画的这份菜单（第一项高亮），↑↓ 挪到"更多"、→ 进去，再挪到上移 / 下移、回车
 	m.Separator()
-	i := slices.Index(c.wsp.Repos, r)
-	m.Item(i18n.T("上移")).Disabled(!c.repos.CanMoveRepo(r, i-1)).Do(func() {
-		c.app.AfterFrame(func() { c.repos.MoveRepo(r, i-1) })
+	at := func() int { return slices.Index(c.wsp.Repos, r) } // 点的时候再找：菜单开着时列表可能变了
+	m.Item(i18n.T("上移")).Disabled(!c.repos.CanMoveRepo(r, at()-1)).Do(func() {
+		c.app.AfterFrame(func() { c.repos.MoveRepo(r, at()-1) })
 	})
-	m.Item(i18n.T("下移")).Disabled(!c.repos.CanMoveRepo(r, i+1)).Do(func() {
-		c.app.AfterFrame(func() { c.repos.MoveRepo(r, i+1) })
+	m.Item(i18n.T("下移")).Disabled(!c.repos.CanMoveRepo(r, at()+1)).Do(func() {
+		c.app.AfterFrame(func() { c.repos.MoveRepo(r, at()+1) })
 	})
 	if !r.Plain {
 		m.Separator()
