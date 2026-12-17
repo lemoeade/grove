@@ -91,10 +91,14 @@ func (om OpsMod) nextOp(r *Repo) {
 		ask = om.askRegister(r, r.Name, up) // 跑起来时登记的凭据提示（askpass.go）
 	}
 	run := func(ctx context.Context, input string, args []string) (string, error) {
-		if ask != nil && opNeedsAskpass(args) {
-			return git.RunOpKeep(ctx, r.Root, input, append(askEnv(ask), o.Env...), ask.keep, args...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
+		env, keep := o.Env, &git.Keep{}
+		switch {
+		case ask != nil && opNeedsAskpass(args):
+			env, keep = append(askEnv(ask), o.Env...), ask.keep // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
+		case o.Slow:
+			keep.Hold()
 		}
-		return git.RunOpKeep(ctx, r.Root, input, o.Env, nil, args...)
+		return git.RunOpKeep(ctx, r.Root, input, env, keep, args...)
 	}
 	type opRun struct {
 		out   string
@@ -111,7 +115,7 @@ func (om OpsMod) nextOp(r *Repo) {
 		out, err := run(ctx, o.Input, o.Args)
 		if err == nil && o.Rest != nil {
 			var rest []string
-			if rest, err = o.Rest(ctx, r.Root); err == nil {
+			if rest, err = o.Rest(ctx, r.Root); err == nil && rest != nil {
 				var more string
 				more, err = run(ctx, "", rest)
 				out = strings.TrimLeft(out+"\n"+more, "\n")

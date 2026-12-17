@@ -40,6 +40,9 @@ What changed in each version, newest first.
   repository with tens of thousands of commits that was the slowest part of refreshing it.
 - Scrolling far back in the history is five times as fast: in a repository with 30,000 commits, reading down to commit
   10,000 took 5.7 s and now takes 1.1 s.
+- New command "Optimize Repository…" (Git menu and Command Palette) for repositories with tens of thousands of files or
+  commits: it writes two of Git's own caches, after which `git status` takes a third of the time and reading the history in
+  date order an eighth. No files, commits or Git settings change.
 - The history of a renamed file no longer repeats commits after the first 200.
 - Closed tabs, terminals, removed repositories and left workspaces give their memory back. Anything that had been drawn
   with something to drag or drop onto stayed in memory: opening and closing 12 large files kept 970 MB, now 8 MB.
@@ -104,8 +107,8 @@ What changed in each version, newest first.
   names. Staging from the peek card stops when the file changed on disk.
 - Git, no lost work: Discard All only touches the changes it listed when it asked. Files whose names contain `[ ]`, `*` or
   `?` no longer take others along: discarding or staging `app/[id]/page.tsx` also hit `app/i/page.tsx`. Switching branches,
-  checking out a commit, merging, rebasing, cherry-picking and reverting stop instead of replacing an ignored file such as
-  `.env`, a hard reset names the untracked and ignored files it would overwrite, and applying a file from a stash asks
+  checking out a commit, pulling, merging, rebasing, cherry-picking and reverting stop instead of replacing an ignored file
+  such as `.env`, a hard reset names the untracked and ignored files it would overwrite, and applying a file from a stash asks
   first. Removing a worktree that isn't on a
   branch warns when some of its commits are on no branch or tag. A message typed while a commit runs is kept.
 - Git, only what you confirmed: Amend, Reset, Force Push and Skip stop if the commit, the remote branch or the changes are

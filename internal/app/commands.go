@@ -480,6 +480,7 @@ func buildCommands() []*Command {
 		{ID: "git.refreshWorktrees", Title: "刷新工作树", Group: "Git", Enabled: hasRepo, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().RefreshWorktrees(p0) })},
 		{ID: "git.pruneWorktrees", Title: "清理失效的工作树…", Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.Current(); return r != nil && r.HasWorktrees() }, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().PruneWorktrees(p0) })},
+		{ID: "git.optimize", Title: "优化仓库…", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(OptimizeWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Optimize(p0) })},
 	}...)
 
 	// 仓库：⌘1–9 切仓库，文件树和 Git 栏滚到它那一段（菜单里显示仓库名，见 menu.go）

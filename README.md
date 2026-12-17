@@ -53,7 +53,8 @@ about 79 MiB of memory when idle.
   resolve conflicts in the editor; and view a commit graph for one repo or the history of all repos merged by time.
   Merge, rebase (including interactive rebase), cherry-pick, stash, worktree and submodule operations are all
   available in the UI. Each repo's header in the Git panel has its own Pull and Push buttons and shows ahead / behind
-  commit counts.
+  commit counts. In a repo with tens of thousands of files or commits, "Optimize Repository…" in the Git menu makes refreshing
+  and the history faster by writing Git's own caches; it changes no files, commits or settings.
   In each repo the commit box sits at the top. Normally it is a single input line; the Commit button (a paper plane,
   whose tooltip says how many files it will commit) appears once you have typed a message. With nothing staged it
   commits all changes, untracked files included, and its ▾ holds Commit and Push, Amend last commit and Undo Last

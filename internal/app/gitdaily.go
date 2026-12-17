@@ -332,6 +332,35 @@ func (om OpsMod) Sync(r *Repo) {
 	}
 }
 
+// Optimize 给仓库写 git 自己的缓存（git.Optimize），大仓库的历史和刷新快几倍。写的是 .git，只在点了确认后做。
+func (om OpsMod) Optimize(r *Repo) {
+	if om.Blocked(OptimizeWhy(r)) {
+		return
+	}
+	label := i18n.T("优化仓库")
+	om.a.Ask(om.a.inRepo(r, label+i18n.Question()),
+		i18n.T("在 .git 里写两样 git 自己的缓存：提交图（翻历史、看一个文件的历史更快）和未跟踪文件的缓存（刷新更快）。不改文件、提交和 git 设置。有几万个文件或提交的仓库才明显，可能要几分钟，随时可以取消。"),
+		i18n.T("优化"), func() {
+			core.Go(repoScope(om.a, r), func(ctx context.Context) ([2][]string, error) {
+				graph, cache, err := git.Optimize(ctx, r.Root)
+				return [2][]string{graph, cache}, err
+			}, func(cmds [2][]string, err error) {
+				if err != nil {
+					om.a.Fail(i18n.Tf("%s失败", label), err)
+					return
+				}
+				o := &Op{Label: label, Cmd: opCmdLine(cmds[0]), Args: cmds[0], Slow: true, Rest: func(context.Context, string) ([]string, error) { return cmds[1], nil }}
+				o.Done = func(out string, err error) {
+					if err == nil {
+						out = "" // 里面只有 status 列的改动
+					}
+					om.opEnded(r, o, out, err, "", i18n.Tf("%s完成", label))
+				}
+				om.enqueue(r, o)
+			})
+		})
+}
+
 // stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原）：停下了（输出里有 CONFLICT，或 git 目录里
 // 有了进行中的记号）不算失败，输出栏照记，提示到横幅里接着做；真失败照常弹。check 同 Op.Check。
 func (om OpsMod) stopOp(r *Repo, label string, check func(ctx context.Context, root string) error, args ...string) {

@@ -54,6 +54,17 @@ func FetchWhy(r *Repo) string {
 	return ""
 }
 
+// OptimizeWhy 是"优化仓库"不能做的原因：正在优化 → 还没有提交。
+func OptimizeWhy(r *Repo) string {
+	switch {
+	case r.Queued(i18n.T("优化仓库")):
+		return i18n.T("正在优化")
+	case r.Extra.Head == "":
+		return i18n.T("还没有提交")
+	}
+	return ""
+}
+
 // PullWhy 是"拉取"不能做的原因：正在拉取 / 推送 → 有进行中的操作 → 没有上游 → 和上游一致（按上次抓取）。
 func PullWhy(r *Repo) string {
 	if why := busyWhy(r); why != "" {

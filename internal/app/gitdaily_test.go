@@ -432,6 +432,39 @@ func TestMergeKeepsIgnored(t *testing.T) {
 	}
 }
 
+// 优化仓库：点了确认才写，写的是 git 自己的两样缓存，设置、状态和工作区的文件都不变，之后的新文件照样看得见。
+func TestOptimize(t *testing.T) {
+	repo := testutil.NewRepo(t, "optimize")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("c1")
+	repo.Write("dir/new.txt", "没跟踪\n")
+	a, r, wait := dailyApp(t, repo)
+	graph := filepath.Join(repo.Root, ".git", "objects", "info", "commit-graph")
+	cached := func() bool { return strings.Contains(readFile(t, repo.Root, ".git/index"), "UNTR") }
+	config, status := readFile(t, repo.Root, ".git/config"), repo.Git("status", "--porcelain")
+	a.Exec("git.optimize")
+	if q := a.Win().Confirming(); q == nil || q.Danger || exists(graph) || cached() {
+		t.Fatalf("该先问：%+v", q)
+	}
+	a.Win().Accept()
+	wait("优化仓库", func() bool { return idle(r)() && a.Ws.Toast == "优化仓库完成" })
+	if !exists(graph) || !cached() {
+		t.Errorf("没写缓存：提交图 %v，未跟踪 %v", exists(graph), cached())
+	}
+	if got := readFile(t, repo.Root, ".git/config"); got != config {
+		t.Errorf("改了设置：%s", got)
+	}
+	if got := repo.Git("status", "--porcelain"); got != status {
+		t.Errorf("状态变了：%q，原来 %q", got, status)
+	}
+	repo.Write("dir/second.txt", "又一个\n")
+	repo.Write("top.txt", "又一个\n")
+	refresh(a, r, wait)
+	if r.Status.Untracked != 2 { // dir/ 和 top.txt
+		t.Errorf("之后新建的文件没看见：%+v", r.Status)
+	}
+}
+
 // 拉取带来一个这里忽略着的文件：git pull 不说一声就盖掉，所以抓完先核对。三种拉取方式、同步和全部拉取都停下来，文件原样；
 // 挪开了再拉就拉下来，reflog 里照样是 pull。
 func TestPullKeepsIgnored(t *testing.T) {

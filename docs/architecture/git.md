@@ -262,8 +262,8 @@ result into the `Repo`.
 - When something in `.git` changed, the history shown is reread only if a reference moved: `git.RefStamp` fingerprints
   HEAD, every branch / tag / remote branch, the config and the shallow boundary from the files themselves, and
   `reloadHistory` compares it with the one taken before the last read. Staging, or a `git status` that rewrites the index,
-  leaves it alone, so `git log` doesn't run; without a commit-graph it walks every commit for `--date-order` and is the
-  slowest command of a refresh. ⌘R always rereads, and so does a search (its dates can be relative to today).
+  leaves it alone, so `git log` doesn't run; without a commit-graph (Optimize Repository writes one) it walks every commit for
+  `--date-order` and is the slowest command of a refresh. ⌘R always rereads, and so does a search (its dates can be relative to today).
 - A refresh request that arrives during a read is recorded in `r.again`, and one more read runs after the current one
   finishes; reads never run concurrently.
 - The git reads of one refresh (status, branches, tags, `git.Extra`, worktrees) share a deadline,
@@ -311,6 +311,13 @@ matches `app/i/page.tsx`.
   commit yet, an upstream that is gone on the remote (merging the old remote branch would say "Already up to date"), an upstream
   without a remote-tracking branch, and the options `pull.ff=false`, `pull.autostash` and `submodule.recurse`. The output
   panel and the reflog say `git pull`.
+- Optimize Repository (`OpsMod.Optimize`, `git.Optimize`) writes two of Git's own caches, because the two slowest commands
+  of a refresh are `git status` and, in the history, `git log --date-order`: a commit-graph with changed paths, and the
+  untracked cache in the index. One `git -c core.untrackedCache=true status` is enough for the second: Git keeps the cache in the
+  index from then on, also through commits, switches, stashes and rebases, so no Git setting is changed. Grove's own reads run
+  with `GIT_OPTIONAL_LOCKS=0` and use it without ever writing it. It relies on the modification time of directories, which
+  some disks don't update, so `dirTimes` tries that first; and a clone without trees (`--filter=tree:0`) gets a commit-graph without
+  changed paths, which would fetch the trees one by one. The operation has no time limit (`Op.Slow`), only Cancel.
 - When `--autostash` can't put the changes back cleanly (pull, rebase onto, interactive rebase), git still exits with 0,
   leaves conflict markers in the files and keeps the original changes as a stash. `opDone` looks for that in the output
   (`autostashKept`, which knows the wording from before and since git 2.55) and says so in an alert; Pull All names those
