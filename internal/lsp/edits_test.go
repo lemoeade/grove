@@ -255,7 +255,7 @@ func TestClientCapabilitiesEdit(t *testing.T) {
 
 func TestServerCapabilitiesEdit(t *testing.T) {
 	var c ServerCapabilities
-	js := `{"renameProvider":{"prepareProvider":true},"codeActionProvider":{"codeActionKinds":["quickfix"],"resolveProvider":true},
+	js := `{"textDocumentSync":1,"renameProvider":{"prepareProvider":true},"codeActionProvider":{"codeActionKinds":["quickfix"],"resolveProvider":true},
 	"documentFormattingProvider":true,"executeCommandProvider":{"commands":["a","b"]}}`
 	if err := json.Unmarshal([]byte(js), &c); err != nil {
 		t.Fatal(err)

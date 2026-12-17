@@ -502,6 +502,37 @@ func TestFullSyncServer(t *testing.T) {
 	}
 }
 
+// TestNoSyncServer：服务器说不要文档（没写 textDocumentSync，或者 0）时什么都不发；只要打开、关闭（change 是 0）时不发改动。
+// 这样的服务器不知道缓冲区里现在的文字，不让它格式化。
+func TestNoSyncServer(t *testing.T) {
+	for _, c := range []struct {
+		without string
+		open    int // 收到几次 didOpen、didClose
+	}{{"textDocumentSync", 0}, {"textDocumentSync.change", 1}} {
+		t.Run(c.without, func(t *testing.T) {
+			_, s, f, r1 := ready(t, lsptest.Config{Without: []string{c.without}})
+			p := filepath.Join(r1, "x.go")
+			s.Open(doc("w", "A", p, r1, 1, "abc\n"))
+			s.Change(doc("w", "A", p, r1, 2, "abcd\n"))
+			d := doc("w", "A", p, r1, 3, "abcde\n")
+			s.Save(d)
+			if _, err := s.Hover(bg, d, 0); err != nil {
+				t.Fatal(err) // 别的请求照发
+			}
+			if _, err := s.Formatting(bg, d, lsp.FormatOptions{}); !errors.Is(err, lsp.ErrUnsupported) || s.Features().Formatting {
+				t.Fatalf("格式化：%v", err)
+			}
+			s.Close("A", p)
+			if _, err := s.WorkspaceSymbols(bg, "x"); err != nil { // 排在前面那些通知后面
+				t.Fatal(err)
+			}
+			if o, ch, cl := f.Count(lsp.MethodDidOpen), f.Count(lsp.MethodDidChange), f.Count(lsp.MethodDidClose); o != c.open || ch != 0 || cl != c.open {
+				t.Fatalf("didOpen %d didChange %d didClose %d，要 %d 0 %d", o, ch, cl, c.open, c.open)
+			}
+		})
+	}
+}
+
 // ---- 文件监视 ----
 
 func TestWatchedFiles(t *testing.T) {

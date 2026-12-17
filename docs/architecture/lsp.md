@@ -396,6 +396,10 @@ its fast path compares only the buffer pointer, version and path. The first time
 - **Full text** is sent instead when the server wants full sync, or when the text last sent belongs to another holder of
   the same file (two windows with the file open each register their own buffer; the server gets the text of whichever
   changed or asked last), so the server's copy and the base of the diff can never disagree.
+- **Nothing** is sent to a server that doesn't ask for it: with `change` 0 (or no `textDocumentSync` at all) there is no
+  `didChange`, and without `openClose` no `didOpen` / `didClose` either. Such a server works from what it was given at open or
+  from the disk, so Grove doesn't let it format a buffer (its edits would land in text it hasn't seen); its other edits go
+  through the version and "unsaved changes" checks of [Write operations](#write-operations).
 
 Every server attached to the document (primary and additional) gets its own `didOpen`, `didChange`, `didSave` and
 `didClose`; each keeps its own copy and diff base, so one server's sync mode doesn't affect the other's. When an

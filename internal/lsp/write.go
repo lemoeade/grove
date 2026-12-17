@@ -453,13 +453,16 @@ type formattingOptionsWire struct {
 	TrimFinalNewlines      bool `json:"trimFinalNewlines,omitempty"`
 }
 
+// formats 说明服务器能不能格式化缓冲区里的文字：不收改动（同步方式 0）的按旧的文字算，它给的改动用到缓冲区上就错位了。
+func (c ServerCapabilities) formats() bool { return c.FormattingProvider && c.Sync.Kind > 0 }
+
 // Formatting 格式化 d（整份）。服务器回 null 或空数组是不用改。见 requests.go 开头的约定。
 func (s *Server) Formatting(ctx context.Context, d Doc, o FormatOptions) (Formatting, error) {
 	if o.TabSize <= 0 {
 		o.TabSize = 4
 	}
 	var raws []json.RawMessage
-	_, enc, _, err := s.callRaw(ctx, &d, MethodFormatting, func(c ServerCapabilities) bool { return c.FormattingProvider },
+	_, enc, _, err := s.callRaw(ctx, &d, MethodFormatting, ServerCapabilities.formats,
 		func(uri DocumentURI, _ Encoding) any {
 			return formattingParams{TextDocument: TextDocumentIdentifier{URI: uri}, Options: formattingOptionsWire(o)}
 		}, &raws)
