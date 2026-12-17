@@ -231,28 +231,53 @@ func TestSessionFeed(t *testing.T) {
 	show(t, c2).waitText(t, "old-output-1")
 }
 
-// 回滚很长（设置里最多 1000 MB）时接上的第一帧比一个窗口能积压的还大：照样接得上、一行不少，不当成卡住的窗口断开。
+// 回滚很长（设置里最多 1000 MB）时接上的第一帧比一个窗口能积压的还大：照样接得上、一行不少，不当成卡住的窗口断开，
+// 还没读完那一帧 shell 又有输出也不断；Hello 不等整个回滚画成一帧（窗口等 Hello 有时限，慢机器上会等不到）。
 func TestAttachLongScrollback(t *testing.T) {
 	old := clientMaxBytes
 	clientMaxBytes = 64 << 10
 	t.Cleanup(func() { clientMaxBytes = old })
 	_, sock := startServer(t, -1)
-	req := shReq(t)
-	var feed strings.Builder
-	for i := range 5000 {
-		fmt.Fprintf(&feed, "old-output-%05d %s\r\n", i, strings.Repeat("=", 60))
+	open := func(lines int) *Conn {
+		t.Helper()
+		req := shReq(t)
+		req.Scrollback = 256 << 20
+		var feed strings.Builder
+		for i := range lines {
+			fmt.Fprintf(&feed, "old-output-%05d %s\r\n", i, strings.Repeat("=", 60))
+		}
+		req.Feed = []byte(feed.String())
+		c, err := New(sock, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
 	}
-	req.Feed = []byte(feed.String())
-	c, err := New(sock, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := show(t, c)
+	v := show(t, open(5000))
 	v.typeLine(t, "echo new-$((2+3))")
 	v.waitText(t, "new-5")
 	if txt := v.term.Text(); !strings.Contains(txt, "old-output-00000") || !strings.Contains(txt, "old-output-04999") {
 		t.Fatalf("回滚不全：%d 字节", len(txt))
 	}
+
+	big := open(50000)
+	big.Close()
+	waitFor(t, "断开", func() bool { // 开的时候那一帧画完了：不然等的是它
+		return slices.ContainsFunc(mustList(t, sock), func(in Info) bool { return in.Sid == big.Hello.Sid && !in.Attached })
+	})
+	start := time.Now()
+	c, err := Attach(sock, AttachReq{Sid: big.Hello.Sid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hello := time.Since(start)
+	v = show(t, c)
+	waitFor(t, "第一帧", func() bool { return v.term.Text() != "" })
+	if frame := time.Since(start); hello > frame/2 {
+		t.Errorf("Hello 等了 %v，第一帧 %v：等的是画那一帧", hello, frame)
+	}
+	v.typeLine(t, "echo new-$((2+3))")
+	v.waitText(t, "new-5")
 }
 
 // 窗口的大小经 ResizePixels 给 termd，termd 换了大小发 resized，窗口的终端跟着换；shell 看到新大小。

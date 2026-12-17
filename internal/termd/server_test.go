@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -122,27 +123,31 @@ func TestSilentClient(t *testing.T) {
 	}
 }
 
-// TestSlowClientDisconnected：慢客户端待写队列超过 clientMaxBytes 时主动断开，防止撑爆内存。
-func TestSlowClientDisconnected(t *testing.T) {
+// 窗口不读时 shell 一直输出：积压到 clientMaxBytes 就不再给它画新的（撑不爆内存），也不断开；读起来以后接着收到最新的屏幕。
+func TestSlowClientHeld(t *testing.T) {
 	oldCap := clientMaxBytes
 	clientMaxBytes = 16 << 10
 	t.Cleanup(func() { clientMaxBytes = oldCap })
-
-	r, w := net.Pipe()
-	defer r.Close()
-	defer w.Close()
-	cl := newClient(w)
-	defer cl.close()
-
-	payload := bytes.Repeat([]byte("z"), 4<<10)
-	for range 16 {
-		cl.send(frameOutput, payload)
+	s, sock := startServer(t, -1)
+	c, err := New(sock, shReq(t))
+	if err != nil {
+		t.Fatal(err)
 	}
-	select {
-	case <-cl.done:
-	case <-time.After(time.Second):
-		t.Fatal("超过 clientMaxBytes 后慢客户端没有被断开")
+	se := s.get(c.Hello.Sid)
+	if _, err := c.Write([]byte("i=0; while [ $i -lt 20000 ]; do i=$((i+1)); echo line-$i-$i-$i-$i-$i-$i; done; echo end-$((2+3))\r")); err != nil {
+		t.Fatal(err)
 	}
+	waitFor(t, "shell 输出完", func() bool { return strings.Contains(se.term.Text(), "end-5") })
+	se.mu.Lock()
+	cl := se.cl
+	se.mu.Unlock()
+	if cl == nil {
+		t.Fatal("读得慢的窗口被断开了")
+	}
+	if q := cl.queued.Load(); q > 4<<20 {
+		t.Errorf("积压了 %d 字节", q)
+	}
+	show(t, c).waitText(t, "end-5")
 }
 
 // TestStuckClientClosed：对端卡住不读时，writeLoop 写超时和 end() 宽限都能及时关闭套接字，

@@ -227,6 +227,10 @@ panes run in the terminal background process termd, and terminals in the window 
   `ErrSendBusy`, and Kill / Detach / Close are queued as the last frame (Close flushes what's queued first). When the
   stream from termd ends (termd stopped or crashed, or `frameGone`), `Read` closes the connection itself, so a pane that
   stays on screen after termd went away doesn't keep the socket and the writer goroutine.
+- Long scrollbacks: attaching answers `Hello` before drawing the first frame, which carries the whole scrollback (seconds for
+  tens of MB) and so must not count against the client's 5 s wait. A window that hasn't read what was sent yet isn't
+  disconnected: past `clientMaxBytes` (32 MB) of unread frames the session stops drawing for it (`behind`) and later sends
+  one frame with everything that changed. Only a write that makes no progress for 5 s ends the connection.
 - A session allows only one connection at a time: a new connection replaces the old one, which receives `frameGone "kicked"`, and
   that window's pane shows "This terminal was attached in another window".
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
