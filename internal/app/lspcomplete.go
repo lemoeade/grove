@@ -18,12 +18,11 @@ import (
 
 // 这个文件是语言服务器的补全。按词补全（wordcomplete.go）照旧先给片段和词，服务器开着、就绪时同时问它：
 //   - LSPCompleteTimeout 以内回来、还是同一个起点、之间只打了字，就把列表换成合并的：服务器的（按 sortText）在前，
-//     片段其次，词里和服务器的名字重复的拿掉，一共不超过 lspComplMax 个。ged 上列表关了、换了起点的不换；
-//     mygo 的编辑器看不到列表开没开（见 docs/architecture/lsp.md 的降级）。
+//     片段其次，词里和服务器的名字重复的拿掉，一共不超过 lspComplMax 个。列表关了、换了起点的不换。
 //   - 服务器的触发字符（gopls 的 "."）后面起点是空的也问。
 //   - 服务器说列表不全（isIncomplete，gopls 总是这样）时，接着打字每一键重新问（CompletionTrigger.Incomplete）。
 //   - 接一项：主改动和 additionalTextEdits（自动加 import）一次 Buf.Edit 做完，一步撤销，只改内存；片段语法走
-//     Grove 的片段引擎（跳位会话）。mygo 的编辑器自己接，接完 LSPTick 事后认出来再补上别处的改动（第二步撤销）。
+//     Grove 的片段引擎（跳位会话）。
 //   - 选中的那项要文档时 Resolve（gopls 没有 resolve，ErrUnsupported 是正常的）。
 // 打字以外的改动（撤销、粘贴、别处改了）和光标离开起点都让在等的结果作废。
 
@@ -59,7 +58,6 @@ type lspCompl struct {
 	resCur     int // 那次请求时的光标和长度（服务器的偏移按那份文本算）
 	resN       int
 	resPre     string // 那次请求时起点到光标的字（之后只打了字的话现在起点到光标以它开头）
-	resVer     uint64 // 合并进列表时的版本（mygo 事后认接受用）
 }
 
 // lspComplEntry 是列表里服务器给的一项。
@@ -156,11 +154,7 @@ func (lm LSPMod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Comp
 	}
 	seq := c.seq.Next()
 	ws := wsScope(lm.a)
-	baseCtx := ws.Ctx
-	if baseCtx == nil {
-		baseCtx = context.Background()
-	}
-	ctx, cancel := context.WithCancel(baseCtx)
+	ctx, cancel := context.WithCancel(ws.Ctx)
 	c.cancel = cancel
 	doc := lm.lspDoc(d, reg)
 	c.reqVer = doc.Version
@@ -196,8 +190,7 @@ func (lm LSPMod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Comp
 			// 快速连打时后台请求可能晚于新版 Change / DocumentSymbols 进入服务器导致 ErrEditVersion；
 			// 若仍处于同一词输入且列表未关闭，按最新快照重发一次，避免补全悄无声息丢失
 			if errors.Is(err, lsp.ErrEditVersion) && d.Buf.Version() > doc.Version &&
-				lspComplFresh(d, start, off, n0, pre) &&
-				!(d.UsingEd() && (shown && PopupsOf(d).Compl == nil || PopupsOf(d).Compl != nil && PopupsOf(d).Compl.Start != start)) {
+				lspComplFresh(d, start, off, n0, pre) && !complListGone(d, start, shown) {
 				if reg, _ := lm.lspComplReady(d); reg != nil {
 					cur := d.Caret()
 					nextTr := tr
@@ -210,14 +203,17 @@ func (lm LSPMod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.Comp
 			}
 			return // 出错、超时：片段和词已经在列表里了
 		}
-		if !lspComplFresh(d, start, off, n0, pre) {
+		if !lspComplFresh(d, start, off, n0, pre) || complListGone(d, start, shown) {
 			return
-		}
-		if d.UsingEd() && (shown && PopupsOf(d).Compl == nil || PopupsOf(d).Compl != nil && PopupsOf(d).Compl.Start != start) {
-			return // 列表关了（Esc、打了别的字）、换了起点
 		}
 		lm.lspShowCompletions(d, res, ents, off, n0, pre)
 	})
+}
+
+// complListGone 是补全列表关了（Esc、打了别的字）或换了起点；shown 是发请求时列表开着。
+func complListGone(d *docs.Doc, start int, shown bool) bool {
+	cl := PopupsOf(d).Compl
+	return cl == nil && shown || cl != nil && cl.Start != start
 }
 
 // lspComplFresh 是发请求以后只打了字：一个光标，在起点之后、同一行，长度和光标挪得一样多（改动都在光标处），
@@ -343,7 +339,7 @@ func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]
 func (lm LSPMod) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspComplEntry, cur0, n0 int, pre string) {
 	c := &lm.a.Ws.lsps.compl
 	items, byKey := mergeCompletions(ents, c.local[:c.nsnip], c.local[c.nsnip:])
-	c.items, c.shown, c.incomplete, c.resCur, c.resN, c.resPre, c.resVer = byKey, items, res.Incomplete, cur0, n0, pre, d.Buf.Version()
+	c.items, c.shown, c.incomplete, c.resCur, c.resN, c.resPre = byKey, items, res.Incomplete, cur0, n0, pre
 	if len(items) == 0 {
 		return
 	}
@@ -381,14 +377,8 @@ func (lm LSPMod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bo
 		en = cur + en0 - c.resCur
 	}
 	en = min(en, n)
-	txt, ex := e.text, e.ex
-	if e.it.Snippet {
-		indent, unit := lm.snipIndent(d, st)
-		ex = snippets.Expand(e.it.InsertText, indent, unit)
-		txt = ex.Text
-	}
 	edits, shift := lspExtraEdits(e.it.AdditionalEdits, st, c.resCur, en0, cur, n)
-	edits = append(edits, text.Edit{Start: st, End: en, Text: txt})
+	edits = append(edits, text.Edit{Start: st, End: en, Text: e.text})
 	slices.SortFunc(edits, func(a, b text.Edit) int {
 		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End))
 	})
@@ -396,10 +386,10 @@ func (lm LSPMod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bo
 	SnippetsOf(d).Offer, lm.a.Ws.lsps.words.offer = nil, nil
 	d.Buf.Edit(edits...)
 	at := st + shift
-	if e.it.Snippet && len(ex.Stops) > 0 {
-		lm.startSnippet(d, at, ex)
+	if e.it.Snippet && len(e.ex.Stops) > 0 {
+		lm.startSnippet(d, at, e.ex)
 	} else {
-		d.Select(at+len(txt), at+len(txt))
+		d.Select(at+len(e.text), at+len(e.text))
 	}
 	return true
 }
@@ -538,22 +528,16 @@ func (lm LSPMod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 	})
 }
 
-// lspComplTick 是 LSPTick 里补全的那份：这一帧刚打了字（typed 是打的字，没打为 ""）。
-//   - 服务器上次说不全、列表还开着（同一个起点）：重新问（TriggerKind 3）。
-//   - mygo 的编辑器：打了服务器的触发字符而它自己不认（它只认 . : >）时替它要补全；接了服务器给的一项时事后补上
-//     additionalTextEdits（第二步撤销）、开跳位会话。
-func (lm LSPMod) lspComplTick(d *docs.Doc, changed, typing bool, typed string, prev lspTick) {
+// lspComplTick 是 LSPTick 里补全的那份（typed 是这一帧打的字，没打为 ""）：服务器上次说不全、列表还开着（同一个起点）时
+// 重新问（TriggerKind 3），打字以外的改动作废在等的。
+func (lm LSPMod) lspComplTick(d *docs.Doc, changed, typing bool, typed string) {
 	c := &lm.a.Ws.lsps.compl
 	if !changed {
 		return
 	}
-	cur := d.Caret()
-	if !d.UsingEd() && c.d == d && c.items != nil && c.buf == d.Buf && lm.lspMygoAccepted(d, typing, typed, prev) {
-		return
-	}
 	if !typing {
 		if c.d == d {
-			// 打字以外的改动（撤销、粘贴、别处改了）：在等的、合并了的都作废。ged 上列表里还摆着服务器的那批时连列表一起关：
+			// 打字以外的改动（撤销、粘贴、别处改了）：在等的、合并了的都作废。列表里还摆着服务器的那批时连列表一起关：
 			// 留着的话接一项对不上 c.items，走通用的“换掉起点到光标”，additionalTextEdits（加 import）和片段会话就丢了
 			if cl := PopupsOf(d).Compl; c.items != nil && cl != nil && cl.Start == c.start {
 				PopupsOf(d).CloseCompl()
@@ -562,66 +546,18 @@ func (lm LSPMod) lspComplTick(d *docs.Doc, changed, typing bool, typed string, p
 		}
 		return
 	}
-	if c.d == d && c.items != nil && c.incomplete && c.reqVer != d.Buf.Version() && cur >= c.start && isIdentText(typed) && typed != "" {
-		if !lspComplFresh(d, c.start, c.resCur, c.resN, c.resPre) {
-			return
-		}
-		if d.UsingEd() && (PopupsOf(d).Compl == nil || PopupsOf(d).Compl.Start != c.start) {
+	if cur := d.Caret(); c.d == d && c.items != nil && c.incomplete && c.reqVer != d.Buf.Version() && cur >= c.start && isIdentText(typed) && typed != "" {
+		if !lspComplFresh(d, c.start, c.resCur, c.resN, c.resPre) || complListGone(d, c.start, true) {
 			return
 		}
 		if reg, _ := lm.lspComplReady(d); reg != nil {
 			lm.lspAskCompletion(d, reg, cur, lsp.CompletionTrigger{Incomplete: true}, true)
 		}
-		return
-	}
-	if !d.UsingEd() && typed != "" && !strings.ContainsAny(typed, ".:>") && !isIdentText(typed) && lm.CompletionTrigger(d, typed) {
-		lm.Complete(d, text.CompletionRequest{Offset: cur, Version: d.Buf.Version()})
 	}
 }
 
-// lspMygoAccepted 认 mygo 的编辑器接了服务器给的一项：起点到光标正好是那项插的字、之间只在光标处改过，而且不是一个字
-// 一个字打出来的（打完一个整词和接它分不出来时当作打的，不补别处的改动）。认出来了补上别处的改动、开跳位会话。
-func (lm LSPMod) lspMygoAccepted(d *docs.Doc, typing bool, typed string, prev lspTick) bool {
-	c := &lm.a.Ws.lsps.compl
-	cur, n := d.Caret(), d.Buf.Len()
-	if len(d.Selections()) != 1 || n-c.resN != cur-c.resCur || cur < c.start || cur > n {
-		return false
-	}
-	if typing && utf8.RuneCountInString(typed) == 1 && isIdentText(typed) {
-		return false
-	}
-	if prev.buf == d.Buf && prev.cur == cur && prev.n == n {
-		return false
-	}
-	word := d.Buf.Slice(c.start, cur)
-	if word == "" {
-		return false
-	}
-	for _, e := range c.items {
-		if e.text != word {
-			continue
-		}
-		start := c.start
-		en0 := max(c.resCur, max(e.it.End, e.it.ReplaceEnd))
-		edits, shift := lspExtraEdits(e.it.AdditionalEdits, start, c.resCur, en0, cur, n)
-		lm.lspCancelCompl()
-		SnippetsOf(d).Offer, lm.a.Ws.lsps.words.offer = nil, nil
-		if len(edits) > 0 {
-			d.Buf.Edit(edits...)
-		}
-		at := start + shift
-		if e.it.Snippet && len(e.ex.Stops) > 0 {
-			lm.startSnippet(d, at, e.ex)
-		} else if shift != 0 {
-			d.Select(at+len(e.text), at+len(e.text))
-		}
-		return true
-	}
-	return false
-}
-
-// LSPTick 每帧（画编辑器前，跟着 SnipTick、CompleteTick）跟上 d：认出这一帧是不是打字，补全不全时接着问、mygo 上事后认
-// 接受（lspComplTick），签名帮助的触发、跟着打字重新问和关（lspSigTick），大纲换成服务器的（lspOutlineTick）。
+// LSPTick 每帧（画编辑器前，跟着 SnipTick、CompleteTick）跟上 d：认出这一帧是不是打字，补全不全时接着问
+// （lspComplTick），签名帮助的触发、跟着打字重新问和关（lspSigTick），大纲换成服务器的（lspOutlineTick）。
 // 没开语言服务器时什么都不做。
 func (lm LSPMod) LSPTick(d *docs.Doc) {
 	if !lm.a.Ws.lsps.subbed || d == nil || d.Buf == nil || !d.IsFile() {
@@ -651,7 +587,7 @@ func (lm LSPMod) LSPTick(d *docs.Doc) {
 		}
 	}
 	t.ver, t.cur, t.n = ver, cur, n
-	lm.lspComplTick(d, changed, typing, typed, prev)
+	lm.lspComplTick(d, changed, typing, typed)
 	lm.lspSigTick(d, changed, typing, typed, prev)
 	lm.lspOutlineTick(d)
 }

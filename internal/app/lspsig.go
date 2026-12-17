@@ -16,8 +16,7 @@ import (
 //   - ⇧⌘Space（editor.signatureHelp）手动开；打了服务器的触发字符（gopls 的 "(" ","）自动开。
 //   - 开着时接着打字、光标在调用里挪，重新问（Retrigger），跟上正在填的参数。
 //   - 按 Esc、光标出了这个调用（callOpen 换了）、打字以外的改动（撤销、粘贴、别处改了）关掉。
-//   - ged 上是 d.EdTip（Keyboard：指针离开编辑器不关）；mygo 的编辑器由界面交给 State.ShowHover（它在打字、点击、Esc 时自己关，
-//     下一次结果回来再开，见 docs/architecture/lsp.md 的降级）。
+//   - 提示挂在 Popups.Tip 上（Keyboard：指针离开编辑器不关）。
 // 没开语言服务器、没就绪、它不支持时命令灰着（SignatureWhy），自动的也不触发。
 
 // SigTip 是签名帮助提示的 Body：界面按 SignatureInfo 画（每帧按最新的结果）。
@@ -31,14 +30,12 @@ type lspSig struct {
 	buf      *text.Buffer
 	seq      core.Latest
 	cancel   context.CancelFunc
-	active   bool // 开着（或在等第一次结果）
-	explicit bool // 是命令开的（没有结果时提示一声）
-	open     int  // 调用的 "(" 在哪
-	has      bool // 有结果
-	res      lsp.SignatureHelp
-	srv      string
-	tip      *docs.Tip     // ged 上显示着的那个提示（被别的换掉就是关了）
-	info     SignatureInfo // 缓存已去 Markdown 标记的签名说明，避免每帧重跑正则
+	active   bool          // 开着（或在等第一次结果）
+	explicit bool          // 是命令开的（没有结果时提示一声）
+	open     int           // 调用的 "(" 在哪
+	has      bool          // 有结果
+	info     SignatureInfo // 结果（去掉了 Markdown 标记）
+	tip      *docs.Tip     // 显示着的那个提示（被别的换掉就是关了）
 }
 
 // lspCloseSig 关掉签名帮助（在等的请求作废）。
@@ -163,8 +160,7 @@ func (lm LSPMod) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 			lm.lspCloseSig()
 			return
 		}
-		s.res, s.has, s.srv = res, true, srv.Name()
-		s.info = buildSignatureInfo(res, s.srv)
+		s.has, s.info = true, buildSignatureInfo(res, srv.Name())
 		lm.lspShowSig(d)
 	})
 }
@@ -224,11 +220,8 @@ func buildSignatureInfo(res lsp.SignatureHelp, srv string) SignatureInfo {
 // SignatureInfo 是 d 上的签名帮助；没开着、还没结果 ok 为 false。
 func (lm LSPMod) SignatureInfo(d *docs.Doc) (SignatureInfo, bool) {
 	s := &lm.a.Ws.lsps.sig
-	if !s.active || !s.has || s.d != d || len(s.res.Signatures) == 0 {
+	if !s.active || !s.has || s.d != d {
 		return SignatureInfo{}, false
-	}
-	if s.info.Count == 0 {
-		s.info = buildSignatureInfo(s.res, s.srv)
 	}
 	return s.info, true
 }
@@ -243,7 +236,7 @@ func (lm LSPMod) lspSigTick(d *docs.Doc, changed, typing bool, typed string, pre
 			lm.lspCloseSig()
 		case changed && !typing:
 			lm.lspCloseSig() // 撤销、粘贴、别处改了
-		case s.tip != nil && d.UsingEd() && PopupsOf(d).Tip != s.tip:
+		case s.tip != nil && PopupsOf(d).Tip != s.tip:
 			lm.lspCloseSig() // 被悬停换掉了、Esc 关了
 		case changed || cur != prev.cur:
 			open := callOpen(d.Buf, cur)

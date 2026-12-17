@@ -95,7 +95,6 @@ func TestLSPDiagnosticsAfterRepoRemoved(t *testing.T) {
 func TestLSPCompletionNonTypingClosesList(t *testing.T) {
 	src := "package main\n\nfunc main() {\n\tPri\n}\n"
 	a, wait, d, _ := featApp(t, lsptest.Config{Completions: []lsptest.Completion{{Label: "Println", Import: "fmt"}}}, src)
-	useGed(d)
 	cursorAt(t, d, "\tPri\n", 4)
 	a.LSP().LSPTick(d)
 	a.LSP().Complete(d, complReq(d, "Pri"))
