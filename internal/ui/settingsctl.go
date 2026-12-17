@@ -286,6 +286,21 @@ func eachRow(n func() int, row func(i int)) {
 	}), func(i int) int { return i }, row)
 }
 
+// removeButton 是表里一行的"移除"。双击只算一下：第二下时这一行没了，鼠标底下已经是挪上来的下一行。
+func removeButton(fn func()) wui.Element {
+	again := false
+	return wui.Button(i18n.T("移除")).OnPointer(func(ev wui.PointerEvent) {
+		if ev.Kind == wui.PointerPress {
+			again = ev.Clicks > 1
+		}
+	}).OnClick(func() {
+		if !again {
+			fn()
+		}
+		again = false
+	})
+}
+
 // webHosts 是 Git 页的"网页风格"表：一行一台主机 → 风格（下拉五种）、"移除"；最后"添加主机"，
 // 当前仓库的主机还没列就先填它。没列的主机按名字认（git.KindOf）。
 func (t settingsTable) webHosts(f settingField, current func() *app.Repo) {
@@ -304,10 +319,10 @@ func (t settingsTable) webHosts(f settingField, current func() *app.Repo) {
 					t.set.SetWebHostKind(i, v)
 					t.done()
 				}), func() []string { return workspace.WebKinds }, named(webKindNames)).Style(s.MinWidth(150))
-				wui.Button(i18n.T("移除")).Tooltip(read(func() string { return i18n.Tf("从网页风格表里拿掉 %s", host().Host) })).OnClick(func() {
+				removeButton(func() {
 					t.set.RemoveWebHost(i)
 					t.done()
-				})
+				}).Tooltip(read(func() string { return i18n.Tf("从网页风格表里拿掉 %s", host().Host) }))
 			})
 			return
 		})
@@ -382,10 +397,10 @@ func (t settingsTable) termProfile(i int) {
 			Placeholder(i18n.T("名字")).Label(i18n.T("配置的名字")).Style(s.Width(100))
 		t.input(func() string { return get().Shell }, func(v string) { t.set.SetProfileShell(i, v) }).
 			Placeholder("/opt/homebrew/bin/fish").Label(i18n.T("命令")).Style(s.Width(152))
-		wui.Button(i18n.T("移除")).Tooltip(read(func() string { return i18n.Tf("从其他配置里拿掉 %s", name()) })).OnClick(func() {
+		removeButton(func() {
 			t.set.RemoveTermProfile(i)
 			t.done()
-		})
+		}).Tooltip(read(func() string { return i18n.Tf("从其他配置里拿掉 %s", name()) }))
 	})
 	args := t.joined(func() []string { return get().Args }, func(args []string) string {
 		out := make([]string, len(args))
@@ -460,10 +475,10 @@ func (tt toolTable) row(f settingField, lang string) {
 			tt.t.input(func() string { return tt.cmds()[lang] }, func(v string) { tt.set(lang, v, builtin) }). // 有内置默认的空着是回到默认（拿掉这一项）
 																Placeholder(def).Label(tt.what(lang)).Style(s.Width(260)) // 自己有名字（"Go 的格式化命令"），不拿语言名当标签
 			if !builtin {
-				wui.Button(i18n.T("移除")).Tooltip(tt.removeTip(lang)).OnClick(func() {
+				removeButton(func() {
 					tt.remove(lang)
 					tt.t.done()
-				})
+				}).Tooltip(tt.removeTip(lang))
 			}
 		})
 		return

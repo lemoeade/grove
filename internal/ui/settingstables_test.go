@@ -119,14 +119,21 @@ func TestWebHostTable(t *testing.T) {
 	mustClick(t, st, "添加主机")
 	a.SettingsInput().SetWebHost(1, "git.two.test")
 	st.Frame()
-	if err := st.Click("移除"); err != nil { // 头一个
-		t.Fatal(err)
+	x, ok := st.Find("移除") // 头一个
+	if !ok {
+		t.Fatal("没有移除按钮")
 	}
+	st.ClickCount(x.Center(), 1)
+	st.ClickCount(x.Center(), 2) // 双击的第二下：第二台已经挪到了鼠标底下，不能跟着没了
 	st.Frame()
 	if h := uitest.Settings(a).WebHosts; len(h) != 1 || h[0].Host != "git.two.test" {
 		t.Fatalf("移掉第一台后 %+v", h)
 	}
 	if in, ok := st.Access("主机"); !ok || in.Value != "git.two.test" {
 		t.Fatalf("移掉第一台后框里是 %q", in.Value)
+	}
+	st.ClickCount(x.Center(), 1)
+	if h := uitest.Settings(a).WebHosts; len(h) != 0 {
+		t.Fatalf("再点一次该移掉第二台 %+v", h)
 	}
 }

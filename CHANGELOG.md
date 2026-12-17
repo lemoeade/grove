@@ -121,7 +121,7 @@ What changed in each version, newest first.
   if another merge or rebase is under way by then, and removing a worktree if it got new commits or changes.
 - Staging hunks or lines of a file with CRLF line endings that Git stores with LF no longer mixes the two. When Git
   converts a file in another way (encoding, LFS or other filters, mixed line endings), Grove says so and stages it only
-  as a whole: a single hunk used to corrupt the staged version.
+  as a whole: a single hunk used to corrupt the staged version. Staging from the peek card follows the same rules.
 - Staging, unstaging or discarding ten thousand files at once no longer fails with "argument list too long", and the
   window stays responsive with thousands of changes while one of them is selected.
 - Unstage works before the first commit, a failed SSH clone shows the actual reason, and repositories whose folder name
@@ -174,6 +174,7 @@ What changed in each version, newest first.
   edited. Their spinner no longer sticks, one malformed message no longer ends the connection, and a server that asks
   for no documents isn't sent any. Failed renames, code actions and formatting say what went wrong in the language of
   the interface.
+- Double-clicking Remove in the Settings tables no longer removes the row below as well.
 - Accepting a completion right away no longer loses its import when the server sends that later (TypeScript does). Go to
   Definition, references and renames hit the right place in files that aren't open and start with a byte order mark or
   have CR line endings.
