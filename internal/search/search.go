@@ -83,6 +83,21 @@ func (q Query) MaxSize() int64 {
 	return MaxFileSize
 }
 
+// Filter 编译 q 的包含 / 排除，返回的函数是按它们搜不搜仓库 repo 里的 path。
+func (q Query) Filter() (func(repo, path string) bool, error) {
+	inc, err := globs.Compile(q.Include)
+	if err != nil {
+		return nil, err
+	}
+	exc, err := globs.Compile(q.Exclude)
+	if err != nil {
+		return nil, err
+	}
+	return func(repo, path string) bool {
+		return (len(inc) == 0 || inc.Match(repo, path)) && !exc.Match(repo, path)
+	}, nil
+}
+
 // Match 是一处匹配。Line、Col 从 0 起，Col 和 Span 是解码后文字里的 UTF-8 字节（= 编辑器缓冲区里的位置，
 // 开头的 BOM 不算）；Span 是整个匹配（替换用它），跨行时里面的 \r\n 有 CR 个（编辑器缓冲区里没有 \r：
 // 选中、在缓冲区里核对按 BufLen）。Len 是 Preview 里从 PreviewCol 起标出来的长度：一行内的匹配就是它的字节数，
@@ -158,11 +173,7 @@ func run(ctx context.Context, roots []Root, q Query) Result {
 
 // candidates 是按 q 要搜的文件，按仓库、路径排好；cut 是被忽略的文件太多、没列全。
 func candidates(ctx context.Context, roots []Root, q Query) (jobs []job, cut bool, err error) {
-	inc, err := globs.Compile(q.Include)
-	if err != nil {
-		return nil, false, err
-	}
-	exc, err := globs.Compile(q.Exclude)
+	wants, err := q.Filter()
 	if err != nil {
 		return nil, false, err
 	}
@@ -181,7 +192,7 @@ func candidates(ctx context.Context, roots []Root, q Query) (jobs []job, cut boo
 			if r.Sub != "" && !strings.HasPrefix(p, r.Sub+"/") {
 				continue
 			}
-			if (len(inc) == 0 || inc.Match(r.Name, p)) && !exc.Match(r.Name, p) {
+			if wants(r.Name, p) {
 				jobs = append(jobs, job{r, p})
 			}
 		}

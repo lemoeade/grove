@@ -342,6 +342,39 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 		t.Errorf("结果 %s", where(s))
 	}
 
+	// 换了条件再撤销：写回的文件不在现在的条件、范围里就不插进结果（接着全部替换会改到它）
+	r.Write("sub/a.txt", "foo\n")
+	searchFor(t, a, wait, search.Query{Text: "foo", Include: "a.txt"})
+	a.Search().ReplaceAll()
+	confirm(t, a, wait, "把 2 处换成 “bar”？")
+	searchFor(t, a, wait, search.Query{Text: "foo", Include: "d.txt"})
+	a.Search().UndoReplace()
+	confirm(t, a, wait, "撤销上次替换？")
+	if read("a.txt") != "foo\n" || where(s) != "d.txt:0:0" {
+		t.Errorf("包含 d.txt：a %q，结果 %s", read("a.txt"), where(s))
+	}
+	searchFor(t, a, wait, search.Query{Text: "foo", Include: "a.txt"})
+	a.Search().ReplaceAll()
+	confirm(t, a, wait, "把 2 处换成 “bar”？")
+	s.Scope = &SearchScope{Root: r.Root, Repo: "demo", Dir: "sub"}
+	searchFor(t, a, wait, search.Query{Text: "foo"})
+	a.Search().UndoReplace()
+	confirm(t, a, wait, "撤销上次替换？")
+	if where(s) != "sub/a.txt:0:0" {
+		t.Errorf("范围 sub：结果 %s", where(s))
+	}
+	s.Scope = &SearchScope{Root: r.Root, Repo: "demo"} // 整个仓库
+	searchFor(t, a, wait, search.Query{Text: "foo", Include: "a.txt"})
+	a.Search().ReplaceAll()
+	confirm(t, a, wait, "把 2 处换成 “bar”？")
+	a.Search().UndoReplace()
+	confirm(t, a, wait, "撤销上次替换？")
+	if where(s) != "a.txt:0:0 sub/a.txt:0:0" {
+		t.Errorf("范围是整个仓库：结果 %s", where(s))
+	}
+	s.Scope = nil
+	os.RemoveAll(filepath.Join(r.Root, "sub"))
+
 	// 全都改过了
 	c.Buf.Set("bar\n")
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "a.txt"})
