@@ -78,12 +78,12 @@ func DropRect(s Side, w, h float32) (x, y, rw, rh float32) {
 	return 0, 0, w, h
 }
 
-// Editors 是编辑器组的拆分树的根；只有一组时是那一组的叶子。
 // FocusedGroup 是有键盘的那组（还没建过组时是 nil）。
 func (em EdMod) FocusedGroup() *Group {
 	return em.a.Ws.Editor.Grp
 }
 
+// Editors 是编辑器组的拆分树的根；只有一组时是那一组的叶子。
 func (em EdMod) Editors() *EdNode {
 	if em.a.Ws.Editor.Ed == nil {
 		em.a.Ws.Editor.Grp = &Group{sel: -1}

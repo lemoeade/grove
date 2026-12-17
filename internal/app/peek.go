@@ -33,10 +33,10 @@ type peekCache struct {
 	tr docs.HunkTracker
 }
 
-// 最近用过的几个标签的缓存在进程共用的状态里（procState.peek；分栏同时开着几个文件时不互相挤掉），前面的是最近的。
-var hunkRebuild atomic.Int64
-
+// peekCacheMax：最近用过的几个标签的缓存在进程共用的状态里（procState.peek；分栏同时开着几个文件时不互相挤掉），前面的是最近的。
 const peekCacheMax = 4
+
+var hunkRebuild atomic.Int64
 
 // HunkRebuilds 是到现在为止改动块从头整篇算的次数（只给测试用）。
 func HunkRebuilds() int64 { return hunkRebuild.Load() }
