@@ -123,7 +123,7 @@ func (u *undoLog) undo(s *Style, redo bool) {
 	}
 	*to = append(*to, done)
 	u.ver, u.kind = s.Buf.Version(), editOther
-	now := linesOf(s.Buf)
+	now := text.Lines(s.Buf)
 	c := changedEnd(before, now)
 	d.update(d.lines[0], now)
 	d.keyTo(s.Buf)

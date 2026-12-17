@@ -36,13 +36,13 @@ var verifyLines bool
 
 // SetBuffer 换上缓冲区 b 的内容（单栏编辑器用）：版本号和上次一样就什么都不做，返回内容变了没有。
 func (d *Diff) SetBuffer(b *text.Buffer, lang *editor.Language) bool {
-	return d.SetText(bufKey{b, b.Version()}, func() []string { return linesOf(b) }, lang)
+	return d.SetText(bufKey{b, b.Version()}, func() []string { return text.Lines(b) }, lang)
 }
 
 // SetBuffers 换上两边缓冲区的内容（Diff 用）：两边的版本号都和上次一样就什么都不做，返回重新对齐了没有。
 func (d *Diff) SetBuffers(old, new *text.Buffer, lang *editor.Language) bool {
 	return d.Set(bufsKey{old, new, old.Version(), new.Version()}, func() (o, n []string) {
-		return linesOf(old), linesOf(new)
+		return text.Lines(old), text.Lines(new)
 	}, lang)
 }
 
@@ -101,7 +101,7 @@ func (d *diffLayer) verify(b *text.Buffer) {
 	if !verifyLines {
 		return
 	}
-	if want := linesOf(b); !slices.Equal(d.lines[1], want) {
+	if want := text.Lines(b); !slices.Equal(d.lines[1], want) {
 		panic(fmt.Sprintf("ged: edited lines differ from the buffer: %q vs %q", d.lines[1], want))
 	}
 }

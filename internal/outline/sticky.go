@@ -1,8 +1,5 @@
 package outline
 
-// StickyMax 是粘性滚动最多吸几行。
-const StickyMax = 5
-
 // Sticky 是粘性滚动吸在编辑器顶上的那几个符号（在 Flat 里的下标，从外到内）。rowLine(k) 是编辑器从上往下第 k 行
 // 显示的是文件的第几行（0 是最上面那行，折叠藏着的行不算）；folded 是折叠着的符号头所在的行，折着的不吸。
 //

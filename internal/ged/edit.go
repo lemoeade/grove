@@ -36,9 +36,6 @@ func (d *Diff) PlaceCaret(line, off int) {
 	d.hist.cut()
 }
 
-// linesOf 是缓冲区的每一行（不带换行），见 text.Lines。
-func linesOf(b *text.Buffer) []string { return text.Lines(b) }
-
 func (d *diffLayer) clampPos(p pos) pos {
 	lines := d.lines[1]
 	if len(lines) == 0 {
@@ -221,7 +218,7 @@ func after(p pos, text string) pos {
 }
 
 // reload 按缓冲区现在的字重新对齐（旧的一边不变）。
-func (d *Diff) reload(s *Style) { d.update(d.lines[0], linesOf(s.Buf)); d.keyTo(s.Buf) }
+func (d *Diff) reload(s *Style) { d.update(d.lines[0], text.Lines(s.Buf)); d.keyTo(s.Buf) }
 
 // changeOf 是 before 变成 now 换掉的那段字：两头一样的行、头尾两行里一样的字不算。
 func changeOf(before, now []string) change {

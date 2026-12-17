@@ -82,8 +82,8 @@ func TestLinesOf(t *testing.T) {
 		for i := range want {
 			want[i] = b.Line(i)
 		}
-		if got := linesOf(b); !slices.Equal(got, want) {
-			t.Errorf("linesOf(%d 字节)：%d 行，要 %d 行", len(src), len(got), len(want))
+		if got := text.Lines(b); !slices.Equal(got, want) {
+			t.Errorf("text.Lines(%d 字节)：%d 行，要 %d 行", len(src), len(got), len(want))
 		}
 	}
 }

@@ -90,11 +90,10 @@ func (sr *Search) ReplaceOne() bool {
 		return false
 	}
 	m := sr.matches[sr.cur]
-	with := strings.ReplaceAll(strings.ReplaceAll(d.Find.With, "\r\n", "\n"), "\r", "\n")
 	d.collapse()
-	d.replace(&Style{Buf: d.buf}, pos{m.line, m.start}, pos{m.line, m.end}, with, editOther)
-	// replace 重新对齐时已经重找过：从换进去的字后面找下一处新的一边的（支持多行替换）
-	at := after(pos{m.line, m.start}, with)
+	d.replace(&Style{Buf: d.buf}, pos{m.line, m.start}, pos{m.line, m.end}, d.Find.With, editOther)
+	// replace 重新对齐时已经重找过：从换进去的字后面（光标在那里）找下一处新的一边的
+	at := d.sel.b
 	sr.cur = -1
 	for i, n := range sr.matches {
 		if n.side == 1 && !(pos{n.line, n.start}).less(at) {
@@ -202,9 +201,6 @@ func (sr *Search) follow(move func(pos) pos) {
 		sr.scope = &[2]pos{move(sc[0]), move(sc[1])}
 	}
 }
-
-// InSelection 是查找只找选区里的（开着“在选区里查找”）。
-func (sr *Search) InSelection() bool { return sr.scope != nil }
 
 // Set 按 q 找（和上次一样不重找，返回 false）；q 变了时当前那处换成视口顶上往下的第一处，滚过去。
 func (sr *Search) Set(q string) bool {

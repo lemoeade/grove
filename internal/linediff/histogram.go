@@ -1,5 +1,7 @@
 package linediff
 
+import "cmp"
+
 // 按行对齐用 git 的 histogram 算法（xhistogram.c）：在两边都有、在旧的一边出现得最少的那几行连成的最长一段上
 // 锚定，前后两段再这么分下去；一段里两边共有的行都重复得太多（maxChain）时那段用 Myers。之后照 git 的
 // xdl_change_compact 把一组组改了的行上下滑到空行、缩进让它读起来像整块代码的地方（缩进启发式）。
@@ -385,13 +387,7 @@ func pick(c bool, a, b int) int {
 }
 
 func (s score) cmp(o score) int {
-	c := 0
-	if s.effectiveIndent > o.effectiveIndent {
-		c = 1
-	} else if s.effectiveIndent < o.effectiveIndent {
-		c = -1
-	}
-	return indentWeight*c + s.penalty - o.penalty
+	return indentWeight*cmp.Compare(s.effectiveIndent, o.effectiveIndent) + s.penalty - o.penalty
 }
 
 func abs(x int) int {

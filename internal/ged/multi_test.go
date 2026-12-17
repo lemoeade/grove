@@ -45,7 +45,7 @@ func cursorsState(t *testing.T, src string) (*Diff, *Style) {
 	s := &Style{Buf: buf}
 	d := NewEditor()
 	d.lang = editor.LanguageFor("a.go")
-	d.update(lines, linesOf(buf))
+	d.update(lines, text.Lines(buf))
 	d.editable = true
 	d.sel = all[len(all)-1]
 	d.setCursors(all, len(all)-1)
@@ -232,7 +232,7 @@ func TestCaseFuncs(t *testing.T) {
 func TestFindInSelection(t *testing.T) {
 	d, _ := cursorsState(t, "ab\n^ab\nab|\nab")
 	d.search.toggleScope()
-	if !d.search.InSelection() {
+	if d.search.scope == nil {
 		t.Fatal("没开在选中的字里查找")
 	}
 	d.search.q = "ab"

@@ -43,7 +43,7 @@ func editState(t *testing.T, src, file string) (*Diff, *Style) {
 	if file != "" {
 		d.lang = editor.LanguageFor(file)
 	}
-	d.update(lines, linesOf(buf))
+	d.update(lines, text.Lines(buf))
 	d.editable = true
 	d.sel = selection{side: 1, a: a, b: b}
 	return d, s
