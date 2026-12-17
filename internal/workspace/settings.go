@@ -41,8 +41,8 @@ type Settings struct {
 	FinalNewline bool    `json:"finalNewline,omitempty"` // 保存时补上末尾换行
 	// 默认开，存反面
 	NoStickyScroll bool `json:"noStickyScroll,omitempty"`    // 不粘性滚动（默认开：滚动时把当前函数 / 类 / 标题吸在编辑器顶上，ui/gedfile.go 的 stickyOn）
-	NoWordComplete bool `json:"noWordComplete,omitempty"`    // 敲字时不提示词补全（默认开：代码文件里敲字就列这个文件、开着的文件和符号索引里的词，app/wordcomplete.go；⌃Space 照样给）
-	NoHoverDef     bool `json:"noHoverDefinition,omitempty"` // 悬停时不显示定义（默认开：指针停在名字上给声明、注释和位置，app/hover.go）
+	NoWordComplete bool `json:"noWordComplete,omitempty"`    // 敲字时不提示词补全（默认开：代码文件里敲字就列这个文件、开着的文件和符号索引里的词，app/langclient/wordcomplete.go；⌃Space 照样给）
+	NoHoverDef     bool `json:"noHoverDefinition,omitempty"` // 悬停时不显示定义（默认开：指针停在名字上给声明、注释和位置，app/langclient/hover.go）
 	ShowIgnored    bool `json:"showIgnored,omitempty"`       // 文件树里灰显被 .gitignore 忽略的文件和目录（放在设置的"文件树"页）
 	// 本地历史（默认开，存反面；app/localhist.go）
 	NoLocalHistory bool `json:"noLocalHistory,omitempty"` // 不记本地历史（默认每次保存在状态目录的 history 里留一份）
@@ -88,7 +88,7 @@ type Settings struct {
 	NoBlameStatus bool      `json:"noBlameStatus,omitempty"` // 状态栏不写光标所在行的作者和时间（默认写，存反面：VS Code 的 git.blame.statusBarItem.enabled）
 	WebHosts      []WebHost `json:"webHosts,omitempty"`      // "在网页打开"按哪种风格拼地址：主机名不带关键字的自建 GitLab / Gitea 在这里指
 
-	// 格式化（app/format.go）
+	// 格式化（app/langclient/format.go）
 	FormatOnSave bool              `json:"formatOnSave,omitempty"` // 保存时先跑外部格式化命令，默认关
 	Formatters   map[string]string `json:"formatters,omitempty"`   // 每种语言（editor.Language.Name）的格式化命令：没有或 "" 是内置默认，"-" 是不格式化
 
@@ -96,7 +96,7 @@ type Settings struct {
 	LintOnSave bool              `json:"lintOnSave,omitempty"` // 保存后跑外部检查命令，问题标进编辑器、列进问题面板，默认关
 	Linters    map[string]string `json:"linters,omitempty"`    // 每种语言的检查命令：没有或 "" 是内置默认，"-" 是不检查
 
-	// 语言服务器（app/lsp.go、internal/lsp）：默认都关，开了的语言跳转定义、悬停、问题先问语言服务器
+	// 语言服务器（app/langclient、internal/lsp）：默认都关，开了的语言跳转定义、悬停、问题先问语言服务器
 	LangServers map[string]LangServer `json:"languageServers,omitempty"`           // 键是语言服务器的名字（lsp.Spec.Name："gopls"、"typescript-language-server"；自定义的是用户起的名字）
 	LSPIdle     int                   `json:"languageServerIdleMinutes,omitempty"` // 没有打开的文件多少分钟后停掉语言服务器：0 为默认（lsp 包的 DefaultIdle），最多 MaxLSPIdle
 

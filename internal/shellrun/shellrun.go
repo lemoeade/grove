@@ -1,4 +1,4 @@
-// Package shellrun 在 login shell 里跑一条外部命令（格式化和检查都用：internal/app 的 format.go、internal/app/problems），
+// Package shellrun 在 login shell 里跑一条外部命令（格式化和检查都用：internal/app/langclient 的 format.go、internal/app/problems），
 // 以及把一个字符串写成 shell 的一个参数。不认识应用状态。
 package shellrun
 

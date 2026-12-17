@@ -47,7 +47,7 @@ const (
 	Term                        // 开在编辑器区的终端标签（app 的 Repo.EdTerms 里 Num 为 TermNum 的那个）：记进会话，不记最近打开和 ⇧⌘T
 	SettingsDoc                 // 设置的 JSON（app.OpenSettingsDoc）：可编辑，⌘S 是套用设置、不写盘；只在内存里，不记进会话、最近打开和 ⇧⌘T
 	MDPreview                   // 并排的 Markdown 预览（app.OpenSidePreview）：跟着 MDSource 那个标签的源码画，只在内存里，不记进会话、最近打开和 ⇧⌘T
-	RefactorPreview             // 语言服务器的改名 / 代码操作要改几个文件时先看的预览（app/lspedit.go）：一个窗口一个，按 Apply 才写；只在内存里，不记进会话、最近打开和 ⇧⌘T
+	RefactorPreview             // 语言服务器的改名 / 代码操作要改几个文件时先看的预览（app/langclient/lspedit.go）：一个窗口一个，按 Apply 才写；只在内存里，不记进会话、最近打开和 ⇧⌘T
 
 	numKinds // 只给测试数：新加的 Kind 放在它前面，再在下面三个方法里各归一类（TestKindClasses）
 )

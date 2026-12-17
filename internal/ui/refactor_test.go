@@ -11,6 +11,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -189,7 +190,7 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *uitest.Tester, 
 	d := a.Ed().OpenFile(uitest.Repos(a)[0], "main.go", true)
 	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && edViewOf(d).ed.Bounds().H > 0 })
 	lspOn(t, a, langserver.Gopls)
-	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
+	ready := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("gopls 就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	sv := sp.Live()[0]
 	paths := []string{filepath.Join(alpha.Root, "main.go"), filepath.Join(beta.Root, "use.go"), filepath.Join(gamma.Root, "def.go")}

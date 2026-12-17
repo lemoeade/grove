@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -27,10 +28,10 @@ func TestScreenshotLSP(t *testing.T) {
 	}
 	t.Cleanup(func() { i18n.Set("") })
 	keepMem := app.System.LSPSampleMem
-	app.System.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
-		out := map[int]app.LSPMem{}
+	app.System.LSPSampleMem = func(pgids []int) map[int]langclient.LSPMem {
+		out := map[int]langclient.LSPMem{}
 		for _, p := range pgids {
-			out[p] = app.LSPMem{Procs: 2, RSS: 182 << 20}
+			out[p] = langclient.LSPMem{Procs: 2, RSS: 182 << 20}
 		}
 		return out
 	}
@@ -67,7 +68,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	wait("读好 a.go", func() bool { return uitest.Ready(d) })
 	for _, state := range states {
 		want := map[string]lsp.State{"ready": lsp.Ready, "starting": lsp.Starting, "failed": lsp.Failed}[state]
-		label := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: want})
+		label := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: want})
 		wait(label, func() bool { tt.Frame(); return shows(tt, label) })
 		statusShot(t, tt, dir, "lsp-status-"+lang+"-"+state+".png")
 	}
@@ -76,7 +77,7 @@ func shotLSP(t *testing.T, dir, lang string, cfg lsptest.Config, states ...strin
 	}
 	x := a.Ed().OpenFile(ra, "x.ts", true)
 	wait("读好 x.ts", func() bool { return uitest.Ready(x) })
-	missing := lspStatusLabel(app.LSPServerInfo{Name: langserver.TSServer, State: lsp.Missing})
+	missing := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.TSServer, State: lsp.Missing})
 	wait(missing, func() bool { tt.Frame(); return shows(tt, missing) })
 	statusShot(t, tt, dir, "lsp-status-"+lang+"-missing.png")
 	a.Ed().OpenFile(ra, "a.go", true)

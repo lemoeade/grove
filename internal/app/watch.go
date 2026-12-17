@@ -137,7 +137,7 @@ type refreshDelta struct {
 // 普通文件夹 / 仓库互换 → worktree → 引用历史 → 文件树的增量 → 改动标记 → 这个仓库的标签 → Git 面板的选中。
 func (rm ReposMod) afterRefresh(r *Repo, d refreshDelta) {
 	if d.moved {
-		rm.lsp().lspReloadRoot(r.Root) // lspclient
+		rm.lsp().LSPReloadRoot(r.Root) // langclient
 	}
 	if d.extra || d.failed || d.plain {
 		syncStashOpen(r)                            // gitpanel
@@ -171,10 +171,10 @@ func (rm ReposMod) refreshSaved(d *docs.Doc) {
 		r.Hints().NoteFile(d.Rel)
 		rm.RefreshRepo(r, WhySave)
 		rm.search().SearchFilesChanged(r, []string{d.Rel}, false)
-		rm.lsp().symFilesChanged(r, []string{d.Rel}, false)
+		rm.lsp().SymbolFilesChanged(r, []string{d.Rel}, false)
 	}
 	rm.probs().LintSaved(d) // 保存时检查：开着才跑
-	rm.lsp().lspSaved(d)    // 交给语言服务器的：发 didSave
+	rm.lsp().LSPSaved(d)    // 交给语言服务器的：发 didSave
 }
 
 // setPlain 是读状态时发现仓库成了普通文件夹（本来就不是仓库，或 .git 被删了），或普通文件夹 git init 了。
@@ -248,13 +248,13 @@ func (rm ReposMod) watchChanged(r *Repo, c watch.Change) {
 		why = WhyWatchGit
 	}
 	if c.Files {
-		rm.lsp().lspFilesChanged(r, c) // 先记下文件树原来的路径（RefreshRepo 会换掉）
+		rm.lsp().LSPFilesChanged(r, c) // 先记下文件树原来的路径（RefreshRepo 会换掉）
 	}
 	r.Hints().Note(c)
 	rm.RefreshRepo(r, why)
 	if c.Files {
 		rm.search().SearchFilesChanged(r, c.Dirs, c.Full)
-		rm.lsp().symFilesChanged(r, c.Dirs, c.Full)
+		rm.lsp().SymbolFilesChanged(r, c.Dirs, c.Full)
 		rm.probs().FilesChanged(r, c.Dirs, c.Full)
 		rm.wtTouched(r)
 	}

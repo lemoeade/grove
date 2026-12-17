@@ -46,7 +46,7 @@ func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, a
 }
 
 // paletteField 是面板的输入框和它左边的图标：一直是放大镜（命令模式的 ">" 已经在输入框里了，图标再换成 › 就成了 "› >"），
-// 改名时是铅笔。语言服务器的写操作借面板问（app/lsprename.go、lspaction.go），名字和占位跟着换。
+// 改名时是铅笔。语言服务器的写操作借面板问（app/langclient 的 lsprename.go、lspaction.go），名字和占位跟着换。
 func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 	mode := read(p.Mode)
 	text := bound(func() *string { _, text := actPalette.PaletteInputs(); return text }, nil)

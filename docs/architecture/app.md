@@ -33,17 +33,18 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   `CleanOrphans` / `OrphanLogf` and `Updates`, plus the tunables: timeouts (`LSPTimeout`, `LSPEditTimeout`,
   `LSPSignatureTimeout`, `LSPActionGrace`, `FormatTimeout`, `LintTimeout`), delays (`LoadingDelay`, `QuickLoad`,
   `BigReloadGap`, `ExcludeDelay`, `AllOpenWait`, `RestoreGap`), caps (`TermHistCap`, `TermHistMax`, `MaxIndexSymbols`)
-  and the replaceable lookups `LSPSpecs` / `LsFiles`. `app.System` is the real one (main fills `TermdLog`, `RestoreGap` and
+  and the replaceable lookups `LSPSpecs` / `LsFiles`; the language features' part of these is `langclient.Env`, embedded in
+  `Process`. `app.System` is the real one (main fills `TermdLog`, `RestoreGap` and
   `Updates` before the first window); each window gets a copy when it is created. A test changes its own `a.W.Proc`, or
   `app.System` before it creates the App (the window registry builds the shared language server hub from `app.System`).
   Both test packages' `TestMain` start from `app.System.Offline()`: an in-process clipboard, no-op file copy, no network.
   The process's mutable state hangs off `Process.shared` (`*procState`, `app/procstate.go`), a pointer every copy
   shares, so what one window changes the others see: the keymap (`Proc.Keys()`, a `Keymap` that applies
   keybindings.json onto the command table), the local history stores, the Markdown image cache, the askpass server and
-  its registry, the claimed terminal pids and the panes queued to claim one, the language server memory sample and orphan sweep, the termd status, the
+  its registry, the claimed terminal pids and the panes queued to claim one, the termd status, the
   hunk caches, the files copied in a file tree (`CopiedFiles` / `SetCopiedFiles`), the settings page another window asked for (`WantSettingsPage` / `TakeSettingsPage`), the open Settings
   window's view state (`SettingsViewSlot`, opaque to `app` like `Window.ViewSlot`) and the once-per-process launch log
-  flag. `System` is the only package variable in `app` written after init
+  flag (`langclient.Env` keeps its own in the same way: the language server memory sample and the orphan sweep). `System` is the only package variable in `app` written after init
   (`pkg-vars-written/app` = 1); the command table is built in init and only has its keys applied by the keymap.
 - Everything else is in `Workspace` and starts fresh on a switch: the repositories (`WsPath`, `WsRoots`, `Repos`,
   `Selected`), the repos added to / removed from this workspace (`Added`, `Hidden`) and the session it was opened with
@@ -71,7 +72,7 @@ them and every per-repository attachment at ≤ 25 fields; when one fills up, sp
 
 ### Modules
 
-The features inside package `app` are modules: file groups listed in `internal/arch/modules.go` (`AppModules`). Each module's
+The features inside package `app` are modules: file groups (two of them packages of their own) listed in `internal/arch/modules.go` (`AppModules`). Each module's
 methods hang on its own facade type, `type XMod struct{ a *App }`, which callers get from an accessor on `App`: `a.Ed().Save(d)`,
 `a.Term().NewTerminal(r, dir)`, `a.Win().RequestFocus(app.FocusEditor)`. A module with state keeps it in one struct on `Workspace`
 and/or in an attachment on each `Repo`, and only the module's own files touch its fields.
@@ -79,7 +80,6 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | Module | Facade | Files | State (where it hangs) |
 |---|---|---|---|
 | terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `agentnotify.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
-| lspclient | `LSP()` `LSPMod` | `lsp*.go`, `hover.go`, `definition.go`, `references.go`, `symindex.go`, `wordcomplete.go`, `snippets.go`, `format.go` | `lspState` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
@@ -93,6 +93,8 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | settings | `Prefs()` `PrefsMod` | `settingsfile.go`, `settings.go`, `keybind.go` | `workspace.Settings` (state.json) |
 | markdown | `MD()` `MDMod` | `markdown.go`, `mdimages.go`, `mdimagenet.go`, `render.go`, `image.go`, `links.go` | the renderer (`Window.Rend`) |
 | window | `Win()` `WinMod` | `dialogs.go`, `focus.go`, `lists.go`, `zen.go`, `bottommax.go` | the dialog stack, focus request and list requests on `Window`, `ZenMode` (`Workspace.Zen`), `Workspace.BottomMax` |
+| problems | `Probs()` `problems.Mod` | the package `internal/app/problems`, see [Modules as subpackages](#modules-as-subpackages) | `problems.State` (`Workspace.Probs`) |
+| langclient | `LSP()` `langclient.Mod` | the package `internal/app/langclient`, see [Modules as subpackages](#modules-as-subpackages) | `langclient.State` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 
 What stays on `App` (63 methods: the 16 accessors and 47 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
 `datadrop.go`, `splittree.go`) is the composition core: the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
@@ -120,7 +122,7 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   func (em EdMod) term() edTermDeps { return em.a.Term() }
   ```
 
-  The name is caller + provider + `Deps` (`edTermDeps`, `lspEdOpenDeps`); facade methods call `em.term().CloseTermTab(t)`,
+  The name is caller + provider + `Deps` (`edTermDeps`, `treeEdOpenDeps`); facade methods call `em.term().CloseTermTab(t)`,
   and free functions, methods of other types and command closures in the module's files go through their own module's
   facade (`a.Term().win().RequestFocus(…)`). An interface has at most 8 methods: when a module needs more from one
   provider, it is split by purpose (the editor module's tab openers vs. its tab list: `treeEdOpenDeps` / `treeEdTabsDeps`,
@@ -144,7 +146,7 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   `GitMod.savePanel` / `restorePanel`, `TreeMod.saveRepoTree` / `restoreRepoTree` and `TermMod.restoreTerms` rather than
   `RepoPanel.save` / `restore` or `RepoTerms.restore`; the language features drive the palette they borrow with
   `PaletteMod.showDefs` / `askRename` / `askActions` / `actionBusy`, which push what the palette shows (heading, busy
-  row) into `PaletteState` instead of letting the palette read `renameAsk` / `actionAsk`. `modules/cross-refs` counts
+  row) into `PaletteState` instead of letting the palette read their `RenameAsk` / `ActionAsk`. `modules/cross-refs` counts
   references to a module's state fields from other `app` files (tests don't count); `modules/foreign-state-calls` counts
   method calls and field accesses on any type declared in another module's files. Both are 0 and ratcheted.
   `modules/cross-refs` only sees the types in a module's `State` list, so `modules/unlisted-state` (also 0) counts the
@@ -169,36 +171,57 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   history selection, plain folder / repository changes, worktrees, ref history, the file tree increment, change marks,
   the repo's tabs, the Git panel selection.
 
-A new module adds its entry to `AppModules` (name, facade type, files, state types), declares its facade type and accessor in
+A new module adds its entry to `AppModules` (name, facade type, files, state types; or its package), declares its facade type and accessor in
 its first file, and puts its methods on the facade; ui tests read module state through `uitest` accessors (`TermTabs`, `TreeSel`,
 `Docs`, ...), not fields.
 
-#### Modules as subpackages: `internal/app/problems`
+#### Modules as subpackages
 
-The problems module (check commands and language-server diagnostics, the Problems panel's state) is a real Go package
-under `app` rather than a file group inside it. It was the one to move first because its edges were the narrowest of all
-modules: it called 2 other modules (7 methods: the editors' `AllDocs` / `OpenAt` / `OpenPath` / `jumpIn`, the language
-client's `liveExtras` / `shell`), 2 modules called it (6 methods), and its code touched the composition core in 24 places.
-The next candidates were much wider: `window` is called by 13 modules (34 methods, its `Dialog` type names other modules'
+Two modules are real Go packages under `app` rather than file groups inside it: `internal/app/problems` (check commands and
+language-server diagnostics, the Problems panel's state) and `internal/app/langclient` (the editor's language features). Both
+are built the same way:
+
+- The package imports neither `app` nor `ui` (`inversions`). Everything it needs from the window comes through one interface,
+  `Host`, made of small groups by purpose (at most 8 methods each). A core file in `app` implements it (`probhost.go` with
+  `probHost{a}`, `langhost.go` with `langHost{a}`) and hands out the facade: `func (a *App) LSP() langclient.Mod`. Like any
+  facade, `Mod` holds only the host, and the host reads the state from `a.Ws` on every call, so it follows a workspace switch.
+- What other modules and ui call is exported; the rest stays unexported, which the compiler now enforces instead of the module
+  metrics. Other modules still reach it through a consumer interface they declare (`edLSPDeps`, `reposProbDeps` …):
+  `AppModules` lists both with their package (`Pkg`), so the `modules/foreign-*` and `modules/consumer-ifaces-*` metrics cover
+  them, and the metrics that count things "in `app`" count in these packages too.
+- Its commands (`probcommands.go`, `lspcommands.go`) stay in `app`, because commands are built by the core.
+- Its tests use a fake host when they only need the module; tests that drive a whole window stay in `app` and go through the
+  facade: `problems.Mod.SetLint` / `LintSet`, `langclient.Mod.Activity` (what it is waiting for and holding), `ServersOf` and
+  `ApplyEdit` exist for them.
+
+`problems` was the first to move because its edges were the narrowest: it called 2 other modules (7 methods), 2 modules called
+it (6 methods). Its host has four groups: `Editors` (open tabs, opening at a line), `Servers` (servers attached to a
+document, the login shell), `Space` (`ProblemState()`, repositories, settings, toast, whether the bottom bar shows the Problems
+tab) and `Runner` (background `Scope`, `LintTimeout`, `Log`).
+
+`langclient` is everything the editor knows about a language: completion, hover, Go to Definition, Find References, Rename
+Symbol, Code Actions, formatting, Signature Help, symbols and snippets, with a language server or without one. It is one
+package on purpose. The parts that work without a server aren't a separate layer: completion merges the server's items,
+snippets and words into one list and replaces it when the server answers; Go to Definition, hover and references ask the
+server and fall back to the name-based lookup; `Format` picks the server or a command. Splitting them would have turned those
+calls into two more interfaces, each wider than any of the host's groups.
+
+- The host groups are `Space` (`LSPState()`, the workspace's background `Scope`, repositories, their file lists, the other
+  windows), `Process` (settings, the state folder, `Env`, the shared `Hub`), `Notices` (toast, Output, Finder), `Tabs`,
+  `Opener`, `Saver` (writing files, local history, reporting a refactoring), `Palette` (the Command Palette it borrows to
+  ask and to list, and the sidebar search for name-based references) and `Problems()`, the five methods of `problems.Mod` that
+  take a server's diagnostics.
+- It doesn't know the palette's row type: it returns `langclient.Item`s and `langhost.go` turns them into `PaletteItem`s.
+  What a refactoring changed goes back as `[]Refactored`; the toast, the Output entries and the undo record are written by
+  `reportRefactor` in `app`.
+- `langclient.Env` holds its process seams and time limits (`LSPOptions`, `LSPSpecs`, `LSPTimeout`, `MaxIndexSymbols` …) and is
+  embedded in `app.Process`, so tests still write `a.W.Proc.LSPTimeout = …`.
+
+To move another module the same way: list what its code calls on `App`, `Window`, `Workspace` and other facades (that becomes the
+host), move shared helpers that need nothing from `App` into a package of their own first (`shellrun`, `files.Tilde` and
+`docs.ReadOutline` came out of these moves), keep its commands and the host in core files, and give its `AppModules` entry a
+`Pkg`. The next candidates are much wider: `window` is called by 13 modules (34 methods, its `Dialog` type names other modules'
 types) and `markdown` calls 6.
-
-- `problems` imports neither `app` nor `ui` (`inversions` counts `internal/app/problems` → `internal/app` /
-  `internal/ui`). Everything it needs from the window comes through one interface, `problems.Host`, made of four small
-  groups by purpose: `Editors` (open tabs, opening at a line), `Servers` (servers attached to a document, the login shell),
-  `Space` (`ProblemState()`, repositories, settings, toast, whether the bottom bar shows the Problems tab) and `Runner`
-  (background `Scope`, `LintTimeout`, `Log`).
-- `probhost.go` (a core file in `app`) implements it with `probHost{a}` and hands out the facade:
-  `func (a *App) Probs() problems.Mod`. Like any facade, `problems.Mod` holds only the host, and `ProblemState()` reads
-  `a.Ws.Probs` on every call, so it follows a workspace switch. The state type is `problems.State` on `Workspace.Probs`;
-  the per-document attachment keeps its name (`app.lint`).
-- What other modules and ui call is exported (`LintSaved`, `DropProblems`, `LSPReplace`, `LSPAnchor`, `LSPDrop`,
-  `LSPDropCoveredLint`, `FromLSP`, `LangName`, the panel's `Sel` / `SelRef()` …); the rest stays unexported, which the
-  compiler now enforces instead of the module metrics. The commands (`probcommands.go`) stay in `app`, because commands
-  are built by the core. `app` tests set up problems through `Mod.SetLint` / `LintSet`, not the unexported sets.
-- To move another module the same way: list what its code calls on `App`, `Window`, `Workspace` and other facades (that
-  becomes the host interface, split into groups of at most 8), move shared helpers that need nothing from `App` into a
-  package of their own first (`shellrun`, `files.Tilde` came out of this move), keep its commands and the host in core
-  files, and add the package to the inversion edges in `internal/arch/metrics.go`.
 
 ### Frame phases
 
@@ -320,7 +343,7 @@ Switching workspaces (`switchTo`, `app/workspaces.go`) records terminal folders,
 (`Close`: cancels its ctx and pending document loads, detaches from the language servers, stops watchers, searches,
 terminals, agents and clones), builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer; nothing is
 copied field by field. It carries over the Command Palette history (`Palette.History`) and the language server
-hub of an `App` without a window registry (`lsps.own`), dismisses every dialog except alerts, clears the focus request, and
+hub of an `App` without a window registry (`HandOver`), dismisses every dialog except alerts, clears the focus request, and
 starts the new workspace.
 
 ### Command registry

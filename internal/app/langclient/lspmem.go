@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"os/exec"
@@ -16,17 +16,17 @@ import (
 
 // LSPSetCommand 把名为 name 的语言服务器的命令换成 cmd（空是用内置的）：换一份新的 map（设置在窗口间共用，不能就地改），
 // 存进 state.json，各窗口按新命令重新登记。设置页在回车或失焦时才调，打字中间不调（不然半截命令也会被当成服务器起）。
-func (lm LSPMod) LSPSetCommand(name, cmd string) {
-	if _, ok := lm.a.W.Proc.lspBuiltin(name); !ok {
+func (lm Mod) LSPSetCommand(name, cmd string) {
+	if _, ok := lm.h.Env().lspBuiltin(name); !ok {
 		return // 自定义的命令用 LSPEditCustom 改
 	}
 	cmd = strings.TrimSpace(cmd)
 	if strings.ContainsAny(cmd, "\x00\r\n") || len(cmd) > workspace.MaxLangServerCmd {
 		// 不截短了存：半截的命令（砍掉的参数、路径）起服务器时的毛病很难查。同自定义服务器，说清楚让人改
-		lm.a.Ws.Toast = LSPCustomErrorText(ErrLSPCommandLong)
+		lm.h.Toast(LSPCustomErrorText(ErrLSPCommandLong))
 		return
 	}
-	s := &lm.a.W.Shared.Settings
+	s := lm.h.Settings()
 	if s.LangServers[name].Cmd == cmd {
 		return
 	}
@@ -41,9 +41,9 @@ func (lm LSPMod) LSPSetCommand(name, cmd string) {
 		return nil
 	})
 	if cmd == "" {
-		lm.a.Ws.Toast = i18n.Tf("%s 改回内置的命令", name)
+		lm.h.Toast(i18n.Tf("%s 改回内置的命令", name))
 	} else {
-		lm.a.Ws.Toast = i18n.Tf("%s 的命令改成了 %s", name, cmd)
+		lm.h.Toast(i18n.Tf("%s 的命令改成了 %s", name, cmd))
 	}
 }
 
@@ -85,25 +85,25 @@ func sampleLSPMem(pgids []int) map[int]LSPMem {
 	return by
 }
 
-// LSPMemEvery 是设置页开着时多久重新量一次内存。
-const LSPMemEvery = 5 * time.Second
+// lspMemEvery 是设置页开着时多久重新量一次内存。
+const lspMemEvery = 5 * time.Second
 
-// LSPMemory 是每个在跑的语言服务器（名字 → 合计）的内存；记下的旧了（LSPMemEvery）在后台重新量，量完调 redraw
-// （任意 goroutine 里；设置窗口让自己跳一下），LSPMemEvery 之后再调一次好接着量。只有设置页画着时调，
+// LSPMemory 是每个在跑的语言服务器（名字 → 合计）的内存；记下的旧了（lspMemEvery）在后台重新量，量完调 redraw
+// （任意 goroutine 里；设置窗口让自己跳一下），lspMemEvery 之后再调一次好接着量。只有设置页画着时调，
 // 所以页面关了就不再量。主线程上调。
-func (lm LSPMod) LSPMemory(redraw func()) map[string]LSPMem {
+func (lm Mod) LSPMemory(redraw func()) map[string]LSPMem {
 	pids := map[string][]int{}
 	var all []int
 	for _, sp := range lm.lsp().ServerPids() {
 		pids[sp.Name] = append(pids[sp.Name], sp.Pid)
 		all = append(all, sp.Pid)
 	}
-	m := &lm.a.W.Proc.shared.lspMem
+	m := &lm.h.Env().shared.mem
 	m.Lock()
 	defer m.Unlock()
-	if len(all) > 0 && time.Since(m.at) >= LSPMemEvery && !m.asking {
+	if len(all) > 0 && time.Since(m.at) >= lspMemEvery && !m.asking {
 		m.asking = true
-		sample := lm.a.W.Proc.LSPSampleMem
+		sample := lm.h.Env().LSPSampleMem
 		core.Spawn(func() { // 不回主线程：结果放进进程共用的 lspMem，重画交给 redraw
 			by := sample(all)
 			m.Lock()
@@ -111,7 +111,7 @@ func (lm LSPMod) LSPMemory(redraw func()) map[string]LSPMem {
 			m.Unlock()
 			if redraw != nil {
 				redraw()
-				time.AfterFunc(LSPMemEvery, redraw) // 到时候页面还画着就再量一次；关了就不再调 LSPMemory，到此为止
+				time.AfterFunc(lspMemEvery, redraw) // 到时候页面还画着就再量一次；关了就不再调 LSPMemory，到此为止
 			}
 		})
 	}
@@ -134,16 +134,16 @@ func (lm LSPMod) LSPMemory(redraw func()) map[string]LSPMem {
 }
 
 // lastLSPMem 是上一次量到的每个进程组（进程号）的内存（不触发量；没量过为 nil）。
-func (p *Process) lastLSPMem() map[int]LSPMem {
-	m := &p.shared.lspMem
+func (env *Env) lastLSPMem() map[int]LSPMem {
+	m := &env.shared.mem
 	m.Lock()
 	defer m.Unlock()
 	return m.by
 }
 
 // ForgetLSPMem 让下一次 LSPMemory 马上重新量（测试用）。
-func (p *Process) ForgetLSPMem() {
-	m := &p.shared.lspMem
+func (env *Env) ForgetLSPMem() {
+	m := &env.shared.mem
 	m.Lock()
 	m.at, m.by = time.Time{}, nil
 	m.Unlock()

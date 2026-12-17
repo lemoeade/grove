@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -87,12 +88,8 @@ func fakeText(sp *lsptest.Spawner, name, abs string) string {
 
 // regNames 是 d 登记的服务器名，主服务器在前。
 func regNames(a *App, d *docs.Doc) []string {
-	reg := a.Ws.lsps.docs[d.Buf]
-	if reg == nil {
-		return nil
-	}
 	var out []string
-	for _, s := range reg.servers() {
+	for _, s := range a.LSP().ServersOf(d) {
 		out = append(out, s.Name())
 	}
 	return out
@@ -103,11 +100,10 @@ func allReady(t *testing.T, a *App, wait func(string, func() bool), sp *lsptest.
 	t.Helper()
 	wait(d.Rel+" 交给 "+strings.Join(want, ", "), func() bool {
 		a.LSP().SyncLSP(d)
-		reg := a.Ws.lsps.docs[d.Buf]
-		if reg == nil || !slices.Equal(regNames(a, d), want) {
+		if !slices.Equal(regNames(a, d), want) {
 			return false
 		}
-		for _, s := range reg.servers() {
+		for _, s := range a.LSP().ServersOf(d) {
 			if s.State() != lsp.Ready {
 				return false
 			}
@@ -147,8 +143,8 @@ func TestLSPExtraSync(t *testing.T) {
 	if u := lsp.FileURI(ds[0].Abs); tySrv.LanguageID(u) != "python" || ruffSrv.LanguageID(u) != "python" {
 		t.Errorf("languageId：%q %q", tySrv.LanguageID(u), ruffSrv.LanguageID(u))
 	}
-	if reg := a.Ws.lsps.docs[ds[0].Buf]; reg.spec.Name != langserver.TyServer || len(reg.extras) != 1 || reg.extras[0].spec.Name != langserver.Ruff {
-		t.Fatalf("登记：主 %q，附加 %+v", reg.spec.Name, reg.extras)
+	if ss := a.LSP().ServersOf(ds[0]); len(ss) != 2 || ss[0].Name() != langserver.TyServer || ss[1].Name() != langserver.Ruff || ss[0].Spec().Extra || !ss[1].Spec().Extra {
+		t.Fatalf("登记：%q", regNames(a, ds[0]))
 	}
 
 	wait("两个服务器各报三条", func() bool {
@@ -286,8 +282,8 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	if got := rows(); !slices.Equal(got, want) {
 		t.Fatalf("合在一起的列表：\n%q\n要\n%q", got, want)
 	}
-	if a.Ws.Palette.actions.name != "ty, ruff" {
-		t.Errorf("面板标题的服务器：%q", a.Ws.Palette.actions.name)
+	if a.Ws.Palette.askServer != "ty, ruff" {
+		t.Errorf("面板标题的服务器：%q", a.Ws.Palette.askServer)
 	}
 	for _, s := range []*lsptest.Server{tySrv, ruffSrv} {
 		if ctx := s.CodeActionContexts(); len(ctx) != 1 || strings.Count(string(ctx[0]), "bad line") != 1 {
@@ -319,7 +315,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 		t.Fatalf("白名单是按服务器的：%q", rows())
 	}
 	a.Palette().AcceptPalette(i)
-	if by := a.Ws.lsps.edit.cmdBy; len(by) != 1 || by[langserver.Ruff] != 1 {
+	if by := a.LSP().Activity().Commands; len(by) != 1 || by[langserver.Ruff] != 1 {
 		t.Fatalf("等的命令：%v", by)
 	}
 	unsolicited(t, wait, tySrv, d.Abs)
@@ -330,7 +326,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	if r := string(ruffSrv.ApplyReplies()[0]); !strings.Contains(r, `"applied":true`) || !strings.HasPrefix(d.Buf.String(), "X = 1") {
 		t.Fatalf("回复 %s，缓冲区 %q", r, d.Buf.String())
 	}
-	wait("命令回复了", func() bool { return len(a.Ws.lsps.edit.cmdBy) == 0 })
+	wait("命令回复了", func() bool { return len(a.LSP().Activity().Commands) == 0 })
 	if !slices.Equal(ruffSrv.Executed(), []string{lsptest.CmdApplyEdit}) || len(tySrv.Executed()) != 0 {
 		t.Fatalf("执行的命令：ruff %q、ty %q", ruffSrv.Executed(), tySrv.Executed())
 	}
@@ -370,7 +366,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 func TestLSPExtraFormat(t *testing.T) {
 	without := lsptest.Config{UTF8: true, Without: []string{"documentFormattingProvider"}}
 	a, wait, sp, _ := extraApp(t, without, lsOn(langserver.TyServer), nil)
-	a.W.Shared.Settings.Formatters = map[string]string{"Python": FormatLSP}
+	a.W.Shared.Settings.Formatters = map[string]string{"Python": langclient.FormatLSP}
 	d := openSynced(t, a, wait, a.Ws.Repos[0], "a.py")
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "w = 0   \n"})
 	run := func() {
@@ -378,7 +374,7 @@ func TestLSPExtraFormat(t *testing.T) {
 		a.Ws.Toast = ""
 		a.LSP().SyncLSP(d)
 		a.LSP().Format(d)
-		wait("格式化完", func() bool { return !FormatOf(d).Running })
+		wait("格式化完", func() bool { return !langclient.FormatOf(d).Running })
 	}
 	allReady(t, a, wait, sp, d, langserver.TyServer)
 	run()

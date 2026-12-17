@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"cmp"
@@ -81,8 +81,8 @@ func complKeyOf(c text.Completion) complKey {
 }
 
 // lspCancelCompl 作废在等的补全请求和合并的结果。
-func (lm LSPMod) lspCancelCompl() {
-	c := &lm.a.Ws.lsps.compl
+func (lm Mod) lspCancelCompl() {
+	c := &lm.st().compl
 	if c.cancel != nil {
 		c.cancel()
 	}
@@ -91,15 +91,15 @@ func (lm LSPMod) lspCancelCompl() {
 }
 
 // CancelCompletion 是用户关了补全列表（ged 上按 Esc）：在等的服务器结果不再打开它。
-func (lm LSPMod) CancelCompletion(d *docs.Doc) {
-	if c := &lm.a.Ws.lsps.compl; c.d == d && (c.cancel != nil || c.items != nil) {
+func (lm Mod) CancelCompletion(d *docs.Doc) {
+	if c := &lm.st().compl; c.d == d && (c.cancel != nil || c.items != nil) {
 		lm.lspCancelCompl()
 	}
 }
 
 // lspComplReady 是 d 能问服务器补全时它的登记和能力；不能为 nil。不新建 Manager（没开语言服务器时什么都不做）。
-func (lm LSPMod) lspComplReady(d *docs.Doc) (*lspReg, lsp.Features) {
-	if !lm.a.Ws.lsps.subbed || d == nil || d.Buf == nil || SnippetsOf(d).Active != nil || !snipEditable(d) {
+func (lm Mod) lspComplReady(d *docs.Doc) (*lspReg, lsp.Features) {
+	if !lm.st().subbed || d == nil || d.Buf == nil || SnippetsOf(d).Active != nil || !snipEditable(d) {
 		return nil, lsp.Features{}
 	}
 	reg := lm.lspReady(d)
@@ -114,11 +114,11 @@ func (lm LSPMod) lspComplReady(d *docs.Doc) (*lspReg, lsp.Features) {
 }
 
 // CompletionTrigger 是 text（刚打的一个字）是不是 d 的服务器的补全触发字符（ged 打了它要开补全）。
-func (lm LSPMod) CompletionTrigger(d *docs.Doc, text string) bool {
-	if !lm.a.Ws.lsps.subbed || d == nil || d.Buf == nil || text == "" || lm.a.W.Shared.Settings.NoWordComplete {
+func (lm Mod) CompletionTrigger(d *docs.Doc, text string) bool {
+	if !lm.st().subbed || d == nil || d.Buf == nil || text == "" || lm.h.Settings().NoWordComplete {
 		return false
 	}
-	reg := lm.a.Ws.lsps.docs[d.Buf]
+	reg := lm.st().docs[d.Buf]
 	if reg == nil || reg.srv == nil {
 		return false
 	}
@@ -127,10 +127,10 @@ func (lm LSPMod) CompletionTrigger(d *docs.Doc, text string) bool {
 }
 
 // lspComplete 是 Complete 的后半：片段和词已经给了（local，前 nsnip 个是片段），服务器开着时再问它。
-func (lm LSPMod) lspComplete(d *docs.Doc, req text.CompletionRequest, local []text.Completion, nsnip int) {
+func (lm Mod) lspComplete(d *docs.Doc, req text.CompletionRequest, local []text.Completion, nsnip int) {
 	lm.lspCancelCompl()
 	reg, f := lm.lspComplReady(d)
-	if reg == nil || !req.Explicit && lm.a.W.Shared.Settings.NoWordComplete {
+	if reg == nil || !req.Explicit && lm.h.Settings().NoWordComplete {
 		return
 	}
 	tr := lsp.CompletionTrigger{}
@@ -141,19 +141,19 @@ func (lm LSPMod) lspComplete(d *docs.Doc, req text.CompletionRequest, local []te
 		}
 		tr.Character = string(r)
 	}
-	c := &lm.a.Ws.lsps.compl
+	c := &lm.st().compl
 	c.d, c.buf, c.start, c.local, c.nsnip = d, d.Buf, req.Offset-len(req.Prefix), local, nsnip
 	lm.lspAskCompletion(d, reg, req.Offset, tr, len(local) > 0)
 }
 
 // lspAskCompletion 发一次补全请求（off 是光标）；shown 是发的时候列表里已经有片段或词。
-func (lm LSPMod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.CompletionTrigger, shown bool) {
-	c := &lm.a.Ws.lsps.compl
+func (lm Mod) lspAskCompletion(d *docs.Doc, reg *lspReg, off int, tr lsp.CompletionTrigger, shown bool) {
+	c := &lm.st().compl
 	if c.cancel != nil {
 		c.cancel()
 	}
 	seq := c.seq.Next()
-	ws := wsScope(lm.a)
+	ws := lm.h.Scope()
 	ctx, cancel := context.WithCancel(ws.Ctx)
 	c.cancel = cancel
 	doc := lm.lspDoc(d, reg)
@@ -336,20 +336,20 @@ func mergeCompletions(ents []*lspComplEntry, snips, words []text.Completion) ([]
 }
 
 // lspShowCompletions 把服务器的结果合并进列表（主线程，已经认过新鲜）。
-func (lm LSPMod) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspComplEntry, cur0, n0 int, pre string) {
-	c := &lm.a.Ws.lsps.compl
+func (lm Mod) lspShowCompletions(d *docs.Doc, res lsp.Completion, ents []*lspComplEntry, cur0, n0 int, pre string) {
+	c := &lm.st().compl
 	items, byKey := mergeCompletions(ents, c.local[:c.nsnip], c.local[c.nsnip:])
 	c.items, c.shown, c.incomplete, c.resCur, c.resN, c.resPre = byKey, items, res.Incomplete, cur0, n0, pre
 	if len(items) == 0 {
 		return
 	}
-	lm.a.Ws.lsps.words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.Caret(), items: items}
+	lm.st().words.offer = &wordOffer{d: d, start: c.start, ver: d.Buf.Version(), cur: d.Caret(), items: items}
 	showCompletions(d, c.start, items)
 }
 
 // LSPCompletions 是最后一次合并进列表的项（测试、界面调试用；没有服务器的结果为 nil）和服务器说的列表不全。
-func (lm LSPMod) LSPCompletions(d *docs.Doc) (items []text.Completion, incomplete bool) {
-	if c := &lm.a.Ws.lsps.compl; c.d == d && c.items != nil {
+func (lm Mod) LSPCompletions(d *docs.Doc) (items []text.Completion, incomplete bool) {
+	if c := &lm.st().compl; c.d == d && c.items != nil {
 		return c.shown, c.incomplete
 	}
 	return nil, false
@@ -357,8 +357,8 @@ func (lm LSPMod) LSPCompletions(d *docs.Doc) (items []text.Completion, incomplet
 
 // AcceptCompletion 是 ged 上接列表里的一项（回车、Tab、点）：服务器给的那项按它的改动做（主改动加 additionalTextEdits，
 // 一次 Buf.Edit、一步撤销），片段开跳位会话，返回 true。不是服务器的项（片段、词）、对不上了返回 false，调用方照旧插 Insert。
-func (lm LSPMod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool {
-	c := &lm.a.Ws.lsps.compl
+func (lm Mod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool {
+	c := &lm.st().compl
 	e := c.items[complKeyOf(it)]
 	if e == nil || c.d != d || c.buf != d.Buf || !snipEditable(d) || len(d.Selections()) != 1 {
 		return false
@@ -383,7 +383,7 @@ func (lm LSPMod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bo
 		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End))
 	})
 	lm.lspCancelCompl()
-	SnippetsOf(d).Offer, lm.a.Ws.lsps.words.offer = nil, nil
+	SnippetsOf(d).Offer, lm.st().words.offer = nil, nil
 	d.Buf.Edit(edits...)
 	at := st + shift
 	if e.it.Snippet && len(e.ex.Stops) > 0 {
@@ -468,8 +468,8 @@ func (c CompletionInfo) Card() CompletionInfo {
 }
 
 // CompletionInfo 是 d 的补全列表里 it 那项的说明。
-func (lm LSPMod) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, bool) {
-	c := &lm.a.Ws.lsps.compl
+func (lm Mod) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo, bool) {
+	c := &lm.st().compl
 	e := c.items[complKeyOf(it)]
 	if e == nil || c.d != d {
 		return CompletionInfo{}, false
@@ -480,8 +480,8 @@ func (lm LSPMod) CompletionInfo(d *docs.Doc, it text.Completion) (CompletionInfo
 
 // ResolveCompletion 是 ged 的列表选中了 it（每帧调，便宜）：服务器给的、还没有文档、服务器支持 resolve 时问一次，
 // 回来把文档放进列表那一项（d.EdCompl）。
-func (lm LSPMod) ResolveCompletion(d *docs.Doc, it text.Completion) {
-	c := &lm.a.Ws.lsps.compl
+func (lm Mod) ResolveCompletion(d *docs.Doc, it text.Completion) {
+	c := &lm.st().compl
 	key := complKeyOf(it)
 	e := c.items[key]
 	if e == nil || c.d != d || e.resolving || e.resolved {
@@ -492,8 +492,8 @@ func (lm LSPMod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 		return
 	}
 	e.resolving = true
-	srv, ws := e.srv, wsScope(lm.a)
-	timeout := lm.a.W.Proc.LSPTimeout
+	srv, ws := e.srv, lm.h.Scope()
+	timeout := lm.h.Env().LSPTimeout
 	core.Go(ws, func(parent context.Context) (lsp.CompletionItem, error) {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Resolve(ctx, e.it)
@@ -530,8 +530,8 @@ func (lm LSPMod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 
 // lspComplTick 是 LSPTick 里补全的那份（typed 是这一帧打的字，没打为 ""）：服务器上次说不全、列表还开着（同一个起点）时
 // 重新问（TriggerKind 3），打字以外的改动作废在等的。
-func (lm LSPMod) lspComplTick(d *docs.Doc, changed, typing bool, typed string) {
-	c := &lm.a.Ws.lsps.compl
+func (lm Mod) lspComplTick(d *docs.Doc, changed, typing bool, typed string) {
+	c := &lm.st().compl
 	if !changed {
 		return
 	}
@@ -559,18 +559,18 @@ func (lm LSPMod) lspComplTick(d *docs.Doc, changed, typing bool, typed string) {
 // LSPTick 每帧（画编辑器前，跟着 SnipTick、CompleteTick）跟上 d：认出这一帧是不是打字，补全不全时接着问
 // （lspComplTick），签名帮助的触发、跟着打字重新问和关（lspSigTick），大纲换成服务器的（lspOutlineTick）。
 // 没开语言服务器时什么都不做。
-func (lm LSPMod) LSPTick(d *docs.Doc) {
-	if !lm.a.Ws.lsps.subbed || d == nil || d.Buf == nil || !d.IsFile() {
+func (lm Mod) LSPTick(d *docs.Doc) {
+	if !lm.st().subbed || d == nil || d.Buf == nil || !d.IsFile() {
 		return
 	}
-	if lm.a.Ws.lsps.ticks == nil {
-		lm.a.Ws.lsps.ticks = map[*docs.Doc]*lspTick{}
+	if lm.st().ticks == nil {
+		lm.st().ticks = map[*docs.Doc]*lspTick{}
 	}
-	t := lm.a.Ws.lsps.ticks[d]
+	t := lm.st().ticks[d]
 	ver, cur, n := d.Buf.Version(), d.Caret(), d.Buf.Len()
 	if t == nil || t.buf != d.Buf {
 		t = &lspTick{buf: d.Buf, ver: ver, cur: cur, n: n}
-		lm.a.Ws.lsps.ticks[d] = t
+		lm.st().ticks[d] = t
 	}
 	prev := *t
 	changed := ver != t.ver

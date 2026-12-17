@@ -35,7 +35,7 @@ func TestRefactorPartialWrite(t *testing.T) {
 	if !strings.Contains(f.main.Buf.String(), "Common") || !strings.Contains(f.use.Buf.String(), "Common") {
 		t.Fatal("开着的缓冲区该改了")
 	}
-	if a.Ed().GroupOf(prev) != nil || a.Ws.lsps.edit.plan != nil {
+	if a.Ed().GroupOf(prev) != nil || preview(a) != nil {
 		t.Fatal("写了一部分之后预览该关掉（不能再应用一次）")
 	}
 	if !strings.Contains(a.Ws.Toast, "改了 3 个文件") {

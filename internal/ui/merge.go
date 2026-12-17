@@ -7,6 +7,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/git"
@@ -94,12 +95,12 @@ func mergeKeys(actOps app.OpsMod, d *docs.Doc, ev ged.InputEvent) bool {
 
 // docKeys 是文件标签的编辑器先接的键：代码片段跳位会话里的 Tab / ⇧Tab（Esc 结束会话），⇧⌥F 格式化
 // （editor.format 的键不在窗口上登记，这里接；⌥ 打出的那个字 Ï 由 ged 丢掉），再是冲突块的键（mergeKeys）。
-func docKeys(actLSP app.LSPMod, actOps app.OpsMod, d *docs.Doc) func(ged.InputEvent) bool {
+func docKeys(actLSP langclient.Mod, actOps app.OpsMod, d *docs.Doc) func(ged.InputEvent) bool {
 	return func(ev ged.InputEvent) bool {
 		if ev.Kind != ged.InputKeyDown {
 			return false
 		}
-		if ev.Key == wui.KeyTab && app.SnippetsOf(d).Active != nil {
+		if ev.Key == wui.KeyTab && langclient.SnippetsOf(d).Active != nil {
 			switch ev.Mods {
 			case 0:
 				return actLSP.SnipJump(d, 1)
@@ -110,7 +111,7 @@ func docKeys(actLSP app.LSPMod, actOps app.OpsMod, d *docs.Doc) func(ged.InputEv
 		if ev.Key == wui.KeyEscape && ev.Mods == 0 {
 			actLSP.EndSnippet(d) // 不吞：编辑器照样关补全、查找、多光标
 		}
-		if app.CanFormat(d) && keyIs(ev.Key, ev.Physical, ev.Mods, app.Find("editor.format")) {
+		if langclient.CanFormat(d) && keyIs(ev.Key, ev.Physical, ev.Mods, app.Find("editor.format")) {
 			actLSP.Format(d)
 			return true
 		}

@@ -24,8 +24,8 @@ func (h probHost) OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc {
 }
 func (h probHost) OpenPath(abs string) *docs.Doc                { return h.a.Ed().OpenPath(abs) }
 func (h probHost) JumpIn(d *docs.Doc, j docs.Jump, same bool)   { h.a.Ed().jumpIn(d, j, same) }
-func (h probHost) LiveExtras(d *docs.Doc) []string              { return h.a.LSP().liveExtras(d) }
-func (h probHost) Shell() string                                { return h.a.LSP().shell() }
+func (h probHost) LiveExtras(d *docs.Doc) []string              { return h.a.LSP().LiveExtras(d) }
+func (h probHost) Shell() string                                { return h.a.LSP().Shell() }
 func (h probHost) ProblemState() *problems.State                { return &h.a.Ws.Probs }
 func (h probHost) Repos() []*Repo                               { return h.a.Ws.Repos }
 func (h probHost) RepoFor(root string) *Repo                    { return h.a.RepoFor(root) }

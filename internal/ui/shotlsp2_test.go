@@ -11,7 +11,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -91,7 +91,7 @@ func shotLSPEditor(t *testing.T, dir, lang string, dark bool) {
 		tt.Type(s)
 		tt.Frame()
 	}
-	app.PopupsOf(d).CloseCompl()
+	langclient.PopupsOf(d).CloseCompl()
 	wait("签名帮助", func() bool {
 		tt.Frame()
 		in, ok := a.LSP().SignatureInfo(d)
@@ -194,7 +194,7 @@ func shotLSPPanels(t *testing.T, dir, lang string) {
 		t.Fatal(err)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Setting up workspace", Message: "Loading packages..."})
-	busy := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Setting up workspace: Loading packages..."})
+	busy := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Setting up workspace: Loading packages..."})
 	wait("进度", func() bool { tt.Frame(); return shows(tt, busy) })
 	statusShot(t, tt, dir, "lsp-status-progress-"+lang+".png")
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})

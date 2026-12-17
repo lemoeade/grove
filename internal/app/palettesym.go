@@ -15,7 +15,7 @@ import (
 // 这个文件是快速打开里的"名字@符号"：文件按名字打分取第一名（Sublime 的做法），第一行是那个文件，
 // 下面是它大纲里模糊匹配"符号"的项，回车打开文件跳到那个符号。开着的文件用标签的大纲；没开的在后台读盘、
 // 解析，结果按 abs + 大小 + 修改时间记在 olCache（最近用过的 maxOutlineCache 个）。
-// 读盘、解析（docs.StatOutline / ReadOutline）和工作区符号的索引（symindex.go）共用；缓存各记各的（见 docs/diskoutline.go）。
+// 读盘、解析（docs.StatOutline / ReadOutline）和工作区符号的索引（langclient 的 symindex.go）共用；缓存各记各的（见 docs/diskoutline.go）。
 
 // maxOutlineCache 是记住几个没开着的文件的大纲。
 const maxOutlineCache = 32

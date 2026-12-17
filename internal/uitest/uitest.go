@@ -17,6 +17,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -231,13 +232,13 @@ func DiffLineSelection(d *docs.Doc) bool {
 }
 
 // Completions 是 d 编辑器上开着的补全列表（nil 没开）。
-func Completions(d *docs.Doc) *docs.Completions { return app.PopupsOf(d).Compl }
+func Completions(d *docs.Doc) *docs.Completions { return langclient.PopupsOf(d).Compl }
 
 // SetCompletions 设置 d 的补全列表（供基准与测试使用）。
-func SetCompletions(d *docs.Doc, c *docs.Completions) { app.PopupsOf(d).Compl = c }
+func SetCompletions(d *docs.Doc, c *docs.Completions) { langclient.PopupsOf(d).Compl = c }
 
 // Tip 是 d 编辑器上的悬停提示（nil 没有）。
-func Tip(d *docs.Doc) *docs.Tip { return app.PopupsOf(d).Tip }
+func Tip(d *docs.Doc) *docs.Tip { return langclient.PopupsOf(d).Tip }
 
 // Blame 是 d 读好的 blame（nil 为还没读或读不了）。
 func Blame(d *docs.Doc) *git.Blame { return app.BlameOf(d).Blame }
@@ -252,13 +253,13 @@ func BlameLoading(d *docs.Doc) bool { return app.BlameOf(d).Loading }
 func BlameInlay(d *docs.Doc) text.Inlay { return app.BlameOf(d).Inlay }
 
 // Snippet 是 d 上的片段跳位会话（nil 没有）。
-func Snippet(d *docs.Doc) *snippets.Session { return app.SnippetsOf(d).Active }
+func Snippet(d *docs.Doc) *snippets.Session { return langclient.SnippetsOf(d).Active }
 
 // SnippetOffer 是 d 上给过补全的那批片段（nil 没有）。
-func SnippetOffer(d *docs.Doc) *snippets.Offer { return app.SnippetsOf(d).Offer }
+func SnippetOffer(d *docs.Doc) *snippets.Offer { return langclient.SnippetsOf(d).Offer }
 
 // Formatting 是 d 正在后台格式化。
-func Formatting(d *docs.Doc) bool { return app.FormatOf(d).Running }
+func Formatting(d *docs.Doc) bool { return langclient.FormatOf(d).Running }
 
 // PreviewSource 是并排预览 d 跟着的 Markdown 标签；PreviewLocked 是它锁定了没有。
 func PreviewSource(d *docs.Doc) *docs.Doc { return d.Side.Source }

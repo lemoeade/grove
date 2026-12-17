@@ -4,6 +4,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -140,10 +141,10 @@ func CmdChecked(a *app.App, id string) bool { return app.Find(id).Checked(a) }
 // --- 语言服务器（a.LSP().LSPServers() / LSPStatuses()）、问题、签名帮助、重构预览 ---
 
 // ServerState 是语言服务器这一行的状态（几个进程时取最"活"的）。
-func ServerState(in app.LSPServerInfo) lsp.State { return in.State }
+func ServerState(in langclient.LSPServerInfo) lsp.State { return in.State }
 
 // ServerProcStates 是语言服务器每个进程的状态，按仓库排。
-func ServerProcStates(in app.LSPServerInfo) []lsp.State {
+func ServerProcStates(in langclient.LSPServerInfo) []lsp.State {
 	out := make([]lsp.State, len(in.Procs))
 	for i, p := range in.Procs {
 		out[i] = p.State
@@ -155,13 +156,13 @@ func ServerProcStates(in app.LSPServerInfo) []lsp.State {
 func ProblemSource(q problems.Problem) string { return q.Source }
 
 // SigParam 是签名帮助里正在填的参数。
-func SigParam(in app.SignatureInfo) string { return in.Param }
+func SigParam(in langclient.SignatureInfo) string { return in.Param }
 
 // SigDoc 是签名帮助里签名的文档。
-func SigDoc(in app.SignatureInfo) string { return in.Doc }
+func SigDoc(in langclient.SignatureInfo) string { return in.Doc }
 
 // RefactorShown 是重构预览里现在显示的那个文件："仓库名/仓库内路径"；没有为空。
-func RefactorShown(gs []app.RefactorGroup) string {
+func RefactorShown(gs []langclient.RefactorGroup) string {
 	for _, g := range gs {
 		for _, f := range g.Files {
 			if f.Sel {
@@ -173,4 +174,4 @@ func RefactorShown(gs []app.RefactorGroup) string {
 }
 
 // RefactorFolded 是重构预览里这个仓库的那组收起了。
-func RefactorFolded(g app.RefactorGroup) bool { return g.Folded }
+func RefactorFolded(g langclient.RefactorGroup) bool { return g.Folded }

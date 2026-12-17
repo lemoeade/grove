@@ -9,6 +9,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
@@ -27,10 +28,10 @@ func TestLSPSettingsPage(t *testing.T) {
 	alpha.Write("x.ts", "export const x = 1\n")
 	sp := uiFakeLSP(t, lsptest.Config{}, langserver.Gopls) // typescript-language-server 不在 PATH 里
 	keepMem, keepCopy := app.System.LSPSampleMem, app.System.CopyText
-	app.System.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
-		out := map[int]app.LSPMem{}
+	app.System.LSPSampleMem = func(pgids []int) map[int]langclient.LSPMem {
+		out := map[int]langclient.LSPMem{}
 		for _, p := range pgids {
-			out[p] = app.LSPMem{Procs: 2, RSS: 150 << 20}
+			out[p] = langclient.LSPMem{Procs: 2, RSS: 150 << 20}
 		}
 		return out
 	}
@@ -240,7 +241,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	mustClick(t, st, i18n.Tf("%s的%s", who, i18n.T("命令")))
 	st.Type("zzls --stdio")
 	mustClick(t, st, i18n.T("添加这个语言服务器"))
-	if !st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || uitest.Settings(a).LangServers != nil {
+	if !st.HasText(langclient.LSPCustomErrorText(langserver.ErrCustomNoExt)) || uitest.Settings(a).LangServers != nil {
 		t.Fatalf("没填扩展名：设置 %+v，%q", uitest.Settings(a).LangServers, st.Texts())
 	}
 	mustClick(t, st, i18n.Tf("%s的%s", who, i18n.T("扩展名")))
@@ -249,7 +250,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	if e := uitest.Settings(a).LangServers["zz"]; !e.On || e.Cmd != "zzls --stdio" || len(e.Exts) != 1 || e.Exts[0] != ".zz" {
 		t.Fatalf("添加后的设置 %+v", uitest.Settings(a).LangServers)
 	}
-	if st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) || settingsFormOf(a.W.Proc).lsp.forms[""].name != "" {
+	if st.HasText(langclient.LSPCustomErrorText(langserver.ErrCustomNoExt)) || settingsFormOf(a.W.Proc).lsp.forms[""].name != "" {
 		t.Error("添加成功后表应清空、原因去掉")
 	}
 	if settingsFormOf(a.W.Proc).lsp.adding || shows(st, i18n.Tf("%s的%s", who, i18n.T("名字"))) {
@@ -305,7 +306,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	st.Key(wui.Cmd, wui.KeyA)
 	st.Type(langserver.Gopls)
 	mustClick(t, st, i18n.Tf("保存 %s", "zz"))
-	if !hasSub(st, langserver.Gopls) || !st.HasText(app.LSPCustomErrorText(&langserver.CustomError{Err: langserver.ErrCustomNameBuiltin, Value: langserver.Gopls})) {
+	if !hasSub(st, langserver.Gopls) || !st.HasText(langclient.LSPCustomErrorText(&langserver.CustomError{Err: langserver.ErrCustomNameBuiltin, Value: langserver.Gopls})) {
 		t.Errorf("改成内置的名字：%q", st.Texts())
 	}
 	if _, ok := uitest.Settings(a).LangServers["zz"]; !ok {

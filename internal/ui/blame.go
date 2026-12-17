@@ -9,6 +9,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -248,7 +249,7 @@ func blameCard(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, cm *git.BlameC
 	wui.Text(read(func() string { followAgo(cm.Time); return git.AgoAt(cm.Time) })).Style(size, style.TextColor(style.Palette.TextMuted))
 	link := func(label, tip string, fn func()) {
 		linkButton(label, tip).OnClick(func() {
-			app.PopupsOf(d).CloseTip()
+			langclient.PopupsOf(d).CloseTip()
 			fn()
 		})
 	}

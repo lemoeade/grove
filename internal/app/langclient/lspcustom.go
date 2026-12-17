@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"errors"
@@ -27,7 +27,7 @@ var (
 
 // LSPAddCustom 加一个自定义服务器 c，on 为 true 时加上就开着（打开它管的文件时才起）。c 不对时返回具体的错误
 // （*langserver.CustomError 或上面的 ErrLSP…，LSPCustomErrorText 给界面看），什么都不存。
-func (lm LSPMod) LSPAddCustom(c langserver.Custom, on bool) error {
+func (lm Mod) LSPAddCustom(c langserver.Custom, on bool) error {
 	name, e, err := lm.lspCheckCustom(c, "")
 	if err != nil {
 		return err
@@ -36,14 +36,14 @@ func (lm LSPMod) LSPAddCustom(c langserver.Custom, on bool) error {
 	if err := lm.lspPutCustom("", name, e); err != nil {
 		return err
 	}
-	lm.a.Ws.Toast = i18n.Tf("已添加语言服务器 %s", name)
+	lm.h.Toast(i18n.Tf("已添加语言服务器 %s", name))
 	return nil
 }
 
 // LSPEditCustom 把名为 name 的自定义服务器改成 c（可以改名；开关不变）。改了的服务器的进程停掉，下次按新的样子起。
 // c 不对、name 不是自定义服务器时返回错误，什么都不改。
-func (lm LSPMod) LSPEditCustom(name string, c langserver.Custom) error {
-	old, ok := lm.a.W.Shared.Settings.LangServers[name]
+func (lm Mod) LSPEditCustom(name string, c langserver.Custom) error {
+	old, ok := lm.h.Settings().LangServers[name]
 	if !ok || !workspace.IsCustomServer(name, old) {
 		return &langserver.CustomError{Err: ErrLSPNoCustom, Value: name}
 	}
@@ -58,26 +58,26 @@ func (lm LSPMod) LSPEditCustom(name string, c langserver.Custom) error {
 	if err := lm.lspPutCustom(name, to, e); err != nil {
 		return err
 	}
-	lm.a.Ws.Toast = i18n.Tf("已保存语言服务器 %s", to)
+	lm.h.Toast(i18n.Tf("已保存语言服务器 %s", to))
 	return nil
 }
 
 // LSPRemoveCustom 去掉名为 name 的自定义服务器（它的进程停掉、问题清掉）。name 不是自定义服务器时返回错误。
-func (lm LSPMod) LSPRemoveCustom(name string) error {
-	if !workspace.IsCustomServer(name, lm.a.W.Shared.Settings.LangServers[name]) {
+func (lm Mod) LSPRemoveCustom(name string) error {
+	if !workspace.IsCustomServer(name, lm.h.Settings().LangServers[name]) {
 		return &langserver.CustomError{Err: ErrLSPNoCustom, Value: name}
 	}
 	_ = lm.mutateLangServers(func(m map[string]workspace.LangServer) error {
 		delete(m, name)
 		return nil
 	})
-	lm.a.Ws.Toast = i18n.Tf("已移除语言服务器 %s", name)
+	lm.h.Toast(i18n.Tf("已移除语言服务器 %s", name))
 	return nil
 }
 
 // lspCheckCustom 检查要存的 c（old 是正在改的那个的名字，加的时候为空）：整理好（名字、命令去掉前后空白，扩展名
 // 小写去重），过 langserver.ValidateCustom，再看命令的长度、和别的自定义服务器重名（不分大小写）、设置的个数。
-func (lm LSPMod) lspCheckCustom(c langserver.Custom, old string) (string, workspace.LangServer, error) {
+func (lm Mod) lspCheckCustom(c langserver.Custom, old string) (string, workspace.LangServer, error) {
 	name := strings.TrimSpace(c.Name)
 	e := workspace.LangServer{Cmd: strings.TrimSpace(c.Command), Exts: workspace.NormExts(c.Exts), LangID: strings.TrimSpace(c.LangID)}
 	if err := langserver.Check(e.Custom(name)); err != nil {
@@ -86,7 +86,7 @@ func (lm LSPMod) lspCheckCustom(c langserver.Custom, old string) (string, worksp
 	if len(e.Cmd) > workspace.MaxLangServerCmd || strings.ContainsAny(e.Cmd, "\x00\r\n") {
 		return "", e, &langserver.CustomError{Err: ErrLSPCommandLong}
 	}
-	set := lm.a.W.Shared.Settings.LangServers
+	set := lm.h.Settings().LangServers
 	for k, v := range set {
 		if k != old && strings.EqualFold(k, name) && workspace.IsCustomServer(k, v) {
 			return "", e, &langserver.CustomError{Err: langserver.ErrCustomNameDup, Value: name}
@@ -103,7 +103,7 @@ func (lm LSPMod) lspCheckCustom(c langserver.Custom, old string) (string, worksp
 }
 
 // lspPutCustom 把 old（为空是新加的）换成 name → e，换一张新表、过一遍 Clamp，让所有窗口跟着。
-func (lm LSPMod) lspPutCustom(old, name string, e workspace.LangServer) error {
+func (lm Mod) lspPutCustom(old, name string, e workspace.LangServer) error {
 	return lm.mutateLangServers(func(m map[string]workspace.LangServer) error {
 		if old != "" {
 			delete(m, old)

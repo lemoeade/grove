@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -47,7 +48,7 @@ type Windows struct {
 	keep     []string // 退出（或关最后一个窗口）时开着的窗口，存进 state.json 的 windows；nil 为按现在开着的算
 	store    *workspace.Store
 	shared   *workspace.Shared // 所有窗口的 Shared 指着它：最近的表、设置一处改各窗口都看到
-	lspHub   *lspHub           // 所有窗口共用的语言服务器（lsp.go）
+	lspHub   *langclient.Hub   // 所有窗口共用的语言服务器（langclient）
 
 	queue   []restoring // 还原时还没开的窗口，按 state.json 的顺序
 	waiting *App        // 还原时等它画完第一帧（Ready）再开下一个
@@ -74,7 +75,7 @@ func NewWindows(stateDir string) *Windows {
 			log.Printf("读 %s: %v", workspace.StateFile, err)
 		}
 	}
-	w := &Windows{store: workspace.NewStore(stateDir, st), lspHub: newLSPHub(&System, st.Settings, stateDir)}
+	w := &Windows{store: workspace.NewStore(stateDir, st), lspHub: langclient.NewHub(&System.Env, st.Settings, stateDir)}
 	w.shared = w.store.State().Shared
 	return w
 }
@@ -430,15 +431,15 @@ func (w *Windows) Closed(a *App) {
 		w.quitting = nil
 		if !w.ask() {
 			w.ending = true
-			a.Space().lsp().stopShared()
+			a.Space().lsp().StopShared()
 			w.Quit()
 		}
 	case w.quitting == nil && len(w.Apps) == 0 && !w.ending && !restoring:
 		w.ending = true
-		a.Space().lsp().stopShared()
+		a.Space().lsp().StopShared()
 		w.Quit()
 	case w.ending && len(w.Apps) == 0: // 退出时一个个关窗口，关到最后一个
-		a.Space().lsp().stopShared()
+		a.Space().lsp().StopShared()
 	}
 }
 
@@ -504,7 +505,7 @@ func (sp SpaceMod) mustAsk() bool {
 }
 
 // sharedLSPHub 是所有窗口共用的语言服务器那一套（窗口注册表上的）；没有注册表（测试、New 之后还没进 Windows）时为 nil。
-func (sp SpaceMod) sharedLSPHub() *lspHub {
+func (sp SpaceMod) sharedLSPHub() *langclient.Hub {
 	if w := sp.a.W.Windows; w != nil {
 		return w.lspHub
 	}

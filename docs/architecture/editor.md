@@ -111,12 +111,12 @@ Writes that replace a user's file go through `files.WriteAtomic` (`files/atomic.
 
 Both formatting and linting call external commands; there are no built-in tools. The one exception is a language whose formatter is set to `lsp`, which asks its language server instead (below). Commands run in a login shell (the `Shell` setting or `$SHELL`, with `-lc`) so that Homebrew-installed tools are on PATH. The working directory is the repository root, or for files outside a repository, the file's folder. On timeout the whole process group is killed.
 
-**Formatting** (`app/format.go`): ⇧⌥F, the context menu, or on save (`FormatOnSave`).
+**Formatting** (`app/langclient/format.go`): ⇧⌥F, the context menu, or on save (`FormatOnSave`).
 
 - The buffer's UTF-8 text is piped to the command's stdin, stdout is read and compared with the original line by line (`docs.LineEdits`, with each change narrowed down to the characters that actually differ), and only the changed parts are applied, as one undoable operation that preserves the caret, folds and scroll position.
 - If the text changes again while the command is running, the result is not applied.
 - Default commands are in `DefaultFormatters` (keyed by the `Name` of the buffer's `text.Language`); `Settings.Formatters` can override them, and `"-"` turns one off. `{file}` is replaced with the quoted absolute path.
-- `"lsp"` (`FormatLSP`) sends `textDocument/formatting` to the language's server instead of running a command (`app/lspformat.go`, see [lsp.md](lsp.md#formatting-with-lsp)). There is no fallback to a command: when the server is off, not ready, can't format or times out, nothing is formatted and the reason is shown; Format on save still saves.
+- `"lsp"` (`FormatLSP`) sends `textDocument/formatting` to the language's server instead of running a command (`app/langclient/lspformat.go`, see [lsp.md](lsp.md#formatting-with-lsp)). There is no fallback to a command: when the server is off, not ready, can't format or times out, nothing is formatted and the reason is shown; Format on save still saves.
 
 **Linting** (`app/problems/problems.go`, UI in `ui/problems.go`): on save ("Lint on save" on the Formatting page of Settings, off by default) or manually with "Lint Current File".
 
@@ -156,7 +156,7 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 | `name@symbol` | Symbols in a given file (`app/palettesym.go`) |
 | `name:line[:col]` | A given file, opened at that line |
 | `@` | Symbols in the current file |
-| `#` | Workspace symbols (`app/symindex.go`) |
+| `#` | Workspace symbols (`app/langclient/symindex.go`) |
 | `>` | Commands |
 | `>git ` | Run a git command |
 | `>term ` / `>snip ` | Open a new terminal with a given terminal profile; insert a snippet |
@@ -219,16 +219,16 @@ When a language server is on for the file's language (off by default; Go and Typ
 
 #### Go to definition
 
-`app/definition.go`. ⌘-click, F12 and the context menu call `GoToDefinition`. If the file's language server is ready it is asked first (`lspDefinition`, see [lsp.md](lsp.md#go-to-definition)); what follows is the name-based lookup (`goToDefinitionByName`) used otherwise and as the fallback:
+`app/langclient/definition.go`. ⌘-click, F12 and the context menu call `GoToDefinition`. If the file's language server is ready it is asked first (`lspDefinition`, see [lsp.md](lsp.md#go-to-definition)); what follows is the name-based lookup (`goToDefinitionByName`) used otherwise and as the fallback:
 
 - `identAt` takes the identifier under the caret and its `pkg.` qualifier.
-- Declarations with the same name are looked up in the `Doc.Outline()` of open files and in the symbol index (`app/symindex.go`), excluding headings and groups; `narrowDefs` narrows by qualifier = directory name, same file, same directory.
+- Declarations with the same name are looked up in the `Doc.Outline()` of open files and in the symbol index (`app/langclient/symindex.go`), excluding headings and groups; `narrowDefs` narrows by qualifier = directory name, same file, same directory.
 - A single match goes straight there with `OpenAt` (pinned tab, recorded in the ‹ › history); several open the palette at `#name`, and while `Palette.defs` is set only same-name entries are listed (`definitionItems`).
-- If the file list isn't loaded yet or the index is being built, the request is recorded in `defWait` (the lspclient module's state, `a.Ws.lsps`) and rechecked when `LoadFiles` finishes (`defFilesLoaded`) and when `mergeSymbols` finishes the last batch (`defIndexed`); the jump proceeds only if the tab, content version and caret are all unchanged.
+- If the file list isn't loaded yet or the index is being built, the request is recorded in `defWait` (the state of `app/langclient`, `a.Ws.lsps`) and rechecked when `LoadFiles` finishes (`FilesLoaded`) and when `mergeSymbols` finishes the last batch (`defIndexed`); the jump proceeds only if the tab, content version and caret are all unchanged.
 
 #### Completion
 
-`app/wordcomplete.go`. `Complete` passes snippets (`snippetCompletions`) and words (`wordItems`) together to `showCompletions` (`app/lspcomplete.go`).
+`app/langclient/wordcomplete.go`. `Complete` passes snippets (`snippetCompletions`) and words (`wordItems`) together to `showCompletions` (`app/langclient/lspcomplete.go`).
 
 - Words come from: 128 KB before and after the caret in this file (nearer first; those in the outline carry a kind, taken from `Doc.LastOutline()` rather than reparsing the whole file on every keystroke); open files of the same language family (`langFamily`; cached in `a.Ws.lsps.words` by tab and content version, files over 1 MB not scanned); and names in the same repository's index (only if the index has already been built — completion doesn't build it).
 - Prefix matches come first, then subsequence matches; an entry exactly equal to the prefix is not offered.
@@ -239,16 +239,16 @@ When a language server is on for the file's language (off by default; Go and Typ
 - The list lives in the tab's popups attachment (`app.PopupsOf(d).Compl`, next to the hover / signature tip `Tip`) and
   is drawn by `ui/edpopup.go`; it is triggered by `Style.Changed` after an alphanumeric character is typed (or one of
   the server's trigger characters), ↑↓ selects, Return / Tab accepts, Esc closes.
-- With a ready language server (`app/lspcomplete.go`, see [lsp.md](lsp.md#completion)), the list above shows at once and is replaced by the merged one when the server answers within 800 ms: the server's items first, then snippets, then words it didn't give. Accepting a server item applies its edits, including added imports, as one undo step. On ged, server items get kind marks and right-aligned details, and the selected one a documentation panel beside the list.
+- With a ready language server (`app/langclient/lspcomplete.go`, see [lsp.md](lsp.md#completion)), the list above shows at once and is replaced by the merged one when the server answers within 800 ms: the server's items first, then snippets, then words it didn't give. Accepting a server item applies its edits, including added imports, as one undo step. On ged, server items get kind marks and right-aligned details, and the selected one a documentation panel beside the list.
 
 #### Hover
 
-`app/hover.go` + `ui/hover.go`. Declarations are found the same way as for go to definition (`definitions` + `narrowDefs`; nothing is shown when resting on the declaration line itself). If the index isn't ready, nothing is shown this time, and `EnsureFiles` / `refreshSymbols` are kicked off to build it.
+`app/langclient/hover.go` + `ui/hover.go`. Declarations are found the same way as for go to definition (`definitions` + `narrowDefs`; nothing is shown when resting on the declaration line itself). If the index isn't ready, nothing is shown this time, and `EnsureFiles` / `refreshSymbols` are kicked off to build it.
 
 - Trigger: `Style.Hover` (pointer resting 500 ms); `edHover` calls `HoverAt`, adds the lint problems at that position,
   and `edPopups.buildTip` (`ui/edpopup.go`) draws it.
 - Lookup: `definitions` asks the symbol index by name (`symIndex.defFiles`, a name → files map built on first use and then kept up to date as files enter, change or leave the index) instead of comparing every symbol.
-- Declaration source: open files are read from the buffer, others from disk (files over 1 MB or binary aren't read; only the location is given). From disk only the lines around the declaration are read (`readAround`), and the last read is kept per file version and line (`lspState.hoverRead`), so resting on the same name again doesn't read the disk.
+- Declaration source: open files are read from the buffer, others from disk (files over 1 MB or binary aren't read; only the location is given). From disk only the lines around the declaration are read (`readAround`), and the last read is kept per file version and line (`State.hoverRead`), so resting on the same name again doesn't read the disk.
 - `declText` takes text from the declaration line until brackets balance, cut before the first `{` outside brackets, at most 6 lines. `commentAbove` collects the line or block comments immediately above (skipping `@annotations` and `#[attributes]`, stopping at blank lines); for Python, a docstring after the declaration is checked first.
 - The hover shows the declaration (in the editor font), followed by the comment, a link button for the location, and "…and N more" for same-name matches (clicking goes through `GoToDefinition` and opens the palette).
 - `Settings.NoHoverDef` turns off declarations; lint problems still show on hover.
@@ -256,7 +256,7 @@ When a language server is on for the file's language (off by default; Go and Typ
 
 #### Find references
 
-`app/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension, dotfiles like `.zshrc` included, aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
+`app/langclient/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension, dotfiles like `.zshrc` included, aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
 
 #### Rename Symbol and Code Actions
 
@@ -278,7 +278,7 @@ With a ready language server, F2 (`editor.rename`) renames the symbol under the 
   blame items, writes the caret position as `line:col` (with the full text as its label), and the language server item
   keeps only its spinner / warning dot.
 - Snippets (`internal/snippets`): built-in ones plus those in the state folder; Tab expands, Tab / ⇧Tab move between
-  placeholders. `LSPMod.Snippets` never touches the disk on the main thread (completion asks on every keystroke, the
+  placeholders. `langclient.Mod.Snippets` never touches the disk on the main thread (completion asks on every keystroke, the
   Settings page on every beat): the first use has only the built-in ones while the folder is read in the background, and
   after that a background check at most once a second notices changed files, reloads them and swaps the new set in;
   `SnippetDirExists` is what that check last saw. Only the Settings page's Reload reads synchronously. A placeholder
@@ -442,12 +442,12 @@ Beyond that:
 - The completion list, its documentation panel, the hover / Signature Help tip and the peek card are one layer over the
   editor (`edPopups`, `ui/edpopup.go`), placed by `CharBox` after every beat and whenever the editor has settled
   (`Style.Placed`). Each one is laid out in turn and avoids those before it; one with no room is hidden.
-- Typing an identifier character triggers, inside `Changed`, `edComplete` → `LSPMod.Complete` → `showCompletions`
+- Typing an identifier character triggers, inside `Changed`, `edComplete` → `langclient.Mod.Complete` → `showCompletions`
   (`app.PopupsOf(d).Compl`); `edCompletions` filters by prefix first, then by subsequence. ↑ ↓ Return Tab Esc are
-  handled in Intercept; accepting a language server's item goes through `LSPMod.AcceptCompletion` (its edits as one
+  handled in Intercept; accepting a language server's item goes through `langclient.Mod.AcceptCompletion` (its edits as one
   `Buf.Edit`), anything else is `Doc.Select` + `Doc.Insert` (snippets are still recognized by `SnipTick`).
 - Server items are drawn by `ui/lspcompl.go` (kind mark, detail, documentation panel placed beside, above or below the list, or left out where it doesn't fit); Signature Help is a `Keyboard` tip drawn by `edSigCard` (`ui/lspsig.go`), placed so it covers neither the caret line nor the completion list.
-- When the pointer rests (`HoverDelay`), `Style.Hover` → `edHover`: the declaration from `LSPMod.HoverAt` plus the
+- When the pointer rests (`HoverDelay`), `Style.Hover` → `edHover`: the declaration from `langclient.Mod.HoverAt` plus the
   diagnostics covering that spot (`edDiagnosticsAt`); the card stays open while the pointer is on it (`edView.out`,
   `edPopups.overTip`).
 

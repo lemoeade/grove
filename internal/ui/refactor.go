@@ -10,6 +10,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -26,7 +27,7 @@ const (
 	refactorRowH      = 26
 )
 
-// refactorContent 是重构预览标签（语言服务器的改名、代码操作改到别的文件时，app/lspedit.go）：顶上 refactorBar
+// refactorContent 是重构预览标签（语言服务器的改名、代码操作改到别的文件时，app/langclient/lspedit.go）：顶上 refactorBar
 // （改什么、按“应用”会怎样，取消、应用），左边按仓库分组的文件列表（涉及的仓库都列，能收起；↑ ↓ 换文件、回车把键盘给 diff），
 // 右边是选中的那个文件的只读 diff（现在 ↔ 重构后），底栏和 Diff 标签一样。按“应用”之前什么都不写；关掉标签就是取消。
 func (m *area) refactorContent(d *docs.Doc, focused func() bool) {
@@ -57,7 +58,7 @@ func (m *area) refactorContent(d *docs.Doc, focused func() bool) {
 // refactorBar 是重构预览上面的一条：第一行是这次编辑的名字和计数（几处改动 · 几个文件 · 几个仓库），第二行说按“应用”会怎样
 // （开着的几个改在编辑器里、不保存，没开着的几个写盘）。不能应用时（核对没过、开着的文件之后又改了、用过了）换成警告色，
 // 写“不能应用”和原因，“应用”灰掉。右边“取消”（关掉预览，什么都不写）和主按钮“应用”。
-func refactorBar(act app.LSPMod, d *docs.Doc) {
+func refactorBar(act langclient.Mod, d *docs.Doc) {
 	type text struct{ why, head, sub, line string }
 	t := theme()
 	now := read(func() text {
@@ -150,7 +151,7 @@ type refactorItem struct {
 	g        int // 第几个仓库
 	files, n int // 这个仓库几个文件、几处改动
 	folded   bool
-	f        app.RefactorFile
+	f        langclient.RefactorFile
 }
 
 type refactorKey struct {
@@ -165,7 +166,7 @@ func (it refactorItem) key() refactorKey {
 	return refactorKey{false, it.f.I}
 }
 
-func refactorItems(act app.LSPMod, d *docs.Doc) (out []refactorItem, sel refactorKey) {
+func refactorItems(act langclient.Mod, d *docs.Doc) (out []refactorItem, sel refactorKey) {
 	gs, rows := act.RefactorRows(d)
 	sel = refactorKey{false, -1}
 	for _, r := range rows {
@@ -227,7 +228,7 @@ func (m *area) refactorFiles(d *docs.Doc, w func() float32, focused func() bool,
 // foldRefactorSel 是列表有键盘时的 ← →：收起 / 展开选中的文件所在的仓库。
 func (m *area) foldRefactorSel(d *docs.Doc, fold bool) {
 	for i, g := range m.lsp.RefactorGroups(d) {
-		if g.Folded != fold && slices.ContainsFunc(g.Files, func(f app.RefactorFile) bool { return f.Sel }) {
+		if g.Folded != fold && slices.ContainsFunc(g.Files, func(f langclient.RefactorFile) bool { return f.Sel }) {
 			m.lsp.FoldRefactorRepo(d, i)
 			return
 		}
@@ -235,7 +236,7 @@ func (m *area) foldRefactorSel(d *docs.Doc, fold bool) {
 }
 
 // refactorWhere 是一个文件的改动落在哪：编辑器里（不保存）或磁盘。
-func refactorWhere(f app.RefactorFile) string {
+func refactorWhere(f langclient.RefactorFile) string {
 	if f.Open {
 		return i18n.T("编辑器里，不保存")
 	}
@@ -266,7 +267,7 @@ func (m *area) refactorHead(it refactorItem, narrow func() bool, fold func()) {
 
 // refactorFileRow 是文件列表的一行：文件图标、名字、灰的目录，右边几处和改在哪（编辑器 / 磁盘；narrow 时只画图标）。
 // 地方不够时先缩目录、再缩名字，右边的数和标签不缩。
-func refactorFileRow(m *area, f app.RefactorFile, on, narrow, tiny func() bool) {
+func refactorFileRow(m *area, f langclient.RefactorFile, on, narrow, tiny func() bool) {
 	dir, base := path.Split(f.Rel)
 	el := wui.Row().Style(style.Height(refactorRowH), style.Padding(0, 6, 0, 22), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer))
 	tooltip(el, f.Rel+"\n"+i18n.Tn("%d 处改动", f.N)+" · "+refactorWhere(f))
@@ -288,7 +289,7 @@ func refactorFileRow(m *area, f app.RefactorFile, on, narrow, tiny func() bool) 
 }
 
 // refactorTag 是文件行右边的小标签：开着的文件改在编辑器里（强调色的底、铅笔，不保存），没开着的写盘（灰、软盘）；iconOnly 只画图标。
-func refactorTag(f app.RefactorFile, on, iconOnly func() bool) {
+func refactorTag(f langclient.RefactorFile, on, iconOnly func() bool) {
 	t := theme()
 	ic, text, fg, bg := iconSave, i18n.T("磁盘"), t.TextMuted, quietFill(t)
 	if f.Open {

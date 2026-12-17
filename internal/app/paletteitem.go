@@ -26,8 +26,8 @@ const (
 	ItemTask                          // 在仓库的终端里跑这个任务（!）
 	ItemSnippet                       // 把这条片段插进当前标签（>snip ）
 	ItemDeleted                       // 从本地历史恢复这个删掉的文件（>restore ）
-	ItemRename                        // 改名模式：用输入的名字改名（lsprename.go）
-	ItemCodeAction                    // 代码操作模式：执行这个代码操作（lspaction.go）
+	ItemRename                        // 改名模式：用输入的名字改名
+	ItemCodeAction                    // 代码操作模式：执行这个代码操作
 )
 
 // PaletteItem 是面板列表的一项。
@@ -54,7 +54,7 @@ type PaletteItem struct {
 	snip snippets.Snippet
 	abs  string // 仓库外的文件（语言服务器给的定义在标准库、模块缓存里）：只读打开再跳到 jump
 	ref  bool   // 查找引用的一处（不记进最近跳过的符号）
-	pick int    // ItemCodeAction 在 actionAsk.list 里的下标
+	pick int    // ItemCodeAction 在 langclient.ActionAsk 的列表里的下标
 
 	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
 	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）

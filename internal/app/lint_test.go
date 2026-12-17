@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/shellrun"
@@ -167,7 +168,7 @@ func TestLintOnSave(t *testing.T) {
 	if !idle() {
 		t.Error("关着保存时检查还跑了")
 	}
-	set(FormatOff)
+	set(langclient.FormatOff)
 	a.Probs().Lint(d)
 	if !idle() || a.Ws.Toast != "Go 的检查在设置里关掉了" {
 		t.Errorf("关掉了：%q", a.Ws.Toast)

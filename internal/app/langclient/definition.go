@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"cmp"
@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -23,7 +24,7 @@ import (
 
 // defSite 是一处同名的声明。
 type defSite struct {
-	r      *Repo
+	r      *repo.Repo
 	rel    string
 	abs    string
 	detail string
@@ -103,8 +104,8 @@ func CanGoToDefinition(d *docs.Doc) bool {
 }
 
 // GoToDefinition 跳到 d 里 off 处那个名字的定义（编辑器的 OnDefinition）。
-func (lm LSPMod) GoToDefinition(d *docs.Doc, off int) {
-	lm.a.Ws.lsps.defWait = nil
+func (lm Mod) GoToDefinition(d *docs.Doc, off int) {
+	lm.st().defWait = nil
 	if !CanGoToDefinition(d) {
 		return
 	}
@@ -115,8 +116,8 @@ func (lm LSPMod) GoToDefinition(d *docs.Doc, off int) {
 }
 
 // goToDefinitionByName 按名字找定义（没有语言服务器、或它没给出结果时）。
-func (lm LSPMod) goToDefinitionByName(d *docs.Doc, off int) {
-	lm.a.Ws.lsps.defWait = nil
+func (lm Mod) goToDefinitionByName(d *docs.Doc, off int) {
+	lm.st().defWait = nil
 	if !CanGoToDefinition(d) {
 		return
 	}
@@ -124,47 +125,47 @@ func (lm LSPMod) goToDefinitionByName(d *docs.Doc, off int) {
 	if word == "" {
 		return
 	}
-	for _, r := range lm.a.Ws.Repos {
-		lm.tree().EnsureFiles(r)
+	for _, r := range lm.h.Repos() {
+		lm.h.EnsureFiles(r)
 	}
 	lm.refreshSymbols()
 	if lm.defPending() {
-		lm.a.Ws.lsps.defWait = &defWait{d: d, word: word, qual: qual, ver: d.Buf.Version(), off: off}
-		lm.a.Ws.Toast = i18n.Tf("正在建符号索引，建好了跳到 %s 的定义…", word)
+		lm.st().defWait = &defWait{d: d, word: word, qual: qual, ver: d.Buf.Version(), off: off}
+		lm.h.Toast(i18n.Tf("正在建符号索引，建好了跳到 %s 的定义…", word))
 		return
 	}
 	lm.resolveDefinition(d, word, qual, off)
 }
 
 // defPending 是索引还不全：还在建，或者有仓库的文件列表还在读（读完了才能往索引里加）。
-func (lm LSPMod) defPending() bool {
-	if lm.a.Ws.lsps.syms.building {
+func (lm Mod) defPending() bool {
+	if lm.st().syms.building {
 		return true
 	}
-	for _, r := range lm.a.Ws.Repos {
-		if !FilesOf(r).Loaded && FilesOf(r).Loading {
+	for _, r := range lm.h.Repos() {
+		if !lm.h.Files(r).Loaded && lm.h.Files(r).Loading {
 			return true
 		}
 	}
 	return false
 }
 
-// defFilesLoaded 是一个仓库的文件列表读到了（LoadFiles）：有等着的跳转就把它加进索引。
-func (lm LSPMod) defFilesLoaded() {
-	if lm.a.Ws.lsps.defWait != nil {
+// FilesLoaded 是一个仓库的文件列表读到了（LoadFiles）：有等着的跳转就把它加进索引。
+func (lm Mod) FilesLoaded() {
+	if lm.st().defWait != nil {
 		lm.refreshSymbols()
 		lm.defIndexed()
 	}
 }
 
 // defIndexed 是索引建完一批、或文件列表读到时调：有等着的跳转、索引全了、而且标签和光标都没动，就接着找。
-func (lm LSPMod) defIndexed() {
-	w := lm.a.Ws.lsps.defWait
+func (lm Mod) defIndexed() {
+	w := lm.st().defWait
 	if w == nil || lm.defPending() {
 		return
 	}
-	lm.a.Ws.lsps.defWait = nil
-	d := lm.edTabs().CurrentDoc()
+	lm.st().defWait = nil
+	d := lm.h.CurrentDoc()
 	if d != w.d || d.Buf == nil || d.Buf.Version() != w.ver || d.Caret() != w.off {
 		return
 	}
@@ -172,7 +173,7 @@ func (lm LSPMod) defIndexed() {
 }
 
 // resolveDefinition 找 word 的定义并跳过去（或开面板、提示）。
-func (lm LSPMod) resolveDefinition(d *docs.Doc, word, qual string, off int) {
+func (lm Mod) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 	sites := lm.definitions(word)
 	here := d.Buf.Pos(off).Line
 	self := false
@@ -185,34 +186,33 @@ func (lm LSPMod) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 	})
 	if len(sites) == 0 {
 		if self {
-			lm.a.Ws.Toast = i18n.Tf("这里就是 %s 的定义", word)
+			lm.h.Toast(i18n.Tf("这里就是 %s 的定义", word))
 		} else {
-			lm.a.Ws.Toast = i18n.Tf("没找到 %s 的定义", word)
+			lm.h.Toast(i18n.Tf("没找到 %s 的定义", word))
 		}
 		return
 	}
 	sites = narrowDefs(sites, d, qual)
 	if len(sites) == 1 {
 		s := sites[0]
-		if lm.a.RepoFor(s.r.Root) != s.r {
+		if lm.h.RepoFor(s.r.Root) != s.r {
 			return
 		}
-		lm.edOpen().OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-		lm.win().RequestFocus(FocusEditor)
+		lm.h.OpenAt(s.r, s.rel, docs.Jump{Line: s.line})
 		return
 	}
-	lm.palette().showDefs(word, d, qual, nil, "")
+	lm.h.ShowDefs(word, d, qual, nil, "")
 }
 
 // definitions 是所有仓库里名字正好是 word 的声明：开着的文件按标签的大纲，别的按索引。
-func (lm LSPMod) definitions(word string) []defSite {
+func (lm Mod) definitions(word string) []defSite {
 	var out []defSite
 	open := map[string]bool{}
-	for _, od := range lm.edTabs().AllDocs() {
+	for _, od := range lm.h.AllDocs() {
 		if !od.IsFile() || od.Buf == nil || od.Abs == "" || open[od.Abs] {
 			continue
 		}
-		r, rel := lm.a.Ws.repoOfPath(od.Abs)
+		r, rel := lm.h.RepoOfPath(od.Abs)
 		if r == nil {
 			continue
 		}
@@ -227,11 +227,11 @@ func (lm LSPMod) definitions(word string) []defSite {
 			}
 		}
 	}
-	live := map[*Repo]bool{}
-	for _, r := range lm.a.Ws.Repos {
+	live := map[*repo.Repo]bool{}
+	for _, r := range lm.h.Repos() {
 		live[r] = true
 	}
-	ix := &lm.a.Ws.lsps.syms
+	ix := &lm.st().syms
 	for _, abs := range ix.defFiles(word) {
 		f := ix.files[abs]
 		if open[abs] || !live[f.r] {
@@ -297,23 +297,23 @@ func defDistance(s defSite, d *docs.Doc) int {
 	return 3
 }
 
-// definitionItems 是面板里 "#名字" 在跳到定义之后（showDefs）的列表：只列名字正好是它的，离来的文件 d 近的在前，
+// DefinitionItems 是面板里 "#名字" 在跳到定义之后（showDefs）的列表：只列名字正好是它的，离来的文件 d 近的在前，
 // qual 是跳的时候的限定词。
-func (lm LSPMod) definitionItems(word string, d *docs.Doc, qual string) ([]PaletteItem, string) {
+func (lm Mod) DefinitionItems(word string, d *docs.Doc, qual string) ([]Item, string) {
 	sites := lm.definitions(word)
 	if d != nil && d.Buf != nil {
 		here := d.Buf.Pos(d.Caret()).Line
 		sites = slices.DeleteFunc(sites, func(s defSite) bool { return s.abs == d.Abs && s.line == here })
 		sites = narrowDefs(sites, d, qual)
 	}
-	items := make([]PaletteItem, 0, len(sites))
+	items := make([]Item, 0, len(sites))
 	for _, s := range sites {
-		items = append(items, PaletteItem{Kind: ItemSymbol, Text: word, Hits: lspWordHits(word), Detail: s.detail, Sym: s.kind,
-			Loc: s.r.Name + "/" + s.rel + ":" + strconv.Itoa(s.line+1), repo: s.r, path: s.rel, jump: docs.Jump{Line: s.line}, at: true})
+		items = append(items, Item{Kind: ItemSymbol, Text: word, Hits: lspWordHits(word), Detail: s.detail, Sym: s.kind,
+			Loc: s.r.Name + "/" + s.rel + ":" + strconv.Itoa(s.line+1), Repo: s.r, Path: s.rel, Jump: docs.Jump{Line: s.line}})
 	}
 	note := i18n.Tn("%s 有 %d 处定义；改了输入就是按名字模糊找", word, len(items))
-	if lm.a.Ws.lsps.syms.building {
-		note = i18n.Tf("正在建索引 %d / %d…", lm.a.Ws.lsps.syms.done, lm.a.Ws.lsps.syms.total)
+	if lm.st().syms.building {
+		note = i18n.Tf("正在建索引 %d / %d…", lm.st().syms.done, lm.st().syms.total)
 	}
 	return items, note
 }

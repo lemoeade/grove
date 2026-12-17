@@ -10,6 +10,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fonts"
 	"github.com/lemoeade/grove/internal/highlight"
@@ -284,7 +285,7 @@ func langRows(t settingsTable) []settingRow {
 
 // snippetRows 是“片段”一组（底下的表是 snippetTables）：片段目录的路径（还没建的说一声），"打开片段目录"
 // （没有就建、复制一份内置的当样板，在访达里打开）、"重新加载"，和读不了的文件。
-func snippetRows(act app.LSPMod) []settingRow {
+func snippetRows(act langclient.Mod) []settingRow {
 	return []settingRow{{Page: pageSnippets, Label: "片段目录", Desc: snippetDirDesc, Draw: func(f settingField) {
 		dir := act.SnippetDir()
 		f.row(func() (none wui.Element) {
@@ -341,7 +342,7 @@ func snippetTables(set *snippets.Set) {
 			wui.Text(snippetLangName(lang)).Style(s.FontSize(bodyFont), s.FontWeight(600), s.Margin(0, 0, 4, 0))
 			row([4]string{i18n.T("前缀"), i18n.T("名字"), i18n.T("来源"), i18n.T("说明")}, true)
 			for _, sn := range set.Of(lang) {
-				row([4]string{sn.Prefix, sn.Name, app.SnippetFileOf(sn), sn.Description()}, false)
+				row([4]string{sn.Prefix, sn.Name, langclient.SnippetFileOf(sn), sn.Description()}, false)
 			}
 		})
 	}

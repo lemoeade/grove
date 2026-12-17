@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -407,7 +408,7 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 	n := newApp(p, roots, st, sp.a.W)
 	sp.palette().handOver(n.Ws)
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
-	sp.lsp().handOver(n.Ws)                                                           // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
+	sp.lsp().HandOver(&n.Ws.lsps)                                                     // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
 	sp.a.Ws = n.Ws                                                                    // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
 	sp.a.W.after = nil                                                                // 旧工作区排下的 AfterFrame 回调不带到新工作区
 	sp.win().dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
@@ -478,8 +479,8 @@ func (sp SpaceMod) palette() spacePaletteDeps { return sp.a.Palette() }
 
 // spaceLSPDeps 是工作区模块用的语言服务模块方法。
 type spaceLSPDeps interface {
-	handOver(to *Workspace)
-	stopShared()
+	HandOver(to *langclient.State)
+	StopShared()
 }
 
 func (sp SpaceMod) lsp() spaceLSPDeps { return sp.a.LSP() }

@@ -7,6 +7,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 )
@@ -41,7 +42,7 @@ func lspStateWord(s lsp.State) string {
 
 // lspStatusLabel 是状态栏那一项的无障碍标签：带着状态，如"语言服务器：gopls（就绪）"；服务器在报进度时后面跟着进度
 // （"语言服务器：gopls（就绪）：Loading packages…"）。
-func lspStatusLabel(in app.LSPServerInfo) string {
+func lspStatusLabel(in langclient.LSPServerInfo) string {
 	if in.Progress != "" {
 		return i18n.Tf("语言服务器：%s（%s）：%s", in.Name, lspStateWord(in.State), in.Progress)
 	}
@@ -49,7 +50,7 @@ func lspStatusLabel(in app.LSPServerInfo) string {
 }
 
 // lspStatusesLabel 是几个服务器时状态栏那一项的无障碍标签：每个一段，用逗号（i18n.Comma）连起来（一个时就是 lspStatusLabel）。
-func lspStatusesLabel(ins []app.LSPServerInfo) string {
+func lspStatusesLabel(ins []langclient.LSPServerInfo) string {
 	parts := make([]string, len(ins))
 	for i, in := range ins {
 		parts[i] = lspStatusLabel(in)
@@ -58,7 +59,7 @@ func lspStatusesLabel(ins []app.LSPServerInfo) string {
 }
 
 // lspStatusTip 是状态栏那一项的悬停提示：每个服务器一段（lspTipLines），最后一句点开做什么。
-func lspStatusTip(ins []app.LSPServerInfo) string {
+func lspStatusTip(ins []langclient.LSPServerInfo) string {
 	var lines []string
 	for _, in := range ins {
 		lines = append(lines, lspTipLines(in)...)
@@ -68,7 +69,7 @@ func lspStatusTip(ins []app.LSPServerInfo) string {
 }
 
 // lspTipLines 是一个服务器在悬停提示里的那几行。
-func lspTipLines(in app.LSPServerInfo) []string {
+func lspTipLines(in langclient.LSPServerInfo) []string {
 	lines := []string{i18n.Tf("语言服务器：%s（%s）", in.Name, lspStateWord(in.State))}
 	if in.Pid > 0 {
 		lines = append(lines, i18n.Tf("进程 %d · %s", in.Pid, i18n.Tn("%d 个文件夹", in.Folders)))
@@ -95,7 +96,7 @@ type lspItem struct {
 	dim        bool
 }
 
-func lspItemOf(ins []app.LSPServerInfo) lspItem {
+func lspItemOf(ins []langclient.LSPServerInfo) lspItem {
 	if len(ins) == 0 {
 		return lspItem{}
 	}
@@ -125,7 +126,7 @@ func lspItemOf(ins []app.LSPServerInfo) lspItem {
 
 // lspStatus 是状态栏的语言服务器那一项（当前标签有开着的语言服务器时；主服务器、附加的几个合成一项）。
 // 状态栏挤（statusTight）时不写名字，只在转圈或出错时留那个小图标。
-func lspStatus(proc *app.Process, actApp execActs, actLSP app.LSPMod, fit *wui.Memo[statusFit]) {
+func lspStatus(proc *app.Process, actApp execActs, actLSP langclient.Mod, fit *wui.Memo[statusFit]) {
 	it := read(func() lspItem { return lspItemOf(actLSP.LSPStatuses()) })
 	tight := func() bool { return fit.Get() == statusTight }
 	wui.Show(func() bool {
@@ -160,7 +161,7 @@ func lspStatus(proc *app.Process, actApp execActs, actLSP app.LSPMod, fit *wui.M
 }
 
 // lspMenu 是点状态栏语言服务器那一项弹的菜单：重启、停止都对这个文件的几个服务器一起。
-func lspMenu(proc *app.Process, actApp execActs, actLSP app.LSPMod, m menu, names []string) {
+func lspMenu(proc *app.Process, actApp execActs, actLSP langclient.Mod, m menu, names []string) {
 	all := strings.Join(names, ", ")
 	m.Item(i18n.Tf("重启 %s", all)).Do(func() {
 		actLSP.LSPRestart(names...)

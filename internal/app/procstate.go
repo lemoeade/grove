@@ -10,7 +10,7 @@ import (
 )
 
 // procState 是整个进程只有一份、几个窗口共用的可变状态：快捷键表、本地历史的库、Markdown 图片缓存、凭据提示的套接字和
-// 登记、终端认领过的进程号、语言服务器的内存和孤儿清理、termd 的样子、改动块的缓存、只做一次的标记。
+// 登记、终端认领过的进程号、termd 的样子、改动块的缓存、只做一次的标记。
 // 它挂在 Process 上（Process.shared）：System 建的时候给一份，每个窗口的 Proc 是 System 的副本、共用这个指针，
 // 所以哪个窗口里改的别的窗口都看得到。app 里没有别的在 init 以外被写的包级变量（arch 的 pkg-vars-written/app 只剩 System）。
 type procState struct {
@@ -35,18 +35,6 @@ type procState struct {
 	copied       []string // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），在哪个窗口都能 ⌘V 粘贴；应用里记着，不读系统剪贴板；只在主线程上用
 
 	noticeDenied bool // 已经说过系统没让发通知（agentnotify.go；只在主线程上用）
-
-	lspMem struct {
-		sync.Mutex
-		at     time.Time
-		asking bool
-		by     map[int]LSPMem // 进程组 → 量到的
-	}
-
-	orphan struct {
-		once sync.Once
-		done chan struct{} // 清完关掉
-	}
 
 	peek []*peekCache // 最近用过的几个标签的改动块（peek.go），前面的是最近的；只在主线程上用
 

@@ -10,6 +10,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -232,7 +233,7 @@ func TestGedFileCompletionClosedSameFrame(t *testing.T) {
 	if uitest.Completions(d) == nil || len(list) == 0 {
 		t.Fatal("打了 foo 没开补全列表")
 	}
-	pop := app.PopupsOf(d)
+	pop := langclient.PopupsOf(d)
 	accepted, cancelled := 0, 0
 	accept := func(text.Completion) { accepted++ }
 	cancel := func() { cancelled++ }

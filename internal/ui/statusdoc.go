@@ -10,6 +10,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
@@ -70,10 +71,10 @@ func docItemsOf(repoOf func(d *docs.Doc) *app.Repo, indentLabel func(d *docs.Doc
 	if b := app.BlameOf(d); fit != statusTight && b.Show && b.Blame != nil {
 		it.blame = i18n.Tn("blame · %d 次提交", app.BlameCommits(b.Blame))
 	}
-	if app.FormatOf(d).Running {
+	if langclient.FormatOf(d).Running {
 		it.formatting = i18n.T("正在格式化…")
 	}
-	it.snippet = app.SnippetStatus(d)
+	it.snippet = langclient.SnippetStatus(d)
 	if n := len(d.ConflictBlocks()); n > 0 {
 		it.conflicts = i18n.Tn("%d 处冲突", n)
 	}

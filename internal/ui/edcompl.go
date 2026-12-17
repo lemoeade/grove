@@ -8,7 +8,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/text"
@@ -51,7 +51,7 @@ func isWordText(s string) bool {
 
 // edComplKey 是补全列表开着时编辑器先接的键：↑ ↓ 选、回车 / Tab 接受（accept）、Esc 关（cancel 告诉语言服务器）。
 // 列表关着（pop.Compl 为 nil）时键都归编辑器。
-func edComplKey(pop *app.Popups, list []text.Completion, ev ged.InputEvent, accept func(text.Completion), cancel func()) bool {
+func edComplKey(pop *langclient.Popups, list []text.Completion, ev ged.InputEvent, accept func(text.Completion), cancel func()) bool {
 	cl := pop.Compl
 	if cl == nil || len(list) == 0 || ev.Kind != ged.InputKeyDown || ev.Mods&(wui.Super|wui.Ctrl|wui.Alt) != 0 {
 		return false
@@ -79,7 +79,7 @@ func edComplKey(pop *app.Popups, list []text.Completion, ev ged.InputEvent, acce
 // edCompletions 是补全列表这一帧给的项：按光标前打的字筛（字按顺序出现、不分大小写，开头对得上的在前）。
 // 光标出了那个词、换了行、多光标、筛完没了，列表关掉。
 func edCompletions(d *docs.Doc) []text.Completion {
-	pop := app.PopupsOf(d)
+	pop := langclient.PopupsOf(d)
 	cl := pop.Compl
 	if cl == nil {
 		return nil

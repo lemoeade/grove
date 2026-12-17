@@ -4,7 +4,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -33,7 +33,7 @@ const edComplDocMinH = 60
 const edComplLabelMax = 220
 
 // edComplInfosRange 只查当前可见区 [from, to) 和选中项 sel 的服务器补全信息（避免每帧全量扫描上千条补全项）。
-func edComplInfosRange(act app.LSPMod, d *docs.Doc, list []text.Completion, from, to, sel int) (infos map[int]app.CompletionInfo, rich bool) {
+func edComplInfosRange(act langclient.Mod, d *docs.Doc, list []text.Completion, from, to, sel int) (infos map[int]langclient.CompletionInfo, rich bool) {
 	if items, _ := act.LSPCompletions(d); items == nil {
 		return nil, false
 	}
@@ -43,7 +43,7 @@ func edComplInfosRange(act app.LSPMod, d *docs.Doc, list []text.Completion, from
 		}
 		if in, ok := act.CompletionInfo(d, list[i]); ok {
 			if infos == nil {
-				infos = map[int]app.CompletionInfo{}
+				infos = map[int]langclient.CompletionInfo{}
 			}
 			infos[i] = in
 		}
@@ -120,7 +120,7 @@ func edComplRichRow(font wui.Font, r complRow) {
 }
 
 // buildDoc 画选中的服务器项旁边的文档：等宽的 detail，下面是文档。没有要写的不画。
-func (p *edPopups) buildDoc(in app.CompletionInfo) {
+func (p *edPopups) buildDoc(in langclient.CompletionInfo) {
 	if in.Detail == "" && in.Doc == "" && !in.Deprecated {
 		return
 	}

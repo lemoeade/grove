@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"iter"
@@ -51,33 +51,33 @@ type wordOffer struct {
 }
 
 // Complete 是编辑器要补全时（敲字、⌃Space，State.OnCompletion）：片段在前、词在后，一起给。
-func (lm LSPMod) Complete(d *docs.Doc, req text.CompletionRequest) {
+func (lm Mod) Complete(d *docs.Doc, req text.CompletionRequest) {
 	snips, offer := lm.snippetCompletions(d, req)
 	SnippetsOf(d).Offer = offer
 	words := lm.wordItems(d, req)
 	items := append(snips, words...)
-	lm.a.Ws.lsps.words.offer = nil
+	lm.st().words.offer = nil
 	defer lm.lspComplete(d, req, items, len(snips)) // 语言服务器开着时再问它，回来合并（lspcomplete.go）
 	if len(items) == 0 {
 		return
 	}
 	start := req.Offset - len(req.Prefix)
 	if len(words) > 0 {
-		lm.a.Ws.lsps.words.offer = &wordOffer{d: d, start: start, ver: d.Buf.Version(), cur: req.Offset, items: items}
+		lm.st().words.offer = &wordOffer{d: d, start: start, ver: d.Buf.Version(), cur: req.Offset, items: items}
 	}
 	showCompletions(d, start, items)
 }
 
 // autoWords 是 d 敲字时就给词：设置开着、能改的代码文件（Markdown、纯文本这些只在 ⌃Space 时给）。
-func (lm LSPMod) autoWords(d *docs.Doc) bool {
-	if lm.a.W.Shared.Settings.NoWordComplete || d.Buf.Language() == nil {
+func (lm Mod) autoWords(d *docs.Doc) bool {
+	if lm.h.Settings().NoWordComplete || d.Buf.Language() == nil {
 		return false
 	}
 	return !docs.IsProse(d.Name())
 }
 
 // wordItems 是补全里的词：匹配 req.Prefix（字按顺序出现、不分大小写）的，以它开头的在前；不给正好等于它的。
-func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completion {
+func (lm Mod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completion {
 	if !snipEditable(d) || SnippetsOf(d).Active != nil || !req.Explicit && (req.Prefix == "" || !lm.autoWords(d)) {
 		return nil
 	}
@@ -108,7 +108,7 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 	fam := langFamily(d.Name())
 	open := map[string]bool{d.Abs: true}
 	n := 0
-	for _, od := range lm.edTabs().AllDocs() {
+	for _, od := range lm.h.AllDocs() {
 		if p.full() {
 			break
 		}
@@ -127,8 +127,8 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 	}
 
 	// 符号索引里同一仓库的（建过才用，不为补全去建）
-	if r, _ := lm.a.Ws.repoOfPath(d.Abs); r != nil && fam != "" {
-		for abs, f := range lm.a.Ws.lsps.syms.files {
+	if r, _ := lm.h.RepoOfPath(d.Abs); r != nil && fam != "" {
+		for abs, f := range lm.st().syms.files {
 			if p.full() {
 				break
 			}
@@ -200,13 +200,13 @@ func wordMatch(w, low string) (head, ok bool) {
 
 // CompleteTick 每帧（画编辑器前）跟上 d：给过词、光标往后打了字，打出来的正好是列表里的一个词时把它拿掉重给一遍
 // （回车就是换行，不是"接"一个一模一样的词）；拿完了列表就关。光标跑出那个词、换了行，这批作废。
-func (lm LSPMod) CompleteTick(d *docs.Doc) {
-	o := lm.a.Ws.lsps.words.offer
+func (lm Mod) CompleteTick(d *docs.Doc) {
+	o := lm.st().words.offer
 	if o == nil || o.d != d {
 		return
 	}
 	if d.Buf == nil {
-		lm.a.Ws.lsps.words.offer = nil
+		lm.st().words.offer = nil
 		return
 	}
 	ver := d.Buf.Version()
@@ -215,12 +215,12 @@ func (lm LSPMod) CompleteTick(d *docs.Doc) {
 	}
 	cur, n := d.Caret(), d.Buf.Len()
 	if cur < o.start || o.start > n || d.Buf.Pos(cur).Line != d.Buf.Pos(o.start).Line {
-		lm.a.Ws.lsps.words.offer = nil
+		lm.st().words.offer = nil
 		return
 	}
 	typed := d.Buf.Slice(o.start, cur)
 	if !isIdentText(typed) {
-		lm.a.Ws.lsps.words.offer = nil
+		lm.st().words.offer = nil
 		return
 	}
 	forward := cur > o.cur
@@ -270,9 +270,9 @@ func nearWords(b *text.Buffer, off, skip int, keep func(w string) bool) iter.Seq
 }
 
 // docWords 是别的开着的文件 d 里的词（不重复，按出现的先后），按内容版本记着；太大的不扫。
-func (lm LSPMod) docWords(d *docs.Doc) []string {
+func (lm Mod) docWords(d *docs.Doc) []string {
 	ver := d.Buf.Version()
-	if l, ok := lm.a.Ws.lsps.words.docs[d]; ok && l.ver == ver {
+	if l, ok := lm.st().words.docs[d]; ok && l.ver == ver {
 		return l.words
 	}
 	var words []string
@@ -286,10 +286,10 @@ func (lm LSPMod) docWords(d *docs.Doc) []string {
 			}
 		})
 	}
-	if lm.a.Ws.lsps.words.docs == nil {
-		lm.a.Ws.lsps.words.docs = map[*docs.Doc]wordList{}
+	if lm.st().words.docs == nil {
+		lm.st().words.docs = map[*docs.Doc]wordList{}
 	}
-	lm.a.Ws.lsps.words.docs[d] = wordList{ver: ver, words: words}
+	lm.st().words.docs[d] = wordList{ver: ver, words: words}
 	return words
 }
 

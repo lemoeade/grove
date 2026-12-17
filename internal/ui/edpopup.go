@@ -4,7 +4,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/text"
@@ -73,7 +73,7 @@ func (p *edPopups) relayout() {
 
 // beat 在每次跳之后：选中的补全项去要文档，该收的提示收掉，卡重摆。
 func (p *edPopups) beat() {
-	d, pop := p.w.d, app.PopupsOf(p.w.d)
+	d, pop := p.w.d, langclient.PopupsOf(p.w.d)
 	if l := edCompletions(d); len(l) > 0 && pop.Compl.Sel >= 0 {
 		p.w.lsp.ResolveCompletion(d, l[pop.Compl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
 	}
@@ -152,7 +152,7 @@ type complBox struct {
 
 // complBox 算补全列表的位置：贴在正在打的词下面，底下放不下放上面。
 func (p *edPopups) complBox(area wui.Rect) (complBox, bool) {
-	list, cl := edCompletions(p.w.d), app.PopupsOf(p.w.d).Compl
+	list, cl := edCompletions(p.w.d), langclient.PopupsOf(p.w.d).Compl
 	if len(list) == 0 {
 		return complBox{}, false
 	}
@@ -185,7 +185,7 @@ type complRow struct {
 	label, detail string
 	kind          text.CompletionKind
 	rich, srv     bool
-	info          app.CompletionInfo
+	info          langclient.CompletionInfo
 	rowH          float32
 }
 
@@ -196,7 +196,7 @@ func (p *edPopups) complRows() []complRow {
 	if !ok {
 		return nil
 	}
-	list, sel := edCompletions(d), app.PopupsOf(d).Compl.Sel
+	list, sel := edCompletions(d), langclient.PopupsOf(d).Compl.Sel
 	first := min(max(0, sel-box.rows+1), len(list)-box.rows)
 	infos, rich := edComplInfosRange(p.w.lsp, d, list, first, first+box.rows, sel)
 	rows := make([]complRow, box.rows)
@@ -223,7 +223,7 @@ func (p *edPopups) buildList() {
 				row := wui.Row().Label(r.label).Style(s.Height(r.rowH), s.NoShrink(true), s.Padding(0, 6), s.Gap(8), s.Align(s.Center), s.Radius(ctlRadius), s.Cursor(s.CursorPointer),
 					s.Hover(s.Background(toolFill(t, 0.06))),
 					look(func() s.Attr {
-						if cl := app.PopupsOf(w.d).Compl; cl != nil && cl.Sel == r.i {
+						if cl := langclient.PopupsOf(w.d).Compl; cl != nil && cl.Sel == r.i {
 							on := s.Background(accentTint(t).Alpha(softAlpha(t)))
 							return s.Of(on, s.Hover(on))
 						}
@@ -255,16 +255,16 @@ func complRowView(font wui.Font, r complRow) {
 }
 
 // docInfo 是选中的那项的说明（语言服务器给的才有）。
-func (p *edPopups) docInfo() app.CompletionInfo {
+func (p *edPopups) docInfo() langclient.CompletionInfo {
 	d := p.w.d
 	list := edCompletions(d)
 	if len(list) == 0 {
-		return app.CompletionInfo{}
+		return langclient.CompletionInfo{}
 	}
 	if items, _ := p.w.lsp.LSPCompletions(d); items == nil {
-		return app.CompletionInfo{}
+		return langclient.CompletionInfo{}
 	}
-	in, _ := p.w.lsp.CompletionInfo(d, list[max(0, app.PopupsOf(d).Compl.Sel)])
+	in, _ := p.w.lsp.CompletionInfo(d, list[max(0, langclient.PopupsOf(d).Compl.Sel)])
 	return in.Card()
 }
 
@@ -272,11 +272,11 @@ func (p *edPopups) docInfo() app.CompletionInfo {
 type tipKey struct {
 	tip    *docs.Tip
 	signed bool
-	sig    app.SignatureInfo
+	sig    langclient.SignatureInfo
 }
 
 func (p *edPopups) tipKey() tipKey {
-	d, pop := p.w.d, app.PopupsOf(p.w.d)
+	d, pop := p.w.d, langclient.PopupsOf(p.w.d)
 	if pop.Tip == nil {
 		return tipKey{}
 	}
@@ -320,7 +320,7 @@ func (p *edPopups) buildTip(k tipKey) {
 
 // tipRect 是提示放在哪：贴在那个名字上面，上面放不下放下面。签名帮助按 sigRect。
 func (p *edPopups) tipRect(area, avoid wui.Rect) wui.Rect {
-	d, tip := p.w.d, app.PopupsOf(p.w.d).Tip
+	d, tip := p.w.d, langclient.PopupsOf(p.w.d).Tip
 	if tip == nil {
 		return wui.Rect{}
 	}

@@ -11,6 +11,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -68,7 +69,7 @@ type lspSettings struct {
 	sf   *settingsForm
 	t    settingsTable
 	proc *app.Process
-	act  app.LSPMod
+	act  langclient.Mod
 	app  repoForToastActs
 }
 
@@ -76,10 +77,10 @@ type lspSettings struct {
 const lspEvery, lspStartEvery = time.Second, 500 * time.Millisecond
 
 // servers 是所有服务器（内置的，后面是自定义的）。只在 read 里调。
-func (l lspSettings) servers(h *winHook) []app.LSPServerInfo {
+func (l lspSettings) servers(h *winHook) []langclient.LSPServerInfo {
 	all := l.act.LSPServers()
 	d := lspEvery
-	if slices.ContainsFunc(all, func(in app.LSPServerInfo) bool { return in.State == lsp.Starting }) {
+	if slices.ContainsFunc(all, func(in langclient.LSPServerInfo) bool { return in.State == lsp.Starting }) {
 		d = lspStartEvery
 	}
 	h.wakeIn(d)
@@ -204,8 +205,8 @@ const lspIndent = 16 + 8
 // server 画一个服务器（内置的或自定义的）那一项：一行头（箭头、名字、语言 / 扩展名、短状态、开关），展开时下面是详情。
 func (l lspSettings) server(f settingField, name string) {
 	h := hook()
-	in := func() app.LSPServerInfo {
-		return lspServerInfo(func() []app.LSPServerInfo { return l.servers(h) }, name)
+	in := func() langclient.LSPServerInfo {
+		return lspServerInfo(func() []langclient.LSPServerInfo { return l.servers(h) }, name)
 	}
 	l.header(f, name, in)
 	when(func() bool { return l.sf.lsp.open[name] }, func() {
@@ -224,7 +225,7 @@ func (l lspSettings) server(f settingField, name string) {
 }
 
 // header 是一项的头：左边能点的一片（箭头、名字、副标题、短状态）展开 / 收起，右边是开关。
-func (l lspSettings) header(f settingField, name string, in func() app.LSPServerInfo) {
+func (l lspSettings) header(f settingField, name string, in func() langclient.LSPServerInfo) {
 	t, st := theme(), &l.sf.lsp
 	open := read(func() bool { return st.open[name] })
 	wui.Row().Style(s.Padding(f.pad, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
@@ -268,7 +269,7 @@ type lspLine struct {
 }
 
 // lspShortState 是一项头上的短状态。
-func lspShortState(t *wui.Theme, in app.LSPServerInfo) lspLine {
+func lspShortState(t *wui.Theme, in langclient.LSPServerInfo) lspLine {
 	switch {
 	case !in.On:
 		return lspLine{i18n.T("关着"), t.TextMuted}
@@ -343,25 +344,25 @@ func (l lspSettings) command(name string) {
 }
 
 // lspServerInfo 是名为 name 的服务器的状态（没有为零）。
-func lspServerInfo(lspServers func() []app.LSPServerInfo, name string) app.LSPServerInfo {
+func lspServerInfo(lspServers func() []langclient.LSPServerInfo, name string) langclient.LSPServerInfo {
 	for _, x := range lspServers() {
 		if x.Name == name {
 			return x
 		}
 	}
-	return app.LSPServerInfo{}
+	return langclient.LSPServerInfo{}
 }
 
 // status 是展开后的状态：状态行（错误、一起来就退出的那行 stderr）和停止 / 重启，找不到时的安装命令，
 // 下面是被别的服务器接手的扩展名、每个进程一行。
-func (l lspSettings) status(name string, in func() app.LSPServerInfo) {
+func (l lspSettings) status(name string, in func() langclient.LSPServerInfo) {
 	t, h := theme(), hook()
 	remeasured := func() { h.c.Post(h.changed) }
 	wui.Column().Style(s.Gap(4)).Children(func() {
 		wui.Row().Style(s.Gap(12), s.Align(s.Center)).Children(func() {
 			now := read(func() lspLine {
 				in := in()
-				var mem app.LSPMem
+				var mem langclient.LSPMem
 				if in.Pid > 0 {
 					mem = l.act.LSPMemory(remeasured)[name]
 				}
@@ -411,7 +412,7 @@ func (l lspSettings) status(name string, in func() app.LSPServerInfo) {
 }
 
 // lspNotes 是状态下面的几行小字：哪些扩展名归了别的服务器，每个仓库一个进程时每个进程一行（进程号 · 仓库 · 内存 · 状态 · 进度）。
-func lspNotes(repoFor func(root string) *app.Repo, in app.LSPServerInfo) []string {
+func lspNotes(repoFor func(root string) *app.Repo, in langclient.LSPServerInfo) []string {
 	var lines []string
 	if len(in.Taken) > 0 {
 		var parts []string
@@ -437,7 +438,7 @@ func lspNotes(repoFor func(root string) *app.Repo, in app.LSPServerInfo) []strin
 }
 
 // lspProcLine 是一个进程那一行："进程 123 · alpha · 150.0 MB · 运行中 · 进度"。
-func lspProcLine(repoFor func(root string) *app.Repo, p app.LSPProc) string {
+func lspProcLine(repoFor func(root string) *app.Repo, p langclient.LSPProc) string {
 	var parts []string
 	if p.Pid > 0 {
 		parts = append(parts, i18n.Tf("进程 %d", p.Pid))
@@ -481,7 +482,7 @@ func lspDefaultCmd(name string) string {
 }
 
 // lspStatusLine 是展开后的状态行："运行中 · 进程 123 · 180 MB · 2 个文件夹"、"没找到 gopls…"……mem 是量到的内存（没量到是零值）。
-func lspStatusLine(t *wui.Theme, in app.LSPServerInfo, mem app.LSPMem) lspLine {
+func lspStatusLine(t *wui.Theme, in langclient.LSPServerInfo, mem langclient.LSPMem) lspLine {
 	switch {
 	case !in.On:
 		return lspLine{i18n.T("关着"), t.TextMuted}
@@ -512,7 +513,7 @@ func lspStatusLine(t *wui.Theme, in app.LSPServerInfo, mem app.LSPMem) lspLine {
 		if in.State == lsp.Starting {
 			parts[0] = i18n.T("正在启动")
 		}
-		if mem != (app.LSPMem{}) {
+		if mem != (langclient.LSPMem{}) {
 			size := docs.HumanSize(mem.RSS)
 			if mem.Procs > 1 {
 				size = i18n.Tn("%s（%d 个进程）", size, mem.Procs)
@@ -529,7 +530,7 @@ func lspStatusLine(t *wui.Theme, in app.LSPServerInfo, mem app.LSPMem) lspLine {
 }
 
 // lspFiles 是一个服务器管的文件怎么称呼：内置的是语言名（"TypeScript, JavaScript"），自定义的是扩展名（".zig .zon"）。
-func lspFiles(in app.LSPServerInfo) string {
+func lspFiles(in langclient.LSPServerInfo) string {
 	if len(in.Langs) > 0 {
 		return strings.Join(in.Langs, ", ")
 	}
@@ -637,7 +638,7 @@ func (l lspSettings) customForm(name string) {
 			wui.Button(i18n.T("还原修改")).Label(i18n.Tf("还原 %s 的修改", name)).Tooltip(i18n.T("放弃没保存的修改")).Disabled(same).OnClick(func() { form().reset(form().base) })
 			wui.Button(i18n.T("移除")).Label(i18n.Tf("移除 %s", name)).Tooltip(i18n.Tf("移除 %s，停掉它的进程", name)).OnClick(func() {
 				if err := l.act.LSPRemoveCustom(name); err != nil {
-					form().err = app.LSPCustomErrorText(err)
+					form().err = langclient.LSPCustomErrorText(err)
 					return
 				}
 				forget()
@@ -645,7 +646,7 @@ func (l lspSettings) customForm(name string) {
 			wui.Button(i18n.T("保存")).Label(i18n.Tf("保存 %s", name)).Tooltip(i18n.T("改了的服务器的进程停掉，下次按新的样子启动")).Disabled(same).OnClick(func() {
 				c := form().custom()
 				if err := l.act.LSPEditCustom(name, c); err != nil {
-					form().err = app.LSPCustomErrorText(err)
+					form().err = langclient.LSPCustomErrorText(err)
 					return
 				}
 				forget()
@@ -684,7 +685,7 @@ func (l lspSettings) add(f settingField) {
 				wui.Button(i18n.T("取消")).Label(i18n.T("取消添加")).Tooltip(i18n.T("收起，不添加")).OnClick(done)
 				wui.Button(i18n.T("添加")).Label(i18n.T("添加这个语言服务器")).Tooltip(i18n.T("加上就开着；Grove 不替你装，命令要能在登录 shell 的 PATH 里找到")).OnClick(func() {
 					if err := l.act.LSPAddCustom(form().custom(), true); err != nil {
-						form().err = app.LSPCustomErrorText(err)
+						form().err = langclient.LSPCustomErrorText(err)
 						return
 					}
 					done()

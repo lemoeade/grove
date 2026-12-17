@@ -2,7 +2,7 @@
 // \ 转义（\$ \} \\），不认变量（$TM_FILENAME）、选择项（${1|a,b|}）、变换，这些照原样留在文字里。
 // 内置的几种语言在 builtin/ 里内嵌；用户的在 <状态目录>/snippets/<语言>.json（语言是编辑器语言名的小写：go.json、
 // python.json…；global.json 所有语言都有），文件里的同名覆盖内置。纯函数和一份读好的表，不碰界面；
-// 补全、跳位、命令面板、设置页在 app/snippets.go 和 ui。
+// 补全、跳位、命令面板、设置页在 app/langclient/snippets.go 和 ui。
 package snippets
 
 import (

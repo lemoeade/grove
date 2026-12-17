@@ -12,6 +12,7 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -198,7 +199,7 @@ func TestAccessLabels(t *testing.T) {
 
 	// 语言服务器：状态栏那一项（带着状态的标签）和点开的菜单；设置页在最后一起查
 	lspOn(t, a, langserver.Gopls)
-	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
+	ready := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("语言服务器就绪", func() bool { tt.Frame(); return shown(tt, ready) })
 	accessCheck(t, tt, "状态栏的语言服务器")
 	mustClick(t, tt, ready)
@@ -210,7 +211,7 @@ func TestAccessLabels(t *testing.T) {
 	tt.Frame()
 
 	// 语言服务器的补全列表（种类记号、旁边的文档）和签名帮助卡片一起开着；状态栏报进度时的那一项
-	app.PopupsOf(sd).CloseTip() // 关掉上面的悬停提示
+	langclient.PopupsOf(sd).CloseTip() // 关掉上面的悬停提示
 	uitest.Buf(sd).Edit(text.Edit{Start: uitest.Buf(sd).Len(), End: uitest.Buf(sd).Len(), Text: sigSrcGed + "\nfunc use() {\n\t\n}\n"})
 	uitest.Select(sd, uitest.Buf(sd).Len()-3, uitest.Buf(sd).Len()-3)
 	a.Win().RequestFocus(app.FocusEditor)
@@ -237,7 +238,7 @@ func TestAccessLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
-	busy := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
+	busy := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
 	wait("语言服务器的进度", func() bool { tt.Frame(); return shown(tt, busy) })
 	accessCheck(t, tt, "状态栏的语言服务器（进度）")
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
@@ -290,7 +291,7 @@ func TestAccessLabels(t *testing.T) {
 	lspOn(t, a, langserver.Gopls, langserver.TyServer, langserver.Ruff)
 	pd := a.Ed().OpenFile(r, "src/c.py", true)
 	wait("读好 c.py", func() bool { return uitest.Ready(pd) })
-	both := lspStatusesLabel([]app.LSPServerInfo{{Name: langserver.TyServer, State: lsp.Ready}, {Name: langserver.Ruff, State: lsp.Ready}})
+	both := lspStatusesLabel([]langclient.LSPServerInfo{{Name: langserver.TyServer, State: lsp.Ready}, {Name: langserver.Ruff, State: lsp.Ready}})
 	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shown(tt, both) })
 	accessCheck(t, tt, "状态栏的两个语言服务器")
 	mustClick(t, tt, both)
@@ -333,7 +334,7 @@ func TestAccessLabels(t *testing.T) {
 	// 语言服务器页的几种样子：都收着（上面已查）；展开一个内置的、一个自定义的；添加表开着、有被拒的原因。
 	// 窗口高一点，展开的都画得出来。
 	lt := newTester(t, SettingsView(a), 600, 1400)
-	settingsFormOf(a.W.Proc).lspFormOf(uitest.Settings(a), "").err = app.LSPCustomErrorText(langserver.ErrCustomNoExt)
+	settingsFormOf(a.W.Proc).lspFormOf(uitest.Settings(a), "").err = langclient.LSPCustomErrorText(langserver.ErrCustomNoExt)
 	lt.SetLocale(i18n.Locale())
 	lt.Frame()
 	mustClick(t, lt, i18n.T(lspPageName))
@@ -343,7 +344,7 @@ func TestAccessLabels(t *testing.T) {
 	mustClick(t, lt, i18n.Tf("展开 %s", "zz"))
 	accessCheck(t, lt, "语言服务器 · 展开自定义的")
 	mustClick(t, lt, i18n.T(lspAddLabel))
-	if !lt.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) {
+	if !lt.HasText(langclient.LSPCustomErrorText(langserver.ErrCustomNoExt)) {
 		t.Errorf("添加表开着时没有被拒的原因：%q", lt.Texts())
 	}
 	accessCheck(t, lt, "语言服务器 · 添加表开着、有错")

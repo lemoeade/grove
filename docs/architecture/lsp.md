@@ -20,16 +20,17 @@ server off Grove behaves exactly as without this support. A server's edits chang
 |---|---|
 | `internal/lsp/` | The client: the standard library and small UI-free packages such as `linediff` and `shellrun` only (no `app`, `ui` or mygo UI packages). `jsonrpc.go`: Content-Length framing, `Conn` (calls with context, `$/cancelRequest` on timeout, 16 MB message cap). `proto.go`: the hand-written protocol subset. `pos.go`: `Text` (a byte-offset view that `editor.Snapshot` satisfies) and UTF-8 / UTF-16 position conversion. `diff.go`: the incremental `didChange` range. `requests.go` / `results.go`: completion, resolve, signature help, document / workspace symbols and references, and their results reduced to plain types. `watch.go`: watched-file registrations and `FilesChanged` / `ReloadRoot`. `progress.go`: `$/progress`. `env.go`: the login environment and `LookPath`. `proc.go`: `Spawner` / `ExecSpawner` (direct exec, own process group; `EarlyExitError` for a server that quits during start-up, with the first stderr line). `orphan.go`: the per-process pid records and `CleanOrphans`. `server.go`: one server process and its state machine. `manager.go`: `Manager`, which shares processes between windows. `spec.go`: the built-in `Specs` (with each server's `EditCommands` allow-list), `Custom` / `CustomSpec` / `ValidateCustom` for custom servers, and `Resolve`. `edits.go`: `WorkspaceEdit` parsing (both `changes` and `documentChanges`, resource operations reported but never applied) and `ResolveEdits`. `write.go`: prepareRename, rename, code actions and resolve, formatting, `ExecuteCommand` and the `workspace/applyEdit` gate. The package only asks and parses; it never changes a file or a buffer |
 | `internal/lsp/lsptest/` | A fake language server for tests (in-process `Spawner`, or the test binary re-executed as a real process), a fake `Env` and a manual `Clock` |
-| `internal/app/lsp.go` | Wiring into Grove: settings, document sync, definition, hover, diagnostics, status, commands |
-| `internal/app/lspmem.go` | `LSPSetCommand` and `LSPMemory` (process-group memory for the settings page) |
-| `internal/app/lspcustom.go` | Adding, editing and removing custom servers (`LSPAddCustom`, `LSPEditCustom`, `LSPRemoveCustom`, `LSPCustomErrorText`) |
-| `internal/app/lsporphan.go` | Runs `lsp.CleanOrphans` once per process and holds back the first spawn until it is done |
-| `internal/app/lspcomplete.go` | Completion: merging, incomplete lists, accepting, resolve; `LSPTick`, run before every beat for the tabs on screen |
-| `internal/app/lspsig.go` | Signature Help (`editor.signatureHelp`, ⇧⌘Space) |
-| `internal/app/lspsym.go` | The server's outline, workspace symbols in ⌘T, Find References |
-| `internal/app/lspwatch.go` | Telling servers about files changed on disk |
-| `internal/app/lspedit.go` | The single path that applies a server's `WorkspaceEdit`: validation, the refactor preview's plan, Apply, server-sent `workspace/applyEdit` |
-| `internal/app/lsprename.go` / `lspaction.go` / `lspformat.go` | Rename Symbol (F2), Code Actions (⌘.), formatting when a language's formatter is `lsp` |
+| `internal/app/langclient/` | The editor's language features, with or without a server (see [app.md](app.md#modules-as-subpackages)); the rows below are its server side. `mod.go` is the `Host` it needs from the window, `env.go` the process seams and time limits (`Env`, embedded in `app.Process`) |
+| `internal/app/langclient/lsp.go` / `lspsync.go` | Wiring into Grove: the shared `Hub`, settings, status, commands (`lsp.go`); document sync, definition, hover, diagnostics (`lspsync.go`) |
+| `internal/app/langclient/lspmem.go` | `LSPSetCommand` and `LSPMemory` (process-group memory for the settings page) |
+| `internal/app/langclient/lspcustom.go` | Adding, editing and removing custom servers (`LSPAddCustom`, `LSPEditCustom`, `LSPRemoveCustom`, `LSPCustomErrorText`) |
+| `internal/app/langclient/lsporphan.go` | Runs `lsp.CleanOrphans` once per process and holds back the first spawn until it is done |
+| `internal/app/langclient/lspcomplete.go` | Completion: merging, incomplete lists, accepting, resolve; `LSPTick`, run before every beat for the tabs on screen |
+| `internal/app/langclient/lspsig.go` | Signature Help (`editor.signatureHelp`, ⇧⌘Space) |
+| `internal/app/langclient/lspsym.go` | The server's outline, workspace symbols in ⌘T, Find References |
+| `internal/app/langclient/lspwatch.go` | Telling servers about files changed on disk |
+| `internal/app/langclient/lspedit.go` | The single path that applies a server's `WorkspaceEdit`: validation, the refactor preview's plan, Apply, server-sent `workspace/applyEdit` |
+| `internal/app/langclient/lsprename.go` / `lspaction.go` / `lspformat.go` | Rename Symbol (F2), Code Actions (⌘.), formatting when a language's formatter is `lsp` |
 | `internal/ui/lspstatus.go` | The status bar item and its menu |
 | `internal/ui/lspsettings.go` | The Settings → Language Servers page |
 | `internal/ui/lspcompl.go` | ged's completion rows for server items and the documentation panel |
@@ -39,7 +40,7 @@ server off Grove behaves exactly as without this support. A server's edits chang
 ## Ownership and the multi-repository model
 
 There is one `lsp.Manager` per Grove process, held by `app.Windows` and shared by every window (an `App` without a registry,
-as in tests, makes its own). Each window is a subscriber (`Manager.Subscribe`, owner = `*App`): it registers the documents it
+as in tests, makes its own). Each window is a subscriber (`Manager.Subscribe`, owner = the workspace's `*langclient.State`): it registers the documents it
 has open and gets diagnostics and state changes back through callbacks, which it forwards to its main thread with the
 `a.W.Update` captured at subscription time. Results that come back after the window switched workspaces are dropped
 (each request captures `wsScope(a)`, and the old `Workspace`'s ctx is cancelled on every switch).
@@ -47,7 +48,7 @@ has open and gets diagnostics and state changes back through callbacks, which it
 Servers are shared by key (spec name, command, extra environment). `gopls`, `typescript-language-server`, `rust-analyzer`
 and `ty` set `Folders`, so one process serves every repository root in every window: the workspace folders are the
 union of the roots the windows registered, and roots are added and removed with `workspace/didChangeWorkspaceFolders` as
-repositories are opened, removed or a window closes (`lspDropRoot`, `lspDetach`). A server that announces workspace
+repositories are opened, removed or a window closes (`LSPDropRoot`, `LSPDetach`). A server that announces workspace
 folders but not change notifications is restarted to take a new root. A server that doesn't announce workspace folders at
 all (`typescript-language-server` 6.1.0) only reads `rootUri`, which is the first root and doesn't change, so it isn't
 restarted: files under the new root simply go to the same process (tsserver finds each file's project by its nearest
@@ -94,10 +95,10 @@ When only additional servers are attached (ty off, ruff on), primary-only featur
 - **Environment.** Apps started from the Dock get launchd's minimal `PATH`, so the client runs the login shell once
   (`$SHELL -lc`, or the Shell setting) and parses `env -0` after a marker, ignoring whatever rc files print. The result is
   cached for 10 minutes (`EnvTTL`). The executable is resolved with `LookPath` against that `PATH` and exec'd directly, never
-  through a shell. Not found → `missing` (logged once per run in the Output tab with the install command: `lspHub.noted`),
+  through a shell. Not found → `missing` (logged once per run in the Output tab with the install command: `Hub.noted`),
   and the client doesn't look again until Restart, which also clears the environment cache so a freshly installed server
-  is found. The app keeps the "Not found" status in `lspHub.missing` (so an idle server still shows it) and clears it on
-  Restart, when the server's spec changes (`lspHub.apply`) and when the server reaches any state other than `idle` /
+  is found. The app keeps the "Not found" status in `Hub.missing` (so an idle server still shows it) and clears it on
+  Restart, when the server's spec changes (`Hub.apply`) and when the server reaches any state other than `idle` /
   `missing`; the once-per-run log flag stays.
   The login shell runs without holding the cache lock: concurrent callers wait for the one running (or for their own
   deadline), and `Reset` returns at once and only makes the running result stale, so Restart never waits for a slow rc file.
@@ -126,8 +127,8 @@ When only additional servers are attached (ty off, ruff on), primary-only featur
   stderr line. The settings page shows it as "Exited right after starting (exit status 1): *line*"; crashes and failed
   initialization are shown as "Quit unexpectedly: …" / "Initialization failed: …" (`lspStatusErr`, translated, without the
   package's internal prefix).
-- **Settings changes.** `SettingsChanged` copies settings to every window and calls `lspCheckSettings`. The first window to see
-  a change applies it to the shared Manager (`lspHub.apply`), which hands the Manager the new effective set with
+- **Settings changes.** `SettingsChanged` copies settings to every window and calls `LSPCheckSettings`. The first window to see
+  a change applies it to the shared Manager (`Hub.apply`), which hands the Manager the new effective set with
   `SetSpecs` (see [The effective set](#the-effective-set)): servers that left the set are stopped; servers that joined it
   are restarted (clearing `stopped` / `missing` and the environment cache); the idle time is updated. Each window then
   resyncs (`lspResync`): registrations held by a server that left the set are closed and its problems cleared, and every
@@ -400,7 +401,7 @@ additional server is turned on or off, open files attach to it or detach from it
 `didClose` to that server only), without touching the primary.
 
 Saving flushes pending changes and sends `didSave` if the server asked for it. Closing
-the last tab holding a buffer, or the buffer being replaced on reload, sends `didClose` (`lspRelease`, plus `lspSweep` at most
+the last tab holding a buffer, or the buffer being replaced on reload, sends `didClose` (`LSPRelease`, plus `lspSweep` at most
 once a second for preview tabs that were pushed out). Documents are registered per `*editor.Buffer`, so two tabs on one
 buffer are one document.
 
@@ -412,7 +413,7 @@ sent, so a reply always maps onto the text the server actually saw.
 
 ### Go to Definition
 
-`GoToDefinition` (`app/definition.go`) asks the server first when the document's server is ready (`lspDefinition`), with
+`GoToDefinition` (`app/langclient/definition.go`) asks the server first when the document's server is ready (`lspDefinition`), with
 `Process.LSPTimeout` (1.5 s).
 
 - **Staleness.** The reply is used only if the workspace generation, the request sequence (a newer request wins), the tab, its
@@ -430,7 +431,7 @@ sent, so a reply always maps onto the text the server actually saw.
 
 ### Hover
 
-`LSPHover` (`app/lsp.go`) keeps a cache of 16 replies keyed by buffer, version, the start of the word and the document's
+`LSPHover` (`app/langclient/lsp.go`) keeps a cache of 16 replies keyed by buffer, version, the start of the word and the document's
 registration (a rename that changes the language keeps the buffer version but registers the file anew, so the old server's
 reply isn't reused).
 
@@ -484,7 +485,7 @@ server name, which the panel draws at the end of the row (`ui/problems.go`).
 
 ### Completion
 
-`app/lspcomplete.go`. The name-based completion (`Complete` in `app/wordcomplete.go`) still offers snippets and words at
+`app/langclient/lspcomplete.go`. The name-based completion (`Complete` in `app/langclient/wordcomplete.go`) still offers snippets and words at
 once; when the file's server is ready and supports completion, `lspComplete` asks it at the same time.
 
 - **When it asks.** Whenever the name-based list is requested, and also with an empty prefix right after one of the
@@ -520,7 +521,7 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
 
 ### Signature Help
 
-`app/lspsig.go`, the command `editor.signatureHelp` (⇧⌘Space).
+`app/langclient/lspsig.go`, the command `editor.signatureHelp` (⇧⌘Space).
 
 - **Opening.** The command opens it by hand (greyed out with the reason when the server is off, not ready or doesn't support
   it: `SignatureWhy`); typing one of the server's trigger characters (gopls: `(` and `,`) opens it automatically.
@@ -543,7 +544,7 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
 
 ### Outline and workspace symbols
 
-`app/lspsym.go`.
+`app/langclient/lspsym.go`.
 
 - **Outline.** While the file's server is ready and supports document symbols, `lspOutlineTick` asks for them once per
   buffer version and hands the tree to `Doc.SetServerOutline`, so the Outline view, ⌃⇧O, sticky scroll and breadcrumbs use
@@ -576,10 +577,10 @@ only through `workspace/didChangeWatchedFiles`. Servers register glob patterns w
 `lsp/watch.go` records them, and `Server.FilesChanged` sends only paths that match a registration, under a root that is one
 of the server's folders. More than 5000 matching changes at once (`MaxWatchedChanges`) → `ReloadRoot` instead.
 
-How Grove finds the changes (`app/lspwatch.go`): nothing at all happens unless a ready server that registered watchers
+How Grove finds the changes (`app/langclient/lspwatch.go`): nothing at all happens unless a ready server that registered watchers
 has the repository as a folder (no stat, no goroutine).
 
-- `watchChanged` calls `lspFilesChanged` with the watcher's change before `RefreshRepo` replaces the file tree. If the file
+- `watchChanged` calls `LSPFilesChanged` with the watcher's change before `RefreshRepo` replaces the file tree. If the file
   tree is loaded, its paths are copied as the "old" set.
 - A background goroutine walks the changed directories (the whole repository for a full change or when no directories are
   given). Hidden directories (including `.git`) and `node_modules` are skipped. A regular file modified within the last 5
@@ -588,7 +589,7 @@ has the repository as a folder (no stat, no goroutine).
 - Deletes are reported only when the tree was loaded: an old path under the walked directories that wasn't seen and no
   longer exists on disk is **Deleted**.
 - A moved file keeps its modification time, so the walk can't tell it from one that was there all along. Once the file list
-  has been read again, `lspFilesListed` reports the paths it gained, other than recently modified ones, as **Created**.
+  has been read again, `LSPFilesListed` reports the paths it gained, other than recently modified ones, as **Created**.
 - More than 50,000 entries walked (`lspScanMax`) → `ReloadRoot`.
 - A branch switch (`RefreshRepo` reads a different branch name) → `ReloadRoot` straight away, since too many files changed.
 
@@ -611,13 +612,13 @@ Rename Symbol (`editor.rename`, F2), Code Actions (`editor.codeAction`, ⌘.) an
 Both commands are in the command registry with a `Why` (no code file, read-only file, "No language server is on for this
 file type", "gopls isn't ready", the server doesn't support it), so the Command Palette greys them out with the reason;
 the editor context menu lists them after Find References only when a server is on for the file's language
-(`LSPMod.HasLSP`), so with every server off the menu is unchanged. F2 in the file tree is still the file rename: the
+(`HasLSP`), so with every server off the menu is unchanged. F2 in the file tree is still the file rename: the
 tree handles the key first.
 
 ### The single apply path
 
 Every server edit, whether from a rename, a code action or a server-sent `workspace/applyEdit`, goes through
-`applyWorkspaceEdit` (`app/lspedit.go`). `internal/lsp` hands it a parsed `WorkspaceEdit`: files sorted by path, each either
+`applyWorkspaceEdit` (`app/langclient/lspedit.go`). `internal/lsp` hands it a parsed `WorkspaceEdit`: files sorted by path, each either
 an open document (byte offsets against the exact buffer text and version the server saw, found again by the version in
 `documentChanges` or the version sent with the request) or a file the server read from disk (LSP positions, converted later
 with `ResolveEdits`). `planEdit` then checks **every** file before anything changes; if one fails, the whole edit is refused
@@ -636,7 +637,7 @@ and the toast names the file and the reason (for example Didn't apply “Rename 
   "Open" goes by the file, not the path (`tabsOn`, `os.SameFile`): a tab opened through a symlink, or a path from the
   server in another case on a case-insensitive disk, is the same file;
 - edits that overlap or run past the end of the text;
-- files that aren't open adding up to more than `refactorBudget` (64 MB).
+- files that aren't open adding up to more than `Env.MaxRefactorBytes` (64 MB).
 
 For a file that isn't open, the plan keeps only its original bytes and the resolved edits: the decoded text, the text after
 the edit and the bytes to write are computed again when the preview shows that file (`texts`) and when Apply writes it
@@ -662,7 +663,7 @@ previous preview, which counts as cancelled. It shows:
 - the selected file's diff ("Now ↔ After refactor"), using the Diff tab's settings (side by side / unified, full file).
 
 On narrow windows the list shrinks from 260 to 120 DIP, drops the directory and then the counts, and the tags become
-icons. Closing the tab or Cancel discards the plan (`refactorClosed` → `cancelRefactor`; a server-sent edit is answered
+icons. Closing the tab or Cancel discards the plan (`RefactorClosed` → `cancelRefactor`; a server-sent edit is answered
 `applied: false`). While open, `RefactorWhy` is checked on every beat: if an open file's buffer changed, the bar
 switches to the warning style with "Can't apply" and the reason, and Apply is disabled.
 
@@ -698,7 +699,7 @@ server-sent edit is answered `applied: false` with that list, and undo covers ex
 
 ### Rename Symbol
 
-`RenameSymbol` (`app/lsprename.go`) sends `textDocument/prepareRename` when the server supports it (with the usual
+`RenameSymbol` (`app/langclient/lsprename.go`) sends `textDocument/prepareRename` when the server supports it (with the usual
 `Process.LSPTimeout`, 1.5 s). The range it returns must be exactly the identifier under the caret (`identAt`): gopls answers on
 some keywords with a placeholder range such as `func()`, which is rejected as "There's no name at the cursor". `null`
 means "This can't be renamed"; `{defaultBehavior: true}` takes the identifier around the caret. Without prepareRename
@@ -712,7 +713,7 @@ empty" / "Same as the current name", and Return does nothing and leaves the pale
 
 ### Code Actions
 
-`CodeAction` (`app/lspaction.go`) asks `textDocument/codeAction` for the caret or the selection, with the overlapping
+`CodeAction` (`app/langclient/lspaction.go`) asks `textDocument/codeAction` for the caret or the selection, with the overlapping
 diagnostics as context. The list is shown in the Command Palette's code-action mode, filtered by typing:
 
 - actions that only carry a command not in the server's allow-list, and actions that do nothing, are left out;
@@ -902,6 +903,10 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   merging, incomplete lists, accepting with additional edits as one undo step, snippets, resolve, Signature Help
   (including the auto-paired `)`), the server outline, ⌘T merging, references and their fallback, watched files and
   progress.
+- The tests in `internal/app` drive a whole window and look at what the user would see, at `langclient.Mod`'s facade
+  (`Activity`, `ServersOf`) and at what the fake server received. What only needs the module is tested next to it with a fake
+  `Host` (`internal/app/langclient/host_test.go`): the symbol index, word completion, merging and ordering of items and edits,
+  which repository a diagnostic belongs to, released caches.
 - The fake server also gives completions (`Completions`, with `resolve` documentation), signature help built from the
   `func` declarations it knows (`Overloads` adds a second signature), document and workspace symbols, references, and can
   create and report progress (`CreateProgress`, `Progress`).
@@ -939,7 +944,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   and the add form with a refusal; `TestScreenshotLSPSettings` writes the page's screenshots (collapsed and expanded in
   both languages and themes, not found, taken over, a custom server on three repositories, the add form with an error,
   an early exit). `internal/lsp/real_clangd_test.go` is `TestRealClangd` (see [Findings from real
-  clangd](#findings-from-real-clangd)). `internal/app/lspleftover_test.go` checks that a `pyright` entry left in
+  clangd](#findings-from-real-clangd)). `internal/app/langclient/lspleftover_test.go` checks that a `pyright` entry left in
   `state.json` by a development build loads, is kept as written, and starts nothing.
 - Real servers, all skipped unless `WORKBENCH_LSP_REAL=1` and skipped when the binary isn't on `PATH`:
   `TestRealRustAnalyzer` (`real_ra_test.go`), `TestRealTSServer` (`real_ts_test.go`; its functional part also needs
@@ -955,7 +960,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   within the grace time, and failures; `lsp` formatting picking the capable server; toggling ruff attaching and detaching
   open files and its syntax-error setting following ty; a custom primary plus ruff, and ruff alone; the default-linter
   skip with a user-typed linter still running; Restart / Stop on both; and idle stop per server.
-  `internal/app/lspleftover_test.go` checks that leftover custom entries named `ruff` / `Ruff` start only the built-in.
+  `internal/app/langclient/lspleftover_test.go` checks that leftover custom entries named `ruff` / `Ruff` start only the built-in.
   `internal/ui/lsp_test.go` has `TestLSPStatusTwoServers`; `TestAccessLabels` draws the two-server status item and its
   menu; `TestScreenshotLSPSettings` adds a ty + ruff window with the Problems panel and the expanded ruff row.
   `TestRealRuff` (`real_ruff_test.go`) is the real-server smoke test.
