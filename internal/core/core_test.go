@@ -182,14 +182,14 @@ func TestLatestNextCancels(t *testing.T) {
 	}
 }
 
-func TestDoAndRunning(t *testing.T) {
+func TestDo(t *testing.T) {
 	q := make(queue, 4)
 	s := Scope{Up: q.up}
 	done := false
 	release := make(chan struct{})
 	Do(s, func(context.Context) { <-release }, func() { done = true })
-	if Running() < 1 {
-		t.Fatal("Running 没算上")
+	if done {
+		t.Fatal("活儿没干完就调了 then")
 	}
 	close(release)
 	q.next(t)

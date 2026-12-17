@@ -3,7 +3,6 @@ package core
 
 import (
 	"context"
-	"sync"
 )
 
 // Scope 是一件后台活儿挂在谁身上：Ctx 取消了（仓库移除、换工作区、关窗口）它的结果就作废，Up 在主线程上跑回调。
@@ -67,14 +66,7 @@ func Do(s Scope, work func(ctx context.Context), then func()) {
 }
 
 // Spawn 起一个长期的后台循环（监听、轮询、读终端输出）：不回主线程，退出自己管（看 ctx、读到 EOF、通道关了）。
-// 和 Go 一样算进 Running。
-func Spawn(fn func()) {
-	track(1)
-	go func() {
-		defer track(-1)
-		fn()
-	}()
-}
+func Spawn(fn func()) { go fn() }
 
 // Latest 是"只认最后一次"：每次 GoLatest / Next 作废之前还没回来的那些，作废的不调 apply（新的一次接管了状态），
 // 它们的 ctx 也取消。Scope 取消了也不调（没有要收拾的：要么有新的一次，要么这份状态没人要了）。零值可用；只在主线程上用。
@@ -124,22 +116,4 @@ func GoLatest[T any](l *Latest, s Scope, work func(ctx context.Context) (T, erro
 			apply(v, err)
 		}
 	})
-}
-
-var (
-	mu      sync.Mutex
-	running int
-)
-
-func track(d int) {
-	mu.Lock()
-	running += d
-	mu.Unlock()
-}
-
-// Running 是正在跑的后台活儿（Go、Do、Spawn 起的）个数，测试和日志用。
-func Running() int {
-	mu.Lock()
-	defer mu.Unlock()
-	return running
 }
