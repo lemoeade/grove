@@ -54,20 +54,8 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 	ctxMenu(el, func(mn menu) { m.menus.tabMenu(mn, d) })
 	hover := wui.NewSignal(false)
 	el.OnHover(hover.Set)
-	// 换了当前标签（点、新开的、关掉别的、后退 / 前进）：滚到看得见
-	wui.Watch(active.Get, func(on, _ bool) {
-		if on {
-			el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
-		}
-	})
 	index := func(x *docs.Doc) int { ds, _ := m.ed.GroupDocs(g); return slices.Index(ds, x) }
-	twice := false // 按下的是双击的第二下
-	el.OnPointer(func(ev wui.PointerEvent) {
-		if ev.Kind == wui.PointerPress {
-			twice = ev.Button == 0 && ev.Clicks == 2
-		}
-	})
-	el.OnClick(func() { // × 上的点不到这里；拖走了的也不算
+	drop := stripTab(el, d, active, index, func(twice bool) {
 		m.ed.SelectIn(g, index(d))
 		if !twice {
 			return
@@ -76,14 +64,9 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 		if r, tt := m.term.TermTabOf(d); tt != nil { // 编辑器区的终端：双击改名（同底栏的终端标签）
 			m.term.StartRenameTerm(r, tt)
 		}
-	})
-	drop := m.dragTab(el, d, index)
+	}, func(v *docs.Doc) { m.ed.DropOnTab(v, d) })
 	el.Children(func() {
-		wui.DynamicOn(drop.Get, func(at dropAt) {
-			if at != dropNone {
-				dropMark(at == dropLeft)
-			}
-		})
+		dropMark(drop)
 		docGlyph(m.win.Settings(), m.term, d, nil)
 		repo := read(func() string { // 不是当前仓库的，前面写仓库名
 			if r := m.ed.RepoOf(d); r != nil && r != m.wsp.Current() {
@@ -109,40 +92,4 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 		})
 		tabClose(m.ed.CloseDoc, d, active.Get, hover.Get)
 	})
-}
-
-// dropAt 是拖着的标签放下去的位置在这个标签的哪一边。
-type dropAt uint8
-
-const (
-	dropNone dropAt = iota
-	dropLeft
-	dropRight
-)
-
-// dragTab 让标签能拖、能接别的标签：拖到哪个标签上就放到它的位置，那一边画一条强调色的竖线；别的组的标签拖过来
-// 插在它左边。返回竖线现在画在哪边。
-func (m *area) dragTab(el wui.Element, d *docs.Doc, index func(x *docs.Doc) int) *wui.Signal[dropAt] {
-	at, dragging := wui.NewSignal(dropNone), wui.NewSignal(false)
-	dragFrom(el, func() any { return d }, dragging.Set).Style(style.Dynamic(func() style.Attr {
-		if dragging.Get() {
-			return style.Opacity(0.5)
-		}
-		return style.Of()
-	}))
-	el.OnDragOver(scoped2(func(v *docs.Doc, in bool) {
-		switch i := index(v); {
-		case !in || v == d:
-			at.Set(dropNone)
-		case i < 0 || i > index(d):
-			at.Set(dropLeft)
-		default:
-			at.Set(dropRight)
-		}
-	})).OnDrop(scoped2(act2(func(v *docs.Doc, _ wui.Point) {
-		if v != d {
-			m.ed.DropOnTab(v, d)
-		}
-	})))
-	return at
 }

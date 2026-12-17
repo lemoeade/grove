@@ -35,11 +35,68 @@ func scrollStrip(st *wui.ScrollState, grow bool, fn func()) {
 	})
 }
 
-// dropMark 是拖着的标签放下去的位置：标签左边（left）或右边一条 2 pt 的强调色竖线。
-func dropMark(left bool) {
-	side := s.Right(0)
-	if left {
-		side = s.Left(0)
-	}
-	wui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(1), s.Background(s.Palette.Accent), side)
+// stripTab 给标签条里的一个标签 el（tab）加上它们都有的：
+//   - 点了调 click，twice 是双击的第二下（× 上的点不到这里，拖走了的也不算）；
+//   - 换成当前标签时（点、新开的、关掉别的、后退 / 前进）滚到看得见；
+//   - 能拖、能接别的标签：拖到哪个标签上就放到它的位置（drop），index 里没有的（别的组的）插在它左边。
+//
+// 返回拖着的标签会放在哪边，给 dropMark 画。
+func stripTab[T comparable](el wui.Element, tab T, active *wui.Memo[bool], index func(T) int, click func(twice bool), drop func(T)) *wui.Signal[dropAt] {
+	twice := false
+	el.OnPointer(func(ev wui.PointerEvent) {
+		if ev.Kind == wui.PointerPress {
+			twice = ev.Button == 0 && ev.Clicks == 2
+		}
+	})
+	el.OnClick(func() { click(twice) })
+	wui.Watch(active.Get, func(on, _ bool) {
+		if on {
+			el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
+		}
+	})
+	at, dragging := wui.NewSignal(dropNone), wui.NewSignal(false)
+	dragFrom(el, func() any { return tab }, dragging.Set).Style(s.Opacity(func() float32 {
+		if dragging.Get() {
+			return 0.5
+		}
+		return 1
+	}))
+	el.OnDragOver(scoped2(func(v T, in bool) {
+		switch i := index(v); {
+		case !in || v == tab:
+			at.Set(dropNone)
+		case i < 0 || i > index(tab):
+			at.Set(dropLeft)
+		default:
+			at.Set(dropRight)
+		}
+	})).OnDrop(scoped2(act2(func(v T, _ wui.Point) {
+		if v != tab {
+			drop(v)
+		}
+	})))
+	return at
+}
+
+// dropAt 是拖着的标签放下去的位置在这个标签的哪一边。
+type dropAt uint8
+
+const (
+	dropNone dropAt = iota
+	dropLeft
+	dropRight
+)
+
+// dropMark 在标签里画拖着的标签放下去的位置：那一边一条 2 pt 的强调色竖线。
+func dropMark(at *wui.Signal[dropAt]) {
+	wui.DynamicOn(at.Get, func(v dropAt) {
+		side := s.Left(0)
+		switch v {
+		case dropNone:
+			return
+		case dropRight:
+			side = s.Right(0)
+		}
+		wui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(1), s.Background(s.Palette.Accent), side)
+	})
 }

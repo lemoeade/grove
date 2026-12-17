@@ -237,58 +237,23 @@ type paneAct struct {
 // 分了屏的标签名字后面写格数。
 func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 	t, active := theme(), read(on)
-	hover, dragging := wui.NewSignal(false), wui.NewSignal(false)
-	over := wui.NewSignal[*app.TermTab](nil) // 拖着停在这个标签上的
+	hover := wui.NewSignal(false)
 	at := func(tt *app.TermTab) int { return slices.Index(b.term.TermTabs(r), tt) }
 	label := read(func() string { return app.TermLabel(r, tt) })
 	el := panelTitle(active.Get).Label(label).Tooltip(i18n.T("双击改名")).OnHover(hover.Set)
-	el.Style(s.Opacity(func() float32 {
-		if dragging.Get() {
-			return 0.5
-		}
-		return 1
-	}))
-	double := false
-	el.OnPointer(func(ev wui.PointerEvent) {
-		if ev.Kind == wui.PointerPress {
-			double = ev.Clicks == 2
-		}
-	})
-	el.OnClick(func() {
-		if double {
+	ctxMenu(el, func(m menu) { termTabMenu(b.term, m, r, tt) })
+	if active.Peek() {
+		el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
+	}
+	drop := stripTab(el, tt, active, at, func(twice bool) {
+		if twice {
 			b.term.StartRenameTerm(r, tt)
 		} else if i := at(tt); i >= 0 {
 			b.term.SelectTermTab(r, i)
 		}
-	})
-	ctxMenu(el, func(m menu) { termTabMenu(b.term, m, r, tt) })
-	wui.Watch(active.Get, func(on, _ bool) { // 换了当前终端标签：滚到看得见（同编辑器组的标签条）
-		if on {
-			el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
-		}
-	})
-	if active.Peek() {
-		el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
-	}
-	// 拖标签换位置（只在这个仓库的终端标签之间）
-	dragFrom(el, func() any { return tt }, dragging.Set)
-	el.OnDragOver(func(v *app.TermTab, in bool) {
-		if !in {
-			v = nil
-		}
-		over.Set(v)
-	})
-	el.OnDrop(scoped2(act2(func(v *app.TermTab, _ wui.Point) {
-		if v != tt {
-			b.term.MoveTermTab(r, at(v), at(tt))
-		}
-	})))
+	}, func(v *app.TermTab) { b.term.MoveTermTab(r, at(v), at(tt)) })
 	el.Children(func() {
-		wui.DynamicOn(over.Get, func(v *app.TermTab) {
-			if j := at(v); v != tt && j >= 0 {
-				dropMark(j > at(tt))
-			}
-		})
+		dropMark(drop)
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow))
 		repoDot(b.wsp, r, nil)
 		agentMark(func() app.AgentKind { return b.term.TabAgent(tt) })
