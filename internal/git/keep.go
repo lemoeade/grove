@@ -187,12 +187,14 @@ func readChunks(r io.Reader, fn func(string)) []string {
 		}
 		s := strings.TrimSpace(string(cur))
 		cur = cur[:0]
-		if s == "" {
-			continue
+		if s != "" {
+			fn(s)
+			push(s)
+			over = true
 		}
-		fn(s)
-		push(s)
-		over = b == '\r'
+		if b == '\n' { // 换了行，盖不到上一段了；\r\n 的 \n 自己是空的一段，也算
+			over = false
+		}
 	}
 	if s := strings.TrimSpace(string(cur)); s != "" {
 		fn(s)
