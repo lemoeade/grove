@@ -854,7 +854,7 @@ func (c *ctxMenus) changeMenu(m menu, r *app.Repo, ch git.Change) {
 			c.ops.OpenStagesDiff(r, ch.Path)
 		})
 	} else {
-		m.Item(i18n.T("打开")).Disabled(ch.Code == 'D' || ch.Sub != "").Do(func() { // 子模块是个目录，开不成文件
+		m.Item(i18n.T("打开")).Disabled(ch.Code == 'D' || ch.Dir || ch.Sub != "").Do(func() { // 未跟踪的目录、子模块开不成文件
 			c.ed.OpenFile(r, ch.Path, true)
 		})
 	}
