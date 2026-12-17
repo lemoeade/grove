@@ -222,7 +222,7 @@ func (e *mdEnv) container(region func() mdprep.Region, open map[mdprep.Kind]*wui
 			Style(style.Font(th.CodeFont), style.FontSize(e.em(th.CodeSize)), style.TextColor(th.Muted)).Selectable()
 		return
 	}
-	body := func() string { return region().Body }
+	body := func() string { return e.prep().WithDefs(region().Body) }
 	later := gmd.Later()
 	wui.DynamicOn(func() mdBoxOf { r := region(); return mdBoxFrom(&r) }, func(b mdBoxOf) {
 		later(func() {

@@ -54,7 +54,7 @@ type mdView struct {
 
 // mdChunk 是预览的一段：几个相连的顶层块；不分段的整篇是一段。源码改了，没动的段还是原来那个。
 type mdChunk struct {
-	src   *wui.Signal[string] // 这段的源码，后面接上全文的链接引用定义
+	src   *wui.Signal[string] // 这段的源码，后面接上它用到的链接引用定义
 	at    *wui.Signal[int]    // 在 prep.Src 里从哪起
 	end   *wui.Signal[int]    // 到哪为止；-1 是一直到文末
 	head  *wui.Signal[int]    // 第一块是标题时它的级别（定上边距）
@@ -381,7 +381,7 @@ func (v *mdView) adopt(src string) {
 	parts := []mdPart{{src: text, end: -1}}
 	big := len(text) > mdChunkMin && !v.prep.Footnotes
 	if big {
-		parts = mdSplit(text, v.prep.Defs)
+		parts = mdSplit(v.prep)
 	}
 	v.chunks.Set(mdMatch(v.chunks.Peek(), parts, v.lineOf))
 	v.big.Set(big)
@@ -398,8 +398,9 @@ type mdPart struct {
 	slugs      []string
 }
 
-// mdSplit 把 src 按顶层块分段：一段到 mdChunkHead 后遇到标题、到 mdChunkMax 后遇到哪块都另起；段从块所在行的行首起。
-func mdSplit(src, defs string) []mdPart {
+// mdSplit 把 prep.Src 按顶层块分段：一段到 mdChunkHead 后遇到标题、到 mdChunkMax 后遇到哪块都另起；段从块所在行的行首起。
+func mdSplit(prep *mdprep.Doc) []mdPart {
+	src := prep.Src
 	doc := parser.New(parser.Default | parser.ExtDollarMath)
 	doc.Set(src)
 	var parts []mdPart
@@ -429,10 +430,7 @@ func mdSplit(src, defs string) []mdPart {
 	for i := range parts {
 		p := &parts[i]
 		p.head = max(p.head, 0)
-		p.src = src[p.start:p.end]
-		if defs != "" {
-			p.src += "\n\n" + defs
-		}
+		p.src = prep.WithDefs(src[p.start:p.end])
 	}
 	parts[len(parts)-1].end = -1
 	return parts

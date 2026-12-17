@@ -77,7 +77,7 @@ func (e *mdEnv) imageRow(doc *parser.Document, i, r int, cells map[style.Alignme
 			box.Style(style.TextAlign(align))
 		}
 		b := doc.Block(cell)
-		text := cellSource(doc.Source()[b.Start:b.End])
+		text := e.prep().WithDefs(cellSource(doc.Source()[b.Start:b.End]))
 		box.Children(func() { gmd.View(text, cells[align].o) })
 		k++
 	}

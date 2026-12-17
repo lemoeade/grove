@@ -129,7 +129,8 @@ line in an opener's HTML block (up to a blank line) is a candidate, so an inner 
 regions are then taken first to last, skipping candidates inside a taken one. Tags inside fenced code and `<!-- -->`
 comments don't count.
 
-Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, appended after each chunk when drawing in chunks) and whether there are footnotes (`Footnotes`; if so, no chunking).
+Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, by name) and whether there are footnotes (`Footnotes`; if so, no chunking). What is parsed on its own (a chunk, a container's body, a cell of a table with images)
+goes through `Doc.WithDefs`, which appends the definitions it refers to, and only those: a changelog has hundreds.
 
 At the end, `Next` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
 
