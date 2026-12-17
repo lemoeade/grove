@@ -185,6 +185,27 @@ func TestLintOnSave(t *testing.T) {
 	}
 }
 
+// 目录名里带着占位符（仓库里的名字是别人起的）：{file} 换进去的路径里的 {dir} 不再换，引号不会被拆开，目录名不当命令跑。
+func TestLintPlaceholderInPath(t *testing.T) {
+	repo := testutil.NewRepo(t, "lint")
+	const rel = "{dir};touch PWNED;x/f.go"
+	repo.Write(rel, "package a\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	t.Cleanup(a.Close)
+	s := &a.W.Shared.Settings
+	s.Shell, s.Linters = "/bin/sh", map[string]string{"Go": "printf '%s:1:1: %s\\n' {file} {dir}"}
+	d := a.Ed().OpenFile(a.Ws.Repos[0], rel, true)
+	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	a.Probs().Lint(d)
+	wait("检查完", func() bool { return len(a.Probs().LintRunning()) == 0 })
+	if _, err := os.Stat(filepath.Join(repo.Root, "PWNED")); err == nil {
+		t.Error("目录名当命令跑了")
+	}
+	if list, _, _ := a.Probs().ProblemList(); len(list) != 1 || list[0].Rel != rel || list[0].Msg != "{dir};touch PWNED;x" {
+		t.Errorf("问题 %+v", list)
+	}
+}
+
 // 仓库外文件的检查跑着时换了工作区：结果不能写进新工作区的问题列表，也不提示。
 func TestLintOutsideRepoWorkspaceSwitch(t *testing.T) {
 	ra, rb := testutil.NewRepo(t, "lintA"), testutil.NewRepo(t, "lintB")

@@ -520,8 +520,8 @@ func (m Mod) lintFrom(sn lintSnap, manual bool) {
 		base, dir = filepath.Dir(d.Abs), "."
 	}
 	shell := m.h.Shell()
-	run := strings.ReplaceAll(cmd, "{file}", shellrun.QuoteFor(shell, d.Abs))
-	run = strings.ReplaceAll(run, "{dir}", shellrun.QuoteFor(shell, dir))
+	// 一遍换完：路径里本来就带 {dir} 的不能再换一次，不然引号被拆开，目录名当命令跑
+	run := strings.NewReplacer("{file}", shellrun.QuoteFor(shell, d.Abs), "{dir}", shellrun.QuoteFor(shell, dir)).Replace(cmd)
 	r := m.h.RepoFor(d.Root)
 	s := m.h.Scope(r) // 仓库外的文件（r 为 nil）：挂在工作区上，换工作区就取消
 	title, root := i18n.Tf("检查 %s", d.Title)+" · $ "+run, d.Root
