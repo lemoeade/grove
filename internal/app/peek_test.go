@@ -187,6 +187,22 @@ func TestPeekStage(t *testing.T) {
 	}
 }
 
+// 磁盘上刚被别的程序改了、标签还没重读：卡上看到的不是磁盘上的那几行，不暂存，说对不上了。
+func TestPeekStageChangedOnDisk(t *testing.T) {
+	a, r, repo, wait := peekRepo(t)
+	d := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读 a.txt", func() bool { return d.Buf != nil && d.Base != nil })
+	a.Ed().TogglePeek(d, 1)
+	repo.Write("a.txt", "1\n没看过的一行\n3\n4\n5\n6\n7\n8\n八点五\n9\n")
+	a.Ed().PeekStage()
+	wait("做完", func() bool {
+		return a.Win().Alerting() != nil || strings.Contains(a.Ws.Toast, "暂存这一块") && idle(r)()
+	})
+	if cached := repo.Git("diff", "--cached"); cached != "" || a.Win().Alerting() == nil {
+		t.Fatalf("暂存了没看过的内容：%s", cached)
+	}
+}
+
 // peek.go：PeekStage 在 apply.whitespace=error 下照常暂存，且与并发 d.Moved 在 -race 下无数据竞争。
 func TestPeekStageWhitespaceAndMove(t *testing.T) {
 	r0 := testutil.NewRepo(t, "peekws")
