@@ -44,10 +44,10 @@ func mdLinkRawPath(u string) (string, bool) {
 		return "", false
 	}
 	isFile := false
-	if i := strings.IndexByte(u, ':'); i > 1 {
+	if i := strings.IndexAny(u, ":/?#"); i > 1 && u[i] == ':' { // 冒号在路径、#片段里的不是协议
 		if hasPrefixFold(u, "file:") {
 			isFile = true
-		} else if !filepath.IsAbs(u) && lineSuffixStart(u[i:]) != 0 {
+		} else if lineSuffixStart(u[i:]) != 0 {
 			return "", false
 		}
 	}

@@ -254,7 +254,7 @@ setting refreshes them:
     are checked again in the background, so a file created since then is found without the links flickering.
   - The link menu and the tooltip stat on the main thread, when they open; none of these ever reads contents.
 
-Clicking a link (`MarkdownLink` in `app/markdown.go`): `#heading` scrolls to that heading; http, https and mailto are handed to the system; anything else is treated as a file path (relative to the document's folder, optionally with `:line[:col]`) and opened in the editor — Markdown files open straight into the preview (scrolling to the heading if there's a `#fragment`), and directories are revealed in the file tree. Other schemes aren't opened.
+Clicking a link (`MarkdownLink` in `app/markdown.go`): `#heading` scrolls to that heading; http, https and mailto are handed to the system; anything else is treated as a file path (relative to the document's folder, optionally with `:line[:col]`) and opened in the editor — Markdown files open straight into the preview (scrolling to the heading if there's a `#fragment`; a link to the file itself scrolls the preview it was clicked in), and directories are revealed in the file tree. Other schemes aren't opened.
 
 ### Jumping
 
