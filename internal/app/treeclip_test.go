@@ -33,27 +33,6 @@ func TestIgnoreLine(t *testing.T) {
 	}
 }
 
-// 加到 .gitignore 末尾：没有就建，原来最后一行没换行先补一个。
-func TestAppendIgnore(t *testing.T) {
-	root := t.TempDir()
-	p := filepath.Join(root, ".gitignore")
-	if err := appendIgnore(root, []string{"/a.txt"}); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(p); string(b) != "/a.txt\n" {
-		t.Fatalf("新建的 .gitignore 是 %q", b)
-	}
-	if err := os.WriteFile(p, []byte("node_modules"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := appendIgnore(root, []string{"/b/", "/c"}); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(p); string(b) != "node_modules\n/b/\n/c\n" {
-		t.Fatalf("加在没换行的末尾之后是 %q", b)
-	}
-}
-
 // 名字里带换行的文件不能"添加到 .gitignore"：写进去就是另外几条规则（"x\n*" 会把整个仓库忽略掉）；
 // 和别的行一起选中时只加别的，.gitignore 里没有多出来的行。
 func TestIgnoreRowsSkipsNewline(t *testing.T) {

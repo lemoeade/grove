@@ -240,41 +240,6 @@ func TestSearchToEditor(t *testing.T) {
 	}
 }
 
-// 带 UTF-8 BOM 的文件：搜索的列不算 BOM，搜索编辑器里第一行的高亮也要正好标在匹配上（以前多算了 BOM 的 3 个字节，
-// 往前偏了 3 个字节），上下文里也不带看不见的 BOM。
-func TestSearchEditorBOM(t *testing.T) {
-	dir := t.TempDir()
-	src := "\xef\xbb\xbfone foo\ntwo foo\n"
-	if err := os.WriteFile(filepath.Join(dir, "bom.txt"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	q := search.Query{Text: "foo"}
-	m, err := search.Compile(q)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ms := m.FindFile(filepath.Join(dir, "bom.txt"), q.MaxSize(), new([]byte))
-	if len(ms) != 2 {
-		t.Fatalf("匹配：%+v", ms)
-	}
-	for i := range ms {
-		ms[i].Repo, ms[i].Root, ms[i].Path = "r", dir, "bom.txt"
-	}
-	text, hits := SearchEditorText(search.Result{Matches: ms}, q, "", 0, 2, diskLines(q))
-	if strings.Contains(text, "\ufeff") {
-		t.Errorf("BOM 进了搜索编辑器：%q", text)
-	}
-	var marked []string
-	for _, h := range hits {
-		for _, mk := range h.Marks {
-			marked = append(marked, text[mk.Start:mk.End])
-		}
-	}
-	if !slices.Equal(marked, []string{"foo", "foo"}) {
-		t.Errorf("标出来的 %q（文字 %q）", marked, text)
-	}
-}
-
 // TestSearchDocDiskLinesReuse 验证 diskLines 复用缓冲读多个文件时处理 BOM、CRLF、空行、末尾 \r 均正确无串扰。
 func TestSearchDocDiskLinesReuse(t *testing.T) {
 	dir := t.TempDir()

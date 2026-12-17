@@ -123,10 +123,8 @@ func (tr TreeMod) OpenDropped(d TreeDrag, g *Group) {
 	tr.win().RequestFocus(FocusEditor)
 }
 
-// ShellText 是拖到终端上贴进去的（POSIX shell 写法）：每一行的绝对路径用空格连起来，末尾一个空格，好接着敲。
-func (d TreeDrag) ShellText() string { return d.ShellTextFor("") }
-
-// ShellTextFor 是按目标终端的 shell（fish 或 POSIX）引用的每一行绝对路径，空格连起来、末尾一个空格。
+// ShellTextFor 是拖到终端上贴进去的：每一行的绝对路径按那个终端的 shell（fish 或 POSIX）引用，空格连起来，
+// 末尾一个空格，好接着敲。
 func (d TreeDrag) ShellTextFor(shell string) string {
 	paths := make([]string, len(d.Rows))
 	for i, r := range d.Rows {
