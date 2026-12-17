@@ -127,6 +127,10 @@ func TestReadOps(t *testing.T) {
 	if got, _ := filepath.EvalSymlinks(top); got != want {
 		t.Errorf("toplevel = %s，要 %s", top, root)
 	}
+	tail := testutil.NewRepo(t, "名字末尾有空格 ").Root // 空格是名字的一部分：少了它就是别的文件夹
+	if top, err := Toplevel(tail); err != nil || filepath.Base(top) != filepath.Base(tail) {
+		t.Errorf("toplevel = %q %v，要 %q", top, err, tail)
+	}
 	if _, err := Toplevel(t.TempDir()); err == nil || !strings.Contains(err.Error(), "不是 Git 仓库") {
 		t.Errorf("非仓库: %v", err)
 	}

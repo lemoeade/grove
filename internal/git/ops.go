@@ -191,7 +191,7 @@ func Toplevel(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf(i18n.T("%s 不是 Git 仓库（%s）"), dir, err)
 	}
-	return filepath.Clean(strings.TrimSpace(string(out))), nil
+	return filepath.Clean(strings.TrimRight(string(out), "\r\n")), nil
 }
 
 // NotRepo 是 dir 是个还在的目录、但不在任何 Git 仓库里（只读的 rev-parse）：普通文件夹。目录不在了、
