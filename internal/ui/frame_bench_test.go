@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -231,6 +232,43 @@ func BenchmarkFrameEditor(b *testing.B) {
 	}
 
 	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		tt.Frame()
+	}
+}
+
+// BenchmarkBeatManyChanges 测 10 个仓库一共 10,000 项改动、Git 栏里选中一行时跳一下（敲一个字、终端来一批输出）的开销。
+// 选中的行上行内按钮一直画着，每一跳都问作用于几项（MenuChanges）：应该和改动有多少无关。
+func BenchmarkBeatManyChanges(b *testing.B) {
+	var roots []string
+	for i := range 10 {
+		r := testutil.NewRepo(b, fmt.Sprintf("r%d", i))
+		r.Write("a.txt", "a\n")
+		r.Commit("init")
+		roots = append(roots, r.Root)
+	}
+	dr := startBenchUI(b, testutil.Workspace(b, roots...))
+	a, tt := dr.A, dr.T
+	a.Ed().ShowSidebar(workspace.ModeGit)
+	for _, r := range uitest.Repos(a) {
+		st := uitest.Status(r)
+		for i := range 1000 {
+			st.Changes = append(st.Changes, git.Change{Kind: git.Unstaged, Code: 'M', Path: fmt.Sprintf("file%04d.go", i)})
+		}
+		st.Count, st.Unstaged = 1000, 1000
+		uitest.SetStatus(r, st)
+	}
+	a.Git().SetAllGitOpen(true)
+	tt.Frame()
+	if err := clickRow(tt, "file0005.go"); err != nil {
+		b.Fatal(err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("暂存"); !ok {
+		b.Fatal("选中的行上应有行内按钮")
+	}
+
 	b.ResetTimer()
 	for range b.N {
 		tt.Frame()
