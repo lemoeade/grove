@@ -147,8 +147,8 @@ func TestLSPExtraSync(t *testing.T) {
 	if u := lsp.FileURI(ds[0].Abs); tySrv.LanguageID(u) != "python" || ruffSrv.LanguageID(u) != "python" {
 		t.Errorf("languageId：%q %q", tySrv.LanguageID(u), ruffSrv.LanguageID(u))
 	}
-	if reg := a.Ws.lsps.docs[ds[0].Buf]; reg.name != langserver.TyServer || len(reg.extras) != 1 || reg.extras[0].spec.Name != langserver.Ruff {
-		t.Fatalf("登记：主 %q，附加 %+v", reg.name, reg.extras)
+	if reg := a.Ws.lsps.docs[ds[0].Buf]; reg.spec.Name != langserver.TyServer || len(reg.extras) != 1 || reg.extras[0].spec.Name != langserver.Ruff {
+		t.Fatalf("登记：主 %q，附加 %+v", reg.spec.Name, reg.extras)
 	}
 
 	wait("两个服务器各报三条", func() bool {
@@ -319,8 +319,8 @@ func TestLSPExtraCodeActions(t *testing.T) {
 		t.Fatalf("白名单是按服务器的：%q", rows())
 	}
 	a.Palette().AcceptPalette(i)
-	if a.Ws.lsps.edit.cmdWait != 1 || a.Ws.lsps.edit.cmdBy[langserver.Ruff] != 1 || a.Ws.lsps.edit.cmdBy[langserver.TyServer] != 0 {
-		t.Fatalf("等的命令：%d %v", a.Ws.lsps.edit.cmdWait, a.Ws.lsps.edit.cmdBy)
+	if by := a.Ws.lsps.edit.cmdBy; len(by) != 1 || by[langserver.Ruff] != 1 {
+		t.Fatalf("等的命令：%v", by)
 	}
 	unsolicited(t, wait, tySrv, d.Abs)
 	if d.Buf.String() != extraSrc {
@@ -330,7 +330,7 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	if r := string(ruffSrv.ApplyReplies()[0]); !strings.Contains(r, `"applied":true`) || !strings.HasPrefix(d.Buf.String(), "X = 1") {
 		t.Fatalf("回复 %s，缓冲区 %q", r, d.Buf.String())
 	}
-	wait("命令回复了", func() bool { return a.Ws.lsps.edit.cmdWait == 0 && len(a.Ws.lsps.edit.cmdBy) == 0 })
+	wait("命令回复了", func() bool { return len(a.Ws.lsps.edit.cmdBy) == 0 })
 	if !slices.Equal(ruffSrv.Executed(), []string{lsptest.CmdApplyEdit}) || len(tySrv.Executed()) != 0 {
 		t.Fatalf("执行的命令：ruff %q、ty %q", ruffSrv.Executed(), tySrv.Executed())
 	}

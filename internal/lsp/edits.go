@@ -1,11 +1,11 @@
 package lsp
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 )
 
@@ -168,9 +168,16 @@ func parseWorkspaceEdit(b json.RawMessage) (*parsedEdit, error) {
 	return pe, nil
 }
 
+func posCmp(a, b Position) int {
+	return cmp.Or(cmp.Compare(a.Line, b.Line), cmp.Compare(a.Character, b.Character))
+}
+
 // posLess 是 a 在 b 前面。
-func posLess(a, b Position) bool {
-	return a.Line < b.Line || a.Line == b.Line && a.Character < b.Character
+func posLess(a, b Position) bool { return posCmp(a, b) < 0 }
+
+// badRange 是 r 有负数，或者开头在结尾后面。
+func badRange(r Range) bool {
+	return r.Start.Line < 0 || r.Start.Character < 0 || r.End.Line < 0 || r.End.Character < 0 || posLess(r.End, r.Start)
 }
 
 // parseTextEdits 解一个文件的改动并按位置排序（开头相同的保持原来的先后：同一处的几个插入按数组顺序），
@@ -186,11 +193,8 @@ func parseTextEdits(raws []json.RawMessage) ([]TextEdit, error) {
 			return nil, fmt.Errorf("改动缺 range 或 newText：%s", raw)
 		}
 		r := *w.Range
-		if r.Start.Line < 0 || r.Start.Character < 0 || r.End.Line < 0 || r.End.Character < 0 {
-			return nil, fmt.Errorf("改动的位置是负数：%v", r)
-		}
-		if posLess(r.End, r.Start) {
-			return nil, fmt.Errorf("改动的开头在结尾后面：%v", r)
+		if badRange(r) {
+			return nil, fmt.Errorf("改动的范围不合法：%v", r)
 		}
 		out = append(out, TextEdit{Range: r, NewText: *w.NewText})
 	}
@@ -205,17 +209,7 @@ func parseTextEdits(raws []json.RawMessage) ([]TextEdit, error) {
 
 func sortTextEdits(es []TextEdit) {
 	slices.SortStableFunc(es, func(a, b TextEdit) int {
-		switch {
-		case posLess(a.Range.Start, b.Range.Start):
-			return -1
-		case posLess(b.Range.Start, a.Range.Start):
-			return 1
-		case posLess(a.Range.End, b.Range.End):
-			return -1
-		case posLess(b.Range.End, a.Range.End):
-			return 1
-		}
-		return 0
+		return cmp.Or(posCmp(a.Range.Start, b.Range.Start), posCmp(a.Range.End, b.Range.End))
 	})
 }
 
@@ -250,23 +244,22 @@ func editsOn(t Text, in []TextEdit, enc Encoding) ([]Edit, error) {
 func ResolveEdits(content string, edits []TextEdit, enc Encoding) ([]Edit, error) {
 	es := slices.Clone(edits)
 	for _, e := range es {
-		r := e.Range
-		if r.Start.Line < 0 || r.Start.Character < 0 || r.End.Line < 0 || r.End.Character < 0 || posLess(r.End, r.Start) {
-			return nil, fmt.Errorf("lsp: 改动的范围不合法：%v", r)
+		if badRange(e.Range) {
+			return nil, fmt.Errorf("lsp: 改动的范围不合法：%v", e.Range)
 		}
 	}
 	sortTextEdits(es)
 	return editsOn(newContentText(content), es, enc)
 }
 
-// contentText 是磁盘内容上的 Text：\r\n、\r、\n 都是换行，LineEnd 在换行符之前。
+// contentText 是磁盘内容上的 Text：同 StringText，但 \r\n、\r、\n 都是换行，LineEnd 在换行符之前。
 type contentText struct {
-	s            string
-	starts, ends []int
+	StringText
+	ends []int
 }
 
 func newContentText(s string) *contentText {
-	t := &contentText{s: s, starts: []int{0}}
+	t := &contentText{StringText: StringText{s: s, starts: []int{0}}}
 	for i := 0; i < len(s); i++ {
 		switch s[i] {
 		case '\n':
@@ -284,37 +277,8 @@ func newContentText(s string) *contentText {
 	return t
 }
 
-func (t *contentText) Len() int       { return len(t.s) }
-func (t *contentText) LineCount() int { return len(t.starts) }
-
-func (t *contentText) LineStart(i int) int {
-	if i < 0 {
-		return 0
-	}
-	if i >= len(t.starts) {
-		return len(t.s)
-	}
-	return t.starts[i]
-}
-
 func (t *contentText) LineEnd(i int) int {
-	if i < 0 {
-		i = 0
-	}
-	if i >= len(t.ends) {
-		return len(t.s)
-	}
-	return t.ends[i]
-}
-
-func (t *contentText) LineOf(off int) int {
-	return max(0, sort.SearchInts(t.starts, off+1)-1)
-}
-
-func (t *contentText) Slice(start, end int) string {
-	start = min(max(start, 0), len(t.s))
-	end = min(max(end, start), len(t.s))
-	return t.s[start:end]
+	return t.ends[min(max(i, 0), len(t.ends)-1)]
 }
 
 // toWorkspaceEditLocked 把解好的编辑和文档状态对上：打开着的文档找回编辑对着的那份文本、换成字节偏移；
@@ -327,7 +291,7 @@ func (s *Server) toWorkspaceEditLocked(ss *session, pe *parsedEdit, atWire int32
 			fe.HasVersion, fe.WireVersion = true, *f.version
 		}
 		ds := s.docs[FileURI(f.path)]
-		if ds == nil || !ds.opened || len(ds.sent) == 0 {
+		if ds == nil || len(ds.sent) == 0 {
 			fe.Positions = f.edits
 			we.Files = append(we.Files, fe)
 			continue

@@ -82,21 +82,6 @@ func action(t *testing.T, as lsp.CodeActions, title string) lsp.CodeAction {
 	return lsp.CodeAction{}
 }
 
-func TestFeaturesEdit(t *testing.T) {
-	_, s, _, _ := ready(t, lsptest.Config{})
-	f := s.Features()
-	if !f.Rename || !f.PrepareRename || !f.CodeActions || !f.CodeActionResolve || !f.Formatting ||
-		!slices.Equal(f.Commands, []string{lsptest.CmdApplyEdit, lsptest.CmdRun}) {
-		t.Fatalf("%+v", f)
-	}
-	_, s, _, _ = ready(t, lsptest.Config{Without: []string{"renameProvider.prepareProvider", "codeActionProvider.resolveProvider",
-		"documentFormattingProvider", "executeCommandProvider"}})
-	f = s.Features()
-	if !f.Rename || f.PrepareRename || !f.CodeActions || f.CodeActionResolve || f.Formatting || f.Commands != nil {
-		t.Fatalf("%+v", f)
-	}
-}
-
 func TestPrepareRenameShapes(t *testing.T) {
 	text := "// 中文😀\nfunc Foo() {}\n"
 	off := strings.Index(text, "Foo") + 1

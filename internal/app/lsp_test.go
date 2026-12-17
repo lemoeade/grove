@@ -159,9 +159,9 @@ func TestLSPOneProcessForRepos(t *testing.T) {
 			if got := sp.Servers()[0].Folders(); !slices.Contains(got, beta.Root) || !slices.Contains(got, gamma.Root) {
 				t.Errorf("folders：%v", got)
 			}
-			in, ok := a.LSP().LSPStatus()
+			in, ok := lspStatus(a)
 			if !ok || !in.On || in.State != lsp.Ready || in.Folders != 3 || in.Docs != 3 || in.Pid == 0 {
-				t.Errorf("LSPStatus：%+v %v", in, ok)
+				t.Errorf("状态：%+v %v", in, ok)
 			}
 		})
 	}
@@ -241,6 +241,31 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	}
 }
 
+// 几处定义都在没保存的新行里（磁盘上的文件没那么长）：按缓冲区换算行号、去重、写那一行的预览，几处都列出来。
+func TestLSPDefinitionUnsaved(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("main.go", "package main\n\n// on disk\n")
+	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
+	a, wait := lspApp(t, ws)
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	readyIn(t, a, wait, sp, d, d.Abs)
+	d.Buf.Edit(text.Edit{Start: 0, End: d.Buf.Len(), Text: "package main\n\nvar _ = Dup\n\n\nfunc Dup() {} // one\n\nfunc Dup() {} // two\n"})
+	off := cursorAt(t, d, "Dup", 1)
+	a.LSP().GoToDefinition(d, off)
+	wait("列出来或跳了", func() bool { return a.Ws.Palette.Open || d.Caret() != off })
+	if !a.Ws.Palette.Open {
+		t.Fatalf("两处定义并成了一处，跳到了 %v", d.CaretPos())
+	}
+	a.Palette().UpdatePalette()
+	var got []string
+	for _, it := range a.Ws.Palette.Items {
+		got = append(got, it.Loc+" "+it.Detail)
+	}
+	if want := []string{"alpha/main.go:6 func Dup() {} // one", "alpha/main.go:8 func Dup() {} // two"}; !slices.Equal(got, want) {
+		t.Fatalf("面板 %q，要 %q", got, want)
+	}
+}
+
 // 语言服务器没开、找不到、太慢、起不来时跳到定义照样按名字找；找不到只在输出栏记一次。
 func TestLSPDefinitionFallback(t *testing.T) {
 	setup := func(t *testing.T, cfg lsptest.Config, names ...string) (*App, func(string, func() bool), *docs.Doc, *lsptest.Spawner) {
@@ -286,7 +311,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		if n != 1 {
 			t.Errorf("找不到应只记一次，记了 %d 次", n)
 		}
-		if in, _ := a.LSP().LSPStatus(); in.State != lsp.Missing || in.Install == "" {
+		if in, _ := lspStatus(a); in.State != lsp.Missing || in.Install == "" {
 			t.Errorf("状态：%+v", in)
 		}
 
@@ -305,7 +330,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		os.Remove(bin)
 		a.LSP().LSPRestart(langserver.Gopls)
 		wait("又找不到", func() bool { a.LSP().SyncLSP(d); r := a.Ws.lsps.docs[d.Buf]; return r.srv.State() == lsp.Missing })
-		if in, _ := a.LSP().LSPStatus(); in.State != lsp.Missing {
+		if in, _ := lspStatus(a); in.State != lsp.Missing {
 			t.Errorf("卸掉后状态：%+v", in)
 		}
 		n = 0
@@ -469,7 +494,7 @@ func TestLSPDiagnostics(t *testing.T) {
 	wait("又有了", func() bool { return len(lspProbs(a)) == 1 })
 	sp.Servers()[0].Crash()
 	wait("崩了清掉", func() bool { return len(lspProbs(a)) == 0 })
-	if in, _ := a.LSP().LSPStatus(); in.State != lsp.Failed {
+	if in, _ := lspStatus(a); in.State != lsp.Failed {
 		t.Errorf("崩了之后：%v", in.State)
 	}
 }
@@ -802,7 +827,7 @@ func TestLSPReleaseAndSweep(t *testing.T) {
 	}
 }
 
-// lsp.go & format.go：lspTargets UTF-8 截断、lspDiagHome 放行 ..env、fish shell 引号转义。
+// lsp.go & format.go：resolveLSPLocations UTF-8 截断、lspDiagHome 放行 ..env、fish shell 引号转义。
 func TestLSPTargetsDiagHomeAndShellQuote(t *testing.T) {
 	r0 := testutil.NewRepo(t, "misc")
 	longLine := strings.Repeat("中文", 100) + "\n" // 600 字节多字节 UTF-8
@@ -810,15 +835,12 @@ func TestLSPTargetsDiagHomeAndShellQuote(t *testing.T) {
 	r0.Write("..env", "SECRET=1\n")
 	r0.Commit("init")
 
-	ts := lspTargets(lsp.Definition{
-		Encoding: lsp.UTF8,
-		Locations: []lsp.Location{{
-			URI:   lsp.FileURI(filepath.Join(r0.Root, "utf8.go")),
-			Range: lsp.Range{Start: lsp.Position{Line: 0, Character: 0}},
-		}},
-	})
+	ts := resolveLSPLocations([]lsp.Location{{
+		URI:   lsp.FileURI(filepath.Join(r0.Root, "utf8.go")),
+		Range: lsp.Range{Start: lsp.Position{Line: 0, Character: 0}},
+	}}, lsp.UTF8, nil, lspMaxTargets)
 	if len(ts) != 1 || !utf8.ValidString(ts[0].text) || len(ts[0].text) > 160 || !strings.HasSuffix(ts[0].text, "…") {
-		t.Fatalf("lspTargets UTF-8 截断异常：%q (valid=%v len=%d)", ts[0].text, utf8.ValidString(ts[0].text), len(ts[0].text))
+		t.Fatalf("resolveLSPLocations UTF-8 截断异常：%q (valid=%v len=%d)", ts[0].text, utf8.ValidString(ts[0].text), len(ts[0].text))
 	}
 
 	a, _ := newTestApp(t, testutil.Workspace(t, r0.Root))

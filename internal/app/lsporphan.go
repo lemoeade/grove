@@ -1,7 +1,6 @@
 package app
 
 import (
-	"sync"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -27,7 +26,7 @@ func lspOrphans(p *Process, dir string, sp lsp.Spawner) lsp.Spawner {
 	lspOrphan := &p.shared.orphan
 	lspOrphan.once.Do(func() {
 		done := make(chan struct{})
-		lspOrphan.dir, lspOrphan.done = dir, done
+		lspOrphan.done = done
 		clean, orphanLogf := p.CleanOrphans, p.OrphanLogf
 		core.Spawn(func() { // 只在后台清、记日志，不回主线程：起进程的等 done
 			defer close(done)
@@ -58,11 +57,4 @@ func (g orphanGate) Spawn(cmd lsp.Command) (lsp.Process, error) {
 	case <-time.After(lspOrphanWait):
 	}
 	return g.sp.Spawn(cmd)
-}
-
-// resetLSPOrphans 让下一个 lspOrphans 再清一次（测试用）。
-func (p *Process) resetLSPOrphans() {
-	lspOrphan := &p.shared.orphan
-	lspOrphan.once = sync.Once{}
-	lspOrphan.dir, lspOrphan.done = "", nil
 }

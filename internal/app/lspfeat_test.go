@@ -11,7 +11,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
-	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -76,25 +75,6 @@ func itemNamed(t *testing.T, items []text.Completion, label string) text.Complet
 	t.Fatalf("列表里没有 %q：%q", label, labels(items))
 	return text.Completion{}
 }
-
-// useGed 让 d 像界面用 ged 画过一样（补全列表、提示走 d.EdCompl / d.EdTip）。
-func useGed(d *docs.Doc) { d.SetEditorView(gedView{ged.NewEditor()}) }
-
-// gedView 把 ged 的编辑器当 docs.EditorView（界面那边的 gedEdView 一样）。
-type gedView struct{ *ged.Diff }
-
-func (v gedView) FindShown() bool { return v.Find.Open && v.Find.Text != "" }
-
-func (v gedView) OpenFind()             { v.Search().Open() }
-func (v gedView) OpenReplace()          { v.Search().OpenReplace() }
-func (v gedView) FindStep(dir int) bool { return v.Search().Step(dir) }
-
-func (v gedView) VisibleLines() (first, last int)  { return v.Viewport().VisibleLines() }
-func (v gedView) TopLine() (line float64, ok bool) { return v.Viewport().TopLine() }
-func (v gedView) RowOf(line float64) float64       { return v.Viewport().RowOf(line) }
-func (v gedView) LineAtRow(r float64) float64      { return v.Viewport().LineAtRow(r) }
-func (v gedView) ScrollToLineFrac(line float64)    { v.Viewport().ScrollToLineFrac(line) }
-func (v gedView) ScrollToLine(line int)            { v.Viewport().ScrollToLine(line) }
 
 const complSrc = "package main\n\nfunc main() {\n\tvar formatValue int\n\t_ = formatValue\n\tfo\n}\n"
 
@@ -165,8 +145,7 @@ func TestLSPCompletionMerge(t *testing.T) {
 	}
 }
 
-// 接一项（ged）：主改动和 additionalTextEdits（加 import）一次改完、一步撤销；之间多打的字照样换掉；片段语法开跳位会话；
-// mygo 的编辑器接了以后 LSPTick 事后补上 import（第二步撤销）。
+// 接一项（ged）：主改动和 additionalTextEdits（加 import）一次改完、一步撤销；之间多打的字照样换掉；片段语法开跳位会话。
 func TestLSPCompletionAccept(t *testing.T) {
 	src := "package main\n\nfunc main() {\n\tPri\n\tErr\n}\n"
 	cfg := lsptest.Config{Completions: []lsptest.Completion{
@@ -175,7 +154,6 @@ func TestLSPCompletionAccept(t *testing.T) {
 	}}
 	t.Run("ged", func(t *testing.T) {
 		a, wait, d, _ := featApp(t, cfg, src)
-		useGed(d)
 		cursorAt(t, d, "\tPri\n", 4)
 		a.LSP().LSPTick(d)
 		a.LSP().Complete(d, complReq(d, "Pri"))
@@ -225,7 +203,6 @@ func TestLSPCompletionAccept(t *testing.T) {
 	t.Run("replace", func(t *testing.T) {
 		a, wait, d, _ := featApp(t, lsptest.Config{Completions: []lsptest.Completion{{Label: "Println", Replace: true}}},
 			"package main\n\nfunc main() {\n\tPrXln()\n}\n")
-		useGed(d)
 		cursorAt(t, d, "\tPrXln", 3)
 		a.LSP().LSPTick(d)
 		a.LSP().Complete(d, complReq(d, "Pr"))
@@ -235,28 +212,6 @@ func TestLSPCompletionAccept(t *testing.T) {
 		}
 		if want := "package main\n\nfunc main() {\n\tPrintln()\n}\n"; d.Buf.String() != want {
 			t.Errorf("接了以后：%q", d.Buf.String())
-		}
-	})
-	t.Run("mygo", func(t *testing.T) {
-		a, wait, d, _ := featApp(t, cfg, src)
-		cur := cursorAt(t, d, "\tPri\n", 4)
-		a.LSP().LSPTick(d)
-		a.LSP().Complete(d, complReq(d, "Pri"))
-		wait("服务器的补全", func() bool { got, _ := a.LSP().LSPCompletions(d); return got != nil })
-		// mygo 自己接：把 Pri 换成 Println
-		d.Buf.Edit(text.Edit{Start: cur - 3, End: cur, Text: "Println"})
-		d.Select(cur+4, cur+4)
-		a.LSP().LSPTick(d)
-		want := "package main\nimport \"fmt\"\n\nfunc main() {\n\tPrintln\n\tErr\n}\n"
-		if d.Buf.String() != want {
-			t.Fatalf("mygo 接了以后应补上 import：%q", d.Buf.String())
-		}
-		if c := d.Caret(); c != strings.Index(want, "Println")+len("Println") {
-			t.Errorf("光标 %d", c)
-		}
-		d.Buf.Undo()
-		if d.Buf.String() != strings.Replace(want, "import \"fmt\"\n", "", 1) {
-			t.Errorf("第一步撤销去掉 import：%q", d.Buf.String())
 		}
 	})
 }
@@ -361,7 +316,6 @@ func TestLSPCompletionStale(t *testing.T) {
 	d.Buf.Undo()
 
 	// ged：Esc 关了列表（CancelCompletion），或者列表没了
-	useGed(d)
 	n = ask()
 	if PopupsOf(d).Compl == nil {
 		t.Fatal("片段和词应先开列表")
@@ -438,7 +392,6 @@ func TestLSPCompletionFallback(t *testing.T) {
 // 选中的项要文档时 Resolve 一次，回来写进 ged 列表的那一项；不支持 resolve 的不问。
 func TestLSPCompletionResolve(t *testing.T) {
 	a, wait, d, srv := featApp(t, lsptest.Config{Completions: complTable}, complSrc)
-	useGed(d)
 	cursorAt(t, d, "\tfo\n", 3)
 	a.LSP().LSPTick(d)
 	a.LSP().Complete(d, complReq(d, "fo"))
@@ -589,7 +542,6 @@ func TestLSPSignatureLifecycle(t *testing.T) {
 	a.LSP().CloseSignature(d)
 
 	// ged：提示是 Keyboard 的；被悬停换掉就是关了
-	useGed(d)
 	a.LSP().SignatureHelp(d)
 	wait("ged 上开", func() bool { return PopupsOf(d).Tip != nil })
 	if !PopupsOf(d).Tip.Keyboard || PopupsOf(d).Tip.Code != "func add(a int, b int)" || PopupsOf(d).Tip.Start != first-1 {
@@ -924,7 +876,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 	d := openSynced(t, a, wait, r, "a.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 	srv := sp.Live()[0]
-	wait("注册了要看的文件", func() bool { in, _ := a.LSP().LSPStatus(); return in.Watching == 1 && a.LSP().lspWatching(r.Root) })
+	wait("注册了要看的文件", func() bool { in, _ := lspStatus(a); return in.Watching == 1 && a.LSP().lspWatching(r.Root) })
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().LoadFiles(r)
 	wait("文件树", func() bool { return FilesOf(r).Loaded && idle(r)() })
@@ -1023,9 +975,9 @@ func TestLSPProgressInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
-	wait("进度", func() bool { in, _ := a.LSP().LSPStatus(); return in.Progress == "Loading: packages" })
+	wait("进度", func() bool { in, _ := lspStatus(a); return in.Progress == "Loading: packages" })
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
-	wait("进度完了", func() bool { in, _ := a.LSP().LSPStatus(); return in.Progress == "" })
+	wait("进度完了", func() bool { in, _ := lspStatus(a); return in.Progress == "" })
 }
 
 // 编辑器自动配对：打 "(" 一次插进 "()"、光标在中间，也算打字（签名帮助照样开），打字以外的改动不算。

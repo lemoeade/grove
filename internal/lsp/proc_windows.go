@@ -16,18 +16,14 @@ func setEnvProcAttr(c *exec.Cmd) { shellrun.HideConsole(c) }
 
 func (p *execProc) killGroupLocked() {}
 
-func (p *execProc) killProc() error {
+// Kill 终止进程；已经被 Wait 回收时什么都不做。
+func (p *execProc) Kill() error {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.reaped {
-		p.mu.Unlock()
 		return nil
 	}
-	proc := p.cmd.Process
-	p.mu.Unlock()
-	if proc == nil {
-		return nil
-	}
-	err := proc.Kill()
+	err := p.cmd.Process.Kill()
 	if errors.Is(err, os.ErrProcessDone) {
 		return nil
 	}

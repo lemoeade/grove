@@ -309,11 +309,7 @@ func (lm LSPMod) definitionItems(word string) ([]PaletteItem, string) {
 	}
 	items := make([]PaletteItem, 0, len(sites))
 	for _, s := range sites {
-		hits := make([]int, 0, len(word))
-		for i := range word {
-			hits = append(hits, i)
-		}
-		items = append(items, PaletteItem{Kind: ItemSymbol, Text: word, Hits: hits, Detail: s.detail, Sym: s.kind,
+		items = append(items, PaletteItem{Kind: ItemSymbol, Text: word, Hits: lspWordHits(word), Detail: s.detail, Sym: s.kind,
 			Loc: s.r.Name + "/" + s.rel + ":" + strconv.Itoa(s.line+1), repo: s.r, path: s.rel, jump: docs.Jump{Line: s.line}, at: true})
 	}
 	note := i18n.Tn("%s 有 %d 处定义；改了输入就是按名字模糊找", word, len(items))

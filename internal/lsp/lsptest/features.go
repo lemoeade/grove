@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -246,19 +247,10 @@ func (s *Server) editorRequest(m *lsp.Incoming) (any, error) {
 func (s *Server) known() ([]lsp.DocumentURI, map[lsp.DocumentURI]string) {
 	s.mu.Lock()
 	texts := map[lsp.DocumentURI]string{}
-	for u, t := range s.indexed {
-		texts[u] = t
-	}
-	for u, t := range s.texts {
-		texts[u] = t
-	}
+	maps.Copy(texts, s.indexed)
+	maps.Copy(texts, s.texts)
 	s.mu.Unlock()
-	uris := make([]lsp.DocumentURI, 0, len(texts))
-	for u := range texts {
-		uris = append(uris, u)
-	}
-	slices.Sort(uris)
-	return uris, texts
+	return slices.Sorted(maps.Keys(texts)), texts
 }
 
 // ---- 补全 ----

@@ -107,7 +107,7 @@ When only additional servers are attached (ty off, ruff on), primary-only featur
   UTF-8 and UTF-16 positions and uses whatever the server picks.
 - **Idle stop.** When a server has had no registered document for the idle time (Settings → Language Servers, default 10
   minutes, 1–240), it is shut down; the next file of that language starts it again.
-- **Crashes.** An unexpected exit is retried with backoff (1, 2, 4 … 60 s) while documents are registered. Five crashes within
+- **Crashes.** An unexpected exit is retried with backoff (1, 2, 4, 8 s) while documents are registered. Five crashes within
   five minutes → `disabled` until Restart.
 - **Bad frames.** A header with a bad or missing `Content-Length`, a body shorter than its length, a message over the 16 MB
   cap or a body that isn't JSON is a `FrameError`: the stream can't be resynchronized, so `Conn` closes with it,
@@ -382,7 +382,7 @@ no state directory and record nothing, and the orphan tests only kill processes 
 ## Document sync
 
 `SyncLSP` runs before every beat (`BeginFrame`, see [app.md](app.md)) next to `SyncProblems`, for visible tabs only, and
-its fast path compares only the buffer pointer and version. The first time a tab qualifies it calls `Ensure` +
+its fast path compares only the buffer pointer, version and path. The first time a tab qualifies it calls `Ensure` +
 `didOpen`. Edits are debounced 200 ms by the Manager, then sent as one `didChange`:
 
 - **Incremental.** When the server asks for incremental sync (`textDocumentSync.change` = 2), the change is one range: whatever lies between the common prefix and the common suffix of the text last sent for that URI
@@ -420,8 +420,8 @@ sent, so a reply always maps onto the text the server actually saw.
   caret may be either where it was when the request went out or at the clicked offset: the click itself moves the caret
   there, and that isn't the user moving on.
 - **Fallback.** Server not ready, an error, an empty result or a timeout → the name-based lookup (`goToDefinitionByName`).
-- **Results.** Up to 50 locations. Files open in a tab are re-mapped against the buffer, so unsaved edits count; other files
-  are read from disk (not over 2 MB). One location opens directly; several open the Command Palette at `#name`, listed
+- **Results.** Up to 50 locations. Files open in a tab are read from their buffer, so unsaved edits count; other files are
+  read from disk (not over 2 MB). One location opens directly; several open the Command Palette at `#name`, listed
   this file → same repository → other repositories → outside the workspace.
 - **Outside the workspace.** A location in no repository (the Go module cache, the standard library, type declarations) opens
   hard read-only (`docs.Doc.Locked` and `St.ReadOnly`) with a toast, and the status bar shows "Read-only · outside the
@@ -630,7 +630,9 @@ and the toast names the file and the reason (for example Didn't apply “Rename 
 - for a file open in this window but not sent to the server: a read-only tab, unsaved changes (the server computed against
   disk), or a buffer older than the file on disk;
 - for a file that isn't open: one modified and unsaved in another window, not a regular file, over 2 MB (`lspMaxBytes`),
-  without the owner's write bit, binary, in an encoding that wouldn't round-trip, or not UTF-8 (with or without BOM);
+  without the owner's write bit, binary, in an encoding that wouldn't round-trip, or not UTF-8 (with or without BOM).
+  "Open" goes by the file, not the path (`tabsOn`, `os.SameFile`): a tab opened through a symlink, or a path from the
+  server in another case on a case-insensitive disk, is the same file;
 - edits that overlap or run past the end of the text;
 - files that aren't open adding up to more than `refactorBudget` (64 MB).
 
@@ -686,10 +688,11 @@ list).
 
 **Partial write failure.** Validation and the re-check make a failed write unlikely, but `os.WriteFile` can still fail
 (an immutable file, a full disk). Files are processed in list order and nothing is rolled back: buffers already edited
-stay edited, files already written stay written, and one failed write doesn't stop the files after it. The preview
-closes, the Output panel marks the failing repository's entry as failed, the toast counts the files that were changed, an
-alert "The refactor didn't finish writing" lists each failed file with its error, a server-sent edit is answered
-`applied: false` with that list, and undo covers exactly the files that were written (`TestRefactorPartialWrite`).
+stay edited, files already written stay written, and the first failed write stops the rest. The preview closes, the
+Output panel marks the failing repository's entry as failed, the toast counts the files that were changed, an alert "The
+refactor didn't finish writing" names the failed file with its error and up to ten of the files after it as not applied, a
+server-sent edit is answered `applied: false` with that list, and undo covers exactly the files that were written
+(`TestRefactorPartialWrite`).
 
 ### Rename Symbol
 
@@ -742,8 +745,8 @@ edit was applied (or reported as not run if it isn't allowed). An allowed comman
 
 Servers may still not edit on their own. `Server.ExecuteCommand` opens a one-shot token before sending an allowed command;
 the first `workspace/applyEdit` from the **same server process** within `EditTokenTTL` (10 s) consumes it and is handed to
-the window that ran the command (`Sub.ApplyEdit` → `lspApplyEdit`), and only while that window is waiting for the command
-(`cmdWait`). The wait is counted per server (`cmdBy`): while ruff's command runs, an unsolicited `workspace/applyEdit`
+the window that ran the command (`Sub.ApplyEdit` → `lspApplyEdit`), and only while that window is waiting for the command.
+The wait is counted per server (`cmdBy`): while ruff's command runs, an unsolicited `workspace/applyEdit`
 from ty is still refused. Everything else is answered `applied: false` at once: no token, an expired or used token, a restarted process,
 no subscriber, an unparsable edit. The token records the `wire` version at the moment the command is sent, and the
 applyEdit is resolved against it like a rename's reply: an edit without versions (`changes`) applies to the text the server

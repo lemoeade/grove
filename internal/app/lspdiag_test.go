@@ -95,7 +95,6 @@ func TestLSPDiagnosticsAfterRepoRemoved(t *testing.T) {
 func TestLSPCompletionNonTypingClosesList(t *testing.T) {
 	src := "package main\n\nfunc main() {\n\tPri\n}\n"
 	a, wait, d, _ := featApp(t, lsptest.Config{Completions: []lsptest.Completion{{Label: "Println", Import: "fmt"}}}, src)
-	useGed(d)
 	cursorAt(t, d, "\tPri\n", 4)
 	a.LSP().LSPTick(d)
 	a.LSP().Complete(d, complReq(d, "Pri"))
@@ -188,8 +187,28 @@ func TestLSPHoverAfterLanguageChange(t *testing.T) {
 
 	d.Moved("main.py")
 	readyIn(t, a, wait, sp, d)
-	if reg := a.Ws.lsps.docs[d.Buf]; reg.name != "pyls" {
-		t.Fatalf("改名以后该交给 pyls：%s", reg.name)
+	if reg := a.Ws.lsps.docs[d.Buf]; reg.spec.Name != "pyls" {
+		t.Fatalf("改名以后该交给 pyls：%s", reg.spec.Name)
 	}
 	hover("pyls")
+}
+
+// 没有服务器管的文件改名成有服务器管的扩展名（x.txt → x.zz，两个都没有编辑器语言、内容也没动）：马上交给它，不等下一次编辑。
+func TestLSPAttachAfterRename(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("x.txt", "BAD\n")
+	useFakeLSP(t, lsptest.Config{}, false, "zzls")
+	a, wait := lspTestApp(t, ws)
+	if err := a.LSP().LSPAddCustom(langserver.Custom{Name: "zz", Command: "zzls", Exts: []string{".zz"}}, true); err != nil {
+		t.Fatal(err)
+	}
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "x.txt")
+	if a.Ws.lsps.docs[d.Buf].attached() {
+		t.Fatal(".txt 没有服务器管")
+	}
+	d.Moved("x.zz")
+	a.LSP().SyncLSP(d)
+	if reg := a.Ws.lsps.docs[d.Buf]; reg.spec.Name != "zz" || reg.path != d.Abs {
+		t.Fatalf("改名以后该交给 zz：%q %s", reg.spec.Name, reg.path)
+	}
 }

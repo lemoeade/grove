@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"path/filepath"
 	"testing"
@@ -129,7 +128,6 @@ func BenchmarkSyncLSPEditKeystroke(b *testing.B) {
 		a.Ws.lsps.docs[d.Buf].ver = d.Buf.Version() - 1
 		lm.SyncLSP(d)
 	}
-	_ = context.Background()
 }
 
 // BenchmarkWtAgentFrame 测 10 个工作树 × 8 个终端格在一帧内查询 TabAgent 与 WtAgent 的开销。

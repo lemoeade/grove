@@ -6,6 +6,7 @@ package langserver
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -26,14 +27,7 @@ const (
 var Builtins = []string{Gopls, TSServer, Clangd, RustAnalyzer, TyServer, Ruff}
 
 // IsBuiltin 说明 name 是内置服务器的名字（大小写要一样）。
-func IsBuiltin(name string) bool {
-	for _, b := range Builtins {
-		if b == name {
-			return true
-		}
-	}
-	return false
-}
+func IsBuiltin(name string) bool { return slices.Contains(Builtins, name) }
 
 // ---- 自定义服务器 ----
 

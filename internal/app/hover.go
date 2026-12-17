@@ -247,9 +247,7 @@ func commentAbove(lines []string, line int) string {
 		}
 		out = append(out, strings.TrimRight(t, " \t"))
 	}
-	for l, r := 0, len(out)-1; l < r; l, r = l+1, r-1 {
-		out[l], out[r] = out[r], out[l]
-	}
+	slices.Reverse(out)
 	return strings.TrimSpace(strings.Join(out, "\n"))
 }
 

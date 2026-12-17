@@ -21,3 +21,13 @@ func SpecForPath(path string) (Spec, bool) {
 	}
 	return Spec{}, false
 }
+
+// Capabilities 是服务器就绪后报的能力；没就绪时 ok 为 false。
+func (s *Server) Capabilities() (caps ServerCapabilities, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil || !s.sess.ready {
+		return ServerCapabilities{}, false
+	}
+	return s.sess.caps, true
+}

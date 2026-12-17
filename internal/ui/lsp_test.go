@@ -22,8 +22,8 @@ import (
 
 // lspReady 是当前标签的语言服务器就绪了（状态栏上怎么写见 TestLSPStatusItem）。
 func lspReady(a *app.App) bool {
-	in, ok := a.LSP().LSPStatus()
-	return ok && uitest.ServerState(in) == lsp.Ready
+	all := a.LSP().LSPStatuses()
+	return len(all) > 0 && uitest.ServerState(all[0]) == lsp.Ready
 }
 
 // ged 的编辑器里悬停：先给按名字找的，语言服务器的回复到了原地换掉；回复到之前提示关了就不再弹出来（回复进缓存，

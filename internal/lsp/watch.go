@@ -219,12 +219,11 @@ func Glob(pat string) (*regexp.Regexp, error) {
 	return regexp.Compile(b.String())
 }
 
-// onRegister 记下 didChangeWatchedFiles 的注册；别的 method 只记 id。
+// onRegister 记下 didChangeWatchedFiles 的注册；别的 method 不管。
 func (s *Server) onRegister(ss *session, p RegistrationParams) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, r := range p.Registrations {
-		ss.regs[r.ID] = r.Method
 		if r.Method != MethodDidChangeWatchedFiles {
 			continue
 		}
@@ -248,7 +247,6 @@ func (s *Server) onUnregister(ss *session, p UnregistrationParams) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, u := range p.Unregisterations {
-		delete(ss.regs, u.ID)
 		delete(ss.watchers, u.ID)
 	}
 }

@@ -29,6 +29,23 @@ func TestRunCapsOutput(t *testing.T) {
 	}
 }
 
+// 命令退出了、留在后台的进程还占着 stdout / stderr（rc 文件里的 `agent &`）：按命令自己的退出码算，输出照收，不等那个进程。
+func TestRunBackgroundChild(t *testing.T) {
+	for _, tc := range []struct {
+		cmd  string
+		exit int
+	}{{`sleep 5 & echo hi`, 0}, {`sleep 5 & echo hi; exit 3`, 3}} {
+		start := time.Now()
+		res := Run(context.Background(), "/bin/sh", t.TempDir(), tc.cmd, "", 30*time.Second, 1000)
+		if res.Exit != tc.exit || res.Err != nil || res.Stdout != "hi\n" {
+			t.Errorf("%s：%+v", tc.cmd, res)
+		}
+		if d := time.Since(start); d > 4*time.Second {
+			t.Errorf("%s：等了后台的进程 %v", tc.cmd, d)
+		}
+	}
+}
+
 // Missing 只在 shell 说找不到命令（退出码 127）时有，名字取 stderr 里最后一处“没找到”：login shell 的 rc 文件每次都打
 // 一行“rbenv: command not found”时，命令自己出错（退出码 1）报的是它的错，不是缺 rbenv；真缺命令时报的是那条命令。
 func TestRunMissing(t *testing.T) {

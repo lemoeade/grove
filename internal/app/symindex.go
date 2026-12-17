@@ -151,12 +151,6 @@ func (ix *symIndex) defFiles(word string) []string {
 	return ix.byName[word]
 }
 
-// SymbolIndexBuilding 是索引在后台建（或重新 stat）着，和这一轮的进度。
-func (lm LSPMod) SymbolIndexBuilding() (done, total int, ok bool) {
-	ix := &lm.a.Ws.lsps.syms
-	return ix.done, ix.total, ix.building
-}
-
 // symFilesChanged 是 watch 报仓库 r 里 dirs 下面（full：说不清哪里）的文件变了、或在应用里保存了：
 // 索引建过的话记下来，下次用 "#" 时重新 stat 那些文件；面板正开着 "#" 就马上重算。
 func (lm LSPMod) symFilesChanged(r *Repo, dirs []string, full bool) {

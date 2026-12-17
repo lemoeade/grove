@@ -45,7 +45,6 @@ type procState struct {
 
 	orphan struct {
 		once sync.Once
-		dir  string        // 清的是哪个目录
 		done chan struct{} // 清完关掉
 	}
 

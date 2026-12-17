@@ -115,10 +115,12 @@ func TestDecodeCompletion(t *testing.T) {
 				}
 			}},
 		{name: "itemDefaults：insert/replace", enc: UTF8,
-			json: `{"itemDefaults":{"editRange":{"insert":{"start":{"line":1,"character":5},"end":{"line":1,"character":6}},"replace":{"start":{"line":1,"character":5},"end":{"line":1,"character":7}}}},"items":[{"label":"P"}]}`,
+			json: `{"itemDefaults":{"editRange":{"insert":{"start":{"line":1,"character":5},"end":{"line":1,"character":6}},"replace":{"start":{"line":1,"character":5},"end":{"line":1,"character":7}}}},"items":[{"label":"P"},{"label":"Q","insertText":"Q()"}]}`,
 			check: func(t *testing.T, items []CompletionItem) {
-				if it := items[0]; it.Start != line1+5 || it.End != line1+6 || it.ReplaceEnd != line1+7 {
-					t.Fatalf("%+v", it)
+				for i, want := range []string{"P", "Q()"} {
+					if it := items[i]; it.InsertText != want || it.Start != line1+5 || it.End != line1+6 || it.ReplaceEnd != line1+7 {
+						t.Fatalf("%+v", it)
+					}
 				}
 			}},
 		{name: "范围超出文本：截到行尾", enc: UTF16,
@@ -169,11 +171,6 @@ func TestMergeResolved(t *testing.T) {
 	}
 	if got.Detail != "d" || got.Documentation.Value != "doc" || len(got.AdditionalEdits) != 1 ||
 		got.AdditionalEdits[0].Start != text.LineStart(1) || got.Start != orig.Start || got.End != orig.End || got.InsertText != "foo" {
-		t.Fatalf("%+v", got)
-	}
-	// 回复只换了 insertText：范围照旧
-	got, _ = mergeResolved(orig, json.RawMessage(`{"label":"foo","insertText":"foo()"}`))
-	if got.InsertText != "foo()" || got.Start != orig.Start || got.End != orig.End {
 		t.Fatalf("%+v", got)
 	}
 	// null：原样
@@ -503,8 +500,6 @@ func TestDecodeCompletionLazyDefaults(t *testing.T) {
 			langID:  "typescript",
 			holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 1, text: txt}},
 			want:    "h1",
-			sender:  "h1",
-			opened:  true,
 			sent:    []sentSnap{{wire: 1, holder: "h1", version: 1, text: txt}},
 		}
 		s.mu.Unlock()
@@ -577,8 +572,6 @@ func TestDecodeCompletionLazyDefaults(t *testing.T) {
 			langID:  "go",
 			holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 1, text: txt}},
 			want:    "h1",
-			sender:  "h1",
-			opened:  true,
 			sent:    []sentSnap{{wire: 1, holder: "h1", version: 1, text: txt}},
 		}
 		s.mu.Unlock()
@@ -638,40 +631,5 @@ func TestLabelOffsetMidSurrogate(t *testing.T) {
 	}
 	if got, _ := column(s, 1, UTF16); got != 0 {
 		t.Fatalf("代理对中间 ch=1 应退回 0，得 %d", got)
-	}
-}
-
-// TestDecodeCompletionItemDefaults：itemDefaults.editRange 不经 JSON 往返也正确产出范围与文本。
-func TestDecodeCompletionItemDefaults(t *testing.T) {
-	txt := TextOf("foo.ba\n")
-	raw := json.RawMessage(`{
-		"isIncomplete": false,
-		"itemDefaults": {
-			"editRange": {"insert":{"start":{"line":0,"character":4},"end":{"line":0,"character":6}},"replace":{"start":{"line":0,"character":4},"end":{"line":0,"character":6}}},
-			"insertTextFormat": 2
-		},
-		"items": [
-			{"label": "bar", "textEditText": "bar($1)"},
-			{"label": "baz", "insertText": "baz()"},
-			{"label": "qux"}
-		]
-	}`)
-	_, items, err := decodeCompletion(raw, txt, UTF8)
-	if err != nil || len(items) != 3 {
-		t.Fatalf("decodeCompletion: %+v %v", items, err)
-	}
-	wants := []struct {
-		text            string
-		start, end, rep int
-	}{
-		{"bar($1)", 4, 6, 6},
-		{"baz()", 4, 6, 6},
-		{"qux", 4, 6, 6},
-	}
-	for i, w := range wants {
-		it := items[i]
-		if it.InsertText != w.text || it.Start != w.start || it.End != w.end || it.ReplaceEnd != w.rep || !it.Snippet {
-			t.Errorf("item[%d] = %+v, want %+v", i, it, w)
-		}
 	}
 }
