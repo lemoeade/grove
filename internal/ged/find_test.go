@@ -153,3 +153,22 @@ func TestFindScopeNewSideOnly(t *testing.T) {
 		t.Errorf("选区里找到 %d 处，要 1", n)
 	}
 }
+
+// 有几个光标时在查找条里替换：只留一个光标。留着的话它们还在原来的行列上，不再对着原来的字，接着打的字就打错了地方。
+func TestReplaceLeavesOneCaret(t *testing.T) {
+	for _, all := range []bool{false, true} {
+		d, s := cursorsState(t, "foo a|\nfoo b|")
+		d.buf = s.Buf
+		d.search.OpenReplace()
+		d.Find.With = "longer"
+		d.search.Set("foo")
+		if all {
+			d.search.ReplaceAll()
+		} else {
+			d.search.ReplaceOne()
+		}
+		if len(d.extra) != 0 {
+			t.Errorf("全部替换 %v：还留着光标 %q", all, cursorsText(d))
+		}
+	}
+}

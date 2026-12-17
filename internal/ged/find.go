@@ -91,8 +91,8 @@ func (sr *Search) ReplaceOne() bool {
 	}
 	m := sr.matches[sr.cur]
 	with := strings.ReplaceAll(strings.ReplaceAll(d.Find.With, "\r\n", "\n"), "\r", "\n")
-	s := &Style{Buf: d.buf}
-	d.replace(s, pos{m.line, m.start}, pos{m.line, m.end}, with, editOther)
+	d.collapse()
+	d.replace(&Style{Buf: d.buf}, pos{m.line, m.start}, pos{m.line, m.end}, with, editOther)
 	// replace 重新对齐时已经重找过：从换进去的字后面找下一处新的一边的（支持多行替换）
 	at := after(pos{m.line, m.start}, with)
 	sr.cur = -1
@@ -149,6 +149,7 @@ func (sr *Search) ReplaceAll() int {
 	if n == 0 {
 		return 0
 	}
+	d.collapse()
 	c := d.sel.b
 	d.replace(&Style{Buf: d.buf}, from, at, b.String(), editOther)
 	p := d.clampPos(c)
