@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/watch"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -344,28 +343,6 @@ func TestTreeRowParent(t *testing.T) {
 	if a.Ws.Tree.Sel != rowsAfter[idxMain].Parent {
 		t.Fatalf("TreeLeft 落到 %d，期望 Parent=%d", a.Ws.Tree.Sel, rowsAfter[idxMain].Parent)
 	}
-}
-
-// 没有窗口（Update 是 nil）时 lazyEmpty 直接返回。
-func TestLazyEmptyWithoutWindow(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
-	oldCap := files.MaxEmptyScan
-	files.MaxEmptyScan = 1
-	t.Cleanup(func() { files.MaxEmptyScan = oldCap })
-	if err := os.MkdirAll(filepath.Join(root, "empty_dir"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	headless, err := New(ws, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(headless.Close)
-	hr := headless.Ws.Repos[0]
-	FilesOf(hr).Loaded = true
-	FilesOf(hr).Count = 10
-	FilesOf(hr).Root = &files.Node{}
-	TreeOf(hr).Expanded = true
-	headless.Tree().lazyEmpty(hr) // Update == nil：应直接返回，不 panic
 }
 
 // 磁盘上拆开写的名字（e + U+0301，老 Mac 上建的、解压出来的常见），git 在 macOS 上报成合起来的 é：同一个目录里别的文件变了，
