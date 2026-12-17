@@ -24,6 +24,7 @@ func TestGlob(t *testing.T) {
 		{pat: "[a-c].txt", yes: []string{"b.txt"}, no: []string{"d.txt"}},
 		{pat: "**/{src,lib/{x,y}}/*.ts", yes: []string{"src/a.ts", "p/lib/x/a.ts", "lib/y/b.ts"}, no: []string{"lib/z/a.ts", "lib/a.ts"}},
 		{pat: "a+b(1).go", yes: []string{"a+b(1).go"}, no: []string{"aab1.go"}},
+		{pat: `[]\[^]x`, yes: []string{"]x", `\x`, "[x", "^x"}, no: []string{"ax", "x"}}, // 开头的 ] 是字符；\ 在里面不转义
 		{pat: "[abc", yes: []string{"[abc"}},
 		// 文件名里可以有换行和任何别的字节：* 、? 、** 都要认
 		{pat: "**/*.go", yes: []string{"a\nb/x.go", "a/b\r\nc.go", "中文/a b.go", "a\xff/x.go"}},
