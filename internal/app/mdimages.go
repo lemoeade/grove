@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"container/list"
 	"context"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -437,11 +438,24 @@ func retryLater(img *MDImage, remote bool) bool {
 	return img.Err != nil && (remote || errors.As(img.Err, &re))
 }
 
-// isSVG 看开头像不像 SVG（网上的徽章地址常常没有 .svg 后缀）。
+// isSVG 是 data 的第一个元素是 <svg>（网上的徽章地址常常没有 .svg 后缀，看不了名字）：前面可以有 XML 声明、DOCTYPE
+// 和很长的注释（授权说明）。
 func isSVG(data []byte) bool {
-	head := data[:min(len(data), 1024)]
-	head = bytes.TrimLeft(bytes.TrimPrefix(head, []byte("\xef\xbb\xbf")), " \t\r\n")
-	return bytes.HasPrefix(head, []byte("<svg")) || (bytes.HasPrefix(head, []byte("<?xml")) || bytes.HasPrefix(head, []byte("<!"))) && bytes.Contains(head, []byte("<svg"))
+	data = bytes.TrimLeft(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), " \t\r\n")
+	if !bytes.HasPrefix(data, []byte("<")) {
+		return false // 位图：不用解析
+	}
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	for {
+		tok, err := dec.RawToken()
+		if err != nil {
+			return false
+		}
+		if el, ok := tok.(xml.StartElement); ok {
+			return el.Name.Local == "svg"
+		}
+	}
 }
 
 // decodeDataURL 解 data: 地址，限制输入与解码后大小。

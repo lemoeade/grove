@@ -304,8 +304,30 @@ func TestMDImageTrimIdle(t *testing.T) {
 	}
 }
 
-// isRemote 大小写不敏感且零分配，dataKey 对长 data: URL 计算正确的 SHA-256 键。
-func TestMDImageDataKeyAndRemotePrefix(t *testing.T) {
+// isSVG 看第一个元素：前面的 XML 声明、DOCTYPE、授权说明多长都不要紧；注释里提到 <svg、里面嵌着 <svg 的网页不是。
+func TestIsSVG(t *testing.T) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>`
+	license := "<!--\n" + strings.Repeat("Licensed under the Apache License, Version 2.0 (the \"License\");\n", 40) + "-->\n"
+	doctype := "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [\n<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n]>\n"
+	for s, want := range map[string]bool{
+		svg:                     true,
+		"\xef\xbb\xbf \n" + svg: true,
+		license + svg:           true,
+		"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n" + license + doctype + svg: true,
+		"<!DOCTYPE html><html><body>" + svg + "</body></html>":                        false,
+		"<!-- <svg> --><html></html>":                                                 false,
+		"<!-- <svg>":                                                                  false,
+		"\x89PNG\r\n\x1a\n<svg>":                                                      false,
+		"":                                                                            false,
+	} {
+		if got := isSVG([]byte(s)); got != want {
+			t.Errorf("isSVG(%.60q) = %v，要 %v", s, got, want)
+		}
+	}
+}
+
+// isRemote 不分大小写。
+func TestMDImageRemotePrefix(t *testing.T) {
 	for _, tc := range []struct {
 		u    string
 		want bool
