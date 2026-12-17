@@ -44,7 +44,7 @@ func TestImageProxy(t *testing.T) {
 	client := newImageClient(proxy)
 
 	// 本机解析不出来的主机交给代理：代理收到 CONNECT
-	if _, err := fetchImageWith(client, proxy, "https://img.example.invalid/a.png"); err == nil {
+	if _, err := fetchImageWith(client, "https://img.example.invalid/a.png"); err == nil {
 		t.Fatal("假代理回 502，应报错")
 	}
 	mu.Lock()
@@ -55,21 +55,58 @@ func TestImageProxy(t *testing.T) {
 	}
 
 	// 目标是本机地址：走代理也拦，代理收不到
-	if _, err := fetchImageWith(client, proxy, "https://127.0.0.1/a.png"); err == nil || !strings.Contains(err.Error(), "127.0.0.1") {
+	if _, err := fetchImageWith(client, "https://127.0.0.1/a.png"); err == nil || !strings.Contains(err.Error(), "127.0.0.1") {
 		t.Fatalf("本机目标应被拦：%v", err)
 	}
 	// 不走代理：直连本机（就算正好是代理的端口）照拦
 	direct := newImageClient(func(*http.Request) (*url.URL, error) { return nil, nil })
-	noProxy := func(*http.Request) (*url.URL, error) { return nil, nil }
-	if _, err := fetchImageWith(direct, noProxy, "https://"+ln.Addr().String()+"/a.png"); err == nil || !strings.Contains(err.Error(), "127.0.0.1") {
+	if _, err := fetchImageWith(direct, "https://"+ln.Addr().String()+"/a.png"); err == nil || !strings.Contains(err.Error(), "127.0.0.1") {
 		t.Fatalf("直连本机应被拦：%v", err)
 	}
 	mu.Lock()
-	defer mu.Unlock()
 	if len(seen) != 1 {
 		t.Fatalf("被拦的请求不该连到代理：%v", seen)
 	}
+	mu.Unlock()
+
+	// 头一跳不走代理（NO_PROXY 里的）、重定向到要走代理的：第二跳照样连得上代理；反过来重定向到代理自己的地址的照拦
+	some := func(r *http.Request) (*url.URL, error) {
+		if strings.HasSuffix(r.URL.Host, ".invalid") {
+			return pu, nil
+		}
+		return nil, nil
+	}
+	to := "https://img2.example.invalid/a.png"
+	client = newImageClient(some)
+	real := client.Transport
+	client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if !strings.HasPrefix(r.URL.Host, "first.") {
+			return real.RoundTrip(r)
+		}
+		if _, err := real.(*http.Transport).Proxy(r); err != nil {
+			return nil, err
+		}
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{"Location": {to}}, Body: http.NoBody, Request: r}, nil
+	})
+	if _, err := fetchImageWith(client, "https://first.corp/a.png"); err == nil || strings.Contains(err.Error(), "127.0.0.1") {
+		t.Errorf("重定向以后连不上代理：%v", err)
+	}
+	for _, to = range []string{"https://" + ln.Addr().String() + "/", "https://１２７.0.0.1:" + pu.Port() + "/"} {
+		if _, err := fetchImageWith(client, "https://first.invalid/a.png"); err == nil || !strings.Contains(err.Error(), "127.0.0.1") {
+			t.Errorf("重定向到代理自己的地址 %s 应被拦：%v", to, err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(seen) != 2 || seen[1] != "CONNECT img2.example.invalid:443" {
+		t.Errorf("代理收到 %v", seen)
+	}
 }
+
+// roundTrip 是写成函数的 http.RoundTripper。
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 // proxyConfig：没设 HTTPS_PROXY 时用 ALL_PROXY（SOCKS 也行），NO_PROXY 照样排除；HTTPS_PROXY 设了以它为准。
 func TestImageProxyEnv(t *testing.T) {
