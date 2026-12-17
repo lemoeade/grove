@@ -118,39 +118,10 @@ func (r *Repo) WebRef() string {
 	return "HEAD"
 }
 
-// groupChanges 返回 Status.Changes 里属于 k 这一组的切片；若测试手造的 Status 未填分组计数，退回整段。
-func (r *Repo) groupChanges(k git.Kind) []git.Change {
-	st := &r.Status
-	cs := st.Changes
-	if st.Conflicts < 0 || st.Staged < 0 || st.Unstaged < 0 || st.Untracked < 0 ||
-		st.Conflicts+st.Staged+st.Unstaged+st.Untracked != len(cs) {
-		return cs
-	}
-	c0 := st.Conflicts
-	c1 := c0 + st.Staged
-	c2 := c1 + st.Unstaged
-	switch k {
-	case git.Conflict:
-		return cs[:c0]
-	case git.Staged:
-		return cs[c0:c1]
-	case git.Unstaged:
-		return cs[c1:c2]
-	case git.Untracked:
-		return cs[c2:]
-	default:
-		return nil
-	}
-}
-
 // UntrackedDirOf 是 path 在仓库的哪个未跟踪目录里（那项的 Path），不在为空。
 func (r *Repo) UntrackedDirOf(path string) string {
-	untracked := r.groupChanges(git.Untracked)
-	if len(untracked) == 0 || !r.Status.HasDirs() {
-		return ""
-	}
-	for i := range untracked {
-		ch := &untracked[i]
+	for i := range r.Status.Changes {
+		ch := &r.Status.Changes[i]
 		if ch.Dir && len(path) > len(ch.Path) && strings.HasPrefix(path, ch.Path) {
 			return ch.Path
 		}
@@ -172,25 +143,12 @@ func (r *Repo) inUntrackedDir(path string) bool {
 // HasChange 是仓库现在还有 k 这一组里 path 这项改动：Status.Changes 里有，或是一个未跟踪目录里的文件
 // （列过的按 DirFiles，超了上限、还没列到的在目录里就算）。
 func (r *Repo) HasChange(k git.Kind, path string) bool {
-	if ch, ok := r.Status.ChangeAt(path); ok {
-		if ch.Kind == k {
+	for i := range r.Status.Changes {
+		if ch := &r.Status.Changes[i]; ch.Kind == k && ch.Path == path {
 			return true
 		}
-		// Status.ChangeAt 同路径兼有已暂存与未暂存时总优先返回 Unstaged；
-		// 因此返回的不是 Unstaged 时，不可能另有一条 Unstaged 记录，其余组只扫对应窄区间。
-		if k != git.Unstaged {
-			group := r.groupChanges(k)
-			for i := range group {
-				if group[i].Kind == k && group[i].Path == path {
-					return true
-				}
-			}
-		}
 	}
-	if k != git.Untracked {
-		return false
-	}
-	return r.inUntrackedDir(path)
+	return k == git.Untracked && r.inUntrackedDir(path)
 }
 
 // ChangeOf 是文件 rel 的未提交改动：未暂存的优先，其次已暂存、未跟踪；在未跟踪目录里的是它自己一项未跟踪。没有时 ok 为假。

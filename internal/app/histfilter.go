@@ -110,39 +110,6 @@ func (h *History) DotLinks(ci int) (up, down bool) {
 	return up, down
 }
 
-// AllHistLinks 是"所有仓库"视图第 i 行（AllCommit；AllFile 算它那个提交）和上 / 下一个提交行连不连：得是同一个仓库，
-// 画提交图时是它历史里挨着的两个提交（CI 差 1；别的仓库的行插在中间就断开，段与段之间不连），画圆点时是父子（DotLink）。
-// 中间隔着的展开文件行和日期段头不算，隔着"提交"段头就不连。
-func (hm HistMod) AllHistLinks(rows []AllHistRow, i int) (up, down bool) {
-	row := rows[i]
-	link := func(above, below AllHistRow) bool {
-		if above.Repo != below.Repo {
-			return false
-		}
-		if hm.HistGraph(above.Repo) {
-			return below.CI == above.CI+1
-		}
-		return DotLink(above.Commit(), below.Commit())
-	}
-	near := func(from, step int) (AllHistRow, bool) {
-		for j := from; j >= 0 && j < len(rows) && rows[j].Kind != AllHeader && rows[j].Kind != AllDirty; j += step {
-			if rows[j].Kind == AllCommit {
-				return rows[j], true
-			}
-		}
-		return AllHistRow{}, false
-	}
-	if row.Kind == AllCommit {
-		if above, ok := near(i-1, -1); ok {
-			up = link(above, row)
-		}
-	}
-	if below, ok := near(i+1, 1); ok {
-		down = link(row, below)
-	}
-	return up, down
-}
-
 // ShowFileHistory 在右栏只看这个仓库里动过 rel 的提交（文件跟着重命名往前找），切到"当前仓库"视图。
 func (hm HistMod) ShowFileHistory(r *Repo, rel string, dir bool) {
 	hm.ClearLocalPath()

@@ -25,11 +25,10 @@ const (
 	DlgNewBranch                      // 新建分支：名字框，从 From（空 = 当前 HEAD）新建并切过去
 )
 
-// RefDialog 是新建分支、分支改名、新建 / 删除标签、远程改名 / 添加共用的窗口内对话框。
 // RefDlg 是开着的分支 / 标签 / 远程对话框，没开为 nil。
 func (om OpsMod) RefDlg() *RefDialog { return Top[*RefDialog](om.a) }
 
-// RefDialog 是分支 / 标签 / 远程对话框填的东西。
+// RefDialog 是新建分支、分支改名、新建 / 删除标签、远程改名 / 添加共用的窗口内对话框，和里面填的东西。
 type RefDialog struct {
 	Kind RefDlgKind
 	Repo *Repo

@@ -106,9 +106,6 @@ func TestRepoWorktrees(t *testing.T) {
 	wait("重算", func() bool {
 		return idle(mr)() && !mr.Wt.Loading && mr.Wt.Info[wtAt(t, mr, det).Path] != nil && mr.Wt.Info[wtAt(t, mr, det).Path].Dirty == 1
 	})
-	if dirty, prunable, loaded := mr.WtSummary(); dirty != 1 || prunable != 0 || !loaded {
-		t.Errorf("块头：%d 有改动、%d 可清理、%v", dirty, prunable, loaded)
-	}
 
 	// 右栏看工作树的历史：它那个分支往前，提交图在；在 Git 栏里选一项改动就回到自己的历史
 	a.Hist().ShowWorktreeHistory(mr, mr.Wt.List[0])
@@ -132,9 +129,6 @@ func TestRepoWorktrees(t *testing.T) {
 	}
 	a.Wt().RefreshWorktrees(mr)
 	wait("可清理", func() bool { return idle(mr)() && wtAt(t, mr, det).Prunable && !mr.Wt.Loading })
-	if _, prunable, _ := mr.WtSummary(); prunable != 1 {
-		t.Errorf("可清理 %d", prunable)
-	}
 
 	// 展开的块记在会话里，重开还展开着
 	a.Flush()

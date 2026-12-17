@@ -301,33 +301,15 @@ func (om OpsMod) stopOp(r *Repo, label string, args ...string) {
 	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args}
 	gitDir := r.Extra.GitDir
 	o.Done = func(out string, err error) {
+		stopped := ""
 		switch {
-		case errors.Is(err, git.ErrCanceled):
-			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
-			}
-		case err != nil && strings.Contains(out, "CONFLICT ("):
-			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
-			}
-		case err != nil && gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
-			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
-			}
-		case err != nil:
-			om.a.Log(r, o.Cmd, logText(out, err), true)
-			if !r.Gone() {
-				om.a.Fail(i18n.Tf("%s失败", label), err)
-			}
-		default:
-			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("%s完成", label)
-			}
+		case err == nil:
+		case strings.Contains(out, "CONFLICT ("):
+			stopped = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
+		case gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
+			stopped = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
 		}
+		om.opEnded(r, o, out, err, stopped, i18n.Tf("%s完成", label))
 	}
 	om.enqueue(r, o)
 }

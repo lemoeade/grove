@@ -92,7 +92,7 @@ func allCommits(a *app.App) []string {
 	return out
 }
 
-// "所有仓库"：不画提交图，每行左边一个仓库圆点（颜色按仓库顺序轮换）；AllHistLinks 照旧算同一个仓库里挨着的两个提交。
+// "所有仓库"：不画提交图，每行左边一个仓库圆点（颜色按仓库顺序轮换）。
 func TestAllHistGraphRows(t *testing.T) {
 	alpha, _, ws := twoRepos(t)
 	alpha.Write("f.txt", "改\n") // 有一段"未提交的改动"，下面才有"提交"段头
@@ -119,23 +119,6 @@ func TestAllHistGraphRows(t *testing.T) {
 	}
 	if dir := os.Getenv("GRAPH_PNG"); dir != "" {
 		savePNG(t, filepath.Join(dir, "all-graph.png"), tt.Image())
-	}
-
-	// 连不连：同一个仓库、CI 差 1
-	type link struct{ up, down bool }
-	want := map[string]link{
-		"甲 登录按钮": {false, true}, "甲 修文档": {true, false}, "乙 登录": {false, false},
-		"甲 登录校验": {false, true}, "甲 登录页": {true, false}, "乙 初始": {false, false}, "甲 初始": {false, false},
-	}
-	rows := a.Hist().AllHistRows()
-	for i, row := range rows {
-		if uitest.AllRowKind(row) != app.AllCommit {
-			continue
-		}
-		up, down := a.Hist().AllHistLinks(rows, i)
-		if got, w := (link{up, down}), want[row.Commit().Subject]; got != w {
-			t.Errorf("%s 连线 %+v，想要 %+v", row.Commit().Subject, got, w)
-		}
 	}
 
 	// 没有提交图：每行左边一个仓库圆点，颜色按仓库顺序轮换（alpha 第一个、beta 第二个）
@@ -242,24 +225,11 @@ func TestSearchGraphLinks(t *testing.T) {
 		savePNG(t, filepath.Join(dir, "search-dots.png"), tt.Image())
 	}
 
-	// 所有仓库也一样：乙 登录夹在中间，和两边都不连；登录校验 → 登录页 连
+	// 所有仓库里搜：两个仓库的按时间排在一起
 	a.Hist().SetHistAll(true)
 	order := []string{"甲 登录按钮", "乙 登录", "甲 登录校验", "甲 登录页"}
 	wait("所有仓库的搜索结果", func() bool {
 		tt.Frame()
 		return a.Hist().AllHistDone() && !a.Hist().AllHistLoading() && slices.Equal(allCommits(a), order)
 	})
-	tt.Frame()
-	type link struct{ up, down bool }
-	want := map[string]link{"甲 登录按钮": {false, false}, "乙 登录": {false, false}, "甲 登录校验": {false, true}, "甲 登录页": {true, false}}
-	rows := a.Hist().AllHistRows()
-	for i, rw := range rows {
-		if uitest.AllRowKind(rw) != app.AllCommit {
-			continue
-		}
-		up, down := a.Hist().AllHistLinks(rows, i)
-		if got, w := (link{up, down}), want[rw.Commit().Subject]; got != w {
-			t.Errorf("所有仓库：%s 连线 %+v，想要 %+v", rw.Commit().Subject, got, w)
-		}
-	}
 }

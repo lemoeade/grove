@@ -72,31 +72,13 @@ func noNewConflicts(r *Repo, paths ...string) func(ctx context.Context, root str
 // 已暂存的重命名连原路径一起：只给新路径，原路径的删除还留在暂存区里（取消了一半，误提交会记下删除）。
 func (om OpsMod) Unstage(r *Repo, paths ...string) {
 	paths = slices.Clone(paths)
-	cs := r.Status.Changes
-	staged := cs
-	c, s := r.Status.Conflicts, r.Status.Staged
-	if c >= 0 && s >= 0 && c+s <= len(cs) && c+s+r.Status.Unstaged+r.Status.Untracked == len(cs) {
-		staged = cs[c : c+s]
+	have := map[string]bool{}
+	for _, p := range paths {
+		have[p] = true
 	}
-	var have map[string]struct{}
-	if len(paths) > 8 && len(staged) > 0 {
-		have = make(map[string]struct{}, len(paths))
-		for _, p := range paths {
-			have[p] = struct{}{}
-		}
-	}
-	for _, ch := range staged {
-		if ch.Kind != git.Staged || ch.Code != 'R' || ch.Orig == "" {
-			continue
-		}
-		if have != nil {
-			if _, ok := have[ch.Path]; ok {
-				if _, dup := have[ch.Orig]; !dup {
-					have[ch.Orig] = struct{}{}
-					paths = append(paths, ch.Orig)
-				}
-			}
-		} else if slices.Contains(paths, ch.Path) && !slices.Contains(paths, ch.Orig) {
+	for _, ch := range r.Status.Changes {
+		if ch.Kind == git.Staged && ch.Code == 'R' && have[ch.Path] && !have[ch.Orig] {
+			have[ch.Orig] = true
 			paths = append(paths, ch.Orig)
 		}
 	}

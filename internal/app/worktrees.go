@@ -140,7 +140,6 @@ func (wm WtMod) loadWtInfo(r *Repo) {
 				break loop
 			}
 			wg.Add(1)
-			w := w
 			core.Spawn(func() { // 干活的，结果交给上面汇总，不回主线程
 				defer func() { <-sem; wg.Done() }()
 				info := wtInfo(ctx, root, base, w.Worktree)

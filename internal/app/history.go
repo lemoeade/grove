@@ -201,26 +201,15 @@ func SameDay(x, y time.Time) bool {
 // Bucket 是历史里 d 落在哪个日期段（离 now 越远数越大）：0 今天、1 昨天、2 本周（从周一算）、3 上周、4 本月，
 // 再早的一个月一段（10 + 隔了几个月）。start 是这一段的开头（段头的字用）。
 func Bucket(d, now time.Time) (n int, start time.Time) {
-	d, now = d.Local(), now.Local()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	week := today.AddDate(0, 0, -((int(today.Weekday()) + 6) % 7)) // 这周一
-	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
-	switch {
-	case !d.Before(today):
-		return 0, today
-	case !d.Before(today.AddDate(0, 0, -1)):
-		return 1, today.AddDate(0, 0, -1)
-	case !d.Before(week):
-		return 2, week
-	case !d.Before(week.AddDate(0, 0, -7)):
-		return 3, week.AddDate(0, 0, -7)
-	case !d.Before(month):
-		return 4, month
+	bc := newBucketClock(now)
+	if n = bc.bucket(d); n < len(bc.starts) {
+		return n, bc.starts[n]
 	}
-	return 10 + (now.Year()*12 + int(now.Month())) - (d.Year()*12 + int(d.Month())), time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.Local)
+	d = d.Local()
+	return n, time.Date(d.Year(), d.Month(), 1, 0, 0, 0, 0, time.Local)
 }
 
-// bucketClock 是某一刻的各日期段的开头，列几万条提交时不用每条都从 now 算一遍：bucket(d) 和 Bucket(d, now) 的段号一样。
+// bucketClock 是某一刻的各日期段的开头，列几万条提交时不用每条都从 now 算一遍；bucket 是 Bucket 的段号。
 type bucketClock struct {
 	now    time.Time
 	starts [5]time.Time // 今天、昨天、本周、上周、本月

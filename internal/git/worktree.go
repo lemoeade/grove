@@ -47,19 +47,12 @@ func Worktrees(ctx context.Context, root string) ([]Worktree, error) {
 	return ParseWorktrees(out), nil
 }
 
-// ParseWorktrees 解析 `git worktree list --porcelain`：带 -z 的（字段以 NUL 结尾、块之间多一个 NUL）
-// 和不带的（换行、块之间空行）都认。路径到字段末尾（可以有空格），不认识的键不要。
+// ParseWorktrees 解析 `git worktree list --porcelain -z`：字段以 NUL 结尾、块之间多一个 NUL。
+// 路径到字段末尾（可以有空格、换行），不认识的键不要。
 func ParseWorktrees(out []byte) []Worktree {
-	sep := "\n"
-	if bytes.IndexByte(out, 0) >= 0 {
-		sep = "\x00"
-	}
 	var wts []Worktree
 	var cur *Worktree // 正在读的那一块
-	for line := range strings.SplitSeq(string(out), sep) {
-		if sep == "\n" {
-			line = strings.TrimSuffix(line, "\r")
-		}
+	for line := range strings.SplitSeq(string(out), "\x00") {
 		key, val, _ := strings.Cut(line, " ")
 		switch {
 		case line == "":
