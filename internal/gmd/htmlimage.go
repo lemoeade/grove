@@ -26,7 +26,7 @@ func (r *hctx) picture(h *hnode) *slot {
 		return fixed(ui.Box())
 	}
 	for _, k := range h.kids {
-		if k.tag == "source" && mediaMatches(k.attr("media"), r.hs.dark) {
+		if k.tag == "source" && mediaMatches(k.attr("media"), r.hs.dark) && decodable(k.attr("type")) {
 			if url := firstSrcsetURL(k.attr("srcset")); url != "" {
 				return r.img(img, url)
 			}
@@ -49,11 +49,19 @@ func mediaMatches(media string, dark bool) bool {
 	return false
 }
 
-// firstSrcsetURL 取 srcset 的第一个地址（"a.png 1x, a@2x.png 2x" → "a.png"）。
+// decodable 是 <source type> 写的格式解得开（没写也算）：解不开的（AVIF、JPEG XL）让给后面的。
+func decodable(mime string) bool {
+	switch strings.ToLower(strings.TrimSpace(mime)) {
+	case "", "image/png", "image/jpeg", "image/gif", "image/webp", "image/bmp", "image/svg+xml":
+		return true
+	}
+	return false
+}
+
+// firstSrcsetURL 取 srcset 的第一个地址（"a.png 1x, a@2x.png 2x" → "a.png"）：到空白为止，里面可以有逗号。
 func firstSrcsetURL(s string) string {
-	first, _, _ := strings.Cut(s, ",")
-	if f := strings.Fields(first); len(f) > 0 {
-		return f[0]
+	if f := strings.Fields(s); len(f) > 0 {
+		return strings.TrimRight(f[0], ",")
 	}
 	return ""
 }
@@ -62,7 +70,7 @@ func firstSrcsetURL(s string) string {
 func (r *hctx) img(h *hnode, url string) *slot {
 	st, th := r.st, &r.st.th
 	if url == "" {
-		url = cmp.Or(h.attr("src"), firstSrcsetURL(h.attr("srcset")))
+		url = cmp.Or(strings.TrimSpace(h.attr("src")), firstSrcsetURL(h.attr("srcset")))
 	}
 	alt, title := h.attr("alt"), h.attr("title")
 	pic := st.o.Picture(url)
