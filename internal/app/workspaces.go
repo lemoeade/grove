@@ -258,6 +258,7 @@ func (sp SpaceMod) leaveNext() {
 		}
 		return
 	}
+	sp.leaveDropped() // 问到一半按过 ⌘Q 的：窗口还开着，不算在退出了
 	sp.switchTo(l.To, l.roots)
 }
 

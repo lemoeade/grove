@@ -452,6 +452,45 @@ func TestWindowsQuitSequence(t *testing.T) {
 	}
 }
 
+// 换工作区问到一半（等 git 命令中断、或退出的问话被换工作区的盖掉）按过 ⌘Q：照样换过去，退出就不算了，
+// 之后的 ⌘Q 从头来，不是只把窗口叫到前面。
+func TestWindowsQuitWhileSwitching(t *testing.T) {
+	ws, _ := winWorkspaces(t, "甲", "乙")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a := h.w.Apps[0]
+	h.idle()
+
+	slowOp(a, a.Ws.Repos[0])
+	a.Space().OpenWorkspace(ws[1])
+	a.Space().LeaveAnswer(1) // 中断并切换：等命令结束
+	h.quit()
+	if len(h.w.Apps) != 1 || h.w.quitting != a {
+		t.Fatalf("还在等时按 ⌘Q：%v", winPaths(h.w))
+	}
+	h.wait("换到乙", func() bool { return a.Ws.WsPath == ws[1] })
+	h.idle()
+	if h.w.quitting != nil || h.w.keep != nil {
+		t.Errorf("换过去以后还算在退出：%q", h.w.keep)
+	}
+
+	h.open(a).Buf.Set("改了\n")
+	h.quit()
+	if !a.Win().Shown(a.Ws.Quit.Leave) {
+		t.Fatalf("⌘Q 没问：%+v", a.Ws.Quit.Leave)
+	}
+	a.Space().OpenWorkspace(ws[0]) // 菜单栏里点了最近的工作区
+	a.Space().LeaveAnswer(1)
+	if a.Ws.WsPath != ws[0] {
+		t.Fatalf("没换到甲：%s", a.Ws.WsPath)
+	}
+	h.idle()
+	h.quit()
+	if len(h.w.Apps) != 0 {
+		t.Errorf("没有要问的了，⌘Q 还退不掉：%v", winPaths(h.w))
+	}
+}
+
 // 关一个窗口应用照旧开着；关最后一个就退出（有没保存的先问，取消就不关），下次启动开回它；
 // 只剩一个空窗口、或开的是最近的工作区时不记 windows（和单窗口时的文件一样）。
 func TestWindowsLastClosed(t *testing.T) {
