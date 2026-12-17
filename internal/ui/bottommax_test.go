@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/transfer"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -57,6 +58,42 @@ func TestBottomHeaderNarrow(t *testing.T) {
 	if tab := a.Term().CurTermTab(r); tab == nil || len(tab.Panes()) != 2 {
 		t.Error("从“更多”里左右分屏没分开")
 	}
+}
+
+// 别的应用拖到一格终端上：shell 活着时文字、文件都接（贴进去）；shell 退出了只接文件（照窗口的规矩打开）。
+func TestDropOnPane(t *testing.T) {
+	repo, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	p := readyPane(t, a, tt)
+	in, ok := tt.Find(i18n.T("调整底栏高度"))
+	if !ok {
+		t.Fatalf("没有底栏的拖条：%q", tt.Texts())
+	}
+	at := wui.Point{X: in.X + in.W/2, Y: in.Y + uitest.Layout(a).BottomH/2}
+	text := transfer.TextData("drop-$((40+2))")
+	if op := tt.DropData(at, text, transfer.Copy); op != transfer.Copy {
+		t.Fatalf("活着的 shell 没接文字：%v", op)
+	}
+	typeLine(t, tt, p, "", "drop-$((40+2))")
+	tt.Type("exit")
+	tt.Key(0, wui.KeyEnter)
+	wait("shell 退出", func() bool { return uitest.TermExited(p) })
+	tt.Frame()
+	if op := tt.DropData(at, text, transfer.Copy); op != transfer.None {
+		t.Errorf("shell 退出了还接文字：%v", op)
+	}
+	file := filepath.Join(repo, "dropped.txt")
+	if err := os.WriteFile(file, []byte("hello\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, err := transfer.FileData(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if op := tt.DropData(at, data, transfer.Copy); op != transfer.Copy {
+		t.Errorf("shell 退出了的格子没接文件：%v", op)
+	}
+	wait("打开拖来的文件", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Title(d) == "dropped.txt" })
 }
 
 // 最大化底栏（⇧⌘J）：底栏占掉编辑区那块（终端在下面是高度、在右边是宽度），主区和拖条不画；

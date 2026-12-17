@@ -349,20 +349,17 @@ func (v *termView) view() {
 }
 
 // pane 是一格终端：shell 第一次画出来时才启动。分屏时每格自己铺卡片的底，有键盘的一格顶上一条强调色。
-// shell 活着时接文件树拖来的行（app.PastePaths）和别的应用拖来的文字、文件（app.DropOnTerm，访达的文件和文件树的一样
-// 单引号写法），拖着停在上面整格一层淡强调色加一圈边；shell 退出了的格子只接访达拖来的文件，照窗口的规矩打开（不然落到
-// 终端视图自己那儿，写进没有 shell 的终端）。
 //
 // 输出不经过这里：终端视图自己攒着、重画变了的几行，整个窗口不跳。
 func (v *termView) pane(p *app.TermPane) {
-	h, t := hook(), theme()
+	t := theme()
 	wui.Untrack(func() bool { v.term.EnsurePane(v.r, p); return true })
 	multi := read(func() bool { return v.tab.Root.Leaf == nil })
 	active := read(func() bool { return v.tab.Active == p })
 	finding := read(func() bool { return p.Term != nil && p.Find.Open })
 	live := read(func() bool { return p.Term != nil && !p.Exited })
 	exited := read(func() bool { return p.Term != nil && p.Exited })
-	hover, over := wui.NewSignal(false), wui.NewSignal(false)
+	hover := wui.NewSignal(false)
 
 	box := wui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Dynamic(func() s.Attr {
 		if multi.Get() {
@@ -370,10 +367,26 @@ func (v *termView) pane(p *app.TermPane) {
 		}
 		return s.Of()
 	})).OnHover(hover.Set)
+	v.paneFocus(box, p)
+	over := v.paneDrops(box, p, live, exited)
+	box.Children(func() {
+		v.paneBody(p)
+		wui.Show(exited, func() { v.exitedBar(p) })
+		wui.Show(finding, func() { v.find(p) })
+		wui.Show(func() bool { return multi.Get() && active.Get() }, focusBar)
+		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { v.closeButton(p) })
+		wui.Show(over, func() {
+			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
+				s.Background(t.Accent.Alpha(0.08)), s.BorderWidth(2), s.BorderColor(t.Accent.Alpha(0.6)))
+		})
+	})
+}
 
-	// 键盘在这一格里：应用每次跳都先清掉（BeginFrame），所以每次都要再说一遍。应用已经选了别的格、别的标签（分屏、新建、
-	// 跳到另一格）而这一格还没拆掉、键盘还没交出去时不说，不然又把选中的拉回来；关掉菜单时键盘先回到这一格，
-	// 菜单里选的新建、分屏要的焦点还排着，也不说
+// paneFocus 告诉应用键盘在 p 这一格（box）里。应用每次跳都先清掉（BeginFrame），所以每次都要再说一遍。应用已经选了别的格、
+// 别的标签（分屏、新建、跳到另一格）而这一格还没拆掉、键盘还没交出去时不说，不然又把选中的拉回来；关掉菜单时键盘先回到
+// 这一格，菜单里选的新建、分屏要的焦点还排着，也不说。
+func (v *termView) paneFocus(box wui.Element, p *app.TermPane) {
+	h := hook()
 	wui.Watch(box.FocusWithin, func(in, _ bool) {
 		if in && v.focus.Focusing().To == app.FocusNone {
 			v.term.FocusPane(v.r, p)
@@ -389,63 +402,62 @@ func (v *termView) pane(p *app.TermPane) {
 		}
 	})
 	wui.OnCleanup(h.changed) // 键盘可能跟着这一格没了：再跳一次，应用那边清掉
+}
 
-	// 文件树的行拖到这一格：贴引号过的绝对路径；shell 没了不接
+// paneDrops 让 p 这一格（box）接拖来的东西。shell 活着（live）时接文件树的行（贴引号过的绝对路径，app.PastePaths）和别的应用的
+// 文字、文件（app.DropOnTerm，访达的文件和文件树的一样单引号写法）；shell 退出了（exited）的只接访达的文件，照窗口的规矩打开
+// （不然落到终端视图自己那儿，写进没有 shell 的终端）。返回拖着的停没停在上面，停着时整格一层淡强调色加一圈边。
+func (v *termView) paneDrops(box wui.Element, p *app.TermPane, live, exited *wui.Memo[bool]) *wui.Signal[bool] {
+	over := wui.NewSignal(false)
 	box.OnDrop(scoped2(act2(func(d app.TreeDrag, _ wui.Point) {
 		if over.Set(false); live.Peek() {
 			v.tree.PastePaths(v.r, p, d)
 		}
 	})))
 	box.OnDragOver(scoped2(func(_ app.TreeDrag, in bool) { over.Set(in && live.Peek()) }))
-	takes := func(l, x bool) transfer.DropOptions {
+
+	drop := scoped1(act1(func(d transfer.Drop) { over.Set(false); v.app.DropOnTerm(v.r, p, d) }))
+	wui.WatchFunc(func() transfer.DropOptions {
 		switch {
-		case l:
+		case live.Get():
 			return app.DataDrop
-		case x:
+		case exited.Get():
 			return app.ExitedDrop
 		}
 		return transfer.DropOptions{}
-	}
-	drop := scoped1(act1(func(d transfer.Drop) { over.Set(false); v.app.DropOnTerm(v.r, p, d) }))
-	box.OnDataDrop(takes(live.Peek(), exited.Peek()), drop)
-	wui.Watch(func() [2]bool { return [2]bool{live.Get(), exited.Get()} }, func(on, _ [2]bool) { box.OnDataDrop(takes(on[0], on[1]), drop) })
+	}, func(takes, _ transfer.DropOptions) { box.OnDataDrop(takes, drop) }, nil)
 	box.OnDataDragOver(scoped2(func(_ transfer.Offer, in bool) { over.Set(in && live.Peek()) }))
+	return over
+}
 
+// paneBody 是 p 这一格里的终端；还在连后台进程时转圈，起不来时写原因。
+func (v *termView) paneBody(p *app.TermPane) {
 	type face struct {
 		term       *terminal.Terminal // 重新启动就换一个
 		err        string
 		connecting bool
 	}
-	box.Children(func() {
-		remake(func() face {
-			f := face{term: p.Term, connecting: p.Connecting()}
-			if p.Err != nil {
-				f.err = p.Err.Error()
-			}
-			return f
-		}, func(f face) {
-			switch {
-			case f.err != "":
-				message(iconAlert, i18n.T("终端启动失败"), f.err, t.Danger)
-			case f.connecting: // 在连终端后台进程（第一次要先起它）
-				wui.Row().Style(s.Padding(12, 14), s.Gap(8), s.Align(s.Center)).Children(func() {
-					wui.Spinner()
-					wui.Text(i18n.T("启动中…")).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
-				})
-			case f.term != nil:
-				takeFocus(terminal.View(f.term).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)), func() bool {
-					return v.tab.Active == p && !p.Find.Open && v.wsp.Term.Rename == nil && v.focus.TakeTermFocus(v.tab, v.tab.InEditor)
-				})
-			}
-		})
-		wui.Show(exited, func() { v.exitedBar(p) })
-		wui.Show(finding, func() { v.find(p) })
-		wui.Show(func() bool { return multi.Get() && active.Get() }, focusBar)
-		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { v.closeButton(p) })
-		wui.Show(over, func() {
-			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
-				s.Background(t.Accent.Alpha(0.08)), s.BorderWidth(2), s.BorderColor(t.Accent.Alpha(0.6)))
-		})
+	remake(func() face {
+		f := face{term: p.Term, connecting: p.Connecting()}
+		if p.Err != nil {
+			f.err = p.Err.Error()
+		}
+		return f
+	}, func(f face) {
+		t := theme()
+		switch {
+		case f.err != "":
+			message(iconAlert, i18n.T("终端启动失败"), f.err, t.Danger)
+		case f.connecting: // 在连终端后台进程（第一次要先起它）
+			wui.Row().Style(s.Padding(12, 14), s.Gap(8), s.Align(s.Center)).Children(func() {
+				wui.Spinner()
+				wui.Text(i18n.T("启动中…")).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
+			})
+		case f.term != nil:
+			takeFocus(terminal.View(f.term).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)), func() bool {
+				return v.tab.Active == p && !p.Find.Open && v.wsp.Term.Rename == nil && v.focus.TakeTermFocus(v.tab, v.tab.InEditor)
+			})
+		}
 	})
 }
 
