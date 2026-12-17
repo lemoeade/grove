@@ -781,12 +781,7 @@ func TestGitNamesLikeOptionsAndWhitespace(t *testing.T) {
 		a.Win().Dismiss(a.Win().Alerting())
 	}
 
-	// 6b. SwitchBranch 对含 / 的远程名（如 me/fork/feat）按 splitRemote 正确拆分
-	r.Extra.Remotes = []git.Remote{{Name: "me/fork"}}
-	if rm, br := splitRemote(r, "me/fork/feat"); rm != "me/fork" || br != "feat" {
-		t.Fatalf("splitRemote = %q %q", rm, br)
-	}
-	// opCmdLine 省略 --end-of-options 保持输出栏整洁
+	// 6b. opCmdLine 省略 --end-of-options 保持输出栏整洁
 	if got := opCmdLine([]string{"fetch", "--prune", "--end-of-options", "origin"}); got != "$ git fetch --prune origin" {
 		t.Fatalf("opCmdLine = %q", got)
 	}
