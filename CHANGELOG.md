@@ -38,8 +38,8 @@ What changed in each version, newest first.
   long file.
 - Staging files, in Grove or in a terminal, no longer rereads the history when no branch, tag or HEAD moved. In a
   repository with tens of thousands of commits that was the slowest part of refreshing it.
-- Scrolling far back in the history is four times as fast: in a repository with 30,000 commits, reading down to commit
-  10,000 took 6.5 s and now takes 1.5 s.
+- Scrolling far back in the history is five times as fast: in a repository with 30,000 commits, reading down to commit
+  10,000 took 5.7 s and now takes 1.1 s.
 - The history of a renamed file no longer repeats commits after the first 200.
 - Closed tabs, terminals, removed repositories and left workspaces give their memory back. Anything that had been drawn
   with something to drag or drop onto stayed in memory: opening and closing 12 large files kept 970 MB, now 8 MB.
