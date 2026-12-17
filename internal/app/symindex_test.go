@@ -373,9 +373,9 @@ func TestWorkspaceSymbolsWithoutOutline(t *testing.T) {
 	}
 
 	// 不应 panic，且小文件的符号照常可查
-	items, _ := a.LSP().workspaceSymbolItems("SmallTarget")
+	a.LSP().workspaceSymbolItems("SmallTarget")
 	wait("索引建完", func() bool { _, _, building := a.LSP().SymbolIndexBuilding(); return !building })
-	items, _ = a.LSP().workspaceSymbolItems("SmallTarget")
+	items, _ := a.LSP().workspaceSymbolItems("SmallTarget")
 	if !slices.ContainsFunc(items, func(it PaletteItem) bool { return it.Text == "SmallTarget" }) {
 		t.Fatalf("未找到 SmallTarget：%v", items)
 	}

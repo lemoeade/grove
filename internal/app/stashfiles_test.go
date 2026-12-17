@@ -120,7 +120,7 @@ func TestStashApplyFileAsks(t *testing.T) {
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读状态", idle(r))
 	a.Git().ApplyStashFiles(r, []git.Change{stashFileRow(t, a, "a.txt").Change})
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !a.Win().Confirming().Danger || !strings.Contains(a.Win().Confirming().Message, "会覆盖工作区里 a.txt 的改动") {
+	if a.Win().Confirming() == nil || !a.Win().Confirming().Danger || !strings.Contains(a.Win().Confirming().Message, "会覆盖工作区里 a.txt 的改动") {
 		t.Fatalf("该先问：%v %+v", a.Win().Confirming() != nil, a.Win().Confirming())
 	}
 	if r.Ops.Busy != "" || readFile(t, repo.Root, "a.txt") != "我手上的\n" {

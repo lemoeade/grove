@@ -265,7 +265,7 @@ func TestNoopEditNoUndoStep(t *testing.T) {
 // 字从外面换了：多出来的光标夹到还在的行里、叠在一起的并掉。换了内容、放光标、跳到某行、⌘ 点、在选区外右键：只剩一个光标。
 func TestExtraCursorsFollowContent(t *testing.T) {
 	th := DefaultTheme(wui.LightTheme())
-	d, s := cursorsState(t, "abcdef|\n123456|\nxyz|")
+	d, _ := cursorsState(t, "abcdef|\n123456|\nxyz|")
 	// 模拟外部修改让文件缩短为 1 行 "ab"（keep=true）
 	d.update([]string{"ab"}, []string{"ab"})
 	if len(d.extra) != 0 {
@@ -284,7 +284,7 @@ func TestExtraCursorsFollowContent(t *testing.T) {
 	}
 
 	// PlaceCaret 清空 d.extra
-	d, s = cursorsState(t, "a|\nb|\nc|")
+	d, _ = cursorsState(t, "a|\nb|\nc|")
 	d.PlaceCaret(0, 0)
 	if len(d.extra) != 0 {
 		t.Errorf("PlaceCaret 后 d.extra = %v", d.extra)
@@ -298,7 +298,7 @@ func TestExtraCursorsFollowContent(t *testing.T) {
 	}
 
 	// ⌘点（跳转定义）清空 d.extra；右键选区外也清空 d.extra
-	d, s = cursorsState(t, "alpha|\nbeta|\ngamma|")
+	d, s := cursorsState(t, "alpha|\nbeta|\ngamma|")
 	s.Code = th
 	s.Font = wui.Font{Family: "monospace", Size: 13}
 	jumped := false

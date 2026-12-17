@@ -189,7 +189,7 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Fatalf("feat 应能合并：%s", why)
 	}
 	a.Git().MergeWorktree(r, feat)
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil {
+	if a.Win().Confirming() == nil {
 		t.Fatal("合并前应先问")
 	}
 	a.Win().Accept()

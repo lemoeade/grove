@@ -113,7 +113,7 @@ func TestResolveConflictBlocks(t *testing.T) {
 	}
 
 	a.Ops().ResolveAll(d, docs.TakeOurs)
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || a.Win().Confirming().Title != "2 处冲突全部用我的？" {
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "2 处冲突全部用我的？" {
 		t.Fatalf("全部用我的应先问: %+v", a.Win().Confirming())
 	}
 	if d.Buf.String() != orig {

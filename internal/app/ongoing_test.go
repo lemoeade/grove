@@ -100,7 +100,7 @@ func TestSkipRebase(t *testing.T) {
 	a, r, wait := ongoingApp(t, repo, git.Rebasing)
 
 	a.Ops().SkipOngoing(r)
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil || !strings.Contains(a.Win().Confirming().Title, "跳过") ||
+	if a.Win().Confirming() == nil || !strings.Contains(a.Win().Confirming().Title, "跳过") ||
 		!strings.Contains(a.Win().Confirming().Message, "topic one") || a.Win().Confirming().Button != "跳过这个提交" {
 		t.Fatalf("跳过应先问: %+v", a.Win().Confirming())
 	}

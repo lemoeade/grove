@@ -250,14 +250,13 @@ func TestDiffEditGone(t *testing.T) {
 func TestDiffEditOutside(t *testing.T) {
 	c := newDiffCase(t, changedRepo(t))
 	d := c.bind(c.open("a.txt", true))
-	f := d.EditDoc
 	c.outside("a.txt", "外面改的\n", 1)
 	c.refresh()
 	c.wait("跟着重读", func() bool {
 		c.a.Ops().BindDiffEdit(d)
 		return DiffEditable(d) && d.DiffModel.New.String() == "外面改的\n"
 	})
-	f = d.EditDoc
+	f := d.EditDoc
 	f.Buf.Edit(text.Edit{Text: "我的\n"})
 	c.outside("a.txt", "又改了\n", 2)
 	c.refresh()

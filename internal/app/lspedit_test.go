@@ -39,7 +39,6 @@ type renameFix struct {
 	sp                 *lsptest.Spawner
 	main, use          *docs.Doc
 	otherAbs, defAbs   string
-	mainDisk, useDisk  string
 	alpha, beta, gamma *testutil.Repo
 }
 
