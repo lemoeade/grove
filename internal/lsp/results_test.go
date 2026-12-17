@@ -171,11 +171,6 @@ func TestMergeResolved(t *testing.T) {
 		got.AdditionalEdits[0].Start != text.LineStart(1) || got.Start != orig.Start || got.End != orig.End || got.InsertText != "foo" {
 		t.Fatalf("%+v", got)
 	}
-	// 回复只换了 insertText：范围照旧
-	got, _ = mergeResolved(orig, json.RawMessage(`{"label":"foo","insertText":"foo()"}`))
-	if got.InsertText != "foo()" || got.Start != orig.Start || got.End != orig.End {
-		t.Fatalf("%+v", got)
-	}
 	// null：原样
 	if got, _ := mergeResolved(orig, nil); got.Detail != "" || got.Label != "foo" {
 		t.Fatalf("%+v", got)

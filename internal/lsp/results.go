@@ -2,6 +2,7 @@ package lsp
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -347,7 +348,8 @@ func itemOf(w *completionItemWire, def editSpan, m *PosMapper) CompletionItem {
 	return it
 }
 
-// mergeResolved 把 completionItem/resolve 的回复并进 orig：回复里有的字段换掉，没有的留着。
+// mergeResolved 把 completionItem/resolve 的回复里的 detail、文档、别处的改动并进 orig，没有的留着。别的字段不看：
+// 插入的文本和范围不许留到 resolve 才给（见 clientCapabilities 的 ResolveSupport）。
 func mergeResolved(orig CompletionItem, b json.RawMessage) (CompletionItem, error) {
 	if isNull(b) {
 		return orig, nil
@@ -356,7 +358,6 @@ func mergeResolved(orig CompletionItem, b json.RawMessage) (CompletionItem, erro
 	if err := json.Unmarshal(b, &w); err != nil {
 		return orig, err
 	}
-	m := NewPosMapper(orig.text, orig.enc)
 	out := orig
 	if w.Detail != "" {
 		out.Detail = w.Detail
@@ -365,24 +366,7 @@ func mergeResolved(orig CompletionItem, b json.RawMessage) (CompletionItem, erro
 		out.Documentation = docOf(w.Documentation)
 	}
 	if w.AdditionalTextEdits != nil {
-		out.AdditionalEdits = m.edits(w.AdditionalTextEdits)
-	}
-	if w.CommitCharacters != nil {
-		out.CommitChars = w.CommitCharacters
-	}
-	if w.TextEdit != nil || w.InsertText != nil {
-		n := itemOf(&w, noSpan, m)
-		out.InsertText, out.Start, out.End, out.ReplaceEnd = n.InsertText, n.Start, n.End, n.ReplaceEnd
-		if w.TextEdit != nil || w.InsertTextFormat != 0 {
-			out.Snippet = n.Snippet
-		}
-		if n.Start < 0 && orig.Start >= 0 {
-			// 回复只换了 insertText：范围照旧
-			out.Start, out.End, out.ReplaceEnd = orig.Start, orig.End, orig.ReplaceEnd
-		}
-	}
-	if !isNull(w.Data) {
-		out.Data = w.Data
+		out.AdditionalEdits = NewPosMapper(orig.text, orig.enc).edits(w.AdditionalTextEdits)
 	}
 	return out, nil
 }
@@ -532,14 +516,7 @@ func decodeDocumentSymbols(b json.RawMessage, uri DocumentURI, t Text, enc Encod
 		return nil, err
 	}
 	m := NewPosMapper(t, enc)
-	flat := false
-	for _, w := range ws {
-		if w.Location != nil {
-			flat = true
-			break
-		}
-	}
-	if !flat {
+	if !slices.ContainsFunc(ws, func(w symbolWire) bool { return w.Location != nil }) {
 		return treeOf(ws, m), nil
 	}
 	var all []Symbol
@@ -571,11 +548,11 @@ func treeOf(ws []symbolWire, m *PosMapper) []Symbol {
 	}
 	out := make([]Symbol, 0, len(ws))
 	for _, w := range ws {
-		var r, sel Range
+		var r Range
 		if w.Range != nil {
 			r = *w.Range
 		}
-		sel = r
+		sel := r
 		if w.SelectionRange != nil {
 			sel = *w.SelectionRange
 		}
@@ -593,10 +570,7 @@ func treeOf(ws []symbolWire, m *PosMapper) []Symbol {
 // nest 把扁平的符号按范围包含关系嵌套：先按开头升序、结尾降序排，再用栈。
 func nest(all []Symbol) []Symbol {
 	slices.SortStableFunc(all, func(x, y Symbol) int {
-		if x.Start != y.Start {
-			return x.Start - y.Start
-		}
-		return y.End - x.End
+		return cmp.Or(x.Start-y.Start, y.End-x.End)
 	})
 	type frame struct {
 		sym  Symbol
@@ -660,7 +634,7 @@ func decodeWorkspaceSymbols(b json.RawMessage) ([]WorkspaceSymbol, error) {
 	if err := json.Unmarshal(b, &ws); err != nil {
 		return nil, err
 	}
-	out := make([]WorkspaceSymbol, 0, min(len(ws), maxWorkspaceSymbols))
+	var out []WorkspaceSymbol
 	for _, w := range ws {
 		if len(out) == maxWorkspaceSymbols {
 			break
@@ -669,9 +643,7 @@ func decodeWorkspaceSymbols(b json.RawMessage) ([]WorkspaceSymbol, error) {
 			continue
 		}
 		s := WorkspaceSymbol{Name: w.Name, Kind: SymbolKind(w.Kind), Container: w.ContainerName, URI: w.Location.URI, Deprecated: w.deprecated()}
-		if p, ok := s.URI.Path(); ok {
-			s.Path = p
-		}
+		s.Path, _ = s.URI.Path()
 		if w.Location.Range != nil {
 			s.Range, s.HasRange = *w.Location.Range, true
 		}

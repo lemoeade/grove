@@ -39,16 +39,14 @@ func (p *execProc) killGroupLocked() {
 	}
 }
 
-// killProc 终止进程组；若进程已被 Wait 回收则直接返回，避免误杀复用的 PID。
-func (p *execProc) killProc() error {
+// Kill 终止进程组；若进程已被 Wait 回收则直接返回，避免误杀复用的 PID。
+func (p *execProc) Kill() error {
 	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.reaped {
-		p.mu.Unlock()
 		return nil
 	}
-	pid := p.cmd.Process.Pid
-	err := syscall.Kill(-pid, syscall.SIGKILL)
-	p.mu.Unlock()
+	err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 	if errors.Is(err, syscall.ESRCH) {
 		return nil
 	}

@@ -104,8 +104,7 @@ func (p *Process) lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
 			cs = append(cs, e.Custom(name))
 		}
 	}
-	customs, _ := lsp.CustomSpecs(cs)
-	out = append(out, customs...)
+	out = append(out, lsp.CustomSpecs(cs)...)
 	// ty 是 .py 的主服务器时 ruff 不报语法错误：两个都报，范围和信息一字不差（ty 0.0.112 + ruff 0.17.6 实测）
 	if by, ok := lsp.Resolve(out, "x.py"); ok && by.Name == langserver.TyServer && !by.Custom {
 		for i, sp := range out {
@@ -122,11 +121,6 @@ func lspSettingsEqual(a, b map[string]workspace.LangServer) bool {
 	return maps.EqualFunc(a, b, workspace.LangServer.Equal)
 }
 
-// lspHasSpec 说明 specs 里有和 sp 一模一样的（Manager 也这么比）。
-func lspHasSpec(specs []lsp.Spec, sp lsp.Spec) bool {
-	return slices.ContainsFunc(specs, func(x lsp.Spec) bool { return reflect.DeepEqual(x, sp) })
-}
-
 // apply 把设置套到 Manager 上（和上次套的比，没变什么都不做）：生效的集合变了就 SetSpecs——关掉的、去掉的、
 // 改了命令或扩展名的服务器停掉；新开的那几个 Restart 一下（重新取登录环境：刚装好的找得到）。再套空闲时长。
 func (h *lspHub) apply(s *workspace.Settings) {
@@ -134,7 +128,7 @@ func (h *lspHub) apply(s *workspace.Settings) {
 	if !reflect.DeepEqual(specs, h.specs) {
 		h.m.SetSpecs(specs)
 		for _, sp := range specs {
-			if !lspHasSpec(h.specs, sp) {
+			if !lsp.HasSpec(h.specs, sp) {
 				delete(h.missing, sp.Name) // 改了命令（装到别处了）：先不说找不到，起的时候再看
 			}
 		}
@@ -548,7 +542,7 @@ func (lm LSPMod) lspTaken(en lspKnownServer) (out []LSPTaken) {
 		return nil
 	}
 	specs := lm.a.Ws.lsps.specs
-	if !lspHasSpec(specs, en.sp) {
+	if !lsp.HasSpec(specs, en.sp) {
 		specs = append(slices.Clone(specs), en.sp)
 	}
 	for _, ext := range en.in.Exts {

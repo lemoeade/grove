@@ -341,12 +341,12 @@ func (lm LSPMod) lspResync(prev []lsp.Spec) {
 	cur := lm.a.Ws.lsps.specs
 	for b, reg := range lm.a.Ws.lsps.docs {
 		had := reg.attached()
-		if reg.srv != nil && !lspHasSpec(cur, reg.spec) {
+		if reg.srv != nil && !lsp.HasSpec(cur, reg.spec) {
 			reg.srv.Close(b, reg.path)
 			reg.srv, reg.name, reg.cmd, reg.spec = nil, "", "", lsp.Spec{}
 		}
 		reg.extras = slices.DeleteFunc(reg.extras, func(e lspSide) bool {
-			if lspHasSpec(cur, e.spec) {
+			if lsp.HasSpec(cur, e.spec) {
 				return false
 			}
 			e.srv.Close(b, reg.path)
@@ -357,7 +357,7 @@ func (lm LSPMod) lspResync(prev []lsp.Spec) {
 		}
 	}
 	for _, sp := range prev {
-		if !lspHasSpec(cur, sp) {
+		if !lsp.HasSpec(cur, sp) {
 			lm.lspClear(sp.Name, "", true)
 		}
 	}

@@ -17,7 +17,7 @@ type Command struct {
 	Args   []string  // 不含程序名
 	Env    []string  // 完整的环境
 	Dir    string    // 工作目录（第一个仓库根）
-	Stderr io.Writer // 进程的 stderr 写到这里（Server 给的环形缓冲）
+	Stderr io.Writer // 进程的 stderr 写到这里（Server 给的环形缓冲），不能为 nil
 }
 
 // Process 是起来的语言服务器进程。
@@ -40,69 +40,43 @@ type Spawner interface {
 type ExecSpawner struct{}
 
 // Spawn 起 cmd。
-func (ExecSpawner) Spawn(cmd Command) (Process, error) {
-	inR, inW, err := os.Pipe()
-	if err != nil {
-		return nil, err
-	}
-	outR, outW, err := os.Pipe()
-	if err != nil {
-		inR.Close()
-		inW.Close()
-		return nil, err
-	}
-	var errR, errW *os.File
-	if cmd.Stderr != nil {
-		// 显式用 os.Pipe 接 stderr，避免 exec.Cmd 内部起拷贝 goroutine 导致 c.Wait 在进程已回收后
-		// 仍被 WaitDelay 拖住 1 秒、使 p.reaped 长时间为 false
-		errR, errW, err = os.Pipe()
+func (ExecSpawner) Spawn(cmd Command) (_ Process, err error) {
+	var opened []*os.File
+	defer func() {
 		if err != nil {
-			inR.Close()
-			inW.Close()
-			outR.Close()
-			outW.Close()
-			return nil, err
+			closeFiles(opened...)
 		}
+	}()
+	pipe := func() (r, w *os.File) {
+		if err == nil {
+			r, w, err = os.Pipe()
+			opened = append(opened, r, w)
+		}
+		return r, w
+	}
+	inR, inW := pipe()
+	outR, outW := pipe()
+	// 显式用 os.Pipe 接 stderr，避免 exec.Cmd 内部起拷贝 goroutine 导致 c.Wait 在进程已回收后
+	// 仍被 WaitDelay 拖住 1 秒、使 p.reaped 长时间为 false
+	errR, errW := pipe()
+	if err != nil {
+		return nil, err
 	}
 	c := exec.Command(cmd.Path, cmd.Args...)
 	c.Env = cmd.Env
 	c.Dir = cmd.Dir
-	c.Stdin = inR
-	c.Stdout = outW
-	if errW != nil {
-		c.Stderr = errW
-	}
+	c.Stdin, c.Stdout, c.Stderr = inR, outW, errW
 	setProcAttr(c)
 	if err := c.Start(); err != nil {
-		inR.Close()
-		inW.Close()
-		outR.Close()
-		outW.Close()
-		if errR != nil {
-			errR.Close()
-			errW.Close()
-		}
 		return nil, err
 	}
-	inR.Close() // 子进程那一头，父进程不用
-	outW.Close()
-	var errDone chan struct{}
-	var closeErrOnce sync.Once
-	closeErrR := func() {
-		if errR != nil {
-			closeErrOnce.Do(func() { _ = errR.Close() })
-		}
-	}
-	if errW != nil {
-		errW.Close()
-		errDone = make(chan struct{})
-		dst := cmd.Stderr
-		go func() {
-			defer close(errDone)
-			defer closeErrR()
-			_, _ = io.Copy(dst, errR)
-		}()
-	}
+	closeFiles(inR, outW, errW) // 子进程那一头，父进程不用
+	errDone := make(chan struct{})
+	go func() {
+		defer close(errDone)
+		defer errR.Close()
+		io.Copy(cmd.Stderr, errR)
+	}()
 	p := &execProc{cmd: c, in: inW, out: outR, done: make(chan struct{})}
 	go func() {
 		p.err = c.Wait()
@@ -110,19 +84,24 @@ func (ExecSpawner) Spawn(cmd Command) (Process, error) {
 		p.killGroupLocked()
 		p.reaped = true
 		p.mu.Unlock()
-		if errDone != nil {
-			// 进程组已清理，正常情况下 stderr 写端立即关闭；若仍有脱离进程组的孙进程占着写端，最多等 200ms 后关闭读端防卡死
-			t := time.NewTimer(200 * time.Millisecond)
-			select {
-			case <-errDone:
-				t.Stop()
-			case <-t.C:
-				closeErrR()
-			}
+		// 进程组已清理，正常情况下 stderr 写端立即关闭；若仍有脱离进程组的孙进程占着写端，最多等 200ms 后关闭读端防卡死
+		t := time.NewTimer(200 * time.Millisecond)
+		select {
+		case <-errDone:
+			t.Stop()
+		case <-t.C:
+			errR.Close()
 		}
 		close(p.done)
 	}()
 	return p, nil
+}
+
+// closeFiles 关掉 fs（nil 的 *os.File 关了只是返回错误）。
+func closeFiles(fs ...*os.File) {
+	for _, f := range fs {
+		f.Close()
+	}
 }
 
 type execProc struct {
@@ -142,15 +121,6 @@ func (p *execProc) Pid() int              { return p.cmd.Process.Pid }
 func (p *execProc) Wait() error {
 	<-p.done
 	return p.err
-}
-
-func (p *execProc) Kill() error {
-	select {
-	case <-p.done:
-		return nil // 已经退出并回收，不再向可能被复用的 PID 发信号
-	default:
-	}
-	return p.killProc()
 }
 
 // RingSize 是 stderr 环形缓冲的大小。

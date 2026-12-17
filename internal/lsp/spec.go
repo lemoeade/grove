@@ -1,8 +1,8 @@
 package lsp
 
 import (
-	"hash/fnv"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -252,14 +252,18 @@ func (s Spec) LanguageID(path string) string {
 // Handles 说明 path 归不归它管。
 func (s Spec) Handles(path string) bool { return s.LanguageID(path) != "" }
 
-// key 是共享进程用的键：名字、命令、覆盖的环境都一样的才共用。
-func (s Spec) key() string {
-	h := fnv.New64a()
-	for _, kv := range s.Env {
-		h.Write([]byte(kv))
-		h.Write([]byte{0})
+// key 是共享进程用的键：名字、命令、覆盖的环境都一样的才共用；每个根一个进程的还要同一个根 root。
+func (s Spec) key(root string) string {
+	k := s.Name + "\x00" + strings.Join(s.Cmd, "\x01") + "\x00" + strings.Join(s.Env, "\x01")
+	if !s.Folders {
+		k += "\x00" + root
 	}
-	return s.Name + "\x00" + strings.Join(s.Cmd, "\x01") + "\x00" + string(h.Sum(nil))
+	return k
+}
+
+// HasSpec 说明 specs 里有和 sp 每一项都一样的（命令、环境、设置、扩展名表、白名单……）。
+func HasSpec(specs []Spec, sp Spec) bool {
+	return slices.ContainsFunc(specs, func(x Spec) bool { return reflect.DeepEqual(x, sp) })
 }
 
 // Resolve 是 specs 里管文件 path 的那个（主服务器）：自定义的优先（几个都管时取名字最小的），然后是内置的（按 specs
@@ -307,23 +311,19 @@ func CustomSpec(c langserver.Custom) (Spec, error) {
 	return Spec{Name: v.Name, Cmd: v.Cmd, LangIDs: v.LangIDs, Custom: true}, nil
 }
 
-// CustomSpecs 把用户的自定义服务器都变成 Spec，按名字排序（Resolve 里同一个扩展名名字小的优先）。errs 和 cs 一一对应：
-// 不对的那项（含和前面的重名，不分大小写）是它的错误、不进 specs，对的是 nil。
-func CustomSpecs(cs []langserver.Custom) (specs []Spec, errs []error) {
-	errs = make([]error, len(cs))
+// CustomSpecs 把用户的自定义服务器都变成 Spec，按名字排序（Resolve 里同一个扩展名名字小的优先）；不对的、
+// 和前面的重名（不分大小写）的跳过。
+func CustomSpecs(cs []langserver.Custom) (specs []Spec) {
 	seen := map[string]bool{}
-	for i, c := range cs {
+	for _, c := range cs {
 		sp, err := CustomSpec(c)
-		if err == nil && seen[strings.ToLower(sp.Name)] {
-			err = &langserver.CustomError{Err: langserver.ErrCustomNameDup, Value: sp.Name}
-		}
-		if err != nil {
-			errs[i] = err
+		name := strings.ToLower(sp.Name)
+		if err != nil || seen[name] {
 			continue
 		}
-		seen[strings.ToLower(sp.Name)] = true
+		seen[name] = true
 		specs = append(specs, sp)
 	}
 	slices.SortFunc(specs, func(a, b Spec) int { return strings.Compare(a.Name, b.Name) })
-	return specs, errs
+	return specs
 }

@@ -208,16 +208,15 @@ func TestCustomSpec(t *testing.T) {
 		t.Errorf("错误里没有出问题的值：%v", err)
 	}
 
-	// CustomSpecs：按名字排序，重名（不分大小写）的后一个报错
-	specs, errs := lsp.CustomSpecs([]langserver.Custom{
+	// CustomSpecs：按名字排序，重名（不分大小写）的后一个、不对的跳过
+	specs := lsp.CustomSpecs([]langserver.Custom{
 		{Name: "zeta", Command: "z", Exts: []string{".z"}},
 		{Name: "", Command: "bad"},
 		{Name: "Alpha", Command: "a", Exts: []string{".a"}},
 		{Name: "alpha", Command: "a2", Exts: []string{".a2"}},
 	})
-	if len(specs) != 2 || specs[0].Name != "Alpha" || specs[1].Name != "zeta" || len(errs) != 4 ||
-		errs[0] != nil || !errors.Is(errs[1], langserver.ErrCustomName) || errs[2] != nil || !errors.Is(errs[3], langserver.ErrCustomNameDup) {
-		t.Fatalf("%+v %v", specs, errs)
+	if len(specs) != 2 || specs[0].Name != "Alpha" || specs[1].Name != "zeta" {
+		t.Fatalf("%+v", specs)
 	}
 }
 
@@ -272,12 +271,6 @@ func TestCustomThreeRepos(t *testing.T) {
 	builtin.LangIDs = map[string]string{".gox": "go"} // 和自定义的不抢文件
 	custom := customFake(t, "my-ls")
 	m.SetSpecs([]lsp.Spec{builtin, custom})
-	if got, ok := m.SpecForPath("/x/a.go"); !ok || got.Name != "my-ls" {
-		t.Fatalf("SpecForPath：%+v", got)
-	}
-	if got, _ := m.SpecForPath("/x/a.gox"); got.Name != fakeName {
-		t.Fatalf("SpecForPath(.gox)：%+v", got)
-	}
 
 	r1, r2, r3 := roots(t)
 	b := m.Ensure("w", builtin, r1)
@@ -383,9 +376,6 @@ func TestCustomThreeRepos(t *testing.T) {
 	waitFor(t, "改了扩展名表的内置服务器停掉", 3*time.Second, func() bool { return len(e.Named(fakeName)) == 0 })
 	if s2.State() != lsp.Ready || len(e.Named("my-ls")) != 1 {
 		t.Fatalf("没改的自定义服务器被停了：%v", s2.State())
-	}
-	if specs := m.Specs(); len(specs) != 2 {
-		t.Fatalf("Specs %d 个", len(specs))
 	}
 	// 去掉所有：都停
 	m.SetSpecs(nil)

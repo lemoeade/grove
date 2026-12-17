@@ -258,7 +258,7 @@ func TestSpecs(t *testing.T) {
 	// 共享键：Env 不同就不共用
 	a, b := g, g
 	b.Env = append(slices.Clone(g.Env), "EXTRA=1")
-	if a.key() == b.key() {
+	if a.key("") == b.key("") {
 		t.Fatal("Env 不同的 Spec 共用了键")
 	}
 }

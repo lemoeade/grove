@@ -235,16 +235,6 @@ func (s *Server) State() State {
 	return s.state
 }
 
-// Capabilities 是服务器就绪后报的能力；没就绪时 ok 为 false。
-func (s *Server) Capabilities() (caps ServerCapabilities, ok bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.sess == nil || !s.sess.ready {
-		return ServerCapabilities{}, false
-	}
-	return s.sess.caps, true
-}
-
 // Status 是状态快照。
 func (s *Server) Status() Status {
 	s.mu.Lock()
@@ -808,7 +798,7 @@ func (s *Server) crashLocked(ss *session, err error) {
 		s.setStateLocked(Disabled, err)
 		return
 	}
-	delay := min(maxBackoff, time.Second<<(n-1))
+	delay := time.Second << (n - 1)
 	s.retryAt = now.Add(delay)
 	s.setStateLocked(Failed, err)
 	if len(s.docs) > 0 {

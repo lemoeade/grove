@@ -107,7 +107,7 @@ When only additional servers are attached (ty off, ruff on), primary-only featur
   UTF-8 and UTF-16 positions and uses whatever the server picks.
 - **Idle stop.** When a server has had no registered document for the idle time (Settings → Language Servers, default 10
   minutes, 1–240), it is shut down; the next file of that language starts it again.
-- **Crashes.** An unexpected exit is retried with backoff (1, 2, 4 … 60 s) while documents are registered. Five crashes within
+- **Crashes.** An unexpected exit is retried with backoff (1, 2, 4, 8 s) while documents are registered. Five crashes within
   five minutes → `disabled` until Restart.
 - **Bad frames.** A header with a bad or missing `Content-Length`, a body shorter than its length, a message over the 16 MB
   cap or a body that isn't JSON is a `FrameError`: the stream can't be resynchronized, so `Conn` closes with it,

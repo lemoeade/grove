@@ -1,10 +1,11 @@
 package lsp
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"os"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -16,7 +17,7 @@ import (
 //
 // 按 (Spec 名、命令、Spec.Env) 共享 Server：Spec.Folders 为 true 时所有仓库根共用一个进程（folder 集合是各窗口登记的
 // 根的并集，增减发 didChangeWorkspaceFolders），为 false 时每个根一个进程。Server 懒启动（Ensure / Open 时），
-// 没有登记文档满 Idle 后停掉，意外退出后按 1、2、4…60 秒退避重启，5 分钟内崩溃 5 次就停用到 Restart。
+// 没有登记文档满 Idle 后停掉，意外退出后按 1、2、4、8 秒退避重启，5 分钟内崩溃 5 次就停用到 Restart。
 //
 // 窗口（owner，app 里是 *App）用 Subscribe 登记回调，用 Detach 退订并关掉它登记的文档。
 // 所有方法都可以在任意 goroutine 上调；除了 StopAll，都不阻塞。
@@ -64,8 +65,7 @@ const (
 	DefaultStopTimeout = time.Second
 	// MaxDiagnostics 是一次 publishDiagnostics 最多留几条（多的丢掉）。
 	MaxDiagnostics = 1000
-	// 崩溃退避：第 n 次（crashWindow 内）崩溃后等 1s<<(n-1)，最多 maxBackoff；crashWindow 内 maxCrashes 次就停用。
-	maxBackoff  = 60 * time.Second
+	// 崩溃退避：第 n 次（crashWindow 内）崩溃后等 1s<<(n-1)；crashWindow 内 maxCrashes 次就停用。
 	crashWindow = 5 * time.Minute
 	maxCrashes  = 5
 )
@@ -175,27 +175,15 @@ func (m *Manager) subsOf(owners []any) []Sub {
 func (m *Manager) allSubs() []Sub {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]Sub, 0, len(m.subs))
-	for _, s := range m.subs {
-		out = append(out, s)
-	}
-	return out
+	return slices.Collect(maps.Values(m.subs))
 }
 
 func (m *Manager) list() []*Server {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	out := make([]*Server, 0, len(m.servers))
-	for _, s := range m.servers {
-		out = append(out, s)
-	}
-	slices.SortFunc(out, func(a, b *Server) int {
-		if c := strings.Compare(a.spec.Name, b.spec.Name); c != 0 {
-			return c
-		}
-		return strings.Compare(a.root, b.root)
+	return slices.SortedFunc(maps.Values(m.servers), func(a, b *Server) int {
+		return cmp.Or(strings.Compare(a.spec.Name, b.spec.Name), strings.Compare(a.root, b.root))
 	})
-	return out
 }
 
 // Ensure 返回管 root 下 spec 文件的 Server（没有就建），把 root 记成 owner 的 workspace folder，需要时在后台启动它。
@@ -205,12 +193,9 @@ func (m *Manager) list() []*Server {
 // 用 SetSpecs 设过集合后，spec 不在集合里（和其中一个不完全一样）时返回一个不登记、不启动的 Server（Stopped），
 // 免得还没跟上新设置的调用方把删掉、改掉的服务器又起起来。
 func (m *Manager) Ensure(owner any, spec Spec, root string) *Server {
-	key := spec.key()
-	if !spec.Folders {
-		key += "\x00" + root
-	}
+	key := spec.key(root)
 	m.mu.Lock()
-	if m.specsOn && !slices.ContainsFunc(m.specs, func(x Spec) bool { return specEqual(x, spec) }) {
+	if m.specsOn && !HasSpec(m.specs, spec) {
 		m.mu.Unlock()
 		s := newServer(m, key, spec)
 		s.state = Stopped
@@ -262,7 +247,7 @@ func (m *Manager) SetSpecs(specs []Spec) {
 	m.specs, m.specsOn = slices.Clone(specs), true
 	var gone []*Server
 	for k, s := range m.servers {
-		if !slices.ContainsFunc(m.specs, func(x Spec) bool { return specEqual(x, s.spec) }) {
+		if !HasSpec(m.specs, s.spec) {
 			s.mu.Lock()
 			s.gone = true // 在从表里删除前标为 gone，避免并发 Ensure 拿到旧 Server 后继续唤醒它
 			s.mu.Unlock()
@@ -279,43 +264,24 @@ func (m *Manager) SetSpecs(specs []Spec) {
 	}
 }
 
-// Specs 是 SetSpecs 给的集合（一份拷贝）；没设过时为 nil。
-func (m *Manager) Specs() []Spec {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return slices.Clone(m.specs)
-}
-
-// SpecForPath 是现在的集合里管 path 的 Spec（见 Resolve：自定义的优先）；没设过集合时为 false。
-func (m *Manager) SpecForPath(path string) (Spec, bool) {
-	return Resolve(m.Specs(), path)
-}
-
-// specEqual 说明两个 Spec 每一项都一样（命令、环境、设置、扩展名表、白名单……）。
-func specEqual(a, b Spec) bool { return reflect.DeepEqual(a, b) }
-
 // Detach 退订 owner：关掉它登记的所有文档（最后一个持有者走了就发 didClose），去掉只有它要的 folder。
 // 窗口关闭、切换工作区时调。每个根一个进程的 Server 就此没人要了的停掉、从表里去掉（forget）。
 func (m *Manager) Detach(owner any) {
 	m.mu.Lock()
 	delete(m.subs, owner)
 	m.mu.Unlock()
-	for _, s := range m.list() {
-		s.mu.Lock()
-		dropped := s.dropLocked(owner, "", true)
-		s.mu.Unlock()
-		if dropped {
-			m.forget(s)
-		}
-	}
+	m.drop(owner, "", true)
 }
 
 // DropRoot 关掉 owner 在 root 下登记的文档、去掉 owner 的这个 folder（仓库从工作区移除时调）。
 // 每个根一个进程的 Server 就此没人要了的停掉、从表里去掉（forget）。
-func (m *Manager) DropRoot(owner any, root string) {
+func (m *Manager) DropRoot(owner any, root string) { m.drop(owner, root, false) }
+
+// drop 去掉 owner 在每个 Server 上登记的（见 dropLocked），没人要了的 forget。
+func (m *Manager) drop(owner any, root string, all bool) {
 	for _, s := range m.list() {
 		s.mu.Lock()
-		dropped := s.dropLocked(owner, root, false)
+		dropped := s.dropLocked(owner, root, all)
 		s.mu.Unlock()
 		if dropped {
 			m.forget(s)
@@ -429,13 +395,9 @@ func (m *Manager) Status() []Status {
 
 // Server 返回已经建好的、管 root 下 spec 文件的 Server；没有时为 nil。不启动任何东西。
 func (m *Manager) Server(spec Spec, root string) *Server {
-	key := spec.key()
-	if !spec.Folders {
-		key += "\x00" + root
-	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.servers[key]
+	return m.servers[spec.key(root)]
 }
 
 // env 取起服务器用的环境。

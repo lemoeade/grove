@@ -158,7 +158,7 @@ func (r *pidRecord) writeLocked() error {
 	return safefile.ReplaceNoSync(recordFile(r.dir, r.Pid), b, 0o600)
 }
 
-// remove 删掉记录（进程已经退出、被 Wait 收走之后调）：文件里还是这个进程（pid 和开始时间都对）时才删，
+// remove 删掉记录（进程已经退出、被 Wait 收走之后，或者清理孤儿时调）：文件里还是这个进程（pid 和开始时间都对）时才删，
 // 免得删掉别的 Grove 给重用了这个 pid 的新进程写的记录。可以多次调。
 func (r *pidRecord) remove() {
 	if r == nil {
@@ -213,11 +213,7 @@ func CleanOrphans(dir string) (killed []int, err error) {
 	if err != nil {
 		return nil, err
 	}
-	type candidate struct {
-		path string
-		rec  *pidRecord
-	}
-	var cands []candidate
+	var recs []*pidRecord
 	for _, e := range ents {
 		name := e.Name()
 		path := filepath.Join(dir, name)
@@ -245,38 +241,30 @@ func CleanOrphans(dir string) (killed []int, err error) {
 			os.Remove(path)
 			continue
 		}
-		cands = append(cands, candidate{path: path, rec: r})
+		r.dir = dir
+		recs = append(recs, r)
 	}
 	// 并发执行每个孤儿的宽限等待和清理，多个不理 SIGTERM 的孤儿不再串行叠加耗时
 	var (
 		mu sync.Mutex
 		wg sync.WaitGroup
 	)
-	for _, c := range cands {
-		wg.Add(1)
-		go func(c candidate) {
-			defer wg.Done()
-			switch killOrphan(c.rec) {
+	for _, r := range recs {
+		wg.Go(func() {
+			switch killOrphan(r) {
 			case orphanKilled:
 				mu.Lock()
-				killed = append(killed, c.rec.Pid)
+				killed = append(killed, r.Pid)
 				mu.Unlock()
-				removeIf(c.path, c.rec)
+				r.remove()
 			case orphanStale:
-				removeIf(c.path, c.rec)
+				r.remove()
 			}
-		}(c)
+		})
 	}
 	wg.Wait()
 	slices.Sort(killed)
 	return killed, nil
-}
-
-// removeIf 在 path 还是 r 那份记录时删掉它（别的 Grove 可能刚给重用的 pid 写了新记录）。
-func removeIf(path string, r *pidRecord) {
-	if cur, err := readRecord(path); err == nil && cur.Pid == r.Pid && cur.Start == r.Start {
-		os.Remove(path)
-	}
 }
 
 type orphanVerdict int
