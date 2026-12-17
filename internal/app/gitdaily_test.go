@@ -383,6 +383,55 @@ func TestHardResetOverUntracked(t *testing.T) {
 	}
 }
 
+// 那边新加的文件这里忽略着、磁盘上有自己的一份：合并、变基、拣选时 git 不说一声就盖掉，这里停下来说是哪个。
+// 内容一样的、自己这边从跟踪里去掉的（合并不会放回来）不拦。
+func TestMergeKeepsIgnored(t *testing.T) {
+	repo := testutil.NewRepo(t, "merge")
+	repo.Write("a.txt", "a\n")
+	repo.Write("untracked.env", "一\n")
+	repo.Commit("c1")
+	repo.Git("switch", "-q", "-c", "theirs")
+	repo.Write(".env", "KEY=例子\n")
+	repo.Write("same.env", "一样\n")
+	repo.Commit("加了 .env")
+	repo.Git("switch", "-q", "main")
+	repo.Git("rm", "-q", "--cached", "untracked.env")
+	repo.Write(".gitignore", "*.env\n")
+	repo.Commit("c2")
+	repo.Write(".env", "KEY=真的\n")
+	repo.Write("same.env", "一样\n")
+	repo.Write("untracked.env", "二\n")
+	a, r, wait := dailyApp(t, repo)
+	head := r.Extra.Head
+	for _, tc := range []struct {
+		name string
+		do   func()
+	}{
+		{"合并", func() { a.Ops().Merge(r, git.Branch{Name: "theirs"}) }},
+		{"变基", func() {
+			a.Ops().RebaseOnto(r, git.Branch{Name: "theirs"})
+			confirm(t, a, wait, "把 main 变基到 theirs？")
+		}},
+		{"拣选", func() { a.Ops().CherryPick(r, commitNamed(t, repo.Root, "加了 .env")) }},
+	} {
+		tc.do()
+		wait(tc.name, func() bool { return idle(r)() && a.Win().Alerting() != nil })
+		if m := a.Win().Alerting().Msg; !strings.Contains(m, ".env") || strings.Contains(m, "same.env") || strings.Contains(m, "untracked.env") {
+			t.Errorf("%s：只该说 .env：%q", tc.name, m)
+		}
+		a.Win().Dismiss(a.Win().Alerting())
+		if got := readFile(t, repo.Root, ".env"); got != "KEY=真的\n" || r.Extra.Head != head {
+			t.Errorf("%s没停下：.env 是 %q", tc.name, got)
+		}
+	}
+	repo.Write(".env", "KEY=例子\n")
+	a.Ops().Merge(r, git.Branch{Name: "theirs"})
+	wait("合并", func() bool { return idle(r)() && r.Extra.Head != head })
+	if got := readFile(t, repo.Root, "untracked.env"); got != "二\n" {
+		t.Errorf("untracked.env 是 %q", got)
+	}
+}
+
 // 要去的分支、提交里有一个这里忽略着的文件：git switch 默认不说一声就盖掉磁盘上的那份，这里要停下来，文件原样。
 func TestSwitchKeepsIgnored(t *testing.T) {
 	repo := testutil.NewRepo(t, "switch")

@@ -532,6 +532,7 @@
   "会改 %d 项：%s": "Changes %d settings: %s",
   "会改 %d 项：%s|1": "Changes %d setting: %s",
   "会生成一个新的提交把 %s 的改动反过来（“%s”）。": "Creates a new commit that reverses the changes in %s (“%s”).",
+  "会盖掉没跟踪的文件（%s），这次没做；先把它们挪开": "This would overwrite untracked files (%s), so nothing was done; move them out of the way first",
   "会覆盖工作区里 %s 的改动，不能撤销。": "This overwrites the changes to %s in the working tree and can't be undone.",
   "位置": "Position",
   "位置 %s": "Location %s",

@@ -103,9 +103,10 @@ What changed in each version, newest first.
   stop, the conflict commands act on the conflict under the caret, and the Git queue menu only touches the operations it
   names. Staging from the peek card stops when the file changed on disk.
 - Git, no lost work: Discard All only touches the changes it listed when it asked. Files whose names contain `[ ]`, `*` or
-  `?` no longer take others along: discarding or staging `app/[id]/page.tsx` also hit `app/i/page.tsx`. Switching branches
-  and checking out a commit stop instead of replacing an ignored file such as `.env`, a hard reset names the untracked and
-  ignored files it would overwrite, and applying a file from a stash asks first. Removing a worktree that isn't on a
+  `?` no longer take others along: discarding or staging `app/[id]/page.tsx` also hit `app/i/page.tsx`. Switching branches,
+  checking out a commit, merging, rebasing, cherry-picking and reverting stop instead of replacing an ignored file such as
+  `.env`, a hard reset names the untracked and ignored files it would overwrite, and applying a file from a stash asks
+  first. Removing a worktree that isn't on a
   branch warns when some of its commits are on no branch or tag. A message typed while a commit runs is kept.
 - Git, only what you confirmed: Amend, Reset, Force Push and Skip stop if the commit, the remote branch or the changes are
   no longer the ones you saw. Staging that waits behind a pull or merge no longer marks new conflicts as resolved, and

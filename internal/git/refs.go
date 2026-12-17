@@ -182,9 +182,24 @@ func ResetOverwrites(ctx context.Context, root, commit string) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
+	return overwrites(ctx, root, commit, splitZ(out))
+}
+
+// AddOverwrites 是把 revs（"a..b"，或 "a...b"：从两边分开的地方到 b）的改动并进来会盖掉的没跟踪的文件：里面新加的、这里
+// 没跟踪而磁盘上有，内容又不一样。合并、变基、拣选时 git 只拦未跟踪的，被忽略的不说一声就盖。只读。
+func AddOverwrites(ctx context.Context, root, revs string) ([]string, error) {
+	out, err := RunCtx(ctx, root, "diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", "--end-of-options", revs, "--")
+	if err != nil {
+		return nil, err
+	}
+	return overwrites(ctx, root, revs[strings.LastIndex(revs, "..")+2:], splitZ(out))
+}
+
+// overwrites 是 paths 里没跟踪、磁盘上有、内容和提交 commit 里的不一样的。
+func overwrites(ctx context.Context, root, commit string, paths []string) ([]string, error) {
 	args := []string{"--literal-pathspecs", "ls-files", "-z", "--others", "--"}
 	n := len(args)
-	for _, p := range splitZ(out) {
+	for _, p := range paths {
 		if _, err := os.Lstat(filepath.Join(root, p)); err == nil {
 			args = append(args, p)
 		}
@@ -192,7 +207,8 @@ func ResetOverwrites(ctx context.Context, root, commit string) ([]string, error)
 	if len(args) == n {
 		return nil, nil
 	}
-	if out, err = RunCtx(ctx, root, args...); err != nil { // 磁盘上有的也可能跟踪着：只改了大小写
+	out, err := RunCtx(ctx, root, args...) // 磁盘上有的也可能跟踪着：只改了大小写
+	if err != nil {
 		return nil, err
 	}
 	return slices.DeleteFunc(splitZ(out), func(p string) bool {

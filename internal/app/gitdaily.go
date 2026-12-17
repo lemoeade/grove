@@ -44,7 +44,8 @@ func (om OpsMod) Merge(r *Repo, b git.Branch) {
 	if om.Blocked(MergeWhy(r, b)) {
 		return
 	}
-	om.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", "--end-of-options", branchRev(r, b))
+	rev := branchRev(r, b)
+	om.stopOp(r, i18n.Tf("合并 %s", b.Name), keepsIgnored("HEAD..."+rev), "merge", "--end-of-options", rev)
 }
 
 // RebaseOnto 把当前分支变基到 b 上（git rebase --autostash b）。先在后台数当前分支上有几个提交会重写、
@@ -89,7 +90,7 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 		msg += i18n.T("有未提交的改动会先自动贮藏、做完再放回（--autostash）。")
 		label := i18n.Tf("变基到 %s", b.Name)
 		ask(om.a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
-			om.stopOp(r, label, "rebase", "--autostash", "--end-of-options", onto)
+			om.stopOp(r, label, keepsIgnored("HEAD..."+onto), "rebase", "--autostash", "--end-of-options", onto)
 		})
 	})
 }
@@ -99,7 +100,7 @@ func (om OpsMod) CherryPick(r *Repo, cm git.Commit) {
 	if om.Blocked(PickWhy(r, cm)) {
 		return
 	}
-	om.stopOp(r, i18n.Tf("拣选 %s", cm.Short), "cherry-pick", "--end-of-options", cm.Hash)
+	om.stopOp(r, i18n.Tf("拣选 %s", cm.Short), keepsIgnored(cm.Hash+"^.."+cm.Hash), "cherry-pick", "--end-of-options", cm.Hash)
 }
 
 // Revert 生成一个把这个提交的改动反过来的新提交（git revert --no-edit），先问。
@@ -109,7 +110,7 @@ func (om OpsMod) Revert(r *Repo, cm git.Commit) {
 	}
 	om.a.Ask(i18n.Tf("还原 %s？", cm.Short), i18n.Tf("会生成一个新的提交把 %s 的改动反过来（“%s”）。", cm.Short, cm.Subject),
 		i18n.T("还原提交"), func() {
-			om.stopOp(r, i18n.Tf("还原 %s", cm.Short), "revert", "--no-edit", "--end-of-options", cm.Hash)
+			om.stopOp(r, i18n.Tf("还原 %s", cm.Short), keepsIgnored(cm.Hash+".."+cm.Hash+"^"), "revert", "--no-edit", "--end-of-options", cm.Hash)
 		})
 }
 
@@ -177,11 +178,7 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 				msg += i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k)
 			}
 			if k := len(c.over); k > 0 {
-				names := c.over
-				if k > 5 {
-					names = append(names[:5:5], "…")
-				}
-				msg += i18n.Tn("还会盖掉 %d 个没跟踪的文件（%s），不能撤销。", k, i18n.List(names))
+				msg += i18n.Tn("还会盖掉 %d 个没跟踪的文件（%s），不能撤销。", k, firstFew(c.over))
 			}
 			button = i18n.T("重置并丢弃改动")
 		}
@@ -207,6 +204,25 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 type revCounts struct {
 	n, pushed, behind, local int
 	over                     []string // 硬重置会盖掉的没跟踪的文件
+}
+
+// firstFew 是提示里列的文件名：前 5 个，还有就加省略号。
+func firstFew(names []string) string {
+	if len(names) > 5 {
+		names = append(names[:5:5], "…")
+	}
+	return i18n.List(names)
+}
+
+// keepsIgnored 是把 revs（git.AddOverwrites）的改动并进来之前的核对：会盖掉没跟踪的文件（多半是被忽略的 .env）就不做，
+// 说是哪几个。数不出来的（没有共同的祖先）交给 git。
+func keepsIgnored(revs string) func(ctx context.Context, root string) error {
+	return func(ctx context.Context, root string) error {
+		if over, _ := git.AddOverwrites(ctx, root, revs); len(over) > 0 {
+			return humanErr(i18n.Tf("会盖掉没跟踪的文件（%s），这次没做；先把它们挪开", firstFew(over)))
+		}
+		return nil
+	}
 }
 
 // headMoved 是 verifyHead 对不上时的说明：要改写的不是点的时候看到的那个提交了。
@@ -310,9 +326,9 @@ func (om OpsMod) Sync(r *Repo) {
 }
 
 // stopOp 排一条可能停在冲突上的命令（合并、变基到、拣选、还原）：停下了（输出里有 CONFLICT，或 git 目录里
-// 有了进行中的记号）不算失败，输出栏照记，提示到横幅里接着做；真失败照常弹。
-func (om OpsMod) stopOp(r *Repo, label string, args ...string) {
-	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args}
+// 有了进行中的记号）不算失败，输出栏照记，提示到横幅里接着做；真失败照常弹。check 同 Op.Check。
+func (om OpsMod) stopOp(r *Repo, label string, check func(ctx context.Context, root string) error, args ...string) {
+	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}
 	gitDir := r.Extra.GitDir
 	o.Done = func(out string, err error) {
 		stopped := ""
