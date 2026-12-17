@@ -62,6 +62,16 @@ func TestReplaceRegexp(t *testing.T) {
 		{"不区分大小写", Query{Text: `fo+`, Regexp: true}, "FOO foo\n", "<$0>", "<FOO> <foo>\n"},
 		{"整词", Query{Text: `fo+`, Regexp: true, WholeWord: true}, "foo food\n", "x", "x food\n"},
 		{"行首", Query{Text: `^\s*//`, Regexp: true}, "// a\n  // b\nc // d\n", "#", "# a\n# b\nc // d\n"},
+		// \r\n 的文件：和编辑器里（缓冲区只有 \n）配得一样，行尾的 \r 不进匹配、不进组，换完还是 \r\n
+		{"CRLF：. 到行尾", Query{Text: `foo.*`, Regexp: true}, "foo a\r\nb\r\n", "X", "X\r\nb\r\n"},
+		{"CRLF 带 BOM", Query{Text: `(fo+)(.*)`, Regexp: true}, "\xef\xbb\xbffoo a\r\nfo\r\n", "$2$1", "\xef\xbb\xbf afoo\r\nfo\r\n"},
+		{"CRLF：$", Query{Text: `(\w+);$`, Regexp: true}, "a;\r\nb;\r\nc;", "$1", "a\r\nb\r\nc"},
+		{"CRLF：行尾空白", Query{Text: `[ \t]+$`, Regexp: true}, "a  \r\nb\t\r\n", "", "a\r\nb\r\n"},
+		{"CRLF：组到行尾、换行自己写", Query{Text: `(.*)\n`, Regexp: true}, "a\r\nb\r\n", "$1;\n", "a;\r\nb;\r\n"},
+		{"CRLF：组里有换行", Query{Text: `(a\nb)`, Regexp: true}, "a\r\nb\r\n", "[$1]", "[a\r\nb]\r\n"},
+		{"CRLF：换行自己", Query{Text: `\n`, Regexp: true}, "a\r\nb\r\n", "-", "a-b-"},
+		{"换行混着的，没换的照旧", Query{Text: `b.*`, Regexp: true}, "a\r\nbb\nbc\r\n", "X", "a\r\nX\nX\r\n"},
+		{"表达式自己要 \\r 的照原样配", Query{Text: `a\r\n`, Regexp: true}, "a\r\nb\r\na\n", "x", "xb\r\na\n"},
 	}
 	for _, c := range cases {
 		got, _, stale := replaceIn(t, c.q, c.data, c.repl)

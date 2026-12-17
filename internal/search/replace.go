@@ -25,10 +25,14 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 	if crlf {
 		repl = strings.ReplaceAll(strings.ReplaceAll(repl, "\r\n", "\n"), "\n", "\r\n")
 	}
+	var t lfText // 正则在它上面核对
 	var hits map[int]advHit
+	if m.lit.text == nil {
+		t = m.lf(data[bomLen(data):])
+	}
 	if m.adv != nil {
 		var err error
-		if hits, err = m.advHits(data, repl); err != nil {
+		if hits, err = m.advHits(data, t, repl); err != nil {
 			return nil, len(ms)
 		}
 	}
@@ -46,7 +50,7 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 			lineStart += i + 1
 			line++
 		}
-		text, span, ok := m.at(data, lineStart, mt, repl, crlf, hits, &eol)
+		text, span, ok := m.at(data, t, lineStart, mt, repl, crlf, hits, &eol)
 		if s := lineStart + mt.Col; ok && s >= end {
 			edits = append(edits, Edit{s, s + span, text})
 			end = s + span
@@ -58,8 +62,9 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 }
 
 // at 核对 mt 还在 data 里原来的地方（lineStart 是它那一行的起点，-1 是没有这一行），返回它换成的文字和在 data 里的长度
-// （crlf 是 data 用 \r\n 换行：磁盘上的，长度是 Span；不然是编辑器缓冲区，长度是 BufLen）。hits 是高级正则的 advHits。
-func (m *Matcher) at(data []byte, lineStart int, mt Match, repl string, crlf bool, hits map[int]advHit, eol *lineEnds) (string, int, bool) {
+// （crlf 是 data 用 \r\n 换行：磁盘上的，长度是 Span；不然是编辑器缓冲区，长度是 BufLen）。
+// t 是 data 去掉 BOM 的 lfText，hits 是高级正则的 advHits。
+func (m *Matcher) at(data []byte, t lfText, lineStart int, mt Match, repl string, crlf bool, hits map[int]advHit, eol *lineEnds) (string, int, bool) {
 	span := mt.Span
 	if !crlf {
 		span = mt.BufLen()
@@ -91,14 +96,15 @@ func (m *Matcher) at(data []byte, lineStart int, mt Match, repl string, crlf boo
 		return repl, span, true
 	}
 	bom := bomLen(data)
-	loc := m.matchAt(data[bom:], s-bom)
+	loc := m.matchAt(t.text, t.of(s-bom))
+	t.rawLoc(loc, bom)
 	if loc == nil || loc[1]-loc[0] != span {
 		return "", 0, false
 	}
 	if !m.expand {
 		return repl, span, true
 	}
-	return string(m.re.Expand(nil, []byte(repl), data[bom:], loc)), span, true
+	return string(m.re.Expand(nil, []byte(repl), data, loc)), span, true
 }
 
 // Replace 把 data 里的 ms 换成 repl（先 Plan 核对），返回新的内容、换了几处、几处对不上没换。一处都没换时 out 就是 data。

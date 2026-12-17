@@ -119,7 +119,11 @@ func requiredAdvanced(n *syntax2.RegexNode) (out []needle) {
 		// 不区分大小写的 foo 在树里是 [Ff][Oo][Oo]，这里把它们合回一段小写的
 		if n.T == syntax2.NtConcatenate {
 			if ok, used, text := n.TryGetOrdinalCaseInsensitiveString(i, len(n.Children), false); ok {
-				out = append(out, needle{[]byte(text), true})
+				for part := range bytes.SplitSeq([]byte(text), []byte("\n")) {
+					if len(part) > 0 {
+						out = append(out, needle{part, true})
+					}
+				}
 				i += used - 1
 				continue
 			}
@@ -129,11 +133,12 @@ func requiredAdvanced(n *syntax2.RegexNode) (out []needle) {
 	return out
 }
 
-// literalNeedles 把一段字面切成只有 ASCII 的几段。不区分大小写时 k 还配 K（U+212A）、s 还配 ſ（U+017F），从它们那里切开。
+// literalNeedles 把一段字面切成只有 ASCII 的几段。不区分大小写时 k 还配 K（U+212A）、s 还配 ſ（U+017F），从它们那里切开；
+// 换行也切开：要筛的原文里它可能是 \r\n（lfText）。
 func literalNeedles(text []rune, fold bool) (out []needle) {
 	var part []byte
 	for _, r := range append(text[:len(text):len(text)], utf8.MaxRune) { // 末尾加一个非 ASCII 的，收最后一段
-		if r < utf8.RuneSelf && !(fold && bytes.ContainsRune([]byte("kKsS"), r)) {
+		if r < utf8.RuneSelf && r != '\n' && !(fold && bytes.ContainsRune([]byte("kKsS"), r)) {
 			part = append(part, byte(r))
 			continue
 		}

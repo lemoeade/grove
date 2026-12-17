@@ -113,6 +113,8 @@ func TestRegexp2Replace(t *testing.T) {
 		{"$$ 和写坏的 $", `(\d)(?!\d)`, "x12 y3\n", "$$$1$", "x1$2$ y$3$\n", 2},
 		{"CRLF 跟着文件", `(\w)\1`, "aa\r\nbb\r\n", "$1\n", "a\r\n\r\nb\r\n\r\n", 2},
 		{"中文", `(测试)(?=一下)`, "测试一下，测试。\n", "[$1]", "[测试]一下，测试。\n", 1},
+		{"CRLF 行尾的 \\r 不进匹配和组", `(?<=foo)(.*)`, "foo a\r\nfoo b\r\n", "<$1>", "foo< a>\r\nfoo< b>\r\n", 2},
+		{"CRLF：$ 和跨行", `(a)\nb$(?!c)`, "a\r\nb\r\na\r\nbc", "$1", "a\r\na\r\nbc", 1},
 	}
 	for _, c := range cases {
 		out, done, stale := replaceIn(t, Query{Text: c.expr, Regexp: true, CaseSensitive: true}, c.data, c.repl)
