@@ -431,10 +431,7 @@ func (em EdMod) Save(d *docs.Doc) {
 		em.prefs().applySettingsDoc(d)
 		return
 	}
-	if em.askOverwrite(d, func() { em.lsp().saveFormatted(d, nil) }) {
-		return
-	}
-	em.lsp().saveFormatted(d, nil)
+	em.confirmWrite(d, func() { em.lsp().saveFormatted(d, nil) })
 }
 
 // askOverwrite 是 d 在磁盘上被别的程序改过了（冲突条亮着也算）：先问一声，点"覆盖"才跑 write；返回 true 是问了，
@@ -464,14 +461,11 @@ func (em EdMod) saveAndRemove(d *docs.Doc) {
 	if d.EditDoc != nil {
 		f = d.EditDoc
 	}
-	write := func() {
+	em.confirmWrite(f, func() {
 		if em.WriteDoc(f, true) == nil {
 			em.RemoveDoc(d)
 		}
-	}
-	if !em.askOverwrite(f, write) {
-		write()
-	}
+	})
 }
 
 // WriteDoc 真的写磁盘；tidy 时先按设置整理（去尾空白、补末尾换行，见 TidyDoc）。成功后缓冲区算已保存，
@@ -535,9 +529,7 @@ func (em EdMod) ConvertUTF8(d *docs.Doc) {
 	}
 	em.a.Ask(i18n.Tf("把 %s 转成 UTF-8 保存？", d.Title), msg, i18n.T("转换"), func() {
 		// 写的是缓冲区里那份：磁盘上被别的程序改过的（冲突条亮着）和保存一样再问一声，不悄悄盖掉
-		if !em.askOverwrite(d, convert) {
-			convert()
-		}
+		em.confirmWrite(d, convert)
 	})
 }
 

@@ -445,7 +445,7 @@ func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 func isSubdirPath(src, dst string) bool {
 	under := func(a, b string) bool {
 		rel, err := filepath.Rel(a, b)
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+		return err == nil && !isUp(rel)
 	}
 	if under(src, dst) {
 		return true

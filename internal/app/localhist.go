@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -98,26 +97,11 @@ func (hm HistMod) recorded(abs, why string, write func() error) error {
 
 // recordLocal 把磁盘上 abs 现在的内容记一条 why（非普通文件、太大、读不了的不记），右栏开着它的历史就跟着刷新。
 func (hm HistMod) recordLocal(abs, why string) {
-	fp, fi, err := files.OpenRegular(abs)
+	data, _, err := files.ReadRegular(abs, history.MaxSnapshot)
 	if err != nil {
 		return
 	}
-	if fi.Size() > history.MaxSnapshot {
-		_ = fp.Close()
-		return
-	}
-	data, err := io.ReadAll(io.LimitReader(fp, history.MaxSnapshot+1))
-	_ = fp.Close()
-	if err == nil && int64(len(data)) > history.MaxSnapshot {
-		return
-	}
-	var (
-		es []history.Entry
-		ok bool
-	)
-	if err == nil {
-		es, ok, err = hm.LocalHist().Record(abs, data, why)
-	}
+	es, ok, err := hm.LocalHist().Record(abs, data, why)
 	if err != nil {
 		log.Printf("本地历史：记 %s：%v", abs, err)
 		hm.localChanged(abs)
@@ -297,7 +281,7 @@ func (hm HistMod) localChanged(abs string) {
 func (hm HistMod) applyLocalEntries(abs string, es []history.Entry) {
 	for _, r := range hm.a.Ws.Repos {
 		if h := HistOf(r); h.localFor == abs {
-			hm.setLocalEntries(r, es)
+			keepLocalSel(r, func() { h.Local = es })
 		}
 	}
 	if hm.a.Ws.Hist.LocalPath == abs {
@@ -305,15 +289,15 @@ func (hm HistMod) applyLocalEntries(abs string, es []history.Entry) {
 	}
 }
 
-// setLocalEntries 把 r 的文件历史对应的本地历史换成 es，选中的行跟着条目走。
-func (hm HistMod) setLocalEntries(r *Repo, es []history.Entry) {
+// keepLocalSel 用 change 换掉 r 的文件历史对应的本地历史，选中的行跟着条目走（行号变了也还选着那条 / 那个提交）。
+func keepLocalSel(r *Repo, change func()) {
 	h := HistOf(r)
 	ci, file := histKey(r)
 	var selT int64
 	if ci == LocalRow && file >= 0 && file < len(h.Local) {
 		selT = h.Local[file].T
 	}
-	h.Local = es
+	change()
 	switch {
 	case selT != 0:
 		setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selT }))
@@ -322,21 +306,9 @@ func (hm HistMod) setLocalEntries(r *Repo, es []history.Entry) {
 	}
 }
 
-// loadLocal 重读 r 的文件历史对应的本地历史（readLocal），选中的行跟着条目走（行号变了也还选着那条 / 那个提交）。
+// loadLocal 重读 r 的文件历史对应的本地历史（readLocal），选中的行跟着条目走。
 func (hm HistMod) loadLocal(r *Repo) {
-	h := HistOf(r)
-	ci, file := histKey(r)
-	var selT int64
-	if ci == LocalRow && file >= 0 && file < len(h.Local) {
-		selT = h.Local[file].T
-	}
-	hm.readLocal(r)
-	switch {
-	case selT != 0:
-		setHistSel(r, LocalRow, slices.IndexFunc(h.Local, func(e history.Entry) bool { return e.T == selT }))
-	case ci >= 0: // 本地历史只插在提交之间，上面"未提交的改动"、比较段的行号不变
-		setHistSel(r, ci, file)
-	}
+	keepLocalSel(r, func() { hm.readLocal(r) })
 }
 
 // readLocal 读 r 的文件历史（Path 是文件）对应的本地历史；不是文件历史就清掉。
@@ -407,7 +379,7 @@ func (hm HistMod) OpenLocalCompare(abs string, e history.Entry, pin bool) *docs.
 	d := docs.NewCompare(p, abs, nil)
 	d.Snapshot = e.T
 	d.Title = localCompareTitle(abs, e.T)
-	return hm.tree().openCompareAs(d, pin)
+	return hm.tree().openCompare(d, pin)
 }
 
 // localContentPath 是 abs 的本地历史 e 的内容文件。读不到时提示，ok 为假：已经清理、删掉了的（列表是之前读的）
@@ -525,19 +497,11 @@ func resolveOutsideTarget(abs string) (string, error) {
 	vol := filepath.VolumeName(abs)
 	rest := abs[len(vol):]
 	cur := vol + string(filepath.Separator)
-	var segs []string
-	start := 0
-	for i := 0; i <= len(rest); i++ {
-		if i < len(rest) && rest[i] != '/' && (runtime.GOOS != "windows" || rest[i] != '\\') {
+	var tail []string
+	for _, seg := range strings.FieldsFunc(rest, func(c rune) bool { return c == '/' || c == filepath.Separator }) {
+		if seg == "." {
 			continue
 		}
-		if seg := rest[start:i]; seg != "" && seg != "." {
-			segs = append(segs, seg)
-		}
-		start = i + 1
-	}
-	var tail []string
-	for _, seg := range segs {
 		if seg == ".." {
 			if len(tail) > 0 {
 				tail = tail[:len(tail)-1]
@@ -615,7 +579,7 @@ func (hm HistMod) checkRestoreTarget(abs string) (string, error) {
 
 // restoreEntry 是 RestoreLocal 与 RestoreDeleted 共用的恢复落地逻辑：二次校验目标路径得到 real，
 // 读出快照内容、保留恢复前版本、建上级目录、经 files.WriteAtomic 写入 real 并刷新关联状态。
-func (hm HistMod) restoreEntry(abs string, e history.Entry, big, keepPerm bool) bool {
+func (hm HistMod) restoreEntry(abs string, e history.Entry, big bool) bool {
 	s := hm.LocalHist()
 	if s == nil {
 		return false
@@ -630,12 +594,6 @@ func (hm HistMod) restoreEntry(abs string, e history.Entry, big, keepPerm bool) 
 		hm.a.Fail(i18n.T("恢复失败"), err)
 		return false
 	}
-	mode := os.FileMode(0o644)
-	if keepPerm {
-		if fi, serr := os.Stat(real); serr == nil {
-			mode = fi.Mode().Perm()
-		}
-	}
 	if err := hm.keepBeforeRestore(abs, real, big); err != nil {
 		hm.a.Fail(i18n.T("恢复失败"), err)
 		return false
@@ -644,7 +602,7 @@ func (hm HistMod) restoreEntry(abs string, e history.Entry, big, keepPerm bool) 
 		hm.a.Fail(i18n.T("恢复失败"), err)
 		return false
 	}
-	if err := files.WriteAtomic(real, data, mode); err != nil {
+	if err := files.WriteAtomic(real, data, 0o644); err != nil {
 		hm.a.Fail(i18n.T("恢复失败"), err)
 		return false
 	}
@@ -666,7 +624,7 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 	}
 	msg, big := restoreWarning(real)
 	run := func() {
-		if !hm.restoreEntry(abs, e, big, true) {
+		if !hm.restoreEntry(abs, e, big) {
 			return
 		}
 		hm.a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time()))
@@ -698,25 +656,11 @@ func restoreWarning(abs string) (msg string, big bool) {
 // 记不下（读文件、写本地历史出错）返回错误，恢复就不做。太大的只有问的时候说过（bigOK）才放过：
 // 问完到点下去之间变大了的也停下。
 func (hm HistMod) keepBeforeRestore(abs, real string, bigOK bool) error {
-	f, fi, err := files.OpenRegular(real)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, files.ErrNotRegular) {
-			return nil
-		}
-		return humanErr(i18n.Tf("没能把现在的那份记进本地历史，没有恢复：%s", err.Error()))
-	}
-	defer f.Close()
-	if fi.Size() > history.MaxSnapshot {
-		if bigOK {
-			return nil
-		}
-		return humanErr(i18n.T("磁盘上现在的那份变大了，记不进本地历史；再点一次恢复，会先问"))
-	}
-	data, err := io.ReadAll(io.LimitReader(f, history.MaxSnapshot+1))
-	if err == nil && int64(len(data)) > history.MaxSnapshot {
-		if bigOK {
-			return nil
-		}
+	data, _, err := files.ReadRegular(real, history.MaxSnapshot)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, files.ErrNotRegular), bigOK && errors.Is(err, files.ErrTooLarge):
+		return nil
+	case errors.Is(err, files.ErrTooLarge):
 		return humanErr(i18n.T("磁盘上现在的那份变大了，记不进本地历史；再点一次恢复，会先问"))
 	}
 	var (
@@ -930,7 +874,7 @@ func (hm HistMod) RestoreDeleted(abs string) {
 	}
 	msg, big := restoreWarning(real)
 	run := func() {
-		if !hm.restoreEntry(abs, e, big, false) {
+		if !hm.restoreEntry(abs, e, big) {
 			return
 		}
 		hm.edOpen().OpenPath(abs)

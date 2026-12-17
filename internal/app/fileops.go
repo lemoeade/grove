@@ -84,21 +84,12 @@ func (tr TreeMod) FileOpTarget() (*Repo, string) {
 			return row.Repo, PasteDir(row)
 		}
 	}
-	if d := tr.edTabs().CurrentDoc(); d != nil && d.IsFile() && d.Root != "" {
-		if r := tr.repoByRoot(d.Root); r != nil {
+	if d := tr.edTabs().CurrentDoc(); d != nil && d.IsFile() {
+		if r := tr.a.RepoFor(d.Root); r != nil {
 			return r, FilesOf(r).OutsideLinks(files.DirOf(d.Rel))
 		}
 	}
 	return tr.a.Ws.Current(), ""
-}
-
-func (tr TreeMod) repoByRoot(root string) *Repo {
-	for _, r := range tr.a.Ws.Repos {
-		if r.Root == root {
-			return r
-		}
-	}
-	return nil
 }
 
 // NewHere 是 ⌘N / ⇧⌘N：在 FileOpTarget 那里新建文件（folder 为 true 时是文件夹）。

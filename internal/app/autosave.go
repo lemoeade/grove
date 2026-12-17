@@ -94,7 +94,7 @@ func (em EdMod) AutoSaveTick() {
 				em.noteAutoFailed(d, v)
 				continue
 			}
-			if !em.autoWriteOK(d, false) { // 打字中间停一下，不动尾空白；失败则记住该版本，改之前不再每 1 秒重试
+			if !em.autoWrite(d, false) { // 打字中间停一下，不动尾空白；失败则记住该版本，改之前不再每 1 秒重试
 				em.noteAutoFailed(d, v)
 			}
 		}
@@ -132,10 +132,8 @@ func canAutoSave(d *docs.Doc) bool {
 	return !errors.Is(err, fs.ErrNotExist) && !d.NeedsOverwrite()
 }
 
-// autoWrite 自动保存一个文件：不弹"已保存"，出错照样提示。tidy 时先整理（切走时；停手后的不整理）。
-func (em EdMod) autoWrite(d *docs.Doc, tidy bool) { em.autoWriteOK(d, tidy) }
-
-func (em EdMod) autoWriteOK(d *docs.Doc, tidy bool) bool {
+// autoWrite 自动保存一个文件：不弹"已保存"，出错照样提示，返回存上没有。tidy 时先整理（切走时；停手后的不整理）。
+func (em EdMod) autoWrite(d *docs.Doc, tidy bool) bool {
 	if tidy {
 		em.TidyDoc(d)
 	}
