@@ -243,8 +243,9 @@ read as `treeNoStatusColors` / `noInlineBlame`); the old `softWrap` switch is re
   Folders in `dirs` are paths within the repository, so absolute ones are dropped; `git` accepts only `open` / `closed`.
 - Deduplicate and truncate to the limits: `recentWs` 10, `recent` 50, `commitMsgs` 30 (empty ones dropped), `searchHistory` 20
   (entries without text dropped), `taskHistory` 20 (commands containing newlines dropped), `windows` 100, session `tabs` 50 (with
-  negative line, column or scroll dropped), 20 terminal tabs per repository. A split tree that is malformed or has more than 8 panes
-  is discarded entirely, an invalid ratio becomes one half, and a `hist` that isn't a `.vt` file name is cleared.
+  negative line, column or scroll dropped), 200 terminal tabs per repository (far more than anyone opens:
+  a background shell whose tab isn't recorded keeps running in termd with no way back to it). A split tree that is malformed or
+  has more than 8 panes is discarded entirely, an invalid ratio becomes one half, and a `hist` that isn't a `.vt` file name is cleared.
 - Out-of-range indexes: a session's `active` goes back to -1, a terminal's `active` to 0.
 - Layout (`Panels.Clamp`): an unknown sidebar mode goes back to files (`files` / `search` / `git` / `outline` are accepted); widths
   and heights out of range go back to their defaults: `sidebarW` 160–800, `rightW` 200–900, `bottomH` 80–1200, `termW` 240–1200.

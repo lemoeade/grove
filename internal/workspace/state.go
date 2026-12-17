@@ -221,8 +221,9 @@ func clampSplit(s *TermSplit) *TermSplit {
 	return s
 }
 
-// MaxTermTabs 是一个仓库最多记的终端标签数。
-const MaxTermTabs = 20
+// MaxTermTabs 是一个仓库最多记的终端标签数。没记下的标签，在后台跑的 shell 就再也接不回来了，所以定得比谁会开的都多；
+// 有个上限只为 state.json 坏了时不还原出一大堆。
+const MaxTermTabs = 200
 
 // Tab 是一个标签：磁盘路径、固定了没有、光标（行、列从 0 起，列按字节）、滚到最上面的那一行。
 // 历史版本（Kind 为 TabVersion）和 Diff（TabDiff）标签也记：Repo 是仓库根，Change 是哪项改动，

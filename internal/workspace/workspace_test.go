@@ -390,7 +390,7 @@ func TestStateSessions(t *testing.T) {
 	for range MaxTermTabs {
 		tabs += `,{}`
 	}
-	bad = `{"version":3,"settings":{"termTheme":"x\ny","material":"chrome","backdrop":"blur"},"sessions":{"/w/x.code-workspace":{"terms":{"rel":{"tabs":[{}]},"/a":{"tabs":[{"dir":"rel"},` + tabs + `],"active":99},"/b":null}}}}`
+	bad = `{"version":3,"settings":{"termTheme":"x\ny","material":"chrome","backdrop":"blur"},"sessions":{"/w/x.code-workspace":{"terms":{"rel":{"tabs":[{}]},"/a":{"tabs":[{"dir":"rel"},` + tabs + `],"active":999},"/b":null}}}}`
 	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -150,4 +151,34 @@ func inProcTermd(t *testing.T, a *App) {
 	a.W.Shared.Settings.TermDaemon = true
 	a.W.Shared.Settings.Shell = "/bin/sh"
 	a.Ws.Term.agents = &agentPoller{quit: true}
+}
+
+// 在后台跑的终端标签再多也都记进会话：没记下的，窗口关了以后 shell 还在 termd 里跑，却再也接不回来。
+func TestTermTabsAllRemembered(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	stateDir := t.TempDir()
+	a, _ := newTestAppIn(t, ws, stateDir)
+	r := a.Ws.Repos[0]
+	tm := a.Term()
+	tm.ActivePane()
+	want := make([]string, 60)
+	for i := range want {
+		want[i] = fmt.Sprintf("sid-%02d", i)
+		if i > 0 {
+			tm.addTermTab(r, i, "", "")
+		}
+		TermsOf(r).Tabs[i].Active.Sid = want[i]
+	}
+	a.MarkDirty()
+	st, err := loadState(stateDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, tab := range st.Sessions[ws].Terms[r.Root].Tabs {
+		got = append(got, tab.Sids...)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("记了 %d 个，开着 %d 个", len(got), len(want))
+	}
 }
