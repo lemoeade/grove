@@ -43,6 +43,7 @@ type treeRead struct {
 	cands       []string // 可能是符号链接的
 	links       map[string]files.Link
 	extra       map[string]bool
+	list        *files.Listed // paths、dirs、ignored 建成的树
 
 	exclude    globs.Set // files.exclude 合起来的，excludeKey 是它的模式
 	excludeKey string
@@ -100,6 +101,7 @@ func (ld *treeLoad) read() (rd *treeRead, err error) {
 	}
 	if err == nil {
 		ld.trim(rd)
+		rd.list = files.List(rd.paths, rd.ignored, rd.dirs...)
 	}
 	rd.took = time.Since(t0)
 	return rd, err
@@ -158,7 +160,7 @@ func (ld *treeLoad) empty(rd *treeRead) []string {
 func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 	tr, r := ld.tr, ld.r
 	f, st := FilesOf(r), &tr.a.Ws.Tree
-	if !f.Done(ld.gen, rd.paths, err, rd.ignored, rd.dirs...) {
+	if !f.Done(ld.gen, rd.list, err) {
 		return
 	}
 	if err == nil {

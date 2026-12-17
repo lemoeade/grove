@@ -1,6 +1,7 @@
 package files
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -27,11 +28,11 @@ func TestTree(t *testing.T) {
 	var tr Tree
 	gen := tr.Start()
 	stale := tr.Start()
-	if tr.Done(gen, []string{"x"}, nil, nil) {
+	if tr.Done(gen, List([]string{"x"}, nil), nil) {
 		t.Fatal("旧的结果应该被丢掉")
 	}
 	paths := []string{"b.txt", "A/z.go", "a/y.go", "a/sub/x.go", "README.md", "c.txt"}
-	if !tr.Done(stale, paths, nil, nil) {
+	if !tr.Done(stale, List(paths, nil), nil) {
 		t.Fatal("最近一次的结果被丢了")
 	}
 	if tr.Count != 6 || !tr.Loaded || tr.Loading {
@@ -88,7 +89,7 @@ func matchRows(tr *Tree, q string, depth int, codes map[string]byte) []Row {
 // 字可以隔开（tsb 找到 tree_sidebar.go），文件名里命中的比只在目录里命中的分高。
 func TestMatch(t *testing.T) {
 	var tr Tree
-	tr.Done(tr.Start(), []string{"docs/Guide.md", "docs/api.md", "src/guide.go", "readme", "src/tree_sidebar.go", "notes/docs.txt"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"docs/Guide.md", "docs/api.md", "src/guide.go", "readme", "src/tree_sidebar.go", "notes/docs.txt"}, nil), nil)
 	hs := matchRows(&tr, " GUIDE  ", 1, nil)
 	if got, want := names(hs), []string{"1:docs/Guide.md", "1:src/guide.go"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("guide %v，要 %v", got, want)
@@ -125,8 +126,8 @@ func TestMatch(t *testing.T) {
 
 func TestErr(t *testing.T) {
 	var tr Tree
-	tr.Done(tr.Start(), []string{"a"}, nil, nil)
-	tr.Done(tr.Start(), nil, fmt.Errorf("坏了"), nil)
+	tr.Done(tr.Start(), List([]string{"a"}, nil), nil)
+	tr.Done(tr.Start(), nil, fmt.Errorf("坏了"))
 	if tr.Root != nil || tr.Count != 0 || tr.Err == nil {
 		t.Errorf("出错后 %+v", tr)
 	}
@@ -145,7 +146,7 @@ func BenchmarkTree10k(b *testing.B) {
 	}
 	for b.Loop() {
 		var tr Tree
-		tr.Done(tr.Start(), paths, nil, nil)
+		tr.Done(tr.Start(), List(paths, nil), nil)
 		for i := range 100 {
 			tr.Reveal(fmt.Sprintf("dir%02d/sub0/x", i))
 		}
@@ -188,7 +189,7 @@ func TestWalk(t *testing.T) {
 		t.Errorf("不往里走的目录 %v，要 %v", lazy, want)
 	}
 	tr := Tree{Open: map[string]bool{"a": true}}
-	tr.Done(tr.Start(), paths, nil, lazy, dirs...)
+	tr.Done(tr.Start(), List(paths, lazy, dirs...), nil)
 	if got, want := names(tr.Rows(0, nil, nil, nil)), []string{"0:.cache", "0:.empty", "0:a", "1:a/node_modules", "1:a/sub", "1:a/x.go",
 		"0:empty", "0:node_modules", "0:.env", "0:b.txt"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("树 %v，要 %v", got, want)
@@ -220,7 +221,7 @@ func TestWalk(t *testing.T) {
 func TestBuildIgnored(t *testing.T) {
 	var tr Tree
 	gen := tr.Start()
-	tr.Done(gen, []string{"a.txt", "src/x.go"}, nil, []string{"build/", "debug.log", "src/gen/", "src/trace.log", "a.txt"})
+	tr.Done(gen, List([]string{"a.txt", "src/x.go"}, []string{"build/", "debug.log", "src/gen/", "src/trace.log", "a.txt"}), nil)
 	if tr.Count != 2 || len(tr.Paths) != 2 {
 		t.Errorf("Count = %d，被忽略的不该算", tr.Count)
 	}
@@ -240,7 +241,7 @@ func TestBuildIgnored(t *testing.T) {
 	}
 	// git 会把只装着被忽略文件的未跟踪目录也列出来（"logs/" 和 "logs/t.log"）：目录里有文件，不灰、不按需读
 	var tl Tree
-	tl.Done(tl.Start(), []string{"a.txt"}, nil, []string{"logs/", "logs/t.log"})
+	tl.Done(tl.Start(), List([]string{"a.txt"}, []string{"logs/", "logs/t.log"}), nil)
 	if d := tl.Dir("logs"); d == nil || d.Ignored || len(d.Files) != 1 || tl.lazyDir("logs") {
 		t.Errorf("logs/：%+v", d)
 	}
@@ -249,7 +250,7 @@ func TestBuildIgnored(t *testing.T) {
 		t.Errorf("筛选：%+v", hs)
 	}
 	// 关掉之后重读：一个都没有
-	tr.Done(tr.Start(), []string{"a.txt", "src/x.go"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"a.txt", "src/x.go"}, nil), nil)
 	if tr.Ignored != nil || tr.Dir("build") != nil {
 		t.Error("不显示被忽略的文件时树里还有它们")
 	}
@@ -271,7 +272,7 @@ func TestLazyDir(t *testing.T) {
 		write(fmt.Sprintf("big/f%04d", i))
 	}
 	var tr Tree
-	tr.Done(tr.Start(), []string{"a.txt"}, nil, []string{"build/", "big/"})
+	tr.Done(tr.Start(), List([]string{"a.txt"}, []string{"build/", "big/"}), nil)
 	if tr.ReadLazy(root) {
 		t.Error("没展开的不该读")
 	}
@@ -300,7 +301,7 @@ func TestLazyDir(t *testing.T) {
 		t.Errorf("大目录：列了 %d 项，说明行 %+v", len(tr.Lazy["big"]), last)
 	}
 	// 重读（git 状态变了）清掉读过的层，展开着的下次再读
-	tr.Done(tr.Start(), []string{"a.txt"}, nil, []string{"build/", "big/"})
+	tr.Done(tr.Start(), List([]string{"a.txt"}, []string{"build/", "big/"}), nil)
 	if tr.Lazy != nil || !tr.ReadLazy(root) {
 		t.Error("Done 之后应该重读展开着的层")
 	}
@@ -318,7 +319,7 @@ func TestLazyDirWithExtra(t *testing.T) {
 	extra := map[string]bool{"node_modules": true, "node_modules/new": true, "node_modules/new/x": false}
 	paths, dirs, _ := WithExtra(root, []string{"a.txt"}, extra)
 	var tr Tree
-	tr.Done(tr.Start(), paths, nil, []string{"node_modules/"}, dirs...)
+	tr.Done(tr.Start(), List(paths, []string{"node_modules/"}, dirs...), nil)
 	if n := tr.Dir("node_modules"); n == nil || !n.Ignored {
 		t.Fatalf("node_modules 该是被忽略的目录：%+v", n)
 	}
@@ -340,7 +341,7 @@ func TestLazyDirWithExtra(t *testing.T) {
 // 收起只收最深的；中间那层多出文件后链拆开，拆出来的两层还展开着；被忽略的目录、keep 不合。
 func TestCompactRows(t *testing.T) {
 	var tr Tree
-	tr.Done(tr.Start(), []string{"internal/ui/view.go", "internal/ui/list.go", "cmd/app/main.go", "cmd/tool/x.go", "go.mod"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"internal/ui/view.go", "internal/ui/list.go", "cmd/app/main.go", "cmd/tool/x.go", "go.mod"}, nil), nil)
 	rows := tr.CompactRows(1, "", nil, nil, nil)
 	if got, want := names(rows), []string{"1:cmd", "1:internal/ui", "1:go.mod"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("合并后 %v，要 %v", got, want)
@@ -391,7 +392,7 @@ func TestCompactRows(t *testing.T) {
 
 	// 被忽略的目录（里面懒读）、只有一个被忽略子目录的目录不合
 	var ig Tree
-	ig.Done(ig.Start(), []string{"x.go"}, nil, []string{"out/", "wrap/gen/"})
+	ig.Done(ig.Start(), List([]string{"x.go"}, []string{"out/", "wrap/gen/"}), nil)
 	if got, want := names(ig.CompactRows(0, "", nil, nil, nil)), []string{"0:out", "0:wrap", "0:x.go"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("被忽略的 %v，要 %v", got, want)
 	}
@@ -401,7 +402,7 @@ func TestCompactRows(t *testing.T) {
 // 筛选的路径缓存跟着变；已经在的 / 已经不在的跳过。
 func TestApply(t *testing.T) {
 	var tr Tree
-	tr.Done(tr.Start(), []string{"a/x.go", "a/y.go", "b/z.go", "keep/k.go", "top.txt"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"a/x.go", "a/y.go", "b/z.go", "keep/k.go", "top.txt"}, nil), nil)
 	tr.Extra = map[string]bool{"keep": true}
 	old := tr.Paths
 	oldCopy := slices.Clone(old)
@@ -453,7 +454,7 @@ func TestDiff(t *testing.T) {
 		write(f)
 	}
 	var tr Tree
-	tr.Done(tr.Start(), []string{"a/x.go", "a/sub/y.go", "b/z.go", "top.txt"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"a/x.go", "a/sub/y.go", "b/z.go", "top.txt"}, nil), nil)
 
 	if d := tr.Diff(root, []string{"a"}, nil); !reflect.DeepEqual(d, Delta{}) {
 		t.Errorf("没变时 %+v", d)
@@ -493,7 +494,7 @@ func TestDiff(t *testing.T) {
 	// 未跟踪的嵌套仓库（ls-files 里是 "n/"）：不往里看，那一条也不算删了
 	write("n/inner.go")
 	var nt Tree
-	nt.Done(nt.Start(), []string{"n/", "saved.txt"}, nil, nil)
+	nt.Done(nt.Start(), List([]string{"n/", "saved.txt"}, nil), nil)
 	if d := nt.Diff(root, []string{"n"}, nil); !reflect.DeepEqual(d, Delta{}) {
 		t.Errorf("嵌套仓库：%+v", d)
 	}
@@ -529,7 +530,7 @@ func TestLinks(t *testing.T) {
 	}
 
 	var tr Tree
-	tr.Done(tr.Start(), []string{"a.txt", "l", "d/x.txt", "d/up"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"a.txt", "l", "d/x.txt", "d/up"}, nil), nil)
 	tr.Links = map[string]Link{"l": {Target: "a.txt"}, "d/up": {Target: "../a.txt"}}
 	tr.Apply([]string{"bad", "e/new.txt"}, []string{"l"}, nil, map[string]Link{"bad": {Target: "nope", Broken: true}})
 	if want := map[string]Link{"bad": {Target: "nope", Broken: true}, "d/up": {Target: "../a.txt"}}; !reflect.DeepEqual(tr.Links, want) {
@@ -543,7 +544,7 @@ func TestLinks(t *testing.T) {
 	if want := map[string]Link{"bad": {Target: "nope", Broken: true}}; !reflect.DeepEqual(tr.Links, want) {
 		t.Errorf("Removed 后 %v，要 %v", tr.Links, want)
 	}
-	tr.Done(tr.Start(), []string{"a.txt"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"a.txt"}, nil), nil)
 	if tr.Links != nil {
 		t.Errorf("Done 没清掉 %v", tr.Links)
 	}
@@ -578,7 +579,7 @@ func TestDirLinks(t *testing.T) {
 	symlink("nope", "broken")
 	paths := []string{"a/inner", "a/self", "a/sub/y.go", "a/up", "a/x.go", "broken", "link", "z.txt"}
 	var tr Tree
-	tr.Done(tr.Start(), paths, nil, nil)
+	tr.Done(tr.Start(), List(paths, nil), nil)
 	tr.Links = ReadLinks(root, []string{"a/inner", "a/self", "a/up", "broken", "link"})
 	if l := tr.Links["link"]; !l.Dir || l.Up || !l.Expands() {
 		t.Errorf("link：%+v", l)
@@ -655,7 +656,7 @@ func TestDirLinksDeep(t *testing.T) {
 	os.Symlink("../z", filepath.Join(root, "x", "y", "l2"))
 	os.Symlink("../y", filepath.Join(root, "x", "z", "back")) // x/z/back -> x/y：y 和 z 来回，展开不完
 	var tr Tree
-	tr.Done(tr.Start(), []string{"x/y/l", "x/y/l2", "x/z/back"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"x/y/l", "x/y/l2", "x/z/back"}, nil), nil)
 	tr.Links = ReadLinks(root, []string{"x/y/l", "x/y/l2", "x/z/back"})
 	if !tr.DirLink("x/y/l2") {
 		t.Fatalf("x/y/l2：%+v", tr.Links["x/y/l2"])
@@ -709,7 +710,7 @@ func TestDiffLinks(t *testing.T) {
 	}
 	symlink("../a.txt", "d/l")
 	var tr Tree
-	tr.Done(tr.Start(), []string{"a.txt", "d/f.txt", "d/g.txt", "d/l"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"a.txt", "d/f.txt", "d/g.txt", "d/l"}, nil), nil)
 	tr.Links = map[string]Link{"d/l": {Target: "../a.txt"}}
 	if d := tr.Diff(root, []string{"d"}, nil); !reflect.DeepEqual(d, Delta{}) {
 		t.Errorf("没变时 %+v", d)
@@ -748,7 +749,7 @@ func TestDiffLinks(t *testing.T) {
 // 键盘找字比的名字：去掉开头的点，合并行每一段都去；显示的 Label 不变。
 func TestFindLabel(t *testing.T) {
 	var tr Tree
-	tr.Done(tr.Start(), []string{".gitignore", ".github/workflows/ci.yml", "src/.config/x.toml", "..odd", "a.go"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{".gitignore", ".github/workflows/ci.yml", "src/.config/x.toml", "..odd", "a.go"}, nil), nil)
 	got := map[string]string{}
 	for _, row := range tr.CompactRows(0, "", nil, nil, nil) {
 		got[row.Label()] = row.FindLabel()
@@ -798,7 +799,7 @@ func TestEmptyDirs(t *testing.T) {
 
 	var tr Tree
 	gen := tr.Start()
-	tr.Done(gen, []string{"src/a.go", "sub", "nest/"}, nil, []string{"logs"})
+	tr.Done(gen, List([]string{"src/a.go", "sub", "nest/"}, []string{"logs"}), nil)
 	tr.Extra = map[string]bool{"made": true} // 应用里新建的
 	tr.mkdirs("made")
 	if tr.SetEmpty(gen+1, []string{"e"}) {
@@ -849,7 +850,7 @@ func TestSnapshotDiff(t *testing.T) {
 		write(f)
 	}
 	var tr Tree
-	tr.Done(tr.Start(), all, nil, nil)
+	tr.Done(tr.Start(), List(all, nil), nil)
 	write("a/new.go")
 	write("a/sub/deep/n.go")
 	write("a/fresh/f.go")
@@ -896,7 +897,7 @@ func TestSnapshotDiff(t *testing.T) {
 // Apply 删掉的被忽略文件比 Paths 还多时不 panic（cap 不为负），且把它们从 Ignored 里清掉。
 func TestApplyIgnoredOverflowNoPanic(t *testing.T) {
 	var tr Tree
-	tr.Done(tr.Start(), []string{"a.go"}, nil, []string{"ign1.log", "ign2.log", "ign3.log"})
+	tr.Done(tr.Start(), List([]string{"a.go"}, []string{"ign1.log", "ign2.log", "ign3.log"}), nil)
 	if !tr.Apply(nil, []string{"ign1.log", "ign2.log", "ign3.log"}, nil, nil) {
 		t.Fatal("Apply 应报告变化")
 	}
@@ -911,7 +912,7 @@ func TestApplyIgnoredOverflowNoPanic(t *testing.T) {
 // 只有 lazyLinks（Links 为空）时，throughLink / InLink / OutsideLinks 仍能正确识别。
 func TestThroughLinkLazyOnly(t *testing.T) {
 	var tr Tree
-	tr.Done(tr.Start(), []string{"a/x.go"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"a/x.go"}, nil), nil)
 	tr.lazyLinks = map[string]Link{"a/sub": {Target: "../other", Dir: true}}
 	if !tr.InLink("a/sub/f.go") {
 		t.Error("lazyLinks 下的文件应判为 InLink")
@@ -943,7 +944,7 @@ func TestDiffCaseOnlyRenameAndKindFlip(t *testing.T) {
 	write("flip/as_dir/child.txt")
 
 	var tr Tree
-	tr.Done(tr.Start(), []string{"flip/as_dir/child.txt", "flip/as_file", "src/foo.go", "src/keep.go"}, nil, nil)
+	tr.Done(tr.Start(), List([]string{"flip/as_dir/child.txt", "flip/as_file", "src/foo.go", "src/keep.go"}, nil), nil)
 
 	// 1) 仅改大小写：src/foo.go → src/Foo.go（用中转名确保跨文件系统都能改）
 	if err := os.Rename(filepath.Join(root, "src/foo.go"), filepath.Join(root, "src/foo.tmp")); err != nil {
@@ -1016,7 +1017,7 @@ func TestReadLazyOnce(t *testing.T) {
 		}
 	}
 	var tr Tree
-	tr.Done(tr.Start(), []string{"keep.go"}, nil, []string{"ignored/"})
+	tr.Done(tr.Start(), List([]string{"keep.go"}, []string{"ignored/"}), nil)
 	tr.SetOpen("ignored", true)
 	if !tr.ReadLazy(root) {
 		t.Fatal("首次展开被忽略目录应读取")
@@ -1031,33 +1032,6 @@ func TestReadLazyOnce(t *testing.T) {
 	}
 	if !slices.Equal(tr.Lazy["ignored/sub"], []string{"b.txt"}) {
 		t.Errorf("Lazy[ignored/sub] = %v", tr.Lazy["ignored/sub"])
-	}
-}
-
-// LessName 先不分大小写再分；Dir / Has 按它二分查找。
-func TestLessName(t *testing.T) {
-	for _, p := range [][2]string{
-		{"Alpha.go", "beta.go"},
-		{"README.md", "readme.md"},
-		{"a_1.go", "A_2.go"},
-		{"a.go", "Z.go"},
-		{"Same", "same"},
-		{"same", "Same.go"},
-		{"中文A", "中文b"},
-		{"Ä.txt", "ä.txt"},
-	} {
-		if LessName(p[0], p[1]) >= 0 || LessName(p[1], p[0]) <= 0 || LessName(p[0], p[0]) != 0 {
-			t.Errorf("%q 没排在 %q 前面", p[0], p[1])
-		}
-	}
-
-	var tr Tree
-	tr.Done(tr.Start(), []string{"A/Sub/File.go", "a/sub/other.go", "b/c.go", "top.txt"}, nil, nil)
-	if !tr.Has("A/Sub/File.go") || !tr.Has("top.txt") || tr.Has("A/Sub") || tr.Has("nope.go") {
-		t.Error("Tree.Has 二分结果不对")
-	}
-	if tr.Dir("") != tr.Root || tr.Dir("A/Sub") == nil || tr.Dir("b") == nil || tr.Dir("A/Missing") != nil {
-		t.Error("Tree.Dir 二分结果不对")
 	}
 }
 
@@ -1084,12 +1058,12 @@ func TestUnder(t *testing.T) {
 // 改一个目录（Apply 增删、直接往 Files 里加）不动旁边的目录，FilePaths 跟着 Files 变。
 func TestApplyIsolation(t *testing.T) {
 	var tr Tree
-	tr.Done(tr.Start(), []string{
+	tr.Done(tr.Start(), List([]string{
 		"a/f1.go", "a/f2.go",
 		"b/g1.go", "b/g2.go",
 		"c/h1.go",
 		"top.go",
-	}, nil, nil)
+	}, nil), nil)
 
 	na, nb, nc := tr.Dir("a"), tr.Dir("b"), tr.Dir("c")
 	if !slices.Equal(na.FilePaths(), []string{"a/f1.go", "a/f2.go"}) {
@@ -1115,5 +1089,18 @@ func TestApplyIsolation(t *testing.T) {
 	}
 	if !slices.Equal(nc.Files, []string{"h1.go"}) || !slices.Equal(nc.FilePaths(), []string{"c/h1.go"}) {
 		t.Errorf("Apply 影响了 nc：Files=%v Paths=%v", nc.Files, nc.FilePaths())
+	}
+}
+
+// LessName 先不分大小写再分（Dir / Has 按它二分查找）；不转小写的那条路和先转小写再比的结果一样。
+func TestLessName(t *testing.T) {
+	names := []string{"", "a", "A", "ab", "Ab", "aB", "a_b", "aZb", "Z", "[", "é", "É", "e", "中文.md", "中文.MD", "a中", "a中B", "K", "k", "K", "kz", "İx", "ix"}
+	for _, a := range names {
+		for _, b := range names {
+			want := cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+			if got := LessName(a, b); got != want {
+				t.Errorf("LessName(%q, %q) = %d，应为 %d", a, b, got, want)
+			}
+		}
 	}
 }

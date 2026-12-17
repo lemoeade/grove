@@ -149,7 +149,7 @@ func TestMeasureFilter(t *testing.T) {
 // bigFilterApp 是只有一个仓库、树里是 paths 的 App（量筛选用，不起 git）。
 func bigFilterApp(paths []string) *App {
 	r := &Repo{Name: "big"}
-	FilesOf(r).Done(FilesOf(r).Start(), paths, nil, nil)
+	FilesOf(r).Done(FilesOf(r).Start(), files.List(paths, nil), nil)
 	a := Blank()
 	a.Ws.Repos = []*Repo{r}
 	return a

@@ -1,6 +1,6 @@
 // Package files 是文件树模型：用只读的 git ls-files 列出仓库里的文件（已跟踪的，
 // 加上没被 .gitignore 忽略的未跟踪文件），按目录组成一棵树；目录可以展开收起，
-// 也可以按名字筛选。只在主线程上用，读文件列表（git.LsFiles）由调用方放到后台。
+// 也可以按名字筛选。只在主线程上用，读文件列表（git.LsFiles）、把它建成树（List）由调用方放到后台。
 package files
 
 import (
@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/fuzzy"
@@ -256,64 +257,74 @@ func (t *Tree) Start() int {
 	return t.Gen.Next()
 }
 
-// Done 放进读到的文件列表（dirs 是另外要有的空目录，见 WithExtra；ignored 是 git.LsIgnored 列的被忽略的，
-// 目录名后面带 /，不显示被忽略的文件时为 nil）；gen 不是最近一次 Start 的就什么都不做并返回 false。
-func (t *Tree) Done(gen int, paths []string, err error, ignored []string, dirs ...string) bool {
+// Listed 是读到的一份文件列表和照它建好的树（List 在后台建，Done 在主线程放进 Tree）。
+type Listed struct {
+	root    *Node
+	paths   []string
+	ignored map[string]bool // 同 Tree.Ignored
+}
+
+// List 把读到的文件 paths 建成树。dirs 是另外要有的空目录（见 WithExtra）；ignored 是 git.LsIgnored 列的被忽略的，
+// 目录名后面带 /，不显示被忽略的文件时为 nil。几万个文件要几十毫秒，在后台调。
+func List(paths, ignored []string, dirs ...string) *Listed {
+	l := &Listed{paths: paths}
+	if len(ignored) == 0 {
+		l.root = Build(paths, dirs...)
+		return l
+	}
+	listed := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		listed[p] = true
+	}
+	l.ignored = map[string]bool{}
+	all := slices.Clone(paths)
+	var igDirs []string
+	for _, p := range ignored {
+		if d, ok := strings.CutSuffix(p, "/"); ok {
+			if _, seen := l.ignored[d]; d != "" && !seen {
+				l.ignored[d] = true
+				igDirs = append(igDirs, d)
+			}
+		} else if _, seen := l.ignored[p]; p != "" && !listed[p] && !seen {
+			l.ignored[p] = false
+			all = append(all, p)
+		}
+	}
+	l.root = Build(all, slices.Concat(dirs, igDirs)...)
+	// git 会把只装着被忽略文件的未跟踪目录和里面的文件都列出来（"logs/" 和 "logs/t.log"）：这样的目录里有文件，
+	// 不灰、不按需读。别的被忽略目录里面的不进树，展开时读磁盘（ReadLazy）。
+	listedIn := map[string]bool{}
+	for p, dir := range l.ignored {
+		if dir {
+			continue
+		}
+		for d := DirOf(p); d != ""; d = DirOf(d) {
+			if l.ignored[d] {
+				listedIn[d] = true
+			}
+		}
+	}
+	for _, d := range igDirs {
+		// 应用里在里面新建的（Extra 和它的各层上级目录）Build 也会长出子节点：去掉，不然这个目录不再是被忽略的，
+		// 展开只剩新建的那一项，真正的内容都不见了。新建的读磁盘时照样列出来。
+		if n := l.root.at(d); n != nil && !listedIn[d] {
+			n.Dirs, n.Files, n.paths, n.Ignored = nil, nil, nil, true
+		}
+	}
+	return l
+}
+
+// Done 放进读到的文件列表，err 不为空时是没读到（l 不看）；gen 不是最近一次 Start 的就什么都不做并返回 false。
+func (t *Tree) Done(gen int, l *Listed, err error) bool {
 	if !t.Gen.Is(gen) {
 		return false
 	}
 	t.Loading, t.Loaded, t.Err = false, true, err
-	t.Ignored, t.Lazy, t.lazyMore, t.lazyLinks, t.Links = nil, nil, nil, nil, nil
+	t.Lazy, t.lazyMore, t.lazyLinks, t.Links = nil, nil, nil, nil
 	if err != nil {
-		t.Root, t.Paths, t.Count = nil, nil, 0
-		t.Version++
-		return true
+		l = &Listed{}
 	}
-	all, empty := paths, dirs
-	var igDirs []string
-	if len(ignored) > 0 {
-		listed := make(map[string]bool, len(paths))
-		for _, p := range paths {
-			listed[p] = true
-		}
-		t.Ignored = map[string]bool{}
-		all = slices.Clone(paths)
-		for _, p := range ignored {
-			if d, ok := strings.CutSuffix(p, "/"); ok {
-				if _, seen := t.Ignored[d]; d != "" && !seen {
-					t.Ignored[d] = true
-					igDirs = append(igDirs, d)
-				}
-			} else if _, seen := t.Ignored[p]; p != "" && !listed[p] && !seen {
-				t.Ignored[p] = false
-				all = append(all, p)
-			}
-		}
-		empty = append(slices.Clone(dirs), igDirs...)
-	}
-	t.Root, t.Paths, t.Count = Build(all, empty...), paths, len(paths)
-	if len(igDirs) > 0 {
-		// git 会把只装着被忽略文件的未跟踪目录和里面的文件都列出来（"logs/" 和 "logs/t.log"）：这样的目录里有文件，
-		// 不灰、不按需读。别的被忽略目录里面的不进树，展开时读磁盘（ReadLazy）。
-		listedIn := map[string]bool{}
-		for p, dir := range t.Ignored {
-			if dir {
-				continue
-			}
-			for d := DirOf(p); d != ""; d = DirOf(d) {
-				if t.Ignored[d] {
-					listedIn[d] = true
-				}
-			}
-		}
-		for _, d := range igDirs {
-			// 应用里在里面新建的（Extra 和它的各层上级目录）Build 也会长出子节点：去掉，不然这个目录不再是被忽略的，
-			// 展开只剩新建的那一项，真正的内容都不见了。新建的读磁盘时照样列出来。
-			if n := t.Dir(d); n != nil && !listedIn[d] {
-				n.Dirs, n.Files, n.paths, n.Ignored = nil, nil, nil, true
-			}
-		}
-	}
+	t.Root, t.Paths, t.Count, t.Ignored = l.root, l.paths, len(l.paths), l.ignored
 	t.Version++
 	return true
 }
@@ -423,9 +434,26 @@ func JoinPath(dir, name string) string {
 	return dir + "/" + name
 }
 
-// LessName 按名字排序：先不分大小写，再分，和 Finder 差不多。
+// LessName 按名字排序：先不分大小写，再分，和 Finder 差不多。建树时几万个名字要比上百万次，
+// 分出先后之前都是 ASCII 的（几乎全部）不转小写、不分配。
 func LessName(a, b string) int {
-	return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+	for i := range min(len(a), len(b)) {
+		x, y := a[i], b[i]
+		if x >= utf8.RuneSelf || y >= utf8.RuneSelf {
+			return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+		}
+		if x, y = lowerASCII(x), lowerASCII(y); x != y {
+			return cmp.Compare(x, y)
+		}
+	}
+	return cmp.Or(cmp.Compare(len(a), len(b)), strings.Compare(a, b))
+}
+
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		c += 'a' - 'A'
+	}
+	return c
 }
 
 // Build 把路径列表组成一棵树；empty 是另外要有的（空）目录。
@@ -1287,8 +1315,10 @@ func (t *Tree) Snapshot(dirs, paths []string) *Tree {
 }
 
 // Dir 是仓库内路径 p 的目录节点（空为根），没有或树还没读到为 nil。
-func (t *Tree) Dir(p string) *Node {
-	n := t.Root
+func (t *Tree) Dir(p string) *Node { return t.Root.at(p) }
+
+// at 是 n 下面路径 p 的目录节点（空为 n 自己），没有为 nil；n 可以是 nil。
+func (n *Node) at(p string) *Node {
 	if n == nil || p == "" {
 		return n
 	}

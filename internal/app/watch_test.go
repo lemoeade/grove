@@ -270,7 +270,7 @@ func TestMeasureIncremental(t *testing.T) {
 			t.Fatalf("ls-files %d 个、链接 %d、未跟踪 %d %v", len(l.Paths), len(l.Links), len(l.Others), err)
 		}
 		links := files.ReadLinks(r0.Root, slices.Concat(l.Links, l.Others))
-		tr.Done(tr.Start(), l.Paths, nil, nil)
+		tr.Done(tr.Start(), files.List(l.Paths, nil), nil)
 		tr.Links = links
 		if len(links) != 15 {
 			t.Fatalf("链接 %d 个", len(links))
@@ -282,7 +282,7 @@ func TestMeasureIncremental(t *testing.T) {
 			t.Fatalf("ls-files %d %v", len(paths), err)
 		}
 		var t2 files.Tree
-		t2.Done(t2.Start(), paths, nil, nil)
+		t2.Done(t2.Start(), files.List(paths, nil), nil)
 	}
 	measure := func(what string, n int, fn func()) {
 		t.Helper()
