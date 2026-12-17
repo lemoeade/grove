@@ -67,6 +67,17 @@ func TestTidy(t *testing.T) {
 	if n := a.Ed().TidyDoc(d); n != 1 || d.Buf.String() != "a\nb\n" {
 		t.Fatalf("最后一行：%d %q", n, d.Buf.String())
 	}
+	// 最后一行只有空白（自动缩进留下的）：去掉以后末尾本来就有换行，不再多补一个空行；光标在上面的没去，照补
+	d.Buf.Set("a\n}\n\t")
+	d.Select(0, 0)
+	if n := a.Ed().TidyDoc(d); n != 1 || d.Buf.String() != "a\n}\n" {
+		t.Fatalf("最后一行只有空白：%d %q", n, d.Buf.String())
+	}
+	d.Buf.Set("a\n}\n\t")
+	d.Select(d.Buf.Len(), d.Buf.Len())
+	if n := a.Ed().TidyDoc(d); n != 1 || d.Buf.String() != "a\n}\n\t\n" {
+		t.Fatalf("光标在最后一行：%d %q", n, d.Buf.String())
+	}
 
 	// "停手后"的自动保存不整理（打字中间停一下）
 	a.W.Shared.Settings.AutoSave = "delay"

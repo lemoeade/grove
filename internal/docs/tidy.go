@@ -45,8 +45,12 @@ func (d *Doc) Tidy(t Tidy) (lines int) {
 		}
 	}
 	lines = len(edits)
-	if t.Newline && src != "" && !strings.HasSuffix(src, "\n") {
-		if lines == 0 || edits[lines-1].End != len(src) {
+	end := len(src) // 末尾的空白去掉以后文字到哪：最后一行只有空白的，去掉就已经以换行结尾了
+	if lines > 0 && edits[lines-1].End == end {
+		end = edits[lines-1].Start
+	}
+	if t.Newline && end > 0 && src[end-1] != '\n' {
+		if end == len(src) {
 			lines++ // 最后一行也去了尾空白时算一行
 		}
 		edits = append(edits, text.Edit{Start: len(src), End: len(src), Text: "\n"})
