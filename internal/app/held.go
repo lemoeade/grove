@@ -139,7 +139,7 @@ func (em EdMod) readBase(f *docs.Doc) {
 	case f.Buf == nil || f.Loading || f.Info != "":
 		em.loadDoc(f)
 	case r != nil:
-		em.syncFile(r, f, true)
+		em.syncFile(f, true)
 	}
 }
 

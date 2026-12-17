@@ -885,7 +885,16 @@ func (em EdMod) syncDocs(r *Repo, checkBase bool) {
 		case d.IsChangeDiff() && d.Change.Work != "":
 			em.loadDoc(d)
 		case d.IsFile() && d.Copy == 0: // 镜像跟着正本（relink）；上次没读到的（Gone）又有了也重读
-			em.syncFile(r, d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
+			em.syncFile(d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
+		}
+	}
+}
+
+// syncOutside 看开着的仓库外的文件在磁盘上变没变：没改过的重读，改过的标出冲突。没有监听它们，切回窗口和 ⌘R 时看。
+func (em EdMod) syncOutside() {
+	for _, d := range em.LiveDocs() {
+		if d.IsFile() && d.Root == "" && d.Abs != "" && d.Copy == 0 && !d.Loading {
+			em.syncFile(d, false)
 		}
 	}
 }
@@ -924,8 +933,8 @@ func (em EdMod) diffGone(d *docs.Doc, dc git.DiffContent, err error) bool {
 // 后台看磁盘的时候这里又存了盘（连着丢弃两块、刚提交完就 ⌘S），看到的就是那之前的：和标签现在记的时间当然不一样，
 // 但不是别处改的。当成别处改了去重读会清掉撤销记录，正打着字还会亮冲突条。所以标签记的时间和开始看时不一样了就不算；
 // 每次存完都会重读仓库状态（refreshSaved），那时再看一次，别处真改了的漏不掉。
-func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
-	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
+func (em EdMod) syncFile(d *docs.Doc, checkBase bool) {
+	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, d.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
 	mtime, size0, sum, big, enc, gone := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc, d.Gone
 	noBase := d.Buf == nil || big || d.Hex || !checkBase // 没有文字的（图片、没读到的）、十六进制和 HEAD 未变时不拉取 HEAD 基准，避免保存时派生大量 git 进程
 	if !noBase {

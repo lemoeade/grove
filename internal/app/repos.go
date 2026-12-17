@@ -362,6 +362,7 @@ type reposEdDeps interface {
 	AllDocs() []*docs.Doc
 	RemoveDoc(d *docs.Doc)
 	syncDocs(r *Repo, checkBase bool)
+	syncOutside()
 }
 
 func (rm ReposMod) ed() reposEdDeps { return rm.a.Ed() }
