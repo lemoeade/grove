@@ -11,6 +11,7 @@ import (
 )
 
 // FuzzView 随便什么 Markdown 和 HTML：排、画、改一处、全选复制都不 panic，也不会排很久。
+// -fuzz 时要带 -fuzzminimizetime 1x：排字有缓存，覆盖率每次不一样，不带的话时间全花在化简输入上，几十秒跑不了几个。
 func FuzzView(f *testing.F) {
 	f.Add("# T\n\n- a\n  - [x] b\n\n> [!NOTE]\n> c\n\n| a | b |\n|--|:-:|\n| `c\\|d` | ~~e~~ |\n\n[^1] $x$\n\n[^1]: n\n\n```go\nx\n```\n\n\tcode\n")
 	f.Add("<style>.g{display:grid;grid-template-columns:1fr minmax(0,2fr);gap:1em}.a::before{content:\"\\2192\" attr(title)}</style>\n<div class=g><p class=a title=t>x<b>y<i>z</b></i></p><p style=\"grid-column:1/-1;float:left\">w</p></div>\n")
