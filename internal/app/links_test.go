@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -121,6 +122,14 @@ func TestCodeLinkCacheBounded(t *testing.T) {
 	}
 	if !ok || l.dest != hot.dest {
 		t.Error("一直在问的那条被挤掉了")
+	}
+	// 行内代码是源码的一截：键抄一份，不然改一次字、记一条，就多留着一整篇旧源码
+	code := strings.Clone("new.go")
+	st.put(code, codeLink{})
+	for k := range st.cur {
+		if unsafe.StringData(k) == unsafe.StringData(code) {
+			t.Error("记着的键没抄一份")
+		}
 	}
 }
 

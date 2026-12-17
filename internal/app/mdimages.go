@@ -165,6 +165,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		}
 		images.drop(e)
 	}
+	k0.key = strings.Clone(baseKey) // 地址是源码的一截，直接当键的话文件关了整篇源码都放不掉
 	en := &imageEntry{key: k0}
 	images.m[k0] = images.lru.PushFront(en)
 	sq := images.squeezed[baseKey]
@@ -180,7 +181,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 		img, scaled := loadImage(images, fetch, root, dir, u, sq, rend, scale)
 		images.mu.Lock()
 		en.done, en.img, en.used = true, img, time.Now()
-		en.bytes = imageCost(img)
+		en.bytes = imageCost(img) + len(en.key.key) // data: 地址自己就是键，可能比图还大
 		if retryLater(img, remote) {
 			en.expires = en.used.Add(imageRetry)
 		}
@@ -190,6 +191,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 				if old, exists := images.m[ks]; exists {
 					images.drop(old)
 				}
+				ks.key = k0.key
 				en.key = ks
 				images.m[ks] = e
 			}
@@ -275,6 +277,7 @@ func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err erro
 			clear(images.pathKeys)
 		}
 	}
+	pk.u = strings.Clone(u) // 同 PreviewImage 的键
 	images.pathKeys[pk] = val
 	images.mu.Unlock()
 	if val.err != nil {

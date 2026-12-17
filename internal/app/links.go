@@ -273,7 +273,7 @@ func (st *codeLinkState) put(code string, l codeLink) {
 	if _, ok := st.cur[code]; !ok && len(st.cur) >= mdCodeLinkMax/2 {
 		st.old, st.cur = st.cur, map[string]codeLink{}
 	}
-	st.cur[code] = l
+	st.cur[strings.Clone(code)] = l // code 是源码的一截：不抄一份，每条都留着一整篇当时的源码
 }
 
 // checkCodeLinks 在后台看等着的那一批，回主线程记下（期间又等着的再起一批）。

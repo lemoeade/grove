@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/render"
@@ -243,7 +244,7 @@ func TestMDImageZoomDoesNotRedecode(t *testing.T) {
 // TrimIdleImages 回收超过 maxAge 未使用的已完成图片至空闲预算（imageIdleBytes）以内，保留最近用过的条目。
 func TestMDImageTrimIdle(t *testing.T) {
 	dir := t.TempDir()
-	a, _ := newTestApp(t, testutil.Workspace(t, dir))
+	a, wait := newTestApp(t, testutil.Workspace(t, dir))
 	t.Cleanup(a.Close)
 	a.W.Proc.ForgetImages()
 	t.Cleanup(a.W.Proc.ForgetImages)
@@ -264,7 +265,6 @@ func TestMDImageTrimIdle(t *testing.T) {
 
 	a.MD().TrimIdleImages(2 * time.Minute)
 	images.mu.Lock()
-	defer images.mu.Unlock()
 	if images.bytes > imageIdleBytes {
 		t.Fatalf("空闲缩减后仍超预算：%d > %d", images.bytes, imageIdleBytes)
 	}
@@ -273,6 +273,34 @@ func TestMDImageTrimIdle(t *testing.T) {
 	}
 	if _, ok := images.m[imgCacheKey{key: "old1"}]; ok {
 		t.Fatal("最旧的空闲条目未被挤掉")
+	}
+	images.mu.Unlock()
+
+	// 地址是源码的一截（parser 给的），键得抄一份，不然文件关了整篇源码还留在内存里；data: 地址自己就是键，
+	// 它的长度也算进预算（图再小、解不开也占着）
+	a.W.Proc.ForgetImages()
+	d := docs.NewPath(filepath.Join(dir, "a.md"))
+	u := "data:image/svg+xml," + strings.Repeat("x", imageIdleBytes)
+	local := strings.Clone("pic.png")
+	wait("内嵌的图读完", func() bool { _, ok := a.MD().PreviewImage(d, u); return ok })
+	wait("本地的图读完", func() bool { _, ok := a.MD().PreviewImage(d, local); return ok })
+	images.mu.Lock()
+	for k := range images.m {
+		if unsafe.StringData(k.key) == unsafe.StringData(u) {
+			t.Error("图片缓存的键没抄一份")
+		}
+	}
+	for k := range images.pathKeys {
+		if unsafe.StringData(k.u) == unsafe.StringData(local) {
+			t.Error("路径缓存的键没抄一份")
+		}
+	}
+	images.mu.Unlock()
+	a.MD().TrimIdleImages(0)
+	images.mu.Lock()
+	defer images.mu.Unlock()
+	if len(images.m) != 0 {
+		t.Errorf("%d 字节的 data: 地址没算进预算：还留着 %d 条，记的是 %d 字节", len(u), len(images.m), images.bytes)
 	}
 }
 
