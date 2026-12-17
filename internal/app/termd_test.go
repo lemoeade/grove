@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -180,5 +181,59 @@ func TestTermTabsAllRemembered(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("记了 %d 个，开着 %d 个", len(got), len(want))
+	}
+}
+
+// 记着的会话接不上、又不是没了（termd 忙得没答上来）：不开新 shell 顶替，会话照记，重新启动再接一次就回来。
+func TestTermdAttachFailsKeepsSession(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	stateDir := t.TempDir()
+	a, wait := newTestAppIn(t, ws, stateDir)
+	inProcTermd(t, a)
+	r := a.Ws.Repos[0]
+	tm := a.Term()
+	_, _, p := tm.ActivePane()
+	tm.StartPane(r, p)
+	wait("开在 termd 里", p.Daemon)
+	sid, pid := p.Sid, p.pid
+
+	// 中间隔一个只答 ping、别的请求一概断开的
+	sock := termd.SockPath(stateDir)
+	if err := os.Rename(sock, sock+".real"); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			var head [5]byte // 一帧的类型和长度
+			if _, err := io.ReadFull(c, head[:]); err == nil && head[0] == 'p' {
+				c.Write([]byte{'o', 0, 0, 0, 0})
+			}
+			c.Close()
+		}
+	}()
+	closePane(a.W.Proc, p, false)
+	p.Term = nil
+	tm.StartPane(r, p)
+	wait("接不上", func() bool { return !p.Connecting() })
+	if p.Term != nil || p.Err == nil || p.savedSid() != sid {
+		t.Errorf("接不上时：开了新的 %v，说明 %v，记着 %q（要 %q）", p.Term != nil, p.Err, p.savedSid(), sid)
+	}
+
+	ln.Close()
+	if err := os.Rename(sock+".real", sock); err != nil {
+		t.Fatal(err)
+	}
+	tm.RestartPane(r, p)
+	wait("再接一次", func() bool { return !p.Connecting() })
+	if !p.Daemon() || p.Sid != sid || p.pid != pid {
+		t.Errorf("没接回原来的 shell：%q %d，原来 %q %d（%v）", p.Sid, p.pid, sid, pid, p.Err)
 	}
 }
