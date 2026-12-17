@@ -352,6 +352,7 @@ func (d *Diff) update(old, new []string) bool {
 		return false
 	}
 	d.lines = [2][]string{old, new}
+	d.search.follow(changeOf(before, new).mapOutside)
 	if keep {
 		d.pending = append(d.pending, d.touch(diffSpan(before, new)))
 		d.flush()

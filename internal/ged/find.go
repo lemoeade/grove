@@ -130,39 +130,27 @@ func (sr *Search) ReplaceAll() int {
 		return 0
 	}
 	with := strings.ReplaceAll(strings.ReplaceAll(d.Find.With, "\r\n", "\n"), "\r", "\n")
-	out := slices.Clone(d.lines[1])
-	q, n, first, last := sr.needle(), 0, 0, -1
-	for i, t := range slices.Backward(out) {
-		hits := sr.scan(nil, q, 1, i, i)
-		if len(hits) == 0 {
-			continue
-		}
-		var b strings.Builder
-		at := 0 // t 里写到哪了
-		for _, m := range hits {
-			b.WriteString(t[at:m.start])
-			b.WriteString(with)
-			at = m.end
-		}
-		b.WriteString(t[at:])
-		out[i] = b.String()
-		if sr.scope != nil { // 选区的尾跟着挪，还是框着换过的那些
-			for _, m := range slices.Backward(hits) {
-				from := pos{i, m.start}
-				sr.scope[1] = change{from, pos{i, m.end}, after(from, with)}.mapPos(sr.scope[1])
+	q, n := sr.needle(), 0
+	var from, at pos // 第一处从哪起、换到哪了
+	var b strings.Builder
+	for i := range d.lines[1] {
+		for _, m := range sr.scan(nil, q, 1, i, i) {
+			start := pos{i, m.start}
+			if n == 0 {
+				from = start
+			} else {
+				b.WriteString(d.textOf(selection{side: 1, a: at, b: start}))
 			}
-		}
-		n += len(hits)
-		if first = i; last < 0 {
-			last = i
+			b.WriteString(with)
+			at = pos{i, m.end}
+			n++
 		}
 	}
 	if n == 0 {
 		return 0
 	}
 	c := d.sel.b
-	s := &Style{Buf: d.buf}
-	d.rewriteLines(s, first, last, out[first:last+1], nil)
+	d.replace(&Style{Buf: d.buf}, from, at, b.String(), editOther)
 	p := d.clampPos(c)
 	d.sel = selection{side: 1, a: p, b: p}
 	return n
@@ -205,6 +193,13 @@ func (sr *Search) toggleScope() {
 		d.Find.Open, d.Find.Focus = true, true
 	}
 	sr.q = "\x00"
+}
+
+// follow 在新的一边改了字以后让框着的选区跟着挪（move 是改之前的位置到了哪）。
+func (sr *Search) follow(move func(pos) pos) {
+	if sc := sr.scope; sc != nil {
+		sr.scope = &[2]pos{move(sc[0]), move(sc[1])}
+	}
 }
 
 // InSelection 是查找只找选区里的（开着“在选区里查找”）。

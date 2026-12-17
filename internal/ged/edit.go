@@ -242,31 +242,39 @@ func after(p pos, text string) pos {
 // reload 按缓冲区现在的字重新对齐（旧的一边不变）。
 func (d *Diff) reload(s *Style) { d.update(d.lines[0], linesOf(s.Buf)); d.keyTo(s.Buf) }
 
+// changeOf 是 before 变成 now 换掉的那段字：两头一样的行、头尾两行里一样的字不算。
+func changeOf(before, now []string) change {
+	e := diffSpan(before, now)
+	c := change{pos{e.at, 0}, pos{e.at + e.del, 0}, pos{e.at + e.add, 0}}
+	if e.del == 0 || e.add == 0 { // 整行加的、删的
+		return c
+	}
+	first, last := e.at+e.del-1, e.at+e.add-1
+	o, t := before[first], now[last]
+	h, k := 0, 0
+	for a, b := before[e.at], now[e.at]; h < len(a) && h < len(b) && a[h] == b[h]; {
+		h++
+	}
+	for k < len(o) && k < len(t) && o[len(o)-1-k] == t[len(t)-1-k] {
+		k++
+	}
+	if e.del == 1 { // 头尾是一行：一样的开头不再算进一样的结尾
+		k = min(k, len(o)-h)
+	}
+	if e.add == 1 {
+		k = min(k, len(t)-h)
+	}
+	return change{pos{e.at, h}, pos{first, len(o) - k}, pos{last, len(t) - k}}
+}
+
 // changedEnd 是从 before 变成 now 时，now 里变了的那段的末尾（撤销、重做后光标放这）。
 func changedEnd(before, now []string) pos {
-	e := diffSpan(before, now)
-	p, last := e.at, e.at+e.add-1 // now 里变了的第一行、最后一行
-	if last < p {                 // now 里没有变了的行（整行删掉）：放到那一行的开头
-		return pos{min(p, max(len(now)-1, 0)), 0}
+	c := changeOf(before, now)
+	if last := c.e.line - 1; c.a == c.b && c.a.off == 0 && c.e.off == 0 && c.a.line <= last { // 整行加的：放到最后那行的行尾
+		return pos{last, len(now[last])}
 	}
-	t := now[last]
-	off := len(t)
-	if bl := p + e.del - 1; bl >= p { // 去掉和原来那行一样的尾巴
-		o := before[bl]
-		k := 0
-		for k < len(t) && k < len(o) && t[len(t)-1-k] == o[len(o)-1-k] {
-			k++
-		}
-		off = len(t) - k
-		if last == p && bl == p { // 同一行里改的：至少在一样的开头后面
-			h := 0
-			for h < len(t) && h < len(o) && t[h] == o[h] {
-				h++
-			}
-			off = max(off, min(h, len(t)))
-		}
-	}
-	return pos{last, runeFloor(t, off)}
+	line := min(c.e.line, len(now)-1)
+	return pos{line, runeFloor(now[line], c.e.off)}
 }
 
 // editInput 接就地编辑时的字、输入法、编辑菜单的剪切 / 粘贴 / 撤销 / 重做；不是这些（或不在编辑）返回 handled 为 false。

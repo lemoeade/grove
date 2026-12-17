@@ -3,6 +3,8 @@ package ged
 import (
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // replaceState 是能就地替换的单栏编辑器，开着查找条的替换。
@@ -92,4 +94,48 @@ func TestReplaceWithLines(t *testing.T) {
 	if sc := in.search.scope; sc == nil || sc[1] != (pos{3, 1}) {
 		t.Errorf("多行 ReplaceAll 后 scope 尾 = %v，要 {3 1}", sc)
 	}
+}
+
+// 开着“在选区里查找”时改字，框着的范围跟着字走：一处处替换、在它前面打字、撤销以后都还是原来那几个字，
+// 选区外的不会被换掉。
+func TestFindScopeFollowsEdits(t *testing.T) {
+	g := geom{h: 400, lh: 20}
+	open := func(src, with string) (*Diff, *Style) {
+		d, s := cursorsState(t, src)
+		d.buf = s.Buf
+		d.search.OpenReplace()
+		d.search.toggleScope()
+		d.Find.With = with
+		d.search.Set("foo")
+		return d, s
+	}
+	check := func(what string, d *Diff, text string, total int) {
+		t.Helper()
+		if got := strings.Join(d.lines[1], "\n"); got != text {
+			t.Errorf("%s：%q，要 %q", what, got, text)
+		}
+		if _, n, _ := d.search.Status(); n != total {
+			t.Errorf("%s：选区里还有 %d 处，要 %d", what, n, total)
+		}
+	}
+	d, _ := open("^foo foo| foo", "")
+	for range 3 {
+		d.search.ReplaceOne()
+	}
+	check("一处处换成空的", d, "  foo", 0)
+
+	d, _ = open("^foo foo| foo", "longer")
+	d.search.ReplaceOne()
+	check("换成更长的", d, "longer foo foo", 1)
+
+	d, s := open("x\n^foo\nfoo|\nfoo", "bar")
+	d.exec(editor.NewlineBelow, pos{}, g, s)
+	check("上面多一行", d, "x\n\nfoo\nfoo\nfoo", 2)
+
+	d, s = open("^foo foo| foo", "longer")
+	d.search.ReplaceAll()
+	d.exec(editor.Undo, d.sel.b, g, s)
+	check("全部替换再撤销", d, "foo foo foo", 2)
+	d.search.ReplaceAll()
+	check("撤销以后再换", d, "longer longer foo", 0)
 }

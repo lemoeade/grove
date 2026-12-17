@@ -88,6 +88,7 @@ func (d *Diff) edited(s *Style, pre uint64, a, b pos, text string) {
 		d.lines[0] = d.lines[1]
 	}
 	d.keyTo(s.Buf)
+	d.search.follow(change{a, b, after(a, text)}.mapPos)
 	d.pending = append(d.pending, d.touch(e))
 	if !d.inMulti { // 几个光标一起改字：都改完了再 flush
 		d.verify(s.Buf)
