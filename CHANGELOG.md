@@ -133,14 +133,23 @@ What changed in each version, newest first.
 - Replace with a regular expression keeps CRLF line endings, and `$` and `\n` match in CRLF files. Undoing it no longer
   adds files outside the search to the results. Search results open the right line in files with bare CR line breaks, and
   the search editor keeps the number of context lines chosen while it searches.
-- Background terminals with a very long scrollback reconnect instead of showing "[Disconnected]". A shell is no longer lost
-  when the connection to the background process breaks, and running out of file descriptors no longer ends every shell.
+- Background terminals with a very long scrollback reconnect at once instead of showing "[Disconnected]". A shell is no
+  longer lost when the connection to the background process breaks or it doesn't answer in time, and running out of file
+  descriptors no longer ends every shell. Reopening a workspace brings back up to 200 terminal tabs per repository; the
+  shells of tabs after the 20th used to keep running with nothing left to reach them.
 - Tasks lists quiet `just` recipes, Makefile rules with several targets and package.json files with a byte order mark.
   Settings files with one can be imported. Remote folders in a `.code-workspace` file are skipped.
 - Quick Open and links in terminals accept `file:12:`. ⌘Q works again after switching workspaces while quitting.
 - A tab that couldn't read its file recovers when the file comes back. ⌘S during Format Document saves once it is done.
   ⇧⌘T follows files renamed or moved in the file tree. Links into nested repositories, and paths typed in another case,
   open the file's existing tab. Renaming a file keeps spaces around its name, and refuses to replace a hard link to it.
+- Renaming or moving a file updates its tabs in every window, not only the one it was renamed in. Files outside the
+  workspace's repositories reload, or show the conflict bar, when another program changed them.
+- Creating, renaming and moving in the file tree never replace a file that appeared at that moment. Files whose names have
+  decomposed accents no longer disappear from the tree, and adding a repository that the workspace lists through a
+  symbolic link selects it instead of listing it twice.
+- Compare shows UTF-16 files as text. Launching Grove again brings the last used window forward, and a `state.json` that is
+  a symbolic link stays one.
 - Trimming whitespace on save no longer adds a blank last line, and no change marks stay behind after going back to HEAD.
 - Deleting a local history entry no longer closes another file's tab that was recorded at the same moment.
 - Language servers hear about files that were moved or renamed on disk: they kept missing the new name until it was edited.

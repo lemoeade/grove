@@ -159,3 +159,32 @@ func TestAddRepoDirsAsync(t *testing.T) {
 		t.Errorf("不在的目录：%q", errs)
 	}
 }
+
+// 工作区里的仓库是经过符号链接写的：按真实路径再加一次（git 报的根是解开的）还是它；移除以后再加回来也还是它，不另记一个。
+func TestAddRepoThroughLink(t *testing.T) {
+	r := testutil.NewRepo(t, "linked")
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(r.Root, alias); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := newTestApp(t, testutil.Workspace(t, alias))
+	t.Cleanup(a.Close)
+	check := func(when string) {
+		t.Helper()
+		if len(a.Ws.Repos) != 1 || a.Ws.Repos[0].Root != alias || len(a.Ws.Added)+len(a.Ws.Hidden) != 0 {
+			t.Errorf("%s：仓库 %d 个，加的 %v，移除的 %v", when, len(a.Ws.Repos), a.Ws.Added, a.Ws.Hidden)
+		}
+	}
+	if err := a.Repos().AddRepoDir(r.Root); err != nil {
+		t.Fatal(err)
+	}
+	check("再加一次")
+	a.Repos().RemoveRepo(a.Ws.Repos[0])
+	if len(a.Ws.Repos) != 0 {
+		t.Fatal("没移除掉")
+	}
+	if err := a.Repos().AddRepoDir(r.Root); err != nil {
+		t.Fatal(err)
+	}
+	check("移除以后加回来")
+}

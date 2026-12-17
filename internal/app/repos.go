@@ -84,7 +84,7 @@ func (rm ReposMod) addRepoRoot(rd repoDir) error {
 	if rd.err != nil {
 		return rd.err
 	}
-	root, plain := rd.root, rd.plain
+	root, plain := rm.knownRoot(rd.root), rd.plain
 	if r := rm.a.RepoFor(root); r != nil {
 		rm.a.SelectRepo(slices.Index(rm.a.Ws.Repos, r))
 		return nil
@@ -110,6 +110,25 @@ func (rm ReposMod) addRepoRoot(rd repoDir) error {
 		rm.a.Ws.Toast = i18n.Tf("已添加 %s（不是 Git 仓库）", r.Name)
 	}
 	return nil
+}
+
+// knownRoot 是仓库根 root 在列表、工作区文件里的写法（移除过的也算），没有就是 root：git 报的根解开了符号链接，
+// 和工作区里写的不一样时，只比字面会把同一个仓库加成两个、移除过的也换不回来。
+func (rm ReposMod) knownRoot(root string) string {
+	known := slices.Clone(rm.a.Ws.WsRoots)
+	for _, r := range rm.a.Ws.Repos {
+		known = append(known, r.Root)
+	}
+	fi, err := os.Stat(root)
+	if err != nil || slices.Contains(known, root) {
+		return root
+	}
+	for _, k := range known {
+		if kfi, err := os.Stat(k); err == nil && os.SameFile(fi, kfi) {
+			return k
+		}
+	}
+	return root
 }
 
 // RemoveRepo 把仓库从列表拿掉并关掉它的终端：工作区里的记成隐藏，
