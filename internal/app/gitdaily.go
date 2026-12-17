@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -185,14 +186,16 @@ func headMoved() string { return i18n.T("仓库的 HEAD 变了，这次没做；
 
 // verifyHead 在后台核对 root 当前的 HEAD 是否仍是 want；取消时返回 git.ErrCanceled，读不到或对不上时返回 staleMsg。
 func verifyHead(ctx context.Context, root, want, staleMsg string) error {
-	out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "HEAD")
-	if err != nil {
-		if errors.Is(err, git.ErrCanceled) || ctx.Err() != nil {
-			return git.ErrCanceled
-		}
-		return humanErr(staleMsg)
-	}
-	if strings.TrimSpace(string(out)) != want {
+	return verifyRef(ctx, root, "HEAD", want, staleMsg)
+}
+
+// verifyRef 同 verifyHead，核对的是引用 ref；want 可以是短哈希。
+func verifyRef(ctx context.Context, root, ref, want, staleMsg string) error {
+	out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "--end-of-options", ref)
+	switch {
+	case errors.Is(err, git.ErrCanceled) || ctx.Err() != nil:
+		return git.ErrCanceled
+	case err != nil || want == "" || !strings.HasPrefix(string(out), want):
 		return humanErr(staleMsg)
 	}
 	return nil
@@ -247,15 +250,23 @@ func (om OpsMod) UndoCommit(r *Repo) {
 }
 
 // PushForce 强制推送当前分支（git push --force-with-lease），先问：远程分支自从上次抓取后被别人推过就会被拒绝。
+// lease 照跑的时候抓到的算：问着的时候（或排在前面的）又抓取了，新抓到的别人的提交它拦不住，所以跑之前核对上游还是问的时候那个。
 func (om OpsMod) PushForce(r *Repo) {
 	if om.Blocked(PushForceWhy(r)) {
 		return
 	}
 	upstream := Upstream(r)
 	b, _ := CurrentBranch(r)
+	var check func(context.Context, string) error
+	if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return x.Remote && x.Name == upstream }); i >= 0 {
+		asked := r.Branches[i].Hash
+		check = func(ctx context.Context, root string) error {
+			return verifyRef(ctx, root, "refs/remotes/"+upstream, asked, i18n.Tf("%s 刚更新过，这次没推；看一眼再试", upstream))
+		}
+	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("强制推送 %s → %s？", b.Name, upstream)),
 		i18n.Tf("用 --force-with-lease：远程分支自从上次抓取后被别人改过就会被拒绝。本地领先 %d、落后 %d。", r.Status.Ahead, r.Status.Behind),
-		i18n.T("强制推送"), func() { om.RunOp(r, i18n.T("强制推送"), "push", "--force-with-lease") })
+		i18n.T("强制推送"), func() { om.runChecked(r, i18n.T("强制推送"), check, nil, "push", "--force-with-lease") })
 }
 
 // Sync 拉取再推送：按设置的拉取方式拉，成功了再推；拉取失败（冲突、不能快进）就停在那。

@@ -494,6 +494,26 @@ func TestPushForceLease(t *testing.T) {
 	if got := testutil.GitOut(t, remote, "rev-parse", "main"); got != repo.Git("rev-parse", "HEAD") {
 		t.Fatal("远程应是改写后的提交")
 	}
+
+	// 问着的时候别人又推了、这边也抓取了（排着的抓取、终端、别的工具）：--force-with-lease 照抓到的算，拦不住，
+	// 会盖掉问话里没算的那个提交
+	repo.Git("commit", "-q", "--amend", "-m", "base rewritten again")
+	refresh(a, r, wait)
+	a.Ops().PushForce(r)
+	wait("确认框", func() bool { return a.Win().Confirming() != nil })
+	other.Git("fetch", "-q", "origin")
+	other.Git("reset", "-q", "--hard", "origin/main")
+	other.Git("commit", "-q", "--allow-empty", "-m", "theirs 2")
+	other.Git("push", "-q", "origin", "main")
+	repo.Git("fetch", "-q", "origin")
+	a.Win().Accept()
+	wait("强制推送", idle(r))
+	if got := testutil.GitOut(t, remote, "log", "-1", "--format=%s", "main"); got != "theirs 2" {
+		t.Fatalf("盖掉了别人刚推的：%q", got)
+	}
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Msg != "origin/main 刚更新过，这次没推；看一眼再试" {
+		t.Fatalf("该说一声：%+v", a.Win().AlertShown())
+	}
 }
 
 // 同步：拉取成功再推送；拉取失败（不能快进）就停，不推；领先落后都是 0 只提示；没上游和推送一样。

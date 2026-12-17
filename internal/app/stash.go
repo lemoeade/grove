@@ -2,11 +2,9 @@ package app
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -56,17 +54,7 @@ func (gm GitMod) StashDrop(r *Repo, s git.Stash) {
 // 队列里排在前面的贮藏 / 弹出）可能挪了序号，按旧序号就弹出 / 丢掉了别的那条。
 func stashCheck(s git.Stash) func(ctx context.Context, root string) error {
 	return func(ctx context.Context, root string) error {
-		out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "--end-of-options", s.Ref)
-		if err != nil {
-			if errors.Is(err, git.ErrCanceled) || ctx.Err() != nil {
-				return git.ErrCanceled
-			}
-			return humanErr(i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
-		}
-		if strings.TrimSpace(string(out)) != s.Hash {
-			return humanErr(i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
-		}
-		return nil
+		return verifyRef(ctx, root, s.Ref, s.Hash, i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
 	}
 }
 

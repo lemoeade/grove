@@ -158,6 +158,7 @@
   "%s 先跑这种语言的格式化命令再存；失败了照样存，提示一次": "Saving with %s runs the language's format command first; if it fails, the file is saved anyway and you're told once",
   "%s 副本": "%s copy",
   "%s 副本 %d": "%s copy %d",
+  "%s 刚更新过，这次没推；看一眼再试": "%s has just been updated, so nothing was pushed; take a look and try again",
   "%s 又有了新的改动，这次没做；看一眼再试": "%s has new changes, so nothing was done; take a look and try again",
   "%s 又有了，覆盖它？": "%s exists again. Overwrite it?",
   "%s 回到 100%%": "%s goes back to 100%%",
