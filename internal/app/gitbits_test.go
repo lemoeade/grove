@@ -68,7 +68,7 @@ func TestStashExpand(t *testing.T) {
 	}
 	// 回车展开：先是"读取中…"
 	a.Git().EnterGitRow()
-	if !PanelOf(r).StashOpen[two.Hash] || !PanelOf(r).StashLoading(two.Hash) {
+	if !PanelOf(r).StashOpen[two.Hash] || !stashLoading(r, two.Hash) {
 		t.Fatalf("回车应展开: %v", PanelOf(r).StashOpen)
 	}
 	if rows := a.Git().GitRows(); rows[i+1].Kind != RowNote || rows[i+1].Title != "读取中…" {
@@ -146,7 +146,7 @@ func TestStashExpand(t *testing.T) {
 	// 收起再展开：读过的不再读，文件马上就在
 	a.Git().ToggleStash(r, two)
 	a.Git().ToggleStash(r, two)
-	if PanelOf(r).StashLoading(two.Hash) || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
+	if stashLoading(r, two.Hash) || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
 		t.Error("再展开读过的贮藏应马上有文件")
 	}
 
@@ -769,4 +769,10 @@ func TestDiscardAllOnlyAsked(t *testing.T) {
 // stashRead 是这条贮藏的文件读完了。
 func stashRead(r *Repo, hash string) func() bool {
 	return func() bool { _, ok := PanelOf(r).StashFiles[hash]; return ok }
+}
+
+// stashLoading 是这条贮藏展开着、文件还在读。
+func stashLoading(r *Repo, hash string) bool {
+	_, ok := PanelOf(r).StashFiles[hash]
+	return PanelOf(r).StashOpen[hash] && !ok
 }

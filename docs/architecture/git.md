@@ -433,7 +433,7 @@ far while there are more: it says there are no matching commits and still offers
 - Stashes (`app/stash.go`) can be expanded to show their files (untracked files of a `-u` stash are in `^3`). Several can
   be open per repo: `PanelOf(r).StashOpen` is a set of stash hashes and `PanelOf(r).StashFiles` caches the files read per hash (a
   stash's content never changes, so collapsing keeps it; `syncStashOpen` drops both for stashes that are gone). Open
-  without cached files means still loading (`StashLoading`); the "Loading…" note's row key includes the stash hash so two
+  without cached files means still loading; the "Loading…" note's row key includes the stash hash so two
   loading stashes don't collide.
   `ApplyStashFiles` uses `restore --source` to take just a few files, and asks first if those files have changes in the working tree or would overwrite an untracked or ignored one.
 
@@ -651,7 +651,7 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
   commits, and at most `RebaseLimit` 100 commits.
 - When it starts, it generates the todo: commits whose message changes (reword, or squashed together) are written as
   `pick` / `fixup` plus a line `exec git commit --amend -F <message file>`, so the whole rebase never opens an editor.
-- The todo is swapped in with `GIT_SEQUENCE_EDITOR=cp <file>` and run via `RunOpEnv`.
+- The todo is swapped in with `GIT_SEQUENCE_EDITOR=cp <file>` and run via `RunOpKeep`.
 - It won't start while the repository has write commands running or queued (they may move HEAD), and when its turn
   comes `rebaseCheck` makes sure HEAD hasn't moved since the wizard opened; otherwise the old todo would silently drop
   the new commits.

@@ -262,7 +262,7 @@ func (rm ReposMod) watchChanged(r *Repo, c watch.Change) {
 
 // watchStopped 是仓库的监听停了或没开起来：记进输出栏，之后靠切回窗口和 ⌘R 刷新。
 func (rm ReposMod) watchStopped(r *Repo, err error) {
-	if w := r.EndWatch(err); w != nil {
+	if w := r.EndWatch(); w != nil {
 		core.Spawn(func() { w.Close() }) // 等它的 goroutine 退出，别在主线程上等
 	}
 	if slices.Contains(rm.a.Ws.Repos, r) {
@@ -272,7 +272,7 @@ func (rm ReposMod) watchStopped(r *Repo, err error) {
 
 // unwatchAsync 停掉仓库 r 的监听与工作树监听；watcher.Close 放到后台，不阻塞主线程。
 func unwatchAsync(r *Repo) {
-	if w := r.EndWatch(nil); w != nil {
+	if w := r.EndWatch(); w != nil {
 		core.Spawn(func() { w.Close() })
 	}
 	r.Wt.StopWatch()

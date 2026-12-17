@@ -16,7 +16,6 @@ type background struct {
 	taskStamp string // Tasks 是按那几个文件的哪个样子扫的（tasks.Stamp）
 	watcher   *watch.Watcher
 	watching  bool            // 监听正在启动或在跑
-	watchErr  error           // 监听停了的原因（这时切回窗口会重读，⌘R 也行）
 	lastWhy   string          // 最近一次重读的原因（RefreshRepo 的 why）
 	again     string          // 正在读的时候又要重读：读完以这个原因再读一遍
 	loadStart time.Time       // 这一次读从什么时候开始（Loading 时才有意义）：界面读得快的不转圈
@@ -65,22 +64,16 @@ func (r *Repo) Watching() bool { return r.bg.watcher != nil }
 // WatchStarting 是监听正在启动或在跑（别再开一个）。
 func (r *Repo) WatchStarting() bool { return r.bg.watching }
 
-// WatchErr 是监听停了的原因（这时切回窗口会重读，⌘R 也行）。
-func (r *Repo) WatchErr() error { return r.bg.watchErr }
-
 // BeginWatch 记下监听开始启动（后台开好后 SetWatcher）。
-func (r *Repo) BeginWatch() { r.bg.watching, r.bg.watchErr = true, nil }
+func (r *Repo) BeginWatch() { r.bg.watching = true }
 
 // SetWatcher 放进后台开好的监听。
 func (r *Repo) SetWatcher(w *watch.Watcher) { r.bg.watcher = w }
 
-// EndWatch 是监听停了（err 不为 nil）或不要了：清掉，返回原来的监听（调用方关）。err 为 nil 时留着上一次停的原因。
-func (r *Repo) EndWatch(err error) *watch.Watcher {
+// EndWatch 是监听停了或不要了：清掉，返回原来的监听（调用方关）。
+func (r *Repo) EndWatch() *watch.Watcher {
 	w := r.bg.watcher
 	r.bg.watcher, r.bg.watching = nil, false
-	if err != nil {
-		r.bg.watchErr = err
-	}
 	return w
 }
 

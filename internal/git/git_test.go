@@ -771,9 +771,9 @@ func TestListed(t *testing.T) {
 	}
 }
 
-// RunOpEnv 的 env 接在默认的后面、同一个键后面的赢：GIT_SEQUENCE_EDITOR 换成 cp 写好的 todo，
+// RunOpKeep 的 env 接在默认的后面、同一个键后面的赢：GIT_SEQUENCE_EDITOR 换成 cp 写好的 todo，
 // git rebase -i 就照它做（这里把两个提交换了顺序、丢掉一个），全程不开编辑器。nil 的 env 和 RunOp 一样。
-func TestRunOpEnv(t *testing.T) {
+func TestRunOpKeepEnv(t *testing.T) {
 	r := testutil.NewRepo(t, "env")
 	for _, n := range []string{"a", "b", "c"} {
 		r.Write(n+".txt", n+"\n")
@@ -785,7 +785,7 @@ func TestRunOpEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	quoted := "'" + strings.ReplaceAll(todo, "'", `'\''`) + "'"
-	out, err := RunOpEnv(context.Background(), r.Root, "", []string{"GIT_SEQUENCE_EDITOR=cp " + quoted}, "rebase", "-i", "HEAD~2")
+	out, err := RunOpKeep(context.Background(), r.Root, "", []string{"GIT_SEQUENCE_EDITOR=cp " + quoted}, nil, "rebase", "-i", "HEAD~2")
 	if err != nil {
 		t.Fatalf("rebase -i：%v\n%s", err, out)
 	}
@@ -796,7 +796,7 @@ func TestRunOpEnv(t *testing.T) {
 		t.Errorf("丢掉的提交里的文件还在：%v", err)
 	}
 	// 默认的 GIT_SEQUENCE_EDITOR=true：todo 原样，什么都不变
-	if out, err := RunOpEnv(context.Background(), r.Root, "", nil, "rebase", "-i", "HEAD~1"); err != nil {
+	if out, err := RunOpKeep(context.Background(), r.Root, "", nil, nil, "rebase", "-i", "HEAD~1"); err != nil {
 		t.Fatalf("默认的 rebase -i：%v\n%s", err, out)
 	}
 	if got := r.Git("log", "--format=%s"); got != "c\na" {

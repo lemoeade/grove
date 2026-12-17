@@ -558,7 +558,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - `git merge --skip` does not exist; `cherry-pick --continue` fails when the resolution is empty ("is now empty"), and `rebase --continue` silently drops an empty commit.
 - `git rebase -i` returns 0 when it stops at an edit: `err == nil` in `o.done` after an interactive rebase does not mean the rebase is over. Check `git.ReadOngoing(gitDir) == git.Rebasing` first (on conflicts it exits non-zero; check this first anyway).
   - Commands on `exec` lines in the todo go through `sh`, so wrap paths with `shellQuote` (single quotes; an embedded single quote is written as "close quote, `\'`, reopen quote").
-  - `GIT_SEQUENCE_EDITOR` is passed to that one command only, through `Op.env` / `git.RunOpEnv` (appended after the default environment; a later value with the same name overrides the default). Never set it in the process environment.
+  - `GIT_SEQUENCE_EDITOR` is passed to that one command only, through `Op.env` / `git.RunOpKeep` (appended after the default environment; a later value with the same name overrides the default). Never set it in the process environment.
   - The todo and message files can't be deleted while the rebase is stopped (later exec lines still read them). Delete them only when the rebase ends (`followRebase` sees `Ongoing` leave `Rebasing`, then confirms once more with `ReadOngoing`).
 - Renames / copies in `--numstat -z` are not in one segment: a normal entry is `added\tdeleted\tpath\0`; for a rename
   the path field is empty and is followed by two more segments, `oldpath\0newpath\0`. Binary files show `-` / `-` for

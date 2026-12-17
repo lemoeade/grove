@@ -159,12 +159,6 @@ func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
 	})
 }
 
-// StashLoading 是这条贮藏展开着、文件还在读。
-func (p *RepoPanel) StashLoading(hash string) bool {
-	_, ok := p.StashFiles[hash]
-	return p.StashOpen[hash] && !ok
-}
-
 // syncStashOpen 在重读了贮藏列表之后：不在了的贮藏（弹出、丢弃）收起，读过的文件也扔掉。
 func syncStashOpen(r *Repo) {
 	p := PanelOf(r)

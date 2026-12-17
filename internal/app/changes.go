@@ -151,11 +151,8 @@ func (g *GitPanel) init(showWt, showStash bool) {
 
 func (g *GitPanel) selRef() *int { return &g.Sel }
 
-// clearChosen 清掉多选（仓库删了，键可能指着它）。
-func (g *GitPanel) clearChosen() { g.Chosen.Clear() }
-
 // clearChosen 清掉 Git 栏的多选（仓库删了，键可能指着它）。
-func (gm GitMod) clearChosen() { gm.a.Ws.Git.clearChosen() }
+func (gm GitMod) clearChosen() { gm.a.Ws.Git.Chosen.Clear() }
 
 // leaveWorktree 是工作树 wt 的历史不看了：Git 栏的选中停在它上面的话放开，回 true（调的人重新对一下选中）。
 func (gm GitMod) leaveWorktree(wt string) bool { return gm.a.Ws.Git.leaveWorktree(wt) }

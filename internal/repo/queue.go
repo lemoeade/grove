@@ -12,7 +12,7 @@ type Op struct {
 
 	Args  []string
 	Input string                      // 不空时从标准输入喂给命令（git apply 的补丁）
-	Env   []string                    // 接在默认环境和凭据提示的环境后面的（只有交互式变基用，见 git.RunOpEnv）
+	Env   []string                    // 接在默认环境和凭据提示的环境后面的（只有交互式变基用，见 git.RunOpKeep）
 	Then  func(out string)            // 成功后在主线程上跑
 	Done  func(out string, err error) // 有的话由它记输出、出提示（命令面板的 git 命令、全部抓取），代替默认的
 	// Check 有的话在排到它、命令跑之前（后台）先跑：返回错误就不跑命令，当作这条失败了。用来核对确认之后、排队期间
