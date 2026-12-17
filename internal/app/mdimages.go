@@ -27,7 +27,7 @@ import (
 
 // 这个文件是 Markdown 预览里的图片：本地文件、data: 地址、网上的（https，徽章、截图）。读好的放进一个进程级的缓存
 // （几个窗口、几个预览共用，按像素字节数挤），读的时候在后台 goroutine 里，读好了叫界面重画。
-// 带文字的 SVG（shields.io 那种徽章）mygo 画不了字，交给窗口的渲染器（internal/render，WebKit）画成位图。
+// SVG 由 mygo 画（带文字的徽章也是）；它解析不了的才交给窗口的渲染器（internal/render，WebKit）画成位图。
 
 // 图片的几个上限。
 const (
@@ -216,10 +216,9 @@ func (md MDMod) ImageSource(d *docs.Doc) func(string) (ui.ImageSource, float32, 
 	}
 }
 
-// imageKey 是缓存里认 u 的键：本地文件是绝对路径加修改时间和大小（经 1.5s TTL 缓存避免每帧主线程 stat / EvalSymlinks），
+// imageKey 是缓存里认 u 的键：本地文件是绝对路径加修改时间和大小（pathKey），
 // 网上的和 data: 的是地址本身。
 func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err error) {
-	images := md.a.W.Proc.shared.images
 	switch {
 	case hasPrefixFold(u, "data:"):
 		if len(u) > maxDataURLBytes {
@@ -237,54 +236,52 @@ func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err erro
 	case strings.Contains(u, "://"), hasPrefixFold(u, "file:"):
 		return "", false, errors.New(i18n.Tf("不支持的图片地址：%s", u))
 	}
-	pk := imgPathKey{root: root, dir: dir, u: u}
-	now := time.Now()
-	images.mu.Lock()
-	if v, ok := images.pathKeys[pk]; ok && now.Sub(v.checkedAt) < imagePathTTL {
-		images.mu.Unlock()
-		if v.err != nil {
-			return "", false, v.err
-		}
-		return v.key, false, nil
-	}
-	images.mu.Unlock()
+	key, err = md.a.W.Proc.shared.images.pathKey(imgPathKey{root: root, dir: dir, u: u})
+	return key, false, err
+}
 
-	val := imgPathVal{checkedAt: now}
-	p, err := localPath(root, dir, u)
+// pathKey 是本地图片 pk 的键，imagePathTTL 里看过的不再看磁盘（错也记着）。
+func (c *imageCache) pathKey(pk imgPathKey) (string, error) {
+	now := time.Now()
+	c.mu.Lock()
+	v, ok := c.pathKeys[pk]
+	c.mu.Unlock()
+	if ok && now.Sub(v.checkedAt) < imagePathTTL {
+		return v.key, v.err
+	}
+	v = imgPathVal{checkedAt: now}
+	v.key, v.err = statKey(pk) // 可能慢：不锁着
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pathKeys == nil {
+		c.pathKeys = map[imgPathKey]imgPathVal{}
+	}
+	if len(c.pathKeys) >= imagePathCacheMax {
+		maps.DeleteFunc(c.pathKeys, func(_ imgPathKey, v imgPathVal) bool { return now.Sub(v.checkedAt) >= imagePathTTL })
+		if len(c.pathKeys) >= imagePathCacheMax {
+			clear(c.pathKeys)
+		}
+	}
+	pk.u = strings.Clone(pk.u) // 同 PreviewImage 的键
+	c.pathKeys[pk] = v
+	return v.key, v.err
+}
+
+// statKey 看磁盘：绝对路径加修改时间和大小。
+func statKey(pk imgPathKey) (string, error) {
+	p, err := localPath(pk.root, pk.dir, pk.u)
 	if err != nil {
-		val.err = err
-	} else {
-		fi, serr := os.Stat(p)
-		switch {
-		case serr != nil:
-			val.err = serr
-		case !fi.Mode().IsRegular():
-			val.err = files.ErrNotRegular
-		default:
-			val.key = fmt.Sprintf("%s|%d|%d", p, fi.ModTime().UnixNano(), fi.Size())
-		}
+		return "", err
 	}
-	images.mu.Lock()
-	if images.pathKeys == nil {
-		images.pathKeys = map[imgPathKey]imgPathVal{}
+	fi, err := os.Stat(p)
+	switch {
+	case err != nil:
+		return "", err
+	case !fi.Mode().IsRegular():
+		return "", files.ErrNotRegular
 	}
-	if len(images.pathKeys) >= imagePathCacheMax {
-		for k, v := range images.pathKeys {
-			if now.Sub(v.checkedAt) >= imagePathTTL {
-				delete(images.pathKeys, k)
-			}
-		}
-		if len(images.pathKeys) >= imagePathCacheMax {
-			clear(images.pathKeys)
-		}
-	}
-	pk.u = strings.Clone(u) // 同 PreviewImage 的键
-	images.pathKeys[pk] = val
-	images.mu.Unlock()
-	if val.err != nil {
-		return "", false, val.err
-	}
-	return val.key, false, nil
+	return fmt.Sprintf("%s|%d|%d", p, fi.ModTime().UnixNano(), fi.Size()), nil
 }
 
 // hasPrefixFold 是 s 以 prefix 开头（不分大小写）。
