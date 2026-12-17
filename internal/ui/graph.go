@@ -98,15 +98,7 @@ func laneColors(t *wui.Theme) laneSet {
 	return ls
 }
 
-// laneColor 是泳道 lane 的颜色；选中的行（实心的强调色底）上一律 AccentText。
-func laneColor(t *wui.Theme, lane int, sel bool) style.Color {
-	if sel {
-		return t.AccentText
-	}
-	return laneColors(t).of(t, lane, sel)
-}
-
-// of 是这套颜色里泳道 lane 的颜色（同 laneColor；一行里画好几条线时先算一次 laneColors 再挨个取）。
+// of 是这套颜色里泳道 lane 的颜色；选中的行（实心的强调色底）上一律 AccentText。
 func (ls laneSet) of(t *wui.Theme, lane int, sel bool) style.Color {
 	if sel {
 		return t.AccentText

@@ -276,7 +276,7 @@ func (p *stickyPins) target(l stickyLayer) int {
 // stickyShadow 是吸顶栈底下的阴影：浅色同编辑器的粘性滚动（shadowLow）；深色底本来就暗，黑 12% 看不出来，加深到 45%。
 func stickyShadow(t *wui.Theme) style.Attr {
 	if t.Dark {
-		return shadow(0, 2, 6, 0, style.RGBA(0, 0, 0, 0.45))
+		return shadow(2, 6, style.RGBA(0, 0, 0, 0.45))
 	}
 	return shadowLow()
 }

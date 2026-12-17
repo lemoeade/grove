@@ -33,8 +33,6 @@ type dialogOpts struct {
 	Enter    func()
 	// Single 是只有一个按钮（出错 / 提示的"好"）：没有可取消的，底部提示写成"Esc / ⏎ 好"
 	Single bool
-	// Keep（可以没有）为真时 Esc、点遮罩关不掉
-	Keep func() bool
 }
 
 // 对话框的尺寸（设计稿 C 居中精修）。
@@ -56,7 +54,7 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 		w = dlgWidth
 	}
 	size := wui.Current().Size()
-	open := dialogOpen(cancel, o.Keep)
+	open := dialogOpen(cancel)
 	wui.DialogBase(open, func(back, panel wui.Element) {
 		// 居中在去掉底下 20% 的那块里：矮的确认框顶边落在窗高三成左右，高的表单照样放得下
 		back.Style(style.Background(style.RGBA(0, 0, 0, dlgShade(t))), style.Dynamic(func() style.Attr {
@@ -245,16 +243,12 @@ func dlgCommand[V wui.StringValue](s V) {
 }
 
 // dialogOpen 是一个开着的对话框的 open：它在应用的栈里（Dialogs）才建，所以一开始就是真；Esc、点遮罩把它置假时跑
-// cancel，由应用从栈里拿掉。keep（可以没有）为真时不让关（正在跑的活儿）。
-func dialogOpen(cancel func(), keep func() bool) *wui.Signal[bool] {
+// cancel，由应用从栈里拿掉。
+func dialogOpen(cancel func()) *wui.Signal[bool] {
 	open := wui.NewSignal(true)
 	done := act(cancel)
 	wui.Watch(open.Get, func(v, _ bool) {
-		switch {
-		case v:
-		case keep != nil && keep():
-			open.Set(true)
-		default:
+		if !v {
 			done()
 		}
 	})

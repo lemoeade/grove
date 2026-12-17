@@ -119,6 +119,14 @@ func zoomStatus(set *workspace.Settings, setZoom func(p int), zoomReset func()) 
 // reposSum 是 reposSummary 的结果。
 type reposSum struct{ text, bad, tip string }
 
+// line 是 text 和 bad 连成一行。
+func (s reposSum) line() string {
+	if s.text == "" || s.bad == "" {
+		return s.text + s.bad
+	}
+	return s.text + " · " + s.bad
+}
+
 // reposSummary 是状态栏左边所有仓库的总况：text 如 "4 个仓库 · 2 个有改动 · 1 个要推送 · infra 合并中"，
 // 只有一个仓库时是它的 changeSummary（再加上合并中之类）；bad 是读取失败的（红字，"1 个读取失败"），
 // tip 是每个仓库一行的明细。不是 git 仓库的文件夹不算；一个都没有时三个都空。
@@ -192,17 +200,6 @@ func reposSummary(repos []*app.Repo) reposSum {
 	return reposSum{strings.Join(parts, " · "), bad, strings.Join(lines, "\n") + "\n" + app.Tip(i18n.T("点了打开 Git 栏"), "view.git")}
 }
 
-// joinNonEmpty 用 sep 接起 parts 里不空的几段。
-func joinNonEmpty(sep string, parts ...string) string {
-	var out []string
-	for _, p := range parts {
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return strings.Join(out, sep)
-}
-
 // changeSummary 是 "冲突 1 · 已暂存 2 · 未暂存 4"（未暂存含未跟踪的，和 Git 栏的分组一样），没有改动时是 "工作区干净"。
 func changeSummary(st git.Status) string {
 	var parts []string
@@ -230,7 +227,7 @@ func reposStatus(sum func() reposSum, open func()) {
 	v := read(sum)
 	wui.Show(func() bool { return v.Get().text != "" || v.Get().bad != "" }, func() {
 		wui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0), style.Shrink(1), style.Cursor(style.CursorPointer), style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text))).
-			Label(func() string { return i18n.Tf("所有仓库：%s", joinNonEmpty(" · ", v.Get().text, v.Get().bad)) }).
+			Label(func() string { return i18n.Tf("所有仓库：%s", v.Get().line()) }).
 			Tooltip(func() string { return v.Get().tip }).OnClick(open).Children(func() {
 			wui.Show(func() bool { return v.Get().text != "" }, func() {
 				wui.Text(func() string { return v.Get().text }).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))

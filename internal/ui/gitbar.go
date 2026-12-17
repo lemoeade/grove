@@ -94,7 +94,7 @@ type gitPress struct {
 // gitList 是 Git 栏的列表：所有仓库的段头、横幅、工作树、提交框、分组、变更和贮藏在一个虚拟列表里。
 func (p *gitPanel) gitList() {
 	items := gitItems(p.git.GitRows)
-	lk, list := sideList(p.win.Settings(), items, app.ChangeRow.Key, func(lk *listLook, cr app.ChangeRow, row wui.ListRow) {
+	lk, list := sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListChanges), items, app.ChangeRow.Key, func(lk *listLook, cr app.ChangeRow, row wui.ListRow) {
 		p.lk = lk
 		p.gitRow(row, cr)
 	})
@@ -111,7 +111,7 @@ func (p *gitPanel) gitList() {
 		}
 		return app.ChangeKey{}
 	}
-	list.Header(func(cr app.ChangeRow) bool { return cr.Kind == app.RowRepo }).RowLabel(gitRowLabel).TrackScroll(wsOf(p.win, p.wsp).scroll(app.ListChanges))
+	list.Header(func(cr app.ChangeRow) bool { return cr.Kind == app.RowRepo }).RowLabel(gitRowLabel)
 	// 右键不改选中：没选中的那行的菜单只对它（MenuChanges）
 	list.Select(sel).SelectMany(chosen).DragSelect().MenuKeepsSelection()
 	list.ObserveInput(func(ev wui.InputEvent) {

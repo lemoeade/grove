@@ -536,12 +536,6 @@ func lspFiles(in app.LSPServerInfo) string {
 	return strings.Join(in.Exts, " ")
 }
 
-// OpenSettingsPage 打开设置窗口（开着的拿到前面），翻到名为 page 的那一页（中文原文）。
-func OpenSettingsPage(proc *app.Process, exec func(id string), page string) {
-	proc.WantSettingsPage(page) // 设置窗口下一帧取走（app.Process.TakeSettingsPage）
-	exec("app.settings")
-}
-
 // ---- 自定义服务器 ----
 
 // lspForm 是自定义服务器展开后（或添加表里）正在填的四个框；base 是上次从设置里取的样子（别处改了设置、

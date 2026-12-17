@@ -59,7 +59,7 @@ func rebaseList(set *workspace.Settings, actOps app.OpsMod, p *docs.RebasePlan) 
 		return out
 	})
 	locked := read(func() bool { return p.Running || p.Stopped })
-	_, list := sideList(set, keys, func(h string) string { return h }, func(lk *listLook, h string, row wui.ListRow) {
+	_, list := sideList(set, wui.NewScrollState(), keys, func(h string) string { return h }, func(lk *listLook, h string, row wui.ListRow) {
 		lk.row(row, func() { rebaseRow(actOps, p, h, locked, lk.on(row)) })
 	})
 	sel := wui.NewSignal(hash(p.Sel))

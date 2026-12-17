@@ -78,12 +78,11 @@ func TestFileIcons(t *testing.T) {
 	if g := fileKindOf("a.go").tint; lum(g.color(dark)) <= lum(g.color(light)) {
 		t.Errorf("Go 的颜色深色主题下没有更亮：%v / %v", g.color(light), g.color(dark))
 	}
-	if fileColor(light, "a.pdf", false) == fileColor(light, "a.md", false) {
+	if fileKindOf("a.pdf").tint.color(light) == fileKindOf("a.md").tint.color(light) {
 		t.Error("pdf 和 md 颜色一样")
 	}
-	// 不认识的就是原来的灰；选中行一律 AccentText
-	if fileColor(light, "a.xyz", false) != light.TextMuted || fileColor(light, "a.go", true) != light.AccentText {
-		t.Error("默认颜色或选中颜色不对")
+	if fileKindOf("a.xyz").tint.color(light) != light.TextMuted {
+		t.Error("不认识的不是灰的")
 	}
 
 	// 类别色不超过 10 个（不是每种语言一个色）

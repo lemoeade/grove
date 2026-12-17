@@ -64,32 +64,32 @@ const (
 
 // 阴影配方：el.Style(shadowXxx())。
 // 卡片和分段（贴着底的一层）最轻，浮条、提示、菜单、对话框一层比一层重。
-func shadow(x, y, blur, spread float32, c style.Color) style.Attr {
-	return style.Shadow(style.BoxShadow{X: x, Y: y, Blur: blur, Spread: spread, Color: c})
+func shadow(y, blur float32, c style.Color) style.Attr {
+	return style.Shadow(style.BoxShadow{Y: y, Blur: blur, Color: c})
 }
 
 func shadowCard() style.Attr { // 卡片（浅色才加）
-	return shadow(0, 1, 2, 0, style.RGBA(0, 0, 0, 0.06))
+	return shadow(1, 2, style.RGBA(0, 0, 0, 0.06))
 }
 
 func shadowRaised() style.Attr { // 分段标签里选中的那段
-	return shadow(0, 1, 2, 0, style.RGBA(0, 0, 0, 0.10))
+	return shadow(1, 2, style.RGBA(0, 0, 0, 0.10))
 }
 
 func shadowLow() style.Attr { // 贴着内容的一层：编辑器的粘性滚动、文件树吸顶栈（浅色）、分屏格的 ×
-	return shadow(0, 2, 6, 0, style.RGBA(0, 0, 0, 0.12))
+	return shadow(2, 6, style.RGBA(0, 0, 0, 0.12))
 }
 
 func shadowTip() style.Attr { // 提示框（tipStyle）
-	return shadow(0, 2, 8, 0, style.RGBA(0, 0, 0, 0.2))
+	return shadow(2, 8, style.RGBA(0, 0, 0, 0.2))
 }
 
 func shadowFloat() style.Attr { // 浮在面板上的条和卡片：终端的查找条、退出条、编辑器里的速览
-	return shadow(0, 4, 12, 0, style.RGBA(0, 0, 0, 0.18))
+	return shadow(4, 12, style.RGBA(0, 0, 0, 0.18))
 }
 
 func shadowDialog() style.Attr { // 对话框、命令面板
-	return shadow(0, 12, 32, 0, style.RGBA(0, 0, 0, 0.22))
+	return shadow(12, 32, style.RGBA(0, 0, 0, 0.22))
 }
 
 // tipStyle 是提示框统一的样子：主题 Inverse 的底和字（Grove 风格是反色的，VS Code 风格是浮层的浅底加一道框）、圆角、
@@ -546,16 +546,11 @@ func underBackdrop(set *workspace.Settings, el wui.Element) {
 }
 
 // sideList 是侧栏的列表（文件树、搜索结果、Git 栏）：选中行左右内缩 4、圆角 5（Finder 侧栏那样），样子见 listLook。
-// 行函数里先 lk.row。
+// 行函数里先 lk.row。滚到哪记在 st 里（wsView.scroll：换页、收起侧栏再回来还在那里）。
 //
 // 滚动（issue #58）：鼠标滚轮一格走一个行高（mygo 一行是 40，等于 1.67 个树行，加速后一次好几行，一顿一顿的），往累计的
 // 目标滑（uikit.SideScroll）；触控板（precise）的照旧交给 mygo。
-func sideList[T any, K comparable, V wui.ListValue[T]](set *workspace.Settings, items V, key func(T) K, row func(lk *listLook, it T, r wui.ListRow)) (*listLook, *wui.ListElement[T, K]) {
-	return sideListAt(set, wui.NewScrollState(), items, key, row)
-}
-
-// sideListAt 是滚动位置记在 st 里的 sideList（wsView.scroll：换页、收起侧栏再回来还在那里）。
-func sideListAt[T any, K comparable, V wui.ListValue[T]](set *workspace.Settings, st *wui.ScrollState, items V, key func(T) K, row func(lk *listLook, it T, r wui.ListRow)) (*listLook, *wui.ListElement[T, K]) {
+func sideList[T any, K comparable, V wui.ListValue[T]](set *workspace.Settings, st *wui.ScrollState, items V, key func(T) K, row func(lk *listLook, it T, r wui.ListRow)) (*listLook, *wui.ListElement[T, K]) {
 	lk := newListLook(set, sideRowRadius())
 	s := &uikit.SideScroll{S: st}
 	var list *wui.ListElement[T, K]

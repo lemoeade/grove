@@ -484,7 +484,7 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs
 	}, func(a, b []searchItem) bool { return false })
 	row := searchRow{set: win.Settings(), proc: win.Proc, st: st, act: actSearch, repos: actApp,
 		replacing: read(func() bool { return st.Replacing }), can: read(func() bool { return st.Replacing && st.CanReplace() })}
-	_, list := sideListAt(win.Settings(), wsOf(win, wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
+	_, list := sideList(win.Settings(), wsOf(win, wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
 
 	// 应用记的是行号，列表记的是键
 	sel := wui.NewSignal(searchRowKey{})

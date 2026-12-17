@@ -73,10 +73,7 @@ func (p *startView) page() {
 			wui.Column().Style(s.Gap(22), s.MaxWidth(620), s.Grow(1), s.MinWidth(0)).Children(func() {
 				wui.Column().Style(s.Gap(4)).Children(func() {
 					wui.Text(read(p.wsp.WsName)).Style(s.FontSize(20), s.FontWeight(650), s.SingleLine(true))
-					wui.Text(read(func() string {
-						sum := reposSummary(p.wsp.Repos)
-						return joinNonEmpty(" · ", sum.text, sum.bad)
-					})).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
+					wui.Text(read(func() string { return reposSummary(p.wsp.Repos).line() })).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
 				})
 				startSection(i18n.T("有改动的文件"), p.changes, p.changesOfRepos)
 				startSection(i18n.T("最近打开"), p.recent, func() { p.rows(p.recent) })

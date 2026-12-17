@@ -90,7 +90,7 @@ func edCompletions(d *docs.Doc) []text.Completion {
 		return nil
 	}
 	m := &edViewOf(d).compl
-	if k := (complKey{of: cl, ver: d.Buf.Version(), caret: cur, items: len(cl.Items)}); m.key != k {
+	if k := (complKey{of: cl, ver: d.Buf.Version(), caret: cur}); m.key != k {
 		m.key, m.list = k, cl.Items
 		if cur > cl.Start {
 			m.list = complFilter(cl.Items, d.Buf.Slice(cl.Start, cur))
@@ -114,7 +114,6 @@ type complKey struct {
 	of    *docs.Completions
 	ver   uint64
 	caret int
-	items int
 }
 
 // complFilter 是 items 里对得上 typed 的：开头对得上的在前，字按顺序出现的在后，各自保持原来的先后。

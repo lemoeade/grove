@@ -238,7 +238,7 @@ func refChip(m refMark, lane int, tight bool, on func() bool) {
 		bg, fg, icon = t.Accent.Alpha(0.12), t.Accent, t.Accent
 	}
 	if lane > 0 {
-		icon = laneColor(t, lane, false)
+		icon = laneColors(t).of(t, lane, false)
 		bg = icon.Alpha(0.16)
 	}
 	maxW := float32(histChipMax)

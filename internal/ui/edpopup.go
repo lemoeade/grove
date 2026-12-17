@@ -52,6 +52,12 @@ func (p *popup) put(r wui.Rect) {
 	}
 }
 
+// edCard 是浮在编辑器上的一张空卡（补全列表、它的文档、提示），内容和边距调用方加。
+func edCard() wui.Element {
+	return frostFill(wui.Column().Style(s.Radius(ctlRadius), s.Overflow(s.Clip)), widgetBg(theme())).
+		Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat())
+}
+
 func (p *edPopups) build() {
 	p.layer = observe(wui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Overflow(s.Clip)).PassThrough(true).Placer(p))
 	p.layer.Children(func() {
@@ -179,7 +185,7 @@ func (p *edPopups) complBox(area wui.Rect) (complBox, bool) {
 	return b, true
 }
 
-// complRow 是补全列表里露着的一行：i 是第几项，rowH 是行高；rich 是列表里有语言服务器给的项，srv 是这一项就是，info 是它的说明。
+// complRow 是补全列表里露着的一行：i 是第几项，rowH 是行高；rich 是露着的里有语言服务器给的项，srv 是这一项就是，info 是它的说明。
 type complRow struct {
 	i             int
 	label, detail string
@@ -198,13 +204,15 @@ func (p *edPopups) complRows() []complRow {
 	}
 	list, sel := edCompletions(d), app.PopupsOf(d).Compl.Sel
 	first := min(max(0, sel-box.rows+1), len(list)-box.rows)
-	infos, rich := edComplInfosRange(p.w.lsp, d, list, first, first+box.rows, sel)
-	rows := make([]complRow, box.rows)
+	rows, rich := make([]complRow, box.rows), false
 	for k := range rows {
-		i := first + k
-		it := list[i]
-		in, srv := infos[i]
-		rows[k] = complRow{i: i, label: it.Label, detail: it.Detail, kind: it.Kind, rich: rich, srv: rich && srv, info: in.Row(), rowH: box.rowH}
+		it := list[first+k]
+		in, srv := p.w.lsp.CompletionInfo(d, it)
+		rows[k] = complRow{i: first + k, label: it.Label, detail: it.Detail, kind: it.Kind, srv: srv, info: in.Row(), rowH: box.rowH}
+		rich = rich || srv
+	}
+	for k := range rows {
+		rows[k].rich = rich
 	}
 	return rows
 }
@@ -215,8 +223,7 @@ func (p *edPopups) buildList() {
 	rows := readList(p.complRows)
 	wui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		t := theme()
-		card := frostFill(wui.Column().Style(s.Padding(3), s.Radius(ctlRadius), s.Overflow(s.Clip)), widgetBg(t)).
-			Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat())
+		card := edCard().Style(s.Padding(3))
 		p.list.show(card)
 		card.Children(func() {
 			wui.For(rows, func(r complRow) int { return r.i }, func(r complRow) {
@@ -261,9 +268,7 @@ func (p *edPopups) docInfo() app.CompletionInfo {
 	if len(list) == 0 {
 		return app.CompletionInfo{}
 	}
-	if items, _ := p.w.lsp.LSPCompletions(d); items == nil {
-		return app.CompletionInfo{}
-	}
+
 	in, _ := p.w.lsp.CompletionInfo(d, list[max(0, app.PopupsOf(d).Compl.Sel)])
 	return in.Card()
 }
@@ -297,9 +302,8 @@ func (p *edPopups) buildTip(k tipKey) {
 	if k.tip == nil {
 		return
 	}
-	w, t, font := p.w, theme(), p.w.md.EditorFont()
-	card := frostFill(wui.Column().Style(s.Padding(6, 8), s.Gap(4), s.Radius(ctlRadius), s.Overflow(s.Clip)), widgetBg(t)).
-		Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat())
+	w, font := p.w, p.w.md.EditorFont()
+	card := edCard().Style(s.Padding(6, 8), s.Gap(4))
 	p.tip.show(card)
 	if k.signed {
 		edSigCard(card, font, k.sig)

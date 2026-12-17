@@ -185,14 +185,6 @@ func fileKindOf(name string) fileKind {
 	return fileKind{icon: iconFile, tint: tintMuted}
 }
 
-// fileColor 是文件 name 的图标在主题 t 下的颜色；onAccent（这一行画在实心的强调色底上）时一律 AccentText。
-func fileColor(t *wui.Theme, name string, onAccent bool) s.Color {
-	if onAccent {
-		return t.AccentText
-	}
-	return fileKindOf(name).tint.color(t)
-}
-
 // 彩色底块（默认）：size 见方、圆角 size × tileRadius 的块，填图形颜色的 tileAlpha（深色主题 tileAlphaDark，
 // 灰的那类 tileFaint）；上面的线性图标 size × tileIcon（取整到 2 倍屏的整像素居中）。在实心选中块上图形是 AccentText、底块是它的 tileOnAccent。
 const (
@@ -275,11 +267,12 @@ func fileGlyph(set *workspace.Settings, name string, on func() bool) wui.Element
 func fileGlyphSize(set *workspace.Settings, name string, on func() bool, dim bool, size float32) wui.Element {
 	t := theme()
 	if set.TreeIconsPlain {
-		plain, accent := fileColor(t, name, false), t.AccentText
+		k := fileKindOf(name)
+		plain, accent := k.tint.color(t), t.AccentText
 		if dim {
 			plain, accent = t.TextMuted, t.AccentText.Alpha(0.75)
 		}
-		return wui.Icon(fileKindOf(name).icon).Style(s.FontSize(size), s.NoShrink(true), onColor(on, plain, accent))
+		return wui.Icon(k.icon).Style(s.FontSize(size), s.NoShrink(true), onColor(on, plain, accent))
 	}
 	g := fileGlyphOf(t, name, false, dim, size)
 	box := wui.Row().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(g.radius), s.Align(s.Center), s.Justify(s.Center))
@@ -414,18 +407,12 @@ func folderKindOf(dirs []string) (k folderKind, ok bool) {
 	return folderKind{icons: plainFolder}, false
 }
 
-// folderColor 是彩色底块风格里目录的颜色：k、ok 是 folderKindOf 认的，表里有的按名字，没有的（ok 为假）灰；被忽略的更淡；
-// on（实心选中块上）是 AccentText。
-func folderColor(t *wui.Theme, k folderKind, ok, ignored, on bool) s.Color {
+// folderColor 是彩色底块风格里目录的颜色：k、ok 是 folderKindOf 认的，表里有的按名字，没有的（ok 为假）灰；被忽略的更淡。
+func folderColor(t *wui.Theme, k folderKind, ok, ignored bool) s.Color {
 	switch {
-	case on && ignored:
-		return t.AccentText.Alpha(0.75)
-	case on:
-		return t.AccentText
 	case ignored:
 		return t.TextMuted.Alpha(0.5)
-	}
-	if ok {
+	case ok:
 		return k.tint.color(t)
 	}
 	return t.TextMuted.Alpha(0.8)
@@ -446,7 +433,7 @@ func folderGlyph(set *workspace.Settings, dirs []string, open, ignored bool, on 
 			plain = t.TextMuted.Alpha(0.6)
 		}
 	} else {
-		ic, plain = folderInk(t, dirs, open, ignored, false)
+		ic, plain = folderInk(t, dirs, open, ignored)
 	}
 	accent := t.AccentText
 	if ignored {
@@ -456,13 +443,13 @@ func folderGlyph(set *workspace.Settings, dirs []string, open, ignored bool, on 
 }
 
 // folderInk 是彩色底块风格里目录的图形和颜色（folderGlyph 画的）：类别只认一遍，文件树每帧每行都要。
-func folderInk(t *wui.Theme, dirs []string, open, ignored, on bool) (*wui.SVG, s.Color) {
+func folderInk(t *wui.Theme, dirs []string, open, ignored bool) (*wui.SVG, s.Color) {
 	k, ok := folderKindOf(dirs)
 	ic := k.icons.closed
 	if open {
 		ic = k.icons.open
 	}
-	return ic, folderColor(t, k, ok, ignored, on)
+	return ic, folderColor(t, k, ok, ignored)
 }
 
 // onColor 是平时 c、画在强调色底上（on）时 accent 的字色。

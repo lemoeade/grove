@@ -34,9 +34,6 @@ func WheelRows(dy float32) float32 {
 	return float32(r)
 }
 
-// Gliding 报滚轮的滑动还在路上。
-func (s *SideScroll) Gliding() bool { return s.S.Scrolling() }
-
 // Attach 让 list 照 s 滚，滚轮由包着它的 box 接（它先听到，不接的才轮到列表；直接挂在列表上会把列表自己的滚动整个换掉，
 // 触控板就不动了）。rowH 是一行多高，滚的时候问。
 func (s *SideScroll) Attach(box, list ui.Element, rowH func() float32) {
