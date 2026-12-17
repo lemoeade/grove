@@ -8,6 +8,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -71,23 +72,12 @@ func TestStartPage(t *testing.T) {
 	if tt.HasText("最近打开") {
 		t.Fatal("开了文件以后起始页应让给编辑器")
 	}
-}
 
-// 点一行有改动的文件开它的 Diff。
-func TestStartPageClickChange(t *testing.T) {
-	alpha := testutil.NewRepo(t, "alpha")
-	alpha.Write("a.txt", "a\n")
-	alpha.Commit("初始提交")
-	alpha.Write("a.txt", "a2\n")
-	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root), "")
-	uitest.SetBottomBar(a, false)
-	winOf(a.W).bareStart = false
-	a.Repos().RefreshRepo(uitest.Repos(a)[0], app.WhyManual)
-	wait("仓库的状态", uitest.AllLoaded(a))
+	a.Exec("file.closeAll")
 	tt.Frame()
 	mustClick(t, tt, "alpha/a.txt")
 	tt.Frame()
-	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "a.txt" {
+	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "a.txt" || uitest.Kind(d) != docs.Diff {
 		t.Fatalf("点了应开 a.txt 的 Diff：%+v", d)
 	}
 	if tt.HasText("有改动的文件") {
