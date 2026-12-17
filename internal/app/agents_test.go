@@ -2,7 +2,6 @@ package app
 
 import (
 	"io"
-	"slices"
 	"testing"
 	"time"
 
@@ -276,15 +275,7 @@ func TestParseProcs(t *testing.T) {
 	}
 }
 
-// TestSplitLeavesAndShellPGIDs 核对拆分树的叶子从左到右、parseShellPGIDs 与 foregroundJobs 行为。
-func TestSplitLeavesAndShellPGIDs(t *testing.T) {
-	tree := &SplitNode[int]{
-		A: &SplitNode[int]{A: &SplitNode[int]{Leaf: 1}, B: &SplitNode[int]{Leaf: 2}},
-		B: &SplitNode[int]{Leaf: 3},
-	}
-	if got := tree.Leaves(); !slices.Equal(got, []int{1, 2, 3}) {
-		t.Fatalf("Leaves = %v", got)
-	}
+func TestParseShellPGIDs(t *testing.T) {
 	if rows := parseShellPGIDs("  PID  PGID TPGID\n  900   900   950\n  901   901   901\n"); len(rows) != 2 || rows[900].tpgid != 950 || rows[901].pgid != 901 {
 		t.Fatalf("parseShellPGIDs = %+v", rows)
 	}

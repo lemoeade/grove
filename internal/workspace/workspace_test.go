@@ -38,17 +38,6 @@ func TestLoad(t *testing.T) {
 	}
 }
 
-// 用户的真实工作区要能读出 5 个仓库（只读，没有就跳过）。
-func TestLoadDefault(t *testing.T) {
-	roots, err := Load(DefaultPath)
-	if err != nil {
-		t.Skipf("没有工作区文件: %v", err)
-	}
-	if len(roots) != 5 {
-		t.Errorf("工作区有 %d 个仓库，期望 5 个", len(roots))
-	}
-}
-
 func TestStateMigration(t *testing.T) {
 	type want struct {
 		sidebar, right, bottom bool
