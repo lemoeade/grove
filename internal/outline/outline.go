@@ -92,11 +92,15 @@ func Ext(language string) string { return exts[language] }
 // Supported 是 name 这种文件有没有大纲。
 func Supported(name string) bool { return lang(name) != nil }
 
-// Parse 是 name 这个文件（文字 text）的大纲：没有大纲的语言、超过 MaxBytes 的文本为 nil。
+// Parse 是 name 这个文件（文字 text）的大纲：没有大纲的语言、超过 MaxBytes 的文本为 nil。行号和缓冲区的一样：
+// \r\n、单独的 \r（老 Mac 的文件）也各是一行。
 func Parse(name, text string) []Symbol {
 	p := lang(name)
 	if p == nil || len(text) > MaxBytes {
 		return nil
+	}
+	if strings.Contains(text, "\r") { // 磁盘上的原文；缓冲区里的已经都是 \n
+		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	}
 	return Cap(p(text))
 }
