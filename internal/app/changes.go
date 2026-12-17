@@ -669,32 +669,31 @@ func (gm GitMod) syncChangeSel() {
 
 // docChangeRow 是 syncChangeSel 要选中的行（见它的说明），没有为 -1。
 func (gm GitMod) docChangeRow(rows []ChangeRow) int {
-	d := gm.ed().CurrentDoc()
-	if gm.a.Ws.Git.wt != "" {
-		if d == gm.a.Ws.Git.wtDoc {
-			if i := slices.IndexFunc(rows, func(cr ChangeRow) bool {
-				return cr.Kind == RowWorktree && cr.Wt.Path == gm.a.Ws.Git.wt
-			}); i >= 0 {
-				return i
-			}
+	g, d := &gm.a.Ws.Git, gm.ed().CurrentDoc()
+	// 停在工作树、贮藏、未跟踪目录上的：当前标签还是停下时那个 at、那一行还在，就不跟着标签走
+	held := func(at *docs.Doc, is func(ChangeRow) bool) int {
+		if d != at {
+			return -1
 		}
-		gm.a.Ws.Git.wt = ""
+		return slices.IndexFunc(rows, is)
 	}
-	if gm.a.Ws.Git.stash != "" {
-		if d == gm.a.Ws.Git.stashDoc {
-			if i := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowStash && cr.Stash.Hash == gm.a.Ws.Git.stash }); i >= 0 {
-				return i
-			}
+	if g.wt != "" {
+		if i := held(g.wtDoc, func(cr ChangeRow) bool { return cr.Kind == RowWorktree && cr.Wt.Path == g.wt }); i >= 0 {
+			return i
 		}
-		gm.a.Ws.Git.stash = ""
+		g.wt = ""
 	}
-	if gm.a.Ws.Git.dir != (ChangeKey{}) {
-		if d == gm.a.Ws.Git.dirDoc {
-			if i := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Key() == gm.a.Ws.Git.dir }); i >= 0 {
-				return i
-			}
+	if g.stash != "" {
+		if i := held(g.stashDoc, func(cr ChangeRow) bool { return cr.Kind == RowStash && cr.Stash.Hash == g.stash }); i >= 0 {
+			return i
 		}
-		gm.a.Ws.Git.dir = ChangeKey{}
+		g.stash = ""
+	}
+	if g.dir != (ChangeKey{}) {
+		if i := held(g.dirDoc, func(cr ChangeRow) bool { return cr.Key() == g.dir }); i >= 0 {
+			return i
+		}
+		g.dir = ChangeKey{}
 	}
 	switch {
 	case d == nil:
