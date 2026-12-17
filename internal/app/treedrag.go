@@ -339,12 +339,12 @@ func (tr TreeMod) DropFiles(paths []string, r *Repo, dir string) {
 	for _, p := range paths {
 		p = filepath.Clean(p)
 		if files.HasDotGit(filepath.Base(p)) {
-			tr.a.Ws.Toast = i18n.T("不能用 .git 这个名字")
+			tr.a.Ws.Toast = errDotGit().Error()
 			return
 		}
 		if rr, rel := tr.md().linkRepo(p); rr == r && rel != "" {
 			if files.HasDotGit(rel) {
-				tr.a.Ws.Toast = i18n.T("不能用 .git 这个名字")
+				tr.a.Ws.Toast = errDotGit().Error()
 				return
 			}
 			inside = append(inside, rel)
@@ -384,35 +384,9 @@ func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 		var isDir []bool
 		var err error
 		for _, src := range srcs {
-			name := filepath.Base(src)
-			if files.HasDotGit(name) || files.HasDotGit(dir) {
-				err = fmt.Errorf("%s%s%s", name, i18n.Colon(), i18n.T("不能用 .git 这个名字"))
-				break
-			}
-			if dup {
-				dirReal := filepath.Join(root, filepath.FromSlash(dir))
-				if rdir, _, derr := files.ConfinedPath(root, dirReal); derr == nil {
-					dirReal = rdir
-				}
-				name = freeName(dirReal, src)
-			}
-			rel := files.JoinPath(dir, name)
-			dst := filepath.Join(root, filepath.FromSlash(rel))
-			realDst, _, cerr := files.ConfinedPath(root, dst)
-			if cerr != nil {
-				if errors.Is(cerr, files.ErrDotGit) {
-					cerr = errors.New(i18n.T("不能用 .git 这个名字"))
-				}
-				err = fmt.Errorf("%s%s%w", filepath.Base(src), i18n.Colon(), cerr)
-				break
-			}
-			if _, lerr := os.Lstat(dst); lerr == nil {
-				err = fmt.Errorf("%s%s%w", filepath.Base(src), i18n.Colon(), fmt.Errorf(i18n.T("已经有 %s 了"), filepath.Base(dst)))
-				break
-			}
-			var d bool
-			if d, err = copyIn(src, realDst); err != nil {
-				err = fmt.Errorf("%s%s%w", filepath.Base(src), i18n.Colon(), err)
+			rel, d, e := copyOne(root, src, dir, dup)
+			if e != nil {
+				err = fmt.Errorf("%s%s%w", filepath.Base(src), i18n.Colon(), e)
 				break
 			}
 			done, isDir = append(done, rel), append(isDir, d)
@@ -437,6 +411,32 @@ func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 		tr.pushUndo(FileOp{Repo: r, Kind: OpCreate, To: done, Label: copyLabel(srcs[:len(done)], dir)})
 		tr.landed(r, dir, done)
 	})
+}
+
+// copyOne 把 src 复制到仓库 root 的 dir 下（dup 时同名的换个名字），返回落在哪个仓库内路径、是不是目录。
+func copyOne(root, src, dir string, dup bool) (rel string, isDir bool, err error) {
+	name := filepath.Base(src)
+	if files.HasDotGit(name) || files.HasDotGit(dir) {
+		return "", false, errDotGit()
+	}
+	if dup {
+		in := filepath.Join(root, filepath.FromSlash(dir))
+		if real, _, err := files.ConfinedPath(root, in); err == nil {
+			in = real
+		}
+		name = freeName(in, src)
+	}
+	rel = files.JoinPath(dir, name)
+	dst := filepath.Join(root, filepath.FromSlash(rel))
+	real, _, err := confined(root, dst)
+	if err != nil {
+		return "", false, err
+	}
+	if _, err := os.Lstat(dst); err == nil {
+		return "", false, fmt.Errorf(i18n.T("已经有 %s 了"), name)
+	}
+	isDir, err = copyIn(src, real)
+	return rel, isDir, err
 }
 
 // isSubdirPath 报告尚不存在的 dst 按真实路径（解开 src 和 dst 父目录的符号链接）看是不是位于 src 之内或等于 src。
@@ -468,7 +468,7 @@ func isSubdirPath(src, dst string) bool {
 // （链接里写的原样写，相对的还是相对的，不跟进去）；目录自己一层层复制（copyDir）。返回 src 是不是目录（链接不算）。
 func copyIn(src, dst string) (bool, error) {
 	if files.HasDotGit(filepath.Base(src)) || files.HasDotGit(filepath.Base(dst)) {
-		return false, errors.New(i18n.T("不能用 .git 这个名字"))
+		return false, errDotGit()
 	}
 	fi, err := os.Lstat(src)
 	if err != nil {
@@ -524,7 +524,7 @@ func copyDir(src, dst string, perm fs.FileMode) error {
 	}
 	for _, e := range ents {
 		if files.HasDotGit(e.Name()) {
-			return errors.New(i18n.T("不能用 .git 这个名字"))
+			return errDotGit()
 		}
 		fi, err := e.Info() // 不跟链接
 		if err != nil {
