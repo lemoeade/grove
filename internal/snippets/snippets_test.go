@@ -45,6 +45,7 @@ func TestExpand(t *testing.T) {
 		{"$1 = ${1:x}", "x = x"},
 		{"def ${1:name}(${2}):\n\t${0:pass}", "def name():\n        pass"},
 		{"${1:unclosed", "${1:unclosed"},
+		{"a\r\n\t${1:b}", "a\n        b"}, // 缓冲区里换行都是 \n：留着 \r 跳位就对不上插进去的字
 	}
 	for _, c := range cases {
 		if e := Expand(c.body, "    ", "    "); e.Text != c.text {
