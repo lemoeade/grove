@@ -176,7 +176,7 @@ func shotLSPFailed(t *testing.T, dir, lang string) {
 	})
 	st := lspShotTester(t, a, 560, false)
 	mustClick(t, st, i18n.Tf("展开 %s", langserver.Gopls))
-	if !hasSub(st, line) {
+	if !st.HasText(line) {
 		t.Errorf("状态行没有 stderr 那一行：%q", st.Texts())
 	}
 	writeShot(t, st, dir, "lsp4-failed-"+lang+".png")

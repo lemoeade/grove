@@ -200,7 +200,7 @@ func TestAccessLabels(t *testing.T) {
 	// 语言服务器：状态栏那一项（带着状态的标签）和点开的菜单；设置页在最后一起查
 	lspOn(t, a, langserver.Gopls)
 	ready := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
-	wait("语言服务器就绪", func() bool { tt.Frame(); return shown(tt, ready) })
+	wait("语言服务器就绪", func() bool { tt.Frame(); return shows(tt, ready) })
 	accessCheck(t, tt, "状态栏的语言服务器")
 	mustClick(t, tt, ready)
 	if tt.Menu() == nil {
@@ -220,7 +220,7 @@ func TestAccessLabels(t *testing.T) {
 		tt.Type(s)
 		tt.Frame()
 	}
-	wait("签名帮助", func() bool { tt.Frame(); return shown(tt, i18n.T("签名帮助")) })
+	wait("签名帮助", func() bool { tt.Frame(); return shows(tt, i18n.T("签名帮助")) })
 	tt.Type("f")
 	tt.Type("o")
 	wait("服务器的补全", func() bool { tt.Frame(); return slices.Contains(edLabels(sd), "fooServer") })
@@ -239,10 +239,10 @@ func TestAccessLabels(t *testing.T) {
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
 	busy := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
-	wait("语言服务器的进度", func() bool { tt.Frame(); return shown(tt, busy) })
+	wait("语言服务器的进度", func() bool { tt.Frame(); return shows(tt, busy) })
 	accessCheck(t, tt, "状态栏的语言服务器（进度）")
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
-	wait("进度完了", func() bool { tt.Frame(); return shown(tt, ready) })
+	wait("进度完了", func() bool { tt.Frame(); return shows(tt, ready) })
 
 	// 语言服务器的写操作：问新名字的面板、改到别的仓库时的重构预览（按仓库分组的文件列表、diff、取消 / 应用）、代码操作列表（带灰掉的）
 	usePath := filepath.Join(clean.Root, "use.go")
@@ -264,13 +264,13 @@ func TestAccessLabels(t *testing.T) {
 	wait("重构预览", func() bool {
 		tt.Frame()
 		cur := a.Ed().CurrentDoc()
-		return cur != nil && uitest.Kind(cur) == docs.RefactorPreview && uitest.DiffModel(cur) != nil && shown(tt, i18n.T("应用改动"))
+		return cur != nil && uitest.Kind(cur) == docs.RefactorPreview && uitest.DiffModel(cur) != nil && shows(tt, i18n.T("应用改动"))
 	})
 	accessCheck(t, tt, "重构预览")
 	// 开着的文件在预览之后又改了：顶栏换成“不能应用”和原因
 	orig := uitest.Text(sd)
 	uitest.Buf(sd).Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
-	wait("不能应用的预览", func() bool { tt.Frame(); return shown(tt, i18n.T("不能应用")) })
+	wait("不能应用的预览", func() bool { tt.Frame(); return shows(tt, i18n.T("不能应用")) })
 	accessCheck(t, tt, "不能应用的重构预览")
 	a.LSP().CancelRefactor(a.Ed().CurrentDoc())
 	uitest.Buf(sd).Edit(text.Edit{Start: 0, End: len(uitest.Text(sd)), Text: orig})
@@ -278,7 +278,7 @@ func TestAccessLabels(t *testing.T) {
 	a.Exec("editor.codeAction")
 	wait("代码操作列表", func() bool {
 		tt.Frame()
-		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteCodeAction && shown(tt, lsptest.DisabledReason)
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteCodeAction && shows(tt, lsptest.DisabledReason)
 	})
 	accessCheck(t, tt, "代码操作列表")
 	a.Palette().ClosePalette()
@@ -292,7 +292,7 @@ func TestAccessLabels(t *testing.T) {
 	pd := a.Ed().OpenFile(r, "src/c.py", true)
 	wait("读好 c.py", func() bool { return uitest.Ready(pd) })
 	both := lspStatusesLabel([]langclient.LSPServerInfo{{Name: langserver.TyServer, State: lsp.Ready}, {Name: langserver.Ruff, State: lsp.Ready}})
-	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shown(tt, both) })
+	wait("两个语言服务器就绪", func() bool { tt.Frame(); return shows(tt, both) })
 	accessCheck(t, tt, "状态栏的两个语言服务器")
 	mustClick(t, tt, both)
 	if tt.Menu() == nil || !slices.Contains(shownMenu(t, tt), i18n.Tf("停止 %s", "ty, ruff")) {

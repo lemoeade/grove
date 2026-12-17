@@ -191,7 +191,7 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *uitest.Tester, 
 	wait("ged 的编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() && edViewOf(d).ed.Bounds().H > 0 })
 	lspOn(t, a, langserver.Gopls)
 	ready := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
-	wait("gopls 就绪", func() bool { tt.Frame(); return shown(tt, ready) })
+	wait("gopls 就绪", func() bool { tt.Frame(); return shows(tt, ready) })
 	sv := sp.Live()[0]
 	paths := []string{filepath.Join(alpha.Root, "main.go"), filepath.Join(beta.Root, "use.go"), filepath.Join(gamma.Root, "def.go")}
 	sv.Index(lsp.FileURI(paths[1]), refUse)
@@ -242,11 +242,11 @@ func TestRefactorPreviewUI(t *testing.T) {
 	})
 	prev := a.Ed().CurrentDoc()
 	for _, s := range []string{"alpha", "beta", "gamma", "main.go", "use.go", "def.go", "5 处改动 · 3 个文件 · 3 个仓库", "按“应用改动”后：1 个开着的文件改在编辑器里（不保存，⌘Z 撤销），2 个文件写进磁盘（记本地历史，能撤销）。在那之前什么都不改", "应用改动", "取消"} {
-		wait("预览上有 "+s, func() bool { tt.Frame(); return shown(tt, s) })
+		wait("预览上有 "+s, func() bool { tt.Frame(); return shows(tt, s) })
 	}
 	sel := func() string { return uitest.RefactorShown(a.LSP().RefactorGroups(prev)) }
-	wait("第一个文件的 diff", func() bool { tt.Frame(); return uitest.DiffModel(prev) != nil && shown(tt, "现在 ↔ 重构后") })
-	if sel() != "alpha/main.go" || !shown(tt, "第 1 / 2 处改动") {
+	wait("第一个文件的 diff", func() bool { tt.Frame(); return uitest.DiffModel(prev) != nil && shows(tt, "现在 ↔ 重构后") })
+	if sel() != "alpha/main.go" || !shows(tt, "第 1 / 2 处改动") {
 		t.Errorf("一开始该是 alpha/main.go 的 diff：%q", sel())
 	}
 	accessCheck(t, tt, "重构预览")
@@ -254,7 +254,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 		t.Errorf("没登记的读：%q", u)
 	}
 	mustClick(t, tt, "gamma/def.go，2 处改动，写盘")
-	wait("换成 def.go 的 diff", func() bool { tt.Frame(); return sel() == "gamma/def.go" && shown(tt, "第 1 / 1 处改动") })
+	wait("换成 def.go 的 diff", func() bool { tt.Frame(); return sel() == "gamma/def.go" && shows(tt, "第 1 / 1 处改动") })
 	if got := uitest.DiffNew(prev).String(); got != strings.ReplaceAll(refDef, "Shared", "Common") {
 		t.Errorf("def.go 重构后的一边：%q", got)
 	}
@@ -291,7 +291,7 @@ func TestRefactorPreviewUI(t *testing.T) {
 		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
 	})
 	prev, buf, use, def := a.Ed().CurrentDoc(), uitest.Text(d), refDisk(t, paths[1]), refDisk(t, paths[2])
-	wait("取消按钮", func() bool { tt.Frame(); return shown(tt, "取消") })
+	wait("取消按钮", func() bool { tt.Frame(); return shows(tt, "取消") })
 	mustClick(t, tt, "取消")
 	wait("关掉预览", func() bool { tt.Frame(); return a.Ed().CurrentDoc() != prev })
 	if uitest.Text(d) != buf || refDisk(t, paths[1]) != use || refDisk(t, paths[2]) != def {
@@ -325,14 +325,14 @@ func TestCodeActionUI(t *testing.T) {
 	if uitest.ItemText(uitest.PaletteItems(a)[0]) != lsptest.TitleFixBad {
 		t.Fatalf("推荐的没在最前：%+v", uitest.PaletteItems(a))
 	}
-	if !tt.Focused("代码操作") || !shown(tt, "代码操作 · gopls") {
+	if !tt.Focused("代码操作") || !shows(tt, "代码操作 · gopls") {
 		t.Error("代码操作模式该有标题“代码操作 · gopls”")
 	}
 	for _, s := range []string{lsptest.TitleFixBad, "推荐", "快速修复", lsptest.TitleDisabled, lsptest.DisabledReason,
 		"代码操作 " + lsptest.TitleFixBad + "，推荐，快速修复", lsptest.TitleDisabled + "，不能用：" + lsptest.DisabledReason} {
-		wait("列表上有 "+s, func() bool { tt.Frame(); return shown(tt, s) })
+		wait("列表上有 "+s, func() bool { tt.Frame(); return shows(tt, s) })
 	}
-	if shown(tt, lsptest.TitleRunTool) || shown(tt, lsptest.TitleExtract) {
+	if shows(tt, lsptest.TitleRunTool) || shows(tt, lsptest.TitleExtract) {
 		t.Error("不在白名单的命令不该列出来")
 	}
 	tt.Key(0, wui.KeyEnter)
@@ -370,7 +370,7 @@ func TestRenameInputUI(t *testing.T) {
 		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteRename && tt.Focused("新名字")
 	})
 	tt.Frame()
-	if !shown(tt, "重命名 Shared · gopls") {
+	if !shows(tt, "重命名 Shared · gopls") {
 		t.Errorf("没有标题行：%q", tt.Texts())
 	}
 	mustText(t, tt, "和原来的名字一样")
@@ -380,9 +380,9 @@ func TestRenameInputUI(t *testing.T) {
 		t.Fatal("名字没改时回车不该做什么")
 	}
 	tt.Type("N") // 旧名字选着：换成 N
-	wait("打字换掉旧名字", func() bool { tt.Frame(); return uitest.PaletteText(a) == "N" && shown(tt, "重命名为 N") })
+	wait("打字换掉旧名字", func() bool { tt.Frame(); return uitest.PaletteText(a) == "N" && shows(tt, "重命名为 N") })
 	tt.Key(0, wui.KeyBackspace)
-	wait("名字空了", func() bool { tt.Frame(); return uitest.PaletteText(a) == "" && shown(tt, "新名字是空的") })
+	wait("名字空了", func() bool { tt.Frame(); return uitest.PaletteText(a) == "" && shows(tt, "新名字是空的") })
 	tt.Key(0, wui.KeyEnter)
 	tt.Frame()
 	if !uitest.PaletteOpen(a) {
@@ -413,7 +413,7 @@ func TestCodeActionBusyUI(t *testing.T) {
 	open()
 	tt.Key(0, wui.KeyEnter)
 	busy := "正在向 gopls 要“" + lsptest.TitleInline + "”的改动…"
-	wait("转圈", func() bool { tt.Frame(); return uitest.PaletteOpen(a) && shown(tt, busy) })
+	wait("转圈", func() bool { tt.Frame(); return uitest.PaletteOpen(a) && shows(tt, busy) })
 	wait("改了", func() bool {
 		tt.Frame()
 		return !uitest.PaletteOpen(a) && strings.Contains(uitest.Text(d), "use_inlined")
@@ -423,7 +423,7 @@ func TestCodeActionBusyUI(t *testing.T) {
 	tt.Frame()
 	open()
 	tt.Key(0, wui.KeyEnter)
-	wait("转圈", func() bool { tt.Frame(); return uitest.PaletteOpen(a) && shown(tt, busy) })
+	wait("转圈", func() bool { tt.Frame(); return uitest.PaletteOpen(a) && shows(tt, busy) })
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	if uitest.PaletteOpen(a) {

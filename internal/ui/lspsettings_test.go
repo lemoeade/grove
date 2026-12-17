@@ -281,7 +281,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 		ok := 0
 		for _, s := range sp.Named("zzls") {
 			name := uitest.RepoName(a.RepoFor(s.Root()))
-			if hasSub(st, i18n.Tf("进程 %d", s.Pid())+" · "+name) {
+			if st.HasText(i18n.Tf("进程 %d", s.Pid())+" · "+name) {
 				ok++
 			}
 		}
@@ -306,7 +306,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 	st.Key(wui.Cmd, wui.KeyA)
 	st.Type(langserver.Gopls)
 	mustClick(t, st, i18n.Tf("保存 %s", "zz"))
-	if !hasSub(st, langserver.Gopls) || !st.HasText(langclient.LSPCustomErrorText(&langserver.CustomError{Err: langserver.ErrCustomNameBuiltin, Value: langserver.Gopls})) {
+	if !st.HasText(langserver.Gopls) || !st.HasText(langclient.LSPCustomErrorText(&langserver.CustomError{Err: langserver.ErrCustomNameBuiltin, Value: langserver.Gopls})) {
 		t.Errorf("改成内置的名字：%q", st.Texts())
 	}
 	if _, ok := uitest.Settings(a).LangServers["zz"]; !ok {

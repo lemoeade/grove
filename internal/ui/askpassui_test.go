@@ -16,12 +16,6 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// shown 是界面上有整段等于 s 的字（或 Label）。
-func shown(tt *uitest.Tester, s string) bool {
-	_, ok := tt.Find(s)
-	return ok
-}
-
 // 写命令要凭据：框里先是用户名（自动聚焦），Tab 到密码 / 令牌，⏎ 登录；git 拿到两样，密码不弹第二个框。
 func TestCredDialogUI(t *testing.T) {
 	t.Cleanup(app.System.AskpassClose)
@@ -82,7 +76,7 @@ func TestCloneUI(t *testing.T) {
 	a.Exec("repo.clone")
 	tt.Frame()
 	tt.Frame()
-	if !tt.HasText("克隆仓库") || !shown(tt, "git clone git@github.com:octo/hello.git hello") {
+	if !tt.HasText("克隆仓库") || !shows(tt, "git clone git@github.com:octo/hello.git hello") {
 		t.Fatalf("对话框：%v", tt.Texts())
 	}
 	uitest.SetCloneURL(a, "file://"+src.Root)
@@ -98,7 +92,7 @@ func TestCloneUI(t *testing.T) {
 	uitest.SetClones(a, append(uitest.Clones(a), &app.Clone{URL: "https://github.com/octo/hello.git", Name: "hello", Text: "接收对象 45%", Pct: 45}))
 	tt.Frame()
 	tt.Frame()
-	if !shown(tt, "hello") || !shown(tt, "接收对象 45%") || !shown(tt, "取消克隆 hello") {
+	if !shows(tt, "hello") || !shows(tt, "接收对象 45%") || !shows(tt, "取消克隆 hello") {
 		t.Fatalf("占位行：%v", tt.Texts())
 	}
 	uitest.SetClones(a, nil)

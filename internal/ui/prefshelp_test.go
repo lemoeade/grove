@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -44,14 +43,4 @@ func lspLoaded(a *app.App, wait func(string, func() bool)) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
-}
-
-// hasSub 是 tt 上有一段字含着 s。
-func hasSub(tt *uitest.Tester, s string) bool {
-	for _, x := range tt.Texts() {
-		if strings.Contains(x, s) {
-			return true
-		}
-	}
-	return false
 }
