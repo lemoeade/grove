@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"strings"
 
@@ -62,10 +63,11 @@ func (om OpsMod) ContinueOngoing(r *Repo) {
 		om.a.Ws.Toast = i18n.Tn("还有 %d 个文件有冲突", n)
 		return
 	}
-	om.runStep(r, op.ContinueLabel(), op.ContinueArgs())
+	om.runStep(r, op.ContinueLabel(), nil, op.ContinueArgs())
 }
 
 // SkipOngoing 跳过停在的这个提交（git rebase --skip 之类），先用红的确认问：它的改动不会进结果。合并没有跳过。
+// 跑之前核对停的还是问的那个：问着的时候在终端里接着做了、前面还排着继续，停到了后面的提交上就不跳。
 func (om OpsMod) SkipOngoing(r *Repo) {
 	op := r.Extra.Ongoing
 	args := op.SkipArgs()
@@ -76,9 +78,15 @@ func (om OpsMod) SkipOngoing(r *Repo) {
 	if what == "" {
 		what = git.Short(r.Extra.Progress.Head)
 	}
-	label := op.SkipLabel()
+	label, gitDir, head := op.SkipLabel(), r.Extra.GitDir, r.Extra.Progress.Head
+	check := func(ctx context.Context, root string) error {
+		if git.ReadProgress(ctx, root, gitDir, op).Head != head {
+			return humanErr(headMoved())
+		}
+		return nil
+	}
 	om.a.AskDanger(i18n.Tf("跳过 %s 停在的这个提交？", r.Name), i18n.Tf("它（%s）的改动不会进结果；想找回要翻 reflog。", what),
-		label, func() { om.runStep(r, label, args) })
+		label, func() { om.runStep(r, label, check, args) })
 }
 
 // AbortOngoing 中止进行到一半的合并 / 变基 / 拣选 / 还原（git merge --abort 之类），先问一声：
@@ -96,8 +104,8 @@ func (om OpsMod) AbortOngoing(r *Repo) {
 
 // runStep 排继续 / 跳过：变基、拣选好几个时 git 做完这一步又停在下一个冲突上会返回非零，
 // 那不算失败，输出栏照记、提示"又停在下一处"；真失败了照常弹，git 说这个提交没有改动了就补一句用"跳过"。
-func (om OpsMod) runStep(r *Repo, label string, args []string) {
-	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args}
+func (om OpsMod) runStep(r *Repo, label string, check func(ctx context.Context, root string) error, args []string) {
+	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}
 	gitDir := r.Extra.GitDir
 	o.Done = func(out string, err error) {
 		switch {
