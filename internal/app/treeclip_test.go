@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -170,9 +169,7 @@ func TestAppendIgnorePaths(t *testing.T) {
 	_ = os.Remove(ig)
 
 	// 1c. .gitignore 是 FIFO：必须立刻拒绝而不阻塞
-	if err := syscall.Mkfifo(ig, 0o600); err != nil {
-		t.Fatalf("Mkfifo: %v", err)
-	}
+	testutil.Fifo(t, ig)
 	done := make(chan error, 1)
 	go func() { done <- appendIgnore(alpha.Root, []string{"/fifo.txt"}) }()
 	select {

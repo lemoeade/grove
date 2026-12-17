@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -340,9 +339,7 @@ func TestCopyInLinks(t *testing.T) {
 		t.Error("目录里的文件内容不对")
 	}
 	os.MkdirAll(at(src, "p"), 0o755)
-	if err := syscall.Mkfifo(at(src, "p/fifo"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, at(src, "p/fifo"))
 	if _, err := copyIn(at(src, "p"), at(dst, "p")); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
 		t.Errorf("管道：%v", err)
 	}
