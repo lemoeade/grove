@@ -104,7 +104,42 @@ func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, l
 	if text == "" {
 		return
 	}
-	sb.addSpan(text, src, end, exact, s, link)
+	th := sb.th
+	sp := span{text: text, look: look{font: th.Font, size: th.FontSize, weight: s.weight, italic: s.italic, strike: s.strike, under: s.underline}}
+	if s.size != 0 {
+		sp.size = s.size
+	}
+	if s.font != "" {
+		sp.font = s.font
+	}
+	if s.code {
+		sp.font = th.CodeFont
+		sp.size = em(th, th.CodeSize)
+		if s.size != 0 {
+			sp.size = s.size * th.CodeSize
+		}
+		sp.bg = th.CodeBackground
+		sp.radius = max(3, sp.size/4)
+		if !s.inLink {
+			sp.color = th.Code
+		}
+	}
+	if s.inLink && int(th.LinkWeight) > s.weight {
+		sp.weight = int(th.LinkWeight)
+	}
+	if s.sub {
+		sp.size *= 0.75
+	}
+	if s.mark {
+		sp.bg = th.Mark
+	}
+	if s.color.A > 0 {
+		sp.color = s.color
+	}
+	pc := sb.piece(link)
+	pc.spans = append(pc.spans, sp)
+	sb.p.marks = append(sb.p.marks, runMark{rune: sb.p.runes, src: src, end: end, exact: exact})
+	sb.p.runes += utf8.RuneCountInString(text)
 }
 
 // addAligned adds text that comes from the source's [src, end) written
@@ -144,9 +179,7 @@ func (sb *spanBuilder) addAligned(text string, src, end int, s spanStyle, link i
 	run = j
 rest:
 	if j < len(text) {
-		if j > run {
-			flush()
-		}
+		flush()
 		sb.add(text[j:], src+i, end, false, s, link)
 	}
 }
@@ -161,49 +194,10 @@ func entityAt(source string, i int, text string) int {
 	return n
 }
 
-func (sb *spanBuilder) addSpan(text string, src, end int, exact bool, s spanStyle, link int) {
-	th := sb.th
-	sp := span{text: text, look: look{font: th.Font, size: th.FontSize, weight: s.weight, italic: s.italic, strike: s.strike, under: s.underline}}
-	if s.size != 0 {
-		sp.size = s.size
-	}
-	if s.font != "" {
-		sp.font = s.font
-	}
-	if s.code {
-		sp.font = th.CodeFont
-		sp.size = em(th, th.CodeSize)
-		if s.size != 0 {
-			sp.size = s.size * th.CodeSize
-		}
-		sp.bg = th.CodeBackground
-		sp.radius = max(3, sp.size/4)
-		if !s.inLink {
-			sp.color = th.Code
-		}
-	}
-	if s.inLink && int(th.LinkWeight) > s.weight {
-		sp.weight = int(th.LinkWeight)
-	}
-	if s.sub {
-		sp.size *= 0.75
-	}
-	if s.mark {
-		sp.bg = th.Mark
-	}
-	if s.color.A > 0 {
-		sp.color = s.color
-	}
-	pc := sb.piece(link)
-	pc.spans = append(pc.spans, sp)
-	sb.p.marks = append(sb.p.marks, runMark{rune: sb.p.runes, src: src, end: end, exact: exact})
-	sb.p.runes += utf8.RuneCountInString(text)
-}
-
 // addText adds the text of inline n, exact when it is its source's
 // bytes, else aligned with them, as an escape or an entity is.
-func (sb *spanBuilder) addText(n *parser.Inline, exact bool, s spanStyle, link int) {
-	if exact {
+func (sb *spanBuilder) addText(n *parser.Inline, s spanStyle, link int) {
+	if sb.d.Source()[n.Start:n.End] == n.Text {
 		sb.add(n.Text, n.Start, n.End, true, s, link)
 	} else {
 		sb.addAligned(n.Text, n.Start, n.End, s, link)
@@ -219,16 +213,12 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 	for k := from; k < to; k = in[k].Next {
 		n := &in[k]
 		switch n.Kind {
-		case parser.Text:
-			exact := n.End-n.Start == len(n.Text) && sb.d.Source()[n.Start:n.End] == n.Text
-			sb.addText(n, exact, sb.htmlStyle(s), link)
+		case parser.Text, parser.Mention, parser.Reference: // Grove 不解析提及和引用：照字显示
+			sb.addText(n, sb.htmlStyle(s), link)
 		case parser.SoftBreak:
 			sb.add(" ", n.Start, n.End, false, s, link)
 		case parser.LineBreak:
 			sb.add("\n", n.Start, n.End, false, s, link)
-		case parser.Mention, parser.Reference: // Grove 不解析提及和引用：照字显示
-			exact := n.End-n.Start == len(n.Text) && sb.d.Source()[n.Start:n.End] == n.Text
-			sb.addText(n, exact, sb.htmlStyle(s), link)
 		case parser.Code:
 			cs := sb.htmlStyle(s)
 			cs.code = true

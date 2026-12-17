@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -184,7 +185,7 @@ func TestMarkdownPreviewSync(t *testing.T) {
 	guide.ScrollToFrac(200.5)
 	wait("预览跟着编辑器滚", func() bool {
 		top, ok := previewTop(tt, pv)
-		return ok && abs64(top-200.5) < 1.5
+		return ok && math.Abs(top-200.5) < 1.5
 	})
 
 	// 换到 other.md：预览跟过去；锁定以后换回 guide.md 不跟
@@ -305,8 +306,8 @@ func testPreviewSmooth(t *testing.T, n int) {
 			}
 		}
 		for i := 3; i < len(steps); i++ { // 头几帧是起步
-			p, q := abs64(float64(steps[i-1])), abs64(float64(steps[i]))
-			if abs64(p-q) > 0.25*max(p, q)+3 {
+			p, q := math.Abs(float64(steps[i-1])), math.Abs(float64(steps[i]))
+			if math.Abs(p-q) > 0.25*max(p, q)+3 {
 				t.Errorf("方向 %d 第 %d 帧：预览一帧走 %.0f、下一帧 %.0f，不顺：%v", dir, i, steps[i-1], steps[i], steps)
 				break
 			}
@@ -461,7 +462,7 @@ func TestMarkdownPreviewTableSteady(t *testing.T) {
 			if b.r.H <= 0 {
 				continue
 			}
-			if h, ok := heights[b.line]; ok && abs64(float64(b.r.H-h)) > 1 && jump == "" {
+			if h, ok := heights[b.line]; ok && math.Abs(float64(b.r.H-h)) > 1 && jump == "" {
 				jump = fmt.Sprintf("第 %d 行那块从 %.0f 高变成 %.0f", b.line, h, b.r.H)
 			}
 			heights[b.line] = b.r.H

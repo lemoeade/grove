@@ -124,9 +124,6 @@ func runeSlice(s string, from, to int) string {
 		i += w
 		n++
 	}
-	if from >= n && a == len(s) {
-		a = len(s)
-	}
 	return s[a:max(a, z)]
 }
 

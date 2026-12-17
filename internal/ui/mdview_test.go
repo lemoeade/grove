@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -198,7 +199,7 @@ func TestMarkdownPreviewKeepsPlace(t *testing.T) {
 			same := func(what string) {
 				t.Helper()
 				tt.Frame()
-				if now := topLine(t, tt, d); abs64(now-at) > 1 {
+				if now := topLine(t, tt, d); math.Abs(now-at) > 1 {
 					t.Errorf("%s以后从第 %.1f 行跑到第 %.1f 行", what, at, now)
 				}
 			}

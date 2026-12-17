@@ -84,7 +84,6 @@ func resolve(th *Theme, def *Theme) Theme {
 	c(&out.TableHeader, def.TableHeader)
 	f(&out.TableCellPadding[0], def.TableCellPadding[0])
 	f(&out.TableCellPadding[1], def.TableCellPadding[1])
-	f(&out.TableMaxColumn, def.TableMaxColumn)
 	c(&out.Mark, def.Mark)
 	c(&out.Checkbox, def.Checkbox)
 	return out

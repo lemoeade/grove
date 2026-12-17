@@ -2,7 +2,6 @@ package gmd
 
 import (
 	"iter"
-	"sort"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -44,19 +43,6 @@ func (b Blocks) All() iter.Seq[Block] {
 			}
 		}
 	}
-}
-
-// At 是管着源码里偏移 off 的那一块：从它开头到下一块开头之前。在第一块前面的算第一块，一块也没有时 ok 为 false。
-func (b Blocks) At(off int) (Block, bool) {
-	if b.st == nil {
-		return Block{}, false
-	}
-	rows := b.st.root.kids.Peek()
-	if len(rows) == 0 {
-		return Block{}, false
-	}
-	i := sort.Search(len(rows), func(i int) bool { return rows[i].key.start > off }) - 1
-	return Block{b.st, rows[max(i, 0)]}, true
 }
 
 // Heading 是 slug 为 name 的标题（GitHub 的算法）。
