@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -86,6 +89,40 @@ func TestMergeBar(t *testing.T) {
 	tt.Frame()
 	if d.Modified() || uitest.Status(r).Staged != 1 || shows(tt, "冲突标记都处理完了") {
 		t.Errorf("标记后: 没保存 %v，%+v", d.Modified(), uitest.Status(r))
+	}
+}
+
+// 编辑器的右键菜单开着时，别的程序（agent、合并工具）在磁盘上解决了前面一处：点"用他们的"换的还是光标所在的那处，不是
+// 按原来的序号数到的下一处。
+func TestMergeMenuAfterReload(t *testing.T) {
+	a, r, tt, wait := mergeUI(t, "甲\n2\n3\n4\n5\n乙\n2\n3\n4\n5\n丙\n2\n",
+		"我的甲\n2\n3\n4\n5\n我的乙\n2\n3\n4\n5\n我的丙\n2\n", "他们的甲\n2\n3\n4\n5\n他们的乙\n2\n3\n4\n5\n他们的丙\n2\n")
+	d := a.Ed().OpenFile(r, "c.txt", true)
+	wait("读文件", func() bool { return uitest.Buf(d) != nil && len(d.ConflictBlocks()) == 3 })
+	a.Ops().GoToConflict(d, 1) // 打开时光标在第一处
+	tt.Frame()
+	if i := a.Ops().ConflictAtCursor(d); i != 1 {
+		t.Fatalf("光标在第 %d 处", i)
+	}
+	if err := tt.Focus("编辑 c.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(wui.Shift, wui.KeyF10)
+	tt.Frame()
+	shownMenu(t, tt)
+
+	first := d.ConflictBlocks()[0]
+	lines := strings.SplitAfter(uitest.Text(d), "\n")
+	rest := strings.Join(slices.Concat(lines[:uitest.BlockStart(first)], []string{"我的甲\n"}, lines[uitest.BlockStart(first)+5:]), "")
+	if err := os.WriteFile(filepath.Join(uitest.RepoRoot(r), "c.txt"), []byte(rest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("重读文件", func() bool { return len(d.ConflictBlocks()) == 2 })
+	choose(t, tt, "用他们的")
+	got := uitest.Text(d)
+	if !strings.Contains(got, "\n5\n他们的乙\n2\n") || len(d.ConflictBlocks()) != 1 {
+		t.Errorf("换的不是光标那处：\n%s", got)
 	}
 }
 

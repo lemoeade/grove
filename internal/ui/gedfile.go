@@ -629,7 +629,7 @@ func (w *edWire) menu(m menu) {
 		}
 		return it
 	}
-	mergeMenu(w.ops.ConflictAtCursor, w.ops.GoToConflict, w.ops.ResolveConflict, m, d)
+	mergeMenu(w.ops, m, d)
 	if app.CanGoToDefinition(d) {
 		edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Do(func() { w.lsp.GoToDefinition(d, d.Caret()) })
 		key(m.Item(i18n.T("查找引用")), "editor.findReferences").Do(func() { w.lsp.FindReferences(d, d.Caret()) })
