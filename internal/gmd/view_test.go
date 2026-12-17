@@ -403,6 +403,15 @@ func TestHTMLTableRows(t *testing.T) {
 	if d.X <= c.X {
 		t.Errorf("丁该在第三列：丙 %+v 丁 %+v", c, d)
 	}
+
+	// 写了 display 的 <tbody>、<tr>、<td> 还是行和格子，不能连内容一起没了；flex 的格子里面照 flex 排
+	src = `<table><tbody style="display:block"><tr style="display:flex"><td>甲</td><td style="display:flex;gap:20px"><b>乙</b><b>丙</b></td>` +
+		`<td style="display:block">丁</td><td style="display:none">戊</td></tr></tbody></table>`
+	tt = show(t, src, nil, testW, 400, false)
+	a, b, c, d = find(t, tt, "甲"), find(t, tt, "乙"), find(t, tt, "丙"), find(t, tt, "丁")
+	if !(a.X < b.X && b.X+b.W+19 < c.X && c.X < d.X) || a.Y != d.Y || tt.HasText("戊") {
+		t.Errorf("甲 乙 丙 丁该在一行里，乙丙隔 20：%+v %+v %+v %+v，全部 %q", a, b, c, d, tt.Texts())
+	}
 }
 
 // planOf 排出 src 里第一张表的格子。

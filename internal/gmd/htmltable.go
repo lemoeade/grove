@@ -142,7 +142,7 @@ func planTable(h *hnode) *tablePlan {
 	for ri, row := range p.rows {
 		c := 0
 		for _, cell := range row.kids {
-			if cell.disp != dispTableCell {
+			if cell.tablePart() != dispTableCell {
 				continue
 			}
 			// 往右找连着的 n 列，都没被上面的 rowspan 占着
@@ -174,7 +174,7 @@ func planTable(h *hnode) *tablePlan {
 // addRows 收 list 里的行（连同 <thead>、<tbody> 里的）和标题。
 func (p *tablePlan) addRows(list []*hnode) {
 	for _, k := range list {
-		switch k.disp {
+		switch k.tablePart() {
 		case dispTableRow:
 			p.rows = append(p.rows, k)
 		case dispTableRowGroup:
@@ -183,6 +183,23 @@ func (p *tablePlan) addRows(list []*hnode) {
 			p.caption = k
 		}
 	}
+}
+
+// tablePart 是 h 在表格里算什么。<td>、<tr>、<tbody> 写了 display: flex、block 也还是格子、行、行组
+// （浏览器给它们套一层匿名的格子，照样在表里），里面才照写的排；none 的不画。
+func (h *hnode) tablePart() display {
+	if h.disp == dispNone {
+		return dispNone
+	}
+	switch h.tag {
+	case "td", "th":
+		return dispTableCell
+	case "tr":
+		return dispTableRow
+	case "thead", "tbody", "tfoot":
+		return dispTableRowGroup
+	}
+	return h.disp
 }
 
 // maxTableCells 是一张表最多占多少格（行数 × 列数）。
