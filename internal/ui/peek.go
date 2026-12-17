@@ -121,10 +121,7 @@ func peekBody(d *docs.Doc, h text.DiffHunk, lh float32, ct *ged.Theme, font wui.
 		wui.Text(i18n.Tn("新增 %d 行，HEAD 里没有", h.NewEnd-h.NewStart)).Style(note)
 		return
 	}
-	bg := ct.Deleted.Alpha(0.12)
-	if theme().Dark {
-		bg = ct.Deleted.Alpha(0.2)
-	}
+	bg := ct.Deleted.Alpha(pick[float32](theme(), 0.12, 0.2))
 	code := s.Of(s.Font(font.Family), s.FontSize(font.Size), s.SingleLine(true))
 	numW := float32(len(strconv.Itoa(h.OldEnd)))*font.Size*0.62 + 12
 	// 整篇重写的块（换行符、格式化、生成的文件）旧行能有几万：只建前 peekMaxLines 行，余下的叫人去 Diff 里看

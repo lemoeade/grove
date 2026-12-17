@@ -31,11 +31,7 @@ func diffBase(t *wui.Theme) s.Color {
 // removedTextBackground #ff0000 的两三成，叠在行底上。浅色里 #9ccc2c 的行号叠在浅绿的行底上看不清（对比度 1.6），
 // 换成深一点的绿（约 3.3）。
 func diffTint(ct *ged.Theme, t *wui.Theme) {
-	add := s.Hex("#9ccc2c")
-	if !t.Dark {
-		add = s.Hex("#4f8a12")
-	}
-	ct.Added, ct.Deleted = add, s.Hex("#ff0000")
+	ct.Added, ct.Deleted = pick(t, s.Hex("#4f8a12"), s.Hex("#9ccc2c")), s.Hex("#ff0000")
 }
 
 // scopeAt 是 Diff 旧的一边第 line 行所在的函数 / 类 / 标题（d.DiffOutline 里包着它的最里层符号）那一行的原文，

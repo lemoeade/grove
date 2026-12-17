@@ -461,10 +461,8 @@ func bracketColors(t *wui.Theme) []style.Color {
 	if !vscode() {
 		return nil
 	}
-	if t.Dark {
-		return []style.Color{style.Hex("#FFD700"), style.Hex("#DA70D6"), style.Hex("#179FFF")}
-	}
-	return []style.Color{style.Hex("#0431FA"), style.Hex("#319331"), style.Hex("#7B3814")}
+	return pick(t, []style.Color{style.Hex("#0431FA"), style.Hex("#319331"), style.Hex("#7B3814")},
+		[]style.Color{style.Hex("#FFD700"), style.Hex("#DA70D6"), style.Hex("#179FFF")})
 }
 
 // edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、丢弃这一块走 App。

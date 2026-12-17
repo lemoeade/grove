@@ -275,10 +275,7 @@ func (p *stickyPins) target(l stickyLayer) int {
 
 // stickyShadow 是吸顶栈底下的阴影：浅色同编辑器的粘性滚动（shadowLow）；深色底本来就暗，黑 12% 看不出来，加深到 45%。
 func stickyShadow(t *wui.Theme) style.Attr {
-	if t.Dark {
-		return shadow(2, 6, style.RGBA(0, 0, 0, 0.45))
-	}
-	return shadowLow()
+	return pick(t, shadowLow(), shadow(2, 6, style.RGBA(0, 0, 0, 0.45)))
 }
 
 // stickyLayers 算吸顶栈。栈满（仓库 + 两级目录）时见 stickyFull；没满时和 VS Code 的一样：列表顶往下、栈底下那条线上的那行，

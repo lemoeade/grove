@@ -100,12 +100,7 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 }
 
 // dlgShade 是遮罩的深浅：浅色 .18，深色底本来就暗、压到 .26 才看得出。
-func dlgShade(t *wui.Theme) float32 {
-	if t.Dark {
-		return 0.26
-	}
-	return 0.18
-}
+func dlgShade(t *wui.Theme) float32 { return pick[float32](t, 0.18, 0.26) }
 
 // dlgHeader 是对话框的头：图标块（dlgPlain 没有）、标题 13.5 / 600 和说明 11.5 次级色、右端的仓库名。
 func dlgHeader(o dialogOpts) {

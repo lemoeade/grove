@@ -117,10 +117,7 @@ func tipStyle(t *wui.Theme) style.Attr {
 
 // raisedBg 是浮起来的一层的不透明底：浅色白，深色 #2C2C30（比卡片亮一档）。
 func raisedBg(t *wui.Theme) style.Color {
-	if t.Dark {
-		return style.RGBA(44, 44, 48, 1)
-	}
-	return style.RGBA(255, 255, 255, 1)
+	return pick(t, style.RGBA(255, 255, 255, 1), style.RGBA(44, 44, 48, 1))
 }
 
 // textNudge 是标题栏、标签条上的字底下多留的边距：字在行里居中时墨迹的中心比图标低 0.5–0.75 pt
@@ -296,10 +293,7 @@ func toolStyle(on bool) style.Attr {
 // toolFill 是按钮的底色：浅色是黑色 a，深色是白色 a×4/3（悬停 a = 6%：浅色黑 6%、深色白 8%；开着的开关 8%，
 // 按下 12%，开着再悬停 / 按下叠上去）。都是半透明，盖在底下的颜色上。
 func toolFill(t *wui.Theme, a float32) style.Color {
-	if t.Dark {
-		return style.RGBA(255, 255, 255, a*4/3)
-	}
-	return style.RGBA(0, 0, 0, a)
+	return pick(t, style.RGBA(0, 0, 0, a), style.RGBA(255, 255, 255, a*4/3))
 }
 
 // seg 是 segTabs 的一段：图标（可以没有）、文字和悬停在这一段上的说明（可以没有）。
@@ -336,12 +330,7 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 			}
 			tooltip(s, sg.tip)
 			if flat {
-				s.Draw(func(p *wui.Painter, r wui.Rect) {
-					if i == sel.Peek() {
-						p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, vsActiveLine(t), 0)
-					}
-				})
-				wui.Watch(sel.Get, func(_, _ int) { s.Repaint() })
+				drawWhen(s, func() bool { return sel.Get() == i }, drawVSActiveBottom)
 			} else {
 				s.Style(style.Hover(style.Background(toolFill(t, 0.06))), style.Checked(style.Background(t.Background), shadowRaised()))
 			}
@@ -436,10 +425,7 @@ func cardBg(t *wui.Theme) style.Color {
 	if vscode() {
 		return vsEditor(t)
 	}
-	if t.Dark {
-		return app.CardDark
-	}
-	return t.Background
+	return pick(t, t.Background, app.CardDark)
 }
 
 // cardLine 是卡片的描边和卡片头底下的线：浅色是字色 7%，深色是白 8%（一圈亮边）。
@@ -447,10 +433,7 @@ func cardLine(t *wui.Theme) style.Color {
 	if vscode() {
 		return vsLine(t)
 	}
-	if t.Dark {
-		return style.RGBA(255, 255, 255, 0.08)
-	}
-	return t.Text.Alpha(0.07)
+	return pick(t, t.Text.Alpha(0.07), style.RGBA(255, 255, 255, 0.08))
 }
 
 // headerBg 是卡片头的底色：卡片色上浅色盖 3% 的黑、深色盖 3% 的白（混好的不透明色，卡片底透明时也一样）。
@@ -458,10 +441,7 @@ func headerBg(t *wui.Theme) style.Color {
 	if vscode() { // VS Code 的标签条和侧栏一色
 		return vsSide(t)
 	}
-	if t.Dark {
-		return cardBg(t).Mix(style.Hex("#ffffff"), 0.03)
-	}
-	return cardBg(t).Mix(style.Hex("#000000"), 0.03)
+	return cardBg(t).Mix(pick(t, style.Hex("#000000"), style.Hex("#ffffff")), 0.03)
 }
 
 // windowBg 是不通透（柔和、纯色，或者系统不给材质）时窗口的底色：浅 #EDEDF0、深 #1F1F22；VS Code 风格是侧栏色。
@@ -469,10 +449,7 @@ func windowBg(t *wui.Theme) style.Color {
 	if vscode() {
 		return vsSide(t)
 	}
-	if t.Dark {
-		return style.Hex("#1f1f22")
-	}
-	return style.Hex("#ededf0")
+	return pick(t, style.Hex("#ededf0"), style.Hex("#1f1f22"))
 }
 
 // softBackdrop 是这一帧窗口底要不要画柔和底的色斑：设置里是柔和（默认）、窗口没有材质。
@@ -514,11 +491,7 @@ const (
 // 再晕开——中间不用补一块 Fill，没有接缝。不用 Element.Blur（整层离屏位图，窗口那么大十几 MiB），也不用 Canvas。
 // 卡片不透明，看得到色斑的只有标题栏、侧栏、状态栏和卡片之间的缝。
 func paintBackdrop(p *wui.Painter, win wui.Rect, t *wui.Theme) {
-	blobs := lightBlobs
-	if t.Dark {
-		blobs = darkBlobs
-	}
-	for _, b := range blobs {
+	for _, b := range pick(t, lightBlobs, darkBlobs) {
 		cx, cy := win.X+b.x*win.W, win.Y+b.y*win.H
 		short := min(b.w, b.h)
 		seg := wui.Rect{X: cx - (b.w-short)/2, Y: cy - (b.h-short)/2, W: b.w - short, H: b.h - short}
@@ -531,10 +504,7 @@ func blobColor(t *wui.Theme, b blob) style.Color {
 	if !b.accent {
 		return b.c
 	}
-	c := t.Accent.MixOklab(style.Hex("#ffffff"), 0.35)
-	if t.Dark {
-		c = t.Accent.MixOklab(style.Hex("#000000"), 0.3)
-	}
+	c := pick(t, t.Accent.MixOklab(style.Hex("#ffffff"), 0.35), t.Accent.MixOklab(style.Hex("#000000"), 0.3))
 	return c.Alpha(float32(b.c.A) / 255)
 }
 

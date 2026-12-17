@@ -211,10 +211,7 @@ func (l *listLook) row(r wui.ListRow, fn func()) wui.Element {
 
 // softAlpha 是淡底的选中行（活动选中）上强调色的透明度。
 func softAlpha(t *wui.Theme) float32 {
-	if t.Dark {
-		return 0.28
-	}
-	return 0.2 // 钢蓝、石墨很灰，再淡就和非活动选中的灰分不开了
+	return pick[float32](t, 0.2, 0.28) // 钢蓝、石墨很灰，浅色再淡就和非活动选中的灰分不开了
 }
 
 // softFills 是淡底列表行的三档底色：悬停是字色 4%（深色 6%），非活动选中是字色 8%（深色 12%），
@@ -227,10 +224,7 @@ func softFills(t *wui.Theme) (f struct{ hover, inactive, active s.Color }) {
 		f.active = pick(t, s.RGBA(0, 0, 0, 0x25/255.0), s.RGBA(255, 255, 255, 0x22/255.0))
 		return f
 	}
-	f.hover, f.inactive = t.Text.Alpha(0.04), t.Text.Alpha(0.08)
-	if t.Dark {
-		f.hover, f.inactive = t.Text.Alpha(0.06), t.Text.Alpha(0.12)
-	}
+	f.hover, f.inactive = t.Text.Alpha(pick[float32](t, 0.04, 0.06)), t.Text.Alpha(pick[float32](t, 0.08, 0.12))
 	f.active = accentTint(t).Alpha(softAlpha(t))
 	return f
 }
@@ -242,17 +236,7 @@ const (
 )
 
 // quietFill 是少画以后灰胶囊、灰角标的底：浅色字色 7%，深色 12%。
-func quietFill(t *wui.Theme) s.Color {
-	if t.Dark {
-		return t.Text.Alpha(0.12)
-	}
-	return t.Text.Alpha(0.07)
-}
+func quietFill(t *wui.Theme) s.Color { return t.Text.Alpha(pick[float32](t, 0.07, 0.12)) }
 
 // bannerFill 是标签上面那些横幅（终端快照、设置文档、搜索编辑器、替换预览、选中几行、变基）的底：浅色字色 5%，深色 8%。
-func bannerFill(t *wui.Theme) s.Color {
-	if t.Dark {
-		return t.Text.Alpha(0.08)
-	}
-	return t.Text.Alpha(0.05)
-}
+func bannerFill(t *wui.Theme) s.Color { return t.Text.Alpha(pick[float32](t, 0.05, 0.08)) }

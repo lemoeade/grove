@@ -43,13 +43,10 @@ type tint struct {
 }
 
 func (k tint) color(t *wui.Theme) s.Color {
-	switch {
-	case k.of != nil:
+	if k.of != nil {
 		return k.of(t)
-	case t.Dark:
-		return k.dark
 	}
-	return k.light
+	return pick(t, k.light, k.dark)
 }
 
 func hues(light, dark string) tint { return tint{light: s.Hex(light), dark: s.Hex(dark)} }
@@ -213,10 +210,7 @@ type glyph struct {
 func glyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
 	k := fileKindOf(name)
 	g := glyph{kind: k, size: size, radius: size * tileRadius, ink: k.tint.color(t)}
-	alpha := float32(tileAlpha)
-	if t.Dark {
-		alpha = tileAlphaDark
-	}
+	alpha := pick[float32](t, tileAlpha, tileAlphaDark)
 	if k.tint.faint {
 		alpha = tileFaint
 	}

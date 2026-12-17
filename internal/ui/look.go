@@ -59,15 +59,8 @@ func vsSide(t *wui.Theme) style.Color   { return pick(t, vsSideLight, vsSideDark
 func vsEditor(t *wui.Theme) style.Color { return pick(t, vsEditorLight, vsEditorDark) }
 func vsLine(t *wui.Theme) style.Color   { return pick(t, vsLineLight, vsLineDark) }
 
-func pick(t *wui.Theme, light, dark style.Color) style.Color {
-	if t.Dark {
-		return dark
-	}
-	return light
-}
-
-// pickF 是 t 的深浅对应的那个数。
-func pickF(t *wui.Theme, light, dark float32) float32 {
+// pick 是 t 的深浅对应的那个。
+func pick[T any](t *wui.Theme, light, dark T) T {
 	if t.Dark {
 		return dark
 	}
@@ -102,7 +95,7 @@ func vsTipLine(t *wui.Theme) style.Color { return pick(t, style.Hex("#e2e2e5"), 
 // 还淡：#646464（深色 #797979）的 25%，悬停 40%、拖着 55%，盖在代码上底下的字看得清。
 func vsScrollbar(t *wui.Theme) wui.ScrollbarStyle {
 	s := wui.ScrollbarStyle{TrackWidth: 10, ThumbWidth: 10, Square: true, Flush: true, MinLength: 20}
-	g := uint8(pickF(t, 100, 121))
+	g := pick[uint8](t, 100, 121)
 	s.Thumb, s.Hover, s.Active = style.RGBA(g, g, g, 0x40/255.0), style.RGBA(g, g, g, 0x66/255.0), style.RGBA(g, g, g, 0x8c/255.0)
 	return s
 }
@@ -111,7 +104,9 @@ func vsScrollbar(t *wui.Theme) wui.ScrollbarStyle {
 func vsGuide(t *wui.Theme) style.Color { return pick(t, style.Hex("#a9a9a9"), style.Hex("#585858")) }
 
 // vsSelection 是编辑器里选中的底：强调色的 25%（深色 33%）。
-func vsSelection(t *wui.Theme) style.Color { return accentTint(t).Alpha(pickF(t, 0x40, 0x55) / 255) }
+func vsSelection(t *wui.Theme) style.Color {
+	return accentTint(t).Alpha(pick[float32](t, 0x40, 0x55) / 255)
+}
 
 // accentTint 是拿强调色叠淡底时用的颜色（编辑器里的选中、配对括号、查找命中，Grove 风格列表的活动选中、打开的编辑器、
 // ged 文件标签里的当前项）：一般是强调色；深色主题里强调色是灰的（默认的黑是中灰配白字）时，中灰叠在深底上几乎看不出，
@@ -143,58 +138,53 @@ func vsLineNumber(t *wui.Theme) style.Color {
 // 不写死它的蓝，跟着强调色（vsSelection：浅色照它的透明度 25% / 10% / 15%，深色淡底配浅字，透明度提一档；默认的黑就是灰的），
 // 缩进参考线、空白符号是它的值。粗体、斜体照 mygo 的（Markdown 的标题、强调）。
 func vsCodeTheme(ct *ged.Theme, t *wui.Theme) {
-	rgb := style.RGB // 直接写 style.Color{R: …} 的样式当它没设，字就成了默认色
+	hex := func(light, dark string) style.Color { return pick(t, style.Hex(light), style.Hex(dark)) }
+	a := accentTint(t)
+	tint := func(light, dark float32) style.Color { return a.Alpha(pick(t, light, dark) / 255) }
 	ct.Background = vsEditor(t)
 	ct.Text, ct.LineNumber = vsCodeText(t), vsLineNumber(t)
 	ct.ActiveLineNumber, ct.Cursor = ct.Text, ct.Text
-	a := accentTint(t)
-	ct.Selection = vsSelection(t)
-	ct.InactiveSelection = a.Alpha(pickF(t, 0x1a, 0x2a) / 255)
-	ct.MatchingBracket = a.Alpha(pickF(t, 0x40, 0x55) / 255)
-	ct.Match, ct.CurrentMatch = a.Alpha(pickF(t, 0x1a, 0x40)/255), a.Alpha(pickF(t, 0x40, 0x66)/255)
-	ct.Occurrence = a.Alpha(pickF(t, 0x26, 0x33) / 255)
-	if t.Dark {
-		ct.ActiveLine = rgb(0x24, 0x25, 0x26)
-		ct.IndentGuide, ct.ActiveIndentGuide = rgb(0x83, 0x84, 0x85).Alpha(0x4d/255.0), rgb(0x83, 0x84, 0x85)
-		ct.WrapGuide = rgb(0x84, 0x84, 0x84)
-		ct.Whitespace = rgb(0x8c, 0x8c, 0x8c).Alpha(0x4d / 255.0)
-		ct.Error, ct.Warning, ct.Info, ct.Hint = rgb(0xf1, 0x4c, 0x4c), rgb(0xcc, 0xa7, 0x00), rgb(0x37, 0x94, 0xff), rgb(0xee, 0xee, 0xee).Alpha(0.7)
-		ct.Added, ct.Deleted, ct.Modified = rgb(0x72, 0xc8, 0x92), rgb(0xf2, 0x87, 0x72), rgb(0x39, 0x94, 0xbc)
-		for _, p := range [...]struct {
-			k text.TokenKind
-			c style.Color
-		}{
-			{text.TokenText, rgb(0xbb, 0xbe, 0xbf)}, {text.TokenKeyword, rgb(0x56, 0x9c, 0xd6)}, {text.TokenOperator, rgb(0xbb, 0xbe, 0xbf)}, {text.TokenPunctuation, rgb(0xbb, 0xbe, 0xbf)},
-			{text.TokenType, rgb(0x4e, 0xc9, 0xb0)}, {text.TokenFunction, rgb(0xdc, 0xdc, 0xaa)}, {text.TokenMeta, rgb(0xdc, 0xdc, 0xaa)}, {text.TokenVariable, rgb(0x9c, 0xdc, 0xfe)},
-			{text.TokenProperty, rgb(0x9c, 0xdc, 0xfe)}, {text.TokenConstant, rgb(0x56, 0x9c, 0xd6)}, {text.TokenNumber, rgb(0xb5, 0xce, 0xa8)}, {text.TokenAttribute, rgb(0x9c, 0xdc, 0xfe)},
-			{text.TokenString, rgb(0xce, 0x91, 0x78)}, {text.TokenEscape, rgb(0xd7, 0xba, 0x7d)}, {text.TokenRegexp, rgb(0xd1, 0x69, 0x69)}, {text.TokenTag, rgb(0x56, 0x9c, 0xd6)},
-			{text.TokenComment, rgb(0x6a, 0x99, 0x55)}, {text.TokenHeading, rgb(0x56, 0x9c, 0xd6)}, {text.TokenEmphasis, rgb(0xbb, 0xbe, 0xbf)}, {text.TokenStrong, rgb(0x56, 0x9c, 0xd6)},
-			{text.TokenLink, rgb(0xce, 0x91, 0x78)}, {text.TokenCode, rgb(0xce, 0x91, 0x78)}, {text.TokenInserted, rgb(0xb5, 0xce, 0xa8)}, {text.TokenDeleted, rgb(0xce, 0x91, 0x78)},
-			{text.TokenInvalid, rgb(0xf4, 0x47, 0x47)},
-		} {
-			ct.Tokens[p.k].Color = p.c
-		}
-		return
-	}
-	ct.ActiveLine = rgb(0xea, 0xea, 0xea).Alpha(0x40 / 255.0)
-	ct.IndentGuide, ct.ActiveIndentGuide = rgb(0xf7, 0xf7, 0xf7).Alpha(0x40/255.0), rgb(0xee, 0xee, 0xee)
-	ct.WrapGuide = rgb(0xd3, 0xd3, 0xd3)
-	ct.Whitespace = rgb(0x60, 0x60, 0x60).Alpha(0x40 / 255.0)
-	ct.Error, ct.Warning, ct.Info, ct.Hint = rgb(0xe5, 0x14, 0x00), rgb(0xbf, 0x88, 0x03), rgb(0x1a, 0x85, 0xff), rgb(0x6c, 0x6c, 0x6c)
-	ct.Added, ct.Deleted, ct.Modified = rgb(0x58, 0x7c, 0x0c), rgb(0xad, 0x07, 0x07), rgb(0x00, 0x69, 0xcc)
+	ct.Selection, ct.InactiveSelection = vsSelection(t), tint(0x1a, 0x2a)
+	ct.MatchingBracket, ct.Occurrence = tint(0x40, 0x55), tint(0x26, 0x33)
+	ct.Match, ct.CurrentMatch = tint(0x1a, 0x40), tint(0x40, 0x66)
+	ct.ActiveLine = hex("#eaeaea", "#242526").Alpha(pick[float32](t, 0x40/255.0, 1))
+	ct.IndentGuide, ct.ActiveIndentGuide = hex("#f7f7f7", "#838485").Alpha(pick[float32](t, 0x40, 0x4d)/255), hex("#eeeeee", "#838485")
+	ct.WrapGuide = hex("#d3d3d3", "#848484")
+	ct.Whitespace = hex("#606060", "#8c8c8c").Alpha(pick[float32](t, 0x40, 0x4d) / 255)
+	ct.Error, ct.Warning, ct.Info = hex("#e51400", "#f14c4c"), hex("#bf8803", "#cca700"), hex("#1a85ff", "#3794ff")
+	ct.Hint = hex("#6c6c6c", "#eeeeee").Alpha(pick[float32](t, 1, 0.7))
+	ct.Added, ct.Deleted, ct.Modified = hex("#587c0c", "#72c892"), hex("#ad0707", "#f28772"), hex("#0069cc", "#3994bc")
 	for _, p := range [...]struct {
-		k text.TokenKind
-		c style.Color
+		kind        text.TokenKind
+		light, dark style.Color
 	}{
-		{text.TokenText, rgb(0x20, 0x20, 0x20)}, {text.TokenKeyword, rgb(0x00, 0x00, 0xff)}, {text.TokenOperator, rgb(0x20, 0x20, 0x20)}, {text.TokenPunctuation, rgb(0x20, 0x20, 0x20)},
-		{text.TokenType, rgb(0x26, 0x7f, 0x99)}, {text.TokenFunction, rgb(0x79, 0x5e, 0x26)}, {text.TokenMeta, rgb(0x79, 0x5e, 0x26)}, {text.TokenVariable, rgb(0x00, 0x10, 0x80)},
-		{text.TokenProperty, rgb(0x00, 0x10, 0x80)}, {text.TokenConstant, rgb(0x00, 0x00, 0xff)}, {text.TokenNumber, rgb(0x09, 0x86, 0x58)}, {text.TokenAttribute, rgb(0xe5, 0x00, 0x00)},
-		{text.TokenString, rgb(0xa3, 0x15, 0x15)}, {text.TokenEscape, rgb(0xee, 0x00, 0x00)}, {text.TokenRegexp, rgb(0x81, 0x1f, 0x3f)}, {text.TokenTag, rgb(0x80, 0x00, 0x00)},
-		{text.TokenComment, rgb(0x00, 0x80, 0x00)}, {text.TokenHeading, rgb(0x80, 0x00, 0x00)}, {text.TokenEmphasis, rgb(0x20, 0x20, 0x20)}, {text.TokenStrong, rgb(0x00, 0x00, 0x80)},
-		{text.TokenLink, rgb(0xa3, 0x15, 0x15)}, {text.TokenCode, rgb(0x80, 0x00, 0x00)}, {text.TokenInserted, rgb(0x09, 0x86, 0x58)}, {text.TokenDeleted, rgb(0xa3, 0x15, 0x15)},
-		{text.TokenInvalid, rgb(0xcd, 0x31, 0x31)},
+		{text.TokenText, style.Hex("#202020"), style.Hex("#bbbebf")},
+		{text.TokenKeyword, style.Hex("#0000ff"), style.Hex("#569cd6")},
+		{text.TokenOperator, style.Hex("#202020"), style.Hex("#bbbebf")},
+		{text.TokenPunctuation, style.Hex("#202020"), style.Hex("#bbbebf")},
+		{text.TokenType, style.Hex("#267f99"), style.Hex("#4ec9b0")},
+		{text.TokenFunction, style.Hex("#795e26"), style.Hex("#dcdcaa")},
+		{text.TokenMeta, style.Hex("#795e26"), style.Hex("#dcdcaa")},
+		{text.TokenVariable, style.Hex("#001080"), style.Hex("#9cdcfe")},
+		{text.TokenProperty, style.Hex("#001080"), style.Hex("#9cdcfe")},
+		{text.TokenConstant, style.Hex("#0000ff"), style.Hex("#569cd6")},
+		{text.TokenNumber, style.Hex("#098658"), style.Hex("#b5cea8")},
+		{text.TokenAttribute, style.Hex("#e50000"), style.Hex("#9cdcfe")},
+		{text.TokenString, style.Hex("#a31515"), style.Hex("#ce9178")},
+		{text.TokenEscape, style.Hex("#ee0000"), style.Hex("#d7ba7d")},
+		{text.TokenRegexp, style.Hex("#811f3f"), style.Hex("#d16969")},
+		{text.TokenTag, style.Hex("#800000"), style.Hex("#569cd6")},
+		{text.TokenComment, style.Hex("#008000"), style.Hex("#6a9955")},
+		{text.TokenHeading, style.Hex("#800000"), style.Hex("#569cd6")},
+		{text.TokenEmphasis, style.Hex("#202020"), style.Hex("#bbbebf")},
+		{text.TokenStrong, style.Hex("#000080"), style.Hex("#569cd6")},
+		{text.TokenLink, style.Hex("#a31515"), style.Hex("#ce9178")},
+		{text.TokenCode, style.Hex("#800000"), style.Hex("#ce9178")},
+		{text.TokenInserted, style.Hex("#098658"), style.Hex("#b5cea8")},
+		{text.TokenDeleted, style.Hex("#a31515"), style.Hex("#ce9178")},
+		{text.TokenInvalid, style.Hex("#cd3131"), style.Hex("#f44747")},
 	} {
-		ct.Tokens[p.k].Color = p.c
+		ct.Tokens[p.kind].Color = pick(t, p.light, p.dark)
 	}
 }
 

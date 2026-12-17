@@ -61,11 +61,7 @@ func repoColor(repos []*app.Repo, t *wui.Theme, r *app.Repo) style.Color {
 		style.RGB(0xc5, 0x9a, 0xab),
 		style.RGB(0x86, 0xb3, 0xb8),
 	}
-	i := max(0, slices.Index(repos, r)) % len(light)
-	if t.Dark {
-		return dark[i]
-	}
-	return light[i]
+	return pick(t, light, dark)[max(0, slices.Index(repos, r))%len(light)]
 }
 
 // histDotD 是仓库圆点的直径。

@@ -17,12 +17,7 @@ import (
 // 只有琥珀点和绿勾带颜色（绿用主题的 t.Success，和 Git 栏已暂存的点、+N 一致），别的一律次要灰、更淡的灰。
 
 // amberText 是"需要你"条上等你的名字的琥珀字；条的底是 agentWaitColor 的 11%。
-func amberText(t *wui.Theme) s.Color {
-	if t.Dark {
-		return s.Hex("#F2B04A")
-	}
-	return s.Hex("#8A5000")
-}
+func amberText(t *wui.Theme) s.Color { return pick(t, s.Hex("#8A5000"), s.Hex("#F2B04A")) }
 
 // wtStateName 是工作树状态的名字（悬停提示、读屏）。
 func wtStateName(s app.WtState) string {
