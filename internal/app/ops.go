@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,24 +44,50 @@ func onPaths(paths []string, args ...string) []string {
 	return slices.Concat([]string{"--literal-pathspecs"}, args, []string{"--"}, paths)
 }
 
+// pathOp 是对 paths 跑 args（add、restore、reset：认 --pathspec-from-file 的）的一条命令，路径同 onPaths 照原样认。
+// 一条命令的参数里写不下的（上万个文件）从标准输入给，一次做完；平时写在参数里，输出栏里看得到是哪些。
+func pathOp(label string, paths []string, args ...string) *Op {
+	o := &Op{Label: label, Args: onPaths(paths, args...)}
+	if len(git.ArgBatches(paths)) > 1 {
+		o.Args = slices.Concat([]string{"--literal-pathspecs"}, args, []string{"--pathspec-from-file=-", "--pathspec-file-nul"})
+		o.Input = strings.Join(paths, "\x00")
+	}
+	o.Cmd = opCmdLine(o.Args)
+	return o
+}
+
 // Stage 暂存（git add -A -- paths）。Git 栏里选中的那行因此挪走时选中停在它的下一行（markGitAfter）。
 func (om OpsMod) Stage(r *Repo, paths ...string) {
 	om.git().markGitAfter(r, paths)
-	om.runChecked(r, i18n.T("暂存"), noNewConflicts(r, paths...), nil, onPaths(paths, "add", "-A")...)
+	o := pathOp(i18n.T("暂存"), paths, "add", "-A")
+	o.Check = noNewConflicts(r, paths...)
+	om.enqueue(r, o)
 }
 
 // noNewConflicts 是暂存跑之前的核对：paths（不给是全部）里有点的时候还没有的冲突就不跑。排在前面的拉取、合并停在了
 // 冲突上时，git add 会把那些文件连同冲突标记标成已解决，而用户没见过它们，也没问过。
 func noNewConflicts(r *Repo, paths ...string) func(ctx context.Context, root string) error {
 	asked := r.Status
+	staged := map[string]bool{}
+	for _, p := range paths {
+		staged[strings.TrimSuffix(p, "/")] = true
+	}
+	touches := func(p string) bool { // p 或它的哪层目录在 paths 里
+		for ; p != "."; p = path.Dir(p) {
+			if staged[p] {
+				return true
+			}
+		}
+		return len(paths) == 0
+	}
 	return func(ctx context.Context, root string) error {
-		out, err := git.RunCtx(ctx, root, onPaths(paths, "ls-files", "-u", "-z")...)
+		out, err := git.RunCtx(ctx, root, "ls-files", "-u", "-z") // 冲突的没几个：全列出来自己挑，不把上万个路径写在参数里
 		if err != nil {
 			return err
 		}
 		for rec := range strings.SplitSeq(string(out), "\x00") {
 			_, p, ok := strings.Cut(rec, "\t") // <mode> <hash> <stage>\t<path>
-			if was, _ := asked.ChangeAt(p); ok && was.Kind != git.Conflict {
+			if was, _ := asked.ChangeAt(p); ok && was.Kind != git.Conflict && touches(p) {
 				return humanErr(i18n.Tf("%s 又有了新的改动，这次没做；看一眼再试", p))
 			}
 		}
@@ -87,7 +114,7 @@ func (om OpsMod) Unstage(r *Repo, paths ...string) {
 	if r.Extra.Head == "" { // 还没有提交：restore 要一个 HEAD 来比，会失败
 		args = []string{"reset", "-q"}
 	}
-	om.RunOp(r, i18n.T("取消暂存"), onPaths(paths, args...)...)
+	om.enqueue(r, pathOp(i18n.T("取消暂存"), paths, args...))
 }
 
 // addAll 是暂存全部的 git add：Git 栏里列着未跟踪的文件才带上它们（-A）。没列着时只暂存已跟踪的（-u）：
@@ -121,7 +148,7 @@ func (om OpsMod) UnstageAll(r *Repo) {
 }
 
 // StageUnstaged 暂存"未暂存"一组：已跟踪文件的改动和未跟踪的文件（Git 栏这一组的 +）。
-// 没有冲突时就是 git add -A（addAll；不传路径：上万个改动的文件按路径传会超出命令行长度限制）；
+// 没有冲突时就是 git add -A（addAll，不用一个个给路径）；
 // 有冲突时才按路径暂存，不用 git add -A / -u：那两个会把冲突的文件也暂存了（等于标成已解决）。
 func (om OpsMod) StageUnstaged(r *Repo) {
 	var paths []string
@@ -178,8 +205,8 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 }
 
 // DiscardAll 丢掉所有未暂存的改动；先问，只丢问的时候列着的那些：git restore . 会连问着的时候才改的一起丢，有冲突的
-// 文件时整条失败。路径从标准输入给（上万个会超出命令行长度限制）。git restore 管不到子模块（同 DiscardChanges）：检出的提交变了的检出回记录的
-// 提交；只有里面的改动的不算进 N 项、单说一句（这里丢不了），全是这种时不问、只提示。
+// 文件时整条失败。git restore 管不到子模块（同 DiscardChanges）：检出的提交变了的检出回记录的提交；只有里面的改动的
+// 不算进 N 项、单说一句（这里丢不了），全是这种时不问、只提示。
 func (om OpsMod) DiscardAll(r *Repo) {
 	if om.Blocked(DiscardAllWhy(r)) {
 		return
@@ -212,8 +239,7 @@ func (om OpsMod) DiscardAll(r *Repo) {
 	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tn("丢弃 %d 项未暂存的改动？", n)), msg, i18n.T("丢弃"), func() {
 		if len(paths) > 0 {
-			om.runOp(r, i18n.T("丢弃改动"), strings.Join(paths, "\x00"), "", nil,
-				"--literal-pathspecs", "restore", "--pathspec-from-file=-", "--pathspec-file-nul")
+			om.enqueue(r, pathOp(i18n.T("丢弃改动"), paths, "restore"))
 		}
 		if len(moved) > 0 {
 			om.RunOp(r, i18n.T("更新子模块"), onPaths(moved, "submodule", "update")...)

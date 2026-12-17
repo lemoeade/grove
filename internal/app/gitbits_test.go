@@ -716,7 +716,7 @@ func TestDiscardAllSubs(t *testing.T) {
 	}
 	a.Win().Accept()
 	wait("丢弃", func() bool { return idle(r)() && len(outputsFor(a, "main")) == 2 })
-	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore --pathspec-from-file=- --pathspec-file-nul", "$ git submodule update -- s/c"}) {
+	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore -- README.md", "$ git submodule update -- s/c"}) {
 		t.Errorf("输出 %q", got)
 	}
 	a.Repos().RefreshRepo(r, WhyManual)

@@ -780,7 +780,7 @@ func (gm GitMod) ops() gitOpsDeps { return gm.a.Ops() }
 type gitOpsQueueDeps interface {
 	Blocked(why string) bool
 	RunOp(r *Repo, label string, args ...string)
-	RunOpThen(r *Repo, label string, then func(out string), args ...string)
+	enqueue(r *Repo, o *Op)
 	runChecked(r *Repo, label string, check func(ctx context.Context, root string) error, then func(out string), args ...string)
 }
 

@@ -296,12 +296,12 @@ func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 		for _, r := range gm.a.Ws.Repos { // 仓库按列表的顺序；问的时候移除了的跳过
 			gm.markGitAfter(r, slices.Concat(restore[r], subs[r], clean[r]))
 			if ps := restore[r]; len(ps) > 0 {
-				gm.opsQueue().RunOp(r, i18n.T("丢弃改动"), onPaths(ps, "restore")...)
+				gm.opsQueue().enqueue(r, pathOp(i18n.T("丢弃改动"), ps, "restore"))
 			}
 			if ps := subs[r]; len(ps) > 0 {
 				gm.opsQueue().RunOp(r, i18n.T("更新子模块"), onPaths(ps, "submodule", "update")...)
 			}
-			if ps := clean[r]; len(ps) > 0 {
+			for _, ps := range git.ArgBatches(clean[r]) { // git clean 不认 --pathspec-from-file
 				gm.opsQueue().RunOp(r, i18n.T("删除"), onPaths(ps, "clean", "-fdq")...)
 			}
 		}

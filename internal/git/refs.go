@@ -197,21 +197,20 @@ func AddOverwrites(ctx context.Context, root, revs string) ([]string, error) {
 
 // overwrites 是 paths 里没跟踪、磁盘上有、内容和提交 commit 里的不一样的。
 func overwrites(ctx context.Context, root, commit string, paths []string) ([]string, error) {
-	args := []string{"--literal-pathspecs", "ls-files", "-z", "--others", "--"}
-	n := len(args)
+	var onDisk, others []string
 	for _, p := range paths {
 		if _, err := os.Lstat(filepath.Join(root, p)); err == nil {
-			args = append(args, p)
+			onDisk = append(onDisk, p)
 		}
 	}
-	if len(args) == n {
-		return nil, nil
+	for _, ps := range ArgBatches(onDisk) { // 磁盘上有的也可能跟踪着：只改了大小写
+		out, err := RunCtx(ctx, root, append([]string{"--literal-pathspecs", "ls-files", "-z", "--others", "--"}, ps...)...)
+		if err != nil {
+			return nil, err
+		}
+		others = append(others, splitZ(out)...)
 	}
-	out, err := RunCtx(ctx, root, args...) // 磁盘上有的也可能跟踪着：只改了大小写
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(splitZ(out), func(p string) bool {
+	return slices.DeleteFunc(others, func(p string) bool {
 		b, err := readWorkFile(root, p, MaxDiffBytes)
 		old := Blob(root, commit, p)
 		return err == nil && old != nil && bytes.Equal(b, old)

@@ -294,7 +294,9 @@ satisfy `--force-with-lease`). Staging verifies there are no conflicts that were
 uses the stash's hash instead of `stash@{n}`, so a shifted list can't make it apply another stash.
 
 File paths go after `onPaths`, which adds `--literal-pathspecs`: otherwise `app/[id]/page.tsx` is a wildcard that also
-matches `app/i/page.tsx`.
+matches `app/i/page.tsx`. Ten thousand selected files don't fit on a command line (macOS allows 1 MB, arguments and
+environment together): `pathOp` then feeds them to `add`, `restore` and `reset` over stdin (`--pathspec-from-file`), and
+commands that can't read them from there (`clean`, `ls-files`) run in batches (`git.ArgBatches`).
 
 - The queue button (`ui/queue.go`) sits in the Git panel's section header and in the title bar, spinning while something
   runs; in its menu, `CancelOp` cancels the running command and `Dequeue` removes one that hasn't started.
