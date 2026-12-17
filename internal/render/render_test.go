@@ -72,7 +72,7 @@ func (f *fake) rendered() []string {
 	return append([]string(nil), f.order...)
 }
 
-var pngs sync.Map // [2]int → []byte：大的编码慢，-race 下更慢
+var pngs sync.Map // [2]int → []byte：大的编码慢，-race 下更慢；不压缩，解码时才不用一个字节一个字节还原
 
 func pngOf(w, h int) []byte {
 	if b, ok := pngs.Load([2]int{w, h}); ok {
@@ -81,7 +81,7 @@ func pngOf(w, h int) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, max(w, 1), max(h, 1)))
 	img.Set(0, 0, color.RGBA{255, 0, 255, 255})
 	var b bytes.Buffer
-	png.Encode(&b, img)
+	(&png.Encoder{CompressionLevel: png.NoCompression}).Encode(&b, img)
 	pngs.Store([2]int{w, h}, b.Bytes())
 	return b.Bytes()
 }
