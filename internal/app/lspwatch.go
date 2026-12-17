@@ -17,6 +17,7 @@ import (
 // 删掉、在别处改了的文件（切分支、git pull、终端里生成代码）。
 //   - watchChanged 里（Files 时）先记下文件树原来的路径，后台看变了的目录：最近改过的、原来有的是 Changed，原来没有的
 //     是 Created；原来有、磁盘上没了的是 Deleted；交给 Manager.FilesChanged（它按服务器注册的 glob 筛、超过上限改重载）。
+//   - 文件列表重读好以后（lspFilesListed）再报多出来的旧文件：挪过来的（mv、文件树里改名）修改时间没变，上面那遍认不出。
 //   - 切了分支（RefreshRepo 读到的分支名变了）ReloadRoot：一下子变的文件太多，让服务器整个重读。
 //   - 一个目录下多于 lspScanMax 个条目时也 ReloadRoot。
 // 没开语言服务器、或者没有服务器在这个仓库上注册要看文件时什么都不做（不 stat、不起 goroutine）。
@@ -116,6 +117,34 @@ func lspScanChanges(root string, dirs []string, full bool, old map[string]bool, 
 		}
 	}
 	return changes, false
+}
+
+// lspFilesListed 是 r 的文件列表重读好了，从 old 换成 now：多出来的、不是刚改的文件是挪过来的，报新建（刚改的
+// lspFilesChanged 报过了）。
+func (lm LSPMod) lspFilesListed(r *Repo, old, now []string) {
+	if !lm.lspWatching(r.Root) {
+		return
+	}
+	m, root, since := lm.lsp(), r.Root, time.Now().Add(-lspRecentScan)
+	core.Spawn(func() { // 直接交给语言服务器，不回主线程
+		was := make(map[string]bool, len(old))
+		for _, p := range old {
+			was[p] = true
+		}
+		var changes []lsp.FileChange
+		for _, p := range now {
+			if was[p] {
+				continue
+			}
+			abs := filepath.Join(root, filepath.FromSlash(p))
+			if fi, err := os.Lstat(abs); err == nil && fi.Mode().IsRegular() && fi.ModTime().Before(since) {
+				changes = append(changes, lsp.FileChange{Path: abs, Type: lsp.FileCreated})
+			}
+		}
+		if len(changes) > 0 {
+			m.FilesChanged(root, changes)
+		}
+	})
 }
 
 // lspUnder 是仓库内路径 p 在 dirs 里的某一个下面（"." 是整个仓库）。

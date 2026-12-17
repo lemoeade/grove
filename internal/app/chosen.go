@@ -353,6 +353,7 @@ func (tr TreeMod) hist() treeHistDeps { return tr.a.Hist() }
 // treeLSPDeps 是文件树模块用的语言服务模块方法。
 type treeLSPDeps interface {
 	defFilesLoaded()
+	lspFilesListed(r *Repo, old, now []string)
 }
 
 func (tr TreeMod) lsp() treeLSPDeps { return tr.a.LSP() }

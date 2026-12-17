@@ -139,6 +139,7 @@ What changed in each version, newest first.
   open the file's existing tab. Renaming a file keeps spaces around its name, and refuses to replace a hard link to it.
 - Trimming whitespace on save no longer adds a blank last line, and no change marks stay behind after going back to HEAD.
 - Deleting a local history entry no longer closes another file's tab that was recorded at the same moment.
+- Language servers hear about files that were moved or renamed on disk: they kept missing the new name until it was edited.
 - Go to Definition in a file with unsaved changes lists every definition with the right lines. Renaming a file to an
   extension handled by a custom language server connects it right away.
 - Formatters, linters and login shells that leave a process running in the background no longer fail with "WaitDelay

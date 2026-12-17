@@ -587,6 +587,8 @@ has the repository as a folder (no stat, no goroutine).
   **Created** if not; without a loaded tree every recent file counts as Changed.
 - Deletes are reported only when the tree was loaded: an old path under the walked directories that wasn't seen and no
   longer exists on disk is **Deleted**.
+- A moved file keeps its modification time, so the walk can't tell it from one that was there all along. Once the file list
+  has been read again, `lspFilesListed` reports the paths it gained, other than recently modified ones, as **Created**.
 - More than 50,000 entries walked (`lspScanMax`) → `ReloadRoot`.
 - A branch switch (`RefreshRepo` reads a different branch name) → `ReloadRoot` straight away, since too many files changed.
 

@@ -883,7 +883,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 	events := func(name string) []lsp.FileChangeType {
 		var out []lsp.FileChangeType
 		for _, e := range srv.Watched() {
-			if p, _ := e.URI.Path(); filepath.Base(p) == name {
+			if p, _ := e.URI.Path(); strings.HasSuffix(p, "/"+name) {
 				out = append(out, e.Type)
 			}
 		}
@@ -909,6 +909,21 @@ func TestLSPWatchedFiles(t *testing.T) {
 	})
 	wait("文件树跟上", func() bool { return idle(r)() && slices.Contains(FilesOf(r).Paths, "pkg/x.go") })
 
+	// 挪：修改时间还是原来的，新的路径照样报 Created；别的没变的文件不报
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(filepath.Join(alpha.Root, "a.go"), old, old)
+	os.Chtimes(filepath.Join(alpha.Root, "pkg"), old, old)
+	os.Chtimes(filepath.Join(alpha.Root, "pkg/x.go"), old, old)
+	os.Rename(filepath.Join(alpha.Root, "pkg"), filepath.Join(alpha.Root, "moved"))
+	n := len(events("a.go"))
+	a.Repos().watchChanged(r, watch.Change{Files: true, Dirs: []string{"", "moved"}})
+	wait("挪", func() bool {
+		return slices.Contains(events("pkg/x.go"), lsp.FileDeleted) && slices.Contains(events("moved/x.go"), lsp.FileCreated)
+	})
+	if len(events("a.go")) != n {
+		t.Errorf("没变的文件报了：%v", events("a.go"))
+	}
+
 	// 删：Deleted
 	os.Remove(filepath.Join(alpha.Root, "new.go"))
 	a.Repos().watchChanged(r, watch.Change{Files: true, Dirs: []string{""}})
@@ -916,7 +931,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 
 	// 切分支（临时仓库）：整个重读（folder 去掉再加上）
 	wait("读好", idle(r))
-	n := srv.Count(lsp.MethodDidChangeFolders)
+	n = srv.Count(lsp.MethodDidChangeFolders)
 	alpha.Git("checkout", "-q", "-b", "other")
 	a.Repos().RefreshRepo(r, WhyWatchGit)
 	wait("切了分支", func() bool { return idle(r)() && r.Status.Branch == "other" })

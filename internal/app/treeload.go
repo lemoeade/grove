@@ -160,6 +160,7 @@ func (ld *treeLoad) empty(rd *treeRead) []string {
 func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 	tr, r := ld.tr, ld.r
 	f, st := FilesOf(r), &tr.a.Ws.Tree
+	old, had := f.Paths, f.Loaded && f.Err == nil
 	if !f.Done(ld.gen, rd.list, err) {
 		return
 	}
@@ -167,6 +168,9 @@ func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 		f.Extra, f.Links = rd.extra, rd.links
 		rt := TreeOf(r)
 		rt.exclude, rt.excludeKey, rt.Excluded = rd.exclude, rd.excludeKey, rd.hidden
+		if had {
+			tr.lsp().lspFilesListed(r, old, f.Paths)
+		}
 	}
 	if st.Edit != nil && st.Edit.Repo == r {
 		tr.selectEditRow() // 输入框是在文件列表读到之前开的
