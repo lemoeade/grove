@@ -574,20 +574,7 @@ func (s *Server) definition(params json.RawMessage) (any, error) {
 	if word == "" {
 		return nil, nil
 	}
-	s.mu.Lock()
-	texts := map[lsp.DocumentURI]string{}
-	for u, t := range s.indexed {
-		texts[u] = t
-	}
-	for u, t := range s.texts { // 打开着的以客户端给的为准
-		texts[u] = t
-	}
-	s.mu.Unlock()
-	uris := make([]lsp.DocumentURI, 0, len(texts))
-	for u := range texts {
-		uris = append(uris, u)
-	}
-	slices.Sort(uris)
+	uris, texts := s.known()
 	var locs []lsp.Location
 	needle := "func " + word
 	for _, u := range uris {

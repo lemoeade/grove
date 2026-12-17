@@ -251,7 +251,6 @@ func kindIn(kind string, only []string) bool {
 	return false
 }
 
-// wordEdit 是把 uri 里 pos 处的词改成 f(词) 的编辑（documentChanges，带版本）；没有词时为 nil。
 // spreadEdit 把所有知道的文本里整词出现的 word 换成 to（documentChanges，打开着的带版本，Index 过的为 null）。
 func (s *Server) spreadEdit(word, to string) map[string]any {
 	uris, texts := s.known()
@@ -274,6 +273,7 @@ func (s *Server) spreadEdit(word, to string) map[string]any {
 	return map[string]any{"documentChanges": docChanges}
 }
 
+// wordEdit 是把 uri 里 pos 处的词改成 f(词) 的编辑（documentChanges，带版本）；没有词时为 nil。
 func (s *Server) wordEdit(uri lsp.DocumentURI, pos lsp.Position, f func(string) string) map[string]any {
 	word, t, start, end := s.wordAt(uri, pos)
 	if word == "" {
