@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -161,4 +162,31 @@ func TestTermInEditor(t *testing.T) {
 		t.Fatalf("重开后没喂回上次的输出：\n%s", text[max(0, len(text)-500):])
 	}
 	typeLine(t, tt, p, "echo again-$((1+2))", "again-3")
+}
+
+// 键盘在编辑器区的终端里时，底栏标题行上的分屏按钮分的还是底栏的那一格（按钮在哪就对哪一格），不是有键盘的那个标签。
+func TestBottomSplitWhileEditorTermFocused(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	readyPane(t, a, tt)
+	a.Exec("term.newEditor")
+	tt.Frame()
+	ed, bottom := uitest.EdTerms(r)[0], a.Term().CurTermTab(r)
+	wait("编辑器区的终端拿到键盘", func() bool { tt.Frame(); _, at, _ := a.Term().ActivePane(); return at == ed })
+
+	out, _ := tt.Find("输出")
+	split := i18n.T("左右分屏")
+	for _, n := range tt.AccessAll() {
+		if strings.HasPrefix(n.Name, split) && n.Bounds.Y < out.Y+out.H && n.Bounds.Y+n.Bounds.H > out.Y {
+			tt.ClickAt(n.Bounds.X+n.Bounds.W/2, n.Bounds.Y+n.Bounds.H/2)
+			tt.Frame()
+			if ed.PaneCount() != 1 || bottom.PaneCount() != 2 {
+				t.Fatalf("点底栏的左右分屏：底栏 %d 格，编辑器区 %d 格", bottom.PaneCount(), ed.PaneCount())
+			}
+			return
+		}
+	}
+	t.Fatalf("底栏标题行上没有 %q", split)
 }

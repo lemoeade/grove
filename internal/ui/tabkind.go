@@ -204,7 +204,8 @@ func (m *area) barTools(g *app.Group, k barKey) {
 	}
 	switch k.kind {
 	case docs.Term:
-		m.termTools(d)
+		paneTools(m.term, func() (*app.Repo, *app.TermTab) { return m.term.TermTabOf(d) }, func() bool { return false })
+		iconButton(iconBottombar, i18n.T("挪回底栏"), func() { m.term.MoveTermToBottom(d) })
 	case docs.Diff:
 		m.diffTools(d, in, r != nil && !k.deleted)
 	case docs.ReplacePreview:

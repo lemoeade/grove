@@ -121,11 +121,11 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 		// shell 的标题只拿标签和按钮剩下的地方（Basis 0）：长标题（user@host:很长的路径）先省略，标签不让
 		// 双击标题行的空白处（标签和按钮以外）最大化 / 还原底栏
 		title := read(func() string {
-			r, p := b.shownPane()
-			if p == nil || p.Title == r.Name {
+			r, tab := b.shownTab()
+			if tab == nil || tab.Current().Title == r.Name {
 				return ""
 			}
-			return p.Title
+			return tab.Current().Title
 		})
 		wui.Row().Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Align(s.Center)).OnPointer(func(ev wui.PointerEvent) {
 			if ev.Kind == wui.PointerPress && ev.Button == 0 && ev.Clicks == 2 {
@@ -143,7 +143,7 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 			case app.BottomOutput:
 				when(func() bool { return logs() > 0 }, func() { iconButton(iconTrash, i18n.T("清空输出"), b.git.ClearOutput) })
 			default:
-				b.paneHead(narrow)
+				paneTools(b.term, b.shownTab, narrow.Get)
 			}
 		})
 		when(b.focus.BottomMaxed, func() {
@@ -155,92 +155,82 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 	})
 }
 
-// shownPane 是底栏上有键盘的那一格和它的仓库；底栏不在终端页、终端标签都关了时格是 nil。
-func (b *bottomPanel) shownPane() (*app.Repo, *app.TermPane) {
+// shownTab 是底栏上显示着的终端标签和它的仓库；底栏不在终端页、终端标签都关了时标签是 nil。
+func (b *bottomPanel) shownTab() (*app.Repo, *app.TermTab) {
 	r := b.term.TermRepo()
 	if b.win.BottomTab != app.BottomTerminal {
 		return r, nil
 	}
-	tab := b.term.CurTermTab(r)
-	if tab == nil {
-		return r, nil
-	}
-	return r, tab.Active
+	return r, b.term.CurTermTab(r)
 }
 
 // bottomNarrow 是底栏比这窄时终端那一排按钮收进"更多"（标题行全摆开要 290 左右，终端放在右边最窄 TermMinW 240）。
 const bottomNarrow = 360
 
-// paneHead 是标题行上对着有键盘的那一格的：启动失败 / 已退出，查找、分屏、关这一格、重新启动。窄了（终端放在右边、拉到最窄）
-// 放不下这一排：收进"更多"，状态也不写（那一格里有退出 / 失败的条）。
-func (b *bottomPanel) paneHead(narrow *wui.Memo[bool]) {
+// paneTools 是对着终端标签 shown（没有是 nil）里有键盘的那一格的：启动失败 / 已退出，查找、分屏、关这一格、重新启动。底栏的标题行、
+// 编辑器区终端标签的卡片头共用。narrow 时（终端放在右边、拉到最窄）放不下这一排：收进"更多"，状态也不写（那一格里有退出 /
+// 失败的条）。
+func paneTools(term app.TermMod, shown func() (*app.Repo, *app.TermTab), narrow func() bool) {
 	type state struct {
-		pane                        *app.TermPane
-		failed, exited, live, split bool
-		code                        int
+		r                                   *app.Repo
+		tab                                 *app.TermTab
+		pane                                *app.TermPane
+		failed, exited, live, split, narrow bool
+		code                                int
 	}
-	st := read(func() state {
-		r, p := b.shownPane()
-		if p == nil {
+	remake(func() state {
+		r, tab := shown()
+		if tab == nil {
 			return state{}
 		}
-		return state{pane: p, failed: p.Err != nil, exited: p.Exited, code: p.ExitCode, live: p.Term != nil, split: b.term.CurTermTab(r).Root.Leaf == nil}
-	})
-	type face struct {
-		state
-		narrow bool
-	}
-	wui.DynamicOn(func() face { return face{st.Get(), narrow.Get()} }, func(f face) {
-		p, t := f.pane, theme()
+		p := tab.Current()
+		return state{r: r, tab: tab, pane: p, failed: p.Err != nil, exited: p.Exited, live: p.Term != nil, split: tab.Root.Leaf == nil, narrow: narrow(), code: p.ExitCode}
+	}, func(k state) {
+		r, tab, p, t := k.r, k.tab, k.pane, theme()
 		switch {
-		case p == nil:
+		case tab == nil:
 			return
-		case f.narrow:
-		case f.failed:
+		case k.narrow:
+		case k.failed:
 			chip(iconAlert, i18n.T("启动失败"), t.Danger, t.Danger.Alpha(0.12))
-		case f.exited:
-			chip(nil, i18n.Tf("已退出 %d", f.code), t.TextMuted, t.Text.Alpha(0.06))
+		case k.exited:
+			chip(nil, i18n.Tf("已退出 %d", k.code), t.TextMuted, t.Text.Alpha(0.06))
 		}
-		r := b.term.TermRepo()
 		var acts []paneAct
-		if f.live {
-			acts = append(acts, paneAct{iconSearch, i18n.T("在终端里查找…"), "term.find", func() { b.term.FocusPane(r, p); b.term.FindInTerm() }})
+		if k.live {
+			acts = append(acts, paneAct{iconSearch, i18n.T("在终端里查找…"), "term.find", func() { term.FindInPane(p) }})
 		}
 		acts = append(acts,
-			paneAct{iconColumns, i18n.T("左右分屏"), "term.splitRight", func() { b.term.SplitTerm(r, true) }},
-			paneAct{iconRows, i18n.T("上下分屏"), "term.splitDown", func() { b.term.SplitTerm(r, false) }})
-		if f.split {
-			acts = append(acts, paneAct{iconPaneClose, i18n.T("关闭有键盘的那一格分屏"), "term.closePane", func() { b.term.ClosePane(r, b.term.CurTermTab(r), p) }})
+			paneAct{iconColumns, i18n.T("左右分屏"), "term.splitRight", func() { term.SplitPane(r, tab, p, true) }},
+			paneAct{iconRows, i18n.T("上下分屏"), "term.splitDown", func() { term.SplitPane(r, tab, p, false) }})
+		if k.split {
+			acts = append(acts, paneAct{iconPaneClose, i18n.T("关闭有键盘的那一格分屏"), "term.closePane", func() { term.ClosePane(r, tab, p) }})
 		}
-		paneActs(append(acts, paneAct{iconRefresh, i18n.T("重新启动终端"), "", func() { b.term.RestartPane(r, p) }}), f.narrow)
+		acts = append(acts, paneAct{iconRefresh, i18n.T("重新启动终端"), "", func() { term.RestartPane(r, p) }})
+		if !k.narrow {
+			for _, x := range acts {
+				tip := x.label
+				if x.cmd != "" {
+					tip = app.Tip(x.label, x.cmd)
+				}
+				iconButton(x.icon, tip, x.run)
+			}
+			return
+		}
+		menuButton(iconButton(iconMore, i18n.T("终端操作：查找、分屏、重新启动"), func() {}), func(m menu) {
+			for _, x := range acts {
+				shortcut(m.Item(x.label), x.cmd).Do(x.run)
+			}
+		})
 	})
 }
 
-// paneAct 是底栏标题行上终端那一格的一个操作：图标、名字、命令 ID（提示和菜单里写快捷键；没有为空）。
+// paneAct 是 paneTools 的一个操作：图标、名字、命令 ID（提示和菜单里写快捷键；没有为空）。
 type paneAct struct {
 	icon  *wui.SVG
 	label string
 	cmd   string
 	run   func()
-}
-
-// paneActs 把终端那一格的操作摆成一排按钮；narrow 时收进一个"更多"按钮的菜单。
-func paneActs(acts []paneAct, narrow bool) {
-	if !narrow {
-		for _, x := range acts {
-			tip := x.label
-			if x.cmd != "" {
-				tip = app.Tip(x.label, x.cmd)
-			}
-			iconButton(x.icon, tip, x.run)
-		}
-		return
-	}
-	menuButton(iconButton(iconMore, i18n.T("终端操作：查找、分屏、重新启动"), func() {}), func(m menu) {
-		for _, x := range acts {
-			shortcut(m.Item(x.label), x.cmd).Do(x.run)
-		}
-	})
 }
 
 // termTab 是标题行里的一个终端标签：点了切过去，双击改名，× 关掉（有命令在跑先问），右键有改名、挪位置、关闭。
