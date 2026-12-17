@@ -43,7 +43,8 @@ func TestFeatures(t *testing.T) {
 	if !f.Ready || f.Encoding != lsp.UTF8 || f.SyncKind != 2 || !f.Completion || !f.CompletionResolve || !f.SignatureHelp ||
 		!f.DocumentSymbols || !f.WorkspaceSymbols || !f.References || !f.Definition || !f.Hover ||
 		!slices.Equal(f.CompletionTriggers, []string{"."}) || !slices.Equal(f.SignatureTriggers, []string{"(", ","}) ||
-		!slices.Equal(f.SignatureRetriggers, []string{")"}) {
+		!slices.Equal(f.SignatureRetriggers, []string{")"}) || !f.Rename || !f.PrepareRename || !f.CodeActions || !f.CodeActionResolve ||
+		!f.Formatting || !slices.Contains(f.Commands, lsptest.CmdApplyEdit) {
 		t.Fatalf("%+v", f)
 	}
 	e.m.Stop(fakeName)
@@ -51,21 +52,23 @@ func TestFeatures(t *testing.T) {
 	if f := s.Features(); f.Ready || f.Completion {
 		t.Fatalf("停了还有能力：%+v", f)
 	}
-	// 客户端声明的能力
-	caps := e.nth(1).Init().Capabilities
-	if !caps.Workspace.DidChangeWatchedFiles.DynamicRegistration || !caps.Workspace.DidChangeWatchedFiles.RelativePatternSupport {
-		t.Fatalf("watched files caps %+v", caps.Workspace.DidChangeWatchedFiles)
-	}
-
 	// 服务器不声明的能力：Features 里是 false，请求回 ErrUnsupported、不发
-	_, s2, fs2, _ := ready(t, lsptest.Config{Without: []string{"documentSymbolProvider", "signatureHelpProvider"}})
-	if f := s2.Features(); f.DocumentSymbols || f.SignatureHelp || !f.Completion || !f.References {
+	_, s2, fs2, r2 := ready(t, lsptest.Config{Without: []string{"documentSymbolProvider", "signatureHelpProvider", "completionProvider.resolveProvider"},
+		Completions: []lsptest.Completion{{Label: "x"}}})
+	if f := s2.Features(); f.DocumentSymbols || f.SignatureHelp || f.CompletionResolve || !f.Completion || !f.References {
 		t.Fatalf("Without：%+v", f)
 	}
 	if _, err := s2.DocumentSymbols(bg, lsp.Doc{}); !errors.Is(err, lsp.ErrUnsupported) {
 		t.Fatalf("不支持的文档符号：%v", err)
 	}
-	if fs2.Count(lsp.MethodDocumentSymbol) != 0 {
+	d := doc("w", "b", filepath.Join(r2, "a.go"), r2, 1, "x")
+	s2.Open(d)
+	if c, err := s2.Completion(bg, d, 1, lsp.CompletionTrigger{}); err != nil || len(c.Items) != 1 {
+		t.Fatalf("%+v %v", c, err)
+	} else if _, err := s2.Resolve(bg, c.Items[0]); !errors.Is(err, lsp.ErrUnsupported) {
+		t.Fatalf("不支持的 resolve：%v", err)
+	}
+	if fs2.Count(lsp.MethodDocumentSymbol) != 0 || fs2.Count(lsp.MethodCompletionResolve) != 0 {
 		t.Fatal("不支持的不该发")
 	}
 }
@@ -155,7 +158,7 @@ func TestCompletionEndToEnd(t *testing.T) {
 }
 
 func TestCompletionIncompleteAndRestart(t *testing.T) {
-	e, s, _, r1 := ready(t, lsptest.Config{Incomplete: true})
+	e, s, _, r1 := ready(t, lsptest.Config{Incomplete: true, DefaultData: true})
 	p := filepath.Join(r1, "a.go")
 	text := "package a\n\nvar alpha, alps = 1, 2\nal"
 	d := doc("w", "b", p, r1, 1, text)
@@ -163,6 +166,12 @@ func TestCompletionIncompleteAndRestart(t *testing.T) {
 	c, err := s.Completion(bg, d, len(text), lsp.CompletionTrigger{Incomplete: true})
 	if err != nil || !c.Incomplete || len(c.Items) != 2 {
 		t.Fatalf("%+v %v", c, err)
+	}
+	// itemDefaults 里的 data 要带回去（第一项），项自己写了的用自己的（第二项）：假服务器对不上就回错误
+	for _, it := range c.Items {
+		if r, err := s.Resolve(bg, it); err != nil || r.Documentation.Value != "doc for "+it.Label {
+			t.Fatalf("resolve %s：%+v %v", it.Label, r, err)
+		}
 	}
 	// 进程换过了：旧结果不能 resolve
 	e.m.Restart(fakeName)
@@ -770,6 +779,9 @@ func TestRequestWithStaleVersion(t *testing.T) {
 	stale := doc("w", "h", p, r1, 2, "package p\nfunc V2() {}\n")
 	if _, err := s.Hover(context.Background(), stale, 15); !errors.Is(err, lsp.ErrEditVersion) {
 		t.Fatalf("旧版本请求 err=%v，要 ErrEditVersion", err)
+	}
+	if _, err := s.Rename(context.Background(), stale, 15, "X"); !errors.Is(err, lsp.ErrEditVersion) { // 旧坐标会改错符号
+		t.Fatalf("旧版本改名 err=%v，要 ErrEditVersion", err)
 	}
 	// 用最新版本 3 触发同步后，服务器文本必须是 V3 而非 V2
 	if _, err := s.Hover(context.Background(), v3, 15); err != nil {

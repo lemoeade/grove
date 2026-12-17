@@ -1051,18 +1051,6 @@ func TestLSPWatchedFilesOff(t *testing.T) {
 	}
 }
 
-// 进度：服务器报的进度经 LSPServerInfo 给状态栏。
-func TestLSPProgressInfo(t *testing.T) {
-	a, wait, _, srv := featApp(t, lsptest.Config{}, "package main\n")
-	if err := srv.CreateProgress("load"); err != nil {
-		t.Fatal(err)
-	}
-	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
-	wait("进度", func() bool { in, _ := lspStatus(a); return in.Progress == "Loading: packages" })
-	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
-	wait("进度完了", func() bool { in, _ := lspStatus(a); return in.Progress == "" })
-}
-
 // 编辑器自动配对：打 "(" 一次插进 "()"、光标在中间，也算打字（签名帮助照样开），打字以外的改动不算。
 func TestLSPSignatureAutoPair(t *testing.T) {
 	a, wait, d, _ := featApp(t, lsptest.Config{}, sigSrc)

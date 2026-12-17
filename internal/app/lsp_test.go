@@ -137,54 +137,32 @@ func lspProbs(a *App) []problems.Problem {
 	return out
 }
 
-// 三个仓库共用一个 gopls 进程（每个仓库是一个 workspace folder）；不支持 folder 的服务器每个仓库根一个进程。
-// 默认关着：没开时一个进程都不起。
+// 三个仓库共用一个 gopls 进程，每个仓库是一个 workspace folder（每个根一个进程的见 TestLSPClangdPerRepo，没开时一个进程都不起
+// 见 TestLSPAllOff）。
 func TestLSPOneProcessForRepos(t *testing.T) {
-	for _, perRoot := range []bool{false, true} {
-		t.Run(map[bool]string{false: "folders", true: "perRoot"}[perRoot], func(t *testing.T) {
-			alpha, beta, gamma, ws := testutil.ThreeRepos(t)
-			alpha.Write("a.go", "package a\n")
-			beta.Write("b.go", "package beta\n")
-			gamma.Write("g.go", "package gamma\n")
-			sp, _ := useFakeLSP(t, lsptest.Config{}, perRoot)
-			a, wait := lspApp(t, ws)
-			var ds []*docs.Doc
-			for i, rel := range []string{"a.go", "b.go", "g.go"} {
-				ds = append(ds, openSynced(t, a, wait, a.Ws.Repos[i], rel))
-			}
-			for _, d := range ds {
-				readyIn(t, a, wait, sp, d, d.Abs)
-			}
-			if perRoot {
-				if n := len(sp.Servers()); n != 3 {
-					t.Fatalf("不支持 folder：应每个仓库一个进程，起了 %d 个", n)
-				}
-				return
-			}
-			if n := len(sp.Servers()); n != 1 {
-				t.Fatalf("应只起一个进程，起了 %d 个", n)
-			}
-			wait("三个 folder", func() bool { return len(sp.Servers()[0].Folders()) == 3 })
-			if got := sp.Servers()[0].Folders(); !slices.Contains(got, beta.Root) || !slices.Contains(got, gamma.Root) {
-				t.Errorf("folders：%v", got)
-			}
-			in, ok := lspStatus(a)
-			if !ok || !in.On || in.State != lsp.Ready || in.Folders != 3 || in.Docs != 3 || in.Pid == 0 {
-				t.Errorf("状态：%+v %v", in, ok)
-			}
-		})
-	}
-
-	// 没开：不起
-	_, _, _, ws := testutil.ThreeRepos(t)
+	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
+	alpha.Write("a.go", "package a\n")
+	beta.Write("b.go", "package beta\n")
+	gamma.Write("g.go", "package gamma\n")
 	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
-	a, wait := newTestApp(t, ws)
-	t.Cleanup(a.Close)
-	os.WriteFile(filepath.Join(a.Ws.Repos[1].Root, "x.go"), []byte("package beta\n"), 0o644)
-	d := openSynced(t, a, wait, a.Ws.Repos[1], "x.go")
-	a.LSP().SyncLSP(d)
-	if len(sp.Servers()) != 0 || a.LSP().Activity().Docs != 1 || len(a.LSP().ServersOf(d)) != 0 {
-		t.Fatal("没开语言服务器不该起进程")
+	a, wait := lspApp(t, ws)
+	var ds []*docs.Doc
+	for i, rel := range []string{"a.go", "b.go", "g.go"} {
+		ds = append(ds, openSynced(t, a, wait, a.Ws.Repos[i], rel))
+	}
+	for _, d := range ds {
+		readyIn(t, a, wait, sp, d, d.Abs)
+	}
+	if n := len(sp.Servers()); n != 1 {
+		t.Fatalf("应只起一个进程，起了 %d 个", n)
+	}
+	wait("三个 folder", func() bool { return len(sp.Servers()[0].Folders()) == 3 })
+	if got := sp.Servers()[0].Folders(); !slices.Contains(got, beta.Root) || !slices.Contains(got, gamma.Root) {
+		t.Errorf("folders：%v", got)
+	}
+	in, ok := lspStatus(a)
+	if !ok || !in.On || in.State != lsp.Ready || in.Folders != 3 || in.Docs != 3 || in.Pid == 0 {
+		t.Errorf("状态：%+v %v", in, ok)
 	}
 }
 

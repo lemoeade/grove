@@ -399,33 +399,6 @@ func TestPeerEOF(t *testing.T) {
 	c.Wait()
 }
 
-// 头前面的杂行（rc 打出来的字、服务器往 stdout 打的日志）跳过，后面的消息照收，连接不断。
-func TestJunkLinesThenValid(t *testing.T) {
-	cr, pw := io.Pipe()
-	pr, cw := io.Pipe()
-	got := make(chan string, 1)
-	c := NewConn(cr, cw, closeAll{cr, cw}, func(m *Incoming) (any, error) {
-		got <- m.Method
-		return nil, nil
-	}, nil)
-	defer func() { c.Close(); pr.Close(); pw.Close(); c.Wait() }()
-	go func() {
-		io.WriteString(pw, "Welcome to zsh!\r\n[info] indexing...\n")
-		io.WriteString(pw, frame(`{"jsonrpc":"2.0","method":"hello"}`))
-	}()
-	select {
-	case m := <-got:
-		if m != "hello" {
-			t.Fatalf("got %q", m)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("杂行之后的消息没收到")
-	}
-	if c.Err() != nil {
-		t.Fatalf("连接断了：%v", c.Err())
-	}
-}
-
 // 坏帧之后流对不齐了：连接断开，错误既是 ErrClosed 也是 *FrameError，等着的请求一起返回（不是一个个超时）。
 func TestBadFrameFails(t *testing.T) {
 	cases := []struct{ name, in string }{

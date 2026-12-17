@@ -372,7 +372,12 @@ func (s *Server) completion(params json.RawMessage) (any, error) {
 		items = []map[string]any{}
 	}
 	if s.cfg.Incomplete {
-		return map[string]any{"isIncomplete": true, "items": items}, nil
+		list := map[string]any{"isIncomplete": true, "items": items}
+		if s.cfg.DefaultData && len(items) > 0 {
+			list["itemDefaults"] = map[string]any{"data": items[0]["data"]}
+			delete(items[0], "data")
+		}
+		return list, nil
 	}
 	return items, nil
 }

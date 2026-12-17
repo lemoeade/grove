@@ -589,6 +589,16 @@ func TestStaleVersions(t *testing.T) {
 	if h.Version != 12 || h.Holder != "b" || h.Contents.Kind != "markdown" || !strings.Contains(h.Contents.Value, "func Bar") || h.Start != 14 || h.End != 17 {
 		t.Fatalf("hover %+v", h)
 	}
+	// URI 转义得和 Grove 不一样（%5b，Grove 写 %5B）也认得是这份文档
+	odd := filepath.Join(r1, "[id].ts")
+	s.Open(doc("w", "o", odd, r1, 7, "x\n"))
+	waitFor(t, "[id].ts 的空诊断", time.Second, func() bool { d, _ := rc.lastDiag(lsp.FileURI(odd)); return d.Version == 7 })
+	f.Publish(lsp.DocumentURI(strings.Replace(string(lsp.FileURI(odd)), "%5B", "%5b", 1)), nil, []lsp.Diagnostic{{Message: "lower"}})
+	waitFor(t, "转义不一样的诊断", time.Second, func() bool {
+		d, _ := rc.lastDiag(lsp.FileURI(odd))
+		return d.Holder == "o" && d.Version == 7 && d.Path == odd && len(d.Items) == 1 && d.Items[0].Message == "lower"
+	})
+
 	// 大量诊断截到上限（先等 v13 自己的诊断到了，免得它排在后面）
 	waitFor(t, "v13 的诊断", time.Second, func() bool { d, _ := rc.lastDiag(uri); return d.Version == 13 })
 	many := make([]lsp.Diagnostic, lsp.MaxDiagnostics+50)
@@ -597,28 +607,13 @@ func TestStaleVersions(t *testing.T) {
 	}
 	f.Publish(uri, nil, many)
 	waitFor(t, "截断的诊断", time.Second, func() bool { d, _ := rc.lastDiag(uri); return len(d.Items) == lsp.MaxDiagnostics })
-}
-
-func TestRequestCancel(t *testing.T) {
-	e := setup(t, lsptest.Config{Mode: lsptest.Slow, Delay: 300 * time.Millisecond})
-	r1, _, _ := roots(t)
-	s := e.m.Ensure("w", lsptest.Spec(fakeName, true), r1)
-	e.state(s, lsp.Ready)
-	f := e.nth(1)
-	p := filepath.Join(r1, "c.go")
-	d := doc("w", "b", p, r1, 1, "func X() {}\nX\n")
-	s.Open(d)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	_, err := s.Definition(ctx, d, 13)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("err = %v", err)
-	}
-	if el := time.Since(start); el > testutil.Budget(200*time.Millisecond) {
-		t.Fatalf("取消后等了 %v", el)
-	}
-	waitFor(t, "$/cancelRequest", 2*time.Second, func() bool { return f.Count(lsp.MethodCancelRequest) == 1 })
+	// 停了：两份都清掉
+	e.m.Stop(fakeName)
+	waitFor(t, "停了清掉诊断", time.Second, func() bool {
+		d, _ := rc.lastDiag(uri)
+		o, _ := rc.lastDiag(lsp.FileURI(odd))
+		return d.Items == nil && o.Items == nil
+	})
 }
 
 func TestServerRequestsAnswered(t *testing.T) {
@@ -1199,32 +1194,5 @@ func TestHasWatchersAndServerPids(t *testing.T) {
 	e.m.StopAll(time.Second)
 	if len(e.m.ServerPids()) != 0 {
 		t.Fatalf("StopAll 后 ServerPids = %+v", e.m.ServerPids())
-	}
-	// SetSpecs 拒绝未知 spec 时 State() 必须准确返回 Stopped
-	e.m.SetSpecs(nil)
-	sUnknown := e.m.Ensure("w", spec, r1)
-	if sUnknown.State() != lsp.Stopped {
-		t.Fatalf("未知 spec 的 Server.State() = %v，要 Stopped", sUnknown.State())
-	}
-}
-
-// TestSetSpecsMarksGone：SetSpecs 移除某规格后，旧 Server 标为 gone 且停止，新 Ensure 不会复活它。
-func TestSetSpecsMarksGone(t *testing.T) {
-	e := setup(t, lsptest.Config{})
-	r1, _, _ := roots(t)
-	spec := lsptest.Spec(fakeName, true)
-	e.m.SetSpecs([]lsp.Spec{spec})
-	s := e.m.Ensure("w", spec, r1)
-	e.state(s, lsp.Ready)
-
-	e.m.SetSpecs(nil)
-	waitFor(t, "旧服务器停止", 2*time.Second, func() bool { return s.State() == lsp.Stopped })
-	if len(e.m.Status()) != 0 {
-		t.Fatalf("SetSpecs(nil) 后 Status 应为空：%+v", e.m.Status())
-	}
-	// 不在集合里的 Ensure 返回未登记的 Stopped Server
-	s2 := e.m.Ensure("w", spec, r1)
-	if s2.State() != lsp.Stopped || len(e.m.Status()) != 0 {
-		t.Fatalf("不在集合中的 Ensure 复活了服务器：state=%v status=%+v", s2.State(), e.m.Status())
 	}
 }

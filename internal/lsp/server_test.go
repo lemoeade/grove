@@ -3,11 +3,9 @@ package lsp
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,87 +14,6 @@ import (
 	"testing"
 	"time"
 )
-
-// TestOnDiagnosticsCanonicalURI：服务器发来含小写百分号编码（如 %5b / %5d）的 file URI 时，
-// onDiagnostics 必须先按 FileURI(path) 规范化再查 s.docs、填 ev.URI 和写 ss.published。
-func TestOnDiagnosticsCanonicalURI(t *testing.T) {
-	m := NewManager(Options{Env: func(context.Context) ([]string, error) { return nil, nil }})
-	gotCh := make(chan Diagnostics, 4)
-	m.Subscribe("w1", Sub{Diagnostics: func(d Diagnostics) { gotCh <- d }})
-
-	spec := Spec{Name: "test-lsp", Folders: true}
-	s := newServer(m, "k", spec)
-	root := t.TempDir()
-	docPath := filepath.Join(root, "[id].ts")
-	canonURI := FileURI(docPath)
-	if !strings.Contains(string(canonURI), "%5B") || !strings.Contains(string(canonURI), "%5D") {
-		t.Fatalf("期望规范 URI 含大写 %%5B/%%5D，得 %q", canonURI)
-	}
-	lowerURI := DocumentURI(strings.ReplaceAll(strings.ReplaceAll(string(canonURI), "%5B", "%5b"), "%5D", "%5d"))
-	if lowerURI == canonURI {
-		t.Fatal("lowerURI 与 canonURI 相同")
-	}
-
-	txt := TextOf("const x = 1\n")
-	ss := &session{
-		ready:     true,
-		enc:       UTF16,
-		exited:    make(chan struct{}),
-		published: map[DocumentURI]bool{},
-	}
-	s.mu.Lock()
-	s.sess = ss
-	s.docs[canonURI] = &docState{
-		uri:     canonURI,
-		path:    docPath,
-		langID:  "typescript",
-		holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 7, text: txt}},
-		want:    "h1",
-		sent:    []sentSnap{{wire: 1, holder: "h1", version: 7, text: txt}},
-	}
-	s.mu.Unlock()
-
-	rawDiagJSON := json.RawMessage(`{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":5}},"message":"boom"}`)
-	var diag Diagnostic
-	if err := json.Unmarshal(rawDiagJSON, &diag); err != nil {
-		t.Fatal(err)
-	}
-	s.onDiagnostics(ss, PublishDiagnosticsParams{URI: lowerURI, Diagnostics: []Diagnostic{diag}}, []json.RawMessage{rawDiagJSON})
-
-	select {
-	case ev := <-gotCh:
-		if ev.URI != canonURI || ev.Path != docPath {
-			t.Fatalf("ev.URI=%q ev.Path=%q，要 %q %q", ev.URI, ev.Path, canonURI, docPath)
-		}
-		if ev.Holder != "h1" || ev.Version != 7 || ev.Text != txt || len(ev.Items) != 1 {
-			t.Fatalf("未匹配已登记文档：%+v", ev)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("未收到诊断事件")
-	}
-
-	s.mu.Lock()
-	ds := s.docs[canonURI]
-	nDiags := len(ds.diags)
-	pubCanon, pubLower := ss.published[canonURI], ss.published[lowerURI]
-	s.clearDiagsLocked(ss)
-	s.mu.Unlock()
-
-	if nDiags != 1 {
-		t.Fatalf("ds.diags 长度 = %d，要 1", nDiags)
-	}
-	if !pubCanon || pubLower {
-		t.Fatalf("published 应仅含规范 URI：canon=%v lower=%v", pubCanon, pubLower)
-	}
-	select {
-	case ev := <-gotCh:
-		if ev.URI != canonURI || len(ev.Items) != 0 {
-			t.Fatalf("清理事件不对：%+v", ev)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("未收到清理诊断事件")
-	}
-}
 
 type slowSpawnProc struct {
 	inR       *io.PipeReader
@@ -274,62 +191,5 @@ func TestExecProcKillsGrandchildOnWrapperExit(t *testing.T) {
 			}
 			t.Fatalf("包装进程退出后孙进程 %d 仍存活（进程组未清理）", childPid)
 		})
-	}
-}
-
-// TestCallRawRejectsStaleVersion：滞后的请求带着旧版本号（d.Version < h.version）进来时，
-// callRaw 必须直接返回 ErrEditVersion，不得把旧快照坐标发给已同步较新文本的服务器（防止改名改错符号）。
-func TestCallRawRejectsStaleVersion(t *testing.T) {
-	m := NewManager(Options{Env: func(context.Context) ([]string, error) { return nil, nil }})
-	s := newServer(m, "k", Spec{Name: "test-lsp", Folders: true})
-	root := t.TempDir()
-	docPath := filepath.Join(root, "a.go")
-	uri := FileURI(docPath)
-
-	conn, _ := newPair(t, nil)
-	v3 := TextOf("package p\nfunc NewSym() {}\n")
-	ss := &session{
-		ready: true,
-		enc:   UTF16,
-		caps: ServerCapabilities{
-			RenameProvider: true,
-			HoverProvider:  true,
-		},
-		conn:      conn,
-		exited:    make(chan struct{}),
-		published: map[DocumentURI]bool{},
-	}
-	s.mu.Lock()
-	s.sess = ss
-	s.docs[uri] = &docState{
-		uri:     uri,
-		path:    docPath,
-		langID:  "go",
-		holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 3, text: v3}},
-		want:    "h1",
-		sent:    []sentSnap{{wire: 1, holder: "h1", version: 3, text: v3}},
-	}
-	s.mu.Unlock()
-
-	staleDoc := Doc{
-		Owner:   "w1",
-		Holder:  "h1",
-		Path:    docPath,
-		Root:    root,
-		Version: 2,
-		Text:    TextOf("package p\nfunc OldSym() {}\n"),
-	}
-	if _, err := s.Rename(context.Background(), staleDoc, 15, "Renamed"); !errors.Is(err, ErrEditVersion) {
-		t.Fatalf("旧版本 Rename err=%v，要 ErrEditVersion", err)
-	}
-	if _, err := s.Hover(context.Background(), staleDoc, 15); !errors.Is(err, ErrEditVersion) {
-		t.Fatalf("旧版本 Hover err=%v，要 ErrEditVersion", err)
-	}
-	s.mu.Lock()
-	h := s.docs[uri].holders["h1"]
-	gotVer, gotText, inFlight := h.version, h.text, ss.inFlight
-	s.mu.Unlock()
-	if gotVer != 3 || gotText != v3 || inFlight != 0 {
-		t.Fatalf("旧版本请求污染了状态：ver=%d inFlight=%d", gotVer, inFlight)
 	}
 }
