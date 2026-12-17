@@ -364,8 +364,7 @@ func LoadState(dir string) (State, error) {
 		if old.Version < firstToggled {
 			dropFoldedStash(&st)
 		}
-		legacyTreeColors(data, &st)
-		legacyInlineBlame(data, &st)
+		legacyToggles(data, &st)
 		legacySoftWrap(data, &st)
 		legacySearches(data, &st)
 	} else {
@@ -387,27 +386,20 @@ func LoadState(dir string) (State, error) {
 	return st, nil
 }
 
-// legacyTreeColors 认老版本的 treeStatusColors（存正面、默认关）：现在默认开、存反面 treeNoStatusColors。
+// legacyToggles 认老版本存正面、默认关的 treeStatusColors 和 inlineBlame：现在默认开、存反面（treeNoStatusColors、noInlineBlame）。
 // 写着 false 的当关掉（omitempty 平常写不出 false，手改的才有）；写着 true 的和没写的照新的默认开着。
-func legacyTreeColors(data []byte, st *State) {
+func legacyToggles(data []byte, st *State) {
 	var v struct {
 		Settings struct {
 			TreeStatusColors *bool `json:"treeStatusColors"`
+			InlineBlame      *bool `json:"inlineBlame"`
 		} `json:"settings"`
 	}
-	if json.Unmarshal(data, &v) == nil && v.Settings.TreeStatusColors != nil && !*v.Settings.TreeStatusColors {
+	_ = json.Unmarshal(data, &v)
+	if on := v.Settings.TreeStatusColors; on != nil && !*on {
 		st.Settings.TreeNoStatusColors = true
 	}
-}
-
-// legacyInlineBlame 认老版本的 inlineBlame（存正面、默认关）：现在默认开、存反面 noInlineBlame，和 legacyTreeColors 一样。
-func legacyInlineBlame(data []byte, st *State) {
-	var v struct {
-		Settings struct {
-			InlineBlame *bool `json:"inlineBlame"`
-		} `json:"settings"`
-	}
-	if json.Unmarshal(data, &v) == nil && v.Settings.InlineBlame != nil && !*v.Settings.InlineBlame {
+	if on := v.Settings.InlineBlame; on != nil && !*on {
 		st.Settings.NoInlineBlame = true
 	}
 }
@@ -493,32 +485,24 @@ func (st *State) clamp() {
 	rel := func(p string) bool { return !filepath.IsAbs(p) }
 	st.Panels.Clamp()
 	st.Settings.Clamp()
-	seen := map[string]bool{}
-	st.RecentWs = slices.DeleteFunc(st.RecentWs, func(p string) bool {
-		drop := !filepath.IsAbs(p) || seen[p]
-		seen[p] = true
-		return drop
-	})
-	if len(st.RecentWs) > MaxRecentWs {
-		st.RecentWs = st.RecentWs[:MaxRecentWs]
+	recent := func(ps []string, most int) []string {
+		seen := map[string]bool{}
+		ps = slices.DeleteFunc(ps, func(p string) bool {
+			drop := rel(p) || seen[p]
+			seen[p] = true
+			return drop
+		})
+		return ps[:min(len(ps), most)]
 	}
-	clear(seen)
+	st.RecentWs, st.Recent = recent(st.RecentWs, MaxRecentWs), recent(st.Recent, MaxRecent)
+	seen := map[string]bool{}
 	st.TaskHistory = slices.DeleteFunc(st.TaskHistory, func(r TaskRun) bool {
 		k := r.Repo + "\x00" + r.Cmd
-		drop := !filepath.IsAbs(r.Repo) || r.Cmd == "" || strings.ContainsAny(r.Cmd, "\n\r") || seen[k]
+		drop := rel(r.Repo) || r.Cmd == "" || strings.ContainsAny(r.Cmd, "\n\r") || seen[k]
 		seen[k] = true
 		return drop
 	})
-	if len(st.TaskHistory) > MaxTaskHistory {
-		st.TaskHistory = st.TaskHistory[:MaxTaskHistory]
-	}
-	clear(seen)
-	st.Recent = slices.DeleteFunc(st.Recent, func(p string) bool {
-		drop := !filepath.IsAbs(p) || seen[p]
-		seen[p] = true
-		return drop
-	})
-	st.Recent = st.Recent[:min(len(st.Recent), MaxRecent)]
+	st.TaskHistory = st.TaskHistory[:min(len(st.TaskHistory), MaxTaskHistory)]
 	st.CommitMsgs = slices.DeleteFunc(st.CommitMsgs, func(m string) bool { return strings.TrimSpace(m) == "" })
 	st.CommitMsgs = st.CommitMsgs[:min(len(st.CommitMsgs), MaxCommitMsgs)]
 	st.SearchHistory = slices.DeleteFunc(st.SearchHistory, func(e SearchEntry) bool { return e.Text == "" })

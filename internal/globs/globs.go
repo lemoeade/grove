@@ -58,11 +58,7 @@ func literalEnds(p string) (head, tail string) {
 	if i < 0 {
 		return p, p
 	}
-	head, tail = p[:i], p[strings.LastIndexAny(p, wild)+1:]
-	if strings.HasPrefix(tail, "/") { // **/x 也配最上层的 x
-		tail = tail[1:]
-	}
-	return head, tail
+	return p[:i], strings.TrimPrefix(p[strings.LastIndexAny(p, wild)+1:], "/") // **/x 也配最上层的 x
 }
 
 // match 是 q 自己合这条规则（不看它的上级目录）。

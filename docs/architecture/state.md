@@ -231,8 +231,8 @@ still read new files; they just don't use the new content. Keys not set in `sett
   `noAgentNotify`, `noInlineBlame`, `noBlameStatus`;
 - plus `treeIconsPlain`, colored by default and stored inverted.
 
-The old positive, default-off `treeStatusColors` is recognized by `legacyTreeColors` (a stored false is read as
-`treeNoStatusColors`), and the old `inlineBlame` by `legacyInlineBlame` the same way; the old `softWrap` switch is read by `legacySoftWrap` as `wrap: "all"`.
+The old positive, default-off `treeStatusColors` and `inlineBlame` are recognized by `legacyToggles` (a stored false is
+read as `treeNoStatusColors` / `noInlineBlame`); the old `softWrap` switch is read by `legacySoftWrap` as `wrap: "all"`.
 
 **`clamp` cleans up data on read**, dropping only what it can't make sense of and keeping valid data as is:
 
@@ -306,7 +306,7 @@ sessions. Tests that read state.json or reopen the same state directory go throu
 `newTestAppIn` / `uitest.Start`, which flush the test's live Apps for that directory first; a test that calls `app.New`
 itself calls `a.Flush()` before it.
 
-Writes are atomic: `write` puts the new content in a temporary file in the same folder (`state.json.tmp-*`), syncs it, sets
+Writes are atomic: `write` puts the new content in a temporary file in the same folder (`.state.json.*.tmp`), syncs it, sets
 its mode to 0644 and renames it over state.json, so a crash or a full disk mid-write leaves the old file intact. A state.json
 that can't be parsed, or that exists but can't be read (wrong owner or permissions, an I/O error), is renamed to `state.json.broken-YYYYMMDD-HHMMSS` before the defaults are used (`setAside`, and the error
 `LoadState` returns names the new file), so the next save can't overwrite settings and sessions the user may still recover by
