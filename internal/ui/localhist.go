@@ -68,7 +68,7 @@ func localBody(e lhist.Entry, on func() bool) {
 		wui.Text(read(func() string { followAgo(e.Time()); return app.LocalMeta(e) })).Style(style.FontSize(10.5), mutedText(on), style.SingleLine(true)).
 			Tooltip(e.Time().Local().Format("2006-01-02 15:04:05"))
 	})
-	pill(i18n.T("本地"), style.Palette.TextMuted, on).Tooltip(i18n.T("本地历史：保存时留的一份，不是提交"))
+	pill(i18n.T("本地"), theme().TextMuted, on).Tooltip(i18n.T("本地历史：保存时留的一份，不是提交"))
 }
 
 // localMenu 是本地行的右键菜单。

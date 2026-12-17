@@ -131,6 +131,17 @@ func onAccentText(on func() bool, c s.Color) s.Attr {
 	return onColor(on, c, theme().AccentText)
 }
 
+// chipBack 是行上的小胶囊、小图标块平时底色 c 的底：on 为真（在强调色的选中块上）时换成 22% 的 AccentText。
+func chipBack(on func() bool, c s.Color) s.Attr {
+	t := theme()
+	return s.Background(func() s.Color {
+		if on != nil && on() {
+			return t.AccentText.Alpha(0.22)
+		}
+		return c
+	})
+}
+
 // row 建列表的一行：选中的行底下铺一层满行的底，列表有键盘时是强调色的淡底、左边再加一道强调色的竖条，
 // 没有时是中性的灰、不加竖条。多选时上下相邻的行也选中的话（near），这一行的底在那一边不留圆角、竖条通到行边，
 // 几行接成一整块、一整条（Finder、VS Code 都这样），不是一格一格的。

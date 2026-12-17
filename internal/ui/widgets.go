@@ -628,21 +628,11 @@ func skipHeldReturn(in *wui.TextInputElement) *wui.TextInputElement {
 
 // pill 是一个小圆角计数标签；on（listLook.on）为真时在选中（强调色）的行上，换成反白。灰的（color 是 TextMuted）底用 quietFill。
 func pill[V wui.StringValue](text V, color style.Color, on func() bool) wui.Element {
-	t := theme()
 	bg := color.Alpha(0.14)
-	if color == t.TextMuted || color == style.Palette.TextMuted {
+	if t := theme(); color == t.TextMuted {
 		bg = quietFill(t)
 	}
-	b := wui.Box().Style(style.Padding(1, 7), style.Radius(999), style.NoShrink(true), style.Background(bg), style.TextColor(color))
-	if on != nil {
-		b.Style(style.Dynamic(func() style.Attr {
-			if on() {
-				return style.Of(style.Background(t.AccentText.Alpha(0.22)), style.TextColor(t.AccentText))
-			}
-			return style.Attr{}
-		}))
-	}
-	return b.Children(func() {
+	return wui.Box().Style(style.Padding(1, 7), style.Radius(999), style.NoShrink(true), chipBack(on, bg), onAccentText(on, color)).Children(func() {
 		wui.Text(text).Style(style.FontSize(11), style.FontWeight(600), style.SingleLine(true))
 	})
 }

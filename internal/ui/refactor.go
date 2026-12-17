@@ -68,7 +68,7 @@ func refactorBar(act app.LSPMod, d *docs.Doc) {
 		return text{"", title, act.RefactorSummary(d), act.RefactorEffect(d)}
 	})
 	bad := func() bool { return now.Get().why != "" }
-	pick := func(ok, no style.Color) func() style.Color {
+	tone := func(ok, no style.Color) func() style.Color { // 能应用时 ok，不能时 no
 		return func() style.Color {
 			if bad() {
 				return no
@@ -76,7 +76,7 @@ func refactorBar(act app.LSPMod, d *docs.Doc) {
 			return ok
 		}
 	}
-	bar := wui.Column().Style(style.Padding(6, 10), style.Gap(6), style.NoShrink(true), style.Background(pick(bannerFill(t), t.Warning.Alpha(0.14))),
+	bar := wui.Column().Style(style.Padding(6, 10), style.Gap(6), style.NoShrink(true), style.Background(tone(bannerFill(t), t.Warning.Alpha(0.14))),
 		style.BorderWidth(0, 0, 1, 0), style.BorderColor(t.Border))
 	size := bar.Size()
 	// line 画一行字，空的不占地方；提示是整句
@@ -87,7 +87,7 @@ func refactorBar(act app.LSPMod, d *docs.Doc) {
 		})
 	}
 	head := func(attrs ...style.Attr) {
-		line(func(v text) string { return v.head }, append(attrs, style.FontSize(noteFont), style.FontWeight(600), style.TextColor(pick(t.Text, t.Warning)), style.SingleLine(true))...)
+		line(func(v text) string { return v.head }, append(attrs, style.FontSize(noteFont), style.FontWeight(600), style.TextColor(tone(t.Text, t.Warning)), style.SingleLine(true))...)
 	}
 	sub := func(attrs ...style.Attr) {
 		line(func(v text) string { return v.sub }, append(attrs, style.FontSize(11.5), style.TextColor(t.TextMuted), style.SingleLine(true))...)
@@ -98,7 +98,7 @@ func refactorBar(act app.LSPMod, d *docs.Doc) {
 			if bad {
 				ic = iconAlert
 			}
-			wui.Icon(ic).Style(style.FontSize(iconTool), style.TextColor(pick(t.TextMuted, t.Warning)), style.NoShrink(true))
+			wui.Icon(ic).Style(style.FontSize(iconTool), style.TextColor(tone(t.TextMuted, t.Warning)), style.NoShrink(true))
 		})
 		wui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(1)).Children(func() {
 			lines := 2
@@ -117,7 +117,7 @@ func refactorBar(act app.LSPMod, d *docs.Doc) {
 					sub(style.Shrink(1))
 				})
 			}
-			line(func(v text) string { return v.line }, style.FontSize(11.5), style.TextColor(pick(t.TextMuted, t.Text)), style.MaxLines(lines))
+			line(func(v text) string { return v.line }, style.FontSize(11.5), style.TextColor(tone(t.TextMuted, t.Text)), style.MaxLines(lines))
 		})
 	}
 	buttons := func() {
@@ -294,12 +294,7 @@ func refactorTag(f app.RefactorFile, on, iconOnly func() bool) {
 	if f.Open {
 		ic, text, fg, bg = iconPencil, i18n.T("编辑器"), t.Text, t.Accent.Alpha(0.2) // 强调色可能是灰的：字用正文色，对比够
 	}
-	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.NoShrink(true), onAccentText(on, fg), style.Background(func() style.Color {
-		if on != nil && on() {
-			return t.AccentText.Alpha(0.22)
-		}
-		return bg
-	})).Children(func() {
+	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.NoShrink(true), onAccentText(on, fg), chipBack(on, bg)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconInline))
 		wui.Show(func() bool { return !iconOnly() }, func() {
 			wui.Text(text).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true))

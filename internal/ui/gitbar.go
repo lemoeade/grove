@@ -476,14 +476,8 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 	wui.Row().Style(s.Padding(rowPadY, 8, rowPadY, 12), s.Align(s.Center)).Children(func() {
 		chevron(iconRow, open, ch.Path, mutedText(on), toggle)
 		wui.Row().Style(s.Padding(0, 0, 0, 2), s.Gap(8), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
-			t := theme()
-			col := codeColor(t, ch.Code)
-			wui.Box().Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(func() s.Color {
-				if on != nil && on() {
-					return t.AccentText.Alpha(0.22)
-				}
-				return col.Alpha(0.15)
-			})).Children(func() {
+			col := codeColor(theme(), ch.Code)
+			wui.Box().Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), chipBack(on, col.Alpha(0.15))).Children(func() {
 				wui.Icon(iconFolder).Style(s.FontSize(iconInline), onAccentText(on, col))
 			})
 			pathLabel(ch, on, sideFont())

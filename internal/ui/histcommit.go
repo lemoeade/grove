@@ -245,12 +245,7 @@ func refChip(m refMark, lane int, tight bool, on func() bool) {
 	if tight {
 		maxW = histChipTight
 	}
-	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX), style.Background(func() style.Color {
-		if on != nil && on() {
-			return t.AccentText.Alpha(0.22)
-		}
-		return bg
-	}), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
+	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
 		wui.Icon(m.icon).Style(style.FontSize(iconInline), onAccentText(on, icon))
 		wui.Text(m.name).Style(style.FontSize(10.5), style.FontWeight(500), oneLine(), style.MaxWidth(maxW))
 		if m.twin {
