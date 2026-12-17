@@ -475,6 +475,7 @@ can't tell these apart; those collected during a cold start are dispatched toget
   repository in some open window, bring that window forward and jump to that repository; if the frontmost window has an empty
   workspace, open it there; otherwise open one new window per folder.
 - Files: handed to the frontmost window's `OpenArgs`.
+- Nothing (Grove launched again without arguments): the window used last comes forward.
 
 Items dropped into a window (`OnFileDrop`) skip `Route` and go straight to that window's `OpenArgs`. How `OpenArg` treats folders:
 a repository already in the workspace jumps to its section; one that isn't asks whether to add it (recorded only in the session,

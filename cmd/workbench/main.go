@@ -152,10 +152,7 @@ func main() {
 			return
 		}
 		if len(fresh) == 0 && len(paths) == 0 {
-			if w := wins.Apps[0].W.Win; w != nil && !w.IsDestroyed() {
-				w.Show()
-				w.Focus()
-			}
+			wins.Show(wins.Focused()) // 不带参数再启动一次：叫回刚才用的那个窗口
 			return
 		}
 		wins.Route(fresh)
