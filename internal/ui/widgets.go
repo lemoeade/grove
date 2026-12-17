@@ -62,34 +62,39 @@ const (
 	bodyFont = 12.5 // 对话框、设置、关于、起始页、面板里列表行的标题和正文、输入框、下拉、按钮；标题栏上的工作区名
 )
 
+// oneLine 是放不下时从尾巴截断的一行字。
+func oneLine() style.Attr {
+	return style.Of(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+}
+
 // 阴影配方：el.Style(shadowXxx())。
 // 卡片和分段（贴着底的一层）最轻，浮条、提示、菜单、对话框一层比一层重。
-func shadow(x, y, blur, spread float32, c style.Color) style.Attr {
-	return style.Shadow(style.BoxShadow{X: x, Y: y, Blur: blur, Spread: spread, Color: c})
+func shadow(y, blur float32, c style.Color) style.Attr {
+	return style.Shadow(style.BoxShadow{Y: y, Blur: blur, Color: c})
 }
 
 func shadowCard() style.Attr { // 卡片（浅色才加）
-	return shadow(0, 1, 2, 0, style.RGBA(0, 0, 0, 0.06))
+	return shadow(1, 2, style.RGBA(0, 0, 0, 0.06))
 }
 
 func shadowRaised() style.Attr { // 分段标签里选中的那段
-	return shadow(0, 1, 2, 0, style.RGBA(0, 0, 0, 0.10))
+	return shadow(1, 2, style.RGBA(0, 0, 0, 0.10))
 }
 
 func shadowLow() style.Attr { // 贴着内容的一层：编辑器的粘性滚动、文件树吸顶栈（浅色）、分屏格的 ×
-	return shadow(0, 2, 6, 0, style.RGBA(0, 0, 0, 0.12))
+	return shadow(2, 6, style.RGBA(0, 0, 0, 0.12))
 }
 
 func shadowTip() style.Attr { // 提示框（tipStyle）
-	return shadow(0, 2, 8, 0, style.RGBA(0, 0, 0, 0.2))
+	return shadow(2, 8, style.RGBA(0, 0, 0, 0.2))
 }
 
 func shadowFloat() style.Attr { // 浮在面板上的条和卡片：终端的查找条、退出条、编辑器里的速览
-	return shadow(0, 4, 12, 0, style.RGBA(0, 0, 0, 0.18))
+	return shadow(4, 12, style.RGBA(0, 0, 0, 0.18))
 }
 
 func shadowDialog() style.Attr { // 对话框、命令面板
-	return shadow(0, 12, 32, 0, style.RGBA(0, 0, 0, 0.22))
+	return shadow(12, 32, style.RGBA(0, 0, 0, 0.22))
 }
 
 // tipStyle 是提示框统一的样子：主题 Inverse 的底和字（Grove 风格是反色的，VS Code 风格是浮层的浅底加一道框）、圆角、
@@ -112,10 +117,7 @@ func tipStyle(t *wui.Theme) style.Attr {
 
 // raisedBg 是浮起来的一层的不透明底：浅色白，深色 #2C2C30（比卡片亮一档）。
 func raisedBg(t *wui.Theme) style.Color {
-	if t.Dark {
-		return style.RGBA(44, 44, 48, 1)
-	}
-	return style.RGBA(255, 255, 255, 1)
+	return pick(t, style.RGBA(255, 255, 255, 1), style.RGBA(44, 44, 48, 1))
 }
 
 // textNudge 是标题栏、标签条上的字底下多留的边距：字在行里居中时墨迹的中心比图标低 0.5–0.75 pt
@@ -224,7 +226,7 @@ func iconActionSize[L wui.StringValue](size float32, ic *wui.SVG, label L, tip s
 		switch {
 		case no.Get() != "":
 			return toolOff()
-		case fg.IsSet() && fg != style.Transparent:
+		case fg.IsSet():
 			return style.Of(toolStyle(false), style.TextColor(fg), style.Hover(style.TextColor(fg)))
 		}
 		return toolStyle(false)
@@ -291,10 +293,7 @@ func toolStyle(on bool) style.Attr {
 // toolFill 是按钮的底色：浅色是黑色 a，深色是白色 a×4/3（悬停 a = 6%：浅色黑 6%、深色白 8%；开着的开关 8%，
 // 按下 12%，开着再悬停 / 按下叠上去）。都是半透明，盖在底下的颜色上。
 func toolFill(t *wui.Theme, a float32) style.Color {
-	if t.Dark {
-		return style.RGBA(255, 255, 255, a*4/3)
-	}
-	return style.RGBA(0, 0, 0, a)
+	return pick(t, style.RGBA(0, 0, 0, a), style.RGBA(255, 255, 255, a*4/3))
 }
 
 // seg 是 segTabs 的一段：图标（可以没有）、文字和悬停在这一段上的说明（可以没有）。
@@ -331,12 +330,7 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 			}
 			tooltip(s, sg.tip)
 			if flat {
-				s.Draw(func(p *wui.Painter, r wui.Rect) {
-					if i == sel.Peek() {
-						p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, vsActiveLine(t), 0)
-					}
-				})
-				wui.Watch(sel.Get, func(_, _ int) { s.Repaint() })
+				drawWhen(s, func() bool { return sel.Get() == i }, drawVSActiveBottom)
 			} else {
 				s.Style(style.Hover(style.Background(toolFill(t, 0.06))), style.Checked(style.Background(t.Background), shadowRaised()))
 			}
@@ -349,7 +343,7 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 					if sg.icon != nil {
 						wui.Icon(sg.icon).Style(style.FontSize(iconRow))
 					}
-					wui.Text(sg.label).Style(style.FontSize(barFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+					wui.Text(sg.label).Style(style.FontSize(barFont), style.FontWeight(500), oneLine())
 				})
 			})
 		}
@@ -420,7 +414,7 @@ func focusBar() {
 
 // panelTabText 是卡片头标签里的标题：barFont / 500、单行，长了省略（最多 panelTabMaxW 宽）。
 func panelTabText[V wui.StringValue](s V) wui.Element {
-	return wui.Text(s).Style(style.FontSize(barFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(panelTabMaxW), style.Margin(0, 0, textNudge, 0))
+	return wui.Text(s).Style(style.FontSize(barFont), style.FontWeight(500), oneLine(), style.MaxWidth(panelTabMaxW), style.Margin(0, 0, textNudge, 0))
 }
 
 // panelTabMaxW 是标签标题最宽多少，长名字省略。
@@ -431,10 +425,7 @@ func cardBg(t *wui.Theme) style.Color {
 	if vscode() {
 		return vsEditor(t)
 	}
-	if t.Dark {
-		return app.CardDark
-	}
-	return t.Background
+	return pick(t, t.Background, app.CardDark)
 }
 
 // cardLine 是卡片的描边和卡片头底下的线：浅色是字色 7%，深色是白 8%（一圈亮边）。
@@ -442,10 +433,7 @@ func cardLine(t *wui.Theme) style.Color {
 	if vscode() {
 		return vsLine(t)
 	}
-	if t.Dark {
-		return style.RGBA(255, 255, 255, 0.08)
-	}
-	return t.Text.Alpha(0.07)
+	return pick(t, t.Text.Alpha(0.07), style.RGBA(255, 255, 255, 0.08))
 }
 
 // headerBg 是卡片头的底色：卡片色上浅色盖 3% 的黑、深色盖 3% 的白（混好的不透明色，卡片底透明时也一样）。
@@ -453,10 +441,7 @@ func headerBg(t *wui.Theme) style.Color {
 	if vscode() { // VS Code 的标签条和侧栏一色
 		return vsSide(t)
 	}
-	if t.Dark {
-		return cardBg(t).Mix(style.Hex("#ffffff"), 0.03)
-	}
-	return cardBg(t).Mix(style.Hex("#000000"), 0.03)
+	return cardBg(t).Mix(pick(t, style.Hex("#000000"), style.Hex("#ffffff")), 0.03)
 }
 
 // windowBg 是不通透（柔和、纯色，或者系统不给材质）时窗口的底色：浅 #EDEDF0、深 #1F1F22；VS Code 风格是侧栏色。
@@ -464,10 +449,7 @@ func windowBg(t *wui.Theme) style.Color {
 	if vscode() {
 		return vsSide(t)
 	}
-	if t.Dark {
-		return style.Hex("#1f1f22")
-	}
-	return style.Hex("#ededf0")
+	return pick(t, style.Hex("#ededf0"), style.Hex("#1f1f22"))
 }
 
 // softBackdrop 是这一帧窗口底要不要画柔和底的色斑：设置里是柔和（默认）、窗口没有材质。
@@ -509,11 +491,7 @@ const (
 // 再晕开——中间不用补一块 Fill，没有接缝。不用 Element.Blur（整层离屏位图，窗口那么大十几 MiB），也不用 Canvas。
 // 卡片不透明，看得到色斑的只有标题栏、侧栏、状态栏和卡片之间的缝。
 func paintBackdrop(p *wui.Painter, win wui.Rect, t *wui.Theme) {
-	blobs := lightBlobs
-	if t.Dark {
-		blobs = darkBlobs
-	}
-	for _, b := range blobs {
+	for _, b := range pick(t, lightBlobs, darkBlobs) {
 		cx, cy := win.X+b.x*win.W, win.Y+b.y*win.H
 		short := min(b.w, b.h)
 		seg := wui.Rect{X: cx - (b.w-short)/2, Y: cy - (b.h-short)/2, W: b.w - short, H: b.h - short}
@@ -526,10 +504,7 @@ func blobColor(t *wui.Theme, b blob) style.Color {
 	if !b.accent {
 		return b.c
 	}
-	c := t.Accent.MixOklab(style.Hex("#ffffff"), 0.35)
-	if t.Dark {
-		c = t.Accent.MixOklab(style.Hex("#000000"), 0.3)
-	}
+	c := pick(t, t.Accent.MixOklab(style.Hex("#ffffff"), 0.35), t.Accent.MixOklab(style.Hex("#000000"), 0.3))
 	return c.Alpha(float32(b.c.A) / 255)
 }
 
@@ -545,17 +520,12 @@ func underBackdrop(set *workspace.Settings, el wui.Element) {
 	})
 }
 
-// sideList 是侧栏的列表（文件树、搜索结果、Git 栏）：选中行左右内缩 4、圆角 5（Finder 侧栏那样），样子见 listLook。
-// 行函数里先 lk.row。
+// sideList 是侧栏的列表（搜索结果、Git 栏、变基的提交；文件树要吸顶、拖放，自己搭，尺寸照它）：选中行左右内缩 4、圆角 5（Finder 侧栏那样），样子见 listLook。
+// 行函数里先 lk.row。滚到哪记在 st 里（wsView.scroll：换页、收起侧栏再回来还在那里）。
 //
 // 滚动（issue #58）：鼠标滚轮一格走一个行高（mygo 一行是 40，等于 1.67 个树行，加速后一次好几行，一顿一顿的），往累计的
 // 目标滑（uikit.SideScroll）；触控板（precise）的照旧交给 mygo。
-func sideList[T any, K comparable, V wui.ListValue[T]](set *workspace.Settings, items V, key func(T) K, row func(lk *listLook, it T, r wui.ListRow)) (*listLook, *wui.ListElement[T, K]) {
-	return sideListAt(set, wui.NewScrollState(), items, key, row)
-}
-
-// sideListAt 是滚动位置记在 st 里的 sideList（wsView.scroll：换页、收起侧栏再回来还在那里）。
-func sideListAt[T any, K comparable, V wui.ListValue[T]](set *workspace.Settings, st *wui.ScrollState, items V, key func(T) K, row func(lk *listLook, it T, r wui.ListRow)) (*listLook, *wui.ListElement[T, K]) {
+func sideList[T any, K comparable, V wui.ListValue[T]](set *workspace.Settings, st *wui.ScrollState, items V, key func(T) K, row func(lk *listLook, it T, r wui.ListRow)) (*listLook, *wui.ListElement[T, K]) {
 	lk := newListLook(set, sideRowRadius())
 	s := &uikit.SideScroll{S: st}
 	var list *wui.ListElement[T, K]
@@ -650,23 +620,19 @@ func textButtonOn(label, tip string, on, cur func() bool, fn func()) wui.Element
 	})
 }
 
+// skipHeldReturn 让输入框不理按住的 ⏎ 连发的那几下：菜单、命令面板里按 ⏎ 开的输入框，手还没松就替人提交了。
+func skipHeldReturn(in *wui.TextInputElement) *wui.TextInputElement {
+	in.OnKey(func(k wui.KeyEvent) bool { return k.Key == wui.KeyEnter && k.Repeat })
+	return in
+}
+
 // pill 是一个小圆角计数标签；on（listLook.on）为真时在选中（强调色）的行上，换成反白。灰的（color 是 TextMuted）底用 quietFill。
 func pill[V wui.StringValue](text V, color style.Color, on func() bool) wui.Element {
-	t := theme()
 	bg := color.Alpha(0.14)
-	if color == t.TextMuted || color == style.Palette.TextMuted {
+	if t := theme(); color == t.TextMuted {
 		bg = quietFill(t)
 	}
-	b := wui.Box().Style(style.Padding(1, 7), style.Radius(999), style.NoShrink(true), style.Background(bg), style.TextColor(color))
-	if on != nil {
-		b.Style(style.Dynamic(func() style.Attr {
-			if on() {
-				return style.Of(style.Background(t.AccentText.Alpha(0.22)), style.TextColor(t.AccentText))
-			}
-			return style.Attr{}
-		}))
-	}
-	return b.Children(func() {
+	return wui.Box().Style(style.Padding(1, 7), style.Radius(999), style.NoShrink(true), chipBack(on, bg), onAccentText(on, color)).Children(func() {
 		wui.Text(text).Style(style.FontSize(11), style.FontWeight(600), style.SingleLine(true))
 	})
 }

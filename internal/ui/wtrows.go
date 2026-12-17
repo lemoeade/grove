@@ -17,12 +17,7 @@ import (
 // 只有琥珀点和绿勾带颜色（绿用主题的 t.Success，和 Git 栏已暂存的点、+N 一致），别的一律次要灰、更淡的灰。
 
 // amberText 是"需要你"条上等你的名字的琥珀字；条的底是 agentWaitColor 的 11%。
-func amberText(t *wui.Theme) s.Color {
-	if t.Dark {
-		return s.Hex("#F2B04A")
-	}
-	return s.Hex("#8A5000")
-}
+func amberText(t *wui.Theme) s.Color { return pick(t, s.Hex("#8A5000"), s.Hex("#F2B04A")) }
 
 // wtStateName 是工作树状态的名字（悬停提示、读屏）。
 func wtStateName(s app.WtState) string {
@@ -116,9 +111,6 @@ func wtSummaryOf(x *app.WtExpand) wtSummary {
 // shortDur 是"2m""12m""3h""2d"：等了 / 跑了多久，不到一分钟写秒。
 func shortDur(d time.Duration) string {
 	switch {
-	case d < 0:
-		d = 0
-		fallthrough
 	case d < time.Minute:
 		return strconv.Itoa(int(d/time.Second)) + "s"
 	case d < time.Hour:
@@ -135,7 +127,7 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 	t := theme()
 	wui.Row().Style(s.Height(36), s.Padding(0, 6, 0, 48), s.Gap(8), s.Align(s.Center)).Children(func() {
 		remake(func() wtSummary { return wtSummaryOf(p.wsp.GitView().WtExp) }, func(v wtSummary) {
-			line := s.Of(s.FontSize(sideSub), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+			line := s.Of(s.FontSize(sideSub), oneLine(), s.Shrink(1))
 			switch {
 			case v.loading:
 				wui.Spinner()
@@ -154,7 +146,7 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 				})
 			}
 		})
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		squareButton(iconEye, i18n.T("审查"), wtReviewTip(), midToolSize, iconRow, nil, func() { p.git.ReviewWorktree(r, w) })
 		// 合并：普通图标按钮、强调色的图标（不再是实心的方底）；不能合并时灰着、提示里写原因
 		remake(func() string { return r.Status.Branch }, func(into string) {
@@ -210,7 +202,7 @@ func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 				return ag.Pane.AgentJob()
 			}
 			return ""
-		})).Style(s.FontSize(sideFont()), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		})).Style(s.FontSize(sideFont()), oneLine(), s.Shrink(1))
 		remake(func() app.AgentKind { return p.git.WtAgent(r, w).State }, func(k app.AgentKind) {
 			if k == app.AgentIdle {
 				wui.Icon(iconCheck).Style(s.FontSize(iconInline), s.TextColor(t.Success), s.NoShrink(true)).Label(i18n.T("做完了")).Tooltip(i18n.T("做完了"))
@@ -218,7 +210,7 @@ func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 			}
 			agentGlyph(k)
 		})
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		wui.Text(read(func() string {
 			if at := p.git.WtAgent(r, w).Since(); !at.IsZero() {
 				return sinceDur(p.git.Now, at)
@@ -260,7 +252,7 @@ func (p *gitPanel) needYouBar() {
 					wui.Text(func() string { return "+" + strconv.Itoa(len(items.Get())-maxShown) }).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
 				})
 			})
-			wui.Spacer().Style(s.Grow(1))
+			wui.Spacer()
 			step(iconChevronUp, i18n.T("上一个需要你的工作树"), -1)
 			step(iconChevron, i18n.T("下一个需要你的工作树"), 1)
 		})
@@ -281,6 +273,6 @@ func needYouName(title, repo string, st app.WtState) {
 		default:
 			wui.Icon(iconCheck).Style(s.FontSize(iconInline), s.TextColor(t.Success), s.NoShrink(true))
 		}
-		wui.Text(title).Style(s.FontSize(sideSub), s.FontWeight(weight), s.TextColor(color), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		wui.Text(title).Style(s.FontSize(sideSub), s.FontWeight(weight), s.TextColor(color), oneLine(), s.Shrink(1))
 	})
 }

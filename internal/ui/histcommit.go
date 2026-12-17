@@ -238,21 +238,16 @@ func refChip(m refMark, lane int, tight bool, on func() bool) {
 		bg, fg, icon = t.Accent.Alpha(0.12), t.Accent, t.Accent
 	}
 	if lane > 0 {
-		icon = laneColor(t, lane, false)
+		icon = laneColors(t).of(t, lane, false)
 		bg = icon.Alpha(0.16)
 	}
 	maxW := float32(histChipMax)
 	if tight {
 		maxW = histChipTight
 	}
-	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX), style.Background(func() style.Color {
-		if on != nil && on() {
-			return t.AccentText.Alpha(0.22)
-		}
-		return bg
-	}), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
+	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
 		wui.Icon(m.icon).Style(style.FontSize(iconInline), onAccentText(on, icon))
-		wui.Text(m.name).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(maxW))
+		wui.Text(m.name).Style(style.FontSize(10.5), style.FontWeight(500), oneLine(), style.MaxWidth(maxW))
 		if m.twin {
 			wui.Icon(iconCloud).Style(style.FontSize(iconInline), style.NoShrink(true))
 		}
@@ -309,7 +304,7 @@ func (p *histPage) commitCard(k histKey, cm git.Commit) {
 					wui.Text("−"+strconv.Itoa(v.del)).Style(small, style.TextColor(style.Palette.Danger))
 				}
 			})
-			wui.Spacer().Style(style.Grow(1))
+			wui.Spacer()
 			p.commitTools(k, cm)
 		})
 		wui.Show(func() bool { return fs.Get().note != "" }, func() { wui.Text(func() string { return fs.Get().note }).Style(small) })
@@ -364,9 +359,9 @@ func (p *histPage) commitMeta(k histKey, cm git.Commit) {
 		return s
 	})
 	wui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-		wui.Text(text).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).
+		wui.Text(text).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), oneLine(), style.Shrink(1)).
 			Tooltip(strings.Join(tip, "\n"))
-		wui.Spacer().Style(style.Grow(1))
+		wui.Spacer()
 		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.MaxWidth(150)).Children(func() {
 			p.commitRefs(k, func() bool { return false }, nil)
 			p.unpushedMark(k, nil)

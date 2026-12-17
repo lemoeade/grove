@@ -102,9 +102,7 @@ func (t *Tester) Wheel(x, y, dx, dy float32) {
 }
 
 func (t *Tester) Pinch(x, y, scale float32) { t.Tester.Pinch(wui.Point{X: x, Y: y}, scale) }
-func (t *Tester) DragFiles(x, y float32) bool {
-	return t.Tester.DragFiles(wui.Point{X: x, Y: y})
-}
+
 func (t *Tester) DropFiles(x, y float32, paths ...string) bool {
 	return t.Tester.DropFiles(wui.Point{X: x, Y: y}, paths...)
 }

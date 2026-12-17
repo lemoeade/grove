@@ -33,8 +33,6 @@ type dialogOpts struct {
 	Enter    func()
 	// Single 是只有一个按钮（出错 / 提示的"好"）：没有可取消的，底部提示写成"Esc / ⏎ 好"
 	Single bool
-	// Keep（可以没有）为真时 Esc、点遮罩关不掉
-	Keep func() bool
 }
 
 // 对话框的尺寸（设计稿 C 居中精修）。
@@ -56,7 +54,7 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 		w = dlgWidth
 	}
 	size := wui.Current().Size()
-	open := dialogOpen(cancel, o.Keep)
+	open := dialogOpen(cancel)
 	wui.DialogBase(open, func(back, panel wui.Element) {
 		// 居中在去掉底下 20% 的那块里：矮的确认框顶边落在窗高三成左右，高的表单照样放得下
 		back.Style(style.Background(style.RGBA(0, 0, 0, dlgShade(t))), style.Dynamic(func() style.Attr {
@@ -102,12 +100,7 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 }
 
 // dlgShade 是遮罩的深浅：浅色 .18，深色底本来就暗、压到 .26 才看得出。
-func dlgShade(t *wui.Theme) float32 {
-	if t.Dark {
-		return 0.26
-	}
-	return 0.18
-}
+func dlgShade(t *wui.Theme) float32 { return pick[float32](t, 0.18, 0.26) }
 
 // dlgHeader 是对话框的头：图标块（dlgPlain 没有）、标题 13.5 / 600 和说明 11.5 次级色、右端的仓库名。
 func dlgHeader(o dialogOpts) {
@@ -160,7 +153,7 @@ func dlgHint(parts ...string) {
 	wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
 		for i, s := range parts {
 			if i%2 == 1 {
-				wui.Text(s).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+				wui.Text(s).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), oneLine())
 				continue
 			}
 			k := wui.Text(s).Style(style.TextColor(style.Palette.TextMuted), style.Padding(0, 4), style.Radius(4), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.NoShrink(true))
@@ -232,28 +225,25 @@ func dlgField[V wui.StringValue](label string, errMsg V, fn func()) {
 	wui.Field(label, fn).Error(errMsg).Style(style.Gap(4), style.MinWidth(0), style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 }
 
-// dlgInput 给对话框里的输入框统一的样子：26 高、描边、圆角 6、底是窗口底色（不要灰底）、正文色（不跟 dlgField 的次级色）。
+// dlgInput 给对话框里的输入框统一的样子：26 高、描边、圆角 6、底是窗口底色（不要灰底）、正文色（不跟 dlgField 的次级色）；
+// 连发的 ⏎ 不算提交。
 func dlgInput(in *wui.TextInputElement) *wui.TextInputElement {
 	in.Style(style.Height(26), style.MinHeight(0), style.Radius(6), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.FontSize(bodyFont), style.TextColor(style.Palette.Text))
-	return in
+	return skipHeldReturn(in)
 }
 
 // dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，一行放不下截断。
 func dlgCommand[V wui.StringValue](s V) {
-	wui.Text(s).Style(style.Font(mono()), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Background(style.Palette.Text.Alpha(0.05)), style.Radius(6), style.Padding(5, 8), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Tooltip(s)
+	wui.Text(s).Style(style.Font(mono()), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Background(style.Palette.Text.Alpha(0.05)), style.Radius(6), style.Padding(5, 8), oneLine()).Tooltip(s)
 }
 
 // dialogOpen 是一个开着的对话框的 open：它在应用的栈里（Dialogs）才建，所以一开始就是真；Esc、点遮罩把它置假时跑
-// cancel，由应用从栈里拿掉。keep（可以没有）为真时不让关（正在跑的活儿）。
-func dialogOpen(cancel func(), keep func() bool) *wui.Signal[bool] {
+// cancel，由应用从栈里拿掉。
+func dialogOpen(cancel func()) *wui.Signal[bool] {
 	open := wui.NewSignal(true)
 	done := act(cancel)
 	wui.Watch(open.Get, func(v, _ bool) {
-		switch {
-		case v:
-		case keep != nil && keep():
-			open.Set(true)
-		default:
+		if !v {
 			done()
 		}
 	})

@@ -18,10 +18,11 @@ var sizedIcons = map[string]struct {
 	"squareButton":  {4, 7}, // squareButton(ic, label, tip, size, iconSize, disabled, fn)
 	"fileGlyphSize": {4, 5}, // fileGlyphSize(set, name, on, dim, size)
 	"chevron":       {0, 5}, // chevron(size, open, name, color, toggle)
+	"foldArrow":     {0, 2}, // foldArrow(size, open)
 }
 
 // TestIconSizes 扫界面各包（uiPackages）的源码：图标只有三档（iconInline / iconRow / iconTool，空态 iconEmpty），
-// Icon(...).Style 里的 FontSize 不能写数字，squareButton / fileGlyphSize / chevron 的图标大小也只能是这几个常量。
+// Icon(...).Style 里的 FontSize 不能写数字，sizedIcons 里那几个函数的图标大小也只能是这几个常量。
 func TestIconSizes(t *testing.T) {
 	if iconInline != 11 || iconRow != 13 || iconTool != 16 {
 		t.Errorf("三档是 11 / 13 / 16，现在 %v / %v / %v", iconInline, iconRow, iconTool)

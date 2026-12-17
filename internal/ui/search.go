@@ -59,7 +59,7 @@ func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, a
 				case hint:
 					message(iconSearch, i18n.T("在所有仓库里搜文字"), i18n.T("敲字就搜，回车立刻搜"), s.Palette.TextMuted)
 				case none:
-					wui.Spacer().Style(s.Grow(1))
+					wui.Spacer()
 				case list:
 					results = searchResults(win, wsp, actApp, actSearch, actWin)
 				}
@@ -98,7 +98,7 @@ func searchSummary(actSearch app.SearchMod) {
 		})
 		row.Children(func() {
 			text := func() string { return sum.Get().text }
-			wui.Text(text).Style(s.FontSize(sideSub), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.TextColor(func() s.Color {
+			wui.Text(text).Style(s.FontSize(sideSub), oneLine(), s.Grow(1), s.TextColor(func() s.Color {
 				if sum.Get().failed {
 					return s.Palette.Danger
 				}
@@ -196,22 +196,12 @@ func replaceToggle(st *app.SearchState, setReplacing func(on bool), requestFocus
 		return i18n.T("显示替换")
 	})
 	tooltip(b, app.Tip(i18n.T("搜索并替换"), "view.replace"))
-	b.Children(func() { foldArrow(on.Get) }).OnClick(func() {
+	b.Children(func() { foldArrow(iconRow, on.Get) }).OnClick(func() {
 		setReplacing(!st.Replacing)
 		if st.Replacing {
 			requestFocus(app.FocusReplace)
 		}
 	})
-}
-
-// foldArrow 是收着朝右、展开朝下的小箭头；颜色跟着外面的字。
-func foldArrow(open func() bool) wui.Element {
-	return wui.Icon(iconChevronRight).Style(s.FontSize(iconRow), s.NoShrink(true), s.Rotate(func() float32 {
-		if open() {
-			return 90
-		}
-		return 0
-	}))
 }
 
 // queryField 是搜索框：↓ 进结果列表（翻最近搜索时是往回翻），↑ 翻最近搜索；⇧⏎ 换行（growField），⌥⏎ 开成搜索编辑器。
@@ -245,7 +235,7 @@ func queryField(win *app.Window, actSearch app.SearchMod, actWin app.WinMod, res
 	}.build()
 }
 
-// filterBox 是单行的搜索框：左边放大镜，有字时右边有清空按钮，Esc 也是清空，清空后焦点留在框里。撑满给它的宽度。
+// filterBox 是单行的搜索框（搜索页、设置窗口里的）：左边放大镜，有字时右边有清空按钮，Esc 也是清空，清空后焦点留在框里。撑满给它的宽度。
 func filterBox(text *wui.Signal[string], label, placeholder string) *wui.TextInputElement {
 	f := wui.SearchField(text).Placeholder(placeholder)
 	f.Label(label).Style(s.FontSize(sideSub), s.Grow(1), s.MinWidth(0))
@@ -361,7 +351,7 @@ func replaceField(actSearch app.SearchMod, actWin app.WinMod) {
 		return ""
 	}
 	wui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		wui.Text(func() string { return i18n.Tn("%d 处", count.Get()) }).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.Margin(0, 0, 0, 2))
+		wui.Text(func() string { return i18n.Tn("%d 处", count.Get()) }).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), oneLine(), s.Grow(1), s.Margin(0, 0, 0, 2))
 		iconAction(iconReplace, func() string { return i18n.Tf("全部替换（%d 处）", count.Get()) }, app.Tip(i18n.T("全部替换…"), "search.replaceAll"), why, s.Palette.Accent, actSearch.ReplaceAll)
 		iconAction(iconEye, i18n.T("预览"), i18n.T("先在一个 diff 标签里看第一个文件换完的样子，不写盘"), why, s.Color{}, actSearch.PreviewReplaceFirst)
 	})
@@ -382,7 +372,7 @@ func searchToggles(actSearch app.SearchMod, globs *wui.Signal[bool]) {
 				wui.Text(o.text).Style(s.Font(mono()), s.FontSize(11), s.SingleLine(true))
 			})
 		}
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		filterToggle(globs, i18n.T("包含 / 排除的文件"), i18n.T("只搜 / 不搜哪些文件"), func() { wui.Icon(iconFilter).Style(s.FontSize(iconRow)) })
 	})
 }
@@ -430,11 +420,11 @@ func recentRow(e workspace.SearchEntry, use, forget func()) {
 	wui.Row().Style(s.Height(24), s.Padding(0, 4, 0, 8), s.Gap(6), s.Radius(rowRadius), s.Align(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true), s.Hover(s.Background(toolFill(theme(), 0.06)))).
 		Label(i18n.Tf("最近搜索 %s", label)).Tooltip(label).OnHover(hover.Set).OnClick(use).Children(func() {
 		wui.Icon(iconHistory).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-		wui.Text(q).Style(s.Font(mono()), s.FontSize(sideMono), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.NoShrink(true), s.MaxWidth(320))
+		wui.Text(q).Style(s.Font(mono()), s.FontSize(sideMono), oneLine(), s.NoShrink(true), s.MaxWidth(320))
 		if tail != "" {
-			wui.Text(tail).Style(s.Font(mono()), s.FontSize(sideSub), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+			wui.Text(tail).Style(s.Font(mono()), s.FontSize(sideSub), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
 		}
-		gap()
+		wui.Spacer()
 		wui.Show(hover, func() {
 			rowButton(iconClose, i18n.Tf("从最近搜索里去掉 %s", q), i18n.T("从最近搜索里去掉"), forget)
 		})
@@ -484,7 +474,7 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs
 	}, func(a, b []searchItem) bool { return false })
 	row := searchRow{set: win.Settings(), proc: win.Proc, st: st, act: actSearch, repos: actApp,
 		replacing: read(func() bool { return st.Replacing }), can: read(func() bool { return st.Replacing && st.CanReplace() })}
-	_, list := sideListAt(win.Settings(), wsOf(win, wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
+	_, list := sideList(win.Settings(), wsOf(win, wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
 
 	// 应用记的是行号，列表记的是键
 	sel := wui.NewSignal(searchRowKey{})
@@ -585,11 +575,11 @@ func (sr searchRow) build(lk *listLook, it searchItem, r wui.ListRow) {
 
 func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool]) {
 	t, m := theme(), it.m
-	muted := onColor(on, t.TextMuted, t.AccentText.Alpha(0.75))
+	muted := mutedText(on)
 	wui.Row().Style(s.Height(24), s.Padding(0, 4, 0, 4), s.Gap(5), s.Align(s.Center)).Children(func() {
-		foldArrow(func() bool { return it.Open }).Style(muted)
+		foldArrow(iconRow, func() bool { return it.Open }).Style(muted)
 		fileGlyph(sr.set, m.Path, on)
-		wui.Text(path.Base(m.Path)).Style(s.FontSize(sideFont()), s.FontWeight(600), onAccentText(on, t.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		wui.Text(path.Base(m.Path)).Style(s.FontSize(sideFont()), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
 		where := m.Repo
 		if dir := path.Dir(m.Path); dir != "." {
 			where += " · " + dir
@@ -597,8 +587,8 @@ func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool])
 		if m.Enc != "" && m.Enc != textenc.UTF8BOM { // 不是 UTF-8、按认出的编码解了再搜的
 			where += " · " + m.Enc.Label()
 		}
-		wui.Text(where).Style(s.FontSize(sideSub), muted, s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(2))
-		gap()
+		wui.Text(where).Style(s.FontSize(sideSub), muted, oneLine(), s.Shrink(2))
+		wui.Spacer()
 		wui.Show(hover, func() {
 			wui.Show(sr.can, func() {
 				label := i18n.Tn("替换这个文件里的 %d 处", it.Count)
@@ -625,7 +615,7 @@ func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]
 		return sr.st.Preview(it.Match)
 	})
 	wui.Row().Style(s.Height(22), s.Padding(0, 4, 0, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
-		wui.Text(strconv.Itoa(it.m.Line+1)).Style(s.Font(mono()), s.FontSize(sideSub), onColor(on, t.TextMuted, t.AccentText.Alpha(0.75)), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(strconv.Itoa(it.m.Line+1)).Style(s.Font(mono()), s.FontSize(sideSub), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		wui.Spans(func() []wui.Span {
 			if !sr.replacing.Get() {
 				return []wui.Span{{Text: before}, {Text: hit, Style: mark(t.Warning.Alpha(0.3), 0.28)}, {Text: after}}
@@ -635,7 +625,7 @@ func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]
 				spans = append(spans, wui.Span{Text: with, Style: mark(t.Success.Alpha(0.2), 0.32)})
 			}
 			return append(spans, wui.Span{Text: after})
-		}).Style(s.Font(mono()), s.FontSize(sideMono), onAccentText(on, t.Text), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.Shrink(1))
+		}).Style(s.Font(mono()), s.FontSize(sideMono), onAccentText(on, t.Text), oneLine(), s.Grow(1), s.Shrink(1))
 		wui.Show(hover, func() {
 			wui.Show(sr.can, func() {
 				rowButton(iconReplace, i18n.T("替换这一处"), app.Tip(i18n.T("替换这一处"), "search.replaceOne"), func() { sr.act.ReplaceOne(it.Match) })

@@ -580,7 +580,7 @@ func (p *histPage) dirtyRow(k histKey, on func() bool) {
 		wui.Show(func() bool { return now.Get().n == 0 }, func() {
 			wui.Icon(iconCheck).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted)).Tooltip(i18n.T("工作区干净"))
 		})
-		wui.Spacer().Style(style.Grow(1))
+		wui.Spacer()
 		wui.Show(func() bool { return now.Get().sides != "" }, func() {
 			wui.Text(func() string { return now.Get().sides }).Style(style.FontSize(11), mutedText(on), style.SingleLine(true), style.NoShrink(true)).Tooltip(i18n.T("领先 / 落后上游的提交数"))
 		})
@@ -615,7 +615,7 @@ func (p *histPage) compareRow(k histKey, row wui.ListRow, on func() bool) {
 	p.topRow(el, topPad{y: 6, left: 8, graph: 4, gap: 8}, p.dashCell, on, func() {
 		chevron(iconRow, func() bool { return now.Get().open }, wui.Untrack(now.Get).ends, mutedText(on), toggle)
 		wui.Icon(iconDiff).Style(style.FontSize(iconRow), onAccentText(on, style.Palette.TextMuted))
-		wui.Text(func() string { return now.Get().title }).Style(style.FontSize(bodyFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		wui.Text(func() string { return now.Get().title }).Style(style.FontSize(bodyFont), style.FontWeight(500), oneLine(), style.Grow(1))
 	})
 }
 

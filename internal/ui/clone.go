@@ -72,12 +72,12 @@ func cloneRow(cl *app.Clone, cancel func()) {
 	box := wui.Column().Style(s.Radius(ctlRadius), s.Overflow(s.Clip), s.Background(t.Text.Alpha(0.04))).Tooltip(app.RedactURL(cl.URL))
 	ctxMenu(box, func(m menu) { m.Item(i18n.T("取消克隆")).Do(cancel) }) // 克隆完了这一行没了，菜单跟着关
 	box.Children(func() {
-		line := s.Of(s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		line := s.Of(oneLine())
 		wui.Row().Style(s.Padding(5, 6, 5, 8), s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 			wui.Spinner()
 			wui.Text(cl.Name).Style(line, s.FontSize(sideFont()), s.FontWeight(600), s.Shrink(1))
 			wui.Text(read(func() string { return cl.Text })).Style(line, s.FontSize(sideSub), s.TextColor(t.TextMuted), s.Shrink(2))
-			wui.Spacer().Style(s.Grow(1))
+			wui.Spacer()
 			iconButton(iconClose, i18n.Tf("取消克隆 %s", cl.Name), cancel)
 		})
 		pct := read(func() int { return cl.Pct })

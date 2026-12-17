@@ -17,10 +17,22 @@ import (
 	"github.com/lemoeade/grove/internal/text"
 )
 
+// 下面三个把 ged 的视图当 docs 的 DiffView、EditorView 用。改视图的方法都接着 Refresh：应用从菜单、命令、跳转里调它们，
+// 不经过 ged 的输入。
+
+// gedFindView 是两种视图都有的查找条，在 ged 的 Search 上。
+type gedFindView struct{ *ged.Diff }
+
+// FindShown 是查找条开着、有要找的字。
+func (v gedFindView) FindShown() bool       { return v.Find.Open && v.Find.Text != "" }
+func (v gedFindView) OpenFind()             { v.Search().Open(); v.Refresh() }
+func (v gedFindView) OpenReplace()          { v.Search().OpenReplace(); v.Refresh() }
+func (v gedFindView) FindStep(dir int) bool { defer v.Refresh(); return v.Search().Step(dir) }
+
 // gedDiffView 把 ged 的 Diff 当 docs.DiffView 交给 Diff 模型（当前那处、跳到哪、查找条都照 ged 的）。
 // ged.Diff.Hunks 的转换结果留着，改动没重算就不再拷一遍。
 type gedDiffView struct {
-	*ged.Diff
+	gedFindView
 	of    []ged.Hunk // hunks 是照它换的
 	hunks []text.DiffHunk
 }
@@ -50,29 +62,13 @@ func sameSlice[T any](a, b []T) bool {
 	return len(a) == len(b) && unsafe.SliceData(a) == unsafe.SliceData(b)
 }
 
-// 下面两个适配器里改视图的方法都接着 Refresh：应用从菜单、命令、跳转里调它们，不经过 ged 的输入。
-
-func (v *gedDiffView) FindShown() bool { return gedFindShown(v.Diff) }
-
 // 当前那处、跳到哪处在 ged 的 HunkNav 上。
 func (v *gedDiffView) Current() (cur int, inside bool) { return v.HunkNav().Current() }
 func (v *gedDiffView) GoToHunk(i int)                  { v.HunkNav().Jump(i); v.Refresh() }
 func (v *gedDiffView) GoToLine(line int)               { v.Diff.GoToLine(line); v.Refresh() }
 
-// 查找条在 ged 的 Search 上。
-func (v *gedDiffView) OpenFind()             { v.Search().Open(); v.Refresh() }
-func (v *gedDiffView) OpenReplace()          { v.Search().OpenReplace(); v.Refresh() }
-func (v *gedDiffView) FindStep(dir int) bool { defer v.Refresh(); return v.Search().Step(dir) }
-
 // gedEdView 把 ged 的单栏编辑器当 docs.EditorView 交给标签。
-type gedEdView struct{ *ged.Diff }
-
-func (v gedEdView) FindShown() bool { return gedFindShown(v.Diff) }
-
-// 查找条在 ged 的 Search 上。
-func (v gedEdView) OpenFind()             { v.Search().Open(); v.Refresh() }
-func (v gedEdView) OpenReplace()          { v.Search().OpenReplace(); v.Refresh() }
-func (v gedEdView) FindStep(dir int) bool { defer v.Refresh(); return v.Search().Step(dir) }
+type gedEdView struct{ gedFindView }
 
 // 滚动、行和屏幕行的换算在 ged 的 Viewport 上。
 func (v gedEdView) VisibleLines() (first, last int)  { return v.Viewport().VisibleLines() }
@@ -87,9 +83,6 @@ func (v gedEdView) ScrollToLine(line int) { v.Viewport().ScrollToLine(line); v.R
 
 func (v gedEdView) Command(cmd text.Command) bool { defer v.Refresh(); return v.Diff.Command(cmd) }
 func (v gedEdView) FoldImports() bool             { defer v.Refresh(); return v.Diff.FoldImports() }
-
-// gedFindShown 是 g 的查找条开着、有要找的字。
-func gedFindShown(g *ged.Diff) bool { return g.Find.Open && g.Find.Text != "" }
 
 // diffState 是 Diff 画成什么样要看的应用状态：变了就让 ged 重来一遍。
 type diffState struct {
@@ -474,22 +467,22 @@ func gedStyle(font wui.Font, t *wui.Theme) ged.Style {
 	ct.Background = diffBase(t)
 	diffTint(ct, t)
 	font.Size -= 0.5
-	if vscode() { // VS Code 2026 的 Diff 颜色：改了的词 #587C0C26 / #AD070726（深色 #57AB5A4D / #F470674D），
-		// 深色改了的行也换成它的 #347D3926 / #C93C3726（浅色还是默认的 #9BB95533 / #FF000033）；对面空着的斜线 #22222233（深色 #cccccc33）
-		s := gedStyleBase(t, ct, font)
-		if t.Dark {
-			s.AddedWord, s.DeletedWord = style.Hex("#57ab5a").Alpha(0x4d/255.0), style.Hex("#f47067").Alpha(0x4d/255.0)
-			s.AddedLine, s.DeletedLine = style.Hex("#347d39").Alpha(0x26/255.0), style.Hex("#c93c37").Alpha(0x26/255.0)
-		} else {
-			s.AddedWord, s.DeletedWord = style.Hex("#587c0c").Alpha(0x26/255.0), style.Hex("#ad0707").Alpha(0x26/255.0)
-		}
-		s.Filler = pick(t, style.Hex("#222222").Alpha(0.2), style.Hex("#cccccc").Alpha(0.2))
-		s.FoldBack = vsSide(t)
-		s.PlainNumbers = true
-		s.Brackets = bracketColors(t)
+	s := gedStyleBase(t, ct, font)
+	if !vscode() {
 		return s
 	}
-	return gedStyleBase(t, ct, font)
+	// VS Code 2026 的 Diff 颜色：改了的词 #587C0C26 / #AD070726（深色 #57AB5A4D / #F470674D），
+	// 深色改了的行也换成它的 #347D3926 / #C93C3726（浅色还是默认的 #9BB95533 / #FF000033）；对面空着的斜线 #22222233（深色 #cccccc33）
+	word := pick[float32](t, 0x26, 0x4d) / 255
+	s.AddedWord, s.DeletedWord = pick(t, style.Hex("#587c0c"), style.Hex("#57ab5a")).Alpha(word), pick(t, style.Hex("#ad0707"), style.Hex("#f47067")).Alpha(word)
+	if t.Dark {
+		s.AddedLine, s.DeletedLine = style.Hex("#347d39").Alpha(0x26/255.0), style.Hex("#c93c37").Alpha(0x26/255.0)
+	}
+	s.Filler = pick(t, style.Hex("#222222"), style.Hex("#cccccc")).Alpha(0.2)
+	s.FoldBack = vsSide(t)
+	s.PlainNumbers = true
+	s.Brackets = bracketColors(t)
+	return s
 }
 
 // gedStyleBase 是 Grove 风格的 ged 样子（VS Code 风格在上面再改几种颜色）。

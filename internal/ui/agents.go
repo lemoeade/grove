@@ -19,12 +19,7 @@ import (
 var iconAgentSpin = icon("spinner-ring")
 
 // agentWaitColor 是"等你"圆点的琥珀色。
-func agentWaitColor(t *wui.Theme) s.Color {
-	if t.Dark {
-		return s.Hex("#F2A93B")
-	}
-	return s.Hex("#E8950C")
-}
+func agentWaitColor(t *wui.Theme) s.Color { return pick(t, s.Hex("#E8950C"), s.Hex("#F2A93B")) }
 
 // agentMark 画 agent 状态的符号（没有就不画）；kind 在绑定里读，状态变了跟着换。
 func agentMark(kind func() app.AgentKind) { remake(kind, agentGlyph) }

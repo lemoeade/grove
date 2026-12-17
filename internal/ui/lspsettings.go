@@ -228,20 +228,10 @@ func (l lspSettings) header(f settingField, name string, in func() app.LSPServer
 	t, st := theme(), &l.sf.lsp
 	open := read(func() bool { return st.open[name] })
 	wui.Row().Style(s.Padding(f.pad, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-		wui.ButtonBase().Label(func() string {
-			if open.Get() {
-				return i18n.Tf("收起 %s", name)
-			}
-			return i18n.Tf("展开 %s", name)
-		}).Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted), s.Hover(s.TextColor(t.Text))).
+		wui.ButtonBase().Label(foldName(name, open.Get)).Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted), s.Hover(s.TextColor(t.Text))).
 			OnClick(func() { st.open[name] = !st.open[name] }).Children(func() {
 			wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-				wui.Icon(iconChevronRight).Style(s.FontSize(iconInline), s.Dynamic(func() s.Attr {
-					if open.Get() {
-						return s.Rotate(90)
-					}
-					return s.Attr{}
-				}))
+				foldArrow(iconInline, open.Get)
 			})
 			x := wui.Text(f.label).Style(s.FontSize(13), s.TextColor(t.Text), s.SingleLine(true), s.NoShrink(true))
 			if f.hit {
@@ -252,7 +242,7 @@ func (l lspSettings) header(f settingField, name string, in func() app.LSPServer
 					return strings.Join(in.Langs, ", ")
 				}
 				return strings.Join(in().Exts, " ")
-			})).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1))
+			})).Style(s.FontSize(11), s.TextColor(t.TextMuted), oneLine(), s.Grow(1))
 			now := read(func() lspLine { return lspShortState(t, in()) })
 			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(11.5), s.TextColor(func() s.Color { return now.Get().color }), s.SingleLine(true), s.NoShrink(true))
 		})
@@ -302,7 +292,7 @@ func lspCaption(title, hint string) {
 	wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 		wui.Text(title).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
 		if hint != "" {
-			wui.Text(hint).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			wui.Text(hint).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), oneLine())
 		}
 	})
 }
@@ -534,12 +524,6 @@ func lspFiles(in app.LSPServerInfo) string {
 		return strings.Join(in.Langs, ", ")
 	}
 	return strings.Join(in.Exts, " ")
-}
-
-// OpenSettingsPage 打开设置窗口（开着的拿到前面），翻到名为 page 的那一页（中文原文）。
-func OpenSettingsPage(proc *app.Process, exec func(id string), page string) {
-	proc.WantSettingsPage(page) // 设置窗口下一帧取走（app.Process.TakeSettingsPage）
-	exec("app.settings")
 }
 
 // ---- 自定义服务器 ----

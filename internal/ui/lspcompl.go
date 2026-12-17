@@ -5,14 +5,13 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/text"
 )
 
 // 这个文件是 ged 补全列表里语言服务器那部分的样子：
-//   - 列表里有服务器给的项时（edComplInfos 的 rich），每项前面是按服务器的种类上色的记号（ƒ 函数、m 方法、f 字段、
+//   - 列表里有服务器给的项时（complRow.rich），每项前面是按服务器的种类上色的记号（ƒ 函数、m 方法、f 字段、
 //     v 变量、T 类型、I 接口、pk 包……），片段和按名字的词照旧是淡色的 {} / ab，一眼分得出哪些是服务器的；
 //     detail（类型、签名）靠右、放不下截断。
 //   - 选中的是服务器的项时，列表旁边一块文档：等宽的 detail，下面是文档（纯文字，同悬停提示）。右边放不下放左边，
@@ -31,31 +30,6 @@ const edComplDocMinH = 60
 
 // edComplLabelMax 是 rich 列表里名字最宽多少（再长截断，给靠右的 detail 留地方）。
 const edComplLabelMax = 220
-
-// edComplInfosRange 只查当前可见区 [from, to) 和选中项 sel 的服务器补全信息（避免每帧全量扫描上千条补全项）。
-func edComplInfosRange(act app.LSPMod, d *docs.Doc, list []text.Completion, from, to, sel int) (infos map[int]app.CompletionInfo, rich bool) {
-	if items, _ := act.LSPCompletions(d); items == nil {
-		return nil, false
-	}
-	check := func(i int) {
-		if i < 0 || i >= len(list) {
-			return
-		}
-		if in, ok := act.CompletionInfo(d, list[i]); ok {
-			if infos == nil {
-				infos = map[int]app.CompletionInfo{}
-			}
-			infos[i] = in
-		}
-	}
-	for i := from; i < to; i++ {
-		check(i)
-	}
-	if sel < from || sel >= to {
-		check(sel)
-	}
-	return infos, infos != nil
-}
 
 // lspComplMark 是服务器给的补全项前面的记号和上色用的语法种类（JetBrains 那样的字母，函数是大纲里的 ƒ）。
 func lspComplMark(k lsp.CompletionItemKind) (string, text.TokenKind) {
@@ -111,11 +85,11 @@ func edComplRichRow(font wui.Font, r complRow) {
 	wui.Text(mark).Style(s.Font(font.Family), s.FontSize(t.FontSize-2), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true), s.Width(16), s.NoShrink(true))
 	wui.Text(r.label).Style(s.Font(font.Family), s.FontSize(font.Size), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(edComplLabelMax), name)
 	if in.LabelDetail != "" {
-		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
 	}
-	wui.Spacer().Style(s.Grow(1))
+	wui.Spacer()
 	if detail != "" {
-		wui.Text(detail).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		wui.Text(detail).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
 	}
 }
 
@@ -125,8 +99,7 @@ func (p *edPopups) buildDoc(in app.CompletionInfo) {
 		return
 	}
 	t, font := theme(), p.w.md.EditorFont()
-	panel := frostFill(wui.Column().Style(s.Padding(6, 8), s.Gap(6), s.Radius(ctlRadius), s.Overflow(s.Clip)), widgetBg(t)).
-		Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat()).Label(i18n.Tf("%s 的文档", in.Server))
+	panel := edCard().Style(s.Padding(6, 8), s.Gap(6)).Label(i18n.Tf("%s 的文档", in.Server))
 	p.doc.show(panel)
 	panel.Children(func() {
 		if in.Detail != "" {

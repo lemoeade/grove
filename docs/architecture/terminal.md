@@ -27,7 +27,7 @@ the Output and Problems pages; `termView` builds panes and drag handles followin
 shown when the shell has exited / the connection to termd is lost; `newTermButton` is the "+", and right-clicking or
 ⌥-clicking it creates a terminal from a profile. When the panel is narrower than `bottomNarrow` (360 pt; a right-docked
 terminal can be dragged down to `TermMinW` 240), the header's pane actions (find, split right / down, close pane,
-restart) move into one "Terminal actions" button's menu (`paneActs`) and the Exited / Failed chip is left out (the pane
+restart) move into one "Terminal actions" button's menu (`paneTools`) and the Exited / Failed chip is left out (the pane
 shows its own bar), so Maximize and Close bottom panel always fit.
 
 #### Process ids, foreground commands and folders

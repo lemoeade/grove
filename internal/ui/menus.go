@@ -880,12 +880,7 @@ func (c *ctxMenus) commitMenu(m menu, r *app.Repo, cm git.Commit) {
 	}).Disabled(why != "")
 	if c.hist.RebaseView(r) { // 只在当前分支的历史里（不筛、不是所有分支 / 所有仓库）
 		m.Separator()
-		why := c.ops.RebaseWhy(r, cm)
-		label := i18n.T("从这里开始交互式变基…")
-		if why != "" {
-			label = i18n.Tf("从这里开始交互式变基（%s）", why) // 原生菜单项没有悬停说明，原因括在后面
-		}
-		pick(m.Item(label).Disabled(why != ""), func() {
+		pick(whyItem(m, i18n.T("从这里开始交互式变基…"), c.ops.RebaseWhy(r, cm)), func() {
 			c.ops.OpenRebase(r, cm)
 		})
 	}

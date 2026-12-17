@@ -133,7 +133,7 @@ func TestHistoryGraph(t *testing.T) {
 		return rc
 	}
 	th := lightTheme()
-	lane := func(l int) color.RGBA { return rgba(laneColor(th, l, false)) }
+	lane := func(l int) color.RGBA { return rgba(laneColors(th).of(th, l, false)) }
 	near := func(a, b color.RGBA) bool {
 		d := func(x, y uint8) bool { return x-y <= 10 || y-x <= 10 }
 		return d(a.R, b.R) && d(a.G, b.G) && d(a.B, b.B)

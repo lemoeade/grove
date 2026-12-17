@@ -21,18 +21,18 @@ import (
 // 滚到 d4 的文件里是 [仓库, d3, d4]；d4 的最后一个文件上去以后 d4 那层不在了；到了仓库里的 x 只剩仓库那层。
 func TestStickyLayersGeometry(t *testing.T) {
 	r := &app.Repo{Name: "deep"}
-	rows := []app.TreeRow{{Repo: r, Root: true, Row: files.Row{Open: true}}}
+	rows := []app.TreeRow{{Repo: r, Root: true, Parent: -1, Row: files.Row{Open: true}}}
 	dir := ""
 	for d := 1; d <= 4; d++ {
 		dir += fmt.Sprintf("/d%d", d)
-		rows = append(rows, app.TreeRow{Repo: r, Row: files.Row{Path: dir[1:], Name: fmt.Sprintf("d%d", d), Depth: d, Dir: true, Open: true}})
+		rows = append(rows, app.TreeRow{Repo: r, Parent: d - 1, Row: files.Row{Path: dir[1:], Name: fmt.Sprintf("d%d", d), Depth: d, Dir: true, Open: true}})
 	}
 	for i := range 40 {
-		rows = append(rows, app.TreeRow{Repo: r, Row: files.Row{Path: fmt.Sprintf("%s/g%02d", dir[1:], i), Depth: 5}})
+		rows = append(rows, app.TreeRow{Repo: r, Parent: 4, Row: files.Row{Path: fmt.Sprintf("%s/g%02d", dir[1:], i), Depth: 5}})
 	}
 	for d := 4; d >= 1; d-- { // d1/d2/d3/x … x：仓库和 d1…d3 里各一个文件，排在子目录后面
 		dir = dir[:len(dir)-3]
-		rows = append(rows, app.TreeRow{Repo: r, Row: files.Row{Path: strings.TrimPrefix(dir+"/x", "/"), Depth: d}})
+		rows = append(rows, app.TreeRow{Repo: r, Parent: d - 1, Row: files.Row{Path: strings.TrimPrefix(dir+"/x", "/"), Depth: d}})
 	}
 	const rootH, rowH = 26, 22
 	const boxH = 300

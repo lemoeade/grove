@@ -95,14 +95,14 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 		return a
 	})).Tooltip(func() string { return wtTip(w, st.Get()) }).Children(func() {
 		wui.DynamicOn(st.Get, wtMarkBox)
-		wui.Text(wtTitle(w)).Style(s.FontSize(sideFont()), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.Dynamic(func() s.Attr {
+		wui.Text(wtTitle(w)).Style(s.FontSize(sideFont()), oneLine(), s.Shrink(1), s.Dynamic(func() s.Attr {
 			if st.Get() == app.WtWaiting {
 				return s.FontWeight(600)
 			}
 			return s.Attr{}
 		}))
 		p.wtBadges(w, on)
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		acts := read(func() wtActs { return wtActsOf(p.git.WtAgent(r, w), w, st.Get()) })
 		wui.Show(func() bool { return hot() && acts.Get() != wtActs{} }, func() {
 			p.wtButtons(r, w, acts)

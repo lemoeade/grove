@@ -139,7 +139,7 @@ func TestSideScrollYields(t *testing.T) {
 	tt, s, st := sideList(t)
 	wheel(tt, 3)
 	tt.Advance(tick)
-	if !s.Gliding() {
+	if !s.S.Scrolling() {
 		t.Fatal("应该在滑")
 	}
 	st.ScrollTo(100, style.Start)

@@ -57,7 +57,7 @@ func (p *gitPanel) gitHead() {
 		wui.Show(func() bool { return total.Get() > 0 }, func() {
 			wui.Text(func() string { return strconv.Itoa(total.Get()) }).Style(s.FontSize(sideTitle()), s.TextColor(muted.Alpha(0.7)), s.Margin(0, 0, 0, 4))
 		})
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		when(p.git.AllGitOpen, func() {
 			iconButton(iconCollapseAll, i18n.T("收起所有仓库"), func() { p.git.SetAllGitOpen(false) })
 		}, func() {
@@ -94,7 +94,7 @@ type gitPress struct {
 // gitList 是 Git 栏的列表：所有仓库的段头、横幅、工作树、提交框、分组、变更和贮藏在一个虚拟列表里。
 func (p *gitPanel) gitList() {
 	items := gitItems(p.git.GitRows)
-	lk, list := sideList(p.win.Settings(), items, app.ChangeRow.Key, func(lk *listLook, cr app.ChangeRow, row wui.ListRow) {
+	lk, list := sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListChanges), items, app.ChangeRow.Key, func(lk *listLook, cr app.ChangeRow, row wui.ListRow) {
 		p.lk = lk
 		p.gitRow(row, cr)
 	})
@@ -111,7 +111,7 @@ func (p *gitPanel) gitList() {
 		}
 		return app.ChangeKey{}
 	}
-	list.Header(func(cr app.ChangeRow) bool { return cr.Kind == app.RowRepo }).RowLabel(gitRowLabel).TrackScroll(wsOf(p.win, p.wsp).scroll(app.ListChanges))
+	list.Header(func(cr app.ChangeRow) bool { return cr.Kind == app.RowRepo }).RowLabel(gitRowLabel)
 	// 右键不改选中：没选中的那行的菜单只对它（MenuChanges）
 	list.Select(sel).SelectMany(chosen).DragSelect().MenuKeepsSelection()
 	list.ObserveInput(func(ev wui.InputEvent) {
@@ -358,8 +358,8 @@ func foldHeader(el wui.Element, title string, count func() int, open func() bool
 			mark()
 		}
 		wui.Text(title).Style(s.FontSize(sideSub), s.FontWeight(600), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true))
-		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(sideSub), s.TextColor(muted.Alpha(0.7)), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-		wui.Spacer().Style(s.Grow(1))
+		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(sideSub), s.TextColor(muted.Alpha(0.7)), oneLine(), s.Shrink(1))
+		wui.Spacer()
 		if actions != nil {
 			actions()
 		}
@@ -476,14 +476,8 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 	wui.Row().Style(s.Padding(rowPadY, 8, rowPadY, 12), s.Align(s.Center)).Children(func() {
 		chevron(iconRow, open, ch.Path, mutedText(on), toggle)
 		wui.Row().Style(s.Padding(0, 0, 0, 2), s.Gap(8), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
-			t := theme()
-			col := codeColor(t, ch.Code)
-			wui.Box().Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Background(func() s.Color {
-				if on != nil && on() {
-					return t.AccentText.Alpha(0.22)
-				}
-				return col.Alpha(0.15)
-			})).Children(func() {
+			col := codeColor(theme(), ch.Code)
+			wui.Box().Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), chipBack(on, col.Alpha(0.15))).Children(func() {
 				wui.Icon(iconFolder).Style(s.FontSize(iconInline), onAccentText(on, col))
 			})
 			pathLabel(ch, on, sideFont())

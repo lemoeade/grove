@@ -30,11 +30,6 @@ func guideX(k int) float32 {
 	return treeIndent(k) + 8
 }
 
-// oneLine 是放不下时从尾巴截断的一行字。
-func oneLine() style.Attr {
-	return style.Of(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-}
-
 // row 建文件树的一行：仓库根、目录、文件，说明或输入框。键定了就不换的（点击、拖放、菜单、提示）装在行上，
 // 画的东西跟着 rowVM 重做。
 func (t *fileTree) row(it treeItem, r wui.ListRow) {
@@ -189,7 +184,7 @@ func (t *fileTree) dirLine(v *treeRowVM, on func() bool, segMenu func(menu, file
 	if v.link != "" { // 指向目录的链接：展开看里面，git 状态照文件那样跟在后面
 		linkMark(v.link, on)
 		if v.Code != 0 {
-			wui.Spacer().Style(style.Grow(1))
+			wui.Spacer()
 			codeLetter(v.Code, on)
 		}
 	}
@@ -229,7 +224,7 @@ func (t *fileTree) fileLine(v *treeRowVM, on func() bool) (name wui.Element) {
 		hitText(dir, v.Hits, 0, on).Style(style.FontSize(sideSub), mutedText(on), oneLine(), style.Shrink(2))
 	}
 	if v.Sub != 0 || v.Code != 0 {
-		wui.Spacer().Style(style.Grow(1))
+		wui.Spacer()
 	}
 	if v.Sub != 0 {
 		label := i18n.T("子模块")
@@ -358,7 +353,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			if v.linked {
 				linkedTag(r, on)
 			}
-			wui.Spacer().Style(style.Grow(1))
+			wui.Spacer()
 			switch {
 			case v.busy:
 				wui.Spinner()
@@ -396,7 +391,7 @@ func (t *fileTree) editRow(depth int, on func() bool) {
 					fileGlyphSize(set, name, on, false, iconTool)
 				}
 			})
-			in := wui.TextInput(bound(e.Input, t.tree.EditChanged)).Placeholder(e.Placeholder())
+			in := skipHeldReturn(wui.TextInput(bound(e.Input, t.tree.EditChanged)).Placeholder(e.Placeholder()))
 			in.Label(e.Label()).AutoFocus().Style(style.FontSize(sideFont()), style.TextColor(th.Text), style.Grow(1), style.MinWidth(0), style.Dynamic(func() style.Attr {
 				if failed.Get() != "" {
 					return style.BorderColor(th.Danger)

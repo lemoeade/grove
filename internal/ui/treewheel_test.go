@@ -241,7 +241,7 @@ func TestTreeWheelYieldsToScrollTo(t *testing.T) {
 	a, tt, s, x, y := wheelTree(t)
 	tt.Wheel(x, y, 0, 3*uikit.WheelLine)
 	tt.Advance(17 * time.Millisecond)
-	if !s.Gliding() {
+	if !s.S.Scrolling() {
 		t.Fatal("应该在滑")
 	}
 	treeOf(a).list.ScrollTo(100, style.Start)

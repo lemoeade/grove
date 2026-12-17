@@ -135,7 +135,7 @@ arrow keys skip rows that can't be selected, a click on one doesn't move the sel
 - The inline buttons that appear on a hovered change row (or the selected row when the list has the keyboard, `rowHot`;
   `changeActions` / `stageActions` in `ui/gitbar.go`) use `MenuChanges`, with the same convention as the context menu
   (`actOn` in `app/chosen.go`): if the row under the pointer is part of a multi-selection of two or more rows, the
-  action applies to all selected rows; otherwise only to that row.
+  action applies to all selected rows; otherwise only to that row. Stash and worktree rows show theirs at the same times.
 - When the list has focus, Space / ⌘⌫ are `changes.toggleStage` / `changes.discard` (context `GitList`; the list handles
   the keys itself, `gitKeys`, and they are also available in the Command Palette), acting on `KeyChanges`.
 - The list's `OnActivate` covers both Return and a double click, told apart by the last input the list saw (`gitPress`).

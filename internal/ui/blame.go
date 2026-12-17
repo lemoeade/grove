@@ -25,7 +25,7 @@ const (
 func blameStaleBar(d *docs.Doc) {
 	when(func() bool { return app.BlameStale(d) }, func() {
 		wui.Row().Style(style.Padding(4, 10), style.Align(style.Center), style.NoShrink(true), style.Background(style.Palette.Warning.Alpha(0.1)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			wui.Text(i18n.T("改了没保存，blame 的行号可能对不上；保存后重算")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+			wui.Text(i18n.T("改了没保存，blame 的行号可能对不上；保存后重算")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), oneLine())
 		})
 	})
 }

@@ -151,14 +151,14 @@ func (p histPage) histTitle() {
 			if v.all {
 				wui.Icon(iconLayers).Style(style.FontSize(iconRow), muted, style.NoShrink(true))
 			}
-			wui.Text(v.name).Style(bold, style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			wui.Text(v.name).Style(bold, oneLine(), style.Shrink(1))
 			if v.icon == nil {
 				return
 			}
 			need := wui.ShapeText(v.name, bold, 0).Width + 6 + iconRow + 6 + min(wui.ShapeText(v.sub, style.FontSize(sideSub), 0).Width, histSubMin)
 			wui.Show(func() bool { return size.Get().Width >= need }, func() {
 				wui.Icon(v.icon).Style(style.FontSize(iconRow), muted, style.NoShrink(true))
-				wui.Text(v.sub).Style(style.FontSize(sideSub), muted, style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(2)).Tooltip(v.hint)
+				wui.Text(v.sub).Style(style.FontSize(sideSub), muted, oneLine(), style.Shrink(2)).Tooltip(v.hint)
 			})
 		})
 	})
@@ -306,7 +306,7 @@ func filterPill(ic *wui.SVG, text, tip, closeLabel string, clear func()) {
 	t := theme()
 	wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(1, 2, 1, 8), style.Radius(999), style.Background(quietFill(t)), style.MinWidth(0), style.Shrink(1)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(t.Text))
-		wui.Text(text).Style(style.FontSize(11), style.TextColor(t.Text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).Tooltip(tip)
+		wui.Text(text).Style(style.FontSize(11), style.TextColor(t.Text), oneLine(), style.Shrink(1)).Tooltip(tip)
 		wui.Box().Style(style.Padding(2), style.Radius(999), style.Cursor(style.CursorPointer), style.NoShrink(true), style.TextColor(t.TextMuted), style.Hover(style.Background(toolFill(t, 0.1)))).
 			Label(closeLabel).Tooltip(closeLabel).OnClick(clear).Children(func() { wui.Icon(iconClose).Style(style.FontSize(iconInline)) })
 	})

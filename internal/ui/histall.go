@@ -67,7 +67,7 @@ func (p histPage) allRepos() {
 			})
 		case later:
 			histNote(i18n.T("没有对得上的提交"))
-			wui.Spacer().Style(style.Grow(1))
+			wui.Spacer()
 			more(func() int { return 0 })
 		case nomatch:
 			message(iconHistory, i18n.T("没有对得上的提交"), "", style.Palette.TextMuted)
@@ -124,7 +124,7 @@ func (p *histPage) repoRow(k histKey, on func() bool) {
 	})
 	el.Children(func() {
 		repoDot(p.wsp, r, on)
-		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(13), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0)).Tooltip(read(func() string { return changeSummary(r.Status) }))
+		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(13), oneLine(), style.Grow(1)).Tooltip(read(func() string { return changeSummary(r.Status) }))
 		pill(read(func() string { return strconv.Itoa(r.Status.Count) }), theme().Warning, on)
 	})
 }

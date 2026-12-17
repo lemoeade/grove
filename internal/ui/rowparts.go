@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
@@ -27,54 +26,61 @@ func mutedText(on func() bool) s.Attr {
 // name 是目录或仓库的名字，读屏念"展开 name" / "收起 name"。点在它上面不算点了这一行。
 func chevron(size float32, open func() bool, name string, color s.Attr, toggle func()) wui.Element {
 	on := read(open)
-	return wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Label(func() string { // 光标保持箭头（VS Code、访达都是）
-		if on.Get() {
+	// 光标保持箭头（VS Code、访达都是）
+	b := wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
+	b.Children(func() { foldArrow(size, on.Get).Style(color) })
+	return b.Label(foldName(name, on.Get)).OnClick(toggle)
+}
+
+// foldName 是展开 / 收起 name 的按钮的读屏名：点了会怎样。
+func foldName(name string, open func() bool) func() string {
+	return func() string {
+		if open() {
 			return i18n.Tf("收起 %s", name)
 		}
 		return i18n.Tf("展开 %s", name)
-	}).OnClick(toggle).Children(func() {
-		wui.Icon(iconChevronRight).Style(s.FontSize(size), color, s.Rotate(func() float32 {
-			if on.Get() {
-				return 90
-			}
-			return 0
-		}))
-	})
+	}
+}
+
+// foldArrow 是收着朝右、展开朝下的小箭头；颜色跟着外面的字。
+func foldArrow(size float32, open func() bool) wui.Element {
+	return wui.Icon(iconChevronRight).Style(s.FontSize(size), s.NoShrink(true), s.Rotate(func() float32 {
+		if open() {
+			return 90
+		}
+		return 0
+	}))
 }
 
 // repoColor 是仓库的颜色（文件树、Git 栏的仓库行、"所有仓库"的历史、终端标签、起始页上的圆点和胶囊）：按仓库在工作区里的顺序
 // 在灰蓝、灰绿、灰沙、灰紫、灰玫、灰青六个之间轮换。
-func repoColor(repos []*app.Repo, t *wui.Theme, r *app.Repo) style.Color {
-	light := [...]style.Color{
-		style.RGB(0x6f, 0x86, 0xa0),
-		style.RGB(0x7f, 0xa3, 0x93),
-		style.RGB(0xb7, 0x9a, 0x73),
-		style.RGB(0x92, 0x86, 0xa8),
-		style.RGB(0xa7, 0x80, 0x8f),
-		style.RGB(0x6f, 0x9a, 0xa0),
+func repoColor(repos []*app.Repo, t *wui.Theme, r *app.Repo) s.Color {
+	light := [...]s.Color{
+		s.RGB(0x6f, 0x86, 0xa0),
+		s.RGB(0x7f, 0xa3, 0x93),
+		s.RGB(0xb7, 0x9a, 0x73),
+		s.RGB(0x92, 0x86, 0xa8),
+		s.RGB(0xa7, 0x80, 0x8f),
+		s.RGB(0x6f, 0x9a, 0xa0),
 	}
-	dark := [...]style.Color{
-		style.RGB(0x8f, 0xa4, 0xbc),
-		style.RGB(0x86, 0xb0, 0x9d),
-		style.RGB(0xc9, 0xab, 0x82),
-		style.RGB(0xa7, 0x9c, 0xc0),
-		style.RGB(0xc5, 0x9a, 0xab),
-		style.RGB(0x86, 0xb3, 0xb8),
+	dark := [...]s.Color{
+		s.RGB(0x8f, 0xa4, 0xbc),
+		s.RGB(0x86, 0xb0, 0x9d),
+		s.RGB(0xc9, 0xab, 0x82),
+		s.RGB(0xa7, 0x9c, 0xc0),
+		s.RGB(0xc5, 0x9a, 0xab),
+		s.RGB(0x86, 0xb3, 0xb8),
 	}
-	i := max(0, slices.Index(repos, r)) % len(light)
-	if t.Dark {
-		return dark[i]
-	}
-	return light[i]
+	return pick(t, light, dark)[max(0, slices.Index(repos, r))%len(light)]
 }
 
 // histDotD 是仓库圆点的直径。
 const histDotD = 7
 
 // repoTone 是 wsp 里仓库 r 的颜色（repoColor），挪了、移除了前面的仓库跟着换。
-func repoTone(wsp *app.Workspace, r *app.Repo) *wui.Memo[style.Color] {
+func repoTone(wsp *app.Workspace, r *app.Repo) *wui.Memo[s.Color] {
 	t := theme()
-	return read(func() style.Color { return repoColor(wsp.Repos, t, r) })
+	return read(func() s.Color { return repoColor(wsp.Repos, t, r) })
 }
 
 // repoDot 是仓库行、"所有仓库"视图每行左边 7 px 的仓库圆点（悬停是仓库的路径）。
@@ -108,7 +114,7 @@ func pathLabel(ch git.Change, on func() bool, size float32) {
 	if strings.HasSuffix(ch.Path, "/") {
 		base += "/"
 	}
-	wui.Text(base).Style(s.FontSize(size), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+	wui.Text(base).Style(s.FontSize(size), oneLine(), s.Shrink(1))
 	if ch.Sub != "" {
 		tip := i18n.T("子模块：父仓库里记的是它的一次提交")
 		if sub := git.SubText(ch.Sub); sub != "" {
@@ -121,7 +127,7 @@ func pathLabel(ch git.Change, on func() bool, size float32) {
 		rest = "← " + ch.Orig
 	}
 	if rest == "" {
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		return
 	}
 	// 裁在一个盒子里：一点地方都不剩时 Text 还会画出一个"…"，跟在截断的文件名后面成了两个
@@ -133,7 +139,7 @@ func pathLabel(ch git.Change, on func() bool, size float32) {
 				return rest
 			}
 			return midDir(rest, room.Get().Width)
-		}).Style(s.FontSize(sideSub), mutedText(on), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		}).Style(s.FontSize(sideSub), mutedText(on), oneLine(), s.Shrink(1))
 	})
 }
 

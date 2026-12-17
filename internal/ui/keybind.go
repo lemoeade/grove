@@ -97,7 +97,7 @@ func (k keysPane) page() {
 	items := k.items(func() string { return strings.ToLower(strings.TrimSpace(k.v.query.Get())) })
 	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 28, 0), s.Gap(10)).Children(func() {
 		wui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			settingsSearch(k.v.query, i18n.T("搜索快捷键"), i18n.T("命令、id 或键（⇧⌘P、cmd+shift+p）"))
+			filterBox(k.v.query, i18n.T("搜索快捷键"), i18n.T("命令、id 或键（⇧⌘P、cmd+shift+p）"))
 			menuButton(iconButton(iconMore, i18n.T("更多"), func() {}), k.menu)
 		})
 		remake(func() string { return strings.Join(k.act.Keys().Errors(), "\n") }, func(errs string) {
@@ -179,11 +179,11 @@ func keyHeader(it keyItem) {
 // 出"改…"、×（去掉）和自定义的"重置"。在强调色的选中块上时 on 为真（listLook.on）。
 func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 	t := theme()
-	muted := onColor(on, t.TextMuted, t.AccentText.Alpha(0.75))
+	muted := mutedText(on)
 	over := wui.NewSignal(false)
 	cmd := app.Find(it.id)
 	return wui.Row().Style(s.Padding(4, 10), s.Gap(8), s.Align(s.Center), s.MinHeight(30)).OnHover(over.Set).Children(func() {
-		wui.Text(it.title).Style(s.FontSize(bodyFont), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1)).Tooltip(it.id)
+		wui.Text(it.title).Style(s.FontSize(bodyFont), oneLine(), s.Shrink(1)).Tooltip(it.id)
 		if sel == nil && it.scope != "" { // 搜索结果里没有分段，写上是哪里的
 			pill(it.scope, t.TextMuted, on)
 		}
@@ -191,7 +191,7 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 			pill(i18n.T("自定义"), t.TextMuted, on)
 		}
 		if it.holder != "" {
-			wui.Text(i18n.Tf("（被 %s 占了）", it.holder)).Style(s.FontSize(11.5), muted, s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			wui.Text(i18n.Tf("（被 %s 占了）", it.holder)).Style(s.FontSize(11.5), muted, oneLine())
 		}
 		wui.Box().Style(s.Grow(1))
 		wui.Show(func() bool { return over.Get() || sel != nil && sel() }, func() {

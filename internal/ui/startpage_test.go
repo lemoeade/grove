@@ -131,6 +131,47 @@ func TestStartPageThreeRepos(t *testing.T) {
 	}
 }
 
+// 刷新以后还在的行留着键盘：键盘在的那个文件从"改了"变成"删了"、"还有 n 个…"的数变了，都还是那一行。
+func TestStartPageKeepsFocus(t *testing.T) {
+	alpha := testutil.NewRepo(t, "alpha")
+	alpha.Write("a.txt", "a\n")
+	alpha.Commit("初始提交")
+	alpha.Write("a.txt", "a2\n")
+	for _, name := range []string{"n1", "n2", "n3", "n4", "n5"} {
+		alpha.Write(name, "n\n")
+	}
+	a, tt, wait := newUI(t, testutil.Workspace(t, alpha.Root), "")
+	winOf(a.W).bareStart = false
+	r := uitest.Repos(a)[0]
+	refresh := func(changes int) {
+		t.Helper()
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		wait("仓库的状态", func() bool { return len(uitest.Status(r).Changes) == changes })
+		tt.Frame()
+		tt.Frame()
+	}
+	refresh(6)
+	if err := tt.Focus("alpha/a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(alpha.Root, "a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	alpha.Write("n6", "n\n")
+	refresh(7)
+	if !tt.Focused("alpha/a.txt") {
+		t.Error("a.txt 删了，它那一行还在，键盘应留在上面")
+	}
+	if err := tt.Focus("还有 2 个…"); err != nil {
+		t.Fatal(err)
+	}
+	alpha.Write("n7", "n\n")
+	refresh(8)
+	if !tt.Focused("还有 3 个…") {
+		t.Error(`又多了一个改动，键盘应留在"还有 n 个…"上`)
+	}
+}
+
 // TestScreenshotStartPage 是 start-page.png / start-page-dark.png（WORKBENCH_SHOT=目录 时才跑）：两个仓库都有改动，
 // 最近打开过三个文件，api-server 有一个有改动的工作树；编辑区没开文件，画的是起始页。
 func TestScreenshotStartPage(t *testing.T) {

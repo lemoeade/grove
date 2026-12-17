@@ -59,7 +59,8 @@ func (gm GitMod) ChosenChanges() []ChangeRow {
 // MenuChanges 是变更行 cr 的右键菜单、行内的暂存 / 取消暂存 / 丢弃按钮作用于哪些行，见 actOn：
 // 它在两行以上的选中里就是选中的全部，不然只有它。
 func (gm GitMod) MenuChanges(cr ChangeRow) []ChangeRow {
-	return actOn(cr, gm.a.Ws.Git.Chosen.Has(cr.Key()), gm.ChosenChanges)
+	chosen := gm.a.Ws.Git.Chosen
+	return actOn(cr, chosen.Len() > 1 && chosen.Has(cr.Key()), gm.ChosenChanges) // 最多选中一行时不扫所有行：行内按钮每一跳都问
 }
 
 // ClearGitChosen 是 Git 栏里的 Esc：不再多选，选中回到当前标签那一行。

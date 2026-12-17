@@ -2,8 +2,8 @@ package ui
 
 import (
 	wui "github.com/egoist/mygo/ui"
-	"github.com/lemoeade/grove/internal/ged"
 
+	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/text"
 )
 

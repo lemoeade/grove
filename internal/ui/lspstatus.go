@@ -173,6 +173,7 @@ func lspMenu(proc *app.Process, actApp execActs, actLSP app.LSPMod, m menu, name
 		actLSP.ShowLSPLog()
 	})
 	m.Item(i18n.T("语言服务器设置…")).Do(func() {
-		OpenSettingsPage(proc, actApp.Exec, lspPageName)
+		proc.WantSettingsPage(lspPageName) // 设置窗口下一帧取走（app.Process.TakeSettingsPage）
+		actApp.Exec("app.settings")
 	})
 }

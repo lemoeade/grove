@@ -60,10 +60,7 @@ var (
 
 // accentLane 是泳道 0 的颜色：强调色往次级字色挪一点（浅色）、往正文色挪一点（深色），和别的泳道一样不刺眼。
 func accentLane(t *wui.Theme) style.Color {
-	if t.Dark {
-		return t.Accent.MixOklab(t.Text, 0.25)
-	}
-	return t.Accent.MixOklab(t.TextMuted, 0.2)
+	return pick(t, t.Accent.MixOklab(t.TextMuted, 0.2), t.Accent.MixOklab(t.Text, 0.25))
 }
 
 // laneSet 是一套泳道颜色：cols[:n]（accentLane 打头，最多 1 + 6 种）。定长数组，算一次不分配。
@@ -75,11 +72,7 @@ type laneSet struct {
 // laneColors 是泳道的一套颜色：accentLane 打头，后面是 lightLanes / darkLanes 去掉和它最像的那个（够像才去掉）。
 // 每次现算（几次颜色混合和距离，不分配），不记在包级变量里。
 func laneColors(t *wui.Theme) laneSet {
-	rest := lightLanes[:]
-	if t.Dark {
-		rest = darkLanes[:]
-	}
-	first := accentLane(t)
+	rest, first := pick(t, lightLanes[:], darkLanes[:]), accentLane(t)
 	near, best := -1, float32(60*60) // RGB 距离平方（对应 0–255 距离 60），省去每行开方
 	for i, c := range rest {
 		dr, dg, db := float32(c.R)-float32(first.R), float32(c.G)-float32(first.G), float32(c.B)-float32(first.B)
@@ -98,15 +91,7 @@ func laneColors(t *wui.Theme) laneSet {
 	return ls
 }
 
-// laneColor 是泳道 lane 的颜色；选中的行（实心的强调色底）上一律 AccentText。
-func laneColor(t *wui.Theme, lane int, sel bool) style.Color {
-	if sel {
-		return t.AccentText
-	}
-	return laneColors(t).of(t, lane, sel)
-}
-
-// of 是这套颜色里泳道 lane 的颜色（同 laneColor；一行里画好几条线时先算一次 laneColors 再挨个取）。
+// of 是这套颜色里泳道 lane 的颜色；选中的行（实心的强调色底）上一律 AccentText。
 func (ls laneSet) of(t *wui.Theme, lane int, sel bool) style.Color {
 	if sel {
 		return t.AccentText

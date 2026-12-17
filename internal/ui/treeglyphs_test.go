@@ -119,7 +119,7 @@ func TestFileGlyph(t *testing.T) {
 }
 
 // 目录按名字着色：表里的名字不分大小写、合并行看最深的那个在表里的段；node_modules 那组和不在表里的一样灰；
-// 被忽略的更淡，实心选中块上是 AccentText。文件树里实心夹的正中是那个颜色，线形是空心的（正中是底色）。
+// 被忽略的更淡。文件树里实心夹的正中是那个颜色，线形是空心的（正中是底色）。
 func TestFolderTint(t *testing.T) {
 	some := func(k tint) *tint { return &k }
 	light, dark := wui.LightTheme(), wui.DarkTheme()
@@ -144,20 +144,18 @@ func TestFolderTint(t *testing.T) {
 	for _, th := range []*wui.Theme{light, dark} {
 		grey := th.TextMuted.Alpha(0.8)
 		for _, c := range []struct {
-			dirs        []string
-			ignored, on bool
-			want        s.Color
+			dirs    []string
+			ignored bool
+			want    s.Color
 		}{
-			{[]string{"src"}, false, false, tintBlue.color(th)},
-			{[]string{"foo"}, false, false, grey},
-			{[]string{"node_modules"}, false, false, grey},
-			{[]string{"src"}, true, false, th.TextMuted.Alpha(0.5)},
-			{[]string{"src"}, false, true, th.AccentText},
-			{[]string{"foo"}, true, true, th.AccentText.Alpha(0.75)},
+			{[]string{"src"}, false, tintBlue.color(th)},
+			{[]string{"foo"}, false, grey},
+			{[]string{"node_modules"}, false, grey},
+			{[]string{"src"}, true, th.TextMuted.Alpha(0.5)},
 		} {
 			k, ok := folderKindOf(c.dirs)
-			if got := folderColor(th, k, ok, c.ignored, c.on); got != c.want {
-				t.Errorf("%q 忽略 %v 选中 %v（深色 %v）：%v，要 %v", c.dirs, c.ignored, c.on, th.Dark, got, c.want)
+			if got := folderColor(th, k, ok, c.ignored); got != c.want {
+				t.Errorf("%q 忽略 %v（深色 %v）：%v，要 %v", c.dirs, c.ignored, th.Dark, got, c.want)
 			}
 		}
 	}
@@ -271,7 +269,7 @@ func TestTreeGlyphResolvedOnce(t *testing.T) {
 	if n := testing.AllocsPerRun(100, func() { fileGlyphOf(th, "src/README.md", false, false, iconTool) }); n > 1 {
 		t.Errorf("文件树里一个文件的图标认了 %v 遍类别", n)
 	}
-	if n := testing.AllocsPerRun(100, func() { folderInk(th, []string{"Sources"}, true, false, false) }); n > 1 {
+	if n := testing.AllocsPerRun(100, func() { folderInk(th, []string{"Sources"}, true, false) }); n > 1 {
 		t.Errorf("文件树里一个目录的图标认了 %v 遍类别", n)
 	}
 }

@@ -18,7 +18,7 @@ func docBanner[V wui.StringValue](padY float32, bg style.Color, ic *wui.SVG, icC
 	wui.Row().Style(style.Padding(padY, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(bg),
 		style.BorderColor(theme().Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconRow), style.TextColor(icCol))
-		wui.Text(msg).Style(style.FontSize(11.5), style.TextColor(msgCol), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		wui.Text(msg).Style(style.FontSize(11.5), style.TextColor(msgCol), oneLine(), style.Grow(1))
 		if right != nil {
 			right()
 		}
@@ -203,7 +203,7 @@ func replaceBar(search *app.SearchState, act app.SearchMod, d *docs.Doc) {
 	remake(func() state { return state{act.PreviewStale(d), search.CanReplace(), act.PreviewCount(d)} }, func(st state) {
 		buttons := func() {
 			if st.stale && st.can {
-				iconAction(iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), nil, style.Transparent, func() { act.RegenPreview(d) })
+				iconAction(iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), nil, style.Color{}, func() { act.RegenPreview(d) })
 			}
 			why := ""
 			switch {

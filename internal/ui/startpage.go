@@ -19,13 +19,13 @@ const (
 	startRecentMax  = 6 // 最近打开最多列几个
 )
 
-// startItem 是起始页上能点的一行，也是它的键：同一个文件可以既有暂存又有未暂存的改动，名字会重，种类不会。
+// startItem 是起始页上能点的一行，也是它的键，只认是哪一行：会变的（状态字母、还有几个、工作树的状态）画的时候现读，
+// 不放进来，不然刷新一次整行重做，键盘就不在上面了。
 type startItem struct {
-	kind startKind
-	r    *app.Repo
-	ch   git.Change // 有改动的文件
-	rel  string     // 最近打开的文件；工作树的目录
-	more int        // "还有 n 个…"
+	kind  startKind
+	r     *app.Repo
+	group git.Kind // 有改动的文件在哪一组：同一个文件可以既有暂存又有未暂存的改动
+	rel   string   // 文件；工作树的目录
 }
 
 type startKind uint8
@@ -73,10 +73,7 @@ func (p *startView) page() {
 			wui.Column().Style(s.Gap(22), s.MaxWidth(620), s.Grow(1), s.MinWidth(0)).Children(func() {
 				wui.Column().Style(s.Gap(4)).Children(func() {
 					wui.Text(read(p.wsp.WsName)).Style(s.FontSize(20), s.FontWeight(650), s.SingleLine(true))
-					wui.Text(read(func() string {
-						sum := reposSummary(p.wsp.Repos)
-						return joinNonEmpty(" · ", sum.text, sum.bad)
-					})).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
+					wui.Text(read(func() string { return reposSummary(p.wsp.Repos).line() })).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
 				})
 				startSection(i18n.T("有改动的文件"), p.changes, p.changesOfRepos)
 				startSection(i18n.T("最近打开"), p.recent, func() { p.rows(p.recent) })
@@ -122,10 +119,10 @@ func startChangesOf(repos []*app.Repo) (out []startItem) {
 		}
 		chs := r.Status.Changes
 		for _, ch := range chs[:min(startChangesMax, len(chs))] {
-			out = append(out, startItem{kind: startChange, r: r, ch: ch})
+			out = append(out, startItem{kind: startChange, r: r, group: ch.Kind, rel: ch.Path})
 		}
-		if n := len(chs) - startChangesMax; n > 0 {
-			out = append(out, startItem{kind: startMore, r: r, more: n})
+		if len(chs) > startChangesMax {
+			out = append(out, startItem{kind: startMore, r: r})
 		}
 	}
 	return out
@@ -171,7 +168,7 @@ func (p *startView) changesOfRepos() {
 			wui.Text(read(func() string { return r.Name })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.SingleLine(true))
 			wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted))
 			wui.Text(read(func() string { return r.Status.Branch })).Style(small, s.Ellipsis("…"), s.MinWidth(0))
-			wui.Spacer().Style(s.Grow(1))
+			wui.Spacer()
 			wui.Text(read(func() string { return changeSummary(r.Status) })).Style(small)
 		})
 		p.rows(wui.NewMemoFunc(func() (out []startItem) {
@@ -190,7 +187,7 @@ func (p *startView) rows(items *wui.Memo[[]startItem]) {
 	t := theme()
 	wui.For(items, func(it startItem) startItem { return it }, func(it startItem) {
 		b := wui.ButtonBase().FocusBind(p.focus, it)
-		b.Label(p.label(it)).OnClick(func() { p.open(it) })
+		b.Label(read(func() string { return startLabel(it) })).OnClick(func() { p.open(it) })
 		b.Style(s.Height(28), s.Padding(0, 8), s.Gap(8), s.Radius(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			if b.Focused() {
 				return s.Background(toolFill(t, 0.1))
@@ -201,17 +198,25 @@ func (p *startView) rows(items *wui.Memo[[]startItem]) {
 	})
 }
 
-// label 是一行在辅助功能和测试里的名字。
-func (p *startView) label(it startItem) string {
+// startLabel 是一行在辅助功能和测试里的名字。
+func startLabel(it startItem) string {
 	switch it.kind {
-	case startChange:
-		return it.r.Name + "/" + it.ch.Path
 	case startMore:
-		return i18n.Tn("还有 %d 个…", it.more)
+		return i18n.Tn("还有 %d 个…", len(it.r.Status.Changes)-startChangesMax)
 	case startWorktree:
 		return it.r.Name + " " + treeName(it)
 	}
 	return it.r.Name + "/" + it.rel
+}
+
+// startChangeOf 是有改动的文件那一行现在的改动；列表刚换掉时可能已经没有了。
+func startChangeOf(it startItem) (git.Change, bool) {
+	for _, ch := range it.r.Status.Changes {
+		if ch.Path == it.rel && ch.Kind == it.group {
+			return ch, true
+		}
+	}
+	return git.Change{}, false
 }
 
 // startTree 是工作树那一行现在的工作树；列表刚换掉时可能已经没有了。
@@ -234,8 +239,10 @@ func treeName(it startItem) string {
 func (p *startView) open(it startItem) {
 	switch it.kind {
 	case startChange:
-		p.app.UseRepo(it.r)
-		p.ed.OpenDiff(it.r, it.ch, true)
+		if ch, ok := startChangeOf(it); ok {
+			p.app.UseRepo(it.r)
+			p.ed.OpenDiff(it.r, ch, true)
+		}
 	case startMore:
 		p.app.UseRepo(it.r)
 		p.ed.ShowSidebar(workspace.ModeGit)
@@ -254,11 +261,11 @@ func (p *startView) row(it startItem) {
 	switch it.kind {
 	case startChange:
 		wui.Box().Style(s.Width(14), s.NoShrink(true))
-		startFile(p.set, it.ch.Path)
-		codeLetter(it.ch.Code, nil)
+		startFile(p.set, it.rel)
+		remake(func() byte { ch, _ := startChangeOf(it); return ch.Code }, func(code byte) { codeLetter(code, nil) })
 	case startMore:
 		wui.Box().Style(s.Width(14), s.NoShrink(true))
-		wui.Text(p.label(it)).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
+		wui.Text(read(func() string { return startLabel(it) })).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
 	case startFileRow:
 		startFile(p.set, it.rel)
 		wui.Text(it.r.Name).Style(small, s.NoShrink(true))
@@ -266,7 +273,7 @@ func (p *startView) row(it startItem) {
 		wui.Icon(iconBranch).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted), s.NoShrink(true))
 		wui.Text(read(func() string { return treeName(it) })).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 		wui.Text(it.r.Name).Style(small)
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		wui.Text(read(func() string { return treeState(it) })).Style(small)
 	}
 }
@@ -300,9 +307,9 @@ func startFile(set *workspace.Settings, rel string) {
 	}
 	wui.Text(name).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 	if dir := path.Dir(clean); dir != "." {
-		wui.Text(dir).Style(s.FontSize(11.5), s.TextColor(theme().TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		wui.Text(dir).Style(s.FontSize(11.5), s.TextColor(theme().TextMuted), oneLine())
 	}
-	wui.Spacer().Style(s.Grow(1))
+	wui.Spacer()
 }
 
 // startLink 是起始页底下的一个文字链接（图标 + 字，悬停加深）。
