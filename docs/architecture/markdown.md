@@ -40,7 +40,8 @@ Main files:
   `htmlrender.go` makes the elements of block flow, lists, `<pre>` and `<details>`, `htmlinline.go` those of inline
   content, `htmlflexgrid.go`, `htmltable.go` and `htmlimage.go` the rest (see [HTML blocks](#html-blocks) below).
 - `blocks.go`: `ViewBlocks`, which also returns the view's top-level blocks (`Blocks`: their place in the source, their
-  bounds, and the heading with a given slug), for jumping and synchronized scrolling.
+  bounds, and the headings), for jumping and synchronized scrolling; `Slugs`, the `#name` of every heading, numbered as
+  on GitHub when a heading repeats (`#added`, `#added-1`, …).
 - `copy.go`: selection and copying. Copying as text puts a blank line between paragraphs, code blocks and tight lists
   line by line, and table cells separated by Tab; a run of parts built by a nested `ShareSelection` view (a `<details>`
   body, a chunk) copies as that view copies it, with its own separators, and counts as one of this view's blocks. "Copy
@@ -130,7 +131,7 @@ line in an opener's HTML block (up to a blank line) is a candidate, so an inner 
 regions are then taken first to last, skipping candidates inside a taken one. Tags inside fenced code and `<!-- -->`
 comments don't count.
 
-Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, by name) and whether there are footnotes (`Footnotes`; if so, no chunking). What is parsed on its own (a chunk, a container's body, a cell of a table with images)
+Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. A region starts with the first line of the HTML block its opening tag is in (`blockStart`): a fence in the middle of an HTML block is no fence, so an `<hr>` right above a `<div>` belongs to the region and is drawn above it (`Region.Before`). The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, by name) and whether there are footnotes (`Footnotes`; if so, no chunking). What is parsed on its own (a chunk, a container's body, a cell of a table with images)
 goes through `Doc.WithDefs`, which appends the definitions it refers to, and only those: a changelog has hundreds.
 
 At the end, `Next` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
@@ -152,7 +153,7 @@ There is one `Renderer` per window (`a.MD().Renderer()` in `app/render.go`, crea
 - The cache holds at most 512 images / 32 MB, not counting those in use (`shown`: asked for within `inUse`, 2 s, or in the current round, as for images). When these alone pass
   64 MB (`hardMaxBytes`), `trim` drops the largest bitmaps, and they are rendered again at half the resolution, for the
   same reason as images (`squeezed`, [Preview hooks](#preview-hooks)). The queue holds 128 requests and drops the oldest when full (new requests take priority).
-- After 60 seconds idle the backend is destroyed and recreated when next needed. An error in the source itself (`SourceError`) only means that one image can't be drawn and is remembered until the source changes; any other error is treated as a broken backend, which is closed and recreated, and remembered only for `retryAfter` (30 s). `page.js` marks its own failures with a prefix that `evalError` in `web.go` reads: `grove:page:` (a script failed to load) is a broken backend; `grove:retry:` (the SVG wouldn't decode as an image, or the canvas wouldn't export) is a `SourceError` with `Retry`, so the backend stays but the error expires after `retryAfter`.
+- After 60 seconds idle the backend is destroyed and recreated when next needed. An error in the source itself (`SourceError`) only means that one image can't be drawn and is remembered until the source changes; any other error is treated as a broken backend, which is closed and recreated, and remembered only for `retryAfter` (30 s); so is one that takes longer than `renderTimeout` (20 s). `page.js` marks its own failures with a prefix that `evalError` in `web.go` reads: `grove:page:` (a script failed to load) is a broken backend; `grove:retry:` (the SVG wouldn't decode as an image, or the canvas wouldn't export) is a `SourceError` with `Retry`, so the backend stays but the error expires after `retryAfter`.
 
 The backend (`web.go`) is an invisible `mygo.WebView` running `page.html` + `page.js` (`wbRender`, with `PageOptions{Untrusted: true}` and navigation/download/permission blockers). Resources are embedded in the binary, with scripts stored as `.js.gz` and decompressed by `assetHandler` each time the page asks for one over the custom `wbrender://` scheme (a page loads each script once, so nothing is kept). `page.html` carries a strict Content-Security-Policy `<meta>` (`default-src 'none'`, `script-src 'self' wbrender:` with no `'unsafe-inline'`, `style-src 'self' wbrender: 'unsafe-inline'`, images only `data:` / `blob:`, `connect-src 'none'`), so nothing a document puts into a diagram (Mermaid's `@{ img: "https://…" }` shape, a `url()` in `classDef`) is fetched; `TestPageCSP` pins it. No `'unsafe-eval'`: neither mermaid.js nor MathJax needs it.
 
@@ -183,6 +184,10 @@ MathJax 4 (`tex-svg.js`, with the New Computer Modern font; the font chunks and 
   time (inline math is painted from a bitmap of it in the text color, `mdPane.inkOf`).
 - Only output mygo can't draw, such as `<text>` (characters missing from the font, for example Chinese inside `\text{}`), is rendered as PNG.
 - Vector results don't depend on theme, scale or text color: `Get` hands back the same image (`near`) directly, without queuing.
+- Macros belong to a document: MathJax keeps what `\newcommand` and `\def` define in tables shared by the whole page, so
+  `defineMacros` in `page.js` empties them before each formula and runs the document's defining formulas
+  (`Request.Macros`, collected by `gmd.DocMacros`; part of the cache key) first. A macro therefore works
+  wherever in the document it is defined, and not in another document.
 
 #### Hooking into the preview
 
@@ -262,9 +267,9 @@ Clicking a `#heading` link sets `Doc.Anchor` (`SeekHeading`); clicking an item i
 editor alongside, sets `Doc.AnchorLine` (1-based, `SeekLine`). `mdPane.seek` serves both on the next beat by scrolling the
 block to the top of the view:
 
-- A line is looked up among the laid-out top-level blocks (`mdView.laidBlocks`), a heading by its slug in the chunks on
-  screen and in the nested views (open `<details>`), then among the slugs of the chunks that aren't laid out
-  (`mdChunk.slugs`).
+- A line is looked up among the laid-out top-level blocks (`mdView.laidBlocks`), a heading by its slug among the
+  headings of the document (`mdChunk.headings`; a chunked one is numbered as a whole, in `mdSplit`), then in the nested
+  views (open `<details>`), which number their own headings.
 - When the target isn't laid out yet, the list first scrolls to its chunk (`mdPane.jump`) and a frame loop tries again on
   the following frames, at most `mdSeekTries` (8) times.
 - Space below the content (`mdPane.tail`): like the editor's `scrollBeyondLastLine` (ged's `Diff.tail`), a document

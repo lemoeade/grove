@@ -183,6 +183,7 @@ func TestCascadeSpecificity(t *testing.T) {
 		{":where 是 0，后来的标签选择器赢", `:where(#i) p { color: red } p { color: blue }`, "p", "", "color", "blue"},
 		{":where 是 0，输给前面的标签选择器", `p { color: blue } :where(#i) { color: red }`, "p", "id=i", "color", "blue"},
 		{":is 取里面的 id", `:is(#i, p) { color: red } p.a[data-x] { color: blue }`, "p", "id=i class=a data-x=1", "color", "red"},
+		{":is 里的 id 和外面的加起来", `#a:is(#b, #a) { color: red } #a.x { color: blue }`, "p", "id=a class=x", "color", "red"},
 		{":not 取里面的类", `p:not(.x) { color: red } p { color: blue }`, "p", "", "color", "red"},
 		{":not 和同优先级的比先后", `p:not(.x) { color: red } p.q { color: blue }`, "p", "class=q", "color", "blue"},
 		{"列表拆开各算各的", `.c { color: blue } p, .zz { color: red }`, "p", "class=c", "color", "blue"},
@@ -199,34 +200,6 @@ func TestCascadeSpecificity(t *testing.T) {
 		if got := styleOf(ParseSheet(c.css), e, "").Get(c.prop); got != c.want {
 			t.Errorf("%s：%s = %q，要 %q", c.name, c.prop, got, c.want)
 		}
-	}
-}
-
-// :is() / :not() 的优先级加在各自的那一位上。
-func TestSpecificityIsNotPrecedence(t *testing.T) {
-	check := func(sel string, a, b, c int) {
-		t.Helper()
-		s, ok := parseSelector(sel)
-		if !ok {
-			t.Fatalf("parseSelector(%q) 失败", sel)
-		}
-		if got, want := s.spec(), (specificity{a, b, c}); got != want {
-			t.Errorf("spec(%q) = %v，要 %v", sel, got, want)
-		}
-	}
-	check("#a:is(#b)", 2, 0, 0)
-	check("#a:not(#b)", 2, 0, 0)
-	check("p.x:is(#i.y)", 1, 2, 1)
-	check(".a:is(.b)", 0, 2, 0)
-	check("p:is(div)", 0, 0, 2)
-	check("#a:where(#b)", 1, 0, 0)
-
-	// 实际层叠：#a:is(#b)（2,0,0）必须压过后面的 #a.x（1,1,0）
-	e := el("p", "id=a class=x")
-	el("div", "", e)
-	sh := ParseSheet(`#a:is(#b, #a) { color: red } #a.x { color: blue }`)
-	if got := styleOf(sh, e, "").Get("color"); got != "red" {
-		t.Errorf("#a:is(#b, #a) 应压过 #a.x，得到 color=%q", got)
 	}
 }
 

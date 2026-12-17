@@ -1,6 +1,7 @@
 package snippets
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,12 +92,14 @@ func parse(s string, i int, inner bool) ([]node, int) {
 	return out, i
 }
 
+// maxCopied 是跟着别处的默认值抄来的字（和占位符）最多多少，再多的当空的：${1:$2$2}${2:$3$3}… 每层翻一倍，
+// 不限的话语言服务器给的一条短片段就能把界面卡住、把内存占满。
+const maxCopied = 64 << 10
+
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
-// Expand 展开 body：占位符换成默认值（同号没写默认的跟着写了默认的那处），第二行起补 indent（当前行的缩进），
-// 行首的 Tab 换成 unit（文档的一级缩进），\r\n 换成 \n（和插进缓冲区以后一样）。跳位按号从小到大，$0 最后；没写 $0 的在末尾补一个。
-func Expand(body, indent, unit string) Expansion {
-	nodes, _ := parse(strings.ReplaceAll(body, "\r\n", "\n"), 0, false)
+// defaults 是每个号头一处写了默认值的占位符的默认值，按出现的先后找，套在里面的也算。
+func defaults(ns []node) map[int][]node {
 	defs := map[int][]node{}
 	var find func([]node)
 	find = func(ns []node) {
@@ -109,46 +112,69 @@ func Expand(body, indent, unit string) Expansion {
 			}
 		}
 	}
-	find(nodes)
+	find(ns)
+	return defs
+}
 
-	var b strings.Builder
-	lineStart := false // 刚换行、还没补缩进
-	leading := false   // 还在行首的 Tab 里
+// indenter 攒展开出来的字：第二行起补 indent，行首的 Tab 换成 unit。
+type indenter struct {
+	strings.Builder
+	indent, unit string
+	lineStart    bool // 刚换行、还没补缩进
+	leading      bool // 还在行首的 Tab 里
+}
+
+// pad 补上这一行还没补的缩进。
+func (w *indenter) pad() {
+	if w.lineStart {
+		w.WriteString(w.indent)
+		w.lineStart, w.leading = false, true
+	}
+}
+
+func (w *indenter) text(s string) {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\n' {
+			w.WriteByte(c)
+			w.lineStart, w.leading = true, false
+			continue
+		}
+		w.pad()
+		if c == '\t' && w.leading {
+			w.WriteString(w.unit)
+			continue
+		}
+		w.leading = false
+		w.WriteByte(c)
+	}
+}
+
+// Expand 展开 body：占位符换成默认值（同号没写默认的跟着写了默认的那处），第二行起补 indent（当前行的缩进），
+// 行首的 Tab 换成 unit（文档的一级缩进），\r\n 换成 \n（和插进缓冲区以后一样）。跳位按号从小到大，$0 最后；没写 $0 的在末尾补一个。
+func Expand(body, indent, unit string) Expansion {
+	nodes, _ := parse(strings.ReplaceAll(body, "\r\n", "\n"), 0, false)
+	defs := defaults(nodes)
+	out := indenter{indent: indent, unit: unit}
 	ranges := map[int][][2]int{}
-	pad := func() {
-		if lineStart {
-			b.WriteString(indent)
-			lineStart, leading = false, true
-		}
-	}
-	write := func(s string) {
-		for i := 0; i < len(s); i++ {
-			c := s[i]
-			if c == '\n' {
-				b.WriteByte(c)
-				lineStart, leading = true, false
-				continue
-			}
-			pad()
-			if c == '\t' && leading {
-				b.WriteString(unit)
-				continue
-			}
-			leading = false
-			b.WriteByte(c)
-		}
-	}
 	// open 是正在展开默认值的号：${1:$1}、${1:$2} ${2:$1} 这样引用回自己的，里面那处当空的，不再展开（不然无限递归）
 	open := map[int]bool{}
+	copied := 0
 	var emit func(ns []node, record bool)
 	emit = func(ns []node, record bool) {
 		for _, n := range ns {
+			if !record {
+				if copied >= maxCopied {
+					return
+				}
+				copied += 1 + len(n.text)
+			}
 			if n.n < 0 {
-				write(n.text)
+				out.text(n.text)
 				continue
 			}
-			pad() // 占位符在行首时缩进算在它前面
-			start := b.Len()
+			out.pad() // 占位符在行首时缩进算在它前面
+			start := out.Len()
 			self := open[n.n]
 			switch {
 			case self:
@@ -163,27 +189,21 @@ func Expand(body, indent, unit string) Expansion {
 			}
 			// 套在自己默认值里的同号那处（${1:${1:y}}）不算一处：它跟外面那处重叠，同步时会切反
 			if record && !self {
-				ranges[n.n] = append(ranges[n.n], [2]int{start, b.Len()})
+				ranges[n.n] = append(ranges[n.n], [2]int{start, out.Len()})
 			}
 		}
 	}
 	emit(nodes, true)
 
-	var nums []int
-	for n := range ranges {
-		if n != 0 {
-			nums = append(nums, n)
-		}
-	}
-	slices.Sort(nums)
-	var stops []Stop
-	for _, n := range nums {
-		stops = append(stops, Stop{N: n, Ranges: ranges[n]})
-	}
 	end := ranges[0]
 	if end == nil {
-		end = [][2]int{{b.Len(), b.Len()}}
+		end = [][2]int{{out.Len(), out.Len()}}
+	}
+	delete(ranges, 0)
+	var stops []Stop
+	for _, n := range slices.Sorted(maps.Keys(ranges)) {
+		stops = append(stops, Stop{N: n, Ranges: ranges[n]})
 	}
 	stops = append(stops, Stop{N: 0, Ranges: end[:1]})
-	return Expansion{Text: b.String(), Stops: stops}
+	return Expansion{Text: out.String(), Stops: stops}
 }

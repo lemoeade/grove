@@ -51,6 +51,15 @@ func TestParseMarkdown(t *testing.T) {
 	}
 }
 
+// 没开着的文件（命令面板的“名字@符号”）的大纲是从磁盘上的字认的：\r\n、单独的 \r 也各是一行，和打开后缓冲区里的行号一样。
+func TestParseLineEndings(t *testing.T) {
+	for _, eol := range []string{"\r\n", "\r"} {
+		check(t, "a.md", strings.ReplaceAll("# A\n\ntext\n\n## B\n", "\n", eol), "A @0\n  B @4\n")
+		check(t, "a.go", strings.ReplaceAll("package p\n\n// F\nfunc F() {}\n", "\n", eol), "F @3\n")
+		check(t, "a.py", strings.ReplaceAll("class A:\n    def m(self):\n", "\n", eol), "A @0\n  m @1\n")
+	}
+}
+
 func TestParseGo(t *testing.T) {
 	text := `package p
 

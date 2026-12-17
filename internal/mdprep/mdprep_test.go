@@ -79,6 +79,29 @@ func TestContainers(t *testing.T) {
 		t.Fatalf("inner = %+v", inner.Regions)
 	}
 
+	// 开标签紧跟在别的 HTML 后面还是同一个块，围栏写在块中间不算数（cobra 的 README：从这里往后代码和正文全反了）：
+	// 从块的第一行起换，前面几行在 Before 里；紧跟在围栏、注释、段落后面的是自己的块
+	for above, before := range map[string]string{
+		"<hr>\n":                               "<hr>\n",
+		"字\n\n<a href=x>\n<img src=y>\n</a>\n": "<a href=x>\n<img src=y>\n</a>\n",
+		"<p align=center><img src=y></p>\n":    "<p align=center><img src=y></p>\n",
+		"<div>\n\n里\n\n</div>\n<hr>\n":         "<hr>\n",
+		"```\n<a>\n\n<b>\n```\n":               "",
+		"<!--\n\n<b>\n-->\n":                   "",
+		"字\n":                                  "",
+	} {
+		d := prepare(above + "<div align=\"center\">\n<br>\n\n正文\n\n</div>\n")
+		r := d.Regions[len(d.Regions)-1]
+		if r.Before != before || r.Open != "<div align=\"center\">\n<br>\n" || r.Body != "\n正文\n\n" || r.Line != lineCount(above)-lineCount(before) {
+			t.Errorf("%q 后面：%+v", above, r)
+		}
+		md := parser.New(parser.Default)
+		md.Set(d.Src)
+		if last := md.Block(md.Len() - 1); last.Kind != parser.CodeBlock || d.Region(last.Info(), r.Code) == nil {
+			t.Errorf("%q 后面的没认成围栏代码块：%v %q", above, last.Kind, d.Src)
+		}
+	}
+
 	// 不整理的：一个块里就配平了、闭标签后面还有别的字、没有闭标签、代码块里的、缩进的
 	for _, s := range []string{
 		"<details><summary>a</summary>b</details>\n\n正文\n",
@@ -151,7 +174,7 @@ func TestWithDefs(t *testing.T) {
 // 一个 HTML 块里外层没配上时里层自己配；注释里的标签不算；很多没闭的开标签一趟走完（以前每个都扫到文件尾）。
 func TestContainersOnePass(t *testing.T) {
 	d := prepare("<div>\n<div>\n\n正文\n\n</div>\n")
-	if len(d.Regions) != 1 || d.Regions[0].Line != 1 || d.Regions[0].Body != "\n正文\n\n" {
+	if len(d.Regions) != 1 || d.Regions[0].Line != 0 || d.Regions[0].Before != "<div>\n" || d.Regions[0].Body != "\n正文\n\n" {
 		t.Fatalf("inner opener: %+v", d.Regions)
 	}
 	d = prepare("<details>\n\n<!-- </details> -->\n\n</details>\n")

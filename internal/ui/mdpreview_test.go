@@ -182,6 +182,43 @@ func TestMarkdownBigPreview(t *testing.T) {
 	}
 }
 
+// 重复的标题照 GitHub 编号（#新增、#新增-1）：更新日志、分几节写用法的 README 的目录都这么链。整篇的、分了段的都跳得到，
+// 标题左边的 🔗 复制的也是带编号的。
+func TestMarkdownRepeatedHeadings(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	for name, n := range map[string]int{"small.md": 60, "large.md": 900} {
+		para := strings.Repeat("写长一点好让大的那份超过分段的门槛。\n\n", n/2)
+		writeDoc(t, root, name, "去[第二个](#新增-1)\n\n## 新增\n\n"+para+"## 新增\n\n第二节\n\n"+para)
+	}
+	var copied string
+	keep := app.System.CopyText
+	app.System.CopyText = func(s string) { copied = s }
+	t.Cleanup(func() { app.System.CopyText = keep })
+	a, tt, wait := newUI(t, ws, "")
+	for _, name := range []string{"small.md", "large.md"} {
+		a.Ed().OpenFile(uitest.Repos(a)[0], name, true)
+		d := a.Ed().CurrentDoc()
+		wait("读好 "+name, func() bool { return uitest.Buf(d) != nil })
+		a.Exec("view.markdownPreview")
+		wait("预览 "+name, func() bool { return tt.HasText("第二个") })
+		if big := mdViewOf(d, d).big.Peek(); big != (name == "large.md") {
+			t.Fatalf("%s 分段 %v", name, big)
+		}
+		mustClick(t, tt, "第二个")
+		wait(name+" 滚到第二个“新增”", func() bool {
+			rc, ok := tt.Visible("第二节")
+			return ok && rc.H > 0 && rc.Y < 200 && uitest.Anchor(d) == ""
+		})
+		rc, _ := tt.Visible("第二节")
+		tt.Move(rc.X+8, rc.Y-20) // 它上面的标题
+		wait("悬停出 🔗", func() bool { _, ok := tt.Find("复制标题链接"); return ok })
+		mustClick(t, tt, "复制标题链接")
+		if want := name + "#新增-1"; copied != want {
+			t.Errorf("复制了 %q，要 %q", copied, want)
+		}
+	}
+}
+
 // ⌥⇧⌘V 在旁边一组开并排预览，键盘留在源文件；打字停一下预览跟上；编辑器滚到哪预览跟到哪；
 // 再按一次关掉；源文件关了预览跟着关。
 func TestMarkdownSidePreview(t *testing.T) {

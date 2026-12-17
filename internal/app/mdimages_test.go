@@ -20,7 +20,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// mdimages.go：本地路径 1.5s TTL 键缓存、data: URL 哈希键缓存、imageCache 硬内存上限与条目数上限。
+// mdimages.go：本地路径的键缓存 1.5s，图片缓存有条目数上限。
 func TestMDImageCacheLimits(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
 	var pngBuf bytes.Buffer
@@ -81,7 +81,7 @@ func TestMDImageCacheLimits(t *testing.T) {
 	}
 }
 
-// mdimages：原生 SVG <text> 不唤醒 WebKit、SSRF 拦截、本地路径/file:/FIFO 拦截、data: URL 大小限制与哈希键。
+// mdimages：原生 SVG <text> 不唤醒 WebKit、SSRF 拦截、本地路径/file:/FIFO 拦截、data: URL 大小限制。
 func TestMDImageSources(t *testing.T) {
 	// 4a. 原生 SVG <text> 直接由 ui.ParseSVG 解析，绝不唤醒 WebKit Renderer
 	var woke atomic.Int32

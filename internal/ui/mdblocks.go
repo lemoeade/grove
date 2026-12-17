@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -45,12 +46,15 @@ func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment) 
 	m.renderHooks(o)
 	type asked struct {
 		css    string
+		macros string
 		rend   mdRend
 		remote bool
 		dir    string // 图片相对它：改名、换了源文件
 	}
 	first := true
-	wui.Watch(func() asked { return asked{e.css(m.v.css.Get()), m.rend.Get(), m.remote.Get(), m.dir.Get()} }, func(now, _ asked) {
+	wui.Watch(func() asked {
+		return asked{e.css(m.v.css.Get()), m.v.macros.Get(), m.rend.Get(), m.remote.Get(), m.dir.Get()}
+	}, func(now, _ asked) {
 		o.CSS = now.css
 		if !first {
 			o.Refresh()
@@ -86,7 +90,8 @@ func (e *mdEnv) em(v float32) float32 { return mdEm(e.th, v) }
 func (e *mdEnv) block(doc *parser.Document, i int) bool {
 	b := doc.Block(i)
 	if e.chunk != nil && b.Parent == 0 {
-		e.marks(e.chunk, gmd.Here(), b.Kind == parser.Heading)
+		linked := b.Kind == parser.Heading && markdown.Slug(parser.PlainText(doc.Inlines(i))) != "" // 只有标点、emoji 的没有名字
+		e.marks(e.chunk, gmd.Here(), linked)
 	}
 	switch b.Kind {
 	case parser.Paragraph:
@@ -219,11 +224,16 @@ func mdBoxFrom(r *mdprep.Region) mdBoxOf {
 func (e *mdEnv) container(region func() mdprep.Region, open map[mdprep.Kind]*wui.Signal[bool]) {
 	th := e.th
 	if e.depth >= mdMaxDepth {
-		wui.Text(func() string { r := region(); return r.Open + r.Body + "</" + r.Tag + ">" }).
+		wui.Text(func() string { r := region(); return r.Before + r.Open + r.Body + "</" + r.Tag + ">" }).
 			Style(style.Font(th.CodeFont), style.FontSize(e.em(th.CodeSize)), style.TextColor(th.Muted)).Selectable()
 		return
 	}
 	body := func() string { return e.prep().WithDefs(region().Body) }
+	wui.DynamicOn(func() string { return region().Before }, func(before string) {
+		if before != "" {
+			e.o.HTMLView(before)
+		}
+	})
 	later := gmd.Later()
 	wui.DynamicOn(func() mdBoxOf { r := region(); return mdBoxFrom(&r) }, func(b mdBoxOf) {
 		later(func() {

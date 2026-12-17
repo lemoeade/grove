@@ -18,6 +18,8 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // 渲染的几种东西（Request.Kind）。
@@ -59,6 +61,9 @@ type Request struct {
 	Color string  // 公式画成位图时的颜色（#rrggbb）；矢量的跟着画的时候的字色
 	// Palette 是图的配色（Palette.JSON），跟着界面主题；公式不用
 	Palette string
+	// Macros 是公式所在的文章里定义宏的那些公式（\newcommand、\def……），用 \x00 隔开：先跑一遍再画这一条，
+	// 别的文章定义的不算。图不用
+	Macros string
 }
 
 // Palette 是 Mermaid 图的配色（#rrggbb）：底色、字、连线、强调（箭头）、淡字、节点的底（两档）、边框。
@@ -146,7 +151,7 @@ func keyOf(q Request) key {
 	if q.Kind == Mermaid || q.Kind == SVG {
 		size = 0
 	}
-	return key{base{q.Kind, sha256.Sum256([]byte(q.Src)), size}, q.Dark, q.Scale, q.Color, q.Palette}
+	return key{base{q.Kind, sha256.Sum256([]byte(q.Src + "\x00" + q.Macros)), size}, q.Dark, q.Scale, q.Color, q.Palette}
 }
 
 type entry struct {
@@ -442,6 +447,9 @@ func (r *Renderer) render(q Request, maxPixels int) (res Result, broken, retry b
 	if err != nil {
 		var se *SourceError
 		if !errors.As(err, &se) {
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = errors.New(i18n.Tf("过了 %d 秒还没画完", int(renderTimeout/time.Second)))
+			}
 			return Result{Err: errLine(err.Error())}, true, true
 		}
 		return Result{Err: errLine(err.Error())}, false, se.Retry

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -121,6 +122,14 @@ func TestCodeLinkCacheBounded(t *testing.T) {
 	}
 	if !ok || l.dest != hot.dest {
 		t.Error("一直在问的那条被挤掉了")
+	}
+	// 行内代码是源码的一截：键抄一份，不然改一次字、记一条，就多留着一整篇旧源码
+	code := strings.Clone("new.go")
+	st.put(code, codeLink{})
+	for k := range st.cur {
+		if unsafe.StringData(k) == unsafe.StringData(code) {
+			t.Error("记着的键没抄一份")
+		}
 	}
 }
 
@@ -258,5 +267,13 @@ func TestUnsafeLinksNotOpened(t *testing.T) {
 	a.MD().MarkdownLink(side, "index.md#usage")
 	if side.Anchor != "usage" || idx.Anchor != "" || idx.Preview {
 		t.Errorf("旁边的预览：Anchor %q，源文件 Anchor %q 预览 %v", side.Anchor, idx.Anchor, idx.Preview)
+	}
+	// 锁定的预览不跟着换，源文件那组可能正显示着别的标签：点指着它自己的链接只滚预览，别的组不动
+	a.Ed().LockPreview(side)
+	txt := a.Ed().OpenFile(r, "a.txt", true)
+	side.Anchor = ""
+	a.MD().MarkdownLink(side, "./index.md#usage")
+	if side.Anchor != "usage" || a.Ed().CurrentDoc() != txt {
+		t.Errorf("锁定的预览：Anchor %q，当前标签 %q（该还是 a.txt）", side.Anchor, a.Ed().CurrentDoc().Title)
 	}
 }

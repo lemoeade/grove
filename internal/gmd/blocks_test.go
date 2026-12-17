@@ -40,21 +40,30 @@ func TestBlocks(t *testing.T) {
 	if all := slices.Collect(bs.All()); !slices.Equal(hooked, all) {
 		t.Errorf("Here 给的和 All 的不一样")
 	}
-	two, ok := bs.Heading("two")
-	if r := find(t, tt, "Two"); !ok || two.Slug() != "two" || two.Bounds().Y != r.Y {
-		t.Errorf("标题 two：%v %q %v，字在 %v", ok, two.Slug(), two.Bounds(), r)
+	two, ok := bs.Heading(1)
+	if r := find(t, tt, "Two"); !ok || two.HeadingNo() != 1 || two.Bounds().Y != r.Y {
+		t.Errorf("标题 Two：%v 第 %d 个 %v，字在 %v", ok, two.HeadingNo(), two.Bounds(), r)
 	}
-	if _, ok := bs.Heading("three"); ok {
+	if _, ok := bs.Heading(2); ok {
 		t.Error("没有的标题找到了")
 	}
 
 	sig.Set("new\n\n" + src)
 	tt.Frame()
-	if b, _ := bs.Heading("two"); b != two {
+	if b, _ := bs.Heading(1); b != two {
 		t.Error("前面加了一段，标题换成了别的块")
 	}
 	if got := texts(); !slices.Equal(got, append([]string{"new"}, want...)) {
 		t.Errorf("加了一段以后：%q", got)
+	}
+}
+
+// 标题的 #名字照 GitHub：小写、空格变 -、去掉标点；重复的接 -1、-2，接出来的和别的标题撞了就再往后。
+func TestSlugs(t *testing.T) {
+	d := parser.Parse("# Usage\n\n## `foo` & Bar!\n\n> ## Usage\n\n## usage\n\n## Usage 1\n\n## 用法\n\n## 用法\n")
+	want := []string{"usage", "foo--bar", "usage-1", "usage-2", "usage-1-1", "用法", "用法-1"}
+	if got := Slugs(d); !slices.Equal(got, want) {
+		t.Errorf("得到 %q，要 %q", got, want)
 	}
 }
 

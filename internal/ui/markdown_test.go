@@ -164,19 +164,6 @@ func toTop(tt *uitest.Tester, wait func(string, func() bool), s string) {
 	wait("滚回顶上", func() bool { rc, ok := tt.Visible(s); return ok && rc.H > 0 && rc.Y < 300 })
 }
 
-// 这个文件是 Markdown 预览的测试里要标签条、状态栏和真编辑器的那几处，合到一起以后再开。
-
-// 状态栏里的缩进按语言：Markdown 是 2 个空格。
-func TestMarkdownIndentStatus(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
-	writeDoc(t, root, "guide.md", "# 指南\n")
-	a, tt, wait := newUI(t, ws, "")
-	a.Ed().OpenFile(uitest.Repos(a)[0], "guide.md", true)
-	a.Win().RequestFocus(app.FocusEditor)
-	wait("打开 guide.md", func() bool { return tt.Focused("编辑 guide.md") })
-	mustText(t, tt, "空格 2")
-}
-
 // Markdown 标签条上只有“在旁边打开预览”，没有眼睛；就地预览里留一个回源码的按钮。
 func TestMarkdownPreviewButtons(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
@@ -202,9 +189,8 @@ func TestMarkdownPreviewButtons(t *testing.T) {
 // 切回和设置一样就又跟着设置；设置改成"所有文件""关"，没按过 ⌥Z 的标签跟着变。显示空白字符改了马上套上、存进 state.json。
 func TestEditorDisplayOptions(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeDoc(t, root, "main.go", "package main\n")
+	writeDoc(t, root, "guide.md", "# 指南\n")
 	stateDir := t.TempDir()
 	a, tt, wait := newUI(t, ws, stateDir)
 	r := uitest.Repos(a)[0]
@@ -256,6 +242,8 @@ func TestEditorDisplayOptions(t *testing.T) {
 		t.Fatalf("设置所有文件：main.go %v（该跟着设置）a.txt %v（按过 ⌥Z 关的）", g.SoftWrap(), d.SoftWrap())
 	}
 
+	open("guide.md")
+	mustText(t, tt, "空格 2") // 状态栏里的缩进按语言
 	d = open("a.txt")
 	a.Exec("view.whitespace")
 	tt.Frame()

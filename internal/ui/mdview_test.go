@@ -135,10 +135,11 @@ func TestMarkdownSettle(t *testing.T) {
 	}
 }
 
-// 点开的 <details> 在改了里面、外面、标题以后还开着；开标签的属性改了（正文没变）也跟上。
+// 点开的 <details> 在改了里面、外面、标题以后还开着；开标签的属性改了（正文没变）也跟上，同一个 HTML 块里写在它前面的也画。
 func TestMarkdownContainersFollowEdits(t *testing.T) {
 	_, tt, _, d := openPreview(t, "a.md", "开头的字\n\n<details>\n<summary>折叠</summary>\n\n里面的字\n\n</details>\n\n"+
-		"<div align=\"center\">\n\n居中的字\n\n</div>\n", "折叠")
+		"<p>上面一行</p>\n<div align=\"center\">\n\n居中的字\n\n</div>\n", "折叠")
+	mustText(t, tt, "上面一行")
 	mustClick(t, tt, "折叠")
 	mustText(t, tt, "里面的字")
 	editPreview(t, tt, d, "开头的字", "改了开头")

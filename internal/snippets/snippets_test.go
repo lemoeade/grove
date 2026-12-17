@@ -1,6 +1,7 @@
 package snippets
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -93,8 +94,6 @@ func (b *buf) edit(rs [][2]int, text string) {
 
 func (b *buf) slice(x, y int) string { return b.s[x:y] }
 
-// 跳位会话：在 $1 的三处一起打字，后面的跳位、End 跟着挪；Tab 到 $2 再打；⇧Tab 回去；到 $0 结束；
-// 别处改了对不上就结束；挨着的空跳位，打的字在前一个里。
 // 一层套一层、都没有收尾的 }：照原样，时间跟长度走（每套一层就把后面的重拆一遍的话，几十层就拆不完了）。
 func TestExpandUnclosed(t *testing.T) {
 	body := strings.Repeat("${1:a", 22) + " $2"
@@ -108,6 +107,24 @@ func TestExpandUnclosed(t *testing.T) {
 	}
 }
 
+// 默认值一个引用下一个两次，展开的字每层翻倍（40 层就是 1 TB）：抄来的字到了上限就停，跳位照样都有。
+func TestExpandDoubling(t *testing.T) {
+	const n = 24
+	var body strings.Builder
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&body, "${%d:a$%d$%d}", i, i+1, i+1)
+	}
+	e := Expand(body.String(), "", "\t")
+	if most := body.Len() + maxCopied; len(e.Text) > most {
+		t.Errorf("展开成 %d 字节，最多该是 %d", len(e.Text), most)
+	}
+	if len(e.Stops) != n+2 { // 还有没写默认值的 $25 和 $0
+		t.Errorf("跳位 %d 个", len(e.Stops))
+	}
+}
+
+// 跳位会话：在 $1 的三处一起打字，后面的跳位、End 跟着挪；Tab 到 $2 再打；⇧Tab 回去；到 $0 结束；
+// 别处改了对不上就结束；挨着的空跳位，打的字在前一个里。
 func TestSession(t *testing.T) {
 	e := Expand("for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$0\n}", "", "\t")
 	b := &buf{s: "// head\n"}
@@ -180,11 +197,15 @@ func TestSession(t *testing.T) {
 }
 
 // 读片段目录：文件里的同名覆盖内置、新加的加上、前缀数组各算一条、global 所有语言都有、TypeScript 借 JavaScript 的；
-// 坏文件记进 Errs、别的照读；文件改了 Stale。
+// 坏文件记进 Errs、别的照读；文件改了 Stale。目录名里有 glob 的元字符也照常读。
 func TestLoad(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "[test]*?")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"fori": {"prefix": "fori", "body": "for {}", "description": "我的"}, "x": {"prefix": ["xa", "xb"], "body": ["a", "b"]}}`), 0o644)
 	os.WriteFile(filepath.Join(dir, "global.json"), []byte(`{"date": {"body": "2026"}}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "typescript.json"), []byte(`{"iface": {"body": "interface $1 {$0}"}}`), 0o644)
 	os.WriteFile(filepath.Join(dir, "rust.json"), []byte(`{"bad": `), 0o644)
 	s := Load(dir)
 	if len(s.Errs) != 1 || !strings.HasPrefix(s.Errs[0], "rust.json: ") {
@@ -207,11 +228,15 @@ func TestLoad(t *testing.T) {
 		t.Errorf("global 没进来：%+v", got["date"])
 	}
 	ts := s.For(LangKey("TypeScript"))
-	if !slices.ContainsFunc(ts, func(sn Snippet) bool { return sn.Prefix == "afn" }) || !slices.ContainsFunc(ts, func(sn Snippet) bool { return sn.Prefix == "date" }) {
-		t.Errorf("TypeScript：%+v", ts)
+	for _, prefix := range []string{"iface", "afn", "date"} { // 自己的、JavaScript 的、global 的
+		if !slices.ContainsFunc(ts, func(sn Snippet) bool { return sn.Prefix == prefix }) {
+			t.Errorf("TypeScript 里没有 %s：%+v", prefix, ts)
+		}
 	}
-	if len(s.For("")) != 1 {
-		t.Errorf("纯文本只有 global 的：%+v", s.For(""))
+	for _, lang := range []string{"", "tsx"} { // 纯文本、没有片段的语言
+		if got := s.For(lang); len(got) != 1 || got[0].Prefix != "date" {
+			t.Errorf("For(%q) 该只有 global 的：%+v", lang, got)
+		}
 	}
 	if langs := s.Langs(); langs[0] != Global || !slices.Contains(langs, "go") || !slices.Contains(langs, "markdown") {
 		t.Errorf("语言：%q", langs)
@@ -290,56 +315,5 @@ func TestSessionNestedSameNumber(t *testing.T) {
 	b.edit([][2]int{{0, 2}}, "xyzw")
 	if s.Sync(b.ver, len(b.s), b.slice) {
 		t.Error("重叠的几处不该接着")
-	}
-}
-
-// 回归测试：目录名含 glob 元字符（如 [test]）时，Load 经 os.ReadDir 照常读取 *.json。
-func TestLoadDirWithGlobMetachars(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "[test]*?")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "go.json"), []byte(`{"bracket": {"prefix": "brk", "body": "ok$0"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	s := Load(dir)
-	if len(s.Errs) != 0 {
-		t.Fatalf("Load 报错：%v", s.Errs)
-	}
-	found := false
-	for _, sn := range s.For("go") {
-		if sn.Prefix == "brk" && sn.File && sn.Body == "ok$0" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("含 [test] 目录里的片段未加载：%+v", s.For("go"))
-	}
-}
-
-// For 合起这种语言的、借来的和所有语言的；不认识的语言只有所有语言的那份。
-func TestForMerges(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "global.json"), []byte(`{"date": {"prefix": "date", "body": "2026$0"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "typescript.json"), []byte(`{"iface": {"prefix": "iface", "body": "interface $1 {$0}"}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	s := Load(dir)
-	ts := s.For("typescript")
-	for _, prefix := range []string{"iface", "afn", "date"} {
-		if !slices.ContainsFunc(ts, func(sn Snippet) bool { return sn.Prefix == prefix }) {
-			t.Errorf("typescript 里没有 %s：%+v", prefix, ts)
-		}
-	}
-	for _, lang := range []string{"tsx", ""} {
-		if got := s.For(lang); len(got) != 1 || got[0].Prefix != "date" {
-			t.Errorf("For(%q) = %+v，要只有 date", lang, got)
-		}
-		if got := Load("").For(lang); len(got) != 0 {
-			t.Errorf("没有 global.json 时 For(%q) = %+v", lang, got)
-		}
 	}
 }

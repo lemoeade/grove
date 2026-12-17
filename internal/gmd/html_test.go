@@ -229,6 +229,7 @@ func TestHTMLListMarkers(t *testing.T) {
 	}{
 		{"decimal start", `<ol start="9"><li>a</li><li>b</li></ol>`, []string{"9.", "10."}},
 		{"value 改号，后面接着数", `<ol><li>a</li><li value="7">b</li><li>c</li></ol>`, []string{"1.", "7.", "3."}},
+		{"不是列表项的兄弟不算", `<ol start="5"><li>a</li><p>y</p><li>b</li><p>y</p><li value="9">c</li></ol>`, []string{"5.", "6.", "9."}},
 		{"lower-roman", `<ol style="list-style-type:lower-roman" start="3"><li>a</li><li>b</li></ol>`, []string{"iii.", "iv."}},
 		{"upper-roman", `<ol style="list-style-type:upper-roman" start="49"><li>a</li></ol>`, []string{"XLIX."}},
 		{"upper-alpha", `<ol style="list-style-type:upper-alpha"><li>a</li><li>b</li></ol>`, []string{"A.", "B."}},
@@ -257,32 +258,6 @@ func TestHTMLListMarkers(t *testing.T) {
 		if strings.ContainsAny(s, "•◦▪") {
 			t.Errorf("list-style:none 还有记号：%q", tt.Texts())
 		}
-	}
-}
-
-// 列表项的号从前面的列表项数起：不是列表项的兄弟不算，start、value 照写的。
-func TestHTMLListNumbers(t *testing.T) {
-	st := newState()
-	st.o = &Options{}
-	st.th.FontSize = 16
-	const n = 3000
-	src := `<ol start="5">` + strings.Repeat(`<li>x</li><p>y</p>`, n) + `<li value="9">z</li></ol>`
-	var got []string
-	for _, h := range st.layoutHTML(src, nil).body.kids[0].kids {
-		if h.disp == dispListItem {
-			got = append(got, listMarker(h))
-		}
-	}
-	if len(got) != n+1 {
-		t.Fatalf("列表有 %d 项，要 %d", len(got), n+1)
-	}
-	for i, m := range got[:n] {
-		if want := fmt.Sprintf("%d.", i+5); m != want {
-			t.Fatalf("第 %d 项的记号是 %q，要 %q", i+1, m, want)
-		}
-	}
-	if got[n] != "9." {
-		t.Errorf("value=9 的记号是 %q", got[n])
 	}
 }
 

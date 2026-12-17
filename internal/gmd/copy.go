@@ -140,8 +140,8 @@ func (st *viewState) separator(a, b elemInfo) string {
 		}
 		return "\n"
 	}
-	// Items of the same tight list.
-	if l := st.listOf(b.block); l > 0 && d.Block(l).Tight && st.listOf(a.block) == l || st.listOf(a.block) > 0 && d.Block(st.listOf(a.block)).Tight && st.within(b.block, st.listOf(a.block)) {
+	// Items of the same tight list, or of a list within it.
+	if l := st.listOf(a.block); l > 0 && d.Block(l).Tight && st.within(b.block, l) {
 		return "\n"
 	}
 	return "\n\n"

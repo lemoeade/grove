@@ -50,10 +50,12 @@ type Region struct {
 	Format string
 	Meta   []KV
 
-	// 容器：Tag 是标签名（小写），Open 是开标签所在的那个 HTML 块（可能带着 <summary>），Body 是中间的 Markdown
-	Tag  string
-	Open string
-	Body string
+	// 容器：Tag 是标签名（小写），Open 是从开标签起的那个 HTML 块（可能带着 <summary>），Body 是中间的 Markdown。
+	// Before 是同一个 HTML 块里写在开标签前面的几行（<hr>、一行图片），画在容器上面；多半没有
+	Tag    string
+	Before string
+	Open   string
+	Body   string
 
 	first, last string // 换成围栏的那两行原来写的：见 Restore
 }
@@ -204,7 +206,7 @@ func (d *Doc) Next(src string) *Doc {
 		start = r.Lines
 	}
 	s.scan(start)
-	next.Regions = append(next.Regions, s.containers()...)
+	next.Regions = append(next.Regions, s.containers(start)...)
 	next.Defs, next.Footnotes = s.defs(next.Regions)
 	if len(next.Regions) > 0 {
 		next.token = rand.Text()
@@ -231,10 +233,11 @@ var containerTags = [...]string{"details", "div", "center", "p", "section", "art
 type scanner struct {
 	lines   []string // 带着换行
 	openers []*opener
+	closed  int // 上一个围栏代码块、跨行的注释后面那一行
 	depth   [len(containerTags)]int
 	pending [len(containerTags)][]*opener // base 越往后越大
 	notes   []note
-	one     *parser.Document // definition 用：单独解析一行
+	one     *parser.Document // definition、blockStart 用：单独解析一行、几行
 }
 
 // opener 是一个开标签。
@@ -243,6 +246,7 @@ type opener struct {
 	line, end int // 在哪一行，它所在的 HTML 块到哪一行为止（不含）
 	base      int // 这一行之前的 depth
 	last      int // 配上的闭标签在哪一行，0 是没有
+	from      int // 它所在的 HTML 块不会早于这一行（scanner.closed）
 }
 
 // note 是第 line 行的链接引用定义；def 为空的是脚注。
@@ -261,10 +265,10 @@ func (s *scanner) scan(i int) {
 		switch {
 		case fence != "":
 			if strings.HasPrefix(mark, fence) && strings.TrimSpace(info) == "" {
-				fence = ""
+				fence, s.closed = "", i+1
 			}
 		case comment:
-			comment = !strings.Contains(ln, "-->")
+			comment, s.closed = !strings.Contains(ln, "-->"), i+1
 		case mark != "" && (mark[0] == '~' || !strings.Contains(info, "`")):
 			fence = mark
 		case isComment:
@@ -288,7 +292,7 @@ func (s *scanner) htmlBlock(i int) int {
 	var opens []*opener
 	for ; i < len(s.lines) && strings.TrimSpace(s.lines[i]) != ""; i++ {
 		if t := openTag(s.lines[i]); t >= 0 {
-			opens = append(opens, &opener{tag: t, line: i, base: s.depth[t]})
+			opens = append(opens, &opener{tag: t, line: i, base: s.depth[t], from: s.closed})
 		}
 		s.count(i)
 	}
@@ -339,26 +343,46 @@ func (s *scanner) count(i int) {
 	}
 }
 
-// containers 从前往后取配上了的；取了的那一段里面的不再看，那一段另外整理。
-func (s *scanner) containers() []Region {
+// containers 从前往后取配上了的，从第 next 行看起；取了的那一段里面的不再看，那一段另外整理。
+func (s *scanner) containers(next int) []Region {
 	var rs []Region
-	next := 0
 	for _, o := range s.openers {
 		if o.last == 0 || o.line < next {
 			continue
 		}
+		start := s.blockStart(o.line, max(o.from, next))
 		rs = append(rs, Region{
-			Kind:  Container,
-			Line:  o.line,
-			Lines: o.last - o.line + 1,
-			Code:  normalizeLF(strings.Join(s.lines[o.line+1:o.last], "")),
-			Tag:   containerTags[o.tag],
-			Open:  strings.Join(s.lines[o.line:o.end], ""),
-			Body:  strings.Join(s.lines[o.end:o.last], ""),
+			Kind:   Container,
+			Line:   start,
+			Lines:  o.last - start + 1,
+			Code:   normalizeLF(strings.Join(s.lines[start+1:o.last], "")),
+			Tag:    containerTags[o.tag],
+			Before: strings.Join(s.lines[start:o.line], ""),
+			Open:   strings.Join(s.lines[o.line:o.end], ""),
+			Body:   strings.Join(s.lines[o.end:o.last], ""),
 		})
 		next = o.last + 1
 	}
 	return rs
+}
+
+// blockStart 是第 i 行的开标签所在的 HTML 块从哪一行起，不早于 from。<hr>、配平了的 <p>… 下面紧跟着的 <div> 还在上面那个块里：
+// 围栏写在 HTML 块中间不算数，得从块的第一行起换。
+func (s *scanner) blockStart(i, from int) int {
+	at := i
+	for at > from && strings.TrimSpace(s.lines[at-1]) != "" {
+		at--
+	}
+	if at == i {
+		return i
+	}
+	src := strings.Join(s.lines[at:i+1], "")
+	s.one.Set(src)
+	last := s.one.Block(s.one.Len() - 1)
+	if last.Kind != parser.HTMLBlock {
+		return i
+	}
+	return at + strings.Count(src[:last.Start], "\n")
 }
 
 // defs 是 rs 外面的链接引用定义，以及外面有没有脚注。

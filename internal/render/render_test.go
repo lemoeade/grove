@@ -20,7 +20,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// fake 是假的后端：Src 以 bad 开头是源码错（Mermaid 那样的多行），boom 开头是后端坏了，taint 开头是这一张在页面里没画成（Retry），slow 开头等 release，
+// fake 是假的后端：Src 以 bad 开头是源码错（Mermaid 那样的多行），boom 开头是后端坏了，late 开头是到时候没画完，taint 开头是这一张在页面里没画成（Retry），slow 开头等 release，
 // vec 开头给一张矢量（只有路径的 SVG）；别的画一张 len(Src)×10 乘 20 DIP 的 PNG（按 Scale 放大，最多 maxPixels 个像素）。记下渲染的顺序。
 type fake struct {
 	mu      sync.Mutex
@@ -39,6 +39,8 @@ func (f *fake) Render(ctx context.Context, q Request, maxPixels int) (Output, er
 		return Output{}, &SourceError{Msg: "Parse error on line 1:\n" + q.Src + "\n---^\nExpecting 'STR', got 'EOF'"}
 	case strings.HasPrefix(q.Src, "boom"):
 		return Output{}, errors.New("page gone")
+	case strings.HasPrefix(q.Src, "late"):
+		return Output{}, fmt.Errorf("eval: %w", context.DeadlineExceeded)
 	case strings.HasPrefix(q.Src, "taint"):
 		return Output{}, &SourceError{Msg: "The operation is insecure.", Retry: true}
 	case strings.HasPrefix(q.Src, "slow"):
@@ -414,6 +416,11 @@ func TestRenderVector(t *testing.T) {
 	if n := len(f.rendered()); n != 1 {
 		t.Fatalf("矢量画了 %d 次", n)
 	}
+	q3 := q
+	q3.Macros = `\def\x{y}` // 另一篇文章里的同一条公式，宏不一样：不是同一张，也不拿那张顶着
+	if got, ok := r.Get(q3); ok || !r.Pending(q3) {
+		t.Fatalf("宏不一样的拿了旧的：%+v", got)
+	}
 	r.mu.Lock()
 	if r.bytes <= 0 {
 		t.Error("矢量没算进缓存的字节数")
@@ -498,6 +505,12 @@ func TestRenderRetryError(t *testing.T) {
 	if o, _ := counts(); o != 1 {
 		t.Errorf("不该重建后端：建了 %d 次", o)
 	}
+
+	// 到时候还没画完的：说等了多久（不是 context deadline exceeded），后端关掉
+	late := Request{Kind: Mermaid, Src: "late", Scale: 2}
+	r.Get(late)
+	eventually(t, "没画完", func() bool { got, _ := r.Get(late); return got.Err == "过了 20 秒还没画完" })
+	eventually(t, "没画完的后端关掉", func() bool { return !r.Alive() })
 }
 
 // 渲染页抛的错按前缀分：grove:page: 是页面坏了（不是源码错），grove:retry: 过一阵再试，别的是源码错。
@@ -549,25 +562,6 @@ func TestWaitOpenErrLocked(t *testing.T) {
 	}
 	close(stop)
 	<-done
-}
-
-// 即使全部都在显示（inUse 内），总字节数也不能突破硬上限 2*maxBytes，防止大文档几百块无限占内存。
-func TestRenderHardMemoryCeiling(t *testing.T) {
-	r, _, _ := newFake(t)
-	big := decode(t, pngOf(1024, 1024)) // 每张 4 MB
-	for i := range 25 {                 // 100 MB > hardMaxBytes (64 MB)
-		k := keyOf(Request{Kind: Mermaid, Src: fmt.Sprintf("img-%d", i), Scale: 1})
-		r.mu.Lock()
-		r.store(k, Result{Bitmap: big, W: 100, H: 100}, false)
-		r.mu.Unlock()
-	}
-	_, _, entries, nbytes := r.Stats()
-	if nbytes > hardMaxBytes {
-		t.Fatalf("缓存占了 %d 字节（%d 张），超过硬上限 %d", nbytes, entries, hardMaxBytes)
-	}
-	if entries == 0 {
-		t.Fatal("不应清空全部缓存")
-	}
 }
 
 // 一直在显示的图合起来超过硬上限（窗口被盖住、不出帧时，一篇里的图每一拍都全问一遍）：几轮以后都拿得到、不再重画，

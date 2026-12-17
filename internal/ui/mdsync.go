@@ -205,7 +205,7 @@ func (v *mdView) unrow(r float64) float64 {
 	return v.src.LineAtRow(r)
 }
 
-// marks 在顶层块 b 上放记号：并排预览里源文件光标在它里面时左边一道竖条，标题悬停时左边一个 🔗。
+// marks 在 ch 的顶层块 b 上放记号：并排预览里源文件光标在它里面时左边一道竖条，标题（能链接的）悬停时左边一个 🔗。
 func (e *mdEnv) marks(ch *mdChunk, b gmd.Block, heading bool) {
 	if e.caret != nil {
 		wui.Show(func() bool {
@@ -217,19 +217,24 @@ func (e *mdEnv) marks(ch *mdChunk, b gmd.Block, heading bool) {
 				IgnoreInput(true).AccessHidden(true)
 		})
 	}
-	if slug := b.Slug(); heading && slug != "" {
-		e.headingLink(b, slug)
+	if heading {
+		e.headingLink(ch, b)
 	}
 }
 
 // headingLink 在标题左边留一条：指针在标题上或这一条上时出一个 🔗，点了复制这个标题的链接（仓库里的路径#slug）并滚到它。
-func (m *mdPane) headingLink(b gmd.Block, slug string) {
+func (m *mdPane) headingLink(ch *mdChunk, b gmd.Block) {
 	over := wui.NewSignal(false)
 	b.Element().OnHover(func(in bool) { over.Set(in) })
 	gutter := wui.Column().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(-mdLinkGutter), style.Width(mdLinkGutter), style.Justify(style.Center))
 	gutter.Children(func() {
 		wui.Show(over, func() {
 			rowButton(iconLink, i18n.T("复制标题链接"), i18n.T("复制这个标题的链接，并滚到它"), func() {
+				slugs, n := ch.headings(), b.HeadingNo() // 点的时候才看：前面多了、少了同名的标题，编号会变
+				if n < 0 || n >= len(slugs) {
+					return
+				}
+				slug := slugs[n]
 				m.win.Proc.CopyText(mdHeadingLink(m.d, slug))
 				m.acts.ShowToast(i18n.T("已复制标题链接"))
 				m.d.SeekHeading(slug)
