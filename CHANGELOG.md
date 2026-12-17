@@ -93,6 +93,48 @@ What changed in each version, newest first.
   line) is laid out like any other.
 - Mermaid is updated to 12.4.1. A state, flowchart, class or ER diagram with a container nested inside itself is drawn
   instead of staying at "Rendering…".
+- Security: checking a file in a folder named like `{dir};command` no longer runs part of the folder's name as a shell
+  command, and a web image that redirects can no longer reach the port of a proxy on this machine.
+- No lost work: auto save no longer brings back a file that was deleted. Saving as UTF-8 and format on save ask again when
+  the file changed on disk in the meantime. A rename or code action no longer writes to a file that is open with unsaved
+  changes through a symlink or a path in another case. Changing the line endings while a file is read again is kept.
+  Local history survives a moment in which its index can't be read, and Replace All also keeps a copy of open files.
+- Acting on the right thing: if the file or the list changed while a menu was open, Stage, Unstage and Discard This Hunk
+  stop, the conflict commands act on the conflict under the caret, and the Git queue menu only touches the operations it
+  names. Staging from the peek card stops when the file changed on disk.
+- Confirmations: Return presses the button that has the focus, so Tab to Cancel and Return cancels. Return held down from
+  the Command Palette or a menu no longer confirms the question that follows, and isn't recorded as a shortcut.
+- Several carets: deleting by word or to the end of the line no longer removes text next to another caret, ↑ / ↓ keep each
+  caret's column, and Page Up / Down moves them all. Replacing from the find bar leaves one caret.
+- Emoji and accented letters count as one character when moving and deleting. ⇧-click extends the selection from the
+  caret, and Join Lines adds no space next to an empty line.
+- In an editable diff, carets stay with their text when the file changes elsewhere, and Find in Selection searches only
+  the new side and follows the text as you edit. Fold Selection no longer hides extra lines after the file changes.
+- Snippets with CRLF line endings place their tab stops correctly. Malformed snippets, files with very deep unclosed
+  braces, images with an enormous declared size, and lines with thousands of unclosed `<!--` no longer hang the window.
+- Replace with a regular expression keeps CRLF line endings, and `$` and `\n` match in CRLF files. Undoing it no longer
+  adds files outside the search to the results. Search results open the right line in files with bare CR line breaks, and
+  the search editor keeps the number of context lines chosen while it searches.
+- Background terminals with a very long scrollback reconnect instead of showing "[Disconnected]". A shell is no longer lost
+  when the connection to the background process breaks, and running out of file descriptors no longer ends every shell.
+- Tasks lists quiet `just` recipes, Makefile rules with several targets and package.json files with a byte order mark.
+  Settings files with one can be imported. Remote folders in a `.code-workspace` file are skipped.
+- Quick Open and links in terminals accept `file:12:`. ⌘Q works again after switching workspaces while quitting.
+- A tab that couldn't read its file recovers when the file comes back. ⌘S during Format Document saves once it is done.
+  ⇧⌘T follows files renamed or moved in the file tree. Links into nested repositories, and paths typed in another case,
+  open the file's existing tab. Renaming a file keeps spaces around its name, and refuses to replace a hard link to it.
+- Trimming whitespace on save no longer adds a blank last line, and no change marks stay behind after going back to HEAD.
+- Deleting a local history entry no longer closes another file's tab that was recorded at the same moment.
+- Go to Definition in a file with unsaved changes lists every definition with the right lines. Renaming a file to an
+  extension handled by a custom language server connects it right away.
+- Formatters, linters and login shells that leave a process running in the background no longer fail with "WaitDelay
+  expired".
+- Markdown preview: reference links work inside `<div align>`, `<details>` and tables with images, and throughout large
+  files. `<picture>` skips formats Grove can't show, `srcset` addresses may contain commas, and inline `data:` images
+  with line breaks or missing padding load. Links to a heading of the same file scroll the preview. The last code block
+  can always be copied. Inline math follows a theme change, and large diagrams no longer flash back to source.
+- Copy as Markdown copies front matter and collapsed `<details>` the way they are written.
+- Repository dots keep the same color everywhere after repositories are moved or removed.
 - Built with Go 1.27.5, which fixes security issues in network and JSON code Grove uses to load web images and check for
   updates (excessive CPU and memory use, among others).
 - Windows: opening a workspace no longer flashes a console window for every Git command. The same goes for language
