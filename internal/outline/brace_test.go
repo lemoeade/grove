@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // showK 和 show 一样，名字后面多写种类的一个字母（F 函数、M 方法、T 类型、C 类、S 分组）。
@@ -627,4 +630,17 @@ Panel [struct] T @0
   init M @15
   deinit M @16
 `)
+}
+
+// 文件那一层一层套一层、都没关上的 {（坏掉的、生成的文件）：一个 { 一个 { 往外找父节点的话，十万个要好几秒。
+func TestParseDeepBraces(t *testing.T) {
+	src := strings.Repeat("{", 100_000) + "\nint f() {\n}\n"
+	start := time.Now()
+	syms := Parse("a.c", src)
+	if d := time.Since(start); d > testutil.Budget(time.Second) {
+		t.Errorf("十万层花括号用了 %v", d)
+	}
+	if len(syms) != 1 || syms[0].Name != "f" || syms[0].End != 3 {
+		t.Errorf("里面的函数没认出来：%+v", syms)
+	}
 }
