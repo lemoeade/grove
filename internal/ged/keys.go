@@ -93,6 +93,14 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 	case blockCmd(cmd):
 		ok = d.eachBlock(cmd, g, s)
 	case cursorCmd(cmd):
+		// 往前、往后删的先都按现在的字算好删到哪、并掉重叠的：一个个删的话，后做的会照已经删过的字算，删到别的词、别的行
+		all, prim := d.cursors()
+		for i, c := range all {
+			if to, ok := d.deleteEnd(cmd, c.b); ok && c.empty() {
+				all[i].b = to
+			}
+		}
+		d.place(all, prim)
 		d.eachCursor(s, func(int) {
 			if d.runEdit(cmd, d.sel.b, g, s) {
 				ok = true
@@ -275,41 +283,45 @@ func (r command) delete() bool {
 		} else {
 			d.replace(s, c, d.right(c), "", editDeleting)
 		}
-	case editor.DeleteWordLeft, editor.DeleteSubwordLeft:
-		d.deleteTo(s, d.wordLeft(c))
-	case editor.DeleteWordRight, editor.DeleteSubwordRight:
-		d.deleteTo(s, d.wordRight(c))
-	case editor.DeleteToLineStart:
-		d.deleteTo(s, pos{c.line, 0})
-	case editor.DeleteToLineEnd:
-		d.deleteTo(s, pos{c.line, len(d.lines[1][c.line])})
-	case editor.CutToLineEnd: // ⌃K：剪到行尾，已经在行尾时剪掉换行
-		r.cut()
 	default:
-		return false
+		to, ok := d.deleteEnd(r.cmd, c)
+		if !ok {
+			return false
+		}
+		if d.sel.empty() {
+			d.sel = selection{side: 1, a: c, b: to}
+		}
+		if t := d.Selected(); r.cmd == editor.CutToLineEnd && s.Copy != nil && t != "" {
+			if d.inMulti { // 几个光标时先攒着，做完一起放进剪贴板
+				d.cutParts = append(d.cutParts, t)
+			} else {
+				s.Copy(t)
+			}
+		}
+		d.typeText(s, "", editOther)
 	}
 	return true
 }
 
-// cut 把选中的字（没选时从光标到行尾，已经在行尾时是换行）剪进剪贴板；几个光标时先攒着（cutParts）。
-func (r command) cut() {
-	d, c, s := r.d, r.c, r.s
-	e := pos{c.line, len(d.lines[1][c.line])}
-	if c == e {
-		e = d.right(c)
-	}
-	if !d.sel.empty() {
-		c, e = d.sel.span()
-	}
-	if s.Copy != nil && c != e {
-		d.sel = selection{side: 1, a: c, b: e}
-		if d.inMulti {
-			d.cutParts = append(d.cutParts, d.Selected())
-		} else {
-			s.Copy(d.Selected())
+// deleteEnd 是没选字时从 c 往前、往后删的命令删到哪；别的命令 ok 为 false。
+func (d *diffLayer) deleteEnd(cmd editor.Command, c pos) (to pos, ok bool) {
+	end := pos{c.line, len(d.lines[1][c.line])}
+	switch cmd {
+	case editor.DeleteWordLeft, editor.DeleteSubwordLeft:
+		return d.wordLeft(c), true
+	case editor.DeleteWordRight, editor.DeleteSubwordRight:
+		return d.wordRight(c), true
+	case editor.DeleteToLineStart:
+		return pos{c.line, 0}, true
+	case editor.DeleteToLineEnd:
+		return end, true
+	case editor.CutToLineEnd: // ⌃K：剪到行尾，已经在行尾时剪掉换行
+		if c == end {
+			end = d.right(c)
 		}
+		return end, true
 	}
-	d.replace(s, c, e, "", editOther)
+	return c, false
 }
 
 // line 按行改：换行、缩进、挪行、复制行、删行……。
@@ -355,15 +367,6 @@ func (r command) line() bool {
 		return false
 	}
 	return true
-}
-
-// deleteTo 删光标到 p 之间的字（有选中的字时删选中的）。
-func (d *Diff) deleteTo(s *Style, p pos) {
-	if !d.sel.empty() {
-		d.typeText(s, "", editOther)
-		return
-	}
-	d.replace(s, d.sel.b, p, "", editOther)
 }
 
 // paragraph 是往上 / 下（dir）到下一个空行（没有就到头）。

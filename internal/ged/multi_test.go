@@ -432,6 +432,10 @@ func TestMultiCursorOverlap(t *testing.T) {
 		{"同行双光标删到行首", editor.DeleteToLineStart, "ab|cd|", "|"},
 		{"同行双光标向右删词", editor.DeleteWordRight, "a|b|c", "a|"},
 		{"同行双光标剪到行尾", editor.CutToLineEnd, "ab|cd|ef", "ab|"},
+		{"同一个词里双光标向左删词", editor.DeleteWordLeft, "x\nfoo|bar|", "x\n|"},
+		{"同一个词里双光标向左删词，前面的词不动", editor.DeleteWordLeft, "one foo|bar|", "one |"},
+		{"一个在行尾的双光标向右删词", editor.DeleteWordRight, "foo|bar|\nnext", "foo|next"},
+		{"一个在行尾的双光标剪到行尾", editor.CutToLineEnd, "ab|c|\nde", "ab|de"},
 	} {
 		d, s := cursorsState(t, c.in)
 		d.exec(c.cmd, d.sel.b, g, s)
@@ -450,5 +454,10 @@ func TestMultiCursorOverlap(t *testing.T) {
 	}
 	if copied != "bc\nef\nh" {
 		t.Errorf("CutToLineEnd 剪贴板 = %q，要 %q", copied, "bc\nef\nh")
+	}
+	d, s = cursorsState(t, "ab|cd|ef") // 一行里的两个光标剪的是同一段
+	s.Copy = func(text string) { copied = text }
+	if d.exec(editor.CutToLineEnd, d.sel.b, g, s); copied != "cdef" {
+		t.Errorf("同一行两个光标 CutToLineEnd 剪贴板 = %q，要 %q", copied, "cdef")
 	}
 }
