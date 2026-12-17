@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // texts 是一个跳位每处的文字。
@@ -92,6 +94,19 @@ func (b *buf) slice(x, y int) string { return b.s[x:y] }
 
 // 跳位会话：在 $1 的三处一起打字，后面的跳位、End 跟着挪；Tab 到 $2 再打；⇧Tab 回去；到 $0 结束；
 // 别处改了对不上就结束；挨着的空跳位，打的字在前一个里。
+// 一层套一层、都没有收尾的 }：照原样，时间跟长度走（每套一层就把后面的重拆一遍的话，几十层就拆不完了）。
+func TestExpandUnclosed(t *testing.T) {
+	body := strings.Repeat("${1:a", 22) + " $2"
+	start := time.Now()
+	e := Expand(body, "", "\t")
+	if d := time.Since(start); d > testutil.Budget(100*time.Millisecond) {
+		t.Errorf("展开 22 层用了 %v", d)
+	}
+	if want := strings.TrimSuffix(body, "$2"); e.Text != want || len(e.Stops) != 2 || e.Stops[0].Ranges[0] != [2]int{len(want), len(want)} {
+		t.Errorf("得到 %q %v", e.Text, e.Stops)
+	}
+}
+
 func TestSession(t *testing.T) {
 	e := Expand("for ${1:i} := 0; $1 < ${2:n}; $1++ {\n\t$0\n}", "", "\t")
 	b := &buf{s: "// head\n"}
