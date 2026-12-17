@@ -28,6 +28,8 @@ type Commit struct {
 	Subject     string
 	Body        string
 	Agent       string // 正文的 Co-Authored-By: trailer 认出的编码 agent（AgentOf），不是为空
+
+	committed time.Time // 提交者时间：git 的 --since / --until 和次序按它，变基过的比 Date（作者时间）晚
 }
 
 const LogPage = 200
@@ -79,15 +81,14 @@ func (q LogQuery) filterArgs() []string {
 	return args
 }
 
-// matchLocal 是这个提交满足 q 的条件（文件历史跟着重命名时在这边筛）：date 是提交者时间，同 git 的 --since / --until；
-// 正则按 Go 的语法。
-func (q LogQuery) matchLocal(c Commit, date time.Time, re *regexp.Regexp) bool {
+// matchLocal 是这个提交满足 q 的条件（文件历史跟着重命名时在这边筛）；正则按 Go 的语法。
+func (q LogQuery) matchLocal(c Commit, re *regexp.Regexp) bool {
 	if len(q.Authors) > 0 && !slices.ContainsFunc(q.Authors, func(a string) bool {
 		return containsFold(c.Author, a) || containsFold(c.Email, a)
 	}) {
 		return false
 	}
-	if !q.After.IsZero() && date.Before(q.After) || !q.Before.IsZero() && !date.Before(q.Before) {
+	if !q.After.IsZero() && c.committed.Before(q.After) || !q.Before.IsZero() && !c.committed.Before(q.Before) {
 		return false
 	}
 	switch {
@@ -126,7 +127,7 @@ func ResolveDate(ctx context.Context, root, s string) (time.Time, error) {
 }
 
 // logFormat 是 Log 读的字段，用 \x1f 隔开、每条以 NUL 结尾（-z）。
-const logFormat = "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%D%x1f%s%x1f%b"
+const logFormat = "--format=%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%ct%x1f%D%x1f%s%x1f%b"
 
 // MaxFollowSearch 是文件历史（跟着重命名）里搜索时最多读的提交数。
 const MaxFollowSearch = 5000
@@ -174,16 +175,10 @@ func followLog(ctx context.Context, root string, q LogQuery) ([]Commit, error) {
 	if err != nil {
 		return nil, err
 	}
-	var committed map[string]time.Time
-	if !q.After.IsZero() || !q.Before.IsZero() { // Commit.Date 是作者时间，另读一遍提交者时间
-		if committed, err = commitTimes(ctx, root, whole, MaxFollowSearch); err != nil {
-			return nil, err
-		}
-	}
-	return slices.DeleteFunc(cs, func(c Commit) bool { return !q.matchLocal(c, committed[c.Hash], re) }), nil
+	return slices.DeleteFunc(cs, func(c Commit) bool { return !q.matchLocal(c, re) }), nil
 }
 
-// searchLog 是按信息找、按作者找和哈希对得上的那个合在一起，按时间排，各取前 n 条（再合，分页照样对）。
+// searchLog 是按信息找、按作者找和哈希对得上的那个合在一起（mergeLogs），各取前 n 条（再合，分页照样对）。
 // 三条 git log 一起跑：提交多的仓库里每条都要把历史走一遍。
 func searchLog(ctx context.Context, root string, n int, q LogQuery) ([]Commit, error) {
 	filter := q.filterArgs()
@@ -213,14 +208,31 @@ func searchLog(ctx context.Context, root string, n int, q LogQuery) ([]Commit, e
 	if err := cmp.Or(errMsg, errAuthor); err != nil {
 		return nil, err
 	}
-	all := slices.Concat(byMsg, byAuthor, byHash)
-	slices.SortStableFunc(all, func(a, b Commit) int { return b.Date.Compare(a.Date) })
+	return mergeLogs(byMsg, byAuthor, byHash), nil
+}
+
+// mergeLogs 把几条 git log 合成一条，重复的只要一个：每次取开头里最新的那个，各条自己的次序不动。
+// 不整个排：git 按提交者时间给前几条，子提交又总在父提交前面，换个次序排的话多读一页前面几条就变了，翻页时有的重复、有的漏掉。
+func mergeLogs(logs ...[]Commit) []Commit {
+	var all []Commit
 	seen := map[string]bool{}
-	return slices.DeleteFunc(all, func(c Commit) bool {
-		dup := seen[c.Hash]
-		seen[c.Hash] = true
-		return dup
-	}), nil
+	for {
+		next := -1
+		for i, l := range logs {
+			if len(l) > 0 && (next < 0 || l[0].committed.After(logs[next][0].committed)) {
+				next = i
+			}
+		}
+		if next < 0 {
+			return all
+		}
+		c := logs[next][0]
+		logs[next] = logs[next][1:]
+		if !seen[c.Hash] {
+			seen[c.Hash] = true
+			all = append(all, c)
+		}
+	}
 }
 
 // Matches 是提交信息、作者名或邮箱里有 s（不分大小写），或哈希以 s 开头：和 Log 的 Search 一样。
@@ -246,15 +258,20 @@ func isHashPrefix(s string) bool {
 
 // logRun 跑一次 git log 并解析：从 rev 往前读，rev 空时按 q 从 HEAD 或所有分支读；extra 是别的参数。
 func logRun(ctx context.Context, root string, q LogQuery, rev string, extra ...string) ([]Commit, error) {
-	out, err := logOut(ctx, root, q, rev, logFormat, extra...)
+	out, err := RunCtx(ctx, root, logArgs(q, rev, extra...)...)
 	if err != nil {
+		for _, s := range []string{"does not have any commits", "bad revision 'HEAD'", "unknown revision"} {
+			if strings.Contains(err.Error(), s) {
+				return nil, nil
+			}
+		}
 		return nil, err
 	}
 	return parseLog(out), nil
 }
 
-func logArgs(q LogQuery, rev, format string, extra ...string) []string {
-	args := append([]string{"log", "-z", format}, extra...)
+func logArgs(q LogQuery, rev string, extra ...string) []string {
+	args := append([]string{"log", "-z", logFormat}, extra...)
 	if q.Follow && q.Path != "" {
 		args = append(args, "--follow")
 	}
@@ -275,26 +292,6 @@ func logArgs(q LogQuery, rev, format string, extra ...string) []string {
 	return append(args, q.Paths...)
 }
 
-// logOut 是 logRun 跑的那条 git log 的输出（字段按 format）；仓库还没有提交时是 nil。
-func logOut(ctx context.Context, root string, q LogQuery, rev, format string, extra ...string) ([]byte, error) {
-	out, err := RunCtx(ctx, root, logArgs(q, rev, format, extra...)...)
-	if err != nil {
-		for _, s := range []string{"does not have any commits", "bad revision 'HEAD'", "unknown revision"} {
-			if strings.Contains(err.Error(), s) {
-				return nil, nil
-			}
-		}
-		return nil, err
-	}
-	return out, nil
-}
-
-// commitTimes 是 q 那段历史（同 logRun 读的，最多 n 条）里每个提交的提交者时间，按哈希查。
-func commitTimes(ctx context.Context, root string, q LogQuery, n int) (map[string]time.Time, error) {
-	out, err := logOut(ctx, root, q, "", timeFormat, "-n", strconv.Itoa(n))
-	return parseTimes(out), err
-}
-
 // timeFormat 是 parseTimes 认的那种 git log -z：哈希和提交者时间。
 const timeFormat = "--format=%H %ct"
 
@@ -313,12 +310,12 @@ func parseTimes(out []byte) map[string]time.Time {
 func parseLog(out []byte) []Commit {
 	cs := make([]Commit, 0, bytes.Count(out, []byte{0}))
 	for rec := range bytes.SplitSeq(out, []byte{0}) {
-		f := strings.SplitN(string(rec), "\x1f", 9) // 正文是最后一个，里面可以有 \x1f
-		if len(f) < 9 || f[0] == "" {
+		f := strings.SplitN(string(rec), "\x1f", 10) // 正文是最后一个，里面可以有 \x1f
+		if len(f) < 10 || f[0] == "" {
 			continue
 		}
-		c := Commit{Hash: f[0], Short: f[1], Author: f[3], Email: f[4], Date: unixTime(f[5]), Refs: parseRefNames(f[6]),
-			Subject: f[7], Body: strings.TrimSpace(f[8])}
+		c := Commit{Hash: f[0], Short: f[1], Author: f[3], Email: f[4], Date: unixTime(f[5]), committed: unixTime(f[6]),
+			Refs: parseRefNames(f[7]), Subject: f[8], Body: strings.TrimSpace(f[9])}
 		if f[2] != "" {
 			c.Parents = strings.Fields(f[2])
 		}

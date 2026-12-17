@@ -951,31 +951,48 @@ func TestLogFollowDateUsesCommitter(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 10, d, 12, 0, 0, 0, time.Local) }
 	r.Write("c.txt", "1\n")
 	r.CommitAt("first fix", day(1))
-	r.Write("c.txt", "2\n")
-	r.Git("add", "-A")
-	cmd := exec.Command("git", "commit", "-q", "-m", "picked fix")
-	cmd.Dir = r.Root
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+day(2).Format(time.RFC3339), "GIT_COMMITTER_DATE="+day(6).Format(time.RFC3339))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	pick := func(msg string, author, committer time.Time) {
+		t.Helper()
+		r.Write("c.txt", msg+"\n")
+		cmd := exec.Command("git", "commit", "-q", "-a", "-m", msg)
+		cmd.Dir = r.Root
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+author.Format(time.RFC3339), "GIT_COMMITTER_DATE="+committer.Format(time.RFC3339))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
 	}
+	pick("picked fix", day(2), day(6))
 	ctx := context.Background()
+	subjects := func(skip, n int, q LogQuery) (got []string) {
+		t.Helper()
+		cs, err := Log(ctx, r.Root, skip, n, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cs {
+			got = append(got, c.Subject)
+		}
+		return got
+	}
 	for _, q := range []LogQuery{
 		{Path: "c.txt", After: day(4)},
 		{Path: "c.txt", After: day(4), Follow: true, Search: "fix"},
 		{Path: "c.txt", After: day(4), Search: "fix"},
 	} {
-		cs, err := Log(ctx, r.Root, 0, 10, q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(cs) != 1 || cs[0].Subject != "picked fix" {
-			var got []string
-			for _, c := range cs {
-				got = append(got, c.Subject)
-			}
+		if got := subjects(0, 10, q); !slices.Equal(got, []string{"picked fix"}) {
 			t.Errorf("%+v：%q，应只有 picked fix", q, got)
 		}
+	}
+	// 搜索一页页读，和一次读完是同样几个、同样的次序：作者时间倒着的（变基过），提交者时间倒着的（机器的钟不准）
+	pick("rebased fix", day(1), day(8))
+	pick("skewed fix", day(9), day(7))
+	want := []string{"skewed fix", "rebased fix", "picked fix", "first fix"}
+	var pages []string
+	for i := range want {
+		pages = append(pages, subjects(i, 1, LogQuery{Search: "fix"})...)
+	}
+	if got := subjects(0, 10, LogQuery{Search: "fix"}); !slices.Equal(got, want) || !slices.Equal(pages, want) {
+		t.Errorf("一次读完 %q，一页页读 %q，应为 %q", got, pages, want)
 	}
 }
 
@@ -1053,7 +1070,7 @@ func TestLogBodyWithSeparatorAndWeb(t *testing.T) {
 
 	cs, err := Log(ctx, r.Root, 0, 5, LogQuery{})
 	if err != nil || len(cs) != 1 || cs[0].Body != body {
-		t.Errorf("含 \\x1f 正文被截断：%q (err=%v)", cs, err)
+		t.Errorf("含 \\x1f 正文被截断：%+v (err=%v)", cs, err)
 	}
 }
 
