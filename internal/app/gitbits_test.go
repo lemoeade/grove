@@ -734,6 +734,18 @@ func TestDiscardIntentToAdd(t *testing.T) {
 	chooseGitRows(t, a, "a.txt", "n1.txt", "n2.txt", "u.txt")
 	a.Git().DiscardChanges(a.Git().ChosenChanges())
 	step("丢弃 1 项未暂存的改动、删除 3 个未跟踪的文件？", "")
+
+	// 套着的仓库也能 add -N 进来：它同子模块，git rm 不认，一起选中的新文件照样删
+	dep := m.In(filepath.Join(m.Root, "dep"))
+	m.Git("init", "-q", "dep")
+	dep.Write("x.txt", "x\n")
+	dep.Commit("dep")
+	m.Write("n3.txt", "新写的\n")
+	m.Git("add", "-N", "dep", "n3.txt")
+	refresh(a, r, wait)
+	chooseGitRows(t, a, "dep", "n3.txt")
+	a.Git().DiscardChanges(a.Git().ChosenChanges())
+	step("删除 1 个未跟踪的文件？", "A dep")
 }
 
 // “丢弃所有未暂存的改动”只丢问的时候列着的那些：问着的时候（终端、agent）才改的文件不在问的 N 项里，不动。
