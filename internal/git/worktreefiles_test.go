@@ -15,7 +15,7 @@ import (
 // 有没提交改动的右边读磁盘，别的读提交；主分支后来的提交不算；没有没提交的改动时和 BranchFiles 一样。
 func TestReadWorktreeFiles(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
-	for _, f := range []string{"both", "dirty", "gone", "reverted", "staged"} {
+	for _, f := range []string{"both", "dirty", "gone", "reverted", "split", "staged"} {
 		m.Write(f+".txt", "一\n二\n三\n")
 	}
 	m.Write("old.txt", "只有它\n这样写\n") // 内容和别的不一样，改名只认得出它
@@ -27,6 +27,7 @@ func TestReadWorktreeFiles(t *testing.T) {
 	w.Write("done.txt", "提交了\n")
 	w.Write("both.txt", "一\n二\n三\n提交的\n")
 	w.Write("reverted.txt", "一\n二\n三\n提交的\n")
+	w.Git("mv", "split.txt", "moved.txt")
 	w.Commit("分支的提交")
 	m.Write("main.txt", "主分支后来的\n")
 	m.Commit("main")
@@ -42,6 +43,7 @@ func TestReadWorktreeFiles(t *testing.T) {
 	w.Write("both.txt", "一\n二\n三\n提交的\n没提交的\n")
 	w.Write("reverted.txt", "一\n二\n三\n")
 	w.Write("dirty.txt", "一\n改\n三\n")
+	w.Write("moved.txt", "全换了\n") // 和 split.txt 不像了：提交里的改名拆成删一个、加一个
 	w.Write("staged.txt", "一\n二\n三\n四\n")
 	w.Git("add", "staged.txt")
 	w.Write("new/新.txt", "甲\n乙") // 最后一行没有换行
@@ -65,9 +67,11 @@ func TestReadWorktreeFiles(t *testing.T) {
 		"dirty.txt":    {'M', true, 1, 1, "一\n改\n三\n"},
 		"done.txt":     {'A', false, 1, 0, "提交了\n"},
 		"gone.txt":     {'D', true, 0, 3, ""},
+		"moved.txt":    {'A', true, 1, 0, "全换了\n"},
 		"new/新.txt":    {'A', true, 2, 0, "甲\n乙"},
 		"renamed.txt":  {'R', true, 0, 0, "只有它\n这样写\n"},
 		"reverted.txt": {'M', false, 1, 0, "一\n二\n三\n提交的\n"}, // 磁盘上改回去了，提交里还有：合并带过去的是它
+		"split.txt":    {'D', true, 0, 3, ""},
 		"staged.txt":   {'M', true, 1, 0, "一\n二\n三\n四\n"},
 	}
 	var paths []string
@@ -89,7 +93,7 @@ func TestReadWorktreeFiles(t *testing.T) {
 	if len(paths) != len(want) || !slicesSorted(paths) {
 		t.Errorf("文件 %v", paths)
 	}
-	if got.Commits != 1 || got.Uncommitted != 6 {
+	if got.Commits != 1 || got.Uncommitted != 8 {
 		t.Errorf("提交 %d 个、没提交 %d 个", got.Commits, got.Uncommitted)
 	}
 

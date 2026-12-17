@@ -270,6 +270,11 @@ func ReadWorktreeFiles(ctx context.Context, root, base, head, dir string) (w Wor
 	if err != nil || len(dirty)+len(untracked) == 0 {
 		return w, err
 	}
+	for _, ch := range files { // 提交里改了名、没提交的又改得不像原来那个了：下面的 diff 里是删一个、加一个，两个都要
+		if ch.Code == 'R' && dirty[ch.Path] {
+			dirty[ch.Orig] = true
+		}
+	}
 	work := make(map[string]Change, len(dirty)+len(untracked)) // 路径 → merge-base 到磁盘的改动
 	if len(dirty) > 0 {
 		out, err := RunCtx(ctx, dir, "diff", "-z", "-M", "--no-ext-diff", "--no-textconv", "--raw", "--numstat", "--end-of-options", mb, "--")
