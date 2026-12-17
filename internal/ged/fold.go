@@ -500,6 +500,8 @@ next:
 				continue next
 			case man && end >= e.at+e.del:
 				end += n
+			case man && end >= e.at: // 尾巴在改的那段里：只剩换上来的那几行，不藏后面没折过的
+				end = min(end, e.at+e.add-1)
 			}
 		}
 		fo.folded[h] = end

@@ -184,7 +184,7 @@ func (e received) scroll() bool {
 func (e received) press() bool {
 	d, g := e.d, e.g
 	d.focus = true
-	d.goalX = -1
+	d.goalX, d.goals = -1, nil
 	d.hist.cut()
 	i := d.vp.rowAt(e.Y, g)
 	if d.plain && i >= 0 && e.pressGutter(d.row(i).New) {
@@ -241,7 +241,7 @@ func (e received) pressText(side int, p pos) {
 		d.collapse()
 	}
 	switch {
-	case extend && !d.sel.empty() && d.sel.side == side: // 从原来的起点选到这
+	case extend && d.sel.side == side && d.sel != (selection{}): // 从原来的起点（没选字时是光标）选到这
 		d.sel.b = p
 	case e.Clicks == 2:
 		d.sel = d.wordAt(side, p)

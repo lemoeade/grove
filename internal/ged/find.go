@@ -40,7 +40,7 @@ type Search struct {
 	cur     int      // 当前那处（matches 的下标），-1 没有
 	want    bool     // 下一帧把当前那处滚进视图
 	box     wui.Rect // 查找条在哪（本地坐标，上一帧量的）
-	scope   *[2]pos  // 在选区里查找：只找 [scope[0], scope[1]) 里的（单栏）
+	scope   *[2]pos  // 在选区里查找：只找新的一边 [scope[0], scope[1]) 里的
 }
 
 // Search 是视图的查找（开查找条、找、跳、替换）。
@@ -90,11 +90,10 @@ func (sr *Search) ReplaceOne() bool {
 		return false
 	}
 	m := sr.matches[sr.cur]
-	with := strings.ReplaceAll(strings.ReplaceAll(d.Find.With, "\r\n", "\n"), "\r", "\n")
-	s := &Style{Buf: d.buf}
-	d.replace(s, pos{m.line, m.start}, pos{m.line, m.end}, with, editOther)
-	// replace 重新对齐时已经重找过：从换进去的字后面找下一处新的一边的（支持多行替换）
-	at := after(pos{m.line, m.start}, with)
+	d.collapse()
+	d.replace(&Style{Buf: d.buf}, pos{m.line, m.start}, pos{m.line, m.end}, d.Find.With, editOther)
+	// replace 重新对齐时已经重找过：从换进去的字后面（光标在那里）找下一处新的一边的
+	at := d.sel.b
 	sr.cur = -1
 	for i, n := range sr.matches {
 		if n.side == 1 && !(pos{n.line, n.start}).less(at) {
@@ -130,39 +129,28 @@ func (sr *Search) ReplaceAll() int {
 		return 0
 	}
 	with := strings.ReplaceAll(strings.ReplaceAll(d.Find.With, "\r\n", "\n"), "\r", "\n")
-	out := slices.Clone(d.lines[1])
-	q, n, first, last := sr.needle(), 0, 0, -1
-	for i, t := range slices.Backward(out) {
-		hits := sr.scan(nil, q, 1, i, i)
-		if len(hits) == 0 {
-			continue
-		}
-		var b strings.Builder
-		at := 0 // t 里写到哪了
-		for _, m := range hits {
-			b.WriteString(t[at:m.start])
-			b.WriteString(with)
-			at = m.end
-		}
-		b.WriteString(t[at:])
-		out[i] = b.String()
-		if sr.scope != nil { // 选区的尾跟着挪，还是框着换过的那些
-			for _, m := range slices.Backward(hits) {
-				from := pos{i, m.start}
-				sr.scope[1] = change{from, pos{i, m.end}, after(from, with)}.mapPos(sr.scope[1])
+	q, n := sr.needle(), 0
+	var from, at pos // 第一处从哪起、换到哪了
+	var b strings.Builder
+	for i := range d.lines[1] {
+		for _, m := range sr.scan(nil, q, 1, i, i) {
+			start := pos{i, m.start}
+			if n == 0 {
+				from = start
+			} else {
+				b.WriteString(d.textOf(selection{side: 1, a: at, b: start}))
 			}
-		}
-		n += len(hits)
-		if first = i; last < 0 {
-			last = i
+			b.WriteString(with)
+			at = pos{i, m.end}
+			n++
 		}
 	}
 	if n == 0 {
 		return 0
 	}
+	d.collapse()
 	c := d.sel.b
-	s := &Style{Buf: d.buf}
-	d.rewriteLines(s, first, last, out[first:last+1], nil)
+	d.replace(&Style{Buf: d.buf}, from, at, b.String(), editOther)
 	p := d.clampPos(c)
 	d.sel = selection{side: 1, a: p, b: p}
 	return n
@@ -207,8 +195,12 @@ func (sr *Search) toggleScope() {
 	sr.q = "\x00"
 }
 
-// InSelection 是查找只找选区里的（开着“在选区里查找”）。
-func (sr *Search) InSelection() bool { return sr.scope != nil }
+// follow 在新的一边改了字以后让框着的选区跟着挪（move 是改之前的位置到了哪）。
+func (sr *Search) follow(move func(pos) pos) {
+	if sc := sr.scope; sc != nil {
+		sr.scope = &[2]pos{move(sc[0]), move(sc[1])}
+	}
+}
 
 // Set 按 q 找（和上次一样不重找，返回 false）；q 变了时当前那处换成视口顶上往下的第一处，滚过去。
 func (sr *Search) Set(q string) bool {
@@ -274,7 +266,7 @@ func (sr *Search) scan(ms []match, q string, side, line, nl int) []match {
 		}
 		m := match{side: side, line: line, start: at + k, end: at + k + len(q), nl: nl}
 		at = m.end
-		if sc == nil || !(pos{line, m.start}).less(sc[0]) && !sc[1].less(pos{line, m.end}) {
+		if sc == nil || side == 1 && !(pos{line, m.start}).less(sc[0]) && !sc[1].less(pos{line, m.end}) {
 			ms = append(ms, m)
 		}
 	}

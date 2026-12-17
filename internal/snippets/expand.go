@@ -67,17 +67,20 @@ func parse(s string, i int, inner bool) ([]node, int) {
 				continue
 			case j < len(s) && s[j] == ':':
 				kids, k := parse(s, j+1, true)
-				if k < len(s) {
+				if k == len(s) { // 没有收尾的 }：记号照原样，后面的已经拆好了（不再拆一遍，一层套一层时会越拆越多）
+					b.WriteString(s[i : j+1])
 					flush()
-					if kids == nil {
-						kids = []node{}
-					}
-					out = append(out, node{n: n, kids: kids})
-					i = k + 1
-					continue
+					return append(out, kids...), k
 				}
+				flush()
+				if kids == nil {
+					kids = []node{}
+				}
+				out = append(out, node{n: n, kids: kids})
+				i = k + 1
+				continue
 			}
-			b.WriteByte(c) // ${1|a,b|}、没有收尾的 }：照原样
+			b.WriteByte(c) // ${1|a,b|}：照原样
 			i++
 		default:
 			b.WriteByte(c)
@@ -91,9 +94,9 @@ func parse(s string, i int, inner bool) ([]node, int) {
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 
 // Expand 展开 body：占位符换成默认值（同号没写默认的跟着写了默认的那处），第二行起补 indent（当前行的缩进），
-// 行首的 Tab 换成 unit（文档的一级缩进）。跳位按号从小到大，$0 最后；没写 $0 的在末尾补一个。
+// 行首的 Tab 换成 unit（文档的一级缩进），\r\n 换成 \n（和插进缓冲区以后一样）。跳位按号从小到大，$0 最后；没写 $0 的在末尾补一个。
 func Expand(body, indent, unit string) Expansion {
-	nodes, _ := parse(body, 0, false)
+	nodes, _ := parse(strings.ReplaceAll(body, "\r\n", "\n"), 0, false)
 	defs := map[int][]node{}
 	var find func([]node)
 	find = func(ns []node) {

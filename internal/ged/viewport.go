@@ -11,7 +11,7 @@ import (
 // RowOf / LineAtRow）。滚到的位置本身是 Diff.ScrollY（界面也读它），Viewport 只管怎么挪它。用 Diff.Viewport 拿。
 type Viewport struct {
 	d        *Diff
-	want     int     // 下一帧要滚到的那行（rows 的下标），-1 没有
+	want     int     // 下一帧要滚到离顶上三行的那行（rows 的下标；那时才知道行高），-1 没有
 	wantTop  int     // 下一帧滚到顶上的那行（rows 的下标 + 1），0 没有
 	wantFrac float32 // 和 wantTop 一起：那一行再往下滚过它自己高度的几分之几（0–1，并排预览拖着编辑器走时用）
 	glide    glide   // 滚轮还在路上的那几格（glide.go）
@@ -121,9 +121,6 @@ func (vp *Viewport) LineAtRow(v float64) float64 {
 		return d.wrap.sums(&d.style, true).find(v)
 	})
 }
-
-// ScrollToRow 把 rows[i] 滚到离顶上三行的地方（下一帧画的时候生效：那时才知道行高）。
-func (vp *Viewport) ScrollToRow(i int) { vp.want = i }
 
 func (vp *Viewport) clamp(g geom) {
 	d := vp.d

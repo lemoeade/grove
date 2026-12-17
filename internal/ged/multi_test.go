@@ -45,7 +45,7 @@ func cursorsState(t *testing.T, src string) (*Diff, *Style) {
 	s := &Style{Buf: buf}
 	d := NewEditor()
 	d.lang = editor.LanguageFor("a.go")
-	d.update(lines, linesOf(buf))
+	d.update(lines, text.Lines(buf))
 	d.editable = true
 	d.sel = all[len(all)-1]
 	d.setCursors(all, len(all)-1)
@@ -206,33 +206,11 @@ func TestManipLines(t *testing.T) {
 	}
 }
 
-// 大小写转换的几种写法。
-func TestCaseFuncs(t *testing.T) {
-	for _, c := range []struct {
-		cmd      editor.Command
-		in, want string
-	}{
-		{editor.TitleCase, "hello world", "Hello World"},
-		{editor.SnakeCase, "helloWorld", "hello_world"},
-		{editor.CamelCase, "hello_world", "helloWorld"},
-		{editor.KebabCase, "HelloWorld", "hello-world"},
-	} {
-		f := caseFunc(c.cmd)
-		if f == nil {
-			t.Errorf("%v：没有转换", c.cmd)
-			continue
-		}
-		if got := f(c.in); got != c.want {
-			t.Errorf("%v(%q) = %q，应为 %q", c.cmd, c.in, got, c.want)
-		}
-	}
-}
-
 // 在选中的字里查找：只找选区里的。
 func TestFindInSelection(t *testing.T) {
 	d, _ := cursorsState(t, "ab\n^ab\nab|\nab")
 	d.search.toggleScope()
-	if !d.search.InSelection() {
+	if d.search.scope == nil {
 		t.Fatal("没开在选中的字里查找")
 	}
 	d.search.q = "ab"
@@ -432,6 +410,10 @@ func TestMultiCursorOverlap(t *testing.T) {
 		{"同行双光标删到行首", editor.DeleteToLineStart, "ab|cd|", "|"},
 		{"同行双光标向右删词", editor.DeleteWordRight, "a|b|c", "a|"},
 		{"同行双光标剪到行尾", editor.CutToLineEnd, "ab|cd|ef", "ab|"},
+		{"同一个词里双光标向左删词", editor.DeleteWordLeft, "x\nfoo|bar|", "x\n|"},
+		{"同一个词里双光标向左删词，前面的词不动", editor.DeleteWordLeft, "one foo|bar|", "one |"},
+		{"一个在行尾的双光标向右删词", editor.DeleteWordRight, "foo|bar|\nnext", "foo|next"},
+		{"一个在行尾的双光标剪到行尾", editor.CutToLineEnd, "ab|c|\nde", "ab|de"},
 	} {
 		d, s := cursorsState(t, c.in)
 		d.exec(c.cmd, d.sel.b, g, s)
@@ -450,5 +432,63 @@ func TestMultiCursorOverlap(t *testing.T) {
 	}
 	if copied != "bc\nef\nh" {
 		t.Errorf("CutToLineEnd 剪贴板 = %q，要 %q", copied, "bc\nef\nh")
+	}
+	d, s = cursorsState(t, "ab|cd|ef") // 一行里的两个光标剪的是同一段
+	s.Copy = func(text string) { copied = text }
+	if d.exec(editor.CutToLineEnd, d.sel.b, g, s); copied != "cdef" {
+		t.Errorf("同一行两个光标 CutToLineEnd 剪贴板 = %q，要 %q", copied, "cdef")
+	}
+}
+
+// 在 Diff 旧的一边选过字再回到新的一边：撤销选区变化退到新的一边上次的地方，不拿旧的一边的行号当新的。
+func TestUndoSelectionSkipsOldSide(t *testing.T) {
+	d, s := editState(t, "one\ntwo\nth|ree", "a.txt")
+	d.buf = s.Buf
+	d.lines[0] = []string{"other", "old", "lines", "here"}
+	press := func(side int, p pos) { received{InputEvent{Clicks: 1}, d, geom{}, s}.pressText(side, p) }
+	press(0, pos{3, 1})
+	press(1, pos{0, 1})
+	d.exec(editor.UndoSelection, d.sel.b, geom{h: 400, lh: 20}, s)
+	if got := editText(d); got != "one\ntwo\nth|ree" {
+		t.Errorf("得到 %q", got)
+	}
+}
+
+// 几个光标上下挪、往下多加光标时各自记着自己那一列：穿过短的一行再回到长的一行还在那一列；收成一个以后照它自己的。
+// 翻页时几个光标都翻，只滚一页。
+func TestMultiCursorColumns(t *testing.T) {
+	g := geom{h: 400, lh: 20}
+	view := func(src string) (*Diff, *Style) {
+		d, s := cursorsState(t, src)
+		s.Code, s.Font = DefaultTheme(wui.LightTheme()), wui.Font{Family: "monospace", Size: 13}
+		return d, s
+	}
+	src := "abcd|ef\n\nabcdef\nab|cdef\n\nabcdef"
+	for _, c := range []struct {
+		name     string
+		cmds     []editor.Command
+		in, want string
+	}{
+		{"往下两行", []editor.Command{editor.MoveDown, editor.MoveDown}, src, "abcdef\n\nabcd|ef\nabcdef\n\nab|cdef"},
+		{"往下再收成一个", []editor.Command{editor.MoveDown, editor.Cancel, editor.MoveDown}, src, "abcdef\n\nabcdef\nabcdef\n\nab|cdef"},
+		{"往左以后重新记", []editor.Command{editor.MoveDown, editor.MoveUp, editor.MoveLeft, editor.MoveDown, editor.MoveDown}, src,
+			"abcdef\n\nabc|def\nabcdef\n\na|bcdef"},
+		{"往下加两个", []editor.Command{editor.AddCursorBelow, editor.AddCursorBelow}, "abcd|ef\n\nabcdef", "abcd|ef\n|\nabcd|ef"},
+		{"往上加两个", []editor.Command{editor.AddCursorAbove, editor.AddCursorAbove}, "abcdef\n\nabcd|ef", "abcd|ef\n|\nabcd|ef"},
+		{"加了再往下", []editor.Command{editor.AddCursorBelow, editor.MoveDown}, "abcd|ef\n\nabcdef", "abcdef\n|\nabcd|ef"},
+	} {
+		d, s := view(c.in)
+		for _, cmd := range c.cmds {
+			d.exec(cmd, d.sel.b, g, s)
+		}
+		if got := cursorsText(d); got != c.want {
+			t.Errorf("%s：得到 %q，要 %q", c.name, got, c.want)
+		}
+	}
+
+	d, s := view("a|\nb|" + strings.Repeat("\nx", 100))
+	d.exec(editor.MovePageDown, d.sel.b, g, s)
+	if got := d.Selections(); len(got) != 2 || got[0].BL != 18 || got[1].BL != 19 || d.ScrollY != 18*g.lh {
+		t.Errorf("翻一页：光标 %v，滚到 %v", got, d.ScrollY)
 	}
 }

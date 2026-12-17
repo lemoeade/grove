@@ -75,7 +75,7 @@ func (hn *HunkNav) pick(i int) int {
 func (hn *HunkNav) GoTo(i int) {
 	if i >= 0 && i < len(hn.list) {
 		hn.cur = i
-		hn.d.vp.ScrollToRow(hn.row[i])
+		hn.d.vp.want = hn.row[i]
 	}
 }
 

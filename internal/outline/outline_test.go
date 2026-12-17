@@ -169,7 +169,7 @@ func TestOutlineCap(t *testing.T) {
 	}
 	// 嵌套的也算数：截在子项中间
 	nested := []Symbol{{Name: "a", Line: 0, Children: make([]Symbol, MaxSymbols)}}
-	got := capSymbols(nested)
+	got := Cap(nested)
 	if count(got) != MaxSymbols+1 || len(got[0].Children) != MaxSymbols-1 {
 		t.Errorf("嵌套截断：%d 项、子项 %d", count(got), len(got[0].Children))
 	}

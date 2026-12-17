@@ -289,6 +289,9 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
 - `editKey` handles the arrow keys, ⌫ / ⌦, Return (copying the indentation), Tab, Home / End and Page Up / Down. Keys it
   doesn't handle (no ⌘ / ⌃, not Esc) make `input` return false right away without asking `Style.Keys`, so that the
   following `InputText` reaches it (which is why J / K are text, not change navigation, while there's a caret).
+- The caret steps over whole characters as you see them (`linediff.CharStart` / `CharEnd`: an emoji with its joiners,
+  skin tone and selectors, a flag, a letter with its combining marks), and words are made of those. ⌫ takes an emoji
+  whole but combining marks one at a time.
 - `editInput` handles text, composition (`InputCompose`; composed text is only inserted into that line in `layout`, not
   cached) and the Edit menu's cut / paste / delete / undo / redo.
 - Changes go through `replace`. `Buf.Edit` is one undo step per call and mygo's typing coalescing isn't exported, so ged
@@ -359,7 +362,7 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
   find bar, and the command goes to `Doc.Run`, which without a view handles only Undo / Redo / Select All.
 - Replace: `Find.Replace` / `With` is the row below the find bar (only present when editable); `edit.replace` (⌥⌘F,
   `replaceIn`) opens `Search().OpenReplace`; `ReplaceOne` replaces only the current match on the new side (jumping first if the
-  current one is on the old side), and `ReplaceAll` is a single `rewriteLines`. `ReplaceAll` replaces exactly what Find
+  current one is on the old side), and `ReplaceAll` is a single `replace` from the first match to the last. `ReplaceAll` replaces exactly what Find
   matches: only inside the scope when Find in Selection is on (the scope's end moves with the replaced text), and only in a
   line's first `lineMax` (4000) bytes, which is all Find sees; it isn't limited by `findMax`.
 - Closing the find bar forgets the query and matches; otherwise every later edit would search the whole file again for a
@@ -465,11 +468,11 @@ when the new side is empty; `rowOfLine` expands folds and `want` scrolls there).
 
 - `TestAlignTrim`, `TestExpandMore` (expanding the whole run when few remain), `TestOccurrences` (all-whitespace and
   multi-line selections aren't highlighted).
-- `TestEditedLines` / `TestSetBufferTyping` / `TestLinesOf` (`ged/source.go`: inline edits carried into the line list).
+- `TestEditedLines` / `TestSetBufferTyping` (`ged/source.go`: inline edits carried into the line list).
 - `TestChangedEnd` / `TestWordMoves` (the caret after undo, moving by word), `TestChangeAfter` (the change a fold bar finds).
 - `TestEditCommands` / `TestAutoClose` / `TestEditCommandUndo` / `TestCommandLookup` / `TestMatchBracket` / `TestReplace`.
 - Multiple carets (`ged/multi.go`): `TestMultiCursorCommands` / `TestMultiCursorTypeUndo` / `TestMultiCursorCopyPaste` /
-  `TestSelectNextAddsCursor` / `TestSelectLargerSmaller` / `TestManipLines` / `TestCaseFuncs` / `TestFindInSelection` /
+  `TestSelectNextAddsCursor` / `TestSelectLargerSmaller` / `TestManipLines` / `TestCaseConversions` / `TestFindInSelection` /
   `TestNextChange`.
 
 `internal/docs`: `TestHunkTracker` (the editor change bar's hunks), `TestDiffRevs` / `TestModelFollowsEdits` /

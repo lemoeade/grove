@@ -98,7 +98,7 @@ func TestEditKeepsLinesBelow(t *testing.T) {
 	oldLines := slices.Clone(lines)
 	newBuf := text.NewBuffer(strings.Join(lines, "\n"))
 	df := NewDiff()
-	df.Set(1, func() ([]string, []string) { return oldLines, linesOf(newBuf) }, lang)
+	df.Set(1, func() ([]string, []string) { return oldLines, text.Lines(newBuf) }, lang)
 	df.stateAt(0, len(oldLines))
 	df.stateAt(1, len(oldLines))
 	for i := range 30 {

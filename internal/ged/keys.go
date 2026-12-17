@@ -93,7 +93,19 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 	case blockCmd(cmd):
 		ok = d.eachBlock(cmd, g, s)
 	case cursorCmd(cmd):
+		// 往前、往后删的先都按现在的字算好删到哪、并掉重叠的：一个个删的话，后做的会照已经删过的字算，删到别的词、别的行
+		if _, ok := d.deleteEnd(cmd, c); ok {
+			all, prim := d.cursors()
+			for i, c := range all {
+				if c.empty() {
+					all[i].b, _ = d.deleteEnd(cmd, c.b)
+				}
+			}
+			d.place(all, prim)
+		}
+		y := d.ScrollY
 		d.eachCursor(s, func(int) {
+			d.ScrollY = y // 翻页的命令跟着滚：几个光标只滚一次
 			if d.runEdit(cmd, d.sel.b, g, s) {
 				ok = true
 			}
@@ -267,7 +279,11 @@ func (r command) delete() bool {
 		case d.inPair(c):
 			d.replace(s, d.left(c), d.right(c), "", editOther)
 		default:
-			d.replace(s, d.left(c), c, "", editDeleting)
+			from := d.left(c)
+			if r, w := utf8.DecodeLastRuneInString(d.lines[1][c.line][:c.off]); unicode.IsMark(r) && !unicode.Is(unicode.Variation_Selector, r) {
+				from = pos{c.line, c.off - w} // 组合记号一个个删，和系统、VS Code 一样
+			}
+			d.replace(s, from, c, "", editDeleting)
 		}
 	case editor.Delete:
 		if !d.sel.empty() {
@@ -275,41 +291,45 @@ func (r command) delete() bool {
 		} else {
 			d.replace(s, c, d.right(c), "", editDeleting)
 		}
-	case editor.DeleteWordLeft, editor.DeleteSubwordLeft:
-		d.deleteTo(s, d.wordLeft(c))
-	case editor.DeleteWordRight, editor.DeleteSubwordRight:
-		d.deleteTo(s, d.wordRight(c))
-	case editor.DeleteToLineStart:
-		d.deleteTo(s, pos{c.line, 0})
-	case editor.DeleteToLineEnd:
-		d.deleteTo(s, pos{c.line, len(d.lines[1][c.line])})
-	case editor.CutToLineEnd: // ⌃K：剪到行尾，已经在行尾时剪掉换行
-		r.cut()
 	default:
-		return false
+		to, ok := d.deleteEnd(r.cmd, c)
+		if !ok {
+			return false
+		}
+		if d.sel.empty() {
+			d.sel = selection{side: 1, a: c, b: to}
+		}
+		if t := d.Selected(); r.cmd == editor.CutToLineEnd && s.Copy != nil && t != "" {
+			if d.inMulti { // 几个光标时先攒着，做完一起放进剪贴板
+				d.cutParts = append(d.cutParts, t)
+			} else {
+				s.Copy(t)
+			}
+		}
+		d.typeText(s, "", editOther)
 	}
 	return true
 }
 
-// cut 把选中的字（没选时从光标到行尾，已经在行尾时是换行）剪进剪贴板；几个光标时先攒着（cutParts）。
-func (r command) cut() {
-	d, c, s := r.d, r.c, r.s
-	e := pos{c.line, len(d.lines[1][c.line])}
-	if c == e {
-		e = d.right(c)
-	}
-	if !d.sel.empty() {
-		c, e = d.sel.span()
-	}
-	if s.Copy != nil && c != e {
-		d.sel = selection{side: 1, a: c, b: e}
-		if d.inMulti {
-			d.cutParts = append(d.cutParts, d.Selected())
-		} else {
-			s.Copy(d.Selected())
+// deleteEnd 是没选字时从 c 往前、往后删的命令删到哪；别的命令 ok 为 false。
+func (d *diffLayer) deleteEnd(cmd editor.Command, c pos) (to pos, ok bool) {
+	end := pos{c.line, len(d.lines[1][c.line])}
+	switch cmd {
+	case editor.DeleteWordLeft, editor.DeleteSubwordLeft:
+		return d.wordLeft(c), true
+	case editor.DeleteWordRight, editor.DeleteSubwordRight:
+		return d.wordRight(c), true
+	case editor.DeleteToLineStart:
+		return pos{c.line, 0}, true
+	case editor.DeleteToLineEnd:
+		return end, true
+	case editor.CutToLineEnd: // ⌃K：剪到行尾，已经在行尾时剪掉换行
+		if c == end {
+			end = d.right(c)
 		}
+		return end, true
 	}
-	d.replace(s, c, e, "", editOther)
+	return c, false
 }
 
 // line 按行改：换行、缩进、挪行、复制行、删行……。
@@ -355,15 +375,6 @@ func (r command) line() bool {
 		return false
 	}
 	return true
-}
-
-// deleteTo 删光标到 p 之间的字（有选中的字时删选中的）。
-func (d *Diff) deleteTo(s *Style, p pos) {
-	if !d.sel.empty() {
-		d.typeText(s, "", editOther)
-		return
-	}
-	d.replace(s, d.sel.b, p, "", editOther)
 }
 
 // paragraph 是往上 / 下（dir）到下一个空行（没有就到头）。
@@ -526,7 +537,7 @@ func (d *Diff) duplicateLines(s *Style, down bool) {
 }
 
 // joinLines 把光标那一行和下一行（选了几行时是选中的几行）接成一行，和文件标签的编辑器一样：下一行开头的空白
-// 换成一个空格（右括号前、左括号后不加），两行都是行注释时去掉下一行的注释记号。光标放在接缝处。
+// 换成一个空格（空行后、右括号前、左括号后不加），两行都是行注释时去掉下一行的注释记号。光标放在头一个接缝处。
 func (d *Diff) joinLines(s *Style) {
 	l0, l1 := d.lineSpan()
 	lines := d.lines[1]
@@ -539,7 +550,7 @@ func (d *Diff) joinLines(s *Style) {
 		comment = d.lang.LineComment
 	}
 	t := lines[l0]
-	at := 0
+	at := len(strings.TrimRight(t, " \t"))
 	for _, next := range lines[l0+1 : l1+1] {
 		rest := strings.TrimLeft(next, " \t")
 		cur := strings.TrimRight(t, " \t")
@@ -547,11 +558,8 @@ func (d *Diff) joinLines(s *Style) {
 			rest = strings.TrimLeft(rest[len(comment):], " \t")
 		}
 		sep := " "
-		if rest == "" || strings.HasPrefix(rest, ")") || strings.HasPrefix(rest, "]") || strings.HasSuffix(cur, "(") || strings.HasSuffix(cur, "[") {
+		if cur == "" || rest == "" || strings.HasPrefix(rest, ")") || strings.HasPrefix(rest, "]") || strings.HasSuffix(cur, "(") || strings.HasSuffix(cur, "[") {
 			sep = ""
-		}
-		if at == 0 {
-			at = len(cur)
 		}
 		t = cur + sep + rest
 	}
@@ -563,12 +571,11 @@ func (d *Diff) joinLines(s *Style) {
 // transpose 把光标两边的字对调（在行尾时对调前面两个），光标往后一个。
 func (d *Diff) transpose(s *Style, c pos) {
 	t := d.lines[1][c.line]
-	_, w := utf8.DecodeRuneInString(t)
-	if !d.sel.empty() || len(t) <= w || c.off == 0 {
-		return
-	}
-	if c.off == len(t) {
+	if c.off > 0 && c.off == len(t) {
 		c = d.left(c)
+	}
+	if !d.sel.empty() || c.off == 0 {
+		return
 	}
 	l := d.left(c)
 	r := d.right(c)

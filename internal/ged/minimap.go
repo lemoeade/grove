@@ -205,11 +205,3 @@ func (mm *minimap) input(ev InputEvent, g geom) (took, handled bool) {
 	}
 	return false, false
 }
-
-// Minimap 是小地图在本地坐标里的位置（没有时 W 为 0）。给测试用。
-func (d *Diff) Minimap() wui.Rect {
-	if d.w <= 0 {
-		return wui.Rect{}
-	}
-	return d.geomNow(&d.style).mm
-}

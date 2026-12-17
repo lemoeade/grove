@@ -16,7 +16,8 @@ type braceLang struct {
 	ppIf     bool // 只有 #if / #elseif / #else / #endif 是（Swift：#Preview { 之类是代码）
 }
 
-// frameKind 是花括号里的那一层是什么：打开时入栈，关上时出栈。
+// frameKind 是花括号里的那一层是什么：打开时入栈，关上时出栈。文件或命名空间那一层上不认识的块（extern "C" {、宏后面的块）
+// 不入栈：里面照常认，父节点是它外面那一层的。
 type frameKind int
 
 const (
@@ -24,7 +25,6 @@ const (
 	frameType                    // 类、结构体、extension……：里面认成员，别的花括号块（属性、初始化块）不看
 	frameNS                      // 命名空间：和文件那一层一样
 	frameOpaque                  // 不认识的块，在类型或函数里：里面不看
-	frameClear                   // 不认识的块，在文件或命名空间那一层（extern "C" {、宏后面的块）：照常认、父节点往外找
 )
 
 type frame struct {
@@ -128,17 +128,15 @@ func (p *braceParser) preprocessor(raw, trimmed string) bool {
 
 // scope 是现在能不能认符号；能的话父节点是谁（-1 为顶层），它是不是类型。
 func (p *braceParser) scope() (ok bool, parent int, inType bool) {
-	for _, f := range slices.Backward(p.stack) {
-		switch f.kind {
-		case frameClear:
-			continue
-		case frameFunc, frameOpaque:
-			return false, -1, false
-		default:
-			return true, f.node, f.kind == frameType
-		}
+	if len(p.stack) == 0 {
+		return true, -1, false
 	}
-	return true, -1, false
+	switch f := p.stack[len(p.stack)-1]; f.kind {
+	case frameFunc, frameOpaque:
+		return false, -1, false
+	default:
+		return true, f.node, f.kind == frameType
+	}
 }
 
 // declare 认第 i 行上的符号：马上放进大纲，或者等它的 {。
@@ -197,8 +195,10 @@ func (p *braceParser) waiting() bool {
 
 // open 是遇到了一个 {：等着的那个符号的，或者不认识的块的。
 func (p *braceParser) open() {
-	f := frame{frameOpaque, -1, p.depth + 1}
-	if p.waiting() {
+	waiting := p.waiting()
+	p.depth++
+	f := frame{frameOpaque, -1, p.depth}
+	if waiting {
 		if p.pend.node < 0 {
 			p.pend.node = p.emit(p.pend)
 		}
@@ -213,10 +213,9 @@ func (p *braceParser) open() {
 		}
 		p.pend = nil
 	} else if ok, _, inType := p.scope(); ok && !inType {
-		f.kind = frameClear
+		return
 	}
 	p.stack = append(p.stack, f)
-	p.depth++
 }
 
 // close 是在第 i 行遇到了一个 }：关上的那几层的符号到这一行为止。

@@ -352,6 +352,9 @@ func (d *Diff) update(old, new []string) bool {
 		return false
 	}
 	d.lines = [2][]string{old, new}
+	if len(before) > 0 && (len(before) > 1 || before[0] != "") { // 原来是空的：光标留在开头
+		d.follow(changeOf(before, new).mapOutside)
+	}
 	if keep {
 		d.pending = append(d.pending, d.touch(diffSpan(before, new)))
 		d.flush()
