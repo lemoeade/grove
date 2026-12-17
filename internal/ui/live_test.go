@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
-	"os"
 	"testing"
 	"time"
 
@@ -40,12 +39,6 @@ func TestLive(t *testing.T) {
 	a.Fail("坏了", errors.New("不行"))
 	tt.Frame()
 	mustText(t, tt, "坏了")
-	if p := os.Getenv("LIVE_PNG"); p != "" {
-		tt.Advance(time.Second)
-		f, _ := os.Create(p)
-		png.Encode(f, tt.Image())
-		f.Close()
-	}
 	mustClick(t, tt, i18n.T("好"))
 	if tt.HasText("坏了") {
 		t.Errorf("点了好对话框还在：%q", tt.Texts())

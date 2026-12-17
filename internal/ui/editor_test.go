@@ -122,7 +122,7 @@ func TestFilesAndEditor(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyS)
 	tt.Frame()
 	data, _ := os.ReadFile(filepath.Join(root, "a.txt"))
-	if !strings.HasPrefix(string(data), "新第 1 行\n") || d.Modified() {
+	if !strings.HasPrefix(string(data), "新第 1 行\n") || d.Modified() || tt.HasText("未保存 · ⌘S") {
 		t.Fatalf("⌘S 没写盘: modified=%v 文件开头 %q", d.Modified(), string(data[:min(20, len(data))]))
 	}
 	wait("保存后重读状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 1 })

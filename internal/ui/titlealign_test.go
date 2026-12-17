@@ -95,13 +95,6 @@ func TestTitleBarAlign(t *testing.T) {
 		}
 	}
 	crumbGap(img, 20)
-	defer func() {
-		uitest.Settings(a).TreeIconsPlain = true
-		a.Prefs().SettingsChanged()
-		tt.Frame()
-		tt.Frame()
-		crumbGap(tt.Image(), 90)
-	}()
 
 	// 别的横条：没有红绿灯，按自己的中线
 	tab, _ := tt.Find("标签 a.txt")
@@ -123,6 +116,12 @@ func TestTitleBarAlign(t *testing.T) {
 			t.Errorf("%s 没对齐中线 %.1f：%s", row.name, row.mid, desc)
 		}
 	}
+
+	uitest.Settings(a).TreeIconsPlain = true // 线形图标
+	a.Prefs().SettingsChanged()
+	tt.Frame()
+	tt.Frame()
+	crumbGap(tt.Image(), 90)
 }
 
 // 状态栏两头和上面那一列的内容齐：左边第一个字和侧栏头部的"仓库"一条竖线，右边最后一个字的右缘和右栏卡片里

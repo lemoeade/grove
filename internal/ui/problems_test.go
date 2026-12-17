@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -15,99 +14,9 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 问题列表单独画一块（在底栏里、连着状态栏的见 TestProblemsPanel）：两个仓库的按 仓库 → 文件 → 行 排；单击开到那一行
-// （预览标签）、选中它，双击固定；点已经选着的那行也再开一次；↓ 换一条；仓库换了顺序马上重排、选中的还是那一条；
-// 都没有了写"没有问题"。
-func TestProblemRows(t *testing.T) {
-	r1 := testutil.NewRepo(t, "shop")
-	r1.Write("cart.go", "package shop\n\nfunc Add(x int) {\n\tvar unused int\n}\n")
-	r1.Write("main.go", "package shop\nvar shadow = 1\n")
-	r1.Commit("base")
-	r2 := testutil.NewRepo(t, "lib")
-	r2.Write("util.go", "package lib\n")
-	r2.Commit("base")
-	a, main, wait := newUI(t, testutil.Workspace(t, r1.Root, r2.Root), "")
-	s := uitest.Settings(a)
-	s.Shell = "/bin/sh"
-	s.Linters = map[string]string{"Go": "printf 'cart.go:4:6: declared and not used: unused\\nmain.go:2:5: warning: shadow\\nutil.go:1:1: note: just a note\\n'; exit 1"}
-	shop, lib := a.RepoFor(r1.Root), a.RepoFor(r2.Root)
-	sel := func() *int { return a.ListSel(app.ListProblems, nil) }
-	tt := newTester(t, func() {
-		live(nil, nil, func(*winHook) {
-			observe(wui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-				problemsPanel(s, wsOf(a.W, a.Ws), sel, a.Probs())
-			}))
-		})
-	}, 700, 300)
-	tt.Frame()
-	mustText(t, tt, "没有问题")
-
-	for _, f := range []struct {
-		r   *app.Repo
-		rel string
-	}{{shop, "main.go"}, {lib, "util.go"}} {
-		d := a.Ed().OpenFile(f.r, f.rel, true)
-		wait("读好 "+f.rel, func() bool { return uitest.Ready(d) })
-		a.Probs().Lint(d)
-		wait("检查完", func() bool { return len(a.Probs().LintRunning()) == 0 })
-	}
-	tt.Frame()
-	unused, shadow, note := "declared and not used: unused", "shadow", "just a note"
-	order := func(want ...string) {
-		t.Helper()
-		y := float32(-1)
-		for _, w := range want {
-			b, ok := tt.Find(w)
-			if !ok || b.Y <= y {
-				t.Fatalf("%q 该在前一条下面（%v %+v）：%q", w, ok, b, tt.Texts())
-			}
-			y = b.Y
-		}
-	}
-	order(unused, shadow, note)
-	mustText(t, tt, "shop · cart.go:4:6")
-
-	mustClickRow(t, tt, unused)
-	wait("开到 cart.go", func() bool { d := a.Ed().CurrentDoc(); return uitest.Rel(d) == "cart.go" && uitest.Ready(d) })
-	d := a.Ed().CurrentDoc()
-	if p := d.CaretPos(); p != (text.Pos{Line: 3, Col: 5}) || uitest.Pinned(d) || *sel() != 0 {
-		t.Errorf("单击：光标 %+v，固定 %v，选中第 %d 条", p, uitest.Pinned(d), *sel())
-	}
-	a.Ed().OpenFile(lib, "util.go", true)
-	tt.Advance(1e9) // 和上一次点隔开，不算双击
-	mustClickRow(t, tt, unused)
-	if got := uitest.Rel(a.Ed().CurrentDoc()); got != "cart.go" {
-		t.Errorf("点已经选着的那行该再开一次，现在是 %s", got)
-	}
-	tt.Key(0, wui.KeyDown)
-	if got := uitest.Rel(a.Ed().CurrentDoc()); got != "main.go" || *sel() != 1 {
-		t.Errorf("↓ 该到 main.go 那条：%s，第 %d 条", got, *sel())
-	}
-
-	a.Repos().MoveRepo(lib, 0)
-	tt.Frame()
-	order(note, unused, shadow)
-	if *sel() != 2 {
-		t.Errorf("换了顺序，选中的该还是 shadow 那条：第 %d 条", *sel())
-	}
-
-	tt.Advance(1e9)
-	at, _ := tt.Find(unused)
-	tt.ClickCount(at.Center(), 2)
-	if d := a.Ed().CurrentDoc(); uitest.Rel(d) != "cart.go" || !uitest.Pinned(d) {
-		t.Errorf("双击该固定：%s %v", uitest.Rel(d), uitest.Pinned(d))
-	}
-	if u := tt.Untracked(); len(u) > 0 {
-		t.Errorf("没登记的读：%q", u)
-	}
-	a.Probs().ClearProblems()
-	main.Frame()
-	tt.Frame()
-	mustText(t, tt, "没有问题")
-}
-
 // 问题面板（临时仓库，检查命令是 shell 一行）：两个仓库的问题一起列、按 仓库 → 文件 → 行 排；底栏标签和状态栏数
-// 错误 + 警告（提示不算）；单击开到那一行（预览标签）、编辑器里有诊断，双击固定；⇧⌘M 开关问题页；编辑器右键“检查”；清空。
+// 错误 + 警告（提示不算）；单击开到那一行（预览标签）、编辑器里有诊断，点已经选着的那行也再开一次，↓ 换一条，
+// 双击固定；仓库换了顺序马上重排、选中的还是那一条；⇧⌘M 开关问题页；清空。
 func TestProblemsPanel(t *testing.T) {
 	r1 := testutil.NewRepo(t, "shop")
 	r1.Write("cart.go", "package shop\n\nfunc Add(x int) {\n\tvar unused int\n}\n")
@@ -197,6 +106,21 @@ func TestProblemsPanel(t *testing.T) {
 		d := a.Ed().CurrentDoc()
 		return d != nil && uitest.Rel(d) == "cart.go"
 	})
+	tt.Key(0, wui.KeyDown)
+	tt.Frame()
+	sel := func() int { return *a.ListSel(app.ListProblems, nil) }
+	if got := uitest.Rel(a.Ed().CurrentDoc()); got != "main.go" || sel() != 1 {
+		t.Errorf("↓ 该到 main.go 那条：%s，第 %d 条", got, sel())
+	}
+	a.Repos().MoveRepo(lib, 0)
+	tt.Frame()
+	if sel() != 2 {
+		t.Errorf("换了顺序，选中的该还是 shadow 那条：第 %d 条", sel())
+	}
+	a.Repos().MoveRepo(lib, 1)
+	tt.Move(0, 0) // 停着的那行会出提示，字和行里的一样
+	tt.Advance(time.Second)
+	tt.Frame()
 	at, ok := tt.Find("declared and not used: unused")
 	if !ok {
 		t.Fatal("行没了")
@@ -204,8 +128,12 @@ func TestProblemsPanel(t *testing.T) {
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.ClickAt(at.X+at.W/2, at.Y+at.H/2)
 	tt.Frame()
-	if !uitest.Pinned(a.Ed().CurrentDoc()) {
-		t.Error("双击没固定")
+	if d := a.Ed().CurrentDoc(); uitest.Rel(d) != "cart.go" || !uitest.Pinned(d) {
+		t.Errorf("双击该固定：%s %v", uitest.Rel(d), uitest.Pinned(d))
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("没登记的读：%q", u)
 	}
 
 	tt.Key(wui.Shift|wui.Cmd, wui.KeyM)

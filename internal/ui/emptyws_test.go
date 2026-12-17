@@ -14,8 +14,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 第一次用（空 state、没给工作区）是空工作区：标题栏、侧栏都写"没有打开的工作区"（别的页和右栏见 TestEmptyWorkspacePages），
-// 侧栏两个按钮走系统的打开面板（测试里换掉）；面板取消了什么都不变，选了文件夹就换过去、文件树里有它。
+// 第一次用（空 state、没给工作区）是空工作区：标题栏、侧栏的文件、搜索、Git 三页和右栏都写"没有打开的工作区"，
+// 三页都有的两个按钮走系统的打开面板（测试里换掉）；面板取消了什么都不变，选了文件夹就换过去、文件树里有它。
 // 底栏的终端不画（画了会起 shell），家目录的终端见 app 的 TestStartEmpty。
 func TestEmptyWorkspace(t *testing.T) {
 	a, tt, wait := newUI(t, "", termState(t, false))
@@ -57,12 +57,23 @@ func TestEmptyWorkspace(t *testing.T) {
 	}
 	uitest.SetRightBar(a, false)
 	tt.Frame()
-	base := count() // 标题栏按钮（标签和文字）、侧栏
-	if base < 2 {
-		t.Errorf("标题栏和侧栏应都写%q，有 %d 处", none, base)
+	const base = 3 // 标题栏、侧栏、主区
+	for _, mode := range []string{workspace.ModeSearch, workspace.ModeGit, workspace.ModeFiles} {
+		a.Ed().ShowSidebar(mode)
+		tt.Frame()
+		if count() != base {
+			t.Errorf("侧栏 %s：标题栏、侧栏和主区应都写%q，有 %d 处", mode, none, count())
+		}
+		mustText(t, tt, i18n.T("打开文件夹…"))
+		mustText(t, tt, i18n.T("打开工作区文件…"))
 	}
-	mustText(t, tt, i18n.T("打开文件夹…"))
-	mustText(t, tt, i18n.T("打开工作区文件…"))
+	uitest.SetRightBar(a, true)
+	tt.Frame()
+	if count() != base+1 {
+		t.Errorf("右栏也应写%q，一共 %d 处", none, count())
+	}
+	uitest.SetRightBar(a, false)
+	tt.Frame()
 	if _, ok := tt.Find(app.Tip(i18n.T("添加仓库…"), "repo.add")); ok {
 		t.Error("空工作区的侧栏不该有添加仓库的 +")
 	}
@@ -89,39 +100,5 @@ func TestEmptyWorkspace(t *testing.T) {
 	}
 	if _, ok := tt.Find("solo（仓库）"); !ok {
 		t.Error("文件树里没有仓库 solo")
-	}
-}
-
-// 空工作区时侧栏的文件、搜索、Git 三页和右栏都写"没有打开的工作区"，三页都有两个打开按钮。
-func TestEmptyWorkspacePages(t *testing.T) {
-	a, tt, _ := newUI(t, "", termState(t, false))
-	none := i18n.T("没有打开的工作区")
-	count := func() int {
-		n := 0
-		for _, s := range tt.Texts() {
-			if s == none {
-				n++
-			}
-		}
-		return n
-	}
-
-	a.Start()
-	uitest.SetRightBar(a, false)
-	tt.Frame()
-	base := count() // 标题栏按钮（标签和文字）、侧栏和主区
-	for _, mode := range []string{workspace.ModeFiles, workspace.ModeSearch, workspace.ModeGit} {
-		a.Ed().ShowSidebar(mode)
-		tt.Frame()
-		if base < 2 || count() != base {
-			t.Errorf("侧栏 %s：标题栏和侧栏应都写%q，有 %d 处（文件页 %d 处）", mode, none, count(), base)
-		}
-		mustText(t, tt, i18n.T("打开文件夹…"))
-		mustText(t, tt, i18n.T("打开工作区文件…"))
-	}
-	uitest.SetRightBar(a, true)
-	tt.Frame()
-	if count() != base+1 {
-		t.Errorf("右栏也应写%q，一共 %d 处", none, count())
 	}
 }
