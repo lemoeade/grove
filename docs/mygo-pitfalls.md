@@ -552,7 +552,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   The index version of a file is `:0:path` (`indexSpec`): in `:path`, a name starting with `1:` reads as a conflict stage.
 - git treats ignored files as expendable: `git switch`, `git merge` and `git reset --hard` replace an ignored `.env` without a word when the target has one.
   Switching passes `--no-overwrite-ignore` (`switchArgs`, `TestSwitchKeepsIgnored`), a hard reset names the files in its question (`TestHardResetOverUntracked`); `git merge` only honours the flag for fast-forwards,
-  so merging, rebasing, cherry-picking and reverting look for such files first (`keepsIgnored`, `TestMergeKeepsIgnored`). `git pull` isn't covered: what it brings is only known once it has fetched.
+  so merging, rebasing, cherry-picking and reverting look for such files first (`keepsIgnored`, `TestMergeKeepsIgnored`). `git pull` fetches and merges in one go, with no moment to look, so Grove runs the two halves itself (`pullOp`, `git.AfterFetch`, `TestPullKeepsIgnored`).
 - The user's git config changes what `git log` prints: `log.showSignature` puts lines before the hash, `i18n.logOutputEncoding` changes the encoding. `git.Run` overrides them (`readConfig`); add to that list when parsing something new.
 - `git worktree prune --dry-run -v` writes what it would prune to stderr: `git.Run` only takes stdout, which is empty, so `PruneList` uses `RunOp` (combined output).
   Always pass `--porcelain -z` to `worktree list` (paths can contain spaces and newlines), and skip unknown keys when parsing (future git versions will add more).

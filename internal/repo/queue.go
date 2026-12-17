@@ -18,6 +18,9 @@ type Op struct {
 	// Check 有的话在排到它、命令跑之前（后台）先跑：返回错误就不跑命令，当作这条失败了。用来核对确认之后、排队期间
 	// 可能变了的东西（stash@{n} 还指着那条贮藏、HEAD 还是问的时候那个）
 	Check func(ctx context.Context, root string) error
+	// Rest 有的话在命令成功之后（后台）跑：返回接着要跑的那条命令的参数，两条算一条；返回错误就不跑了，当作这条失败了。
+	// 拉取用它在抓取和合并之间核对（git.AfterFetch）
+	Rest func(ctx context.Context, root string) ([]string, error)
 
 	cancel context.CancelFunc
 }

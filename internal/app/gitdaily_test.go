@@ -432,6 +432,52 @@ func TestMergeKeepsIgnored(t *testing.T) {
 	}
 }
 
+// 拉取带来一个这里忽略着的文件：git pull 不说一声就盖掉，所以抓完先核对。三种拉取方式、同步和全部拉取都停下来，文件原样；
+// 挪开了再拉就拉下来，reflog 里照样是 pull。
+func TestPullKeepsIgnored(t *testing.T) {
+	repo := testutil.NewRepo(t, "pull")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("c1")
+	repo.Write(".gitignore", "*.env\n")
+	repo.Commit("c2")
+	bareRemote(t, repo)
+	repo.Write(".env", "KEY=例子\n")
+	repo.Git("add", "-f", ".env")
+	repo.Commit("加了 .env")
+	repo.Git("push", "-q", "origin", "main")
+	repo.Git("reset", "-q", "--hard", "HEAD~1")
+	repo.Write(".env", "KEY=真的\n")
+	a, r, wait := dailyApp(t, repo)
+	head := r.Extra.Head
+	for _, mode := range []string{"", "merge", "rebase"} {
+		a.W.Shared.Settings.PullMode = mode
+		for _, cmd := range []string{"git.pull", "git.sync", "git.pullAll"} {
+			a.Exec(cmd)
+			wait(cmd, func() bool { return idle(r)() && a.Ws.Net.Batch == nil })
+			why := a.Ws.Toast
+			if cmd != "git.pullAll" {
+				why = a.Win().AlertShown().Title + "：" + a.Win().AlertShown().Msg
+				a.Win().Dismiss(a.Win().Alerting())
+			}
+			if !strings.Contains(why, "失败") || cmd != "git.pullAll" && !strings.Contains(why, ".env") {
+				t.Errorf("%q %s 没说为什么：%q", mode, cmd, why)
+			}
+			if got := readFile(t, repo.Root, ".env"); got != "KEY=真的\n" || r.Extra.Head != head {
+				t.Fatalf("%q %s 没停下：.env 是 %q", mode, cmd, got)
+			}
+		}
+	}
+	a.W.Shared.Settings.PullMode = ""
+	if err := os.Rename(filepath.Join(repo.Root, ".env"), filepath.Join(repo.Root, "mine.env")); err != nil {
+		t.Fatal(err)
+	}
+	a.Exec("git.pull")
+	wait("拉取", func() bool { return idle(r)() && r.Extra.Head != head })
+	if got := repo.Git("reflog", "-1", "--format=%gs"); got != "pull --ff-only: Fast-forward" {
+		t.Errorf("reflog：%q", got)
+	}
+}
+
 // 要去的分支、提交里有一个这里忽略着的文件：git switch 默认不说一声就盖掉磁盘上的那份，这里要停下来，文件原样。
 func TestSwitchKeepsIgnored(t *testing.T) {
 	repo := testutil.NewRepo(t, "switch")

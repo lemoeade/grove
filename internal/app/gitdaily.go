@@ -219,10 +219,15 @@ func firstFew(names []string) string {
 func keepsIgnored(revs string) func(ctx context.Context, root string) error {
 	return func(ctx context.Context, root string) error {
 		if over, _ := git.AddOverwrites(ctx, root, revs); len(over) > 0 {
-			return humanErr(i18n.Tf("会盖掉没跟踪的文件（%s），这次没做；先把它们挪开", firstFew(over)))
+			return wouldOverwrite(over)
 		}
 		return nil
 	}
+}
+
+// wouldOverwrite 是会盖掉没跟踪的文件 over、所以没做的说明。
+func wouldOverwrite(over []string) error {
+	return humanErr(i18n.Tf("会盖掉没跟踪的文件（%s），这次没做；先把它们挪开", firstFew(over)))
 }
 
 // headMoved 是 verifyHead 对不上时的说明：要改写的不是点的时候看到的那个提交了。
@@ -321,7 +326,9 @@ func (om OpsMod) Sync(r *Repo) {
 	case Upstream(r) == "":
 		om.pushNow(r)
 	default:
-		om.RunOpThen(r, i18n.T("拉取"), func(string) { om.pushNow(r) }, PullArgs(om.a.W.Shared.Settings.PullMode)...)
+		o := om.pullOp()
+		o.Then = func(string) { om.pushNow(r) }
+		om.enqueue(r, o)
 	}
 }
 

@@ -87,12 +87,14 @@ func (om OpsMod) nextOp(r *Repo) {
 	}
 	up := om.a.W.Update
 	var ask *askOwner
-	var keep *git.Keep
-	env := o.Env
 	if opNeedsAskpass(o.Args) {
 		ask = om.askRegister(r, r.Name, up) // 跑起来时登记的凭据提示（askpass.go）
-		keep = ask.keep
-		env = append(askEnv(ask), o.Env...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
+	}
+	run := func(ctx context.Context, input string, args []string) (string, error) {
+		if ask != nil && opNeedsAskpass(args) {
+			return git.RunOpKeep(ctx, r.Root, input, append(askEnv(ask), o.Env...), ask.keep, args...) // 交互式变基的 GIT_SEQUENCE_EDITOR 之类接在后面
+		}
+		return git.RunOpKeep(ctx, r.Root, input, o.Env, nil, args...)
 	}
 	type opRun struct {
 		out   string
@@ -106,7 +108,15 @@ func (om OpsMod) nextOp(r *Repo) {
 				return opRun{}, err
 			}
 		}
-		out, err := git.RunOpKeep(ctx, r.Root, o.Input, env, keep, o.Args...)
+		out, err := run(ctx, o.Input, o.Args)
+		if err == nil && o.Rest != nil {
+			var rest []string
+			if rest, err = o.Rest(ctx, r.Root); err == nil {
+				var more string
+				more, err = run(ctx, "", rest)
+				out = strings.TrimLeft(out+"\n"+more, "\n")
+			}
+		}
 		o.Cancel()
 		var locks []string
 		if errors.Is(err, git.ErrCanceled) && !r.Gone() {
@@ -268,7 +278,7 @@ type Batch struct {
 	Stopped bool     // 用户点了停止：后面的不跑了
 
 	repos []*Repo
-	args  func(r *Repo) (args []string, skip string)
+	next  func(r *Repo) (o *Op, skip string)
 	op    *Op
 	ws    core.Scope
 }
@@ -278,22 +288,25 @@ func (om OpsMod) batchRunning() bool { return om.a.Ws.Net.Batch != nil }
 
 // FetchAll 是全部抓取：每个仓库 git fetch --prune。
 func (om OpsMod) FetchAll() {
-	om.runAll(i18n.T("抓取"), func(*Repo) ([]string, string) { return []string{"fetch", "--prune"}, "" })
+	om.runAll(i18n.T("抓取"), func(*Repo) (*Op, string) {
+		args := []string{"fetch", "--prune"}
+		return &Op{Label: i18n.T("抓取"), Cmd: opCmdLine(args), Args: args}, ""
+	})
 }
 
 // PullAll 是全部拉取：每个有上游分支的仓库按设置里的拉取方式拉（和单个仓库的拉取一样，默认 --ff-only）；
 // 没有上游的跳过。只快进、合并时改到同一个文件的 git 自己会拒绝，算失败；变基的会先贮藏（PullArgs），
 // 放回时有冲突的在汇总里点名。
 func (om OpsMod) PullAll() {
-	om.runAll(i18n.T("拉取"), func(r *Repo) ([]string, string) {
+	om.runAll(i18n.T("拉取"), func(r *Repo) (*Op, string) {
 		if Upstream(r) == "" {
 			return nil, i18n.T("没有上游分支，跳过")
 		}
-		return PullArgs(om.a.W.Shared.Settings.PullMode), ""
+		return om.pullOp(), ""
 	})
 }
 
-func (om OpsMod) runAll(label string, args func(r *Repo) ([]string, string)) {
+func (om OpsMod) runAll(label string, next func(r *Repo) (*Op, string)) {
 	if om.a.Ws.Net.Batch != nil {
 		om.a.Ws.Toast = i18n.Tf("正在全部%s（%d/%d）", om.a.Ws.Net.Batch.Label, om.a.Ws.Net.Batch.Done+1, om.a.Ws.Net.Batch.Total)
 		return
@@ -302,7 +315,7 @@ func (om OpsMod) runAll(label string, args func(r *Repo) ([]string, string)) {
 	if len(repos) == 0 {
 		return
 	}
-	b := &Batch{Label: label, Total: len(repos), repos: repos, args: args, ws: wsScope(om.a)}
+	b := &Batch{Label: label, Total: len(repos), repos: repos, next: next, ws: wsScope(om.a)}
 	om.a.Ws.Net.Batch = b
 	om.batchNext(b)
 }
@@ -314,7 +327,7 @@ func (om OpsMod) batchNext(b *Batch) {
 	}
 	for b.Done < b.Total {
 		r := b.repos[b.Done]
-		var args []string
+		var o *Op
 		skip := ""
 		switch {
 		case b.Stopped:
@@ -323,7 +336,7 @@ func (om OpsMod) batchNext(b *Batch) {
 		case r.Gone() || !slices.Contains(om.a.Ws.Repos, r):
 			skip = i18n.T("已经不在列表里，跳过")
 		default:
-			args, skip = b.args(r)
+			o, skip = b.next(r)
 		}
 		if skip != "" {
 			om.a.Log(r, i18n.Tf("全部%s", b.Label), skip, false)
@@ -332,7 +345,6 @@ func (om OpsMod) batchNext(b *Batch) {
 			continue
 		}
 		b.Cur = r
-		o := &Op{Label: b.Label, Cmd: opCmdLine(args), Args: args}
 		o.Done = func(out string, err error) {
 			if !b.ws.Alive() {
 				b.Cur, b.op = nil, nil

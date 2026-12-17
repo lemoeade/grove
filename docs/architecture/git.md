@@ -304,6 +304,13 @@ matches `app/i/page.tsx`.
   doesn't affect the rest, the status bar shows progress, and `StopBatch` stops the ones that haven't started.
 - Pull defaults to `--ff-only`; Settings can switch it to rebase or merge (`PullArgs`). Rebase runs as
   `pull --rebase --autostash`, because without it git refuses whenever anything is uncommitted, even unrelated files.
+- A pull is one `Op` that runs two commands (`pullOp`): `git fetch`, then `Op.Rest` (`git.AfterFetch`) looks at what came in and
+  names the rest. `git pull` goes straight on to merging and silently replaces an ignored file (`.env`) when the other side
+  added one with that name; in between, Grove checks for such files and stops. Usually the rest is `git merge` or `git rebase`
+  onto `@{upstream}`, so there is no second round trip. What only `git pull` takes care of goes back to `git pull` itself: no
+  commit yet, an upstream that is gone on the remote (merging the old remote branch would say "Already up to date"), an upstream
+  without a remote-tracking branch, and the options `pull.ff=false`, `pull.autostash` and `submodule.recurse`. The output
+  panel and the reflog say `git pull`.
 - When `--autostash` can't put the changes back cleanly (pull, rebase onto, interactive rebase), git still exits with 0,
   leaves conflict markers in the files and keeps the original changes as a stash. `opDone` looks for that in the output
   (`autostashKept`, which knows the wording from before and since git 2.55) and says so in an alert; Pull All names those
