@@ -184,7 +184,7 @@ func (e received) scroll() bool {
 func (e received) press() bool {
 	d, g := e.d, e.g
 	d.focus = true
-	d.goalX = -1
+	d.goalX, d.goals = -1, nil
 	d.hist.cut()
 	i := d.vp.rowAt(e.Y, g)
 	if d.plain && i >= 0 && e.pressGutter(d.row(i).New) {

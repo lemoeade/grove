@@ -475,3 +475,42 @@ func TestUndoSelectionSkipsOldSide(t *testing.T) {
 		t.Errorf("得到 %q", got)
 	}
 }
+
+// 几个光标上下挪、往下多加光标时各自记着自己那一列：穿过短的一行再回到长的一行还在那一列；收成一个以后照它自己的。
+// 翻页时几个光标都翻，只滚一页。
+func TestMultiCursorColumns(t *testing.T) {
+	g := geom{h: 400, lh: 20}
+	view := func(src string) (*Diff, *Style) {
+		d, s := cursorsState(t, src)
+		s.Code, s.Font = DefaultTheme(wui.LightTheme()), wui.Font{Family: "monospace", Size: 13}
+		return d, s
+	}
+	src := "abcd|ef\n\nabcdef\nab|cdef\n\nabcdef"
+	for _, c := range []struct {
+		name     string
+		cmds     []editor.Command
+		in, want string
+	}{
+		{"往下两行", []editor.Command{editor.MoveDown, editor.MoveDown}, src, "abcdef\n\nabcd|ef\nabcdef\n\nab|cdef"},
+		{"往下再收成一个", []editor.Command{editor.MoveDown, editor.Cancel, editor.MoveDown}, src, "abcdef\n\nabcdef\nabcdef\n\nab|cdef"},
+		{"往左以后重新记", []editor.Command{editor.MoveDown, editor.MoveUp, editor.MoveLeft, editor.MoveDown, editor.MoveDown}, src,
+			"abcdef\n\nabc|def\nabcdef\n\na|bcdef"},
+		{"往下加两个", []editor.Command{editor.AddCursorBelow, editor.AddCursorBelow}, "abcd|ef\n\nabcdef", "abcd|ef\n|\nabcd|ef"},
+		{"往上加两个", []editor.Command{editor.AddCursorAbove, editor.AddCursorAbove}, "abcdef\n\nabcd|ef", "abcd|ef\n|\nabcd|ef"},
+		{"加了再往下", []editor.Command{editor.AddCursorBelow, editor.MoveDown}, "abcd|ef\n\nabcdef", "abcdef\n|\nabcd|ef"},
+	} {
+		d, s := view(c.in)
+		for _, cmd := range c.cmds {
+			d.exec(cmd, d.sel.b, g, s)
+		}
+		if got := cursorsText(d); got != c.want {
+			t.Errorf("%s：得到 %q，要 %q", c.name, got, c.want)
+		}
+	}
+
+	d, s := view("a|\nb|" + strings.Repeat("\nx", 100))
+	d.exec(editor.MovePageDown, d.sel.b, g, s)
+	if got := d.Selections(); len(got) != 2 || got[0].BL != 18 || got[1].BL != 19 || d.ScrollY != 18*g.lh {
+		t.Errorf("翻一页：光标 %v，滚到 %v", got, d.ScrollY)
+	}
+}

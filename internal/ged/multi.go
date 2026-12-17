@@ -18,6 +18,7 @@ import (
 type multiState struct {
 	sel      selection     // 主光标
 	extra    []selection   // 别的光标（不含主光标）
+	goals    []float32     // 每个光标（按位置排）上下挪时停在的 x，-1 没记着；光标换过以后是 nil
 	inMulti  bool          // 正在一个个光标上做（命令看见的 d.sel 只是其中一个）
 	recs     []change      // inMulti 时在这个光标上改了哪些字
 	pending  []lineEdit    // 新的一边改了、别的还没跟上的（flush 用掉）：inMulti 时几个光标的攒在一起
@@ -126,7 +127,27 @@ func (d *editLayer) setCursors(all []selection, prim int) {
 
 func (d *editLayer) place(all []selection, prim int) {
 	all, prim = sortSels(all, prim)
-	d.sel, d.extra = all[prim], slices.Concat(all[:prim], all[prim+1:])
+	d.sel, d.extra, d.goals = all[prim], slices.Concat(all[:prim], all[prim+1:]), nil
+}
+
+// placeGoals 同 setCursors，goals 是 all 里每个光标上下挪时停在的 x（all、goals 都按位置排）。有并掉的就不记了。
+func (d *editLayer) placeGoals(all []selection, prim int, goals []float32) {
+	d.setCursors(all, prim)
+	d.goalX = goals[prim]
+	if len(d.extra)+1 == len(goals) {
+		d.goals = goals
+	}
+}
+
+// cursorGoals 是 n 个光标（按位置排）上下挪时停在的 x，没记着的是 -1。
+func (d *editLayer) cursorGoals(n int) []float32 {
+	switch n {
+	case 1:
+		return []float32{d.goalX}
+	case len(d.goals):
+		return slices.Clone(d.goals)
+	}
+	return slices.Repeat([]float32{-1}, n)
 }
 
 // clampCursors 在行变了、折叠了以后把光标们夹到现在的行里，到了一处的并成一个。
@@ -228,12 +249,13 @@ func (d *Diff) eachCursor(s *Style, f func(i int)) {
 		d.setCursors([]selection{d.sel}, 0)
 		return
 	}
+	goals := d.cursorGoals(len(all))
 	m := movedSels{all: all, upTo: make([]int, len(all))}
 	d.together(s, func() {
 		for i := len(all) - 1; i >= 0; i-- {
-			d.sel, d.goalX, d.recs = all[i], -1, d.recs[:0]
+			d.sel, d.goalX, d.recs = all[i], goals[i], d.recs[:0]
 			f(i)
-			all[i] = d.sel
+			all[i], goals[i] = d.sel, d.goalX
 			m.follow(d.recs, i, i)
 		}
 	})
@@ -243,7 +265,7 @@ func (d *Diff) eachCursor(s *Style, f func(i int)) {
 		s.Copy(strings.Join(d.cutParts, "\n"))
 		d.cutParts = nil
 	}
-	d.setCursors(all, prim)
+	d.placeGoals(all, prim, goals)
 }
 
 // together 让 f 里在几个光标上改的字合成一步撤销；都改完了视图才跟上（flush）。
@@ -337,7 +359,8 @@ func cursorCmd(cmd editor.Command) bool {
 		editor.SelectSubwordRight, editor.MoveLineStart, editor.SelectLineStart, editor.MoveLineEnd, editor.SelectLineEnd,
 		editor.MoveDocStart, editor.SelectDocStart, editor.MoveDocEnd, editor.SelectDocEnd, editor.MoveParagraphUp,
 		editor.SelectParagraphUp, editor.MoveParagraphDown, editor.SelectParagraphDown, editor.MoveToBracket,
-		editor.SelectToBracket, editor.SelectLine, editor.Backspace, editor.Delete, editor.DeleteWordLeft,
+		editor.SelectToBracket, editor.MovePageUp, editor.SelectPageUp, editor.MovePageDown, editor.SelectPageDown,
+		editor.SelectLine, editor.Backspace, editor.Delete, editor.DeleteWordLeft,
 		editor.DeleteSubwordLeft, editor.DeleteWordRight, editor.DeleteSubwordRight, editor.DeleteToLineStart,
 		editor.DeleteToLineEnd, editor.CutToLineEnd, editor.Newline, editor.NewlineBelow, editor.NewlineAbove,
 		editor.Transpose, editor.Tab, editor.Uppercase, editor.Lowercase, editor.TitleCase, editor.SnakeCase,
@@ -904,19 +927,18 @@ func (r command) sel() bool {
 		}
 	case editor.AddCursorAbove, editor.AddCursorBelow: // 最上 / 最下那个光标的上 / 下一行同一列处多加一个，新的是主光标
 		all, _ := d.cursors()
-		from, dir := all[len(all)-1], 1
+		goals := d.cursorGoals(len(all))
+		from, dir, at := len(all)-1, 1, len(all) // 照哪个光标加、新的排第几个
 		if cmd == editor.AddCursorAbove {
-			from, dir = all[0], -1
+			from, dir, at = 0, -1, 0
 		}
-		if t := from.b.line + dir; t < 0 || t >= len(d.lines[1]) {
+		c := all[from].b
+		if t := c.line + dir; t < 0 || t >= len(d.lines[1]) {
 			return true
 		}
-		keep, goal := d.sel, d.goalX
-		d.goalX = -1
-		d.vertical(from.b, dir, false, s)
-		all = append(all, d.sel)
-		d.sel, d.goalX = keep, goal
-		d.setCursors(all, len(all)-1)
+		d.goalX = goals[from]
+		d.vertical(c, dir, false, s)
+		d.placeGoals(slices.Insert(all, at, d.sel), at, slices.Insert(goals, at, d.goalX))
 	case editor.SplitSelectionIntoLines:
 		all, _ := d.cursors()
 		out := d.splitLines(all)

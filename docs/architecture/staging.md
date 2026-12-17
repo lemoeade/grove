@@ -362,7 +362,7 @@ over the line; `geom` splits the two sides by it, and the wrap width follows. It
   find bar, and the command goes to `Doc.Run`, which without a view handles only Undo / Redo / Select All.
 - Replace: `Find.Replace` / `With` is the row below the find bar (only present when editable); `edit.replace` (⌥⌘F,
   `replaceIn`) opens `Search().OpenReplace`; `ReplaceOne` replaces only the current match on the new side (jumping first if the
-  current one is on the old side), and `ReplaceAll` is a single `rewriteLines`. `ReplaceAll` replaces exactly what Find
+  current one is on the old side), and `ReplaceAll` is a single `replace` from the first match to the last. `ReplaceAll` replaces exactly what Find
   matches: only inside the scope when Find in Selection is on (the scope's end moves with the replaced text), and only in a
   line's first `lineMax` (4000) bytes, which is all Find sees; it isn't limited by `findMax`.
 - Closing the find bar forgets the query and matches; otherwise every later edit would search the whole file again for a

@@ -94,14 +94,18 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 		ok = d.eachBlock(cmd, g, s)
 	case cursorCmd(cmd):
 		// 往前、往后删的先都按现在的字算好删到哪、并掉重叠的：一个个删的话，后做的会照已经删过的字算，删到别的词、别的行
-		all, prim := d.cursors()
-		for i, c := range all {
-			if to, ok := d.deleteEnd(cmd, c.b); ok && c.empty() {
-				all[i].b = to
+		if _, ok := d.deleteEnd(cmd, c); ok {
+			all, prim := d.cursors()
+			for i, c := range all {
+				if c.empty() {
+					all[i].b, _ = d.deleteEnd(cmd, c.b)
+				}
 			}
+			d.place(all, prim)
 		}
-		d.place(all, prim)
+		y := d.ScrollY
 		d.eachCursor(s, func(int) {
+			d.ScrollY = y // 翻页的命令跟着滚：几个光标只滚一次
 			if d.runEdit(cmd, d.sel.b, g, s) {
 				ok = true
 			}

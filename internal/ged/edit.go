@@ -57,7 +57,7 @@ func (d *Diff) moveTo(p pos, extend bool) {
 	} else {
 		d.sel = selection{side: 1, a: p, b: p}
 	}
-	d.side, d.goalX, d.reveal = 1, -1, true
+	d.side, d.goalX, d.goals, d.reveal = 1, -1, nil, true
 	d.hist.cut()
 }
 
