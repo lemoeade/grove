@@ -289,9 +289,12 @@ between the confirmation and the run: stash pop / drop (`stashCheck`) verify `st
 hash, and interactive rebase (`rebaseCheck`) verifies HEAD is still the wizard's and nothing is in progress. Amend, undo
 and reset verify HEAD is the commit that was shown (`verifyHead`), a hard reset also that no tracked file has changes the
 question didn't count (`noNewChanges`), and Force Push that the remote branch hasn't moved since (a fetch in between would
-satisfy `--force-with-lease`). Staging verifies there are no conflicts that weren't there when it was clicked
-(`noNewConflicts`): behind a pull that stops on one, `git add` would mark it resolved, markers included. Stash apply
-uses the stash's hash instead of `stash@{n}`, so a shifted list can't make it apply another stash.
+satisfy `--force-with-lease`). Force Push also spells out the branch and where it goes (`Branch.Push`, git's `%(push)`),
+the same as in its question: a bare `git push` would follow `push.default=matching`, `remote.*.push` or
+`remote.pushDefault` and overwrite other branches too, or push to another remote than the upstream's. Staging verifies
+there are no conflicts that weren't there when it was clicked (`noNewConflicts`): behind a pull that stops on one,
+`git add` would mark it resolved, markers included. Stash apply uses the stash's hash instead of `stash@{n}`, so a
+shifted list can't make it apply another stash.
 
 File paths go after `onPaths`, which adds `--literal-pathspecs`: otherwise `app/[id]/page.tsx` is a wildcard that also
 matches `app/i/page.tsx`. Ten thousand selected files don't fit on a command line (macOS allows 1 MB, arguments and

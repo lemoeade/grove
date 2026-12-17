@@ -294,23 +294,33 @@ func (om OpsMod) UndoCommit(r *Repo) {
 }
 
 // PushForce 强制推送当前分支（git push --force-with-lease），先问：远程分支自从上次抓取后被别人推过就会被拒绝。
-// lease 照跑的时候抓到的算：问着的时候（或排在前面的）又抓取了，新抓到的别人的提交它拦不住，所以跑之前核对上游还是问的时候那个。
+// 写明推哪个分支到哪：只写 git push 的话，push.default=matching、remote.*.push 会连别的改写过的分支一起盖掉。
+// lease 照跑的时候抓到的算：问着的时候（或排在前面的）又抓取了，新抓到的别人的提交它拦不住，所以跑之前核对远程分支还是问的时候那个。
 func (om OpsMod) PushForce(r *Repo) {
 	if om.Blocked(PushForceWhy(r)) {
 		return
 	}
 	upstream := Upstream(r)
 	b, _ := CurrentBranch(r)
+	args, to := []string{"push", "--force-with-lease"}, upstream
+	if b.Push != "" { // 空是 git 自己会拒绝的（上游不同名）：让它说为什么
+		to = b.Push
+		remote, branch := splitRemote(r, to)
+		args = append(args, "--end-of-options", remote, "refs/heads/"+b.Name+":refs/heads/"+branch)
+	}
 	var check func(context.Context, string) error
-	if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return x.Remote && x.Name == upstream }); i >= 0 {
+	if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return x.Remote && x.Name == to }); i >= 0 {
 		asked := r.Branches[i].Hash
 		check = func(ctx context.Context, root string) error {
-			return verifyRef(ctx, root, "refs/remotes/"+upstream, asked, i18n.Tf("%s 刚更新过，这次没推；看一眼再试", upstream))
+			return verifyRef(ctx, root, "refs/remotes/"+to, asked, i18n.Tf("%s 刚更新过，这次没推；看一眼再试", to))
 		}
 	}
-	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("强制推送 %s → %s？", b.Name, upstream)),
-		i18n.Tf("用 --force-with-lease：远程分支自从上次抓取后被别人改过就会被拒绝。本地领先 %d、落后 %d。", r.Status.Ahead, r.Status.Behind),
-		i18n.T("强制推送"), func() { om.runChecked(r, i18n.T("强制推送"), check, nil, "push", "--force-with-lease") })
+	msg := i18n.T("用 --force-with-lease：远程分支自从上次抓取后被别人改过就会被拒绝。")
+	if to == upstream { // 领先落后是和上游比的
+		msg += i18n.Tf("本地领先 %d、落后 %d。", r.Status.Ahead, r.Status.Behind)
+	}
+	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("强制推送 %s → %s？", b.Name, to)), msg, i18n.T("强制推送"),
+		func() { om.runChecked(r, i18n.T("强制推送"), check, nil, args...) })
 }
 
 // Sync 拉取再推送：按设置的拉取方式拉，成功了再推；拉取失败（冲突、不能快进）就停在那。

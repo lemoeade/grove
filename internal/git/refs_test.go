@@ -150,8 +150,8 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 	}
 
 	// 即使 refs/remotes/ 下只有符号引用 origin/HEAD，HasRemote 也必须为 true（在跳过 symref 之前记录）
-	symOnly := []byte("refs/heads/main\x001234567\x00\x001700000000\x00*\x00\x00/tmp/r\x00" + c2 + "\x00" + c1 + "\x00\n" +
-		"refs/remotes/origin/HEAD\x001234567\x00\x001700000000\x00 \x00refs/remotes/origin/main\x00\x00" + c2 + "\x00" + c1 + "\x00\n")
+	symOnly := []byte("refs/heads/main\x001234567\x00\x001700000000\x00*\x00\x00/tmp/r\x00" + c2 + "\x00" + c1 + "\x00\x00\x00\x00\n" +
+		"refs/remotes/origin/HEAD\x001234567\x00\x001700000000\x00 \x00refs/remotes/origin/main\x00\x00" + c2 + "\x00" + c1 + "\x00\x00\x00\x00\n")
 	parsedSym := parseRefs(symOnly)
 	if !parsedSym.HasRemote || len(parsedSym.Branches) != 1 {
 		t.Errorf("仅 origin/HEAD 符号引用时 HasRemote=%v len(Branches)=%d", parsedSym.HasRemote, len(parsedSym.Branches))

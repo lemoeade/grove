@@ -631,6 +631,61 @@ func TestPushForceLease(t *testing.T) {
 	}
 }
 
+// 强制推送只推问的那个分支、推到问的那个地方：git push 不带引用时还看 push.default、remote.*.push 和 remote.pushDefault，
+// 会连别的改写过的分支一起盖掉，或者推去另一个远程。
+func TestPushForceOnlyAsked(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		conf  [][]string
+		title string
+		dest  string // 推到哪个远程的 main
+	}{
+		{"matching", [][]string{{"push.default", "matching"}}, "强制推送 main → origin/main？", "origin"},
+		{"remote.push", [][]string{{"remote.origin.push", "+refs/heads/*:refs/heads/*"}}, "强制推送 main → origin/main？", "origin"},
+		{"推到自己的 fork", [][]string{{"remote.pushDefault", "fork"}}, "强制推送 main → fork/main？", "fork"},
+		{"推到自己的 fork matching", [][]string{{"remote.pushDefault", "fork"}, {"push.default", "matching"}}, "强制推送 main → fork/main？", "fork"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repo := testutil.NewRepo(t, "force")
+			repo.Write("a.txt", "1\n")
+			repo.Commit("base")
+			repo.Git("branch", "other")
+			bare := map[string]string{"origin": bareRemote(t, repo), "fork": filepath.Join(t.TempDir(), "fork.git")}
+			repo.Git("init", "-q", "--bare", "-b", "main", bare["fork"])
+			repo.Git("remote", "add", "fork", bare["fork"])
+			for rm := range bare {
+				repo.Git("push", "-q", rm, "main", "other")
+			}
+			for _, b := range []string{"other", "main"} {
+				repo.Git("switch", "-q", b)
+				repo.Git("commit", "-q", "--amend", "-m", b+" 改写了")
+			}
+			for _, kv := range c.conf {
+				repo.Git("config", kv[0], kv[1])
+			}
+			a, r, wait := dailyApp(t, repo)
+			a.Ops().PushForce(r)
+			confirm(t, a, wait, c.title)
+			wait("强制推送", idle(r))
+			if a.Win().Alerting() != nil {
+				t.Fatalf("没推成：%s", a.Win().AlertShown().Msg)
+			}
+			for rm, dir := range bare {
+				want := "base"
+				if rm == c.dest {
+					want = "main 改写了"
+				}
+				if got := testutil.GitOut(t, dir, "log", "-1", "--format=%s", "main"); got != want {
+					t.Errorf("%s 的 main 是 %q，该是 %q", rm, got, want)
+				}
+				if got := testutil.GitOut(t, dir, "log", "-1", "--format=%s", "other"); got != "base" {
+					t.Errorf("没问的 %s/other 也盖掉了：%q", rm, got)
+				}
+			}
+		})
+	}
+}
+
 // 同步：拉取成功再推送；拉取失败（不能快进）就停，不推；领先落后都是 0 只提示；没上游和推送一样。
 func TestSync(t *testing.T) {
 	repo := testutil.NewRepo(t, "sync")

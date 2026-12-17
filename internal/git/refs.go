@@ -21,6 +21,7 @@ type Branch struct {
 	Remote   bool
 	Current  bool
 	Upstream string
+	Push     string // 当前分支推到哪（origin/main），和上游可以不是一个；别的分支为空，git 会拒绝推的也为空
 	Hash     string
 	Date     time.Time
 	Worktree string // 检出在哪个工作树（绝对路径）；没在任何地方检出为空，在 root 自己这里检出就是 root 的路径
@@ -43,8 +44,9 @@ type RefsResult struct {
 }
 
 // refFormat 里名字用完整的 %(refname) 自己去掉前缀：有同名标签时 %(refname:short) 会变成
-// "heads/…"；用 %00 隔开：工作树的路径里可以有换行。
-const refFormat = "--format=%(refname)%00%(objectname:short)%00%(upstream)%00%(committerdate:unix)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(objectname)%00%(parent)%00"
+// "heads/…"；用 %00 隔开：工作树的路径里可以有换行。最后三个字段推送用，只问当前分支的：别的分支用不着，一个个算要时间。
+const refFormat = "--format=%(refname)%00%(objectname:short)%00%(upstream)%00%(committerdate:unix)%00%(HEAD)%00%(symref)%00%(worktreepath)%00%(objectname)%00%(parent)%00" +
+	"%(if)%(HEAD)%(then)%(push)%(end)%00%(if)%(HEAD)%(then)%(push:remotename)%(end)%00%(if)%(HEAD)%(then)%(upstream:remotename)%(end)%00"
 
 // ReadRefs 一条 for-each-ref 列出本地和远程分支（最近提交的在前），顺带认出当前分支的提交、有没有远程分支和贮藏。
 func ReadRefs(ctx context.Context, root string) (RefsResult, error) {
@@ -57,7 +59,7 @@ func ReadRefs(ctx context.Context, root string) (RefsResult, error) {
 
 func parseRefs(out []byte) RefsResult {
 	var res RefsResult
-	for _, f := range refRecords(out, 9) {
+	for _, f := range refRecords(out, 12) {
 		if f[0] == "refs/stash" {
 			res.HasStash = true
 			continue
@@ -78,10 +80,24 @@ func parseRefs(out []byte) RefsResult {
 		if b.Current {
 			res.CurrentBranch, res.Head, res.HeadRoot = name, f[7], f[8] == ""
 			res.UpstreamRemote = strings.HasPrefix(f[2], "refs/remotes/")
+			b.Push = pushTarget(name, f[9], f[10], f[11])
 		}
 		res.Branches = append(res.Branches, b)
 	}
 	return res
+}
+
+// pushTarget 是 git push 会把分支 branch 推到哪个远程分支：push 是 git 照 push.default、remote.*.push 算的（%(push)），
+// pushRemote、upRemote 是推到、拉自哪个远程。两个远程不一样（remote.pushDefault 指着自己的 fork）时 git 推到同名的分支，
+// 但 %(push) 不说。认不出的、git 会拒绝的为空。
+func pushTarget(branch, push, pushRemote, upRemote string) string {
+	if push == "" && pushRemote != upRemote {
+		return pushRemote + "/" + branch
+	}
+	if name, ok := strings.CutPrefix(push, "refs/remotes/"); ok && strings.HasPrefix(name, pushRemote+"/") {
+		return name
+	}
+	return ""
 }
 
 // refRecords 拆 for-each-ref 的输出：每条 n 个字段，每个后面一个 NUL，条与条之间是换行。
