@@ -38,6 +38,14 @@ func (p *TermPane) Connecting() bool { return p.dial != nil }
 // Lost 是这一格和终端后台进程的连接断了时的说明（会话没了、被别的窗口接走了），没断为空。
 func (p *TermPane) Lost() string { return p.lost }
 
+// savedSid 是会话（state.json）里给这一格记的 termd 会话：shell 退出了的没用，不记；连接断了的照记，shell 可能还在 termd 里跑着。
+func (p *TermPane) savedSid() string {
+	if p.Exited && p.lost == "" {
+		return ""
+	}
+	return p.Sid
+}
+
 // termDial 是一格正在连 termd：连上之前格就关了（drop）的，连上的会话按关的方式断开或关掉。
 type termDial struct {
 	drop int // 0 还要；dropDetach 断开；dropKill 关掉
@@ -212,6 +220,7 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 			if !p.gen.Is(gen) {
 				return
 			}
+			p.Sid = "" // 没了，或者归别的窗口了：会话里不记，关这一格也不关它
 			if kicked {
 				p.lost = i18n.T("这个终端在别的窗口里接上了")
 			} else {
@@ -242,7 +251,14 @@ func (tm TermMod) runReady(p *TermPane) {
 	}
 }
 
-// killSaved 关掉 termd 里一个这次还没接上的会话（还原了但没显示过的格、没建过终端的仓库，关标签、移除仓库时）。
+// killLoose 在关掉、重新启动一格时关掉它记着、但没接着的会话：还原了但没显示过的，和连接断了的（conn 已经写不出去）。
+func (tm TermMod) killLoose(p *TermPane) {
+	if p.dial == nil && (p.conn == nil || p.lost != "") {
+		tm.killSaved(p.Sid)
+	}
+}
+
+// killSaved 关掉 termd 里一个没接着的会话（killLoose，和没建过终端的仓库移除时）。
 func (tm TermMod) killSaved(sid string) {
 	sock := tm.termdSock()
 	if sid == "" || sock == "" {

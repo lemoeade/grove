@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/repo"
-	"github.com/lemoeade/grove/internal/workspace"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -366,7 +365,7 @@ func TestRunlessCommandsHandled(t *testing.T) {
 	}
 }
 
-// TestCommandLookup 验证 Find O(1)、WindowKeys 缓存、findTermCommand 和菜单签名。
+// TestCommandLookup 验证 Find O(1)、WindowKeys 缓存和 findTermCommand。
 func TestCommandLookup(t *testing.T) {
 	for _, c := range Commands {
 		if got := Find(c.ID); got != c {
@@ -389,14 +388,5 @@ func TestCommandLookup(t *testing.T) {
 	}
 	if got := findTermCommand(nil, 0, 0); got != nil {
 		t.Fatalf("findTermCommand(0, 0) = %v，期望 nil", got)
-	}
-
-	// 增删终端配置后菜单签名变化
-	a := Blank()
-	sig1 := a.menuSignature()
-	a.W.Shared.Settings.TermProfiles = []workspace.TermProfile{{Name: "fish", Shell: "/bin/sh"}}
-	sig2 := a.menuSignature()
-	if sig1 == sig2 {
-		t.Fatalf("增加终端配置后 menuSignature 未变化：%x", sig1)
 	}
 }

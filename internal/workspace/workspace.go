@@ -19,7 +19,7 @@ import (
 // 没设时为空，用到它的测试自己跳过。产品代码不用它（没有最近的工作区时开空工作区，见 app.New）。
 var DefaultPath = os.Getenv("WORKBENCH_TEST_WS")
 
-// Load 读取 VS Code 的 .code-workspace，返回 folders 的绝对路径。
+// Load 读取 VS Code 的 .code-workspace，返回 folders 的绝对路径；只写了 "uri" 的（远程文件夹）跳过。
 func Load(path string) ([]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -27,19 +27,19 @@ func Load(path string) ([]string, error) {
 	}
 	var ws struct {
 		Folders []struct {
-			Path string `json:"path"`
+			Path *string `json:"path"`
 		} `json:"folders"`
 	}
-	if err := json.Unmarshal(data, &ws); err != nil {
-		// .code-workspace 是 JSONC：去掉注释和多余的逗号后再试一次。
-		if err2 := json.Unmarshal(StripJSONC(data), &ws); err2 != nil {
-			return nil, fmt.Errorf(i18n.T("解析 %s: %w"), path, err)
-		}
+	if err := unmarshalJSONC(data, &ws); err != nil {
+		return nil, fmt.Errorf(i18n.T("解析 %s: %w"), path, err)
 	}
 	base := filepath.Dir(path)
 	roots := make([]string, 0, len(ws.Folders))
 	for _, f := range ws.Folders {
-		p := f.Path
+		if f.Path == nil {
+			continue
+		}
+		p := *f.Path
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(base, p)
 		}
@@ -106,6 +106,7 @@ func settingsOf(m map[string]json.RawMessage) WsSettings {
 // utf8BOM 是 UTF-8 的 BOM。
 var utf8BOM = []byte("\xef\xbb\xbf")
 
+// unmarshalJSONC 按 JSON 解，不行再去掉注释和多余的逗号解一次。
 func unmarshalJSONC(data []byte, v any) error {
 	if err := json.Unmarshal(data, v); err != nil {
 		if json.Unmarshal(StripJSONC(data), v) != nil {

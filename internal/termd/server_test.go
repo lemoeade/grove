@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -42,6 +43,41 @@ func TestStopKeepsLockFile(t *testing.T) {
 		t.Fatalf("重启 Listen 失败：%v", err)
 	}
 	s2.Stop()
+}
+
+// flakyListener 的第一次 Accept 报 err，之后照常。
+type flakyListener struct {
+	net.Listener
+	err error
+}
+
+func (l *flakyListener) Accept() (net.Conn, error) {
+	if err := l.err; err != nil {
+		l.err = nil
+		return nil, err
+	}
+	return l.Listener.Accept()
+}
+
+// TestAcceptOutOfFiles：系统或进程的文件描述符一时用完了、接不进新连接，不能因此挂断所有 shell 退出：等一会儿再接。
+func TestAcceptOutOfFiles(t *testing.T) {
+	for _, errno := range []syscall.Errno{syscall.EMFILE, syscall.ENFILE} {
+		sock := testSock(t)
+		s := &Server{Sock: sock, Idle: -1}
+		if err := s.Listen(); err != nil {
+			t.Fatal(err)
+		}
+		s.ln = &flakyListener{s.ln, &net.OpError{Op: "accept", Net: "unix", Err: os.NewSyscallError("accept", errno)}}
+		served := make(chan error, 1)
+		go func() { served <- s.Serve() }()
+		if err := Ping(sock); err != nil {
+			t.Errorf("%v 之后 termd 不在了：%v", errno, err)
+		}
+		s.Stop()
+		if err := <-served; err != nil {
+			t.Errorf("%v：Serve 返回 %v", errno, err)
+		}
+	}
 }
 
 // TestSilentClient：只建连不发首帧的客户端会在 handshakeTimeout 后被断开，

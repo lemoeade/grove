@@ -321,12 +321,12 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 }
 
 func TestTreeAndFilter(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
+	root, _ := testutil.TempRepo(t)
 	other := testutil.NewRepo(t, "other")
 	other.Write("docs/guide.md", "# guide\n")
 	other.Write("a.txt", "other a\n")
 	other.Commit("init")
-	ws = testutil.Workspace(t, root, other.Root)
+	ws := testutil.Workspace(t, root, other.Root)
 	a, wait := newTestApp(t, ws)
 	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)

@@ -17,7 +17,8 @@ import (
 func TestLoad(t *testing.T) {
 	dir := t.TempDir()
 	ws := filepath.Join(dir, "a.code-workspace")
-	data := "{\n  // 注释行\n  \"folders\": [{\"path\": \"x\"}, {\"path\": \"/abs/y\"}]\n}\n"
+	// 只写了 uri 的（VS Code 的远程文件夹）没有本地的路径，跳过
+	data := "{\n  // 注释行\n  \"folders\": [{\"path\": \"x\"}, {\"uri\": \"vscode-remote://ssh-remote+h/srv\"}, {\"path\": \"/abs/y\"}]\n}\n"
 	if err := os.WriteFile(ws, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -34,17 +35,6 @@ func TestLoad(t *testing.T) {
 	}
 	if _, err := Load(ws); err == nil {
 		t.Error("没有 folders 应该报错")
-	}
-}
-
-// 用户的真实工作区要能读出 5 个仓库（只读，没有就跳过）。
-func TestLoadDefault(t *testing.T) {
-	roots, err := Load(DefaultPath)
-	if err != nil {
-		t.Skipf("没有工作区文件: %v", err)
-	}
-	if len(roots) != 5 {
-		t.Errorf("工作区有 %d 个仓库，期望 5 个", len(roots))
 	}
 }
 

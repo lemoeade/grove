@@ -50,6 +50,9 @@ var ErrRunning = errors.New("termd: 已经在运行")
 // handshakeTimeout 是等新连接说要什么、等它收下回答各最多多久：连上不说话的不能一直占着，termd 就闲不下来。
 var handshakeTimeout = 5 * time.Second
 
+// acceptRetry 是文件描述符用完、接不进新连接时隔多久再接。
+const acceptRetry = 100 * time.Millisecond
+
 // Server 是一个 termd。
 type Server struct {
 	Sock string
@@ -135,8 +138,9 @@ func (s *Server) Serve() error {
 			if closing {
 				return nil
 			}
-			var ne net.Error
-			if errors.As(err, &ne) && ne.Timeout() {
+			if errors.Is(err, syscall.EMFILE) || errors.Is(err, syscall.ENFILE) {
+				s.logf("接不进连接：%v", err) // 文件描述符一时用完了：跑着的 shell 不能跟着没了
+				time.Sleep(acceptRetry)
 				continue
 			}
 			s.Stop()
@@ -322,9 +326,6 @@ func (s *Server) handle(c net.Conn) {
 		}
 		s.logf("killall：%d 个会话", len(all))
 		reply(frameOK, uint32s(len(all)))
-	case frameStop:
-		reply(frameOK, nil)
-		s.Stop()
 	case frameNew:
 		var req NewReq
 		if err := json.Unmarshal(p, &req); err != nil {

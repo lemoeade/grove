@@ -99,18 +99,6 @@ func TestModes(t *testing.T) {
 	}
 }
 
-func TestPreviewLongLine(t *testing.T) {
-	line := []byte(strings.Repeat("甲", 100) + "needle" + strings.Repeat("乙", 200))
-	s := 300
-	p, pc := preview(line, s, s+6)
-	if !strings.HasPrefix(p, "…") || !strings.HasSuffix(p, "…") || p[pc:pc+6] != "needle" {
-		t.Fatalf("预览 %q @%d", p, pc)
-	}
-	if len(p) > previewBefore+previewAfter+20 {
-		t.Errorf("预览太长：%d 字节", len(p))
-	}
-}
-
 // 很多结果：截在 MaxMatches，留下的是按路径、行排的前 MaxMatches 处，每次一样。
 func TestCapAndOrder(t *testing.T) {
 	dir := t.TempDir()

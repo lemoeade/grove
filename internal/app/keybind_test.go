@@ -70,26 +70,21 @@ func TestKeyParse(t *testing.T) {
 	if s := FormatKeys(ui.Super, 0); s != "" {
 		t.Errorf("没有键该是空串：%q", s)
 	}
-	keys := []ui.Key{ui.KeyF1, ui.KeyF12}
-	for k := ui.KeyA; k <= ui.KeyZ; k++ {
-		keys = append(keys, k)
-	}
-	for k := ui.Key0; k <= ui.Key9; k++ {
-		keys = append(keys, k)
-	}
-	for k := range keyWords {
-		keys = append(keys, k)
-	}
-	for _, k := range keys {
+	n := 0
+	for k := range ui.Key(1024) {
+		if !Recordable(k) {
+			continue
+		}
+		n++
 		for _, m := range []ui.Modifiers{0, ui.Super, ui.Ctrl | ui.Shift, ui.Super | ui.Alt | ui.Shift} {
 			s := FormatKeys(m, k)
 			if m2, k2, err := ParseKeys(s); err != nil || m2 != m || k2 != k {
 				t.Errorf("%q 读回来是 %v %v %v，应是 %v %v", s, m2, k2, err, m, k)
 			}
 		}
-		if !Recordable(k) {
-			t.Errorf("%v 该能录", k)
-		}
+	}
+	if n != 26+10+12+26 { // 字母、数字、F1–F12、有名字的（↩ ⇥ ← / ……）
+		t.Errorf("能录的键有 %d 个", n)
 	}
 	if Recordable(ui.KeyUnknown) {
 		t.Error("认不出的键不该能录")
@@ -238,7 +233,7 @@ func TestKeybindingsFile(t *testing.T) {
 
 	// 重置全部：先问，确定了写成空数组
 	a.Prefs().ResetAllKeybindings()
-	if a.Win().Confirming() == nil || a.Win().Confirming() == nil {
+	if a.Win().Confirming() == nil {
 		t.Fatal("重置全部该先问")
 	}
 	if strings.Contains(read(), "[]") {

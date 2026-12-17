@@ -44,7 +44,7 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
   main thread) and tells the owning window to update its agent table.
 - Foreground commands: `ps -o pid,pgid,tpgid,ucomm,args` gets the process group, the terminal's foreground process group, the
   executable name and the command line in one go. Asking about one pane before closing it (`TermPane.Job()`) uses two `ps -p` calls;
-  polling for agents uses one `ps -A` (`foregroundJobs`).
+  polling for agents uses one or two for all panes together (`foregroundJobs`).
   Remove from List on a repository asks the same question for all its terminals at once (`repoJobs`), next to the git
   commands still running or queued in it.
 - Names are always computed by `jobName`: when the foreground process is an interpreter (node, bun, deno, python, python3, ruby), the
@@ -141,8 +141,9 @@ APIs.
 
 #### Background polling
 
-- Foreground commands are read by a background goroutine (`agentPoller`) every 2 seconds (`agentPoll`) with a single `ps -A` for all
-  open panes (`foregroundJobs` in `termjobs.go`).
+- Foreground commands are read by a background goroutine (`agentPoller`) every 2 seconds (`agentPoll`) for all open
+  panes at once (`foregroundJobs` in `termjobs_unix.go`): one `ps -p` with the shells, and a second one with the foreground
+  processes when some shell isn't at its prompt.
 - Its pane table is replaced on the main thread (`syncAgents`) whenever a pane's pid is claimed, a termd pane attaches, the
   foreground command changes, a pane is closed or its shell exits; once no open pane is left it stops, so closed terminals aren't
   polled or held.
@@ -231,6 +232,8 @@ panes run in the terminal background process termd, and terminals in the window 
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
   in the Grove session, so reopening the same workspace reattaches (if the session is gone, a new one is opened with a notice).
   Closing a pane or tab, removing a repository and restarting close the session (the shell receives SIGHUP).
+  A pane whose connection to termd broke while the session may still be running keeps its sid (`savedSid`) and closes the session
+  over a new connection (`killLoose`).
 - Bell: when a session's headless terminal rings the bell or requests a notification, it sends `frameBell` (mirror frames don't
   carry it); see [Agent status](#agent-status) above.
 - Exiting: sessions whose shell has exited and that have no attached window are removed after `Linger` (`DefaultLinger`, 10

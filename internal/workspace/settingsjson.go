@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -130,7 +131,7 @@ func ReadSettingsFile(data []byte) (s Settings, ignored []string, err error) {
 	if raw, ok := top["settings"]; ok && objectStart(raw) == nil {
 		body = raw
 	}
-	keys := settingsKeySet()
+	keys := SettingsKeys()
 	var all map[string]json.RawMessage
 	_ = json.Unmarshal(body, &all)
 	keep := map[string]json.RawMessage{}
@@ -142,7 +143,7 @@ func ReadSettingsFile(data []byte) (s Settings, ignored []string, err error) {
 			}
 			continue
 		}
-		// 老版本存正面的开关（legacyTreeColors、legacyInlineBlame）：false 迁成存反面的新键 = true
+		// 老版本存正面的开关（legacyToggles）：false 迁成存反面的新键 = true
 		if inv := map[string]string{"treeStatusColors": "treeNoStatusColors", "inlineBlame": "noInlineBlame"}[k]; inv != "" {
 			var on bool
 			if json.Unmarshal(v, &on) != nil {
@@ -155,7 +156,7 @@ func ReadSettingsFile(data []byte) (s Settings, ignored []string, err error) {
 			continue
 		}
 		var probe Settings
-		if !keys[k] || json.Unmarshal(append(append([]byte(`{"`+k+`":`), v...), '}'), &probe) != nil {
+		if !slices.Contains(keys, k) || json.Unmarshal(append(append([]byte(`{"`+k+`":`), v...), '}'), &probe) != nil {
 			ignored = append(ignored, k)
 			continue
 		}
@@ -180,14 +181,6 @@ func ChangedKeys(a, b Settings) []string {
 		}
 	}
 	return out
-}
-
-func settingsKeySet() map[string]bool {
-	m := make(map[string]bool, len(settingsFields))
-	for _, f := range settingsFields {
-		m[f.key] = true
-	}
-	return m
 }
 
 // objectKeys 是 JSON 对象 data 最外面一层的键，照文件里的顺序（重复的只算一次）。

@@ -131,7 +131,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 	var logs fileLogs
 	var restored, changed int
 	fresh := map[fileKey][]search.Match{}
-	find := s.Done && s.matcher != nil && s.Res.Err == nil
+	wants := s.wants()
 	var buf []byte
 	for _, f := range u.files {
 		r := sm.a.RepoFor(f.root)
@@ -166,7 +166,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 		}
 		restored++
 		logs.add(r, i18n.Tf("%s：写回了", f.rel)).n++
-		if find {
+		if wants(r, f.rel) {
 			ms := s.matcher.FindFile(real, s.resQ.MaxSize(), &buf)
 			for i := range ms {
 				ms[i].Repo, ms[i].Root, ms[i].Path = r.Name, f.root, f.rel
@@ -178,6 +178,19 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 		sm.spliceBack(fresh)
 	}
 	sm.reportUndo(u.refactor, &logs, restored, changed)
+}
+
+// wants 返回的函数是仓库 r 里的 rel 归不归现在这份结果管：替换之后可能换了条件、换了范围再撤销，
+// 不在里面的不能插进结果（接着全部替换会改到它）。没有搜完的结果时都不归。
+func (s *SearchState) wants() func(r *Repo, rel string) bool {
+	filter, err := s.resQ.Filter()
+	if !s.Done || s.matcher == nil || err != nil {
+		return func(*Repo, string) bool { return false }
+	}
+	sc := s.Scope
+	return func(r *Repo, rel string) bool {
+		return filter(r.Name, rel) && (sc == nil || sc.Root == r.Root && (sc.Dir == "" || files.Under(rel, sc.Dir)))
+	}
 }
 
 // abs 是这个文件的绝对路径。

@@ -86,12 +86,6 @@ func Killall(sock string) (int, error) {
 	return v[0], nil
 }
 
-// Stop 让 termd 挂断所有 shell 后马上退出。
-func Stop(sock string) error {
-	_, _, err := roundTrip(sock, frameStop, nil)
-	return err
-}
-
 // Conn 是一个会话的终端流，给 terminal.Options.Conn（配 ResizeByConn）：读到的是 termd 那边终端的镜像帧，
 // 写的是敲的字；终端插件用 ResizePixels 告诉它视图的大小、UseTheme 告诉它颜色，都转给 termd。
 //

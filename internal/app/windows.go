@@ -485,7 +485,7 @@ func (w *Windows) ask() bool {
 	return false
 }
 
-// leaveDropped 在退出或换工作区没走完就放弃时调（取消、文件存不上、中断后留下了锁文件）：退出时一个个问的就停在这里，
+// leaveDropped 在退出没走完就放弃时调（取消、文件存不上、中断后留下了锁文件、换成了另一个工作区）：退出时一个个问的就停在这里，
 // 已经关掉的窗口不再开回来，state.json 的 windows 按还开着的记。还原到一半时取消退出就当没按过 ⌘Q：
 // 还没开的接着开（不然它们只在 windows 里、下次启动才回来，这次要自己一个个再开）。
 func (sp SpaceMod) leaveDropped() {

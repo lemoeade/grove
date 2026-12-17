@@ -126,7 +126,7 @@ func Scan(root string) ([]Task, error) {
 	return out, errors.Join(errs...)
 }
 
-// readSmall 读 root 下的 name。指到仓库外面的符号链接、不是普通文件的、超过 maxFile 的不读。
+// readSmall 读 root 下的 name（开头的 BOM 去掉：npm、make 都认带 BOM 的）。指到仓库外面的符号链接、不是普通文件的、超过 maxFile 的不读。
 func readSmall(root, name string) ([]byte, error) {
 	path, _, err := files.ConfinedPath(root, filepath.Join(root, name))
 	if err != nil {
@@ -134,7 +134,7 @@ func readSmall(root, name string) ([]byte, error) {
 	}
 	var buf []byte
 	data, _, err := files.ReadRegularInto(path, &buf, maxFile)
-	return data, err
+	return bytes.TrimPrefix(data, []byte("\ufeff")), err
 }
 
 // scanPackageJSON 认 package.json 的 scripts（按文件里的顺序）→ "<包管理器> run <名字>"。
@@ -228,11 +228,11 @@ func parsePackageJSON(data []byte) (scripts []string, pm string, err error) {
 }
 
 var (
-	makeRe = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_./-]*)\s*:([^=]|$)`)
-	justRe = regexp.MustCompile(`^([a-zA-Z_][\w-]*)(\s+[^:]*)?:`)
+	makeRe = regexp.MustCompile(`^([A-Za-z0-9_][A-Za-z0-9_./-]*(?:\s+[A-Za-z0-9_][A-Za-z0-9_./-]*)*)\s*&?:([^=]|$)`)
+	justRe = regexp.MustCompile(`^@?([a-zA-Z_][\w-]*)(\s+[^:]*)?:`)
 )
 
-// makeTarget 是 Makefile 一行定义的目标（行首、不是变量赋值）；不是为 ""。
+// makeTarget 是 Makefile 一行定义的目标（行首、不是变量赋值；"clean distclean:" 这样几个一起的用空白分开）；不是为 ""。
 // 点开头的（.PHONY 之类）正则本来就不认；含 % / $ 的（模式规则、变量）也不认；::= / :::= 是赋值。
 func makeTarget(line string) string {
 	m := makeRe.FindStringSubmatch(line)
@@ -242,7 +242,7 @@ func makeTarget(line string) string {
 	return m[1]
 }
 
-// justRecipe 是 justfile 一行定义的配方（行首、不是 := 赋值、set / alias / export 这些带 := 的行）；
+// justRecipe 是 justfile 一行定义的配方（行首、前面可以有 @，不是 := 赋值、set / alias / export 这些带 := 的行）；
 // 下划线开头的是 just 约定的私有配方，不列。不是为 ""。
 func justRecipe(line string) string {
 	m := justRe.FindStringSubmatch(line)
@@ -252,7 +252,7 @@ func justRecipe(line string) string {
 	return m[1]
 }
 
-// scanLines 一行行认目标（name 是磁盘上的文件名），去重 → "<tool> <目标>"。
+// scanLines 一行行认目标（name 是磁盘上的文件名；target 给的可以是空白分开的几个），去重 → "<tool> <目标>"。封顶在 Scan。
 func scanLines(root, name, tool string, target func(string) string) ([]Task, error) {
 	data, err := readSmall(root, name)
 	if err != nil {
@@ -263,14 +263,11 @@ func scanLines(root, name, tool string, target func(string) string) ([]Task, err
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 64<<10), maxFile)
 	for sc.Scan() {
-		t := target(sc.Text())
-		if t == "" || seen[t] {
-			continue
-		}
-		seen[t] = true
-		out = append(out, task(name, t, tool, t))
-		if len(out) >= Max {
-			break
+		for _, t := range strings.Fields(target(sc.Text())) {
+			if !seen[t] {
+				seen[t] = true
+				out = append(out, task(name, t, tool, t))
+			}
 		}
 	}
 	return out, sc.Err()

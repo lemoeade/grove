@@ -39,6 +39,16 @@ func Name(k ui.Key, display bool) string {
 	return n[0]
 }
 
+// Named 是英文名（Enter、Space……，大小写随意）叫 name 的键；字母、数字、F 键不在这里，不认识为 0。
+func Named(name string) ui.Key {
+	for k, n := range names {
+		if strings.EqualFold(n[0], name) {
+			return k
+		}
+	}
+	return 0
+}
+
 // Label 是 mods+key 显示的写法，按 macOS 的顺序（⌃⌥⇧⌘），如 "⇧⌘P"；key 为 0 是空串。
 func Label(mods ui.Modifiers, key ui.Key) string {
 	if key == 0 {

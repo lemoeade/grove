@@ -99,7 +99,7 @@ What stays on `App` (63 methods: the 16 accessors and 47 more, in `app.go`, `men
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
 openers that span several modules. The arch metric `methods/app.App` holds that number. Reads that only look at
 workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalChanges`, and the read accessors
-`TreeState()`, `HistState()` …), so a view handed `wsp *app.Workspace` can ask them without the whole `App`.
+`HistState()`, `SearchView()` …), so a view handed `wsp *app.Workspace` can ask them without the whole `App`.
 
 - **Facades are handles, not state.** A facade holds only the `*App` and reads `a.Ws` / `a.W` on every call, so a facade
   value stays valid across a workspace switch; still, take it where it's used (`a.Ed().Save(d)`) rather than keeping it in
@@ -556,7 +556,8 @@ Once that's settled the window closes, and `OnClosed` → `Closed`:
 ⌘Q, the Dock, shutdown: mygo first sends `OnBeforeQuit`, and if nothing blocks it, closes the windows one by one; if a window
 blocks partway through, the windows already closed don't come back. So every quit confirmation is intercepted and handled in
 `OnBeforeQuit` (`RequestQuit`): ask window by window, closing each one before asking the next, and quit once more when all are
-closed. Canceling partway stops there, and windows already closed are not reopened.
+closed. Canceling partway stops there, and windows already closed are not reopened. Switching the window being asked to
+another workspace drops the quit the same way (`leaveDropped`).
 
 - `freeze` records the open windows when quitting or closing the last window (including, during a restore, those not opened
   yet); as they are then closed one by one, `windows` is saved according to that record.

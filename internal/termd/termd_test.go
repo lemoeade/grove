@@ -231,6 +231,30 @@ func TestSessionFeed(t *testing.T) {
 	show(t, c2).waitText(t, "old-output-1")
 }
 
+// 回滚很长（设置里最多 1000 MB）时接上的第一帧比一个窗口能积压的还大：照样接得上、一行不少，不当成卡住的窗口断开。
+func TestAttachLongScrollback(t *testing.T) {
+	old := clientMaxBytes
+	clientMaxBytes = 64 << 10
+	t.Cleanup(func() { clientMaxBytes = old })
+	_, sock := startServer(t, -1)
+	req := shReq(t)
+	var feed strings.Builder
+	for i := range 5000 {
+		fmt.Fprintf(&feed, "old-output-%05d %s\r\n", i, strings.Repeat("=", 60))
+	}
+	req.Feed = []byte(feed.String())
+	c, err := New(sock, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := show(t, c)
+	v.typeLine(t, "echo new-$((2+3))")
+	v.waitText(t, "new-5")
+	if txt := v.term.Text(); !strings.Contains(txt, "old-output-00000") || !strings.Contains(txt, "old-output-04999") {
+		t.Fatalf("回滚不全：%d 字节", len(txt))
+	}
+}
+
 // 窗口的大小经 ResizePixels 给 termd，termd 换了大小发 resized，窗口的终端跟着换；shell 看到新大小。
 func TestResizeByConn(t *testing.T) {
 	_, sock := startServer(t, -1)
@@ -528,7 +552,7 @@ func TestListJSON(t *testing.T) {
 	})
 }
 
-// Spawn 起的 termd 是自己一个会话的后台进程，日志写进给的文件；Stop 让它退出、删掉套接字。
+// Spawn 起的 termd 是自己一个会话的后台进程，日志写进给的文件；SIGTERM 让它退出、删掉套接字。
 func TestSpawnDetached(t *testing.T) {
 	sock := testSock(t)
 	logPath := filepath.Join(t.TempDir(), "termd.log")
@@ -536,17 +560,21 @@ func TestSpawnDetached(t *testing.T) {
 	if err := Spawn(os.Args[0], sock, logPath, env); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { Stop(sock) })
 	b, _ := os.ReadFile(logPath)
 	m := regexp.MustCompile(`termd (\d+) 开始`).FindSubmatch(b)
 	if m == nil {
 		t.Fatalf("日志 %q", b)
 	}
 	pid, _ := strconv.Atoi(string(m[1]))
+	t.Cleanup(func() {
+		if t.Failed() { // 没退的不留着
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
 	if sid, err := getsid(pid); err != nil || sid != pid {
 		t.Errorf("termd %d 的会话 %d（%v）：不是自己一个会话", pid, sid, err)
 	}
-	if err := Stop(sock); err != nil {
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "termd 退出", func() bool { return syscall.Kill(pid, 0) != nil })

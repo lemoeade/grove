@@ -195,6 +195,8 @@ func TestSplitLine(t *testing.T) {
 		{"a.go:", "a.go", 0, 0, false},
 		{"a.go:12", "a.go", 11, 0, true},
 		{"a.go:12:5", "a.go", 11, 4, true},
+		{"a.go:12:", "a.go", 11, 0, true}, // 列号还没敲，或者从 grep -n、编译器的输出里粘来的
+		{"a.go:12:5:", "a.go", 11, 4, true},
 		{":3", "", 2, 0, true},
 		{"a.go:x", "a.go:x", 0, 0, false},
 		{"a.go:0", "a.go:0", 0, 0, false},

@@ -130,11 +130,10 @@ func (v LangServer) Custom(name string) langserver.Custom {
 	return langserver.Custom{Name: name, Command: v.Cmd, Exts: slices.Clone(v.Exts), LangID: v.LangID}
 }
 
-// IsBuiltinServer 说明 name 是内置语言服务器的名字（大小写要一样）。
-func IsBuiltinServer(name string) bool { return langserver.IsBuiltin(name) }
-
 // IsCustomServer 说明名为 name 的 v 是自定义服务器（名字不是内置的、填了扩展名）；Clamp 过的设置里这样的项都是对的。
-func IsCustomServer(name string, v LangServer) bool { return len(v.Exts) > 0 && !IsBuiltinServer(name) }
+func IsCustomServer(name string, v LangServer) bool {
+	return len(v.Exts) > 0 && !langserver.IsBuiltin(name)
+}
 
 // NormExts 把扩展名整理成存的样子：去掉前后空白、小写、去掉空的和重的，保持原来的顺序。
 func NormExts(exts []string) []string {
@@ -360,20 +359,20 @@ func (s *Settings) Clamp() {
 	if s.Scrollback < 0 || s.Scrollback > 1000 {
 		s.Scrollback = 0
 	}
-	if s.Zoom < 50 || s.Zoom > 300 || s.Zoom == 100 {
+	if s.Zoom < 50 || s.Zoom > 300 {
 		s.Zoom = 0
 	}
-	if s.Frost < 50 || s.Frost > 100 || s.Frost == DefaultFrost {
+	if s.Frost < 50 || s.Frost > 100 {
 		s.Frost = 0
 	}
-	if s.HistoryDays == DefaultHistoryDays || !slices.Contains(HistoryDayOpts, s.HistoryDays) {
+	if !slices.Contains(HistoryDayOpts, s.HistoryDays) {
 		s.HistoryDays = 0
 	}
 	s.TermProfiles = clampProfiles(s.TermProfiles)
 	if s.LSPIdle < 0 || s.LSPIdle > MaxLSPIdle {
 		s.LSPIdle = 0
 	}
-	s.LangServers = clampLangServers(s.LangServers)
+	s.LangServers = ClampLangServers(s.LangServers)
 	s.WebHosts = slices.DeleteFunc(s.WebHosts, func(h WebHost) bool { return !slices.Contains(WebKinds, h.Kind) || len(h.Host) > 255 })
 }
 
@@ -404,14 +403,11 @@ func ClampedKeys(raw Settings) []string {
 	return ChangedKeys(raw, c)
 }
 
-// ClampLangServers 是 Clamp 对语言服务器设置做的那一步（app 改设置时先过一遍，和存盘、读回来的一样）。
-func ClampLangServers(m map[string]LangServer) map[string]LangServer { return clampLangServers(m) }
-
-// clampLangServers 丢掉名字空的、太长的项和什么都没设的项（零值就是默认），命令太长或带 NUL / 换行的换回内置的；
+// ClampLangServers 是 Clamp 对语言服务器设置做的那一步（app 改设置时也先过一遍，和存盘、读回来的一样）：丢掉名字空的、太长的项和什么都没设的项（零值就是默认），命令太长或带 NUL / 换行的换回内置的；
 // 内置服务器的 Exts、LangID 清掉；填了扩展名或 languageId 的别的名字是自定义服务器：扩展名整理过（NormExts）后
 // 交给 langserver.Check 检查，不对的（没命令、扩展名不对、名字前后有空白、和内置的或前面的自定义的重名——不分大小写）整项丢掉。
 // 最多留 MaxLangServers 个（按名字排的前几个）。返回新的表，不改 m（设置的表在几个窗口之间是共用的）。
-func clampLangServers(m map[string]LangServer) map[string]LangServer {
+func ClampLangServers(m map[string]LangServer) map[string]LangServer {
 	names := make([]string, 0, len(m))
 	for k := range m {
 		if k != "" && len(k) <= maxLangServerKey && !strings.ContainsAny(k, "\x00\n") {
@@ -428,7 +424,7 @@ func clampLangServers(m map[string]LangServer) map[string]LangServer {
 			v.Cmd = ""
 		}
 		v.Exts, v.LangID = NormExts(v.Exts), strings.TrimSpace(v.LangID)
-		if IsBuiltinServer(k) {
+		if langserver.IsBuiltin(k) {
 			v.Exts, v.LangID = nil, ""
 		} else if len(v.Exts) > 0 || v.LangID != "" {
 			if k != strings.TrimSpace(k) || customs[strings.ToLower(k)] {
