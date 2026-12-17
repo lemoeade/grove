@@ -126,7 +126,7 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 	if om.Blocked(ResetWhy(r, cm)) {
 		return
 	}
-	root := r.Root
+	root, head := r.Root, r.Extra.Head
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (revCounts, error) {
 		n, pushed, err := git.RangeCount(ctx, root, cm.Hash)
 		return revCounts{n: n, pushed: pushed}, err
@@ -164,8 +164,15 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 		if mode == ResetHard {
 			ask = om.a.AskDanger
 		}
+		asked := r.Status
+		check := func(ctx context.Context, root string) error { // 问的时候说了会离开几个提交、丢几处改动：后来又多了的不能跟着没
+			if err := verifyHead(ctx, root, head, headMoved()); err != nil || mode != ResetHard {
+				return err
+			}
+			return noNewChanges(ctx, root, asked)
+		}
 		ask(om.a.inRepo(r, mode.ask(cm.Short)), msg, button, func() {
-			om.RunOp(r, label, "reset", "-q", mode.Flag(), "--end-of-options", cm.Hash)
+			om.runChecked(r, label, check, nil, "reset", "-q", mode.Flag(), "--end-of-options", cm.Hash)
 		})
 	})
 }
@@ -187,6 +194,20 @@ func verifyHead(ctx context.Context, root, want, staleMsg string) error {
 	}
 	if strings.TrimSpace(string(out)) != want {
 		return humanErr(staleMsg)
+	}
+	return nil
+}
+
+// noNewChanges 在后台核对 root 里已跟踪的文件没有 asked（问的时候的状态）里没有的改动。
+func noNewChanges(ctx context.Context, root string, asked git.Status) error {
+	now, err := git.ReadStatus(ctx, root)
+	if err != nil {
+		return err
+	}
+	for _, ch := range now.Changes {
+		if was, ok := asked.ChangeAt(ch.Path); ch.Kind != git.Untracked && (!ok || was.Kind == git.Untracked) {
+			return humanErr(i18n.Tf("%s 又有了新的改动，这次没做；看一眼再试", ch.Path))
+		}
 	}
 	return nil
 }

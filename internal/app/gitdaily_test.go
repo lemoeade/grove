@@ -286,6 +286,7 @@ func TestCherryPickRevert(t *testing.T) {
 func TestResetModes(t *testing.T) {
 	repo := testutil.NewRepo(t, "reset")
 	repo.Write("a.txt", "1\n")
+	repo.Write("b.txt", "1\n")
 	repo.Commit("c1")
 	repo.Write("a.txt", "2\n")
 	repo.Commit("c2")
@@ -324,6 +325,25 @@ func TestResetModes(t *testing.T) {
 	if !strings.Contains(c.Message, "工作区里 1 处未提交的改动也会丢，不能撤销。") || c.Button != "重置并丢弃改动" || !c.Danger {
 		t.Errorf("硬重置问话 %q 按钮 %q 危险 %v", c.Message, c.Button, c.Danger)
 	}
+	wait("硬重置", idle(r))
+	// 问着的时候别处又改了一个文件：问的 1 处里没有它，不重置
+	repo.Git("reset", "-q", "--hard", tip)
+	repo.Write("a.txt", "乱改\n")
+	refresh(a, r, wait)
+	a.Ops().ResetTo(r, c1, ResetHard)
+	wait("确认框", func() bool { return a.Win().Confirming() != nil })
+	repo.Write("b.txt", "agent 改的\n")
+	a.Win().Accept()
+	wait("不重置", idle(r))
+	if data, _ := os.ReadFile(filepath.Join(repo.Root, "b.txt")); string(data) != "agent 改的\n" || repo.Git("rev-parse", "HEAD") != tip {
+		t.Errorf("没问到的改动丢了：b.txt %q", data)
+	}
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Msg != "b.txt 又有了新的改动，这次没做；看一眼再试" {
+		t.Fatalf("该说一声：%+v", a.Win().AlertShown())
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+	a.Ops().ResetTo(r, c1, ResetHard)
+	confirm(t, a, wait, "硬重置到 "+c1.Short+"？")
 	wait("硬重置", idle(r))
 	if data, _ := os.ReadFile(filepath.Join(repo.Root, "a.txt")); string(data) != "1\n" {
 		t.Errorf("硬重置后 a.txt %q", data)
@@ -394,6 +414,14 @@ func TestHeadMovedBeforeRun(t *testing.T) {
 			wait("读上一次的信息", func() bool { return PanelOf(r).CommitMsg == "second" })
 			queued(a, r)
 			a.Git().Commit(r)
+		}},
+		{"硬重置", func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool)) {
+			first := commitNamed(t, repo.Root, "first")
+			a.Ops().ResetTo(r, first, ResetHard)
+			wait("确认框", func() bool { return a.Win().Confirming() != nil })
+			queued(a, r)
+			wait("后来的提交", idle(r))
+			a.Win().Accept()
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
