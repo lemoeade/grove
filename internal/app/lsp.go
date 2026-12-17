@@ -805,7 +805,7 @@ type lspEdTabsDeps interface {
 	RemoveDoc(d *docs.Doc)
 	WriteDoc(d *docs.Doc, tidy bool) error
 	addDoc(d *docs.Doc, pin bool)
-	askOverwrite(d *docs.Doc, write func()) bool
+	confirmWrite(d *docs.Doc, write func())
 	reuse(k docs.Key, pin bool) *docs.Doc
 }
 

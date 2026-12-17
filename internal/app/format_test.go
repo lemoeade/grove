@@ -218,6 +218,28 @@ func TestFormatOnSave(t *testing.T) {
 		t.Errorf("关了还存了：%q", disk("b.go"))
 	}
 
+	// 格式化着的时候磁盘上被别的程序改了：问要不要覆盖，不悄悄盖掉；点了覆盖才写，只问一次
+	outside := func(txt string) {
+		t.Helper()
+		os.WriteFile(d.Abs, []byte(txt), 0o644)
+		later := d.Mtime.Add(time.Second)
+		os.Chtimes(d.Abs, later, later)
+	}
+	edit(d, "mine\n")
+	a.Ed().Save(d)
+	outside("外面改的\n")
+	wait("格式化完", func() bool { return !FormatOf(d).Running })
+	if c := a.Win().Confirming(); c == nil || c.Button != "覆盖" || disk("a.go") != "外面改的\n" || !d.Modified() {
+		t.Fatalf("格式化着的时候别处改了：问 %+v，磁盘 %q", c, disk("a.go"))
+	}
+	a.Win().Cancel()
+	a.Ed().Save(d) // 没跑之前就知道改了：先问，点了再格式化、写，中间不再问第二次
+	a.Win().Accept()
+	wait("覆盖", saved(d))
+	if a.Win().Confirming() != nil || !strings.HasSuffix(disk("a.go"), "mine\n") {
+		t.Fatalf("点了覆盖：又问 %+v，磁盘 %q", a.Win().Confirming(), disk("a.go"))
+	}
+
 	// 没有命令的语言照常存
 	s.Formatters["Go"] = FormatOff
 	edit(d, "plain\n")

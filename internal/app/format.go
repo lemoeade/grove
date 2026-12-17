@@ -240,16 +240,18 @@ func (lm LSPMod) Format(d *docs.Doc) {
 
 // saveFormatted 保存 d：开着"保存时格式化"、这种语言有命令时先在后台格式化，回来套上（文字没再改的话）再整理、写；
 // 格式化失败照样存，提示一次（这个标签格式化成功之前不再提示）。done（可以为 nil）在写完或没写成之后调，带着 WriteDoc 的错误；
-// 跑完时标签已经关了就不写，done(nil)。
+// 跑完时标签已经关了就不写，done(nil)。格式化着的时候磁盘上被别的程序改了就再问要不要覆盖，不覆盖不写、也不调 done。
 func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
 	finish := func(note string) {
-		err := lm.edTabs().WriteDoc(d, true)
-		if err == nil && note != "" {
-			lm.a.Ws.Toast = i18n.Tf("已保存 %s · %s", d.Title, note)
-		}
-		if done != nil {
-			done(err)
-		}
+		lm.edTabs().confirmWrite(d, func() {
+			err := lm.edTabs().WriteDoc(d, true)
+			if err == nil && note != "" {
+				lm.a.Ws.Toast = i18n.Tf("已保存 %s · %s", d.Title, note)
+			}
+			if done != nil {
+				done(err)
+			}
+		})
 	}
 	if !lm.a.W.Shared.Settings.FormatOnSave || !CanFormat(d) {
 		finish("")
@@ -293,9 +295,7 @@ func (lm LSPMod) SaveEach() {
 			d := todo[0]
 			todo = todo[1:]
 			if d.Modified() && d.Editable() && !FormatOf(d).Running {
-				if !lm.edTabs().askOverwrite(d, func() { lm.saveFormatted(d, next) }) { // 不覆盖就停在这里
-					lm.saveFormatted(d, next)
-				}
+				lm.edTabs().confirmWrite(d, func() { lm.saveFormatted(d, next) }) // 不覆盖就停在这里
 				return
 			}
 		}
