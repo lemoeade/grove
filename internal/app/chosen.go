@@ -340,9 +340,9 @@ type treeEdTabsDeps interface {
 	LiveDocs() []*docs.Doc
 	RemoveDoc(d *docs.Doc)
 	addDoc(d *docs.Doc, pin bool)
+	filesMoved(r *Repo, from, to string)
 	loadDoc(d *docs.Doc)
 	reuse(k docs.Key, pin bool) *docs.Doc
-	sidePreviewsMoved()
 }
 
 func (tr TreeMod) edTabs() treeEdTabsDeps { return tr.a.Ed() }

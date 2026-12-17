@@ -273,6 +273,18 @@ func TestRename(t *testing.T) {
 		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
 		return idle(r)() && hasFile(r, "lib/m.go") && ok && row.Dir && row.Path == "lib"
 	})
+
+	// 关掉以后改了名的：⇧⌘T 打开的是新名字，不是一个读不到的旧路径
+	a.Ed().CloseDoc(m)
+	if err := a.Tree().rename(r, "lib", "pkg"); err != nil {
+		t.Fatal(err)
+	}
+	a.Ed().ReopenClosed()
+	again := a.Ed().CurrentDoc()
+	wait("重新打开", func() bool { return !again.Loading })
+	if again.Rel != "pkg/m.go" || again.Buf == nil || again.Info != "" {
+		t.Fatalf("⇧⌘T 打开了 %q：%q", again.Rel, again.Info)
+	}
 }
 
 func TestTrashAsksFirst(t *testing.T) {

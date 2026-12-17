@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
@@ -772,6 +773,23 @@ func (em EdMod) ReopenClosed() {
 		em.reopenAs(d, c.enc)
 		restoreLook(d, c.lang, c.ind)
 		return
+	}
+}
+
+// filesMoved 是应用里把 r 的 from（文件或目录）重命名 / 移动成了 to：开着的标签跟着换路径（没保存的改动留着），
+// 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）也换。
+func (em EdMod) filesMoved(r *Repo, from, to string) {
+	for _, d := range em.LiveDocs() {
+		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, from) {
+			d.Moved(to + d.Rel[len(from):])
+		}
+	}
+	em.sidePreviewsMoved()
+	closed := em.a.Ws.Editor.closed
+	for i, c := range closed {
+		if c.kind == docs.File && c.root == r.Root && files.Under(c.rel, from) {
+			closed[i].rel = to + c.rel[len(from):]
+		}
 	}
 }
 
