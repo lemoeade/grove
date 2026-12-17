@@ -10,6 +10,63 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
+// 读不到的文件标签（切到没有它的分支时 ⇧⌘T、重读时正好被删了重建）：磁盘上又有了就跟着读出来，不用关掉重开。
+// 太大、打不开的没变就不反复读。
+func TestMissingFileComesBack(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	r := a.Ws.Current()
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读状态", idle(r))
+	abs := filepath.Join(root, "README.md")
+	fi, err := os.Stat(abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := mustRead(t, abs)
+	read := a.Ed().OpenFile(r, "README.md", true) // 读好过的
+	wait("读文件", func() bool { return read.Buf != nil && !read.Loading })
+	os.Remove(abs)
+	never := a.Ed().OpenFile(r, "gone/b.txt", true) // 从来没读到过的
+	a.Ed().Reload(read)
+	wait("读不到", func() bool { return read.Info != "" && never.Info != "" })
+
+	// 内容、修改时间都和原来一样地回来（挪走又挪回来）
+	if err := os.WriteFile(abs, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(abs, fi.ModTime(), fi.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(filepath.Join(root, "gone"), 0o755)
+	os.WriteFile(filepath.Join(root, "gone", "b.txt"), []byte("b\n"), 0o644)
+	a.Repos().RefreshRepo(r, WhyWatchFiles)
+	wait("跟着读出来", func() bool {
+		return read.Info == "" && read.Buf != nil && read.Buf.String() == raw && never.Info == "" && never.Buf != nil && never.Buf.String() == "b\n"
+	})
+
+	big := filepath.Join(root, "big.bin")
+	if err := os.WriteFile(big, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(big, docs.MaxViewBytes+1); err != nil { // 稀疏文件，不占盘
+		t.Fatal(err)
+	}
+	b := a.Ed().OpenFile(r, "big.bin", true)
+	wait("太大", func() bool { return b.Info != "" && !b.Loading })
+	gen := b.Gen.Count()
+	a.Repos().RefreshRepo(r, WhyWatchFiles)
+	wait("读状态", idle(r))
+	time.Sleep(50 * time.Millisecond)
+	wait("没再读", func() bool { return true })
+	if b.Gen.Count() != gen {
+		t.Error("太大的没变也重读了")
+	}
+	os.WriteFile(big, []byte("小了\n"), 0o644)
+	a.Repos().RefreshRepo(r, WhyWatchFiles)
+	wait("变小了就打开", func() bool { return b.Info == "" && b.Buf != nil && b.Buf.String() == "小了\n" })
+}
+
 // 后台看完磁盘、结果还没回到主线程时这里又存了盘：看到的是存之前的，不能当成别处改了去重读（清掉撤销记录）
 // 或亮冲突条；别处真改了的照样重读。
 func TestSyncAfterSave(t *testing.T) {

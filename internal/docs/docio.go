@@ -221,13 +221,14 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 	if !d.Gen.Is(gen) {
 		return false
 	}
-	d.Loading, d.Conflict = false, false
+	d.Loading, d.Conflict, d.Gone = false, false, l.Err != nil
 	switch {
 	case l.Err != nil:
 		d.Info = i18n.Tf("读取失败：%s", l.Err.Error())
 		return true
 	case l.Note != "":
 		d.Info = l.Note
+		d.Mtime, d.Size = l.Info.ModTime(), l.Info.Size() // 没变就不用再试
 		return true
 	}
 	size := l.Info.Size()

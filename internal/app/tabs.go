@@ -830,7 +830,7 @@ func (em EdMod) syncDocs(r *Repo, checkBase bool) {
 			em.loadDoc(d)
 		case d.IsChangeDiff() && d.Change.Work != "":
 			em.loadDoc(d)
-		case d.IsFile() && d.Info == "" && d.Copy == 0: // 镜像跟着正本（relink）
+		case d.IsFile() && d.Copy == 0: // 镜像跟着正本（relink）；上次没读到的（Gone）又有了也重读
 			em.syncFile(r, d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
 		}
 	}
@@ -872,8 +872,8 @@ func (em EdMod) diffGone(d *docs.Doc, dc git.DiffContent, err error) bool {
 // 每次存完都会重读仓库状态（refreshSaved），那时再看一次，别处真改了的漏不掉。
 func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
-	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
-	noBase := big || d.Hex || !checkBase // 十六进制和 HEAD 未变时不拉取 HEAD 基准，避免保存时派生大量 git 进程
+	mtime, size0, sum, big, enc, gone := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc, d.Gone
+	noBase := d.Buf == nil || big || d.Hex || !checkBase // 没有文字的（图片、没读到的）、十六进制和 HEAD 未变时不拉取 HEAD 基准，避免保存时派生大量 git 进程
 	if !noBase {
 		em.noteBaseHead(d)
 	}
@@ -884,7 +884,7 @@ func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 		if err != nil {
 			return
 		}
-		changed := !mt.Equal(mtime) || size != size0
+		changed := gone || !mt.Equal(mtime) || size != size0
 		var base *text.Buffer
 		nsum := sum
 		if !noBase {
