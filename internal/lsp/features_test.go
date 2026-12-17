@@ -699,6 +699,28 @@ func TestProgressThrottled(t *testing.T) {
 	}
 }
 
+// TestProgressAfterEnd：end 之后又到的 report 不能把这个进度留在状态里（没有第二个 end 来清它，状态栏会一直转圈）。
+func TestProgressAfterEnd(t *testing.T) {
+	_, s, f, _ := ready(t, lsptest.Config{})
+	shows := func(want string) {
+		t.Helper()
+		waitFor(t, "进度 "+want, time.Second, func() bool { return s.Status().Progress == want })
+	}
+	f.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading"})
+	shows("Loading")
+	f.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
+	f.Progress("load", lsp.WorkDoneProgress{Kind: "report", Message: "late"})
+	// 另一个进度开了又完：它完了之后没有别的在跑
+	f.Progress("idx", lsp.WorkDoneProgress{Kind: "begin", Title: "Indexing"})
+	shows("Indexing")
+	f.Progress("idx", lsp.WorkDoneProgress{Kind: "end"})
+	shows("")
+	// 同一个 token 再 begin 是新的进度
+	f.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading"})
+	f.Progress("load", lsp.WorkDoneProgress{Kind: "report", Message: "again"})
+	shows("Loading: again")
+}
+
 // TestRequestWithStaleVersion：滞后的后台请求拿着旧版本快照（d.Version < h.version）调用请求，
 // 必须直接返回 ErrEditVersion，既不把旧坐标发给服务器，也不把服务器文档版本往回覆盖成旧文本。
 func TestRequestWithStaleVersion(t *testing.T) {

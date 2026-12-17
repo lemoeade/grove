@@ -598,13 +598,14 @@ restarted.
 
 ### Progress
 
-`lsp/progress.go` accepts `window/workDoneProgress/create` and follows `$/progress` begin / report / end per token. The most
-recently updated running item becomes one line, "title: message (n%)" (whitespace collapsed, at most 80 characters), in
-`Status.Progress`; `Changed` fires at most every 250 ms, since gopls sends dozens of reports a second while loading a large
-workspace. The status bar item shows a spinner while a ready server reports progress; the progress line is in its tooltip
-and accessibility label ("Language server: gopls (Ready): Setting up workspace: Loading packages..."), and the spinner sits
-in a slot of fixed width, so the name doesn't move as progress comes and goes. The settings page's status line adds it
-too.
+`lsp/progress.go` accepts `window/workDoneProgress/create` and follows `$/progress` begin / report / end per token. The
+most recently updated running item becomes one line, "title: message (n%)" (whitespace collapsed, at most 80
+characters), in `Status.Progress`; `Changed` fires at most every 250 ms, since gopls sends dozens of reports a second
+while loading a large workspace. A report for a token that hasn't begun or has already ended is ignored, since no end
+would follow to clear it; a token whose end never comes stays until the process stops. The status bar item shows a
+spinner while a ready server reports progress; the progress line is in its tooltip and accessibility label ("Language
+server: gopls (Ready): Setting up workspace: Loading packages..."), and the spinner sits in a slot of fixed width, so
+the name doesn't move as progress comes and goes. The settings page's status line adds it too.
 
 ## Write operations
 
