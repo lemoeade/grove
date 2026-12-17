@@ -259,4 +259,12 @@ func TestUnsafeLinksNotOpened(t *testing.T) {
 	if side.Anchor != "usage" || idx.Anchor != "" || idx.Preview {
 		t.Errorf("旁边的预览：Anchor %q，源文件 Anchor %q 预览 %v", side.Anchor, idx.Anchor, idx.Preview)
 	}
+	// 锁定的预览不跟着换，源文件那组可能正显示着别的标签：点指着它自己的链接只滚预览，别的组不动
+	a.Ed().LockPreview(side)
+	txt := a.Ed().OpenFile(r, "a.txt", true)
+	side.Anchor = ""
+	a.MD().MarkdownLink(side, "./index.md#usage")
+	if side.Anchor != "usage" || a.Ed().CurrentDoc() != txt {
+		t.Errorf("锁定的预览：Anchor %q，当前标签 %q（该还是 a.txt）", side.Anchor, a.Ed().CurrentDoc().Title)
+	}
 }

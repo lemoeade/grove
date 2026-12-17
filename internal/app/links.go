@@ -42,50 +42,80 @@ func (md MDMod) TerminalLink(dir, link string) bool {
 // 文件路径（绝对、~/、相对 dir；本机 file:// 网址也算）在编辑器里固定打开，带 :行[:列] 就跳到那里，焦点给编辑器；
 // 仓库里的目录在文件树里显示。非本机 file://、其它协议网址和找不到的路径返回 false。
 func (md MDMod) OpenLink(dir, link string) bool {
+	t, ok := md.linkTarget(dir, link)
+	if ok {
+		md.openTarget(t)
+	}
+	return ok
+}
+
+// linkTarget 是一条本地链接指着的文件或目录：在仓库里的是 repo 和仓库里的路径 rel，path 是磁盘路径；at 是带着 :行[:列]（jump）。
+type linkTarget struct {
+	repo *Repo
+	rel  string
+	path string
+	dir  bool
+	jump docs.Jump
+	at   bool
+}
+
+// linkTarget 认出 link 指着的文件，要 stat（见 OpenLink）；不是本地路径、找不到、仓库外的目录 ok 为 false。
+func (md MDMod) linkTarget(dir, link string) (t linkTarget, ok bool) {
 	if strings.HasPrefix(strings.ToLower(link), "file://") {
 		u, err := url.Parse(link)
 		if err != nil || u.Path == "" || !localFileHost(u.Host) {
-			return false
+			return t, false
 		}
 		link = u.Path
 	} else if linkScheme(link) != "" || strings.Contains(link, "://") {
-		return false
+		return t, false
 	}
 	p, j, at := splitLine(link)
 	if p = untilde(p); p == "~" || strings.HasPrefix(p, "~/") {
-		return false // 取不到家目录
+		return t, false // 取不到家目录
 	} else if !filepath.IsAbs(p) {
 		p = filepath.Join(dir, p)
 	}
 	p = filepath.Clean(p)
 	fi, err := os.Stat(p)
 	if err != nil {
-		return false
+		return t, false
 	}
 	r, rel := md.linkRepo(p)
 	if r != nil {
 		rel = files.OnDisk(r.Root, rel)
 	}
-	if fi.IsDir() {
-		if r == nil {
-			return false
-		}
-		md.tree().Reveal(r, rel)
-		return true
-	}
+	return linkTarget{repo: r, rel: rel, path: p, dir: fi.IsDir(), jump: j, at: at}, r != nil || !fi.IsDir()
+}
+
+// openTarget 打开 t：目录在文件树里显示，文件在编辑器里。
+func (md MDMod) openTarget(t linkTarget) {
 	switch {
-	case r != nil && at:
-		md.ed().OpenAt(r, rel, j, true)
-	case r != nil:
-		md.ed().OpenFile(r, rel, true)
+	case t.dir:
+		md.tree().Reveal(t.repo, t.rel)
+		return
+	case t.repo != nil && t.at:
+		md.ed().OpenAt(t.repo, t.rel, t.jump, true)
+	case t.repo != nil:
+		md.ed().OpenFile(t.repo, t.rel, true)
 	default:
-		d := md.ed().OpenPath(p)
-		if at {
-			md.ed().jumpIn(d, j, false)
+		d := md.ed().OpenPath(t.path)
+		if t.at {
+			md.ed().jumpIn(d, t.jump, false)
 		}
 	}
 	md.win().RequestFocus(FocusEditor)
-	return true
+}
+
+// is 是 t 就是文件标签 d 的文件（没带 :行）。
+func (t linkTarget) is(d *docs.Doc) bool {
+	switch {
+	case t.dir || t.at || d == nil || !d.IsFile():
+		return false
+	case t.repo != nil:
+		return d.Root == t.repo.Root && d.Rel == t.rel
+	}
+	return d.Abs == t.path
 }
 
 // localFileHost 是 file:// 网址的主机指的是不是本机：空的、localhost，或本机的主机名（rg / ls / eza 的 OSC 8 链接写的
