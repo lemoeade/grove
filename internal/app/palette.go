@@ -336,12 +336,10 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 
 // splitLine 拆开 "名字:行[:列]"（行、列从 1 数）；没有行号时 at 为 false。
 func splitLine(s string) (name string, j docs.Jump, at bool) {
+	s = strings.TrimSuffix(s, ":") // 行号、列号还没敲，或者从 grep -n、编译器的输出里粘来的 "名字:12:"
 	i := strings.LastIndexByte(s, ':')
 	if i < 0 {
 		return s, j, false
-	}
-	if i == len(s)-1 {
-		return s[:i], j, false // 还没敲行号
 	}
 	n, err := strconv.Atoi(s[i+1:])
 	if err != nil || n < 1 {
