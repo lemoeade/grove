@@ -499,6 +499,9 @@ func appendChanges(rows []ChangeRow, r *Repo) []ChangeRow {
 			open = PanelOf(r).GroupOpen(key)
 			rows = append(rows, ChangeRow{Kind: RowGroup, Repo: r, Title: groupTitle(k), Count: groupCount(r.Status, k),
 				Change: git.Change{Kind: k}, Group: key})
+			if open { // 行不小，几千个改动一点点扩的话要多分配好几倍
+				rows = slices.Grow(rows, groupCount(r.Status, k))
+			}
 		}
 		if open {
 			rows = append(rows, ChangeRow{Kind: RowChange, Repo: r, Change: ch})
