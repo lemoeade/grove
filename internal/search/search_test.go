@@ -335,6 +335,7 @@ func TestRegexpRejectedCandidates(t *testing.T) {
 	}{
 		{"RE2 全词", Query{Text: `in`, Regexp: true, WholeWord: true}, data, []string{"31:3", "32:1"}, limit},
 		{"RE2 空匹配", Query{Text: `y*`, Regexp: true}, data, []string{"31:6"}, 1},
+		{"RE2 头一批就够数", Query{Text: `in`, Regexp: true}, data, []string{"1:1", "2:1"}, limit},
 		{"RE2 行首全词", Query{Text: `^in`, Regexp: true, WholeWord: true}, data, []string{"32:1", "33:1"}, limit},
 		{"RE2 行首空匹配", Query{Text: `^z*`, Regexp: true}, inner + "zz\nz\n", []string{"31:1", "32:1"}, 2},
 		{"regexp2 全词", Query{Text: `(?=i)in`, Regexp: true, WholeWord: true}, data, []string{"31:3", "32:1"}, limit},
