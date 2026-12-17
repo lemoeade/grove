@@ -28,8 +28,9 @@ type histLoad struct {
 	q            git.LogQuery // 日期在 read 里才认出来
 	hq           HistQuery
 	skip, count  int
-	keep         string // 读好的历史对着的引用（git.RefStamp）：现在还是这样就不重读；空为一定要读
-	listUnpushed bool   // 另外列一遍没推送的（History.unpushed）
+	order        *git.LogOrder // 上一页交回来的（histNext.order）
+	keep         string        // 读好的历史对着的引用（git.RefStamp）：现在还是这样就不重读；空为一定要读
+	listUnpushed bool          // 另外列一遍没推送的（History.unpushed）
 
 	selHash, selPath string // 开始时选着的提交和它的文件
 	selLocal         int64  // 开始时选着的本地历史那条的 T
@@ -42,6 +43,7 @@ type histPage struct {
 	head     string          // 提交图的泳道 0 留给的 HEAD
 	bad      []string        // 认不出的日期
 	cs       []git.Commit    // 读到的提交
+	order    *git.LogOrder   // 给下一页用的
 	unpushed map[string]bool // 当前分支里没推送的（没另列为 nil）
 	took     time.Duration
 }
@@ -68,7 +70,7 @@ func (ld *histLoad) plan(ifMoved bool) {
 	ld.src = histSrc{query: strings.TrimSpace(ld.hm.a.Ws.Hist.Query), path: q.Path, ref: q.Rev, all: q.All, agent: ld.hm.a.Ws.Hist.Agent}
 	ld.count = git.LogPage
 	if !ld.reset {
-		ld.skip = h.src.read
+		ld.skip, ld.order = h.src.read, h.next.order
 	}
 	had := h.src
 	had.read, had.refs = 0, ""
@@ -103,7 +105,11 @@ func (ld *histLoad) read(ctx context.Context) (histPage, error) {
 	}
 	p.bad = ld.hq.resolveDates(ctx, root, q)
 	var err error
-	p.cs, err = git.Log(ctx, root, ld.skip, ld.count, *q)
+	if ld.reset {
+		p.cs, err = git.Log(ctx, root, 0, ld.count, *q)
+	} else {
+		p.cs, p.order, err = git.LogNext(ctx, root, ld.skip, ld.count, *q, ld.order)
+	}
 	if err == nil && ld.listUnpushed {
 		p.unpushed, _, _ = git.UnpushedN(ctx, root, ld.skip+ld.count) // 读不了就算了：退回 Extra 列的那些
 	}
@@ -125,6 +131,7 @@ func (ld *histLoad) apply(p histPage, err error) {
 		hm.findWanted(r)
 		return
 	}
+	h.next.order = p.order
 	ld.src.read, ld.src.refs = h.src.read, h.src.refs
 	h.Loaded, h.Err, h.BadDates, h.src = true, err, p.bad, ld.src
 	if err != nil {
@@ -140,8 +147,8 @@ func (ld *histLoad) apply(p histPage, err error) {
 	}
 	if ld.reset {
 		h.src.read, h.src.refs, h.Commits = len(p.cs), p.refs, cs
-		h.Graph, h.GraphW, h.lanes = nil, 0, graph.Lanes{}
-		h.lanes.Reserve(p.head)
+		h.Graph, h.GraphW, h.next.lanes = nil, 0, graph.Lanes{}
+		h.next.lanes.Reserve(p.head)
 		hm.readLocal(r)
 	} else {
 		h.src.read += len(p.cs)
@@ -164,7 +171,7 @@ func (ld *histLoad) growGraph(cs []git.Commit) {
 		return
 	}
 	for _, c := range cs {
-		row := h.lanes.Next(c.Hash, c.Parents)
+		row := h.next.lanes.Next(c.Hash, c.Parents)
 		h.Graph = append(h.Graph, row)
 		h.GraphW = max(h.GraphW, row.Width())
 	}

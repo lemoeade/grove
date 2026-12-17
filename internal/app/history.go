@@ -93,8 +93,8 @@ type History struct {
 
 	// Graph 和 Commits 一一对应，是提交图的每一行；读的时候有搜索词或是文件历史（只是一部分提交，连线没意义）就是空的。
 	Graph  []graph.Row
-	GraphW int         // Graph 里最宽的一行用到几条泳道
-	lanes  graph.Lanes // 提交图算到哪了：读下一页接着算
+	GraphW int      // Graph 里最宽的一行用到几条泳道
+	next   histNext // 读下一页从哪接着
 
 	CompareFrom *git.Commit // 右键"标记为比较起点"标的提交
 	Compare     *Compare    // 正在比较的两个提交（在"未提交的改动"下面一段），× 才清
@@ -109,6 +109,12 @@ type History struct {
 	// 没另列时为 nil
 	unpushed  map[string]bool
 	rowsCache rowCache[HistRow] // HistRows 上次的行
+}
+
+// histNext 是读下一页时接着用的：上一页留下的先后和提交图。从第一页重读时都清掉。
+type histNext struct {
+	order *git.LogOrder
+	lanes graph.Lanes
 }
 
 // Unpushed 是提交 hash 在 HEAD 往前、还没在任何远程分支里（历史里标"未推送"）。仓库的 Extra 只列最新的

@@ -1046,3 +1046,67 @@ func TestIgnoredCanceledAndQuoting(t *testing.T) {
 		t.Errorf("CheckIgnore 中文路径：%v %v", ig, err)
 	}
 }
+
+// 一页页往后翻：LogNext 和每页都 --skip 的 Log 一样，先后只列一遍（列好之后新的提交不插进来），翻过了头是空的。
+func TestLogNext(t *testing.T) {
+	r := testutil.NewRepo(t, "pages")
+	r.Write("a.txt", "a\n")
+	r.Commit("初始提交")
+	r.Git("mv", "a.txt", "b.txt")
+	r.Commit("改名")
+	for i := range 4 { // 主线和支线交错着提交再合并：--date-order 的先后不是一条线
+		r.Git("switch", "-q", "-c", fmt.Sprintf("side%d", i))
+		r.Write(fmt.Sprintf("s%d.txt", i), "s\n")
+		r.Commit(fmt.Sprintf("支线 %d", i))
+		r.Git("switch", "-q", "main")
+		r.Write("b.txt", strings.Repeat("b\n", i+1))
+		r.Commit(fmt.Sprintf("主线 %d", i))
+		r.Git("merge", "-q", "--no-ff", "-m", fmt.Sprintf("合并 %d", i), fmt.Sprintf("side%d", i))
+	}
+	r.Git("switch", "-q", "-c", "ahead")
+	r.Write("ahead.txt", "x\n")
+	r.Commit("别的分支")
+	r.Git("switch", "-q", "main")
+	ctx := context.Background()
+	for _, q := range []LogQuery{{}, {All: true}, {Rev: "ahead"}, {Path: "b.txt"}, {Path: "b.txt", Follow: true}, {Paths: []string{"s1.txt", "s2.txt"}},
+		{Authors: []string{"没有这个人"}}, {Search: "支线"}, {Path: "b.txt", Follow: true, Search: "主线"}} {
+		all, err := Log(ctx, r.Root, 0, 1000, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var o *LogOrder
+		for skip := 0; skip <= len(all)+3; skip += 3 {
+			want := all[min(skip, len(all)):min(skip+3, len(all))]
+			if cs, err := Log(ctx, r.Root, skip, 3, q); err != nil || !slices.EqualFunc(cs, want, sameCommit) {
+				t.Errorf("%+v 第 %d 条起：Log 是 %v %v，要 %v", q, skip, cs, err, want)
+			}
+			got, next, err := LogNext(ctx, r.Root, skip, 3, q, o)
+			if err != nil || !slices.EqualFunc(got, want, sameCommit) {
+				t.Errorf("%+v 第 %d 条起：LogNext 是 %v %v，要 %v", q, skip, got, err, want)
+			}
+			if o != nil && next != o {
+				t.Errorf("%+v 第 %d 条起又列了一遍先后", q, skip)
+			}
+			o = next
+		}
+		if cs, _, err := LogNext(ctx, r.Root, 3, 3, q, nil); err != nil || len(cs) != max(0, min(3, len(all)-3)) { // 第一页是 Log 读的
+			t.Errorf("%+v 从第二页列起：%v %v", q, cs, err)
+		}
+	}
+	first, o, err := LogNext(ctx, r.Root, 0, 2, LogQuery{}, nil)
+	if err != nil || len(first) != 2 {
+		t.Fatal(first, err)
+	}
+	second, _ := Log(ctx, r.Root, 2, 2, LogQuery{})
+	r.Write("new.txt", "n\n")
+	r.Commit("翻页的时候来的")
+	if got, _, _ := LogNext(ctx, r.Root, 2, 2, LogQuery{}, o); len(got) != 2 || got[0].Hash != second[0].Hash {
+		t.Errorf("翻页的时候来了新提交，下一页错位：%v", got)
+	}
+	empty := testutil.NewRepo(t, "empty")
+	if cs, _, err := LogNext(ctx, empty.Root, 0, 10, LogQuery{}, nil); err != nil || len(cs) != 0 {
+		t.Errorf("空仓库：%v %v", cs, err)
+	}
+}
+
+func sameCommit(a, b Commit) bool { return reflect.DeepEqual(a, b) }

@@ -150,6 +150,8 @@ func Log(ctx context.Context, root string, skip, n int, q LogQuery) ([]Commit, e
 		cs, err = followLog(ctx, root, q)
 	case q.Search != "":
 		cs, err = searchLog(ctx, root, skip+n, q)
+	case q.Follow && q.Path != "": // --follow 时 --skip 数的是走过的提交，不是动过这个文件的：会和前一页重复
+		cs, err = logRun(ctx, root, q, "", append(q.filterArgs(), "--date-order", "-n", strconv.Itoa(skip+n))...)
 	default:
 		return logRun(ctx, root, q, "", append(q.filterArgs(), "--date-order", "--skip="+strconv.Itoa(skip), "-n", strconv.Itoa(n))...)
 	}
@@ -157,6 +159,62 @@ func Log(ctx context.Context, root string, skip, n int, q LogQuery) ([]Commit, e
 		return nil, err
 	}
 	return cs[skip:min(len(cs), skip+n)], nil
+}
+
+// LogOrder 是一段历史里提交的先后（只有哈希），翻页用：--date-order 要走一遍整个历史才排得出来，每页都 --skip 着读的话，
+// 翻了几页就走几遍（3 万个提交的仓库每页几百毫秒）。建好之后不改。
+type LogOrder struct {
+	skip int    // hashes 里第一个是历史的第几条
+	out  []byte // git 的输出：一个个哈希，一样长，后面各带一个 NUL
+	size int    // 一个哈希连 NUL 的长度
+	end  bool   // 后面没有了
+}
+
+// logOrderMax 是 LogOrder 一次最多列几个：翻一百页，占 800 KB。
+const logOrderMax = 100 * LogPage
+
+// page 是从第 skip 条起最多 n 个哈希，一行一个；ok 为假是这一段没列过。
+func (o *LogOrder) page(skip, n int) (hashes []byte, ok bool) {
+	if o == nil || skip < o.skip {
+		return nil, false
+	}
+	from, to := (skip-o.skip)*o.size, (skip-o.skip+n)*o.size
+	if to > len(o.out) && !o.end {
+		return nil, false
+	}
+	return bytes.ReplaceAll(o.out[min(from, len(o.out)):min(to, len(o.out))], []byte{0}, []byte{'\n'}), true
+}
+
+// LogNext 同 Log，接着往后翻时用：按 o（上一次 LogNext 交回来的，第一次是 nil）里列好的先后取这一页，没列过这一段才走一遍
+// 历史，列好的交回来给下一页。按信息找的、跟着重命名筛的没有现成的先后，同 Log。
+func LogNext(ctx context.Context, root string, skip, n int, q LogQuery, o *LogOrder) ([]Commit, *LogOrder, error) {
+	if q.Search != "" || q.Follow && q.Path != "" && q.Narrowed() {
+		cs, err := Log(ctx, root, skip, n, q)
+		return cs, nil, err
+	}
+	hashes, ok := o.page(skip, n)
+	if !ok {
+		o = &LogOrder{skip: skip}
+		if q.Follow { // 同 Log：不能用 --skip
+			o.skip = 0
+		}
+		most := skip - o.skip + max(n, logOrderMax)
+		var err error
+		if o.out, err = logOut(ctx, root, q, "", "--format=%H", append(q.filterArgs(), "--date-order", "--skip="+strconv.Itoa(o.skip), "-n", strconv.Itoa(most))...); err != nil {
+			return nil, nil, err
+		}
+		o.size = bytes.IndexByte(o.out, 0) + 1
+		o.end = len(o.out) < most*o.size || o.size == 0
+		hashes, _ = o.page(skip, n)
+	}
+	if len(hashes) == 0 {
+		return nil, o, nil
+	}
+	var out bytes.Buffer
+	if err := runPipe(ctx, root, bytes.NewReader(hashes), &out, "log", "-z", logFormat, "--no-walk=unsorted", "--stdin"); err != nil {
+		return nil, nil, err
+	}
+	return parseLog(out.Bytes()), o, nil
 }
 
 // followLog 是文件历史（跟着重命名）里符合 q 的提交。--follow 和 --grep / --author 一起用时，git 先按信息筛掉了改名的

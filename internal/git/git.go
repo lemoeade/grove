@@ -79,12 +79,16 @@ func RunCtx(ctx context.Context, root string, args ...string) ([]byte, error) {
 
 // runTo 跑 git，标准输出写进 w；出错时错误是 git 的 stderr（ctx 取消时是 ErrCanceled）。
 func runTo(ctx context.Context, root string, w io.Writer, args ...string) error {
+	return runPipe(ctx, root, nil, w, args...)
+}
+
+// runPipe 同 runTo，标准输入是 in（nil 是没有）。
+func runPipe(ctx context.Context, root string, in io.Reader, w io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
 	cmd.Dir = root
 	cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
 	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	cmd.Stdout = w
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, w, &stderr
 	// 杀掉之后最多再等 WaitDelay 收尾：git 起的子进程（hook、fsmonitor、ssh）还拿着输出管道时不陪它一直等
 	shellrun.SetProcGroup(cmd, 0)
 	if err := cmd.Run(); err != nil {
