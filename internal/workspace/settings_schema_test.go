@@ -53,14 +53,14 @@ func TestSettingsSchemaCoversFields(t *testing.T) {
 		case !ok:
 			t.Errorf("一项一个值的 %q（%s）不在设置表里", k, f.Kind())
 		default:
-			want := map[reflect.Kind][]SettingKind{
-				reflect.Bool:    {KindToggle, KindChoice}, // treeIconsPlain 画成两项的下拉
-				reflect.String:  {KindChoice, KindText},
-				reflect.Float32: {KindNumber},
-				reflect.Int:     {KindNumber, KindChoice},
+			want := map[reflect.Kind][]Setting{
+				reflect.Bool:    {ToggleSetting{}, ChoiceSetting{}}, // treeIconsPlain 画成两项的下拉
+				reflect.String:  {ChoiceSetting{}, TextSetting{}},
+				reflect.Float32: {NumberSetting{}},
+				reflect.Int:     {NumberSetting{}, ChoiceSetting{}},
 			}[f.Kind()]
-			if !slices.Contains(want, d.Kind()) {
-				t.Errorf("%q 是 %s 字段，表里的种类 %d 不对", k, f.Kind(), d.Kind())
+			if !slices.ContainsFunc(want, func(w Setting) bool { return reflect.TypeOf(w) == reflect.TypeOf(d) }) {
+				t.Errorf("%q 是 %s 字段，表里的种类 %T 不对", k, f.Kind(), d)
 			}
 		}
 	}
@@ -229,8 +229,8 @@ func TestSettingsSchemaLookup(t *testing.T) {
 	if _, ok := LookupSetting("webHosts"); ok {
 		t.Error("表格不该在表里")
 	}
-	if d, ok := LookupSetting("theme"); !ok || d.Kind() != KindChoice {
-		t.Errorf("theme：%v %v", d, ok)
+	if d, _ := LookupSetting("theme"); reflect.TypeOf(d) != reflect.TypeOf(ChoiceSetting{}) {
+		t.Errorf("theme：%T", d)
 	}
 	for name, fn := range map[string]func(){
 		"没有的键": func() { Toggle("nope") },

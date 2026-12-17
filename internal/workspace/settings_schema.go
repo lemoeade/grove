@@ -9,7 +9,7 @@ import (
 )
 
 // 这个文件是设置的表（schema）：设置窗口里一项一个值的那些设置，每项一个描述——稳定的键（就是它在 JSON 里的名字，
-// 和 SettingsKeys、导入确认里的名字一样）、种类，和读、改它的函数。设置窗口按键找到描述，读用 Get、改用 Set
+// 和 SettingsKeys、导入确认里的名字一样），和读、改它的函数；种类就是描述的类型。设置窗口按键找到描述，读用 Get、改用 Set
 // （改完照样调 SettingsChanged），不碰 Settings 的字段；名字、说明、分组、怎么画是界面的事（ui/settings.go）。
 //
 // 存反面的开关（noDiagrams、solidSelection…，零值 = 默认）在这里翻过来：ToggleSetting.Get 就是设置窗口里那个开关的样子，
@@ -17,20 +17,9 @@ import (
 // 表格一样的几项（网页风格、其他配置、格式化 / 检查命令、语言服务器）不在表里：它们一行一行地改，走 settings_edit.go
 // 里带下标（或语言名）的方法。
 
-// SettingKind 是设置的种类。
-type SettingKind int
-
-const (
-	KindChoice SettingKind = iota // 下拉：值是字符串
-	KindToggle                    // 开关
-	KindNumber                    // 数字，有范围和步长
-	KindText                      // 一行文字
-)
-
 // Setting 是表里的一项：ChoiceSetting、ToggleSetting、NumberSetting、TextSetting 之一。
 type Setting interface {
 	SettingKey() string
-	Kind() SettingKind
 }
 
 // ChoiceSetting 是一项下拉。Values 是能选的值，照设置窗口里的顺序（第一个是默认，存成 ""）；
@@ -64,13 +53,9 @@ type TextSetting struct {
 }
 
 func (c ChoiceSetting) SettingKey() string { return c.Key }
-func (ChoiceSetting) Kind() SettingKind    { return KindChoice }
 func (t ToggleSetting) SettingKey() string { return t.Key }
-func (ToggleSetting) Kind() SettingKind    { return KindToggle }
 func (n NumberSetting) SettingKey() string { return n.Key }
-func (NumberSetting) Kind() SettingKind    { return KindNumber }
 func (t TextSetting) SettingKey() string   { return t.Key }
-func (TextSetting) Kind() SettingKind      { return KindText }
 
 // Get 是 s 里这一项现在的值。
 func (c ChoiceSetting) Get(s *Settings) string { return c.get(s) }
