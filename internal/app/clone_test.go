@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lemoeade/grove/internal/askpass"
 	"github.com/lemoeade/grove/internal/git"
@@ -312,6 +313,56 @@ exec sleep 30`)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "y")); err == nil {
 		t.Error("取消了还留着目录")
+	}
+}
+
+// 克隆失败只删这次克隆自己建的目录：断了的符号链接（指着没挂上的外接盘）、git 起来之前别处刚建的目录都不是。
+func TestCloneFailKeepsOthers(t *testing.T) {
+	t.Cleanup(System.AskpassClose)
+	src := testutil.NewRepo(t, "src")
+	_, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	parent := t.TempDir()
+	start := func(name string) {
+		a.Win().ShowDialog(&CloneDialog{URL: "file://" + src.Root, Parent: parent, Name: name})
+		a.Ops().StartClone()
+	}
+	failed := func(why string) {
+		t.Helper()
+		wait("克隆失败", func() bool { return len(a.Ws.Net.Clones) == 0 })
+		if a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, why) {
+			t.Fatalf("失败框：%+v", a.Win().AlertShown())
+		}
+		a.Win().Dismiss(a.Win().Alerting())
+	}
+
+	link := filepath.Join(parent, "link")
+	if err := os.Symlink(filepath.Join(parent, "没挂上的盘", "x"), link); err != nil {
+		t.Fatal(err)
+	}
+	start("link")
+	failed("File exists")
+	if _, err := os.Lstat(link); err != nil {
+		t.Errorf("符号链接没了：%v", err)
+	}
+	a.Win().ShowDialog(&CloneDialog{URL: "file://" + src.Root, Parent: parent, Name: "link"})
+	wait("看完磁盘", func() bool { _, ok := a.Ops().cloneProbed(a.Ops().CloneDlg()); return ok })
+	if _, n := a.Ops().CloneErrs(); n == "" {
+		t.Error("断了的符号链接，对话框里没说不能用")
+	}
+	a.Win().Dismiss(a.Ops().CloneDlg())
+
+	release := testutil.HoldGit(t, "clone")
+	start("late")
+	time.Sleep(50 * time.Millisecond) // 等后台看过目录还不在
+	mine := filepath.Join(parent, "late", "mine.txt")
+	if err := errors.Join(os.Mkdir(filepath.Dir(mine), 0o755), os.WriteFile(mine, []byte("别处的\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	failed("目标目录已经存在，而且不是空的。")
+	if _, err := os.Stat(mine); err != nil {
+		t.Errorf("别处刚建的目录删了：%v", err)
 	}
 }
 

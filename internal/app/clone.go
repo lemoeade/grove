@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -35,7 +36,7 @@ type Clone struct {
 	Pct    int    // 这一段的百分比，没有为 -1
 
 	cancel  context.CancelFunc
-	existed bool // 开始前目标目录就在（空目录）：失败、取消时不删
+	existed bool // 开始前那里就有东西（空目录、断了的符号链接），或者看不出来：失败、取消时不删
 	ask     *askOwner
 	ws      core.Scope // 发起克隆时的工作区作用域：切工作区后不再改新工作区状态
 }
@@ -288,8 +289,8 @@ func (om OpsMod) StartClone() {
 	env := askEnv(cl.ask)
 	om.a.Ws.Net.Clones = append(om.a.Ws.Net.Clones, cl)
 	core.Spawn(func() { // 不用 core.Go：一路推进度要回主线程好几次
-		_, err := os.Stat(cl.Dest) // 后台看：卷挂死了不卡界面（只在这个 goroutine 里读写 existed）
-		cl.existed = err == nil
+		_, err := os.Lstat(cl.Dest) // 后台看：卷挂死了不卡界面（只在这个 goroutine 里读写 existed）
+		cl.existed = !errors.Is(err, fs.ErrNotExist)
 		var last time.Time
 		out, err := git.RunStream(ctx, cl.Parent, env, cl.ask.keep, func(s string) {
 			text, pct, ok := CloneProgress(s)
@@ -304,7 +305,8 @@ func (om OpsMod) StartClone() {
 			})
 		}, args...)
 		cancel()
-		if err != nil && !cl.existed { // 开始前没有的目录是这次克隆建的：失败、取消都不留半个仓库（git 自己一般也会删）
+		// 开始前没有的目录是这次克隆建的：失败、取消都不留半个仓库（git 自己一般也会删）。看过之后别处才建的，git 会这么说
+		if err != nil && !cl.existed && !strings.Contains(err.Error(), "already exists and is not an empty directory") {
 			os.RemoveAll(cl.Dest)
 		}
 		up(func() {
@@ -393,8 +395,8 @@ func isDir(p string) bool {
 func emptyOrMissing(p string) bool {
 	ents, err := os.ReadDir(p)
 	if err != nil {
-		_, serr := os.Stat(p)
-		return os.IsNotExist(serr)
+		_, lerr := os.Lstat(p) // 断了的符号链接算有：git 不往那里克隆
+		return errors.Is(lerr, fs.ErrNotExist)
 	}
 	return len(ents) == 0
 }

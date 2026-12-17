@@ -687,7 +687,8 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
   argument). A token written as the username with no password (`https://<token>@host/…`) can't be told from a user name
   and is left as it is.
 - When the clone finishes, it is added to the list (or opened as the workspace if the workspace is empty); on cancel or
-  failure, the half-cloned folder is deleted — but only if that folder didn't exist before the clone.
+  failure, the half-cloned folder is deleted — but only if nothing was there before the clone (a dangling symbolic link
+  counts as something) and git didn't refuse because someone else filled the folder first.
 
 ### Remote web pages
 
