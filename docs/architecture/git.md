@@ -81,7 +81,9 @@ Untracked files and unstaged changes share the "Changes" group (`groupKind`, `gr
 - The group header's + is `StageUnstaged`: with no conflicts it is a path-less `git add -A` (passing paths would exceed
   macOS's command-line length limit with tens of thousands of changed files); with conflicts it passes paths,
   `git add -A -- …`, never a path-less `add -A` / `-u` (that would stage the conflicted files too, which marks them resolved).
-- The group header's discard is still `git restore .`, which leaves untracked files alone; it is hidden when the group is entirely untracked files.
+- The group header's discard leaves untracked files alone; it is hidden when the group is entirely untracked files. It
+  restores exactly the files listed when it asked, with their paths on stdin (`git restore --pathspec-from-file=-`): a
+  plain `git restore .` would also drop edits made while the question was open, and fails as a whole when a file has conflicts.
 
 Change rows, files in a stash and files in a commit are all rendered the same way (`changeLabel`): the file tree's file
 icon on the left, the status letter (`codeLetter`) at the end of the row; for files in a commit it sits to the right of the

@@ -162,17 +162,20 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 		})
 }
 
-// DiscardAll 丢掉所有未暂存的改动；先问。git restore 管不到子模块（同 DiscardChanges）：检出的提交变了的检出回记录的
+// DiscardAll 丢掉所有未暂存的改动；先问，只丢问的时候列着的那些：git restore . 会连问着的时候才改的一起丢，有冲突的
+// 文件时整条失败。路径从标准输入给（上万个会超出命令行长度限制）。git restore 管不到子模块（同 DiscardChanges）：检出的提交变了的检出回记录的
 // 提交；只有里面的改动的不算进 N 项、单说一句（这里丢不了），全是这种时不问、只提示。
 func (om OpsMod) DiscardAll(r *Repo) {
 	if om.Blocked(DiscardAllWhy(r)) {
 		return
 	}
-	var moved []string
+	var paths, moved []string
 	inner := 0
 	for _, ch := range r.Status.Changes {
 		switch {
-		case ch.Kind != git.Unstaged || ch.Sub == "":
+		case ch.Kind != git.Unstaged:
+		case ch.Sub == "":
+			paths = append(paths, ch.Path)
 		case strings.Contains(ch.Sub, "C"):
 			moved = append(moved, ch.Path)
 		default:
@@ -180,8 +183,8 @@ func (om OpsMod) DiscardAll(r *Repo) {
 		}
 	}
 	innerMsg := i18n.Tn("其中 %d 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）", inner)
-	n := r.Status.Unstaged - inner
-	if n <= 0 {
+	n := len(paths) + len(moved)
+	if n == 0 {
 		om.a.Ws.Toast = innerMsg
 		return
 	}
@@ -193,7 +196,10 @@ func (om OpsMod) DiscardAll(r *Repo) {
 		msg += "\n" + innerMsg
 	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tn("丢弃 %d 项未暂存的改动？", n)), msg, i18n.T("丢弃"), func() {
-		om.RunOp(r, i18n.T("丢弃改动"), "restore", "--", ".")
+		if len(paths) > 0 {
+			om.runOp(r, i18n.T("丢弃改动"), strings.Join(paths, "\x00"), "", nil,
+				"--literal-pathspecs", "restore", "--pathspec-from-file=-", "--pathspec-file-nul")
+		}
 		if len(moved) > 0 {
 			om.RunOp(r, i18n.T("更新子模块"), onPaths(moved, "submodule", "update")...)
 		}
