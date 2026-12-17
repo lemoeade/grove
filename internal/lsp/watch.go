@@ -174,37 +174,13 @@ func Glob(pat string) (*regexp.Regexp, error) {
 		case c == ',' && depth > 0:
 			b.WriteString(`|`)
 		case c == '[':
-			j := i + 1
-			if j < len(pat) && (pat[j] == '!' || pat[j] == '^') {
-				j++
-			}
-			if j < len(pat) && pat[j] == ']' {
-				j++
-			}
-			for j < len(pat) && pat[j] != ']' {
-				j++
-			}
-			if j >= len(pat) {
+			class, n := globClass(pat[i:])
+			if n == 0 {
 				b.WriteString(`\[`) // 没有配对的 ]：当普通字符
 				continue
 			}
-			body := pat[i+1 : j]
-			neg := strings.HasPrefix(body, "!") || strings.HasPrefix(body, "^")
-			if neg {
-				body = body[1:]
-			}
-			b.WriteString(`[`)
-			if neg {
-				b.WriteString(`^/`)
-			}
-			for _, r := range body {
-				if r == '\\' || r == '[' || r == ']' || r == '^' {
-					b.WriteByte('\\')
-				}
-				b.WriteRune(r)
-			}
-			b.WriteString(`]`)
-			i = j
+			b.WriteString(class)
+			i += n - 1
 		case c == '\\' && i+1 < len(pat):
 			i++
 			b.WriteString(regexp.QuoteMeta(pat[i : i+1]))
@@ -217,6 +193,38 @@ func Glob(pat string) (*regexp.Regexp, error) {
 	}
 	b.WriteString(`$`)
 	return regexp.Compile(b.String())
+}
+
+// globClass 把 s 开头的字符类（[abc]、[a-z]、[!a]、[^a]；开头的 ] 算里面的字符）写成正则的，n 是它在 s 里占几个字节；
+// 没有配对的 ] 时 n 为 0。取反的不匹配 /：一个字符类不跨路径的段。
+func globClass(s string) (re string, n int) {
+	body := s[1:]
+	neg := strings.HasPrefix(body, "!") || strings.HasPrefix(body, "^")
+	if neg {
+		body = body[1:]
+	}
+	first := 0
+	if strings.HasPrefix(body, "]") {
+		first = 1
+	}
+	end := strings.IndexByte(body[first:], ']')
+	if end < 0 {
+		return "", 0
+	}
+	n = len(s) - len(body) + first + end + 1
+	var b strings.Builder
+	b.WriteString(`[`)
+	if neg {
+		b.WriteString(`^/`)
+	}
+	for _, r := range body[:first+end] {
+		if r == '\\' || r == '[' || r == ']' || r == '^' {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	b.WriteString(`]`)
+	return b.String(), n
 }
 
 // onRegister 记下 didChangeWatchedFiles 的注册；别的 method 不管。
