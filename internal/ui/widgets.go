@@ -520,7 +520,7 @@ func underBackdrop(set *workspace.Settings, el wui.Element) {
 	})
 }
 
-// sideList 是侧栏的列表（文件树、搜索结果、Git 栏）：选中行左右内缩 4、圆角 5（Finder 侧栏那样），样子见 listLook。
+// sideList 是侧栏的列表（搜索结果、Git 栏、变基的提交；文件树要吸顶、拖放，自己搭，尺寸照它）：选中行左右内缩 4、圆角 5（Finder 侧栏那样），样子见 listLook。
 // 行函数里先 lk.row。滚到哪记在 st 里（wsView.scroll：换页、收起侧栏再回来还在那里）。
 //
 // 滚动（issue #58）：鼠标滚轮一格走一个行高（mygo 一行是 40，等于 1.67 个树行，加速后一次好几行，一顿一顿的），往累计的

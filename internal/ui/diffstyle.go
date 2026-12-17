@@ -3,12 +3,11 @@ package ui
 import (
 	"strings"
 
-	"github.com/lemoeade/grove/internal/ged"
-
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/outline"
 )
 

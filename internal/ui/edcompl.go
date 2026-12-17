@@ -16,7 +16,7 @@ import (
 
 // 补全列表的筛选和按键：光标前打了什么、哪些项对得上、列表开着时哪些键归它。画在 edpopup.go、lspcompl.go。
 
-// edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段由 App 给（a.Complete → d.ShowCompletions）。
+// edComplete 在光标处要补全（敲字时 explicit 是 false，⌃Space 是 true）：词、片段和服务器的由 complete（LSPMod.Complete）给。
 func edComplete(complete func(d *docs.Doc, req text.CompletionRequest), d *docs.Doc, explicit bool) {
 	if !d.IsFile() || !edWritable(d) || len(d.Selections()) > 1 {
 		return

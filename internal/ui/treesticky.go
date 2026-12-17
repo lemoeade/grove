@@ -75,7 +75,7 @@ func (p *stickyPins) slot(k int) *stickySlot {
 	s := &stickySlot{what: wui.NewSignal(app.FileKey{}), index: wui.NewSignal(-1), shadow: wui.NewSignal(false)}
 	t, th := p.t, theme()
 	bg := cardBg(th)
-	if vscode() { // VS Code 的侧栏是平的 #F8F8F8，吸顶栈和它一色，只靠底下的阴影分开
+	if vscode() { // VS Code 的侧栏是平的，吸顶栈和它一色，只靠底下的阴影分开
 		bg = vsSide(th)
 	}
 	s.el = wui.Box().Style(style.Padding(0, sidePadX(), 0, sidePadX()), style.Background(bg), style.Dynamic(func() style.Attr {
@@ -408,26 +408,11 @@ func stickyFull(g stickyGeom) []stickyLayer {
 	return out
 }
 
-// ancestors 是第 i 行的祖先（仓库行、目录行），从外到里：优先顺着 TreeRow.Parent O(深度) 向上跳，
-// 未预填 Parent 的手工测试行再退回按深度向前找；中间碰上不是目录的就当没有。
+// ancestors 是第 i 行的祖先（目录行、仓库行），从外到里；仓库行没有。
 func ancestors(rows []app.TreeRow, i int) []int {
-	if rows[i].Root || rows[i].Depth <= 0 {
-		return nil
-	}
-	out := make([]int, 0, rows[i].Depth)
-	for d := rows[i].Depth; !rows[i].Root && d > 0; {
-		j := rows[i].Parent
-		if j < 0 || j >= i || rows[j].Repo != rows[i].Repo || rows[j].Depth != d-1 {
-			j = i - 1
-			for j >= 0 && rows[j].Repo == rows[i].Repo && rows[j].Depth >= d {
-				j--
-			}
-		}
-		if j < 0 || rows[j].Repo != rows[i].Repo || rows[j].Depth != d-1 || !rows[j].Root && !rows[j].Dir {
-			return nil
-		}
+	var out []int
+	for j := rows[i].Parent; j >= 0; j = rows[j].Parent {
 		out = append(out, j)
-		i, d = j, d-1
 	}
 	slices.Reverse(out)
 	return out

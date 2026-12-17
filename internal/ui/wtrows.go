@@ -111,9 +111,6 @@ func wtSummaryOf(x *app.WtExpand) wtSummary {
 // shortDur 是"2m""12m""3h""2d"：等了 / 跑了多久，不到一分钟写秒。
 func shortDur(d time.Duration) string {
 	switch {
-	case d < 0:
-		d = 0
-		fallthrough
 	case d < time.Minute:
 		return strconv.Itoa(int(d/time.Second)) + "s"
 	case d < time.Hour:

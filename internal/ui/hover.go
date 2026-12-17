@@ -13,14 +13,15 @@ import (
 
 // tipBody 画悬停提示里声明下面的：body 是提示的 Body（app.HoverTip；别的、nil 什么都不画：签名帮助的卡片是 edSigCard 画的）。
 func tipBody(lsp app.LSPMod, d *docs.Doc, body any) {
-	switch b := body.(type) {
-	case app.HoverTip:
-		if len(b.Diags) > 0 {
-			diagnosticRows(b.Diags)
-		}
-		if b.Hover != nil {
-			hoverBody(lsp, d, b.Hover)
-		}
+	b, ok := body.(app.HoverTip)
+	if !ok {
+		return
+	}
+	if len(b.Diags) > 0 {
+		diagnosticRows(b.Diags)
+	}
+	if b.Hover != nil {
+		hoverBody(lsp, d, b.Hover)
 	}
 }
 

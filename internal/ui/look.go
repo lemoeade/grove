@@ -3,11 +3,10 @@ package ui
 import (
 	"sync/atomic"
 
-	"github.com/lemoeade/grove/internal/ged"
-
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"

@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
@@ -55,22 +54,22 @@ func foldArrow(size float32, open func() bool) wui.Element {
 
 // repoColor 是仓库的颜色（文件树、Git 栏的仓库行、"所有仓库"的历史、终端标签、起始页上的圆点和胶囊）：按仓库在工作区里的顺序
 // 在灰蓝、灰绿、灰沙、灰紫、灰玫、灰青六个之间轮换。
-func repoColor(repos []*app.Repo, t *wui.Theme, r *app.Repo) style.Color {
-	light := [...]style.Color{
-		style.RGB(0x6f, 0x86, 0xa0),
-		style.RGB(0x7f, 0xa3, 0x93),
-		style.RGB(0xb7, 0x9a, 0x73),
-		style.RGB(0x92, 0x86, 0xa8),
-		style.RGB(0xa7, 0x80, 0x8f),
-		style.RGB(0x6f, 0x9a, 0xa0),
+func repoColor(repos []*app.Repo, t *wui.Theme, r *app.Repo) s.Color {
+	light := [...]s.Color{
+		s.RGB(0x6f, 0x86, 0xa0),
+		s.RGB(0x7f, 0xa3, 0x93),
+		s.RGB(0xb7, 0x9a, 0x73),
+		s.RGB(0x92, 0x86, 0xa8),
+		s.RGB(0xa7, 0x80, 0x8f),
+		s.RGB(0x6f, 0x9a, 0xa0),
 	}
-	dark := [...]style.Color{
-		style.RGB(0x8f, 0xa4, 0xbc),
-		style.RGB(0x86, 0xb0, 0x9d),
-		style.RGB(0xc9, 0xab, 0x82),
-		style.RGB(0xa7, 0x9c, 0xc0),
-		style.RGB(0xc5, 0x9a, 0xab),
-		style.RGB(0x86, 0xb3, 0xb8),
+	dark := [...]s.Color{
+		s.RGB(0x8f, 0xa4, 0xbc),
+		s.RGB(0x86, 0xb0, 0x9d),
+		s.RGB(0xc9, 0xab, 0x82),
+		s.RGB(0xa7, 0x9c, 0xc0),
+		s.RGB(0xc5, 0x9a, 0xab),
+		s.RGB(0x86, 0xb3, 0xb8),
 	}
 	return pick(t, light, dark)[max(0, slices.Index(repos, r))%len(light)]
 }
@@ -79,9 +78,9 @@ func repoColor(repos []*app.Repo, t *wui.Theme, r *app.Repo) style.Color {
 const histDotD = 7
 
 // repoTone 是 wsp 里仓库 r 的颜色（repoColor），挪了、移除了前面的仓库跟着换。
-func repoTone(wsp *app.Workspace, r *app.Repo) *wui.Memo[style.Color] {
+func repoTone(wsp *app.Workspace, r *app.Repo) *wui.Memo[s.Color] {
 	t := theme()
-	return read(func() style.Color { return repoColor(wsp.Repos, t, r) })
+	return read(func() s.Color { return repoColor(wsp.Repos, t, r) })
 }
 
 // repoDot 是仓库行、"所有仓库"视图每行左边 7 px 的仓库圆点（悬停是仓库的路径）。

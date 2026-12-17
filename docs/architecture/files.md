@@ -140,7 +140,8 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 #### Scrolling
 
-`sideList` in `ui/widgets.go` is shared by the file tree, Git panel and search results; the state machine is in `uikit/sidescroll.go`.
+`sideList` in `ui/widgets.go` is shared by the Git panel, the search results and the rebase plan; the file tree builds its list in
+`ui/filetree.go` the same way. The state machine is in `uikit/sidescroll.go`.
 
 - The list tracks the `ScrollState` in a `uikit.SideScroll`. The positions of the file tree, the Git panel and the
   search results are kept in ui's view state (`wsView.scroll`), so they are where they were when the sidebar page comes

@@ -197,7 +197,7 @@ func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.Pa
 			}
 		})
 		lk.row(r, func() { paletteRow(set, v, lk.on(r), right) })
-	}).Select(sel).KeepFocus().RowHeight(paletteRowH).RowLabel(func(v paletteItem) string { return paletteLabel(v) })
+	}).Select(sel).KeepFocus().RowHeight(paletteRowH).RowLabel(paletteLabel)
 	lookList(lk, list, false).Style(s.Height(func() float32 { return float32(min(len(items.Get()), paletteRows) * paletteRowH) }), s.NoShrink(true))
 	listReqs(actWin.TakeListReq, app.ListPalette, list)
 
@@ -433,7 +433,7 @@ func hitText(str string, hits []int, off int, on func() bool) wui.Element {
 	if !vscode() {
 		spans = runs(s.Of(s.Background(t.Accent.Alpha(0.22)), s.Radius(2)))
 	}
-	el := wui.Element{}
+	var el wui.Element
 	if on == nil || vscode() {
 		el = wui.Spans(spans)
 	} else { // 一段字的样子不能自己跟着变，整列跟着重给
