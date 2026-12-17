@@ -69,8 +69,8 @@ func (ld *docLoad) base(l *docs.Loaded) {
 func (ld *docLoad) file() {
 	d := ld.d
 	// 开始读时缓冲区是哪一版：读的时候（大文件、慢盘能好几秒）有人打了字，读到的就不能盖上去——
-	// 会清掉刚打的字和撤销栈。改成冲突条（磁盘上真变了的话），让人自己选
-	buf0, ver0 := d.Buf, uint64(0)
+	// 会清掉刚打的字和撤销栈。改成冲突条（磁盘上真变了的话），让人自己选。换换行不动版本，看是不是从没改过变成改过
+	buf0, ver0, mod0 := d.Buf, uint64(0), d.Modified()
 	if buf0 != nil {
 		ver0 = buf0.Version()
 	}
@@ -83,7 +83,7 @@ func (ld *docLoad) file() {
 			l = docs.ReadFileText(ld.abs, ld.root, ld.rel, ld.fresh, ld.enc)
 		}
 		ld.hand(func() {
-			if buf0 != nil && d.Buf == buf0 && buf0.Version() != ver0 && d.Gen.Is(ld.gen) {
+			if buf0 != nil && d.Buf == buf0 && (buf0.Version() != ver0 || !mod0 && d.Modified()) && d.Gen.Is(ld.gen) {
 				d.Loading, d.SlowLoad = false, false
 				// 读的时候还存过盘：读到的是那之前的，不能和现在的比（同 syncFile）
 				saved := d.ChangedOnDisk(mtime, size)

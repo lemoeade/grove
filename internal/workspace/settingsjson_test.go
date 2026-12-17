@@ -91,6 +91,9 @@ func TestSettingsJSON(t *testing.T) {
 	if got, ignored, err = ReadSettingsFile(state); err != nil || got.PullMode != "rebase" || got.TermDock != "right" || len(ignored) != 0 {
 		t.Fatalf("读整份 state.json：%+v 忽略 %v（%v）", got, ignored, err)
 	}
+	if got, _, err = ReadSettingsFile([]byte("\ufeff{\"theme\": \"dark\"}")); err != nil || got.Theme != "dark" {
+		t.Fatalf("开头有 BOM：%+v（%v）", got, err)
+	}
 	if got, ignored, err = ReadSettingsFile([]byte(`{"theme": "dark", "workbench": 1}`)); err != nil || got.Theme != "dark" || !slices.Equal(ignored, []string{"workbench"}) {
 		t.Fatalf("没有 settings 键的对象：%+v 忽略 %v（%v）", got, ignored, err)
 	}

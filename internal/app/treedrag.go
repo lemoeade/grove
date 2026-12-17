@@ -576,12 +576,12 @@ func copyNode(src, dst string, fi fs.FileInfo) error {
 	if err != nil {
 		return friendly(err)
 	}
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(dst)
-		return err
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
 	}
-	if err := out.Close(); err != nil {
+	if err != nil { // 半截的不留
+		os.Remove(dst)
 		return err
 	}
 	// 建文件时给的权限位会被 umask 掩掉（0664 变 0644）：写完再照 src 改，和目录一样

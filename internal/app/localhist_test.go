@@ -273,9 +273,20 @@ func TestLocalHistoryRestore(t *testing.T) {
 	if ro.Editable() || ro.Buf.String() != "v1\n" || ro.Title != "r.txt · "+stamp || ro.Lang != d.Lang {
 		t.Errorf("编辑器里打开那一份：可改 %v %q %q %q", ro.Editable(), ro.Buf.String(), ro.Title, ro.Lang)
 	}
+	// 同一毫秒记下的别的文件的那一条（全部替换一次写好几个文件）不跟着关
+	other := filepath.Join(r.Root, "other.txt")
+	oes, _, err := a.Hist().LocalHist().Record(other, []byte("别的\n"), "save")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oro := a.Hist().OpenLocalFile(other, oes[0])
+	oro.Snapshot = es[0].T
 	a.Hist().DeleteLocal(abs, es[0])
 	if slices.Contains(a.Ed().AllDocs(), c) || slices.Contains(a.Ed().AllDocs(), ro) {
 		t.Error("删掉的那条的标签还开着")
+	}
+	if !slices.Contains(a.Ed().AllDocs(), oro) {
+		t.Error("别的文件的那一条的标签也关了")
 	}
 	c.Snapshot = es[0].T
 	a.Hist().RestoreSnapshot(c)

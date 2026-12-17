@@ -698,12 +698,13 @@ func (hm HistMod) afterLocalWrite(abs string) {
 // DeleteLocal 删 abs 的一条本地历史（右键"删除这一条"），开着它的比较标签关掉。
 func (hm HistMod) DeleteLocal(abs string, e history.Entry) {
 	if s := hm.LocalHist(); s != nil {
+		content, _ := s.ContentPath(abs, e) // 删之前才问得到；别的文件同一毫秒记的那条不跟着关
 		if err := s.Delete(abs, e.T); err != nil {
 			hm.a.Fail(i18n.T("没能删掉"), err)
 		}
 		hm.a.Ws.Hist.localUsage.at = time.Time{}
 		for _, d := range slices.Clone(hm.edTabs().AllDocs()) { // CloseDoc 改 Editor.Docs
-			if d.Snapshot == e.T && (d.Compare.Right == abs || d.IsFile()) {
+			if d.Snapshot == e.T && (d.Compare.Right == abs || d.IsFile() && d.Abs == content) {
 				hm.edTabs().CloseDoc(d)
 			}
 		}

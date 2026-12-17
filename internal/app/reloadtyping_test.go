@@ -35,6 +35,17 @@ func TestReloadKeepsTyping(t *testing.T) {
 		t.Fatalf("没打字的重读：conflict=%v modified=%v", d.Conflict, d.Modified())
 	}
 
+	// 重读的时候换了换行（内容版本不变）：不换回磁盘上的
+	outside("外面改的\n第二行\n")
+	a.Ed().loadDoc(d)
+	d.SetEOL("\r\n")
+	wait("冲突条亮起", func() bool { return !d.Loading && d.Conflict })
+	if d.Buf.String() != "外面改的\n" || !d.Modified() {
+		t.Errorf("换了的换行没了：%q modified=%v", d.Buf.String(), d.Modified())
+	}
+	a.Ed().Reload(d) // 改过的也能重读（冲突条上的"重新载入"）
+	wait("重读", func() bool { return !d.Loading && d.Buf.String() == "外面改的\n第二行\n" && !d.Modified() })
+
 	// 开始重读之后、读到的放上之前打了字（主线程还没处理后台的结果）
 	outside("外面又改了\n")
 	a.Ed().loadDoc(d)
