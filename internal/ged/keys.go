@@ -833,11 +833,11 @@ func (d *Diff) toggleBlockComment(s *Style) bool {
 	open, close := d.lang.BlockComment[0], d.lang.BlockComment[1]
 	l0, l1 := d.lineSpan()
 	out := slices.Clone(d.lines[1][l0 : l1+1])
-	first, end := out[0], out[len(out)-1]
+	first := out[0]
 	n := len(indentOf(first))
 	sel := d.sel
 	shift := len(open) + 1 // 第一行缩进后面的字挪了几个字节
-	if strings.HasPrefix(first[n:], open) && strings.HasSuffix(strings.TrimRight(end, " \t"), close) {
+	if isBlockComment(strings.TrimRight(strings.Join(out, "\n")[n:], " \t"), open, close) {
 		rest := first[n+len(open):]
 		out[0] = first[:n] + strings.TrimPrefix(rest, " ")
 		shift = -(len(first) - n - len(strings.TrimPrefix(rest, " ")))
@@ -855,6 +855,30 @@ func (d *Diff) toggleBlockComment(s *Style) bool {
 		return d.clampPos(p)
 	}
 	d.sel = selection{side: 1, a: fix(sel.a), b: fix(sel.b)}
+	return true
+}
+
+// isBlockComment 是 t 从头到尾是不是一个块注释。"/* a */ x /* b */" 头尾也是这两个记号，但不是一个：头一个在中间就
+// 结束了，去掉头尾会留下半个。里面套的成对的不算结束（括起本来就有注释的几行以后再按一次要能去掉）。
+func isBlockComment(t, open, close string) bool {
+	if len(t) < len(open)+len(close) || !strings.HasPrefix(t, open) || !strings.HasSuffix(t, close) {
+		return false
+	}
+	t = t[len(open) : len(t)-len(close)]
+	for depth := 1; t != ""; {
+		switch {
+		case strings.HasPrefix(t, close): // 先认结束：头尾是同一个记号的语言没有套的
+			if depth--; depth == 0 {
+				return false
+			}
+			t = t[len(close):]
+		case strings.HasPrefix(t, open):
+			depth++
+			t = t[len(open):]
+		default:
+			t = t[1:]
+		}
+	}
 	return true
 }
 
