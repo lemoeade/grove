@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/linediff"
+
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -138,4 +140,16 @@ func TestFindScopeFollowsEdits(t *testing.T) {
 	check("全部替换再撤销", d, "foo foo foo", 2)
 	d.search.ReplaceAll()
 	check("撤销以后再换", d, "longer longer foo", 0)
+}
+
+// 就地编辑的 Diff 里“在选区里查找”框的是新的一边的字：旧的一边行号碰巧在里面的不算。
+func TestFindScopeNewSideOnly(t *testing.T) {
+	d := replaceState(t, "a\n^foo\nb|\nc")
+	d.lines[0] = []string{"a", "foo old", "foo older", "c"}
+	d.aligned = linediff.AlignTrim(d.lines[0], d.lines[1], false)
+	d.search.toggleScope()
+	d.search.Set("foo")
+	if _, n, _ := d.search.Status(); n != 1 {
+		t.Errorf("选区里找到 %d 处，要 1", n)
+	}
 }

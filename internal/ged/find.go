@@ -40,7 +40,7 @@ type Search struct {
 	cur     int      // 当前那处（matches 的下标），-1 没有
 	want    bool     // 下一帧把当前那处滚进视图
 	box     wui.Rect // 查找条在哪（本地坐标，上一帧量的）
-	scope   *[2]pos  // 在选区里查找：只找 [scope[0], scope[1]) 里的（单栏）
+	scope   *[2]pos  // 在选区里查找：只找新的一边 [scope[0], scope[1]) 里的
 }
 
 // Search 是视图的查找（开查找条、找、跳、替换）。
@@ -269,7 +269,7 @@ func (sr *Search) scan(ms []match, q string, side, line, nl int) []match {
 		}
 		m := match{side: side, line: line, start: at + k, end: at + k + len(q), nl: nl}
 		at = m.end
-		if sc == nil || !(pos{line, m.start}).less(sc[0]) && !sc[1].less(pos{line, m.end}) {
+		if sc == nil || side == 1 && !(pos{line, m.start}).less(sc[0]) && !sc[1].less(pos{line, m.end}) {
 			ms = append(ms, m)
 		}
 	}
