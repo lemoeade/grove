@@ -297,9 +297,20 @@ func edHint(defs []text.Binding, cmd text.Command, taken func(ui.Modifiers, ui.K
 	return "", text.Binding{}, false
 }
 
-// editorKeys 算编辑器自带命令显示的键（Hint）和给编辑器的绑定（km.ed / km.diff）。
+// editorKeys 算编辑器自带命令显示的键（Hint）和给编辑器的绑定（km.ed / km.diff / km.diffEdit）。
 func (km *Keymap) editorKeys() {
 	defs := text.DefaultBindings()
+	setEditorHints(defs)
+	km.ed = editorBindings(defs)
+	km.diff = diffBindings(defs, km.ed)
+	// 就地编辑时字母键要打字：跳改动的键没带 ⌘ / ⌃ / ⌥ 的（默认的 J / K）不给
+	km.diffEdit = slices.DeleteFunc(slices.Clone(km.diff), func(b text.Binding) bool {
+		return (b.Command == text.NextHunk || b.Command == text.PreviousHunk) && b.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0
+	})
+}
+
+// setEditorHints 给没改过键的编辑器自带命令写上显示的键：defs（mygo 的默认键）里第一条没被菜单栏、用户给别的命令的键占着的。
+func setEditorHints(defs []text.Binding) {
 	menu := menuTaken(Commands)
 	user := map[keys.Combo]bool{} // 用户给全局 / 编辑器命令的键：编辑器默认键的第一下是它就让出来
 	for _, c := range Commands {
@@ -321,26 +332,31 @@ func (km *Keymap) editorKeys() {
 			c.Shadowed = ""
 		}
 	}
+}
 
-	type full struct {
-		mods, thenMods ui.Modifiers
-		key, thenKey   ui.Key
+// bindingList 攒绑定：同一个键（和弦是两下）先加的算数。
+type bindingList []text.Binding
+
+func (l *bindingList) add(b text.Binding) {
+	if !slices.ContainsFunc(*l, func(x text.Binding) bool {
+		return x.Mods == b.Mods && x.Key == b.Key && x.ThenMods == b.ThenMods && x.ThenKey == b.ThenKey
+	}) {
+		*l = append(*l, b)
 	}
-	var bs []text.Binding
-	seen := map[full]bool{}
-	add := func(list *[]text.Binding, seen map[full]bool, b text.Binding) {
-		if k := (full{b.Mods, b.ThenMods, b.Key, b.ThenKey}); !seen[k] {
-			seen[k] = true
-			*list = append(*list, b)
-		}
-	}
-	hasDefault := func(m ui.Modifiers, k ui.Key) bool {
-		return slices.ContainsFunc(defs, func(b text.Binding) bool { return b.Mods == m && b.Key == k })
-	}
+}
+
+// bindsFirst 是 defs 里有没有单键或和弦的第一下是 c 的键的。
+func bindsFirst(defs []text.Binding, c *Command) bool {
+	return slices.ContainsFunc(defs, func(b text.Binding) bool { return b.Mods == c.Mods && b.Key == c.Key })
+}
+
+// editorBindings 是盖在 mygo 默认键 defs 上面的绑定；没有命令的一条是把这个键从编辑器手里拿走。
+func editorBindings(defs []text.Binding) []text.Binding {
+	var out bindingList
 	// 改了键的编辑器命令：新键给它
 	for _, c := range Commands {
 		if editorOwn(c) && c.Custom && c.Key != 0 {
-			add(&bs, seen, text.Binding{Mods: c.Mods, Key: c.Key, Command: c.ed})
+			out.add(text.Binding{Mods: c.Mods, Key: c.Key, Command: c.ed})
 		}
 	}
 	// 改了键的编辑器命令和查找那几条：mygo 的旧默认键拿走
@@ -350,47 +366,39 @@ func (km *Keymap) editorKeys() {
 		}
 		for _, b := range defs {
 			if b.Command == c.ed && !(b.ThenKey == 0 && b.Mods == c.Mods && b.Key == c.Key) {
-				add(&bs, seen, text.Binding{Mods: b.Mods, Key: b.Key, ThenMods: b.ThenMods, ThenKey: b.ThenKey})
+				out.add(text.Binding{Mods: b.Mods, Key: b.Key, ThenMods: b.ThenMods, ThenKey: b.ThenKey})
 			}
 		}
 	}
 	// 用户给窗口上的命令的键，编辑器默认要接的（单键或和弦的第一下）：让给窗口
 	for _, c := range Commands {
-		if c.Custom && c.Key != 0 && !editorOwn(c) && (c.Context == Global || c.Context == Editor) && hasDefault(c.Mods, c.Key) {
-			add(&bs, seen, text.Binding{Mods: c.Mods, Key: c.Key})
+		if c.Custom && c.Key != 0 && !editorOwn(c) && (c.Context == Global || c.Context == Editor) && bindsFirst(defs, c) {
+			out.add(text.Binding{Mods: c.Mods, Key: c.Key})
 		}
 	}
-	km.ed = bs
+	return out
+}
 
-	// Diff：J / K 跳改动（diff.nextHunk / prevHunk 的键），Diff 标签命令的键同样让给窗口，再是文件编辑器那套
-	var ds []text.Binding
-	dseen := map[full]bool{}
+// diffBindings 是 Diff 的绑定：J / K 跳改动（diff.nextHunk / prevHunk 的键），Diff 标签命令的键同样让给窗口，再是文件编辑器那套 ed。
+func diffBindings(defs, ed []text.Binding) []text.Binding {
+	var out bindingList
 	for _, h := range []struct {
 		id  string
 		cmd text.Command
 	}{{"diff.nextHunk", text.NextHunk}, {"diff.prevHunk", text.PreviousHunk}} {
 		if c := Find(h.id); c != nil && c.Key != 0 {
-			add(&ds, dseen, text.Binding{Mods: c.Mods, Key: c.Key, Command: h.cmd})
+			out.add(text.Binding{Mods: c.Mods, Key: c.Key, Command: h.cmd})
 		}
 	}
 	for _, c := range Commands {
-		if c.Custom && c.Key != 0 && c.Context == DiffTab && !c.Local && hasDefault(c.Mods, c.Key) {
-			add(&ds, dseen, text.Binding{Mods: c.Mods, Key: c.Key})
+		if c.Custom && c.Key != 0 && c.Context == DiffTab && !c.Local && bindsFirst(defs, c) {
+			out.add(text.Binding{Mods: c.Mods, Key: c.Key})
 		}
 	}
-	for _, b := range bs {
-		add(&ds, dseen, b)
+	for _, b := range ed {
+		out.add(b)
 	}
-	km.diff = ds
-	// 就地编辑时字母键要打字：跳改动的键没带 ⌘ / ⌃ / ⌥ 的（默认的 J / K）不给
-	var es []text.Binding
-	for _, b := range ds {
-		if (b.Command == text.NextHunk || b.Command == text.PreviousHunk) && b.Mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0 {
-			continue
-		}
-		es = append(es, b)
-	}
-	km.diffEdit = es
+	return out
 }
 
 // EditorBindings 是文件标签编辑器（ged 的 Style.Bindings）用的：改了键的编辑器命令。没改过为空。
