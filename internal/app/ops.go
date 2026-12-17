@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -45,7 +46,26 @@ func onPaths(paths []string, args ...string) []string {
 // Stage 暂存（git add -A -- paths）。Git 栏里选中的那行因此挪走时选中停在它的下一行（markGitAfter）。
 func (om OpsMod) Stage(r *Repo, paths ...string) {
 	om.git().markGitAfter(r, paths)
-	om.RunOp(r, i18n.T("暂存"), onPaths(paths, "add", "-A")...)
+	om.runChecked(r, i18n.T("暂存"), noNewConflicts(r, paths...), nil, onPaths(paths, "add", "-A")...)
+}
+
+// noNewConflicts 是暂存跑之前的核对：paths（不给是全部）里有点的时候还没有的冲突就不跑。排在前面的拉取、合并停在了
+// 冲突上时，git add 会把那些文件连同冲突标记标成已解决，而用户没见过它们，也没问过。
+func noNewConflicts(r *Repo, paths ...string) func(ctx context.Context, root string) error {
+	asked := r.Status
+	return func(ctx context.Context, root string) error {
+		out, err := git.RunCtx(ctx, root, onPaths(paths, "ls-files", "-u", "-z")...)
+		if err != nil {
+			return err
+		}
+		for rec := range strings.SplitSeq(string(out), "\x00") {
+			_, p, ok := strings.Cut(rec, "\t") // <mode> <hash> <stage>\t<path>
+			if was, _ := asked.ChangeAt(p); ok && was.Kind != git.Conflict {
+				return humanErr(i18n.Tf("%s 又有了新的改动，这次没做；看一眼再试", p))
+			}
+		}
+		return nil
+	}
 }
 
 // Unstage 取消暂存（git restore --staged -- paths）。选中同 Stage。
@@ -102,7 +122,7 @@ func (om OpsMod) StageAll(r *Repo) {
 	if om.Blocked(StageAllWhy(r)) {
 		return
 	}
-	do := func() { om.RunOp(r, i18n.T("暂存全部"), addAll(r)...) }
+	do := func() { om.runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), nil, addAll(r)...) }
 	if n := r.Status.Conflicts; n > 0 {
 		om.a.Ask(i18n.Tn("暂存全部，包括 %d 个有冲突的文件？", n), i18n.T("有冲突的文件暂存后就算已解决；里面的冲突标记（<<<<<<< 等）还在的话会原样进提交。"), i18n.T("全部暂存"), do)
 		return
@@ -133,7 +153,7 @@ func (om OpsMod) StageUnstaged(r *Repo) {
 	}
 	if r.Status.Conflicts == 0 {
 		om.git().markGitAfter(r, paths)
-		om.RunOp(r, i18n.T("暂存"), addAll(r)...)
+		om.runChecked(r, i18n.T("暂存"), noNewConflicts(r), nil, addAll(r)...)
 		return
 	}
 	om.Stage(r, paths...)

@@ -135,13 +135,19 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 		if d.Modified() && om.edTabs().WriteDoc(d, true) != nil {
 			return
 		}
-		om.Stage(r, d.Rel)
+		om.addResolved(r, d.Rel)
 	}
 	if n := len(d.ConflictBlocks()); n > 0 {
 		om.askMarkers(n, mark)
 		return
 	}
 	mark()
+}
+
+// addResolved 是标记为已解决的 git add：就是要暂存冲突的文件，不做 Stage 那个核对。
+func (om OpsMod) addResolved(r *Repo, rel string) {
+	om.git().markGitAfter(r, []string{rel})
+	om.RunOp(r, i18n.T("暂存"), onPaths([]string{rel}, "add", "-A")...)
 }
 
 // MarkResolvedPath 是 Git 栏冲突行的"标记为已解决"（行上的 ✓、右键）：文件开着就照它的标签来（先保存）；
@@ -156,7 +162,7 @@ func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 	}
 	mark := func() {
 		if !r.Gone() {
-			om.Stage(r, rel)
+			om.addResolved(r, rel)
 		}
 	}
 	abs := filepath.Join(r.Root, filepath.FromSlash(rel))

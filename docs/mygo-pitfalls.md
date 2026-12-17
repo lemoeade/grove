@@ -539,7 +539,11 @@ Add new problems to the matching section. If a similar entry already exists, upd
   the HEAD hash must be read by the background job's own `rev-parse`, not taken from `Extra.Head` (status and history are re-read concurrently, so it may be stale).
 - Clicking a commit that is already expanded does not collapse it (`OnHistSelected` only expands): to collapse in a test, click a different row.
 - The watcher must let `.git/worktrees/<name>` through: each linked worktree's `HEAD`, `index` and `locked` live in that directory. Without it, an external `worktree add / remove` or a branch switch inside a worktree
-  never reaches the main repository as a change notification (`TestWatchWorktreeAdded`). Anything one level deeper (`logs/` and so on) is still ignored.
+  never reaches the main repository as a change notification (`TestWatchWorktreeAdded`). Anything one level deeper (`logs/` and so on) is still ignored,
+  except `reftable/`, where such repositories keep their refs.
+- Paths after `--` are pathspecs, not file names: `[id]` also matches `i`, and a leading `:` is magic. Give git a file's path with `--literal-pathspecs` (`onPaths` in `app`; `TestGlobCharsInPaths`, `TestLogPathLiteral`).
+  The index version of a file is `:0:path` (`indexSpec`): in `:path`, a name starting with `1:` reads as a conflict stage.
+- The user's git config changes what `git log` prints: `log.showSignature` puts lines before the hash, `i18n.logOutputEncoding` changes the encoding. `git.Run` overrides them (`readConfig`); add to that list when parsing something new.
 - `git worktree prune --dry-run -v` writes what it would prune to stderr: `git.Run` only takes stdout, which is empty, so `PruneList` uses `RunOp` (combined output).
   Always pass `--porcelain -z` to `worktree list` (paths can contain spaces and newlines), and skip unknown keys when parsing (future git versions will add more).
 - Don't run commands unconditionally when reading worktrees: for a regular repository, first check whether `<common dir>/worktrees` exists (`Extra.CommonDir`); if it doesn't, there are no worktrees. Change counts and ahead / behind are only computed while the Worktrees block is expanded

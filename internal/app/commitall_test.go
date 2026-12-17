@@ -53,6 +53,34 @@ func TestCommitAll(t *testing.T) {
 	}
 }
 
+// 暂存排在合并后面，合并停在了冲突上：点的时候还没有冲突，没问过，不能把冲突的文件连同标记标成已解决。
+func TestStageQueuedBehindConflict(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "merge", "c.txt", "原来\n", "我的\n", "他们的\n")
+	repo.Git("merge", "--abort")
+	a, r, wait := dailyApp(t, repo)
+	for _, tc := range []struct {
+		what string
+		do   func()
+	}{
+		{"暂存全部", func() { a.Ops().StageAll(r) }},
+		{"组头的 +", func() { a.Ops().StageUnstaged(r) }},
+		{"暂存这个文件", func() { a.Ops().Stage(r, "new.txt", "c.txt") }},
+	} {
+		repo.Write("new.txt", "新的\n")
+		refresh(a, r, wait)
+		a.Ops().RunOp(r, "合并", "merge", "feature")
+		tc.do()
+		wait(tc.what, idle(r))
+		if repo.Git("ls-files", "-u") == "" {
+			t.Errorf("%s 把冲突标成已解决了：%q", tc.what, readFile(t, repo.Root, "c.txt"))
+		}
+		for a.Win().Alerting() != nil {
+			a.Win().Dismiss(a.Win().Alerting())
+		}
+		repo.Git("merge", "--abort")
+	}
+}
+
 // 用户设了 status.showUntrackedFiles=no（整个主目录当仓库的常这么设）：Git 栏里没有未跟踪的文件，
 // 提交全部、暂存全部、组头的 + 也不能把它们带上。
 func TestStageAllSkipsHiddenUntracked(t *testing.T) {
