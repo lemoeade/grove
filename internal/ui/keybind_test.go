@@ -87,6 +87,16 @@ func TestKeyRecorder(t *testing.T) {
 	if st.HasText("等你按…") || uitest.CmdKey(app.Find("palette.commands")) != wui.KeyK {
 		t.Fatalf("Esc 该不改就关：%q", st.Texts())
 	}
+	// 在行上按 ⏎ 开的卡片：手没松时连发的 ⏎ 不是录的键，更不会接着存下
+	mustClick(t, st, "命令面板…")
+	st.KeyPress(0, wui.KeyEnter)
+	st.KeyRepeat(0, wui.KeyEnter)
+	st.KeyRepeat(0, wui.KeyEnter)
+	st.KeyRelease(0, wui.KeyEnter)
+	if !st.HasText("等你按…") || uitest.CmdKey(app.Find("palette.commands")) != wui.KeyK {
+		t.Fatalf("按住 ⏎ 开卡片：%v %q", uitest.CmdKey(app.Find("palette.commands")), st.Texts())
+	}
+	st.Key(0, wui.KeyEscape)
 	// 菜单栏“编辑”的 ⌘C 是作为命令送来的
 	mustClick(t, st, "改…")
 	st.Command("copy")

@@ -325,7 +325,9 @@ func (k keysPane) recorder() {
 		dialogFrame(dialogOpts{Title: i18n.T("按下新的快捷键"), Note: cmd.Label(), Width: dlgConfirm, Hint: i18n.T("确定")}, k.close, func() {
 			wui.Box().Focusable().AutoFocus().Label(i18n.T("按下新的快捷键")).Style(s.Height(64), s.Radius(8), s.Background(quietFill(t)), s.Align(s.Center), s.Justify(s.Center)).
 				OnKey(func(ev wui.KeyEvent) bool {
-					k.press(ev.Key, ev.Physical, ev.Mods)
+					if !ev.Repeat { // 在行上按 ⏎ 开的卡片，手没松时连发的 ⏎ 会被录下、再存掉
+						k.press(ev.Key, ev.Physical, ev.Mods)
+					}
 					return true
 				}).
 				ObserveInput(func(ev wui.InputEvent) {
