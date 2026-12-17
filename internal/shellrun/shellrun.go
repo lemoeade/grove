@@ -73,8 +73,9 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 	}
 	var exit *exec.ExitError
 	switch {
-	case err == nil:
-		// 命令已经成功退出（退出码 0）时优先返回成功，即使超时定时器在同一瞬间到期
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
+		// 命令已经成功退出（退出码 0）时优先返回成功，即使超时定时器在同一瞬间到期。ErrWaitDelay 也是退出 0：
+		// 只是它（或 login shell 的 rc 文件）留在后台的进程还占着输出的管道，等了 killGrace 不再等
 		res.Exit = 0
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		res.Timeout = true
