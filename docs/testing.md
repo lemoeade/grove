@@ -6,7 +6,7 @@ Run from the repo root:
 
 ```sh
 GOTOOLCHAIN=auto go vet ./...
-GOTOOLCHAIN=auto go test -count=1 ./...   # about five minutes: internal/ui and internal/app take four to five minutes each, in parallel
+GOTOOLCHAIN=auto go test -count=1 ./...   # two to three minutes on an idle machine: internal/ui and internal/app take about two minutes each, in parallel
 GOTOOLCHAIN=auto go test -race -timeout 30m ./...   # UI tests also run under -race; 10–15 minutes, nearly all internal/ui,
                                                     # so raise go test's default 10-minute per-package timeout
 WORKBENCH_TEST_WS=<.code-workspace or directory> GOTOOLCHAIN=auto go test ./...   # adds the read-only tests against a real workspace (they skip when unset)
@@ -175,7 +175,9 @@ New features must pass multi-repo tests.
 
 ### Real workspaces
 
-Write operations are tested only on temporary repos created with `testutil.TempRepo` / `testutil.NewRepo`. Tests that
+Write operations are tested only on temporary repos created with `testutil.TempRepo` / `testutil.NewRepo`. Each kind is
+built with git once per test process and written out from memory after that (`testutil/template.go`): git commands take
+about 10 ms each, and building every repo from scratch took over a third of the suite's time. Tests that
 read a real workspace (`TestStatusMatchesPorcelain`, `TestWorkbenchView`, `TestTerminalChineseAndVim`,
 `TestRepoMenuAddRemove`, `TestScreenshot`, `BenchmarkWorkspace`) are read-only and only run when
 `WORKBENCH_TEST_WS=<.code-workspace or directory>` is set; otherwise they skip. Before and after a read-only smoke test,

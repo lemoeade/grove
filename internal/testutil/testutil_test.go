@@ -36,6 +36,21 @@ func TestTempRepo(t *testing.T) {
 	}
 }
 
+// 第二次起照记下的写出来的仓库：和第一次搭的一样，各是各的，索引对得上磁盘（diff-files 不重读内容，对不上会多列文件）。
+func TestTemplated(t *testing.T) {
+	first, _ := TempRepo(t)
+	again, _ := TempRepo(t)
+	for _, args := range [][]string{{"status", "--porcelain"}, {"log", "--all", "--format=%H %D"}, {"diff-files", "--name-only"}, {"config", "--local", "--list"}, {"fsck"}} {
+		if a, b := GitOut(t, first, args...), GitOut(t, again, args...); a != b {
+			t.Errorf("git %v：第一次 %q，第二次 %q", args, a, b)
+		}
+	}
+	(&Repo{t: t, Root: again}).Commit("只在第二个里")
+	if third, _ := TempRepo(t); GitOut(t, first, "rev-parse", "HEAD") != GitOut(t, third, "rev-parse", "HEAD") {
+		t.Error("第二个里的提交跑到别处了")
+	}
+}
+
 // 回调可以从别的 goroutine 排进来，Drain 在调用方 goroutine 上按顺序跑完。
 func TestQueue(t *testing.T) {
 	q := NewQueue()

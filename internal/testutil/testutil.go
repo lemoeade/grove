@@ -72,15 +72,15 @@ type Repo struct {
 // 因为应用里的 commit 用的是这台机器的环境）。
 func NewRepo(t testing.TB, name string) *Repo {
 	t.Helper()
-	r := &Repo{t: t, Root: filepath.Join(t.TempDir(), name)}
-	if err := os.MkdirAll(r.Root, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	return templated(t, "new", name, (*Repo).init)
+}
+
+func (r *Repo) init() {
+	r.t.Helper()
 	r.Git("init", "-q", "-b", "main")
 	r.Git("config", "user.name", Author)
 	r.Git("config", "user.email", "t@example.com")
 	r.Git("config", "commit.gpgsign", "false")
-	return r
 }
 
 // Git 在仓库里跑 git，失败就 Fatal，返回去掉首尾空白的输出。
@@ -255,19 +255,21 @@ func DemoLines() []string {
 // 工作区里 a.txt 改了第 20 行、u.txt 未跟踪。返回仓库根和指向它的 .code-workspace。
 func TempRepo(t testing.TB) (root, ws string) {
 	t.Helper()
-	r := NewRepo(t, "demo")
-	r.Write("README.md", "# demo\n\n第一行\n")
-	r.Commit("初始提交")
-	lines := DemoLines()
-	r.Write("a.txt", strings.Join(lines, "\n")+"\n")
-	r.Commit("加 a.txt")
-	r.Git("switch", "-q", "-c", "feature")
-	r.Write("feat.txt", "feature\n")
-	r.Commit("feature 提交")
-	r.Git("switch", "-q", "main")
-	lines[19] = "第 20 行（改过）"
-	r.Write("a.txt", strings.Join(lines, "\n")+"\n")
-	r.Write("u.txt", "未跟踪\n")
+	r := templated(t, "demo", "demo", func(r *Repo) {
+		r.init()
+		r.Write("README.md", "# demo\n\n第一行\n")
+		r.Commit("初始提交")
+		lines := DemoLines()
+		r.Write("a.txt", strings.Join(lines, "\n")+"\n")
+		r.Commit("加 a.txt")
+		r.Git("switch", "-q", "-c", "feature")
+		r.Write("feat.txt", "feature\n")
+		r.Commit("feature 提交")
+		r.Git("switch", "-q", "main")
+		lines[19] = "第 20 行（改过）"
+		r.Write("a.txt", strings.Join(lines, "\n")+"\n")
+		r.Write("u.txt", "未跟踪\n")
+	})
 	return r.Root, Workspace(t, r.Root)
 }
 
@@ -276,24 +278,32 @@ func TempRepo(t testing.TB) (root, ws string) {
 // alpha 改了 alpha.txt、notes.md 未跟踪；beta 改了 beta.go；gamma 是干净的。
 func ThreeRepos(t testing.TB) (alpha, beta, gamma *Repo, ws string) {
 	t.Helper()
-	alpha, beta, gamma = NewRepo(t, "alpha"), NewRepo(t, "beta"), NewRepo(t, "gamma")
 	base := time.Date(2026, 10, 1, 9, 0, 0, 0, time.Local)
 	at := func(h int) time.Time { return base.Add(time.Duration(h) * time.Hour) }
-	alpha.Write("alpha.txt", "一\n")
-	alpha.CommitAt("alpha 1", at(0))
-	beta.Write("beta.go", "package beta\n")
-	beta.CommitAt("beta 1", at(1))
-	alpha.Write("alpha.txt", "一\n二\n")
-	alpha.CommitAt("alpha 2", at(2))
-	beta.Write("beta.go", "package beta\n\nconst N = 1\n")
-	beta.CommitAt("beta 2", at(3))
-	alpha.Write("alpha.txt", "一\n二\n三\n")
-	alpha.CommitAt("alpha 3", at(4))
-	gamma.Write("gamma.md", "# gamma\n")
-	gamma.CommitAt("gamma 1", at(5))
-	alpha.Write("alpha.txt", "一\n二\n三（改过）\n")
-	alpha.Write("notes.md", "草稿\n")
-	beta.Write("beta.go", "package beta\n\nconst N = 2\n")
+	alpha = templated(t, "alpha", "alpha", func(r *Repo) {
+		r.init()
+		r.Write("alpha.txt", "一\n")
+		r.CommitAt("alpha 1", at(0))
+		r.Write("alpha.txt", "一\n二\n")
+		r.CommitAt("alpha 2", at(2))
+		r.Write("alpha.txt", "一\n二\n三\n")
+		r.CommitAt("alpha 3", at(4))
+		r.Write("alpha.txt", "一\n二\n三（改过）\n")
+		r.Write("notes.md", "草稿\n")
+	})
+	beta = templated(t, "beta", "beta", func(r *Repo) {
+		r.init()
+		r.Write("beta.go", "package beta\n")
+		r.CommitAt("beta 1", at(1))
+		r.Write("beta.go", "package beta\n\nconst N = 1\n")
+		r.CommitAt("beta 2", at(3))
+		r.Write("beta.go", "package beta\n\nconst N = 2\n")
+	})
+	gamma = templated(t, "gamma", "gamma", func(r *Repo) {
+		r.init()
+		r.Write("gamma.md", "# gamma\n")
+		r.CommitAt("gamma 1", at(5))
+	})
 	return alpha, beta, gamma, Workspace(t, alpha.Root, beta.Root, gamma.Root)
 }
 
