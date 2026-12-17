@@ -327,7 +327,7 @@ func (s *Server) toWorkspaceEditLocked(ss *session, pe *parsedEdit, atWire int32
 			fe.HasVersion, fe.WireVersion = true, *f.version
 		}
 		ds := s.docs[FileURI(f.path)]
-		if ds == nil || !ds.opened || len(ds.sent) == 0 {
+		if ds == nil || len(ds.sent) == 0 {
 			fe.Positions = f.edits
 			we.Files = append(we.Files, fe)
 			continue

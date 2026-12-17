@@ -115,18 +115,10 @@ func (s *Server) progressChangedLocked() {
 	}
 	now := s.m.o.Clock.Now()
 	if wait := progressEvery - now.Sub(s.progLast); wait > 0 && !s.progLast.IsZero() {
-		var t Timer
-		t = s.m.o.Clock.AfterFunc(wait, func() {
-			s.mu.Lock() // AfterFunc 返回、t 赋好值之后才拿得到锁
-			defer s.mu.Unlock()
-			if s.progTimer != t {
-				return // 进程停了，已经取消
-			}
-			s.progTimer = nil
+		s.armLocked(&s.progTimer, wait, func() {
 			s.progLast = s.m.o.Clock.Now()
 			s.emitChangedLocked()
 		})
-		s.progTimer = t
 		return
 	}
 	s.progLast = now

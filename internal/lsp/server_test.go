@@ -52,8 +52,6 @@ func TestOnDiagnosticsCanonicalURI(t *testing.T) {
 		langID:  "typescript",
 		holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 7, text: txt}},
 		want:    "h1",
-		sender:  "h1",
-		opened:  true,
 		sent:    []sentSnap{{wire: 1, holder: "h1", version: 7, text: txt}},
 	}
 	s.mu.Unlock()
@@ -309,8 +307,6 @@ func TestCallRawRejectsStaleVersion(t *testing.T) {
 		langID:  "go",
 		holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 3, text: v3}},
 		want:    "h1",
-		sender:  "h1",
-		opened:  true,
 		sent:    []sentSnap{{wire: 1, holder: "h1", version: 3, text: v3}},
 	}
 	s.mu.Unlock()

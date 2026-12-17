@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -157,19 +158,17 @@ type folderRef struct {
 // session 是一次进程的生命。
 type session struct {
 	ctx       context.Context
-	cancel    context.CancelFunc // stopLocked / endLocked 立即取消，打断 LoginEnv 并阻止启动已停用的进程
+	cancel    context.CancelFunc // endLocked 立即取消，打断 LoginEnv 并阻止启动已停用的进程
 	proc      Process
 	conn      *Conn
 	pid       int
 	ready     bool
-	stopping  bool // 是本端要停（或已经按崩溃处理过）：watch 看到退出时不再当崩溃
-	inFlight  int  // 正在等回复的请求数（>0 时空闲计时不触发，避免打断 WorkspaceSymbols 等长请求）
+	inFlight  int // 正在等回复的请求数（>0 时空闲计时不触发，避免打断 WorkspaceSymbols 等长请求）
 	caps      ServerCapabilities
 	enc       Encoding
-	folders   []string // 服务器现在有的 folder
+	folders   []string // 服务器现在有的 folder（就绪以前不变，run 不拿锁就能读）
 	exited    chan struct{}
 	published map[DocumentURI]bool // 这次报过非空诊断的 URI：停的时候清掉
-	regs      map[string]string    // 动态注册 id → method
 	watchers  map[string][]watcher // didChangeWatchedFiles 的注册 id → glob
 	progress  map[string]*progressItem
 	progSeq   int
@@ -197,10 +196,8 @@ type docState struct {
 	path    string
 	langID  string
 	holders map[any]*holding
-	want    any // 下次要发谁的文本（最后改动或发请求的持有者）
-	sender  any // 服务器现在有的是谁的文本
-	opened  bool
-	sent    []sentSnap // 最近发出去的几份，最新的在最后
+	want    any        // 下次要发谁的文本（最后改动或发请求的持有者），总是 holders 里的一个
+	sent    []sentSnap // 最近发出去的几份，最新的在最后（服务器现在有的）；空是还没发 didOpen
 	diags   []rawDiag  // 这次进程最近一次给它报的诊断（原样），代码操作的 context 用
 }
 
@@ -367,18 +364,10 @@ func (s *Server) emitDiagLocked(ev Diagnostics) {
 
 // clearDiagsLocked 给这次进程报过诊断的文件都发一次空诊断。
 func (s *Server) clearDiagsLocked(ss *session) {
-	uris := make([]DocumentURI, 0, len(ss.published))
-	for u, nonEmpty := range ss.published {
-		if nonEmpty {
-			uris = append(uris, u)
-		}
-	}
-	slices.Sort(uris)
-	for _, u := range uris {
+	for _, u := range slices.Sorted(maps.Keys(ss.published)) {
 		p, _ := u.Path()
 		s.emitDiagLocked(Diagnostics{Server: s.spec.Name, URI: u, Path: p, Encoding: ss.enc})
 	}
-	ss.published = map[DocumentURI]bool{}
 }
 
 // ---- folder ----
@@ -395,29 +384,19 @@ func (s *Server) addFolderLocked(owner any, root string) {
 	s.syncFoldersLocked()
 }
 
-// folderListLocked 是服务器该有的 folder：每个根一个进程时只有那个根；共用时是所有登记的根和文档的根的并集。
+// folderListLocked 是服务器该有的 folder：每个根一个进程时只有那个根；共用时是所有登记的根的并集（文档的根在 Open 时登记）。
 func (s *Server) folderListLocked() []string {
-	if s.root != "" || !s.spec.Folders {
+	if !s.spec.Folders {
 		if s.root == "" {
 			return nil
 		}
 		return []string{s.root}
 	}
-	var out []string
+	roots := map[string]bool{}
 	for ref := range s.folders {
-		if !slices.Contains(out, ref.root) {
-			out = append(out, ref.root)
-		}
+		roots[ref.root] = true
 	}
-	for _, ds := range s.docs {
-		for _, h := range ds.holders {
-			if h.root != "" && !slices.Contains(out, h.root) {
-				out = append(out, h.root)
-			}
-		}
-	}
-	slices.Sort(out)
-	return out
+	return slices.Sorted(maps.Keys(roots))
 }
 
 func workspaceFolders(roots []string) []WorkspaceFolder {
@@ -440,17 +419,8 @@ func (s *Server) syncFoldersLocked() {
 	if slices.Equal(want, ss.folders) {
 		return
 	}
-	var added, removed []string
-	for _, r := range want {
-		if !slices.Contains(ss.folders, r) {
-			added = append(added, r)
-		}
-	}
-	for _, r := range ss.folders {
-		if !slices.Contains(want, r) {
-			removed = append(removed, r)
-		}
-	}
+	added := slices.DeleteFunc(slices.Clone(want), func(r string) bool { return slices.Contains(ss.folders, r) })
+	removed := slices.DeleteFunc(slices.Clone(ss.folders), func(r string) bool { return slices.Contains(want, r) })
 	if ss.caps.FolderChanges {
 		ss.conn.Notify(MethodDidChangeFolders, DidChangeWorkspaceFoldersParams{Event: WorkspaceFoldersChangeEvent{
 			Added: workspaceFolders(added), Removed: workspaceFolders(removed),
@@ -477,11 +447,7 @@ func (s *Server) syncFoldersLocked() {
 
 func (s *Server) recentCrashesLocked() []time.Time {
 	now := s.m.o.Clock.Now()
-	i := 0
-	for i < len(s.crashes) && now.Sub(s.crashes[i]) >= crashWindow {
-		i++
-	}
-	s.crashes = s.crashes[i:]
+	s.crashes = slices.DeleteFunc(s.crashes, func(t time.Time) bool { return now.Sub(t) >= crashWindow })
 	return s.crashes
 }
 
@@ -507,22 +473,28 @@ func (s *Server) wakeLocked() {
 }
 
 func (s *Server) armRetryLocked(d time.Duration) {
-	var t Timer
-	t = s.m.o.Clock.AfterFunc(d, func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.retry != t {
-			return
-		}
-		s.retry = nil
+	s.armLocked(&s.retry, d, func() {
 		if s.state == Failed && s.sess == nil && s.wantedLocked() {
 			s.startLocked()
 		}
 	})
-	s.retry = t
 }
 
-func (s *Server) stopTimer(t *Timer) {
+// armLocked 让 *t（s 的一个计时器字段）在 d 之后清空、拿着锁调 fn；在那之前被 stopTimer 停掉的不调。
+func (s *Server) armLocked(t *Timer, d time.Duration, fn func()) {
+	var me Timer
+	me = s.m.o.Clock.AfterFunc(d, func() {
+		s.mu.Lock() // AfterFunc 返回、me 赋好值之后才拿得到锁
+		defer s.mu.Unlock()
+		if *t == me {
+			*t = nil
+			fn()
+		}
+	})
+	*t = me
+}
+
+func stopTimer(t *Timer) {
 	if *t != nil {
 		(*t).Stop()
 		*t = nil
@@ -533,35 +505,33 @@ func (s *Server) startLocked() {
 	if s.sess != nil {
 		return
 	}
-	s.stopTimer(&s.retry)
+	stopTimer(&s.retry)
 	sctx, scancel := context.WithCancel(context.Background())
 	ss := &session{
-		ctx: sctx, cancel: scancel,
-		exited: make(chan struct{}), published: map[DocumentURI]bool{}, regs: map[string]string{},
+		ctx: sctx, cancel: scancel, folders: s.folderListLocked(),
+		exited: make(chan struct{}), published: map[DocumentURI]bool{},
 		watchers: map[string][]watcher{}, progress: map[string]*progressItem{},
 	}
 	s.sess = ss
-	folders := s.folderListLocked()
-	ss.folders = folders
 	s.setStateLocked(Starting, s.err)
-	go s.run(ss, folders)
+	go s.run(ss)
 }
 
 // run 在后台起进程、initialize，成功后发 initialized 和所有登记文档的 didOpen。
-func (s *Server) run(ss *session, folders []string) {
+func (s *Server) run(ss *session) {
 	ctx, cancel := context.WithTimeout(ss.ctx, s.m.o.InitTimeout)
 	defer cancel()
-	if !s.launch(ctx, ss, folders) {
+	if !s.launch(ctx, ss) {
 		return
 	}
-	res, ok := s.initialize(ctx, ss, folders)
+	res, ok := s.initialize(ctx, ss)
 	if !ok {
 		return
 	}
 	ss.rec.refresh()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sess != ss || ss.stopping {
+	if s.sess != ss {
 		return
 	}
 	ss.conn.Notify(MethodInitialized, struct{}{})
@@ -581,14 +551,12 @@ func (s *Server) run(ss *session, folders []string) {
 		return // 为了加 folder 重启了
 	}
 	s.syncAllLocked()
-	if len(s.docs) == 0 {
-		s.armIdleLocked()
-	}
+	s.armIdleLocked()
 }
 
 // launch 取登录环境、找到命令、起进程，连上以后由 watch、watchConn 看着。回 false 是没起来（状态已经设好），
 // 或者起的时候被停了、移除了。
-func (s *Server) launch(ctx context.Context, ss *session, folders []string) bool {
+func (s *Server) launch(ctx context.Context, ss *session) bool {
 	watched := false
 	defer func() {
 		if !watched {
@@ -613,19 +581,13 @@ func (s *Server) launch(ctx context.Context, ss *session, folders []string) bool
 	}
 	if err != nil {
 		s.mu.Lock()
-		s.failLocked(ss, Missing, err)
+		s.missingLocked(ss, err)
 		s.mu.Unlock()
 		return false
 	}
-	s.mu.Lock()
-	stopped := s.sess != ss || ss.stopping
-	s.mu.Unlock()
-	if stopped {
-		return false
-	}
 	dir := s.root
-	if dir == "" && len(folders) > 0 {
-		dir = folders[0]
+	if dir == "" && len(ss.folders) > 0 {
+		dir = ss.folders[0]
 	}
 	ss.errw = &headWriter{ring: &s.ring}
 	proc, err := s.m.o.Spawner.Spawn(Command{
@@ -641,7 +603,7 @@ func (s *Server) launch(ctx context.Context, ss *session, folders []string) bool
 	conn := NewConn(proc.Stdout(), proc.Stdin(), closers{proc.Stdin(), proc.Stdout()}, s.handler(ss), func(msg string) { s.logf("%s", msg) })
 	s.mu.Lock()
 	ss.proc, ss.conn, ss.pid, ss.rec = proc, conn, proc.Pid(), rec
-	if s.sess != ss || ss.stopping {
+	if s.sess != ss {
 		// 起的时候被停了：自己收拾
 		s.mu.Unlock()
 		ss.kill()
@@ -657,10 +619,10 @@ func (s *Server) launch(ctx context.Context, ss *session, folders []string) bool
 }
 
 // initialize 发 initialize、等服务器答；回 false 是没答成（状态已经设好）。
-func (s *Server) initialize(ctx context.Context, ss *session, folders []string) (res InitializeResult, ok bool) {
+func (s *Server) initialize(ctx context.Context, ss *session) (res InitializeResult, ok bool) {
 	var root *DocumentURI
-	if len(folders) > 0 {
-		u := FileURI(folders[0])
+	if len(ss.folders) > 0 {
+		u := FileURI(ss.folders[0])
 		root = &u
 	}
 	k := ss.conn.start(MethodInitialize, InitializeParams{
@@ -669,7 +631,7 @@ func (s *Server) initialize(ctx context.Context, ss *session, folders []string) 
 		RootURI:               root,
 		Capabilities:          clientCapabilities(),
 		InitializationOptions: s.spec.InitOptions,
-		WorkspaceFolders:      workspaceFolders(folders),
+		WorkspaceFolders:      workspaceFolders(ss.folders),
 	})
 	if err := k.wait(ctx, &res); err != nil {
 		if errors.Is(err, ErrClosed) && ctx.Err() == nil {
@@ -682,9 +644,7 @@ func (s *Server) initialize(ctx context.Context, ss *session, folders []string) 
 			t.Stop()
 		}
 		s.mu.Lock()
-		if s.sess == ss && !ss.stopping {
-			s.crashLocked(ss, fmt.Errorf("%w：%v", ErrInitFailed, err))
-		}
+		s.crashLocked(ss, fmt.Errorf("%w：%v", ErrInitFailed, err))
 		s.mu.Unlock()
 		return res, false
 	}
@@ -706,17 +666,15 @@ func (s *Server) watch(ss *session) {
 	err := ss.proc.Wait()
 	ss.rec.remove()
 	s.mu.Lock()
-	if s.sess == ss && !ss.stopping {
-		if ss.broken != nil {
-			err = ss.broken
-		} else if err == nil {
-			err = fmt.Errorf("退出码 0")
-		}
-		if ss.ready {
-			s.crashLocked(ss, fmt.Errorf("%w：%v", ErrCrashed, err))
-		} else {
-			s.crashLocked(ss, &EarlyExitError{Line: ss.errw.firstLine(), Err: err})
-		}
+	if ss.broken != nil {
+		err = ss.broken
+	} else if err == nil {
+		err = errors.New("退出码 0")
+	}
+	if ss.ready {
+		s.crashLocked(ss, fmt.Errorf("%w：%v", ErrCrashed, err))
+	} else {
+		s.crashLocked(ss, &EarlyExitError{Line: ss.errw.firstLine(), Err: err})
 	}
 	s.mu.Unlock()
 	ss.kill() // 连同进程组里剩下的子进程
@@ -745,7 +703,7 @@ func (s *Server) watchConn(ss *session) {
 		}
 	}
 	s.mu.Lock()
-	mine := s.sess == ss && !ss.stopping
+	mine := s.sess == ss
 	if mine {
 		ss.broken = cause
 	}
@@ -798,9 +756,6 @@ func (w *headWriter) Write(p []byte) (int, error) {
 
 // firstLine 是开头那段里第一行非空的内容（去掉首尾空白，太长截断）。
 func (w *headWriter) firstLine() string {
-	if w == nil {
-		return ""
-	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for _, l := range bytes.Split(w.head, []byte("\n")) {
@@ -813,35 +768,31 @@ func (w *headWriter) firstLine() string {
 
 // endLocked 把 ss 从 Server 上摘下：清诊断、文档改回没打开。
 func (s *Server) endLocked(ss *session) {
-	ss.stopping = true
-	if ss.cancel != nil {
-		ss.cancel()
-	}
+	ss.cancel()
 	s.sess = nil
 	s.clearDiagsLocked(ss)
 	for _, ds := range s.docs {
-		ds.opened, ds.sender, ds.sent, ds.diags = false, nil, nil, nil
+		ds.sent, ds.diags = nil, nil
 	}
 	ss.tokens = nil
-	s.stopTimer(&s.idle)
-	s.stopTimer(&s.debounce)
+	stopTimer(&s.idle)
+	stopTimer(&s.debounce)
 	s.feats.Store(nil)
 	s.progText, s.progLast = "", time.Time{}
-	s.stopTimer(&s.progTimer)
+	stopTimer(&s.progTimer)
 }
 
-// failLocked 是没起来（找不到可执行文件）：不算崩溃。
-func (s *Server) failLocked(ss *session, st State, err error) {
+// missingLocked 是找不到可执行文件：不算崩溃。
+func (s *Server) missingLocked(ss *session, err error) {
 	if s.sess != ss {
 		return
 	}
 	s.endLocked(ss)
-	go ss.kill()
 	s.logf("%v", err)
-	s.setStateLocked(st, err)
+	s.setStateLocked(Missing, err)
 }
 
-// crashLocked 是意外退出或初始化失败：记一次崩溃，5 分钟内第 5 次就停用，否则退避后（有文档时）自动重启。
+// crashLocked 是意外退出或初始化失败（ss 已经停掉、换掉了的不算）：记一次崩溃，5 分钟内第 5 次就停用，否则退避后（有文档时）自动重启。
 func (s *Server) crashLocked(ss *session, err error) {
 	if s.sess != ss {
 		return
@@ -849,8 +800,7 @@ func (s *Server) crashLocked(ss *session, err error) {
 	s.endLocked(ss)
 	go ss.kill()
 	now := s.m.o.Clock.Now()
-	s.recentCrashesLocked()
-	s.crashes = append(s.crashes, now)
+	s.crashes = append(s.recentCrashesLocked(), now)
 	n := len(s.crashes)
 	s.logf("%v", err)
 	if n >= maxCrashes {
@@ -870,24 +820,16 @@ func (s *Server) crashLocked(ss *session, err error) {
 // then 不为 nil 时在收拾完后调（不拿锁）。
 func (s *Server) stopLocked(timeout time.Duration, next State, then func()) <-chan struct{} {
 	done := make(chan struct{})
-	s.stopTimer(&s.retry)
+	stopTimer(&s.retry)
 	ss := s.sess
-	if ss == nil {
-		if next != Idle || s.state == Starting || s.state == Ready {
-			s.setStateLocked(next, nil)
-		}
-		go func() {
-			if then != nil {
-				then()
-			}
-			close(done)
-		}()
-		return done
+	if ss != nil {
+		s.endLocked(ss)
 	}
-	s.endLocked(ss)
 	s.setStateLocked(next, nil)
 	go func() {
-		s.shutdown(ss, timeout)
+		if ss != nil {
+			s.shutdown(ss, timeout)
+		}
 		if then != nil {
 			then()
 		}
@@ -904,7 +846,7 @@ func (s *Server) shutdown(ss *session, timeout time.Duration) {
 	proc, conn, ready := ss.proc, ss.conn, ss.ready
 	s.mu.Unlock()
 	if proc == nil {
-		// 还在取环境或起进程（Spawner.Spawn / newRecord）：run 看到 stopping 会自己收拾并关闭 ss.exited，
+		// 还在取环境或起进程（Spawner.Spawn / newRecord）：run 看到 s.sess 换了会自己收拾并关闭 ss.exited，
 		// 这里最多等 timeout，确保 StopAll 返回前新进程已清理完毕。
 		wait := time.NewTimer(max(0, timeout))
 		defer wait.Stop()
@@ -940,7 +882,7 @@ func (s *Server) shutdown(ss *session, timeout time.Duration) {
 func (s *Server) restartLocked() {
 	s.crashes = nil
 	s.retryAt = time.Time{}
-	s.stopTimer(&s.retry)
+	stopTimer(&s.retry)
 	if s.sess != nil {
 		s.restartSessionLocked()
 		return
@@ -965,39 +907,27 @@ func (s *Server) restartSessionLocked() {
 // requestLocked 把请求排进 ss 的连接，记一个在途的（有在途的就不空闲关闭）：等完了要调 reqDone。
 func (s *Server) requestLocked(ss *session, method string, params any) *call {
 	ss.inFlight++
-	s.stopTimer(&s.idle)
+	stopTimer(&s.idle)
 	return ss.conn.start(method, params)
 }
 
 func (s *Server) reqDone(ss *session) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ss.inFlight > 0 {
-		ss.inFlight--
-	}
-	if s.sess == ss {
-		s.armIdleLocked()
-	}
+	ss.inFlight--
+	s.armIdleLocked()
 }
 
 func (s *Server) armIdleLocked() {
 	if len(s.docs) > 0 || s.sess == nil || s.sess.inFlight > 0 || s.idle != nil {
 		return
 	}
-	var t Timer
-	t = s.m.o.Clock.AfterFunc(time.Duration(s.m.idle.Load()), func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.idle != t {
-			return
-		}
-		s.idle = nil
+	s.armLocked(&s.idle, time.Duration(s.m.idle.Load()), func() {
 		if len(s.docs) == 0 && s.sess != nil && s.sess.inFlight == 0 {
 			s.logf("没有打开的文档，空闲关闭")
 			s.stopLocked(s.m.o.StopTimeout, Idle, nil)
 		}
 	})
-	s.idle = t
 }
 
 // ---- 文档 ----
@@ -1024,12 +954,10 @@ func (s *Server) Open(d Doc) {
 	}
 	h.version, h.text = d.Version, d.Text
 	ds.want = d.Holder
-	s.stopTimer(&s.idle)
-	if d.Root != "" {
-		s.addFolderLocked(d.Owner, d.Root)
-	}
+	stopTimer(&s.idle)
+	s.addFolderLocked(d.Owner, d.Root)
 	s.wakeLocked()
-	if s.sess != nil && s.sess.ready && !ds.opened {
+	if s.sess != nil && s.sess.ready && len(ds.sent) == 0 {
 		s.syncDocLocked(s.sess, ds)
 		return
 	}
@@ -1092,13 +1020,13 @@ func (s *Server) closeLocked(ds *docState, holder any) {
 	}
 	delete(ds.holders, holder)
 	if len(ds.holders) == 0 {
-		if ss := s.sess; ss != nil && ss.ready && ds.opened {
-			ss.conn.Notify(MethodDidClose, DidCloseParams{TextDocument: TextDocumentIdentifier{URI: ds.uri}})
+		if len(ds.sent) > 0 {
+			s.sess.conn.Notify(MethodDidClose, DidCloseParams{TextDocument: TextDocumentIdentifier{URI: ds.uri}})
 		}
 		delete(s.docs, ds.uri)
 		return
 	}
-	if ds.want == holder || ds.sender == holder {
+	if ds.want == holder {
 		for k := range ds.holders {
 			ds.want = k // 换成剩下的随便哪个：它的文本可能不一样，下次同步时整份发
 			break
@@ -1139,17 +1067,7 @@ func (s *Server) scheduleSyncLocked() {
 		return
 	}
 	if s.debounce == nil {
-		var t Timer
-		t = s.m.o.Clock.AfterFunc(d, func() {
-			s.mu.Lock()
-			defer s.mu.Unlock()
-			if s.debounce != t {
-				return
-			}
-			s.debounce = nil
-			s.syncAllLocked()
-		})
-		s.debounce = t
+		s.armLocked(&s.debounce, d, s.syncAllLocked)
 	}
 }
 
@@ -1158,53 +1076,39 @@ func (s *Server) syncAllLocked() {
 	if ss == nil || !ss.ready {
 		return
 	}
-	uris := make([]DocumentURI, 0, len(s.docs))
-	for u := range s.docs {
-		uris = append(uris, u)
-	}
-	slices.Sort(uris)
-	for _, u := range uris {
+	for _, u := range slices.Sorted(maps.Keys(s.docs)) {
 		s.syncDocLocked(ss, s.docs[u])
 	}
 }
 
-// syncDocLocked 让服务器拿到 ds.want 的最新文本：没打开发 didOpen，发送者或版本变了发 didChange（能增量时只发改动）。
+// syncDocLocked 让服务器拿到 ds.want 的最新文本：没打开发 didOpen，持有者或版本变了发 didChange（能增量时只发改动）。
 // 消息只排进连接的写队列，文本在写 goroutine 里才拼出来。
 func (s *Server) syncDocLocked(ss *session, ds *docState) {
 	h := ds.holders[ds.want]
-	if h == nil {
-		for k, v := range ds.holders {
-			ds.want, h = k, v
-			break
-		}
-		if h == nil {
+	var last sentSnap
+	if n := len(ds.sent); n > 0 {
+		if last = ds.sent[n-1]; last.holder == ds.want && last.version == h.version {
 			return
 		}
 	}
-	if ds.opened && ds.sender == ds.want && len(ds.sent) > 0 && ds.sent[len(ds.sent)-1].version == h.version {
-		return
-	}
 	s.wire++
 	v := s.wire
-	if !ds.opened {
+	if len(ds.sent) == 0 {
 		var p didOpenWire
 		p.TextDocument.URI, p.TextDocument.LanguageID, p.TextDocument.Version = ds.uri, ds.langID, v
 		p.TextDocument.Text = lazyText{h.text}
 		ss.conn.Notify(MethodDidOpen, p)
-		ds.opened = true
 	} else {
-		// 服务器要增量、发送者没换、上次发的就是这个发送者的文本时只发改了的那段（在写 goroutine 里算，见 Diff）；
-		// 否则发整份
+		// 服务器要增量、上次发的就是这个持有者的文本时只发改了的那段（在写 goroutine 里算，见 Diff）；否则发整份
 		c := changeWire{cur: h.text, enc: ss.enc}
-		if n := len(ds.sent); ss.caps.Sync.Kind == 2 && ds.sender == ds.want && n > 0 && ds.sent[n-1].holder == ds.want {
-			c.old = ds.sent[n-1].text
+		if ss.caps.Sync.Kind == 2 && last.holder == ds.want {
+			c.old = last.text
 		}
 		ss.conn.Notify(MethodDidChange, didChangeWire{
 			TextDocument:   VersionedTextDocumentIdentifier{URI: ds.uri, Version: v},
 			ContentChanges: []changeWire{c},
 		})
 	}
-	ds.sender = ds.want
 	ds.sent = append(ds.sent, sentSnap{wire: v, holder: ds.want, version: h.version, text: h.text})
 	if len(ds.sent) > keepSent {
 		ds.sent = slices.Delete(ds.sent, 0, len(ds.sent)-keepSent)
@@ -1277,10 +1181,10 @@ func (s *Server) handler(ss *session) Handler {
 
 // section 按 "a.b" 在 settings 里找一节；"" 是整份，找不到是 nil（回 null）。
 func section(settings map[string]any, name string) any {
+	if settings == nil {
+		return nil
+	}
 	if name == "" {
-		if settings == nil {
-			return nil
-		}
 		return settings
 	}
 	var cur any = settings
@@ -1328,9 +1232,6 @@ func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams, raws []j
 		return
 	}
 	items := p.Diagnostics
-	if len(items) > MaxDiagnostics {
-		items = items[:MaxDiagnostics]
-	}
 	if len(items) == 0 {
 		items = nil
 	}
@@ -1351,11 +1252,15 @@ func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams, raws []j
 		}
 		ev.Holder, ev.Version, ev.Text = snap.holder, snap.version, snap.text
 		ds.diags = nil
-		for i := range min(len(raws), len(items)) {
-			ds.diags = append(ds.diags, rawDiag{r: items[i].Range, raw: raws[i]})
+		for i, raw := range raws {
+			ds.diags = append(ds.diags, rawDiag{r: items[i].Range, raw: raw})
 		}
 	}
-	ss.published[uri] = items != nil
+	if items != nil {
+		ss.published[uri] = true
+	} else {
+		delete(ss.published, uri)
+	}
 	s.emitDiagLocked(ev)
 }
 

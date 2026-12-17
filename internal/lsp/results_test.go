@@ -503,8 +503,6 @@ func TestDecodeCompletionLazyDefaults(t *testing.T) {
 			langID:  "typescript",
 			holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 1, text: txt}},
 			want:    "h1",
-			sender:  "h1",
-			opened:  true,
 			sent:    []sentSnap{{wire: 1, holder: "h1", version: 1, text: txt}},
 		}
 		s.mu.Unlock()
@@ -577,8 +575,6 @@ func TestDecodeCompletionLazyDefaults(t *testing.T) {
 			langID:  "go",
 			holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 1, text: txt}},
 			want:    "h1",
-			sender:  "h1",
-			opened:  true,
 			sent:    []sentSnap{{wire: 1, holder: "h1", version: 1, text: txt}},
 		}
 		s.mu.Unlock()

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -255,16 +256,7 @@ func MergeEnv(base, over []string) []string {
 	}
 	idx := map[string]int{}
 	out := make([]string, 0, len(base)+len(over))
-	for _, kv := range base {
-		k, _, _ := strings.Cut(kv, "=")
-		if i, ok := idx[k]; ok {
-			out[i] = kv
-			continue
-		}
-		idx[k] = len(out)
-		out = append(out, kv)
-	}
-	for _, kv := range over {
+	for _, kv := range slices.Concat(base, over) {
 		k, _, _ := strings.Cut(kv, "=")
 		if i, ok := idx[k]; ok {
 			out[i] = kv
