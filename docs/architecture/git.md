@@ -372,7 +372,8 @@ repository's section shows a banner (`RowOngoing`) with progress (`ReadProgress`
 The buttons are Continue / Skip / Abort (`app/ongoing.go`: `ContinueOngoing`, `SkipOngoing`, `AbortOngoing`):
 
 - You can't continue while there are still conflicted files.
-- Skip and Abort go through `AskDanger` first; a merge has no Skip.
+- Skip and Abort go through `AskDanger` first; a merge has no Skip. Both run only if the operation is still stopped at
+  the commit it was stopped at when asked (`stillStopped`): a terminal may have finished it and started another one.
 - Continue and Skip go through `runStep`: a non-zero exit code with `CONFLICT (` in the output is treated as stopping
   again, not as an error; only other non-zero exits are failures.
 

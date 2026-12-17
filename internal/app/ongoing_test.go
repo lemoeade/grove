@@ -63,7 +63,7 @@ func TestContinueRebase(t *testing.T) {
 	}
 }
 
-// 变基两步都冲突：继续第一步之后又停在第二步，提示换一句，横幅变成第 2 / 2 步。
+// 变基两步都冲突：继续第一步之后又停在第二步，提示换一句，横幅变成第 2 / 2 步。跳过、中止的是问的那一步，不是后来的。
 func TestContinueStopsAgain(t *testing.T) {
 	repo := testutil.NewRepo(t, "again")
 	repo.Write("f.txt", "1\n2\n3\n")
@@ -94,6 +94,22 @@ func TestContinueStopsAgain(t *testing.T) {
 	wait("不跳过", idle(r))
 	if got := OngoingTitle(r); got != "变基中（2 / 2）：topic two" {
 		t.Errorf("标题 %q：问的是 topic one，跳过的却是 topic two", got)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+
+	// 问着要不要中止的时候，终端里做完了这次变基，又开始了另一次：不中止那一次
+	a.Ops().AbortOngoing(r)
+	repo.Write("f.txt", "1\nMT2\n3\n")
+	repo.Git("add", "f.txt")
+	repo.Git("-c", "core.editor=true", "rebase", "--continue")
+	repo.Git("switch", "-q", "-c", "other", "HEAD~2")
+	repo.Write("f.txt", "1\nO\n3\n")
+	repo.Commit("other")
+	repo.GitFails("rebase", "topic")
+	a.Win().Accept()
+	wait("不中止", idle(r))
+	if now := git.ReadOngoing(r.Extra.GitDir); now != git.Rebasing || a.Win().Alerting() == nil || a.Win().AlertShown().Msg != headMoved() {
+		t.Errorf("问的不是这次变基：%v %+v", now, a.Win().AlertShown())
 	}
 }
 
