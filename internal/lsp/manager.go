@@ -19,7 +19,7 @@ import (
 // 根的并集，增减发 didChangeWorkspaceFolders），为 false 时每个根一个进程。Server 懒启动（Ensure / Open 时），
 // 没有登记文档满 Idle 后停掉，意外退出后按 1、2、4、8 秒退避重启，5 分钟内崩溃 5 次就停用到 Restart。
 //
-// 窗口（owner，app 里是 *App）用 Subscribe 登记回调，用 Detach 退订并关掉它登记的文档。
+// 窗口（owner，langclient 里是这个工作区的 *State）用 Subscribe 登记回调，用 Detach 退订并关掉它登记的文档。
 // 所有方法都可以在任意 goroutine 上调；除了 StopAll，都不阻塞。
 type Manager struct {
 	o        Options
