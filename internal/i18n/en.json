@@ -248,7 +248,6 @@
   "JSON 写得不对（%s）": "invalid JSON (%s)",
   "Markdown / SVG 预览": "Markdown / SVG Preview",
   "Markdown 和纯文本": "Markdown and plain text",
-  "Markdown 预览": "Markdown Preview",
   "Markdown 预览里渲染 Mermaid 图和公式": "Render Mermaid diagrams and math in the Markdown preview",
   "Mermaid 图": "Mermaid diagram",
   "SVG 画不出来": "Can't draw this SVG",

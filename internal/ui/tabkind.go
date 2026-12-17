@@ -172,33 +172,12 @@ func (m *area) barOf(d *docs.Doc) barKey {
 		deleted: d.Change.Code == 'D'}
 }
 
-// barTools 是标签条右端当前标签的动作（预览、保存、看 diff、在编辑器打开；Diff 标签还有 diffTools）。
+// barTools 是标签条右端当前标签的动作：预览、保存、这种标签自己的（终端的分屏、Diff 的 diffTools），最后是看 diff、在编辑器打开。
 // 点别的组的这些按钮先把键盘换到那组，打开的东西也落在那组。
 func (m *area) barTools(g *app.Group, k barKey) {
 	d, r := k.d, k.r
 	in := func(fn func()) func() { return func() { m.ed.FocusGroup(g); fn() } }
-	md := docs.IsMarkdown(d.Name())
-	if d.IsFile() && !k.preview && k.canPreview && md { // VS Code 标题栏的“在旁边打开预览”
-		tip := i18n.T("在旁边打开预览（左右并排，跟着编辑器滚）")
-		if k.side {
-			tip = i18n.T("关掉旁边的预览")
-		}
-		iconButton(iconColumns, app.Tip(tip, "view.markdownSidePreview"), in(m.ed.ToggleSidePreview))
-	}
-	// 照 VS Code 的编辑器标题栏：Markdown 只放“在旁边打开预览”，就地预览（⇧⌘V）走快捷键和菜单；已经在就地预览里时留一个回源码的按钮。SVG 照旧
-	if k.canPreview && (k.preview || !md) {
-		ic, tip := iconEye, i18n.T("Markdown 预览")
-		if docs.IsSVG(d.Name()) {
-			tip = i18n.T("SVG 预览")
-		}
-		if k.preview {
-			ic, tip = iconCode, i18n.T("显示源码")
-		}
-		iconButton(ic, app.Tip(tip, "view.markdownPreview"), in(m.md.TogglePreview))
-	}
-	if k.kind == docs.MDPreview {
-		iconButton(iconCode, app.Tip(i18n.T("关掉旁边的预览，回到源文件"), "view.markdownSidePreview"), in(m.ed.ToggleSidePreview))
-	}
+	m.previewTools(k, in)
 	if k.dirty {
 		iconButton(iconSave, app.Tip(i18n.T("保存（写回磁盘）"), "file.save"), func() { m.ed.Save(d) })
 	}
@@ -215,6 +194,31 @@ func (m *area) barTools(g *app.Group, k barKey) {
 	case docs.Compare:
 		m.diffTools(d, in, true)
 	}
+	m.openTools(k, in)
+}
+
+// previewTools 是 Markdown、SVG 的预览按钮。照 VS Code 的编辑器标题栏：Markdown 只放“在旁边打开预览”，就地预览（⇧⌘V）走快捷键和
+// 菜单，已经在就地预览里时留一个回源码的按钮；SVG 没有旁边的预览，放就地预览的。
+func (m *area) previewTools(k barKey, in func(func()) func()) {
+	switch {
+	case k.kind == docs.MDPreview:
+		iconButton(iconCode, app.Tip(i18n.T("关掉旁边的预览，回到源文件"), "view.markdownSidePreview"), in(m.ed.ToggleSidePreview))
+	case !k.canPreview:
+	case k.preview:
+		iconButton(iconCode, app.Tip(i18n.T("显示源码"), "view.markdownPreview"), in(m.md.TogglePreview))
+	case docs.IsSVG(k.d.Name()):
+		iconButton(iconEye, app.Tip(i18n.T("SVG 预览"), "view.markdownPreview"), in(m.md.TogglePreview))
+	case !k.d.IsFile(): // 历史版本没有源文件可跟
+	case k.side:
+		iconButton(iconColumns, app.Tip(i18n.T("关掉旁边的预览"), "view.markdownSidePreview"), in(m.ed.ToggleSidePreview))
+	default:
+		iconButton(iconColumns, app.Tip(i18n.T("在旁边打开预览（左右并排，跟着编辑器滚）"), "view.markdownSidePreview"), in(m.ed.ToggleSidePreview))
+	}
+}
+
+// openTools 是从这个标签去别处的按钮：文件去看 diff；Diff、比较、替换预览去编辑器里打开那个文件（或那个版本）。
+func (m *area) openTools(k barKey, in func(func()) func()) {
+	d, r := k.d, k.r
 	diff, here := d.IsChangeDiff(), i18n.T("在编辑器中打开")
 	switch {
 	case k.changed:
