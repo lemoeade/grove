@@ -231,6 +231,23 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	}
 }
 
+// 服务器按符号链接那边的路径报工作区里的文件：开的是仓库里的那个，照常能改，不说它在仓库外。
+func TestOpenLockedThroughLink(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	a.LSP().OpenLocked(filepath.Join(link, "a.txt"), docs.Jump{})
+	d := a.Ed().CurrentDoc()
+	wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
+	if d.Root == "" || d.Locked || !d.Editable() || a.Ws.Toast != "" {
+		t.Fatalf("root=%q locked=%v editable=%v 提示 %q", d.Root, d.Locked, d.Editable(), a.Ws.Toast)
+	}
+}
+
 // 几处定义都在没保存的新行里（磁盘上的文件没那么长）：按缓冲区换算行号、去重、写那一行的预览，几处都列出来。
 func TestLSPDefinitionUnsaved(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)

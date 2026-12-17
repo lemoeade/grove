@@ -602,14 +602,14 @@ func (lm Mod) lspOpenTarget(t lspTarget) {
 	lm.OpenLocked(t.abs, j)
 }
 
-// OpenLocked 只读打开仓库外的文件 abs 并跳到 j（跳到定义、面板里选的仓库外那一处）。
+// OpenLocked 只读打开仓库外的文件 abs 并跳到 j（跳到定义、面板里选的仓库外那一处）；经过符号链接其实在仓库里的照常打开。
 func (lm Mod) OpenLocked(abs string, j docs.Jump) {
 	before := lm.h.AllDocs()
 	d := lm.h.OpenPath(abs)
 	if d == nil {
 		return
 	}
-	if !slices.Contains(before, d) {
+	if d.Root == "" && !slices.Contains(before, d) {
 		d.Locked = true
 		d.SetReadOnly(true)
 		lm.h.Toast(i18n.Tf("%s 不在工作区的仓库里，只读打开", files.Tilde(abs)))
