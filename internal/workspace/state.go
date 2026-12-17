@@ -688,10 +688,14 @@ func setAside(dir string, err error) error {
 	return fmt.Errorf("%w (set aside as %s)", err, filepath.Base(to))
 }
 
-// write 把 data 写成 dir/state.json。
+// write 把 data 写成 dir/state.json；它是符号链接（放在 dotfiles 仓库里）时写到它指的文件，链接不动。
 func write(dir string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return safefile.Replace(filepath.Join(dir, StateFile), data, 0o644)
+	path := filepath.Join(dir, StateFile)
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	return safefile.Replace(path, data, 0o644)
 }

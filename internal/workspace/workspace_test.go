@@ -660,6 +660,25 @@ func TestStateAtomicWrite(t *testing.T) {
 	if got, _ := LoadState(dir); len(got.Recent) != 1 || got.Recent[0] != "/b" {
 		t.Errorf("读回来：%v", got.Recent)
 	}
+
+	// 是符号链接（放在 dotfiles 仓库里）：写到它指的文件，链接还是链接
+	real := filepath.Join(t.TempDir(), "grove.json")
+	if err := os.Rename(filepath.Join(dir, StateFile), real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(dir, StateFile)); err != nil {
+		t.Fatal(err)
+	}
+	st.Recent = []string{"/c"}
+	if err := SaveState(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(filepath.Join(dir, StateFile)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("链接被换成了普通文件：%v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(real); !strings.Contains(string(b), `"/c"`) {
+		t.Errorf("链接指的文件没写到：%s", b)
+	}
 }
 
 // Store：几个窗口共用的 state.json。存的是副本（State 改了不影响它）；没变就不写；没有目录不存；写出来的和 SaveState 一样。
