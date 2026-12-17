@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"container/list"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -447,29 +446,14 @@ func isSVG(data []byte) bool {
 	return bytes.HasPrefix(head, []byte("<svg")) || (bytes.HasPrefix(head, []byte("<?xml")) || bytes.HasPrefix(head, []byte("<!")) || bytes.HasPrefix(head, []byte("<!--"))) && bytes.Contains(head, []byte("<svg"))
 }
 
-// decodeDataURL 解 data:[类型][;base64],数据，限制输入与解码后大小。
+// decodeDataURL 解 data: 地址，限制输入与解码后大小。
 func decodeDataURL(u string) ([]byte, error) {
 	if len(u) > maxDataURLBytes {
 		return nil, errors.New(i18n.T("图片太大"))
 	}
-	if !hasPrefixFold(u, "data:") {
-		return nil, errors.New(i18n.T("图片的 data: 地址写错了"))
-	}
-	meta, payload, ok := strings.Cut(u[len("data:"):], ",")
+	data, ok := render.DecodeDataURL(u)
 	if !ok {
 		return nil, errors.New(i18n.T("图片的 data: 地址写错了"))
-	}
-	var data []byte
-	var err error
-	if strings.HasSuffix(strings.ToLower(meta), ";base64") {
-		data, err = base64.StdEncoding.DecodeString(strings.TrimRight(payload, "\n"))
-	} else {
-		var s string
-		s, err = url.PathUnescape(payload)
-		data = []byte(s)
-	}
-	if err != nil {
-		return nil, err
 	}
 	if len(data) > imageMaxBytes {
 		return nil, errors.New(i18n.T("图片太大"))
