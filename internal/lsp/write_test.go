@@ -463,7 +463,7 @@ func jsonEqual(t *testing.T, a, b json.RawMessage) bool {
 }
 
 func TestCodeActionsUnsupported(t *testing.T) {
-	_, s, f, r1 := ready(t, lsptest.Config{Without: []string{"codeActionProvider", "documentFormattingProvider"}})
+	_, s, _, r1 := ready(t, lsptest.Config{Without: []string{"codeActionProvider", "documentFormattingProvider"}})
 	d := doc("w", "b", filepath.Join(r1, "a.go"), r1, 1, "var word\n")
 	s.Open(d)
 	if _, err := s.CodeActions(bg, d, 0, 1, lsp.CodeActionOptions{}); !errors.Is(err, lsp.ErrUnsupported) {
@@ -473,7 +473,7 @@ func TestCodeActionsUnsupported(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 	// 有代码操作、没 resolve：不标 NeedsResolve，resolve 是 ErrUnsupported
-	_, s, f, r1 = ready(t, lsptest.Config{Without: []string{"codeActionProvider.resolveProvider"}})
+	_, s, f, r1 := ready(t, lsptest.Config{Without: []string{"codeActionProvider.resolveProvider"}})
 	d = doc("w", "b", filepath.Join(r1, "a.go"), r1, 1, "var word\n")
 	s.Open(d)
 	as, err := s.CodeActions(bg, d, 5, 5, lsp.CodeActionOptions{Only: []string{lsp.KindRefactorInline}})

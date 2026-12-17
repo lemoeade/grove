@@ -210,7 +210,7 @@ func gitDirsOnDisk(root string) (gitDir, commonDir string, ok bool) {
 	case fi.IsDir():
 		gitDir = dotGit
 	case fi.Mode().IsRegular():
-		gitDir, ok = readDirFile(dotGit, "gitdir: ")
+		gitDir, _ = readDirFile(dotGit, "gitdir: ")
 	}
 	if gitDir == "" {
 		return "", "", false
