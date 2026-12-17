@@ -18,6 +18,8 @@ import (
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // 渲染的几种东西（Request.Kind）。
@@ -445,6 +447,9 @@ func (r *Renderer) render(q Request, maxPixels int) (res Result, broken, retry b
 	if err != nil {
 		var se *SourceError
 		if !errors.As(err, &se) {
+			if errors.Is(err, context.DeadlineExceeded) {
+				err = errors.New(i18n.Tf("过了 %d 秒还没画完", int(renderTimeout/time.Second)))
+			}
 			return Result{Err: errLine(err.Error())}, true, true
 		}
 		return Result{Err: errLine(err.Error())}, false, se.Retry

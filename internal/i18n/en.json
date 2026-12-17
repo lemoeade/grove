@@ -2104,6 +2104,7 @@
   "软（保留暂存）": "Soft (Keep Staged)",
   "输出": "Output",
   "输出 路径:行:列: 信息 的命令": "A command that prints path:line:col: message",
+  "过了 %d 秒还没画完": "took longer than %d s",
   "运行": "Run",
   "运行 %s": "Run %s",
   "运行 git 命令…": "Run Git Command…",
