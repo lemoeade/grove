@@ -61,34 +61,6 @@ func TestQueriesWhileInputStuck(t *testing.T) {
 	waitFor(t, "会话已关掉", func() bool { return len(mustList(t, sock)) == 0 })
 }
 
-// TestPTYMasterClosedOnNormalExit：shell 正常退出时（pump 先返回 EOF，未走 200ms 超时分支），
-// 伪终端主端 FD 必须被关闭，不能泄漏。
-func TestPTYMasterClosedOnNormalExit(t *testing.T) {
-	s, sock := startServer(t, -1)
-	c, err := New(sock, shReq(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	se := s.get(c.Hello.Sid)
-	if se == nil {
-		t.Fatal("找不到会话")
-	}
-	v := show(t, c)
-	v.typeLine(t, "exit 0")
-	select {
-	case code := <-v.exited:
-		if code != 0 {
-			t.Fatalf("退出码 %d", code)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("没收到退出")
-	}
-	var buf [1]byte
-	if _, err := se.proc.master.Read(buf[:]); !errors.Is(err, os.ErrClosed) {
-		t.Fatalf("正常退出后 PTY master 未关闭：err=%v", err)
-	}
-}
-
 // TestAttachDuringSyncUpdate：在程序开启 Mode 2026 同步更新期间重连会话时，
 // attach 必须响应 m.Frame() 返回的 due=true 排一次补帧，确保同步更新结束/超时后终端不会永久空白。
 func TestAttachDuringSyncUpdate(t *testing.T) {

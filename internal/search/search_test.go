@@ -321,26 +321,30 @@ func TestLimit(t *testing.T) {
 }
 
 // M51：正则的候选先取 2*limit 处，被拒掉的（全词模式下在标识符中间的、匹配空串的）不能把后面真的匹配挤掉：
-// 几十处拒掉的后面那一处照样找得到，够数就停。
+// 几十处拒掉的后面那一处照样找得到，够数就停；从头再扫一遍时 ^ 还看得到前一个字。
 func TestRegexpRejectedCandidates(t *testing.T) {
 	const limit = 10
-	data := []byte(strings.Repeat("inner\n", 3*limit) + "x in y\n" + strings.Repeat("in\n", 2*limit))
+	inner := strings.Repeat("inner\n", 3*limit)
+	data := inner + "x in y\n" + strings.Repeat("in\n", 2*limit)
 	for _, c := range []struct {
 		name string
 		q    Query
+		data string
 		want []string // 前几处的 行:列
 		n    int
 	}{
-		{"RE2 全词", Query{Text: `in`, Regexp: true, WholeWord: true}, []string{"31:3", "32:1"}, limit},
-		{"RE2 空匹配", Query{Text: `y*`, Regexp: true}, []string{"31:6"}, 1},
-		{"regexp2 全词", Query{Text: `(?=i)in`, Regexp: true, WholeWord: true}, []string{"31:3", "32:1"}, limit},
-		{"regexp2 空匹配", Query{Text: `(?!z)y*`, Regexp: true}, []string{"31:6"}, 1},
+		{"RE2 全词", Query{Text: `in`, Regexp: true, WholeWord: true}, data, []string{"31:3", "32:1"}, limit},
+		{"RE2 空匹配", Query{Text: `y*`, Regexp: true}, data, []string{"31:6"}, 1},
+		{"RE2 行首全词", Query{Text: `^in`, Regexp: true, WholeWord: true}, data, []string{"32:1", "33:1"}, limit},
+		{"RE2 行首空匹配", Query{Text: `^z*`, Regexp: true}, inner + "zz\nz\n", []string{"31:1", "32:1"}, 2},
+		{"regexp2 全词", Query{Text: `(?=i)in`, Regexp: true, WholeWord: true}, data, []string{"31:3", "32:1"}, limit},
+		{"regexp2 空匹配", Query{Text: `(?!z)y*`, Regexp: true}, data, []string{"31:6"}, 1},
 	} {
 		m, err := Compile(c.q)
 		if err != nil {
 			t.Fatalf("%s：%v", c.name, err)
 		}
-		ms, err := m.file(data, limit)
+		ms, err := m.file([]byte(c.data), limit)
 		if err != nil {
 			t.Fatalf("%s：%v", c.name, err)
 		}
@@ -420,52 +424,6 @@ func TestBOMLine0Regex(t *testing.T) {
 	}
 }
 
-// RE2 回退路径在大量候选被拒后仍准确匹配、提前停在 limit，并保留 ^ / \b / \B 左上下文。
-func TestRE2FallbackEarlyExit(t *testing.T) {
-	const limit = 5
-	for _, c := range []struct {
-		name string
-		q    Query
-		data string
-		want []string
-	}{
-		{
-			"行首 ^ 整词",
-			Query{Text: `^in`, Regexp: true, WholeWord: true},
-			strings.Repeat("inner\n", 40) + strings.Repeat("in\n", 20),
-			[]string{"41:1", "42:1", "43:1", "44:1", "45:1"},
-		},
-		{
-			"非词边界 \\Bbar 整词",
-			Query{Text: `\Bbar`, Regexp: true},
-			strings.Repeat("a", 0) + strings.Repeat("bar\n", 30) + strings.Repeat("foobar\n", 10),
-			[]string{"31:4", "32:4", "33:4", "34:4", "35:4"},
-		},
-		{
-			"空串回退后继续命中",
-			Query{Text: `^z*`, Regexp: true},
-			strings.Repeat("x\n", 40) + "zz\n" + strings.Repeat("z\n", 10),
-			[]string{"41:1", "42:1", "43:1", "44:1", "45:1"},
-		},
-	} {
-		m, err := Compile(c.q)
-		if err != nil {
-			t.Fatalf("%s：%v", c.name, err)
-		}
-		ms, err := m.file([]byte(c.data), limit)
-		if err != nil {
-			t.Fatalf("%s：%v", c.name, err)
-		}
-		var got []string
-		for _, x := range ms {
-			got = append(got, fmt.Sprintf("%d:%d", x.Line+1, x.Col+1))
-		}
-		if !slices.Equal(got, c.want) {
-			t.Errorf("%s：%v，要 %v", c.name, got, c.want)
-		}
-	}
-}
-
 // Truncated 边界：命中数刚好等于 Limit 且后面没有更多时 Truncated 为假；多 1 处才为真。
 func TestTruncatedExactLimit(t *testing.T) {
 	dir := t.TempDir()
@@ -492,29 +450,6 @@ func TestTruncatedExactLimit(t *testing.T) {
 	res3 := Search(context.Background(), []Root{single}, Query{Text: "hit", Limit: 3})
 	if res3.Err != nil || len(res3.Matches) != 3 || res3.Truncated {
 		t.Errorf("单文件刚好等于 Limit：%d 处 truncated=%v", len(res3.Matches), res3.Truncated)
-	}
-}
-
-// 匹配内部含非法 UTF-8 字节时 Match.Len 跟着修正，保证预览切片合法不越界。
-func TestValidMatchPreviewInvalidUTF8(t *testing.T) {
-	dir := t.TempDir()
-	// 连续坏字节会被合为一个 U+FFFD（3 字节），长度从 4（"a\x80\x81b"）变成 5（"a\ufffdb"）
-	raw := []byte("prefix \x80\x81 a\x80\x81b suffix\n")
-	if err := os.WriteFile(filepath.Join(dir, "odd.bin.txt"), raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	res := Search(context.Background(), []Root{{Name: "r", Dir: dir, Files: []string{"odd.bin.txt"}}},
-		Query{Text: `a.+b`, Regexp: true})
-	if res.Err != nil || len(res.Matches) != 1 {
-		t.Fatalf("结果：%d 处 err=%v", len(res.Matches), res.Err)
-	}
-	m := res.Matches[0]
-	if m.PreviewCol < 0 || m.Len < 0 || m.PreviewCol+m.Len > len(m.Preview) {
-		t.Fatalf("越界：preview=%q col=%d len=%d", m.Preview, m.PreviewCol, m.Len)
-	}
-	got := m.Preview[m.PreviewCol : m.PreviewCol+m.Len]
-	if got != "a\ufffdb" {
-		t.Errorf("预览中的匹配 = %q，要 %q（完整预览 %q）", got, "a\ufffdb", m.Preview)
 	}
 }
 

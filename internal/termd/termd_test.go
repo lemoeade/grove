@@ -314,9 +314,9 @@ func TestResizeByConn(t *testing.T) {
 	v2.waitText(t, "20 90")
 }
 
-// shell 退出：窗口收到退出码，会话留着（接回来是已退出），关掉之后才没了（没人接着过 Linger 也没了，见下面两个）。
+// shell 退出：窗口收到退出码，伪终端的主端关掉（不漏描述符），会话留着（接回来是已退出），关掉之后才没了（没人接着过 Linger 也没了，见下面两个）。
 func TestExit(t *testing.T) {
-	_, sock := startServer(t, -1)
+	s, sock := startServer(t, -1)
 	c, err := New(sock, shReq(t))
 	if err != nil {
 		t.Fatal(err)
@@ -330,6 +330,9 @@ func TestExit(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("没收到退出")
+	}
+	if _, err := s.get(c.Hello.Sid).proc.master.Read(make([]byte, 1)); !errors.Is(err, os.ErrClosed) {
+		t.Errorf("退出后伪终端的主端没关：%v", err)
 	}
 	l := mustList(t, sock)
 	if len(l) != 1 || !l[0].Exited || l[0].Code != 7 {

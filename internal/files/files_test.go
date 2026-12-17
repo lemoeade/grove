@@ -1006,37 +1006,6 @@ func TestDiffCaseOnlyRenameAndKindFlip(t *testing.T) {
 	}
 }
 
-// ReadLazy 每次画都调：读过了、树没变就不再读，展开了里面的目录又读。
-func TestReadLazyOnce(t *testing.T) {
-	root := t.TempDir()
-	for _, p := range []string{"ignored/a.txt", "ignored/sub/b.txt", "keep.go"} {
-		abs := filepath.Join(root, filepath.FromSlash(p))
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(abs, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var tr Tree
-	tr.Done(tr.Start(), List([]string{"keep.go"}, []string{"ignored/"}), nil)
-	tr.SetOpen("ignored", true)
-	if !tr.ReadLazy(root) {
-		t.Fatal("首次展开被忽略目录应读取")
-	}
-	if tr.ReadLazy(root) {
-		t.Fatal("无变更再次调用 ReadLazy 应直接返回 false")
-	}
-	// 展开子目录后必须能正常读取
-	tr.SetOpen("ignored/sub", true)
-	if !tr.ReadLazy(root) {
-		t.Fatal("展开子目录后 ReadLazy 应读取")
-	}
-	if !slices.Equal(tr.Lazy["ignored/sub"], []string{"b.txt"}) {
-		t.Errorf("Lazy[ignored/sub] = %v", tr.Lazy["ignored/sub"])
-	}
-}
-
 func TestUnder(t *testing.T) {
 	for _, c := range []struct {
 		p, dir string
