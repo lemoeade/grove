@@ -13,14 +13,14 @@ The app side is in `app/watch.go` (`watchRepo` starts, `watchChanged` receives, 
 ### What is watched
 
 - The working tree, recursively. `.git` (nested repositories), `node_modules` and git-ignored directories are not
-  watched. Ignored directories are read by `git.Ignored` (`ls-files --others --ignored --exclude-standard --directory`,
+  watched. Ignored directories are read by `git.IgnoredCtx` (`ls-files --others --ignored --exclude-standard --directory`,
   listing only the top level) once when watching starts; after that, when a change is reported more than `ignoredTTL`
   (30 seconds) after the last read, it is read again (`.gitignore` may have changed, or something like `dist/` was created).
-- In the git directory: `HEAD`, `index`, `packed-refs`, `refs/`, and the `worktrees/<name>` level (each linked worktree's
-  own `HEAD` and `index`: creating / removing a worktree or switching branches inside one must update the main
+- In the git directory: `HEAD`, `index`, `packed-refs`, `refs/`, `reftable/`, and the `worktrees/<name>` level (each
+  linked worktree's own `HEAD` and `index`: creating / removing a worktree or switching branches inside one must update the main
   repository's worktree list); `objects`, `logs` and so on are not watched.
 - When `.git` is under the repository root, all of this is in the single working-tree watcher; when the git directory
-  isn't under the root (a linked worktree), a second watcher covers the git directory, and if the common directory isn't there either, a third one covers it.
+  isn't under the root (a linked worktree, a submodule), a second watcher covers the common git directory.
 
 ### Coalescing and `Change`
 

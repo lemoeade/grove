@@ -36,7 +36,10 @@ const (
 // errReaderGone 是常驻进程起不来、断了或者答得不对：改用单次的 git cat-file 再问一遍，git 不肯读的原因在它的 stderr 里。
 var errReaderGone = errors.New("cat-file --batch: gone")
 
-// readBlob 读 spec（"rev:path"、":path"、":2:path"）这个 blob，最多 limit 字节（<= 0 不限）；更大就返回 errTooLarge，
+// indexSpec 是暂存区里 path 那份的 spec。写 ":path" 的话，名字像 "1:1 纪要.md" 的会当成冲突的第 1 份。
+func indexSpec(path string) string { return ":0:" + path }
+
+// readBlob 读 spec（"rev:path"、":0:path"、":2:path"）这个 blob，最多 limit 字节（<= 0 不限）；更大就返回 errTooLarge，
 // 不先把几百 MB 的 blob 整个读进内存再嫌它大。
 func readBlob(ctx context.Context, root, spec string, limit int) ([]byte, error) {
 	if spec == "" || HasDashPrefix(spec) {

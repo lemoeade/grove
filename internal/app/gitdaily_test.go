@@ -111,6 +111,7 @@ func TestMergeBranch(t *testing.T) {
 
 	repo.Write("f.txt", "1\nM\n3\n")
 	repo.Commit("main change")
+	repo.Git("tag", "side", "ff") // 有同名的标签：git 先认标签，合并的还得是分支
 	refresh(a, r, wait)
 	a.Ops().Merge(r, branchNamed(t, r, "side"))
 	wait("合并 side", idle(r))
@@ -156,6 +157,7 @@ func TestRebaseOnto(t *testing.T) {
 	repo.Commit("main change")
 	repo.Git("switch", "-q", "topic")
 	repo.Write("g.txt", "改了没提交\n")
+	repo.Git("tag", "main", "main~1") // 有同名的标签：数的、变基到的都还得是分支
 	a, r, wait := dailyApp(t, repo)
 
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
@@ -178,6 +180,8 @@ func TestRebaseOnto(t *testing.T) {
 	if s := repo.Git("stash", "list"); s != "" {
 		t.Fatalf("贮藏应已放回：%s", s)
 	}
+
+	repo.Git("tag", "-d", "main")
 
 	// 已经在 main 上面了：不问、不跑，只提示
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
@@ -286,6 +290,7 @@ func TestCherryPickRevert(t *testing.T) {
 func TestResetModes(t *testing.T) {
 	repo := testutil.NewRepo(t, "reset")
 	repo.Write("a.txt", "1\n")
+	repo.Write("b.txt", "1\n")
 	repo.Commit("c1")
 	repo.Write("a.txt", "2\n")
 	repo.Commit("c2")
@@ -325,11 +330,92 @@ func TestResetModes(t *testing.T) {
 		t.Errorf("硬重置问话 %q 按钮 %q 危险 %v", c.Message, c.Button, c.Danger)
 	}
 	wait("硬重置", idle(r))
+	// 问着的时候别处又改了一个文件：问的 1 处里没有它，不重置
+	repo.Git("reset", "-q", "--hard", tip)
+	repo.Write("a.txt", "乱改\n")
+	refresh(a, r, wait)
+	a.Ops().ResetTo(r, c1, ResetHard)
+	wait("确认框", func() bool { return a.Win().Confirming() != nil })
+	repo.Write("b.txt", "agent 改的\n")
+	a.Win().Accept()
+	wait("不重置", idle(r))
+	if data, _ := os.ReadFile(filepath.Join(repo.Root, "b.txt")); string(data) != "agent 改的\n" || repo.Git("rev-parse", "HEAD") != tip {
+		t.Errorf("没问到的改动丢了：b.txt %q", data)
+	}
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Msg != "b.txt 又有了新的改动，这次没做；看一眼再试" {
+		t.Fatalf("该说一声：%+v", a.Win().AlertShown())
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+	a.Ops().ResetTo(r, c1, ResetHard)
+	confirm(t, a, wait, "硬重置到 "+c1.Short+"？")
+	wait("硬重置", idle(r))
 	if data, _ := os.ReadFile(filepath.Join(repo.Root, "a.txt")); string(data) != "1\n" {
 		t.Errorf("硬重置后 a.txt %q", data)
 	}
 	if _, err := os.Stat(filepath.Join(repo.Root, "new.txt")); err != nil {
 		t.Error("未跟踪的文件不该动")
+	}
+}
+
+// 硬重置到的提交里有、后来不再跟踪的文件（.env 先提交了，再 git rm --cached、忽略掉）：git 不说一声就盖掉磁盘上的那份，问话里要写明；
+// 一样的、只是改了大小写的不写。
+func TestHardResetOverUntracked(t *testing.T) {
+	repo := testutil.NewRepo(t, "reset")
+	repo.Write(".env", "KEY=例子\n")
+	repo.Write("same.env", "一样\n")
+	repo.Write("Case.txt", "1\n")
+	repo.Commit("c1")
+	repo.Git("rm", "-q", "--cached", ".env", "same.env")
+	repo.Git("mv", "Case.txt", "case.txt")
+	repo.Write(".gitignore", "*.env\n")
+	repo.Commit("c2")
+	repo.Write(".env", "KEY=真的\n")
+	a, r, wait := dailyApp(t, repo)
+	c1 := commitNamed(t, repo.Root, "c1")
+	a.Ops().ResetTo(r, c1, ResetHard)
+	c := confirm(t, a, wait, "硬重置到 "+c1.Short+"？")
+	if !strings.Contains(c.Message, "1 个没跟踪的文件（.env）") {
+		t.Errorf("没说会盖掉 .env：%q", c.Message)
+	}
+	wait("硬重置", idle(r))
+	if got := readFile(t, repo.Root, ".env"); got != "KEY=例子\n" {
+		t.Errorf("git 没盖掉 .env（%q），不用说了", got)
+	}
+}
+
+// 要去的分支、提交里有一个这里忽略着的文件：git switch 默认不说一声就盖掉磁盘上的那份，这里要停下来，文件原样。
+func TestSwitchKeepsIgnored(t *testing.T) {
+	repo := testutil.NewRepo(t, "switch")
+	repo.Write(".env", "KEY=例子\n")
+	repo.Commit("c1")
+	repo.Git("branch", "old")
+	repo.Git("rm", "-q", "--cached", ".env")
+	repo.Write(".gitignore", ".env\n")
+	repo.Commit("c2")
+	repo.Write(".env", "KEY=真的\n")
+	a, r, wait := dailyApp(t, repo)
+	c1 := commitNamed(t, repo.Root, "c1")
+	for _, tc := range []struct {
+		name string
+		do   func()
+	}{
+		{"切换分支", func() { a.Ops().SwitchBranch(r, git.Branch{Name: "old"}) }},
+		{"新建分支", func() { a.Ops().CreateBranch(r, "fresh", c1.Hash) }},
+		{"检出", func() { a.Ops().Checkout(r, c1); a.Win().Accept() }},
+	} {
+		tc.do()
+		wait(tc.name, idle(r))
+		if got := readFile(t, repo.Root, ".env"); got != "KEY=真的\n" {
+			t.Errorf("%s盖掉了忽略的 .env：%q", tc.name, got)
+		}
+		if d := a.Win().Alerting(); d != nil {
+			a.Win().Dismiss(d)
+		} else {
+			t.Errorf("%s没做成，该说一声", tc.name)
+		}
+		repo.Git("switch", "-q", "main")
+		repo.Write(".env", "KEY=真的\n")
+		refresh(a, r, wait)
 	}
 }
 
@@ -377,25 +463,50 @@ func TestUndoCommit(t *testing.T) {
 	wait("撤销", func() bool { return idle(r)() && r.Extra.HeadRoot })
 }
 
-// 撤销上次提交排在一条会提交的命令后面：排到它时 HEAD 已经不是点的时候那个了，不撤销（不然撤的是那条命令的提交）。
-func TestUndoCommitQueued(t *testing.T) {
-	repo := testutil.NewRepo(t, "undoq")
-	repo.Write("a.txt", "1\n")
-	repo.Commit("first")
-	repo.Write("a.txt", "2\n")
-	repo.Commit("second")
-	a, r, wait := dailyApp(t, repo)
-	a.Ops().RunOp(r, "排在前面的", "commit", "-q", "--allow-empty", "-m", "queued")
-	a.Ops().UndoCommit(r)
-	wait("两条都跑完", idle(r))
-	if msg := a.Win().AlertShown().Msg; msg != "仓库的 HEAD 变了，没有撤销；看一眼再试" {
-		t.Fatalf("提示 %q", msg)
-	}
-	if log := repo.Git("log", "--format=%s"); log != "queued\nsecond\nfirst" {
-		t.Fatalf("撤销了排在前面那条的提交:\n%s", log)
-	}
-	if PanelOf(r).CommitMsg != "" {
-		t.Errorf("提交框 %q", PanelOf(r).CommitMsg)
+// 改写 HEAD 的几样只对点的时候（问的时候）看到的那个提交做：排到它时前面的命令或终端已经挪了 HEAD，就不跑——
+// 不然撤销、修改、丢掉的是后来的那个提交。
+func TestHeadMovedBeforeRun(t *testing.T) {
+	queued := func(a *App, r *Repo) { a.Ops().RunOp(r, "排在前面的", "commit", "-q", "-a", "-m", "later") }
+	for _, tc := range []struct {
+		name string
+		do   func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool))
+	}{
+		{"撤销", func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool)) {
+			queued(a, r)
+			a.Ops().UndoCommit(r)
+		}},
+		{"修改", func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool)) {
+			a.Git().SetAmend(r, true)
+			wait("读上一次的信息", func() bool { return PanelOf(r).CommitMsg == "second" })
+			queued(a, r)
+			a.Git().Commit(r)
+		}},
+		{"硬重置", func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool)) {
+			first := commitNamed(t, repo.Root, "first")
+			a.Ops().ResetTo(r, first, ResetHard)
+			wait("确认框", func() bool { return a.Win().Confirming() != nil })
+			queued(a, r)
+			wait("后来的提交", idle(r))
+			a.Win().Accept()
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := testutil.NewRepo(t, "moved")
+			repo.Write("a.txt", "1\n")
+			repo.Commit("first")
+			repo.Write("a.txt", "2\n")
+			repo.Commit("second")
+			repo.Write("a.txt", "3\n")
+			a, r, wait := dailyApp(t, repo)
+			tc.do(t, a, r, repo, wait)
+			wait("都跑完", idle(r))
+			if msg := a.Win().AlertShown().Msg; msg != "仓库的 HEAD 变了，这次没做；看一眼再试" {
+				t.Errorf("提示 %q", msg)
+			}
+			if log := repo.Git("log", "--format=%s"); log != "later\nsecond\nfirst" {
+				t.Errorf("动了后来的那个提交:\n%s", log)
+			}
+		})
 	}
 }
 
@@ -448,6 +559,26 @@ func TestPushForceLease(t *testing.T) {
 	}
 	if got := testutil.GitOut(t, remote, "rev-parse", "main"); got != repo.Git("rev-parse", "HEAD") {
 		t.Fatal("远程应是改写后的提交")
+	}
+
+	// 问着的时候别人又推了、这边也抓取了（排着的抓取、终端、别的工具）：--force-with-lease 照抓到的算，拦不住，
+	// 会盖掉问话里没算的那个提交
+	repo.Git("commit", "-q", "--amend", "-m", "base rewritten again")
+	refresh(a, r, wait)
+	a.Ops().PushForce(r)
+	wait("确认框", func() bool { return a.Win().Confirming() != nil })
+	other.Git("fetch", "-q", "origin")
+	other.Git("reset", "-q", "--hard", "origin/main")
+	other.Git("commit", "-q", "--allow-empty", "-m", "theirs 2")
+	other.Git("push", "-q", "origin", "main")
+	repo.Git("fetch", "-q", "origin")
+	a.Win().Accept()
+	wait("强制推送", idle(r))
+	if got := testutil.GitOut(t, remote, "log", "-1", "--format=%s", "main"); got != "theirs 2" {
+		t.Fatalf("盖掉了别人刚推的：%q", got)
+	}
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Msg != "origin/main 刚更新过，这次没推；看一眼再试" {
+		t.Fatalf("该说一声：%+v", a.Win().AlertShown())
 	}
 }
 

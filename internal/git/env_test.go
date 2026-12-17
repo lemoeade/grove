@@ -58,3 +58,30 @@ func TestLocalEnvIgnored(t *testing.T) {
 		t.Errorf("dropLocal: %q", got)
 	}
 }
+
+// 用户的 git 配置改了 git log 的输出（log.showSignature 在哈希前面多印验签结果，i18n.logOutputEncoding 换了编码）时，
+// 历史和上一次提交的信息照样读得对。
+func TestLogIgnoresUserConfig(t *testing.T) {
+	keygen, err := exec.LookPath("ssh-keygen")
+	if err != nil {
+		t.Skip("没有 ssh-keygen，签不了名")
+	}
+	key := filepath.Join(t.TempDir(), "key")
+	if out, err := exec.Command(keygen, "-q", "-t", "ed25519", "-N", "", "-f", key).CombinedOutput(); err != nil {
+		t.Fatalf("ssh-keygen: %v\n%s", err, out)
+	}
+	r := testutil.NewRepo(t, "signed")
+	r.Git("config", "gpg.format", "ssh")
+	r.Git("config", "user.signingkey", key+".pub")
+	r.Git("config", "log.showSignature", "true")
+	r.Git("config", "i18n.logOutputEncoding", "GBK")
+	r.Git("commit", "-q", "-S", "--allow-empty", "-m", "签了名的")
+	head := r.Git("rev-parse", "HEAD")
+	cs, err := Log(context.Background(), r.Root, 0, 10, LogQuery{})
+	if err != nil || len(cs) != 1 || cs[0].Hash != head || cs[0].Subject != "签了名的" {
+		t.Errorf("历史 %+v %v", cs, err)
+	}
+	if h, msg := LastMessage(r.Root); h != head || msg != "签了名的" {
+		t.Errorf("上一次提交 %q %q", h, msg)
+	}
+}

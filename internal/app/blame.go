@@ -142,7 +142,7 @@ func inlineBlame(d *docs.Doc) text.Inlay {
 	return text.Inlay{Offset: d.Buf.Snapshot().LineEnd(d.CaretPos().Line), Text: txt}
 }
 
-// blameKey 是这个标签现在的内容算 blame 该用的那一版：重读、保存（缓冲区版本变了）、提交或切分支（HEAD 变了）都不一样。
+// blameKeyOf 是这个标签现在的内容算 blame 该用的那一版：重读、保存（缓冲区版本变了）、提交或切分支（HEAD 变了）都不一样。
 func blameKeyOf(r *Repo, d *docs.Doc) BlameKey {
 	k := BlameKey{Gen: d.Gen.Count(), Ver: d.Buf.Version()}
 	if d.IsFile() {

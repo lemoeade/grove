@@ -79,6 +79,8 @@ commands are `diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and 
   quotes, backslashes or control characters are escaped the way git does it (`patchName`).
 - Line numbers: the Diff view splits lines on `"\n"` (CRLF counts as one line), while `git.Lines` splits them the way git
   does (each line keeps its own `"\n"`); for a file ending in a newline the view has one extra empty line compared with git, which isn't counted.
+- Line endings: when the index has only LF and the working tree only CRLF (`eol=crlf` in `.gitattributes`,
+  `core.autocrlf`), staging puts LF lines in (`likeIndex`): `git apply --cached` doesn't convert them the way `git add` does.
 
 ## Diff tabs
 

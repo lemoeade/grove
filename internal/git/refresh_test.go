@@ -186,6 +186,12 @@ func TestReadRefresh(t *testing.T) {
 		if gotAhead.Status.Ahead != 2 || len(gotAhead.Extra.Unpushed) != 2 {
 			t.Fatalf("领先态异常: st=%+v unpushed=%v", gotAhead.Status, gotAhead.Extra.Unpushed)
 		}
+		// 根目录里有个叫 HEAD 的文件（不分大小写的盘上 head 也算）：HEAD 还是当版本，不然没推送的全成了推送过的
+		r.Write("HEAD", "")
+		if x, err := ReadRefresh(context.Background(), r.Root, true, nil); err != nil || len(x.Extra.Unpushed) != 2 {
+			t.Errorf("有文件叫 HEAD 时 Unpushed 应为 2: %v %v", x.Extra.Unpushed, err)
+		}
+		os.Remove(filepath.Join(r.Root, "HEAD"))
 
 		// 3. 本地分支跟踪本地分支（非 refs/remotes/* 上游）：Ahead==0 也不得跳过 UnpushedN！
 		r.Git("switch", "-q", "-c", "local-track", "--track", "main")

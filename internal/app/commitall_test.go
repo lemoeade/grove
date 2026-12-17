@@ -37,6 +37,79 @@ func TestCommitAll(t *testing.T) {
 	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "全部" {
 		t.Errorf("最新提交 %q", got)
 	}
+
+	// 提交跑着（钩子慢）的时候在框里写下一条：跑完了还在
+	if err := os.WriteFile(filepath.Join(root, "new2.txt"), []byte("2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", func() bool { return idle(r)() && r.Status.Count == 1 })
+	PanelOf(r).CommitMsg = "第二个"
+	a.Git().Commit(r)
+	PanelOf(r).CommitMsg = "第三个的信息"
+	wait("提交完", func() bool { return idle(r)() && r.Status.Count == 0 })
+	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "第二个" || PanelOf(r).CommitMsg != "第三个的信息" {
+		t.Errorf("最新提交 %q，框里 %q", got, PanelOf(r).CommitMsg)
+	}
+}
+
+// 暂存排在合并后面，合并停在了冲突上：点的时候还没有冲突，没问过，不能把冲突的文件连同标记标成已解决。
+func TestStageQueuedBehindConflict(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "merge", "c.txt", "原来\n", "我的\n", "他们的\n")
+	repo.Git("merge", "--abort")
+	a, r, wait := dailyApp(t, repo)
+	for _, tc := range []struct {
+		what string
+		do   func()
+	}{
+		{"暂存全部", func() { a.Ops().StageAll(r) }},
+		{"组头的 +", func() { a.Ops().StageUnstaged(r) }},
+		{"暂存这个文件", func() { a.Ops().Stage(r, "new.txt", "c.txt") }},
+	} {
+		repo.Write("new.txt", "新的\n")
+		refresh(a, r, wait)
+		a.Ops().RunOp(r, "合并", "merge", "feature")
+		tc.do()
+		wait(tc.what, idle(r))
+		if repo.Git("ls-files", "-u") == "" {
+			t.Errorf("%s 把冲突标成已解决了：%q", tc.what, readFile(t, repo.Root, "c.txt"))
+		}
+		for a.Win().Alerting() != nil {
+			a.Win().Dismiss(a.Win().Alerting())
+		}
+		repo.Git("merge", "--abort")
+	}
+}
+
+// 用户设了 status.showUntrackedFiles=no（整个主目录当仓库的常这么设）：Git 栏里没有未跟踪的文件，
+// 提交全部、暂存全部、组头的 + 也不能把它们带上。
+func TestStageAllSkipsHiddenUntracked(t *testing.T) {
+	repo := testutil.NewRepo(t, "home")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("first")
+	repo.Git("config", "status.showUntrackedFiles", "no")
+	repo.Write("secret.txt", "没列出来的\n")
+	a, r, wait := dailyApp(t, repo)
+	for _, tc := range []struct {
+		what string
+		do   func()
+	}{
+		{"暂存全部", func() { a.Ops().StageAll(r) }},
+		{"组头的 +", func() { a.Ops().StageUnstaged(r) }},
+		{"提交全部", func() { PanelOf(r).CommitMsg = "全部"; a.Git().Commit(r) }},
+	} {
+		repo.Write("a.txt", tc.what+"\n")
+		repo.Git("reset", "-q")
+		refresh(a, r, wait)
+		tc.do()
+		wait(tc.what, idle(r))
+		if got := repo.Git("ls-files"); got != "a.txt" {
+			t.Errorf("%s 带上了没列出来的：%q", tc.what, got)
+		}
+	}
+	if got := repo.Git("log", "-1", "--format=%s", "--", "a.txt"); got != "全部" {
+		t.Errorf("没提交 a.txt：%q", got)
+	}
 }
 
 // 暂存失败（index.lock 被占着）就不提交：信息留着，HEAD 不动。

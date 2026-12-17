@@ -105,7 +105,7 @@ func (b *streamCapBuf) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// RunStream 跑一条长的 git 写命令（克隆），在 dir 里、环境同 RunOpEnv。stderr 一段一段交给 onChunk（按 \r 和 \n 切，
+// RunStream 跑一条长的 git 写命令（克隆），在 dir 里、环境同 RunOpKeep。stderr 一段一段交给 onChunk（按 \r 和 \n 切，
 // 空的不给；在读的 goroutine 上调）；每段都 Touch 一下 keep（nil 就自己建一个），所以 opTimeout 没有新的输出才停，
 // 返回"2 分钟没有进展，已停止"。取消同 RunOp（ErrCanceled）。返回的输出是 stdout 加上 stderr 的最后 200 行，
 // 用 \r 刷新的进度只留最后一次。
@@ -187,12 +187,14 @@ func readChunks(r io.Reader, fn func(string)) []string {
 		}
 		s := strings.TrimSpace(string(cur))
 		cur = cur[:0]
-		if s == "" {
-			continue
+		if s != "" {
+			fn(s)
+			push(s)
+			over = true
 		}
-		fn(s)
-		push(s)
-		over = b == '\r'
+		if b == '\n' { // 换了行，盖不到上一段了；\r\n 的 \n 自己是空的一段，也算
+			over = false
+		}
 	}
 	if s := strings.TrimSpace(string(cur)); s != "" {
 		fn(s)

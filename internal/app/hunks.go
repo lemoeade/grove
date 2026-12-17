@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -38,11 +39,21 @@ func HunkOps(d *docs.Doc) (stage, unstage, discard bool) {
 func hunkPatch(d *docs.Doc, h text.DiffHunk, stage bool) (string, bool) {
 	old, nw := d.Raw[0], newSide(d)
 	if stage {
-		to, ok := git.ReplaceLines(old, h.OldStart, h.OldEnd, nw, h.NewStart, h.NewEnd)
+		to, ok := git.ReplaceLines(old, h.OldStart, h.OldEnd, likeIndex(old, nw), h.NewStart, h.NewEnd)
 		return git.HunkPatch(d.Change.Path, old, to), ok
 	}
 	from, ok := git.ReplaceLines(nw, h.NewStart, h.NewEnd, old, h.OldStart, h.OldEnd)
 	return git.HunkPatch(d.Change.Path, from, nw), ok
+}
+
+// likeIndex 是工作区里的 nw 放进暂存区时的样子：暂存区里全是 LF、工作区里全是 CRLF 时（.gitattributes 的 eol=crlf、
+// core.autocrlf）换成 LF，和 git add 一样。git apply --cached 不替我们换，原样放进去就成了两种换行混着。
+func likeIndex(index, nw []byte) []byte {
+	lf, crlf := []byte("\n"), []byte("\r\n")
+	if !bytes.Contains(index, lf) || bytes.Contains(index, crlf) || bytes.Count(nw, crlf) != bytes.Count(nw, lf) {
+		return nw
+	}
+	return bytes.ReplaceAll(nw, crlf, lf)
 }
 
 // hunkNote 是输出栏里那条 git apply 后面的说明：哪个文件、哪几行。

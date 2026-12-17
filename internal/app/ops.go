@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -36,46 +37,66 @@ func logText(out string, err error) string {
 	return out
 }
 
+// onPaths 是只管这几个文件的 git 参数：args -- paths，路径照原样认（--literal-pathspecs）。不然名字里有 [ ] * ? 的
+// （app/[id]/page.tsx）当成通配，会连匹配上的别的文件一起暂存、丢弃、删除。
+func onPaths(paths []string, args ...string) []string {
+	return slices.Concat([]string{"--literal-pathspecs"}, args, []string{"--"}, paths)
+}
+
 // Stage 暂存（git add -A -- paths）。Git 栏里选中的那行因此挪走时选中停在它的下一行（markGitAfter）。
 func (om OpsMod) Stage(r *Repo, paths ...string) {
 	om.git().markGitAfter(r, paths)
-	om.RunOp(r, i18n.T("暂存"), append([]string{"add", "-A", "--"}, paths...)...)
+	om.runChecked(r, i18n.T("暂存"), noNewConflicts(r, paths...), nil, onPaths(paths, "add", "-A")...)
+}
+
+// noNewConflicts 是暂存跑之前的核对：paths（不给是全部）里有点的时候还没有的冲突就不跑。排在前面的拉取、合并停在了
+// 冲突上时，git add 会把那些文件连同冲突标记标成已解决，而用户没见过它们，也没问过。
+func noNewConflicts(r *Repo, paths ...string) func(ctx context.Context, root string) error {
+	asked := r.Status
+	return func(ctx context.Context, root string) error {
+		out, err := git.RunCtx(ctx, root, onPaths(paths, "ls-files", "-u", "-z")...)
+		if err != nil {
+			return err
+		}
+		for rec := range strings.SplitSeq(string(out), "\x00") {
+			_, p, ok := strings.Cut(rec, "\t") // <mode> <hash> <stage>\t<path>
+			if was, _ := asked.ChangeAt(p); ok && was.Kind != git.Conflict {
+				return humanErr(i18n.Tf("%s 又有了新的改动，这次没做；看一眼再试", p))
+			}
+		}
+		return nil
+	}
 }
 
 // Unstage 取消暂存（git restore --staged -- paths）。选中同 Stage。
 // 已暂存的重命名连原路径一起：只给新路径，原路径的删除还留在暂存区里（取消了一半，误提交会记下删除）。
 func (om OpsMod) Unstage(r *Repo, paths ...string) {
 	paths = slices.Clone(paths)
-	cs := r.Status.Changes
-	staged := cs
-	c, s := r.Status.Conflicts, r.Status.Staged
-	if c >= 0 && s >= 0 && c+s <= len(cs) && c+s+r.Status.Unstaged+r.Status.Untracked == len(cs) {
-		staged = cs[c : c+s]
+	have := map[string]bool{}
+	for _, p := range paths {
+		have[p] = true
 	}
-	var have map[string]struct{}
-	if len(paths) > 8 && len(staged) > 0 {
-		have = make(map[string]struct{}, len(paths))
-		for _, p := range paths {
-			have[p] = struct{}{}
-		}
-	}
-	for _, ch := range staged {
-		if ch.Kind != git.Staged || ch.Code != 'R' || ch.Orig == "" {
-			continue
-		}
-		if have != nil {
-			if _, ok := have[ch.Path]; ok {
-				if _, dup := have[ch.Orig]; !dup {
-					have[ch.Orig] = struct{}{}
-					paths = append(paths, ch.Orig)
-				}
-			}
-		} else if slices.Contains(paths, ch.Path) && !slices.Contains(paths, ch.Orig) {
+	for _, ch := range r.Status.Changes {
+		if ch.Kind == git.Staged && ch.Code == 'R' && have[ch.Path] && !have[ch.Orig] {
+			have[ch.Orig] = true
 			paths = append(paths, ch.Orig)
 		}
 	}
 	om.git().markGitAfter(r, paths)
-	om.RunOp(r, i18n.T("取消暂存"), append([]string{"restore", "--staged", "--"}, paths...)...)
+	args := []string{"restore", "--staged"}
+	if r.Extra.Head == "" { // 还没有提交：restore 要一个 HEAD 来比，会失败
+		args = []string{"reset", "-q"}
+	}
+	om.RunOp(r, i18n.T("取消暂存"), onPaths(paths, args...)...)
+}
+
+// addAll 是暂存全部的 git add：Git 栏里列着未跟踪的文件才带上它们（-A）。没列着时只暂存已跟踪的（-u）：
+// 用户设了 status.showUntrackedFiles=no 的话，-A 会把没列出来的文件全带上。
+func addAll(r *Repo) []string {
+	if r.Status.Untracked == 0 {
+		return []string{"add", "-u"}
+	}
+	return []string{"add", "-A"}
 }
 
 // StageAll 暂存全部，包括未跟踪的。有冲突的文件时先问：暂存会把它们（连同冲突标记）标成已解决。
@@ -83,7 +104,7 @@ func (om OpsMod) StageAll(r *Repo) {
 	if om.Blocked(StageAllWhy(r)) {
 		return
 	}
-	do := func() { om.RunOp(r, i18n.T("暂存全部"), "add", "-A") }
+	do := func() { om.runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), nil, addAll(r)...) }
 	if n := r.Status.Conflicts; n > 0 {
 		om.a.Ask(i18n.Tn("暂存全部，包括 %d 个有冲突的文件？", n), i18n.T("有冲突的文件暂存后就算已解决；里面的冲突标记（<<<<<<< 等）还在的话会原样进提交。"), i18n.T("全部暂存"), do)
 		return
@@ -100,7 +121,7 @@ func (om OpsMod) UnstageAll(r *Repo) {
 }
 
 // StageUnstaged 暂存"未暂存"一组：已跟踪文件的改动和未跟踪的文件（Git 栏这一组的 +）。
-// 没有冲突时就是 git add -A（不传路径：上万个改动的文件按路径传会超出命令行长度限制）；
+// 没有冲突时就是 git add -A（addAll；不传路径：上万个改动的文件按路径传会超出命令行长度限制）；
 // 有冲突时才按路径暂存，不用 git add -A / -u：那两个会把冲突的文件也暂存了（等于标成已解决）。
 func (om OpsMod) StageUnstaged(r *Repo) {
 	var paths []string
@@ -114,7 +135,7 @@ func (om OpsMod) StageUnstaged(r *Repo) {
 	}
 	if r.Status.Conflicts == 0 {
 		om.git().markGitAfter(r, paths)
-		om.RunOp(r, i18n.T("暂存"), "add", "-A")
+		om.runChecked(r, i18n.T("暂存"), noNewConflicts(r), nil, addAll(r)...)
 		return
 	}
 	om.Stage(r, paths...)
@@ -128,12 +149,12 @@ func (om OpsMod) Discard(r *Repo, ch git.Change) {
 	case ch.Kind == git.Unstaged:
 		om.a.AskDanger(i18n.Tf("丢弃 %s 的改动？", ch.Path), i18n.T("工作区里对它的修改会恢复成暂存区 / 上次提交的样子，不能撤销。"), i18n.T("丢弃"), func() {
 			om.git().markGitAfter(r, []string{ch.Path})
-			om.RunOp(r, i18n.T("丢弃改动"), "restore", "--", ch.Path)
+			om.RunOp(r, i18n.T("丢弃改动"), onPaths([]string{ch.Path}, "restore")...)
 		})
 	case ch.Kind == git.Untracked:
 		om.a.AskDanger(i18n.Tf("删除未跟踪的 %s？", ch.Path), i18n.T("它还没进过 Git，删了就找不回来。"), i18n.T("删除"), func() {
 			om.git().markGitAfter(r, []string{ch.Path})
-			om.RunOp(r, i18n.T("删除"), "clean", "-fdq", "--", ch.Path)
+			om.RunOp(r, i18n.T("删除"), onPaths([]string{ch.Path}, "clean", "-fdq")...)
 		})
 	}
 }
@@ -152,21 +173,24 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 	om.a.Ask(i18n.Tf("把子模块 %s 检出回记录的提交？", ch.Path),
 		i18n.Tf("会在子模块里检出父仓库记录的 %s（git submodule update），子模块的 HEAD 变成分离的；里面没提交的改动和未跟踪的文件不动。", git.Short(s.Head)),
 		i18n.T("检出"), func() {
-			om.RunOp(r, i18n.Tf("更新子模块 %s", ch.Path), "submodule", "update", "--", ch.Path)
+			om.RunOp(r, i18n.Tf("更新子模块 %s", ch.Path), onPaths([]string{ch.Path}, "submodule", "update")...)
 		})
 }
 
-// DiscardAll 丢掉所有未暂存的改动；先问。git restore 管不到子模块（同 DiscardChanges）：检出的提交变了的检出回记录的
+// DiscardAll 丢掉所有未暂存的改动；先问，只丢问的时候列着的那些：git restore . 会连问着的时候才改的一起丢，有冲突的
+// 文件时整条失败。路径从标准输入给（上万个会超出命令行长度限制）。git restore 管不到子模块（同 DiscardChanges）：检出的提交变了的检出回记录的
 // 提交；只有里面的改动的不算进 N 项、单说一句（这里丢不了），全是这种时不问、只提示。
 func (om OpsMod) DiscardAll(r *Repo) {
 	if om.Blocked(DiscardAllWhy(r)) {
 		return
 	}
-	var moved []string
+	var paths, moved []string
 	inner := 0
 	for _, ch := range r.Status.Changes {
 		switch {
-		case ch.Kind != git.Unstaged || ch.Sub == "":
+		case ch.Kind != git.Unstaged:
+		case ch.Sub == "":
+			paths = append(paths, ch.Path)
 		case strings.Contains(ch.Sub, "C"):
 			moved = append(moved, ch.Path)
 		default:
@@ -174,8 +198,8 @@ func (om OpsMod) DiscardAll(r *Repo) {
 		}
 	}
 	innerMsg := i18n.Tn("其中 %d 个子模块只有里面的改动，这里不动（到子模块自己的仓库里丢弃）", inner)
-	n := r.Status.Unstaged - inner
-	if n <= 0 {
+	n := len(paths) + len(moved)
+	if n == 0 {
 		om.a.Ws.Toast = innerMsg
 		return
 	}
@@ -187,17 +211,25 @@ func (om OpsMod) DiscardAll(r *Repo) {
 		msg += "\n" + innerMsg
 	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tn("丢弃 %d 项未暂存的改动？", n)), msg, i18n.T("丢弃"), func() {
-		om.RunOp(r, i18n.T("丢弃改动"), "restore", "--", ".")
+		if len(paths) > 0 {
+			om.runOp(r, i18n.T("丢弃改动"), strings.Join(paths, "\x00"), "", nil,
+				"--literal-pathspecs", "restore", "--pathspec-from-file=-", "--pathspec-file-nul")
+		}
 		if len(moved) > 0 {
-			om.RunOp(r, i18n.T("更新子模块"), append([]string{"submodule", "update", "--"}, moved...)...)
+			om.RunOp(r, i18n.T("更新子模块"), onPaths(moved, "submodule", "update")...)
 		}
 	})
+}
+
+// switchArgs 是 git switch 的参数：那边有、这里忽略着的文件（.env），git 默认不说一声就盖掉磁盘上的，加上这个才停下来说是哪几个。
+func switchArgs(args ...string) []string {
+	return append([]string{"switch", "--no-overwrite-ignore"}, args...)
 }
 
 // SwitchBranch 切到一个本地分支，或由远程分支建一个同名的跟踪分支再切过去。
 // 有未提交的改动时先问一声（git switch 会试着把改动带过去，带不过去就失败）。
 func (om OpsMod) SwitchBranch(r *Repo, b git.Branch) {
-	args := []string{"switch", "--end-of-options", b.Name}
+	args := switchArgs("--end-of-options", b.Name)
 	target := b.Name
 	if b.Remote {
 		_, target = splitRemote(r, b.Name)
@@ -206,9 +238,9 @@ func (om OpsMod) SwitchBranch(r *Repo, b git.Branch) {
 		}
 		if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Name == target }); i >= 0 {
 			b = r.Branches[i]
-			args = []string{"switch", "--end-of-options", target}
+			args = switchArgs("--end-of-options", target)
 		} else {
-			args = []string{"switch", "--create=" + target, "--track", "--end-of-options", b.Name}
+			args = switchArgs("--create="+target, "--track", "--end-of-options", b.Name)
 		}
 	}
 	if b.CheckedOutElsewhere(r.Root) { // git 会拒绝：一个分支只能在一个工作树里检出（SwitchWhy 的第二条，这里说全一点）
@@ -233,7 +265,7 @@ func (om OpsMod) CreateBranch(r *Repo, name, from string) {
 	if name == "" {
 		return
 	}
-	args := []string{"switch", "--create=" + name}
+	args := switchArgs("--create=" + name)
 	if from != "" {
 		args = append(args, "--end-of-options", from)
 	}
@@ -243,7 +275,7 @@ func (om OpsMod) CreateBranch(r *Repo, name, from string) {
 // Checkout 检出一个提交（分离 HEAD）；先问。
 func (om OpsMod) Checkout(r *Repo, c git.Commit) {
 	om.a.Ask(i18n.Tf("检出 %s？", c.Short), i18n.T("HEAD 会离开分支（detached）。之后要回来就在分支菜单里切回去。"), i18n.T("检出"), func() {
-		om.RunOp(r, i18n.Tf("检出 %s", c.Short), "switch", "--detach", "--end-of-options", c.Hash)
+		om.RunOp(r, i18n.Tf("检出 %s", c.Short), switchArgs("--detach", "--end-of-options", c.Hash)...)
 	})
 }
 

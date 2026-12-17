@@ -68,7 +68,7 @@ func TestStashExpand(t *testing.T) {
 	}
 	// 回车展开：先是"读取中…"
 	a.Git().EnterGitRow()
-	if !PanelOf(r).StashOpen[two.Hash] || !PanelOf(r).StashLoading(two.Hash) {
+	if !PanelOf(r).StashOpen[two.Hash] || !stashLoading(r, two.Hash) {
 		t.Fatalf("回车应展开: %v", PanelOf(r).StashOpen)
 	}
 	if rows := a.Git().GitRows(); rows[i+1].Kind != RowNote || rows[i+1].Title != "读取中…" {
@@ -146,7 +146,7 @@ func TestStashExpand(t *testing.T) {
 	// 收起再展开：读过的不再读，文件马上就在
 	a.Git().ToggleStash(r, two)
 	a.Git().ToggleStash(r, two)
-	if PanelOf(r).StashLoading(two.Hash) || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
+	if stashLoading(r, two.Hash) || gitRow(a, func(cr ChangeRow) bool { return cr.Kind == RowStashFile && cr.Change.Path == "new.txt" }) < 0 {
 		t.Error("再展开读过的贮藏应马上有文件")
 	}
 
@@ -429,6 +429,69 @@ func TestUnstageRename(t *testing.T) {
 	}
 }
 
+// 名字里有 [ ] * ? 的文件（Next.js 的 app/[id]/page.tsx）不当通配：暂存、取消暂存、丢弃、删除、从贮藏里取一个，
+// 通配会匹配上的另一个文件（ab.txt、i.txt）都不动。
+func TestGlobCharsInPaths(t *testing.T) {
+	repo := testutil.NewRepo(t, "glob")
+	repo.Write("[id].txt", "1\n")
+	repo.Write("i.txt", "1\n")
+	repo.Commit("base")
+	repo.Write("[id].txt", "贮藏的\n")
+	repo.Write("i.txt", "贮藏的\n")
+	repo.Git("stash", "push", "-q")
+	repo.Write("[id].txt", "2\n")
+	repo.Write("i.txt", "2\n")
+	repo.Write("a[b].txt", "new\n")
+	repo.Write("ab.txt", "new\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", idle(r))
+	porcelain := func() string { return repo.Git("--literal-pathspecs", "status", "--porcelain") }
+	row := func(p string) ChangeRow {
+		ch, ok := r.Status.ChangeAt(p)
+		if !ok {
+			t.Fatalf("没有 %s：%+v", p, r.Status.Changes)
+		}
+		return ChangeRow{Kind: RowChange, Repo: r, Change: ch}
+	}
+	files, err := git.StashFiles(t.Context(), repo.Root, r.Extra.Stashes[0])
+	if err != nil || len(files) != 2 || files[0].Path != "[id].txt" {
+		t.Fatalf("贮藏的文件 %+v %v", files, err)
+	}
+	for _, c := range []struct {
+		what string
+		do   func()
+		want string // git status --porcelain
+	}{
+		{"暂存", func() { a.Git().StageChanges([]ChangeRow{row("[id].txt")}) }, "M  [id].txt\n M i.txt\n?? a[b].txt\n?? ab.txt"},
+		{"全暂存", func() { repo.Git("add", "-A") }, "M  [id].txt\nA  a[b].txt\nA  ab.txt\nM  i.txt"},
+		{"取消暂存", func() { a.Ops().Unstage(r, "[id].txt", "a[b].txt") }, " M [id].txt\nA  ab.txt\nM  i.txt\n?? a[b].txt"},
+		{"全取消暂存", func() { repo.Git("reset", "-q") }, " M [id].txt\n M i.txt\n?? a[b].txt\n?? ab.txt"},
+		{"应用贮藏里的一个", func() { a.Git().ApplyStashFiles(r, files[:1]); a.Win().Accept() }, " M [id].txt\n M i.txt\n?? a[b].txt\n?? ab.txt"},
+		{"丢弃", func() { a.Ops().Discard(r, row("[id].txt").Change); a.Win().Accept() }, " M i.txt\n?? a[b].txt\n?? ab.txt"},
+		{"删除", func() { a.Ops().Discard(r, row("a[b].txt").Change); a.Win().Accept() }, " M i.txt\n?? ab.txt"},
+		{"再改一遍", func() { repo.Write("[id].txt", "3\n"); repo.Write("a[b].txt", "new\n") }, " M [id].txt\n M i.txt\n?? a[b].txt\n?? ab.txt"},
+		{"多选丢弃", func() { a.Git().DiscardChanges([]ChangeRow{row("[id].txt"), row("a[b].txt")}); a.Win().Accept() }, " M i.txt\n?? ab.txt"},
+	} {
+		c.do()
+		a.Repos().RefreshRepo(r, WhyManual)
+		wait(c.what, idle(r))
+		if a.Win().Alerting() != nil {
+			t.Fatalf("%s: %s", c.what, a.Win().AlertShown().Msg)
+		}
+		if got := porcelain(); got != strings.TrimSpace(c.want) {
+			t.Errorf("%s 后\n%s\n该是\n%s", c.what, got, c.want)
+		}
+	}
+	if got := mustRead(t, repo.Root+"/i.txt"); got != "2\n" {
+		t.Errorf("i.txt 该还是手上的：%q", got)
+	}
+	if got := outputsFor(a, "glob"); len(got) == 0 || got[0] != "$ git add -A -- [id].txt" {
+		t.Errorf("输出栏 %q", got)
+	}
+}
+
 // 多选丢弃：只问一次，然后每个仓库一条 restore、一条 clean；已暂存的不动。
 func TestDiscardChosen(t *testing.T) {
 	a, wait, alpha, beta, _, roots := threeApp(t)
@@ -653,7 +716,7 @@ func TestDiscardAllSubs(t *testing.T) {
 	}
 	a.Win().Accept()
 	wait("丢弃", func() bool { return idle(r)() && len(outputsFor(a, "main")) == 2 })
-	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore -- .", "$ git submodule update -- s/c"}) {
+	if got := outputsFor(a, "main"); !slices.Equal(got, []string{"$ git restore --pathspec-from-file=- --pathspec-file-nul", "$ git submodule update -- s/c"}) {
 		t.Errorf("输出 %q", got)
 	}
 	a.Repos().RefreshRepo(r, WhyManual)
@@ -669,7 +732,47 @@ func TestDiscardAllSubs(t *testing.T) {
 	}
 }
 
+// “丢弃所有未暂存的改动”只丢问的时候列着的那些：问着的时候（终端、agent）才改的文件不在问的 N 项里，不动。
+// 停在冲突上时照样能丢别的，冲突的文件不动。
+func TestDiscardAllOnlyAsked(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "merge", "x.txt", "1\n", "ours\n", "theirs\n")
+	repo.Write("asked.txt", "1\n")
+	repo.Write("later.txt", "1\n")
+	repo.Git("add", "asked.txt", "later.txt")
+	repo.Write("asked.txt", "2\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", idle(r))
+	if r.Status.Conflicts == 0 || r.Status.Unstaged != 1 {
+		t.Fatalf("状态 %+v", r.Status)
+	}
+	marked := mustRead(t, repo.Root+"/x.txt")
+	a.Ops().DiscardAll(r)
+	repo.Write("later.txt", "问着的时候改的\n")
+	a.Win().Accept()
+	wait("丢弃", idle(r))
+	if a.Win().Alerting() != nil {
+		t.Fatalf("有冲突时丢弃失败：%s", a.Win().AlertShown().Msg)
+	}
+	if got := mustRead(t, repo.Root+"/asked.txt"); got != "1\n" {
+		t.Errorf("asked.txt 没恢复: %q", got)
+	}
+	if got := mustRead(t, repo.Root+"/later.txt"); got != "问着的时候改的\n" {
+		t.Errorf("没问到的 later.txt 丢了: %q", got)
+	}
+	if got := mustRead(t, repo.Root+"/x.txt"); got != marked || r.Status.Conflicts == 0 {
+		t.Errorf("冲突的文件动了: %q", got)
+	}
+}
+
 // stashRead 是这条贮藏的文件读完了。
 func stashRead(r *Repo, hash string) func() bool {
 	return func() bool { _, ok := PanelOf(r).StashFiles[hash]; return ok }
+}
+
+// stashLoading 是这条贮藏展开着、文件还在读。
+func stashLoading(r *Repo, hash string) bool {
+	_, ok := PanelOf(r).StashFiles[hash]
+	return PanelOf(r).StashOpen[hash] && !ok
 }

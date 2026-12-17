@@ -159,6 +159,39 @@ func TestStashApplyUntracked(t *testing.T) {
 	}
 }
 
+// 工作区里那个位置已经有一个 Git 没记着的文件：收成一行的未跟踪目录里的、被忽略的（stash -a 收走的 .env），
+// 覆盖了就找不回来，一样先问。
+func TestStashApplyOverUntracked(t *testing.T) {
+	repo := testutil.NewRepo(t, "stash")
+	repo.Write(".gitignore", ".env\n")
+	repo.Commit("base")
+	repo.Write("docs/new.md", "贮藏的\n")
+	repo.Write(".env", "贮藏的\n")
+	repo.Git("stash", "push", "-q", "-a")
+	repo.Write("docs/new.md", "我手上的\n")
+	repo.Write(".env", "我手上的\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", idle(r))
+	files, err := git.StashFiles(t.Context(), repo.Root, r.Extra.Stashes[0])
+	if err != nil || len(files) != 2 {
+		t.Fatalf("贮藏的文件 %+v %v", files, err)
+	}
+	for _, ch := range files {
+		a.Git().ApplyStashFiles(r, []git.Change{ch})
+		if c := a.Win().Confirming(); c == nil || !c.Danger || !strings.Contains(c.Message, ch.Path) {
+			t.Errorf("%s 该先问：%+v", ch.Path, c)
+		} else {
+			a.Win().Dismiss(c)
+		}
+		wait("没跑", idle(r))
+		if got := readFile(t, repo.Root, ch.Path); got != "我手上的\n" {
+			t.Errorf("没答应就不该动 %s：%q", ch.Path, got)
+		}
+	}
+}
+
 // 点下去之后、排到它之前，别处又贮藏了一条（stash@{0} 挪成了新的那条）：弹出、丢弃按旧序号核对不上就不跑，
 // 两条贮藏都还在；应用按提交走，放回的是点的那条。
 func TestStashMovedBeforeRun(t *testing.T) {

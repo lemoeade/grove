@@ -47,19 +47,12 @@ func Worktrees(ctx context.Context, root string) ([]Worktree, error) {
 	return ParseWorktrees(out), nil
 }
 
-// ParseWorktrees 解析 `git worktree list --porcelain`：带 -z 的（字段以 NUL 结尾、块之间多一个 NUL）
-// 和不带的（换行、块之间空行）都认。路径到字段末尾（可以有空格），不认识的键不要。
+// ParseWorktrees 解析 `git worktree list --porcelain -z`：字段以 NUL 结尾、块之间多一个 NUL。
+// 路径到字段末尾（可以有空格、换行），不认识的键不要。
 func ParseWorktrees(out []byte) []Worktree {
-	sep := "\n"
-	if bytes.IndexByte(out, 0) >= 0 {
-		sep = "\x00"
-	}
 	var wts []Worktree
 	var cur *Worktree // 正在读的那一块
-	for line := range strings.SplitSeq(string(out), sep) {
-		if sep == "\n" {
-			line = strings.TrimSuffix(line, "\r")
-		}
+	for line := range strings.SplitSeq(string(out), "\x00") {
 		key, val, _ := strings.Cut(line, " ")
 		switch {
 		case line == "":
@@ -276,6 +269,11 @@ func ReadWorktreeFiles(ctx context.Context, root, base, head, dir string) (w Wor
 	dirty, untracked, err := dirtyPaths(ctx, dir)
 	if err != nil || len(dirty)+len(untracked) == 0 {
 		return w, err
+	}
+	for _, ch := range files { // 提交里改了名、没提交的又改得不像原来那个了：下面的 diff 里是删一个、加一个，两个都要
+		if ch.Code == 'R' && dirty[ch.Path] {
+			dirty[ch.Orig] = true
+		}
 	}
 	work := make(map[string]Change, len(dirty)+len(untracked)) // 路径 → merge-base 到磁盘的改动
 	if len(dirty) > 0 {

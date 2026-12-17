@@ -318,6 +318,35 @@ func TestDiffEditKinds(t *testing.T) {
 	}
 }
 
+// .gitattributes 写着 eol=crlf（或 core.autocrlf=true）的文件：磁盘上是 CRLF，暂存区里是 LF。暂存一块、暂存几行放进去的也是 LF，
+// 都暂存完就没有未暂存的了；整个文件真从 LF 换成了 CRLF 时，也只暂存看得到的那处改动。
+func TestStageHunkEOL(t *testing.T) {
+	for _, tc := range []struct{ name, attr string }{{"eol=crlf", "*.bat text eol=crlf\n"}, {"换了换行符", ""}} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := testutil.NewRepo(t, "eol")
+			m.Write(".gitattributes", tc.attr)
+			m.Write("a.bat", "a\nb\nc\n")
+			m.Commit("初始")
+			m.Write("a.bat", "A\r\nb\r\nc\r\nd\r\n")
+			c := newDiffCase(t, m)
+			d := c.bind(c.open("a.bat", true))
+			c.a.Ops().StageHunk(d, d.DiffModel.Hunks()[0])
+			c.wait("暂存这一块", idle(c.r))
+			c.index("a.bat", "A\nb\nc\n")
+			c.wait("重读", func() bool { return !d.Loading && len(d.DiffModel.Hunks()) == 1 })
+			c.bind(d)
+			d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: text.DiffNew, Start: 3, End: 3}, true)
+			c.a.Ops().StageLines(d)
+			c.wait("暂存这一行", idle(c.r))
+			c.noAlert()
+			c.index("a.bat", "A\nb\nc\nd\n")
+			if _, left := c.r.ChangeOf("a.bat"); tc.attr != "" && c.r.Status.Unstaged != 0 {
+				t.Errorf("都暂存了，还有未暂存的 %v", left)
+			}
+		})
+	}
+}
+
 // 比较两个文件：右边能改，存的是右边那个；有冲突的文件在 Diff 里也能改。
 func TestDiffEditCompareConflict(t *testing.T) {
 	m := changedRepo(t)

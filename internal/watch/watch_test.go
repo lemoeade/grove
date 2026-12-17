@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -187,8 +188,43 @@ func TestWatchWorktreeAdded(t *testing.T) {
 	expect("worktree add", func() { r.Git("worktree", "add", "-q", "-b", "feat", wt) })
 	expect("工作树里 switch", func() { r.Git("-C", wt, "switch", "-q", "other") })
 	expect("worktree remove", func() { r.Git("worktree", "remove", wt) })
-	if !ignoreGitDir("worktrees/x/logs", true) || ignoreGitDir("worktrees/x", true) || ignoreGitDir("worktrees", true) || !ignoreGitDir("objects", true) {
+	if !ignoreGitDir("worktrees/x/logs", true) || ignoreGitDir("worktrees/x", true) || ignoreGitDir("worktrees", true) || ignoreGitDir("worktrees/x/reftable", true) || !ignoreGitDir("objects", true) {
 		t.Error("ignoreGitDir 对 worktrees 的取舍不对")
+	}
+}
+
+// 引用存在 reftable 里的仓库（git init --ref-format=reftable）：外面建分支、打标签只写 .git/reftable，也要报。
+func TestWatchReftable(t *testing.T) {
+	root := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", "--ref-format=reftable", root).CombinedOutput(); err != nil {
+		t.Skipf("这个 git 没有 reftable：%s", out)
+	}
+	git := func(args ...string) {
+		testutil.GitOut(t, root, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+	}
+	git("commit", "-q", "--allow-empty", "-m", "初始")
+	changes := make(chan Change, 16)
+	w, err := Start(root, func(c Change) { changes <- c }, func(err error) { t.Errorf("停了：%v", err) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	probe(t, changes, func() {
+		if err := os.WriteFile(filepath.Join(root, "probe.txt"), []byte("p"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	git("branch", "feature")
+	for deadline := time.After(testutil.Budget(3 * time.Second)); ; {
+		select {
+		case c := <-changes:
+			if !c.Git {
+				continue
+			}
+		case <-deadline:
+			t.Fatal("建分支 3 s 内没报 Git")
+		}
+		break
 	}
 }
 

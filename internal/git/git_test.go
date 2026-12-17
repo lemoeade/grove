@@ -127,6 +127,10 @@ func TestReadOps(t *testing.T) {
 	if got, _ := filepath.EvalSymlinks(top); got != want {
 		t.Errorf("toplevel = %s，要 %s", top, root)
 	}
+	tail := testutil.NewRepo(t, "名字末尾有空格 ").Root // 空格是名字的一部分：少了它就是别的文件夹
+	if top, err := Toplevel(tail); err != nil || filepath.Base(top) != filepath.Base(tail) {
+		t.Errorf("toplevel = %q %v，要 %q", top, err, tail)
+	}
 	if _, err := Toplevel(t.TempDir()); err == nil || !strings.Contains(err.Error(), "不是 Git 仓库") {
 		t.Errorf("非仓库: %v", err)
 	}
@@ -375,6 +379,35 @@ func TestLogQuery(t *testing.T) {
 	} {
 		if got := subjects(tc.q, tc.skip, tc.n); !slices.Equal(got, tc.want) {
 			t.Errorf("%+v skip %d: %q，应为 %q", tc.q, tc.skip, got, tc.want)
+		}
+	}
+}
+
+// 文件 / 目录历史的路径、冲突的两边都按字面找：[id] 不带上 i，":" 开头的名字不当成 pathspec 的写法。
+func TestLogPathLiteral(t *testing.T) {
+	r := testutil.ConflictRepo(t, "lit", "[id]/a.txt", "1\n", "我的\n", "他们的\n")
+	r.Git("merge", "--abort")
+	r.Write("i/a.txt", "i\n")
+	r.Commit("只动了 i")
+	r.Write(":x.txt", "x\n")
+	r.Commit("冒号开头")
+	for _, tc := range []struct {
+		q    LogQuery
+		want string
+	}{
+		{LogQuery{Path: "[id]"}, "[id]/a.txt"},
+		{LogQuery{Path: "[id]/a.txt", Follow: true}, "[id]/a.txt"},
+		{LogQuery{Path: ":x.txt", Follow: true}, ":x.txt"},
+		{LogQuery{Path: ":x.txt", Search: "冒号"}, ":x.txt"},
+	} {
+		cs, err := Log(context.Background(), r.Root, 0, 10, tc.q)
+		if err != nil || len(cs) == 0 {
+			t.Errorf("%+v：%d 条 %v", tc.q, len(cs), err)
+		}
+		for _, c := range cs {
+			if got := r.Git("-c", "core.quotePath=false", "show", "--format=", "--name-only", c.Hash); got != tc.want {
+				t.Errorf("%+v 带上了改 %q 的 %s", tc.q, got, c.Subject)
+			}
 		}
 	}
 }
@@ -738,9 +771,9 @@ func TestListed(t *testing.T) {
 	}
 }
 
-// RunOpEnv 的 env 接在默认的后面、同一个键后面的赢：GIT_SEQUENCE_EDITOR 换成 cp 写好的 todo，
+// RunOpKeep 的 env 接在默认的后面、同一个键后面的赢：GIT_SEQUENCE_EDITOR 换成 cp 写好的 todo，
 // git rebase -i 就照它做（这里把两个提交换了顺序、丢掉一个），全程不开编辑器。nil 的 env 和 RunOp 一样。
-func TestRunOpEnv(t *testing.T) {
+func TestRunOpKeepEnv(t *testing.T) {
 	r := testutil.NewRepo(t, "env")
 	for _, n := range []string{"a", "b", "c"} {
 		r.Write(n+".txt", n+"\n")
@@ -752,7 +785,7 @@ func TestRunOpEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	quoted := "'" + strings.ReplaceAll(todo, "'", `'\''`) + "'"
-	out, err := RunOpEnv(context.Background(), r.Root, "", []string{"GIT_SEQUENCE_EDITOR=cp " + quoted}, "rebase", "-i", "HEAD~2")
+	out, err := RunOpKeep(context.Background(), r.Root, "", []string{"GIT_SEQUENCE_EDITOR=cp " + quoted}, nil, "rebase", "-i", "HEAD~2")
 	if err != nil {
 		t.Fatalf("rebase -i：%v\n%s", err, out)
 	}
@@ -763,7 +796,7 @@ func TestRunOpEnv(t *testing.T) {
 		t.Errorf("丢掉的提交里的文件还在：%v", err)
 	}
 	// 默认的 GIT_SEQUENCE_EDITOR=true：todo 原样，什么都不变
-	if out, err := RunOpEnv(context.Background(), r.Root, "", nil, "rebase", "-i", "HEAD~1"); err != nil {
+	if out, err := RunOpKeep(context.Background(), r.Root, "", nil, nil, "rebase", "-i", "HEAD~1"); err != nil {
 		t.Fatalf("默认的 rebase -i：%v\n%s", err, out)
 	}
 	if got := r.Git("log", "--format=%s"); got != "c\na" {
@@ -922,31 +955,48 @@ func TestLogFollowDateUsesCommitter(t *testing.T) {
 	day := func(d int) time.Time { return time.Date(2026, 10, d, 12, 0, 0, 0, time.Local) }
 	r.Write("c.txt", "1\n")
 	r.CommitAt("first fix", day(1))
-	r.Write("c.txt", "2\n")
-	r.Git("add", "-A")
-	cmd := exec.Command("git", "commit", "-q", "-m", "picked fix")
-	cmd.Dir = r.Root
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+day(2).Format(time.RFC3339), "GIT_COMMITTER_DATE="+day(6).Format(time.RFC3339))
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
+	pick := func(msg string, author, committer time.Time) {
+		t.Helper()
+		r.Write("c.txt", msg+"\n")
+		cmd := exec.Command("git", "commit", "-q", "-a", "-m", msg)
+		cmd.Dir = r.Root
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE="+author.Format(time.RFC3339), "GIT_COMMITTER_DATE="+committer.Format(time.RFC3339))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
 	}
+	pick("picked fix", day(2), day(6))
 	ctx := context.Background()
+	subjects := func(skip, n int, q LogQuery) (got []string) {
+		t.Helper()
+		cs, err := Log(ctx, r.Root, skip, n, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cs {
+			got = append(got, c.Subject)
+		}
+		return got
+	}
 	for _, q := range []LogQuery{
 		{Path: "c.txt", After: day(4)},
 		{Path: "c.txt", After: day(4), Follow: true, Search: "fix"},
 		{Path: "c.txt", After: day(4), Search: "fix"},
 	} {
-		cs, err := Log(ctx, r.Root, 0, 10, q)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(cs) != 1 || cs[0].Subject != "picked fix" {
-			var got []string
-			for _, c := range cs {
-				got = append(got, c.Subject)
-			}
+		if got := subjects(0, 10, q); !slices.Equal(got, []string{"picked fix"}) {
 			t.Errorf("%+v：%q，应只有 picked fix", q, got)
 		}
+	}
+	// 搜索一页页读，和一次读完是同样几个、同样的次序：作者时间倒着的（变基过），提交者时间倒着的（机器的钟不准）
+	pick("rebased fix", day(1), day(8))
+	pick("skewed fix", day(9), day(7))
+	want := []string{"skewed fix", "rebased fix", "picked fix", "first fix"}
+	var pages []string
+	for i := range want {
+		pages = append(pages, subjects(i, 1, LogQuery{Search: "fix"})...)
+	}
+	if got := subjects(0, 10, LogQuery{Search: "fix"}); !slices.Equal(got, want) || !slices.Equal(pages, want) {
+		t.Errorf("一次读完 %q，一页页读 %q，应为 %q", got, pages, want)
 	}
 }
 
@@ -1024,7 +1074,7 @@ func TestLogBodyWithSeparatorAndWeb(t *testing.T) {
 
 	cs, err := Log(ctx, r.Root, 0, 5, LogQuery{})
 	if err != nil || len(cs) != 1 || cs[0].Body != body {
-		t.Errorf("含 \\x1f 正文被截断：%q (err=%v)", cs, err)
+		t.Errorf("含 \\x1f 正文被截断：%+v (err=%v)", cs, err)
 	}
 }
 

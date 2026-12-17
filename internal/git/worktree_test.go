@@ -12,7 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// 字符串夹具：主、分支、分离、bare、带原因的 locked、prunable、带空格的路径；换行和 -z 两种写法一样解析。
+// 字符串夹具：主、分支、分离、bare、带原因的 locked、prunable、带空格的路径。
 func TestWorktreesParse(t *testing.T) {
 	text := `worktree /code/atlas
 HEAD 1111111111111111111111111111111111111111
@@ -44,12 +44,9 @@ bare
 		{Path: "/code/atlas-gone", Head: strings.Repeat("4", 40), Branch: "wt/gone", Prunable: true, PruneReason: "gitdir file points to non-existent location"},
 		{Path: "/code/bare.git", Bare: true},
 	}
-	if got := ParseWorktrees([]byte(text)); !reflect.DeepEqual(got, want) {
-		t.Errorf("换行写法：\n got %+v\nwant %+v", got, want)
-	}
 	z := strings.ReplaceAll(text, "\n", "\x00")
 	if got := ParseWorktrees([]byte(z)); !reflect.DeepEqual(got, want) {
-		t.Errorf("-z 写法：\n got %+v\nwant %+v", got, want)
+		t.Errorf("got %+v\nwant %+v", got, want)
 	}
 	if got := ParseWorktrees(nil); len(got) != 0 {
 		t.Errorf("空输出：%+v", got)

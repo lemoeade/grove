@@ -88,7 +88,7 @@ func TestGitRowsFollowChanges(t *testing.T) {
 		t.Fatal("展开贮藏组后 GitRows 未列出贮藏")
 	}
 	a.Git().ToggleStash(alpha, alpha.Extra.Stashes[0])
-	wait("读贮藏文件", func() bool { return !PanelOf(alpha).StashLoading(alpha.Extra.Stashes[0].Hash) })
+	wait("读贮藏文件", func() bool { return !stashLoading(alpha, alpha.Extra.Stashes[0].Hash) })
 	rowsStashFiles := a.Git().GitRows()
 	if !slices.ContainsFunc(rowsStashFiles, func(cr ChangeRow) bool { return cr.Kind == RowStashFile }) {
 		t.Fatal("展开贮藏后 GitRows 未列出贮藏文件")

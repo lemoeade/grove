@@ -90,16 +90,17 @@ type wtAgentKey struct {
 	path string
 }
 
-// wtAgentFrame 是这一帧算过的各工作树上的 agent（TermMod.WtAgent 要扫所有仓库的所有终端格，有 agent 的格还要
-// 解开符号链接比目录）。Git 栏画一帧要问好多遍：SyncWtAuto、"需要你"条、GitRows 排序、组头、每个工作树行、终端行，
-// 工作树多、终端多时就是每帧几万次路径比较。BeginFrame 打开（清掉上一帧的）、EndFrame 关掉；
-// 帧外（输入回调、命令、测试直接调）不缓存，照旧现算。
+// wtSortedEntry 是排好的一份工作树列表，ptr、n 认出它是按哪份 Wt.List 排的。
 type wtSortedEntry struct {
 	ptr  *Worktree
 	n    int
 	list []Worktree
 }
 
+// wtAgentFrame 是这一帧算过的各工作树上的 agent（TermMod.WtAgent 要扫所有仓库的所有终端格，有 agent 的格还要
+// 解开符号链接比目录）。Git 栏画一帧要问好多遍：SyncWtAuto、"需要你"条、GitRows 排序、组头、每个工作树行、终端行，
+// 工作树多、终端多时就是每帧几万次路径比较。BeginFrame 打开（清掉上一帧的）、EndFrame 关掉；
+// 帧外（输入回调、命令、测试直接调）不缓存，照旧现算。
 type wtAgentFrame struct {
 	on     bool
 	m      map[wtAgentKey]AgentState

@@ -546,7 +546,13 @@ Add new problems to the matching section. If a similar entry already exists, upd
   the HEAD hash must be read by the background job's own `rev-parse`, not taken from `Extra.Head` (status and history are re-read concurrently, so it may be stale).
 - Clicking a commit that is already expanded does not collapse it (`OnHistSelected` only expands): to collapse in a test, click a different row.
 - The watcher must let `.git/worktrees/<name>` through: each linked worktree's `HEAD`, `index` and `locked` live in that directory. Without it, an external `worktree add / remove` or a branch switch inside a worktree
-  never reaches the main repository as a change notification (`TestWatchWorktreeAdded`). Anything one level deeper (`logs/` and so on) is still ignored.
+  never reaches the main repository as a change notification (`TestWatchWorktreeAdded`). Anything one level deeper (`logs/` and so on) is still ignored,
+  except `reftable/`, where such repositories keep their refs.
+- Paths after `--` are pathspecs, not file names: `[id]` also matches `i`, and a leading `:` is magic. Give git a file's path with `--literal-pathspecs` (`onPaths` in `app`; `TestGlobCharsInPaths`, `TestLogPathLiteral`).
+  The index version of a file is `:0:path` (`indexSpec`): in `:path`, a name starting with `1:` reads as a conflict stage.
+- git treats ignored files as expendable: `git switch`, `git merge` and `git reset --hard` replace an ignored `.env` without a word when the target has one.
+  Switching passes `--no-overwrite-ignore` (`switchArgs`, `TestSwitchKeepsIgnored`), a hard reset names the files in its question (`TestHardResetOverUntracked`); `git merge` only honours the flag for fast-forwards.
+- The user's git config changes what `git log` prints: `log.showSignature` puts lines before the hash, `i18n.logOutputEncoding` changes the encoding. `git.Run` overrides them (`readConfig`); add to that list when parsing something new.
 - `git worktree prune --dry-run -v` writes what it would prune to stderr: `git.Run` only takes stdout, which is empty, so `PruneList` uses `RunOp` (combined output).
   Always pass `--porcelain -z` to `worktree list` (paths can contain spaces and newlines), and skip unknown keys when parsing (future git versions will add more).
 - Don't run commands unconditionally when reading worktrees: for a regular repository, first check whether `<common dir>/worktrees` exists (`Extra.CommonDir`); if it doesn't, there are no worktrees. Change counts and ahead / behind are only computed while the Worktrees block is expanded
@@ -561,7 +567,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - `git merge --skip` does not exist; `cherry-pick --continue` fails when the resolution is empty ("is now empty"), and `rebase --continue` silently drops an empty commit.
 - `git rebase -i` returns 0 when it stops at an edit: `err == nil` in `o.done` after an interactive rebase does not mean the rebase is over. Check `git.ReadOngoing(gitDir) == git.Rebasing` first (on conflicts it exits non-zero; check this first anyway).
   - Commands on `exec` lines in the todo go through `sh`, so wrap paths with `shellQuote` (single quotes; an embedded single quote is written as "close quote, `\'`, reopen quote").
-  - `GIT_SEQUENCE_EDITOR` is passed to that one command only, through `Op.env` / `git.RunOpEnv` (appended after the default environment; a later value with the same name overrides the default). Never set it in the process environment.
+  - `GIT_SEQUENCE_EDITOR` is passed to that one command only, through `Op.env` / `git.RunOpKeep` (appended after the default environment; a later value with the same name overrides the default). Never set it in the process environment.
   - The todo and message files can't be deleted while the rebase is stopped (later exec lines still read them). Delete them only when the rebase ends (`followRebase` sees `Ongoing` leave `Rebasing`, then confirms once more with `ReadOngoing`).
 - Renames / copies in `--numstat -z` are not in one segment: a normal entry is `added\tdeleted\tpath\0`; for a rename
   the path field is empty and is followed by two more segments, `oldpath\0newpath\0`. Binary files show `-` / `-` for

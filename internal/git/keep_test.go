@@ -168,6 +168,11 @@ func TestReadChunks(t *testing.T) {
 	if want := []string{"a done", "line2", "last"}; !slices.Equal(lines, want) {
 		t.Errorf("行 %q，应为 %q", lines, want)
 	}
+	// ssh 的报错一行以 \r\n 结尾：是完整的一行，不给下一行盖掉（不然失败的原因就没了，Explain 也认不出）
+	lines = readChunks(strings.NewReader("a 1%\ra 2%\r\nPermission denied (publickey).\r\nfatal: no\n"), func(string) {})
+	if want := []string{"a 2%", "Permission denied (publickey).", "fatal: no"}; !slices.Equal(lines, want) {
+		t.Errorf("\\r\\n 结尾的行 %q，应为 %q", lines, want)
+	}
 	var b strings.Builder
 	for i := range maxStreamLines + 50 {
 		fmt.Fprintf(&b, "l%d\n", i)

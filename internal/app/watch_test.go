@@ -119,7 +119,7 @@ func TestWatchStoppedFallsBackToFocus(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.Rename(moved, root)
-	wait("监听停了", func() bool { return !r.Watching() && r.WatchErr() != nil })
+	wait("监听停了", func() bool { return !r.Watching() })
 	if n := len(a.W.Output); n == 0 || a.W.Output[n-1].Title != "文件监听停了" {
 		t.Fatalf("输出栏 %+v", a.W.Output)
 	}

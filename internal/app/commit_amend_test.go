@@ -25,6 +25,21 @@ func TestSetAmend(t *testing.T) {
 		t.Errorf("取消后该放回：%q", PanelOf(rf).CommitMsg)
 	}
 
+	// 勾着的时候终端里又提交了一个：框里是前一个的信息，提交会把它安到新的那个上，不提交、取消勾选
+	a.Git().SetAmend(rf, true)
+	wait("读上一次的信息", func() bool { return PanelOf(rf).CommitMsg == "上一次" })
+	full.Write("a.txt", "b\n")
+	full.Commit("终端里的")
+	refresh(a, rf, wait)
+	a.Git().Commit(rf)
+	wait("跑完", idle(rf))
+	if log := full.Git("log", "--format=%s"); log != "终端里的\n上一次" {
+		t.Errorf("改了终端里的那个提交:\n%s", log)
+	}
+	if PanelOf(rf).Amend || PanelOf(rf).CommitMsg != "写了一半" || a.Win().Alerting() == nil {
+		t.Errorf("该取消勾选、说一声: %v %q", PanelOf(rf).Amend, PanelOf(rf).CommitMsg)
+	}
+
 	PanelOf(re).CommitMsg = "第一次提交"
 	a.Git().SetAmend(re, true)
 	// 读的是一条很快的 git log；回调没跑到时这里会假过、不会假挂

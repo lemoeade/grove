@@ -84,13 +84,16 @@ func TestContinueStopsAgain(t *testing.T) {
 	repo.Git("add", "f.txt")
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
+	a.Ops().SkipOngoing(r) // 问着要不要跳过 topic one 的时候，变基走到了 topic two
 	a.Ops().ContinueOngoing(r)
 	wait("继续变基", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
 	if a.Ws.Toast != "继续了，又停在下一处冲突" || r.Extra.Ongoing != git.Rebasing {
 		t.Errorf("toast %q，%v", a.Ws.Toast, r.Extra.Ongoing)
 	}
+	a.Win().Accept()
+	wait("不跳过", idle(r))
 	if got := OngoingTitle(r); got != "变基中（2 / 2）：topic two" {
-		t.Errorf("标题 %q", got)
+		t.Errorf("标题 %q：问的是 topic one，跳过的却是 topic two", got)
 	}
 }
 
@@ -180,7 +183,7 @@ func TestOngoingStepAfterRepoGone(t *testing.T) {
 	// 直接拦截排队观察 Op.Cmd 与 o.Done
 	r.Ops.Queue = []*Op{{Label: "blocker"}}
 	blocker, _ := r.Ops.Next(r.Ctx())
-	a.Ops().runStep(r, "继续变基", []string{"rebase", "--continue", "--end-of-options"})
+	a.Ops().runStep(r, "继续变基", nil, []string{"rebase", "--continue", "--end-of-options"})
 	if len(r.Ops.Queue) != 1 {
 		t.Fatalf("runStep 未入队：%d", len(r.Ops.Queue))
 	}

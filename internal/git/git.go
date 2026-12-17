@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/i18n"
@@ -77,6 +78,9 @@ func RunCtx(ctx context.Context, root string, args ...string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
+// readConfig 盖掉用户配置里会改变输出的几样：路径加引号转义、git log 在哈希前面多印验签结果、换成别的编码输出。
+var readConfig = []string{"-c", "core.quotePath=false", "-c", "log.showSignature=false", "-c", "i18n.logOutputEncoding=UTF-8"}
+
 // runTo 跑 git，标准输出写进 w；出错时错误是 git 的 stderr（ctx 取消时是 ErrCanceled）。
 func runTo(ctx context.Context, root string, w io.Writer, args ...string) error {
 	return runPipe(ctx, root, nil, w, args...)
@@ -84,7 +88,7 @@ func runTo(ctx context.Context, root string, w io.Writer, args ...string) error 
 
 // runPipe 同 runTo，标准输入是 in（nil 是没有）。
 func runPipe(ctx context.Context, root string, in io.Reader, w io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", slices.Concat(readConfig, args)...)
 	cmd.Dir = root
 	cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
 	var stderr bytes.Buffer
@@ -234,7 +238,7 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 			}
 		}
 		if ch.Code != 'D' {
-			d.New, err = readBlob(ctx, root, ":"+ch.Path, limit)
+			d.New, err = readBlob(ctx, root, indexSpec(ch.Path), limit)
 		}
 	case Conflict:
 		if ch.Code == 'S' {
@@ -251,7 +255,7 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 		}
 	case Unstaged:
 		// 没暂存的改名（git mv 之后 add -N 新名字）：暂存区里旧内容记在旧路径上，新路径那项是 add -N 的空占位
-		if d.Old, err = readBlob(ctx, root, ":"+d.OldName, limit); err != nil {
+		if d.Old, err = readBlob(ctx, root, indexSpec(d.OldName), limit); err != nil {
 			break
 		}
 		if ch.Code != 'D' {
@@ -283,7 +287,7 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 // loadStages 读冲突文件索引里的两边：:2 是我们的（HEAD 那边），:3 是他们的。一边没有（那边删了、或只有一边加了）
 // 就留空，Note 说明——界面显示这句话，不显示一边空的 diff。
 func loadStages(ctx context.Context, root, rel string, limit int, d *DiffContent) error {
-	out, err := RunCtx(ctx, root, "ls-files", "-z", "-u", "--", rel)
+	out, err := RunCtx(ctx, root, "--literal-pathspecs", "ls-files", "-z", "-u", "--", rel)
 	if err != nil {
 		return err
 	}

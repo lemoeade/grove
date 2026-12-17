@@ -2,9 +2,9 @@ package app
 
 import (
 	"context"
-	"errors"
+	"os"
+	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -54,17 +54,7 @@ func (gm GitMod) StashDrop(r *Repo, s git.Stash) {
 // 队列里排在前面的贮藏 / 弹出）可能挪了序号，按旧序号就弹出 / 丢掉了别的那条。
 func stashCheck(s git.Stash) func(ctx context.Context, root string) error {
 	return func(ctx context.Context, root string) error {
-		out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "--end-of-options", s.Ref)
-		if err != nil {
-			if errors.Is(err, git.ErrCanceled) || ctx.Err() != nil {
-				return git.ErrCanceled
-			}
-			return humanErr(i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
-		}
-		if strings.TrimSpace(string(out)) != s.Hash {
-			return humanErr(i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
-		}
-		return nil
+		return verifyRef(ctx, root, s.Ref, s.Hash, i18n.Tf("贮藏列表刚变过，%s 已经不是那一条了；看一眼再试", s.Ref))
 	}
 }
 
@@ -83,7 +73,7 @@ func (gm GitMod) StashFileRows(cr ChangeRow) []git.Change {
 
 // ApplyStashFiles 只把贮藏里的这几个文件放回工作区（git restore --source --worktree：暂存区不动，贮藏留着）。
 // 跟踪的文件从贮藏的提交取，没跟踪的从它的第三个父提交取（Change.Commit 已经分好）；贮藏里删掉的文件不管，
-// 改名的只放回新名字。工作区里这些文件已经有改动的先问，会覆盖掉。
+// 改名的只放回新名字。工作区里这些文件已经有改动的（含未跟踪、被忽略的）先问，会覆盖掉。
 func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 	groups := map[string][]string{}
 	var order, dirty []string
@@ -97,7 +87,12 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 		}
 		groups[ch.Commit] = append(groups[ch.Commit], ch.Path)
 		n++
-		if _, ok := r.Status.ChangeAt(ch.Path); ok {
+		_, changed := r.ChangeOf(ch.Path)
+		if !changed && ch.Code == 'A' { // 那里有一个被忽略的文件时状态里没有它
+			_, err := os.Lstat(filepath.Join(r.Root, ch.Path))
+			changed = err == nil
+		}
+		if changed {
 			dirty = append(dirty, ch.Path)
 		}
 	}
@@ -110,7 +105,7 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 			if i == len(order)-1 {
 				then = func(string) { gm.a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
 			}
-			gm.opsQueue().RunOpThen(r, i18n.T("应用贮藏里的文件"), then, append([]string{"restore", "--source=" + c, "--worktree", "--"}, groups[c]...)...)
+			gm.opsQueue().RunOpThen(r, i18n.T("应用贮藏里的文件"), then, onPaths(groups[c], "restore", "--source="+c, "--worktree")...)
 		}
 	}
 	if len(dirty) == 0 {
@@ -162,12 +157,6 @@ func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
 		p.ver++
 		gm.syncChangeSel()
 	})
-}
-
-// StashLoading 是这条贮藏展开着、文件还在读。
-func (p *RepoPanel) StashLoading(hash string) bool {
-	_, ok := p.StashFiles[hash]
-	return p.StashOpen[hash] && !ok
 }
 
 // syncStashOpen 在重读了贮藏列表之后：不在了的贮藏（弹出、丢弃）收起，读过的文件也扔掉。

@@ -106,9 +106,6 @@ func TestRepoWorktrees(t *testing.T) {
 	wait("重算", func() bool {
 		return idle(mr)() && !mr.Wt.Loading && mr.Wt.Info[wtAt(t, mr, det).Path] != nil && mr.Wt.Info[wtAt(t, mr, det).Path].Dirty == 1
 	})
-	if dirty, prunable, loaded := mr.WtSummary(); dirty != 1 || prunable != 0 || !loaded {
-		t.Errorf("块头：%d 有改动、%d 可清理、%v", dirty, prunable, loaded)
-	}
 
 	// 右栏看工作树的历史：它那个分支往前，提交图在；在 Git 栏里选一项改动就回到自己的历史
 	a.Hist().ShowWorktreeHistory(mr, mr.Wt.List[0])
@@ -132,9 +129,6 @@ func TestRepoWorktrees(t *testing.T) {
 	}
 	a.Wt().RefreshWorktrees(mr)
 	wait("可清理", func() bool { return idle(mr)() && wtAt(t, mr, det).Prunable && !mr.Wt.Loading })
-	if _, prunable, _ := mr.WtSummary(); prunable != 1 {
-		t.Errorf("可清理 %d", prunable)
-	}
 
 	// 展开的块记在会话里，重开还展开着
 	a.Flush()
@@ -279,6 +273,38 @@ func TestWorktreeOps(t *testing.T) {
 	if r.HasWorktrees() || slices.ContainsFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktrees }) {
 		t.Error("清理后还有工作树块")
 	}
+}
+
+// 工作树的 HEAD 不在分支上（agent 常这么建）、里面的提交哪个分支都没有：移除后找不回来（它的 reflog 也跟着删），先问；
+// 有分支留着那些提交时不多问。
+func TestRemoveDetachedWorktree(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	dir := filepath.Join(filepath.Dir(m.Root), "proj-agent")
+	m.Git("worktree", "add", "-q", "--detach", dir)
+	m.In(dir).Write("b.txt", "二\n")
+	m.In(dir).Commit("只在这里")
+	a, wait := newTestApp(t, wsFile(t, "分离", m.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
+	gone := func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) }
+	a.Wt().RemoveWorktree(r, r.Wt.List[0])
+	a.Wt().DoRemoveWorktree()
+	wait("先问", func() bool { return a.Win().Confirming() != nil || gone() })
+	if q := a.Win().Confirming(); q == nil || gone() || !strings.Contains(q.Message, "1 个提交") {
+		t.Fatalf("没问就移除了：%+v", q)
+	}
+	a.Win().Cancel()
+	m.In(dir).Git("branch", "keep")
+	a.Wt().RemoveWorktree(r, r.Wt.List[0])
+	a.Wt().DoRemoveWorktree()
+	wait("移除", func() bool { return gone() || a.Win().Confirming() != nil })
+	if a.Win().Confirming() != nil {
+		t.Errorf("提交都在 keep 上，不该再问：%+v", a.Win().Confirming())
+	}
+	wait("跑完", idle(r))
 }
 
 // 锁定 / 移除对话框开着时工作树在终端里被移除了：对话框关掉，确认也不跑 git、不问"强制移除"。

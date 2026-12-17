@@ -32,16 +32,11 @@ var ErrCanceled = errors.New("已取消")
 // git 在自己的进程组里跑：ctx 取消时整组先收到 SIGTERM，killAfter 后还没退的整组 SIGKILL，
 // 返回 ErrCanceled；超过 opTimeout 同样结束，返回超时的错误。
 func RunOp(ctx context.Context, root, input string, args ...string) (string, error) {
-	return RunOpEnv(ctx, root, input, nil, args...)
+	return RunOpKeep(ctx, root, input, nil, nil, args...)
 }
 
-// RunOpEnv 同 RunOp，env 接在默认的环境变量后面（同一个键后面的赢）：交互式变基用它把
-// GIT_SEQUENCE_EDITOR 换成复制写好的 todo，每条写命令都用它带上凭据提示（GIT_ASKPASS 等，见 internal/askpass）。
-func RunOpEnv(ctx context.Context, root, input string, env []string, args ...string) (string, error) {
-	return RunOpKeep(ctx, root, input, env, nil, args...)
-}
-
-// RunOpKeep 同 RunOpEnv，keep 是这条命令的超时钟（nil 就是固定的 opTimeout）：凭据框开着时 Hold 住，答完 Release。
+// RunOpKeep 同 RunOp。env 接在默认的环境变量后面（同一个键后面的赢）：交互式变基用它把
+// GIT_SEQUENCE_EDITOR 换成复制写好的 todo，每条写命令都用它带上凭据提示（GIT_ASKPASS 等，见 internal/askpass）。keep 是这条命令的超时钟（nil 就是固定的 opTimeout）：凭据框开着时 Hold 住，答完 Release。
 func RunOpKeep(ctx context.Context, root, input string, env []string, keep *Keep, args ...string) (string, error) {
 	defer BeginBlobWrite(root)()
 	tctx, cancel := context.WithCancel(ctx)
@@ -171,7 +166,11 @@ func SplitWords(line string) []string {
 // Blob 是某个版本里一个文件的内容（只读）：rev 为 "HEAD"、提交哈希，或 "" 表示索引。
 // 没有这个文件时为 nil，空文件为非 nil 的空切片。
 func Blob(root, rev, rel string) []byte {
-	out, err := readBlob(context.Background(), root, rev+":"+rel, 0)
+	spec := rev + ":" + rel
+	if rev == "" {
+		spec = indexSpec(rel)
+	}
+	out, err := readBlob(context.Background(), root, spec, 0)
 	if err != nil {
 		return nil
 	}
@@ -187,7 +186,7 @@ func Toplevel(dir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf(i18n.T("%s 不是 Git 仓库（%s）"), dir, err)
 	}
-	return filepath.Clean(strings.TrimSpace(string(out))), nil
+	return filepath.Clean(strings.TrimRight(string(out), "\r\n")), nil
 }
 
 // NotRepo 是 dir 是个还在的目录、但不在任何 Git 仓库里（只读的 rev-parse）：普通文件夹。目录不在了、

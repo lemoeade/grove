@@ -27,18 +27,21 @@ func (gm GitMod) SetAmend(r *Repo, on bool) {
 		if PanelOf(r).CommitMsg == PanelOf(r).amendMsg {
 			PanelOf(r).CommitMsg = PanelOf(r).amendKeep
 		}
-		PanelOf(r).amendKeep, PanelOf(r).amendMsg = "", ""
+		PanelOf(r).amendKeep, PanelOf(r).amendMsg, PanelOf(r).amendHead = "", "", ""
 		return
 	}
 	PanelOf(r).amendKeep, PanelOf(r).CommitOpen = PanelOf(r).CommitMsg, true
 	root := r.Root
-	core.Go(repoScope(gm.a, r), func(context.Context) (string, error) {
-		return git.LastMessage(root), nil
+	var head string // 后台写，跑完了回调才读
+	core.Go(repoScope(gm.a, r), func(context.Context) (msg string, err error) {
+		head, msg = git.LastMessage(root)
+		return msg, nil
 	}, func(msg string, err error) {
-		if err != nil || !PanelOf(r).Amend || PanelOf(r).CommitMsg != PanelOf(r).amendKeep { // err 只会是仓库移除了（scope 取消）
+		if err != nil || !PanelOf(r).Amend { // err 只会是仓库移除了（scope 取消）
 			return
 		}
-		if msg == "" { // 还没有提交（或读不出来）：没东西可换，框里写好的留着
+		PanelOf(r).amendHead = head
+		if PanelOf(r).CommitMsg != PanelOf(r).amendKeep || msg == "" { // msg 空是还没有提交（或读不出来）：没东西可换，框里写好的留着
 			return
 		}
 		PanelOf(r).amendMsg, PanelOf(r).CommitMsg = msg, msg
@@ -109,6 +112,12 @@ func (gm GitMod) commit(r *Repo, push bool) {
 		gm.a.Fail(label, errors.New(i18n.T("没有已暂存的改动；先把要提交的文件暂存")))
 		return
 	}
+	amend, head := PanelOf(r).Amend, r.Extra.Head
+	if at := PanelOf(r).amendHead; amend && at != "" && at != head { // 勾上之后又有了新的提交：框里的信息不是它的
+		gm.SetAmend(r, false)
+		gm.a.Fail(label, humanErr(headMoved()))
+		return
+	}
 	all := CommitsAll(r)
 	switch { // 前面排着的可能是暂存，刚跑完的暂存状态也还没读回来：等一下，不然把别的文件一起提交了
 	case all && (r.Running() != nil || len(r.Ops.Queue) > 0):
@@ -119,16 +128,20 @@ func (gm GitMod) commit(r *Repo, push bool) {
 		return
 	}
 	args := gm.prefs().commitArgs(msg)
-	amend := PanelOf(r).Amend
-	if amend {
+	var check func(context.Context, string) error
+	if amend { // 排在前面的命令（拉取、合并）或终端挪了 HEAD 就不跑：改写的会是另一个提交
 		args = append(args, "--amend")
+		check = func(ctx context.Context, root string) error { return verifyHead(ctx, root, head, headMoved()) }
 	}
 	commit := func() {
-		gm.opsQueue().RunOpThen(r, label, func(string) {
+		gm.opsQueue().runChecked(r, label, check, func(string) {
 			gm.noteCommitMsg(msg)
-			PanelOf(r).CommitMsg, PanelOf(r).CommitOpen, PanelOf(r).msgPos = "", false, 0
+			if strings.TrimSpace(PanelOf(r).CommitMsg) == msg { // 提交跑着（钩子慢）的时候在框里写了别的就留着
+				PanelOf(r).CommitMsg, PanelOf(r).CommitOpen = "", false
+			}
+			PanelOf(r).msgPos = 0
 			if amend {
-				PanelOf(r).Amend, PanelOf(r).amendKeep, PanelOf(r).amendMsg = false, "", ""
+				PanelOf(r).Amend, PanelOf(r).amendKeep, PanelOf(r).amendMsg, PanelOf(r).amendHead = false, "", "", ""
 			}
 			if push && !amend {
 				gm.ops().pushNow(r) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
@@ -137,7 +150,9 @@ func (gm GitMod) commit(r *Repo, push bool) {
 	}
 	run := commit
 	if all { // 暂存失败就不提交（then 只在成功后跑）
-		run = func() { gm.opsQueue().RunOpThen(r, i18n.T("暂存全部"), func(string) { commit() }, "add", "-A") }
+		run = func() {
+			gm.opsQueue().runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), func(string) { commit() }, addAll(r)...)
+		}
 	}
 	if amend && r.Extra.HeadPushed() {
 		gm.a.AskDanger(gm.a.inRepo(r, i18n.T("修改已经推送过的提交？")),

@@ -79,9 +79,12 @@ Untracked files and unstaged changes share the "Changes" group (`groupKind`, `gr
   only untracked files the group is still called "Changes".
 - Each row keeps its own `Change.Kind` (letter, color, discard, stage and folder expansion work as before).
 - The group header's + is `StageUnstaged`: with no conflicts it is a path-less `git add -A` (passing paths would exceed
-  macOS's command-line length limit with tens of thousands of changed files); with conflicts it passes paths,
+  macOS's command-line length limit with tens of thousands of changed files), or `git add -u` when no untracked file is
+  listed (`addAll`: with `status.showUntrackedFiles=no`, `-A` would add files nobody saw); with conflicts it passes paths,
   `git add -A -- …`, never a path-less `add -A` / `-u` (that would stage the conflicted files too, which marks them resolved).
-- The group header's discard is still `git restore .`, which leaves untracked files alone; it is hidden when the group is entirely untracked files.
+- The group header's discard leaves untracked files alone; it is hidden when the group is entirely untracked files. It
+  restores exactly the files listed when it asked, with their paths on stdin (`git restore --pathspec-from-file=-`): a
+  plain `git restore .` would also drop edits made while the question was open, and fails as a whole when a file has conflicts.
 
 Change rows, files in a stash and files in a commit are all rendered the same way (`changeLabel`): the file tree's file
 icon on the left, the status letter (`codeLetter`) at the end of the row; for files in a commit it sits to the right of the
@@ -283,8 +286,15 @@ Each repository has one queue (`app/queue.go`); `OpsMod.RunOp` enqueues into it,
 An `Op` can carry a `Check` that runs in the background when the op reaches the front of the queue, just before the
 command; if it fails, the command doesn't run and the op fails with its message. It re-checks what may have changed
 between the confirmation and the run: stash pop / drop (`stashCheck`) verify `stash@{n}` still points at the stash's
-hash, and interactive rebase (`rebaseCheck`) verifies HEAD is still the wizard's and nothing is in progress. Stash apply
+hash, and interactive rebase (`rebaseCheck`) verifies HEAD is still the wizard's and nothing is in progress. Amend, undo
+and reset verify HEAD is the commit that was shown (`verifyHead`), a hard reset also that no tracked file has changes the
+question didn't count (`noNewChanges`), and Force Push that the remote branch hasn't moved since (a fetch in between would
+satisfy `--force-with-lease`). Staging verifies there are no conflicts that weren't there when it was clicked
+(`noNewConflicts`): behind a pull that stops on one, `git add` would mark it resolved, markers included. Stash apply
 uses the stash's hash instead of `stash@{n}`, so a shifted list can't make it apply another stash.
+
+File paths go after `onPaths`, which adds `--literal-pathspecs`: otherwise `app/[id]/page.tsx` is a wildcard that also
+matches `app/i/page.tsx`.
 
 - The queue button (`ui/queue.go`) sits in the Git panel's section header and in the title bar, spinning while something
   runs; in its menu, `CancelOp` cancels the running command and `Dequeue` removes one that hasn't started.
@@ -361,9 +371,7 @@ The buttons are Continue / Skip / Abort (`app/ongoing.go`: `ContinueOngoing`, `S
   again, not as an error; only other non-zero exits are failures.
 
 Everyday operations are in `app/gitdaily.go`: `Merge`, `RebaseOnto`, `CherryPick`, `Revert`, `ResetTo` (soft / mixed /
-hard; hard needs confirmation), `UndoCommit` (soft-resets one commit and puts its message back in the commit box; an
-`Op.Check` first makes sure HEAD is still the commit that was shown when it was clicked, so a pull or merge queued before it
-isn't undone instead),
+hard; the question for hard also names the untracked files it would overwrite, `git.ResetOverwrites`), `UndoCommit` (soft-resets one commit and puts its message back in the commit box),
 `PushForce` (`--force-with-lease`), `Sync` (pull, then push). When one stops on a conflict it hands off to the banner
 (`stopOp`). `inHead` tells whether a commit is on the current branch; the set reachable from HEAD through the loaded history is
 kept on `History` (`reach`) and recomputed only when HEAD or the loaded history changes, so the branch menu asking it for
@@ -429,9 +437,9 @@ far while there are more: it says there are no matching commits and still offers
 - Stashes (`app/stash.go`) can be expanded to show their files (untracked files of a `-u` stash are in `^3`). Several can
   be open per repo: `PanelOf(r).StashOpen` is a set of stash hashes and `PanelOf(r).StashFiles` caches the files read per hash (a
   stash's content never changes, so collapsing keeps it; `syncStashOpen` drops both for stashes that are gone). Open
-  without cached files means still loading (`StashLoading`); the "Loading…" note's row key includes the stash hash so two
+  without cached files means still loading; the "Loading…" note's row key includes the stash hash so two
   loading stashes don't collide.
-  `ApplyStashFiles` uses `restore --source` to take just a few files, and asks first if those files have changes in the working tree.
+  `ApplyStashFiles` uses `restore --source` to take just a few files, and asks first if those files have changes in the working tree or would overwrite an untracked or ignored one.
 
 #### List rows
 
@@ -616,7 +624,8 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   "Open in the workspace" after creating resolves the repository root in the background too (`AddRepoDirs`). The Lock
   and Remove dialogs close as soon as their worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed
   from a terminal or another window), and confirming then runs nothing: git would fail, and Remove would go on to offer
-  "Force Remove". Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
+  "Force Remove". Removing a worktree whose HEAD is detached asks again when commits on it are on no branch or tag
+  (`git.CountLoose`): its reflog goes with it. Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
   and only after confirmation runs `worktree prune -v`.
 
 #### Watching
@@ -646,7 +655,7 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
   commits, and at most `RebaseLimit` 100 commits.
 - When it starts, it generates the todo: commits whose message changes (reword, or squashed together) are written as
   `pick` / `fixup` plus a line `exec git commit --amend -F <message file>`, so the whole rebase never opens an editor.
-- The todo is swapped in with `GIT_SEQUENCE_EDITOR=cp <file>` and run via `RunOpEnv`.
+- The todo is swapped in with `GIT_SEQUENCE_EDITOR=cp <file>` and run via `RunOpKeep`.
 - It won't start while the repository has write commands running or queued (they may move HEAD), and when its turn
   comes `rebaseCheck` makes sure HEAD hasn't moved since the wizard opened; otherwise the old todo would silently drop
   the new commits.

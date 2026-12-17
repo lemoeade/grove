@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/core"
@@ -24,12 +25,26 @@ func CurrentBranch(r *Repo) (b git.Branch, ok bool) {
 	return git.Branch{}, false
 }
 
+// branchRev 是合并、变基时交给 git 的分支 b：有同名的标签（远程分支还有同名的本地分支）时，短名字 git 先认成那个，
+// 会合并、变基到别的提交上，得写成 heads/b、remotes/b。平时用短名字：它会写进合并提交的信息和冲突标记。
+func branchRev(r *Repo, b git.Branch) string {
+	taken := slices.ContainsFunc(r.Tags, func(t git.Tag) bool { return t.Name == b.Name }) ||
+		b.Remote && slices.ContainsFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Name == b.Name })
+	switch {
+	case !taken:
+		return b.Name
+	case b.Remote:
+		return "remotes/" + b.Name
+	}
+	return "heads/" + b.Name
+}
+
 // Merge 把分支 b 合并进当前分支（git merge b），不问：停在冲突上有横幅，合并的方式照用户的 git 配置。
 func (om OpsMod) Merge(r *Repo, b git.Branch) {
 	if om.Blocked(MergeWhy(r, b)) {
 		return
 	}
-	om.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", "--end-of-options", b.Name)
+	om.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", "--end-of-options", branchRev(r, b))
 }
 
 // RebaseOnto 把当前分支变基到 b 上（git rebase --autostash b）。先在后台数当前分支上有几个提交会重写、
@@ -39,12 +54,12 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 	if om.Blocked(RebaseOntoWhy(r, b)) || !ok {
 		return
 	}
-	root := r.Root
+	root, onto := r.Root, branchRev(r, b)
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (revCounts, error) {
-		n, pushed, err := git.RangeCount(ctx, root, b.Name)
+		n, pushed, err := git.RangeCount(ctx, root, onto)
 		behind := 0
 		if err == nil {
-			behind, err = git.Count(ctx, root, "HEAD.."+b.Name)
+			behind, err = git.Count(ctx, root, "HEAD.."+onto)
 		}
 		return revCounts{n: n, pushed: pushed, behind: behind}, err
 	}, func(c revCounts, err error) {
@@ -74,7 +89,7 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 		msg += i18n.T("有未提交的改动会先自动贮藏、做完再放回（--autostash）。")
 		label := i18n.Tf("变基到 %s", b.Name)
 		ask(om.a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
-			om.stopOp(r, label, "rebase", "--autostash", "--end-of-options", b.Name)
+			om.stopOp(r, label, "rebase", "--autostash", "--end-of-options", onto)
 		})
 	})
 }
@@ -121,15 +136,19 @@ func (m ResetMode) ask(short string) string {
 }
 
 // ResetTo 把 HEAD（和当前分支）重置到这个提交，三档都先问：先在后台数 HEAD 上会离开的提交和其中推送过的，
-// 硬重置再加上工作区里会丢的改动（已跟踪的文件；未跟踪的 git reset --hard 不动）。
+// 硬重置再加上工作区里会丢的改动（已跟踪的文件；未跟踪的 git reset --hard 不动，除非那个提交里有同名的：会盖掉）。
 func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 	if om.Blocked(ResetWhy(r, cm)) {
 		return
 	}
-	root := r.Root
+	root, head := r.Root, r.Extra.Head
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (revCounts, error) {
 		n, pushed, err := git.RangeCount(ctx, root, cm.Hash)
-		return revCounts{n: n, pushed: pushed}, err
+		c := revCounts{n: n, pushed: pushed}
+		if err == nil && mode == ResetHard {
+			c.over, err = git.ResetOverwrites(ctx, root, cm.Hash)
+		}
+		return c, err
 	}, func(c revCounts, err error) {
 		n, pushed := c.n, c.pushed
 		if r.Gone() {
@@ -157,6 +176,13 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 			if k := r.Status.Count - r.Status.Untracked; k > 0 {
 				msg += i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k)
 			}
+			if k := len(c.over); k > 0 {
+				names := c.over
+				if k > 5 {
+					names = append(names[:5:5], "…")
+				}
+				msg += i18n.Tn("还会盖掉 %d 个没跟踪的文件（%s），不能撤销。", k, i18n.List(names))
+			}
 			button = i18n.T("重置并丢弃改动")
 		}
 		label := i18n.Tf("重置到 %s", cm.Short)
@@ -164,26 +190,55 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 		if mode == ResetHard {
 			ask = om.a.AskDanger
 		}
+		asked := r.Status
+		check := func(ctx context.Context, root string) error { // 问的时候说了会离开几个提交、丢几处改动：后来又多了的不能跟着没
+			if err := verifyHead(ctx, root, head, headMoved()); err != nil || mode != ResetHard {
+				return err
+			}
+			return noNewChanges(ctx, root, asked)
+		}
 		ask(om.a.inRepo(r, mode.ask(cm.Short)), msg, button, func() {
-			om.RunOp(r, label, "reset", "-q", mode.Flag(), "--end-of-options", cm.Hash)
+			om.runChecked(r, label, check, nil, "reset", "-q", mode.Flag(), "--end-of-options", cm.Hash)
 		})
 	})
 }
 
 // revCounts 是先数再问的那几处（变基、重置、删分支）在后台数出来的提交数。
-type revCounts struct{ n, pushed, behind, local int }
+type revCounts struct {
+	n, pushed, behind, local int
+	over                     []string // 硬重置会盖掉的没跟踪的文件
+}
+
+// headMoved 是 verifyHead 对不上时的说明：要改写的不是点的时候看到的那个提交了。
+func headMoved() string { return i18n.T("仓库的 HEAD 变了，这次没做；看一眼再试") }
 
 // verifyHead 在后台核对 root 当前的 HEAD 是否仍是 want；取消时返回 git.ErrCanceled，读不到或对不上时返回 staleMsg。
 func verifyHead(ctx context.Context, root, want, staleMsg string) error {
-	out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "HEAD")
-	if err != nil {
-		if errors.Is(err, git.ErrCanceled) || ctx.Err() != nil {
-			return git.ErrCanceled
-		}
+	return verifyRef(ctx, root, "HEAD", want, staleMsg)
+}
+
+// verifyRef 同 verifyHead，核对的是引用 ref；want 可以是短哈希。
+func verifyRef(ctx context.Context, root, ref, want, staleMsg string) error {
+	out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "--end-of-options", ref)
+	switch {
+	case errors.Is(err, git.ErrCanceled) || ctx.Err() != nil:
+		return git.ErrCanceled
+	case err != nil || want == "" || !strings.HasPrefix(string(out), want):
 		return humanErr(staleMsg)
 	}
-	if strings.TrimSpace(string(out)) != want {
-		return humanErr(staleMsg)
+	return nil
+}
+
+// noNewChanges 在后台核对 root 里已跟踪的文件没有 asked（问的时候的状态）里没有的改动。
+func noNewChanges(ctx context.Context, root string, asked git.Status) error {
+	now, err := git.ReadStatus(ctx, root)
+	if err != nil {
+		return err
+	}
+	for _, ch := range now.Changes {
+		if was, ok := asked.ChangeAt(ch.Path); ch.Kind != git.Untracked && (!ok || was.Kind == git.Untracked) {
+			return humanErr(i18n.Tf("%s 又有了新的改动，这次没做；看一眼再试", ch.Path))
+		}
 	}
 	return nil
 }
@@ -200,7 +255,7 @@ func (om OpsMod) UndoCommit(r *Repo) {
 		head := r.Extra.Head
 		var msg string // check 在后台写、Then 在主线程读：Then 在 check 跑完之后才排上主线程
 		check := func(ctx context.Context, root string) error {
-			if err := verifyHead(ctx, root, head, i18n.T("仓库的 HEAD 变了，没有撤销；看一眼再试")); err != nil {
+			if err := verifyHead(ctx, root, head, headMoved()); err != nil {
 				return err
 			}
 			out, err := git.RunCtx(ctx, root, "log", "-1", "--format=%B", "HEAD", "--")
@@ -223,15 +278,23 @@ func (om OpsMod) UndoCommit(r *Repo) {
 }
 
 // PushForce 强制推送当前分支（git push --force-with-lease），先问：远程分支自从上次抓取后被别人推过就会被拒绝。
+// lease 照跑的时候抓到的算：问着的时候（或排在前面的）又抓取了，新抓到的别人的提交它拦不住，所以跑之前核对上游还是问的时候那个。
 func (om OpsMod) PushForce(r *Repo) {
 	if om.Blocked(PushForceWhy(r)) {
 		return
 	}
 	upstream := Upstream(r)
 	b, _ := CurrentBranch(r)
+	var check func(context.Context, string) error
+	if i := slices.IndexFunc(r.Branches, func(x git.Branch) bool { return x.Remote && x.Name == upstream }); i >= 0 {
+		asked := r.Branches[i].Hash
+		check = func(ctx context.Context, root string) error {
+			return verifyRef(ctx, root, "refs/remotes/"+upstream, asked, i18n.Tf("%s 刚更新过，这次没推；看一眼再试", upstream))
+		}
+	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tf("强制推送 %s → %s？", b.Name, upstream)),
 		i18n.Tf("用 --force-with-lease：远程分支自从上次抓取后被别人改过就会被拒绝。本地领先 %d、落后 %d。", r.Status.Ahead, r.Status.Behind),
-		i18n.T("强制推送"), func() { om.RunOp(r, i18n.T("强制推送"), "push", "--force-with-lease") })
+		i18n.T("强制推送"), func() { om.runChecked(r, i18n.T("强制推送"), check, nil, "push", "--force-with-lease") })
 }
 
 // Sync 拉取再推送：按设置的拉取方式拉，成功了再推；拉取失败（冲突、不能快进）就停在那。
@@ -252,33 +315,15 @@ func (om OpsMod) stopOp(r *Repo, label string, args ...string) {
 	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args}
 	gitDir := r.Extra.GitDir
 	o.Done = func(out string, err error) {
+		stopped := ""
 		switch {
-		case errors.Is(err, git.ErrCanceled):
-			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
-			}
-		case err != nil && strings.Contains(out, "CONFLICT ("):
-			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
-			}
-		case err != nil && gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
-			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
-			}
-		case err != nil:
-			om.a.Log(r, o.Cmd, logText(out, err), true)
-			if !r.Gone() {
-				om.a.Fail(i18n.Tf("%s失败", label), err)
-			}
-		default:
-			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("%s完成", label)
-			}
+		case err == nil:
+		case strings.Contains(out, "CONFLICT ("):
+			stopped = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
+		case gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
+			stopped = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
 		}
+		om.opEnded(r, o, out, err, stopped, i18n.Tf("%s完成", label))
 	}
 	om.enqueue(r, o)
 }

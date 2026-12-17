@@ -329,7 +329,7 @@ func (r *refresh) readRest() {
 // 和历史（git log --date-order HEAD）同一个次序：推送过的提交的祖先都推送过，没推送的提交的子提交也都没推送，
 // 所以历史前 k 条里没推送的，正好是这里的前几个（不超过 k 个）。历史读了 k 条，列 k 个就全核对到了。
 func UnpushedN(ctx context.Context, root string, n int) (set map[string]bool, cut bool, err error) {
-	out, err := RunCtx(ctx, root, "rev-list", "--date-order", "-n", strconv.Itoa(n+1), "HEAD", "--not", "--remotes")
+	out, err := RunCtx(ctx, root, "rev-list", "--date-order", "-n", strconv.Itoa(n+1), "HEAD", "--not", "--remotes", "--")
 	if err != nil {
 		return nil, false, err
 	}
@@ -376,11 +376,12 @@ func ReadOngoing(gitDir string) Ongoing {
 	return NoOp
 }
 
-// LastMessage 是 HEAD 那次提交的完整信息（amend 时填进提交框）；还没有提交时为空。
-func LastMessage(root string) string {
-	out, err := Run(root, "log", "-1", "--format=%B", "HEAD", "--")
+// LastMessage 是 HEAD 那次提交的哈希和完整信息（amend 时填进提交框）；还没有提交时为空。
+func LastMessage(root string) (head, msg string) {
+	out, err := Run(root, "log", "-1", "--format=%H%n%B", "HEAD", "--")
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	return strings.TrimSpace(string(out))
+	head, msg, _ = strings.Cut(string(out), "\n")
+	return head, strings.TrimSpace(msg)
 }

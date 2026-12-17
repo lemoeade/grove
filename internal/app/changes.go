@@ -64,6 +64,7 @@ type RepoPanel struct {
 	Amend      bool   // 提交框里勾着"修改上一次提交"
 	amendKeep  string // 勾上之前框里写着的（取消勾选时放回去）
 	amendMsg   string // 勾上时填进去的上一次提交的信息
+	amendHead  string // amendMsg 是哪个提交的：勾着的时候 HEAD 挪了，要改的就不是它了
 	msgPos     int    // 提交框里 ↑ 翻到提交信息历史的第几条（从 1 起），0 为没在翻
 	ver        int    // 面板展开 / 折叠变化计数（供 GitRows 缓存校验）
 }
@@ -150,11 +151,8 @@ func (g *GitPanel) init(showWt, showStash bool) {
 
 func (g *GitPanel) selRef() *int { return &g.Sel }
 
-// clearChosen 清掉多选（仓库删了，键可能指着它）。
-func (g *GitPanel) clearChosen() { g.Chosen.Clear() }
-
 // clearChosen 清掉 Git 栏的多选（仓库删了，键可能指着它）。
-func (gm GitMod) clearChosen() { gm.a.Ws.Git.clearChosen() }
+func (gm GitMod) clearChosen() { gm.a.Ws.Git.Chosen.Clear() }
 
 // leaveWorktree 是工作树 wt 的历史不看了：Git 栏的选中停在它上面的话放开，回 true（调的人重新对一下选中）。
 func (gm GitMod) leaveWorktree(wt string) bool { return gm.a.Ws.Git.leaveWorktree(wt) }
