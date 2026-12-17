@@ -141,6 +141,18 @@ func (d *Diff) clampCursors() {
 	d.place(all, len(all)-1)
 }
 
+// follow 在别处改了新的一边的字以后让光标们（和“在选区里查找”框着的那段）跟着挪，move 是改之前的位置到了哪。
+func (d *editLayer) follow(move func(pos) pos) {
+	d.search.follow(move)
+	if d.sel.side != 1 {
+		return
+	}
+	d.sel.a, d.sel.b = move(d.sel.a), move(d.sel.b)
+	for i, c := range d.extra {
+		d.extra[i].a, d.extra[i].b = move(c.a), move(c.b)
+	}
+}
+
 // collapse 只留主光标。
 func (d *editLayer) collapse() { d.extra = nil }
 

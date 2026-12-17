@@ -87,3 +87,37 @@ func TestLinesOf(t *testing.T) {
 		}
 	}
 }
+
+// 就地编辑的 Diff 旁边，同一个缓冲区在别处改了（文件标签里打字、重新读了文件）：光标、多出来的光标跟着原来那个字走，
+// 不是停在原来的行号上（接着打的字会落到别的行）。
+func TestCaretFollowsOutsideEdit(t *testing.T) {
+	old, buf := text.NewBuffer("a\nb\nc"), text.NewBuffer("a\nbcd\nefg")
+	d := NewDiff()
+	d.SetBuffers(old, buf, nil)
+	d.buf, d.editable = buf, true
+	d.setCursors([]selection{{side: 1, a: pos{1, 2}, b: pos{1, 2}}, {side: 1, a: pos{2, 1}, b: pos{2, 3}}}, 1)
+	edit := func(start, end int, ins string) {
+		buf.Edit(text.Edit{Start: start, End: end, Text: ins})
+		d.SetBuffers(old, buf, nil)
+	}
+	check := func(want string) {
+		t.Helper()
+		if got := cursorsText(d); got != want {
+			t.Errorf("得到 %q，要 %q", got, want)
+		}
+	}
+	edit(0, 0, "x\ny\n")
+	check("x\ny\na\nbc|d\ne^fg|")
+	edit(0, 6, "") // 连着光标那一行的开头一起删
+	check("bc|d\ne^fg|")
+	edit(len("bcd\nefg"), len("bcd\nefg"), "\nz") // 在后面改：不动
+	check("bc|d\ne^fg|\nz")
+
+	empty := text.NewBuffer("")
+	d.SetBuffers(old, empty, nil)
+	empty.Edit(text.Edit{Text: "hello\nworld"})
+	d.SetBuffers(old, empty, nil)
+	if d.sel.b != (pos{}) {
+		t.Errorf("空的换上内容以后光标在 %v，要在开头", d.sel.b)
+	}
+}
