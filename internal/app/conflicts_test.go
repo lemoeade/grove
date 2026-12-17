@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -276,9 +275,7 @@ func TestConflictsGuards(t *testing.T) {
 	// 11b. MarkResolvedPath 遇到 FIFO 立刻报错，不阻塞
 	fifoRel := "conflict.fifo"
 	fifoAbs := filepath.Join(r.Root, fifoRel)
-	if err := syscall.Mkfifo(fifoAbs, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, fifoAbs)
 	a.Ops().MarkResolvedPath(r, fifoRel)
 	wait("FIFO 报错", func() bool { return a.Win().Alerting() != nil })
 	if a.Win().AlertShown().Title != "标记为已解决" {

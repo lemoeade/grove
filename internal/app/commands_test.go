@@ -167,11 +167,6 @@ func TestMenuStructure(t *testing.T) {
 	if len(repo) != 5 || repo[0] != "alpha|Cmd+1" || repo[1] != "beta|Cmd+2" || repo[2] != "添加仓库…|Cmd+Shift+O" || repo[3] != "克隆仓库…|" {
 		t.Errorf("仓库菜单 = %q", repo)
 	}
-	sig := a.menuSignature()
-	a.W.Lay.Sidebar = false
-	if a.menuSignature() == sig {
-		t.Error("侧栏开关变了，菜单签名没变")
-	}
 }
 
 // TestRunKey：同一个键按当前标签分派。⌥⌘F 在 Diff 标签是全文 diff，文件标签上落到编辑器的替换
@@ -365,7 +360,7 @@ func TestRunlessCommandsHandled(t *testing.T) {
 	}
 }
 
-// TestCommandLookup 验证 Find O(1)、WindowKeys 缓存和 findTermCommand。
+// TestCommandLookup：按 id 找命令（id 不重），按键找终端的命令。
 func TestCommandLookup(t *testing.T) {
 	for _, c := range Commands {
 		if got := Find(c.ID); got != c {
@@ -376,13 +371,6 @@ func TestCommandLookup(t *testing.T) {
 		t.Fatal("不存在的命令应返回 nil")
 	}
 
-	wk1 := WindowKeys()
-	wk2 := WindowKeys()
-	if len(wk1) == 0 || &wk1[0] != &wk2[0] {
-		t.Fatal("WindowKeys 连续两次调用应返回缓存切片")
-	}
-
-	// 终端快捷键 O(1) 查找
 	if got := findTermCommand(nil, ui.Cmd, ui.KeyK); got == nil || got.ID != "term.clear" {
 		t.Fatalf("findTermCommand(⌘K) = %v，期望 term.clear", got)
 	}

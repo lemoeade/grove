@@ -23,7 +23,7 @@ func groupTitles(a *app.App) [][]string {
 }
 
 // 拖标签分屏：拖着到内容区右边缘，右半边铺一层强调色，松开分成左右两组；再拖回左边那组中间，右边那组收起。
-// ⌘\ 把当前标签搬到右边新的一组、键盘跟过去；点左边那组的编辑器键盘回左边（打字进的是哪个见 TestEditorSplitTyping）；
+// ⌘\ 把当前标签搬到右边新的一组、键盘跟过去；点左边那组的编辑器键盘回左边，打字进的是有键盘的那一组；
 // 一个标签的组 ⌥⌘\ 只给提示；⌥⌘\ 往下分；关掉组里最后一个标签，那组收起、键盘到兄弟那组。
 func TestEditorSplit(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
@@ -82,11 +82,23 @@ func TestEditorSplit(t *testing.T) {
 	if !tt.Focused("编辑 a.txt") {
 		t.Fatal("⌘\\ 后键盘不在 a.txt 上")
 	}
+	typed := func(in, other *docs.Doc) {
+		t.Helper()
+		tt.Type("Z")
+		tt.Frame()
+		if !in.Modified() || other.Modified() {
+			t.Fatalf("打的字该进 %s：它改了 %v，%s 改了 %v", uitest.Title(in), in.Modified(), uitest.Title(other), other.Modified())
+		}
+		tt.Key(wui.Cmd, wui.KeyZ)
+		tt.Frame()
+	}
+	typed(at, readme)
 	// 点左边的编辑器：键盘回左边
 	mustClick(t, tt, "编辑 README.md")
 	if a.Ed().CurrentDoc() != readme || !tt.Focused("编辑 README.md") {
 		t.Fatalf("点左边以后：当前 %v，键盘在 README 上 %v", uitest.Title(a.Ed().CurrentDoc()), tt.Focused("编辑 README.md"))
 	}
+	typed(readme, at)
 
 	// 一个标签分不出来；开 u.txt 再 ⌥⌘\：左边上下两组
 	tt.Key(wui.Cmd|wui.Alt, wui.KeyBackslash)
@@ -207,36 +219,4 @@ func TestSplitSameDoc(t *testing.T) {
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("有没登记的绑定：%v", u)
 	}
-}
-
-// 分屏以后打字进的是有键盘的那一组：⌘\ 分出去的那个，点左边那组以后是左边的。
-func TestEditorSplitTyping(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
-	a, tt, wait := newUI(t, ws, "")
-	r := uitest.Repos(a)[0]
-	a.Repos().RefreshRepo(r, app.WhyManual)
-	wait("git status", uitest.Idle(r))
-	readme := a.Ed().OpenFile(r, "README.md", true)
-	at := a.Ed().OpenFile(r, "a.txt", true)
-	wait("读好", func() bool { return uitest.Buf(readme) != nil && uitest.Buf(at) != nil })
-	tt.Frame()
-	tt.Key(wui.Cmd, wui.KeyBackslash)
-	tt.Frame()
-	tt.Frame()
-	tt.Type("Z")
-	tt.Frame()
-	if !at.Modified() || readme.Modified() {
-		t.Fatalf("⌘\\ 后打字：a.txt 改了 %v，README 改了 %v", at.Modified(), readme.Modified())
-	}
-	tt.Key(wui.Cmd, wui.KeyZ)
-	tt.Frame()
-	// 点左边的编辑器：键盘回左边
-	mustClick(t, tt, "编辑 README.md")
-	tt.Type("Q")
-	tt.Frame()
-	if a.Ed().CurrentDoc() != readme || !readme.Modified() || at.Modified() {
-		t.Fatalf("点左边以后打字：当前 %v，README 改了 %v，a.txt 改了 %v", uitest.Title(a.Ed().CurrentDoc()), readme.Modified(), at.Modified())
-	}
-	tt.Key(wui.Cmd, wui.KeyZ)
-	tt.Frame()
 }

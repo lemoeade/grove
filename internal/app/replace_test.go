@@ -146,7 +146,7 @@ func TestReplaceOne(t *testing.T) {
 	}
 }
 
-// 逐个文件替换：文件里没排除的全换，一步撤销。
+// 逐个文件替换：文件里没排除的全换；开着没改过的文件换完存了盘，⌘Z 一步回到换之前（变成改了没存）。
 func TestReplaceFile(t *testing.T) {
 	one, _, ws := replaceRepos(t)
 	a, wait := newTestApp(t, ws)
@@ -181,23 +181,8 @@ func TestReplaceFile(t *testing.T) {
 	if n := s.FileCount(matchAt(t, s, "t.txt", 1, 0)); n != 1 {
 		t.Errorf("FileCount %d", n)
 	}
-}
 
-// 开着没改过的文件换完存了盘，⌘Z 一步回到换之前（变成改了没存）。
-func TestReplaceUndo(t *testing.T) {
-	one, _, ws := replaceRepos(t)
-	a, wait := newTestApp(t, ws)
-	t.Cleanup(a.Close)
-	s := &a.Ws.Search
-	_, clean := openReplaceDocs(t, a, wait, one)
-	searchFor(t, a, wait, search.Query{Text: "foo", Include: "clean.go"})
-	s.Replace = "bar"
-	a.Search().ReplaceFile(0)
-	waitReplace(wait, a)
-	if clean.Buf.String() != "bar bar\n" || clean.Modified() {
-		t.Fatalf("换完：%q", clean.Buf.String())
-	}
-	if !clean.Buf.Undo() || clean.Buf.String() != "foo foo\n" || !clean.Modified() {
+	if clean.Modified() || !clean.Buf.Undo() || clean.Buf.String() != "foo foo\n" || !clean.Modified() {
 		t.Fatalf("一步撤销：%q modified=%v", clean.Buf.String(), clean.Modified())
 	}
 	if clean.Buf.Undo() {
@@ -471,6 +456,7 @@ func TestSearchScope(t *testing.T) {
 }
 
 // 全部替换不跟着符号链接写到它指向的文件（M26：可能在工作区外面，确认框和 Git 面板只看得到链接）；
+// 编辑器里开着的链接也不动（走缓冲区那条路，存盘时会写到链接指向的文件上）；
 // 撤销上次替换时，替换写过的普通文件之后被换成了符号链接，也不跟着链接写回去。
 func TestReplaceSymlink(t *testing.T) {
 	one, _, ws := replaceRepos(t)
@@ -478,40 +464,56 @@ func TestReplaceSymlink(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("foo outside\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, filepath.Join(one.Root, "link.txt")); err != nil {
-		t.Fatal(err)
+	links := []string{"link.txt", "open.txt"}
+	for _, name := range links {
+		if err := os.Symlink(outside, filepath.Join(one.Root, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	one.Commit("链接")
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
+	d := a.Ed().OpenFile(a.RepoFor(one.Root), "open.txt", true)
+	wait("读链接指向的文件", func() bool { return d.Buf != nil && !d.Loading })
+	if d.Buf.String() != "foo outside\n" || !d.Editable() {
+		t.Fatalf("开着的链接：%q，能编辑 %v", d.Buf.String(), d.Editable())
+	}
 	s := &a.Ws.Search
-	searchFor(t, a, wait, search.Query{Text: "foo", Include: "link.txt,disk.txt"})
-	i := slices.IndexFunc(s.Res.Matches, func(m search.Match) bool { return m.Path == "link.txt" })
-	if i < 0 {
-		// 搜索不进链接的话，自己放一处进去：替换那一步不能靠搜索替它挡
-		s.Res.Matches = append(s.Res.Matches, search.Match{Repo: "one", Root: one.Root, Path: "link.txt", Line: 0, Col: 0, Len: 3, Span: 3, Preview: "foo outside"})
-		s.rebuild()
+	searchFor(t, a, wait, search.Query{Text: "foo", Include: "link.txt,open.txt,disk.txt"})
+	inResults := func(name string) bool {
+		return slices.ContainsFunc(s.Res.Matches, func(m search.Match) bool { return m.Path == name })
+	}
+	for _, name := range links {
+		if !inResults(name) { // 搜索不进链接的话，自己放一处进去：替换那一步不能靠搜索替它挡
+			s.Res.Matches = append(s.Res.Matches, search.Match{Repo: "one", Root: one.Root, Path: name, Line: 0, Col: 0, Len: 3, Span: 3, Preview: "foo outside"})
+			s.rebuild()
+		}
 	}
 	s.Replacing, s.Replace = true, "bar"
 	a.Search().ReplaceAll()
-	confirm(t, a, wait, "把 3 处换成 “bar”？")
+	confirm(t, a, wait, "把 4 处换成 “bar”？")
 	if got := mustRead(t, outside); got != "foo outside\n" {
 		t.Fatalf("链接指向的文件被改了：%q", got)
 	}
-	if fi, err := os.Lstat(filepath.Join(one.Root, "link.txt")); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Fatalf("链接没了：%v %v", fi, err)
+	if d.Buf.String() != "foo outside\n" || d.Modified() {
+		t.Errorf("开着的链接缓冲区被改了：%q", d.Buf.String())
 	}
 	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x bar\r\ny bar\r\n" {
 		t.Fatalf("disk.txt：%q", got)
 	}
-	if !slices.ContainsFunc(s.Res.Matches, func(m search.Match) bool { return m.Path == "link.txt" }) {
-		t.Error("没换的链接该留在结果里")
-	}
-	if !slices.ContainsFunc(a.Win().Dialogs(), func(d Dialog) bool {
-		al, ok := d.(*Alert)
-		return ok && strings.Contains(al.Msg, "link.txt：是符号链接")
-	}) {
-		t.Errorf("没说链接为什么没换：%+v", a.Win().Dialogs())
+	for _, name := range links {
+		if fi, err := os.Lstat(filepath.Join(one.Root, name)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+			t.Fatalf("链接没了：%v %v", fi, err)
+		}
+		if !inResults(name) {
+			t.Errorf("没换的链接 %s 该留在结果里", name)
+		}
+		if !slices.ContainsFunc(a.Win().Dialogs(), func(d Dialog) bool {
+			al, ok := d.(*Alert)
+			return ok && strings.Contains(al.Msg, name+"：是符号链接")
+		}) {
+			t.Errorf("没说链接 %s 为什么没换：%+v", name, a.Win().Dialogs())
+		}
 	}
 	a.Win().dismissIf(func(Dialog) bool { return true })
 
@@ -530,49 +532,6 @@ func TestReplaceSymlink(t *testing.T) {
 	confirm(t, a, wait, "撤销上次替换？")
 	if got := mustRead(t, outside); got != "x bar\r\ny bar\r\n" {
 		t.Errorf("撤销跟着链接写到外面了：%q", got)
-	}
-}
-
-// 符号链接在编辑器里开着时全部替换也不动它：以前开着的走缓冲区那条路，改了缓冲区、顺手存盘，写到链接指向的文件上
-// （可能在工作区外面）。
-func TestReplaceSymlinkOpen(t *testing.T) {
-	one, _, ws := replaceRepos(t)
-	outside := filepath.Join(t.TempDir(), "outside.txt")
-	if err := os.WriteFile(outside, []byte("foo outside\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(one.Root, "link.txt")); err != nil {
-		t.Fatal(err)
-	}
-	one.Commit("链接")
-	a, wait := newTestApp(t, ws)
-	t.Cleanup(a.Close)
-	d := a.Ed().OpenFile(a.RepoFor(one.Root), "link.txt", true)
-	wait("读链接指向的文件", func() bool { return d.Buf != nil && !d.Loading })
-	if d.Buf.String() != "foo outside\n" || !d.Editable() {
-		t.Fatalf("开着的链接：%q，能编辑 %v", d.Buf.String(), d.Editable())
-	}
-	s := &a.Ws.Search
-	searchFor(t, a, wait, search.Query{Text: "foo", Include: "link.txt,disk.txt"})
-	if !slices.ContainsFunc(s.Res.Matches, func(m search.Match) bool { return m.Path == "link.txt" }) {
-		s.Res.Matches = append(s.Res.Matches, search.Match{Repo: "one", Root: one.Root, Path: "link.txt", Line: 0, Col: 0, Len: 3, Span: 3, Preview: "foo outside"})
-		s.rebuild()
-	}
-	n := len(s.Res.Matches)
-	s.Replacing, s.Replace = true, "bar"
-	a.Search().ReplaceAll()
-	confirm(t, a, wait, fmt.Sprintf("把 %d 处换成 “bar”？", n))
-	if got := mustRead(t, outside); got != "foo outside\n" {
-		t.Fatalf("链接指向的文件被改了：%q", got)
-	}
-	if d.Buf.String() != "foo outside\n" || d.Modified() {
-		t.Errorf("开着的链接缓冲区被改了：%q", d.Buf.String())
-	}
-	if !slices.ContainsFunc(a.Win().Dialogs(), func(d Dialog) bool {
-		al, ok := d.(*Alert)
-		return ok && strings.Contains(al.Msg, "link.txt：是符号链接")
-	}) {
-		t.Errorf("没说链接为什么没换：%+v", a.Win().Dialogs())
 	}
 }
 

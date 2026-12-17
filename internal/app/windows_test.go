@@ -1127,3 +1127,35 @@ func TestWindowsCopyPaste(t *testing.T) {
 	h.wait("粘贴到丙", has(roots[2], "README 副本.md", "乙\n"))
 	h.idle()
 }
+
+// 两个窗口的工作区里有同一个仓库：在一个窗口里改名、移动，另一个窗口里开着的标签也跟过去，没保存的改动留着，
+// 存盘写到新路径，不把旧文件又建出来。
+func TestWindowsRenameFollowed(t *testing.T) {
+	ws, roots := winWorkspaces(t, "甲", "乙")
+	both := wsFile(t, "两个", roots[1], roots[0])
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a := h.w.Apps[0]
+	b := h.w.Open(both, nil)
+	h.idle()
+	r := b.RepoFor(roots[0])
+	d := b.Ed().OpenFile(r, "README.md", true)
+	other := b.Ed().OpenFile(b.Ws.Repos[0], "README.md", true)
+	h.wait("乙窗口读好", func() bool { return d.Buf != nil && !d.Loading && other.Buf != nil })
+	d.Buf.Set("没保存的\n")
+
+	if err := a.Tree().rename(a.Ws.Repos[0], "README.md", "GUIDE.md"); err != nil {
+		t.Fatal(err)
+	}
+	h.idle()
+	if d.Rel != "GUIDE.md" || d.Abs != filepath.Join(roots[0], "GUIDE.md") || d.Buf.String() != "没保存的\n" || other.Rel != "README.md" {
+		t.Fatalf("另一个窗口的标签：%s %q；别的仓库的 %s", d.Abs, d.Buf, other.Rel)
+	}
+	if err := b.Ed().WriteDoc(d, true); err != nil {
+		t.Fatal(err)
+	}
+	h.idle()
+	if exists(filepath.Join(roots[0], "README.md")) || mustRead(t, filepath.Join(roots[0], "GUIDE.md")) != "没保存的\n" {
+		t.Errorf("存盘没写到新路径")
+	}
+}

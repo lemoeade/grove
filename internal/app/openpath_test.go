@@ -4,9 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -137,5 +140,36 @@ func TestOpenOtherCase(t *testing.T) {
 	if !a.MD().OpenLink(root, "DOCS/guide.md:1") || a.Ed().CurrentDoc() != d {
 		t.Errorf("OpenLink 另开了 %q", a.Ed().CurrentDoc().Rel)
 	}
-	wait("读完", func() bool { return !a.Ed().CurrentDoc().Loading })
+	// 仓库自己的路径换了大小写、经过符号链接的（/var → /private/var）也认得出
+	other := filepath.Join(filepath.Dir(root), strings.ToUpper(filepath.Base(root)), "Docs", "Guide.md")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{other, filepath.Join(link, "Docs", "Guide.md")} {
+		if got := a.Ed().OpenPath(p); got != d {
+			t.Errorf("OpenPath(%s) 另开了 Root %q Rel %q", p, got.Root, got.Rel)
+		}
+		if !a.MD().OpenLink(root, p) || a.Ed().CurrentDoc() != d {
+			t.Errorf("OpenLink(%s) 另开了 %q", p, a.Ed().CurrentDoc().Abs)
+		}
+	}
+	// 仓库外的文件也是
+	out := t.TempDir()
+	if err := os.WriteFile(filepath.Join(out, "Out.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	outLink := filepath.Join(filepath.Dir(link), "out")
+	if err := os.Symlink(out, outLink); err != nil {
+		t.Fatal(err)
+	}
+	od := a.Ed().OpenPath(filepath.Join(out, "Out.txt"))
+	for _, p := range []string{filepath.Join(out, "out.TXT"), filepath.Join(outLink, "Out.txt")} {
+		if got := a.Ed().OpenPath(p); got != od {
+			t.Errorf("仓库外的 %s 另开了 %s", p, got.Abs)
+		}
+	}
+	wait("读完", func() bool {
+		return !slices.ContainsFunc(a.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Loading })
+	})
 }

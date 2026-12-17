@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/git"
+	"golang.org/x/text/unicode/norm"
 )
 
 // FilterCap 是筛选结果最多显示的行数。
@@ -938,12 +939,13 @@ type differ struct {
 	Delta
 	t    *Tree
 	root string
-	read map[string]map[string]fs.FileMode // 读过的目录 → 磁盘上的名字和类型；读不了的是 nil
+	read map[string]map[string]fs.FileMode // 读过的目录 → 里面的名字（见 names）和类型；读不了的是 nil
 }
 
 func (d *differ) disk(p string) string { return filepath.Join(d.root, filepath.FromSlash(p)) }
 
-// names 是目录 dir 在磁盘上的名字和类型，读不了为 nil。
+// names 是目录 dir 在磁盘上的名字和类型，读不了为 nil。磁盘上拆开写的名字（e + U+0301）git 在 macOS 上报成合起来的
+// é（core.precomposeunicode），树里有那个就算它：不然每次都当成删了一个、多了一个。
 func (d *differ) names(dir string) map[string]fs.FileMode {
 	seen, ok := d.read[dir]
 	if ok {
@@ -952,14 +954,20 @@ func (d *differ) names(dir string) map[string]fs.FileMode {
 	if ents, err := os.ReadDir(d.disk(dir)); err == nil {
 		seen = make(map[string]fs.FileMode, len(ents))
 		for _, e := range ents {
-			if e.Name() != ".DS_Store" {
-				seen[e.Name()] = e.Type()
+			name := e.Name()
+			if c := norm.NFC.String(name); c != name && !d.inTree(JoinPath(dir, name)) && d.inTree(JoinPath(dir, c)) {
+				name = c
+			}
+			if name != ".DS_Store" {
+				seen[name] = e.Type()
 			}
 		}
 	}
 	d.read[dir] = seen
 	return seen
 }
+
+func (d *differ) inTree(p string) bool { return d.t.Has(p) || d.t.Dir(p) != nil }
 
 // dir 比目录 n 和它下面在树里的目录。
 func (d *differ) dir(n *Node) bool {

@@ -74,14 +74,16 @@ func hintStatusPaths(h repo.FileHints) []string {
 // RefreshAll 在后台重新读所有仓库的状态（⌘R、启动）。
 func (rm ReposMod) RefreshAll(why string) {
 	rm.a.Ws.life.lastRefresh = time.Now()
+	rm.ed().syncOutside()
 	rm.tree().checkWsSettings()
 	for _, r := range rm.a.Ws.Repos {
 		rm.RefreshRepo(r, why)
 	}
 }
 
-// RefreshOnFocus 是切回窗口：监听停了（或没开）的仓库重读一次，在监听的不用。
+// RefreshOnFocus 是切回窗口：监听停了（或没开）的仓库重读一次，在监听的不用；开着的仓库外的文件看一遍。
 func (rm ReposMod) RefreshOnFocus() {
+	rm.ed().syncOutside()
 	if time.Since(rm.a.Ws.life.lastRefresh) < 3*time.Second {
 		return
 	}

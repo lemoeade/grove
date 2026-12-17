@@ -463,7 +463,8 @@ brings that window to the front.
   the test store. Changes call `MarkDirty`, which coalesces them into one `Flush` per turn of the main thread (see
   [state.md](state.md#when-it-is-written)).
 - The language server manager is process-wide too: the registry holds one hub (`Windows.lspHub`) that every window uses.
-- When the same repository is open in two windows, each has its own watcher and terminals.
+- When the same repository is open in two windows, each has its own watcher and terminals. Renaming or moving a file in one
+  window moves its tabs in every window (`EdMod.filesMoved`).
 
 #### Paths handed in from outside
 
@@ -475,6 +476,7 @@ can't tell these apart; those collected during a cold start are dispatched toget
   repository in some open window, bring that window forward and jump to that repository; if the frontmost window has an empty
   workspace, open it there; otherwise open one new window per folder.
 - Files: handed to the frontmost window's `OpenArgs`.
+- Nothing (Grove launched again without arguments): the window used last comes forward.
 
 Items dropped into a window (`OnFileDrop`) skip `Route` and go straight to that window's `OpenArgs`. How `OpenArg` treats folders:
 a repository already in the workspace jumps to its section; one that isn't asks whether to add it (recorded only in the session,
@@ -482,7 +484,8 @@ the `.code-workspace` is not changed); in a window with an empty workspace, the 
 
 ### Startup
 
-`main` in `cmd/workbench/main.go`, in order:
+`main` in `cmd/workbench/main.go`, in order (windows are built in `windows.go` next to it, the `WORKBENCH_*` switches for
+measuring and debugging are in `debug.go`):
 
 1. Record `app.Launched` (for startup timing). If the first argument is `termd` / `askpass`, branch off as the terminal background
    process / credential helper and go no further.
@@ -566,7 +569,7 @@ another workspace drops the quit the same way (`leaveDropped`).
 
 ### Settings and About windows
 
-Both are opened in `cmd/workbench/main.go`:
+Both are opened in `cmd/workbench/windows.go` (`auxWindows`):
 
 - The settings window is 860×640 (at least 640×400), with `StateKey` `settings-sidebar`. The key changed with the sidebar
   layout so the size remembered under the old `settings` key (sized for the row of tabs, usually 640×480) isn't reused.
@@ -576,7 +579,7 @@ Both are opened in `cmd/workbench/main.go`:
   the position is worked out again every time they open.
 
 There is only one of each, belonging to the workbench window that opened it; when that workbench window closes, it
-closes too (`closeAux` in main). The settings window shares the `App` of its workbench window (`Main.SettingsWin` lives
+closes too (`closeOf`). The settings window shares the `App` of its workbench window (`Main.SettingsWin` lives
 on the `Window`, so it is kept across workspace switches), so changes in the settings window also go through that
 `App`'s methods. UI zoom, accent color and style apply to both windows as well (`setupWindow`, `ui/view.go`).
 

@@ -69,6 +69,17 @@ func readLimited(r io.Reader, size int64, buf *[]byte, limit int64) ([]byte, err
 	return b.Bytes(), err
 }
 
+// RealPath 是磁盘路径 p 真正的写法：解开符号链接，各段照磁盘上的大小写（OnDisk）；文件不在、解不开为 ""。
+// 两条路径是不是同一个文件比它：只比字面的话，不分大小写的卷上、/var 和 /private/var 这样的会当成两个。
+func RealPath(p string) string {
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil || !filepath.IsAbs(real) {
+		return ""
+	}
+	root := filepath.VolumeName(real) + string(filepath.Separator)
+	return filepath.Join(root, filepath.FromSlash(OnDisk(root, filepath.ToSlash(real[len(root):]))))
+}
+
 // OnDisk 是 root 下的 rel（/ 分隔）在磁盘上的写法：不分大小写的卷上 readme.MD 也打得开 README.md，标签、git、
 // 文件树认的是磁盘上的那个名字。逐段看目录列表，没有一字不差的就换成只差大小写、是同一个文件的那项；
 // 找不到（文件不在、目录读不了）的照原样。

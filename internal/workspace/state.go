@@ -221,8 +221,9 @@ func clampSplit(s *TermSplit) *TermSplit {
 	return s
 }
 
-// MaxTermTabs 是一个仓库最多记的终端标签数。
-const MaxTermTabs = 20
+// MaxTermTabs 是一个仓库最多记的终端标签数。没记下的标签，在后台跑的 shell 就再也接不回来了，所以定得比谁会开的都多；
+// 有个上限只为 state.json 坏了时不还原出一大堆。
+const MaxTermTabs = 200
 
 // Tab 是一个标签：磁盘路径、固定了没有、光标（行、列从 0 起，列按字节）、滚到最上面的那一行。
 // 历史版本（Kind 为 TabVersion）和 Diff（TabDiff）标签也记：Repo 是仓库根，Change 是哪项改动，
@@ -688,10 +689,14 @@ func setAside(dir string, err error) error {
 	return fmt.Errorf("%w (set aside as %s)", err, filepath.Base(to))
 }
 
-// write 把 data 写成 dir/state.json。
+// write 把 data 写成 dir/state.json；它是符号链接（放在 dotfiles 仓库里）时写到它指的文件，链接不动。
 func write(dir string, data []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return safefile.Replace(filepath.Join(dir, StateFile), data, 0o644)
+	path := filepath.Join(dir, StateFile)
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	return safefile.Replace(path, data, 0o644)
 }

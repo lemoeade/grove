@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo"
@@ -62,5 +63,15 @@ func TestCenterIn(t *testing.T) {
 	// 拿不到屏幕（可用区为空）：只摆正中，不推不缩
 	if got := centerIn(mygo.Rectangle{Width: 100, Height: 100}, mygo.Rectangle{Width: 200, Height: 200}, mygo.Rectangle{}); got != (mygo.Rectangle{X: -50, Y: -50, Width: 200, Height: 200}) {
 		t.Errorf("no work area: %v", got)
+	}
+}
+
+// 窗口好之前交进来的路径先攒着，相对的从交它的目录算起；AppKit 把启动参数再交一遍时不重复开。
+func TestInboxPending(t *testing.T) {
+	in := newInbox("/w/a.code-workspace")
+	in.deliver([]string{"/w/a.code-workspace", "/w/x.txt"}, "")
+	in.deliver([]string{"x.txt", "sub/../y.txt"}, "/w")
+	if want := []string{"/w/x.txt", "/w/y.txt"}; !slices.Equal(in.pending, want) {
+		t.Errorf("攒着 %q，应是 %q", in.pending, want)
 	}
 }

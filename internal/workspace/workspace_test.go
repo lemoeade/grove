@@ -390,7 +390,7 @@ func TestStateSessions(t *testing.T) {
 	for range MaxTermTabs {
 		tabs += `,{}`
 	}
-	bad = `{"version":3,"settings":{"termTheme":"x\ny","material":"chrome","backdrop":"blur"},"sessions":{"/w/x.code-workspace":{"terms":{"rel":{"tabs":[{}]},"/a":{"tabs":[{"dir":"rel"},` + tabs + `],"active":99},"/b":null}}}}`
+	bad = `{"version":3,"settings":{"termTheme":"x\ny","material":"chrome","backdrop":"blur"},"sessions":{"/w/x.code-workspace":{"terms":{"rel":{"tabs":[{}]},"/a":{"tabs":[{"dir":"rel"},` + tabs + `],"active":999},"/b":null}}}}`
 	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -659,6 +659,25 @@ func TestStateAtomicWrite(t *testing.T) {
 	}
 	if got, _ := LoadState(dir); len(got.Recent) != 1 || got.Recent[0] != "/b" {
 		t.Errorf("读回来：%v", got.Recent)
+	}
+
+	// 是符号链接（放在 dotfiles 仓库里）：写到它指的文件，链接还是链接
+	real := filepath.Join(t.TempDir(), "grove.json")
+	if err := os.Rename(filepath.Join(dir, StateFile), real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(dir, StateFile)); err != nil {
+		t.Fatal(err)
+	}
+	st.Recent = []string{"/c"}
+	if err := SaveState(dir, st); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(filepath.Join(dir, StateFile)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("链接被换成了普通文件：%v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(real); !strings.Contains(string(b), `"/c"`) {
+		t.Errorf("链接指的文件没写到：%s", b)
 	}
 }
 

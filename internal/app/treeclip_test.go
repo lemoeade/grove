@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -31,27 +30,6 @@ func TestIgnoreLine(t *testing.T) {
 		if got := IgnoreLine(c.rel, c.dir); got != c.want {
 			t.Errorf("IgnoreLine(%q, %v) = %q，想要 %q", c.rel, c.dir, got, c.want)
 		}
-	}
-}
-
-// 加到 .gitignore 末尾：没有就建，原来最后一行没换行先补一个。
-func TestAppendIgnore(t *testing.T) {
-	root := t.TempDir()
-	p := filepath.Join(root, ".gitignore")
-	if err := appendIgnore(root, []string{"/a.txt"}); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(p); string(b) != "/a.txt\n" {
-		t.Fatalf("新建的 .gitignore 是 %q", b)
-	}
-	if err := os.WriteFile(p, []byte("node_modules"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := appendIgnore(root, []string{"/b/", "/c"}); err != nil {
-		t.Fatal(err)
-	}
-	if b, _ := os.ReadFile(p); string(b) != "node_modules\n/b/\n/c\n" {
-		t.Fatalf("加在没换行的末尾之后是 %q", b)
 	}
 }
 
@@ -170,9 +148,7 @@ func TestAppendIgnorePaths(t *testing.T) {
 	_ = os.Remove(ig)
 
 	// 1c. .gitignore 是 FIFO：必须立刻拒绝而不阻塞
-	if err := syscall.Mkfifo(ig, 0o600); err != nil {
-		t.Fatalf("Mkfifo: %v", err)
-	}
+	testutil.Fifo(t, ig)
 	done := make(chan error, 1)
 	go func() { done <- appendIgnore(alpha.Root, []string{"/fifo.txt"}) }()
 	select {

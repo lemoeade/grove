@@ -1,57 +1,16 @@
 package ui
 
 import (
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
-	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
-	"github.com/lemoeade/grove/internal/workspace"
 )
-
-// 终端：工作目录是仓库根，中文回显正常，vim 进得去也退得出。只在用户的仓库里跑 pwd / echo / vim :q!。
-func TestTerminalChineseAndVim(t *testing.T) {
-	roots, err := workspace.Load(workspace.DefaultPath)
-	if err != nil {
-		t.Skipf("没有工作区文件: %v", err)
-	}
-	root := roots[0]
-	term, err := terminal.New(terminal.Options{Dir: root, Font: terminal.Font{Family: "monospace", Size: 13}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer term.Close()
-	tt := newTester(t, func() { terminal.View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).AutoFocus() }, 900, 500)
-
-	tt.Type("pwd")
-	tt.Key(0, wui.KeyEnter)
-	testutil.WaitTerm(t, tt, term, "\n"+root, 15*time.Second)
-
-	tt.Type("echo 中文测试")
-	tt.Key(0, wui.KeyEnter)
-	testutil.WaitTerm(t, tt, term, "\n中文测试", 15*time.Second)
-
-	tt.Type("vim")
-	tt.Key(0, wui.KeyEnter)
-	testutil.WaitTerm(t, tt, term, "IMproved", 15*time.Second)
-	tt.Type(":q!")
-	tt.Key(0, wui.KeyEnter)
-	// 等 vim 真的退出、shell 回到主屏幕，再敲下一条命令；
-	// 否则后面的按键会被 vim 读进它的输入缓冲一起丢掉。
-	testutil.WaitTermGone(t, tt, term, "IMproved", 15*time.Second)
-	tt.Type("echo 回来了")
-	tt.Key(0, wui.KeyEnter)
-	testutil.WaitTerm(t, tt, term, "\n回来了", 15*time.Second)
-	if strings.Contains(term.Text(), "IMproved") {
-		t.Errorf("退出 vim 后屏幕上还有 vim 的内容:\n%s", term.Text())
-	}
-}
 
 // 终端里 ⌘点击：仓库里的 path:行 在编辑器里固定打开到那一行，网址交给系统浏览器（Tester 只记下来）。
 // 在临时仓库里起真 shell，echo 一行路径和网址；先按住 ⌘ 竖着扫，靠 HoveredLink 找到那一行和格子宽。

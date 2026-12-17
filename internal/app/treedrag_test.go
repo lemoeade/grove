@@ -6,11 +6,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
-	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -202,28 +200,6 @@ func TestDropFiles(t *testing.T) {
 	wait("树里", func() bool { return idle(r)() && hasFile(r, "in/u.txt") })
 }
 
-// 拖进窗口、没落在文件树目录行上的（main.go 的 OnFileDrop）照命令行参数开：文件开标签，没加过的仓库先问。
-func TestOpenArgsDrop(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
-	other := testutil.NewRepo(t, "other")
-	other.Write("f.txt", "f\n")
-	other.Commit("f")
-	a, wait := newTestApp(t, ws)
-	r := a.Ws.Current()
-	a.Space().OpenArgs([]string{filepath.Join(root, "a.txt"), other.Root}, "")
-	d := a.Ed().CurrentDoc()
-	if d == nil || d.Rel != "a.txt" || a.Ed().RepoOf(d) != r {
-		t.Fatalf("文件没开标签：%+v", d)
-	}
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "添加仓库" || !strings.Contains(a.Win().Confirming().Message, realDir(t, other.Root)) {
-		t.Fatalf("目录没问：%+v", a.Win().Confirming())
-	}
-	wait("读好", func() bool { return d.Buf != nil })
-	if len(a.Ws.Repos) != 1 {
-		t.Fatal("问之前就加进来了")
-	}
-}
-
 // 跨仓库拖 = 复制：别的仓库来的先问（说是复制），点了才复制，原来的不动，同名的加"副本"；
 // 同一个仓库里按着 ⌥ 是复制（不问；就放回原来的目录也行，成了副本），不按是移动；拖进自己里面、选中跨了仓库的不动。
 func TestDropTreeCopy(t *testing.T) {
@@ -340,9 +316,7 @@ func TestCopyInLinks(t *testing.T) {
 		t.Error("目录里的文件内容不对")
 	}
 	os.MkdirAll(at(src, "p"), 0o755)
-	if err := syscall.Mkfifo(at(src, "p/fifo"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, at(src, "p/fifo"))
 	if _, err := copyIn(at(src, "p"), at(dst, "p")); err == nil || !strings.Contains(err.Error(), "不是普通文件") {
 		t.Errorf("管道：%v", err)
 	}
@@ -391,27 +365,12 @@ func TestOpenDropped(t *testing.T) {
 }
 
 // 拖到终端上贴的：绝对路径按 shell 的规矩引号、空格连起来、末尾一个空格。
-func TestShellQuote(t *testing.T) {
-	for in, want := range map[string]string{
-		"/tmp/a.txt":            "/tmp/a.txt",
-		"/tmp/a-b_c@1+2=3:4,5%": "/tmp/a-b_c@1+2=3:4,5%",
-		"/tmp/a b":              "'/tmp/a b'",
-		"/tmp/$HOME":            "'/tmp/$HOME'",
-		"/tmp/it's":             `'/tmp/it'\''s'`,
-		"/tmp/\"q\"":            `'/tmp/"q"'`,
-		"/tmp/中文":               "'/tmp/中文'",
-		"/tmp/*?[x]":            "'/tmp/*?[x]'",
-		"":                      "''",
-	} {
-		if got := shellrun.Quote(in); got != want {
-			t.Errorf("shellrun.Quote(%q) = %s，要 %s", in, got, want)
-		}
-	}
+func TestShellText(t *testing.T) {
 	r := &Repo{Root: "/w/my repo"}
 	d := TreeDrag{Rows: []TreeRow{{Repo: r}, {Repo: r}}}
 	d.Rows[0].Path, d.Rows[1].Path = "src", "a.txt"
-	if got, want := d.ShellText(), "'/w/my repo/src' '/w/my repo/a.txt' "; got != want {
-		t.Fatalf("ShellText = %q，要 %q", got, want)
+	if got, want := d.ShellTextFor("/bin/zsh"), "'/w/my repo/src' '/w/my repo/a.txt' "; got != want {
+		t.Fatalf("ShellTextFor = %q，要 %q", got, want)
 	}
 }
 

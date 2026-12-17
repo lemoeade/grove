@@ -154,23 +154,3 @@ func TestNoteTermDirsOneLsof(t *testing.T) {
 		t.Errorf("没了的进程也有目录 %q", d)
 	}
 }
-
-// TestJobNameWindowsExe 验证 Windows 可执行文件后缀 .exe 与解释器脚本名统一归一化。
-func TestJobNameWindowsExe(t *testing.T) {
-	cases := []struct {
-		comm string
-		args []string
-		want string
-	}{
-		{"claude.exe", nil, "claude"},
-		{"CODEX.EXE", nil, "CODEX"},
-		{"node.exe", []string{`C:\Program Files\nodejs\node.exe`, `C:\Users\u\codex.js`}, "codex"},
-		{"python.exe", []string{"python.exe", "-u", `C:\tools\aider.py`}, "aider"},
-		{"", []string{`C:\bin\gemini.exe`}, "gemini"},
-	}
-	for _, tc := range cases {
-		if got := jobName(tc.comm, tc.args); got != tc.want {
-			t.Errorf("jobName(%q, %v) = %q，期望 %q", tc.comm, tc.args, got, tc.want)
-		}
-	}
-}

@@ -236,7 +236,7 @@ func checkName(name string, slash bool) error {
 		case part == "" || part == "." || part == "..":
 			return errors.New(i18n.T("路径里不能有空的、. 或 .. 这样的一段"))
 		case strings.EqualFold(part, ".git"):
-			return errors.New(i18n.T("不能用 .git 这个名字"))
+			return errDotGit()
 		case len(part) > 255:
 			return errors.New(i18n.T("名字太长了"))
 		}
@@ -244,15 +244,39 @@ func checkName(name string, slash bool) error {
 	return nil
 }
 
+// errDotGit 是名字或路径碰到 .git 时跟用户说的。
+func errDotGit() error { return errors.New(i18n.T("不能用 .git 这个名字")) }
+
+// confined 是 files.ConfinedPath，碰到 .git 的换成 errDotGit 那句。
+func confined(root, target string) (real, rel string, err error) {
+	if real, rel, err = files.ConfinedPath(root, target); errors.Is(err, files.ErrDotGit) {
+		err = errDotGit()
+	}
+	return real, rel, err
+}
+
+// confinedEntry 找 root 里 rel 这一项在磁盘上的位置：上级目录解开链接、限制在仓库里（dir，相对仓库根是 dirRel），
+// 最后一段 name 照原样，不跟着链接走——改名、移到废纸篓动的是链接本身，不是它指向的。
+func confinedEntry(root, rel string) (dir, dirRel, name string, err error) {
+	if files.HasDotGit(rel) {
+		return "", "", "", errDotGit()
+	}
+	abs := filepath.Join(root, filepath.FromSlash(rel))
+	if dir, dirRel, err = confined(root, filepath.Dir(abs)); err != nil {
+		return "", "", "", err
+	}
+	if name = filepath.Base(abs); name == "." || name == ".." || name == string(filepath.Separator) {
+		return "", "", "", files.ErrOutsideRoot
+	}
+	return dir, dirRel, name, nil
+}
+
 // create 新建空文件（O_EXCL，已经有了就失败）或文件夹，缺的上级目录一起建；
 // 建的目录记进 Extra，空的时候 git ls-files 列不出来也能在树里看到。
 func (tr TreeMod) create(r *Repo, rel string, dir bool) error {
 	abs := filepath.Join(r.Root, filepath.FromSlash(rel))
-	real, _, err := files.ConfinedPath(r.Root, abs)
+	real, _, err := confined(r.Root, abs)
 	if err != nil {
-		if errors.Is(err, files.ErrDotGit) {
-			return errors.New(i18n.T("不能用 .git 这个名字"))
-		}
 		return err
 	}
 	if _, err := os.Lstat(abs); err == nil {
@@ -290,60 +314,35 @@ func (tr TreeMod) create(r *Repo, rel string, dir bool) error {
 	return nil
 }
 
-// rename 改名（只改最后一段）：目标已经有了就不改（macOS 的 rename 会覆盖），只改大小写的除外；
+// rename 改名（只改最后一段）：目标已经有了就不改（files.RenameNew：看完之后才冒出来的也不盖），只改大小写的除外；
 // 源父目录与目标路径均经 files.ConfinedPath 限制在仓库根内（仍允许重命名仓库内的叶子符号链接）；打开着的标签跟着换路径，没保存的改动留着。
 func (tr TreeMod) rename(r *Repo, from, to string) error {
-	if files.HasDotGit(from) || files.HasDotGit(to) {
-		return errors.New(i18n.T("不能用 .git 这个名字"))
-	}
-	oldAbs := filepath.Join(r.Root, filepath.FromSlash(from))
-	newAbs := filepath.Join(r.Root, filepath.FromSlash(to))
-	parentReal, _, err := files.ConfinedPath(r.Root, filepath.Dir(oldAbs))
+	oldDir, _, oldName, err := confinedEntry(r.Root, from)
 	if err != nil {
-		if errors.Is(err, files.ErrDotGit) {
-			return errors.New(i18n.T("不能用 .git 这个名字"))
-		}
 		return err
 	}
-	oldBase := filepath.Base(oldAbs)
-	if oldBase == "." || oldBase == ".." || oldBase == string(filepath.Separator) || files.HasDotGit(oldBase) {
-		return files.ErrOutsideRoot
-	}
-	oldReal := filepath.Join(parentReal, oldBase)
+	oldReal := filepath.Join(oldDir, oldName)
 	oldFi, err := os.Lstat(oldReal)
 	if err != nil {
 		return friendly(err)
 	}
-	newParentReal, _, err := files.ConfinedPath(r.Root, filepath.Dir(newAbs))
+	newDir, _, newName, err := confinedEntry(r.Root, to)
 	if err != nil {
-		if errors.Is(err, files.ErrDotGit) {
-			return errors.New(i18n.T("不能用 .git 这个名字"))
-		}
 		return err
 	}
-	newBase := filepath.Base(newAbs)
-	if newBase == "." || newBase == ".." || newBase == string(filepath.Separator) || files.HasDotGit(newBase) {
-		return files.ErrOutsideRoot
-	}
-	newCand := filepath.Join(newParentReal, newBase)
-	var newReal string
-	if fi, serr := os.Lstat(newCand); serr == nil {
+	oldAbs := filepath.Join(r.Root, filepath.FromSlash(from))
+	newAbs := filepath.Join(r.Root, filepath.FromSlash(to))
+	newReal, move := filepath.Join(newDir, newName), files.RenameNew
+	if fi, err := os.Lstat(newReal); err == nil {
 		// 同一个文件也可能是它的另一个硬链接：那时系统的 rename 什么都不做就算成功
-		if !os.SameFile(oldFi, fi) || hasEntry(newParentReal, newBase) {
+		if !os.SameFile(oldFi, fi) || hasEntry(newDir, newName) {
 			return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(to))
 		}
-		// 仅大小写改名（包括仓库内的叶子符号链接）：直接落在已校验的 newParentReal 内，不展开叶子链接
-		newReal = newCand
-	} else {
-		newReal, _, err = files.ConfinedPath(r.Root, newAbs)
-		if err != nil {
-			if errors.Is(err, files.ErrDotGit) {
-				return errors.New(i18n.T("不能用 .git 这个名字"))
-			}
-			return err
-		}
+		move = os.Rename // 只改大小写（包括仓库里的符号链接）
+	} else if newReal, _, err = confined(r.Root, newAbs); err != nil {
+		return err
 	}
-	if err := os.Rename(oldReal, newReal); err != nil {
+	if err := move(oldReal, newReal); err != nil {
 		return friendly(err)
 	}
 	tr.hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
@@ -432,25 +431,14 @@ func (tr TreeMod) trashAll(items []trashItem) {
 		n := 0
 		for ; n < len(items); n++ {
 			it := items[n]
-			if files.HasDotGit(it.path) {
-				return n, errors.New(i18n.T("不能用 .git 这个名字"))
-			}
-			abs := filepath.Join(it.repo.Root, filepath.FromSlash(it.path))
-			parentReal, parentRel, err := files.ConfinedPath(it.repo.Root, filepath.Dir(abs))
+			dir, dirRel, name, err := confinedEntry(it.repo.Root, it.path)
 			if err != nil {
-				if errors.Is(err, files.ErrDotGit) {
-					return n, errors.New(i18n.T("不能用 .git 这个名字"))
-				}
 				return n, err
 			}
-			base := filepath.Base(abs)
-			if base == "." || base == ".." || base == string(filepath.Separator) || files.HasDotGit(base) {
-				return n, files.ErrOutsideRoot
-			}
-			target := filepath.Join(parentReal, base)
-			// 仓库根仅因 darwin 系统根符号链接（/var、/tmp）不同于 realRoot 时，仍保留根前缀并沿已展开的 parentRel 拼目标
+			target := filepath.Join(dir, name)
+			// 仓库根仅因 darwin 系统根符号链接（/var、/tmp）不同于 realRoot 时，仍保留根前缀并沿已展开的 dirRel 拼目标
 			if realRoot, rerr := filepath.EvalSymlinks(it.repo.Root); rerr == nil && normalizeDarwinRoot(filepath.Clean(it.repo.Root)) == filepath.Clean(realRoot) {
-				target = filepath.Join(it.repo.Root, filepath.FromSlash(parentRel), base)
+				target = filepath.Join(it.repo.Root, filepath.FromSlash(dirRel), name)
 			}
 			if err := trash(target); err != nil {
 				return n, err

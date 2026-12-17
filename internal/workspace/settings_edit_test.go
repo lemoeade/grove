@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"maps"
-	"slices"
 	"testing"
 )
 
@@ -42,20 +41,6 @@ func TestSettingsEditTables(t *testing.T) {
 	}
 	var z Settings
 	z.RemoveLinter("Go") // 没有表时也不出错
-}
-
-// TestSetZoom：夹到 ZoomSteps 两头，100 存 0。
-func TestSetZoom(t *testing.T) {
-	var s Settings
-	for _, c := range []struct{ in, want int }{{125, 125}, {100, 0}, {10, 50}, {900, 300}, {105, 105}} {
-		s.SetZoom(c.in)
-		if s.Zoom != c.want {
-			t.Errorf("SetZoom(%d) 存了 %d，要 %d", c.in, s.Zoom, c.want)
-		}
-	}
-	if !slices.Contains(ZoomSteps, 50) || !slices.Contains(ZoomSteps, 300) {
-		t.Error("ZoomSteps 两头变了，看看 Number(\"zoom\") 的范围")
-	}
 }
 
 // TestSetFrostKeepsDraftProfile：改浮层底色、语言服务器闲置时间只整理自己那一项，

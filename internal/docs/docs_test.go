@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 func open(t *testing.T, d *Doc) {
@@ -270,31 +271,33 @@ func TestProse(t *testing.T) {
 	}
 }
 
-// ReadCompare：普通文件正常比对；目录返回“是目录”错误；超过 git.MaxDiffBytes 标为 TooLarge。
-func TestReadCompareBasicLimitsAndDir(t *testing.T) {
+// ReadCompare：普通文件正常比对；UTF-16（字节里有 NUL）和打开时一样当文字比；二进制标 Binary、目录返回“是目录”错误、
+// 超过 git.MaxDiffBytes 标 TooLarge。
+func TestReadCompare(t *testing.T) {
 	dir := t.TempDir()
-	left := filepath.Join(dir, "left.txt")
-	right := filepath.Join(dir, "right.txt")
-	big := filepath.Join(dir, "big.txt")
-	if err := os.WriteFile(left, []byte("old\n"), 0o644); err != nil {
-		t.Fatal(err)
+	write := func(name string, data []byte) string {
+		t.Helper()
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
 	}
-	if err := os.WriteFile(right, []byte("new\n"), 0o644); err != nil {
-		t.Fatal(err)
+	plain := write("plain.txt", []byte("新\n"))
+	for _, enc := range []textenc.Encoding{textenc.UTF8, textenc.UTF16LE, textenc.UTF16BE} {
+		left := write("left.txt", textenc.Encode("old\n", enc))
+		if dc, err := ReadCompare(left, plain, nil); err != nil || dc.Binary || dc.TooLarge || string(dc.Old) != "old\n" || string(dc.New) != "新\n" {
+			t.Errorf("%s 和 UTF-8 比：%+v %v", enc, dc, err)
+		}
 	}
-	if err := os.WriteFile(big, bytes.Repeat([]byte("a"), git.MaxDiffBytes+1), 0o644); err != nil {
-		t.Fatal(err)
+	if dc, err := ReadCompare(plain, write("a.out", []byte("\x7fELF\x02\x01\x01\x00\x00\x00\x00")), nil); err != nil || !dc.Binary {
+		t.Errorf("二进制应标 Binary：%+v %v", dc, err)
 	}
-
-	dc, err := ReadCompare(left, right, nil)
-	if err != nil || dc.TooLarge || string(dc.Old) != "old\n" || string(dc.New) != "new\n" {
-		t.Fatalf("正常比较结果不对：%+v %v", dc, err)
+	if _, err := ReadCompare(dir, plain, nil); err == nil || !strings.Contains(err.Error(), "是目录") {
+		t.Errorf("目录应返回“是目录”错误：%v", err)
 	}
-	if _, err := ReadCompare(dir, right, nil); err == nil || !strings.Contains(err.Error(), "是目录") {
-		t.Fatalf("目录应返回“是目录”错误：%v", err)
-	}
-	if dc, err := ReadCompare(big, right, nil); err != nil || !dc.TooLarge {
-		t.Fatalf("超大文件应标 TooLarge：%+v %v", dc, err)
+	if dc, err := ReadCompare(write("big.txt", bytes.Repeat([]byte("a"), git.MaxDiffBytes+1)), plain, nil); err != nil || !dc.TooLarge {
+		t.Errorf("超大文件应标 TooLarge：%+v %v", dc, err)
 	}
 }
 

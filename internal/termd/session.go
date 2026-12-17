@@ -300,7 +300,7 @@ func (s *session) wait() {
 	s.mu.Lock()
 	s.exited = true
 	s.info.Exited, s.info.Code = true, s.proc.code
-	s.frame()
+	s.draw() // 积压着也发：要在退出消息前面到，后面也不会再有了
 	cl := s.cl
 	if cl != nil {
 		cl.send(frameExited, binary.BigEndian.AppendUint32(nil, uint32(int32(s.proc.code))))
@@ -369,11 +369,12 @@ func (s *session) attach(c *client, cols, rows, cellW, cellH int) bool {
 	if err != nil {
 		return false
 	}
-	first, due := m.Frame()
 	c.mirror = m
 	s.cl = c
+	// Hello 先发：第一帧带着整个回滚，几十 MB 的要画好几秒，窗口等 Hello 是有时限的（open）
 	hello, _ := json.Marshal(Hello{Sid: s.info.Sid, Pid: s.info.Pid, Cols: s.cols, Rows: s.rows, Exited: s.exited, Code: s.info.Code, Dir: s.dir})
 	c.send(frameHello, hello)
+	first, due := m.Frame()
 	if len(first) > 0 {
 		c.send(frameOutput, first)
 	}
@@ -545,8 +546,18 @@ func (s *session) frameIn(d time.Duration) {
 	})
 }
 
-// frame 发给窗口让它的终端和这边一样的那一帧；程序在同步更新里（模式 2026）时这一帧要晚点，50 毫秒后再来。s.mu 拿着。
+// frame 发给窗口让它的终端和这边一样的那一帧；程序在同步更新里（模式 2026）时这一帧要晚点，50 毫秒后再来。
+// 窗口还积压着很多没读的也晚点：一帧只带和上一帧的差别，攒着一起发不少东西。s.mu 拿着。
 func (s *session) frame() {
+	if s.cl != nil && s.cl.behind() {
+		s.frameIn(frameSyncDelay)
+		return
+	}
+	s.draw()
+}
+
+// draw 是 frame，不管窗口积压了多少。s.mu 拿着。
+func (s *session) draw() {
 	if s.cl == nil {
 		return
 	}
@@ -577,7 +588,7 @@ func (s *session) snapshot() Info {
 }
 
 var (
-	// clientMaxBytes 是一个窗口积压的帧超过多少字节就算卡住了。
+	// clientMaxBytes 是一个窗口积压的帧超过多少字节就先不给它画新的（behind）。
 	clientMaxBytes int64 = 32 << 20
 	// clientWriteTimeout 是一帧最多写多久。
 	clientWriteTimeout = 5 * time.Second
@@ -610,17 +621,16 @@ func newClient(conn net.Conn) *client {
 	return c
 }
 
-// send 不等：窗口积压得太多（卡住了）就断开它，它再接上时从头来一帧。看的是这一帧之前积压的：接上、换大小时的屏幕帧
-// 带着整个回滚，一帧就可能比上限大。大的屏幕帧切成几段发（窗口那头当字节流读），每段不超过 maxFrame、各有各的写超时。
+// behind 是窗口积压得太多了。读得慢的不断开它：接上、换大小时的屏幕帧带着整个回滚，一帧就可能比上限大，读完它之前
+// shell 又有输出很平常。真卡住了的由写超时（writeLoop）断开；积压最多是上限加一帧。
+func (c *client) behind() bool { return c.queued.Load() > c.maxBytes }
+
+// send 不等写完。大的屏幕帧切成几段发（窗口那头当字节流读），每段不超过 maxFrame、各有各的写超时。
 func (c *client) send(typ byte, p []byte) {
 	select {
 	case <-c.done:
 		return
 	default:
-	}
-	if c.queued.Load() > c.maxBytes {
-		c.close()
-		return
 	}
 	for typ == frameOutput && len(p) > maxOutput {
 		c.push(encodeFrame(typ, p[:maxOutput]))

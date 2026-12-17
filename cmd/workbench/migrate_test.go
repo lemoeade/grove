@@ -5,8 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // TestMigrateDirs：改名 Grove 时状态目录和日志目录从 Workbench 搬过来（临时 HOME，不碰真的目录）。
@@ -43,9 +44,7 @@ func TestMigrateDirs(t *testing.T) {
 		if err := os.Symlink("state.json", filepath.Join(d.oldState, "link")); err != nil {
 			t.Fatal(err)
 		}
-		if err := syscall.Mkfifo(filepath.Join(d.oldState, "fifo"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Fifo(t, filepath.Join(d.oldState, "fifo"))
 		return d
 	}
 	exists := func(p string) bool { _, err := os.Lstat(p); return err == nil }

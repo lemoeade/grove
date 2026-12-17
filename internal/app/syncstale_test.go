@@ -123,7 +123,7 @@ func TestSyncAfterSave(t *testing.T) {
 		}
 		d.Buf.Redo()
 	}
-	sync := func(base bool) func() { return func() { a.Ed().syncFile(r, d, base) } }
+	sync := func(base bool) func() { return func() { a.Ed().syncFile(d, base) } }
 
 	// 看到的是上一版，存的盖过了它
 	save("一\n")
@@ -167,4 +167,39 @@ func TestSyncAfterSave(t *testing.T) {
 	if d.Conflict || d.Modified() {
 		t.Fatalf("没改过的跟着重读：conflict=%v modified=%v", d.Conflict, d.Modified())
 	}
+}
+
+// 仓库外的文件没有监听：切回窗口、⌘R 时看一遍，没改过的重读，改过的亮冲突条；没变的不重读。
+func TestSyncOutsideFiles(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, wait := newTestApp(t, ws)
+	dir := t.TempDir()
+	var ds []*docs.Doc
+	for _, name := range []string{"clean.txt", "dirty.txt", "same.txt"} {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("原来的\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		ds = append(ds, a.Ed().OpenPath(p))
+	}
+	clean, dirty, same := ds[0], ds[1], ds[2]
+	wait("读好", func() bool { return clean.Buf != nil && dirty.Buf != nil && same.Buf != nil && !same.Loading })
+	dirty.Buf.Set("没保存的\n")
+	gen := same.Gen.Count()
+	for _, d := range ds[:2] {
+		if err := os.WriteFile(d.Abs, []byte("别处改的，长一些\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.Repos().RefreshOnFocus()
+	wait("没改过的重读、改过的亮冲突条", func() bool { return clean.Buf.String() == "别处改的，长一些\n" && dirty.Conflict })
+	if dirty.Buf.String() != "没保存的\n" || same.Gen.Count() != gen || same.Conflict {
+		t.Errorf("改过的 %q；没变的重读了 %v", dirty.Buf, same.Gen.Count() != gen)
+	}
+
+	if err := os.WriteFile(clean.Abs, []byte("又改了\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Repos().RefreshAll(WhyManual)
+	wait("⌘R 也看", func() bool { return clean.Buf.String() == "又改了\n" })
 }

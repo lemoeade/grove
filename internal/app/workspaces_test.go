@@ -255,18 +255,21 @@ func TestLeave(t *testing.T) {
 	wait("乙的状态", func() bool { return idle(a.Ws.Repos[0])() })
 }
 
-// 一次交进来好几个不在列表里的仓库：问一次，几个一起加。
+// 一次交进来好几个不在列表里的仓库和一个文件（命令行、拖进窗口）：文件开标签；仓库问一次，几个一起加，问之前不加。
 func TestOpenArgsMany(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
+	root, ws := testutil.TempRepo(t)
 	r1, r2 := testutil.NewRepo(t, "one"), testutil.NewRepo(t, "two")
 	for _, r := range []*testutil.Repo{r1, r2} {
 		r.Write("f.txt", "f\n")
 		r.Commit("f")
 	}
 	a, _ := newTestApp(t, ws)
-	a.Space().OpenArgs([]string{r1.Root, r2.Root, filepath.Join(r1.Root, "f.txt")}, "")
+	a.Space().OpenArgs([]string{r1.Root, r2.Root, filepath.Join(root, "a.txt")}, "")
 	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "添加 2 个仓库" || !strings.Contains(a.Win().Confirming().Message, realDir(t, r1.Root)) || !strings.Contains(a.Win().Confirming().Message, realDir(t, r2.Root)) {
 		t.Fatalf("应一起问：%+v", a.Win().Confirming())
+	}
+	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "a.txt" || a.Ed().RepoOf(d) != a.Ws.Repos[0] || len(a.Ws.Repos) != 1 {
+		t.Fatalf("问之前：标签 %+v，%d 个仓库", d, len(a.Ws.Repos))
 	}
 	a.Win().Accept()
 	if len(a.Ws.Repos) != 3 || len(a.Ws.Added) != 2 {

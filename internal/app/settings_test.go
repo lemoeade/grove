@@ -230,7 +230,7 @@ func TestAutoSave(t *testing.T) {
 	}
 }
 
-// 改完一秒内关掉的标签不留在自动保存的表里；预览标签被顶掉时和关掉一样收拾：跟着它的并排预览关掉，不留着指向它。
+// 改完一秒内关掉的标签不留在自动保存的表里。
 func TestClosedTabReleased(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, wait := newTestApp(t, ws)

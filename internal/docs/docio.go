@@ -19,7 +19,7 @@ import (
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
-// ReadCompare 在后台读比较标签的两边（右边 right 为 "" 时用 clip）：超过 git.MaxDiffBytes 的 TooLarge、有 NUL 的 Binary，
+// ReadCompare 在后台读比较标签的两边（右边 right 为 "" 时用 clip）：超过 git.MaxDiffBytes 的 TooLarge、打开会是十六进制的 Binary，
 // 文字按编辑器认的编码解成 UTF-8。语言按两边的文件名认（剪贴板跟左边）。
 func ReadCompare(left, right string, clip []byte) (git.DiffContent, error) {
 	dc := git.DiffContent{OldName: left, NewName: right}
@@ -50,12 +50,12 @@ func ReadCompare(left, right string, clip []byte) (git.DiffContent, error) {
 	if dc.TooLarge {
 		return dc, nil
 	}
-	if git.IsBinary(old) || git.IsBinary(nw) {
+	o, oenc := textenc.Sniff(old) // UTF-16 也有 NUL：是不是二进制要认过编码才知道
+	n, nenc := textenc.Sniff(nw)
+	if oenc == textenc.Binary || nenc == textenc.Binary {
 		dc.Binary = true
 		return dc, nil
 	}
-	o, _ := textenc.Sniff(old)
-	n, _ := textenc.Sniff(nw)
 	dc.Old, dc.New = []byte(o), []byte(n)
 	return dc, nil
 }

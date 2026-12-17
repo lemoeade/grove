@@ -312,13 +312,14 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 	return d
 }
 
-// OpenPath 打开一个磁盘路径（"打开文件…"对话框）：在列表里某个仓库下的算那个仓库的文件。
+// OpenPath 打开一个磁盘路径（"打开文件…"对话框）：在列表里某个仓库下的算那个仓库的文件。路径换了大小写、
+// 经过符号链接写的也认得出是哪个仓库的、是不是已经开着：同一个文件不开两份。
 func (em EdMod) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
-	if r, rel := em.a.Ws.repoOfPath(abs); r != nil {
-		return em.OpenFile(r, files.OnDisk(r.Root, rel), true)
+	if r, rel := em.md().linkRepo(abs); r != nil && rel != "" {
+		return em.OpenFile(r, rel, true)
 	}
-	d := docs.NewPath(abs)
+	d := docs.NewPath(em.openAs(abs))
 	if old := em.reuse(d.Key(), true); old != nil {
 		return old
 	}
@@ -328,6 +329,25 @@ func (em EdMod) OpenPath(abs string) *docs.Doc {
 	em.addDoc(d, true)
 	em.loadDoc(d)
 	return d
+}
+
+// openAs 是仓库外的文件 abs 开着的标签用的路径，没开着就是 abs。
+func (em EdMod) openAs(abs string) string {
+	real := ""
+	for _, d := range em.LiveDocs() {
+		if !d.IsFile() || d.Root != "" || d.Abs == "" || d.Abs == abs {
+			continue
+		}
+		if real == "" {
+			if real = files.RealPath(abs); real == "" {
+				return abs
+			}
+		}
+		if files.RealPath(d.Abs) == real {
+			return d.Abs
+		}
+	}
+	return abs
 }
 
 // OpenVersion 只读地打开历史里某次提交的一个文件；槽里标出它相对父提交的改动。
@@ -769,17 +789,29 @@ func (em EdMod) ReopenClosed() {
 }
 
 // filesMoved 是应用里把 r 的 from（文件或目录）重命名 / 移动成了 to：开着的标签跟着换路径（没保存的改动留着），
-// 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）也换。
+// 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）也换。别的窗口里也开着这个仓库的，那里的标签一样：
+// 不跟的话停在没有了的路径上，一存盘又把旧文件建出来。
 func (em EdMod) filesMoved(r *Repo, from, to string) {
+	for _, o := range em.space().peers() {
+		o.Ed().followMove(r.Root, from, to)
+		if o != em.a {
+			o.MarkDirty()
+			o.W.Update(func() {}) // 重画
+		}
+	}
+}
+
+// followMove 是 filesMoved 在一个窗口里做的。
+func (em EdMod) followMove(root, from, to string) {
 	for _, d := range em.LiveDocs() {
-		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, from) {
+		if d.IsFile() && d.Root == root && files.Under(d.Rel, from) {
 			d.Moved(to + d.Rel[len(from):])
 		}
 	}
 	em.sidePreviewsMoved()
 	closed := em.a.Ws.Editor.closed
 	for i, c := range closed {
-		if c.kind == docs.File && c.root == r.Root && files.Under(c.rel, from) {
+		if c.kind == docs.File && c.root == root && files.Under(c.rel, from) {
 			closed[i].rel = to + c.rel[len(from):]
 		}
 	}
@@ -853,7 +885,16 @@ func (em EdMod) syncDocs(r *Repo, checkBase bool) {
 		case d.IsChangeDiff() && d.Change.Work != "":
 			em.loadDoc(d)
 		case d.IsFile() && d.Copy == 0: // 镜像跟着正本（relink）；上次没读到的（Gone）又有了也重读
-			em.syncFile(r, d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
+			em.syncFile(d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
+		}
+	}
+}
+
+// syncOutside 看开着的仓库外的文件在磁盘上变没变：没改过的重读，改过的标出冲突。没有监听它们，切回窗口和 ⌘R 时看。
+func (em EdMod) syncOutside() {
+	for _, d := range em.LiveDocs() {
+		if d.IsFile() && d.Root == "" && d.Abs != "" && d.Copy == 0 && !d.Loading {
+			em.syncFile(d, false)
 		}
 	}
 }
@@ -892,8 +933,8 @@ func (em EdMod) diffGone(d *docs.Doc, dc git.DiffContent, err error) bool {
 // 后台看磁盘的时候这里又存了盘（连着丢弃两块、刚提交完就 ⌘S），看到的就是那之前的：和标签现在记的时间当然不一样，
 // 但不是别处改的。当成别处改了去重读会清掉撤销记录，正打着字还会亮冲突条。所以标签记的时间和开始看时不一样了就不算；
 // 每次存完都会重读仓库状态（refreshSaved），那时再看一次，别处真改了的漏不掉。
-func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
-	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
+func (em EdMod) syncFile(d *docs.Doc, checkBase bool) {
+	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, d.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
 	mtime, size0, sum, big, enc, gone := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc, d.Gone
 	noBase := d.Buf == nil || big || d.Hex || !checkBase // 没有文字的（图片、没读到的）、十六进制和 HEAD 未变时不拉取 HEAD 基准，避免保存时派生大量 git 进程
 	if !noBase {
@@ -1038,6 +1079,13 @@ type edLSPDeps interface {
 
 func (em EdMod) lsp() edLSPDeps { return em.a.LSP() }
 
+// edMDDeps 是编辑器模块用的 Markdown 模块方法。
+type edMDDeps interface {
+	linkRepo(p string) (*Repo, string)
+}
+
+func (em EdMod) md() edMDDeps { return em.a.MD() }
+
 // edOpsDeps 是编辑器模块用的Git 操作模块方法。
 type edOpsDeps interface {
 	rebaseClosed(d *docs.Doc)
@@ -1078,6 +1126,13 @@ type edSearchDeps interface {
 }
 
 func (em EdMod) search() edSearchDeps { return em.a.Search() }
+
+// edSpaceDeps 是编辑器模块用的工作区模块方法。
+type edSpaceDeps interface {
+	peers() []*App
+}
+
+func (em EdMod) space() edSpaceDeps { return em.a.Space() }
 
 // edTermDeps 是编辑器模块用的终端模块方法。
 type edTermDeps interface {

@@ -7,10 +7,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -84,9 +86,6 @@ func (md MDMod) linkTarget(dir, link string) (t linkTarget, ok bool) {
 		return t, false
 	}
 	r, rel := md.linkRepo(p)
-	if r != nil {
-		rel = files.OnDisk(r.Root, rel)
-	}
 	return linkTarget{repo: r, rel: rel, path: p, dir: fi.IsDir(), jump: j, at: at}, r != nil || !fi.IsDir()
 }
 
@@ -136,8 +135,9 @@ func localFileHost(host string) bool {
 	return trim(host) == trim(name)
 }
 
-// linkRepo 是磁盘路径 p 落在哪个仓库、仓库里的路径（仓库根自己是 ""）；仓库套着仓库时是最里层的（同 repoOfPath：
-// 不然同一个文件会开成两个标签）。shell 报的目录可能是解开符号链接的（/var → /private/var），对不上时两边都解开再比一次。
+// linkRepo 是磁盘路径 p 落在哪个仓库、仓库里的路径（仓库根自己是 ""；照文件树里的写法，见 relOnDisk）；仓库套着仓库时是
+// 最里层的（同 repoOfPath：不然同一个文件会开成两个标签）。shell 报的目录可能是解开符号链接的（/var → /private/var），
+// 不分大小写的卷上仓库的路径也可能换了大小写写，对不上时两边都换成真正的写法（files.RealPath）再比一次。
 func (md MDMod) linkRepo(p string) (*Repo, string) {
 	find := func(p string, rootOf func(r *Repo) string) (best *Repo, bestRel string) {
 		deepest := -1
@@ -147,22 +147,29 @@ func (md MDMod) linkRepo(p string) (*Repo, string) {
 				best, bestRel, deepest = r, filepath.ToSlash(rel), len(root)
 			}
 		}
-		if bestRel == "." {
-			bestRel = ""
+		if best == nil || bestRel == "." {
+			return best, ""
 		}
-		return best, bestRel
+		return best, relOnDisk(best, bestRel)
 	}
 	if r, rel := find(p, func(r *Repo) string { return r.Root }); r != nil {
 		return r, rel
 	}
-	real, err := filepath.EvalSymlinks(p)
-	if err != nil {
+	real := files.RealPath(p)
+	if real == "" {
 		return nil, ""
 	}
-	return find(real, func(r *Repo) string {
-		root, _ := filepath.EvalSymlinks(r.Root) // 解不开的是空的：和绝对路径比不出相对路径，跳过
-		return root
-	})
+	return find(real, func(r *Repo) string { return files.RealPath(r.Root) }) // 解不开的是空的：和绝对路径比不出相对路径，跳过
+}
+
+// relOnDisk 是 r 里的 rel 在文件树、标签、git 里的写法：大小写照磁盘上的（files.OnDisk）；磁盘上拆开写的 é（e + U+0301）
+// git 在 macOS 上报成合起来的（core.precomposeunicode），树里没有拆开的那个就也合起来。
+func relOnDisk(r *Repo, rel string) string {
+	rel = files.OnDisk(r.Root, rel)
+	if runtime.GOOS != "darwin" || r.Plain || FilesOf(r).Has(rel) {
+		return rel
+	}
+	return norm.NFC.String(rel)
 }
 
 // Markdown 预览里行内代码当路径认（`src/app.go`、`docs/guide.md:12`，ui 的 mdEnv.codeLink）：认不认得看文件在不在，

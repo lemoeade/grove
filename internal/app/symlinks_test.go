@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -187,9 +186,7 @@ func TestFIFOsDoNotHang(t *testing.T) {
 	alpha.Write("tracked.txt", "line1\nchanged\n")
 
 	fifo := filepath.Join(alpha.Root, "fifo.go")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatalf("Mkfifo: %v", err)
-	}
+	testutil.Fifo(t, fifo)
 	outside := filepath.Join(t.TempDir(), "secret.txt")
 	if err := os.WriteFile(outside, []byte("secret\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -277,9 +274,7 @@ func TestFIFOsDoNotHang(t *testing.T) {
 	if err := os.Remove(trackedAbs); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(trackedAbs, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, trackedAbs)
 	a.Ed().PeekStage()
 	wait("PeekStage FIFO 失败提示", func() bool { return a.Win().Alerting() != nil })
 	if al := a.Win().Alerting(); !strings.Contains(al.Msg, files.ErrNotRegular.Error()) {

@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -427,9 +426,7 @@ func TestImportSettingsCommandWarningAndSecurity(t *testing.T) {
 
 	// 6c. readSettingsImport 拒绝 FIFO（不阻塞）与超过 4 MiB 的文件
 	fifo := filepath.Join(dir, "settings.fifo")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, fifo)
 	if _, err := readSettingsImport(fifo); !errors.Is(err, files.ErrNotRegular) {
 		t.Fatalf("readSettingsImport 应拒绝 FIFO：err=%v", err)
 	}

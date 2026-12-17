@@ -79,6 +79,12 @@ func TestQuoteAndFish(t *testing.T) {
 		{`a\'$(id)`, `'a\'\''$(id)'`, `'a\\\'$(id)'`},
 		{`trailing\`, `'trailing\'`, `'trailing\\'`},
 		{"", "''", "''"},
+		{"/tmp/a-b_c@1+2=3:4,5%", "/tmp/a-b_c@1+2=3:4,5%", "/tmp/a-b_c@1+2=3:4,5%"},
+		{"/tmp/a b", "'/tmp/a b'", "'/tmp/a b'"},
+		{"/tmp/$HOME", "'/tmp/$HOME'", "'/tmp/$HOME'"},
+		{`/tmp/"q"`, `'/tmp/"q"'`, `'/tmp/"q"'`},
+		{"/tmp/中文", "'/tmp/中文'", "'/tmp/中文'"},
+		{"/tmp/*?[x]", "'/tmp/*?[x]'", "'/tmp/*?[x]'"},
 	} {
 		if got := Quote(tc.in); got != tc.posix {
 			t.Errorf("Quote(%q) = %q，应为 %q", tc.in, got, tc.posix)

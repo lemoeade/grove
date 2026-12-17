@@ -223,7 +223,7 @@ func TestExitedPaneNotWaiting(t *testing.T) {
 	}
 }
 
-// 前台命令的名字：路径去掉、登录 shell 的 - 去掉；node / bun / python 跑的脚本按脚本名。
+// 前台命令的名字：路径、Windows 的 .exe、登录 shell 的 - 去掉；node / bun / python 跑的脚本按脚本名。
 func TestJobName(t *testing.T) {
 	for _, c := range []struct {
 		comm string
@@ -243,6 +243,11 @@ func TestJobName(t *testing.T) {
 		{"Electron", []string{"/Applications/Visual", "Studio", "Code"}, "Electron"}, // 路径带空格
 		{"averyveryverylon", []string{"/x/averyveryverylongname"}, "averyveryverylongname"},
 		{"sleep", []string{"sleep", "30"}, "sleep"},
+		{"claude.exe", nil, "claude"},
+		{"CODEX.EXE", nil, "CODEX"},
+		{"node.exe", []string{`C:\Program Files\nodejs\node.exe`, `C:\Users\u\codex.js`}, "codex"},
+		{"python.exe", []string{"python.exe", "-u", `C:\tools\aider.py`}, "aider"},
+		{"", []string{`C:\bin\gemini.exe`}, "gemini"},
 	} {
 		if got := jobName(c.comm, c.args); got != c.want {
 			t.Errorf("%q %q → %q，要 %q", c.comm, c.args, got, c.want)

@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -156,9 +155,7 @@ func TestMDImageSources(t *testing.T) {
 	_ = os.WriteFile(outside, pngBuf.Bytes(), 0o644)
 	_ = os.Symlink(outside, filepath.Join(r0.Root, "docs", "esc.png"))
 	fifo := filepath.Join(r0.Root, "docs", "pipe.png")
-	if err := syscall.Mkfifo(fifo, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, fifo)
 	r0.Commit("init")
 
 	a, _ := newTestApp(t, testutil.Workspace(t, r0.Root))

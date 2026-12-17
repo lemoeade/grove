@@ -166,14 +166,16 @@ func splitHists(ts *workspace.Terms) []string {
 	return out
 }
 
-// gcTermHist 清 termhist：这个工作区的目录里格上没记着的文件、别的工作区的会话里没记的文件和没有会话的工作区的目录；
-// 剩下的超过 TermHistMax 先删最老的。
+// gcTermHist 清 termhist：没有会话记着的文件和空了的目录删掉，剩下的超过 TermHistMax 先删最老的。
 func (tm TermMod) gcTermHist() {
-	root := tm.termHistRoot()
-	if root == "" {
-		return
+	if root := tm.termHistRoot(); root != "" {
+		trimTermHist(sweepTermHist(root, tm.keptTermHist()), tm.a.W.Proc.TermHistMax)
 	}
-	keep := map[string]bool{} // "<目录>/<文件>"
+}
+
+// keptTermHist 是还有人要的回滚文件（"<目录>/<文件>"）：这个工作区的格上记着的、还没开出来的格存着的，和别的工作区会话里的。
+func (tm TermMod) keptTermHist() map[string]bool {
+	keep := map[string]bool{}
 	mine := tm.space().sessionKey()
 	if mine != "" {
 		d := termHistKey(mine)
@@ -202,13 +204,18 @@ func (tm TermMod) gcTermHist() {
 			}
 		}
 	}
-	type file struct {
-		path string
-		size int64
-		mod  time.Time
-	}
-	var files []file
-	var total int64
+	return keep
+}
+
+// histFile 是 termhist 里的一个回滚文件。
+type histFile struct {
+	path string
+	size int64
+	mod  time.Time
+}
+
+// sweepTermHist 删掉 root 下面不在 keep 里的文件和空了的工作区目录，返回留下的文件。
+func sweepTermHist(root string, keep map[string]bool) (left []histFile) {
 	dirs, _ := os.ReadDir(root)
 	for _, d := range dirs {
 		sub := filepath.Join(root, d.Name())
@@ -216,7 +223,7 @@ func (tm TermMod) gcTermHist() {
 			os.Remove(sub)
 			continue
 		}
-		left := 0
+		before := len(left)
 		ents, _ := os.ReadDir(sub)
 		for _, e := range ents {
 			path := filepath.Join(sub, e.Name())
@@ -225,21 +232,25 @@ func (tm TermMod) gcTermHist() {
 				os.RemoveAll(path)
 				continue
 			}
-			files = append(files, file{path, fi.Size(), fi.ModTime()})
-			total += fi.Size()
-			left++
+			left = append(left, histFile{path, fi.Size(), fi.ModTime()})
 		}
-		if left == 0 {
+		if len(left) == before {
 			os.Remove(sub)
 		}
 	}
-	if total <= tm.a.W.Proc.TermHistMax {
-		return
-	}
-	slices.SortFunc(files, func(x, y file) int { return x.mod.Compare(y.mod) })
+	return left
+}
+
+// trimTermHist 从最老的删起，直到 files 合计不超过 limit 字节。
+func trimTermHist(files []histFile, limit int64) {
+	var total int64
 	for _, f := range files {
-		if total <= tm.a.W.Proc.TermHistMax {
-			break
+		total += f.size
+	}
+	slices.SortFunc(files, func(x, y histFile) int { return x.mod.Compare(y.mod) })
+	for _, f := range files {
+		if total <= limit {
+			return
 		}
 		if err := os.Remove(f.path); err == nil || errors.Is(err, fs.ErrNotExist) {
 			total -= f.size

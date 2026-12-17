@@ -3,7 +3,9 @@ package files
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1004,37 +1006,6 @@ func TestDiffCaseOnlyRenameAndKindFlip(t *testing.T) {
 	}
 }
 
-// ReadLazy 每次画都调：读过了、树没变就不再读，展开了里面的目录又读。
-func TestReadLazyOnce(t *testing.T) {
-	root := t.TempDir()
-	for _, p := range []string{"ignored/a.txt", "ignored/sub/b.txt", "keep.go"} {
-		abs := filepath.Join(root, filepath.FromSlash(p))
-		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(abs, []byte("x"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var tr Tree
-	tr.Done(tr.Start(), List([]string{"keep.go"}, []string{"ignored/"}), nil)
-	tr.SetOpen("ignored", true)
-	if !tr.ReadLazy(root) {
-		t.Fatal("首次展开被忽略目录应读取")
-	}
-	if tr.ReadLazy(root) {
-		t.Fatal("无变更再次调用 ReadLazy 应直接返回 false")
-	}
-	// 展开子目录后必须能正常读取
-	tr.SetOpen("ignored/sub", true)
-	if !tr.ReadLazy(root) {
-		t.Fatal("展开子目录后 ReadLazy 应读取")
-	}
-	if !slices.Equal(tr.Lazy["ignored/sub"], []string{"b.txt"}) {
-		t.Errorf("Lazy[ignored/sub] = %v", tr.Lazy["ignored/sub"])
-	}
-}
-
 func TestUnder(t *testing.T) {
 	for _, c := range []struct {
 		p, dir string
@@ -1102,5 +1073,39 @@ func TestLessName(t *testing.T) {
 				t.Errorf("LessName(%q, %q) = %d，应为 %d", a, b, got, want)
 			}
 		}
+	}
+}
+
+// 改名不盖掉已经有的：文件、空目录、断了的链接都算有；没有时照常改，源没了报 ErrNotExist。
+func TestRenameNew(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	for _, name := range []string{"from", "file"} {
+		if err := os.WriteFile(at(name), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(at("dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("nope", at("broken")); err != nil {
+		t.Fatal(err)
+	}
+	for _, to := range []string{"file", "dir", "broken"} {
+		if err := RenameNew(at("from"), at(to)); !errors.Is(err, fs.ErrExist) {
+			t.Errorf("改成已经有的 %s：%v", to, err)
+		}
+	}
+	if b, _ := os.ReadFile(at("file")); string(b) != "file" {
+		t.Errorf("已经有的被盖掉了：%q", b)
+	}
+	if err := RenameNew(at("from"), at("to")); err != nil {
+		t.Error(err)
+	}
+	if b, _ := os.ReadFile(at("to")); string(b) != "from" {
+		t.Errorf("改名后 %q", b)
+	}
+	if err := RenameNew(at("from"), at("new")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("源没了：%v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"net"
 	"os"
 	"sync"
 	"time"
@@ -64,24 +65,30 @@ type dialResult struct {
 	conn  *termd.Conn
 	fresh bool  // 新开的会话（不是接回来的）
 	lost  bool  // 记着的会话不在了（termd 重新起过）
-	err   error // 起不来 / 连不上：这次用普通终端
+	mute  bool  // termd 在跑、没答上来（忙）：记着的会话多半还在
+	err   error // 起不来 / 连不上：这次用普通终端；mute 时不开新的顶替，等用户再接一次
 }
 
 // dialSession 在后台连 sock 上的 termd：接回会话 sid，不在了（或 sid 为空）开新的；termd 没在跑时，
-// spawn 为真先起一个，否则结果里 conn 为空（用普通终端）。
+// spawn 为真先起一个，否则结果里 conn 为空（用普通终端）。termd 没答上来不等于会话没了（mute）。
 func dialSession(sock, sid string, req termd.NewReq, spawn bool, start func(string) error) dialResult {
 	spawnMu.Lock()
-	if termd.Ping(sock) != nil {
-		if !spawn {
-			spawnMu.Unlock()
-			return dialResult{lost: sid != ""}
-		}
-		if err := start(sock); err != nil {
-			spawnMu.Unlock()
-			return dialResult{err: err}
-		}
+	down := termd.Ping(sock)
+	var ne net.Error
+	mute := sid != "" && errors.As(down, &ne) && ne.Timeout()
+	var err error
+	if down != nil && !mute && spawn {
+		err = start(sock)
 	}
 	spawnMu.Unlock()
+	switch {
+	case mute:
+		return dialResult{mute: true, err: down}
+	case err != nil:
+		return dialResult{err: err}
+	case down != nil && !spawn:
+		return dialResult{lost: sid != ""}
+	}
 	var res dialResult
 	if sid != "" {
 		c, err := termd.Attach(sock, termd.AttachReq{Sid: sid})
@@ -89,7 +96,7 @@ func dialSession(sock, sid string, req termd.NewReq, spawn bool, start func(stri
 			return dialResult{conn: c}
 		}
 		if !errors.Is(err, termd.ErrGone) {
-			return dialResult{err: err}
+			return dialResult{mute: true, err: err}
 		}
 		res.lost = true
 		if !spawn {
@@ -142,6 +149,9 @@ func (tm TermMod) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 		}
 		p.dial = nil
 		switch {
+		case res.mute: // p.Sid 留着：会话里照记，重新启动就是再接一次
+			log.Printf("终端后台进程：接不上会话 %s：%v", sid, res.err)
+			p.Err = errors.New(i18n.T("终端后台进程没有答复。原来的 shell 可能还在跑，重新启动终端会再接一次。"))
 		case res.err != nil:
 			log.Printf("终端后台进程：%v", res.err)
 			tm.a.Ws.Toast = i18n.T("终端后台进程没起来，这次用普通终端")
