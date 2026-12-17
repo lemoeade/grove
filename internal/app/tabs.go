@@ -789,17 +789,29 @@ func (em EdMod) ReopenClosed() {
 }
 
 // filesMoved 是应用里把 r 的 from（文件或目录）重命名 / 移动成了 to：开着的标签跟着换路径（没保存的改动留着），
-// 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）也换。
+// 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）也换。别的窗口里也开着这个仓库的，那里的标签一样：
+// 不跟的话停在没有了的路径上，一存盘又把旧文件建出来。
 func (em EdMod) filesMoved(r *Repo, from, to string) {
+	for _, o := range em.space().peers() {
+		o.Ed().followMove(r.Root, from, to)
+		if o != em.a {
+			o.MarkDirty()
+			o.W.Update(func() {}) // 重画
+		}
+	}
+}
+
+// followMove 是 filesMoved 在一个窗口里做的。
+func (em EdMod) followMove(root, from, to string) {
 	for _, d := range em.LiveDocs() {
-		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, from) {
+		if d.IsFile() && d.Root == root && files.Under(d.Rel, from) {
 			d.Moved(to + d.Rel[len(from):])
 		}
 	}
 	em.sidePreviewsMoved()
 	closed := em.a.Ws.Editor.closed
 	for i, c := range closed {
-		if c.kind == docs.File && c.root == r.Root && files.Under(c.rel, from) {
+		if c.kind == docs.File && c.root == root && files.Under(c.rel, from) {
 			closed[i].rel = to + c.rel[len(from):]
 		}
 	}
@@ -1105,6 +1117,13 @@ type edSearchDeps interface {
 }
 
 func (em EdMod) search() edSearchDeps { return em.a.Search() }
+
+// edSpaceDeps 是编辑器模块用的工作区模块方法。
+type edSpaceDeps interface {
+	peers() []*App
+}
+
+func (em EdMod) space() edSpaceDeps { return em.a.Space() }
 
 // edTermDeps 是编辑器模块用的终端模块方法。
 type edTermDeps interface {

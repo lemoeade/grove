@@ -463,7 +463,8 @@ brings that window to the front.
   the test store. Changes call `MarkDirty`, which coalesces them into one `Flush` per turn of the main thread (see
   [state.md](state.md#when-it-is-written)).
 - The language server manager is process-wide too: the registry holds one hub (`Windows.lspHub`) that every window uses.
-- When the same repository is open in two windows, each has its own watcher and terminals.
+- When the same repository is open in two windows, each has its own watcher and terminals. Renaming or moving a file in one
+  window moves its tabs in every window (`EdMod.filesMoved`).
 
 #### Paths handed in from outside
 
