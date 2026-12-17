@@ -688,10 +688,11 @@ list).
 
 **Partial write failure.** Validation and the re-check make a failed write unlikely, but `os.WriteFile` can still fail
 (an immutable file, a full disk). Files are processed in list order and nothing is rolled back: buffers already edited
-stay edited, files already written stay written, and one failed write doesn't stop the files after it. The preview
-closes, the Output panel marks the failing repository's entry as failed, the toast counts the files that were changed, an
-alert "The refactor didn't finish writing" lists each failed file with its error, a server-sent edit is answered
-`applied: false` with that list, and undo covers exactly the files that were written (`TestRefactorPartialWrite`).
+stay edited, files already written stay written, and the first failed write stops the rest. The preview closes, the
+Output panel marks the failing repository's entry as failed, the toast counts the files that were changed, an alert "The
+refactor didn't finish writing" names the failed file with its error and up to ten of the files after it as not applied, a
+server-sent edit is answered `applied: false` with that list, and undo covers exactly the files that were written
+(`TestRefactorPartialWrite`).
 
 ### Rename Symbol
 
