@@ -241,6 +241,10 @@ func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 			}
 			src.running, src.cancel = false, nil
 			src.res, src.dismissed = res, 0
+			if d.Search.Lines != n { // 搜的时候换了上下文行数
+				sm.fillSearchDoc(d)
+				return
+			}
 			d.SetSearchText(text, hits)
 		})
 	})
