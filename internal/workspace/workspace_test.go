@@ -17,7 +17,8 @@ import (
 func TestLoad(t *testing.T) {
 	dir := t.TempDir()
 	ws := filepath.Join(dir, "a.code-workspace")
-	data := "{\n  // 注释行\n  \"folders\": [{\"path\": \"x\"}, {\"path\": \"/abs/y\"}]\n}\n"
+	// 只写了 uri 的（VS Code 的远程文件夹）没有本地的路径，跳过
+	data := "{\n  // 注释行\n  \"folders\": [{\"path\": \"x\"}, {\"uri\": \"vscode-remote://ssh-remote+h/srv\"}, {\"path\": \"/abs/y\"}]\n}\n"
 	if err := os.WriteFile(ws, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
