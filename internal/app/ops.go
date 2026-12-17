@@ -88,12 +88,21 @@ func (om OpsMod) Unstage(r *Repo, paths ...string) {
 	om.RunOp(r, i18n.T("取消暂存"), onPaths(paths, args...)...)
 }
 
+// addAll 是暂存全部的 git add：Git 栏里列着未跟踪的文件才带上它们（-A）。没列着时只暂存已跟踪的（-u）：
+// 用户设了 status.showUntrackedFiles=no 的话，-A 会把没列出来的文件全带上。
+func addAll(r *Repo) []string {
+	if r.Status.Untracked == 0 {
+		return []string{"add", "-u"}
+	}
+	return []string{"add", "-A"}
+}
+
 // StageAll 暂存全部，包括未跟踪的。有冲突的文件时先问：暂存会把它们（连同冲突标记）标成已解决。
 func (om OpsMod) StageAll(r *Repo) {
 	if om.Blocked(StageAllWhy(r)) {
 		return
 	}
-	do := func() { om.RunOp(r, i18n.T("暂存全部"), "add", "-A") }
+	do := func() { om.RunOp(r, i18n.T("暂存全部"), addAll(r)...) }
 	if n := r.Status.Conflicts; n > 0 {
 		om.a.Ask(i18n.Tn("暂存全部，包括 %d 个有冲突的文件？", n), i18n.T("有冲突的文件暂存后就算已解决；里面的冲突标记（<<<<<<< 等）还在的话会原样进提交。"), i18n.T("全部暂存"), do)
 		return
@@ -110,7 +119,7 @@ func (om OpsMod) UnstageAll(r *Repo) {
 }
 
 // StageUnstaged 暂存"未暂存"一组：已跟踪文件的改动和未跟踪的文件（Git 栏这一组的 +）。
-// 没有冲突时就是 git add -A（不传路径：上万个改动的文件按路径传会超出命令行长度限制）；
+// 没有冲突时就是 git add -A（addAll；不传路径：上万个改动的文件按路径传会超出命令行长度限制）；
 // 有冲突时才按路径暂存，不用 git add -A / -u：那两个会把冲突的文件也暂存了（等于标成已解决）。
 func (om OpsMod) StageUnstaged(r *Repo) {
 	var paths []string
@@ -124,7 +133,7 @@ func (om OpsMod) StageUnstaged(r *Repo) {
 	}
 	if r.Status.Conflicts == 0 {
 		om.git().markGitAfter(r, paths)
-		om.RunOp(r, i18n.T("暂存"), "add", "-A")
+		om.RunOp(r, i18n.T("暂存"), addAll(r)...)
 		return
 	}
 	om.Stage(r, paths...)

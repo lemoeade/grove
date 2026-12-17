@@ -79,7 +79,8 @@ Untracked files and unstaged changes share the "Changes" group (`groupKind`, `gr
   only untracked files the group is still called "Changes".
 - Each row keeps its own `Change.Kind` (letter, color, discard, stage and folder expansion work as before).
 - The group header's + is `StageUnstaged`: with no conflicts it is a path-less `git add -A` (passing paths would exceed
-  macOS's command-line length limit with tens of thousands of changed files); with conflicts it passes paths,
+  macOS's command-line length limit with tens of thousands of changed files), or `git add -u` when no untracked file is
+  listed (`addAll`: with `status.showUntrackedFiles=no`, `-A` would add files nobody saw); with conflicts it passes paths,
   `git add -A -- …`, never a path-less `add -A` / `-u` (that would stage the conflicted files too, which marks them resolved).
 - The group header's discard leaves untracked files alone; it is hidden when the group is entirely untracked files. It
   restores exactly the files listed when it asked, with their paths on stdin (`git restore --pathspec-from-file=-`): a

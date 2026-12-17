@@ -150,7 +150,7 @@ func (gm GitMod) commit(r *Repo, push bool) {
 	}
 	run := commit
 	if all { // 暂存失败就不提交（then 只在成功后跑）
-		run = func() { gm.opsQueue().RunOpThen(r, i18n.T("暂存全部"), func(string) { commit() }, "add", "-A") }
+		run = func() { gm.opsQueue().RunOpThen(r, i18n.T("暂存全部"), func(string) { commit() }, addAll(r)...) }
 	}
 	if amend && r.Extra.HeadPushed() {
 		gm.a.AskDanger(gm.a.inRepo(r, i18n.T("修改已经推送过的提交？")),

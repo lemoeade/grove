@@ -53,6 +53,37 @@ func TestCommitAll(t *testing.T) {
 	}
 }
 
+// 用户设了 status.showUntrackedFiles=no（整个主目录当仓库的常这么设）：Git 栏里没有未跟踪的文件，
+// 提交全部、暂存全部、组头的 + 也不能把它们带上。
+func TestStageAllSkipsHiddenUntracked(t *testing.T) {
+	repo := testutil.NewRepo(t, "home")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("first")
+	repo.Git("config", "status.showUntrackedFiles", "no")
+	repo.Write("secret.txt", "没列出来的\n")
+	a, r, wait := dailyApp(t, repo)
+	for _, tc := range []struct {
+		what string
+		do   func()
+	}{
+		{"暂存全部", func() { a.Ops().StageAll(r) }},
+		{"组头的 +", func() { a.Ops().StageUnstaged(r) }},
+		{"提交全部", func() { PanelOf(r).CommitMsg = "全部"; a.Git().Commit(r) }},
+	} {
+		repo.Write("a.txt", tc.what+"\n")
+		repo.Git("reset", "-q")
+		refresh(a, r, wait)
+		tc.do()
+		wait(tc.what, idle(r))
+		if got := repo.Git("ls-files"); got != "a.txt" {
+			t.Errorf("%s 带上了没列出来的：%q", tc.what, got)
+		}
+	}
+	if got := repo.Git("log", "-1", "--format=%s", "--", "a.txt"); got != "全部" {
+		t.Errorf("没提交 a.txt：%q", got)
+	}
+}
+
 // 暂存失败（index.lock 被占着）就不提交：信息留着，HEAD 不动。
 func TestCommitAllStageFails(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
