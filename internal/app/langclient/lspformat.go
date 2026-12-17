@@ -69,7 +69,7 @@ func (lm Mod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 		case errors.Is(err, context.DeadlineExceeded):
 			then(formatFailed, i18n.Tf("%s 格式化超时，没有格式化", name))
 		case err != nil:
-			then(formatFailed, i18n.Tf("%s 格式化失败：%v", name, err))
+			then(formatFailed, i18n.Tf("%s 格式化失败：%v", name, lspErrText(err)))
 		case d.Buf != buf || buf.Version() != doc.Version || res.Holder != any(buf) || res.Version != doc.Version:
 			then(formatStale, i18n.T("文件改了，没套用格式化"))
 		case len(res.Edits) == 0:

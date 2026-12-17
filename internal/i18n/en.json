@@ -678,6 +678,8 @@
   "要建、改名或删文件（%s），Grove 不做这种编辑": "it creates, renames or deletes files (%s); Grove doesn't apply such edits",
   "要改的文件": "Files to change",
   "语言服务器没有及时回复": "the language server didn't reply in time",
+  "语言服务器停了或在重启": "the language server stopped or is restarting",
+  "文件在等语言服务器的时候改了": "the file changed while waiting for the language server",
   "语言服务器算完之后又改了": "changed after the language server computed the edit",
   "路径在预览之后变了": "its path changed after the preview",
   "输入新名字，回车改名": "Type the new name and press Return",

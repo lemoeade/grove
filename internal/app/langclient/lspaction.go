@@ -199,7 +199,7 @@ func lspActionList(as []lsp.CodeAction) []lspAction {
 		case ca.Disabled != "":
 			it.off = ca.Disabled
 		case ca.HasEdit && ca.EditErr != nil:
-			it.off = ca.EditErr.Error()
+			it.off = lspErrText(ca.EditErr)
 		case !ca.HasEdit && !ca.NeedsResolve && (ca.Command == "" || !ca.Allowed):
 			continue
 		}
@@ -347,7 +347,7 @@ func (lm Mod) runAction(srv *lsp.Server, ca lsp.CodeAction) {
 	case ca.Disabled != "":
 		lm.h.Toast(i18n.Tf("“%s”现在不能用：%s", ca.Title, ca.Disabled))
 	case ca.HasEdit && ca.EditErr != nil:
-		lm.h.Toast(i18n.Tf("没有应用“%s”：%v", ca.Title, ca.EditErr))
+		lm.h.Toast(i18n.Tf("没有应用“%s”：%v", ca.Title, lspErrText(ca.EditErr)))
 	case ca.HasEdit:
 		lm.applyWorkspaceEdit(ca.Edit, editOpts{title: ca.Title, after: after})
 	case ca.Command != "" && ca.Allowed:

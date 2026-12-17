@@ -122,12 +122,21 @@ func (lm Mod) RenameSymbol(d *docs.Doc) {
 	})
 }
 
-// lspErrText 是给用户看的请求错误：超时说超时。
+// lspErrText 是给用户看的请求错误：lsp 包自己的错误是中文原文、带着 "lsp: " 前缀，按种类换成过了 i18n 的话；
+// 服务器回的错误只留它说的那句（编号对用户没用）。
 func lspErrText(err error) string {
-	if errors.Is(err, context.DeadlineExceeded) {
+	var re *lsp.Error
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
 		return i18n.T("语言服务器没有及时回复")
+	case errors.Is(err, lsp.ErrNotReady), errors.Is(err, lsp.ErrClosed):
+		return i18n.T("语言服务器停了或在重启")
+	case errors.Is(err, lsp.ErrEditVersion):
+		return i18n.T("文件在等语言服务器的时候改了")
+	case errors.As(err, &re) && re.Message != "":
+		return re.Message
 	}
-	return err.Error()
+	return strings.TrimPrefix(err.Error(), "lsp: ")
 }
 
 // askRename 开命令面板的改名模式，输入框里是旧名字（选中，直接打字就换掉）。

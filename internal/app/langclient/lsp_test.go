@@ -1,6 +1,7 @@
 package langclient
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -283,6 +284,26 @@ func TestLSPStatusErrText(t *testing.T) {
 		i18n.Set("en")
 		if got := lspStatusErr(c.err); got != c.en {
 			t.Errorf("英文 %v：%q，要 %q", c.err, got, c.en)
+		}
+	}
+}
+
+// 请求出错时提示里写什么：英文界面里不出现 lsp 包的中文原文和 "lsp: " 前缀，服务器说的那句原样留着。
+func TestLSPErrText(t *testing.T) {
+	t.Cleanup(func() { i18n.Set("") })
+	i18n.Set("en")
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{context.DeadlineExceeded, "the language server didn't reply in time"},
+		{lsp.ErrNotReady, "the language server stopped or is restarting"},
+		{lsp.ErrClosed, "the language server stopped or is restarting"},
+		{fmt.Errorf("%w：%s", lsp.ErrEditVersion, "/r/a.go"), "the file changed while waiting for the language server"},
+		{&lsp.Error{Code: lsp.CodeInternalError, Message: "no identifier found"}, "no identifier found"},
+	} {
+		if got := lspErrText(c.err); got != c.want {
+			t.Errorf("%v：%q，要 %q", c.err, got, c.want)
 		}
 	}
 }
