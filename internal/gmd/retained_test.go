@@ -132,6 +132,31 @@ func TestStreamMatchesWhole(t *testing.T) {
 	}
 }
 
+// 文件最后的表格改窄了，列跟着变窄，和一打开就是这样的一样宽。
+func TestLastTableShrinks(t *testing.T) {
+	src := "| a | b |\n|---|---|\n| %s | 2 |\n"
+	tt, sig, _ := liveView(t, strings.Replace(src, "%s", strings.Repeat("long ", 8), 1), nil)
+	short := strings.Replace(src, "%s", "x", 1)
+	sig.Set(short)
+	tt.Frame()
+	tt.Frame()
+	if got, want := find(t, tt, "2"), find(t, show(t, short, nil, testW, 700, false), "2"); abs(got.X-want.X) > 0.5 {
+		t.Errorf("第二列在 %v，一打开就是这样的在 %v", got.X, want.X)
+	}
+}
+
+// 文件最后的代码块没有收尾的围栏（缩进的本来就没有）：复制按钮照样能用。
+func TestCopyLastCodeBlock(t *testing.T) {
+	for _, src := range []string{"段落\n\n    code\n", "```go\ncode\n", "```go\ncode\n```\n"} {
+		tt := show(t, src, nil, testW, 300, false)
+		tt.ClickAt(find(t, tt, "Copy").Center())
+		tt.Frame()
+		if got := tt.Clipboard(); got != "code\n" {
+			t.Errorf("%q：复制成 %q", src, got)
+		}
+	}
+}
+
 // 换主题：字、代码、HTML 的颜色都换；<details> 开着的还开着。
 func TestThemeChange(t *testing.T) {
 	src := "正文\n\n```go\nvar a = 1\n```\n\n<details><summary>more</summary><p>inside</p></details>\n"

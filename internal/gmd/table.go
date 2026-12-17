@@ -29,12 +29,6 @@ func (st *viewState) syncTable(r *blockRow, j int, base spanStyle) {
 	cols := len(b.Align)
 	padX := em(th, th.TableCellPadding[0])
 	dims := tableDims{widths: make([]float32, cols), mins: make([]float32, cols), sumMax: 2, sumMin: 2, aligns: slices.Clone(b.Align)} // 2 是表格的边框
-	if b.Open && r.dims != nil {
-		// 还在写的表格列只变宽，填着格子不来回跳
-		old := r.dims.Peek()
-		copy(dims.widths, old.widths)
-		copy(dims.mins, old.mins)
-	}
 	var rows []*blockRow
 	for k := j + 1; k < b.Next; k = d.Block(k).Next {
 		row := st.rowOf(r, k)
