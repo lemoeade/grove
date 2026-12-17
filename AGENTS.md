@@ -231,10 +231,9 @@ use `core.Spawn`.
 
 **Giving a widget the keyboard.** In `app`: `a.Win().RequestFocus(FocusX)` (or `RequestFocusOn` / `RequestTermFocus` for
 a particular repo, pane or terminal tab). Where that widget is built:
-`takeFocus(el, key, func() bool { return act.TakeFocus(app.FocusX) })` (`act` is the `app.WinMod` from `a.Win()`,
-through the view's consumer interface; `key` says which tab, repo or field it is, so the focus survives a rebuild of the
-window). A new target is a new `FocusTarget` constant in `focus.go`. There is one request per window; a later request
-replaces an earlier one.
+`takeFocus(el, func() bool { return act.TakeFocus(app.FocusX) })` (`act` is the `app.WinMod` from `a.Win()`, through the
+view's consumer interface). A new target is a new `FocusTarget` constant in `focus.go`. There is one request per window; a
+later request replaces an earlier one.
 
 **Per-tab state.** State a module keeps per tab hangs on the tab as an attachment, not as a `docs.Doc` field
 (`fields/docs.Doc` only goes down): declare a key function `func xxxExtKey() docs.ExtKey[XxxState] { return
