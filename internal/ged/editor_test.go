@@ -2,6 +2,7 @@ package ged
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -802,5 +803,30 @@ func TestKeySpotKeepsFolds(t *testing.T) {
 	sp2, _, _ := ed.ContextMenu().KeySpot()
 	if sp2.Line != 4 {
 		t.Errorf("单栏 KeySpot 可见行 = %d，要 4", sp2.Line)
+	}
+}
+
+// 手动折起来的一段，尾巴那几行和后面没折的几行一起被换掉（文件在外面改了、撤销）：折叠只剩还在的那几行，
+// 不把后面没折过的行也藏起来。
+func TestManualFoldTailReplaced(t *testing.T) {
+	for _, c := range []struct {
+		name, now string
+		want      map[int]int
+	}{
+		{"删掉一半", "0\n1\n2\n3\n9\n10", map[int]int{2: 3}},
+		{"换成一行", "0\n1\n2\n3\nx\n9\n10", map[int]int{2: 4}},
+		{"里面全删了", "0\n1\n2\n9\n10", map[int]int{}},
+		{"换成更多行", "0\n1\n2\n3\na\nb\nc\nd\ne\nf\n9\n10", map[int]int{2: 5}},
+	} {
+		buf := text.NewBuffer("0\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10")
+		d := NewEditor()
+		d.SetBuffer(buf, editor.LanguageFor("a.txt"))
+		d.sel = selection{side: 1, a: pos{2, 0}, b: pos{5, 0}}
+		d.fold.command(editor.FoldSelection)
+		buf.Set(c.now)
+		d.SetBuffer(buf, editor.LanguageFor("a.txt"))
+		if got := d.fold.folded; !maps.Equal(got, c.want) {
+			t.Errorf("%s：折着 %v，要 %v", c.name, got, c.want)
+		}
 	}
 }
