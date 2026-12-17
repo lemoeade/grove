@@ -64,6 +64,7 @@ type RepoPanel struct {
 	Amend      bool   // 提交框里勾着"修改上一次提交"
 	amendKeep  string // 勾上之前框里写着的（取消勾选时放回去）
 	amendMsg   string // 勾上时填进去的上一次提交的信息
+	amendHead  string // amendMsg 是哪个提交的：勾着的时候 HEAD 挪了，要改的就不是它了
 	msgPos     int    // 提交框里 ↑ 翻到提交信息历史的第几条（从 1 起），0 为没在翻
 	ver        int    // 面板展开 / 折叠变化计数（供 GitRows 缓存校验）
 }

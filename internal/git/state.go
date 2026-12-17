@@ -376,11 +376,12 @@ func ReadOngoing(gitDir string) Ongoing {
 	return NoOp
 }
 
-// LastMessage 是 HEAD 那次提交的完整信息（amend 时填进提交框）；还没有提交时为空。
-func LastMessage(root string) string {
-	out, err := Run(root, "log", "-1", "--format=%B", "HEAD", "--")
+// LastMessage 是 HEAD 那次提交的哈希和完整信息（amend 时填进提交框）；还没有提交时为空。
+func LastMessage(root string) (head, msg string) {
+	out, err := Run(root, "log", "-1", "--format=%H%n%B", "HEAD", "--")
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	return strings.TrimSpace(string(out))
+	head, msg, _ = strings.Cut(string(out), "\n")
+	return head, strings.TrimSpace(msg)
 }

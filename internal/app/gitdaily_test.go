@@ -377,25 +377,42 @@ func TestUndoCommit(t *testing.T) {
 	wait("撤销", func() bool { return idle(r)() && r.Extra.HeadRoot })
 }
 
-// 撤销上次提交排在一条会提交的命令后面：排到它时 HEAD 已经不是点的时候那个了，不撤销（不然撤的是那条命令的提交）。
-func TestUndoCommitQueued(t *testing.T) {
-	repo := testutil.NewRepo(t, "undoq")
-	repo.Write("a.txt", "1\n")
-	repo.Commit("first")
-	repo.Write("a.txt", "2\n")
-	repo.Commit("second")
-	a, r, wait := dailyApp(t, repo)
-	a.Ops().RunOp(r, "排在前面的", "commit", "-q", "--allow-empty", "-m", "queued")
-	a.Ops().UndoCommit(r)
-	wait("两条都跑完", idle(r))
-	if msg := a.Win().AlertShown().Msg; msg != "仓库的 HEAD 变了，没有撤销；看一眼再试" {
-		t.Fatalf("提示 %q", msg)
-	}
-	if log := repo.Git("log", "--format=%s"); log != "queued\nsecond\nfirst" {
-		t.Fatalf("撤销了排在前面那条的提交:\n%s", log)
-	}
-	if PanelOf(r).CommitMsg != "" {
-		t.Errorf("提交框 %q", PanelOf(r).CommitMsg)
+// 改写 HEAD 的几样只对点的时候（问的时候）看到的那个提交做：排到它时前面的命令或终端已经挪了 HEAD，就不跑——
+// 不然撤销、修改、丢掉的是后来的那个提交。
+func TestHeadMovedBeforeRun(t *testing.T) {
+	queued := func(a *App, r *Repo) { a.Ops().RunOp(r, "排在前面的", "commit", "-q", "-a", "-m", "later") }
+	for _, tc := range []struct {
+		name string
+		do   func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool))
+	}{
+		{"撤销", func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool)) {
+			queued(a, r)
+			a.Ops().UndoCommit(r)
+		}},
+		{"修改", func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool)) {
+			a.Git().SetAmend(r, true)
+			wait("读上一次的信息", func() bool { return PanelOf(r).CommitMsg == "second" })
+			queued(a, r)
+			a.Git().Commit(r)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := testutil.NewRepo(t, "moved")
+			repo.Write("a.txt", "1\n")
+			repo.Commit("first")
+			repo.Write("a.txt", "2\n")
+			repo.Commit("second")
+			repo.Write("a.txt", "3\n")
+			a, r, wait := dailyApp(t, repo)
+			tc.do(t, a, r, repo, wait)
+			wait("都跑完", idle(r))
+			if msg := a.Win().AlertShown().Msg; msg != "仓库的 HEAD 变了，这次没做；看一眼再试" {
+				t.Errorf("提示 %q", msg)
+			}
+			if log := repo.Git("log", "--format=%s"); log != "later\nsecond\nfirst" {
+				t.Errorf("动了后来的那个提交:\n%s", log)
+			}
+		})
 	}
 }
 

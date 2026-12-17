@@ -173,6 +173,9 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 // revCounts 是先数再问的那几处（变基、重置、删分支）在后台数出来的提交数。
 type revCounts struct{ n, pushed, behind, local int }
 
+// headMoved 是 verifyHead 对不上时的说明：要改写的不是点的时候看到的那个提交了。
+func headMoved() string { return i18n.T("仓库的 HEAD 变了，这次没做；看一眼再试") }
+
 // verifyHead 在后台核对 root 当前的 HEAD 是否仍是 want；取消时返回 git.ErrCanceled，读不到或对不上时返回 staleMsg。
 func verifyHead(ctx context.Context, root, want, staleMsg string) error {
 	out, err := git.RunCtx(ctx, root, "rev-parse", "-q", "--verify", "HEAD")
@@ -200,7 +203,7 @@ func (om OpsMod) UndoCommit(r *Repo) {
 		head := r.Extra.Head
 		var msg string // check 在后台写、Then 在主线程读：Then 在 check 跑完之后才排上主线程
 		check := func(ctx context.Context, root string) error {
-			if err := verifyHead(ctx, root, head, i18n.T("仓库的 HEAD 变了，没有撤销；看一眼再试")); err != nil {
+			if err := verifyHead(ctx, root, head, headMoved()); err != nil {
 				return err
 			}
 			out, err := git.RunCtx(ctx, root, "log", "-1", "--format=%B", "HEAD", "--")
