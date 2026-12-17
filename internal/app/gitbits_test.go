@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -746,6 +747,58 @@ func TestDiscardIntentToAdd(t *testing.T) {
 	chooseGitRows(t, a, "dep", "n3.txt")
 	a.Git().DiscardChanges(a.Git().ChosenChanges())
 	step("删除 1 个未跟踪的文件？", "A dep")
+}
+
+// 没暂存的改名（mv 之后 add -N 新名字）：新名字在暂存区里是空的，恢复它文件就空了。丢弃是改回去：旧名字恢复出来、新的删掉；
+// 单个、多选、全部都一样。status.renames=copies 认出来的复制只删新的，原来那个上没提交的改动不动。
+func TestDiscardUnstagedRename(t *testing.T) {
+	body := strings.Join(testutil.DemoLines(), "\n") + "\n"
+	m := testutil.NewRepo(t, "mv")
+	m.Write("[o]ld.txt", body)
+	m.Write("old.txt", "不相干\n")
+	m.Write("src.txt", "源 "+body)
+	m.Commit("初始")
+	m.Git("config", "status.renames", "copies")
+	a, r, wait := dailyApp(t, m)
+	for _, way := range []struct {
+		name, title string
+		do          func()
+	}{
+		{"一个", "丢弃 new.txt 的改动？", func() { ch, _ := r.ChangeOf("new.txt"); a.Ops().Discard(r, ch) }},
+		{"多选", "丢弃 1 项未暂存的改动？", func() { chooseGitRows(t, a, "new.txt"); a.Git().DiscardChanges(a.Git().ChosenChanges()) }},
+		{"全部", "丢弃 1 项未暂存的改动？", func() { a.Ops().DiscardAll(r) }},
+	} {
+		if err := os.Rename(filepath.Join(m.Root, "[o]ld.txt"), filepath.Join(m.Root, "new.txt")); err != nil {
+			t.Fatal(err)
+		}
+		m.Write("new.txt", body+"加一行\n")
+		m.Git("add", "-N", "new.txt")
+		refresh(a, r, wait)
+		if ch, _ := r.ChangeOf("new.txt"); ch.Code != 'R' || ch.Orig != "[o]ld.txt" {
+			t.Fatalf("%s：要一项改名：%+v", way.name, r.Status.Changes)
+		}
+		way.do()
+		confirm(t, a, wait, way.title)
+		wait("丢弃", idle(r))
+		if got := m.Git("--literal-pathspecs", "status", "--porcelain"); got != "" || mustRead(t, filepath.Join(m.Root, "[o]ld.txt")) != body {
+			t.Fatalf("%s：丢弃后\n%s", way.name, got)
+		}
+	}
+
+	m.Write("src.txt", "源 "+body+"改了源\n")
+	m.Write("copy.txt", "源 "+body)
+	m.Git("add", "-N", "copy.txt")
+	refresh(a, r, wait)
+	ch, _ := r.ChangeOf("copy.txt")
+	if ch.Code != 'C' {
+		t.Fatalf("要一项复制：%+v", r.Status.Changes)
+	}
+	a.Ops().Discard(r, ch)
+	confirm(t, a, wait, "删除未跟踪的 copy.txt？")
+	wait("丢弃", idle(r))
+	if got := m.Git("status", "--porcelain"); got != "M src.txt" {
+		t.Errorf("丢弃复制后\n%s", got)
+	}
 }
 
 // “丢弃所有未暂存的改动”只丢问的时候列着的那些：问着的时候（终端、agent）才改的文件不在问的 N 项里，不动。

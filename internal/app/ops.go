@@ -174,6 +174,7 @@ type discardWay uint8
 const (
 	discardNone     discardWay = iota // 没有要丢的：已暂存的、冲突
 	discardRestore                    // git restore 恢复成暂存区里的
+	discardRename                     // 没暂存的改名（mv 之后 add -N 新名字，新名字在暂存区里是空的）：恢复旧名字，删掉新的
 	discardCheckout                   // 子模块检出的提交变了：git submodule update 检出回记录的，里面的改动不动
 	discardInner                      // 子模块只有里面的改动：这里丢不了，要到它自己的仓库里
 	discardAdded                      // git add -N 加进来的新文件：没有能恢复的版本，git rm 删掉
@@ -192,21 +193,27 @@ func discardWayOf(ch git.Change) discardWay {
 		return discardInner
 	case ch.IntentToAdd():
 		return discardAdded
+	case ch.Code == 'R':
+		return discardRename
 	}
 	return discardRestore
 }
 
 // Discard 丢掉一项未暂存的改动（恢复成索引里的版本）或删掉一个未跟踪的文件 / 目录；先问。git add -N 加进来的新文件
-// 没有能恢复的版本，同未跟踪的，问的是删除。
+// 没有能恢复的版本，同未跟踪的，问的是删除；没暂存的改名改回去。
 func (om OpsMod) Discard(r *Repo, ch git.Change) {
 	way := discardWayOf(ch)
 	switch way {
 	case discardCheckout, discardInner:
 		om.discardSub(r, ch)
-	case discardRestore:
+	case discardRestore, discardRename:
 		om.a.AskDanger(i18n.Tf("丢弃 %s 的改动？", ch.Path), i18n.T("工作区里对它的修改会恢复成暂存区 / 上次提交的样子，不能撤销。"), i18n.T("丢弃"), func() {
 			om.git().markGitAfter(r, []string{ch.Path})
-			om.RunOp(r, i18n.T("丢弃改动"), onPaths([]string{ch.Path}, "restore")...)
+			if way == discardRename {
+				om.restore(r, []string{ch.Orig}, []string{ch.Path})
+			} else {
+				om.restore(r, []string{ch.Path}, nil)
+			}
 		})
 	case discardClean, discardAdded:
 		args := []string{"clean", "-fdq"}
@@ -217,6 +224,16 @@ func (om OpsMod) Discard(r *Repo, ch git.Change) {
 			om.git().markGitAfter(r, []string{ch.Path})
 			om.RunOp(r, i18n.T("删除"), onPaths([]string{ch.Path}, args...)...)
 		})
+	}
+}
+
+// restore 把 paths 恢复成暂存区里的，再删掉 added（暂存区里只有名字的：add -N 加进来的，没暂存的改名的新名字）。
+func (om OpsMod) restore(r *Repo, paths, added []string) {
+	if len(paths) > 0 {
+		om.enqueue(r, pathOp(i18n.T("丢弃改动"), paths, "restore"))
+	}
+	if len(added) > 0 {
+		om.enqueue(r, pathOp(i18n.T("删除"), added, "rm", "-fq"))
 	}
 }
 
@@ -245,12 +262,14 @@ func (om OpsMod) DiscardAll(r *Repo) {
 	if om.Blocked(DiscardAllWhy(r)) {
 		return
 	}
-	var paths, moved []string
+	var paths, renamed, moved []string
 	inner, added := 0, 0
 	for _, ch := range r.Status.Changes {
 		switch discardWayOf(ch) {
 		case discardRestore:
 			paths = append(paths, ch.Path)
+		case discardRename:
+			paths, renamed = append(paths, ch.Orig), append(renamed, ch.Path)
 		case discardCheckout:
 			moved = append(moved, ch.Path)
 		case discardInner:
@@ -279,9 +298,7 @@ func (om OpsMod) DiscardAll(r *Repo) {
 		msg += "\n" + strings.Join(left, "\n")
 	}
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tn("丢弃 %d 项未暂存的改动？", n)), msg, i18n.T("丢弃"), func() {
-		if len(paths) > 0 {
-			om.enqueue(r, pathOp(i18n.T("丢弃改动"), paths, "restore"))
-		}
+		om.restore(r, paths, renamed)
 		if len(moved) > 0 {
 			om.RunOp(r, i18n.T("更新子模块"), onPaths(moved, "submodule", "update")...)
 		}

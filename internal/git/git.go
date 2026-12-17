@@ -65,9 +65,11 @@ type Change struct {
 	Work string
 }
 
-// IntentToAdd 报告 c 是不是 git add -N 加进来的新文件：暂存区里只记了名字，内容是空的，git restore 会把它清空。
-// 这样加进来的整个仓库不算：它同子模块，git rm 不认。
-func (c Change) IntentToAdd() bool { return c.Kind == Unstaged && c.Code == 'A' && c.Sub == "" }
+// IntentToAdd 报告 c 是不是 git add -N 加进来的新文件（status.renames=copies 时可能认成复制）：暂存区里只记了名字，内容是空的，
+// git restore 会把它清空。这样加进来的整个仓库不算：它同子模块，git rm 不认。
+func (c Change) IntentToAdd() bool {
+	return c.Kind == Unstaged && (c.Code == 'A' || c.Code == 'C') && c.Sub == ""
+}
 
 // Run 在仓库里跑一条只读的 git 命令。
 // GIT_OPTIONAL_LOCKS=0 让 git status 不去刷新磁盘上的索引（不写 index.lock）。

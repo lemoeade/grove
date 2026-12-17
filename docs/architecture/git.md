@@ -88,6 +88,9 @@ Untracked files and unstaged changes share the "Changes" group (`groupKind`, `gr
 - A new file added with `git add -N` (`Change.IntentToAdd`) has only its name in the index, so `git restore` would empty
   it. Discarding one treats it like an untracked file: the question says delete, and `git rm -f` removes file and entry;
   the group header's discard leaves it alone and says so.
+- The new name of an unstaged rename (`mv`, then `git add -N`) has only its name in the index too. Discarding the rename,
+  alone, in a selection or with the group, restores the old name and removes the new one (`discardWayOf` says how each
+  change is discarded).
 
 Change rows, files in a stash and files in a commit are all rendered the same way (`changeLabel`): the file tree's file
 icon on the left, the status letter (`codeLetter`) at the end of the row; for files in a commit it sits to the right of the

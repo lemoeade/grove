@@ -781,6 +781,7 @@ type gitOpsQueueDeps interface {
 	Blocked(why string) bool
 	RunOp(r *Repo, label string, args ...string)
 	enqueue(r *Repo, o *Op)
+	restore(r *Repo, paths, added []string)
 	runChecked(r *Repo, label string, check func(ctx context.Context, root string) error, then func(out string), args ...string)
 }
 
