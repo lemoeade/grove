@@ -18,7 +18,7 @@ import (
 type Matcher struct {
 	lit    needle         // 字面搜索
 	re     *regexp.Regexp // 正则，或跨行的、带非 ASCII 字母又不区分大小写的字面搜索
-	must   []needle       // 正则匹配到的文字里一定有的几段（required）：缺一段的文件不用跑正则
+	must   []needle       // 匹配到的文字里一定有的几段（字面的就是它，正则的见 required）：缺一段的文件不用往下看
 	pinned *regexp.Regexp // 钉在开头的 re，前面多配一个字，matchAt 用
 	expand bool           // 真的是正则：替换的文字按 $1 展开（re 是转义过的字面时不展开）
 	whole  bool
@@ -59,6 +59,9 @@ func Compile(q Query) (*Matcher, error) {
 	}
 	if err != nil {
 		return nil, errors.New(i18n.Tf("正则写错了：%s", strings.TrimPrefix(err.Error(), "error parsing regexp: ")))
+	}
+	if m.lit.text != nil {
+		m.must = []needle{m.lit}
 	}
 	return m, nil
 }
@@ -107,12 +110,13 @@ func (m *Matcher) matchAt(b []byte, s int) []int {
 // file 找 data 里最多 limit 处匹配，填好行、列、预览（仓库和路径由调用方填）。只有高级正则超时会报错。
 func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 	// 开头的 BOM 编辑器里没有：不算进第一行的列，^、\b 也不该看到它
-	c := collector{data: data[bomLen(data):], whole: m.whole, limit: limit}
+	data = data[bomLen(data):]
 	for _, n := range m.must {
-		if !n.in(c.data) {
+		if !n.in(data) {
 			return nil, nil
 		}
 	}
+	c := collector{data: m.breaks(data), whole: m.whole, limit: limit}
 	switch {
 	case m.adv != nil:
 		t := m.lf(c.data)

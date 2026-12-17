@@ -115,6 +115,9 @@ func TestTextAnchorsAndMultiline(t *testing.T) {
 		{"否定字符类跨行", Query{Text: `foo[^x]+bar`, Regexp: true}, "foo\nbar\n", []int{0}},
 		{"点号不跨行", Query{Text: `foo.+bar`, Regexp: true}, "foo\nbar\nfoo123bar\n", []int{2}},
 		{"多行字面搜索", Query{Text: "alpha\nbeta"}, "alpha\r\nbeta\n", []int{0}},
+		{"单独的 \\r 也是换行，行号和编辑器里一样", Query{Text: "foo"}, "foo\rfoo\r\nfoo\n", []int{0, 1, 2}},
+		{"单独的 \\r 也是换行：正则", Query{Text: `foo$`, Regexp: true}, "foo\rfoo\r\nfoo\n", []int{0, 1, 2}},
+		{"表达式自己要 \\r 的照原样配", Query{Text: `\r\r`, Regexp: true}, "foo\r\rfoo\n", []int{0}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

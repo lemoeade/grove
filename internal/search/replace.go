@@ -21,28 +21,25 @@ type Edit struct {
 // 高级正则先把整个 data 配一遍再按起点核对（advHits），超时的话一处都不换；
 // data 用 \r\n 换行时 repl 里的 \n 换成 \r\n；没有 \r\n 的 data（编辑器缓冲区）里跨行的匹配按 BufLen 核对。
 func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stale int) {
-	crlf := bytes.Contains(data, []byte("\r\n"))
-	if crlf {
-		repl = strings.ReplaceAll(strings.ReplaceAll(repl, "\r\n", "\n"), "\n", "\r\n")
+	p := planner{Matcher: m, orig: data, data: m.breaks(data), repl: repl, crlf: bytes.Contains(data, []byte("\r\n"))}
+	if p.crlf {
+		p.repl = strings.ReplaceAll(strings.ReplaceAll(repl, "\r\n", "\n"), "\n", "\r\n")
 	}
-	var t lfText // 正则在它上面核对
-	var hits map[int]advHit
 	if m.lit.text == nil {
-		t = m.lf(data[bomLen(data):])
+		p.norm = m.lf(p.data[bomLen(data):])
 	}
 	if m.adv != nil {
 		var err error
-		if hits, err = m.advHits(data, t, repl); err != nil {
+		if p.hits, err = m.advHits(data, p.norm, p.repl); err != nil {
 			return nil, len(ms)
 		}
 	}
 	ms = slices.Clone(ms)
 	slices.SortFunc(ms, func(x, y Match) int { return cmp.Or(cmp.Compare(x.Line, y.Line), cmp.Compare(x.Col, y.Col)) })
 	line, lineStart, end := 0, bomLen(data), 0 // end 是上一处改到哪
-	var eol lineEnds                           // 同一行上的匹配共用找到的行尾
 	for _, mt := range ms {
 		for lineStart >= 0 && line < mt.Line {
-			i := bytes.IndexByte(data[lineStart:], '\n')
+			i := bytes.IndexByte(p.data[lineStart:], '\n')
 			if i < 0 {
 				lineStart = -1 // 文件变短了，后面的行都没了
 				break
@@ -50,7 +47,7 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 			lineStart += i + 1
 			line++
 		}
-		text, span, ok := m.at(data, t, lineStart, mt, repl, crlf, hits, &eol)
+		text, span, ok := p.at(lineStart, mt)
 		if s := lineStart + mt.Col; ok && s >= end {
 			edits = append(edits, Edit{s, s + span, text})
 			end = s + span
@@ -61,50 +58,60 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 	return edits, stale
 }
 
-// at 核对 mt 还在 data 里原来的地方（lineStart 是它那一行的起点，-1 是没有这一行），返回它换成的文字和在 data 里的长度
-// （crlf 是 data 用 \r\n 换行：磁盘上的，长度是 Span；不然是编辑器缓冲区，长度是 BufLen）。
-// t 是 data 去掉 BOM 的 lfText，hits 是高级正则的 advHits。
-func (m *Matcher) at(data []byte, t lfText, lineStart int, mt Match, repl string, crlf bool, hits map[int]advHit, eol *lineEnds) (string, int, bool) {
+// planner 是一次 Plan 里核对每一处都要用的。
+type planner struct {
+	*Matcher
+	orig []byte // 传进来的内容，展开 $1 时从它取
+	data []byte // breaks 过的 orig
+	repl string
+	crlf bool           // 用 \r\n 换行：是磁盘上的，匹配的长度是 Span；不然是编辑器缓冲区，长度是 BufLen
+	norm lfText         // data 去掉 BOM 之后的，正则在它上面核对
+	hits map[int]advHit // 高级正则的 advHits
+	eol  lineEnds       // 同一行上的匹配共用找到的行尾
+}
+
+// at 核对 mt 还在原来的地方（lineStart 是它那一行的起点，-1 是没有这一行），返回它换成的文字和在内容里的长度。
+func (p *planner) at(lineStart int, mt Match) (string, int, bool) {
 	span := mt.Span
-	if !crlf {
+	if !p.crlf {
 		span = mt.BufLen()
 	}
 	s, e := lineStart+mt.Col, lineStart+mt.Col+span
-	if lineStart < 0 || mt.Col < 0 || span <= 0 || e > len(data) {
+	if lineStart < 0 || mt.Col < 0 || span <= 0 || e > len(p.data) {
 		return "", 0, false
 	}
-	if s > eol.at(data, lineStart) {
+	if s > p.eol.at(p.data, lineStart) {
 		return "", 0, false
 	}
-	if p, pc, _ := matchPreview(data, lineStart, s, e, eol); p != mt.Preview || pc != mt.PreviewCol {
+	if text, col, _ := matchPreview(p.data, lineStart, s, e, &p.eol); text != mt.Preview || col != mt.PreviewCol {
 		return "", 0, false
 	}
-	if m.whole && !wordBounded(data, s, e) {
+	if p.whole && !wordBounded(p.data, s, e) {
 		return "", 0, false
 	}
-	if m.adv != nil {
-		h, ok := hits[s]
+	if p.adv != nil {
+		h, ok := p.hits[s]
 		if !ok || h.span != span {
 			return "", 0, false
 		}
 		return h.text, span, true
 	}
-	if m.re == nil {
-		if span != len(m.lit.text) || !m.lit.in(data[s:e]) {
+	if p.re == nil {
+		if span != len(p.lit.text) || !p.lit.in(p.data[s:e]) {
 			return "", 0, false
 		}
-		return repl, span, true
+		return p.repl, span, true
 	}
-	bom := bomLen(data)
-	loc := m.matchAt(t.text, t.of(s-bom))
-	t.rawLoc(loc, bom)
+	bom := bomLen(p.data)
+	loc := p.matchAt(p.norm.text, p.norm.of(s-bom))
+	p.norm.rawLoc(loc, bom)
 	if loc == nil || loc[1]-loc[0] != span {
 		return "", 0, false
 	}
-	if !m.expand {
-		return repl, span, true
+	if !p.expand {
+		return p.repl, span, true
 	}
-	return string(m.re.Expand(nil, []byte(repl), data, loc)), span, true
+	return string(p.re.Expand(nil, []byte(p.repl), p.orig, loc)), span, true
 }
 
 // Replace 把 data 里的 ms 换成 repl（先 Plan 核对），返回新的内容、换了几处、几处对不上没换。一处都没换时 out 就是 data。

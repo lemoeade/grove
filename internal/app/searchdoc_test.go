@@ -299,3 +299,26 @@ func TestSearchDocDiskLinesReuse(t *testing.T) {
 		}
 	}
 }
+
+// 文件名里有换行、正文里有单独的 \r（编辑器当换行）：标签里每一行还是对着自己的 hit，打开的是那一行。
+func TestSearchEditorOddBreaks(t *testing.T) {
+	r := testutil.NewRepo(t, "sb")
+	r.Write("a\nb.txt", "foo in odd\n")
+	r.Write("c.log", "10%\r50% foo\r100%\nlast foo\n")
+	r.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	searchFor(t, a, wait, search.Query{Text: "foo"})
+	a.Search().OpenSearchEditor()
+	d := a.Ed().CurrentDoc()
+	wait("生成", func() bool { return d.Buf != nil && !d.Loading })
+	want := "# 3 处，2 个文件 · “foo”\n\nsb/a⏎b.txt:\n  1: foo in odd\n\nsb/c.log:\n  1  10%\n  2: 50% foo\n  3  100%\n  4: last foo"
+	if got := d.Buf.String(); got != want {
+		t.Fatalf("文字：\n%q\n该是\n%q", got, want)
+	}
+	a.Search().OpenSearchHit(d, strings.Index(want, "last"))
+	f := a.Ed().CurrentDoc()
+	wait("打开", func() bool { return f.Buf != nil && !f.Loading })
+	if f.Rel != "c.log" || f.SelectedText() != "foo" || f.CaretPos().Line != 3 {
+		t.Errorf("打开了 %s，选中 %q，光标 %+v", f.Rel, f.SelectedText(), f.CaretPos())
+	}
+}

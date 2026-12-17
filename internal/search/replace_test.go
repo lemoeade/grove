@@ -70,6 +70,8 @@ func TestReplaceRegexp(t *testing.T) {
 		{"CRLF：组到行尾、换行自己写", Query{Text: `(.*)\n`, Regexp: true}, "a\r\nb\r\n", "$1;\n", "a;\r\nb;\r\n"},
 		{"CRLF：组里有换行", Query{Text: `(a\nb)`, Regexp: true}, "a\r\nb\r\n", "[$1]", "[a\r\nb]\r\n"},
 		{"CRLF：换行自己", Query{Text: `\n`, Regexp: true}, "a\r\nb\r\n", "-", "a-b-"},
+		{"单独的 \\r 是换行，没换的照旧", Query{Text: `(\w+) foo.*`, Regexp: true}, "a foo 1\rb foo 2\r\rc\r", "$1", "a\rb\r\rc\r"},
+		{"组里有单独的 \\r", Query{Text: `(a\nb)`, Regexp: true}, "a\rb\r", "[$1]", "[a\rb]\r"},
 		{"换行混着的，没换的照旧", Query{Text: `b.*`, Regexp: true}, "a\r\nbb\nbc\r\n", "X", "a\r\nX\nX\r\n"},
 		{"表达式自己要 \\r 的照原样配", Query{Text: `a\r\n`, Regexp: true}, "a\r\nb\r\na\n", "x", "xb\r\na\n"},
 	}
