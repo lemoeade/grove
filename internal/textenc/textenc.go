@@ -69,20 +69,18 @@ func (e Encoding) Label() string {
 	return string(e)
 }
 
-// Writable 是这种编码能不能原样写回（没认过的当 UTF-8）。老编码（legacy）还要看文件里的字节能不能来回（Doc.Lossy）。
+// Writable 是这种编码能不能原样写回（没认过的当 UTF-8）。老编码（Legacy）还要看文件里的字节能不能来回（Doc.Lossy）。
 func (e Encoding) Writable() bool {
 	switch e {
 	case "", UTF8, UTF8BOM, UTF16LE, UTF16BE:
 		return true
 	}
-	return e.legacy()
+	return e.Legacy()
 }
 
 // Legacy 是 e 是不是老的单字节、双字节编码（GB18030、Big5、Shift_JIS…）：读的时候是猜出来的或手动选的。
-func (e Encoding) Legacy() bool { return e.legacy() }
-
-// legacy 是老的单字节、双字节编码：能写回，但要编回去和原来逐字节一样才能编辑，有的字写不进去（Unencodable）。
-func (e Encoding) legacy() bool {
+// 能写回，但要编回去和原来逐字节一样才能编辑，有的字写不进去（Unencodable）。
+func (e Encoding) Legacy() bool {
 	switch e {
 	case GB18030, Big5, ShiftJIS, EUCKR, EUCJP, Windows1252, ISO88591:
 		return true
@@ -148,7 +146,7 @@ func (e Encoding) codec() encoding.Encoding {
 type Decoded struct {
 	Text     string
 	Enc      Encoding
-	Editable bool // 能原样写回：编码可写；老编码（legacy）还要编回去和原来逐字节一样（check 时才比，没比的不算能编辑）
+	Editable bool // 能原样写回：编码可写；老编码（Legacy）还要编回去和原来逐字节一样（check 时才比，没比的不算能编辑）
 	Lossy    bool // 老编码解得通、可编回去和原来的字节不一样（GB18030、Shift-JIS 里单独的 0x80 之类）：只读
 	Broken   bool // 手动选的编码有解不出来的字节（结果里有替换字符），或者带 BOM 的 UTF-16 不完整：只读
 }
@@ -185,10 +183,10 @@ func DecodeWith(data []byte, want Encoding, owned, check bool) Decoded {
 		r = detect(data, str)
 	}
 	switch {
-	case r.Enc.legacy() && !r.Broken && check:
+	case r.Enc.Legacy() && !r.Broken && check:
 		r.Lossy = !bytes.Equal(Encode(r.Text, r.Enc), data)
 		r.Editable = !r.Lossy
-	case r.Enc.legacy():
+	case r.Enc.Legacy():
 		r.Editable = false
 	default:
 		r.Editable = r.Enc.Writable() && !r.Broken
@@ -631,7 +629,7 @@ func Encode(text string, enc Encoding) []byte {
 	case "", UTF8:
 		return []byte(text)
 	}
-	if !enc.legacy() {
+	if !enc.Legacy() {
 		return nil
 	}
 	b, err := enc.codec().NewEncoder().Bytes([]byte(text))
@@ -644,7 +642,7 @@ func Encode(text string, enc Encoding) []byte {
 // Unencodable 是 text 里按 enc 写不进去的字有几个（老编码才有，如 Shift_JIS 里的 emoji、ISO-8859-1 里的 €）。
 // 不用 x/text 的 ReplaceUnsupported 数：它换成 0x1a，文件里本来就有 0x1a 时分不清。每个不同的非 ASCII 字只编一次。
 func Unencodable(text string, enc Encoding) int {
-	if !enc.legacy() {
+	if !enc.Legacy() {
 		return 0
 	}
 	e := enc.codec().NewEncoder()
