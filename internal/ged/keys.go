@@ -533,7 +533,7 @@ func (d *Diff) duplicateLines(s *Style, down bool) {
 }
 
 // joinLines 把光标那一行和下一行（选了几行时是选中的几行）接成一行，和文件标签的编辑器一样：下一行开头的空白
-// 换成一个空格（右括号前、左括号后不加），两行都是行注释时去掉下一行的注释记号。光标放在接缝处。
+// 换成一个空格（空行后、右括号前、左括号后不加），两行都是行注释时去掉下一行的注释记号。光标放在头一个接缝处。
 func (d *Diff) joinLines(s *Style) {
 	l0, l1 := d.lineSpan()
 	lines := d.lines[1]
@@ -546,7 +546,7 @@ func (d *Diff) joinLines(s *Style) {
 		comment = d.lang.LineComment
 	}
 	t := lines[l0]
-	at := 0
+	at := len(strings.TrimRight(t, " \t"))
 	for _, next := range lines[l0+1 : l1+1] {
 		rest := strings.TrimLeft(next, " \t")
 		cur := strings.TrimRight(t, " \t")
@@ -554,11 +554,8 @@ func (d *Diff) joinLines(s *Style) {
 			rest = strings.TrimLeft(rest[len(comment):], " \t")
 		}
 		sep := " "
-		if rest == "" || strings.HasPrefix(rest, ")") || strings.HasPrefix(rest, "]") || strings.HasSuffix(cur, "(") || strings.HasSuffix(cur, "[") {
+		if cur == "" || rest == "" || strings.HasPrefix(rest, ")") || strings.HasPrefix(rest, "]") || strings.HasSuffix(cur, "(") || strings.HasSuffix(cur, "[") {
 			sep = ""
-		}
-		if at == 0 {
-			at = len(cur)
 		}
 		t = cur + sep + rest
 	}

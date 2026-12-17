@@ -98,6 +98,8 @@ func TestEditCommands(t *testing.T) {
 		{"⌃J 接行", "a.go", editor.JoinLines, "fo|o(\n\tx)", "foo(|x)"},
 		{"⌃J 合并行注释", "a.go", editor.JoinLines, "// a|\n// b", "// a| b"},
 		{"⌃J 两边都有字加空格", "a.go", editor.JoinLines, "a|\n   b", "a| b"},
+		{"⌃J 空行和下一行不加空格", "a.go", editor.JoinLines, "x\n|\n\tfoo()\ny", "x\n|foo()\ny"},
+		{"⌃J 接三行光标在头一个接缝", "a.go", editor.JoinLines, "^\na\nb|", "|a b"},
 		{"⌃T 对调", "a.go", editor.Transpose, "a|bc", "ba|c"},
 		{"⌃T 行尾对调前两个", "a.go", editor.Transpose, "ab|", "ba|"},
 		{"⌃K 剪到行尾", "a.go", editor.CutToLineEnd, "a|bc\nd", "a|\nd"},
