@@ -439,6 +439,9 @@ func cmpFileHit(x, y fileHit) int {
 	if c := cmp.Or(y.score-x.score, len(x.repo.Name)+len(x.rel)-len(y.repo.Name)-len(y.rel)); c != 0 {
 		return c
 	}
+	if x.repo == y.repo { // 每敲一个字要比几十万次，不拼串
+		return strings.Compare(x.rel, y.rel)
+	}
 	return strings.Compare(x.text(), y.text())
 }
 
@@ -478,6 +481,9 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 			if k, ok := recent[file{r, rel}]; ok {
 				h.score += recentBonus * (maxRecent - k) / maxRecent
 				h.recent = true
+			}
+			if n := len(top); n == maxPaletteItems && cmpFileHit(top[n-1], h) <= 0 {
+				continue // 比留着的都差：绝大多数在这里就过了
 			}
 			if i, _ := slices.BinarySearchFunc(top, h, cmpFileHit); i < maxPaletteItems {
 				top = slices.Insert(top[:min(len(top), maxPaletteItems-1)], i, h)
