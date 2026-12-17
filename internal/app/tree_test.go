@@ -10,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/watch"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -365,4 +366,47 @@ func TestLazyEmptyWithoutWindow(t *testing.T) {
 	FilesOf(hr).Root = &files.Node{}
 	TreeOf(hr).Expanded = true
 	headless.Tree().lazyEmpty(hr) // Update == nil：应直接返回，不 panic
+}
+
+// 磁盘上拆开写的名字（e + U+0301，老 Mac 上建的、解压出来的常见），git 在 macOS 上报成合起来的 é：同一个目录里别的文件变了，
+// 增量刷新不能把它从树里去掉；新来的、在拆开写的目录里的也认得出；从访达、终端来的拆开写的路径和文件树里点的是同一个标签。
+func TestTreeDecomposedNames(t *testing.T) {
+	const nfd, nfc = "cafe\u0301", "caf\u00e9"
+	r0 := testutil.NewRepo(t, "norm")
+	r0.Write("a.txt", "a\n")
+	r0.Write("sub/"+nfd+".txt", "x\n")
+	r0.Write("dir-"+nfd+"/y.txt", "y\n")
+	r0.Commit("初始")
+	if !strings.Contains(testutil.GitOut(t, r0.Root, "-c", "core.quotepath=false", "ls-files"), nfc) {
+		t.Skip("git 在这里照原样报名字（core.precomposeunicode）")
+	}
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	a.Tree().EnsureFiles(r)
+	wait("读文件树", func() bool { return idle(r)() && FilesOf(r).Loaded })
+	changed := func(dir, want string) {
+		t.Helper()
+		a.Repos().watchChanged(r, watch.Change{Files: true, Dirs: []string{dir}})
+		wait(want, func() bool { return idle(r)() && hasFile(r, want) })
+	}
+	r0.Write("sub/new.txt", "n\n")
+	changed("sub", "sub/new.txt")
+	if !hasFile(r, "sub/"+nfc+".txt") {
+		t.Errorf("旁边的文件变了，它从树里没了：%+q", FilesOf(r).Paths)
+	}
+	r0.Write("sub/2"+nfd+".txt", "n\n")
+	changed("sub", "sub/2"+nfc+".txt")
+	r0.Write("dir-"+nfd+"/new.txt", "n\n")
+	changed("dir-"+nfd, "dir-"+nfc+"/new.txt")
+
+	d := a.Ed().OpenFile(r, "sub/"+nfc+".txt", true)
+	p := filepath.Join(r.Root, "sub", nfd+".txt")
+	if got := a.Ed().OpenPath(p); got != d {
+		t.Errorf("OpenPath 另开了 %+q", got.Rel)
+	}
+	if !a.MD().OpenLink(r.Root, p) || a.Ed().CurrentDoc() != d {
+		t.Errorf("OpenLink 另开了 %+q", a.Ed().CurrentDoc().Rel)
+	}
+	wait("读完", func() bool { return !d.Loading })
 }

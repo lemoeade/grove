@@ -12,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/globs"
 	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/watch"
+	"golang.org/x/text/unicode/norm"
 )
 
 // 这个文件是文件树的增量刷新：只有工作区里的文件变了（监听报的目录、保存的文件）时不整棵 git ls-files，
@@ -47,6 +48,9 @@ func (tr TreeMod) startTreeDiff(r *Repo, h repo.FileHints) *treeDiff {
 	t := FilesOf(r)
 	if h.Full || len(h.Dirs)+len(h.Files) == 0 || r.Plain || tr.a.Ws.Tree.ignoredOn || !t.Loaded || t.Loading || t.Err != nil || t.Root == nil {
 		return nil
+	}
+	if slices.ContainsFunc(h.Dirs, func(d string) bool { return !norm.NFC.IsNormalString(d) && t.Dir(d) == nil }) {
+		return nil // 监听报的是磁盘上拆开写的 é，树里（git 报的）是合起来的：对不上是哪个目录
 	}
 	return &treeDiff{snap: t.Snapshot(h.Dirs, h.Files), gen: t.Gen.Count(), hints: h, nested: r.Wt.Nested(),
 		lazy: t.Count > files.MaxEmptyScan, exclude: TreeOf(r).exclude, excludeKey: TreeOf(r).excludeKey, base: tr.excludeBase()}
@@ -84,16 +88,15 @@ func (d *treeDiff) run(ctx context.Context, root string) {
 			full = true
 			break
 		}
-		ok := map[string]bool{}
+		added = added[:0] // 要列的照 git 报的名字加：磁盘上拆开写的 é 它报成合起来的
 		for _, p := range dropNested(out, d.nested) {
 			p = strings.TrimSuffix(p, "/") // 未跟踪的嵌套仓库
 			if slices.ContainsFunc(newDirs, func(n string) bool { return files.Under(p, n) }) {
 				full = true // 新目录里有要列的：目录变了，整棵读
 				break
 			}
-			ok[p] = true
+			added = append(added, p)
 		}
-		added = slices.DeleteFunc(added, func(p string) bool { return !ok[p] })
 	}
 	if !full {
 		d.links = files.ReadLinks(root, slices.Concat(added, delta.Relinked))

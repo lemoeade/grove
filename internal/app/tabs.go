@@ -316,12 +316,8 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 // 经过符号链接写的也认得出是哪个仓库的、是不是已经开着：同一个文件不开两份。
 func (em EdMod) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
-	r, rel := em.a.Ws.repoOfPath(abs)
-	if r == nil {
-		r, rel = em.md().linkRepo(abs)
-	}
-	if r != nil && rel != "" {
-		return em.OpenFile(r, files.OnDisk(r.Root, rel), true)
+	if r, rel := em.md().linkRepo(abs); r != nil && rel != "" {
+		return em.OpenFile(r, rel, true)
 	}
 	d := docs.NewPath(em.openAs(abs))
 	if old := em.reuse(d.Key(), true); old != nil {

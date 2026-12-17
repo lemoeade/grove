@@ -76,7 +76,7 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 - other URLs go to the system browser.
 
 The folder reported by the shell may have symlinks resolved (`/var` → `/private/var`); when they don't match, both sides are
-resolved before comparing (`linkRepo`).
+resolved (links, and case on a case-insensitive volume: `files.RealPath`) before comparing (`linkRepo`).
 
 #### Opening in the editor area
 

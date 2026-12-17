@@ -616,6 +616,10 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - `Tree.Paths` may only be replaced wholesale with a new slice; ⌘P / search may be holding the old one.
   - Deleting the last file in a directory makes `Tree.Apply` remove the directory too. To keep the now-empty directory, record it in `Extra` with `AddEmpty` before `Apply`.
   - To count `git ls-files` calls in tests, swap `a.W.Proc.LsFiles`. When a test replaces a file with a link, `os.Remove` it first: `os.WriteFile` onto a link writes to the file it points to.
+- File names with accents may be stored decomposed on disk (`e` + U+0301), and `os.ReadDir` and FSEvents report them that way, while
+  git on macOS reports them composed (`core.precomposeunicode`), and so do the file tree and tabs. Both open the same file, so nothing
+  fails; comparing the names does. `files.Tree.Diff` matches them up, files it adds get the name git prints, a change in a folder spelled
+  decomposed reads the whole tree, and paths coming from outside (terminal, Finder, arguments) go through `linkRepo` / `relOnDisk`.
 - Ignored directory rows sort after regular directories and before files; follow this when writing expected orders in tests.
 - Finding empty directories (`files.FindEmpty`): `find -empty` descends into submodules and nested repositories, and `-name .git -prune` alone isn't enough; empty directories inside nested repositories must be filtered out by repository path (`dropNested`),
   or they show up in the outer repository's file tree. Only leaf empty directories are listed (a parent with an empty subdirectory isn't empty); a directory containing only `.DS_Store` doesn't count as empty. Repositories above `files.MaxEmptyScan` (20,000 files) aren't scanned.
