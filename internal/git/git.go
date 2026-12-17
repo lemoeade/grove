@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/i18n"
@@ -77,9 +78,12 @@ func RunCtx(ctx context.Context, root string, args ...string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
+// readConfig 盖掉用户配置里会改变输出的几样：路径加引号转义、git log 在哈希前面多印验签结果、换成别的编码输出。
+var readConfig = []string{"-c", "core.quotePath=false", "-c", "log.showSignature=false", "-c", "i18n.logOutputEncoding=UTF-8"}
+
 // runTo 跑 git，标准输出写进 w；出错时错误是 git 的 stderr（ctx 取消时是 ErrCanceled）。
 func runTo(ctx context.Context, root string, w io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false"}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", slices.Concat(readConfig, args)...)
 	cmd.Dir = root
 	cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
 	var stderr bytes.Buffer
