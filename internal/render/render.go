@@ -223,14 +223,13 @@ func (r *Renderer) Get(q Request) (res Result, ok bool) {
 		return res, true
 	}
 	e, near := r.near[k.base]
-	if near && e.Value.(*entry).res.Vector != nil { // 矢量的不分主题、缩放、颜色：换了也不用再画
-		return r.use(e), true
-	}
-	r.enqueue(job{k: k, req: q, bump: q.Kind == Inline})
 	if near {
-		return e.Value.(*entry).res, true
+		res = r.use(e)
 	}
-	return Result{}, false
+	if res.Vector == nil { // 矢量的不分主题、缩放、颜色：换了也不用再画
+		r.enqueue(job{k: k, req: q, bump: q.Kind == Inline})
+	}
+	return res, near
 }
 
 // cached 是缓存里的 k，算它刚用过；过期了的扔掉、当没有。r.mu 锁着。
@@ -490,6 +489,10 @@ func (r *Renderer) store(k key, res Result, retry bool) {
 	en := &entry{k: k, res: res, bytes: n, used: now}
 	if retry {
 		en.expires = now.Add(retryAfter)
+	}
+	if old := r.near[k.base]; old != nil { // 一直拿它顶着的，用不着了：先挤它
+		old.Value.(*entry).used = time.Time{}
+		r.lru.MoveToBack(old)
 	}
 	e := r.lru.PushFront(en)
 	r.cache[k], r.near[k.base] = e, e

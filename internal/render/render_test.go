@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -640,6 +641,23 @@ func TestRenderKeptBetweenBeats(t *testing.T) {
 	if got := ask(qs); got != len(qs) || len(f.rendered()) != n {
 		t.Fatalf("隔了一分钟再取：%d 张里只剩 %d 张，重画了 %d 张", len(qs), got, len(f.rendered())-n)
 	}
+	// 换主题：新的一张张画出来的时候，还没轮到的一直拿旧的顶着，不闪回代码块
+	quiet()
+	dark := slices.Clone(qs)
+	for i := range dark {
+		dark[i].Dark = true
+	}
+	eventually(t, "深色的都画好", func() bool {
+		if got := ask(dark); got != len(dark) {
+			t.Fatalf("换主题的时候 %d 张里只有 %d 张有图", len(dark), got)
+		}
+		return len(f.rendered()) >= n+len(dark)
+	})
+	settle()
+	if ask(dark); len(f.rendered()) != n+len(dark) {
+		t.Errorf("换主题画了 %d 张，应为 %d 张", len(f.rendered())-n, len(dark))
+	}
+	qs = dark
 	quiet()
 	ask(qs[:1]) // 滚走了，只剩一张
 	r.idle()
