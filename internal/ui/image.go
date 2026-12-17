@@ -354,9 +354,12 @@ func checker(p *wui.Painter, r, vis wui.Rect, dark bool) {
 		return
 	}
 	tile := checkerTile(dark)
+	// 数着块数铺：图有几十亿宽时 float32 的坐标加 64 还是原来那个数，按坐标走就停不下来
+	count := func(n float32) int { return int(math.Ceil(float64(n / checkerDIP))) }
 	p.Clip(r, 0, func() {
-		for y := vis.Y; y < vis.Y+vis.H; y += checkerDIP {
-			for x := vis.X; x < vis.X+vis.W; x += checkerDIP {
+		for row := range count(vis.H) {
+			for col := range count(vis.W) {
+				x, y := vis.X+float32(col)*checkerDIP, vis.Y+float32(row)*checkerDIP
 				p.ImageRegion(tile, wui.Rect{}, wui.Rect{X: r.X + x, Y: r.Y + y, W: checkerDIP, H: checkerDIP}, wui.ImageOptions{})
 			}
 		}
