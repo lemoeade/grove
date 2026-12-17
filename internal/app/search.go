@@ -229,7 +229,6 @@ func (sm SearchMod) search(limit int, more bool) {
 // Searches 是开始过几次搜索（测试用它等"又搜了一次"）。
 func (s *SearchState) Searches() int { return s.gen.Count() }
 
-// stop 取消正在搜的那一次。
 // init 是新工作区里搜索的初值：没选中行，搜索编辑器每处前后 2 行。
 func (s *SearchState) init() { s.Sel, s.EditorLines = -1, 2 }
 
@@ -271,6 +270,7 @@ func (sm SearchMod) findReferencesByName(d *docs.Doc, word string) {
 	sm.SearchSubmitted()
 }
 
+// stop 取消正在搜的那一次。
 func (s *SearchState) stop() {
 	if s.cancel != nil {
 		s.cancel()
@@ -748,9 +748,6 @@ func (sm SearchMod) SearchInputs() SearchInputs {
 
 // SetSearchText 换掉搜索框里的字（⇧⏎ 换了行、多行的框里回车时界面拿到的整段字）；不搜，接着调 SearchEdited / SearchSubmitted。
 func (sm SearchMod) SetSearchText(text string) { sm.a.Ws.Search.Query.Text = text }
-
-// SetReplaceText 换掉替换框里的字。
-func (sm SearchMod) SetReplaceText(text string) { sm.a.Ws.Search.Replace = text }
 
 // SetReplacing 显示 / 收起替换那一行（搜索框左边的箭头）。
 func (sm SearchMod) SetReplacing(on bool) { sm.a.Ws.Search.Replacing = on }

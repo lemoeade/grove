@@ -123,12 +123,6 @@ type Panels struct {
 	OpenEditorsFolded bool    `json:"openEditorsFolded,omitempty"`
 }
 
-// SetPanels 把一个工作区记的布局 p 灌回 st，不合理的值换回默认。
-func (st *State) SetPanels(p *Panels) {
-	st.Panels = *p
-	st.Panels.Clamp()
-}
-
 // Layout 是编辑器组的拆分树：叶子是一组，记它的标签在 Session.Tabs 里的下标、当前是其中第几个、
 // 有没有键盘；否则是左右（Row）或上下分的两半，A 占 Ratio。只有一组时不记。
 type Layout struct {

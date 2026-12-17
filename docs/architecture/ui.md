@@ -126,7 +126,7 @@ A view function takes the state it reads, not the whole `*app.App`:
 
 - **State** comes as pointers or values: `set *workspace.Settings` (`a.W.Settings()`), `lay *workspace.Panels`
   (`a.W.Layout()`), `repos []*app.Repo`, and the module states through read accessors on `Window` / `Workspace`
-  (`TreeState()`, `HistState()`, `PaletteView()`, `SearchView()`, `NetView()`, `GitView()`, `ProbView()`, `Hooks()`,
+  (`HistState()`, `PaletteView()`, `SearchView()`, `NetView()`, `GitView()`, `Hooks()`,
   `FromMain()`). The accessors return pointers, so a binding that reads through them sees the current value on each beat;
   writing through them is still counted by `ui/state-writes`. State that can be replaced while the view stands (the current
   repository, the current tab) comes as a function (`current func() *app.Repo`). ui's own view state comes as

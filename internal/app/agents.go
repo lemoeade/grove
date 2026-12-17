@@ -41,14 +41,6 @@ type AgentState struct {
 	Pane      *TermPane
 }
 
-// Waited 是到 now 等了多久；不在等为 0。
-func (s AgentState) Waited(now time.Time) time.Duration {
-	if s.State != AgentWaiting {
-		return 0
-	}
-	return now.Sub(s.WaitSince)
-}
-
 // DefaultAgents 是默认认作 agent 的前台命令；设置里的「agent 命令」接在后面。
 var DefaultAgents = []string{"claude", "codex", "gemini", "aider", "opencode"}
 

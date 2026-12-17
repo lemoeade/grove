@@ -86,9 +86,6 @@ func TestWtAgent(t *testing.T) {
 	if a.Term().TabAgent(tab1) != AgentWaiting || a.Term().TabAgent(tab2) != AgentNone {
 		t.Fatalf("标签：%v %v", a.Term().TabAgent(tab1), a.Term().TabAgent(tab2))
 	}
-	if s := a.Term().WtAgent(r, b); s.Waited(clock.Add(time.Minute)) != time.Minute {
-		t.Fatalf("等了 %v", s.Waited(clock.Add(time.Minute)))
-	}
 
 	feed(p2, "\a") // 正看着的那一格响铃不算
 	if a.Term().PaneAgent(p2) != AgentNone {

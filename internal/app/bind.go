@@ -3,7 +3,6 @@ package app
 import (
 	"math"
 
-	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -123,9 +122,6 @@ func (w *Window) Hooks() *Host { return &w.Host }
 // FromMain 是 main 给的钩子（设置和关于窗口、日志目录、上次崩溃）。
 func (w *Window) FromMain() MainHooks { return w.Main }
 
-// TreeState 是文件树模块的状态。
-func (ws *Workspace) TreeState() *TreeState { return &ws.Tree }
-
 // HistState 是右栏历史面板的状态。
 func (ws *Workspace) HistState() *HistPanel { return &ws.Hist }
 
@@ -140,6 +136,3 @@ func (ws *Workspace) NetView() *NetJobs { return &ws.Net }
 
 // GitView 是 Git 栏的状态。
 func (ws *Workspace) GitView() *GitPanel { return &ws.Git }
-
-// ProbView 是检查报的问题。
-func (ws *Workspace) ProbView() *problems.State { return &ws.Probs }

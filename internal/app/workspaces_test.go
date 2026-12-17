@@ -376,10 +376,10 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	}
 
 	// 不合理的值换回默认
-	var bad workspace.State
-	bad.SetPanels(&workspace.Panels{Sidebar: true, SidebarMode: "x", SidebarW: 5, RightW: 2000, TermW: 300})
+	bad := workspace.Panels{Sidebar: true, SidebarMode: "x", SidebarW: 5, RightW: 2000, TermW: 300}
+	bad.Clamp()
 	if bad.SidebarMode != workspace.ModeFiles || bad.SidebarW != 0 || bad.RightW != 0 || bad.TermW != 300 || !bad.Sidebar {
-		t.Errorf("没换回默认：%+v", bad.Panels)
+		t.Errorf("没换回默认：%+v", bad)
 	}
 }
 
