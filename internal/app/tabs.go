@@ -418,12 +418,12 @@ func (em EdMod) KeepMine(d *docs.Doc) {
 }
 
 // Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（saveFormatted），
-// 格式化着的时候再按不另起。设置文档（settings.json）不写盘、不格式化：⌘S 是套用设置（applySettingsDoc）。
+// 格式化着的时候再按不另起，"格式化文档"跑着的跑完再存。设置文档（settings.json）不写盘、不格式化：⌘S 是套用设置（applySettingsDoc）。
 func (em EdMod) Save(d *docs.Doc) {
 	if d != nil && d.EditDoc != nil { // Diff 里改的：存的是那个文件
 		d = d.EditDoc
 	}
-	if d == nil || !d.Editable() || !d.Modified() || em.lsp().formatting(d) {
+	if d == nil || !d.Editable() || em.lsp().saveLater(d) || !d.Modified() { // 没改过的也先看：格式化可能正要改它
 		return
 	}
 	if d.Kind == docs.SettingsDoc {
@@ -1020,10 +1020,10 @@ func (em EdMod) hist() edHistDeps { return em.a.Hist() }
 
 // edLSPDeps 是编辑器模块用的语言服务模块方法。
 type edLSPDeps interface {
-	formatting(d *docs.Doc) bool
 	lspRelease(d *docs.Doc)
 	refactorClosed(d *docs.Doc)
 	saveFormatted(d *docs.Doc, done func(error))
+	saveLater(d *docs.Doc) bool
 }
 
 func (em EdMod) lsp() edLSPDeps { return em.a.LSP() }

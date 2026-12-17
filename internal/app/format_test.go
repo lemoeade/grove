@@ -240,6 +240,26 @@ func TestFormatOnSave(t *testing.T) {
 		t.Fatalf("点了覆盖：又问 %+v，磁盘 %q", a.Win().Confirming(), disk("a.go"))
 	}
 
+	// "格式化文档"跑着的时候按了保存：跑完接着存，不能什么都不说就不存
+	edit(d, "then save\n")
+	a.LSP().Format(d)
+	a.Ed().Save(d)
+	wait("格式化完", func() bool { return !FormatOf(d).Running })
+	wait("接着存", saved(d))
+	if !strings.HasSuffix(disk("a.go"), "then save\n") {
+		t.Fatalf("格式化文档时按的保存丢了：%q", disk("a.go"))
+	}
+	s.Formatters["Go"] = "sleep 0.2; tr a-z A-Z" // 没改过的文件也一样：格式化改了它，接着存
+	a.LSP().Format(d)
+	a.LSP().SaveEach()
+	wait("接着存没改过的", func() bool { return !FormatOf(d).Running && strings.HasSuffix(disk("a.go"), "THEN SAVE\n") })
+	s.Formatters["Go"] = "sleep 0.2; tr A-Z a-z" // 没按保存就不存
+	a.LSP().Format(d)
+	wait("只格式化", func() bool { return !FormatOf(d).Running })
+	if !d.Modified() || !strings.HasSuffix(disk("a.go"), "THEN SAVE\n") {
+		t.Fatalf("没按保存却存了：%q", disk("a.go"))
+	}
+
 	// 没有命令的语言照常存
 	s.Formatters["Go"] = FormatOff
 	edit(d, "plain\n")
