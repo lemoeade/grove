@@ -36,10 +36,16 @@ func logText(out string, err error) string {
 	return out
 }
 
+// onPaths 是只管这几个文件的 git 参数：args -- paths，路径照原样认（--literal-pathspecs）。不然名字里有 [ ] * ? 的
+// （app/[id]/page.tsx）当成通配，会连匹配上的别的文件一起暂存、丢弃、删除。
+func onPaths(paths []string, args ...string) []string {
+	return slices.Concat([]string{"--literal-pathspecs"}, args, []string{"--"}, paths)
+}
+
 // Stage 暂存（git add -A -- paths）。Git 栏里选中的那行因此挪走时选中停在它的下一行（markGitAfter）。
 func (om OpsMod) Stage(r *Repo, paths ...string) {
 	om.git().markGitAfter(r, paths)
-	om.RunOp(r, i18n.T("暂存"), append([]string{"add", "-A", "--"}, paths...)...)
+	om.RunOp(r, i18n.T("暂存"), onPaths(paths, "add", "-A")...)
 }
 
 // Unstage 取消暂存（git restore --staged -- paths）。选中同 Stage。
@@ -75,7 +81,7 @@ func (om OpsMod) Unstage(r *Repo, paths ...string) {
 		}
 	}
 	om.git().markGitAfter(r, paths)
-	om.RunOp(r, i18n.T("取消暂存"), append([]string{"restore", "--staged", "--"}, paths...)...)
+	om.RunOp(r, i18n.T("取消暂存"), onPaths(paths, "restore", "--staged")...)
 }
 
 // StageAll 暂存全部，包括未跟踪的。有冲突的文件时先问：暂存会把它们（连同冲突标记）标成已解决。
@@ -128,12 +134,12 @@ func (om OpsMod) Discard(r *Repo, ch git.Change) {
 	case ch.Kind == git.Unstaged:
 		om.a.AskDanger(i18n.Tf("丢弃 %s 的改动？", ch.Path), i18n.T("工作区里对它的修改会恢复成暂存区 / 上次提交的样子，不能撤销。"), i18n.T("丢弃"), func() {
 			om.git().markGitAfter(r, []string{ch.Path})
-			om.RunOp(r, i18n.T("丢弃改动"), "restore", "--", ch.Path)
+			om.RunOp(r, i18n.T("丢弃改动"), onPaths([]string{ch.Path}, "restore")...)
 		})
 	case ch.Kind == git.Untracked:
 		om.a.AskDanger(i18n.Tf("删除未跟踪的 %s？", ch.Path), i18n.T("它还没进过 Git，删了就找不回来。"), i18n.T("删除"), func() {
 			om.git().markGitAfter(r, []string{ch.Path})
-			om.RunOp(r, i18n.T("删除"), "clean", "-fdq", "--", ch.Path)
+			om.RunOp(r, i18n.T("删除"), onPaths([]string{ch.Path}, "clean", "-fdq")...)
 		})
 	}
 }
@@ -152,7 +158,7 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 	om.a.Ask(i18n.Tf("把子模块 %s 检出回记录的提交？", ch.Path),
 		i18n.Tf("会在子模块里检出父仓库记录的 %s（git submodule update），子模块的 HEAD 变成分离的；里面没提交的改动和未跟踪的文件不动。", git.Short(s.Head)),
 		i18n.T("检出"), func() {
-			om.RunOp(r, i18n.Tf("更新子模块 %s", ch.Path), "submodule", "update", "--", ch.Path)
+			om.RunOp(r, i18n.Tf("更新子模块 %s", ch.Path), onPaths([]string{ch.Path}, "submodule", "update")...)
 		})
 }
 
@@ -189,7 +195,7 @@ func (om OpsMod) DiscardAll(r *Repo) {
 	om.a.AskDanger(om.a.inRepo(r, i18n.Tn("丢弃 %d 项未暂存的改动？", n)), msg, i18n.T("丢弃"), func() {
 		om.RunOp(r, i18n.T("丢弃改动"), "restore", "--", ".")
 		if len(moved) > 0 {
-			om.RunOp(r, i18n.T("更新子模块"), append([]string{"submodule", "update", "--"}, moved...)...)
+			om.RunOp(r, i18n.T("更新子模块"), onPaths(moved, "submodule", "update")...)
 		}
 	})
 }

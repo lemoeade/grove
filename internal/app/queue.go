@@ -17,11 +17,11 @@ import (
 
 // Op（repo.Op）是排队的一条会改仓库的 git 命令，队列本身是 repo.OpQueue；这里是怎么跑：凭据提示、输出栏、提示。
 
-// opCmdLine 是输出栏里记的那行命令：遮掉地址里的凭据，并省掉防参数注入用的 --end-of-options 以保持显示简洁。
+// opCmdLine 是输出栏里记的那行命令：遮掉地址里的凭据，并省掉防参数注入、防通配用的选项以保持显示简洁。
 func opCmdLine(args []string) string {
 	shown := make([]string, 0, len(args))
 	for _, a := range args {
-		if a == "--end-of-options" || a == "--whitespace=nowarn" {
+		if a == "--end-of-options" || a == "--whitespace=nowarn" || a == "--literal-pathspecs" {
 			continue
 		}
 		shown = append(shown, a)

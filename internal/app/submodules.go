@@ -101,7 +101,7 @@ func (om OpsMod) InitSubmodule(r *Repo, p string) {
 	}
 	om.a.Ask(i18n.Tf("初始化并更新子模块 %s？", p),
 		i18n.T("会从 .gitmodules 里的地址克隆它（要联网，可能要一会儿），然后检出父仓库记录的那次提交。"), i18n.T("初始化并更新"), func() {
-			om.RunOp(r, i18n.Tf("初始化子模块 %s", p), "submodule", "update", "--init", "--", p)
+			om.RunOp(r, i18n.Tf("初始化子模块 %s", p), onPaths([]string{p}, "submodule", "update", "--init")...)
 		})
 }
 
@@ -115,7 +115,7 @@ func (om OpsMod) UpdateSubmodule(r *Repo, p string) {
 	om.a.Ask(i18n.Tf("把子模块 %s 更新到父仓库记录的提交？", p),
 		i18n.Tf("会在子模块里检出 %s。里面没提交的改动不会丢（挡着检出时 git 会停下），但子模块的 HEAD 会变成分离的。", git.Short(s.Head)),
 		i18n.T("更新"), func() {
-			om.RunOp(r, i18n.Tf("更新子模块 %s", p), "submodule", "update", "--", p)
+			om.RunOp(r, i18n.Tf("更新子模块 %s", p), onPaths([]string{p}, "submodule", "update")...)
 		})
 }
 
