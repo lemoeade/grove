@@ -179,7 +179,7 @@ Write operations are tested only on temporary repos created with `testutil.TempR
 built with git once per test process and written out from memory after that (`testutil/template.go`): git commands take
 about 10 ms each, and building every repo from scratch took over a third of the suite's time. Tests that
 read a real workspace (`TestStatusMatchesPorcelain`, `TestWorkbenchView`, `TestTerminalChineseAndVim`,
-`TestRepoMenuAddRemove`, `TestScreenshot`, `BenchmarkWorkspace`) are read-only and only run when
+`TestScreenshot`, `BenchmarkWorkspace`) are read-only and only run when
 `WORKBENCH_TEST_WS=<.code-workspace or directory>` is set; otherwise they skip. Before and after a read-only smoke test,
 `git status --porcelain=v2` / `git submodule status` / `HEAD` / `git stash list` must be identical.
 

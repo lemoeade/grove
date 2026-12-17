@@ -20,8 +20,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 这两个测试用用户的真实工作区，只读：git status / diff / log、ls-files，终端里只敲 pwd。
-
+// 用户的真实工作区，只读：git status / diff / log、ls-files，终端里只敲 pwd。
 // 整个窗口：5 个仓库都在文件树里、变更数和分支正确；Git 栏点变更开 Diff 标签，
 // 并排 / 统一、局部 / 全文能切；右栏读出历史；切仓库终端跟着切。
 func TestWorkbenchView(t *testing.T) {
@@ -129,18 +128,16 @@ func TestWorkbenchView(t *testing.T) {
 	testutil.WaitTerm(t, tt, activeTerm(t, a), "\n"+uitest.RepoRoot(repo), 15*time.Second)
 }
 
-// 右键菜单和仓库增删：移除后持久化、重开不再出现、恢复回到原位；
-// 添加子目录归到仓库根，重复的只选中，非 Git 目录报错。state.json 写在临时目录。
+// 右键菜单和仓库增删（三个临时仓库）：移除后持久化、重开不再出现、恢复回到原位；
+// 添加子目录归到仓库根，重复的只选中，不存在的目录报错，不是 Git 仓库的当普通文件夹加进来。
 func TestRepoMenuAddRemove(t *testing.T) {
-	if _, err := os.Stat(workspace.DefaultPath); err != nil {
-		t.Skip(err)
-	}
-	stateDir := t.TempDir()
-	a, tt, _ := newUI(t, workspace.DefaultPath, stateDir)
-	n := len(uitest.Repos(a))
-	if n < 2 {
-		t.Skipf("只有 %d 个仓库", n)
-	}
+	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
+	beta.Write("sub/x.txt", "x\n")
+	real := func(r *testutil.Repo) string { return git.RealPath(r.Root) } // git 报的根解开了符号链接（/var → /private/var）
+	ws := testutil.Workspace(t, real(alpha), real(beta), real(gamma))
+	stateDir := termState(t, false)
+	a, tt, _ := newUI(t, ws, stateDir)
+	const n = 3
 	tt.Frame()
 	victim := uitest.Repos(a)[1]
 
@@ -164,11 +161,12 @@ func TestRepoMenuAddRemove(t *testing.T) {
 	if !slices.Contains(uitest.HiddenRepos(a), uitest.RepoRoot(victim)) {
 		t.Errorf("工作区仓库移除后应记为隐藏: %v", uitest.HiddenRepos(a))
 	}
+	a.Flush()
 	data, _ := os.ReadFile(filepath.Join(stateDir, workspace.StateFile))
 	if !strings.Contains(string(data), uitest.RepoRoot(victim)) {
 		t.Errorf("state.json 没记下隐藏的仓库:\n%s", data)
 	}
-	if b, err := app.New(workspace.DefaultPath, stateDir); err != nil || len(uitest.Repos(b)) != n-1 {
+	if b, err := app.New(ws, stateDir); err != nil || len(uitest.Repos(b)) != n-1 {
 		t.Errorf("重开后应该还是 %d 个仓库: err=%v", n-1, err)
 	}
 
@@ -187,16 +185,8 @@ func TestRepoMenuAddRemove(t *testing.T) {
 		t.Errorf("恢复后 hidden 应为空: %v", uitest.HiddenRepos(a))
 	}
 
-	// 子目录归到仓库根，已在列表里的只选中（只跑 git rev-parse）。
-	sub := uitest.RepoRoot(victim)
-	if entries, err := os.ReadDir(uitest.RepoRoot(victim)); err == nil {
-		for _, e := range entries {
-			if e.IsDir() && !strings.HasPrefix(e.Name(), ".") {
-				sub = filepath.Join(uitest.RepoRoot(victim), e.Name())
-				break
-			}
-		}
-	}
+	// 子目录归到仓库根，已在列表里的只选中
+	sub := filepath.Join(real(beta), "sub")
 	if err := a.Repos().AddRepoDir(sub); err != nil {
 		t.Fatal(err)
 	}
