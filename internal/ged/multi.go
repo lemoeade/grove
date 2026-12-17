@@ -187,10 +187,9 @@ func (d *Diff) SetSelections(rs []Range, reveal bool) {
 	d.reveal = reveal && d.reveal
 }
 
-// noteSel 记下改之前的光标们（撤销选区变化用）：before 和现在不一样时压进 selUndo。
+// noteSel 记下改之前的光标们（撤销选区变化用）：before 和现在不一样时压进 selUndo；在旧的一边选的字不记。
 func (d *editLayer) noteSel(before []selection) {
-	now := append(slices.Clone(d.extra), d.sel)
-	if slices.Equal(now, before) {
+	if before[0].side != 1 || slices.Equal(d.snapSel(), before) {
 		return
 	}
 	d.selUndo = append(d.selUndo, before)

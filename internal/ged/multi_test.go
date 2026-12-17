@@ -461,3 +461,17 @@ func TestMultiCursorOverlap(t *testing.T) {
 		t.Errorf("同一行两个光标 CutToLineEnd 剪贴板 = %q，要 %q", copied, "cdef")
 	}
 }
+
+// 在 Diff 旧的一边选过字再回到新的一边：撤销选区变化退到新的一边上次的地方，不拿旧的一边的行号当新的。
+func TestUndoSelectionSkipsOldSide(t *testing.T) {
+	d, s := editState(t, "one\ntwo\nth|ree", "a.txt")
+	d.buf = s.Buf
+	d.lines[0] = []string{"other", "old", "lines", "here"}
+	press := func(side int, p pos) { received{InputEvent{Clicks: 1}, d, geom{}, s}.pressText(side, p) }
+	press(0, pos{3, 1})
+	press(1, pos{0, 1})
+	d.exec(editor.UndoSelection, d.sel.b, geom{h: 400, lh: 20}, s)
+	if got := editText(d); got != "one\ntwo\nth|ree" {
+		t.Errorf("得到 %q", got)
+	}
+}
