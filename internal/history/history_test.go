@@ -827,6 +827,33 @@ func TestRenameKeepsHistoryOnError(t *testing.T) {
 	})
 }
 
+// 记一条时 index 一时读不出来（EACCES、句柄用光）：不记、报错，不能当成没有历史、写一份只有这一条的新索引盖掉旧的。
+func TestRecordKeepsHistoryOnError(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root 读得了 0000 的文件")
+	}
+	s, c := newStore(t)
+	p := filepath.Join(t.TempDir(), "a.go")
+	for _, body := range []string{"a1", "a2"} {
+		s.Record(p, []byte(body), WhySave)
+		c.tick(time.Minute)
+	}
+	idx := filepath.Join(s.Dir, Key(p), indexName)
+	if err := os.Chmod(idx, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := s.Record(p, []byte("a3"), WhySave); ok || err == nil {
+		t.Errorf("index 读不出来还记了：%v %v", ok, err)
+	}
+	_ = os.Chmod(idx, 0o600)
+	if x := s.Load(p); whys(x) != "save,save" {
+		t.Fatalf("原来的两条没了：%+v", x.Entries)
+	}
+	if _, ok, err := s.Record(p, []byte("a3"), WhySave); !ok || err != nil || whys(s.Load(p)) != "save,save,save" {
+		t.Errorf("读得出来了照样记：%v %v %+v", ok, err, s.Load(p).Entries)
+	}
+}
+
 // TestCorruptIndex：读坏了的 index.json 要认得出来（Prune 据此删那个目录），和瞬时的 I/O 错误分得开。
 func TestCorruptIndex(t *testing.T) {
 	for _, raw := range []string{
