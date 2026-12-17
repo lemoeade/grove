@@ -252,7 +252,7 @@ func (l lspSettings) header(f settingField, name string, in func() app.LSPServer
 					return strings.Join(in.Langs, ", ")
 				}
 				return strings.Join(in().Exts, " ")
-			})).Style(s.FontSize(11), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Grow(1))
+			})).Style(s.FontSize(11), s.TextColor(t.TextMuted), oneLine(), s.Grow(1))
 			now := read(func() lspLine { return lspShortState(t, in()) })
 			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(11.5), s.TextColor(func() s.Color { return now.Get().color }), s.SingleLine(true), s.NoShrink(true))
 		})
@@ -302,7 +302,7 @@ func lspCaption(title, hint string) {
 	wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 		wui.Text(title).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
 		if hint != "" {
-			wui.Text(hint).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			wui.Text(hint).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), oneLine())
 		}
 	})
 }

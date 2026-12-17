@@ -176,7 +176,7 @@ func (sf *settingsForm) nav(set *workspace.Settings, more func(menu)) {
 	wui.Column().Style(s.Width(settingsNavW), s.NoShrink(true), s.Padding(12, 10), s.Gap(2), s.Background(toolFill(t, 0.025)),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(t.Border)).Children(func() {
 		wui.Row().Style(s.Gap(4), s.Align(s.Center), s.Margin(0, 0, 10, 0)).Children(func() {
-			box := settingsSearch(sf.query, i18n.T("搜索设置"), i18n.T("搜索设置")).Tooltip(i18n.T("在所有分组里找设置，名字、说明都算，中英文都行（⌘F）"))
+			box := filterBox(sf.query, i18n.T("搜索设置"), i18n.T("搜索设置")).Tooltip(i18n.T("在所有分组里找设置，名字、说明都算，中英文都行（⌘F）"))
 			sf.keep("search", box)
 			wui.Shortcut(wui.Cmd, wui.KeyF, func() { box.Focus() })
 			menuButton(iconButton(iconMore, i18n.T("更多"), func() {}), more)
@@ -187,11 +187,6 @@ func (sf *settingsForm) nav(set *workspace.Settings, more func(menu)) {
 			}
 		})
 	})
-}
-
-// settingsSearch 是设置窗口里的搜索框（侧栏顶上的、快捷键页的）：Esc 和右边的 × 清空，键盘留在框里。
-func settingsSearch(query *wui.Signal[string], label, placeholder string) wui.Element {
-	return wui.SearchField(query).Placeholder(placeholder).Label(label).Style(s.FontSize(sideSub), s.Grow(1), s.MinWidth(0))
 }
 
 // settingsNavRow 是设置侧栏的一行：图标和分组名，选中的照“选中行用淡底”画（淡底是强调色淡淡的一层，solid 是强调色的块），

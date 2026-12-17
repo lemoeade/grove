@@ -53,7 +53,7 @@ func (m *area) diffContent(k contentKey) {
 		m.gedDiff(d, func() bool { stage, unstage, discard := app.HunkOps(d); return stage || unstage || discard })
 		linesBar(m.ops, d)
 	default:
-		wui.Spacer().Style(style.Grow(1))
+		wui.Spacer()
 	}
 	diffFooter(m.ed.RepoOf, d)
 }
@@ -80,7 +80,7 @@ func (m *area) plainDiff(d *docs.Doc, sub func() string) (focus func()) {
 			m.diffConflict(d)
 			el = m.gedDiff(d, nil)
 		default:
-			wui.Spacer().Style(style.Grow(1))
+			wui.Spacer()
 		}
 	})
 	return func() {
@@ -123,9 +123,9 @@ func diffFooter(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) {
 			count(func() string { return fmt.Sprintf("+%d", st.Get().added) }, t.Success)
 			count(func() string { return fmt.Sprintf("−%d", st.Get().deleted) }, t.Danger)
 		})
-		wui.Text(func() string { return sides.Get().label }).Style(style.FontSize(10.5), style.TextColor(t.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).
+		wui.Text(func() string { return sides.Get().label }).Style(style.FontSize(10.5), style.TextColor(t.TextMuted), oneLine(), style.Shrink(1)).
 			Tooltip(func() string { return sides.Get().tip })
-		wui.Spacer().Style(style.Grow(1))
+		wui.Spacer()
 		wui.Show(func() bool { return hunk.Get() != "" }, func() {
 			wui.Text(hunk).Style(style.FontSize(10.5), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true))
 		})

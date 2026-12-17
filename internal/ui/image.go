@@ -175,7 +175,7 @@ func imageBar(actMD app.MDMod, cv *imgCanvas, d *docs.Doc, hex bool) {
 		rowButton(iconMinus, i18n.T("缩小"), i18n.T("缩小（-，或按住 ⌥ 滚动、双指捏合）"), then(func() { cv.step(false) }))
 		rowButton(iconPlus, i18n.T("放大"), i18n.T("放大（=，或按住 ⌥ 滚动、双指张开）"), then(func() { cv.step(true) }))
 		wui.Text(func() string { return zoomLabel(cv.shown()) }).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, 0, 6))
-		wui.Spacer().Style(style.Grow(1))
+		wui.Spacer()
 		if hex {
 			when(func() bool { return actMD.CanHex(d) }, func() {
 				textButton(i18n.T("十六进制"), app.Tip(i18n.T("以十六进制查看"), "view.hex"), func() { actMD.SetHex(d, true) })

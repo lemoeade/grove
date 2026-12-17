@@ -91,7 +91,7 @@ func peekHead(act app.EdMod, d *docs.Doc, vm *wui.Memo[peekVM], ct *ged.Theme) {
 		wui.Text("·").Style(num, s.TextColor(s.Palette.TextMuted))
 		wui.Text(func() string { h := vm.Get().h; return "−" + strconv.Itoa(h.OldEnd-h.OldStart) }).Style(num, s.TextColor(ct.Deleted))
 		wui.Text(func() string { h := vm.Get().h; return "+" + strconv.Itoa(h.NewEnd-h.NewStart) }).Style(num, s.TextColor(ct.Added))
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		toolButton(iconChevronUp, i18n.T("上一处改动"), func() bool { return !act.CanStepPeek(-1) }, func() { act.PeekStep(-1) })
 		toolButton(iconChevron, i18n.T("下一处改动"), func() bool { return !act.CanStepPeek(1) }, func() { act.PeekStep(1) })
 		never := func() bool { return false }

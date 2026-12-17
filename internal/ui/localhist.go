@@ -64,7 +64,7 @@ func localClock(on func() bool) {
 // localBody 是本地行的内容：标题和第二行"5 分钟前 · 1.2 KB"、右端"本地"胶囊。
 func localBody(e lhist.Entry, on func() bool) {
 	wui.Column().Style(style.Gap(3), style.Grow(1), style.MinWidth(0)).Children(func() {
-		wui.Text(app.LocalTitle(e)).Style(style.FontSize(bodyFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Tooltip(e.From)
+		wui.Text(app.LocalTitle(e)).Style(style.FontSize(bodyFont), style.FontWeight(500), oneLine()).Tooltip(e.From)
 		wui.Text(read(func() string { followAgo(e.Time()); return app.LocalMeta(e) })).Style(style.FontSize(10.5), mutedText(on), style.SingleLine(true)).
 			Tooltip(e.Time().Local().Format("2006-01-02 15:04:05"))
 	})

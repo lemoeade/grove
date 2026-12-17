@@ -90,7 +90,7 @@ func (tb *titleItems) wsButton() {
 		style.Hover(style.Background(toolFill(theme(), 0.06))))
 	b.Children(func() {
 		wui.Icon(iconLayers).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted))
-		wui.Text(name).Style(style.FontSize(bodyFont), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
+		wui.Text(name).Style(style.FontSize(bodyFont), style.FontWeight(600), oneLine(), style.Margin(0, 0, textNudge, 0))
 		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 	})
 	menuButton(b, func(m menu) { tb.menus.wsMenu(m) })
@@ -216,7 +216,7 @@ func crumb(text, label string, last bool, ready func()) wui.Element {
 		}
 	}))
 	return b.Children(func() {
-		wui.Text(text).Label(label).Style(style.FontSize(barFont), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
+		wui.Text(text).Label(label).Style(style.FontSize(barFont), style.TextColor(color), oneLine(), style.Margin(0, 0, textNudge, 0))
 	})
 }
 
@@ -415,7 +415,7 @@ func (tb *titleItems) branchButton(r *app.Repo) {
 				return r.Status.Branch + "  " + s
 			}
 			return r.Status.Branch
-		})).Style(style.FontSize(11), style.FontWeight(weight), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
+		})).Style(style.FontSize(11), style.FontWeight(weight), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 0))
 		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 	})
 	menuButton(b, func(m menu) { tb.menus.branchMenu(m, r) })
@@ -472,7 +472,7 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	r := at.repo
 	if r == nil || at.rel == "" {
 		kind()
-		wui.Text(at.tip).Style(style.FontSize(barFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Margin(0, 0, textNudge, 4)).Tooltip(at.tip)
+		wui.Text(at.tip).Style(style.FontSize(barFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 4)).Tooltip(at.tip)
 		return
 	}
 	dirs, file := at.parts()

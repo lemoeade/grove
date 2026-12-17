@@ -67,7 +67,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 			chevron(iconRow, func() bool { return p.git.GitOpen(r) }, r.Name, s.TextColor(t.TextMuted), func() { p.git.ToggleGitRepo(r) })
 			repoDot(p.wsp, r, nil)
 		})
-		wui.Text(r.Name).Style(s.FontSize(repoFont()), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.TextColor(func() s.Color {
+		wui.Text(r.Name).Style(s.FontSize(repoFont()), s.FontWeight(600), oneLine(), s.Shrink(1), s.TextColor(func() s.Color {
 			switch h := h.Get(); {
 			case h.plain:
 				return t.TextMuted
@@ -85,7 +85,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		})
 		headCount(iconArchive, "%s 条贮藏", func() int { return h.Get().stashes })
 		headCount(iconWorktree, "%s 个工作树", func() int { return h.Get().wt })
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		when(func() bool { return repoBusy(r) }, func() { queueButton(p.wsp.NetView(), p.ops, r) }, func() { headStatus(r, func() bool { return h.Get().open }) })
 		wui.Show(func() bool { return h.Get().ready }, func() { p.headSync(r) })
 	})
@@ -102,7 +102,7 @@ func (p *gitPanel) headBranch(r *app.Repo) {
 	b := wui.ButtonBase().Label(tip).Tooltip(tip).Style(s.Gap(3), s.Align(s.Center), s.MinWidth(iconInline), s.Shrink(1000), s.Padding(1, 3), s.Margin(0, -3),
 		s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(toolFill(t, 0.08)))).Children(func() {
 		wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted), s.NoShrink(true))
-		wui.Text(read(func() string { return r.Status.Branch })).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		wui.Text(read(func() string { return r.Status.Branch })).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), oneLine())
 	})
 	menuButton(b, func(m menu) { p.menus.branchMenu(m, r) })
 }
@@ -226,7 +226,7 @@ func (p *gitPanel) ongoingRow(r *app.Repo) {
 	wui.Column().Style(s.Padding(6, 10), s.Gap(4), s.Background(t.Warning.Alpha(0.12)), s.BorderWidth(1, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
 		wui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(t.Warning))
-			wui.Text(read(func() string { return app.OngoingTitle(r) })).Style(s.FontSize(sideFont()), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+			wui.Text(read(func() string { return app.OngoingTitle(r) })).Style(s.FontSize(sideFont()), s.FontWeight(600), oneLine(), s.Grow(1))
 		})
 		wui.Row().Style(s.Gap(6), s.Wrap(true), s.Padding(0, 0, 0, indent)).Children(func() {
 			onto := read(func() string {

@@ -258,7 +258,7 @@ func complRowView(font wui.Font, r complRow) {
 	t := theme()
 	wui.Text(completionMark(r.kind)).Style(s.Font(font.Family), s.FontSize(t.FontSize-2), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Width(16), s.NoShrink(true))
 	wui.Text(r.label).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
-	wui.Text(r.detail).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+	wui.Text(r.detail).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), oneLine(), s.Grow(1))
 }
 
 // docInfo 是选中的那项的说明（语言服务器给的才有）。

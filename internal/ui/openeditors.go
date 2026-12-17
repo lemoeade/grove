@@ -115,7 +115,7 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 		wui.Show(func() bool { return detail.Get() != "" }, func() { // 地方不够先缩它
 			wui.Text(detail).Style(style.FontSize(sideSub), mutedText(on), oneLine(), style.Shrink(100), style.Margin(0, 0, textNudge, 0))
 		})
-		wui.Spacer().Style(style.Grow(1))
+		wui.Spacer()
 		tabClose(t.ed.CloseDoc, d, func() bool { return false }, hover.Get)
 	})
 }

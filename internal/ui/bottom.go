@@ -133,7 +133,7 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 			}
 		}).Role(wui.RoleNone).Children(func() {
 			wui.Show(func() bool { return title.Get() != "" }, func() {
-				wui.Text(title).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Margin(0, 0, 0, 6))
+				wui.Text(title).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), oneLine(), s.Margin(0, 0, 0, 6))
 			})
 		})
 		remake(func() int { return b.win.BottomTab }, func(which int) {
@@ -518,8 +518,8 @@ func (v *termView) exitedBar(p *app.TermPane) {
 	wui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Padding(6, 6, 6, 10), s.Gap(4), s.Align(s.Center), s.Radius(8),
 		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat()).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted))
-		wui.Text(msg).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0)).Tooltip(msg)
-		gap()
+		wui.Text(msg).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Text), oneLine()).Tooltip(msg)
+		wui.Spacer()
 		iconAction(iconRefresh, i18n.T("重新启动"), i18n.T("重新启动终端"), nil, s.Color{}, func() { v.term.RestartPane(v.r, p) })
 		iconAction(iconClose, i18n.T("关闭"), i18n.T("关闭终端"), nil, s.Color{}, func() { v.term.ClosePane(v.r, v.tab, p) })
 	})
@@ -597,7 +597,7 @@ func logEntry(e app.LogEntry) {
 			if e.Repo != "" {
 				wui.Text(e.Repo).Style(s.FontSize(10.5), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
 			}
-			wui.Text(e.Title).Style(s.Font(mono()), s.FontSize(11.5), s.FontWeight(600), s.TextColor(title), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			wui.Text(e.Title).Style(s.Font(mono()), s.FontSize(11.5), s.FontWeight(600), s.TextColor(title), oneLine())
 		})
 		if e.Text != "" {
 			wui.Text(e.Text).Style(s.Font(mono()), s.FontSize(11), s.TextColor(body))

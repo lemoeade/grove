@@ -117,7 +117,7 @@ func rebaseRow(actOps app.OpsMod, p *docs.RebasePlan, hash string, locked *wui.M
 			wui.Text(func() string { return strconv.Itoa(st.Get().i + 1) }).Style(s.Font(mono()), s.FontSize(11), mutedText(on), s.Width(20), s.NoShrink(true))
 			rebaseAction(actOps.SetRebaseAction, p, hash, st, locked)
 			wui.Text(cm.Short).Style(s.Font(mono()), s.FontSize(11), onAccentText(on, theme().TextMuted), s.SingleLine(true), s.NoShrink(true))
-			wui.Text(cm.Subject).Style(s.FontSize(bodyFont), s.FontWeight(500), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0), s.Dynamic(func() s.Attr {
+			wui.Text(cm.Subject).Style(s.FontSize(bodyFont), s.FontWeight(500), oneLine(), s.Grow(1), s.Dynamic(func() s.Attr {
 				if st.Get().x == docs.RebaseDrop {
 					return s.Of(s.Strikethrough(true), mutedText(on))
 				}
@@ -221,7 +221,7 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, p *docs.RebasePl
 		wui.Row().Style(s.Padding(5, 10), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Background(bg),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
 			wui.Icon(iconRebase).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted))
-			wui.Text(n.text).Style(s.FontSize(11.5), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0)).Tooltip(n.text)
+			wui.Text(n.text).Style(s.FontSize(11.5), oneLine(), s.Grow(1)).Tooltip(n.text)
 		})
 	})
 }
@@ -229,7 +229,7 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, p *docs.RebasePl
 // rebaseFooter 是向导底下一栏：几个提交变几个、推送过几个、要不要自动贮藏，"开始变基 / 重置 / 关闭"。
 func rebaseFooter(actEd app.EdMod, actOps app.OpsMod, d *docs.Doc, p *docs.RebasePlan) {
 	t := theme()
-	line := s.Of(s.FontSize(11), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+	line := s.Of(s.FontSize(11), oneLine())
 	wui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border)).Children(func() {
 		wui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
 			wui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {

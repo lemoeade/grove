@@ -63,8 +63,8 @@ func linesBar(actOps app.OpsMod, d *docs.Doc) {
 		wui.Row().Style(style.Padding(4, 10), style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.Background(bannerFill(theme())),
 			style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 			wui.Text(func() string { return i18n.Tn("选中 %d 行", n.Get()) }).Style(style.FontSize(11.5), style.FontWeight(600), style.SingleLine(true), style.NoShrink(true))
-			wui.Text(i18n.T("⇧ 点行号扩大选择")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
-			wui.Spacer().Style(style.Grow(1))
+			wui.Text(i18n.T("⇧ 点行号扩大选择")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), oneLine())
+			wui.Spacer()
 			remake(func() hunkOps { return hunkOpsOf(d) }, func(o hunkOps) { linesButtons(actOps, d, o) })
 			iconAction(iconClose, i18n.T("取消选择"), i18n.T("取消选中的行（Esc）"), nil, style.Color{}, clearSel)
 		})

@@ -108,7 +108,7 @@ func pathLabel(ch git.Change, on func() bool, size float32) {
 	if strings.HasSuffix(ch.Path, "/") {
 		base += "/"
 	}
-	wui.Text(base).Style(s.FontSize(size), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+	wui.Text(base).Style(s.FontSize(size), oneLine(), s.Shrink(1))
 	if ch.Sub != "" {
 		tip := i18n.T("子模块：父仓库里记的是它的一次提交")
 		if sub := git.SubText(ch.Sub); sub != "" {
@@ -121,7 +121,7 @@ func pathLabel(ch git.Change, on func() bool, size float32) {
 		rest = "← " + ch.Orig
 	}
 	if rest == "" {
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		return
 	}
 	// 裁在一个盒子里：一点地方都不剩时 Text 还会画出一个"…"，跟在截断的文件名后面成了两个
@@ -133,7 +133,7 @@ func pathLabel(ch git.Change, on func() bool, size float32) {
 				return rest
 			}
 			return midDir(rest, room.Get().Width)
-		}).Style(s.FontSize(sideSub), mutedText(on), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		}).Style(s.FontSize(sideSub), mutedText(on), oneLine(), s.Shrink(1))
 	})
 }
 

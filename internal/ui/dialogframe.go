@@ -158,7 +158,7 @@ func dlgHint(parts ...string) {
 	wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
 		for i, s := range parts {
 			if i%2 == 1 {
-				wui.Text(s).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+				wui.Text(s).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), oneLine())
 				continue
 			}
 			k := wui.Text(s).Style(style.TextColor(style.Palette.TextMuted), style.Padding(0, 4), style.Radius(4), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.NoShrink(true))
@@ -239,7 +239,7 @@ func dlgInput(in *wui.TextInputElement) *wui.TextInputElement {
 
 // dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，一行放不下截断。
 func dlgCommand[V wui.StringValue](s V) {
-	wui.Text(s).Style(style.Font(mono()), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Background(style.Palette.Text.Alpha(0.05)), style.Radius(6), style.Padding(5, 8), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0)).Tooltip(s)
+	wui.Text(s).Style(style.Font(mono()), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Background(style.Palette.Text.Alpha(0.05)), style.Radius(6), style.Padding(5, 8), oneLine()).Tooltip(s)
 }
 
 // dialogOpen 是一个开着的对话框的 open：它在应用的栈里（Dialogs）才建，所以一开始就是真；Esc、点遮罩把它置假时跑

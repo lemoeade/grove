@@ -98,7 +98,7 @@ func (p *gitPanel) vsCommitRow(r *app.Repo, input func()) {
 			return ""
 		})
 		wui.Show(func() bool { return hint.Get() != "" }, func() {
-			wui.Text(hint).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+			wui.Text(hint).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), oneLine())
 		})
 	})
 }
@@ -140,7 +140,7 @@ func (p *gitPanel) commitButton(r *app.Repo, why *wui.Memo[string], fullWidth bo
 			return
 		}
 		wui.Icon(iconTick).Style(s.FontSize(iconRow))
-		wui.Text(label).Style(s.FontSize(bodyFont), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Margin(0, 0, textNudge, 0))
+		wui.Text(label).Style(s.FontSize(bodyFont), oneLine(), s.Margin(0, 0, textNudge, 0))
 	})
 	if fullWidth {
 		b.Style(s.Grow(1), s.MinWidth(0), s.Gap(6))
@@ -172,7 +172,7 @@ func (p *gitPanel) commitIdle(r *app.Repo) {
 	b := wui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.Cursor(s.CursorText)).
 		Label(i18n.Tf("提交 %s 的改动…", r.Name)).Tooltip(i18n.T("写提交信息；没有已暂存的文件时提交全部改动")).
 		OnClick(func() { p.git.OpenCommit(r) }).Children(func() {
-		wui.Text(commitPlaceholder()).Style(s.FontSize(sideFont()), s.TextColor(theme().TextMuted.Alpha(0.7)), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		wui.Text(commitPlaceholder()).Style(s.FontSize(sideFont()), s.TextColor(theme().TextMuted.Alpha(0.7)), oneLine())
 	})
 	ctxMenu(b, func(m menu) { p.commitBoxMenu(m, r) })
 }
@@ -260,8 +260,8 @@ func commitHint(r *app.Repo) string {
 // commitFoot 是框底下那一条：左边 commitHint，右边是提交分裂按钮（commitSplitButton）。
 func (p *gitPanel) commitFoot(r *app.Repo) {
 	wui.Row().Style(s.Padding(0, commitInset, commitInset, commitPadX), s.Gap(6), s.Align(s.Center)).Children(func() {
-		wui.Text(read(func() string { return commitHint(r) })).Style(s.FontSize(sideSub), s.TextColor(theme().TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-		wui.Spacer().Style(s.Grow(1))
+		wui.Text(read(func() string { return commitHint(r) })).Style(s.FontSize(sideSub), s.TextColor(theme().TextMuted), oneLine(), s.Shrink(1))
+		wui.Spacer()
 		p.commitSplitButton(r, false)
 	})
 }

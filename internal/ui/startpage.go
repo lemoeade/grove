@@ -168,7 +168,7 @@ func (p *startView) changesOfRepos() {
 			wui.Text(read(func() string { return r.Name })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.SingleLine(true))
 			wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted))
 			wui.Text(read(func() string { return r.Status.Branch })).Style(small, s.Ellipsis("…"), s.MinWidth(0))
-			wui.Spacer().Style(s.Grow(1))
+			wui.Spacer()
 			wui.Text(read(func() string { return changeSummary(r.Status) })).Style(small)
 		})
 		p.rows(wui.NewMemoFunc(func() (out []startItem) {
@@ -273,7 +273,7 @@ func (p *startView) row(it startItem) {
 		wui.Icon(iconBranch).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted), s.NoShrink(true))
 		wui.Text(read(func() string { return treeName(it) })).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 		wui.Text(it.r.Name).Style(small)
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		wui.Text(read(func() string { return treeState(it) })).Style(small)
 	}
 }
@@ -307,9 +307,9 @@ func startFile(set *workspace.Settings, rel string) {
 	}
 	wui.Text(name).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 	if dir := path.Dir(clean); dir != "." {
-		wui.Text(dir).Style(s.FontSize(11.5), s.TextColor(theme().TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
+		wui.Text(dir).Style(s.FontSize(11.5), s.TextColor(theme().TextMuted), oneLine())
 	}
-	wui.Spacer().Style(s.Grow(1))
+	wui.Spacer()
 }
 
 // startLink 是起始页底下的一个文字链接（图标 + 字，悬停加深）。

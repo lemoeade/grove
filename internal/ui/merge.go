@@ -37,7 +37,7 @@ func mergeBar(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
 
 // mergeDone 是冲突标记都处理完了时的条。
 func mergeDone(actOps app.OpsMod, d *docs.Doc) {
-	wui.Text(i18n.T("冲突标记都处理完了")).Style(s.FontSize(11.5), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.MinWidth(0))
+	wui.Text(i18n.T("冲突标记都处理完了")).Style(s.FontSize(11.5), oneLine(), s.Grow(1))
 	iconAction(iconCheck, i18n.T("标记为已解决"), i18n.T("保存并 git add：这个文件的冲突算解决了；冲突都解决了就在 Git 栏的横幅上继续"), nil, s.Color{}, func() { actOps.MarkResolved(d) })
 }
 
@@ -63,7 +63,7 @@ func mergeButtons(actOps app.OpsMod, d *docs.Doc, count func() int) {
 	})
 	rowButton(iconChevronUp, i18n.T("上一处冲突"), app.Tip(i18n.T("上一处冲突"), "merge.prev"), func() { actOps.GoToConflict(d, -1) })
 	rowButton(iconChevron, i18n.T("下一处冲突"), app.Tip(i18n.T("下一处冲突"), "merge.next"), func() { actOps.GoToConflict(d, 1) })
-	wui.Spacer().Style(s.Grow(1))
+	wui.Spacer()
 	iconAction(iconChevronsUp, i18n.T("全部用我的"), i18n.T("每处冲突都留下我们这边，先问一声"), nil, ours, all(docs.TakeOurs))
 	iconAction(iconChevronsDn, i18n.T("全部用他们的"), i18n.T("每处冲突都留下他们那边，先问一声"), nil, theirs, all(docs.TakeTheirs))
 }

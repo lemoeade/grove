@@ -57,7 +57,7 @@ func (p *gitPanel) gitHead() {
 		wui.Show(func() bool { return total.Get() > 0 }, func() {
 			wui.Text(func() string { return strconv.Itoa(total.Get()) }).Style(s.FontSize(sideTitle()), s.TextColor(muted.Alpha(0.7)), s.Margin(0, 0, 0, 4))
 		})
-		wui.Spacer().Style(s.Grow(1))
+		wui.Spacer()
 		when(p.git.AllGitOpen, func() {
 			iconButton(iconCollapseAll, i18n.T("收起所有仓库"), func() { p.git.SetAllGitOpen(false) })
 		}, func() {
@@ -358,8 +358,8 @@ func foldHeader(el wui.Element, title string, count func() int, open func() bool
 			mark()
 		}
 		wui.Text(title).Style(s.FontSize(sideSub), s.FontWeight(600), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true))
-		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(sideSub), s.TextColor(muted.Alpha(0.7)), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
-		wui.Spacer().Style(s.Grow(1))
+		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(sideSub), s.TextColor(muted.Alpha(0.7)), oneLine(), s.Shrink(1))
+		wui.Spacer()
 		if actions != nil {
 			actions()
 		}

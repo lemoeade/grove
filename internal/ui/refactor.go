@@ -253,8 +253,8 @@ func (m *area) refactorHead(it refactorItem, narrow func() bool, fold func()) {
 		if it.r != nil {
 			repoDot(m.wsp, it.r, nil)
 		}
-		wui.Text(it.repo).Style(style.FontSize(noteFont), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
-		wui.Spacer().Style(style.Grow(1))
+		wui.Text(it.repo).Style(style.FontSize(noteFont), style.FontWeight(600), oneLine(), style.Shrink(1))
+		wui.Spacer()
 		pill(func() string {
 			if narrow() {
 				return strconv.Itoa(it.n)
@@ -273,13 +273,13 @@ func refactorFileRow(m *area, f app.RefactorFile, on, narrow, tiny func() bool) 
 	small := style.Of(style.FontSize(11), mutedText(on), style.SingleLine(true))
 	el.Children(func() {
 		fileGlyph(m.win.Settings(), base, on).Style(style.NoShrink(true))
-		wui.Text(base).Style(style.FontSize(bodyFont), onAccentText(on, theme().Text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.MaxWidth(160))
+		wui.Text(base).Style(style.FontSize(bodyFont), onAccentText(on, theme().Text), oneLine(), style.Shrink(1), style.MaxWidth(160))
 		if dir != "" {
 			wui.Show(func() bool { return !narrow() }, func() {
 				wui.Text(strings.TrimSuffix(dir, "/")).Style(small, style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1000))
 			})
 		}
-		wui.Spacer().Style(style.Grow(1))
+		wui.Spacer()
 		wui.Show(func() bool { return !tiny() }, func() {
 			wui.Text(strconv.Itoa(f.N)).Style(small, style.NoShrink(true))
 		})

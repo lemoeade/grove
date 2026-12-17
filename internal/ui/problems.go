@@ -35,7 +35,7 @@ func (b *bottomPanel) problemsHeader() {
 		return ""
 	})
 	wui.Show(func() bool { return running.Get() != "" }, func() {
-		wui.Text(running).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.Margin(0, 6, 0, 0))
+		wui.Text(running).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), oneLine(), style.Shrink(1), style.Margin(0, 6, 0, 0))
 	})
 	toolButton(iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), func() bool {
 		cur := b.ed.CurrentDoc()
@@ -102,14 +102,14 @@ func problemRows(set *workspace.Settings, ws *wsView, sel func() *int, actProbs 
 	list := wui.List(rows, probRow.key, func(it probRow, r wui.ListRow) {
 		q := it.q
 		on := lk.on(r)
-		muted := onColor(on, t.TextMuted, t.AccentText.Alpha(0.75))
+		muted := mutedText(on)
 		ic, col := sevIcon(t, q.Sev)
 		r.Element().Tooltip(q.Msg).OnClick(func() { actProbs.OpenProblem(q, false) }) // 点已经选着的那行也再开一次
 		lk.row(r, func() {
 			wui.Row().Style(style.Padding(3, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 				wui.Icon(ic).Style(style.FontSize(iconRow), onAccentText(on, col), style.NoShrink(true))
-				wui.Text(it.place).Style(style.FontSize(11), muted, style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.NoShrink(true), style.MaxWidth(360))
-				wui.Text(q.Msg).Style(style.FontSize(noteFont), onAccentText(on, t.Text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Grow(1), style.Basis(0))
+				wui.Text(it.place).Style(style.FontSize(11), muted, oneLine(), style.NoShrink(true), style.MaxWidth(360))
+				wui.Text(q.Msg).Style(style.FontSize(noteFont), onAccentText(on, t.Text), oneLine(), style.Grow(1), style.Basis(0))
 				if q.Source != "" {
 					wui.Text(q.Source).Style(style.FontSize(10.5), muted, style.SingleLine(true), style.NoShrink(true))
 				}

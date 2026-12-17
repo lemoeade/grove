@@ -230,7 +230,7 @@ func reposStatus(sum func() reposSum, open func()) {
 			Label(func() string { return i18n.Tf("所有仓库：%s", v.Get().line()) }).
 			Tooltip(func() string { return v.Get().tip }).OnClick(open).Children(func() {
 			wui.Show(func() bool { return v.Get().text != "" }, func() {
-				wui.Text(func() string { return v.Get().text }).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+				wui.Text(func() string { return v.Get().text }).Style(style.FontSize(10.5), style.FontWeight(500), oneLine(), style.Shrink(1))
 			})
 			wui.Show(func() bool { return v.Get().bad != "" }, func() {
 				wui.Text(func() string { return v.Get().bad }).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(style.Palette.Danger), style.SingleLine(true), style.NoShrink(true))

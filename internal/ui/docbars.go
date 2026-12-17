@@ -18,7 +18,7 @@ func docBanner[V wui.StringValue](padY float32, bg style.Color, ic *wui.SVG, icC
 	wui.Row().Style(style.Padding(padY, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(bg),
 		style.BorderColor(theme().Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconRow), style.TextColor(icCol))
-		wui.Text(msg).Style(style.FontSize(11.5), style.TextColor(msgCol), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+		wui.Text(msg).Style(style.FontSize(11.5), style.TextColor(msgCol), oneLine(), style.Grow(1))
 		if right != nil {
 			right()
 		}

@@ -335,7 +335,7 @@ func (m *area) textContent(d *docs.Doc, readOnly bool, focused func() bool) {
 // 在那之前只占满、露出编辑区的底（预览标签换文件时不先闪转圈）。
 func loadingSlow(d *docs.Doc) {
 	when(func() bool { return d.SlowLoad }, loading)
-	wui.Spacer().Style(style.Grow(1))
+	wui.Spacer()
 }
 
 // termContent 是编辑器区的终端标签：和底栏同一套分屏树（termView），切到这个标签时键盘给它有键盘的那一格。

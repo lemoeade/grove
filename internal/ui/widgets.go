@@ -62,6 +62,11 @@ const (
 	bodyFont = 12.5 // 对话框、设置、关于、起始页、面板里列表行的标题和正文、输入框、下拉、按钮；标题栏上的工作区名
 )
 
+// oneLine 是放不下时从尾巴截断的一行字。
+func oneLine() style.Attr {
+	return style.Of(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+}
+
 // 阴影配方：el.Style(shadowXxx())。
 // 卡片和分段（贴着底的一层）最轻，浮条、提示、菜单、对话框一层比一层重。
 func shadow(y, blur float32, c style.Color) style.Attr {
@@ -349,7 +354,7 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 					if sg.icon != nil {
 						wui.Icon(sg.icon).Style(style.FontSize(iconRow))
 					}
-					wui.Text(sg.label).Style(style.FontSize(barFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
+					wui.Text(sg.label).Style(style.FontSize(barFont), style.FontWeight(500), oneLine())
 				})
 			})
 		}
@@ -420,7 +425,7 @@ func focusBar() {
 
 // panelTabText 是卡片头标签里的标题：barFont / 500、单行，长了省略（最多 panelTabMaxW 宽）。
 func panelTabText[V wui.StringValue](s V) wui.Element {
-	return wui.Text(s).Style(style.FontSize(barFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.MaxWidth(panelTabMaxW), style.Margin(0, 0, textNudge, 0))
+	return wui.Text(s).Style(style.FontSize(barFont), style.FontWeight(500), oneLine(), style.MaxWidth(panelTabMaxW), style.Margin(0, 0, textNudge, 0))
 }
 
 // panelTabMaxW 是标签标题最宽多少，长名字省略。

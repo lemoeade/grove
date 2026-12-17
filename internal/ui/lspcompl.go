@@ -85,11 +85,11 @@ func edComplRichRow(font wui.Font, r complRow) {
 	wui.Text(mark).Style(s.Font(font.Family), s.FontSize(t.FontSize-2), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true), s.Width(16), s.NoShrink(true))
 	wui.Text(r.label).Style(s.Font(font.Family), s.FontSize(font.Size), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(edComplLabelMax), name)
 	if in.LabelDetail != "" {
-		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
 	}
-	wui.Spacer().Style(s.Grow(1))
+	wui.Spacer()
 	if detail != "" {
-		wui.Text(detail).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1))
+		wui.Text(detail).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
 	}
 }
 
