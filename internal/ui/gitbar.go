@@ -469,11 +469,7 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 			p.menus.chosenChangeMenu(m, rows)
 			return
 		}
-		label := i18n.T("展开")
-		if open() {
-			label = i18n.T("收起")
-		}
-		m.Item(label).Do(toggle)
+		m.Item(foldLabel(open())).Do(toggle)
 		m.Separator()
 		p.menus.changeMenu(m, r, ch)
 	})

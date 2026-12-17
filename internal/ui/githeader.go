@@ -194,7 +194,7 @@ func (p *gitPanel) headSync(r *app.Repo) {
 		p.app.UseRepo(r)
 		p.ops.Push(r)
 	})
-	ctxMenu(push, func(m menu) { pushMenu(p.ops.PushForce, p.ops.Sync, m, r) })
+	ctxMenu(push, func(m menu) { pushMenu(p.ops, m, r) })
 }
 
 // syncButton 是段头右边的拉取 / 推送按钮（midToolSize 见方）：busy（这个仓库的这条在跑或在排队）时图标换成转圈。

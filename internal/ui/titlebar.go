@@ -313,7 +313,7 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 			wui.Spinner()
 			return
 		}
-		when(func() bool { return r.Running() != nil || len(r.Ops.Queue) > 0 }, func() { queueButton(tb.wsp.NetView(), tb.ops, r) })
+		when(func() bool { return repoBusy(r) }, func() { queueButton(tb.wsp.NetView(), tb.ops, r) })
 		if s.flat { // 普通文件夹：灰的"无 Git"、点不了，git 按钮都灰着
 			off := func() bool { return true }
 			chip(iconBranch, i18n.T("无 Git"), style.Palette.TextMuted, style.Palette.Text.Alpha(0.06)).Style(style.Margin(0, 4, 0, 0)).
@@ -334,7 +334,7 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 		}), func() bool { return app.FetchWhy(r) != "" }, func() { tb.ops.Fetch(r) })
 		toolButton(iconPull, func() string { return sync.Get().pullTip }, func() bool { return sync.Get().pullOff }, func() { tb.ops.Pull(r) })
 		push := toolButton(iconPush, func() string { return sync.Get().pushTip }, func() bool { return sync.Get().pushOff }, func() { tb.ops.Push(r) })
-		ctxMenu(push, func(m menu) { pushMenu(tb.ops.PushForce, tb.ops.Sync, m, r) })
+		ctxMenu(push, func(m menu) { pushMenu(tb.ops, m, r) })
 		more := wui.ButtonBase().Label(i18n.T("Git 操作")).Tooltip(i18n.T("更多 git 操作")).Style(style.Width(toolSize), style.Height(toolSize), toolStyle(false))
 		more.Children(func() { wui.Icon(iconMore).Style(style.FontSize(iconTool)) })
 		menuButton(more, func(m menu) { tb.menus.gitMenu(m, r) })
@@ -387,12 +387,12 @@ func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 }
 
 // pushMenu 是推送按钮的右键菜单：强制推送、同步。
-func pushMenu(pushForce func(r *app.Repo), sync func(r *app.Repo), m menu, r *app.Repo) {
+func pushMenu(ops app.OpsMod, m menu, r *app.Repo) {
 	whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Do(func() {
-		pushForce(r)
+		ops.PushForce(r)
 	})
 	whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Do(func() {
-		sync(r)
+		ops.Sync(r)
 	})
 }
 

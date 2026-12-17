@@ -608,11 +608,7 @@ func (p *histPage) compareRow(k histKey, row wui.ListRow, on func() bool) {
 		if cp == nil { // 刚没了：什么也不加，菜单不开
 			return
 		}
-		look := i18n.T("收起")
-		if !cp.Open {
-			look = i18n.T("展开")
-		}
-		m.Item(look).Do(toggle)
+		m.Item(foldLabel(cp.Open)).Do(toggle)
 		m.Item(i18n.T("不再比较")).Do(func() { p.hist.ClearCompare(r) })
 	})
 	p.titleClick(row, el, toggle)
