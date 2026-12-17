@@ -232,10 +232,11 @@ func dlgField[V wui.StringValue](label string, errMsg V, fn func()) {
 	wui.Field(label, fn).Error(errMsg).Style(style.Gap(4), style.MinWidth(0), style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
 }
 
-// dlgInput 给对话框里的输入框统一的样子：26 高、描边、圆角 6、底是窗口底色（不要灰底）、正文色（不跟 dlgField 的次级色）。
+// dlgInput 给对话框里的输入框统一的样子：26 高、描边、圆角 6、底是窗口底色（不要灰底）、正文色（不跟 dlgField 的次级色）；
+// 连发的 ⏎ 不算提交。
 func dlgInput(in *wui.TextInputElement) *wui.TextInputElement {
 	in.Style(style.Height(26), style.MinHeight(0), style.Radius(6), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.FontSize(bodyFont), style.TextColor(style.Palette.Text))
-	return in
+	return skipHeldReturn(in)
 }
 
 // dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，一行放不下截断。

@@ -334,6 +334,10 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - A box that must tell ⏎ from ⇧⏎ uses `OnTextKey` and its `k.Mods`, which is from that key press. A box that grows from
   one line to several is two elements: `growField` (`ui/search.go`) swaps `SearchField` for `TextArea` and carries the
   focus and the caret over.
+- A text field's `OnSubmit` also runs for the ⏎ that a held key repeats. Fields that a ⏎ in a menu or the palette opens
+  (dialogs, the palette's own next step, inline renames) go through `skipHeldReturn` (`ui/widgets.go`; `dlgInput` does
+  it), or holding that ⏎ a moment too long submits them too. The dialogs' buttons and `Enter` check for repeats
+  themselves (`ui/dialogframe.go`).
 - An element has only one `OnTextKey`; a handler set later replaces the earlier one. `growField` distinguishes ⏎ / ⇧⏎ /
   ⌥⏎ all in one handler per box. Don't attach another one to the same box elsewhere.
 - Window-level Esc (zen mode, `ZenEsc`) only gets the presses nobody else uses: the editor clearing its selection, the

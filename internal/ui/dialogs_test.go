@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -114,6 +115,72 @@ func TestDialogFrame(t *testing.T) {
 	if ic, _ := dlgIcon(th, dlgPlain); ic != nil {
 		t.Error("表单不该有图标块")
 	}
+}
+
+// 按住的 ⏎ 连发的那几下不算输入框里的回车：菜单里按 ⏎ 开的"锁定工作树"（原因可空）手没松就锁了，
+// 命令面板里选一条跑过的 git 命令（填回输入框，再按一次 ⏎ 才跑）手没松就跑了。
+func TestHeldReturn(t *testing.T) {
+	repo := testutil.NewRepo(t, "held")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("初始")
+	wt := filepath.Join(filepath.Dir(repo.Root), "held-wt")
+	repo.Git("worktree", "add", "-q", "-b", "side", wt)
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("工作树", func() bool { return uitest.Idle(r)() && len(uitest.Worktrees(r)) == 1 })
+
+	// 文件树里、终端标签上的重命名：菜单里按 ⏎ 开的输入框不该一闪就没了
+	a.Tree().StartRename(r, "a.txt", false)
+	wait("文件改名的输入框", func() bool { return tt.Focused("新名字") })
+	tt.KeyRepeat(0, wui.KeyEnter)
+	if uitest.TreeEdit(a) == nil {
+		t.Error("连发的 ⏎ 收起了文件改名的输入框")
+	}
+	tt.Key(0, wui.KeyEscape)
+	tab := uitest.TermTabs(r)[0]
+	a.Term().StartRenameTerm(r, tab)
+	wait("标签改名的输入框", func() bool { return tt.Focused("终端标签的名字") })
+	tt.KeyRepeat(0, wui.KeyEnter)
+	if a.Term().TermRenaming(tab) == nil {
+		t.Error("连发的 ⏎ 收起了标签改名的输入框")
+	}
+	tt.Key(0, wui.KeyEscape)
+
+	a.Wt().LockWorktree(r, uitest.Worktrees(r)[0])
+	tt.Frame()
+	if !tt.Focused("锁定的原因") {
+		t.Fatal("键盘应在原因框里")
+	}
+	tt.KeyRepeat(0, wui.KeyEnter)
+	if a.Wt().WtDlg() == nil {
+		t.Error("连发的 ⏎ 把工作树锁了")
+	}
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if a.Wt().WtDlg() != nil {
+		t.Error("按一下 ⏎ 应锁定、关掉对话框")
+	}
+	wait("锁上", uitest.Idle(r))
+
+	a.Palette().RunCommand(r, "rev-parse HEAD")
+	wait("跑完", uitest.Idle(r))
+	a.Exec("git.command")
+	tt.Frame()
+	tt.KeyPress(0, wui.KeyEnter)
+	if got := uitest.PaletteText(a); got != ">git rev-parse HEAD" {
+		t.Fatalf("选跑过的命令应填回输入框：%q", got)
+	}
+	tt.KeyRepeat(0, wui.KeyEnter)
+	if !uitest.PaletteOpen(a) {
+		t.Error("连发的 ⏎ 把填回的命令跑了")
+	}
+	tt.KeyRelease(0, wui.KeyEnter)
+	tt.Key(0, wui.KeyEnter)
+	if uitest.PaletteOpen(a) {
+		t.Error("再按一次 ⏎ 应跑、关掉面板")
+	}
+	wait("跑完", uitest.Idle(r))
 }
 
 // 真窗口里记过一笔：在窗口左边点遮罩，"新建分支"没关、改名的关了。换成 dialogFrame 后两种开法（⇧⌘B、命令）、

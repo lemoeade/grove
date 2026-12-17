@@ -328,7 +328,7 @@ func renameTab(tm app.TermMod, r *app.Repo, tt *app.TermTab) {
 	done := func() { tm.RenameTerm(r, tt, e.Text) }
 	panelTitle(func() bool { return true }).Style(s.Padding(0, 6)).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(theme().Text))
-		in := wui.TextInput(bound(e.Input, nil)).Placeholder(app.TermLabel(r, &app.TermTab{Num: tt.Num})).
+		in := skipHeldReturn(wui.TextInput(bound(e.Input, nil))).Placeholder(app.TermLabel(r, &app.TermTab{Num: tt.Num})).
 			OnSubmit(func() { done(); tm.FocusTermTab(tt) }).
 			OnTextKey(func(k wui.TextKey) bool {
 				if k.Key != wui.KeyEscape || k.Mods != 0 {

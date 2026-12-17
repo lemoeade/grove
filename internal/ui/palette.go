@@ -58,7 +58,7 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 			}
 			return iconSearch
 		}).Style(s.FontSize(iconTool), s.TextColor(s.Palette.TextMuted))
-		in = wui.TextInputBase(text).Placeholder(func() string {
+		in = skipHeldReturn(wui.TextInputBase(text)).Placeholder(func() string {
 			switch mode.Get() {
 			case app.PaletteRename:
 				return i18n.T("输入新名字，回车改名")

@@ -650,6 +650,12 @@ func textButtonOn(label, tip string, on, cur func() bool, fn func()) wui.Element
 	})
 }
 
+// skipHeldReturn 让输入框不理按住的 ⏎ 连发的那几下：菜单、命令面板里按 ⏎ 开的输入框，手还没松就替人提交了。
+func skipHeldReturn(in *wui.TextInputElement) *wui.TextInputElement {
+	in.OnKey(func(k wui.KeyEvent) bool { return k.Key == wui.KeyEnter && k.Repeat })
+	return in
+}
+
 // pill 是一个小圆角计数标签；on（listLook.on）为真时在选中（强调色）的行上，换成反白。灰的（color 是 TextMuted）底用 quietFill。
 func pill[V wui.StringValue](text V, color style.Color, on func() bool) wui.Element {
 	t := theme()
