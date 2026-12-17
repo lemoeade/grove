@@ -38,8 +38,8 @@ What changed in each version, newest first.
   long file.
 - Staging files, in Grove or in a terminal, no longer rereads the history when no branch, tag or HEAD moved. In a
   repository with tens of thousands of commits that was the slowest part of refreshing it.
-- Scrolling far back in the history is much faster: each further page took 350–600 ms in a repository with 30,000
-  commits and now takes about 25 ms. Reading down to commit 10,000 went from 19 s to 3.5 s.
+- Scrolling far back in the history is four times as fast: in a repository with 30,000 commits, reading down to commit
+  10,000 took 6.5 s and now takes 1.5 s.
 - The history of a renamed file no longer repeats commits after the first 200.
 - Closed tabs, terminals, removed repositories and left workspaces give their memory back. Anything that had been drawn
   with something to drag or drop onto stayed in memory: opening and closing 12 large files kept 970 MB, now 8 MB.
@@ -102,6 +102,20 @@ What changed in each version, newest first.
 - Acting on the right thing: if the file or the list changed while a menu was open, Stage, Unstage and Discard This Hunk
   stop, the conflict commands act on the conflict under the caret, and the Git queue menu only touches the operations it
   names. Staging from the peek card stops when the file changed on disk.
+- Git, no lost work: Discard All only touches the changes it listed when it asked. Files whose names contain `[ ]`, `*` or
+  `?` no longer take others along: discarding or staging `app/[id]/page.tsx` also hit `app/i/page.tsx`. Switching branches
+  and checking out a commit stop instead of replacing an ignored file such as `.env`, a hard reset names the untracked and
+  ignored files it would overwrite, and applying a file from a stash asks first. Removing a worktree that isn't on a
+  branch warns when some of its commits are on no branch or tag. A message typed while a commit runs is kept.
+- Git, only what you confirmed: Amend, Reset, Force Push and Skip stop if the commit, the remote branch or the changes are
+  no longer the ones you saw. Staging that waits behind a pull or merge no longer marks new conflicts as resolved, and
+  Stage All leaves untracked files alone when `status.showUntrackedFiles` hides them. Merge and rebase use the branch, not
+  a tag with the same name.
+- Staging hunks or lines of a file with CRLF line endings that Git stores with LF no longer mixes the two.
+- Unstage works before the first commit, a failed SSH clone shows the actual reason, and repositories whose folder name
+  ends in a space open. Branches made outside Grove show up in repositories that use reftable.
+- The history reads correctly with `log.showSignature` or a log encoding other than UTF-8. Loading more search results no
+  longer repeats or skips commits, and unpushed commits are marked even when a file is called HEAD.
 - Confirmations: Return presses the button that has the focus, so Tab to Cancel and Return cancels. Return held down from
   the Command Palette or a menu no longer confirms the question that follows, and isn't recorded as a shortcut.
 - Several carets: deleting by word or to the end of the line no longer removes text next to another caret, ↑ / ↓ keep each
