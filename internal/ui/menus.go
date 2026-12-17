@@ -8,6 +8,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
@@ -1003,7 +1004,7 @@ func (c *ctxMenus) localHistItem(m menu, abs string) {
 
 // lspWriteItems 是编辑器右键菜单里语言服务器的写操作，跟在查找引用后面：重命名符号（F2）、代码操作（⌘.）。
 // 这种文件开着语言服务器时才列（都关着时菜单和以前一样）；还没就绪、服务器不支持、文件只读时灰着写原因。
-func lspWriteItems(actLSP app.LSPMod, actEd app.EdMod, m menu, d *docs.Doc) {
+func lspWriteItems(actLSP langclient.Mod, actEd app.EdMod, m menu, d *docs.Doc) {
 	if !actLSP.HasLSP(d) {
 		return
 	}
@@ -1029,7 +1030,7 @@ func formatItem(currentDoc func() *docs.Doc, format func(d *docs.Doc), m menu, d
 	if !d.IsFile() || !d.Editable() {
 		return
 	}
-	it := m.Item(i18n.T("格式化文档")).Disabled(!app.CanFormat(d) || app.FormatOf(d).Running)
+	it := m.Item(i18n.T("格式化文档")).Disabled(!langclient.CanFormat(d) || langclient.FormatOf(d).Running)
 	if currentDoc() == d {
 		shortcut(it, "editor.format")
 	}

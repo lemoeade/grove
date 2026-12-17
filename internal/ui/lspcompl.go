@@ -4,7 +4,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/text"
@@ -94,7 +94,7 @@ func edComplRichRow(font wui.Font, r complRow) {
 }
 
 // buildDoc 画选中的服务器项旁边的文档：等宽的 detail，下面是文档。没有要写的不画。
-func (p *edPopups) buildDoc(in app.CompletionInfo) {
+func (p *edPopups) buildDoc(in langclient.CompletionInfo) {
 	if in.Detail == "" && in.Doc == "" && !in.Deprecated {
 		return
 	}

@@ -76,8 +76,7 @@ func (s *Server) onProgress(ss *session, p ProgressParams) {
 	case "report":
 		it := ss.progress[key]
 		if it == nil {
-			it = &progressItem{} // 没见过 begin：照样显示
-			ss.progress[key] = it
+			return // 没 begin 过，或者已经 end 了（end 之后才到的）：记下来就再没有 end 来清它
 		}
 		if v.Message != "" {
 			it.message = v.Message

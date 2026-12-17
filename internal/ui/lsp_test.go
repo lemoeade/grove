@@ -11,6 +11,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -80,7 +81,7 @@ func TestLSPHoverReplace(t *testing.T) {
 // lspLabel 是状态栏语言服务器那一项现在的标签（没有时为 ""）。
 func lspLabel(tt *uitest.Tester) string {
 	for _, st := range []lsp.State{lsp.Idle, lsp.Starting, lsp.Ready, lsp.Failed, lsp.Missing, lsp.Disabled, lsp.Stopped} {
-		s := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: st})
+		s := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: st})
 		if shows(tt, s) {
 			return s
 		}
@@ -97,7 +98,7 @@ func TestLSPStatusItem(t *testing.T) {
 	a, tt, wait := newUI(t, ws, termState(t, false))
 	lspLoaded(a, wait)
 	ra, rb := a.RepoFor(alpha.Root), a.RepoFor(beta.Root)
-	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
+	ready := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 
 	// 关着：Go 文件也没有这一项
 	d := a.Ed().OpenFile(ra, "a.go", true)
@@ -145,7 +146,7 @@ func TestLSPStatusItem(t *testing.T) {
 
 	// 停止：标签是"已停止"，字淡一档
 	open(i18n.Tf("停止 %s", langserver.Gopls))
-	stopped := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Stopped})
+	stopped := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Stopped})
 	wait("停了", func() bool { tt.Frame(); return shows(tt, stopped) })
 	// 重启：又就绪
 	open(i18n.Tf("重启 %s", langserver.Gopls))
@@ -191,7 +192,7 @@ func TestLSPStatusTwoServers(t *testing.T) {
 	d := a.Ed().OpenFile(a.RepoFor(alpha.Root), "a.py", true)
 	wait("读好 a.py", func() bool { return uitest.Ready(d) })
 	label := func(ty, ruff lsp.State) string {
-		return lspStatusesLabel([]app.LSPServerInfo{{Name: langserver.TyServer, State: ty}, {Name: langserver.Ruff, State: ruff}})
+		return lspStatusesLabel([]langclient.LSPServerInfo{{Name: langserver.TyServer, State: ty}, {Name: langserver.Ruff, State: ruff}})
 	}
 	ready := label(lsp.Ready, lsp.Ready)
 	wait("两个都就绪", func() bool { tt.Frame(); return shows(tt, ready) })
@@ -256,7 +257,7 @@ func TestLSPStatusStates(t *testing.T) {
 	}
 	t.Run("missing", func(t *testing.T) {
 		_, tt, wait := setup(t, lsptest.Config{})
-		missing := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Missing})
+		missing := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Missing})
 		wait("未找到", func() bool { tt.Frame(); return shows(tt, missing) })
 		if !tt.HasText(i18n.Tf("%s 未找到", langserver.Gopls)) {
 			t.Errorf("状态栏的字：%q", tt.Texts())
@@ -264,9 +265,9 @@ func TestLSPStatusStates(t *testing.T) {
 	})
 	t.Run("failed", func(t *testing.T) {
 		_, tt, wait := setup(t, lsptest.Config{Mode: lsptest.Garbage}, langserver.Gopls)
-		starting := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Starting})
+		starting := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Starting})
 		wait("正在启动", func() bool { tt.Frame(); return shows(tt, starting) })
-		failed := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Failed})
+		failed := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Failed})
 		wait("出错", func() bool { tt.Frame(); return shows(tt, failed) })
 	})
 }

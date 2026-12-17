@@ -438,20 +438,20 @@ func (em EdMod) KeepMine(d *docs.Doc) {
 	delete(em.a.Ws.Editor.autoAux.failed, d)
 }
 
-// Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（saveFormatted），
+// Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（SaveFormatted），
 // 格式化着的时候再按不另起，"格式化文档"跑着的跑完再存。设置文档（settings.json）不写盘、不格式化：⌘S 是套用设置（applySettingsDoc）。
 func (em EdMod) Save(d *docs.Doc) {
 	if d != nil && d.EditDoc != nil { // Diff 里改的：存的是那个文件
 		d = d.EditDoc
 	}
-	if d == nil || !d.Editable() || em.lsp().saveLater(d) || !d.Modified() { // 没改过的也先看：格式化可能正要改它
+	if d == nil || !d.Editable() || em.lsp().SaveLater(d) || !d.Modified() { // 没改过的也先看：格式化可能正要改它
 		return
 	}
 	if d.Kind == docs.SettingsDoc {
 		em.prefs().applySettingsDoc(d)
 		return
 	}
-	em.confirmWrite(d, func() { em.lsp().saveFormatted(d, nil) })
+	em.confirmWrite(d, func() { em.lsp().SaveFormatted(d, nil) })
 }
 
 // askOverwrite 是 d 在磁盘上被别的程序改过了（冲突条亮着也算）：先问一声，点"覆盖"才跑 write；返回 true 是问了，
@@ -657,8 +657,8 @@ func (em EdMod) release(d *docs.Doc, copies bool) {
 	if r, tab := em.term().TermTabOf(d); tab != nil {
 		em.term().killEdTab(r, tab)
 	}
-	em.lsp().lspRelease(d)
-	em.lsp().refactorClosed(d)
+	em.lsp().LSPRelease(d)
+	em.lsp().RefactorClosed(d)
 }
 
 // RemoveDoc 直接关掉标签（在哪一组都行），记下它好让 ⇧⌘T 重新打开（终端输出的快照、变基向导、替换预览、比较、终端、设置文档不记）。组里最后一个关了组就收起。
@@ -1071,10 +1071,10 @@ func (em EdMod) hist() edHistDeps { return em.a.Hist() }
 
 // edLSPDeps 是编辑器模块用的语言服务模块方法。
 type edLSPDeps interface {
-	lspRelease(d *docs.Doc)
-	refactorClosed(d *docs.Doc)
-	saveFormatted(d *docs.Doc, done func(error))
-	saveLater(d *docs.Doc) bool
+	LSPRelease(d *docs.Doc)
+	RefactorClosed(d *docs.Doc)
+	SaveFormatted(d *docs.Doc, done func(error))
+	SaveLater(d *docs.Doc) bool
 }
 
 func (em EdMod) lsp() edLSPDeps { return em.a.LSP() }

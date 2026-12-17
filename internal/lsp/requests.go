@@ -48,7 +48,7 @@ func featuresOf(c ServerCapabilities, enc Encoding) *Features {
 		SignatureTriggers:  c.SignatureTriggers, SignatureRetriggers: c.SignatureRetriggers,
 		Rename: c.RenameProvider, PrepareRename: c.RenameProvider && c.PrepareRename,
 		CodeActions: c.CodeActionProvider, CodeActionResolve: c.CodeActionProvider && c.CodeActionResolve,
-		Formatting: c.FormattingProvider,
+		Formatting: c.formats(),
 	}
 	if c.ExecuteCommandProvider {
 		f.Commands = c.ExecuteCommands

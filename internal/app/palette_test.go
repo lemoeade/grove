@@ -409,21 +409,21 @@ func TestPaletteFileSymbols(t *testing.T) {
 func TestOutlineCacheLRU(t *testing.T) {
 	var c olCache
 	for i := range maxOutlineCache + 1 {
-		c.put(olKey{abs: strconv.Itoa(i)}, nil)
+		c.put(docs.DiskKey{Abs: strconv.Itoa(i)}, nil)
 		if i == 0 {
 			continue
 		}
-		if _, ok := c.get(olKey{abs: "1"}); !ok && i > 1 {
+		if _, ok := c.get(docs.DiskKey{Abs: "1"}); !ok && i > 1 {
 			t.Fatal("1 一直在用，不该被丢掉")
 		}
 	}
 	if len(c.keys) != maxOutlineCache || len(c.trees) != maxOutlineCache {
 		t.Fatalf("留了 %d / %d 个", len(c.keys), len(c.trees))
 	}
-	if _, ok := c.get(olKey{abs: "0"}); ok {
+	if _, ok := c.get(docs.DiskKey{Abs: "0"}); ok {
 		t.Fatal("最久没用的 0 应被丢掉")
 	}
-	if _, ok := c.get(olKey{abs: "1", size: 1}); ok {
+	if _, ok := c.get(docs.DiskKey{Abs: "1", Size: 1}); ok {
 		t.Fatal("大小变了是另一个键")
 	}
 }

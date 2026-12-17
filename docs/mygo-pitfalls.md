@@ -420,7 +420,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - The blame column lies over a box that only reserves its width, and places its rows from what ged reports after it has
   placed its own lines (`placed` in `ui/gedfile.go`, which sets the tab's `geom` signal): a scroll position read while
   building is stale, because ged still scrolls by itself afterwards.
-- Outline names kept long-term need `strings.Clone` (`app/symindex.go`): `Name` / `Detail` found by per-line regexes are substrings of the whole document, and storing them in the index without copying keeps the entire file's text in memory.
+- Outline names kept long-term need `strings.Clone` (`app/langclient/symindex.go`): `Name` / `Detail` found by per-line regexes are substrings of the whole document, and storing them in the index without copying keeps the entire file's text in memory.
   The index detects file list changes by the slice identity of `files.Tree.Paths` (`samePaths`): `Paths` is only ever replaced wholesale; don't `append` to or modify it in place.
 - Mirror tabs share one `*docs.Document` (`app/mirror.go`, `docs.Mirror`): put state that belongs to the file (anything read from disk or derived from the text) on `Document`, and state that belongs to one tab (caret, scroll, folds, find, preview) on `Doc`.
   A field put on the wrong side either silently diverges between mirrors or leaks one tab's view into the other. Caches derived from the text key on the buffer pointer and version, not a flag, because a reload swaps `Buf` under every mirror at once. The unsaved count, the quit list and watcher reloads only consider the original (`Copy == 0`); don't count twice.
@@ -669,7 +669,7 @@ Add new problems to the matching section. If a similar entry already exists, upd
   - `MatchTimeout` applies to a single match call, not the whole file: a timeout skips that file (`Result.TimedOut`).
   - Group numbers only follow order of appearance, like RE2, with `OptionMaintainCaptureOrder()`; `$1` is expanded with `expandTemplate` (`TestExpandTemplate` checks it against `regexp.Expand`).
   - Only switch to regexp2 when RE2 can't compile the pattern and `advancedSyntax` recognizes one of the supported constructs; don't send ordinary regexes to the backtracking engine (slow, and it can time out).
-- External commands that rewrite text go through `formatDoc` (`app/format.go`): they run in the background, and the result is applied back on the main thread only if `Buf` and `Version()` are both unchanged, in one step with `docs.LineEdits`.
+- External commands that rewrite text go through `formatDoc` (`app/langclient/format.go`): they run in the background, and the result is applied back on the main thread only if `Buf` and `Version()` are both unchanged, in one step with `docs.LineEdits`.
   Empty output is treated as failure so the file isn't wiped; on timeout the whole process group is killed (`Setpgid` + `Kill(-pid)`).
 
 ## Copy and i18n

@@ -15,42 +15,82 @@ import (
 // （挂在 Workspace 上的结构体，或挂在仓库上的挂件 repo.Ext）。
 // 状态类型的字段只有模块自己的文件碰，别的文件经过方法（测试不算）。门面的方法不管在哪个文件都算门面的模块；
 // 别的函数（不挂在门面上的方法、自由函数、命令表里的闭包）算它所在文件的模块，不在任何模块文件里的是拼装层。
+// 拆成自己的包的模块（Pkg 不为空，app 的子包）没有文件和状态两列：门面是那个包的 Mod，字段碰不碰得到由编译器管，
+// 它不认 app / ui 由 inversions 管；别的模块用它照样经过自己声明的消费者接口。
 // 新模块加在后面（见 docs/architecture/app.md）。
 type AppModule struct {
 	Name   string
 	Facade string
 	Files  []string
 	State  []string
+	Pkg    string
 }
 
 var AppModules = []AppModule{
-	{"terminals", "TermMod", []string{"terminals.go", "termeditor.go", "termjobs.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "agentnotify.go", "termcommands.go", "tasks.go"}, []string{"Terminals", "RepoTerms"}},
-	{"lspclient", "LSPMod", []string{"lsp.go", "lspsync.go", "lspaction.go", "lspcomplete.go", "lspcustom.go", "lspedit.go", "lspformat.go", "lspmem.go",
-		"lsporphan.go", "lsprename.go", "lspsig.go", "lspsym.go", "lspwatch.go", "hover.go", "definition.go", "references.go",
-		"symindex.go", "wordcomplete.go", "snippets.go", "lspcommands.go", "format.go"}, []string{"lspState"}},
-	{"search", "SearchMod", []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
-		"searchcommands.go"}, []string{"SearchState"}},
-	{"history", "HistMod", []string{"history.go", "histload.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
-		[]string{"HistPanel", "History"}},
-	{"palette", "PaletteMod", []string{"palette.go", "palettesym.go", "palettecommands.go"}, []string{"PaletteState", "olCache"}},
-	{"filetree", "TreeMod", []string{"chosen.go", "dirtip.go", "emptylazy.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treeload.go", "treecommands.go"}, []string{"TreeState", "RepoTree"}},
-	{"gitpanel", "GitMod", []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"}, []string{"GitPanel", "RepoPanel"}},
-	{"editors", "EdMod", []string{"tabs.go", "docload.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "held.go", "mdside.go", "peek.go", "autosave.go", "edsession.go"}, []string{"EditorState"}},
-	{"repos", "ReposMod", []string{"repos.go", "watch.go", "repoload.go", "ready.go", "wtwatch.go", "docstatus.go"}, nil},
-	{"gitops", "OpsMod", []string{"ops.go", "gitrefs.go", "conflicts.go", "queue.go", "rebase.go", "clone.go", "gitdaily.go", "submodules.go",
-		"askpass.go", "gitwhy.go", "ongoing.go", "hunks.go", "lines.go", "diffedit.go", "diffnav.go"}, []string{"NetJobs", "repoRebase"}},
-	{"worktrees", "WtMod", []string{"worktrees.go"}, nil},
-	{"workspaces", "SpaceMod", []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "allopen.go", "updates.go"}, []string{"QuitState"}},
-	{"settings", "PrefsMod", []string{"settingsfile.go", "settings.go", "keybind.go"}, nil},
-	{"markdown", "MDMod", []string{"markdown.go", "mdimages.go", "mdimagenet.go", "render.go", "image.go", "links.go"}, nil},
-	{"window", "WinMod", []string{"dialogs.go", "focus.go", "lists.go", "zen.go", "bottommax.go"}, []string{"ZenMode"}},
+	{Name: "problems", Facade: "Mod", Pkg: "internal/app/problems"},
+	{Name: "langclient", Facade: "Mod", Pkg: "internal/app/langclient"},
+	{Name: "terminals", Facade: "TermMod", Files: []string{"terminals.go", "termeditor.go", "termjobs.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "agentnotify.go", "termcommands.go", "tasks.go"},
+		State: []string{"Terminals", "RepoTerms"}},
+	{Name: "search", Facade: "SearchMod", Files: []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
+		"searchcommands.go"},
+		State: []string{"SearchState"}},
+	{Name: "history", Facade: "HistMod", Files: []string{"history.go", "histload.go", "histfilter.go", "histquery.go", "histref.go", "localhist.go", "compare.go", "blame.go", "histcommands.go"},
+		State: []string{"HistPanel", "History"}},
+	{Name: "palette", Facade: "PaletteMod", Files: []string{"palette.go", "palettesym.go", "palettecommands.go"},
+		State: []string{"PaletteState", "olCache"}},
+	{Name: "filetree", Facade: "TreeMod", Files: []string{"chosen.go", "dirtip.go", "emptylazy.go", "exclude.go", "filecompare.go", "fileops.go", "fileundo.go", "tree.go", "treeclip.go", "treediff.go", "treedrag.go", "treeload.go", "treecommands.go"},
+		State: []string{"TreeState", "RepoTree"}},
+	{Name: "gitpanel", Facade: "GitMod", Files: []string{"changes.go", "gitchosen.go", "untracked.go", "wtstate.go", "stash.go", "commit.go", "gitcommands.go"},
+		State: []string{"GitPanel", "RepoPanel"}},
+	{Name: "editors", Facade: "EdMod", Files: []string{"tabs.go", "docload.go", "groups.go", "tabswitch.go", "openeditors.go", "mirror.go", "held.go", "mdside.go", "peek.go", "autosave.go", "edsession.go"},
+		State: []string{"EditorState"}},
+	{Name: "repos", Facade: "ReposMod", Files: []string{"repos.go", "watch.go", "repoload.go", "ready.go", "wtwatch.go", "docstatus.go"}},
+	{Name: "gitops", Facade: "OpsMod", Files: []string{"ops.go", "gitrefs.go", "conflicts.go", "queue.go", "rebase.go", "clone.go", "gitdaily.go", "submodules.go",
+		"askpass.go", "gitwhy.go", "ongoing.go", "hunks.go", "lines.go", "diffedit.go", "diffnav.go"},
+		State: []string{"NetJobs", "repoRebase"}},
+	{Name: "worktrees", Facade: "WtMod", Files: []string{"worktrees.go"}},
+	{Name: "workspaces", Facade: "SpaceMod", Files: []string{"workspaces.go", "session.go", "openarg.go", "windows.go", "allopen.go", "updates.go"},
+		State: []string{"QuitState"}},
+	{Name: "settings", Facade: "PrefsMod", Files: []string{"settingsfile.go", "settings.go", "keybind.go"}},
+	{Name: "markdown", Facade: "MDMod", Files: []string{"markdown.go", "mdimages.go", "mdimagenet.go", "render.go", "image.go", "links.go"}},
+	{Name: "window", Facade: "WinMod", Files: []string{"dialogs.go", "focus.go", "lists.go", "zen.go", "bottommax.go"},
+		State: []string{"ZenMode"}},
 }
 
-// moduleOfFacade 是门面类型 name 属于哪个模块（nil 为不是门面）。
-func moduleOfFacade(name string) *AppModule {
+// path 是模块所在的包（全路径）。
+func (m *AppModule) path() string {
+	if m.Pkg != "" {
+		return Module + "/" + m.Pkg
+	}
+	return appPath
+}
+
+// AppPkgs 是 internal/app 和从它拆出来的模块包（短名）：量“app 里……”的指标在这些包里一起量，
+// 免得代码一搬进子包就从计数里消失。
+func AppPkgs() []string {
+	out := []string{"internal/app"}
+	for _, m := range AppModules {
+		if m.Pkg != "" {
+			out = append(out, m.Pkg)
+		}
+	}
+	return out
+}
+
+// appPaths 是 AppPkgs 的全路径。
+func appPaths() []string {
+	var out []string
+	for _, pkg := range AppPkgs() {
+		out = append(out, Module+"/"+pkg)
+	}
+	return out
+}
+
+// moduleOfFacade 是门面类型 nt 属于哪个模块（nil 为不是门面）。
+func moduleOfFacade(nt *types.Named) *AppModule {
 	for i := range AppModules {
-		if AppModules[i].Facade == name {
-			return &AppModules[i]
+		if m := &AppModules[i]; m.Facade == nt.Obj().Name() && m.path() == objPkg(nt.Obj()) {
+			return m
 		}
 	}
 	return nil
@@ -155,13 +195,13 @@ func unlistedState(p *Program) int {
 // MaxStructFields 是 App 的根和挂在上面的每个结构体最多几个字段（超过就该拆成更小的结构体）。
 const MaxStructFields = 25
 
-// BigStructs 是 App、Window、Workspace、Repo 和它们的字段里直接是 app / repo 包结构体（值或指针）的那些，
+// BigStructs 是 App、Window、Workspace、Repo 和它们的字段里直接是 app（连同拆出来的模块包）/ repo 包结构体（值或指针）的那些，
 // 以及 app 挂在仓库上的挂件（repo.ExtKey[T] 的 T：Git 栏的段、历史、文件树、终端……，原来是 Repo 的字段）中，
 // 字段数超过 MaxStructFields 的（类型名 字段数）。
 func BigStructs(p *Program) []string {
 	var out []string
 	seen := map[*types.Named]bool{}
-	ours := func(n *types.Named) bool { pk := objPkg(n.Obj()); return pk == appPath || pk == repoPath }
+	ours := func(n *types.Named) bool { return slices.Contains(append(appPaths(), repoPath), objPkg(n.Obj())) }
 	var visit func(n *types.Named, depth int)
 	visit = func(n *types.Named, depth int) {
 		if n == nil || seen[n] {
@@ -233,7 +273,7 @@ func callerModule(pk *Package, base string, fd *ast.FuncDecl) *AppModule {
 			t = pt.Elem()
 		}
 		if nt, ok := t.(*types.Named); ok && objPkg(nt.Obj()) == appPath {
-			if m := moduleOfFacade(nt.Obj().Name()); m != nil {
+			if m := moduleOfFacade(nt); m != nil {
 				return m
 			}
 			if nt.Obj().Name() == "App" {
@@ -249,7 +289,7 @@ func facadeModule(t types.Type) *AppModule {
 	if !isFacade(t) {
 		return nil
 	}
-	return moduleOfFacade(t.(*types.Named).Obj().Name())
+	return moduleOfFacade(t.(*types.Named))
 }
 
 // eachModuleFunc 对 internal/app 每个非测试文件里属于某个模块的函数声明调 fn（拼装层的跳过）。
@@ -289,7 +329,7 @@ func eachModuleCode(p *Program, fn func(pk *Package, n ast.Node, fd *ast.FuncDec
 }
 
 // ForeignCalls 是 internal/app 里一个模块的代码直接调别的模块门面（具体的 XMod 类型）的方法的地方，去重成
-// "调用的模块的门面 → 被调的门面.方法"。模块的代码是它门面上的方法，加上它文件里的别的函数（自由函数、
+// "调用的模块 → 被调的模块.方法"。模块的代码是它门面上的方法，加上它文件里的别的函数（自由函数、
 // 别的类型的方法、命令表的闭包），所以把调用挪进自由函数躲不开它。App 自己的方法和拼装层文件（拼装层）不算。
 // 模块之间该经过调用方声明的消费者接口（见 ConsumerIfaces）。
 func ForeignCalls(p *Program) []string {
@@ -305,7 +345,7 @@ func ForeignCalls(p *Program) []string {
 				return true
 			}
 			if to := facadeModule(s.Recv()); to != nil && to != from {
-				seen[from.Facade+" → "+to.Facade+"."+se.Sel.Name] = true
+				seen[from.Name+" → "+to.Name+"."+se.Sel.Name] = true
 			}
 			return true
 		})

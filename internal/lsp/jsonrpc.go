@@ -501,7 +501,16 @@ func (c *Conn) readLoop() {
 			return
 		}
 		var m wire
-		if err := json.Unmarshal(body, &m); err != nil {
+		err = json.Unmarshal(body, &m)
+		if te := (*json.UnmarshalTypeError)(nil); errors.As(err, &te) {
+			// 完整的 JSON，只是有字段的类型不对（别的字段照样解好了）：流没错位，只丢这一条
+			c.logf("lsp: 消息的字段类型不对，忽略：" + err.Error())
+			if id, ok := parseID(m.ID); ok && m.Method == "" && m.Error != nil {
+				c.deliver(id, response{err: fmt.Errorf("lsp: 回复的 error 解不开：%w", err)}) // 总归是失败，别让它等到超时
+			}
+			continue
+		}
+		if err != nil {
 			// 多半是 Content-Length 和实际长度对不上：同坏帧
 			fe := &FrameError{"消息体不是 JSON：" + err.Error()}
 			c.logf(fe.Error())

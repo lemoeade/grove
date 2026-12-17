@@ -210,7 +210,7 @@ func TestDecodeCodeAction(t *testing.T) {
 	}
 }
 
-func TestClientCapabilitiesEdit(t *testing.T) {
+func TestClientCapabilities(t *testing.T) {
 	b, _ := json.Marshal(clientCapabilities())
 	var m map[string]any
 	json.Unmarshal(b, &m)
@@ -222,7 +222,13 @@ func TestClientCapabilitiesEdit(t *testing.T) {
 		return cur
 	}
 	for path, want := range map[string]any{
-		"workspace.applyEdit":                        true,
+		"textDocument.completion.completionItem.snippetSupport":                                   true,
+		"textDocument.completion.completionItem.insertReplaceSupport":                             true,
+		"textDocument.signatureHelp.signatureInformation.parameterInformation.labelOffsetSupport": true,
+		"textDocument.documentSymbol.hierarchicalDocumentSymbolSupport":                           true,
+		"workspace.didChangeWatchedFiles.dynamicRegistration":                                     true,
+		"workspace.didChangeWatchedFiles.relativePatternSupport":                                  true,
+		"workspace.applyEdit":                        true, // 只在 ExecuteCommand 的令牌内接受（见 write.go）
 		"workspace.workspaceEdit.documentChanges":    true,
 		"workspace.workspaceEdit.failureHandling":    "abort",
 		"textDocument.rename.prepareSupport":         true,
@@ -240,6 +246,10 @@ func TestClientCapabilitiesEdit(t *testing.T) {
 	if p := get("textDocument.codeAction.resolveSupport.properties").([]any); len(p) != 1 || p[0] != "edit" {
 		t.Errorf("resolveSupport = %v", p)
 	}
+	// additionalTextEdits 不留到 resolve：自动 import 在补全结果里就有
+	if slices.Contains(get("textDocument.completion.completionItem.resolveSupport.properties").([]any), any("additionalTextEdits")) {
+		t.Error("additionalTextEdits 不该留到 resolve")
+	}
 	kinds := get("textDocument.codeAction.codeActionLiteralSupport.codeActionKind.valueSet").([]any)
 	for _, k := range []string{KindQuickFix, KindRefactor, KindRefactorExtract, KindRefactorInline, KindRefactorRewrite, KindSource, KindSourceOrganizeImports, KindSourceFixAll} {
 		if !slices.Contains(kinds, any(k)) {
@@ -250,31 +260,6 @@ func TestClientCapabilitiesEdit(t *testing.T) {
 		if _, ok := get(k).(map[string]any); !ok {
 			t.Errorf("没声明 %s", k)
 		}
-	}
-}
-
-func TestServerCapabilitiesEdit(t *testing.T) {
-	var c ServerCapabilities
-	js := `{"renameProvider":{"prepareProvider":true},"codeActionProvider":{"codeActionKinds":["quickfix"],"resolveProvider":true},
-	"documentFormattingProvider":true,"executeCommandProvider":{"commands":["a","b"]}}`
-	if err := json.Unmarshal([]byte(js), &c); err != nil {
-		t.Fatal(err)
-	}
-	f := featuresOf(c, UTF16)
-	if !f.Rename || !f.PrepareRename || !f.CodeActions || !f.CodeActionResolve || !f.Formatting || !slices.Equal(f.Commands, []string{"a", "b"}) ||
-		!slices.Equal(c.CodeActionKinds, []string{"quickfix"}) {
-		t.Fatalf("%+v %+v", f, c)
-	}
-	var b ServerCapabilities
-	json.Unmarshal([]byte(`{"renameProvider":true,"codeActionProvider":true,"documentFormattingProvider":false}`), &b)
-	f = featuresOf(b, UTF16)
-	if !f.Rename || f.PrepareRename || !f.CodeActions || f.CodeActionResolve || f.Formatting || f.Commands != nil {
-		t.Fatalf("%+v", f)
-	}
-	var none ServerCapabilities
-	json.Unmarshal([]byte(`{"renameProvider":false,"codeActionProvider":false}`), &none)
-	if f := featuresOf(none, UTF8); f.Rename || f.CodeActions {
-		t.Fatalf("%+v", f)
 	}
 }
 

@@ -1,19 +1,14 @@
 package app
 
 import (
-	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/langserver"
-	"github.com/lemoeade/grove/internal/lsp"
-	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -36,10 +31,10 @@ func TestFormatDoc(t *testing.T) {
 		t.Helper()
 		a.Ws.Toast = ""
 		a.LSP().Format(d)
-		if !FormatOf(d).Running {
+		if !langclient.FormatOf(d).Running {
 			t.Fatalf("%s：没在后台跑", what)
 		}
-		wait(what, func() bool { return !FormatOf(d).Running })
+		wait(what, func() bool { return !langclient.FormatOf(d).Running })
 	}
 
 	set(`sed 's/x  =/x =/'`)
@@ -103,7 +98,7 @@ func TestFormatDoc(t *testing.T) {
 	set("sleep 0.3; tr a-z A-Z")
 	a.LSP().Format(d)
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 新\n"})
-	wait("跑的时候改了", func() bool { return !FormatOf(d).Running })
+	wait("跑的时候改了", func() bool { return !langclient.FormatOf(d).Running })
 	if a.Ws.Toast != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+before {
 		t.Errorf("跑的时候改了：提示 %q，文字 %q", a.Ws.Toast, d.Buf.String())
 	}
@@ -115,10 +110,10 @@ func TestFormatDoc(t *testing.T) {
 		t.Errorf("工作目录、{file}：%q", got)
 	}
 
-	set(FormatOff)
+	set(langclient.FormatOff)
 	a.LSP().Format(d)
-	if FormatOf(d).Running || a.Ws.Toast != "Go 的格式化在设置里关掉了" {
-		t.Errorf("关掉了：%v %q", FormatOf(d).Running, a.Ws.Toast)
+	if langclient.FormatOf(d).Running || a.Ws.Toast != "Go 的格式化在设置里关掉了" {
+		t.Errorf("关掉了：%v %q", langclient.FormatOf(d).Running, a.Ws.Toast)
 	}
 	a.W.Shared.Settings.Formatters = nil
 	if a.LSP().FormatterOf("Go") != "gofmt" || a.LSP().FormatterOf("Kotlin") != "" {
@@ -127,8 +122,8 @@ func TestFormatDoc(t *testing.T) {
 	txt := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("读好 a.txt", func() bool { return txt.Buf != nil && !txt.Loading })
 	a.LSP().Format(txt)
-	if FormatOf(txt).Running || a.Ws.Toast != "没有 纯文本 的格式化命令（设置里加）" {
-		t.Errorf("纯文本：%v %q", FormatOf(txt).Running, a.Ws.Toast)
+	if langclient.FormatOf(txt).Running || a.Ws.Toast != "没有 纯文本 的格式化命令（设置里加）" {
+		t.Errorf("纯文本：%v %q", langclient.FormatOf(txt).Running, a.Ws.Toast)
 	}
 }
 
@@ -157,11 +152,13 @@ func TestFormatOnSave(t *testing.T) {
 	edit := func(d *docs.Doc, txt string) {
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: txt})
 	}
-	saved := func(d *docs.Doc) func() bool { return func() bool { return !FormatOf(d).Running && !d.Modified() } }
+	saved := func(d *docs.Doc) func() bool {
+		return func() bool { return !langclient.FormatOf(d).Running && !d.Modified() }
+	}
 
 	edit(d, "var x = 1\n")
 	a.Ed().Save(d)
-	if !FormatOf(d).Running || disk("a.go") != "package a\n" {
+	if !langclient.FormatOf(d).Running || disk("a.go") != "package a\n" {
 		t.Fatal("没先格式化")
 	}
 	a.Ed().Save(d) // 格式化着再按：不另起
@@ -174,7 +171,7 @@ func TestFormatOnSave(t *testing.T) {
 	edit(d, "y\n")
 	a.Ed().Save(d)
 	wait("失败照存", saved(d))
-	if disk("a.go") != "PACKAGE A\nVAR X = 1\ny\n" || a.Ws.Toast != "已保存 a.go · 格式化失败：nope" || !FormatOf(d).Warned {
+	if disk("a.go") != "PACKAGE A\nVAR X = 1\ny\n" || a.Ws.Toast != "已保存 a.go · 格式化失败：nope" || !langclient.FormatOf(d).Warned {
 		t.Fatalf("失败：%q，提示 %q", disk("a.go"), a.Ws.Toast)
 	}
 	edit(d, "z\n")
@@ -187,8 +184,8 @@ func TestFormatOnSave(t *testing.T) {
 	edit(d, "w\n")
 	a.Ed().Save(d)
 	wait("好了", saved(d))
-	if FormatOf(d).Warned || disk("a.go") != "PACKAGE A\nVAR X = 1\nY\nZ\nW\n" {
-		t.Errorf("成功后：%v %q", FormatOf(d).Warned, disk("a.go"))
+	if langclient.FormatOf(d).Warned || disk("a.go") != "PACKAGE A\nVAR X = 1\nY\nZ\nW\n" {
+		t.Errorf("成功后：%v %q", langclient.FormatOf(d).Warned, disk("a.go"))
 	}
 
 	// ⌥⌘S：两个标签一个一个来
@@ -196,7 +193,9 @@ func TestFormatOnSave(t *testing.T) {
 	edit(d, "q\n")
 	edit(b, "r\n")
 	a.LSP().SaveEach()
-	wait("全部保存", func() bool { return a.Ed().DirtyDocs() == 0 && !FormatOf(d).Running && !FormatOf(b).Running })
+	wait("全部保存", func() bool {
+		return a.Ed().DirtyDocs() == 0 && !langclient.FormatOf(d).Running && !langclient.FormatOf(b).Running
+	})
 	if disk("a.go") != "PACKAGE A\nVAR X = 1\nY\nZ\nW\nQ\n" || disk("b.go") != "PACKAGE B\nR\n" {
 		t.Errorf("⌥⌘S：%q %q", disk("a.go"), disk("b.go"))
 	}
@@ -204,8 +203,8 @@ func TestFormatOnSave(t *testing.T) {
 	// 退出确认的全部保存：马上写，不格式化
 	edit(b, "s\n")
 	a.Ed().SaveAll()
-	if FormatOf(b).Running || b.Modified() || disk("b.go") != "PACKAGE B\nR\ns\n" {
-		t.Errorf("退出时的保存：%v %q", FormatOf(b).Running, disk("b.go"))
+	if langclient.FormatOf(b).Running || b.Modified() || disk("b.go") != "PACKAGE B\nR\ns\n" {
+		t.Errorf("退出时的保存：%v %q", langclient.FormatOf(b).Running, disk("b.go"))
 	}
 
 	// 格式化着的时候关了：不存
@@ -213,7 +212,7 @@ func TestFormatOnSave(t *testing.T) {
 	edit(b, "t\n")
 	a.Ed().Save(b)
 	a.Ed().RemoveDoc(b)
-	wait("关了", func() bool { return !FormatOf(b).Running })
+	wait("关了", func() bool { return !langclient.FormatOf(b).Running })
 	if disk("b.go") != "PACKAGE B\nR\ns\n" {
 		t.Errorf("关了还存了：%q", disk("b.go"))
 	}
@@ -228,7 +227,7 @@ func TestFormatOnSave(t *testing.T) {
 	edit(d, "mine\n")
 	a.Ed().Save(d)
 	outside("外面改的\n")
-	wait("格式化完", func() bool { return !FormatOf(d).Running })
+	wait("格式化完", func() bool { return !langclient.FormatOf(d).Running })
 	if c := a.Win().Confirming(); c == nil || c.Button != "覆盖" || disk("a.go") != "外面改的\n" || !d.Modified() {
 		t.Fatalf("格式化着的时候别处改了：问 %+v，磁盘 %q", c, disk("a.go"))
 	}
@@ -244,7 +243,7 @@ func TestFormatOnSave(t *testing.T) {
 	edit(d, "then save\n")
 	a.LSP().Format(d)
 	a.Ed().Save(d)
-	wait("格式化完", func() bool { return !FormatOf(d).Running })
+	wait("格式化完", func() bool { return !langclient.FormatOf(d).Running })
 	wait("接着存", saved(d))
 	if !strings.HasSuffix(disk("a.go"), "then save\n") {
 		t.Fatalf("格式化文档时按的保存丢了：%q", disk("a.go"))
@@ -252,130 +251,19 @@ func TestFormatOnSave(t *testing.T) {
 	s.Formatters["Go"] = "sleep 0.2; tr a-z A-Z" // 没改过的文件也一样：格式化改了它，接着存
 	a.LSP().Format(d)
 	a.LSP().SaveEach()
-	wait("接着存没改过的", func() bool { return !FormatOf(d).Running && strings.HasSuffix(disk("a.go"), "THEN SAVE\n") })
+	wait("接着存没改过的", func() bool { return !langclient.FormatOf(d).Running && strings.HasSuffix(disk("a.go"), "THEN SAVE\n") })
 	s.Formatters["Go"] = "sleep 0.2; tr A-Z a-z" // 没按保存就不存
 	a.LSP().Format(d)
-	wait("只格式化", func() bool { return !FormatOf(d).Running })
+	wait("只格式化", func() bool { return !langclient.FormatOf(d).Running })
 	if !d.Modified() || !strings.HasSuffix(disk("a.go"), "THEN SAVE\n") {
 		t.Fatalf("没按保存却存了：%q", disk("a.go"))
 	}
 
 	// 没有命令的语言照常存
-	s.Formatters["Go"] = FormatOff
+	s.Formatters["Go"] = langclient.FormatOff
 	edit(d, "plain\n")
 	a.Ed().Save(d)
-	if FormatOf(d).Running || d.Modified() {
+	if langclient.FormatOf(d).Running || d.Modified() {
 		t.Error("关掉格式化的语言没马上存")
-	}
-}
-
-// crlfFormatProc 是只用来测 lspFormat 去掉 CRLF 里 \r 的进程内最小假语言服务器。
-type crlfFormatProc struct {
-	inW  *io.PipeWriter
-	outR *io.PipeReader
-	conn *lsp.Conn
-	done chan struct{}
-	once sync.Once
-}
-
-func (p *crlfFormatProc) Stdin() io.WriteCloser { return p.inW }
-
-func (p *crlfFormatProc) Stdout() io.ReadCloser { return p.outR }
-
-func (p *crlfFormatProc) Pid() int { return 1 }
-
-func (p *crlfFormatProc) Kill() error {
-	p.once.Do(func() {
-		_ = p.inW.Close()
-		_ = p.outR.Close()
-		close(p.done)
-	})
-	return nil
-}
-
-func (p *crlfFormatProc) Wait() error {
-	<-p.done
-	return nil
-}
-
-type crlfFormatSpawner struct{}
-
-func (crlfFormatSpawner) Spawn(lsp.Command) (lsp.Process, error) {
-	inR, inW := io.Pipe()
-	outR, outW := io.Pipe()
-	p := &crlfFormatProc{inW: inW, outR: outR, done: make(chan struct{})}
-	p.conn = lsp.NewConn(inR, outW, io.NopCloser(nil), func(m *lsp.Incoming) (any, error) {
-		switch m.Method {
-		case lsp.MethodInitialize:
-			return map[string]any{
-				"capabilities": map[string]any{
-					"positionEncoding":           "utf-8",
-					"textDocumentSync":           1,
-					"documentFormattingProvider": true,
-				},
-			}, nil
-		case lsp.MethodShutdown:
-			return nil, nil
-		case lsp.MethodExit:
-			_ = p.Kill()
-			return nil, nil
-		case lsp.MethodFormatting:
-			// 故意返回带 \r\n 的编辑文本，验证 lspformat.go 剥掉 \r
-			return []map[string]any{{
-				"range": map[string]any{
-					"start": map[string]int{"line": 0, "character": 0},
-					"end":   map[string]int{"line": 2, "character": 0},
-				},
-				"newText": "package a\r\nvar x = 1\r\n",
-			}}, nil
-		default:
-			if m.IsCall() {
-				var raw json.RawMessage
-				_ = raw
-				return nil, nil
-			}
-			return nil, nil
-		}
-	}, nil)
-	go func() {
-		p.conn.Wait()
-		_ = outW.Close()
-		_ = p.Kill()
-	}()
-	return p, nil
-}
-
-// 服务器给的改动带 \r\n：格式化进缓冲区时去掉 \r。
-func TestLSPFormatStripsCR(t *testing.T) {
-	alpha, _, _, ws := testutil.ThreeRepos(t)
-	alpha.Write("f.go", "package a\nvar x  = 1\n")
-	alpha.Commit("init")
-
-	env := lsptest.Env(t, langserver.Gopls)
-	oldOpt := System.LSPOptions
-	System.LSPOptions = func() lsp.Options {
-		return lsp.Options{
-			Spawner:     crlfFormatSpawner{},
-			Env:         env,
-			Debounce:    -1,
-			StopTimeout: 200 * time.Millisecond,
-			InitTimeout: 2 * time.Second,
-		}
-	}
-	t.Cleanup(func() { System.LSPOptions = oldOpt })
-
-	a, wait := lspApp(t, ws)
-	a.W.Shared.Settings.Formatters = map[string]string{"Go": FormatLSP}
-	d := openSynced(t, a, wait, a.Ws.Repos[0], "f.go")
-	wait("gopls 就绪", func() bool {
-		if reg := a.Ws.lsps.docs[d.Buf]; reg != nil && reg.srv != nil {
-			return reg.srv.State() == lsp.Ready
-		}
-		return false
-	})
-	a.LSP().Format(d)
-	wait("LSP 格式化完成", func() bool { return !FormatOf(d).Running })
-	if got := d.Buf.String(); got != "package a\nvar x = 1\n" || strings.Contains(got, "\r") {
-		t.Fatalf("lspFormat 未剥离 CRLF 中的 \\r：%q", got)
 	}
 }

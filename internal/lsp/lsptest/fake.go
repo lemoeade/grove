@@ -85,6 +85,8 @@ type Config struct {
 	Completions []Completion
 	// Incomplete 为 true 时补全回 CompletionList{isIncomplete: true}；否则回 CompletionItem[]。
 	Incomplete bool
+	// DefaultData 为 true 时 Incomplete 的列表把第一项的 data 放进 itemDefaults，别的项写自己的。
+	DefaultData bool
 	// Overloads 为 true 时签名帮助多回一个重载（参数后面多一个 "opts ...any"），第一个是当前的。
 	Overloads bool
 	// FlatSymbols 为 true 时文档符号回扁平的 SymbolInformation[]；否则回层级的 DocumentSymbol[]。

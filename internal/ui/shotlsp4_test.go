@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -72,10 +73,10 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	alpha.Write("x.ts", "export const x = 1\n")
 	uiFakeLSP(t, lsptest.Config{}, langserver.Gopls, "zzls") // typescript-language-server 不在 PATH 里
 	keepMem := app.System.LSPSampleMem
-	app.System.LSPSampleMem = func(pgids []int) map[int]app.LSPMem {
-		out := map[int]app.LSPMem{}
+	app.System.LSPSampleMem = func(pgids []int) map[int]langclient.LSPMem {
+		out := map[int]langclient.LSPMem{}
 		for i, p := range pgids {
-			out[p] = app.LSPMem{Procs: 1, RSS: int64(38+9*i) << 20}
+			out[p] = langclient.LSPMem{Procs: 1, RSS: int64(38+9*i) << 20}
 		}
 		return out
 	}
@@ -149,7 +150,7 @@ func shotLSPSettings(t *testing.T, dir, lang string, dark bool) {
 	mustClick(t, st, i18n.Tf("%s的%s", who, i18n.T("命令")))
 	st.Type("zls --stdio")
 	mustClick(t, st, i18n.T("添加这个语言服务器"))
-	if !st.HasText(app.LSPCustomErrorText(langserver.ErrCustomNoExt)) {
+	if !st.HasText(langclient.LSPCustomErrorText(langserver.ErrCustomNoExt)) {
 		t.Fatalf("没有被拒的原因：%q", st.Texts())
 	}
 	writeShot(t, st, dir, "lsp4-add-error-"+lang+".png")

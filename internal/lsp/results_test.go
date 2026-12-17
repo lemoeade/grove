@@ -1,10 +1,7 @@
 package lsp
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -356,41 +353,20 @@ func TestDecodeWorkspaceSymbols(t *testing.T) {
 	}
 }
 
-func TestServerCapabilitiesComplete(t *testing.T) {
-	var c ServerCapabilities
-	js := `{"textDocumentSync":{"openClose":true,"change":2},"completionProvider":{"triggerCharacters":["."],"resolveProvider":true},
-	"signatureHelpProvider":{"triggerCharacters":["(",","],"retriggerCharacters":[")"]},"referencesProvider":{"workDoneProgress":true},
-	"documentSymbolProvider":true,"workspaceSymbolProvider":{"resolveProvider":false}}`
-	if err := json.Unmarshal([]byte(js), &c); err != nil {
-		t.Fatal(err)
-	}
-	if !c.CompletionProvider || !c.CompletionResolve || !slices.Equal(c.TriggerCharacters, []string{"."}) || !c.SignatureHelpProvider ||
-		!slices.Equal(c.SignatureTriggers, []string{"(", ","}) || !slices.Equal(c.SignatureRetriggers, []string{")"}) ||
-		!c.ReferencesProvider || !c.DocumentSymbolProvider || !c.WorkspaceSymbolProvider || c.Sync.Kind != 2 {
-		t.Fatalf("%+v", c)
-	}
-	f := featuresOf(c, UTF8)
-	if !f.Ready || !f.Completion || !f.CompletionResolve || f.SyncKind != 2 || f.Encoding != UTF8 || f.Hover {
-		t.Fatalf("%+v", f)
-	}
-	var none ServerCapabilities
-	json.Unmarshal([]byte(`{"referencesProvider":false}`), &none)
-	if none.CompletionProvider || none.SignatureHelpProvider || none.ReferencesProvider || none.DocumentSymbolProvider {
-		t.Fatalf("%+v", none)
-	}
-}
-
 // 同一项能力有几种写法：bool、对象、null、不写；写得不对的只丢那一项的选项，不丢别的能力。
 func TestServerCapabilityForms(t *testing.T) {
 	for js, want := range map[string]ServerCapabilities{
 		`{}`: {},
 		`{"textDocumentSync":null,"hoverProvider":null,"workspace":null}`: {},
-		`{"textDocumentSync":0}`:                                                            {},
-		`{"textDocumentSync":1}`:                                                            {Sync: TextDocumentSync{OpenClose: true, Kind: 1}},
-		`{"textDocumentSync":{"change":2,"save":true}}`:                                     {Sync: TextDocumentSync{Kind: 2, Save: true}},
-		`{"textDocumentSync":{"openClose":true,"save":{"includeText":true}}}`:               {Sync: TextDocumentSync{OpenClose: true, Save: true}},
-		`{"hoverProvider":false,"definitionProvider":{"workDoneProgress":true}}`:            {DefinitionProvider: true},
-		`{"renameProvider":true,"codeActionProvider":{"codeActionKinds":"quickfix"}}`:       {RenameProvider: true, CodeActionProvider: true},
+		`{"textDocumentSync":0}`:                                                      {},
+		`{"textDocumentSync":1}`:                                                      {Sync: TextDocumentSync{OpenClose: true, Kind: 1}},
+		`{"textDocumentSync":{"change":2,"save":true}}`:                               {Sync: TextDocumentSync{Kind: 2, Save: true}},
+		`{"textDocumentSync":{"openClose":true,"save":{"includeText":true}}}`:         {Sync: TextDocumentSync{OpenClose: true, Save: true}},
+		`{"hoverProvider":false,"definitionProvider":{"workDoneProgress":true}}`:      {DefinitionProvider: true},
+		`{"renameProvider":true,"codeActionProvider":{"codeActionKinds":"quickfix"}}`: {RenameProvider: true, CodeActionProvider: true},
+		`{"renameProvider":{"prepareProvider":true},"codeActionProvider":{"codeActionKinds":["quickfix"],"resolveProvider":true},"executeCommandProvider":{"commands":["a","b"]}}`: {
+			RenameProvider: true, PrepareRename: true, CodeActionProvider: true, CodeActionKinds: []string{"quickfix"}, CodeActionResolve: true,
+			ExecuteCommandProvider: true, ExecuteCommands: []string{"a", "b"}},
 		`{"workspace":{"workspaceFolders":{"supported":true,"changeNotifications":"id"}}}`:  {Folders: true, FolderChanges: true},
 		`{"workspace":{"workspaceFolders":{"supported":true,"changeNotifications":false}}}`: {Folders: true},
 		`{"workspace":{"workspaceFolders":{"changeNotifications":true}}}`:                   {},
@@ -408,187 +384,6 @@ func TestServerCapabilityForms(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"textDocumentSync":"x"}`), new(ServerCapabilities)); err == nil {
 		t.Error("同步方式看不懂该报错")
 	}
-}
-
-func TestClientCapabilitiesComplete(t *testing.T) {
-	b, _ := json.Marshal(clientCapabilities())
-	var m map[string]any
-	json.Unmarshal(b, &m)
-	get := func(path string) any {
-		var cur any = m
-		for _, p := range strings.Split(path, ".") {
-			cur = cur.(map[string]any)[p]
-		}
-		return cur
-	}
-	for path, want := range map[string]any{
-		"textDocument.completion.completionItem.snippetSupport":                                   true,
-		"textDocument.completion.completionItem.insertReplaceSupport":                             true,
-		"textDocument.signatureHelp.signatureInformation.parameterInformation.labelOffsetSupport": true,
-		"textDocument.documentSymbol.hierarchicalDocumentSymbolSupport":                           true,
-		"workspace.didChangeWatchedFiles.dynamicRegistration":                                     true,
-		"workspace.didChangeWatchedFiles.relativePatternSupport":                                  true,
-		"workspace.applyEdit": true, // 只在 ExecuteCommand 的令牌内接受（见 write.go）
-	} {
-		if got := get(path); got != want {
-			t.Errorf("%s = %v，要 %v", path, got, want)
-		}
-	}
-	// additionalTextEdits 不留到 resolve：自动 import 在补全结果里就有
-	props := get("textDocument.completion.completionItem.resolveSupport.properties").([]any)
-	for _, p := range props {
-		if p == "additionalTextEdits" {
-			t.Fatal("additionalTextEdits 不该留到 resolve")
-		}
-	}
-}
-
-// TestDecodeCompletionLazyDefaults：列表的 itemDefaults 给到每一项，其中 data 到 Server.Resolve 时才写进发回去的那一项。
-func TestDecodeCompletionLazyDefaults(t *testing.T) {
-	txt := TextOf("package main\n\tfmt.Pr\n")
-	raw := json.RawMessage(`{
-		"isIncomplete": true,
-		"itemDefaults": {
-			"editRange": {"start":{"line":1,"character":5},"end":{"line":1,"character":7}},
-			"insertTextFormat": 2,
-			"commitCharacters": ["."],
-			"data": {"fromDefault": 42}
-		},
-		"items": [
-			{"label": "Print"},
-			{"label": "Printf", "textEditText": "Printf($1)", "data": {"own": 7}},
-			{"label": "Println", "textEdit": {"range":{"start":{"line":1,"character":5},"end":{"line":1,"character":7}},"newText":"Println($1)"}}
-		]
-	}`)
-
-	inc, items, err := decodeCompletion(raw, txt, UTF16)
-	if err != nil || !inc || len(items) != 3 {
-		t.Fatalf("inc=%v len=%d err=%v", inc, len(items), err)
-	}
-	for i, want := range []struct{ insert, data string }{
-		{"Print", `{"fromDefault": 42}`}, {"Printf($1)", `{"own": 7}`}, {"Println($1)", `{"fromDefault": 42}`},
-	} {
-		it := items[i]
-		if it.InsertText != want.insert || string(it.Data) != want.data || !it.Snippet || !slices.Equal(it.CommitChars, []string{"."}) ||
-			txt.Slice(it.Start, it.End) != "Pr" || it.ReplaceEnd != it.End {
-			t.Fatalf("item[%d] = %+v", i, it)
-		}
-	}
-
-	// 验证 Server.Resolve 真正把延迟注入的 itemDefaults.data 发到线上
-	t.Run("Resolve 延迟注入 itemDefaults.data", func(t *testing.T) {
-		m := NewManager(Options{Env: func(context.Context) ([]string, error) { return nil, nil }})
-		s := newServer(m, "k", Spec{Name: "ts-fake", Folders: true})
-		root := t.TempDir()
-		docPath := filepath.Join(root, "a.ts")
-		uri := FileURI(docPath)
-
-		conn, p := newPair(t, nil)
-		ss := &session{
-			ready:     true,
-			enc:       UTF16,
-			caps:      ServerCapabilities{CompletionProvider: true, CompletionResolve: true},
-			conn:      conn,
-			exited:    make(chan struct{}),
-			published: map[DocumentURI]bool{},
-		}
-		s.mu.Lock()
-		s.sess = ss
-		s.docs[uri] = &docState{
-			uri:     uri,
-			path:    docPath,
-			langID:  "typescript",
-			holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 1, text: txt}},
-			want:    "h1",
-			sent:    []sentSnap{{wire: 1, holder: "h1", version: 1, text: txt}},
-		}
-		s.mu.Unlock()
-
-		// 服务端回：Completion 返回带 itemDefaults.data 的列表；Resolve 回显收到的 data 进 detail
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			req1 := p.next()
-			p.send(map[string]any{"jsonrpc": "2.0", "id": req1.ID, "result": raw})
-			for range 2 {
-				req := p.next()
-				if req.Method != MethodCompletionResolve {
-					t.Errorf("收到方法 %q，要 %q", req.Method, MethodCompletionResolve)
-					return
-				}
-				var obj map[string]json.RawMessage
-				json.Unmarshal(req.Params, &obj)
-				p.send(map[string]any{
-					"jsonrpc": "2.0",
-					"id":      req.ID,
-					"result":  map[string]any{"label": "ok", "detail": string(obj["data"])},
-				})
-			}
-		}()
-
-		doc := Doc{Owner: "w1", Holder: "h1", Path: docPath, Root: root, Version: 1, Text: txt}
-		comp, err := s.Completion(context.Background(), doc, txt.LineStart(1)+7, CompletionTrigger{})
-		if err != nil || len(comp.Items) != 3 {
-			t.Fatalf("Completion: %+v %v", comp, err)
-		}
-		// 第 0 项未带自身 data：解码时 raw 里不注入，Resolve 时才带回 {"fromDefault":42}
-		if strings.Contains(string(comp.Items[0].raw), "fromDefault") {
-			t.Fatalf("解码阶段不应提前改写 raw：%s", comp.Items[0].raw)
-		}
-		r0, err := s.Resolve(context.Background(), comp.Items[0])
-		if err != nil || r0.Detail != `{"fromDefault":42}` {
-			t.Fatalf("Resolve 默认 data 失败：detail=%q err=%v", r0.Detail, err)
-		}
-		// 第 1 项带自身 data：Resolve 保持自身 data
-		r1, err := s.Resolve(context.Background(), comp.Items[1])
-		if err != nil || r1.Detail != `{"own":7}` {
-			t.Fatalf("Resolve 自身 data 失败：detail=%q err=%v", r1.Detail, err)
-		}
-		<-done
-	})
-
-	// 不支持 CompletionResolve 的服务器：Completion 不保留 raw，且 Resolve 仍返回 ErrUnsupported
-	t.Run("无 CompletionResolve 仍返 ErrUnsupported", func(t *testing.T) {
-		m := NewManager(Options{Env: func(context.Context) ([]string, error) { return nil, nil }})
-		s := newServer(m, "k", Spec{Name: "gopls-fake", Folders: true})
-		root := t.TempDir()
-		docPath := filepath.Join(root, "a.go")
-		uri := FileURI(docPath)
-
-		conn, p := newPair(t, nil)
-		ss := &session{
-			ready:     true,
-			enc:       UTF8,
-			caps:      ServerCapabilities{CompletionProvider: true, CompletionResolve: false},
-			conn:      conn,
-			exited:    make(chan struct{}),
-			published: map[DocumentURI]bool{},
-		}
-		s.mu.Lock()
-		s.sess = ss
-		s.docs[uri] = &docState{
-			uri:     uri,
-			path:    docPath,
-			langID:  "go",
-			holders: map[any]*holding{"h1": {owner: "w1", root: root, version: 1, text: txt}},
-			want:    "h1",
-			sent:    []sentSnap{{wire: 1, holder: "h1", version: 1, text: txt}},
-		}
-		s.mu.Unlock()
-
-		go func() {
-			req := p.next()
-			p.send(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": raw})
-		}()
-		doc := Doc{Owner: "w1", Holder: "h1", Path: docPath, Root: root, Version: 1, Text: txt}
-		comp, err := s.Completion(context.Background(), doc, txt.LineStart(1)+7, CompletionTrigger{})
-		if err != nil || len(comp.Items) != 3 {
-			t.Fatalf("Completion: %+v %v", comp, err)
-		}
-		if _, err := s.Resolve(context.Background(), comp.Items[0]); !errors.Is(err, ErrUnsupported) {
-			t.Fatalf("Resolve err=%v，要 ErrUnsupported", err)
-		}
-	})
 }
 
 func TestDiagCodeUnmarshal(t *testing.T) {
@@ -615,21 +410,5 @@ func TestDiagCodeUnmarshal(t *testing.T) {
 		if c != tc.want {
 			t.Errorf("%s -> %q, want %q", tc.in, c, tc.want)
 		}
-	}
-}
-
-// TestLabelOffsetMidSurrogate：签名参数用标签里的 UTF-16 偏移标出时，落在代理对中间的退回到该字符开头，与 ToOff 一致。
-func TestLabelOffsetMidSurrogate(t *testing.T) {
-	s := "😀x"
-	txt := TextOf(s)
-	for ch := 0; ch <= 4; ch++ {
-		got, _ := column(s, ch, UTF16)
-		want := ToOff(txt, Position{Line: 0, Character: ch}, UTF16)
-		if got != want {
-			t.Errorf("ch=%d: column=%d, ToOff=%d", ch, got, want)
-		}
-	}
-	if got, _ := column(s, 1, UTF16); got != 0 {
-		t.Fatalf("代理对中间 ch=1 应退回 0，得 %d", got)
 	}
 }

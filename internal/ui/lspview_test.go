@@ -8,7 +8,7 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/langserver"
@@ -162,7 +162,7 @@ func TestLSPGedSignatureCard(t *testing.T) {
 		tt.Type(s)
 		tt.Frame()
 	}
-	app.PopupsOf(d).CloseCompl()
+	langclient.PopupsOf(d).CloseCompl()
 	tt.Type(" ")
 	sigLabel := i18n.T("签名帮助")
 	wait("签名卡片", func() bool {
@@ -241,7 +241,7 @@ func TestLSPStatusProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
-	label := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
+	label := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready, Progress: "Loading: packages"})
 	wait("进度", func() bool { tt.Frame(); return shows(tt, label) })
 	if tip := lspStatusTip(a.LSP().LSPStatuses()); !strings.Contains(tip, "Loading: packages") {
 		t.Errorf("悬停提示应有进度：%q", tip)
@@ -250,7 +250,7 @@ func TestLSPStatusProgress(t *testing.T) {
 		t.Errorf("进度来了名字挪了：%v → %v", name0, n)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
-	ready := lspStatusLabel(app.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
+	ready := lspStatusLabel(langclient.LSPServerInfo{Name: langserver.Gopls, State: lsp.Ready})
 	wait("进度完了", func() bool { tt.Frame(); return shows(tt, ready) })
 	if n, _ := tt.Find(langserver.Gopls); n != name0 {
 		t.Errorf("进度完了名字挪了：%v → %v", name0, n)

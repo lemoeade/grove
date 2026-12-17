@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/lemoeade/grove/internal/langserver"
 )
 
 // Text 是一份文档的只读文本，偏移按字节、行从 0 起，换行一律是 \n。
@@ -160,6 +162,21 @@ func (m *PosMapper) ToOffLineCol(p Position) (off, line, col int) {
 	n, c := column(m.text[m.off:], p.Character-m.col, m.enc)
 	m.off, m.col = m.off+n, m.col+c
 	return m.start + m.off, p.Line, m.off
+}
+
+// TrimBOM 把服务器 server 给的、一个没打开的文件里的位置 p（按 enc 数）换成去掉文件开头的 BOM 之后的；那个文件真的以 BOM
+// 开头时才该调。没打开的文件是服务器自己从盘上读的：gopls、clangd、ty 按原样的内容数，第一行的列里算着 BOM（UTF-8 三列、
+// UTF-16 一列），tsserver 读的时候去掉了、不算。没试过的服务器按前一种。打开着的发过去的文字里就没有 BOM。
+func TrimBOM(server string, p Position, enc Encoding) Position {
+	if p.Line != 0 || server == langserver.TSServer {
+		return p
+	}
+	width := 1
+	if enc == UTF8 {
+		width = 3
+	}
+	p.Character = max(0, p.Character-width)
+	return p
 }
 
 // FileURI 是绝对路径 abs 的 file:// URI（按 RFC 3986 转义空格、#、? 和非 ASCII 字符）。

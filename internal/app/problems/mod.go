@@ -1,4 +1,4 @@
-// Package problems 是问题模块：检查命令（go vet、tsc、eslint……，problems.go）和语言服务器（lsp.go）报的问题，
+// Package problems 是问题模块：检查命令（go vet、tsc、eslint……，problems.go）和语言服务器（langclient）报的问题，
 // 按 仓库 + 语言 存在工作区上（State），列进底栏的“问题”页、交给编辑器画波浪线。
 //
 // 它原来是 internal/app 的一个模块，现在是 app 下面的包：不认识 App、Window、Workspace，也不认识 ui，要的东西

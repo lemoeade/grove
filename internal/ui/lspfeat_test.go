@@ -9,6 +9,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/langserver"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -69,7 +70,7 @@ func TestLSPGedCompletionKeys(t *testing.T) {
 	// Esc 关了列表：迟到的服务器结果不再打开
 	srv := sp.Live()[0]
 	srv.SetSlow(lsp.MethodCompletion, 300*time.Millisecond)
-	app.PopupsOf(d).CloseCompl()
+	langclient.PopupsOf(d).CloseCompl()
 	n := srv.Count(lsp.MethodCompletion)
 	tt.Type("o")
 	tt.Frame()
@@ -102,7 +103,7 @@ func TestLSPGedSignatureKeys(t *testing.T) {
 	a, tt, d, wait, _ := gedLSPFile(t, lsptest.Config{})
 	tt.Type("foobar")
 	tt.Frame()
-	app.PopupsOf(d).CloseCompl()
+	langclient.PopupsOf(d).CloseCompl()
 	tt.Type("(")
 	wait("签名帮助", func() bool { tt.Frame(); return uitest.Tip(d) != nil && uitest.TipKeyboard(d) })
 	if uitest.TipCode(d) != "func foobar()" {

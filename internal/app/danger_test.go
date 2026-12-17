@@ -44,7 +44,7 @@ func TestConfirmDanger(t *testing.T) {
 // 是在那一行上点的，不用。
 func TestConfirmInRepo(t *testing.T) {
 	want := []string{
-		"ApplyStashFiles", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch", "DiscardAll",
+		"ApplyStashFiles", "DeleteBranch", "DeleteRemote", "DeleteRemoteBranch", "DiscardAll", "Optimize",
 		"PushForce", "RebaseOnto", "ResetTo", "StashDrop", "UndoCommit", "commit",
 	}
 	got, _ := funcsUsing(t, ".", "inRepo", "")

@@ -19,7 +19,7 @@ const (
 
 // Checked 是 Measure 要从源码类型检查的包；WithTests 里的连同包内测试一起查。
 var (
-	Checked   = []string{"internal/app", "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo", "internal/text"}
+	Checked   = append(AppPkgs(), "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo", "internal/text")
 	WithTests = map[string]bool{"internal/ui": true}
 )
 
@@ -43,17 +43,18 @@ var Metrics = []Metric{
 	{"fields/ged.editLayer", "ged.Diff 的编辑层（光标、撤销、查找）的字段数", fieldsOf("internal/ged", "editLayer")},
 	{"methods/app.App", "App 上声明的方法数（值和指针接收者）", methodsOf("internal/app", "App")},
 	{"methods/ged.Diff", "ged.Diff 上声明的方法数（跨层的；只用一层的挂在那一层上）", methodsOf("internal/ged", "Diff")},
-	{"app/go-stmts", "internal/app 里的 go 语句（不只是 go func）", goStmts},
+	{"app/go-stmts", "internal/app（连同拆出来的模块包，下面说 app 的都是）里的 go 语句（不只是 go func）", goStmts},
 	{"app/struct-copy", "整个 App 按值赋值（*a = *n）的次数", appStructCopy},
-	{"gen-fields", "app / docs / files / repo 里手写的代际计数字段（名字以 gen / seq 结尾、有地方 ++ / += 的整数字段；只存一份副本的不算）", genFields},
+	{"gen-fields", "app / app/langclient / docs / files / repo 里手写的代际计数字段（名字以 gen / seq 结尾、有地方 ++ / += 的整数字段；只存一份副本的不算）", genFields},
 	{"pkg-vars/app", "internal/app 的包级 var", pkgVars("internal/app")},
+	{"pkg-vars/langclient", "internal/app/langclient 的包级 var（从 pkg-vars/app 里分出来的）", pkgVars("internal/app/langclient")},
 	{"pkg-vars/ui", "internal/ui 的包级 var", pkgVars("internal/ui")},
-	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局，阶段 2 的退出条件看它）", pkgVarsWritten("internal/app")},
+	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局，阶段 2 的退出条件看它）", pkgVarsWritten(AppPkgs()...)},
 	{"pkg-vars-written/ui", "ui 里（连同包内测试）在 init 以外被写的包级变量", pkgVarsWritten("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
 	{"ui/narrowable-app-funcs", "internal/ui 里还拿 *app.App、可它连同传下去的函数一共只用到 ≤8 个 App 方法、≤4 份状态（a.W.X / a.Ws.X 各算一份）的函数：这种该拿那几份状态和一个 ≤8 个方法的接口（阶段 7 的门槛，ARCH_DEBUG=1 列出）", uiNarrowableAppFuncs},
 	{"ui/wide-param-funcs", "internal/ui 里参数超过 8 个的函数：一片界面的函数共用的那些放进它的结构体（gitPanel、fileTree、histPage……）（ARCH_DEBUG=1 列出）", uiWideParamFuncs},
-	{"ui/state-writes", "internal/ui 写 app 包和 repo 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(appPath, repoPath)},
+	{"ui/state-writes", "internal/ui 写 app 包和 repo 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(append(appPaths(), repoPath)...)},
 	{"ui/settings-writes", "internal/ui 写 workspace 包里声明的字段（设置、布局；画的函数拿 *workspace.Settings / *workspace.Panels 以后靠它看着：改设置走 workspace 设置表的 Get/Set 或有名字的方法）", uiStateWrites(Module + "/internal/workspace")},
 	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上；Tab 的视图附件和 St 在 5b / 4 里搬走或删掉）", uiStateWrites(Module + "/internal/docs")},
 	{"docs/payload-files", "app / ui / docs 里碰几种标签各自内容（Doc 的 Replace、Search、Compare、Side、TermText、Rebase 字段或它们的类型）的文件数：只该是开它的模块和画它的界面", payloadFiles},
@@ -74,9 +75,9 @@ var Metrics = []Metric{
 	{"ui/useGedEditor-conds", "useGedEditor 里 && 连起来的条件个数", useGedEditorConds},
 	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
 	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
-	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui，app/problems→app/ui", inversions},
+	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui，app 拆出来的模块包（app/problems、app/langclient）→app/ui", inversions},
 	{"app/embeds", "App 的嵌入字段数（靠提升用 Window / Workspace 的字段；拆掉后为 0）", appEmbeds},
-	{"uitest/app-field-refs", "ui 测试直接读写 app 包和 repo 包里声明的字段的次数（迁到 uitest 驱动后降；ARCH_DEBUG=1 列出）", uiTestFieldRefs(appPath, repoPath)},
+	{"uitest/app-field-refs", "ui 测试直接读写 app 包和 repo 包里声明的字段的次数（迁到 uitest 驱动后降；ARCH_DEBUG=1 列出）", uiTestFieldRefs(append(appPaths(), repoPath)...)},
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数（ARCH_DEBUG=1 列出）", uiTestFieldRefs(Module + "/internal/docs")},
 }
 
@@ -167,7 +168,7 @@ func objPkg(o types.Object) string {
 
 func goStmts(p *Program) int {
 	n := 0
-	eachFile(p, []string{"internal/app"}, func(_ *Package, f *ast.File) {
+	eachFile(p, AppPkgs(), func(_ *Package, f *ast.File) {
 		ast.Inspect(f, func(x ast.Node) bool {
 			if _, ok := x.(*ast.GoStmt); ok {
 				n++
@@ -203,7 +204,8 @@ func appStructCopy(p *Program) int {
 }
 
 func genFields(p *Program) int {
-	pkgs := []string{"internal/app", "internal/docs", "internal/files", "internal/repo"}
+	// app/problems 不在里面：它的 absGen 是锚点的版本号，不是代际计数（搬出 app 时这条就没量它）
+	pkgs := []string{"internal/app", "internal/app/langclient", "internal/docs", "internal/files", "internal/repo"}
 	cand := map[types.Object]bool{}
 	eachFile(p, pkgs, func(pk *Package, f *ast.File) {
 		ast.Inspect(f, func(x ast.Node) bool {
@@ -274,68 +276,76 @@ func pkgVars(pkg string) func(p *Program) int {
 	}
 }
 
-// pkgVarsWritten 是 pkg 里在 init 以外被写的包级变量（赋值、++/--、取地址）：真正的可变全局。只读的表、正则、
+// pkgVarsWritten 是 pkgs 里在 init 以外被写的包级变量（赋值、++/--、取地址）：真正的可变全局。只读的表、正则、
 // 一次算好的默认值不算。写在包内测试里的（换掉接缝）也算，测试要是装进来了的话。ARCH_DEBUG=1 时列出是哪些。
-func pkgVarsWritten(pkg string) func(p *Program) int {
+func pkgVarsWritten(pkgs ...string) func(p *Program) int {
 	return func(p *Program) int {
-		pk := p.Pkgs[pkg]
-		scope := pk.Types.Scope()
-		written := map[types.Object]bool{}
-		mark := func(e ast.Expr) {
-			for {
-				switch x := e.(type) {
-				case *ast.ParenExpr:
-					e = x.X
-					continue
-				case *ast.IndexExpr:
-					e = x.X
-					continue
-				case *ast.SelectorExpr:
-					if _, ok := pk.Info.Selections[x]; ok {
-						e = x.X
-						continue
-					}
-				case *ast.StarExpr:
-					e = x.X
-					continue
-				case *ast.Ident:
-					if o, ok := pk.Info.Uses[x].(*types.Var); ok && o.Parent() == scope {
-						written[o] = true
-					}
-				}
-				return
-			}
+		n := 0
+		for _, pkg := range pkgs {
+			n += len(writtenVars(p, pkg))
 		}
-		for _, f := range pk.Files {
-			for _, d := range f.Decls {
-				fd, ok := d.(*ast.FuncDecl)
-				if !ok || fd.Body == nil || fd.Recv == nil && fd.Name.Name == "init" {
-					continue
-				}
-				ast.Inspect(fd.Body, func(x ast.Node) bool {
-					switch s := x.(type) {
-					case *ast.AssignStmt:
-						for _, l := range s.Lhs {
-							mark(l)
-						}
-					case *ast.IncDecStmt:
-						mark(s.X)
-					case *ast.UnaryExpr:
-						if s.Op == token.AND {
-							mark(s.X)
-						}
-					}
-					return true
-				})
-			}
-		}
-		if os.Getenv("ARCH_DEBUG") != "" {
-			for o := range written {
-				println(pkg, o.Name(), p.Fset.Position(o.Pos()).String())
-			}
-		}
-		return len(written)
+		return n
 	}
+}
+
+func writtenVars(p *Program, pkg string) map[types.Object]bool {
+	pk := p.Pkgs[pkg]
+	scope := pk.Types.Scope()
+	written := map[types.Object]bool{}
+	mark := func(e ast.Expr) {
+		for {
+			switch x := e.(type) {
+			case *ast.ParenExpr:
+				e = x.X
+				continue
+			case *ast.IndexExpr:
+				e = x.X
+				continue
+			case *ast.SelectorExpr:
+				if _, ok := pk.Info.Selections[x]; ok {
+					e = x.X
+					continue
+				}
+			case *ast.StarExpr:
+				e = x.X
+				continue
+			case *ast.Ident:
+				if o, ok := pk.Info.Uses[x].(*types.Var); ok && o.Parent() == scope {
+					written[o] = true
+				}
+			}
+			return
+		}
+	}
+	for _, f := range pk.Files {
+		for _, d := range f.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil || fd.Recv == nil && fd.Name.Name == "init" {
+				continue
+			}
+			ast.Inspect(fd.Body, func(x ast.Node) bool {
+				switch s := x.(type) {
+				case *ast.AssignStmt:
+					for _, l := range s.Lhs {
+						mark(l)
+					}
+				case *ast.IncDecStmt:
+					mark(s.X)
+				case *ast.UnaryExpr:
+					if s.Op == token.AND {
+						mark(s.X)
+					}
+				}
+				return true
+			})
+		}
+	}
+	if os.Getenv("ARCH_DEBUG") != "" {
+		for o := range written {
+			println(pkg, o.Name(), p.Fset.Position(o.Pos()).String())
+		}
+	}
+	return written
 }
 
 func isAppPtr(t types.Type) bool {
@@ -569,10 +579,10 @@ func (nd *appNeed) collect(pk *Package, parent map[ast.Node]ast.Node, fd *ast.Fu
 	})
 }
 
-// isFacade 说 t 是不是 app 的模块门面（type XMod struct{ a *App }，从 App 的访问器拿）。
+// isFacade 说 t 是不是 app 的模块门面（type XMod struct{ a *App }，或拆出来的模块包的 Mod；从 App 的访问器拿）。
 func isFacade(t types.Type) bool {
 	nt, ok := t.(*types.Named)
-	return ok && objPkg(nt.Obj()) == appPath && strings.HasSuffix(nt.Obj().Name(), "Mod")
+	return ok && slices.Contains(appPaths(), objPkg(nt.Obj())) && strings.HasSuffix(nt.Obj().Name(), "Mod")
 }
 
 // facadeUse 记下门面 call（a.Acc()）的用处：调它的方法、拿方法值算一个方法，传给接口参数算那个接口的方法；
@@ -696,7 +706,7 @@ func isKind(t types.Type) bool {
 
 func kindFiles(p *Program) int {
 	n := 0
-	eachFile(p, []string{"internal/app", "internal/ui"}, func(pk *Package, f *ast.File) {
+	eachFile(p, append(AppPkgs(), "internal/ui"), func(pk *Package, f *ast.File) {
 		found := false
 		ast.Inspect(f, func(x ast.Node) bool {
 			id, ok := x.(*ast.Ident)
@@ -724,7 +734,7 @@ var (
 func payloadFiles(p *Program) int {
 	docsPath := Module + "/internal/docs"
 	n := 0
-	eachFile(p, []string{"internal/app", "internal/ui", "internal/docs"}, func(pk *Package, f *ast.File) {
+	eachFile(p, append(AppPkgs(), "internal/ui", "internal/docs"), func(pk *Package, f *ast.File) {
 		found := false
 		ast.Inspect(f, func(x ast.Node) bool {
 			id, ok := x.(*ast.Ident)
@@ -756,7 +766,7 @@ func payloadFiles(p *Program) int {
 
 func bufCalls(p *Program) int {
 	n := 0
-	eachFile(p, []string{"internal/app", "internal/ui"}, func(pk *Package, f *ast.File) {
+	eachFile(p, append(AppPkgs(), "internal/ui"), func(pk *Package, f *ast.File) {
 		ast.Inspect(f, func(x ast.Node) bool {
 			call, ok := x.(*ast.CallExpr)
 			if !ok {
@@ -799,7 +809,7 @@ func usesIn(p *Program, pkgs []string, match func(o types.Object) bool) int {
 }
 
 func mygoEditorUses(p *Program) int {
-	return usesIn(p, []string{"internal/app", "internal/ui"}, func(o types.Object) bool { return objPkg(o) == mygoEditor })
+	return usesIn(p, append(AppPkgs(), "internal/ui"), func(o types.Object) bool { return objPkg(o) == mygoEditor })
 }
 
 // mygoTextTypes 数 app / ui / docs 里直接用 mygo editor 包级名字、而 internal/text 里有同名别名的地方（该经过 text）。
@@ -810,7 +820,7 @@ func mygoTextTypes(p *Program) int {
 		panic("mygo-editor/text-types：internal/text 不在 Checked 里")
 	}
 	sc := tp.Types.Scope()
-	return usesIn(p, []string{"internal/app", "internal/ui", "internal/docs"}, func(o types.Object) bool {
+	return usesIn(p, append(AppPkgs(), "internal/ui", "internal/docs"), func(o types.Object) bool {
 		if _, ok := o.(*types.PkgName); ok || objPkg(o) != mygoEditor || o.Parent() != o.Pkg().Scope() {
 			return false
 		}
@@ -819,7 +829,7 @@ func mygoTextTypes(p *Program) int {
 }
 
 func mygoWidgets(p *Program) int {
-	return usesIn(p, []string{"internal/app", "internal/ui", "internal/docs"}, func(o types.Object) bool {
+	return usesIn(p, append(AppPkgs(), "internal/ui", "internal/docs"), func(o types.Object) bool {
 		if _, ok := o.(*types.PkgName); ok {
 			return false
 		}
@@ -918,8 +928,12 @@ func InversionEdges(p *Program) []string {
 		"internal/uikit": {appPath, Module + "/internal/docs", Module + "/internal/workspace", Module + "/internal/ui"},
 		// repo 是仓库的领域模型：怎么读、怎么跑、怎么画在 app / ui，它不认它们
 		"internal/repo": {appPath, Module + "/internal/ui", mygoUI},
-		// app/problems 是从 app 里拆出来的模块：要的东西经过 problems.Host，不认 app，也不认 ui
-		"internal/app/problems": {appPath, Module + "/internal/ui"},
+	}
+	// 从 app 里拆出来的模块：要的东西经过它自己的 Host，不认 app，也不认 ui
+	for _, m := range AppModules {
+		if m.Pkg != "" {
+			bad[m.Pkg] = []string{appPath, Module + "/internal/ui"}
+		}
 	}
 	var out []string
 	for from, tos := range bad {
@@ -938,14 +952,15 @@ func InversionEdges(p *Program) []string {
 
 func inversions(p *Program) int { return len(InversionEdges(p)) }
 
-// seam 是 app.Process 的字段或 Window.Proc 本身：那是给测试换的口子（剪贴板、取图、termd…），不算读写内部状态。
+// seam 是 app.Process（连同嵌进去的 langclient.Env）的字段或 Window.Proc 本身：那是给测试换的口子
+// （剪贴板、取图、termd、语言服务器的进程…），不算读写内部状态。
 func seam(s *types.Selection) bool {
 	isProc := func(t types.Type) bool {
 		if p, ok := t.(*types.Pointer); ok {
 			t = p.Elem()
 		}
 		n, ok := t.(*types.Named)
-		return ok && n.Obj().Name() == "Process" && objPkg(n.Obj()) == appPath
+		return ok && (n.Obj().Name() == "Process" && objPkg(n.Obj()) == appPath || n.Obj().Name() == "Env" && objPkg(n.Obj()) == appPath+"/langclient")
 	}
 	return isProc(s.Recv()) || isProc(s.Obj().Type())
 }
@@ -1001,7 +1016,7 @@ func uiTestFieldRefs(declPkgs ...string) func(p *Program) int {
 
 // stRefs 数 app / ui 里用 docs.Doc 的 St 字段的地方（ui 连同包内测试）。
 func stRefs(p *Program) int {
-	return usesIn(p, []string{"internal/app", "internal/ui"}, func(o types.Object) bool {
+	return usesIn(p, append(AppPkgs(), "internal/ui"), func(o types.Object) bool {
 		v, ok := o.(*types.Var)
 		return ok && v.IsField() && v.Name() == "St" && objPkg(o) == Module+"/internal/docs"
 	})

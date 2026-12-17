@@ -4,12 +4,12 @@ import (
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 )
 
-// 签名帮助（app/lspsig.go）的样子：edSigCard 自己画整张卡片，等宽字的签名，正在填的参数加粗、换强调色（不加括号之类的记号），
+// 签名帮助（app/langclient/lspsig.go）的样子：edSigCard 自己画整张卡片，等宽字的签名，正在填的参数加粗、换强调色（不加括号之类的记号），
 // 有重载时右边写“第几个 / 共几个”；下面是参数的文档、签名的文档（淡色）。最宽 edSigW、长了换行；放在光标那行上面，
 // 不盖住那一行，补全列表开着、在上面时放在列表上面；上面放不下放下面（列表在下面时放列表下面）；最高到放的那边
 // 编辑器的边，多的裁掉。
@@ -21,7 +21,7 @@ const (
 )
 
 // sigCount 是“第几个 / 共几个”（只有一个签名时为空）。
-func sigCount(in app.SignatureInfo) string {
+func sigCount(in langclient.SignatureInfo) string {
 	if in.Count <= 1 {
 		return ""
 	}
@@ -37,7 +37,7 @@ func sigParamColor(t *wui.Theme) style.Color {
 }
 
 // sigDocs 是签名卡片下面的文档：参数的、签名的，都是淡色的小一号字。
-func sigDocs(in app.SignatureInfo) {
+func sigDocs(in langclient.SignatureInfo) {
 	for _, doc := range [...]string{in.ParamDoc, in.Doc} {
 		if doc != "" {
 			wui.Text(doc).Style(style.FontSize(theme().FontSize-1), style.TextColor(style.Palette.TextMuted), style.NoShrink(true), style.MinWidth(0), style.MaxLines(edSigDocLines), style.Ellipsis("…"))
@@ -46,7 +46,7 @@ func sigDocs(in app.SignatureInfo) {
 }
 
 // sigSpans 把签名拆成三段：参数前、正在填的参数、参数后（没有正在填的参数时整段一样）。
-func sigSpans(font wui.Font, t *wui.Theme, in app.SignatureInfo) []wui.Span {
+func sigSpans(font wui.Font, t *wui.Theme, in langclient.SignatureInfo) []wui.Span {
 	plain := func(s string) wui.Span {
 		return wui.Span{Text: s, Style: style.Of(style.Font(font.Family), style.FontSize(font.Size), style.TextColor(t.Text))}
 	}
@@ -66,7 +66,7 @@ func sigSpans(font wui.Font, t *wui.Theme, in app.SignatureInfo) []wui.Span {
 }
 
 // edSigCard 往 card 里画签名帮助。
-func edSigCard(card wui.Element, font wui.Font, in app.SignatureInfo) {
+func edSigCard(card wui.Element, font wui.Font, in langclient.SignatureInfo) {
 	t := theme()
 	card.Label(i18n.T("签名帮助")).Children(func() {
 		wui.Row().Style(style.Gap(8), style.Align(style.Start), style.NoShrink(true)).Children(func() { // 卡片到了最高时不压它，裁下面的文档

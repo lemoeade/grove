@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/transfer"
+
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/tasks"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -237,7 +238,7 @@ func TestShellFallback(t *testing.T) {
 	t.Setenv("SHELL", "")
 	a.W.Shared.Settings.Shell = ""
 	sh1 := a.Term().paneShell(&TermPane{})
-	sh2 := a.LSP().shell()
+	sh2 := a.LSP().Shell()
 	if sh1 == "" || sh1 != sh2 {
 		t.Fatalf("paneShell=%q shell=%q 应一致且非空", sh1, sh2)
 	}

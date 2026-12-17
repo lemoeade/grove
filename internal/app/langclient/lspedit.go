@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"cmp"
@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 )
@@ -41,7 +42,7 @@ var errNoEdit = errors.New("no edit")
 type refactorFile struct {
 	root, rel string
 	realRel   string // real 相对仓库根的斜杠路径（仓库内符号链接时指向真实目标）
-	repo      *Repo
+	repo      *repo.Repo
 	abs       string     // 原始仓库路径（仓库根 + rel）
 	real      string     // 解开符号链接后的规范真实路径：认重复与安全读写用
 	n         int        // 改几处
@@ -61,9 +62,6 @@ type refactorFile struct {
 	mode os.FileMode
 	denc textenc.Encoding // 原来的编码（UTF-8，带不带 BOM）
 }
-
-// refactorBudget 是一次编辑里没开着的文件合计最多多少字节（每个文件另有 lspMaxBytes）；测试用 lspEdit.budget 改小。
-const refactorBudget = 64 << 20
 
 // texts 是预览 diff 的两边：改之前、之后的文字（磁盘文件是解码后的、换行原样）。
 func (f *refactorFile) texts() (old, nw string) {
@@ -88,16 +86,15 @@ type refactorPlan struct {
 	sel      int       // 预览里选中的文件
 	dead     string    // 按“应用”时核对没过的原因：预览留着给人看，“应用”灰掉
 
-	row  int            // 列表里选中的行（RefactorRows 按 sel 算；选中的文件所在的仓库收起时 -1）
-	fold map[*Repo]bool // 收起的仓库
+	row  int                 // 列表里选中的行（RefactorRows 按 sel 算；选中的文件所在的仓库收起时 -1）
+	fold map[*repo.Repo]bool // 收起的仓库
 }
 
-// lspEdit 是这个窗口的写操作状态（lspState.edit）。
+// lspEdit 是这个窗口的写操作状态（State.edit）。
 type lspEdit struct {
-	plan   *refactorPlan
-	cmdBy  map[string]int // 在等的 ExecuteCommand 个数，按服务器名：只有在等哪个服务器的命令时才接它发来的 applyEdit（一个文件可以有几个服务器）
-	seq    core.Latest    // 改名、代码操作的请求号：只认最后一次
-	budget int            // 不为 0 时代替 refactorBudget（测试）
+	plan  *refactorPlan
+	cmdBy map[string]int // 在等的 ExecuteCommand 个数，按服务器名：只有在等哪个服务器的命令时才接它发来的 applyEdit（一个文件可以有几个服务器）
+	seq   core.Latest    // 改名、代码操作的请求号：只认最后一次
 }
 
 // editOpts 是 applyWorkspaceEdit 的说明。
@@ -124,24 +121,24 @@ func (o editOpts) applied() {
 
 // applyWorkspaceEdit 是应用语言服务器给的编辑的唯一的口（见文件头）：核对不过整个不做，提示原因；
 // 只改一个开着的缓冲区直接改，别的开预览等用户按“应用”。
-func (lm LSPMod) applyWorkspaceEdit(we lsp.WorkspaceEdit, o editOpts) {
+func (lm Mod) applyWorkspaceEdit(we lsp.WorkspaceEdit, o editOpts) {
 	files, err := lm.planEdit(we)
 	switch {
 	case errors.Is(err, errNoEdit):
 		if o.after == nil {
-			lm.a.Ws.Toast = i18n.Tf("%s：没有要改的地方", o.title)
+			lm.h.Toast(i18n.Tf("%s：没有要改的地方", o.title))
 		}
 		o.applied()
 		return
 	case err != nil:
-		lm.a.Ws.Toast = i18n.Tf("没有应用“%s”：%v", o.title, err)
+		lm.h.Toast(i18n.Tf("没有应用“%s”：%v", o.title, err))
 		o.reply(false, err.Error())
 		return
 	}
 	if len(files) == 1 && files[0].buf != nil {
 		f := files[0]
 		f.buf.Edit(f.edits...)
-		lm.a.Ws.Toast = i18n.Tn("%s：改了 %d 处（没保存，⌘Z 撤销）", o.title, f.n)
+		lm.h.Toast(i18n.Tn("%s：改了 %d 处（没保存，⌘Z 撤销）", o.title, f.n))
 		o.applied()
 		return
 	}
@@ -152,15 +149,15 @@ func (lm LSPMod) applyWorkspaceEdit(we lsp.WorkspaceEdit, o editOpts) {
 
 // planEdit 核对 we 并算好每个文件改成什么样（主线程）：有一个文件不行就返回错误（带文件名），什么都不做；
 // 什么都不改是 errNoEdit。结果按仓库在列表里的顺序、路径排。
-func (lm LSPMod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
+func (lm Mod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 	if len(we.ResourceOps) > 0 {
 		return nil, errors.New(i18n.Tf("要建、改名或删文件（%s），Grove 不做这种编辑", we.ResourceOps[0]))
 	}
 	seen := map[string]bool{}
 	var out []*refactorFile
-	size, budget := 0, cmp.Or(lm.a.Ws.lsps.edit.budget, refactorBudget) // 没开着的文件 raw 的合计和上限
+	size, budget := 0, lm.h.Env().MaxRefactorBytes // 没开着的文件 raw 的合计和上限
 	for _, fe := range we.Files {
-		f, err := lm.planFile(fe, we.Encoding)
+		f, err := lm.planFile(we, fe)
 		if err != nil {
 			return nil, fmt.Errorf("%s%s%w", lm.shownPath(fe.Path), i18n.Colon(), err)
 		}
@@ -183,8 +180,8 @@ func (lm LSPMod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 	if len(out) == 0 {
 		return nil, errNoEdit
 	}
-	rank := map[*Repo]int{}
-	for i, r := range lm.a.Ws.Repos {
+	rank := map[*repo.Repo]int{}
+	for i, r := range lm.h.Repos() {
 		rank[r] = i
 	}
 	slices.SortStableFunc(out, func(x, y *refactorFile) int {
@@ -194,15 +191,15 @@ func (lm LSPMod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 }
 
 // shownPath 是提示里写的路径：仓库里的写 仓库/路径，别的写 ~ 开头的绝对路径。
-func (lm LSPMod) shownPath(abs string) string {
-	if r, rel := lm.a.Ws.repoOfPath(filepath.Clean(abs)); r != nil {
+func (lm Mod) shownPath(abs string) string {
+	if r, rel := lm.h.RepoOfPath(filepath.Clean(abs)); r != nil {
 		return r.Name + "/" + rel
 	}
 	return files.Tilde(abs)
 }
 
-// planFile 核对一个文件（见 planEdit）；没有改动时返回 nil, nil。
-func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding) (*refactorFile, error) {
+// planFile 核对 we 里的一个文件 fe（见 planEdit）；没有改动时返回 nil, nil。
+func (lm Mod) planFile(we lsp.WorkspaceEdit, fe lsp.FileEdit) (*refactorFile, error) {
 	if len(fe.Edits) == 0 && len(fe.Positions) == 0 {
 		return nil, nil
 	}
@@ -210,7 +207,7 @@ func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding) (*refactorFile, err
 		return nil, errors.New(i18n.T("不是本机上的文件"))
 	}
 	abs := filepath.Clean(fe.Path)
-	r, rel := lm.a.Ws.repoOfPath(abs)
+	r, rel := lm.h.RepoOfPath(abs)
 	if r == nil {
 		return nil, errors.New(i18n.T("不在工作区的仓库里"))
 	}
@@ -252,20 +249,20 @@ func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding) (*refactorFile, err
 			d = tabs[i] // 同一个文件开了两个标签（链接和它指着的）：改了没存的那个说了算
 		}
 		if !d.Loading {
-			return f, lm.planUnsent(f, d, fe, enc)
+			return f, lm.planUnsent(f, d, we, fe)
 		}
 	}
 	if lm.modifiedElsewhere(real) {
 		return nil, errors.New(i18n.T("在别的窗口里改了还没保存"))
 	}
-	return f, lm.planDisk(f, fe, enc)
+	return f, lm.planDisk(f, we, fe)
 }
 
 // planOpen 是服务器打开着的文档：对着的要是这个窗口的缓冲区、还是那一版。
-func (lm LSPMod) planOpen(f *refactorFile, fe lsp.FileEdit) error {
+func (lm Mod) planOpen(f *refactorFile, fe lsp.FileEdit) error {
 	b, _ := fe.Holder.(*text.Buffer)
 	var d *docs.Doc
-	for _, x := range lm.edTabs().AllDocs() {
+	for _, x := range lm.h.AllDocs() {
 		if x.IsFile() && x.Buf != nil && x.Buf == b {
 			d = x
 			break
@@ -286,7 +283,7 @@ func (lm LSPMod) planOpen(f *refactorFile, fe lsp.FileEdit) error {
 
 // planUnsent 是这个窗口开着、但服务器没打开的文件（服务器按磁盘算的）：缓冲区要和磁盘一样（没改、磁盘没在别处改），
 // 位置按缓冲区的文字换算。
-func (lm LSPMod) planUnsent(f *refactorFile, d *docs.Doc, fe lsp.FileEdit, enc lsp.Encoding) error {
+func (lm Mod) planUnsent(f *refactorFile, d *docs.Doc, we lsp.WorkspaceEdit, fe lsp.FileEdit) error {
 	switch {
 	case !d.Editable():
 		return errors.New(i18n.T("只读"))
@@ -295,7 +292,7 @@ func (lm LSPMod) planUnsent(f *refactorFile, d *docs.Doc, fe lsp.FileEdit, enc l
 	case d.NeedsOverwrite():
 		return errors.New(i18n.T("磁盘上的在别处改了，编辑器里的是旧的"))
 	}
-	edits, err := lsp.ResolveEdits(d.Buf.String(), fe.Positions, enc)
+	edits, err := diskEdits(we, fe, d.Buf.String(), d.Enc)
 	if err != nil {
 		return err
 	}
@@ -303,7 +300,7 @@ func (lm LSPMod) planUnsent(f *refactorFile, d *docs.Doc, fe lsp.FileEdit, enc l
 }
 
 // planBuffer 记下对缓冲区的改动（偏移是缓冲区现在的文字里的）。
-func (lm LSPMod) planBuffer(f *refactorFile, d *docs.Doc, es []lsp.Edit) error {
+func (lm Mod) planBuffer(f *refactorFile, d *docs.Doc, es []lsp.Edit) error {
 	txt := d.Buf.String()
 	if err := checkEdits(es, len(txt)); err != nil {
 		return err
@@ -318,7 +315,7 @@ func (lm LSPMod) planBuffer(f *refactorFile, d *docs.Doc, es []lsp.Edit) error {
 
 // planDisk 是没开着的文件：按已限域的 f.real 经 ReadRegular 安全读盘、认编码（只改 UTF-8 的，带不带 BOM 都行），
 // 在解出来的文字上改（换行原样），按原来的编码编回。
-func (lm LSPMod) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) error {
+func (lm Mod) planDisk(f *refactorFile, we lsp.WorkspaceEdit, fe lsp.FileEdit) error {
 	raw, fi, err := files.ReadRegular(f.real, lspMaxBytes)
 	switch {
 	case os.IsNotExist(err):
@@ -341,7 +338,7 @@ func (lm LSPMod) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) er
 	case denc.Family() != textenc.UTF8:
 		return errors.New(i18n.Tf("编码是 %s，只改 UTF-8 的文件", denc.Label()))
 	}
-	es, err := lsp.ResolveEdits(text, fe.Positions, enc)
+	es, err := diskEdits(we, fe, text, denc)
 	if err != nil {
 		return err
 	}
@@ -353,6 +350,19 @@ func (lm LSPMod) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) er
 	}
 	f.raw, f.sum, f.mode, f.denc, f.n, f.es = raw, sha256.Sum256(raw), fi.Mode().Perm(), denc, len(es), es
 	return nil
+}
+
+// diskEdits 把服务器按磁盘上的算的改动（fe.Positions）换成 s 里的字节偏移；s 是那个文件按 enc 解出来的文字（去掉了 BOM）。
+func diskEdits(we lsp.WorkspaceEdit, fe lsp.FileEdit, s string, enc textenc.Encoding) ([]lsp.Edit, error) {
+	ps := fe.Positions
+	if enc == textenc.UTF8BOM {
+		ps = slices.Clone(ps)
+		for i := range ps {
+			r := &ps[i].Range
+			r.Start, r.End = lsp.TrimBOM(we.Server, r.Start, we.Encoding), lsp.TrimBOM(we.Server, r.End, we.Encoding)
+		}
+	}
+	return lsp.ResolveEdits(s, ps, we.Encoding)
 }
 
 // checkEdits 核对改动排好序、互不重叠、都在文字里（n 是文字的长度）。
@@ -397,13 +407,13 @@ func applyEdits(text string, es []lsp.Edit) string {
 
 // tabsOn 是这个窗口里开着的、磁盘上就是 real 的标签（Diff 手里的也算）。按文件认，不比路径：标签开的可能是指向它的符号链接，
 // 服务器给的路径大小写也可能和磁盘上的不同（不分大小写的文件系统上还是它）。
-func (lm LSPMod) tabsOn(real string) []*docs.Doc {
+func (lm Mod) tabsOn(real string) []*docs.Doc {
 	fi, err := os.Stat(real)
 	if err != nil {
 		return nil
 	}
 	var out []*docs.Doc
-	for _, d := range lm.edFiles().LiveDocs() {
+	for _, d := range lm.h.LiveDocs() {
 		if !d.IsFile() || d.Buf == nil {
 			continue
 		}
@@ -415,9 +425,9 @@ func (lm LSPMod) tabsOn(real string) []*docs.Doc {
 }
 
 // modifiedElsewhere 是别的窗口开着 real、改了还没保存（写盘会让它存的时候冲突）。
-func (lm LSPMod) modifiedElsewhere(real string) bool {
-	for _, o := range lm.space().peers() {
-		if o != lm.a && slices.ContainsFunc(o.LSP().tabsOn(real), (*docs.Doc).Modified) {
+func (lm Mod) modifiedElsewhere(real string) bool {
+	for _, o := range lm.h.Peers() {
+		if slices.ContainsFunc(o.tabsOn(real), (*docs.Doc).Modified) {
 			return true
 		}
 	}
@@ -427,24 +437,18 @@ func (lm LSPMod) modifiedElsewhere(real string) bool {
 // ---- 预览 ----
 
 // openRefactor 开（或换掉）这个窗口的重构预览：之前那个没应用的算取消。
-func (lm LSPMod) openRefactor(p *refactorPlan) {
+func (lm Mod) openRefactor(p *refactorPlan) {
 	lm.cancelRefactor(i18n.T("被新的编辑顶掉了"))
 	d := docs.NewRefactorPreview(i18n.Tf("预览: %s", p.title))
-	if old := lm.edTabs().reuse(d.Key(), true); old != nil {
-		old.Title = d.Title
-		d = old
-	} else {
-		lm.edTabs().addDoc(d, true)
-	}
+	d = lm.h.ShowTab(d)
 	p.doc = d
-	lm.a.Ws.lsps.edit.plan = p
+	lm.st().edit.plan = p
 	lm.showRefactorFile(p, 0)
-	lm.win().RequestFocus(FocusEditor)
-	lm.a.Ws.Toast = i18n.T("先看预览：按“应用改动”才改")
+	lm.h.Toast(i18n.T("先看预览：按“应用改动”才改"))
 }
 
 // showRefactorFile 在预览里显示第 i 个文件的 diff。
-func (lm LSPMod) showRefactorFile(p *refactorPlan, i int) {
+func (lm Mod) showRefactorFile(p *refactorPlan, i int) {
 	if i < 0 || i >= len(p.files) {
 		return
 	}
@@ -456,8 +460,8 @@ func (lm LSPMod) showRefactorFile(p *refactorPlan, i int) {
 }
 
 // planOf 是预览标签 d 的那次编辑（d 不是现在的预览时 nil）。
-func (lm LSPMod) planOf(d *docs.Doc) *refactorPlan {
-	if p := lm.a.Ws.lsps.edit.plan; p != nil && d != nil && p.doc == d {
+func (lm Mod) planOf(d *docs.Doc) *refactorPlan {
+	if p := lm.st().edit.plan; p != nil && d != nil && p.doc == d {
 		return p
 	}
 	return nil
@@ -481,20 +485,20 @@ func (f RefactorFile) Row() RefactorFile {
 // RefactorGroup 是预览里一个仓库的那几个文件（涉及的仓库都列，按仓库在列表里的顺序）。
 type RefactorGroup struct {
 	Repo   string
-	R      *Repo
+	R      *repo.Repo
 	Files  []RefactorFile
 	N      int  // 这个仓库里一共几处
 	Folded bool // 在列表里收起了
 }
 
 // RefactorGroups 是预览 d 按仓库分好组的文件（d 不是现在的预览时 nil）。
-func (lm LSPMod) RefactorGroups(d *docs.Doc) []RefactorGroup {
+func (lm Mod) RefactorGroups(d *docs.Doc) []RefactorGroup {
 	p := lm.planOf(d)
 	if p == nil {
 		return nil
 	}
 	var out []RefactorGroup
-	var last *Repo
+	var last *repo.Repo
 	for i, f := range p.files {
 		if len(out) == 0 || last != f.repo {
 			out = append(out, RefactorGroup{Repo: f.repo.Name, R: f.repo, Folded: p.fold[f.repo]})
@@ -514,7 +518,7 @@ type RefactorRow struct {
 }
 
 // RefactorRows 是预览 d 左边列表的行（收起的仓库只有标题），顺带按选中的文件定列表的选中行（RefactorSel）。
-func (lm LSPMod) RefactorRows(d *docs.Doc) ([]RefactorGroup, []RefactorRow) {
+func (lm Mod) RefactorRows(d *docs.Doc) ([]RefactorGroup, []RefactorRow) {
 	p := lm.planOf(d)
 	gs := lm.RefactorGroups(d)
 	if p == nil {
@@ -538,7 +542,7 @@ func (lm LSPMod) RefactorRows(d *docs.Doc) ([]RefactorGroup, []RefactorRow) {
 }
 
 // RefactorSel 是预览 d 左边列表选中的行（RefactorRows 算的那行；d 不是现在的预览时 nil）。列表的控件状态归界面。
-func (lm LSPMod) RefactorSel(d *docs.Doc) *int {
+func (lm Mod) RefactorSel(d *docs.Doc) *int {
 	p := lm.planOf(d)
 	if p == nil {
 		return nil
@@ -547,13 +551,13 @@ func (lm LSPMod) RefactorSel(d *docs.Doc) *int {
 }
 
 // FoldRefactorRepo 收起 / 展开预览 d 列表里第 g 个仓库（点了它的标题）。
-func (lm LSPMod) FoldRefactorRepo(d *docs.Doc, g int) {
+func (lm Mod) FoldRefactorRepo(d *docs.Doc, g int) {
 	p := lm.planOf(d)
 	if p == nil {
 		return
 	}
 	n := -1
-	var last *Repo
+	var last *repo.Repo
 	for _, f := range p.files {
 		if f.repo != last {
 			n++
@@ -561,7 +565,7 @@ func (lm LSPMod) FoldRefactorRepo(d *docs.Doc, g int) {
 		}
 		if n == g {
 			if p.fold == nil {
-				p.fold = map[*Repo]bool{}
+				p.fold = map[*repo.Repo]bool{}
 			}
 			p.fold[f.repo] = !p.fold[f.repo]
 			return
@@ -570,7 +574,7 @@ func (lm LSPMod) FoldRefactorRepo(d *docs.Doc, g int) {
 }
 
 // RefactorTitle 是预览 d 那次编辑的名字（"重命名 a → b"、代码操作的标题）。
-func (lm LSPMod) RefactorTitle(d *docs.Doc) string {
+func (lm Mod) RefactorTitle(d *docs.Doc) string {
 	if p := lm.planOf(d); p != nil {
 		return p.title
 	}
@@ -578,12 +582,12 @@ func (lm LSPMod) RefactorTitle(d *docs.Doc) string {
 }
 
 // RefactorSummary 是预览顶栏的计数：N 处改动 · M 个文件 · K 个仓库。
-func (lm LSPMod) RefactorSummary(d *docs.Doc) string {
+func (lm Mod) RefactorSummary(d *docs.Doc) string {
 	p := lm.planOf(d)
 	if p == nil {
 		return i18n.T("这个预览已经用过或取消了")
 	}
-	n, repos := 0, map[*Repo]bool{}
+	n, repos := 0, map[*repo.Repo]bool{}
 	for _, f := range p.files {
 		n += f.n
 		repos[f.repo] = true
@@ -592,7 +596,7 @@ func (lm LSPMod) RefactorSummary(d *docs.Doc) string {
 }
 
 // RefactorEffect 是预览顶栏的第二行：按“应用”会怎样——开着的几个文件改在编辑器里（不保存），没开着的几个写盘。
-func (lm LSPMod) RefactorEffect(d *docs.Doc) string {
+func (lm Mod) RefactorEffect(d *docs.Doc) string {
 	p := lm.planOf(d)
 	if p == nil {
 		return ""
@@ -616,7 +620,7 @@ func (lm LSPMod) RefactorEffect(d *docs.Doc) string {
 }
 
 // RefactorWhy 是预览 d 现在不能应用的原因（空 = 能）：用过了、核对没过、开着的文件改了（便宜的检查，每帧画）。
-func (lm LSPMod) RefactorWhy(d *docs.Doc) string {
+func (lm Mod) RefactorWhy(d *docs.Doc) string {
 	p := lm.planOf(d)
 	switch {
 	case p == nil:
@@ -633,14 +637,14 @@ func (lm LSPMod) RefactorWhy(d *docs.Doc) string {
 }
 
 // SelectRefactorFile 是预览左边点了第 i 个文件。
-func (lm LSPMod) SelectRefactorFile(d *docs.Doc, i int) {
+func (lm Mod) SelectRefactorFile(d *docs.Doc, i int) {
 	if p := lm.planOf(d); p != nil && i != p.sel {
 		lm.showRefactorFile(p, i)
 	}
 }
 
 // SelectRefactorRow 是预览左边的列表选中了第 row 行（↑ ↓、点击）：是文件行就换成它的 diff。
-func (lm LSPMod) SelectRefactorRow(d *docs.Doc, row int) {
+func (lm Mod) SelectRefactorRow(d *docs.Doc, row int) {
 	gs, rows := lm.RefactorRows(d)
 	if row < 0 || row >= len(rows) || rows[row].Head {
 		return
@@ -650,120 +654,103 @@ func (lm LSPMod) SelectRefactorRow(d *docs.Doc, row int) {
 }
 
 // CancelRefactor 是预览顶栏的“取消”：关掉预览（RemoveDoc 里算取消，什么都不写）。
-func (lm LSPMod) CancelRefactor(d *docs.Doc) {
-	if lm.edTabs().GroupOf(d) != nil {
-		lm.edTabs().RemoveDoc(d)
+func (lm Mod) CancelRefactor(d *docs.Doc) {
+	if lm.h.HasTab(d) {
+		lm.h.RemoveDoc(d)
 	}
 }
 
-// refactorClosed 是标签 d 关了（RemoveDoc）：是现在的预览就算取消。
-func (lm LSPMod) refactorClosed(d *docs.Doc) {
+// RefactorClosed 是标签 d 关了（RemoveDoc）：是现在的预览就算取消。
+func (lm Mod) RefactorClosed(d *docs.Doc) {
 	if lm.planOf(d) != nil {
 		lm.cancelRefactor(i18n.T("用户取消"))
 	}
 }
 
 // cancelRefactor 取消没应用的那次（回服务器 applied=false），预览标签留给调用的处理。
-func (lm LSPMod) cancelRefactor(why string) {
-	p := lm.a.Ws.lsps.edit.plan
+func (lm Mod) cancelRefactor(why string) {
+	p := lm.st().edit.plan
 	if p == nil {
 		return
 	}
-	lm.a.Ws.lsps.edit.plan = nil
+	lm.st().edit.plan = nil
 	p.reply(false, why)
 }
 
 // ApplyRefactor 是预览顶栏的“应用”：再核对一遍，都没变才改——开着的改缓冲区（一个一步撤销、不存），没开着的写盘
 // （记本地历史、记进撤销上次重构）。核对没过整个不做，预览留着、顶栏写原因。
-func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
+func (lm Mod) ApplyRefactor(d *docs.Doc) {
 	p := lm.planOf(d)
 	if p == nil || p.dead != "" {
 		return
 	}
 	if err := lm.recheck(p); err != nil {
 		p.dead = i18n.Tf("没有应用：%v", err)
-		lm.a.Ws.Toast = p.dead
+		lm.h.Toast(p.dead)
 		p.reply(false, err.Error())
 		p.req = nil
 		return
 	}
-	var logs fileLogs
-	var undo []undoFile
-	open := 0
+	var done []Refactored
 	for i, f := range p.files {
+		res := Refactored{Repo: f.repo, Rel: f.rel, N: f.n}
 		if f.buf != nil {
 			f.buf.Edit(f.edits...)
-			open++
-			logs.add(f.repo, i18n.Tn("%s：改了 %d 处（编辑器里，没保存）", f.rel, f.n))
-			continue
+		} else {
+			res.Disk, res.Err = lm.writeRefactored(f)
 		}
-		uf, err := lm.writeRefactored(f)
-		if err != nil { // 写不了就停：后面的一个都不写
-			logs.fail(f.repo, f.rel, err)
-			const maxShow = 10
-			rest := p.files[i+1:]
-			for _, f := range rest[:min(len(rest), maxShow)] {
-				logs.skip(f.repo, f.rel, i18n.T("没应用"))
-			}
-			if n := len(rest) - maxShow; n > 0 {
-				logs.fails = append(logs.fails, i18n.Tf("…还有 %d 个", n))
+		done = append(done, res)
+		if res.Err != nil { // 写不了就停：后面的一个都不写
+			for _, f := range p.files[i+1:] {
+				done = append(done, Refactored{Repo: f.repo, Rel: f.rel, Skipped: true})
 			}
 			break
 		}
-		undo = append(undo, uf)
-		logs.add(f.repo, i18n.Tn("%s：改了 %d 处，写了盘", f.rel, f.n)).n++
 	}
-	lm.a.Ws.lsps.edit.plan = nil
-	lm.edTabs().RemoveDoc(p.doc)
-	lm.reportRefactor(p.title, &logs, open, undo)
-	if err := logs.err(); err != nil {
+	lm.st().edit.plan = nil
+	lm.h.RemoveDoc(p.doc)
+	if err := lm.h.Refactored(p.title, done); err != nil {
 		p.reply(false, err.Error())
-		lm.a.Fail(i18n.T("重构没写完"), err)
 		return
 	}
 	p.applied()
 }
 
-// writeRefactored 把没开着的文件 f 改好写盘（记本地历史），返回撤销要的。
-func (lm LSPMod) writeRefactored(f *refactorFile) (undoFile, error) {
-	out, rel := f.output(), cmp.Or(f.realRel, f.rel)
-	uf := undoFile{root: f.root, rel: rel, before: f.raw, afterSum: sha256.Sum256(out), mode: f.mode}
-	err := lm.hist().recorded(filepath.Join(f.root, filepath.FromSlash(rel)), history.WhyRefactor, func() error { return files.WriteAtomicNoSync(f.real, out, f.mode) })
-	return uf, err
+// Refactored 是应用重构时一个文件做得怎么样，交给 Host.Refactored 说给用户、记下怎么撤销。
+type Refactored struct {
+	Repo    *repo.Repo
+	Rel     string     // 仓库内的路径
+	N       int        // 改了几处
+	Disk    *Rewritten // 没开着、直接写了盘的；nil 是改在编辑器的缓冲区里，没保存
+	Err     error      // 没写成
+	Skipped bool       // 前面有一个没写成，没轮到它
 }
 
-// reportRefactor 说重构改了多少（提示）：open 个在编辑器里、undo 是写了盘的；记进输出栏和"撤销上次重构"，刷新写过盘的仓库。
-func (lm LSPMod) reportRefactor(title string, logs *fileLogs, open int, undo []undoFile) {
-	for _, l := range logs.repos {
-		if l.n > 0 {
-			lm.repos().RefreshRepo(l.repo, WhyFileOp)
-		}
-		lm.a.Log(l.repo, title, l.text(), l.failed)
-	}
-	toast := i18n.Tn("%s：改了 %d 个文件", title, open+len(undo))
-	if open > 0 {
-		toast += i18n.Tn("；开着的 %d 个没保存，在编辑器里 ⌘Z 撤销", open)
-	}
-	switch {
-	case len(undo) == 0:
-	case lm.search().noteRefactor(undo, open):
-		toast += i18n.T("；这次太大（原文件合计超过 20 MB），写了盘的不能撤销")
-	default:
-		toast += i18n.T("；写了盘的可以“撤销上次替换或重构”")
-	}
-	lm.a.Ws.Toast = toast
+// Rewritten 是一个直接写了盘的文件，撤销要的：（链接指着的）仓库内路径、原来的字节、写进去的字节的摘要、权限。
+type Rewritten struct {
+	Rel    string
+	Before []byte
+	Sum    [sha256.Size]byte
+	Mode   os.FileMode
+}
+
+// writeRefactored 把没开着的文件 f 改好写盘（记本地历史），返回撤销要的。
+func (lm Mod) writeRefactored(f *refactorFile) (*Rewritten, error) {
+	out, rel := f.output(), cmp.Or(f.realRel, f.rel)
+	err := lm.h.Recorded(filepath.Join(f.root, filepath.FromSlash(rel)), history.WhyRefactor, func() error { return files.WriteAtomicNoSync(f.real, out, f.mode) })
+	return &Rewritten{Rel: rel, Before: f.raw, Sum: sha256.Sum256(out), Mode: f.mode}, err
 }
 
 // recheck 按现在的缓冲区和磁盘核对预览里的每个文件：仓库还在，开着的还是那个缓冲区那一版，没开着的磁盘上还是那些字节、
 // 权限没变，期间没在哪个窗口里开着改了。
-func (lm LSPMod) recheck(p *refactorPlan) error {
+func (lm Mod) recheck(p *refactorPlan) error {
 	for _, f := range p.files {
 		fail := func(msg string) error { return fmt.Errorf("%s/%s%s%s", f.repo.Name, f.rel, i18n.Colon(), msg) }
-		if lm.a.RepoFor(f.root) != f.repo {
+		if lm.h.RepoFor(f.root) != f.repo {
 			return fail(i18n.T("仓库已经不在列表里了"))
 		}
 		if f.buf != nil {
-			if !slices.Contains(lm.edFiles().LiveDocs(), f.d) || f.d.Buf != f.buf {
+			if !slices.Contains(lm.h.LiveDocs(), f.d) || f.d.Buf != f.buf {
 				return fail(i18n.T("标签已经关了"))
 			}
 			if f.buf.Version() != f.ver {
@@ -808,8 +795,8 @@ func (lm LSPMod) recheck(p *refactorPlan) error {
 // lspApplyEdit 是服务器在执行命令之后发来的 workspace/applyEdit（主线程，lsp 已经核过令牌）：
 // 这个窗口在等自己发给这个服务器的命令时才接，走同一个口（applyWorkspaceEdit），结果回给服务器；别的时候
 // （包括在等的是另一个服务器的命令）一律拒绝。
-func (lm LSPMod) lspApplyEdit(req *lsp.ApplyEditRequest) {
-	if lm.a.Ws.lsps.edit.cmdBy[req.Server] == 0 {
+func (lm Mod) lspApplyEdit(req *lsp.ApplyEditRequest) {
+	if lm.st().edit.cmdBy[req.Server] == 0 {
 		req.Reply(false, "Grove 不接受语言服务器主动改文件")
 		return
 	}

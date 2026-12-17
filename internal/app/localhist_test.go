@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/history"
@@ -100,7 +101,7 @@ func TestLocalHistorySave(t *testing.T) {
 	wait("读 a.go", func() bool { return !g.Loading })
 	g.Buf.Set("package a\nvar x\n")
 	a.Ed().Save(g)
-	wait("格式化后保存", func() bool { return !FormatOf(g).Running && !g.Modified() })
+	wait("格式化后保存", func() bool { return !langclient.FormatOf(g).Running && !g.Modified() })
 	if gw, gt := localWhys(t, a, filepath.Join(r0.Root, "a.go")); !slices.Equal(gw, []string{"disk", "save"}) || gt[1] != "PACKAGE A\nVAR X\n" {
 		t.Fatalf("格式化后保存：%q %q", gw, gt)
 	}

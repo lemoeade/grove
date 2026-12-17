@@ -6,6 +6,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -25,7 +26,7 @@ type area struct {
 	app     areaActs
 	ed      app.EdMod
 	hist    app.HistMod
-	lsp     app.LSPMod
+	lsp     langclient.Mod
 	md      app.MDMod
 	ops     app.OpsMod
 	palette app.PaletteMod

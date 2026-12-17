@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"io/fs"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/lsp"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/watch"
 )
 
@@ -17,7 +18,7 @@ import (
 // 删掉、在别处改了的文件（切分支、git pull、终端里生成代码）。
 //   - watchChanged 里（Files 时）先记下文件树原来的路径，后台看变了的目录：最近改过的、原来有的是 Changed，原来没有的
 //     是 Created；原来有、磁盘上没了的是 Deleted；交给 Manager.FilesChanged（它按服务器注册的 glob 筛、超过上限改重载）。
-//   - 文件列表重读好以后（lspFilesListed）再报多出来的旧文件：挪过来的（mv、文件树里改名）修改时间没变，上面那遍认不出。
+//   - 文件列表重读好以后（LSPFilesListed）再报多出来的旧文件：挪过来的（mv、文件树里改名）修改时间没变，上面那遍认不出。
 //   - 切了分支（RefreshRepo 读到的分支名变了）ReloadRoot：一下子变的文件太多，让服务器整个重读。
 //   - 一个目录下多于 lspScanMax 个条目时也 ReloadRoot。
 // 没开语言服务器、或者没有服务器在这个仓库上注册要看文件时什么都不做（不 stat、不起 goroutine）。
@@ -28,22 +29,22 @@ const (
 )
 
 // lspWatching 是有语言服务器在 root 上注册了要看的文件。
-func (lm LSPMod) lspWatching(root string) bool {
-	if !lm.a.Ws.lsps.subbed {
+func (lm Mod) lspWatching(root string) bool {
+	if !lm.st().subbed {
 		return false
 	}
 	return lm.lsp().HasWatchersFor(root)
 }
 
-// lspFilesChanged 是监听报来 r 的工作区变化 c（watchChanged，在 RefreshRepo 换掉文件树之前）。
-func (lm LSPMod) lspFilesChanged(r *Repo, c watch.Change) {
+// LSPFilesChanged 是监听报来 r 的工作区变化 c（watchChanged，在 RefreshRepo 换掉文件树之前）。
+func (lm Mod) LSPFilesChanged(r *repo.Repo, c watch.Change) {
 	if !c.Files || !lm.lspWatching(r.Root) {
 		return
 	}
 	var old map[string]bool
-	if FilesOf(r).Loaded {
-		old = make(map[string]bool, len(FilesOf(r).Paths))
-		for _, p := range FilesOf(r).Paths {
+	if lm.h.Files(r).Loaded {
+		old = make(map[string]bool, len(lm.h.Files(r).Paths))
+		for _, p := range lm.h.Files(r).Paths {
 			old[p] = true
 		}
 	}
@@ -119,9 +120,9 @@ func lspScanChanges(root string, dirs []string, full bool, old map[string]bool, 
 	return changes, false
 }
 
-// lspFilesListed 是 r 的文件列表重读好了，从 old 换成 now：多出来的、不是刚改的文件是挪过来的，报新建（刚改的
-// lspFilesChanged 报过了）。
-func (lm LSPMod) lspFilesListed(r *Repo, old, now []string) {
+// LSPFilesListed 是 r 的文件列表重读好了，从 old 换成 now：多出来的、不是刚改的文件是挪过来的，报新建（刚改的
+// LSPFilesChanged 报过了）。
+func (lm Mod) LSPFilesListed(r *repo.Repo, old, now []string) {
 	if !lm.lspWatching(r.Root) {
 		return
 	}
@@ -157,9 +158,9 @@ func lspUnder(p string, dirs []string) bool {
 	return false
 }
 
-// lspReloadRoot 让在 root 上的语言服务器整个重读（切了分支）。没开语言服务器时什么都不做。
-func (lm LSPMod) lspReloadRoot(root string) {
-	if lm.a.Ws.lsps.subbed {
+// LSPReloadRoot 让在 root 上的语言服务器整个重读（切了分支）。没开语言服务器时什么都不做。
+func (lm Mod) LSPReloadRoot(root string) {
+	if lm.st().subbed {
 		lm.lsp().ReloadRoot(root)
 	}
 }

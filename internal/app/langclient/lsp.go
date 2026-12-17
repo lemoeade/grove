@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"errors"
@@ -45,11 +45,11 @@ const (
 	lspMaxTargets = 50      // 跳到定义最多列这么多处
 )
 
-// lspHub 是一个 Manager 和跟着它的东西（所有窗口共用，都在主线程上碰）。
-type lspHub struct {
+// Hub 是一个 Manager 和跟着它的东西（所有窗口共用，都在主线程上碰）。
+type Hub struct {
 	m       *lsp.Manager
 	applied map[string]workspace.LangServer // 已经套到 Manager 上的设置（开关、命令）：哪个窗口先看到变了谁套，别的窗口再看是一样的
-	p       *Process                        // 建它的那个窗口的接缝（内置服务器表）
+	env     *Env                            // 建它的那个窗口的接缝（内置服务器表）
 	specs   []lsp.Spec                      // 按 applied 算的生效集合（lspSpecSet），已经 SetSpecs 给了 Manager
 	idle    int                             // 已经套上的空闲分钟数
 	shell   string                          // 已经套上的设置里的 Shell（取登录环境用）
@@ -63,12 +63,12 @@ type lspHub struct {
 	dirty   bool
 }
 
-// newLSPHub 建 Manager：选项是 p.LSPOptions（测试的假服务器）或真的；stateDir 不为空时进程记录写在 <stateDir>/lsp
+// NewHub 建 Manager：选项是 env.LSPOptions（测试的假服务器）或真的；stateDir 不为空时进程记录写在 <stateDir>/lsp
 // （孤儿清理，见 lspOrphans），并且第一个服务器起来之前先清掉上次留下的孤儿（每个进程只清一次）。
-func newLSPHub(p *Process, s workspace.Settings, stateDir string) *lspHub {
+func NewHub(env *Env, s workspace.Settings, stateDir string) *Hub {
 	o := lsp.Options{Shell: s.Shell}
-	if p.LSPOptions != nil {
-		o = p.LSPOptions()
+	if env.LSPOptions != nil {
+		o = env.LSPOptions()
 	}
 	if o.Idle == 0 && s.LSPIdle > 0 {
 		o.Idle = time.Duration(s.LSPIdle) * time.Minute
@@ -76,9 +76,9 @@ func newLSPHub(p *Process, s workspace.Settings, stateDir string) *lspHub {
 	if o.PidDir == "" && stateDir != "" {
 		o.PidDir = filepath.Join(stateDir, "lsp")
 	}
-	o.Spawner = lspOrphans(p, o.PidDir, o.Spawner)
-	h := &lspHub{p: p, m: lsp.NewManager(o), applied: maps.Clone(s.LangServers), idle: s.LSPIdle, shell: s.Shell, missing: map[string]bool{}, noted: map[string]bool{}, dirty: true}
-	h.specs = p.lspSpecSet(s.LangServers)
+	o.Spawner = lspOrphans(env, o.PidDir, o.Spawner)
+	h := &Hub{env: env, m: lsp.NewManager(o), applied: maps.Clone(s.LangServers), idle: s.LSPIdle, shell: s.Shell, missing: map[string]bool{}, noted: map[string]bool{}, dirty: true}
+	h.specs = env.lspSpecSet(s.LangServers)
 	h.m.SetSpecs(h.specs)
 	return h
 }
@@ -86,9 +86,9 @@ func newLSPHub(p *Process, s workspace.Settings, stateDir string) *lspHub {
 // lspSpecSet 是设置 m 里生效的语言服务器：开着的内置服务器（按内置表的顺序，命令换成设置里填的），加上开着的、
 // 填得对的自定义服务器（按名字排）。挑服务器（lspSpecOf、状态栏、工作区符号、重启 / 停止……）都只看这个集合；
 // Manager 也拿着它（SetSpecs），集合外的 Spec 起不来。自定义服务器只从用户自己的设置来（见 workspace.LangServer）。
-func (p *Process) lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
+func (env *Env) lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
 	var out []lsp.Spec
-	for _, sp := range p.LSPSpecs() {
+	for _, sp := range env.LSPSpecs() {
 		e := m[sp.Name]
 		if !e.On {
 			continue
@@ -118,8 +118,8 @@ func (p *Process) lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
 
 // apply 把设置套到 Manager 上（和上次套的比，没变什么都不做）：生效的集合变了就 SetSpecs——关掉的、去掉的、
 // 改了命令或扩展名的服务器停掉；新开的那几个 Restart 一下（重新取登录环境：刚装好的找得到）。再套空闲时长。
-func (h *lspHub) apply(s *workspace.Settings) {
-	specs := h.p.lspSpecSet(s.LangServers)
+func (h *Hub) apply(s *workspace.Settings) {
+	specs := h.env.lspSpecSet(s.LangServers)
 	if !reflect.DeepEqual(specs, h.specs) {
 		h.m.SetSpecs(specs)
 		for _, sp := range specs {
@@ -140,8 +140,8 @@ func (h *lspHub) apply(s *workspace.Settings) {
 	h.applied, h.idle, h.dirty = maps.Clone(s.LangServers), s.LSPIdle, true
 }
 
-// stopAll 是退出前停掉所有语言服务器（最多等 timeout）；只停一次。
-func (h *lspHub) stopAll(timeout time.Duration) {
+// StopAll 是退出前停掉所有语言服务器（最多等 timeout）；只停一次。
+func (h *Hub) StopAll(timeout time.Duration) {
 	if h == nil || h.stopped {
 		return
 	}
@@ -149,10 +149,10 @@ func (h *lspHub) stopAll(timeout time.Duration) {
 	h.m.StopAll(timeout)
 }
 
-// lspState 是一个窗口的语言服务器状态（App.lsps）。
-type lspState struct {
-	own    *lspHub // 没有注册表（测试、New 之后还没进 Windows）时自己的
-	subbed bool    // 已经 Subscribe 了
+// State 是一个工作区的语言功能的状态（app.Workspace 的 lsps），只有这个包碰它的字段。
+type State struct {
+	own    *Hub // 没有注册表（测试、New 之后还没进 Windows）时自己的
+	subbed bool // 已经 Subscribe 了
 	docs   map[*text.Buffer]*lspReg
 	setPtr uintptr    // 上次看的 Settings.LangServers 那张表（换了表就是设置变了）
 	set    int        // 设置变一次加一：登记按它重新判断
@@ -186,15 +186,15 @@ type lspState struct {
 	snipDirOK bool          // 片段目录在不在（后台上次看的）
 }
 
-// symVer 是工作区符号的两个版本（索引、语言服务器的结果）：开着的 "#" 面板变了才重算。
-func (lm LSPMod) symVer() (index, server int) {
-	return lm.a.Ws.lsps.syms.ver, lm.a.Ws.lsps.wsym.ver
+// SymbolVersions 是工作区符号的两个版本（索引、语言服务器的结果）：开着的 "#" 面板变了才重算。
+func (lm Mod) SymbolVersions() (index, server int) {
+	return lm.st().syms.ver, lm.st().wsym.ver
 }
 
-// liveExtras 是接上了 d 的附加服务器（lsp.Spec.Extra）里还在管事的那些的名字（问题模块看哪些默认检查交给了它们）：
+// LiveExtras 是接上了 d 的附加服务器（lsp.Spec.Extra）里还在管事的那些的名字（问题模块看哪些默认检查交给了它们）：
 // 失败、缺了、停用了、用户停了（到 Restart 前都不会再起）的不算，那时默认检查命令接着管。
-func (lm LSPMod) liveExtras(d *docs.Doc) []string {
-	reg := lm.a.Ws.lsps.docs[d.Buf]
+func (lm Mod) LiveExtras(d *docs.Doc) []string {
+	reg := lm.st().docs[d.Buf]
 	if reg == nil || reg.path != d.Abs {
 		return nil
 	}
@@ -209,15 +209,15 @@ func (lm LSPMod) liveExtras(d *docs.Doc) []string {
 	return out
 }
 
-// stopShared 是最后一个窗口关了、要退出：停掉所有窗口共用的语言服务器（最多等一秒，只停一次）。
-func (lm LSPMod) stopShared() {
-	if h := lm.space().sharedLSPHub(); h != nil {
-		h.stopAll(time.Second)
+// StopShared 是最后一个窗口关了、要退出：停掉所有窗口共用的语言服务器（最多等一秒，只停一次）。
+func (lm Mod) StopShared() {
+	if h := lm.h.Hub(); h != nil {
+		h.StopAll(time.Second)
 	}
 }
 
-// handOver 是换工作区时新工作区 to 接着用这里的 Manager（own；Close 里已经退订，旧的回调认出旧 ctx 取消了）。
-func (lm LSPMod) handOver(to *Workspace) { to.lsps.own = lm.a.Ws.lsps.own }
+// HandOver 是换工作区时新工作区（它的状态 to） 接着用这里的 Manager（own；Close 里已经退订，旧的回调认出旧 ctx 取消了）。
+func (lm Mod) HandOver(to *State) { to.own = lm.st().own }
 
 // lspReg 是一个缓冲区的登记：srv 是主服务器（跳到定义、悬停、补全……都只问它），extras 是跟着一起拿到这个文件的
 // 附加服务器（lsp.Spec.Extra，比如 ruff；主服务器没有时也可以有）。srv 为 nil、extras 为空是判断过不交给语言服务器
@@ -274,16 +274,16 @@ type lspHoverHit struct {
 }
 
 // lspHub 是这个窗口用的 Manager 那一套。
-func (lm LSPMod) lspHub() *lspHub {
-	h := lm.space().sharedLSPHub()
+func (lm Mod) lspHub() *Hub {
+	h := lm.h.Hub()
 	if h == nil {
-		if lm.a.Ws.lsps.own == nil {
-			lm.a.Ws.lsps.own = newLSPHub(lm.a.W.Proc, lm.a.W.Shared.Settings, lm.a.W.StateDir)
+		if lm.st().own == nil {
+			lm.st().own = NewHub(lm.h.Env(), *lm.h.Settings(), lm.h.StateDir())
 		}
-		h = lm.a.Ws.lsps.own
+		h = lm.st().own
 	}
 	// 设置里换了 Shell：之后起的、"重启"的服务器按新 shell 的 PATH 找（在跑的不动）
-	if sh := lm.a.W.Shared.Settings.Shell; sh != h.shell {
+	if sh := lm.h.Settings().Shell; sh != h.shell {
 		h.m.SetShell(sh)
 		h.shell = sh
 	}
@@ -291,20 +291,20 @@ func (lm LSPMod) lspHub() *lspHub {
 }
 
 // lsp 是这个窗口用的 Manager。
-func (lm LSPMod) lsp() *lsp.Manager { return lm.lspHub().m }
+func (lm Mod) lsp() *lsp.Manager { return lm.lspHub().m }
 
 // LSPManager 是这个窗口用的 Manager（设置页、状态栏要更细的状态时读 Status）。
-func (lm LSPMod) LSPManager() *lsp.Manager { return lm.lsp() }
+func (lm Mod) LSPManager() *lsp.Manager { return lm.lsp() }
 
 // lspSpec 是生效集合里名为 name 的服务器（内置的命令已经换成设置里填的）；关着、没有这个名字时 ok 为 false。
-func (lm LSPMod) lspSpec(name string) (lsp.Spec, bool) {
-	lm.lspCheckSettings()
-	return specNamed(lm.a.Ws.lsps.specs, name)
+func (lm Mod) lspSpec(name string) (lsp.Spec, bool) {
+	lm.LSPCheckSettings()
+	return specNamed(lm.st().specs, name)
 }
 
 // lspBuiltin 是名为 name 的内置服务器（不管开没开，命令是内置的）。
-func (p *Process) lspBuiltin(name string) (lsp.Spec, bool) {
-	return specNamed(p.LSPSpecs(), name)
+func (env *Env) lspBuiltin(name string) (lsp.Spec, bool) {
+	return specNamed(env.LSPSpecs(), name)
 }
 
 // specNamed 是 specs 里名为 name 的那个。
@@ -316,22 +316,22 @@ func specNamed(specs []lsp.Spec, name string) (lsp.Spec, bool) {
 }
 
 // lspSpecOf 是管 d 的服务器（主服务器：d 能交给语言服务器、生效集合里有管它的时）。
-func (lm LSPMod) lspSpecOf(d *docs.Doc) (lsp.Spec, bool) {
-	if !lspEligible(d) || d.Root != "" && lm.a.RepoFor(d.Root) == nil {
+func (lm Mod) lspSpecOf(d *docs.Doc) (lsp.Spec, bool) {
+	if !lspEligible(d) || d.Root != "" && lm.h.RepoFor(d.Root) == nil {
 		return lsp.Spec{}, false
 	}
-	lm.lspCheckSettings()
-	return lspResolve(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
+	lm.LSPCheckSettings()
+	return lspResolve(lm.st().specs, d.Abs, problems.LangName(d))
 }
 
 // lspExtrasOf 是跟着主服务器一起拿到 d 的附加服务器（lsp.Extras：开着的、服务 d 的语言又管它的扩展名的），
 // 主服务器有没有、是谁都一样。
-func (lm LSPMod) lspExtrasOf(d *docs.Doc) []lsp.Spec {
-	if !lspEligible(d) || d.Root != "" && lm.a.RepoFor(d.Root) == nil {
+func (lm Mod) lspExtrasOf(d *docs.Doc) []lsp.Spec {
+	if !lspEligible(d) || d.Root != "" && lm.h.RepoFor(d.Root) == nil {
 		return nil
 	}
-	lm.lspCheckSettings()
-	return lsp.Extras(lm.a.Ws.lsps.specs, d.Abs, problems.LangName(d))
+	lm.LSPCheckSettings()
+	return lsp.Extras(lm.st().specs, d.Abs, problems.LangName(d))
 }
 
 // lspResolve 在生效集合 specs 里挑管 path 的服务器：管这个扩展名的自定义服务器优先（几个都管时名字小的，lsp.Resolve），
@@ -429,14 +429,14 @@ func stateRank(s lsp.State) int {
 	return 6
 }
 
-// LSPServers 是所有语言服务器的状态：内置的按内置表的顺序，后面是自定义的按名字。便宜：缓存着，状态变了或过了一秒
+// LSPServers 是所有语言服务器的状态：内置的按内置表的顺序，后面是自定义的按名字。便宜：缓存着，状态变了或过了 LSPInfoAge
 // 才重算；只在主线程上调。
-func (lm LSPMod) LSPServers() []LSPServerInfo {
-	lm.lspCheckSettings()
+func (lm Mod) LSPServers() []LSPServerInfo {
+	lm.LSPCheckSettings()
 	h := lm.lspHub()
-	if !h.dirty && h.infoSet == lm.a.Ws.lsps.set && time.Since(h.infoAt) < time.Second && h.info != nil {
+	if !h.dirty && h.infoSet == lm.st().set && time.Since(h.infoAt) < lm.h.Env().LSPInfoAge && h.info != nil {
 		// 内存另外量（LSPMemory），量到了马上重画：存着的表也换上最新的，不然每个进程那一行要等下一次量才有数
-		mem := lm.a.W.Proc.lastLSPMem()
+		mem := lm.h.Env().lastLSPMem()
 		for i := range h.info {
 			for j := range h.info[i].Procs {
 				p := &h.info[i].Procs[j]
@@ -445,7 +445,7 @@ func (lm LSPMod) LSPServers() []LSPServerInfo {
 		}
 		return h.info
 	}
-	all, mem := h.m.Status(), lm.a.W.Proc.lastLSPMem()
+	all, mem := h.m.Status(), lm.h.Env().lastLSPMem()
 	var out []LSPServerInfo
 	for _, en := range lm.lspKnown() {
 		if en.in.Err == "" { // 自定义的填得不对（Clamp 过的设置里不会有）的只说错在哪
@@ -458,7 +458,7 @@ func (lm LSPMod) LSPServers() []LSPServerInfo {
 		}
 		out = append(out, en.in)
 	}
-	h.info, h.infoAt, h.infoSet, h.dirty = out, time.Now(), lm.a.Ws.lsps.set, false
+	h.info, h.infoAt, h.infoSet, h.dirty = out, time.Now(), lm.st().set, false
 	return out
 }
 
@@ -470,10 +470,10 @@ type lspKnownServer struct {
 }
 
 // lspKnown 列内置的（按内置表的顺序）和自定义的（按名字）。
-func (lm LSPMod) lspKnown() []lspKnownServer {
-	set := lm.a.W.Shared.Settings.LangServers
+func (lm Mod) lspKnown() []lspKnownServer {
+	set := lm.h.Settings().LangServers
 	var list []lspKnownServer
-	for _, sp := range lm.a.W.Proc.LSPSpecs() {
+	for _, sp := range lm.h.Env().LSPSpecs() {
 		e := set[sp.Name]
 		c := strings.Fields(e.Cmd)
 		if len(c) > 0 {
@@ -522,11 +522,11 @@ func (in *LSPServerInfo) addProcs(all []lsp.Status, mem map[int]LSPMem) {
 }
 
 // lspTaken 是 en 的扩展名里归别的服务器管的：在生效的集合里（关着的当它开着）按 lsp.Resolve 挑；附加的不归谁管。
-func (lm LSPMod) lspTaken(en lspKnownServer) (out []LSPTaken) {
+func (lm Mod) lspTaken(en lspKnownServer) (out []LSPTaken) {
 	if en.in.Extra {
 		return nil
 	}
-	specs := lm.a.Ws.lsps.specs
+	specs := lm.st().specs
 	if !lsp.HasSpec(specs, en.sp) {
 		specs = append(slices.Clone(specs), en.sp)
 	}
@@ -540,13 +540,13 @@ func (lm LSPMod) lspTaken(en lspKnownServer) (out []LSPTaken) {
 
 // LSPStatuses 是当前标签开着的所有语言服务器（状态栏那一项）：管它的主服务器在前（开着时），后面是跟着一起拿到它的
 // 附加服务器（开着的、服务这种语言又管这个扩展名的）。都关着、不是代码文件时为空。
-func (lm LSPMod) LSPStatuses() []LSPServerInfo {
-	d := lm.edTabs().CurrentDoc()
+func (lm Mod) LSPStatuses() []LSPServerInfo {
+	d := lm.h.CurrentDoc()
 	if d == nil || !d.IsFile() || d.Buf == nil || d.Abs == "" {
 		return nil
 	}
-	lm.lspCheckSettings()
-	specs := lm.a.Ws.lsps.specs
+	lm.LSPCheckSettings()
+	specs := lm.st().specs
 	if len(specs) == 0 {
 		return nil
 	}
@@ -577,14 +577,14 @@ func (lm LSPMod) LSPStatuses() []LSPServerInfo {
 }
 
 // LSPOn 是名为 name 的语言服务器在生效集合里（设置里开着；自定义的还要填得对）。
-func (lm LSPMod) LSPOn(name string) bool {
+func (lm Mod) LSPOn(name string) bool {
 	_, ok := lm.lspSpec(name)
 	return ok
 }
 
 // mutateLangServers 复制一份 Settings.LangServers 交给 fn 修改，成功后落回设置（空表归 nil）并通知所有窗口。
-func (lm LSPMod) mutateLangServers(fn func(map[string]workspace.LangServer) error) error {
-	s := &lm.a.W.Shared.Settings
+func (lm Mod) mutateLangServers(fn func(map[string]workspace.LangServer) error) error {
+	s := lm.h.Settings()
 	m := maps.Clone(s.LangServers)
 	if m == nil {
 		m = map[string]workspace.LangServer{}
@@ -596,15 +596,15 @@ func (lm LSPMod) mutateLangServers(fn func(map[string]workspace.LangServer) erro
 		m = nil
 	}
 	s.LangServers = m
-	lm.prefs().SettingsChanged()
+	lm.h.SettingsChanged()
 	return nil
 }
 
 // LSPToggle 开 / 关名为 name 的语言服务器（内置的，或设置里有的自定义服务器；存进 state.json，所有窗口跟着）。
 // 关掉的服务器的进程由 SetSpecs 停掉；开了的在打开它管的文件时才起。
-func (lm LSPMod) LSPToggle(name string) {
-	s := &lm.a.W.Shared.Settings
-	if _, ok := lm.a.W.Proc.lspBuiltin(name); !ok && !workspace.IsCustomServer(name, s.LangServers[name]) {
+func (lm Mod) LSPToggle(name string) {
+	s := lm.h.Settings()
+	if _, ok := lm.h.Env().lspBuiltin(name); !ok && !workspace.IsCustomServer(name, s.LangServers[name]) {
 		return
 	}
 	var on bool
@@ -620,16 +620,10 @@ func (lm LSPMod) LSPToggle(name string) {
 		return nil
 	})
 	if on {
-		lm.a.Ws.Toast = i18n.Tf("已启用 %s", name)
+		lm.h.Toast(i18n.Tf("已启用 %s", name))
 	} else {
-		lm.a.Ws.Toast = i18n.Tf("已停用 %s", name)
+		lm.h.Toast(i18n.Tf("已停用 %s", name))
 	}
-}
-
-// lspToggle 是命令面板里开 / 关一个内置语言服务器的命令（勾着的是开着）。和别的开关一样没有 Why：关着也能开。
-func lspToggle(name, title string) *Command {
-	return &Command{ID: "lsp.toggle." + name, Title: title, Context: Editor,
-		Checked: func(a *App) bool { return a.LSP().LSPOn(name) }, Run: func(a *App) { a.LSP().LSPToggle(name) }}
 }
 
 // lspPicked 说明 names 里有 name（names 为空或有 "" 是所有的）。
@@ -639,13 +633,13 @@ func lspPicked(names []string, name string) bool {
 
 // LSPRestart 重启这几个名字的语言服务器（不给或给 "" 是所有开着的；状态栏那一项给当前标签的几个）：清掉崩溃计数、
 // 停止和找不到的状态，重新取登录环境（装好了就找得到）。
-func (lm LSPMod) LSPRestart(names ...string) {
+func (lm Mod) LSPRestart(names ...string) {
 	h := lm.lspHub()
-	lm.lspCheckSettings()
+	lm.LSPCheckSettings()
 	var done []string
-	for _, sp := range lm.a.Ws.lsps.specs {
+	for _, sp := range lm.st().specs {
 		if lspPicked(names, sp.Name) {
-			lm.probs().LSPDrop(sp.Name, "", true)
+			lm.h.Problems().LSPDrop(sp.Name, "", true)
 			h.m.Restart(sp.Name)
 			delete(h.missing, sp.Name) // 装好了再重启：不再显示找不到（还找不到的，下次起时再标上）
 			done = append(done, sp.Name)
@@ -654,26 +648,26 @@ func (lm LSPMod) LSPRestart(names ...string) {
 	h.stopped, h.dirty = false, true
 	switch {
 	case len(done) == 0:
-		lm.a.Ws.Toast = i18n.T("没有开着的语言服务器（设置里开）")
+		lm.h.Toast(i18n.T("没有开着的语言服务器（设置里开）"))
 	case len(names) > 0 && !slices.Contains(names, ""):
-		lm.a.Ws.Toast = i18n.Tf("正在重启 %s…", strings.Join(done, ", "))
+		lm.h.Toast(i18n.Tf("正在重启 %s…", strings.Join(done, ", ")))
 	default:
-		lm.a.Ws.Toast = i18n.T("正在重启语言服务器…")
+		lm.h.Toast(i18n.T("正在重启语言服务器…"))
 	}
 }
 
 // LSPStop 停掉这几个名字的语言服务器（不给或给 "" 是所有的），到重启之前不再起；跳到定义、悬停退回按名字找。
-func (lm LSPMod) LSPStop(names ...string) {
+func (lm Mod) LSPStop(names ...string) {
 	h := lm.lspHub()
-	lm.lspCheckSettings()
-	for _, sp := range lm.a.Ws.lsps.specs {
+	lm.LSPCheckSettings()
+	for _, sp := range lm.st().specs {
 		if lspPicked(names, sp.Name) {
 			h.m.Stop(sp.Name)
-			lm.probs().LSPDrop(sp.Name, "", true)
+			lm.h.Problems().LSPDrop(sp.Name, "", true)
 		}
 	}
 	h.dirty = true
-	lm.a.Ws.Toast = i18n.T("已停止语言服务器")
+	lm.h.Toast(i18n.T("已停止语言服务器"))
 }
 
 // lspStatusErr 是服务器状态里的错误给用户看的样子：lsp 包的错误是中文原文、带着 "lsp: " 前缀，这里按种类换成过了
@@ -700,7 +694,7 @@ func lspCause(err, kind error) string {
 }
 
 // ShowLSPLog 把每个起过的语言服务器的 stderr 和日志的最后一段记进输出栏，打开底栏的输出页。
-func (lm LSPMod) ShowLSPLog() {
+func (lm Mod) ShowLSPLog() {
 	n := 0
 	for _, st := range lm.lsp().Status() {
 		text := strings.TrimSpace(st.Stderr)
@@ -714,145 +708,12 @@ func (lm LSPMod) ShowLSPLog() {
 		if st.Root != "" {
 			title += " · " + files.Tilde(st.Root)
 		}
-		lm.a.Log(nil, title+" · "+st.State.String(), text, false)
+		lm.h.Log(nil, title+" · "+st.State.String(), text, false)
 		n++
 	}
 	if n == 0 {
-		lm.a.Ws.Toast = i18n.T("还没有起过语言服务器")
+		lm.h.Toast(i18n.T("还没有起过语言服务器"))
 		return
 	}
-	lm.a.W.BottomTab = BottomOutput
-	if !lm.a.W.Lay.BottomBar {
-		lm.win().ToggleArea(&lm.a.W.Lay.BottomBar)
-	}
+	lm.h.ShowOutput()
 }
-
-// LSPMod 是语言服务器模块：补全、悬停、跳转、重命名、格式化、符号、代码片段（168 个方法，原来挂在 App 上）。零值不能用：从 App.LSP() 拿。
-type LSPMod struct{ a *App }
-
-// LSP 是语言服务器模块：补全、悬停、跳转、重命名、格式化、符号、代码片段。
-func (a *App) LSP() LSPMod { return LSPMod{a} }
-
-// 语言服务模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// lspEdOpenDeps 是语言服务模块跳到定义、引用、诊断的位置用的编辑器模块方法。
-type lspEdOpenDeps interface {
-	OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc
-	OpenPath(abs string) *docs.Doc
-	jumpIn(d *docs.Doc, j docs.Jump, same bool)
-}
-
-func (lm LSPMod) edOpen() lspEdOpenDeps { return lm.a.Ed() }
-
-// lspEdFilesDeps 是语言服务模块存文件、格式化用的编辑器模块方法：Diff 里改着、没开成标签的文件也算。
-type lspEdFilesDeps interface {
-	LiveDocs() []*docs.Doc
-	live(d *docs.Doc) bool
-}
-
-func (lm LSPMod) edFiles() lspEdFilesDeps { return lm.a.Ed() }
-
-// lspEdTabsDeps 是语言服务模块看、写、关标签和放自己那种标签（多文件编辑的预览）用的编辑器模块方法。
-type lspEdTabsDeps interface {
-	AllDocs() []*docs.Doc
-	CurrentDoc() *docs.Doc
-	GroupOf(d *docs.Doc) *Group
-	RemoveDoc(d *docs.Doc)
-	WriteDoc(d *docs.Doc, tidy bool) error
-	addDoc(d *docs.Doc, pin bool)
-	confirmWrite(d *docs.Doc, write func())
-	reuse(k docs.Key, pin bool) *docs.Doc
-}
-
-func (lm LSPMod) edTabs() lspEdTabsDeps { return lm.a.Ed() }
-
-// lspHistDeps 是语言服务模块用的历史模块方法。
-type lspHistDeps interface {
-	recorded(abs, why string, write func() error) error
-}
-
-func (lm LSPMod) hist() lspHistDeps { return lm.a.Hist() }
-
-// lspMDDeps 是语言服务模块用的 Markdown 模块方法。
-type lspMDDeps interface {
-	IndentOf(d *docs.Doc) (size int, tabs bool)
-}
-
-func (lm LSPMod) md() lspMDDeps { return lm.a.MD() }
-
-// lspPaletteDeps 是语言服务模块用的命令面板模块方法。
-type lspPaletteDeps interface {
-	ClosePalette()
-	OpenPalette(prefix string)
-	defOrigin() (*docs.Doc, string)
-	showDefs(word string, from *docs.Doc, qual string, items []PaletteItem, note string)
-	symbolsChanged()
-}
-
-func (lm LSPMod) palette() lspPaletteDeps { return lm.a.Palette() }
-
-// lspPaletteAskDeps 是语言服务模块借命令面板问用户（改名、代码操作）用的命令面板模块方法。
-type lspPaletteAskDeps interface {
-	actionBusy(ask *actionAsk, pick int, note string)
-	askActions(ask *actionAsk, server string)
-	askRename(ask *renameAsk, old, server string)
-	askingActions(ask *actionAsk) bool
-}
-
-func (lm LSPMod) paletteAsk() lspPaletteAskDeps { return lm.a.Palette() }
-
-// lspPrefsDeps 是语言服务模块用的设置模块方法。
-type lspPrefsDeps interface {
-	SettingsChanged()
-}
-
-func (lm LSPMod) prefs() lspPrefsDeps { return lm.a.Prefs() }
-
-// lspProbDeps 是语言服务模块用的问题模块（子包 problems）方法。
-type lspProbDeps interface {
-	LSPAnchor(b *text.Buffer, server, root, rel string, rev docs.Revision, ds []text.Diagnostic)
-	LSPDrop(server, root string, all bool)
-	LSPDropCoveredLint(d *docs.Doc)
-	LSPReplace(server, abs, root, rel string, ps []problems.Problem) bool
-	ReleaseBuf(buf *text.Buffer)
-}
-
-func (lm LSPMod) probs() lspProbDeps { return lm.a.Probs() }
-
-// lspReposDeps 是语言服务模块用的仓库模块方法。
-type lspReposDeps interface {
-	RefreshRepo(r *Repo, why string)
-}
-
-func (lm LSPMod) repos() lspReposDeps { return lm.a.Repos() }
-
-// lspSearchDeps 是语言服务模块用的搜索模块方法。
-type lspSearchDeps interface {
-	findReferencesByName(d *docs.Doc, word string)
-	noteRefactor(files []undoFile, open int) (big bool)
-}
-
-func (lm LSPMod) search() lspSearchDeps { return lm.a.Search() }
-
-// lspSpaceDeps 是语言服务模块用的工作区模块方法。
-type lspSpaceDeps interface {
-	peers() []*App
-	sharedLSPHub() *lspHub
-}
-
-func (lm LSPMod) space() lspSpaceDeps { return lm.a.Space() }
-
-// lspTreeDeps 是语言服务模块用的文件树模块方法。
-type lspTreeDeps interface {
-	EnsureFiles(r *Repo)
-}
-
-func (lm LSPMod) tree() lspTreeDeps { return lm.a.Tree() }
-
-// lspWinDeps 是语言服务模块用的窗口模块方法。
-type lspWinDeps interface {
-	RequestFocus(to FocusTarget)
-	ToggleArea(area *bool)
-}
-
-func (lm LSPMod) win() lspWinDeps { return lm.a.Win() }

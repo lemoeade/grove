@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"bufio"
@@ -44,16 +44,16 @@ type Hover struct {
 }
 
 // HoverAt 是 d 里 off 处那个名字的悬停提示，没有为 nil。
-func (lm LSPMod) HoverAt(d *docs.Doc, off int) *Hover {
-	if lm.a.W.Shared.Settings.NoHoverDef || !CanGoToDefinition(d) {
+func (lm Mod) HoverAt(d *docs.Doc, off int) *Hover {
+	if lm.h.Settings().NoHoverDef || !CanGoToDefinition(d) {
 		return nil
 	}
 	word, from, qual := identAt(d.Buf, off)
 	if word == "" {
 		return nil
 	}
-	for _, r := range lm.a.Ws.Repos { // 索引按需建（都读过、建过就什么都不做）；建着时先用已经有的
-		lm.tree().EnsureFiles(r)
+	for _, r := range lm.h.Repos() { // 索引按需建（都读过、建过就什么都不做）；建着时先用已经有的
+		lm.h.EnsureFiles(r)
 	}
 	lm.refreshSymbols()
 	here := d.Buf.Pos(from).Line
@@ -80,19 +80,18 @@ func (lm LSPMod) HoverAt(d *docs.Doc, off int) *Hover {
 }
 
 // OpenHoverSite 打开悬停提示里写的那一处（点了提示里的位置）。
-func (lm LSPMod) OpenHoverSite(h *Hover) {
+func (lm Mod) OpenHoverSite(h *Hover) {
 	s := h.site
-	if s.r == nil || lm.a.RepoFor(s.r.Root) != s.r {
+	if s.r == nil || lm.h.RepoFor(s.r.Root) != s.r {
 		return
 	}
-	lm.edOpen().OpenAt(s.r, s.rel, docs.Jump{Line: s.line}, true)
-	lm.win().RequestFocus(FocusEditor)
+	lm.h.OpenAt(s.r, s.rel, docs.Jump{Line: s.line})
 }
 
 // siteLines 是那处声明所在文件的行和声明在其中第几行：开着的读缓冲区（没存的改动也算，只取声明上下一段），
 // 别的读磁盘；读不了、太大为 nil。
-func (lm LSPMod) siteLines(s defSite) ([]string, int) {
-	for _, od := range lm.edTabs().AllDocs() {
+func (lm Mod) siteLines(s defSite) ([]string, int) {
+	for _, od := range lm.h.AllDocs() {
 		if od.IsFile() && od.Abs == s.abs && od.Buf != nil {
 			lo, hi := max(0, s.line-2*hoverDoc), min(od.Buf.LineCount(), s.line+hoverDecl+hoverDoc)
 			if s.line >= hi {
@@ -109,8 +108,8 @@ func (lm LSPMod) siteLines(s defSite) ([]string, int) {
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > hoverMaxFile {
 		return nil, 0
 	}
-	key := hoverRead{key: olKey{s.abs, fi.Size(), fi.ModTime().UnixNano()}, line: s.line}
-	c := &lm.a.Ws.lsps.hoverRead
+	key := hoverRead{key: docs.KeyOf(s.abs, fi), line: s.line}
+	c := &lm.st().hoverRead
 	if c.key == key.key && c.line == key.line { // 同一版文件的同一处：停在同一个名字上不再读盘
 		return c.lines, c.at
 	}
@@ -121,7 +120,7 @@ func (lm LSPMod) siteLines(s defSite) ([]string, int) {
 
 // hoverRead 是上一次悬停从磁盘读的那段：哪个文件的哪一版、声明在第几行，读到的行和声明在其中第几行。
 type hoverRead struct {
-	key   olKey
+	key   docs.DiskKey
 	line  int
 	lines []string
 	at    int

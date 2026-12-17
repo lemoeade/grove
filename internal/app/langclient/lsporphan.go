@@ -1,4 +1,4 @@
-package app
+package langclient
 
 import (
 	"time"
@@ -8,7 +8,7 @@ import (
 )
 
 // 孤儿清理（lsp.CleanOrphans）：Grove 被强杀时语言服务器来不及停，被 launchd 收养后接着跑。每个服务器进程在
-// <state>/lsp 下记一份（Options.PidDir，newLSPHub 给；state 目录是 WORKBENCH_STATE 或 mygo 的 PathUserData，
+// <state>/lsp 下记一份（Options.PidDir，NewHub 给；state 目录是 WORKBENCH_STATE 或 mygo 的 PathUserData，
 // 由 cmd/workbench 交给 NewWindows / New），下次启动时清掉还活着的那些。
 //
 // 每个进程只清一次：第一个建 Manager 的（NewWindows，或没有注册表的 App）在后台 goroutine 里清，第二个窗口、
@@ -19,15 +19,15 @@ import (
 const lspOrphanWait = 5 * time.Second
 
 // lspOrphans 第一次调时在后台清 dir 下的孤儿（dir 为空时什么都不做，原样返回 sp），返回先等清完再起进程的 Spawner。
-func lspOrphans(p *Process, dir string, sp lsp.Spawner) lsp.Spawner {
+func lspOrphans(env *Env, dir string, sp lsp.Spawner) lsp.Spawner {
 	if dir == "" {
 		return sp
 	}
-	lspOrphan := &p.shared.orphan
+	lspOrphan := &env.shared.orphan
 	lspOrphan.once.Do(func() {
 		done := make(chan struct{})
 		lspOrphan.done = done
-		clean, orphanLogf := p.CleanOrphans, p.OrphanLogf
+		clean, orphanLogf := env.CleanOrphans, env.OrphanLogf
 		core.Spawn(func() { // 只在后台清、记日志，不回主线程：起进程的等 done
 			defer close(done)
 			killed, err := clean(dir)

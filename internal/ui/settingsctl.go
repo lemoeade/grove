@@ -10,6 +10,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
@@ -426,7 +427,7 @@ type toolTable struct {
 
 // formatterTable 是格式化表。
 func formatterTable(t settingsTable, extra func() []string) toolTable {
-	return toolTable{t, func() map[string]string { return t.set.Formatters }, t.set.SetFormatter, t.set.RemoveFormatter, app.DefaultFormatters, app.FormatterLangs, extra,
+	return toolTable{t, func() map[string]string { return t.set.Formatters }, t.set.SetFormatter, t.set.RemoveFormatter, langclient.DefaultFormatters, langclient.FormatterLangs, extra,
 		func(l string) string { return i18n.Tf("%s 的格式化命令", l) }, i18n.T("从标准输入读、写到标准输出的命令"),
 		func(l string) string { return i18n.Tf("从格式化表里拿掉 %s", l) }}
 }

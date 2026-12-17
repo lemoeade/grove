@@ -262,10 +262,11 @@ func (sm SearchMod) setQueryText(q string) { sm.a.Ws.Search.setText(q) }
 // searchFinished 是侧栏搜索最近一次搜完的结果；还在搜、或还没搜完一次时 done 为 false。
 func (sm SearchMod) searchFinished() (res search.Result, done bool) { return sm.a.Ws.Search.finished() }
 
-// findReferencesByName 是按名字找引用：word 在侧栏搜索里整词、区分大小写、同一种语言的文件搜整个工作区。
-func (sm SearchMod) findReferencesByName(d *docs.Doc, word string) {
+// findReferencesByName 是按名字找引用：在侧栏搜索里整词、区分大小写地搜整个工作区的 word；include 是"包含"那一栏
+// （同一种语言的文件）。
+func (sm SearchMod) findReferencesByName(word, include string) {
 	sm.a.Ws.Search.Scope = nil
-	sm.useQuery(search.Query{Text: word, CaseSensitive: true, WholeWord: true, Include: referenceGlobs(d.Name())})
+	sm.useQuery(search.Query{Text: word, CaseSensitive: true, WholeWord: true, Include: include})
 	sm.edOpen().ShowSidebar(workspace.ModeSearch)
 	sm.SearchSubmitted()
 }

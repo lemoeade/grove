@@ -411,7 +411,7 @@ func (ps PrefsMod) hist() prefsHistDeps { return ps.a.Hist() }
 
 // prefsLSPDeps 是设置模块用的语言服务模块方法。
 type prefsLSPDeps interface {
-	lspCheckSettings()
+	LSPCheckSettings()
 }
 
 func (ps PrefsMod) lsp() prefsLSPDeps { return ps.a.LSP() }

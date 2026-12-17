@@ -117,7 +117,8 @@ Besides `app` / `ui`, it uses directly:
   items on the window's dialog stack (`ShowDialog` / `Dismiss`).
 - State changes that must reach state.json call `MarkDirty`, which queues one `Flush` on the main loop however many times it is
   called before then; window close, workspace switch and quit flush directly.
-- Inside `app`, each feature is a module: a group of files listed in `internal/arch/modules.go` with one state struct on
+- Inside `app`, each feature is a module: a group of files (or, for problems and the language features, a package under
+  `internal/app/`) listed in `internal/arch/modules.go` with one state struct on
   `Workspace` and/or an attachment on each repository (`Workspace.Term`, `PanelOf(r)`, …) that only its own files touch; the rest of `app` goes
   through its methods. Each module registers its commands from its own file, and after a repository refresh the modules'
   hooks run in a fixed order (`afterRefresh` in `watch.go`).
@@ -154,7 +155,8 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/repo/` | The repository domain model behind `app.Repo` (an alias): what was read (status, branches, tags, extra, tasks), worktrees (list, lazily computed info, nested worktrees, per-worktree watchers), the git write-command queue (`Op`, `OpQueue`), background bookkeeping (ctx, watcher, refresh reasons, file-tree hints), and per-repository attachments for `app`'s modules (`ExtKey[T]`, `Ext`, `ExtIf`). Data and methods that only look at data; reading, running the queue and watching stay in `app`. Imports neither `app`, `ui` nor mygo's ui |
 | `internal/uikit/` | UI interaction helpers owned by `ui`: the bridge from `app` state to signals (`Pulse`) and the sidebar scroll-wheel steps (`SideScroll`) |
 | `internal/keys/` | Shortcut labels: `Label` (`⇧⌘P`), `Accel` (`Cmd+Shift+P`, for the menu bar), `Name` (one key). Leaf package used by `app` |
-| `internal/app/problems/` | The problems module, moved out of `app` into its own package: check commands (default and configured linters, running them, parsing `path:line:col: message`), language-server diagnostics (`FromLSP`, per-server sets, merging with check-command problems) and the Problems panel's state (`State`). It imports neither `app` nor `ui`; what it needs from the window comes through `problems.Host`, which `app/probhost.go` implements. See [app.md](architecture/app.md#modules-as-subpackages-internalappproblems) |
+| `internal/app/problems/` | The problems module, moved out of `app` into its own package: check commands (default and configured linters, running them, parsing `path:line:col: message`), language-server diagnostics (`FromLSP`, per-server sets, merging with check-command problems) and the Problems panel's state (`State`). It imports neither `app` nor `ui`; what it needs from the window comes through `problems.Host`, which `app/probhost.go` implements. See [app.md](architecture/app.md#modules-as-subpackages) |
+| `internal/app/langclient/` | The language features of the editor, moved out of `app` into their own package: completion, hover, Go to Definition, Find References, Rename Symbol, Code Actions, formatting, Signature Help, symbols and snippets, asking a language server first and falling back to what works without one (names, words, external commands). It imports neither `app` nor `ui`; what it needs from the window comes through `langclient.Host`, which `app/langhost.go` implements. See [app.md](architecture/app.md#modules-as-subpackages) and [lsp.md](architecture/lsp.md) |
 | `internal/shellrun/` | Runs a formatter or linter command through the login shell (`Run`: stdin, timeout, cancellation, missing command), and quotes arguments for it (`Quote`); `Off` (`"-"`) is the "turned off" command value. `SetProcGroup` / `HideConsole` set up every child process Grove starts (process group and cancellation; no console window on Windows) |
 | `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
 | `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout, when a window is rebuilt), `live.go` (following `app` state: beats, `read`, `when`, `bound`, focus and list requests), `winstate.go` (ui's per-window and per-workspace view state, `winOf` / `wsOf`), `acts.go` (shared consumer interfaces), `titlebar.go`, `sidebar.go` (the sidebar's pages), `filetree.go` (the file tree; `treerow.go` its rows, `treesticky.go` the pinned ones, `treetip.go`, `treedrop.go`), `gitbar.go` (the Git panel: the list, change rows; `githeader.go` section headers and the in-progress banner, `commitbox.go`, `gitstash.go`, `worktrees.go` / `wtrows.go`), `rowparts.go` (pieces shared by the rows of the file tree, the Git panel and history), `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups; `split.go`, `tabstrip.go`, `tabkind.go` what each kind of tab shows, `tabview.go` per-tab view state), `gedfile.go` / `edpopup.go` / `gedfind.go` (the editor: wiring, popups, find bar), `gedview.go` / `difftab.go` (Diffs), `mdpreview.go` and the other `md*.go` (Markdown preview), `history.go` / `histlist.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` / `gmenu.go` (context menus and their adapter), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` / `look.go` / `frost.go` |
@@ -210,7 +212,7 @@ instead of reporting a drop that `-update` would pin; only a metric whose baseli
 Held at 0 (a new hit is a design error):
 
 - layering: `inversions` (docs → ged / gmd / mygo ui, search → docs, workspace → lsp, uikit → app / docs / workspace / ui,
-  repo → app / ui / mygo ui, app/problems → app / ui);
+  repo → app / ui / mygo ui, app/problems and app/langclient → app / ui);
 - `ui/wide-param-funcs` (a ui function with more than eight parameters: what a panel's functions share goes into the
   region's struct, see [ui.md](architecture/ui.md#what-a-view-function-takes));
 - ownership: `ui/state-writes` (ui writing `app` or `repo` fields), `ui/settings-writes` (ui writing `workspace` fields: the
@@ -249,7 +251,7 @@ now gated at 0: ui changes a tab through named methods such as `RestoreTop`, `Se
 
 The field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias, 17), `docs.Doc` and the three `ged.Diff` layers, the methods of
 `ged.Diff`, and the package-level
-variables of `app` and `ui` (all of them, and the ones written after init) are ratcheted the same way.
+variables of `app`, `app/langclient` and `ui` (all of them, and the ones written after init) are ratcheted the same way.
 
 ## Development conventions
 
@@ -278,7 +280,7 @@ New code must follow these conventions:
   context menus in the Git sidebar, file tree and history act on the repository of that row and switch the current repository to it.
 - The main thread never runs git or walks folders. Synchronous disk reads are limited to three cases, each reading a single file
   with a size cap:
-  - hover (`app/hover.go`; files that aren't open must be within `hoverMaxFile`, 1 MB, because the editor needs the result
+  - hover (`app/langclient/hover.go`; files that aren't open must be within `hoverMaxFile`, 1 MB, because the editor needs the result
     immediately);
   - "Mark as Resolved" on a conflict row (counts the conflict markers on disk);
   - replace and replace preview (capped at the search file-size limit; replacing is a write the user clicked, and open files must

@@ -7,7 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 )
 
 // 签名卡片下面的文档：参数的和签名的一样最多 edSigDocLines 行（服务器给的参数文档可以有几 KB，之前参数的不限行，
@@ -20,7 +20,7 @@ func TestSigDocsLines(t *testing.T) {
 		c := wui.Current()
 		size = c.Theme().FontSize - 1
 		box = wui.Column().Style(s.Width(300), s.Align(s.Start)).Children(func() {
-			sigDocs(app.SignatureInfo{ParamDoc: long})
+			sigDocs(langclient.SignatureInfo{ParamDoc: long})
 		})
 	}, 600, 4000)
 	tt.Frame()

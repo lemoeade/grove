@@ -17,6 +17,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -128,7 +129,7 @@ type App struct {
 type Workspace struct {
 	life wsLife // 这个工作区活着的这段：后台活儿的 ctx、监听、启动计时
 
-	lsps lspState // 语言服务器模块：登记的文档、悬停缓存、工作区符号索引、补全的词、代码片段……（lsp.go）
+	lsps langclient.State // 编辑器的语言功能：登记的文档、悬停缓存、工作区符号索引、补全的词、代码片段……（langclient）
 
 	WsPath   string
 	WsRoots  []string // 工作区文件里的仓库
@@ -345,7 +346,7 @@ func (a *App) Close() {
 		a.Ed().dropHunks(d) // 改动块的缓存是进程共用的：不留这个窗口的标签
 	}
 	a.Ed().stopAutoSave()
-	a.LSP().lspDetach()
+	a.LSP().LSPDetach()
 	a.Term().stopAgents()
 	a.Repos().stopWatching()
 	a.Ws.Search.close()

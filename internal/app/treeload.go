@@ -169,13 +169,13 @@ func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 		rt := TreeOf(r)
 		rt.exclude, rt.excludeKey, rt.Excluded = rd.exclude, rd.excludeKey, rd.hidden
 		if had {
-			tr.lsp().lspFilesListed(r, old, f.Paths)
+			tr.lsp().LSPFilesListed(r, old, f.Paths)
 		}
 	}
 	if st.Edit != nil && st.Edit.Repo == r {
 		tr.selectEditRow() // 输入框是在文件列表读到之前开的
 	}
-	tr.lsp().defFilesLoaded() // 跳到定义在等文件列表
+	tr.lsp().FilesLoaded() // 跳到定义在等文件列表
 	if q := st.revealLater; q != nil && q.repo == r {
 		st.revealLater = nil
 		switch {

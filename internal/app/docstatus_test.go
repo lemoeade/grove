@@ -1,9 +1,11 @@
 package app
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/snippets"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -88,8 +90,9 @@ func TestIndentOfFile(t *testing.T) {
 			t.Errorf("%s：%q，要 %q", c.d.Rel, got, c.want)
 		}
 	}
-	if _, unit := a.LSP().snipIndent(js, 0); unit != "    " {
-		t.Errorf("片段的一级缩进 %q", unit)
+	a.LSP().InsertSnippet(js, snippets.Snippet{Body: "x {\n\ty\n}\n"}) // 片段的一级缩进也是它
+	if !strings.HasPrefix(js.Buf.String(), "x {\n    y\n}\n") {
+		t.Errorf("插片段的缩进：%q", js.Buf.String())
 	}
 	js.Buf.Set("function f() {\n\tb\n}\n")
 	if got := a.MD().IndentLabel(js); got != "Tab 2" {

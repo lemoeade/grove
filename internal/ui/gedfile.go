@@ -9,6 +9,7 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -85,7 +86,7 @@ type edActs struct {
 	app     execActs
 	ed      app.EdMod
 	hist    app.HistMod
-	lsp     app.LSPMod
+	lsp     langclient.Mod
 	md      app.MDMod
 	ops     app.OpsMod
 	palette app.PaletteMod
@@ -225,7 +226,7 @@ func (w *edWire) state() edState {
 	set := w.win.Settings()
 	hs, ds, in := w.ed.DocHunks(d), d.Diagnostics(), app.BlameOf(d).Inlay
 	st := edState{buf: d.Buf, font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
-		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: app.CanGoToDefinition(d), search: app.IsSearchDoc(d),
+		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
 		change: unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset}
 	st.tab, _ = w.md.IndentOf(d) // 制表符画几格跟状态栏里的缩进宽度（“Tab 8”）
 	return st
@@ -328,7 +329,7 @@ func (w *edWire) hover(line, off int) {
 
 // noteHover 是指针停在行内 blame 上：那次提交的卡片。
 func (w *edWire) noteHover(line int) {
-	d, pop := w.d, app.PopupsOf(w.d)
+	d, pop := w.d, langclient.PopupsOf(w.d)
 	cm := app.LineBlame(d)
 	if cm == nil || cm.Uncommitted() || line != d.CaretPos().Line || pop.Tip != nil && pop.Tip.Keyboard {
 		return
@@ -340,7 +341,7 @@ func (w *edWire) noteHover(line int) {
 
 // accept 接补全列表里的一项：语言服务器给的按它的改动接（加 import 一起，一步撤销），别的换掉正打着的词。
 func (w *edWire) accept(it text.Completion) {
-	d, pop := w.d, app.PopupsOf(w.d)
+	d, pop := w.d, langclient.PopupsOf(w.d)
 	if pop.Compl == nil {
 		return
 	}
@@ -362,7 +363,7 @@ func (w *edWire) intercept(ev ged.InputEvent) bool {
 	}
 	w.typed, w.trigger = false, false
 	w.sync() // App 刚挪了光标（Select 后紧接着打字）：先对齐再接这个输入
-	pop := app.PopupsOf(w.d)
+	pop := langclient.PopupsOf(w.d)
 	if edComplKey(pop, edCompletions(w.d), ev, w.accept, func() { w.lsp.CancelCompletion(w.d) }) {
 		return true
 	}
@@ -378,7 +379,7 @@ func (w *edWire) intercept(ev ged.InputEvent) bool {
 
 // onKeys 是 ged 交给外面先接的键：Esc 一样一样地关，别的归标签（docKeys）。
 func (w *edWire) onKeys(ev ged.InputEvent) bool {
-	if pop := app.PopupsOf(w.d); ev.Kind == ged.InputKeyDown && ev.Key == wui.KeyEscape && ev.Mods == 0 {
+	if pop := langclient.PopupsOf(w.d); ev.Kind == ged.InputKeyDown && ev.Key == wui.KeyEscape && ev.Mods == 0 {
 		switch {
 		case pop.Compl != nil:
 			pop.CloseCompl()
@@ -403,7 +404,7 @@ func (w *edWire) changed() {
 		return
 	}
 	edPush(d)
-	if w.trigger || w.typed && app.PopupsOf(d).Compl == nil {
+	if w.trigger || w.typed && langclient.PopupsOf(d).Compl == nil {
 		edComplete(w.lsp.Complete, d, false)
 	}
 	w.typed, w.trigger = false, false
@@ -466,7 +467,7 @@ func bracketColors(t *wui.Theme) []style.Color {
 }
 
 // edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、丢弃这一块走 App。
-func edFallback(set *workspace.Settings, actLSP app.LSPMod, actPalette app.PaletteMod, revertHunkAt func(d *docs.Doc, line int) bool, d *docs.Doc, cmd text.Command) bool {
+func edFallback(set *workspace.Settings, actLSP langclient.Mod, actPalette app.PaletteMod, revertHunkAt func(d *docs.Doc, line int) bool, d *docs.Doc, cmd text.Command) bool {
 	edPush(d) // ged 刚挪过的光标先推给模型：下面问的是模型的光标
 	switch cmd {
 	case text.GoToLine:
@@ -476,12 +477,12 @@ func edFallback(set *workspace.Settings, actLSP app.LSPMod, actPalette app.Palet
 		edComplete(actLSP.Complete, d, true)
 		return true
 	case text.GoToDefinition:
-		if app.CanGoToDefinition(d) {
+		if langclient.CanGoToDefinition(d) {
 			actLSP.GoToDefinition(d, d.Caret())
 		}
 		return true
 	case text.ShowHover:
-		if app.CanGoToDefinition(d) {
+		if langclient.CanGoToDefinition(d) {
 			edViewOf(d).out = false
 			edHover(set, actLSP, d, d.Caret())
 		}
@@ -494,16 +495,16 @@ func edFallback(set *workspace.Settings, actLSP app.LSPMod, actPalette app.Palet
 
 // edHover 给 off 处的名字开悬停提示（没有声明的关掉）。
 // 语言服务器开着时先给按名字找的，它的回复到了（还是这个词、内容没变、指针还在编辑器里、提示没被换掉）再原地换成它的。
-func edHover(set *workspace.Settings, lsp app.LSPMod, d *docs.Doc, off int) {
-	pop := app.PopupsOf(d)
+func edHover(set *workspace.Settings, lsp langclient.Mod, d *docs.Doc, off int) {
+	pop := langclient.PopupsOf(d)
 	if pop.Tip != nil && pop.Tip.Keyboard {
 		return // 签名帮助开着：悬停不换掉它
 	}
-	var h *app.Hover
-	if !set.NoHoverDef && app.CanGoToDefinition(d) {
+	var h *langclient.Hover
+	if !set.NoHoverDef && langclient.CanGoToDefinition(d) {
 		h = lsp.HoverAt(d, off)
 		var tip *docs.Tip
-		if lh := lsp.LSPHover(d, off, func(lh *app.Hover) {
+		if lh := lsp.LSPHover(d, off, func(lh *langclient.Hover) {
 			if !edViewOf(d).out && pop.Tip == tip {
 				edShowHover(d, off, lh)
 			}
@@ -516,8 +517,8 @@ func edHover(set *workspace.Settings, lsp app.LSPMod, d *docs.Doc, off int) {
 }
 
 // edShowHover 显示 off 处的悬停提示：盖住它的诊断，再是 h（名字的声明和注释）；两样都没有就收起。
-func edShowHover(d *docs.Doc, off int, h *app.Hover) {
-	pop := app.PopupsOf(d)
+func edShowHover(d *docs.Doc, off int, h *langclient.Hover) {
+	pop := langclient.PopupsOf(d)
 	if pop.Tip != nil && pop.Tip.Keyboard {
 		return
 	}
@@ -532,7 +533,7 @@ func edShowHover(d *docs.Doc, off int, h *app.Hover) {
 	} else {
 		start, end = ds[0].Start, ds[0].End
 	}
-	pop.ShowTip(&docs.Tip{Start: start, End: end, Code: code, Body: app.HoverTip{Diags: ds, Hover: h}})
+	pop.ShowTip(&docs.Tip{Start: start, End: end, Code: code, Body: langclient.HoverTip{Diags: ds, Hover: h}})
 }
 
 // edDiagnosticsAt 是盖住 off 的诊断（一个点的诊断算到那个词的末尾）。
@@ -628,7 +629,7 @@ func (w *edWire) menu(m menu) {
 		return it
 	}
 	mergeMenu(w.ops, m, d)
-	if app.CanGoToDefinition(d) {
+	if langclient.CanGoToDefinition(d) {
 		edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Do(func() { w.lsp.GoToDefinition(d, d.Caret()) })
 		key(m.Item(i18n.T("查找引用")), "editor.findReferences").Do(func() { w.lsp.FindReferences(d, d.Caret()) })
 		lspWriteItems(w.lsp, w.ed, m, d)

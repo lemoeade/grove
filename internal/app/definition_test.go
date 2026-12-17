@@ -5,32 +5,20 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
 
-// identAt：词中间、紧挨着词尾都算；`pkg.Name` 带限定词；数字、空白不算。
-func TestIdentAt(t *testing.T) {
-	b := text.NewBuffer("x := util.Parse(42) + café_1\n")
-	for _, c := range []struct {
-		off        int
-		word, qual string
-	}{
-		{0, "x", ""},
-		{1, "x", ""}, // 词尾
-		{12, "Parse", "util"},
-		{5, "util", ""},
-		{17, "", ""}, // 42
-		{3, "", ""},  // ":="
-		{24, "café_1", ""},
-	} {
-		w, _, q := identAt(b, c.off)
-		if w != c.word || q != c.qual {
-			t.Errorf("identAt(%d) = %q %q，应为 %q %q", c.off, w, q, c.word, c.qual)
-		}
+// symLocs 是列表里每项的 "名字 在哪"。
+func symLocs(items []PaletteItem) []string {
+	var out []string
+	for _, it := range items {
+		out = append(out, it.Text+" "+it.Loc)
 	}
+	return out
 }
 
 // 跳到定义（三个仓库）：同文件的直接跳；`util.Parse` 按限定词挑 util 目录那个（别的仓库也有 Parse）；
@@ -50,7 +38,7 @@ func TestGoToDefinition(t *testing.T) {
 	t.Cleanup(a.Close)
 	d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
-	if !CanGoToDefinition(d) {
+	if !langclient.CanGoToDefinition(d) {
 		t.Fatal("Go 文件应能跳到定义")
 	}
 	at := func(line, col int) int {
@@ -64,7 +52,7 @@ func TestGoToDefinition(t *testing.T) {
 		}
 	}
 	idle := func() {
-		wait("索引", func() bool { return a.Ws.lsps.syms.files != nil && !a.LSP().defPending() && a.Ws.lsps.defWait == nil })
+		wait("索引", func() bool { act := a.LSP().Activity(); return !act.Indexing && !act.Defining })
 	}
 
 	// 第一次：文件列表都还没读、索引还没建，等好了接着跳（helper 在这个文件里）
@@ -128,10 +116,50 @@ func TestGoToDefinition(t *testing.T) {
 	}
 
 	// 不是文件的标签没有跳到定义
-	if CanGoToDefinition(&docs.Doc{Kind: docs.SearchDoc, Document: &docs.Document{}}) {
+	if langclient.CanGoToDefinition(&docs.Doc{Kind: docs.SearchDoc, Document: &docs.Document{}}) {
 		t.Error("搜索结果不该能跳到定义")
 	}
 	if !strings.HasPrefix(Find("editor.goToDefinition").Hint, "F12") {
 		t.Errorf("跳到定义的快捷键提示：%q", Find("editor.goToDefinition").Hint)
+	}
+}
+
+// 工作区符号（⌘T / "#"）的面板：回车打开文件跳到那一行，记进最近跳过的（空查询时列出来）。索引本身的测试在 langclient。
+func TestSymbolPalette(t *testing.T) {
+	one := testutil.NewRepo(t, "one")
+	one.Write("pkg/lib.go", "package pkg\n\nfunc Lib2() {}\n")
+	one.Commit("初始")
+	two := testutil.NewRepo(t, "two")
+	two.Write("tool.py", "def main():\n    pass\n")
+	two.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, one.Root, two.Root))
+	t.Cleanup(a.Close)
+	p := &a.Ws.Palette
+	find := func(q string) []string {
+		t.Helper()
+		p.Text = "#" + q
+		wait("建索引", func() bool {
+			a.Palette().UpdatePalette()
+			return FilesOf(a.Ws.Repos[0]).Loaded && FilesOf(a.Ws.Repos[1]).Loaded && !a.LSP().Activity().Indexing
+		})
+		a.Palette().UpdatePalette()
+		return symLocs(p.Items)
+	}
+	a.Palette().OpenPalette("#")
+	if got := find("lib2"); !slices.Equal(got, []string{"Lib2 one/pkg/lib.go:3"}) {
+		t.Fatalf("#lib2：%q（%q）", got, p.Note)
+	}
+	a.Palette().AcceptPalette(0)
+	if cur := a.Ed().CurrentDoc(); cur == nil || cur.Rel != "pkg/lib.go" || p.Open {
+		t.Fatalf("回车没打开 pkg/lib.go：%+v", cur)
+	}
+	cur := a.Ed().CurrentDoc()
+	wait("读 lib.go", func() bool { return cur.Buf != nil })
+	if pos, _ := cur.Cursor(); pos.Line != 2 {
+		t.Errorf("光标在 %+v，应在 Lib2 那行", pos)
+	}
+	a.Palette().OpenPalette("#")
+	if got := find(""); !slices.Equal(got, []string{"Lib2 one/pkg/lib.go:3"}) || !strings.Contains(p.Note, "名字@符号") {
+		t.Errorf("空查询应列最近跳过的符号：%q %q", got, p.Note)
 	}
 }

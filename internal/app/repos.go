@@ -174,7 +174,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	rm.a.Ws.Repos = slices.Delete(rm.a.Ws.Repos, i, i+1)
 	rm.tree().dropUndo(r)
 	rm.probs().DropProblems(r.Root)
-	rm.lsp().lspDropRoot(r.Root)
+	rm.lsp().LSPDropRoot(r.Root)
 	rm.tree().clearChosen()
 	rm.git().clearChosen()
 	if j := slices.Index(rm.a.Ws.Added, r.Root); j >= 0 {
@@ -408,11 +408,11 @@ func (rm ReposMod) hist() reposHistDeps { return rm.a.Hist() }
 
 // reposLSPDeps 是仓库模块用的语言服务模块方法。
 type reposLSPDeps interface {
-	lspDropRoot(root string)
-	lspFilesChanged(r *Repo, c watch.Change)
-	lspReloadRoot(root string)
-	lspSaved(d *docs.Doc)
-	symFilesChanged(r *Repo, dirs []string, full bool)
+	LSPDropRoot(root string)
+	LSPFilesChanged(r *Repo, c watch.Change)
+	LSPReloadRoot(root string)
+	LSPSaved(d *docs.Doc)
+	SymbolFilesChanged(r *Repo, dirs []string, full bool)
 }
 
 func (rm ReposMod) lsp() reposLSPDeps { return rm.a.LSP() }

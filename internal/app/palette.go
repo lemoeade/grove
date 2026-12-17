@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/git"
@@ -26,11 +27,11 @@ import (
 //	:12[:3]       在当前文件里跳到第 12 行
 //	@名字         当前文件大纲里的符号（"父 › 子" 模糊匹配），回车跳过去
 //	名字@符号     名字打分第一的文件和它大纲里的符号，回车打开文件跳过去（palettesym.go）
-//	#名字         所有仓库里名字模糊匹配的符号，回车打开文件跳过去（symindex.go）
+//	#名字         所有仓库里名字模糊匹配的符号，回车打开文件跳过去（langclient 的 symindex.go）
 //	>名字         命令（菜单里的全部），显示分组和快捷键，现在不能用的灰掉
 //	>git 参数     在当前仓库里跑一条 git 命令（替代原来的 ⌘K 对话框），下面列最近跑过的
 //	>term 名字    默认的 shell 和设置里的终端配置，回车在当前仓库开一个新终端（"用配置新建终端…"）
-//	>snip 前缀    当前语言和所有语言的代码片段，回车插到光标处、开始跳位（"插入片段…"，snippets.go）
+//	>snip 前缀    当前语言和所有语言的代码片段，回车插到光标处、开始跳位（"插入片段…"，langclient 的 snippets.go）
 //	!名字         所有仓库的任务（npm scripts、make / just 目标……），回车在那个仓库的终端里跑（tasks.go）
 //
 // ⌘P 打开时输入是空的，⇧⌘P 带着 ">"，⌘K 带着 ">git "，⌘T 带着 "#"，⇧⌘B 带着 "!"。
@@ -58,21 +59,21 @@ type PaletteState struct {
 	sigDoc   *docs.Doc
 	sigSnips *snippets.Set
 
-	// 跳到定义找到好几处时开的面板（definition.go）：输入还是 "#"+defs 时只列同名的，按离 defFrom 近排
+	// 跳到定义找到好几处时开的面板（langclient 的 definition.go）：输入还是 "#"+defs 时只列同名的，按离 defFrom 近排
 	defs    string
 	defFrom *docs.Doc
 	defQual string
-	lspDefs []PaletteItem // 语言服务器给的几处（lsp.go）：有就列它们，不按名字找
+	lspDefs []PaletteItem // 语言服务器给的几处：有就列它们，不按名字找
 	lspNote string        // 列 lspDefs 时的提示（查找引用："N 处引用"）
 
 	// 语言服务器的写操作借面板问用户：有一个时输入不按开头分模式
-	rename    *renameAsk // 改名模式：输入是新名字（lsprename.go）
-	actions   *actionAsk // 代码操作模式：输入筛标题（lspaction.go）
-	askSym    string     // 标题里对着的符号（改名时的旧名字）
-	askServer string     // 标题里的语言服务器名
-	busyPick  int        // 代码操作模式里正在向服务器要改动的那一项（-1 = 没在等）：那一行转圈
-	busyNote  string     // 等的时候输入框下面的那句
-	selectAll bool       // 下一帧选中输入框里的字（改名模式开的时候：旧名字选着，打字就换掉）
+	rename    *langclient.RenameAsk // 改名模式：输入是新名字
+	actions   *langclient.ActionAsk // 代码操作模式：输入筛标题
+	askSym    string                // 标题里对着的符号（改名时的旧名字）
+	askServer string                // 标题里的语言服务器名
+	busyPick  int                   // 代码操作模式里正在向服务器要改动的那一项（-1 = 没在等）：那一行转圈
+	busyNote  string                // 等的时候输入框下面的那句
+	selectAll bool                  // 下一帧选中输入框里的字（改名模式开的时候：旧名字选着，打字就换掉）
 }
 
 // selRef 是面板列表的选中行（ListSel 绑它）。
@@ -87,37 +88,37 @@ func (pa PaletteMod) PaletteInputs() (open *bool, text *string) {
 // handOver 是换工作区时新工作区 to 的面板从这里带过去的：跑过的 git 命令。
 func (pa PaletteMod) handOver(to *Workspace) { to.Palette.History = pa.a.Ws.Palette.History }
 
-// showDefs 让刚开的 "#"+word 面板只列 word 的定义（跳到定义找到好几处）：离 from 近的在前，qual 是限定词；
+// showDefs 开 "#"+word 面板，只列 word 的定义（跳到定义找到好几处）：离 from 近的在前，qual 是限定词；
 // items 不空时列语言服务器给的这几处（定义、查找引用），note 是这时的提示。
 func (pa PaletteMod) showDefs(word string, from *docs.Doc, qual string, items []PaletteItem, note string) {
+	pa.OpenPalette("#" + word)
 	p := &pa.a.Ws.Palette
 	p.defs, p.defFrom, p.defQual, p.lspDefs, p.lspNote = word, from, qual, items, note
 }
 
-// defOrigin 是跳到定义时开面板的文件和限定词（definitionItems 按它排、筛）。
-func (pa PaletteMod) defOrigin() (*docs.Doc, string) {
-	return pa.a.Ws.Palette.defFrom, pa.a.Ws.Palette.defQual
-}
-
-// askRename 把刚开的面板换成改名模式：输入框里是旧名字 old，选着；server 是标题里写的语言服务器名。
-func (pa PaletteMod) askRename(ask *renameAsk, old, server string) {
+// askRename 开面板的改名模式：输入框里是旧名字 old，选着；server 是标题里写的语言服务器名。
+func (pa PaletteMod) askRename(ask *langclient.RenameAsk, old, server string) {
+	pa.OpenPalette("")
 	p := &pa.a.Ws.Palette
 	p.rename, p.Text, p.selectAll = ask, old, true
 	p.askSym, p.askServer = old, server
 }
 
-// askActions 把刚开的面板换成代码操作模式；server 是标题里写的语言服务器名（几个时用 ", " 连起来）。
-func (pa PaletteMod) askActions(ask *actionAsk, server string) {
+// askActions 开面板的代码操作模式；server 是标题里写的语言服务器名（几个时用 ", " 连起来）。
+func (pa PaletteMod) askActions(ask *langclient.ActionAsk, server string) {
+	pa.OpenPalette("")
 	p := &pa.a.Ws.Palette
 	p.actions, p.askSym, p.askServer = ask, "", server
 }
 
 // askingActions 是面板还在问 ask 这一组代码操作（等服务器补全操作时面板关了、换了就不做）。
-func (pa PaletteMod) askingActions(ask *actionAsk) bool { return pa.a.Ws.Palette.actions == ask }
+func (pa PaletteMod) askingActions(ask *langclient.ActionAsk) bool {
+	return pa.a.Ws.Palette.actions == ask
+}
 
 // actionBusy 是代码操作模式里开始（pick ≥ 0）、结束（pick < 0）向服务器要第 pick 项的改动：那一行转圈，
 // note 是输入框下面的那句。面板已经不在问 ask 了（关了、换了）就不管。
-func (pa PaletteMod) actionBusy(ask *actionAsk, pick int, note string) {
+func (pa PaletteMod) actionBusy(ask *langclient.ActionAsk, pick int, note string) {
 	if p := &pa.a.Ws.Palette; p.actions == ask {
 		p.busyPick, p.busyNote = max(pick, -1), note
 	}
@@ -207,7 +208,7 @@ func (pa PaletteMod) ClosePalette() {
 	p.Open, p.Text, p.Items, p.Note, p.sig, p.sigDoc, p.sigSnips = false, "", nil, "", "", nil, nil // 关了不再留着标签
 	p.resetAsk()
 	pa.hist().forgetDeleted()
-	pa.lspItems().lspCancelWsym()
+	pa.lspItems().LSPCancelSymbols()
 }
 
 // beginFrame 是开着时每帧重算一遍列表。
@@ -238,7 +239,7 @@ func (pa PaletteMod) UpdatePalette() {
 		}
 	}
 	if strings.HasPrefix(p.Text, "#") {
-		iv, sv := pa.lspItems().symVer()
+		iv, sv := pa.lspItems().SymbolVersions()
 		fmt.Fprintf(&b, "\x00#%d:%d", iv, sv) // 索引建着、更新了，语言服务器的结果回来了
 	}
 	if strings.HasPrefix(p.Text, "!") {
@@ -277,10 +278,10 @@ func (pa PaletteMod) MovePalette(d int) {
 // paletteItems 按输入算列表和提示。
 func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 	if ask := pa.a.Ws.Palette.rename; ask != nil {
-		return pa.lspItems().renameItems(ask, text)
+		return langPaletteRows(pa.lspItems().RenameItems(ask, text))
 	}
 	if ask := pa.a.Ws.Palette.actions; ask != nil {
-		return pa.lspItems().actionItems(ask, text)
+		return langPaletteRows(pa.lspItems().ActionItems(ask, text))
 	}
 	if rest, ok := strings.CutPrefix(text, "@"); ok {
 		return pa.symbolItems(strings.TrimSpace(rest))
@@ -290,9 +291,9 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 			if ds := pa.a.Ws.Palette.lspDefs; len(ds) > 0 {
 				return ds, pa.a.Ws.Palette.lspNote
 			}
-			return pa.lspItems().definitionItems(w)
+			return langPaletteRows(pa.lspItems().DefinitionItems(w, pa.a.Ws.Palette.defFrom, pa.a.Ws.Palette.defQual))
 		}
-		return pa.lspItems().workspaceSymbolItems(strings.TrimSpace(rest))
+		return langPaletteRows(pa.lspItems().WorkspaceSymbolItems(strings.TrimSpace(rest)))
 	}
 	if rest, ok := strings.CutPrefix(text, "!"); ok {
 		return pa.term().taskItems(strings.TrimSpace(rest))
@@ -644,12 +645,13 @@ func (pa PaletteMod) profileItems(q string) ([]PaletteItem, string) {
 // snippetItems 是 ">snip 前缀"：当前标签能用的片段（它的语言的和所有语言的），前缀或说明模糊匹配，右边是说明。
 func (pa PaletteMod) snippetItems(q string) ([]PaletteItem, string) {
 	d := pa.ed().CurrentDoc()
-	if !snipEditable(d) {
+	snips, ok := pa.lspItems().SnippetsFor(d)
+	if !ok {
 		return nil, i18n.T("当前标签不是能改的文件，插不了片段")
 	}
 	pat := fuzzy.New(q)
 	var items []PaletteItem
-	for _, sn := range pa.lspItems().Snippets().For(snipLang(d)) {
+	for _, sn := range snips {
 		if _, hits, ok := pat.Match(sn.Prefix, 0); ok {
 			items = append(items, PaletteItem{Kind: ItemSnippet, Text: sn.Prefix, Hits: hits, Detail: sn.Description(), snip: sn})
 		} else if _, ok := pat.Score(sn.Description(), 0); ok {
@@ -679,22 +681,22 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 	switch {
 	case kind == ItemRename && p.rename != nil:
 		if !it.Off { // 新名字空的、没改：回车不做什么（那一项灰着写了原因）
-			pa.lspAccept().acceptRename(p.rename, it.args)
+			pa.lspAccept().AcceptRename(p.rename, it.args)
 		}
 		return
 	case kind == ItemCodeAction && p.actions != nil:
-		pa.lspAccept().acceptAction(p.actions, it.pick)
+		pa.lspAccept().AcceptAction(p.actions, it.pick)
 		return
 	}
 	if it.abs != "" {
 		pa.ClosePalette()
-		pa.lspAccept().openLocked(it.abs, it.jump)
+		pa.lspAccept().OpenLocked(it.abs, it.jump)
 		return
 	}
 	if kind == ItemSymbol && it.repo != nil {
 		kind = ItemFile // "名字@符号"、"#"：别的文件里的符号，打开它再跳过去
 		if it.Loc != "" && !it.ref {
-			pa.lspAccept().noteSymbol(it)
+			pa.lspAccept().NoteSymbol(langSymbol(it))
 		}
 	}
 	switch kind {
@@ -869,10 +871,10 @@ func (pa PaletteMod) hist() paletteHistDeps { return pa.a.Hist() }
 // paletteLSPAcceptDeps 是命令面板模块选中语言服务面板的条目用的语言服务模块方法。
 type paletteLSPAcceptDeps interface {
 	InsertSnippet(d *docs.Doc, sn snippets.Snippet)
-	acceptAction(ask *actionAsk, i int)
-	acceptRename(ask *renameAsk, name string)
-	noteSymbol(it PaletteItem)
-	openLocked(abs string, j docs.Jump)
+	AcceptAction(ask *langclient.ActionAsk, i int)
+	AcceptRename(ask *langclient.RenameAsk, name string)
+	NoteSymbol(it langclient.Item)
+	OpenLocked(abs string, j docs.Jump)
 }
 
 func (pa PaletteMod) lspAccept() paletteLSPAcceptDeps { return pa.a.LSP() }
@@ -880,12 +882,13 @@ func (pa PaletteMod) lspAccept() paletteLSPAcceptDeps { return pa.a.LSP() }
 // paletteLSPItemsDeps 是命令面板模块列语言服务那几种面板（重命名、代码操作、定义、工作区符号、片段）的条目用的语言服务模块方法。
 type paletteLSPItemsDeps interface {
 	Snippets() *snippets.Set
-	actionItems(ask *actionAsk, text string) ([]PaletteItem, string)
-	definitionItems(word string) ([]PaletteItem, string)
-	lspCancelWsym()
-	renameItems(ask *renameAsk, text string) ([]PaletteItem, string)
-	symVer() (index, server int)
-	workspaceSymbolItems(q string) ([]PaletteItem, string)
+	ActionItems(ask *langclient.ActionAsk, text string) ([]langclient.Item, string)
+	DefinitionItems(word string, from *docs.Doc, qual string) ([]langclient.Item, string)
+	LSPCancelSymbols()
+	RenameItems(ask *langclient.RenameAsk, text string) ([]langclient.Item, string)
+	SnippetsFor(d *docs.Doc) ([]snippets.Snippet, bool)
+	SymbolVersions() (index, server int)
+	WorkspaceSymbolItems(q string) ([]langclient.Item, string)
 }
 
 func (pa PaletteMod) lspItems() paletteLSPItemsDeps { return pa.a.LSP() }

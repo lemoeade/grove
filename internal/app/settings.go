@@ -26,7 +26,7 @@ func (ps PrefsMod) SettingsChanged() {
 		o.Prefs().git().syncShownGroups()
 		o.Prefs().term().applyLook()
 		o.Prefs().syncSettingsDocs()
-		o.Prefs().lsp().lspCheckSettings() // 语言服务器的开关、命令、空闲时长（lsp.go）
+		o.Prefs().lsp().LSPCheckSettings() // 语言服务器的开关、命令、空闲时长（langclient）
 	}
 	ps.a.MarkDirty()
 	for _, o := range ps.space().peers() {

@@ -1071,7 +1071,8 @@ func (s *Server) syncAllLocked() {
 	}
 }
 
-// syncDocLocked 让服务器拿到 ds.want 的最新文本：没打开发 didOpen，持有者或版本变了发 didChange（能增量时只发改动）。
+// syncDocLocked 让服务器拿到 ds.want 的最新文本：没打开发 didOpen，持有者或版本变了发 didChange（能增量时只发改动）；
+// 只发服务器在 textDocumentSync 里要的。
 // 消息只排进连接的写队列，文本在写 goroutine 里才拼出来。
 func (s *Server) syncDocLocked(ss *session, ds *docState) {
 	h := ds.holders[ds.want]
@@ -1080,6 +1081,9 @@ func (s *Server) syncDocLocked(ss *session, ds *docState) {
 		if last = ds.sent[n-1]; last.holder == ds.want && last.version == h.version {
 			return
 		}
+	}
+	if sync := ss.caps.Sync; sync.Kind == 0 && (len(ds.sent) > 0 || !sync.OpenClose) {
+		return // 服务器不要改动；连打开、关闭也没要的什么都不发，它自己读盘
 	}
 	s.wire++
 	v := s.wire

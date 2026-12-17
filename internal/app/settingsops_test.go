@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -201,10 +202,10 @@ func TestSettingsExportImport(t *testing.T) {
 		t.Fatalf("导入 lsp 格式化：%+v %q", c, a.Ws.Toast)
 	}
 	c.Fn()
-	if s.Formatters["Go"] != FormatLSP || s.Formatters["Markdown"] != FormatOff {
+	if s.Formatters["Go"] != langclient.FormatLSP || s.Formatters["Markdown"] != langclient.FormatOff {
 		t.Fatalf("导入后的格式化程序 %v", s.Formatters)
 	}
-	if st, _ := loadState(stateDir); st.Settings.Formatters["Go"] != FormatLSP {
+	if st, _ := loadState(stateDir); st.Settings.Formatters["Go"] != langclient.FormatLSP {
 		t.Fatalf("lsp 没存进 state.json：%v", st.Settings.Formatters)
 	}
 	if !strings.Contains(string(SettingsExport(*s, time.Now())), `"Go": "lsp"`) {

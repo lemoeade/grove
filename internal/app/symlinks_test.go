@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/history"
@@ -235,36 +236,21 @@ func TestFIFOsDoNotHang(t *testing.T) {
 		t.Fatalf("FIFO 不应记录本地历史：%d", len(es))
 	}
 
-	// 5c. hover.readAround：FIFO 立刻返回 nil；超长单行受限于单行上限
-	mustFinish("hover.readAround(FIFO)", func() {
-		if lines, _ := readAround(fifo, 0); lines != nil {
-			t.Errorf("readAround FIFO 应返回 nil，实际 %v", lines)
-		}
-	})
-	longLinePath := filepath.Join(r.Root, "longline.go")
-	if err := os.WriteFile(longLinePath, []byte(strings.Repeat("x", 400<<10)+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	lines, at := readAround(longLinePath, 0)
-	if len(lines) < 1 || at != 0 || len(lines[0]) > 256<<10 {
-		t.Fatalf("readAround 超长单行未封顶：len(lines)=%d at=%d lineLen=%d", len(lines), at, len(lines[0]))
-	}
-
-	// 5d. palettesym.parseOutline：FIFO 与超大文件立刻返回 nil
-	mustFinish("palettesym.parseOutline(FIFO)", func() {
-		if tree := parseOutline(fifo, "fifo.go"); tree != nil {
-			t.Error("parseOutline FIFO 应返回 nil")
+	// 5c. docs.ReadOutline：FIFO 与超大文件立刻返回 nil
+	mustFinish("docs.ReadOutline(FIFO)", func() {
+		if tree := docs.ReadOutline(fifo, "fifo.go"); tree != nil {
+			t.Error("ReadOutline FIFO 应返回 nil")
 		}
 	})
 	bigOutline := filepath.Join(r.Root, "big_outline.go")
 	if err := os.WriteFile(bigOutline, make([]byte, outline.MaxBytes+32), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if tree := parseOutline(bigOutline, "big_outline.go"); tree != nil {
-		t.Error("parseOutline 超大文件应返回 nil")
+	if tree := docs.ReadOutline(bigOutline, "big_outline.go"); tree != nil {
+		t.Error("ReadOutline 超大文件应返回 nil")
 	}
 
-	// 5e. peek.PeekStage：磁盘文件被换成 FIFO 时立刻报错，不阻塞
+	// 5d. peek.PeekStage：磁盘文件被换成 FIFO 时立刻报错，不阻塞
 	d := a.Ed().OpenFile(r, "tracked.txt", true)
 	wait("读 tracked.txt", func() bool { return d.Buf != nil && d.Base != nil && !d.Loading })
 	if !a.Ed().TogglePeek(d, 1) {
