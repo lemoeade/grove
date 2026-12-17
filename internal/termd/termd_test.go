@@ -552,7 +552,7 @@ func TestListJSON(t *testing.T) {
 	})
 }
 
-// Spawn 起的 termd 是自己一个会话的后台进程，日志写进给的文件；Stop 让它退出、删掉套接字。
+// Spawn 起的 termd 是自己一个会话的后台进程，日志写进给的文件；SIGTERM 让它退出、删掉套接字。
 func TestSpawnDetached(t *testing.T) {
 	sock := testSock(t)
 	logPath := filepath.Join(t.TempDir(), "termd.log")
@@ -560,17 +560,21 @@ func TestSpawnDetached(t *testing.T) {
 	if err := Spawn(os.Args[0], sock, logPath, env); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { Stop(sock) })
 	b, _ := os.ReadFile(logPath)
 	m := regexp.MustCompile(`termd (\d+) 开始`).FindSubmatch(b)
 	if m == nil {
 		t.Fatalf("日志 %q", b)
 	}
 	pid, _ := strconv.Atoi(string(m[1]))
+	t.Cleanup(func() {
+		if t.Failed() { // 没退的不留着
+			syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
 	if sid, err := getsid(pid); err != nil || sid != pid {
 		t.Errorf("termd %d 的会话 %d（%v）：不是自己一个会话", pid, sid, err)
 	}
-	if err := Stop(sock); err != nil {
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "termd 退出", func() bool { return syscall.Kill(pid, 0) != nil })

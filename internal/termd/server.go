@@ -326,9 +326,6 @@ func (s *Server) handle(c net.Conn) {
 		}
 		s.logf("killall：%d 个会话", len(all))
 		reply(frameOK, uint32s(len(all)))
-	case frameStop:
-		reply(frameOK, nil)
-		s.Stop()
 	case frameNew:
 		var req NewReq
 		if err := json.Unmarshal(p, &req); err != nil {

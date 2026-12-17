@@ -23,7 +23,6 @@ const (
 	frameDetach  = 'd' // 只断开，会话留着
 	frameList    = 'l'
 	frameKillall = 'K'
-	frameStop    = 'S' // termd 自己退出（测试用）
 	framePing    = 'p'
 
 	// termd → 应用
