@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
-	"time"
 )
 
 // 这个文件是文件树的多选：⌘点加减、⇧点一段、⌘A 全选、拖着选都是列表（FileList.Selection）做的，
@@ -94,41 +94,37 @@ func (tr TreeMod) chooseOnly(i int) {
 
 // OpenRows 把 rows 里的文件都开成固定标签（目录、仓库行跳过），多于 OpenAsk 个先问。
 func (tr TreeMod) OpenRows(rows []TreeRow) {
-	rows = slices.DeleteFunc(slices.Clone(rows), func(row TreeRow) bool { return row.Dir || row.Sub != 0 }) // 子模块不是文件
-	open := func() {
+	tr.openRows(rows, func(rows []TreeRow) {
 		for _, row := range rows {
 			tr.edOpen().OpenFile(row.Repo, row.Path, true)
 		}
-		if len(rows) > 0 {
-			tr.a.UseRepo(rows[len(rows)-1].Repo)
-		}
-	}
-	if len(rows) > OpenAsk {
-		tr.a.Ask(i18n.Tn("打开 %d 个文件？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), open)
-		return
-	}
-	open()
+	})
 }
 
 // OpenRowsSide 把 rows 里的文件按顺序都在侧边打开（OpenFileSide）：进同一个侧边的组，最后一个是当前标签；
 // 一个标签都没有时就是 OpenRows。多于 OpenAsk 个先问。
 func (tr TreeMod) OpenRowsSide(rows []TreeRow) {
-	rows = slices.DeleteFunc(slices.Clone(rows), func(row TreeRow) bool { return row.Dir || row.Sub != 0 }) // 子模块不是文件
 	if len(tr.edTabs().AllDocs()) == 0 {
 		tr.OpenRows(rows)
 		return
 	}
-	open := func() {
-		tr.edOpen().openFilesSide(rowFiles(rows))
+	tr.openRows(rows, func(rows []TreeRow) { tr.edOpen().openFilesSide(rowFiles(rows)) })
+}
+
+// openRows 用 open 打开 rows 里的文件，最后一个所在的仓库成为当前仓库；多于 OpenAsk 个先问。
+func (tr TreeMod) openRows(rows []TreeRow, open func(rows []TreeRow)) {
+	rows = slices.DeleteFunc(slices.Clone(rows), func(row TreeRow) bool { return row.Dir || row.Sub != 0 }) // 子模块不是文件
+	run := func() {
+		open(rows)
 		if len(rows) > 0 {
 			tr.a.UseRepo(rows[len(rows)-1].Repo)
 		}
 	}
 	if len(rows) > OpenAsk {
-		tr.a.Ask(i18n.Tn("打开 %d 个文件？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), open)
+		tr.a.Ask(i18n.Tn("打开 %d 个文件？", len(rows)), i18n.T("每个文件开一个标签。"), i18n.T("打开"), run)
 		return
 	}
-	open()
+	run()
 }
 
 // rowFiles 是 rows 指的文件（交给编辑器模块一起打开）。
@@ -340,9 +336,9 @@ type treeEdTabsDeps interface {
 	LiveDocs() []*docs.Doc
 	RemoveDoc(d *docs.Doc)
 	addDoc(d *docs.Doc, pin bool)
+	filesMoved(r *Repo, from, to string)
 	loadDoc(d *docs.Doc)
 	reuse(k docs.Key, pin bool) *docs.Doc
-	sidePreviewsMoved()
 }
 
 func (tr TreeMod) edTabs() treeEdTabsDeps { return tr.a.Ed() }

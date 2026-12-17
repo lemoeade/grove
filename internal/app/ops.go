@@ -314,7 +314,7 @@ func (om OpsMod) edOpen() opsEdOpenDeps { return om.a.Ed() }
 type opsEdFilesDeps interface {
 	LiveDocs() []*docs.Doc
 	WriteDoc(d *docs.Doc, tidy bool) error
-	askOverwrite(d *docs.Doc, write func()) bool
+	confirmWrite(d *docs.Doc, write func())
 	holdFile(d *docs.Doc, abs string) *docs.Doc
 }
 

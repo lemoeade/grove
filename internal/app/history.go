@@ -874,7 +874,7 @@ func (hm HistMod) search() histSearchDeps { return hm.a.Search() }
 // histTreeDeps 是历史模块用的文件树模块方法。
 type histTreeDeps interface {
 	excluded(r *Repo, rel string) bool
-	openCompareAs(d *docs.Doc, pin bool) *docs.Doc
+	openCompare(d *docs.Doc, pin bool) *docs.Doc
 }
 
 func (hm HistMod) tree() histTreeDeps { return hm.a.Tree() }

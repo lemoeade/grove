@@ -172,7 +172,10 @@ func (s *Store) Record(abs string, data []byte, why string) ([]Entry, bool, erro
 	defer s.mu.Unlock()
 	dir := s.dirOf(abs)
 	x, err := s.load(dir)
-	if err == nil && x.Path != "" && x.Path != abs {
+	switch {
+	case err != nil && !isCorruptOrMissing(err): // 一时读不出来：当成空的会写一份新索引，把原来的历史都盖掉
+		return nil, false, err
+	case err == nil && x.Path != "" && x.Path != abs:
 		return nil, false, ErrKeyCollision
 	}
 	x.Path = abs

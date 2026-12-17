@@ -218,6 +218,48 @@ func TestFormatOnSave(t *testing.T) {
 		t.Errorf("关了还存了：%q", disk("b.go"))
 	}
 
+	// 格式化着的时候磁盘上被别的程序改了：问要不要覆盖，不悄悄盖掉；点了覆盖才写，只问一次
+	outside := func(txt string) {
+		t.Helper()
+		os.WriteFile(d.Abs, []byte(txt), 0o644)
+		later := d.Mtime.Add(time.Second)
+		os.Chtimes(d.Abs, later, later)
+	}
+	edit(d, "mine\n")
+	a.Ed().Save(d)
+	outside("外面改的\n")
+	wait("格式化完", func() bool { return !FormatOf(d).Running })
+	if c := a.Win().Confirming(); c == nil || c.Button != "覆盖" || disk("a.go") != "外面改的\n" || !d.Modified() {
+		t.Fatalf("格式化着的时候别处改了：问 %+v，磁盘 %q", c, disk("a.go"))
+	}
+	a.Win().Cancel()
+	a.Ed().Save(d) // 没跑之前就知道改了：先问，点了再格式化、写，中间不再问第二次
+	a.Win().Accept()
+	wait("覆盖", saved(d))
+	if a.Win().Confirming() != nil || !strings.HasSuffix(disk("a.go"), "mine\n") {
+		t.Fatalf("点了覆盖：又问 %+v，磁盘 %q", a.Win().Confirming(), disk("a.go"))
+	}
+
+	// "格式化文档"跑着的时候按了保存：跑完接着存，不能什么都不说就不存
+	edit(d, "then save\n")
+	a.LSP().Format(d)
+	a.Ed().Save(d)
+	wait("格式化完", func() bool { return !FormatOf(d).Running })
+	wait("接着存", saved(d))
+	if !strings.HasSuffix(disk("a.go"), "then save\n") {
+		t.Fatalf("格式化文档时按的保存丢了：%q", disk("a.go"))
+	}
+	s.Formatters["Go"] = "sleep 0.2; tr a-z A-Z" // 没改过的文件也一样：格式化改了它，接着存
+	a.LSP().Format(d)
+	a.LSP().SaveEach()
+	wait("接着存没改过的", func() bool { return !FormatOf(d).Running && strings.HasSuffix(disk("a.go"), "THEN SAVE\n") })
+	s.Formatters["Go"] = "sleep 0.2; tr A-Z a-z" // 没按保存就不存
+	a.LSP().Format(d)
+	wait("只格式化", func() bool { return !FormatOf(d).Running })
+	if !d.Modified() || !strings.HasSuffix(disk("a.go"), "THEN SAVE\n") {
+		t.Fatalf("没按保存却存了：%q", disk("a.go"))
+	}
+
 	// 没有命令的语言照常存
 	s.Formatters["Go"] = FormatOff
 	edit(d, "plain\n")

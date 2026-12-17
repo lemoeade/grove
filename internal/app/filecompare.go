@@ -84,7 +84,7 @@ func (tr TreeMod) CompareRows(rows []TreeRow) *docs.Doc {
 
 // CompareFiles 打开磁盘上 left ↔ right 的比较标签（固定的）；同样两边的开着就切过去。
 func (tr TreeMod) CompareFiles(left, right string) *docs.Doc {
-	return tr.openCompare(docs.NewCompare(filepath.Clean(left), filepath.Clean(right), nil))
+	return tr.openCompare(docs.NewCompare(filepath.Clean(left), filepath.Clean(right), nil), true)
 }
 
 // CompareClipboard 打开 r 里的 rel ↔ 剪贴板的文字的比较；剪贴板是空的就只提示。
@@ -101,14 +101,11 @@ func (tr TreeMod) CompareClipboard(r *Repo, rel string) *docs.Doc {
 		tr.edTabs().loadDoc(old)
 		return old
 	}
-	return tr.openCompare(d)
+	return tr.openCompare(d, true)
 }
 
-// openCompare 把比较标签填上左边所在的仓库，开过的切过去，没开过的加上读。
-func (tr TreeMod) openCompare(d *docs.Doc) *docs.Doc { return tr.openCompareAs(d, true) }
-
-// openCompareAs 同 openCompare；pin 为 false 时是预览标签（本地历史的行单击）。
-func (tr TreeMod) openCompareAs(d *docs.Doc, pin bool) *docs.Doc {
+// openCompare 把比较标签填上左边所在的仓库，开过的切过去，没开过的加上读；pin 为 false 时是预览标签（本地历史的行单击）。
+func (tr TreeMod) openCompare(d *docs.Doc, pin bool) *docs.Doc {
 	if old := tr.edTabs().reuse(tr.compareKey(d), pin); old != nil {
 		return old
 	}

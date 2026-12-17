@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"io"
 	"slices"
 	"sync/atomic"
 
@@ -34,10 +33,10 @@ type peekCache struct {
 	tr docs.HunkTracker
 }
 
-// 最近用过的几个标签的缓存在进程共用的状态里（procState.peek；分栏同时开着几个文件时不互相挤掉），前面的是最近的。
-var hunkRebuild atomic.Int64
-
+// peekCacheMax：最近用过的几个标签的缓存在进程共用的状态里（procState.peek；分栏同时开着几个文件时不互相挤掉），前面的是最近的。
 const peekCacheMax = 4
+
+var hunkRebuild atomic.Int64
 
 // HunkRebuilds 是到现在为止改动块从头整篇算的次数（只给测试用）。
 func HunkRebuilds() int64 { return hunkRebuild.Load() }
@@ -224,41 +223,36 @@ func (em EdMod) PeekStage() {
 	label := i18n.T("暂存这一块")
 	// 主线程先拷贝路径，避免后台读取 d.Rel / d.Abs 时与 d.Moved 产生数据竞争
 	root, rel, abs := r.Root, d.Rel, d.Abs
-	core.Go(repoScope(em.a, r), func(context.Context) ([2][]byte, error) {
+	mtime, size, base := d.Mtime, d.Size, d.BaseSum
+	core.Go(repoScope(em.a, r), func(context.Context) (patch string, err error) {
+		disk, fi, err := files.ReadRegular(abs, git.MaxDiffBytes)
+		if errors.Is(err, files.ErrTooLarge) {
+			return "", errors.New(i18n.T("文件超过 2 MB"))
+		}
+		if err != nil {
+			return "", err
+		}
 		head := git.Blob(root, "HEAD", rel)
-		fp, fi, err := files.OpenRegular(abs)
-		if err != nil {
-			return [2][]byte{}, err
+		// 卡上的块是拿标签里的文字和基准算的：磁盘上、HEAD 里已经不是那两份，行号就指着没看过的行了
+		if !fi.ModTime().Equal(mtime) || fi.Size() != size || docs.SumOf(head) != base {
+			return "", errHunkStale()
 		}
-		defer fp.Close()
-		if fi.Size() > git.MaxDiffBytes {
-			return [2][]byte{}, errors.New(i18n.T("文件超过 2 MB"))
+		if to, ok := git.ReplaceLines(head, h.OldStart, h.OldEnd, disk, h.NewStart, h.NewEnd); ok {
+			patch = git.HunkPatch(rel, head, to)
 		}
-		disk, err := io.ReadAll(io.LimitReader(fp, git.MaxDiffBytes+1))
-		if err != nil {
-			return [2][]byte{}, err
+		if patch == "" {
+			return "", errHunkStale()
 		}
-		if len(disk) > git.MaxDiffBytes {
-			return [2][]byte{}, errors.New(i18n.T("文件超过 2 MB"))
-		}
-		return [2][]byte{head, disk}, nil
-	}, func(got [2][]byte, err error) {
+		return patch, nil
+	}, func(patch string, err error) {
 		if r.Gone() || errors.Is(err, context.Canceled) {
 			return
 		}
+		if err == nil && (d.Rel != rel || d.Abs != abs) {
+			err = errHunkStale()
+		}
 		if err != nil {
 			em.a.Fail(label, err)
-			return
-		}
-		if d.Rel != rel || d.Abs != abs {
-			em.a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
-			return
-		}
-		head, disk := got[0], got[1]
-		to, ok := git.ReplaceLines(head, h.OldStart, h.OldEnd, disk, h.NewStart, h.NewEnd)
-		patch := git.HunkPatch(rel, head, to)
-		if !ok || patch == "" {
-			em.a.Fail(label, errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试")))
 			return
 		}
 		em.ops().runOp(r, label, patch, i18n.Tf("（%s 第 %d 行起的一块）", rel, h.NewStart+1), nil, "apply", "--cached", "--whitespace=nowarn", "-")

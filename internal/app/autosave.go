@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"io/fs"
 	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
@@ -93,7 +94,7 @@ func (em EdMod) AutoSaveTick() {
 				em.noteAutoFailed(d, v)
 				continue
 			}
-			if !em.autoWriteOK(d, false) { // 打字中间停一下，不动尾空白；失败则记住该版本，改之前不再每 1 秒重试
+			if !em.autoWrite(d, false) { // 打字中间停一下，不动尾空白；失败则记住该版本，改之前不再每 1 秒重试
 				em.noteAutoFailed(d, v)
 			}
 		}
@@ -121,15 +122,18 @@ type autoSave struct {
 	at  time.Time
 }
 
-// canAutoSave：改过的、能写的文件标签，磁盘上没被别处改过（那要用户自己决定覆不覆盖）。
+// canAutoSave：改过的、能写的文件标签，磁盘上没被别处改过（那要用户自己决定覆不覆盖），
+// 也没被删掉（移到废纸篓、切了分支的不悄悄写回来，⌘S 才重新建）。
 func canAutoSave(d *docs.Doc) bool {
-	return d.IsFile() && d.Editable() && d.Modified() && !d.NeedsOverwrite()
+	if !d.IsFile() || !d.Editable() || !d.Modified() {
+		return false
+	}
+	_, _, err := docs.Stat(d.Abs)
+	return !errors.Is(err, fs.ErrNotExist) && !d.NeedsOverwrite()
 }
 
-// autoWrite 自动保存一个文件：不弹"已保存"，出错照样提示。tidy 时先整理（切走时；停手后的不整理）。
-func (em EdMod) autoWrite(d *docs.Doc, tidy bool) { em.autoWriteOK(d, tidy) }
-
-func (em EdMod) autoWriteOK(d *docs.Doc, tidy bool) bool {
+// autoWrite 自动保存一个文件：不弹"已保存"，出错照样提示，返回存上没有。tidy 时先整理（切走时；停手后的不整理）。
+func (em EdMod) autoWrite(d *docs.Doc, tidy bool) bool {
 	if tidy {
 		em.TidyDoc(d)
 	}

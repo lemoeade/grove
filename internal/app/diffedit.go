@@ -131,14 +131,11 @@ func (om OpsMod) afterSave(d *docs.Doc, then func()) {
 		then()
 		return
 	}
-	write := func() {
+	om.edFiles().confirmWrite(f, func() {
 		if om.edFiles().WriteDoc(f, false) == nil {
 			then()
 		}
-	}
-	if !om.edFiles().askOverwrite(f, write) {
-		write()
-	}
+	})
 }
 
 // discardIn 是在能改的 Diff 里丢弃：把 edits 套到文件的缓冲区上（一步撤销，所以不问）。原来没有没保存的字就接着存盘，

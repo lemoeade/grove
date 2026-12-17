@@ -223,26 +223,29 @@ func runFormatter(ctx context.Context, shell, dir, cmd, text string, timeout tim
 	return strings.ReplaceAll(res.Stdout, "\r\n", "\n"), "", ""
 }
 
-// Format 是"格式化文档"（⇧⌥F、编辑器右键、命令面板）：结果在提示里说，套上了不另说。
+// Format 是"格式化文档"（⇧⌥F、编辑器右键、命令面板）：结果在提示里说，套上了不另说。跑着的时候按了保存的，跑完接着存。
 func (lm LSPMod) Format(d *docs.Doc) {
 	if !CanFormat(d) || FormatOf(d).Running {
 		return
 	}
+	st := FormatOf(d)
+	st.saveNext = false
 	lm.formatDoc(d, func(res formatOutcome, msg string) {
-		if res == formatSame || res == formatApplied {
-			FormatOf(d).Warned = false
-		}
 		if msg != "" {
 			lm.a.Ws.Toast = msg
+		}
+		if res == formatSame || res == formatApplied {
+			st.Warned, msg = false, ""
+		}
+		if st.saveNext && res != formatGone && d.Modified() {
+			lm.writeFormatted(d, msg, nil)
 		}
 	})
 }
 
-// saveFormatted 保存 d：开着"保存时格式化"、这种语言有命令时先在后台格式化，回来套上（文字没再改的话）再整理、写；
-// 格式化失败照样存，提示一次（这个标签格式化成功之前不再提示）。done（可以为 nil）在写完或没写成之后调，带着 WriteDoc 的错误；
-// 跑完时标签已经关了就不写，done(nil)。
-func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
-	finish := func(note string) {
+// writeFormatted 是格式化完了（或不用格式化）写盘：note 是格式化没成的那句，接在"已保存"后面。done 见 saveFormatted。
+func (lm LSPMod) writeFormatted(d *docs.Doc, note string, done func(error)) {
+	lm.edTabs().confirmWrite(d, func() {
 		err := lm.edTabs().WriteDoc(d, true)
 		if err == nil && note != "" {
 			lm.a.Ws.Toast = i18n.Tf("已保存 %s · %s", d.Title, note)
@@ -250,33 +253,36 @@ func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
 		if done != nil {
 			done(err)
 		}
-	}
+	})
+}
+
+// saveFormatted 保存 d：开着"保存时格式化"、这种语言有命令时先在后台格式化，回来套上（文字没再改的话）再整理、写；
+// 格式化失败照样存，提示一次（这个标签格式化成功之前不再提示）。done（可以为 nil）在写完或没写成之后调，带着 WriteDoc 的错误；
+// 跑完时标签已经关了就不写，done(nil)。格式化着的时候磁盘上被别的程序改了就再问要不要覆盖，不覆盖不写、也不调 done。
+func (lm LSPMod) saveFormatted(d *docs.Doc, done func(error)) {
 	if !lm.a.W.Shared.Settings.FormatOnSave || !CanFormat(d) {
-		finish("")
+		lm.writeFormatted(d, "", done)
 		return
 	}
 	lm.formatDoc(d, func(res formatOutcome, msg string) {
+		st := FormatOf(d)
 		switch res {
 		case formatGone:
 			if done != nil {
 				done(nil)
 			}
+			return
 		case formatFailed:
-			st := FormatOf(d)
-			warn := !st.Warned
-			st.Warned = true
-			if !warn {
+			if st.Warned {
 				msg = ""
 			}
-			finish(msg)
-		case formatStale:
-			finish(msg)
+			st.Warned = true
 		case formatSame, formatApplied:
-			FormatOf(d).Warned = false
-			finish("")
-		default:
-			finish("")
+			st.Warned, msg = false, ""
+		case formatNone:
+			msg = ""
 		}
+		lm.writeFormatted(d, msg, done)
 	})
 }
 
@@ -292,10 +298,8 @@ func (lm LSPMod) SaveEach() {
 		for len(todo) > 0 {
 			d := todo[0]
 			todo = todo[1:]
-			if d.Modified() && d.Editable() && !FormatOf(d).Running {
-				if !lm.edTabs().askOverwrite(d, func() { lm.saveFormatted(d, next) }) { // 不覆盖就停在这里
-					lm.saveFormatted(d, next)
-				}
+			if d.Editable() && !lm.saveLater(d) && d.Modified() {
+				lm.edTabs().confirmWrite(d, func() { lm.saveFormatted(d, next) }) // 不覆盖就停在这里
 				return
 			}
 		}
@@ -307,6 +311,8 @@ func (lm LSPMod) SaveEach() {
 type FormatState struct {
 	Running bool // 正在后台跑：状态栏"正在格式化…"，再按一次不另起
 	Warned  bool // 保存时格式化失败已经提示过了：这个标签格式化成功之前不再提示
+
+	saveNext bool // "格式化文档"跑着的时候按了保存：跑完接着存（saveLater）
 }
 
 func formatExtKey() docs.ExtKey[FormatState] { return docs.ExtKey[FormatState]{Name: "app.format"} }
@@ -314,5 +320,9 @@ func formatExtKey() docs.ExtKey[FormatState] { return docs.ExtKey[FormatState]{N
 // FormatOf 是 d 的格式化状态，没有就建一个。
 func FormatOf(d *docs.Doc) *FormatState { return docs.Ext(d, formatExtKey()) }
 
-// formatting 是 d 正在格式化（保存时格式化的那次也算）：再按保存不另起。
-func (lm LSPMod) formatting(d *docs.Doc) bool { return FormatOf(d).Running }
+// saveLater 是 d 正在格式化时按了保存：不另起，记下跑完接着存（保存时格式化的那次本来就要存）；没在格式化返回 false。
+func (lm LSPMod) saveLater(d *docs.Doc) bool {
+	st := FormatOf(d)
+	st.saveNext = st.Running
+	return st.Running
+}

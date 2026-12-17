@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -210,21 +209,12 @@ func appendIgnore(root string, lines []string) error {
 	if err != nil {
 		return err
 	}
-	var old []byte
-	f, _, err := files.OpenRegular(real)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			return friendly(err)
-		}
-	} else {
-		old, err = io.ReadAll(io.LimitReader(f, maxGitignoreBytes+1))
-		_ = f.Close()
-		if err != nil {
-			return friendly(err)
-		}
-		if len(old) > maxGitignoreBytes {
-			return errors.New(i18n.Tf(".gitignore 超过 %d MB，不改", maxGitignoreBytes>>20))
-		}
+	old, _, err := files.ReadRegular(real, maxGitignoreBytes)
+	switch {
+	case errors.Is(err, files.ErrTooLarge):
+		return errors.New(i18n.Tf(".gitignore 超过 %d MB，不改", maxGitignoreBytes>>20))
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return friendly(err)
 	}
 	next := make([]byte, 0, len(old)+len(lines)*32+1)
 	next = append(next, old...)

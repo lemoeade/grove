@@ -234,6 +234,28 @@ func TestRename(t *testing.T) {
 	if a.Tree().CommitEdit() || a.Ws.Tree.Edit != nil {
 		t.Fatal("没改名字也做了")
 	}
+	// 名字前后带空格的，没改就回车也是取消：不能替用户把空格去掉
+	if err := os.WriteFile(filepath.Join(root, " 空格 .txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Tree().StartRename(r, " 空格 .txt", false)
+	a.Ws.Tree.Edit.Name = " 空格 .txt"
+	if a.Tree().CommitEdit() || a.Ws.Tree.Edit != nil || mustRead(t, filepath.Join(root, " 空格 .txt")) != "x\n" {
+		t.Fatal("没改带空格的名字也做了")
+	}
+	// 硬链接的两个名字是同一个文件，系统的 rename 什么都不做：要当成已经有了，不能说改成了
+	if err := os.Link(filepath.Join(root, "B.md"), filepath.Join(root, "hard.md")); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Tree().rename(r, "B.md", "hard.md"); err == nil || err.Error() != "已经有 hard.md 了" || d.Rel != "B.md" {
+		t.Fatalf("改成硬链接的另一个名字：%v，标签 %q", err, d.Rel)
+	}
+	if err := a.Tree().rename(r, "B.md", "b.md"); err != nil || d.Rel != "b.md" {
+		t.Fatalf("有硬链接的只改大小写：%v，标签 %q", err, d.Rel)
+	}
+	if err := a.Tree().rename(r, "b.md", "B.md"); err != nil {
+		t.Fatal(err)
+	}
 
 	// 目录：里面打开着的标签和展开状态都跟着换
 	a.Tree().StartRename(r, "src", true)
@@ -251,6 +273,18 @@ func TestRename(t *testing.T) {
 		row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel)
 		return idle(r)() && hasFile(r, "lib/m.go") && ok && row.Dir && row.Path == "lib"
 	})
+
+	// 关掉以后改了名的：⇧⌘T 打开的是新名字，不是一个读不到的旧路径
+	a.Ed().CloseDoc(m)
+	if err := a.Tree().rename(r, "lib", "pkg"); err != nil {
+		t.Fatal(err)
+	}
+	a.Ed().ReopenClosed()
+	again := a.Ed().CurrentDoc()
+	wait("重新打开", func() bool { return !again.Loading })
+	if again.Rel != "pkg/m.go" || again.Buf == nil || again.Info != "" {
+		t.Fatalf("⇧⌘T 打开了 %q：%q", again.Rel, again.Info)
+	}
 }
 
 func TestTrashAsksFirst(t *testing.T) {

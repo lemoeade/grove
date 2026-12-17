@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,29 +24,17 @@ import (
 func ReadCompare(left, right string, clip []byte) (git.DiffContent, error) {
 	dc := git.DiffContent{OldName: left, NewName: right}
 	read := func(p string) ([]byte, error) {
-		fp, fi, err := files.OpenRegular(p)
-		if err != nil {
-			if errors.Is(err, files.ErrNotRegular) {
-				if st, serr := os.Stat(p); serr == nil && st.IsDir() {
-					return nil, fmt.Errorf(i18n.T("%s 是目录"), p)
-				}
+		b, _, err := files.ReadRegular(p, git.MaxDiffBytes)
+		switch {
+		case errors.Is(err, files.ErrTooLarge):
+			dc.TooLarge = true
+			return nil, nil
+		case errors.Is(err, files.ErrNotRegular):
+			if st, serr := os.Stat(p); serr == nil && st.IsDir() {
+				return nil, fmt.Errorf(i18n.T("%s 是目录"), p)
 			}
-			return nil, err
 		}
-		defer fp.Close()
-		if fi.Size() > git.MaxDiffBytes {
-			dc.TooLarge = true
-			return nil, nil
-		}
-		b, err := io.ReadAll(io.LimitReader(fp, git.MaxDiffBytes+1))
-		if err != nil {
-			return nil, err
-		}
-		if len(b) > git.MaxDiffBytes {
-			dc.TooLarge = true
-			return nil, nil
-		}
-		return b, nil
+		return b, err
 	}
 	old, err := read(left)
 	if err != nil {
@@ -221,13 +208,14 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 	if !d.Gen.Is(gen) {
 		return false
 	}
-	d.Loading, d.Conflict = false, false
+	d.Loading, d.Conflict, d.Gone = false, false, l.Err != nil
 	switch {
 	case l.Err != nil:
 		d.Info = i18n.Tf("读取失败：%s", l.Err.Error())
 		return true
 	case l.Note != "":
 		d.Info = l.Note
+		d.Mtime, d.Size = l.Info.ModTime(), l.Info.Size() // 没变就不用再试
 		return true
 	}
 	size := l.Info.Size()

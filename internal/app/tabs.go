@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
@@ -315,7 +316,7 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 func (em EdMod) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
 	if r, rel := em.a.Ws.repoOfPath(abs); r != nil {
-		return em.OpenFile(r, rel, true)
+		return em.OpenFile(r, files.OnDisk(r.Root, rel), true)
 	}
 	d := docs.NewPath(abs)
 	if old := em.reuse(d.Key(), true); old != nil {
@@ -418,22 +419,19 @@ func (em EdMod) KeepMine(d *docs.Doc) {
 }
 
 // Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（saveFormatted），
-// 格式化着的时候再按不另起。设置文档（settings.json）不写盘、不格式化：⌘S 是套用设置（applySettingsDoc）。
+// 格式化着的时候再按不另起，"格式化文档"跑着的跑完再存。设置文档（settings.json）不写盘、不格式化：⌘S 是套用设置（applySettingsDoc）。
 func (em EdMod) Save(d *docs.Doc) {
 	if d != nil && d.EditDoc != nil { // Diff 里改的：存的是那个文件
 		d = d.EditDoc
 	}
-	if d == nil || !d.Editable() || !d.Modified() || em.lsp().formatting(d) {
+	if d == nil || !d.Editable() || em.lsp().saveLater(d) || !d.Modified() { // 没改过的也先看：格式化可能正要改它
 		return
 	}
 	if d.Kind == docs.SettingsDoc {
 		em.prefs().applySettingsDoc(d)
 		return
 	}
-	if em.askOverwrite(d, func() { em.lsp().saveFormatted(d, nil) }) {
-		return
-	}
-	em.lsp().saveFormatted(d, nil)
+	em.confirmWrite(d, func() { em.lsp().saveFormatted(d, nil) })
 }
 
 // askOverwrite 是 d 在磁盘上被别的程序改过了（冲突条亮着也算）：先问一声，点"覆盖"才跑 write；返回 true 是问了，
@@ -442,8 +440,18 @@ func (em EdMod) askOverwrite(d *docs.Doc, write func()) bool {
 	if d.Kind == docs.SettingsDoc || !d.NeedsOverwrite() {
 		return false
 	}
-	em.a.AskDanger(i18n.Tf("覆盖 %s？", d.Title), i18n.T("这个文件在磁盘上被别的程序改过了，保存会覆盖那些改动。"), i18n.T("覆盖"), write)
+	em.a.AskDanger(i18n.Tf("覆盖 %s？", d.Title), i18n.T("这个文件在磁盘上被别的程序改过了，保存会覆盖那些改动。"), i18n.T("覆盖"), func() {
+		d.KeepMine() // 点的是盖掉现在这一版：write 先格式化、过一会儿才写的，中间又变了要再问
+		write()
+	})
 	return true
+}
+
+// confirmWrite 跑 write；要先问覆不覆盖的（askOverwrite）点了"覆盖"才跑。
+func (em EdMod) confirmWrite(d *docs.Doc, write func()) {
+	if !em.askOverwrite(d, write) {
+		write()
+	}
 }
 
 // saveAndRemove 是关标签问话里的"保存"：存上了才关；磁盘上被别处改过的先问要不要覆盖，不覆盖就不关。
@@ -453,14 +461,11 @@ func (em EdMod) saveAndRemove(d *docs.Doc) {
 	if d.EditDoc != nil {
 		f = d.EditDoc
 	}
-	write := func() {
+	em.confirmWrite(f, func() {
 		if em.WriteDoc(f, true) == nil {
 			em.RemoveDoc(d)
 		}
-	}
-	if !em.askOverwrite(f, write) {
-		write()
-	}
+	})
 }
 
 // WriteDoc 真的写磁盘；tidy 时先按设置整理（去尾空白、补末尾换行，见 TidyDoc）。成功后缓冲区算已保存，
@@ -492,15 +497,17 @@ func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 // askUTF8 是保存时有字按文件的编码写不进去（老编码里的 emoji 之类）：问要不要转成 UTF-8 保存，取消就不保存。
 // 这次没存上（WriteDoc 照样返回错误，关标签、退出那些就停下），点了"转成 UTF-8"才按 UTF-8 写。
 func (em EdMod) askUTF8(d *docs.Doc, ue *docs.UnencodableError) {
+	convert := func() {
+		if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
+			em.a.Fail(i18n.T("保存失败"), err)
+			return
+		}
+		em.a.Ws.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
+		em.repos().refreshSaved(d)
+	}
 	em.a.Ask(i18n.Tn("有 %d 个字 %s 写不了：转成 UTF-8 保存？", ue.N, ue.Enc.Label()),
-		i18n.T("文件会按 UTF-8 重写，git 里会显示整个文件改了；不能撤销。"), i18n.T("转成 UTF-8"), func() {
-			if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
-				em.a.Fail(i18n.T("保存失败"), err)
-				return
-			}
-			em.a.Ws.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
-			em.repos().refreshSaved(d)
-		})
+		i18n.T("文件会按 UTF-8 重写，git 里会显示整个文件改了；不能撤销。"), i18n.T("转成 UTF-8"),
+		func() { em.confirmWrite(d, convert) }) // 问着的时候磁盘上可能又被别的程序改了
 }
 
 // ConvertUTF8 是只读条和编码菜单里的"转成 UTF-8…"：问过之后把不是 UTF-8 的文件按 UTF-8 重写，之后可编辑。
@@ -522,9 +529,7 @@ func (em EdMod) ConvertUTF8(d *docs.Doc) {
 	}
 	em.a.Ask(i18n.Tf("把 %s 转成 UTF-8 保存？", d.Title), msg, i18n.T("转换"), func() {
 		// 写的是缓冲区里那份：磁盘上被别的程序改过的（冲突条亮着）和保存一样再问一声，不悄悄盖掉
-		if !em.askOverwrite(d, convert) {
-			convert()
-		}
+		em.confirmWrite(d, convert)
 	})
 }
 
@@ -763,6 +768,23 @@ func (em EdMod) ReopenClosed() {
 	}
 }
 
+// filesMoved 是应用里把 r 的 from（文件或目录）重命名 / 移动成了 to：开着的标签跟着换路径（没保存的改动留着），
+// 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）也换。
+func (em EdMod) filesMoved(r *Repo, from, to string) {
+	for _, d := range em.LiveDocs() {
+		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, from) {
+			d.Moved(to + d.Rel[len(from):])
+		}
+	}
+	em.sidePreviewsMoved()
+	closed := em.a.Ws.Editor.closed
+	for i, c := range closed {
+		if c.kind == docs.File && c.root == r.Root && files.Under(c.rel, from) {
+			closed[i].rel = to + c.rel[len(from):]
+		}
+	}
+}
+
 // ChooseFiles 用系统对话框选文件打开。
 func (em EdMod) ChooseFiles() {
 	var dir string
@@ -830,7 +852,7 @@ func (em EdMod) syncDocs(r *Repo, checkBase bool) {
 			em.loadDoc(d)
 		case d.IsChangeDiff() && d.Change.Work != "":
 			em.loadDoc(d)
-		case d.IsFile() && d.Info == "" && d.Copy == 0: // 镜像跟着正本（relink）
+		case d.IsFile() && d.Copy == 0: // 镜像跟着正本（relink）；上次没读到的（Gone）又有了也重读
 			em.syncFile(r, d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
 		}
 	}
@@ -872,8 +894,8 @@ func (em EdMod) diffGone(d *docs.Doc, dc git.DiffContent, err error) bool {
 // 每次存完都会重读仓库状态（refreshSaved），那时再看一次，别处真改了的漏不掉。
 func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 	gen, abs, rel, root := d.Gen.Count(), d.Abs, d.Rel, r.Root // 后台只读这几个拷贝：标签可能同时在主线程上改名（Moved）
-	mtime, size0, sum, big, enc := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc
-	noBase := big || d.Hex || !checkBase // 十六进制和 HEAD 未变时不拉取 HEAD 基准，避免保存时派生大量 git 进程
+	mtime, size0, sum, big, enc, gone := d.Mtime, d.Size, d.BaseSum, d.Big, d.Enc, d.Gone
+	noBase := d.Buf == nil || big || d.Hex || !checkBase // 没有文字的（图片、没读到的）、十六进制和 HEAD 未变时不拉取 HEAD 基准，避免保存时派生大量 git 进程
 	if !noBase {
 		em.noteBaseHead(d)
 	}
@@ -884,7 +906,7 @@ func (em EdMod) syncFile(r *Repo, d *docs.Doc, checkBase bool) {
 		if err != nil {
 			return
 		}
-		changed := !mt.Equal(mtime) || size != size0
+		changed := gone || !mt.Equal(mtime) || size != size0
 		var base *text.Buffer
 		nsum := sum
 		if !noBase {
@@ -1008,10 +1030,10 @@ func (em EdMod) hist() edHistDeps { return em.a.Hist() }
 
 // edLSPDeps 是编辑器模块用的语言服务模块方法。
 type edLSPDeps interface {
-	formatting(d *docs.Doc) bool
 	lspRelease(d *docs.Doc)
 	refactorClosed(d *docs.Doc)
 	saveFormatted(d *docs.Doc, done func(error))
+	saveLater(d *docs.Doc) bool
 }
 
 func (em EdMod) lsp() edLSPDeps { return em.a.LSP() }

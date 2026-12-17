@@ -163,7 +163,8 @@ type Document struct {
 	// BasePending 是文字已经放上了、HEAD（历史版本：父提交）里的那份还在后台读（ApplyBase 时清掉）：
 	// 重读时槽里先留着原来的基准
 	BasePending bool
-	// Gone 是要看的提交已经不在仓库里了（被变基后清理掉了、贮藏丢掉后 gc）：Info 写着 CommitGoneNote，下次会话不记
+	// Gone 是要看的提交已经不在仓库里了（被变基后清理掉了、贮藏丢掉后 gc）：Info 写着 CommitGoneNote，下次会话不记。
+	// 文件标签是上次没读到（Info 写着为什么）：磁盘上又有了就重读（app.syncFile）
 	Gone bool
 	// Submodule 是 Diff 标签里的那一项是子模块：Info 写着两个提交（git.DiffContent.Submodule），下面有打开它的按钮
 	Submodule bool

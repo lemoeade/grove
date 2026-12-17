@@ -49,7 +49,6 @@ func (src *searchSrc) stop() {
 // IsSearchDoc 是 d 是搜索编辑器标签（搜索结果开成的纯文本）。
 func IsSearchDoc(d *docs.Doc) bool { return d != nil && d.Kind == docs.SearchDoc }
 
-// searchSrcOf 是搜索编辑器标签记着的条件；不是搜索编辑器的为 nil。
 // stopDocSearch 停掉搜索结果标签 d 背后在跑的搜索（标签关了时）；不是搜索结果标签不做什么。
 func (sm SearchMod) stopDocSearch(d *docs.Doc) {
 	if src := searchSrcOf(d); src != nil {
@@ -57,6 +56,7 @@ func (sm SearchMod) stopDocSearch(d *docs.Doc) {
 	}
 }
 
+// searchSrcOf 是搜索编辑器标签记着的条件；不是搜索编辑器的为 nil。
 func searchSrcOf(d *docs.Doc) *searchSrc {
 	if !IsSearchDoc(d) {
 		return nil
@@ -223,27 +223,17 @@ func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 	ctx, cancel := context.WithCancel(ws.Ctx)
 	gen := src.gen.Next()
 	src.running, src.cancel = true, cancel
-	q, n := src.q, d.Search.Lines
-	scope := ""
-	if src.scope != nil {
-		scope = src.scope.Label()
-	}
-	up := sm.a.W.Update
+	q, up := src.q, sm.a.W.Update
 	core.Spawn(func() {
 		fill()
 		res := search.Search(ctx, roots, q)
-		var text string
-		var hits []docs.SearchHit
-		if ctx.Err() == nil {
-			text, hits = SearchEditorText(res, q, scope, 0, n, diskLines(q))
-		}
 		up(func() {
 			if !ws.Alive() || !src.gen.Is(gen) {
 				return
 			}
-			src.running, src.cancel = false, nil
+			src.stop()
 			src.res, src.dismissed = res, 0
-			d.SetSearchText(text, hits)
+			sm.fillSearchDoc(d) // 按现在的上下文行数写：搜的时候可能换过
 		})
 	})
 }

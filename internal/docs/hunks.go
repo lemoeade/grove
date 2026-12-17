@@ -84,10 +84,10 @@ func (t *HunkTracker) redo(old, nw text.Snapshot, lo, hi, from, to, delta int) {
 			newTo = min(nNew, max(newTo, h.NewEnd+delta+1))
 		}
 	}
-	for n := len(before); n > 0 && before[n-1].NewEnd > newFrom; n-- {
+	for n := len(before); n > 0 && before[n-1].NewEnd >= newFrom; n-- {
 		newFrom, before = min(newFrom, before[n-1].NewStart), before[:n-1]
 	}
-	for len(after) > 0 && after[0].NewStart < newTo {
+	for len(after) > 0 && after[0].NewStart <= newTo {
 		newTo, after = max(newTo, after[0].NewEnd), after[1:]
 	}
 	if newTo-newFrom > hunkMaxRegion {

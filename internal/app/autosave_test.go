@@ -80,3 +80,41 @@ func TestAutoSaveFailureNotRepeated(t *testing.T) {
 		t.Fatalf("恢复权限后自动保存失败：%q %v", got, err)
 	}
 }
+
+// 改了没存的文件移到废纸篓（或被切分支、别的程序删掉）以后，自动保存不把它写回来：标签和没存的字留着，⌘S 才重新建。
+func TestAutoSaveSkipsDeletedFile(t *testing.T) {
+	r := testutil.NewRepo(t, "asdel")
+	r.Write("a.txt", "orig\n")
+	r.Commit("init")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	trash, moved := fakeTrash(t)
+	a.W.Host.Trash = trash
+	rp := a.Ws.Repos[0]
+	d := a.Ed().OpenFile(rp, "a.txt", true)
+	wait("读文件", func() bool { return !d.Loading && d.Buf != nil })
+	d.Buf.Set("没存的\n")
+	a.Tree().TrashPath(rp, "a.txt", false)
+	a.Win().Accept()
+	wait("挪走", func() bool { return len(moved()) == 1 && idle(rp)() })
+
+	abs := filepath.Join(r.Root, "a.txt")
+	gone := func(what string) {
+		t.Helper()
+		if _, err := os.Lstat(abs); !os.IsNotExist(err) || !d.Modified() || a.Ed().GroupOf(d) == nil {
+			t.Fatalf("%s：移到废纸篓的文件又写回来了（%v），modified=%v", what, err, d.Modified())
+		}
+	}
+	a.W.Shared.Settings.AutoSave = "blur"
+	a.Prefs().OnBlur()
+	gone("切走时")
+	a.W.Shared.Settings.AutoSave = "delay"
+	a.Ed().AutoSaveTick()
+	a.Ws.Editor.autoVer[d] = autoSave{d.Buf.Version(), time.Now().Add(-AutoSaveDelay)}
+	a.Ed().AutoSaveTick()
+	gone("停手后")
+	a.Ed().Save(d)
+	if got := mustRead(t, abs); got != "没存的\n" || d.Modified() {
+		t.Fatalf("⌘S 该重新建：%q", got)
+	}
+}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -79,5 +80,38 @@ func TestRepoOfPath(t *testing.T) {
 	}
 	if r, rel := ws.repoOfPath(filepath.Join(base, "outer2", "x.go")); r != nil || rel != "" {
 		t.Errorf("同前缀兄弟目录误匹配：(%v, %q)", r, rel)
+	}
+}
+
+// 列表里有仓库套着仓库（外层排在前面）：终端、Markdown 里的链接点开里层的文件，和从文件树打开的是同一个标签。
+// 按外层仓库开会是另一个标签、另一份缓冲区，两边各存各的就互相盖掉。
+func TestLinkIntoNestedRepo(t *testing.T) {
+	o := testutil.NewRepo(t, "outer")
+	o.Write("a.txt", "a\n")
+	o.Commit("init")
+	o.Git("init", "-q", "dep")
+	o.Write("dep/x.go", "package dep\n")
+	dep := filepath.Join(o.Root, "dep")
+	a, wait := newTestApp(t, testutil.Workspace(t, o.Root, dep))
+	t.Cleanup(a.Close)
+	d := a.Ed().OpenFile(a.Ws.Repos[1], "x.go", true)
+	wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
+	if !a.MD().OpenLink(o.Root, "dep/x.go") {
+		t.Fatal("链接没打开")
+	}
+	if got := a.Ed().CurrentDoc(); got != d || len(a.Ed().AllDocs()) != 1 {
+		t.Fatalf("同一个文件开了两个标签：%+v 和 %+v", d.Key(), got.Key())
+	}
+
+	// 路径是经符号链接写的，也按解开以后最里层的仓库认
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(o.Root, alias); err != nil {
+		t.Fatal(err)
+	}
+	if r, rel := a.MD().linkRepo(filepath.Join(alias, "dep", "x.go")); r != a.Ws.Repos[1] || rel != "x.go" {
+		t.Errorf("经符号链接：(%v, %q)", r, rel)
+	}
+	if r, rel := a.MD().linkRepo(dep); r != a.Ws.Repos[1] || rel != "" {
+		t.Errorf("里层仓库的根：(%v, %q)", r, rel)
 	}
 }

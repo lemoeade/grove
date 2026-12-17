@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/globs"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/watch"
 )
 

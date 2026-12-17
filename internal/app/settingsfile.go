@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -229,19 +228,11 @@ const maxSettingsImportBytes = 4 << 20
 
 // readSettingsImport 安全读取待导入的设置文件：要求是普通文件且不超过 maxSettingsImportBytes。
 func readSettingsImport(path string) ([]byte, error) {
-	f, _, err := files.OpenRegular(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxSettingsImportBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxSettingsImportBytes {
+	data, _, err := files.ReadRegular(path, maxSettingsImportBytes)
+	if errors.Is(err, files.ErrTooLarge) {
 		return nil, errors.New(i18n.Tf("设置文件超过 %d MB", maxSettingsImportBytes>>20))
 	}
-	return data, nil
+	return data, err
 }
 
 // isCommandSetting 报告设置键 key 是否会执行外部命令或启动程序（导入确认里始终置顶展示并显式警告）。
@@ -398,7 +389,7 @@ type prefsEdDeps interface {
 	OpenPath(abs string) *docs.Doc
 	Reload(d *docs.Doc)
 	addDoc(d *docs.Doc, pin bool)
-	autoWrite(d *docs.Doc, tidy bool)
+	autoWrite(d *docs.Doc, tidy bool) bool
 	reuse(k docs.Key, pin bool) *docs.Doc
 }
 

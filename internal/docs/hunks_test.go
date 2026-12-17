@@ -68,6 +68,20 @@ func TestHunkTracker(t *testing.T) {
 	}
 }
 
+// 开头重复的几行删掉又还原：重比的范围正好从那块的边上开始，也要连它一起重比，文字和旧的一样了就一块都不剩。
+func TestHunkTrackerRevertRepeatedLines(t *testing.T) {
+	old, nw := text.NewBuffer("x\n\t\nx\ny\n"), text.NewBuffer("x\ny\n")
+	var tr HunkTracker
+	hs := tr.Hunks(old, nw)
+	if len(hs) != 1 {
+		t.Fatalf("删了两行该是一块：%+v", hs)
+	}
+	RevertHunk(old, nw, hs[0])
+	if hs := tr.Hunks(old, nw); nw.String() != old.String() || len(hs) != 0 {
+		t.Fatalf("还原成 %q，还剩 %+v", nw.String(), hs)
+	}
+}
+
 // TestHunkTrackerManyHunksBoundary 压测多改动块场景：首尾增删、合并相邻两块、拆分一块、清空与恢复。
 func TestHunkTrackerManyHunksBoundary(t *testing.T) {
 	var sb strings.Builder

@@ -187,6 +187,14 @@ func TestSearchEditor(t *testing.T) {
 		t.Errorf("重搜之后：%q", d.Buf.String())
 	}
 
+	// 重搜着的时候换了上下文行数：搜完按新的行数写，菜单上勾的和看到的一致
+	a.Search().ResearchSearchDoc(d)
+	a.Search().SetSearchLines(d, 1)
+	wait("重搜", func() bool { return !SearchDocRunning(d) })
+	wait("按 1 行写", func() bool {
+		return strings.Contains(d.Buf.String(), "  1  one\n  2: two foo\n  3  three\n  ⋯\n  6  six\n")
+	})
+
 	// 同一个查询再开：重写那个标签，不多开
 	n := len(a.Ed().AllDocs())
 	searchFor(t, a, wait, search.Query{Text: "foo"})
