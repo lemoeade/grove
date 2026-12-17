@@ -184,6 +184,10 @@ MathJax 4 (`tex-svg.js`, with the New Computer Modern font; the font chunks and 
   time (inline math is painted from a bitmap of it in the text color, `mdPane.inkOf`).
 - Only output mygo can't draw, such as `<text>` (characters missing from the font, for example Chinese inside `\text{}`), is rendered as PNG.
 - Vector results don't depend on theme, scale or text color: `Get` hands back the same image (`near`) directly, without queuing.
+- Macros belong to a document: MathJax keeps what `\newcommand` and `\def` define in tables shared by the whole page, so
+  `defineMacros` in `page.js` empties them before each formula and runs the document's defining formulas
+  (`Request.Macros`, collected by `gmd.DocMacros`; part of the cache key) first. A macro therefore works
+  wherever in the document it is defined, and not in another document.
 
 #### Hooking into the preview
 

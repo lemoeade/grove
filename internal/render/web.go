@@ -200,8 +200,8 @@ func (b *webBackend) Render(ctx context.Context, q Request, maxPixels int) (Outp
 	if err := validRequest(q); err != nil {
 		return Output{}, err
 	}
-	code := fmt.Sprintf("wbRender(%s, %s, %t, %g, %g, %s, %d, %s)", js(q.Kind), js(q.Src), q.Dark, q.Scale, q.Size, js(q.Color),
-		maxPixels, js(q.Palette))
+	code := fmt.Sprintf("wbRender(%s, %s, %t, %g, %g, %s, %d, %s, %s)", js(q.Kind), js(q.Src), q.Dark, q.Scale, q.Size, js(q.Color),
+		maxPixels, js(q.Palette), js(q.Macros))
 	v, err := b.v.Page().EvalContext(ctx, code)
 	if err != nil {
 		var ee *mygo.EvalError

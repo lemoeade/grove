@@ -46,12 +46,15 @@ func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment) 
 	m.renderHooks(o)
 	type asked struct {
 		css    string
+		macros string
 		rend   mdRend
 		remote bool
 		dir    string // 图片相对它：改名、换了源文件
 	}
 	first := true
-	wui.Watch(func() asked { return asked{e.css(m.v.css.Get()), m.rend.Get(), m.remote.Get(), m.dir.Get()} }, func(now, _ asked) {
+	wui.Watch(func() asked {
+		return asked{e.css(m.v.css.Get()), m.v.macros.Get(), m.rend.Get(), m.remote.Get(), m.dir.Get()}
+	}, func(now, _ asked) {
 		o.CSS = now.css
 		if !first {
 			o.Refresh()

@@ -96,7 +96,7 @@ func (m *mdPane) inkOf(svg *wui.SVG, w, h float32) *wui.Bitmap {
 }
 
 func (m *mdPane) mathRequest(kind, tex string, size float32) render.Request {
-	return render.Request{Kind: kind, Src: tex, Dark: m.ink.dark, Scale: m.rend.Get().scale, Size: size, Color: m.ink.color}
+	return render.Request{Kind: kind, Src: tex, Dark: m.ink.dark, Scale: m.rend.Get().scale, Size: size, Color: m.ink.color, Macros: m.v.macros.Get()}
 }
 
 // seenScale 记下画的时候的像素密度；和上次不一样（挪到了别的显示器）就跳一下，按新的再要一遍。

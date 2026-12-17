@@ -414,6 +414,11 @@ func TestRenderVector(t *testing.T) {
 	if n := len(f.rendered()); n != 1 {
 		t.Fatalf("矢量画了 %d 次", n)
 	}
+	q3 := q
+	q3.Macros = `\def\x{y}` // 另一篇文章里的同一条公式，宏不一样：不是同一张，也不拿那张顶着
+	if got, ok := r.Get(q3); ok || !r.Pending(q3) {
+		t.Fatalf("宏不一样的拿了旧的：%+v", got)
+	}
 	r.mu.Lock()
 	if r.bytes <= 0 {
 		t.Error("矢量没算进缓存的字节数")

@@ -44,6 +44,7 @@ type mdView struct {
 	prep   *mdprep.Doc             // raw 整理的结果
 	lines  []int                   // prep.Src 每行开头的偏移
 	css    *wui.Signal[string]     // 全文的 <style>（HTML 块按它排，见 gmd.Options.CSS）
+	macros *wui.Signal[string]     // 全文的公式里定义的宏（gmd.DocMacros）
 	chunks *wui.Signal[[]*mdChunk] // 分段，至少一段
 	big    *wui.Signal[bool]       // 大文件：分了段，用虚拟列表
 	rev    *wui.Signal[int]        // 换了一份整理结果、各段也跟上了（mdEnv.codeBlock）
@@ -83,7 +84,7 @@ func mdViewOf(d, src *docs.Doc) *mdView {
 	v := docs.Ext(d, mdViewKey())
 	if v.src != src {
 		*v = mdView{
-			src: src, css: wui.NewSignal(""), big: wui.NewSignal(false), rev: wui.NewSignal(0), scroll: wui.NewScrollState(),
+			src: src, css: wui.NewSignal(""), macros: wui.NewSignal(""), big: wui.NewSignal(false), rev: wui.NewSignal(0), scroll: wui.NewScrollState(),
 			chunks: wui.NewSignalFunc([]*mdChunk(nil), slices.Equal),
 		}
 	}
@@ -386,6 +387,7 @@ func (v *mdView) adopt(src string) {
 		}
 	}
 	v.css.Set(gmd.DocCSS(text))
+	v.macros.Set(gmd.DocMacros(src))
 	parts := []mdPart{{src: text, end: -1}}
 	big := len(text) > mdChunkMin && !v.prep.Footnotes
 	if big {

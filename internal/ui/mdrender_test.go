@@ -13,7 +13,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -27,6 +29,7 @@ type fakeRender struct {
 	mu       sync.Mutex
 	kinds    map[string]int
 	palettes []string
+	macros   map[string]string // 公式 → 收到的宏
 	closed   int
 }
 
@@ -40,6 +43,8 @@ func (f *fakeRender) Render(ctx context.Context, q render.Request, maxPixels int
 	f.kinds[q.Kind]++
 	if q.Kind == render.Mermaid {
 		f.palettes = append(f.palettes, q.Palette)
+	} else if f.macros != nil {
+		f.macros[q.Src] = q.Macros
 	}
 	f.mu.Unlock()
 	if strings.Contains(q.Src, "bad") {
@@ -154,6 +159,42 @@ func TestRenderHooks(t *testing.T) {
 	if !tt.HasText(`$e^{i\pi}+1=0$`) || !tt.HasText("graph TD; A-->B") || tt.HasText("渲染中…") || magenta(tt.Image()) != 0 {
 		t.Errorf("关了之后：%q", tt.Texts())
 	}
+}
+
+// 公式里定义的宏（\newcommand、\def……）只在这一篇里算，整篇的公式都带着：写在哪都行，<details> 里的也用得上；改了定义重画。
+func TestMathMacros(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	src := "行内 $\\R^2$。\n\n$$\n\\newcommand{\\R}{\\mathbb{R}}\n$$\n\n<details open>\n\n$$\n\\R^3\n$$\n\n</details>\n\n代码里的 `\\def\\x{1}` 不算，$\\def\\y{2}\\y$ 算，$\\left(1\\right)$ 没定义什么。\n"
+	os.WriteFile(filepath.Join(root, "m.md"), []byte(src), 0o644)
+	os.WriteFile(filepath.Join(root, "other.md"), []byte("$\\R^2$\n"), 0o644)
+	a, tt, wait := newUI(t, ws, "")
+	tt.SetScale(2)
+	f := &fakeRender{gate: make(chan struct{}), kinds: map[string]int{}, macros: map[string]string{}}
+	close(f.gate)
+	uitest.FakeRenderer(t, a, func() (render.Backend, error) { return f, nil })
+	got := func(tex string) (string, bool) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		m, ok := f.macros[tex]
+		return m, ok
+	}
+	open := func(name string) *docs.Doc {
+		d := a.Ed().OpenFile(uitest.Repos(a)[0], name, true)
+		wait("读好 "+name, func() bool { return uitest.Ready(d) })
+		a.Exec("view.markdownPreview")
+		return d
+	}
+	d := open("m.md")
+	for _, def := range []string{`\newcommand{\R}{\mathbb{R}}`, `\newcommand{\R}{\mathbf{R}}`} {
+		want := def + "\x00" + `\def\y{2}\y`
+		for _, tex := range []string{`\R^2`, `\R^3`, `\left(1\right)`} {
+			wait(tex+" 带着 "+def, func() bool { m, ok := got(tex); return ok && m == want })
+		}
+		uitest.Buf(d).Set(strings.Replace(src, `\mathbb`, `\mathbf`, 1))
+		tt.Advance(mdSettle + 50*time.Millisecond)
+	}
+	open("other.md")
+	wait("别的文章里的 \\R 没有宏", func() bool { m, ok := got(`\R^2`); return ok && m == "" })
 }
 
 // 画成位图的行内公式（里面有中文）换主题：先画手里的，按新字色画好了就换上。

@@ -157,8 +157,18 @@ function parseSVG(text, what) {
   return { el, w, h, depth: 0 };
 }
 
+// defineMacros 把公式里的宏换成这篇文章的。\newcommand、\def 定义的记在 MathJax 整页共用的表里：不清掉的话，一篇里定义的会漏到
+// 别的文章里。macros 是文章里定义宏的公式（render.Request.Macros），先跑一遍。
+async function defineMacros(macros) {
+  const tables = MathJax.startup.document.inputJax[0].parseOptions.handlers;
+  for (const name of ["new-Command", "new-Delimiter", "new-Environment"]) tables.retrieve(name).map.clear();
+  for (const tex of macros ? macros.split("\0") : []) {
+    try { await MathJax.tex2svgPromise(tex, { display: true }) } catch { /* 写错了：画到它自己那一条时会报 */ }
+  }
+}
+
 // svgOf 是一张的 SVG 元素和它的大小（CSS 像素 = DIP；行内公式 depth 是基线以下多少）。
-async function svgOf(kind, src, dark, size, color, pal) {
+async function svgOf(kind, src, dark, size, macros, pal) {
   if (kind === "svg") return parseSVG(src, "image"); // 带文字的 SVG 图片（徽章）：原样画
   if (kind === "mermaid") {
     const r = parseSVG(await mermaidSVG(src, pal, dark), "mermaid");
@@ -167,6 +177,7 @@ async function svgOf(kind, src, dark, size, color, pal) {
   }
   await load("mathjax/tex-svg.js");
   await MathJax.startup.promise;
+  await defineMacros(macros);
   const node = await MathJax.tex2svgPromise(src, { display: kind === "math" });
   const el = node.querySelector("svg");
   if (!el) throw new Error("MathJax gave no SVG");
@@ -193,9 +204,9 @@ function vectorOK(text) {
 
 // wbRender 渲染一张。公式能画成矢量的返回 SVG 文本（字形是 currentColor，Go 那边按主题的字色画），
 // 别的画到 canvas 上（scale 倍，最多 maxPixels 个像素、单边不超过 8192）返回 PNG（base64）。都带大小。
-async function wbRender(kind, src, dark, scale, size, color, maxPixels, palette) {
+async function wbRender(kind, src, dark, scale, size, color, maxPixels, palette, macros) {
   const pal = palette ? JSON.parse(palette) : {};
-  const { el, w, h, depth } = await svgOf(kind, src, dark, size, color, pal);
+  const { el, w, h, depth } = await svgOf(kind, src, dark, size, macros, pal);
   if (!(Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0)) throw new Error("empty picture");
   const safeDepth = Number.isFinite(depth) && depth >= 0 ? depth : 0;
   el.setAttribute("xmlns", "http://www.w3.org/2000/svg");
