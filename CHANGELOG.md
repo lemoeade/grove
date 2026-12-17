@@ -153,6 +153,13 @@ What changed in each version, newest first.
   with line breaks or missing padding load. Links to a heading of the same file scroll the preview. The last code block
   can always be copied. Inline math follows a theme change, and large diagrams no longer flash back to source.
 - Copy as Markdown copies front matter and collapsed `<details>` the way they are written.
+- Markdown preview: links to repeated headings (`#added-1`) work, and Copy Heading Link gives the numbered name; TeX macros
+  only apply to the document that defines them; HTML tables whose cells set their own `display` are drawn; centered blocks
+  and `<details>` right after other HTML no longer swap code and text; SVG pictures that start with a long license comment
+  show; in a locked side preview, links to the file's own headings scroll that preview; a diagram that takes too long says so;
+  and closing a file with large embedded pictures frees its memory.
+- Toggle Block Comment no longer treats two separate comments on a line as one, a snippet whose placeholders copy each other
+  can't freeze the editor, and `name@symbol` lands on the right line in files with CR line endings.
 - Repository dots keep the same color everywhere after repositories are moved or removed.
 - Built with Go 1.27.5, which fixes security issues in network and JSON code Grove uses to load web images and check for
   updates (excessive CPU and memory use, among others).

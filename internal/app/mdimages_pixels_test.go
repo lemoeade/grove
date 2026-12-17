@@ -310,9 +310,10 @@ func TestIsSVG(t *testing.T) {
 	license := "<!--\n" + strings.Repeat("Licensed under the Apache License, Version 2.0 (the \"License\");\n", 40) + "-->\n"
 	doctype := "<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [\n<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">\n]>\n"
 	for s, want := range map[string]bool{
-		svg:                     true,
-		"\xef\xbb\xbf \n" + svg: true,
-		license + svg:           true,
+		svg:                                   true,
+		"\xef\xbb\xbf \n" + svg:               true,
+		license + svg:                         true,
+		"<!-- -----\n  Logo\n----- -->" + svg: true, // 注释里不该有 --，画得出来就认
 		"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n" + license + doctype + svg: true,
 		"<!DOCTYPE html><html><body>" + svg + "</body></html>":                        false,
 		"<!-- <svg> --><html></html>":                                                 false,
