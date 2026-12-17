@@ -406,7 +406,7 @@ func (lm Mod) lspReferences(d *docs.Doc, off int, word string) bool {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.References(ctx, doc, off, true)
 		cancel()
-		return resolveLSPLocations(res.Locations, res.Encoding, open, lspMaxRefs), err
+		return resolveLSPLocations(srv.Name(), res.Locations, res.Encoding, open, lspMaxRefs), err
 	}, func(refs []lspTarget, err error) {
 		if !ws.Alive() || !lm.st().refSeq.Is(seq) {
 			return

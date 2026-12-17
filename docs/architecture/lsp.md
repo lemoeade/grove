@@ -406,6 +406,11 @@ Every server attached to the document (primary and additional) gets its own `did
 additional server is turned on or off, open files attach to it or detach from it on the next beat (`didOpen` /
 `didClose` to that server only), without touching the primary.
 
+Positions in an open document refer to the text Grove sent: no BOM. A file that isn't open is read from disk by the
+server, so its positions (a definition, a reference, an edit) refer to the bytes there. When such a file starts with a BOM,
+gopls, clangd and ty count it in the columns of the first line and tsserver doesn't (measured against the versions below);
+`lsp.TrimBOM` takes it out again, treating other servers like the first three.
+
 Saving flushes pending changes and sends `didSave` if the server asked for it. Closing
 the last tab holding a buffer, or the buffer being replaced on reload, sends `didClose` (`LSPRelease`, plus `lspSweep` at most
 once a second for preview tabs that were pushed out). Documents are registered per `*editor.Buffer`, so two tabs on one

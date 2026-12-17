@@ -231,7 +231,7 @@ func TestLSPTargetsDiagHomeAndShellQuote(t *testing.T) {
 	r0.Write("utf8.go", longLine)
 	r0.Write("..env", "SECRET=1\n")
 
-	ts := resolveLSPLocations([]lsp.Location{{
+	ts := resolveLSPLocations("gopls", []lsp.Location{{
 		URI:   lsp.FileURI(filepath.Join(r0.Root, "utf8.go")),
 		Range: lsp.Range{Start: lsp.Position{Line: 0, Character: 0}},
 	}}, lsp.UTF8, nil, lspMaxTargets)
@@ -305,5 +305,51 @@ func TestLSPMissingForgotten(t *testing.T) {
 	lm.lspChanged(lsp.Status{Name: langserver.Gopls, State: lsp.Ready})
 	if got := state(); got != lsp.Idle {
 		t.Errorf("起来过、关掉以后是 %v，该是空闲", got)
+	}
+}
+
+// TestLSPUnopenedFiles：没打开的文件，服务器按磁盘上的内容给位置，跳过去、改的是编辑器里的文字（没有 BOM）：
+// 第一行的列里多数服务器算着 BOM，tsserver 不算。
+func TestLSPUnopenedFiles(t *testing.T) {
+	r0 := testutil.NewRepo(t, "odd")
+	disk := map[string]string{
+		"bom.go": "\xef\xbb\xbfpackage p; func Foo() {}\nfunc Bar() {}\n",
+	}
+	for name, s := range disk {
+		r0.Write(name, s)
+	}
+	_, lm := newHost(t, r0.Root)
+	for _, c := range []struct {
+		server  string
+		enc     lsp.Encoding
+		file    string
+		line    int
+		col     int // 服务器给的
+		at      int // 编辑器里那一行的第几个字节
+		preview string
+	}{
+		{"gopls", lsp.UTF16, "bom.go", 0, 17, 16, "package p; func Foo() {}"},
+		{"ty", lsp.UTF8, "bom.go", 0, 19, 16, "package p; func Foo() {}"},
+		{"typescript-language-server", lsp.UTF16, "bom.go", 0, 16, 16, "package p; func Foo() {}"},
+		{"gopls", lsp.UTF16, "bom.go", 1, 5, 5, "func Bar() {}"},
+	} {
+		t.Run(fmt.Sprintf("%s/%s:%d", c.server, c.file, c.line), func(t *testing.T) {
+			uri := lsp.FileURI(filepath.Join(r0.Root, c.file))
+			rg := lsp.Range{Start: lsp.Position{Line: c.line, Character: c.col}, End: lsp.Position{Line: c.line, Character: c.col + 3}}
+			ts := resolveLSPLocations(c.server, []lsp.Location{{URI: uri, Range: rg}}, c.enc, nil, lspMaxTargets)
+			if len(ts) != 1 || ts[0].line != c.line || ts[0].col != c.at || ts[0].text != c.preview {
+				t.Errorf("位置 %+v，要第 %d 行第 %d 字节 %q", ts, c.line, c.at, c.preview)
+			}
+			path, _ := uri.Path()
+			fs, err := lm.planEdit(lsp.WorkspaceEdit{Server: c.server, Encoding: c.enc, Files: []lsp.FileEdit{{URI: uri, Path: path, Positions: []lsp.TextEdit{{Range: rg, NewText: "X"}}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			old, nw := fs[0].texts()
+			name := c.preview[c.at : c.at+3]
+			if want := strings.Replace(old, name, "X", 1); nw != want || string(fs[0].output()) != strings.Replace(disk[c.file], name, "X", 1) {
+				t.Errorf("改成了 %q，要 %q", nw, want)
+			}
+		})
 	}
 }

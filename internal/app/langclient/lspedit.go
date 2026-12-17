@@ -157,7 +157,7 @@ func (lm Mod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 	var out []*refactorFile
 	size, budget := 0, lm.h.Env().MaxRefactorBytes // 没开着的文件 raw 的合计和上限
 	for _, fe := range we.Files {
-		f, err := lm.planFile(fe, we.Encoding)
+		f, err := lm.planFile(we, fe)
 		if err != nil {
 			return nil, fmt.Errorf("%s%s%w", lm.shownPath(fe.Path), i18n.Colon(), err)
 		}
@@ -198,8 +198,8 @@ func (lm Mod) shownPath(abs string) string {
 	return files.Tilde(abs)
 }
 
-// planFile 核对一个文件（见 planEdit）；没有改动时返回 nil, nil。
-func (lm Mod) planFile(fe lsp.FileEdit, enc lsp.Encoding) (*refactorFile, error) {
+// planFile 核对 we 里的一个文件 fe（见 planEdit）；没有改动时返回 nil, nil。
+func (lm Mod) planFile(we lsp.WorkspaceEdit, fe lsp.FileEdit) (*refactorFile, error) {
 	if len(fe.Edits) == 0 && len(fe.Positions) == 0 {
 		return nil, nil
 	}
@@ -249,13 +249,13 @@ func (lm Mod) planFile(fe lsp.FileEdit, enc lsp.Encoding) (*refactorFile, error)
 			d = tabs[i] // 同一个文件开了两个标签（链接和它指着的）：改了没存的那个说了算
 		}
 		if !d.Loading {
-			return f, lm.planUnsent(f, d, fe, enc)
+			return f, lm.planUnsent(f, d, we, fe)
 		}
 	}
 	if lm.modifiedElsewhere(real) {
 		return nil, errors.New(i18n.T("在别的窗口里改了还没保存"))
 	}
-	return f, lm.planDisk(f, fe, enc)
+	return f, lm.planDisk(f, we, fe)
 }
 
 // planOpen 是服务器打开着的文档：对着的要是这个窗口的缓冲区、还是那一版。
@@ -283,7 +283,7 @@ func (lm Mod) planOpen(f *refactorFile, fe lsp.FileEdit) error {
 
 // planUnsent 是这个窗口开着、但服务器没打开的文件（服务器按磁盘算的）：缓冲区要和磁盘一样（没改、磁盘没在别处改），
 // 位置按缓冲区的文字换算。
-func (lm Mod) planUnsent(f *refactorFile, d *docs.Doc, fe lsp.FileEdit, enc lsp.Encoding) error {
+func (lm Mod) planUnsent(f *refactorFile, d *docs.Doc, we lsp.WorkspaceEdit, fe lsp.FileEdit) error {
 	switch {
 	case !d.Editable():
 		return errors.New(i18n.T("只读"))
@@ -292,7 +292,7 @@ func (lm Mod) planUnsent(f *refactorFile, d *docs.Doc, fe lsp.FileEdit, enc lsp.
 	case d.NeedsOverwrite():
 		return errors.New(i18n.T("磁盘上的在别处改了，编辑器里的是旧的"))
 	}
-	edits, err := lsp.ResolveEdits(d.Buf.String(), fe.Positions, enc)
+	edits, err := diskEdits(we, fe, d.Buf.String(), d.Enc)
 	if err != nil {
 		return err
 	}
@@ -315,7 +315,7 @@ func (lm Mod) planBuffer(f *refactorFile, d *docs.Doc, es []lsp.Edit) error {
 
 // planDisk 是没开着的文件：按已限域的 f.real 经 ReadRegular 安全读盘、认编码（只改 UTF-8 的，带不带 BOM 都行），
 // 在解出来的文字上改（换行原样），按原来的编码编回。
-func (lm Mod) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) error {
+func (lm Mod) planDisk(f *refactorFile, we lsp.WorkspaceEdit, fe lsp.FileEdit) error {
 	raw, fi, err := files.ReadRegular(f.real, lspMaxBytes)
 	switch {
 	case os.IsNotExist(err):
@@ -338,7 +338,7 @@ func (lm Mod) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) error
 	case denc.Family() != textenc.UTF8:
 		return errors.New(i18n.Tf("编码是 %s，只改 UTF-8 的文件", denc.Label()))
 	}
-	es, err := lsp.ResolveEdits(text, fe.Positions, enc)
+	es, err := diskEdits(we, fe, text, denc)
 	if err != nil {
 		return err
 	}
@@ -350,6 +350,19 @@ func (lm Mod) planDisk(f *refactorFile, fe lsp.FileEdit, enc lsp.Encoding) error
 	}
 	f.raw, f.sum, f.mode, f.denc, f.n, f.es = raw, sha256.Sum256(raw), fi.Mode().Perm(), denc, len(es), es
 	return nil
+}
+
+// diskEdits 把服务器按磁盘上的算的改动（fe.Positions）换成 s 里的字节偏移；s 是那个文件按 enc 解出来的文字（去掉了 BOM）。
+func diskEdits(we lsp.WorkspaceEdit, fe lsp.FileEdit, s string, enc textenc.Encoding) ([]lsp.Edit, error) {
+	ps := fe.Positions
+	if enc == textenc.UTF8BOM {
+		ps = slices.Clone(ps)
+		for i := range ps {
+			r := &ps[i].Range
+			r.Start, r.End = lsp.TrimBOM(we.Server, r.Start, we.Encoding), lsp.TrimBOM(we.Server, r.End, we.Encoding)
+		}
+	}
+	return lsp.ResolveEdits(s, ps, we.Encoding)
 }
 
 // checkEdits 核对改动排好序、互不重叠、都在文字里（n 是文字的长度）。

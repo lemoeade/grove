@@ -448,7 +448,7 @@ func (lm Mod) lspDefinition(d *docs.Doc, off int) bool {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Definition(ctx, doc, off)
 		cancel()
-		return resolveLSPLocations(res.Locations, res.Encoding, open, lspMaxTargets), err
+		return resolveLSPLocations(srv.Name(), res.Locations, res.Encoding, open, lspMaxTargets), err
 	}, func(ts []lspTarget, err error) {
 		if !ws.Alive() || !lm.st().defSeq.Is(seq) {
 			return
@@ -478,15 +478,16 @@ func (lm Mod) openTexts() map[string]lsp.Text {
 	return open
 }
 
-// resolveLSPLocations 把语言服务器给的一批位置（定义、引用）读成行列和那一行预览（后台）：
+// resolveLSPLocations 把语言服务器 server 给的一批位置（定义、引用）读成编辑器里的行列和那一行预览（后台）：
 // 开着的文件优先用 open 里的快照，没开的以普通文件安全读盘（同一个文件只读一次，超过 lspMaxBytes 不读，列按字符数近似）；
 // 按（文件, 行）去重，最多 limit 处。
-func resolveLSPLocations(locs []lsp.Location, enc lsp.Encoding, open map[string]lsp.Text, limit int) []lspTarget {
+func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, open map[string]lsp.Text, limit int) []lspTarget {
 	type locKey struct {
 		abs  string
 		line int
 	}
 	texts := map[string]lsp.Text{}
+	boms := map[string]bool{} // 没开着的、开头有 BOM 的（texts 里去掉了）
 	mappers := map[string]*lsp.PosMapper{}
 	var out []lspTarget
 	seen := map[locKey]bool{}
@@ -501,7 +502,9 @@ func resolveLSPLocations(locs []lsp.Location, enc lsp.Encoding, open map[string]
 			if ot, hasOpen := open[abs]; hasOpen {
 				t = ot
 			} else if b, _, err := files.ReadRegular(abs, lspMaxBytes); err == nil && utf8.Valid(b) {
-				t = lsp.TextOf(strings.ReplaceAll(string(b), "\r\n", "\n"))
+				var s string
+				s, boms[abs] = strings.CutPrefix(string(b), "\xef\xbb\xbf")
+				t = lsp.TextOf(strings.ReplaceAll(s, "\r\n", "\n"))
 			}
 			texts[abs] = t
 			if t != nil {
@@ -510,7 +513,11 @@ func resolveLSPLocations(locs []lsp.Location, enc lsp.Encoding, open map[string]
 		}
 		tg := lspTarget{abs: abs, line: loc.Range.Start.Line, col: loc.Range.Start.Character}
 		if t != nil {
-			_, tg.line, tg.col = mappers[abs].ToOffLineCol(loc.Range.Start)
+			pos := loc.Range.Start
+			if boms[abs] {
+				pos = lsp.TrimBOM(server, pos, enc)
+			}
+			_, tg.line, tg.col = mappers[abs].ToOffLineCol(pos)
 			tg.text = clip(strings.TrimSpace(t.Slice(t.LineStart(tg.line), t.LineEnd(tg.line))), 160)
 		}
 		k := locKey{abs, tg.line}
