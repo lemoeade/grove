@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lemoeade/grove/internal/i18n"
 )
 
 // 这个文件是 git worktree 的读取：主仓库和它链接的工作树、每个有几处改动、和主仓库的 HEAD 比领先 / 落后多少。
@@ -232,6 +235,9 @@ func BranchFiles(ctx context.Context, root, base, head string) (mb string, files
 		return "", nil, 0, nil
 	}
 	out, err := RunCtx(ctx, root, "merge-base", "--end-of-options", base, head)
+	if errors.As(err, new(errSilent)) {
+		err = errors.New(i18n.T("两边没有共同的祖先，没法比较"))
+	}
 	if err != nil {
 		return "", nil, 0, err
 	}

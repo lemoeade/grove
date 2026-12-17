@@ -44,6 +44,24 @@ func TestExplain(t *testing.T) {
 	}
 }
 
+// git 一个字没说就失败了，不只报"exit status 1"：钩子拦下了提交；两边没有共同的祖先，比不了。
+func TestSilentFailure(t *testing.T) {
+	r := testutil.NewRepo(t, "silent")
+	r.Write("a.txt", "1\n")
+	r.Commit("base")
+	r.Write(".git/hooks/pre-commit", "#!/bin/sh\nexit 1\n")
+	if err := os.Chmod(filepath.Join(r.Root, ".git/hooks/pre-commit"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunOp(t.Context(), r.Root, "", "commit", "-q", "--allow-empty", "-m", "x"); err == nil || !strings.Contains(err.Error(), "钩子") {
+		t.Errorf("钩子拦下的提交：%v", err)
+	}
+	orphan := r.Git("commit-tree", "-m", "另一头", "HEAD^{tree}")
+	if _, _, _, err := BranchFiles(t.Context(), r.Root, "HEAD", orphan); err == nil || err.Error() != "两边没有共同的祖先，没法比较" {
+		t.Errorf("没有共同的祖先：%v", err)
+	}
+}
+
 // slowAlias 是一个 git 别名，跑 dir 里的脚本 body（sh）。
 func slowAlias(t *testing.T, body string) []string {
 	t.Helper()

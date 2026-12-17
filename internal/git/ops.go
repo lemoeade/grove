@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,9 +66,10 @@ func RunOpKeep(ctx context.Context, root, input string, env []string, keep *Keep
 	case timedOut.Load():
 		return text, fmt.Errorf(i18n.T("超过 %s 没结束，已终止"), opTimeout)
 	case err != nil:
-		if text == "" {
-			text = err.Error()
+		if exit := (*exec.ExitError)(nil); text == "" && errors.As(err, &exit) {
+			text = i18n.Tf("git 没说原因就失败了（%v），多半是仓库里的钩子（hook）拦下的", exit)
 		}
+		text = cmp.Or(text, err.Error())
 		return text, errors.New(text)
 	}
 	return text, nil
