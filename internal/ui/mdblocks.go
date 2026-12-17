@@ -39,6 +39,7 @@ func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment) 
 		Preview:  m.linkTip,
 		CodeLink: m.codeLink, CodeLinkVer: m.linkVer.Get,
 		CodeBlock: e.codeBlock, Block: e.block,
+		Original: func(md string) string { return prep().Restore(md) },
 	}
 	e.o = o
 	m.renderHooks(o)
@@ -222,7 +223,7 @@ func (e *mdEnv) container(region func() mdprep.Region, open map[mdprep.Kind]*wui
 			Style(style.Font(th.CodeFont), style.FontSize(e.em(th.CodeSize)), style.TextColor(th.Muted)).Selectable()
 		return
 	}
-	body := func() string { return region().Body }
+	body := func() string { return e.prep().WithDefs(region().Body) }
 	later := gmd.Later()
 	wui.DynamicOn(func() mdBoxOf { r := region(); return mdBoxFrom(&r) }, func(b mdBoxOf) {
 		later(func() {

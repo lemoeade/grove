@@ -85,7 +85,7 @@ func TestReplaceSkipsURLHTMLStyleMath(t *testing.T) {
 	}
 }
 
-// 一行全是没收尾的反引号、<a、$a 也不会慢成平方。
+// 一行全是没收尾的反引号、<a、$a、<!-- 也不会慢成平方。
 func TestUnmatchedDelimiters(t *testing.T) {
 	var ticks strings.Builder
 	for i := 1; i <= 300; i++ {
@@ -103,11 +103,11 @@ func TestUnmatchedDelimiters(t *testing.T) {
 		t.Error("未闭合反引号末尾的 :tada: 应正常替换")
 	}
 
-	unclosed := strings.Repeat("<a ", 5000) + strings.Repeat("$a ", 5000) + ":fire:"
+	unclosed := strings.Repeat("<a ", 5000) + strings.Repeat("$a ", 5000) + strings.Repeat("<!-- ", 20000) + ":fire:"
 	start = time.Now()
 	got2 := Replace(unclosed)
 	if took := time.Since(start); took > testutil.Budget(50*time.Millisecond) {
-		t.Fatalf("大量未闭合 <a / $a 花了 %v", took)
+		t.Fatalf("大量未闭合 <a / $a / <!-- 花了 %v", took)
 	}
 	if !strings.HasSuffix(got2, "🔥") {
 		t.Error("末尾 :fire: 应正常替换")

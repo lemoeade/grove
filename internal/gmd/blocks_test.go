@@ -47,9 +47,6 @@ func TestBlocks(t *testing.T) {
 	if _, ok := bs.Heading("three"); ok {
 		t.Error("没有的标题找到了")
 	}
-	if b, _ := bs.At(strings.Index(src, "- b")); b != slices.Collect(bs.All())[2] {
-		t.Error("At 没给列表那一块")
-	}
 
 	sig.Set("new\n\n" + src)
 	tt.Frame()

@@ -64,8 +64,16 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 			md.a.Ws.Toast = i18n.Tf("找不到 %s", p)
 			return
 		}
-		if nd := md.ed().CurrentDoc(); nd != nil && nd != d && !nd.IsChangeDiff() && docs.IsMarkdown(nd.Name()) {
+		nd := md.ed().CurrentDoc()
+		if nd == nil || nd.IsChangeDiff() || !docs.IsMarkdown(nd.Name()) {
+			return
+		}
+		if nd == d || nd == PreviewSource(d) { // 指着这个文件自己（README.md#用法）：就在点的这个预览里滚
+			d.Anchor = anchorName(frag)
+		} else {
 			nd.Preview, nd.Anchor = true, anchorName(frag)
+		}
+		if nd.Preview {
 			md.win().DropFocus(FocusEditor)
 		}
 	}

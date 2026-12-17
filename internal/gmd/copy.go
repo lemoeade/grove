@@ -124,9 +124,6 @@ func runeSlice(s string, from, to int) string {
 		i += w
 		n++
 	}
-	if from >= n && a == len(s) {
-		a = len(s)
-	}
 	return s[a:max(a, z)]
 }
 
@@ -209,7 +206,7 @@ func (st *viewState) srcAt(inf elemInfo, r int, end bool) int {
 // between this one's.
 func (st *viewState) copyMarkdown(parts []wui.SelectedText) string {
 	if len(parts) == 0 {
-		return st.doc.Source()
+		return st.original(st.doc.Source())
 	}
 	runs := st.runs(parts)
 	if len(runs) == 1 && runs[0].st == st {
@@ -346,7 +343,15 @@ func (st *viewState) ownMarkdown(parts []wui.SelectedText) string {
 	}
 	prefix := st.openAt(fi.block, a)
 	suffix := st.closeAt(li.block, b)
-	return prefix + d.Source()[a:b] + suffix
+	return prefix + st.original(d.Source()[a:b]) + suffix
+}
+
+// original is Options.Original, or md as is without it.
+func (st *viewState) original(md string) string {
+	if st.o.Original == nil {
+		return md
+	}
+	return st.o.Original(md)
 }
 
 func lineEndOf(src string, off int) int {

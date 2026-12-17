@@ -197,3 +197,25 @@ func TestMDImageSources(t *testing.T) {
 		t.Error("decodeDataURL 应拒绝超长 data: URL")
 	}
 }
+
+// data: 地址照浏览器的读：base64 里的空白、少了的 =、写成 %2B 的都不要紧，不成对的 %（SVG 里的 width='100%'）照写。
+func TestDecodeDataURL(t *testing.T) {
+	for u, want := range map[string]string{
+		"data:image/png;base64,+/8=":                         "\xfb\xff",
+		"data:image/png;base64,+/8":                          "\xfb\xff",
+		"data:image/png;base64,\n  +/\r\n\t8=\n":             "\xfb\xff",
+		"data:image/png;base64,%2B%2F8%3D":                   "\xfb\xff",
+		"DATA:image/svg+xml;charset=utf-8;BASE64,PHN2Zy8+":   "<svg/>",
+		"data:image/svg+xml,%3Csvg/%3E":                      "<svg/>",
+		"data:image/svg+xml;utf8,<svg width='100%' a='%2'/>": "<svg width='100%' a='%2'/>",
+	} {
+		if got, err := decodeDataURL(u); err != nil || string(got) != want {
+			t.Errorf("decodeDataURL(%q) = %q, %v，应为 %q", u, got, err, want)
+		}
+	}
+	for _, u := range []string{"data:image/png;base64,a*b", "data:image/png", "x:,a"} {
+		if got, err := decodeDataURL(u); err == nil {
+			t.Errorf("decodeDataURL(%q) = %q，应出错", u, got)
+		}
+	}
+}

@@ -5,7 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/xml"
 	"io"
-	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -148,26 +149,38 @@ func writeAttr(b *strings.Builder, a xml.Attr) {
 
 // svgFromDataURL 是 data:image/svg+xml 地址里的 SVG 源码，别的地址、解不开的为 nil。
 func svgFromDataURL(u string) []byte {
+	if len(u) < len(svgDataURL) || !strings.EqualFold(u[:len(svgDataURL)], svgDataURL) {
+		return nil
+	}
+	src, _ := DecodeDataURL(u)
+	return src
+}
+
+// DecodeDataURL 解 data:[类型][;base64],数据，写错了的 ok 为 false。照浏览器的：先解 %xx（% 后面不是两位十六进制的照写），
+// base64 里的空白、少写的 = 都不要紧。
+func DecodeDataURL(u string) (data []byte, ok bool) {
 	meta, payload, ok := strings.Cut(u, ",")
-	if !ok || !strings.HasPrefix(strings.ToLower(meta), svgDataURL) {
-		return nil
+	meta = strings.ToLower(meta)
+	if !ok || !strings.HasPrefix(meta, "data:") {
+		return nil, false
 	}
-	if strings.HasSuffix(strings.ToLower(meta), ";base64") {
-		payload = strings.Map(func(r rune) rune {
-			if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '=' {
-				return -1
+	data = make([]byte, 0, len(payload))
+	for i := 0; i < len(payload); i++ {
+		c := payload[i]
+		if c == '%' && i+2 < len(payload) {
+			if n, err := strconv.ParseUint(payload[i+1:i+3], 16, 8); err == nil {
+				c = byte(n)
+				i += 2
 			}
-			return r
-		}, payload)
-		src, err := base64.RawStdEncoding.DecodeString(payload)
-		if err != nil {
-			return nil
 		}
-		return src
+		data = append(data, c)
 	}
-	s, err := url.PathUnescape(payload)
-	if err != nil {
-		return nil
+	if !strings.HasSuffix(meta, ";base64") {
+		return data, true
 	}
-	return []byte(s)
+	data = slices.DeleteFunc(data, func(c byte) bool { return strings.IndexByte(" \t\r\n\f=", c) >= 0 })
+	if data, err := base64.RawStdEncoding.AppendDecode(nil, data); err == nil {
+		return data, true
+	}
+	return nil, false
 }

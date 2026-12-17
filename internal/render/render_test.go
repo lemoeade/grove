@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -196,15 +197,14 @@ func TestRenderCache(t *testing.T) {
 	if got, ok := r.Get(in); !ok || got.Depth != 4 {
 		t.Fatalf("行内：%+v", got)
 	}
-	// 换颜色有旧的顶着：不重排
+	// 换颜色先拿旧的顶着，好了照样重排：段落里画着的还是旧的那张
 	gen = r.Gen()
 	cq := in
 	cq.Color = "#ffffff"
-	r.Get(cq)
-	eventually(t, "换颜色画好", func() bool { return !r.Pending(cq) })
-	if r.Gen() != gen {
-		t.Error("有顶着的不该让段落重排")
+	if _, ok := r.Get(cq); !ok {
+		t.Error("换颜色没有旧的顶着")
 	}
+	eventually(t, "换颜色画好、Gen 加一", func() bool { return !r.Pending(cq) && r.Gen() > gen })
 
 	// 后来的先画：slow 堵着时排 a、b、c，放开后 c、b、a
 	slow := Request{Kind: Mermaid, Src: "slow", Scale: 1}
@@ -641,6 +641,23 @@ func TestRenderKeptBetweenBeats(t *testing.T) {
 	if got := ask(qs); got != len(qs) || len(f.rendered()) != n {
 		t.Fatalf("隔了一分钟再取：%d 张里只剩 %d 张，重画了 %d 张", len(qs), got, len(f.rendered())-n)
 	}
+	// 换主题：新的一张张画出来的时候，还没轮到的一直拿旧的顶着，不闪回代码块
+	quiet()
+	dark := slices.Clone(qs)
+	for i := range dark {
+		dark[i].Dark = true
+	}
+	eventually(t, "深色的都画好", func() bool {
+		if got := ask(dark); got != len(dark) {
+			t.Fatalf("换主题的时候 %d 张里只有 %d 张有图", len(dark), got)
+		}
+		return len(f.rendered()) >= n+len(dark)
+	})
+	settle()
+	if ask(dark); len(f.rendered()) != n+len(dark) {
+		t.Errorf("换主题画了 %d 张，应为 %d 张", len(f.rendered())-n, len(dark))
+	}
+	qs = dark
 	quiet()
 	ask(qs[:1]) // 滚走了，只剩一张
 	r.idle()

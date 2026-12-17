@@ -56,6 +56,9 @@ type Options struct {
 	// 上一遍做的元素换掉。
 	Block func(d *parser.Document, i int) bool
 
+	// Original 可选：src 是调用方整理过再给的时，把它（或其中的几块）换回原来写的，复制为 Markdown 时用。
+	Original func(md string) string
+
 	// ShareSelection：这个视图嵌在另一个 Selectable 的容器里（<details> 的正文、大文件的一段），和外面共用选区，
 	// 自己不再 Selectable、不接复制。
 	ShareSelection bool

@@ -265,6 +265,8 @@ func TestMarkdownLinkPath(t *testing.T) {
 		{"file:///tmp/z.md", "/tmp/z.md", true},
 		{"FILE:///tmp/z.md", "/tmp/z.md", true},
 		{"/abs/p.md?x=1", "/abs/p.md", true},
+		{"api.md#std::vector", "/r/docs/api.md", true},
+		{"a/b:c.md", "/r/docs/a/b:c.md", true},
 		{"https://example.com/a.md", "", false},
 		{"HTTPS://example.com/a.md", "", false},
 		{"https://example.com:8080", "", false},

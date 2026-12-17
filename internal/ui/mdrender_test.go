@@ -21,7 +21,7 @@ import (
 )
 
 // fakeRender 是假的渲染后端：等 gate 关了才画；源码里有 bad 的是源码错；公式里有 vec 的给一张矢量（只有路径，
-// 用字色）；别的画一张洋红的 PNG（宽是源码长度 × 8 DIP）。记下每种画了几次、Mermaid 收到的配色。
+// 用字色）；别的画一张洋红的 PNG（宽是源码长度 × 8 DIP），深色的行内公式是青的。记下每种画了几次、Mermaid 收到的配色。
 type fakeRender struct {
 	gate     chan struct{}
 	mu       sync.Mutex
@@ -53,10 +53,14 @@ func (f *fakeRender) Render(ctx context.Context, q render.Request, maxPixels int
 		return render.Output{SVG: fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%g" height="%g" viewBox="0 0 %g %g">`+
 			`<rect width="%g" height="%g" fill="currentColor"/></svg>`, w, h, w, h, w, h), W: w, H: h, Depth: 4}, nil
 	}
+	fill := color.RGBA{255, 0, 255, 255}
+	if q.Kind == render.Inline && q.Dark {
+		fill = color.RGBA{0, 255, 255, 255}
+	}
 	img := image.NewRGBA(image.Rect(0, 0, int(w*q.Scale), int(h*q.Scale)))
 	for y := range img.Bounds().Dy() {
 		for x := range img.Bounds().Dx() {
-			img.SetRGBA(x, y, color.RGBA{255, 0, 255, 255})
+			img.SetRGBA(x, y, fill)
 		}
 	}
 	var b bytes.Buffer
@@ -149,6 +153,28 @@ func TestRenderHooks(t *testing.T) {
 	}
 	if !tt.HasText(`$e^{i\pi}+1=0$`) || !tt.HasText("graph TD; A-->B") || tt.HasText("渲染中…") || magenta(tt.Image()) != 0 {
 		t.Errorf("关了之后：%q", tt.Texts())
+	}
+}
+
+// 画成位图的行内公式（里面有中文）换主题：先画手里的，按新字色画好了就换上。
+func TestRenderInlineTheme(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	os.WriteFile(filepath.Join(root, "i.md"), []byte("速度 $v_{\\text{初}}$ 不变。\n"), 0o644)
+	a, tt, wait := newUI(t, ws, "")
+	tt.SetScale(2)
+	tt.SetDark(false)
+	f := &fakeRender{gate: make(chan struct{}), kinds: map[string]int{}}
+	close(f.gate)
+	uitest.FakeRenderer(t, a, func() (render.Backend, error) { return f, nil })
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "i.md", true)
+	wait("读好", func() bool { return uitest.Ready(d) })
+	a.Exec("view.markdownPreview")
+	wait("浅色的画好", func() bool { return magenta(tt.Image()) > 0 })
+	tt.SetDark(true)
+	tt.Frame()
+	wait("换成深色的", func() bool { return magenta(tt.Image()) == 0 })
+	if !tt.HasText("\uFFFC") {
+		t.Errorf("公式没了：%q", tt.Texts())
 	}
 }
 

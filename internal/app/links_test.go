@@ -244,4 +244,19 @@ func TestUnsafeLinksNotOpened(t *testing.T) {
 	if cur == nil || cur.Rel != "100%20.md" || !cur.Preview {
 		t.Fatalf("file:///.../100%%2520.md 不应二次解码，实际 doc=%+v toast=%q", cur, a.Ws.Toast)
 	}
+
+	// 链接指着文件自己（README.md#用法）：就在点的那个预览里滚过去，旁边的预览不把源文件的编辑器翻成预览
+	idx = a.Ed().OpenFile(r, "index.md", true)
+	idx.Preview = true
+	a.MD().MarkdownLink(idx, "index.md#Usage")
+	if a.Ed().CurrentDoc() != idx || idx.Anchor != "usage" || !idx.Preview {
+		t.Errorf("就地预览：当前是它 %v，Anchor %q，预览 %v", a.Ed().CurrentDoc() == idx, idx.Anchor, idx.Preview)
+	}
+	idx.Preview, idx.Anchor = false, ""
+	a.Ed().ToggleSidePreview()
+	side := a.Ed().SidePreviewOf(idx)
+	a.MD().MarkdownLink(side, "index.md#usage")
+	if side.Anchor != "usage" || idx.Anchor != "" || idx.Preview {
+		t.Errorf("旁边的预览：Anchor %q，源文件 Anchor %q 预览 %v", side.Anchor, idx.Anchor, idx.Preview)
+	}
 }

@@ -28,11 +28,6 @@ type CodeBlockView struct {
 // binding, it follows the block as it changes.
 func (b *CodeBlockView) Code() string { return b.cs.text.Get() }
 
-// Open tells a block whose closing fence has not come: heavy renderers, as
-// of diagrams, wait for it to close. Read in a binding, it follows the
-// block.
-func (b *CodeBlockView) Open() bool { return b.cs.open.Get() }
-
 // Index is the block's in the Document, as it is now.
 func (b *CodeBlockView) Index() int { return b.r.i }
 
@@ -46,10 +41,9 @@ type codeState struct {
 	ends   []uint64
 	toks   [][]text.Token
 	chunks []*codeChunk
-	// list 是画着的几段，text 是代码，open 是还没写收尾的 ```；copied 是刚拷贝过。
+	// list 是画着的几段，text 是代码；copied 是刚拷贝过。
 	list   *wui.Signal[[]*codeChunk]
 	text   *wui.Signal[string]
-	open   *wui.Signal[bool]
 	copied *wui.Signal[bool]
 }
 
@@ -65,7 +59,7 @@ const chunkLines = 32
 
 func newCodeState(lang string) *codeState {
 	cs := &codeState{lang: lang, list: wui.NewSignalFunc[[]*codeChunk](nil, slices.Equal),
-		text: wui.NewSignal(""), open: wui.NewSignal(false), copied: wui.NewSignal(false)}
+		text: wui.NewSignal(""), copied: wui.NewSignal(false)}
 	if l := highlight.LanguageNamed(lang); l != nil && lang != "" {
 		cs.tok = l.Tokenizer
 	}
@@ -78,7 +72,6 @@ func (st *viewState) syncCode(r *blockRow, j int) {
 		r.code = newCodeState(st.doc.Block(j).Language())
 	}
 	r.code.text.Set(st.doc.Lines(j))
-	r.code.open.Set(st.doc.Block(j).Open)
 	st.highlight(r.code, j)
 }
 
@@ -134,7 +127,7 @@ var (
 )
 
 // CopyButton builds a button copying the block's code, which shows that
-// it did for two seconds, and waits for a block being written to close.
+// it did for two seconds.
 func (b *CodeBlockView) CopyButton() wui.Element {
 	c := wui.Current()
 	th := &b.st.th
@@ -147,9 +140,8 @@ func (b *CodeBlockView) CopyButton() wui.Element {
 		}
 	}
 	wui.OnCleanup(stop)
-	btn := wui.ButtonBase().Label(tx.or(tx.CopyCode, "Copy code")).Disabled(cs.open).
-		Style(s.Padding(em(th, 0.2), em(th, 0.45)), s.Radius(5), s.Gap(em(th, 0.3)), s.Hover(s.Background(th.Text.Alpha(0.08))),
-			s.Disabled(s.Background(s.Transparent)))
+	btn := wui.ButtonBase().Label(tx.or(tx.CopyCode, "Copy code")).
+		Style(s.Padding(em(th, 0.2), em(th, 0.45)), s.Radius(5), s.Gap(em(th, 0.3)), s.Hover(s.Background(th.Text.Alpha(0.08))))
 	btn.OnClick(func() {
 		c.WriteClipboard(cs.text.Peek())
 		cs.copied.Set(true)

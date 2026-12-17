@@ -48,7 +48,8 @@ Main files:
   completing any emphasis, code or link syntax that was cut off. Parts at the ends of the selection that the view
   doesn't know (text built by the `Block` / `CodeBlock` hooks: front matter, images not yet loaded) have no source it
   can place and are left out rather than turning the copy into plain text; an alert's title, which gmd writes itself, is
-  noted with `lineTitle` and copies as the alert's `> [!NOTE]` line.
+  noted with `lineTitle` and copies as the alert's `> [!NOTE]` line. `Options.Original` (`mdprep.Doc.Restore`) puts back
+  the lines that preprocessing replaced with region fences.
 - `alert_icons.go`: Octicons icons for GitHub alerts (Note, Tip…).
 
 `ShareSelection`: when the view is embedded in another selectable container (the body of a `<details>`, a chunk of a large file, a table cell), it shares the selection with the outer container and is no longer Selectable itself or handles copy.
@@ -129,7 +130,8 @@ line in an opener's HTML block (up to a blank line) is a candidate, so an inner 
 regions are then taken first to last, skipping candidates inside a taken one. Tags inside fenced code and `<!-- -->`
 comments don't count.
 
-Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, appended after each chunk when drawing in chunks) and whether there are footnotes (`Footnotes`; if so, no chunking).
+Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, by name) and whether there are footnotes (`Footnotes`; if so, no chunking). What is parsed on its own (a chunk, a container's body, a cell of a table with images)
+goes through `Doc.WithDefs`, which appends the definitions it refers to, and only those: a changelog has hundreds.
 
 At the end, `Next` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
 
@@ -252,7 +254,7 @@ setting refreshes them:
     are checked again in the background, so a file created since then is found without the links flickering.
   - The link menu and the tooltip stat on the main thread, when they open; none of these ever reads contents.
 
-Clicking a link (`MarkdownLink` in `app/markdown.go`): `#heading` scrolls to that heading; http, https and mailto are handed to the system; anything else is treated as a file path (relative to the document's folder, optionally with `:line[:col]`) and opened in the editor — Markdown files open straight into the preview (scrolling to the heading if there's a `#fragment`), and directories are revealed in the file tree. Other schemes aren't opened.
+Clicking a link (`MarkdownLink` in `app/markdown.go`): `#heading` scrolls to that heading; http, https and mailto are handed to the system; anything else is treated as a file path (relative to the document's folder, optionally with `:line[:col]`) and opened in the editor — Markdown files open straight into the preview (scrolling to the heading if there's a `#fragment`; a link to the file itself scrolls the preview it was clicked in), and directories are revealed in the file tree. Other schemes aren't opened.
 
 ### Jumping
 

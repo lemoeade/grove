@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo/ui/markdown/parser"
+
 	"github.com/lemoeade/grove/internal/emoji"
 )
 
@@ -52,6 +54,8 @@ type Region struct {
 	Tag  string
 	Open string
 	Body string
+
+	first, last string // 换成围栏的那两行原来写的：见 Restore
 }
 
 // Opener 是容器的开标签那个 HTML 块里写的。
@@ -97,11 +101,12 @@ func (r *Region) Opener() Opener {
 type Doc struct {
 	Src     string // 交给 mygo 的源码
 	Regions []Region
-	// Defs 是源码里的链接引用定义（[名字]: 地址 …），一行一个：分块画（每块单独解析）时接在每块后面
-	Defs string
+	// Defs 是源码里的链接引用定义（[名字]: 地址 …），按名字（parser.NormalizeLabel）放：见 WithDefs
+	Defs map[string]string
 	// Footnotes 是有脚注定义（[^x]: …）：分块画时脚注编号和跳转会断，有它就不分块
 	Footnotes bool
 
+	raw string // 整理之前的源码
 	// token 是随机的口令，写在每个换出来的围栏后面：正文里自己写的 ```grove-region 0（引用块、列表里的，反斜杠转义的）
 	// 冒充不了真的。没有 Region 时为空
 	token string
@@ -109,15 +114,42 @@ type Doc struct {
 
 // Region 返回围栏代码块 info / code 对应的那一段；不是整理出来的返回 nil。
 func (d *Doc) Region(info, code string) *Region {
+	if r := d.named(info); r != nil && r.Code == normalizeLF(code) {
+		return r
+	}
+	return nil
+}
+
+// named 是信息串 info 说的那一段，没有是 nil。
+func (d *Doc) named(info string) *Region {
 	f := strings.Fields(info)
 	if d == nil || len(f) != 3 || f[0] != Lang || f[2] != d.token {
 		return nil
 	}
 	n, err := strconv.Atoi(f[1])
-	if err != nil || n < 0 || n >= len(d.Regions) || d.Regions[n].Code != normalizeLF(code) {
+	if err != nil || n < 0 || n >= len(d.Regions) {
 		return nil
 	}
 	return &d.Regions[n]
+}
+
+// Restore 把 Src 或其中的一截（整段整段的）换回源码里写的，复制时用：围栏换回原来的两行。整份的就是原来的源码。
+func (d *Doc) Restore(src string) string {
+	if d == nil || len(d.Regions) == 0 && src != d.Src {
+		return src
+	}
+	if src == d.Src {
+		return d.raw
+	}
+	s := scanner{lines: strings.SplitAfter(src, "\n")}
+	for i, ln := range s.lines {
+		_, info := fenceLine(ln)
+		if r := d.named(info); r != nil && i+r.Lines <= len(s.lines) {
+			s.replace(i, r.first)
+			s.replace(i+r.Lines-1, r.last)
+		}
+	}
+	return strings.Join(s.lines, "")
 }
 
 // normalizeLF 把 \r\n 和单独的 \r 统一成 \n：解析器给的代码块内容是这样的。
@@ -125,11 +157,47 @@ func normalizeLF(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
+// reLabelBreak 是链接名字里的换行，连着下一行的缩进和引用块的 >。
+var reLabelBreak = regexp.MustCompile(`\r?\n[ \t>]*`)
+
+// WithDefs 给 Src 里的一截 s 接上它用到的链接引用定义：大文件的一段、容器的正文、表格的单元格都单独解析，
+// 看不到写在别处（多半是文末）的定义。只接用到的：几百个版本的更新日志有几百条，每段都接全部就是几十 MB。
+func (d *Doc) WithDefs(s string) string {
+	if d == nil || len(d.Defs) == 0 {
+		return s
+	}
+	var b strings.Builder
+	added := map[string]bool{}
+	open := -1 // 名字从哪起：离得最近的 [ 后面
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '\\':
+			i++
+		case '[':
+			open = i + 1
+		case ']':
+			if open < 0 {
+				continue
+			}
+			name := parser.NormalizeLabel(reLabelBreak.ReplaceAllString(s[open:i], " "))
+			if def := d.Defs[name]; def != "" && !added[name] {
+				added[name] = true
+				b.WriteString(def + "\n")
+			}
+			open = -1
+		}
+	}
+	if b.Len() == 0 {
+		return s
+	}
+	return s + "\n\n" + b.String()
+}
+
 // Next 整理 src；d 是改之前那份的结果，第一次是 nil。口令沿用 d 的（src 里有它才换）：没动过的围栏行一个字不变，
 // 预览才认得出那些块还是原来的。没有要整理的地方时 Src 就是 src。
 func (d *Doc) Next(src string) *Doc {
-	s := scanner{lines: strings.SplitAfter(src, "\n")}
-	next := &Doc{Src: src}
+	s := scanner{lines: strings.SplitAfter(src, "\n"), one: parser.New(parser.Default)}
+	next := &Doc{Src: src, raw: src}
 	start := 0
 	if r, ok := frontMatter(s.lines); ok {
 		next.Regions = append(next.Regions, r)
@@ -143,10 +211,11 @@ func (d *Doc) Next(src string) *Doc {
 		if d != nil && d.token != "" && !strings.Contains(src, d.token) {
 			next.token = d.token
 		}
-		for i, r := range next.Regions {
+		for i := range next.Regions {
+			r := &next.Regions[i]
 			fence := fenceFor(r.Code)
-			s.replace(r.Line, fence+Lang+" "+strconv.Itoa(i)+" "+next.token)
-			s.replace(r.Line+r.Lines-1, fence)
+			r.first = s.replace(r.Line, fence+Lang+" "+strconv.Itoa(i)+" "+next.token)
+			r.last = s.replace(r.Line+r.Lines-1, fence)
 		}
 		next.Src = strings.Join(s.lines, "")
 	}
@@ -165,6 +234,7 @@ type scanner struct {
 	depth   [len(containerTags)]int
 	pending [len(containerTags)][]*opener // base 越往后越大
 	notes   []note
+	one     *parser.Document // definition 用：单独解析一行
 }
 
 // opener 是一个开标签。
@@ -177,8 +247,8 @@ type opener struct {
 
 // note 是第 line 行的链接引用定义；def 为空的是脚注。
 type note struct {
-	line int
-	def  string
+	line      int
+	name, def string
 }
 
 func (s *scanner) scan(i int) {
@@ -202,10 +272,10 @@ func (s *scanner) scan(i int) {
 		case openTag(s.lines[i]) >= 0:
 			i = s.htmlBlock(i) - 1
 		default:
-			if isDef(ln) {
-				s.notes = append(s.notes, note{i, strings.TrimSpace(ln)})
+			if name, def := s.definition(i); def != "" {
+				s.notes = append(s.notes, note{i, name, def})
 			} else if t := strings.TrimLeft(ln, " "); strings.HasPrefix(t, "[^") && strings.Contains(t, "]:") {
-				s.notes = append(s.notes, note{i, ""})
+				s.notes = append(s.notes, note{line: i})
 			}
 			s.count(i)
 		}
@@ -292,8 +362,8 @@ func (s *scanner) containers() []Region {
 }
 
 // defs 是 rs 外面的链接引用定义，以及外面有没有脚注。
-func (s *scanner) defs(rs []Region) (defs string, footnotes bool) {
-	var b strings.Builder
+func (s *scanner) defs(rs []Region) (defs map[string]string, footnotes bool) {
+	defs = map[string]string{}
 	for _, n := range s.notes {
 		for len(rs) > 0 && rs[0].Line+rs[0].Lines <= n.line {
 			rs = rs[1:]
@@ -302,17 +372,19 @@ func (s *scanner) defs(rs []Region) (defs string, footnotes bool) {
 		case len(rs) > 0 && rs[0].Line <= n.line:
 		case n.def == "":
 			footnotes = true
-		default:
-			b.WriteString(n.def + "\n")
+		case defs[n.name] == "": // 写了几遍的算头一条
+			defs[n.name] = n.def
 		}
 	}
-	return b.String(), footnotes
+	return defs, footnotes
 }
 
-// replace 把第 i 行换成 text，换行照旧。
-func (s *scanner) replace(i int, text string) {
+// replace 把第 i 行换成 text，换行照旧；返回原来的（不带换行）。
+func (s *scanner) replace(i int, text string) string {
 	ln := s.lines[i]
-	s.lines[i] = text + ln[len(strings.TrimRight(ln, "\r\n")):]
+	old := strings.TrimRight(ln, "\r\n")
+	s.lines[i] = text + ln[len(old):]
+	return old
 }
 
 // frontMatter 认第一行起的 front matter。
@@ -447,11 +519,21 @@ func fenceFor(code string) string {
 	return strings.Repeat("`", max(3, longest+1))
 }
 
-// isDef 是一行链接引用定义：[名字]: 地址（不是脚注 [^x]:）。
-func isDef(ln string) bool {
-	s, ok := strings.CutPrefix(unindent(ln), "[")
-	name, _, closed := strings.Cut(s, "]")
-	return ok && closed && name != "" && name[0] != '^' && strings.HasPrefix(s[len(name):], "]:")
+// definition 认第 i 行起的链接引用定义（[名字]: 地址，地址可以写在下一行；不是脚注 [^x]:），给出名字和写成一行的定义；
+// 不是时都是空的。[注意]: 后面跟着一句话的不是，接到别处就成了多出来的一段字。
+func (s *scanner) definition(i int) (name, def string) {
+	def = strings.TrimSpace(unindent(s.lines[i]))
+	if !strings.HasPrefix(def, "[") {
+		return "", ""
+	}
+	name, dest, ok := strings.Cut(def[1:], "]:")
+	if ok && dest == "" && i+1 < len(s.lines) {
+		def += " " + strings.TrimSpace(s.lines[i+1])
+	}
+	if s.one.Set(def); !ok || s.one.Len() > 1 { // 定义不留下块
+		return "", ""
+	}
+	return parser.NormalizeLabel(name), def
 }
 
 // openTag 认第 0 列起的容器开标签，返回它是 containerTags 里的第几个；不是返回 -1。

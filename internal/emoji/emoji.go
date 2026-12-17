@@ -131,10 +131,14 @@ func (r *replacer) line(i, end int) bool {
 			}
 		case '<':
 			if after, ok := strings.CutPrefix(s, "<!--"); ok {
+				i += len("<!--")
+				if slices.Contains(open, "<!--") {
+					continue
+				}
 				if k := strings.Index(after, "-->"); k >= 0 {
-					i += len("<!--") + k + len("-->")
+					i += k + len("-->")
 				} else {
-					i++
+					open = append(open, "<!--")
 				}
 				continue
 			}

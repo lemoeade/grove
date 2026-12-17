@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -198,7 +199,7 @@ func TestMarkdownPreviewKeepsPlace(t *testing.T) {
 			same := func(what string) {
 				t.Helper()
 				tt.Frame()
-				if now := topLine(t, tt, d); abs64(now-at) > 1 {
+				if now := topLine(t, tt, d); math.Abs(now-at) > 1 {
 					t.Errorf("%s以后从第 %.1f 行跑到第 %.1f 行", what, at, now)
 				}
 			}
@@ -279,5 +280,68 @@ func TestMarkdownImageTableAligned(t *testing.T) {
 	col := (box.W - 64) / 3
 	if m.X < box.X+32+col || m.X+m.W > box.X+32+2*col || r.X < box.X+32+2*col || r.X+r.W > box.X+box.W-32 {
 		t.Errorf("图出了单元格：中 %+v 右 %+v，一列宽 %.0f，从 %.0f 起", m, r, col, box.X+32)
+	}
+}
+
+// 链接引用定义（[名字]: 地址）写在文末，用在 <div align>、<details>、带图片的表格里也认得：那几处的字是单独解析的。
+func TestMarkdownRefsInside(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writePNG(t, root, "a.png", 100, 50, color.RGBA{200, 60, 60, 255})
+	writeDoc(t, root, "r.md", "<div align=\"center\">\n\n看[手册][doc]\n\n<details open>\n<summary>里层</summary>\n\n再看[附录][doc]\n\n</details>\n\n</div>\n\n"+
+		"| 图 | 说明 |\n| --- | --- |\n| ![甲图][pic] | 见[表格][doc] |\n\n结尾\n\n[doc]: https://example.com/doc\n[pic]: a.png\n")
+	a, tt, wait := newUI(t, ws, "")
+	uitest.SetPreviewing(a.Ed().OpenFile(uitest.Repos(a)[0], "r.md", true), true)
+	wait("预览", func() bool { return tt.HasText("结尾") })
+	for _, s := range []string{"手册", "附录", "表格"} {
+		if _, ok := tt.Find(s); !ok {
+			t.Errorf("[%s][doc] 没认成链接：%q", s, tt.Texts())
+		}
+	}
+	wait("表格里的图", func() bool { rc, ok := tt.Find("甲图"); return ok && rc.H > 0 && rc.W/rc.H > 1.9 && rc.W/rc.H < 2.1 })
+}
+
+// 分段的更新日志：每段只接上它用到的那几条定义，不是每段都接全部（几百段 × 几十 KB）；像定义又不是的一行（[注意]: 一句话）
+// 不会在每段后面多画一遍。
+func TestMarkdownChunkRefs(t *testing.T) {
+	var b, defs strings.Builder
+	b.WriteString("# 更新日志\n\n[注意]: 这一行 不是定义\n\n")
+	for i := range 400 {
+		n := itoa(i)
+		b.WriteString("## [1." + n + ".0]\n\n" + strings.Repeat("- 改了一处 [#"+n+"][pr"+n+"]\n", 12) + "\n")
+		defs.WriteString("[1." + n + ".0]: https://example.com/compare/v1." + n + ".0...v1." + n + ".1\n[pr" + n + "]: https://example.com/pull/" + n + "\n")
+	}
+	src := b.String() + defs.String()
+	_, tt, _, d := openPreview(t, "log.md", src, "1.0.0")
+	total, notes := 0, 0
+	for _, ch := range mdViewOf(d, d).chunks.Peek() {
+		total += len(ch.src.Peek())
+		notes += strings.Count(ch.src.Peek(), "[注意]:")
+	}
+	if notes != 1 {
+		t.Errorf("[注意] 那一行在 %d 段里", notes)
+	}
+	if total > 2*len(src) {
+		t.Errorf("%d 字节的文件，各段一共 %d 字节", len(src), total)
+	}
+	if _, ok := tt.Find("#0"); !ok {
+		t.Errorf("[#0][pr0] 没认成链接：%q", tt.Texts())
+	}
+}
+
+// 复制为 Markdown 是源码原来的样子：front matter、收着的 <details> 夹在选中的两头中间，没选中字时是整篇，都不带换上去的围栏。
+func TestMarkdownCopyRegions(t *testing.T) {
+	src := "---\ntitle: 题\n---\n\n开头\n\n<details>\n<summary>折叠</summary>\n\n里面 **字**\n\n</details>\n\n结尾\n"
+	_, tt, _, _ := openPreview(t, "c.md", src, "结尾")
+	mustRightClick(t, tt, "开头", "复制为 Markdown")
+	if got := tt.Clipboard(); got != src {
+		t.Errorf("整篇复制成\n%q\n应为\n%q", got, src)
+	}
+	rc, _ := tt.Find("开头")
+	tt.ClickAt(rc.X+4, rc.Y+rc.H/2)
+	tt.Command("selectAll")
+	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
+	want := strings.TrimSuffix(src[strings.Index(src, "开头"):], "\n")
+	if got := tt.Clipboard(); got != want {
+		t.Errorf("全选复制成\n%q\n应为\n%q", got, want)
 	}
 }

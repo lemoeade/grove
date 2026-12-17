@@ -721,6 +721,21 @@ func TestHTMLPictureDarkLightAndSrcset(t *testing.T) {
 	if !slices.Contains(requested, "first.png") {
 		t.Fatalf("单独 <img> 未从 srcset 取首地址：%q", requested)
 	}
+
+	// 4. 地址里可以有逗号，到空白为止；解不开的格式（AVIF）跳过；两头的空白不算地址
+	for src, want := range map[string]string{
+		`<img srcset="https://e.com/w_80,h_40/a.png 1x, b.png 2x" alt="图">`:                                                        "https://e.com/w_80,h_40/a.png",
+		`<img srcset="a.png, b.png 2x" alt="图">`:                                                                                   "a.png",
+		`<picture><source type="image/avif" srcset="a.avif"><source type="image/webp" srcset="a.webp"><img src="a.png"></picture>`: "a.webp",
+		`<img src=" a.png
+" alt="图">`: "a.png",
+	} {
+		requested = requested[:0]
+		show(t, src, o, testW, 200, false)
+		if len(requested) == 0 || slices.ContainsFunc(requested, func(u string) bool { return u != want }) {
+			t.Errorf("%s 要了 %q，应为 %q", src, requested, want)
+		}
+	}
 }
 
 // 徽章行（仅图片与图片链接）按居中对齐加间距横排；图片失败时保留 RoleImage/alt 占位并通过 ImageError 显示悬停提示。

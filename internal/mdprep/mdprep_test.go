@@ -1,6 +1,7 @@
 package mdprep
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -96,15 +97,54 @@ func TestContainers(t *testing.T) {
 // 链接引用定义、脚注。
 func TestDefsFootnotes(t *testing.T) {
 	d := prepare("见 [文档][doc]。\n\n[doc]: https://example.com \"标题\"\n  [x]: /y\n```\n[no]: z\n```\n")
-	if d.Defs != "[doc]: https://example.com \"标题\"\n[x]: /y\n" || d.Footnotes {
+	if !maps.Equal(d.Defs, map[string]string{"DOC": "[doc]: https://example.com \"标题\"", "X": "[x]: /y"}) || d.Footnotes {
 		t.Fatalf("defs = %q footnotes = %v", d.Defs, d.Footnotes)
 	}
-	if d := prepare("正文[^1]\n\n[^1]: 脚注\n"); !d.Footnotes || d.Defs != "" {
+	if d := prepare("正文[^1]\n\n[^1]: 脚注\n"); !d.Footnotes || len(d.Defs) != 0 {
 		t.Fatalf("footnotes = %v defs = %q", d.Footnotes, d.Defs)
 	}
 	plain := "# 普通\n\n正文\n"
 	if d := prepare(plain); d.Src != plain || len(d.Regions) != 0 {
 		t.Fatal("没有要整理的也改了")
+	}
+}
+
+// Restore 把围栏换回原来的开头、结尾那两行：整份的、其中一截的，CRLF 的也是。
+func TestRestore(t *testing.T) {
+	src := "---\r\ntitle: 题\r\n---\r\n\r\n甲 :tada:\r\n\r\n<details open>\r\n<summary>x</summary>\r\n\r\n````\r\n```\r\n````\r\n\r\n</details>  \r\n\r\n乙"
+	d := prepare(src)
+	if got := d.Restore(d.Src); len(d.Regions) != 2 || got != src {
+		t.Errorf("整份 %d 段：%q，应为 %q", len(d.Regions), got, src)
+	}
+	at := func(s string) int { return strings.Index(s, "甲") }
+	want := strings.Replace(src[at(src):], ":tada:", "🎉", 1)
+	if got := d.Restore(d.Src[at(d.Src):]); got != want {
+		t.Errorf("一截：%q，应为 %q", got, want)
+	}
+	if got := (*Doc)(nil).Restore("x"); got != "x" {
+		t.Errorf("还没整理过：%q", got)
+	}
+}
+
+// 单独解析的一截只接上它用到的定义：名字不分大小写、可以断在两行，地址写在下一行的写成一行，重名的算头一条；
+// [注意]: 后面跟着一句话的不是定义。
+func TestWithDefs(t *testing.T) {
+	d := prepare("[Doc One]: /one\n[doc one]: /dup\n[two]:\n  /two\n[three]: <>\n\n[注意]: 这是 一句话\n\n[`a\\]`]: /esc\n")
+	for s, want := range map[string]string{
+		"没有链接":                  "",
+		"[没定义][no]、[注意]":        "",
+		"[![图][two]][DOC\tone]": "[two]: /two\n[Doc One]: /one\n",
+		"> 见 [doc\n> one]":      "[Doc One]: /one\n",
+		"[three][] [three]":     "[three]: <>\n",
+		"[`a\\]`]":              "[`a\\]`]: /esc\n",
+		"\\[two]":               "",
+	} {
+		if want != "" {
+			want = "\n\n" + want
+		}
+		if got := d.WithDefs(s); got != s+want {
+			t.Errorf("WithDefs(%q) = %q，应接上 %q", s, got, want)
+		}
 	}
 }
 
@@ -120,7 +160,7 @@ func TestContainersOnePass(t *testing.T) {
 	}
 	// 一段前后的链接定义照收，段里的不收（段里的另外整理）
 	d = prepare("[a]: /a\n\n<div>\n\n[b]: /b\n\n</div>\n\n[c]: /c\n")
-	if len(d.Regions) != 1 || d.Defs != "[a]: /a\n[c]: /c\n" {
+	if len(d.Regions) != 1 || !maps.Equal(d.Defs, map[string]string{"A": "[a]: /a", "C": "[c]: /c"}) {
 		t.Fatalf("defs = %q regions %+v", d.Defs, d.Regions)
 	}
 

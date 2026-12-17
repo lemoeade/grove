@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -43,13 +44,6 @@ type mdSync struct {
 type mdBlock struct {
 	line, next int
 	r          wui.Rect
-}
-
-func abs64(x float64) float64 {
-	if x < 0 {
-		return -x
-	}
-	return x
 }
 
 // laidBlocks 量一遍排着的段里的顶层块，从上到下。
@@ -119,7 +113,7 @@ func (m *mdPane) followEditor() {
 		return
 	}
 	now := m.h.c.Now()
-	if v.srcSeen && abs64(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !m.win.Settings().NoPreviewSync {
+	if v.srcSeen && math.Abs(L-v.srcTop) > 1e-3 && now.After(v.edQuiet) && !m.win.Settings().NoPreviewSync {
 		m.d.SeekLine(int(L))
 		v.frac, v.fracLine = L-float64(int(L)), m.d.AnchorLine
 		v.tries = 0

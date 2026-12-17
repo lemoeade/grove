@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"container/list"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -105,10 +104,7 @@ type imgPathKey struct {
 }
 
 type imgPathVal struct {
-	realPath  string
 	key       string
-	mtime     int64
-	size      int64
 	err       error
 	checkedAt time.Time
 }
@@ -255,7 +251,6 @@ func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err erro
 	if err != nil {
 		val.err = err
 	} else {
-		val.realPath = p
 		fi, serr := os.Stat(p)
 		switch {
 		case serr != nil:
@@ -263,8 +258,7 @@ func (md MDMod) imageKey(root, dir, u string) (key string, remote bool, err erro
 		case !fi.Mode().IsRegular():
 			val.err = files.ErrNotRegular
 		default:
-			val.mtime, val.size = fi.ModTime().UnixNano(), fi.Size()
-			val.key = fmt.Sprintf("%s|%d|%d", p, val.mtime, val.size)
+			val.key = fmt.Sprintf("%s|%d|%d", p, fi.ModTime().UnixNano(), fi.Size())
 		}
 	}
 	images.mu.Lock()
@@ -444,32 +438,17 @@ func retryLater(img *MDImage, remote bool) bool {
 func isSVG(data []byte) bool {
 	head := data[:min(len(data), 1024)]
 	head = bytes.TrimLeft(bytes.TrimPrefix(head, []byte("\xef\xbb\xbf")), " \t\r\n")
-	return bytes.HasPrefix(head, []byte("<svg")) || (bytes.HasPrefix(head, []byte("<?xml")) || bytes.HasPrefix(head, []byte("<!")) || bytes.HasPrefix(head, []byte("<!--"))) && bytes.Contains(head, []byte("<svg"))
+	return bytes.HasPrefix(head, []byte("<svg")) || (bytes.HasPrefix(head, []byte("<?xml")) || bytes.HasPrefix(head, []byte("<!"))) && bytes.Contains(head, []byte("<svg"))
 }
 
-// decodeDataURL 解 data:[类型][;base64],数据，限制输入与解码后大小。
+// decodeDataURL 解 data: 地址，限制输入与解码后大小。
 func decodeDataURL(u string) ([]byte, error) {
 	if len(u) > maxDataURLBytes {
 		return nil, errors.New(i18n.T("图片太大"))
 	}
-	if !hasPrefixFold(u, "data:") {
-		return nil, errors.New(i18n.T("图片的 data: 地址写错了"))
-	}
-	meta, payload, ok := strings.Cut(u[len("data:"):], ",")
+	data, ok := render.DecodeDataURL(u)
 	if !ok {
 		return nil, errors.New(i18n.T("图片的 data: 地址写错了"))
-	}
-	var data []byte
-	var err error
-	if strings.HasSuffix(strings.ToLower(meta), ";base64") {
-		data, err = base64.StdEncoding.DecodeString(strings.TrimRight(payload, "\n"))
-	} else {
-		var s string
-		s, err = url.PathUnescape(payload)
-		data = []byte(s)
-	}
-	if err != nil {
-		return nil, err
 	}
 	if len(data) > imageMaxBytes {
 		return nil, errors.New(i18n.T("图片太大"))
@@ -543,9 +522,6 @@ func (c *imageCache) drop(e *list.Element) {
 
 // trimIdle 缩减空闲图片缓存：把距今超过 maxAge 未画过的已完成条目从最旧端挤掉，直到总字节降到 imageIdleBytes 以内。
 func (c *imageCache) trimIdle(now time.Time, maxAge time.Duration) {
-	if maxAge < 0 {
-		maxAge = 0
-	}
 	cutoff := now.Add(-maxAge)
 	c.mu.Lock()
 	defer c.mu.Unlock()

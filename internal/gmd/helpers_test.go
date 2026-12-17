@@ -267,11 +267,14 @@ func TestStylesInvisible(t *testing.T) {
 }
 
 // DocCSS 收所有 HTML 块里的 <style>，一块里几个也都收，用换行连起来；代码块、行内代码里的不算。
-func TestDocCSSMore(t *testing.T) {
+func TestDocCSS(t *testing.T) {
 	src := "<style>.a{}</style>\n\n`<style>.x{}</style>`\n\n<div>\n<style>.b{}</style>\n<style>.c{}</style>\n</div>\n\n" +
-		"    <style>.indented{}</style>\n\n<STYLE>.d{}</STYLE>\n"
+		"    <style>.indented{}</style>\n\n```html\n<style>.fenced{}</style>\n```\n\n<STYLE>.d{}</STYLE>\n"
 	if got, want := DocCSS(src), ".a{}\n.b{}\n.c{}\n.d{}"; got != want {
 		t.Errorf("DocCSS = %q，要 %q", got, want)
+	}
+	if got := DocCSS("# 没有样式\n"); got != "" {
+		t.Errorf("没有 <style>：%q", got)
 	}
 }
 
