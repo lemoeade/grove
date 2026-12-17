@@ -1065,6 +1065,8 @@
   "字体": "Font",
   "字号": "Font size",
   "字符串": "a string",
+  "它不在分支上，有 %d 个提交哪个分支、标签里都没有，移除后就找不回来了。要留着就先在上面建个分支。": "It isn't on a branch, and %d of its commits aren't on any branch or tag: they can't be recovered once it's removed. To keep them, create a branch there first.",
+  "它不在分支上，有 %d 个提交哪个分支、标签里都没有，移除后就找不回来了。要留着就先在上面建个分支。|1": "It isn't on a branch, and %d of its commits isn't on any branch or tag: it can't be recovered once the worktree is removed. To keep it, create a branch there first.",
   "它们的目录已经不在了，清掉的只是 .git/worktrees 里的记录：\n\n%s": "Their folders are gone; only the records in .git/worktrees are removed:\n\n%s",
   "它还有 %d 条 git 操作在跑或排队，移除会中断它们。": "It has %d git operations running or queued; removing it stops them.",
   "它还有 %d 条 git 操作在跑或排队，移除会中断它们。|1": "It has %d git operation running or queued; removing it stops it.",

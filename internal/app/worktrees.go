@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -426,8 +427,7 @@ func (wm WtMod) RemoveWorktree(r *Repo, w Worktree) {
 	wm.win().ShowDialog(&WorktreeDialog{Kind: WtRemove, Repo: r, Wt: w})
 }
 
-// DoRemoveWorktree 按对话框移除（git worktree remove）。git 因为有改动或锁着不肯时再问一次，点了才 --force；
-// 移除了的工作树是工作区里的一段就把那段拿掉、关掉它没改过的文件标签；勾了"同时删除分支"再删分支。
+// DoRemoveWorktree 按对话框移除。它的 HEAD 不在分支上时先数有几个提交别处都没有：移除后它的 reflog 也没了，有就再问一次。
 func (wm WtMod) DoRemoveWorktree() {
 	d := wm.WtDlg()
 	if d == nil {
@@ -437,9 +437,30 @@ func (wm WtMod) DoRemoveWorktree() {
 	if wm.WtGone(d) {
 		return
 	}
-	wm.removeWorktree(d.Repo, d.Wt, d.DeleteBranch, false)
+	r, w := d.Repo, d.Wt
+	remove := func() { wm.removeWorktree(r, w, d.DeleteBranch, false) }
+	if w.Branch != "" {
+		remove()
+		return
+	}
+	core.Go(repoScope(wm.a, r), func(ctx context.Context) (int, error) {
+		return git.CountLoose(ctx, r.Root, cmp.Or(git.RevHash(ctx, w.Path, "HEAD"), w.Head))
+	}, func(n int, err error) {
+		switch {
+		case err != nil:
+			wm.a.Fail(i18n.T("数提交失败"), err)
+		case n == 0:
+			remove()
+		default:
+			wm.a.AskDanger(i18n.Tf("移除工作树 %s？", w.Name()),
+				i18n.Tn("它不在分支上，有 %d 个提交哪个分支、标签里都没有，移除后就找不回来了。要留着就先在上面建个分支。", n),
+				i18n.T("移除"), remove)
+		}
+	})
 }
 
+// removeWorktree 是 git worktree remove。git 因为有改动或锁着不肯时再问一次，点了才 --force；
+// 移除了的工作树是工作区里的一段就把那段拿掉、关掉它没改过的文件标签；勾了"同时删除分支"再删分支。
 func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool) {
 	args := []string{"worktree", "remove"}
 	if force {

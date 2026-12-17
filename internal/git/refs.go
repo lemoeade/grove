@@ -184,6 +184,11 @@ func CountUnpushed(ctx context.Context, root, revs string) (int, error) {
 	return revCount(ctx, root, "--not", "--remotes", "--not", "--end-of-options", revs)
 }
 
+// CountLoose 是 rev 往前有几个提交不在任何分支、标签和远程分支里：没有别的东西指着它们，只剩 reflog。
+func CountLoose(ctx context.Context, root, rev string) (int, error) {
+	return revCount(ctx, root, "--not", "--branches", "--tags", "--remotes", "--not", "--end-of-options", rev)
+}
+
 func revCount(ctx context.Context, root string, args ...string) (int, error) {
 	out, err := RunCtx(ctx, root, slices.Concat([]string{"rev-list", "--count"}, args, []string{"--"})...)
 	if err != nil {

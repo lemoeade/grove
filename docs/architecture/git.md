@@ -620,7 +620,8 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   "Open in the workspace" after creating resolves the repository root in the background too (`AddRepoDirs`). The Lock
   and Remove dialogs close as soon as their worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed
   from a terminal or another window), and confirming then runs nothing: git would fail, and Remove would go on to offer
-  "Force Remove". Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
+  "Force Remove". Removing a worktree whose HEAD is detached asks again when commits on it are on no branch or tag
+  (`git.CountLoose`): its reflog goes with it. Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
   and only after confirmation runs `worktree prune -v`.
 
 #### Watching
