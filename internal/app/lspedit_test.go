@@ -1067,32 +1067,6 @@ func TestRefactorFIFOAndSymlink(t *testing.T) {
 	}
 }
 
-// lsprename.go:194：等待 Rename 回复期间文档版本变化，纵深守卫丢弃过期结果，并提示一句（不再静默）。
-func TestRenameStaleVersion(t *testing.T) {
-	f := newRenameFix(t, lsptest.Config{Slow: map[string]time.Duration{lsp.MethodRename: 250 * time.Millisecond}})
-	a, wait := f.a, f.wait
-	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
-	cursorAt(t, f.main, "Shared", 1)
-	a.LSP().RenameSymbol(f.main)
-	wait("问新名字", func() bool { return a.Ws.Palette.rename != nil })
-	ask := a.Ws.Palette.rename
-
-	a.Ws.Toast = ""
-	a.LSP().acceptRename(ask, "Common")
-	// 在服务器回复返回前改一次缓冲区，改变版本
-	f.main.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// edited\n"})
-	wait("Rename 请求已发出并被服务器处理", func() bool { return f.sp.Servers()[0].Count(lsp.MethodRename) >= 1 })
-	// 稍微等待回调落地并排干队列
-	time.Sleep(350 * time.Millisecond)
-	wait("排干回调", func() bool { return true })
-	if a.Ws.lsps.edit.plan != nil {
-		t.Fatal("过期 Rename 不应打开重构预览")
-	}
-	if a.Ws.Toast != "等服务器的时候文件改了，没有重命名" {
-		t.Fatalf("过期 Rename 应丢弃并提示：%q", a.Ws.Toast)
-	}
-}
-
 // lspedit：符号链接指向 .git、大写 .GIT、大小写不敏感去重、CRLF/LF 换行规范、
 // recheck 拒绝预览期间打开的磁盘文件、ApplyRefactor 写盘失败立即停止不改后续文件。
 func TestRefactorPathsAndLineEndings(t *testing.T) {

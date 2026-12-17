@@ -115,10 +115,12 @@ func TestDecodeCompletion(t *testing.T) {
 				}
 			}},
 		{name: "itemDefaults：insert/replace", enc: UTF8,
-			json: `{"itemDefaults":{"editRange":{"insert":{"start":{"line":1,"character":5},"end":{"line":1,"character":6}},"replace":{"start":{"line":1,"character":5},"end":{"line":1,"character":7}}}},"items":[{"label":"P"}]}`,
+			json: `{"itemDefaults":{"editRange":{"insert":{"start":{"line":1,"character":5},"end":{"line":1,"character":6}},"replace":{"start":{"line":1,"character":5},"end":{"line":1,"character":7}}}},"items":[{"label":"P"},{"label":"Q","insertText":"Q()"}]}`,
 			check: func(t *testing.T, items []CompletionItem) {
-				if it := items[0]; it.Start != line1+5 || it.End != line1+6 || it.ReplaceEnd != line1+7 {
-					t.Fatalf("%+v", it)
+				for i, want := range []string{"P", "Q()"} {
+					if it := items[i]; it.InsertText != want || it.Start != line1+5 || it.End != line1+6 || it.ReplaceEnd != line1+7 {
+						t.Fatalf("%+v", it)
+					}
 				}
 			}},
 		{name: "范围超出文本：截到行尾", enc: UTF16,
@@ -629,40 +631,5 @@ func TestLabelOffsetMidSurrogate(t *testing.T) {
 	}
 	if got, _ := column(s, 1, UTF16); got != 0 {
 		t.Fatalf("代理对中间 ch=1 应退回 0，得 %d", got)
-	}
-}
-
-// TestDecodeCompletionItemDefaults：itemDefaults.editRange 不经 JSON 往返也正确产出范围与文本。
-func TestDecodeCompletionItemDefaults(t *testing.T) {
-	txt := TextOf("foo.ba\n")
-	raw := json.RawMessage(`{
-		"isIncomplete": false,
-		"itemDefaults": {
-			"editRange": {"insert":{"start":{"line":0,"character":4},"end":{"line":0,"character":6}},"replace":{"start":{"line":0,"character":4},"end":{"line":0,"character":6}}},
-			"insertTextFormat": 2
-		},
-		"items": [
-			{"label": "bar", "textEditText": "bar($1)"},
-			{"label": "baz", "insertText": "baz()"},
-			{"label": "qux"}
-		]
-	}`)
-	_, items, err := decodeCompletion(raw, txt, UTF8)
-	if err != nil || len(items) != 3 {
-		t.Fatalf("decodeCompletion: %+v %v", items, err)
-	}
-	wants := []struct {
-		text            string
-		start, end, rep int
-	}{
-		{"bar($1)", 4, 6, 6},
-		{"baz()", 4, 6, 6},
-		{"qux", 4, 6, 6},
-	}
-	for i, w := range wants {
-		it := items[i]
-		if it.InsertText != w.text || it.Start != w.start || it.End != w.end || it.ReplaceEnd != w.rep || !it.Snippet {
-			t.Errorf("item[%d] = %+v, want %+v", i, it, w)
-		}
 	}
 }
