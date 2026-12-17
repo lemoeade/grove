@@ -404,3 +404,26 @@ func TestOwnedByUser(t *testing.T) {
 		}
 	}
 }
+
+// 名字像 "1:1 纪要.md" 的文件（访达里写的 1/1）：":1:1 纪要.md" 会当成冲突的第 1 份，暂存区里的那份得写成 ":0:…"。
+func TestIndexBlobStageLikeName(t *testing.T) {
+	r := testutil.NewRepo(t, "stage")
+	const name = "1:1 纪要.md"
+	r.Write(name, "1\n")
+	r.Commit("base")
+	r.Write(name, "2\n")
+	r.Git("add", "-A")
+	r.Write(name, "3\n")
+	for _, tc := range []struct {
+		kind     Kind
+		old, new string
+	}{{Staged, "1\n", "2\n"}, {Unstaged, "2\n", "3\n"}} {
+		dc, err := LoadDiffContent(context.Background(), r.Root, Change{Kind: tc.kind, Path: name, Code: 'M'}, MaxDiffBytes)
+		if err != nil || string(dc.Old) != tc.old || string(dc.New) != tc.new {
+			t.Errorf("%v: %q → %q %v", tc.kind, dc.Old, dc.New, err)
+		}
+	}
+	if b := Blob(r.Root, "", name); string(b) != "2\n" {
+		t.Errorf("暂存区里的 %q", b)
+	}
+}

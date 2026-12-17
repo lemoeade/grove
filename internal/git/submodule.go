@@ -189,12 +189,12 @@ func subDiffNote(ctx context.Context, root string, ch Change) (note string, ok b
 		if ch.Sub == "" {
 			return "", false
 		}
-		from, to = rev("HEAD:"+old), rev(":"+ch.Path)
+		from, to = rev("HEAD:"+old), rev(indexSpec(ch.Path))
 	case Unstaged:
 		if ch.Sub == "" {
 			return "", false
 		}
-		from = rev(":" + ch.Path)
+		from = rev(indexSpec(ch.Path))
 		subDir := filepath.Join(root, filepath.FromSlash(ch.Path))
 		// 先确认子模块目录下有 .git（已初始化），避免未初始化的空目录往上读到父仓库的 HEAD
 		if _, err := os.Stat(filepath.Join(subDir, ".git")); err == nil {

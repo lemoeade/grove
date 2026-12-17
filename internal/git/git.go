@@ -234,7 +234,7 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 			}
 		}
 		if ch.Code != 'D' {
-			d.New, err = readBlob(ctx, root, ":"+ch.Path, limit)
+			d.New, err = readBlob(ctx, root, indexSpec(ch.Path), limit)
 		}
 	case Conflict:
 		if ch.Code == 'S' {
@@ -251,7 +251,7 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 		}
 	case Unstaged:
 		// 没暂存的改名（git mv 之后 add -N 新名字）：暂存区里旧内容记在旧路径上，新路径那项是 add -N 的空占位
-		if d.Old, err = readBlob(ctx, root, ":"+d.OldName, limit); err != nil {
+		if d.Old, err = readBlob(ctx, root, indexSpec(d.OldName), limit); err != nil {
 			break
 		}
 		if ch.Code != 'D' {

@@ -171,7 +171,11 @@ func SplitWords(line string) []string {
 // Blob 是某个版本里一个文件的内容（只读）：rev 为 "HEAD"、提交哈希，或 "" 表示索引。
 // 没有这个文件时为 nil，空文件为非 nil 的空切片。
 func Blob(root, rev, rel string) []byte {
-	out, err := readBlob(context.Background(), root, rev+":"+rel, 0)
+	spec := rev + ":" + rel
+	if rev == "" {
+		spec = indexSpec(rel)
+	}
+	out, err := readBlob(context.Background(), root, spec, 0)
 	if err != nil {
 		return nil
 	}
