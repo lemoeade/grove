@@ -86,6 +86,13 @@ func TestScanPackageJSON(t *testing.T) {
 		t.Fatalf("控制字符 / 非法值过滤：%q %v", cmds(ts), err)
 	}
 
+	// 带 BOM 的照认（npm、pnpm、yarn 都认）
+	dir = t.TempDir()
+	write(t, dir, map[string]string{"package.json": "\ufeff" + pkg})
+	if ts, err := Scan(dir); err != nil || len(ts) != 4 {
+		t.Fatalf("带 BOM：%q %v", cmds(ts), err)
+	}
+
 	dir = t.TempDir()
 	write(t, dir, map[string]string{"package.json": `{"scripts": [1]}`, "go.mod": "module x\n"})
 	ts, err := Scan(dir)
@@ -138,12 +145,14 @@ func TestScanMakefile(t *testing.T) {
 		"lint::",
 		"build: more",
 		"deploy-prod :",
+		"clean distclean: FORCE",
+		"a.h b.h &: gen",
 	}, "\n")})
 	ts, err := Scan(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"make all", "make build", "make test", "make docs/site.html", "make lint", "make deploy-prod"}
+	want := []string{"make all", "make build", "make test", "make docs/site.html", "make lint", "make deploy-prod", "make clean", "make distclean", "make a.h", "make b.h"}
 	if got := cmds(ts); !slices.Equal(got, want) {
 		t.Fatalf("%q，要 %q", got, want)
 	}
@@ -175,12 +184,13 @@ func TestScanJustfile(t *testing.T) {
 		"test *args: build",
 		"_helper:",
 		"serve-docs:",
+		"@quiet x='1': build",
 	}, "\n")})
 	ts, err := Scan(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"just default", "just build", "just test", "just serve-docs"}
+	want := []string{"just default", "just build", "just test", "just serve-docs", "just quiet"}
 	if got := cmds(ts); !slices.Equal(got, want) {
 		t.Fatalf("%q，要 %q", got, want)
 	}
