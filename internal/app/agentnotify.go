@@ -79,12 +79,7 @@ func (tm TermMod) notify(p *TermPane, said string) {
 	if tm.a.W.Shared.Settings.NoAgentNotify || tm.inFront() {
 		return
 	}
-	var r *Repo
-	tm.eachPane(func(pr *Repo, o *TermPane) {
-		if o == p {
-			r = pr
-		}
-	})
+	r, tab := tm.tabOfPane(p)
 	if r == nil {
 		return
 	}
@@ -97,7 +92,7 @@ func (tm TermMod) notify(p *TermPane, said string) {
 		body = noticeText(trimMark(p.Title))
 	}
 	if body == "" {
-		body = TermLabel(r, tm.tabOfPane(p))
+		body = TermLabel(r, tab)
 	}
 	// 进程号加窗口加格：几个窗口、几次启动的不会撞上
 	p.notice = fmt.Sprintf("agent-%d-%d-%d", os.Getpid(), tm.a.W.Slot, p.ID)
@@ -130,13 +125,8 @@ func (tm TermMod) noticeSent(err error) {
 // openWaiting 是点了通知：窗口叫到前面，切到那一格（关掉了的只叫窗口）。
 func (tm TermMod) openWaiting(p *TermPane) {
 	tm.space().raise()
-	var r *Repo
-	tm.eachPane(func(pr *Repo, o *TermPane) {
-		if o == p {
-			r = pr
-		}
-	})
-	tm.GoToPane(r, tm.tabOfPane(p), p)
+	r, tab := tm.tabOfPane(p)
+	tm.GoToPane(r, tab, p)
 }
 
 // unnotify 收回这一格的系统通知（切进去了、关了、shell 退了）；没发过什么都不做。

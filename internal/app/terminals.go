@@ -942,7 +942,8 @@ func (tm TermMod) EndTermFind(p *TermPane) {
 		p.Term.EndSearch()
 	}
 	p.Find = TermFind{}
-	tm.FocusTermTab(tm.tabOfPane(p))
+	_, tab := tm.tabOfPane(p)
+	tm.FocusTermTab(tab)
 }
 
 // RunInTerminal 把命令放进当前仓库终端（有键盘的那一格）的输入行，不回车（命令面板里"在终端运行"）。
@@ -1057,11 +1058,7 @@ func (tm TermMod) TypeInTerminal(line string) {
 // StartAllTerms 启动所有仓库所有终端标签的 shell（量内存的 WORKBENCH_TERMS=all）。
 func (tm TermMod) StartAllTerms() {
 	for _, r := range tm.a.Ws.Repos {
-		for _, t := range tm.TermTabs(r) {
-			for _, p := range t.Panes() {
-				tm.EnsurePane(r, p)
-			}
-		}
+		tm.startPanes(r)
 	}
 }
 
@@ -1165,17 +1162,19 @@ func (tm TermMod) eachPane(fn func(r *Repo, p *TermPane)) {
 	}
 }
 
-// tabOfPane 是格 p 所在的终端标签（哪个仓库的都行）；关掉了为 nil。
-func (tm TermMod) tabOfPane(p *TermPane) *TermTab {
+// tabOfPane 是格 p 所在的仓库（空工作区的家目录也算）和终端标签；关掉了都为 nil。
+func (tm TermMod) tabOfPane(p *TermPane) (*Repo, *TermTab) {
 	for _, r := range tm.a.Ws.Repos {
 		if t := tabOf(r, p); t != nil {
-			return t
+			return r, t
 		}
 	}
 	if home := tm.a.Ws.Term.home; home != nil {
-		return tabOf(home, p)
+		if t := tabOf(home, p); t != nil {
+			return home, t
+		}
 	}
-	return nil
+	return nil, nil
 }
 
 // closeTerms 关掉仓库所有的 shell（关窗口、换工作区）：后台的会话只断开。
@@ -1196,16 +1195,7 @@ func (tm TermMod) killTerms(r *Repo) {
 	}
 	if s := TermsOf(r).saved; s != nil {
 		for _, t := range s.Tabs {
-			sids := t.Sids
-			if t.Split != nil {
-				sids = nil
-				for _, l := range t.Split.Leaves() {
-					if l.Sid != "" {
-						sids = append(sids, l.Sid)
-					}
-				}
-			}
-			for _, sid := range sids {
+			for _, sid := range t.Sids {
 				tm.killSaved(sid)
 			}
 		}

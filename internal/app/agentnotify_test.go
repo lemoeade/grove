@@ -243,7 +243,7 @@ func TestAgentNotice(t *testing.T) {
 	// 又干了一阵再停：再发一条；关掉那一格：收回，晚到的点击不出错
 	g.work(g.panes[1], time.Minute)
 	n = sent(3, "又停下来")
-	tm.closeTab(a.Ws.Repos[1], tm.tabOfPane(g.panes[1]))
+	tm.closeTab(tm.tabOfPane(g.panes[1]))
 	if _, d := g.n.count(); d != 2 {
 		t.Errorf("关掉之后收回了 %d 条，要 2", d)
 	}

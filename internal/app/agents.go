@@ -184,7 +184,7 @@ func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 		if !tm.inWorktree(r, path, pathReal, dir) {
 			return
 		}
-		best = AgentState{State: k, Repo: pr, Tab: tm.tabOfPane(p), Pane: p}
+		best = AgentState{State: k, Repo: pr, Tab: tabOf(pr, p), Pane: p}
 		switch k {
 		case AgentWaiting:
 			best.WaitSince = p.waitAt
@@ -289,7 +289,7 @@ func (tm TermMod) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 }
 
 // agentPoller 是后台看前台进程的那个 goroutine 和它要看的格（主线程换表，goroutine 拿副本读）。
-// 一轮只跑一次 ps -A；读到的和上一轮一样就不回主线程（回主线程会重画一帧，空闲时不该有帧）。
+// 一轮只跑一两次 ps -p（foregroundJobs）；读到的和上一轮一样就不回主线程（回主线程会重画一帧，空闲时不该有帧）。
 type agentPoller struct {
 	mu      sync.Mutex
 	panes   []agentJob
@@ -309,7 +309,7 @@ type agentJob struct {
 }
 
 // syncAgents 把开着的终端交给后台轮询（主线程：格认领到进程号、接上 termd、关了、shell 退了、前台换了之后）；有格没起就起。
-// 关了、退了也要换表：不然表里只剩死格，轮询停不下来（每 2 秒一次 ps -A），关掉的终端也一直被它拿着。
+// 关了、退了也要换表：不然表里只剩死格，轮询停不下来（每 2 秒一次 ps），关掉的终端也一直被它拿着。
 func (tm TermMod) syncAgents() {
 	var jobs []agentJob
 	tm.eachPane(func(_ *Repo, p *TermPane) {
@@ -361,7 +361,7 @@ type agentSeen struct {
 
 // reclaimDead：认领到的进程没了而本地终端还开着时重新认领。Windows 上没有 tty 可看，ttyChildren 只按程序名挑，
 // 同一时刻起的同名短命 shell（格式化、任务经 cmd / pwsh 跑的）可能被认成某格的终端，它一退就该换回真的那个。
-// Unix 上按 tty 认，不会认错；shell 退出时进程先没、终端的 Done 后到，不在那几毫秒里白起一轮 ps -A。
+// Unix 上按 tty 认，不会认错；shell 退出时进程先没、终端的 Done 后到，不在那几毫秒里白认一轮（claimPids 的 ps -A）。
 const reclaimDead = runtime.GOOS == "windows"
 
 // pollAgents 隔 agentPoll 看一次：各格前台的命令（一次 ps）、本地终端的屏幕指纹（变了算有输出；termd 的格跟着帧记），
