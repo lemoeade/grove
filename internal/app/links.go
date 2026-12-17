@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"fmt"
+	"hash/fnv"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -198,39 +200,17 @@ func (md MDMod) CodeLinkChecks(d *docs.Doc) int {
 	return 0
 }
 
-// CodeLinkVer 返回预览 d 的行内代码链接决议版本号（供 gmd.Options.CodeLinkVer 跳过稳态帧逐 span 重查）。
-// 版本号由目录/路径、后台已完成检查数 checks 和源码变更时间戳 changed 混算，不额外增设代际计数字段。
+// CodeLinkVer 是预览 d 认过的行内代码的版本号（gmd.Options.CodeLinkVer）：换了文件、源码变了、后台又看好几条，号就变；
+// 没变时视图不把每个行内代码重问一遍。
 func (md MDMod) CodeLinkVer(d *docs.Doc) uint64 {
-	const (
-		offset64 = 14695981039346656037
-		prime64  = 1099511628211
-	)
-	h := uint64(offset64)
-	mixStr := func(s string) {
-		for i := 0; i < len(s); i++ {
-			h ^= uint64(s[i])
-			h *= prime64
-		}
-		h ^= 0xff
-		h *= prime64
+	var checks int
+	var changed time.Time
+	if st := docs.ExtIf(d, codeLinkExtKey()); st != nil {
+		checks, changed = st.checks, st.changed
 	}
-	mixU64 := func(v uint64) {
-		for range 8 {
-			h ^= v & 0xff
-			h *= prime64
-			v >>= 8
-		}
-	}
-	if d != nil {
-		mixStr(d.Root)
-		mixStr(d.Abs)
-		mixStr(d.Rel)
-		if st := docs.ExtIf(d, codeLinkExtKey()); st != nil {
-			mixU64(uint64(st.checks))
-			mixU64(uint64(st.changed.UnixNano()))
-		}
-	}
-	return h
+	h := fnv.New64a()
+	fmt.Fprintf(h, "%q %q %q %d %d", d.Root, d.Abs, d.Rel, checks, changed.UnixNano())
+	return h.Sum64()
 }
 
 // CodeLink 是预览 d 里行内代码 code 认出的文件：p 是它的路径部分（去掉 :行），相对 d 的目录、再相对仓库根找。
