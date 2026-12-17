@@ -120,7 +120,7 @@ type bufVer struct {
 func gedFile(acts edActs, d *docs.Doc, keys func(ged.InputEvent) bool) wui.Element {
 	v := edViewOf(d)
 	w := &edWire{edActs: acts, h: hook(), d: d, v: v, g: v.editor(), keys: keys}
-	d.SetEditorView(gedEdView{w.g})
+	d.SetEditorView(gedEdView{gedFindView{w.g}})
 	w.sync()
 	w.pops = &edPopups{w: w}
 	onBeat(w.beat)

@@ -109,16 +109,11 @@ func (m *mdPane) linkMenu(wm *wui.Menu, u string) {
 // 建链接的时候就要它，提示只在显示的时候才画：拼路径、stat 都留在画提示的函数里，不显示就不碰磁盘。
 // stat 看文件在不在（os.Stat；测试给数次数的）。
 func mdLinkPreview(d *docs.Doc, stat func(string) (os.FileInfo, error), dest string) func(wui.Element) {
-	raw, ok := mdLinkRawPath(dest)
-	if !ok {
+	if _, ok := mdLinkRawPath(dest); !ok {
 		return nil
 	}
 	return func(tip wui.Element) {
-		p := raw
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(d.Dir(), filepath.FromSlash(p))
-		}
-		p = filepath.Clean(p)
+		p, _ := mdLinkPath(d, dest)
 		show := p
 		if d.Root != "" {
 			if rel, err := filepath.Rel(d.Root, p); err == nil && !strings.HasPrefix(rel, "..") {
