@@ -224,11 +224,16 @@ func mdBoxFrom(r *mdprep.Region) mdBoxOf {
 func (e *mdEnv) container(region func() mdprep.Region, open map[mdprep.Kind]*wui.Signal[bool]) {
 	th := e.th
 	if e.depth >= mdMaxDepth {
-		wui.Text(func() string { r := region(); return r.Open + r.Body + "</" + r.Tag + ">" }).
+		wui.Text(func() string { r := region(); return r.Before + r.Open + r.Body + "</" + r.Tag + ">" }).
 			Style(style.Font(th.CodeFont), style.FontSize(e.em(th.CodeSize)), style.TextColor(th.Muted)).Selectable()
 		return
 	}
 	body := func() string { return e.prep().WithDefs(region().Body) }
+	wui.DynamicOn(func() string { return region().Before }, func(before string) {
+		if before != "" {
+			e.o.HTMLView(before)
+		}
+	})
 	later := gmd.Later()
 	wui.DynamicOn(func() mdBoxOf { r := region(); return mdBoxFrom(&r) }, func(b mdBoxOf) {
 		later(func() {
