@@ -37,6 +37,20 @@ func TestCommitAll(t *testing.T) {
 	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "全部" {
 		t.Errorf("最新提交 %q", got)
 	}
+
+	// 提交跑着（钩子慢）的时候在框里写下一条：跑完了还在
+	if err := os.WriteFile(filepath.Join(root, "new2.txt"), []byte("2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("读状态", func() bool { return idle(r)() && r.Status.Count == 1 })
+	PanelOf(r).CommitMsg = "第二个"
+	a.Git().Commit(r)
+	PanelOf(r).CommitMsg = "第三个的信息"
+	wait("提交完", func() bool { return idle(r)() && r.Status.Count == 0 })
+	if got := testutil.GitOut(t, root, "log", "-1", "--format=%s"); got != "第二个" || PanelOf(r).CommitMsg != "第三个的信息" {
+		t.Errorf("最新提交 %q，框里 %q", got, PanelOf(r).CommitMsg)
+	}
 }
 
 // 暂存失败（index.lock 被占着）就不提交：信息留着，HEAD 不动。

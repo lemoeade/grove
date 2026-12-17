@@ -136,7 +136,10 @@ func (gm GitMod) commit(r *Repo, push bool) {
 	commit := func() {
 		gm.opsQueue().runChecked(r, label, check, func(string) {
 			gm.noteCommitMsg(msg)
-			PanelOf(r).CommitMsg, PanelOf(r).CommitOpen, PanelOf(r).msgPos = "", false, 0
+			if strings.TrimSpace(PanelOf(r).CommitMsg) == msg { // 提交跑着（钩子慢）的时候在框里写了别的就留着
+				PanelOf(r).CommitMsg, PanelOf(r).CommitOpen = "", false
+			}
+			PanelOf(r).msgPos = 0
 			if amend {
 				PanelOf(r).Amend, PanelOf(r).amendKeep, PanelOf(r).amendMsg, PanelOf(r).amendHead = false, "", "", ""
 			}
