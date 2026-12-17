@@ -133,17 +133,17 @@ func (m *area) dropTabs(g *app.Group, body wui.Element) *wui.Signal[app.Side] {
 		b := body.LayoutBounds()
 		return app.DropSide(x, y, b.W, b.H)
 	}
-	body.OnDragMove(func(v *docs.Doc, at wui.Point) {
+	body.OnDragMove(scoped2(func(v *docs.Doc, at wui.Point) {
 		s := side(at)
 		if !m.ed.CanDrop(v, g, s) {
 			s = app.SideNone
 		}
 		zone.Set(s)
-	}).OnDragOver(func(_ *docs.Doc, in bool) {
+	})).OnDragOver(func(_ *docs.Doc, in bool) {
 		if !in {
 			zone.Set(app.SideNone)
 		}
-	}).OnDrop(act2(func(v *docs.Doc, at wui.Point) { m.ed.DropDoc(v, g, side(at)) }))
+	}).OnDrop(scoped2(act2(func(v *docs.Doc, at wui.Point) { m.ed.DropDoc(v, g, side(at)) })))
 	return zone
 }
 
@@ -168,7 +168,7 @@ func (m *area) dropRows(g *app.Group, box wui.Element, over *wui.Signal[bool]) {
 	box.OnDragOver(act2(func(v app.TreeDrag, in bool) {
 		over.Set(in && v.HasFiles())
 		refuse.Set(in && !v.HasFiles())
-	})).OnDrop(act2(func(v app.TreeDrag, _ wui.Point) { m.tree.OpenDropped(v, g) }))
+	})).OnDrop(scoped2(act2(func(v app.TreeDrag, _ wui.Point) { m.tree.OpenDropped(v, g) })))
 	box.Children(func() {
 		wui.Show(refuse, func() {
 			wui.Box().Style(style.Position(style.Absolute), style.Insets(0), style.Cursor(style.CursorNotAllowed))

@@ -124,13 +124,13 @@ const (
 // 插在它左边。返回竖线现在画在哪边。
 func (m *area) dragTab(el wui.Element, d *docs.Doc, index func(x *docs.Doc) int) *wui.Signal[dropAt] {
 	at, dragging := wui.NewSignal(dropNone), wui.NewSignal(false)
-	el.Drag(d).OnDragging(dragging.Set).Style(style.Dynamic(func() style.Attr {
+	dragFrom(el, func() any { return d }, dragging.Set).Style(style.Dynamic(func() style.Attr {
 		if dragging.Get() {
 			return style.Opacity(0.5)
 		}
 		return style.Of()
 	}))
-	el.OnDragOver(func(v *docs.Doc, in bool) {
+	el.OnDragOver(scoped2(func(v *docs.Doc, in bool) {
 		switch i := index(v); {
 		case !in || v == d:
 			at.Set(dropNone)
@@ -139,11 +139,11 @@ func (m *area) dragTab(el wui.Element, d *docs.Doc, index func(x *docs.Doc) int)
 		default:
 			at.Set(dropRight)
 		}
-	}).OnDrop(act2(func(v *docs.Doc, _ wui.Point) {
+	})).OnDrop(scoped2(act2(func(v *docs.Doc, _ wui.Point) {
 		if v != d {
 			m.ed.DropOnTab(v, d)
 		}
-	}))
+	})))
 	return at
 }
 

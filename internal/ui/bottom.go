@@ -282,18 +282,18 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 		el.ScrollIntoView(wui.ScrollIntoViewOptions{NearestContainer: true})
 	}
 	// 拖标签换位置（只在这个仓库的终端标签之间）
-	el.Drag(tt).OnDragging(dragging.Set)
+	dragFrom(el, func() any { return tt }, dragging.Set)
 	el.OnDragOver(func(v *app.TermTab, in bool) {
 		if !in {
 			v = nil
 		}
 		over.Set(v)
 	})
-	el.OnDrop(act2(func(v *app.TermTab, _ wui.Point) {
+	el.OnDrop(scoped2(act2(func(v *app.TermTab, _ wui.Point) {
 		if v != tt {
 			b.term.MoveTermTab(r, at(v), at(tt))
 		}
-	}))
+	})))
 	el.Children(func() {
 		wui.DynamicOn(over.Get, func(v *app.TermTab) {
 			if j := at(v); v != tt && j >= 0 {
@@ -437,12 +437,12 @@ func (v *termView) pane(p *app.TermPane) {
 	wui.OnCleanup(h.changed) // 键盘可能跟着这一格没了：再跳一次，应用那边清掉
 
 	// 文件树的行拖到这一格：贴引号过的绝对路径；shell 没了不接
-	box.OnDrop(act2(func(d app.TreeDrag, _ wui.Point) {
+	box.OnDrop(scoped2(act2(func(d app.TreeDrag, _ wui.Point) {
 		if over.Set(false); live.Peek() {
 			v.tree.PastePaths(v.r, p, d)
 		}
-	}))
-	box.OnDragOver(func(_ app.TreeDrag, in bool) { over.Set(in && live.Peek()) })
+	})))
+	box.OnDragOver(scoped2(func(_ app.TreeDrag, in bool) { over.Set(in && live.Peek()) }))
 	takes := func(l, x bool) transfer.DropOptions {
 		switch {
 		case l:
@@ -452,10 +452,10 @@ func (v *termView) pane(p *app.TermPane) {
 		}
 		return transfer.DropOptions{}
 	}
-	drop := act1(func(d transfer.Drop) { over.Set(false); v.app.DropOnTerm(v.r, p, d) })
+	drop := scoped1(act1(func(d transfer.Drop) { over.Set(false); v.app.DropOnTerm(v.r, p, d) }))
 	box.OnDataDrop(takes(live.Peek(), exited.Peek()), drop)
 	wui.Watch(func() [2]bool { return [2]bool{live.Get(), exited.Get()} }, func(on, _ [2]bool) { box.OnDataDrop(takes(on[0], on[1]), drop) })
-	box.OnDataDragOver(func(_ transfer.Offer, in bool) { over.Set(in && live.Peek()) })
+	box.OnDataDragOver(scoped2(func(_ transfer.Offer, in bool) { over.Set(in && live.Peek()) }))
 
 	type face struct {
 		term       *terminal.Terminal // 重新启动就换一个

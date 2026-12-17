@@ -55,6 +55,7 @@ func (a *App) BeginFrame() {
 		a.docFrame(s.d, s.focused)
 	}
 	a.Palette().beginFrame()
+	clear(a.W.ticked) // 关掉的标签别留在底层数组里
 	a.W.ticked = a.W.ticked[:0]
 	for _, s := range shown {
 		a.W.ticked = append(a.W.ticked, s.d)

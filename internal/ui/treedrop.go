@@ -13,7 +13,8 @@ import (
 
 // dragSource 让 el（now 那一行）按下之前就选中着时拖得走，返回拖着它时原来那行的样子：淡一半。
 func (t *fileTree) dragSource(el wui.Element, now func() app.TreeRow) style.Attr {
-	el.DragFrom(func() any {
+	moving := wui.NewSignal(false)
+	dragFrom(el, func() any {
 		switch tr := now(); {
 		case !t.press.chosen || t.tree.Filtering():
 			return nil
@@ -22,9 +23,7 @@ func (t *fileTree) dragSource(el wui.Element, now func() app.TreeRow) style.Attr
 		default:
 			return t.tree.TreeDragOf(tr)
 		}
-	})
-	moving := wui.NewSignal(false)
-	el.OnDragging(act1(func(on bool) {
+	}, act1(func(on bool) {
 		moving.Set(on)
 		t.dragging.Set(on)
 		t.tree.NoteTreeDrag(on)
@@ -73,26 +72,26 @@ func (t *fileTree) dropTarget(el wui.Element, now func() app.TreeRow) style.Attr
 		}
 		return state{over: true, copies: copies}
 	})
-	el.OnDragOver(func(d app.TreeDrag, over bool) {
+	el.OnDragOver(scoped2(func(d app.TreeDrag, over bool) {
 		if over && d.Repo != nil && takes() {
 			drag.Set(&d)
 		} else {
 			drag.Set(nil)
 		}
-	})
-	el.OnFileDragOver(func(over bool) { outside.Set(over && takes()) })
-	el.OnDrop(act2(func(d app.TreeDrag, _ wui.Point) {
+	}))
+	el.OnFileDragOver(scoped1(func(over bool) { outside.Set(over && takes()) }))
+	el.OnDrop(scoped2(act2(func(d app.TreeDrag, _ wui.Point) {
 		if takes() {
 			r, to := dir()
 			t.tree.DropTree(d, r, to, alt())
 		}
-	}))
-	el.OnFileDrop(act1(func(paths []string) {
+	})))
+	el.OnFileDrop(scoped1(act1(func(paths []string) {
 		if takes() {
 			r, to := dir()
 			t.tree.DropFiles(paths, r, to)
 		}
-	}))
+	})))
 
 	open := act(func() { t.tree.OpenDropRow(now()) })
 	stop := func() {}
@@ -129,7 +128,7 @@ func (t *fileTree) repoDropTarget(el, slot wui.Element, r *app.Repo) {
 	)
 	line := wui.NewSignal(none)
 	after := func(at wui.Point) bool { b := el.Bounds(); return at.Y > b.Y+b.H/2 }
-	el.OnDragMove(func(d app.RepoDrag, at wui.Point) {
+	el.OnDragMove(scoped2(func(d app.RepoDrag, at wui.Point) {
 		to := none
 		if low := after(at); !t.tree.Filtering() && t.repos.CanMoveRepoNear(d.Repo, r, low) {
 			to = above
@@ -138,13 +137,13 @@ func (t *fileTree) repoDropTarget(el, slot wui.Element, r *app.Repo) {
 			}
 		}
 		line.Set(to)
-	})
+	}))
 	el.OnDragOver(func(_ app.RepoDrag, over bool) {
 		if !over {
 			line.Set(none)
 		}
 	})
-	el.OnDrop(act2(func(d app.RepoDrag, at wui.Point) {
+	el.OnDrop(scoped2(act2(func(d app.RepoDrag, at wui.Point) {
 		line.Set(none)
 		if d.Repo == r || t.tree.Filtering() {
 			return
@@ -155,7 +154,7 @@ func (t *fileTree) repoDropTarget(el, slot wui.Element, r *app.Repo) {
 		} else if t.repos.InWsFile(d.Repo) != t.repos.InWsFile(r) {
 			t.app.ShowToast(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
 		}
-	}))
+	})))
 	col := theme().Accent
 	slot.DrawOver(func(p *wui.Painter, b wui.Rect) {
 		switch line.Peek() {
