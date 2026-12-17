@@ -77,15 +77,22 @@ func (lm Mod) autoWords(d *docs.Doc) bool {
 }
 
 // wordItems 是补全里的词：匹配 req.Prefix（字按顺序出现、不分大小写）的，以它开头的在前；不给正好等于它的。
+// 先是这个文件里光标附近的，再是开着的同一种语言的文件里的，再是符号索引里同一仓库的；够了就不往后找。
 func (lm Mod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completion {
 	if !snipEditable(d) || SnippetsOf(d).Active != nil || !req.Explicit && (req.Prefix == "" || !lm.autoWords(d)) {
 		return nil
 	}
-	start := req.Offset - len(req.Prefix)
 	p := &wordPick{low: strings.ToLower(req.Prefix), seen: map[string]bool{req.Prefix: true}}
-	matches := func(w string) bool { _, ok := wordMatch(w, p.low); return ok }
+	p.addNear(d, req)
+	open := lm.addOpenWords(p, d)
+	lm.addIndexedWords(p, d, open)
+	out := append(p.first, p.rest...)
+	return out[:min(len(out), wordMaxItems)]
+}
 
-	// 这个文件：光标附近的，近的在前；种类看上次解析的大纲（每个键都整篇解析太贵，见 TestTypingNoFullRecompute）
+// addNear 收下这个文件里光标附近的词，近的在前。种类看上次解析的大纲（每个键都整篇解析太贵，见 TestTypingNoFullRecompute）。
+func (p *wordPick) addNear(d *docs.Doc, req text.CompletionRequest) {
+	matches := func(w string) bool { _, ok := wordMatch(w, p.low); return ok }
 	kinds := map[string]outline.Kind{}
 	if t := d.LastOutline(); t != nil {
 		for _, f := range t.Flat {
@@ -94,7 +101,7 @@ func (lm Mod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completi
 			}
 		}
 	}
-	for w := range nearWords(d.Buf, req.Offset, start, matches) {
+	for w := range nearWords(d.Buf, req.Offset, req.Offset-len(req.Prefix), matches) {
 		kind := text.CompletionText
 		if k, ok := kinds[w]; ok {
 			kind = completionKind(k)
@@ -103,10 +110,12 @@ func (lm Mod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completi
 			break
 		}
 	}
+}
 
-	// 开着的同一种语言的文件
+// addOpenWords 收下开着的、和 d 同一种语言的文件里的词（至多 wordOtherDoc 个文件）；返回看过的文件（和 d），索引里不用再看。
+func (lm Mod) addOpenWords(p *wordPick, d *docs.Doc) (open map[string]bool) {
 	fam := langFamily(d.Name())
-	open := map[string]bool{d.Abs: true}
+	open = map[string]bool{d.Abs: true}
 	n := 0
 	for _, od := range lm.h.AllDocs() {
 		if p.full() {
@@ -125,25 +134,29 @@ func (lm Mod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Completi
 			}
 		}
 	}
+	return open
+}
 
-	// 符号索引里同一仓库的（建过才用，不为补全去建）
-	if r, _ := lm.h.RepoOfPath(d.Abs); r != nil && fam != "" {
-		for abs, f := range lm.st().syms.files {
-			if p.full() {
+// addIndexedWords 收下符号索引里和 d 同一仓库、同一种语言的定义，open 里的文件不看。索引建过才用，不为补全去建。
+func (lm Mod) addIndexedWords(p *wordPick, d *docs.Doc, open map[string]bool) {
+	fam := langFamily(d.Name())
+	r, _ := lm.h.RepoOfPath(d.Abs)
+	if r == nil || fam == "" {
+		return
+	}
+	for abs, f := range lm.st().syms.files {
+		if p.full() {
+			break
+		}
+		if f.r != r || f.lang != fam || open[abs] {
+			continue
+		}
+		for _, s := range f.syms {
+			if isDefKind(s.Kind) && !p.add(text.Completion{Label: s.Name, Kind: completionKind(s.Kind), Detail: f.rel, Documentation: s.Detail}) {
 				break
-			}
-			if f.r != r || f.lang != fam || open[abs] {
-				continue
-			}
-			for _, s := range f.syms {
-				if isDefKind(s.Kind) && !p.add(text.Completion{Label: s.Name, Kind: completionKind(s.Kind), Detail: f.rel, Documentation: s.Detail}) {
-					break
-				}
 			}
 		}
 	}
-	out := append(p.first, p.rest...)
-	return out[:min(len(out), wordMaxItems)]
 }
 
 // wordPick 挑补全里的词：first 是以 low 开头的，rest 是字按顺序出现的，各最多 wordMaxItems 个，重复的只要头一个。
