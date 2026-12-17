@@ -121,7 +121,7 @@ func menuButton(b wui.Element, build func(menu)) wui.Element {
 	return b
 }
 
-// withWhy 把灰着的原因括在菜单标签后面（原生菜单项没有悬停说明）；why 为空原样。
+// withWhy 把灰着的原因括在 label 后面（子菜单的标题、按钮的提示）；why 为空原样。
 func withWhy(label, why string) string {
 	if why == "" {
 		return label
@@ -130,9 +130,7 @@ func withWhy(label, why string) string {
 }
 
 // shortcut 给菜单项标上命令 id 现在的键（keybindings.json 改过的照改后的；去掉了就不标）。
-func shortcut[T interface {
-	Shortcut(wui.Modifiers, wui.Key) T
-}](it T, id string) T {
+func shortcut(it menuItem, id string) menuItem {
 	if mods, key, ok := app.KeyOf(id); ok {
 		it.Shortcut(mods, key)
 	}

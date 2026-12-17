@@ -508,7 +508,6 @@
   "从检查表里拿掉 %s": "Remove %s from the linter list",
   "从网页风格表里拿掉 %s": "Remove %s from the web styles",
   "从这里开始交互式变基…": "Interactive Rebase from Here…",
-  "从这里开始交互式变基（%s）": "Interactive Rebase from Here (%s)",
   "从这里新建分支…": "New Branch from Here…",
   "仓库": "Repository",
   "仓库会回到开始%s之前的样子，已经解决的冲突和这中间改的文件都会丢掉，不能撤销。": "The repository goes back to how it was before the %s started; resolved conflicts and files changed since are lost. This can't be undone.",
