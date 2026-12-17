@@ -534,34 +534,32 @@ func (sm SearchMod) OnSearchRow(clicked, pin bool) {
 
 // OpenSearchMatch 打开第 i 处结果所在的文件并选中它。
 func (sm SearchMod) OpenSearchMatch(i int, pin bool) {
-	if i < 0 || i >= len(sm.a.Ws.Search.Res.Matches) {
-		return
+	if r, path, to := sm.matchTarget(i); r != nil {
+		sm.edOpen().OpenAt(r, path, to, pin)
 	}
-	m := sm.a.Ws.Search.Res.Matches[i]
-	r := sm.a.RepoFor(m.Root)
-	if r == nil {
-		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", m.Repo)
-		return
-	}
-	sm.noteSearch(sm.a.Ws.Search.resQ)
-	sm.edOpen().OpenAt(r, m.Path, docs.Jump{Line: m.Line, Col: m.Col, Len: m.BufLen()}, pin)
 }
 
 // OpenSearchMatchSide 在侧边的组里打开第 i 处所在的文件并选中它（结果的右键菜单）。
 func (sm SearchMod) OpenSearchMatchSide(i int) {
+	if r, path, to := sm.matchTarget(i); r != nil {
+		if d := sm.edOpen().OpenFileSide(r, path); d != nil {
+			sm.edOpen().jumpIn(d, to, false)
+		}
+	}
+}
+
+// matchTarget 是第 i 处结果在哪个仓库的哪个文件、跳到哪，这次的搜索记进最近搜索；没有这一处、仓库不在列表里了 r 为 nil。
+func (sm SearchMod) matchTarget(i int) (r *Repo, path string, to docs.Jump) {
 	if i < 0 || i >= len(sm.a.Ws.Search.Res.Matches) {
-		return
+		return nil, "", to
 	}
 	m := sm.a.Ws.Search.Res.Matches[i]
-	r := sm.a.RepoFor(m.Root)
-	if r == nil {
+	if r = sm.a.RepoFor(m.Root); r == nil {
 		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", m.Repo)
-		return
+		return nil, "", to
 	}
 	sm.noteSearch(sm.a.Ws.Search.resQ)
-	if d := sm.edOpen().OpenFileSide(r, m.Path); d != nil {
-		sm.edOpen().jumpIn(d, docs.Jump{Line: m.Line, Col: m.Col, Len: m.BufLen()}, false)
-	}
+	return r, m.Path, docs.Jump{Line: m.Line, Col: m.Col, Len: m.BufLen()}
 }
 
 // SearchIn 只在仓库 r 的目录 dir（空是整个仓库）里搜：打开搜索页、显示范围胶囊，框里有字就马上搜（树右键"在此搜索"）。

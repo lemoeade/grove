@@ -69,14 +69,6 @@ var (
 		"alt": ui.Alt, "option": ui.Alt, "opt": ui.Alt, "⌥": ui.Alt,
 		"shift": ui.Shift, "⇧": ui.Shift,
 	}
-	keyWords = map[ui.Key]string{ // 规范写法（FormatKeys 写回文件用）
-		ui.KeyEnter: "enter", ui.KeyEscape: "escape", ui.KeyBackspace: "backspace", ui.KeyTab: "tab", ui.KeySpace: "space",
-		ui.KeyDelete: "delete", ui.KeyInsert: "insert", ui.KeyHome: "home", ui.KeyEnd: "end",
-		ui.KeyPageUp: "pageup", ui.KeyPageDown: "pagedown",
-		ui.KeyLeft: "left", ui.KeyRight: "right", ui.KeyUp: "up", ui.KeyDown: "down",
-		ui.KeyMinus: "-", ui.KeyEqual: "=", ui.KeyComma: ",", ui.KeyPeriod: ".", ui.KeySlash: "/", ui.KeySemicolon: ";",
-		ui.KeyQuote: "'", ui.KeyBracketLeft: "[", ui.KeyBracketRight: "]", ui.KeyBackslash: "\\", ui.KeyBackquote: "`",
-	}
 	keyAliases = map[string]ui.Key{
 		"esc": ui.KeyEscape, "minus": ui.KeyMinus, "equal": ui.KeyEqual, "comma": ui.KeyComma, "period": ui.KeyPeriod,
 		"slash": ui.KeySlash, "semicolon": ui.KeySemicolon, "quote": ui.KeyQuote, "bracketleft": ui.KeyBracketLeft,
@@ -144,12 +136,7 @@ func keyNamed(p string) ui.Key {
 	if k, ok := keyAliases[p]; ok {
 		return k
 	}
-	for k, w := range keyWords {
-		if w == p {
-			return k
-		}
-	}
-	return 0
+	return keys.Named(p)
 }
 
 // FormatKeys 是 mods+key 的规范写法（"cmd+shift+p"，写回 keybindings.json 用）；没有键为空。
@@ -169,17 +156,8 @@ func FormatKeys(mods ui.Modifiers, key ui.Key) string {
 	return strings.Join(append(parts, keyWord(key)), "+")
 }
 
-func keyWord(k ui.Key) string {
-	switch {
-	case k >= ui.KeyA && k <= ui.KeyZ:
-		return string(rune('a' + k - ui.KeyA))
-	case k >= ui.Key0 && k <= ui.Key9:
-		return string(rune('0' + k - ui.Key0))
-	case k >= ui.KeyF1 && k <= ui.KeyF12:
-		return "f" + strconv.Itoa(int(k-ui.KeyF1)+1)
-	}
-	return keyWords[k]
-}
+// keyWord 是键的规范写法（FormatKeys 写回文件用）；认不出的键为空。
+func keyWord(k ui.Key) string { return strings.ToLower(keys.Name(k, false)) }
 
 // Recordable 是这个键能不能当快捷键（录键时用）：后退 / 前进键、菜单键、认不出的键不行。
 func Recordable(k ui.Key) bool { return keyWord(k) != "" }
@@ -295,17 +273,13 @@ func (km *Keymap) apply(list []Keybinding) []string {
 
 // menuTaken 是菜单栏现在占着的键（编辑器先收不到它们）。
 func menuTaken(cs []*Command) func(ui.Modifiers, ui.Key) bool {
-	type stroke struct {
-		mods ui.Modifiers
-		key  ui.Key
-	}
-	taken := map[stroke]bool{}
+	taken := map[keys.Combo]bool{}
 	for _, c := range cs {
 		if c.Group != "" && c.Key != 0 {
-			taken[stroke{c.Mods, c.Key}] = true
+			taken[keys.Combo{Mods: c.Mods, Key: c.Key}] = true
 		}
 	}
-	return func(m ui.Modifiers, k ui.Key) bool { return taken[stroke{m, k}] }
+	return func(m ui.Modifiers, k ui.Key) bool { return taken[keys.Combo{Mods: m, Key: k}] }
 }
 
 // edHint 是 mygo 给 cmd 的默认键里第一下没被 taken 占的第一条（显示写法，和弦写两段）和那条绑定。
@@ -327,17 +301,13 @@ func edHint(defs []text.Binding, cmd text.Command, taken func(ui.Modifiers, ui.K
 func (km *Keymap) editorKeys() {
 	defs := text.DefaultBindings()
 	menu := menuTaken(Commands)
-	type stroke struct {
-		mods ui.Modifiers
-		key  ui.Key
-	}
-	user := map[stroke]bool{} // 用户给全局 / 编辑器命令的键：编辑器默认键的第一下是它就让出来
+	user := map[keys.Combo]bool{} // 用户给全局 / 编辑器命令的键：编辑器默认键的第一下是它就让出来
 	for _, c := range Commands {
 		if c.Custom && c.Key != 0 && (c.Context == Global || c.Context == Editor) {
-			user[stroke{c.Mods, c.Key}] = true
+			user[keys.Combo{Mods: c.Mods, Key: c.Key}] = true
 		}
 	}
-	taken := func(m ui.Modifiers, k ui.Key) bool { return menu(m, k) || user[stroke{m, k}] }
+	taken := func(m ui.Modifiers, k ui.Key) bool { return menu(m, k) || user[keys.Combo{Mods: m, Key: k}] }
 	for _, c := range Commands {
 		if !editorOwn(c) || c.Custom {
 			continue
