@@ -105,23 +105,41 @@ What changed in each version, newest first.
 - Acting on the right thing: if the file or the list changed while a menu was open, Stage, Unstage and Discard This Hunk
   stop, the conflict commands act on the conflict under the caret, and the Git queue menu only touches the operations it
   names. Staging from the peek card stops when the file changed on disk.
-- Git, no lost work: Discard All only touches the changes it listed when it asked. Files whose names contain `[ ]`, `*` or
-  `?` no longer take others along: discarding or staging `app/[id]/page.tsx` also hit `app/i/page.tsx`. Switching branches,
-  checking out a commit, pulling, merging, rebasing, cherry-picking and reverting stop instead of replacing an ignored file
-  such as `.env`, a hard reset names the untracked and ignored files it would overwrite, and applying a file from a stash asks
-  first. Removing a worktree that isn't on a
-  branch warns when some of its commits are on no branch or tag. A message typed while a commit runs is kept.
-- Git, only what you confirmed: Amend, Reset, Force Push and Skip stop if the commit, the remote branch or the changes are
-  no longer the ones you saw. Staging that waits behind a pull or merge no longer marks new conflicts as resolved, and
-  Stage All leaves untracked files alone when `status.showUntrackedFiles` hides them. Merge and rebase use the branch, not
-  a tag with the same name.
-- Staging hunks or lines of a file with CRLF line endings that Git stores with LF no longer mixes the two.
+- Git, no lost work: Discard All only touches the changes it listed when it asked. Files whose names contain `[ ]`, `*`
+  or `?` no longer take others along: discarding or staging `app/[id]/page.tsx` also hit `app/i/page.tsx`. Switching
+  branches, checking out a commit, pulling, merging, rebasing, cherry-picking and reverting stop instead of replacing an
+  ignored file such as `.env`, a hard reset names the untracked and ignored files it would overwrite, and applying a
+  file from a stash asks first. Removing a worktree that isn't on a branch warns when some of its commits are on no
+  branch or tag. A message typed while a commit runs is kept. Discarding a rename that isn't staged brings the old name
+  back instead of leaving an empty file, discarding a file added with `git add -N` asks to delete it instead of emptying
+  it, and a clone that fails or is canceled removes only what it made.
+- Git, only what you confirmed: Amend, Reset, Force Push and Skip stop if the commit, the remote branch or the changes
+  are no longer the ones you saw. Staging that waits behind a pull or merge no longer marks new conflicts as resolved,
+  and Stage All leaves untracked files alone when `status.showUntrackedFiles` hides them. Merge, rebase and new
+  worktrees use the branch, not a tag with the same name. Force Push pushes only the branch the question names, and the
+  question names where it really goes. Deleting a remote branch keeps commits pushed since the last fetch. Abort stops
+  if another merge or rebase is under way by then, and removing a worktree if it got new commits or changes.
+- Staging hunks or lines of a file with CRLF line endings that Git stores with LF no longer mixes the two. When Git
+  converts a file in another way (encoding, LFS or other filters, mixed line endings), Grove says so and stages it only
+  as a whole: a single hunk used to corrupt the staged version.
+- Staging, unstaging or discarding ten thousand files at once no longer fails with "argument list too long", and the
+  window stays responsive with thousands of changes while one of them is selected.
 - Unstage works before the first commit, a failed SSH clone shows the actual reason, and repositories whose folder name
   ends in a space open. Branches made outside Grove show up in repositories that use reftable.
-- The history reads correctly with `log.showSignature` or a log encoding other than UTF-8. Loading more search results no
-  longer repeats or skips commits, and unpushed commits are marked even when a file is called HEAD.
-- Confirmations: Return presses the button that has the focus, so Tab to Cancel and Return cancels. Return held down from
-  the Command Palette or a menu no longer confirms the question that follows, and isn't recorded as a shortcut.
+- The history reads correctly with `log.showSignature` or a log encoding other than UTF-8. Loading more commits or
+  search results no longer repeats or skips any, also after a commit or fetch in between, and unpushed commits are
+  marked even when a file is called HEAD.
+- A commit that a hook refuses without a word, and a comparison with an unrelated branch, say so instead of "exit status
+  1".
+- Confirmations: Return presses the button that has the focus, so Tab to Cancel and Return cancels. Return held down
+  from the Command Palette or a menu no longer confirms the question or the text field that follows, and isn't recorded
+  as a shortcut.
+- Keyboard: the start page keeps the focus when it refreshes, and a selected stash shows its Apply, Pop and Drop
+  buttons.
+- The split buttons of the bottom panel split its own terminal even when the keyboard is in a terminal in the editor
+  area.
+- "Interactive Rebase from Here…" explains in a tooltip why it is grayed out, like every other menu item. The empty
+  Problems panel and the Formatting settings no longer mention a Lint item in the editor's context menu, which is gone.
 - Several carets: deleting by word or to the end of the line no longer removes text next to another caret, ↑ / ↓ keep each
   caret's column, and Page Up / Down moves them all. Replacing from the find bar leaves one caret.
 - Emoji and accented letters count as one character when moving and deleting. ⇧-click extends the selection from the
@@ -152,7 +170,13 @@ What changed in each version, newest first.
   a symbolic link stays one.
 - Trimming whitespace on save no longer adds a blank last line, and no change marks stay behind after going back to HEAD.
 - Deleting a local history entry no longer closes another file's tab that was recorded at the same moment.
-- Language servers hear about files that were moved or renamed on disk: they kept missing the new name until it was edited.
+- Language servers hear about files that were moved or renamed on disk: they kept missing the new name until it was
+  edited. Their spinner no longer sticks, one malformed message no longer ends the connection, and a server that asks
+  for no documents isn't sent any. Failed renames, code actions and formatting say what went wrong in the language of
+  the interface.
+- Accepting a completion right away no longer loses its import when the server sends that later (TypeScript does). Go to
+  Definition, references and renames hit the right place in files that aren't open and start with a byte order mark or
+  have CR line endings.
 - Go to Definition in a file with unsaved changes lists every definition with the right lines. Renaming a file to an
   extension handled by a custom language server connects it right away.
 - Formatters, linters and login shells that leave a process running in the background no longer fail with "WaitDelay
