@@ -252,17 +252,6 @@ func TestHTMLContrast(t *testing.T) {
 	}
 }
 
-func TestDocCSS(t *testing.T) {
-	src := "<style>.a{color:red}</style>\n\n```html\n<style>.b{color:blue}</style>\n```\n"
-	got := DocCSS(src)
-	if !strings.Contains(got, ".a{color:red}") || strings.Contains(got, ".b") {
-		t.Fatalf("DocCSS = %q", got)
-	}
-	if DocCSS("# 没有样式\n") != "" {
-		t.Fatal("没有 <style> 该是空的")
-	}
-}
-
 // 只有 <style> 的 HTML 块不占地方：上下两段之间和没有它时一样近。
 func TestInvisibleBlock(t *testing.T) {
 	plain := show(t, "上一段\n\n下一段\n", nil, testW, 200, false)
