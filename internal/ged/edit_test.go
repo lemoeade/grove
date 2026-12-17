@@ -140,3 +140,30 @@ func TestTripleClickLastLine(t *testing.T) {
 		}
 	}
 }
+
+// ⇧ 点从光标选到点的地方（还没选字时也是），再 ⇧ 点起点不动；没点过的视图里 ⇧ 点就是点一下。
+func TestShiftClick(t *testing.T) {
+	buf := text.NewBuffer("hello world\nsecond line")
+	d := NewEditor()
+	d.SetBuffer(buf, nil)
+	st := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Buf: buf}
+	tt := mounted(d, func() Style { return st }, 400, 200)
+	tt.Frame()
+	g := d.geomNow(&st)
+	click := func(mods wui.Modifiers, line, off int) {
+		x := d.cache.line(1, line, &st).l.Caret(off).X
+		d.input(InputEvent{Kind: InputPointerDown, Clicks: 1, Mods: mods, X: g.paneX[1] + g.textX + x + 1, Y: (float32(line) + 0.5) * g.lh}, &st)
+		d.input(InputEvent{Kind: InputPointerUp, Clicks: 1}, &st)
+	}
+	click(wui.Shift, 1, 2)
+	if want := (selection{side: 1, a: pos{1, 2}, b: pos{1, 2}}); d.sel != want {
+		t.Errorf("没点过就 ⇧ 点：%v，要 %v", d.sel, want)
+	}
+	click(0, 0, 6)
+	for _, p := range []pos{{1, 3}, {0, 2}} {
+		click(wui.Shift, p.line, p.off)
+		if want := (selection{side: 1, a: pos{0, 6}, b: p}); d.sel != want {
+			t.Errorf("⇧ 点 %v：%v，要 %v", p, d.sel, want)
+		}
+	}
+}
