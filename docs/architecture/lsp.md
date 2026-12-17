@@ -114,7 +114,9 @@ When only additional servers are attached (ty off, ruff on), primary-only featur
   cap or a body that isn't JSON is a `FrameError`: the stream can't be resynchronized, so `Conn` closes with it,
   `watchConn` kills the process and it counts as a crash (backoff restart, the error shown with the status). Lines before
   a header (a shell profile printing to stdout, a server's log line) aren't frames and are still skipped, even when such a
-  line happens to contain `Content-Length:`: a valid `Content-Length` that follows replaces the bad one.
+  line happens to contain `Content-Length:`: a valid `Content-Length` that follows replaces the bad one. A body that is
+  JSON but has a field of the wrong type (`"method": 5`, an `error` that is a string) is still in step: it is logged and
+  dropped alone, and a reply whose `error` can't be read fails its request.
 - **Closed streams.** A connection that ends without a bad frame (EOF on stdout, a write to a closed stdin) usually means
   the process is exiting, and `watch` handles that. If the process is still running a second later (it or a wrapper
   closed the protocol pipes), `watchConn` kills it and it counts as a crash too, with the closed connection as the

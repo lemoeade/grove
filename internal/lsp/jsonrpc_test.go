@@ -473,6 +473,58 @@ func TestBadFrameFails(t *testing.T) {
 	}
 }
 
+// TestOddFieldTypes：消息是完整的 JSON、只是哪个字段的类型不对时，流没有错位：只丢这一条，连接和别的请求照常；
+// error 写得不对的回复是失败，等着它的请求马上拿到错误，不是等到超时。
+func TestOddFieldTypes(t *testing.T) {
+	got := make(chan string, 8)
+	c, p := newPair(t, func(m *Incoming) (any, error) { got <- m.Method + string(m.Params); return nil, nil })
+	ask := func() (id json.RawMessage, reply chan error) {
+		reply = make(chan error, 1)
+		go func() { reply <- c.Call(context.Background(), "x", nil, nil) }()
+		return p.next().ID, reply
+	}
+	result := func(reply chan error) error {
+		t.Helper()
+		select {
+		case err := <-reply:
+			return err
+		case <-time.After(5 * time.Second):
+			t.Fatal("请求没返回")
+			return nil
+		}
+	}
+	kept, keptReply := ask()
+	for _, bad := range []string{
+		`{"jsonrpc":"2.0","method":5}`,
+		`{"jsonrpc":"2.0","id":` + string(kept) + `,"method":{"a":1}}`, // 服务器的请求，id 碰巧一样：不是回复
+		`{"jsonrpc":"2.0","id":1.5,"result":1}`,
+		`[]`,
+		`7`,
+	} {
+		p.send(json.RawMessage(bad))
+	}
+	p.send(json.RawMessage(`{"jsonrpc":"2.0","method":"hello","params":3}`))
+	select {
+	case m := <-got:
+		if m != "hello3" {
+			t.Fatalf("got %q", m)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("后面的消息没收到，连接：%v", c.Err())
+	}
+	for _, e := range []string{`"boom"`, `{"code":1.5,"message":"boom"}`, `{"code":"E1","message":"boom"}`} {
+		id, reply := ask()
+		p.send(json.RawMessage(`{"jsonrpc":"2.0","id":` + string(id) + `,"error":` + e + `}`))
+		if err := result(reply); err == nil || errors.Is(err, ErrClosed) {
+			t.Fatalf("error 是 %s：Call = %v", e, err)
+		}
+	}
+	p.send(json.RawMessage(`{"jsonrpc":"2.0","id":` + string(kept) + `,"result":null}`))
+	if err := result(keptReply); err != nil || c.Err() != nil {
+		t.Fatalf("Call = %v，连接 %v", err, c.Err())
+	}
+}
+
 func TestParseID(t *testing.T) {
 	cases := []struct {
 		raw  string
