@@ -182,8 +182,8 @@ func (tr TreeMod) CommitEdit() bool {
 		return false
 	}
 	name := strings.TrimSpace(e.Name)
-	if e.Kind == EditRename && name == path.Base(e.Path) {
-		tr.CancelEdit() // 没改
+	if base := path.Base(e.Path); e.Kind == EditRename && (name == base || e.Name == base) {
+		tr.CancelEdit() // 没改（原来的名字前后就带着空格的也算）
 		return false
 	}
 	if err := checkName(name, e.Kind != EditRename); err != nil {
