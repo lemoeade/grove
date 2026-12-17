@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -23,7 +24,8 @@ import (
 //   - 服务器说列表不全（isIncomplete，gopls 总是这样）时，接着打字每一键重新问（CompletionTrigger.Incomplete）。
 //   - 接一项：主改动和 additionalTextEdits（自动加 import）一次 Buf.Edit 做完，一步撤销，只改内存；片段语法走
 //     Grove 的片段引擎（跳位会话）。
-//   - 选中的那项要文档时 Resolve（gopls 没有 resolve，ErrUnsupported 是正常的）。
+//   - 选中的那项要文档时 Resolve（gopls 没有 resolve，ErrUnsupported 是正常的）。typescript-language-server 到 resolve
+//     才给加 import 的改动（Grove 没声明能这样）：接的时候还没回来的，回来再补上（lateEdits）。
 // 打字以外的改动（撤销、粘贴、别处改了）和光标离开起点都让在等的结果作废。
 
 // LSPCompleteTimeout 是等服务器补全的时限：过了就只有片段和词（测试改）。
@@ -68,6 +70,7 @@ type lspComplEntry struct {
 	ex        snippets.Expansion // 片段的展开（it.Snippet 时）
 	resolving bool               // 正在 Resolve
 	resolved  bool               // Resolve 过了（或者不支持）
+	late      func([]lsp.Edit)   // 接的时候还没 Resolve 回来：回来以后补上它给的 additionalTextEdits（lateEdits）
 	doc       string             // 文档（Resolve 回来的或本来就有的）
 }
 
@@ -382,16 +385,48 @@ func (lm Mod) AcceptCompletion(d *docs.Doc, start int, it text.Completion) bool 
 	slices.SortFunc(edits, func(a, b text.Edit) int {
 		return cmp.Or(cmp.Compare(a.Start, b.Start), cmp.Compare(a.End, b.End))
 	})
+	if len(e.it.AdditionalEdits) == 0 {
+		lm.ResolveCompletion(d, it) // 选中了马上就接的，还没问过
+	}
+	cur0 := c.resCur
 	lm.lspCancelCompl()
 	SnippetsOf(d).Offer, lm.st().words.offer = nil, nil
 	d.Buf.Edit(edits...)
 	at := st + shift
+	if e.resolving && len(e.it.AdditionalEdits) == 0 {
+		e.late = lm.lateEdits(d, e, at, cur0)
+	}
 	if e.it.Snippet && len(e.ex.Stops) > 0 {
 		lm.startSnippet(d, at, e.ex)
 	} else {
 		d.Select(at+len(e.text), at+len(e.text))
 	}
 	return true
+}
+
+// lateEdits 是刚把 e 接在 at 处（请求时光标在 cur0）之后，给 resolve 回来时调的：把它给的 additionalTextEdits 补上，
+// 单独一步撤销。只认全在 at 前面的（加 import 都是），而且从文件开头到接的那个名字（片段到第一个跳位）要还是接完时的样子：
+// 撤销了、在前面改过的不补。名字后面接着打字不影响。
+func (lm Mod) lateEdits(d *docs.Doc, e *lspComplEntry, at, cur0 int) func([]lsp.Edit) {
+	name := len(e.text)
+	if e.it.Snippet {
+		for _, st := range e.ex.Stops {
+			for _, r := range st.Ranges {
+				name = min(name, r[0])
+			}
+		}
+	}
+	buf := d.Buf
+	head := buf.Slice(0, at+name)
+	return func(extra []lsp.Edit) {
+		if d.Buf != buf || !lm.h.HasTab(d) || !snipEditable(d) || buf.Slice(0, min(len(head), buf.Len())) != head {
+			return
+		}
+		if edits, _ := lspExtraEdits(extra, at, cur0, math.MaxInt, cur0, len(head)); len(edits) > 0 {
+			buf.Edit(edits...)
+			PopupsOf(d).CloseCompl() // 又打开的列表记着的起点不对了
+		}
+	}
 }
 
 // lspExtraEdits 把 additionalTextEdits（请求那份文本里的偏移，cur0 是那时的光标，en0 是主改动在请求文本里的右端）
@@ -514,6 +549,9 @@ func (lm Mod) ResolveCompletion(d *docs.Doc, it text.Completion) {
 			e.it.Detail = res.Detail
 		}
 		e.doc = complDoc(res.Documentation)
+		if e.late != nil {
+			e.late(res.AdditionalEdits)
+		}
 		// 每批补全都会分配新的 lspComplEntry 指针，c.items[key] == e 即保证还是同一批
 		if c.d != d || c.items[key] != e {
 			return

@@ -519,6 +519,11 @@ once; when the file's server is ready and supports completion, `lspComplete` ask
   server item has no documentation and the server supports `completionItem/resolve`, it is asked once, and the
   documentation (and detail, if given) lands in the list item. gopls has no resolve, so its documentation comes with the
   list. A timeout lets the next selection ask again.
+- **Late imports.** Grove asks servers to put `additionalTextEdits` in the list (`resolveSupport` names only documentation and
+  detail), but typescript-language-server gives an auto-import only with the resolve. An item accepted before that reply
+  (it is asked for then, if it wasn't yet) gets those edits when the reply comes (`lateEdits`), as an undo step of their own:
+  only edits before the inserted name, and only if everything up to and including that name is as it was right after
+  accepting, so undoing the completion or editing above it cancels them. A tab-stop session ends then.
 - **Staleness.** Any edit other than typing (undo, paste, a change elsewhere) and the caret leaving the word drop a pending
   reply and the merged items; if ged's list is showing the merged server items, it is closed too (accepting one would
   otherwise take the generic insert path and lose the item's additional edits and snippet). Esc on ged's list (`CancelCompletion`) keeps a late reply from reopening it.

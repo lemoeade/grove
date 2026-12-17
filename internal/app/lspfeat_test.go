@@ -218,6 +218,63 @@ func TestLSPCompletionAccept(t *testing.T) {
 	})
 }
 
+// 加 import 的改动到 resolve 才给（tsserver）：接的时候 resolve 还没回来、或者还没问过，回来以后补上；补之前撤销了、
+// 在前面改过的不补。
+func TestLSPCompletionLateImport(t *testing.T) {
+	const src, accepted = "package main\n\nfunc main() {\n\tPri\n}\n", "package main\n\nfunc main() {\n\tPrintln\n}\n"
+	const imported = "package main\nimport \"fmt\"\n\nfunc main() {\n\tPrintln\n}\n"
+	accept := func(t *testing.T, asked bool) (*App, func(string, func() bool), *docs.Doc) {
+		a, wait, d, srv := featApp(t, lsptest.Config{Completions: []lsptest.Completion{{Label: "Println", Import: "fmt", LateImport: true}}}, src)
+		srv.SetSlow(lsp.MethodCompletionResolve, 100*time.Millisecond)
+		cursorAt(t, d, "\tPri\n", 4)
+		a.LSP().LSPTick(d)
+		a.LSP().Complete(d, complReq(d, "Pri"))
+		wait("服务器的补全", func() bool {
+			got, _ := a.LSP().LSPCompletions(d)
+			return got != nil && langclient.PopupsOf(d).Compl != nil
+		})
+		it := itemNamed(t, langclient.PopupsOf(d).Compl.Items, "Println")
+		if asked {
+			a.LSP().ResolveCompletion(d, it)
+		}
+		if !a.LSP().AcceptCompletion(d, langclient.PopupsOf(d).Compl.Start, it) || d.Buf.String() != accepted {
+			t.Fatalf("接了以后：%q", d.Buf.String())
+		}
+		langclient.PopupsOf(d).CloseCompl()
+		return a, wait, d
+	}
+	for _, asked := range []bool{true, false} {
+		t.Run(fmt.Sprintf("选中时问过=%v", asked), func(t *testing.T) {
+			a, wait, d := accept(t, asked)
+			typeIn(a, d, "(") // 等的时候接着打字
+			want := strings.Replace(imported, "Println", "Println(", 1)
+			wait("补上 import", func() bool { return d.Buf.String() == want })
+			if c := d.Caret(); c != strings.Index(want, "(\n")+1 {
+				t.Errorf("光标 %d", c)
+			}
+			if !d.Buf.Undo() || strings.Contains(d.Buf.String(), "import") || !strings.Contains(d.Buf.String(), "Println") {
+				t.Errorf("补的 import 单独一步撤销：%q", d.Buf.String())
+			}
+		})
+	}
+	t.Run("撤销了", func(t *testing.T) {
+		_, wait, d := accept(t, true)
+		d.Buf.Undo()
+		pause(wait, 200*time.Millisecond)
+		if d.Buf.String() != src {
+			t.Errorf("撤销以后又改了：%q", d.Buf.String())
+		}
+	})
+	t.Run("前面改过", func(t *testing.T) {
+		_, wait, d := accept(t, true)
+		d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
+		pause(wait, 200*time.Millisecond)
+		if d.Buf.String() != "// x\n"+accepted {
+			t.Errorf("位置对不上了还改：%q", d.Buf.String())
+		}
+	})
+}
+
 // 服务器的触发字符（"."）后面起点是空的也问；别的字后面空的不问。
 func TestLSPCompletionTrigger(t *testing.T) {
 	src := "package main\n\ntype T struct{ Name string }\n\nfunc main() {\n\tvar t T\n\tt\n}\n"

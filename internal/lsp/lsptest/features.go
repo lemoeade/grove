@@ -26,7 +26,15 @@ type Completion struct {
 	Insert   string // textEdit 的 newText；为空时是 Label
 	Snippet  bool   // Insert 是片段语法
 	Import   string // 不为空时带一处 additionalTextEdits：在第 1 行（package 那行后面）插入 import "<Import>"
-	Replace  bool   // 给 InsertReplaceEdit：插入范围到光标，替换范围接着盖住光标后面的标识符
+	// LateImport 为 true 时 Import 的那处改动到 completionItem/resolve 才给（像 typescript-language-server）。
+	LateImport bool
+	Replace    bool // 给 InsertReplaceEdit：插入范围到光标，替换范围接着盖住光标后面的标识符
+}
+
+// importEdits 是加上 c.Import 的 additionalTextEdits。
+func (c Completion) importEdits() []lsp.TextEdit {
+	at := lsp.Position{Line: 1, Character: 0}
+	return []lsp.TextEdit{{Range: lsp.Range{Start: at, End: at}, NewText: "import \"" + c.Import + "\"\n"}}
 }
 
 // editorCaps 加上补全、签名、符号、引用的能力。
@@ -335,9 +343,8 @@ func (s *Server) completion(params json.RawMessage) (any, error) {
 		if c.Snippet {
 			it["insertTextFormat"] = 2
 		}
-		if c.Import != "" {
-			at := lsp.Position{Line: 1, Character: 0}
-			it["additionalTextEdits"] = []lsp.TextEdit{{Range: lsp.Range{Start: at, End: at}, NewText: "import \"" + c.Import + "\"\n"}}
+		if c.Import != "" && !c.LateImport {
+			it["additionalTextEdits"] = c.importEdits()
 		}
 		items = append(items, it)
 	}
@@ -383,6 +390,9 @@ func (s *Server) resolve(params json.RawMessage) (any, error) {
 	for _, c := range s.cfg.Completions {
 		if c.Label == label && c.Doc != "" {
 			doc = c.Doc
+		}
+		if c.Label == label && c.LateImport {
+			it["additionalTextEdits"] = c.importEdits()
 		}
 	}
 	it["documentation"] = map[string]any{"kind": "markdown", "value": doc}
