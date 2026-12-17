@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -40,6 +41,22 @@ func HunkPatch(path string, from, to []byte) string {
 		s++
 	}
 	return LinesPatch(path, a, []LineEdit{{Start: p, End: len(a) - s, With: b[p : len(b)-s]}})
+}
+
+// HashAdded 是 git add 把内容是 data 的 path 放进暂存区后的哈希：按 .gitattributes、配置转换过（编码、换行、filter），
+// 只看不到暂存区里原来是不是 CRLF。HashRaw 是原样放的哈希。都只算，不写对象。
+func HashAdded(ctx context.Context, root, path string, data []byte) (string, error) {
+	return hashObject(ctx, root, data, "--path="+path)
+}
+
+func HashRaw(ctx context.Context, root string, data []byte) (string, error) {
+	return hashObject(ctx, root, data, "--no-filters")
+}
+
+func hashObject(ctx context.Context, root string, data []byte, how string) (string, error) {
+	var out bytes.Buffer
+	err := runPipe(ctx, root, bytes.NewReader(data), &out, "hash-object", "--stdin", how)
+	return strings.TrimSpace(out.String()), err
 }
 
 // LineEdit 是按行的一处改动（行级暂存）：把第 Start 到 End 行（从 0 起，不含 End，和 Diff 视图的行号一样）

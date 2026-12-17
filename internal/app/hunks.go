@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"strings"
@@ -56,6 +57,29 @@ func likeIndex(index, nw []byte) []byte {
 	return bytes.ReplaceAll(nw, crlf, lf)
 }
 
+// stagesAsIs 是暂存 path 里的一块、几行之前在后台看的（index 是暂存区里的，nw 是工作区里的）：git add 时除了换行
+// （likeIndex）不用转换。补丁里是工作区原样的字节，要转换编码的（working-tree-encoding）、过 filter 的（LFS）放进去就坏了：
+// 不放，只能暂存整个文件。
+func stagesAsIs(path string, index, nw []byte) func(ctx context.Context, root string) error {
+	same := [][]byte{nw, likeIndex(index, nw)}
+	if crlf := []byte("\r\n"); bytes.Contains(index, crlf) { // text=auto：暂存区里是 CRLF 的 git add 不换，HashAdded 却当要换
+		same = append(same, bytes.ReplaceAll(nw, crlf, []byte("\n")))
+	}
+	return func(ctx context.Context, root string) error {
+		added, err := git.HashAdded(ctx, root, path, nw)
+		for _, b := range same {
+			if err != nil {
+				return err
+			}
+			var raw string
+			if raw, err = git.HashRaw(ctx, root, b); err == nil && raw == added {
+				return nil
+			}
+		}
+		return cmp.Or(err, errors.New(i18n.Tf("%s 放进暂存区时 git 要转换内容（编码、换行或 filter），只能暂存整个文件。", path)))
+	}
+}
+
 // hunkNote 是输出栏里那条 git apply 后面的说明：哪个文件、哪几行。
 func hunkNote(d *docs.Doc, h text.DiffHunk) string {
 	return i18n.Tf("（%s 第 %d 行起的一块）", d.Change.Path, h.NewStart+1)
@@ -72,8 +96,19 @@ func (om OpsMod) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage boo
 		om.a.Fail(label, errHunkStale())
 		return
 	}
-	note := hunkNote(d, h)
-	om.afterSave(d, func() { om.runOp(r, label, patch, note, nil, append(args, "-")...) })
+	var check func(ctx context.Context, root string) error
+	if stage {
+		check = stagesAsIs(d.Change.Path, d.Raw[0], newSide(d))
+	}
+	om.applyPatch(d, r, label, patch, hunkNote(d, h), check, nil, args...)
+}
+
+// applyPatch 把 d 里没保存的字存盘以后，把补丁交给 git apply（args）；check 见 Op.Check。
+func (om OpsMod) applyPatch(d *docs.Doc, r *Repo, label, patch, note string, check func(ctx context.Context, root string) error, then func(string), args ...string) {
+	args = append(args, "-")
+	om.afterSave(d, func() {
+		om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args) + note, Args: args, Input: patch, Then: then, Check: check})
+	})
 }
 
 // errHunkStale 是这一块和 diff 读到的两边对不上了（刚重读过）。

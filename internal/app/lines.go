@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -113,15 +115,11 @@ func linesNote(d *docs.Doc, n int) string {
 	return i18n.Tn("（%s 第 %d 行起选中的 %d 行）", d.Change.Path, sel.Start+1, n)
 }
 
-// applyLines 把选中的行的补丁交给 git apply，做完取消选择。
-func (om OpsMod) applyLines(d *docs.Doc, label, patch, note string, args ...string) {
-	r := om.a.RepoFor(d.Root)
-	if r == nil {
-		return
+// applyLines 把选中的行的补丁交给 git apply（check 见 Op.Check），做完取消选择。
+func (om OpsMod) applyLines(d *docs.Doc, label, patch, note string, check func(ctx context.Context, root string) error, args ...string) {
+	if r := om.a.RepoFor(d.Root); r != nil {
+		om.applyPatch(d, r, label, patch, note, check, func(string) { ClearSelectedLines(d) }, args...)
 	}
-	om.afterSave(d, func() {
-		om.runOp(r, label, patch, note, func(string) { ClearSelectedLines(d) }, append(args, "-")...)
-	})
 }
 
 // StageLines 只暂存选中的行（git apply --cached）。
@@ -130,7 +128,7 @@ func (om OpsMod) StageLines(d *docs.Doc) {
 		return
 	}
 	if patch, n := om.linesPatch(d, true); patch != "" {
-		om.applyLines(d, i18n.T("暂存选中的行"), patch, linesNote(d, n), "apply", "--cached", "--whitespace=nowarn")
+		om.applyLines(d, i18n.T("暂存选中的行"), patch, linesNote(d, n), stagesAsIs(d.Change.Path, d.Raw[0], newSide(d)), "apply", "--cached", "--whitespace=nowarn")
 	}
 }
 
@@ -140,7 +138,7 @@ func (om OpsMod) UnstageLines(d *docs.Doc) {
 		return
 	}
 	if patch, n := om.linesPatch(d, false); patch != "" {
-		om.applyLines(d, i18n.T("取消暂存选中的行"), patch, linesNote(d, n), "apply", "--cached", "--whitespace=nowarn")
+		om.applyLines(d, i18n.T("取消暂存选中的行"), patch, linesNote(d, n), nil, "apply", "--cached", "--whitespace=nowarn")
 	}
 }
 
@@ -165,6 +163,6 @@ func (om OpsMod) DiscardLines(d *docs.Doc) {
 	note := linesNote(d, n)
 	om.a.AskDanger(i18n.Tn("丢弃 %s 里选中的 %d 行？", d.Change.Path, n),
 		i18n.T("工作区里这几行会恢复成暂存区的样子，不能撤销。"), i18n.T("丢弃"), func() {
-			om.applyLines(d, i18n.T("丢弃选中的行"), patch, note, "apply", "--whitespace=nowarn")
+			om.applyLines(d, i18n.T("丢弃选中的行"), patch, note, nil, "apply", "--whitespace=nowarn")
 		})
 }

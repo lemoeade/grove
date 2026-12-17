@@ -319,30 +319,70 @@ func TestDiffEditKinds(t *testing.T) {
 }
 
 // .gitattributes 写着 eol=crlf（或 core.autocrlf=true）的文件：磁盘上是 CRLF，暂存区里是 LF。暂存一块、暂存几行放进去的也是 LF，
-// 都暂存完就没有未暂存的了；整个文件真从 LF 换成了 CRLF 时，也只暂存看得到的那处改动。
+// 都暂存完就没有未暂存的了；整个文件真从 LF 换成了 CRLF 时，也只暂存看得到的那处改动。暂存区里本来就是 CRLF 的，
+// text=auto 时 git add 留着 CRLF，这里也一样。
 func TestStageHunkEOL(t *testing.T) {
-	for _, tc := range []struct{ name, attr string }{{"eol=crlf", "*.bat text eol=crlf\n"}, {"换了换行符", ""}} {
+	for _, tc := range []struct{ name, attr, nl string }{
+		{"eol=crlf", "*.bat text eol=crlf\n", "\n"}, {"换了换行符", "", "\n"}, {"暂存区里是 CRLF", "* text=auto\n", "\r\n"},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := testutil.NewRepo(t, "eol")
-			m.Write(".gitattributes", tc.attr)
-			m.Write("a.bat", "a\nb\nc\n")
+			stored := func(s string) string { return strings.ReplaceAll(s, "\n", tc.nl) }
+			m.Write("a.bat", stored("a\nb\nc\n"))
 			m.Commit("初始")
+			m.Write(".gitattributes", tc.attr)
 			m.Write("a.bat", "A\r\nb\r\nc\r\nd\r\n")
 			c := newDiffCase(t, m)
 			d := c.bind(c.open("a.bat", true))
 			c.a.Ops().StageHunk(d, d.DiffModel.Hunks()[0])
 			c.wait("暂存这一块", idle(c.r))
-			c.index("a.bat", "A\nb\nc\n")
+			c.noAlert()
+			c.index("a.bat", stored("A\nb\nc\n"))
 			c.wait("重读", func() bool { return !d.Loading && len(d.DiffModel.Hunks()) == 1 })
 			c.bind(d)
 			d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: text.DiffNew, Start: 3, End: 3}, true)
 			c.a.Ops().StageLines(d)
 			c.wait("暂存这一行", idle(c.r))
 			c.noAlert()
-			c.index("a.bat", "A\nb\nc\nd\n")
+			c.index("a.bat", stored("A\nb\nc\nd\n"))
 			if _, left := c.r.ChangeOf("a.bat"); tc.attr != "" && c.r.Status.Unstaged != 0 {
 				t.Errorf("都暂存了，还有未暂存的 %v", left)
 			}
+		})
+	}
+}
+
+// git add 会转换内容的文件（.gitattributes 的 working-tree-encoding、filter，混着两种换行又要转换的）：磁盘上的一块
+// 原样放进暂存区就坏了，不放，说要暂存整个文件。
+func TestStageHunkConverted(t *testing.T) {
+	for _, tc := range []struct{ name, attr, index, disk string }{
+		{"编码", "*.x working-tree-encoding=GBK\n", "一\n二\n三\n", "\xd2\xbb\n\xb6\xfe\xb6\xfe\n\xc8\xfd\n"}, // 一 二二 三
+		{"filter", "*.x filter=up\n", "ONE\nTWO\n", "one\ntwo more\n"},
+		{"混着的换行", "*.x text\n", "a\nb\nc\n", "a\nB\r\nc\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := testutil.NewRepo(t, "conv")
+			m.Git("config", "filter.up.clean", "tr a-z A-Z")
+			m.Write("a.x", tc.index)
+			m.Commit("初始")
+			m.Write(".gitattributes", tc.attr)
+			m.Write("a.x", tc.disk)
+			c := newDiffCase(t, m)
+			d := c.bind(c.open("a.x", true))
+			refused := func(what string) {
+				t.Helper()
+				c.wait(what, idle(c.r))
+				c.index("a.x", tc.index)
+				if al := c.a.Win().AlertShown(); al.Msg != "a.x 放进暂存区时 git 要转换内容（编码、换行或 filter），只能暂存整个文件。" {
+					t.Fatalf("%s：%+v", what, al)
+				}
+				c.a.Win().Dismiss(c.a.Win().Alerting())
+			}
+			c.a.Ops().StageHunk(d, d.DiffModel.Hunks()[0])
+			refused("暂存这一块")
+			d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: text.DiffNew, Start: 1, End: 1}, true)
+			c.a.Ops().StageLines(d)
+			refused("暂存选中的行")
 		})
 	}
 }

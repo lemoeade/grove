@@ -2146,6 +2146,7 @@
   "这 %d 处在搜完后变了，没动": "These %d matches changed after the search and were skipped",
   "这 %d 处在搜完后变了，没动|1": "This %d match changed after the search and was skipped",
   "这一块已经和磁盘上的对不上了，等 diff 重读后再试": "This hunk no longer matches the file on disk; try again after the diff reloads",
+  "%s 放进暂存区时 git 要转换内容（编码、换行或 filter），只能暂存整个文件。": "Git converts %s when staging it (encoding, line endings or a filter), so only the whole file can be staged.",
   "这一条本地历史已经没有了": "This local history version is gone",
   "这一组只有一个标签，分不出新的一组": "This group has only one tab; there is nothing to split off",
   "这一组太小，分不开了": "This group is too small to split",
