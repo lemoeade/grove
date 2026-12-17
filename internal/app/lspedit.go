@@ -251,15 +251,16 @@ func (lm LSPMod) planFile(fe lsp.FileEdit, enc lsp.Encoding) (*refactorFile, err
 	if fe.Open {
 		return f, lm.planOpen(f, fe)
 	}
-	if d := lm.search().openDocAt(r.Root, rel); d != nil && !d.Loading {
-		return f, lm.planUnsent(f, d, fe, enc)
-	}
-	if realRel != rel {
-		if d := lm.search().openDocAt(r.Root, realRel); d != nil && !d.Loading {
+	if tabs := lm.tabsOn(real); len(tabs) > 0 {
+		d := tabs[max(0, slices.IndexFunc(tabs, func(d *docs.Doc) bool { return d.Rel == rel }))]
+		if i := slices.IndexFunc(tabs, (*docs.Doc).Modified); i >= 0 {
+			d = tabs[i] // 同一个文件开了两个标签（链接和它指着的）：改了没存的那个说了算
+		}
+		if !d.Loading {
 			return f, lm.planUnsent(f, d, fe, enc)
 		}
 	}
-	if lm.modifiedElsewhere(abs) || (realRel != rel && lm.modifiedElsewhere(filepath.Join(r.Root, filepath.FromSlash(realRel)))) {
+	if lm.modifiedElsewhere(real) {
 		return nil, errors.New(i18n.T("在别的窗口里改了还没保存"))
 	}
 	return f, lm.planDisk(f, fe, enc)
@@ -409,16 +410,30 @@ func applyEdits(text string, es []lsp.Edit) string {
 	return b.String()
 }
 
-// modifiedElsewhere 是别的窗口开着 abs、改了还没保存（写盘会让它存的时候冲突）。
-func (lm LSPMod) modifiedElsewhere(abs string) bool {
-	for _, o := range lm.space().peers() {
-		if o == lm.a {
+// tabsOn 是这个窗口里开着的、磁盘上就是 real 的标签（Diff 手里的也算）。按文件认，不比路径：标签开的可能是指向它的符号链接，
+// 服务器给的路径大小写也可能和磁盘上的不同（不分大小写的文件系统上还是它）。
+func (lm LSPMod) tabsOn(real string) []*docs.Doc {
+	fi, err := os.Stat(real)
+	if err != nil {
+		return nil
+	}
+	var out []*docs.Doc
+	for _, d := range lm.edFiles().LiveDocs() {
+		if !d.IsFile() || d.Buf == nil {
 			continue
 		}
-		for _, d := range o.LSP().edFiles().LiveDocs() {
-			if d.IsFile() && d.Buf != nil && filepath.Clean(d.Abs) == abs && d.Modified() {
-				return true
-			}
+		if at, err := os.Stat(d.Abs); err == nil && os.SameFile(at, fi) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// modifiedElsewhere 是别的窗口开着 real、改了还没保存（写盘会让它存的时候冲突）。
+func (lm LSPMod) modifiedElsewhere(real string) bool {
+	for _, o := range lm.space().peers() {
+		if o != lm.a && slices.ContainsFunc(o.LSP().tabsOn(real), (*docs.Doc).Modified) {
+			return true
 		}
 	}
 	return false
@@ -785,16 +800,13 @@ func (lm LSPMod) recheck(p *refactorPlan) error {
 			}
 			continue
 		}
-		histRel := cmp.Or(f.realRel, f.rel)
-		for _, rel := range []string{f.rel, histRel} {
-			if d := lm.search().openDocAt(f.root, rel); d != nil {
-				if d.Modified() {
-					return fail(i18n.T("在编辑器里改了还没保存"))
-				}
-				return fail(i18n.T("在预览之后改了"))
+		if tabs := lm.tabsOn(f.real); len(tabs) > 0 {
+			if slices.ContainsFunc(tabs, (*docs.Doc).Modified) {
+				return fail(i18n.T("在编辑器里改了还没保存"))
 			}
+			return fail(i18n.T("在预览之后改了"))
 		}
-		if lm.modifiedElsewhere(filepath.Clean(f.abs)) || (histRel != f.rel && lm.modifiedElsewhere(filepath.Clean(filepath.Join(f.root, filepath.FromSlash(histRel))))) {
+		if lm.modifiedElsewhere(f.real) {
 			return fail(i18n.T("在编辑器里改了还没保存"))
 		}
 		if real, _, err := files.ConfinedPath(f.root, f.abs); err != nil || real != f.real {

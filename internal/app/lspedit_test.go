@@ -364,6 +364,63 @@ func TestRefactorRefusals(t *testing.T) {
 	}
 }
 
+// 服务器按磁盘算的改动，那个文件经别的路径开着（指向它的符号链接；不分大小写的文件系统上大小写不同）、改了没存：
+// 开的是同一个文件，照样拒绝——这个窗口的、别的窗口的、预览之后才开的都认。
+func TestRefactorAliasedTab(t *testing.T) {
+	repo := testutil.NewRepo(t, "alias")
+	repo.Write("real.txt", "hello\n")
+	if err := os.Symlink("real.txt", filepath.Join(repo.Root, "alias.txt")); err != nil {
+		t.Fatal(err)
+	}
+	h := newWinHarness(t, t.TempDir())
+	a := h.w.Open(testutil.Workspace(t, repo.Root), nil)
+	b := h.w.Open(testutil.Workspace(t, repo.Root), a)
+	h.idle()
+	edit := func(rel string) {
+		abs := filepath.Join(a.Ws.Repos[0].Root, rel)
+		a.Ws.Toast = ""
+		a.LSP().applyWorkspaceEdit(lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{{URI: lsp.FileURI(abs), Path: abs,
+			Positions: []lsp.TextEdit{{Range: lsp.Range{End: lsp.Position{Character: 1}}, NewText: "J"}}}}}, editOpts{title: "T"})
+	}
+	modify := func(x *App, rel string) (undo func()) {
+		d := x.Ed().OpenFile(x.Ws.Repos[0], rel, true)
+		h.wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+		d.Buf.Edit(text.Edit{Text: "// "})
+		return func() { d.Buf.Undo(); x.Ed().RemoveDoc(d) }
+	}
+	for _, c := range []struct {
+		x          *App
+		open, edit string
+		want       string
+	}{
+		{a, "alias.txt", "real.txt", "在编辑器里改了还没保存"},
+		{a, "real.txt", "alias.txt", "在编辑器里改了还没保存"},
+		{a, "real.txt", "REAL.txt", "在编辑器里改了还没保存"},
+		{b, "alias.txt", "real.txt", "在别的窗口里改了还没保存"},
+	} {
+		if _, err := os.Stat(filepath.Join(repo.Root, c.edit)); err != nil {
+			continue // 分大小写的文件系统
+		}
+		undo := modify(c.x, c.open)
+		edit(c.edit)
+		if !strings.Contains(a.Ws.Toast, c.want) || a.Ws.lsps.edit.plan != nil {
+			t.Errorf("开着 %s、改 %s：提示 %q，要有 %q", c.open, c.edit, a.Ws.Toast, c.want)
+		}
+		undo()
+	}
+
+	edit("real.txt")
+	p := a.Ws.lsps.edit.plan
+	if p == nil {
+		t.Fatalf("都没改时该开预览：%q", a.Ws.Toast)
+	}
+	defer modify(a, "alias.txt")()
+	a.LSP().ApplyRefactor(p.doc)
+	if !strings.Contains(p.dead, "在编辑器里改了还没保存") || diskOf(t, filepath.Join(repo.Root, "real.txt")) != "hello\n" {
+		t.Errorf("预览之后开了链接改着：%q，磁盘 %q", p.dead, diskOf(t, filepath.Join(repo.Root, "real.txt")))
+	}
+}
+
 // 代码操作：推荐的在前、带上光标处的诊断；禁用的灰着写原因、选了不做；不在白名单的命令不列；
 // 只改这一个缓冲区的直接改、一步撤销；要 resolve 的先 resolve；服务器出错照实说。
 func TestCodeActionSingleBuffer(t *testing.T) {

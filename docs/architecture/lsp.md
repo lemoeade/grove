@@ -630,7 +630,9 @@ and the toast names the file and the reason (for example Didn't apply “Rename 
 - for a file open in this window but not sent to the server: a read-only tab, unsaved changes (the server computed against
   disk), or a buffer older than the file on disk;
 - for a file that isn't open: one modified and unsaved in another window, not a regular file, over 2 MB (`lspMaxBytes`),
-  without the owner's write bit, binary, in an encoding that wouldn't round-trip, or not UTF-8 (with or without BOM);
+  without the owner's write bit, binary, in an encoding that wouldn't round-trip, or not UTF-8 (with or without BOM).
+  "Open" goes by the file, not the path (`tabsOn`, `os.SameFile`): a tab opened through a symlink, or a path from the
+  server in another case on a case-insensitive disk, is the same file;
 - edits that overlap or run past the end of the text;
 - files that aren't open adding up to more than `refactorBudget` (64 MB).
 

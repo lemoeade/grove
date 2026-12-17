@@ -875,7 +875,6 @@ func (lm LSPMod) repos() lspReposDeps { return lm.a.Repos() }
 type lspSearchDeps interface {
 	findReferencesByName(d *docs.Doc, word string)
 	noteRefactor(files []undoFile, open int) (big bool)
-	openDocAt(root string, rel string) *docs.Doc
 }
 
 func (lm LSPMod) search() lspSearchDeps { return lm.a.Search() }
