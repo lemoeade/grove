@@ -29,7 +29,7 @@ type histLoad struct {
 	hq           HistQuery
 	skip, count  int
 	order        *git.LogOrder // 上一页交回来的（histNext.order）
-	keep         string        // 读好的历史对着的引用（git.RefStamp）：现在还是这样就不重读；空为一定要读
+	keep         string        // 读好的历史对着的引用（git.RefStamp）：现在还是这样就不重读、能接着读；空为不看
 	listUnpushed bool          // 另外列一遍没推送的（History.unpushed）
 
 	selHash, selPath string // 开始时选着的提交和它的文件
@@ -70,7 +70,7 @@ func (ld *histLoad) plan(ifMoved bool) {
 	ld.src = histSrc{query: strings.TrimSpace(ld.hm.a.Ws.Hist.Query), path: q.Path, ref: q.Rev, all: q.All, agent: ld.hm.a.Ws.Hist.Agent}
 	ld.count = git.LogPage
 	if !ld.reset {
-		ld.skip, ld.order = h.src.read, h.next.order
+		ld.skip, ld.order, ld.keep = h.src.read, h.next.order, h.src.refs
 	}
 	had := h.src
 	had.read, had.refs = 0, ""
@@ -85,7 +85,7 @@ func (ld *histLoad) plan(ifMoved bool) {
 	// 不然更老的没推送的提交当成推送过（没有"未推送"标记，"在网页上打开"能点、打开是 404）
 	plainHead := q.Rev == "" && !q.All && q.Path == "" && len(q.Paths) == 0 && !q.Narrowed()
 	ld.listUnpushed = plainHead && ld.r.Extra.HasRemote && ld.skip+ld.count > git.MaxUnpushed
-	if ld.listUnpushed && h.unpushed == nil { // 上次读时还不知道有远端，没列
+	if ld.reset && ld.listUnpushed && h.unpushed == nil { // 上次读时还不知道有远端，没列
 		ld.keep = ""
 	}
 }
@@ -94,11 +94,15 @@ func (ld *histLoad) plan(ifMoved bool) {
 func (ld *histLoad) read(ctx context.Context) (histPage, error) {
 	var p histPage
 	root, q := ld.r.Root, &ld.q
+	p.refs = git.RefStamp(ctx, root) // 先记引用再读：读的时候又变了的，下次对不上，会重读
+	switch moved := p.refs == "" || p.refs != ld.keep; {
+	case ld.reset && !moved:
+		return histPage{same: true}, nil
+	case !ld.reset && ld.keep != "" && moved:
+		// 读了上一页之后又有提交、切了分支（刷新还没到）：从第几个接着读对不上了，会重复、会漏，连同前面的一起重读
+		ld.reset, ld.skip, ld.count = true, 0, ld.skip+ld.count
+	}
 	if ld.reset {
-		// 先记引用再读：读的时候又变了的，下次对不上，会重读
-		if p.refs = git.RefStamp(ctx, root); p.refs != "" && p.refs == ld.keep {
-			return histPage{same: true}, nil
-		}
 		if q.All { // 开着"所有分支"时提交图把泳道 0 留给它（看工作树的历史时是那个工作树的 HEAD）
 			p.head = git.RevHash(ctx, root, cmp.Or(q.Rev, "HEAD"))
 		}

@@ -431,7 +431,9 @@ File history uses `--follow`; git can't combine `--follow` with search terms, so
 A page (`LogPage`) is 200 commits; scrolling down loads the next page. `git log --skip=N` walks the whole history again
 for every page, so `git.LogNext` lists the hashes in order once (`LogOrder`, up to 100 pages at a time) and reads each
 page's commits by hash (`--no-walk=unsorted --stdin`). `History.next` keeps the order for the following page; reading
-from the top drops it. Searches still use `--skip`, and a file's history is read from the top every time, because with
+from the top drops it. If a reference moved since the first page was read (`RefStamp`; the refresh may not have arrived
+yet), counting on from the last commit would repeat or skip some, so the pages read so far are read again together with
+the next one. Searches still use `--skip`, and a file's history is read from the top every time, because with
 `--follow` `--skip` counts the commits walked, not the ones shown. A refresh after the repository changed reads the
 same view again with as many pages as were loaded (rounded up to whole pages), so pages read with "Load 200 More" and a selected
 commit on them survive staging or committing; changing the search, filter or ref reads only the first page. With "Agent

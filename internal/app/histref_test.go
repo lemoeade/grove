@@ -1,7 +1,9 @@
 package app
 
 import (
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/git"
@@ -55,7 +57,7 @@ func TestInHeadCache(t *testing.T) {
 }
 
 // 仓库变了（暂存、提交、抓取……）重读历史：读过几页就重读几页，"再读"读出来的还在，选在后面几页的提交还选着；
-// 换了筛选只读第一页。
+// 换了筛选只读第一页。刷新还没到就接着读下一页时，和上一页也接得上：不重复、不漏。
 func TestHistoryRefreshKeepsPages(t *testing.T) {
 	repo := testutil.NewRepo(t, "pages")
 	repo.Write("a.txt", "1\n")
@@ -67,19 +69,21 @@ func TestHistoryRefreshKeepsPages(t *testing.T) {
 	loaded := func() bool { return h.Loaded && !h.Loading }
 	a.Hist().LoadHistory(r, true)
 	wait("第一页", loaded)
+	repo.Write("a.txt", "2\n")
+	repo.Commit("第一页之后的")
 	a.Hist().LoadHistory(r, false)
 	wait("第二页", loaded)
-	if len(h.Commits) != git.LogPage+51 || !h.Done {
-		t.Fatalf("读了 %d 个，读完 %v", len(h.Commits), h.Done)
+	if want := strings.Fields(repo.Git("rev-list", "--date-order", "HEAD")); !slices.EqualFunc(h.Commits, want, func(c git.Commit, hash string) bool { return c.Hash == hash }) || !h.Done || !h.HasGraph() {
+		t.Fatalf("读了 %d 个，该有 %d 个，读完 %v", len(h.Commits), len(want), h.Done)
 	}
 	setHistSel(r, git.LogPage+20, -1)
 	want := h.Commits[git.LogPage+20].Hash
 
-	repo.Write("a.txt", "2\n")
+	repo.Write("a.txt", "3\n")
 	repo.Commit("新的")
 	a.Hist().LoadHistory(r, true) // 仓库变了的刷新（watch.go）
 	wait("重读", loaded)
-	if len(h.Commits) != git.LogPage+52 || !h.Done {
+	if len(h.Commits) != git.LogPage+53 || !h.Done {
 		t.Fatalf("重读后 %d 个，读完 %v", len(h.Commits), h.Done)
 	}
 	if ci, _ := histKey(r); ci < 0 || h.Commits[ci].Hash != want {
