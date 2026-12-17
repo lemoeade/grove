@@ -100,36 +100,33 @@ func localFileHost(host string) bool {
 	return trim(host) == trim(name)
 }
 
-// linkRepo 是磁盘路径 p 落在哪个仓库、仓库里的路径（仓库根自己是 ""）。shell 报的目录可能是解开符号链接的
-// （/var → /private/var），对不上时两边都解开再比一次。
+// linkRepo 是磁盘路径 p 落在哪个仓库、仓库里的路径（仓库根自己是 ""）；仓库套着仓库时是最里层的（同 repoOfPath：
+// 不然同一个文件会开成两个标签）。shell 报的目录可能是解开符号链接的（/var → /private/var），对不上时两边都解开再比一次。
 func (md MDMod) linkRepo(p string) (*Repo, string) {
-	in := func(root, p string) (string, bool) {
-		rel, err := filepath.Rel(root, p)
-		if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
-			return "", false
+	find := func(p string, rootOf func(r *Repo) string) (best *Repo, bestRel string) {
+		deepest := -1
+		for _, r := range md.a.Ws.Repos {
+			root := rootOf(r)
+			if rel, err := filepath.Rel(root, p); err == nil && !isUp(rel) && len(root) > deepest {
+				best, bestRel, deepest = r, filepath.ToSlash(rel), len(root)
+			}
 		}
-		if rel == "." {
-			return "", true
+		if bestRel == "." {
+			bestRel = ""
 		}
-		return filepath.ToSlash(rel), true
+		return best, bestRel
 	}
-	for _, r := range md.a.Ws.Repos {
-		if rel, ok := in(r.Root, p); ok {
-			return r, rel
-		}
+	if r, rel := find(p, func(r *Repo) string { return r.Root }); r != nil {
+		return r, rel
 	}
 	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
 		return nil, ""
 	}
-	for _, r := range md.a.Ws.Repos {
-		if root, err := filepath.EvalSymlinks(r.Root); err == nil {
-			if rel, ok := in(root, real); ok {
-				return r, rel
-			}
-		}
-	}
-	return nil, ""
+	return find(real, func(r *Repo) string {
+		root, _ := filepath.EvalSymlinks(r.Root) // 解不开的是空的：和绝对路径比不出相对路径，跳过
+		return root
+	})
 }
 
 // Markdown 预览里行内代码当路径认（`src/app.go`、`docs/guide.md:12`，ui 的 mdEnv.codeLink）：认不认得看文件在不在，
