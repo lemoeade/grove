@@ -150,7 +150,6 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 		}
 		return c, err
 	}, func(c revCounts, err error) {
-		n, pushed := c.n, c.pushed
 		if r.Gone() {
 			return
 		}
@@ -158,33 +157,10 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 			om.a.Fail(i18n.T("数提交失败"), err)
 			return
 		}
-		b, onBranch := CurrentBranch(r)
-		var msg string
-		switch {
-		case n == 0:
-			msg = i18n.Tf("HEAD 会移到 %s，不会有提交离开。", cm.Short)
-		case onBranch:
-			msg = i18n.Tn("HEAD 和分支 %s 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", b.Name, cm.Short, n)
-		default:
-			msg = i18n.Tn("HEAD 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", cm.Short, n)
-		}
-		if pushed > 0 {
-			msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", pushed)
-		}
-		button := i18n.T("重置")
-		if mode == ResetHard {
-			if k := r.Status.Count - r.Status.Untracked; k > 0 {
-				msg += i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k)
-			}
-			if k := len(c.over); k > 0 {
-				msg += i18n.Tn("还会盖掉 %d 个没跟踪的文件（%s），不能撤销。", k, firstFew(c.over))
-			}
-			button = i18n.T("重置并丢弃改动")
-		}
 		label := i18n.Tf("重置到 %s", cm.Short)
-		ask := om.a.Ask
+		ask, button := om.a.Ask, i18n.T("重置")
 		if mode == ResetHard {
-			ask = om.a.AskDanger
+			ask, button = om.a.AskDanger, i18n.T("重置并丢弃改动")
 		}
 		asked := r.Status
 		check := func(ctx context.Context, root string) error { // 问的时候说了会离开几个提交、丢几处改动：后来又多了的不能跟着没
@@ -193,10 +169,37 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 			}
 			return noNewChanges(ctx, root, asked)
 		}
-		ask(om.a.inRepo(r, mode.ask(cm.Short)), msg, button, func() {
+		ask(om.a.inRepo(r, mode.ask(cm.Short)), resetLoses(r, cm, mode, c), button, func() {
 			om.runChecked(r, label, check, nil, "reset", "-q", mode.Flag(), "--end-of-options", cm.Hash)
 		})
 	})
+}
+
+// resetLoses 是重置的问话里写的：HEAD 挪到哪，哪些提交、改动、文件会没。
+func resetLoses(r *Repo, cm git.Commit, mode ResetMode, c revCounts) string {
+	var msg string
+	b, onBranch := CurrentBranch(r)
+	switch {
+	case c.n == 0:
+		msg = i18n.Tf("HEAD 会移到 %s，不会有提交离开。", cm.Short)
+	case onBranch:
+		msg = i18n.Tn("HEAD 和分支 %s 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", b.Name, cm.Short, c.n)
+	default:
+		msg = i18n.Tn("HEAD 会退到 %s，中间的 %d 个提交只能从 reflog 找回。", cm.Short, c.n)
+	}
+	if c.pushed > 0 {
+		msg += i18n.Tn("其中 %d 个已经推送过，做完要强制推送（Git 菜单 → 强制推送）。", c.pushed)
+	}
+	if mode != ResetHard {
+		return msg
+	}
+	if k := r.Status.Count - r.Status.Untracked; k > 0 {
+		msg += i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k)
+	}
+	if k := len(c.over); k > 0 {
+		msg += i18n.Tn("还会盖掉 %d 个没跟踪的文件（%s），不能撤销。", k, firstFew(c.over))
+	}
+	return msg
 }
 
 // revCounts 是先数再问的那几处（变基、重置、删分支）在后台数出来的提交数。
