@@ -58,6 +58,17 @@ func TestSaveUnencodable(t *testing.T) {
 		t.Fatalf("自动保存：问 %v，提示 %q", a.Win().Confirming() != nil, a.Ws.Toast)
 	}
 	a.W.Shared.Settings.AutoSave = ""
+	// 问着的时候磁盘上被别的程序改了：点了"转成 UTF-8"要再问要不要覆盖，不覆盖就不写
+	a.Ed().Save(d)
+	outside := encodeAs(t, japanese.ShiftJIS, "外から書き換えた"+line+"\n")
+	os.WriteFile(p, outside, 0o644)
+	a.Win().Accept()
+	if got, _ := os.ReadFile(p); a.Win().Confirming() == nil || a.Win().Confirming().Button != "覆盖" || !bytes.Equal(got, outside) {
+		t.Fatalf("问着的时候别处改了：问 %+v，外面改的被盖掉=%v", a.Win().Confirming(), !bytes.Equal(got, outside))
+	}
+	a.Win().Cancel()
+	os.WriteFile(p, saved, 0o644)
+	d.KeepMine()
 	a.Ed().Save(d)
 	a.Win().Accept()
 	if got, _ := os.ReadFile(p); string(got) != "😀新"+line+"\n" || d.Enc != textenc.UTF8 || d.Modified() || a.Ws.Toast != "已按 UTF-8 保存 ja.txt" {

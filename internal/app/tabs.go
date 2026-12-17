@@ -442,8 +442,18 @@ func (em EdMod) askOverwrite(d *docs.Doc, write func()) bool {
 	if d.Kind == docs.SettingsDoc || !d.NeedsOverwrite() {
 		return false
 	}
-	em.a.AskDanger(i18n.Tf("覆盖 %s？", d.Title), i18n.T("这个文件在磁盘上被别的程序改过了，保存会覆盖那些改动。"), i18n.T("覆盖"), write)
+	em.a.AskDanger(i18n.Tf("覆盖 %s？", d.Title), i18n.T("这个文件在磁盘上被别的程序改过了，保存会覆盖那些改动。"), i18n.T("覆盖"), func() {
+		d.KeepMine() // 点的是盖掉现在这一版：write 先格式化、过一会儿才写的，中间又变了要再问
+		write()
+	})
 	return true
+}
+
+// confirmWrite 跑 write；要先问覆不覆盖的（askOverwrite）点了"覆盖"才跑。
+func (em EdMod) confirmWrite(d *docs.Doc, write func()) {
+	if !em.askOverwrite(d, write) {
+		write()
+	}
 }
 
 // saveAndRemove 是关标签问话里的"保存"：存上了才关；磁盘上被别处改过的先问要不要覆盖，不覆盖就不关。
@@ -492,15 +502,17 @@ func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 // askUTF8 是保存时有字按文件的编码写不进去（老编码里的 emoji 之类）：问要不要转成 UTF-8 保存，取消就不保存。
 // 这次没存上（WriteDoc 照样返回错误，关标签、退出那些就停下），点了"转成 UTF-8"才按 UTF-8 写。
 func (em EdMod) askUTF8(d *docs.Doc, ue *docs.UnencodableError) {
+	convert := func() {
+		if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
+			em.a.Fail(i18n.T("保存失败"), err)
+			return
+		}
+		em.a.Ws.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
+		em.repos().refreshSaved(d)
+	}
 	em.a.Ask(i18n.Tn("有 %d 个字 %s 写不了：转成 UTF-8 保存？", ue.N, ue.Enc.Label()),
-		i18n.T("文件会按 UTF-8 重写，git 里会显示整个文件改了；不能撤销。"), i18n.T("转成 UTF-8"), func() {
-			if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
-				em.a.Fail(i18n.T("保存失败"), err)
-				return
-			}
-			em.a.Ws.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
-			em.repos().refreshSaved(d)
-		})
+		i18n.T("文件会按 UTF-8 重写，git 里会显示整个文件改了；不能撤销。"), i18n.T("转成 UTF-8"),
+		func() { em.confirmWrite(d, convert) }) // 问着的时候磁盘上可能又被别的程序改了
 }
 
 // ConvertUTF8 是只读条和编码菜单里的"转成 UTF-8…"：问过之后把不是 UTF-8 的文件按 UTF-8 重写，之后可编辑。
