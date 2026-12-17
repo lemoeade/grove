@@ -243,7 +243,7 @@ setting refreshes them:
   ([ui.md](ui.md#when-the-window-is-rebuilt)).
 - Emoji shortcodes: see `internal/emoji` above.
 - Links:
-  - `LinkMenu` (`mdPane.linkMenu` in `ui/mdlinks.go`): Open Link and Copy Link, plus Copy Path and Show in Finder for
+  - `LinkMenu` (`mdPane.linkMenu` in `ui/mdlinks.go`): Open Link and Copy Link, plus Copy Path and Reveal in Finder for
     local files, followed by editing items for the selected text.
   - `Preview` (`mdLinkPreview`): resting on a link to a local file shows its path within the repository (written as
     `~/…` outside a repository), or says if it can't be found. gmd asks for it when it builds a link: `mdLinkRawPath`

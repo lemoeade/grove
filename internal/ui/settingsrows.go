@@ -222,7 +222,7 @@ func termdField(f settingField, win *app.Window, term app.TermMod) {
 	})
 }
 
-// localHistoryRow 是“本地历史保留”：几天，下面一行灰字——现在占多少、几个文件（后台算），和“在访达中显示”。
+// localHistoryRow 是“本地历史保留”：几天，下面一行灰字——现在占多少、几个文件（后台算），和“在 Finder 中显示”。
 func localHistoryRow(t settingsTable, host *app.Host, hist app.HistMod) settingRow {
 	r := t.pick(pageEditor, "本地历史保留", "", "historyDays", nil, func(v string) string { return i18n.Tf("%s 天", v) })
 	days := r.Draw
@@ -239,7 +239,7 @@ func localHistoryRow(t settingsTable, host *app.Host, hist app.HistMod) settingR
 				}
 				return i18n.Tn("现在 %s · %d 个文件", docs.HumanSize(b), n)
 			})).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
-			linkButton(i18n.T("在访达中显示"), i18n.T("本地历史的目录")).OnClick(func() {
+			linkButton(i18n.T("在 Finder 中显示"), i18n.T("本地历史的目录")).OnClick(func() {
 				if d := hist.LocalHistDir(); d != "" {
 					host.InFinder(d)
 				}

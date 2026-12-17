@@ -103,7 +103,7 @@ func TestMarkdownRichPreview(t *testing.T) {
 	if want := filepath.Join(root, "docs", "other.md"); copied != want {
 		t.Fatalf("复制的路径 %q，要 %q", copied, want)
 	}
-	mustRightClick(t, tt, "另一篇", "在访达中显示")
+	mustRightClick(t, tt, "另一篇", "在 Finder 中显示")
 	if len(shown) != 1 || shown[0] != filepath.Join(root, "docs", "other.md") {
 		t.Fatalf("在访达中显示了 %q", shown)
 	}

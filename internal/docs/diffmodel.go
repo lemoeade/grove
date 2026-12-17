@@ -23,7 +23,7 @@ type DiffView interface {
 // DiffModel 是一个 Diff 标签的模型。
 type DiffModel struct {
 	Old, New *text.Buffer
-	// Unified 是排成统一的一栏（ui 的 diffLook 按设置定：设置里的统一，或者一边是空的）。
+	// Unified 是排成统一的一栏（ui 按设置定：设置里的统一，或者一边是空的）。
 	Unified bool
 	// Trim 是忽略行首行尾空白（ui 每帧按设置填，和 ged 的一样）；没画过时是 false。
 	Trim bool

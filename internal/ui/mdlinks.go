@@ -87,7 +87,7 @@ func mdLinkPath(d *docs.Doc, u string) (string, bool) {
 	return filepath.Clean(p), true
 }
 
-// linkMenu 是链接 u 的右键菜单：打开、复制链接；本地文件还有复制路径、在访达中显示；后面是选中文字的拷贝、全选。
+// linkMenu 是链接 u 的右键菜单：打开、复制链接；本地文件还有复制路径、在 Finder 中显示；后面是选中文字的拷贝、全选。
 func (m *mdPane) linkMenu(wm *wui.Menu, u string) {
 	mn := &wuiMenu{m: wm, h: m.h}
 	mn.Item(i18n.T("打开链接")).Do(func() { m.md.MarkdownLink(m.d, u) })
@@ -95,9 +95,9 @@ func (m *mdPane) linkMenu(wm *wui.Menu, u string) {
 	if p, ok := mdLinkPath(m.d, u); ok {
 		_, err := os.Stat(p)
 		mn.Item(i18n.T("复制路径")).Do(func() { m.win.Proc.CopyText(p) })
-		mn.Item(i18n.T("在访达中显示")).Disabled(err != nil).Do(func() {
+		mn.Item(i18n.T("在 Finder 中显示")).Disabled(err != nil).Do(func() {
 			if err := m.win.Hooks().ShowPath(p); err != nil {
-				m.acts.Fail(i18n.T("在访达中显示失败"), err)
+				m.acts.Fail(i18n.T("没能在 Finder 中显示"), err)
 			}
 		})
 	}

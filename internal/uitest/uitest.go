@@ -212,7 +212,7 @@ func Unified(a *app.App) bool { return a.W.Lay.Unified }
 // SetUnified 切 diff 统一视图 / 左右对照。
 func SetUnified(a *app.App, on bool) { a.W.Lay.Unified = on }
 
-// DiffUnified 是 Diff 标签 d 这一帧排成统一的一栏（diffLook 定的）。
+// DiffUnified 是 Diff 标签 d 这一帧排成统一的一栏。
 func DiffUnified(d *docs.Doc) bool { return d != nil && d.DiffModel != nil && d.DiffModel.Unified }
 
 // DiffEditable 是 Diff 标签 d 在就地编辑（新的一边接着文件标签的缓冲区）。
