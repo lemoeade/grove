@@ -39,6 +39,7 @@ func (m *mdPane) env(prep func() *mdprep.Doc, depth int, align style.Alignment) 
 		Preview:  m.linkTip,
 		CodeLink: m.codeLink, CodeLinkVer: m.linkVer.Get,
 		CodeBlock: e.codeBlock, Block: e.block,
+		Original: func(md string) string { return prep().Restore(md) },
 	}
 	e.o = o
 	m.renderHooks(o)

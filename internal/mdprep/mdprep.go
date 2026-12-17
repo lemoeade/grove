@@ -54,6 +54,8 @@ type Region struct {
 	Tag  string
 	Open string
 	Body string
+
+	first, last string // 换成围栏的那两行原来写的：见 Restore
 }
 
 // Opener 是容器的开标签那个 HTML 块里写的。
@@ -104,6 +106,7 @@ type Doc struct {
 	// Footnotes 是有脚注定义（[^x]: …）：分块画时脚注编号和跳转会断，有它就不分块
 	Footnotes bool
 
+	raw string // 整理之前的源码
 	// token 是随机的口令，写在每个换出来的围栏后面：正文里自己写的 ```grove-region 0（引用块、列表里的，反斜杠转义的）
 	// 冒充不了真的。没有 Region 时为空
 	token string
@@ -111,15 +114,42 @@ type Doc struct {
 
 // Region 返回围栏代码块 info / code 对应的那一段；不是整理出来的返回 nil。
 func (d *Doc) Region(info, code string) *Region {
+	if r := d.named(info); r != nil && r.Code == normalizeLF(code) {
+		return r
+	}
+	return nil
+}
+
+// named 是信息串 info 说的那一段，没有是 nil。
+func (d *Doc) named(info string) *Region {
 	f := strings.Fields(info)
 	if d == nil || len(f) != 3 || f[0] != Lang || f[2] != d.token {
 		return nil
 	}
 	n, err := strconv.Atoi(f[1])
-	if err != nil || n < 0 || n >= len(d.Regions) || d.Regions[n].Code != normalizeLF(code) {
+	if err != nil || n < 0 || n >= len(d.Regions) {
 		return nil
 	}
 	return &d.Regions[n]
+}
+
+// Restore 把 Src 或其中的一截（整段整段的）换回源码里写的，复制时用：围栏换回原来的两行。整份的就是原来的源码。
+func (d *Doc) Restore(src string) string {
+	if d == nil || len(d.Regions) == 0 && src != d.Src {
+		return src
+	}
+	if src == d.Src {
+		return d.raw
+	}
+	s := scanner{lines: strings.SplitAfter(src, "\n")}
+	for i, ln := range s.lines {
+		_, info := fenceLine(ln)
+		if r := d.named(info); r != nil && i+r.Lines <= len(s.lines) {
+			s.replace(i, r.first)
+			s.replace(i+r.Lines-1, r.last)
+		}
+	}
+	return strings.Join(s.lines, "")
 }
 
 // normalizeLF 把 \r\n 和单独的 \r 统一成 \n：解析器给的代码块内容是这样的。
@@ -167,7 +197,7 @@ func (d *Doc) WithDefs(s string) string {
 // 预览才认得出那些块还是原来的。没有要整理的地方时 Src 就是 src。
 func (d *Doc) Next(src string) *Doc {
 	s := scanner{lines: strings.SplitAfter(src, "\n"), one: parser.New(parser.Default)}
-	next := &Doc{Src: src}
+	next := &Doc{Src: src, raw: src}
 	start := 0
 	if r, ok := frontMatter(s.lines); ok {
 		next.Regions = append(next.Regions, r)
@@ -181,10 +211,11 @@ func (d *Doc) Next(src string) *Doc {
 		if d != nil && d.token != "" && !strings.Contains(src, d.token) {
 			next.token = d.token
 		}
-		for i, r := range next.Regions {
+		for i := range next.Regions {
+			r := &next.Regions[i]
 			fence := fenceFor(r.Code)
-			s.replace(r.Line, fence+Lang+" "+strconv.Itoa(i)+" "+next.token)
-			s.replace(r.Line+r.Lines-1, fence)
+			r.first = s.replace(r.Line, fence+Lang+" "+strconv.Itoa(i)+" "+next.token)
+			r.last = s.replace(r.Line+r.Lines-1, fence)
 		}
 		next.Src = strings.Join(s.lines, "")
 	}
@@ -348,10 +379,12 @@ func (s *scanner) defs(rs []Region) (defs map[string]string, footnotes bool) {
 	return defs, footnotes
 }
 
-// replace 把第 i 行换成 text，换行照旧。
-func (s *scanner) replace(i int, text string) {
+// replace 把第 i 行换成 text，换行照旧；返回原来的（不带换行）。
+func (s *scanner) replace(i int, text string) string {
 	ln := s.lines[i]
-	s.lines[i] = text + ln[len(strings.TrimRight(ln, "\r\n")):]
+	old := strings.TrimRight(ln, "\r\n")
+	s.lines[i] = text + ln[len(old):]
+	return old
 }
 
 // frontMatter 认第一行起的 front matter。

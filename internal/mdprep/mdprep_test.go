@@ -109,6 +109,23 @@ func TestDefsFootnotes(t *testing.T) {
 	}
 }
 
+// Restore 把围栏换回原来的开头、结尾那两行：整份的、其中一截的，CRLF 的也是。
+func TestRestore(t *testing.T) {
+	src := "---\r\ntitle: 题\r\n---\r\n\r\n甲 :tada:\r\n\r\n<details open>\r\n<summary>x</summary>\r\n\r\n````\r\n```\r\n````\r\n\r\n</details>  \r\n\r\n乙"
+	d := prepare(src)
+	if got := d.Restore(d.Src); len(d.Regions) != 2 || got != src {
+		t.Errorf("整份 %d 段：%q，应为 %q", len(d.Regions), got, src)
+	}
+	at := func(s string) int { return strings.Index(s, "甲") }
+	want := strings.Replace(src[at(src):], ":tada:", "🎉", 1)
+	if got := d.Restore(d.Src[at(d.Src):]); got != want {
+		t.Errorf("一截：%q，应为 %q", got, want)
+	}
+	if got := (*Doc)(nil).Restore("x"); got != "x" {
+		t.Errorf("还没整理过：%q", got)
+	}
+}
+
 // 单独解析的一截只接上它用到的定义：名字不分大小写、可以断在两行，地址写在下一行的写成一行，重名的算头一条；
 // [注意]: 后面跟着一句话的不是定义。
 func TestWithDefs(t *testing.T) {

@@ -48,7 +48,8 @@ Main files:
   completing any emphasis, code or link syntax that was cut off. Parts at the ends of the selection that the view
   doesn't know (text built by the `Block` / `CodeBlock` hooks: front matter, images not yet loaded) have no source it
   can place and are left out rather than turning the copy into plain text; an alert's title, which gmd writes itself, is
-  noted with `lineTitle` and copies as the alert's `> [!NOTE]` line.
+  noted with `lineTitle` and copies as the alert's `> [!NOTE]` line. `Options.Original` (`mdprep.Doc.Restore`) puts back
+  the lines that preprocessing replaced with region fences.
 - `alert_icons.go`: Octicons icons for GitHub alerts (Note, Tip…).
 
 `ShareSelection`: when the view is embedded in another selectable container (the body of a `<details>`, a chunk of a large file, a table cell), it shares the selection with the outer container and is no longer Selectable itself or handles copy.

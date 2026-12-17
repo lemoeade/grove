@@ -326,3 +326,21 @@ func TestMarkdownChunkRefs(t *testing.T) {
 		t.Errorf("[#0][pr0] 没认成链接：%q", tt.Texts())
 	}
 }
+
+// 复制为 Markdown 是源码原来的样子：front matter、收着的 <details> 夹在选中的两头中间，没选中字时是整篇，都不带换上去的围栏。
+func TestMarkdownCopyRegions(t *testing.T) {
+	src := "---\ntitle: 题\n---\n\n开头\n\n<details>\n<summary>折叠</summary>\n\n里面 **字**\n\n</details>\n\n结尾\n"
+	_, tt, _, _ := openPreview(t, "c.md", src, "结尾")
+	mustRightClick(t, tt, "开头", "复制为 Markdown")
+	if got := tt.Clipboard(); got != src {
+		t.Errorf("整篇复制成\n%q\n应为\n%q", got, src)
+	}
+	rc, _ := tt.Find("开头")
+	tt.ClickAt(rc.X+4, rc.Y+rc.H/2)
+	tt.Command("selectAll")
+	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
+	want := strings.TrimSuffix(src[strings.Index(src, "开头"):], "\n")
+	if got := tt.Clipboard(); got != want {
+		t.Errorf("全选复制成\n%q\n应为\n%q", got, want)
+	}
+}
