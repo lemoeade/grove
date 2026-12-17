@@ -13,6 +13,7 @@ var explains = []struct {
 	re   *regexp.Regexp
 	text string
 }{
+	{regexp.MustCompile(`\(stale info\)`), "远程分支在上次抓取之后又变了：先抓取，看一眼再试。"}, // --force-with-lease 没对上
 	{regexp.MustCompile(`fetch first|non-fast-forward|! \[rejected\]`), "远程有本地没有的提交：先拉取（或变基到远程）再推送。"},
 	{regexp.MustCompile(`Authentication failed for|could not read Username|could not read Password|Invalid username or (?:token|password)`),
 		"凭据没给或不对；HTTPS 远程要的是访问令牌，不是网站密码。"},

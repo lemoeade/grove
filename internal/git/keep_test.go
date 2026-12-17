@@ -20,6 +20,7 @@ func TestExplain(t *testing.T) {
 	cases := []struct{ out, want string }{
 		{"To github.com:o/r.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:o/r.git'", "先拉取"},
 		{" ! [rejected]        main -> main (non-fast-forward)", "先拉取"},
+		{" ! [rejected]        main -> main (stale info)", "先抓取"},
 		{"remote: Invalid username or token. Password authentication is not supported for Git operations.\nfatal: Authentication failed for 'https://github.com/o/r.git/'", "访问令牌"},
 		{"fatal: could not read Username for 'https://github.com': terminal prompts disabled", "访问令牌"},
 		{"git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", "SSH 密钥"},

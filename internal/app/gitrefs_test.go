@@ -132,10 +132,15 @@ func TestDeleteBranch(t *testing.T) {
 	})
 }
 
-// 删远程分支：git push origin --delete，本地同名分支留着。
+// 删远程分支：git push origin --delete，本地同名分支留着。上次抓取之后别人又推了就不删：问话里没算他的提交。
 func TestDeleteRemoteBranch(t *testing.T) {
 	repo, bare := refsRepo(t)
 	repo.Git("push", "-q", "-u", "origin", "feature")
+	other := testutil.NewRepo(t, "other")
+	other.Git("fetch", "-q", bare, "feature")
+	other.Git("reset", "-q", "--hard", "FETCH_HEAD")
+	other.Git("commit", "-q", "--allow-empty", "-m", "别人的")
+	other.Git("push", "-q", bare, "HEAD:feature")
 	a, r, wait := dailyApp(t, repo)
 	a.Ops().DeleteRemoteBranch(r, branchNamed(t, r, "origin/feature"))
 	c := confirm(t, a, wait, "删除远程分支 origin/feature？")
@@ -143,6 +148,20 @@ func TestDeleteRemoteBranch(t *testing.T) {
 		if !strings.Contains(c.Message, want) {
 			t.Errorf("问话没有 %q: %q", want, c.Message)
 		}
+	}
+	wait("删远程分支", idle(r))
+	if got := testutil.GitOut(t, bare, "log", "-1", "--format=%s", "feature"); got != "别人的" {
+		t.Fatalf("别人刚推的也删了：%q", got)
+	}
+	if al := a.Win().AlertShown(); al.Msg != "远程分支在上次抓取之后又变了：先抓取，看一眼再试。" {
+		t.Fatalf("该说为什么没删：%+v", al)
+	}
+	a.Win().Dismiss(a.Win().Alerting())
+	repo.Git("fetch", "-q")
+	refresh(a, r, wait)
+	a.Ops().DeleteRemoteBranch(r, branchNamed(t, r, "origin/feature"))
+	if c := confirm(t, a, wait, "删除远程分支 origin/feature？"); !strings.Contains(c.Message, "上面有 2 个提交") {
+		t.Errorf("问话 %q", c.Message)
 	}
 	wait("删远程分支", func() bool {
 		return idle(r)() && !slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "origin/feature" })

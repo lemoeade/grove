@@ -2195,6 +2195,7 @@
   "远程名": "Remote name",
   "远程地址": "Remote URL",
   "远程有本地没有的提交：先拉取（或变基到远程）再推送。": "The remote has commits you don't have locally: pull (or rebase onto the remote) before pushing.",
+  "远程分支在上次抓取之后又变了：先抓取，看一眼再试。": "The remote branch has changed since your last fetch: fetch, have a look, then try again.",
   "连不上远程：看看网络和地址。": "Can't reach the remote: check the network and the URL.",
   "连接中…": "Connecting…",
   "退出码 %d": "exit code %d",
