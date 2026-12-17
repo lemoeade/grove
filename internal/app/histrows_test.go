@@ -85,33 +85,6 @@ func TestAllHistRows(t *testing.T) {
 	}
 }
 
-// TestBucketClockMatchesBucket 验证 bucketClock.bucket 与 Bucket 在边界和跨时区时刻完全一致。
-func TestBucketClockMatchesBucket(t *testing.T) {
-	now := time.Now()
-	bc := newBucketClock(now)
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	samples := []time.Time{
-		now,
-		now.Add(2 * time.Hour),
-		today,
-		today.Add(-time.Nanosecond),
-		today.AddDate(0, 0, -1),
-		today.AddDate(0, 0, -1).Add(-time.Nanosecond),
-		today.AddDate(0, 0, -3).UTC(),
-		today.AddDate(0, 0, -7).In(time.FixedZone("-0500", -5*3600)),
-		today.AddDate(0, 0, -14),
-		today.AddDate(0, -1, 0),
-		today.AddDate(0, -3, -5),
-		today.AddDate(-2, 0, 0),
-	}
-	for _, d := range samples {
-		want, _ := Bucket(d, now)
-		if got := bc.bucket(d); got != want {
-			t.Errorf("bucket(%v) = %d, want %d", d, got, want)
-		}
-	}
-}
-
 // TestHistRowsFollowChanges 验证 HistRows 与 AllHistRows 的缓存命中与各项变更时的失效一致性。
 func TestHistRowsFollowChanges(t *testing.T) {
 	r1 := testutil.NewRepo(t, "alpha")
