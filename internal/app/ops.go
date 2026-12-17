@@ -81,7 +81,11 @@ func (om OpsMod) Unstage(r *Repo, paths ...string) {
 		}
 	}
 	om.git().markGitAfter(r, paths)
-	om.RunOp(r, i18n.T("取消暂存"), onPaths(paths, "restore", "--staged")...)
+	args := []string{"restore", "--staged"}
+	if r.Extra.Head == "" { // 还没有提交：restore 要一个 HEAD 来比，会失败
+		args = []string{"reset", "-q"}
+	}
+	om.RunOp(r, i18n.T("取消暂存"), onPaths(paths, args...)...)
 }
 
 // StageAll 暂存全部，包括未跟踪的。有冲突的文件时先问：暂存会把它们（连同冲突标记）标成已解决。
