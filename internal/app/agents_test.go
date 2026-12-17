@@ -1,7 +1,10 @@
 package app
 
 import (
+	"hash/maphash"
 	"io"
+	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -282,4 +285,33 @@ func TestParseShellPGIDs(t *testing.T) {
 	if fg := foregroundJobs(nil); fg != nil {
 		t.Fatalf("foregroundJobs(nil) = %v, want nil", fg)
 	}
+}
+
+// 终端的指纹：有输出就变，没输出不变；滚上去看的时候连回滚一起算，新的输出照样认得出。
+func TestScreenSig(t *testing.T) {
+	in, out := net.Pipe()
+	t.Cleanup(func() { out.Close() })
+	term, err := terminal.New(terminal.Options{Conn: in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { term.Close() })
+	seed := maphash.MakeSeed()
+	changes := func(what string, all bool) {
+		t.Helper()
+		was := screenSig(seed, term)
+		if again := screenSig(seed, term); again != was {
+			t.Errorf("%s：没输出，指纹变了", what)
+		}
+		term.Feed([]byte("more\r\n"))
+		now := screenSig(seed, term)
+		if now.hash == was.hash || now.all != all || was.all != all {
+			t.Errorf("%s：输出了一行，%+v → %+v", what, was, now)
+		}
+	}
+	changes("空屏", false)
+	term.Feed([]byte(strings.Repeat("more\r\n", 200)))
+	changes("屏幕上的字都一样，只有总行数变", false)
+	term.ScrollToRow(3)
+	changes("滚上去了", true)
 }

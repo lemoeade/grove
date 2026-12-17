@@ -347,7 +347,7 @@ func (tm TermMod) stopAgents() {
 type agentSeen struct {
 	job  string
 	run  bool
-	sig  uint64
+	sig  termSig
 	dead bool
 }
 
@@ -384,8 +384,8 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 			s := agentSeen{job: fg[j.pid], dead: reclaimDead && j.local && !pidAlive(j.pid)}
 			agent := matchAgent(names, s.job)
 			if agent && j.term != nil {
-				s.sig = maphash.String(seed, j.term.Text())
-				if old.sig != 0 && s.sig != old.sig {
+				s.sig = screenSig(seed, j.term)
+				if old.sig.hash != 0 && s.sig.all == old.sig.all && s.sig.hash != old.sig.hash {
 					j.p.paneOutput(now)
 				}
 			}
@@ -403,6 +403,29 @@ func (ap *agentPoller) poll(up func(func()), jobsOf func([]int) map[int]string, 
 			up(func() { note(changed) })
 		}
 	}
+}
+
+// termSig 是终端内容的指纹，变了就是有输出；all 不同的两次（用户滚上去、滚回来了）不能比。
+type termSig struct {
+	hash uint64
+	all  bool // 连回滚一起算的
+}
+
+// screenSig 算 t 的指纹。停在底部时有输出屏幕或总行数就会变，只看它们；滚上去了的屏幕不跟着输出变，才把整段回滚读一遍
+// （默认的 10 MB 要 20 ms）。
+func screenSig(seed maphash.Seed, t *terminal.Terminal) termSig {
+	v := t.Viewport()
+	if !v.AtBottom {
+		return termSig{maphash.String(seed, t.Text()), true}
+	}
+	var h maphash.Hash
+	h.SetSeed(seed)
+	maphash.WriteComparable(&h, v.Total)
+	for y := range v.Rows {
+		h.WriteString(t.RowText(y))
+		h.WriteByte('\n')
+	}
+	return termSig{hash: h.Sum64()}
 }
 
 // noteAgents 记下后台读到的（主线程）：前台的命令、运行从什么时候起，停下来了而用户没在看的记成等你；顺手按现在的格和名单换一次表。
