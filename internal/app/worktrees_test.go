@@ -241,6 +241,21 @@ func TestWorktreeOps(t *testing.T) {
 		t.Errorf("分支还在：%q", got)
 	}
 
+	// 从一个有同名标签的分支新建
+	m.Git("tag", "free")
+	a.Wt().NewWorktree(r)
+	a.Wt().WtDlg().Name, a.Wt().WtDlg().OpenAfter = "from-free", false
+	a.Wt().WtSetBase("free")
+	a.Wt().WtDirFollow()
+	fromDir := a.Wt().WtDlg().Dir
+	a.Wt().CreateWorktree()
+	wait("从 free 新建", idle(r))
+	if a.Win().Alerting() != nil || len(r.Wt.List) != 1 {
+		t.Fatalf("从 free 新建：%q %+v", a.Win().AlertShown().Msg, r.Wt.List)
+	}
+	m.Git("worktree", "remove", fromDir)
+	refresh(a, r, wait)
+
 	// 检出已有的分支，不打开
 	a.Wt().NewWorktree(r)
 	a.Wt().WtDlg().NewBranch, a.Wt().WtDlg().Existing, a.Wt().WtDlg().OpenAfter = false, "free", false

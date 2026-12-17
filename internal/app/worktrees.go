@@ -372,7 +372,7 @@ func (wm WtMod) CreateWorktree() {
 	if d.NewBranch {
 		args = append(args, "-b", branch, "--end-of-options", dir)
 		if d.Base != "" {
-			args = append(args, d.Base)
+			args = append(args, "refs/heads/"+d.Base) // 有同名的标签时短名字 git 不肯：ambiguous object name
 		}
 	} else {
 		args = append(args, "--end-of-options", dir, branch)

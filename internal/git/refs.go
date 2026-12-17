@@ -24,6 +24,7 @@ type Branch struct {
 	Push     string // 当前分支推到哪（origin/main），和上游可以不是一个；别的分支为空，git 会拒绝推的也为空
 	Hash     string
 	Date     time.Time
+	Tagged   bool   // 有同名的标签（ReadRefresh 填的）：短名字 git 先认成那个标签
 	Worktree string // 检出在哪个工作树（绝对路径）；没在任何地方检出为空，在 root 自己这里检出就是 root 的路径
 }
 
@@ -119,12 +120,12 @@ type Tag struct {
 	Annotated bool
 }
 
-// MaxTags 是最多读几个标签（新的在前）。
+// MaxTags 是 ReadRefresh 最多留几个标签（新的在前）。
 const MaxTags = 200
 
-// ReadTags 列出标签，新的在前，最多 MaxTags 个。名字用完整的 %(refname)，同 refFormat。
+// ReadTags 列出标签，新的在前。名字用完整的 %(refname)，同 refFormat。
 func ReadTags(ctx context.Context, root string) ([]Tag, error) {
-	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-creatordate", "--count="+strconv.Itoa(MaxTags),
+	out, err := RunCtx(ctx, root, "for-each-ref", "--sort=-creatordate",
 		"--format=%(refname)%00%(objectname)%00%(*objectname)%00%(creatordate:unix)%00%(objecttype)%00", "refs/tags")
 	if err != nil {
 		return nil, err
@@ -134,6 +135,17 @@ func ReadTags(ctx context.Context, root string) ([]Tag, error) {
 		ts = append(ts, Tag{Name: strings.TrimPrefix(f[0], "refs/tags/"), Hash: cmp.Or(f[2], f[1]), Date: unixTime(f[3]), Annotated: f[4] == "tag"})
 	}
 	return ts, nil
+}
+
+// markTagged 在 branches 里标出有同名标签的。
+func markTagged(branches []Branch, tags []Tag) {
+	names := make(map[string]bool, len(tags))
+	for _, t := range tags {
+		names[t.Name] = true
+	}
+	for i := range branches {
+		branches[i].Tagged = names[branches[i].Name]
+	}
 }
 
 // Remote 是一个远程：名字和抓取地址；推送地址和抓取的不一样时是 Push，一样时为空。

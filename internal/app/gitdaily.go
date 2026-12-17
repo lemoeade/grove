@@ -28,8 +28,7 @@ func CurrentBranch(r *Repo) (b git.Branch, ok bool) {
 // branchRev 是合并、变基时交给 git 的分支 b：有同名的标签（远程分支还有同名的本地分支）时，短名字 git 先认成那个，
 // 会合并、变基到别的提交上，得写成 heads/b、remotes/b。平时用短名字：它会写进合并提交的信息和冲突标记。
 func branchRev(r *Repo, b git.Branch) string {
-	taken := slices.ContainsFunc(r.Tags, func(t git.Tag) bool { return t.Name == b.Name }) ||
-		b.Remote && slices.ContainsFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Name == b.Name })
+	taken := slices.ContainsFunc(r.Branches, func(x git.Branch) bool { return x.Name == b.Name && (x.Tagged || b.Remote && !x.Remote) })
 	switch {
 	case !taken:
 		return b.Name

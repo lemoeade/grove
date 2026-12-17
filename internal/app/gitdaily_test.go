@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,11 +114,22 @@ func TestMergeBranch(t *testing.T) {
 	repo.Write("f.txt", "1\nM\n3\n")
 	repo.Commit("main change")
 	repo.Git("tag", "side", "ff") // 有同名的标签：git 先认标签，合并的还得是分支
+	newer := []string{"fetch", "-q", "."}
+	for i := range git.MaxTags { // 比它新的标签有一大堆，标签菜单里列不到它
+		newer = append(newer, fmt.Sprintf("HEAD:refs/tags/a%03d", i))
+	}
+	repo.Git(newer...)
 	refresh(a, r, wait)
+	if slices.ContainsFunc(r.Tags, func(t git.Tag) bool { return t.Name == "side" }) {
+		t.Fatal("要的是列不到的标签")
+	}
 	a.Ops().Merge(r, branchNamed(t, r, "side"))
 	wait("合并 side", idle(r))
 	if parents := strings.Fields(repo.Git("log", "-1", "--format=%P")); len(parents) != 2 {
 		t.Fatalf("两边都有提交应生成合并提交：父提交 %v", parents)
+	}
+	if got := repo.Git("log", "-1", "--format=%s"); got != "Merge branch 'heads/side'" {
+		t.Errorf("合并提交的标题 %q", got)
 	}
 
 	a.Ops().Merge(r, branchNamed(t, r, "clash"))
