@@ -99,7 +99,6 @@ type diffState struct {
 	actions, unified, full, trim, editing bool
 	sel                                   text.DiffLineRange
 	picked                                bool
-	font                                  wui.Font
 	label, whitespace, indent             string
 	tab                                   int
 	sticky, wrap                          bool

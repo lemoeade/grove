@@ -195,12 +195,12 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 		}
 		wui.Box().Style(s.Grow(1))
 		wui.Show(func() bool { return over.Get() || sel != nil && sel() }, func() {
-			textButtonOn(i18n.T("改…"), i18n.T("按下新的快捷键"), on, func() { k.record(it.id) })
+			textButtonOn(i18n.T("改…"), i18n.T("按下新的快捷键"), on, nil, func() { k.record(it.id) })
 			if it.keys != "" {
 				rowButton(iconClose, i18n.T("去掉快捷键"), i18n.T("去掉快捷键"), func() { k.bind(cmd, 0, 0) })
 			}
 			if it.custom {
-				textButtonOn(i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(k.act.Keys().DefaultKeys(cmd), "—")), on, func() {
+				textButtonOn(i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(k.act.Keys().DefaultKeys(cmd), "—")), on, nil, func() {
 					k.act.ResetKeybinding(cmd)
 					k.update(func() {})
 				})

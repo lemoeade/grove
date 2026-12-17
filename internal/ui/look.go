@@ -42,14 +42,9 @@ var (
 	vsLineLight, vsLineDark     = style.Hex("#f0f1f2"), style.Hex("#2a2b2c")
 )
 
-// vsActiveLine 是当前标签顶上、底栏当前标题底下那道线（tab.activeBorderTop、panelTitle.activeBorder）：浅色是黑的，
-// 深色不照 2026 的 #3994BC（蓝），用正文色 #BFBFBF，和视图切换那道线一样是中性的。
+// vsActiveLine 是当前标签顶上、底栏当前标题底下、视图切换（活动栏）当前那个底下的线（tab.activeBorderTop、
+// panelTitle.activeBorder、activityBarTop.activeBorder）：浅色是黑的，深色不照 2026 的 #3994BC（蓝），用正文色 #BFBFBF。
 func vsActiveLine(t *wui.Theme) style.Color {
-	return pick(t, style.Hex("#000000"), style.Hex("#bfbfbf"))
-}
-
-// vsActivityLine 是视图切换（活动栏）当前那个底下的线（activityBarTop.activeBorder）：浅色黑、深色是正文色。
-func vsActivityLine(t *wui.Theme) style.Color {
 	return pick(t, style.Hex("#000000"), style.Hex("#bfbfbf"))
 }
 

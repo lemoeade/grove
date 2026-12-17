@@ -99,7 +99,7 @@ func newListLook(set *workspace.Settings, radius float32) *listLook {
 	return &listLook{solid: set.SolidSelection, radius: radius}
 }
 
-// style 给列表 l 套上行的样子：圆角、悬停、选中块。hover 为假时不画悬停的底（命令面板：选中跟着鼠标走，悬停就是选中）。
+// lookList 给列表 l 套上行的样子：圆角、悬停、选中块。hover 为假时不画悬停的底（命令面板：选中跟着鼠标走，悬停就是选中）。
 func lookList[T any, K comparable](lk *listLook, l *wui.ListElement[T, K], hover bool) *wui.ListElement[T, K] {
 	lk.el = l.Element
 	over, chosen := softFills(theme()).hover, s.Transparent // 选中的行悬停时还是选中的样子
@@ -221,7 +221,7 @@ func softAlpha(t *wui.Theme) float32 {
 // 活动选中是强调色 softAlpha。深色主题里 mygo 的 SurfaceHover 和淡底的选中几乎一样亮，所以悬停也换掉。
 func softFills(t *wui.Theme) (f struct{ hover, inactive, active s.Color }) {
 	if vscode() { // VS Code 2026 的列表全是中性的灰：list.hoverBackground、inactiveSelectionBackground、activeSelectionBackground；
-		// 活动选中另外描一道 focusBorder 的框（rowAt）
+		// 活动选中不另描 focusBorder 的框
 		f.hover = pick(t, s.RGBA(0, 0, 0, 0x14/255.0), s.RGBA(255, 255, 255, 0x14/255.0))
 		f.inactive = pick(t, s.Hex("#dadada").Alpha(0x99/255.0), s.Hex("#2c2d2e"))
 		f.active = pick(t, s.RGBA(0, 0, 0, 0x25/255.0), s.RGBA(255, 255, 255, 0x22/255.0))

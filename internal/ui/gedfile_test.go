@@ -342,7 +342,7 @@ func TestGedFileMarks(t *testing.T) {
 	if len(sq) != 1 || sq[0].AL != 6 || sq[0].AO != 1 || sq[0].BO != 7 {
 		t.Fatalf("波浪线：%+v", sq)
 	}
-	edHover(uitest.Settings(a), a.LSP().HoverAt, a.LSP().LSPHover, d, at+2)
+	edHover(uitest.Settings(a), a.LSP(), d, at+2)
 	tt.Frame()
 	if uitest.Tip(d) == nil || !tt.HasText("别这样写") {
 		t.Fatalf("停在诊断上的提示：%v %q", uitest.Tip(d), tt.Texts())

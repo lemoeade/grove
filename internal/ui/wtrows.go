@@ -230,7 +230,7 @@ func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 
 // needYouBar 是 Git 栏顶上、所有仓库前面的"需要你"条（高 32，圆角 8，琥珀色 11% 的底）：只在有工作树等你、待审查或可合并时出现。
 // 内容只有工作树名：琥珀点加等你的（半粗琥珀字），眼睛加待审查的、绿勾加可合并的（次要色），放不下的写"+N"；右边是上一个 / 下一个。
-func needYouBar(needsYou func() []app.NeedYou, stepNeedsYou func(d int)) {
+func (p *gitPanel) needYouBar() {
 	type item struct {
 		repo, root, title, path string
 		state                   app.WtState
@@ -238,7 +238,7 @@ func needYouBar(needsYou func() []app.NeedYou, stepNeedsYou func(d int)) {
 	const maxShown = 3
 	t := theme()
 	items := readList(func() []item {
-		ns := needsYou()
+		ns := p.git.NeedsYou()
 		out := make([]item, len(ns))
 		for i, n := range ns {
 			out[i] = item{n.Repo.Name, n.Repo.Root, wtTitle(n.Wt), n.Wt.Path, n.State}
@@ -247,7 +247,7 @@ func needYouBar(needsYou func() []app.NeedYou, stepNeedsYou func(d int)) {
 	})
 	shown := wui.NewMemoFunc(func() []item { return items.Get()[:min(len(items.Get()), maxShown)] }, slices.Equal[[]item])
 	step := func(ic *wui.SVG, label string, d int) {
-		squareButton(ic, label, label, smallToolSize, iconRow, nil, func() { stepNeedsYou(d) })
+		squareButton(ic, label, label, smallToolSize, iconRow, nil, func() { p.git.StepNeedsYou(d) })
 	}
 	wui.Show(func() bool { return len(items.Get()) > 0 }, func() {
 		wui.Row().Style(s.Height(32), s.Margin(0, 8, 4, 8), s.Padding(0, 2, 0, 10), s.Gap(8), s.Radius(8), s.Align(s.Center),

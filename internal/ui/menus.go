@@ -931,7 +931,7 @@ func (c *ctxMenus) stashMenu(m menu, r *app.Repo, s git.Stash) {
 func (c *ctxMenus) tabMenu(m menu, d *docs.Doc) {
 	g := c.ed.GroupOf(d)
 	if g == nil {
-		return // 菜单开着时标签关了（⌘W）：什么也不加，PopMenu.Refresh 见空菜单就关
+		return // 菜单开着时标签关了（⌘W）：什么也不加，空菜单不开
 	}
 	ds, _ := c.ed.GroupDocs(g)
 	m.Item(i18n.T("关闭")).Do(func() {

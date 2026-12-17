@@ -333,7 +333,7 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 			if flat {
 				s.Draw(func(p *wui.Painter, r wui.Rect) {
 					if i == sel.Peek() {
-						p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, vsActivityLine(t), 0)
+						p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, vsActiveLine(t), 0)
 					}
 				})
 				wui.Watch(sel.Get, func(_, _ int) { s.Repaint() })
@@ -622,16 +622,12 @@ func gapLine(b wui.Element, vertical bool) {
 
 // textButton 是一个很小的文字按钮，用在分组标题右边（"全部暂存"这种）：次级色的字，悬停换正文色、一层淡的灰底。
 func textButton(label, tip string, fn func()) wui.Element {
-	return textButtonOn(label, tip, nil, fn)
+	return textButtonOn(label, tip, nil, nil, fn)
 }
 
-// textButtonOn 同 textButton；on（listLook.on）为真时它在选中（强调色）的行上，换成反白的底和字，不然看不清。
-func textButtonOn(label, tip string, on func() bool, fn func()) wui.Element {
-	return textButtonCur(label, tip, on, nil, fn)
-}
-
-// textButtonCur 同 textButtonOn；cur（nil 是从不）为真时它是一排里现在的那个（图片工具条的 适应 / 100%）：灰胶囊、正文色的字。
-func textButtonCur(label, tip string, on, cur func() bool, fn func()) wui.Element {
+// textButtonOn 同 textButton；on（listLook.on，nil 是从不）为真时它在选中（强调色）的行上，换成反白的底和字，不然看不清；
+// cur（nil 是从不）为真时它是一排里现在的那个（图片工具条的 适应 / 100%）：灰胶囊、正文色的字。
+func textButtonOn(label, tip string, on, cur func() bool, fn func()) wui.Element {
 	t := theme()
 	plain := style.Of(style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text), style.Background(toolFill(t, 0.06))))
 	b := wui.Box().Style(style.Padding(1, 6), style.Radius(6), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
