@@ -3,7 +3,9 @@ package app
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -437,14 +439,17 @@ func (wm WtMod) DoRemoveWorktree() {
 		return
 	}
 	r, w := d.Repo, d.Wt
-	remove := func() { wm.removeWorktree(r, w, d.DeleteBranch, false) }
 	if w.Branch != "" {
-		remove()
+		wm.removeWorktree(r, w, d.DeleteBranch, false, nil)
 		return
 	}
+	head := func(ctx context.Context) string { return cmp.Or(git.RevHash(ctx, w.Path, "HEAD"), w.Head) }
+	var counted string // 数的是哪个提交：后台写，数完了主线程才读
 	core.Go(repoScope(wm.a, r), func(ctx context.Context) (int, error) {
-		return git.CountLoose(ctx, r.Root, cmp.Or(git.RevHash(ctx, w.Path, "HEAD"), w.Head))
+		counted = head(ctx)
+		return git.CountLoose(ctx, r.Root, counted)
 	}, func(n int, err error) {
+		remove := func() { wm.removeWorktree(r, w, d.DeleteBranch, false, wtSame(w, counted, head)) }
 		switch {
 		case err != nil:
 			wm.a.Fail(i18n.T("数提交失败"), err)
@@ -458,9 +463,30 @@ func (wm WtMod) DoRemoveWorktree() {
 	})
 }
 
-// removeWorktree 是 git worktree remove。git 因为有改动或锁着不肯时再问一次，点了才 --force；
+// wtSame 是移除工作树之前在后台的核对：look 看到的还是问的时候的 asked。里面可能有 agent 还在干活，问着的时候多出来的
+// 提交、改动用户没看到，不能跟着丢。
+func wtSame(w Worktree, asked string, look func(ctx context.Context) string) func(ctx context.Context, root string) error {
+	return func(ctx context.Context, _ string) error {
+		now := look(ctx)
+		if ctx.Err() != nil {
+			return git.ErrCanceled
+		}
+		if now != asked {
+			return humanErr(i18n.Tf("工作树 %s 里又有了新的提交或改动，这次没做；看一眼再试", w.Name()))
+		}
+		return nil
+	}
+}
+
+// wtLook 是工作树 w 现在的样子（强制移除会丢的）：在哪个提交上、哪些文件有改动（未跟踪的逐个列）。读不了的是空的。
+func wtLook(ctx context.Context, w Worktree) string {
+	out, _ := git.RunCtx(ctx, w.Path, "status", "--porcelain", "--untracked-files=all", "-z")
+	return fmt.Sprintf("%s %x", git.RevHash(ctx, w.Path, "HEAD"), sha256.Sum256(out))
+}
+
+// removeWorktree 是 git worktree remove，跑之前先在后台核对 check（见 wtSame）。git 因为有改动或锁着不肯时再问一次，点了才 --force；
 // 移除了的工作树是工作区里的一段就把那段拿掉、关掉它没改过的文件标签；勾了"同时删除分支"再删分支。
-func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool) {
+func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool, check func(ctx context.Context, root string) error) {
 	args := []string{"worktree", "remove"}
 	if force {
 		args = append(args, "--force")
@@ -471,18 +497,18 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool) {
 	args = append(args, "--end-of-options", w.Path)
 	label := i18n.Tf("移除工作树 %s", w.Name())
 	cmd := opCmdLine(args)
-	wm.ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Done: func(out string, err error) {
+	wm.ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Check: check, Done: func(out string, err error) {
 		switch {
 		case errors.Is(err, git.ErrCanceled):
 			wm.a.Log(r, cmd, canceledText(out, label, nil), true)
 		case err != nil && !force && wtRefused(err):
 			wm.a.Log(r, cmd, logText(out, err), true)
-			if r.Gone() {
-				return
-			}
-			wm.a.AskDanger(i18n.Tf("强制移除工作树 %s？", w.Name()),
-				i18n.Tf("git 不肯移除：%s\n\n强制移除会丢掉它里面未提交的改动和未跟踪的文件，不能撤销。", err.Error()),
-				i18n.T("强制移除"), func() { wm.removeWorktree(r, w, deleteBranch, true) })
+			look := func(ctx context.Context) string { return wtLook(ctx, w) }
+			core.Go(repoScope(wm.a, r), func(ctx context.Context) (string, error) { return look(ctx), nil }, func(asked string, _ error) {
+				wm.a.AskDanger(i18n.Tf("强制移除工作树 %s？", w.Name()),
+					i18n.Tf("git 不肯移除：%s\n\n强制移除会丢掉它里面未提交的改动和未跟踪的文件，不能撤销。", err.Error()),
+					i18n.T("强制移除"), func() { wm.removeWorktree(r, w, deleteBranch, true, wtSame(w, asked, look)) })
+			})
 		case err != nil:
 			wm.a.Log(r, cmd, logText(out, err), true)
 			if !r.Gone() {
@@ -504,9 +530,10 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool) {
 
 // wtRefused 是 git worktree remove 因为有改动、未跟踪的文件或锁着而不肯（加 --force 就行）。
 func wtRefused(err error) bool {
+	var ours humanErr // wtSame 说的，里面带着工作树的名字
 	msg := err.Error()
-	return strings.Contains(msg, "--force") || strings.Contains(msg, "-f -f") || strings.Contains(msg, "locked") ||
-		strings.Contains(msg, "modified or untracked")
+	return !errors.As(err, &ours) && (strings.Contains(msg, "--force") || strings.Contains(msg, "-f -f") || strings.Contains(msg, "locked") ||
+		strings.Contains(msg, "modified or untracked"))
 }
 
 // dropWorktreeRepo 是移除了的工作树在工作区里的那一段：拿掉，关掉它没改过的文件标签（改过的留着，保存会报错）。

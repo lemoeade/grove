@@ -632,7 +632,9 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   and Remove dialogs close as soon as their worktree is no longer in the repository's list (`WtMod.WtGone`, e.g. removed
   from a terminal or another window), and confirming then runs nothing: git would fail, and Remove would go on to offer
   "Force Remove". Removing a worktree whose HEAD is detached asks again when commits on it are on no branch or tag
-  (`git.CountLoose`): its reflog goes with it. Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
+  (`git.CountLoose`): its reflog goes with it. An agent may still be working in there, so after either question
+  (those commits, Force Remove) `wtSame` first checks in the background that the worktree is on the same commit with the
+  same changed files as when it was asked; otherwise nothing is removed. Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
   and only after confirmation runs `worktree prune -v`.
 
 #### Watching
