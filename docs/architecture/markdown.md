@@ -40,7 +40,8 @@ Main files:
   `htmlrender.go` makes the elements of block flow, lists, `<pre>` and `<details>`, `htmlinline.go` those of inline
   content, `htmlflexgrid.go`, `htmltable.go` and `htmlimage.go` the rest (see [HTML blocks](#html-blocks) below).
 - `blocks.go`: `ViewBlocks`, which also returns the view's top-level blocks (`Blocks`: their place in the source, their
-  bounds, and the heading with a given slug), for jumping and synchronized scrolling.
+  bounds, and the headings), for jumping and synchronized scrolling; `Slugs`, the `#name` of every heading, numbered as
+  on GitHub when a heading repeats (`#added`, `#added-1`, …).
 - `copy.go`: selection and copying. Copying as text puts a blank line between paragraphs, code blocks and tight lists
   line by line, and table cells separated by Tab; a run of parts built by a nested `ShareSelection` view (a `<details>`
   body, a chunk) copies as that view copies it, with its own separators, and counts as one of this view's blocks. "Copy
@@ -262,9 +263,9 @@ Clicking a `#heading` link sets `Doc.Anchor` (`SeekHeading`); clicking an item i
 editor alongside, sets `Doc.AnchorLine` (1-based, `SeekLine`). `mdPane.seek` serves both on the next beat by scrolling the
 block to the top of the view:
 
-- A line is looked up among the laid-out top-level blocks (`mdView.laidBlocks`), a heading by its slug in the chunks on
-  screen and in the nested views (open `<details>`), then among the slugs of the chunks that aren't laid out
-  (`mdChunk.slugs`).
+- A line is looked up among the laid-out top-level blocks (`mdView.laidBlocks`), a heading by its slug among the
+  headings of the document (`mdChunk.headings`; a chunked one is numbered as a whole, in `mdSplit`), then in the nested
+  views (open `<details>`), which number their own headings.
 - When the target isn't laid out yet, the list first scrolls to its chunk (`mdPane.jump`) and a frame loop tries again on
   the following frames, at most `mdSeekTries` (8) times.
 - Space below the content (`mdPane.tail`): like the editor's `scrollBeyondLastLine` (ged's `Diff.tail`), a document

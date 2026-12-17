@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -86,7 +87,8 @@ func (e *mdEnv) em(v float32) float32 { return mdEm(e.th, v) }
 func (e *mdEnv) block(doc *parser.Document, i int) bool {
 	b := doc.Block(i)
 	if e.chunk != nil && b.Parent == 0 {
-		e.marks(e.chunk, gmd.Here(), b.Kind == parser.Heading)
+		linked := b.Kind == parser.Heading && markdown.Slug(parser.PlainText(doc.Inlines(i))) != "" // 只有标点、emoji 的没有名字
+		e.marks(e.chunk, gmd.Here(), linked)
 	}
 	switch b.Kind {
 	case parser.Paragraph:

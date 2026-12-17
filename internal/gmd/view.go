@@ -832,17 +832,13 @@ func linkAllowed(dest string) bool {
 	return wui.SafeToOpen(dest)
 }
 
-// headingNamed 是 slug 为 name 的标题（GitHub 的算法），没有是 -1。
+// headingNamed 是 #name 指着的标题（见 Slugs），没有是 -1。
 func (st *viewState) headingNamed(name string) int {
-	d := st.doc
-	if d == nil {
+	if st.doc == nil {
 		return -1
 	}
-	name = strings.ToLower(name)
-	for i := 1; i < d.Len(); i++ {
-		if d.Block(i).Kind == parser.Heading && markdown.Slug(parser.PlainText(d.Inlines(i))) == name {
-			return i
-		}
+	if n := slices.Index(Slugs(st.doc), strings.ToLower(name)); n >= 0 {
+		return headings(st.doc)[n]
 	}
 	return -1
 }

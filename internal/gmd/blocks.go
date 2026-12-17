@@ -2,6 +2,8 @@ package gmd
 
 import (
 	"iter"
+	"slices"
+	"strconv"
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -45,16 +47,24 @@ func (b Blocks) All() iter.Seq[Block] {
 	}
 }
 
-// Heading 是 slug 为 name 的标题（GitHub 的算法）。
-func (b Blocks) Heading(name string) (Block, bool) {
-	if b.st == nil {
+// Slugs 是每个标题的 #名字，从上到下：见 Slugs。
+func (b Blocks) Slugs() []string {
+	if b.st == nil || b.st.doc == nil {
+		return nil
+	}
+	return Slugs(b.st.doc)
+}
+
+// Heading 是从上到下第 n 个标题（Slugs 里的第 n 个）。
+func (b Blocks) Heading(n int) (Block, bool) {
+	if b.st == nil || b.st.doc == nil {
 		return Block{}, false
 	}
-	i := b.st.headingNamed(name)
-	if i < 0 {
+	hs := headings(b.st.doc)
+	if n < 0 || n >= len(hs) {
 		return Block{}, false
 	}
-	r := b.st.rowOfBlock(b.st.root, i)
+	r := b.st.rowOfBlock(b.st.root, hs[n])
 	return Block{b.st, r}, r != nil
 }
 
@@ -81,10 +91,38 @@ func (b Block) Bounds() wui.Rect {
 	return b.r.el.Bounds()
 }
 
-// Slug 是标题的 #名字，不是标题为空。
-func (b Block) Slug() string {
+// HeadingNo 是这一块是视图里从上到下第几个标题（从 0 起），不是标题是 -1。
+func (b Block) HeadingNo() int {
 	if b.r.key.kind != parser.Heading {
-		return ""
+		return -1
 	}
-	return markdown.Slug(parser.PlainText(b.st.doc.Inlines(b.r.i)))
+	return slices.Index(headings(b.st.doc), b.r.i)
+}
+
+// headings 是 d 里的标题各是第几块，从上到下；引用、列表里的也算。
+func headings(d *parser.Document) []int {
+	var out []int
+	for i := 1; i < d.Len(); i++ {
+		if d.Block(i).Kind == parser.Heading {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// Slugs 是 d 里每个标题的 #名字，从上到下。照 GitHub：重复的依次接 -1、-2…，接出来的已经有了就再往后数。
+func Slugs(d *parser.Document) []string {
+	var out []string
+	times := map[string]int{} // 用过的名字 → 从它接出来几个
+	for _, i := range headings(d) {
+		name := markdown.Slug(parser.PlainText(d.Inlines(i)))
+		slug := name
+		for _, used := times[slug]; used; _, used = times[slug] {
+			times[name]++
+			slug = name + "-" + strconv.Itoa(times[name])
+		}
+		times[slug] = 0
+		out = append(out, slug)
+	}
+	return out
 }

@@ -59,7 +59,7 @@ type mdChunk struct {
 	end   *wui.Signal[int]    // 到哪为止；-1 是一直到文末
 	head  *wui.Signal[int]    // 第一块是标题时它的级别（定上边距）
 	line  int                 // 第一行（从 0 起）
-	slugs []string            // 里面的标题
+	slugs []string            // 分了段的：里面标题的 #名字，重复的按全文编号
 
 	el     wui.Element // 排着的时候画它的元素和里面的块
 	blocks gmd.Blocks
@@ -67,6 +67,14 @@ type mdChunk struct {
 
 // laidOut 是这一段排出来了（Bounds 量得到）。
 func (ch *mdChunk) laidOut() bool { return ch.el.Valid() && ch.el.Bounds().H > 0 }
+
+// headings 是这一段里每个标题的 #名字，从上到下；没分段的整篇问画着它的视图。
+func (ch *mdChunk) headings() []string {
+	if ch.slugs != nil {
+		return ch.slugs
+	}
+	return ch.blocks.Slugs()
+}
 
 func mdViewKey() docs.ExtKey[mdView] { return docs.ExtKey[mdView]{Name: "ui.mdView"} }
 
@@ -403,6 +411,7 @@ func mdSplit(prep *mdprep.Doc) []mdPart {
 	src := prep.Src
 	doc := parser.New(parser.Default | parser.ExtDollarMath)
 	doc.Set(src)
+	slugs := gmd.Slugs(doc)
 	var parts []mdPart
 	cur := mdPart{head: -1}
 	for j := range doc.Children(0) {
@@ -421,7 +430,7 @@ func mdSplit(prep *mdprep.Doc) []mdPart {
 		}
 		for k := j; k < b.Next; k++ { // 引用、列表里的标题也跳得到
 			if doc.Block(k).Kind == parser.Heading {
-				cur.slugs = append(cur.slugs, markdown.Slug(parser.PlainText(doc.Inlines(k))))
+				cur.slugs, slugs = append(cur.slugs, slugs[0]), slugs[1:]
 			}
 		}
 	}
@@ -549,27 +558,27 @@ func (v *mdView) offset(i int, L float64) float32 {
 // seekHeading 滚到标题 #slug：found 是滚到了，ok 为 false 是没有这个标题。
 func (m *mdPane) seekHeading(slug string) (found, ok bool) {
 	chunks := m.v.chunks.Peek()
-	for _, ch := range chunks {
-		if b, ok := ch.blocks.Heading(slug); ok && ch.laidOut() {
+	for k, ch := range chunks {
+		n := slices.Index(ch.headings(), slug)
+		if n < 0 {
+			continue
+		}
+		if !ch.laidOut() {
+			m.jump(k)
+			return false, true
+		}
+		if b, ok := ch.blocks.Heading(n); ok {
 			m.scrollTo(b.Bounds().Y)
 			return true, true
 		}
 	}
 	for _, bs := range m.nested {
-		if b, ok := bs.Heading(slug); ok && b.Bounds().H > 0 {
+		if b, ok := bs.Heading(slices.Index(bs.Slugs(), slug)); ok && b.Bounds().H > 0 {
 			m.scrollTo(b.Bounds().Y)
 			return true, true
 		}
 	}
-	if len(chunks) == 1 && !chunks[0].laidOut() {
-		return false, true
-	}
-	k := slices.IndexFunc(chunks, func(ch *mdChunk) bool { return slices.Contains(ch.slugs, slug) })
-	if k < 0 {
-		return false, false
-	}
-	m.jump(k)
-	return false, true
+	return false, len(chunks) == 1 && !chunks[0].laidOut()
 }
 
 // scrollTo 把窗口坐标 y 那里滚到视图最上面。
