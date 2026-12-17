@@ -58,7 +58,8 @@ refresh entry point, see [Git's "Reads and refresh"](git.md#reads-and-refresh).
 ### Model
 
 The model is `internal/files`'s `files.Tree` (`files.go`, one tree per repository); the file list is read by `LoadFiles`
-in `app/treeload.go` (read in the background, handed back on the main thread via `Tree.Done`).
+in `app/treeload.go` (read and built into a tree with `files.List` in the background, put in place on the main thread
+by `Tree.Done`).
 
 - Git repositories: built from `git ls-files --cached --others --exclude-standard` (`git.LsFilesModes`, with `-s` to get
   mode bits so symlinks and submodules are recognized; untracked files come from the same call, minus the deleted files listed by `ls-files --deleted`).

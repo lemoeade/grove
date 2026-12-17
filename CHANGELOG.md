@@ -38,6 +38,13 @@ What changed in each version, newest first.
   long file.
 - Staging files, in Grove or in a terminal, no longer rereads the history when no branch, tag or HEAD moved. In a
   repository with tens of thousands of commits that was the slowest part of refreshing it.
+- Scrolling far back in the history is much faster: each further page took 350–600 ms in a repository with 30,000
+  commits and now takes about 25 ms. Reading down to commit 10,000 went from 19 s to 3.5 s.
+- The history of a renamed file no longer repeats commits after the first 200.
+- Closed tabs, terminals, removed repositories and left workspaces give their memory back. Anything that had been drawn
+  with something to drag or drop onto stayed in memory: opening and closing 12 large files kept 970 MB, now 8 MB.
+- Refreshing a repository with tens of thousands of files no longer skips a frame while the file tree is rebuilt.
+- A terminal running an agent costs less while idle: only its screen is checked for output, not the whole scrollback.
 - Badges and other SVG images in the Markdown preview show the logo embedded in them. The SVG preview shows it too, and
   its note about what it can't draw is accurate: it no longer lists text, which it does draw, and now also lists filters,
   pattern fills and animations.

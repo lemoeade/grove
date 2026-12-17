@@ -410,7 +410,11 @@ The right-panel history can show a branch's or tag's history (`Hist.At.Kind`), o
 File history uses `--follow`; git can't combine `--follow` with search terms, so in that case up to `MaxFollowSearch`
 (5000) commits are read and filtered in Go (`followLog`).
 
-A page (`LogPage`) is 200 commits; scrolling down loads the next page. A refresh after the repository changed reads the
+A page (`LogPage`) is 200 commits; scrolling down loads the next page. `git log --skip=N` walks the whole history again
+for every page, so `git.LogNext` lists the hashes in order once (`LogOrder`, up to 100 pages at a time) and reads each
+page's commits by hash (`--no-walk=unsorted --stdin`). `History.next` keeps the order for the following page; reading
+from the top drops it. Searches still use `--skip`, and a file's history is read from the top every time, because with
+`--follow` `--skip` counts the commits walked, not the ones shown. A refresh after the repository changed reads the
 same view again with as many pages as were loaded (rounded up to whole pages), so pages read with "Load 200 More" and a selected
 commit on them survive staging or committing; changing the search, filter or ref reads only the first page. With "Agent
 commits only" a page is filtered after it is read, so the "All Repositories" view can find nothing in the pages read so
@@ -697,7 +701,7 @@ Folders that aren't git repositories (`Repo.Plain`) can be opened too:
 `Walk` doesn't descend into `node_modules` or dot-directories (`.venv`, `.pytest_cache`…):
 
 - It lists them as its fourth return value (names ending in `/`, like `LsIgnored`), and `LoadFiles` passes them to
-  `Tree.Done` as ignored folders: grayed out and collapsed in the tree, read one level at a time with `ReadLazy` when
+  `files.List` as ignored folders: grayed out and collapsed in the tree, read one level at a time with `ReadLazy` when
   expanded, and their contents aren't in `Paths` (⌘P and full-text search don't go into them).
 - This ignores the "Show Ignored Files" toggle; `files.exclude` / "Hidden files" can still hide them. `.git` is neither
   listed nor entered, and `.DS_Store` isn't listed.

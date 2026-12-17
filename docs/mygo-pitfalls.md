@@ -167,6 +167,11 @@ Add new problems to the matching section. If a similar entry already exists, upd
 
 ## Lists, clicks and dragging
 
+- **mygo keeps the callbacks of `DragFrom`, `DropTarget` and the like after their element is gone**, until another
+  element takes its place in the node table. Whatever they capture stays in memory with them: one closed tab kept its
+  document, and through it the repository and the workspace. Wrap callbacks that capture a document, tab, pane or
+  repository in `scoped1` / `scoped2`, and start drags with `dragFrom` (`ui/live.go`): they drop the closure when the
+  element is cleaned up. `TestClosedFreed` checks with weak pointers that closed things are really collected.
 - For a mouse wheel (not precise), mygo counts one line as 40 DIP, and macOS acceleration sends several lines per event.
   The easing is front-loaded (one 40 notch moves 11.5 in the first frame, 400 moves 115), so a list with 24-high rows
   looks jerky; the sidebar's lists do their own easing (`uikit.SideScroll`). `Tester.Wheel` sends this kind of wheel
@@ -530,12 +535,14 @@ Add new problems to the matching section. If a similar entry already exists, upd
 - Resolve symlinks when comparing paths: `git worktree list`, `git rev-parse --show-toplevel` and `AddRepoDir` return real paths (the `/var/…` of `t.TempDir()` comes back as `/private/var/…`),
   while paths stored in the workspace or built by hand may not be. To decide "already open", nesting inside a repo, where a branch is checked out, or whether a submodule has been added, always use `git.SamePath` / `git.Under`, never `==` or `strings.HasPrefix`.
 - `git log --follow` combined with `--grep` / `--author` drops the commits before a rename: when searching a file's history, read the whole range (`git.MaxFollowSearch`) and filter in Go.
+- `git log --follow --skip=N` skips N commits it *walked*, including the ones that don't touch the file, so the second page repeats commits of the first. Read from the top with `-n` and slice (`git.Log`).
+- `git log --skip=N` costs a walk over everything before N, plus a full walk for `--date-order`: list the hashes once and read the pages by hash (`git.LogNext`).
 - The commit graph needs `git log --date-order`: the default chronological order puts a parent before its child when commit times are out of order (rebases, a skewed clock), and since `internal/graph` only computes forward, the lines break.
   `--date-order` guarantees every parent comes after all its children while other commits stay sorted by time; on a 5-repo workspace, reading 200 commits costs an extra 0.02–0.05 s.
   With a search term, or when viewing a file's history, only some commits are read, so no graph is computed (`History.Graph` stays empty).
 - When lanes merge, `graph.Lanes.Next` goes back and modifies the `Row.Edges` it returned last time (same backing array): `History.Graph` appends the returned Row directly. Don't copy or sort Edges before passing in the next commit,
   or the previous row loses its curved lines. When paging, keep feeding commits into the same `Lanes` object (`TestPaging` checks that paged results match processing everything at once).
-- `graph.Lanes.Reserve` only has an effect before the first `Next` (it does nothing once `active` is non-empty); don't Reserve again on every page when paging. `History.lanes` is reset to its zero value in `reset` and immediately Reserved;
+- `graph.Lanes.Reserve` only has an effect before the first `Next` (it does nothing once `active` is non-empty); don't Reserve again on every page when paging. `History.next.lanes` is reset to its zero value in `reset` and immediately Reserved;
   the HEAD hash must be read by the background job's own `rev-parse`, not taken from `Extra.Head` (status and history are re-read concurrently, so it may be stale).
 - Clicking a commit that is already expanded does not collapse it (`OnHistSelected` only expands): to collapse in a test, click a different row.
 - The watcher must let `.git/worktrees/<name>` through: each linked worktree's `HEAD`, `index` and `locked` live in that directory. Without it, an external `worktree add / remove` or a branch switch inside a worktree
