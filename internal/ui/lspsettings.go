@@ -228,20 +228,10 @@ func (l lspSettings) header(f settingField, name string, in func() app.LSPServer
 	t, st := theme(), &l.sf.lsp
 	open := read(func() bool { return st.open[name] })
 	wui.Row().Style(s.Padding(f.pad, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
-		wui.ButtonBase().Label(func() string {
-			if open.Get() {
-				return i18n.Tf("收起 %s", name)
-			}
-			return i18n.Tf("展开 %s", name)
-		}).Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted), s.Hover(s.TextColor(t.Text))).
+		wui.ButtonBase().Label(foldName(name, open.Get)).Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted), s.Hover(s.TextColor(t.Text))).
 			OnClick(func() { st.open[name] = !st.open[name] }).Children(func() {
 			wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
-				wui.Icon(iconChevronRight).Style(s.FontSize(iconInline), s.Dynamic(func() s.Attr {
-					if open.Get() {
-						return s.Rotate(90)
-					}
-					return s.Attr{}
-				}))
+				foldArrow(iconInline, open.Get)
 			})
 			x := wui.Text(f.label).Style(s.FontSize(13), s.TextColor(t.Text), s.SingleLine(true), s.NoShrink(true))
 			if f.hit {

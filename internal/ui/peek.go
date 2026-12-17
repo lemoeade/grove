@@ -83,7 +83,7 @@ func (p *edPopups) buildPeek() {
 	})
 }
 
-// peekHead 是卡的头一行：第 k / n 处改动 · −a +b，右边 ↑ ↓、还原、暂存、在 Diff 中打开、✕。
+// peekHead 是卡的头一行：第 k / n 处改动 · −a +b，右边 ↑ ↓、丢弃、暂存、在 Diff 中打开、✕。
 func peekHead(act app.EdMod, d *docs.Doc, vm *wui.Memo[peekVM], ct *ged.Theme) {
 	wui.Row().Style(s.Padding(4, 6, 4, 10), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		num := s.Of(s.FontSize(11.5), s.SingleLine(true), s.NoShrink(true))
@@ -94,20 +94,19 @@ func peekHead(act app.EdMod, d *docs.Doc, vm *wui.Memo[peekVM], ct *ged.Theme) {
 		wui.Spacer()
 		toolButton(iconChevronUp, i18n.T("上一处改动"), func() bool { return !act.CanStepPeek(-1) }, func() { act.PeekStep(-1) })
 		toolButton(iconChevron, i18n.T("下一处改动"), func() bool { return !act.CanStepPeek(1) }, func() { act.PeekStep(1) })
-		never := func() bool { return false }
 		when(func() bool { return app.PeekEditable(d) }, func() {
-			peekButton(i18n.T("丢弃"), func() string { return i18n.T("换回 HEAD 里的样子（⌘Z 能撤）") }, never, act.PeekRevert)
+			peekButton(i18n.T("丢弃"), i18n.T("换回 HEAD 里的样子（⌘Z 能撤）"), nil, act.PeekRevert)
 		})
 		when(func() bool { return act.RepoOf(d) != nil && d.IsFile() && d.Rel != "" }, func() {
-			peekButton(i18n.T("暂存"), func() string {
+			peekButton(i18n.T("暂存"), read(func() string {
 				if d.Modified() {
 					return i18n.T("先保存")
 				}
 				return i18n.T("把这一块加进暂存区")
-			}, d.Modified, act.PeekStage)
-			peekButton(i18n.T("在 Diff 中打开"), func() string { return i18n.T("打开这个文件的 Diff，停在这一块") }, never, act.PeekOpenDiff)
+			}), d.Modified, act.PeekStage)
+			peekButton(i18n.T("在 Diff 中打开"), i18n.T("打开这个文件的 Diff，停在这一块"), nil, act.PeekOpenDiff)
 		})
-		toolButton(iconClose, i18n.T("关闭"), never, act.ClosePeek)
+		iconButton(iconClose, i18n.T("关闭"), act.ClosePeek)
 	})
 }
 
@@ -145,9 +144,9 @@ func peekBody(d *docs.Doc, h text.DiffHunk, lh float32, ct *ged.Theme, font wui.
 	})
 }
 
-// peekButton 是卡头上的字按钮（还原、暂存、在 Diff 中打开）：禁用时灰掉、点了不算，提示照样有。
-func peekButton(label string, tip func() string, disabled func() bool, fn func()) {
-	off := read(disabled)
+// peekButton 是卡头上的字按钮（丢弃、暂存、在 Diff 中打开）：disabled（nil 是从不）时灰掉、点了不算，提示照样有。
+func peekButton[T wui.StringValue](label string, tip T, disabled func() bool, fn func()) {
+	off := read(func() bool { return disabled != nil && disabled() })
 	t := theme()
 	b := wui.Box().Style(s.Padding(2, 7), s.Radius(ctlRadius), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if off.Get() {
@@ -155,7 +154,7 @@ func peekButton(label string, tip func() string, disabled func() bool, fn func()
 		}
 		return s.Of(s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(s.Palette.Text), s.Background(toolFill(t, 0.06))))
 	}))
-	tooltip(b, read(tip))
+	tooltip(b, tip)
 	b.Children(func() { wui.Text(label).Style(s.FontSize(11), s.FontWeight(500), s.SingleLine(true)) })
 	b.OnClick(func() {
 		if !off.Peek() {

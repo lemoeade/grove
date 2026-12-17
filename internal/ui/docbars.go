@@ -203,7 +203,7 @@ func replaceBar(search *app.SearchState, act app.SearchMod, d *docs.Doc) {
 	remake(func() state { return state{act.PreviewStale(d), search.CanReplace(), act.PreviewCount(d)} }, func(st state) {
 		buttons := func() {
 			if st.stale && st.can {
-				iconAction(iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), nil, style.Transparent, func() { act.RegenPreview(d) })
+				iconAction(iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), nil, style.Color{}, func() { act.RegenPreview(d) })
 			}
 			why := ""
 			switch {

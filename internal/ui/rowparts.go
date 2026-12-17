@@ -27,19 +27,30 @@ func mutedText(on func() bool) s.Attr {
 // name 是目录或仓库的名字，读屏念"展开 name" / "收起 name"。点在它上面不算点了这一行。
 func chevron(size float32, open func() bool, name string, color s.Attr, toggle func()) wui.Element {
 	on := read(open)
-	return wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Label(func() string { // 光标保持箭头（VS Code、访达都是）
-		if on.Get() {
+	// 光标保持箭头（VS Code、访达都是）
+	b := wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
+	b.Children(func() { foldArrow(size, on.Get).Style(color) })
+	return b.Label(foldName(name, on.Get)).OnClick(toggle)
+}
+
+// foldName 是展开 / 收起 name 的按钮的读屏名：点了会怎样。
+func foldName(name string, open func() bool) func() string {
+	return func() string {
+		if open() {
 			return i18n.Tf("收起 %s", name)
 		}
 		return i18n.Tf("展开 %s", name)
-	}).OnClick(toggle).Children(func() {
-		wui.Icon(iconChevronRight).Style(s.FontSize(size), color, s.Rotate(func() float32 {
-			if on.Get() {
-				return 90
-			}
-			return 0
-		}))
-	})
+	}
+}
+
+// foldArrow 是收着朝右、展开朝下的小箭头；颜色跟着外面的字。
+func foldArrow(size float32, open func() bool) wui.Element {
+	return wui.Icon(iconChevronRight).Style(s.FontSize(size), s.NoShrink(true), s.Rotate(func() float32 {
+		if open() {
+			return 90
+		}
+		return 0
+	}))
 }
 
 // repoColor 是仓库的颜色（文件树、Git 栏的仓库行、"所有仓库"的历史、终端标签、起始页上的圆点和胶囊）：按仓库在工作区里的顺序

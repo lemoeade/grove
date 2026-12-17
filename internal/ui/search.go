@@ -196,22 +196,12 @@ func replaceToggle(st *app.SearchState, setReplacing func(on bool), requestFocus
 		return i18n.T("显示替换")
 	})
 	tooltip(b, app.Tip(i18n.T("搜索并替换"), "view.replace"))
-	b.Children(func() { foldArrow(on.Get) }).OnClick(func() {
+	b.Children(func() { foldArrow(iconRow, on.Get) }).OnClick(func() {
 		setReplacing(!st.Replacing)
 		if st.Replacing {
 			requestFocus(app.FocusReplace)
 		}
 	})
-}
-
-// foldArrow 是收着朝右、展开朝下的小箭头；颜色跟着外面的字。
-func foldArrow(open func() bool) wui.Element {
-	return wui.Icon(iconChevronRight).Style(s.FontSize(iconRow), s.NoShrink(true), s.Rotate(func() float32 {
-		if open() {
-			return 90
-		}
-		return 0
-	}))
 }
 
 // queryField 是搜索框：↓ 进结果列表（翻最近搜索时是往回翻），↑ 翻最近搜索；⇧⏎ 换行（growField），⌥⏎ 开成搜索编辑器。
@@ -587,7 +577,7 @@ func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool])
 	t, m := theme(), it.m
 	muted := mutedText(on)
 	wui.Row().Style(s.Height(24), s.Padding(0, 4, 0, 4), s.Gap(5), s.Align(s.Center)).Children(func() {
-		foldArrow(func() bool { return it.Open }).Style(muted)
+		foldArrow(iconRow, func() bool { return it.Open }).Style(muted)
 		fileGlyph(sr.set, m.Path, on)
 		wui.Text(path.Base(m.Path)).Style(s.FontSize(sideFont()), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
 		where := m.Repo

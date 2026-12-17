@@ -226,7 +226,7 @@ func iconActionSize[L wui.StringValue](size float32, ic *wui.SVG, label L, tip s
 		switch {
 		case no.Get() != "":
 			return toolOff()
-		case fg.IsSet() && fg != style.Transparent:
+		case fg.IsSet():
 			return style.Of(toolStyle(false), style.TextColor(fg), style.Hover(style.TextColor(fg)))
 		}
 		return toolStyle(false)

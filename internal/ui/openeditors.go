@@ -43,19 +43,9 @@ func (t *fileTree) openEditorsHead(open, none func() bool) {
 	name := i18n.T("打开的编辑器")
 	wui.Row().Style(style.Padding(0, 8, 2, 2), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		// 三角 + 名字一起是收起的开关（三角窄一点，名字和下面“仓库”的左边齐）
-		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(func() string {
-			if open() {
-				return i18n.Tf("收起 %s", name)
-			}
-			return i18n.Tf("展开 %s", name)
-		}).OnClick(t.ed.ToggleOpenEditorsFolded).Children(func() {
+		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(foldName(name, open)).OnClick(t.ed.ToggleOpenEditorsFolded).Children(func() {
 			wui.Box().Style(style.Width(12), style.Height(16), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
-				wui.Icon(iconChevronRight).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted), style.Rotate(func() float32 {
-					if open() {
-						return 90
-					}
-					return 0
-				}))
+				foldArrow(iconInline, open).Style(style.TextColor(style.Palette.TextMuted))
 			})
 			wui.Text(name).Style(style.FontSize(sideTitle()), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), oneLine())
 		})
