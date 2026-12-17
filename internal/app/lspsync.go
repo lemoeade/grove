@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -472,7 +471,6 @@ func (lm LSPMod) lspReady(d *docs.Doc) *lspReg {
 // lspTarget 是跳到定义的一处结果：Line、Col 从 0 起（列按字节）；Text 是那一行（去掉首尾空白，面板里灰着写）。
 type lspTarget struct {
 	abs       string
-	pos       lsp.Position
 	line, col int
 	text      string
 }
@@ -484,23 +482,18 @@ func (lm LSPMod) lspDefinition(d *docs.Doc, off int) bool {
 	if reg == nil {
 		return false
 	}
-	doc := lm.lspDoc(d, reg)
+	doc, open := lm.lspDoc(d, reg), lm.openTexts()
 	srv, ws := reg.srv, wsScope(lm.a)
 	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.Caret(), d.Root
 	r := lm.a.RepoFor(root)
 	seq := lm.a.Ws.lsps.defSeq.Next()
 	timeout := lm.a.W.Proc.LSPTimeout
-	core.Go(ws, func(parent context.Context) (lspDef, error) {
+	core.Go(ws, func(parent context.Context) ([]lspTarget, error) {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Definition(ctx, doc, off)
 		cancel()
-		var ts []lspTarget
-		if err == nil {
-			ts = lspTargets(res)
-		}
-		return lspDef{res, ts}, err
-	}, func(got lspDef, err error) {
-		res, ts := got.res, got.ts
+		return resolveLSPLocations(res.Locations, res.Encoding, open, lspMaxTargets), err
+	}, func(ts []lspTarget, err error) {
 		if !ws.Alive() || !lm.a.Ws.lsps.defSeq.Is(seq) {
 			return
 		}
@@ -513,19 +506,24 @@ func (lm LSPMod) lspDefinition(d *docs.Doc, off int) bool {
 			lm.goToDefinitionByName(d, off)
 			return
 		}
-		lm.lspJump(d, off, ts, res.Encoding)
+		lm.lspJump(d, off, ts)
 	})
 	return true
 }
 
-// lspDef 是后台问到的定义和读成行列的位置。
-type lspDef struct {
-	res lsp.Definition
-	ts  []lspTarget
+// openTexts 是开着的文件现在的文字（按路径）：服务器给的位置对着它们算，没存的改动也算。
+func (lm LSPMod) openTexts() map[string]lsp.Text {
+	open := map[string]lsp.Text{}
+	for _, od := range lm.edTabs().AllDocs() {
+		if od.IsFile() && od.Buf != nil && !od.Loading && od.Abs != "" && open[od.Abs] == nil {
+			open[od.Abs] = od.Buf.Snapshot()
+		}
+	}
+	return open
 }
 
 // resolveLSPLocations 把语言服务器给的一批位置（定义、引用）读成行列和那一行预览（后台）：
-// 开着的文件优先用 open 里的快照，没开的以普通文件安全读盘（同一个文件只读一次，超过 lspMaxBytes 不读）；
+// 开着的文件优先用 open 里的快照，没开的以普通文件安全读盘（同一个文件只读一次，超过 lspMaxBytes 不读，列按字符数近似）；
 // 按（文件, 行）去重，最多 limit 处。
 func resolveLSPLocations(locs []lsp.Location, enc lsp.Encoding, open map[string]lsp.Text, limit int) []lspTarget {
 	type locKey struct {
@@ -546,20 +544,15 @@ func resolveLSPLocations(locs []lsp.Location, enc lsp.Encoding, open map[string]
 		if !ok {
 			if ot, hasOpen := open[abs]; hasOpen {
 				t = ot
-			} else if f, fi, err := files.OpenRegular(abs); err == nil {
-				if fi.Size() <= lspMaxBytes {
-					if b, rerr := io.ReadAll(io.LimitReader(f, lspMaxBytes+1)); rerr == nil && len(b) <= lspMaxBytes && utf8.Valid(b) {
-						t = lsp.TextOf(strings.ReplaceAll(string(b), "\r\n", "\n"))
-					}
-				}
-				_ = f.Close()
+			} else if b, _, err := files.ReadRegular(abs, lspMaxBytes); err == nil && utf8.Valid(b) {
+				t = lsp.TextOf(strings.ReplaceAll(string(b), "\r\n", "\n"))
 			}
 			texts[abs] = t
 			if t != nil {
 				mappers[abs] = lsp.NewPosMapper(t, enc)
 			}
 		}
-		tg := lspTarget{abs: abs, pos: loc.Range.Start, line: loc.Range.Start.Line, col: loc.Range.Start.Character}
+		tg := lspTarget{abs: abs, line: loc.Range.Start.Line, col: loc.Range.Start.Character}
 		if t != nil {
 			_, tg.line, tg.col = mappers[abs].ToOffLineCol(loc.Range.Start)
 			tg.text = clip(strings.TrimSpace(t.Slice(t.LineStart(tg.line), t.LineEnd(tg.line))), 160)
@@ -575,11 +568,6 @@ func resolveLSPLocations(locs []lsp.Location, enc lsp.Encoding, open map[string]
 		}
 	}
 	return out
-}
-
-// lspTargets 把定义的位置读成行列（后台）：同一个文件只读一次，超过 lspMaxBytes 的不读（列按字符数近似）；去重，最多 lspMaxTargets 处。
-func lspTargets(res lsp.Definition) []lspTarget {
-	return resolveLSPLocations(res.Locations, res.Encoding, nil, lspMaxTargets)
 }
 
 // lspLocationItem 把一处解析好的定义或引用位置组装成命令面板项（落在仓库内写 仓库/路径:行，否则 ~/…:行）。
@@ -603,20 +591,8 @@ func lspWordHits(word string) []int {
 	return hits
 }
 
-// lspJump 跳到定义的结果（主线程）：开着的文件按缓冲区重新换算列（没存的改动也算）；一处直接开，几处开面板。
-func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget, enc lsp.Encoding) {
-	allDocs := lm.edTabs().AllDocs()
-	for i, t := range ts {
-		for _, od := range allDocs {
-			if od.IsFile() && od.Abs == t.abs && od.Buf != nil && !od.Loading {
-				snap := od.Buf.Snapshot()
-				o := lsp.ToOff(snap, t.pos, enc)
-				ts[i].line = snap.LineOf(o)
-				ts[i].col = o - snap.LineStart(ts[i].line)
-				break
-			}
-		}
-	}
+// lspJump 跳到定义的结果（主线程）：一处直接开，几处开面板。
+func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget) {
 	word, _, _ := identAt(d.Buf, off)
 	if len(ts) == 1 || word == "" {
 		lm.lspOpenTarget(ts[0])

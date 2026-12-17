@@ -420,8 +420,8 @@ sent, so a reply always maps onto the text the server actually saw.
   caret may be either where it was when the request went out or at the clicked offset: the click itself moves the caret
   there, and that isn't the user moving on.
 - **Fallback.** Server not ready, an error, an empty result or a timeout → the name-based lookup (`goToDefinitionByName`).
-- **Results.** Up to 50 locations. Files open in a tab are re-mapped against the buffer, so unsaved edits count; other files
-  are read from disk (not over 2 MB). One location opens directly; several open the Command Palette at `#name`, listed
+- **Results.** Up to 50 locations. Files open in a tab are read from their buffer, so unsaved edits count; other files are
+  read from disk (not over 2 MB). One location opens directly; several open the Command Palette at `#name`, listed
   this file → same repository → other repositories → outside the workspace.
 - **Outside the workspace.** A location in no repository (the Go module cache, the standard library, type declarations) opens
   hard read-only (`docs.Doc.Locked` and `St.ReadOnly`) with a toast, and the status bar shows "Read-only · outside the

@@ -409,15 +409,7 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 	if reg == nil || !reg.srv.Features().References {
 		return false
 	}
-	doc := lm.lspDoc(d, reg)
-	open := map[string]lsp.Text{} // 开着的文件：按缓冲区换算、预览（没存的改动也算）
-	for _, od := range lm.edTabs().AllDocs() {
-		if od.IsFile() && od.Buf != nil && !od.Loading && od.Abs != "" {
-			if _, ok := open[od.Abs]; !ok {
-				open[od.Abs] = od.Buf.Snapshot()
-			}
-		}
-	}
+	doc, open := lm.lspDoc(d, reg), lm.openTexts()
 	srv, ws := reg.srv, wsScope(lm.a)
 	buf, dgen := d.Buf, d.Gen.Count()
 	seq := lm.a.Ws.lsps.refSeq.Next()
@@ -426,11 +418,7 @@ func (lm LSPMod) lspReferences(d *docs.Doc, off int, word string) bool {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.References(ctx, doc, off, true)
 		cancel()
-		var refs []lspTarget
-		if err == nil {
-			refs = resolveLSPLocations(res.Locations, res.Encoding, open, lspMaxRefs)
-		}
-		return refs, err
+		return resolveLSPLocations(res.Locations, res.Encoding, open, lspMaxRefs), err
 	}, func(refs []lspTarget, err error) {
 		if !ws.Alive() || !lm.a.Ws.lsps.refSeq.Is(seq) {
 			return
