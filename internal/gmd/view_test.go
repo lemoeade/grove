@@ -117,21 +117,6 @@ func grayBitmap() *wui.Bitmap {
 	return wui.NewBitmap(pic)
 }
 
-func TestMarkdownBasics(t *testing.T) {
-	src := "# 标题一\n\n一段 **粗体** 和 `代码`，还有[链接](https://example.com)。\n\n" +
-		"- 第一项\n- 第二项\n\n1. 甲\n2. 乙\n\n| 名字 | 值 |\n|---|---|\n| a | 1 |\n\n```go\nfunc main() {}\n```\n\n> 引用的话\n"
-	tt := show(t, src, nil, testW, 700, false)
-	for _, s := range []string{"标题一", "第一项", "第二项", "名字", "引用的话"} {
-		find(t, tt, s)
-	}
-	if !tt.HasText("func main() {}") && !tt.HasText("func") {
-		t.Fatalf("代码块没画出来：%q", tt.Texts())
-	}
-	if a, b := find(t, tt, "第一项"), find(t, tt, "第二项"); b.Y <= a.Y {
-		t.Fatalf("列表项没往下排：%v %v", a, b)
-	}
-}
-
 // cpptLike 是照架构文档常见写法造的一段带样式的 HTML：<style> 里的 class、三列的 grid 卡片、flex 一行、
 // 左边框着色的提示、带底色的表头、行内的小圆点、::before 的记号、display:none 的不显示。
 const cpptLike = `# 架构

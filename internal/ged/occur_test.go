@@ -60,6 +60,7 @@ func TestWordOccurrences(t *testing.T) {
 	}
 }
 
+// 光标在词里、刚好在词尾都算这个词；下划线连着的算一个，数字开头的不算，off 越界的夹到头。
 func TestIdentAt(t *testing.T) {
 	for _, c := range []struct {
 		src  string
@@ -68,6 +69,8 @@ func TestIdentAt(t *testing.T) {
 	}{
 		{"foo bar", 0, 0, 3}, {"foo bar", 3, 0, 3}, {"foo bar", 4, 4, 7}, {"a := 1", 2, 2, 2},
 		{"x 123", 3, 3, 3}, {"变量名 = 1", 3, 0, 9}, {"", 0, 0, 0},
+		{"foo_bar baz", 2, 0, 7}, {"foo_bar baz", 7, 0, 7}, {"x 9abc", 3, 3, 3}, {"a  b", 2, 2, 2},
+		{"(abc)", 0, 0, 0}, {"(abc)", 1, 1, 4}, {"abc", -5, 0, 3}, {"abc", 99, 0, 3},
 	} {
 		if a, b := identAt(c.src, c.off); a != c.a || b != c.b {
 			t.Errorf("identAt(%q, %d) = %d, %d；要 %d, %d", c.src, c.off, a, b, c.a, c.b)

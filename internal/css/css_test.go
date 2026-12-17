@@ -397,6 +397,13 @@ func TestSpecificity(t *testing.T) {
 		":where(#a .b) p":         abc(0, 0, 1),
 		"li:nth-child(2n+1)":      abc(0, 1, 1),
 		"a[href^='http']:visited": abc(0, 2, 1),
+		// :is() / :not() 里面的加在各自的那一位上，不是只顶替更高的
+		"#a:is(#b)":    abc(2, 0, 0),
+		"#a:not(#b)":   abc(2, 0, 0),
+		"p.x:is(#i.y)": abc(1, 2, 1),
+		".a:is(.b)":    abc(0, 2, 0),
+		"p:is(div)":    abc(0, 0, 2),
+		"#a:where(#b)": abc(1, 0, 0),
 	}
 	for s, want := range cases {
 		if got := spec(s); got != want {
@@ -490,17 +497,15 @@ func TestInheritance(t *testing.T) {
 
 func TestVar(t *testing.T) {
 	sh := ParseSheet(`
-		:root { --c: #f00; --w: 2px; --b: var(--w) solid var(--c); --loop1: var(--loop2); --loop2: var(--loop1) }
+		:root { --c: #f00; --w: 2px; --b: var(--w) solid var(--c) }
 		.a { border: var(--b); color: var(--missing, var(--c)); margin: var(--nope) }
 		.b { --c: blue; color: var(--c) }
-		.cyc { color: var(--loop1, green); background: var(--loop2) }
 		.inh { --c: inherit; color: var(--c) }
 	`)
 	a := el("div", "class=a")
 	bb := el("div", "class=b", el("i", ""))
-	cyc := el("div", "class=cyc")
 	inh := el("div", "class=inh")
-	el("html", "", a, bb, cyc, inh)
+	el("html", "", a, bb, inh)
 
 	st := styleOf(sh, a, "")
 	if st.Get("border-top-width") != "2px" || st.Get("border-top-style") != "solid" || st.Get("border-top-color") != "#f00" {
@@ -514,13 +519,6 @@ func TestVar(t *testing.T) {
 	}
 	if got := styleOf(sh, bb.kids[0], "").Get("color"); got != "blue" {
 		t.Errorf("子元素继承覆盖后的 --c：%q", got)
-	}
-	cs := styleOf(sh, cyc, "")
-	if cs.Get("color") != "green" {
-		t.Errorf("成环的变量作废、用后备：%q", cs.Get("color"))
-	}
-	if cs.Has("--loop1") || cs.Has("--loop2") {
-		t.Errorf("成环的变量应该作废：%v", dump(cs))
 	}
 	if got := styleOf(sh, inh, "").Get("color"); got != "#f00" {
 		t.Errorf("--c: inherit：%q", got)

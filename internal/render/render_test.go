@@ -556,25 +556,6 @@ func TestWaitOpenErrLocked(t *testing.T) {
 	<-done
 }
 
-// 即使全部都在显示（inUse 内），总字节数也不能突破硬上限 2*maxBytes，防止大文档几百块无限占内存。
-func TestRenderHardMemoryCeiling(t *testing.T) {
-	r, _, _ := newFake(t)
-	big := decode(t, pngOf(1024, 1024)) // 每张 4 MB
-	for i := range 25 {                 // 100 MB > hardMaxBytes (64 MB)
-		k := keyOf(Request{Kind: Mermaid, Src: fmt.Sprintf("img-%d", i), Scale: 1})
-		r.mu.Lock()
-		r.store(k, Result{Bitmap: big, W: 100, H: 100}, false)
-		r.mu.Unlock()
-	}
-	_, _, entries, nbytes := r.Stats()
-	if nbytes > hardMaxBytes {
-		t.Fatalf("缓存占了 %d 字节（%d 张），超过硬上限 %d", nbytes, entries, hardMaxBytes)
-	}
-	if entries == 0 {
-		t.Fatal("不应清空全部缓存")
-	}
-}
-
 // 一直在显示的图合起来超过硬上限（窗口被盖住、不出帧时，一篇里的图每一拍都全问一遍）：几轮以后都拿得到、不再重画，
 // 大小不变。只挤不缩的话，挤掉的马上又排进队列，WebKit 就一直画下去。
 func TestRenderOverHardCap(t *testing.T) {

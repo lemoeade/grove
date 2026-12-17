@@ -136,29 +136,6 @@ func TestCommandClasses(t *testing.T) {
 	}
 }
 
-// identAt 的边角（基本情形在 occur_test.go）：下划线连着的算一个、标点挨着的、off 越界的夹到头。
-func TestIdentAtEdges(t *testing.T) {
-	cases := []struct {
-		src  string
-		off  int
-		a, b int
-	}{
-		{"foo_bar baz", 2, 0, 7},
-		{"foo_bar baz", 7, 0, 7}, // 刚好在末尾
-		{"x 9abc", 3, 3, 3},      // 数字开头不算
-		{"a  b", 2, 2, 2},
-		{"(abc)", 0, 0, 0},
-		{"(abc)", 1, 1, 4},
-		{"abc", -5, 0, 3},
-		{"abc", 99, 0, 3},
-	}
-	for _, c := range cases {
-		if a, b := identAt(c.src, c.off); a != c.a || b != c.b {
-			t.Errorf("identAt(%q, %d) = %d, %d，要 %d, %d", c.src, c.off, a, b, c.a, c.b)
-		}
-	}
-}
-
 // wholeWord：前后都不挨着标识符的字（多字节的字母也算标识符）。
 func TestWholeWord(t *testing.T) {
 	cases := []struct {
