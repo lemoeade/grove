@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -83,7 +85,7 @@ func (gm GitMod) StashFileRows(cr ChangeRow) []git.Change {
 
 // ApplyStashFiles 只把贮藏里的这几个文件放回工作区（git restore --source --worktree：暂存区不动，贮藏留着）。
 // 跟踪的文件从贮藏的提交取，没跟踪的从它的第三个父提交取（Change.Commit 已经分好）；贮藏里删掉的文件不管，
-// 改名的只放回新名字。工作区里这些文件已经有改动的先问，会覆盖掉。
+// 改名的只放回新名字。工作区里这些文件已经有改动的（含未跟踪、被忽略的）先问，会覆盖掉。
 func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 	groups := map[string][]string{}
 	var order, dirty []string
@@ -97,7 +99,12 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 		}
 		groups[ch.Commit] = append(groups[ch.Commit], ch.Path)
 		n++
-		if _, ok := r.Status.ChangeAt(ch.Path); ok {
+		_, changed := r.ChangeOf(ch.Path)
+		if !changed && ch.Code == 'A' { // 那里有一个被忽略的文件时状态里没有它
+			_, err := os.Lstat(filepath.Join(r.Root, ch.Path))
+			changed = err == nil
+		}
+		if changed {
 			dirty = append(dirty, ch.Path)
 		}
 	}
