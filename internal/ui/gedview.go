@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -289,7 +291,7 @@ func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 	diffEditItems(m, g, sp)
 	foldItems(m, g, sp.Fold)
 	if hs := g.Hunks(); st.HunkActions && sp.Hunk >= 0 && sp.Hunk < len(hs) {
-		hunkItems(c.ops, m, d, diffHunk(hs[sp.Hunk]))
+		c.hunkItems(m, d, diffHunk(hs[sp.Hunk]))
 	}
 	linesItems(c.ops, m, d, key)
 	m.Separator()
@@ -369,19 +371,38 @@ func foldItems(m menu, g *ged.Diff, fold int) {
 	}
 }
 
-// hunkItems 是指针下那处改动 h 的暂存 / 取消暂存 / 丢弃。
-func hunkItems(actOps app.OpsMod, m menu, d *docs.Doc, h text.DiffHunk) {
+// hunkItems 是指针下那处改动 h 的暂存 / 取消暂存 / 丢弃。菜单开着时 diff 可能重读过，同样的行号指着别的行：
+// 点的时候那里不是开菜单时的那处改动了就不做，说一声。
+func (c *ctxMenus) hunkItems(m menu, d *docs.Doc, h text.DiffHunk) {
+	was := hunkText(d, h)
+	do := func(op func(*docs.Doc, text.DiffHunk)) func() {
+		return func() {
+			if d.DiffModel == nil || !slices.Contains(d.DiffModel.Hunks(), h) || hunkText(d, h) != was {
+				c.app.ShowToast(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试"))
+				return
+			}
+			op(d, h)
+		}
+	}
 	stage, unstage, discard := app.HunkOps(d)
 	m.Separator()
 	if stage {
-		m.Item(i18n.T("暂存这一块")).Do(func() { actOps.StageHunk(d, h) })
+		m.Item(i18n.T("暂存这一块")).Do(do(c.ops.StageHunk))
 	}
 	if unstage {
-		m.Item(i18n.T("取消暂存这一块")).Do(func() { actOps.UnstageHunk(d, h) })
+		m.Item(i18n.T("取消暂存这一块")).Do(do(c.ops.UnstageHunk))
 	}
 	if discard {
-		m.Item(discardLabel(d, i18n.T("丢弃这一块"))).Danger().Do(func() { discardHunk(actOps, d, h) })
+		m.Item(discardLabel(d, i18n.T("丢弃这一块"))).Danger().Do(do(func(d *docs.Doc, h text.DiffHunk) { discardHunk(c.ops, d, h) }))
 	}
+}
+
+// hunkText 是 d 的改动 h 两边的文字。
+func hunkText(d *docs.Doc, h text.DiffHunk) [2]string {
+	lines := func(b *text.Buffer, from, to int) string {
+		return strings.Join(text.LinesRange(b.Snapshot(), from, to), "\n")
+	}
+	return [2]string{lines(d.DiffModel.Old, h.OldStart, h.OldEnd), lines(d.DiffModel.New, h.NewStart, h.NewEnd)}
 }
 
 // linesItems 是选中的行的暂存 / 取消暂存 / 丢弃；没选行时没有。

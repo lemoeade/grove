@@ -159,6 +159,45 @@ func focusNewSide(t *testing.T, tt *uitest.Tester, d *docs.Doc) {
 	tt.Frame()
 }
 
+// Diff 的右键菜单开着时文件在磁盘上变了、diff 重读过：菜单里的"暂存这一块"不按原来的行号去切新内容（那里是别的行），说一声。
+func TestHunkMenuAfterReload(t *testing.T) {
+	repo := testutil.NewRepo(t, "hunkmenu")
+	lines := testutil.DemoLines()
+	repo.Write("h.txt", strings.Join(lines, "\n")+"\n")
+	repo.Commit("初始提交")
+	lines[19] = "第 20 行（改过）"
+	repo.Write("h.txt", strings.Join(lines, "\n")+"\n")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	uitest.SetFullDiff(a, true)
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	a.Ed().OpenDiff(r, git.Change{Kind: git.Unstaged, Code: 'M', Path: "h.txt"}, true)
+	wait("h.txt 的 diff", func() bool { return diffDoc(a, "") != nil && edViewOf(diffDoc(a, "")).diff != nil })
+	d := diffDoc(a, "")
+	g := edViewOf(d).diff
+	focusNewSide(t, tt, d)
+	g.HunkNav().GoTo(0)
+	g.Refresh()
+	tt.Frame()
+	row := slices.IndexFunc(g.Rows(), func(rw ged.Row) bool { return rw.New == 19 })
+	tt.RightClickAt(g.LineX(1)+30, g.Bounds().Y+g.RowTop(row)+g.RowHeight()/2-g.ScrollY)
+	tt.Frame()
+	if m := shownMenu(t, tt); !slices.Contains(m, "暂存这一块") {
+		t.Fatalf("菜单里没有暂存这一块：%q", m)
+	}
+
+	repo.Write("h.txt", "新一\n新二\n新三\n"+strings.Join(lines, "\n")+"\n")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("重读 diff", func() bool { return uitest.Idle(r)() && len(uitest.DiffModel(d).Hunks()) == 2 })
+	choose(t, tt, "暂存这一块")
+	wait("暂存完", uitest.Idle(r))
+	if cached := repo.Git("diff", "--cached", "--", "h.txt"); cached != "" {
+		t.Errorf("暂存了别的行：\n%s", cached)
+	}
+	mustText(t, tt, "这一块已经和磁盘上的对不上了，等 diff 重读后再试")
+}
+
 // 全文 diff 打开就停在第一处改动（原来停在文件顶上，300 行的文件看不到改动），
 // 局部 / 全文来回切时光标所在那块留在视图里。
 func TestDiffFirstHunk(t *testing.T) {
