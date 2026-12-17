@@ -604,30 +604,38 @@ func (lm Mod) LSPTick(d *docs.Doc) {
 	if lm.st().ticks == nil {
 		lm.st().ticks = map[*docs.Doc]*lspTick{}
 	}
-	t := lm.st().ticks[d]
-	ver, cur, n := d.Buf.Version(), d.Caret(), d.Buf.Len()
-	if t == nil || t.buf != d.Buf {
-		t = &lspTick{buf: d.Buf, ver: ver, cur: cur, n: n}
-		lm.st().ticks[d] = t
+	now := lspTick{buf: d.Buf, ver: d.Buf.Version(), cur: d.Caret(), n: d.Buf.Len()}
+	prev := now
+	if t := lm.st().ticks[d]; t != nil && t.buf == d.Buf {
+		prev, *t = *t, now
+	} else {
+		first := now
+		lm.st().ticks[d] = &first
 	}
-	prev := *t
-	changed := ver != t.ver
-	typing, typed := false, ""
-	if changed && len(d.Selections()) == 1 && cur != t.cur && abs(n-t.n) <= lspTypeMax {
-		switch extra := (n - t.n) - (cur - t.cur); {
-		case extra == 0:
-			typing = true
-		case extra > 0 && extra <= 2 && cur > t.cur && cur+extra <= n && isClosers(d.Buf.Slice(cur, cur+extra)):
-			typing = true // 打开括号、引号时编辑器自动补上的右半（光标在两半中间）
-		}
-		if typing && cur > t.cur && cur <= n {
-			typed = d.Buf.Slice(t.cur, cur)
-		}
-	}
-	t.ver, t.cur, t.n = ver, cur, n
+	changed := now.ver != prev.ver
+	typed, typing := typedSince(d, prev, now)
 	lm.lspComplTick(d, changed, typing, typed)
 	lm.lspSigTick(d, changed, typing, typed, prev)
 	lm.lspOutlineTick(d)
+}
+
+// typedSince 说明 d 从 prev 到 now 的改动是不是在光标处打字（长度变了多少，光标就跟着挪了多少），typed 是打进去的字，
+// 删字时为空。撤销、粘贴一大段、别处改了都不算。
+func typedSince(d *docs.Doc, prev, now lspTick) (typed string, typing bool) {
+	if now.ver == prev.ver || len(d.Selections()) != 1 || now.cur == prev.cur || abs(now.n-prev.n) > lspTypeMax {
+		return "", false
+	}
+	switch extra := (now.n - prev.n) - (now.cur - prev.cur); {
+	case extra == 0:
+	case extra > 0 && extra <= 2 && now.cur > prev.cur && now.cur+extra <= now.n && isClosers(d.Buf.Slice(now.cur, now.cur+extra)):
+		// 打开括号、引号时编辑器自动补上的右半（光标在两半中间）
+	default:
+		return "", false
+	}
+	if now.cur > prev.cur && now.cur <= now.n {
+		typed = d.Buf.Slice(prev.cur, now.cur)
+	}
+	return typed, true
 }
 
 // isClosers 是 s 全是自动配对补上的右半（")]}" 和引号）。
