@@ -407,9 +407,10 @@ additional server is turned on or off, open files attach to it or detach from it
 `didClose` to that server only), without touching the primary.
 
 Positions in an open document refer to the text Grove sent: no BOM. A file that isn't open is read from disk by the
-server, so its positions (a definition, a reference, an edit) refer to the bytes there. When such a file starts with a BOM,
-gopls, clangd and ty count it in the columns of the first line and tsserver doesn't (measured against the versions below);
-`lsp.TrimBOM` takes it out again, treating other servers like the first three.
+server, so its positions (a definition, a reference, an edit) refer to the bytes there. When such a file starts with a
+BOM, gopls, clangd and ty count it in the columns of the first line and tsserver doesn't (measured against the versions
+below); `lsp.TrimBOM` takes it out again, treating other servers like the first three. A lone `\r` is a line break
+there, as it is for the protocol and in Grove's buffers (which turn every line ending into `\n`).
 
 Saving flushes pending changes and sends `didSave` if the server asked for it. Closing
 the last tab holding a buffer, or the buffer being replaced on reload, sends `didClose` (`LSPRelease`, plus `lspSweep` at most

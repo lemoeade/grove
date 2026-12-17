@@ -308,12 +308,13 @@ func TestLSPMissingForgotten(t *testing.T) {
 	}
 }
 
-// TestLSPUnopenedFiles：没打开的文件，服务器按磁盘上的内容给位置，跳过去、改的是编辑器里的文字（没有 BOM）：
-// 第一行的列里多数服务器算着 BOM，tsserver 不算。
+// TestLSPUnopenedFiles：没打开的文件，服务器按磁盘上的内容给位置，跳过去、改的是编辑器里的文字（没有 BOM，换行都是 \n）：
+// 只有一个 \r 的也是换行；第一行的列里多数服务器算着 BOM，tsserver 不算。
 func TestLSPUnopenedFiles(t *testing.T) {
 	r0 := testutil.NewRepo(t, "odd")
 	disk := map[string]string{
 		"bom.go": "\xef\xbb\xbfpackage p; func Foo() {}\nfunc Bar() {}\n",
+		"cr.go":  "package p\r\rfunc Foo() {}\rfunc Bar() {}\r",
 	}
 	for name, s := range disk {
 		r0.Write(name, s)
@@ -332,6 +333,7 @@ func TestLSPUnopenedFiles(t *testing.T) {
 		{"ty", lsp.UTF8, "bom.go", 0, 19, 16, "package p; func Foo() {}"},
 		{"typescript-language-server", lsp.UTF16, "bom.go", 0, 16, 16, "package p; func Foo() {}"},
 		{"gopls", lsp.UTF16, "bom.go", 1, 5, 5, "func Bar() {}"},
+		{"clangd", lsp.UTF8, "cr.go", 3, 5, 5, "func Bar() {}"},
 	} {
 		t.Run(fmt.Sprintf("%s/%s:%d", c.server, c.file, c.line), func(t *testing.T) {
 			uri := lsp.FileURI(filepath.Join(r0.Root, c.file))
