@@ -69,7 +69,12 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 			})).Label(o.Title)
 		observe(frostFill(panel, dialogBg(t))) // 磨砂的（frost.go）
 		if o.Enter != nil {
-			panel.OverlayShortcut(0, wui.KeyEnter, act(o.Enter))
+			enter := act(o.Enter)
+			panel.OverlayShortcut(0, wui.KeyEnter, func() {
+				if !wui.Current().ShortcutRepeated() { // 命令面板、菜单里按 ⏎ 开的框：手还没松时连发的不算答应
+					enter()
+				}
+			})
 		}
 		dlgHeader(o)
 		if body != nil {
@@ -207,7 +212,16 @@ func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn fun
 	if focus {
 		b.AutoFocus()
 	}
-	return b.OnClick(act(fn)).Children(func() {
+	run := act(fn)
+	return b.OnClick(run).OnKey(func(k wui.KeyEvent) bool { // 有焦点的按钮自己接 ⏎：不然先到对话框的 Enter，焦点在"取消"上也是主按钮
+		if k.Key != wui.KeyEnter || k.Mods != 0 {
+			return false
+		}
+		if !k.Repeat {
+			run()
+		}
+		return true
+	}).Children(func() {
 		wui.Text(label).Style(style.FontSize(bodyFont), style.FontWeight(500), style.SingleLine(true))
 	})
 }

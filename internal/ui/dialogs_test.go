@@ -68,11 +68,29 @@ func TestDialogFrame(t *testing.T) {
 	if enter+clicked != 2 {
 		t.Errorf("⏎ 应按一次主按钮：enter=%d clicked=%d", enter, clicked)
 	}
+	// 按住的 ⏎ 连发的不算：命令面板、菜单里按 ⏎ 开的确认，手还没松就替人点了"删除"
+	tt.KeyRepeat(0, wui.KeyEnter)
+	if enter+clicked != 2 {
+		t.Errorf("连发的 ⏎ 按了主按钮：enter=%d clicked=%d", enter, clicked)
+	}
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()
 	if open {
 		t.Error("Esc 没关")
 	}
+	// Tab 换到"取消"，⏎ 是取消，不是主按钮
+	open = true
+	tt.Frame()
+	tt.Key(0, wui.KeyTab)
+	if !tt.Focused("取消") {
+		t.Fatal("Tab 没到\"取消\"")
+	}
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if enter+clicked != 2 || cancel != 1 || open {
+		t.Errorf("焦点在\"取消\"上按 ⏎：enter=%d clicked=%d cancel=%d open=%v", enter, clicked, cancel, open)
+	}
+	cancel = 0
 	open = true
 	tt.Frame()
 	tt.ClickAt(10, 10)
