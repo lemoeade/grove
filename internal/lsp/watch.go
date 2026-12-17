@@ -143,7 +143,7 @@ func parseWatchers(opts json.RawMessage) (out []watcher, bad []string) {
 // ** 是任意多段（包括零段），{a,b} 是二选一（可以嵌套），[abc] / [a-z] / [!a] 是字符类。
 func Glob(pat string) (*regexp.Regexp, error) {
 	var b strings.Builder
-	b.WriteString(`^`)
+	b.WriteString(`(?s)^`) // s：文件名里可以有换行，** 也要跨过去
 	depth := 0
 	for i := 0; i < len(pat); i++ {
 		c := pat[i]
