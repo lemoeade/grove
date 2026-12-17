@@ -269,12 +269,10 @@ func logArgs(q LogQuery, rev, format string, extra ...string) []string {
 		args = append(args, "HEAD")
 	}
 	args = append(args, "--")
-	if q.Path != "" {
-		args = append(args, q.Path)
-	} else {
-		args = append(args, q.Paths...)
+	if q.Path != "" { // 点的那个文件或目录，按字面找；Paths 是搜索框里写的，* 照样能用
+		return append(append([]string{"--literal-pathspecs"}, args...), q.Path)
 	}
-	return args
+	return append(args, q.Paths...)
 }
 
 // logOut 是 logRun 跑的那条 git log 的输出（字段按 format）；仓库还没有提交时是 nil。

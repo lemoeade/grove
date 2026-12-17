@@ -379,6 +379,35 @@ func TestLogQuery(t *testing.T) {
 	}
 }
 
+// 文件 / 目录历史的路径、冲突的两边都按字面找：[id] 不带上 i，":" 开头的名字不当成 pathspec 的写法。
+func TestLogPathLiteral(t *testing.T) {
+	r := testutil.ConflictRepo(t, "lit", "[id]/a.txt", "1\n", "我的\n", "他们的\n")
+	r.Git("merge", "--abort")
+	r.Write("i/a.txt", "i\n")
+	r.Commit("只动了 i")
+	r.Write(":x.txt", "x\n")
+	r.Commit("冒号开头")
+	for _, tc := range []struct {
+		q    LogQuery
+		want string
+	}{
+		{LogQuery{Path: "[id]"}, "[id]/a.txt"},
+		{LogQuery{Path: "[id]/a.txt", Follow: true}, "[id]/a.txt"},
+		{LogQuery{Path: ":x.txt", Follow: true}, ":x.txt"},
+		{LogQuery{Path: ":x.txt", Search: "冒号"}, ":x.txt"},
+	} {
+		cs, err := Log(context.Background(), r.Root, 0, 10, tc.q)
+		if err != nil || len(cs) == 0 {
+			t.Errorf("%+v：%d 条 %v", tc.q, len(cs), err)
+		}
+		for _, c := range cs {
+			if got := r.Git("-c", "core.quotePath=false", "show", "--format=", "--name-only", c.Hash); got != tc.want {
+				t.Errorf("%+v 带上了改 %q 的 %s", tc.q, got, c.Subject)
+			}
+		}
+	}
+}
+
 // 查询语法拆出来的条件：作者 -F -i（有 /正则/ 时转义后跟着 -E）、after 含那一刻、before 不含；
 // 临时仓库两个作者三天：各条件和组合、哈希开头也要过别的条件、跟着重命名的文件历史在这边筛。
 func TestLogQueryArgs(t *testing.T) {

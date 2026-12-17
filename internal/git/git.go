@@ -283,7 +283,7 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 // loadStages 读冲突文件索引里的两边：:2 是我们的（HEAD 那边），:3 是他们的。一边没有（那边删了、或只有一边加了）
 // 就留空，Note 说明——界面显示这句话，不显示一边空的 diff。
 func loadStages(ctx context.Context, root, rel string, limit int, d *DiffContent) error {
-	out, err := RunCtx(ctx, root, "ls-files", "-z", "-u", "--", rel)
+	out, err := RunCtx(ctx, root, "--literal-pathspecs", "ls-files", "-z", "-u", "--", rel)
 	if err != nil {
 		return err
 	}
