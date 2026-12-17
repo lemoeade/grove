@@ -216,7 +216,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   extension stays at the end, e.g. "main copy.go"). The copied paths are kept once per process
   (`Proc.CopiedFiles` / `SetCopiedFiles`), so files copied in one window can be pasted in another, and they survive a
   workspace switch. ⌘C also puts the files on the system clipboard for Finder, but ⌘V doesn't read it.
-- New, rename and Move to Trash are in `app/fileops.go`.
+- New, rename and Move to Trash are in `app/fileops.go`. None of them overwrites: creating uses `O_EXCL`, and renames and
+  moves go through `files.RenameNew`, which fails if the target exists, in one system call (`renamex_np` / `renameat2`;
+  volumes without it fall back to checking first), because a plain rename replaces a file created after the check.
 - ⌘Z in the file tree (`app/fileundo.go`): renames / moves are reversed, things created / copied in are moved to the Trash;
   moves to the Trash aren't recorded (put them back with Finder), and there is no redo; `undoStale` refuses to undo if the disk changed since.
 - Quick Look: Space (command `tree.quickLook`, `QuickLookChosen`) shows the cursor row (file, folder or repository row;

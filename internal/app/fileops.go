@@ -290,7 +290,7 @@ func (tr TreeMod) create(r *Repo, rel string, dir bool) error {
 	return nil
 }
 
-// rename 改名（只改最后一段）：目标已经有了就不改（macOS 的 rename 会覆盖），只改大小写的除外；
+// rename 改名（只改最后一段）：目标已经有了就不改（files.RenameNew：看完之后才冒出来的也不盖），只改大小写的除外；
 // 源父目录与目标路径均经 files.ConfinedPath 限制在仓库根内（仍允许重命名仓库内的叶子符号链接）；打开着的标签跟着换路径，没保存的改动留着。
 func (tr TreeMod) rename(r *Repo, from, to string) error {
 	if files.HasDotGit(from) || files.HasDotGit(to) {
@@ -327,13 +327,14 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 	}
 	newCand := filepath.Join(newParentReal, newBase)
 	var newReal string
+	move := files.RenameNew
 	if fi, serr := os.Lstat(newCand); serr == nil {
 		// 同一个文件也可能是它的另一个硬链接：那时系统的 rename 什么都不做就算成功
 		if !os.SameFile(oldFi, fi) || hasEntry(newParentReal, newBase) {
 			return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(to))
 		}
 		// 仅大小写改名（包括仓库内的叶子符号链接）：直接落在已校验的 newParentReal 内，不展开叶子链接
-		newReal = newCand
+		newReal, move = newCand, os.Rename
 	} else {
 		newReal, _, err = files.ConfinedPath(r.Root, newAbs)
 		if err != nil {
@@ -343,7 +344,7 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 			return err
 		}
 	}
-	if err := os.Rename(oldReal, newReal); err != nil {
+	if err := move(oldReal, newReal); err != nil {
 		return friendly(err)
 	}
 	tr.hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
