@@ -25,7 +25,7 @@ func TestPulse(t *testing.T) {
 			made[r.id]++
 			ui.Text(r.label)
 		})
-		ui.Button("add").OnClick(p.Do(func() { rows = append(rows, rowView{4, "d"}); p.Beat() }))
+		ui.Button("add").OnClick(func() { rows = append(rows, rowView{4, "d"}); p.Beat(); p.Beat() })
 	}, 300, 300)
 	defer tt.Close()
 	p.Beat()
