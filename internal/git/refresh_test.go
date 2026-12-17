@@ -310,15 +310,17 @@ func TestReadRefresh(t *testing.T) {
 	})
 }
 
-// TestReadWorktreeInfo 核对并发 ReadWorktreeInfo 与串行 WorktreeDirty + AheadBehind 一致。
+// 一个工作树的改动数和比 base 领先、落后几个提交（工作树里提交了两次、主仓库一次）；needAB 为假时只查改动数。
 func TestReadWorktreeInfo(t *testing.T) {
 	r := testutil.NewRepo(t, "wtinfo")
 	r.Write("a.txt", "1\n")
 	r.Commit("init")
 	wtDir := filepath.Join(filepath.Dir(r.Root), "wt-info-feat")
 	r.Git("worktree", "add", "-q", "-b", "feat", wtDir)
-	r.In(wtDir).Write("b.txt", "2\n")
-	r.In(wtDir).Commit("feat1")
+	for _, s := range []string{"2\n", "3\n"} {
+		r.In(wtDir).Write("b.txt", s)
+		r.In(wtDir).Commit("feat " + s)
+	}
 	r.In(wtDir).Write("dirty.txt", "d\n")
 	r.Write("m.txt", "m\n")
 	r.Commit("main1")
@@ -332,19 +334,8 @@ func TestReadWorktreeInfo(t *testing.T) {
 	wt := wts[1]
 
 	dirty, ahead, behind, err := ReadWorktreeInfo(ctx, r.Root, base, wt, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantDirty, err := WorktreeDirty(ctx, wt.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantAhead, wantBehind, err := AheadBehind(ctx, r.Root, base, wt.Head)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if dirty != wantDirty || ahead != wantAhead || behind != wantBehind || dirty != 1 || ahead != 1 || behind != 1 {
-		t.Fatalf("ReadWorktreeInfo = (%d,%d,%d), want (%d,%d,%d)", dirty, ahead, behind, wantDirty, wantAhead, wantBehind)
+	if err != nil || dirty != 1 || ahead != 2 || behind != 1 {
+		t.Fatalf("ReadWorktreeInfo = (%d,%d,%d,%v)，要 (1,2,1)", dirty, ahead, behind, err)
 	}
 
 	// needAB=false 只查改动数

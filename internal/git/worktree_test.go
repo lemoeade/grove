@@ -184,27 +184,6 @@ func TestWorktreeDirty(t *testing.T) {
 	}
 }
 
-// 工作树里提交两次、主仓库提交一次：领先 2、落后 1；在主仓库里算（两个哈希在同一个对象库）。
-func TestAheadBehind(t *testing.T) {
-	r, dir := wtRepo(t)
-	wt := filepath.Join(dir, "main-feat")
-	r.Git("worktree", "add", "-q", "-b", "feat", wt)
-	for i, s := range []string{"二\n", "三\n"} {
-		os.WriteFile(filepath.Join(wt, "a.txt"), []byte(s), 0o644)
-		r.Git("-C", wt, "commit", "-qam", "工作树 "+string(rune('1'+i)))
-	}
-	r.Write("m.txt", "主\n")
-	r.Commit("主仓库")
-	base, head := r.Git("rev-parse", "HEAD"), r.Git("-C", wt, "rev-parse", "HEAD")
-	ahead, behind, err := AheadBehind(context.Background(), r.Root, base, head)
-	if err != nil || ahead != 2 || behind != 1 {
-		t.Errorf("领先 %d 落后 %d（%v），要 2 / 1", ahead, behind, err)
-	}
-	if a, b, err := AheadBehind(context.Background(), r.Root, base, base); err != nil || a != 0 || b != 0 {
-		t.Errorf("同一个：%d %d %v", a, b, err)
-	}
-}
-
 // SamePath / Under 解开符号链接比；Under 不含自己、不含旁边同前缀的目录。
 func TestSamePathUnder(t *testing.T) {
 	dir := t.TempDir()

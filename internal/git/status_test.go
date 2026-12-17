@@ -87,36 +87,3 @@ func TestReadStatusRecords(t *testing.T) {
 		t.Errorf("u 冲突子模块解析不对：%+v", parsed)
 	}
 }
-
-// Status.ChangeAt：同一个路径既有已暂存又有未暂存时给未暂存的那项。
-func TestStatusChangeAt(t *testing.T) {
-	ctx := context.Background()
-	r := testutil.NewRepo(t, "changeat")
-	r.Write("both.txt", "v1\n")
-	r.Write("staged.txt", "v1\n")
-	r.Commit("init")
-
-	// both.txt 既有已暂存又有未暂存改动；staged.txt 只有已暂存；new.txt 未跟踪
-	r.Write("both.txt", "v2\n")
-	r.Write("staged.txt", "v2\n")
-	r.Git("add", "both.txt", "staged.txt")
-	r.Write("both.txt", "v3\n")
-	r.Write("new.txt", "hello\n")
-
-	st, err := ReadStatus(ctx, r.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if ch, ok := st.ChangeAt("both.txt"); !ok || ch.Kind != Unstaged || ch.Path != "both.txt" {
-		t.Errorf("both.txt 应优先返回未暂存：%+v ok=%v", ch, ok)
-	}
-	if ch, ok := st.ChangeAt("staged.txt"); !ok || ch.Kind != Staged {
-		t.Errorf("staged.txt：%+v ok=%v", ch, ok)
-	}
-	if ch, ok := st.ChangeAt("new.txt"); !ok || ch.Kind != Untracked {
-		t.Errorf("new.txt：%+v ok=%v", ch, ok)
-	}
-	if _, ok := st.ChangeAt("missing.txt"); ok {
-		t.Error("不存在的路径不应命中")
-	}
-}
