@@ -29,14 +29,6 @@ func (p *Pulse) Beat() { p.n.Update(func(n int) int { return n + 1 }) }
 // Follow 让正在跑的绑定跟着每次 Beat 重跑。
 func (p *Pulse) Follow() { p.n.Get() }
 
-// Do 跑 fn，再 Beat：界面的事件处理都包在它里面。
-func (p *Pulse) Do(fn func()) func() {
-	return func() {
-		fn()
-		p.Beat()
-	}
-}
-
 // Read 是跟着应用走的一个值：每次 Beat 重读，变了才告诉用它的地方。read 里读的信号变了也会重读。
 func Read[T comparable](p *Pulse, read func() T) *ui.Memo[T] {
 	return ui.NewMemo(func() T { p.n.Get(); return read() })

@@ -322,7 +322,7 @@ func (w *edWire) baseStyle(font wui.Font) ged.Style {
 // hover 是指针在第 line 行第 off 个字节上停稳了，或者走了（line 是 -1）。
 func (w *edWire) hover(line, off int) {
 	if w.v.out = line < 0; !w.v.out {
-		edHover(w.win.Settings(), w.lsp.HoverAt, w.lsp.LSPHover, w.d, w.d.Offset(line, off))
+		edHover(w.win.Settings(), w.lsp, w.d, w.d.Offset(line, off))
 	}
 }
 
@@ -485,7 +485,7 @@ func edFallback(set *workspace.Settings, actLSP app.LSPMod, actPalette app.Palet
 	case text.ShowHover:
 		if app.CanGoToDefinition(d) {
 			edViewOf(d).out = false
-			edHover(set, actLSP.HoverAt, actLSP.LSPHover, d, d.Caret())
+			edHover(set, actLSP, d, d.Caret())
 		}
 		return true
 	case text.RevertHunk:
@@ -496,16 +496,16 @@ func edFallback(set *workspace.Settings, actLSP app.LSPMod, actPalette app.Palet
 
 // edHover 给 off 处的名字开悬停提示（没有声明的关掉）。
 // 语言服务器开着时先给按名字找的，它的回复到了（还是这个词、内容没变、指针还在编辑器里、提示没被换掉）再原地换成它的。
-func edHover(set *workspace.Settings, hoverAt func(d *docs.Doc, off int) *app.Hover, lspHover func(d *docs.Doc, off int, then func(*app.Hover)) *app.Hover, d *docs.Doc, off int) {
+func edHover(set *workspace.Settings, lsp app.LSPMod, d *docs.Doc, off int) {
 	pop := app.PopupsOf(d)
 	if pop.Tip != nil && pop.Tip.Keyboard {
 		return // 签名帮助开着：悬停不换掉它
 	}
 	var h *app.Hover
 	if !set.NoHoverDef && app.CanGoToDefinition(d) {
-		h = hoverAt(d, off)
+		h = lsp.HoverAt(d, off)
 		var tip *docs.Tip
-		if lh := lspHover(d, off, func(lh *app.Hover) {
+		if lh := lsp.LSPHover(d, off, func(lh *app.Hover) {
 			if !edViewOf(d).out && pop.Tip == tip {
 				edShowHover(d, off, lh)
 			}
@@ -629,7 +629,7 @@ func (w *edWire) menu(m menu) {
 		}
 		return it
 	}
-	mergeMenu(w.ops.ConflictAtCursor, w.ops.GoToConflict, w.ops.ResolveConflict, m, d)
+	mergeMenu(w.ops, m, d)
 	if app.CanGoToDefinition(d) {
 		edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Do(func() { w.lsp.GoToDefinition(d, d.Caret()) })
 		key(m.Item(i18n.T("查找引用")), "editor.findReferences").Do(func() { w.lsp.FindReferences(d, d.Caret()) })

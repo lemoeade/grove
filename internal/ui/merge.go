@@ -137,31 +137,26 @@ var mergeActions = []struct {
 }
 
 // mergeMenu 是编辑器右键菜单里冲突的几项（在"保存"上面）：光标在块里时解决这一块，有块时上一处 / 下一处。
-func mergeMenu(conflictAtCursor func(d *docs.Doc) int, goToConflict func(d *docs.Doc, dir int), resolveConflict func(d *docs.Doc, i int, how docs.Take), m menu, d *docs.Doc) {
-	blocks := d.ConflictBlocks()
-	if len(blocks) == 0 {
+// 哪一块在点的时候再看：菜单开着时文件可能在磁盘上改了、重读过，按开菜单时的序号就解决了别的块。
+func mergeMenu(ops app.OpsMod, m menu, d *docs.Doc) {
+	if len(d.ConflictBlocks()) == 0 {
 		return
 	}
+	resolve := func(how docs.Take) func() {
+		return func() { ops.ResolveConflict(d, ops.ConflictAtCursor(d), how) }
+	}
 	m.Separator()
-	if i := conflictAtCursor(d); i >= 0 {
-		shortcut(m.Item(i18n.T("用我的")), "merge.ours").Do(func() {
-			resolveConflict(d, i, docs.TakeOurs)
-		})
-		shortcut(m.Item(i18n.T("用他们的")), "merge.theirs").Do(func() {
-			resolveConflict(d, i, docs.TakeTheirs)
-		})
-		shortcut(m.Item(i18n.T("两个都要")), "merge.both").Do(func() {
-			resolveConflict(d, i, docs.TakeBoth)
-		})
-		m.Item(i18n.T("两个都要（他们的在前）")).Do(func() {
-			resolveConflict(d, i, docs.TakeBothReversed)
-		})
+	if ops.ConflictAtCursor(d) >= 0 {
+		shortcut(m.Item(i18n.T("用我的")), "merge.ours").Do(resolve(docs.TakeOurs))
+		shortcut(m.Item(i18n.T("用他们的")), "merge.theirs").Do(resolve(docs.TakeTheirs))
+		shortcut(m.Item(i18n.T("两个都要")), "merge.both").Do(resolve(docs.TakeBoth))
+		m.Item(i18n.T("两个都要（他们的在前）")).Do(resolve(docs.TakeBothReversed))
 	}
 	shortcut(m.Item(i18n.T("下一处冲突")), "merge.next").Do(func() {
-		goToConflict(d, 1)
+		ops.GoToConflict(d, 1)
 	})
 	shortcut(m.Item(i18n.T("上一处冲突")), "merge.prev").Do(func() {
-		goToConflict(d, -1)
+		ops.GoToConflict(d, -1)
 	})
 }
 

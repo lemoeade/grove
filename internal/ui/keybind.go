@@ -195,12 +195,12 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 		}
 		wui.Box().Style(s.Grow(1))
 		wui.Show(func() bool { return over.Get() || sel != nil && sel() }, func() {
-			textButtonOn(i18n.T("改…"), i18n.T("按下新的快捷键"), on, func() { k.record(it.id) })
+			textButtonOn(i18n.T("改…"), i18n.T("按下新的快捷键"), on, nil, func() { k.record(it.id) })
 			if it.keys != "" {
 				rowButton(iconClose, i18n.T("去掉快捷键"), i18n.T("去掉快捷键"), func() { k.bind(cmd, 0, 0) })
 			}
 			if it.custom {
-				textButtonOn(i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(k.act.Keys().DefaultKeys(cmd), "—")), on, func() {
+				textButtonOn(i18n.T("重置"), i18n.Tf("回到默认：%s", cmp.Or(k.act.Keys().DefaultKeys(cmd), "—")), on, nil, func() {
 					k.act.ResetKeybinding(cmd)
 					k.update(func() {})
 				})
@@ -325,7 +325,9 @@ func (k keysPane) recorder() {
 		dialogFrame(dialogOpts{Title: i18n.T("按下新的快捷键"), Note: cmd.Label(), Width: dlgConfirm, Hint: i18n.T("确定")}, k.close, func() {
 			wui.Box().Focusable().AutoFocus().Label(i18n.T("按下新的快捷键")).Style(s.Height(64), s.Radius(8), s.Background(quietFill(t)), s.Align(s.Center), s.Justify(s.Center)).
 				OnKey(func(ev wui.KeyEvent) bool {
-					k.press(ev.Key, ev.Physical, ev.Mods)
+					if !ev.Repeat { // 在行上按 ⏎ 开的卡片，手没松时连发的 ⏎ 会被录下、再存掉
+						k.press(ev.Key, ev.Physical, ev.Mods)
+					}
 					return true
 				}).
 				ObserveInput(func(ev wui.InputEvent) {

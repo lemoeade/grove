@@ -34,7 +34,7 @@ func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, a
 		back.Style(s.Justify(s.Start), s.Padding(56, 16, 16, 16))
 		panel.Style(s.Width(func() float32 { return min(640, max(280, size.Get().Width-32)) }), s.Padding(6), s.Gap(4), s.Radius(dlgRadius),
 			s.BorderWidth(1), s.BorderColor(t.Border), shadowDialog())
-		observe(frostFill(panel, paletteBg(t))) // 和 dialogFrame 一样的圆角、阴影；磨砂的（frost.go）
+		observe(frostFill(panel, dialogBg(t))) // 和 dialogFrame 一样的圆角、阴影；磨砂的（frost.go）
 		paletteHeading(p)
 		field := paletteField(p, actPalette)
 		paletteNote(p)

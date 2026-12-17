@@ -14,7 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 临时仓库上走一遍文件树里的文件操作：⌘N 新建文件（输入框在树里、回车建、打开；焦点给编辑器见 TestNewFileFocus）、
+// 临时仓库上走一遍文件树里的文件操作：⌘N 新建文件（输入框在树里、回车建、打开、焦点给编辑器）、
 // 名字不行时红字提示、Esc 取消、右键新建文件夹、F2 重命名（先选中扩展名之前那段）、
 // ⌘⌫ 先确认再移到废纸篓（废纸篓换成测试目录）。
 func TestTreeFileOps(t *testing.T) {
@@ -49,9 +49,9 @@ func TestTreeFileOps(t *testing.T) {
 	wait("输入框", func() bool { return tt.Focused("新文件名") })
 	tt.Type("notes/todo.md")
 	tt.Key(0, wui.KeyEnter)
-	wait("建好并打开", func() bool {
+	wait("建好并打开，焦点在编辑器", func() bool {
 		d := a.Ed().CurrentDoc()
-		return d != nil && uitest.Rel(d) == "notes/todo.md" && uitest.Buf(d) != nil && tt.HasText("todo.md")
+		return d != nil && uitest.Rel(d) == "notes/todo.md" && uitest.Buf(d) != nil && tt.Focused("编辑 todo.md")
 	})
 	if _, err := os.Stat(filepath.Join(root, "notes", "todo.md")); err != nil {
 		t.Fatal(err)
@@ -108,22 +108,4 @@ func TestTreeFileOps(t *testing.T) {
 
 func hasFile(r *app.Repo, rel string) bool {
 	return uitest.Files(r).Loaded && !uitest.Files(r).Loading && uitest.Files(r).Has(rel)
-}
-
-// ⌘N 建好文件以后焦点在它的编辑器里，接着就能打字。
-func TestNewFileFocus(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
-	a, tt, wait := newUI(t, ws, "")
-	r := uitest.Repos(a)[0]
-	a.Ed().ShowSidebar(workspace.ModeFiles)
-	a.Tree().EnsureFiles(r)
-	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("a.txt") })
-	tt.Key(wui.Cmd, wui.KeyN)
-	wait("输入框", func() bool { return tt.Focused("新文件名") })
-	tt.Type("notes/todo.md")
-	tt.Key(0, wui.KeyEnter)
-	wait("建好并打开，焦点在编辑器", func() bool {
-		d := a.Ed().CurrentDoc()
-		return d != nil && uitest.Rel(d) == "notes/todo.md" && uitest.Buf(d) != nil && tt.Focused("编辑 todo.md")
-	})
 }

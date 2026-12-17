@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"slices"
 	"strconv"
 
 	"github.com/egoist/mygo/style"
@@ -311,7 +310,6 @@ func (t *fileTree) rowTip(v *treeRowVM, name wui.Element) treeTipText {
 func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.Element {
 	r := tr.Repo
 	type lineVM struct {
-		at                         int // 第几个仓库，圆点的颜色跟着它
 		name, branch, err          string
 		cur, plain, linked, loaded bool
 		busy                       bool
@@ -325,7 +323,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			chevron(iconTool, func() bool { return tr.Open }, r.Name, mutedText(on), func() { t.tree.ToggleRepo(r) })
 		}
 		remake(func() lineVM {
-			v := lineVM{at: slices.Index(t.wsp.Repos, r), name: r.Name, cur: r == t.wsp.Current(), plain: r.Plain, linked: r.Wt.Linked,
+			v := lineVM{name: r.Name, cur: r == t.wsp.Current(), plain: r.Plain, linked: r.Wt.Linked,
 				loaded: r.Loaded, busy: r.Ops.Busy != "" || r.Loading && !r.Loaded, count: r.Status.Count}
 			if r.Err != nil {
 				v.err = r.Err.Error()
@@ -339,7 +337,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 		}, func(v lineVM) {
 			th := theme()
 			if !v.plain {
-				repoDot(t.wsp.Repos, r, on)
+				repoDot(t.wsp, r, on)
 			}
 			name := wui.Text(v.name).Style(style.FontSize(sideFont()), style.FontWeight(600), oneLine(), style.Shrink(1))
 			if !v.cur {

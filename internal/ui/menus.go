@@ -81,7 +81,7 @@ func (c *ctxMenus) wsMenu(m menu) {
 
 // gitMenu 是标题栏"更多 git 操作"菜单，和菜单栏的 Git 菜单一样。
 func (c *ctxMenus) gitMenu(m menu, r *app.Repo) {
-	if r.Running() != nil || len(r.Ops.Queue) > 0 {
+	if repoBusy(r) {
 		queueMenu(c.wsp.NetView(), c.ops, m, r)
 		m.Separator()
 	}
@@ -98,12 +98,7 @@ func (c *ctxMenus) gitMenu(m menu, r *app.Repo) {
 	whyItem(m, push, app.PushWhy(r)).Do(func() {
 		c.ops.Push(r)
 	})
-	whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Do(func() {
-		c.ops.PushForce(r)
-	})
-	whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Do(func() {
-		c.ops.Sync(r)
-	})
+	pushMenu(c.ops, m, r)
 	m.Separator()
 	whyItem(m, i18n.T("暂存全部"), app.StageAllWhy(r)).Do(func() {
 		c.ops.StageAll(r)
@@ -139,16 +134,8 @@ func (c *ctxMenus) gitMenu(m menu, r *app.Repo) {
 // branchMenu 是分支按钮的菜单：本地分支（最多 30 个）、远程分支子菜单（最多 60 个）、标签子菜单（最多 60 个）、
 // 合并 / 变基到、新建分支、改名 / 发布当前分支、删除分支 / 远程分支。
 func (c *ctxMenus) branchMenu(m menu, r *app.Repo) {
-	local, remote := 0, 0
-	for _, b := range r.Branches {
-		if b.Remote {
-			remote++
-			continue
-		}
-		local++
-		if local > 30 {
-			continue
-		}
+	local, remote := branchesOf(r, false), branchesOf(r, true)
+	for _, b := range local[:min(30, len(local))] {
 		label := b.Name
 		if b.Upstream != "" {
 			label += "  → " + b.Upstream
@@ -161,34 +148,22 @@ func (c *ctxMenus) branchMenu(m menu, r *app.Repo) {
 			c.ops.SwitchBranch(r, b)
 		})
 	}
-	if local > 30 {
+	if more := len(local) - 30; more > 0 {
 		m.Item(app.KeyHint("git.command", "…还有 %s 个本地分支（%s 运行 git branch 看全部）", "…还有 %s 个本地分支（运行 git branch 看全部）",
-			strconv.Itoa(local-30))).Disabled(true)
+			strconv.Itoa(more))).Disabled(true)
 	}
-	if local == 0 {
+	if len(local) == 0 {
 		m.Item(i18n.T("没有本地分支")).Disabled(true)
 	}
-	if remote > 0 {
-		m.Separator()
+	m.Separator()
+	if len(remote) > 0 {
 		m.Submenu(i18n.T("远程分支"), func(m menu) {
-			n := 0
-			for _, b := range r.Branches {
-				if !b.Remote {
-					continue
-				}
-				n++
-				if n > 60 {
-					m.Item(i18n.Tf("…还有 %s 个", strconv.Itoa(remote-60))).Disabled(true)
-					break
-				}
+			firstItems(m, remote, 60, func(b git.Branch) {
 				m.Item(b.Name).Do(func() {
 					c.ops.SwitchBranch(r, b)
 				})
-			}
+			})
 		})
-	}
-	if remote == 0 {
-		m.Separator()
 	}
 	m.Submenu(i18n.T("标签"), func(m menu) { c.tagItems(m, r) })
 	m.Separator()
@@ -213,104 +188,70 @@ func (c *ctxMenus) branchMenu(m menu, r *app.Repo) {
 		})
 	}
 	m.Submenu(i18n.T("删除分支"), func(m menu) { c.deleteBranchItems(m, r) }).Danger()
-	if remote > 0 {
+	if len(remote) > 0 {
 		m.Submenu(i18n.T("删除远程分支"), func(m menu) {
-			n := 0
-			for _, b := range r.Branches {
-				if !b.Remote {
-					continue
-				}
-				if n++; n > 60 {
-					m.Item(i18n.Tf("…还有 %s 个", strconv.Itoa(remote-60))).Disabled(true)
-					break
-				}
+			firstItems(m, remote, 60, func(b git.Branch) {
 				m.Item(b.Name).Do(func() {
 					c.ops.DeleteRemoteBranch(r, b) // 它先问
 				})
-			}
+			})
 		})
+	}
+}
+
+// branchesOf 是 r 的本地分支，remote 为真时是远程分支。
+func branchesOf(r *app.Repo, remote bool) []git.Branch {
+	return slices.DeleteFunc(slices.Clone(r.Branches), func(b git.Branch) bool { return b.Remote != remote })
+}
+
+// firstItems 是菜单里长的一串：前 limit 个各由 item 画一项，还有多的写一行"…还有 N 个"。
+func firstItems[T any](m menu, list []T, limit int, item func(T)) {
+	for _, x := range list[:min(limit, len(list))] {
+		item(x)
+	}
+	if more := len(list) - limit; more > 0 {
+		m.Item(i18n.Tf("…还有 %s 个", strconv.Itoa(more))).Disabled(true)
+	}
+}
+
+// otherBranches 是当前分支以外的本地分支（最多 30 个，item 各画一项），没有时写一行。
+func otherBranches(m menu, r *app.Repo, item func(b git.Branch)) {
+	others := slices.DeleteFunc(branchesOf(r, false), func(b git.Branch) bool { return b.Current })
+	firstItems(m, others, 30, item)
+	if len(others) == 0 {
+		m.Item(i18n.T("没有别的本地分支")).Disabled(true)
 	}
 }
 
 // deleteBranchItems 是分支菜单"删除分支"子菜单的内容：当前分支以外的本地分支（最多 30 个），
 // 在别的工作树里检出着的灰着带原因；选了先问（app.DeleteBranch 数过提交再问）。
 func (c *ctxMenus) deleteBranchItems(m menu, r *app.Repo) {
-	n := 0
-	for _, b := range r.Branches {
-		if b.Remote || b.Current {
-			continue
-		}
-		if n++; n > 30 {
-			continue
-		}
+	otherBranches(m, r, func(b git.Branch) {
 		whyItem(m, b.Name, app.DeleteBranchWhy(r, b)).Do(func() {
 			c.ops.DeleteBranch(r, b)
 		})
-	}
-	if n > 30 {
-		m.Item(i18n.Tf("…还有 %s 个", strconv.Itoa(n-30))).Disabled(true)
-	}
-	if n == 0 {
-		m.Item(i18n.T("没有别的本地分支")).Disabled(true)
-	}
+	})
 }
 
 // refItems 是"合并到当前分支 / 把当前分支变基到"子菜单的内容：别的本地分支（最多 30 个）、分隔、远程分支
 // （最多 60 个），当前分支不列；why（MergeWhy / RebaseOntoWhy）不空的灰着带原因，选了一个就 pick 它。
 func refItems(m menu, r *app.Repo, why func(*app.Repo, git.Branch) string, pick func(b git.Branch)) {
-	local, remote := 0, 0
-	for _, b := range r.Branches {
-		if b.Current {
-			continue
-		}
-		if b.Remote {
-			remote++
-			continue
-		}
-		local++
-		if local <= 30 {
-			whyItem(m, b.Name, why(r, b)).Do(func() {
-				pick(b)
-			})
-		}
-	}
-	if local > 30 {
-		m.Item(i18n.Tf("…还有 %s 个", strconv.Itoa(local-30))).Disabled(true)
-	}
-	if local == 0 {
-		m.Item(i18n.T("没有别的本地分支")).Disabled(true)
-	}
-	if remote == 0 {
-		return
-	}
-	m.Separator()
-	n := 0
-	for _, b := range r.Branches {
-		if !b.Remote {
-			continue
-		}
-		if n++; n > 60 {
-			m.Item(i18n.Tf("…还有 %s 个", strconv.Itoa(remote-60))).Disabled(true)
-			break
-		}
+	item := func(b git.Branch) {
 		whyItem(m, b.Name, why(r, b)).Do(func() {
 			pick(b)
 		})
+	}
+	otherBranches(m, r, item)
+	if remote := branchesOf(r, true); len(remote) > 0 {
+		m.Separator()
+		firstItems(m, remote, 60, item)
 	}
 }
 
 // tagItems 是分支菜单"标签"子菜单的内容：新的在前（最多 60 个），"v0.9.0 · 3 天前"，选一个右栏看它往前的历史；
 // 底下新建标签、推送标签、删除标签。
 func (c *ctxMenus) tagItems(m menu, r *app.Repo) {
-	for i, t := range r.Tags {
-		if i == 60 {
-			more := strconv.Itoa(len(r.Tags) - 60)
-			if len(r.Tags) == git.MaxTags { // 只读了最新的 MaxTags 个
-				more += "+"
-			}
-			m.Item(i18n.Tf("…还有 %s 个", more)).Disabled(true)
-			break
-		}
+	tagList(m, r, func(t git.Tag) {
 		label := t.Name
 		if ago := git.Ago(t.Date); ago != "" {
 			label += " · " + ago
@@ -318,7 +259,7 @@ func (c *ctxMenus) tagItems(m menu, r *app.Repo) {
 		m.Item(label).Checked(app.HistOf(r).ViewingTag(t.Name)).Do(func() {
 			c.hist.ShowTagHistory(r, t)
 		})
-	}
+	})
 	if len(r.Tags) == 0 {
 		m.Item(i18n.T("没有标签")).Disabled(true)
 	}
@@ -333,27 +274,32 @@ func (c *ctxMenus) tagItems(m menu, r *app.Repo) {
 		push = i18n.Tf("推送标签到 %s", rm)
 	}
 	m.Submenu(withWhy(push, pushWhy), func(m menu) {
-		tagList(m, r, func(t git.Tag) { c.ops.PushTag(r, t.Name) })
+		tagList(m, r, func(t git.Tag) {
+			m.Item(t.Name).Do(func() { c.ops.PushTag(r, t.Name) })
+		})
 		m.Separator()
 		m.Item(i18n.T("全部（--tags）")).Do(func() {
 			c.ops.PushTag(r, "")
 		})
 	}).Disabled(pushWhy != "")
 	m.Submenu(i18n.T("删除标签"), func(m menu) {
-		tagList(m, r, func(t git.Tag) { c.ops.OpenDeleteTag(r, t) })
+		tagList(m, r, func(t git.Tag) {
+			m.Item(t.Name).Do(func() { c.ops.OpenDeleteTag(r, t) })
+		})
 	}).Disabled(len(r.Tags) == 0).Danger()
 }
 
-// tagList 是"推送标签 / 删除标签"子菜单里的标签名（新的在前，最多 60 个），选了一个就 pick 它。
-func tagList(m menu, r *app.Repo, pick func(t git.Tag)) {
-	for i, t := range r.Tags {
-		if i == 60 {
-			m.Item(i18n.Tf("…还有 %s 个", strconv.Itoa(len(r.Tags)-60))).Disabled(true)
-			break
+// tagList 是 r 的标签，新的在前，最多 60 个，item 各画一项。
+func tagList(m menu, r *app.Repo, item func(t git.Tag)) {
+	for _, t := range r.Tags[:min(60, len(r.Tags))] {
+		item(t)
+	}
+	if n := len(r.Tags) - 60; n > 0 {
+		more := strconv.Itoa(n)
+		if len(r.Tags) == git.MaxTags { // 只读了最新的 MaxTags 个
+			more += "+"
 		}
-		m.Item(t.Name).Do(func() {
-			pick(t)
-		})
+		m.Item(i18n.Tf("…还有 %s 个", more)).Disabled(true)
 	}
 }
 
@@ -399,12 +345,7 @@ func (c *ctxMenus) repoMenu(m menu, r *app.Repo, tree bool) {
 	m.Item(i18n.T("在此搜索")).Do(func() {
 		c.search.SearchIn(r, "")
 	})
-	m.Item(i18n.T("在 Finder 中显示")).Do(func() {
-		c.win.Host.InFinder(r.Root)
-	})
-	m.Item(i18n.T("复制路径")).Do(func() {
-		c.win.Proc.CopyText(r.Root)
-	})
+	c.diskItems(m, r.Root)
 	if !r.Plain {
 		m.Separator()
 		m.Submenu(i18n.T("分支"), func(m menu) { c.branchMenu(m, r) })
@@ -523,14 +464,8 @@ func (c *ctxMenus) fileMenu(m menu, r *app.Repo, row files.Row) {
 	full := filepath.Join(r.Root, filepath.FromSlash(row.Path))
 	isLink := tr.DirLink()
 	asDir := row.Dir && !isLink
+	c.openItems(m, r, row)
 	if row.Dir {
-		label := i18n.T("展开")
-		if row.Open {
-			label = i18n.T("收起")
-		}
-		m.Item(label).Do(func() {
-			c.tree.ToggleDir(r, row.Path)
-		})
 		m.Item(i18n.T("在此打开终端")).Do(func() {
 			c.term.NewTerminal(r, full)
 		})
@@ -542,13 +477,11 @@ func (c *ctxMenus) fileMenu(m menu, r *app.Repo, row files.Row) {
 			c.newItems(m, r, row.Path)
 		}
 	} else {
-		m.Item(i18n.T("打开")).Do(func() {
-			c.ed.OpenFile(r, row.Path, true)
-		})
-		shortcut(m.Item(i18n.T("在侧边打开")), "tree.openSide").Do(func() {
-			c.ed.OpenFileSide(r, row.Path)
-		})
-		whyItem(m, i18n.T("查看 diff"), noDiffWhy(row.Code == 0)).Do(func() {
+		noDiff := ""
+		if row.Code == 0 {
+			noDiff = i18n.T("没有改动")
+		}
+		whyItem(m, i18n.T("查看 diff"), noDiff).Do(func() {
 			c.ed.ShowDiffFor(r, row.Path)
 		})
 		m.Item(i18n.T("查看文件历史")).Disabled(row.Code == '?' || r.Plain).Do(func() {
@@ -568,12 +501,7 @@ func (c *ctxMenus) fileMenu(m menu, r *app.Repo, row files.Row) {
 		}
 	}
 	m.Separator()
-	m.Item(i18n.T("在 Finder 中显示")).Do(func() {
-		c.win.Host.InFinder(full)
-	})
-	m.Item(i18n.T("复制路径")).Do(func() {
-		c.win.Proc.CopyText(full)
-	})
+	c.diskItems(m, full)
 	m.Item(i18n.T("复制仓库内路径")).Do(func() {
 		c.win.Proc.CopyText(row.Path)
 	})
@@ -645,33 +573,47 @@ func (c *ctxMenus) fileMoreItems(m menu, tr app.TreeRow, full string) {
 	}
 }
 
+// openItems 是文件树一行的菜单最上面的：目录是展开 / 收起，文件是打开、在侧边打开。
+func (c *ctxMenus) openItems(m menu, r *app.Repo, row files.Row) {
+	if row.Dir {
+		m.Item(foldLabel(row.Open)).Do(func() {
+			c.tree.ToggleDir(r, row.Path)
+		})
+		return
+	}
+	m.Item(i18n.T("打开")).Do(func() {
+		c.ed.OpenFile(r, row.Path, true)
+	})
+	shortcut(m.Item(i18n.T("在侧边打开")), "tree.openSide").Do(func() {
+		c.ed.OpenFileSide(r, row.Path)
+	})
+}
+
+// foldLabel 是展开 / 收起那一项现在写哪个。
+func foldLabel(open bool) string {
+	if open {
+		return i18n.T("收起")
+	}
+	return i18n.T("展开")
+}
+
+// diskItems 是在访达中显示、复制磁盘上的 path。
+func (c *ctxMenus) diskItems(m menu, path string) {
+	m.Item(i18n.T("在 Finder 中显示")).Do(func() {
+		c.win.Host.InFinder(path)
+	})
+	m.Item(i18n.T("复制路径")).Do(func() {
+		c.win.Proc.CopyText(path)
+	})
+}
+
 // linkedMenu 是指向目录的链接里面的行的右键菜单：只能展开 / 打开、在访达中显示、复制路径
 // （它们在链接指向的地方：不新建、不重命名、不删，也没有 git 状态）。
 func (c *ctxMenus) linkedMenu(m menu, r *app.Repo, row files.Row) {
 	full := filepath.Join(r.Root, filepath.FromSlash(row.Path))
-	if row.Dir {
-		label := i18n.T("展开")
-		if row.Open {
-			label = i18n.T("收起")
-		}
-		m.Item(label).Do(func() {
-			c.tree.ToggleDir(r, row.Path)
-		})
-	} else {
-		m.Item(i18n.T("打开")).Do(func() {
-			c.ed.OpenFile(r, row.Path, true)
-		})
-		shortcut(m.Item(i18n.T("在侧边打开")), "tree.openSide").Do(func() {
-			c.ed.OpenFileSide(r, row.Path)
-		})
-	}
+	c.openItems(m, r, row)
 	m.Separator()
-	m.Item(i18n.T("在 Finder 中显示")).Do(func() {
-		c.win.Hooks().InFinder(full)
-	})
-	m.Item(i18n.T("复制路径")).Do(func() {
-		c.win.Proc.CopyText(full)
-	})
+	c.diskItems(m, full)
 }
 
 // clipItems 是复制 / 粘贴 / 创建副本：复制、创建副本对 rows，粘贴到 at 那行（PasteDir），⌘C 记下的没有时灰着。
@@ -689,14 +631,6 @@ func (c *ctxMenus) clipItems(m menu, at app.TreeRow, rows []app.TreeRow) {
 	shortcut(m.Item(dupLabel), "tree.duplicate").Do(func() {
 		c.tree.DuplicateRows(rows)
 	})
-}
-
-// noDiffWhy 是文件行"查看 diff"灰着的原因：文件没有改动时。
-func noDiffWhy(clean bool) string {
-	if clean {
-		return i18n.T("没有改动")
-	}
-	return ""
 }
 
 // compareItems 是文件行右键里比较的三项：选择以进行比较、与已选的比较（选过别的文件才有）、与剪贴板比较
@@ -854,7 +788,7 @@ func (c *ctxMenus) changeMenu(m menu, r *app.Repo, ch git.Change) {
 			c.ops.OpenStagesDiff(r, ch.Path)
 		})
 	} else {
-		m.Item(i18n.T("打开")).Disabled(ch.Code == 'D' || ch.Sub != "").Do(func() { // 子模块是个目录，开不成文件
+		m.Item(i18n.T("打开")).Disabled(ch.Code == 'D' || ch.Dir || ch.Sub != "").Do(func() { // 未跟踪的目录、子模块开不成文件
 			c.ed.OpenFile(r, ch.Path, true)
 		})
 	}
@@ -866,12 +800,7 @@ func (c *ctxMenus) changeMenu(m menu, r *app.Repo, ch git.Change) {
 	if ch.Kind != git.InCommit {
 		m.Separator()
 	}
-	m.Item(i18n.T("在 Finder 中显示")).Do(func() {
-		c.win.Host.InFinder(full)
-	})
-	m.Item(i18n.T("复制路径")).Do(func() {
-		c.win.Proc.CopyText(full)
-	})
+	c.diskItems(m, full)
 	m.Item(i18n.T("复制仓库内路径")).Do(func() {
 		c.win.Proc.CopyText(ch.Path)
 	})
@@ -1002,7 +931,7 @@ func (c *ctxMenus) stashMenu(m menu, r *app.Repo, s git.Stash) {
 func (c *ctxMenus) tabMenu(m menu, d *docs.Doc) {
 	g := c.ed.GroupOf(d)
 	if g == nil {
-		return // 菜单开着时标签关了（⌘W）：什么也不加，PopMenu.Refresh 见空菜单就关
+		return // 菜单开着时标签关了（⌘W）：什么也不加，空菜单不开
 	}
 	ds, _ := c.ed.GroupDocs(g)
 	m.Item(i18n.T("关闭")).Do(func() {

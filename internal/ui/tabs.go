@@ -75,8 +75,7 @@ func (m *area) groupCard(g *app.Group) {
 	focused := func() bool { return g == m.ed.FocusedGroup() }
 	tabs := read(func() bool { ds, _ := m.ed.GroupDocs(g); return len(ds) > 0 })
 	rows := wui.NewSignal(false) // 文件树的行拖着停在上面、松手会开
-	var box wui.Element
-	box = card(func() {
+	box := card(func() {
 		wui.Show(tabs, func() { m.tabBar(g, rows.Get) })
 		body := wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch))
 		zone := m.dropTabs(g, body)

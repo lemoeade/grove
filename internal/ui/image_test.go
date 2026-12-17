@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -285,5 +286,35 @@ func TestHexViewUI(t *testing.T) {
 	wait("切回文本", func() bool { return !uitest.Hex(d) && uitest.Ready(d) })
 	if uitest.Text(d) != "# demo\n\n第一行\n" {
 		t.Errorf("切回来 %q", uitest.Text(d))
+	}
+}
+
+// 写着几十亿宽的 SVG：滚到头再按原大小看，棋盘格的贴图照样一块一块往前铺（float32 的坐标到那儿加 64 已经加不动了）。
+func TestHugeSVG(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	src := `<svg xmlns="http://www.w3.org/2000/svg" width="3000000000" height="100"><rect width="200" height="100" fill="#3b82f6"/></svg>`
+	os.WriteFile(filepath.Join(root, "huge.svg"), []byte(src), 0o644)
+	a, tt, wait := newUI(t, ws, termState(t, false))
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "huge.svg", true)
+	wait("读好", func() bool { return uitest.Ready(d) })
+	a.Exec("view.markdownPreview")
+	tt.Frame()
+	tt.Frame()
+	v := &viewOf(d).img
+	v.scroll[0].ScrollTo(v.scroll[0].MaxX(), 0)
+	tt.Frame()
+	done := make(chan bool)
+	go func() {
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			panic("画不完")
+		}
+	}()
+	mustClick(t, tt, "100%")
+	tt.Frame()
+	close(done)
+	if v.zoom.Peek() != 1 || v.scroll[0].X() < 1<<30 {
+		t.Errorf("没按原大小看那一头：%v %v", v.zoom.Peek(), v.scroll[0].X())
 	}
 }

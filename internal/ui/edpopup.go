@@ -198,7 +198,7 @@ func (p *edPopups) complRows() []complRow {
 	}
 	list, sel := edCompletions(d), app.PopupsOf(d).Compl.Sel
 	first := min(max(0, sel-box.rows+1), len(list)-box.rows)
-	infos, rich := edComplInfosRange(p.w.lsp.CompletionInfo, p.w.lsp.LSPCompletions, d, list, first, first+box.rows, sel)
+	infos, rich := edComplInfosRange(p.w.lsp, d, list, first, first+box.rows, sel)
 	rows := make([]complRow, box.rows)
 	for k := range rows {
 		i := first + k
@@ -314,7 +314,7 @@ func (p *edPopups) buildTip(k tipKey) {
 			blameCard(w.hist, w.ed, w.d, cm)
 			return
 		}
-		tipBody(w.lsp.GoToDefinition, w.lsp.OpenHoverSite, w.d, k.tip.Body)
+		tipBody(w.lsp, w.d, k.tip.Body)
 	})
 }
 

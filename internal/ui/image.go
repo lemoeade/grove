@@ -170,8 +170,8 @@ func imageBar(actMD app.MDMod, cv *imgCanvas, d *docs.Doc, hex bool) {
 	then := func(f func()) func() { return func() { f(); cv.focus() } }
 	at := func(z float32) func() bool { return func() bool { return cv.v.zoom.Get() == z } }
 	wui.Row().Style(style.Height(28), style.Padding(0, 8), style.Gap(2), style.Align(style.Center), style.NoShrink(true), style.BorderColor(t.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-		textButtonCur(i18n.T("适应"), i18n.T("大图缩到放得下，小图照原大小（0）"), nil, at(0), then(cv.fit))
-		textButtonCur("100%", i18n.T("按原大小显示"), nil, at(1), then(func() { cv.zoomTo(1, nil, 0, 0) }))
+		textButtonOn(i18n.T("适应"), i18n.T("大图缩到放得下，小图照原大小（0）"), nil, at(0), then(cv.fit))
+		textButtonOn("100%", i18n.T("按原大小显示"), nil, at(1), then(func() { cv.zoomTo(1, nil, 0, 0) }))
 		rowButton(iconMinus, i18n.T("缩小"), i18n.T("缩小（-，或按住 ⌥ 滚动、双指捏合）"), then(func() { cv.step(false) }))
 		rowButton(iconPlus, i18n.T("放大"), i18n.T("放大（=，或按住 ⌥ 滚动、双指张开）"), then(func() { cv.step(true) }))
 		wui.Text(func() string { return zoomLabel(cv.shown()) }).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, 0, 6))
@@ -354,9 +354,12 @@ func checker(p *wui.Painter, r, vis wui.Rect, dark bool) {
 		return
 	}
 	tile := checkerTile(dark)
+	// 数着块数铺：图有几十亿宽时 float32 的坐标加 64 还是原来那个数，按坐标走就停不下来
+	count := func(n float32) int { return int(math.Ceil(float64(n / checkerDIP))) }
 	p.Clip(r, 0, func() {
-		for y := vis.Y; y < vis.Y+vis.H; y += checkerDIP {
-			for x := vis.X; x < vis.X+vis.W; x += checkerDIP {
+		for row := range count(vis.H) {
+			for col := range count(vis.W) {
+				x, y := vis.X+float32(col)*checkerDIP, vis.Y+float32(row)*checkerDIP
 				p.ImageRegion(tile, wui.Rect{}, wui.Rect{X: r.X + x, Y: r.Y + y, W: checkerDIP, H: checkerDIP}, wui.ImageOptions{})
 			}
 		}

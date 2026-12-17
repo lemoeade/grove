@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // slowOp 在仓库里排一条 30 秒的 git 命令（alias 跑 sleep），等着取消。
@@ -114,6 +115,45 @@ func TestQueueUI(t *testing.T) {
 	mustClick(t, tt, "全部拉取")
 	wait("全部拉取完", allIdle)
 	mustText(t, tt, "全部拉取完成：成功 0 个，跳过 2 个")
+}
+
+// 队列菜单开着时队列往前走了一条：点的那几项管的还是写着的那条——"移出队列"不按原来的序号拿掉别的，
+// "取消"不取消接着跑起来的下一条。
+func TestQueueMenuMovedOn(t *testing.T) {
+	r0 := testutil.NewRepo(t, "demo")
+	r0.Write("a.txt", "a\n")
+	r0.Commit("初始")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	a.Ed().ShowSidebar(workspace.ModeGit)
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	for _, label := range []string{"甲", "乙", "丙"} {
+		a.Ops().RunOp(r, label, "-c", "alias.slow=!sleep 30", "slow")
+	}
+	a.Ops().RunOp(r, "丁", "-c", "alias.slow=!sleep 1", "slow")
+	next := func(label string) {
+		a.Ops().CancelOp(r)
+		wait("轮到"+label, func() bool { return uitest.Busy(r) == label })
+	}
+
+	tt.Frame()
+	mustClick(t, tt, "demo 的 git 队列")
+	shownMenu(t, tt)
+	next("乙")
+	choose(t, tt, "2. 移出队列：丙")
+	if r.Queued("丙") || !r.Queued("丁") {
+		t.Fatalf("点了移出丙：丙还在 %v，丁还在 %v", r.Queued("丙"), r.Queued("丁"))
+	}
+
+	tt.Frame()
+	mustClick(t, tt, "demo 的 git 队列")
+	shownMenu(t, tt)
+	next("丁")
+	choose(t, tt, "取消乙")
+	tt.Frame()
+	wait("丁停了", uitest.Idle(r))
+	mustText(t, tt, "丁完成") // 没被"取消乙"取消
 }
 
 // 工作区菜单里的最近工作区：列出别的（不列现在这个），点了换过去；终端里有程序在跑时先问；

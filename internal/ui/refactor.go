@@ -4,6 +4,7 @@ import (
 	"path"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -250,7 +251,7 @@ func (m *area) refactorHead(it refactorItem, narrow func() bool, fold func()) {
 	el.Children(func() {
 		chevron(iconRow, func() bool { return !it.folded }, it.repo, style.TextColor(t.TextMuted), fold)
 		if it.r != nil {
-			repoDot(m.wsp.Repos, it.r, nil)
+			repoDot(m.wsp, it.r, nil)
 		}
 		wui.Text(it.repo).Style(style.FontSize(noteFont), style.FontWeight(600), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 		wui.Spacer().Style(style.Grow(1))
@@ -275,7 +276,7 @@ func refactorFileRow(m *area, f app.RefactorFile, on, narrow, tiny func() bool) 
 		wui.Text(base).Style(style.FontSize(bodyFont), onAccentText(on, theme().Text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1), style.MaxWidth(160))
 		if dir != "" {
 			wui.Show(func() bool { return !narrow() }, func() {
-				wui.Text(trimSlash(dir)).Style(small, style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1000))
+				wui.Text(strings.TrimSuffix(dir, "/")).Style(small, style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1000))
 			})
 		}
 		wui.Spacer().Style(style.Grow(1))
@@ -304,12 +305,4 @@ func refactorTag(f app.RefactorFile, on, iconOnly func() bool) {
 			wui.Text(text).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true))
 		})
 	})
-}
-
-// trimSlash 去掉目录末尾的 "/"。
-func trimSlash(dir string) string {
-	if len(dir) > 0 && dir[len(dir)-1] == '/' {
-		return dir[:len(dir)-1]
-	}
-	return dir
 }

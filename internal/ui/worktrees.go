@@ -169,7 +169,7 @@ func (p *gitPanel) wtTrailOf(r *app.Repo, w app.Worktree, st app.WtState) wtTrai
 		return wtTrail{badge: n, tip: i18n.Tf("%s 处未提交的改动", n)}
 	case app.WtPlain:
 		if info != nil {
-			return wtTrail{text: wtUpDown(info), tip: i18n.T("和主工作树的 HEAD 比：↑ 领先、↓ 落后")}
+			return wtTrail{text: app.UpDown(git.Status{Ahead: info.Ahead, Behind: info.Behind}), tip: i18n.T("和主工作树的 HEAD 比：↑ 领先、↓ 落后")}
 		}
 	}
 	return wtTrail{}
@@ -247,18 +247,6 @@ func wtTitle(w app.Worktree) string {
 		return app.WtDetachedName(w.Head)
 	}
 	return filepath.Base(w.Path)
-}
-
-// wtUpDown 是"↑3 ↓1"：只写不为 0 的。
-func wtUpDown(info *app.WtInfo) string {
-	var parts []string
-	if info.Ahead > 0 {
-		parts = append(parts, "↑"+strconv.Itoa(info.Ahead))
-	}
-	if info.Behind > 0 {
-		parts = append(parts, "↓"+strconv.Itoa(info.Behind))
-	}
-	return strings.Join(parts, " ")
 }
 
 // wtTip 是工作树一行的悬停说明：状态、分支（分离 HEAD 写短哈希）、路径、主工作树、锁定和可清理的原因。

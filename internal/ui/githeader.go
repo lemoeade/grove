@@ -65,7 +65,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 			wui.Box().Style(s.Width(16), s.NoShrink(true))
 		}, func() {
 			chevron(iconRow, func() bool { return p.git.GitOpen(r) }, r.Name, s.TextColor(t.TextMuted), func() { p.git.ToggleGitRepo(r) })
-			repoDot(p.wsp.Repos, r, nil)
+			repoDot(p.wsp, r, nil)
 		})
 		wui.Text(r.Name).Style(s.FontSize(repoFont()), s.FontWeight(600), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0), s.Shrink(1), s.TextColor(func() s.Color {
 			switch h := h.Get(); {
@@ -194,7 +194,7 @@ func (p *gitPanel) headSync(r *app.Repo) {
 		p.app.UseRepo(r)
 		p.ops.Push(r)
 	})
-	ctxMenu(push, func(m menu) { pushMenu(p.ops.PushForce, p.ops.Sync, m, r) })
+	ctxMenu(push, func(m menu) { pushMenu(p.ops, m, r) })
 }
 
 // syncButton 是段头右边的拉取 / 推送按钮（midToolSize 见方）：busy（这个仓库的这条在跑或在排队）时图标换成转圈。

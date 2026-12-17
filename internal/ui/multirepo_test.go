@@ -292,3 +292,42 @@ func TestGitBarBranchEntry(t *testing.T) {
 	}
 	closeMenu(t, tt)
 }
+
+// 仓库圆点的颜色按仓库的顺序轮换：挪了仓库，几处的圆点一起换（文件树、Git 栏段头、底栏终端标签），同一个仓库到处一个颜色。
+func TestRepoDotsFollowOrder(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, tt, wait := newUI(t, ws, termState(t, true))
+	for _, r := range uitest.Repos(a) {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+	}
+	wait("三个仓库的状态", uitest.AllLoaded(a))
+	gamma := uitest.Repos(a)[2]
+	a.UseRepo(gamma)
+	// dot 是 label（侧栏里的仓库名，或整个终端标签）的字左边有没有 gamma 现在那个颜色的圆点
+	dot := func(label string) bool {
+		b, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("没有 %q：%q", label, tt.Texts())
+		}
+		want, img := rgba(repoColor(uitest.Repos(a), lightTheme(), gamma)), tt.Image()
+		for x := b.X - 24; x < b.X+42; x++ {
+			if nearRGBA(img.RGBAAt(int(x), int(b.Y+b.H/2)), want) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, mode := range []string{workspace.ModeFiles, workspace.ModeGit} {
+		a.Ed().ShowSidebar(mode)
+		for _, to := range []int{2, 0, 1} {
+			a.Repos().MoveRepo(gamma, to)
+			tt.Frame()
+			for _, label := range []string{"gamma", "终端 · gamma"} {
+				if !dot(label) {
+					t.Errorf("%s：gamma 挪到第 %d 个，%q 左边的圆点没跟着换颜色", mode, to, label)
+				}
+			}
+		}
+		a.Repos().MoveRepo(gamma, 2)
+	}
+}

@@ -644,6 +644,15 @@ func TestGitRowsGroveMenu(t *testing.T) {
 		t.Fatal(err)
 	}
 	grove("未跟踪目录", "收起")
+	if err := rightClickRow(tt, "dir/"); err != nil {
+		t.Fatal(err)
+	}
+	if err := chooseMenu(t, tt, "打开"); err == nil {
+		tt.Frame()
+		t.Fatalf("目录开不成文件，\"打开\"该灰着：开了 %q", uitest.Rel(a.Ed().CurrentDoc()))
+	}
+	closeMenu(t, tt)
+	tt.Frame()
 
 	// 贮藏里的文件
 	mustClickRow(t, tt, "展开 贮藏")

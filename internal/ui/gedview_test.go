@@ -1457,9 +1457,7 @@ func TestGedFirstHunk(t *testing.T) {
 	g := edViewOf(diffDoc(a, "")).diff
 	check := func(what string, hunk int) {
 		t.Helper()
-		for range 3 {
-			tt.Frame()
-		}
+		tt.Frame()
 		if i, in := g.HunkNav().Current(); i != hunk || !in {
 			t.Errorf("%s：当前该是第 %d 处，是 %d（看得见=%v）", what, hunk+1, i+1, in)
 		}

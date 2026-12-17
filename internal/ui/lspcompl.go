@@ -33,15 +33,15 @@ const edComplDocMinH = 60
 const edComplLabelMax = 220
 
 // edComplInfosRange 只查当前可见区 [from, to) 和选中项 sel 的服务器补全信息（避免每帧全量扫描上千条补全项）。
-func edComplInfosRange(completionInfo func(d *docs.Doc, it text.Completion) (app.CompletionInfo, bool), lspCompletions func(d *docs.Doc) (items []text.Completion, incomplete bool), d *docs.Doc, list []text.Completion, from, to, sel int) (infos map[int]app.CompletionInfo, rich bool) {
-	if items, _ := lspCompletions(d); items == nil {
+func edComplInfosRange(act app.LSPMod, d *docs.Doc, list []text.Completion, from, to, sel int) (infos map[int]app.CompletionInfo, rich bool) {
+	if items, _ := act.LSPCompletions(d); items == nil {
 		return nil, false
 	}
 	check := func(i int) {
 		if i < 0 || i >= len(list) {
 			return
 		}
-		if in, ok := completionInfo(d, list[i]); ok {
+		if in, ok := act.CompletionInfo(d, list[i]); ok {
 			if infos == nil {
 				infos = map[int]app.CompletionInfo{}
 			}

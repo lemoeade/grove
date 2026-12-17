@@ -72,11 +72,9 @@ func TestFrostContrast(t *testing.T) {
 		if dark {
 			th, worst, text = wui.DarkTheme(), style.RGBA(255, 255, 255, 1), style.Hex("#bfbfbf")
 		}
-		for name, bg := range map[string]style.Color{"菜单": vsOverlayBg(th), "命令面板": vsQuickBg(th), "悬停提示": vsWidgetBg(th)} {
-			panel := worst.Mix(bg, a)
-			if r := contrast(text, panel); r < 2.5 {
-				t.Errorf("dark=%v %s：最坏的底上面板 %v，字只有 %.2f:1", dark, name, panel, r)
-			}
+		panel := worst.Mix(vsOverlayBg(th), a)
+		if r := contrast(text, panel); r < 2.5 {
+			t.Errorf("dark=%v：最坏的底上面板 %v，字只有 %.2f:1", dark, panel, r)
 		}
 	}
 }

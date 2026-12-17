@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strconv"
 
 	s "github.com/egoist/mygo/style"
@@ -36,11 +37,14 @@ func queueButton(net *app.NetJobs, act app.OpsMod, r *app.Repo) {
 }
 
 // queueMenu 是仓库的 git 队列：正在跑的那条（能取消）、排着的（能移出队列），全部抓取 / 拉取在跑时还能停止。
+// 菜单开着时队列照样往前走：点的时候那条已经跑完、轮到了，就什么都不做。
 func queueMenu(net *app.NetJobs, act app.OpsMod, m menu, r *app.Repo) {
 	if o := r.Running(); o != nil {
 		m.Item(i18n.Tf("正在跑：%s", o.Cmd)).Disabled(true)
 		m.Item(i18n.Tf("取消%s", o.Label)).Do(func() {
-			act.CancelOp(r)
+			if r.Running() == o {
+				act.CancelOp(r)
+			}
 		})
 	}
 	if len(r.Ops.Queue) > 0 {
@@ -48,7 +52,7 @@ func queueMenu(net *app.NetJobs, act app.OpsMod, m menu, r *app.Repo) {
 		m.Item(i18n.Tf("排队 %d 条", len(r.Ops.Queue))).Disabled(true)
 		for i, o := range r.Ops.Queue {
 			m.Item(strconv.Itoa(i+1) + ". " + i18n.Tf("移出队列：%s", o.Label)).Do(func() {
-				act.Dequeue(r, i)
+				act.Dequeue(r, slices.Index(r.Ops.Queue, o))
 			})
 		}
 	}

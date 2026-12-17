@@ -38,8 +38,8 @@ func faintLine[V wui.StringValue](msg V) {
 
 // saveBars 是源码和预览都有的两条：磁盘上被改过、编码只读。
 func (m *area) saveBars(d *docs.Doc) {
-	when(func() bool { return d.Conflict }, func() { conflictBar(m.ed.KeepMine, m.ed.Reload, d) })
-	when(func() bool { return encodingReadOnly(d) }, func() { encodingBar(m.ed.ReopenWithEncoding, m.ed.ConvertUTF8, d) })
+	when(func() bool { return d.Conflict }, func() { m.conflictBar(d) })
+	when(func() bool { return encodingReadOnly(d) }, func() { m.encodingBar(d) })
 }
 
 // textBars 是编辑器上面按标签种类的那一条。
@@ -75,10 +75,10 @@ func (m *area) textBars(d *docs.Doc) {
 }
 
 // conflictBar 在文件被别处改过、这里也改了时显示：重读丢掉这里的，或留着这里的。
-func conflictBar(keepMine func(d *docs.Doc), reload func(d *docs.Doc), d *docs.Doc) {
+func (m *area) conflictBar(d *docs.Doc) {
 	warnBanner(i18n.T("这个文件在磁盘上被改过了，这里的改动还没保存"), func() {
-		linkButton(i18n.T("重新读取"), i18n.T("丢掉这里的改动，读磁盘上的")).OnClick(func() { reload(d) })
-		linkButton(i18n.T("保留我的"), i18n.T("下次保存直接覆盖磁盘上的")).OnClick(func() { keepMine(d) })
+		linkButton(i18n.T("重新读取"), i18n.T("丢掉这里的改动，读磁盘上的")).OnClick(func() { m.ed.Reload(d) })
+		linkButton(i18n.T("保留我的"), i18n.T("下次保存直接覆盖磁盘上的")).OnClick(func() { m.ed.KeepMine(d) })
 	})
 }
 
@@ -91,7 +91,7 @@ func (m *area) diffConflict(d *docs.Doc) {
 		return nil
 	}, func(f *docs.Doc) {
 		if f != nil {
-			conflictBar(m.ed.KeepMine, m.ed.Reload, f)
+			m.conflictBar(f)
 		}
 	})
 }
@@ -102,7 +102,7 @@ func encodingReadOnly(d *docs.Doc) bool {
 }
 
 // encodingBar 在编码只读的文件标签上面：说清楚为什么只读，"换编码…"按别的编码重新打开，解得通的可以转成 UTF-8（先问）。
-func encodingBar(reopenWithEncoding func(d *docs.Doc, enc textenc.Encoding), convertUTF8 func(d *docs.Doc), d *docs.Doc) {
+func (m *area) encodingBar(d *docs.Doc) {
 	warnBanner(read(func() string {
 		switch {
 		case d.Broken:
@@ -114,9 +114,9 @@ func encodingBar(reopenWithEncoding func(d *docs.Doc, enc textenc.Encoding), con
 		}
 		return i18n.T("编码不明（不是 UTF-8），按原样显示、只读")
 	}), func() {
-		menuButton(linkButton(i18n.T("换编码…"), i18n.T("用别的编码重新打开")), func(m menu) { encodingChoices(reopenWithEncoding, m, d) })
+		menuButton(linkButton(i18n.T("换编码…"), i18n.T("用别的编码重新打开")), func(mn menu) { encodingChoices(m.ed, mn, d) })
 		when(d.Convertible, func() {
-			linkButton(i18n.T("转成 UTF-8…"), i18n.T("按 UTF-8 重写这个文件，之后可以编辑")).OnClick(func() { convertUTF8(d) })
+			linkButton(i18n.T("转成 UTF-8…"), i18n.T("按 UTF-8 重写这个文件，之后可以编辑")).OnClick(func() { m.ed.ConvertUTF8(d) })
 		})
 	})
 }

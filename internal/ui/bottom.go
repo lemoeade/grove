@@ -12,7 +12,6 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // bottomBar 是底栏：当前仓库的终端标签（每个仓库自己一组，切仓库就切过去；没有仓库时是家目录的）、输出（git 操作、>git 命令的日志）
@@ -301,7 +300,7 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 			}
 		})
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow))
-		repoDot(b.wsp.Repos, r, nil)
+		repoDot(b.wsp, r, nil)
 		agentMark(func() app.AgentKind { return b.term.TabAgent(tt) })
 		panelTabText(label)
 		remake(tt.PaneCount, func(n int) {
@@ -484,10 +483,10 @@ func (v *termView) pane(p *app.TermPane) {
 				})
 			}
 		})
-		wui.Show(exited, func() { exitedBar(v.term.ClosePane, v.term.RestartPane, v.r, v.tab, p) })
-		wui.Show(finding, func() { termFind(v.term.EndTermFind, v.term.SearchTerm, v.focus.TakeFocusOn, p) })
+		wui.Show(exited, func() { v.exitedBar(p) })
+		wui.Show(finding, func() { v.find(p) })
 		wui.Show(func() bool { return multi.Get() && active.Get() }, focusBar)
-		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { paneClose(v.term.ClosePane, v.r, v.tab, p) })
+		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { v.closeButton(p) })
 		wui.Show(over, func() {
 			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
 				s.Background(t.Accent.Alpha(0.08)), s.BorderWidth(2), s.BorderColor(t.Accent.Alpha(0.6)))
@@ -495,18 +494,18 @@ func (v *termView) pane(p *app.TermPane) {
 	})
 }
 
-// paneClose 是分屏时指针所在那一格右上角的 ×：关掉这一格（前台有命令在跑先问），别的格占回它的地方。
-func paneClose(closePane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), r *app.Repo, tab *app.TermTab, p *app.TermPane) {
+// closeButton 是分屏时指针所在那一格右上角的 ×：关掉这一格（前台有命令在跑先问），别的格占回它的地方。
+func (v *termView) closeButton(p *app.TermPane) {
 	wui.Box().Style(s.Position(s.Absolute), s.Top(5), s.Right(5), s.Padding(1), s.Radius(7), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowLow()).Children(func() {
-		rowButton(iconClose, i18n.T("关闭这一格分屏"), app.Tip(i18n.T("关闭这一格分屏"), "term.closePane"), func() { closePane(r, tab, p) })
+		rowButton(iconClose, i18n.T("关闭这一格分屏"), app.Tip(i18n.T("关闭这一格分屏"), "term.closePane"), func() { v.term.ClosePane(v.r, v.tab, p) })
 	})
 }
 
 // exitedBar 是 shell 退出后压在那一格底部的一条：退出码、重新启动、关闭。回看里的输出还在上面。
 // 后台模式下和终端后台进程的连接断了（会话没了、被别的窗口接走了）时说的是断的原因；
 // shell 退出了而会话还在后台进程里时补一句，重新启动是关掉它开一个新的。
-func exitedBar(closePane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), restartPane func(r *app.Repo, p *app.TermPane), r *app.Repo, tab *app.TermTab, p *app.TermPane) {
+func (v *termView) exitedBar(p *app.TermPane) {
 	msg := read(func() string {
 		switch {
 		case p.Lost() != "":
@@ -521,13 +520,13 @@ func exitedBar(closePane func(r *app.Repo, tab *app.TermTab, p *app.TermPane), r
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted))
 		wui.Text(msg).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Text), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0)).Tooltip(msg)
 		gap()
-		iconAction(iconRefresh, i18n.T("重新启动"), i18n.T("重新启动终端"), nil, s.Color{}, func() { restartPane(r, p) })
-		iconAction(iconClose, i18n.T("关闭"), i18n.T("关闭终端"), nil, s.Color{}, func() { closePane(r, tab, p) })
+		iconAction(iconRefresh, i18n.T("重新启动"), i18n.T("重新启动终端"), nil, s.Color{}, func() { v.term.RestartPane(v.r, p) })
+		iconAction(iconClose, i18n.T("关闭"), i18n.T("关闭终端"), nil, s.Color{}, func() { v.term.ClosePane(v.r, v.tab, p) })
 	})
 }
 
-// termFind 是一格终端右上角的查找条：敲字就找（屏幕和回看），↩ 往旧的输出找下一个，⇧↩ 上一个，Esc 关掉。
-func termFind(endTermFind func(p *app.TermPane), searchTerm func(p *app.TermPane, text string), takeFocusOn func(r app.FocusReq) bool, p *app.TermPane) {
+// find 是一格终端右上角的查找条：敲字就找（屏幕和回看），↩ 往旧的输出找下一个，⇧↩ 上一个，Esc 关掉。
+func (v *termView) find(p *app.TermPane) {
 	row := wui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(10), s.Height(32), s.Padding(0, 4, 0, 10), s.Radius(8),
 		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat())
 	on := func(fn func(*terminal.Terminal)) func() {
@@ -538,8 +537,8 @@ func termFind(endTermFind func(p *app.TermPane), searchTerm func(p *app.TermPane
 		}
 	}
 	in := findBarRow(row, findBarSpec{
-		text: bound(p.FindInput, func() { searchTerm(p, *p.FindInput()) }), label: i18n.T("在终端里查找"), reverse: true,
-		prev: on((*terminal.Terminal).SearchPrevious), next: on((*terminal.Terminal).SearchNext), end: func() { endTermFind(p) },
+		text: bound(p.FindInput, func() { v.term.SearchTerm(p, *p.FindInput()) }), label: i18n.T("在终端里查找"), reverse: true,
+		prev: on((*terminal.Terminal).SearchPrevious), next: on((*terminal.Terminal).SearchNext), end: func() { v.term.EndTermFind(p) },
 		status: func() findStatus {
 			if p.Term == nil {
 				return findStatus{}
@@ -551,7 +550,7 @@ func termFind(endTermFind func(p *app.TermPane), searchTerm func(p *app.TermPane
 		downTip: app.Tip(i18n.T("查找上一个"), "term.findPrev"),
 	})
 	onBeat(func() {
-		if takeFocusOn(app.FocusReq{To: app.FocusTermFind, Pane: p}) {
+		if v.focus.TakeFocusOn(app.FocusReq{To: app.FocusTermFind, Pane: p}) {
 			in.Focus()
 			in.SetTextSelection(0, len([]rune(p.Find.Text)))
 		}
@@ -624,16 +623,16 @@ func (b *bottomPanel) newTermButton(r *app.Repo) {
 			b.term.NewTerminal(r, "")
 		}
 	})
-	ctxMenu(el, func(m menu) { profileItems(b.win.Settings(), b.term.NewTerminal, b.term.NewTerminalProfile, m, r) })
+	ctxMenu(el, func(m menu) { b.profileItems(m, r) })
 }
 
 // profileItems 是「+」右键菜单的几项：默认的 shell，再是设置里的每个终端配置；没有配置时最后一行灰着说去哪加。
-func profileItems(set *workspace.Settings, newTerminal func(r *app.Repo, dir string), newTerminalProfile func(r *app.Repo, dir string, profile string), m menu, r *app.Repo) {
-	m.Item(i18n.T("默认")).Do(func() { newTerminal(r, "") })
-	profs := set.Profiles()
+func (b *bottomPanel) profileItems(m menu, r *app.Repo) {
+	m.Item(i18n.T("默认")).Do(func() { b.term.NewTerminal(r, "") })
+	profs := b.win.Settings().Profiles()
 	m.Separator()
 	for _, p := range profs {
-		m.Item(p.Name).Do(func() { newTerminalProfile(r, "", p.Name) })
+		m.Item(p.Name).Do(func() { b.term.NewTerminalProfile(r, "", p.Name) })
 	}
 	if len(profs) == 0 {
 		m.Item(i18n.T("在设置 → 终端 → 其他配置里加")).Disabled(true)
