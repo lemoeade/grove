@@ -272,6 +272,12 @@ func (lm Mod) ActionItems(ask *ActionAsk, text string) ([]Item, string) {
 	return items, i18n.Tn("%d 个代码操作 · 回车执行：改到别的文件时先给你看预览", len(items))
 }
 
+// actionStale 是在选的时候（或等 resolve 的时候）标签关了、内容变了：ask 里的改动对着的是那时的文字，不能用了。
+func (lm Mod) actionStale(ask *ActionAsk) bool {
+	d := ask.d
+	return !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != ask.ver || !lm.h.HasTab(d)
+}
+
 // AcceptAction 是代码操作模式里选了第 i 项。要 resolve 的先留着面板、那一行转圈，等服务器给了改动再关面板做；
 // 等的时候面板关了、换了（Esc、又按了 ⌘.）就不做了。
 func (lm Mod) AcceptAction(ask *ActionAsk, i int) {
@@ -283,8 +289,7 @@ func (lm Mod) AcceptAction(ask *ActionAsk, i int) {
 		lm.h.Toast(i18n.Tf("“%s”现在不能用：%s", it.a.Title, it.off))
 		return
 	}
-	d := ask.d
-	if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != ask.ver || !lm.h.HasTab(d) {
+	if lm.actionStale(ask) {
 		lm.h.ClosePalette()
 		lm.h.Toast(i18n.T("文件在选的时候改了，代码操作作废了"))
 		return
@@ -323,7 +328,7 @@ func (lm Mod) AcceptAction(ask *ActionAsk, i int) {
 			lm.h.Toast(i18n.Tf("代码操作失败：%v", lspErrText(err)))
 			return
 		}
-		if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != ask.ver || !lm.h.HasTab(d) {
+		if lm.actionStale(ask) {
 			lm.h.Toast(i18n.T("文件在选的时候改了，代码操作作废了"))
 			return
 		}

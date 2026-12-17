@@ -162,7 +162,7 @@ func (lm Mod) RenameItems(ask *RenameAsk, text string) ([]Item, string) {
 		i18n.T("回车改名：只改一个开着的文件时直接改（不保存），改到别的文件先给你看预览")
 }
 
-// renameStale 是问名字的时候标签、内容变了。
+// stale 是问名字的时候标签、内容变了。
 func (ask *RenameAsk) stale() bool {
 	return !ask.d.Gen.Is(ask.gen) || ask.d.Buf != ask.buf || ask.buf.Version() != ask.ver
 }
