@@ -803,6 +803,7 @@ func (sm SearchMod) edTabs() searchEdTabsDeps { return sm.a.Ed() }
 
 // searchHistDeps 是搜索模块用的历史模块方法。
 type searchHistDeps interface {
+	diskWrite(d *docs.Doc, write func() error) error
 	recorded(abs, why string, write func() error) error
 }
 

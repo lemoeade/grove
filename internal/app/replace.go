@@ -318,7 +318,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 		res.buf = true
 		d.Buf.Edit(bufEdits(edits)...)
 		if clean {
-			res.err = d.Write()
+			res.err = sm.hist().diskWrite(d, d.Write)
 			res.wrote = res.err == nil
 		}
 		res.dirty = !clean || res.err != nil
