@@ -160,7 +160,7 @@ type entry struct {
 type job struct {
 	k         key
 	req       Request
-	bump      bool // 行内公式第一次要、没有可顶的：好了要让段落重排（Gen 加一）
+	bump      bool // 行内公式：好了要让段落重排（Gen 加一），先拿旧的顶着的也是
 	maxPixels int  // 最多画多少像素
 }
 
@@ -226,7 +226,7 @@ func (r *Renderer) Get(q Request) (res Result, ok bool) {
 	if near && e.Value.(*entry).res.Vector != nil { // 矢量的不分主题、缩放、颜色：换了也不用再画
 		return r.use(e), true
 	}
-	r.enqueue(job{k: k, req: q, bump: q.Kind == Inline && !near})
+	r.enqueue(job{k: k, req: q, bump: q.Kind == Inline})
 	if near {
 		return e.Value.(*entry).res, true
 	}

@@ -196,15 +196,14 @@ func TestRenderCache(t *testing.T) {
 	if got, ok := r.Get(in); !ok || got.Depth != 4 {
 		t.Fatalf("行内：%+v", got)
 	}
-	// 换颜色有旧的顶着：不重排
+	// 换颜色先拿旧的顶着，好了照样重排：段落里画着的还是旧的那张
 	gen = r.Gen()
 	cq := in
 	cq.Color = "#ffffff"
-	r.Get(cq)
-	eventually(t, "换颜色画好", func() bool { return !r.Pending(cq) })
-	if r.Gen() != gen {
-		t.Error("有顶着的不该让段落重排")
+	if _, ok := r.Get(cq); !ok {
+		t.Error("换颜色没有旧的顶着")
 	}
+	eventually(t, "换颜色画好、Gen 加一", func() bool { return !r.Pending(cq) && r.Gen() > gen })
 
 	// 后来的先画：slow 堵着时排 a、b、c，放开后 c、b、a
 	slow := Request{Kind: Mermaid, Src: "slow", Scale: 1}
