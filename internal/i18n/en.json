@@ -2107,6 +2107,8 @@
   "运行 %s": "Run %s",
   "运行 git 命令…": "Run Git Command…",
   "运行任务…": "Run Task…",
+  "还会盖掉 %d 个没跟踪的文件（%s），不能撤销。": "It also overwrites %d untracked files (%s), which can't be undone.",
+  "还会盖掉 %d 个没跟踪的文件（%s），不能撤销。|1": "It also overwrites %d untracked file (%s), which can't be undone.",
   "还原": "revert",
   "还原中": "reverting",
   "还原 %s": "Revert %s",

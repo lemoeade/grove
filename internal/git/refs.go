@@ -1,8 +1,10 @@
 package git
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -171,6 +173,33 @@ func RangeCount(ctx context.Context, root, base string) (n, pushed int, err erro
 		return 0, 0, err
 	}
 	return n, n - local, nil
+}
+
+// ResetOverwrites 是硬重置到 commit 会盖掉的没跟踪的文件（被忽略的也算）：那个提交里有、暂存区里没有、磁盘上有，
+// 内容又不一样。git reset --hard 不说一声就盖。只读。
+func ResetOverwrites(ctx context.Context, root, commit string) ([]string, error) {
+	out, err := RunCtx(ctx, root, "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=D", "--end-of-options", commit, "--")
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"--literal-pathspecs", "ls-files", "-z", "--others", "--"}
+	n := len(args)
+	for _, p := range splitZ(out) {
+		if _, err := os.Lstat(filepath.Join(root, p)); err == nil {
+			args = append(args, p)
+		}
+	}
+	if len(args) == n {
+		return nil, nil
+	}
+	if out, err = RunCtx(ctx, root, args...); err != nil { // 磁盘上有的也可能跟踪着：只改了大小写
+		return nil, err
+	}
+	return slices.DeleteFunc(splitZ(out), func(p string) bool {
+		b, err := readWorkFile(root, p, MaxDiffBytes)
+		old := Blob(root, commit, p)
+		return err == nil && old != nil && bytes.Equal(b, old)
+	}), nil
 }
 
 // Count 是范围 revs（"a..b"）里有几个提交（rev-list --count，只读）。

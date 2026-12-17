@@ -136,7 +136,7 @@ func (m ResetMode) ask(short string) string {
 }
 
 // ResetTo 把 HEAD（和当前分支）重置到这个提交，三档都先问：先在后台数 HEAD 上会离开的提交和其中推送过的，
-// 硬重置再加上工作区里会丢的改动（已跟踪的文件；未跟踪的 git reset --hard 不动）。
+// 硬重置再加上工作区里会丢的改动（已跟踪的文件；未跟踪的 git reset --hard 不动，除非那个提交里有同名的：会盖掉）。
 func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 	if om.Blocked(ResetWhy(r, cm)) {
 		return
@@ -144,7 +144,11 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 	root, head := r.Root, r.Extra.Head
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (revCounts, error) {
 		n, pushed, err := git.RangeCount(ctx, root, cm.Hash)
-		return revCounts{n: n, pushed: pushed}, err
+		c := revCounts{n: n, pushed: pushed}
+		if err == nil && mode == ResetHard {
+			c.over, err = git.ResetOverwrites(ctx, root, cm.Hash)
+		}
+		return c, err
 	}, func(c revCounts, err error) {
 		n, pushed := c.n, c.pushed
 		if r.Gone() {
@@ -172,6 +176,13 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 			if k := r.Status.Count - r.Status.Untracked; k > 0 {
 				msg += i18n.Tn("工作区里 %d 处未提交的改动也会丢，不能撤销。", k)
 			}
+			if k := len(c.over); k > 0 {
+				names := c.over
+				if k > 5 {
+					names = append(names[:5:5], "…")
+				}
+				msg += i18n.Tn("还会盖掉 %d 个没跟踪的文件（%s），不能撤销。", k, i18n.List(names))
+			}
 			button = i18n.T("重置并丢弃改动")
 		}
 		label := i18n.Tf("重置到 %s", cm.Short)
@@ -193,7 +204,10 @@ func (om OpsMod) ResetTo(r *Repo, cm git.Commit, mode ResetMode) {
 }
 
 // revCounts 是先数再问的那几处（变基、重置、删分支）在后台数出来的提交数。
-type revCounts struct{ n, pushed, behind, local int }
+type revCounts struct {
+	n, pushed, behind, local int
+	over                     []string // 硬重置会盖掉的没跟踪的文件
+}
 
 // headMoved 是 verifyHead 对不上时的说明：要改写的不是点的时候看到的那个提交了。
 func headMoved() string { return i18n.T("仓库的 HEAD 变了，这次没做；看一眼再试") }

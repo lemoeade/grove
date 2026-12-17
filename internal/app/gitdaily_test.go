@@ -357,6 +357,32 @@ func TestResetModes(t *testing.T) {
 	}
 }
 
+// 硬重置到的提交里有、后来不再跟踪的文件（.env 先提交了，再 git rm --cached、忽略掉）：git 不说一声就盖掉磁盘上的那份，问话里要写明；
+// 一样的、只是改了大小写的不写。
+func TestHardResetOverUntracked(t *testing.T) {
+	repo := testutil.NewRepo(t, "reset")
+	repo.Write(".env", "KEY=例子\n")
+	repo.Write("same.env", "一样\n")
+	repo.Write("Case.txt", "1\n")
+	repo.Commit("c1")
+	repo.Git("rm", "-q", "--cached", ".env", "same.env")
+	repo.Git("mv", "Case.txt", "case.txt")
+	repo.Write(".gitignore", "*.env\n")
+	repo.Commit("c2")
+	repo.Write(".env", "KEY=真的\n")
+	a, r, wait := dailyApp(t, repo)
+	c1 := commitNamed(t, repo.Root, "c1")
+	a.Ops().ResetTo(r, c1, ResetHard)
+	c := confirm(t, a, wait, "硬重置到 "+c1.Short+"？")
+	if !strings.Contains(c.Message, "1 个没跟踪的文件（.env）") {
+		t.Errorf("没说会盖掉 .env：%q", c.Message)
+	}
+	wait("硬重置", idle(r))
+	if got := readFile(t, repo.Root, ".env"); got != "KEY=例子\n" {
+		t.Errorf("git 没盖掉 .env（%q），不用说了", got)
+	}
+}
+
 // 撤销上次提交：没推送过不问；改动回到暂存区，信息回到空的提交框；框里有字时不覆盖、放进提交信息历史；
 // 第一个提交灰着；推送过的先问。
 func TestUndoCommit(t *testing.T) {

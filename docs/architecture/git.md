@@ -371,7 +371,7 @@ The buttons are Continue / Skip / Abort (`app/ongoing.go`: `ContinueOngoing`, `S
   again, not as an error; only other non-zero exits are failures.
 
 Everyday operations are in `app/gitdaily.go`: `Merge`, `RebaseOnto`, `CherryPick`, `Revert`, `ResetTo` (soft / mixed /
-hard; hard needs confirmation), `UndoCommit` (soft-resets one commit and puts its message back in the commit box),
+hard; the question for hard also names the untracked files it would overwrite, `git.ResetOverwrites`), `UndoCommit` (soft-resets one commit and puts its message back in the commit box),
 `PushForce` (`--force-with-lease`), `Sync` (pull, then push). When one stops on a conflict it hands off to the banner
 (`stopOp`). `inHead` tells whether a commit is on the current branch; the set reachable from HEAD through the loaded history is
 kept on `History` (`reach`) and recomputed only when HEAD or the loaded history changes, so the branch menu asking it for
