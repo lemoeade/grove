@@ -72,6 +72,14 @@ func TestStashAndWeb(t *testing.T) {
 		t.Errorf("输出栏没记这条命令: %q", outputTitles(a))
 	}
 	repo.Git("checkout", "--", ".")
+	// 键盘停在贮藏上（指针在别处）也出按钮，和变更行一样
+	mustClickRow(t, tt, "第一个")
+	tt.Move(1200, 800)
+	tt.Frame()
+	if !tt.HasText("应用改动") {
+		t.Error("列表有键盘时选中的贮藏没出按钮")
+	}
+	mustClickRow(t, tt, "第一个")
 
 	// 右键"弹出贮藏"：放回后这条贮藏没了
 	a.Repos().RefreshRepo(r, app.WhyManual)
