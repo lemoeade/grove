@@ -231,6 +231,8 @@ panes run in the terminal background process termd, and terminals in the window 
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
   in the Grove session, so reopening the same workspace reattaches (if the session is gone, a new one is opened with a notice).
   Closing a pane or tab, removing a repository and restarting close the session (the shell receives SIGHUP).
+  A pane whose connection to termd broke while the session may still be running keeps its sid (`savedSid`) and closes the session
+  over a new connection (`killLoose`).
 - Bell: when a session's headless terminal rings the bell or requests a notification, it sends `frameBell` (mirror frames don't
   carry it); see [Agent status](#agent-status) above.
 - Exiting: sessions whose shell has exited and that have no attached window are removed after `Linger` (`DefaultLinger`, 10

@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -62,25 +63,7 @@ func TestTermHistIntoTermd(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
-	var srv *termd.Server
-	a.W.Proc.TermdStart = func(_ *Process, sock string) error {
-		s := &termd.Server{Sock: sock, Idle: -1}
-		if err := s.Listen(); err != nil {
-			return err
-		}
-		go s.Serve()
-		srv = s
-		return nil
-	}
-	t.Cleanup(func() {
-		if srv != nil {
-			srv.Stop()
-			<-srv.Done()
-		}
-	})
-	a.W.Shared.Settings.TermDaemon = true
-	a.W.Shared.Settings.Shell = "/bin/sh"
-	a.Ws.Term.agents = &agentPoller{quit: true}
+	inProcTermd(t, a)
 	r := a.Ws.Repos[0]
 	tm := a.Term()
 	_, _, p := tm.ActivePane()
@@ -102,4 +85,69 @@ func TestTermHistIntoTermd(t *testing.T) {
 		t.Error("用过的回滚文件还在")
 	}
 	tm.killPane(p)
+}
+
+// 和 termd 的连接断了（termd 里 shell 还在跑）：会话照记着 sid，下次接得回来；重新启动、关掉这一格时原来的 shell 也关掉，
+// 不留一个哪儿都够不着的。
+func TestTermdConnLost(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	stateDir := t.TempDir()
+	a, wait := newTestAppIn(t, ws, stateDir)
+	inProcTermd(t, a)
+	r := a.Ws.Repos[0]
+	tm := a.Term()
+	_, _, p := tm.ActivePane()
+	start := func() string {
+		t.Helper()
+		tm.StartPane(r, p)
+		wait("接上 termd", func() bool { return p.Daemon() && p.lost == "" || p.Err != nil })
+		if p.Err != nil {
+			t.Fatal(p.Err)
+		}
+		return p.Sid
+	}
+	gone := func(sid string) func() bool {
+		return func() bool {
+			infos, err := termd.List(termd.SockPath(stateDir))
+			return err == nil && !slices.ContainsFunc(infos, func(in termd.Info) bool { return in.Sid == sid })
+		}
+	}
+
+	first := start()
+	p.conn.Close()
+	wait("连接断了", func() bool { return p.lost != "" })
+	if ts := tm.sessionTerms(r); ts == nil || !slices.Equal(ts.Tabs[0].Sids, []string{first}) {
+		t.Errorf("会话里没记断了的：%+v", ts)
+	}
+	second := start()
+	wait("重新启动：原来的 shell 关掉", gone(first))
+
+	p.conn.Close()
+	wait("连接断了", func() bool { return p.lost != "" })
+	tm.killPane(p)
+	wait("关掉：shell 关掉", gone(second))
+}
+
+// inProcTermd 让 a 的终端都跑在测试进程里起的 termd 里（/bin/sh），测试完停掉它。
+func inProcTermd(t *testing.T, a *App) {
+	t.Helper()
+	var srv *termd.Server
+	a.W.Proc.TermdStart = func(_ *Process, sock string) error {
+		s := &termd.Server{Sock: sock, Idle: -1}
+		if err := s.Listen(); err != nil {
+			return err
+		}
+		go s.Serve()
+		srv = s
+		return nil
+	}
+	t.Cleanup(func() {
+		if srv != nil {
+			srv.Stop()
+			<-srv.Done()
+		}
+	})
+	a.W.Shared.Settings.TermDaemon = true
+	a.W.Shared.Settings.Shell = "/bin/sh"
+	a.Ws.Term.agents = &agentPoller{quit: true}
 }

@@ -367,11 +367,7 @@ func (tm TermMod) splitOf(r *Repo, n *TermNode) *workspace.TermSplit {
 		if atRoot(r, dir) {
 			dir = ""
 		}
-		s := &workspace.TermSplit{Dir: dir, Hist: p.hist, Profile: p.Profile}
-		if p.Sid != "" && p.lost == "" && !p.Exited {
-			s.Sid = p.Sid
-		}
-		return s
+		return &workspace.TermSplit{Dir: dir, Hist: p.hist, Profile: p.Profile, Sid: p.savedSid()}
 	}
 	return &workspace.TermSplit{Row: n.Row, Ratio: n.Ratio, A: tm.splitOf(r, n.A), B: tm.splitOf(r, n.B)}
 }
@@ -403,6 +399,7 @@ func (tm TermMod) EnsurePane(r *Repo, p *TermPane) {
 // 后台模式（设置开着，或者这一格是还原的 termd 会话）在后台连 termd，连上之前格里转圈；重新启动的关掉原来的会话、开个新的。
 func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	if p.Term != nil || p.dial != nil {
+		tm.killLoose(p)
 		closeTerm(tm.a.W.Proc, p, true)
 		p.Sid = ""
 	}
@@ -762,11 +759,9 @@ func (tm TermMod) dropTab(r *Repo, i int) {
 	tm.a.MarkDirty()
 }
 
-// killPane 关掉一格（关格、关标签、移除仓库）：shell 结束，后台的会话也关掉（还没接上的按 sid 关）。
+// killPane 关掉一格（关格、关标签、移除仓库）：shell 结束，后台的会话也关掉（没接着的按 sid 关）。
 func (tm TermMod) killPane(p *TermPane) {
-	if p.conn == nil && p.dial == nil && p.Sid != "" {
-		tm.killSaved(p.Sid)
-	}
+	tm.killLoose(p)
 	p.Sid = ""
 	tm.dropHist(p.hist)
 	p.hist, p.feed = "", nil
@@ -1310,8 +1305,8 @@ func (tm TermMod) sessionTerms(r *Repo) *workspace.Terms {
 		}
 		var sids []string
 		for _, q := range t.Panes() {
-			if q.Sid != "" && q.lost == "" && !q.Exited {
-				sids = append(sids, q.Sid)
+			if sid := q.savedSid(); sid != "" {
+				sids = append(sids, sid)
 			}
 		}
 		tt := workspace.TermTab{Name: t.Name, Dir: dir, Sids: sids}
