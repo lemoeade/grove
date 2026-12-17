@@ -111,6 +111,7 @@ func TestMergeBranch(t *testing.T) {
 
 	repo.Write("f.txt", "1\nM\n3\n")
 	repo.Commit("main change")
+	repo.Git("tag", "side", "ff") // 有同名的标签：git 先认标签，合并的还得是分支
 	refresh(a, r, wait)
 	a.Ops().Merge(r, branchNamed(t, r, "side"))
 	wait("合并 side", idle(r))
@@ -156,6 +157,7 @@ func TestRebaseOnto(t *testing.T) {
 	repo.Commit("main change")
 	repo.Git("switch", "-q", "topic")
 	repo.Write("g.txt", "改了没提交\n")
+	repo.Git("tag", "main", "main~1") // 有同名的标签：数的、变基到的都还得是分支
 	a, r, wait := dailyApp(t, repo)
 
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
@@ -178,6 +180,8 @@ func TestRebaseOnto(t *testing.T) {
 	if s := repo.Git("stash", "list"); s != "" {
 		t.Fatalf("贮藏应已放回：%s", s)
 	}
+
+	repo.Git("tag", "-d", "main")
 
 	// 已经在 main 上面了：不问、不跑，只提示
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))

@@ -25,12 +25,26 @@ func CurrentBranch(r *Repo) (b git.Branch, ok bool) {
 	return git.Branch{}, false
 }
 
+// branchRev 是合并、变基时交给 git 的分支 b：有同名的标签（远程分支还有同名的本地分支）时，短名字 git 先认成那个，
+// 会合并、变基到别的提交上，得写成 heads/b、remotes/b。平时用短名字：它会写进合并提交的信息和冲突标记。
+func branchRev(r *Repo, b git.Branch) string {
+	taken := slices.ContainsFunc(r.Tags, func(t git.Tag) bool { return t.Name == b.Name }) ||
+		b.Remote && slices.ContainsFunc(r.Branches, func(x git.Branch) bool { return !x.Remote && x.Name == b.Name })
+	switch {
+	case !taken:
+		return b.Name
+	case b.Remote:
+		return "remotes/" + b.Name
+	}
+	return "heads/" + b.Name
+}
+
 // Merge 把分支 b 合并进当前分支（git merge b），不问：停在冲突上有横幅，合并的方式照用户的 git 配置。
 func (om OpsMod) Merge(r *Repo, b git.Branch) {
 	if om.Blocked(MergeWhy(r, b)) {
 		return
 	}
-	om.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", "--end-of-options", b.Name)
+	om.stopOp(r, i18n.Tf("合并 %s", b.Name), "merge", "--end-of-options", branchRev(r, b))
 }
 
 // RebaseOnto 把当前分支变基到 b 上（git rebase --autostash b）。先在后台数当前分支上有几个提交会重写、
@@ -40,12 +54,12 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 	if om.Blocked(RebaseOntoWhy(r, b)) || !ok {
 		return
 	}
-	root := r.Root
+	root, onto := r.Root, branchRev(r, b)
 	core.Go(repoScope(om.a, r), func(ctx context.Context) (revCounts, error) {
-		n, pushed, err := git.RangeCount(ctx, root, b.Name)
+		n, pushed, err := git.RangeCount(ctx, root, onto)
 		behind := 0
 		if err == nil {
-			behind, err = git.Count(ctx, root, "HEAD.."+b.Name)
+			behind, err = git.Count(ctx, root, "HEAD.."+onto)
 		}
 		return revCounts{n: n, pushed: pushed, behind: behind}, err
 	}, func(c revCounts, err error) {
@@ -75,7 +89,7 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 		msg += i18n.T("有未提交的改动会先自动贮藏、做完再放回（--autostash）。")
 		label := i18n.Tf("变基到 %s", b.Name)
 		ask(om.a.inRepo(r, i18n.Tf("把 %s 变基到 %s？", cur.Name, b.Name)), msg, i18n.T("开始变基"), func() {
-			om.stopOp(r, label, "rebase", "--autostash", "--end-of-options", b.Name)
+			om.stopOp(r, label, "rebase", "--autostash", "--end-of-options", onto)
 		})
 	})
 }
