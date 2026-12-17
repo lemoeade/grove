@@ -281,7 +281,7 @@ func TestLSPCustomSettingsPage(t *testing.T) {
 		ok := 0
 		for _, s := range sp.Named("zzls") {
 			name := uitest.RepoName(a.RepoFor(s.Root()))
-			if st.HasText(i18n.Tf("进程 %d", s.Pid())+" · "+name) {
+			if st.HasText(i18n.Tf("进程 %d", s.Pid()) + " · " + name) {
 				ok++
 			}
 		}

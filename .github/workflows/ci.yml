@@ -61,6 +61,7 @@ jobs:
         run: |
           GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/workbench
           GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/workbench
+          GOOS=linux GOARCH=amd64 go vet ./...
 
       - name: 构建 Grove.app
         run: go tool mygo build -skip-dmg -skip-notarize -sign -

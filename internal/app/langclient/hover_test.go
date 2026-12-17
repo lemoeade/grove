@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -118,9 +117,7 @@ func TestReferenceGlobs(t *testing.T) {
 func TestReadAroundBounded(t *testing.T) {
 	dir := t.TempDir()
 	fifo := filepath.Join(dir, "fifo.go")
-	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, fifo)
 	done := make(chan []string)
 	go func() { lines, _ := readAround(fifo, 0); done <- lines }()
 	select {

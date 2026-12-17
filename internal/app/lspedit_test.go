@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -940,9 +939,7 @@ func TestRefactorFIFOAndSymlink(t *testing.T) {
 	}
 	// 创建 FIFO
 	fifoPath := filepath.Join(alpha.Root, "pipe.go")
-	if err := syscall.Mkfifo(fifoPath, 0o600); err != nil {
-		t.Fatalf("Mkfifo: %v", err)
-	}
+	testutil.Fifo(t, fifoPath)
 
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
@@ -992,9 +989,7 @@ func TestRefactorFIFOAndSymlink(t *testing.T) {
 	if err := os.Remove(victimPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(victimPath, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, victimPath)
 	within("recheck", func() { a.LSP().ApplyRefactor(prev) })
 	if why := a.LSP().RefactorWhy(prev); !strings.Contains(why, "权限或类型在预览之后变了") {
 		t.Fatalf("recheck FIFO 应报权限或类型变化，实际 %q", why)
@@ -1165,11 +1160,7 @@ func TestRefactorPathsAndLineEndings(t *testing.T) {
 		},
 	})
 	prev = preview(a)
-	// 用 macOS UF_IMMUTABLE（与 lspedit_darwin_test.go 相同）：权限位不变故 recheck 通过，但写盘时报 EPERM
-	if err := syscall.Chflags(at("sub_fail/f1.go"), ufImmutable); err != nil {
-		t.Skipf("设不了 uchg：%v", err)
-	}
-	t.Cleanup(func() { syscall.Chflags(at("sub_fail/f1.go"), 0) })
+	testutil.Immutable(t, at("sub_fail/f1.go")) // 权限位不变，所以 recheck 通过、写盘时才失败
 	a.LSP().ApplyRefactor(prev)
 	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "重构没写完" {
 		t.Fatalf("写失败未弹窗：%v %q toast=%q why=%q", a.Win().Alerting() != nil, a.Win().AlertShown().Title, a.Ws.Toast, a.LSP().RefactorWhy(prev))

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -28,9 +27,7 @@ func TestWorkFileKinds(t *testing.T) {
 	if err := os.Symlink("/dev/zero", filepath.Join(r.Root, "zero")); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(filepath.Join(r.Root, "pipe"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Fifo(t, filepath.Join(r.Root, "pipe"))
 
 	load := func(ch Change) (DiffContent, error) {
 		t.Helper()

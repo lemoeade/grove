@@ -2,14 +2,11 @@ package app
 
 import (
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/lsp/lsptest"
+	"github.com/lemoeade/grove/internal/testutil"
 )
-
-// ufImmutable 是 macOS 的 UF_IMMUTABLE（chflags uchg）：权限位不变，写的时候 EPERM。syscall 里没有这个常量。
-const ufImmutable = 0x2
 
 // 应用到一半写盘失败：核对都过了（权限、内容、路径没变），写 gamma/def.go 时失败。前面的照样改了（开着的缓冲区、
 // 写了盘的 other.go），def.go 原样；弹“重构没写完”说哪个文件；“撤销上次重构”只记写成了的 other.go。
@@ -17,10 +14,7 @@ func TestRefactorPartialWrite(t *testing.T) {
 	f := newRenameFix(t, lsptest.Config{})
 	a, wait := f.a, f.wait
 	prev := f.rename(t, "Common")
-	if err := syscall.Chflags(f.defAbs, ufImmutable); err != nil {
-		t.Skipf("设不了 uchg：%v", err)
-	}
-	t.Cleanup(func() { syscall.Chflags(f.defAbs, 0) }) // 不然 TempDir 删不掉
+	testutil.Immutable(t, f.defAbs)
 
 	a.LSP().ApplyRefactor(prev)
 	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "重构没写完" || !strings.Contains(a.Win().AlertShown().Msg, "def.go") {

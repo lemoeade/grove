@@ -944,7 +944,7 @@ Tests never need `gopls`, `node`, the network, the login shell or anything under
   the gate (token expiry, cancellation, process binding, malformed edits). `internal/app/lspedit_test.go` uses
   `testutil.ThreeRepos`: a rename across three repositories (preview, Apply, CRLF kept, local history, undo), cancel and
   stale previews, every refusal, single-buffer edits, the code-action list, commands applied or cancelled, unsolicited
-  applyEdit, rename edge cases, disabled reasons and `lsp` formatting; `lspedit_darwin_test.go` makes a write fail midway
+  applyEdit, rename edge cases, disabled reasons and `lsp` formatting; `lspeditfail_test.go` makes a write fail midway
   with an immutable file. `internal/ui/refactor_test.go` covers the preview's bar, list, keys and narrow layouts, the
   rename input, the code-action list and its busy row, and the context menu. `TestAccessLabels` draws the preview
   (appliable and refused), the rename input and the code-action list; `TestScreenshotLSPWrite` writes their screenshots
