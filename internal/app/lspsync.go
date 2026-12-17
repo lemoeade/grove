@@ -388,7 +388,7 @@ func (lm LSPMod) lspDiagHome(ev lsp.Diagnostics, abs string) (root, rel string, 
 		if lm.a.RepoFor(ev.Root) == nil {
 			return "", filepath.ToSlash(abs), false
 		}
-		if r, err := filepath.Rel(ev.Root, abs); err == nil && r != "." && !isUp(r) {
+		if r, err := filepath.Rel(ev.Root, abs); err == nil && r != "." && filepath.IsLocal(r) {
 			return ev.Root, filepath.ToSlash(r), true
 		}
 	}
@@ -567,7 +567,6 @@ func (lm LSPMod) lspJump(d *docs.Doc, off int, ts []lspTarget) {
 		items = append(items, it)
 	}
 	slices.SortStableFunc(items, func(x, y PaletteItem) int { return cmp.Compare(lspNear(x, d), lspNear(y, d)) })
-	lm.palette().OpenPalette("#" + word)
 	lm.palette().showDefs(word, d, "", items, "")
 }
 

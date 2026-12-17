@@ -132,7 +132,6 @@ func lspErrText(err error) string {
 
 // askRename 开命令面板的改名模式，输入框里是旧名字（选中，直接打字就换掉）。
 func (lm LSPMod) askRename(ask *renameAsk) {
-	lm.palette().OpenPalette("")
 	lm.paletteAsk().askRename(ask, ask.old, ask.srv)
 }
 

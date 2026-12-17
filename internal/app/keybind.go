@@ -19,6 +19,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/keys"
+	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -229,7 +230,7 @@ func (km *Keymap) apply(list []Keybinding) []string {
 	var errs []string
 	for i, b := range list {
 		if b.bad != "" {
-			errs = append(errs, i18n.Tf("第 %d 条：不是 {\"command\": 字符串, \"key\": 字符串}：%s", i+1, clip(b.bad, 80)))
+			errs = append(errs, i18n.Tf("第 %d 条：不是 {\"command\": 字符串, \"key\": 字符串}：%s", i+1, search.Clip(b.bad, 80)))
 			continue
 		}
 		c := Find(b.Command)

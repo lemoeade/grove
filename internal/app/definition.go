@@ -201,7 +201,6 @@ func (lm LSPMod) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 		lm.win().RequestFocus(FocusEditor)
 		return
 	}
-	lm.palette().OpenPalette("#" + word)
 	lm.palette().showDefs(word, d, qual, nil, "")
 }
 
@@ -298,9 +297,9 @@ func defDistance(s defSite, d *docs.Doc) int {
 	return 3
 }
 
-// definitionItems 是面板里 "#名字" 在跳到定义之后（Palette.defs）的列表：只列名字正好是它的，离来的文件近的在前。
-func (lm LSPMod) definitionItems(word string) ([]PaletteItem, string) {
-	d, qual := lm.palette().defOrigin()
+// definitionItems 是面板里 "#名字" 在跳到定义之后（showDefs）的列表：只列名字正好是它的，离来的文件 d 近的在前，
+// qual 是跳的时候的限定词。
+func (lm LSPMod) definitionItems(word string, d *docs.Doc, qual string) ([]PaletteItem, string) {
 	sites := lm.definitions(word)
 	if d != nil && d.Buf != nil {
 		here := d.Buf.Pos(d.Caret()).Line

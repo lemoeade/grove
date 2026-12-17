@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/testutil"
@@ -329,9 +330,9 @@ func TestReadSymbols(t *testing.T) {
 		if res.gone || res.same {
 			t.Fatalf("%s 不应 gone / same：%+v", rel, res)
 		}
-		tree := parseOutline(filepath.Join(dir, rel), rel)
+		tree := docs.ReadOutline(filepath.Join(dir, rel), rel)
 		if tree == nil {
-			t.Fatalf("parseOutline(%s) 为 nil", rel)
+			t.Fatalf("docs.ReadOutline(%s) 为 nil", rel)
 		}
 		if len(res.syms) != len(tree.Flat) {
 			t.Fatalf("%s 符号数 %d != %d", rel, len(res.syms), len(tree.Flat))

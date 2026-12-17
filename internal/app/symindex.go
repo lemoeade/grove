@@ -23,7 +23,7 @@ import (
 // 这个文件是工作区符号（⌘T，面板的 "#"）：所有仓库里大纲认的文件的符号放进一个索引，按符号名模糊匹配。
 // 第一次用时建：主线程从 Files.Paths 里挑出语言认的文件，后台 symWorkers 个 worker 读盘、解析，
 // 每 symFlush 交回主线程并进来一次（面板跟着重算，提示里报进度）；之后 watch 报的目录标脏、文件列表整个换了的，
-// 下次用时只重新 stat 脏的和新加的、版本（olKey）变了才重新解析。开着的文件用标签的大纲（改了没存的也算）。
+// 下次用时只重新 stat 脏的和新加的、版本（docs.DiskKey）变了才重新解析。开着的文件用标签的大纲（改了没存的也算）。
 // 不常驻监听、不存盘；每个窗口一份。
 
 const (
@@ -46,7 +46,7 @@ type symFile struct {
 	r    *Repo
 	rel  string
 	lang string
-	key  olKey
+	key  docs.DiskKey
 	syms []symEntry
 }
 
@@ -82,14 +82,14 @@ type symIndex struct {
 type symJob struct {
 	r        *Repo
 	rel, abs string
-	old      olKey
+	old      docs.DiskKey
 	known    bool // 已经在索引里：封顶了也照样更新
 }
 
 // symResult 是读完一个文件：same 是版本没变，gone 是没了、太大、读不了、是二进制。
 type symResult struct {
 	symJob
-	key        olKey
+	key        docs.DiskKey
 	syms       []symEntry
 	same, gone bool
 }
@@ -308,7 +308,7 @@ func (ix *symIndex) stale(r *Repo, paths []string) []symJob {
 // readSymbols 在后台读一个文件的符号：版本和索引里的一样就不读。
 func readSymbols(j symJob) symResult {
 	res := symResult{symJob: j}
-	key, ok := statOutline(j.abs)
+	key, ok := docs.StatOutline(j.abs)
 	if !ok {
 		res.gone = true
 		return res
@@ -318,7 +318,7 @@ func readSymbols(j symJob) symResult {
 		res.same = true
 		return res
 	}
-	t := parseOutline(j.abs, j.rel)
+	t := docs.ReadOutline(j.abs, j.rel)
 	if t == nil {
 		res.gone = true
 		return res

@@ -182,7 +182,6 @@ func (lm LSPMod) offerActions(ask *actionAsk, srvs []*lsp.Server, got []*actionA
 	switch {
 	case len(ask.list) > 0:
 		ask.name, ask.many = strings.Join(names, ", "), from > 1
-		lm.palette().OpenPalette("")
 		lm.paletteAsk().askActions(ask, ask.name)
 	case len(errs) > 0:
 		lm.a.Ws.Toast = i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma()))

@@ -626,12 +626,6 @@ func (lm LSPMod) LSPToggle(name string) {
 	}
 }
 
-// lspToggle 是命令面板里开 / 关一个内置语言服务器的命令（勾着的是开着）。和别的开关一样没有 Why：关着也能开。
-func lspToggle(name, title string) *Command {
-	return &Command{ID: "lsp.toggle." + name, Title: title, Context: Editor,
-		Checked: func(a *App) bool { return a.LSP().LSPOn(name) }, Run: func(a *App) { a.LSP().LSPToggle(name) }}
-}
-
 // lspPicked 说明 names 里有 name（names 为空或有 "" 是所有的）。
 func lspPicked(names []string, name string) bool {
 	return len(names) == 0 || slices.Contains(names, "") || slices.Contains(names, name)
@@ -783,8 +777,6 @@ func (lm LSPMod) md() lspMDDeps { return lm.a.MD() }
 // lspPaletteDeps 是语言服务模块用的命令面板模块方法。
 type lspPaletteDeps interface {
 	ClosePalette()
-	OpenPalette(prefix string)
-	defOrigin() (*docs.Doc, string)
 	showDefs(word string, from *docs.Doc, qual string, items []PaletteItem, note string)
 	symbolsChanged()
 }
@@ -819,17 +811,9 @@ type lspProbDeps interface {
 
 func (lm LSPMod) probs() lspProbDeps { return lm.a.Probs() }
 
-// lspReposDeps 是语言服务模块用的仓库模块方法。
-type lspReposDeps interface {
-	RefreshRepo(r *Repo, why string)
-}
-
-func (lm LSPMod) repos() lspReposDeps { return lm.a.Repos() }
-
 // lspSearchDeps 是语言服务模块用的搜索模块方法。
 type lspSearchDeps interface {
 	findReferencesByName(d *docs.Doc, word string)
-	noteRefactor(files []undoFile, open int) (big bool)
 }
 
 func (lm LSPMod) search() lspSearchDeps { return lm.a.Search() }

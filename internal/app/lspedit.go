@@ -687,71 +687,54 @@ func (lm LSPMod) ApplyRefactor(d *docs.Doc) {
 		p.req = nil
 		return
 	}
-	var logs fileLogs
-	var undo []undoFile
-	open := 0
+	var done []refactored
 	for i, f := range p.files {
+		res := refactored{repo: f.repo, rel: f.rel, n: f.n}
 		if f.buf != nil {
 			f.buf.Edit(f.edits...)
-			open++
-			logs.add(f.repo, i18n.Tn("%s：改了 %d 处（编辑器里，没保存）", f.rel, f.n))
-			continue
+		} else {
+			res.disk, res.err = lm.writeRefactored(f)
 		}
-		uf, err := lm.writeRefactored(f)
-		if err != nil { // 写不了就停：后面的一个都不写
-			logs.fail(f.repo, f.rel, err)
-			const maxShow = 10
-			rest := p.files[i+1:]
-			for _, f := range rest[:min(len(rest), maxShow)] {
-				logs.skip(f.repo, f.rel, i18n.T("没应用"))
-			}
-			if n := len(rest) - maxShow; n > 0 {
-				logs.fails = append(logs.fails, i18n.Tf("…还有 %d 个", n))
+		done = append(done, res)
+		if res.err != nil { // 写不了就停：后面的一个都不写
+			for _, f := range p.files[i+1:] {
+				done = append(done, refactored{repo: f.repo, rel: f.rel, skipped: true})
 			}
 			break
 		}
-		undo = append(undo, uf)
-		logs.add(f.repo, i18n.Tn("%s：改了 %d 处，写了盘", f.rel, f.n)).n++
 	}
 	lm.a.Ws.lsps.edit.plan = nil
 	lm.edTabs().RemoveDoc(p.doc)
-	lm.reportRefactor(p.title, &logs, open, undo)
-	if err := logs.err(); err != nil {
+	if err := reportRefactor(lm.a, p.title, done); err != nil {
 		p.reply(false, err.Error())
-		lm.a.Fail(i18n.T("重构没写完"), err)
 		return
 	}
 	p.applied()
 }
 
-// writeRefactored 把没开着的文件 f 改好写盘（记本地历史），返回撤销要的。
-func (lm LSPMod) writeRefactored(f *refactorFile) (undoFile, error) {
-	out, rel := f.output(), cmp.Or(f.realRel, f.rel)
-	uf := undoFile{root: f.root, rel: rel, before: f.raw, afterSum: sha256.Sum256(out), mode: f.mode}
-	err := lm.hist().recorded(filepath.Join(f.root, filepath.FromSlash(rel)), history.WhyRefactor, func() error { return files.WriteAtomicNoSync(f.real, out, f.mode) })
-	return uf, err
+// refactored 是应用重构时一个文件做得怎么样，交给 reportRefactor 说给用户、记下怎么撤销。
+type refactored struct {
+	repo    *Repo
+	rel     string     // 仓库内的路径
+	n       int        // 改了几处
+	disk    *rewritten // 没开着、直接写了盘的；nil 是改在编辑器的缓冲区里，没保存
+	err     error      // 没写成
+	skipped bool       // 前面有一个没写成，没轮到它
 }
 
-// reportRefactor 说重构改了多少（提示）：open 个在编辑器里、undo 是写了盘的；记进输出栏和"撤销上次重构"，刷新写过盘的仓库。
-func (lm LSPMod) reportRefactor(title string, logs *fileLogs, open int, undo []undoFile) {
-	for _, l := range logs.repos {
-		if l.n > 0 {
-			lm.repos().RefreshRepo(l.repo, WhyFileOp)
-		}
-		lm.a.Log(l.repo, title, l.text(), l.failed)
-	}
-	toast := i18n.Tn("%s：改了 %d 个文件", title, open+len(undo))
-	if open > 0 {
-		toast += i18n.Tn("；开着的 %d 个没保存，在编辑器里 ⌘Z 撤销", open)
-	}
-	switch {
-	case len(undo) == 0:
-	case lm.search().noteRefactor(undo, open):
-		toast += i18n.T("；这次太大（原文件合计超过 20 MB），写了盘的不能撤销")
-	default:
-		toast += i18n.T("；写了盘的可以“撤销上次替换或重构”")
-	}
-	lm.a.Ws.Toast = toast
+// rewritten 是一个直接写了盘的文件，撤销要的：（链接指着的）仓库内路径、原来的字节、写进去的字节的摘要、权限。
+type rewritten struct {
+	rel    string
+	before []byte
+	sum    [sha256.Size]byte
+	mode   os.FileMode
+}
+
+// writeRefactored 把没开着的文件 f 改好写盘（记本地历史），返回撤销要的。
+func (lm LSPMod) writeRefactored(f *refactorFile) (*rewritten, error) {
+	out, rel := f.output(), cmp.Or(f.realRel, f.rel)
+	err := lm.hist().recorded(filepath.Join(f.root, filepath.FromSlash(rel)), history.WhyRefactor, func() error { return files.WriteAtomicNoSync(f.real, out, f.mode) })
+	return &rewritten{rel: rel, before: f.raw, sum: sha256.Sum256(out), mode: f.mode}, err
 }
 
 // recheck 按现在的缓冲区和磁盘核对预览里的每个文件：仓库还在，开着的还是那个缓冲区那一版，没开着的磁盘上还是那些字节、

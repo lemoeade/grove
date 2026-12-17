@@ -237,6 +237,14 @@ func (lm LSPMod) EndSnippet(d *docs.Doc) {
 	}
 }
 
+// snippetsFor 是能往 d 里插的片段（它的语言的和所有语言的）；d 不是能改的文件时 ok 为假。
+func (lm LSPMod) snippetsFor(d *docs.Doc) (sns []snippets.Snippet, ok bool) {
+	if !snipEditable(d) {
+		return nil, false
+	}
+	return lm.Snippets().For(snipLang(d)), true
+}
+
 // CanInsertSnippet 是"插入片段…"能不能用：当前标签是能改的文件。
 func (lm LSPMod) CanInsertSnippet() bool { return snipEditable(lm.edTabs().CurrentDoc()) }
 

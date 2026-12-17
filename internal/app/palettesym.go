@@ -2,66 +2,33 @@ package app
 
 import (
 	"context"
-	"os"
 	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
-	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是快速打开里的"名字@符号"：文件按名字打分取第一名（Sublime 的做法），第一行是那个文件，
 // 下面是它大纲里模糊匹配"符号"的项，回车打开文件跳到那个符号。开着的文件用标签的大纲；没开的在后台读盘、
 // 解析，结果按 abs + 大小 + 修改时间记在 olCache（最近用过的 maxOutlineCache 个）。
-// 读盘、解析（statOutline / parseOutline）和工作区符号的索引（symindex.go）共用；缓存各记各的：这里要整棵树
-// （"父 › 子"的路径给面板匹配），只记几个；索引记所有文件，只留拷出来的名字、小字和行号，省内存。
+// 读盘、解析（docs.StatOutline / ReadOutline）和工作区符号的索引（symindex.go）共用；缓存各记各的（见 docs/diskoutline.go）。
 
 // maxOutlineCache 是记住几个没开着的文件的大纲。
 const maxOutlineCache = 32
 
-// olKey 认出磁盘上一个文件的一个版本：路径、大小、修改时间（纳秒）。
-type olKey struct {
-	abs   string
-	size  int64
-	mtime int64
-}
-
-// statOutline 看磁盘上的 abs：是普通文件、不超过 outline.MaxBytes 时给出它这一版的 olKey。
-func statOutline(abs string) (olKey, bool) {
-	fi, err := os.Stat(abs)
-	if err != nil || !fi.Mode().IsRegular() || fi.Size() > outline.MaxBytes {
-		return olKey{}, false
-	}
-	return olKey{abs, fi.Size(), fi.ModTime().UnixNano()}, true
-}
-
-// parseOutline 读盘、解码、解析 abs 的大纲（按 rel 认语言）；读不了、不是普通文件、太大、是二进制为 nil。在后台调。
-func parseOutline(abs, rel string) *outline.Tree {
-	data, _, err := files.ReadRegular(abs, outline.MaxBytes)
-	if err != nil {
-		return nil
-	}
-	dec := textenc.DecodeWith(data, "", true, false)
-	if dec.Enc == textenc.Binary {
-		return nil
-	}
-	return outline.Build(outline.Parse(rel, dec.Text))
-}
-
 // olCache 是没开着的文件的大纲（"名字@符号"读的），最近用过的在 keys 末尾；pending 是正在后台读的。
 type olCache struct {
-	keys    []olKey
-	trees   map[olKey]*outline.Tree
-	pending map[olKey]bool
+	keys    []docs.DiskKey
+	trees   map[docs.DiskKey]*outline.Tree
+	pending map[docs.DiskKey]bool
 }
 
 // get 是 k 的大纲，有的话挪到最近用过。
-func (c *olCache) get(k olKey) (*outline.Tree, bool) {
+func (c *olCache) get(k docs.DiskKey) (*outline.Tree, bool) {
 	t, ok := c.trees[k]
 	if ok {
 		i := slices.Index(c.keys, k)
@@ -71,9 +38,9 @@ func (c *olCache) get(k olKey) (*outline.Tree, bool) {
 }
 
 // put 记下 k 的大纲，多了丢掉最久没用的。
-func (c *olCache) put(k olKey, t *outline.Tree) {
+func (c *olCache) put(k docs.DiskKey, t *outline.Tree) {
 	if c.trees == nil {
-		c.trees = map[olKey]*outline.Tree{}
+		c.trees = map[docs.DiskKey]*outline.Tree{}
 	}
 	if _, ok := c.trees[k]; ok {
 		i := slices.Index(c.keys, k)
@@ -177,7 +144,7 @@ func (pa PaletteMod) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading
 		}
 	}
 	abs := docs.NewFile(r.Root, rel).Abs
-	k, ok := statOutline(abs)
+	k, ok := docs.StatOutline(abs)
 	if !ok {
 		return nil, false
 	}
@@ -189,11 +156,11 @@ func (pa PaletteMod) outlineOf(r *Repo, rel string) (tree *outline.Tree, loading
 		return nil, true
 	}
 	if c.pending == nil {
-		c.pending = map[olKey]bool{}
+		c.pending = map[docs.DiskKey]bool{}
 	}
 	c.pending[k] = true
 	core.Go(wsScope(pa.a), func(context.Context) (*outline.Tree, error) {
-		return parseOutline(abs, rel), nil
+		return docs.ReadOutline(abs, rel), nil
 	}, func(t *outline.Tree, err error) {
 		delete(c.pending, k)
 		if err != nil { // 换了工作区、关了窗口：c 是原来那个工作区的，不用再放

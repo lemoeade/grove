@@ -109,7 +109,7 @@ func (lm LSPMod) siteLines(s defSite) ([]string, int) {
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > hoverMaxFile {
 		return nil, 0
 	}
-	key := hoverRead{key: olKey{s.abs, fi.Size(), fi.ModTime().UnixNano()}, line: s.line}
+	key := hoverRead{key: docs.KeyOf(s.abs, fi), line: s.line}
 	c := &lm.a.Ws.lsps.hoverRead
 	if c.key == key.key && c.line == key.line { // 同一版文件的同一处：停在同一个名字上不再读盘
 		return c.lines, c.at
@@ -121,7 +121,7 @@ func (lm LSPMod) siteLines(s defSite) ([]string, int) {
 
 // hoverRead 是上一次悬停从磁盘读的那段：哪个文件的哪一版、声明在第几行，读到的行和声明在其中第几行。
 type hoverRead struct {
-	key   olKey
+	key   docs.DiskKey
 	line  int
 	lines []string
 	at    int

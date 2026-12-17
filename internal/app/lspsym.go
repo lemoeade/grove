@@ -436,7 +436,6 @@ func (lm LSPMod) lspShowRefs(d *docs.Doc, word string, refs []lspTarget, server 
 	slices.SortStableFunc(items, func(x, y PaletteItem) int {
 		return cmp.Or(cmp.Compare(lspNear(x, d), lspNear(y, d)), refLocCmp(x, y), cmp.Compare(x.jump.Line, y.jump.Line))
 	})
-	lm.palette().OpenPalette("#" + word)
 	lm.palette().showDefs(word, d, "", items, i18n.Tf("%s · %s", i18n.Tn("%d 处引用", len(items)), server))
 }
 
