@@ -671,26 +671,6 @@ func abs(x int) int {
 	return x
 }
 
-// lspSweepTicks 丢掉已经关了的标签的 LSPTick 记录和大纲请求（lspSweep 里，live 是还有标签拿着的缓冲区）。
-func (lm LSPMod) lspSweepTicks(live map[*text.Buffer]bool) {
-	for d, t := range lm.a.Ws.lsps.ticks {
-		if !live[t.buf] || d.Buf != t.buf {
-			delete(lm.a.Ws.lsps.ticks, d)
-		}
-	}
-	for b := range lm.a.Ws.lsps.outline {
-		if !live[b] {
-			delete(lm.a.Ws.lsps.outline, b)
-		}
-	}
-	if c := &lm.a.Ws.lsps.compl; c.buf != nil && !live[c.buf] {
-		lm.lspCancelCompl()
-	}
-	if s := &lm.a.Ws.lsps.sig; s.buf != nil && !live[s.buf] {
-		lm.lspCloseSig()
-	}
-}
-
 // Popups 是编辑器上开着的补全列表和悬停提示，挂在标签上（docs.Ext）：App 打开，界面画、接、关。
 type Popups struct {
 	Compl *docs.Completions // nil 没开

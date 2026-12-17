@@ -71,7 +71,7 @@ func lspScanChanges(root string, dirs []string, full bool, old map[string]bool, 
 	seen := map[string]bool{}
 	for _, dir := range dirs {
 		base := filepath.Join(root, filepath.FromSlash(dir))
-		err := filepath.WalkDir(base, func(p string, e fs.DirEntry, err error) error {
+		_ = filepath.WalkDir(base, func(p string, e fs.DirEntry, err error) error {
 			if err != nil {
 				return nil
 			}
@@ -102,7 +102,6 @@ func lspScanChanges(root string, dirs []string, full bool, old map[string]bool, 
 			changes = append(changes, lsp.FileChange{Path: p, Type: t})
 			return nil
 		})
-		_ = err
 		if n > lspScanMax {
 			return nil, true
 		}

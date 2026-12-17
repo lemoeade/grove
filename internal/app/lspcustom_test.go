@@ -47,6 +47,20 @@ func serverInfo(a *App, name string) (LSPServerInfo, bool) {
 	return LSPServerInfo{}, false
 }
 
+// lspStatus 是管当前标签的主语言服务器（LSPStatuses 的第一个），没有时 ok 为 false。
+func lspStatus(a *App) (in LSPServerInfo, ok bool) {
+	if all := a.LSP().LSPStatuses(); len(all) > 0 {
+		return all[0], true
+	}
+	return LSPServerInfo{}, false
+}
+
+// resetLSPOrphans 让下一个 lspOrphans 再清一次。
+func resetLSPOrphans(p *Process) {
+	p.shared.orphan.once = sync.Once{}
+	p.shared.orphan.done = nil
+}
+
 // lspTestApp 是用假服务器的窗口，测试完关掉、停掉所有服务器。
 func lspTestApp(t *testing.T, ws string) (*App, func(string, func() bool)) {
 	t.Helper()
@@ -131,7 +145,7 @@ func TestLSPCustomPerRepo(t *testing.T) {
 		}
 	}
 	a.Ed().OpenFile(a.Ws.Repos[1], "x.zz", true)
-	if st, ok := a.LSP().LSPStatus(); !ok || st.Name != "zz" {
+	if st, ok := lspStatus(a); !ok || st.Name != "zz" {
 		t.Fatalf("状态栏：%+v %v", st, ok)
 	}
 
@@ -308,11 +322,11 @@ func TestLSPCustomTakesGo(t *testing.T) {
 		}
 		return false
 	})
-	if reg := a.Ws.lsps.docs[db.Buf]; reg == nil || reg.name != "mygo" {
+	if reg := a.Ws.lsps.docs[db.Buf]; reg == nil || reg.spec.Name != "mygo" {
 		t.Fatalf("b.go 登记给了 %+v", reg)
 	}
 	a.LSP().SyncLSP(da)
-	if reg := a.Ws.lsps.docs[da.Buf]; reg == nil || reg.name != "mygo" {
+	if reg := a.Ws.lsps.docs[da.Buf]; reg == nil || reg.spec.Name != "mygo" {
 		t.Fatalf("开着的 a.go 也换过去：%+v", reg)
 	}
 	in, _ := serverInfo(a, langserver.Gopls)
@@ -325,7 +339,7 @@ func TestLSPCustomTakesGo(t *testing.T) {
 	clock.Advance(2 * time.Hour) // 比设置里最长的空闲还长
 	wait("gopls 没人要了，空闲后停掉", func() bool { return len(sp.Named(langserver.Gopls)) == 0 })
 	a.Ed().OpenFile(a.Ws.Repos[1], "b.go", true)
-	if st, ok := a.LSP().LSPStatus(); !ok || st.Name != "mygo" {
+	if st, ok := lspStatus(a); !ok || st.Name != "mygo" {
 		t.Fatalf("状态栏：%+v", st)
 	}
 
@@ -337,7 +351,7 @@ func TestLSPCustomTakesGo(t *testing.T) {
 		a.LSP().SyncLSP(da)
 		a.LSP().SyncLSP(db)
 		ra, rb := a.Ws.lsps.docs[da.Buf], a.Ws.lsps.docs[db.Buf]
-		return ra != nil && ra.name == langserver.Gopls && rb != nil && rb.name == langserver.Gopls && len(sp.Named("mygo-ls")) == 0
+		return ra != nil && ra.spec.Name == langserver.Gopls && rb != nil && rb.spec.Name == langserver.Gopls && len(sp.Named("mygo-ls")) == 0
 	})
 }
 
@@ -561,8 +575,8 @@ func TestLSPOrphanCleanOnce(t *testing.T) {
 		logged = append(logged, f)
 		mu.Unlock()
 	}
-	System.resetLSPOrphans()
-	t.Cleanup(func() { System.CleanOrphans, System.OrphanLogf = oldClean, oldLog; System.resetLSPOrphans() })
+	resetLSPOrphans(&System)
+	t.Cleanup(func() { System.CleanOrphans, System.OrphanLogf = oldClean, oldLog; resetLSPOrphans(&System) })
 
 	stateDir := t.TempDir()
 	h := newWinHarness(t, stateDir)

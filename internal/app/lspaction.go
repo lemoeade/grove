@@ -363,11 +363,10 @@ func (lm LSPMod) runAction(srv *lsp.Server, ca lsp.CodeAction) {
 // lspExecuteTimeout 是 ExecuteCommand 等回复的时限：服务器在回复之前发 applyEdit，要等用户看完预览。
 var lspExecuteTimeout = lsp.ApplyEditTimeout + 10*time.Second
 
-// lspExecute 让服务器执行白名单里的命令：等它回复的这段时间（cmdWait、cmdBy）才接这个服务器发来的 applyEdit。
+// lspExecute 让服务器执行白名单里的命令：等它回复的这段时间（cmdBy）才接这个服务器发来的 applyEdit。
 func (lm LSPMod) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 	e := &lm.a.Ws.lsps.edit
 	name := srv.Name()
-	e.cmdWait++
 	if e.cmdBy == nil {
 		e.cmdBy = map[string]int{}
 	}
@@ -383,7 +382,6 @@ func (lm LSPMod) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 		if !ws.Alive() {
 			return
 		}
-		e.cmdWait = max(0, e.cmdWait-1)
 		if e.cmdBy[name] > 1 {
 			e.cmdBy[name]--
 		} else {

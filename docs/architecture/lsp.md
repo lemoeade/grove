@@ -382,7 +382,7 @@ no state directory and record nothing, and the orphan tests only kill processes 
 ## Document sync
 
 `SyncLSP` runs before every beat (`BeginFrame`, see [app.md](app.md)) next to `SyncProblems`, for visible tabs only, and
-its fast path compares only the buffer pointer and version. The first time a tab qualifies it calls `Ensure` +
+its fast path compares only the buffer pointer, version and path. The first time a tab qualifies it calls `Ensure` +
 `didOpen`. Edits are debounced 200 ms by the Manager, then sent as one `didChange`:
 
 - **Incremental.** When the server asks for incremental sync (`textDocumentSync.change` = 2), the change is one range: whatever lies between the common prefix and the common suffix of the text last sent for that URI
@@ -745,8 +745,8 @@ edit was applied (or reported as not run if it isn't allowed). An allowed comman
 
 Servers may still not edit on their own. `Server.ExecuteCommand` opens a one-shot token before sending an allowed command;
 the first `workspace/applyEdit` from the **same server process** within `EditTokenTTL` (10 s) consumes it and is handed to
-the window that ran the command (`Sub.ApplyEdit` → `lspApplyEdit`), and only while that window is waiting for the command
-(`cmdWait`). The wait is counted per server (`cmdBy`): while ruff's command runs, an unsolicited `workspace/applyEdit`
+the window that ran the command (`Sub.ApplyEdit` → `lspApplyEdit`), and only while that window is waiting for the command.
+The wait is counted per server (`cmdBy`): while ruff's command runs, an unsolicited `workspace/applyEdit`
 from ty is still refused. Everything else is answered `applied: false` at once: no token, an expired or used token, a restarted process,
 no subscriber, an unparsable edit. The token records the `wire` version at the moment the command is sent, and the
 applyEdit is resolved against it like a rename's reply: an edit without versions (`changes`) applies to the text the server

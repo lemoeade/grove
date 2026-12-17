@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -21,6 +22,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // lspSubscribe 第一次用时登记回调：诊断和状态变化都转回主线程，回来时认 wsScope 还活着。
@@ -78,11 +80,8 @@ func (lm LSPMod) SyncLSP(d *docs.Doc) {
 		if reg.attached() && reg.path == d.Abs && reg.root == d.Root && lspEligible(d) && (d.Root == "" || lm.a.RepoFor(d.Root) != nil) {
 			reg.ver = ver
 			doc := lm.lspDoc(d, reg)
-			if reg.srv != nil {
-				reg.srv.Change(doc)
-			}
-			for _, e := range reg.extras {
-				e.srv.Change(doc)
+			for _, s := range reg.servers() {
+				s.Change(doc)
 			}
 			lm.lspSweep()
 			return
@@ -134,7 +133,7 @@ func (lm LSPMod) lspRegister(d *docs.Doc, reg *lspReg) {
 		return s
 	}
 	if ok {
-		n.srv, n.name, n.cmd, n.spec = use(sp), sp.Name, strings.Join(sp.Cmd, " "), sp
+		n.srv, n.spec = use(sp), sp
 	}
 	for _, e := range extras {
 		n.extras = append(n.extras, lspSide{use(e), e})
@@ -183,84 +182,48 @@ func (lm LSPMod) lspSweep() {
 			live[d.Buf] = true
 		}
 	}
+	lm.lspForget(func(d *docs.Doc) bool { return !liveDocs[d] }, func(b *text.Buffer) bool { return !live[b] })
+}
+
+// lspForget 释放关了的标签（closed）、没有标签拿着了的缓冲区（gone）的登记（服务器收到 didClose）和各种缓存。
+func (lm LSPMod) lspForget(closed func(*docs.Doc) bool, gone func(*text.Buffer) bool) {
+	ls := &lm.a.Ws.lsps
 	for b, reg := range ls.docs {
-		if !live[b] {
+		if gone(b) {
 			reg.closeAll(b)
 			delete(ls.docs, b)
 		}
 	}
-	if len(ls.hovers) > 0 {
-		ls.hovers = slices.DeleteFunc(ls.hovers, func(e lspHoverHit) bool { return !live[e.key.buf] })
-	}
-	for k := range ls.hoverWait {
-		if !live[k.buf] {
-			delete(ls.hoverWait, k)
-		}
-	}
-	if ls.hoverWant.buf != nil && !live[ls.hoverWant.buf] {
-		ls.hoverWant = lspHoverKey{}
-	}
-	for d := range ls.words.docs {
-		if !liveDocs[d] {
-			delete(ls.words.docs, d)
-		}
-	}
-	if o := ls.words.offer; o != nil && !liveDocs[o.d] {
+	maps.DeleteFunc(ls.ticks, func(d *docs.Doc, t *lspTick) bool { return closed(d) || gone(t.buf) || d.Buf != t.buf })
+	maps.DeleteFunc(ls.outline, func(b *text.Buffer, _ *lspOutline) bool { return gone(b) })
+	maps.DeleteFunc(ls.words.docs, func(d *docs.Doc, _ wordList) bool { return closed(d) })
+	if o := ls.words.offer; o != nil && closed(o.d) {
 		ls.words.offer = nil
 	}
-	lm.lspSweepTicks(live)
+	ls.hovers = slices.DeleteFunc(ls.hovers, func(e lspHoverHit) bool { return gone(e.key.buf) })
+	maps.DeleteFunc(ls.hoverWait, func(k lspHoverKey, _ bool) bool { return gone(k.buf) })
+	if ls.hoverWant.buf != nil && gone(ls.hoverWant.buf) {
+		ls.hoverWant = lspHoverKey{}
+	}
+	if c := &ls.compl; c.d != nil && (closed(c.d) || gone(c.buf)) {
+		lm.lspCancelCompl()
+	}
+	if s := &ls.sig; s.d != nil && (closed(s.d) || gone(s.buf)) {
+		lm.lspCloseSig()
+	}
 }
 
-// lspRelease 是标签 d 关了（RemoveDoc）：释放按标签记的缓存（ticks / words.docs / words.offer / compl / sig），
-// 没有别的标签拿着它的缓冲区时也释放缓冲区的登记、大纲、悬停、补全、签名帮助与问题锚点（服务器收到 didClose）。
+// lspRelease 是标签 d 关了（RemoveDoc）：释放按标签记的缓存；没有别的标签拿着它的缓冲区时，缓冲区的登记、缓存和问题锚点
+// 也释放。
 func (lm LSPMod) lspRelease(d *docs.Doc) {
 	if d == nil {
 		return
 	}
-	ls := &lm.a.Ws.lsps
-	delete(ls.ticks, d)
-	delete(ls.words.docs, d)
-	if ls.words.offer != nil && ls.words.offer.d == d {
-		ls.words.offer = nil
+	last := d.Buf != nil && !slices.ContainsFunc(lm.edTabs().AllDocs(), func(o *docs.Doc) bool { return o != d && o.Buf == d.Buf })
+	lm.lspForget(func(o *docs.Doc) bool { return o == d }, func(b *text.Buffer) bool { return last && b == d.Buf })
+	if last {
+		lm.probs().ReleaseBuf(d.Buf)
 	}
-	if ls.compl.d == d {
-		lm.lspCancelCompl()
-	}
-	if ls.sig.d == d {
-		lm.lspCloseSig()
-	}
-	b := d.Buf
-	if b == nil {
-		return
-	}
-	for _, o := range lm.edTabs().AllDocs() {
-		if o != d && o.Buf == b {
-			return
-		}
-	}
-	if reg := ls.docs[b]; reg != nil {
-		reg.closeAll(b)
-		delete(ls.docs, b)
-	}
-	delete(ls.outline, b)
-	if len(ls.hovers) > 0 {
-		ls.hovers = slices.DeleteFunc(ls.hovers, func(e lspHoverHit) bool { return e.key.buf == b })
-	}
-	for k := range ls.hoverWait {
-		if k.buf == b {
-			delete(ls.hoverWait, k)
-		}
-	}
-	if ls.hoverWant.buf == b {
-		ls.hoverWant = lspHoverKey{}
-	}
-	if ls.compl.buf == b {
-		lm.lspCancelCompl()
-	}
-	if ls.sig.buf == b {
-		lm.lspCloseSig()
-	}
-	lm.probs().ReleaseBuf(b)
 }
 
 // lspSaved 是 d 存好了（refreshSaved）：先把没发的改动发出去，服务器要的话发 didSave。
@@ -271,11 +234,8 @@ func (lm LSPMod) lspSaved(d *docs.Doc) {
 	if reg := lm.a.Ws.lsps.docs[d.Buf]; reg != nil && reg.attached() {
 		reg.ver = d.Buf.Version()
 		doc := lm.lspDoc(d, reg)
-		if reg.srv != nil {
-			reg.srv.Save(doc)
-		}
-		for _, e := range reg.extras {
-			e.srv.Save(doc)
+		for _, s := range reg.servers() {
+			s.Save(doc)
 		}
 	}
 }
@@ -294,7 +254,7 @@ func (lm LSPMod) lspDetach() {
 	lm.a.Ws.lsps.words = wordCache{}
 	lm.a.Ws.lsps.refSeq.Cancel()
 	lm.cancelRefactor("窗口换了工作区")
-	lm.a.Ws.lsps.edit.cmdWait, lm.a.Ws.lsps.edit.cmdBy = 0, nil
+	lm.a.Ws.lsps.edit.cmdBy = nil
 	lm.a.Ws.lsps.edit.seq.Cancel()
 }
 
@@ -323,7 +283,7 @@ func (lm LSPMod) lspCheckSettings() {
 	lm.a.Ws.lsps.setPtr, lm.a.Ws.lsps.idle = p, s.LSPIdle
 	lm.a.Ws.lsps.set++
 	h := lm.lspHub()
-	if !lspSettingsEqual(h.applied, s.LangServers) || h.idle != s.LSPIdle {
+	if !maps.EqualFunc(h.applied, s.LangServers, workspace.LangServer.Equal) || h.idle != s.LSPIdle {
 		h.apply(s)
 	}
 	prev := lm.a.Ws.lsps.specs
@@ -343,7 +303,7 @@ func (lm LSPMod) lspResync(prev []lsp.Spec) {
 		had := reg.attached()
 		if reg.srv != nil && !lsp.HasSpec(cur, reg.spec) {
 			reg.srv.Close(b, reg.path)
-			reg.srv, reg.name, reg.cmd, reg.spec = nil, "", "", lsp.Spec{}
+			reg.srv, reg.spec = nil, lsp.Spec{}
 		}
 		reg.extras = slices.DeleteFunc(reg.extras, func(e lspSide) bool {
 			if lsp.HasSpec(cur, e.spec) {
@@ -358,7 +318,7 @@ func (lm LSPMod) lspResync(prev []lsp.Spec) {
 	}
 	for _, sp := range prev {
 		if !lsp.HasSpec(cur, sp) {
-			lm.lspClear(sp.Name, "", true)
+			lm.probs().LSPDrop(sp.Name, "", true)
 		}
 	}
 	lm.a.Ws.lsps.hovers = nil
@@ -386,17 +346,12 @@ func (lm LSPMod) lspChanged(st lsp.Status) {
 			text += "\n" + i18n.T("装好后在命令面板里运行“重启语言服务器”；在那之前跳到定义、悬停按名字找")
 			lm.a.Log(nil, i18n.Tf("找不到语言服务器 %s", st.Name), strings.TrimSpace(text), false)
 		}
-		lm.lspClear(st.Name, st.Root, st.Shared)
+		lm.probs().LSPDrop(st.Name, st.Root, st.Shared)
 	case lsp.Stopped, lsp.Failed, lsp.Disabled, lsp.Starting:
 		// 每个根一个进程的（clangd、自定义的）：只拿这个进程那个根的。打开仓库外的文件（系统头文件）会起一个根为 ""
 		// 的进程，它的状态只管仓库外的文件，不能把所有仓库的都清掉
-		lm.lspClear(st.Name, st.Root, st.Shared)
+		lm.probs().LSPDrop(st.Name, st.Root, st.Shared)
 	}
-}
-
-// lspClear 拿掉服务器 name 报的问题：all 为 true 时全部，否则只拿仓库 root 的（"" 是不在仓库里的文件）。
-func (lm LSPMod) lspClear(name, root string, all bool) {
-	lm.probs().LSPDrop(name, root, all)
 }
 
 // ---- 问题 ----
@@ -570,7 +525,7 @@ func resolveLSPLocations(locs []lsp.Location, enc lsp.Encoding, open map[string]
 	return out
 }
 
-// lspLocationItem 把一处解析好的定义或引用位置组装成命令面板项（落在仓库内写 仓库/路径:行，否则 ~/…:行）。
+// lspLocationItem 把一处解析好的定义、引用或工作区符号的位置组装成命令面板项（落在仓库内写 仓库/路径:行，否则 ~/…:行）。
 func (lm LSPMod) lspLocationItem(word string, hits []int, t lspTarget, isRef bool) PaletteItem {
 	it := PaletteItem{Kind: ItemSymbol, Text: word, Hits: hits, Detail: t.text, Sym: outline.Var,
 		jump: docs.Jump{Line: t.line, Col: t.col}, at: true, ref: isRef}
@@ -582,11 +537,11 @@ func (lm LSPMod) lspLocationItem(word string, hits []int, t lspTarget, isRef boo
 	return it
 }
 
-// lspWordHits 返回 word 每个字节的下标，作为面板里的高亮命中位置。
+// lspWordHits 返回 word 每个字开头的下标，作为面板里的高亮命中位置。
 func lspWordHits(word string) []int {
-	hits := make([]int, len(word))
+	hits := make([]int, 0, len(word))
 	for i := range word {
-		hits[i] = i
+		hits = append(hits, i)
 	}
 	return hits
 }
@@ -688,7 +643,7 @@ func (lm LSPMod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		lm.a.Ws.lsps.hoverWait = map[lspHoverKey]bool{}
 	}
 	lm.a.Ws.lsps.hoverWait[key] = true
-	srv, ws, dgen, name := reg.srv, wsScope(lm.a), d.Gen.Count(), reg.name
+	srv, ws, dgen, name := reg.srv, wsScope(lm.a), d.Gen.Count(), reg.spec.Name
 	timeout := lm.a.W.Proc.LSPTimeout
 	core.Go(ws, func(parent context.Context) (*Hover, error) {
 		ctx, cancel := context.WithTimeout(parent, timeout)

@@ -116,11 +116,6 @@ func (p *Process) lspSpecSet(m map[string]workspace.LangServer) []lsp.Spec {
 	return out
 }
 
-// lspSettingsEqual 说明两份语言服务器设置一样。
-func lspSettingsEqual(a, b map[string]workspace.LangServer) bool {
-	return maps.EqualFunc(a, b, workspace.LangServer.Equal)
-}
-
 // apply 把设置套到 Manager 上（和上次套的比，没变什么都不做）：生效的集合变了就 SetSpecs——关掉的、去掉的、
 // 改了命令或扩展名的服务器停掉；新开的那几个 Restart 一下（重新取登录环境：刚装好的找得到）。再套空闲时长。
 func (h *lspHub) apply(s *workspace.Settings) {
@@ -191,22 +186,15 @@ type lspState struct {
 	snipDirOK bool          // 片段目录在不在（后台上次看的）
 }
 
-// regOf 是缓冲区 b 在语言服务器那边的登记（没登记为 nil）。
-func (l *lspState) regOf(b *text.Buffer) *lspReg { return l.docs[b] }
-
-// symVer 是工作区符号的版本：索引建着、更新了，语言服务器的结果回来了都会变（命令面板 "#" 按它认出要重算）。
-func (l *lspState) symVer() (index, server int) { return l.syms.ver, l.wsym.ver }
-
 // symVer 是工作区符号的两个版本（索引、语言服务器的结果）：开着的 "#" 面板变了才重算。
-func (lm LSPMod) symVer() (index, server int) { return lm.a.Ws.lsps.symVer() }
-
-// inherit 让换工作区后的新 Workspace 接着用旧的 Manager（own；Close 里已经退订，旧的回调认出旧 ctx 取消了）。
-func (l *lspState) inherit(o *lspState) { l.own = o.own }
+func (lm LSPMod) symVer() (index, server int) {
+	return lm.a.Ws.lsps.syms.ver, lm.a.Ws.lsps.wsym.ver
+}
 
 // liveExtras 是接上了 d 的附加服务器（lsp.Spec.Extra）里还在管事的那些的名字（问题模块看哪些默认检查交给了它们）：
 // 失败、缺了、停用了、用户停了（到 Restart 前都不会再起）的不算，那时默认检查命令接着管。
 func (lm LSPMod) liveExtras(d *docs.Doc) []string {
-	reg := lm.a.Ws.lsps.regOf(d.Buf)
+	reg := lm.a.Ws.lsps.docs[d.Buf]
 	if reg == nil || reg.path != d.Abs {
 		return nil
 	}
@@ -228,15 +216,14 @@ func (lm LSPMod) stopShared() {
 	}
 }
 
-// handOver 是换工作区时新工作区 to 从这里接过去的语言服务状态（见 lspState.inherit）。
-func (lm LSPMod) handOver(to *Workspace) { to.lsps.inherit(&lm.a.Ws.lsps) }
+// handOver 是换工作区时新工作区 to 接着用这里的 Manager（own；Close 里已经退订，旧的回调认出旧 ctx 取消了）。
+func (lm LSPMod) handOver(to *Workspace) { to.lsps.own = lm.a.Ws.lsps.own }
 
 // lspReg 是一个缓冲区的登记：srv 是主服务器（跳到定义、悬停、补全……都只问它），extras 是跟着一起拿到这个文件的
 // 附加服务器（lsp.Spec.Extra，比如 ruff；主服务器没有时也可以有）。srv 为 nil、extras 为空是判断过不交给语言服务器
 // （记下来免得每帧重算）。
 type lspReg struct {
 	srv        *lsp.Server
-	name, cmd  string   // 主服务器名、命令（空格连起来）
 	spec       lsp.Spec // 登记时主服务器的 Spec：不在新的生效集合里了（关了、去掉、改了）就关掉它
 	extras     []lspSide
 	path, root string
@@ -312,20 +299,18 @@ func (lm LSPMod) LSPManager() *lsp.Manager { return lm.lsp() }
 // lspSpec 是生效集合里名为 name 的服务器（内置的命令已经换成设置里填的）；关着、没有这个名字时 ok 为 false。
 func (lm LSPMod) lspSpec(name string) (lsp.Spec, bool) {
 	lm.lspCheckSettings()
-	for _, sp := range lm.a.Ws.lsps.specs {
-		if sp.Name == name {
-			return sp, true
-		}
-	}
-	return lsp.Spec{}, false
+	return specNamed(lm.a.Ws.lsps.specs, name)
 }
 
 // lspBuiltin 是名为 name 的内置服务器（不管开没开，命令是内置的）。
 func (p *Process) lspBuiltin(name string) (lsp.Spec, bool) {
-	for _, sp := range p.LSPSpecs() {
-		if sp.Name == name {
-			return sp, true
-		}
+	return specNamed(p.LSPSpecs(), name)
+}
+
+// specNamed 是 specs 里名为 name 的那个。
+func specNamed(specs []lsp.Spec, name string) (lsp.Spec, bool) {
+	if i := slices.IndexFunc(specs, func(sp lsp.Spec) bool { return sp.Name == name }); i >= 0 {
+		return specs[i], true
 	}
 	return lsp.Spec{}, false
 }
@@ -553,30 +538,6 @@ func (lm LSPMod) lspTaken(en lspKnownServer) (out []LSPTaken) {
 	return out
 }
 
-// LSPStatus 是管当前标签的语言服务器（生效集合里挑，和登记的一样）；没有开着的时退回服务这种语言的内置服务器（On 为 false）。
-// ok 为 false 是当前标签没有能管它的服务器（不是代码文件、语言没有内置的、也没有自定义的管这个扩展名）。
-func (lm LSPMod) LSPStatus() (info LSPServerInfo, ok bool) {
-	d := lm.edTabs().CurrentDoc()
-	if d == nil || !d.IsFile() || d.Buf == nil || d.Abs == "" {
-		return LSPServerInfo{}, false
-	}
-	lang := problems.LangName(d)
-	infos := lm.LSPServers()
-	if sp, ok := lspResolve(lm.a.Ws.lsps.specs, d.Abs, lang); ok {
-		for _, in := range infos {
-			if in.Name == sp.Name {
-				return in, true
-			}
-		}
-	}
-	for _, in := range infos {
-		if !in.Custom && !in.Extra && slices.Contains(in.Langs, lang) {
-			return in, true
-		}
-	}
-	return LSPServerInfo{}, false
-}
-
 // LSPStatuses 是当前标签开着的所有语言服务器（状态栏那一项）：管它的主服务器在前（开着时），后面是跟着一起拿到它的
 // 附加服务器（开着的、服务这种语言又管这个扩展名的）。都关着、不是代码文件时为空。
 func (lm LSPMod) LSPStatuses() []LSPServerInfo {
@@ -684,7 +645,7 @@ func (lm LSPMod) LSPRestart(names ...string) {
 	var done []string
 	for _, sp := range lm.a.Ws.lsps.specs {
 		if lspPicked(names, sp.Name) {
-			lm.lspClear(sp.Name, "", true)
+			lm.probs().LSPDrop(sp.Name, "", true)
 			h.m.Restart(sp.Name)
 			delete(h.missing, sp.Name) // 装好了再重启：不再显示找不到（还找不到的，下次起时再标上）
 			done = append(done, sp.Name)
@@ -708,7 +669,7 @@ func (lm LSPMod) LSPStop(names ...string) {
 	for _, sp := range lm.a.Ws.lsps.specs {
 		if lspPicked(names, sp.Name) {
 			h.m.Stop(sp.Name)
-			lm.lspClear(sp.Name, "", true)
+			lm.probs().LSPDrop(sp.Name, "", true)
 		}
 	}
 	h.dirty = true

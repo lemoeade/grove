@@ -106,10 +106,9 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 
 	// 开着的同一种语言的文件
 	fam := langFamily(d.Name())
-	all := lm.edTabs().AllDocs()
 	open := map[string]bool{d.Abs: true}
 	n := 0
-	for _, od := range all {
+	for _, od := range lm.edTabs().AllDocs() {
 		if p.full() {
 			break
 		}
@@ -126,7 +125,6 @@ func (lm LSPMod) wordItems(d *docs.Doc, req text.CompletionRequest) []text.Compl
 			}
 		}
 	}
-	lm.pruneWords(all)
 
 	// 符号索引里同一仓库的（建过才用，不为补全去建）
 	if r, _ := lm.a.Ws.repoOfPath(d.Abs); r != nil && fam != "" {
@@ -293,18 +291,6 @@ func (lm LSPMod) docWords(d *docs.Doc) []string {
 	}
 	lm.a.Ws.lsps.words.docs[d] = wordList{ver: ver, words: words}
 	return words
-}
-
-// pruneWords 丢掉已经关了的标签记着的词。
-func (lm LSPMod) pruneWords(all []*docs.Doc) {
-	for d := range lm.a.Ws.lsps.words.docs {
-		if !slices.Contains(all, d) {
-			delete(lm.a.Ws.lsps.words.docs, d)
-		}
-	}
-	if o := lm.a.Ws.lsps.words.offer; o != nil && !slices.Contains(all, o.d) {
-		lm.a.Ws.lsps.words.offer = nil
-	}
 }
 
 // scanWords 对 text 里每个能补全的词（标识符，不以数字开头，wordMinRunes 到 wordMaxBytes）调 fn(词, 起点)；

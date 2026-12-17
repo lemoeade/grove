@@ -924,7 +924,7 @@ func TestLSPWatchedFiles(t *testing.T) {
 	d := openSynced(t, a, wait, r, "a.go")
 	readyIn(t, a, wait, sp, d, d.Abs)
 	srv := sp.Live()[0]
-	wait("注册了要看的文件", func() bool { in, _ := a.LSP().LSPStatus(); return in.Watching == 1 && a.LSP().lspWatching(r.Root) })
+	wait("注册了要看的文件", func() bool { in, _ := lspStatus(a); return in.Watching == 1 && a.LSP().lspWatching(r.Root) })
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Tree().LoadFiles(r)
 	wait("文件树", func() bool { return FilesOf(r).Loaded && idle(r)() })
@@ -1023,9 +1023,9 @@ func TestLSPProgressInfo(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "begin", Title: "Loading", Message: "packages"})
-	wait("进度", func() bool { in, _ := a.LSP().LSPStatus(); return in.Progress == "Loading: packages" })
+	wait("进度", func() bool { in, _ := lspStatus(a); return in.Progress == "Loading: packages" })
 	srv.Progress("load", lsp.WorkDoneProgress{Kind: "end"})
-	wait("进度完了", func() bool { in, _ := a.LSP().LSPStatus(); return in.Progress == "" })
+	wait("进度完了", func() bool { in, _ := lspStatus(a); return in.Progress == "" })
 }
 
 // 编辑器自动配对：打 "(" 一次插进 "()"、光标在中间，也算打字（签名帮助照样开），打字以外的改动不算。

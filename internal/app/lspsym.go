@@ -5,14 +5,12 @@ import (
 	"context"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
@@ -233,8 +231,7 @@ type lspWsym struct {
 	timer  *time.Timer
 	cancel context.CancelFunc
 	items  []PaletteItem
-	done   bool // q 的结果回来了（可能是空的）
-	ver    int  // 结果来一次加一：进 UpdatePalette 的签名，面板重算
+	ver    int // 结果来一次加一：进 UpdatePalette 的签名，面板重算
 }
 
 // lspCancelWsym 作废在等的工作区符号请求。
@@ -246,7 +243,7 @@ func (lm LSPMod) lspCancelWsym() {
 	if w.cancel != nil {
 		w.cancel()
 	}
-	w.q, w.timer, w.cancel, w.items, w.done = "", nil, nil, nil, false
+	w.q, w.timer, w.cancel, w.items = "", nil, nil, nil
 	w.seq.Cancel()
 }
 
@@ -273,7 +270,7 @@ func (lm LSPMod) lspWorkspaceMerge(q string, items []PaletteItem, note string) (
 		})
 		return items, note
 	}
-	if !w.done || len(w.items) == 0 {
+	if len(w.items) == 0 {
 		return items, note
 	}
 	seen := map[[2]any]bool{}
@@ -342,11 +339,7 @@ func (lm LSPMod) lspAskWsym(q string) {
 		return
 	}
 	seq, ws := w.seq.Count(), wsScope(lm.a)
-	baseCtx := ws.Ctx
-	if baseCtx == nil {
-		baseCtx = context.Background()
-	}
-	ctx, cancel := context.WithCancel(baseCtx)
+	ctx, cancel := context.WithCancel(ws.Ctx)
 	w.cancel = cancel
 	timeout := lm.a.W.Proc.LSPTimeout
 	core.Go(ws, func(context.Context) ([]lsp.WorkspaceSymbol, error) {
@@ -366,7 +359,7 @@ func (lm LSPMod) lspAskWsym(q string) {
 		}
 		w.cancel = nil
 		cancel()
-		w.items, w.done = lm.lspWsymItems(all), true
+		w.items = lm.lspWsymItems(all)
 		w.ver++
 	})
 }
@@ -378,17 +371,12 @@ func (lm LSPMod) lspWsymItems(syms []lsp.WorkspaceSymbol) []PaletteItem {
 		if s.Path == "" {
 			continue
 		}
-		abs := filepath.Clean(s.Path)
-		line := 0
+		t := lspTarget{abs: filepath.Clean(s.Path), text: s.Container}
 		if s.HasRange {
-			line = s.Range.Start.Line
+			t.line = s.Range.Start.Line
 		}
-		it := PaletteItem{Kind: ItemSymbol, Text: s.Name, Detail: s.Container, Sym: lspOutlineKind(s.Kind), jump: docs.Jump{Line: line}, at: true}
-		if r, rel := lm.a.Ws.repoOfPath(abs); r != nil {
-			it.repo, it.path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(line+1)
-		} else {
-			it.abs, it.Loc = abs, files.Tilde(abs)+":"+strconv.Itoa(line+1)
-		}
+		it := lm.lspLocationItem(s.Name, nil, t, false)
+		it.Sym = lspOutlineKind(s.Kind)
 		out = append(out, it)
 	}
 	return out

@@ -159,9 +159,9 @@ func TestLSPOneProcessForRepos(t *testing.T) {
 			if got := sp.Servers()[0].Folders(); !slices.Contains(got, beta.Root) || !slices.Contains(got, gamma.Root) {
 				t.Errorf("folders：%v", got)
 			}
-			in, ok := a.LSP().LSPStatus()
+			in, ok := lspStatus(a)
 			if !ok || !in.On || in.State != lsp.Ready || in.Folders != 3 || in.Docs != 3 || in.Pid == 0 {
-				t.Errorf("LSPStatus：%+v %v", in, ok)
+				t.Errorf("状态：%+v %v", in, ok)
 			}
 		})
 	}
@@ -311,7 +311,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		if n != 1 {
 			t.Errorf("找不到应只记一次，记了 %d 次", n)
 		}
-		if in, _ := a.LSP().LSPStatus(); in.State != lsp.Missing || in.Install == "" {
+		if in, _ := lspStatus(a); in.State != lsp.Missing || in.Install == "" {
 			t.Errorf("状态：%+v", in)
 		}
 
@@ -330,7 +330,7 @@ func TestLSPDefinitionFallback(t *testing.T) {
 		os.Remove(bin)
 		a.LSP().LSPRestart(langserver.Gopls)
 		wait("又找不到", func() bool { a.LSP().SyncLSP(d); r := a.Ws.lsps.docs[d.Buf]; return r.srv.State() == lsp.Missing })
-		if in, _ := a.LSP().LSPStatus(); in.State != lsp.Missing {
+		if in, _ := lspStatus(a); in.State != lsp.Missing {
 			t.Errorf("卸掉后状态：%+v", in)
 		}
 		n = 0
@@ -494,7 +494,7 @@ func TestLSPDiagnostics(t *testing.T) {
 	wait("又有了", func() bool { return len(lspProbs(a)) == 1 })
 	sp.Servers()[0].Crash()
 	wait("崩了清掉", func() bool { return len(lspProbs(a)) == 0 })
-	if in, _ := a.LSP().LSPStatus(); in.State != lsp.Failed {
+	if in, _ := lspStatus(a); in.State != lsp.Failed {
 		t.Errorf("崩了之后：%v", in.State)
 	}
 }

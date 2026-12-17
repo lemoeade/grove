@@ -188,8 +188,8 @@ func TestLSPHoverAfterLanguageChange(t *testing.T) {
 
 	d.Moved("main.py")
 	readyIn(t, a, wait, sp, d)
-	if reg := a.Ws.lsps.docs[d.Buf]; reg.name != "pyls" {
-		t.Fatalf("改名以后该交给 pyls：%s", reg.name)
+	if reg := a.Ws.lsps.docs[d.Buf]; reg.spec.Name != "pyls" {
+		t.Fatalf("改名以后该交给 pyls：%s", reg.spec.Name)
 	}
 	hover("pyls")
 }
@@ -209,7 +209,7 @@ func TestLSPAttachAfterRename(t *testing.T) {
 	}
 	d.Moved("x.zz")
 	a.LSP().SyncLSP(d)
-	if reg := a.Ws.lsps.docs[d.Buf]; reg.name != "zz" || reg.path != d.Abs {
-		t.Fatalf("改名以后该交给 zz：%q %s", reg.name, reg.path)
+	if reg := a.Ws.lsps.docs[d.Buf]; reg.spec.Name != "zz" || reg.path != d.Abs {
+		t.Fatalf("改名以后该交给 zz：%q %s", reg.spec.Name, reg.path)
 	}
 }

@@ -581,8 +581,8 @@ func cmdFix(t *testing.T) (*App, func(string, func() bool), *lsptest.Server, *do
 	}
 	a.Palette().AcceptPalette(i)
 	wait("命令引出的预览", func() bool { return a.Ws.lsps.edit.plan != nil && a.Ws.lsps.edit.plan.req != nil })
-	if a.Ws.lsps.edit.cmdWait != 1 {
-		t.Fatalf("等命令的个数 %d", a.Ws.lsps.edit.cmdWait)
+	if len(a.Ws.lsps.edit.cmdBy) != 1 {
+		t.Fatalf("等命令的个数 %d", len(a.Ws.lsps.edit.cmdBy))
 	}
 	return a, wait, sv, d, wAbs
 }
@@ -636,7 +636,7 @@ func TestCodeActionCommandApplied(t *testing.T) {
 	if !strings.Contains(d.Buf.String(), "WORD()") || diskOf(t, wAbs) != "package beta\n\nfunc WORD() {}\n" {
 		t.Fatalf("应用后 %q %q", d.Buf.String(), diskOf(t, wAbs))
 	}
-	wait("命令回复了", func() bool { return a.Ws.lsps.edit.cmdWait == 0 })
+	wait("命令回复了", func() bool { return len(a.Ws.lsps.edit.cmdBy) == 0 })
 	if ex := sv.Executed(); !slices.Equal(ex, []string{lsptest.CmdApplyEdit}) {
 		t.Fatalf("执行的命令 %q", ex)
 	}
@@ -655,7 +655,7 @@ func TestCodeActionCommandCancelled(t *testing.T) {
 	if strings.Contains(d.Buf.String(), "WORD") || diskOf(t, wAbs) != "package beta\n\nfunc word() {}\n" {
 		t.Fatal("取消了还改了")
 	}
-	wait("命令回复了", func() bool { return a.Ws.lsps.edit.cmdWait == 0 })
+	wait("命令回复了", func() bool { return len(a.Ws.lsps.edit.cmdBy) == 0 })
 	unsolicited(t, wait, sv, wAbs)
 }
 

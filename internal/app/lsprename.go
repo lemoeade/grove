@@ -83,7 +83,7 @@ func (lm LSPMod) RenameSymbol(d *docs.Doc) {
 	srv, ws := reg.srv, wsScope(lm.a)
 	buf, dgen := d.Buf, d.Gen.Count()
 	prep := srv.Features().PrepareRename
-	name := reg.name
+	name := reg.spec.Name
 	seq := lm.a.Ws.lsps.edit.seq.Next()
 	timeout := lm.a.W.Proc.LSPTimeout
 	core.Go(ws, func(parent context.Context) (lsp.PrepareRename, error) {
