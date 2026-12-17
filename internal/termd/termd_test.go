@@ -231,6 +231,30 @@ func TestSessionFeed(t *testing.T) {
 	show(t, c2).waitText(t, "old-output-1")
 }
 
+// 回滚很长（设置里最多 1000 MB）时接上的第一帧比一个窗口能积压的还大：照样接得上、一行不少，不当成卡住的窗口断开。
+func TestAttachLongScrollback(t *testing.T) {
+	old := clientMaxBytes
+	clientMaxBytes = 64 << 10
+	t.Cleanup(func() { clientMaxBytes = old })
+	_, sock := startServer(t, -1)
+	req := shReq(t)
+	var feed strings.Builder
+	for i := range 5000 {
+		fmt.Fprintf(&feed, "old-output-%05d %s\r\n", i, strings.Repeat("=", 60))
+	}
+	req.Feed = []byte(feed.String())
+	c, err := New(sock, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := show(t, c)
+	v.typeLine(t, "echo new-$((2+3))")
+	v.waitText(t, "new-5")
+	if txt := v.term.Text(); !strings.Contains(txt, "old-output-00000") || !strings.Contains(txt, "old-output-04999") {
+		t.Fatalf("回滚不全：%d 字节", len(txt))
+	}
+}
+
 // 窗口的大小经 ResizePixels 给 termd，termd 换了大小发 resized，窗口的终端跟着换；shell 看到新大小。
 func TestResizeByConn(t *testing.T) {
 	_, sock := startServer(t, -1)

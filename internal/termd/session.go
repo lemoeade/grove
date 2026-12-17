@@ -577,13 +577,16 @@ func (s *session) snapshot() Info {
 }
 
 var (
-	// clientMaxBytes 是一个窗口最多积压多少字节的帧。
+	// clientMaxBytes 是一个窗口积压的帧超过多少字节就算卡住了。
 	clientMaxBytes int64 = 32 << 20
 	// clientWriteTimeout 是一帧最多写多久。
 	clientWriteTimeout = 5 * time.Second
 	// clientEndGrace 是 end 之后最多再写多久。
 	clientEndGrace = 200 * time.Millisecond
 )
+
+// maxOutput 是一段屏幕帧最多多少字节，更长的切开发。
+const maxOutput = 1 << 20
 
 // client 是接着一个会话的那条连接。帧先进 out，由 writeLoop 写出去：会话的锁里不等网络。
 type client struct {
@@ -594,30 +597,40 @@ type client struct {
 	once   sync.Once
 	mirror *terminal.Mirror
 
+	maxBytes               int64
 	writeTimeout, endGrace time.Duration
 }
 
 func newClient(conn net.Conn) *client {
 	c := &client{
 		conn: conn, out: make(chan []byte, 4096), done: make(chan struct{}),
-		writeTimeout: clientWriteTimeout, endGrace: clientEndGrace,
+		maxBytes: clientMaxBytes, writeTimeout: clientWriteTimeout, endGrace: clientEndGrace,
 	}
 	go c.writeLoop()
 	return c
 }
 
-// send 不等：窗口积压得太多（卡住了）就断开它，它再接上时从头来一帧。
+// send 不等：窗口积压得太多（卡住了）就断开它，它再接上时从头来一帧。看的是这一帧之前积压的：接上、换大小时的屏幕帧
+// 带着整个回滚，一帧就可能比上限大。大的屏幕帧切成几段发（窗口那头当字节流读），每段不超过 maxFrame、各有各的写超时。
 func (c *client) send(typ byte, p []byte) {
 	select {
 	case <-c.done:
 		return
 	default:
 	}
-	b := encodeFrame(typ, p)
-	if c.queued.Add(int64(len(b))) > clientMaxBytes {
+	if c.queued.Load() > c.maxBytes {
 		c.close()
 		return
 	}
+	for typ == frameOutput && len(p) > maxOutput {
+		c.push(encodeFrame(typ, p[:maxOutput]))
+		p = p[maxOutput:]
+	}
+	c.push(encodeFrame(typ, p))
+}
+
+func (c *client) push(b []byte) {
+	c.queued.Add(int64(len(b)))
 	select {
 	case c.out <- b:
 	default:
