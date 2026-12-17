@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
@@ -50,6 +52,30 @@ func TestMarkdownImageTable(t *testing.T) {
 	above, _ := tt.Find("上面一段")
 	if gap := ra.Y - (above.Y + above.H); gap > 24 {
 		t.Fatalf("图和上一段隔了 %.0f，空表头行画出来了？", gap)
+	}
+}
+
+// 单元格里的 \| 是一个竖线，行内代码里的也是，和不带图片的表格一样；少写了格子的行，各列照样对齐。
+func TestMarkdownImageTableCells(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writePNG(t, root, "a.png", 40, 20, color.RGBA{200, 60, 60, 255})
+	md := "| 图 | 写法 |\n| --- | --- |\n| ![甲图](a.png) | `x\\|y` |\n| 少一格 |\n"
+	if err := os.WriteFile(root+"/pics.md", []byte(md), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, tt, wait := newUI(t, ws, "")
+	a.Ed().OpenFile(uitest.Repos(a)[0], "pics.md", true)
+	uitest.SetPreviewing(a.Ed().CurrentDoc(), true)
+	wait("排好", func() bool { return tt.HasText("少一格") })
+	mustText(t, tt, "x|y")
+	var cells []float32
+	for _, n := range tt.AccessAll() {
+		if n.Role == wui.RoleCell {
+			cells = append(cells, n.Bounds.W)
+		}
+	}
+	if len(cells) != 4 || abs32(cells[0]-cells[2]) > 1 {
+		t.Errorf("两行各格的宽 %v", cells)
 	}
 }
 

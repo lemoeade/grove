@@ -108,9 +108,9 @@ func rowEmpty(doc *parser.Document, r int) bool {
 }
 
 // cellSource 把单元格的源码变成单独解析也还是一段字的 Markdown：开头像块的标记（# 标题、> 引用、- 列表、
-// 1. 列表、--- 分隔线、``` 代码块）前面加反斜杠，表格里它们本来就只是字。
+// 1. 列表、--- 分隔线、``` 代码块）前面加反斜杠，表格里它们本来就只是字；\| 换成 |（行内代码里的也换，和解析器一样）。
 func cellSource(s string) string {
-	s = strings.TrimSpace(s)
+	s = strings.ReplaceAll(strings.TrimSpace(s), `\|`, "|")
 	if s == "" {
 		return s
 	}
