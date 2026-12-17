@@ -70,7 +70,7 @@ func (lm LSPMod) SyncLSP(d *docs.Doc) {
 	reg := ls.docs[d.Buf]
 	ver := d.Buf.Version()
 	if reg != nil && reg.set == ls.set && reg.lang == d.Buf.Language() {
-		if reg.ver == ver && (!reg.attached() || reg.path == d.Abs) {
+		if reg.ver == ver && reg.path == d.Abs {
 			lm.lspSweep()
 			return
 		}
