@@ -540,13 +540,14 @@ func bottomTab(ic *wui.SVG, on func() bool, label func() string, count func() in
 	})
 }
 
-// output 是输出栏：每条一个时间、仓库、命令（或操作）和它的输出，最新的在最下面。滚到哪记在 scroll 里。
+// output 是输出栏：每条一个时间、仓库、命令（或操作）和它的输出，最新的在最下面。列表跟着末尾（FollowEnd）：
+// 开着时新记的一条滚进来；往上翻了就停在那，翻回底下又接着跟。滚到哪记在 scroll 里。
 func output(scroll *wui.ScrollState, logs func() []app.LogEntry) {
 	when(func() bool { return len(logs()) == 0 }, func() {
 		message(iconOutput, i18n.T("还没有输出"), app.KeyHint("git.command", "git 操作和 %s 命令的输出会记在这里", "git 操作和 git 命令的输出会记在这里"), s.Palette.TextMuted)
 	}, func() {
 		self := func(e app.LogEntry) app.LogEntry { return e } // 带着时刻，没有两条一样的
-		list := wui.List(readList(logs), self, func(e app.LogEntry, _ wui.ListRow) { logEntry(e) }).RowLabel(func(e app.LogEntry) string { return e.Title })
+		list := wui.List(readList(logs), self, func(e app.LogEntry, _ wui.ListRow) { logEntry(e) }).RowLabel(func(e app.LogEntry) string { return e.Title }).FollowEnd()
 		list.Style(s.Grow(1), s.MinHeight(0), s.Padding(4)).TrackScroll(scroll)
 	})
 }

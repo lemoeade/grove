@@ -13,6 +13,8 @@ What changed in each version, newest first.
   - zsh in regular terminals (not those in the background process) redraws its prompt cleanly after the panel is resized
     instead of leaving half-drawn prompts behind, and reports its folder at every prompt, so splits, restored sessions and
     worktree marks follow `cd` without asking `lsof`. Your `.zshenv` and `.zshrc` are read as before.
+- The Output page opens at the newest entry and keeps new output in view as it arrives. Scroll up to stop following it;
+  scroll back to the bottom to follow again.
 - Diffs are editable: click into the right side of an unstaged, untracked, conflicted, file-compare or local-history
   diff and type directly, with no extra file tab opened behind it. ⌘S saves, the first edit pins the tab, closing asks
   about unsaved changes, and opening the file later shares the same unsaved text and undo history.

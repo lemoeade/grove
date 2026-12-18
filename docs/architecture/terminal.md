@@ -20,7 +20,8 @@ The model and operations live in `app/terminals.go`; the bottom panel UI is in `
 - Recorded in the session: tab names, order, splits, each pane's shell folder (as reported by OSC 7), and the terminal profile used.
 
 The bottom panel UI (`ui/bottom.go`): `bottomBar` builds the tab strip (`termTab`, renamable, with a context menu) and
-the Output and Problems pages; `termView` builds panes and drag handles following the split tree, and its `pane` one pane
+the Output and Problems pages (the Output list follows its end, `List.FollowEnd`: new entries scroll in until the user
+scrolls up); `termView` builds panes and drag handles following the split tree, and its `pane` one pane
 (dragging file tree rows into it pastes their quoted absolute paths); `termFind` is the find bar; `exitedBar` is the bar
 shown when the shell has exited / the connection to termd is lost; `newTermButton` is the "+", and right-clicking or
 ⌥-clicking it creates a terminal from a profile. When the panel is narrower than `bottomNarrow` (360 pt; a right-docked
