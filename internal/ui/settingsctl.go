@@ -226,7 +226,7 @@ func numberBox(f settingField, lo, hi, step float64, get func() float64, set fun
 	}
 	var in wui.Element
 	wui.Row().Style(s.Gap(4), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-		in = wui.TextInput(text).OnChange(func() {
+		in = wui.TextInput(text).Keyboard(wui.KeyboardDecimal).OnChange(func() {
 			if x, err := strconv.ParseFloat(strings.TrimSpace(text.Peek()), 64); err == nil && x >= lo && x <= hi {
 				put(x)
 			}
@@ -396,7 +396,7 @@ func (t settingsTable) termProfile(i int) {
 		t.input(func() string { return get().Name }, func(v string) { t.set.SetProfileName(i, v) }).
 			Placeholder(i18n.T("名字")).Label(i18n.T("配置的名字")).Style(s.Width(100))
 		t.input(func() string { return get().Shell }, func(v string) { t.set.SetProfileShell(i, v) }).
-			Placeholder("/opt/homebrew/bin/fish").Label(i18n.T("命令")).Style(s.Width(152))
+			Keyboard(wui.KeyboardASCII).Placeholder("/opt/homebrew/bin/fish").Label(i18n.T("命令")).Style(s.Width(152))
 		removeButton(func() {
 			t.set.RemoveTermProfile(i)
 			t.done()
@@ -409,7 +409,7 @@ func (t settingsTable) termProfile(i int) {
 		}
 		return strings.Join(out, " ")
 	}, func(text string) { t.set.SetProfileArgs(i, git.SplitWords(text)) })
-	wui.TextInput(args).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数")).Style(s.Width(260))
+	wui.TextInput(args).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数")).Style(s.Width(260))
 	env := t.joined(func() []string { return get().Env }, func(env []string) string { return strings.Join(env, "\n") },
 		func(text string) { t.set.SetProfileEnv(i, text) })
 	wui.TextArea(env).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Style(s.Width(260), s.Height(48))

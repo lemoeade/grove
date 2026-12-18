@@ -39,9 +39,13 @@ func credDialog(answerCred func(ok bool), cred func() *app.CredReq, q *app.CredR
 // credFace 是这种提示的脸：标题和说明、底下一行小字（可以没有）、要填的。
 func credFace(q *app.CredReq, submit func()) (o dialogOpts, foot string, body func()) {
 	in := q.Inputs()
-	// input 是一栏；secret 的遮成点
+	// input 是一栏；secret 的遮成点。不遮的那栏是用户名：从英文模式起（密码框系统本来就不让用输入法）
 	input := func(label string, p *string, secret, focus bool) {
-		el := dlgInput(wui.TextInput(bound(func() *string { return p }, nil)).Password(secret).OnSubmit(submit)).Label(label)
+		box := wui.TextInput(bound(func() *string { return p }, nil)).Password(secret).OnSubmit(submit)
+		if !secret {
+			box.Keyboard(wui.KeyboardASCII)
+		}
+		el := dlgInput(box).Label(label)
 		if focus {
 			el.AutoFocus()
 		}

@@ -339,7 +339,7 @@ func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.Worktre
 func wtNewBranchFields(actWt app.WtMod, d *app.WorktreeDialog, r *app.Repo, submit func()) {
 	dlgField(i18n.T("分支名"), "", func() {
 		name := bound(func() *string { return d.Inputs().Name }, actWt.WtDirFollow)
-		dlgInput(wui.TextInput(name).Placeholder(i18n.T("如 wt/fix-io")).OnSubmit(submit)).Label(i18n.T("分支名")).AutoFocus()
+		dlgInput(wui.TextInput(name).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("如 wt/fix-io")).OnSubmit(submit)).Label(i18n.T("分支名")).AutoFocus()
 	})
 	head := i18n.Tf("当前 HEAD（%s）", r.Status.Branch)
 	opts := []string{head}

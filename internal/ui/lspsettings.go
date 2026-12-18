@@ -324,7 +324,7 @@ func (l lspSettings) command(name string) {
 	}
 	wui.Column().Style(s.Gap(4)).Children(func() {
 		lspCaption(i18n.T("命令"), i18n.T("空着用内置的；回车生效"))
-		wui.TextInput(dr.buf).Placeholder(def).OnChange(func() { dr.typing = true }).OnSubmit(save).Style(s.Font(mono()), s.FontSize(bodyFont)).
+		wui.TextInput(dr.buf).Keyboard(wui.KeyboardASCII).Placeholder(def).OnChange(func() { dr.typing = true }).OnSubmit(save).Style(s.Font(mono()), s.FontSize(bodyFont)).
 			Label(i18n.Tf("%s 的命令", name)).Tooltip(i18n.Tf("内置的命令：%s", def)).OnFocus(act1(func(on bool) {
 			if !on && dr.shown {
 				save()
@@ -574,7 +574,7 @@ func lspFormInputs(form func() *lspForm, who string) {
 	field := func(title, hint string, p func() *string, place func() string, grow float32, attrs ...s.Attr) {
 		wui.Column().Style(s.Grow(grow), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
 			lspCaption(title, "")
-			wui.TextInput(bound(p, nil)).Placeholder(place).Style(s.FontSize(bodyFont)).Style(attrs...).Label(i18n.Tf("%s的%s", who, title)).Tooltip(hint)
+			wui.TextInput(bound(p, nil)).Keyboard(wui.KeyboardASCII).Placeholder(place).Style(s.FontSize(bodyFont)).Style(attrs...).Label(i18n.Tf("%s的%s", who, title)).Tooltip(hint)
 		})
 	}
 	fixed := func(text string) func() string { return func() string { return text } }

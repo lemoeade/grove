@@ -15,6 +15,9 @@ What changed in each version, newest first.
     worktree marks follow `cd` without asking `lsof`. Your `.zshenv` and `.zshrc` are read as before.
 - The Output page opens at the newest entry and keeps new output in view as it arrives. Scroll up to stop following it;
   scroll back to the bottom to follow again.
+- Fields that only take ASCII start your input method in its English mode, so a Chinese or Japanese input method doesn't
+  need switching first: branch, tag and remote names, remote and clone addresses, the username Git asks for, terminal
+  profile commands, language server commands and number boxes in Settings. Leaving the field restores your mode.
 - Diffs are editable: click into the right side of an unstaged, untracked, conflicted, file-compare or local-history
   diff and type directly, with no extra file tab opened behind it. ⌘S saves, the first edit pins the tab, closing asks
   about unsaved changes, and opening the file later shares the same unsaved text and undo history.

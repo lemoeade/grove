@@ -134,33 +134,35 @@ func refFields(d *app.RefDialog, repo func() *app.Repo, nameErr func() string, s
 	input := func(p *string) *wui.TextInputElement {
 		return dlgInput(wui.TextInput(bound(func() *string { return p }, nil)).OnSubmit(submit))
 	}
+	// name 是填分支、标签、远程名字的框：只用 ASCII，开着中文输入法时也从英文模式起（离开框还原）
+	name := func(p *string) *wui.TextInputElement { return input(p).Keyboard(wui.KeyboardASCII) }
 	err := read(nameErr)
 	switch d.Kind {
 	case app.DlgNewBranch:
-		dlgField(i18n.T("分支名"), "", func() { input(in.Name).Placeholder(i18n.T("分支名")).Label(i18n.T("分支名")).AutoFocus() })
+		dlgField(i18n.T("分支名"), "", func() { name(in.Name).Placeholder(i18n.T("分支名")).Label(i18n.T("分支名")).AutoFocus() })
 	case app.DlgDeleteTag:
 		if rm := app.TagRemote(repo()); rm != "" {
 			wui.Checkbox(bound(func() *bool { return in.Also }, nil), i18n.Tf("同时删除 %s 上的", rm)).Style(s.FontSize(noteFont)).
 				Tooltip(i18n.Tf("本地删掉后再跑 git push %s --delete", rm))
 		}
 	case app.DlgNewTag:
-		dlgField(i18n.T("标签名"), err, func() { input(in.Name).Placeholder(i18n.T("如 v1.2.0")).Label(i18n.T("标签名")).AutoFocus() })
+		dlgField(i18n.T("标签名"), err, func() { name(in.Name).Placeholder(i18n.T("如 v1.2.0")).Label(i18n.T("标签名")).AutoFocus() })
 		dlgField(i18n.T("信息"), "", func() { input(in.Text).Placeholder(i18n.T("可不填")).Label(i18n.T("标签信息")) })
 	case app.DlgAddRemote: // 名字默认填了 origin 时光标直接在地址框
 		dlgField(i18n.T("名字"), err, func() {
-			el := input(in.Name).Placeholder("origin").Label(i18n.T("远程名"))
+			el := name(in.Name).Placeholder("origin").Label(i18n.T("远程名"))
 			if !d.Prefilled {
 				el.AutoFocus()
 			}
 		})
 		dlgField(i18n.T("地址"), "", func() {
-			el := input(in.Text).Placeholder("git@github.com:me/repo.git").Label(i18n.T("远程地址"))
+			el := input(in.Text).Keyboard(wui.KeyboardURL).Placeholder("git@github.com:me/repo.git").Label(i18n.T("远程地址"))
 			if d.Prefilled {
 				el.AutoFocus()
 			}
 		})
 	default:
-		dlgField(i18n.T("新的名字"), err, func() { input(in.Name).Label(i18n.T("新的名字")).AutoFocus() })
+		dlgField(i18n.T("新的名字"), err, func() { name(in.Name).Label(i18n.T("新的名字")).AutoFocus() })
 	}
 }
 

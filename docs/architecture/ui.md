@@ -266,6 +266,14 @@ None is free of them. Splitting one off would first mean turning the bridge and 
 achieve, a view that can't reach state it doesn't use, is already enforced function by function by the narrowing rule
 above. So ui stays one package, plus `uikit`.
 
+## Text fields
+
+A field that only takes ASCII sets its keyboard kind: `Keyboard(wui.KeyboardASCII)` for names, commands and a
+username, `KeyboardURL` for addresses, `KeyboardDecimal` for numbers. On macOS that starts the input method in its
+alphanumeric mode, so a Chinese input method doesn't have to be switched off first, and the user's mode comes back when
+the field loses focus. Fields that may hold any text (commit and tag messages, file names, searches) keep the default.
+`TestASCIIFields` checks the branch, tag, remote and clone dialogs.
+
 ## Visual constants
 
 Icon sizes, button hit areas, font sizes, corner radii and shadows come from the constants in `widgets.go` (see the

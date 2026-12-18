@@ -35,7 +35,7 @@ func cloneDialog(actOps app.OpsMod, actWin app.WinMod, d *app.CloneDialog) {
 	}}
 	dialogFrame(o, cancel, func() {
 		dlgField(i18n.T("地址"), "", func() {
-			input(i18n.T("仓库地址"), in.URL).Placeholder("https://github.com/owner/repo.git").AutoFocus()
+			input(i18n.T("仓库地址"), in.URL).Keyboard(wui.KeyboardURL).Placeholder("https://github.com/owner/repo.git").AutoFocus()
 		})
 		dlgField(i18n.T("放到"), read(func() string { err, _ := actOps.CloneErrs(); return err }), func() {
 			wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
