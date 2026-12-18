@@ -7,18 +7,12 @@ import (
 	wui "github.com/egoist/mygo/ui"
 )
 
-// 这个文件把 mygo 排好的一段字包成能存进字段的类型：wui.ShapeText 返回的是 mygo 的 internal/text.Layout，
-// 这边写不出它的名字，只能按用到的方法存成接口，画和问选区时由泛型函数从 Painter 的方法推出原来的类型。
-
-// shaped 是排好的字给几何用的那几个方法（都按第几个字（rune）数，不是 UTF-16）。
-type shaped interface {
-	Caret(i int) (x, y, h float32)
-	IndexAt(x, y float32) int
-}
+// 这个文件是 mygo 排好的一段字（wui.TextLayout，存在字段里画了又画，字、样子、宽变了才重排）和问它的几何。
+// 位置都按第几个字（rune）数，不是 UTF-16。
 
 // textLayout 是排好的一段字。
 type textLayout struct {
-	l    shaped
+	l    *wui.TextLayout
 	w, h float32
 	n    int // 折成了几行
 }
@@ -64,36 +58,21 @@ func (t *textLayout) IndexAt(p wui.Point) int { return t.l.IndexAt(p.X, p.Y) }
 
 // rects 是第 from 到第 to 个字盖着的几块（折行、双向文字时不止一块）。
 func (t *textLayout) rects(from, to int) []wui.Rect {
-	return rectsOf((*wui.Painter).Text, t.l, from, to)
-}
-
-// paint 在 (x, y) 画这段字；colorAt 给了时每个字先问它，没有颜色的用 c。
-func (t *textLayout) paint(p *wui.Painter, x, y float32, c style.Color, colorAt func(int) (style.Color, bool)) {
-	if colorAt != nil {
-		paintColored((*wui.Painter).TextColored, p, t.l, x, y, c, colorAt)
-		return
-	}
-	paintPlain((*wui.Painter).Text, p, t.l, x, y, c)
-}
-
-func paintPlain[L any](text func(*wui.Painter, L, float32, float32, style.Color), p *wui.Painter, l shaped, x, y float32, c style.Color) {
-	text(p, l.(L), x, y, c)
-}
-
-func paintColored[L any](text func(*wui.Painter, L, float32, float32, style.Color, func(int) (style.Color, bool)),
-	p *wui.Painter, l shaped, x, y float32, c style.Color, colorAt func(int) (style.Color, bool)) {
-	text(p, l.(L), x, y, c, colorAt)
-}
-
-// rectsOf 的第一个参数只用来推出 L（排好的字原来的类型）。
-func rectsOf[L interface{ Selection(from, to int) []R }, R ~struct{ X, Y, W, H float32 }](
-	_ func(*wui.Painter, L, float32, float32, style.Color), l shaped, from, to int) []wui.Rect {
-	rs := l.(L).Selection(from, to)
+	rs := t.l.Selection(from, to)
 	out := make([]wui.Rect, len(rs))
 	for i, r := range rs {
 		out[i] = wui.Rect(r)
 	}
 	return out
+}
+
+// paint 在 (x, y) 画这段字；colorAt 给了时每个字先问它，没有颜色的用 c。
+func (t *textLayout) paint(p *wui.Painter, x, y float32, c style.Color, colorAt func(int) (style.Color, bool)) {
+	if colorAt != nil {
+		p.TextColored(t.l, x, y, c, colorAt)
+		return
+	}
+	p.Text(t.l, x, y, c)
 }
 
 // runeColor 是到第 end 个字（不含）为止的颜色。

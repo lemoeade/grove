@@ -90,7 +90,7 @@ accessors where exported):
 | `keymap` (`keys.go`) | edit | Command lookup (`Style.Bindings` → `DefaultBindings`) and single-pane chord state |
 
 Supporting files: `mount.go` (`View(d, style)` element, `Refresh`, overlay placement, `TextClient`), `event.go` /
-`input.go` (input dispatch), `paint.go` (frame painting), `shape.go` (shaped-text interface wrapper), `tokens.go`
+`input.go` (input dispatch), `paint.go` (frame painting), `shape.go` (shaped text: `*wui.TextLayout` and its geometry), `tokens.go`
 (per-line tokenizer state and 4 ms budget), `edit.go` / `multi.go` (single and multi-caret editing), `marks.go` (gutter
 change bars, squiggles, inline notes), `editor.go` (`NewEditor`), `theme.go` (`Theme` / `DefaultTheme`).
 

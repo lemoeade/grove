@@ -71,7 +71,8 @@ traps:
     ~370 allocs/frame).
   - `ShapeRichText` bakes colors at shaping time: invalidate cached layouts on theme or font change.
   - `TextClient` positions (`Caret`, `IndexAt`, `Selection`, `TextInputState`) are **rune** indices, not bytes or UTF-16.
-  - `ui.ShapeText` returns an unexported internal type (`ged/shape.go` holds it behind an interface).
+  - `ui.ShapeText` / `ShapeRichText` return a `*wui.TextLayout` (named since beta.13; `ged/shape.go` keeps one per line).
+    Layouts are cached and shared: read them, never change them.
   - `OnPointer` hears moves only while pressed; unpressed hover moves arrive on `TextClient.PointerCursor`.
   - Right-clicks on an element with a `ContextMenu` open the menu before `OnPointer`; record `Spot` in `ObserveInput`
     (and return `ContextMenu.None()` over scrollbars/minimap so the builder emits zero items).
