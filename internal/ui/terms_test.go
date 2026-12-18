@@ -354,6 +354,85 @@ func TestTermSplit(t *testing.T) {
 	}
 }
 
+// 本地的 zsh 带着 shell 集成：cd 之后自己报目录（OSC 7，Term.Dir 只从这里来，不是 lsof 问的）。
+// ZDOTDIR 指着空目录：不读开发机上的 zsh 配置。
+func TestTermZshReportsDir(t *testing.T) {
+	if _, err := os.Stat("/bin/zsh"); err != nil {
+		t.Skip("没有 /bin/zsh")
+	}
+	t.Setenv("ZDOTDIR", t.TempDir())
+	root, ws := testutil.TempRepo(t)
+	if err := os.MkdirAll(filepath.Join(root, "sub dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	state := termState(t, true)
+	st, err := uitest.LoadState(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Settings.Shell = "/bin/zsh"
+	if err := workspace.SaveState(state, st); err != nil {
+		t.Fatal(err)
+	}
+	a, tt, wait := termUI(t, ws, state)
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	p := readyPane(t, a, tt)
+	want := realPath(t, filepath.Join(root, "sub dir"))
+	typeLine(t, tt, p, "cd 'sub dir' && echo 到了", "\n到了")
+	wait("zsh 报目录", func() bool { return uitest.Term(p).Dir() == want })
+}
+
+// 一格终端的右键菜单：终端插件自己的几项后面接着查找、分屏、开成标签、复制全部输出、关闭，带着命令的键；
+// 点的是右键点的那一格，不是有键盘的那一格。
+func TestTermPaneMenu(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	p1 := readyPane(t, a, tt)
+	wait("认领到 shell 的进程号", func() bool { return p1.Job() == "" })
+	tab := a.Term().CurTermTab(r)
+	label := func(id string) string { return app.Find(id).Label() }
+
+	view, ok := tt.Find("Terminal")
+	if !ok {
+		t.Fatal("没有终端视图")
+	}
+	tt.RightClickAt(view.X+view.W/2, view.Y+view.H/2)
+	tt.Frame()
+	items := shownMenu(t, tt)
+	for _, id := range []string{"term.find", "term.splitRight", "term.splitDown", "term.openText", "term.copyAll", "term.closePane"} {
+		if !slices.Contains(items, label(id)) {
+			t.Fatalf("右键菜单里没有 %q：%q", label(id), items)
+		}
+	}
+	if items[0] == label("term.find") {
+		t.Fatalf("终端自己的拷贝、粘贴这几项该在前面：%q", items)
+	}
+	if err := chooseMenu(t, tt, label("term.splitRight")); err != nil {
+		t.Fatal(err)
+	}
+	wait("左右分屏", func() bool { return len(tab.Panes()) == 2 })
+	p2 := readyPane(t, a, tt)
+	if p2 == p1 || uitest.TermActive(tab) != p2 {
+		t.Fatal("分出来的那格该有键盘")
+	}
+	wait("认领到 shell 的进程号", func() bool { return p2.Job() == "" })
+
+	// 键盘在右边那格，右键左边那格关掉：关的是左边的
+	div, _ := tt.Find("拖动调整分屏大小")
+	tt.RightClickAt(div.X-60, div.Y+div.H/2)
+	tt.Frame()
+	if err := chooseMenu(t, tt, label("term.closePane")); err != nil {
+		t.Fatalf("%v；菜单=%q", err, shownMenu(t, tt))
+	}
+	wait("关掉左边那格", func() bool { return len(tab.Panes()) == 1 })
+	if uitest.NodePane(uitest.TermRoot(tab)) != p2 || uitest.Term(p1) != nil {
+		t.Fatalf("该留下右边那格：%+v", uitest.TermRoot(tab))
+	}
+}
+
 // ⌘K：键盘在终端里清屏（回看也清），不在终端里还是带着 >git 打开命令面板。⌘F 在终端里查找：数匹配、Esc 关掉。
 // 切到别的仓库再切回来，回看里的输出还在。
 func TestTermClearFindScrollback(t *testing.T) {

@@ -102,7 +102,8 @@ about 79 MiB of memory when idle.
 ### Terminals
 
 - Built on Ghostty's `libghostty-vt`. Each repo has its own terminal tabs with split panes, `⌘`-click file and URL
-  links, and saved layout and scrollback when the window closes.
+  links, and saved layout and scrollback when the window closes. Right-click a pane to copy, paste, find, split, open
+  its output in a tab or close it.
 - An optional background process (`termd`, under Settings → Terminal) keeps terminal shells running after you close the
   window and reattaches when you reopen the workspace.
 

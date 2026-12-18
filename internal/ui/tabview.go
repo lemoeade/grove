@@ -7,7 +7,6 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/render"
 )
 
 // tabView 是主区自己按标签记的状态，挂在标签上（docs.Ext，标签关了一起丢；app 和 docs 不看）：图片视图的缩放和滚动、
@@ -118,7 +117,7 @@ func svgParsed(d *docs.Doc) (img *wui.SVG, errText string, missing []string) {
 	s := &viewOf(d).svg
 	if src := d.PreviewSource(); !s.done || src != s.src {
 		s.src, s.done, s.err, s.missing = src, true, "", nil
-		if g, err := render.ParseSVG([]byte(src)); err != nil {
+		if g, err := wui.ParseSVG([]byte(src)); err != nil {
 			s.err = err.Error()
 		} else {
 			s.img, s.missing = g, g.Unsupported()

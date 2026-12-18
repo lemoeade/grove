@@ -382,7 +382,7 @@ func loadImage(c *imageCache, fetch func(string) ([]byte, error), root, dir, u s
 // 仅当是 SVG 且原生解析失败时返回非 nil 的 svgErr 交给渲染器兜底。sq 不是零值时位图缩小了解。
 func decodeNative(data []byte, sq squeeze) (img *MDImage, svgErr error) {
 	if isSVG(data) {
-		svg, err := render.ParseSVG(data)
+		svg, err := ui.ParseSVG(data)
 		if err != nil {
 			return nil, err
 		}

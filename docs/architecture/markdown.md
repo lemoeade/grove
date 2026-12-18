@@ -228,9 +228,8 @@ setting refreshes them:
     decode them again on every beat. In use means asked for since the current round of asking began or within `imageHold`:
     a quiet window asks for nothing, then for every image it shows one after the other, so a gap of `imageHold` starts a
     new round (`imageCache.ask`), and what the last round asked for is still on screen. At most `imageDecoders` (4) images are read and decoded at once. SVGs (including `<text>`
-    badges) are parsed natively via `render.ParseSVG` first without waking WebKit (mygo leaves out `<image>`, which is how
-    shields.io badges embed their logo, so it first turns an `<image>` holding a `data:` SVG into a nested `<svg>`),
-    falling back to the window's WebKit
+    badges) are parsed natively via `ui.ParseSVG` first without waking WebKit (it also draws an `<image>` holding a
+    `data:` SVG, which is how shields.io badges embed their logo), falling back to the window's WebKit
     renderer only if native SVG parsing fails. Once no Markdown preview has been open in the window for 2 minutes
     (`mdIdle`, `mdIdleTrimAge`), `MDMod.TrimIdleImages` and `MDMod.TrimIdleRender` shrink the image and diagram caches
     to 4 MB. `trimBackgroundTabs` drops the preprocessed source of previews in tabs hidden for long (`mdTrim`,

@@ -12,8 +12,11 @@ import (
 
 // unusedTheme、unusedToken 是 mygo 的 Theme、TokenStyle 里 ged 不画的字段：装订线 ged 自己画，词只有颜色、斜体、粗体。
 // mygo 的默认主题里它们都是零（TestThemeMatchesMygo 检查），所以不抄也不会和 mygo 的默认样子不同。
+// ownTheme 是 mygo 的默认主题里有颜色、ged 另有画法的：吸顶行下面 ged 画的是 View.StickyShadow 那道阴影，不是一条线；
+// 括号按层着色（mygo 的 BracketColors，默认关）ged 没有。
 var (
 	unusedTheme = []string{"ActiveLineGutter", "GutterBorder"}
+	ownTheme    = []string{"StickyBorder", "Brackets"}
 	unusedToken = []string{"Underline", "Strikethrough", "Font", "SizeScale", "BaselineShift"}
 )
 
@@ -34,10 +37,10 @@ func fieldNames(t *testing.T, typ reflect.Type, skip []string) []string {
 	return out
 }
 
-// TestThemeMatchesMygo：ged.Theme 和 mygo 的 editor.Theme 字段一一对上（除了 unusedTheme、unusedToken），
+// TestThemeMatchesMygo：ged.Theme 和 mygo 的 editor.Theme 字段一一对上（除了 unusedTheme、ownTheme、unusedToken），
 // DefaultTheme 的颜色和 mygo 的默认一样；返回的是新的一份，改了不影响下一次。
 func TestThemeMatchesMygo(t *testing.T) {
-	fields := fieldNames(t, reflect.TypeFor[editor.Theme](), unusedTheme)
+	fields := fieldNames(t, reflect.TypeFor[editor.Theme](), slices.Concat(unusedTheme, ownTheme))
 	if got := fieldNames(t, reflect.TypeFor[Theme](), nil); !slices.Equal(got, fields) {
 		t.Fatalf("ged.Theme 的字段是 %v，mygo 的是 %v", got, fields)
 	}

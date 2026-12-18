@@ -36,8 +36,9 @@ traps:
 - `Size()` / `Bounds()` / `LayoutBounds()` reflect the previous layout and return zero before layout or after unmount;
   bind to `Size()` rather than reading `Bounds()` during build.
 - Scrollbar width is a single window-theme setting (`ScrollbarWidth`) and horizontal scrollbars paint inside the bottom
-  edge of scroll containers. `scrollStrip` hides the native bar by making the inner container `stripHidden` taller than
-  its clipped wrapper and draws a 2 pt indicator from `ScrollState`.
+  edge of scroll containers, kept at the visible bottom even when an outer box clips the container (since beta.14), so
+  making the container taller than its clip no longer hides the bar. `scrollStrip` turns it off with `Scrollbars(false)`
+  (wheel and `ScrollIntoView` still work) and draws a 2 pt indicator from `ScrollState` (`TestTabStripScroll`).
 - A `style.Color{R: …}` struct literal has its unexported `set` flag false and is silently ignored: construct colors
   with `style.RGB` / `RGBA` / `Hex` (or `style.Transparent`). `TestColorsAreSet` guards this.
 - `Mix` / `Over` on a `style.Palette` color compute against black; read resolved colors from `theme()` first (`Alpha`
@@ -322,9 +323,10 @@ traps:
   disable `enrich`, `speech` and `braille` inside `options.menuOptions.settings` (top-level flags are overridden and try
   to fetch missing `sre/speech-worker.js`); set `svg.linebreaks.inline: false`; bundle dynamic font chunks under
   `mathjax/fonts` (`TestAssetsPresent`).
-- `ui.ParseSVG` silently ignores `<text>`, `<image>`, `<marker>`, `<pattern>` and `filter`: `vectorOK` falls back to
-  PNG when MathJax emits `<text>` for missing glyphs; `render.ParseSVG` rewrites `data:` SVG `<image>` embeds (used by
-  shields.io) into nested `<svg>`s.
+- `ui.ParseSVG` draws `<text>`, markers and `<image>`s holding a `data:image/svg+xml` URL (shields.io's logos), but
+  leaves out patterns, filters, `<textPath>` and any other `<image>` (a PNG data URL, an external file) without failing:
+  such an SVG draws natively with parts missing instead of falling back to WebKit. `internal/render/svg_test.go` keeps a
+  badge with an embedded logo in view across mygo upgrades.
 - Embedded `.js.gz` scripts (16 MB → 5 MB) are decompressed manually in `web.go`'s `assetHandler` (`mygo.FileServer`
   does not gunzip).
 - In `internal/gmd`: call `Options.Refresh` after mutating plain `Options` fields or hooks; wrap lazily created

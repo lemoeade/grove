@@ -230,6 +230,7 @@ func gitRowLabel(cr app.ChangeRow) string {
 }
 
 // rowHot 是这一行出不出行内按钮：指针在上面，或列表有键盘、它是选中的（键盘用户也看得到能做什么）。
+// 右键这一行、指针挪进菜单时 mygo 不报指针离开（菜单关了才报），按钮留着，看得出菜单是哪一行的（TestGroupActionsOnHover）。
 func rowHot(lk *listLook, row wui.ListRow) func() bool {
 	in := wui.NewSignal(false)
 	row.Element().OnHover(in.Set)

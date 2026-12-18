@@ -13,7 +13,6 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -92,7 +91,7 @@ func TestSVGMissingNames(t *testing.T) {
 		`<pattern id="p"/><rect width="1" height="1" fill="url(#p)"/>`: "图案填充",
 		`<text word-spacing="3">a</text>`:                              "word-spacing",
 	} {
-		g, err := render.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">` + src + `</svg>`))
+		g, err := wui.ParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9">` + src + `</svg>`))
 		if err != nil {
 			t.Fatal(err)
 		}

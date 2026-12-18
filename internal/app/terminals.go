@@ -426,9 +426,13 @@ func (tm TermMod) StartPane(r *Repo, p *TermPane) {
 	tm.startLocal(r, p, gen, dir)
 }
 
-// startLocal 在应用进程里起这一格的 shell。
+// startLocal 在应用进程里起这一格的 shell。zsh 带上终端插件的 shell 集成（ShellIntegration，别的 shell 不变）：
+// 改大小时先清掉旧的提示符再让 zsh 重画（不留半截的），每个提示符和 cd 都报目录（OSC 7，不用 lsof 去问）。
+// 用户的 .zshenv、.zshrc 照常读、不改。termd 里的 shell 是 termd 自己起的，窗口这边收的是画好的帧，没有这些。
 func (tm TermMod) startLocal(r *Repo, p *TermPane, gen int, dir string) {
-	term, err := terminal.New(tm.paneOptions(r, p, gen, dir))
+	opts := tm.paneOptions(r, p, gen, dir)
+	opts.ShellIntegration = true
+	term, err := terminal.New(opts)
 	if err != nil {
 		p.Err = err
 		return
@@ -483,9 +487,39 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 		OnSearch: func(terminal.SearchStatus) { up(func() {}) },
 		// 窗口没登记的键（⌘D 分屏、⇧⌘[ ⇧⌘] 切标签）先到这里；编辑器自己要 ⌘D，所以不放到窗口上
 		OnKey: func(mods ui.Modifiers, key ui.Key) bool { return tm.termKey(r, p, mods, key) },
+		// 右键菜单：终端自己的拷贝、粘贴、全选、清屏后面接上对这一格的几样
+		ContextMenu: func(m *ui.Menu) { tm.paneMenu(r, p, gen, m) },
 	}
 	tm.prefs().termOptions(&opts, p.Profile)
 	return opts
+}
+
+// paneMenu 是一格终端 p 的右键菜单里，终端插件自己那几项（拷贝、粘贴、全选、清屏）后面接的：查找、分屏、开成标签、
+// 复制全部输出、关掉这一格。都对右键点的这一格（右键不一定把键盘给它），名字和键照命令表的（菜单栏、命令面板里的那些）。
+// 终端建菜单时在主线程上调；点了的在下一拍里做，那时这一格已经重启过（gen 变了）的不做。
+func (tm TermMod) paneMenu(r *Repo, p *TermPane, gen int, m *ui.Menu) {
+	item := func(id string, do func(tab *TermTab)) {
+		it := m.Item(Find(id).Label()).OnClick(func() {
+			tm.a.W.Update(func() {
+				if tab := tabOf(r, p); tab != nil && p.gen.Is(gen) {
+					do(tab)
+				}
+			})
+		})
+		if mods, key, ok := KeyOf(id); ok {
+			it.Shortcut(mods, key)
+		}
+	}
+	m.Separator()
+	item("term.find", func(*TermTab) { tm.FindInPane(p) })
+	m.Separator()
+	item("term.splitRight", func(tab *TermTab) { tm.SplitPane(r, tab, p, true) })
+	item("term.splitDown", func(tab *TermTab) { tm.SplitPane(r, tab, p, false) })
+	m.Separator()
+	item("term.openText", func(tab *TermTab) { tm.OpenPaneText(r, tab, p) })
+	item("term.copyAll", func(*TermTab) { tm.CopyPaneOutput(p) })
+	m.Separator()
+	item("term.closePane", func(tab *TermTab) { tm.ClosePane(r, tab, p) })
 }
 
 // termKey 是终端视图的 OnKey（主线程，按键事件里）：终端的局部快捷键交给命令执行，别的键照常给 shell。

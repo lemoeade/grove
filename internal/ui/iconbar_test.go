@@ -67,6 +67,28 @@ func TestGroupActionsOnHover(t *testing.T) {
 	if tt.HasText(stage) {
 		t.Fatal("指针移开了按钮还在")
 	}
+	// 右键分组标题、指针挪进菜单里：按钮留着（看得出菜单是哪一行的），菜单关了才收
+	if err := rightClickRow(tt, "收起 改动"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	ms := popMenus(t, tt)
+	if len(ms) == 0 {
+		t.Fatal("右键没出菜单")
+	}
+	last := ms[len(ms)-1].Items[len(ms[len(ms)-1].Items)-1]
+	tt.Move(float32(last.X+last.W/2), float32(last.Y+last.H/2))
+	tt.Frame()
+	if row, _ := tt.Visible("收起 改动"); float32(last.Y) < row.Y+row.H {
+		t.Fatalf("菜单的最后一项 %+v 该在行 %+v 下面", last, row)
+	}
+	mustText(t, tt, stage)
+	closeMenu(t, tt)
+	tt.Frame()
+	tt.Frame()
+	if tt.HasText(stage) {
+		t.Fatal("菜单关了、指针不在行上，按钮还在")
+	}
 	mustRightClickRow(t, tt, "收起 改动", stage)
 	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
 	mustRightClickRow(t, tt, "收起 已暂存", i18n.T("全部取消暂存"))

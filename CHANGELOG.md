@@ -7,6 +7,12 @@ What changed in each version, newest first.
 - Rebuilt the interface on mygo 1.0 (beta): only what changed updates instead of rebuilding the whole window on every
   keystroke or pointer move. Window updates take a fourth to a seventh of the time they used to, and typing in a large
   file takes a third.
+- Terminals:
+  - Right-clicking a terminal pane now offers Find in Terminal…, Split Right, Split Down, Open Terminal Output in a Tab,
+    Copy All Output and Close Terminal for that pane, after Copy, Paste, Select All and Clear Terminal.
+  - zsh in regular terminals (not those in the background process) redraws its prompt cleanly after the panel is resized
+    instead of leaving half-drawn prompts behind, and reports its folder at every prompt, so splits, restored sessions and
+    worktree marks follow `cd` without asking `lsof`. Your `.zshenv` and `.zshrc` are read as before.
 - Diffs are editable: click into the right side of an unstaged, untracked, conflicted, file-compare or local-history
   diff and type directly, with no extra file tab opened behind it. ⌘S saves, the first edit pins the tab, closing asks
   about unsaved changes, and opening the file later shares the same unsaved text and undo history.

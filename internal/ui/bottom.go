@@ -310,7 +310,7 @@ func termTabMenu(act app.TermMod, m menu, r *app.Repo, tt *app.TermTab) {
 	m.Item(i18n.T("向左移")).Disabled(i <= 0).Do(func() { act.MoveTermTab(r, i, i-1) })
 	m.Item(i18n.T("向右移")).Disabled(i < 0 || i >= len(ts)-1).Do(func() { act.MoveTermTab(r, i, i+1) })
 	m.Separator()
-	// 开成标签、复制全部都对这个标签里有键盘的那一格（格自己的右键菜单是终端插件的，加不进东西）
+	// 开成标签、复制全部都对这个标签里有键盘的那一格；对别的格的在那一格自己的右键菜单里（app.TermMod.paneMenu）
 	p := tt.Current()
 	m.Item(i18n.T("把终端内容开成标签")).Disabled(p.Term == nil).Do(func() { act.OpenPaneText(r, tt, p) })
 	m.Item(i18n.T("复制全部输出")).Disabled(p.Term == nil).Do(func() { act.CopyPaneOutput(p) })

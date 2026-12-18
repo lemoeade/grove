@@ -87,6 +87,8 @@ type Inlay struct {
 	Text   string
 	// Trailing 是放在行尾的字（诊断、追溯）：光标停在它前面，选到行尾也不包括它。
 	Trailing bool
+	// Suffix 是跟在前面文字后头的提示（推出来的类型）：光标在 Offset 时停在它前面；不设时停在它后面（参数名这类领着后文的）。
+	Suffix bool
 	// Ellipsis 非空时，行尾的字超出这一行剩下的地方就截短、补上它，不折行。
 	Ellipsis string
 }

@@ -6,9 +6,14 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
-// shields.io 徽章的 logo 是 data: 地址的 SVG：原样交给 mygo 会漏掉它，换成嵌套的 <svg> 以后画得出来。
+const svgDataURL = "data:image/svg+xml"
+
+// shields.io 徽章的 logo 是 data: 地址的 SVG：mygo 的 ParseSVG 自己画（<image> 里的 SVG 是另一份文档，不跟外面的
+// 填充走）。预览、图片标签直接用它，这里看着 mygo 升级后别丢了。
 func TestParseSVGDrawsEmbeddedLogo(t *testing.T) {
 	const red = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="red"><rect width="24" height="24"/></svg>`
 	const plain = `<?xml version="1.0"?><!-- logo --><svg xmlns="http://www.w3.org/2000/svg" width="24px" height="24px"><rect width="24" height="24"/></svg>`
@@ -30,7 +35,7 @@ func TestParseSVGDrawsEmbeddedLogo(t *testing.T) {
 		"解不开的照旧不画":            {`<image ` + at(`href="`+svgDataURL+`;base64,!!"`) + `/>`, grey},
 		"位图照旧不画":              {`<image ` + at(`href="data:image/png;base64,AAAA"`) + `/>`, grey},
 	} {
-		g, err := ParseSVG([]byte(badge(c.img)))
+		g, err := ui.ParseSVG([]byte(badge(c.img)))
 		if err != nil {
 			t.Errorf("%s：%v", name, err)
 			continue

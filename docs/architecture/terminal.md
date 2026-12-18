@@ -28,6 +28,12 @@ terminal can be dragged down to `TermMinW` 240), the header's pane actions (find
 restart) move into one "Terminal actions" button's menu (`paneTools`) and the Exited / Failed chip is left out (the pane
 shows its own bar), so Maximize and Close bottom panel always fit.
 
+Right-clicking a pane opens mygo's terminal menu (Copy, Paste, Select All, Clear Terminal); `Options.ContextMenu` appends
+Grove's items for that pane (`TermMod.paneMenu` in `app/terminals.go`): find, split right / down, open output as a tab,
+copy all output and close pane. They name the commands of the same id (`Find(id).Label()`, with their keys) but act on the
+pane that was clicked, not the one with the keyboard; the header's buttons and the menu bar act on the focused pane. An
+item that runs after the pane was restarted or closed (`p.gen`) does nothing.
+
 ### Process ids, foreground commands and folders
 
 Whether a program is running in a terminal (whether to ask before closing a tab or window) is all handled in `app/termjobs.go`:
@@ -48,6 +54,10 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 - Names are always computed by `jobName`: when the foreground process is an interpreter (node, bun, deno, python, python3, ruby), the
   script name is used (or argv[0] for processes that renamed themselves); when the path contains spaces, argv[0] gets cut off, so
   ucomm is used.
+- Folders: local zsh panes start with mygo's shell integration (`Options.ShellIntegration` in `startLocal`), which reports
+  the folder via OSC 7 at every prompt and `cd` and lets zsh redraw its prompt after a resize. Other local shells report
+  OSC 7 only if their own configuration does. termd starts its shells itself, without it: mirror frames carry no OSC 7,
+  so a termd pane's folder is what termd's terminal heard (`TermPane.rdir`, read by `shellDir()`).
 - When a folder hasn't been reported via OSC 7, `lsof` is used to look up the cwd (`procCwd`). Before closing a window or switching
   workspaces (`NoteTermDirs`, on the main thread) one `lsof` reads every such pane at once (`procCwds`), so the time doesn't grow
   with the number of terminals.
