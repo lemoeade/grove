@@ -69,8 +69,9 @@ A rebuild must not lose anything: state that has to survive it lives in `app`, i
 place of the new content, so building twice from the same state has to produce the same tree (`TestRebuildKeepsFocus`);
 Settings also remembers which control had it (`settingsForm.keep`).
 
-What all three windows share is `setupWindow`: menus drawn in the window (see [menus.md](menus.md)), the theme
-(`followTheme`), zoom, the tooltip style and `observe` on the root.
+What all three windows share is `setupWindow`: menus drawn in the window (see
+[Context menus and button menus](#context-menus-and-button-menus)), the theme (`followTheme`), zoom, the tooltip style
+and `observe` on the root.
 
 ### Lists
 
@@ -209,6 +210,36 @@ handler or on a beat. `app` reads these facts in commands and at the end of the 
 element. A target that isn't built yet takes the request when it is.
 
 Hover and Signature Help bodies are data (`docs.Tip.Body`), so `app` never builds widgets; ui renders them.
+
+## Context menus and button menus
+
+All context menus and button menus across Grove — in the main, Settings and About windows — use mygo's native
+`PopoverMenus` presentation (`SetMenuPresentation(wui.PopoverMenus)` in `setupWindow`, `ui/view.go`). The menu bar and
+Dock menu remain system menus.
+
+- **Why `PopoverMenus`**: macOS system popup menus pin their top-left corner to the click point and collapse with scroll
+  arrows near the bottom of the window instead of flipping upward (issue #6). `PopoverMenus` handles upward flipping,
+  vertical scrolling, submenu hover aiming, type-to-select, `Danger()` styling, `Shortcut(mods, key)` labels, checkmarks
+  and disabled hover tooltips (`Tooltip(why)`). Each menu builds on open from live state and needs no bindings.
+- **Adapter (`ui/gmenu.go`)**: connects the shared builders in `ui/menus.go` (which accept a stubbable `menu` interface
+  for unit tests) to `*wui.Menu`:
+  - `Do(fn)` wraps every item action so the window gets a beat after it runs.
+  - Automatic separator tidying (`hasItem` / `wantSep`) drops leading, trailing and consecutive separators.
+  - `whyItem(m, label, why)` sets `Disabled(true).Tooltip(why)` when `why != ""` (submenus and inline labels use
+    `withWhy`); `Danger()` marks destructive items; `shortcut(item, id)` attaches the command's current key.
+  - `ctxMenu(el, build)` and `menuButton(b, build)` attach context and button menus.
+- **Where menus are wired**: file tree (`fileTree.blankMenu` / `rowMenu`, compact-folder segments, sticky rows, with
+  `MenuKeepsSelection()`), Git panel (headers, branches, changes, stashes, worktrees, commit box `▾` with
+  `PopoverMenuButtonOptions{Open: open}` so the hover button stays mounted while open, queue button), title bar &
+  breadcrumbs (`dirMenu` capped at `crumbMenuTotal` 4,000 items because submenus build eagerly), editor & diff
+  (`ged.ContextMenu` records `Spot` / `KeySpot` before open; see [ged.md](ged.md#editing-keys-and-context-menu)), tabs,
+  history, search, terminals, status bar and settings.
+- **Stable row keys & menu size**: an open menu stays alive as long as its row element does (e.g. search rows key on
+  `searchRowKey` rather than slice index). `fileMenu` and `changeMenu` cap top-level items at 14, grouping less common
+  actions under `"More"` in a fixed order: open/view → stage → Finder/paths → copy/paste → rename/Trash → More.
+
+For frosted glass on other overlays (command palette, dialogs, editor popups), see
+[look.md](look.md#overlays-menus-and-tooltips).
 
 ## `internal/uikit`
 

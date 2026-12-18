@@ -17,14 +17,15 @@ Language conventions:
 Docs:
 
 - [README.md](README.md) / [README.zh-CN.md](README.zh-CN.md): user-facing overview (English / Chinese)
+- [docs/README.md](docs/README.md): index of engineering and product docs
 - [docs/product.md](docs/product.md): product scope (core jobs, non-goals, how to decide on a feature); read it before
   adding a feature
-- [docs/architecture.md](docs/architecture.md): architecture overview (layers, packages, conventions); per-subsystem
+- [docs/architecture.md](docs/architecture.md): architecture overview (layers, packages, ratchets); per-subsystem
   details are in [docs/architecture/](docs/architecture/)
-- [docs/testing.md](docs/testing.md): how testing is split up and how to measure
+- [docs/testing.md](docs/testing.md): how testing is split up, flaky-test patterns, Tester gotchas and pre-release checks
 - [docs/release.md](docs/release.md): versioning, builds, DMG, signing and notarization, CI
 - [docs/shortcuts.md](docs/shortcuts.md): shortcut table (generated from the command registry; don't edit by hand)
-- [docs/mygo-pitfalls.md](docs/mygo-pitfalls.md): pitfalls we've hit (mygo, git, macOS); read the relevant section
+- [docs/pitfalls.md](docs/pitfalls.md): pitfalls we've hit (mygo, git, macOS, encoding); read the relevant section
   before touching UI, lists, keyboard handling or terminals
 - [docs/terms.md](docs/terms.md): glossary of UI terms (English ↔ Chinese)
 - [CHANGELOG.md](CHANGELOG.md): what changed in each version
@@ -73,11 +74,8 @@ Docs:
    - Idle memory ≤ 100 MB, hard cap 300 MB.
    - All UI text goes through `i18n.T("中文")` / `i18n.Tf(…)`; after changing UI text, run `TestCatalog -update` and
      then fill in `en.json`.
-   - Terminology follows the UI: the terms are the English UI strings in `internal/i18n/en.json`, and README, CHANGELOG
-     and docs use them. [docs/terms.md](docs/terms.md) is the glossary (English ↔ Chinese): Staged / Unstaged /
-     Untracked (the last two share the "Changes" group), Show only the lines around changes / Full-File Diff, Side by
-     side / Unified, Fetch / Pull / Push, Stash, Discard Changes, cherry-pick, preview tab / pinned tab, Working tree
-     clean…
+   - Terminology follows the UI: English UI strings in `internal/i18n/en.json` are the source of truth for README,
+     CHANGELOG and docs; [docs/terms.md](docs/terms.md) is the bilingual glossary (English ↔ Chinese).
 6. **state.json stays backward compatible**: `~/Library/Application Support/Grove/state.json` carries a format version
    (`workspace.Version`); files in older formats are read as usual and migrated step by step to the current format (see
    [docs/architecture/state.md](docs/architecture/state.md)). When adding a field, old files must still load (missing
@@ -85,7 +83,7 @@ Docs:
    the example in state.md to show every new key.
 7. **Behavior changes update the docs**: README.md and README.zh-CN.md (features, shortcuts), the "## Unreleased"
    section of `CHANGELOG.md`, `docs/architecture.md` or the matching page under `docs/architecture/`, and
-   `docs/shortcuts.md` (generated, see the commands below); new pitfalls go into `docs/mygo-pitfalls.md`.
+   `docs/shortcuts.md` (generated, see the commands below); new pitfalls go into `docs/pitfalls.md`.
 
 ## Commands
 
@@ -316,7 +314,7 @@ Rules built into the scripts; don't work around them:
   listed separately in the summary and not counted. If another smoke test / measurement is running, wait for it to
   finish first (it competes for CPU, and when it quits the system hands the front to some other window).
 - The workspace points at a copy on the internal disk (a freshly built ad hoc-signed app hangs reading removable
-  volumes, see `docs/mygo-pitfalls.md`), and the copy includes ignored directories (whether `node_modules` is there
+  volumes, see `docs/pitfalls.md`), and the copy includes ignored directories (whether `node_modules` is there
   changes empty directories and search counts).
 - Machine load affects launch time: `meta.txt` has `uptime` from before launch and after measuring; check the load
   before comparing times.
@@ -337,31 +335,19 @@ Follow the same rules when measuring by hand:
 
 ## Directory layout
 
-Details are in [docs/architecture.md](docs/architecture.md) (overview and package table) and
-[docs/architecture/](docs/architecture/).
+For the full package table and dependency boundaries, see [docs/architecture.md](docs/architecture.md#directories).
 
-- `cmd/workbench`: entry point, opens windows; the very first line forks off the termd background process
-- `internal/app`: state machine and command registry (`commands.go`); one `App` per window, `app.Windows`
-  (`windows.go`) is the registry of open windows, and the windows share one `workspace.Store` (state.json);
-  `internal/app/problems` (the problems module) and `internal/app/langclient` (the editor's language features, with or
-  without a language server) are packages of their own: they import neither `app` nor `ui` and reach the window through
-  `problems.Host` / `langclient.Host`, implemented in `app/probhost.go` / `app/langhost.go`
-- `internal/ui`: pure UI. View functions run once and follow `app` through `ui/live.go`; they only read state and change
-  it through `a.Exec(command id)` or `App` methods; background goroutines get back to the main thread only via
-  `a.W.Update`
-- Logic that doesn't touch the UI: `internal/git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`,
-  `graph`, `linediff` (line diff), `outline`, `highlight`, `history` (local history), `termd` (terminal background process), `askpass`, `tasks`,
-  `snippets`, `render` (Mermaid and math), the leaf packages `core` (async primitives: `core.Go` / `Do` / `Spawn` /
-  `Latest`; no bare `go` in `app`), `textenc` (encoding detection), `shellrun` (running a formatter / linter command through the login shell), `text` (the text model over mygo's editor data types: its own `Buffer` / `Snapshot`, value types and aliases; the one seam to mygo's editor) and `langserver` (language server catalog). Logic
-  packages may depend on the `i18n` leaf, never on `app` / `ui`
-- `internal/ged`: Grove's own editor widgets (diffs: side by side, unified, edit in place; and the single-pane editor
-  that every text tab uses), mounted by `mount.go` and redrawn through `Diff.Refresh`. It only uses mygo's public text
-  layout, drawing and input APIs, and knows nothing of Grove's theme or `internal/ui`
-- `internal/gmd`: Grove's own Markdown preview (parsing comes from mygo; layout, drawing, selection and copy are its
-  own; styled HTML blocks are drawn as grid / flex / boxes using styles computed by `internal/css`).
-  `internal/css`: CSS parsing and cascade (selectors, specificity, inheritance, `var()`), no UI
-- `internal/i18n`: string tables; `internal/version`, `crash`, `appicon`: version number, logs and crash logs, the
-  icon drawn in code
-- `internal/testutil`: test helpers (temporary repos, waiting, timing budgets)
-- `tools/measure`: memory measurement scripts
-- `resources/`: fonts and third-party licenses copied verbatim into the .app; `assets/icon.png` is the app icon
+- `cmd/workbench`: entry point, single instance, subcommand dispatch (`termd`, `askpass`), window wiring and auto-updates
+- `internal/app`: per-window state machine (`Window` / `Workspace`), module facades, command registry and `app.Windows`;
+  `internal/app/problems` and `internal/app/langclient` are subpackages reaching `app` only through their `Host` interfaces
+- `internal/repo`: repository domain model (`app.Repo` alias), worktrees, op queue and per-repo attachments
+- `internal/ui` (+ `internal/uikit`): pure UI built once and updated on beats via `ui/live.go`; never imports write IO or
+  mutates `app`/`docs`/`workspace` fields directly
+- `internal/ged`, `internal/gmd` (+ `internal/css`): Grove's own editor/diff widget and Markdown preview widget, using
+  only mygo's public layout/drawing/input APIs
+- Leaf seams (`internal/core`, `text`, `textenc`, `shellrun`, `safefile`, `langserver`, `keys`, `peer`, `emoji`, `i18n`)
+  and logic packages (`git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`, `graph`, `linediff`,
+  `outline`, `highlight`, `history`, `termd`, `askpass`, `tasks`, `snippets`, `render`, `fonts`, `lsp`, `version`,
+  `crash`, `appicon`): build no widgets and never depend on `app` or `ui`
+- `internal/arch` (structural ratchet tests), `internal/testutil` & `internal/uitest` (test helpers and UI driver),
+  `tools/measure` (memory measurement scripts), `resources/` (bundled fonts and licenses) and `assets/icon.png`

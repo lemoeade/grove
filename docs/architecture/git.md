@@ -202,9 +202,7 @@ drawn by `histPage.allRepos` in `ui/histall.go`).
 Repository colors (`repoColor`, cycling through six muted colors in workspace order) are also used for the dots
 (`repoDot`) on repository rows in the file tree and Git panel, on terminal tabs, and on the start page.
 
-## Git
-
-### Reads and refresh
+## Reads and refresh
 
 All read-only commands carry `GIT_OPTIONAL_LOCKS=0 LC_ALL=C`: the former keeps `git status` from refreshing the index, so
 it doesn't fight over the lock with git operations in a terminal; the latter pins the output language so it can be parsed.
@@ -281,7 +279,7 @@ result into the `Repo`.
 - When the window comes back to the foreground, `RefreshOnFocus` rereads only the repositories without a watcher (errored,
   folder gone, never started), at most once per 3 seconds; watched repositories aren't reread.
 
-### Write commands and the queue
+## Write commands and the queue
 
 Write commands go through `git.RunOp`: non-interactive (`GIT_TERMINAL_PROMPT=0`, `GIT_EDITOR` /
 `GIT_SEQUENCE_EDITOR` replaced with `true`, the pager replaced with `cat`), a 2-minute timeout by default, run in their own
@@ -345,7 +343,7 @@ and gives a short explanation; the last few lines of git's raw output go into th
 Git commands that need a terminal (`git.NeedsTerminal`: `-i`, `-p`, `commit` without `-m` and the like), when typed in the
 Command Palette's `>git`, aren't run in the background; a terminal opens to run them instead (`runGitInTerm`).
 
-### Credentials
+## Credentials
 
 When git needs a username, password or SSH passphrase, Grove shows a credentials dialog. The code is in `internal/askpass`
 (the inter-process layer) and `app/askpass.go` (the dialog).
@@ -366,7 +364,7 @@ When git needs a username, password or SSH passphrase, Grove shows a credentials
   (`credPass`, `credKeep` = 2 minutes) and used once, so the password prompt that follows doesn't show a dialog.
 - The tests' `TestMain` also recognizes askpass mode, so the test binary can serve as the askpass script's entry point too.
 
-### Conflicts and three-way merge
+## Conflicts and three-way merge
 
 Conflict markers are parsed by `docs/conflicts.go`: `ParseConflicts`, plus the `Doc` method `ConflictBlocks` (cached by
 `Buf.Version`); `Resolved` computes the replacement text and range after resolving one block.
@@ -384,7 +382,7 @@ markers counted in the background before asking or staging.
   (`conflictFill`, a red bar on each `<<<<<<<` line); the buttons are on the conflict bar (`mergeBar`).
 - Shortcuts (`mergeKeys`): ⌃⌥1 / 2 / 3 accept ours / theirs / both; ⌥F7 / ⌥⇧F7 or ⌃⌥↓ / ↑ jump to the next / previous conflict.
 
-### Operations in progress
+## Operations in progress
 
 When a merge, rebase, cherry-pick or revert stops halfway (`git/state.go` recognizes only these four), the top of the
 repository's section shows a banner (`RowOngoing`) with progress (`ReadProgress`: rebase step n of m).
@@ -404,7 +402,7 @@ hard; the question for hard also names the untracked files it would overwrite, `
 kept on `History` (`reach`) and recomputed only when HEAD or the loaded history changes, so the branch menu asking it for
 every branch doesn't walk the history each time.
 
-#### Why an action is unavailable
+### Why an action is unavailable
 
 All in `app/gitwhy.go`: one `XxxWhy` per kind of Git operation (`FetchWhy`, `PullWhy`, `PushWhy`, `PushForceWhy`,
 `SyncWhy`, `StageAllWhy`, `StashWhy`, `RefWhy` / `MergeWhy` / `RebaseOntoWhy`, `SwitchWhy`, `DeleteBranchWhy`,
@@ -420,7 +418,7 @@ otherwise exactly one reason is reported, in a fixed "most fundamental first" or
 
 Auto-push after commit, and the push half of sync after pulling, use the unchecked `pushNow` (the status hasn't been refreshed at that point).
 
-### Branches, tags, remotes
+## Branches, tags, remotes
 
 `app/gitrefs.go`: `RefDialog` is one dialog with six uses (`RefDlgKind`: new branch, rename branch, new tag, delete tag, rename
 remote, add remote), with a live preview of the command to run at the bottom; `refNameErr` checks for duplicate names and follows `git check-ref-format`: no spaces, control characters or `~^:?*[\`, no `..`, `//` or `@{`, no leading `-` or `/`, no trailing `/` or `.`, and no part between slashes starting with `.` or ending in `.lock`, so the button stays grey for names git would reject.
@@ -432,9 +430,9 @@ remote, add remote), with a live preview of the command to run at the bottom; `r
 
 The right-panel history can show a branch's or tag's history (`Hist.At.Kind`), or a worktree's.
 
-### History
+## History
 
-#### Reading and searching
+### Reading and searching
 
 `git.LogQuery` builds the log arguments: search terms, all branches, path. The right panel's search box is parsed by `ParseHistQuery`:
 
@@ -457,7 +455,7 @@ commit on them survive staging or committing; changing the search, filter or ref
 commits only" a page is filtered after it is read, so the "All Repositories" view can find nothing in the pages read so
 far while there are more: it says there are no matching commits and still offers "Load 200 More".
 
-#### Commit details, comparison, stashes
+### Commit details, comparison, stashes
 
 - The file list in commit details is `diffTreeFiles`: first `--name-status`, then `--numstat` for added / removed line counts.
 - Comparing two commits is in `app/compare.go` (`docs.Key.Parent` records which one is on the left). The compare
@@ -470,7 +468,7 @@ far while there are more: it says there are no matching commits and still offers
   loading stashes don't collide.
   `ApplyStashFiles` uses `restore --source` to take just a few files, and asks first if those files have changes in the working tree or would overwrite an untracked or ignored one.
 
-#### List rows
+### List rows
 
 The right panel is built in `ui/history.go` (header, search box, filter pills). Its two pages share `histPage`
 (`ui/histlist.go`), with All Repositories' own rows in `ui/histall.go`, a commit's row and details in `ui/histcommit.go`,
@@ -524,7 +522,7 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
   (as in the Git panel, `pathLabel`) drops the middle when it doesn't fit (`midDir`: `.agents/…/app-foo`, then
   `…/app-foo`), keeping the last folder, which is what tells two files of the same name apart.
 
-#### Agent marker
+### Agent marker
 
 `git.AgentOf` recognizes the `Co-Authored-By:` trailer in a commit message (a word in the name or the email domain
 matching the `agentPats` table) and fills in `Commit.Agent` while reading the log. List rows don't draw the marker; it goes
@@ -533,7 +531,7 @@ on the info line of the expanded commit (`commitMeta`).
 "Agent commits only" (`HistPanel.Agent`, not saved to state.json) reads a page and then filters it; `Hist.read` records
 how many commits git log has read, and the next page continues from there.
 
-#### Blame
+### Blame
 
 `app/blame.go`, `git/blame.go`: `ReadBlame` reads `blame --porcelain` and caches it by `BlameKey` (file + revision). A
 column sits to the left of the editor (`blameColumn` in `ui/blame.go`, as wide as `blameWidth` says). Only the chunks in
@@ -555,7 +553,7 @@ skips untracked files, unsaved files and repositories that haven't loaded yet.
 
 "View File History" (`file.history`, tab context menu) works on file, history version and diff tabs (`docHistory`).
 
-### Commit graph
+## Commit graph
 
 `internal/graph` only does the computation: commits are passed to `Lanes.Next(hash, parents)` in display order, which
 returns the row's lane and its connections above and below (`Row{Lane, Edges}`). State lives in `Lanes` and carries over
@@ -580,14 +578,14 @@ to the next page. When viewing all branches, `Reserve` pins HEAD to lane 0. The 
   and child.
 - "Graph" in the header's context menu (`St.HistNoGraph`) turns the whole graph off.
 
-### Worktrees
+## Worktrees
 
 `git worktree`'s linked worktrees appear as a "Worktrees" block in the repository's Git panel section, designed around
 "a worktree is an agent's workstation". The whole block only exists when "Show worktrees in the Git panel" is on in
 Settings (see [Show worktrees / stashes toggles](#show-worktrees--stashes-toggles) above). Code: `app/worktrees.go`,
 `app/wtstate.go`, `app/wtwatch.go`, `git/worktree.go`.
 
-#### Reading
+### Reading
 
 - `worktree list --porcelain -z` is only run when the `<common>/worktrees` directory exists, to avoid an extra command for ordinary repositories.
 - Each worktree's change status and ahead / behind counts are only computed when its state is needed (`WtInfo`, at most
@@ -595,7 +593,7 @@ Settings (see [Show worktrees / stashes toggles](#show-worktrees--stashes-toggle
 - Path comparison always goes through `git.SamePath` / `Under` (handling case and symlinks).
 - When a worktree's folder is nested inside the repository root, the repository's file tree doesn't list the files under it (`dropNested`).
 
-#### State and sorting
+### State and sorting
 
 `WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of eight states: waiting for you → running →
 to review → ready to merge → has changes → idle → no agent → merged (lower values need you more).
@@ -613,7 +611,7 @@ to review → ready to merge → has changes → idle → no agent → merged (l
 - "Merged" means 0 ahead and at least 1 behind (the branch is already in the mainline); a worktree whose folder is gone
   (prunable) also counts. A freshly created worktree that is 0 ahead and 0 behind doesn't count as merged.
 
-#### Expanding, collapsing and "Needs you"
+### Expanding, collapsing and "Needs you"
 
 - The group is collapsed by default: whether rows are listed (`GitMod.WtShown`) depends only on the user opening it
   (`WtOpen`, saved in the session; `GoToWorktree` opens it too). Even with worktrees waiting for you / running / to review / ready to merge, it doesn't auto-expand.
@@ -644,7 +642,7 @@ to review → ready to merge → has changes → idle → no agent → merged (l
 - The "Needs you" bar is `NeedsYou` (waiting-for-you first, then to-review, then ready-to-merge; the last two are only recognized for
   groups whose `WtInfo` has been computed); previous / next are `StepNeedsYou` → `GoToWorktree`.
 
-#### Operations
+### Operations
 
 - Clicking a worktree shows its branch's history in the right panel (`viewWorktree`); "Open in Workspace" adds it as a repository (`OpenWorktree`).
 - New / Lock / Unlock / Remove / Prune are all a dialog + `RunOp`. The New dialog doesn't touch the disk on the main
@@ -659,13 +657,13 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   same changed files as when it was asked; otherwise nothing is removed. Prune first runs `git.PruneList` (`prune --dry-run -v`, reading what would be removed from stderr),
   and only after confirmation runs `worktree prune -v`.
 
-#### Watching
+### Watching
 
 While a repository's worktree block is tracked (`wtTracked`), each worktree in it gets its own watcher (`syncWtWatch` in
 `app/wtwatch.go`, `watch.StartTree`, at most `WtWatchMax` 16 per repository; prunable, bare and
 already-opened-as-a-repository worktrees aren't watched); a change refreshes only that row.
 
-### Submodules
+## Submodules
 
 `git.ReadSubmodules` reads `.gitmodules` (`git config -f .gitmodules`) and `submodule status --cached`, at most 200.
 porcelain v2's `S<c><m><u>` is recorded in `Change.Sub`.
@@ -677,7 +675,7 @@ porcelain v2's `S<c><m><u>` is recorded in `Change.Sub`.
 - The context menu can initialize, update, open in a new window, and add to the workspace (`OpenSubmodule`: initializes
   it first if needed; an initialized one is added as a repository).
 
-### Interactive rebase
+## Interactive rebase
 
 `app/rebase.go` and `docs.RebasePlan`. "Interactive Rebase from Here…" on a commit in the history opens a wizard tab: one
 row per commit, where you choose pick / reword / squash / fixup / drop / edit, drag to reorder, and edit messages directly.
@@ -692,7 +690,7 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
   the new commits.
 - When it stops on a conflict it hands off to the banner, and `followRebase` follows the progress.
 
-### Clone
+## Clone
 
 `app/clone.go`.
 
@@ -715,7 +713,7 @@ row per commit, where you choose pick / reword / squash / fixup / drop / edit, d
   failure, the half-cloned folder is deleted — but only if nothing was there before the clone (a dangling symbolic link
   counts as something) and git didn't refuse because someone else filled the folder first.
 
-### Remote web pages
+## Remote web pages
 
 `git/web.go`: `ParseWeb` turns a remote URL (ssh / https / scp syntax) into a web URL, `KindOf` recognizes GitHub /
 GitLab / Gitea / Bitbucket, and self-hosted hosts get their style assigned in `Settings.WebHosts`.
@@ -724,7 +722,7 @@ GitLab / Gitea / Bitbucket, and self-hosted hosts get their style assigned in `S
 (`app/stash.go`) applies the per-host style from Settings, and `Repo.WebRef` is the revision pinned when viewing
 working-tree files (HEAD if it has been pushed, otherwise the remote's default branch).
 
-### Plain folders
+## Plain folders
 
 Folders that aren't git repositories (`Repo.Plain`) can be opened too:
 

@@ -8,12 +8,18 @@ Open documents and tabs, editor groups, formatting, navigation, Grove's own edit
 
 Documents, tabs, editor groups and the features around the editor (formatting, linting, outline, navigation, completion, hover…) are Grove's own (`internal/docs`, `internal/app`, `internal/ui`).
 
-Every tab that shows text is drawn by Grove's own editor component, `internal/ged` (see [Editor component (internal/ged)](#editor-component-internalged) below):
+Every tab that shows text is drawn by Grove's own editor widget, `internal/ged` (see [ged.md](ged.md)):
 
-- Text tabs use its single-pane editor (`ged.NewEditor`, `gedFile` in `ui/gedfile.go`): files of any length (read-only ones, read-only large files included, through `Style.ReadOnly`), history versions, the settings document, search editors (each match is painted through `Style.LineMarks`; ⌘-click goes through `Style.Definition`, Return and double-click through the tab's key handler), terminal output text, and files with the line-by-line blame column open (the column is laid over a left margin of the view and lines up through `Diff.Viewport().LineTop`).
-- Diff tabs, compare tabs and the replace preview use its Diff (`ged.NewDiff`, `gedDiff` in `ui/gedview.go`); see [staging.md](staging.md#the-diff-view).
+- Text tabs use its single-pane editor (`ged.NewEditor`, `gedFile` in `ui/gedfile.go`): files of any length (including
+  read-only large files via `Style.ReadOnly`), history versions, the settings document, search editors (`Style.LineMarks`,
+  `Style.Definition`), terminal output text, hex view (`Style.NoGutter`) and files with the blame column open.
+- Diff tabs, compare tabs and replace / refactor previews use its Diff (`ged.NewDiff`, `gedDiff` in `ui/gedview.go`);
+  see [staging.md](staging.md#the-diff-view).
 
-A `docs.Doc` holds a buffer and Grove's own edit model (`docs/model.go`), and App code reaches it through `Doc`'s editing API (`docs/editing.go`: `Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, ...). From mygo's editor package Grove uses only the text model underneath (buffer, language and tokenizer, keymap, command IDs), never its widgets, and `app`, `ui` and `docs` reach it only through `internal/text` (see [The text seam](#the-text-seam) below). See [Keeping the single-pane editor in sync with the edit model](#keeping-the-single-pane-editor-in-sync-with-the-edit-model) below.
+A `docs.Doc` holds a `text.Buffer` and Grove's headless edit model (`docs/model.go`), accessed through `docs/editing.go`
+(`Caret`, `Selections`, `Select`, `Insert`, `GoTo`, `Exec`, `ReadOnly`, `SetDiagnostics`, `SetEditorOptions`, …). All
+`app`, `ui` and `docs` code reaches mygo's editor data types exclusively through `internal/text` (see
+[ged.md](ged.md#the-text-seam-internaltext)).
 
 ### Documents and tabs
 
@@ -216,52 +222,33 @@ When an editor group has no tabs, the start page is drawn (`ui/startpage.go`):
 
 ### Go to definition, completion, hover, find references
 
-When a language server is on for the file's language (off by default; Go and TypeScript / JavaScript), Go to Definition, hover, completion and Find References ask it first, Signature Help (⇧⌘Space) comes only from it, and its diagnostics go to the Problems panel. Everything falls back to the name-based lookup below when the server is off, missing, not ready, slow or finds nothing; see [lsp.md](lsp.md). `ui/gedfile.go` handles them (⌘-click goes through `Style.Definition`, and Grove draws the completion list and hover itself). What gets looked up and how it's ranked is the same App code either way. `Doc.Run` and friends go to ged when it is drawn (`UsingEd()`, `docs/edit.go`); without a view only buffer-level commands run.
+Language features live in `internal/app/langclient`. When a language server is enabled for the file (off by default: six
+built-in servers — `gopls`, `typescript-language-server`, `clangd`, `rust-analyzer`, `ty`, `ruff` — plus custom servers),
+Go to Definition, hover, completion and Find References ask the server first, Signature Help (`⇧⌘Space`), Rename Symbol
+(`F2`) and Code Actions (`⌘.`) come from the server, and diagnostics go to the Problems panel; see [lsp.md](lsp.md).
+Whenever no server is enabled, ready or finds a result, navigation, hover, completion and references fall back to the
+name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`, `Style.Changed` and `edPopups`):
 
-#### Go to definition
-
-`app/langclient/definition.go`. ⌘-click, F12 and the context menu call `GoToDefinition`. If the file's language server is ready it is asked first (`lspDefinition`, see [lsp.md](lsp.md#go-to-definition)); what follows is the name-based lookup (`goToDefinitionByName`) used otherwise and as the fallback:
-
-- `identAt` takes the identifier under the caret and its `pkg.` qualifier.
-- Declarations with the same name are looked up in the `Doc.Outline()` of open files and in the symbol index (`app/langclient/symindex.go`), excluding headings and groups; `narrowDefs` narrows by qualifier = directory name, same file, same directory.
-- A single match goes straight there with `OpenAt` (pinned tab, recorded in the ‹ › history); several open the palette at `#name`, and while `Palette.defs` is set only same-name entries are listed (`definitionItems`).
-- If the file list isn't loaded yet or the index is being built, the request is recorded in `defWait` (the state of `app/langclient`, `a.Ws.lsps`) and rechecked when `LoadFiles` finishes (`FilesLoaded`) and when `mergeSymbols` finishes the last batch (`defIndexed`); the jump proceeds only if the tab, content version and caret are all unchanged.
-
-#### Completion
-
-`app/langclient/wordcomplete.go`. `Complete` passes snippets (`snippetCompletions`) and words (`wordItems`) together to `showCompletions` (`app/langclient/lspcomplete.go`).
-
-- Words come from: 128 KB before and after the caret in this file (nearer first; those in the outline carry a kind, taken from `Doc.LastOutline()` rather than reparsing the whole file on every keystroke); open files of the same language family (`langFamily`; cached in `a.Ws.lsps.words` by tab and content version, files over 1 MB not scanned); and names in the same repository's index (only if the index has already been built — completion doesn't build it).
-- Prefix matches come first, then subsequence matches; an entry exactly equal to the prefix is not offered.
-- At most `wordMaxItems` words are collected: once that many prefix matches are found (or, for an empty prefix, that many words in all) the open files and the index aren't read any further, and subsequence matches stop being recorded once there are that many, so ⌃Space in a workspace with a huge open file or index stays cheap.
-- `Settings.NoWordComplete` turns off words while typing (⌃Space still offers them); in Markdown / plain text (`docs.IsProse`) words are offered only on ⌃Space.
-- Return accepts a completion, so `CompleteTick` (run by `BeginFrame` before every beat) removes and re-offers the
-  same-name entry from the list once a whole word has been typed; nothing is re-offered on Backspace.
-- The list lives in the tab's popups attachment (`app.PopupsOf(d).Compl`, next to the hover / signature tip `Tip`) and
-  is drawn by `ui/edpopup.go`; it is triggered by `Style.Changed` after an alphanumeric character is typed (or one of
-  the server's trigger characters), ↑↓ selects, Return / Tab accepts, Esc closes.
-- With a ready language server (`app/langclient/lspcomplete.go`, see [lsp.md](lsp.md#completion)), the list above shows at once and is replaced by the merged one when the server answers within 800 ms: the server's items first, then snippets, then words it didn't give. Accepting a server item applies its edits, including added imports, as one undo step. On ged, server items get kind marks and right-aligned details, and the selected one a documentation panel beside the list.
-
-#### Hover
-
-`app/langclient/hover.go` + `ui/hover.go`. Declarations are found the same way as for go to definition (`definitions` + `narrowDefs`; nothing is shown when resting on the declaration line itself). If the index isn't ready, nothing is shown this time, and `EnsureFiles` / `refreshSymbols` are kicked off to build it.
-
-- Trigger: `Style.Hover` (pointer resting 500 ms); `edHover` calls `HoverAt`, adds the lint problems at that position,
-  and `edPopups.buildTip` (`ui/edpopup.go`) draws it.
-- Lookup: `definitions` asks the symbol index by name (`symIndex.defFiles`, a name → files map built on first use and then kept up to date as files enter, change or leave the index) instead of comparing every symbol.
-- Declaration source: open files are read from the buffer, others from disk (files over 1 MB or binary aren't read; only the location is given). From disk only the lines around the declaration are read (`readAround`), and the last read is kept per file version and line (`State.hoverRead`), so resting on the same name again doesn't read the disk.
-- `declText` takes text from the declaration line until brackets balance, cut before the first `{` outside brackets, at most 6 lines. `commentAbove` collects the line or block comments immediately above (skipping `@annotations` and `#[attributes]`, stopping at blank lines); for Python, a docstring after the declaration is checked first.
-- The hover shows the declaration (in the editor font), followed by the comment, a link button for the location, and "…and N more" for same-name matches (clicking goes through `GoToDefinition` and opens the palette).
-- `Settings.NoHoverDef` turns off declarations; lint problems still show on hover.
-- With a ready language server, the editor shows the name-based hover first and replaces it in place with the server's reply (see [lsp.md](lsp.md#hover)).
-
-#### Find references
-
-`app/langclient/references.go`. `editor.findReferences` (⇧F12; not in the editor's keymap, so it falls through to the window's command) and the editor context menu call `FindReferences`. With a ready language server it is asked first and the references are listed in the Command Palette, with "N references · gopls" under the input ([lsp.md](lsp.md#find-references)); otherwise, or when it returns nothing, the name under the caret becomes a whole-word, case-sensitive `search.Query`, "files to include" is the extensions of the same language family (`referenceGlobs`; files without an extension, dotfiles like `.zshrc` included, aren't restricted), `Search.Scope` is cleared to search the whole workspace, and the results are simply the sidebar search.
-
-#### Rename Symbol and Code Actions
-
-With a ready language server, F2 (`editor.rename`) renames the symbol under the caret and ⌘. (`editor.codeAction`) lists the server's code actions, both in the Command Palette (its rename and code-action modes) and in the editor context menu after Find References. Their edits go through one validated path that applies an edit to a single open file directly and opens a refactor preview tab for anything wider; nothing is written until Apply, open files are changed in the editor without saving, and other files are written to disk with local history and "Undo Last Replace or Refactor". There is no name-based fallback: without a ready server they are greyed out with the reason. See [lsp.md](lsp.md#write-operations).
+- **Go to Definition** (`app/langclient/definition.go`): `identAt` extracts the identifier and optional `pkg.` qualifier
+  and looks up declarations in open tabs' `Doc.Outline()` and the workspace symbol index (`symindex.go`), narrowing by
+  qualifier, same file and same directory (`narrowDefs`). One match jumps directly (`OpenAt`, recorded in `‹ ›` history);
+  multiple matches open the Command Palette at `#name`. Pending requests while files or the index are loading wait in
+  `defWait` and complete only if tab, version and caret are unchanged.
+- **Completion** (`app/langclient/wordcomplete.go`, `lspcomplete.go`): combines snippets (`snippetCompletions`) and
+  words (`wordItems`: ±128 KB around the caret using `LastOutline()` for kinds, open tabs of the same language family
+  cached in `lsps.words`, and already-built repo symbol index), prefix matches before subsequence matches, capped at
+  `wordMaxItems`. `NoWordComplete` disables automatic popup on typing (`⌃Space` still works; prose files like Markdown
+  are `⌃Space`-only). `CompleteTick` (`BeginFrame`) updates or closes the list (`app.PopupsOf(d).Compl`, drawn by
+  `ui/edpopup.go`) as typing continues; with a ready server, server items merge ahead of snippets and words within 800 ms.
+- **Hover** (`app/langclient/hover.go`, `ui/hover.go`): triggered after 500 ms rest (`Style.Hover`), combining
+  name-based declarations (`declText` up to 6 lines + `commentAbove` or Python docstring, reading unopened files ≤ 1 MB
+  around the line with `hoverRead` caching) and diagnostics at that position. `NoHoverDef` hides declarations while
+  keeping diagnostics. With a ready server, the card updates in place when the server replies.
+- **Find References** (`app/langclient/references.go`, `⇧F12`): without a server answer, runs a whole-word,
+  case-sensitive sidebar search scoped to the language family's extensions (`referenceGlobs`, unrestricted for
+  extensionless files / dotfiles).
+- **Rename Symbol (`F2`) and Code Actions (`⌘.`)**: language-server-only (greyed out with a reason when no server is
+  ready); see [lsp.md](lsp.md#write-operations).
 
 ### Other
 
@@ -296,233 +283,14 @@ With a ready language server, F2 (`editor.rename`) renames the symbol under the 
 - When the caret rests on an identifier (no selection, a single caret, no other carets) for `ged.OccurRest` (250 ms), other occurrences of the same name (whole word, case-sensitive) get the `Occurrence` background (`occurs.tick` / `identAt` in `ged/occur.go`); typing or moving to another word clears them at once, moving to another occurrence of the same word keeps them. Only painted lines are searched, so large files cost nothing extra. Search editors and the hex view set `Style.NoWordOccur`. With a selection, other occurrences of the selected text are marked instead (`occurs.pick`).
 - The caret doesn't blink. A blinking caret schedules a frame every 500 ms while the editor has the keyboard, and mygo only releases the window-sized frame memory after 2 seconds without a new frame, so blinking would cost an extra one or two hundred MB and steady CPU.
 
-### The text seam
+## Editor widget and text seam
 
-`internal/text` is the only way `app`, `ui` and `docs` reach the text model; `internal/arch` holds `mygo-editor/uses` (any
-reference from `app` / `ui` to mygo's `ui/editor` package), `mygo-editor/buf-calls` and `mygo-editor/text-types` at 0.
-Underneath it is still mygo's buffer; replacing that should only touch `internal/text` (and `ged`, which may use mygo
-directly).
-
-- `text.Buffer` / `text.Snapshot` (`buffer.go`): a pointer to mygo's `editor.Buffer` / a copy of its `Snapshot`, with
-  every method forwarded. They hold nothing else and copy no text; a nil `*Buffer` reads as empty, as mygo's does.
-  Language helpers (`Buffer.LanguageName`, `text.LanguageName`, `text.LanguageIndent`) save callers from reading
-  `Language` fields.
-- Value types whose fields callers read (`types.go`: `Pos`, `Selection`, `Edit`, `DiffHunk`, `DiffLineRange`,
-  `Diagnostic`, `CompletionRequest`, `Completion`, `HoverRequest`, `Inlay`, `Binding`) are declared in `text` with the
-  same layout as mygo's. A compile-time conversion check fails the build if mygo's layout drifts, and the forwarding
-  converts single values directly and slices (`[]Edit` on every keystroke) by reinterpreting them, so nothing is copied.
-  `text.DefaultBindings()` converts mygo's default keymap once and shares the result (callers only read it).
-- Everything else stays an alias (`alias.go`, generated by `gen.go`: `go generate ./internal/text`): the integer kinds
-  (`Command`, `Severity`, `TokenKind`, `DiffSide`, `CompletionKind`, `IndentStyle`, `Whitespace`) with their constants,
-  the interfaces (`Tokenizer`, `Highlighter`), and the types callers pass around without reading inside (`Language`,
-  `Snippet`, `Token`, `Change`, `Range`, `FilePatch` …). `text.CommandName` names a command.
-- Code colors are `ged.Theme` / `ged.TokenStyle` (`ged/theme.go`), ged's own: `ged.DefaultTheme(t)` copies mygo's
-  default colors for window theme `t`, keeps the converted copy keyed on the theme value, and returns a fresh copy the
-  caller may change (one allocation per call, as before). `TestThemeMatchesMygo` keeps its fields and defaults equal to
-  mygo's, except for the fields ged doesn't draw (gutter fill and border, token fonts and underlines), which the test
-  lists and which are zero in mygo's defaults.
-
-## Editor component (internal/ged)
-
-`internal/ged` is Grove's own editor component; a single type, `ged.Diff`, serves two uses:
-
-- **Diff** (`ged.NewDiff`): side by side, unified, and in-place editing of the new side. Diff tabs, replace previews and file compares use it (`gedDiff` in `ui/gedview.go`).
-- **Single-pane editor** (`ged.NewEditor`): `plain` mode, where every row is "unchanged" and old and new are the same text, so only one pane is drawn. Every text tab uses it (`gedFile` in `ui/gedfile.go`).
-
-It uses only mygo's public text shaping, painting and input APIs (`ShapeText` / `ShapeRichText`, `Painter`, `Placer`,
-`TextClient`). Its imports are `mygo/ui`, mygo's `ui/editor` package for command IDs, languages, tokens and its default
-colors (no widgets), `internal/linediff` and `internal/text` (buffers, positions, edits, key bindings). It knows nothing
-about Grove's theme and doesn't touch `internal/ui`: colors, fonts, keymaps and any extra things to draw are supplied by
-the caller through `ged.Style`. The diff internals (alignment, folding, word-level highlighting, hunks, line selection,
-unified view, in-place editing, wrapping, find) are covered in [staging.md](staging.md); this section covers the
-single-pane editor and the parts shared by both. Known pitfalls are in the "Editor" section of
-[../mygo-pitfalls.md](../mygo-pitfalls.md).
-
-### Files
-
-| File | Responsible for |
-|---|---|
-| `diff.go` | Aliases of the line-diff types in `internal/linediff` (`Align` / `AlignTrim` alignment, folding, `Words` word-level highlighting, `Hunks`, `Unified`; `Row` / `Span` / `Hunk`), which the headless diff model in `docs` shares |
-| `view.go` | `Diff` and its three layers, `Style` (all configuration supplied by the caller), rows and geometry, the caret |
-| `mount.go` | `View(d, style)`: the element a `Diff` is shown in, `Diff.Refresh`, placing the find bar and hunk bar, focus, timers, and turning mygo's key, text, pointer and scroll callbacks into `InputEvent`s |
-| `event.go`, `input.go` | `InputEvent`, and what the view itself does with one |
-| `paint.go` | Painting a frame: text, change and word highlights, selections, whitespace, carets, filler, fold bars, the overview ruler |
-| `shape.go` | `textLayout`: shaped text from mygo, kept in a field |
-| `layout.go` | `layoutCache`: shaped lines per (side, line). An edit drops the lines it changed or recolored and renumbers the ones below. At most 600 are kept (4–5 KB each; `most`), 4000 with word wrap on, where the height of the lines above the viewport comes from them |
-| `viewport.go` | `Viewport` (`Diff.Viewport()`): vertical scrolling, the scrollbar, the horizontal scrollbars (`hbar`, `hinput`), and line / row queries for the App (`VisibleLines`, `ScrollToLine`, `TopLine`, `LineTop`, `RowOf` / `LineAtRow`) |
-| `collapse.go` | `Collapse` (`Diff.Collapse()`): which unchanged runs of a diff are folded, Full-File Diff, revealing a fold step by step |
-| `hunks.go` | `HunkNav` (`Diff.HunkNav()`): the hunks, their row ranges and the current one; going to a hunk |
-| `fold.go` | `folder`: the single-pane editor's folding (fold gutter, folded ranges, clickable ellipses, Fold Imports) |
-| `edit.go` | In-place editing: buffer changes (`replace`), `Caret` / `PlaceCaret`, `revealCaret` |
-| `undo.go` | `undoLog`: grouping consecutive typing into one undo step and undoing / redoing a group; an edit that leaves the text as it was (replacing with the same text) records no step, as mygo records none |
-| `multi.go` | Multiple carets (`sel` plus `extra`): running a command once per caret (`eachCursor`) or per block of touching lines (`eachBlock`) as one undo step (`Buffer.Transact`), the selection commands (add cursor above / below, select all occurrences, expand / shrink selection, undo / redo selection…), case conversion and sort / reverse / unique lines |
-| `source.go` | Where lines come from: `SetBuffer` / `SetBuffers` take the buffers and reload only when their version moves (`text.Lines` slices the buffer's chunks instead of copying the text, so a line costs its 16-byte header); ged's own edits replace only the lines they touch (`edited`) instead of re-reading the whole document, and the key follows the buffer's version so the next frame does nothing. `flush` then carries everything that goes by line number (folds, alignment, shaped lines, wrap sums, matches) along, once per command however many carets edited |
-| `editor.go` | The single-pane editor: `NewEditor`, `SetText`, selection and other queries for the App, `Command` / `Lookup` |
-| `keys.go` | Editing commands, and `keymap` (chords, looking keys up in the bindings) |
-| `tokens.go` | Per-line tokenizer state and bracket depth, with the per-frame budget (`stateNow`) |
-| `find.go` | `Search` (`Diff.Search()`): find and replace, find in selection |
-| `occur.go` | `occurs`: other occurrences of the selected text or the word under the caret |
-| `wrap.go` | Word wrap: prefix sums of screen rows per line, with estimates for lines not yet shaped |
-| `sticky.go` | Sticky scroll |
-| `minimap.go` | Minimap |
-| `split.go` | `splitter`: the side-by-side divider |
-| `dwell.go` | `dwell`: pointer dwell for `Style.Hover` |
-| `guides.go` | Indent guides |
-| `marks.go` | Gutter change bars, squiggles, end-of-line notes (inline blame) |
-| `glide.go` | Smooth scrolling for the mouse wheel |
-| `theme.go` | `Theme` / `TokenStyle` (code colors) and `DefaultTheme` |
-| `menu.go` | Positions and actions the context menu needs: `ContextMenu` (`Diff.ContextMenu()`: `Spot` / `KeySpot` / `SetSpot` / `SpotLine`), `Run`, `CanEdit`, `HasSelection` |
-
-### How the UI configures it
-
-ged has no notion of themes. `ged.View(d, style)` builds the element once; `style` is a function `internal/ui` supplies,
-which returns the complete `ged.Style` for the moment. ged asks for it again when a signal `style` read changes and
-whenever `Diff.Refresh` is called: after input ged took, from its own timers, and by anyone who changed the `Diff` from
-outside (`gedEdView` and `gedDiffView` do it for `app`). Several calls in one event make one refresh, which settles the
-scroll position, places the bars and repaints. On ui's side the parts that don't follow state (colors, callbacks) are
-built once, and the app state a tab's editor looks at is one comparable value read on every beat (`edState`,
-`diffState`), so a beat that changed none of it doesn't refresh the editor. The style is put together from:
-
-- `gedStyleBase` (`ui/gedview.go`): the base shared by both uses — code colors (`fullCodeTheme`), the editor font, the Grove style's added/removed colors, the fold bar text ("%d unchanged lines"), and so on.
-- `gedStyle`: for diffs (`diffBaseStyle`, `diffLiveStyle`), adding diff backgrounds and added/removed colors on top of
-  the base (the VS Code style has its own set of word / line colors, blank filler and bracket coloring).
-- `gedEditorStyle` (`ui/gedfile.go`): for the single-pane editor; in the VS Code style, line numbers use VS Code's colors, brackets are colored by depth (`bracketColors`) and the minimap is on.
-- `gedFile` / `gedDiff` then fill in behavior per tab: the buffer (`Buf`), clipboard (`Copy` / `Paste`), keymap
-  (`Bindings`: `Proc.Keys().EditorBindings()` / `DiffEditBindings()`), indentation (`ReposMod.DocIndent`), whitespace
-  rendering, guides, wrapping (`MDMod.WrapOf`), sticky scroll and the find bar (`gedFindBar`). The context menu is
-  attached to the element `ged.View` returns.
-- The single-pane editor additionally has: `Intercept` (every input first: the completion list's keys), `Changed` (sync
-  back to the edit model after edits, trigger completion), `Fallback` (commands ged doesn't know), `Hover`, `Definition`
-  (⌘-click), `Changes` (change bars, from `EdMod.DocHunks`), `GutterClick` (clicking a change bar opens the peek,
-  `EdMod.TogglePeek`), `Squiggles` (`Doc.Diagnostics()`) `Notes` (inline blame, `app.BlameOf(d).Inlay`) and `Placed`
-  (called when the view has settled, so that what lies on top of it or beside it moves along).
-
-### Which tabs use it
-
-- Diffs: always the ged Diff; its headless model is Grove's `docs.DiffModel` (see [staging.md](staging.md#the-diff-view)).
-- Text tabs: always the single-pane editor. Every document with a buffer (files, history versions, the settings
-  document, search editors, terminal output text), including read-only large files (`Big`) and files of any length: an
-  unfolded single-pane editor keeps no per-line row arrays (`row(i)` is line `i`, and `HunkNav` keeps no row index), so
-  a line costs its header plus 12 bytes of tokenizer state once painted past it. Read-only tabs (history versions,
-  locked files, encodings that can't be written back, local history snapshots) use it with `Style.ReadOnly`: the caret
-  moves, selects, finds and copies as usual, and every command that would change the text, typing, paste and undo are
-  swallowed (Tab / ⇧Tab move keyboard focus instead). With the blame column open, `gedFile` leaves a left margin for it
-  and `blameColumn` lines the blocks up through `ged.Diff.Viewport().LineTop`, following the editor's scroll position
-  and row heights (`edView.geom`, set by `Style.Placed`); `blameVisible` binary-searches the first block on screen (line
-  tops never decrease) and measures only down to the column's bottom, so scrolling costs the same anywhere in the file,
-  and `git.Blame.Segments` is computed once per result. Conflict blocks are colored through `Style.LineFill`
-  (`conflictFill` in `ui/merge.go`). The hex view sets `Style.NoGutter`: no line numbers, fold marks, minimap or guides,
-  and nothing folds. When the keyboard moves the caret, `revealCaret` keeps min(5 lines, a fifth of the view) above and
-  below it (like VS Code's `cursorSurroundingLines`); a click or a caret placed from outside scrolls only as far as
-  needed. Either way the caret line is kept below the sticky lines.
-
-### Keeping the single-pane editor in sync with the edit model
-
-`gedFile` hands the `*ged.Diff` it draws with to the document as a `docs.EditorView` (`Doc.SetEditorView`, through the
-`gedEdView` adapter); `UsingEd()` is whether one has been attached. The `*ged.Diff` itself and the sync bookkeeping
-below live in ui's per-tab view state (`edView`, see [Per-tab view state](#per-tab-view-state)).
-
-The edit model (`docs/model.go`, `Doc.model`) works without a view: it keeps the selections (primary last), read-only, diagnostics, label, diff base and editor options. Positions are byte offsets stamped with the text revision they belong to (a `text.Snapshot`, or `docs.StringRev` for the text a check or language server ran on). When the buffer has moved on (formatting, undo, a language server edit, an external reload), reading them compares that revision with the current one (common prefix and suffix, compared in 64 KB blocks): offsets before the change stay, offsets after it shift, offsets inside it are clamped into the new text; a diagnostic entirely inside the changed region is dropped. So the App code that queries the caret, `Doc.GoTo` / `Doc.Select`, snippets, word completion, formatting and dropped-in text work with or without a view. Two rules keep ged and the model in sync:
-
-- On every beat, before every input and whenever ged asks for its style, `edWire.sync` → `edPull`: if the model's
-  selections differ from the last sync (`edView.sels`), the App has moved the carets; all of them are passed to ged with
-  `SetSelections` (the primary one scrolled into view).
-- After ged handles an event, `Style.Changed` → `edPush`: if ged's carets changed, `Doc.SetSelections` with all of them.
-
-Beyond that:
-
-- Multiple carets live in ged (`ged/multi.go`): the primary caret is `sel`, the others `extra`, kept sorted and merged. Typing, paste and caret-level commands run once per caret from the bottom up (`eachCursor`); each edit `replace` records moves the other carets (`change.mapPos`), and the whole command is one `Buffer.Transact`, so one undo step. Line commands (move, duplicate, delete, indent, comment, join, sort) first merge carets whose lines touch into blocks and run once per block (`eachBlock`). One-off commands (find, go to line, completion, select all, undo) leave only the primary caret first; so does Esc. ⌥-click adds a caret. Each caret keeps its own column over several ↑ / ↓ / Page Up / Page Down (`goals`), so it returns to it after passing a shorter line. Copy joins the carets' selected text one per line, and pasting as many lines as there are carets puts one line at each.
-- ged also runs the selection and line commands itself (`command.sel` and friends in `ged/multi.go`; editable Diffs too): Select All Occurrences, Add Cursor Above / Below, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection, Duplicate Selection, Use Selection for Find, Find in Selection (the find bar searches only inside it), Next / Previous Change, the case conversions and Sort / Reverse / Unique Lines.
-- Commands ged doesn't implement go through `Style.Fallback` (`edFallback`): go to line opens ":", completion, go to definition and show hover are handled directly, and Revert Change discards the hunk under the caret (`EdMod.RevertHunkAt`).
-- Visible lines, scrolling to a line, and running editor commands go through `Doc.VisibleLines` / `ScrollTo` / `Run` (`docs/edit.go`), which go to ged when it is drawn (without a view `Run` does only Undo / Redo / Select All on the buffer);
-  every place in the App goes through them. `findGed` routes find, replace and go to line to ged as well when `UsingEd`.
-- ⌘-click is `Style.Definition` (go to definition).
-
-### Completion and hover
-
-- The completion list, its documentation panel, the hover / Signature Help tip and the peek card are one layer over the
-  editor (`edPopups`, `ui/edpopup.go`), placed by `CharBox` after every beat and whenever the editor has settled
-  (`Style.Placed`). Each one is laid out in turn and avoids those before it; one with no room is hidden.
-- Typing an identifier character triggers, inside `Changed`, `edComplete` → `langclient.Mod.Complete` → `showCompletions`
-  (`app.PopupsOf(d).Compl`); `edCompletions` filters by prefix first, then by subsequence. ↑ ↓ Return Tab Esc are
-  handled in Intercept; accepting a language server's item goes through `langclient.Mod.AcceptCompletion` (its edits as one
-  `Buf.Edit`), anything else is `Doc.Select` + `Doc.Insert` (snippets are still recognized by `SnipTick`).
-- Server items are drawn by `ui/lspcompl.go` (kind mark, detail, documentation panel placed beside, above or below the list, or left out where it doesn't fit); Signature Help is a `Keyboard` tip drawn by `edSigCard` (`ui/lspsig.go`), placed so it covers neither the caret line nor the completion list.
-- When the pointer rests (`HoverDelay`), `Style.Hover` → `edHover`: the declaration from `langclient.Mod.HoverAt` plus the
-  diagnostics covering that spot (`edDiagnosticsAt`); the card stays open while the pointer is on it (`edView.out`,
-  `edPopups.overTip`).
-
-### Drawing and scrolling
-
-- Each line has a cached shaped layout (`lineLayout`); tokenization uses mygo's `lang.Tokenizer`, with the tokenizer
-  state and bracket depth recorded per line (for bracket coloring). Only the first part of a line longer than `lineMax`
-  (4000 bytes) is shaped.
-- The caret is 2 pt wide, doesn't blink, and has no timer scheduling frames. The caret's line gets a background highlight (VS Code's current line highlight), drawn even without keyboard focus.
-- Moving the caret via the keyboard scrolls only enough to make it visible (`revealCaret`).
-- You can scroll past the last line (`tail()`): when the content is taller than the view, the single-pane editor and diffs (side by side and unified) leave max(3 lines, view height minus one line) extra, so the last line can be scrolled to the top (VS Code's scrollBeyondLastLine); content that fits leaves 3 extra lines.
-- Mouse wheel (`glide.go`): a non-trackpad notch glides over with ease-out in `glideTime` 150 ms; consecutive notches chain together and the opposite direction turns around immediately. Anything else that moves the scroll position (trackpad, keys, dragging the scrollbar, being carried along by a preview) stops the glide. The trackpad still tracks your fingers directly; with "Reduce motion" on in System Settings, each notch jumps at once.
-- If there is at the same time a restored top (`wantTop`) and a caret to reveal (`want`), and the caret is already
-  within the scrolled view, it doesn't scroll further for the caret.
-- Horizontal scrolling: without word wrap, the two sides of a Side by side diff scroll sideways together, so paired lines stay lined up (`scrollX` holds one value per side, equal after every `clamp`: whichever side a scroll, key, find or drag changed since the last clamp, recorded in `Viewport.x`, sets both). How far is set by the widest line shaped so far on either side: far enough to show the end of the line that needs the most (`hreach`, from `layoutCache.widest`; when that line is edited, the range shrinks only after the frame has shaped the new text, or typing in the middle of it would scroll the view back). Each side has a horizontal scrollbar (`Viewport.hbar`, `hbarW` 10 pt) over the bottom of its text, from the text's left edge to the side's right edge (the right side and the single pane leave room for the overview ruler and minimap); the two thumbs move together, they show only while there is somewhere to scroll, fills its track while hovered or dragged, and clicking the track centers the thumb there. A press inside the splitter's hot zone goes to the splitter. Drag-selecting past the left or right edge of the side's text scrolls both sides by the overshoot on each pointer move, as dragging past the top or bottom does vertically.
-- Word wrap is in `wrap.go`, shared with the diff.
-
-### Folding
-
-Single-pane editor only (`folder` in `fold.go`):
-
-- Rule: a line ending in an opening bracket folds up to the line before the matching closing bracket; otherwise the following lines with deeper indentation are folded.
-- Edits (`folder.shift`): folds above the change stay, folds below move with it, and folds whose first line is inside a multi-line change are dropped. An edit confined to a fold's first line (typing in the folded line, where the caret sits) keeps it; then every fold's end is recomputed and folds whose first line no longer folds are dropped.
-- A folded line shows "⋯" after it; clicking it unfolds (`ellipsisAt` only knows the ones painted in the current frame, so a click where a scrolled-away one used to be places the caret). Fold arrows appear only when the pointer moves over the gutter (`foldGutterW` 16); whether a line can fold needs its tokenizer state, so while painting an arrow is drawn only once the frame's tokenizer budget has reached that line (`stateNow`), never by tokenizing up to it synchronously. A caret entering a folded range unfolds it automatically. Folding moves every caret (the extra ones of multiple carets
-  too) out of the lines it hides to the end of the folded line, merging carets that meet there (`folder.after`).
-- Commands (`folder.command`): `Fold` / `Unfold` / `ToggleFold` / `FoldAll` / `UnfoldAll` / `FoldRecursive` / `UnfoldRecursive` / `FoldSelection` / `FoldLevel1`–`9`, at the caret; `Diff.FoldImports` folds the first foldable run of imports in the first 200 lines (lines starting with import / use / from).
-- The diff's "fold unchanged lines" is a separate mechanism (`Collapse`, see [staging.md](staging.md)).
-
-### Sticky scroll
-
-`sticky.go`: at most `stickyMax` 5 lines, and no more than 1/3 of the view height when the view is short. Which lines stick to the top is supplied by the caller through `Style.Sticky` (the single-pane editor uses the outline; the diff uses `DiffStickyOutline`, one per side; the unified view uses the new side). ged only draws them and jumps there on click.
-
-### Minimap
-
-`minimap.go`. Drawn only on the single-pane editor, when `Style.Minimap` is true (`gedEditorStyle` turns it on only in the VS Code style) and the editor is at least `minimapMinW` (480) wide: `minimapW` 100 wide on the right, each line 2 points tall and each character 1 point wide. The slider for the current screen is always drawn faintly (following VS Code's `minimap.showSlider: always`), one shade darker under the pointer and another shade darker while dragging; pressing outside the slider moves it under the pointer, ready to drag. Thin bars are drawn in token colors (cached per line by text and tokenizer state).
-
-The find bar and the hunk bar lie on top of it, so a press on them goes to them, not the minimap; a drag already under way (dragging the slider, drag-selecting text or line numbers) keeps going when the pointer passes over the bars or the minimap, and releasing there ends it.
-
-When it's taller than the editor, it scrolls proportionally (when the editor reaches the bottom, so does the minimap). `geom.right` is the width reserved on the right, and the widths of the text, sticky scroll, horizontal scrolling and soft wrap are all computed from it. Tested by `TestMinimap` in the `ged` package.
-
-### Guides, brackets, whitespace
-
-- Indent guides (`guides.go`, `Style.Guides`): the block containing the caret is one shade darker. Finding that block doesn't walk the whole block every frame: with the caret on screen the walk stops at the first and last lines that can be painted, and with it off screen the block is walked once and remembered (`guides.last`) until the text, the indent width or the caret's guide column changes.
-- Bracket colorization by depth (`Style.Brackets`, supplied only in the VS Code style, with the three Light+ / Dark+ colors; ged's diff gets it in the VS Code style too): the bracket depth at the start of each line is cached together with the tokenizer state (`depths` / `stateAt`), and `walkBrackets` skips brackets inside strings and comments.
-- Whitespace rendering (`Style.Whitespace`) follows the setting.
-
-### Find and replace
-
-`find.go`:
-
-- The find bar is drawn by the caller through `Style.FindBar` (`gedFindBar`); ged handles matching, jumping to the previous / next match, and replacing one / all. Case-insensitive matching uses ASCII folding.
-- When the selection is within one line, isn't all whitespace and is no longer than `occurMax` (200 bytes), identical text elsewhere (case-sensitive) gets a background highlight (VS Code's selection highlight).
-
-### Gutter and line marks
-
-`marks.go` (drawing) and `ui/gedfile.go` (data), for the single-pane editor:
-
-- The change bars to the right of the line numbers are `Style.Changes` (`edChanges` from `EdMod.DocHunks`: green for added, blue for modified, and for deleted a red triangle at the top of the next line, `ged/marks.go`).
-- When there are changes, clicking that line's number triggers `Style.GutterClick` → `EdMod.TogglePeek`; the card is in
-  `ui/peek.go` (`peekTop` computes its top from `CharBox`); see the section on editor change bars and the peek card in
-  [staging.md](staging.md).
-- Diagnostics (`Doc.Diagnostics`, set by `SyncProblems`) are drawn as `Style.Squiggles` squiggles; inline blame (`app.BlameOf(d).Inlay`) is the faint end-of-line text of `Style.Notes`.
-
-### Keys, chords and the context menu
-
-- In single-pane mode, ged first passes keys, text and presses to `Style.Keys` (`docKeys`: Tab for snippet placeholders, ⇧⌥F and the ⌥ character that comes along with it) before handling them itself.
-- Chords (like ⌘K ⌘0) are recognized by ged's `keymap.lookup` from the keymap (the first key returns `chordPending`; single-pane editor only). Those starting with ⌘K are taken first by the menu's "Run Git Command…". A pending chord is dropped (`keymap.cancel`) by a press, typed or composed text, or the editor losing the keyboard, so the next key means itself; the wheel doesn't drop it.
-- The context menu is mygo's, filled by `edWire.menu` (tests use `shownMenu` / `chooseMenu`) and follows VS Code's
-  editor context menu down to the Command Palette: Go to Definition, Find References; Change All Occurrences, Format
-  Document; Cut, Copy, Paste; Command Palette…. As in VS Code, split, local history, Finder and Copy Path are in the
-  tab's context menu (`tabMenu`), while save, lint and blame are in the menu bar and Command Palette.
-- The editor's own commands (Go to Definition, Change All Occurrences) aren't in the menu bar registry; their keys are looked up by `edBindingOf` in the keymap's edited bindings (`EdMod.EditorBindings()`) and then `text.DefaultBindings()` (single keystrokes only, no chords).
-  When a command has several keys, the one shown in VS Code's menu is picked from `edMenuKeys` (Change All Occurrences is ⌘F2, `TestEdMenuKeys`).
-- `menu.go` reports which line and column was clicked (`ContextMenu().Spot`, or `KeySpot` when the menu is opened from the keyboard) and whether editing is possible and there is a selection; the menu itself is drawn by the caller. The diff's is `gedMenu` (see [staging.md](staging.md)).
+Grove's `internal/text` seam (wrapping mygo's buffer and editor data types) and `internal/ged` widget (used by both
+single-pane text tabs and Diff tabs, including edit-model sync, multi-caret editing, folding, minimap, sticky scroll,
+wrapping, find/replace and context menus) are documented in [ged.md](ged.md). Editor context menus (`edWire.menu`)
+follow VS Code's ordering (Go to Definition, Find References; Change All Occurrences, Format Document; Cut, Copy, Paste;
+Command Palette…), looking up displayed shortcuts from `EdMod.EditorBindings()` and `text.DefaultBindings()`
+(`edMenuKeys`).
 
 ## Search and replace
 
@@ -637,5 +405,5 @@ scaled to the window in screen pixels (`bitmap.small`, about 16 MB), unless scal
 - JPEG and lossy WebP go through `docs.ShrinkPhoto`, which averages the decoder's YCbCr planes directly. mygo's
   `DecodeBitmapScaled` converts the whole photo to RGBA first: 285 MB of allocations instead of 90 for 48 megapixels,
   which matters because the peak often stays in the footprint (see
-  [mygo-pitfalls.md](../mygo-pitfalls.md#memory-and-performance)).
+  [pitfalls.md](../pitfalls.md#memory-and-performance)).
 

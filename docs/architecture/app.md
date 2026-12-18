@@ -81,12 +81,12 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 |---|---|---|---|
 | terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `agentnotify.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
-| history | `Hist()` `HistMod` | `history.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
+| history | `Hist()` `HistMod` | `history.go`, `histload.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
 | filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treeload.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
-| editors | `Ed()` `EdMod` | `tabs.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
-| repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
+| editors | `Ed()` `EdMod` | `tabs.go`, `docload.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `held.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
+| repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `repoload.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
 | gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `NetJobs` (`Workspace.Net`) |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
 | workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`) |
@@ -96,8 +96,10 @@ and/or in an attachment on each `Repo`, and only the module's own files touch it
 | problems | `Probs()` `problems.Mod` | the package `internal/app/problems`, see [Modules as subpackages](#modules-as-subpackages) | `problems.State` (`Workspace.Probs`) |
 | langclient | `LSP()` `langclient.Mod` | the package `internal/app/langclient`, see [Modules as subpackages](#modules-as-subpackages) | `langclient.State` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 
-What stays on `App` (63 methods: the 16 accessors and 47 more, in `app.go`, `menu.go`, `frame.go`, `commands.go`, `bind.go`,
-`datadrop.go`, `splittree.go`) is the composition core: the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
+What stays on `App` (63 methods: the 16 accessors and 47 more, in core files `app.go`, `menu.go`, `frame.go`,
+`commands.go`, `bind.go`, `datadrop.go`, `splittree.go`, `process.go`, `procstate.go`, `paletteitem.go`, `rowcache.go`,
+`debounce.go`, `memtrim.go`, `probhost.go`, `langhost.go`, `probcommands.go`, `lspcommands.go`) is the composition core:
+the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
 openers that span several modules. The arch metric `methods/app.App` holds that number. Reads that only look at
 workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalChanges`, and the read accessors

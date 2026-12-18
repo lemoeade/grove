@@ -29,90 +29,108 @@ about 79 MiB of memory when idle.
 | ![Split editors](docs/screenshots/split-editors.png) | ![Terminals](docs/screenshots/terminals.png) |
 | ![Start page](docs/screenshots/start-page.png) | ![History of all repos](docs/screenshots/history-all.png) |
 
-- **Workspace**: open a `.code-workspace` file or a folder, with support for multiple windows; right-click the Dock
-  icon to open a recent workspace in a new window. Each repo gets a color,
-  used in the file tree, the Git panel, terminal tabs and the merged history to show which repo something belongs to.
-  With nothing open, the editor area shows a start page: changed files across all repos, recently opened files and
-  other worktrees, which you can open with ↑↓ ⏎. Select and drag files across repos in the file tree, undo the last
-  file operation, and press Space for a peek with the system Quick Look (images and PDFs included).
-- **Editor**: drag a tab to an edge to split the editor. Includes an outline, sticky scroll, snippets and Markdown
-  preview. The preview renders Mermaid diagrams and MathJax math (colored to match the theme, formulas drawn as
-  vectors), front matter, the HTML READMEs commonly use and remote badges; HTML with `<style>` / `style=` is drawn with
-  its grid, flex, backgrounds and borders like VS Code does. ⌥⇧⌘V opens a preview to the side: it and the editor
-  scroll together, the block with the caret is marked, double-clicking jumps back to that source line, and it follows
-  you to other Markdown tabs unless locked. Emoji shortcodes like :tada: work, and the 🔗 left of each heading copies
-  its link.
-  ⌘-click or F12 goes to a definition by name (searching every repo, with a list to pick from when there are several),
-  resting the pointer on a name shows its declaration and comment, ⇧F12 finds references in every repo, and typing
-  suggests words from the file, open files and the symbol index (⌃Space to ask).
-  Encodings such as GB18030 and Big5 are supported. Click the language in the status bar to switch it; type in the
-  menu to filter. On save, Grove can run formatters like gofmt and prettier and checks like go vet and eslint. A file
-  replaced in the preview tab reopens where you left it.
-- **Git**: stage by hunk or by line; click into an unstaged diff and type (⌘S writes the file back, ⌘F8 / ⇧⌘F8 jump
-  between changes); the collapsed-lines bars say which function or section the changes below are in; ⌥Z soft-wraps a diff;
-  resolve conflicts in the editor; and view a commit graph for one repo or the history of all repos merged by time.
-  Merge, rebase (including interactive rebase), cherry-pick, stash, worktree and submodule operations are all
-  available in the UI. Each repo's header in the Git panel has its own Pull and Push buttons and shows ahead / behind
-  commit counts. In a repo with tens of thousands of files or commits, "Optimize Repository…" in the Git menu makes refreshing
-  and the history faster by writing Git's own caches; it changes no files, commits or settings.
-  In each repo the commit box sits at the top. Normally it is a single input line; the Commit button (a paper plane,
-  whose tooltip says how many files it will commit) appears once you have typed a message. With nothing staged it
-  commits all changes, untracked files included, and its ▾ holds Commit and Push, Amend last commit and Undo Last
-  Commit. Change rows show the same file icon as the file tree, with M / A / D at the end of the row; when space runs
-  out the path shrinks first. Untracked files share the "Changes" group with unstaged changes, and group buttons
-  appear on hover. Worktrees and stashes are hidden by default: turn on "Show worktrees in the Git panel" / "Show
-  stashes in the Git panel" under Settings → Git (Stash and Pop Stash work either way).
-  With worktrees shown, each worktree is an agent's desk: one row in the Git panel with a single status mark (waiting
-  for you, running, stopped with uncommitted changes, ready to merge, has changes, idle, merged). Expand it to see what
-  it adds over the main branch, including what isn't committed yet, review it file by file (⌥J / ⌥K), or merge it into main. A collapsed worktree group shows the most urgent mark on the right of its header.
-  The "Needs you" bar at the top of the sidebar lists worktrees across all repos that are waiting for you, have
-  uncommitted changes from an agent that stopped, or are ready to merge, and previous / next jump between them. The left of the status bar sums up every repo (how many have changes,
-  how many need a push, which one is mid-merge); click it to open the Git panel.
-  Git actions that are greyed out say why ("Push (in sync with origin)", "Remove Worktree (the main worktree can't be
-  removed)"), and button tooltips show the git command they run.
-  The commit history in the right panel shows one commit per line, grouped into Today / Yesterday / This week / Last
-  week / This month / earlier months (the group header sticks to the top while scrolling). Clicking a commit expands
-  it in place, VS Code style, showing the full title, author, time, branches, message body and changed files indented
-  below it; click it again to collapse it, and several commits can stay open at once. Commits a coding agent (Claude, Codex, Copilot…) co-authored through Co-Authored-By show its name there,
-  and the filter button in the panel header (All branches, Agent commits only) can narrow the list to just those
-  commits. In a narrow panel each row
-  keeps room for the title: the time shows only the weekday in This week / Last week, branch labels show the last part
-  of the name, and long folder paths of the expanded commit drop their middle (`.agents/…/app-foo`).
-  Hovering (or selecting with the keyboard) a changed file shows Open File, Discard Changes and Stage / Unstage
-  buttons; with the list focused, Space stages / unstages and ⌘⌫ discards, acting on all selected rows.
-- **Terminals**: built on Ghostty's libghostty-vt. Each repo has its own set of terminals, with split panes. Layout
-  and output are saved when you close the window. When an agent such as claude or codex runs in a terminal, its tab
-  shows whether it is waiting for you (an amber dot: it worked for a while and stopped, rang the bell or sent a
-  notification; gone once you switch in) or running (a spinner). When the window isn't in front you also get a macOS
-  notification; click it to go to that terminal, or turn it off in Settings → Terminal. More agent commands can be
-  added in Settings.
-- **Search and navigation**: search and replace across repos. ⌘P finds files, ⇧⌘P opens the Command Palette and ⌘T
-  jumps to a symbol; ⇧⌘[ / ⇧⌘] switch to the previous / next tab, and ⌃Tab goes back to the last used tab.
-- **Language servers** (optional, off by default): turn on `gopls` (Go), `typescript-language-server` (TypeScript /
-  JavaScript), `clangd` (C, C++, Objective-C), `rust-analyzer` (Rust), `ty` (Python) or `ruff` (Python linting) under
-  Settings → Language Servers, or add a custom server for other file extensions with Add Language Server…; each row
-  expands to show its command, state and processes. `ruff` runs alongside `ty` (or a custom server for `.py`) on the
-  same Python files: both get the file, the Problems panel lists both servers' diagnostics labeled by server, Code
-  Actions (⌘.) merges their fixes, and the status bar shows "ty, ruff". Go to Definition, hover, completions, Find References (⇧F12)
-  and the outline then ask the server first (falling back to the name-based lookup when it's missing, starting or
-  slow), and its diagnostics show in the Problems panel. Completions put the server's items first, with their kind,
-  type and documentation; accepting one can add the import too, in one undo step. Typing `(` or `,` in a call, or ⇧⌘Space,
-  shows Signature Help with the current parameter highlighted. ⌘T adds the server's symbols, references are listed with
-  "N references · gopls", and files changed on disk (a branch switch, `git pull`) are passed on to the server. One
-  process serves every repo (clangd and custom servers run one per repo); a definition outside the workspace opens
-  read-only. The status bar shows the server for
-  the current file, with a spinner while it's loading, and Restart, Stop and its log in its menu. Rename Symbol (F2)
-  and Code Actions (⌘.) ask the server for edits, also from the editor's context menu: an edit that touches only one
-  open file is applied in the editor (⌘Z undoes it), anything wider opens a refactor preview that lists every changed
-  file by repo with its diff, and nothing changes until you click Apply. Open files change in the editor without being saved; other
-  files are written to disk, kept in local history and restored by "Undo Last Replace or Refactor". Entering `lsp` as a
-  language's formatter under Settings → Formatting lets the server format it. Grove doesn't install servers.
-- **Who changed what, and when**: the end of the line with the caret and the status bar show its author and time
-  (hover or click for the commit), ⌃⌘B shows them for every line, and View File History lists a file's commits and saved versions by time.
-- **Local history**: every save keeps a snapshot, so you can recover content you changed or deleted by mistake.
-- **Other**: English and Chinese UI, light and dark themes, and customizable shortcuts. The UI is in English by
-  default; choose Chinese under Settings → Language → Interface language (installs from before English became the
+### Workspace and file tree
+
+- Open a `.code-workspace` file or a folder, with multiple windows and recent workspaces on the Dock icon menu.
+- Each repo gets a color used across the file tree, Git panel, terminal tabs, start page and merged history.
+- With no tabs open, the editor area shows a keyboard-navigable start page (`↑↓ ⏎`) of changed files across all repos,
+  recently opened files and other worktrees.
+- Multi-select and drag files across repos in the file tree, undo the last file operation (`⌘Z`), and press `Space` to
+  peek with macOS Quick Look (images and PDFs included).
+
+### Git review and staging
+
+- Every repo appears in the Git panel with its own Pull / Push buttons, ahead / behind counts, and a status bar summary
+  across all repos (click to open the Git panel). Untracked files share the "Changes" group with unstaged changes.
+- **Editable diffs**: click into the right side of an unstaged, untracked or conflicted diff and type directly (`⌘S`
+  saves, `⌘F8` / `⇧⌘F8` jump between changes, `⌥Z` toggles soft wrap, collapsed-lines bars show the enclosing
+  function). Stage, unstage or discard by hunk or by selected lines, or act on selected change rows from the keyboard
+  (`Space` stages / unstages, `⌘⌫` discards).
+- **Commit box**: sits at the top of each repo as a single input line; once you type a message, the Commit button shows
+  how many files it will commit (when nothing is staged, it commits all changes including untracked files), with `▾` for
+  Commit and Push, Amend Last Commit and Undo Last Commit.
+- Resolve merge conflicts in the editor, and run merge, rebase (including interactive rebase), cherry-pick, Stash,
+  worktree and submodule operations from the UI. Worktrees and stashes in the Git panel are hidden by default and can be
+  enabled under Settings → Git (Stash and Pop Stash work either way).
+- In large repos with tens of thousands of files or commits, **Optimize Repository…** (Git menu) writes Git's commit
+  graph and untracked cache to speed up status and history without changing files, commits or settings.
+- Disabled Git actions explain why in their tooltips, and button tooltips show the `git` command they run.
+
+### Worktrees and coding agents
+
+- With worktrees shown in the Git panel, each linked worktree acts as an agent's desk with a single status mark (waiting
+  for you, running, stopped with uncommitted changes, ready to merge, has changes, idle, merged); collapsed worktree
+  groups show the most urgent mark in their header.
+- Expand a worktree to see everything it adds over the main branch — committed and uncommitted changes together — review
+  it file by file (`⌥J` / `⌥K`), or merge it into main.
+- The **"Needs you"** bar at the top of the sidebar lists worktrees across all repos that are waiting for you, have
+  uncommitted changes from an agent that stopped, or are ready to merge, with previous / next navigation.
+- Terminal tabs running agents such as `claude` or `codex` (more commands can be added in Settings) show an amber dot
+  when waiting for you (after working and stopping, ringing the bell, or sending a notification) and a spinner while
+  running. When Grove isn't in front, macOS sends a notification that jumps straight to that terminal on click (toggle
+  in Settings → Terminal).
+
+### Commit history, blame and local history
+
+- The right panel shows a commit graph for the current repo or an **All Repositories** timeline merged by time, grouped
+  into sticky date sections (Today, Yesterday, This week, Last week, This month, earlier months).
+- Click a commit to expand it inline (several can stay open at once) for its full message, metadata and changed files.
+  Commits co-authored by coding agents via `Co-Authored-By` show the agent name and can be filtered with **Agent commits
+  only** alongside **All branches**.
+- **Blame**: the end of the caret line and the status bar show the line's author and time (hover for the commit card,
+  click to locate it in history), and `⌃⌘B` opens the full blame column.
+- **Local history**: every save keeps a snapshot. **View File History** interleaves a file's Git commits and saved
+  snapshots by time, and deleted files can be recovered from the Command Palette.
+
+### Editor, Markdown and search
+
+- Drag tabs to an edge (or press `⌘\` / `⌥⌘\`) to split the editor area, and `⇧⌘\` to open a mirror tab of the same
+  file. Replaced preview tabs reopen where you left off.
+- Search and replace across all repos (`⇧⌘F` / `⇧⌘H`). Use `⌘P` for Quick Open, `⇧⌘P` for the Command Palette, `⌘T` for
+  workspace symbols, `⇧⌘[` / `⇧⌘]` for adjacent tabs, and `⌃Tab` for the previously used tab.
+- Includes an outline, sticky scroll, snippets, automatic indentation matching ("Match the file"), legacy encodings
+  (GB18030, Big5, Shift-JIS, EUC-KR, UTF-16…), a filterable language switcher in the status bar, and formatters (`gofmt`,
+  `prettier`, or `lsp`) and check commands (`go vet`, `eslint`, `ruff`) on save.
+- **Name-based navigation** (works with no language server): `⌘`-click or `F12` goes to a definition across all repos,
+  hovering shows its declaration and comment, `⇧F12` finds references, and typing suggests words from open files and the
+  symbol index (`⌃Space` to trigger).
+- **Markdown preview** (`⇧⌘V`, or `⌥⇧⌘V` for a synced side-by-side preview with caret tracking, double-click back to
+  source, heading `🔗` link copy and optional lock): renders Mermaid diagrams, vector MathJax formulas, front matter,
+  emoji shortcodes (`:tada:`), remote badges, and styled HTML (`<style>` / `style=` grid, flex, tables, `<details>`,
+  `<picture>`).
+
+### Terminals
+
+- Built on Ghostty's `libghostty-vt`. Each repo has its own terminal tabs with split panes, `⌘`-click file and URL
+  links, and saved layout and scrollback when the window closes.
+- An optional background process (`termd`, under Settings → Terminal) keeps terminal shells running after you close the
+  window and reattaches when you reopen the workspace.
+
+### Language servers (optional)
+
+- Off by default under **Settings → Language Servers** (Grove never installs servers). Built-in support covers `gopls`
+  (Go), `typescript-language-server` (TypeScript / JavaScript), `clangd` (C, C++, Objective-C), `rust-analyzer` (Rust),
+  `ty` (Python) and `ruff` (Python linting), plus **Add Language Server…** for custom servers by file extension.
+- `ruff` runs as an additional server alongside `ty` (or a custom Python server): both stay synced, the Problems panel
+  lists diagnostics labeled by server, `⌘.` Code Actions merges fixes from both, and the status bar shows `"ty, ruff"`.
+- When ready, language servers answer Go to Definition, hover, completions (with kind, type, docs and auto-imports in
+  one undo step), Signature Help (`⇧⌘Space`, or typing `(` / `,`), outline, `⌘T` workspace symbols and Find References
+  (`⇧F12`), falling back to name-based lookup when off, starting or slow. Definitions outside the workspace open
+  read-only; files changed on disk (branch switch, `git pull`) are forwarded to the server.
+- **Rename Symbol** (`F2`) and **Code Actions** (`⌘.`) apply single-file edits directly in the open editor (`⌘Z` to
+  undo) and open a multi-repo **refactor preview** for wider changes — nothing changes until you click **Apply**. Open
+  files update in the editor without saving; other files are written atomically to disk, recorded in local history and
+  restorable via **Undo Last Replace or Refactor…**. Setting a language's formatter to `lsp` under Settings → Formatting
+  formats through its server.
+- One shared server process serves every repo (`clangd` and custom servers run one process per repo). The status bar
+  shows the active server, loading progress, and a menu to restart, stop or view its log.
+
+### Appearance and language
+
+- English (default) and Chinese UI (Settings → Language → Interface language; installs from before English became the
   default keep Chinese).
+- VS Code (default) and Grove visual styles, light and dark themes, UI zoom (`⌘=` / `⌘-` / `⌘0`), and customizable
+  shortcuts (Settings → Shortcuts).
 
 ## Installing
 
@@ -165,34 +183,37 @@ auto-updates, signing and DMG packaging.
 
 ## Usage
 
-Press ⌘O to open a folder or a `.code-workspace` file, or run `open -a Grove <path>` from the command line.
-⌘1–9 jumps to the repo with that number, ⌘J shows or hides the terminal, and ⇧⌘J maximizes the bottom panel over the
-editor area (press it again, or double-click the blank part of the panel's header, to restore).
+Press `⌘O` to open a folder or a `.code-workspace` file, or run `open -a Grove <path>` from the command line.
+`⌘1–9` jumps to the repo with that number, `⌘J` shows or hides the terminal, and `⇧⌘J` maximizes the bottom panel over
+the editor area (press it again, or double-click the blank part of the panel's header, to restore).
 See [docs/shortcuts.md](docs/shortcuts.md) for the full shortcut list.
 
 Settings and sessions are saved in `~/Library/Application Support/Grove/`, logs in `~/Library/Logs/Grove/`.
 
 ## Known limitations
 
-- Language servers are off by default and Grove never installs them. The built-ins were checked against the real
-  servers (gopls 0.21.1, Apple clangd 21, typescript-language-server 6.1.0 with TypeScript 6.0.3, rust-analyzer 1.90.0,
-  ty 0.0.112, ruff 0.17.6). A server runs with the repository's files and config: `typescript-language-server` runs the
-  TypeScript in the first repository's `node_modules` (code from the repository), `rust-analyzer` runs cargo, and a
-  repository's `rust-toolchain.toml` can make rustup run a program it chooses; a custom server runs its command as
-  written. Turn them on only for repositories you trust. `typescript-language-server` needs TypeScript 6 or earlier (TypeScript 7 has no
-  `tsserver.js`), and its workspace symbols only search the project of the most recently opened file. `ty` doesn't
-  format: Python formatting uses the ruff command line (Settings → Formatting), or `ruff server` when it is on and the
-  setting says `lsp`. `ruff` is an additional server: it only adds diagnostics, Code Actions and formatting, while hover,
-  Go to Definition, completions, rename and the rest still come from `ty` (ruff's own hover on `noqa` codes isn't
-  shown); while it serves a file, the built-in `ruff check` linter doesn't run for that file (a linter command you set
-  yourself still does), and while `ty` is on it leaves syntax errors to `ty`. Only built-ins can be additional servers. clangd has no background
-  index, so its Find References and rename only see open files; rust-analyzer's rename can miss uses inside macro calls
-  such as `println!`, which the refactor preview shows. Custom servers come only from your own settings, never from a
-  workspace file or a repository. Without a server, lookups work by name (outline, symbol index and text search),
-  without understanding types or scopes, so identically named symbols get mixed together. Rename Symbol, Code Actions
-  and `lsp` formatting need a server. Edits that create, rename or delete files are refused, server commands run only
-  from a short allow-list (none for `gopls` or custom servers), and there is no range or on-type formatting.
-- Made and tested for macOS on Apple Silicon; the Linux and Windows builds are previews. No plugin system.
+- **Language server trust**: servers run against repository files and configuration — `typescript-language-server`
+  executes `node_modules/typescript/lib/tsserver.js` from the first repository, `rust-analyzer` runs `cargo` (and an
+  absolute `path` in `rust-toolchain.toml` can make `rustup` run a program chosen by the repository), and custom servers
+  run their command as written. Enable language servers only for repositories you trust. Custom servers come only from
+  your own settings, never from a `.code-workspace` file or a repository.
+- **Per-server constraints** (verified against `gopls` 0.21.1, Apple `clangd` 21, `typescript-language-server` 6.1.0
+  with TypeScript 6.0.3, `rust-analyzer` 1.90.0, `ty` 0.0.112 and `ruff` 0.17.6):
+  - `typescript-language-server` requires TypeScript 6 or earlier (TypeScript 7 has no `tsserver.js`), and its workspace
+    symbols search only the project of the most recently opened file.
+  - `clangd` runs without a background index, so Find References and Rename Symbol only see open files.
+  - `rust-analyzer` rename can miss uses inside macro calls such as `println!` (visible in the refactor preview).
+  - `ty` doesn't format; Python formatting uses the `ruff` command line or `ruff server` when `lsp` is set. `ruff` is
+    an additional server (only built-ins can be additional): it adds diagnostics, Code Actions and formatting, skips the
+    built-in `ruff check` linter on files it serves (user-configured linter commands still run), and leaves hover (no
+    `noqa` hover), Go to Definition, completions, rename and (while `ty` is on) syntax errors to `ty`.
+- **Server edit boundaries**: edits that create, rename or delete files are refused; server commands run only from a
+  short allow-list (none for `gopls`, `rust-analyzer`, `ty`, `ruff` or custom servers); there is no range or on-type
+  formatting.
+- **Without a language server**: navigation and completion work by name without understanding types or scopes, so
+  identically named symbols mix together. Rename Symbol, Code Actions and `lsp` formatting require a language server.
+- **Platform and plugins**: designed and tested for macOS on Apple Silicon (macOS 13+); Linux and Windows builds are
+  previews. No plugin system.
 
 ## Development
 

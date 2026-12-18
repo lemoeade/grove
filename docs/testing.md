@@ -2,23 +2,18 @@
 
 ## Before committing
 
-Run from the repo root:
+Run the standard verification commands from the repo root (full build, live-reload, screenshot, benchmark and
+`WORKBENCH_*` flags live in [AGENTS.md](../AGENTS.md#commands)):
 
 ```sh
 GOTOOLCHAIN=auto go vet ./...
-GOTOOLCHAIN=auto go test -count=1 ./...   # two to three minutes on an idle machine: internal/ui and internal/app take about two minutes each, in parallel
-GOTOOLCHAIN=auto go test -race -timeout 30m ./...   # UI tests also run under -race; 10–15 minutes, nearly all internal/ui,
-                                                    # so raise go test's default 10-minute per-package timeout
-WORKBENCH_TEST_WS=<.code-workspace or directory> GOTOOLCHAIN=auto go test ./...   # adds the read-only tests against a real workspace (they skip when unset)
-mkdir -p <dir> && WORKBENCH_SHOT=<dir> GOTOOLCHAIN=auto go test -run 'TestScreenshot|TestAboutView' -v ./internal/ui/   # screenshots; copy the ones to update into docs/screenshots/
-GOTOOLCHAIN=auto go test -run TestCatalog ./internal/i18n/   # after changing UI text, first collect zh-CN.json with -update, then add translations to en.json
-GOTOOLCHAIN=auto go test -run '^$' -bench . -benchtime 20x ./internal/search/ ./internal/fuzzy/   # search / fuzzy-match speed
-GOTOOLCHAIN=auto go tool mygo build -skip-dmg -skip-notarize -sign -
-WORKBENCH_STATE=<dir> WORKBENCH_LOGS=<dir> GOTOOLCHAIN=auto go tool mygo dev -background -sign -   # live reload: saving Go code rebuilds and relaunches "Grove Dev" (in .mygo/dev); -background makes it start in the background each time instead of coming to the front; Ctrl+C stops it. Always set WORKBENCH_STATE so your everyday state is left alone
-open -n -g -a build/darwin-arm64/Grove.app --env WORKBENCH_STATE=<dir> --env WORKBENCH_LOGS=<dir>   # after 30 seconds, footprint -p <pid> --noCategories -f bytes, then kill only that pid
-open -n -g -a build/darwin-arm64/Grove.app --env WORKBENCH_STATE=<dir> --env "WORKBENCH_ALLOPEN=async def"   # "everything open" memory (two diffs, search, the current repo's terminals all started)
-open -n -a build/darwin-arm64/Grove.app --env WORKBENCH_STATE=<dir> --env WORKBENCH_FOCUS=editor   # memory with focus (editor or terminal; check with lsappinfo front that it is frontmost); add -g for without focus; --env WORKBENCH_CARET_REST=off to compare with a caret that never rests
+GOTOOLCHAIN=auto go test -count=1 ./...               # ~2–3 min on an idle machine
+GOTOOLCHAIN=auto go test -race -timeout 30m ./...     # ~10–15 min (mostly internal/ui; raises default 10m cap)
+GOTOOLCHAIN=auto go test -run TestCatalog ./internal/i18n/      # run with -update after UI copy edits, then fill en.json
+GOTOOLCHAIN=auto go test -run TestShortcutDoc ./internal/app/   # run with -update after shortcut edits
 ```
+
+Set `WORKBENCH_TEST_WS=<.code-workspace or directory>` to include the read-only real-workspace tests.
 
 **README screenshots** (light, gitbar, history-all, history-graph, split-editors, terminals, start-page) render the
 English interface with English sample repos and the author "Alex Chen" (`shotEnglish` / `shotAuthor` in
@@ -37,7 +32,7 @@ shortcuts in a real window) needs manual testing; say in the PR what you tested 
 After a behavior change, update README.md and README.zh-CN.md (features, shortcuts), the "## Unreleased" section of
 `CHANGELOG.md`, `docs/architecture.md` or the matching page under `docs/architecture/`, and `docs/shortcuts.md`
 (`go test -run TestShortcutDoc ./internal/app/ -update`). Record newly hit problems in
-[mygo-pitfalls.md](mygo-pitfalls.md).
+[pitfalls.md](pitfalls.md).
 
 ### Flaky tests
 
@@ -160,10 +155,39 @@ test can't reach the real Trash or system panels by accident; a test that needs 
   words like "Worktrees" that would collide with those in the sidebar and right panel (the Tester finds elements by text, and
   `HasText` matches substrings). Tests that need the start page set it back to `false` after `newUI` and restore it with
   `t.Cleanup`.
-- For the English UI use `i18n.Set("en")` + `Tester.SetLocale(i18n.Locale())`; `TestEnglishUI` checks that the main
-  window, context menus and the Command Palette contain no Chinese.
-- Things to watch out for when writing Tester tests are in the "Testing and Tester" section of
-  [mygo-pitfalls.md](mygo-pitfalls.md).
+- For the English UI use `i18n.Set("en")` + `Tester.SetLocale(i18n.Locale())` (with `t.Cleanup(func() { i18n.Set("") })`);
+  `TestEnglishUI` checks that the main window, context menus and the Command Palette contain no Chinese.
+
+#### Tester gotchas
+
+- **Initial state**: `ui.NewTester` draws the first frame immediately on creation, using whatever is already in
+  `state.json`. To start with a closed bottom bar or `/bin/sh`, write `state.json` *before* `newUI` (`termState` /
+  `setBar`); changing `a.W.Shared` / `a.W.Lay` afterwards is too late. When testing session tab restoration with a raw
+  `app.New`, call `a.Start()` explicitly.
+- **Queue and dialogs**: `testutil.NewQueue` holds 256 callbacks and drains only via `wait` / `Drain`, so never loop on
+  `a.W.Update` on the test goroutine. After `a.Ask` or closing a dialog (`Dismiss` / `Cancel` / click), run `tt.Frame()`
+  once before looking for dialog text or sending keys underneath. Check toasts with `tt.HasText` in UI tests (a beat
+  empties `a.Ws.Toast`; only `app` tests read it directly).
+- **Finding and clicking elements**:
+  - `Find` requires exact text and searches top-most overlays first; `HasText` matches substrings. `Spans` runs match
+    only by `Label`, not text; `wui.Toggle` appears as `wui.RoleToggleButton` in `accessTree`.
+  - `Click` hits the element's center: a standalone link paragraph in Markdown spans the whole column, so clicking its
+    center misses the link — wrap test links mid-sentence (e.g. `去看[另一篇](other.md)吧`).
+  - For list cells whose `RowLabel` sits on the outer cell while an inner row or search field handles clicks, use
+    `clickRow` / `rightClickRow` / `mustClickRow` / `mustRightClickRow` (`clickrow_test.go`).
+  - `view.files` (`⇧⌘E`) toggles the sidebar; to guarantee Files is open, call `a.Ed().ShowSidebar(workspace.ModeFiles)`
+    + `a.Tree().EnsureFiles(r)`.
+- **Pixels, timers and real windows**:
+  - `tt.Frame()` runs layout only; `tt.Image()` rasterizes. Don't count `Tester` frames as wall-clock time (1,800 frames
+    finish in < 1 s). Compare colors with `inkDist` tolerance (the soft backdrop is a gradient), use `inkRunsOver(…, 20)`
+    for faint fills, and set `Backdrop: "flat"` + dark mode for clean geometry measurements (`TestCardGeometry`).
+  - Wait for a probe event (`probe`) before asserting "watcher should not fire", and wait for search result text rather
+    than `Done` alone (150 ms debounce). Don't run real `go vet` / `tsc` / `cargo` in tests — use tiny shell commands or
+    temp scripts with `Settings.Shell = "/bin/sh"`.
+  - Native AppKit drag sessions cannot run in `Tester`; test `App.DropOnDoc` / `DropOnTerm` directly. On real windows,
+    unsaved tabs block `SIGTERM` (confirm temp `WORKBENCH_STATE`, then `kill -9` only your own PID), and ad hoc builds
+    hang on unapproved removable volumes (use an internal-disk clone).
+- Other non-obvious mygo / Git / macOS traps live in [pitfalls.md](pitfalls.md).
 
 ### Multiple repos
 
@@ -185,13 +209,14 @@ notices when a UI change breaks them: run them after changing the window's layou
 
 ### Caret and memory
 
-- Measure real-window memory the way AGENTS.md describes: with a separate `WORKBENCH_STATE`, and with local clones of
-  the workspace's repos as the test workspace. To rule out the shell's influence, use `/bin/cat` as the terminal shell.
-  Measure without focus / with focus for 30 s / with focus for 90 s separately, recording `footprint` + `ps -o time`
-  every 5 seconds and frame counts with `MYGO_FRAME_STATS=all`.
-- Before a release, measure four scenarios: idle, everything open, editor focused for 90 s, terminal focused for 90 s.
-  Check the launch peak separately with categorized footprint samples every 0.3 s. Don't turn on `WORKBENCH_CAPTURE`
-  while measuring.
+Follow the measurement rules in
+[AGENTS.md](../AGENTS.md#single-instance-real-windows-and-measuring-memory) (separate `WORKBENCH_STATE`, internal-disk
+local clones, fixed `window-state.json`, no `WORKBENCH_CAPTURE`; use `/bin/cat` as the shell to isolate shell memory):
+
+- Measure without focus, with focus for 30 s, and with focus for 90 s separately, sampling `footprint` + `ps -o time`
+  every 5 s with `MYGO_FRAME_STATS=all`.
+- Before a release, measure four scenarios (idle, everything open, editor focused 90 s, terminal focused 90 s) plus the
+  launch peak with categorized `footprint` samples every 0.3 s.
 
 ### Git
 

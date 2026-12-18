@@ -8,17 +8,21 @@ for, and the conventions to follow when changing code. Details of each subsystem
 ## Layers
 
 ```
-cmd/workbench ─► internal/ui ─► internal/app ─► logic packages internal/{repo, git, files, docs, workspace, search, globs,
-(three windows,     (builds      (state machine,     fuzzy, watch, graph, outline, history, askpass, termd,
- single instance,    widgets,     command registry,  tasks, snippets, render, fonts, highlight,
-                                                     textenc, langserver, lsp}
- logging, subcommand draws,       UI interaction     (build no widgets; docs, render, etc. use mygo types)
- entry points,       handles      state)
- auto-update wiring) events)
-      │                  ├─► widget packages internal/{ged, gmd} (do their own layout, drawing and input; gmd uses css)
-      │                  └─► types and pure functions of the logic packages (no IO), internal/{mdprep, appicon}
-      └─► internal/{workspace, render, fonts, askpass, termd, version, crash, appicon}, mygo's ui (wiring)
-                                internal/i18n (string catalog, used by every layer)
+cmd/workbench ─► internal/ui (+ uikit) ─► internal/app (+ app/{problems, langclient})
+(three windows,    (builds widgets,         (state machine, module facades, command registry,
+ single instance,   draws, handles           UI interaction state)
+ logging, subcmd    events)                       │
+ entry points,         │                          ▼
+ auto-update)          ├─► widget packages: internal/{ged, gmd} (gmd uses internal/css)
+      │                └─► logic & leaf types / pure functions (no IO), internal/{mdprep, appicon}
+      │                                           │
+      │                                           ▼
+      │                logic packages: internal/{repo, git, files, docs, workspace, search, globs,
+      │                  fuzzy, watch, graph, linediff, outline, highlight, history, askpass,
+      │                  termd, tasks, snippets, render, fonts, lsp}
+      │                leaf seams: internal/{core, text, textenc, shellrun, safefile, langserver,
+      │                  keys, peer, emoji, i18n}
+      └─► internal/{workspace, render, fonts, askpass, termd, version, crash, appicon}, mygo ui
 ```
 
 Dependencies point left to right, with no cycles (Go wouldn't allow them anyway).
@@ -122,6 +126,11 @@ Besides `app` / `ui`, it uses directly:
   `Workspace` and/or an attachment on each repository (`Workspace.Term`, `PanelOf(r)`, …) that only its own files touch; the rest of `app` goes
   through its methods. Each module registers its commands from its own file, and after a repository refresh the modules'
   hooks run in a fixed order (`afterRefresh` in `watch.go`).
+- The main thread never runs git or walks folders. Synchronous disk reads are restricted to three bounded single-file
+  cases: hover declaration lookup (`app/langclient/hover.go`, capped at `hoverMaxFile` 1 MB), conflict-marker counting on
+  "Mark as Resolved" (only when the file isn't open — otherwise read in the background), and replace / replace preview
+  (capped at the search file-size limit, where open buffers must be edited on the main thread). All other disk reads run
+  in background goroutines.
 
 For details (what is in `Window` and `Workspace`, modules, frame phases, dialogs, focus requests, the command registry,
 multiple windows), see [App, commands and windows](architecture/app.md).
@@ -130,21 +139,21 @@ multiple windows), see [App, commands and windows](architecture/app.md).
 
 | Document | Contents |
 |---|---|
-| [App, commands and windows](architecture/app.md) | `App` (`Window` / `Workspace`), modules, frame phases, the dialog stack, focus requests, `switchTo`; the command registry and the menus, shortcuts and palette generated from it; custom shortcuts; multiple windows, startup, closing windows and quitting, the settings and About windows, versions, auto-update |
-| [The UI layer](architecture/ui.md) | How state reaches the screen (beats, reading state, when a window is rebuilt, lists), what a view function takes (state, callbacks, small consumer interfaces; composition keeps `*app.App`), ui's view state (`winState` / `wsView`), reporting back to `app`, `uikit`, why ui is one package, the source-scanning checks |
-| [Workspaces, settings, sessions and the state file](architecture/state.md) | `.code-workspace` files and plain folders, `Settings`, per-workspace `Session`, the state folder, the state.json format and migrations |
-| [Git](architecture/git.md) | All repositories visible at once, the Git sidebar, merged history; reads and refreshing, the write-command queue, credentials, conflicts, operations in progress, branches / tags / remotes, history, the commit graph, worktrees, submodules, interactive rebase, cloning, remote web pages, plain folders |
-| [Diff and staging](architecture/staging.md) | Staging / unstaging / discarding by hunk and by line and how patches are assembled; the Diff tab drawn by ged and its headless model (`docs.DiffModel`, `internal/linediff`); the layers and view of the ged Diff, editing in place; the editor change bar (`docs.HunkTracker`) and peek card |
-| [File watching and the file tree](architecture/files.md) | One watcher per repository and its two kinds of hints; the file tree model (`git ls-files`, incremental updates, lazily read ignored files, compact folders), interaction and appearance |
-| [Context menus and button menus](architecture/menus.md) | Unified mygo `PopoverMenus` across every window, the thin `ui/gmenu.go` adapter (separator tidying, `whyItem`), `ged` context menu handoff, frosted glass for other overlays |
-| [Editor, search and local history](architecture/editor.md) | Documents and tabs (`Doc` / shared Document, payloads, attachments), the edit model, large files, encodings, saving, formatting, outline and sticky scroll, navigation, editor groups; Grove's own editor widget `ged` (the single-pane editor used by every text tab, and the shared parts); cross-repository search and replace; local history |
-| [Markdown rendering](architecture/markdown.md) | Preprocessing in `mdprep`, layout and drawing in `gmd`, cascading in `css`, emoji shortcodes, Mermaid and math (`render`), side-by-side preview and scroll sync |
-| [Language servers](architecture/lsp.md) | Optional `gopls` / `typescript-language-server` / `clangd` / `rust-analyzer` / `ty` / `ruff` and custom servers added by extension in Settings, for Go to Definition, hover, diagnostics, completion, Signature Help, outline and workspace symbols, Find References, Rename Symbol, Code Actions and `lsp` formatting: the validated write path, refactor preview, undo and the `workspace/applyEdit` gate, one shared `lsp.Manager`, one process for every repository (one per repository for clangd and custom servers), `Resolve` precedence and the effective set, a primary server plus additional ones (ruff next to ty) on one file, cleanup of orphaned server processes, lifecycle, incremental document sync, watched files, progress, fallbacks and staleness rules, no network and no repository writes by the servers themselves, the settings page and status bar item, the fake server for tests |
-| [Terminal](architecture/terminal.md) | Tabs and splits, tasks, agent status, saving scrollback, the termd background process |
-| [Appearance, language and shortcuts](architecture/look.md) | Window backdrop, materials and colors, the app icon, Chinese and English, shortcut dispatch domains |
+| [App, commands and windows](architecture/app.md) | `App` (`Window` / `Workspace`), modules and subpackages, frame phases, the dialog stack, focus requests, `switchTo`; the command registry, menus, shortcuts and palette; custom shortcuts; multiple windows, startup, closing and quitting, Settings / About windows, versions, auto-update |
+| [The UI layer](architecture/ui.md) | How state reaches the screen (beats, reading state, when a window is rebuilt, lists), what a view function takes (state, callbacks, small consumer interfaces; composition keeps `*app.App`), view state (`winState` / `wsView`), context and button menus (`PopoverMenus`, `ui/gmenu.go`), reporting back to `app`, `uikit`, package layout and UI tests |
+| [Workspaces, settings, sessions and the state file](architecture/state.md) | `.code-workspace` files and plain folders, `Settings`, per-workspace `Session`, the state folder, the `state.json` schema and migrations |
+| [Git](architecture/git.md) | All repositories visible at once, the Git panel, merged history; reads and refreshing, the write-command queue, credentials, conflicts, operations in progress, branches / tags / remotes, history, blame, the commit graph, worktrees, submodules, interactive rebase, cloning, remote web pages, plain folders |
+| [Diff and staging](architecture/staging.md) | Diff tabs and `docs.DiffModel`; staging / unstaging / discarding by hunk and by line and patch assembly; seamless in-place diff editing (`EditDoc` / `LiveDocs`); the editor change bar (`docs.HunkTracker`) and peek card |
+| [Editor and diff widget](architecture/ged.md) | The `internal/text` seam, `internal/linediff` alignment / folding / word diff, `ged.Diff`'s three layers and components (serving both Diff tabs and single-pane text tabs), UI configuration and edit-model sync, rendering / scrolling / wrapping, editing / multi-caret / folding / find / context menu |
+| [File watching and the file tree](architecture/files.md) | One watcher per repository and its two kinds of hints; the file tree model (`git ls-files`, incremental updates, lazily read ignored files, compact folders), interaction, Open Editors and appearance |
+| [Editor, search and local history](architecture/editor.md) | Documents and tabs (`Doc` / shared `Document`, payloads, attachments, decoded images), file sizes, encodings, atomic saving, formatting and linting, outline and sticky scroll, navigation and Command Palette, editor groups, cross-repository search and replace, local history |
+| [Markdown rendering](architecture/markdown.md) | Preprocessing in `mdprep` and `emoji`, layout and drawing in `gmd`, cascading in `css`, Mermaid and MathJax (`render`), side-by-side preview and scroll sync |
+| [Language features and language servers](architecture/lsp.md) | `internal/app/langclient` and `internal/lsp`: built-in servers (`gopls`, `typescript-language-server`, `clangd`, `rust-analyzer`, `ty`, `ruff`) and trust boundaries, custom servers, primary + additional servers, orphan cleanup, lifecycle and document sync, editor features and name-based fallbacks, validated write operations / refactor preview / `workspace/applyEdit` gate, settings and status bar |
+| [Terminal](architecture/terminal.md) | Tabs and splits, tasks, agent status and notifications, saving scrollback, the `termd` background process |
+| [Appearance and localization](architecture/look.md) | VS Code and Grove visual styles, window backdrops, frosted-glass overlays (`ui/frost.go`), accent colors and list selection, UI zoom, the app icon, Chinese and English localization |
 
-Other documents: [testing](testing.md), [releasing](release.md), [shortcut table](shortcuts.md), [terms](terms.md),
-[pitfalls](mygo-pitfalls.md).
+Other documents: [product scope](product.md), [testing](testing.md), [releasing](release.md), [shortcut table](shortcuts.md),
+[terms](terms.md), [pitfalls](pitfalls.md).
 
 ## Directories
 
@@ -159,13 +168,13 @@ Other documents: [testing](testing.md), [releasing](release.md), [shortcut table
 | `internal/app/langclient/` | The language features of the editor, moved out of `app` into their own package: completion, hover, Go to Definition, Find References, Rename Symbol, Code Actions, formatting, Signature Help, symbols and snippets, asking a language server first and falling back to what works without one (names, words, external commands). It imports neither `app` nor `ui`; what it needs from the window comes through `langclient.Host`, which `app/langhost.go` implements. See [app.md](architecture/app.md#modules-as-subpackages) and [lsp.md](architecture/lsp.md) |
 | `internal/shellrun/` | Runs a formatter or linter command through the login shell (`Run`: stdin, timeout, cancellation, missing command), and quotes arguments for it (`Quote`); `Off` (`"-"`) is the "turned off" command value. `SetProcGroup` / `HideConsole` set up every child process Grove starts (process group and cancellation; no console window on Windows) |
 | `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
-| `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout, when a window is rebuilt), `live.go` (following `app` state: beats, `read`, `when`, `bound`, focus and list requests), `winstate.go` (ui's per-window and per-workspace view state, `winOf` / `wsOf`), `acts.go` (shared consumer interfaces), `titlebar.go`, `sidebar.go` (the sidebar's pages), `filetree.go` (the file tree; `treerow.go` its rows, `treesticky.go` the pinned ones, `treetip.go`, `treedrop.go`), `gitbar.go` (the Git panel: the list, change rows; `githeader.go` section headers and the in-progress banner, `commitbox.go`, `gitstash.go`, `worktrees.go` / `wtrows.go`), `rowparts.go` (pieces shared by the rows of the file tree, the Git panel and history), `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (editor groups; `split.go`, `tabstrip.go`, `tabkind.go` what each kind of tab shows, `tabview.go` per-tab view state), `gedfile.go` / `edpopup.go` / `gedfind.go` (the editor: wiring, popups, find bar), `gedview.go` / `difftab.go` (Diffs), `mdpreview.go` and the other `md*.go` (Markdown preview), `history.go` / `histlist.go` / `graph.go` (right panel), `bottom.go` (terminal / output / problems), `statusbar.go` / `statusdoc.go` (status bar; the latter holds the items for the current tab and the language / indentation / line ending / encoding menus), `palette.go`, `dialogs.go` / `dialogframe.go`, `menus.go` / `gmenu.go` (context menus and their adapter), `settings.go` / `about.go` (the two small windows), `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` / `look.go` / `frost.go` |
+| `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout, when a window is rebuilt), `panelfit.go`, `live.go` (following `app` state: beats, `read`, `when`, `bound`, focus and list requests), `winstate.go` (per-window and per-workspace view state, `winOf` / `wsOf`), `acts.go` (shared consumer interfaces), `titlebar.go`, `sidebar.go`, `filetree.go` (`treerow.go`, `treesticky.go`, `treetip.go`, `treedrop.go`), `gitbar.go` (`githeader.go`, `commitbox.go`, `gitstash.go`, `worktrees.go`, `wtrows.go`, `queue.go`, `submodules.go`), `rowparts.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (`split.go`, `tabstrip.go`, `tabkind.go`, `tabparts.go`, `tabview.go`, `edview.go`, `startpage.go`, `strip.go`), `gedfile.go` / `edpopup.go` / `edcompl.go` / `gedfind.go` / `hover.go` / `merge.go` / `peek.go` / `blame.go` / `doc.go` / `docbars.go` / `codetheme.go`, `gedview.go` / `difftab.go` / `diffstyle.go` / `hunkbar.go`, `lspcompl.go` / `lspsig.go` / `lspstatus.go` / `lspsettings.go` / `refactor.go`, `mdpreview.go` and the other `md*.go`, `history.go` / `hist*.go` / `graph.go` / `localhist.go`, `bottom.go` / `problems.go` / `agents.go`, `statusbar.go` / `statusdoc.go`, `palette.go`, `dialogs.go` / `dialogframe.go` / `askpass.go` / `clone.go` / `gitrefs.go` / `rebase.go`, `menus.go` / `gmenu.go`, `settings.go` / `settingsrows.go` / `settingsctl.go` / `keybind.go` / `about.go`, `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` / `look.go` / `frost.go` / `image.go` / `bitmaps.go` |
 | `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings` and its schema of single-value settings (`settings_schema.go`) and table edits (`settings_edit.go`), `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |
 | `internal/git/` | Invoking git. Reads: status (porcelain v2), both sides of a diff, log, branches / tags / remotes, blobs, ls-files, blame, worktrees, submodules. Writes: `RunOp` (non-interactive environment, timeouts, process groups). Hunk- and line-level patches (`hunk.go`), turning remote URLs into web pages (`web.go`), explanations of common errors (`explain.go`), detecting commands that need a terminal (`interactive.go`) |
 | `internal/askpass/` | Both ends of credential prompts: `Main` / `Run` handle the `Grove askpass <prompt>` child process (connect to the socket, send one line of JSON, wait for the answer); `Listen` / `Server` / `Close` handle the app side; `CleanStale` cleans up folders left over from last time; `Classify` recognizes username, password and passphrase prompts |
 | `internal/files/` | The file tree model: built from `git ls-files`, or with `Walk` for plain folders; expand / collapse, filtering, change markers, lazily read ignored files, symlinks, submodule rows, compact folders, incremental `Diff` / `Apply`, empty folders |
 | `internal/docs/` | Open documents: the various `Kind`s, reading and writing (encodings through `textenc`), detecting external changes, large files, historical versions, both sides of a Diff, parsing conflict blocks, cleanup on save, line diffs (`LineEdits`), interactive rebase plans, cursor info |
-| `internal/ged/` | Grove's own editor widget: the Diff (side by side, unified, inline editing) and the single-pane editor for file tabs; every Diff and text tab uses it; uses only mygo's public text layout, drawing and input APIs and knows nothing of Grove's theme or `internal/ui`. See [editor.md](architecture/editor.md) |
+| `internal/ged/` | Grove's own editor widget: the Diff (side by side, unified, inline editing) and the single-pane editor for file tabs; every Diff and text tab uses it; uses only mygo's public text layout, drawing and input APIs and knows nothing of Grove's theme or `internal/ui`. See [ged.md](architecture/ged.md) |
 | `internal/linediff/` | The line diff, no UI: `Align` / `AlignTrim` (git's histogram algorithm with its indent heuristic, `histogram.go`, falling back to Myers where every line repeats; ignoring leading / trailing whitespace when asked), `FoldRows` (folding unchanged runs), `Words` / `Tokens` (word-level highlighting), `Hunks`, `Unified`. ged draws with it and `docs.DiffModel` / `docs.HunkTracker` compute hunks with it when nothing is drawn |
 | `internal/highlight/` | The languages Grove knows: mygo's definitions plus Vue, with Python replaced by Grove's retuned tokenizer; `LanguageFor` / `LanguageNamed` / `Languages` are the only lookups the rest of Grove uses |
 | `internal/search/` | The computation behind cross-repository full-text search and replace: candidates, workers, literal / whole word / regex, globs, encodings, the regexp2 fallback in `advanced.go`, `replace.go` |
@@ -255,57 +264,7 @@ variables of `app`, `app/langclient` and `ui` (all of them, and the ones written
 
 ## Development conventions
 
-New code must follow these conventions:
-
-- The UI only reads state; state changes go through commands (`a.Exec(id)`) or module methods (`a.Ed().Save(d)`). Background goroutines return to
-  the main thread only through `a.W.Update`; grab `up := a.W.Update` before starting (`switchTo` swaps `a.Ws`).
-- New `app` state belongs to a module: add it to that module's state struct (listed in `internal/arch/modules.go`) and give
-  other files methods, not fields. New `app` methods go on the owning module's facade (`func (em EdMod) …`), not on `App`; a module calls another module only
-  through a consumer interface of at most 8 methods declared in its own first file (`em.term().CloseTermTab(t)`). New ui functions take the state they read and a small interface for the methods they
-  call (see [ui.md](architecture/ui.md)).
-- Register new actions in `app/commands.go` first; menus, shortcuts, the palette, tooltips and the shortcut docs all come from
-  there. After changing keys, run `TestShortcutDoc -update`.
-- Git read commands run with `GIT_OPTIONAL_LOCKS=0 LC_ALL=C`; write commands are non-interactive, have timeouts and go through the
-  per-repository queue (`RunOp`).
-- Write to disk or change a repository only on an explicit user action: refreshing, watching, opening and switching never write.
-  File writes go only through `WriteDoc` → `diskWrite`.
-- Dangerous operations (discarding changes, force pushing, hard resetting, deleting branches, and so on) are confirmed via
-  `AskDanger` with a red button. Overwriting the user's configuration (restoring default settings, importing settings, resetting
-  all shortcuts) or unsaved changes (restoring from local history), and anything that can't be undone, count too. The full list is
-  in `app/danger_test.go`. Confirmations that act on a whole repository (discard all, force push, reset, delete branch, drop
-  stash, ...) wrap their title in `a.inRepo(r, …)`, which prefixes the repository name when the workspace has more than one
-  repository (`TestConfirmInRepo` counts these in the source).
-- Git commands in the menu bar and command palette act on the current repository: the menu bar has no other context, so the
-  current repository follows the repository last clicked (`a.UseRepo`), and the confirmation names it (previous item). Buttons and
-  context menus in the Git sidebar, file tree and history act on the repository of that row and switch the current repository to it.
-- The main thread never runs git or walks folders. Synchronous disk reads are limited to three cases, each reading a single file
-  with a size cap:
-  - hover (`app/langclient/hover.go`; files that aren't open must be within `hoverMaxFile`, 1 MB, because the editor needs the result
-    immediately);
-  - "Mark as Resolved" on a conflict row (counts the conflict markers on disk);
-  - replace and replace preview (capped at the search file-size limit; replacing is a write the user clicked, and open files must
-    have their buffers changed on the main thread).
-
-  All other disk reads go in a background goroutine.
-- Dialogs use only `dialogFrame` from `ui/dialogframe.go` and its `dlgButton` / `dlgField` / `dlgInput` and friends, so they look
-  the same. A new dialog is an `XxxDialog` struct that implements `app.Dialog`, opened by an `a.OpenXxx(…)` that fills it in
-  and pushes it with `a.Win().ShowDialog` (`OpenNewBranch`); the UI draws it from `a.Win().Dialogs()` and closes it with `a.Win().Dismiss`
-  (see [Dialogs](architecture/app.md#dialogs)). Don't add `Open` flags or other one-off slots.
-- Switches that are on by default are stored inverted in settings (`noHoverDefinition`, `noStickyScroll`, `treeNoCompact`, ...;
-  the zero value is the default, and `omitempty` keeps it out of the file). These are the key names users see in the settings
-  document; flipping them to positive would break users' settings files and exported JSON, so they stay. Store new default-on
-  switches the same way, and give them an inverted toggle in the settings schema (`invertedField` in
-  `workspace/settings_schema.go`), so the Settings window shows them as a normal switch.
-- Every clickable element's label (Label) must be unique within its window, for tests and accessibility: add the repository or
-  position to duplicate names, following the existing patterns (`name (repo)`, `Tab x`, `Edit x`, `Branch x`, `Location repo/path`,
-  `Open …`, `Command …`; the Chinese UI uses `名（仓库）`, `标签 x`, and so on).
-- All UI strings go through `i18n.T` / `Tf` / `Tn` as literals; run `TestCatalog -update` to collect them into `zh-CN.json`, then
-  fill in `en.json`.
-- All repositories are visible at once: don't add a "current repository + switcher" style list.
-- Keep memory in check: compute large lists on demand and read them in the background; freed memory goes back to the
-  system by itself once the window is quiet (`app/memtrim.go`); shut down the render backend, termd and similar components when idle.
-- When behavior changes, update the docs: features and shortcuts in the README, the unreleased section of `CHANGELOG.md`, and this
-  file or the matching one under `docs/architecture/`.
-
-For the full development conventions see [`AGENTS.md`](../AGENTS.md); for notes on using mygo see
-[mygo-pitfalls.md](mygo-pitfalls.md); for how to test see [testing.md](testing.md).
+Engineering rules, recipes for common changes (new actions, dialogs, async work, focus, per-tab state, per-beat work,
+`app` methods/state, `ui` views), visual constants, and memory-measurement rules live in [`AGENTS.md`](../AGENTS.md).
+For non-obvious mygo, Git, macOS and encoding traps see [pitfalls.md](pitfalls.md); for testing and acceptance criteria
+see [testing.md](testing.md).

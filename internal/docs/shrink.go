@@ -11,7 +11,7 @@ import (
 // 不用缩、解不出来时是 nil，照常走 mygo 的 DecodeBitmapScaled。
 //
 // mygo 的做法是先把整张铺成 RGBA 再缩（竖拍的还要整张再转一份）：4800 万像素多占 195 MB 到 390 MB。解码器给的 YCbCr
-// 只有它的三分之一多一点，这里直接从它缩。要紧的是峰值：Go 堆还给系统的页常常还算在 footprint 里（docs/mygo-pitfalls.md）。
+// 只有它的三分之一多一点，这里直接从它缩。要紧的是峰值：Go 堆还给系统的页常常还算在 footprint 里（docs/pitfalls.md）。
 func ShrinkPhoto(data []byte, side int) *image.RGBA {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.ColorModel != color.YCbCrModel || side <= 0 || max(cfg.Width, cfg.Height) <= side {

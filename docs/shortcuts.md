@@ -167,9 +167,9 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | Space | Stage / Unstage Selected Changes |
 | ⌘⌫ | Discard Selected Changes… |
 
-## Built into the editor (mygo default keys)
+## Built into the editor (default keys)
 
-The editor's own (mygo) commands are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked "—" are mygo default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⌘K is "Run Git Command…" and the menu gets it first, so mygo's ⌘K chords (⌘K ⌘0 fold all, ⌘K ⌘L toggle fold, ⌘K ⌘/ block comment…) do not work in the window; ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.
+The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⌘K is "Run Git Command…" and the menu gets it first, so ⌘K chords (⌘K ⌘0 fold all, ⌘K ⌘L toggle fold, ⌘K ⌘/ block comment…) do not work in the window; ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.
 
 Commands that change text are unavailable in read-only tabs (history versions, big files); jumping to and reverting changes needs a HEAD comparison; Fold All, Fold Level N, Fold Recursively, Select All Occurrences and Split Selection into Lines scan the whole text and are unavailable on files over 1 MB.
 
@@ -241,7 +241,7 @@ Commands that change text are unavailable in read-only tabs (history versions, b
 
 ## Customizing
 
-The keys above are the defaults and can be changed: in Settings → Keyboard Shortcuts select a command, click "Change…" and press the new key (⌫ removes the shortcut, Esc cancels), or edit `<state dir>/keybindings.json` directly (normally `~/Library/Application Support/Grove/keybindings.json`; on the shortcuts page, ⋯ at the top right → Open keybindings.json). The file is an array, one entry per command:
+The keys above are the defaults and can be changed: in Settings → Shortcuts select a command, click "Change…" and press the new key (⌫ removes the shortcut, Esc cancels), or edit `<state dir>/keybindings.json` directly (normally `~/Library/Application Support/Grove/keybindings.json`; on the shortcuts page, ⋯ at the top right → Open keybindings.json). The file is an array, one entry per command:
 
 ```json
 [

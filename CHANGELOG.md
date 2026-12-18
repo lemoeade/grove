@@ -4,202 +4,121 @@ What changed in each version, newest first.
 
 ## Unreleased
 
-- Grove's interface is rebuilt on mygo 1.0 (still a beta): only what changed is updated, instead of going through the
-  whole window for every keystroke and pointer move. An update of the window takes a fourth to a seventh of the time it
-  used to, and typing in a large file a third.
-- Rows in context menus and button menus are a little closer together, so long menus fit on smaller screens.
-- In dark mode, text in the Settings and About windows has the same softer white as the main window.
-- In commit messages and other multi-line fields, ⌥↑ / ⌥↓ move by paragraphs, with ⇧ to select.
-- Files copied in the file tree (⌘C) can be pasted in another Grove window. Before, Paste was grayed out there, and
-  switching workspaces forgot what you had copied.
-- Grove sends a macOS notification when an agent is waiting for you and its window isn't in front: which agent, which
-  repository or worktree, and what it was doing. Click it to go to that terminal. It goes away once you've looked.
-  "Notify when an agent is waiting for you" in Settings → Terminal turns it off.
-- A terminal tab also shows an agent as waiting for you when it worked for a while and then stopped, not only when it rang
-  the bell. Claude Code doesn't ring it in Grove by default, so the dot never appeared. Switching to another app with the
-  keyboard in the terminal no longer hides it either.
-- Reviewing a worktree includes changes the agent hasn't committed. The expanded worktree and Review list uncommitted
-  files along with the branch's commits (a dot marks them), and their diffs show the file
-  as it is on disk. The list and the open diff follow along while the agent keeps editing.
-- ⌥J / ⌥K walk through the files of a worktree review and of two compared commits. Before, they did nothing there. They
-  also work in a commit's diff opened from a restored session or from blame.
-- The "Needs you" bar also lists worktrees where an agent stopped and left uncommitted changes, between the ones waiting
-  for you and the ones ready to merge.
-- Pull in Rebase mode works with uncommitted changes: they are stashed first and put back afterwards (`--autostash`).
-  If putting them back leaves conflicts, after a pull or any other rebase, Grove says so and where the untouched copy is.
-- The status bar shows the indentation a file really uses, and Format Document and snippets use it too. Before, they went
-  by the language's convention: a JavaScript file indented with 4 spaces said "Spaces: 2" and was formatted with 2. The
-  automatic setting is now called "Match the file".
-- Grove uses less memory. Memory freed by searches, Git refreshes and closed tabs goes back to the system within seconds
-  of the window going quiet.
-- Large images take far less memory. Image tabs and image diffs keep a copy scaled to the window and load the original in
-  the background when you zoom in.
-- Typing in a large diff takes less than half the time, and editors and diffs keep less memory after scrolling through a
-  long file.
-- Staging files, in Grove or in a terminal, no longer rereads the history when no branch, tag or HEAD moved. In a
-  repository with tens of thousands of commits that was the slowest part of refreshing it.
-- Scrolling far back in the history is five times as fast: in a repository with 30,000 commits, reading down to commit
-  10,000 took 5.7 s and now takes 1.1 s.
+- Rebuilt the interface on mygo 1.0 (beta): only what changed updates instead of rebuilding the whole window on every
+  keystroke or pointer move. Window updates take a fourth to a seventh of the time they used to, and typing in a large
+  file takes a third.
+- Diffs are editable: click into the right side of an unstaged, untracked, conflicted, file-compare or local-history
+  diff and type directly, with no extra file tab opened behind it. ⌘S saves, the first edit pins the tab, closing asks
+  about unsaved changes, and opening the file later shares the same unsaved text and undo history.
+  - Staging and discarding hunks and lines work while editing a diff: staging saves first, and discarding edits the
+    buffer directly so ⌘Z undoes it without asking (non-editable diffs still ask).
+  - In an editable diff, J / K jump between changes until you click into the text; while editing, ⌘F8 / ⇧⌘F8 jump
+    between changes, ⌥⌘Z discards the hunk at the caret, Esc returns to J / K, and multiple carets (`⌘D`, `⌥`-click)
+    work. Staged and committed diffs stay read-only and say so if you type.
+  - Hunk stage and discard buttons sit in their own strip (between the two sides in Side by side, at the left edge in
+    Unified) instead of covering text, and word-level highlights in changed lines are less fragmented.
+- Inline blame is on by default at the end of the caret line (toggle under View → Show Inline Blame or Settings → Git),
+  with a hover card showing the commit message, author, date and quick actions. Status bar blame is also on by default
+  (hover for the commit, click to locate it in history; toggle under Settings → Git → Status bar blame). View File
+  History is available from the File menu, Command Palette and tab context menu, including on diff tabs.
+- Coding agents and worktrees:
+  - Terminal tabs mark an agent as waiting for you after it worked for a while and stopped, not only when it rang the
+    bell (Claude Code doesn't ring it in Grove by default), and switching apps with the keyboard no longer clears the
+    dot. When the window isn't in front, Grove sends a macOS notification naming the agent, repository / worktree and
+    task; clicking jumps to that terminal (toggle under Settings → Terminal).
+  - Reviewing a worktree includes uncommitted changes alongside the branch's commits (marked with a dot), diffs against
+    the working tree, and follows along as the agent keeps editing. The "Needs you" bar also lists worktrees where an
+    agent stopped with uncommitted changes.
+  - ⌥J / ⌥K now step through files in worktree reviews, compared commits, session-restored commit diffs and diffs opened
+    from blame.
 - New command "Optimize Repository…" (Git menu and Command Palette) for repositories with tens of thousands of files or
-  commits: it writes two of Git's own caches. With 60,000 files and 30,000 commits, `git status` then took 54 ms instead of
-  90 and the first page of the history 14 ms instead of 89. No files, commits or Git settings change.
-- The history of a renamed file no longer repeats commits after the first 200.
-- Closed tabs, terminals, removed repositories and left workspaces give their memory back. Anything that had been drawn
-  with something to drag or drop onto stayed in memory: opening and closing 12 large files kept 970 MB, now 8 MB.
-- Refreshing a repository with tens of thousands of files no longer skips a frame while the file tree is rebuilt.
-- A terminal running an agent costs less while idle: only its screen is checked for output, not the whole scrollback.
-- Badges and other SVG images in the Markdown preview show the logo embedded in them. The SVG preview shows it too, and
-  its note about what it can't draw is accurate: it no longer lists text, which it does draw, and now also lists filters,
-  pattern fills and animations.
-- Diffs are editable: click into the right side of an unstaged, untracked or conflicted file's diff and type, as in
-  VS Code and Zed. There's no pencil to click first, and no extra file tab opens behind the diff. Comparing two files,
-  or a local history version with the file, works the same way. ⌘S saves, the tab pins itself on the first edit, and
-  closing it asks about unsaved changes. Opening the file later picks up the same unsaved text and undo history.
-- Staging and discarding hunks and lines now work while you edit a diff. Staging saves the file first. Discarding no
-  longer asks, because ⌘Z brings the hunk back (files that can't be edited in the diff still ask).
-- In an editable diff, J / K jump between changes until you click into the text; then they type. ⌘F8 / ⇧⌘F8 jump
-  between changes while typing, ⌥⌘Z discards the hunk at the caret, and Esc returns to J / K. Multiple carets work too
-  (⌘D, ⌥-click).
-- The stage and discard buttons of a hunk sit between the two sides (at the left edge in Unified) instead of on top of
-  the text.
-- Highlighted words in changed lines are less fragmented: a character or two that happen to match between two changes
-  no longer split the highlight.
-- Staged and committed diffs stay read-only, and typing in one now says so.
-- Fixed keys being ignored in a diff or editor while the pointer rested on the hunk buttons or the find bar.
-- Fixed ⌘Z sometimes doing nothing after discarding two hunks in quick succession, or saving twice in a row: Grove could
-  mistake its own save for another program's, reload the file and drop the undo history. While you were typing, the same
-  mistake could show the conflict bar.
-- The status bar shows who last changed the line with the caret and how long ago, as in VS Code. Hover for the commit,
-  click to find it in the history. Turn it off with Settings → Git → Status bar blame.
-- Inline blame is on by default: the end of the line with the caret shows its author, time and commit message. Turn it
-  off with View → Show Inline Blame or in Settings → Git.
-- Resting the pointer on the inline blame opens a card with the commit's message, author and date, and buttons to show
-  it in the history, open its diff or copy its hash.
-- View File History is in the File menu, the Command Palette and the tab context menu, and works from diff tabs too.
-- Expanding a commit in the history no longer turns its title bold.
-- File tooltips in the tree show the modification date as well as how long ago it was; hovering the file size in the
-  status bar shows it for the open file.
-- Repositories cloned with `--filter` (partial clones) have their web page links and show the address they fetch from.
-- Fixed a repository's change count being one short after a file was removed from Git but kept on disk
-  (`git rm --cached`).
-- Fixed problems from a check command staying underlined after removing a repository, in files that a repository nested
-  in it still shows.
-- Diffs and change bars in a repository that belongs to another user follow Git's `safe.directory` check, like every other
-  Git command Grove runs.
-- Opening a named pipe as a tab says it isn't a regular file instead of loading forever.
-- A Markdown preview with several large images no longer decodes them over and over. A README with seven Retina
-  screenshots kept two to three CPU cores busy for as long as its window was covered, and so did images that together
-  take more than 96 MB when all are on screen. A document with many large Mermaid diagrams had the same problem.
-  With more than 48 MB of images on screen (three such screenshots), some were also decoded again each time the window
-  did something after a pause.
-- Markdown preview: an HTML container whose opening tag breaks off right after its name (`<div`, attributes on the next
-  line) is laid out like any other.
-- Mermaid is updated to 12.4.1. A state, flowchart, class or ER diagram with a container nested inside itself is drawn
-  instead of staying at "Rendering…".
-- Security: checking a file in a folder named like `{dir};command` no longer runs part of the folder's name as a shell
-  command, and a web image that redirects can no longer reach the port of a proxy on this machine.
-- No lost work: auto save no longer brings back a file that was deleted. Saving as UTF-8 and format on save ask again when
-  the file changed on disk in the meantime. A rename or code action no longer writes to a file that is open with unsaved
-  changes through a symlink or a path in another case. Changing the line endings while a file is read again is kept.
-  Local history survives a moment in which its index can't be read, and Replace All also keeps a copy of open files.
-- Acting on the right thing: if the file or the list changed while a menu was open, Stage, Unstage and Discard This Hunk
-  stop, the conflict commands act on the conflict under the caret, and the Git queue menu only touches the operations it
-  names. Staging from the peek card stops when the file changed on disk.
-- Git, no lost work: Discard All only touches the changes it listed when it asked. Files whose names contain `[ ]`, `*`
-  or `?` no longer take others along: discarding or staging `app/[id]/page.tsx` also hit `app/i/page.tsx`. Switching
-  branches, checking out a commit, pulling, merging, rebasing, cherry-picking and reverting stop instead of replacing an
-  ignored file such as `.env`, a hard reset names the untracked and ignored files it would overwrite, and applying a
-  file from a stash asks first. Removing a worktree that isn't on a branch warns when some of its commits are on no
-  branch or tag. A message typed while a commit runs is kept. Discarding a rename that isn't staged brings the old name
-  back instead of leaving an empty file, discarding a file added with `git add -N` asks to delete it instead of emptying
-  it, and a clone that fails or is canceled removes only what it made.
-- Git, only what you confirmed: Amend, Reset, Force Push and Skip stop if the commit, the remote branch or the changes
-  are no longer the ones you saw. Staging that waits behind a pull or merge no longer marks new conflicts as resolved,
-  and Stage All leaves untracked files alone when `status.showUntrackedFiles` hides them. Merge, rebase and new
-  worktrees use the branch, not a tag with the same name. Force Push pushes only the branch the question names, and the
-  question names where it really goes. Deleting a remote branch keeps commits pushed since the last fetch. Abort stops
-  if another merge or rebase is under way by then, and removing a worktree if it got new commits or changes.
-- Staging hunks or lines of a file with CRLF line endings that Git stores with LF no longer mixes the two. When Git
-  converts a file in another way (encoding, LFS or other filters, mixed line endings), Grove says so and stages it only
-  as a whole: a single hunk used to corrupt the staged version. Staging from the peek card follows the same rules.
-- Staging, unstaging or discarding ten thousand files at once no longer fails with "argument list too long", and the
-  window stays responsive with thousands of changes while one of them is selected.
-- Unstage works before the first commit, a failed SSH clone shows the actual reason, and repositories whose folder name
-  ends in a space open. Branches made outside Grove show up in repositories that use reftable.
-- The history reads correctly with `log.showSignature` or a log encoding other than UTF-8. Loading more commits or
-  search results no longer repeats or skips any, also after a commit or fetch in between, and unpushed commits are
-  marked even when a file is called HEAD.
-- A commit that a hook refuses without a word, and a comparison with an unrelated branch, say so instead of "exit status
-  1".
-- Confirmations: Return presses the button that has the focus, so Tab to Cancel and Return cancels. Return held down
-  from the Command Palette or a menu no longer confirms the question or the text field that follows, and isn't recorded
-  as a shortcut.
-- Keyboard: the start page keeps the focus when it refreshes, and a selected stash shows its Apply, Pop and Drop
-  buttons.
-- The split buttons of the bottom panel split its own terminal even when the keyboard is in a terminal in the editor
-  area.
-- "Interactive Rebase from Here…" explains in a tooltip why it is grayed out, like every other menu item. The empty
-  Problems panel and the Formatting settings no longer mention a Lint item in the editor's context menu, which is gone.
-- Several carets: deleting by word or to the end of the line no longer removes text next to another caret, ↑ / ↓ keep each
-  caret's column, and Page Up / Down moves them all. Replacing from the find bar leaves one caret.
-- Emoji and accented letters count as one character when moving and deleting. ⇧-click extends the selection from the
-  caret, and Join Lines adds no space next to an empty line.
-- In an editable diff, carets stay with their text when the file changes elsewhere, and Find in Selection searches only
-  the new side and follows the text as you edit. Fold Selection no longer hides extra lines after the file changes.
-- Snippets with CRLF line endings place their tab stops correctly. Malformed snippets, files with very deep unclosed
-  braces, images with an enormous declared size, and lines with thousands of unclosed `<!--` no longer hang the window.
-- Replace with a regular expression keeps CRLF line endings, and `$` and `\n` match in CRLF files. Undoing it no longer
-  adds files outside the search to the results. Search results open the right line in files with bare CR line breaks, and
-  the search editor keeps the number of context lines chosen while it searches.
-- Background terminals with a very long scrollback reconnect at once instead of showing "[Disconnected]". A shell is no
-  longer lost when the connection to the background process breaks or it doesn't answer in time, and running out of file
-  descriptors no longer ends every shell. Reopening a workspace brings back up to 200 terminal tabs per repository; the
-  shells of tabs after the 20th used to keep running with nothing left to reach them.
-- Tasks lists quiet `just` recipes, Makefile rules with several targets and package.json files with a byte order mark.
-  Settings files with one can be imported. Remote folders in a `.code-workspace` file are skipped.
-- Quick Open and links in terminals accept `file:12:`. ⌘Q works again after switching workspaces while quitting.
-- A tab that couldn't read its file recovers when the file comes back. ⌘S during Format Document saves once it is done.
-  ⇧⌘T follows files renamed or moved in the file tree. Links into nested repositories, and paths typed in another case,
-  open the file's existing tab. Renaming a file keeps spaces around its name, and refuses to replace a hard link to it.
-- Renaming or moving a file updates its tabs in every window, not only the one it was renamed in. Files outside the
-  workspace's repositories reload, or show the conflict bar, when another program changed them.
-- Creating, renaming and moving in the file tree never replace a file that appeared at that moment. Files whose names have
-  decomposed accents no longer disappear from the tree, and adding a repository that the workspace lists through a
-  symbolic link selects it instead of listing it twice.
-- Compare shows UTF-16 files as text. Launching Grove again brings the last used window forward, and a `state.json` that is
-  a symbolic link stays one.
-- Trimming whitespace on save no longer adds a blank last line, and no change marks stay behind after going back to HEAD.
-- Deleting a local history entry no longer closes another file's tab that was recorded at the same moment.
-- Language servers hear about files that were moved or renamed on disk: they kept missing the new name until it was
-  edited. Their spinner no longer sticks, one malformed message no longer ends the connection, and a server that asks
-  for no documents isn't sent any. Failed renames, code actions and formatting say what went wrong in the language of
-  the interface.
-- Double-clicking Remove in the Settings tables no longer removes the row below as well.
-- Accepting a completion right away no longer loses its import when the server sends that later (TypeScript does). Go to
-  Definition, references and renames hit the right place in files that aren't open and start with a byte order mark or
-  have CR line endings.
-- Go to Definition in a file with unsaved changes lists every definition with the right lines. Renaming a file to an
-  extension handled by a custom language server connects it right away.
-- Formatters, linters and login shells that leave a process running in the background no longer fail with "WaitDelay
-  expired".
-- Markdown preview: reference links work inside `<div align>`, `<details>` and tables with images, and throughout large
-  files. `<picture>` skips formats Grove can't show, `srcset` addresses may contain commas, and inline `data:` images
-  with line breaks or missing padding load. Links to a heading of the same file scroll the preview. The last code block
-  can always be copied. Inline math follows a theme change, and large diagrams no longer flash back to source.
-- Copy as Markdown copies front matter and collapsed `<details>` the way they are written.
-- Markdown preview: links to repeated headings (`#added-1`) work, and Copy Heading Link gives the numbered name; TeX macros
-  only apply to the document that defines them; HTML tables whose cells set their own `display` are drawn; centered blocks
-  and `<details>` right after other HTML no longer swap code and text; SVG pictures that start with a long license comment
-  show; in a locked side preview, links to the file's own headings scroll that preview; a diagram that takes too long says so;
-  and closing a file with large embedded pictures frees its memory.
-- Toggle Block Comment no longer treats two separate comments on a line as one, a snippet whose placeholders copy each other
-  can't freeze the editor, and `name@symbol` lands on the right line in files with CR line endings.
-- Repository dots keep the same color everywhere after repositories are moved or removed.
-- Built with Go 1.27.5, which fixes security issues in network and JSON code Grove uses to load web images and check for
-  updates (excessive CPU and memory use, among others).
-- Windows: opening a workspace no longer flashes a console window for every Git command. The same goes for language
-  servers, formatters and linters.
-- Windows: empty folders show in the file tree.
+  commits: writes Git's commit graph and untracked cache without modifying files, commits or Git settings. On 60,000
+  files and 30,000 commits, `git status` dropped from 90 ms to 54 ms and the first page of history from 89 ms to 14 ms.
+- Pull in Rebase mode works with uncommitted changes (`--autostash`), stashing them before rebasing and alerting where
+  the untouched stash is if reapplying leaves conflicts.
+- Indentation detection ("Match the file"): the status bar shows the indentation a file actually uses, and Format
+  Document, language-server formatting and snippets follow it.
+- Files copied in the file tree (⌘C) can be pasted in another Grove window and survive switching workspaces.
+- UI and preview updates: tighter context and button menu rows, matching soft-white dark-mode text in Settings and
+  About, ⌥↑ / ⌥↓ paragraph navigation (with ⇧ to select) in multi-line inputs, modification dates in file-tree and
+  status-bar file-size tooltips, non-bold expanded commit titles, web links and fetch addresses for `--filter` partial
+  clones, embedded logos in Markdown and SVG badges (with an updated SVG limitation note), Mermaid updated to 12.4.1
+  (fixing nested container diagrams), and builds using Go 1.27.5 (upstream network and JSON security fixes).
+- Faster and leaner:
+  - Memory freed by searches, Git refreshes, closed tabs, terminals, removed repositories and closed workspaces returns
+    to the system within seconds of the window going quiet. Fixed drag-and-drop callback retention that kept 970 MB
+    after opening and closing 12 large files (now 8 MB).
+  - Image tabs and image diffs keep a copy scaled to the window and load the full resolution in the background when
+    zoomed in. Markdown previews with multiple Retina screenshots or large Mermaid diagrams no longer re-decode them in
+    a loop when covered or past the cache limit.
+  - Typing in large diffs takes less than half the time, and editors and diffs retain less memory after scrolling long
+    files.
+  - Staging files no longer rereads commit history when no branch, tag or HEAD moved; scrolling to commit 10,000 in a
+    30,000-commit repository takes 1.1 s instead of 5.7 s; refreshing tens of thousands of files no longer drops a frame;
+    and idle agent terminals inspect only the screen instead of the full scrollback.
+- Safer:
+  - Security: linting a file in a folder named like `{dir};command` no longer executes part of the folder name in a
+    shell, and redirected web images in Markdown can no longer reach a local proxy port.
+  - Files and editors: auto save never recreates deleted files; Convert to UTF-8 and format on save re-check for
+    external disk changes; language-server edits recognize open unsaved files reached via symlinks or another case;
+    creating, renaming and moving in the file tree never overwrite a file created at that moment or a hard link; local
+    history survives transient unreadable indexes; and Replace All keeps copies of open files too.
+  - Git: paths containing `[ ]`, `*` or `?` use literal pathspecs so staging or discarding `app/[id]/page.tsx` never
+    hits `app/i/page.tsx`, and acting on 10,000+ files avoids "argument list too long" and UI stalls.
+  - Git confirmations and guards: Discard All, Amend, Reset, Force Push, Skip, Abort and Remove Worktree re-verify HEAD,
+    remote branches, conflicts and listed changes before running; Force Push targets only the confirmed branch and push
+    remote; Stage All respects `status.showUntrackedFiles`; deleting a remote branch preserves commits pushed since the
+    last fetch; and stale hunk, peek-card, conflict or Git-queue menu actions stop when the file or list changed.
+  - Git data protection: switching branches, checking out, pulling, merging, rebasing, cherry-picking and reverting stop
+    rather than overwriting ignored files such as `.env`; hard reset lists untracked and ignored files it would
+    overwrite; applying stash files asks first; removing a detached worktree warns about unreferenced commits; failed or
+    canceled clones delete only what they created; discarding `git add -N` files or unstaged renames and staging CRLF or
+    filtered / LFS hunks no longer empty or corrupt files.
+- Fixes:
+  - Git and history: unstaging works before the first commit; `git rm --cached` updates change counts accurately; failed
+    SSH clones, silent hook rejections and unrelated-branch comparisons report the real reason; repositories with trailing
+    spaces in folder names open; external branches appear in reftable repositories; diffs and change bars respect
+    `safe.directory`; messages typed during a commit are kept; merge / rebase / new worktree prefer branches over
+    same-named tags; history handles `log.showSignature`, non-UTF-8 log encodings, unpushed marks when a file is named
+    `HEAD`, renamed-file paging past 200 commits and pagination without skips or duplicates.
+  - Editor, diff and search: fixed keys ignored while hovering hunk buttons or the find bar, lost ⌘Z undo after rapid
+    hunk discards or consecutive saves, multi-caret word / line-end deletion, column preservation on ↑ / ↓, Page Up /
+    Down across carets, single-caret find-bar replace, grapheme stepping for emoji and accents, ⇧-click selection
+    extension, Join Lines spacing, caret tracking and Find in Selection in editable diffs, Fold Selection after edits,
+    block-comment toggling, CRLF snippet tab stops and hangs on malformed snippets / deep braces / huge image headers /
+    unclosed `<!--`. Regex replace keeps CRLF and matches `$` / `\n`; undoing replace no longer adds unrelated files;
+    bare CR line endings open at the right line; search editors keep context-line counts; trimming whitespace on save no
+    longer adds a blank last line; and change bars clear when reverting back to HEAD.
+  - Tabs, files and windows: Return in confirmations presses the focused button, and held Return from the Command
+    Palette or a menu no longer confirms follow-up dialogs or records shortcuts; the start page keeps focus on refresh,
+    and selected stashes show Apply / Pop / Drop buttons; bottom-panel split buttons target the bottom terminal even when
+    focus is in an editor-area terminal; Quick Open and terminal links accept `file:12:`; ⌘Q works after switching
+    workspaces while quitting; tabs recover when unreadable files reappear; ⌘S during Format Document saves once done;
+    opening named pipes reports they aren't regular files; ⇧⌘T, case-variant / symlink links, nested repos and cross-window
+    tabs follow renames and moves; files outside workspace repos reload or flag conflicts on external changes; decomposed
+    accents stay visible; symlinked repos aren't listed twice; Compare decodes UTF-16 as text; launching Grove raises the
+    last used window; symlinked `state.json` stays a symlink; repo dots keep their colors after reordering or removal;
+    changing line endings during a reload is kept; deleting a local-history entry no longer closes another file's tab;
+    and "Interactive Rebase from Here…" explains in a tooltip why it is disabled.
+  - Markdown preview: fixed reference links inside `<div align>`, `<details>`, tables with images and large files;
+    `<picture>` unsupported formats, commas in `srcset`, wrapped or unpadded `data:` images, HTML openers split across
+    lines, HTML table cells with custom `display`, containers following other HTML, SVGs with long license comments,
+    repeated heading links (`#added-1`), locked side-preview heading links, document-scoped TeX macros, inline math on
+    theme change, large diagrams flashing to source or timing out, copying the last code block, Copy as Markdown for
+    front matter and collapsed `<details>`, and freeing memory when closing previews with large embedded images.
+  - Terminals and tasks: background terminals with long scrollbacks reconnect immediately; broken connections, timeouts
+    and FD exhaustion no longer lose shells; reopening restores up to 200 terminal tabs per repository; tasks detect
+    quiet `just` recipes, multi-target Makefile rules and BOM-prefixed `package.json`; BOM-prefixed settings files
+    import cleanly; and remote folders in `.code-workspace` files are skipped.
+  - Language servers and Settings: servers hear about moved or renamed files on disk, drop stuck spinners, survive a
+    single malformed message, respect servers that request no document sync, report localized write errors, keep late
+    auto-imports on quick completion acceptance, map positions accurately in unopened files with a BOM or bare CR,
+    include unsaved definitions, and attach right away when renaming to a custom server's extension; removing a
+    repository clears lint underlines in nested repositories; double-clicking Remove in Settings tables deletes only one
+    row; formatters / linters / login shells with lingering background processes no longer fail with `WaitDelay expired`;
+    and empty Problems / Formatting notices no longer mention the removed context-menu Lint item.
+  - Windows (preview): opening a workspace, running Git commands, language servers, formatters or linters no longer
+    flashes console windows, and empty folders appear in the file tree.
 
 ## v0.6.1 — 2026-12-06
 

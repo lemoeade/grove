@@ -45,7 +45,15 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 | preview tab / pinned tab ("Pin Tab", "Open File (Pinned)") | 预览标签 / 固定标签（“固定打开文件”） | A tab opened with a single click that the next one replaces / a tab kept after double-clicking or editing. Avoid: temporary tab; 临时标签. Note: a bare "Preview" (预览) in the UI means the Markdown / SVG preview |
 | "Command Palette…", "Quick Open", "Go to Symbol…" | 命令面板、快速打开、跳到符号 | Command palette and quick open. Avoid: 命令选项板 |
 | "Local history" | 本地历史 | The snapshot kept on every save. Avoid: timeline; 时间线 |
+| "Problems", "Output", "Terminal" | 问题、输出、终端 | The three tabs of the bottom panel ("Problems Panel" = 问题面板). Avoid: Diagnostics, Console; 诊断面板、控制台 |
+| "Show Inline Blame", "Status bar blame", "View File History" | 显示行内 blame、状态栏 blame、查看文件历史 | Caret-line end-of-line blame, status-bar blame item, and the file's interleaved commit + local-history view. |
+| "Match the file" | 跟文件里用的 | Automatic indentation setting that detects the file's own indentation. |
 | "Go to Definition", "Find References", "Show Definition on Hover" | 跳到定义、查找引用、悬停时显示定义 | Navigation: name-based, or from a language server when one is on. Avoid: Find All References; 转到定义、查找所有引用 |
+
+## Language servers
+
+| English UI term | Chinese UI term (zh-CN) | Meaning / usage |
+|---|---|---|
 | "Language Servers" (settings page); language server | 语言服务器（设置页）；语言服务器 | Optional `gopls` / `typescript-language-server` / `clangd` / `rust-analyzer` / `ty` / `ruff` processes (and custom servers) behind Go to Definition, hover, diagnostics, completions, Signature Help, the outline, ⌘T, Find References, Rename Symbol, Code Actions and (with `lsp` as the formatter) formatting. Not to be confused with "Language" (语言), the interface-language page, or the file's language in the status bar. Avoid: LSP (in the UI and README prose, except as a technical name); LSP 服务、语言服务 |
 | "Restart Language Servers", "Stop All Language Servers", "Show Language Server Log"; "Restart %s" / "Stop %s" | 重启语言服务器、停止所有语言服务器、显示语言服务器日志；重启 %s / 停止 %s | Command Palette commands and the status bar menu. Avoid: reload, kill; 重载、杀掉 |
 | "Ready", "Starting", "Error", "Not found", "Disabled", "Stopped", "Not started" | 就绪、正在启动、出错、未找到、已停用、已停止、未启动 | Language server states, as in the status bar label "Language server: gopls (Ready)". "Disabled" means it crashed too often and waits for Restart; "Stopped" means the user stopped it. On the settings page a row's short state also uses "Off" (关着, switched off), "Waiting for a file" (等待文件, switched on but no file it serves has been shown in a tab yet), "Running" (运行中) and "Running · %d processes" (运行中 · %d 个进程, one process per repository) |

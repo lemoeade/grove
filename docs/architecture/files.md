@@ -236,7 +236,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 ### Context menu
 
 The file tree's context menu (like every context menu and button menu in Grove) uses mygo's native `PopoverMenus` via the
-thin adapter in `ui/gmenu.go`; see [Context menus and button menus](menus.md).
+thin adapter in `ui/gmenu.go`; see [Context menus and button menus](ui.md#context-menus-and-button-menus).
 
 ### Appearance
 

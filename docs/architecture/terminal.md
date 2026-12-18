@@ -4,9 +4,7 @@
 
 Terminal tabs and splits, tasks, agent status, saving scrollback, and the termd background process.
 
-## Terminal
-
-### Tabs and splits
+## Tabs and splits
 
 The model and operations live in `app/terminals.go`; the bottom panel UI is in `ui/bottom.go`.
 
@@ -30,7 +28,7 @@ terminal can be dragged down to `TermMinW` 240), the header's pane actions (find
 restart) move into one "Terminal actions" button's menu (`paneTools`) and the Exited / Failed chip is left out (the pane
 shows its own bar), so Maximize and Close bottom panel always fit.
 
-#### Process ids, foreground commands and folders
+### Process ids, foreground commands and folders
 
 Whether a program is running in a terminal (whether to ask before closing a tab or window) is all handled in `app/termjobs.go`:
 
@@ -56,7 +54,7 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 - Whether a session in termd is busy is checked by termd itself with `TIOCGPGRP` (some sessions aren't in any window, and the app
   doesn't know their process ids).
 
-#### Keys and settings
+### Keys and settings
 
 - Terminal commands go through the registry: those in the Terminal context (split ⌘D / ⇧⌘D, find ⌘F, clear ⌘K, close pane ⌘W, ...)
   and the global New Terminal ⌃⇧`; all other keys go to the terminal (`Options.OnKey` → `termKey`).
@@ -66,7 +64,7 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
   bytes, so `sh -c` with a script fits); when the first pane uses a profile, the tab is named after it (`TermLabel(r, t)`).
   `Settings.Profiles` lists the usable ones; rows that aren't usable yet stay in the table (see [state.md](state.md)).
 
-#### ⌘-click
+### ⌘-click
 
 ⌘-clicking in the terminal (`OpenLink` in `app/links.go`):
 
@@ -78,20 +76,20 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 The folder reported by the shell may have symlinks resolved (`/var` → `/private/var`); when they don't match, both sides are
 resolved (links, and case on a case-insensitive volume: `files.RealPath`) before comparing (`linkRepo`).
 
-#### Opening in the editor area
+### Opening in the editor area
 
 Terminal tabs can also be opened in the editor area (`app/termeditor.go`, ⌃⇧⌘`; the bottom panel tab's context menu can move them
 there too): a `TermTab` is either in the bottom panel (`TermsOf(r).Tabs`) or in the editor area (`TermsOf(r).Ed`, matching a `docs.Term`
 tab). Moving it doesn't restart the shell, only changes where it's shown; it's drawn the same way as in the bottom panel
 (`ui.termNode`).
 
-#### Opening terminal output in a tab
+### Opening terminal output in a tab
 
 The terminal has no keyboard selection, hence "Open Terminal Output in a Tab" (⇧⌘C, `app/termtext.go`): it opens a pane's screen and
 scrollback as a read-only tab, where you can select, search and copy in the editor. The content is a snapshot taken when it was
 opened and can be refreshed from a banner (`RefreshTermText`). The same file also has "Copy All Output".
 
-### Tasks
+## Tasks
 
 `internal/tasks` recognizes tasks at repository roots; it only reads files and never runs anything:
 
@@ -110,13 +108,13 @@ Running happens in `app/tasks.go`:
   it the keyboard.
 - Recently run tasks are recorded in `TaskHistory` (at most `workspace.MaxTaskHistory` 20) and listed first in the palette.
 
-### Agent status
+## Agent status
 
 When an agent such as claude or codex is running in a terminal, its status is computed per pane and then aggregated per worktree
 (`app/agents.go`). It's all computed locally and only looks at Grove's own terminals; it doesn't read agent logs or talk to their
 APIs.
 
-#### Three states
+### Three states
 
 - Waiting for you (`AgentWaiting`): while you weren't looking at the pane, the terminal rang the bell (BEL) or requested a
   notification (OSC 9 / OSC 777), or an agent worked for a while and then stopped. Looking at it (`paneLooked`) means the
@@ -139,7 +137,7 @@ APIs.
   gemini, aider, opencode, plus the "Agent commands" setting `AgentNames`); output within the last 10 seconds (`agentQuiet`) counts
   as running, otherwise idle.
 
-#### Background polling
+### Background polling
 
 - Foreground commands are read by a background goroutine (`agentPoller`) every 2 seconds (`agentPoll`) for all open
   panes at once (`foregroundJobs` in `termjobs_unix.go`): one `ps -p` with the shells, and a second one with the foreground
@@ -152,7 +150,7 @@ APIs.
 - Output time: termd panes record it on every screen frame received (`Conn.OnOutput`, atomic); local panes have no output callback,
   so when the foreground process is an agent, a fingerprint of the screen text is checked for changes.
 
-#### Terminal → worktree
+### Terminal → worktree
 
 - Which worktree the pane's current folder (`TermPane.workDir`: OSC 7, or the last lsof reading if absent) falls in
   (`git.Under` / `SamePath`; a folder inside a worktree nested within another counts toward the nested one).
@@ -161,7 +159,7 @@ APIs.
 - `GoToPane` switches to that pane (for the bottom panel: open the bottom panel, switch repository and tab; for the editor area:
   switch to that tab).
 
-#### System notification
+### System notification
 
 `app/agentnotify.go`. When a pane starts waiting and its window isn't in front, `TermMod.notify` sends one notification; the
 setting `noAgentNotify` turns it off.
@@ -177,13 +175,13 @@ setting `noAgentNotify` turns it off.
   (right after the user declines, macOS may not report it). Tests replace `Notify` / `Unnotify`; `Process.Offline` makes them do
   nothing.
 
-#### UI
+### UI
 
 After the icon of a terminal tab (bottom panel and editor area), waiting for you is drawn as a 7px amber dot and running as a 13px
 (`iconRow`) gray spinner (`agentMark` in `ui/agents.go`); idle and no agent draw nothing. Worktree rows in the Git sidebar use the
 same symbols (`wtMark` in `ui/wtrows.go`).
 
-### Saving scrollback
+## Saving scrollback
 
 `app/termhist.go`. Without the background process, shells end when the window closes; so that the previous output can still be
 seen after reopening:
@@ -202,7 +200,7 @@ seen after reopening:
   `gcTermHist`.
 - Panes in termd don't write: their sessions are still around.
 
-### termd
+## termd
 
 When "Keep terminals running after the window closes" (`TermDaemon`) is turned on in the settings, the shells of newly created
 panes run in the terminal background process termd, and terminals in the window are just mirrors. The package is `internal/termd`

@@ -4,9 +4,7 @@
 
 The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), source preprocessing (internal/mdprep, internal/emoji), Mermaid and math (internal/render), plus the side-by-side preview and synchronized scrolling.
 
-## Markdown rendering
-
-### Overview: how a Markdown document gets drawn
+## Overview: how a Markdown document gets drawn
 
 | Step | Code | What it does |
 |---|---|---|
@@ -21,7 +19,7 @@ The Markdown preview (internal/gmd), styles for HTML blocks (internal/css), sour
 (`mdStrings` in `ui/mdtheme.go`, including `Details`). A view doesn't notice a field being changed: `Options.Refresh`
 tells every view using these options to look at them again.
 
-### internal/gmd: Grove's own Markdown view
+## internal/gmd: Grove's own Markdown view
 
 It follows the same approach as `internal/ged`: parsing still uses mygo's `ui/markdown/parser`, while layout and drawing use only mygo's public UI APIs (Column / Row / Grid, RichText, Painter). It knows nothing about Grove's theme or `internal/ui`: its look comes from `markdown.Theme` (`gmd/theme.go`) and its strings from `Options.Strings`. The rendering of paragraphs, lists, tables and code blocks is adapted from mygo's `ui/markdown`, with features Grove doesn't use — streaming display, mentions / citations and link icons — removed.
 
@@ -51,11 +49,12 @@ Main files:
   can place and are left out rather than turning the copy into plain text; an alert's title, which gmd writes itself, is
   noted with `lineTitle` and copies as the alert's `> [!NOTE]` line. `Options.Original` (`mdprep.Doc.Restore`) puts back
   the lines that preprocessing replaced with region fences.
+- `macros.go`: `DocMacros` collects `\newcommand` / `\def` definitions per document for MathJax.
 - `alert_icons.go`: Octicons icons for GitHub alerts (Note, Tip…).
 
 `ShareSelection`: when the view is embedded in another selectable container (the body of a `<details>`, a chunk of a large file, a table cell), it shares the selection with the outer container and is no longer Selectable itself or handles copy.
 
-### internal/css: style sheets for HTML blocks
+## internal/css: style sheets for HTML blocks
 
 UI-free CSS parsing and cascading. Elements are supplied by the caller implementing the `css.Element` interface (`Tag` / `Attr` / `Parent` / `Prev` / `Next`); gmd's `hnode` (`gmd/html.go`, a node parsed with `x/net/html`) is that implementation.
 
@@ -69,7 +68,7 @@ UI-free CSS parsing and cascading. Elements are supplied by the caller implement
 
 Only what the preview can actually draw is supported. Unrecognized rules, selectors and values are skipped silently — no errors, no panics.
 
-### HTML blocks
+## HTML blocks
 
 1. `gmd.DocCSS` collects `<style>` only from HTML blocks (not from fenced code). `ui` collects it once per preprocessing
    result (`mdView.css`) and passes it to `Options.CSS` (`mdEnv.css` adds the alignment of an enclosing container), so
@@ -101,7 +100,7 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
    knows which lines they cover.
 6. A block is a fragment without `<html>` / `<body>`, so `layoutHTML` computes a synthetic `html` and `body` against the author sheet (theme color, font size and line height as their inherited base), makes that body the parent style of the top-level elements (`htmlState.body`): rules for `:root`, `html` and `body` (custom properties, color, fonts, `text-align`) apply to both wrapped and bare top-level content. `htmlState.root` stays the theme-only style, since `rootC` uses its color to tell text the author didn't color.
 
-### Tables and tables with images
+## Tables and tables with images
 
 The preview spans the full width of the tab (as in VS Code; no column-width cap).
 
@@ -117,7 +116,7 @@ header row not drawn, and each cell a small `ShareSelection` view (`gmd.View`; t
 options per alignment). `cellSource` backslash-escapes leading text that looks like block markers, so a cell isn't
 parsed on its own as a heading or list. Other tables are still laid out by the preview itself.
 
-### internal/mdprep and internal/emoji: preprocessing before parsing
+## internal/mdprep and internal/emoji: preprocessing before parsing
 
 `mdprep.Doc.Next` handles constructs that mygo's parser doesn't recognize but that are common in READMEs:
 
@@ -141,7 +140,7 @@ At the end, `Next` replaces shortcodes like `:tada:` with emoji via `emoji.Repla
 
 Both steps only replace text within a line and never add or remove line breaks: line k of the source is still line k after preprocessing, so outline navigation and synchronized scrolling line up by line number.
 
-### internal/render: Mermaid and math
+## internal/render: Mermaid and math
 
 There is one `Renderer` per window (`a.MD().Renderer()` in `app/render.go`, created lazily; the `NoDiagrams` setting turns it off, showing only the code block and the raw TeX).
 
@@ -157,7 +156,7 @@ There is one `Renderer` per window (`a.MD().Renderer()` in `app/render.go`, crea
 
 The backend (`web.go`) is an invisible `mygo.WebView` running `page.html` + `page.js` (`wbRender`, with `PageOptions{Untrusted: true}` and navigation/download/permission blockers). Resources are embedded in the binary, with scripts stored as `.js.gz` and decompressed by `assetHandler` each time the page asks for one over the custom `wbrender://` scheme (a page loads each script once, so nothing is kept). `page.html` carries a strict Content-Security-Policy `<meta>` (`default-src 'none'`, `script-src 'self' wbrender:` with no `'unsafe-inline'`, `style-src 'self' wbrender: 'unsafe-inline'`, images only `data:` / `blob:`, `connect-src 'none'`), so nothing a document puts into a diagram (Mermaid's `@{ img: "https://…" }` shape, a `url()` in `classDef`) is fetched; `TestPageCSP` pins it. No `'unsafe-eval'`: neither mermaid.js nor MathJax needs it.
 
-#### Mermaid
+### Mermaid
 
 mermaid.js 12.4 draws all diagrams; their look is set by `groveConfig` in `page.js`:
 
@@ -175,7 +174,7 @@ border); the JSON goes in `Request.Palette` and is part of the cache key. When t
 in while the new one renders. The background is taken from the window background of mygo's light / dark theme, not from
 the `Background` around the preview, which is different in cards and on vibrancy.
 
-#### Math
+### Math
 
 MathJax 4 (`tex-svg.js`, with the New Computer Modern font; the font chunks and the font extensions for mhchem / bbm / dsfont are in `mathjax/fonts/`, which `loader.paths.fonts` points to, so nothing is fetched from the network).
 
@@ -189,7 +188,7 @@ MathJax 4 (`tex-svg.js`, with the New Computer Modern font; the font chunks and 
   (`Request.Macros`, collected by `gmd.DocMacros`; part of the cache key) first. A macro therefore works
   wherever in the document it is defined, and not in another document.
 
-#### Hooking into the preview
+### Hooking into the preview
 
 `mdPane.renderHooks` in `ui/mdrender.go` wires the renderer into `gmd.Options`: it installs `Code["mermaid"]`, `Math`
 and `InlineMath`, and `$…$` inline math relies on `ExtDollarMath`. Result keys include the theme and palette, and the
@@ -199,7 +198,7 @@ window moved to another display), the views' options are refreshed and the parag
 there is no renderer (turned off in Settings, or not provided in tests), these hooks aren't installed and `$…$` isn't
 recognized either, staying as plain text; the preview is rebuilt when that changes.
 
-### Preview hooks
+## Preview hooks
 
 The preview (`markdownPreview` in `ui/mdpreview.go`) builds an `mdPane` over the tab's `mdView`. It compares the source
 on every beat (`mdPane.poll`), runs a new one through the `mdprep.Doc` (`Next`) and puts the result in the signals that
@@ -261,7 +260,7 @@ setting refreshes them:
 
 Clicking a link (`MarkdownLink` in `app/markdown.go`): `#heading` scrolls to that heading; http, https and mailto are handed to the system; anything else is treated as a file path (relative to the document's folder, optionally with `:line[:col]`) and opened in the editor — Markdown files open straight into the preview (scrolling to the heading if there's a `#fragment`; a link to the file itself scrolls the preview it was clicked in), and directories are revealed in the file tree. Other schemes aren't opened.
 
-### Jumping
+## Jumping
 
 Clicking a `#heading` link sets `Doc.Anchor` (`SeekHeading`); clicking an item in the sidebar outline, or scrolling the
 editor alongside, sets `Doc.AnchorLine` (1-based, `SeekLine`). `mdPane.seek` serves both on the next beat by scrolling the
@@ -279,7 +278,7 @@ block to the top of the view:
   gets the usual 48 px and doesn't scroll. Chunked previews are always large and always get it.
 - If there is no such heading, it shows a notice; a line that can't be reached is given up silently.
 
-### Large files
+## Large files
 
 After preprocessing, documents over 32 KB (`mdChunkMin`) with no footnotes are split into chunks by top-level blocks
 (`mdSplit`: a new chunk starts at the next heading once a chunk reaches 512 bytes, or at any block once it reaches 4
@@ -293,7 +292,7 @@ KB). Each chunk (`mdChunk`) is its own gmd view, a row of a `ui.List` that lays 
   again. When the source changes while typing, the preview waits for a 150 ms pause before taking it over (`mdSettle`);
   a preview that has just been opened takes it at once.
 
-### Side-by-side preview
+## Side-by-side preview
 
 `app/mdside.go`. Entry points: ⌥⇧⌘V (`view.markdownSidePreview`), or the "Open Preview to the Side" button on a Markdown tab strip (as in VS Code, the tab strip has no eye button for the in-place preview; the in-place preview, ⇧⌘V, is reached through the shortcut and the menu).
 
@@ -305,7 +304,7 @@ KB). Each chunk (`mdChunk`) is its own gmd view, a row of a `ui.List` that lays 
   and its `TopLine` stays at the last frame drawn.
 - These tabs aren't saved in the session (state.json is unchanged).
 
-#### Mapping to the source (`ui/mdsync.go`)
+### Mapping to the source (`ui/mdsync.go`)
 
 Modeled on VS Code's Markdown preview:
 
@@ -320,7 +319,7 @@ Modeled on VS Code's Markdown preview:
   at a steady speed the preview would alternate between fast and slow frames.
 - `RowOf` / `LineAtRow` use ged's `etops`, computed only from estimated wrap counts (`TopLine` still uses `tops`, from actual layout): while scrolling, newly laid-out lines differ from the estimates, so `tops` changes and so does the denominator of the in-block ratio, making the preview jump around; `etops` is recomputed only when the lines, width or font change, and stays put while scrolling.
 
-#### Two-way sync
+### Two-way sync
 
 - Editor → preview: when `Doc.TopLine()` changes (ged's `Viewport.TopLine`, fractional: how much of the top line has
   scrolled past), `followEditor` sets `AnchorLine` and keeps the fraction beside it (`mdSync.frac`), so `seek` scrolls
@@ -332,7 +331,7 @@ Modeled on VS Code's Markdown preview:
   turns it off.
 - After one side drags the other along, for `mdSyncQuiet` (200 ms) changes on the other side only update the baseline and aren't sent back, so the two sides don't pull each other back and forth.
 
-#### Other mappings
+### Other mappings
 
 - The block containing the source file's caret gets a vertical bar on its left (VS Code's `markEditorSelection`, built
   by `mdEnv.marks`).
@@ -340,7 +339,7 @@ Modeled on VS Code's Markdown preview:
   click is over, to go back to that line (VS Code's `doubleClickToSwitchToEditor`).
 - Hovering to the left of a heading shows 🔗 (`headingLink`); clicking it copies `repo-relative-path#slug` and scrolls to the heading.
 
-#### Following the current tab
+### Following the current tab
 
 - When the keyboard switches to another Markdown file in another group (one without its own side-by-side preview),
   `FollowSidePreview`, called on every beat, retargets this preview to it and scrolls to where that editor is currently

@@ -1,0 +1,335 @@
+# Pitfalls
+
+Non-obvious traps encountered while building Grove: mygo behaviors (pinned in `go.mod`), Git edge cases, macOS quirks,
+text encodings and Go runtime behavior. Architecture and UI-binding rules live in [docs/architecture/](architecture/);
+headless testing rules and `uitest.Tester` gotchas live in [testing.md](testing.md).
+
+After a mygo upgrade, re-verify any entry before changing code. Add new traps to the matching section and update
+existing entries rather than duplicating them.
+
+## Reactive views and signals
+
+For how views read `app` state through `ui/live.go`, see [architecture/ui.md](architecture/ui.md). Non-obvious mygo
+traps:
+
+- Calling `changed()` from an `onBeat` callback loops forever unless it reaches a fixed point (the posted beat runs
+  `onBeat` again). Request another beat only when something actually changed, or wait for layout.
+- `DynamicOn` builds the new subtree **before** running `OnCleanup` on the old one. Any shared registration (map entry,
+  "current popup" pointer) must check that it is still removing its own entry (`popup.show` in `ui/edpopup.go`), or the
+  old subtree's cleanup deletes the new one's. A parent's `OnCleanup` runs after its children's.
+- Every attribute of a `Spans` run must be constant: passing a function, signal or memo inside a run's `Style` panics.
+  Bind the entire `Spans` value instead.
+- Signals cannot be written from a `Draw` or `Placer` callback: defer writes with `Post`.
+
+## Layout and drawing
+
+- `Grow(1)` has a flex basis of 0: placing `Spacer()` next to `Grow(1)` text splits space 50/50 and ellipsizes the text.
+  Put `Grow(1)` only on the text when it should fill the row.
+- `wui.SplitPercent` takes `0–100`; `wui.Split` / `SplitVertical` take DIPs.
+- `Row` centers children vertically by default (use `style.Align(style.Stretch)` for full-height dividers/hit areas).
+  `Icon` sets `AlignSelf(Center)` itself, overriding `Row`'s `Align(Start)` unless overridden with
+  `style.AlignSelf(style.Start)` (`errorsBox` in `ui/keybind.go`).
+- `TextInput` enforces an 80 × 28 minimum size that beats smaller `Width` / `Height`; override with `style.MinWidth(0)`
+  / `style.MinHeight(0)` (or use `TextInputBase`).
+- Multiple shrinkable texts on one line (breadcrumbs): `Ellipsis` truncates on any fractional squeeze while
+  `NoShrink(true)` overflows neighbors. Measure against `row.Size()` using `wui.ShapeText` (`crumbFit`).
+- `Size()` / `Bounds()` / `LayoutBounds()` reflect the previous layout and return zero before layout or after unmount;
+  bind to `Size()` rather than reading `Bounds()` during build.
+- Scrollbar width is a single window-theme setting (`ScrollbarWidth`) and horizontal scrollbars paint inside the bottom
+  edge of scroll containers. `scrollStrip` hides the native bar by making the inner container `stripHidden` taller than
+  its clipped wrapper and draws a 2 pt indicator from `ScrollState`.
+- A `style.Color{R: …}` struct literal has its unexported `set` flag false and is silently ignored: construct colors
+  with `style.RGB` / `RGBA` / `Hex` (or `style.Transparent`). `TestColorsAreSet` guards this.
+- `Mix` / `Over` on a `style.Palette` color compute against black; read resolved colors from `theme()` first (`Alpha`
+  works on both, and **multiplies** existing alpha rather than replacing it).
+- Selected list rows:
+  - A text input inside a selected row needs an explicit `TextColor`, or it inherits the row's foreground.
+  - `List.SelectionColor` clears an earlier `RowStyle`, and a second `RowStyle` replaces the first: call `RowStyle` once,
+    last (`lookList`).
+  - `style.Hover` paints over selected rows unless `style.Checked` sets the background too. State precedence (last wins,
+    regardless of call order): group hover/pressed, `FocusWithin`, `Hover`, `Pressed`, `Focused`, `FocusVisible`,
+    `Disabled`, `Checked`, `Invalid`.
+- Adding a border on hover shifts layout by 1 pt; draw stateful borders in `Draw` or swap background fill instead.
+- On Metal only the innermost clip supports rounded corners: a full-bleed child with its own clip shows square corners
+  inside a rounded card (`scrollStrip` rounds its own corners). Headless screenshots do not reproduce this.
+- Blur elements allocate full offscreen layer bitmaps (several MB). Draw soft backdrop blobs with `Painter.Shadow` on a
+  zero-height line segment (spread `h/2` + margin, sigma = blur/2); opaque sticky headers over the backdrop must
+  `underBackdrop` in window coordinates (`TestBackdrop`).
+- `Draw` is non-reactive (call `Repaint` when state changes) and never runs when clipped off screen. `Painter.Image`
+  paints an SVG's `currentColor` black (unlike `Image` / `Icon` elements); substitute color explicitly (`inkOf`).
+- Title bar height must be even (`38`) for 14 pt integer-positioned `TrafficLights` to center cleanly; text next to
+  icons shifts up by `textNudge` (`TestTitleBarAlign` checks ±0.5 pt). Use `tooltip(el, s)` near the top edge so tips
+  flip below instead of covering traffic lights.
+- `Path.Dash(0, seg)` uses round caps by default (extending half stroke width into gaps); pair with `Cap(wui.ButtCap)`.
+- mygo ignores trailing spaces when measuring text width (`Text(" / ")` renders `"a /b"`); use `Gap` / `PaddingX`.
+- `SetZoom` is per window: every window type must call `setupWindow` (`ui/view.go`), or it stays at 100%.
+- Clickable elements without an accessible name fail `TestAccessLabels` (`accessCheck`); mark gesture-only areas that
+  have another entry point with `.Role(wui.RoleNone)`. A bare `Tooltip` does not register an element in the access tree.
+- Custom-drawn widgets (`internal/ged`):
+  - `Painter.Line` draws only horizontal/vertical lines; use `StrokePolyline` for diagonals (45° diff hatching costs
+    ~370 allocs/frame).
+  - `ShapeRichText` bakes colors at shaping time: invalidate cached layouts on theme or font change.
+  - `TextClient` positions (`Caret`, `IndexAt`, `Selection`, `TextInputState`) are **rune** indices, not bytes or UTF-16.
+  - `ui.ShapeText` returns an unexported internal type (`ged/shape.go` holds it behind an interface).
+  - `OnPointer` hears moves only while pressed; unpressed hover moves arrive on `TextClient.PointerCursor`.
+  - Right-clicks on an element with a `ContextMenu` open the menu before `OnPointer`; record `Spot` in `ObserveInput`
+    (and return `ContextMenu.None()` over scrollbars/minimap so the builder emits zero items).
+  - Wrapped `ShapeRichText` line spacing may differ from `ged`'s `lh`: convert to line index × `lh` (`caretRow`).
+
+## Lists, clicks and dragging
+
+- **mygo retains `DragFrom` / `DropTarget` callbacks in its node table after unmount** until the slot is reused,
+  pinning any captured `*docs.Doc` / `*app.Repo` / `*app.Workspace` in memory. Wrap callbacks capturing long-lived state
+  in `scoped1` / `scoped2` and use `dragFrom` (`ui/live.go`). `TestClosedFreed` verifies collection with weak pointers.
+- Non-precise mouse-wheel events report 40 DIP per line with front-loaded easing that looks jerky on 24 pt rows; sidebar
+  lists use `uikit.SideScroll.Attach` on a wrapper element (`OnScroll` directly on `List` disables trackpad scrolling).
+- `ScrollTo` / `ScrollIntoView` apply on the next layout (`ScrollState.Y` is unchanged immediately after calling).
+  Overlaying sticky headers on a list requires calling `Relayout` from `List.Keep`, or headers lag by a frame.
+- Closing a popup menu restores focus to the previous element *before* running the chosen item, and `FocusWithin`
+  watchers run after both — guard focus watchers against undoing a menu action (`held` in `ui/tabs.go`). Hover-only
+  menu buttons must pass `PopoverMenuButtonOptions{Open: open}` so moving into the menu doesn't unmount the button and
+  close the menu.
+- `OnClick` / `OnPointer` / `DragFrom` on a child inside a list row steals presses from list selection. Put whole-row
+  handlers on `row.Element()`, which runs **alongside** the list: row press (old selection) → list `OnChange` (new
+  selection) → row `OnClick` on release. Record whether the row was already selected on press (`treePress.chosen`,
+  `gitPress.chose`) to avoid expanding on press and immediately collapsing on release; record `OnActivate` on the second
+  press of a double click (`treePress.twice`) so `OnClick` doesn't also fire on release.
+- `OnActivate` fires for both double click and Return: distinguish mouse vs keyboard via `ObserveInput` (`gitPress.keys`),
+  never via hovered row (a resting pointer during `↑`/`↓` looks like a click). Clicking the sole already-selected row
+  does not fire `OnChange` (only `OnClick`).
+- Duplicate keys in a `wui.List` silently drop the second item with no error. `RowLabel` is non-reactive (read at
+  placement; replace items to update it) and backs both VoiceOver and A–Z/0–9/Space type-to-find.
+- mygo's `List` has no API to set its `⇧`-range anchor when `app` moves selection programmatically: `chooseOnly` records
+  `treeAnchor`, and `TreeListChanged(mods)` extends from it on `⇧`-click. In the Git panel, update `Workspace.Git.Sel`
+  and `Git.Chosen` together via `chooseGit`.
+- `OnShortcut` on a list hears keys unhandled by child text inputs (including `Esc` inside the commit box or rename
+  input): guard list keys with `Focused()` (not `FocusWithin()`).
+- Never mutate the repository list inside a row callback that holds `TreeRows()` — defer via `a.AfterFrame`.
+- In-app `DragFrom` / `OnDrop`: coordinates in `OnDragMove`/`OnDrop` are window coordinates (`WindowToLocal`); inner
+  `Text` elements override the drop target's cursor unless covered by a drag overlay (`dropRows`); hover-to-expand uses
+  `c.After(app.TreeDwell, …)` since no move events fire while stationary.
+- Native `OnDataDrop`: matching any pasteboard format consumes the whole drop (preventing `OnFileDrop`), and Finder file
+  drags also carry filenames as `Text`. Editor and terminal `DataDrop` therefore accept `FileList` too. `terminal.View`
+  has its own `OnFileDrop` (backslash-escaped); Grove intercepts on an outer frame (`ShellFiles` single-quotes) and uses
+  `ExitedDrop` on exited panes so dropped files open in the window rather than writing into a dead pane.
+- `Disabled(true)` removes buttons from Tab order; grayed buttons that keep Tab order and tooltips stay enabled, draw
+  with `toolOff`, and no-op in `OnClick` (keeping `OnClick` also stops clicks bubbling to a collapsible section header).
+
+## Keyboard and shortcuts
+
+- Key dispatch order: focused element `OnKey` → ancestors → `OverlayShortcut` / `Esc` → window `wui.Shortcut`. Because
+  editors and inputs consume `⌥` + letter for accented characters before `wui.Shortcut`, the root's `OnKey` (`altKeys`
+  in `ui/view.go`) handles `⌥` shortcuts that the focused element didn't take.
+- Lone modifiers, Caps Lock and F13 arrive in `OnKey` / `ObserveInput` with `Key == KeyUnknown` and `Physical ==
+  KeyUnknown` (only `Code` set); filter with `unnamedKey` in key-recording UIs.
+- On macOS, menu bar shortcuts intercept keys before the editor and terminal (`performKeyEquivalent` isn't overridden):
+  `⌘K` opens `>git ` in real windows so editor `⌘K` chords never arrive (even though they work in headless tests without
+  a menu bar). Window shortcuts (`⇧⌘G`, `⇧⌘H`, `⇧⌘\`) likewise shadow editor bindings. Keys needed by a focused terminal
+  (`⌘W`, `⌘K`) must be registered in the command registry with `Context: Terminal` *before* the global command so
+  `RunKey` dispatches them first; terminal-only keys (`⌘D`, `⇧⌘[`) stay in `Options.OnKey`.
+- In real windows, `⌘C` / `⌘V` / `⌘X` / `⌘A` / `⌘Z` arrive via the Edit menu as `InputCommand` (enabled only if the
+  focused element handles the command or a shortcut is registered), not `OnKey`. Test with `tt.Command("copy")`.
+- An `⌥` shortcut consumed in a `TextClient`'s `OnKey` (`⇧⌥F`) still delivers its composed character (`"Ï"`) to
+  `InsertText`: `ged` suppresses that one insert and clears `dropText` via `Post`.
+- `OnSubmit` fires on held-Return key repeats (`skipHeldReturn` prevents confirming a newly opened dialog/input); an
+  element has only one `OnTextKey` slot (later calls overwrite earlier ones).
+- Clicking a toolbar button moves focus onto the button so subsequent canvas keys (`=`, `-`, `0`) miss the canvas; set
+  `KeepFocus()` on non-focusable toolbars or restore focus after click.
+- Never hard-code shortcuts in tooltips or menus: use `shortcut(it, id)`, `onKey` / `app.KeyOf(id)`, `app.Tip`,
+  `app.KeyHint` (both branches as complete literals for `TestCatalog`) and `app.KeyList`, and include keymap `rev` and
+  `recording` in `menuSignature`.
+
+## Editor
+
+- mygo's `editor.View` blinks its caret on a 500 ms timer that cannot be disabled, preventing mygo from releasing
+  window-sized frame memory (costing 100–200 MB and steady CPU); mygo's `editor.DiffView` cannot customize hunk strips
+  or fold-bar scopes, and a WebView editor (Monaco/CodeMirror) costs 200–300 MB. Never revert from `internal/ged`.
+- Every `Buffer.Edit` is one undo step (mygo's typing coalescing is unexported), so `ged/undo.go` tracks group counts
+  and clears them if the buffer version changes externally.
+- `Buffer.Modified()` compares whole ropes whenever edited and undone back to identical; always ask `Doc.Modified`
+  (cached by buffer pointer, version and save count). Neither `Buffer.MarkSaved()` nor `SetLineEnding()` bumps
+  `Version()` — always go through `Doc.markSaved` / `Doc.SetEOL`.
+- `SetDiagnostics(ver, ds)` silently drops diagnostics if the buffer no longer holds edit history back to `ver`;
+  `SyncProblems` clears first, sets with the recorded version, and recomputes against current text if empty.
+- `editor.NewBuffer` is safe on background goroutines, whereas `Buffer.Reset` pushes the entire previous text into the
+  256-entry undo log (retaining multiple copies of multi-MB files). Big-file reloads build a fresh buffer in the
+  background and swap pointers (`docs.setText` saves/restores caret and `ScrollY`).
+- Whole-file commands (`FoldAll`, `SelectAllOccurrences`, `SplitSelectionIntoLines`) run on the main thread and stall on
+  64 MB files; mark them `whole` so they disable above `MaxWholeTextBytes` (1 MB).
+- `Loading` is not set on reload of an already-loaded tab (tests wait on content or `Gen`, not `!d.Loading`).
+- `unsafe.String` in `textenc.DecodeWith(…, owned=true)` requires exclusive ownership of the byte slice (never mutate
+  afterwards; use `Decode` for shared slices). Regex-extracted outline names kept in `symindex.go` must use
+  `strings.Clone` or they pin entire file buffers in memory. `files.Tree.Paths` is replaced wholesale, never appended in
+  place.
+- `Doc`'s headless edit model supports `Selections` / `GoTo` / `Select` / `Insert`, but `Doc.Exec` runs only Undo /
+  Redo / Select All until `ged` is mounted (`Doc.UsingEd`).
+
+## Terminal and termd
+
+- The very first lines of `main` in `cmd/workbench/main.go` must dispatch `termd` and `askpass` before argument parsing,
+  single-instance locking or window creation.
+- `terminal.Options.OpenLink` runs on the main thread outside the terminal lock (safe to call `Terminal.Dir()`).
+  `terminal.Options.NoBlink` is fixed at `terminal.New` and affects only new terminals.
+- mygo's terminal doesn't expose shell PIDs and macOS `ps -E` cannot read other processes' environments, so Grove claims
+  child tty PIDs in launch order. While unclaimed, `TermPane.Job()` returns `"?"` (busy); tests wait for `Job() == ""`
+  before closing/switching, and closing an unclaimed pane waits up to 300 ms for `Term.Done()`.
+- `Terminal.Text()` strips trailing spaces from lines: wait for `"\nname $"` rather than `"$ "`.
+- In `termd` (`ResizeByConn`), never call local `Term.Resize` before receiving `resized` from `termd` (mirror frames
+  would render at the old geometry); never call local `ClearScreen` (use `conn.Clear`); read cwd via `shellDir()` because
+  mirror frames omit OSC 7.
+- Replaying saved scrollback (`Feed` in `app/termhist.go`) must run before the shell's first prompt output, or it
+  overwrites the prompt.
+- Exited `termd` sessions are coordinated from both sides (`Server.Linger` on `termd`, explicit `Kill` of exited panes
+  on window close/switch); changing only one side either leaks sessions on crashes or reconnects to dying sessions.
+- Claude Code picks notification channels from `TERM_PROGRAM` and stays silent in Grove, so `AgentWaiting` also triggers
+  after sustained output followed by quiet.
+- Terminal search runs incrementally across frames and reports progress only via `Options.OnSearch` (which must forward
+  via `a.W.Update`).
+
+## Windows, tabs and lifecycle
+
+- In-window focus persists when another macOS app comes to the front: checking "user is looking at this pane" requires
+  `Window.IsFocused()` too (`TermMod.inFront`).
+- `Notification.Show` (first call waits on macOS permission prompt; macOS 27.2 may return `nil` even if denied) and
+  `mygo.Dialog.Open` block — always call them in a background goroutine. Notification permission is keyed by bundle ID,
+  so `WORKBENCH_STATE` test runs share permission state with daily Grove.
+- Copy `Doc` path fields (`Abs`, `Rel`, `Root`, `Change`) into local variables before starting background goroutines:
+  `Doc.Moved` mutates them on the main thread and triggers `-race`.
+- Referencing `Commands` inside a command `Run` function causes an init cycle; wire those in `init()`.
+- `SplitNode.Cut` mutates nodes in place (`*n = *sibling`), so bindings keying on `*SplitNode` pointers miss changes
+  (`drawSplitNode` keys on value `splitShape`).
+- `OnBeforeQuit` must coordinate multi-window quit prompts before closing any window (if `OnClose` cancels on window 2,
+  window 1 stays closed).
+- `Window.OnReadyToShow` fires once (register immediately on creation; `Closed` calls `Ready` if closed before first
+  frame). `SetWindowStateStore` must run before `Run` (read once on first `StateKey` window). `mygo.App.Path` creates
+  missing directories immediately, so `migrateDirs` must run before calling it.
+
+## Git
+
+- On Windows, every `exec.Command` spawns a console window unless configured with `shellrun.SetProcGroup` or
+  `shellrun.HideConsole` (`TestNoConsoleWindow` enforces this).
+- `git.Run` can return both output and an error: always inspect `err`, not whether output is empty.
+- Always compare repo/worktree paths with `git.SamePath` / `git.Under` (resolving `/var` → `/private/var` and case).
+- `git log --follow` drops pre-rename commits when combined with `--grep` / `--author` (filter in Go via
+  `MaxFollowSearch`), and `--follow --skip=N` counts walked commits rather than matched ones (read from top and slice).
+  Plain `git log --skip=N --date-order` re-walks the full history every page (list hashes once and page via `git.LogNext`).
+- The commit graph requires `--date-order` (chronological order breaks forward-only lanes on rebases/clock skew).
+  `graph.Lanes.Next` mutates the previous `Row.Edges` backing array on merges (don't copy/sort `Edges` prematurely), and
+  `Reserve` works only before the first `Next` (reading HEAD inside the same background job).
+- Check `<common dir>/worktrees` before running `git worktree list --porcelain -z` (skip unknown porcelain keys), and
+  compute per-worktree status / ahead-behind (`WtInfo`) only while `wtTracked` (Worktrees expanded or an agent needs
+  tracking for the header mark / `"Needs you"` bar) to avoid ~90 git commands on idle multi-worktree repos.
+- The watcher must allow `.git/worktrees/<name>` (and `reftable/`) through so external worktree adds/switches reach the
+  main repo, while ignoring deeper paths like `logs/`.
+- Arguments after `--` are pathspecs (`[id]` matches `i`, leading `:` is magic): always pass `--literal-pathspecs`
+  (`onPaths`). Address index entries as `:0:path` (`indexSpec`), because `:1:foo` parses as conflict stage 1.
+- Git silently overwrites ignored files (`.env`) on switch, merge, pull and hard reset: switch uses
+  `--no-overwrite-ignore`, hard reset lists overwrites, merge/rebase/cherry-pick/revert pre-check (`keepsIgnored`), and
+  `pullOp` splits fetch + check + merge/rebase (`git.AfterFetch`).
+- User Git config (`log.showSignature`, `i18n.logOutputEncoding`) alters `git log` output; override in `git.Run`'s
+  `readConfig`. Git English messages also drift across versions even under `LC_ALL=C` (e.g. `--autostash` wording in
+  Git 2.55 vs Apple Git): test both texts (`TestAutostashKept`).
+- `git worktree prune --dry-run -v` prints to stderr (use `RunOp` combined output, not `git.Run`).
+- Resolving a conflict to match HEAD stages nothing (`Staged == 0`); `Repo.MergeReady()` still allows committing a merge.
+  Multi-step ops (`merge`, `rebase`, `cherry-pick`, `revert`, `--continue`, `--skip`) exit non-zero when stopping on the
+  next conflict (`CONFLICT (` in output → `runStep` / `stopOp`), while `git rebase -i` exits **0** when stopping at an
+  `edit` (check `git.ReadOngoing` before assuming completion; keep todo/message files until `Rebasing` ends).
+- `--numstat -z` emits `added\tdeleted\t\0oldpath\0newpath\0` for renames (`parseDiffTree` parses `--raw` + `--numstat`
+  together). Untracked files from `stash -u` live in parent `^3` (inspect `%P` first; never construct `stash@{n}^3`
+  blindly).
+- `git restore` ignores submodules (gitlink mode `160000` in `ls-tree`): use `git submodule update -- <path>` only when
+  `Change.Sub` contains `C`.
+- `git add -N` creates an empty index entry (`.A`, or `.R` / `.C` on unstaged rename/copy) that `git restore` would
+  empty: `discardWayOf` distinguishes them.
+- `git ls-files -s --others` mixes `mode sha stage\tpath` (tracked) with bare paths (untracked); `Readlink` only
+  `Links` + `Others`, never all 50,000 entries. `git ls-files --ignored --directory` lists untracked dirs holding only
+  ignored files with trailing `/`. `git check-ignore` exits 1 when *none* are ignored (not an error).
+- `askpass`: test packages running `RunOp` / clone must handle askpass mode in `TestMain` or git credential prompts
+  re-exec the test binary recursively. Keep the script/socket in `os.TempDir()` (quoted with `shellQuote`, under macOS's
+  104-byte `sun_path` limit, never in `Application Support`) and pass `GIT_ASKPASS` only in write-op `cmd.Env`.
+- Wrap self-written error text in `humanErr` before `Fail`, or `git.Explain` will match substrings like `index.lock`
+  inside your message and replace it.
+
+## File tree and file system
+
+- Temp dirs live under `/var` while `lsof` reports `/private/var`: `EvalSymlinks` both sides before comparing.
+- Copy dragged folders with `copyIn` / `copyDir` / `copyNode` (preserving symlinks and exact mode bits after umask),
+  never `os.CopyFS` (which fails on symlinks and strips non-exec permissions).
+- Incremental tree refresh (`app/treediff.go`): background `treeDiff.run` must not touch main-thread maps (`Maps.Clone`
+  `Links`, never call `filePaths()`); deleting the last file removes the directory unless `AddEmpty` records it first;
+  when replacing a file with a symlink in tests, `os.Remove` first (`os.WriteFile` writes through symlinks).
+- macOS FSEvents and `os.ReadDir` report decomposed Unicode (NFD), while Git reports composed (NFC) via
+  `core.precomposeunicode`: `files.Tree.Diff`, `linkRepo` and `fuzzy` normalize comparisons.
+- `find -empty` descends into submodules and nested repos (`dropNested` filters them); ignored directories sort after
+  regular directories and before files.
+- `fuzzy` needs original case for word-start bonuses (don't `ToLower` before scoring); file tree uses `MatchPath` /
+  `ScorePath` (`name == 0` means root file) and keeps only the top 500 in a heap (`topHits`).
+- `go/parser.ParseFile` returns a usable partial AST even when `err != nil`: keep it for outlines.
+
+## Encoding and search
+
+- `search.Match.Len` stops at end-of-line while `Span` covers the full multi-line match: use `Len` for display and
+  `Span` for replacement/verification.
+- `pickCJK` (`internal/textenc/textenc.go`) cannot rely on GB18030 decoding alone (Shift-JIS and EUC-KR decode as
+  mojibake without U+FFFD): it scores full-width kana (`U+3040–U+30FF` only), Hangul and Big5 byte distributions, and
+  skips losing candidates (`cannotWin`). Run `TestDetectCJK`, `TestDetectCorpus`, `TestDetectUTF16NoBOM`, `TestPickSkip`
+  and `TestKanaHangulMost` before tuning thresholds.
+- Not all valid GB18030 sequences round-trip (`0x80` → `€` → `A2 E3`): editability is checked by re-encoding
+  (`Lossy` / `Writable`), not by encoding name; BOM-less UTF-16 stays read-only.
+- `search/advanced.go` (`regexp2`): use `FindStringMatch` (not `FindRunesMatch`) for byte offsets, set
+  `OptionMaintainCaptureOrder()` to match RE2 group numbering, and route only RE2-incompatible advanced syntax to
+  `regexp2` (backtracking can hit `MatchTimeout`).
+- `Settings` contains maps (`Formatters`, etc.): compare with `reflect.DeepEqual`, not `==`.
+- Search result updates (`app/searchfollow.go`) must only bump `ver` on changed files (unnecessary bumps invalidate
+  in-flight `"Replace all?"` confirmations) and keep `(repo order, path)` order via `splice`.
+
+## Copy and i18n
+
+- `TestCatalog` collects only string literals containing Chinese characters: punctuation/format strings without Chinese
+  (`"%s：%s"`) bypass the catalog and leak full-width punctuation into English. Indexed placeholders (`%[2]s`) are
+  forbidden so English keeps the Chinese argument order.
+- Each Chinese string has one English translation: lowercase operation names (`"变基"` → `"rebase"`) and capitalized
+  button labels (`"开始变基"` → `"Start Rebase"`) must use distinct Chinese keys.
+- Use `ui.withWhy` for disabled reasons and `app.Tip` for shortcut parentheses; never assemble localized parentheses by
+  hand. Tests switching language must restore `i18n.Set("")` in `t.Cleanup`.
+- Compute time-dependent expectations (`LocalStamp`, relative times) using the same helper function so tests don't fail
+  across midnight.
+
+## Memory and performance
+
+- Idle Go apps don't trigger GC until the 2-minute forced GC, leaving burst garbage in `phys_footprint`; `app/memtrim.go`
+  runs `debug.FreeOSMemory()` centrally 5 s after beats settle rather than sprinkling calls across jobs.
+- **Heap peak matters more than post-GC size**: Go releases pages with `madvise(MADV_FREE_REUSABLE)`, which on macOS
+  (observed on macOS 27.2.1, Apple Silicon) often leaves `phys_footprint` unchanged even after `FreeOSMemory()` (whereas
+  `munmap` lowers it reliably). Compare `runtime.MemStats` (`HeapAlloc`, `HeapReleased`) with `footprint`, measure
+  multiple runs, and avoid large temporary buffers (`docs.ShrinkPhoto` avoids 195–390 MB intermediate RGBA buffers).
+- Never call `Bitmap.ReleasePixels` on visible images: mygo drops GPU textures after 2 s idle (0.5 s when covered),
+  forcing 0.1–0.5 s main-thread re-decodes on wake. Keep scaled bitmaps (`ui/bitmaps.go`).
+- Each active window holds 3 Metal drawables (~87 MB at 1920×992 @2×) plus driver memory, dropping to 1 drawable only
+  after 2 s without a frame (covered windows drop to ~63 MiB via `holdFrame`, invalidating idle comparisons). Startup
+  peaks (~200+ MiB) are drawables, not Go heap, which is why multi-window restore spaces windows by `Process.RestoreGap`
+  (2.5 s, `TestRestoreGapDefault`).
+
+## Markdown preview rendering
+
+- Register the `wbrender://` protocol (`render.Register()`) before creating any window, and create the headless
+  `mygo.WebView` without mounting a `ui.WebView` element. Call `Page.EvalContext` only from background goroutines.
+- Mermaid must use `htmlLabels: false` (including `flowchart.htmlLabels`): `foreignObject` taints `<canvas>` and makes
+  `toDataURL` throw `SecurityError`. With `htmlLabels: false`, Mermaid 11 and 12 lay out mindmap circular root text
+  (`((root))`) rightward from center; `polish` in `internal/render/assets/page.js` re-centers it
+  (`text-anchor="middle"`).
+- MathJax 4: wrap `TexError` in `Error` (`tex.formatError`) so `EvalError` isn't `[object Object]`; pad SVG bboxes;
+  disable `enrich`, `speech` and `braille` inside `options.menuOptions.settings` (top-level flags are overridden and try
+  to fetch missing `sre/speech-worker.js`); set `svg.linebreaks.inline: false`; bundle dynamic font chunks under
+  `mathjax/fonts` (`TestAssetsPresent`).
+- `ui.ParseSVG` silently ignores `<text>`, `<image>`, `<marker>`, `<pattern>` and `filter`: `vectorOK` falls back to
+  PNG when MathJax emits `<text>` for missing glyphs; `render.ParseSVG` rewrites `data:` SVG `<image>` embeds (used by
+  shields.io) into nested `<svg>`s.
+- Embedded `.js.gz` scripts (16 MB → 5 MB) are decompressed manually in `web.go`'s `assetHandler` (`mygo.FileServer`
+  does not gunzip).
+- In `internal/gmd`: call `Options.Refresh` after mutating plain `Options` fields or hooks; wrap lazily created
+  `ShareSelection` subviews (`<details>` bodies) in `gmd.Later` or `"Copy as Markdown"` omits them; OR in
+  `parser.ExtDollarMath` explicitly; clamp chunk last-block ranges to the next chunk's first line; enable
+  `Overflow(ScrollX)` on tables only when content exceeds viewport width (inside `ScrollX`, `Fill` / `MaxWidth` resolve
+  against infinite width); compute min-content by splitting at spaces/hyphens/CJK (`ShapeText` at 1 pt breaks mid-word);
+  guard side-preview scroll sync with `a.Ed().EditorShown` so a hidden editor doesn't pull the preview back.
