@@ -333,10 +333,19 @@ func (sr *Search) edited(e lineEdit) {
 
 // indexFoldASCII 在 s 里找 low（小写），不分 ASCII 的大小写，没有是 -1。
 func indexFoldASCII(s, low string) int {
+	near := 0 // 对上了又差一个字的那些一共对了多少字节
 next:
 	for i := 0; i+len(low) <= len(s); i++ {
 		for k := range len(low) {
 			if c := s[i+k]; c != low[k] && (c < 'A' || c > 'Z' || c+'a'-'A' != low[k]) {
+				// 老是对上一长段才差一个字（一长串一样的字里找差不多的一长串）：一个个位置试是 s 的长度乘 low 的长度，
+				// 剩下的换成小写交给 strings.Index（不会这样）
+				if near += k; near > 4*len(s) {
+					if j := strings.Index(foldASCII(s[i+1:]), low); j >= 0 {
+						return i + 1 + j
+					}
+					return -1
+				}
 				continue next
 			}
 		}

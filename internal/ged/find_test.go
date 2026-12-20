@@ -1,10 +1,13 @@
 package ged
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lemoeade/grove/internal/linediff"
+	"github.com/lemoeade/grove/internal/testutil"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -53,6 +56,41 @@ func TestReplaceAllLongLine(t *testing.T) {
 	}
 	if d.lines[1][0] != long || d.lines[1][1] != "x" {
 		t.Errorf("全部替换：%q", d.lines[1][1])
+	}
+}
+
+// 一长串一样的字里找差不多的一长串（一片 a 里找两千个 a 加一个 b）：每个位置都对上一长段才差一个字，一个个位置试是
+// 行长乘要找的字长，1 MB 的文件找一遍要几百毫秒。找到的还是那几处，不分大小写。
+func TestFindNearMatches(t *testing.T) {
+	q := strings.Repeat("a", 2000) + "b"
+	lines := make([]string, 250) // 1 MB
+	for i := range lines {
+		lines[i] = strings.Repeat("a", 3999)
+	}
+	lines[100] = strings.Repeat("a", 3000) + strings.Repeat("A", 500) + "B" + strings.Repeat("a", 400)
+	d := plainEd(t, lines)
+	d.Find.Open = true
+	start, cpu := time.Now(), testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍
+	d.search.Set(q)
+	if el := testutil.CPUTime(t) - cpu; el > testutil.Budget(100*time.Millisecond) {
+		t.Errorf("1 MB 里找 %d 个字用了 %v CPU（墙上 %v）", len(q), el, time.Since(start))
+	}
+	if ms := d.search.matches; len(ms) != 1 || ms[0].line != 100 || ms[0].start != 1500 || ms[0].end != 3501 {
+		t.Errorf("找到 %+v，要第 100 行的 1500..3501", ms)
+	}
+
+	// 和一个个位置试的结果一样
+	r := rand.New(rand.NewPCG(1, 2))
+	for range 2000 {
+		var b strings.Builder
+		for range r.IntN(300) {
+			b.WriteByte("aaaaaaAAb"[r.IntN(9)])
+		}
+		s := b.String()
+		low := strings.Repeat("a", r.IntN(40)) + []string{"", "b", "ab", "ba"}[r.IntN(4)]
+		if got, want := indexFoldASCII(s, low), strings.Index(strings.ToLower(s), low); got != want {
+			t.Fatalf("indexFoldASCII(%q, %q) = %d，要 %d", s, low, got, want)
+		}
 	}
 }
 
