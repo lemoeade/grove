@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -453,4 +454,31 @@ exec '%s' "$@"
 	release = func() { os.Remove(hold) }
 	t.Cleanup(release)
 	return release
+}
+
+// BreakTexts 是比对换行规则（textenc.LF、LineEnding 和各处特化的写法、编辑器的缓冲区）用的一批文字：a、\r、\n
+// 拼成的长度不超过 6 的全部 1093 个（空行、开头就换行、没有最后的换行、\r\r\n 都在里面），再加 n 个随机拼的
+// （字、中文、Tab、\n、\r\n、单独的 \r 混着，最多 23 段）。同一个 n 每次一样。
+func BreakTexts(n int) []string {
+	var out []string
+	var walk func(s string)
+	walk = func(s string) {
+		out = append(out, s)
+		if len(s) < 6 {
+			for _, c := range []string{"a", "\r", "\n"} {
+				walk(s + c)
+			}
+		}
+	}
+	walk("")
+	pieces := []string{"a", "xy", "中文", " ", "\t", "\n", "\r\n", "\r", "\n\n", "\r\r", "\r\n\r\n", "\n\r"}
+	r := rand.New(rand.NewPCG(1, uint64(n)))
+	for range n {
+		var b strings.Builder
+		for range r.IntN(24) {
+			b.WriteString(pieces[r.IntN(len(pieces))])
+		}
+		out = append(out, b.String())
+	}
+	return out
 }

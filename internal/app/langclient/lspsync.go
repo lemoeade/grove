@@ -505,7 +505,7 @@ func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, o
 			} else if b, _, err := files.ReadRegular(abs, lspMaxBytes); err == nil && utf8.Valid(b) {
 				var s string
 				s, boms[abs] = strings.CutPrefix(string(b), textenc.BOM)
-				t = lsp.TextOf(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")) // 同打开后的缓冲区
+				t = lsp.TextOf(textenc.LF(s)) // 同打开后的缓冲区
 			}
 			texts[abs] = t
 			if t != nil {

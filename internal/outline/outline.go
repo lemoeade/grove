@@ -16,6 +16,7 @@ import (
 	mdparser "github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // MaxBytes 是肯解析的最大文本：再大的没有大纲。
@@ -99,10 +100,7 @@ func Parse(name, text string) []Symbol {
 	if p == nil || len(text) > MaxBytes {
 		return nil
 	}
-	if strings.Contains(text, "\r") { // 磁盘上的原文；缓冲区里的已经都是 \n
-		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	}
-	return Cap(p(text))
+	return Cap(p(textenc.LF(text))) // 磁盘上的原文；缓冲区里的已经都是 \n，LF 原样返回
 }
 
 // Cap 把多于 MaxSymbols 的符号截掉（按出现的顺序数，嵌套的也算），末尾加一项"…还有 N 个"：语言服务器给的大纲也照这个上限。

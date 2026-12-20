@@ -5,6 +5,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 func pos(l, c int) Position { return Position{Line: l, Character: c} }
@@ -155,6 +158,23 @@ func TestContentText(t *testing.T) {
 		ct.LineOf(4) != 1 || ct.LineOf(6) != 2 || ct.LineStart(3) != 8 || ct.LineEnd(3) != 8 || ct.Slice(3, 5) != "bb" {
 		t.Fatalf("%+v", ct)
 	}
+}
+
+// contentText 为了保住磁盘内容上的字节位置另认一遍换行：切出来的行（[LineStart, LineEnd)）和 textenc.LF 之后按 \n 切的一样
+// （生成的文字里 \n、\r\n、单独的 \r、空行、没有最后的换行混着）。
+func TestContentTextLikeLF(t *testing.T) {
+	texts := testutil.BreakTexts(3000)
+	for _, s := range texts {
+		ct := newContentText(s)
+		var got []string
+		for i := range ct.LineCount() {
+			got = append(got, ct.Slice(ct.LineStart(i), ct.LineEnd(i)))
+		}
+		if want := strings.Split(textenc.LF(s), "\n"); !slices.Equal(got, want) {
+			t.Fatalf("%q：contentText 的行是 %q，textenc.LF 切出来是 %q", s, got, want)
+		}
+	}
+	t.Logf("比了 %d 段", len(texts))
 }
 
 func TestDecodePrepareRename(t *testing.T) {

@@ -7,6 +7,8 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 查找：在 Diff 里找字（不分大小写，只折 ASCII 的大小写：中日韩没有大小写，别的折了字节数会变）。找的是看得见的字各一遍：
@@ -128,7 +130,7 @@ func (sr *Search) ReplaceAll() int {
 	if !sr.CanReplace() {
 		return 0
 	}
-	with := strings.ReplaceAll(strings.ReplaceAll(d.Find.With, "\r\n", "\n"), "\r", "\n")
+	with := textenc.LF(d.Find.With)
 	q, n := sr.needle(), 0
 	var from, at pos // 第一处从哪起、换到哪了
 	var b strings.Builder

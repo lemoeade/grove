@@ -6,6 +6,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是就地编辑：Style.Buf 给了时新的一边能放光标、打字、删、粘贴、撤销，改的直接是那个缓冲区
@@ -185,7 +186,7 @@ func (d *Diff) replace(s *Style, a, b pos, ins string, kind editKind) {
 	if s.ReadOnly {
 		return
 	}
-	ins = strings.ReplaceAll(strings.ReplaceAll(ins, "\r\n", "\n"), "\r", "\n")
+	ins = textenc.LF(ins)
 	a, b = d.clampPos(a), d.clampPos(b)
 	if b.less(a) {
 		a, b = b, a

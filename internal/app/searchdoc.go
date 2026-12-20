@@ -190,7 +190,6 @@ func (sm SearchMod) fillSearchDoc(d *docs.Doc) {
 // 读不了、二进制的为 nil。
 func diskLines(q search.Query) func(root, rel string) []string {
 	limit := q.MaxSize()
-	breaks := strings.NewReplacer("\r\n", "\n", "\r", "\n") // 编辑器认的几种换行：行号和搜索结果对得上
 	return func(root, rel string) []string {
 		raw, _, err := files.ReadRegular(filepath.Join(root, filepath.FromSlash(rel)), limit)
 		if err != nil {
@@ -200,7 +199,7 @@ func diskLines(q search.Query) func(root, rel string) []string {
 		if dec.Enc == textenc.Binary {
 			return nil
 		}
-		text := breaks.Replace(strings.TrimPrefix(dec.Text, textenc.BOM))
+		text := textenc.LF(strings.TrimPrefix(dec.Text, textenc.BOM)) // 编辑器认的几种换行：行号和搜索结果对得上
 		return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	}
 }

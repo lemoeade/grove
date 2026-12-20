@@ -22,6 +22,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/emoji"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // Lang 是整理出来的围栏代码块的语言。
@@ -116,7 +117,7 @@ type Doc struct {
 
 // Region 返回围栏代码块 info / code 对应的那一段；不是整理出来的返回 nil。
 func (d *Doc) Region(info, code string) *Region {
-	if r := d.named(info); r != nil && r.Code == normalizeLF(code) {
+	if r := d.named(info); r != nil && r.Code == textenc.LF(code) {
 		return r
 	}
 	return nil
@@ -152,11 +153,6 @@ func (d *Doc) Restore(src string) string {
 		}
 	}
 	return strings.Join(s.lines, "")
-}
-
-// normalizeLF 把 \r\n 和单独的 \r 统一成 \n：解析器给的代码块内容是这样的。
-func normalizeLF(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
 // reLabelBreak 是链接名字里的换行，连着下一行的缩进和引用块的 >。
@@ -355,7 +351,7 @@ func (s *scanner) containers(next int) []Region {
 			Kind:   Container,
 			Line:   start,
 			Lines:  o.last - start + 1,
-			Code:   normalizeLF(strings.Join(s.lines[start+1:o.last], "")),
+			Code:   textenc.LF(strings.Join(s.lines[start+1:o.last], "")),
 			Tag:    containerTags[o.tag],
 			Before: strings.Join(s.lines[start:o.line], ""),
 			Open:   strings.Join(s.lines[o.line:o.end], ""),
@@ -423,7 +419,7 @@ func frontMatter(lines []string) (Region, bool) {
 			continue
 		}
 		raw := strings.Join(lines[1:i], "")
-		r := Region{Kind: FrontMatter, Lines: i + 1, Code: normalizeLF(raw)}
+		r := Region{Kind: FrontMatter, Lines: i + 1, Code: textenc.LF(raw)}
 		if open == "+++" {
 			r.Format, r.Meta = "toml", tomlMeta(raw)
 			return r, i > 1
