@@ -35,6 +35,10 @@ const (
 	symFlush       = 100 * time.Millisecond
 )
 
+// symSoughtMax 是 unname 在名字 → 文件的表里至少找过多少项才把表扔掉重建（另加索引里符号数的 16 倍）：
+// 小索引、零星的增减到不了，表一直跟着改。
+const symSoughtMax = 1 << 16
+
 // symEntry 是索引里的一个符号：名字和小字是从文件内容里打包进每文件一块连续字符串的（不钉住整份文件，也少建堆对象）。
 type symEntry struct {
 	Name, Detail string
@@ -69,6 +73,7 @@ type symIndex struct {
 	count  int // 符号总数
 	capped bool
 	byName map[string][]string // 声明的名字 → 有它的文件（defFiles 第一次用时建，之后跟着索引里的文件增减：name / unname）
+	sought int                 // byName 建好之后 unname 在它的清单里找过多少项（见 unname）
 
 	building    bool
 	stop        *atomic.Bool
@@ -128,6 +133,12 @@ func (ix *symIndex) unname(abs string, syms []symEntry) {
 	}
 	for _, s := range syms {
 		l := ix.byName[s.Name]
+		// 很多文件都声明的名字（__init__、main、toString）的清单有文件数那么长：一个仓库的文件一起拿掉、重读时每个文件都把它
+		// 找一遍是文件数的平方，两万个文件要卡主线程一两秒。找过的项数比整个重建一遍还费事了就扔掉，defFiles 下次用时照索引建。
+		if ix.sought += len(l); ix.sought > symSoughtMax+16*ix.count {
+			ix.byName = nil
+			return
+		}
 		i := slices.Index(l, abs)
 		if i < 0 { // 不算定义的，或同名的第二个（第一个已经拿掉了）
 			continue
@@ -144,7 +155,7 @@ func (ix *symIndex) unname(abs string, syms []symEntry) {
 // defFiles 是索引里声明了名字 word 的文件（磁盘路径）：按名字查，不用每次悬停、跳到定义都把整个索引比一遍。
 func (ix *symIndex) defFiles(word string) []string {
 	if ix.byName == nil {
-		ix.byName = map[string][]string{}
+		ix.byName, ix.sought = map[string][]string{}, 0
 		for abs, f := range ix.files {
 			ix.name(abs, f.syms)
 		}

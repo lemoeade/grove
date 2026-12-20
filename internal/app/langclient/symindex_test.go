@@ -1,6 +1,7 @@
 package langclient
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -251,6 +252,59 @@ func TestSymbolIndexByName(t *testing.T) {
 	}
 	if _, ok := ix.byName["Shared2"]; ok {
 		t.Error("没有文件声明的名字不该留在表里")
+	}
+}
+
+// 很多文件都声明的名字（__init__、run、main、toString）在名字 → 文件的表里是一张有文件数那么长的清单。一个仓库的文件
+// 一起拿掉时（移出工作区、切分支后文件列表换了）每个文件都把这张清单找一遍是文件数的平方：两万个文件要卡主线程一两秒。
+// 该是几毫秒，拿掉之后按名字查到的还是剩下的那些文件。
+func TestSymbolIndexDropShared(t *testing.T) {
+	const n, keep = 20000, 100
+	abs := func(i int) string { return fmt.Sprintf("/x/monorepo/services/pkg%05d/handlers/module.py", i) }
+	ix := &symIndex{files: map[string]*symFile{}}
+	for i := range n {
+		syms := []symEntry{{Name: "__init__", Kind: outline.Func}, {Name: fmt.Sprintf("Handler%05d", i), Kind: outline.Func}, {Name: "run", Kind: outline.Func}}
+		ix.files[abs(i)] = &symFile{rel: abs(i), syms: syms}
+		ix.count += len(syms)
+	}
+	if got := len(ix.defFiles("__init__")); got != n { // 查过一次：表建好了
+		t.Fatalf("__init__ 在 %d 个文件里，该是 %d 个", got, n)
+	}
+	start := testutil.CPUTime(t) // 不用墙上时间：机器忙时等核的那段会算进来
+	for i := keep; i < n; i++ {
+		ix.drop(abs(i))
+	}
+	el := testutil.CPUTime(t) - start
+	t.Logf("拿掉 %d 个文件：%v", n-keep, el)
+
+	var want []string
+	for i := range keep {
+		want = append(want, abs(i))
+	}
+	for _, name := range []string{"__init__", "run"} {
+		if got := slices.Sorted(slices.Values(ix.defFiles(name))); !slices.Equal(got, want) {
+			t.Fatalf("%s 在 %d 个文件里，该是剩下的 %d 个", name, len(got), keep)
+		}
+	}
+	if got := ix.defFiles(fmt.Sprintf("Handler%05d", keep-1)); !slices.Equal(got, []string{abs(keep - 1)}) {
+		t.Fatalf("留着的文件的名字：%q", got)
+	}
+	if got := ix.defFiles(fmt.Sprintf("Handler%05d", keep)); len(got) != 0 {
+		t.Fatalf("拿掉的文件的名字还在：%q", got)
+	}
+	if ix.count != 3*keep || len(ix.files) != keep {
+		t.Fatalf("剩 %d 个文件、%d 个符号", len(ix.files), ix.count)
+	}
+	// 之后照常一个个增减
+	ix.drop(abs(0))
+	ix.files[abs(n)] = &symFile{rel: abs(n), syms: []symEntry{{Name: "run", Kind: outline.Func}}}
+	ix.count++
+	ix.name(abs(n), ix.files[abs(n)].syms)
+	if got := slices.Sorted(slices.Values(ix.defFiles("run"))); !slices.Equal(got, append(want[1:], abs(n))) {
+		t.Fatalf("再增减一个以后 run 在 %d 个文件里", len(got))
+	}
+	if budget := testutil.Budget(300 * time.Millisecond); el > budget {
+		t.Fatalf("拿掉 %d 个文件花了 %v，超过预算 %v", n-keep, el, budget)
 	}
 }
 
