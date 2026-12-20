@@ -108,6 +108,8 @@ opened and can be refreshed from a banner (`RefreshTermText`). The same file als
   package manager would read them as its own options), Makefile / justfile targets, and common commands for
   Cargo.toml / go.mod;
 - at most 200 (`tasks.Max`); `Stamp` decides whether to rescan based on the names, sizes and modification times of those files.
+  Each file stops being collected at 200 too, so a generated Makefile with tens of thousands of targets costs what a
+  small one does: collecting them all and cutting afterwards left the dropped ones alive behind the slice that was kept.
 
 Running happens in `app/tasks.go`:
 

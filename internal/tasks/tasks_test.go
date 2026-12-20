@@ -196,6 +196,41 @@ func TestScanJustfile(t *testing.T) {
 	}
 }
 
+// 目标、脚本成千上万的文件（cmake、automake 生成的 Makefile）：认够 Max 个就不往下记。以前全记下来再截成 Max 个，
+// 截掉的还被留下那 200 个的底层数组拽着：两万个目标分配 14.8 MB、留着 2.6 MB，1 MB 的文件是 99.5 MB、16.5 MB。
+func TestScanStopsAtMax(t *testing.T) {
+	var lines, pkg strings.Builder
+	pkg.WriteString(`{"scripts":{`)
+	for i := range 20000 {
+		lines.WriteString("t" + strconv.Itoa(i) + ":\n")
+		pkg.WriteString(`"s` + strconv.Itoa(i) + `":"x",`)
+	}
+	pkg.WriteString(`"last":"x"},"packageManager":"pnpm@9.0.0"}`) // scripts 后面的字段照读
+	for _, c := range []struct {
+		name, src, first string
+		allocs           float64 // 分配次数的上限：0 是不看（JSON 一个个记号读到底，次数跟着文件大小走）
+	}{
+		{"Makefile", lines.String(), "make t0", 12000}, // 修之前 120,271 次，现在 1,321 次
+		{"justfile", lines.String(), "just t0", 12000},
+		{"package.json", pkg.String(), "pnpm run s0", 0},
+	} {
+		dir := t.TempDir()
+		write(t, dir, map[string]string{c.name: c.src})
+		var ts []Task
+		var err error
+		allocs := testing.AllocsPerRun(1, func() { ts, err = Scan(dir) })
+		if err != nil || len(ts) != Max || ts[0].Cmd != c.first || ts[Max-1].Name != ts[0].Name[:1]+strconv.Itoa(Max-1) {
+			t.Fatalf("%s：%d 个任务，第一个 %q，err=%v", c.name, len(ts), ts[0].Cmd, err)
+		}
+		if cap(ts) > 2*Max {
+			t.Errorf("%s：留下的 %d 个任务拽着 %d 个的底层数组", c.name, len(ts), cap(ts))
+		}
+		if c.allocs > 0 && allocs > c.allocs {
+			t.Errorf("%s：扫一遍分配了 %.0f 次，认够 %d 个以后还在往下记", c.name, allocs, Max)
+		}
+	}
+}
+
 // Cargo.toml / go.mod 各三条固定的；几种都有时按 package.json、Makefile、justfile、Cargo、go 的顺序；封顶 Max。
 func TestScanCargoGo(t *testing.T) {
 	dir := t.TempDir()

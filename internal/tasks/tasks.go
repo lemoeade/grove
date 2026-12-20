@@ -164,8 +164,8 @@ func scanPackageJSON(root string, names map[string]bool) ([]Task, error) {
 	return out, nil
 }
 
-// parsePackageJSON 读出 scripts 的名字（按出现顺序、去重）和 packageManager 字段写的包管理器（"pnpm@9.1.0" → "pnpm"；
-// 不认识的为 ""，按锁文件定）。
+// parsePackageJSON 读出 scripts 的名字（按出现顺序、去重，最多 Max 个）和 packageManager 字段写的包管理器
+// （"pnpm@9.1.0" → "pnpm"；不认识的为 ""，按锁文件定）。
 func parsePackageJSON(data []byte) (scripts []string, pm string, err error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
@@ -200,7 +200,7 @@ func parsePackageJSON(data []byte) (scripts []string, pm string, err error) {
 				}
 				// 不列的：- 开头的名字（"-h"、"--registry=…"），引号括起来也会被包管理器当成它自己的选项；
 				// 有控制字符的，送进终端会被当成控制序列
-				if name != "" && !seen[name] && !strings.ContainsFunc(name, unicode.IsControl) && name[0] != '-' {
+				if len(scripts) < Max && name != "" && !seen[name] && !strings.ContainsFunc(name, unicode.IsControl) && name[0] != '-' {
 					seen[name] = true
 					scripts = append(scripts, name)
 				}
@@ -253,7 +253,8 @@ func justRecipe(line string) string {
 	return m[1]
 }
 
-// scanLines 一行行认目标（name 是磁盘上的文件名；target 给的可以是空白分开的几个），去重 → "<tool> <目标>"。封顶在 Scan。
+// scanLines 一行行认目标（name 是磁盘上的文件名；target 给的可以是空白分开的几个），去重 → "<tool> <目标>"。认够 Max 个
+// 就不往下看：cmake、automake 生成的 Makefile 有上万个目标，全记下来再截，截掉的那些还被留下的 200 个的底层数组拽着。
 func scanLines(root, name, tool string, target func(string) string) ([]Task, error) {
 	data, err := readSmall(root, name)
 	if err != nil {
@@ -269,6 +270,9 @@ func scanLines(root, name, tool string, target func(string) string) ([]Task, err
 				seen[t] = true
 				out = append(out, task(name, t, tool, t))
 			}
+		}
+		if len(out) >= Max {
+			return out[:Max], nil
 		}
 	}
 	return out, sc.Err()
