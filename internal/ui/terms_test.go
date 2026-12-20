@@ -357,12 +357,17 @@ func TestTermSplit(t *testing.T) {
 }
 
 // 本地的 zsh 带着 shell 集成：cd 之后自己报目录（OSC 7，Term.Dir 只从这里来，不是 lsof 问的）。
-// ZDOTDIR 指着空目录：不读开发机上的 zsh 配置。
+// ZDOTDIR 指着一个只有 .zshrc 的目录：不读开发机上的 zsh 配置。.zshrc 关掉历史文件：macOS 的 /etc/zshrc 把它设成
+// $ZDOTDIR/.zsh_history，zsh 在终端关了以后才写，赶上测试删这个临时目录就是"目录非空"。
 func TestTermZshReportsDir(t *testing.T) {
 	if _, err := os.Stat("/bin/zsh"); err != nil {
 		t.Skip("没有 /bin/zsh")
 	}
-	t.Setenv("ZDOTDIR", t.TempDir())
+	zdot := t.TempDir()
+	if err := os.WriteFile(filepath.Join(zdot, ".zshrc"), []byte("unset HISTFILE\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZDOTDIR", zdot)
 	root, ws := testutil.TempRepo(t)
 	if err := os.MkdirAll(filepath.Join(root, "sub dir"), 0o755); err != nil {
 		t.Fatal(err)

@@ -84,7 +84,10 @@ so fix it instead of retrying. The causes found so far:
   (`lstat …/maintenance.lock: no such file or directory`, on three CI runs, in whichever test built a repository
   first). Repositories from `testutil` carry `maintenance.auto=false` in their config, so neither the test's git nor
   the app's starts it (`TestNoBackgroundGit`); a repository a test makes itself (`git clone`, `git init --bare`) still
-  does.
+  does. A shell does the same: zsh saves its history when its terminal has closed, to `$ZDOTDIR/.zsh_history` on macOS
+  (`/etc/zshrc` sets `HISTFILE`), so `TestTermZshReportsDir`, which points `ZDOTDIR` at a temporary directory, once
+  ended with `TempDir RemoveAll cleanup: … directory not empty`. Its directory now holds a `.zshrc` that unsets
+  `HISTFILE`.
 - **A write error taken for the end of a connection.** This one was a bug in the app. `TestNewAbandonedBeforeHello`
   attached to a terminal session and closed it at once. termd was still writing the first frame, got an error because
   the window had already closed its end, and closed the socket before reading the `kill` the window had written just
