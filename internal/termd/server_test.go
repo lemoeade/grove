@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -121,6 +122,82 @@ func TestSilentClient(t *testing.T) {
 	if _, err := silent2.Read(b[:]); err == nil {
 		t.Fatal("Stop 后静默连接未关闭")
 	}
+}
+
+// 开会话的那头没等到 hello 就走了（等了 5 秒超时、进程退出了）：会话的 sid 只在 hello 里，没人知道，谁也接不回来。
+// 留着的话它的 shell 一直跑着，termd 有会话就永远不会自己退出。hello 写不出去的新会话要关掉。
+func TestNewAbandonedBeforeHello(t *testing.T) {
+	var mu sync.Mutex
+	hups := map[int]bool{} // 挂断过的 shell
+	old := killGroup
+	killGroup = func(pid int, sig syscall.Signal) error {
+		if sig == syscall.SIGHUP {
+			mu.Lock()
+			hups[pid] = true
+			mu.Unlock()
+		}
+		return old(pid, sig)
+	}
+	t.Cleanup(func() { killGroup = old })
+
+	sock := testSock(t)
+	s := &Server{Sock: sock, Idle: -1}
+	if err := s.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	// 先发请求、断开，再开始接连接：termd 读到请求时那头肯定已经走了（请求还在套接字里，读得到）
+	b, _ := json.Marshal(shReq(t))
+	c, err := dial(sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFrame(c, frameNew, b); err != nil {
+		t.Fatal(err)
+	}
+	c.Close()
+	served := make(chan struct{})
+	go func() {
+		s.Serve()
+		close(served)
+	}()
+	t.Cleanup(func() {
+		s.Stop()
+		<-served
+	})
+	waitFor(t, "没人知道的会话关掉、它的 shell 挂断", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		for pid := range hups {
+			if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+				return false // 还没退
+			}
+		}
+		return len(hups) == 1 && len(mustList(t, sock)) == 0
+	})
+
+	// 收到了 hello 再断开的照旧留着：窗口记着 sid，之后接回来
+	keep, err := New(sock, shReq(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid := keep.Hello.Sid
+	keep.Close()
+	waitFor(t, "断开", func() bool { l := mustList(t, sock); return len(l) == 1 && !l[0].Attached })
+	time.Sleep(2 * clientEndGrace)
+	if l := mustList(t, sock); len(l) != 1 || l[0].Sid != sid || l[0].Exited {
+		t.Fatalf("收到 hello 以后断开的会话该留着：%+v", l)
+	}
+	back, err := Attach(sock, AttachReq{Sid: sid, Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatalf("接不回来：%v", err)
+	}
+	back.Kill()
+	// 等它也挂断了再收场：之后 termd 那边不再读 killGroup，Cleanup 才好换回去
+	waitFor(t, "接回来的会话关掉", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return hups[keep.Hello.Pid]
+	})
 }
 
 // 窗口不读时 shell 一直输出：积压到 clientMaxBytes 就不再给它画新的（撑不爆内存），也不断开；读起来以后接着收到最新的屏幕。

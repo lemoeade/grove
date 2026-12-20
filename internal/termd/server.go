@@ -344,7 +344,13 @@ func (s *Server) handle(c net.Conn) {
 			return
 		}
 		s.logf("会话 %s：shell %d 在 %s（%s）", se.info.Sid, se.info.Pid, se.info.Dir, se.info.Repo)
-		s.stream(c, r, se, 0, 0, 0, 0)
+		cl := s.stream(c, r, se, 0, 0, 0, 0)
+		// 开它的那头没等到 hello 就走了（等超时了、退出了）：sid 只在 hello 里，没人知道这个会话、接不回来。
+		// 留着的话 shell 一直跑着，termd 也永远闲不下来：关掉。hello 发出去了的照旧留着等人接回来
+		if <-cl.done; cl.unheard.Load() {
+			s.logf("会话 %s：开它的连接没等到回答就断了，关掉", se.info.Sid)
+			se.kill(nil)
+		}
 	case frameAttach:
 		var req AttachReq
 		if err := json.Unmarshal(p, &req); err != nil {
@@ -362,8 +368,8 @@ func (s *Server) handle(c net.Conn) {
 	}
 }
 
-// stream 是接着会话的那条连接：先接上，再读窗口发来的帧，直到它断开、detach 或者关掉会话。
-func (s *Server) stream(c net.Conn, r *bufio.Reader, se *session, cols, rows, cellW, cellH int) {
+// stream 是接着会话的那条连接：先接上，再读窗口发来的帧，直到它断开、detach 或者关掉会话。返回那条连接（已经叫它写完就关）。
+func (s *Server) stream(c net.Conn, r *bufio.Reader, se *session, cols, rows, cellW, cellH int) *client {
 	s.mu.Lock()
 	s.conns[c] = true
 	s.mu.Unlock()
@@ -371,7 +377,7 @@ func (s *Server) stream(c net.Conn, r *bufio.Reader, se *session, cols, rows, ce
 	if !se.attach(cl, cols, rows, cellW, cellH) {
 		cl.send(frameGone, nil)
 		cl.end()
-		return
+		return cl
 	}
 	defer func() {
 		se.detach(cl)
@@ -380,7 +386,7 @@ func (s *Server) stream(c net.Conn, r *bufio.Reader, se *session, cols, rows, ce
 	for {
 		typ, p, err := readFrame(r)
 		if err != nil {
-			return
+			return cl
 		}
 		switch typ {
 		case frameInput:
@@ -395,9 +401,9 @@ func (s *Server) stream(c net.Conn, r *bufio.Reader, se *session, cols, rows, ce
 			se.clear(cl)
 		case frameKill:
 			se.kill(cl)
-			return
+			return cl
 		case frameDetach:
-			return
+			return cl
 		}
 	}
 }

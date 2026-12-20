@@ -607,6 +607,8 @@ type client struct {
 	done   chan struct{}
 	once   sync.Once
 	mirror *terminal.Mirror
+	// unheard 是第一帧（接上时的 hello）就没写出去：那头没等到回答就走了。writeLoop 在关 done 之前记
+	unheard atomic.Bool
 
 	maxBytes               int64
 	writeTimeout, endGrace time.Duration
@@ -668,6 +670,7 @@ func (c *client) close() {
 
 func (c *client) writeLoop() {
 	defer c.close()
+	first := true
 	for {
 		select {
 		case b := <-c.out:
@@ -676,8 +679,10 @@ func (c *client) writeLoop() {
 			}
 			c.conn.SetWriteDeadline(time.Now().Add(c.writeTimeout))
 			if _, err := c.conn.Write(b); err != nil {
+				c.unheard.Store(first)
 				return
 			}
+			first = false
 			c.queued.Add(-int64(len(b)))
 		case <-c.done:
 			return
