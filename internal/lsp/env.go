@@ -47,16 +47,15 @@ const EnvTimeout = 10 * time.Second
 // Runner 跑 name args… 返回标准输出；测试用它代替真的登录 shell。
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// runShell 是默认的 Runner：标准输入接 /dev/null，独立会话（Setsid，无控制终端防 SIGTTIN 挂起），超时或取消时连同子进程组一起杀掉；
-// 标准输出最多留 maxEnvBytes，多出的丢掉。
+// runShell 是默认的 Runner：标准输入接 /dev/null，独立会话（无控制终端防 SIGTTIN 挂起），超时或取消时连同子进程组一起杀掉
+// （shellrun.SetProcSession）；标准输出最多留 maxEnvBytes，多出的丢掉。
 func runShell(ctx context.Context, name string, args ...string) ([]byte, error) {
 	innerCtx, cancel := context.WithTimeout(ctx, EnvTimeout)
 	defer cancel()
 	c := exec.CommandContext(innerCtx, name, args...)
 	out := &shellrun.Capped{Max: maxEnvBytes}
 	c.Stdout = out
-	setEnvProcAttr(c)
-	c.WaitDelay = time.Second
+	shellrun.SetProcSession(c)
 	err := c.Run()
 	if err != nil && innerCtx.Err() != nil {
 		err = innerCtx.Err()

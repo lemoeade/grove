@@ -12,8 +12,6 @@ import (
 
 func setProcAttr(c *exec.Cmd) { shellrun.HideConsole(c) }
 
-func setEnvProcAttr(c *exec.Cmd) { shellrun.HideConsole(c) }
-
 func (p *execProc) killGroupLocked() {}
 
 // Kill 终止进程；已经被 Wait 回收时什么都不做。

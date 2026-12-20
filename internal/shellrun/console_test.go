@@ -14,7 +14,7 @@ import (
 // Windows 版编进去的每个 exec.Command / CommandContext / exec.Cmd{}，所在的函数都要设过不弹控制台窗口：
 // 漏一个，Windows 上每跑一次就闪一个黑窗口，而在 macOS 上看不出来。
 func TestNoConsoleWindow(t *testing.T) {
-	hide := map[string]bool{"HideConsole": true, "SetProcGroup": true, "setProcAttr": true, "setEnvProcAttr": true, "setDaemonProcAttr": true}
+	hide := map[string]bool{"HideConsole": true, "SetProcGroup": true, "SetProcSession": true, "setProcAttr": true, "setDaemonProcAttr": true}
 	// 只给测试和开发工具用的包，不进应用
 	skip := map[string]bool{"testutil": true, "arch": true, "lsptest": true, "uitest": true, "testdata": true}
 	win := build.Default

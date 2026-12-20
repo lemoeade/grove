@@ -27,3 +27,6 @@ func SetProcGroup(c *exec.Cmd, _ time.Duration) {
 	c.Cancel = func() error { return c.Process.Kill() }
 	c.WaitDelay = time.Second
 }
+
+// SetProcSession 在 Windows 上同 SetProcGroup（没有会话和控制终端这回事）。
+func SetProcSession(c *exec.Cmd) { SetProcGroup(c, 0) }

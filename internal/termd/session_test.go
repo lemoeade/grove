@@ -192,6 +192,48 @@ func TestHangupAfterExit(t *testing.T) {
 	}
 }
 
+// 不理 SIGHUP 的 shell（伪终端关了也不退）：挂断 2 秒后整组 SIGKILL，连它起的子进程。信号是真的发出去的（不换 killGroup）。
+func TestHangupKillsStubborn(t *testing.T) {
+	p, err := startProc(procSpec{
+		Path: "/bin/sh", Args: []string{"sh", "-c", `trap '' HUP; sleep 300 & echo ready $!; wait`},
+		Env: []string{"PATH=/usr/bin:/bin"}, Dir: t.TempDir(), Cols: 80, Rows: 24,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, child := p.pid(), 0
+	t.Cleanup(func() { // 没被挂断收掉的，直接杀；子进程还在这一组里才是测试起的
+		if !p.exited() {
+			p.cmd.Process.Kill()
+		}
+		if pgid, err := syscall.Getpgid(child); child > 1 && err == nil && pgid == pid {
+			syscall.Kill(child, syscall.SIGKILL)
+		}
+	})
+	line, err := bufio.NewReader(p.master).ReadString('\n')
+	if _, err2 := fmt.Sscanf(line, "ready %d", &child); err != nil || err2 != nil || child <= 1 {
+		t.Fatalf("没等到 shell 就绪：%q %v %v", line, err, err2)
+	}
+	start := time.Now()
+	p.hangup()
+	select {
+	case <-p.done:
+	case <-time.After(testutil.Budget(10 * time.Second)):
+		t.Fatal("不理 SIGHUP 的 shell 挂断以后一直没被杀掉")
+	}
+	if d := time.Since(start); d < 1500*time.Millisecond {
+		t.Errorf("不理 SIGHUP 的 shell %v 就退了，应该是 2 秒后被 SIGKILL 的", d)
+	}
+	for end := time.Now().Add(testutil.Budget(3 * time.Second)); ; time.Sleep(10 * time.Millisecond) {
+		if errors.Is(syscall.Kill(child, 0), syscall.ESRCH) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("shell 起的子进程 %d 还在：SIGKILL 没发给整个进程组", child)
+		}
+	}
+}
+
 // 一直有输出时，敲的字、list、换窗口照样走得通。
 func TestInputUnderFlood(t *testing.T) {
 	s, sock := startServer(t, -1)

@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // proc 是跑在自己那个伪终端里的 shell：自己一个会话，伪终端是它的控制终端，
@@ -115,7 +117,7 @@ func (p *proc) busy() bool {
 }
 
 // killGroup 给 pid 的进程组发信号。测试换掉它来看 hangup 发了什么、没发什么（不真的去碰复用了 pid 的进程）。
-var killGroup = func(pid int, sig syscall.Signal) error { return syscall.Kill(-pid, sig) }
+var killGroup = shellrun.SignalGroup
 
 // hangup 挂断：进程组收到 SIGHUP、伪终端关掉；2 秒还没退的 SIGKILL。已经退了的不发信号：pid 可能已经是别人的了。
 func (p *proc) hangup() {

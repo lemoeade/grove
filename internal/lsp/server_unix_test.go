@@ -66,3 +66,50 @@ func TestExecProcKillsGrandchildOnWrapperExit(t *testing.T) {
 		})
 	}
 }
+
+// Kill 连语言服务器起的子进程一起杀掉（整个进程组），Wait 随后返回。
+func TestExecProcKill(t *testing.T) {
+	var ring Ring
+	p, err := (ExecSpawner{}).Spawn(Command{
+		Path: "/bin/sh", Args: []string{"-c", `sleep 300 & echo $!; wait`},
+		Env: os.Environ(), Dir: t.TempDir(), Stderr: &ring,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Stdin().Close()
+	defer p.Stdout().Close()
+	waited := make(chan struct{})
+	go func() { p.Wait(); close(waited) }()
+	child := 0
+	t.Cleanup(func() { // 没被 Kill 收掉的，直接杀掉这一组；子进程还在这一组里才是测试起的
+		select {
+		case <-waited:
+			if pgid, err := syscall.Getpgid(child); child > 1 && err == nil && pgid == p.Pid() {
+				syscall.Kill(child, syscall.SIGKILL)
+			}
+		default:
+			syscall.Kill(-p.Pid(), syscall.SIGKILL)
+		}
+	})
+	line, err := bufio.NewReader(p.Stdout()).ReadString('\n')
+	if child, _ = strconv.Atoi(strings.TrimSpace(line)); err != nil || child <= 1 {
+		t.Fatalf("没读到子进程的进程号：%q %v", line, err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Fatalf("Kill：%v", err)
+	}
+	select {
+	case <-waited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Kill 以后进程没退出")
+	}
+	for end := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if errors.Is(syscall.Kill(child, 0), syscall.ESRCH) {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("Kill 以后它起的子进程 %d 还在", child)
+		}
+	}
+}

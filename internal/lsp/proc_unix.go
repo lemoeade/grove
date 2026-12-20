@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"syscall"
 	"time"
+
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // setProcAttr 让语言服务器进程成为独立进程组组长，便于停止时连同子进程一并终止。
@@ -14,29 +16,10 @@ func setProcAttr(c *exec.Cmd) {
 	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-// setEnvProcAttr 让取登录环境的 shell 独立成会话（无控制终端，避免读 /dev/tty 触发 SIGTTIN 挂起），
-// 并在取消或超时时终止整个进程组。
-func setEnvProcAttr(c *exec.Cmd) {
-	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	c.Cancel = func() error {
-		if c.Process == nil {
-			return nil
-		}
-		err := syscall.Kill(-c.Process.Pid, syscall.SIGKILL)
-		if errors.Is(err, syscall.ESRCH) {
-			return nil
-		}
-		return err
-	}
-}
-
 // killGroupLocked 在主进程刚退出（c.Wait 返回）后清理同进程组里的残留孙进程：
-// 只要组内还有活着的孙进程，POSIX 会保留该 pgid 而不复用，先用信号 0 探测再 SIGKILL 不会误杀复用的 PID。
+// 只要组内还有活着的孙进程，POSIX 会保留该 pgid 而不复用，这时候 SIGKILL 不会误杀复用的 PID；组里没人了什么都不发。
 func (p *execProc) killGroupLocked() {
-	pid := p.cmd.Process.Pid
-	if pid > 0 && syscall.Kill(-pid, 0) == nil {
-		_ = syscall.Kill(-pid, syscall.SIGKILL)
-	}
+	_ = shellrun.KillGroup(p.cmd.Process.Pid, 0)
 }
 
 // Kill 终止进程组；若进程已被 Wait 回收则直接返回，避免误杀复用的 PID。
@@ -46,11 +29,7 @@ func (p *execProc) Kill() error {
 	if p.reaped {
 		return nil
 	}
-	err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
-	}
-	return err
+	return shellrun.KillGroup(p.cmd.Process.Pid, 0)
 }
 
 func killOrphan(r *pidRecord) orphanVerdict {
