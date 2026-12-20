@@ -55,6 +55,41 @@ func TestEditKeepsRows(t *testing.T) {
 	}
 }
 
+// 比表头短的行，缺的格子解析器补成空的，都从行尾开始：别处改了，或者这一行里添了字，补出来的格子也还是原来那些，
+// 不是每同步一次重建一遍（原来它们的 blockKey 一样，一行里只认得出一格；五十列、四千行短行的表，打一个字要重建二十万格）。
+func TestEditKeepsShortRowCells(t *testing.T) {
+	src := "| a | b | c | d |\n|---|---|---|---|\n| 1 |\n| 2 || 3 |\n\n最后一段\n"
+	tt, sig, st := liveView(t, src, nil)
+	cells := func() (out []*blockRow) {
+		for _, row := range st.root.kids.Peek()[0].kids.Peek() {
+			out = append(out, row.kids.Peek()...)
+		}
+		return out
+	}
+	before := slices.Clone(cells())
+	if len(before) != 12 {
+		t.Fatalf("三行四列的表有 %d 格", len(before))
+	}
+	src += "\n再加一段\n"
+	for _, next := range []string{src, strings.Replace(src, "| 1 |", "| 12 |", 1)} {
+		sig.Set(next)
+		tt.Frame()
+		for k, c := range cells() {
+			if c != before[k] {
+				t.Errorf("%q：第 %d 行第 %d 格重建了", next, k/4, k%4)
+			}
+		}
+	}
+	// 短行添上一格：还是四格，别的行不动
+	sig.Set(strings.Replace(src, "| 1 |", "| 12 | x |", 1))
+	tt.Frame()
+	find(t, tt, "x")
+	after := cells()
+	if len(after) != 12 || !slices.Equal(after[:4], before[:4]) || !slices.Equal(after[8:], before[8:]) {
+		t.Errorf("短行添了一格以后有 %d 格，别的行该留着", len(after))
+	}
+}
+
 // 选着字的时候别处改了：选区留着。
 func TestEditKeepsSelection(t *testing.T) {
 	tt, sig, _ := liveView(t, "alpha beta\n\ngamma\n", nil)

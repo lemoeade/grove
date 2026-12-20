@@ -318,6 +318,12 @@ func (st *viewState) keyOf(i int) blockKey {
 		}
 	case parser.CodeBlock:
 		k.info = b.Info()
+	case parser.TableCell:
+		if b.End == b.Start {
+			// 比表头短的行，缺的格子解析器补成空的，都从行尾开始：只看位置它们是同一个，一行里只认得出一格，
+			// 其余的每次同步都当成新的重建。空的格子再记上是这一行的第几格。
+			k.level = i - b.Parent
+		}
 	}
 	return k
 }
