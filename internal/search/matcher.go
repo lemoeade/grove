@@ -5,7 +5,9 @@ import (
 	"errors"
 	"regexp"
 	"regexp/syntax"
+	"slices"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -21,6 +23,7 @@ type Matcher struct {
 	re     *regexp.Regexp // 正则，或跨行的、带非 ASCII 字母又不区分大小写的字面搜索
 	must   []needle       // 匹配到的文字里一定有的几段（字面的就是它，正则的见 required）：缺一段的文件不用往下看
 	pinned *regexp.Regexp // 钉在开头的 re，前面多配一个字，matchAt 用
+	atZero bool           // re 里有只在文件开头成立的断言（\A、不带 m 的 ^）：不能从中间的行首接着找（resumeAt）
 	expand bool           // 真的是正则：替换的文字按 $1 展开（re 是转义过的字面时不展开）
 	whole  bool
 	// adv 是 RE2 编不了的正则（反向引用、环视）：regexp2 的回溯引擎，一次匹配最多跑 advTimeout；
@@ -82,8 +85,13 @@ func (m *Matcher) compileRE(expr string) error {
 	if err != nil {
 		return err
 	}
-	m.re, m.must, m.pinned = re, required(tree), pinned
+	m.re, m.must, m.pinned, m.atZero = re, required(tree), pinned, hasBeginText(tree)
 	return nil
+}
+
+// hasBeginText 是 re 里有没有 \A（不带 m 的 ^ 也是它）。
+func hasBeginText(re *syntax.Regexp) bool {
+	return re.Op == syntax.OpBeginText || slices.ContainsFunc(re.Sub, hasBeginText)
 }
 
 // matchAt 是 re 在 b 的 s 处那一处匹配和各组的位置（同 FindSubmatchIndex），那里配不上时是 nil。
@@ -135,37 +143,96 @@ func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 		}
 	case m.re != nil:
 		t := m.lf(c.data)
-		m.eachRE(t.text, limit, func(s, e int) bool { return c.add(t.raw(s), t.raw(e)) })
+		if err := m.eachRE(t.text, func(s, e int) bool { return c.add(t.raw(s), t.raw(e)) }); err != nil {
+			return nil, err
+		}
 	default:
 		m.lit.each(c.data, func(i int) bool { return c.add(i, i+len(m.lit.text)) })
 	}
 	return c.out, nil
 }
 
-// eachRE 把 re 在 data 里的每一处按顺序交给 emit，emit 返回假就停；limit 是 emit 大约收多少处。
-func (m *Matcher) eachRE(data []byte, limit int, emit func(s, e int) bool) {
-	// 先最多取 2 倍：`.` 这样的正则在 2 MB 的文件里有两百万处，全取出来光位置就上百 MB
-	locs := m.re.FindAllIndex(data, 2*limit)
+// RE2 的正则在一个文件上的两个数。
+var (
+	// reTimeout 是一个文件最多配多久，超时的文件当跳过（和高级正则的 advTimeout 一样报"正则超时"）；测试里调短。
+	// RE2 找一处是线性的，可是 `x[\s\S]*y|x` 这样的每一处都要扫到文件尾才知道前一半配不上：处数 × 文件大小，
+	// 全是 x 的 256 KB 要 50 秒，中间停不下来。
+	reTimeout = 2 * time.Second
+	// reProbe 是先一次取几处：大多数文件没有这么多，取完就完了。
+	reProbe = 8
+)
+
+// errRETimeout 是正则在一个文件上跑过了 reTimeout。
+var errRETimeout = errors.New("search: regexp timed out")
+
+// reStop 是 eachRE 从 ReplaceAllFunc 的回调里出来用的 panic：够数了（err 为 nil）或者超时了。
+type reStop struct{ err error }
+
+// eachRE 把 re 在 data 里的每一处按顺序交给 emit，emit 返回假就停；在这个文件上超过 reTimeout 报 errRETimeout。
+func (m *Matcher) eachRE(data []byte, emit func(s, e int) bool) (err error) {
+	locs := m.re.FindAllIndex(data, reProbe)
 	for _, loc := range locs {
 		if !emit(loc[0], loc[1]) {
-			return
+			return nil
 		}
 	}
-	if len(locs) < 2*limit {
-		return
+	if len(locs) < reProbe {
+		return nil
 	}
-	// 没收的太多（全词模式下在标识符中间的、匹配空串的）还不够数：后面的不能不看，不然真的匹配悄悄漏掉。
-	// RE2 不能从中间接着找（^、\b 要看前一个字），只能从头再扫一遍：ReplaceAllFunc 一处一处交出来、不攒位置，
-	// 交出来的是 data 的切片，起点从 cap 算出来；跳过前面交过的那些，够数之后的不再交。
-	whole := data[:len(data):len(data)]
-	n, full := 0, false
-	m.re.ReplaceAllFunc(whole, func(hit []byte) []byte {
-		if n++; n > len(locs) && !full {
-			at := cap(whole) - cap(hit)
-			full = !emit(at, at+len(hit))
+	// 处数多的一处一处走，不把位置都取出来（`.` 在 2 MB 的文件里有两百万处），隔一会儿看一眼表。
+	// ReplaceAllFunc 一处一处交出来，交出来的是它那段文字的切片，起点从 cap 算出来；从 cut 起走，起头 skip 处是
+	// 上面交过的。它没有中途停的办法，够数了、超时了从回调里 panic 出来：回调是在两次匹配之间调的，标准库这时
+	// 手里没有拿着要还的东西。
+	defer func() {
+		if r := recover(); r != nil {
+			stop, ok := r.(reStop)
+			if !ok {
+				panic(r)
+			}
+			err = stop.err
+		}
+	}()
+	cut, skip := m.resumeAt(data, locs)
+	rest := data[cut:len(data):len(data)]
+	start := time.Now()
+	n, stride, check, last := 0, 1, skip+1, start
+	m.re.ReplaceAllFunc(rest, func(hit []byte) []byte {
+		if n++; n <= skip {
+			return nil
+		}
+		if at := len(data) - cap(hit); !emit(at, at+len(hit)) {
+			panic(reStop{})
+		}
+		if n >= check { // 走得快就隔远点再看表：一处只有几十纳秒时每处都看要慢一成
+			now := time.Now()
+			if now.Sub(start) > reTimeout {
+				panic(reStop{errRETimeout})
+			}
+			if now.Sub(last) < time.Millisecond {
+				stride = min(2*stride, 1024)
+			} else {
+				stride = 1
+			}
+			check, last = n+stride, now
 		}
 		return nil
 	})
+	return nil
+}
+
+// resumeAt 是接着 locs（re 在 data 里的头几处）往下找时从哪里起（cut）、从那里起头几处是 locs 里已经有的（skip）。
+// RE2 不能从任意位置接着找：^、\b、\B 要看前一个字，从中间切开它们当自己在文件开头。行首不一样：前一个字是换行，
+// 这三样在行首和在文件开头看到的相同。所以从 locs 最后两处之间的一个行首起（没有就再往前一个空当找）：那里不在
+// 哪一处匹配里面，从它起找到的就是从头找到的那些。没有这样的行首（一行很长）、re 里有只认文件开头的断言时从头走。
+func (m *Matcher) resumeAt(data []byte, locs [][]int) (cut, skip int) {
+	if !m.atZero {
+		for k := len(locs) - 2; k >= 0; k-- {
+			if i := bytes.LastIndexByte(data[locs[k][1]:locs[k+1][0]], '\n'); i >= 0 {
+				return locs[k][1] + i + 1, len(locs) - 1 - k
+			}
+		}
+	}
+	return 0, len(locs)
 }
 
 // collector 把 data 里一处一处的匹配（按位置递增）收成 Match，最多 limit 处。

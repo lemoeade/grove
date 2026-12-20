@@ -310,6 +310,10 @@ traps:
 - `search/advanced.go` (`regexp2`): use `FindStringMatch` (not `FindRunesMatch`) for byte offsets, set
   `OptionMaintainCaptureOrder()` to match RE2 group numbering, and route only RE2-incompatible advanced syntax to
   `regexp2` (backtracking can hit `MatchTimeout`).
+- Go's `regexp` is linear per match, not per file: `FindAllIndex` with `x[\s\S]*y|x` on a file of `x` is quadratic and
+  can't be interrupted. `search.eachRE` walks matches through `ReplaceAllFunc` and leaves by `panic` when the file's
+  time is up. Restarting a search in the middle of a text changes what `^`, `\b`, `\B` and `\A` see; a line start is
+  the one place where the first three see the same as at the start of the text (`resumeAt`).
 - `Settings` contains maps (`Formatters`, etc.): compare with `reflect.DeepEqual`, not `==`.
 - Search result updates (`app/searchfollow.go`) must only bump `ver` on changed files (unnecessary bumps invalidate
   in-flight `"Replace all?"` confirmations) and keep `(repo order, path)` order via `splice`.

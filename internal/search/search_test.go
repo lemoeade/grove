@@ -190,7 +190,12 @@ func BenchmarkHundredThousandLines(b *testing.B) {
 	root := bigRepo(b, 1000, 100)
 	files := Search(context.Background(), []Root{root}, Query{Text: "x"}).Searched
 	b.Logf("%d 个文件", files)
-	for _, q := range []Query{{Text: "handler7"}, {Text: `handler\d+5\(`, Regexp: true}} {
+	for _, q := range []Query{
+		{Text: "handler7"},
+		{Text: `handler\d+5\(`, Regexp: true},
+		{Text: `e`, Regexp: true, CaseSensitive: true}, // 每个文件几百处：没几个文件就到 5000 处了
+		{Text: `[a-z]`, Regexp: true, WholeWord: true}, // 每个文件几千处、几乎都不是整词：每个文件都从头走到尾
+	} {
 		b.Run(q.Text, func(b *testing.B) {
 			for b.Loop() {
 				if res := Search(context.Background(), []Root{root}, q); res.Err != nil {

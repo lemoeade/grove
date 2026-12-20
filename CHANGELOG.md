@@ -24,6 +24,10 @@ What changed in each version, newest first.
   writing at the moment the session moved (typing, a resize), it could miss the notice, show "Lost the connection to
   the terminal background process" instead of "This terminal was attached in another window", and close the session
   when the pane was closed or restarted.
+- Search: a regular expression that keeps scanning to the end of a file for every match (`x[\s\S]*y|x` in a file of
+  `x`) now gives up on that file after 2 seconds and counts it under "regex timed out", like expressions with
+  lookaround already did. It used to keep a processor core busy for 50 seconds on a 256 KB file, minutes on larger
+  ones, and went on after the search was replaced by a new one.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,
