@@ -183,6 +183,10 @@ traps:
   overwrites the prompt.
 - Exited `termd` sessions are coordinated from both sides (`Server.Linger` on `termd`, explicit `Kill` of exited panes
   on window close/switch); changing only one side either leaks sessions on crashes or reconnects to dying sessions.
+- A failed write to a window doesn't end its connection in `termd` (`client.writeLoop`): the window may have written a
+  frame (`kill`) and closed, and closing the socket on that error throws away what hasn't been read yet, which leaves
+  the session and its shell running with nobody attached. `termd` stops writing and lets `stream` read to the end (for
+  at most `clientWriteTimeout` more); only a write that timed out, to a window that doesn't read, closes at once.
 - Claude Code picks notification channels from `TERM_PROGRAM` and stays silent in Grove, so `AgentWaiting` also triggers
   after sustained output followed by quiet.
 - Terminal search runs incrementally across frames and reports progress only via `Options.OnSearch` (which must forward

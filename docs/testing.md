@@ -83,6 +83,12 @@ so fix it instead of retrying. The causes found so far:
   first). Repositories from `testutil` carry `maintenance.auto=false` in their config, so neither the test's git nor
   the app's starts it (`TestNoBackgroundGit`); a repository a test makes itself (`git clone`, `git init --bare`) still
   does.
+- **A write error taken for the end of a connection.** This one was a bug in the app. `TestNewAbandonedBeforeHello`
+  attached to a terminal session and closed it at once. termd was still writing the first frame, got an error because
+  the window had already closed its end, and closed the socket before reading the `kill` the window had written just
+  before, so the session stayed. With a long scrollback the first frame takes seconds, and the session was left every
+  time (`TestKillBeforeFirstFrame`). When a write fails, what the other side sent before closing may still be unread:
+  stop writing and let the reader get to the end.
 - **Relying on a file being read within 40 ms.** Opening a tab waits up to `Process.QuickLoad` for the content and
   otherwise finishes in the background, so a test that uses the buffer right after `OpenFile` fails when the disk or CPU
   is busy. Wait until the tab has loaded, or, to test the immediate path itself, raise `a.W.Proc.QuickLoad`

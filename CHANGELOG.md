@@ -40,6 +40,9 @@ What changed in each version, newest first.
 - A terminal session in the background process that was created but never reached its window (the window gave up
   waiting or quit while connecting) is closed instead of staying around with its shell running, which also kept the
   background process from ever exiting.
+- Closing a terminal while the background process was still sending its scrollback (right after opening or reattaching
+  one with a long scrollback) closes its session. The close could be lost, which left the shell running with nothing
+  attached to it.
 - Rebuilt the interface on mygo 1.0 (beta): only what changed updates instead of rebuilding the whole window on every
   keystroke or pointer move. Window updates take a fourth to a seventh of the time they used to, and typing in a large
   file takes a third.

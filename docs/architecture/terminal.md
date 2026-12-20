@@ -239,7 +239,10 @@ panes run in the terminal background process termd, and terminals in the window 
 - Long scrollbacks: attaching answers `Hello` before drawing the first frame, which carries the whole scrollback (seconds for
   tens of MB) and so must not count against the client's 5 s wait. A window that hasn't read what was sent yet isn't
   disconnected: past `clientMaxBytes` (32 MB) of unread frames the session stops drawing for it (`behind`) and later sends
-  one frame with everything that changed. Only a write that makes no progress for 5 s ends the connection.
+  one frame with everything that changed. Only a write that makes no progress for 5 s ends the connection. A write
+  that fails because the window has already closed its end doesn't: termd stops writing and keeps reading until the
+  stream ends, so a `frameKill` the window wrote just before closing still closes the session (a pane closed while its
+  scrollback is still being sent).
 - A session allows only one connection at a time: a new connection replaces the old one, which receives `frameGone "kicked"`, and
   that window's pane shows "This terminal was attached in another window".
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded

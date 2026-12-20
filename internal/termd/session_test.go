@@ -423,3 +423,42 @@ func TestKickedClientIgnored(t *testing.T) {
 	v2.typeLine(t, "echo STILL_ALIVE_AFTER_KICK")
 	v2.waitText(t, "STILL_ALIVE_AFTER_KICK")
 }
+
+// 接上一个回滚很长的会话、第一帧还没画完就关掉它（刚恢复窗口就关标签页）：kill 帧是窗口关连接之前写的，termd 写第一帧时
+// 那头已经没了。会话照样关掉、shell 挂断，不留成一个没人知道的。新开的和接回来的都一样。
+func TestKillBeforeFirstFrame(t *testing.T) {
+	_, sock := startServer(t, -1)
+	req := shReq(t)
+	req.Scrollback = 256 << 20
+	var feed strings.Builder
+	for i := range 50000 {
+		fmt.Fprintf(&feed, "old-output-%05d %s\r\n", i, strings.Repeat("=", 60))
+	}
+	req.Feed = []byte(feed.String())
+	gone := func(what string, pid int) {
+		t.Helper()
+		waitFor(t, what, func() bool {
+			return len(mustList(t, sock)) == 0 && errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+		})
+	}
+
+	fresh, err := New(sock, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.Kill()
+	gone("新开的会话关掉、shell 退出", fresh.Hello.Pid)
+
+	keep, err := New(sock, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keep.Close()
+	waitFor(t, "断开", func() bool { l := mustList(t, sock); return len(l) == 1 && !l[0].Attached })
+	back, err := Attach(sock, AttachReq{Sid: keep.Hello.Sid, Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	back.Kill()
+	gone("接回来的会话关掉、shell 退出", keep.Hello.Pid)
+}

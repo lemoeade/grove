@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -655,21 +656,30 @@ func (c *client) close() {
 	})
 }
 
+// writeLoop 把排着的帧按顺序写给窗口，写完（end）或者写不出去了关连接。写不出去分两种：那头卡住不读（写超时）的
+// 马上关；那头已经关了连接的不在这里关，只是后面的帧不写了：它关之前写的帧（关掉会话的 kill）stream 可能还没读到，
+// 这里一关就读不到了，会话留成一个没人知道的。stream 读到头自己 end；真读不到头的最多再等 writeTimeout。
 func (c *client) writeLoop() {
 	defer c.close()
-	first := true
+	first, gone := true, false
 	for {
 		select {
 		case b := <-c.out:
 			if b == nil {
 				return
 			}
-			c.conn.SetWriteDeadline(time.Now().Add(c.writeTimeout))
-			if _, err := c.conn.Write(b); err != nil {
-				c.unheard.Store(first)
-				return
+			if !gone {
+				c.conn.SetWriteDeadline(time.Now().Add(c.writeTimeout))
+				if _, err := c.conn.Write(b); err != nil {
+					c.unheard.Store(first)
+					if errors.Is(err, os.ErrDeadlineExceeded) {
+						return
+					}
+					gone = true
+					c.conn.SetReadDeadline(time.Now().Add(c.writeTimeout))
+				}
+				first = false
 			}
-			first = false
 			c.queued.Add(-int64(len(b)))
 		case <-c.done:
 			return

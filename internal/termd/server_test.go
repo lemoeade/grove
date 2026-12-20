@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -250,6 +251,58 @@ func TestSlowClientExit(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("没等到退出消息")
+	}
+}
+
+// failWrite 是写什么都出错（对面已经关了连接）、读照常的连接。
+type failWrite struct{ net.Conn }
+
+func (failWrite) Write([]byte) (int, error) { return 0, syscall.EPIPE }
+
+// 写不出去（那头已经关了连接）不在 writeLoop 里关连接：那头关之前写的帧还读得到。后面的帧不写、也不算积压；
+// 读的那头一直读不到头的，过 clientWriteTimeout 超时（stream 就此 detach、end）。
+func TestWriteFailedKeepsReading(t *testing.T) {
+	old := clientWriteTimeout
+	clientWriteTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { clientWriteTimeout = old })
+	r, w := net.Pipe()
+	defer r.Close()
+	defer w.Close()
+	cl := newClient(failWrite{w})
+	defer cl.close()
+
+	go r.Write([]byte("kill")) // 那头关之前写的
+	cl.send(frameOutput, []byte("写不出去"))
+	cl.send(frameOutput, []byte("不写了"))
+	waitFor(t, "写不出去以后的帧不算积压", func() bool { return cl.queued.Load() == 0 })
+	select {
+	case <-cl.done:
+		t.Fatal("写出错就关了连接")
+	default:
+	}
+	read := make(chan error, 1)
+	go func() {
+		buf := make([]byte, 4)
+		if _, err := io.ReadFull(w, buf); err != nil || string(buf) != "kill" {
+			read <- fmt.Errorf("写出错以后读到 %q：%v", buf, err)
+			return
+		}
+		_, err := w.Read(buf)
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if !errors.Is(err, os.ErrDeadlineExceeded) {
+			t.Fatalf("读不到头的该超时：%v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("读的那头一直等着")
+	}
+	cl.end()
+	select {
+	case <-cl.done:
+	case <-time.After(time.Second):
+		t.Fatal("end 以后连接没关")
 	}
 }
 
