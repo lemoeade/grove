@@ -419,6 +419,25 @@ func (s *scanner) replace(i int, text string) string {
 	return old
 }
 
+// FrontMatterLines 是 src 开头的 front matter 占几行（连同两头的分隔线），没有为 0。预览把这几行画成一张卡片；大纲也
+// 跳过它们：照 Markdown 认的话，结尾的 --- 把上面的键值变成一个 setext 标题，里面的 # 注释是一级标题。
+func FrontMatterLines(src string) int {
+	var lines []string
+	for ln := range strings.Lines(src) {
+		if lines = append(lines, ln); len(lines) == 400 { // frontMatter 只看这么多行
+			break
+		}
+	}
+	if len(lines) == 0 {
+		return 0
+	}
+	r, ok := frontMatter(lines)
+	if !ok {
+		return 0
+	}
+	return r.Lines
+}
+
 // frontMatter 认第一行起的 front matter。
 func frontMatter(lines []string) (Region, bool) {
 	open := strings.TrimRight(lines[0], " \t\r\n")

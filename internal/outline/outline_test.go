@@ -51,6 +51,28 @@ func TestParseMarkdown(t *testing.T) {
 	}
 }
 
+// 开头的 front matter 不是正文，和预览一样不照 Markdown 认。以前结尾的 --- 把上面的键值变成一个 setext 标题
+// （“title: 文档 date: 2026-01-01”列在大纲最前面），里面的 # 注释是一级标题。行号不变。
+func TestMarkdownFrontMatter(t *testing.T) {
+	body := "\n# 标题\n\n## 一节\n"
+	for _, c := range []struct{ front, want string }{
+		{"---\ntitle: 文档\ndate: 2026-01-01\n---\n", "标题 @5\n  一节 @7\n"},
+		{"---\n# 站点设置\ntitle: 文档\n---\n", "标题 @5\n  一节 @7\n"},
+		{"---\r\ntitle: 文档\r\ndraft: true\r\n---\r\n", "标题 @5\n  一节 @7\n"},
+		{"---\ntitle: 文档\n...\n", "标题 @4\n  一节 @6\n"},
+		{"+++\ntitle = \"文档\"\n# 注释\n+++\n", "标题 @5\n  一节 @7\n"},
+		{"---\n\n上面是分隔线\n---\n", "上面是分隔线 @2\n标题 @5\n  一节 @7\n"},       // 读不出一个键：分隔线加 setext 标题，照旧
+		{"\n---\ntitle: 文档\n---\n", "title: 文档 @2\n标题 @5\n  一节 @7\n"}, // 不在第一行的不是 front matter
+	} {
+		syms := check(t, "a.md", c.front+body, c.want)
+		if n := len(syms); n > 0 && syms[n-1].End != lineCount(c.front+body) {
+			t.Errorf("%q：最后一个标题到第 %d 行为止，文件有 %d 行", c.front, syms[n-1].End, lineCount(c.front+body))
+		}
+	}
+	check(t, "a.md", "---\ntitle: 文档\n---", "")              // 结尾的分隔线后面没有换行
+	check(t, "a.md", "---\ntitle: 文档\n---\n# 标题", "标题 @3\n") // 紧跟着正文
+}
+
 // 没开着的文件（命令面板的“名字@符号”）的大纲是从磁盘上的字认的：\r\n、单独的 \r 也各是一行，和打开后缓冲区里的行号一样。
 func TestParseLineEndings(t *testing.T) {
 	for _, eol := range []string{"\r\n", "\r"} {

@@ -141,7 +141,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 
 `internal/outline`:
 
-- Markdown recognizes headings; Go uses `go/parser`; Python / JS / TS / Rust / Shell / YAML use per-line regular expressions; C / C++ / Java / Kotlin / Swift / C# use brace nesting (`brace.go`).
+- Markdown recognizes headings (front matter at the top is skipped, by the rule the preview uses: `mdprep.FrontMatterLines`); Go uses `go/parser`; Python / JS / TS / Rust / Shell / YAML use per-line regular expressions; C / C++ / Java / Kotlin / Swift / C# use brace nesting (`brace.go`).
 - `Parse` → `Build` flattens into a `Tree`; `At(line)` finds the symbol at the caret, and `Symbol.End` is the line where it ends.
 - Files over `MaxBytes` 1 MB aren't parsed, and there are at most `MaxSymbols` 2000 entries.
 - The sidebar's outline mode is in `ui/outline.go`.

@@ -16,6 +16,7 @@ import (
 	mdparser "github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/mdprep"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
@@ -200,8 +201,21 @@ func (t *Tree) At(line int) int {
 	return best
 }
 
-// parseMarkdown 是 Markdown 的标题，按级别嵌套（跳级也嵌在上一个更高级的下面）。
+// parseMarkdown 是 Markdown 的标题，按级别嵌套（跳级也嵌在上一个更高级的下面）。开头的 front matter 不是正文，
+// 和预览一样（mdprep）不照 Markdown 认：换成一样多的空行，行号不变。
 func parseMarkdown(text string) []Symbol {
+	if n := mdprep.FrontMatterLines(text); n > 0 {
+		end := 0
+		for range n {
+			k := strings.IndexByte(text[end:], '\n')
+			if k < 0 { // 结尾的分隔线是最后一行，后面没有换行
+				end = len(text)
+				break
+			}
+			end += k + 1
+		}
+		text = strings.Repeat("\n", strings.Count(text[:end], "\n")) + text[end:]
+	}
 	doc := mdparser.Parse(text)
 	type open struct {
 		level int
