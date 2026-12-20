@@ -111,12 +111,21 @@ func (m *Matcher) matchAt(b []byte, s int) []int {
 func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 	// 开头的 BOM 编辑器里没有：不算进第一行的列，^、\b 也不该看到它
 	data = data[bomLen(data):]
+	// 先筛照原文看就够了（必含的字面里没有换行），除了带换行的字面（有坏字节、没法走正则的多行查找）：
+	// 它要配的换行在只用 \r 换行的文件里是 \r，得先照编辑器的读法换过来再筛，不然这样的文件整个被筛掉
+	lines, read := data, false
+	if m.lit.text != nil && bytes.IndexByte(m.lit.text, '\n') >= 0 {
+		lines, read = m.breaks(data), true
+	}
 	for _, n := range m.must {
-		if !n.in(data) {
+		if !n.in(lines) {
 			return nil, nil
 		}
 	}
-	c := collector{data: m.breaks(data), whole: m.whole, limit: limit}
+	if !read {
+		lines = m.breaks(data)
+	}
+	c := collector{data: lines, whole: m.whole, limit: limit}
 	switch {
 	case m.adv != nil:
 		t := m.lf(c.data)

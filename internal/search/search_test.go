@@ -461,6 +461,8 @@ func FuzzSearch(f *testing.F) {
 	f.Add([]byte("中文测试 hello\n"), "测试", uint8(3))
 	f.Add([]byte("A\x91\n"), "A\x91", uint8(0))
 	f.Add([]byte("\x83\n"), "\x83\n", uint8(0))
+	f.Add([]byte("\xe6\xb5\r\xdaA\xbb\xf63\xf3zz\x95"), "\r", uint8(3)) // 找的就是 \r：见下面不比的那一段
+	f.Add([]byte("\xb1\r"), "\xb1\n", uint8(0xf0))                      // 带坏字节的多行字面，文件只用 \r 换行：先筛不能照原文
 	f.Add([]byte("func handler5(x)\nfunc handler95(y)\n"), `handler\d+5\(`, uint8(4))
 	f.Add([]byte("\u212ailo \u017fearch\n"), `kilo|search`, uint8(4))
 	f.Add([]byte("foo1\nfoo2\n"), `\Afoo\d+`, uint8(4))
@@ -485,7 +487,9 @@ func FuzzSearch(f *testing.F) {
 		if err != nil {
 			return // 高级正则超时
 		}
-		if len(m.must) > 0 {
+		// 找的字里有 \r 的不比：要不要照原文配 \r 是从 must 看出来的（wantsCR），拿掉 must 的那份读法就不一样了，
+		// 两边对不上是这个比法的事（"\r" 全词：一份照原文找到一处，另一份先把单独的 \r 当成了换行）
+		if len(m.must) > 0 && !m.wantsCR() {
 			ref := *m
 			ref.must = nil
 			want, err := ref.file(data, 50)
