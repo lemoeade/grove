@@ -159,6 +159,8 @@ func TestRunStream(t *testing.T) {
 		t.Fatalf("没进度：%v", err)
 	}
 
+	// 下面三步测的不是"没有进展"：时限放回平常的长度。最后一步只有 stdout 在出（不算进度），机器忙时 800 ms 里跑不完
+	shortTimeout(t, time.Minute)
 	cctx, cancel := context.WithCancel(ctx)
 	started := make(chan struct{})
 	var once sync.Once

@@ -364,6 +364,8 @@ func TestRefreshTimesOut(t *testing.T) {
 	}
 
 	os.Remove(flag)
+	// 300 ms 只为上面卡住的那一步快点到点。好了的 git 读一遍要起十来个进程，机器忙时也超得过 300 ms，那样错清不掉
+	a.W.Proc.RepoReadTimeout = old
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("好了之后再读", func() bool { return idle(r)() && r.Err == nil })
 }

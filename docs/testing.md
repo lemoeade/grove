@@ -101,6 +101,11 @@ so fix it instead of retrying. The causes found so far:
 - **A time limit of the app itself.** `TestTermTabs` found no folder for a terminal: closing a window gives `lsof` 500 ms
   to answer, because it waits on the main thread, and next to the other packages' tests that wasn't enough. Such limits
   are fields of `app.Process` that `Offline()` relaxes for every test (`CwdTimeout`).
+- **A shortened limit left on for the next step.** `TestRefreshTimesOut` sets `RepoReadTimeout` to 300 ms so that a hung
+  git is given up on quickly, and then read the repository once more, with git working again, under the same 300 ms;
+  `TestRunStream` ran its last three commands under the 800 ms "no progress" limit it had set for the step before. On a
+  busy machine the healthy steps ran past those limits. A test that shortens a limit puts it back before the steps that
+  aren't about it.
 - **A fake that records calls without a lock.** Moving to the Trash runs in the background, so a fake that appends to a
   slice races with the test reading it (`TestTreeMultiSelect`). Use `uitest.FakeTrash`, or put a mutex in the fake. To
   bring out races like this, run the suite under `-race` with a short sleep at the start of the goroutines in
