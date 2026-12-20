@@ -1,5 +1,7 @@
 // Package shellrun 在 login shell 里跑一条外部命令（格式化和检查都用：internal/app/langclient 的 format.go、internal/app/problems），
-// 以及把一个字符串写成 shell 的一个参数。不认识应用状态。
+// 以及把一个字符串写成 shell 的一个参数。起子进程的几件事也只在这里定一次，git、语言服务器、终端都用：没指定时用哪个 shell
+// （Default / System）、取消时连同它起的进程一起结束（SetProcGroup / SetProcSession / KillGroup）、输出最多留多少（Capped）、
+// Windows 上不弹控制台窗口（HideConsole）。不认识应用状态。
 package shellrun
 
 import (

@@ -59,7 +59,8 @@ A document's `lspReg` tracks `srv` (primary, possibly nil) and `extras` (`[]lspS
 - **Lazy start**: nothing starts at launch; `Manager.Ensure` starts a server the first time a visible tab of its
   language syncs. States: `idle` → `starting` → `ready`, plus `failed`, `disabled`, `missing`, `stopped`.
 - **Login environment**: apps launched from the Dock get launchd's minimal `PATH`, so `env.go` runs the login shell
-  (`$SHELL -lc` or `Settings.Shell`) once (cached for `EnvTTL` 10 min, unlocked while running) and resolves the
+  (`Settings.Shell`, else `shellrun.Default`, with `-lc`; in a session of its own, so an rc file that reads the terminal
+  can't stop it) once (cached for `EnvTTL` 10 min, unlocked while running) and resolves the
   executable with `LookPath` and direct `exec` (never through a shell). Missing binaries enter `missing` (`Hub.missing`),
   logged once per run with their install hint until Restart or a Shell/spec change clears the cache.
 - **Startup, idle stop and crash backoff**: env lookup, spawn and `initialize` share `InitTimeout` (30 s), negotiating

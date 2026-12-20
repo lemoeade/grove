@@ -64,6 +64,12 @@ so fix it instead of retrying. The causes found so far:
   evaluated, and one of them ran `git rev-parse` in a subprocess: 250–385 ms at a load of 16, while the open itself took
   40–57 ms. Start the clock after everything the test does for itself, so that the span holds only what the budget is
   about.
+- **A signal sent to a shell that has just forked.** A test of `shellrun.KillGroup` sent `SIGTERM` to the group of
+  `sh -c "trap 'exit 0' TERM; sleep 300 & echo \$!; wait"` as soon as it had read the pid, and waited out the whole
+  grace: the `sleep` was still between `fork` and `exec`, where a signal the shell traps is noted and then dropped
+  (40 of 40 runs; see "Git" in [pitfalls.md](pitfalls.md)). A test that needs `SIGTERM` to be enough starts no
+  long-lived child (`trap 'exit 0' TERM; while :; do sleep 0.05; done`); one about children uses `SIGKILL`, or ignores
+  the signal on purpose (`trap '' TERM` is inherited).
 - **Reading a process right after starting it.** `TestCleanOrphans` asked `ps` once for the program of a shell it had
   just started and got `(sh)` instead of `/bin/sh`: `ps` puts the name in parentheses while it can't read the process's
   arguments. Reading them straight after `Start` returned failed 5 times in 3000 (and 3 more times they weren't the new

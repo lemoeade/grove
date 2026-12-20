@@ -210,6 +210,18 @@ traps:
 
 - On Windows, every `exec.Command` spawns a console window unless configured with `shellrun.SetProcGroup` or
   `shellrun.HideConsole` (`TestNoConsoleWindow` enforces this).
+- Which shell to use when none is set, signalling a process group and keeping only the start of a child's output are
+  written once, in `internal/shellrun` (`Default` / `System`, `KillGroup` / `SignalGroup`, `Capped`).
+  `TestOneDefinition` there fails when a system shell's path, or a negated pid at a `kill`, is written anywhere else.
+  `SignalGroup` refuses pids below 2: `kill(0)` signals Grove's own process group and `kill(-1)` every process it may
+  signal.
+- A process group still exists while a member that has exited hasn't been waited for: `kill(-pgid, 0)` succeeds on a
+  zombie. Waiting for a group to be gone (`KillGroup` with a grace) only ends early while something is in `Wait`, as
+  `exec.Cmd` is.
+- `SIGTERM` to a process group can miss a child of a shell that traps `SIGTERM`: between `fork` and `exec` the child
+  still has the shell's handler, which only notes the signal, and `exec` then drops the note. Under macOS's `/bin/sh`,
+  `trap 'exit 0' TERM; sleep 300 & echo $!; wait` signalled as soon as the pid was printed left the `sleep` alive in
+  40 of 40 runs (0 of 40 without the trap). Ending a group for certain takes the `SIGKILL` after the grace.
 - `git.Run` can return both output and an error: always inspect `err`, not whether output is empty.
 - Always compare repo/worktree paths with `git.SamePath` / `git.Under` (resolving `/var` → `/private/var` and case).
 - `git log --follow` drops pre-rename commits when combined with `--grep` / `--author` (filter in Go via
