@@ -398,6 +398,80 @@ func TestMultiCursor1000(t *testing.T) {
 	}
 }
 
+// 一行里几千个光标（一行压缩过的 JSON 里选中所有相同的）一起打字、退格：字、每个光标的位置都对，时间跟光标数走。
+// 以前每个光标改完字都把这一行里它后面的光标一个个挪一遍（平方），一万个光标打一个字要大半秒。
+func TestMultiCursorOneLine(t *testing.T) {
+	prevVerify := verifyLines
+	verifyLines = true
+	defer func() { verifyLines = prevVerify }()
+
+	const n = 3000
+	buf := text.NewBuffer(strings.Repeat("ab,", n) + "\nab\ntail")
+	s := &Style{Buf: buf}
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("a.txt"))
+	d.editable = true
+	sels := make([]selection, n+1)
+	for i := range n {
+		sels[i] = selection{side: 1, a: pos{0, 3 * i}, b: pos{0, 3*i + 2}}
+	}
+	sels[n] = selection{side: 1, a: pos{1, 0}, b: pos{1, 2}} // 别的行里也有一个
+	d.setCursors(sels, n)
+	g := geom{h: 600, lh: 20}
+	check := func(step, word string) {
+		t.Helper()
+		if want := []string{strings.Repeat(word+",", n), word, "tail"}; !slices.Equal(d.lines[1], want) {
+			t.Fatalf("%s以后字不对：第 0 行 %d 字节（要 %d），第 1 行 %q", step, len(d.lines[1][0]), len(want[0]), d.lines[1][1])
+		}
+		all, _ := d.cursors()
+		if len(all) != n+1 {
+			t.Fatalf("%s以后光标数 = %d，要 %d", step, len(all), n+1)
+		}
+		for i, c := range all {
+			want := pos{0, i*(len(word)+1) + len(word)}
+			if i == n {
+				want = pos{1, len(word)}
+			}
+			if c.a != want || c.b != want {
+				t.Fatalf("%s以后光标 %d = %v..%v，要 %v", step, i, c.a, c.b, want)
+			}
+		}
+	}
+	d.editInput(InputEvent{Kind: InputText, Text: "xyz"}, g, s)
+	check("打字", "xyz")
+	d.exec(editor.Backspace, d.sel.b, g, s)
+	check("退格", "xy")
+	d.exec(editor.Undo, d.sel.b, g, s) // 一步撤销撤回退格
+	if want := []string{strings.Repeat("xyz,", n), "xyz", "tail"}; !slices.Equal(d.lines[1], want) {
+		t.Fatalf("撤销退格以后第 0 行 %d 字节（要 %d），第 1 行 %q", len(d.lines[1][0]), len(want[0]), d.lines[1][1])
+	}
+
+	// 只量挪光标的那一步：三万个光标在一行里从后往前各插一个字
+	const many = 30000
+	all := make([]selection, many)
+	for i := range all {
+		p := pos{3, 3*i + 2}
+		all[i] = selection{side: 1, a: p, b: p}
+	}
+	m := movedSels{all: all, upTo: make([]int, many)}
+	start, cpu := time.Now(), testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍
+	for i := many - 1; i >= 0; i-- {
+		p := all[i].b
+		c := change{a: p, b: p, e: pos{p.line, p.off + 1}}
+		all[i] = selection{side: 1, a: c.e, b: c.e}
+		m.follow([]change{c}, i, i)
+	}
+	m.finish()
+	if el := testutil.CPUTime(t) - cpu; el > testutil.Budget(200*time.Millisecond) {
+		t.Errorf("一行里 %d 个光标各改一个字，挪光标用了 %v CPU（墙上 %v）", many, el, time.Since(start))
+	}
+	for i, c := range all {
+		if want := (pos{3, 3*i + 2 + i + 1}); c.a != want || c.b != want {
+			t.Fatalf("挪完以后光标 %d = %v..%v，要 %v", i, c.a, c.b, want)
+		}
+	}
+}
+
 // 几个光标改的字叠在一起（配对括号退格、同行删到行首）也不乱位。
 func TestMultiCursorOverlap(t *testing.T) {
 	g := geom{h: 400, lh: 20}

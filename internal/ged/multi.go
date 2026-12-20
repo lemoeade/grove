@@ -284,11 +284,16 @@ func (d *Diff) together(s *Style, f func()) {
 }
 
 // movedSels 是从下往上一处处改字时别的光标跟着挪。下面做过的光标大多只是行号差几行，攒着（lines），最后一起加：
-// 每改一处都全挪一遍的话，几千个光标时打一个字要几百毫秒。
+// 每改一处都全挪一遍的话，几千个光标时打一个字要几百毫秒。同一行里做过的光标（一行压缩过的 JSON 里选中所有相同的）
+// 也一样攒着（cols）：all[from:end] 都从 row 这一行开始，行里的位置还差 cols-colTo[j] 没加。
 type movedSels struct {
 	all   []selection
 	upTo  []int // all[i] 的行号加到 lines 是几的时候了
 	lines int   // 到现在一共多了几行
+
+	row, from, end int   // 攒着行里位置的那一行和那些光标；end 是 0 时没有
+	cols           int   // row 这一行里到现在一共多了几个字节
+	colTo          []int // all[j] 行里的位置加到 cols 是几的时候了
 }
 
 // follow 在第 i0 到 i1 个光标（它们自己已经挪好了）改了 cs 以后挪别的光标。
@@ -301,18 +306,82 @@ func (m *movedSels) follow(cs []change, i0, i1 int) {
 			m.all[j] = m.all[j].mapped(c)
 		}
 		n := c.e.line - c.b.line
-		for j := i1 + 1; j < len(m.all); j++ { // 下面的：和改的末尾在一行的，行里的位置也要挪
-			m.catchUp(j)
-			if start, _ := m.all[j].span(); start.line > c.b.line {
-				break
+		if !m.sameRow(c, i1) {
+			m.settle()
+			for j := i1 + 1; j < len(m.all); j++ { // 下面的：和改的末尾在一行的，行里的位置也要挪
+				m.catchUp(j)
+				if start, _ := m.all[j].span(); start.line > c.b.line {
+					break
+				}
+				m.all[j] = m.all[j].mapped(c)
+				m.upTo[j] += n
 			}
-			m.all[j] = m.all[j].mapped(c)
-			m.upTo[j] += n
+			if n != 0 || c.a.line != c.b.line { // 行拆了 / 并了：攒着的那些不一定还在那一行
+				m.end = 0
+			}
 		}
 		m.lines += n
 	}
 	for i := i0; i <= i1; i++ {
 		m.upTo[i] = m.lines
+	}
+	m.join(i0, i1)
+}
+
+// sameRow 看 c 是不是只在攒着的那一行里、在那些光标前面改了字（行数没变）：是的话它们都往后挪一样多，记在 cols 里。
+func (m *movedSels) sameRow(c change, i1 int) bool {
+	if m.end == 0 || m.from != i1+1 || c.a.line != m.row || c.b.line != m.row || c.e.line != m.row {
+		return false
+	}
+	if first, _ := m.all[m.from].span(); first.off+m.cols-m.colTo[m.from] < c.b.off {
+		return false
+	}
+	if m.end < len(m.all) { // 这一行后面还有没攒着的光标：照老办法一个个挪
+		m.catchUp(m.end)
+		if start, _ := m.all[m.end].span(); start.line <= m.row {
+			return false
+		}
+	}
+	m.cols += c.e.off - c.b.off
+	return true
+}
+
+// join 把刚做完的光标（只有一个时）接到攒着的那些前面；不在同一行、或者跑到它们后面去了的，从它重新攒。
+func (m *movedSels) join(i0, i1 int) {
+	if i0 != i1 {
+		m.settle()
+		m.end = 0
+		return
+	}
+	if m.colTo == nil {
+		m.colTo = make([]int, len(m.all))
+	}
+	start, end := m.all[i0].span()
+	if m.end > 0 && m.from == i0+1 && start.line == m.row && end.line == m.row {
+		if first, _ := m.all[m.from].span(); end.off <= first.off+m.cols-m.colTo[m.from] {
+			m.from, m.colTo[i0] = i0, m.cols
+			return
+		}
+	}
+	m.settle()
+	m.row, m.from, m.end, m.cols, m.colTo[i0] = start.line, i0, i0+1, 0, 0
+}
+
+// settle 把攒着的行里位置加上（那些光标还算在这一行里攒着）。
+func (m *movedSels) settle() {
+	if m.end == 0 {
+		return
+	}
+	for j := m.from; j < m.end; j++ {
+		if n := m.cols - m.colTo[j]; n != 0 {
+			if m.all[j].a.line == m.row {
+				m.all[j].a.off += n
+			}
+			if m.all[j].b.line == m.row {
+				m.all[j].b.off += n
+			}
+		}
+		m.colTo[j] = m.cols
 	}
 }
 
@@ -324,6 +393,7 @@ func (m *movedSels) catchUp(j int) {
 }
 
 func (m *movedSels) finish() {
+	m.settle()
 	for j := range m.all {
 		m.catchUp(j)
 	}
