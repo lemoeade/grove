@@ -189,7 +189,47 @@ func (d *Doc) WithDefs(s string) string {
 	if b.Len() == 0 {
 		return s
 	}
-	return s + "\n\n" + b.String()
+	return s + closeFence(s) + "\n\n" + b.String()
+}
+
+// closeFence 是接定义之前要补上的那行围栏：s 停在没闭的围栏代码块里时（文末正在写的那块），接上去的定义会成了代码。
+// 补的和开头那串一样，代码块的内容不变；不在围栏里是空的。
+func closeFence(s string) string {
+	fence := "" // 先按行粗看（不管列表、引用）：多半一眼就知道不在围栏里
+	for ln := range strings.SplitSeq(s, "\n") {
+		mark, info := fenceLine(ln)
+		switch {
+		case mark == "":
+		case fence == "":
+			if mark[0] == '~' || !strings.Contains(info, "`") {
+				fence = mark
+			}
+		case strings.HasPrefix(mark, fence) && strings.TrimSpace(info) == "":
+			fence = ""
+		}
+	}
+	if fence == "" {
+		return ""
+	}
+	doc := parser.New(parser.Default) // 粗看说在：再问解析器，列表项、引用里没闭的围栏到它们完了就完了
+	doc.Set(s)
+	last := -1
+	for i := range doc.Children(0) {
+		last = i
+	}
+	if last < 0 {
+		return ""
+	}
+	b := doc.Block(last)
+	if b.Kind != parser.CodeBlock || !b.Fenced || !b.Open {
+		return ""
+	}
+	first, _, _ := strings.Cut(s[b.Start:], "\n")
+	mark, _ := fenceLine(first)
+	if mark != "" && !strings.HasSuffix(s, "\n") {
+		mark = "\n" + mark
+	}
+	return mark
 }
 
 // Next 整理 src；d 是改之前那份的结果，第一次是 nil。口令沿用 d 的（src 里有它才换）：没动过的围栏行一个字不变，

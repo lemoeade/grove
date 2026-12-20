@@ -172,6 +172,49 @@ func TestWithDefs(t *testing.T) {
 	}
 }
 
+// 一截停在没闭的围栏代码块里（文末正在写的那块）：先把围栏闭上再接定义。以前定义接在代码后面，成了代码块里多出来的几行。
+// 列表项、引用里没闭的围栏到它们完了就完了，不用补（补了反倒另起一个代码块）。
+func TestWithDefsAfterOpenFence(t *testing.T) {
+	d := prepare("[a]: /x\n")
+	const def = "\n\n[a]: /x\n"
+	for s, want := range map[string]string{
+		"见 [a]\n\n```go\ncode\n":                          "```" + def,
+		"见 [a]\n\n```go\ncode\n\n\n":                      "```" + def,
+		"见 [a]\n\n~~~~\n```\ncode":                        "\n~~~~" + def, // 没有末尾换行；里面那行 ``` 是代码
+		"见 [a]\n\n`````\ncode\n```\n":                     "`````" + def,  // 短的那行闭不上
+		"   ```\ncode [a]\n":                              "```" + def,
+		"见 [a]\r\n\r\n```\r\ncode\r\n":                    "```" + def,
+		"见 [a]\n\n```\ncode\n```\n":                       def, // 闭了的
+		"见 [a]\n\n```\ncode\n```\n\n```\n":                "```" + def,
+		"见 [a]\n\n- 项\n\n  ```\n  code\n":                 def, // 列表项里的
+		"> 见 [a]\n> ```\n> code\n":                        def, // 引用里的
+		"见 [a] 和\n```x``` 字\n":                            def, // 不是围栏：反引号围栏的信息串里不能有反引号
+		"见 [a]\n\n    ```\n    code\n":                    def, // 缩进的代码
+		"<div>\n```\n</div>\n\n见 [a]\n\n```\ncode\n```\n": def, // HTML 块里那行不是围栏：按行粗看以为最后停在围栏里，解析器说闭了
+	} {
+		got := d.WithDefs(s)
+		if got != s+want {
+			t.Errorf("WithDefs(%q) = %q，应接上 %q", s, got, want)
+		}
+		if a, b := codeBlocks(s), codeBlocks(got); !slices.Equal(a, b) {
+			t.Errorf("WithDefs(%q) 改了代码块：%q → %q", s, a, b)
+		}
+	}
+}
+
+// codeBlocks 是 src 里顶层各代码块的内容。
+func codeBlocks(src string) []string {
+	doc := parser.New(parser.Default)
+	doc.Set(src)
+	var out []string
+	for i := range doc.Children(0) {
+		if doc.Block(i).Kind == parser.CodeBlock {
+			out = append(out, doc.Lines(i))
+		}
+	}
+	return out
+}
+
 // 一个 HTML 块里外层没配上时里层自己配；注释里的标签不算；很多没闭的开标签一趟走完（以前每个都扫到文件尾）。
 func TestContainersOnePass(t *testing.T) {
 	d := prepare("<div>\n<div>\n\n正文\n\n</div>\n")

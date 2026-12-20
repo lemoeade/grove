@@ -145,6 +145,8 @@ therefore starts at the block's first line, like one below an `<hr>`.
 
 Each such region is replaced with a fenced code block whose info string is `grove-region N token`, with the contents of region N recorded in `Doc.Regions`; the preview recognizes it in the `CodeBlock` hook and draws it itself. A region starts with the first line of the HTML block its opening tag is in (`blockStart`): a fence in the middle of an HTML block is no fence, so an `<hr>` right above a `<div>` belongs to the region and is drawn above it (`Region.Before`). The token is random and kept from one `Next` to the next (so untouched fences stay the same text), so a `grove-region` fence written in the document never passes for a real one. `Doc` also carries the link reference definitions (`Defs`, by name) and whether there are footnotes (`Footnotes`; if so, no chunking). What is parsed on its own (a chunk, a container's body, a cell of a table with images)
 goes through `Doc.WithDefs`, which appends the definitions it refers to, and only those: a changelog has hundreds.
+A piece that ends inside a fenced code block that isn't closed (the one being typed at the end of the document) gets
+the closing fence first (`closeFence`), or the definitions would become lines of that code.
 
 At the end, `Next` replaces shortcodes like `:tada:` with emoji via `emoji.Replace` from `internal/emoji`:
 
