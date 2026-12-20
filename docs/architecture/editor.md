@@ -296,7 +296,7 @@ Command Palette…), looking up displayed shortcuts from `EdMod.EditorBindings()
 
 ### Search
 
-`internal/search` only does the search computation. Candidates come from `git ls-files` (or the list the file tree has already loaded), minus `files.exclude` and the include / exclude globs; there is one worker per CPU. Literal / whole word / regex and case sensitivity are all handled by one `Matcher`.
+`internal/search` only does the search computation. Candidates come from `git ls-files` (or the list the file tree has already loaded), minus `files.exclude` and the include / exclude globs (`Query.Filter`, through a `globs.Finder` that remembers for each directory whether it matches, so a rule like `**/node_modules/**` isn't tried against every level of every file); there is one worker per CPU. Literal / whole word / regex and case sensitivity are all handled by one `Matcher`.
 
 - By default, binaries and files over `MaxFileSize` 2 MB are skipped; checking "Also search files over 2 MB" raises the limit to `MaxBigFileSize` 32 MB, and checking "Also search ignored files (.gitignore)" adds ignored files (`Query.Big` / `Ignored`).
 - At most `MaxMatches` 5000 matches; "Load 5000 more" raises it, up to `MaxLimit` 50,000.

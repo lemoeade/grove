@@ -245,6 +245,9 @@ panes run in the terminal background process termd, and terminals in the window 
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
   in the Grove session, so reopening the same workspace reattaches (if the session is gone, a new one is opened with a notice).
   Closing a pane or tab, removing a repository and restarting close the session (the shell receives SIGHUP).
+  A new session whose `Hello` could not be written to the connection that asked for it (the client gave up after its 5 s
+  wait, or the app exited mid-dial) is closed at once: the sid only travels in that frame, so nobody could attach to it,
+  and a termd that still has a session never exits on idle.
   If termd is running but attaching fails or times out (a machine under heavy load), the session isn't taken for gone
   (`dialResult.mute`): the pane says so, keeps its sid and starts no other shell, and Restart Terminal attaches again.
   A pane whose connection to termd broke while the session may still be running keeps its sid (`savedSid`) and closes the session

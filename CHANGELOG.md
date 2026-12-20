@@ -7,6 +7,29 @@ What changed in each version, newest first.
 - Open tabs, expanded folders and the current repository are saved while you work (at most every 2 seconds, and only
   when something changed), so reopening after a crash, a force quit or a power cut brings back what you had. Closing a
   tab, expanding a folder and switching repositories used to be written only when the window closed.
+- Markdown preview, HTML blocks: selectors through `body` and `html` (`body > p`, `html div > span`) now match, and
+  `:root` rules apply to the root alone instead of to every top-level element as well (a `:root { font-size: 150% }`
+  used to be applied twice).
+- Extreme inputs that used to freeze the window for seconds now take milliseconds:
+  - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
+    than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,
+    `:nth-child()` over tens of thousands of siblings (which also stopped matching past 50,000), and lines with
+    thousands of unclosed backtick runs.
+  - Language servers that count in UTF-16 (TypeScript): symbols, completions and diagnostics in a file that is one very
+    long line; thousands of references on one long line; removing a repository whose files share symbol names; and a
+    server that keeps reporting files after reaching the 10,000-problem limit.
+  - Editor: typing with thousands of carets on one line (Select All Occurrences in a minified file), Find with a query
+    that almost matches long runs of the same character, and snippets with thousands of unclosed placeholders.
+  - Files and Git: tens of thousands of files removed at once (a folder moved to the Trash), and refreshing a repository
+    with tens of thousands of untracked files.
+  - Search: include / exclude rules such as `**/node_modules/**` in workspaces with a hundred thousand files.
+- Select All Occurrences and Split Selection into Lines open the folds that hide the new carets, instead of leaving
+  carets on hidden lines where the next keystroke edited text you couldn't see.
+- Search: a multi-line query containing bytes that aren't valid UTF-8 finds its matches in files that use a lone CR as
+  the line ending.
+- A terminal session in the background process that was created but never reached its window (the window gave up
+  waiting or quit while connecting) is closed instead of staying around with its shell running, which also kept the
+  background process from ever exiting.
 - Rebuilt the interface on mygo 1.0 (beta): only what changed updates instead of rebuilding the whole window on every
   keystroke or pointer move. Window updates take a fourth to a seventh of the time they used to, and typing in a large
   file takes a third.

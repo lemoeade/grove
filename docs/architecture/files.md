@@ -91,7 +91,8 @@ The code is in `app/treediff.go`:
    refresh's deadline (`Process.RepoReadTimeout`, see [git.md](git.md)): when it hasn't finished by then (a `git.Listed`
    that never returns), the refresh stops waiting, logs it and takes "read the whole tree" as the result, instead of
    leaving the repository `Loading` forever.
-3. Back on the main thread, `applyTreeDiff`: `Tree.Apply` applies the additions and removals. If the whole tree was reread
+3. Back on the main thread, `applyTreeDiff`: `Tree.Apply` applies the additions and removals (removals in one pass per
+   directory, so a folder of tens of thousands of files going to the Trash doesn't cost their square). If the whole tree was reread
    during the background computation (`Gen` changed) or is being read, the result is thrown away.
 
 Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loading or failed to load skip the incremental path and read the whole tree.

@@ -177,7 +177,8 @@ if the same word, tab version and card are still active.
 ### Diagnostics
 
 `textDocument/publishDiagnostics` maps to the Problems panel (`lintSet{root, "lsp:"+name}`, up to 1,000/file and
-10,000/server with oldest-file eviction). Per-root servers store problems under their process root so nested worktrees
+10,000/server with oldest-file eviction; once a server reaches the cap its files are kept in eviction order in
+`State.order`, so each further report pops from that list instead of sorting all of them again). Per-root servers store problems under their process root so nested worktrees
 clear cleanly when stopped or removed.
 
 - **Background conversion & anchors**: `problems.FromLSP` converts positions off the main thread against the diagnosed
