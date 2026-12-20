@@ -229,7 +229,7 @@ func (e received) pressText(side int, p pos) {
 		return
 	}
 	defer d.noteSel(d.snapSel())
-	d.selecting = true
+	d.selecting, d.held = true, selection{}
 	if d.buf != nil && d.sel.side == 1 && side == 1 && mods == wui.Alt && e.Clicks == 1 {
 		all := append(slices.Clone(d.extra), d.sel, selection{side: 1, a: p, b: p}) // 拖着选的是新的这个
 		d.setCursors(all, len(all)-1)
@@ -245,8 +245,10 @@ func (e received) pressText(side int, p pos) {
 		d.sel.b = p
 	case e.Clicks == 2:
 		d.sel = d.wordAt(side, p)
+		d.held = d.sel
 	case e.Clicks >= 3:
 		d.sel = d.lineAt(side, p.line)
+		d.held = d.sel
 	default:
 		d.sel = selection{side: side, a: p, b: p}
 	}
@@ -293,7 +295,24 @@ func (e received) pull() {
 		d.scrollX[side] += e.X - right
 	}
 	d.vp.clamp(g)
-	d.sel.b = d.posAt(min(max(e.X, g.paneX[side]), right-1), y, side, g, s)
+	p := d.posAt(min(max(e.X, g.paneX[side]), right-1), y, side, g, s)
+	if h := d.held; !h.empty() && h.side == side {
+		// 双击、三击按下选的词、行留着：松开前手抖一个点也来一次拖动，指针还在它里面时不动（原来从词头选到指针，词只剩半个）；
+		// 拖出去了从它的另一头选到指针。
+		if side == 1 {
+			h.a, h.b = d.clampPos(h.a), d.clampPos(h.b) // 按着的时候别处改了字
+		}
+		switch {
+		case p.less(h.a):
+			d.sel.a, d.sel.b = h.b, p
+		case h.b.less(p):
+			d.sel.a, d.sel.b = h.a, p
+		default:
+			d.sel.a, d.sel.b = h.a, h.b
+		}
+		return
+	}
+	d.sel.b = p
 }
 
 // hover 是指针没按着挪动：记下它在哪（inBar 在竖滚动条上，onH 在哪边的横滚动条上），要重画时返回 true。

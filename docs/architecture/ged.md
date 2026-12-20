@@ -141,8 +141,10 @@ prefix/suffix diffs), so `app` code works with or without a mounted view:
   Motion).
 - **Horizontal scrolling and splitter (`viewport.go`, `split.go`)**: without soft wrap, both sides of a Side by side diff
   synchronize `scrollX` (driven by `layoutCache.widest` across both sides), each with a 10 pt bottom horizontal
-  scrollbar (`Viewport.hbar`). Drag-selecting past left/right or top/bottom edges auto-scrolls. In Side by side diffs,
-  `splitter` drags between 15% and 85% (double-click resets).
+  scrollbar (`Viewport.hbar`). Drag-selecting past left/right or top/bottom edges auto-scrolls; after a double or
+  triple click the word or line it selected (`editLayer.held`) stays selected while the pointer moves, and a drag out of
+  it extends from its far end to the pointer. In Side by side diffs, `splitter` drags between 15% and 85% (double-click
+  resets).
 - **Soft wrap (`wrap.go`, `linesums.go`)**: each row's height is `max(oldWrap, newWrap)` screen lines, stored in a
   Fenwick tree (`lineSums`, O(log n) update / prefix sum / row lookup). Unshaped lines use cell-width estimates;
   `etops` (estimated-only prefix sums) stays stable while scrolling so Markdown side-by-side sync never jitters as lines

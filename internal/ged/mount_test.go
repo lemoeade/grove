@@ -826,3 +826,62 @@ func TestMountComposeClick(t *testing.T) {
 		t.Errorf("拖着选完定了 X：第 0 行 %q，应是 %q", got, "abc dX")
 	}
 }
+
+// 双击选词、三击选行，松开前指针挪了一个点（手抖）：选的词、行不变——原来按着一动就从词头选到指针，词只剩半个。
+// 接着拖出那个词、那一行：它整个留着，从它的另一头选到指针。单击按下的拖动照旧。
+func TestMountMultiClickDrag(t *testing.T) {
+	tt, d, b := editable(t, "hello world foo\nsecond line\nthird\n")
+	sel := func(al, ao, bl, bo int) selection { return selection{side: 1, a: pos{al, ao}, b: pos{bl, bo}} }
+	check := func(what string, want selection, text string) {
+		t.Helper()
+		if d.sel != want || d.Selected() != text {
+			t.Errorf("%s：选的是 %+v %q，应是 %+v %q", what, d.sel, d.Selected(), want, text)
+		}
+	}
+	p := charAt(t, d, 0, 8) // world 的 r 前面
+	tt.PressButton(p, 0, 2)
+	check("双击按下", sel(0, 6, 0, 11), "world")
+	tt.MoveTo(wui.Point{X: p.X + 1, Y: p.Y})
+	check("双击按着挪了一个点", sel(0, 6, 0, 11), "world")
+	tt.MoveTo(wui.Point{X: p.X - 2, Y: p.Y + 1})
+	check("双击按着又挪了两个点", sel(0, 6, 0, 11), "world")
+	tt.MoveTo(charAt(t, d, 0, 13))
+	check("双击按着拖到后面的 foo 里", sel(0, 6, 0, 13), "world f")
+	tt.MoveTo(charAt(t, d, 0, 2))
+	check("双击按着拖到前面的 hello 里", sel(0, 11, 0, 2), "llo world")
+	tt.MoveTo(charAt(t, d, 1, 3))
+	check("双击按着拖到下一行", sel(0, 6, 1, 3), "world foo\nsec")
+	tt.MoveTo(p)
+	check("双击按着拖回那个词里", sel(0, 6, 0, 11), "world")
+	tt.ReleaseButton(p, 0)
+	check("双击松开", sel(0, 6, 0, 11), "world")
+
+	q := charAt(t, d, 1, 4)
+	tt.PressButton(q, 0, 3)
+	check("三击按下", sel(1, 0, 2, 0), "second line\n")
+	tt.MoveTo(wui.Point{X: q.X + 1, Y: q.Y})
+	check("三击按着挪了一个点", sel(1, 0, 2, 0), "second line\n")
+	tt.MoveTo(charAt(t, d, 0, 4))
+	check("三击按着拖到上一行", sel(2, 0, 0, 4), "o world foo\nsecond line\n")
+	tt.MoveTo(charAt(t, d, 2, 3))
+	check("三击按着拖到下一行", sel(1, 0, 2, 3), "second line\nthi")
+	tt.ReleaseButton(charAt(t, d, 2, 3), 0)
+
+	tt.Press(p, 0) // 单击按下：上次双击、三击留的不算数
+	tt.MoveTo(charAt(t, d, 0, 7))
+	check("单击按着往前拖一个字", sel(0, 8, 0, 7), "o")
+	tt.MoveTo(charAt(t, d, 0, 13))
+	check("单击按着往后拖", sel(0, 8, 0, 13), "rld f")
+	tt.Release(charAt(t, d, 0, 13))
+
+	// 双击按着的时候别处把字改短了：留着的那个词夹回文档里，不越界
+	tt.PressButton(charAt(t, d, 1, 8), 0, 2)
+	check("双击第 1 行的 line", sel(1, 7, 1, 11), "line")
+	b.Edit(text.Edit{Start: 0, End: b.Len(), Text: "ab\ncd"})
+	tt.Frame()
+	tt.MoveTo(charAt(t, d, 0, 1))
+	if a, z := d.sel.span(); a != (pos{0, 1}) || z != (pos{1, 2}) {
+		t.Errorf("双击按着时文档变短了再拖：选的是 %+v，应是 0:1 到 1:2（文档只有 ab、cd 两行）", d.sel)
+	}
+	tt.ReleaseButton(charAt(t, d, 0, 1), 0)
+}

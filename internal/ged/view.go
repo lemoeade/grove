@@ -249,11 +249,12 @@ type editLayer struct {
 	search Search // 按查找条找到的几处（find.go）
 	occ    occurs // 涂别处一样的字（occur.go）
 	multiState
-	selecting bool // 正按着拖选
-	side      int  // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
-	focus     bool // 按下了：下一帧把键盘焦点给视图
-	picking   bool // 正按着在行号上拖着选行
-	anchor    int  // 选行的起点（⇧ 点、拖动从这算），-1 没有
+	selecting bool      // 正按着拖选
+	held      selection // 这次是双击、三击按下的：按下时选中的那个词、那一行，按着拖时不比它小。不是时为空
+	side      int       // 上次按在哪边（⌘A 全选那边，← → 横着滚那边）
+	focus     bool      // 按下了：下一帧把键盘焦点给视图
+	picking   bool      // 正按着在行号上拖着选行
+	anchor    int       // 选行的起点（⇧ 点、拖动从这算），-1 没有
 	lsel      lineSel
 	// 就地编辑（edit.go）
 	editable     bool         // 这一帧给了 Style.Buf、没有 ReadOnly（能改）

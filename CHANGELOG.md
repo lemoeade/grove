@@ -69,6 +69,10 @@ What changed in each version, newest first.
 - Editors: clicking, double-clicking or dragging on the line an input method is composing on puts the caret where you
   pointed. To the right of the composed text it used to land further right by the length of that text, past the end of
   the line near its end, and confirming a single character after that crashed Grove.
+- Editors and diffs: a double click selects the whole word, and a triple click the whole line, even if the pointer
+  moves before the button is released. A move of a single point used to shrink the selection to the part between the
+  start of the word (or line) and the pointer. Dragging on from there keeps that word or line selected and extends the
+  selection from it to the pointer.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,
