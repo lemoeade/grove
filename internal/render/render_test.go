@@ -518,8 +518,12 @@ func TestRenderRetryError(t *testing.T) {
 	q := Request{Kind: Mermaid, Src: "taint", Scale: 2}
 	r.Get(q)
 	eventually(t, "没画成", func() bool { got, _ := r.Get(q); return got.Err != "" })
-	if got, _ := r.Get(q); got.Err != "The operation is insecure." || !r.Alive() || r.Pending(q) {
+	if got, _ := r.Get(q); got.Err != "The operation is insecure." || !got.Retry || !r.Alive() || r.Pending(q) {
 		t.Fatalf("没画成：%+v，后端 %v", got, r.Alive())
+	}
+	bad := Request{Kind: Mermaid, Src: "bad", Scale: 2} // 源码的错不是过一会就好的
+	if got, ok := r.Wait(context.Background(), bad); !ok || got.Err == "" || got.Retry {
+		t.Fatalf("源码错：%+v %v", got, ok)
 	}
 	if f.mu.Lock(); f.closed != 0 {
 		t.Errorf("后端没坏，不该关：关了 %d 次", f.closed)
@@ -536,7 +540,7 @@ func TestRenderRetryError(t *testing.T) {
 	if _, ok := r.Get(q); ok {
 		t.Error("过了时候的错还给")
 	}
-	eventually(t, "再试", func() bool { return len(f.rendered()) == 2 })
+	eventually(t, "再试", func() bool { return len(f.rendered()) == 3 })
 	if o, _ := counts(); o != 1 {
 		t.Errorf("不该重建后端：建了 %d 次", o)
 	}
@@ -544,7 +548,7 @@ func TestRenderRetryError(t *testing.T) {
 	// 到时候还没画完的：说等了多久（不是 context deadline exceeded），后端关掉
 	late := Request{Kind: Mermaid, Src: "late", Scale: 2}
 	r.Get(late)
-	eventually(t, "没画完", func() bool { got, _ := r.Get(late); return got.Err == "过了 20 秒还没画完" })
+	eventually(t, "没画完", func() bool { got, _ := r.Get(late); return got.Err == "过了 20 秒还没画完" && got.Retry })
 	eventually(t, "没画完的后端关掉", func() bool { return !r.Alive() })
 }
 
@@ -591,7 +595,7 @@ func TestWaitOpenErrLocked(t *testing.T) {
 	q := Request{Kind: Mermaid, Src: "graph TD; A", Scale: 1}
 	for range 2000 {
 		res, ok := r.Wait(context.Background(), q)
-		if !ok || !strings.HasPrefix(res.Err, "no window") {
+		if !ok || !strings.HasPrefix(res.Err, "no window") || !res.Retry {
 			t.Fatalf("Wait = %+v %v", res, ok)
 		}
 	}

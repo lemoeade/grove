@@ -399,7 +399,41 @@ func TestImageRetryLater(t *testing.T) {
 	if retryLater(bad, false) || !retryLater(bad, true) {
 		t.Error("本地坏图不再试、网上的再试")
 	}
+
+	// 有渲染器、可它这回没画成（建不起来、页面没了、到时候没画完、页面里没画成）：也不是图的错，过一会再试。
+	// 以前这些错钉在图片缓存里：渲染器自己 30 秒后肯再试，图却不再来要，一直显示错。SVG 本身的错照旧钉着
+	for _, c := range []struct {
+		name  string
+		open  func() (render.Backend, error)
+		msg   string
+		retry bool
+	}{
+		{"建不起来", func() (render.Backend, error) { return nil, errors.New("no window") }, "no window", true},
+		{"页面没了", func() (render.Backend, error) { return failBackend{errors.New("page gone")}, nil }, "page gone", true},
+		{"没画完", func() (render.Backend, error) { return failBackend{context.DeadlineExceeded}, nil }, "过了 20 秒还没画完", true},
+		{"页面里没画成", func() (render.Backend, error) {
+			return failBackend{&render.SourceError{Msg: "The operation is insecure.", Retry: true}}, nil
+		}, "The operation is insecure.", true},
+		{"SVG 的错", func() (render.Backend, error) { return failBackend{&render.SourceError{Msg: "bad svg"}}, nil }, "bad svg", false},
+	} {
+		rend := render.New(c.open, func() {})
+		for range 2 { // 第二次：结果在渲染器的缓存里，或者后端刚建不起来、没排上
+			img := renderSVGFallback(svg, rend, 2, errors.New("parse"))
+			if img.Err == nil || img.Err.Error() != c.msg || retryLater(img, false) != c.retry {
+				t.Errorf("%s：错是 %v，过一会再试 %v，应为 %q、%v", c.name, img.Err, retryLater(img, false), c.msg, c.retry)
+			}
+		}
+		rend.Close()
+	}
 }
+
+// failBackend 是画什么都给 err 的渲染后端。
+type failBackend struct{ err error }
+
+func (b failBackend) Render(context.Context, render.Request, int) (render.Output, error) {
+	return render.Output{}, b.err
+}
+func (failBackend) Close() {}
 
 // 一屏的图合起来超过 imageHardMaxBytes（一篇 README 里的六张 Retina 截图、一张两千多万像素的照片）：预览每一拍都把它们
 // 全问一遍，几轮以后要能同时都拿到、不再重读，版面大小还是原来的。以前每读好一张就挤掉另一张，一直占着几个核解码。

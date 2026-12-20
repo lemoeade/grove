@@ -52,6 +52,9 @@ What changed in each version, newest first.
 - Markdown preview: an SVG image that is drawn by WebKit (one Grove's own SVG reader can't handle) no longer shows as
   unreadable for a minute when it sits in a document with more than 128 formulas or diagrams waiting to be drawn. It
   was drawn, and then reported as failed.
+- Markdown preview: an SVG image drawn by WebKit that failed for a passing reason (the renderer didn't start, or took
+  more than 20 seconds) is tried again after a minute. It used to keep showing the error for as long as the image
+  stayed in the image cache: until the file changed or Grove was restarted, if the preview stayed open.
 - Closing a terminal pane whose session another window had just attached no longer closes that session. If the pane was
   writing at the moment the session moved (typing, a resize), it could miss the notice, show "Lost the connection to
   the terminal background process" instead of "This terminal was attached in another window", and close the session

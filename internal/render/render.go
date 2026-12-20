@@ -85,12 +85,14 @@ func (p Palette) JSON() string {
 }
 
 // Result 是渲染好的一张：位图或矢量（二者有一）和它该占的大小（DIP；行内公式 Depth 是基线以下多少）。
-// 失败时 Err 是错误信息，什么图都没有。
+// 失败时 Err 是错误信息，什么图都没有；Retry 是这个错不是源码的（后端建不起来、超时、页面里没画成）：过一会儿再要多半就好了，
+// 把结果另外存着的（图片缓存）别把它钉死。
 type Result struct {
 	Bitmap      *ui.Bitmap
 	Vector      *ui.SVG // 只有路径的公式：mygo 自己画，currentColor 是画的时候的字色，多大都清楚
 	W, H, Depth float32
 	Err         string
+	Retry       bool
 	svgLen      int // 矢量的 SVG 文本多长（算缓存的字节数）
 }
 
@@ -281,7 +283,7 @@ func (r *Renderer) Wait(ctx context.Context, q Request) (Result, bool) {
 		if !r.queued[k] { // 后端刚建不起来，没排上
 			failed := r.openErr // 锁里读：渲染的 goroutine 重试时会改它
 			r.mu.Unlock()
-			return Result{Err: failed}, failed != ""
+			return Result{Err: failed, Retry: true}, failed != ""
 		}
 		ch := make(chan struct{})
 		r.waiters[k] = append(r.waiters[k], ch)
@@ -375,6 +377,7 @@ func (r *Renderer) run() {
 		r.mu.Unlock()
 
 		res, broken, retry := r.render(j.req, j.maxPixels)
+		res.Retry = retry
 
 		r.mu.Lock()
 		delete(r.queued, j.k)

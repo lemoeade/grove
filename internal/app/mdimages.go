@@ -417,6 +417,8 @@ func renderSVGFallback(data []byte, rend *render.Renderer, scale float32, parseE
 		switch {
 		case ok && res.Bitmap != nil:
 			return &MDImage{Src: res.Bitmap, W: res.W, H: res.H}
+		case ok && res.Retry: // 渲染器建不起来、到时候没画完、页面里没画成：不是图的错，过一会再试
+			return &MDImage{Err: retryErr{errors.New(res.Err)}}
 		case ok && res.Err != "":
 			return &MDImage{Err: errors.New(res.Err)}
 		}
