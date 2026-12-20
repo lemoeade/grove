@@ -158,6 +158,7 @@ type State struct {
 	Sel     int                              // 问题列表里选中的行，-1 为无
 	byFile  map[lintSet]map[string][]Problem // 每份里每个文件（Rel）的问题；切片放进来就不改，换的时候整个换
 	counts  map[lintSet]int                  // 每份一共几条
+	order   map[string][]evictFile           // 到过上限的来源（lintSet.lang）有问题的文件，排好的：见 evictLang
 	jobs    map[lintKey]*lintJob
 	warned  map[string]bool                        // 保存时检查失败提示过的语言：成功之前不再提示
 	absVer  map[string]int                         // 每个文件的问题（或锚点）最后一次变时的 absGen：编辑器只在自己那份变了时重设
@@ -201,6 +202,11 @@ func (p *State) putFile(set lintSet, rel string, ps []Problem) {
 	}
 	p.byFile[set][rel] = ps
 	p.counts[set] += len(ps)
+	if l, ok := p.order[set.lang]; ok {
+		f := evictFile{set.root, rel}
+		i, _ := slices.BinarySearchFunc(l, f, evictFile.cmp)
+		p.order[set.lang] = slices.Insert(l, i, f)
+	}
 }
 
 // delFile 拿掉 set 里文件 rel 的问题；回 false 是本来就没有。
@@ -210,6 +216,11 @@ func (p *State) delFile(set lintSet, rel string) bool {
 		return false
 	}
 	delete(p.byFile[set], rel)
+	if l, ok := p.order[set.lang]; ok {
+		if i, found := slices.BinarySearchFunc(l, evictFile{set.root, rel}, evictFile.cmp); found {
+			p.order[set.lang] = slices.Delete(l, i, i+1)
+		}
+	}
 	if p.counts[set] -= n; p.counts[set] == 0 {
 		delete(p.byFile, set)
 		delete(p.counts, set)
@@ -224,6 +235,7 @@ func (p *State) delSet(set lintSet, touched map[string]bool) {
 	}
 	delete(p.byFile, set)
 	delete(p.counts, set)
+	delete(p.order, set.lang) // 再到上限时照剩下的重排
 }
 
 // add 把 ps 加进 set，接在各自文件已有的后面；涉及的文件记进 touched。
@@ -275,6 +287,52 @@ func (p *State) evict(n, limit int, match func(lintSet) bool, touched map[string
 	}
 }
 
+// evictFile 是 State.order 里的一个文件：哪个仓库的哪个文件。
+type evictFile struct{ root, rel string }
+
+func (x evictFile) cmp(y evictFile) int {
+	return cmp.Or(cmp.Compare(x.root, y.root), cmp.Compare(x.rel, y.rel))
+}
+
+// evictLang 是给来源 lang（它在所有仓库的那几份）腾地方的 evict，腾的文件、先后都一样。语言服务器到了上限以后每报一个文件
+// 都要腾一次：每次都把这个来源的文件收齐、排一遍的话，一万个文件时一次几毫秒（主线程上），服务器接着报完剩下的上万个文件
+// 就是几十秒。所以第一次到上限时排一遍记在 p.order 里，之后 putFile / delFile 跟着增减，这里只从后面拿。
+func (p *State) evictLang(n, limit int, lang string, touched map[string]bool) {
+	over := n - limit
+	for s, c := range p.counts {
+		if s.lang == lang {
+			over += c
+		}
+	}
+	if over <= 0 {
+		return
+	}
+	l, ok := p.order[lang]
+	if !ok {
+		for s, files := range p.byFile {
+			if s.lang == lang {
+				for rel := range files {
+					l = append(l, evictFile{s.root, rel})
+				}
+			}
+		}
+		slices.SortFunc(l, evictFile.cmp)
+		if p.order == nil {
+			p.order = map[string][]evictFile{}
+		}
+		p.order[lang] = l
+	}
+	for over > 0 && len(l) > 0 {
+		f := l[len(l)-1]
+		l = l[:len(l)-1]
+		set := lintSet{f.root, lang}
+		over -= len(p.byFile[set][f.rel])
+		p.delFile(set, f.rel) // 也从 p.order[lang] 的末尾拿掉了
+		touched[set.abs(f.rel)] = true
+	}
+	p.order[lang] = l
+}
+
 // fileProblems 是文件 abs 的问题，按来源（lintSet.lang）分，各自按存的顺序（没去重）。仓库套着仓库时一个来源可能有两份。
 func (p *State) fileProblems(abs string) map[string][]Problem {
 	out := map[string][]Problem{}
@@ -306,7 +364,7 @@ func (p *State) replaceFile(set lintSet, rel string, ps []Problem, limit int) (c
 		return had, nil
 	}
 	ps, evicted = ps[:min(len(ps), limit)], map[string]bool{}
-	p.evict(len(ps), limit, func(s lintSet) bool { return s.lang == set.lang }, evicted)
+	p.evictLang(len(ps), limit, set.lang, evicted)
 	for i := range ps {
 		ps[i].Root, ps[i].Rel = set.root, rel
 	}
@@ -664,7 +722,7 @@ func (m Mod) touchProblems(abs map[string]bool) {
 // ClearProblems 是问题面板头上的“清空”：所有仓库的问题都拿掉（在跑的照样跑完，回来照常列）。
 func (m Mod) ClearProblems() {
 	p := m.h.ProblemState()
-	p.byFile, p.counts, p.anchors = nil, nil, nil
+	p.byFile, p.counts, p.order, p.anchors = nil, nil, nil, nil
 	clear(p.absVer) // 版本没了，开着的标签下一帧就重设
 	m.touchProblems(nil)
 }
