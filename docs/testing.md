@@ -64,6 +64,11 @@ so fix it instead of retrying. The causes found so far:
   evaluated, and one of them ran `git rev-parse` in a subprocess: 250–385 ms at a load of 16, while the open itself took
   40–57 ms. Start the clock after everything the test does for itself, so that the span holds only what the budget is
   about.
+- **Reading a process right after starting it.** `TestCleanOrphans` asked `ps` once for the program of a shell it had
+  just started and got `(sh)` instead of `/bin/sh`: `ps` puts the name in parentheses while it can't read the process's
+  arguments. Reading them straight after `Start` returned failed 5 times in 3000 (and 3 more times they weren't the new
+  program's yet), and a child a shell has forked is still the shell until it execs. Wait until `ps` shows what the test
+  expects instead of asserting on the first answer.
 - **Relying on a file being read within 40 ms.** Opening a tab waits up to `Process.QuickLoad` for the content and
   otherwise finishes in the background, so a test that uses the buffer right after `OpenFile` fails when the disk or CPU
   is busy. Wait until the tab has loaded, or, to test the immediate path itself, raise `a.W.Proc.QuickLoad`

@@ -76,17 +76,23 @@ func startOrphanWith(t *testing.T, trap bool) (leader, child ownProc) {
 		})
 		return n
 	}
-	leader = factsOf(t, read("pid"))
-	child = factsOf(t, read("child"))
+	leaderPid, childPid := read("pid"), read("child")
 	t.Cleanup(func() { killOwn(leader, true); killOwn(child, false) })
+	// ps 的 comm 是 argv[0]：exec 绝对路径起的是全路径，sh 按 PATH 找到的 sleep 只是 "sleep"。等到两个都是这样再往下：
+	// 刚起来的进程有一小会儿读不到参数（ps 把名字写在括号里，"(sh)"），sh 起的 sleep 在 exec 之前还是 sh
+	waitUntil(t, "ps 看到 /bin/sh 和它起的 sleep", 5*time.Second, func() bool {
+		l, err1 := procFacts(leaderPid)
+		c, err2 := procFacts(childPid)
+		if err1 != nil || err2 != nil {
+			return false
+		}
+		leader, child = ownProc{leaderPid, l.start, l.exe}, ownProc{childPid, c.start, c.exe}
+		return leader.exe == "/bin/sh" && filepath.Base(child.exe) == "sleep"
+	})
 	waitUntil(t, "孤儿被 launchd 收养", 5*time.Second, func() bool {
 		pi, err := procFacts(leader.pid)
 		return err == nil && pi.ppid == 1 && pi.pgid == leader.pid
 	})
-	// ps 的 comm 是 argv[0]：exec 绝对路径起的是全路径，sh 按 PATH 找到的 sleep 只是 "sleep"
-	if leader.exe != "/bin/sh" || filepath.Base(child.exe) != "sleep" {
-		t.Fatalf("ps 看到的程序：%q %q", leader.exe, child.exe)
-	}
 	return leader, child
 }
 
