@@ -56,8 +56,9 @@ type spanBuilder struct {
 	in    []parser.Inline
 	p     *para
 	cur   *piece
-	// html is the stack of inline HTML tags open, as <b>.
-	html []string
+	// html 是开着的行内 HTML 标签（<b> 这些），按名字记个数。样式只问开着哪几种，不用留成一个栈：几万个没收尾的
+	// 标签留成栈，每截字、每个收尾的标签都把它数一遍，是标签数的平方。
+	html map[string]int
 	// notes numbers footnotes by their definitions' order.
 	notes func(label string) int
 	// linkIndex is the inline of the link being built.
@@ -73,7 +74,7 @@ func (sb *spanBuilder) build(p *para, base spanStyle) {
 	*p = para{marks: p.marks[:0]} // pieces 给了信号，不能就地改
 	sb.p = p
 	sb.in = sb.d.Inlines(sb.block)
-	sb.html = sb.html[:0]
+	clear(sb.html)
 	sb.cur = nil
 	sb.inlines(0, len(sb.in), base)
 }
@@ -378,21 +379,24 @@ func (sb *spanBuilder) inlineHTML(n *parser.Inline, s spanStyle, link int) bool 
 		return false
 	}
 	if closing {
-		for i := len(sb.html) - 1; i >= 0; i-- {
-			if sb.html[i] == t {
-				sb.html = append(sb.html[:i], sb.html[i+1:]...)
-				break
-			}
+		if sb.html[t] > 0 {
+			sb.html[t]--
 		}
 	} else if !strings.HasSuffix(tag, "/>") {
-		sb.html = append(sb.html, t)
+		if sb.html == nil {
+			sb.html = map[string]int{}
+		}
+		sb.html[t]++
 	}
 	return true
 }
 
 // htmlStyle returns s with the inline HTML tags open applied.
 func (sb *spanBuilder) htmlStyle(s spanStyle) spanStyle {
-	for _, t := range sb.html {
+	for t, n := range sb.html {
+		if n == 0 {
+			continue
+		}
 		switch t {
 		case "b", "strong":
 			s.weight = int(sb.th.StrongWeight)

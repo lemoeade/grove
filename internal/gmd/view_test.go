@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/css"
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // show 在一个 w×h 的无头窗口里画 src，返回 Tester。
@@ -588,6 +589,56 @@ func TestHTMLTableCellsCap(t *testing.T) {
 	tt := show(t, src+"\n\n正文。\n", nil, testW, 400, false)
 	find(t, tt, "宽格子")
 	find(t, tt, "正文。")
+}
+
+// 行内的 HTML 标签（<b>、<i> 这些）开着多少个都只记个数：每截字的样式、每个收尾的标签不把开着的从头数一遍。
+// 几万个没收尾的 <b>、对不上的 </i> 原来是标签数的平方，五百 KB 的一段话要算十秒。开了又关的照旧。
+func TestInlineHTMLTagsLinear(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.th = *markdown.DefaultTheme(&wui.Theme{})
+	st.doc = parser.New(parser.Default)
+	build := func(src string) []span {
+		st.doc.Set(src)
+		st.sb.d, st.sb.th, st.sb.block = st.doc, &st.th, 1
+		var p para
+		st.sb.build(&p, spanStyle{})
+		var out []span
+		for _, pc := range p.pieces {
+			out = append(out, pc.spans...)
+		}
+		return out
+	}
+	strong := int(st.th.StrongWeight)
+	type want struct {
+		text   string
+		weight int
+		italic bool
+	}
+	check := func(src string, wants ...want) {
+		t.Helper()
+		var got []want
+		for _, sp := range build(src) {
+			got = append(got, want{sp.text, sp.weight, sp.italic})
+		}
+		if !slices.Equal(got, wants) {
+			t.Errorf("%q\n排成 %+v\n该是 %+v", src, got, wants)
+		}
+	}
+	check("a<b>b</b>c<i>d<b>e</i>f</b>g\n", want{"a", 0, false}, want{"b", strong, false}, want{"c", 0, false},
+		want{"d", 0, true}, want{"e", strong, true}, want{"f", strong, false}, want{"g", 0, false})
+	// 同一种开了两个，关一个还开着；对不上的收尾标签不管
+	check("<b><b>a</b>b</b>c</b></i>d\n", want{"a", strong, false}, want{"b", strong, false}, want{"c", 0, false}, want{"d", 0, false})
+
+	const n = 20000
+	start := time.Now()
+	spans := build("a" + strings.Repeat("<b>", n) + strings.Repeat("</i>", n) + strings.Repeat("<i>x", n) + "\n")
+	if d := time.Since(start); d > testutil.Budget(300*time.Millisecond) {
+		t.Errorf("%d 个没收尾的 <b>、</i>、<i> 算了 %v", n, d)
+	}
+	if last := spans[len(spans)-1]; len(spans) != n+1 || last.weight != strong || !last.italic {
+		t.Errorf("%d 截字，最后一截 %+v", len(spans), last)
+	}
 }
 
 // 代码块没变就不重新分词、排字（空的也算没变）；主题变化和流式追加只重做该重做的几段。
