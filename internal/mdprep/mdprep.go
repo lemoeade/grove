@@ -254,10 +254,13 @@ type note struct {
 func (s *scanner) scan(i int) {
 	fence := "" // 在围栏代码块里：开头那一串 ` 或 ~
 	comment := false
+	s.closed = i // 前面的 front matter 换成了围栏
 	for ; i < len(s.lines); i++ {
 		ln := strings.TrimRight(s.lines[i], "\r\n")
 		mark, info := fenceLine(ln)
 		after, isComment := strings.CutPrefix(unindent(ln), "<!--")
+		opens := mark != "" && (mark[0] == '~' || !strings.Contains(info, "`")) // 围栏的开头
+		multi := isComment && !strings.Contains(after, "-->")                   // 跨行注释的开头
 		switch {
 		case fence != "":
 			if strings.HasPrefix(mark, fence) && strings.TrimSpace(info) == "" {
@@ -265,10 +268,12 @@ func (s *scanner) scan(i int) {
 			}
 		case comment:
 			comment, s.closed = !strings.Contains(ln, "-->"), i+1
-		case mark != "" && (mark[0] == '~' || !strings.Contains(info, "`")):
+		case (opens || multi) && s.inHTML(i): // 不是围栏、注释块：closed 不能记它，它下面紧跟着的容器也还在这个块里
+			i = s.htmlBlock(i) - 1
+		case opens:
 			fence = mark
 		case isComment:
-			comment = !strings.Contains(after, "-->")
+			comment = multi
 		case openTag(s.lines[i]) >= 0:
 			i = s.htmlBlock(i) - 1
 		default:
@@ -280,6 +285,13 @@ func (s *scanner) scan(i int) {
 			s.count(i)
 		}
 	}
+}
+
+// inHTML 是第 i 行写在上面顶格起的 HTML 块里：<h1>、<img>、没配上的 </div> 这样的行下面没隔空行。CommonMark 的这种块
+// 到空行为止，里面的 ``` 和 <!-- 不另起一块。缩进着起的块可能是列表项里的，接不到顶格的行上，不算。
+func (s *scanner) inHTML(i int) bool {
+	at := s.blockStart(i, s.closed)
+	return at != i && strings.HasPrefix(s.lines[at], "<")
 }
 
 // htmlBlock 看从第 i 行起的 HTML 块（到空行为止），返回它后面那一行。里面每个开标签行都可能是一段的开头：外层没配上时

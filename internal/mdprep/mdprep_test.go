@@ -3,6 +3,7 @@ package mdprep
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -199,6 +200,81 @@ func TestContainersOnePass(t *testing.T) {
 	}
 	if len(d.Regions) != 1 || d.Regions[0].Tag != "details" {
 		t.Fatalf("regions = %d", len(d.Regions))
+	}
+}
+
+// parsed 把整理后的源码交给 mygo 解析，写成一行一个顶层块："种类 行号"，认得回来的 region 写成 "region"。
+func parsed(d *Doc) []string {
+	doc := parser.New(parser.Default)
+	doc.Set(d.Src)
+	var out []string
+	for i := range doc.Children(0) {
+		b := doc.Block(i)
+		kind := b.Kind.String()
+		if b.Kind == parser.CodeBlock && d.Region(b.Info(), doc.Lines(i)) != nil {
+			kind = "region"
+		}
+		out = append(out, kind+" "+strconv.Itoa(lineCount(d.Src[:b.Start])))
+	}
+	return out
+}
+
+// 紧跟在 <h1>、<img> 这样的行下面的跨行注释和 ``` 还在那个 HTML 块里（CommonMark 的这种块到空行为止），不是自己的块：
+// 再下面紧跟着的容器要从那个块的第一行起换。以前把它们当成注释块、围栏，容器的围栏就写进了 HTML 块中间：预览里露出
+// ```grove-region 那一行，结尾的 ``` 又成了一个代码块的开头，把后面的标题、正文全吞成代码。
+func TestFenceCommentInsideHTMLBlock(t *testing.T) {
+	tail := "\n## 安装\n\n```sh\nnpm i\n```\n\n完\n"
+	for _, c := range []struct {
+		name, src, before string
+		want              []string
+	}{
+		{"跨行注释", "<h1 align=\"center\">名字</h1>\n<!--\n  徽章\n-->\n<div align=\"center\">\n\n**文档**\n\n</div>\n" + tail,
+			"<h1 align=\"center\">名字</h1>\n<!--\n  徽章\n-->\n", []string{"region 0", "heading 10", "code block 12", "paragraph 16"}},
+		{"一对围栏", "<img src=x>\n```\n代码\n```\n<details>\n\n正文\n\n</details>\n" + tail,
+			"<img src=x>\n```\n代码\n```\n", []string{"region 0", "heading 10", "code block 12", "paragraph 16"}},
+		{"没配上的闭标签下面", "</div>\n<!--\n-->\n<p align=center>\n\n正文\n\n</p>\n",
+			"</div>\n<!--\n-->\n", []string{"region 0"}},
+	} {
+		d := prepare(c.src)
+		if len(d.Regions) != 1 || d.Regions[0].Line != 0 || d.Regions[0].Before != c.before || !strings.HasSuffix(d.Regions[0].Body, "正文\n\n") && !strings.HasSuffix(d.Regions[0].Body, "**文档**\n\n") {
+			t.Errorf("%s：%+v", c.name, d.Regions)
+		}
+		if got := parsed(d); !slices.Equal(got, c.want) {
+			t.Errorf("%s：整理后解析成 %q，应为 %q\n%s", c.name, got, c.want, d.Src)
+		}
+	}
+
+	// 不整理的：HTML 块里单着的一个 ```（不是围栏）后面，隔了空行才是真的围栏，里面的 <details> 是代码；
+	// 围栏里空行后面的 <b> 不是 HTML 块，紧跟在这个围栏后面的 ``` 是真的围栏；段落、行内 HTML 开头的段落下面的也是；
+	// 列表项里缩进着的 HTML 接不到顶格的 ``` 上；front matter 后面紧跟着的 ``` 不往 front matter 里面找 HTML 块
+	for _, c := range []struct {
+		src     string
+		regions int
+	}{
+		{"<table>\n```\n</table>\n\n```\n<details>\n\n正文\n\n</details>\n```\n", 0},
+		{"```\n\n<b>\n```\n```\n<div>\n\n正文\n\n</div>\n```\n", 0},
+		{"字\n```\n<div>\n\n正文\n\n</div>\n```\n", 0},
+		{"<span>字</span> 字\n```\n<div>\n\n正文\n\n</div>\n```\n", 0},
+		{"- 项\n\n  <img src=x>\n```\n<div>\n\n正文\n\n</div>\n```\n", 0},
+		{"---\n<p>: x\n---\n```\n<div>\n\n正文\n\n</div>\n```\n", 1},
+	} {
+		d := prepare(c.src)
+		if len(d.Regions) != c.regions {
+			t.Errorf("%q 整理出 %d 段，应为 %d：%+v", c.src, len(d.Regions), c.regions, d.Regions)
+		}
+		md := parser.New(parser.Default)
+		md.Set(d.Src)
+		if last := md.Block(md.Len() - 1); last.Kind != parser.CodeBlock || !strings.Contains(md.Lines(md.Len()-1), "正文") {
+			t.Errorf("%q 里的代码块没了：最后一块是 %v\n%s", c.src, last.Kind, d.Src)
+		}
+	}
+
+	// 每个围栏前面都紧挨着一行字：只往上看到上一个围栏为止（10 ms）。每次都看到开头是 29 秒
+	src := strings.Repeat("字\n```\n```\n", 20000)
+	start := time.Now()
+	prepare(src)
+	if el := time.Since(start); el > testutil.Budget(time.Second) {
+		t.Errorf("两万个紧跟在段落下面的围栏花了 %v", el)
 	}
 }
 
