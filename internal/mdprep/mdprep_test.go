@@ -321,6 +321,47 @@ func TestFenceCommentInsideHTMLBlock(t *testing.T) {
 	}
 }
 
+// 缩进代码块里的标签是代码，不数：单写着闭标签的一行不是容器的结尾。以前容器到这一行为止，这一行换成了围栏（代码没了），
+// 后面的正文落在容器外面，真的闭标签单着。接在段落下面的缩进行是续行，缩进 3 格以内的是闭标签，列表项里缩进着的也是，照旧。
+func TestCloserInIndentedCode(t *testing.T) {
+	for _, c := range []struct {
+		src   string
+		line  int // 容器从哪一行起
+		lines int // 到真的闭标签为止有几行
+	}{
+		{"<details>\n<summary>题</summary>\n\n例子：\n\n    </details>\n\n后面\n\n</details>\n\n尾\n", 0, 10},
+		{"<div align=center>\n\n\t</div>\n\n后面\n\n</div>\n", 0, 7},
+		{"<div align=center>\n\n  \t</div>\n\n后面\n\n</div>\n", 0, 7},
+		{"<details>\n\n    甲\n    </details>\n\n后面\n\n</details>\n", 0, 8},
+		{"<details>\n\n    甲\n\n    </details>\n\n后面\n\n</details>\n", 0, 9},
+		{"<details>\n\n    <details>\n\n后面\n\n</details>\n", 0, 7},              // 代码里的开标签也不数
+		{"- 项\n\n甲\n\n<details>\n\n    </details>\n\n后面\n\n</details>\n", 4, 7}, // 列表在“甲”那里完了
+		{"1. 项\n\n 甲\n\n<details>\n\n    </details>\n\n后面\n\n</details>\n", 4, 7},
+	} {
+		d := prepare(c.src)
+		if len(d.Regions) != 1 || d.Regions[0].Line != c.line || d.Regions[0].Lines != c.lines || !strings.HasSuffix(d.Regions[0].Body, "后面\n\n") {
+			t.Errorf("%q：容器应从第 %d 行起共 %d 行，代码里的标签不算：%+v", c.src, c.line, c.lines, d.Regions)
+		}
+		if got := parsed(d); !slices.Contains(got, "region "+strconv.Itoa(c.line)) || slices.ContainsFunc(got, func(b string) bool { return strings.HasPrefix(b, "HTML block") }) {
+			t.Errorf("%q：整理后解析成 %q\n%s", c.src, got, d.Src)
+		}
+	}
+	for src, lines := range map[string]int{
+		"<details>\n\n正文\n    </details>\n\n后面\n":       4,
+		"<details>\n\n正文\n\n   </details>\n\n后面\n":      5,
+		"<details>\n\n    甲\n乙\n    </details>\n\n后面\n": 5,
+		"<details>\n\n    甲\n\n</details>\n\n后面\n":      5,
+		// 列表项里缩进着的闭标签是 HTML，不是代码
+		"<details>\n\n- 项\n\n    </details>\n\n后面\n":          5,
+		"<details>\n\n1) 项\n\n   甲\n\n    </details>\n\n后面\n": 7,
+		"<details>\n\n10. 项\n\n\t</details>\n\n后面\n":          5,
+	} {
+		if d := prepare(src); len(d.Regions) != 1 || d.Regions[0].Lines != lines {
+			t.Errorf("%q：应整理出 %d 行的一段：%+v", src, lines, d.Regions)
+		}
+	}
+}
+
 // CRLF 换行：front matter（YAML/TOML）与跨块 HTML 容器（<details> / <div align>）经过 CommonMark 解析器后都能正常匹配 Region。
 func TestCRLFRegions(t *testing.T) {
 	src := "---\r\ntitle: \"CRLF 文档\"\r\ntags: [a, b]\r\n---\r\n\r\n" +

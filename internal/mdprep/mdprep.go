@@ -295,9 +295,24 @@ type note struct {
 func (s *scanner) scan(i int) {
 	fence := "" // 在围栏代码块里：开头那一串 ` 或 ~
 	comment := false
-	s.closed = i // 前面的 front matter 换成了围栏
+	s.closed = i                            // 前面的 front matter 换成了围栏
+	blank, list, code := true, false, false // 上一行是空行（或开头）；前面有还可能没完的列表项；这一行是缩进代码块里的
 	for ; i < len(s.lines); i++ {
 		ln := strings.TrimRight(s.lines[i], "\r\n")
+		empty := strings.TrimSpace(ln) == ""
+		// 缩进 4 格以上的行是缩进代码块里的：上一行是空行，或者也是这样的行（接在段落下面的是续行）。列表项里的内容本来
+		// 就缩进着，分不清，不算；空行后面缩进不到 2 格、又不是列表项的行出了列表
+		switch {
+		case empty, fence != "", comment:
+			code = false
+		case !list && (blank || code) && indented(ln):
+			code = true
+		case listMark(ln):
+			code, list = false, true
+		default:
+			code, list = false, list && !(blank && shallow(ln))
+		}
+		blank = empty
 		mark, info := fenceLine(ln)
 		after, isComment := strings.CutPrefix(unindent(ln), "<!--")
 		opens := mark != "" && (mark[0] == '~' || !strings.Contains(info, "`")) // 围栏的开头
@@ -323,7 +338,9 @@ func (s *scanner) scan(i int) {
 			} else if t := strings.TrimLeft(ln, " "); strings.HasPrefix(t, "[^") && strings.Contains(t, "]:") {
 				s.notes = append(s.notes, note{line: i})
 			}
-			s.count(i)
+			if !code { // 缩进代码块里的标签是代码：数了它，单写着闭标签的一行就成了容器的结尾，换成围栏
+				s.count(i)
+			}
 		}
 	}
 }
@@ -576,6 +593,35 @@ func unquote(s string) string {
 		return s[1 : len(s)-1]
 	}
 	return s
+}
+
+// indented 是 ln 缩进了 4 格以上（3 格以内接着一个 tab 也是）。
+func indented(ln string) bool {
+	s := strings.TrimLeft(ln, " ")
+	return len(ln)-len(s) > 3 || strings.HasPrefix(s, "\t")
+}
+
+// shallow 是不空的 ln 缩进不到 2 格：接不到上面隔了空行的列表项里。
+func shallow(ln string) bool {
+	return ln[0] != '\t' && (ln[0] != ' ' || len(ln) > 1 && ln[1] != ' ' && ln[1] != '\t')
+}
+
+// listMark 是 ln 以列表项的记号开头：-、*、+，或者 1. 1) 这样的，后面是空白或行尾。
+func listMark(ln string) bool {
+	s := strings.TrimLeft(ln, " \t")
+	n := 0
+	for n < len(s) && n < 9 && s[n] >= '0' && s[n] <= '9' {
+		n++
+	}
+	switch {
+	case n == len(s):
+		return false
+	case n > 0 && (s[n] == '.' || s[n] == ')'), n == 0 && strings.IndexByte("-*+", s[0]) >= 0:
+		n++
+	default:
+		return false
+	}
+	return n == len(s) || s[n] == ' ' || s[n] == '\t'
 }
 
 // unindent 去掉行首最多 3 个空格；缩进更多的不是块的开头，返回空的。
