@@ -242,6 +242,11 @@ traps:
   tracking for the header mark / `"Needs you"` bar) to avoid ~90 git commands on idle multi-worktree repos.
 - The watcher must allow `.git/worktrees/<name>` (and `reftable/`) through so external worktree adds/switches reach the
   main repo, while ignoring deeper paths like `logs/`.
+- A watcher hint for `.` (an entry at the top of the repository changed) replaces every other hint of its batch, the
+  ones under `.git` included, so whether git changed is then read off a fingerprint of the git directory
+  (`gitStamper`). The fingerprint must see everything the ignore rules let through: every directory under `refs/`
+  (`feature/x` and `origin/main` live one level below `refs/heads` and `refs/remotes`), `worktrees/<name>` and its
+  `reftable`, not just the first level.
 - Arguments after `--` are pathspecs (`[id]` matches `i`, leading `:` is magic): always pass `--literal-pathspecs`
   (`onPaths`). Address index entries as `:0:path` (`indexSpec`), because `:1:foo` parses as conflict stage 1.
 - Git silently overwrites ignored files (`.env`) on switch, merge, pull and hard reset: switch uses

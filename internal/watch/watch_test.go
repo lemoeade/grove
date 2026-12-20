@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -420,7 +421,7 @@ func TestSourceChange(t *testing.T) {
 	r := testutil.NewRepo(t, "stamp")
 	r.Write("a.txt", "1\n")
 	r.Commit("init")
-	stamp := func() string { return gitStamp(filepath.Join(r.Root, ".git")) }
+	stamp := (&gitStamper{dir: filepath.Join(r.Root, ".git")}).stamp
 	repo := source{classify: workChange, stamp: stamp, last: stamp()}
 	plain := source{classify: workChange}
 	gitDir := source{classify: func(string) Change { return Change{Git: true} }}
@@ -454,6 +455,146 @@ func TestSourceChange(t *testing.T) {
 		}
 		if got := c.src.change(c.evs); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s：%+v，要 %+v", c.what, got, c.want)
+		}
+	}
+}
+
+// 根下的文件和 .git 一起变、mygo 只给一个 "." 时靠指纹认动没动 git。引用不只在 refs/heads、refs/tags、refs/remotes
+// 这一层：带斜杠的分支和标签（feature/x）、远程分支（origin/main，外面 push、fetch 动的）在更下面一层，链接的工作树
+// 各自的 HEAD 在 worktrees/<名字> 里，这些动了也要标 Git（"已有的一层"那几条原来不标）。指纹开始算的时候还没有的
+// 目录，之后有了一样看；报过的不再报，只动了工作区的不标，也不重列目录。
+func TestSourceChangeRefs(t *testing.T) {
+	r := testutil.NewRepo(t, "refs")
+	r.Write("a.txt", "1\n")
+	r.Commit("init")
+	first := r.Git("rev-parse", "HEAD")
+	r.Write("a.txt", "2\n")
+	r.Commit("second")
+	r.Git("branch", "other")
+	wt := filepath.Join(t.TempDir(), "wt")
+
+	stamper := &gitStamper{dir: filepath.Join(r.Root, ".git")}
+	src := source{classify: workChange, stamp: stamper.stamp, last: stamper.stamp()}
+	root := []mygo.FileEvent{{Path: ".", Op: mygo.FileHint}}
+	for _, c := range []struct {
+		what string
+		act  func()
+	}{
+		{"建带斜杠的分支（新的一层）", func() { r.Git("branch", "feature/a") }},
+		{"建带斜杠的分支（已有的一层）", func() { r.Git("branch", "feature/b") }},
+		{"删带斜杠的分支（已有的一层）", func() { r.Git("branch", "-D", "feature/a") }},
+		{"第一个远程分支（新的两层）", func() { r.Git("update-ref", "refs/remotes/origin/main", first) }},
+		{"远程分支动了（已有的一层）", func() { r.Git("update-ref", "refs/remotes/origin/main", "HEAD") }},
+		{"打带斜杠的标签（新的一层）", func() { r.Git("tag", "release/v1") }},
+		{"打带斜杠的标签（已有的一层）", func() { r.Git("tag", "release/v2") }},
+		{"第一个链接的工作树（新的两层）", func() { r.Git("worktree", "add", "-q", "--detach", wt) }},
+		{"链接的工作树里切分支（已有的一层）", func() { r.Git("-C", wt, "switch", "-q", "other") }},
+	} {
+		c.act()
+		if got := src.change(root); !got.Git || !got.Files || !got.Full {
+			t.Errorf("%s：%+v，要标 Git", c.what, got)
+		}
+		if got := src.change(root); got.Git {
+			t.Errorf("%s：报过了又标了一次 Git", c.what)
+		}
+	}
+	r.Write("b.txt", "3\n")
+	r.Write("sub/c.txt", "4\n")
+	if got := src.change(root); got.Git {
+		t.Errorf("只动了工作区的文件也标了 Git：%+v", got)
+	}
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return
+	}
+	// 没动的时候只 stat 记着的目录：refs/heads 列不了（进得去）指纹也不变。每次都重列的话它下面的目录就看不到了
+	heads := filepath.Join(stamper.dir, "refs", "heads")
+	if err := os.Chmod(heads, 0o100); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(heads, 0o755) })
+	if got := src.change(root); got.Git {
+		t.Errorf("git 没动，却把目录重列了一遍（列不了的 refs/heads 下面少了目录，指纹变了）：%+v", got)
+	}
+}
+
+// .git/refs 是符号链接的仓库（git-new-workdir 建的工作区，引用放在别处）：跟过去看，那边动了一样标 Git，没动的时候也不重列。
+func TestSourceChangeRefsLink(t *testing.T) {
+	r := testutil.NewRepo(t, "link")
+	r.Write("a.txt", "1\n")
+	r.Commit("init")
+	r.Git("branch", "feature/a")
+	gitDir := filepath.Join(r.Root, ".git")
+	real := filepath.Join(t.TempDir(), "refs")
+	if err := os.Rename(filepath.Join(gitDir, "refs"), real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, filepath.Join(gitDir, "refs")); err != nil {
+		t.Skipf("建不了符号链接：%v", err)
+	}
+	stamper := &gitStamper{dir: gitDir}
+	src := source{classify: workChange, stamp: stamper.stamp, last: stamper.stamp()}
+	hint := []mygo.FileEvent{{Path: ".", Op: mygo.FileHint}}
+	for _, c := range []struct {
+		what string
+		act  func()
+	}{
+		{"建分支", func() { r.Git("branch", "topic") }},
+		{"建带斜杠的分支", func() { r.Git("branch", "feature/b") }},
+		{"打标签", func() { r.Git("tag", "v1") }},
+	} {
+		c.act()
+		if got := src.change(hint); !got.Git {
+			t.Errorf("%s：%+v，要标 Git", c.what, got)
+		}
+		if got := src.change(hint); got.Git {
+			t.Errorf("%s：报过了又标了一次 Git", c.what)
+		}
+	}
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		return
+	}
+	heads := filepath.Join(real, "heads")
+	if err := os.Chmod(heads, 0o100); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(heads, 0o755) })
+	if got := src.change(hint); got.Git {
+		t.Errorf("git 没动，却把目录重列了一遍：%+v", got)
+	}
+}
+
+// 引用存在 reftable 里的仓库：链接的工作树自己的 HEAD 在 worktrees/<名字>/reftable 里，只动了它（没切分支、没动 index）
+// 也要标 Git；主仓库的引用在 reftable/tables.list 里，照旧。
+func TestSourceChangeReftable(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "main")
+	if out, err := exec.Command("git", "init", "-q", "--ref-format=reftable", root).CombinedOutput(); err != nil {
+		t.Skipf("这个 git 没有 reftable：%s", out)
+	}
+	git := func(args ...string) string {
+		return testutil.GitOut(t, root, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+	}
+	git("commit", "-q", "--allow-empty", "-m", "一")
+	first := git("rev-parse", "HEAD")
+	git("commit", "-q", "--allow-empty", "-m", "二")
+	wt := filepath.Join(t.TempDir(), "wt")
+	git("worktree", "add", "-q", "--detach", wt)
+
+	stamper := &gitStamper{dir: filepath.Join(root, ".git")}
+	src := source{classify: workChange, stamp: stamper.stamp, last: stamper.stamp()}
+	hint := []mygo.FileEvent{{Path: ".", Op: mygo.FileHint}}
+	for _, c := range []struct {
+		what string
+		act  func()
+	}{
+		{"链接的工作树里 reset --soft（游离的 HEAD）", func() { git("-C", wt, "reset", "-q", "--soft", first) }},
+		{"建带斜杠的分支", func() { git("branch", "feature/a") }},
+	} {
+		c.act()
+		if got := src.change(hint); !got.Git {
+			t.Errorf("%s：%+v，要标 Git", c.what, got)
+		}
+		if got := src.change(hint); got.Git {
+			t.Errorf("%s：报过了又标了一次 Git", c.what)
 		}
 	}
 }

@@ -32,7 +32,19 @@ changes keep coming, it reports at most `MaxDelay` (1 s) after the first one. Wh
 - `Dirs`: when `Files` and not `Full`, the directories that changed (repository-relative paths, deduplicated, descendants
   dropped when an ancestor is present), at most `MaxDirs` (200); more than that is treated as `Full`. The file tree uses it
   for incremental refresh (see "Incremental refresh" below).
-- `Full`: it's unclear what changed. When the system only reports `.` (files under the root changed, or the system dropped events and everything must be rescanned), `Git`, `Files` and `Full` are all set.
+- `Full`: it's unclear what changed. When the system only reports `.` (files under the root changed, or the system
+  dropped events and everything must be rescanned), `Files` and `Full` are set.
+
+A `.` hint replaces the other hints of its batch, those under `.git` included, so for such a batch `Git` is decided by a
+fingerprint of the git directory (`gitStamper`) and set when it differs from the previous one: the size and time of
+`HEAD`, the branch it points to, `index`, `packed-refs`, `reftable/tables.list` and the files of a merge, cherry-pick,
+revert or rebase in progress, and of the directories the watcher lets through: every directory under `refs/`,
+`worktrees/<name>` and `worktrees/<name>/reftable` (a `refs` that is a symbolic link, as `git-new-workdir` makes it, is
+followed). Directories stand in for loose refs because git replaces a ref through a lock file next to it, which changes
+the time of the directory the ref is in, whatever its depth (`refs/heads/feature/x`, `refs/remotes/origin/main`, a
+linked worktree's `HEAD`). The directories are listed again only after the fingerprint changed (a directory can't
+appear or go without its parent's time changing); a batch that leaves it unchanged costs one `stat` per directory,
+however many loose refs there are.
 
 When the app receives it (`watchChanged`), it records it in `Repo.Hints()` (`repo.FileHints.Note`) and calls `RefreshRepo`; for
 `Files` it also notifies full-text search, the symbol index and the worktree block (`SearchFilesChanged`, `SymbolFilesChanged`, `wtTouched`), and the problems module, which drops check-command rows of files that are gone (`FilesChanged`).

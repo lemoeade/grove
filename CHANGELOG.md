@@ -40,6 +40,11 @@ What changed in each version, newest first.
   entry, and a file has at most 50 entries: the 50th rename since the last save used to push out the last saved copy,
   which left the file with no local history at all. The newest copy now stays, and the oldest "Renamed from" entry
   goes instead.
+- Git changes made outside Grove are no longer missed when a file at the top of the repository changes at the same
+  moment (a log or cache file that keeps being written there is enough): creating, deleting or moving a branch or tag
+  with a slash in its name (`feature/x`), a `git push` or `git fetch` moving a remote branch, and switching branches
+  in a linked worktree. Grove used to keep showing the old branches, history and worktrees until the next Git change
+  it did notice.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,

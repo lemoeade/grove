@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -120,7 +121,7 @@ func Start(root string, onChange func(Change), onStop func(error)) (*Watcher, er
 	gitHere := within(root, commonDir)
 	src := source{classify: workChange}
 	if gitHere {
-		src.stamp = func() string { return gitStamp(commonDir) }
+		src.stamp = (&gitStamper{dir: commonDir}).stamp
 	}
 	err = w.watch(root, func(p string, _ bool) bool { return w.ignoreWork(p, gitHere) }, src)
 	// 链接的工作树、子模块：另外看公共的 git 目录，工作树自己的 HEAD、index 在它的 worktrees/<名字> 里
@@ -353,24 +354,80 @@ func workChange(p string) Change {
 	return Change{Files: true, Dirs: []string{p}}
 }
 
-// gitStamp 是 gitDir 里看得出"有没有动过"的那些文件的大小和时间：HEAD 和它指的分支、index、引用、进行到一半的合并……
-func gitStamp(gitDir string) string {
-	names := []string{
-		"HEAD", "index", "packed-refs",
-		"refs", "refs/heads", "refs/tags", "refs/remotes", "reftable/tables.list", "worktrees",
-		"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply",
-	}
-	head, _ := os.ReadFile(filepath.Join(gitDir, "HEAD"))
-	if ref, ok := strings.CutPrefix(string(head), "ref: "); ok {
-		names = append(names, strings.TrimSpace(ref))
-	}
+// gitStamper 算 git 目录 dir 的指纹：看得出"有没有动过"的那些文件和目录的大小、时间。HEAD 和它指的分支、index、
+// 打了包的引用、进行到一半的合并……看文件；松散的引用看目录：git 改一个引用是先写 <名字>.lock 再改名换上，它所在的
+// 那一层目录的时间跟着变。refs 下每一层都看（feature/x 这样带斜杠的分支、origin/main 这样的远程分支在更下面一层），
+// worktrees/<名字> 和它的 reftable 也看（链接的工作树各自的 HEAD、index），就是 ignoreGitDir 放进来的那些目录：只看到
+// refs/heads 这一层的话，这些动了、同一批里根下又正好有文件变，就认不出动了 git。
+// 有哪些目录记在 dirs 里，指纹变了才重走一遍（多了、少了一个目录，它上一层的时间一定变）：没变的时候只 stat 这些目录，
+// 不把几千个松散的引用每批都列一遍。只在一个 goroutine 上用。
+type gitStamper struct {
+	dir  string
+	dirs []string // refs、worktrees 和上次走到的它们下面的目录（相对 dir）
+	last string
+}
+
+func (g *gitStamper) stamp() string {
 	var b strings.Builder
-	for _, n := range names {
-		if fi, err := os.Lstat(filepath.Join(gitDir, filepath.FromSlash(n))); err == nil {
+	line := func(n string, fi os.FileInfo, err error) {
+		if err == nil {
 			fmt.Fprintln(&b, n, fi.Size(), fi.ModTime().UnixNano())
 		}
 	}
-	return b.String()
+	lstat := func(n string) {
+		fi, err := os.Lstat(filepath.Join(g.dir, filepath.FromSlash(n)))
+		line(n, fi, err)
+	}
+	stat := func(n string) { // 目录：refs 是符号链接的看它指的那个
+		fi, err := os.Stat(filepath.Join(g.dir, filepath.FromSlash(n)))
+		line(n, fi, err)
+	}
+	for _, n := range []string{
+		"HEAD", "index", "packed-refs", "reftable/tables.list",
+		"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply",
+	} {
+		lstat(n)
+	}
+	head, _ := os.ReadFile(filepath.Join(g.dir, "HEAD"))
+	if ref, ok := strings.CutPrefix(string(head), "ref: "); ok {
+		lstat(strings.TrimSpace(ref))
+	}
+	files := b.String()
+	for _, n := range g.dirs {
+		stat(n)
+	}
+	if b.String() == g.last {
+		return g.last
+	}
+	// 动过了（或第一次）：目录可能多了、少了，重走一遍
+	b.Reset()
+	b.WriteString(files)
+	g.dirs = g.dirs[:0]
+	for _, top := range []string{"refs", "worktrees"} {
+		g.dirs = append(g.dirs, top) // 现在没有的也记着：之后有了看得出来
+		root := filepath.Join(g.dir, top)
+		if real, err := filepath.EvalSymlinks(root); err == nil {
+			root = real // .git/refs 是符号链接的（git-new-workdir 建的工作区，引用放在别处）：跟过去
+		}
+		filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || !d.IsDir() {
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			rel = path.Join(top, filepath.ToSlash(rel))
+			if ignoreGitDir(rel, true) {
+				return fs.SkipDir // worktrees/<名字> 下面只看 reftable，logs 这些不看
+			}
+			fi, err := d.Info() // 先 stat 再列它下面的：列的时候又变了的，下次比得出来
+			line(rel, fi, err)
+			if rel != top {
+				g.dirs = append(g.dirs, rel)
+			}
+			return nil
+		})
+	}
+	g.last = b.String()
+	return g.last
 }
 
 // within 是 dir 在 root 下（或就是 root），符号链接解开了比（临时目录 /var → /private/var）。
