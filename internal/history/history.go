@@ -244,12 +244,21 @@ func commit(dir string, x *Index, gone []int64) error {
 }
 
 // trim 把 x 裁到最多 MaxEntries 条（从最早的裁），找不到内容的改名条一起裁掉；返回裁掉的内容文件。
+// 最新的那份内容不裁：它后面全是改名条时（存过一次、之后改了 50 次名）从最早的裁会裁到它，改名条跟着都没了内容，
+// 这个文件的历史就一条不剩。轮到它时留下它，改裁剩下的里最早的那条改名条。
 func trim(x *Index) (gone []int64) {
 	over := max(len(x.Entries)-MaxEntries, 0)
-	for _, e := range x.Entries[:over] {
-		if e.Why != WhyRename {
+	newest := len(x.Entries) - 1 // 最新的那份内容是第几条，没有是 -1
+	for newest >= 0 && x.Entries[newest].Why == WhyRename {
+		newest--
+	}
+	for i, e := range x.Entries[:over] {
+		if e.Why != WhyRename && i != newest {
 			gone = append(gone, e.T)
 		}
+	}
+	if newest >= 0 && newest < over {
+		x.Entries[over] = x.Entries[newest]
 	}
 	x.Entries = x.Entries[over:]
 	for i := 0; i < len(x.Entries); {

@@ -284,6 +284,41 @@ func TestHistoryRename(t *testing.T) {
 	}
 }
 
+// TestRenamesKeepContent：改名条不把内容挤没。存过两次的文件改了 MaxEntries+10 次名，每次改完最新的那份内容都还取得到
+// （原来第 MaxEntries 次裁到了它，改名条跟着都没了内容，这个文件的历史一条不剩、目录也删了）；更早的那份照上限裁掉。
+func TestRenamesKeepContent(t *testing.T) {
+	s, c := newStore(t)
+	dir := t.TempDir()
+	a, b := filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+	s.Record(a, []byte("v1"), WhySave)
+	c.tick(time.Minute)
+	s.Record(a, []byte("v2"), WhySave)
+	for i := range MaxEntries + 10 {
+		c.tick(time.Minute)
+		if moved, err := s.Rename(a, b); !moved || err != nil {
+			t.Fatalf("第 %d 次改名：moved=%v err=%v", i+1, moved, err)
+		}
+		a, b = b, a
+		x := s.Load(a)
+		last, _ := x.Latest()
+		if body, err := s.Content(a, last); err != nil || string(body) != "v2" || last.Why != WhyRename || len(x.Entries) > MaxEntries {
+			t.Fatalf("第 %d 次改名后：%d 条 %q，最新一条的内容 %q %v", i+1, len(x.Entries), last.Why, body, err)
+		}
+	}
+	x := s.Load(a)
+	if len(x.Entries) != MaxEntries || x.Entries[0].Why != WhySave || x.Entries[0].SHA != Sum([]byte("v2")) || x.Entries[1].Why != WhyRename {
+		t.Errorf("%d 条，开头两条 %+v，要留着 v2 和它后面最近的改名条", len(x.Entries), x.Entries[:min(2, len(x.Entries))])
+	}
+	for i := 1; i < len(x.Entries); i++ {
+		if x.Entries[i].T <= x.Entries[i-1].T {
+			t.Fatalf("T 没有严格递增：%+v", x.Entries)
+		}
+	}
+	if n, _ := os.ReadDir(s.dirOf(a)); len(n) != 2 { // index + v2
+		t.Errorf("目录里 %d 个文件，要 2 个：裁掉的 v1 的内容文件该删，v2 的该在", len(n))
+	}
+}
+
 // TestInterruptedRename：Rename 先把目录改到新路径的键下、再写索引，中间退出了、崩了，留下的目录里 index.json 的 Path
 // 还是旧路径。它的条目归新路径：读得到、接着记、能再挪、能删，不当成撞了键的另一个文件（那样新路径一条也记不进去，
 // 要等这些条目全过期）；旧路径不列进"删掉的文件"（它的键下什么都没有，恢复不了）。

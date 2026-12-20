@@ -36,6 +36,10 @@ What changed in each version, newest first.
   renaming or moving its folder). What the interrupted move left behind was taken for another file's history: the
   file's timeline came up empty and none of its saves were recorded until those entries expired, 30 days later by
   default. The entries now show up under the new path and new ones are added to them.
+- Local history survives many renames. Each rename or move of a file (or of a folder above it) adds a "Renamed from"
+  entry, and a file has at most 50 entries: the 50th rename since the last save used to push out the last saved copy,
+  which left the file with no local history at all. The newest copy now stays, and the oldest "Renamed from" entry
+  goes instead.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,
