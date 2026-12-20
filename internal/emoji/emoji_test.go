@@ -114,6 +114,46 @@ func TestUnmatchedDelimiters(t *testing.T) {
 	}
 }
 
+// 一行里反引号串的长度各不相同、都没收尾：每种长度不各往后扫一遍行尾（原来是 串数 × 行长，一千五百种长度、
+// 一兆的一行要半秒）。前面有几百种没收尾的，后面成对的照样是行内代码。
+func TestBacktickRunLengths(t *testing.T) {
+	var ticks strings.Builder
+	for i := 1; i <= 1500; i++ {
+		ticks.WriteString(strings.Repeat("`", i))
+		ticks.WriteByte('a')
+	}
+	in := ticks.String() + " :tada:"
+	start := time.Now()
+	got := Replace(in)
+	if took := time.Since(start); took > testutil.Budget(100*time.Millisecond) {
+		t.Errorf("1500 种长度的反引号串（%d KB）花了 %v", len(in)>>10, took)
+	}
+	if !strings.HasSuffix(got, " 🎉") || len(got) != len(in)-len(":tada:")+len("🎉") {
+		t.Error("没收尾的反引号后面的 :tada: 应正常替换")
+	}
+
+	in = ticks.String()[len("`a``a"):] + strings.Repeat(" `:fire:` ``:fire: ` :fire:`` :tada:", 20000) // 一个、两个的留给后面配对
+	start = time.Now()
+	got = Replace(in)
+	if took := time.Since(start); took > testutil.Budget(100*time.Millisecond) {
+		t.Errorf("没收尾的反引号后面两万组行内代码（%d KB）花了 %v", len(in)>>10, took)
+	}
+	if n := strings.Count(got, "🎉"); n != 20000 || strings.Contains(got, "🔥") || strings.Count(got, ":fire:") != 60000 {
+		t.Errorf("换了 %d 个 :tada:（要 20000 个），行内代码里的 :fire: 不该换", n)
+	}
+
+	for _, c := range []struct{ in, want string }{
+		{"``` :tada: `` :tada: ` :tada: `` :tada:", "``` 🎉 `` :tada: ` :tada: `` 🎉"},
+		{"\\``` :tada: `` :fire:", "\\``` :tada: `` 🔥"}, // 转义的那个反引号后面两个算一串，和后面的配对
+		{"` :tada: `` :tada: ``` :tada:", "` 🎉 `` 🎉 ``` 🎉"},
+		{"`` :tada: ` :tada: `` :tada: `", "`` :tada: ` :tada: `` 🎉 `"},
+	} {
+		if got := Replace(c.in); got != c.want {
+			t.Errorf("Replace(%q) = %q，要 %q", c.in, got, c.want)
+		}
+	}
+}
+
 // 一行里很多段行内代码，长短混着、有没收尾的。
 func TestManyCodeSpans(t *testing.T) {
 	for _, c := range []struct{ in, want string }{

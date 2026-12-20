@@ -113,6 +113,9 @@ var (
 // 有 <style> 到行尾还没关时返回 true。
 func (r *replacer) line(i, end int) bool {
 	var open []string // 后面找不到收尾的定界符：不再找，不然一行全是没收尾的会慢成平方
+	// ticks 是这一行每种长度的反引号串最后一串从哪开始，碰到头一串时扫一遍：一串反引号后面有没有一样长的来收尾，
+	// 看它就知道。每种长度各往后找一遍的话，一行里长度各不相同的串都没收尾，是 串数 × 行长。
+	var ticks map[int]int
 	for i < end {
 		s := r.src[i:end]
 		switch s[0] {
@@ -121,6 +124,15 @@ func (r *replacer) line(i, end int) bool {
 		case '`', '$':
 			d := delim(s)
 			i += len(d)
+			if d[0] == '`' {
+				if ticks == nil {
+					ticks = lastTicks(s, i-len(d))
+				}
+				if ticks[len(d)] >= i {
+					i += max(0, span(s[len(d):], d))
+				}
+				continue
+			}
 			if slices.Contains(open, d) || d == "$" && i < end && space(r.src[i]) {
 				continue // 开头的 $ 后面不能是空白
 			}
@@ -182,6 +194,21 @@ func delim(s string) string {
 		return "$"
 	}
 	return s[:len(s)-len(strings.TrimLeft(s, "`"))]
+}
+
+// lastTicks 是 s 里每种长度的反引号串最后一串从哪开始（at 是 s 在全文里的位置）。
+func lastTicks(s string, at int) map[int]int {
+	last := map[int]int{}
+	for i := 0; ; {
+		k := strings.IndexByte(s[i:], '`')
+		if k < 0 {
+			return last
+		}
+		i += k
+		n := len(delim(s[i:]))
+		last[n] = at + i
+		i += n
+	}
 }
 
 // span 是定界符 d 开头的一段到收尾为止有多长，s 是 d 后面的；没有收尾是 -1。
