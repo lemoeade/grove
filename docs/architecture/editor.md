@@ -143,7 +143,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 
 - Markdown recognizes headings (front matter at the top is skipped, by the rule the preview uses: `mdprep.FrontMatterLines`); Go uses `go/parser`; Python / JS / TS / Rust / Shell / YAML use per-line regular expressions; C / C++ / Java / Kotlin / Swift / C# use brace nesting (`brace.go`).
 - `Parse` → `Build` flattens into a `Tree`; `At(line)` finds the symbol at the caret, and `Symbol.End` is the line where it ends. A Go declaration whose closing `}` or `)` is missing (a brace typed and not closed yet) ends at the end of the file: `go/parser` reports its end one past it.
-- Files over `MaxBytes` 1 MB aren't parsed, and there are at most `MaxSymbols` 2000 entries.
+- Files over `MaxBytes` 1 MB aren't parsed, and there are at most `MaxSymbols` 2000 entries. The ancestors in a `Flat.Path` ("parent › child") take at most about 1 KB (`maxPrefix`): beyond that the outermost ones are dropped ("… › parent › child") and a single over-long name keeps its beginning, so a tree nested 2000 deep or 2000 headings under a 300 KB one costs megabytes, not a gigabyte.
 - The sidebar's outline mode is in `ui/outline.go`.
 - With a ready language server that gives document symbols, the outline (and so the Outline view, ⌃⇧O and sticky scroll) comes from the server instead (`Doc.SetServerOutline`, see [lsp.md](lsp.md#outline-and-workspace-symbols)); the parsed outline is used before its first answer, after an error and when it stops. ⌘T (`#`) appends the server's workspace symbols after the index's.
 

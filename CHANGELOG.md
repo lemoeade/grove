@@ -46,6 +46,9 @@ What changed in each version, newest first.
   `#` comment in it as a top-level heading.
 - Sticky scroll keeps showing a Go function or type while a brace inside it is unbalanced (an `if x {` typed and not
   closed yet), and folded lines in a Diff still name it; it used to drop out until the braces matched again.
+- Opening a file whose outline is nested thousands of levels deep, or has thousands of headings under one very long
+  heading, no longer takes a gigabyte of memory: a 1 MB file with 2,000 nested classes used to take 1,020 MB and stall
+  the window for a quarter of a second or more each time its outline was rebuilt; now under 10 MB and 3 ms.
 - Closing a terminal pane whose session another window had just attached no longer closes that session. If the pane was
   writing at the moment the session moved (typing, a resize), it could miss the notice, show "Lost the connection to
   the terminal background process" instead of "This terminal was attached in another window", and close the session

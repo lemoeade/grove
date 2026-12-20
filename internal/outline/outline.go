@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	mdparser "github.com/egoist/mygo/ui/markdown/parser"
 
@@ -134,7 +135,7 @@ func cut(syms []Symbol, left *int) []Symbol {
 	return syms
 }
 
-// Flat 是摊平的大纲里的一项（先根后子）：Path 是带上祖先的名字（"父 › 子"，命令面板的 @ 用），
+// Flat 是摊平的大纲里的一项（先根后子）：Path 是带上祖先的名字（"父 › 子"，命令面板的 @ 用；祖先那一段太长时见 clip），
 // Key 认出同一个符号（Path 加上同名的第几个），侧栏的展开和选中跟着它；Depth 从 0 起，Parent 是父项的下标（顶层 -1）。
 type Flat struct {
 	Symbol
@@ -151,6 +152,33 @@ type Tree struct {
 	Kids  map[string][]string
 	ByKey map[string]int // Key → 在 Flat 里的下标
 	More  string         // 截掉了的说明（"…还有 N 个"），没截为空
+}
+
+// maxPrefix 是 Path 里祖先那一段最多几个字节。不封顶的话每个符号都把所有祖先的名字再抄一遍：嵌 2000 层、名字 500 个字的
+// 一个 1 MB 的文件，Path 加起来是 1 GB；一个 300 KB 的标题下面 2000 个小标题是 600 MB。
+const maxPrefix = 1024
+
+// clip 把要做前缀的路径 p 缩到 maxPrefix 上下：从外层去掉祖先，写成 "… › 里面的几层"；最里面那个名字自己就超了的留它的开头。
+func clip(p string) string {
+	if len(p) <= maxPrefix {
+		return p
+	}
+	const sep = " › "
+	if _, in, ok := strings.Cut(p[len(p)-maxPrefix:], sep); ok {
+		return "…" + sep + in
+	}
+	lead := ""
+	if i := strings.LastIndex(p, sep); i >= 0 {
+		lead, p = "…"+sep, p[i+len(sep):]
+	}
+	if len(p) > maxPrefix {
+		k := maxPrefix
+		for k > 0 && !utf8.RuneStart(p[k]) {
+			k--
+		}
+		p = p[:k] + "…"
+	}
+	return lead + p
 }
 
 // Build 把 syms 摊平成 Tree。
@@ -179,7 +207,7 @@ func Build(syms []Symbol) *Tree {
 			t.Flat[i].Children = nil
 			t.ByKey[key] = i
 			keys = append(keys, key)
-			if kids := walk(s.Children, p, depth+1, i); len(kids) > 0 {
+			if kids := walk(s.Children, clip(p), depth+1, i); len(kids) > 0 {
 				t.Kids[key] = kids
 			}
 		}

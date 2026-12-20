@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 // show 把大纲写成一行一项："  名字 [Detail] @行"，缩进两格一层，比较起来好读。
@@ -338,6 +339,54 @@ func TestParseGoUnclosed(t *testing.T) {
 	// 收尾齐全的照旧：End 是 } 的下一行，不是文件末尾
 	if syms := Parse("a.go", "package p\n\nfunc a() {\n}\n\nvar x = 1\n"); len(syms) != 2 || syms[0].End != 4 || syms[1].End != 6 {
 		t.Errorf("收尾齐全的声明：%+v", syms)
+	}
+}
+
+// Path 里祖先那一段封顶在 maxPrefix 上下：嵌得很深、名字很长的文件，Path 加起来不跟着层数乘上去。
+// 以前 1 MB 的文件（嵌 2000 层的类、名字 500 个字）Build 一次分配 1020 MB，都留在 Tree 里。
+func TestBuildPathBounded(t *testing.T) {
+	sum := func(tr *Tree) (n int) {
+		for _, f := range tr.Flat {
+			n += len(f.Path)
+			if !strings.HasSuffix(f.Path, f.Name) || !utf8.ValidString(f.Path) { // 命令面板按 len(Path)-len(Name) 找名字从哪起
+				t.Fatalf("Path 不以名字结尾，或者截坏了字：%.80q", f.Path)
+			}
+		}
+		return n
+	}
+	chain := func(tr *Tree, n int) { // 一层套一层，一个不少
+		t.Helper()
+		if len(tr.Flat) != n || len(tr.ByKey) != n || len(tr.Roots) != 1 || len(tr.Kids) != n-1 {
+			t.Fatalf("%d 个符号、%d 个 Key、%d 个根、%d 个有子项的，应为 %d、%d、1、%d", len(tr.Flat), len(tr.ByKey), len(tr.Roots), len(tr.Kids), n, n, n-1)
+		}
+	}
+	// 嵌 2000 层，名字 500 个字：1 MB
+	long := strings.Repeat("N", 500)
+	tr := Build(Parse("a.java", strings.Repeat("class "+long+" {\n", 2000)))
+	chain(tr, 2000)
+	if n := sum(tr); n > 2000*(maxPrefix+600) {
+		t.Errorf("嵌 2000 层、名字 500 个字：Path 一共 %d MB", n>>20)
+	}
+	if last := tr.Flat[1999].Path; last != "… › "+long+" › "+long+" › "+long { // 留得下最近的两层祖先
+		t.Errorf("最里面那个的 Path：%.40q…（%d 个字节）", last, len(last))
+	}
+	// 嵌 2000 层，名字一个字：最里面的留着最近的 170 层祖先，不到 maxPrefix 的不动
+	tr = Build(Parse("a.java", strings.Repeat("class A {\n", 2000)))
+	chain(tr, 2000)
+	if last := tr.Flat[1999].Path; last != "…"+strings.Repeat(" › A", 171) || tr.Flat[100].Path != "A"+strings.Repeat(" › A", 100) {
+		t.Errorf("最里面那个的 Path %d 个字节，第 100 层的 %d 个字节", len(last), len(tr.Flat[100].Path))
+	}
+	// 一个很长的标题下面 2000 个小标题：各带上它的开头；截在字的边界上
+	title := strings.Repeat("标题", 50000)
+	tr = Build(Parse("a.md", "# "+title+"\n\n"+strings.Repeat("## 小节\n\n", 1999)))
+	if len(tr.Flat) != 2000 || tr.Flat[0].Path != title {
+		t.Fatalf("%d 个符号", len(tr.Flat))
+	}
+	if n := sum(tr) - len(title); n > 2000*(maxPrefix+32) {
+		t.Errorf("长标题下面的小标题：Path 一共 %d MB", n>>20)
+	}
+	if got, want := tr.Flat[1].Path, strings.Repeat("标题", 170)+"标… › 小节"; got != want || tr.Flat[2].Key != want+"\x001" {
+		t.Errorf("小标题的 Path：%.20q…%.20q（%d 个字节），第二个的 Key %.20q", got, got[len(got)-20:], len(got), tr.Flat[2].Key[len(want)-4:])
 	}
 }
 
