@@ -96,7 +96,7 @@ func (om OpsMod) ResolveAll(d *docs.Doc, how docs.Take) {
 }
 
 func (om OpsMod) resolveAll(d *docs.Doc, how docs.Take) {
-	if d == nil || d.Buf == nil || !d.Editable() || om.edTabs().GroupOf(d) == nil {
+	if d == nil || d.Buf == nil || !d.Editable() || om.a.Ed().GroupOf(d) == nil {
 		return
 	}
 	blocks := d.ConflictBlocks()
@@ -132,7 +132,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 			om.a.Ws.Toast = i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的")
 			return
 		}
-		if d.Modified() && om.edTabs().WriteDoc(d, true) != nil {
+		if d.Modified() && om.a.Ed().WriteDoc(d, true) != nil {
 			return
 		}
 		om.addResolved(r, d.Rel)
@@ -146,7 +146,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 
 // addResolved 是标记为已解决的 git add：就是要暂存冲突的文件，不做 Stage 那个核对。
 func (om OpsMod) addResolved(r *Repo, rel string) {
-	om.git().markGitAfter(r, []string{rel})
+	om.a.Git().markGitAfter(r, []string{rel})
 	om.RunOp(r, i18n.T("暂存"), onPaths([]string{rel}, "add", "-A")...)
 }
 
@@ -154,7 +154,7 @@ func (om OpsMod) addResolved(r *Repo, rel string) {
 // 没开着就看磁盘上的文件还有没有冲突标记，有就先问。读文件、数标记在后台（文件可能很大、卷可能很慢），
 // 回来了再问 / 暂存。
 func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
-	for _, d := range om.edFiles().LiveDocs() {
+	for _, d := range om.a.Ed().LiveDocs() {
 		if d.IsFile() && d.Root == r.Root && d.Rel == rel && d.Buf != nil {
 			om.MarkResolved(d)
 			return
@@ -214,12 +214,12 @@ func (om OpsMod) askMarkers(n int, fn func()) {
 // （我们这边删了）时还是开 HEAD ↔ 工作区的 Diff。
 func (om OpsMod) OpenConflict(r *Repo, ch git.Change, pin bool) *docs.Doc {
 	if _, err := os.Stat(filepath.Join(r.Root, filepath.FromSlash(ch.Path))); err != nil {
-		return om.edOpen().OpenDiff(r, ch, pin)
+		return om.a.Ed().OpenDiff(r, ch, pin)
 	}
-	return om.edOpen().OpenFile(r, ch.Path, pin)
+	return om.a.Ed().OpenFile(r, ch.Path, pin)
 }
 
 // OpenStagesDiff 开冲突文件"两边的 diff"：索引里的 :2（我们的）↔ :3（他们的），只读。
 func (om OpsMod) OpenStagesDiff(r *Repo, rel string) *docs.Doc {
-	return om.edOpen().OpenDiff(r, git.Change{Kind: git.Conflict, Path: rel, Code: 'S'}, true)
+	return om.a.Ed().OpenDiff(r, git.Change{Kind: git.Conflict, Path: rel, Code: 'S'}, true)
 }

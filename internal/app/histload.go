@@ -58,7 +58,7 @@ func (hm HistMod) loadHistory(r *Repo, reset, ifMoved bool) {
 	h.Loading = true
 	ld.saveSel()
 	ld.plan(ifMoved)
-	hm.repos().readyAsk(r, readyHist)
+	hm.a.Repos().readyAsk(r, readyHist)
 	core.Go(repoScope(hm.a, r), ld.read, ld.apply)
 }
 
@@ -67,7 +67,7 @@ func (ld *histLoad) plan(ifMoved bool) {
 	h := ld.h
 	ld.q, ld.hq = ld.hm.logQuery(ld.r)
 	q := ld.q
-	ld.src = histSrc{query: strings.TrimSpace(ld.hm.a.Ws.Hist.Query), path: q.Path, ref: q.Rev, all: q.All, agent: ld.hm.a.Ws.Hist.Agent}
+	ld.src = histSrc{query: strings.TrimSpace(ld.hm.st().Query), path: q.Path, ref: q.Rev, all: q.All, agent: ld.hm.st().Agent}
 	ld.count = git.LogPage
 	if !ld.reset {
 		ld.skip, ld.order, ld.keep = h.src.read, h.next.order, h.src.refs
@@ -127,7 +127,7 @@ func (ld *histLoad) apply(p histPage, err error) {
 	if !h.gen.Is(ld.gen) || r.Gone() {
 		return // 又读了一遍，或仓库移除了
 	}
-	hm.repos().readyStep(r, readyHist, p.took)
+	hm.a.Repos().readyStep(r, readyHist, p.took)
 	h.Loading = false
 	if p.same { // 提交还是那些，本地历史可能多了
 		hm.readLocal(r)

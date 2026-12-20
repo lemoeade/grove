@@ -81,7 +81,7 @@ func SortWts(wts []Worktree, state func(Worktree) WtState) []Worktree {
 
 // WtState 是仓库 r 里工作树 w 现在的状态。
 func (gm GitMod) WtState(r *Repo, w Worktree) WtState {
-	return WtStateOf(gm.term().agentKind(gm.WtAgent(r, w)), w, r.Wt.Info[w.Path])
+	return WtStateOf(gm.a.Term().agentKind(gm.WtAgent(r, w)), w, r.Wt.Info[w.Path])
 }
 
 // wtAgentKey 是一帧里缓存的一个工作树：哪个仓库段的哪个目录。
@@ -110,7 +110,7 @@ type wtAgentFrame struct {
 
 // beginWtFrame 在 BeginFrame 里：这一帧开始缓存各工作树上的 agent，扔掉上一帧的。
 func (gm GitMod) beginWtFrame() {
-	f := &gm.a.Ws.Git.wtAg
+	f := &gm.st().wtAg
 	clear(f.m)
 	clear(f.sorted)
 	f.on = true
@@ -118,7 +118,7 @@ func (gm GitMod) beginWtFrame() {
 
 // endWtFrame 在 EndFrame 里：帧画完了，不再缓存（之后终端的状态随时会变）。
 func (gm GitMod) endWtFrame() {
-	f := &gm.a.Ws.Git.wtAg
+	f := &gm.st().wtAg
 	clear(f.m) // 不留着已经移除的仓库
 	clear(f.sorted)
 	f.on = false
@@ -126,7 +126,7 @@ func (gm GitMod) endWtFrame() {
 
 // WtAgent 是仓库 r 里工作树 w 上的 agent（TermMod.WtAgent）；一帧之内同一个工作树只算一遍（wtAgentFrame）。
 func (gm GitMod) WtAgent(r *Repo, w Worktree) AgentState {
-	f := &gm.a.Ws.Git.wtAg
+	f := &gm.st().wtAg
 	k := wtAgentKey{r, w.Path}
 	if f.on {
 		if s, ok := f.m[k]; ok {
@@ -134,7 +134,7 @@ func (gm GitMod) WtAgent(r *Repo, w Worktree) AgentState {
 		}
 	}
 	f.runs++
-	s := gm.term().WtAgent(r, w)
+	s := gm.a.Term().WtAgent(r, w)
 	if f.on {
 		if f.m == nil {
 			f.m = map[wtAgentKey]AgentState{}
@@ -156,7 +156,7 @@ func (gm GitMod) WtGroupTop(r *Repo) (top WtState, ok bool) {
 
 // SortedWorktrees 是 Git 栏里仓库 r 的工作树，按状态排好（SortWts）；一帧内同一个仓库只排一次。
 func (gm GitMod) SortedWorktrees(r *Repo) []Worktree {
-	f := &gm.a.Ws.Git.wtAg
+	f := &gm.st().wtAg
 	var ptr *Worktree
 	if len(r.Wt.List) > 0 {
 		ptr = &r.Wt.List[0]
@@ -203,10 +203,10 @@ func (gm GitMod) SyncWtAuto() {
 		}
 		switch now := wtTracked(r, &gm.a.W.Shared.Settings); {
 		case !was && now:
-			gm.wt().loadWtInfo(r)
-			gm.repos().syncWtWatch(r)
+			gm.a.Wt().loadWtInfo(r)
+			gm.a.Repos().syncWtWatch(r)
 		case was && !now:
-			gm.repos().syncWtWatch(r)
+			gm.a.Repos().syncWtWatch(r)
 		}
 	}
 }
@@ -214,7 +214,7 @@ func (gm GitMod) SyncWtAuto() {
 // idleAgentIn 是仓库 r 的哪个链接工作树上有闲着的 agent：它留没留下没提交的改动要算过才知道（SyncWtAuto）。
 func (gm GitMod) idleAgentIn(r *Repo) bool {
 	return slices.ContainsFunc(r.Wt.List, func(w Worktree) bool {
-		return !w.Main && !w.Prunable && gm.term().agentKind(gm.WtAgent(r, w)) == AgentIdle
+		return !w.Main && !w.Prunable && gm.a.Term().agentKind(gm.WtAgent(r, w)) == AgentIdle
 	})
 }
 
@@ -242,18 +242,18 @@ func (x *WtExpand) set(w git.WorktreeFiles) {
 
 // WtExpanded 是 Git 栏里展开着的是仓库 r 的工作树 w。
 func (gm GitMod) WtExpanded(r *Repo, w Worktree) bool {
-	return gm.a.Ws.Git.WtExp != nil && gm.a.Ws.Git.WtExp.Repo == r && gm.a.Ws.Git.WtExp.Path == w.Path
+	return gm.st().WtExp != nil && gm.st().WtExp.Repo == r && gm.st().WtExp.Path == w.Path
 }
 
 // ExpandWorktree 展开 Git 栏里的工作树 w（收起别的），在后台读它比主分支多出的改动（main...分支，加上没提交的；只读）。
 // 主工作树、bare、目录没了的、没有 HEAD 的只展开不读。
 func (gm GitMod) ExpandWorktree(r *Repo, w Worktree) {
 	base := wtBase(r)
-	if gm.WtExpanded(r, w) && gm.a.Ws.Git.WtExp.Head == w.Head && gm.a.Ws.Git.WtExp.Base == base {
+	if gm.WtExpanded(r, w) && gm.st().WtExp.Head == w.Head && gm.st().WtExp.Base == base {
 		return
 	}
 	x := &WtExpand{Repo: r, Path: w.Path, Head: w.Head, Base: base, heads: []string{w.Head}}
-	gm.a.Ws.Git.WtExp = x
+	gm.st().WtExp = x
 	if w.Main || w.Bare || w.Prunable || w.Head == "" || base == "" {
 		return
 	}
@@ -262,7 +262,7 @@ func (gm GitMod) ExpandWorktree(r *Repo, w Worktree) {
 		x.Err, x.Loading = err, false
 		x.set(fs)
 		if x.review && err == nil && len(x.Files) > 0 {
-			gm.ops().openInList(r, x.Files[0], x.Files, false)
+			gm.a.Ops().openInList(r, x.Files[0], x.Files, false)
 		}
 	})
 }
@@ -273,7 +273,7 @@ func (gm GitMod) readWtExpand(x *WtExpand, apply func(git.WorktreeFiles, error))
 	core.Go(repoScope(gm.a, r), func(ctx context.Context) (git.WorktreeFiles, error) {
 		return git.ReadWorktreeFiles(ctx, root, base, head, dir)
 	}, func(fs git.WorktreeFiles, err error) {
-		if gm.a.Ws.Git.WtExp != x || r.Gone() { // scope 取消（仓库移除了）也在这里返回
+		if gm.st().WtExp != x || r.Gone() { // scope 取消（仓库移除了）也在这里返回
 			return
 		}
 		apply(fs, err)
@@ -307,19 +307,19 @@ func (gm GitMod) rereadWtExpand(x *WtExpand) {
 // wtInfoRead 在重算完仓库 r 的工作树状态之后调（path 是只算了哪一个，空为全算了）：展开着的那个有没提交的改动
 // （或刚才有）就重读它的文件；里面的文件变了的，开着的 Diff 也重读。
 func (gm GitMod) wtInfoRead(r *Repo, path string) {
-	if x := gm.a.Ws.Git.WtExp; x != nil && x.Repo == r && (path == "" || path == x.Path) {
+	if x := gm.st().WtExp; x != nil && x.Repo == r && (path == "" || path == x.Path) {
 		if info := r.Wt.Info[x.Path]; x.Uncommitted > 0 || info != nil && info.Dirty > 0 {
 			gm.rereadWtExpand(x)
 		}
 	}
 	if path != "" {
-		gm.ed().reloadWork(path)
+		gm.a.Ed().reloadWork(path)
 	}
 }
 
 // wtReviewFiles 是审查工作树时 ch 这个文件所在的那串：展开着的就是它的那个工作树（它的 HEAD 到过 ch 的那个提交），不是为 nil。
 func (gm GitMod) wtReviewFiles(r *Repo, ch git.Change) []git.Change {
-	if x := gm.a.Ws.Git.WtExp; x != nil && x.Repo == r && slices.Contains(x.heads, ch.Commit) && (ch.Work == "" || ch.Work == x.Path) {
+	if x := gm.st().WtExp; x != nil && x.Repo == r && slices.Contains(x.heads, ch.Commit) && (ch.Work == "" || ch.Work == x.Path) {
 		return x.Files
 	}
 	return nil
@@ -328,7 +328,7 @@ func (gm GitMod) wtReviewFiles(r *Repo, ch git.Change) []git.Change {
 // syncWtExpand 在读完仓库 r 的工作树列表之后（setWorktrees）：展开着的那个工作树的 HEAD 或主分支动了（agent 在里面
 // 提交了、主分支往前走了），摘要和比主分支多出的文件跟着重读；读完之前还列着上一次的文件（行不跳），摘要在转圈。
 func (gm GitMod) syncWtExpand(r *Repo) {
-	x := gm.a.Ws.Git.WtExp
+	x := gm.st().WtExp
 	if x == nil || x.Repo != r {
 		return
 	}
@@ -337,7 +337,7 @@ func (gm GitMod) syncWtExpand(r *Repo) {
 		return
 	}
 	gm.ExpandWorktree(r, r.Wt.List[i])
-	if nx := gm.a.Ws.Git.WtExp; nx != x && nx.Loading {
+	if nx := gm.st().WtExp; nx != x && nx.Loading {
 		nx.Files, nx.Commits, nx.Uncommitted = x.Files, x.Commits, x.Uncommitted
 		nx.heads = append(nx.heads, x.heads...)
 		nx.review = x.review && x.Loading // 点了"审查"还没读完：新的读完照样开第一个文件
@@ -347,7 +347,7 @@ func (gm GitMod) syncWtExpand(r *Repo) {
 // ToggleWorktree 展开 / 收起工作树 w（回车、点已经展开的那行）。
 func (gm GitMod) ToggleWorktree(r *Repo, w Worktree) {
 	if gm.WtExpanded(r, w) {
-		gm.a.Ws.Git.WtExp = nil
+		gm.st().WtExp = nil
 		return
 	}
 	gm.ExpandWorktree(r, w)
@@ -357,13 +357,13 @@ func (gm GitMod) ToggleWorktree(r *Repo, w Worktree) {
 // 接着按下一个文件（diff.nextFile）一路看完。
 func (gm GitMod) ReviewWorktree(r *Repo, w Worktree) {
 	gm.ExpandWorktree(r, w)
-	x := gm.a.Ws.Git.WtExp
+	x := gm.st().WtExp
 	if x.Loading {
 		x.review = true
 		return
 	}
 	if len(x.Files) > 0 {
-		gm.ops().openInList(r, x.Files[0], x.Files, false)
+		gm.a.Ops().openInList(r, x.Files[0], x.Files, false)
 	}
 }
 
@@ -392,13 +392,13 @@ func MergeWorktreeWhy(r *Repo, w Worktree) string {
 
 // MergeWorktree 是"合并到 main…"：先问，点了再把工作树的分支合并进这一段的当前分支（App.Merge，git merge 分支）。
 func (gm GitMod) MergeWorktree(r *Repo, w Worktree) {
-	if gm.opsQueue().Blocked(MergeWorktreeWhy(r, w)) {
+	if gm.a.Ops().Blocked(MergeWorktreeWhy(r, w)) {
 		return
 	}
 	into := r.Status.Branch
 	gm.a.Ask(i18n.Tf("把 %s 合并到 %s？", w.Branch, into),
 		i18n.Tf("在 %s 里跑 git merge %s。停在冲突上时有横幅，可以中止。", r.Name, w.Branch),
-		i18n.T("合并"), func() { gm.ops().Merge(r, MergeWtBranch(w)) })
+		i18n.T("合并"), func() { gm.a.Ops().Merge(r, MergeWtBranch(w)) })
 }
 
 // NeedYou 是"需要你"条上的一个工作树。
@@ -444,7 +444,7 @@ func (gm GitMod) StepNeedsYou(d int) {
 		return
 	}
 	i := slices.IndexFunc(ns, func(n NeedYou) bool {
-		return gm.a.Ws.Git.WtExp != nil && gm.a.Ws.Git.WtExp.Repo == n.Repo && gm.a.Ws.Git.WtExp.Path == n.Wt.Path
+		return gm.st().WtExp != nil && gm.st().WtExp.Repo == n.Repo && gm.st().WtExp.Path == n.Wt.Path
 	})
 	switch {
 	case i < 0 && d < 0:
@@ -475,27 +475,27 @@ func (gm GitMod) GoToWorktree(r *Repo, w Worktree) {
 	if i < 0 {
 		return
 	}
-	gm.a.Ws.Git.Sel, gm.a.Ws.Git.prev = i, i
+	gm.st().Sel, gm.st().prev = i, i
 	gm.chooseGit(rows, i)
-	gm.a.Ws.Git.wt, gm.a.Ws.Git.wtDoc = w.Path, gm.ed().CurrentDoc()
-	gm.win().ListDo(ListChanges, ScrollCenter, i)
+	gm.st().wt, gm.st().wtDoc = w.Path, gm.a.Ed().CurrentDoc()
+	gm.a.Win().ListDo(ListChanges, ScrollCenter, i)
 	gm.a.UseRepo(r)
 }
 
 // Now 是现在（界面算"等了多久"用；测试里是可拨的钟）。
-func (gm GitMod) Now() time.Time { return gm.term().now() }
+func (gm GitMod) Now() time.Time { return gm.a.Term().now() }
 
 // syncShownGroups 在设置改了之后（SettingsChanged 里对每个窗口）对一次"在 Git 栏显示工作树 / 贮藏"：
 // 关掉工作树时收起展开着的工作树、右栏不再看工作树的历史、扔掉算好的状态、停掉各工作树目录的监听；
 // 打开时按会话里的 WtOpen 恢复各仓库的展开，展开着的重算状态、接上监听。选中落在没了的行上的跟着清掉（syncChangeSel）。
 func (gm GitMod) syncShownGroups() {
 	s := &gm.a.W.Shared.Settings
-	wt, st := s.ShowWorktrees != gm.a.Ws.Git.wtShowOn, s.ShowStashes != gm.a.Ws.Git.stashShowOn
-	gm.a.Ws.Git.wtShowOn, gm.a.Ws.Git.stashShowOn = s.ShowWorktrees, s.ShowStashes
+	wt, st := s.ShowWorktrees != gm.st().wtShowOn, s.ShowStashes != gm.st().stashShowOn
+	gm.st().wtShowOn, gm.st().stashShowOn = s.ShowWorktrees, s.ShowStashes
 	if wt {
 		if !s.ShowWorktrees {
-			gm.a.Ws.Git.WtExp = nil
-			gm.hist().clearRefHistories(nil)
+			gm.st().WtExp = nil
+			gm.a.Hist().clearRefHistories(nil)
 		}
 		for _, r := range gm.a.Ws.Repos {
 			switch {
@@ -503,9 +503,9 @@ func (gm GitMod) syncShownGroups() {
 				PanelOf(r).wtAuto, r.Wt.Info, r.Wt.Loading = false, nil, false
 				r.Wt.Gen().Cancel() // 在算的那轮算完也不放进来
 			case wtTracked(r, &gm.a.W.Shared.Settings) && len(r.Wt.List) > 0:
-				gm.wt().loadWtInfo(r)
+				gm.a.Wt().loadWtInfo(r)
 			}
-			gm.repos().syncWtWatch(r)
+			gm.a.Repos().syncWtWatch(r)
 		}
 	}
 	if wt || st {
@@ -519,8 +519,8 @@ func (gm GitMod) ToggleWorktrees(r *Repo) {
 	PanelOf(r).WtOpen = !PanelOf(r).WtOpen
 	PanelOf(r).ver++
 	if PanelOf(r).WtOpen && len(r.Wt.List) > 0 {
-		gm.wt().loadWtInfo(r) // 收着时没盯着，上次算的可能过时了
+		gm.a.Wt().loadWtInfo(r) // 收着时没盯着，上次算的可能过时了
 	}
-	gm.repos().syncWtWatch(r)
+	gm.a.Repos().syncWtWatch(r)
 	gm.a.MarkDirty()
 }

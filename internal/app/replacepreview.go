@@ -18,7 +18,7 @@ import (
 
 // PreviewReplace 打开第 i 处所在文件的替换预览（结果右键“预览替换…”）；at 时滚到这一处所在的那块改动。
 func (sm SearchMod) PreviewReplace(i int, at bool) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if !s.CanReplace() || i < 0 || i >= len(s.Res.Matches) {
 		return
 	}
@@ -27,21 +27,21 @@ func (sm SearchMod) PreviewReplace(i int, at bool) {
 		return
 	}
 	d := docs.NewReplacePreview(m.Root, m.Path)
-	if old := sm.edTabs().reuse(d.Key(), true); old != nil {
+	if old := sm.a.Ed().reuse(d.Key(), true); old != nil {
 		d = old
 	} else {
-		sm.edTabs().addDoc(d, true)
+		sm.a.Ed().addDoc(d, true)
 	}
 	sm.fillPreview(d)
 	if at && d.DiffModel != nil {
 		d.Replace.Hunk = hunkAt(d.DiffModel, m.Line) + 1
 	}
-	sm.win().RequestFocus(FocusEditor)
+	sm.a.Win().RequestFocus(FocusEditor)
 }
 
 // PreviewReplaceFirst 是替换行“全部替换”右边的“预览”：开第一个有（没排除的）结果的文件的预览。
 func (sm SearchMod) PreviewReplaceFirst() {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if !s.CanReplace() {
 		return
 	}
@@ -52,20 +52,20 @@ func (sm SearchMod) PreviewReplaceFirst() {
 
 // RegenPreview 是替换预览顶栏的“重新生成”：按现在的结果和替换词再生成一遍。
 func (sm SearchMod) RegenPreview(d *docs.Doc) {
-	if sm.a.Ws.Search.CanReplace() {
+	if sm.st().CanReplace() {
 		sm.fillPreview(d)
 	}
 }
 
 // PreviewStale 是替换预览 d 不是按现在的搜索结果和替换词生成的（或者正在重搜）：顶栏说它旧了，不能从它替换。
 func (sm SearchMod) PreviewStale(d *docs.Doc) bool {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	return !s.CanReplace() || d.Replace.Ver != s.ver || d.Replace.Text != s.Replace
 }
 
 // PreviewCount 是替换预览 d 那个文件里现在没排除的有几处（原地计数，不分配切片）。
 func (sm SearchMod) PreviewCount(d *docs.Doc) int {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	for i, m := range s.Res.Matches {
 		if m.Root == d.Root && m.Path == d.Rel {
 			lo, hi := s.fileRange(i)
@@ -87,18 +87,18 @@ func (sm SearchMod) ReplaceFromPreview(d *docs.Doc) {
 	if sm.PreviewStale(d) {
 		return
 	}
-	idx := sm.a.Ws.Search.fileKept(d.Root, d.Rel)
+	idx := sm.st().fileKept(d.Root, d.Rel)
 	if len(idx) == 0 {
 		return
 	}
 	sm.ReplaceMatches(idx)
-	sm.edTabs().RemoveDoc(d)
+	sm.a.Ed().RemoveDoc(d)
 }
 
 // fillPreview 按现在的结果和替换词（重新）生成 d 的两边：旧的一边是现在的文字（和 replaceIn 认的一样：开着的用缓冲区，
 // 没开的、或磁盘上被别处改过的读盘解码），新的一边是 Plan 核对过还在原位的几处换好的。读不了的在标签里写一句。
 func (sm SearchMod) fillPreview(d *docs.Doc) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	old, err := sm.textNow(d.Root, d.Rel)
 	if err != nil {
 		d.Gen.Cancel()
@@ -130,7 +130,7 @@ func (sm SearchMod) textNow(root, rel string) ([]byte, error) {
 		return nil, errors.New(i18n.Tf("读取失败：%s", err.Error()))
 	}
 	defer fp.Close()
-	maxSize := sm.a.Ws.Search.resQ.MaxSize()
+	maxSize := sm.st().resQ.MaxSize()
 	if fi.Size() > maxSize {
 		return nil, errors.New(i18n.T("文件比搜索时大了，超过上限，不替换"))
 	}

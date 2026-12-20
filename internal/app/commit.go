@@ -51,15 +51,15 @@ func (gm GitMod) SetAmend(r *Repo, on bool) {
 // ShowCommit 打开侧栏的 Git、展开这个仓库段、滚到它的提交框，下一帧焦点给它（菜单里的"修改上一次提交"）。
 // 提交框在段头下面（中间可能隔着横幅、工作树组头），所以把段头滚到顶上：贴顶的段头不会挡住提交框。
 func (gm GitMod) ShowCommit(r *Repo) {
-	gm.ed().ShowSidebar(workspace.ModeGit)
+	gm.a.Ed().ShowSidebar(workspace.ModeGit)
 	gm.a.UseRepo(r)
 	if !gm.GitOpen(r) {
 		PanelOf(r).Fold = FoldOpen
 	}
 	PanelOf(r).CommitOpen = true
-	gm.win().RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
+	gm.a.Win().RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
 	if row := slices.IndexFunc(gm.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == r }); row >= 0 {
-		gm.win().ListDo(ListChanges, ScrollStart, row)
+		gm.a.Win().ListDo(ListChanges, ScrollStart, row)
 	}
 }
 
@@ -86,7 +86,7 @@ func (gm GitMod) Commit(r *Repo) { gm.commit(r, gm.a.W.Shared.Settings.AutoPush)
 
 // CommitPush 是提交框 ▾ 菜单里的"提交并推送"：不看自动推送的设置，提交成功后推送。
 func (gm GitMod) CommitPush(r *Repo) {
-	if gm.opsQueue().Blocked(CommitPushWhy(r)) {
+	if gm.a.Ops().Blocked(CommitPushWhy(r)) {
 		return
 	}
 	gm.commit(r, true)
@@ -103,7 +103,7 @@ func (gm GitMod) commit(r *Repo, push bool) {
 	if gm.commitRefused(r, label, msg, all) {
 		return
 	}
-	args := gm.prefs().commitArgs(msg)
+	args := gm.a.Prefs().commitArgs(msg)
 	var check func(context.Context, string) error
 	if amend { // 排在前面的命令（拉取、合并）或终端挪了 HEAD 就不跑：改写的会是另一个提交
 		head := r.Extra.Head
@@ -111,16 +111,16 @@ func (gm GitMod) commit(r *Repo, push bool) {
 		check = func(ctx context.Context, root string) error { return verifyHead(ctx, root, head, headMoved()) }
 	}
 	run := func() {
-		gm.opsQueue().runChecked(r, label, check, func(string) {
+		gm.a.Ops().runChecked(r, label, check, func(string) {
 			gm.committed(r, msg, amend)
 			if push && !amend {
-				gm.ops().pushNow(r) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
+				gm.a.Ops().pushNow(r) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
 			}
 		}, args...)
 	}
 	switch {
 	case all: // 暂存失败就不提交（then 只在成功后跑）
-		gm.opsQueue().runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), func(string) { run() }, addAll(r)...)
+		gm.a.Ops().runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), func(string) { run() }, addAll(r)...)
 	case amend && r.Extra.HeadPushed():
 		gm.a.AskDanger(gm.a.inRepo(r, i18n.T("修改已经推送过的提交？")),
 			i18n.Tf("上一次提交 %s 已经在远程分支里了。修改后它会变成新的提交，要强推才能推上去，已经拉过它的人那边会对不上。",

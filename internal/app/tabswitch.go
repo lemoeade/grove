@@ -14,36 +14,36 @@ const maxTabMRU = 100
 
 // noteTabUse 把切到的标签记到最近使用的最前面（visit 里调）。
 func (em EdMod) noteTabUse(k docs.Key) {
-	if len(em.a.Ws.Editor.mru) > 0 && em.a.Ws.Editor.mru[0] == k {
+	if len(em.st().mru) > 0 && em.st().mru[0] == k {
 		return
 	}
-	em.a.Ws.Editor.mru = slices.Insert(slices.DeleteFunc(em.a.Ws.Editor.mru, func(o docs.Key) bool { return o == k }), 0, k)
-	if len(em.a.Ws.Editor.mru) > maxTabMRU {
-		em.a.Ws.Editor.mru = em.a.Ws.Editor.mru[:maxTabMRU]
+	em.st().mru = slices.Insert(slices.DeleteFunc(em.st().mru, func(o docs.Key) bool { return o == k }), 0, k)
+	if len(em.st().mru) > maxTabMRU {
+		em.st().mru = em.st().mru[:maxTabMRU]
 	}
 }
 
 // StepTab 切到当前组的下一个（d = 1）/ 上一个（d = -1）标签，到头了绕回来。
 func (em EdMod) StepTab(d int) {
-	n := len(em.a.Ws.Editor.Docs)
+	n := len(em.st().Docs)
 	if n < 2 {
 		return
 	}
-	em.SelectDoc(((max(em.a.Ws.Editor.Sel, 0)+d)%n + n) % n)
+	em.SelectDoc(((max(em.st().Sel, 0)+d)%n + n) % n)
 }
 
 // TabsByUse 是当前组的标签下标按最近使用排的顺序：当前标签在最前，记过的按记的先后，没记过的按标签条的顺序排在后面。
 func (em EdMod) TabsByUse() []int {
-	out := make([]int, 0, len(em.a.Ws.Editor.Docs))
-	if em.a.Ws.Editor.Sel >= 0 && em.a.Ws.Editor.Sel < len(em.a.Ws.Editor.Docs) {
-		out = append(out, em.a.Ws.Editor.Sel)
+	out := make([]int, 0, len(em.st().Docs))
+	if em.st().Sel >= 0 && em.st().Sel < len(em.st().Docs) {
+		out = append(out, em.st().Sel)
 	}
-	for _, k := range em.a.Ws.Editor.mru {
-		if i := slices.IndexFunc(em.a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Key() == k }); i >= 0 && !slices.Contains(out, i) {
+	for _, k := range em.st().mru {
+		if i := slices.IndexFunc(em.st().Docs, func(d *docs.Doc) bool { return d.Key() == k }); i >= 0 && !slices.Contains(out, i) {
 			out = append(out, i)
 		}
 	}
-	for i := range em.a.Ws.Editor.Docs {
+	for i := range em.st().Docs {
 		if !slices.Contains(out, i) {
 			out = append(out, i)
 		}

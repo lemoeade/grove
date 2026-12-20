@@ -20,19 +20,19 @@ const HistDebounce = 250 * time.Millisecond
 func (hm HistMod) logQuery(r *Repo) (git.LogQuery, HistQuery) {
 	h := HistOf(r)
 	q := git.LogQuery{All: hm.a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.At.Ref}
-	hq := ParseHistQuery(hm.a.Ws.Hist.Query)
+	hq := ParseHistQuery(hm.st().Query)
 	hq.apply(&q)
 	return q, hq
 }
 
 // HistFiltered 是这个仓库的历史现在有筛选（搜索、只看 agent 或文件历史；所有分支不算，它是另一种看法）。
 func (hm HistMod) HistFiltered(r *Repo) bool {
-	return strings.TrimSpace(hm.a.Ws.Hist.Query) != "" || hm.a.Ws.Hist.Agent || HistOf(r).Path != ""
+	return strings.TrimSpace(hm.st().Query) != "" || hm.st().Agent || HistOf(r).Path != ""
 }
 
 // HistQueryErr 是搜索框下面那行小字：查询里看不懂的日期（写错的 yyyy-mm-dd 马上有；git 也认不出的读完才有），没有为空。
 func (hm HistMod) HistQueryErr() string {
-	raw := strings.TrimSpace(hm.a.Ws.Hist.Query)
+	raw := strings.TrimSpace(hm.st().Query)
 	if raw == "" {
 		return ""
 	}
@@ -54,15 +54,15 @@ func (hm HistMod) HistQueryErr() string {
 
 // HistQueryChanged 在历史搜索框的字变了之后调：停 HistDebounce 再按新的字重读读过的历史。
 func (hm HistMod) HistQueryChanged() {
-	hm.a.Ws.Hist.typing.kick(hm.a.W.Update, HistDebounce, hm.ReloadHistories)
+	hm.st().typing.kick(hm.a.W.Update, HistDebounce, hm.ReloadHistories)
 }
 
 // ReloadHistories 按现在的筛选重读每个读过（或正在读）历史的仓库；回车、开关变了时直接调。
 func (hm HistMod) ReloadHistories() {
-	hm.a.Ws.Hist.typing.stop()
-	q := strings.TrimSpace(hm.a.Ws.Hist.Query)
+	hm.st().typing.stop()
+	q := strings.TrimSpace(hm.st().Query)
 	for _, r := range hm.a.Ws.Repos {
-		if h := HistOf(r); (h.Loaded || h.Loading) && (h.src.query != q || h.src.all != hm.a.W.Lay.HistBranches || h.src.agent != hm.a.Ws.Hist.Agent || h.src.path != h.Path || h.src.ref != h.At.Ref) {
+		if h := HistOf(r); (h.Loaded || h.Loading) && (h.src.query != q || h.src.all != hm.a.W.Lay.HistBranches || h.src.agent != hm.st().Agent || h.src.path != h.Path || h.src.ref != h.At.Ref) {
 			hm.LoadHistory(r, true)
 		}
 	}
@@ -78,7 +78,7 @@ func (hm HistMod) ToggleHistBranches() {
 // ToggleHistAgent 切换右栏历史的"只看 agent 写的"（Commit.Agent 不空的提交），和搜索、所有分支叠加。
 // 只在这个窗口里记着，不进 state.json（和搜索词一样）。
 func (hm HistMod) ToggleHistAgent() {
-	hm.a.Ws.Hist.Agent = !hm.a.Ws.Hist.Agent
+	hm.st().Agent = !hm.st().Agent
 	hm.ReloadHistories()
 }
 
@@ -165,8 +165,8 @@ func (hm HistMod) ClearFileHistory(r *Repo) {
 
 // ClearHistQuery 清掉历史搜索框里的字，按不筛重读（搜索框收起时）；本来就空什么都不做。
 func (hm HistMod) ClearHistQuery() {
-	if hm.a.Ws.Hist.Query != "" {
-		hm.a.Ws.Hist.Query = ""
+	if hm.st().Query != "" {
+		hm.st().Query = ""
 		hm.ReloadHistories()
 	}
 }

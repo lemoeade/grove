@@ -333,7 +333,7 @@ func (w *Windows) routeDir(p string) {
 	}
 	for _, a := range w.Apps {
 		for _, root := range roots {
-			if r, rel := a.Space().md().linkRepo(root); r != nil && rel == "" {
+			if r, rel := a.MD().linkRepo(root); r != nil && rel == "" {
 				w.Show(a)
 				a.W.Update(func() { a.JumpRepo(slices.Index(a.Ws.Repos, r)) })
 				return
@@ -415,7 +415,7 @@ func (w *Windows) Closed(a *App) {
 	if w.focused == a {
 		w.focused = nil
 	}
-	a.Space().term().NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
+	a.Term().NoteTermDirs() // shell 不报告目录时用 lsof 读，会话里记下每个终端标签在哪
 	a.Flush()
 	a.Close()
 	if a.W.Rend != nil { // 渲染器跟着窗口走（换工作区的 Close 不关它）
@@ -431,15 +431,15 @@ func (w *Windows) Closed(a *App) {
 		w.quitting = nil
 		if !w.ask() {
 			w.ending = true
-			a.Space().lsp().StopShared()
+			a.LSP().StopShared()
 			w.Quit()
 		}
 	case w.quitting == nil && len(w.Apps) == 0 && !w.ending && !restoring:
 		w.ending = true
-		a.Space().lsp().StopShared()
+		a.LSP().StopShared()
 		w.Quit()
 	case w.ending && len(w.Apps) == 0: // 退出时一个个关窗口，关到最后一个
-		a.Space().lsp().StopShared()
+		a.LSP().StopShared()
 	}
 }
 
@@ -501,7 +501,7 @@ func (sp SpaceMod) leaveDropped() {
 
 // mustAsk 是关窗口（退出）前要不要问：有没保存的文件，或有 git 写命令在跑。
 func (sp SpaceMod) mustAsk() bool {
-	return sp.edTabs().DirtyDocs() > 0 || len(sp.ops().WritesRunning()) > 0
+	return sp.a.Ed().DirtyDocs() > 0 || len(sp.a.Ops().WritesRunning()) > 0
 }
 
 // sharedLSPHub 是所有窗口共用的语言服务器那一套（窗口注册表上的）；没有注册表（测试、New 之后还没进 Windows）时为 nil。

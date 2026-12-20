@@ -99,33 +99,33 @@ func (em EdMod) TogglePeek(d *docs.Doc, line int) bool {
 	if i < 0 {
 		return false
 	}
-	if em.a.Ws.Editor.Peek.Doc == d && em.a.Ws.Editor.Peek.Hunk == i {
+	if em.st().Peek.Doc == d && em.st().Peek.Hunk == i {
 		em.ClosePeek()
 		return true
 	}
-	em.a.Ws.Editor.Peek = Peek{Doc: d, Hunk: i, sel: d.Selection()}
+	em.st().Peek = Peek{Doc: d, Hunk: i, sel: d.Selection()}
 	return true
 }
 
 // ClosePeek 关掉卡。
-func (em EdMod) ClosePeek() { em.a.Ws.Editor.Peek = Peek{} }
+func (em EdMod) ClosePeek() { em.st().Peek = Peek{} }
 
 // PeekHunk 是 d 上开着的卡的块和块数；没开（或开在别的标签上、块已经没了）ok 为 false。
 func (em EdMod) PeekHunk(d *docs.Doc) (h text.DiffHunk, i, n int, ok bool) {
-	if em.a.Ws.Editor.Peek.Doc != d || d == nil {
+	if em.st().Peek.Doc != d || d == nil {
 		return h, 0, 0, false
 	}
 	hs := em.DocHunks(d)
 	if len(hs) == 0 {
 		return h, 0, 0, false
 	}
-	i = min(em.a.Ws.Editor.Peek.Hunk, len(hs)-1)
+	i = min(em.st().Peek.Hunk, len(hs)-1)
 	return hs[i], i, len(hs), true
 }
 
 // SyncPeek 是界面每帧画 d 之前：块没了就关；选区变了，光标停在某块开头（上 / 下一处改动、卡上的 ↑ ↓）卡跟过去，不然关掉。
 func (em EdMod) SyncPeek(d *docs.Doc) {
-	if em.a.Ws.Editor.Peek.Doc != d {
+	if em.st().Peek.Doc != d {
 		return
 	}
 	hs := em.DocHunks(d)
@@ -133,18 +133,18 @@ func (em EdMod) SyncPeek(d *docs.Doc) {
 		em.ClosePeek()
 		return
 	}
-	em.a.Ws.Editor.Peek.Hunk = min(em.a.Ws.Editor.Peek.Hunk, len(hs)-1)
+	em.st().Peek.Hunk = min(em.st().Peek.Hunk, len(hs)-1)
 	sel := d.Selection()
-	if sel == em.a.Ws.Editor.Peek.sel {
+	if sel == em.st().Peek.sel {
 		return
 	}
-	em.a.Ws.Editor.Peek.sel = sel
+	em.st().Peek.sel = sel
 	if sel.Anchor == sel.Head {
 		p := d.Buf.Pos(sel.Head)
 		n := d.Buf.LineCount()
 		for i, h := range hs {
 			if p.Col == 0 && p.Line == hunkLine(h, n) {
-				em.a.Ws.Editor.Peek.Hunk = i
+				em.st().Peek.Hunk = i
 				return
 			}
 		}
@@ -154,19 +154,19 @@ func (em EdMod) SyncPeek(d *docs.Doc) {
 
 // PeekStep 把卡挪到上一块（dir < 0）或下一块，光标到那块开头、滚到视图中间；到头了不动。
 func (em EdMod) PeekStep(dir int) {
-	d := em.a.Ws.Editor.Peek.Doc
+	d := em.st().Peek.Doc
 	_, i, n, ok := em.PeekHunk(d)
 	if !ok || i+dir < 0 || i+dir >= n {
 		return
 	}
 	h := em.DocHunks(d)[i+dir]
 	d.GoTo(text.Pos{Line: hunkLine(h, d.Buf.LineCount())})
-	em.a.Ws.Editor.Peek.Hunk, em.a.Ws.Editor.Peek.sel = i+dir, d.Selection()
+	em.st().Peek.Hunk, em.st().Peek.sel = i+dir, d.Selection()
 }
 
 // CanStepPeek 是卡上的 ↑（dir < 0）↓ 能不能点。
 func (em EdMod) CanStepPeek(dir int) bool {
-	_, i, n, ok := em.PeekHunk(em.a.Ws.Editor.Peek.Doc)
+	_, i, n, ok := em.PeekHunk(em.st().Peek.Doc)
 	return ok && i+dir >= 0 && i+dir < n
 }
 
@@ -178,13 +178,13 @@ func PeekEditable(d *docs.Doc) bool {
 // PeekRevert 把卡上那块换回 HEAD 里的旧行（编辑器里直接改，进撤销，不问）；
 // 还剩别的块，卡留在原来的序号上（就是下面那块），没有了就关。
 func (em EdMod) PeekRevert() {
-	d := em.a.Ws.Editor.Peek.Doc
+	d := em.st().Peek.Doc
 	_, i, _, ok := em.PeekHunk(d)
 	if !ok || !PeekEditable(d) {
 		return
 	}
 	em.revertHunk(d, i)
-	em.a.Ws.Editor.Peek.sel = d.Selection()
+	em.st().Peek.sel = d.Selection()
 	em.SyncPeek(d)
 }
 
@@ -215,7 +215,7 @@ func (em EdMod) revertHunk(d *docs.Doc, i int) {
 // 换行照 HEAD 的，见 likeIndex），交给 git apply --cached；暂存区里这个文件已经有别的改动、和这一块挨着时 git 可能不接，
 // 报出来。git add 会转换内容的文件不做（stagesAsIs）。
 func (em EdMod) PeekStage() {
-	d := em.a.Ws.Editor.Peek.Doc
+	d := em.st().Peek.Doc
 	h, _, _, ok := em.PeekHunk(d)
 	r := em.RepoOf(d)
 	if !ok || r == nil || !d.IsFile() || d.Modified() || d.Rel == "" {
@@ -261,14 +261,14 @@ func (em EdMod) PeekStage() {
 			em.a.Fail(label, err)
 			return
 		}
-		em.ops().stagePatch(r, label, st.patch, i18n.Tf("（%s 第 %d 行起的一块）", rel, h.NewStart+1), st.check)
+		em.a.Ops().stagePatch(r, label, st.patch, i18n.Tf("（%s 第 %d 行起的一块）", rel, h.NewStart+1), st.check)
 	})
 }
 
 // PeekOpenDiff 打开这个文件未提交改动的 Diff 标签（未暂存的优先），滚到卡上这块（新文件里同一行所在的那块：
 // Diff 标签比的是暂存区，块的序号不一定一样）。
 func (em EdMod) PeekOpenDiff() {
-	d := em.a.Ws.Editor.Peek.Doc
+	d := em.st().Peek.Doc
 	h, _, _, ok := em.PeekHunk(d)
 	r := em.RepoOf(d)
 	if !ok || r == nil || d.Rel == "" {

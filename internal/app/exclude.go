@@ -19,7 +19,7 @@ import (
 
 // excludeBase 是这个窗口里每个仓库都用的模式：工作区文件的加上设置里的。
 func (tr TreeMod) excludeBase() []string {
-	return slices.Concat(tr.a.Ws.Tree.wsExclude, globs.Split(tr.a.W.Shared.Settings.Exclude))
+	return slices.Concat(tr.st().wsExclude, globs.Split(tr.a.W.Shared.Settings.Exclude))
 }
 
 // repoExclude 读仓库 root 的 .vscode/settings.json（读不了、写坏了当没有），并上 base，编成一组规则；
@@ -41,19 +41,19 @@ func repoExclude(root string, base []string) (globs.Set, string) {
 func (tr TreeMod) loadWsSettings() bool {
 	info, err := os.Stat(tr.a.Ws.WsPath)
 	if tr.a.Ws.WsPath == "" || err != nil || info.IsDir() {
-		changed := tr.a.Ws.Tree.wsExclude != nil
-		tr.a.Ws.Tree.wsExclude, tr.a.Ws.Tree.wsMod = nil, time.Time{}
+		changed := tr.st().wsExclude != nil
+		tr.st().wsExclude, tr.st().wsMod = nil, time.Time{}
 		return changed
 	}
-	if info.ModTime().Equal(tr.a.Ws.Tree.wsMod) {
+	if info.ModTime().Equal(tr.st().wsMod) {
 		return false
 	}
-	tr.a.Ws.Tree.wsMod = info.ModTime()
+	tr.st().wsMod = info.ModTime()
 	s, _ := workspace.LoadSettings(tr.a.Ws.WsPath)
-	if slices.Equal(s.Exclude, tr.a.Ws.Tree.wsExclude) {
+	if slices.Equal(s.Exclude, tr.st().wsExclude) {
 		return false
 	}
-	tr.a.Ws.Tree.wsExclude = s.Exclude
+	tr.st().wsExclude = s.Exclude
 	return true
 }
 
@@ -66,12 +66,12 @@ func (tr TreeMod) checkWsSettings() {
 
 // reloadExclude 是设置改了：“隐藏的文件”变了的话停手 ExcludeDelay 之后重读文件树。
 func (tr TreeMod) reloadExclude() {
-	if tr.a.Ws.Tree.excludeOn == tr.a.W.Shared.Settings.Exclude {
+	if tr.st().excludeOn == tr.a.W.Shared.Settings.Exclude {
 		return
 	}
-	tr.a.Ws.Tree.excludeWait.kick(tr.a.W.Update, tr.a.W.Proc.ExcludeDelay, func() {
-		if tr.a.Ws.Tree.excludeOn != tr.a.W.Shared.Settings.Exclude {
-			tr.a.Ws.Tree.excludeOn = tr.a.W.Shared.Settings.Exclude
+	tr.st().excludeWait.kick(tr.a.W.Update, tr.a.W.Proc.ExcludeDelay, func() {
+		if tr.st().excludeOn != tr.a.W.Shared.Settings.Exclude {
+			tr.st().excludeOn = tr.a.W.Shared.Settings.Exclude
 			tr.reloadAllFiles()
 		}
 	})

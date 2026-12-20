@@ -93,19 +93,19 @@ func (md MDMod) linkTarget(dir, link string) (t linkTarget, ok bool) {
 func (md MDMod) openTarget(t linkTarget) {
 	switch {
 	case t.dir:
-		md.tree().Reveal(t.repo, t.rel)
+		md.a.Tree().Reveal(t.repo, t.rel)
 		return
 	case t.repo != nil && t.at:
-		md.ed().OpenAt(t.repo, t.rel, t.jump, true)
+		md.a.Ed().OpenAt(t.repo, t.rel, t.jump, true)
 	case t.repo != nil:
-		md.ed().OpenFile(t.repo, t.rel, true)
+		md.a.Ed().OpenFile(t.repo, t.rel, true)
 	default:
-		d := md.ed().OpenPath(t.path)
+		d := md.a.Ed().OpenPath(t.path)
 		if t.at {
-			md.ed().jumpIn(d, t.jump, false)
+			md.a.Ed().jumpIn(d, t.jump, false)
 		}
 	}
-	md.win().RequestFocus(FocusEditor)
+	md.a.Win().RequestFocus(FocusEditor)
 }
 
 // is 是 t 就是文件标签 d 的文件（没带 :行）。

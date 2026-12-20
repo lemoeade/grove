@@ -1,12 +1,10 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
-	"time"
 	"unsafe"
 
 	"github.com/lemoeade/grove/internal/repo"
@@ -17,6 +15,15 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
+
+// GitMod 是 Git 面板模块：改动列表、暂存、贮藏、提交框。零值不能用：从 App.Git() 拿。
+type GitMod struct{ a *App }
+
+// Git 是 Git 面板模块：改动列表、暂存、贮藏、提交框。
+func (a *App) Git() GitMod { return GitMod{a} }
+
+// st 是这个工作区里Git 栏模块的状态。每次现取：换了工作区，拿到的是新的那份。
+func (gm GitMod) st() *GitPanel { return &gm.a.Ws.Git }
 
 // GitPanel 是 Git 栏（Workspace 那一份）的状态：选中的行和多选、停在工作树 / 贮藏 / 未跟踪目录上的选中、
 // 展开着的工作树、操作之后选中落到哪、上次套上的显示开关。只有 Git 栏的文件碰它的字段。
@@ -152,10 +159,10 @@ func (g *GitPanel) init(showWt, showStash bool) {
 func (g *GitPanel) selRef() *int { return &g.Sel }
 
 // clearChosen 清掉 Git 栏的多选（仓库删了，键可能指着它）。
-func (gm GitMod) clearChosen() { gm.a.Ws.Git.Chosen.Clear() }
+func (gm GitMod) clearChosen() { gm.st().Chosen.Clear() }
 
 // leaveWorktree 是工作树 wt 的历史不看了：Git 栏的选中停在它上面的话放开，回 true（调的人重新对一下选中）。
-func (gm GitMod) leaveWorktree(wt string) bool { return gm.a.Ws.Git.leaveWorktree(wt) }
+func (gm GitMod) leaveWorktree(wt string) bool { return gm.st().leaveWorktree(wt) }
 
 // leaveWorktree 是工作树 wt 的历史不看了：选中停在它上面的话放开，回 true（调的人重新对一下选中）。
 func (g *GitPanel) leaveWorktree(wt string) bool {
@@ -167,10 +174,10 @@ func (g *GitPanel) leaveWorktree(wt string) bool {
 }
 
 // ChangeSelection 是 Git 栏里选中的多行。
-func (gm GitMod) ChangeSelection() *ui.Set[ChangeKey] { return gm.a.Ws.Git.Chosen }
+func (gm GitMod) ChangeSelection() *ui.Set[ChangeKey] { return gm.st().Chosen }
 
 // HoverGitRow 报 Git 栏指针所在的行（-1 为不在哪行上）。
-func (gm GitMod) HoverGitRow(i int) { gm.a.Ws.Git.hover = i }
+func (gm GitMod) HoverGitRow(i int) { gm.st().hover = i }
 
 // 这个文件是侧栏 Git 模式的变更列表：工作区里所有仓库同时列出，一个仓库一段（段头贴在顶上），
 // 段头下面是横幅、"工作树"块头（设置里开了"在 Git 栏显示工作树"才有，默认收着），接着是这个仓库的提交框，再按冲突 / 已暂存 / 改动分组（未跟踪的文件
@@ -357,7 +364,7 @@ func CommitShown(r *Repo) bool {
 // OpenCommit 点开仓库段里的"提交…"，下一帧焦点给提交信息框。
 func (gm GitMod) OpenCommit(r *Repo) {
 	PanelOf(r).CommitOpen = true
-	gm.win().RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
+	gm.a.Win().RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
 	if !gm.GitOpen(r) {
 		PanelOf(r).Fold = FoldOpen
 	}
@@ -368,7 +375,7 @@ func (gm GitMod) OpenCommit(r *Repo) {
 // rowsDeps 是 GitRows 由哪些东西定，挨个比一遍就知道要不要重来。读到的状态、贮藏、工作树列表都是整片换的：认那一片
 // 在不在原处就够了，不看里面；展开、收起和展开后读到的文件归 RepoPanel.ver 管。
 func (gm GitMod) rowsDeps() []any {
-	set, x := gm.a.W.Settings(), gm.a.Ws.Git.WtExp
+	set, x := gm.a.W.Settings(), gm.st().WtExp
 	deps := []any{i18n.Lang(), set.ShowWorktrees, set.ShowStashes, x}
 	if x != nil {
 		deps = append(deps, unsafe.SliceData(x.Files), len(x.Files))
@@ -379,7 +386,7 @@ func (gm GitMod) rowsDeps() []any {
 			unsafe.SliceData(r.Wt.List))
 		if gm.WtShown(r) {
 			for _, w := range gm.SortedWorktrees(r) { // 顺序跟着各工作树的状态变
-				deps = append(deps, w.Path, gm.term().agentHasPane(gm.WtAgent(r, w)))
+				deps = append(deps, w.Path, gm.a.Term().agentHasPane(gm.WtAgent(r, w)))
 			}
 		}
 	}
@@ -389,7 +396,7 @@ func (gm GitMod) rowsDeps() []any {
 // GitRows 是 Git 栏现在的行：每个仓库一段，按列表里仓库的顺序。没变时给的是同一片，调用的人不能改它：
 // 一次跳里要看好几遍，几千个改动时每次重建要一毫秒左右，界面也靠它在不在原处认出没变（ui 的 gitItems）。
 func (gm GitMod) GitRows() []ChangeRow {
-	return gm.a.Ws.Git.rowsCache.get(gm.rowsDeps(), func() []ChangeRow {
+	return gm.st().rowsCache.get(gm.rowsDeps(), func() []ChangeRow {
 		var rows []ChangeRow
 		for _, r := range gm.a.Ws.Repos {
 			rows = append(rows, ChangeRow{Kind: RowRepo, Repo: r})
@@ -439,12 +446,12 @@ func (gm GitMod) appendWorktrees(rows []ChangeRow, r *Repo) []ChangeRow {
 		if !gm.WtExpanded(r, w) || w.Main {
 			continue
 		}
-		x := gm.a.Ws.Git.WtExp
+		x := gm.st().WtExp
 		rows = append(rows, ChangeRow{Kind: RowWtSummary, Repo: r, Wt: w})
 		for _, f := range x.Files {
 			rows = append(rows, ChangeRow{Kind: RowWtFile, Repo: r, Wt: w, Change: f})
 		}
-		if gm.term().agentHasPane(gm.WtAgent(r, w)) { // 工作树里有开着的终端格
+		if gm.a.Term().agentHasPane(gm.WtAgent(r, w)) { // 工作树里有开着的终端格
 			rows = append(rows, ChangeRow{Kind: RowWtTerm, Repo: r, Wt: w})
 		}
 	}
@@ -538,12 +545,12 @@ func (gm GitMod) OnChangeSelected(pin bool) { gm.onSelected(pin, false) }
 func (gm GitMod) EnterGitRow() { gm.onSelected(true, true) }
 
 func (gm GitMod) onSelected(pin, enter bool) {
-	g := &gm.a.Ws.Git
+	g := gm.st()
 	rows := gm.GitRows()
 	switch n := g.Chosen.Len(); {
 	case n > 1, n == 1 && !g.Chosen.Has(rowKey(rows, g.Sel)):
 		// 选了好几行，或 ⌘点把光标那行取消了（光标还在它上面）
-		g.multi, g.multiDoc = true, gm.ed().CurrentDoc()
+		g.multi, g.multiDoc = true, gm.a.Ed().CurrentDoc()
 		if pin {
 			gm.OpenDiffs(gm.ChosenChanges())
 		}
@@ -582,34 +589,34 @@ func (gm GitMod) onSelected(pin, enter bool) {
 	}
 	g.wt = ""
 	if cr.Kind == RowWtFile { // main...分支 的一个文件：开它的 Diff，选中跟着那个 Diff 标签（docChangeRow）
-		gm.ops().openInList(cr.Repo, cr.Change, g.WtExp.Files, pin)
+		gm.a.Ops().openInList(cr.Repo, cr.Change, g.WtExp.Files, pin)
 		return
 	}
-	gm.hist().clearRefHistories(nil) // "点别处"：右栏不再看工作树的历史
+	gm.a.Hist().clearRefHistories(nil) // "点别处"：右栏不再看工作树的历史
 	gm.a.UseRepo(cr.Repo)
 	switch {
 	case cr.Kind == RowStash:
-		g.stash, g.stashDoc = cr.Stash.Hash, gm.ed().CurrentDoc()
+		g.stash, g.stashDoc = cr.Stash.Hash, gm.a.Ed().CurrentDoc()
 		if enter { // 鼠标的单击、双击是那一行自己的
 			gm.ToggleStash(cr.Repo, cr.Stash)
 		}
 	case cr.Change.Dir: // 未跟踪目录：选中停在上面，不开 Diff（点它展开 / 收起由那一行自己管），回车展开 / 收起
-		g.dir, g.dirDoc = cr.Key(), gm.ed().CurrentDoc()
+		g.dir, g.dirDoc = cr.Key(), gm.a.Ed().CurrentDoc()
 		if enter {
 			gm.ToggleUntrackedDir(cr.Repo, cr.Change.Path)
 		}
 	case cr.Change.Kind == git.Conflict: // 冲突在编辑器里解决；HEAD ↔ 工作区的 Diff 在右键里
-		gm.ops().OpenConflict(cr.Repo, cr.Change, pin)
+		gm.a.Ops().OpenConflict(cr.Repo, cr.Change, pin)
 	default:
-		gm.ed().OpenDiff(cr.Repo, cr.Change, pin)
+		gm.a.Ed().OpenDiff(cr.Repo, cr.Change, pin)
 	}
 }
 
 // onWorktreeSelected：选中工作树那一行就展开它（同时只展开一个）；回车展开 / 收起，双击在工作区中打开（那一行自己管）。
 func (gm GitMod) onWorktreeSelected(cr ChangeRow, pin, enter bool) {
-	g := &gm.a.Ws.Git
+	g := gm.st()
 	sel := g.Sel
-	g.wt, g.wtDoc = cr.Wt.Path, gm.ed().CurrentDoc()
+	g.wt, g.wtDoc = cr.Wt.Path, gm.a.Ed().CurrentDoc()
 	if pin {
 		if enter {
 			gm.ToggleWorktree(cr.Repo, cr.Wt)
@@ -623,8 +630,8 @@ func (gm GitMod) onWorktreeSelected(cr ChangeRow, pin, enter bool) {
 		g.Sel, g.prev = i, i
 		gm.chooseGit(rows, i)
 	}
-	gm.hist().clearRefHistories(cr.Repo)
-	gm.hist().viewWorktree(cr.Repo, cr.Wt)
+	gm.a.Hist().clearRefHistories(cr.Repo)
+	gm.a.Hist().viewWorktree(cr.Repo, cr.Wt)
 }
 
 // canStop 是 Git 栏的选中能停在这种行上：一项变更、一个工作树、一条贮藏或贮藏里的文件。
@@ -654,22 +661,22 @@ func (gm GitMod) dirsUpdated(r *Repo) {
 // 就一直停在它上面。选着好几行时，只要当前标签没换、选中的还有两行以上看得见，就都留着（重读状态不打断多选）。
 func (gm GitMod) syncChangeSel() {
 	rows := gm.GitRows()
-	if gm.a.Ws.Git.multi && gm.ed().CurrentDoc() == gm.a.Ws.Git.multiDoc && gm.shownChosen(rows) >= 2 {
+	if gm.st().multi && gm.a.Ed().CurrentDoc() == gm.st().multiDoc && gm.shownChosen(rows) >= 2 {
 		return
 	}
-	gm.a.Ws.Git.multi = false
+	gm.st().multi = false
 	sel := gm.docChangeRow(rows)
-	if sel < 0 && gm.a.Ws.Git.after.set { // 暂存 / 丢弃了选中的那行：停在原来位置的下一行，不丢选中
-		sel = gm.a.Ws.Git.after.pick(rows)
-		gm.a.Ws.Git.after = gitAfter{}
+	if sel < 0 && gm.st().after.set { // 暂存 / 丢弃了选中的那行：停在原来位置的下一行，不丢选中
+		sel = gm.st().after.pick(rows)
+		gm.st().after = gitAfter{}
 	}
-	gm.a.Ws.Git.Sel, gm.a.Ws.Git.prev = sel, sel
+	gm.st().Sel, gm.st().prev = sel, sel
 	gm.chooseGit(rows, sel)
 }
 
 // docChangeRow 是 syncChangeSel 要选中的行（见它的说明），没有为 -1。
 func (gm GitMod) docChangeRow(rows []ChangeRow) int {
-	g, d := &gm.a.Ws.Git, gm.ed().CurrentDoc()
+	g, d := gm.st(), gm.a.Ed().CurrentDoc()
 	// 停在工作树、贮藏、未跟踪目录上的：当前标签还是停下时那个 at、那一行还在，就不跟着标签走
 	held := func(at *docs.Doc, is func(ChangeRow) bool) int {
 		if d != at {
@@ -735,93 +742,3 @@ func (gm GitMod) SetCommitMsg(r *Repo, msg string) {
 
 // CloseCommitBox 收起仓库 r 的提交框（空着时按 Esc）。
 func (gm GitMod) CloseCommitBox(r *Repo) { PanelOf(r).CommitOpen = false; PanelOf(r).ver++ }
-
-// GitMod 是 Git 面板模块：改动列表、暂存、贮藏、提交框（75 个方法，原来挂在 App 上）。零值不能用：从 App.Git() 拿。
-type GitMod struct{ a *App }
-
-// Git 是 Git 面板模块：改动列表、暂存、贮藏、提交框。
-func (a *App) Git() GitMod { return GitMod{a} }
-
-// Git 栏模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// gitEdDeps 是Git 栏模块用的编辑器模块方法。
-type gitEdDeps interface {
-	CurrentDoc() *docs.Doc
-	OpenDiff(r *Repo, ch git.Change, pin bool) *docs.Doc
-	ShowSidebar(mode string)
-	reloadWork(dir string)
-}
-
-func (gm GitMod) ed() gitEdDeps { return gm.a.Ed() }
-
-// gitHistDeps 是Git 栏模块用的历史模块方法。
-type gitHistDeps interface {
-	clearRefHistories(keep *Repo)
-	viewWorktree(r *Repo, w Worktree)
-}
-
-func (gm GitMod) hist() gitHistDeps { return gm.a.Hist() }
-
-// gitOpsDeps 是Git 栏模块暂存、丢弃、合并、推送和打开冲突用的 Git 操作模块方法。
-type gitOpsDeps interface {
-	Discard(r *Repo, ch git.Change)
-	Merge(r *Repo, b git.Branch)
-	OpenConflict(r *Repo, ch git.Change, pin bool) *docs.Doc
-	Stage(r *Repo, paths ...string)
-	Unstage(r *Repo, paths ...string)
-	openInList(r *Repo, ch git.Change, files []git.Change, pin bool)
-	pushNow(r *Repo)
-}
-
-func (gm GitMod) ops() gitOpsDeps { return gm.a.Ops() }
-
-// gitOpsQueueDeps 是Git 栏模块排写命令用的 Git 操作模块方法。
-type gitOpsQueueDeps interface {
-	Blocked(why string) bool
-	RunOp(r *Repo, label string, args ...string)
-	enqueue(r *Repo, o *Op)
-	restore(r *Repo, paths, added []string)
-	runChecked(r *Repo, label string, check func(ctx context.Context, root string) error, then func(out string), args ...string)
-}
-
-func (gm GitMod) opsQueue() gitOpsQueueDeps { return gm.a.Ops() }
-
-// gitPrefsDeps 是Git 栏模块用的设置模块方法。
-type gitPrefsDeps interface {
-	commitArgs(msg string) []string
-}
-
-func (gm GitMod) prefs() gitPrefsDeps { return gm.a.Prefs() }
-
-// gitReposDeps 是Git 栏模块用的仓库模块方法。
-type gitReposDeps interface {
-	RefreshRepo(r *Repo, why string)
-	syncWtWatch(r *Repo)
-}
-
-func (gm GitMod) repos() gitReposDeps { return gm.a.Repos() }
-
-// gitTermDeps 是Git 栏模块用的终端模块方法。
-type gitTermDeps interface {
-	now() time.Time
-	WtAgent(r *Repo, w Worktree) AgentState
-	agentKind(s AgentState) AgentKind
-	agentHasPane(s AgentState) bool
-}
-
-func (gm GitMod) term() gitTermDeps { return gm.a.Term() }
-
-// gitWinDeps 是Git 栏模块用的窗口模块方法。
-type gitWinDeps interface {
-	ListDo(l ListID, op ListOp, row int)
-	RequestFocusOn(r FocusReq)
-}
-
-func (gm GitMod) win() gitWinDeps { return gm.a.Win() }
-
-// gitWtDeps 是Git 栏模块用的工作树模块方法。
-type gitWtDeps interface {
-	loadWtInfo(r *Repo)
-}
-
-func (gm GitMod) wt() gitWtDeps { return gm.a.Wt() }

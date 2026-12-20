@@ -122,7 +122,7 @@ func inGit(dir string) bool {
 // 滚动等编辑器第一次排好版再滚（界面里看 Doc.Top）。‹ › 的历史从当前标签重新开始，
 // "最近打开"的顺序不因为这次重开而变。编辑器区的终端按号对上仓库的 Terms，对不上的标签丢掉、对不上的终端放回底栏。
 func (em EdMod) restoreTabs(s *workspace.Session) {
-	defer em.term().settleEdTerms()
+	defer em.a.Term().settleEdTerms()
 	if s == nil || len(s.Tabs) == 0 {
 		return
 	}
@@ -133,7 +133,7 @@ func (em EdMod) restoreTabs(s *workspace.Session) {
 	for i, t := range s.Tabs {
 		var d *docs.Doc
 		if t.Kind == workspace.TabTerm {
-			if d = em.term().restoreTermDoc(t); d != nil {
+			if d = em.a.Term().restoreTermDoc(t); d != nil {
 				opened[i] = d
 				if i == s.Active {
 					active = d
@@ -177,9 +177,9 @@ func (em EdMod) restoreTabs(s *workspace.Session) {
 	}
 	em.a.W.Shared.Recent = recent
 	em.restoreLayout(s.Layout, opened)
-	em.a.Ws.Editor.restored(active)
+	em.st().restored(active)
 	if d := em.CurrentDoc(); d != nil {
 		em.visit(d.Key())
-		em.git().syncChangeSel()
+		em.a.Git().syncChangeSel()
 	}
 }

@@ -72,7 +72,7 @@ func (om OpsMod) BindDiffEdit(d *docs.Doc) {
 	if st.link {
 		return
 	}
-	f := om.edFiles().holdFile(d, p)
+	f := om.a.Ed().holdFile(d, p)
 	if f.Buf == nil || f.Loading || !f.Editable() {
 		m.Editable = false
 		return
@@ -131,8 +131,8 @@ func (om OpsMod) afterSave(d *docs.Doc, then func()) {
 		then()
 		return
 	}
-	om.edFiles().confirmWrite(f, func() {
-		if om.edFiles().WriteDoc(f, false) == nil {
+	om.a.Ed().confirmWrite(f, func() {
+		if om.a.Ed().WriteDoc(f, false) == nil {
 			then()
 		}
 	})
@@ -153,7 +153,7 @@ func (om OpsMod) discardIn(d *docs.Doc, label string, edits ...text.Edit) {
 		om.a.Ws.Toast = i18n.T("已丢弃，还没保存")
 		return
 	}
-	if om.edFiles().WriteDoc(f, false) == nil {
+	if om.a.Ed().WriteDoc(f, false) == nil {
 		om.a.Ws.Toast = i18n.T("已丢弃，可以撤销")
 	}
 }

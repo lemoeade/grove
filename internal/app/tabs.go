@@ -2,7 +2,6 @@ package app
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -17,8 +16,16 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
-	"github.com/lemoeade/grove/internal/workspace"
 )
+
+// EdMod 是编辑器模块：标签、编辑器组、镜像、就地卡、自动保存。零值不能用：从 App.Ed() 拿。
+type EdMod struct{ a *App }
+
+// Ed 是编辑器模块：标签、编辑器组、镜像、就地卡、自动保存。
+func (a *App) Ed() EdMod { return EdMod{a} }
+
+// st 是这个工作区里编辑器模块的状态。每次现取：换了工作区，拿到的是新的那份。
+func (em EdMod) st() *EditorState { return &em.a.Ws.Editor }
 
 // EditorState 是编辑器模块的状态：打开的标签和当前标签、编辑器组的拆分树和有键盘的组、关掉的标签、
 // 走过的位置（‹ ›）、被顶掉的预览标签看到哪、⌃Tab 的顺序、就地看的改动、“停手后自动保存”的计时。
@@ -28,8 +35,7 @@ type EditorState struct {
 	Ed        *EdNode // 编辑器组的拆分树（Editors 取，没分屏时是一个叶子）
 	Grp       *Group  // 有键盘的那组
 	closed    []closedDoc
-	nav       []navPoint // 看过的标签和位置，‹ › 在里面走
-	navPos    int
+	nav       navTrail               // 看过的标签和位置，‹ › 在里面走
 	views     map[docs.Key]viewMark  // 被顶掉的预览标签看到哪了（noteView，最多 maxViewMarks 条）
 	viewOrder []docs.Key             // views 的最近记录顺序（旧的在前，超上限时淘汰最旧的）
 	mru       []docs.Key             // 切到过的标签，最近的在前（⌃Tab 按它走，tabswitch.go）
@@ -44,11 +50,11 @@ func (e *EditorState) init() { e.Sel = -1 }
 func (e *EditorState) index(d *docs.Doc) int { return slices.Index(e.Docs, d) }
 
 // docIndex 是 d 在标签列表里的位置（SelectDoc 用的），不在为 -1。
-func (em EdMod) docIndex(d *docs.Doc) int { return em.a.Ws.Editor.index(d) }
+func (em EdMod) docIndex(d *docs.Doc) int { return em.st().index(d) }
 
 // restored 在恢复会话之后调：清掉走过的位置，active 在就选它。
 func (e *EditorState) restored(active *docs.Doc) {
-	e.nav, e.navPos = nil, 0
+	e.nav = navTrail{}
 	if i := e.index(active); i >= 0 {
 		e.Sel = i
 	}
@@ -76,10 +82,10 @@ const maxNav = 100
 
 // CurrentDoc 是当前标签；没有为 nil。
 func (em EdMod) CurrentDoc() *docs.Doc {
-	if em.a.Ws.Editor.Sel < 0 || em.a.Ws.Editor.Sel >= len(em.a.Ws.Editor.Docs) {
+	if em.st().Sel < 0 || em.st().Sel >= len(em.st().Docs) {
 		return nil
 	}
-	return em.a.Ws.Editor.Docs[em.a.Ws.Editor.Sel]
+	return em.st().Docs[em.st().Sel]
 }
 
 // RepoOf 是标签所属的仓库；仓库外的文件、仓库已移出列表为 nil。
@@ -87,15 +93,15 @@ func (em EdMod) RepoOf(d *docs.Doc) *Repo { return em.a.RepoFor(d.Root) }
 
 // SelectDoc 切到第 i 个标签。
 func (em EdMod) SelectDoc(i int) {
-	if i < 0 || i >= len(em.a.Ws.Editor.Docs) {
+	if i < 0 || i >= len(em.st().Docs) {
 		return
 	}
 	em.markNav()
-	em.win().showEditor()
-	em.a.Ws.Editor.Sel = i
-	em.visit(em.a.Ws.Editor.Docs[i].Key())
-	em.palette().noteRecent(em.a.Ws.Editor.Docs[i])
-	em.git().syncChangeSel()
+	em.a.Win().showEditor()
+	em.st().Sel = i
+	em.visit(em.st().Docs[i].Key())
+	em.a.Palette().noteRecent(em.st().Docs[i])
+	em.a.Git().syncChangeSel()
 }
 
 // navPoint 是 ‹ › 历史里的一步：哪个标签，at 时还有光标位置（离开时记下的，或跳过去的地方）。
@@ -105,35 +111,50 @@ type navPoint struct {
 	at  bool
 }
 
+// navTrail 是 ‹ › 走的那串位置：at 是现在站在哪一步。
+type navTrail struct {
+	steps []navPoint
+	at    int
+}
+
+// cur 是现在站着的那一步，一步都没有是 nil。
+func (n *navTrail) cur() *navPoint {
+	if n.at >= len(n.steps) {
+		return nil
+	}
+	return &n.steps[n.at]
+}
+
+// push 在现在这一步后面接一步并站上去："前进"的那些丢掉，超过 maxNav 步的丢最早的。
+func (n *navTrail) push(p navPoint) {
+	if len(n.steps) > 0 {
+		n.steps = n.steps[:n.at+1]
+	}
+	n.steps = append(n.steps, p)
+	if len(n.steps) > maxNav {
+		n.steps = slices.Delete(n.steps, 0, len(n.steps)-maxNav)
+	}
+	n.at = len(n.steps) - 1
+}
+
 // markNav 在离开当前这一步之前记下光标在哪，回来时放回去。
 func (em EdMod) markNav() {
-	d := em.CurrentDoc()
-	if d == nil || em.a.Ws.Editor.navPos >= len(em.a.Ws.Editor.nav) || em.a.Ws.Editor.nav[em.a.Ws.Editor.navPos].key != d.Key() {
+	d, cur := em.CurrentDoc(), em.st().nav.cur()
+	if d == nil || cur == nil || cur.key != d.Key() {
 		return
 	}
 	if p, ok := d.Cursor(); ok {
-		em.a.Ws.Editor.nav[em.a.Ws.Editor.navPos].pos, em.a.Ws.Editor.nav[em.a.Ws.Editor.navPos].at = p, true
+		cur.pos, cur.at = p, true
 	}
 }
 
 // visit 把切到的标签记进 ‹ › 的历史；在历史中间切到新标签就丢掉"前进"的那些。
 func (em EdMod) visit(k docs.Key) {
 	em.noteTabUse(k)
-	if em.a.Ws.Editor.navPos < len(em.a.Ws.Editor.nav) && em.a.Ws.Editor.nav[em.a.Ws.Editor.navPos].key == k {
+	if cur := em.st().nav.cur(); cur != nil && cur.key == k {
 		return
 	}
-	em.push(navPoint{key: k})
-}
-
-func (em EdMod) push(p navPoint) {
-	if len(em.a.Ws.Editor.nav) > 0 {
-		em.a.Ws.Editor.nav = em.a.Ws.Editor.nav[:em.a.Ws.Editor.navPos+1]
-	}
-	em.a.Ws.Editor.nav = append(em.a.Ws.Editor.nav, p)
-	if len(em.a.Ws.Editor.nav) > maxNav {
-		em.a.Ws.Editor.nav = slices.Delete(em.a.Ws.Editor.nav, 0, len(em.a.Ws.Editor.nav)-maxNav)
-	}
-	em.a.Ws.Editor.navPos = len(em.a.Ws.Editor.nav) - 1
+	em.st().nav.push(navPoint{key: k})
 }
 
 // CanBack / CanForward 是 ‹ › 能不能走（关掉的标签跳过）。
@@ -141,8 +162,9 @@ func (em EdMod) CanBack() bool    { return em.navTarget(-1) >= 0 }
 func (em EdMod) CanForward() bool { return em.navTarget(1) >= 0 }
 
 func (em EdMod) navTarget(step int) int {
-	for p := em.a.Ws.Editor.navPos + step; p >= 0 && p < len(em.a.Ws.Editor.nav); p += step {
-		if g, _ := em.locate(em.a.Ws.Editor.nav[p].key); g != nil {
+	nav := &em.st().nav
+	for p := nav.at + step; p >= 0 && p < len(nav.steps); p += step {
+		if g, _ := em.locate(nav.steps[p].key); g != nil {
 			return p
 		}
 	}
@@ -161,14 +183,15 @@ func (em EdMod) navGo(step int) {
 		return
 	}
 	em.markNav()
-	em.a.Ws.Editor.navPos = p
-	g, i := em.locate(em.a.Ws.Editor.nav[p].key)
+	em.st().nav.at = p
+	np := em.st().nav.steps[p]
+	g, i := em.locate(np.key)
 	em.toGroup(g)
-	em.a.Ws.Editor.Sel = i
-	if np := em.a.Ws.Editor.nav[p]; np.at {
-		em.a.Ws.Editor.Docs[em.a.Ws.Editor.Sel].JumpTo(docs.Jump{Line: np.pos.Line, Col: np.pos.Col})
+	em.st().Sel = i
+	if np.at {
+		em.st().Docs[i].JumpTo(docs.Jump{Line: np.pos.Line, Col: np.pos.Col})
 	}
-	em.git().syncChangeSel()
+	em.a.Git().syncChangeSel()
 }
 
 // OpenAt 打开仓库里的文件并跳到 j（搜索结果、快速打开的 名字:行号、终端里 ⌘点的路径），
@@ -204,15 +227,12 @@ func (em EdMod) jumpIn(d *docs.Doc, j docs.Jump, same bool) {
 	d.JumpTo(j)
 	d.Top = 0 // 跳到哪看哪，不回 resumeView 记下的那一行
 	to := navPoint{key: d.Key(), pos: text.Pos{Line: j.Line, Col: j.Col}, at: true}
-	if em.a.Ws.Editor.navPos >= len(em.a.Ws.Editor.nav) || em.a.Ws.Editor.nav[em.a.Ws.Editor.navPos].key != to.key {
-		em.push(to)
+	nav := &em.st().nav
+	if cur := nav.cur(); cur == nil || cur.key != to.key || same && cur.at && cur.pos.Line != j.Line {
+		nav.push(to)
 		return
 	}
-	if cur := em.a.Ws.Editor.nav[em.a.Ws.Editor.navPos]; same && cur.at && cur.pos.Line != j.Line {
-		em.push(to)
-		return
-	}
-	em.a.Ws.Editor.nav[em.a.Ws.Editor.navPos] = to
+	*nav.cur() = to
 }
 
 // addDoc 把标签加进去并切过去：不固定时顶掉一个没固定、没改过的预览标签。
@@ -220,18 +240,18 @@ func (em EdMod) addDoc(d *docs.Doc, pin bool) {
 	d.Pinned = pin
 	em.resumeView(d)
 	if !pin {
-		for i, old := range em.a.Ws.Editor.Docs {
+		for i, old := range em.st().Docs {
 			if !old.Pinned && !unsaved(old) {
 				em.noteView(old)
 				em.release(old, em.hasCopy(old)) // 和关掉一样收拾（还在读的作废、Peek、语言服务器……）
-				em.a.Ws.Editor.Docs[i] = d
+				em.st().Docs[i] = d
 				em.SelectDoc(i) // 跟着它的并排预览不关：写着“源文件的标签关了”，等下一个 Markdown 文件再跟过去
 				return
 			}
 		}
 	}
-	em.a.Ws.Editor.Docs = append(em.a.Ws.Editor.Docs, d)
-	em.SelectDoc(len(em.a.Ws.Editor.Docs) - 1)
+	em.st().Docs = append(em.st().Docs, d)
+	em.SelectDoc(len(em.st().Docs) - 1)
 }
 
 // viewMark 是预览标签被顶掉时文件看到的地方：光标和最上面那一行。
@@ -251,32 +271,32 @@ func (em EdMod) noteView(d *docs.Doc) {
 	if !d.IsFile() || d.Hex || !ok || last == 0 || p == (text.Pos{}) && first == 0 {
 		return
 	}
-	if em.a.Ws.Editor.views == nil {
-		em.a.Ws.Editor.views = map[docs.Key]viewMark{}
+	if em.st().views == nil {
+		em.st().views = map[docs.Key]viewMark{}
 	}
 	k := d.Key()
-	if _, exists := em.a.Ws.Editor.views[k]; exists {
-		if i := slices.Index(em.a.Ws.Editor.viewOrder, k); i >= 0 {
-			em.a.Ws.Editor.viewOrder = slices.Delete(em.a.Ws.Editor.viewOrder, i, i+1)
+	if _, exists := em.st().views[k]; exists {
+		if i := slices.Index(em.st().viewOrder, k); i >= 0 {
+			em.st().viewOrder = slices.Delete(em.st().viewOrder, i, i+1)
 		}
 	} else {
-		for len(em.a.Ws.Editor.views) >= maxViewMarks && len(em.a.Ws.Editor.viewOrder) > 0 {
-			old := em.a.Ws.Editor.viewOrder[0]
-			em.a.Ws.Editor.viewOrder = slices.Delete(em.a.Ws.Editor.viewOrder, 0, 1)
-			delete(em.a.Ws.Editor.views, old)
+		for len(em.st().views) >= maxViewMarks && len(em.st().viewOrder) > 0 {
+			old := em.st().viewOrder[0]
+			em.st().viewOrder = slices.Delete(em.st().viewOrder, 0, 1)
+			delete(em.st().views, old)
 		}
 	}
-	em.a.Ws.Editor.views[k] = viewMark{p, first}
-	em.a.Ws.Editor.viewOrder = append(em.a.Ws.Editor.viewOrder, k)
+	em.st().views[k] = viewMark{p, first}
+	em.st().viewOrder = append(em.st().viewOrder, k)
 }
 
 // resumeView 让新开的标签回到 noteView 记下的地方；要跳去别处的（jumpIn）跳的时候不用它。
 func (em EdMod) resumeView(d *docs.Doc) {
 	k := d.Key()
-	if m, ok := em.a.Ws.Editor.views[k]; ok {
-		delete(em.a.Ws.Editor.views, k)
-		if i := slices.Index(em.a.Ws.Editor.viewOrder, k); i >= 0 {
-			em.a.Ws.Editor.viewOrder = slices.Delete(em.a.Ws.Editor.viewOrder, i, i+1)
+	if m, ok := em.st().views[k]; ok {
+		delete(em.st().views, k)
+		if i := slices.Index(em.st().viewOrder, k); i >= 0 {
+			em.st().viewOrder = slices.Delete(em.st().viewOrder, i, i+1)
 		}
 		if m.pos != (text.Pos{}) { // 光标本来就在开头：不跳，跳了第一帧会把开头露出来
 			d.JumpTo(docs.Jump{Line: m.pos.Line, Col: m.pos.Col})
@@ -293,7 +313,7 @@ func (em EdMod) reuse(k docs.Key, pin bool) *docs.Doc {
 	}
 	em.markNav()
 	em.toGroup(g)
-	d := em.a.Ws.Editor.Docs[i]
+	d := em.st().Docs[i]
 	d.Pinned = d.Pinned || pin
 	em.SelectDoc(i)
 	return d
@@ -317,7 +337,7 @@ func (em EdMod) OpenFile(r *Repo, rel string, pin bool) *docs.Doc {
 // 经过符号链接写的也认得出是哪个仓库的、是不是已经开着：同一个文件不开两份。
 func (em EdMod) OpenPath(abs string) *docs.Doc {
 	abs = filepath.Clean(abs)
-	if r, rel := em.md().linkRepo(abs); r != nil && rel != "" {
+	if r, rel := em.a.MD().linkRepo(abs); r != nil && rel != "" {
 		return em.OpenFile(r, rel, true)
 	}
 	d := docs.NewPath(em.openAs(abs))
@@ -436,7 +456,7 @@ func (em EdMod) PinTab(d *docs.Doc) {
 // KeepMine 是冲突条的"保留我的"：下次 ⌘S 直接覆盖，不再问。
 func (em EdMod) KeepMine(d *docs.Doc) {
 	d.KeepMine()
-	delete(em.a.Ws.Editor.autoAux.failed, d)
+	delete(em.st().autoAux.failed, d)
 }
 
 // Save 把标签写回磁盘（⌘S）；磁盘上的文件被别处改过就先问一声。开着保存时格式化的先在后台格式化（SaveFormatted），
@@ -445,14 +465,14 @@ func (em EdMod) Save(d *docs.Doc) {
 	if d != nil && d.EditDoc != nil { // Diff 里改的：存的是那个文件
 		d = d.EditDoc
 	}
-	if d == nil || !d.Editable() || em.lsp().SaveLater(d) || !d.Modified() { // 没改过的也先看：格式化可能正要改它
+	if d == nil || !d.Editable() || em.a.LSP().SaveLater(d) || !d.Modified() { // 没改过的也先看：格式化可能正要改它
 		return
 	}
 	if d.Kind == docs.SettingsDoc {
-		em.prefs().applySettingsDoc(d)
+		em.a.Prefs().applySettingsDoc(d)
 		return
 	}
-	em.confirmWrite(d, func() { em.lsp().SaveFormatted(d, nil) })
+	em.confirmWrite(d, func() { em.a.LSP().SaveFormatted(d, nil) })
 }
 
 // askOverwrite 是 d 在磁盘上被别的程序改过了（冲突条亮着也算）：先问一声，点"覆盖"才跑 write；返回 true 是问了，
@@ -493,13 +513,13 @@ func (em EdMod) saveAndRemove(d *docs.Doc) {
 // 并重读所属仓库的 git 状态。设置文档（全部保存、关标签时的保存走到这里）是套用设置，不写盘。
 func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 	if d.Kind == docs.SettingsDoc {
-		return em.prefs().applySettingsDoc(d)
+		return em.a.Prefs().applySettingsDoc(d)
 	}
 	n := 0
 	if tidy {
 		n = em.TidyDoc(d)
 	}
-	if err := em.hist().diskWrite(d, d.Write); err != nil {
+	if err := em.a.Hist().diskWrite(d, d.Write); err != nil {
 		if ue := (*docs.UnencodableError)(nil); errors.As(err, &ue) {
 			em.askUTF8(d, ue)
 			return err
@@ -511,7 +531,7 @@ func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 	if n > 0 {
 		em.a.Ws.Toast = i18n.Tn("已保存 %s · 整理了 %d 行", d.Title, n)
 	}
-	em.repos().refreshSaved(d)
+	em.a.Repos().refreshSaved(d)
 	return nil
 }
 
@@ -519,12 +539,12 @@ func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 // 这次没存上（WriteDoc 照样返回错误，关标签、退出那些就停下），点了"转成 UTF-8"才按 UTF-8 写。
 func (em EdMod) askUTF8(d *docs.Doc, ue *docs.UnencodableError) {
 	convert := func() {
-		if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
+		if err := em.a.Hist().diskWrite(d, d.ConvertUTF8); err != nil {
 			em.a.Fail(i18n.T("保存失败"), err)
 			return
 		}
 		em.a.Ws.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
-		em.repos().refreshSaved(d)
+		em.a.Repos().refreshSaved(d)
 	}
 	em.a.Ask(i18n.Tn("有 %d 个字 %s 写不了：转成 UTF-8 保存？", ue.N, ue.Enc.Label()),
 		i18n.T("文件会按 UTF-8 重写，git 里会显示整个文件改了；不能撤销。"), i18n.T("转成 UTF-8"),
@@ -541,12 +561,12 @@ func (em EdMod) ConvertUTF8(d *docs.Doc) {
 		msg += i18n.T("文件里有编回去和原来不一样的字节（比如单独的 0x80），这些会按读出来的字写。")
 	}
 	convert := func() {
-		if err := em.hist().diskWrite(d, d.ConvertUTF8); err != nil {
+		if err := em.a.Hist().diskWrite(d, d.ConvertUTF8); err != nil {
 			em.a.Fail(i18n.T("没能转成 UTF-8"), err)
 			return
 		}
 		em.a.Ws.Toast = i18n.Tf("%s 已转成 UTF-8", d.Title)
-		em.repos().refreshSaved(d)
+		em.a.Repos().refreshSaved(d)
 	}
 	em.a.Ask(i18n.Tf("把 %s 转成 UTF-8 保存？", d.Title), msg, i18n.T("转换"), func() {
 		// 写的是缓冲区里那份：磁盘上被别的程序改过的（冲突条亮着）和保存一样再问一声，不悄悄盖掉
@@ -628,12 +648,12 @@ func (em EdMod) DirtyDocs() int {
 // CloseDoc 关一个标签；有没保存的改动就先问（取消 / 不保存 / 保存），编辑器区的终端前台有命令在跑先问。
 // 同一个文件还开着（镜像，或者 Diff 里改着它）不问：改动还在那里。
 func (em EdMod) CloseDoc(d *docs.Doc) {
-	if r, tab := em.term().TermTabOf(d); tab != nil {
-		em.term().CloseTermTab(r, tab)
+	if r, tab := em.a.Term().TermTabOf(d); tab != nil {
+		em.a.Term().CloseTermTab(r, tab)
 		return
 	}
 	if em.losesEdits(d) {
-		em.win().ShowDialog(&CloseAsk{Doc: d})
+		em.a.Win().ShowDialog(&CloseAsk{Doc: d})
 		return
 	}
 	em.RemoveDoc(d)
@@ -649,17 +669,17 @@ func (em EdMod) release(d *docs.Doc, copies bool) {
 		em.promoteCopy(d)
 	}
 	em.handOver(d)
-	if em.a.Ws.Editor.Peek.Doc == d {
+	if em.st().Peek.Doc == d {
 		em.ClosePeek()
 	}
 	em.dropHunks(d)
-	em.ops().rebaseClosed(d)
-	em.search().stopDocSearch(d)
-	if r, tab := em.term().TermTabOf(d); tab != nil {
-		em.term().killEdTab(r, tab)
+	em.a.Ops().rebaseClosed(d)
+	em.a.Search().stopDocSearch(d)
+	if r, tab := em.a.Term().TermTabOf(d); tab != nil {
+		em.a.Term().killEdTab(r, tab)
 	}
-	em.lsp().LSPRelease(d)
-	em.lsp().RefactorClosed(d)
+	em.a.LSP().LSPRelease(d)
+	em.a.LSP().RefactorClosed(d)
 }
 
 // RemoveDoc 直接关掉标签（在哪一组都行），记下它好让 ⇧⌘T 重新打开（终端输出的快照、变基向导、替换预览、比较、终端、设置文档不记）。组里最后一个关了组就收起。
@@ -672,10 +692,10 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 	copies := em.hasCopy(d)
 	em.release(d, copies)
 	if !copies && d.Snapshot == 0 && d.Kind.Reopenable() { // 只在内存里的、编辑器区的终端关了就没了（docs.Kind 的分类）
-		em.a.Ws.Editor.closed = append(em.a.Ws.Editor.closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
+		em.st().closed = append(em.st().closed, closedDoc{kind: d.Kind, root: d.Root, rel: d.Rel, abs: d.Abs, ch: d.Change, enc: d.ForcedEnc,
 			lang: d.Lang, ind: d.Indent})
-		if len(em.a.Ws.Editor.closed) > 20 {
-			em.a.Ws.Editor.closed = em.a.Ws.Editor.closed[1:]
+		if len(em.st().closed) > 20 {
+			em.st().closed = em.st().closed[1:]
 		}
 	}
 	em.takeOut(g, d)
@@ -686,7 +706,7 @@ func (em EdMod) RemoveDoc(d *docs.Doc) {
 	if d := em.CurrentDoc(); d != nil {
 		em.visit(d.Key())
 	}
-	em.git().syncChangeSel()
+	em.a.Git().syncChangeSel()
 }
 
 // CloseCurrent 关当前标签（⌘W）；没有标签时关窗口。
@@ -706,7 +726,7 @@ func (em EdMod) closeDocs(ds []*docs.Doc, keep *docs.Doc) {
 		case d == keep:
 		case unsaved(d):
 			left++
-		case em.term().termBusy(d):
+		case em.a.Term().termBusy(d):
 			busy++
 		default:
 			em.RemoveDoc(d)
@@ -722,17 +742,17 @@ func (em EdMod) closeDocs(ds []*docs.Doc, keep *docs.Doc) {
 }
 
 // CloseOthers 关掉有键盘的这组里除 keep 之外没改过的标签；改过的、有命令在跑的终端留着并提示。keep 为 nil 就是关全部（⇧⌘W）。
-func (em EdMod) CloseOthers(keep *docs.Doc) { em.closeDocs(em.a.Ws.Editor.Docs, keep) }
+func (em EdMod) CloseOthers(keep *docs.Doc) { em.closeDocs(em.st().Docs, keep) }
 
 // CloseSaved 关掉有键盘的这组里没改过的标签（包括预览标签），改过的留着（"关闭已保存的标签"，⌥⌘W）。
 func (em EdMod) CloseSaved() {
 	n, left, busy := 0, 0, 0
-	for _, d := range slices.Clone(em.a.Ws.Editor.Docs) { // 关完这组可能收起、Editor.Docs 换成兄弟的：按拷贝数
+	for _, d := range slices.Clone(em.st().Docs) { // 关完这组可能收起、Editor.Docs 换成兄弟的：按拷贝数
 		switch {
 		case unsaved(d):
 			left++
 			continue
-		case em.term().termBusy(d):
+		case em.a.Term().termBusy(d):
 			busy++
 			continue
 		}
@@ -750,24 +770,24 @@ func (em EdMod) CloseSaved() {
 
 // MoveDoc 把标签从 from 挪到 to（拖标签）；当前标签不变。顺序按工作区记进会话。
 func (em EdMod) MoveDoc(from, to int) {
-	if from == to || from < 0 || to < 0 || from >= len(em.a.Ws.Editor.Docs) || to >= len(em.a.Ws.Editor.Docs) {
+	if from == to || from < 0 || to < 0 || from >= len(em.st().Docs) || to >= len(em.st().Docs) {
 		return
 	}
 	cur := em.CurrentDoc()
-	d := em.a.Ws.Editor.Docs[from]
-	em.a.Ws.Editor.Docs = slices.Insert(slices.Delete(em.a.Ws.Editor.Docs, from, from+1), to, d)
-	em.a.Ws.Editor.Sel = slices.Index(em.a.Ws.Editor.Docs, cur)
+	d := em.st().Docs[from]
+	em.st().Docs = slices.Insert(slices.Delete(em.st().Docs, from, from+1), to, d)
+	em.st().Sel = slices.Index(em.st().Docs, cur)
 	em.a.MarkDirty()
 }
 
 // CanReopen 是有没有关掉的标签可以重新打开。
-func (em EdMod) CanReopen() bool { return len(em.a.Ws.Editor.closed) > 0 }
+func (em EdMod) CanReopen() bool { return len(em.st().closed) > 0 }
 
 // ReopenClosed 重新打开最近关掉的标签（⇧⌘T）；所属仓库不在列表里了就跳过它。
 func (em EdMod) ReopenClosed() {
-	for len(em.a.Ws.Editor.closed) > 0 {
-		c := em.a.Ws.Editor.closed[len(em.a.Ws.Editor.closed)-1]
-		em.a.Ws.Editor.closed = em.a.Ws.Editor.closed[:len(em.a.Ws.Editor.closed)-1]
+	for len(em.st().closed) > 0 {
+		c := em.st().closed[len(em.st().closed)-1]
+		em.st().closed = em.st().closed[:len(em.st().closed)-1]
 		r := em.a.RepoFor(c.root)
 		var d *docs.Doc
 		switch {
@@ -793,7 +813,7 @@ func (em EdMod) ReopenClosed() {
 // 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）也换。别的窗口里也开着这个仓库的，那里的标签一样：
 // 不跟的话停在没有了的路径上，一存盘又把旧文件建出来。
 func (em EdMod) filesMoved(r *Repo, from, to string) {
-	for _, o := range em.space().peers() {
+	for _, o := range em.a.Space().peers() {
 		o.Ed().followMove(r.Root, from, to)
 		if o != em.a {
 			o.MarkDirty()
@@ -810,7 +830,7 @@ func (em EdMod) followMove(root, from, to string) {
 		}
 	}
 	em.sidePreviewsMoved()
-	closed := em.a.Ws.Editor.closed
+	closed := em.st().closed
 	for i, c := range closed {
 		if c.kind == docs.File && c.root == root && files.Under(c.rel, from) {
 			closed[i].rel = to + c.rel[len(from):]
@@ -1048,110 +1068,5 @@ func listsLocation(d *docs.Doc) bool {
 	return true
 }
 
-// EdMod 是编辑器模块：标签、编辑器组、镜像、就地卡、自动保存（129 个方法，原来挂在 App 上）。零值不能用：从 App.Ed() 拿。
-type EdMod struct{ a *App }
-
-// Ed 是编辑器模块：标签、编辑器组、镜像、就地卡、自动保存。
-func (a *App) Ed() EdMod { return EdMod{a} }
-
-// 编辑器模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// edGitDeps 是编辑器模块用的Git 栏模块方法。
-type edGitDeps interface {
-	syncChangeSel()
-}
-
-func (em EdMod) git() edGitDeps { return em.a.Git() }
-
-// edHistDeps 是编辑器模块用的历史模块方法。
-type edHistDeps interface {
-	diskWrite(d *docs.Doc, write func() error) error
-}
-
-func (em EdMod) hist() edHistDeps { return em.a.Hist() }
-
-// edLSPDeps 是编辑器模块用的语言服务模块方法。
-type edLSPDeps interface {
-	LSPRelease(d *docs.Doc)
-	RefactorClosed(d *docs.Doc)
-	SaveFormatted(d *docs.Doc, done func(error))
-	SaveLater(d *docs.Doc) bool
-}
-
-func (em EdMod) lsp() edLSPDeps { return em.a.LSP() }
-
-// edMDDeps 是编辑器模块用的 Markdown 模块方法。
-type edMDDeps interface {
-	linkRepo(p string) (*Repo, string)
-}
-
-func (em EdMod) md() edMDDeps { return em.a.MD() }
-
-// edOpsDeps 是编辑器模块用的Git 操作模块方法。
-type edOpsDeps interface {
-	rebaseClosed(d *docs.Doc)
-	stagePatch(r *Repo, label, patch, note string, check func(ctx context.Context, root string) error)
-}
-
-func (em EdMod) ops() edOpsDeps { return em.a.Ops() }
-
-// edPaletteDeps 是编辑器模块用的命令面板模块方法。
-type edPaletteDeps interface {
-	noteRecent(d *docs.Doc)
-}
-
-func (em EdMod) palette() edPaletteDeps { return em.a.Palette() }
-
-// edPrefsDeps 是编辑器模块用的设置模块方法。
-type edPrefsDeps interface {
-	SettingsChanged()
-	applySettingsDoc(d *docs.Doc) error
-	editorBindings() []text.Binding
-}
-
-func (em EdMod) prefs() edPrefsDeps { return em.a.Prefs() }
-
 // EditorBindings 是文件标签编辑器改过键的编辑器命令（菜单上显示的键先看它）。
-func (em EdMod) EditorBindings() []text.Binding { return em.prefs().editorBindings() }
-
-// edReposDeps 是编辑器模块用的仓库模块方法。
-type edReposDeps interface {
-	refreshSaved(d *docs.Doc)
-}
-
-func (em EdMod) repos() edReposDeps { return em.a.Repos() }
-
-// edSearchDeps 是编辑器模块用的搜索模块方法。
-type edSearchDeps interface {
-	stopDocSearch(d *docs.Doc)
-}
-
-func (em EdMod) search() edSearchDeps { return em.a.Search() }
-
-// edSpaceDeps 是编辑器模块用的工作区模块方法。
-type edSpaceDeps interface {
-	peers() []*App
-}
-
-func (em EdMod) space() edSpaceDeps { return em.a.Space() }
-
-// edTermDeps 是编辑器模块用的终端模块方法。
-type edTermDeps interface {
-	CloseTermTab(r *Repo, tab *TermTab)
-	TermTabOf(d *docs.Doc) (*Repo, *TermTab)
-	killEdTab(r *Repo, tab *TermTab)
-	restoreTermDoc(t workspace.Tab) *docs.Doc
-	settleEdTerms()
-	termBusy(d *docs.Doc) bool
-}
-
-func (em EdMod) term() edTermDeps { return em.a.Term() }
-
-// edWinDeps 是编辑器模块用的窗口模块方法。
-type edWinDeps interface {
-	RequestFocus(to FocusTarget)
-	ShowDialog(d Dialog)
-	showEditor()
-}
-
-func (em EdMod) win() edWinDeps { return em.a.Win() }
+func (em EdMod) EditorBindings() []text.Binding { return em.a.Prefs().editorBindings() }

@@ -176,9 +176,9 @@ func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, out string, err error, lo
 		om.a.Fail(i18n.Tf("%s完成，没提交的改动放回时有冲突", o.Label),
 			humanErr(i18n.T("同一处两边都改了，文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在贮藏里（autostash），解决完可以删掉它。")))
 	}
-	om.repos().RefreshRepo(r, WhyOp)
+	om.a.Repos().RefreshRepo(r, WhyOp)
 	om.nextOp(r)
-	om.space().writesStopped()
+	om.a.Space().writesStopped()
 }
 
 // autostashKept 是 out 里 git 说 --autostash 贮藏的改动放回时有冲突、留在贮藏里了。命令本身成功了（退出码是 0），
@@ -242,7 +242,7 @@ func (om OpsMod) WritesRunning() []string {
 	for _, cl := range om.a.Ws.Net.Clones {
 		ops = append(ops, i18n.Tf("克隆 %s", cl.Name))
 	}
-	if s := om.search().replacing(); s != "" { // 不取消：写了一半的文件没法撤销，等它写完（几秒）
+	if s := om.a.Search().replacing(); s != "" { // 不取消：写了一半的文件没法撤销，等它写完（几秒）
 		ops = append(ops, s)
 	}
 	return ops

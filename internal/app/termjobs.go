@@ -29,10 +29,10 @@ import (
 
 // pollPids 在后台找排队的格的 shell 的进程号，最多找 3 秒。
 func (tm TermMod) pollPids() {
-	if tm.a.Ws.Term.pidPolling || tm.a.W.Update == nil {
+	if tm.st().pidPolling || tm.a.W.Update == nil {
 		return
 	}
-	tm.a.Ws.Term.pidPolling = true
+	tm.st().pidPolling = true
 	var done atomic.Bool
 	ws := wsScope(tm.a)
 	ctx := ws.Ctx
@@ -61,7 +61,7 @@ func (tm TermMod) pollPids() {
 				}
 				if tm.claimPids(kids) || last {
 					done.Store(true)
-					tm.a.Ws.Term.pidPolling = false
+					tm.st().pidPolling = false
 				}
 			})
 		}

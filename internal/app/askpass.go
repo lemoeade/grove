@@ -111,7 +111,7 @@ func (om OpsMod) askDone(o *askOwner) {
 	asks.mu.Lock()
 	delete(asks.owners, o.id)
 	asks.mu.Unlock()
-	om.win().dismissIf(func(d Dialog) bool {
+	om.a.Win().dismissIf(func(d Dialog) bool {
 		if q, ok := d.(*CredReq); ok && q.owner == o {
 			q.cancel()
 			return true
@@ -222,7 +222,7 @@ func (om OpsMod) credAsk(o *askOwner, text string, reply func(askpass.Reply)) {
 			}
 		}
 	}
-	om.win().ShowDialog(&CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
+	om.a.Win().ShowDialog(&CredReq{Prompt: p, Repo: o.name, User: p.User, owner: o, reply: reply})
 }
 
 // Cred 是最前面（最早来的）那个凭据框，没有为 nil；排在它后面的等它答完（Dialogs 只露它）。
@@ -246,7 +246,7 @@ func (om OpsMod) AnswerCred(ok bool) {
 			q.owner.canceled = true
 		}
 		q.Pass, q.Answer = "", ""
-		om.win().Dismiss(q)
+		om.a.Win().Dismiss(q)
 		if fn != nil {
 			fn(askpass.Reply{})
 		}
@@ -268,7 +268,7 @@ func (om OpsMod) AnswerCred(ok bool) {
 		text = q.Answer
 	}
 	q.Pass, q.Answer = "", ""
-	om.win().Dismiss(q)
+	om.a.Win().Dismiss(q)
 	if fn != nil {
 		fn(askpass.Reply{OK: true, Text: text})
 	}

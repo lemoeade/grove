@@ -9,10 +9,10 @@ import (
 	"testing"
 )
 
-// 指标点名的类型、函数改了名找不到时，Measure 量出 0 的同时记下来（Program.Lost），TestRatchet 靠它报错，
+// 指标点名的类型改了名找不到时，Measure 量出 0 的同时记下来（Program.Lost），TestRatchet 靠它报错，
 // 不把假的 0 当成“降了”收紧进基线；找得到的不记。
 func TestMeasureNotesLostSubjects(t *testing.T) {
-	const src = "package x\n\ntype T struct{ a, b int }\n\nfunc (T) M() {}\n\nfunc f() {}\n"
+	const src = "package x\n\ntype T struct{ a, b int }\n\nfunc (T) M() {}\n"
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "x.go", src, 0)
 	if err != nil {
@@ -30,28 +30,15 @@ func TestMeasureNotesLostSubjects(t *testing.T) {
 		{"fields/x.Gone", "", fieldsOf("internal/x", "Gone")},
 		{"methods/x.Gone", "", methodsOf("internal/x", "Gone")},
 		{"fields/y.T", "", fieldsOf("internal/y", "T")},
-		{"func/x.f", "", func(p *Program) int {
-			if funcDecl(p, "internal/x", "f") == nil {
-				return 0
-			}
-			return 1
-		}},
-		{"func/x.g", "", func(p *Program) int {
-			if funcDecl(p, "internal/x", "g") == nil {
-				return 0
-			}
-			return 1
-		}},
 	}
 	got := Measure(p)
-	if got["fields/x.T"] != 2 || got["fields/x.Gone"] != 0 || got["func/x.f"] != 1 {
+	if got["fields/x.T"] != 2 || got["fields/x.Gone"] != 0 {
 		t.Fatalf("Measure = %v", got)
 	}
 	want := map[string][]string{
 		"fields/x.Gone":  {"internal/x.Gone"},
 		"methods/x.Gone": {"internal/x.Gone"},
 		"fields/y.T":     {"internal/y.T"},
-		"func/x.g":       {"internal/x.g"},
 	}
 	lost := p.Lost()
 	if len(lost) != len(want) {

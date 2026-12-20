@@ -27,7 +27,7 @@ type repoLoad struct {
 	stamp    string     // 上次认任务时那几个文件的戳
 	prev     git.Status // 只问 paths 时在它上面改
 	paths    []string   // 只问这几个路径的状态；空是整个仓库
-	tree     reposTreeFilesDeps
+	tree     TreeMod
 	inc      *treeDiff // 文件树只看变了的地方；nil 是没在读文件树或要整棵读
 }
 
@@ -46,7 +46,7 @@ type repoRead struct {
 // planLoad 定下这次读什么（主线程），拿走攒着的变化提示。
 func (rm ReposMod) planLoad(r *Repo, why string) *repoLoad {
 	ld := &repoLoad{rm: rm, r: r, why: why, at: time.Now(), limit: rm.a.W.Proc.RepoReadTimeout,
-		extra: !filesOnly(why) || !r.Loaded || r.Plain, wasPlain: r.Plain, stamp: r.TaskStamp(), tree: rm.treeFiles()}
+		extra: !filesOnly(why) || !r.Loaded || r.Plain, wasPlain: r.Plain, stamp: r.TaskStamp(), tree: rm.a.Tree()}
 	hints := r.TakeHints()
 	if f := FilesOf(r); f.Loaded || f.Loading {
 		ld.inc = ld.tree.startTreeDiff(r, hints)

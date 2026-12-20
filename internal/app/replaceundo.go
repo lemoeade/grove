@@ -58,7 +58,7 @@ func (s *SearchState) noteUndo(results []replaced) (big bool) {
 
 // noteRefactor 在语言服务器的一次重构写了盘之后记下能撤销的。
 func (sm SearchMod) noteRefactor(files []undoFile, open int) (big bool) {
-	return sm.a.Ws.Search.remember(&replaceUndo{at: time.Now(), files: files, open: open, refactor: true})
+	return sm.st().remember(&replaceUndo{at: time.Now(), files: files, open: open, refactor: true})
 }
 
 // remember 用 u 盖掉上一次能撤销的；没有文件写过盘（只改了缓冲区）的清掉。原文件合计超过 MaxUndoReplace 的也清掉，
@@ -95,7 +95,7 @@ func (s *SearchState) UndoReplaceTip() string {
 
 // UndoReplace 问过之后撤销上次替换：直接写了盘的文件写回替换前的内容。
 func (sm SearchMod) UndoReplace() {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	u := s.lastReplace
 	if u == nil || s.replaceRun != nil {
 		return
@@ -113,7 +113,7 @@ func (sm SearchMod) UndoReplace() {
 		msg += i18n.T("。替换之后又改过的文件不动。")
 	}
 	sm.a.Ask(title, msg, i18n.T("撤销"), func() {
-		if sm.a.Ws.Search.lastReplace != u || sm.a.Ws.Search.replaceRun != nil {
+		if sm.st().lastReplace != u || sm.st().replaceRun != nil {
 			sm.a.Ws.Toast = i18n.T("问的时候又替换或重构了一次，没有撤销")
 			return
 		}
@@ -123,7 +123,7 @@ func (sm SearchMod) UndoReplace() {
 
 // undoReplace 写回 u 里还是替换完那个样子的文件，刷新这些仓库，结果里重搜这些文件（不在结果里了的插回去）。
 func (sm SearchMod) undoReplace(u *replaceUndo) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if s.replaceRun != nil {
 		return
 	}
@@ -156,7 +156,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 		}
 		write := func() error { return files.WriteAtomicNoSync(real, f.before, f.mode) }
 		if u.refactor { // 重构写进去的那份记过本地历史；写回的这份也记一条
-			err = sm.hist().recorded(f.abs(), history.WhyRefactor, write)
+			err = sm.a.Hist().recorded(f.abs(), history.WhyRefactor, write)
 		} else {
 			err = write()
 		}
@@ -220,7 +220,7 @@ func (f *undoFile) untouched() (real string, err error) {
 func (sm SearchMod) reportUndo(refactor bool, logs *fileLogs, restored, changed int) {
 	for _, l := range logs.repos {
 		if l.n > 0 {
-			sm.repos().RefreshRepo(l.repo, WhyFileOp)
+			sm.a.Repos().RefreshRepo(l.repo, WhyFileOp)
 		}
 		title := i18n.Tn("撤销替换：写回 %d 个文件", l.n)
 		if refactor {
@@ -263,7 +263,7 @@ func (sm SearchMod) openDocModified(root, rel string) bool {
 // spliceBack 同 splice，结果里没有了的文件（替换之后没有配上的、撤销后又配上了）按仓库的顺序和路径插回去，
 // 和搜出来的顺序一样；排除了的几处 (line, col) 配不上了就丢掉；超过上限的截掉。
 func (sm SearchMod) spliceBack(fresh map[fileKey][]search.Match) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	in := map[fileKey]bool{}
 	for _, m := range s.Res.Matches {
 		in[fileKey{m.Root, m.Path}] = true

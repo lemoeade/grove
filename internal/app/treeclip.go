@@ -23,7 +23,7 @@ import (
 
 // CopyChosen 是文件树里的 ⌘C：复制选中的文件 / 目录（CopyRows）。
 func (tr TreeMod) CopyChosen() {
-	if tr.a.Ws.Tree.Edit == nil {
+	if tr.st().Edit == nil {
 		tr.CopyRows(tr.ChosenRows())
 	}
 }
@@ -45,10 +45,10 @@ func (tr TreeMod) CopyRows(rows []TreeRow) {
 
 // PasteChosen 是文件树里的 ⌘V：粘贴到光标那行（PasteDir），没有光标时粘贴到当前仓库的根。
 func (tr TreeMod) PasteChosen() {
-	if tr.a.Ws.Tree.Edit != nil {
+	if tr.st().Edit != nil {
 		return
 	}
-	if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
+	if row, ok := tr.TreeRowAt(tr.st().Sel); ok && row.Note == "" && !row.Edit {
 		tr.PasteInto(row.Repo, PasteDir(row))
 	} else if r := tr.a.Ws.Current(); r != nil {
 		tr.PasteInto(r, "")
@@ -79,7 +79,7 @@ func (tr TreeMod) PasteInto(r *Repo, dir string) {
 
 // DuplicateChosen 是文件树里的 ⌘D：选中的各自在旁边复制一份（DuplicateRows）。
 func (tr TreeMod) DuplicateChosen() {
-	if tr.a.Ws.Tree.Edit == nil {
+	if tr.st().Edit == nil {
 		tr.DuplicateRows(tr.ChosenRows())
 	}
 }
@@ -172,7 +172,7 @@ func (tr TreeMod) IgnoreRows(rows []TreeRow) {
 		}
 		tr.a.Log(r, i18n.Tf("添加到 .gitignore：%s", what), "", false)
 		tr.LoadFiles(r) // 被忽略的行重新算
-		tr.repos().RefreshRepo(r, WhyOp)
+		tr.a.Repos().RefreshRepo(r, WhyOp)
 	}
 }
 
@@ -235,7 +235,7 @@ func (tr TreeMod) CollapseOtherRepos(r *Repo) {
 	for _, o := range tr.a.Ws.Repos {
 		TreeOf(o).Expanded = o == r
 	}
-	tr.a.Ws.Tree.cache.ver++
+	tr.st().cache.ver++
 	tr.EnsureFiles(r)
 }
 
@@ -250,7 +250,7 @@ func (tr TreeMod) ExpandChanged(r *Repo) {
 			FilesOf(r).Reveal(strings.TrimSuffix(ch.Path, "/"))
 		}
 	}
-	tr.a.Ws.Tree.cache.ver++
+	tr.st().cache.ver++
 }
 
 // ExpandAllChanged 是文件树空白处的"展开所有仓库有改动的目录"：有改动的仓库都 ExpandChanged，没改动的不动。
@@ -296,12 +296,12 @@ func (tr TreeMod) RowTip(row TreeRow) string {
 			return tr.dirTip(r, row.Path, n) // 自己有缓存：算好了要换掉"正在算…"
 		}
 	}
-	old, ok := tr.a.Ws.Tree.rowTips[k]
+	old, ok := tr.st().rowTips[k]
 	if ok && old.at.Equal(r.LoadedAt) && old.ver == FilesOf(r).Version {
 		return old.text
 	}
-	if tr.a.Ws.Tree.rowTips == nil || len(tr.a.Ws.Tree.rowTips) > 500 {
-		tr.a.Ws.Tree.rowTips = map[FileKey]rowTip{}
+	if tr.st().rowTips == nil || len(tr.st().rowTips) > 500 {
+		tr.st().rowTips = map[FileKey]rowTip{}
 	}
 	t := rowTip{at: r.LoadedAt, ver: FilesOf(r).Version, stat: old.stat}
 	t.text = rowTipText(r, row, t.stat)
@@ -312,16 +312,16 @@ func (tr TreeMod) RowTip(row TreeRow) string {
 		core.Go(wsScope(tr.a), func(context.Context) (string, error) {
 			return statTip(abs), nil
 		}, func(stat string, _ error) {
-			cur, ok := tr.a.Ws.Tree.rowTips[k]
+			cur, ok := tr.st().rowTips[k]
 			if !ok || !cur.busy || !cur.at.Equal(t.at) || cur.ver != t.ver {
 				return // 又刷新过：新的那次自己会取
 			}
 			cur.stat, cur.busy = stat, false
 			cur.text = rowTipText(r, row, stat)
-			tr.a.Ws.Tree.rowTips[k] = cur
+			tr.st().rowTips[k] = cur
 		})
 	}
-	tr.a.Ws.Tree.rowTips[k] = t
+	tr.st().rowTips[k] = t
 	return t.text
 }
 
@@ -429,7 +429,7 @@ func codeWord(code byte) string {
 func (tr TreeMod) ChooseAllTree() {
 	for _, row := range tr.TreeRows() {
 		if row.Note == "" && !row.Edit {
-			tr.a.Ws.Tree.Chosen.Add(row.Key())
+			tr.st().Chosen.Add(row.Key())
 		}
 	}
 }

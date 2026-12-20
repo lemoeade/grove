@@ -71,7 +71,7 @@ func (tr TreeMod) LoadFiles(r *Repo) {
 		took := time.Since(t0)
 		up(func() {
 			FilesOf(r).SetEmpty(ld.gen, dirs)
-			tr.repos().readyStep(r, readyEmpty, took)
+			tr.a.Repos().readyStep(r, readyEmpty, took)
 		})
 	})
 }
@@ -81,8 +81,8 @@ func (tr TreeMod) planFiles(r *Repo) *treeLoad {
 	ld := &treeLoad{tr: tr, r: r, gen: FilesOf(r).Start(), plain: r.Plain, nested: r.Wt.Nested(),
 		showIgnored: tr.a.W.Shared.Settings.ShowIgnored, base: tr.excludeBase(), extra: maps.Clone(FilesOf(r).Extra),
 		ls: tr.a.W.Proc.LsFiles, maxScan: files.MaxEmptyScan}
-	tr.a.Ws.Tree.ignoredOn = ld.showIgnored
-	tr.repos().readyAsk(r, readyTree)
+	tr.st().ignoredOn = ld.showIgnored
+	tr.a.Repos().readyAsk(r, readyTree)
 	return ld
 }
 
@@ -159,7 +159,7 @@ func (ld *treeLoad) empty(rd *treeRead) []string {
 // apply 把读到的贴上去（主线程），再做等着文件列表的事；scan 是空目录还在后面找。
 func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 	tr, r := ld.tr, ld.r
-	f, st := FilesOf(r), &tr.a.Ws.Tree
+	f, st := FilesOf(r), tr.st()
 	old, had := f.Paths, f.Loaded && f.Err == nil
 	if !f.Done(ld.gen, rd.list, err) {
 		return
@@ -169,13 +169,13 @@ func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 		rt := TreeOf(r)
 		rt.exclude, rt.excludeKey, rt.Excluded = rd.exclude, rd.excludeKey, rd.hidden
 		if had {
-			tr.lsp().LSPFilesListed(r, old, f.Paths)
+			tr.a.LSP().LSPFilesListed(r, old, f.Paths)
 		}
 	}
 	if st.Edit != nil && st.Edit.Repo == r {
 		tr.selectEditRow() // 输入框是在文件列表读到之前开的
 	}
-	tr.lsp().FilesLoaded() // 跳到定义在等文件列表
+	tr.a.LSP().FilesLoaded() // 跳到定义在等文件列表
 	if q := st.revealLater; q != nil && q.repo == r {
 		st.revealLater = nil
 		switch {
@@ -185,5 +185,5 @@ func (ld *treeLoad) apply(rd *treeRead, err error, scan bool) {
 			tr.revealIn(r, q.rel, true)
 		}
 	}
-	tr.repos().readyTreeDone(r, rd.took, f.Count, rd.hidden, scan)
+	tr.a.Repos().readyTreeDone(r, rd.took, f.Count, rd.hidden, scan)
 }

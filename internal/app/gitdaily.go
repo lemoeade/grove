@@ -290,7 +290,7 @@ func (om OpsMod) UndoCommit(r *Repo) {
 			}
 			return nil
 		}
-		om.runChecked(r, i18n.T("撤销上次提交"), check, func(string) { om.git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
+		om.runChecked(r, i18n.T("撤销上次提交"), check, func(string) { om.a.Git().refillCommit(r, msg) }, "reset", "-q", "--soft", "HEAD~1")
 	}
 	if r.Extra.HeadPushed() {
 		om.a.AskDanger(om.a.inRepo(r, i18n.T("撤销已经推送过的提交？")), i18n.T("这个提交已经推送过，撤销后要强制推送。改动留在暂存区，提交信息回到提交框。"),

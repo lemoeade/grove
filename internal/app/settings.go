@@ -8,28 +8,34 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
+// PrefsMod 是设置模块：设置、settings.json、自定义快捷键。零值不能用：从 App.Prefs() 拿。
+type PrefsMod struct{ a *App }
+
+// Prefs 是设置模块：设置、settings.json、自定义快捷键。
+func (a *App) Prefs() PrefsMod { return PrefsMod{a} }
+
 // 这个文件是设置（⌘, 的设置窗口）怎么生效。设置窗口每改一项调 SettingsChanged：外观和语言马上换，
 // 已经开着的终端换字体、配色和选中即复制（shell、回滚大小、光标闪烁、⌥ 作 Meta 和后台运行新开的终端才用），编辑器的选项每帧从设置里读
 // （EditorOptions），拉取方式、提交后推送、作者在下次操作时用，自动保存见 AutoSaveTick。
 
 // SettingsChanged 在设置改了之后调：抄给别的窗口，套到界面和每个窗口的终端上，存进 state.json，窗口都重画。
 func (ps PrefsMod) SettingsChanged() {
-	for _, o := range ps.space().peers() {
+	for _, o := range ps.a.Space().peers() {
 		o.W.Shared.Settings = ps.a.W.Shared.Settings
 	}
 	ps.ApplySettings()
-	for _, o := range ps.space().peers() {
-		o.Prefs().tree().rowsChanged() // 合并目录的开关
-		o.Prefs().tree().reloadIgnored()
-		o.Prefs().tree().reloadExclude()
-		o.Prefs().hist().dropInlineBlames()
-		o.Prefs().git().syncShownGroups()
-		o.Prefs().term().applyLook()
+	for _, o := range ps.a.Space().peers() {
+		o.Tree().rowsChanged() // 合并目录的开关
+		o.Tree().reloadIgnored()
+		o.Tree().reloadExclude()
+		o.Hist().dropInlineBlames()
+		o.Git().syncShownGroups()
+		o.Term().applyLook()
 		o.Prefs().syncSettingsDocs()
-		o.Prefs().lsp().LSPCheckSettings() // 语言服务器的开关、命令、空闲时长（langclient）
+		o.LSP().LSPCheckSettings() // 语言服务器的开关、命令、空闲时长（langclient）
 	}
 	ps.a.MarkDirty()
-	for _, o := range ps.space().peers() {
+	for _, o := range ps.a.Space().peers() {
 		o.W.Update(func() {})
 	}
 }
@@ -47,7 +53,7 @@ func (ps PrefsMod) TermFont() terminal.Font {
 	s := &ps.a.W.Shared.Settings
 	f := terminal.Font{Family: s.TermFont, Size: s.TermSize, LineHeight: 1.1}
 	if f.Family == "" {
-		f.Family = ps.md().EditorFont().Family
+		f.Family = ps.a.MD().EditorFont().Family
 	}
 	if f.Size == 0 {
 		f.Size = 12.5
@@ -116,8 +122,8 @@ func (ps PrefsMod) copyOnSelect() terminal.CopyOnSelect {
 func (ps PrefsMod) TermDaemonChanged() {
 	on := ps.a.W.Shared.Settings.TermDaemon
 	other := 0
-	for _, o := range ps.space().peers() {
-		other += o.Prefs().term().otherDaemonPanes(on)
+	for _, o := range ps.a.Space().peers() {
+		other += o.Term().otherDaemonPanes(on)
 	}
 	switch {
 	case other == 0:
@@ -152,11 +158,11 @@ func (ps PrefsMod) commitArgs(msg string) []string {
 // OnBlur 在窗口切走时调：存标签和展开状态，自动保存是"切走时"就保存改过的文件。
 func (ps PrefsMod) OnBlur() {
 	ps.a.MarkDirty()
-	ps.term().noteTermDirsLater()
+	ps.a.Term().noteTermDirsLater()
 	if ps.a.W.Shared.Settings.AutoSave == "blur" {
-		for _, d := range ps.ed().LiveDocs() {
+		for _, d := range ps.a.Ed().LiveDocs() {
 			if canAutoSave(d) {
-				ps.ed().autoWrite(d, true)
+				ps.a.Ed().autoWrite(d, true)
 			}
 		}
 	}

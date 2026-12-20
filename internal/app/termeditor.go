@@ -19,7 +19,7 @@ func (tm TermMod) NewEditorTerminal(r *Repo) {
 	tab := tm.newTermTab(r, "", "")
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
-	tm.ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
+	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -35,11 +35,11 @@ func (tm TermMod) MoveTermToEditor(r *Repo, tab *TermTab) {
 		TermsOf(r).Sel = max(TermsOf(r).Sel-1, 0)
 	}
 	if tm.TermRenaming(tab) != nil {
-		tm.a.Ws.Term.Rename = nil
+		tm.st().Rename = nil
 	}
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
-	tm.ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
+	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -53,9 +53,9 @@ func (tm TermMod) MoveTermToBottom(d *docs.Doc) {
 	TermsOf(r).Ed = slices.DeleteFunc(TermsOf(r).Ed, func(t *TermTab) bool { return t == tab })
 	tab.InEditor = false
 	if tm.TermRenaming(tab) != nil {
-		tm.a.Ws.Term.Rename = nil
+		tm.st().Rename = nil
 	}
-	tm.ed().RemoveDoc(d) // 已经不在 EdTerms 里了：只关标签
+	tm.a.Ed().RemoveDoc(d) // 已经不在 EdTerms 里了：只关标签
 	TermsOf(r).Tabs = append(TermsOf(r).Tabs, tab)
 	TermsOf(r).Sel = len(TermsOf(r).Tabs) - 1
 	tm.showTerm(r)
@@ -71,8 +71,8 @@ func (tm TermMod) TermTabOf(d *docs.Doc) (*Repo, *TermTab) {
 		return nil, nil
 	}
 	r := tm.a.RepoFor(d.Root)
-	if r == nil && tm.a.Ws.Term.home != nil && tm.a.Ws.Term.home.Root == d.Root { // 空工作区时开的（家目录的终端不记进会话）
-		r = tm.a.Ws.Term.home
+	if r == nil && tm.st().home != nil && tm.st().home.Root == d.Root { // 空工作区时开的（家目录的终端不记进会话）
+		r = tm.st().home
 	}
 	if r == nil {
 		return nil, nil
@@ -87,7 +87,7 @@ func (tm TermMod) TermTabOf(d *docs.Doc) (*Repo, *TermTab) {
 
 // termDocOf 是编辑器区终端标签 tab 的标签；没有为 nil。
 func (tm TermMod) termDocOf(r *Repo, tab *TermTab) *docs.Doc {
-	for _, d := range tm.ed().AllDocs() {
+	for _, d := range tm.a.Ed().AllDocs() {
 		if isEdTerm(d) && d.Root == r.Root && d.TermNum == tab.Num {
 			return d
 		}
@@ -108,7 +108,7 @@ func (tm TermMod) syncTermDoc(r *Repo, tab *TermTab) {
 // closeEdTab 关掉编辑器区的终端标签（不问）：连它的标签一起。
 func (tm TermMod) closeEdTab(r *Repo, tab *TermTab) {
 	if d := tm.termDocOf(r, tab); d != nil {
-		tm.ed().RemoveDoc(d) // RemoveDoc 再 killEdTab
+		tm.a.Ed().RemoveDoc(d) // RemoveDoc 再 killEdTab
 		return
 	}
 	tm.killEdTab(r, tab)
@@ -125,13 +125,13 @@ func (tm TermMod) killEdTab(r *Repo, tab *TermTab) {
 		tm.killPane(p)
 	}
 	if tm.TermRenaming(tab) != nil {
-		tm.a.Ws.Term.Rename = nil
+		tm.st().Rename = nil
 	}
-	if tm.a.Ws.Term.edTab == tab {
-		tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = nil, nil
+	if tm.st().edTab == tab {
+		tm.st().edTab, tm.st().edRepo = nil, nil
 	}
-	if tm.win().focusingTerm(tab) {
-		tm.win().DropFocus(FocusTerminal)
+	if tm.a.Win().focusingTerm(tab) {
+		tm.a.Win().DropFocus(FocusTerminal)
 	}
 	tm.a.MarkDirty()
 }
@@ -168,7 +168,7 @@ func (tm TermMod) restoreTermDoc(t workspace.Tab) *docs.Doc {
 		if tab.saved == t.TermNum {
 			tab.saved = 0
 			d := docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab))
-			tm.ed().addDoc(d, true)
+			tm.a.Ed().addDoc(d, true)
 			return d
 		}
 	}

@@ -42,7 +42,7 @@ func (wi WinMod) ToggleArea(area *bool) {
 	}
 	if area == &wi.a.W.Lay.RightBar && *area {
 		if r := wi.a.Ws.Current(); r != nil {
-			wi.hist().EnsureHistory(r)
+			wi.a.Hist().EnsureHistory(r)
 		}
 	}
 	wi.a.MarkDirty()

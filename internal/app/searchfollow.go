@@ -19,7 +19,7 @@ const FollowDelay = 300 * time.Millisecond
 // SearchFilesChanged 是仓库 r 里 dirs 底下（仓库内路径，文件或目录；full 是整个仓库）的文件变了：
 // 结果里有的这些文件记下来，FollowDelay 后重搜。正在搜、出错了、还没搜的不管（搜完的就是新的）。
 func (sm SearchMod) SearchFilesChanged(r *Repo, dirs []string, full bool) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if !s.Done || s.Running || s.matcher == nil || s.Res.Err != nil {
 		return
 	}
@@ -40,7 +40,7 @@ func (sm SearchMod) SearchFilesChanged(r *Repo, dirs []string, full bool) {
 
 // followLater 在记了要重搜的文件、又没有在等或在读的时候起一个 FollowDelay 的定时器。
 func (sm SearchMod) followLater() {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if len(s.follow) == 0 || s.followTimer != nil || s.following {
 		return
 	}
@@ -65,7 +65,7 @@ func (s *SearchState) stopFollow() {
 
 // followSearch 在后台重读重搜记下的文件，读完回主线程 searchFollowed。
 func (sm SearchMod) followSearch(gen int) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if !s.gen.Is(gen) {
 		return
 	}
@@ -102,7 +102,7 @@ func (sm SearchMod) followSearch(gen int) {
 // searchFollowed 把重搜的结果换进来：和原来一样的文件不动（不然 ver 变了，问着的"全部替换？"会作废）；
 // 读的时候结果或排除变了（替换了、排除了）就按现在的样子再读一次。排除了的几处 (line, col) 还配得上就留着。
 func (sm SearchMod) searchFollowed(gen, ver int, fresh map[fileKey][]search.Match) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if !s.gen.Is(gen) {
 		return
 	}

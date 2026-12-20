@@ -46,18 +46,18 @@ func (gm GitMod) setDirOpen(r *Repo, dir string, open bool) {
 
 // stopOnDir 让 Git 栏的选中停在仓库 r 的未跟踪目录 dir 那一行；换了标签就跟着标签走（同停在贮藏上）。
 func (gm GitMod) stopOnDir(r *Repo, dir string) {
-	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.multi = "", "", false
-	gm.a.Ws.Git.dir, gm.a.Ws.Git.dirDoc = ChangeKey{r.Root, RowChange, git.Untracked, dir}, gm.ed().CurrentDoc()
+	gm.st().wt, gm.st().stash, gm.st().multi = "", "", false
+	gm.st().dir, gm.st().dirDoc = ChangeKey{r.Root, RowChange, git.Untracked, dir}, gm.a.Ed().CurrentDoc()
 	gm.syncChangeSel()
 }
 
 // FoldGitDir 是 Git 栏里的 ← →：选中停在未跟踪目录上时收起 / 展开它；停在展开的目录里的文件上时 ← 回到目录那行。
 func (gm GitMod) FoldGitDir(open bool) {
 	rows := gm.GitRows()
-	if gm.a.Ws.Git.Sel < 0 || gm.a.Ws.Git.Sel >= len(rows) {
+	if gm.st().Sel < 0 || gm.st().Sel >= len(rows) {
 		return
 	}
-	switch cr := rows[gm.a.Ws.Git.Sel]; {
+	switch cr := rows[gm.st().Sel]; {
 	case cr.Kind == RowChange && cr.Change.Dir:
 		gm.setDirOpen(cr.Repo, cr.Change.Path, open)
 	case cr.InDir != "" && !open:

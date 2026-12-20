@@ -10,9 +10,10 @@ section of [pitfalls.md](../pitfalls.md#editor).
 
 ## The text seam (`internal/text`)
 
-`internal/text` is the only path by which `app`, `ui` and `docs` reach mygo's text model; `internal/arch` holds
-`mygo-editor/uses`, `mygo-editor/buf-calls`, `mygo-editor/text-types` and `mygo-widgets` at 0. Replacing mygo's rope
-buffer underneath touches only `internal/text` (and `ged`, which may import mygo's editor data types directly).
+`internal/text` is the only path by which `app`, `ui` and `docs` reach mygo's text model: `app` (with its module
+packages) and `ui` may not import mygo's `ui/editor` at all (an `inversions` rule in `internal/arch`), so there is
+nothing left to count. Replacing mygo's rope buffer underneath touches only `internal/text` (and `ged`, which may import
+mygo's editor data types directly).
 
 - `text.Buffer` / `text.Snapshot` (`buffer.go`): wrap mygo's `editor.Buffer` / `Snapshot` with every method forwarded
   and no extra copies; a nil `*Buffer` reads as empty. Language helpers (`Buffer.LanguageName`, `text.LanguageName`,

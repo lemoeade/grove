@@ -79,12 +79,12 @@ func (e *TreeEdit) Stem() int {
 // 仓库行是仓库根；见 PasteDir），否则是当前标签的文件所在的目录，再不然是当前仓库的根。不往指向目录的链接里放
 // （files.Tree.OutsideLinks）。
 func (tr TreeMod) FileOpTarget() (*Repo, string) {
-	if tr.a.Ws.Tree.focused {
-		if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && row.Note == "" && !row.Edit {
+	if tr.st().focused {
+		if row, ok := tr.TreeRowAt(tr.st().Sel); ok && row.Note == "" && !row.Edit {
 			return row.Repo, PasteDir(row)
 		}
 	}
-	if d := tr.edTabs().CurrentDoc(); d != nil && d.IsFile() {
+	if d := tr.a.Ed().CurrentDoc(); d != nil && d.IsFile() {
 		if r := tr.a.RepoFor(d.Root); r != nil {
 			return r, FilesOf(r).OutsideLinks(files.DirOf(d.Rel))
 		}
@@ -120,8 +120,8 @@ func (tr TreeMod) StartRename(r *Repo, p string, isDir bool) {
 
 func (tr TreeMod) startEdit(e *TreeEdit) {
 	r := e.Repo
-	tr.a.Ws.Tree.Edit = e
-	if tr.a.Ws.Tree.Filter != "" {
+	tr.st().Edit = e
+	if tr.st().Filter != "" {
 		tr.SetFilter("")
 	}
 	if !TreeOf(r).Expanded {
@@ -136,28 +136,28 @@ func (tr TreeMod) startEdit(e *TreeEdit) {
 		FilesOf(r).Reveal(target)
 		FilesOf(r).SetOpen(target, true)
 	}
-	tr.a.Ws.Tree.cache.ver++
+	tr.st().cache.ver++
 	tr.selectEditRow()
-	tr.edOpen().ShowSidebar(workspace.ModeFiles)
+	tr.a.Ed().ShowSidebar(workspace.ModeFiles)
 }
 
 // selectEditRow 选中输入框那一行并滚到眼前（文件列表还没读到时读到后再滚）。
 func (tr TreeMod) selectEditRow() {
 	if i := slices.IndexFunc(tr.TreeRows(), func(row TreeRow) bool { return row.Edit }); i >= 0 {
 		tr.setTreeSel(i)
-		tr.win().ListDo(ListFiles, ScrollIntoView, i)
+		tr.a.Win().ListDo(ListFiles, ScrollIntoView, i)
 	}
 }
 
 // CancelEdit 收起输入框，什么都不改；选中回到原来那行（新建时是目标目录）。焦点不动（失焦取消时
 // 焦点已经去了别处）；按 Esc 取消的由界面把焦点还给文件树。
 func (tr TreeMod) CancelEdit() {
-	e := tr.a.Ws.Tree.Edit
+	e := tr.st().Edit
 	if e == nil {
 		return
 	}
-	tr.a.Ws.Tree.Edit = nil
-	tr.a.Ws.Tree.cache.ver++
+	tr.st().Edit = nil
+	tr.st().cache.ver++
 	sel, dir := e.Path, e.IsDir
 	if e.Kind != EditRename {
 		sel, dir = e.Dir, true
@@ -168,7 +168,7 @@ func (tr TreeMod) CancelEdit() {
 // CommitEdit 是在输入框里按回车：名字不行就在输入框下面说为什么、输入框留着；行就新建或重命名。
 // 返回做没做成。
 func (tr TreeMod) CommitEdit() bool {
-	e := tr.a.Ws.Tree.Edit
+	e := tr.st().Edit
 	if e == nil {
 		return false
 	}
@@ -206,16 +206,16 @@ func (tr TreeMod) CommitEdit() bool {
 		return false
 	}
 	tr.pushUndo(op)
-	tr.a.Ws.Tree.Edit = nil
-	tr.a.Ws.Tree.cache.ver++
-	tr.a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
+	tr.st().Edit = nil
+	tr.st().cache.ver++
+	tr.st().revealLater = &revealReq{repo: r, rel: rel} // 文件列表重读好了再选中
 	tr.LoadFiles(r)
-	tr.repos().RefreshRepo(r, WhyFileOp)
+	tr.a.Repos().RefreshRepo(r, WhyFileOp)
 	if e.Kind == EditNewFile {
-		tr.edOpen().OpenFile(r, rel, true)
-		tr.win().RequestFocus(FocusEditor) // 新文件打开就能写
+		tr.a.Ed().OpenFile(r, rel, true)
+		tr.a.Win().RequestFocus(FocusEditor) // 新文件打开就能写
 	} else {
-		tr.win().RequestFocus(FocusFiles)
+		tr.a.Win().RequestFocus(FocusFiles)
 	}
 	return true
 }
@@ -345,8 +345,8 @@ func (tr TreeMod) rename(r *Repo, from, to string) error {
 	if err := move(oldReal, newReal); err != nil {
 		return friendly(err)
 	}
-	tr.hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
-	tr.edTabs().filesMoved(r, from, to)
+	tr.a.Hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
+	tr.a.Ed().filesMoved(r, from, to)
 	FilesOf(r).Moved(from, to)
 	if files.DirOf(from) != files.DirOf(to) { // 文件树里拖到别的目录
 		tr.a.Log(r, i18n.Tf("移动 %s → %s", from, to), "", false)
@@ -405,7 +405,7 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 
 func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
 	n := 0
-	for _, d := range tr.edTabs().LiveDocs() {
+	for _, d := range tr.a.Ed().LiveDocs() {
 		if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && d.Modified() && d.Copy == 0 {
 			n++
 		}
@@ -451,9 +451,9 @@ func (tr TreeMod) trashAll(items []trashItem) {
 			r, p := it.repo, it.path
 			tr.a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
 			if ws.Alive() {
-				for _, d := range slices.Clone(tr.edTabs().AllDocs()) {
+				for _, d := range slices.Clone(tr.a.Ed().AllDocs()) {
 					if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
-						tr.edTabs().RemoveDoc(d)
+						tr.a.Ed().RemoveDoc(d)
 					}
 				}
 			}
@@ -473,7 +473,7 @@ func (tr TreeMod) trashAll(items []trashItem) {
 		for _, r := range repos {
 			if !r.Gone() {
 				tr.LoadFiles(r)
-				tr.repos().RefreshRepo(r, WhyFileOp)
+				tr.a.Repos().RefreshRepo(r, WhyFileOp)
 			}
 		}
 	})
@@ -484,7 +484,7 @@ func (e *TreeEdit) Input() *string { return &e.Name }
 
 // EditChanged 是文件树输入框里的名字改了：先不说名字哪里不行，等再回车。
 func (tr TreeMod) EditChanged() {
-	if tr.a.Ws.Tree.Edit != nil {
-		tr.a.Ws.Tree.Edit.Err = ""
+	if tr.st().Edit != nil {
+		tr.st().Edit.Err = ""
 	}
 }

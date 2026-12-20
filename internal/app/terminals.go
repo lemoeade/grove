@@ -17,12 +17,20 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/core"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/keys"
 	"github.com/lemoeade/grove/internal/termd"
 	"github.com/lemoeade/grove/internal/workspace"
 )
+
+// TermMod 是终端模块：底栏和编辑器区的终端、终端任务、后台的 termd。零值不能用：从 App.Term() 拿。
+type TermMod struct{ a *App }
+
+// Term 是终端模块：底栏和编辑器区的终端、终端任务、后台的 termd。
+func (a *App) Term() TermMod { return TermMod{a} }
+
+// st 是这个工作区里终端模块的状态。每次现取：换了工作区，拿到的是新的那份。
+func (tm TermMod) st() *Terminals { return &tm.a.Ws.Term }
 
 // 这个文件是终端的模型和操作：每个仓库一排终端标签，每个标签一格或分屏的几格（TermNode 拆分树），每格一个 shell。
 // 标签在底栏（TermsOf(r).Tabs）或开在编辑器区（TermsOf(r).Ed，挪来挪去见 termeditor.go），这里的新建、分屏、关格 / 关标签
@@ -76,7 +84,7 @@ func (t *Terminals) close(proc *Process) {
 func (t *RepoTerms) restore(s *workspace.Terms) { t.saved = s }
 
 // TermHasFocus 是这一帧键盘在终端里（底栏或编辑器区）。
-func (tm TermMod) TermHasFocus() bool { return tm.a.Ws.Term.focused }
+func (tm TermMod) TermHasFocus() bool { return tm.st().focused }
 
 // selectIdleTerm 让仓库 r 的当前终端标签是叫 name、前台没在跑命令、shell 还在仓库根的那个；没有就在最后新开一个叫 name 的
 // （任务用）。任务说好在仓库根跑：上次跑完在那个终端里 cd 走了的不再用它，不然命令敲在别的目录里（跑的是别的项目的脚本）。
@@ -240,21 +248,21 @@ func (tm TermMod) TermRepo() *Repo {
 	if r := tm.a.Ws.Current(); r != nil {
 		return r
 	}
-	if tm.a.Ws.Term.home == nil {
+	if tm.st().home == nil {
 		dir, err := os.UserHomeDir()
 		if err != nil {
 			dir = "/"
 		}
-		tm.a.Ws.Term.home = repo.New(dir)
-		tm.a.Ws.Term.home.Name, tm.a.Ws.Term.home.Plain = "~", true
+		tm.st().home = repo.New(dir)
+		tm.st().home.Name, tm.st().home.Plain = "~", true
 	}
-	return tm.a.Ws.Term.home
+	return tm.st().home
 }
 
 // ActivePane 是当前仓库（TermRepo）当前终端标签里有键盘的那一格；没有为 nil。
 // 键盘在编辑器区的终端里时（TermFocused）是那个标签的：终端的快捷键、菜单都对它。
 func (tm TermMod) ActivePane() (*Repo, *TermTab, *TermPane) {
-	if t, er := tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo; tm.a.Ws.Term.focused && t != nil && er != nil && slices.Contains(TermsOf(er).Ed, t) {
+	if t, er := tm.st().edTab, tm.st().edRepo; tm.st().focused && t != nil && er != nil && slices.Contains(TermsOf(er).Ed, t) {
 		return er, t, t.Current()
 	}
 	r := tm.TermRepo()
@@ -462,7 +470,7 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 			if s := p.shellDir(); s != "" {
 				d = s
 			}
-			return tm.md().TerminalLink(d, link)
+			return tm.a.MD().TerminalLink(d, link)
 		},
 		OnTitle: func(title string) {
 			up(func() {
@@ -490,7 +498,7 @@ func (tm TermMod) paneOptions(r *Repo, p *TermPane, gen int, dir string) termina
 		// 右键菜单：终端自己的拷贝、粘贴、全选、清屏后面接上对这一格的几样
 		ContextMenu: func(m *ui.Menu) { tm.paneMenu(r, p, gen, m) },
 	}
-	tm.prefs().termOptions(&opts, p.Profile)
+	tm.a.Prefs().termOptions(&opts, p.Profile)
 	return opts
 }
 
@@ -532,7 +540,7 @@ func (tm TermMod) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) b
 	}
 	if c := findTermCommand(tm.a.W.Proc, mods, key); c != nil {
 		tm.focusPane(r, p)
-		tm.a.Ws.Term.focused = true
+		tm.st().focused = true
 		c.Run(tm.a)
 		return true
 	}
@@ -544,18 +552,18 @@ func (tm TermMod) termKey(r *Repo, p *TermPane, mods ui.Modifiers, key ui.Key) b
 func (tm TermMod) termZoomKeyFor(mods ui.Modifiers, key ui.Key) func() {
 	switch {
 	case key == ui.KeyEqual && (mods == ui.Super || mods == ui.Super|ui.Shift):
-		return tm.prefs().ZoomIn
+		return tm.a.Prefs().ZoomIn
 	case key == ui.KeyMinus && mods == ui.Super:
-		return tm.prefs().ZoomOut
+		return tm.a.Prefs().ZoomOut
 	case key == ui.Key0 && mods == ui.Super:
-		return tm.prefs().ZoomReset
+		return tm.a.Prefs().ZoomReset
 	}
 	return nil
 }
 
 // FocusPane 在界面上记下键盘在哪一格（终端视图有焦点的那一帧）：它所在的标签当前、这一格是标签里有键盘的。
 func (tm TermMod) FocusPane(r *Repo, p *TermPane) {
-	tm.a.Ws.Term.focused = true
+	tm.st().focused = true
 	tm.focusPane(r, p)
 	if tm.inFront() { // 窗口在后面时照样一帧帧画（agent 在输出），那不算看着
 		tm.seen(p)
@@ -566,24 +574,24 @@ func (tm TermMod) focusPane(r *Repo, p *TermPane) {
 	for i, t := range TermsOf(r).Tabs {
 		if t.Root.Find(p) != nil {
 			TermsOf(r).Sel, t.Active = i, p
-			tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = nil, nil
+			tm.st().edTab, tm.st().edRepo = nil, nil
 			return
 		}
 	}
 	for _, t := range TermsOf(r).Ed {
 		if t.Root.Find(p) != nil {
 			t.Active = p
-			tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = t, r
+			tm.st().edTab, tm.st().edRepo = t, r
 			return
 		}
 	}
 }
 
 // FocusTermTab 下一帧把键盘给终端标签 tab 里有键盘的那一格（底栏的或编辑器区的；改名、关查找条、关了一格之后）。
-func (tm TermMod) FocusTermTab(tab *TermTab) { tm.win().RequestTermFocus(tab) }
+func (tm TermMod) FocusTermTab(tab *TermTab) { tm.a.Win().RequestTermFocus(tab) }
 
 // focusBottom 下一帧把键盘给底栏当前的终端标签。
-func (tm TermMod) focusBottom() { tm.win().RequestTermFocus(nil) }
+func (tm TermMod) focusBottom() { tm.a.Win().RequestTermFocus(nil) }
 
 // showTerm 切到仓库、打开底栏的终端页，下一帧把键盘给它当前的那一格。
 func (tm TermMod) showTerm(r *Repo) {
@@ -782,13 +790,13 @@ func (tm TermMod) dropTab(r *Repo, i int) {
 	if TermsOf(r).Sel > i || TermsOf(r).Sel >= len(TermsOf(r).Tabs) {
 		TermsOf(r).Sel = max(TermsOf(r).Sel-1, 0)
 	}
-	if tm.a.Ws.Term.Rename != nil && !slices.Contains(allTerms(r), tm.a.Ws.Term.Rename.Tab) {
-		tm.a.Ws.Term.Rename = nil
+	if tm.st().Rename != nil && !slices.Contains(allTerms(r), tm.st().Rename.Tab) {
+		tm.st().Rename = nil
 	}
 	if len(TermsOf(r).Tabs) > 0 {
-		tm.win().RequestTermFocus(nil)
+		tm.a.Win().RequestTermFocus(nil)
 	} else {
-		tm.win().DropFocus(FocusTerminal)
+		tm.a.Win().DropFocus(FocusTerminal)
 	}
 	tm.a.MarkDirty()
 }
@@ -880,8 +888,8 @@ type TermRename struct {
 
 // TermRenaming 是终端标签 tab 正在改名时的状态，不在改名为 nil。
 func (tm TermMod) TermRenaming(tab *TermTab) *TermRename {
-	if tm.a.Ws.Term.Rename != nil && tm.a.Ws.Term.Rename.Tab == tab {
-		return tm.a.Ws.Term.Rename
+	if tm.st().Rename != nil && tm.st().Rename.Tab == tab {
+		return tm.st().Rename
 	}
 	return nil
 }
@@ -894,20 +902,20 @@ func (p *TermPane) FindInput() *string { return &p.Find.Text }
 
 // CancelRenameTerm 是改名时按 Esc：名字不变，键盘还给终端。
 func (tm TermMod) CancelRenameTerm() {
-	if tm.a.Ws.Term.Rename != nil {
-		tm.FocusTermTab(tm.a.Ws.Term.Rename.Tab)
+	if tm.st().Rename != nil {
+		tm.FocusTermTab(tm.st().Rename.Tab)
 	}
-	tm.a.Ws.Term.Rename = nil
+	tm.st().Rename = nil
 }
 
 // StartRenameTerm 开始给终端标签改名：标签变成输入框，里面是现在的名字。
 func (tm TermMod) StartRenameTerm(r *Repo, tab *TermTab) {
-	tm.a.Ws.Term.Rename = &TermRename{Tab: tab, Text: TermLabel(r, tab)}
+	tm.st().Rename = &TermRename{Tab: tab, Text: TermLabel(r, tab)}
 }
 
 // RenameTerm 给终端标签改名；空的、和默认名一样的回到默认名。
 func (tm TermMod) RenameTerm(r *Repo, tab *TermTab, name string) {
-	tm.a.Ws.Term.Rename = nil
+	tm.st().Rename = nil
 	name = strings.TrimSpace(name)
 	tab.Name = ""
 	if name != TermLabel(r, tab) {
@@ -941,7 +949,7 @@ func (tm TermMod) FindInTerm() {
 func (tm TermMod) FindInPane(p *TermPane) {
 	if p.Term != nil {
 		p.Find.Open = true
-		tm.win().RequestFocusOn(FocusReq{To: FocusTermFind, Pane: p})
+		tm.a.Win().RequestFocusOn(FocusReq{To: FocusTermFind, Pane: p})
 	}
 }
 
@@ -1111,9 +1119,9 @@ func (tm TermMod) StartedPanes() int {
 func (tm TermMod) applyLook() {
 	tm.eachPane(func(_ *Repo, p *TermPane) {
 		if p.Term != nil {
-			p.Term.SetFont(tm.prefs().TermFont())
-			p.Term.SetTheme(tm.prefs().TermTheme())
-			p.Term.SetCopyOnSelect(tm.prefs().copyOnSelect())
+			p.Term.SetFont(tm.a.Prefs().TermFont())
+			p.Term.SetTheme(tm.a.Prefs().TermTheme())
+			p.Term.SetCopyOnSelect(tm.a.Prefs().copyOnSelect())
 		}
 	})
 }
@@ -1191,7 +1199,7 @@ func (tm TermMod) eachPane(fn func(r *Repo, p *TermPane)) {
 	for _, r := range tm.a.Ws.Repos {
 		tm.eachRepoPane(r, fn)
 	}
-	if home := tm.a.Ws.Term.home; home != nil {
+	if home := tm.st().home; home != nil {
 		tm.eachRepoPane(home, fn)
 	}
 }
@@ -1203,7 +1211,7 @@ func (tm TermMod) tabOfPane(p *TermPane) (*Repo, *TermTab) {
 			return r, t
 		}
 	}
-	if home := tm.a.Ws.Term.home; home != nil {
+	if home := tm.st().home; home != nil {
 		if t := tabOf(home, p); t != nil {
 			return home, t
 		}
@@ -1357,70 +1365,3 @@ func atRoot(r *Repo, dir string) bool {
 	real, err := filepath.EvalSymlinks(r.Root)
 	return err == nil && dir == real
 }
-
-// TermMod 是终端模块：底栏和编辑器区的终端、终端任务、后台的 termd（115 个方法，原来挂在 App 上）。零值不能用：从 App.Term() 拿。
-type TermMod struct{ a *App }
-
-// Term 是终端模块：底栏和编辑器区的终端、终端任务、后台的 termd。
-func (a *App) Term() TermMod { return TermMod{a} }
-
-// 终端模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// termEdDeps 是终端模块用的编辑器模块方法。
-type termEdDeps interface {
-	AllDocs() []*docs.Doc
-	RemoveDoc(d *docs.Doc)
-	SelectIn(g *Group, i int)
-	addDoc(d *docs.Doc, pin bool)
-	locate(k docs.Key) (*Group, int)
-	reuse(k docs.Key, pin bool) *docs.Doc
-}
-
-func (tm TermMod) ed() termEdDeps { return tm.a.Ed() }
-
-// termMDDeps 是终端模块用的 Markdown 模块方法。
-type termMDDeps interface {
-	TerminalLink(dir string, link string) bool
-}
-
-func (tm TermMod) md() termMDDeps { return tm.a.MD() }
-
-// termPaletteDeps 是终端模块用的命令面板模块方法。
-type termPaletteDeps interface {
-	OpenPalette(prefix string)
-}
-
-func (tm TermMod) palette() termPaletteDeps { return tm.a.Palette() }
-
-// termPrefsDeps 是终端模块用的设置模块方法。
-type termPrefsDeps interface {
-	TermFont() terminal.Font
-	TermTheme() (theme, dark *terminal.Theme)
-	ZoomIn()
-	ZoomOut()
-	ZoomReset()
-	copyOnSelect() terminal.CopyOnSelect
-	termOptions(o *terminal.Options, profile string)
-}
-
-func (tm TermMod) prefs() termPrefsDeps { return tm.a.Prefs() }
-
-// termSpaceDeps 是终端模块用的工作区模块方法。
-type termSpaceDeps interface {
-	flushPeers()
-	raise()
-	sessionKey() string
-}
-
-func (tm TermMod) space() termSpaceDeps { return tm.a.Space() }
-
-// termWinDeps 是终端模块用的窗口模块方法。
-type termWinDeps interface {
-	DropFocus(to FocusTarget)
-	RequestFocus(to FocusTarget)
-	RequestFocusOn(r FocusReq)
-	RequestTermFocus(tab *TermTab)
-	focusingTerm(tab *TermTab) bool
-}
-
-func (tm TermMod) win() termWinDeps { return tm.a.Win() }

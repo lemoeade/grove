@@ -27,16 +27,16 @@ func (sp SpaceMod) sessionKey() string {
 // session 是现在的样子。
 func (sp SpaceMod) session() *workspace.Session {
 	s := &workspace.Session{Active: -1, Added: slices.Clone(sp.a.Ws.Added), Hidden: slices.Clone(sp.a.Ws.Hidden)}
-	sp.edTabs().saveTabs(s)
+	sp.a.Ed().saveTabs(s)
 	p := sp.a.keptPanels()
 	s.Panels = &p
 	if r := sp.a.Ws.Current(); r != nil {
 		s.Repo = r.Root
 	}
 	for _, r := range sp.a.Ws.Repos {
-		sp.tree().saveRepoTree(s, r)
-		sp.git().savePanel(s, r)
-		if ts := sp.term().sessionTerms(r); ts != nil {
+		sp.a.Tree().saveRepoTree(s, r)
+		sp.a.Git().savePanel(s, r)
+		if ts := sp.a.Term().sessionTerms(r); ts != nil {
 			if s.Terms == nil {
 				s.Terms = map[string]*workspace.Terms{}
 			}
@@ -52,11 +52,11 @@ func (sp SpaceMod) restoreTree(s *workspace.Session) {
 		sp.a.Ws.Selected = i
 	}
 	for _, r := range sp.a.Ws.Repos {
-		sp.tree().restoreRepoTree(s, r)
-		sp.git().restorePanel(s, r)
-		sp.term().restoreTerms(r, s.Terms[r.Root])
+		sp.a.Tree().restoreRepoTree(s, r)
+		sp.a.Git().restorePanel(s, r)
+		sp.a.Term().restoreTerms(r, s.Terms[r.Root])
 	}
 }
 
 // restoreTabs 重新打开上次的标签（Start 里）：照这个工作区的会话交给编辑器模块（EdMod.restoreTabs）。
-func (sp SpaceMod) restoreTabs() { sp.edTabs().restoreTabs(sp.a.Ws.saved) }
+func (sp SpaceMod) restoreTabs() { sp.a.Ed().restoreTabs(sp.a.Ws.saved) }

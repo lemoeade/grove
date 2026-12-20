@@ -25,33 +25,33 @@ func (sp SpaceMod) AllOpen(q string) {
 				return
 			}
 		}
-		cur, n := sp.edTabs().CurrentDoc(), 0
+		cur, n := sp.a.Ed().CurrentDoc(), 0
 		for _, r := range sp.a.Ws.Repos {
 			for _, ch := range r.Status.Changes {
 				if n < 2 {
-					sp.edOpen().OpenDiff(r, ch, true)
+					sp.a.Ed().OpenDiff(r, ch, true)
 					n++
 				}
 			}
 		}
-		if i := sp.edTabs().docIndex(cur); i >= 0 {
-			sp.edOpen().SelectDoc(i)
+		if i := sp.a.Ed().docIndex(cur); i >= 0 {
+			sp.a.Ed().SelectDoc(i)
 		}
 		if r := sp.a.Ws.Current(); r != nil {
-			sp.term().startPanes(r)
+			sp.a.Term().startPanes(r)
 		}
-		sp.edOpen().ShowSidebar(workspace.ModeSearch)
-		sp.search().setQueryText(q)
-		sp.search().SearchNow()
+		sp.a.Ed().ShowSidebar(workspace.ModeSearch)
+		sp.a.Search().setQueryText(q)
+		sp.a.Search().SearchNow()
 		started := time.Now()
 		var report func()
 		report = func() {
-			res, done := sp.search().searchFinished()
+			res, done := sp.a.Search().searchFinished()
 			if !done || time.Since(started) < sp.a.W.Proc.AllOpenWait {
 				time.AfterFunc(100*time.Millisecond, func() { up(report) })
 				return
 			}
-			tabs, diffs := sp.edTabs().AllDocs(), 0
+			tabs, diffs := sp.a.Ed().AllDocs(), 0
 			for _, d := range tabs {
 				if d.IsChangeDiff() {
 					diffs++
@@ -59,7 +59,7 @@ func (sp SpaceMod) AllOpen(q string) {
 			}
 			allOpenLogf("全开：%d 个标签（%d 个 Diff），搜 %q %d 处（用时 %d ms，搜了 %d 个文件、跳过 %d 个%s），%d 个 shell",
 				len(tabs), diffs, q, len(res.Matches), res.Elapsed.Milliseconds(), res.Searched, res.Skipped,
-				map[bool]string{true: "、到上限"}[res.Truncated], sp.term().StartedPanes()) // 字面量都在 allOpenLogf 的参数里：日志，TestCatalog 不收
+				map[bool]string{true: "、到上限"}[res.Truncated], sp.a.Term().StartedPanes()) // 字面量都在 allOpenLogf 的参数里：日志，TestCatalog 不收
 		}
 		time.AfterFunc(100*time.Millisecond, func() { up(report) })
 	}

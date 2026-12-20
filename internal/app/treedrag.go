@@ -38,7 +38,7 @@ type TreeDrag struct {
 // TreeDragOf 是从 row 拖起来带着的：row 在选中里就是选中的全部（仓库行不算），不然只是它。
 // 选中了好几行时，界面每帧都要它（选中的行都挂着它），所以按行的版本和选中的集合记着：都没变就用上次的。
 func (tr TreeMod) TreeDragOf(row TreeRow) TreeDrag {
-	t := &tr.a.Ws.Tree
+	t := tr.st()
 	multi := t.Chosen.Has(row.Key()) && t.Chosen.Len() >= 2
 	if multi {
 		tr.TreeRows() // 行的缓存先跟上，key 才是这一帧的
@@ -116,11 +116,11 @@ func (d TreeDrag) HasFiles() bool { return len(d.FileRows()) > 0 }
 // 已经开在别的组的搬过来。目录、子模块不算（全是这些时什么都不做）；不问。
 func (tr TreeMod) OpenDropped(d TreeDrag, g *Group) {
 	rows := d.FileRows()
-	if len(rows) == 0 || !tr.edOpen().openFilesIn(g, rowFiles(rows)) {
+	if len(rows) == 0 || !tr.a.Ed().openFilesIn(g, rowFiles(rows)) {
 		return
 	}
 	tr.a.UseRepo(rows[len(rows)-1].Repo)
-	tr.win().RequestFocus(FocusEditor)
+	tr.a.Win().RequestFocus(FocusEditor)
 }
 
 // ShellTextFor 是拖到终端上贴进去的：每一行的绝对路径按那个终端的 shell（fish 或 POSIX）引用，空格连起来，
@@ -143,21 +143,14 @@ func shellJoin(shell string, paths []string) string {
 	return b.String()
 }
 
-// treeTermShellDeps 是文件树模块取目标终端格实际 shell 用的终端模块方法。
-type treeTermShellDeps interface {
-	paneShell(p *TermPane) string
-}
-
-func (tr TreeMod) termShell() treeTermShellDeps { return tr.a.Term() }
-
 // PastePaths 是文件树的行拖到终端的一格 p 上松手：按该格的 shell 引用后粘进去（不回车），键盘给这一格。
 // shell 退出了（或还没起来）不接，界面那边不登记放的地方。
 func (tr TreeMod) PastePaths(r *Repo, p *TermPane, d TreeDrag) {
-	if len(d.Rows) == 0 || !tr.term().pasteText(p, d.ShellTextFor(tr.termShell().paneShell(p))) {
+	if len(d.Rows) == 0 || !tr.a.Term().pasteText(p, d.ShellTextFor(tr.a.Term().paneShell(p))) {
 		return
 	}
-	tr.term().FocusPane(r, p)
-	tr.term().FocusTermTab(tabOf(r, p))
+	tr.a.Term().FocusPane(r, p)
+	tr.a.Term().FocusTermTab(tabOf(r, p))
 }
 
 // placeName 是目标目录在提示里的写法：仓库根是"仓库根目录"。
@@ -323,10 +316,10 @@ func (tr TreeMod) landed(r *Repo, dir string, rels []string) {
 	if dir != "" {
 		FilesOf(r).SetOpen(dir, true)
 	}
-	tr.a.Ws.Tree.cache.ver++
-	tr.a.Ws.Tree.revealLater = &revealReq{repo: r, rel: rels[0]}
+	tr.st().cache.ver++
+	tr.st().revealLater = &revealReq{repo: r, rel: rels[0]}
 	tr.LoadFiles(r)
-	tr.repos().RefreshRepo(r, WhyFileOp)
+	tr.a.Repos().RefreshRepo(r, WhyFileOp)
 }
 
 // DropFiles 是从访达拖到 r 的目录 dir（"" 是仓库根）上放下的 paths：本来就在这个仓库里的是移动（MoveTree），
@@ -342,7 +335,7 @@ func (tr TreeMod) DropFiles(paths []string, r *Repo, dir string) {
 			tr.a.Ws.Toast = errDotGit().Error()
 			return
 		}
-		if rr, rel := tr.md().linkRepo(p); rr == r && rel != "" {
+		if rr, rel := tr.a.MD().linkRepo(p); rr == r && rel != "" {
 			if files.HasDotGit(rel) {
 				tr.a.Ws.Toast = errDotGit().Error()
 				return
@@ -597,11 +590,11 @@ type treeAnchor struct {
 // TreeListChanged 是列表自己改了选中（点击、按键、拖着选），mods 是按着的键：没按 ⇧ 的，列表的锚点又对了；
 // 按着 ⇧、锚点是这里记的，就按这里的锚点重选（列表是从它自己那个旧锚点选的）。
 func (tr TreeMod) TreeListChanged(mods ui.Modifiers) {
-	switch at := &tr.a.Ws.Tree.anchor; {
+	switch at := &tr.st().anchor; {
 	case mods&ui.Shift == 0:
 		at.own = false
 	case at.own:
-		tr.extendFrom(tr.a.Ws.Tree.Sel)
+		tr.extendFrom(tr.st().Sel)
 	}
 }
 
@@ -612,15 +605,15 @@ func (tr TreeMod) extendFrom(i int) {
 	if i < 0 || i >= len(rows) {
 		return
 	}
-	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == tr.a.Ws.Tree.anchor.key })
+	j := slices.IndexFunc(rows, func(row TreeRow) bool { return row.Key() == tr.st().anchor.key })
 	if j < 0 {
 		j = i
 	}
-	tr.a.Ws.Tree.Chosen.Clear()
+	tr.st().Chosen.Clear()
 	for _, row := range rows[min(i, j) : max(i, j)+1] {
 		if row.Note == "" && !row.Edit {
-			tr.a.Ws.Tree.Chosen.Add(row.Key())
+			tr.st().Chosen.Add(row.Key())
 		}
 	}
-	tr.a.Ws.Tree.Sel = i
+	tr.st().Sel = i
 }

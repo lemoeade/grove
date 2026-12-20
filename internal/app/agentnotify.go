@@ -124,7 +124,7 @@ func (tm TermMod) noticeSent(err error) {
 
 // openWaiting 是点了通知：窗口叫到前面，切到那一格（关掉了的只叫窗口）。
 func (tm TermMod) openWaiting(p *TermPane) {
-	tm.space().raise()
+	tm.a.Space().raise()
 	r, tab := tm.tabOfPane(p)
 	tm.GoToPane(r, tab, p)
 }

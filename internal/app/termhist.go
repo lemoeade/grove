@@ -35,7 +35,7 @@ func (tm TermMod) termHistRoot() string {
 
 // termHistDir 是这个工作区的回滚目录；空工作区（终端不记进会话）为空。
 func (tm TermMod) termHistDir() string {
-	root, key := tm.termHistRoot(), tm.space().sessionKey()
+	root, key := tm.termHistRoot(), tm.a.Space().sessionKey()
 	if root == "" || key == "" {
 		return ""
 	}
@@ -176,7 +176,7 @@ func (tm TermMod) gcTermHist() {
 // keptTermHist 是还有人要的回滚文件（"<目录>/<文件>"）：这个工作区的格上记着的、还没开出来的格存着的，和别的工作区会话里的。
 func (tm TermMod) keptTermHist() map[string]bool {
 	keep := map[string]bool{}
-	mine := tm.space().sessionKey()
+	mine := tm.a.Space().sessionKey()
 	if mine != "" {
 		d := termHistKey(mine)
 		for _, r := range tm.a.Ws.Repos {
@@ -192,7 +192,7 @@ func (tm TermMod) keptTermHist() map[string]bool {
 			}
 		}
 	}
-	tm.space().flushPeers() // 别的窗口排着没存的会话先存上，不然它刚开的终端的回滚文件会被当成没人要
+	tm.a.Space().flushPeers() // 别的窗口排着没存的会话先存上，不然它刚开的终端的回滚文件会被当成没人要
 	for key, s := range tm.a.store().State().Sessions {
 		if key == mine || s == nil {
 			continue

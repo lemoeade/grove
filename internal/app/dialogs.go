@@ -11,6 +11,12 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 )
 
+// WinMod 是窗口模块：对话框栈、焦点请求、列表请求、禅模式、底栏放大。零值不能用：从 App.Win() 拿。
+type WinMod struct{ a *App }
+
+// Win 是窗口模块：对话框栈、焦点请求、列表请求、禅模式、底栏放大。
+func (a *App) Win() WinMod { return WinMod{a} }
+
 // 对话框是一个栈（Window.dialogs）：确认（Ask / AskDanger）、出错提示（Fail）、关标签前问存不存、退出或换工作区前的问话、
 // 新建分支、工作树、分支 / 标签 / 远程、克隆、凭据，都是推上去的一项，后推的画在上面。界面每帧按 Dialogs() 从下往上画，
 // 关掉（取消、Esc、点遮罩、答完）就是 Dismiss——没有各自的"开着"标志。
@@ -148,9 +154,9 @@ func (wi WinMod) AnswerClose(q *CloseAsk, choice int) {
 	wi.Dismiss(q)
 	switch choice {
 	case 2:
-		wi.ed().saveAndRemove(q.Doc)
+		wi.a.Ed().saveAndRemove(q.Doc)
 	case 1:
-		wi.ed().RemoveDoc(q.Doc)
+		wi.a.Ed().RemoveDoc(q.Doc)
 	}
 }
 
@@ -187,26 +193,3 @@ func openDialog(a *App, parent *mygo.Window, opts mygo.OpenDialogOptions, onPick
 		onPick(paths)
 	})
 }
-
-// WinMod 是窗口模块：对话框栈、焦点请求、列表请求、禅模式、底栏放大（29 个方法，原来挂在 App 上）。零值不能用：从 App.Win() 拿。
-type WinMod struct{ a *App }
-
-// Win 是窗口模块：对话框栈、焦点请求、列表请求、禅模式、底栏放大。
-func (a *App) Win() WinMod { return WinMod{a} }
-
-// 窗口模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// winEdDeps 是窗口模块用的编辑器模块方法。
-type winEdDeps interface {
-	RemoveDoc(d *docs.Doc)
-	saveAndRemove(d *docs.Doc)
-}
-
-func (wi WinMod) ed() winEdDeps { return wi.a.Ed() }
-
-// winHistDeps 是窗口模块用的历史模块方法。
-type winHistDeps interface {
-	EnsureHistory(r *Repo)
-}
-
-func (wi WinMod) hist() winHistDeps { return wi.a.Hist() }

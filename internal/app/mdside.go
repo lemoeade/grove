@@ -66,7 +66,7 @@ func (em EdMod) ToggleSidePreview() {
 		em.focusDocIn(d)
 		return
 	}
-	from, side := em.a.Ws.Editor.Grp, em.sideOf(em.a.Ws.Editor.Grp)
+	from, side := em.st().Grp, em.sideOf(em.st().Grp)
 	if side == nil && !from.roomFor(true) {
 		em.a.Ws.Toast = i18n.T("这一组太小，分不开了")
 		return
@@ -75,7 +75,7 @@ func (em EdMod) ToggleSidePreview() {
 	if first, last := d.VisibleLines(); last > 0 && first > 0 {
 		pv.AnchorLine = first + 1 // 一开就是编辑器正看着的那一节
 	}
-	em.a.Ws.Editor.Docs = append(em.a.Ws.Editor.Docs, pv)
+	em.st().Docs = append(em.st().Docs, pv)
 	pv.Pinned = true
 	if side == nil {
 		em.splitOff(pv, from, SideRight)
@@ -92,11 +92,11 @@ func (em EdMod) focusDocIn(d *docs.Doc) {
 		return
 	}
 	em.swapTo(g)
-	if i := slices.Index(em.a.Ws.Editor.Docs, d); i >= 0 {
+	if i := slices.Index(em.st().Docs, d); i >= 0 {
 		em.SelectDoc(i)
 	}
-	em.win().RequestFocus(FocusEditor)
-	em.git().syncChangeSel()
+	em.a.Win().RequestFocus(FocusEditor)
+	em.a.Git().syncChangeSel()
 }
 
 // closeSidePreviews 在 d 关了以后（RemoveDoc 末尾调）处理跟着它的并排预览：同一个文件还有别的份开着就改跟那一份，没有就关掉。
@@ -212,7 +212,7 @@ func (em EdMod) RevealSource(d *docs.Doc, line int) {
 		em.focusDocIn(src)
 	case d.Preview:
 		d.Preview, d.Anchor = false, ""
-		em.win().RequestFocus(FocusEditor)
+		em.a.Win().RequestFocus(FocusEditor)
 	default:
 		return
 	}

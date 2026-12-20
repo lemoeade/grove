@@ -44,7 +44,7 @@ func (em EdMod) OpenEditorRows() []OpenEditorRow {
 
 // OpenEditorCurrent 是不是有键盘那组的当前标签（这一行画成选中的）；别的组的当前标签不另标。
 func (em EdMod) OpenEditorCurrent(r OpenEditorRow) bool {
-	return r.Doc != nil && r.G == em.a.Ws.Editor.Grp && r.I == em.a.Ws.Editor.Sel
+	return r.Doc != nil && r.G == em.st().Grp && r.I == em.st().Sel
 }
 
 // PickOpenEditor 是点了打开的编辑器的一行：换到那组、那个标签，键盘给编辑器（这一段不拿键盘）。
@@ -57,7 +57,7 @@ func (em EdMod) PickOpenEditor(r OpenEditorRow) {
 		return // 这一帧里组变了（关掉、拖走），行是旧的
 	}
 	em.SelectIn(r.G, r.I)
-	em.win().RequestFocus(FocusEditor)
+	em.a.Win().RequestFocus(FocusEditor)
 }
 
 // OpenEditorDetail 是一行右边的灰字：仓库名 / 所在目录（仓库根下的只有仓库名；提交里的带上短哈希），
@@ -98,7 +98,7 @@ func (em EdMod) ToggleOpenEditors() {
 	if em.a.W.Shared.Settings.ShowOpenEditors {
 		em.ShowSidebar(workspace.ModeFiles)
 	}
-	em.prefs().SettingsChanged()
+	em.a.Prefs().SettingsChanged()
 }
 
 // ToggleOpenEditorsFolded 收起 / 展开这一段（头一行的三角），按工作区记。

@@ -7,10 +7,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
+
+// OpsMod 是 Git 操作模块：写命令队列、分支 / 标签 / 远程、冲突、Rebase、克隆、子模块、按块按行暂存。零值不能用：从 App.Ops() 拿。
+type OpsMod struct{ a *App }
+
+// Ops 是 Git 操作模块：写命令队列、分支 / 标签 / 远程、冲突、Rebase、克隆、子模块、按块按行暂存。
+func (a *App) Ops() OpsMod { return OpsMod{a} }
 
 // 这个文件是界面上的 git 操作：每一个都对应用户点的一个按钮、菜单项或快捷键。
 // 会丢数据的（丢弃改动、删文件）先弹确认；失败弹窗口内的提示；成功出 toast 并重读状态。
@@ -58,7 +63,7 @@ func pathOp(label string, paths []string, args ...string) *Op {
 
 // Stage 暂存（git add -A -- paths）。Git 栏里选中的那行因此挪走时选中停在它的下一行（markGitAfter）。
 func (om OpsMod) Stage(r *Repo, paths ...string) {
-	om.git().markGitAfter(r, paths)
+	om.a.Git().markGitAfter(r, paths)
 	o := pathOp(i18n.T("暂存"), paths, "add", "-A")
 	o.Check = noNewConflicts(r, paths...)
 	om.enqueue(r, o)
@@ -109,7 +114,7 @@ func (om OpsMod) Unstage(r *Repo, paths ...string) {
 			paths = append(paths, ch.Orig)
 		}
 	}
-	om.git().markGitAfter(r, paths)
+	om.a.Git().markGitAfter(r, paths)
 	args := []string{"restore", "--staged"}
 	if r.Extra.Head == "" { // 还没有提交：restore 要一个 HEAD 来比，会失败
 		args = []string{"reset", "-q"}
@@ -161,7 +166,7 @@ func (om OpsMod) StageUnstaged(r *Repo) {
 		return
 	}
 	if r.Status.Conflicts == 0 {
-		om.git().markGitAfter(r, paths)
+		om.a.Git().markGitAfter(r, paths)
 		om.runChecked(r, i18n.T("暂存"), noNewConflicts(r), nil, addAll(r)...)
 		return
 	}
@@ -208,7 +213,7 @@ func (om OpsMod) Discard(r *Repo, ch git.Change) {
 		om.discardSub(r, ch)
 	case discardRestore, discardRename:
 		om.a.AskDanger(i18n.Tf("丢弃 %s 的改动？", ch.Path), i18n.T("工作区里对它的修改会恢复成暂存区 / 上次提交的样子，不能撤销。"), i18n.T("丢弃"), func() {
-			om.git().markGitAfter(r, []string{ch.Path})
+			om.a.Git().markGitAfter(r, []string{ch.Path})
 			if way == discardRename {
 				om.restore(r, []string{ch.Orig}, []string{ch.Path})
 			} else {
@@ -221,7 +226,7 @@ func (om OpsMod) Discard(r *Repo, ch git.Change) {
 			args = []string{"rm", "-fq"} // git clean 不管暂存区里有名字的
 		}
 		om.a.AskDanger(i18n.Tf("删除未跟踪的 %s？", ch.Path), i18n.T("它还没进过 Git，删了就找不回来。"), i18n.T("删除"), func() {
-			om.git().markGitAfter(r, []string{ch.Path})
+			om.a.Git().markGitAfter(r, []string{ch.Path})
 			om.RunOp(r, i18n.T("删除"), onPaths([]string{ch.Path}, args...)...)
 		})
 	}
@@ -423,105 +428,3 @@ func Pulling(r *Repo) bool { return r.Queued(i18n.T("拉取")) }
 func Pushing(r *Repo) bool {
 	return r.Queued(i18n.T("推送")) || r.Queued(i18n.T("推送（设置上游 origin）"))
 }
-
-// OpsMod 是 Git 操作模块：写命令队列、分支 / 标签 / 远程、冲突、Rebase、克隆、子模块、按块按行暂存（119 个方法，原来挂在 App 上）。零值不能用：从 App.Ops() 拿。
-type OpsMod struct{ a *App }
-
-// Ops 是 Git 操作模块：写命令队列、分支 / 标签 / 远程、冲突、Rebase、克隆、子模块、按块按行暂存。
-func (a *App) Ops() OpsMod { return OpsMod{a} }
-
-// Git 操作模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// opsEdOpenDeps 是Git 操作模块打开文件和 Diff 用的编辑器模块方法。
-type opsEdOpenDeps interface {
-	OpenDiff(r *Repo, ch git.Change, pin bool) *docs.Doc
-	OpenFile(r *Repo, rel string, pin bool) *docs.Doc
-}
-
-func (om OpsMod) edOpen() opsEdOpenDeps { return om.a.Ed() }
-
-// opsEdFilesDeps 是Git 操作模块在 Diff 里改文件用的编辑器模块方法。
-type opsEdFilesDeps interface {
-	LiveDocs() []*docs.Doc
-	WriteDoc(d *docs.Doc, tidy bool) error
-	confirmWrite(d *docs.Doc, write func())
-	holdFile(d *docs.Doc, abs string) *docs.Doc
-}
-
-func (om OpsMod) edFiles() opsEdFilesDeps { return om.a.Ed() }
-
-// opsEdTabsDeps 是Git 操作模块看、写、关标签和放自己那种标签（变基向导）用的编辑器模块方法。
-type opsEdTabsDeps interface {
-	AllDocs() []*docs.Doc
-	CurrentDoc() *docs.Doc
-	GroupOf(d *docs.Doc) *Group
-	RemoveDoc(d *docs.Doc)
-	WriteDoc(d *docs.Doc, tidy bool) error
-	addDoc(d *docs.Doc, pin bool)
-	loadDoc(d *docs.Doc)
-	reuse(k docs.Key, pin bool) *docs.Doc
-}
-
-func (om OpsMod) edTabs() opsEdTabsDeps { return om.a.Ed() }
-
-// opsGitDeps 是Git 操作模块用的Git 栏模块方法。
-type opsGitDeps interface {
-	markGitAfter(r *Repo, paths []string)
-	refillCommit(r *Repo, msg string)
-	wtReviewFiles(r *Repo, ch git.Change) []git.Change
-}
-
-func (om OpsMod) git() opsGitDeps { return om.a.Git() }
-
-// opsHistDeps 是Git 操作模块用的历史模块方法。
-type opsHistDeps interface {
-	CommitFiles(r *Repo, hash string) ([]git.Change, bool)
-	compareFiles(r *Repo, from, to string) []git.Change
-	RebaseCommit() (*Repo, git.Commit, bool)
-	RebaseRange(r *Repo, cm git.Commit) (commits []git.Commit, why string)
-}
-
-func (om OpsMod) hist() opsHistDeps { return om.a.Hist() }
-
-// opsReposDeps 是Git 操作模块用的仓库模块方法。
-type opsReposDeps interface {
-	AddRepoDir(dir string) error
-	AddRepoDirs(dirs []string, done func(errs []string))
-	RefreshRepo(r *Repo, why string)
-}
-
-func (om OpsMod) repos() opsReposDeps { return om.a.Repos() }
-
-// opsSpaceDeps 是Git 操作模块用的工作区模块方法。
-type opsSpaceDeps interface {
-	OpenWorkspace(p string)
-	openNewWindow(p string)
-	writesStopped()
-}
-
-func (om OpsMod) space() opsSpaceDeps { return om.a.Space() }
-
-// opsSearchDeps 是Git 操作模块用的搜索模块方法：在后台写盘的替换也算正在跑的写操作（WritesRunning）。
-type opsSearchDeps interface {
-	replacing() string
-}
-
-func (om OpsMod) search() opsSearchDeps { return om.a.Search() }
-
-// opsWinDeps 是Git 操作模块用的窗口模块方法。
-type opsWinDeps interface {
-	Dismiss(d Dialog)
-	RequestFocus(to FocusTarget)
-	ShowDialog(d Dialog)
-	Shown(d Dialog) bool
-	dismissIf(drop func(Dialog) bool)
-}
-
-func (om OpsMod) win() opsWinDeps { return om.a.Win() }
-
-// opsWtDeps 是Git 操作模块用的工作树模块方法。
-type opsWtDeps interface {
-	deleteBranch(r *Repo, branch string, force bool)
-}
-
-func (om OpsMod) wt() opsWtDeps { return om.a.Wt() }

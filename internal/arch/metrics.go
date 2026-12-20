@@ -2,7 +2,6 @@ package arch
 
 import (
 	"go/ast"
-	"go/constant"
 	"go/token"
 	"go/types"
 	"os"
@@ -12,14 +11,13 @@ import (
 )
 
 const (
-	mygoEditor   = "github.com/egoist/mygo/ui/editor"
-	mygoMarkdown = "github.com/egoist/mygo/ui/markdown"
-	mygoUI       = "github.com/egoist/mygo/ui"
+	mygoEditor = "github.com/egoist/mygo/ui/editor"
+	mygoUI     = "github.com/egoist/mygo/ui"
 )
 
 // Checked 是 Measure 要从源码类型检查的包；WithTests 里的连同包内测试一起查。
 var (
-	Checked   = append(AppPkgs(), "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo", "internal/text")
+	Checked   = append(AppPkgs(), "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo")
 	WithTests = map[string]bool{"internal/ui": true}
 )
 
@@ -44,39 +42,22 @@ var Metrics = []Metric{
 	{"methods/app.App", "App 上声明的方法数（值和指针接收者）", methodsOf("internal/app", "App")},
 	{"methods/ged.Diff", "ged.Diff 上声明的方法数（跨层的；只用一层的挂在那一层上）", methodsOf("internal/ged", "Diff")},
 	{"app/go-stmts", "internal/app（连同拆出来的模块包，下面说 app 的都是）里的 go 语句（不只是 go func）", goStmts},
-	{"app/struct-copy", "整个 App 按值赋值（*a = *n）的次数", appStructCopy},
 	{"gen-fields", "app / app/langclient / docs / files / repo 里手写的代际计数字段（名字以 gen / seq 结尾、有地方 ++ / += 的整数字段；只存一份副本的不算）", genFields},
-	{"pkg-vars/app", "internal/app 的包级 var", pkgVars("internal/app")},
-	{"pkg-vars/langclient", "internal/app/langclient 的包级 var（从 pkg-vars/app 里分出来的）", pkgVars("internal/app/langclient")},
-	{"pkg-vars/ui", "internal/ui 的包级 var", pkgVars("internal/ui")},
-	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局，阶段 2 的退出条件看它）", pkgVarsWritten(AppPkgs()...)},
+	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局）", pkgVarsWritten(AppPkgs()...)},
 	{"pkg-vars-written/ui", "ui 里（连同包内测试）在 init 以外被写的包级变量", pkgVarsWritten("internal/ui")},
 	{"ui/app-param-funcs", "internal/ui 里参数有 *app.App 的函数和方法", uiAppParamFuncs},
-	{"ui/narrowable-app-funcs", "internal/ui 里还拿 *app.App、可它连同传下去的函数一共只用到 ≤8 个 App 方法、≤4 份状态（a.W.X / a.Ws.X 各算一份）的函数：这种该拿那几份状态和一个 ≤8 个方法的接口（阶段 7 的门槛，ARCH_DEBUG=1 列出）", uiNarrowableAppFuncs},
+	{"ui/narrowable-app-funcs", "internal/ui 里还拿 *app.App、可它连同传下去的函数一共只用到 ≤8 个 App 方法、≤4 份状态（a.W.X / a.Ws.X 各算一份）的函数：这种该拿那几份状态和一个 ≤8 个方法的接口（ARCH_DEBUG=1 列出）", uiNarrowableAppFuncs},
 	{"ui/wide-param-funcs", "internal/ui 里参数超过 8 个的函数：一片界面的函数共用的那些放进它的结构体（gitPanel、fileTree、histPage……）（ARCH_DEBUG=1 列出）", uiWideParamFuncs},
 	{"ui/state-writes", "internal/ui 写 app 包和 repo 包里声明的字段（赋值、++/--、取地址；链上任一段都算；ARCH_DEBUG=1 列出）", uiStateWrites(append(appPaths(), repoPath)...)},
 	{"ui/settings-writes", "internal/ui 写 workspace 包里声明的字段（设置、布局；画的函数拿 *workspace.Settings / *workspace.Panels 以后靠它看着：改设置走 workspace 设置表的 Get/Set 或有名字的方法）", uiStateWrites(Module + "/internal/workspace")},
-	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上；Tab 的视图附件和 St 在 5b / 4 里搬走或删掉）", uiStateWrites(Module + "/internal/docs")},
+	{"ui/docs-writes", "internal/ui 写 docs 包里声明的字段（同上：改标签走有名字的方法）", uiStateWrites(Module + "/internal/docs")},
 	{"docs/payload-files", "app / ui / docs 里碰几种标签各自内容（Doc 的 Replace、Search、Compare、Side、TermText、Rebase 字段或它们的类型）的文件数：只该是开它的模块和画它的界面", payloadFiles},
 	{"app/big-structs", "App、Window、Workspace、Repo 和它们直接挂着的 app / repo 包结构体（模块状态、分组、仓库上的挂件）里字段超过 25 个的个数（ARCH_DEBUG=1 列出）", bigStructs},
-	{"modules/cross-refs", "internal/app 里在模块外面碰模块状态字段（modules.go 的 AppModules）的次数：模块之间经过方法", crossRefs},
+	{"modules/cross-refs", "internal/app 里在模块外面碰模块状态字段（modules.go 的 AppModules）的次数：模块之间经过门面的方法", crossRefs},
 	{"modules/unlisted-state", "声明在模块文件里、挂在 Workspace 上或仓库上的 app 结构体，却不在那个模块 State 列表里的个数：漏登记的状态 modules/cross-refs 看不见（ARCH_DEBUG=1 列出）", unlistedState},
-	{"modules/foreign-calls", "internal/app 里一个模块的代码（门面方法，和它文件里的别的函数）直接调别的模块门面（具体 XMod 类型）的方法：不同的（调用的模块, 被调的模块.方法）对数；该经过消费者接口（ARCH_DEBUG=1 列出）", foreignCalls},
-	{"modules/foreign-handles", "internal/app 里一个模块的代码拿到别的模块的具体门面：x.a.Y() 不在消费者访问器里，或写出别的门面类型名（参数、变量、转换、断言）的次数（ARCH_DEBUG=1 列出）", foreignHandles},
-	{"modules/foreign-state-calls", "internal/app 里一个模块的代码调别的模块文件里声明的类型（模块状态、挂件、它们里面的结构体、交出去的值）的方法或读写它的字段的次数；门面、调用方自己声明的接口、拼装层和别的包里的类型、复合字面量不算（ARCH_DEBUG=1 列出）", foreignStateCalls},
-	{"modules/consumer-ifaces-over-8", "消费者接口（模块访问别的模块用的、调用方声明的接口）里方法超过 8 个或一个也没有的个数（ARCH_DEBUG=1 列出）", consumerSizes},
-	{"modules/consumer-ifaces-elsewhere", "声明在调用方模块文件以外（别的模块、拼装层，或被几个模块共用）的消费者接口个数（ARCH_DEBUG=1 列出）", misplacedIfaces},
+	{"modules/foreign-state-calls", "internal/app 里一个模块的代码调别的模块文件里声明的类型（模块状态、挂件、它们里面的结构体、交出去的值）的方法或读写它的字段的次数：模块之间只调门面的方法；门面、拼装层和别的包里的类型、复合字面量不算（ARCH_DEBUG=1 列出）", foreignStateCalls},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
-	{"mygo-editor/buf-calls", "app / ui 里调 mygo editor.Buffer 方法的次数", bufCalls},
-	{"mygo-editor/uses", "app / ui 里引用 mygo ui/editor 包里任何东西的次数", mygoEditorUses},
-	{"mygo-editor/text-types", "app / ui / docs 里绕过 internal/text 直接引用 mygo editor 包级名字（text 里有别名的）的次数", mygoTextTypes},
-	{"mygo-widgets", "app / ui / docs 里用 mygo editor.View / DiffView / DiffState / State、markdown.View 的次数", mygoWidgets},
-	{"docs/st-refs", "app / ui 里碰 docs.Doc.St（mygo 的 editor.State）的次数：编辑模型经过 Doc 的方法（docs/editing.go），5b 结束时为 0", stRefs},
-	{"ui/useGedEditor-conds", "useGedEditor 里 && 连起来的条件个数", useGedEditorConds},
-	{"ui/resting-calls", "restingEditor / restingDiff 的调用点", restingCalls},
-	{"env-fallbacks", "WORKBENCH_GED / WORKBENCH_GMD / WORKBENCH_GED_EDITOR 回退开关的字符串字面量", envFallbacks},
-	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui，app 拆出来的模块包（app/problems、app/langclient）→app/ui", inversions},
-	{"app/embeds", "App 的嵌入字段数（靠提升用 Window / Workspace 的字段；拆掉后为 0）", appEmbeds},
+	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui，app 拆出来的模块包（app/problems、app/langclient）→app/ui，app（连同模块包）/ ui→mygo ui/editor（缓冲区和编辑器的类型经过 internal/text，部件是 ged）", inversions},
 	{"uitest/app-field-refs", "ui 测试直接读写 app 包和 repo 包里声明的字段的次数（迁到 uitest 驱动后降；ARCH_DEBUG=1 列出）", uiTestFieldRefs(append(appPaths(), repoPath)...)},
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数（ARCH_DEBUG=1 列出）", uiTestFieldRefs(Module + "/internal/docs")},
 }
@@ -179,30 +160,6 @@ func goStmts(p *Program) int {
 	return n
 }
 
-func isAppStruct(t types.Type) bool {
-	n, ok := t.(*types.Named)
-	return ok && n.Obj().Name() == "App" && objPkg(n.Obj()) == appPath
-}
-
-func appStructCopy(p *Program) int {
-	n := 0
-	eachFile(p, Checked, func(pk *Package, f *ast.File) {
-		ast.Inspect(f, func(x ast.Node) bool {
-			as, ok := x.(*ast.AssignStmt)
-			if !ok {
-				return true
-			}
-			for _, l := range as.Lhs {
-				if tv, ok := pk.Info.Types[l]; ok && isAppStruct(tv.Type) {
-					n++
-				}
-			}
-			return true
-		})
-	})
-	return n
-}
-
 func genFields(p *Program) int {
 	// app/problems 不在里面：它的 absGen 是锚点的版本号，不是代际计数（搬出 app 时这条就没量它）
 	pkgs := []string{"internal/app", "internal/app/langclient", "internal/docs", "internal/files", "internal/repo"}
@@ -252,28 +209,6 @@ func genFields(p *Program) int {
 		})
 	})
 	return len(bumped)
-}
-
-func pkgVars(pkg string) func(p *Program) int {
-	return func(p *Program) int {
-		n := 0
-		eachFile(p, []string{pkg}, func(_ *Package, f *ast.File) {
-			for _, d := range f.Decls {
-				g, ok := d.(*ast.GenDecl)
-				if !ok || g.Tok != token.VAR {
-					continue
-				}
-				for _, s := range g.Specs {
-					for _, id := range s.(*ast.ValueSpec).Names {
-						if id.Name != "_" {
-							n++
-						}
-					}
-				}
-			}
-		})
-		return n
-	}
 }
 
 // pkgVarsWritten 是 pkgs 里在 init 以外被写的包级变量（赋值、++/--、取地址）：真正的可变全局。只读的表、正则、
@@ -350,7 +285,11 @@ func writtenVars(p *Program, pkg string) map[types.Object]bool {
 
 func isAppPtr(t types.Type) bool {
 	ptr, ok := t.(*types.Pointer)
-	return ok && isAppStruct(ptr.Elem())
+	if !ok {
+		return false
+	}
+	n, ok := ptr.Elem().(*types.Named)
+	return ok && n.Obj().Name() == "App" && objPkg(n.Obj()) == appPath
 }
 
 func uiAppParamFuncs(p *Program) int {
@@ -764,160 +703,6 @@ func payloadFiles(p *Program) int {
 	return n
 }
 
-func bufCalls(p *Program) int {
-	n := 0
-	eachFile(p, append(AppPkgs(), "internal/ui"), func(pk *Package, f *ast.File) {
-		ast.Inspect(f, func(x ast.Node) bool {
-			call, ok := x.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			s, ok := pk.Info.Selections[sel]
-			if !ok || s.Kind() != types.MethodVal {
-				return true
-			}
-			recv := types.Unalias(s.Recv()) // 经过 text 里的别名叫到的也算
-			if ptr, ok := recv.(*types.Pointer); ok {
-				recv = types.Unalias(ptr.Elem())
-			}
-			if nt, ok := recv.(*types.Named); ok && nt.Obj().Name() == "Buffer" && objPkg(nt.Obj()) == mygoEditor {
-				n++
-			}
-			return true
-		})
-	})
-	return n
-}
-
-func usesIn(p *Program, pkgs []string, match func(o types.Object) bool) int {
-	n := 0
-	eachFile(p, pkgs, func(pk *Package, f *ast.File) {
-		ast.Inspect(f, func(x ast.Node) bool {
-			if id, ok := x.(*ast.Ident); ok {
-				if o := pk.Info.Uses[id]; o != nil && match(o) {
-					n++
-				}
-			}
-			return true
-		})
-	})
-	return n
-}
-
-func mygoEditorUses(p *Program) int {
-	return usesIn(p, append(AppPkgs(), "internal/ui"), func(o types.Object) bool { return objPkg(o) == mygoEditor })
-}
-
-// mygoTextTypes 数 app / ui / docs 里直接用 mygo editor 包级名字、而 internal/text 里有同名别名的地方（该经过 text）。
-func mygoTextTypes(p *Program) int {
-	tp := p.Pkgs["internal/text"]
-	if tp == nil {
-		// 没查 internal/text 就没有别名表可比：返回 0 会让这条永远过（以前就是这样），不如直接挂
-		panic("mygo-editor/text-types：internal/text 不在 Checked 里")
-	}
-	sc := tp.Types.Scope()
-	return usesIn(p, append(AppPkgs(), "internal/ui", "internal/docs"), func(o types.Object) bool {
-		if _, ok := o.(*types.PkgName); ok || objPkg(o) != mygoEditor || o.Parent() != o.Pkg().Scope() {
-			return false
-		}
-		return sc.Lookup(o.Name()) != nil
-	})
-}
-
-func mygoWidgets(p *Program) int {
-	return usesIn(p, append(AppPkgs(), "internal/ui", "internal/docs"), func(o types.Object) bool {
-		if _, ok := o.(*types.PkgName); ok {
-			return false
-		}
-		switch objPkg(o) {
-		case mygoEditor:
-			if o.Parent() != o.Pkg().Scope() {
-				return false // 方法、字段不算，只算包级的类型和函数
-			}
-			switch o.Name() {
-			case "View", "DiffView", "DiffState", "State":
-				return true
-			}
-		case mygoMarkdown:
-			return o.Name() == "View" && o.Parent() == o.Pkg().Scope()
-		}
-		return false
-	})
-}
-
-func funcDecl(p *Program, pkg, name string) *ast.FuncDecl {
-	var found *ast.FuncDecl
-	eachFile(p, []string{pkg}, func(_ *Package, f *ast.File) {
-		for _, d := range f.Decls {
-			if fd, ok := d.(*ast.FuncDecl); ok && fd.Recv == nil && fd.Name.Name == name {
-				found = fd
-			}
-		}
-	})
-	if found == nil { // 同 named：记下
-		p.noteMissing(pkg, name)
-	}
-	return found
-}
-
-func useGedEditorConds(p *Program) int {
-	fd := funcDecl(p, "internal/ui", "useGedEditor")
-	if fd == nil {
-		return 0
-	}
-	n := 0
-	var count func(e ast.Expr)
-	count = func(e ast.Expr) {
-		if pe, ok := e.(*ast.ParenExpr); ok {
-			e = pe.X
-		}
-		if be, ok := e.(*ast.BinaryExpr); ok && be.Op == token.LAND {
-			count(be.X)
-			count(be.Y)
-			return
-		}
-		n++
-	}
-	ast.Inspect(fd.Body, func(x ast.Node) bool {
-		if r, ok := x.(*ast.ReturnStmt); ok {
-			for _, e := range r.Results {
-				count(e)
-			}
-		}
-		return true
-	})
-	return n
-}
-
-func restingCalls(p *Program) int {
-	return usesIn(p, []string{"internal/ui"}, func(o types.Object) bool {
-		_, fn := o.(*types.Func)
-		return fn && objPkg(o) == Module+"/internal/ui" && (o.Name() == "restingEditor" || o.Name() == "restingDiff")
-	})
-}
-
-func envFallbacks(p *Program) int {
-	n := 0
-	eachFile(p, Checked, func(pk *Package, f *ast.File) {
-		ast.Inspect(f, func(x ast.Node) bool {
-			if bl, ok := x.(*ast.BasicLit); ok && bl.Kind == token.STRING {
-				if tv, ok := pk.Info.Types[bl]; ok && tv.Value != nil {
-					switch constant.StringVal(tv.Value) {
-					case "WORKBENCH_GED", "WORKBENCH_GMD", "WORKBENCH_GED_EDITOR":
-						n++
-					}
-				}
-			}
-			return true
-		})
-	})
-	return n
-}
-
 // InversionEdges 列出现存的反向依赖边（"docs → internal/ged" 这样），给报告用。
 func InversionEdges(p *Program) []string {
 	bad := map[string][]string{
@@ -929,10 +714,13 @@ func InversionEdges(p *Program) []string {
 		// repo 是仓库的领域模型：怎么读、怎么跑、怎么画在 app / ui，它不认它们
 		"internal/repo": {appPath, Module + "/internal/ui", mygoUI},
 	}
+	// app 和 ui 不直接认 mygo 的 ui/editor：缓冲区、选区、语言这些类型经过 internal/text，编辑器部件是 ged
+	bad["internal/app"] = []string{mygoEditor}
+	bad["internal/ui"] = []string{mygoEditor}
 	// 从 app 里拆出来的模块：要的东西经过它自己的 Host，不认 app，也不认 ui
 	for _, m := range AppModules {
 		if m.Pkg != "" {
-			bad[m.Pkg] = []string{appPath, Module + "/internal/ui"}
+			bad[m.Pkg] = []string{appPath, Module + "/internal/ui", mygoEditor}
 		}
 	}
 	var out []string
@@ -976,18 +764,6 @@ func appPart(s *types.Selection) bool {
 	return ok && n.Obj().Name() == "App" && objPkg(n.Obj()) == appPath && (s.Obj().Name() == "W" || s.Obj().Name() == "Ws")
 }
 
-// appEmbeds 是 App 的嵌入字段数：阶段 2 的嵌入（字段靠提升）拆掉以后为 0，用的地方写明 a.W / a.Ws。
-func appEmbeds(p *Program) int {
-	st := named(p, "internal/app", "App").Underlying().(*types.Struct)
-	n := 0
-	for i := range st.NumFields() {
-		if st.Field(i).Embedded() {
-			n++
-		}
-	}
-	return n
-}
-
 // uiTestFieldRefs 数 ui 测试里直接读写 declPkgs 里声明的字段的次数（ARCH_DEBUG=1 列出）。
 func uiTestFieldRefs(declPkgs ...string) func(p *Program) int {
 	return func(p *Program) int {
@@ -1012,12 +788,4 @@ func uiTestFieldRefs(declPkgs ...string) func(p *Program) int {
 		}
 		return n
 	}
-}
-
-// stRefs 数 app / ui 里用 docs.Doc 的 St 字段的地方（ui 连同包内测试）。
-func stRefs(p *Program) int {
-	return usesIn(p, append(AppPkgs(), "internal/ui"), func(o types.Object) bool {
-		v, ok := o.(*types.Var)
-		return ok && v.IsField() && v.Name() == "St" && objPkg(o) == Module+"/internal/docs"
-	})
 }

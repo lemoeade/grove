@@ -136,7 +136,7 @@ func (em EdMod) mirrorOf(d *docs.Doc) *docs.Doc {
 	for _, o := range em.siblings(d) {
 		m.Copy = max(m.Copy, o.Copy+1)
 	}
-	em.a.Ws.Editor.Docs = append(em.a.Ws.Editor.Docs, m)
+	em.st().Docs = append(em.st().Docs, m)
 	return m
 }
 

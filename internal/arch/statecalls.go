@@ -57,13 +57,13 @@ func selOwner(s *types.Selection) (*types.Named, string) {
 	return nil, ""
 }
 
-// ForeignStateCalls 是 internal/app 里一个模块的代码（归属同 ForeignCalls：门面方法，和它文件里的别的函数、
-// 包级声明）调别的模块的类型的方法、读写它的字段的地方（文件:行 调用的模块 → 类型的模块 method|field 类型.名字）。
+// ForeignStateCalls 是 internal/app 里一个模块的代码（门面方法，和它文件里的别的函数、包级声明，见 callerModule）
+// 调别的模块的类型的方法、读写它的字段的地方（文件:行 调用的模块 → 类型的模块 method|field 类型.名字）。
 // 类型算声明它的文件所在的模块：模块的状态（PanelOf(r) 的 RepoPanel、Workspace.Tree 的 TreeState……）、
-// 挂件、它里面的结构体和它交出去的值都在内。不算的：门面（ForeignCalls / ForeignHandles 管）、
-// 调用方自己文件里声明的接口（消费者接口那条路）、拼装层文件和别的包里声明的类型（App、Window、Workspace、
-// Repo、Command 这些大家共用的词汇），以及复合字面量（造一个值交给它的模块，比如 FocusReq{…}，是参数）。
-// 拼装层（App 的方法、不属于模块的文件）用别的模块的类型不算，和它直接用门面一样。
+// 挂件、它里面的结构体和它交出去的值都在内。不算的：门面（模块之间就是直接调门面的方法：a.Term().X()）、
+// 拼装层文件和别的包里声明的类型（App、Window、Workspace、Repo、Command 这些大家共用的词汇），
+// 以及复合字面量（造一个值交给它的模块，比如 FocusReq{…}，是参数）。
+// 拼装层（App 的方法、不属于模块的文件）用别的模块的类型不算。
 func ForeignStateCalls(p *Program) []string {
 	var out []string
 	eachModuleCode(p, func(pk *Package, n ast.Node, _ *ast.FuncDecl, from *AppModule) {

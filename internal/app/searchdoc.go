@@ -82,7 +82,7 @@ func (s *SearchState) CanOpenSearchEditor() bool {
 // OpenSearchEditor 把搜索页现在显示的结果（没排除的几处）开成搜索编辑器（摘要行的图标、表头右键、search.openInEditor）：
 // 同一个查询的标签已经开着就重写它。还没有结果、正在搜就等搜完再开。
 func (sm SearchMod) OpenSearchEditor() {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	switch {
 	case s.Running && !s.Done:
 		s.aux.toEditor = s.gen.Count()
@@ -95,7 +95,7 @@ func (sm SearchMod) OpenSearchEditor() {
 
 // SearchToEditor 是搜索框里的 ⌥⏎：按框里的条件搜（框里的就是显示着的结果就不重搜），搜完开成搜索编辑器。
 func (sm SearchMod) SearchToEditor() {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	switch {
 	case s.Query.Text == "":
 		return
@@ -112,7 +112,7 @@ func (sm SearchMod) SearchToEditor() {
 
 // openSearchEditor 照搜索页的结果开（或重写）搜索编辑器标签，键盘给它。
 func (sm SearchMod) openSearchEditor() {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if s.Res.Err != nil || len(s.Rows) == 0 {
 		sm.a.Ws.Toast = i18n.T("没有能打开的搜索结果")
 		return
@@ -130,17 +130,17 @@ func (sm SearchMod) openSearchEditor() {
 		src.scope = &cp
 	}
 	d := docs.NewSearchDoc(searchDocTitle(src.q))
-	if old := sm.edTabs().reuse(d.Key(), true); old != nil {
+	if old := sm.a.Ed().reuse(d.Key(), true); old != nil {
 		d = old
 		if o := searchSrcOf(d); o != nil {
 			o.stop()
 		}
 	} else {
-		sm.edTabs().addDoc(d, true)
+		sm.a.Ed().addDoc(d, true)
 	}
-	d.Search.Src, d.Search.Lines = src, sm.a.Ws.Search.EditorLines
+	d.Search.Src, d.Search.Lines = src, sm.st().EditorLines
 	sm.fillSearchDoc(d)
-	sm.win().RequestFocus(FocusEditor)
+	sm.a.Win().RequestFocus(FocusEditor)
 }
 
 // searchDocTitle 是搜索编辑器标签的名字：搜索: foo（换行画成 ⏎，太长截到 40 个字）。
@@ -238,7 +238,7 @@ func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 
 // SetSearchLines 是顶栏"上下文 N 行"菜单：记在窗口上（之后开的搜索编辑器也用它，不存设置），重写这个标签。
 func (sm SearchMod) SetSearchLines(d *docs.Doc, n int) {
-	sm.a.Ws.Search.EditorLines = n
+	sm.st().EditorLines = n
 	if d.Search.Lines == n {
 		return
 	}
@@ -261,7 +261,7 @@ func (sm SearchMod) OpenSearchHit(d *docs.Doc, offset int) {
 	if m != nil {
 		j.Col, j.Len = m.Col, m.Len
 	}
-	sm.edOpen().OpenAt(r, h.Path, j, false)
+	sm.a.Ed().OpenAt(r, h.Path, j, false)
 }
 
 // SearchEditorText 生成搜索编辑器的文字和每一行指向的地方（下标是行号）。res 里只有要显示的几处（按仓库、路径、行排好），

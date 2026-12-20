@@ -21,6 +21,15 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
+// TreeMod 是文件树模块：树的展开和选择、文件操作和撤销、拖放、剪贴板。零值不能用：从 App.Tree() 拿。
+type TreeMod struct{ a *App }
+
+// Tree 是文件树模块：树的展开和选择、文件操作和撤销、拖放、剪贴板。
+func (a *App) Tree() TreeMod { return TreeMod{a} }
+
+// st 是这个工作区里文件树模块的状态。每次现取：换了工作区，拿到的是新的那份。
+func (tr TreeMod) st() *TreeState { return &tr.a.Ws.Tree }
+
 // RepoTree 是文件树模块按仓库记的（仓库上的挂件，TreeOf 取）：这个仓库的文件树、侧栏里展开没有，
 // 按 files.exclude 藏了多少、按的哪些模式，大仓库里找空目录读到哪了。
 type RepoTree struct {
@@ -111,27 +120,27 @@ func (tr TreeMod) restoreRepoTree(s *workspace.Session, r *Repo) {
 }
 
 // rowsChanged 是文件树的行的来源在别处变了（仓库增删、换成普通文件夹、嵌套的工作树、设置）：下次要行时重算。
-func (tr TreeMod) rowsChanged() { tr.a.Ws.Tree.rowsChanged() }
+func (tr TreeMod) rowsChanged() { tr.st().rowsChanged() }
 
 // clearChosen 清掉文件树的多选（仓库删了，键可能指着它）。
-func (tr TreeMod) clearChosen() { tr.a.Ws.Tree.clearChosen() }
+func (tr TreeMod) clearChosen() { tr.st().clearChosen() }
 
 func (t *TreeState) selRef() *int { return &t.Sel }
 
 // TreeSelection 是文件树里选中的多行（⌘点、⇧点、⌘A、拖着选）。
-func (tr TreeMod) TreeSelection() *ui.Set[FileKey] { return tr.a.Ws.Tree.Chosen }
+func (tr TreeMod) TreeSelection() *ui.Set[FileKey] { return tr.st().Chosen }
 
 // FilterInput 是文件树筛选框里的字（变了调 SetFilter）。
-func (tr TreeMod) FilterInput() *string { return &tr.a.Ws.Tree.Filter }
+func (tr TreeMod) FilterInput() *string { return &tr.st().Filter }
 
 // NoteTreeFocus 报这一帧文件树有没有键盘。
-func (tr TreeMod) NoteTreeFocus(on bool) { tr.a.Ws.Tree.focused = on }
+func (tr TreeMod) NoteTreeFocus(on bool) { tr.st().focused = on }
 
 // TreeHasFocus 是这一帧文件树有键盘。
-func (tr TreeMod) TreeHasFocus() bool { return tr.a.Ws.Tree.focused }
+func (tr TreeMod) TreeHasFocus() bool { return tr.st().focused }
 
 // NoteTreeDrag 报文件树里的行拖起来了、放下了。
-func (tr TreeMod) NoteTreeDrag(on bool) { tr.a.Ws.Tree.dragging = on }
+func (tr TreeMod) NoteTreeDrag(on bool) { tr.st().dragging = on }
 
 // 这个文件是侧栏"文件"模式的那棵树：每个仓库是一个根节点，下面是它的文件树
 // （git ls-files，展开时才读）。底部的筛选框筛所有仓库。
@@ -163,12 +172,12 @@ type treeCache struct {
 }
 
 // TreeTruncated 是筛选结果超过 files.FilterCap，只显示了前面的。
-func (tr TreeMod) TreeTruncated() bool { return tr.a.Ws.Tree.cache.Truncated }
+func (tr TreeMod) TreeTruncated() bool { return tr.st().cache.Truncated }
 
 // TreeRowsVersion 是行重算过几次：没变，TreeRows 就还是那些行（界面按它决定要不要重排列表，不用比十万行）。
 func (tr TreeMod) TreeRowsVersion() int {
 	tr.TreeRows()
-	return tr.a.Ws.Tree.cache.n
+	return tr.st().cache.n
 }
 
 // TreeRows 是侧栏文件树现在显示的行。重算时光标（Sel）跟着它那一行的键走，那一行不在了就是 -1。
@@ -181,23 +190,23 @@ func (tr TreeMod) TreeRows() []TreeRow {
 		}
 		sum += FilesOf(r).Version
 	}
-	key := [2]int{tr.a.Ws.Tree.cache.ver, sum}
-	if tr.a.Ws.Tree.cache.rows != nil && tr.a.Ws.Tree.cache.key == key {
-		return tr.a.Ws.Tree.cache.rows
+	key := [2]int{tr.st().cache.ver, sum}
+	if tr.st().cache.rows != nil && tr.st().cache.key == key {
+		return tr.st().cache.rows
 	}
-	if old, sel := tr.a.Ws.Tree.cache.rows, tr.a.Ws.Tree.Sel; sel >= 0 && sel < len(old) {
+	if old, sel := tr.st().cache.rows, tr.st().Sel; sel >= 0 && sel < len(old) {
 		at := old[sel].Key()
 		defer func() {
-			tr.a.Ws.Tree.Sel = slices.IndexFunc(tr.a.Ws.Tree.cache.rows, func(row TreeRow) bool { return row.Key() == at })
+			tr.st().Sel = slices.IndexFunc(tr.st().cache.rows, func(row TreeRow) bool { return row.Key() == at })
 		}()
 	}
-	tr.a.Ws.Tree.cache.n++
-	tr.a.Ws.Tree.cache.key = key
-	rows := tr.a.Ws.Tree.cache.rows[:0]
-	tr.a.Ws.Tree.cache.Truncated = false
-	if pat := fuzzy.New(tr.a.Ws.Tree.Filter); !pat.Empty() {
-		tr.a.Ws.Tree.cache.rows = tr.filterRows(pat, rows)
-		return tr.a.Ws.Tree.cache.rows
+	tr.st().cache.n++
+	tr.st().cache.key = key
+	rows := tr.st().cache.rows[:0]
+	tr.st().cache.Truncated = false
+	if pat := fuzzy.New(tr.st().Filter); !pat.Empty() {
+		tr.st().cache.rows = tr.filterRows(pat, rows)
+		return tr.st().cache.rows
 	}
 	var tmp []files.Row
 	for _, r := range tr.a.Ws.Repos {
@@ -216,7 +225,7 @@ func (tr TreeMod) TreeRows() []TreeRow {
 			if tr.a.W.Shared.Settings.TreeNoCompact {
 				tmp = FilesOf(r).Rows(1, codes, marks, tmp[:0])
 			} else {
-				tmp = FilesOf(r).CompactRows(1, keepDir(tr.a.Ws.Tree.Edit, r), codes, marks, tmp[:0])
+				tmp = FilesOf(r).CompactRows(1, keepDir(tr.st().Edit, r), codes, marks, tmp[:0])
 			}
 			for _, fr := range tmp {
 				if fr.More > 0 {
@@ -226,12 +235,12 @@ func (tr TreeMod) TreeRows() []TreeRow {
 				rows = append(rows, TreeRow{Repo: r, Row: fr})
 			}
 		}
-		if e := tr.a.Ws.Tree.Edit; e != nil && e.Repo == r {
+		if e := tr.st().Edit; e != nil && e.Repo == r {
 			rows = withEdit(rows, from, e)
 		}
 		fillTreeParents(rows, from)
 	}
-	tr.a.Ws.Tree.cache.rows = rows
+	tr.st().cache.rows = rows
 	return rows
 }
 
@@ -280,7 +289,7 @@ func (tr TreeMod) filterRows(pat fuzzy.Pattern, rows []TreeRow) []TreeRow {
 		FilesOf(r).Match(pat, func(s files.Scored) { top.offer(repoHit{s, int32(i), top.seen}) })
 	}
 	all := top.h
-	tr.a.Ws.Tree.cache.Truncated = int(top.seen) > len(all)
+	tr.st().cache.Truncated = int(top.seen) > len(all)
 	slices.SortFunc(all, func(x, y repoHit) int {
 		if x.repo != y.repo {
 			return int(x.repo - y.repo)
@@ -341,7 +350,7 @@ func (h *hitHeap) Pop() any          { panic("topHits 只换最差的，不往�
 func filtering(q string) bool { return strings.TrimSpace(q) != "" }
 
 // Filtering 是文件树在筛选：筛选框里有字（只有空格不算，照常显示树）。
-func (tr TreeMod) Filtering() bool { return filtering(tr.a.Ws.Tree.Filter) }
+func (tr TreeMod) Filtering() bool { return filtering(tr.st().Filter) }
 
 // keepDir 是仓库 r 里不和上下合成一行的目录：输入框对着的那个（新建放在它下面、重命名的就是它），没有为空。
 func keepDir(e *TreeEdit, r *Repo) string {
@@ -433,15 +442,15 @@ func notIgnored(ctx context.Context, root string, dirs []string) []string {
 // ToggleShowIgnored 开关"显示被忽略的文件"：所有窗口的文件树都重读（SettingsChanged 里）。
 func (tr TreeMod) ToggleShowIgnored() {
 	tr.a.W.Shared.Settings.ShowIgnored = !tr.a.W.Shared.Settings.ShowIgnored
-	tr.prefs().SettingsChanged()
+	tr.a.Prefs().SettingsChanged()
 }
 
 // reloadIgnored 在"显示被忽略的文件"和文件树读的时候不一样时重读所有仓库的文件列表（关掉时被忽略的行和读到的一层都丢掉）。
 func (tr TreeMod) reloadIgnored() {
-	if tr.a.Ws.Tree.ignoredOn == tr.a.W.Shared.Settings.ShowIgnored {
+	if tr.st().ignoredOn == tr.a.W.Shared.Settings.ShowIgnored {
 		return
 	}
-	tr.a.Ws.Tree.ignoredOn = tr.a.W.Shared.Settings.ShowIgnored
+	tr.st().ignoredOn = tr.a.W.Shared.Settings.ShowIgnored
 	tr.reloadAllFiles()
 }
 
@@ -461,14 +470,14 @@ func (tr TreeMod) expandRepo(r *Repo) bool {
 		return false
 	}
 	TreeOf(r).Expanded = true
-	tr.a.Ws.Tree.rowsChanged()
+	tr.st().rowsChanged()
 	return true
 }
 
 // ToggleRepo 展开或收起文件树里的一个仓库。
 func (tr TreeMod) ToggleRepo(r *Repo) {
 	TreeOf(r).Expanded = !TreeOf(r).Expanded
-	tr.a.Ws.Tree.cache.ver++
+	tr.st().cache.ver++
 	if TreeOf(r).Expanded {
 		tr.EnsureFiles(r)
 	}
@@ -493,14 +502,14 @@ func (tr TreeMod) CollapseAll() {
 		FilesOf(r).CollapseAll()
 		TreeOf(r).Expanded = r == cur
 	}
-	tr.a.Ws.Tree.cache.ver++
+	tr.st().cache.ver++
 }
 
 // SetFilter 改筛选词；有筛选时把还没读的仓库的文件列表都读上。选中的留着，筛掉的那些不算（见 ChosenRows）。
 func (tr TreeMod) SetFilter(q string) {
-	tr.a.Ws.Tree.Filter = q
-	tr.a.Ws.Tree.Sel = -1
-	tr.a.Ws.Tree.cache.ver++
+	tr.st().Filter = q
+	tr.st().Sel = -1
+	tr.st().cache.ver++
 	if filtering(q) {
 		for _, r := range tr.a.Ws.Repos {
 			tr.EnsureFiles(r)
@@ -512,12 +521,12 @@ func (tr TreeMod) SetFilter(q string) {
 // 目录展开收起，文件打开（当前仓库也切到它的仓库），单击是预览。键盘走到一行只选中，不调它。
 // 选了多行（⌘点、⇧点、⌘A）时点击不预览，回车把选中的文件都打开。alt 是按着 ⌥ 点的：文件不预览，在侧边打开（OpenFileSide）。
 func (tr TreeMod) ClickTreeRow(submit, alt bool) {
-	row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel)
+	row, ok := tr.TreeRowAt(tr.st().Sel)
 	if !ok || row.Note != "" || row.Edit {
 		return
 	}
-	switch n := tr.a.Ws.Tree.Chosen.Len(); {
-	case n > 1, n == 1 && !tr.a.Ws.Tree.Chosen.Has(row.Key()):
+	switch n := tr.st().Chosen.Len(); {
+	case n > 1, n == 1 && !tr.st().Chosen.Has(row.Key()):
 		// 选了多行，或 ⌘点把光标那行取消了（光标还在它上面）
 		if submit {
 			tr.OpenRows(tr.ChosenRows())
@@ -539,18 +548,18 @@ func (tr TreeMod) ClickTreeRow(submit, alt bool) {
 		FilesOf(r).ToggleRow(row.Row)
 	case row.Sub != 0 && submit:
 		tr.a.UseRepo(r)
-		tr.ops().OpenSubmodule(r, row.Path)
+		tr.a.Ops().OpenSubmodule(r, row.Path)
 	case row.Sub != 0:
 		tr.a.UseRepo(r) // 单击只选中：子模块不是文件，没有预览
 	case submit:
 		tr.a.UseRepo(r)
-		tr.edOpen().OpenFile(r, row.Path, true)
+		tr.a.Ed().OpenFile(r, row.Path, true)
 	case alt:
 		tr.a.UseRepo(r)
-		tr.edOpen().OpenFileSide(r, row.Path)
+		tr.a.Ed().OpenFileSide(r, row.Path)
 	default:
 		tr.a.UseRepo(r)
-		tr.edOpen().OpenFile(r, row.Path, false)
+		tr.a.Ed().OpenFile(r, row.Path, false)
 	}
 }
 
@@ -567,7 +576,7 @@ func (tr TreeMod) OpenSideChosen() {
 // QuickLookChosen 是文件树里的空格：用系统的"快速查看"看光标那一行（文件、目录、仓库行都行）。
 // 面板一次只看一项，选了多行也只看光标那行；面板开着时再按是换成新的那项，关它是面板自己的事（空格 / Esc）。
 func (tr TreeMod) QuickLookChosen() {
-	row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel)
+	row, ok := tr.TreeRowAt(tr.st().Sel)
 	if !ok || row.Note != "" || row.Edit {
 		rows := tr.ChosenRows()
 		if len(rows) == 0 {
@@ -587,7 +596,7 @@ func (tr TreeMod) QuickLook(path string) {
 
 // TreeRight 是文件树里按 →：展开选中的仓库 / 目录，已经展开就走到第一个子项。
 func (tr TreeMod) TreeRight() {
-	row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel)
+	row, ok := tr.TreeRowAt(tr.st().Sel)
 	if !ok || !row.Dir {
 		return
 	}
@@ -596,16 +605,16 @@ func (tr TreeMod) TreeRight() {
 		tr.ToggleRepo(row.Repo)
 	case !row.Root && !row.Open:
 		FilesOf(row.Repo).ToggleRow(row.Row) // 合并行每一层都展开
-	case tr.a.Ws.Tree.Sel+1 < len(tr.TreeRows()):
-		tr.a.Ws.Tree.Sel++
-		tr.chooseOnly(tr.a.Ws.Tree.Sel)
-		tr.win().ListDo(ListFiles, ScrollIntoView, tr.a.Ws.Tree.Sel)
+	case tr.st().Sel+1 < len(tr.TreeRows()):
+		tr.st().Sel++
+		tr.chooseOnly(tr.st().Sel)
+		tr.a.Win().ListDo(ListFiles, ScrollIntoView, tr.st().Sel)
 	}
 }
 
 // TreeLeft 是文件树里按 ←：收起选中的仓库 / 目录，已经收起就走到上一级。
 func (tr TreeMod) TreeLeft() {
-	row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel)
+	row, ok := tr.TreeRowAt(tr.st().Sel)
 	if !ok {
 		return
 	}
@@ -621,21 +630,21 @@ func (tr TreeMod) TreeLeft() {
 	}
 	rows := tr.TreeRows()
 	if p := row.Parent; p >= 0 && p < len(rows) {
-		tr.a.Ws.Tree.Sel = p
+		tr.st().Sel = p
 		tr.chooseOnly(p)
-		tr.win().ListDo(ListFiles, ScrollIntoView, p)
+		tr.a.Win().ListDo(ListFiles, ScrollIntoView, p)
 	}
 }
 
 // OpenFirstMatch 是在筛选框里按回车：打开选中的文件，没选就打开第一个匹配的文件。
 func (tr TreeMod) OpenFirstMatch() {
-	if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && !row.Dir && row.Note == "" {
-		tr.edOpen().OpenFile(row.Repo, row.Path, true)
+	if row, ok := tr.TreeRowAt(tr.st().Sel); ok && !row.Dir && row.Note == "" {
+		tr.a.Ed().OpenFile(row.Repo, row.Path, true)
 		return
 	}
 	for _, row := range tr.TreeRows() {
 		if !row.Dir && row.Note == "" {
-			tr.edOpen().OpenFile(row.Repo, row.Path, true)
+			tr.a.Ed().OpenFile(row.Repo, row.Path, true)
 			return
 		}
 	}
@@ -644,11 +653,11 @@ func (tr TreeMod) OpenFirstMatch() {
 // Reveal 在文件树里展开到某个文件或目录并选中它（标签菜单和面包屑的"在文件树里显示"）；
 // 目录也展开，空 rel 是仓库那一行。清掉筛选、侧栏切到文件模式。
 func (tr TreeMod) Reveal(r *Repo, rel string) {
-	if tr.a.Ws.Tree.Filter != "" {
+	if tr.st().Filter != "" {
 		tr.SetFilter("")
 	}
 	tr.revealIn(r, rel, false)
-	tr.edOpen().ShowSidebar(workspace.ModeFiles)
+	tr.a.Ed().ShowSidebar(workspace.ModeFiles)
 	tr.followed() // 刚露出来的树不再跟当前文件，不然会盖掉这次要显示的
 }
 
@@ -657,7 +666,7 @@ func (tr TreeMod) Reveal(r *Repo, rel string) {
 func (tr TreeMod) revealIn(r *Repo, rel string, follow bool) {
 	if !TreeOf(r).Expanded {
 		TreeOf(r).Expanded = true
-		tr.a.Ws.Tree.cache.ver++
+		tr.st().cache.ver++
 	}
 	tr.EnsureFiles(r)
 	dir := rel == "" || FilesOf(r).Dir(rel) != nil || FilesOf(r).DirLink(rel)
@@ -666,11 +675,11 @@ func (tr TreeMod) revealIn(r *Repo, rel string, follow bool) {
 		FilesOf(r).SetOpen(rel, true)
 	}
 	tr.setTreeSel(rowOf(tr.TreeRows(), r, rel, dir)) // 合并行里的一段选中那一行
-	if tr.a.Ws.Tree.Sel >= 0 {
-		tr.win().ListDo(ListFiles, ScrollIntoView, tr.a.Ws.Tree.Sel)
+	if tr.st().Sel >= 0 {
+		tr.a.Win().ListDo(ListFiles, ScrollIntoView, tr.st().Sel)
 	}
-	if tr.a.Ws.Tree.Sel < 0 && !FilesOf(r).Loaded {
-		tr.a.Ws.Tree.revealLater = &revealReq{r, rel, follow} // 文件列表读到之后再选中
+	if tr.st().Sel < 0 && !FilesOf(r).Loaded {
+		tr.st().revealLater = &revealReq{r, rel, follow} // 文件列表读到之后再选中
 	}
 }
 
@@ -687,9 +696,9 @@ func (tr TreeMod) treeShown() bool {
 
 // followed 记下当前标签已经跟过了（文件树也算露着）。
 func (tr TreeMod) followed() {
-	tr.a.Ws.Tree.follow.shown = tr.treeShown()
-	if d := tr.edTabs().CurrentDoc(); d != nil {
-		tr.a.Ws.Tree.follow.key = d.Key()
+	tr.st().follow.shown = tr.treeShown()
+	if d := tr.a.Ed().CurrentDoc(); d != nil {
+		tr.st().follow.key = d.Key()
 	}
 }
 
@@ -699,28 +708,28 @@ func (tr TreeMod) followed() {
 // 文件树重新露出来（切回文件模式、清掉筛选）时跟一次；文件树自己打开的（光标就在它上面，或在多选里）不再跟。返回树变了没有。
 func (tr TreeMod) FollowCurrent() bool {
 	shown := tr.treeShown()
-	if shown && !tr.a.Ws.Tree.follow.shown {
-		tr.a.Ws.Tree.follow.key = docs.Key{} // 刚露出来：跟一次
+	if shown && !tr.st().follow.shown {
+		tr.st().follow.key = docs.Key{} // 刚露出来：跟一次
 	}
-	tr.a.Ws.Tree.follow.shown = shown
-	d := tr.edTabs().CurrentDoc()
+	tr.st().follow.shown = shown
+	d := tr.a.Ed().CurrentDoc()
 	if d == nil || !d.IsFile() || d.Root == "" || d.Commit != "" ||
-		!shown || tr.a.W.Shared.Settings.TreeNoFollow || tr.a.Ws.Tree.Edit != nil || tr.a.Ws.Tree.dragging {
+		!shown || tr.a.W.Shared.Settings.TreeNoFollow || tr.st().Edit != nil || tr.st().dragging {
 		return false
 	}
 	k := d.Key()
-	if k == tr.a.Ws.Tree.follow.key {
+	if k == tr.st().follow.key {
 		return false
 	}
-	tr.a.Ws.Tree.follow.key = k
+	tr.st().follow.key = k
 	r := tr.a.RepoFor(d.Root)
 	if r == nil {
 		return false
 	}
-	if row, ok := tr.TreeRowAt(tr.a.Ws.Tree.Sel); ok && row.Repo == r && !row.Dir && row.Note == "" && row.Path == d.Rel {
+	if row, ok := tr.TreeRowAt(tr.st().Sel); ok && row.Repo == r && !row.Dir && row.Note == "" && row.Path == d.Rel {
 		return false // 文件树自己打开的，或已经选着它
 	}
-	if tr.a.Ws.Tree.Chosen.Len() > 1 && tr.a.Ws.Tree.Chosen.Has(FileKey{Root: r.Root, Path: d.Rel}) {
+	if tr.st().Chosen.Len() > 1 && tr.st().Chosen.Has(FileKey{Root: r.Root, Path: d.Rel}) {
 		return false // 选了几行一起打开的（回车、⌥回车）：多选留着
 	}
 	if FilesOf(r).Loaded && !FilesOf(r).Has(d.Rel) {
@@ -733,20 +742,20 @@ func (tr TreeMod) FollowCurrent() bool {
 // RevealCurrent 是文件树头上的"定位当前文件"和命令 file.revealCurrent：不管跟随开没开，清掉筛选、显示到当前文件。
 func (tr TreeMod) RevealCurrent() {
 	if tr.CanRevealCurrent() {
-		d := tr.edTabs().CurrentDoc()
+		d := tr.a.Ed().CurrentDoc()
 		tr.Reveal(tr.a.RepoFor(d.Root), d.Rel)
 	}
 }
 
 // CanRevealCurrent 是当前标签是仓库里的文件（"定位当前文件"能用）。
 func (tr TreeMod) CanRevealCurrent() bool {
-	d := tr.edTabs().CurrentDoc()
+	d := tr.a.Ed().CurrentDoc()
 	return d != nil && d.IsFile() && d.Root != "" && tr.a.RepoFor(d.Root) != nil
 }
 
 // setTreeSel 是应用自己选中文件树的第 i 行（显示、新建、重命名之后；i 是 TreeRows 现在的行号），多选换成只选它。
 func (tr TreeMod) setTreeSel(i int) {
-	tr.a.Ws.Tree.Sel = i
+	tr.st().Sel = i
 	tr.chooseOnly(i)
 }
 

@@ -617,9 +617,9 @@ func (ps PrefsMod) writeKeybindings(list []Keybinding) {
 	}
 	km.file = list
 	km.errors = km.apply(list)
-	for _, d := range ps.ed().AllDocs() {
+	for _, d := range ps.a.Ed().AllDocs() {
 		if d.Abs == p && !d.Modified() {
-			ps.ed().Reload(d)
+			ps.a.Ed().Reload(d)
 		}
 	}
 }
@@ -644,7 +644,7 @@ func (ps PrefsMod) OpenKeybindings() {
 			return
 		}
 	}
-	ps.ed().OpenPath(p)
+	ps.a.Ed().OpenPath(p)
 }
 
 // KeysOf 是 mods+key 显示的写法（⇧⌘P）；key 为 0 是空串。

@@ -34,7 +34,7 @@ func (hm HistMod) CanBlame(d *docs.Doc) bool {
 }
 
 // ToggleBlame 开关当前标签的 blame 装订线。
-func (hm HistMod) ToggleBlame() { hm.ToggleDocBlame(hm.edTabs().CurrentDoc()) }
+func (hm HistMod) ToggleBlame() { hm.ToggleDocBlame(hm.a.Ed().CurrentDoc()) }
 
 // ToggleDocBlame 开关 d 的 blame 装订线（编辑器右键的那一项不一定是当前标签）。关掉时（行内、状态栏的也没开）扔掉读好的（再开重读）。
 func (hm HistMod) ToggleDocBlame(d *docs.Doc) {
@@ -67,12 +67,12 @@ func dropBlame(d *docs.Doc) {
 // ToggleInlineBlame 开关行内 blame（命令面板、视图菜单、编辑器右键；和设置 Git 页那一项是同一个，所有窗口一起）。
 func (hm HistMod) ToggleInlineBlame() {
 	hm.a.W.Shared.Settings.NoInlineBlame = !hm.a.W.Shared.Settings.NoInlineBlame
-	hm.prefs().SettingsChanged()
+	hm.a.Prefs().SettingsChanged()
 }
 
 // dropInlineBlames 在关掉行内和状态栏 blame 后扔掉没开装订线的标签读好的 blame（设置改了之后调）。行尾那一条下一帧画它的时候拿掉（SyncInlineBlame）。
 func (hm HistMod) dropInlineBlames() {
-	for _, d := range hm.edTabs().AllDocs() {
+	for _, d := range hm.a.Ed().AllDocs() {
 		if b := BlameOf(d); !hm.wantBlame(d) && (b.Blame != nil || b.Err != "") {
 			dropBlame(d)
 		}
@@ -213,7 +213,7 @@ func (hm HistMod) EnsureBlame(d *docs.Doc) {
 		}, apply)
 		return
 	}
-	run := &hm.a.Ws.Hist.lineBlame
+	run := &hm.st().lineBlame
 	if run.st != nil { // 顶掉上一个标签还没读完的：它的 apply 不会来了，回到没读过，切回去再读
 		run.st.Loading, run.st.For = false, BlameKey{}
 	}
@@ -298,7 +298,7 @@ func (hm HistMod) findWanted(r *Repo) {
 		h.want.hash = ""
 		setHistSel(r, i, -1)
 		hm.ExpandCommit(r, i)
-		hm.win().ListDo(ListHistory, ScrollIntoView, h.Sel)
+		hm.a.Win().ListDo(ListHistory, ScrollIntoView, h.Sel)
 		return
 	}
 	if h.Err != nil || h.Done || h.want.left <= 0 {
@@ -333,7 +333,7 @@ func (hm HistMod) BlameDiff(d *docs.Doc, c *git.BlameCommit) {
 	case c.PrevPath != "" && c.PrevPath != ch.Path:
 		ch.Code, ch.Orig = 'R', c.PrevPath
 	}
-	hm.edOpen().OpenDiff(r, ch, true)
+	hm.a.Ed().OpenDiff(r, ch, true)
 }
 
 // BlamePrevious 只读地打开这一段改之前的那一版（blame 一段的右键菜单"查看上一版"）；第一次加进来的没有上一版。
@@ -346,7 +346,7 @@ func (hm HistMod) BlamePrevious(d *docs.Doc, c *git.BlameCommit) {
 	if rel == "" {
 		rel = blamePath(d, c)
 	}
-	hm.edOpen().OpenVersion(r, git.Change{Kind: git.InCommit, Commit: c.Previous, Path: rel, Code: 'M'})
+	hm.a.Ed().OpenVersion(r, git.Change{Kind: git.InCommit, Commit: c.Previous, Path: rel, Code: 'M'})
 }
 
 // CopyBlameHash 把这次提交的完整哈希复制到剪贴板。

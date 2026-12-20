@@ -81,7 +81,7 @@ func (em EdMod) letGo(d *docs.Doc) {
 		return
 	}
 	f.Pinned = true
-	em.a.Ws.Editor.Docs = append(em.a.Ws.Editor.Docs, f)
+	em.st().Docs = append(em.st().Docs, f)
 	em.readBase(f)
 }
 

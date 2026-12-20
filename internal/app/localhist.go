@@ -59,7 +59,7 @@ func (hm HistMod) keepsHistory(abs string) bool {
 	if strings.HasPrefix(abs, filepath.Clean(hm.a.W.StateDir)+sep) || files.HasDotGit(abs) {
 		return false
 	}
-	if r, rel := hm.a.Ws.repoOfPath(abs); r != nil && hm.tree().excluded(r, rel) {
+	if r, rel := hm.a.Ws.repoOfPath(abs); r != nil && hm.a.Tree().excluded(r, rel) {
 		return false
 	}
 	return true
@@ -74,7 +74,7 @@ func (hm HistMod) diskWrite(d *docs.Doc, write func() error) (err error) {
 		err = write()
 	}
 	if err == nil {
-		hm.prefs().keybindingsSaved(d)
+		hm.a.Prefs().keybindingsSaved(d)
 	}
 	return err
 }
@@ -107,7 +107,7 @@ func (hm HistMod) recordLocal(abs, why string) {
 		hm.localChanged(abs)
 	} else {
 		if ok {
-			hm.a.Ws.Hist.localUsage.at = time.Time{}
+			hm.st().localUsage.at = time.Time{}
 		}
 		hm.applyLocalEntries(abs, es)
 	}
@@ -134,11 +134,11 @@ func (hm HistMod) localMoved(oldAbs, newAbs string, dir bool) {
 		return p, false
 	}
 	pathMode := ""
-	if p, ok := moved(hm.a.Ws.Hist.LocalPath); ok {
-		hm.a.Ws.Hist.LocalPath, pathMode = p, p
+	if p, ok := moved(hm.st().LocalPath); ok {
+		hm.st().LocalPath, pathMode = p, p
 	}
 	var tabs []*docs.Doc
-	for _, d := range hm.edTabs().AllDocs() {
+	for _, d := range hm.a.Ed().AllDocs() {
 		if right, ok := moved(d.Compare.Right); ok && IsLocalCompare(d) {
 			d.Compare.Right, d.Title = right, localCompareTitle(right, d.Snapshot)
 			tabs = append(tabs, d)
@@ -154,7 +154,7 @@ func (hm HistMod) localMoved(oldAbs, newAbs string, dir bool) {
 			log.Printf("本地历史：%s 改名成 %s（挪了 %d 个文件的）：%v", oldAbs, newAbs, n, err)
 		}
 		for _, d := range tabs {
-			if !slices.Contains(hm.edTabs().AllDocs(), d) {
+			if !slices.Contains(hm.a.Ed().AllDocs(), d) {
 				continue
 			}
 			es := s.Load(d.Compare.Right).Entries
@@ -163,7 +163,7 @@ func (hm HistMod) localMoved(oldAbs, newAbs string, dir bool) {
 					d.Abs = p
 				}
 			}
-			hm.edTabs().Reload(d)
+			hm.a.Ed().Reload(d)
 		}
 		if !dir {
 			hm.localChanged(newAbs)
@@ -220,14 +220,14 @@ func (hm HistMod) pruneLocal(s *history.Store, days int) {
 			log.Printf("本地历史：清理了 %d 条（留 %d 天）%v", n, days, cmp.Or[any](err, ""))
 		}
 		if n > 0 {
-			hm.a.Ws.Hist.localUsage.at = time.Time{}
+			hm.st().localUsage.at = time.Time{}
 			for _, r := range hm.a.Ws.Repos {
 				if HistOf(r).localFor != "" {
 					hm.loadLocal(r)
 				}
 			}
-			if p := hm.a.Ws.Hist.LocalPath; p != "" {
-				hm.a.Ws.Hist.LocalRows = s.Load(p).Entries
+			if p := hm.st().LocalPath; p != "" {
+				hm.st().LocalRows = s.Load(p).Entries
 			}
 		}
 	})
@@ -272,8 +272,8 @@ func (hm HistMod) localChanged(abs string) {
 			hm.loadLocal(r)
 		}
 	}
-	if hm.a.Ws.Hist.LocalPath == abs {
-		hm.a.Ws.Hist.LocalRows = hm.LocalHist().Load(abs).Entries
+	if hm.st().LocalPath == abs {
+		hm.st().LocalRows = hm.LocalHist().Load(abs).Entries
 	}
 }
 
@@ -284,8 +284,8 @@ func (hm HistMod) applyLocalEntries(abs string, es []history.Entry) {
 			keepLocalSel(r, func() { h.Local = es })
 		}
 	}
-	if hm.a.Ws.Hist.LocalPath == abs {
-		hm.a.Ws.Hist.LocalRows = es
+	if hm.st().LocalPath == abs {
+		hm.st().LocalRows = es
 	}
 }
 
@@ -323,8 +323,8 @@ func (hm HistMod) readLocal(r *Repo) {
 
 // LocalAbs 是右栏现在看的本地历史是哪个文件：路径模式的，或文件历史的；都不是为空。
 func (hm HistMod) LocalAbs(r *Repo) string {
-	if hm.a.Ws.Hist.LocalPath != "" {
-		return hm.a.Ws.Hist.LocalPath
+	if hm.st().LocalPath != "" {
+		return hm.st().LocalPath
 	}
 	if r != nil {
 		return HistOf(r).localFor
@@ -340,14 +340,14 @@ func (hm HistMod) ShowLocalHistory(abs string) {
 	}
 	abs = filepath.Clean(abs)
 	if r, rel := hm.a.Ws.repoOfPath(abs); r != nil && !r.Plain && ChangedIn(r, rel) != '?' {
-		hm.a.Ws.Hist.LocalPath = ""
+		hm.st().LocalPath = ""
 		hm.ShowFileHistory(r, rel, false)
 		return
 	}
-	hm.a.Ws.Hist.LocalPath, hm.a.Ws.Hist.LocalSel = abs, -1
-	hm.a.Ws.Hist.LocalRows = nil
+	hm.st().LocalPath, hm.st().LocalSel = abs, -1
+	hm.st().LocalRows = nil
 	if s := hm.LocalHist(); s != nil {
-		hm.a.Ws.Hist.LocalRows = s.Load(abs).Entries
+		hm.st().LocalRows = s.Load(abs).Entries
 	}
 	hm.a.W.Lay.RightBar = true
 	hm.a.MarkDirty()
@@ -355,14 +355,14 @@ func (hm HistMod) ShowLocalHistory(abs string) {
 
 // ClearLocalPath 退出右栏的路径模式（胶囊上的 ×、切仓库）。
 func (hm HistMod) ClearLocalPath() {
-	hm.a.Ws.Hist.LocalPath, hm.a.Ws.Hist.LocalRows, hm.a.Ws.Hist.LocalSel = "", nil, -1
+	hm.st().LocalPath, hm.st().LocalRows, hm.st().LocalSel = "", nil, -1
 }
 
 func hasLocalHist(a *App) bool { return a.Hist().LocalHist() != nil }
 
 // CanShowLocalHistory 是当前标签是磁盘上的文件（命令 file.localHistory）。
 func (hm HistMod) CanShowLocalHistory() bool {
-	d := hm.edTabs().CurrentDoc()
+	d := hm.a.Ed().CurrentDoc()
 	return hm.LocalHist() != nil && d != nil && d.IsFile() && d.Abs != "" && d.Snapshot == 0
 }
 
@@ -379,7 +379,7 @@ func (hm HistMod) OpenLocalCompare(abs string, e history.Entry, pin bool) *docs.
 	d := docs.NewCompare(p, abs, nil)
 	d.Snapshot = e.T
 	d.Title = localCompareTitle(abs, e.T)
-	return hm.tree().openCompare(d, pin)
+	return hm.a.Tree().openCompare(d, pin)
 }
 
 // localContentPath 是 abs 的本地历史 e 的内容文件。读不到时提示，ok 为假：已经清理、删掉了的（列表是之前读的）
@@ -442,7 +442,7 @@ func (hm HistMod) OpenLocalFile(abs string, e history.Entry) *docs.Doc {
 		return nil
 	}
 	d := docs.NewPath(p)
-	if old := hm.edTabs().reuse(d.Key(), true); old != nil {
+	if old := hm.a.Ed().reuse(d.Key(), true); old != nil {
 		return old
 	}
 	d.Snapshot = e.T
@@ -450,8 +450,8 @@ func (hm HistMod) OpenLocalFile(abs string, e history.Entry) *docs.Doc {
 	if l := highlight.LanguageFor(abs); l != nil { // 内容文件没有扩展名，语言按原来的文件认
 		d.Lang = text.LanguageName(l)
 	}
-	hm.edTabs().addDoc(d, true)
-	hm.edTabs().loadDoc(d)
+	hm.a.Ed().addDoc(d, true)
+	hm.a.Ed().loadDoc(d)
 	return d
 }
 
@@ -633,7 +633,7 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 		}
 	}
 	switch {
-	case slices.ContainsFunc(hm.edTabs().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
+	case slices.ContainsFunc(hm.a.Ed().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
 		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), msg, i18n.T("恢复"), run)
 	case big:
 		hm.a.AskDanger(i18n.Tf("把 %s 恢复到 %s 的那一份？", filepath.Base(abs), LocalStamp(e.Time())), msg, i18n.T("恢复"), run)
@@ -675,7 +675,7 @@ func (hm HistMod) keepBeforeRestore(abs, real string, bigOK bool) error {
 		return humanErr(i18n.Tf("没能把现在的那份记进本地历史，没有恢复：%s", err.Error()))
 	}
 	if ok {
-		hm.a.Ws.Hist.localUsage.at = time.Time{}
+		hm.st().localUsage.at = time.Time{}
 	}
 	hm.applyLocalEntries(abs, es)
 	return nil
@@ -683,14 +683,14 @@ func (hm HistMod) keepBeforeRestore(abs, real string, bigOK bool) error {
 
 // afterLocalWrite 是从本地历史写回 abs 之后：开着的标签重读，所在仓库重读状态，右栏的条目刷新。
 func (hm HistMod) afterLocalWrite(abs string) {
-	for _, d := range hm.edTabs().LiveDocs() {
+	for _, d := range hm.a.Ed().LiveDocs() {
 		if d.IsFile() && d.Abs == abs || IsCompare(d) && (d.Abs == abs || d.Compare.Right == abs) {
-			hm.edTabs().Reload(d)
+			hm.a.Ed().Reload(d)
 		}
 	}
 	if r, rel := hm.a.Ws.repoOfPath(abs); r != nil {
-		hm.repos().RefreshRepo(r, WhySave)
-		hm.search().SearchFilesChanged(r, []string{rel}, false)
+		hm.a.Repos().RefreshRepo(r, WhySave)
+		hm.a.Search().SearchFilesChanged(r, []string{rel}, false)
 	}
 	hm.localChanged(abs)
 }
@@ -702,10 +702,10 @@ func (hm HistMod) DeleteLocal(abs string, e history.Entry) {
 		if err := s.Delete(abs, e.T); err != nil {
 			hm.a.Fail(i18n.T("没能删掉"), err)
 		}
-		hm.a.Ws.Hist.localUsage.at = time.Time{}
-		for _, d := range slices.Clone(hm.edTabs().AllDocs()) { // CloseDoc 改 Editor.Docs
+		hm.st().localUsage.at = time.Time{}
+		for _, d := range slices.Clone(hm.a.Ed().AllDocs()) { // CloseDoc 改 Editor.Docs
 			if d.Snapshot == e.T && (d.Compare.Right == abs || d.IsFile() && d.Abs == content) {
-				hm.edTabs().CloseDoc(d)
+				hm.a.Ed().CloseDoc(d)
 			}
 		}
 		hm.localChanged(abs)
@@ -723,7 +723,7 @@ func (hm HistMod) ClearLocal(abs string) {
 		if err := s.Clear(abs); err != nil {
 			hm.a.Fail(i18n.T("没能清除"), err)
 		}
-		hm.a.Ws.Hist.localUsage.at = time.Time{}
+		hm.st().localUsage.at = time.Time{}
 		hm.localChanged(abs)
 	})
 }
@@ -744,19 +744,19 @@ func (hm HistMod) ClearAllLocalHistory() {
 			if err := s.ClearAll(); err != nil {
 				hm.a.Fail(i18n.T("没能清除"), err)
 			}
-			hm.a.Ws.Hist.localUsage = localUsage{}
+			hm.st().localUsage = localUsage{}
 			for _, r := range hm.a.Ws.Repos {
 				if HistOf(r).localFor != "" {
 					hm.loadLocal(r)
 				}
 			}
-			if hm.a.Ws.Hist.LocalPath != "" {
-				hm.a.Ws.Hist.LocalRows = nil
+			if hm.st().LocalPath != "" {
+				hm.st().LocalRows = nil
 			}
 			hm.a.Ws.Toast = i18n.T("已清除本地历史")
 		})
 	}
-	u := &hm.a.Ws.Hist.localUsage
+	u := &hm.st().localUsage
 	if !u.at.IsZero() && time.Since(u.at) <= 10*time.Second {
 		confirm(u.bytes, u.files)
 		return
@@ -774,11 +774,11 @@ func (hm HistMod) ClearAllLocalHistory() {
 		b, n := s.Usage()
 		return usageRes{bytes: b, files: n}, nil
 	}, func(got usageRes, err error) {
-		hm.a.Ws.Hist.localUsage.clearing = false
+		hm.st().localUsage.clearing = false
 		if err != nil || !ws.Alive() {
 			return
 		}
-		u := &hm.a.Ws.Hist.localUsage
+		u := &hm.st().localUsage
 		u.bytes, u.files, u.at = got.bytes, got.files, time.Now()
 		confirm(got.bytes, got.files)
 	})
@@ -825,7 +825,7 @@ type deletedList struct {
 
 // deletedFiles 是读好的删掉的文件；ok 为假是还没读好（第一次调时在后台开始读）。
 func (hm HistMod) deletedFiles() ([]history.Index, bool) {
-	dl := &hm.a.Ws.Hist.deleted
+	dl := &hm.st().deleted
 	if dl.loaded {
 		return dl.list, true
 	}
@@ -838,7 +838,7 @@ func (hm HistMod) deletedFiles() ([]history.Index, bool) {
 		core.GoLatest(&dl.load, wsScope(hm.a), func(context.Context) ([]history.Index, error) {
 			return s.Deleted(), nil
 		}, func(got []history.Index, _ error) {
-			dl := &hm.a.Ws.Hist.deleted
+			dl := &hm.st().deleted
 			dl.list, dl.loaded, dl.running = got, true, false
 			dl.ver++
 		})
@@ -847,11 +847,11 @@ func (hm HistMod) deletedFiles() ([]history.Index, bool) {
 }
 
 // deletedVer 是删掉的文件读回来过几次（面板的签名）。
-func (hm HistMod) deletedVer() int { return hm.a.Ws.Hist.deleted.ver }
+func (hm HistMod) deletedVer() int { return hm.st().deleted.ver }
 
 // forgetDeleted 忘掉读好的删掉的文件（面板开、关时）；在读的那次作废。
 func (hm HistMod) forgetDeleted() {
-	dl := &hm.a.Ws.Hist.deleted
+	dl := &hm.st().deleted
 	dl.load.Cancel()
 	dl.list, dl.loaded, dl.running = nil, false, false
 	dl.ver++
@@ -878,11 +878,11 @@ func (hm HistMod) RestoreDeleted(abs string) {
 		if !hm.restoreEntry(abs, e, big) {
 			return
 		}
-		hm.edOpen().OpenPath(abs)
+		hm.a.Ed().OpenPath(abs)
 		hm.a.Ws.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
 	}
 	switch {
-	case slices.ContainsFunc(hm.edTabs().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
+	case slices.ContainsFunc(hm.a.Ed().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):
 		// 文件在磁盘上被删了、标签还开着改过：恢复后标签重读，没保存的改动会丢
 		hm.a.AskDanger(i18n.Tf("%s 有没保存的改动，恢复会丢掉它们", filepath.Base(abs)), msg, i18n.T("恢复"), run)
 	case fileExists(real):
@@ -909,7 +909,7 @@ type localUsage struct {
 
 // LocalUsage 是本地历史占了多少、记了几个文件（设置页那行）；ok 为假是还没算出来（在后台算着）。
 func (hm HistMod) LocalUsage() (bytes int64, files int, ok bool) {
-	u := &hm.a.Ws.Hist.localUsage
+	u := &hm.st().localUsage
 	if s := hm.LocalHist(); s != nil && !u.running && time.Since(u.at) > 10*time.Second {
 		u.running = true
 		// 换了工作区：新的那份自己再算，这次的不往里写
@@ -917,7 +917,7 @@ func (hm HistMod) LocalUsage() (bytes int64, files int, ok bool) {
 			b, n := s.Usage()
 			return localUsage{bytes: b, files: n}, nil
 		}, func(got localUsage, err error) {
-			u := &hm.a.Ws.Hist.localUsage
+			u := &hm.st().localUsage
 			u.running = false
 			if err == nil {
 				u.bytes, u.files, u.at = got.bytes, got.files, time.Now()

@@ -8,14 +8,17 @@ import (
 
 	"github.com/egoist/mygo"
 
-	"github.com/lemoeade/grove/internal/app/langclient"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
-	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/workspace"
 )
+
+// SpaceMod 是工作区模块：打开和切换工作区、会话、多窗口、更新检查。零值不能用：从 App.Space() 拿。
+type SpaceMod struct{ a *App }
+
+// Space 是工作区模块：打开和切换工作区、会话、多窗口、更新检查。
+func (a *App) Space() SpaceMod { return SpaceMod{a} }
 
 // 这个文件是工作区：打开文件夹（⌘O）和 .code-workspace、最近的工作区，以及退出和换工作区之前要问的
 // （有文件没保存、有 git 写命令在跑；换工作区时还有终端里在跑的程序）。一个窗口一个工作区：换工作区时
@@ -236,7 +239,7 @@ func (sp SpaceMod) RequestLeave(to string) {
 	// 上一次还在问（⌘W 没回答又按了 ⌘Q）：先收掉它的对话框，换成这一次的。不收的话旧的留在对话框栈里，
 	// 回答却总落在新的上，取消了新的以后旧的再也关不掉
 	if old := sp.a.Ws.Quit.Leave; old != nil {
-		sp.win().Dismiss(old)
+		sp.a.Win().Dismiss(old)
 	}
 	sp.a.Ws.Quit.Leave = l
 	sp.leaveNext()
@@ -247,7 +250,7 @@ func (sp SpaceMod) leaveNext() {
 	l := sp.a.Ws.Quit.Leave
 	for ; l.Step < leaveDone; l.Step++ {
 		if sp.leaveNeeds(l) {
-			sp.win().ShowDialog(l)
+			sp.a.Win().ShowDialog(l)
 			return
 		}
 	}
@@ -266,14 +269,14 @@ func (sp SpaceMod) leaveNext() {
 func (sp SpaceMod) leaveNeeds(l *Leave) bool {
 	switch l.Step {
 	case LeaveDirty:
-		return sp.edTabs().DirtyDocs() > 0
+		return sp.a.Ed().DirtyDocs() > 0
 	case LeaveWrites:
-		return len(sp.ops().WritesRunning()) > 0
+		return len(sp.a.Ops().WritesRunning()) > 0
 	case LeaveJobs:
 		if l.To == "" { // 退出时终端照旧直接关
 			return false
 		}
-		l.jobs = sp.term().foregroundJobs() // 后台的会话只断开，命令照跑
+		l.jobs = sp.a.Term().foregroundJobs() // 后台的会话只断开，命令照跑
 		return len(l.jobs) > 0
 	}
 	return false
@@ -295,13 +298,13 @@ func (sp SpaceMod) LeaveQuestion() (title, msg string, buttons []string) {
 	switch l.Step {
 	case LeaveDirty:
 		var names []string
-		for _, d := range sp.edTabs().LiveDocs() {
+		for _, d := range sp.a.Ed().LiveDocs() {
 			if d.Modified() && d.Copy == 0 && len(names) < 3 {
 				names = append(names, d.Title)
 			}
 		}
 		list := i18n.List(names)
-		if n := sp.edTabs().DirtyDocs(); n > len(names) {
+		if n := sp.a.Ed().DirtyDocs(); n > len(names) {
 			list += i18n.Tn(" 等 %d 个文件", n)
 		}
 		if quit {
@@ -311,7 +314,7 @@ func (sp SpaceMod) LeaveQuestion() (title, msg string, buttons []string) {
 		}
 		return i18n.T("有文件没保存"), msg, []string{i18n.T("取消"), pick("不保存退出", "不保存并切换"), pick("全部保存并退出", "全部保存并切换")}
 	case LeaveWrites:
-		ops := sp.ops().WritesRunning()
+		ops := sp.a.Ops().WritesRunning()
 		list := i18n.List(ops[:min(len(ops), 3)])
 		if len(ops) > 3 {
 			list += i18n.Tf(" 等 %d 条", len(ops))
@@ -334,7 +337,7 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 	if l == nil {
 		return
 	}
-	sp.win().Dismiss(l)
+	sp.a.Win().Dismiss(l)
 	if i <= 0 {
 		sp.a.Ws.Quit.Leave = nil
 		sp.leaveDropped()
@@ -343,8 +346,8 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 	switch l.Step {
 	case LeaveDirty:
 		if i == 2 {
-			sp.edTabs().SaveAll()
-			if sp.edTabs().DirtyDocs() > 0 { // 有没存上的：WriteDoc 已经报了错，留下来
+			sp.a.Ed().SaveAll()
+			if sp.a.Ed().DirtyDocs() > 0 { // 有没存上的：WriteDoc 已经报了错，留下来
 				sp.a.Ws.Quit.Leave = nil
 				sp.leaveDropped()
 				return
@@ -352,8 +355,8 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 		}
 	case LeaveWrites:
 		sp.stopWrites()
-		if len(sp.ops().WritesRunning()) > 0 {
-			l.Waiting, l.alert = true, sp.win().Alerting()
+		if len(sp.a.Ops().WritesRunning()) > 0 {
+			l.Waiting, l.alert = true, sp.a.Win().Alerting()
 			sp.a.Ws.Toast = i18n.T("正在中断 git 命令…")
 			return // writesStopped 接着走
 		}
@@ -364,14 +367,14 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 
 // stopWrites 停掉全部抓取 / 拉取，清空每个仓库的队列，取消正在跑的写命令、克隆和后台替换。
 func (sp SpaceMod) stopWrites() {
-	sp.ops().StopBatch()
-	sp.ops().cancelClones()
-	sp.search().CancelReplace()
+	sp.a.Ops().StopBatch()
+	sp.a.Ops().cancelClones()
+	sp.a.Search().CancelReplace()
 	for _, r := range sp.a.Ws.Repos {
 		for len(r.Ops.Queue) > 0 {
-			sp.ops().Dequeue(r, 0)
+			sp.a.Ops().Dequeue(r, 0)
 		}
-		sp.ops().CancelOp(r)
+		sp.a.Ops().CancelOp(r)
 	}
 }
 
@@ -379,11 +382,11 @@ func (sp SpaceMod) stopWrites() {
 // 中断后留下了锁文件（opDone 弹了提示）就不走了，先让人看到提示；等之前就开着的提示不算（不然退出悄悄没了）。
 func (sp SpaceMod) writesStopped() {
 	l := sp.a.Ws.Quit.Leave
-	if l == nil || !l.Waiting || len(sp.ops().WritesRunning()) > 0 {
+	if l == nil || !l.Waiting || len(sp.a.Ops().WritesRunning()) > 0 {
 		return
 	}
 	l.Waiting = false
-	if al := sp.win().Alerting(); al != nil && al != l.alert {
+	if al := sp.a.Win().Alerting(); al != nil && al != l.alert {
 		sp.a.Ws.Quit.Leave = nil
 		sp.leaveDropped()
 		return
@@ -395,7 +398,7 @@ func (sp SpaceMod) writesStopped() {
 // switchTo 换到工作区 p（问完之后）：存下现在的会话，关掉终端、文件监听、还在跑的 git 命令和所有标签，
 // 按 p 和它上次的会话建新的 Workspace 换上。Window（窗口、输出栏……）和命令面板的历史留着。
 func (sp SpaceMod) switchTo(p string, roots []string) {
-	sp.term().NoteTermDirs()
+	sp.a.Term().NoteTermDirs()
 	sp.a.Flush()
 	sp.a.Close() // 也作废了标签还在后台读的结果
 	// 新的应用不在禅模式：没记过布局的工作区接着用进禅模式之前的三个面板（keptPanels）
@@ -406,136 +409,16 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 		st.Added, st.Hidden = nil, nil // 现在这个工作区的已经存进它的会话（空工作区没有会话，老版本顶层的归给下一个）
 	}
 	n := newApp(p, roots, st, sp.a.W)
-	sp.palette().handOver(n.Ws)
+	sp.a.Palette().handOver(n.Ws)
 	// 旧的后台回调经 a 读这两个计数认出自己过期了（停手计时器在 Close 里停了，回调读的是旧 Workspace 里的 tick）
-	sp.lsp().HandOver(&n.Ws.lsps)                                                     // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
-	sp.a.Ws = n.Ws                                                                    // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
-	sp.a.W.after = nil                                                                // 旧工作区排下的 AfterFrame 回调不带到新工作区
-	sp.win().dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
-	sp.a.W.focus = focusState{}                                                       // 焦点请求说的也是旧工作区里的东西
+	sp.a.LSP().HandOver(&n.Ws.lsps)                                                     // Manager 留着（Close 里已经退订）；旧的语言服务器回调认出旧 Workspace 的 ctx 取消了
+	sp.a.Ws = n.Ws                                                                      // Window（窗口、设置窗口、系统接口、输出栏、取消后留下锁文件的提示）留着
+	sp.a.W.after = nil                                                                  // 旧工作区排下的 AfterFrame 回调不带到新工作区
+	sp.a.Win().dismissIf(func(d Dialog) bool { _, alert := d.(*Alert); return !alert }) // 问的都是旧工作区里的东西；出错提示留着
+	sp.a.W.focus = focusState{}                                                         // 焦点请求说的也是旧工作区里的东西
 	if sp.a.W.Win != nil {
 		sp.a.W.Win.SetTitle(sp.Title())
 	}
 	sp.a.Start()
 	sp.a.Ws.Toast = i18n.Tf("已打开工作区 %s", sp.a.Ws.WsName())
 }
-
-// SpaceMod 是工作区模块：打开和切换工作区、会话、多窗口、更新检查（37 个方法，原来挂在 App 上）。零值不能用：从 App.Space() 拿。
-type SpaceMod struct{ a *App }
-
-// Space 是工作区模块：打开和切换工作区、会话、多窗口、更新检查。
-func (a *App) Space() SpaceMod { return SpaceMod{a} }
-
-// 工作区模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// spaceEdOpenDeps 是工作区模块打开命令行参数里的文件和“全打开”用的编辑器模块方法。
-type spaceEdOpenDeps interface {
-	OpenDiff(r *Repo, ch git.Change, pin bool) *docs.Doc
-	OpenPath(abs string) *docs.Doc
-	SelectDoc(i int)
-	ShowSidebar(mode string)
-}
-
-func (sp SpaceMod) edOpen() spaceEdOpenDeps { return sp.a.Ed() }
-
-// spaceEdTabsDeps 是工作区模块关窗口前看没存的标签、存和重开会话里的标签用的编辑器模块方法。
-type spaceEdTabsDeps interface {
-	AllDocs() []*docs.Doc
-	CurrentDoc() *docs.Doc
-	DirtyDocs() int
-	LiveDocs() []*docs.Doc
-	SaveAll()
-	docIndex(d *docs.Doc) int
-	restoreTabs(s *workspace.Session)
-	saveTabs(s *workspace.Session)
-}
-
-func (sp SpaceMod) edTabs() spaceEdTabsDeps { return sp.a.Ed() }
-
-// spaceMDDeps 是工作区模块用的 Markdown 模块方法。
-type spaceMDDeps interface {
-	linkRepo(p string) (*Repo, string)
-}
-
-func (sp SpaceMod) md() spaceMDDeps { return sp.a.MD() }
-
-// spaceOpsDeps 是工作区模块用的Git 操作模块方法。
-type spaceOpsDeps interface {
-	CancelOp(r *Repo)
-	cancelClones()
-	Dequeue(r *Repo, i int)
-	StopBatch()
-	WritesRunning() []string
-}
-
-func (sp SpaceMod) ops() spaceOpsDeps { return sp.a.Ops() }
-
-// spacePaletteDeps 是工作区模块用的命令面板模块方法。
-type spacePaletteDeps interface {
-	handOver(to *Workspace)
-}
-
-func (sp SpaceMod) palette() spacePaletteDeps { return sp.a.Palette() }
-
-// spaceLSPDeps 是工作区模块用的语言服务模块方法。
-type spaceLSPDeps interface {
-	HandOver(to *langclient.State)
-	StopShared()
-}
-
-func (sp SpaceMod) lsp() spaceLSPDeps { return sp.a.LSP() }
-
-// spaceReposDeps 是工作区模块用的仓库模块方法。
-type spaceReposDeps interface {
-	AddRepoDir(dir string) error
-}
-
-func (sp SpaceMod) repos() spaceReposDeps { return sp.a.Repos() }
-
-// spaceSearchDeps 是工作区模块用的搜索模块方法。
-type spaceSearchDeps interface {
-	CancelReplace()
-	SearchNow()
-	searchFinished() (res search.Result, done bool)
-	setQueryText(q string)
-}
-
-func (sp SpaceMod) search() spaceSearchDeps { return sp.a.Search() }
-
-// spaceTreeDeps 是工作区模块存、放回会话里文件树的展开用的文件树模块方法。
-type spaceTreeDeps interface {
-	restoreRepoTree(s *workspace.Session, r *Repo)
-	saveRepoTree(s *workspace.Session, r *Repo)
-}
-
-func (sp SpaceMod) tree() spaceTreeDeps { return sp.a.Tree() }
-
-// spaceGitDeps 是工作区模块存、放回会话里 Git 栏各段的折叠用的 Git 栏模块方法。
-type spaceGitDeps interface {
-	restorePanel(s *workspace.Session, r *Repo)
-	savePanel(s *workspace.Session, r *Repo)
-}
-
-func (sp SpaceMod) git() spaceGitDeps { return sp.a.Git() }
-
-// spaceTermDeps 是工作区模块用的终端模块方法。
-type spaceTermDeps interface {
-	NoteTermDirs()
-	StartedPanes() int
-	foregroundJobs() []string
-	restoreTerms(r *Repo, s *workspace.Terms)
-	sessionTerms(r *Repo) *workspace.Terms
-	startPanes(r *Repo)
-}
-
-func (sp SpaceMod) term() spaceTermDeps { return sp.a.Term() }
-
-// spaceWinDeps 是工作区模块用的窗口模块方法。
-type spaceWinDeps interface {
-	Alerting() *Alert
-	Dismiss(d Dialog)
-	ShowDialog(d Dialog)
-	dismissIf(drop func(Dialog) bool)
-}
-
-func (sp SpaceMod) win() spaceWinDeps { return sp.a.Win() }

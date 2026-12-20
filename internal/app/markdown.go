@@ -14,21 +14,27 @@ import (
 	"github.com/lemoeade/grove/internal/text"
 )
 
+// MDMod 是 Markdown 模块：预览选项、图片、链接、Mermaid 和公式。零值不能用：从 App.MD() 拿。
+type MDMod struct{ a *App }
+
+// MD 是 Markdown 模块：预览选项、图片、链接、Mermaid 和公式。
+func (a *App) MD() MDMod { return MDMod{a} }
+
 // 这个文件是 Markdown 预览（⇧⌘V）和编辑器的显示选项（软换行 ⌥Z、空白字符、缩进、字体），
 // 显示选项存在 state.json 的设置里，所有标签共用。
 
 // TogglePreview 在当前 Markdown / SVG 标签的源码和预览之间切换；切回源码时焦点给编辑器，SVG 预览时给画布（= - 0 缩放）。
 func (md MDMod) TogglePreview() {
-	d := md.ed().CurrentDoc()
+	d := md.a.Ed().CurrentDoc()
 	if d == nil || !d.CanPreview() {
 		return
 	}
 	d.Preview = !d.Preview
 	d.Anchor = ""
 	if !d.Preview || docs.IsSVG(d.Name()) {
-		md.win().RequestFocus(FocusEditor)
+		md.a.Win().RequestFocus(FocusEditor)
 	} else {
-		md.win().DropFocus(FocusEditor)
+		md.a.Win().DropFocus(FocusEditor)
 	}
 }
 
@@ -70,13 +76,13 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 			return
 		}
 		md.openTarget(t)
-		nd := md.ed().CurrentDoc()
+		nd := md.a.Ed().CurrentDoc()
 		if nd == nil || nd.IsChangeDiff() || !docs.IsMarkdown(nd.Name()) {
 			return
 		}
 		nd.Preview, nd.Anchor = true, anchorName(frag)
 		if nd.Preview {
-			md.win().DropFocus(FocusEditor)
+			md.a.Win().DropFocus(FocusEditor)
 		}
 	}
 }
@@ -108,7 +114,7 @@ func anchorName(s string) string {
 }
 
 // ToggleSoftWrap 开关当前标签的软换行（⌥Z）：只这一个标签，设置里的默认不动；切回和设置一样就又跟着设置。
-func (md MDMod) ToggleSoftWrap() { md.ToggleWrapOf(md.ed().CurrentDoc()) }
+func (md MDMod) ToggleSoftWrap() { md.ToggleWrapOf(md.a.Ed().CurrentDoc()) }
 
 // ToggleWrapOf 开关 d 的软换行（标签、Diff 的右键菜单对着的不一定是当前标签）。
 func (md MDMod) ToggleWrapOf(d *docs.Doc) {
@@ -220,7 +226,7 @@ func indentExtKey() docs.ExtKey[indentMemo] { return docs.ExtKey[indentMemo]{Nam
 // IndentOf 是 d 现在的缩进宽度、是不是用 Tab：这个文件在状态栏里选的，没选跟设置；设置是自动时看文件里用的，看不出来按语言的
 // 习惯（text.Buffer.Indent，编辑器里按 Tab 打的也是它）。用 Tab 时的宽度是语言说的，不认识的语言是 4。
 func (md MDMod) IndentOf(d *docs.Doc) (size int, tabs bool) {
-	switch s := md.repos().DocIndent(d); s {
+	switch s := md.a.Repos().DocIndent(d); s {
 	case "":
 		if d.Buf == nil {
 			return 4, false
@@ -244,60 +250,3 @@ func (md MDMod) IndentOf(d *docs.Doc) (size int, tabs bool) {
 		return size, false
 	}
 }
-
-// MDMod 是 Markdown 模块：预览选项、图片、链接、Mermaid 和公式（24 个方法，原来挂在 App 上）。零值不能用：从 App.MD() 拿。
-type MDMod struct{ a *App }
-
-// MD 是 Markdown 模块：预览选项、图片、链接、Mermaid 和公式。
-func (a *App) MD() MDMod { return MDMod{a} }
-
-// Markdown 模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// mdEdDeps 是Markdown 模块用的编辑器模块方法。
-type mdEdDeps interface {
-	CurrentDoc() *docs.Doc
-	OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc
-	OpenFile(r *Repo, rel string, pin bool) *docs.Doc
-	OpenPath(abs string) *docs.Doc
-	hasCopy(d *docs.Doc) bool
-	jumpIn(d *docs.Doc, j docs.Jump, same bool)
-	readDoc(d *docs.Doc, fresh bool)
-}
-
-func (md MDMod) ed() mdEdDeps { return md.a.Ed() }
-
-// mdHistDeps 是Markdown 模块用的历史模块方法。
-type mdHistDeps interface {
-	hideBlame(d *docs.Doc)
-}
-
-func (md MDMod) hist() mdHistDeps { return md.a.Hist() }
-
-// mdPrefsDeps 是Markdown 模块用的设置模块方法。
-type mdPrefsDeps interface {
-	ZoomFactor() float32
-}
-
-func (md MDMod) prefs() mdPrefsDeps { return md.a.Prefs() }
-
-// mdReposDeps 是Markdown 模块用的仓库模块方法。
-type mdReposDeps interface {
-	DocIndent(d *docs.Doc) string
-}
-
-func (md MDMod) repos() mdReposDeps { return md.a.Repos() }
-
-// mdTreeDeps 是Markdown 模块用的文件树模块方法。
-type mdTreeDeps interface {
-	Reveal(r *Repo, rel string)
-}
-
-func (md MDMod) tree() mdTreeDeps { return md.a.Tree() }
-
-// mdWinDeps 是Markdown 模块用的窗口模块方法。
-type mdWinDeps interface {
-	DropFocus(to FocusTarget)
-	RequestFocus(to FocusTarget)
-}
-
-func (md MDMod) win() mdWinDeps { return md.a.Win() }

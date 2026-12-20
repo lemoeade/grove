@@ -22,22 +22,22 @@ type CompareItem struct {
 
 // SelectForCompare 记下 r 里的 rel，等下一次"与已选项目比较"。
 func (tr TreeMod) SelectForCompare(r *Repo, rel string) {
-	tr.a.Ws.Tree.CompareSel = &CompareItem{Repo: r, Rel: rel, Abs: filepath.Join(r.Root, filepath.FromSlash(rel))}
+	tr.st().CompareSel = &CompareItem{Repo: r, Rel: rel, Abs: filepath.Join(r.Root, filepath.FromSlash(rel))}
 	tr.a.Ws.Toast = i18n.Tf("已选择 %s，在另一个文件上右键“与 %s 比较”", filepath.Base(rel), filepath.Base(rel))
 }
 
 // CanCompareWithSel 是 r 里的 rel 能和已选的比较：选过、不是同一个文件。
 func (tr TreeMod) CanCompareWithSel(r *Repo, rel string) bool {
-	s := tr.a.Ws.Tree.CompareSel
+	s := tr.st().CompareSel
 	return s != nil && s.Abs != filepath.Join(r.Root, filepath.FromSlash(rel))
 }
 
 // CompareSelName 是已选的文件名（菜单的"与 a.go 比较"），没选为空。
 func (tr TreeMod) CompareSelName() string {
-	if tr.a.Ws.Tree.CompareSel == nil {
+	if tr.st().CompareSel == nil {
 		return ""
 	}
-	return filepath.Base(tr.a.Ws.Tree.CompareSel.Abs)
+	return filepath.Base(tr.st().CompareSel.Abs)
 }
 
 // CompareWithSel 打开已选的（左）和 r 里的 rel（右）的比较，清掉已选的。
@@ -45,15 +45,15 @@ func (tr TreeMod) CompareWithSel(r *Repo, rel string) *docs.Doc {
 	if !tr.CanCompareWithSel(r, rel) {
 		return nil
 	}
-	left := tr.a.Ws.Tree.CompareSel.Abs
-	tr.a.Ws.Tree.CompareSel = nil
+	left := tr.st().CompareSel.Abs
+	tr.st().CompareSel = nil
 	return tr.CompareFiles(left, filepath.Join(r.Root, filepath.FromSlash(rel)))
 }
 
 // CanCompareCurrent 是当前标签是磁盘上的文件、能和已选的比较（命令 diff.compareWithSel）。
 func (tr TreeMod) CanCompareCurrent() bool {
-	d := tr.edTabs().CurrentDoc()
-	return tr.a.Ws.Tree.CompareSel != nil && d != nil && d.IsFile() && d.Abs != "" && d.Abs != tr.a.Ws.Tree.CompareSel.Abs
+	d := tr.a.Ed().CurrentDoc()
+	return tr.st().CompareSel != nil && d != nil && d.IsFile() && d.Abs != "" && d.Abs != tr.st().CompareSel.Abs
 }
 
 // CompareCurrentWithSel 打开已选的（左）和当前文件（右）的比较，清掉已选的。
@@ -61,9 +61,9 @@ func (tr TreeMod) CompareCurrentWithSel() {
 	if !tr.CanCompareCurrent() {
 		return
 	}
-	left := tr.a.Ws.Tree.CompareSel.Abs
-	tr.a.Ws.Tree.CompareSel = nil
-	tr.CompareFiles(left, tr.edTabs().CurrentDoc().Abs)
+	left := tr.st().CompareSel.Abs
+	tr.st().CompareSel = nil
+	tr.CompareFiles(left, tr.a.Ed().CurrentDoc().Abs)
 }
 
 // CanCompareRows 是文件树里选中的正好是两个文件（多选菜单的"比较这两个文件"）。
@@ -96,9 +96,9 @@ func (tr TreeMod) CompareClipboard(r *Repo, rel string) *docs.Doc {
 		return nil
 	}
 	d := docs.NewCompare(filepath.Join(r.Root, filepath.FromSlash(rel)), "", []byte(clip))
-	if old := tr.edTabs().reuse(tr.compareKey(d), true); old != nil {
+	if old := tr.a.Ed().reuse(tr.compareKey(d), true); old != nil {
 		old.Compare.Text = d.Compare.Text
-		tr.edTabs().loadDoc(old)
+		tr.a.Ed().loadDoc(old)
 		return old
 	}
 	return tr.openCompare(d, true)
@@ -106,11 +106,11 @@ func (tr TreeMod) CompareClipboard(r *Repo, rel string) *docs.Doc {
 
 // openCompare 把比较标签填上左边所在的仓库，开过的切过去，没开过的加上读；pin 为 false 时是预览标签（本地历史的行单击）。
 func (tr TreeMod) openCompare(d *docs.Doc, pin bool) *docs.Doc {
-	if old := tr.edTabs().reuse(tr.compareKey(d), pin); old != nil {
+	if old := tr.a.Ed().reuse(tr.compareKey(d), pin); old != nil {
 		return old
 	}
-	tr.edTabs().addDoc(d, pin)
-	tr.edTabs().loadDoc(d)
+	tr.a.Ed().addDoc(d, pin)
+	tr.a.Ed().loadDoc(d)
 	return d
 }
 
@@ -135,9 +135,9 @@ func compareTouches(d *docs.Doc, r *Repo) bool {
 // CompareLeft 打开比较标签左边的文件（标签栏的"在编辑器中打开"）。
 func (tr TreeMod) CompareLeft(d *docs.Doc) *docs.Doc {
 	if r := tr.a.RepoFor(d.Root); r != nil && d.Rel != "" {
-		return tr.edOpen().OpenFile(r, d.Rel, true)
+		return tr.a.Ed().OpenFile(r, d.Rel, true)
 	}
-	return tr.edOpen().OpenPath(d.Abs)
+	return tr.a.Ed().OpenPath(d.Abs)
 }
 
 // compareReader 在主线程取下比较标签 d 读两边要用的（右边的路径、剪贴板的文字、是不是本地历史），

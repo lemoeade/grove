@@ -43,7 +43,7 @@ type dirInfo struct {
 // 画的时候每帧都调（指针停在那一行上）：文件数按文件树的版本记着，树没变不重数。
 func (tr TreeMod) dirTip(r *Repo, p string, n *files.Node) string {
 	k := FileKey{r.Root, p, ""}
-	c := tr.a.Ws.Tree.dirInfos[k]
+	c := tr.st().dirInfos[k]
 	total, ver := 0, FilesOf(r).Version
 	if c != nil && c.counted && c.ver == ver {
 		total = c.total
@@ -55,7 +55,7 @@ func (tr TreeMod) dirTip(r *Repo, p string, n *files.Node) string {
 	}
 	if c == nil || !c.busy && (!FilesOf(r).Gen.Is(c.gen) || !c.at.Equal(r.LoadedAt)) {
 		tr.countDir(r, p, n, c)
-		c = tr.a.Ws.Tree.dirInfos[k]
+		c = tr.st().dirInfos[k]
 	}
 	c.total, c.ver, c.counted = total, ver, true
 	if !c.ok {
@@ -71,13 +71,13 @@ func (tr TreeMod) dirTip(r *Repo, p string, n *files.Node) string {
 // countDir 在后台 Lstat 目录 p 下树里列着的文件（最多 dirInfoCap 个），算好了存进 dirInfos、刷一帧。
 // old 是上次算的（重算时先接着给它）。文件列表重读过（Gen 变了）的仓库，别的目录的缓存一起清掉。
 func (tr TreeMod) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
-	if tr.a.Ws.Tree.dirInfos == nil || len(tr.a.Ws.Tree.dirInfos) > 500 {
-		tr.a.Ws.Tree.dirInfos = map[FileKey]*dirInfo{}
+	if tr.st().dirInfos == nil || len(tr.st().dirInfos) > 500 {
+		tr.st().dirInfos = map[FileKey]*dirInfo{}
 	}
 	gen, at := FilesOf(r).Gen.Count(), r.LoadedAt
-	for k, c := range tr.a.Ws.Tree.dirInfos {
+	for k, c := range tr.st().dirInfos {
 		if k.Root == r.Root && c.gen != gen {
-			delete(tr.a.Ws.Tree.dirInfos, k)
+			delete(tr.st().dirInfos, k)
 		}
 	}
 	c := &dirInfo{busy: true, gen: gen, at: at}
@@ -85,7 +85,7 @@ func (tr TreeMod) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 		c.info, c.ok = old.info, old.ok
 	}
 	k := FileKey{r.Root, p, ""}
-	tr.a.Ws.Tree.dirInfos[k] = c
+	tr.st().dirInfos[k] = c
 	var rels []string
 	partial := !collectFiles(n, &rels, dirInfoCap)
 	root := r.Root
@@ -109,7 +109,7 @@ func (tr TreeMod) countDir(r *Repo, p string, n *files.Node, old *dirInfo) {
 		}
 		return info, nil
 	}, func(info DirInfo, err error) {
-		if err == nil && tr.a.Ws.Tree.dirInfos[k] == c {
+		if err == nil && tr.st().dirInfos[k] == c {
 			c.info, c.ok, c.busy = info, true, false
 		}
 	})

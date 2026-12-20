@@ -249,21 +249,17 @@ another beat. What a module must do after a repository has been read goes into `
 order given there.
 
 **A new `app` method.** It goes on the facade of the module whose state it reads or writes (`func (em EdMod) Xxx()` in an
-editors file; callers write `a.Ed().Xxx()`), not on `App`: `methods/app.App` only goes down. A module reaches another
-module only through a consumer interface it declares in its own first file, next to its facade: `edTermDeps` (caller ed,
-provider term) lists just the methods it calls, at most 8, and a one-line accessor hands it out
-(`func (em EdMod) term() edTermDeps { return em.a.Term() }`; callers write `em.term().Xxx()`, free functions and command
-closures in the module's files write `a.Ed().term().Xxx()`). Needing a ninth method means splitting the interface by
-purpose (`treeEdOpenDeps` / `treeEdTabsDeps`) or, better, moving the method to the module that owns the data.
-`modules/foreign-calls` (direct calls of another module's concrete facade), `modules/foreign-handles` (taking another
-facade outside such an accessor), `modules/foreign-state-calls` (methods or fields of a type declared in another module's
-files, so `PanelOf(r).save()` from the workspaces module becomes a `GitMod` method behind `spaceGitDeps`),
-`modules/consumer-ifaces-over-8` and `modules/consumer-ifaces-elsewhere` are all held at
-0. A new module is an entry in `AppModules` (name, facade, files, state) plus a `type XxxMod struct{ a *App }` and its
-accessor in the module's first file.
+editors file; callers write `a.Ed().Xxx()`), not on `App`: `methods/app.App` only goes down. A module calls another
+module's facade methods directly (`em.a.Term().Xxx()` inside a facade method, `a.Term().Xxx()` in free functions and
+command closures) and reads its own workspace state through its `st()` accessor (`em.st().Docs`, not
+`em.a.Ws.Editor.Docs`). What it may not do is reach into another module's data: fields of its state structs
+(`modules/cross-refs`), or methods and fields of any type declared in another module's files
+(`modules/foreign-state-calls`, so `PanelOf(r).save()` from the workspaces module is a `GitMod` method). Both are held at
+0. A new module is an entry in `AppModules` (name, facade, files, state) plus a `type XxxMod struct{ a *App }`, its
+accessor and its `st()` at the top of the module's first file.
 
 **New `app` state.** It belongs to a module (listed in `internal/arch/modules.go`): add it to that module's state struct
-on `Workspace` or `Repo`, and give other files methods rather than fields (`modules/cross-refs` = 0). Writes that must
+on `Workspace` or `Repo`, and give other files facade methods rather than fields (`modules/cross-refs` = 0). Writes that must
 reach state.json call `a.MarkDirty()`, which queues a single `Flush`.
 
 **A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(win)` / `wsOf(win, wsp)`),

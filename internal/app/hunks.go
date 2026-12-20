@@ -173,20 +173,20 @@ func stepListExtKey() docs.ExtKey[stepList] { return docs.ExtKey[stepList]{Name:
 
 // openInList 开 files 里的 ch 的 Diff，记下它在哪一串里：列表后来收起、换了一个，照样能走到下一个文件。
 func (om OpsMod) openInList(r *Repo, ch git.Change, files []git.Change, pin bool) {
-	docs.Ext(om.edOpen().OpenDiff(r, ch, pin), stepListExtKey()).files = files
+	docs.Ext(om.a.Ed().OpenDiff(r, ch, pin), stepListExtKey()).files = files
 }
 
 // commitDiffFiles 是提交里的 Diff d 所在的那串文件：Git 栏里正在审查的工作树、正在比较的两个提交、历史里读过的那次提交，
 // 都不是就用开它时记下的；都没有为 nil。
 func (om OpsMod) commitDiffFiles(r *Repo, d *docs.Doc) []git.Change {
 	if d.Change.Range {
-		if fs := om.git().wtReviewFiles(r, d.Change); fs != nil {
+		if fs := om.a.Git().wtReviewFiles(r, d.Change); fs != nil {
 			return fs
 		}
-		if fs := om.hist().compareFiles(r, d.Change.Parent, d.Change.Commit); fs != nil {
+		if fs := om.a.Hist().compareFiles(r, d.Change.Parent, d.Change.Commit); fs != nil {
 			return fs
 		}
-	} else if fs, ok := om.hist().CommitFiles(r, d.Change.Commit); ok {
+	} else if fs, ok := om.a.Hist().CommitFiles(r, d.Change.Commit); ok {
 		return fs
 	}
 	if l := docs.ExtIf(d, stepListExtKey()); l != nil {
@@ -219,7 +219,7 @@ func (om OpsMod) readStepList(r *Repo, d *docs.Doc, dir int) {
 			return
 		}
 		l.files = fs
-		if len(fs) > 0 && om.edTabs().CurrentDoc() == d {
+		if len(fs) > 0 && om.a.Ed().CurrentDoc() == d {
 			om.StepFile(dir)
 		}
 	})
@@ -266,7 +266,7 @@ func (om OpsMod) diffFiles(d *docs.Doc) (r []*Repo, chs []git.Change, at int) {
 // StepFile 打开那串文件里的下一个（dir 1）或上一个（-1）的 Diff，到头了就停在原处；
 // 当前文件已经不在那串里（刚提交了）时从头 / 从尾开始。返回有没有换（那串文件还要在后台读的，读完再换，先返回假）。
 func (om OpsMod) StepFile(dir int) bool {
-	d := om.edTabs().CurrentDoc()
+	d := om.a.Ed().CurrentDoc()
 	if d == nil || !d.IsChangeDiff() { // 比较、替换预览没有"下一个文件"
 		return false
 	}
@@ -296,7 +296,7 @@ func (om OpsMod) StepFile(dir int) bool {
 	if d.Change.Kind == git.InCommit {
 		om.openInList(rs[next], chs[next], chs, false)
 	} else {
-		om.edOpen().OpenDiff(rs[next], chs[next], false)
+		om.a.Ed().OpenDiff(rs[next], chs[next], false)
 	}
 	return true
 }

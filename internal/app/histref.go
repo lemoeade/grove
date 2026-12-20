@@ -108,8 +108,8 @@ func (hm HistMod) ClearRefHistory(r *Repo) {
 	if h.Loaded || h.Loading {
 		hm.LoadHistory(r, true)
 	}
-	if wt != "" && hm.git().leaveWorktree(wt) {
-		hm.git().syncChangeSel()
+	if wt != "" && hm.a.Git().leaveWorktree(wt) {
+		hm.a.Git().syncChangeSel()
 	}
 }
 

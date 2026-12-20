@@ -135,7 +135,7 @@ A view function takes the state it reads, not the whole `*app.App`:
 - **Actions** come as callbacks when there are one or two (`closeDoc func(d *docs.Doc)`, passed as the method value
   `a.Ed().CloseDoc`), as concrete module facade values (`actHist app.HistMod`, `actWin app.WinMod`, `actTree app.TreeMod`, …)
   whose unexported `*App` field ensures a view can only call methods of the modules listed in its signature, and, for the
-  few methods remaining on `*app.App` (`Exec`, `Fail`, `ShowToast`, `AfterFrame`, `UseRepo`, …), as small consumer
+  few methods remaining on `*app.App` (`Exec`, `Fail`, `ShowToast`, `AfterFrame`, `UseRepo`, …), as small
   interfaces of at most eight methods (shared ones live in `internal/ui/acts.go`):
 
   ```go

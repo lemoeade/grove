@@ -29,7 +29,7 @@ func (rm ReposMod) syncWtWatch(r *Repo) {
 			if len(want) >= WtWatchMax {
 				break
 			}
-			if !w.Prunable && !w.Bare && rm.wt().WtRepo(w) == nil {
+			if !w.Prunable && !w.Bare && rm.a.Wt().WtRepo(w) == nil {
 				want[w.Path] = true
 			}
 		}
@@ -83,7 +83,7 @@ func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 		return
 	}
 	if r.Wt.Loading || r.Wt.Info == nil {
-		rm.wt().loadWtInfo(r)
+		rm.a.Wt().loadWtInfo(r)
 		return
 	}
 	w, gen, base, root := r.Wt.List[i], r.Wt.Gen().Count(), wtBase(r), r.Root
@@ -103,7 +103,7 @@ func (rm ReposMod) reloadWtInfo(r *Repo, path string) {
 	}, func(info *WtInfo, err error) {
 		if err == nil && r.Wt.Gen().Is(gen) && !r.Gone() && r.Wt.Info != nil { // err 只会是仓库移除了（scope 取消）
 			r.Wt.Info[w.Path] = info
-			rm.git().wtInfoRead(r, w.Path) // 正在审查它：文件列表、开着的 Diff 跟着变
+			rm.a.Git().wtInfoRead(r, w.Path) // 正在审查它：文件列表、开着的 Diff 跟着变
 		}
 	})
 }
@@ -116,7 +116,7 @@ func (rm ReposMod) wtTouched(o *Repo) {
 			continue
 		}
 		for _, w := range r.Wt.List {
-			if rm.wt().WtRepo(w) == o {
+			if rm.a.Wt().WtRepo(w) == o {
 				rm.reloadWtInfo(r, w.Path)
 			}
 		}

@@ -139,7 +139,7 @@ func (md MDMod) PreviewImage(d *docs.Doc, u string) (*MDImage, bool) {
 	var rend *render.Renderer
 	var scale float32
 	if rend = md.Renderer(); rend != nil {
-		scale = rend.Scale(2) * md.prefs().ZoomFactor()
+		scale = rend.Scale(2) * md.a.Prefs().ZoomFactor()
 	}
 	k0 := imgCacheKey{key: baseKey}
 	ks := imgCacheKey{key: baseKey, scale: scale}

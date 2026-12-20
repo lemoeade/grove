@@ -71,7 +71,7 @@ func (tm TermMod) isAgent(job string) bool { return matchAgent(tm.agentNames(), 
 
 // paneLooked 是用户正看着这一格：窗口在最前面，键盘在它上面（切到别的应用时窗口里的焦点不动，光看它不够）。
 func (tm TermMod) paneLooked(p *TermPane) bool {
-	if !tm.a.Ws.Term.focused || !tm.inFront() {
+	if !tm.st().focused || !tm.inFront() {
 		return false
 	}
 	_, _, cur := tm.ActivePane()
@@ -192,7 +192,7 @@ func (tm TermMod) realPath(p string) string {
 	if p == "" {
 		return ""
 	}
-	t := &tm.a.Ws.Term
+	t := tm.st()
 	now := tm.now()
 	if t.realCache != nil && !now.Before(t.realAt) && now.Sub(t.realAt) < 5*time.Second {
 		if r, ok := t.realCache[p]; ok {
@@ -264,11 +264,11 @@ func (tm TermMod) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 	tm.seen(p)
 	if tab.InEditor {
 		if d := tm.termDocOf(r, tab); d != nil {
-			if g, i := tm.ed().locate(d.Key()); g != nil {
-				tm.ed().SelectIn(g, i)
+			if g, i := tm.a.Ed().locate(d.Key()); g != nil {
+				tm.a.Ed().SelectIn(g, i)
 			}
 		}
-		tm.a.Ws.Term.edTab, tm.a.Ws.Term.edRepo = tab, r
+		tm.st().edTab, tm.st().edRepo = tab, r
 		tm.FocusTermTab(tab)
 		return
 	}
@@ -313,13 +313,13 @@ func (tm TermMod) syncAgents() {
 			jobs = append(jobs, j)
 		}
 	})
-	if tm.a.Ws.Term.agents == nil {
+	if tm.st().agents == nil {
 		if len(jobs) == 0 {
 			return
 		}
-		tm.a.Ws.Term.agents = &agentPoller{}
+		tm.st().agents = &agentPoller{}
 	}
-	ap := tm.a.Ws.Term.agents
+	ap := tm.st().agents
 	ap.mu.Lock()
 	defer ap.mu.Unlock()
 	ap.panes, ap.names = jobs, tm.agentNames()
@@ -337,7 +337,7 @@ func (tm TermMod) syncAgents() {
 
 // stopAgents 停掉后台轮询（窗口关了）。
 func (tm TermMod) stopAgents() {
-	if ap := tm.a.Ws.Term.agents; ap != nil {
+	if ap := tm.st().agents; ap != nil {
 		ap.mu.Lock()
 		ap.quit = true
 		ap.mu.Unlock()

@@ -9,13 +9,21 @@ import (
 	"github.com/lemoeade/grove/internal/repo"
 
 	"github.com/lemoeade/grove/internal/core"
-	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/graph"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
+
+// HistMod 是历史模块：右栏的提交历史、本地历史、比较、blame。零值不能用：从 App.Hist() 拿。
+type HistMod struct{ a *App }
+
+// Hist 是历史模块：右栏的提交历史、本地历史、比较、blame。
+func (a *App) Hist() HistMod { return HistMod{a} }
+
+// st 是这个工作区里历史模块的状态。每次现取：换了工作区，拿到的是新的那份。
+func (hm HistMod) st() *HistPanel { return &hm.a.Ws.Hist }
 
 // 这个文件是右栏历史的状态：分页读 git log，展开一个提交看它改的文件，
 // 点文件在主区开 Diff 标签。"当前仓库"视图第一行固定是"未提交的改动"；"所有仓库"视图把
@@ -552,16 +560,16 @@ func (hm HistMod) OnHistSelected(r *Repo) {
 	switch {
 	case row.CI == CompareRow && row.File < 0:
 	case row.CI == CompareRow:
-		hm.edOpen().OpenDiff(r, h.Compare.Files[row.File], false)
+		hm.a.Ed().OpenDiff(r, h.Compare.Files[row.File], false)
 	case row.CI == LocalRow:
 		hm.OpenLocalCompare(h.localFor, h.Local[row.File], false)
 	case row.CI == DayRow:
 	case row.CI < 0:
-		hm.edOpen().ShowSidebar(workspace.ModeGit)
+		hm.a.Ed().ShowSidebar(workspace.ModeGit)
 		hm.a.JumpRepo(slices.Index(hm.a.Ws.Repos, r))
 	case row.File < 0:
 	default:
-		hm.edOpen().OpenDiff(r, h.FileAt(row.CI, row.File), false)
+		hm.a.Ed().OpenDiff(r, h.FileAt(row.CI, row.File), false)
 	}
 }
 
@@ -642,7 +650,7 @@ func (hm HistMod) AllHistRows() []AllHistRow {
 		deps = append(deps, r.Loaded, r.Err != nil, r.Plain, r.Status.Count > 0)
 		deps = append(deps, histDeps(r)...)
 	}
-	return hm.a.Ws.Hist.allCache.get(deps, func() []AllHistRow {
+	return hm.st().allCache.get(deps, func() []AllHistRow {
 		return hm.appendAllCommits(hm.allDirtyRows(), now)
 	})
 }
@@ -748,7 +756,7 @@ func (hm HistMod) ToggleAllCommit(row AllHistRow) {
 	}
 	hm.a.UseRepo(row.Repo)
 	hm.ToggleCommit(row.Repo, row.CI)
-	hm.a.Ws.Hist.AllSel = slices.IndexFunc(hm.AllHistRows(), func(x AllHistRow) bool {
+	hm.st().AllSel = slices.IndexFunc(hm.AllHistRows(), func(x AllHistRow) bool {
 		return x.Kind == AllCommit && x.Repo == row.Repo && x.CI == row.CI
 	})
 }
@@ -772,105 +780,19 @@ func (hm HistMod) LoadMoreAllHistory() {
 // 点到提交或文件时当前仓库切到它的仓库。
 func (hm HistMod) OnAllHistSelected() {
 	rows := hm.AllHistRows()
-	if hm.a.Ws.Hist.AllSel < 0 || hm.a.Ws.Hist.AllSel >= len(rows) {
+	if hm.st().AllSel < 0 || hm.st().AllSel >= len(rows) {
 		return
 	}
-	row := rows[hm.a.Ws.Hist.AllSel]
+	row := rows[hm.st().AllSel]
 	r := row.Repo
 	switch row.Kind {
 	case AllDirty:
-		hm.edOpen().ShowSidebar(workspace.ModeGit)
+		hm.a.Ed().ShowSidebar(workspace.ModeGit)
 		hm.a.JumpRepo(slices.Index(hm.a.Ws.Repos, r))
 	case AllCommit:
 		hm.a.UseRepo(r)
 	case AllFile:
 		hm.a.UseRepo(r)
-		hm.edOpen().OpenDiff(r, HistOf(r).FileAt(row.CI, row.File), false)
+		hm.a.Ed().OpenDiff(r, HistOf(r).FileAt(row.CI, row.File), false)
 	}
 }
-
-// HistMod 是历史模块：右栏的提交历史、本地历史、比较、blame（83 个方法，原来挂在 App 上）。零值不能用：从 App.Hist() 拿。
-type HistMod struct{ a *App }
-
-// Hist 是历史模块：右栏的提交历史、本地历史、比较、blame。
-func (a *App) Hist() HistMod { return HistMod{a} }
-
-// 历史模块经过下面的消费者接口用别的模块：每个接口只列它用到的方法（≤8 个），从同名的访问器拿（见 docs/architecture/app.md 的 Modules）。
-
-// histEdOpenDeps 是历史模块打开文件、历史版本和 Diff 用的编辑器模块方法。
-type histEdOpenDeps interface {
-	OpenDiff(r *Repo, ch git.Change, pin bool) *docs.Doc
-	OpenPath(abs string) *docs.Doc
-	OpenVersion(r *Repo, ch git.Change) *docs.Doc
-	ShowSidebar(mode string)
-}
-
-func (hm HistMod) edOpen() histEdOpenDeps { return hm.a.Ed() }
-
-// histEdTabsDeps 是历史模块看、重读、关标签和放自己那种标签（本地历史的比较）用的编辑器模块方法。
-type histEdTabsDeps interface {
-	AllDocs() []*docs.Doc
-	CloseDoc(d *docs.Doc)
-	CurrentDoc() *docs.Doc
-	LiveDocs() []*docs.Doc
-	Reload(d *docs.Doc)
-	addDoc(d *docs.Doc, pin bool)
-	loadDoc(d *docs.Doc)
-	reuse(k docs.Key, pin bool) *docs.Doc
-}
-
-func (hm HistMod) edTabs() histEdTabsDeps { return hm.a.Ed() }
-
-// histGitDeps 是历史模块用的Git 栏模块方法。
-type histGitDeps interface {
-	leaveWorktree(wt string) bool
-	syncChangeSel()
-}
-
-func (hm HistMod) git() histGitDeps { return hm.a.Git() }
-
-// histPaletteDeps 是历史模块用的命令面板模块方法。
-type histPaletteDeps interface {
-	OpenPalette(prefix string)
-}
-
-func (hm HistMod) palette() histPaletteDeps { return hm.a.Palette() }
-
-// histPrefsDeps 是历史模块用的设置模块方法。
-type histPrefsDeps interface {
-	SettingsChanged()
-	keybindingsSaved(d *docs.Doc)
-}
-
-func (hm HistMod) prefs() histPrefsDeps { return hm.a.Prefs() }
-
-// histReposDeps 是历史模块用的仓库模块方法。
-type histReposDeps interface {
-	RefreshRepo(r *Repo, why string)
-	readyAsk(r *Repo, step int)
-	readyStep(r *Repo, step int, d time.Duration)
-}
-
-func (hm HistMod) repos() histReposDeps { return hm.a.Repos() }
-
-// histSearchDeps 是历史模块用的搜索模块方法。
-type histSearchDeps interface {
-	SearchFilesChanged(r *Repo, dirs []string, full bool)
-}
-
-func (hm HistMod) search() histSearchDeps { return hm.a.Search() }
-
-// histTreeDeps 是历史模块用的文件树模块方法。
-type histTreeDeps interface {
-	excluded(r *Repo, rel string) bool
-	openCompare(d *docs.Doc, pin bool) *docs.Doc
-}
-
-func (hm HistMod) tree() histTreeDeps { return hm.a.Tree() }
-
-// histWinDeps 是历史模块用的窗口模块方法。
-type histWinDeps interface {
-	ListDo(l ListID, op ListOp, row int)
-}
-
-func (hm HistMod) win() histWinDeps { return hm.a.Win() }

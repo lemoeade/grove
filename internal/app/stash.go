@@ -17,36 +17,36 @@ import (
 
 // Stash 贮藏改动。
 func (gm GitMod) Stash(r *Repo) {
-	if gm.opsQueue().Blocked(StashWhy(r)) {
+	if gm.a.Ops().Blocked(StashWhy(r)) {
 		return
 	}
-	gm.opsQueue().RunOp(r, i18n.T("贮藏"), "stash", "push", "-q")
+	gm.a.Ops().RunOp(r, i18n.T("贮藏"), "stash", "push", "-q")
 }
 
 // StashPop 弹出最新的贮藏。
 func (gm GitMod) StashPop(r *Repo) {
-	if gm.opsQueue().Blocked(StashPopWhy(r)) {
+	if gm.a.Ops().Blocked(StashPopWhy(r)) {
 		return
 	}
-	gm.opsQueue().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q")
+	gm.a.Ops().RunOp(r, i18n.T("弹出贮藏"), "stash", "pop", "-q")
 }
 
 // StashApply 把一条贮藏的改动放回工作区，贮藏留着。按提交（s.Hash）应用，不按 stash@{n}：点下去到排到它之间
 // 别处贮藏 / 弹出过，序号会挪，提交不会。
 func (gm GitMod) StashApply(r *Repo, s git.Stash) {
-	gm.opsQueue().RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Hash)
+	gm.a.Ops().RunOp(r, i18n.T("应用贮藏"), "stash", "apply", "-q", s.Hash)
 }
 
 // StashPopRef 把一条贮藏的改动放回工作区，成功了就删掉它（有冲突时 git 留着它）。pop 只认 stash@{n}：
 // 排到它时先核对序号还指着这条（stashCheck），挪了就不跑。
 func (gm GitMod) StashPopRef(r *Repo, s git.Stash) {
-	gm.opsQueue().runChecked(r, i18n.T("弹出贮藏"), stashCheck(s), nil, "stash", "pop", "-q", s.Ref)
+	gm.a.Ops().runChecked(r, i18n.T("弹出贮藏"), stashCheck(s), nil, "stash", "pop", "-q", s.Ref)
 }
 
 // StashDrop 丢掉一条贮藏；先问。排到它时再核对一次 stash@{n} 还指着它（stashCheck），挪了就不丢。
 func (gm GitMod) StashDrop(r *Repo, s git.Stash) {
 	gm.a.AskDanger(gm.a.inRepo(r, i18n.Tf("丢弃贮藏 %s？", s.Ref)), i18n.Tf("“%s”里的改动会丢掉，不能撤销。", s.Message), i18n.T("丢弃"), func() {
-		gm.opsQueue().runChecked(r, i18n.T("丢弃贮藏"), stashCheck(s), nil, "stash", "drop", "-q", s.Ref)
+		gm.a.Ops().runChecked(r, i18n.T("丢弃贮藏"), stashCheck(s), nil, "stash", "drop", "-q", s.Ref)
 	})
 }
 
@@ -60,10 +60,10 @@ func stashCheck(s git.Stash) func(ctx context.Context, root string) error {
 
 // StashFileRows 是右键贮藏里的文件 cr 时“应用”管哪些文件（见 actOn）：它在两行以上的选中里，就是选中的、同一条贮藏里的文件；不然只有它。
 func (gm GitMod) StashFileRows(cr ChangeRow) []git.Change {
-	return actOn(cr.Change, gm.a.Ws.Git.Chosen.Has(cr.Key()), func() []git.Change {
+	return actOn(cr.Change, gm.st().Chosen.Has(cr.Key()), func() []git.Change {
 		var out []git.Change
 		for _, o := range gm.GitRows() {
-			if o.Kind == RowStashFile && o.Repo == cr.Repo && o.Stash.Hash == cr.Stash.Hash && gm.a.Ws.Git.Chosen.Has(o.Key()) {
+			if o.Kind == RowStashFile && o.Repo == cr.Repo && o.Stash.Hash == cr.Stash.Hash && gm.st().Chosen.Has(o.Key()) {
 				out = append(out, o.Change)
 			}
 		}
@@ -105,7 +105,7 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 			if i == len(order)-1 {
 				o.Then = func(string) { gm.a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
 			}
-			gm.opsQueue().enqueue(r, o)
+			gm.a.Ops().enqueue(r, o)
 		}
 	}
 	if len(dirty) == 0 {
@@ -118,7 +118,7 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 // ToggleStash 展开 / 收起 Git 栏里的一条贮藏（点它、回车、点箭头、右键）：展开时在后台读它改了哪些文件（只读，读过的不再读），
 // 下面一行一个；一个仓库可以同时展开好几条。Git 栏的选中停到这条贮藏上（点它的时候列表也在选它，别抢回去）。
 func (gm GitMod) ToggleStash(r *Repo, s git.Stash) {
-	gm.a.Ws.Git.wt, gm.a.Ws.Git.stash, gm.a.Ws.Git.stashDoc = "", s.Hash, gm.ed().CurrentDoc()
+	gm.st().wt, gm.st().stash, gm.st().stashDoc = "", s.Hash, gm.a.Ed().CurrentDoc()
 	p := PanelOf(r)
 	if p.StashOpen[s.Hash] {
 		delete(p.StashOpen, s.Hash)

@@ -27,10 +27,10 @@ import (
 // ShowReplace 打开搜索页并显示替换那一行（⇧⌘H）：搜索框里有字就把焦点给替换框。
 func (sm SearchMod) ShowReplace() {
 	sm.ShowSearch()
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	s.Replacing = true
 	if s.Query.Text != "" {
-		sm.win().RequestFocus(FocusReplace)
+		sm.a.Win().RequestFocus(FocusReplace)
 	}
 }
 
@@ -46,14 +46,14 @@ type replaceRun struct {
 
 // replacing 是在后台写盘的替换（WritesRunning 列它）：没有为空。
 func (sm SearchMod) replacing() string {
-	if r := sm.a.Ws.Search.replaceRun; r != nil {
+	if r := sm.st().replaceRun; r != nil {
 		return i18n.Tn("替换 %d 个文件", r.files)
 	}
 	return ""
 }
 
 // CancelReplace 中断正在后台写盘的替换（退出 / 换工作区选"中断"时由 stopWrites 调）。
-func (sm SearchMod) CancelReplace() { sm.a.Ws.Search.cancelReplace() }
+func (sm SearchMod) CancelReplace() { sm.st().cancelReplace() }
 
 // Preview 是第 i 处换成 Replace 之后的字（正则展开 $1，预览里对不上时原样给 Replace），换行画成 ⏎。
 func (s *SearchState) Preview(i int) string {
@@ -69,7 +69,7 @@ func (sm SearchMod) ReplaceOne(i int) { sm.ReplaceMatches([]int{i}) }
 
 // ReplaceFile 换掉第 i 处所在的文件里没排除的全部，不问。
 func (sm SearchMod) ReplaceFile(i int) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if i < 0 || i >= len(s.Res.Matches) {
 		return
 	}
@@ -98,7 +98,7 @@ func (s *SearchState) kept(lo, hi int) []int {
 
 // ReplaceAll 把没排除的全部换掉（"全部替换"按钮、替换框里回车）：先问，说清几处、几个文件、几个仓库，没开着的直接写盘。
 func (sm SearchMod) ReplaceAll() {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if !s.CanReplace() {
 		return
 	}
@@ -118,7 +118,7 @@ func (sm SearchMod) ReplaceAll() {
 	ver, repl := s.ver, s.Replace
 	sm.a.Ask(title, i18n.Tn("%d 个文件，%d 个仓库。没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。", len(files), len(repos)),
 		i18n.T("全部替换"), func() {
-			if sm.a.Ws.Search.ver != ver || sm.a.Ws.Search.Replace != repl {
+			if sm.st().ver != ver || sm.st().Replace != repl {
 				sm.a.Ws.Toast = i18n.T("搜索结果变了，没有替换；再看一眼再换")
 				return
 			}
@@ -146,7 +146,7 @@ type replaced struct {
 
 // ReplaceMatches 把 Res.Matches 里下标为 idx 的几处（排除了的跳过）换成 Replace，按文件一个个来，一个出错接着换别的。
 func (sm SearchMod) ReplaceMatches(idx []int) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if !s.CanReplace() {
 		return
 	}
@@ -204,7 +204,7 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 			results = slices.Delete(results, j.i, j.i+1)
 		}
 		sm.finishReplace(results, same, what)
-		sm.space().writesStopped() // 在等写完的退出 / 换工作区接着走
+		sm.a.Space().writesStopped() // 在等写完的退出 / 换工作区接着走
 	})
 }
 
@@ -241,7 +241,7 @@ type replaceWhat struct{ query, repl string }
 // finishReplace 是替换做完以后：重搜的结果换进列表（same：列表还是这次搜索的结果时；
 // 期间开了新搜索就不换，旧查询的匹配不能混进新结果）、记撤销、报告。
 func (sm SearchMod) finishReplace(results []replaced, same bool, what replaceWhat) {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	if same {
 		fresh := map[fileKey][]search.Match{}
 		for _, res := range results {
@@ -279,7 +279,7 @@ type diskDone struct {
 
 // replaceIn 换掉文件 root/rel 里的 ms：在编辑器里开着的改缓冲区，没开着的写盘。
 func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
-	s := &sm.a.Ws.Search
+	s := sm.st()
 	res := replaced{repo: sm.a.RepoFor(root), root: root, path: rel}
 	if res.repo == nil {
 		return res.fail(errors.New(i18n.Tf("%s 已经不在列表里了", ms[0].Repo)))
@@ -318,7 +318,7 @@ func (sm SearchMod) replaceIn(root, rel string, ms []search.Match) replaced {
 		res.buf = true
 		d.Buf.Edit(bufEdits(edits)...)
 		if clean {
-			res.err = sm.hist().diskWrite(d, d.Write)
+			res.err = sm.a.Hist().diskWrite(d, d.Write)
 			res.wrote = res.err == nil
 		}
 		res.dirty = !clean || res.err != nil
@@ -412,7 +412,7 @@ func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) dis
 
 // openDocAt 是开着的、读好了的这个文件：标签，或 Diff 里改着的。
 func (sm SearchMod) openDocAt(root, rel string) *docs.Doc {
-	for _, d := range sm.edTabs().LiveDocs() {
+	for _, d := range sm.a.Ed().LiveDocs() {
 		if d.IsFile() && d.Root == root && d.Rel == rel && d.Buf != nil {
 			return d
 		}
@@ -534,7 +534,7 @@ func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 			l.n, l.files = l.n+r.done, l.files+1
 		}
 		if r.wrote && !r.repo.Gone() { // 后台写的时候移除了的仓库不刷新
-			sm.repos().RefreshRepo(r.repo, WhyFileOp)
+			sm.a.Repos().RefreshRepo(r.repo, WhyFileOp)
 		}
 	}
 	for _, l := range logs.repos {
