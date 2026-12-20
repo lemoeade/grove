@@ -44,6 +44,8 @@ What changed in each version, newest first.
 - Outline, sticky scroll and `@` in the Command Palette: front matter at the top of a Markdown file is no longer
   read as Markdown. A YAML block used to appear as a heading made of its keys ("title: Notes date: 2026-01-01"), and a
   `#` comment in it as a top-level heading.
+- Sticky scroll keeps showing a Go function or type while a brace inside it is unbalanced (an `if x {` typed and not
+  closed yet), and folded lines in a Diff still name it; it used to drop out until the braces matched again.
 - Closing a terminal pane whose session another window had just attached no longer closes that session. If the pane was
   writing at the moment the session moved (typing, a resize), it could miss the notice, show "Lost the connection to
   the terminal background process" instead of "This terminal was attached in another window", and close the session

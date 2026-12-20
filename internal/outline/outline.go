@@ -269,7 +269,10 @@ func parseGo(text string) []Symbol {
 	}
 	// 物理行号（不按 //line 指令改：生成的文件里常有，按它算会跳到别处、甚至超出文件末尾）
 	lineOf := func(p token.Pos) int { return fset.PositionFor(p, false).Line - 1 }
-	endOf := func(n ast.Node) int { return lineOf(n.End()) + 1 } // End 是最后一个字后面：还在最后那一行
+	// End 是最后一个字后面：还在最后那一行。少了收尾的 } 或 ) 的声明，go/parser 把收尾记在文件末尾，End 是它后面一个，
+	// 出了文件、行号算出来是 0：按文件末尾算
+	eof := token.Pos(fset.Base() - 1)
+	endOf := func(n ast.Node) int { return lineOf(min(n.End(), eof)) + 1 }
 	types := map[string]bool{}
 	for _, d := range f.Decls {
 		if g, ok := d.(*ast.GenDecl); ok && g.Tok == token.TYPE {

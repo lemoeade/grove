@@ -307,6 +307,40 @@ func TestParseGoEdges(t *testing.T) {
 		"var (…) @2\n  V1 @3\nMap @8\n  Get [*Map] @7\n  Set [*Map] @9\n")
 }
 
+// 少了收尾的 } 或 ) 的 Go 声明（正打着字：函数里多了一个 {）到文件末尾为止。以前 End 是 0：粘性滚动不吸它，
+// Diff 的折叠条上也不写它的名字。
+func TestParseGoUnclosed(t *testing.T) {
+	for _, c := range []struct {
+		src, name string
+		line      int
+	}{
+		{"package p\n\nfunc a() {\n\tif x {\n\t\ty()\n}\n\nfunc b() {}\n", "a", 2},
+		{"package p\n\nfunc a() {}\n\nfunc b() {\n\tz(\n", "b", 4},
+		{"package p\n\ntype T struct {\n\ta int\n", "T", 2},
+		{"package p\n\ntype I interface {\n\tM()", "I", 2},
+		{"package p\n\nvar (\n\ta = 1\n", "var (…)", 2},
+		{"package p\n\nfunc (t T) m() {\n\tswitch {\n\tcase x:\n", "(T) m", 2},
+	} {
+		tree := Build(Parse("a.go", c.src))
+		last := lineCount(strings.TrimSuffix(c.src, "\n")) // 有字的最后一行后面
+		i := slices.IndexFunc(tree.Flat, func(f Flat) bool { return f.Name == c.name })
+		if i < 0 || tree.Flat[i].Line != c.line || tree.Flat[i].End != last {
+			t.Errorf("%q：%s 应从第 %d 行到文件末尾（第 %d 行）：%+v", c.src, c.name, c.line, last, tree.Flat)
+			continue
+		}
+		if got := tree.Scope(c.line + 1); got != i {
+			t.Errorf("%q：第 %d 行在 %s 里，Scope 给的是 %d", c.src, c.line+1, c.name, got)
+		}
+		if got := tree.Sticky(func(row int) int { return c.line + 1 + row }, 3, nil); !slices.Equal(got, []int{i}) {
+			t.Errorf("%q：滚到 %s 里面该吸它，吸的是 %v", c.src, c.name, got)
+		}
+	}
+	// 收尾齐全的照旧：End 是 } 的下一行，不是文件末尾
+	if syms := Parse("a.go", "package p\n\nfunc a() {\n}\n\nvar x = 1\n"); len(syms) != 2 || syms[0].End != 4 || syms[1].End != 6 {
+		t.Errorf("收尾齐全的声明：%+v", syms)
+	}
+}
+
 // 按行认的几种语言里像声明又不是的、写法少见的。
 func TestParseTrickyLines(t *testing.T) {
 	check(t, "a.py", strings.Join([]string{
