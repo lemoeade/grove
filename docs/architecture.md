@@ -7,35 +7,70 @@ for, and the conventions to follow when changing code. Details of each subsystem
 
 ## Layers
 
-```
-cmd/workbench ─► internal/ui (+ uikit) ─► internal/app (+ app/{problems, langclient})
-(three windows,    (builds widgets,         (state machine, module facades, command registry,
- single instance,   draws, handles           UI interaction state)
- logging, subcmd    events)                       │
- entry points,         │                          ▼
- auto-update)          ├─► widget packages: internal/{ged, gmd} (gmd uses internal/css)
-      │                └─► logic & leaf types / pure functions (no IO), internal/{mdprep, appicon}
-      │                                           │
-      │                                           ▼
-      │                logic packages: internal/{repo, git, files, docs, workspace, search, globs,
-      │                  fuzzy, watch, graph, linediff, outline, highlight, history, askpass,
-      │                  termd, tasks, snippets, render, fonts, lsp}
-      │                leaf seams: internal/{core, text, textenc, shellrun, safefile, langserver,
-      │                  keys, peer, emoji, i18n}
-      └─► internal/{workspace, render, fonts, askpass, termd, version, crash, appicon}, mygo ui
-```
+Every package belongs to exactly one layer, and a layer says which layers it may import. The table is generated from
+`internal/arch/layers.go`, which is the only place this is written down: `TestRatchet` (metric `layers`, held at 0) checks
+every import against it, and a package that isn't listed fails the test, so where a new package goes is decided when it
+is added. Packages of one layer may import each other.
 
-Dependencies point left to right, with no cycles (Go wouldn't allow them anyway).
+<!-- layers:begin (generated from internal/arch/layers.go: go test ./internal/arch -run TestLayerDoc -update) -->
+| Layer | Packages | May import | Builds widgets |
+|---|---|---|---|
+| **test** | Test helpers and tools. Only tests import them.<br>`arch`, `lsp/lsptest`, `testutil`, `uitest`, `tools/measure` | leaf, logic, widget, app, ui, test | yes |
+| **main** | The entry point: single instance, subcommands, windows, updates.<br>`cmd/workbench` | leaf, logic, app, ui | yes |
+| **ui** | Views: built once, they read app state on every beat and change it only through commands and facade methods.<br>`ui` | leaf, logic, widget, app | yes |
+| **app** | The state machine of one window: state, commands and module facades. Builds no widgets and draws nothing.<br>`app`, `app/langclient`, `app/problems` | leaf, logic | no |
+| **widget** | Grove's own widgets on mygo's public API (editor / diff, Markdown preview, small interaction helpers). They take plain data and know nothing of app state.<br>`ged`, `gmd`, `uikit` | leaf | yes |
+| **logic** | Domain logic: Git, files, documents, search, language servers, terminals in the background, settings and state. No widgets, no window.<br>`askpass`, `docs`, `files`, `git`, `history`, `lsp`, `mdprep`, `outline`, `render`, `repo`, `search`, `snippets`, `tasks`, `termd`, `watch`, `workspace` | leaf | no |
+| **leaf** | Small seams and pure helpers that know nothing of Grove's domain: the standard library, each other and (where listed) a mygo data type.<br>`appicon`, `core`, `crash`, `css`, `emoji`, `fonts`, `fuzzy`, `globs`, `graph`, `highlight`, `i18n`, `keys`, `langserver`, `linediff`, `peer`, `safefile`, `shellrun`, `text`, `textenc`, `version` | — | no |
+
+mygo packages that a package in a layer without widgets may import (for data types only; a package not listed imports none):
+
+| Package | mygo packages |
+|---|---|
+| `app` | `mygo`, `mygo/plugins/terminal`, `mygo/style`, `mygo/transfer`, `mygo/ui` |
+| `fonts` | `mygo`, `mygo/ui` |
+| `keys` | `mygo/ui` |
+| `mdprep` | `mygo/ui/markdown/parser` |
+| `outline` | `mygo/ui/markdown/parser` |
+| `render` | `mygo`, `mygo/ui` |
+| `termd` | `mygo`, `mygo/plugins/terminal` |
+| `text` | `mygo/ui`, `mygo/ui/editor` |
+| `watch` | `mygo` |
+
+Kept apart although the layers would allow it:
+
+- `app/langclient` does not import `app`
+- `app/problems` does not import `app`
+- `search` does not import `docs`
+- `ui` does not import `mygo/ui/editor`
+- `workspace` does not import `lsp`
+<!-- layers:end -->
+
+The same check looks at types, not only imports: a package in a layer that doesn't build widgets may use mygo's `ui`
+for data (keys, bitmaps, fonts, `Set`, `Menu`), and a use of `Element`, any `…Element` type, `Context` or a function
+returning one of them is reported.
+
+Why the layers are cut this way:
+
+- **Change locality.** A change should stay inside the layer (and the module) that owns the fact it changes. Over the
+  last 600 commits a fix touched one file in one package at the median and five files in two packages at the 90th
+  percentile; a feature touched seven files in three packages at the median: its logic package, its `app` module and its
+  view. A change that needs more layers than that is a sign that a fact is written down twice.
+- **One direction.** State lives in `logic` and `app`; `ui` and the widgets read it. Nothing below `ui` knows how
+  anything is drawn, and nothing in `widget` knows what a repository or a workspace is, so either side can be replaced
+  without the other (`ged` and `gmd` were, when mygo's editor widgets were dropped).
+- **Shared pieces go down, not sideways.** When two packages of one layer need the same thing it moves to `leaf`
+  (`textenc`: encoding detection and the binary check, for `docs`, `search` and `git`; `langserver`: the names of the
+  built-in language servers, for `workspace` and `lsp`) instead of one importing the other; the pairs kept apart that
+  way are listed under the table.
 
 ### `ui` and `app`
 
 - `ui` follows `app`'s state and calls its methods and commands; `app` does not import `ui`.
-- Besides the widget packages (`ged`, `gmd`) and `uikit`, `ui` also imports `docs`, `git`, `workspace`, `files`,
-  `search`, `outline`, `render`, `snippets`, `highlight`, `history`, `askpass`, `fonts`, `version`, `appicon`, `mdprep`,
-  `lsp`, `langserver`, `shellrun`, `text` and `textenc` directly, but only for types, constants and pure functions
-  (`git.Change`, the allowed values of `workspace.Settings`, `files.JoinPath`, the prompt kinds in `askpass`, ...).
-  Reading and writing files and running git always go through `app` (there is no `exec` in `ui`, and its only `os.*`
-  calls look at whether a Markdown link's target exists and shorten its path with `~`).
+- `ui` imports logic packages directly too, but only for types, constants and pure functions (`git.Change`, the
+  allowed values of `workspace.Settings`, `files.JoinPath`, the prompt kinds in `askpass`, ...). Reading and writing
+  files and running git always go through `app` (there is no `exec` in `ui`, and its only `os.*` calls look at whether a
+  Markdown link's target exists and shorten its path with `~`).
 - The boundary between them is not "logic vs. UI" but "who builds widgets":
   - `app` builds no widgets, draws nothing and never touches `wui.Context`: window shortcuts are a list (`WindowKeys`) that
     `ui` registers, and hover / Signature Help tips carry data (`docs.Tip.Body`: `app.HoverTip`, `app.SigTip`) that `ui`
@@ -58,16 +93,6 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
 
 ### Logic packages and widget packages
 
-- The logic packages depend on each other only a little: `search` uses `files` / `git` / `globs` / `textenc`; `docs`
-  uses `files` / `git` / `highlight` / `linediff` / `outline` / `text` / `textenc`; `files` uses `fuzzy` / `git`;
-  `watch` uses `git`; `mdprep` uses `emoji`; `termd` and `askpass` use `peer`; `tasks` uses `files` / `shellrun`;
-  `workspace` uses `langserver` / `shellrun`; `lsp` uses `langserver` / `linediff` / `shellrun`. None of them depend on
-  `app` or `ui`.
-- Shared pieces live in leaf packages so that peers don't import each other: `textenc` (encoding detection, decoding and
-  encoding back) is used by both `docs` and `search`, so `search` doesn't import `docs`; `langserver` (the names of the
-  built-in language servers and the rules for custom ones, standard library only) is used by `workspace` to clean settings
-  and by `lsp` to build `Spec`s, so `workspace` doesn't import `lsp`. `internal/arch` counts these layering inversions and
-  keeps them at zero.
 - Any logic package may depend on the `i18n` leaf (user-facing messages such as git errors and encoding names are
   translated where they are produced); `i18n` imports nothing from Grove.
 - "Logic package" means it builds no widgets, not that it never touches mygo:
@@ -76,7 +101,7 @@ Dependencies point left to right, with no cycles (Go wouldn't allow them anyway)
     mygo `ui`): widget state is hung on the tab as attachments (`docs.Ext`, see
     [editor.md](architecture/editor.md#per-tab-view-state)), and `app` reaches the views through the `Finder` /
     `EditorView` / `DiffView` interfaces;
-  - `highlight` wraps mygo's language definitions (adds Vue, retunes Python);
+  - `highlight` (a leaf) wraps mygo's language definitions through `internal/text` (adds Vue, retunes Python);
   - `render` uses an invisible `mygo.WebView`;
   - `watch` wraps `mygo.WatchFiles`;
   - `termd` uses mygo's terminal plugin;
@@ -178,7 +203,7 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/linediff/` | The line diff, no UI: `Align` / `AlignTrim` (git's histogram algorithm with its indent heuristic, `histogram.go`, falling back to Myers where every line repeats; ignoring leading / trailing whitespace when asked), `FoldRows` (folding unchanged runs), `Words` / `Tokens` (word-level highlighting), `Hunks`, `Unified`. ged draws with it and `docs.DiffModel` / `docs.HunkTracker` compute hunks with it when nothing is drawn |
 | `internal/highlight/` | The languages Grove knows: mygo's definitions plus Vue, with Python replaced by Grove's retuned tokenizer; `LanguageFor` / `LanguageNamed` / `Languages` are the only lookups the rest of Grove uses |
 | `internal/search/` | The computation behind cross-repository full-text search and replace: candidates, workers, literal / whole word / regex, globs, encodings, the regexp2 fallback in `advanced.go`, `replace.go` |
-| `internal/text/` | The seam between Grove and mygo's editor data types: its own `Buffer` and `Snapshot` (`buffer.go`: a pointer to / a copy of mygo's, every method forwarded, so `app` and `ui` never call mygo's methods), its own value types whose fields `app` and `ui` read (`types.go`: `Pos`, `Selection`, `Edit`, `DiffHunk`, `Diagnostic`, `Completion`, `Inlay`, `Binding` …, laid out exactly like mygo's so the forwarding converts them without copying; a compile-time conversion check keeps the layouts in step), aliases of the rest (`Change`, `Range`, `Language`, `Token`, `Highlighter`, `Snippet`, `FilePatch`, the integer kinds `Command`, `Severity`, `TokenKind` … and their constants; generated by `gen.go`, `go generate ./internal/text`), plus wrappers for the constructors and lookups (`NewBuffer`, `LanguageFor`, `ParseSnippet`, `ParsePatch` …). `app`, `ui`, `docs`, `highlight`, `gmd` use these through `text.`; mygo's editor widgets (`View`, `State`, `DiffState`, `DiffView`) are no longer used anywhere; code colors are ged's own `ged.Theme`. `app` and `ui` don't import mygo's `ui/editor` package at all (an `inversions` rule in `internal/arch`) |
+| `internal/text/` | The seam between Grove and mygo's editor data types: its own `Buffer` and `Snapshot` (`buffer.go`: a pointer to / a copy of mygo's, every method forwarded, so `app` and `ui` never call mygo's methods), its own value types whose fields `app` and `ui` read (`types.go`: `Pos`, `Selection`, `Edit`, `DiffHunk`, `Diagnostic`, `Completion`, `Inlay`, `Binding` …, laid out exactly like mygo's so the forwarding converts them without copying; a compile-time conversion check keeps the layouts in step), aliases of the rest (`Change`, `Range`, `Language`, `Token`, `Highlighter`, `Snippet`, `FilePatch`, the integer kinds `Command`, `Severity`, `TokenKind` … and their constants; generated by `gen.go`, `go generate ./internal/text`), plus wrappers for the constructors and lookups (`NewBuffer`, `LanguageFor`, `ParseSnippet`, `ParsePatch` …). `app`, `ui`, `docs`, `highlight`, `gmd` use these through `text.`; mygo's editor widgets (`View`, `State`, `DiffState`, `DiffView`) are no longer used anywhere; code colors are ged's own `ged.Theme`. `app` and `ui` don't import mygo's `ui/editor` package at all (the layer table in `internal/arch`) |
 | `internal/textenc/` | Text encodings: `Sniff` / `Decode` / `DecodeWith` detect the encoding (UTF-8, UTF-16 with or without BOM, GB18030, Big5, Shift-JIS, EUC-KR, EUC-JP, Windows-1252, ISO-8859-1) and decode to UTF-8 (borrowing the bytes without a copy when the caller owns them); `Encode` writes back in the original encoding. Used by `docs` (reading and writing files) and `search` (searching files) |
 | `internal/globs/` | Path globs (`**` crosses folders, `*` and `?` don't, `{a,b}`, case-insensitive): `Set.Match` for search include / exclude, `Set.MatchRoot` for `files.exclude`, and a `Matcher` with a folder cache |
 | `internal/fuzzy/` | Fuzzy matching for Quick Open and the command palette: matches the file name first and includes folders only when that fails; consecutive, word-start and full-file-name matches score higher, and match positions are returned to the UI for highlighting |
@@ -205,7 +230,7 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/appicon/` | Draws the app icon with a signed distance field (a steel-blue G-shaped git branch on a light rounded square); `-update` generates `assets/icon.png`, and the About and update windows use the same drawing code |
 | `internal/testutil/` | Test helpers: temporary repositories (`TempRepo` / `NewRepo` / `ThreeRepos` / `SubmoduleRepo`), the background callback queue `Queue`, waiting by pumping frames, `Budget` / `Race`, `WaitTermReady` |
 | `internal/uitest/` | Driver for UI tests: `Start` builds a windowless `App` + Tester with browser / Finder / clipboard stubbed out; `Wait*` helpers; state reads and writes that tests use instead of reaching into fields (`Text` / `Select` / `Cursor` / `Selected`, `AllLoaded` / `Idle` / `Ready`, `SetSettings`, window layout such as `SetBottomBar` / `SetFullDiff`), so refactors that move fields change only this package |
-| `internal/arch/` | Architecture ratchet: loads the module with `go list -export` + go/types and measures structure (fields and methods of the big structs, `go` statements in app, ui writes to app/docs fields, mygo editor uses, layering inversions, ui tests' direct field references…); `TestRatchet` fails if any metric rises above `baseline.json` (see [Architecture ratchet](#architecture-ratchet)) |
+| `internal/arch/` | Architecture ratchet: loads the module with `go list -export` + go/types and measures structure (fields and methods of the big structs, `go` statements in app, ui writes to app/docs fields, ui tests' direct field references…) and checks every import against the layer table in `layers.go`; `TestRatchet` fails if any metric rises above `baseline.json` (see [Architecture ratchet](#architecture-ratchet)) |
 | `tools/measure/` | Scripts for measuring memory and startup time, not shipped in the app: `measure.sh`, `report.py`, `longrun.sh`, `seed/`; on the Go side there is only `TestMeasureScripts` |
 | `.github/workflows/` | `ci.yml`: vet, test and build the .app on pushes to main and on PRs (`-race` runs on manual trigger or weekly); `release.yml`: on a `v*` tag, build, sign and upload the update packages to a draft Release (see [release.md](release.md)); `claude.yml`: runs the Claude Agent SDK when `@claude` is mentioned in an issue / PR comment (`.github/claude/`) |
 
@@ -220,9 +245,9 @@ instead of reporting a drop that `-update` would pin; only a metric whose baseli
 
 Held at 0 (a new hit is a design error):
 
-- layering: `inversions` (docs → ged / gmd / mygo ui, search → docs, workspace → lsp, uikit → app / docs / workspace / ui,
-  repo → app / ui / mygo ui, app/problems and app/langclient → app / ui, and `app` (with its module packages) / `ui` →
-  mygo's `ui/editor`: buffers, selections and languages come through `internal/text`, the editor widget is `ged`);
+- layering: `layers` (anything against the layer table in `internal/arch/layers.go`: a package that isn't listed, an
+  import of a layer the table doesn't allow, a pair kept apart, a mygo package that isn't listed, a widget built in a
+  layer that builds none; see [Layers](#layers));
 - `ui/wide-param-funcs` (a ui function with more than eight parameters: what a panel's functions share goes into the
   region's struct, see [ui.md](architecture/ui.md#what-a-view-function-takes));
 - ownership: `ui/state-writes` (ui writing `app` or `repo` fields), `ui/settings-writes` (ui writing `workspace` fields: the
@@ -245,8 +270,8 @@ Held at 0 (a new hit is a design error):
 A metric stays only while it guards something the compiler can't and that could still go wrong. Counters for finished
 migrations (the mygo editor widgets, the fallback switches, `App`'s embedded parts), totals that only measured size
 (every package-level variable, read-only tables included) and the checks for the consumer interfaces modules used to
-declare for each other were removed on 2026-12-20; the import rule above replaced the four `mygo-editor/*` /
-`mygo-widgets` counters.
+declare for each other were removed on 2026-12-20; the layer table replaced the list of forbidden imports
+(`inversions`) and the four `mygo-editor/*` / `mygo-widgets` counters.
 
 Ratchets that are not at their floor and may only go down:
 

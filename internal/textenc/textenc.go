@@ -18,7 +18,6 @@ import (
 	"golang.org/x/text/encoding/unicode"
 	"golang.org/x/text/transform"
 
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
@@ -224,7 +223,7 @@ func detect(data []byte, str func([]byte) string) Decoded {
 		}
 	}
 	switch {
-	case git.IsBinary(data):
+	case IsBinary(data):
 		return Decoded{Enc: Binary}
 	case bytes.HasPrefix(data, bomUTF8):
 		body := data[len(bomUTF8):]
@@ -253,7 +252,7 @@ func decodeAs(data []byte, want Encoding, str func([]byte) string) Decoded {
 			want = bare
 		}
 	default:
-		if git.IsBinary(data) {
+		if IsBinary(data) {
 			return Decoded{Enc: Binary}
 		}
 		if f == UTF8 {
@@ -663,4 +662,12 @@ func Unencodable(text string, enc Encoding) int {
 		}
 	}
 	return n
+}
+
+// IsBinary 说 b 是不是二进制：照 git 的办法，前 8000 字节里有 NUL 就算。
+func IsBinary(b []byte) bool {
+	if len(b) > 8000 {
+		b = b[:8000]
+	}
+	return bytes.IndexByte(b, 0) >= 0
 }

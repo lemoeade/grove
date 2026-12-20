@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是 git worktree 的读取：主仓库和它链接的工作树、每个有几处改动、和主仓库的 HEAD 比领先 / 落后多少。
@@ -299,7 +300,7 @@ func ReadWorktreeFiles(ctx context.Context, root, base, head, dir string) (w Wor
 			ch.Code = 'M'
 		}
 		if b, err := readWorkFile(dir, p, MaxDiffBytes); err == nil {
-			if ch.Binary = IsBinary(b); !ch.Binary {
+			if ch.Binary = textenc.IsBinary(b); !ch.Binary {
 				ch.Add = countLines(b)
 			}
 		}

@@ -331,7 +331,12 @@ Follow the same rules when measuring by hand:
 
 ## Directory layout
 
-For the full package table and dependency boundaries, see [docs/architecture.md](docs/architecture.md#directories).
+Every package belongs to one layer (`leaf` → `logic` → `widget` / `app` → `ui` → `main`, plus `test`), and a layer says
+which layers it may import and whether it builds widgets. The table is `internal/arch/layers.go`; it generates the one in
+[docs/architecture.md](docs/architecture.md#layers), and `TestRatchet` checks every import against it. **A new package**
+goes into `Layers` there first (then `go test ./internal/arch -run TestLayerDoc -update`); if two packages of one layer
+need the same thing, move it down to a leaf rather than importing sideways. For what each package does, see
+[docs/architecture.md](docs/architecture.md#directories).
 
 - `cmd/workbench`: entry point, single instance, subcommand dispatch (`termd`, `askpass`), window wiring and auto-updates
 - `internal/app`: per-window state machine (`Window` / `Workspace`), module facades, command registry and `app.Windows`;
@@ -341,9 +346,9 @@ For the full package table and dependency boundaries, see [docs/architecture.md]
   mutates `app`/`docs`/`workspace` fields directly
 - `internal/ged`, `internal/gmd` (+ `internal/css`): Grove's own editor/diff widget and Markdown preview widget, using
   only mygo's public layout/drawing/input APIs
-- Leaf seams (`internal/core`, `text`, `textenc`, `shellrun`, `safefile`, `langserver`, `keys`, `peer`, `emoji`, `i18n`)
-  and logic packages (`git`, `files`, `docs`, `search`, `globs`, `fuzzy`, `watch`, `workspace`, `graph`, `linediff`,
-  `outline`, `highlight`, `history`, `termd`, `askpass`, `tasks`, `snippets`, `render`, `fonts`, `lsp`, `version`,
-  `crash`, `appicon`): build no widgets and never depend on `app` or `ui`
+- Leaf packages (`internal/core`, `text`, `textenc`, `shellrun`, `safefile`, `langserver`, `keys`, `peer`, `emoji`,
+  `i18n`, `css`, `fuzzy`, `globs`, `graph`, `highlight`, `linediff`, `fonts`, `version`, `crash`, `appicon`) and logic
+  packages (`git`, `files`, `docs`, `search`, `watch`, `workspace`, `outline`, `mdprep`, `history`, `termd`, `askpass`,
+  `tasks`, `snippets`, `render`, `lsp`, `repo`): build no widgets and never depend on `app` or `ui`
 - `internal/arch` (structural ratchet tests), `internal/testutil` & `internal/uitest` (test helpers and UI driver),
   `tools/measure` (memory measurement scripts), `resources/` (bundled fonts and licenses) and `assets/icon.png`

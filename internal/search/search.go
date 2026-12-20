@@ -315,7 +315,7 @@ func readText(name string, buf *[]byte, limit int64) ([]byte, textenc.Encoding, 
 	if err != nil {
 		return nil, "", false
 	}
-	if !git.IsBinary(b) && utf8.Valid(b) {
+	if !textenc.IsBinary(b) && utf8.Valid(b) {
 		return b, "", true
 	}
 	// UTF-16 有 NUL，要在 IsBinary 之前认（Sniff 里先看 BOM 和奇偶位的 NUL）

@@ -196,7 +196,7 @@ func ReadHexFile(abs string) Loaded {
 	}
 	l.hexify(data)
 	l.Total, l.Size = max(l.Info.Size(), int64(len(data))), int64(len(data))
-	if git.IsBinary(data) {
+	if textenc.IsBinary(data) {
 		l.Enc = textenc.Binary
 	}
 	return l
@@ -215,7 +215,7 @@ func ReadHexVersion(root string, ch git.Change) Loaded {
 	}
 	l.hexify(data)
 	l.Size = int64(len(data))
-	if git.IsBinary(data) {
+	if textenc.IsBinary(data) {
 		l.Enc = textenc.Binary
 	}
 	return l

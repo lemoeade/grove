@@ -58,7 +58,7 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   pending refresh reason, the file-tree hints, the task stamp). Its unexported fields are reached through small methods
   (`Ctx`, `Cancel`, `Gone`, `Running`, `Queued`, `Ops.Next` / `Finish`, `Wt.SyncWatches`, `Hints` / `TakeHints`,
   `BeginWatch` / `EndWatch` …); `repo` holds only data and methods that look at data, and imports neither `app`, `ui` nor
-  mygo's ui (`inversions`). How a repository is read, how its queue runs and how its watcher starts stay in `app`.
+  mygo's ui (the [layer table](../architecture.md#layers)). How a repository is read, how its queue runs and how its watcher starts stay in `app`.
 - What each module keeps per repository is an attachment on the `Repo` rather than a field (`repo.ExtKey[T]`, mirroring
   `docs.ExtKey`): `PanelOf(r)` (its Git panel section), `HistOf(r)` (its history), `TreeOf(r)` / `FilesOf(r)` (its file
   tree, the expanded flag, excluded files, the empty-directory scan), `TermsOf(r)` (its terminals) and `rebaseOf(r)` (the
@@ -167,7 +167,7 @@ Two modules are real Go packages under `app` rather than file groups inside it: 
 language-server diagnostics, the Problems panel's state) and `internal/app/langclient` (the editor's language features). Both
 are built the same way:
 
-- The package imports neither `app` nor `ui` (`inversions`). Everything it needs from the window comes through one interface,
+- The package imports neither `app` nor `ui` (the [layer table](../architecture.md#layers)). Everything it needs from the window comes through one interface,
   `Host`, made of small groups by purpose (at most 8 methods each). A core file in `app` implements it (`probhost.go` with
   `probHost{a}`, `langhost.go` with `langHost{a}`) and hands out the facade: `func (a *App) LSP() langclient.Mod`. Like any
   facade, `Mod` holds only the host, and the host reads the state from `a.Ws` on every call, so it follows a workspace switch.

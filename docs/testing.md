@@ -109,8 +109,8 @@ packages are unit tested with temporary directories and temporary repos, and run
   per dispatch context), `TestShortcutDoc` (`docs/shortcuts.md` matches the registry; after changing shortcuts, run it
   with `-update` to regenerate) and `TestMenuStructure`.
 - `TestRatchet` in `internal/arch` measures the code's structure with go/types and fails if any metric is higher than
-  `internal/arch/baseline.json` (struct sizes, `go` statements in app, ui writes to app/docs fields, mygo editor uses,
-  layering inversions, ui tests' direct field references…). When a metric goes down, run it with `-update` to lock in
+  `internal/arch/baseline.json` (struct sizes, `go` statements in app, ui writes to app/docs fields, imports against
+  the layer table, ui tests' direct field references…). When a metric goes down, run it with `-update` to lock in
   the lower value; `-update` never raises one. Raising a value by hand needs a reason in the PR.
 - `TestCatalog` in `internal/i18n` checks that `zh-CN.json` contains every Chinese string in the code, that `en.json`
   is complete, and that placeholders match.

@@ -399,3 +399,14 @@ func FuzzTextEnc(f *testing.F) {
 		}
 	})
 }
+
+func TestIsBinary(t *testing.T) {
+	if IsBinary([]byte("中文\n")) || !IsBinary([]byte{'a', 0, 'b'}) {
+		t.Error("IsBinary 判断错")
+	}
+	// 只看前 8000 字节：后面的 NUL 不算
+	late := append(bytes.Repeat([]byte("a"), 8000), 0)
+	if IsBinary(late) || !IsBinary(late[1:]) {
+		t.Error("IsBinary 该只看前 8000 字节")
+	}
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/safefile"
 	"github.com/lemoeade/grove/internal/shellrun"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 超过这个大小的文件不加载 diff，避免原型里一次性读入大文件。
@@ -293,7 +294,7 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 		d.TooLarge = true
 		return d, nil
 	}
-	d.Binary = IsBinary(d.Old) || IsBinary(d.New)
+	d.Binary = textenc.IsBinary(d.Old) || textenc.IsBinary(d.New)
 	return d, nil
 }
 
@@ -364,11 +365,4 @@ func readWorkFile(root, rel string, limit int) ([]byte, error) {
 		return nil, errTooLarge
 	}
 	return b, err
-}
-
-func IsBinary(b []byte) bool {
-	if len(b) > 8000 {
-		b = b[:8000]
-	}
-	return bytes.IndexByte(b, 0) >= 0
 }

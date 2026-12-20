@@ -11,7 +11,7 @@ section of [pitfalls.md](../pitfalls.md#editor).
 ## The text seam (`internal/text`)
 
 `internal/text` is the only path by which `app`, `ui` and `docs` reach mygo's text model: `app` (with its module
-packages) and `ui` may not import mygo's `ui/editor` at all (an `inversions` rule in `internal/arch`), so there is
+packages) and `ui` may not import mygo's `ui/editor` at all (the layer table in `internal/arch/layers.go`), so there is
 nothing left to count. Replacing mygo's rope buffer underneath touches only `internal/text` (and `ged`, which may import
 mygo's editor data types directly).
 

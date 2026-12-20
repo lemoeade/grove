@@ -590,12 +590,6 @@ func TestAgoEnglish(t *testing.T) {
 	}
 }
 
-func TestIsBinary(t *testing.T) {
-	if IsBinary([]byte("中文\n")) || !IsBinary([]byte{'a', 0, 'b'}) {
-		t.Error("IsBinary 判断错")
-	}
-}
-
 // 取消一条写命令：整个进程组（git 和它起的子进程）都结束，返回 ErrCanceled；锁文件只报告不删。
 func TestRunOpCancel(t *testing.T) {
 	root, _ := testutil.TempRepo(t)

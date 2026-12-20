@@ -10,14 +10,12 @@ import (
 	"strings"
 )
 
-const (
-	mygoEditor = "github.com/egoist/mygo/ui/editor"
-	mygoUI     = "github.com/egoist/mygo/ui"
-)
+const mygoUI = mygoPath + "/ui"
 
 // Checked 是 Measure 要从源码类型检查的包；WithTests 里的连同包内测试一起查。
 var (
-	Checked   = append(AppPkgs(), "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo")
+	Checked = append(AppPkgs(), "internal/ui", "internal/docs", "internal/ged", "internal/files", "internal/repo",
+		"internal/text", "internal/keys", "internal/fonts", "internal/render") // 后四个：分层表要看它们用了 mygo ui 的什么
 	WithTests = map[string]bool{"internal/ui": true}
 )
 
@@ -57,7 +55,7 @@ var Metrics = []Metric{
 	{"modules/unlisted-state", "声明在模块文件里、挂在 Workspace 上或仓库上的 app 结构体，却不在那个模块 State 列表里的个数：漏登记的状态 modules/cross-refs 看不见（ARCH_DEBUG=1 列出）", unlistedState},
 	{"modules/foreign-state-calls", "internal/app 里一个模块的代码调别的模块文件里声明的类型（模块状态、挂件、它们里面的结构体、交出去的值）的方法或读写它的字段的次数：模块之间只调门面的方法；门面、拼装层和别的包里的类型、复合字面量不算（ARCH_DEBUG=1 列出）", foreignStateCalls},
 	{"kind-files", "app / ui 里用到 docs.Kind（类型或常量）的文件数", kindFiles},
-	{"inversions", "反向依赖：docs→ged/gmd/mygo ui，search→docs，workspace→lsp，uikit→app/docs/workspace/ui，repo→app/ui/mygo ui，app 拆出来的模块包（app/problems、app/langclient）→app/ui，app（连同模块包）/ ui→mygo ui/editor（缓冲区和编辑器的类型经过 internal/text，部件是 ged）", inversions},
+	{"layers", "违反分层表（layers.go）的地方：没登记的包、认了不该认的层、特意分开的（Apart）、没列出来的 mygo 包、不该造部件的层里造了部件（报告里列出）", layerViolations},
 	{"uitest/app-field-refs", "ui 测试直接读写 app 包和 repo 包里声明的字段的次数（迁到 uitest 驱动后降；ARCH_DEBUG=1 列出）", uiTestFieldRefs(append(appPaths(), repoPath)...)},
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数（ARCH_DEBUG=1 列出）", uiTestFieldRefs(Module + "/internal/docs")},
 }
@@ -702,43 +700,6 @@ func payloadFiles(p *Program) int {
 	})
 	return n
 }
-
-// InversionEdges 列出现存的反向依赖边（"docs → internal/ged" 这样），给报告用。
-func InversionEdges(p *Program) []string {
-	bad := map[string][]string{
-		"internal/docs":      {Module + "/internal/ged", Module + "/internal/gmd", mygoUI},
-		"internal/search":    {Module + "/internal/docs"},
-		"internal/workspace": {Module + "/internal/lsp"},
-		// uikit 是界面共用的小部件：只认 mygo 和叶子包，不认应用状态，也不认 ui
-		"internal/uikit": {appPath, Module + "/internal/docs", Module + "/internal/workspace", Module + "/internal/ui"},
-		// repo 是仓库的领域模型：怎么读、怎么跑、怎么画在 app / ui，它不认它们
-		"internal/repo": {appPath, Module + "/internal/ui", mygoUI},
-	}
-	// app 和 ui 不直接认 mygo 的 ui/editor：缓冲区、选区、语言这些类型经过 internal/text，编辑器部件是 ged
-	bad["internal/app"] = []string{mygoEditor}
-	bad["internal/ui"] = []string{mygoEditor}
-	// 从 app 里拆出来的模块：要的东西经过它自己的 Host，不认 app，也不认 ui
-	for _, m := range AppModules {
-		if m.Pkg != "" {
-			bad[m.Pkg] = []string{appPath, Module + "/internal/ui", mygoEditor}
-		}
-	}
-	var out []string
-	for from, tos := range bad {
-		for _, imp := range p.Imports[from] {
-			for _, to := range tos {
-				// mygo ui 的子包（editor、markdown……）也算
-				if imp == to || (to == mygoUI && strings.HasPrefix(imp, mygoUI+"/")) {
-					out = append(out, from+" → "+imp)
-				}
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
-}
-
-func inversions(p *Program) int { return len(InversionEdges(p)) }
 
 // seam 是 app.Process（连同嵌进去的 langclient.Env）的字段或 Window.Proc 本身：那是给测试换的口子
 // （剪贴板、取图、termd、语言服务器的进程…），不算读写内部状态。

@@ -74,8 +74,8 @@ func TestRatchet(t *testing.T) {
 			t.Errorf("%s 里的 %s 已经不是指标了：从基线里删掉", baselineFile, name)
 		}
 	}
-	if edges := InversionEdges(p); len(edges) > 0 {
-		fmt.Fprintf(&report, "  反向依赖：%s\n", strings.Join(edges, "；"))
+	for _, v := range LayerViolations(p) {
+		fmt.Fprintf(&report, "  分层：%s\n", v)
 	}
 	t.Logf("\n%s", report.String())
 
@@ -98,5 +98,34 @@ func TestRatchet(t *testing.T) {
 		if err := os.WriteFile(baselineFile, []byte(b.String()), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+const (
+	layerDocFile  = "../../docs/architecture.md"
+	layerDocBegin = "<!-- layers:begin (generated from internal/arch/layers.go: go test ./internal/arch -run TestLayerDoc -update) -->\n"
+	layerDocEnd   = "<!-- layers:end -->\n"
+)
+
+// TestLayerDoc 看 docs/architecture.md 里的分层表是不是照 layers.go 生成的那份；-update 重写那一段。
+func TestLayerDoc(t *testing.T) {
+	b, err := os.ReadFile(layerDocFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	i, j := strings.Index(doc, layerDocBegin), strings.Index(doc, layerDocEnd)
+	if i < 0 || j < i {
+		t.Fatalf("%s 里没有分层表的标记（%q … %q）", layerDocFile, strings.TrimSpace(layerDocBegin), strings.TrimSpace(layerDocEnd))
+	}
+	want := doc[:i+len(layerDocBegin)] + LayerDoc() + doc[j:]
+	if want == doc {
+		return
+	}
+	if !*update {
+		t.Fatalf("%s 里的分层表和 layers.go 对不上：跑 go test ./internal/arch -run TestLayerDoc -update", layerDocFile)
+	}
+	if err := os.WriteFile(layerDocFile, []byte(want), 0o644); err != nil {
+		t.Fatal(err)
 	}
 }
