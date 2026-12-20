@@ -144,7 +144,7 @@ func ReadSettingsFile(data []byte) (s Settings, ignored []string, err error) {
 			}
 			continue
 		}
-		// 老版本存正面的开关（legacyToggles）：false 迁成存反面的新键 = true
+		// 老版本存正面的开关（inlineBlame 同 LoadState 的 legacyToggles）：false 迁成存反面的新键 = true
 		if inv := map[string]string{"treeStatusColors": "treeNoStatusColors", "inlineBlame": "noInlineBlame"}[k]; inv != "" {
 			var on bool
 			if json.Unmarshal(v, &on) != nil {

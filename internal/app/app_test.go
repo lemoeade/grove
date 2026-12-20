@@ -470,7 +470,8 @@ func TestAreasAndState(t *testing.T) {
 	}
 }
 
-// TestStateMigration：旧的 panels map 读进来变成三个区域的开关，再存就是新格式。
+// TestStateMigration：没发布过的老格式（顶层的 panels 表）不再换算，照样打开：三个区域用默认值（都开着、侧栏是文件树），
+// 认得的键（unified、fullDiff、sidebarW）照读，再存就是新格式。
 func TestStateMigration(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	dir := t.TempDir()
@@ -483,8 +484,8 @@ func TestStateMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeGit || a.W.Lay.RightBar || a.W.Lay.BottomBar || !a.W.Lay.Unified || !a.W.Lay.FullDiff || a.W.Lay.SidebarW != 230 {
-		t.Fatalf("迁移后 %+v", a.W.Lay)
+	if !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles || !a.W.Lay.RightBar || !a.W.Lay.BottomBar || !a.W.Lay.Unified || !a.W.Lay.FullDiff || a.W.Lay.SidebarW != 230 {
+		t.Fatalf("读进来 %+v", a.W.Lay)
 	}
 	// 旧文件里没有语言服务器的设置：全关、空闲时间是默认，也不会起任何语言服务器
 	if len(a.W.Shared.Settings.LangServers) != 0 || a.W.Shared.Settings.LSPIdle != 0 || len(a.LSP().LSPServers()) == 0 || a.LSP().LSPOn(langserver.Gopls) {

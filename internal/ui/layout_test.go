@@ -1,9 +1,6 @@
 package ui
 
 import (
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -109,53 +106,5 @@ func TestLayoutShortcuts(t *testing.T) {
 	tt.Frame()
 	if !uitest.Sidebar(a) || uitest.SidebarMode(a) != workspace.ModeFiles {
 		t.Errorf("侧栏关着时 ⇧⌘E 应打开它并切到文件: %+v", *uitest.Layout(a))
-	}
-}
-
-// 旧版 state.json（面板表 / 四元数组）在新界面里打开：换算成三个区域，存一次就是新格式。
-func TestStateMigrationUI(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
-	for _, c := range []struct {
-		name, old                  string
-		mode                       string
-		right, bottom, commitShown bool
-	}{
-		{"面板表", `{"version":1,"panels":{"files":false,"changes":true,"history":false,"terminal":true},"unified":true}`,
-			workspace.ModeGit, false, true, true},
-		{"四元数组", `{"panels":[true,false,true,false]}`, workspace.ModeFiles, false, false, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := filepath.Join(dir, workspace.StateFile)
-			if err := os.WriteFile(path, []byte(c.old), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			a, tt, wait := newUI(t, ws, dir)
-			r := uitest.Repos(a)[0]
-			a.Repos().RefreshRepo(r, app.WhyManual)
-			wait("git status", uitest.Idle(r))
-			if !uitest.Sidebar(a) || uitest.SidebarMode(a) != c.mode || uitest.RightBar(a) != c.right || uitest.BottomBar(a) != c.bottom {
-				t.Fatalf("迁移后 %+v", *uitest.Layout(a))
-			}
-			if tt.HasText(commitPlaceholder()) != c.commitShown || tt.HasText(app.Tip("关闭右栏", "view.right")) != c.right ||
-				tt.HasText("终端 · demo") != c.bottom {
-				t.Errorf("界面和迁移后的开关对不上: %q", tt.Texts())
-			}
-			if c.name == "面板表" && !uitest.Unified(a) {
-				t.Error("旧的统一视图设置丢了")
-			}
-			a.Flush()
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var m map[string]any
-			if err := json.Unmarshal(data, &m); err != nil {
-				t.Fatal(err)
-			}
-			if _, ok := m["panels"]; ok || m["version"] != float64(workspace.Version) || m["sidebar"] != true {
-				t.Errorf("存回去的不是新格式: %s", data)
-			}
-		})
 	}
 }

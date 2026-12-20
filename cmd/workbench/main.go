@@ -76,13 +76,7 @@ func main() {
 		}
 	}
 
-	// 改名 Grove：旧的状态目录、日志目录搬过来（migrate.go）。要在下面第一次取 mygo 的路径之前——取了就建出空的新目录。
-	moved := migrateDirs(mygo.App.Name())
-
 	logDir, lastCrash := setupLog()
-	for _, l := range moved {
-		log.Print(l)
-	}
 
 	// state.json、updater.json 和窗口位置（window-state.json）的目录：平时是 PathUserData；WORKBENCH_STATE 换一个
 	// （量内存、手测时不动平时的，updater.json 和窗口位置也不动）。要在 setupUpdates 和第一个窗口之前设好。

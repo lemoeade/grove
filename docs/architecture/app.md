@@ -507,27 +507,25 @@ measuring and debugging are in `debug.go`):
 3. Single instance: `mygo.App.RequestSingleInstanceLock`. If it can't get the lock, it hands its arguments to the instance already
    running and exits. Instances with `WORKBENCH_STATE` set don't take the lock by default (tests and running several copies); set
    `WORKBENCH_SINGLE=1` to make them take it.
-4. `migrateDirs` in `cmd/workbench/migrate.go`: moves the state and log folders from the old name (Workbench) before the first call
-   to `mygo.App.Path` (`WORKBENCH_STATE` skips the state folder, `WORKBENCH_LOGS` the log folder).
-5. Logging (`Setup` in `internal/crash`): the log folder is `WORKBENCH_LOGS`, or mygo's `PathLogs` (`~/Library/Logs/Grove`) if
+4. Logging (`Setup` in `internal/crash`): the log folder is `WORKBENCH_LOGS`, or mygo's `PathLogs` (`~/Library/Logs/Grove`) if
    unset.
    - The standard library `log` writes to `workbench.log`; at startup, if it's over 1 MB it is renamed to `workbench.old.log` and a
      fresh one is started.
    - `debug.SetCrashOutput` points to `crash-pending.log`; on the next startup, if it isn't empty it is renamed to
      `crash-<date>-<time>.log` and kept (at most 10), and `LastCrash` remembers it so it can be opened from the About window.
    - The terminal background process logs to `termd.log` in the same folder.
-6. State folder: `WORKBENCH_STATE`, or mygo's user data folder if unset. `SetWindowStateStore(app.WindowStates(dir))` reads
+5. State folder: `WORKBENCH_STATE`, or mygo's user data folder if unset. `SetWindowStateStore(app.WindowStates(dir))` reads
    `window-state.json`; it must be set before `mygo.App.Run`.
-7. `render.Register` registers the protocol for the Mermaid / math rendering page.
-8. `OnOpenFile` / `OnSecondInstance` receive paths handed in from outside: `deliver` deduplicates them (the same paths within 2
+6. `render.Register` registers the protocol for the Mermaid / math rendering page.
+7. `OnOpenFile` / `OnSecondInstance` receive paths handed in from outside: `deliver` deduplicates them (the same paths within 2
    seconds count once), holds them while the window isn't ready yet (or is still being restored), and otherwise hands them to
    `Route`.
-9. `setupUpdates` (see [Auto-update](#auto-update)), then `i18n.Default("en")` (an unset language setting means English) and
+8. `setupUpdates` (see [Auto-update](#auto-update)), then `i18n.Default("en")` (an unset language setting means English) and
    `SetLanguages(i18n.Locale())`.
-10. `WhenReady`: load fonts (`fonts.Load`), `NewWindows`, the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
-    windows that were open at the last quit (`windows`), then `Greet`. A workspace from the command line that can't be opened never
-    ends the launch: the other windows (or, with none, the recent workspace or an empty one) open as usual and the error is shown
-    with `Fail` on the front window once they are all open.
+9. `WhenReady`: load fonts (`fonts.Load`), `NewWindows`, the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
+   windows that were open at the last quit (`windows`), then `Greet`. A workspace from the command line that can't be opened never
+   ends the launch: the other windows (or, with none, the recent workspace or an empty one) open as usual and the error is shown
+   with `Fail` on the front window once they are all open.
 
 `Restore` opens windows one at a time from a queue: each window allocates several window-sized frame buffers when it starts, and
 opening them all at once would stack up a memory peak. So the next window opens `Process.RestoreGap` (2.5 seconds, adjustable with

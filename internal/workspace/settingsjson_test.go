@@ -182,7 +182,7 @@ func TestClampedKeys(t *testing.T) {
 	}
 }
 
-// TestReadSettingsFileTreeStatusColorsMigration：ReadSettingsFile 与 LoadState 一样迁移老键 treeStatusColors。
+// TestReadSettingsFileTreeStatusColorsMigration：ReadSettingsFile 迁移存正面的老键 treeStatusColors 和 inlineBlame。
 func TestReadSettingsFileTreeStatusColorsMigration(t *testing.T) {
 	s, ignored, err := ReadSettingsFile([]byte(`{"settings":{"treeStatusColors":false,"theme":"dark"}}`))
 	if err != nil || !s.TreeNoStatusColors || s.Theme != "dark" || len(ignored) != 0 {

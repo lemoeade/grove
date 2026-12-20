@@ -21,17 +21,11 @@ func badFloat(v float64) bool { return math.IsNaN(v) || math.IsInf(v, 0) }
 // 这些都不写进用户的 .code-workspace；那个文件只在用户拖动仓库排序时由 Reorder 改 folders 的顺序。
 const StateFile = "state.json"
 
-// Version 是 state.json 当前的版本。没有 version 的是原型时期的（面板表或四个布尔），要迁移；
-// 从 2 起字段只加不改，旧版本的文件直接读（3 加了 sessions 和 settings；4 起会话里的 groups 记的是
-// 和默认反过来的分组，贮藏默认收着，3 的文件里收起的贮藏就是默认，读的时候去掉；5 起界面默认英文，
-// 设置里 lang 没写是"按默认"，4 及以前没写的是中文，读的时候补上 "zh"）。
+// Version 是 state.json 当前的版本。第一个发布版 v0.1.0 写的是 4，从 4 起字段只加不改，旧版本的文件直接读；
+// 5 起界面默认英文，设置里 lang 没写是"按默认"，4 没写的是中文，读的时候补上 "zh"。
+// 比 4 老的格式（v0.1.0 以前、没发布过的版本写的：面板表、四个布尔、repos.json）不再迁移：认得的键照读，
+// 别的忽略、用默认值，文件本身不动。
 const Version = 5
-
-// firstPlain 是不用迁移、直接读的最早版本。
-const firstPlain = 2
-
-// firstToggled 是会话里的 groups 记"和默认反过来的分组"（而不是"收起的分组"）的第一个版本。
-const firstToggled = 4
 
 // firstEnglish 是界面默认英文的第一个版本：之前的文件 lang 没写是中文。
 const firstEnglish = 5
@@ -74,8 +68,7 @@ type Shared struct {
 	Recent     []string `json:"recent,omitempty"`     // 最近打开的文件（磁盘路径，最近的在前），快速打开里靠前
 
 	CommitMsgs []string `json:"commitMsgs,omitempty"` // 提交成功过的信息（所有仓库共用，最近的在前），提交框里 ↑ 翻
-	// SearchHistory 是最近搜索（侧栏搜索页回车、打开过结果的，最近的在前），搜索框里 ↑ 翻；连同当时的开关和包含 / 排除
-	// （老版本只记字、叫 "searches"，读的时候迁过来，不再写回）。
+	// SearchHistory 是最近搜索（侧栏搜索页回车、打开过结果的，最近的在前），搜索框里 ↑ 翻；连同当时的开关和包含 / 排除。
 	SearchHistory []SearchEntry `json:"searchHistory,omitempty"`
 	// TaskHistory 是最近跑过的任务（面板 "!" 回车的，最近的在前，最多 MaxTaskHistory 条），面板里靠前。
 	TaskHistory []TaskRun `json:"taskHistory,omitempty"`
@@ -314,86 +307,48 @@ type SearchEntry struct {
 	Big     bool   `json:"big,omitempty"`     // 也搜 2 MB 以上的大文件
 }
 
-// legacy 是原型时期 state.json 里新版不再用的字段。
-type legacy struct {
-	Version int             `json:"version"`
-	Panels  json.RawMessage `json:"panels"`
-}
-
-// LoadState 读 dir 里的 state.json（上一版只记仓库的叫 repos.json），没有、读不了或读不懂时
-// 返回 Default 和读的错误（文件不存在不算错；读不了、读不懂的 state.json 先挪开，见 setAside）。旧版的面板开关按下面的规则迁移：
-//
-//   - {"files": …, "changes": …, "history": …, "terminal": …}：侧栏 = 文件或变更开着；
-//     文件关着、变更开着时侧栏是 Git 模式；右栏 = 历史；底栏 = 终端。
-//   - [变更, 历史, Diff, 终端]：侧栏开（那一版的仓库列表总是在）；右栏 = 历史；底栏 = 终端。
+// LoadState 读 dir 里的 state.json，没有、读不了或读不懂时返回 Default 和读的错误（文件不存在不算错；
+// 读不了、读不懂的 state.json 先挪开，见 setAside）。认得的键照读，不认得的忽略、用默认值，比 4 老的格式也一样（见 Version）。
 func LoadState(dir string) (State, error) {
 	st := Default()
 	if dir == "" {
 		return st, nil
 	}
 	data, err := os.ReadFile(filepath.Join(dir, StateFile))
-	if err != nil && !os.IsNotExist(err) {
+	if os.IsNotExist(err) {
+		return st, nil
+	}
+	if err != nil {
 		// 有 state.json 却读不了（权限不对、I/O 错）：和读不懂的一样挪开再用默认值，
 		// 不然下次存盘拿默认值把它盖掉，设置、会话都找不回来
 		return st, setAside(dir, err)
 	}
-	if err != nil {
-		if data, err = os.ReadFile(filepath.Join(dir, "repos.json")); err != nil {
-			if os.IsNotExist(err) {
-				err = nil
-			}
-			return st, err
-		}
-	}
 	if err := objectStart(data); err != nil {
 		return st, setAside(dir, err)
 	}
-	var old legacy
-	if err := json.Unmarshal(data, &old); err != nil {
-		return st, setAside(dir, err)
+	st.Version = 0 // 没写 version 的是最老的格式
+	if err := json.Unmarshal(data, &st); err != nil {
+		return Default(), setAside(dir, err)
 	}
-	if old.Version >= firstPlain {
-		if err := json.Unmarshal(data, &st); err != nil {
-			return Default(), setAside(dir, err)
-		}
-		if old.Version < firstToggled {
-			dropFoldedStash(&st)
-		}
-		legacyToggles(data, &st)
-		legacySoftWrap(data, &st)
-		legacySearches(data, &st)
-	} else {
-		// 原型时期的文件：只认仓库列表、diff 设置和侧栏宽度，面板按规则迁移。
-		var v1 struct {
-			Added, Hidden     []string
-			Unified, FullDiff bool
-			SidebarW          float32 `json:"sidebarW"`
-		}
-		_ = json.Unmarshal(data, &v1)
-		st.Added, st.Hidden, st.Unified, st.FullDiff, st.SidebarW = v1.Added, v1.Hidden, v1.Unified, v1.FullDiff, v1.SidebarW
-		migratePanels(&st, old.Panels)
-	}
-	if old.Version < firstEnglish && st.Settings.Lang == "" {
+	if st.Version < firstEnglish && st.Settings.Lang == "" {
 		st.Settings.Lang = "zh" // 老版本默认中文：升级了也照旧是中文，新装的才默认英文
 	}
+	legacyToggles(data, &st)
+	legacySoftWrap(data, &st)
 	st.Version = Version
 	st.clamp()
 	return st, nil
 }
 
-// legacyToggles 认老版本存正面、默认关的 treeStatusColors 和 inlineBlame：现在默认开、存反面（treeNoStatusColors、noInlineBlame）。
+// legacyToggles 认 v0.6.1 及以前存正面、默认关的 inlineBlame：现在默认开、存反面（noInlineBlame）。
 // 写着 false 的当关掉（omitempty 平常写不出 false，手改的才有）；写着 true 的和没写的照新的默认开着。
 func legacyToggles(data []byte, st *State) {
 	var v struct {
 		Settings struct {
-			TreeStatusColors *bool `json:"treeStatusColors"`
-			InlineBlame      *bool `json:"inlineBlame"`
+			InlineBlame *bool `json:"inlineBlame"`
 		} `json:"settings"`
 	}
 	_ = json.Unmarshal(data, &v)
-	if on := v.Settings.TreeStatusColors; on != nil && !*on {
-		st.Settings.TreeNoStatusColors = true
-	}
 	if on := v.Settings.InlineBlame; on != nil && !*on {
 		st.Settings.NoInlineBlame = true
 	}
@@ -409,68 +364,6 @@ func legacySoftWrap(data []byte, st *State) {
 	}
 	if json.Unmarshal(data, &v) == nil && v.Settings.SoftWrap && st.Settings.Wrap == "" {
 		st.Settings.Wrap = "all"
-	}
-}
-
-// legacySearches 认老版本的 "searches"（只记了字）：新的 searchHistory 空着时迁过来，开关都是关的。
-func legacySearches(data []byte, st *State) {
-	if len(st.SearchHistory) > 0 {
-		return
-	}
-	var v struct {
-		Searches []string `json:"searches"`
-	}
-	if json.Unmarshal(data, &v) != nil {
-		return
-	}
-	for _, q := range v.Searches {
-		if q != "" {
-			st.SearchHistory = append(st.SearchHistory, SearchEntry{Text: q})
-		}
-	}
-}
-
-// dropFoldedStash 去掉第 3 版会话里收起的贮藏分组：那时 groups 记的是收起的组，4 起贮藏默认就收着、
-// groups 里的 "stash" 意思是点开了。
-func dropFoldedStash(st *State) {
-	for _, s := range st.Sessions {
-		if s == nil {
-			continue
-		}
-		for root, gs := range s.Groups {
-			if gs = slices.DeleteFunc(gs, func(g string) bool { return g == "stash" }); len(gs) > 0 {
-				s.Groups[root] = gs
-			} else {
-				delete(s.Groups, root)
-			}
-		}
-		if len(s.Groups) == 0 {
-			s.Groups = nil
-		}
-	}
-}
-
-func migratePanels(st *State, raw json.RawMessage) {
-	if len(raw) == 0 {
-		return
-	}
-	var m map[string]bool
-	if json.Unmarshal(raw, &m) == nil {
-		on := func(id string) bool {
-			v, ok := m[id]
-			return !ok || v // 表里没有的面板按默认（开着）算
-		}
-		files, changes := on("files"), on("changes")
-		st.Sidebar = files || changes
-		if !files && changes {
-			st.SidebarMode = ModeGit
-		}
-		st.RightBar, st.BottomBar = on("history"), on("terminal")
-		return
-	}
-	var arr [4]bool
-	if json.Unmarshal(raw, &arr) == nil {
-		st.Sidebar, st.RightBar, st.BottomBar = true, arr[1], arr[3]
 	}
 }
 
@@ -679,9 +572,6 @@ func encode(st State) ([]byte, error) {
 // 设置、各工作区的会话、最近列表都在里面，用户还能找回来。返回带着新名字的 err。
 func setAside(dir string, err error) error {
 	from := filepath.Join(dir, StateFile)
-	if _, serr := os.Stat(from); serr != nil {
-		return err // 读的是老的 repos.json：它不会被盖掉
-	}
 	to := from + ".broken-" + time.Now().Format("20060102-150405")
 	if rerr := os.Rename(from, to); rerr != nil {
 		return fmt.Errorf("%w (couldn't set it aside: %v)", err, rerr)

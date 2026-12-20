@@ -209,8 +209,7 @@ appears in the example above (`settings` is not checked).
 - A few lists shared by all windows, most recent first:
   - `recent`: recently opened files, at most 50;
   - `commitMsgs`: commit message history, at most 30;
-  - `searchHistory`: recent searches along with their toggles and include / exclude, at most 20 (older versions recorded only the
-    text, under the key `searches`, which is migrated on read);
+  - `searchHistory`: recent searches along with their toggles and include / exclude, at most 20;
   - `taskHistory`: at most 20;
   - `recentWs`: at most 10.
 - `windows`: the workspaces of the windows open at quit (by slot; an empty workspace is `""`), reopened one by one at the next
@@ -237,8 +236,8 @@ still read new files; they just don't use the new content. Keys not set in `sett
   `noAgentNotify`, `noInlineBlame`, `noBlameStatus`;
 - plus `treeIconsPlain`, colored by default and stored inverted.
 
-The old positive, default-off `treeStatusColors` and `inlineBlame` are recognized by `legacyToggles` (a stored false is
-read as `treeNoStatusColors` / `noInlineBlame`); the old `softWrap` switch is read by `legacySoftWrap` as `wrap: "all"`.
+The old positive, default-off `inlineBlame` (written through v0.6.1) is recognized by `legacyToggles` (a stored false is
+read as `noInlineBlame`); the old `softWrap` switch (written by v0.1.0) is read by `legacySoftWrap` as `wrap: "all"`.
 
 **`clamp` cleans up data on read**, dropping only what it can't make sense of and keeping valid data as is:
 
@@ -284,17 +283,19 @@ an unset `settings.lang`: from version 5 the UI defaults to English, so a missin
 have no `lang` were Chinese, so `LoadState` writes `"zh"` into them on read and existing users stay on Chinese
 (`TestStateLangMigration`).
 
-The change before that (version 4) was the meaning of `groups` in sessions: it used to record "collapsed groups" and now records "groups the user clicked into the opposite of their
-default state". Conflicts / staged / unstaged are expanded by default and stashes collapsed by default (`groupOpenByDefault`), so
-containing `"stash"` means "stashes are expanded". When reading a version 3 file, `"stash"` is removed from `groups`.
+Version 4 is the format of the first public release (v0.1.0). In it `groups` in sessions records "groups the user clicked into
+the opposite of their default state": conflicts / staged / unstaged are expanded by default and stashes collapsed by default
+(`groupOpenByDefault`), so containing `"stash"` means "stashes are expanded".
 
 Untracked files used to be a separate group (key `"untracked"`) and are now merged into unstaged
 (`GroupKey(git.Untracked)` is `"unstaged"`); `"untracked"` in old files is thrown away on read (`knownGroupKey` doesn't
 recognize it), without bumping the version.
 
-**Older formats** are handled by `workspace.migratePanels`: the `panels` table of version 1, the even older four-element bool
-array, and the even older `repos.json`; top-level `added` / `hidden` are assigned to the first workspace opened. The next save
-writes version 5.
+**Older formats**: the oldest format migrated is 4. Files written by builds before v0.1.0, which were never released (versions
+1–3, the `panels` table and four-element bool array, `repos.json`), are not migrated any more: `LoadState` reads them like any
+other file, keeping the keys it knows and ignoring the rest, which take their defaults, and leaves the file itself untouched
+(`TestStateOlderFormats`); a lone `repos.json` is not read. Top-level `added` / `hidden` are still assigned to the first
+workspace opened. The next save writes version 5.
 
 #### Shared by several windows
 
@@ -325,4 +326,4 @@ its mode to 0644 and renames it over state.json, so a crash or a full disk mid-w
 state.json is a symlink, the file it points to is replaced and the link stays. A state.json
 that can't be parsed, or that exists but can't be read (wrong owner or permissions, an I/O error), is renamed to `state.json.broken-YYYYMMDD-HHMMSS` before the defaults are used (`setAside`, and the error
 `LoadState` returns names the new file), so the next save can't overwrite settings and sessions the user may still recover by
-hand. The legacy `repos.json` is never renamed.
+hand.

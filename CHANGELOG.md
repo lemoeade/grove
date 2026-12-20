@@ -7,6 +7,9 @@ What changed in each version, newest first.
 - Open tabs, expanded folders and the current repository are saved while you work (at most every 2 seconds, and only
   when something changed), so reopening after a crash, a force quit or a power cut brings back what you had. Closing a
   tab, expanding a folder and switching repositories used to be written only when the window closed.
+- State from builds before v0.1.0, which were never released, is no longer migrated: `state.json` formats older than 4,
+  `repos.json`, and the state and log folders under the old name Workbench. Such a `state.json` still opens without an
+  error; what isn't understood any more takes its default.
 - Markdown preview, HTML blocks: selectors through `body` and `html` (`body > p`, `html div > span`) now match, and
   `:root` rules apply to the root alone instead of to every top-level element as well (a `:root { font-size: 150% }`
   used to be applied twice).

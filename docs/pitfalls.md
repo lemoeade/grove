@@ -204,7 +204,7 @@ traps:
   window 1 stays closed).
 - `Window.OnReadyToShow` fires once (register immediately on creation; `Closed` calls `Ready` if closed before first
   frame). `SetWindowStateStore` must run before `Run` (read once on first `StateKey` window). `mygo.App.Path` creates
-  missing directories immediately, so `migrateDirs` must run before calling it.
+  missing directories immediately.
 
 ## Git
 

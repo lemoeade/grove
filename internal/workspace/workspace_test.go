@@ -48,15 +48,8 @@ func TestStateMigration(t *testing.T) {
 		want             want
 	}{
 		{"没有文件", "", "", want{true, true, true, ModeFiles}},
-		{"面板表 全开", StateFile, `{"panels":{"files":true,"changes":true,"history":true,"diff":true,"editor":false,"terminal":true}}`, want{true, true, true, ModeFiles}},
-		{"面板表 只开变更", StateFile, `{"panels":{"files":false,"changes":true,"history":false,"diff":true,"editor":true,"terminal":false}}`, want{true, false, false, ModeGit}},
-		{"面板表 文件和变更都关", StateFile, `{"panels":{"files":false,"changes":false,"history":true,"terminal":true}}`, want{false, true, true, ModeFiles}},
-		{"面板表 缺项按开着算", StateFile, `{"panels":{"history":false}}`, want{true, false, true, ModeFiles}},
-		{"四个布尔", StateFile, `{"panels":[true,false,true,false]}`, want{true, false, false, ModeFiles}},
-		{"四个布尔 历史和终端开", StateFile, `{"panels":[false,true,false,true]}`, want{true, true, true, ModeFiles}},
-		{"repos.json", "repos.json", `{"added":["/x"],"hidden":["/y"]}`, want{true, true, true, ModeFiles}},
-		{"新版", StateFile, `{"version":2,"sidebar":false,"rightBar":true,"bottomBar":false,"sidebarMode":"search"}`, want{false, true, false, ModeSearch}},
-		{"新版 模式读不懂", StateFile, `{"version":2,"sidebar":true,"rightBar":true,"bottomBar":true,"sidebarMode":"zzz"}`, want{true, true, true, ModeFiles}},
+		{"第 4 版", StateFile, `{"version":4,"sidebar":false,"rightBar":true,"bottomBar":false,"sidebarMode":"search"}`, want{false, true, false, ModeSearch}},
+		{"第 4 版 模式读不懂", StateFile, `{"version":4,"sidebar":true,"rightBar":true,"bottomBar":true,"sidebarMode":"zzz"}`, want{true, true, true, ModeFiles}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,6 +88,66 @@ func TestStateMigration(t *testing.T) {
 	})
 }
 
+// TestStateOlderFormats：比 4 老的格式（v0.1.0 以前、没发布过的版本写的）不再迁移，但照样读得进来：不报错、不挪开、
+// 文件一个字节都不动；认得的键照读，认不得的（面板表、四个布尔、searches、treeStatusColors、只有 repos.json）用默认值。
+func TestStateOlderFormats(t *testing.T) {
+	type want struct {
+		sidebar, right, bottom bool
+		mode                   string
+		added                  []string
+		unified                bool
+		sidebarW               float32
+		rightW                 float32
+	}
+	open := want{sidebar: true, right: true, bottom: true, mode: ModeFiles} // 布局的默认：三栏开着、文件树
+	for _, tc := range []struct {
+		name, file, data string
+		want             want
+	}{
+		{"面板表", StateFile, `{"panels":{"files":false,"changes":true,"history":false,"terminal":false},"added":["/a"],"unified":true,"sidebarW":300,"centerPct":60}`,
+			want{true, true, true, ModeFiles, []string{"/a"}, true, 300, 0}},
+		{"面板表 第 1 版", StateFile, `{"version":1,"panels":{"files":false,"changes":true,"history":false,"terminal":true},"unified":true}`,
+			want{true, true, true, ModeFiles, nil, true, 0, 0}},
+		{"四个布尔", StateFile, `{"panels":[false,true,false,true]}`, open},
+		{"只有 repos.json", "repos.json", `{"added":["/x"],"hidden":["/y"]}`, open},
+		{"第 2 版", StateFile, `{"version":2,"added":["/a"],"sidebar":true,"rightBar":false,"bottomBar":true,"sidebarMode":"git","rightW":320,"searches":["needle"]}`,
+			want{true, false, true, ModeGit, []string{"/a"}, false, 0, 320}},
+		{"第 3 版", StateFile, `{"version":3,"sessions":{"/w/one.code-workspace":{"groups":{"/a":["stash"]}}},"settings":{"treeStatusColors":false,"theme":"dark"}}`, open},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.file)
+			if err := os.WriteFile(path, []byte(tc.data), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			st, err := LoadState(dir)
+			if err != nil {
+				t.Fatalf("老格式读不进来：%v", err)
+			}
+			got := want{st.Sidebar, st.RightBar, st.BottomBar, st.SidebarMode, st.Added, st.Unified, st.SidebarW, st.RightW}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("读成 %+v，要 %+v", got, tc.want)
+			}
+			if st.Version != Version || len(st.SearchHistory) != 0 || st.Settings.TreeNoStatusColors {
+				t.Errorf("version = %d，searchHistory = %v，treeNoStatusColors = %v：认不得的该是默认值", st.Version, st.SearchHistory, st.Settings.TreeNoStatusColors)
+			}
+			if tc.name == "第 3 版" {
+				// 第 3 版的 groups 记的是收起的组，不再换算：照第 4 版的意思读（"stash" 是点开了的贮藏），别的设置照读
+				if g := st.Sessions["/w/one.code-workspace"].Groups; !reflect.DeepEqual(g, map[string][]string{"/a": {"stash"}}) || st.Settings.Theme != "dark" {
+					t.Errorf("groups = %v，theme = %q", g, st.Settings.Theme)
+				}
+			}
+			// 读的时候文件不删、不截、不挪开，也不多写出别的文件
+			if b, err := os.ReadFile(path); err != nil || string(b) != tc.data {
+				t.Errorf("读过之后文件变了：%q（%v）", b, err)
+			}
+			if ents, _ := os.ReadDir(dir); len(ents) != 1 {
+				t.Errorf("目录里多了文件：%v", ents)
+			}
+		})
+	}
+}
+
 // 界面语言：5 以前的文件 lang 没写是中文，读成 "zh"；写了 "en" 的照旧；5 起没写是"按默认"，留空；没有文件也留空。
 func TestStateLangMigration(t *testing.T) {
 	for _, tc := range []struct{ name, data, want string }{
@@ -128,41 +181,6 @@ func TestStateLangMigration(t *testing.T) {
 				t.Errorf("存回去再读 lang = %q，要 %q", again.Settings.Lang, tc.want)
 			}
 		})
-	}
-}
-
-// 老版本的最近搜索只记字（"searches"）：新的 searchHistory 空着时迁过来，开关都关着；存回去只写新的键。
-// 两个都有（新版读过又被旧版加了几条）时只认新的。
-func TestSearchHistoryMigration(t *testing.T) {
-	dir := t.TempDir()
-	write := func(data string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write(`{"version":4,"searches":["needle","","TODO("]}`)
-	st, err := LoadState(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []SearchEntry{{Text: "needle"}, {Text: "TODO("}}; !reflect.DeepEqual(st.SearchHistory, want) {
-		t.Fatalf("迁过来 %+v", st.SearchHistory)
-	}
-	if err := SaveState(dir, st); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(filepath.Join(dir, StateFile))
-	if strings.Contains(string(data), `"searches"`) || !strings.Contains(string(data), `"searchHistory": [`) {
-		t.Errorf("存回去：%s", data)
-	}
-	if again, _ := LoadState(dir); !reflect.DeepEqual(again.SearchHistory, st.SearchHistory) {
-		t.Errorf("再读 %+v", again.SearchHistory)
-	}
-
-	write(`{"version":4,"searches":["old"],"searchHistory":[{"text":"new","regexp":true,"include":"*.go"}]}`)
-	if st, _ = LoadState(dir); !reflect.DeepEqual(st.SearchHistory, []SearchEntry{{Text: "new", Regexp: true, Include: "*.go"}}) {
-		t.Errorf("两个都有：%+v", st.SearchHistory)
 	}
 }
 
@@ -212,12 +230,12 @@ func TestStateRoundTrip(t *testing.T) {
 	}
 }
 
-// 第 2 版的文件（没有 sessions）照原样读进来；工作区记录（连同 Git 栏收放和分组、所有分支、提交信息历史、
-// 终端光标闪烁）存了再读一样，第 3 版里收起的贮藏去掉，读不懂的标签丢掉。
+// 没有 sessions 的第 4 版文件照原样读进来；工作区记录（连同 Git 栏收放和分组、所有分支、提交信息历史、
+// 终端光标闪烁）存了再读一样，读不懂的标签丢掉。
 func TestStateSessions(t *testing.T) {
 	dir := t.TempDir()
-	v2 := `{"version":2,"added":["/a"],"sidebar":true,"rightBar":false,"bottomBar":true,"sidebarMode":"git","sidebarW":280,"unified":true,"recent":["/a/x.go"]}`
-	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(v2), 0o644); err != nil {
+	v4 := `{"version":4,"added":["/a"],"sidebar":true,"rightBar":false,"bottomBar":true,"sidebarMode":"git","sidebarW":280,"unified":true,"recent":["/a/x.go"]}`
+	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(v4), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	st, err := LoadState(dir)
@@ -226,7 +244,7 @@ func TestStateSessions(t *testing.T) {
 	}
 	if st.Version != Version || st.RightBar || st.SidebarMode != ModeGit || st.SidebarW != 280 || !st.Unified ||
 		!reflect.DeepEqual(st.Added, []string{"/a"}) || !reflect.DeepEqual(st.Recent, []string{"/a/x.go"}) || st.Sessions != nil {
-		t.Fatalf("第 2 版读成了 %+v", st)
+		t.Fatalf("第 4 版读成了 %+v", st)
 	}
 
 	st.Sessions = map[string]*Session{
@@ -271,24 +289,9 @@ func TestStateSessions(t *testing.T) {
 		t.Fatalf("再读不一样:\n%+v\n%+v", again.Sessions, st.Sessions)
 	}
 
-	// 第 3 版的 groups 是收起的分组：收起的贮藏现在是默认，去掉（只收了贮藏的仓库整个不记）；第 4 版的 "stash" 是点开了，照读
-	v3 := `{"version":3,"sessions":{"/w/one.code-workspace":{"groups":{"/a":["stash","untracked"],"/b":["stash"]}},"/w/two.code-workspace":{"groups":{"/c":["stash"]}}}}`
-	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(v3), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if st, err = LoadState(dir); err != nil {
-		t.Fatal(err)
-	}
-	if g := st.Sessions["/w/one.code-workspace"].Groups; !reflect.DeepEqual(g, map[string][]string{"/a": {"untracked"}}) {
-		t.Errorf("第 3 版的分组读成了 %v", g)
-	}
-	if st.HistNoGraph {
-		t.Error("旧文件没有 histNoGraph，应读成画提交图")
-	}
-	if g := st.Sessions["/w/two.code-workspace"].Groups; g != nil {
-		t.Errorf("只收了贮藏的会话应不记分组: %v", g)
-	}
-	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(strings.Replace(v3, `"version":3`, `"version":4`, 1)), 0o644); err != nil {
+	// 第 4 版的 groups 是和默认反过来的分组："stash" 是点开了的贮藏，照读
+	v4 = `{"version":4,"sessions":{"/w/two.code-workspace":{"groups":{"/c":["stash"]}}}}`
+	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(v4), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if st, err = LoadState(dir); err != nil {
@@ -297,23 +300,8 @@ func TestStateSessions(t *testing.T) {
 	if g := st.Sessions["/w/two.code-workspace"].Groups; !reflect.DeepEqual(g, map[string][]string{"/c": {"stash"}}) {
 		t.Errorf("第 4 版的分组读成了 %v", g)
 	}
-
-	// 老版本存正面的 treeStatusColors（默认关）：写着 false 的读成关掉，true 和没写的照新的默认开着
-	for data, off := range map[string]bool{
-		`{"version":4,"settings":{"treeStatusColors":false}}`:  true,
-		`{"version":4,"settings":{"treeStatusColors":true}}`:   false,
-		`{"version":4,"settings":{}}`:                          false,
-		`{"version":4,"settings":{"treeNoStatusColors":true}}`: true,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(data), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if st, err = LoadState(dir); err != nil {
-			t.Fatal(err)
-		}
-		if st.Settings.TreeNoStatusColors != off {
-			t.Errorf("%s 读成 treeNoStatusColors=%v", data, st.Settings.TreeNoStatusColors)
-		}
+	if st.HistNoGraph {
+		t.Error("旧文件没有 histNoGraph，应读成画提交图")
 	}
 
 	// 老版本存正面的 inlineBlame（默认关）：一样
@@ -353,7 +341,7 @@ func TestStateSessions(t *testing.T) {
 		}
 	}
 
-	bad := `{"version":3,"sessions":{"/w/x.code-workspace":{"tabs":[{"path":"rel.go"},{"path":"/ok.go","line":-1},{"path":"/ok.go","line":2}],"active":7},"/w/nil.code-workspace":null}}`
+	bad := `{"version":4,"sessions":{"/w/x.code-workspace":{"tabs":[{"path":"rel.go"},{"path":"/ok.go","line":-1},{"path":"/ok.go","line":2}],"active":7},"/w/nil.code-workspace":null}}`
 	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -371,7 +359,7 @@ func TestStateSessions(t *testing.T) {
 	for i := range MaxRecentWs + 2 {
 		recent += `,"/w/` + strconv.Itoa(i) + `"`
 	}
-	bad = `{"version":3,"recentWs":[` + recent + `],"sessions":{"/w/x.code-workspace":{"added":["rel","/x"],"hidden":["/b","b"]}}}`
+	bad = `{"version":4,"recentWs":[` + recent + `],"sessions":{"/w/x.code-workspace":{"added":["rel","/x"],"hidden":["/b","b"]}}}`
 	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -390,7 +378,7 @@ func TestStateSessions(t *testing.T) {
 	for range MaxTermTabs {
 		tabs += `,{}`
 	}
-	bad = `{"version":3,"settings":{"termTheme":"x\ny","material":"chrome","backdrop":"blur"},"sessions":{"/w/x.code-workspace":{"terms":{"rel":{"tabs":[{}]},"/a":{"tabs":[{"dir":"rel"},` + tabs + `],"active":999},"/b":null}}}}`
+	bad = `{"version":4,"settings":{"termTheme":"x\ny","material":"chrome","backdrop":"blur"},"sessions":{"/w/x.code-workspace":{"terms":{"rel":{"tabs":[{}]},"/a":{"tabs":[{"dir":"rel"},` + tabs + `],"active":999},"/b":null}}}}`
 	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}

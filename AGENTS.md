@@ -77,10 +77,11 @@ Docs:
    - Terminology follows the UI: English UI strings in `internal/i18n/en.json` are the source of truth for README,
      CHANGELOG and docs; [docs/terms.md](docs/terms.md) is the bilingual glossary (English ↔ Chinese).
 6. **state.json stays backward compatible**: `~/Library/Application Support/Grove/state.json` carries a format version
-   (`workspace.Version`); files in older formats are read as usual and migrated step by step to the current format (see
-   [docs/architecture/state.md](docs/architecture/state.md)). When adding a field, old files must still load (missing
-   fields take defaults); extend `TestStateMigration` / `TestStateSessions` accordingly, and `TestStateDocKeys` requires
-   the example in state.md to show every new key.
+   (`workspace.Version`); files in older formats, back to format 4 (written by the first public release, v0.1.0), are read
+   as usual and migrated step by step to the current format; older, never-released formats still load without an error,
+   with what isn't understood taking defaults (see [docs/architecture/state.md](docs/architecture/state.md)). When
+   adding a field, old files must still load (missing fields take defaults); extend `TestStateMigration` /
+   `TestStateSessions` accordingly, and `TestStateDocKeys` requires the example in state.md to show every new key.
 7. **Behavior changes update the docs**: README.md and README.zh-CN.md (features, shortcuts), the "## Unreleased"
    section of `CHANGELOG.md`, `docs/architecture.md` or the matching page under `docs/architecture/`, and
    `docs/shortcuts.md` (generated, see the commands below); new pitfalls go into `docs/pitfalls.md`.
@@ -151,8 +152,7 @@ prefixes). `cmd/workbench`, the `WORKBENCH_*` environment variables, the log fil
 tests and `tools/measure`) and the `"workbench"` key in exported settings JSON were deliberately left alone; don't
 rename them in passing. `cmd/workbench` matters most: the directory name becomes the executable name under `go run`,
 and mygo uses it as the state directory name. Renamed to `grove`, it would share
-`~/Library/Application Support/Grove/` with the installed Grove on case-insensitive APFS. On first launch,
-`cmd/workbench/migrate.go` renames the old Workbench state and log directories to Grove's.
+`~/Library/Application Support/Grove/` with the installed Grove on case-insensitive APFS.
 
 ## Commits
 
