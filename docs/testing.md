@@ -44,7 +44,9 @@ so fix it instead of retrying. The causes found so far:
   concurrently, so it sometimes asked another repo's server and waited out the full 15 s. Look things up by a key
   (the server's root, the file's path) rather than by position.
 - **Checking right after an asynchronous step.** "The server is up" doesn't mean "didOpen arrived". Wait for the
-  thing you check (`wait(…)`, from `testutil.Waiter`), not for an earlier step.
+  thing you check (`wait(…)`, from `testutil.Waiter`), not for an earlier step. `TestTermTabs` recorded each shell's
+  folder as soon as the prompts were up, but folders are read by pid and a new shell's pid is claimed by a background
+  `ps`: at a load of 46 the second tab's wasn't known yet and its folder came out empty. Wait for `p.Job() == ""` first.
 - **A key pressed while a command is still starting.** `TestListJSON` pressed ⌃C as soon as `sleep 30` showed as busy,
   but the shell hands the terminal to the child before the child has become `sleep`; until then the child still
   ignores SIGINT like the interactive shell, so the ⌃C was lost and the wait ran out (seen on the macOS runner). Press

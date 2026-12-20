@@ -163,7 +163,9 @@ func TestTermTabs(t *testing.T) {
 		t.Fatalf("左移后顺序：%q %q，当前 %d", app.TermLabel(r, uitest.TermTabs(r)[0]), app.TermLabel(r, uitest.TermTabs(r)[1]), uitest.TermSel(r))
 	}
 
-	// 关窗口：会话里记名字、顺序和 shell 现在的目录（lsof 读的），不记内容
+	// 关窗口：会话里记名字、顺序和 shell 现在的目录（lsof 读的），不记内容。目录按进程号读：先等两个 shell 的都认领到，
+	// 没认领到的那一格记的是它起来时的目录
+	wait("认领到 shell 的进程号", func() bool { return p1.Job() == "" && p2.Job() == "" })
 	a.Term().NoteTermDirs()
 	a.Flush()
 	st, err := uitest.LoadState(state)
