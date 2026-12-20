@@ -8,9 +8,10 @@ import (
 	"github.com/lemoeade/grove/internal/text"
 )
 
-// cursorInfo 是 CursorInfo 上次算的：内容版本、选区没变就接着用。
+// cursorInfo 是 CursorInfo 上次算的：缓冲区、内容版本、选区没变就接着用。重读、换编码会换一个新的缓冲区，版本又从 0 起，
+// 光标的字节位置可能正好没变，所以连缓冲区一起认。
 type cursorInfo struct {
-	ok              bool
+	buf             *text.Buffer
 	ver             uint64
 	sels            []text.Selection
 	head            int
@@ -26,7 +27,7 @@ func (d *Doc) CursorInfo() (line, col, sels, chars int) {
 	ss := d.selections()
 	head, ver := ss[len(ss)-1].Head, d.Buf.Version()
 	c := &d.cursor
-	if !c.ok || c.ver != ver || c.head != head || !slices.Equal(c.sels, ss) {
+	if c.buf != d.Buf || c.ver != ver || c.head != head || !slices.Equal(c.sels, ss) {
 		p := d.Buf.Pos(head)
 		l := d.Buf.Line(p.Line)
 		c.line, c.col = p.Line+1, utf8.RuneCountInString(l[:min(p.Col, len(l))])+1
@@ -36,7 +37,7 @@ func (d *Doc) CursorInfo() (line, col, sels, chars int) {
 				c.char += utf8.RuneCountInString(d.Buf.Slice(s.Start(), s.End()))
 			}
 		}
-		c.ok, c.ver, c.sels, c.head = true, ver, slices.Clone(ss), head
+		c.buf, c.ver, c.sels, c.head = d.Buf, ver, slices.Clone(ss), head
 	}
 	return c.line, c.col, len(ss), c.char
 }

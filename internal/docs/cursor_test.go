@@ -1,6 +1,8 @@
 package docs
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/text"
@@ -25,6 +27,33 @@ func TestCursorInfo(t *testing.T) {
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "x"}) // 内容变了重算
 	if _, col, _, _ := d.CursorInfo(); col != 6 {
 		t.Errorf("改了以后列 %d", col)
+	}
+}
+
+// 换了缓冲区（大文件重读、用别的编码重新打开）：新的缓冲区版本也从 0 起，光标的字节位置没变、前面的字变了，行列要重算。
+func TestCursorInfoNewBuffer(t *testing.T) {
+	abs := filepath.Join(t.TempDir(), "a.txt")
+	read := func(d *Doc, s string) {
+		if err := os.WriteFile(abs, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if !d.ApplyFile(d.Start(), ReadFileText(abs, "", "", true, "")) {
+			t.Fatal("ApplyFile 丢了结果")
+		}
+	}
+	d := NewPath(abs)
+	read(d, "éé x\n第二行\n")
+	d.Select(5, 5)
+	if line, col, _, _ := d.CursorInfo(); line != 1 || col != 4 {
+		t.Fatalf("光标在 éé 和空格后面：%d 行 %d 列", line, col)
+	}
+	buf := d.Buf
+	read(d, "abcd x\n第二行\n")
+	if d.Buf == buf || d.Buf.Version() != buf.Version() || d.Caret() != 5 {
+		t.Fatalf("该是新的缓冲区、同一个版本号、光标还在第 5 个字节：%v %d %d", d.Buf != buf, d.Buf.Version(), d.Caret())
+	}
+	if line, col, _, _ := d.CursorInfo(); line != 1 || col != 6 {
+		t.Errorf("换了缓冲区后光标在 abcd 和空格后面，是 %d 行 %d 列，应是 1 行 6 列", line, col)
 	}
 }
 
