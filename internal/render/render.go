@@ -259,10 +259,11 @@ func (r *Renderer) use(e *list.Element) Result {
 }
 
 // Wait 等 q 渲染好再返回（后台 goroutine 里读图片时用，界面线程别调）：已经有的直接给；ctx 到点、渲染器关了
-// 返回 ok 为 false。只认这一张本身，不拿换主题、缩放之前的版本顶。
+// 返回 ok 为 false。只认这一张本身，不拿换主题、缩放之前的版本顶。最多排两次：头一次可能被挤出队列（enqueue），
+// 或者画好了放不下（trim）；第二次等到了还要再看一眼缓存，结果在那儿。
 func (r *Renderer) Wait(ctx context.Context, q Request) (Result, bool) {
 	k := keyOf(q)
-	for range 2 {
+	for try := 0; ; try++ {
 		r.mu.Lock()
 		if r.closed {
 			r.mu.Unlock()
@@ -271,6 +272,10 @@ func (r *Renderer) Wait(ctx context.Context, q Request) (Result, bool) {
 		if res, ok := r.cached(k); ok {
 			r.mu.Unlock()
 			return res, true
+		}
+		if try == 2 {
+			r.mu.Unlock()
+			return Result{}, false
 		}
 		r.enqueue(job{k: k, req: q})
 		if !r.queued[k] { // 后端刚建不起来，没排上
@@ -290,7 +295,6 @@ func (r *Renderer) Wait(ctx context.Context, q Request) (Result, bool) {
 		case <-ch:
 		}
 	}
-	return Result{}, false
 }
 
 // removeWaiter 摘掉不等了的 ch：不摘的话，每次等到点都在 waiters 里留一个。r.mu 锁着。

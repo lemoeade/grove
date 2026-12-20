@@ -394,6 +394,41 @@ func TestWait(t *testing.T) {
 	}
 }
 
+// 队列满了被挤掉的那张，等它的 Wait 醒来再排一次，画好了要拿得到。以前第二次等到了不再看缓存，直接说没有：
+// 一屏公式（一百多个）加一张要 WebKit 画的 SVG，图画好了也显示成读不了，一分钟后重试才出来。
+func TestWaitAfterQueueOverflow(t *testing.T) {
+	r, f, _ := newFake(t)
+	r.Get(Request{Kind: Math, Src: "slow", Scale: 1}) // 后端先卡在这一张上，后面的都排着
+	eventually(t, "开始画 slow", func() bool { return len(f.rendered()) == 1 })
+	q := Request{Kind: SVG, Src: "<svg/>", Scale: 2}
+	type got struct {
+		res Result
+		ok  bool
+	}
+	done := make(chan got, 1)
+	go func() {
+		res, ok := r.Wait(context.Background(), q)
+		done <- got{res, ok}
+	}()
+	eventually(t, "排上 SVG", func() bool { return r.Pending(q) })
+	for i := range maxQueue { // 第 maxQueue 张把最早排的 SVG 挤出队列
+		r.Get(Request{Kind: Inline, Src: fmt.Sprint("x", i), Scale: 1, Size: 14})
+	}
+	eventually(t, "Wait 醒来再排一次", func() bool { return r.Pending(q) })
+	close(f.release)
+	select {
+	case g := <-done:
+		if !g.ok || g.res.Bitmap == nil || g.res.W != 60 {
+			t.Fatalf("被挤掉过一次的那张画好了，Wait 给的是 %+v %v", g.res, g.ok)
+		}
+	case <-time.After(testutil.Budget(5 * time.Second)):
+		t.Fatal("Wait 一直没回来")
+	}
+	if n := len(slices.DeleteFunc(f.rendered(), func(s string) bool { return s != q.Src })); n != 1 {
+		t.Fatalf("SVG 画了 %d 次", n)
+	}
+}
+
 // 矢量的公式：解析成 ui.SVG，没有位图；换主题、缩放、字色都还是这一张，不再画。换了 Mermaid 的配色要重画，先拿旧的顶着。
 func TestRenderVector(t *testing.T) {
 	r, f, _ := newFake(t)
