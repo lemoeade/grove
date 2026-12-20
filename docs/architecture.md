@@ -230,7 +230,7 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/appicon/` | Draws the app icon with a signed distance field (a steel-blue G-shaped git branch on a light rounded square); `-update` generates `assets/icon.png`, and the About and update windows use the same drawing code |
 | `internal/testutil/` | Test helpers: temporary repositories (`TempRepo` / `NewRepo` / `ThreeRepos` / `SubmoduleRepo`), the background callback queue `Queue`, waiting by pumping frames, `Budget` / `Race`, `WaitTermReady` |
 | `internal/uitest/` | Driver for UI tests: `Start` builds a windowless `App` + Tester with browser / Finder / clipboard stubbed out; `Wait*` helpers; state reads and writes that tests use instead of reaching into fields (`Text` / `Select` / `Cursor` / `Selected`, `AllLoaded` / `Idle` / `Ready`, `SetSettings`, window layout such as `SetBottomBar` / `SetFullDiff`), so refactors that move fields change only this package |
-| `internal/arch/` | Architecture ratchet: loads the module with `go list -export` + go/types and measures structure (fields and methods of the big structs, `go` statements in app, ui writes to app/docs fields, ui tests' direct field references…) and checks every import against the layer table in `layers.go`; `TestRatchet` fails if any metric rises above `baseline.json` (see [Architecture ratchet](#architecture-ratchet)) |
+| `internal/arch/` | Architecture ratchet: loads the module with `go list -export` + go/types and measures structure (`go` statements in app, ui writes to app/docs fields, ui tests' direct field references…) and checks every import against the layer table in `layers.go`; `TestRatchet` fails if any metric rises above `baseline.json`, and reports the sizes of the big structs (see [Architecture ratchet](#architecture-ratchet)) |
 | `tools/measure/` | Scripts for measuring memory and startup time, not shipped in the app: `measure.sh`, `report.py`, `longrun.sh`, `seed/`; on the Go side there is only `TestMeasureScripts` |
 | `.github/workflows/` | `ci.yml`: vet, test and build the .app on pushes to main and on PRs (`-race` runs on manual trigger or weekly); `release.yml`: on a `v*` tag, build, sign and upload the update packages to a draft Release (see [release.md](release.md)); `claude.yml`: runs the Claude Agent SDK when `@claude` is mentioned in an issue / PR comment (`.github/claude/`) |
 
@@ -238,7 +238,8 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 
 `internal/arch` loads the module with go/types and measures its structure; `TestRatchet` fails when a metric rises above
 `internal/arch/baseline.json`, and asks for `go test ./internal/arch -run TestRatchet -update` when one drops. Fix a rise
-by changing the structure, never by hiding it from the counter. Every metric's definition is in `internal/arch/metrics.go`;
+by changing the structure, never by hiding it from the counter. Every metric's definition is in `internal/arch/metrics.go`
+(`Metrics` are held, `Sizes` are only reported, see the end of this section);
 `ARCH_DEBUG=1` lists the individual hits for most of them. A metric that names a type or function the source no longer has
 (it was renamed or moved and `metrics.go` / `modules.go` weren't updated) measures 0, so `TestRatchet` fails for it
 instead of reporting a drop that `-update` would pin; only a metric whose baseline is already 0 may lose its subject.
@@ -277,15 +278,20 @@ Ratchets that are not at their floor and may only go down:
 
 | Metric | Value | What it is |
 |---|---|---|
-| `methods/app.App` | 63 | methods on `App`: the module accessors and the composition core; module methods are on their facades (see [app.md](architecture/app.md#modules)) |
 | `ui/app-param-funcs` | 10 | ui functions taking `*app.App`: the ten composition functions; views below them take module facades and state (see [ui.md](architecture/ui.md)) |
 | `kind-files` | 7 | files that use `docs.Kind`: one dispatch file per package (`app/tabs.go`, `ui/tabkind.go`) and the modules that own a kind (`filecompare`, `mdside`, `searchdoc`, `settingsfile`, `termeditor`); everything else asks `Doc` or the owner (see [editor.md](architecture/editor.md#documents-and-tabs)) |
 | `docs/payload-files` | 10 | files that touch a per-kind payload: `docs` itself, the module that opens each kind, and ui's rebase wizard |
 | `pkg-vars-written/app` / `ui` | 1 / 1 | package variables written after init: in `app` only `System` (process-wide state is on `Process`, see [app.md](architecture/app.md#app)); in `ui` only `hooks` (the open windows' connections to `app`, see [ui.md](architecture/ui.md#how-state-reaches-the-screen)). The Settings window's drawing state is a `settingsForm` per open window (on `Process.SettingsViewSlot`), test switches are fields of `winState` |
 
-The field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias, 17), `docs.Doc` and the three
-`ged.Diff` layers, the methods of `ged.Diff`, and the package-level variables `app`, `app/langclient` and `ui` write
-after init are ratcheted the same way.
+Reported, not held: the field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias), `docs.Doc`
+and the three `ged.Diff` layers, and the method counts of `App` and `ged.Diff` (`Sizes` in `metrics.go`). `TestRatchet`
+prints them at the end of its report (`go test -v -run TestRatchet ./internal/arch`) and compares them with nothing. They
+were ratchets while state and methods moved off the big structs (`App` went from 171 fields and 1,096 methods to 2 and
+63); since then they sat at their floor, and a number that may never rise gets changes shaped to fit it (two fields of
+`Window` were wrapped in a struct to keep its count) without saying anything about structure. What they stood for is
+held by the metrics above: state belongs to a module and only that module touches it (`modules/*`), no struct on the
+roots has more than 25 fields (`app/big-structs`), ui doesn't write state (`ui/*-writes`). Where new state and methods go
+is in the recipes of [AGENTS.md](../AGENTS.md#recipes): a module's state struct, a tab attachment, a module facade.
 
 ## Development conventions
 

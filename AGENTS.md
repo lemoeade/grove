@@ -243,11 +243,11 @@ a particular repo, pane or terminal tab). Where that widget is built:
 view's consumer interface). A new target is a new `FocusTarget` constant in `focus.go`. There is one request per window; a
 later request replaces an earlier one.
 
-**Per-tab state.** State a module keeps per tab hangs on the tab as an attachment, not as a `docs.Doc` field
-(`fields/docs.Doc` only goes down): declare a key function `func xxxExtKey() docs.ExtKey[XxxState] { return
-docs.ExtKey[XxxState]{Name: "app.xxx"} }` and read it with `docs.Ext(d, xxxExtKey())` (created on first use) or
-`docs.ExtIf` (nil if never created). Set `Path: true` when the state depends on the file's path, so a rename rebuilds it.
-ui's view state for a tab is the `tabView` attachment.
+**Per-tab state.** State a module keeps per tab hangs on the tab as an attachment, not as a `docs.Doc` field (a `Doc`
+field is shared by every module; `TestRatchet` reports `fields/docs.Doc` but doesn't hold it): declare a key function
+`func xxxExtKey() docs.ExtKey[XxxState] { return docs.ExtKey[XxxState]{Name: "app.xxx"} }` and read it with `docs.Ext(d,
+xxxExtKey())` (created on first use) or `docs.ExtIf` (nil if never created). Set `Path: true` when the state depends on
+the file's path, so a rename rebuilds it. ui's view state for a tab is the `tabView` attachment.
 
 **Per-beat work.** A window reads `app` again on every beat: after input, a command or `a.W.Update`. Something every
 shown editor tab needs kept in sync then (diagnostics, LSP, inline blame…) goes into the sync list in `BeginFrame`
@@ -256,17 +256,17 @@ shown editor tab needs kept in sync then (diagnostics, LSP, inline blame…) goe
 another beat. What a module must do after a repository has been read goes into `afterRefresh` in `watch.go`, in the
 order given there.
 
-**A new `app` method.** It goes on the facade of the module whose state it reads or writes (`func (em EdMod) Xxx()` in an
-editors file; callers write `a.Ed().Xxx()`), not on `App`: `methods/app.App` only goes down. A module calls another
-module's facade methods directly (`em.a.Term().Xxx()` inside a facade method, `a.Term().Xxx()` in free functions and
-command closures) and reads its own workspace state through its `st()` accessor (`em.st().Docs`, not
-`em.a.Ws.Editor.Docs`). What it may not do is reach into another module's data: fields of its state structs
-(`modules/cross-refs`), or methods and fields of any type declared in another module's files
-(`modules/foreign-state-calls`, so `PanelOf(r).save()` from the workspaces module is a `GitMod` method). Both are held at
-0. A new file in `internal/app` is added to its module's `Files` in `internal/arch/modules.go` (or to `CoreFiles` if it
-really is composition code) and to the table in `docs/architecture/app.md`; `TestAppFiles` / `TestModuleDoc` fail until it
-is. A new module is an entry in `AppModules` (name, facade, files, state) plus a `type XxxMod struct{ a *App }`, its
-accessor and its `st()` at the top of the module's first file.
+**A new `app` method.** It goes on the facade of the module whose state it reads or writes (`func (em EdMod) Xxx()` in
+an editors file; callers write `a.Ed().Xxx()`), not on `App` (`TestRatchet` reports `methods/app.App` but doesn't hold
+it). A module calls another module's facade methods directly (`em.a.Term().Xxx()` inside a facade method,
+`a.Term().Xxx()` in free functions and command closures) and reads its own workspace state through its `st()` accessor
+(`em.st().Docs`, not `em.a.Ws.Editor.Docs`). What it may not do is reach into another module's data: fields of its state
+structs (`modules/cross-refs`), or methods and fields of any type declared in another module's files
+(`modules/foreign-state-calls`, so `PanelOf(r).save()` from the workspaces module is a `GitMod` method). Both are held
+at 0. A new file in `internal/app` is added to its module's `Files` in `internal/arch/modules.go` (or to `CoreFiles` if
+it really is composition code) and to the table in `docs/architecture/app.md`; `TestAppFiles` / `TestModuleDoc` fail
+until it is. A new module is an entry in `AppModules` (name, facade, files, state) plus a `type XxxMod struct{ a *App
+}`, its accessor and its `st()` at the top of the module's first file.
 
 **New `app` state.** It belongs to a module (listed in `internal/arch/modules.go`): add it to that module's state struct
 on `Workspace` or `Repo`, and give other files facade methods rather than fields (`modules/cross-refs` = 0). Session state

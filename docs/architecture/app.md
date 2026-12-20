@@ -104,7 +104,7 @@ What stays on `App` (63 methods: the 16 accessors and 47 more, in core files `ap
 `windowstate.go`) is the composition core:
 the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
-openers that span several modules. The arch metric `methods/app.App` holds that number. Reads that only look at
+openers that span several modules. `TestRatchet` reports that number (`methods/app.App`) without holding it. Reads that only look at
 workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalChanges`, and the read accessors
 `HistState()`, `SearchView()` …), so a view handed `wsp *app.Workspace` can ask them without the whole `App`.
 

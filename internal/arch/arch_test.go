@@ -15,9 +15,10 @@ var update = flag.Bool("update", false, "把 baseline.json 里变小了的指标
 
 const baselineFile = "baseline.json"
 
-// TestRatchet 是重构的棘轮：每个指标都不许比 baseline.json 里的大。
+// TestRatchet 是重构的棘轮：Metrics 里的每个指标都不许比 baseline.json 里的大。
 // 指标变小了就跑 -update 把基线收紧，免得以后又悄悄涨回去；-update 不会把任何指标调高。
 // 真要调高（极少数情况），手改 baseline.json，并在 PR 里写明原因。
+// Sizes 里的只写进报告，不比。
 func TestRatchet(t *testing.T) {
 	if testing.Short() {
 		t.Skip("要 go list -export 编整个 module，-short 下跳过")
@@ -39,13 +40,21 @@ func TestRatchet(t *testing.T) {
 
 	var report strings.Builder
 	changed := false
+	// 量的东西改了名、挪走了：量出来的数（多半是 0）是假的
+	lost := func(m Metric) bool {
+		l := p.Lost()[m.Name]
+		if len(l) > 0 {
+			t.Errorf("%s 要量的 %s 找不到了（改名、挪走了？）：改 metrics.go / modules.go 里的名字", m.Name, strings.Join(l, "、"))
+		}
+		return len(l) > 0
+	}
+	ratcheted := map[string]bool{}
 	for _, m := range Metrics {
+		ratcheted[m.Name] = true
 		g := got[m.Name]
 		b, ok := base[m.Name]
-		if lost := p.Lost()[m.Name]; len(lost) > 0 && (!ok || b > 0) {
-			// 量的东西改了名、挪走了：量出来的数（多半是 0）是假的，别比，更别 -update 收紧进基线让这个指标永远失效。
-			// 基线已经是 0 的（量的函数删掉了，目标达到）不管
-			t.Errorf("%s 要量的 %s 找不到了（改名、挪走了？）：改 metrics.go / modules.go 里的名字", m.Name, strings.Join(lost, "、"))
+		// 假的数别比，更别 -update 收紧进基线让这个指标永远失效。基线已经是 0 的（量的函数删掉了，目标达到）不管
+		if (!ok || b > 0) && lost(m) {
 			continue
 		}
 		switch {
@@ -70,8 +79,14 @@ func TestRatchet(t *testing.T) {
 		}
 	}
 	for name := range base {
-		if _, ok := got[name]; !ok {
-			t.Errorf("%s 里的 %s 已经不是指标了：从基线里删掉", baselineFile, name)
+		if !ratcheted[name] {
+			t.Errorf("%s 里的 %s 不是拦着的指标了：从基线里删掉", baselineFile, name)
+		}
+	}
+	report.WriteString("  只报告，不拦：\n")
+	for _, m := range Sizes {
+		if !lost(m) {
+			fmt.Fprintf(&report, "         %-26s %6d\n", m.Name, got[m.Name])
 		}
 	}
 	for _, v := range LayerViolations(p) {

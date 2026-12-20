@@ -23,8 +23,9 @@ func TestMeasureNotesLostSubjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := &Program{Fset: fset, Pkgs: map[string]*Package{"internal/x": {Path: "internal/x", Files: []*ast.File{f}, Types: tp}}}
-	saved := Metrics
-	t.Cleanup(func() { Metrics = saved })
+	saved, sizes := Metrics, Sizes
+	t.Cleanup(func() { Metrics, Sizes = saved, sizes })
+	Sizes = nil
 	Metrics = []Metric{
 		{"fields/x.T", "", fieldsOf("internal/x", "T")},
 		{"fields/x.Gone", "", fieldsOf("internal/x", "Gone")},

@@ -149,7 +149,8 @@ packages are unit tested with temporary directories and temporary repos, and run
 - `TestRatchet` in `internal/arch` measures the code's structure with go/types and fails if any metric is higher than
   `internal/arch/baseline.json` (struct sizes, `go` statements in app, ui writes to app/docs fields, imports against
   the layer table, ui tests' direct field references…). When a metric goes down, run it with `-update` to lock in
-  the lower value; `-update` never raises one. Raising a value by hand needs a reason in the PR.
+  the lower value; `-update` never raises one. Raising a value by hand needs a reason in the PR. The field and method
+  counts of the big structs are only reported (`-v`), not compared.
 - `TestCatalog` in `internal/i18n` collects every Chinese string in the code and checks that `en.json` has exactly
   those keys (it lists what is missing or extra), that every translation is filled in, and that placeholders match.
 

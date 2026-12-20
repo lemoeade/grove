@@ -26,19 +26,9 @@ type Metric struct {
 	Of   func(p *Program) int
 }
 
-// Metrics 是全部指标，顺序就是报告里的顺序。名字一旦进了 baseline.json 就别改。
+// Metrics 是拦着的指标：哪个都不许比 baseline.json 里的大（TestRatchet）。顺序就是报告里的顺序。名字一旦进了
+// baseline.json 就别改。
 var Metrics = []Metric{
-	{"fields/app.App", "App 的字段数（嵌入算一个）", fieldsOf("internal/app", "App")},
-	{"fields/app.Window", "Window（跟着窗口走的那部分 App）的字段数", fieldsOf("internal/app", "Window")},
-	{"fields/app.Workspace", "Workspace（跟着工作区走的那部分 App）的字段数", fieldsOf("internal/app", "Workspace")},
-	{"fields/app.Repo", "Repo 的字段数（app.Repo 是 repo.Repo 的别名，量的是 repo.Repo；各模块按仓库记的挂件不算）", fieldsOf("internal/app", "Repo")},
-	{"fields/docs.Doc", "docs.Doc 的字段数", fieldsOf("internal/docs", "Doc")},
-	{"fields/ged.Diff", "ged.Diff 的字段数", fieldsOf("internal/ged", "Diff")},
-	{"fields/ged.diffLayer", "ged.Diff 的 diff 层（比的内容）的字段数", fieldsOf("internal/ged", "diffLayer")},
-	{"fields/ged.viewCore", "ged.Diff 的视图层（画、滚、指针）的字段数", fieldsOf("internal/ged", "viewCore")},
-	{"fields/ged.editLayer", "ged.Diff 的编辑层（光标、撤销、查找）的字段数", fieldsOf("internal/ged", "editLayer")},
-	{"methods/app.App", "App 上声明的方法数（值和指针接收者）", methodsOf("internal/app", "App")},
-	{"methods/ged.Diff", "ged.Diff 上声明的方法数（跨层的；只用一层的挂在那一层上）", methodsOf("internal/ged", "Diff")},
 	{"app/go-stmts", "internal/app（连同拆出来的模块包，下面说 app 的都是）里的 go 语句（不只是 go func）", goStmts},
 	{"gen-fields", "app / app/langclient / docs / files / repo 里手写的代际计数字段（名字以 gen / seq 结尾、有地方 ++ / += 的整数字段；只存一份副本的不算）", genFields},
 	{"pkg-vars-written/app", "app 里在 init 以外被写的包级变量（可变全局）", pkgVarsWritten(AppPkgs()...)},
@@ -60,16 +50,34 @@ var Metrics = []Metric{
 	{"uitest/docs-field-refs", "ui 测试直接读写 docs 包里声明的字段的次数（ARCH_DEBUG=1 列出）", uiTestFieldRefs(Module + "/internal/docs")},
 }
 
+// Sizes 是只报告的：几个大结构体的字段数和方法数。TestRatchet 把它们写进报告（-v 或者失败时看得到），不进
+// baseline.json，涨了不算失败。这些数只说大小，不说结构对不对：拦着的时候，改动是照着数凑的（Window 的两个字段包成
+// 一个结构体，好让字段数不变）。结构上的事归 Metrics 管：状态属于哪个模块、谁碰得到它（modules/*）、一个结构体
+// 最多多少字段（app/big-structs）、界面写不写状态（ui/*-writes）。
+var Sizes = []Metric{
+	{"fields/app.App", "App 的字段数（嵌入算一个）", fieldsOf("internal/app", "App")},
+	{"fields/app.Window", "Window（跟着窗口走的那部分 App）的字段数", fieldsOf("internal/app", "Window")},
+	{"fields/app.Workspace", "Workspace（跟着工作区走的那部分 App）的字段数", fieldsOf("internal/app", "Workspace")},
+	{"fields/app.Repo", "Repo 的字段数（app.Repo 是 repo.Repo 的别名，量的是 repo.Repo；各模块按仓库记的挂件不算）", fieldsOf("internal/app", "Repo")},
+	{"fields/docs.Doc", "docs.Doc 的字段数", fieldsOf("internal/docs", "Doc")},
+	{"fields/ged.Diff", "ged.Diff 的字段数", fieldsOf("internal/ged", "Diff")},
+	{"fields/ged.diffLayer", "ged.Diff 的 diff 层（比的内容）的字段数", fieldsOf("internal/ged", "diffLayer")},
+	{"fields/ged.viewCore", "ged.Diff 的视图层（画、滚、指针）的字段数", fieldsOf("internal/ged", "viewCore")},
+	{"fields/ged.editLayer", "ged.Diff 的编辑层（光标、撤销、查找）的字段数", fieldsOf("internal/ged", "editLayer")},
+	{"methods/app.App", "App 上声明的方法数（值和指针接收者）", methodsOf("internal/app", "App")},
+	{"methods/ged.Diff", "ged.Diff 上声明的方法数（跨层的；只用一层的挂在那一层上）", methodsOf("internal/ged", "Diff")},
+}
+
 const (
 	appPath  = Module + "/internal/app"
 	repoPath = Module + "/internal/repo" // app.Repo 的领域模型：app 里的别名指向它，量 app 的状态时连它一起算
 )
 
-// Measure 量全部指标。
+// Measure 量全部指标，拦着的（Metrics）和只报告的（Sizes）。
 func Measure(p *Program) map[string]int {
 	m := map[string]int{}
 	p.lost = map[string][]string{}
-	for _, x := range Metrics {
+	for _, x := range slices.Concat(Metrics, Sizes) {
 		p.missing = nil
 		m[x.Name] = x.Of(p)
 		if len(p.missing) > 0 {

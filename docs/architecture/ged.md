@@ -61,7 +61,7 @@ One type, `ged.Diff`, serves both roles:
   (`row(i)` is line `i`), costing only a 16-byte string header plus 12 bytes of tokenizer state once painted past it.
 
 `ged.Diff` declares no fields of its own; it embeds three layers, with methods placed on the narrowest layer whose
-state they need (`internal/arch` ratchets each layer's field count and `methods/ged.Diff`):
+state they need (`internal/arch` reports each layer's field count and `methods/ged.Diff`):
 
 - `diffLayer`: both sides' lines and language, aligned rows, word ranges, tokenizer states and bracket depths
   (`source.go` loads buffers via zero-copy `text.Lines` slices and splices inline edits in place via `edited` / `flush`).
