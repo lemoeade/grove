@@ -314,6 +314,8 @@ traps:
   can't be interrupted. `search.eachRE` walks matches through `ReplaceAllFunc` and leaves by `panic` when the file's
   time is up. Restarting a search in the middle of a text changes what `^`, `\b`, `\B` and `\A` see; a line start is
   the one place where the first three see the same as at the start of the text (`resumeAt`).
+- `snippets.parse` recurses once per nested placeholder, and a goroutine stack overflow can't be recovered: a completion
+  item with 700,000 nested `${1:` ended the process. Nesting stops at `maxNest` (100).
 - `Settings` contains maps (`Formatters`, etc.): compare with `reflect.DeepEqual`, not `==`.
 - Search result updates (`app/searchfollow.go`) must only bump `ver` on changed files (unnecessary bumps invalidate
   in-flight `"Replace all?"` confirmations) and keep `(repo order, path)` order via `splice`.

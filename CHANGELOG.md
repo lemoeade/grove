@@ -28,6 +28,8 @@ What changed in each version, newest first.
   `x`) now gives up on that file after 2 seconds and counts it under "regex timed out", like expressions with
   lookaround already did. It used to keep a processor core busy for 50 seconds on a 256 KB file, minutes on larger
   ones, and went on after the search was replaced by a new one.
+- A completion item or snippet with placeholders nested hundreds of thousands deep no longer crashes Grove; nesting
+  beyond 100 levels is inserted as plain text.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,

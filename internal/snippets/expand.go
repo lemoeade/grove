@@ -26,8 +26,14 @@ type node struct {
 	kids []node
 }
 
-// parse 把 body 拆成文字和占位符，接在 out 后面。inner 时遇到没转义的 } 就停（占位符的默认值），返回停在哪。
-func parse(s string, i int, inner bool, out []node) ([]node, int) {
+// maxNest 是占位符的默认值里最多套几层占位符，再深的那个 ${n: 照原样当文字。parse 一层套一层是递归的：
+// 语言服务器给的一条补全里套上七十万层（不到 3 MB），栈就超了 Go 的上限，整个进程退出，拦不住。
+// 手写的片段套不过三四层。
+const maxNest = 100
+
+// parse 把 body 拆成文字和占位符，接在 out 后面。depth 是套在几层占位符的默认值里：不是 0 时遇到没转义的 } 就停，
+// 返回停在哪。
+func parse(s string, i, depth int, out []node) ([]node, int) {
 	var b strings.Builder
 	flush := func() {
 		if b.Len() > 0 {
@@ -41,7 +47,7 @@ func parse(s string, i int, inner bool, out []node) ([]node, int) {
 		case c == '\\' && i+1 < len(s) && strings.IndexByte(`$}\`, s[i+1]) >= 0:
 			b.WriteByte(s[i+1])
 			i += 2
-		case c == '}' && inner:
+		case c == '}' && depth > 0:
 			flush()
 			return out, i
 		case c == '$' && i+1 < len(s) && isDigit(s[i+1]):
@@ -65,14 +71,14 @@ func parse(s string, i int, inner bool, out []node) ([]node, int) {
 				out = append(out, node{n: n})
 				i = j + 1
 				continue
-			case j < len(s) && s[j] == ':':
+			case j < len(s) && s[j] == ':' && depth < maxNest:
 				// 先当它没有收尾的 }（记号照原样），默认值接着往 out 里拆：真没有收尾时后面的已经拆好、就在 out 里
 				// （不再拆一遍，一层套一层时会越拆越多；也不把它们再抄一遍，几千层没收尾的要抄几秒）
 				b.WriteString(s[i : j+1])
 				flush()
 				mark := len(out)
 				var k int
-				if out, k = parse(s, j+1, true, out); k == len(s) {
+				if out, k = parse(s, j+1, depth+1, out); k == len(s) {
 					return out, k
 				}
 				kids := append([]node{}, out[mark:]...)
@@ -86,7 +92,7 @@ func parse(s string, i int, inner bool, out []node) ([]node, int) {
 				i = k + 1
 				continue
 			}
-			b.WriteByte(c) // ${1|a,b|}：照原样
+			b.WriteByte(c) // ${1|a,b|}、套得太深的 ${1:：照原样
 			i++
 		default:
 			b.WriteByte(c)
@@ -158,7 +164,7 @@ func (w *indenter) text(s string) {
 // Expand 展开 body：占位符换成默认值（同号没写默认的跟着写了默认的那处），第二行起补 indent（当前行的缩进），
 // 行首的 Tab 换成 unit（文档的一级缩进），\r\n 换成 \n（和插进缓冲区以后一样）。跳位按号从小到大，$0 最后；没写 $0 的在末尾补一个。
 func Expand(body, indent, unit string) Expansion {
-	nodes, _ := parse(strings.ReplaceAll(body, "\r\n", "\n"), 0, false, nil)
+	nodes, _ := parse(strings.ReplaceAll(body, "\r\n", "\n"), 0, 0, nil)
 	defs := defaults(nodes)
 	out := indenter{indent: indent, unit: unit}
 	ranges := map[int][][2]int{}

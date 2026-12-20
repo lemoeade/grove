@@ -332,3 +332,44 @@ func TestSessionNestedSameNumber(t *testing.T) {
 		t.Error("重叠的几处不该接着")
 	}
 }
+
+// 占位符一层套一层：套到 maxNest 层为止都算数，再深的那个 ${n: 照原样当文字；套上一百万层（语言服务器给的补全
+// 可以这么长）不把栈撑爆（撑爆了整个进程退出，拦不住），收尾的和没收尾的都一样。
+func TestNestingLimit(t *testing.T) {
+	nest := func(n int) string {
+		var b strings.Builder
+		for i := 1; i <= n; i++ {
+			fmt.Fprintf(&b, "${%d:", i)
+		}
+		return b.String() + "x" + strings.Repeat("}", n)
+	}
+	e := Expand(nest(maxNest), "", "\t")
+	if e.Text != "x" || len(e.Stops) != maxNest+1 {
+		t.Fatalf("%d 层：文字 %q，%d 个跳位", maxNest, e.Text, len(e.Stops))
+	}
+	for _, st := range e.Stops[:maxNest] {
+		if len(st.Ranges) != 1 || st.Ranges[0] != [2]int{0, 1} {
+			t.Fatalf("第 %d 号的范围 %v", st.N, st.Ranges)
+		}
+	}
+	// 多一层：最里面那个 ${101: 当文字，它的 } 给外面那层收了尾，最后多出来的一个 } 也是文字
+	e = Expand(nest(maxNest+1), "", "\t")
+	if want := fmt.Sprintf("${%d:x}", maxNest+1); e.Text != want || len(e.Stops) != maxNest+1 {
+		t.Fatalf("%d 层：文字 %q（要 %q），%d 个跳位", maxNest+1, e.Text, want, len(e.Stops))
+	}
+
+	const deep = 1_000_000
+	start := time.Now()
+	for _, body := range []string{
+		strings.Repeat("${1:", deep) + "x" + strings.Repeat("}", deep),
+		strings.Repeat("${1:", deep) + "x",
+		nest(deep),
+	} {
+		if e := Expand(body, "", "\t"); len(e.Stops) == 0 {
+			t.Fatal("没有跳位")
+		}
+	}
+	if d := time.Since(start); d > testutil.Budget(2*time.Second) {
+		t.Errorf("套 %d 层的三条用了 %v", deep, d)
+	}
+}
