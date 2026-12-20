@@ -139,6 +139,10 @@ traps:
   focused element handles the command or a shortcut is registered), not `OnKey`. Test with `tt.Command("copy")`.
 - An `⌥` shortcut consumed in a `TextClient`'s `OnKey` (`⇧⌥F`) still delivers its composed character (`"Ï"`) to
   `InsertText`: `ged` suppresses that one insert and clears `dropText` via `Post`.
+- A focused element that is removed gets no `OnFocus(false)`, and its `TextClient` no `EndComposition` (mygo only
+  blurs elements that are still there; the platform drops the marked text without telling the content). `ged.View`
+  therefore clears a composition left over from the previous element (`unhook` in `ged/mount.go`); left in the `Diff`,
+  it is drawn at the caret and `mount.onKey` hands every unmodified key to an input method that is no longer composing.
 - `OnSubmit` fires on held-Return key repeats (`skipHeldReturn` prevents confirming a newly opened dialog/input); an
   element has only one `OnTextKey` slot (later calls overwrite earlier ones).
 - Clicking a toolbar button moves focus onto the button so subsequent canvas keys (`=`, `-`, `0`) miss the canvas; set

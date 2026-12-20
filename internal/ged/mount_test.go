@@ -702,3 +702,62 @@ func TestMountPressEndsWithElement(t *testing.T) {
 		}
 	}
 }
+
+// 输入法正拼着字时视图没了（卸下再挂上，或原地重建）：mygo 不给没了的元素 EndComposition，再挂上以后拼着的字该没了——
+// 留着的话它还画在那一行里，不带修饰键的键（→、⌫）都当成输入法的，不动光标、不删字。
+func TestMountComposeEndsWithElement(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	for _, inPlace := range []bool{false, true} {
+		how := "卸下再挂上"
+		if inPlace {
+			how = "原地重建"
+		}
+		b := text.NewBuffer("hello world\nsecond line\n")
+		d := NewEditor()
+		st := func() Style {
+			d.SetBuffer(b, nil)
+			return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: b}
+		}
+		shown, gen := wui.NewSignal(true), wui.NewSignal(0)
+		tt := &tester{wui.NewTester(func() {
+			wui.Column().Style(style.Width(600), style.Height(400)).Children(func() {
+				if inPlace {
+					wui.DynamicOn(gen.Get, func(int) { View(d, st) })
+				} else {
+					wui.Show(shown, func() { View(d, st) })
+				}
+			})
+		}, 600, 400), d}
+		tt.Frame()
+		tt.ClickAt(charAt(t, d, 0, 5))
+		tt.Compose("hao", 3)
+		if d.compose != "hao" {
+			t.Fatalf("%s：没拼上字：%q", how, d.compose)
+		}
+		was := d.m
+		if inPlace {
+			gen.Update(func(n int) int { return n + 1 })
+		} else {
+			shown.Set(false)
+			tt.Tester.Frame()
+			shown.Set(true)
+		}
+		tt.Frame()
+		tt.Frame()
+		if d.m == nil || d.m == was {
+			t.Fatalf("%s：没换一个元素挂上", how)
+		}
+		if d.compose != "" {
+			t.Errorf("%s：元素没了以后拼着的字还在：%q", how, d.compose)
+		}
+		tt.ClickAt(charAt(t, d, 1, 2))
+		tt.Key(0, wui.KeyRight)
+		if line, off, _ := d.Caret(); line != 1 || off != 3 {
+			t.Errorf("%s：再挂上以后按 →，光标在 %d:%d，应在 1:3", how, line, off)
+		}
+		tt.Key(0, wui.KeyBackspace)
+		if got := b.String(); got != "hello world\nseond line\n" {
+			t.Errorf("%s：再挂上以后按 ⌫，缓冲区 %q", how, got)
+		}
+	}
+}

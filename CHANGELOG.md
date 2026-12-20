@@ -63,6 +63,9 @@ What changed in each version, newest first.
   dragging a scrollbar, the minimap or the divider of a side-by-side diff) ends there. Back on the tab, moving the
   pointer with no button held used to keep changing the selection, the scroll position or the divider until the next
   click.
+- Editors: text an input method was still composing when the tab was switched away or replaced is dropped, as it is
+  when the editor loses focus. Back on the tab it used to stay drawn at the caret, and `→`, `⌫`, `↩` and other keys
+  without a modifier did nothing until a character was typed or the editor lost focus.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,

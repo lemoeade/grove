@@ -100,9 +100,12 @@ func (m *mount) gone() {
 // unhook 收掉跟着上一个元素走的东西，View 换一个元素挂上时叫（Diff 留着，卸下再挂上、原地重建都接着用）。
 // 正按着的那一下（拖着选字、选行，拖着滚动条、小地图、中间那道线）：按着的元素没了，mygo 不再给它松开，也不给取消；
 // 留着的话再挂上以后没按着键，指针一动选择、滚到哪、两边的宽度还跟着走。
+// 输入法正拼着的字：有焦点的元素没了，mygo 不叫它的 EndComposition（系统那边已经把拼着的字丢了）；
+// 留着的话它还画在光标那里，不带修饰键的键都当成输入法的（见 onKey），→ 不动、⌫ 不删。
 func (d *Diff) unhook() {
 	d.selecting, d.picking = false, false
 	d.vp.drag, d.vp.hdrag, d.split.drag, d.mm.drag = false, 0, false, false
+	d.compose = ""
 }
 
 // bars 是压在视图上面的两条：查找条、改动上那排按钮。开关、换一处由信号定，位置由 Place 摆。
