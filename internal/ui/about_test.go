@@ -76,7 +76,7 @@ func TestAboutView(t *testing.T) {
 	if !slices.Equal(shown, []string{uitest.LogDir(a), uitest.LastCrash(a), licenses}) {
 		t.Errorf("打开的是 %q", shown)
 	}
-	for _, f := range []string{"README.txt", "phosphor.txt", "simple-icons.txt", "mygo.txt", "ghostty.txt", "go.txt", "go-text-typesetting.txt", "purego.txt", "regexp2.txt", "mermaid.txt", "mathjax.txt", "jetbrains-mono-nerd-font.txt"} {
+	for _, f := range []string{"README.txt", "phosphor.txt", "simple-icons.txt", "mygo.txt", "ghostty.txt", "go.txt", "go-text-typesetting.txt", "purego.txt", "regexp2.txt", "mermaid.txt", "mathjax.txt", "jetbrains-mono-nerd-font.txt", "gemoji.txt"} {
 		if _, err := os.Stat(filepath.Join(licenses, f)); err != nil {
 			t.Errorf("许可目录里少了 %s", f)
 		}

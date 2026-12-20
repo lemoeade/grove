@@ -26,6 +26,7 @@ var thirdParty = [][2]string{
 	{"Mermaid", "MIT"},
 	{"MathJax", "Apache-2.0"},
 	{"Phosphor Icons", "MIT"},
+	{"gemoji", "MIT"},
 	{"Simple Icons", "CC0-1.0"},
 }
 

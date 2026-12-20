@@ -158,6 +158,8 @@ What changed in each version, newest first.
     and empty Problems / Formatting notices no longer mention the removed context-menu Lint item.
   - Windows (preview): opening a workspace, running Git commands, language servers, formatters or linters no longer
     flashes console windows, and empty folders appear in the file tree.
+  - About: the third-party list includes gemoji (the emoji shortcodes in Markdown preview, MIT), as the bundled license
+    notice does, and that notice now names the mygo, purego and regexp2 versions Grove is built with.
 
 ## v0.6.1 — 2026-12-06
 
