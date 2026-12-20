@@ -262,7 +262,9 @@ command closures) and reads its own workspace state through its `st()` accessor 
 `em.a.Ws.Editor.Docs`). What it may not do is reach into another module's data: fields of its state structs
 (`modules/cross-refs`), or methods and fields of any type declared in another module's files
 (`modules/foreign-state-calls`, so `PanelOf(r).save()` from the workspaces module is a `GitMod` method). Both are held at
-0. A new module is an entry in `AppModules` (name, facade, files, state) plus a `type XxxMod struct{ a *App }`, its
+0. A new file in `internal/app` is added to its module's `Files` in `internal/arch/modules.go` (or to `CoreFiles` if it
+really is composition code) and to the table in `docs/architecture/app.md`; `TestAppFiles` / `TestModuleDoc` fail until it
+is. A new module is an entry in `AppModules` (name, facade, files, state) plus a `type XxxMod struct{ a *App }`, its
 accessor and its `st()` at the top of the module's first file.
 
 **New `app` state.** It belongs to a module (listed in `internal/arch/modules.go`): add it to that module's state struct

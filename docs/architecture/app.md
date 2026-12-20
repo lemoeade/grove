@@ -81,7 +81,7 @@ once.
 
 | Module | Facade | Files | State (where it hangs) |
 |---|---|---|---|
-| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `agentnotify.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
+| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termjobs_unix.go`, `termjobs_windows.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `agentnotify.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histload.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
@@ -100,7 +100,8 @@ once.
 
 What stays on `App` (63 methods: the 16 accessors and 47 more, in core files `app.go`, `menu.go`, `frame.go`,
 `commands.go`, `bind.go`, `datadrop.go`, `splittree.go`, `process.go`, `procstate.go`, `paletteitem.go`, `rowcache.go`,
-`debounce.go`, `memtrim.go`, `probhost.go`, `langhost.go`, `probcommands.go`, `lspcommands.go`) is the composition core:
+`debounce.go`, `memtrim.go`, `probhost.go`, `langhost.go`, `probcommands.go`, `lspcommands.go`, `filelog.go`,
+`windowstate.go`) is the composition core:
 the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
 openers that span several modules. The arch metric `methods/app.App` holds that number. Reads that only look at
@@ -156,6 +157,10 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
   servers after a branch switch, the Git panel's stashes and the file tree's submodule states, the running rebase, the
   history selection, plain folder / repository changes, worktrees, ref history, the file tree increment, change marks,
   the repo's tabs, the Git panel selection.
+
+Every file of `internal/app` belongs to exactly one module or is listed as a core file (`CoreFiles` in
+`internal/arch/modules.go`); `TestAppFiles` fails on a file that is neither, and `TestModuleDoc` keeps the table above in
+step with the code. Code in a core file is outside the module rules, so a file must not end up there by being forgotten.
 
 A new module adds its entry to `AppModules` (name, facade type, files, state types; or its package), declares its facade type, accessor and
 `st()` at the top of its first file, and puts its methods on the facade; ui tests read module state through `uitest` accessors (`TermTabs`, `TreeSel`,

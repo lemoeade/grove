@@ -129,3 +129,92 @@ func TestLayerDoc(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestAppFiles：internal/app 的每个文件（测试不算）正好有一个归属——某个模块的 Files，或拼装层的 CoreFiles；
+// 列着的文件都还在。
+func TestAppFiles(t *testing.T) {
+	owner := map[string]string{}
+	place := func(file, who string) {
+		if prev, ok := owner[file]; ok {
+			t.Errorf("%s 列了两次（%s、%s）", file, prev, who)
+		}
+		owner[file] = who
+	}
+	for _, m := range AppModules {
+		for _, f := range m.Files {
+			place(f, m.Name)
+		}
+	}
+	for _, f := range CoreFiles {
+		place(f, "拼装层")
+	}
+	ents, err := os.ReadDir(filepath.Join("..", "app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, e := range ents {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		have[name] = true
+		if _, ok := owner[name]; !ok {
+			t.Errorf("internal/app/%s 没有归属：加进 modules.go 里它那个模块的 Files，或 CoreFiles", name)
+		}
+	}
+	for f, who := range owner {
+		if !have[f] {
+			t.Errorf("%s 列在 %s 里，可没有这个文件了", f, who)
+		}
+	}
+}
+
+// TestModuleDoc：docs/architecture/app.md 里的模块表每一行列的文件就是 modules.go 里那个模块的，拼装层那一段列的就是 CoreFiles。
+func TestModuleDoc(t *testing.T) {
+	b, err := os.ReadFile("../../docs/architecture/app.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := string(b)
+	files := func(text string) []string {
+		var out []string
+		for _, part := range strings.Split(text, "`") {
+			if strings.HasSuffix(part, ".go") && !strings.ContainsAny(part, " /") {
+				out = append(out, part)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	same := func(what string, got, want []string) {
+		want = append([]string(nil), want...)
+		sort.Strings(want)
+		if strings.Join(got, " ") != strings.Join(want, " ") {
+			t.Errorf("app.md 里 %s 的文件和 modules.go 对不上：\n文档 %v\n代码 %v", what, got, want)
+		}
+	}
+	for _, m := range AppModules {
+		if m.Pkg != "" {
+			continue
+		}
+		_, row, ok := strings.Cut(doc, "\n| "+m.Name+" | ")
+		if !ok {
+			t.Errorf("app.md 的模块表里没有 %s", m.Name)
+			continue
+		}
+		row, _, _ = strings.Cut(row, "\n")
+		cols := strings.Split(row, " | ")
+		if len(cols) < 2 {
+			t.Errorf("app.md 里 %s 那一行读不懂", m.Name)
+			continue
+		}
+		same(m.Name, files(cols[1]), m.Files)
+	}
+	_, core, ok := strings.Cut(doc, "What stays on `App`")
+	core, _, ok2 := strings.Cut(core, "is the composition core")
+	if !ok || !ok2 {
+		t.Fatal("app.md 里没有拼装层那一段（What stays on `App` … is the composition core）")
+	}
+	same("拼装层", files(core), CoreFiles)
+}
