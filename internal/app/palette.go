@@ -834,6 +834,3 @@ func (pa PaletteMod) RepoOfPath(abs string) (*Repo, string) { return pa.a.Ws.rep
 
 // SelectPaletteRow 选中面板的第 i 项（鼠标真的动到了那一行上）。
 func (pa PaletteMod) SelectPaletteRow(i int) { pa.st().Sel = i }
-
-// Palette 是命令面板的状态（界面读；改它走 OpenPalette、SelectPaletteRow…，控件绑着的值走 PaletteInputs）。
-func (pa PaletteMod) State() *PaletteState { return pa.st() }

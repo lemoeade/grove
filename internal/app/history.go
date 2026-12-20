@@ -616,28 +616,6 @@ type AllHistRow struct {
 	Title string // AllHeader
 }
 
-// allHistKey 是"所有仓库"视图一行的身份（列表的 Key）。
-type allHistKey struct {
-	kind       int
-	root, hash string
-	path       string
-}
-
-// Key 是这一行在列表里的身份。
-func (row AllHistRow) Key() any {
-	k := allHistKey{kind: row.Kind, path: row.Title}
-	if row.Repo != nil {
-		k.root = row.Repo.Root
-	}
-	if row.Kind == AllCommit || row.Kind == AllFile || row.Kind == AllDay {
-		k.hash = HistOf(row.Repo).Commits[row.CI].Hash
-	}
-	if row.Kind == AllFile {
-		k.path = HistOf(row.Repo).FileAt(row.CI, row.File).Path
-	}
-	return k
-}
-
 // Commit 是这一行的提交（AllCommit / AllFile / AllDay）。
 func (row AllHistRow) Commit() git.Commit { return HistOf(row.Repo).Commits[row.CI] }
 

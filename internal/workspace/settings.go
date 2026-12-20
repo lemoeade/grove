@@ -258,7 +258,7 @@ func (s *Settings) Profile(name string) *TermProfile {
 	return nil
 }
 
-// WebKinds 是"网页风格"可选的值，和 git.WebKinds 一一对应（这个包不引 git）。
+// WebKinds 是"网页风格"可选的值，和 git 的 WebKind 常量一一对应（这个包不引 git），设置里的下拉按这个顺序。
 var WebKinds = []string{"github", "gitlab", "bitbucket", "gitea", "generic"}
 
 // WebKindFor 是设置里给 host 指定的风格，没指定为空。主机名不分大小写。

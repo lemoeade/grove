@@ -755,9 +755,6 @@ func (sm SearchMod) SearchInputs() SearchInputs {
 	}
 }
 
-// SetSearchText 换掉搜索框里的字（⇧⏎ 换了行、多行的框里回车时界面拿到的整段字）；不搜，接着调 SearchEdited / SearchSubmitted。
-func (sm SearchMod) SetSearchText(text string) { sm.st().Query.Text = text }
-
 // SetReplacing 显示 / 收起替换那一行（搜索框左边的箭头）。
 func (sm SearchMod) SetReplacing(on bool) { sm.st().Replacing = on }
 

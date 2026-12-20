@@ -18,9 +18,6 @@ const (
 	WebGeneric   WebKind = "generic" // 不认识的主机：按 GitHub 的路径布局
 )
 
-// WebKinds 是设置里"网页风格"下拉的五种，按这个顺序。
-var WebKinds = []WebKind{WebGitHub, WebGitLab, WebBitbucket, WebGitea, WebGeneric}
-
 // Web 是一个仓库的网页（从远程地址推出来）。零值表示没有远程，或远程不是网页能开的地址（本地路径、file://）。
 type Web struct {
 	Kind WebKind

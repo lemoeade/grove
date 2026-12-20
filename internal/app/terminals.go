@@ -158,9 +158,6 @@ func (p *TermPane) shellDir() string {
 // Started 是这一格的 shell 启动过（懒启动之前为假）。
 func (p *TermPane) Started() bool { return p.gen.Count() > 0 }
 
-// Gen 是这一格第几次启动：界面拿它和 ID 一起当终端视图的 key，重新启动就换一个视图。
-func (p *TermPane) Gen() int { return p.gen.Count() }
-
 // TermFind 是一格终端上的查找条。
 type TermFind struct {
 	Open bool

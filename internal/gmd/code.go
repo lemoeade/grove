@@ -28,9 +28,6 @@ type CodeBlockView struct {
 // binding, it follows the block as it changes.
 func (b *CodeBlockView) Code() string { return b.cs.text.Get() }
 
-// Index is the block's in the Document, as it is now.
-func (b *CodeBlockView) Index() int { return b.r.i }
-
 // codeState is what a view keeps of a code block: the tokens of its lines
 // and the spans of its chunks of lines, to highlight only what changed.
 type codeState struct {

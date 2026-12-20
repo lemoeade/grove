@@ -21,9 +21,6 @@ func NewEditor() *Diff {
 	return d
 }
 
-// Plain 是单栏的文件编辑器（NewEditor 建的）。
-func (d *diffLayer) Plain() bool { return d.plain }
-
 // SetText 换上内容（单栏编辑器用）：key 和上次一样就什么都不做（拿缓冲区的版本号当 key），返回内容变了没有。
 // 光标、选中的字、折叠、滚动都留着（夹到新的行里）。
 func (d *Diff) SetText(key any, load func() []string, lang *editor.Language) bool {
