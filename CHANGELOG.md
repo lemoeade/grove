@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Language server edits (rename, code actions, formatting) whose new text ends a line with a lone CR, which the LSP
+  specification counts as a line break, now break the line there; the CR used to be dropped, joining the two lines.
 - Open tabs, expanded folders and the current repository are saved while you work (at most every 2 seconds, and only
   when something changed), so reopening after a crash, a force quit or a power cut brings back what you had. Closing a
   tab, expanding a folder and switching repositories used to be written only when the window closed.

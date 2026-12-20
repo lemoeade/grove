@@ -377,13 +377,10 @@ func checkEdits(es []lsp.Edit, n int) error {
 	return nil
 }
 
-// normalizeEditText 把编辑的新文本里的换行统一成目标换行：CRLF 文件保住 \r\n，LF 文件和开着的缓冲区去掉 \r。
+// normalizeEditText 把编辑的新文本里的换行统一成目标换行：\r\n、单独的 \r、\n 都算换行（LSP 规定的三种，同编辑器），
+// CRLF 文件写成 \r\n，LF 文件和开着的缓冲区写成 \n。
 func normalizeEditText(s string, crlf bool) string {
-	if !strings.ContainsAny(s, "\r\n") {
-		return s
-	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
-	s = strings.ReplaceAll(s, "\r", "")
+	s = textenc.LF(s)
 	if crlf {
 		s = strings.ReplaceAll(s, "\n", "\r\n")
 	}
