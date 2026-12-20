@@ -500,38 +500,61 @@ func (s *selector) match(e Element, budget *int) bool {
 		*budget--
 		return false
 	}
-	return s.matchAt(len(s.parts)-1, e, budget)
+	return s.matchAt(len(s.parts)-1, e, budget) == matched
 }
 
-func (s *selector) matchAt(i int, e Element, budget *int) bool {
+// matchResult 是一个元素对着选择器前几段试出来的。不中分三种：只是这个元素不中；它的兄弟哪个都不会中；
+// 兄弟、祖先哪个都不会中。后两种是组合符那一圈试到头的结论，外面那一圈拿到了就不用换一个元素再试一遍：
+// 一串后代组合符、最左边一段找不到时，不这样分就是把中间各段的祖先一种一种配着试，层数的段数次方。
+type matchResult uint8
+
+const (
+	matched matchResult = iota
+	failsHere
+	failsSiblings
+	failsAll
+)
+
+func (s *selector) matchAt(i int, e Element, budget *int) matchResult {
 	*budget--
-	if *budget < 0 || !s.parts[i].match(e, budget) {
-		return false
+	if *budget < 0 {
+		return failsAll
+	}
+	if !s.parts[i].match(e, budget) {
+		return failsHere
 	}
 	if i == 0 {
-		return true
+		return matched
 	}
 	switch s.combs[i-1] {
 	case '>':
 		p := e.Parent()
-		return p != nil && s.matchAt(i-1, p, budget)
+		if p == nil {
+			return failsAll
+		}
+		return s.matchAt(i-1, p, budget)
 	case '+':
 		q := e.Prev()
-		return q != nil && s.matchAt(i-1, q, budget)
+		if q == nil {
+			return failsSiblings
+		}
+		return s.matchAt(i-1, q, budget)
 	case '~':
-		return s.matchAny(i-1, e, Element.Prev, budget)
+		// 前面的兄弟都试过了：再往前的兄弟，它前面的只会更少
+		for q := e.Prev(); q != nil && *budget > 0; q = q.Prev() {
+			if r := s.matchAt(i-1, q, budget); r != failsHere {
+				return r
+			}
+		}
+		return failsSiblings
 	}
-	return s.matchAny(i-1, e, Element.Parent, budget)
-}
-
-// matchAny 看从 e 起一步步 step 过去，有没有哪个中前 i+1 段。
-func (s *selector) matchAny(i int, e Element, step func(Element) Element, budget *int) bool {
-	for q := step(e); q != nil && *budget > 0; q = step(q) {
-		if s.matchAt(i, q, budget) {
-			return true
+	// 祖先都试过了：再往上的祖先，它上面的只会更少。中间哪个祖先的兄弟都不中的，换一个祖先兄弟就不一样了，接着试
+	for p := e.Parent(); p != nil && *budget > 0; p = p.Parent() {
+		if r := s.matchAt(i-1, p, budget); r == matched || r == failsAll {
+			return r
 		}
 	}
-	return false
+	return failsAll
 }
 
 func (c *compound) match(e Element, budget *int) bool {

@@ -875,6 +875,67 @@ func TestDeepDescendantBudget(t *testing.T) {
 	}
 }
 
+// 后代组合符的那一圈祖先试完了都不中，再往上换哪个祖先起头也不会中（上面的祖先只会更少）：直接算不中，不把中间各段
+// 的祖先一种一种配着试。原来最左边一段找不到的 "x div div div div div div p" 对着三十层 <div> 里的 <p> 要试满
+// matchBudget 步（一千个这样的 <p> 算一遍样式要半秒），步数用完以后这个元素后面的规则也跟着不中。
+// 兄弟组合符的那一圈也一样；该中的照旧中。
+func TestCombinatorFailsOnce(t *testing.T) {
+	leaf := el("p", "")
+	n := leaf
+	for range 40 {
+		n = el("div", "", n)
+	}
+	el("section", "", n)
+	steps := func(src string, want bool) int {
+		t.Helper()
+		sel, ok := parseSelector(src)
+		if !ok {
+			t.Fatalf("%s 读不出", src)
+		}
+		calls, budget := 0, matchBudget
+		if got := sel.match(countEl{leaf, &calls}, &budget); got != want {
+			t.Errorf("%s：%v，要 %v", src, got, want)
+		}
+		return calls
+	}
+	for _, c := range []struct {
+		sel  string
+		want bool
+	}{
+		{"x div div div div div div p", false},
+		{"x > div div div div div div p", false},
+		{"section + div div div div div div p", false},
+		{"x ~ div div div div div div p", false},
+		{"section div div div div div div p", true},
+		{"section > div div div div div div p", true},
+		{"section > div > div div div div div > p", true},
+		{"div div > section div p", false},
+	} {
+		if n := steps(c.sel, c.want); n > 1000 {
+			t.Errorf("%s：试了 %d 步", c.sel, n)
+		}
+	}
+	sh := ParseSheet("x div div div div div div p { color: red } p { color: blue }")
+	if got := styleOf(sh, leaf, "").Get("color"); got != "blue" {
+		t.Errorf("前面一条不中的规则把步数用完了，后面的 p { color: blue } 没算上：color = %q", got)
+	}
+
+	// 兄弟：h1 ~ a ~ a ~ a ~ p，前面没有 h1
+	kids := []*node{el("h2", "")}
+	for range 60 {
+		kids = append(kids, el("a", ""))
+	}
+	last := el("p", "")
+	el("div", "", append(kids, last)...)
+	leaf = last
+	if n := steps("h1 ~ a ~ a ~ a ~ a ~ a ~ p", false); n > 1000 {
+		t.Errorf("h1 ~ a ~ a ~ a ~ a ~ a ~ p：试了 %d 步", n)
+	}
+	steps("h2 ~ a ~ a ~ a ~ a ~ a ~ p", true)
+	steps("h2 + a ~ a ~ a + p", true)
+	steps("h2 + a + p", false)
+}
+
 // countEl 包一个元素，数 Tag() 调了几次（每试一个带标签的复合选择器调一次）。
 type countEl struct {
 	n *node
