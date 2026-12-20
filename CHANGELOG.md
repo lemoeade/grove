@@ -59,6 +59,10 @@ What changed in each version, newest first.
   with a slash in its name (`feature/x`), a `git push` or `git fetch` moving a remote branch, switching branches in a
   linked worktree, and adding a remote or setting an upstream branch. Grove used to keep showing the old branches,
   history, worktrees and remotes until the next Git change it did notice.
+- Editors and diffs: a drag that was under way when its tab was switched away or replaced (selecting text or lines,
+  dragging a scrollbar, the minimap or the divider of a side-by-side diff) ends there. Back on the tab, moving the
+  pointer with no button held used to keep changing the selection, the scroll position or the divider until the next
+  click.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,

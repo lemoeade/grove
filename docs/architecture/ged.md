@@ -98,8 +98,10 @@ change bars, squiggles, inline notes), `editor.go` (`NewEditor`), `theme.go` (`T
 
 `ged.View(d, style)` builds the element once. `style` returns the current `ged.Style`, re-queried whenever a signal it
 reads changes or `Diff.Refresh` is called (after input, timers, or external changes via `gedEdView` / `gedDiffView`,
-coalesced to one settle/repaint per event). On the UI side, static colors/callbacks are built once and reactive app
-state is read as a comparable `edState` / `diffState` per beat so unrelated beats skip refreshing:
+coalesced to one settle/repaint per event). The `Diff` outlives its element (one per tab, remounted on every tab
+switch), so `View` first drops what belonged to the previous element: a press still in progress (`unhook`; mygo sends
+no release to a removed element). On the UI side, static colors/callbacks are built once and reactive app state is
+read as a comparable `edState` / `diffState` per beat so unrelated beats skip refreshing:
 
 - `gedStyleBase` (`ui/gedview.go`): shared code theme (`fullCodeTheme`), editor font, fold-bar text.
 - `gedStyle` (`ui/gedview.go`, `ui/diffstyle.go`): diff backgrounds (`diffAddedLine` / `diffDeletedLine` / `diffTint`,

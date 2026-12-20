@@ -53,6 +53,7 @@ func View(d *Diff, style func() Style) wui.Element {
 			m.dropText = false // 松开的那下给了别处
 			d.Refresh()
 		})
+	d.unhook() // 不放在 gone 里：原地重建时新的先建、旧的后收，那时 d.m 已经不是旧的了
 	d.m = m
 	wui.OnCleanup(m.gone)
 	m.glide = wui.OnFrame(func(wui.Frame) bool {
@@ -94,6 +95,14 @@ func (m *mount) gone() {
 	if m.d.m == m {
 		m.d.m = nil
 	}
+}
+
+// unhook 收掉跟着上一个元素走的东西，View 换一个元素挂上时叫（Diff 留着，卸下再挂上、原地重建都接着用）。
+// 正按着的那一下（拖着选字、选行，拖着滚动条、小地图、中间那道线）：按着的元素没了，mygo 不再给它松开，也不给取消；
+// 留着的话再挂上以后没按着键，指针一动选择、滚到哪、两边的宽度还跟着走。
+func (d *Diff) unhook() {
+	d.selecting, d.picking = false, false
+	d.vp.drag, d.vp.hdrag, d.split.drag, d.mm.drag = false, 0, false, false
 }
 
 // bars 是压在视图上面的两条：查找条、改动上那排按钮。开关、换一处由信号定，位置由 Place 摆。

@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -582,5 +583,122 @@ func TestHoverClearedOffEditor(t *testing.T) {
 	tt.Frame()
 	if d.sticky.hover != (stickyHit{}) || d.fold.hover {
 		t.Errorf("未悬停时未清状态：sticky.hover=%+v fold.hover=%v", d.sticky.hover, d.fold.hover)
+	}
+}
+
+// 按着的时候视图没了（卸下再挂上，或原地重建：界面那边换页签就是原地重建）：mygo 不给没了的元素松开，再挂上以后不算按着——
+// 指针一动，选的字、选的行、滚到哪、两边的宽都不该跟着变。
+func TestMountPressEndsWithElement(t *testing.T) {
+	th := DefaultTheme(wui.LightTheme())
+	lines := make([]string, 300)
+	for i := range lines {
+		lines[i] = "line " + strconv.Itoa(i) + strings.Repeat(" long", 60)
+	}
+	old := slices.Clone(lines)
+	for i := 0; i < len(old); i += 5 { // 隔几行改一行：没有折起来的，够高、能滚
+		old[i] += " was"
+	}
+	type held struct {
+		sel   selection
+		y, at float32
+		x     [2]float32
+		picks int
+	}
+	type drag struct {
+		name  string
+		press wui.Point   // 按在这（不松开）
+		pull  wui.Point   // 按着挪到这（零值不挪）
+		on    func() bool // 正拖着
+		to    wui.Point   // 再挂上以后指针挪到这
+	}
+	for _, inPlace := range []bool{false, true} {
+		for _, plain := range []bool{true, false} {
+			how := "卸下再挂上"
+			if inPlace {
+				how = "原地重建"
+			}
+			b := text.NewBuffer(strings.Join(lines, "\n"))
+			d, picks := NewDiff(), 0
+			if plain {
+				d = NewEditor()
+			}
+			st := func() Style {
+				s := Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Minimap: true,
+					Lines:    func() (int, int, int, bool) { return 0, 0, 0, false },
+					SetLines: func(int, int, int, bool) { picks++ }}
+				if plain {
+					d.SetBuffer(b, nil)
+					s.Buf = b
+				} else {
+					d.Set(1, func() ([]string, []string) { return old, lines }, nil)
+				}
+				return s
+			}
+			shown, gen := wui.NewSignal(true), wui.NewSignal(0)
+			tt := &tester{wui.NewTester(func() {
+				wui.Column().Style(style.Width(800), style.Height(400)).Children(func() {
+					if inPlace {
+						wui.DynamicOn(gen.Get, func(int) { View(d, st) })
+					} else {
+						wui.Show(shown, func() { View(d, st) })
+					}
+				})
+			}, 800, 400), d}
+			tt.Frame()
+			tt.Frame()
+			g := d.geomNow(&d.style)
+			hb := d.vp.hbar(g, 1)
+			hx, hn := hb.Thumb()
+			hy := g.h - hbarW/2
+			drags := []drag{
+				{"竖滚动条", wui.Point{X: g.ruler.X + 3, Y: 5}, wui.Point{}, func() bool { return d.vp.drag }, wui.Point{X: g.ruler.X + 3, Y: 300}},
+				{"横滚动条", wui.Point{X: hx + hn/2, Y: hy}, wui.Point{}, func() bool { return d.vp.hdrag != 0 }, wui.Point{X: hx + hn/2 + 200, Y: hy}},
+				{"选行", wui.Point{X: d.LineX(1) - 8, Y: d.lh * 1.5}, wui.Point{}, func() bool { return d.picking }, wui.Point{X: d.LineX(1) - 8, Y: d.lh * 8.5}},
+			}
+			if plain {
+				how += "，单栏"
+				drags = append(drags,
+					drag{"小地图", wui.Point{X: g.mm.X + 5, Y: 5}, wui.Point{}, func() bool { return d.mm.drag }, wui.Point{X: g.mm.X + 5, Y: 300}},
+					drag{"选字", charAt(t, d, 2, 3), charAt(t, d, 4, 6), func() bool { return d.selecting }, charAt(t, d, 10, 2)})
+			} else {
+				how += "，并排"
+				drags = append(drags,
+					drag{"中间那道线", wui.Point{X: g.paneW[0], Y: 200}, wui.Point{}, func() bool { return d.split.drag }, wui.Point{X: 200, Y: 200}})
+			}
+			for _, c := range drags {
+				tt.Press(c.press, 0)
+				if c.pull != (wui.Point{}) {
+					tt.MoveTo(c.pull)
+				}
+				if !c.on() {
+					t.Fatalf("%s：按在 %v 上没开始拖%s", how, c.press, c.name)
+				}
+				was := d.m
+				if inPlace {
+					gen.Update(func(n int) int { return n + 1 })
+					tt.Tester.Frame()
+					tt.Release(c.press) // 松开时元素已经换了一个
+				} else {
+					shown.Set(false)
+					tt.Tester.Frame()
+					tt.Release(c.press) // 松开时没挂着
+					shown.Set(true)
+				}
+				tt.Frame()
+				tt.Frame()
+				if d.m == nil || d.m == was {
+					t.Fatalf("%s：没换一个元素挂上", how)
+				}
+				if c.on() {
+					t.Errorf("%s：元素没了以后还算拖着%s", how, c.name)
+				}
+				before := held{d.sel, d.ScrollY, d.split.at, d.scrollX, picks}
+				tt.MoveTo(c.to)
+				if after := (held{d.sel, d.ScrollY, d.split.at, d.scrollX, picks}); after != before {
+					t.Errorf("%s：拖着%s时元素没了，再挂上以后没按着，指针一动 %+v → %+v", how, c.name, before, after)
+				}
+				tt.ClickAt(wui.Point{X: 300, Y: 100}) // 没修好时靠这一下松开，下一种照样测
+			}
+		}
 	}
 }

@@ -114,6 +114,12 @@ traps:
   drags also carry filenames as `Text`. Editor and terminal `DataDrop` therefore accept `FileList` too. `terminal.View`
   has its own `OnFileDrop` (backslash-escaped); Grove intercepts on an outer frame (`ShellFiles` single-quotes) and uses
   `ExitedDrop` on exited panes so dropped files open in the window rather than writing into a dead pane.
+- An element removed while it is pressed gets neither `PointerUp` nor `PointerCancel` (mygo just forgets the press),
+  and the release goes to whatever is under the pointer then. State that outlives the element must not wait for the
+  release: a `ged.Diff` is kept per tab while its element is rebuilt on every tab switch, so `ged.View` ends any press
+  left over from the previous element (`unhook` in `ged/mount.go`: selecting, line picking, scrollbar, minimap and
+  divider drags). It does so in `View`, not in the old element's cleanup: a `DynamicOn` rebuild builds the new content
+  before it cleans up the old.
 - `Disabled(true)` removes buttons from Tab order; grayed buttons that keep Tab order and tooltips stay enabled, draw
   with `toolOff`, and no-op in `OnClick` (keeping `OnClick` also stops clicks bubbling to a collapsible section header).
 
