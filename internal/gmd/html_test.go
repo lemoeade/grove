@@ -400,8 +400,8 @@ func TestHTMLStyleCommentsUnescapeAndTableOverlap(t *testing.T) {
 		t.Errorf("unescapeCSS 应剥离 NUL：得到 %q", got)
 	}
 
-	// planTable：第 0 行第 1 列 rowspan=2，第 1 行 colspan=2 必须跳到第 2 列，不能压在第 1 列上
-	p := planOf(t, `<table><tr><td>A</td><td rowspan="2">B</td><td>C</td></tr><tr><td colspan="2">D</td></tr></table>`)
+	// placeTable：第 0 行第 1 列 rowspan=2，第 1 行 colspan=2 必须跳到第 2 列，不能压在第 1 列上
+	p := placeTable(tableOf(t, `<table><tr><td>A</td><td rowspan="2">B</td><td>C</td></tr><tr><td colspan="2">D</td></tr></table>`))
 	if len(p.cells) != 4 {
 		t.Fatalf("cells = %d", len(p.cells))
 	}

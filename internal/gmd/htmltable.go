@@ -122,23 +122,37 @@ type tableCell struct {
 	row, col, cols, span int // 行、列从 0 数；cols、span 是跨几列、几行
 }
 
-// planTable 照 HTML 的表格算法排：一行一行放，每格放在这一行里第一个没被上面的 rowspan 占着的列，
+// planTable 排一张表：照 HTML 的表格算法摆格子（placeTable），并掉空的行和列（pack），再套上 Grid 的上限（capCols）。
+func planTable(h *hnode) *tablePlan {
+	p := placeTable(h)
+	p.pack()
+	if p.capCols() {
+		p.pack() // 去掉了格子，又可能空出行和列来
+	}
+	return p
+}
+
+// 摆格子时列数先放宽（并掉空列以后才是 Grid 的列）：最多 maxPlacedCols 列，行数 × 列数不超过 maxPlacedCells
+// （每格要看它跨的每一列被没被上面占着），放不下的格子不画。
+const (
+	maxPlacedCols  = 1 << 16
+	maxPlacedCells = 1 << 24
+)
+
+// placeTable 照 HTML 的表格算法摆：一行一行放，每格放在这一行里第一个没被上面的 rowspan 占着的列，
 // 跨 colspan 列、rowspan 行（0 是到最后一行）；格子都给明确的行和列，不让 Grid 自己往下排
 // （那样参差的行会接在上一行后面，rowspan 也不算）。
-//
-// 行数 × 列数不超过 maxTableCells：行多的表列数的上限跟着降，超出的格子不画（Grid 排明确位置的格子要一张
-// 行 × 列的占位表；三万行、每行 colspan="1000" 就是三千万格）。
-func planTable(h *hnode) *tablePlan {
+func placeTable(h *hnode) *tablePlan {
 	p := &tablePlan{}
 	p.addRows(h.kids)
 	p.rows = p.rows[:min(len(p.rows), maxTableRows)]
 	if len(p.rows) == 0 {
 		return p
 	}
-	maxCols := min(css.MaxTracks, max(1, maxTableCells/len(p.rows)))
+	maxCols := min(maxPlacedCols, max(1, maxPlacedCells/len(p.rows)))
 	// until[列]：这一列被上面跨下来的格子占到第几行（不含）。跨行的格子只往下占，行又是从上往下排的，
-	// 所以每列记一个数就够，不用行 × 列的表。
-	until := make([]int, maxCols)
+	// 所以每列记一个数就够，不用行 × 列的表。用到哪一列长到哪一列。
+	var until []int
 	for ri, row := range p.rows {
 		c := 0
 		for _, cell := range row.kids {
@@ -148,7 +162,7 @@ func planTable(h *hnode) *tablePlan {
 			// 往右找连着的 n 列，都没被上面的 rowspan 占着
 			n := 0
 			for want := colspan(cell); n < min(want, maxCols-c); n++ {
-				if until[c+n] > ri {
+				if c+n < len(until) && until[c+n] > ri {
 					c += n + 1
 					n = -1
 				}
@@ -160,6 +174,9 @@ func planTable(h *hnode) *tablePlan {
 			if span == 0 || ri+span > len(p.rows) {
 				span = len(p.rows) - ri
 			}
+			if c+n > len(until) {
+				until = append(until, make([]int, c+n-len(until))...)
+			}
 			for k := range n {
 				until[c+k] = ri + span
 			}
@@ -169,6 +186,59 @@ func planTable(h *hnode) *tablePlan {
 		}
 	}
 	return p
+}
+
+// pack 并掉没有格子从它开始的列和行，跨过它们的格子少跨几条。<td colspan="1000"> 在三列的表里是"跨到头"的写法：
+// 多出来的 997 列里什么都没有，浏览器里不占宽度，空的 <tr>、被上面的 rowspan 占满的行也一样，并掉以后画出来一样。
+// 留着就贵了：Grid 给跨着空轨道的格子分大小，一张表下来是 格子数 × 轨道数² 的事，两千行、每行一个
+// colspan="1000" 要排十几秒，一格 rowspan="0" 跨三万行也是。
+func (p *tablePlan) pack() {
+	// colsLeft[i]、rowsAbove[i] 是第 i 列左边、第 i 行上面留下几条：有格子从那里开始的才留
+	colsLeft, rowsAbove := make([]int, p.cols+1), make([]int, len(p.rows)+1)
+	for _, c := range p.cells {
+		colsLeft[c.col+1], rowsAbove[c.row+1] = 1, 1
+	}
+	for i := range p.cols {
+		colsLeft[i+1] += colsLeft[i]
+	}
+	for i := range p.rows {
+		rowsAbove[i+1] += rowsAbove[i]
+	}
+	if colsLeft[p.cols] == p.cols && rowsAbove[len(p.rows)] == len(p.rows) {
+		return
+	}
+	for i := range p.cells {
+		c := &p.cells[i]
+		c.cols, c.col = colsLeft[c.col+c.cols]-colsLeft[c.col], colsLeft[c.col]
+		c.span, c.row = rowsAbove[c.row+c.span]-rowsAbove[c.row], rowsAbove[c.row]
+	}
+	p.cols = colsLeft[p.cols]
+	rows := p.rows[:0]
+	for i, row := range p.rows {
+		if rowsAbove[i+1] > rowsAbove[i] {
+			rows = append(rows, row)
+		}
+	}
+	p.rows = rows
+}
+
+// capCols 套上 Grid 的上限：列数不超过 css.MaxTracks，行数 × 列数不超过 maxTableCells（Grid 排明确位置的格子要一张
+// 行 × 列的占位表），所以行多的表列数的上限跟着降。超出的格子不画，跨出去的截短；去掉了格子返回 true。
+func (p *tablePlan) capCols() bool {
+	limit := min(css.MaxTracks, max(1, maxTableCells/max(1, len(p.rows))))
+	if p.cols <= limit {
+		return false
+	}
+	cells := p.cells[:0]
+	for _, c := range p.cells {
+		if c.col < limit {
+			c.cols = min(c.cols, limit-c.col)
+			cells = append(cells, c)
+		}
+	}
+	dropped := len(cells) < len(p.cells)
+	p.cells, p.cols = cells, limit
+	return dropped
 }
 
 // addRows 收 list 里的行（连同 <thead>、<tbody> 里的）和标题。

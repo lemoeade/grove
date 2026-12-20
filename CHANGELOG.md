@@ -116,7 +116,9 @@ What changed in each version, newest first.
     lines, HTML table cells with custom `display`, containers following other HTML, SVGs with long license comments,
     repeated heading links (`#added-1`), locked side-preview heading links, document-scoped TeX macros, inline math on
     theme change, large diagrams flashing to source or timing out, copying the last code block, Copy as Markdown for
-    front matter and collapsed `<details>`, and freeing memory when closing previews with large embedded images.
+    front matter and collapsed `<details>`, and freeing memory when closing previews with large embedded images. An HTML
+    table whose cells span far more rows or columns than it has (`colspan="1000"` on every row, `rowspan="0"` over
+    thousands of rows) no longer freezes the preview for many seconds.
   - Terminals and tasks: background terminals with long scrollbacks reconnect immediately; broken connections, timeouts
     and FD exhaustion no longer lose shells; reopening restores up to 200 terminal tabs per repository; tasks detect
     quiet `just` recipes, multi-target Makefile rules and BOM-prefixed `package.json`; BOM-prefixed settings files

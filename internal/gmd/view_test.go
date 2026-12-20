@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/lemoeade/grove/internal/css"
-	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // show 在一个 w×h 的无头窗口里画 src，返回 Tester。
@@ -402,6 +401,12 @@ func TestHTMLTableRows(t *testing.T) {
 // planOf 排出 src 里第一张表的格子。
 func planOf(t *testing.T, src string) *tablePlan {
 	t.Helper()
+	return planTable(tableOf(t, src))
+}
+
+// tableOf 是 src 里第一张表。
+func tableOf(t *testing.T, src string) *hnode {
+	t.Helper()
 	st := newState()
 	st.o = &Options{}
 	st.th.FontSize = 16
@@ -421,10 +426,10 @@ func planOf(t *testing.T, src string) *tablePlan {
 	if table == nil {
 		t.Fatal("没有 table")
 	}
-	return planTable(table)
+	return table
 }
 
-// 排表格每列只记“被上面的格子占到第几行”：排出来的位置要和用二维占位表排的一模一样，
+// 摆格子（placeTable，还没并空行空列）每列只记“被上面的格子占到第几行”：摆出来的位置要和用二维占位表摆的一模一样，
 // 且任何跨行跨列的格子之间都不会重叠（跨行跨列、rowspan="0"、参差的行）。
 func TestHTMLTablePlan(t *testing.T) {
 	type pos struct{ row, col, cols, span int }
@@ -499,7 +504,7 @@ func TestHTMLTablePlan(t *testing.T) {
 		tables = append(tables, b.String())
 	}
 	for _, src := range tables {
-		p := planOf(t, src)
+		p := placeTable(tableOf(t, src))
 		var got []pos
 		for _, c := range p.cells {
 			got = append(got, pos{c.row, c.col, c.cols, c.span})
@@ -510,34 +515,79 @@ func TestHTMLTablePlan(t *testing.T) {
 	}
 }
 
-// 行数 × 列数不超过 maxTableCells：三万行、每行一个 colspan="1000" 的格子，Grid 要建三千万格的占位表；
-// 列数的上限跟着行数降，行都还在。小表不受影响。
+// 没有格子从它开始的行和列不占 Grid 的轨道，跨过它们的格子少跨几条：colspan="1000" 写"跨到头"的表还是它真有的那几列，
+// 空的 <tr>、被上面的 rowspan 占满的行不算行。中间有别的行的格子开始的列留着。
+func TestHTMLTablePack(t *testing.T) {
+	type pos struct{ row, col, cols, span int }
+	for _, tc := range []struct {
+		src        string
+		rows, cols int
+		want       []pos
+	}{
+		{`<table><tr><td>a</td><td>b</td><td>c</td></tr><tr><td colspan="1000">d</td></tr></table>`, 2, 3,
+			[]pos{{0, 0, 1, 1}, {0, 1, 1, 1}, {0, 2, 1, 1}, {1, 0, 3, 1}}},
+		{`<table><tr><td colspan="1000">a</td><td>b</td></tr><tr><td>c</td></tr></table>`, 2, 2,
+			[]pos{{0, 0, 1, 1}, {0, 1, 1, 1}, {1, 0, 1, 1}}},
+		{`<table><tr><td>a</td><td colspan="5">b</td><td>c</td></tr><tr><td colspan="3">d</td><td>e</td></tr></table>`, 2, 4,
+			[]pos{{0, 0, 1, 1}, {0, 1, 2, 1}, {0, 3, 1, 1}, {1, 0, 2, 1}, {1, 2, 1, 1}}},
+		{`<table><tr><td rowspan="3">a</td><td>b</td></tr><tr></tr><tr><td>c</td></tr></table>`, 2, 2,
+			[]pos{{0, 0, 1, 2}, {0, 1, 1, 1}, {1, 1, 1, 1}}},
+		{`<table><tr><td rowspan="0" colspan="7">a</td></tr><tr></tr><tr><td>b</td></tr></table>`, 2, 2,
+			[]pos{{0, 0, 1, 2}, {1, 1, 1, 1}}},
+		{`<table><tr></tr></table>`, 0, 0, nil},
+	} {
+		p := planOf(t, tc.src)
+		var got []pos
+		for _, c := range p.cells {
+			got = append(got, pos{c.row, c.col, c.cols, c.span})
+		}
+		if len(p.rows) != tc.rows || p.cols != tc.cols || !slices.Equal(got, tc.want) {
+			t.Errorf("%s\n排成 %d 行 %d 列 %v\n该是   %d 行 %d 列 %v", tc.src, len(p.rows), p.cols, got, tc.rows, tc.cols, tc.want)
+		}
+	}
+	// 画出来：宽格子后面的那一格还在它右边，下一行的在它下面
+	tt := show(t, `<table><tr><td colspan="1000">宽格子</td><td>右边</td></tr><tr><td>下面</td></tr></table>`, nil, testW, 400, false)
+	wide, right, below := find(t, tt, "宽格子"), find(t, tt, "右边"), find(t, tt, "下面")
+	if right.X <= wide.X || abs(right.Y-wide.Y) > 1 || abs(below.X-wide.X) > 1 || below.Y <= wide.Y {
+		t.Errorf("宽格子 %+v 右边 %+v 下面 %+v", wide, right, below)
+	}
+}
+
+// 行数 × 列数不超过 maxTableCells：列数的上限跟着行数降，超出的格子不画、跨出去的截短（Grid 要建行 × 列的占位表）。
+// 小表不受影响。最多画 maxTableRows 行；三万行、每行一个 colspan="1000" 的格子的表画得出来（原来要排二十秒）。
 func TestHTMLTableCellsCap(t *testing.T) {
+	limit := maxTableCells / maxTableRows
+	p := &tablePlan{rows: make([]*hnode, maxTableRows), cols: 100}
+	for r := range p.rows {
+		p.cells = append(p.cells, tableCell{row: r, col: 0, cols: 1, span: 1},
+			tableCell{row: r, col: limit - 4, cols: 30, span: 1}, tableCell{row: r, col: limit, cols: 60, span: 1})
+	}
+	if !p.capCols() || p.cols != limit || len(p.cells) != 2*maxTableRows {
+		t.Fatalf("%d 行 × %d 列、%d 格，要 %d 列、%d 格", len(p.rows), p.cols, len(p.cells), limit, 2*maxTableRows)
+	}
+	for _, c := range p.cells {
+		if c.cols < 1 || c.col+c.cols > p.cols {
+			t.Fatalf("格子 %+v 出了 %d 列", c, p.cols)
+		}
+	}
+	small := &tablePlan{rows: make([]*hnode, 2), cols: css.MaxTracks, cells: []tableCell{{col: css.MaxTracks - 1, cols: 1, span: 1}}}
+	if small.capCols() || small.cols != css.MaxTracks || len(small.cells) != 1 {
+		t.Errorf("两行的表列数不该降：%d 列 %d 格", small.cols, len(small.cells))
+	}
+
 	var b strings.Builder
 	b.WriteString(`<table><tr><td colspan="1000" rowspan="0">宽格子</td><td>右边</td></tr>`)
-	for range maxTableRows - 1 {
+	for range maxTableRows + 10 {
 		b.WriteString(`<tr><td colspan="1000" rowspan="2">x</td></tr>`)
 	}
 	b.WriteString("</table>")
 	src := b.String()
-	p := planOf(t, src)
-	if len(p.rows) != maxTableRows || p.cols == 0 || len(p.rows)*p.cols > maxTableCells {
-		t.Fatalf("%d 行 × %d 列，超过 %d 格", len(p.rows), p.cols, maxTableCells)
-	}
-	for _, c := range p.cells {
-		if c.col+c.cols > p.cols || c.row+c.span > len(p.rows) {
-			t.Fatalf("格子 %+v 出了 %d 行 × %d 列", c, len(p.rows), p.cols)
-		}
-	}
-	if small := planOf(t, `<table><tr><td colspan="1000">a</td><td>b</td></tr><tr><td>c</td></tr></table>`); small.cols != css.MaxTracks {
-		t.Errorf("两行的表列数不该降：%d 列", small.cols)
-	}
-
-	if testutil.Race {
-		return // -race 下画三万行要二十多秒
+	if p := planOf(t, src); len(p.rows) > maxTableRows || len(p.rows)*p.cols > maxTableCells || len(p.cells) == 0 {
+		t.Fatalf("%d 行 × %d 列、%d 格", len(p.rows), p.cols, len(p.cells))
 	}
 	tt := show(t, src+"\n\n正文。\n", nil, testW, 400, false)
 	find(t, tt, "宽格子")
+	find(t, tt, "正文。")
 }
 
 // 代码块没变就不重新分词、排字（空的也算没变）；主题变化和流式追加只重做该重做的几段。

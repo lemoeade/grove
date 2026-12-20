@@ -84,8 +84,12 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
      in `grid-template-columns`, `grid-column: span`; at most `css.MaxTracks` = 1000 tracks, no nested `repeat()`),
      tables (columns sized by content, `colspan` clamped to 1–1000 as in HTML, at most 1000 columns; cells placed on an
      occupancy grid as browsers do, so `rowspan` pushes later rows' cells right and `rowspan="0"` spans to the last row;
-     the `<caption>` takes the first grid row; at most 30,000 rows, and rows × columns is limited to `maxTableCells` (about a million), so a long
-     table gets fewer columns and cells past the limit aren't drawn), images (`imgSide`: a percentage `width` / `height`
+     the `<caption>` takes the first grid row. `planTable` works in three steps: `placeTable` places the cells on raw
+     columns; `pack` merges rows and columns in which no cell starts into their neighbor, so a `colspan="1000"` over two
+     real columns is a span of 2 and a `rowspan="0"` over 30,000 otherwise empty rows is a span of 1 (mygo's grid sizes
+     a span over empty tracks very slowly: 2,000 rows of `colspan="1000"` took 15 s, and the result looks the same);
+     `capCols` then limits what is left to 1000 columns, 30,000 rows and `maxTableCells` (about a million) rows ×
+     columns, so a long table with many real columns gets fewer of them and cells past the limit aren't drawn), images (`imgSide`: a percentage `width` / `height`
      resolves against the containing block, or is treated as auto when that has no definite size; a side given alone
      keeps the image's proportions; `Options.ImageError` maps failures to placeholder tooltips), `<picture>`
      (`<source media="prefers-color-scheme:...">` and `srcset`), image-only badge rows (centered wrap rows with
