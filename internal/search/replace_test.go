@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // replaceIn 在 data 里按 q 搜一次，再把所有的换成 repl。
@@ -44,6 +45,44 @@ func TestReplaceLiteral(t *testing.T) {
 		got, done, stale := replaceIn(t, c.q, c.data, c.repl)
 		if got != c.want || done != c.done || stale != 0 {
 			t.Errorf("%s：%q（%d 处，%d 处对不上），想要 %q（%d 处）", c.name, got, done, stale, c.want, c.done)
+		}
+	}
+}
+
+// 没打开的文件里换进去的换行用文件自己的那种（textenc.LineEnding）：换行都是一种的文件（\n、\r\n、单独的 \r）换完还是只有
+// 那一种，先换再改换行和先改换行再换一样（生成的文字上比）；混着的照多数行的，一样多按第一行的。
+func TestReplaceLineEnding(t *testing.T) {
+	m, err := Compile(Query{Text: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := testutil.BreakTexts(2000)
+	n := 0
+	for i, s := range texts {
+		lf, repl := textenc.LF(s), textenc.LF(texts[(i*7+3)%len(texts)])
+		for _, eol := range []string{"\n", "\r\n", "\r"} {
+			data := []byte(strings.ReplaceAll(lf, "\n", eol))
+			if !strings.Contains(lf, "\n") {
+				eol = "\n" // 只有一行的文件没有换行可照：repl 原样
+			}
+			out, done, stale := m.Replace(data, m.Find(data), repl)
+			want := strings.ReplaceAll(strings.ReplaceAll(lf, "a", repl), "\n", eol)
+			if string(out) != want || done != strings.Count(lf, "a") || stale != 0 {
+				t.Fatalf("%q 换成 %q：%q（%d 处，%d 处对不上），要 %q", data, repl, out, done, stale, want)
+			}
+			n++
+		}
+	}
+	t.Logf("比了 %d 个文件", n)
+	for _, c := range []struct{ data, want string }{
+		{"a\rb\r", "x\ry\rb\r"},                 // 只用 \r 的：以前插的是 \n，文件成了混着的
+		{"a\r\nb\nc\n", "x\ny\r\nb\nc\n"},       // 多数是 \n、也有 \r\n 的：以前有一处 \r\n 就都插 \r\n
+		{"a\nb\r\nc\r\n", "x\r\ny\nb\r\nc\r\n"}, // 多数是 \r\n
+		{"a\nb\r\n", "x\ny\nb\r\n"},             // 一样多，按第一行的
+	} {
+		data := []byte(c.data)
+		if out, _, _ := m.Replace(data, m.Find(data), "x\ny"); string(out) != c.want {
+			t.Errorf("%q：%q，要 %q", c.data, out, c.want)
 		}
 	}
 }

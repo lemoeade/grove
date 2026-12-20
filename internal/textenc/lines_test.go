@@ -46,3 +46,29 @@ func TestLF(t *testing.T) {
 	}
 	t.Logf("比了 %d 段", len(texts))
 }
+
+// LineEnding：多数行的换行；和第一行的一样多取第一行的，别的一样多按 \n、\r\n、\r 的先后（同编辑器缓冲区，
+// 生成的文字上的比对在 internal/text 的 TestBreaksLikeTextenc）。
+func TestLineEnding(t *testing.T) {
+	type raw []byte
+	for s, want := range map[string]string{
+		"": "\n", "abc": "\n", "a\nb": "\n", "a\r": "\r", "a\r\n": "\r\n", "\r\r\n": "\r", "\r\n\r": "\r\n",
+		"a\nb\r\n": "\n", "a\r\nb\n": "\r\n", "a\rb\nc\r\n": "\r", // 和第一行的一样多
+		"a\r\nb\r\nc\n": "\r\n", "a\nb\rc\r": "\r", "x\r\ny\rz\r": "\r",
+		"a\rb\nc\nd\r\ne\r\n": "\n", "a\nb\rc\rd\r\ne\r\n": "\r\n", "a\r\nb\nc\nd\re\r": "\n", // 第一行的少，另两种一样多
+	} {
+		if got := LineEnding(s); got != want {
+			t.Errorf("LineEnding(%q) = %q，要 %q", s, got, want)
+		}
+		if got := LineEnding([]byte(s)); got != want {
+			t.Errorf("LineEnding([]byte(%q)) = %q，要 %q", s, got, want)
+		}
+		if got := LineEnding(raw(s)); got != want {
+			t.Errorf("LineEnding(raw(%q)) = %q，要 %q", s, got, want)
+		}
+	}
+	crlf := []byte(strings.Repeat("一行\r\n", 1000))
+	if n := testing.AllocsPerRun(10, func() { LineEnding(crlf) }); n != 0 {
+		t.Errorf("LineEnding([]byte) 分配了 %v 次", n)
+	}
+}

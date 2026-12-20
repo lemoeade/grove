@@ -21,11 +21,14 @@ type Edit struct {
 // 每一处先核对还在原位：这一行的预览没变，这里还是一处匹配（字面的字一样、整词时两边不是字；正则从这里起还能匹配、长度一样）。
 // 对不上的（搜完之后文件改了）不换，算进 stale。正则的 repl 按 regexp.Expand 展开（$1、${name}、$$），字面的原样插进去；
 // 高级正则先把整个 data 配一遍再按起点核对（advHits），超时的话一处都不换；
-// data 用 \r\n 换行时 repl 里的 \n 换成 \r\n；没有 \r\n 的 data（编辑器缓冲区）里跨行的匹配按 BufLen 核对。
+// data 多数行用 \r\n 或 \r 换行时（textenc.LineEnding：这个文件用的换行，状态栏显示的那种）repl 里的换行（\n、\r\n）写成那一种，
+// 多数是 \n 的原样插进去；没有 \r\n 的 data（编辑器缓冲区）里跨行的匹配按 BufLen 核对。
 func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stale int) {
 	p := planner{Matcher: m, orig: data, data: m.breaks(data), repl: repl, crlf: bytes.Contains(data, []byte("\r\n"))}
-	if p.crlf {
-		p.repl = strings.ReplaceAll(strings.ReplaceAll(repl, "\r\n", "\n"), "\n", "\r\n")
+	if strings.Contains(repl, "\n") { // 没有换行的 repl 不用数 data 的换行（LineEnding 要把 data 看一遍）
+		if eol := textenc.LineEnding(data); eol != "\n" {
+			p.repl = strings.ReplaceAll(strings.ReplaceAll(repl, "\r\n", "\n"), "\n", eol)
+		}
 	}
 	if m.lit.text == nil {
 		p.norm = m.lf(p.data[textenc.BOMLen(data):])

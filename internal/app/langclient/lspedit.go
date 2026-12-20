@@ -308,7 +308,7 @@ func (lm Mod) planBuffer(f *refactorFile, d *docs.Doc, es []lsp.Edit) error {
 	f.d, f.buf, f.ver, f.n, f.es, f.old = d, d.Buf, d.Buf.Version(), len(es), es, txt
 	f.edits = make([]text.Edit, len(es))
 	for i, e := range es {
-		f.edits[i] = text.Edit{Start: e.Start, End: e.End, Text: normalizeEditText(e.NewText, false)}
+		f.edits[i] = text.Edit{Start: e.Start, End: e.End, Text: normalizeEditText(e.NewText, "\n")}
 	}
 	return nil
 }
@@ -377,25 +377,32 @@ func checkEdits(es []lsp.Edit, n int) error {
 	return nil
 }
 
-// normalizeEditText 把编辑的新文本里的换行统一成目标换行：\r\n、单独的 \r、\n 都算换行（LSP 规定的三种，同编辑器），
-// CRLF 文件写成 \r\n，LF 文件和开着的缓冲区写成 \n。
-func normalizeEditText(s string, crlf bool) string {
+// normalizeEditText 把编辑的新文本里的换行都写成 eol：\r\n、单独的 \r、\n 都算换行（LSP 规定的三种，同编辑器）。
+// 开着的缓冲区给 "\n"，没开着的文件给它多数行用的那种（applyEdits）。
+func normalizeEditText(s, eol string) string {
 	s = textenc.LF(s)
-	if crlf {
-		s = strings.ReplaceAll(s, "\n", "\r\n")
+	if eol != "\n" {
+		s = strings.ReplaceAll(s, "\n", eol)
 	}
 	return s
 }
 
-// applyEdits 把排好序、互不重叠的改动套到 text 上（按原文的换行风格规范新文本的换行）。
+// applyEdits 把排好序、互不重叠的改动套到 text 上：新文本里的换行写成 text 这个文件用的那种（textenc.LineEnding：
+// 多数行的，状态栏显示的那种；有新文本带换行才数，它要把 text 看一遍）。
 func applyEdits(text string, es []lsp.Edit) string {
-	crlf := strings.Contains(text, "\r\n")
 	var b strings.Builder
 	b.Grow(len(text))
-	at := 0
+	at, eol := 0, ""
 	for _, e := range es {
 		b.WriteString(text[at:e.Start])
-		b.WriteString(normalizeEditText(e.NewText, crlf))
+		nt := e.NewText
+		if strings.ContainsAny(nt, "\r\n") {
+			if eol == "" {
+				eol = textenc.LineEnding(text)
+			}
+			nt = normalizeEditText(nt, eol)
+		}
+		b.WriteString(nt)
 		at = e.End
 	}
 	b.WriteString(text[at:])

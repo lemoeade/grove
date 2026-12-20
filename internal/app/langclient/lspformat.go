@@ -81,7 +81,7 @@ func (lm Mod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, m
 			}
 			es := make([]text.Edit, len(res.Edits))
 			for i, e := range res.Edits {
-				es[i] = text.Edit{Start: e.Start, End: e.End, Text: normalizeEditText(e.NewText, false)}
+				es[i] = text.Edit{Start: e.Start, End: e.End, Text: normalizeEditText(e.NewText, "\n")}
 			}
 			buf.Edit(es...)
 			then(formatApplied, "")

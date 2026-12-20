@@ -322,6 +322,12 @@ App side (`app/search.go`): searching starts 150 ms after typing stops, and a ne
 
 `Matcher.Plan` (`internal/search`) first verifies that every match is still in place (the file may have just changed),
 then computes the edits; `$1` in regex replacements is expanded by `Expand`. A regular expression is checked at the match's position with the character before it still in view (`matchAt`), since `^`, `\b` and `\B` depend on it.
+Line breaks in the replacement (`\n`, `\r\n`) take the file's line ending (`textenc.LineEnding`: the one most of its
+lines have, which the status bar shows), so a CRLF file stays CRLF and a file that breaks lines with a lone `\r` gets
+`\r`; where most lines end in `\n` (and in a buffer) the replacement goes in as typed. In an open tab the buffer gives a
+new break the ending of the line it splits; the two are the same in any file whose lines end alike and can differ in a
+file with mixed endings. Whether the file has any `\r\n` still decides how a match's length is checked (`Span` on disk,
+`BufLen` in a buffer).
 
 `ReplaceMatches` in `app/replace.go`:
 

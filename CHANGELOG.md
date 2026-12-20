@@ -4,6 +4,11 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Line breaks that Replace All and language server edits put into files that aren't open take the file's line ending:
+  the one most of its lines have (the first line's on a tie), which is the one the status bar shows. A file that breaks
+  lines with a lone CR gets CR, where it used to get LF and became a file with mixed endings, and a file with mostly LF
+  lines and a few CRLF ones gets LF, where it used to get CRLF. Files whose lines all end in LF or all in CRLF are
+  written as before.
 - Language server edits (rename, code actions, formatting) whose new text ends a line with a lone CR, which the LSP
   specification counts as a line break, now break the line there; the CR used to be dropped, joining the two lines.
 - Open tabs, expanded folders and the current repository are saved while you work (at most every 2 seconds, and only
