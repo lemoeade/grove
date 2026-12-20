@@ -141,6 +141,9 @@ func (s *Store) Load(abs string) Index {
 	return x
 }
 
+// load 读目录 dir 的 index.json。Path 的键不是这个目录的，是挪到一半断了留下的（Rename 先把目录改到新路径的键下、
+// 再写索引，中间退出了、崩了）：这些条目归新路径，Path 当成没记（空的归来问的那个路径）。照旧当成撞了键的另一个文件，
+// 新路径读不到它们、也一条都记不进去，要等它们全过期。
 func (s *Store) load(dir string) (Index, error) {
 	var x Index
 	b, err := os.ReadFile(filepath.Join(dir, indexName))
@@ -148,6 +151,9 @@ func (s *Store) load(dir string) (Index, error) {
 		return x, err
 	}
 	err = json.Unmarshal(b, &x)
+	if x.Path != "" && Key(x.Path) != filepath.Base(dir) {
+		x.Path = ""
+	}
 	return x, err
 }
 
@@ -363,6 +369,7 @@ func (s *Store) Delete(abs string, t int64) error {
 		gone = append(gone, t)
 	}
 	x.Entries = slices.Delete(x.Entries, i, i+1)
+	x.Path = abs
 	return commit(dir, &x, gone)
 }
 

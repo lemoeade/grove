@@ -32,6 +32,10 @@ What changed in each version, newest first.
   beyond 100 levels is inserted as plain text.
 - The terminal background process caps a session at 4096 × 2048 cells. A request for a size like 100,000 × 100,000
   used to stall that session and the list of sessions.
+- Local history keeps recording a file whose history was being moved when Grove quit or crashed (a moment after
+  renaming or moving its folder). What the interrupted move left behind was taken for another file's history: the
+  file's timeline came up empty and none of its saves were recorded until those entries expired, 30 days later by
+  default. The entries now show up under the new path and new ones are added to them.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,

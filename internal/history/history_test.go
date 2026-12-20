@@ -27,6 +27,10 @@ func newStore(t *testing.T) (*Store, *clock) {
 	return s, c
 }
 
+// collideA、collideB 是键真撞上的两个路径（sha256 的前 6 个字节一样，离线穷举出来的）。碰撞保护只认这种：
+// Path 的键不是所在目录的，是挪到一半留下的（TestInterruptedRename）。
+const collideA, collideB = "/collide/15657216.go", "/collide/35604052.go"
+
 func whys(x Index) string {
 	var b []string
 	for _, e := range x.Entries {
@@ -280,6 +284,75 @@ func TestHistoryRename(t *testing.T) {
 	}
 }
 
+// TestInterruptedRename：Rename 先把目录改到新路径的键下、再写索引，中间退出了、崩了，留下的目录里 index.json 的 Path
+// 还是旧路径。它的条目归新路径：读得到、接着记、能再挪、能删，不当成撞了键的另一个文件（那样新路径一条也记不进去，
+// 要等这些条目全过期）；旧路径不列进"删掉的文件"（它的键下什么都没有，恢复不了）。
+func TestInterruptedRename(t *testing.T) {
+	torn := func(t *testing.T) (s *Store, c *clock, a, b string) {
+		s, c = newStore(t)
+		dir := t.TempDir()
+		a, b = filepath.Join(dir, "a.go"), filepath.Join(dir, "b.go")
+		for _, body := range []string{"a1", "a2"} {
+			s.Record(a, []byte(body), WhySave)
+			c.tick(time.Minute)
+		}
+		if err := os.Rename(s.dirOf(a), s.dirOf(b)); err != nil { // 断在 os.Rename 和写索引之间
+			t.Fatal(err)
+		}
+		return s, c, a, b
+	}
+	paths := func(s *Store) string {
+		var ps []string
+		for _, x := range s.All() {
+			ps = append(ps, filepath.Base(x.Path))
+		}
+		return strings.Join(ps, ",")
+	}
+
+	s, c, a, b := torn(t)
+	x := s.Load(b)
+	if whys(x) != "save,save" || x.Path != b {
+		t.Fatalf("新路径读到的：%q %q，要挪到一半的那两条", whys(x), x.Path)
+	}
+	for i, want := range []string{"a1", "a2"} {
+		if body, err := s.Content(b, x.Entries[i]); err != nil || string(body) != want {
+			t.Errorf("第 %d 条内容 %q %v，要 %q", i, body, err, want)
+		}
+	}
+	if got := paths(s); got != "" {
+		t.Errorf("还没接着记就列出了 %q：旧路径的键下什么都没有，列出来也恢复不了", got)
+	}
+	if len(s.Load(a).Entries) != 0 || len(s.Deleted()) != 0 {
+		t.Errorf("旧路径还有 %d 条，删掉的文件列了 %d 个", len(s.Load(a).Entries), len(s.Deleted()))
+	}
+	es, ok, err := s.Record(b, []byte("b1"), WhySave)
+	if err != nil || !ok || len(es) != 3 {
+		t.Fatalf("新路径接着记：%d 条 ok=%v err=%v", len(es), ok, err)
+	}
+	if got := paths(s); got != "b.go" {
+		t.Errorf("记过之后索引里的路径是 %q，要 b.go", got)
+	}
+	c.tick(time.Minute)
+	c2 := filepath.Join(filepath.Dir(b), "c.go")
+	if moved, err := s.Rename(b, c2); !moved || err != nil || whys(s.Load(c2)) != "save,save,save,rename" {
+		t.Errorf("再挪一次：moved=%v err=%v %q", moved, err, whys(s.Load(c2)))
+	}
+
+	// 没接着记就再挪、删一条、清掉：一样认得
+	s, c, _, b = torn(t)
+	c2 = filepath.Join(filepath.Dir(b), "c.go")
+	if moved, err := s.Rename(b, c2); !moved || err != nil || whys(s.Load(c2)) != "save,save,rename" {
+		t.Errorf("挪到一半的再挪：moved=%v err=%v %q", moved, err, whys(s.Load(c2)))
+	}
+	s, _, _, b = torn(t)
+	if err := s.Delete(b, s.Load(b).Entries[0].T); err != nil || whys(s.Load(b)) != "save" || paths(s) != "b.go" {
+		t.Errorf("删一条：%v，剩 %q，索引里的路径 %q", err, whys(s.Load(b)), paths(s))
+	}
+	if err := s.Clear(b); err != nil || len(s.Load(b).Entries) != 0 {
+		t.Errorf("清掉：%v，还剩 %d 条", err, len(s.Load(b).Entries))
+	}
+}
+
 // TestPruneLetsSavesThrough：Prune 一个目录拿一次锁，不从头拿到尾：清理走到一半（两个目录之间）记一条，不用等它走完。
 // 过期删、超总量删都是这样；目录的 Move、All 走遍目录时也一样。
 func TestPruneLetsSavesThrough(t *testing.T) {
@@ -422,11 +495,14 @@ func TestHistoryKept(t *testing.T) {
 	// 2. 48 位哈希碰撞保护：目录里 index.json 的 Path 是别的文件时，不能读、覆盖、清空或合并进去
 	t.Run("KeyCollisionGuard", func(t *testing.T) {
 		s, _ := newStore(t)
-		victim := filepath.Join(t.TempDir(), "victim.go")
+		victim := collideA
+		if Key(collideA) != Key(collideB) {
+			t.Fatalf("%s 和 %s 的键该一样：%s %s", collideA, collideB, Key(collideA), Key(collideB))
+		}
 		other := filepath.Join(t.TempDir(), "other.go")
 		dir := filepath.Join(s.Dir, Key(victim))
 		os.MkdirAll(dir, 0o700)
-		idx := Index{Path: "/some/completely/different/file.go", Entries: []Entry{{T: 1000, Size: 2, SHA: Sum([]byte("ok")), Why: WhySave}}}
+		idx := Index{Path: collideB, Entries: []Entry{{T: 1000, Size: 2, SHA: Sum([]byte("ok")), Why: WhySave}}}
 		b, _ := json.Marshal(idx)
 		os.WriteFile(filepath.Join(dir, indexName), b, 0o600)
 		os.WriteFile(filepath.Join(dir, "1000"), []byte("ok"), 0o600)
@@ -641,10 +717,10 @@ func TestRecordResult(t *testing.T) {
 	}
 
 	// 6. 碰撞目录：返回 (nil, false, ErrKeyCollision)
-	victim := filepath.Join(t.TempDir(), "col.go")
+	victim := collideA
 	vdir := filepath.Join(s.Dir, Key(victim))
 	os.MkdirAll(vdir, 0o700)
-	os.WriteFile(filepath.Join(vdir, indexName), []byte(`{"path":"/someone/else.go","entries":[{"t":1,"size":1,"sha":"aa","why":"save"}]}`), 0o600)
+	os.WriteFile(filepath.Join(vdir, indexName), []byte(`{"path":"`+collideB+`","entries":[{"t":1,"size":1,"sha":"aa","why":"save"}]}`), 0o600)
 	esCol, ok, err := s.Record(victim, []byte("x"), WhySave)
 	if !errors.Is(err, ErrKeyCollision) || ok || esCol != nil {
 		t.Fatalf("碰撞 Record: es=%+v ok=%v err=%v", esCol, ok, err)
