@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -759,5 +760,69 @@ func TestMountComposeEndsWithElement(t *testing.T) {
 		if got := b.String(); got != "hello world\nseond line\n" {
 			t.Errorf("%s：再挂上以后按 ⌫，缓冲区 %q", how, got)
 		}
+	}
+}
+
+// 输入法正拼着字时点、拖、双击光标那一行：那一行排的时候插着拼的字，点到的位置得换回缓冲区里的。
+// 没换时光标落在后面 len(拼的字) 个字节，过了行尾；接着定一个字就在 runeAround 里切片越界，整个程序崩掉。
+func TestMountComposeClick(t *testing.T) {
+	const src = "abc def ghi\nsecond\n" // 第 0 行 11 个字节
+	const ime = "nihao"                 // 在 0:3 拼着：画出来是 "abcnihao def ghi"
+	const kana = "にほ"                   // 两个字、六个字节：换回去按字节数
+	col := func(d *Diff, p0 wui.Point, cw float32, n int) wui.Point {
+		return wui.Point{X: p0.X + float32(n)*cw, Y: p0.Y}
+	}
+	for _, c := range []struct {
+		name   string
+		ime    string
+		col    int // 点画出来的第几个字（等宽，一个字节一格）
+		clicks int
+		a, b   int // 点完选的是第 0 行的哪一段
+		typed  string
+		want   string // 接着定了 typed 以后的第 0 行
+	}{
+		{"拼的字前面", ime, 1, 1, 1, 1, "X", "aXbc def ghi"},
+		{"拼的字中间", ime, 5, 1, 3, 3, "X", "abcX def ghi"},
+		{"拼的字刚过", ime, 8, 1, 3, 3, "X", "abcX def ghi"},
+		{"拼的字后面一个字", ime, 9, 1, 4, 4, "X", "abc Xdef ghi"},
+		{"后面的 g", ime, 13, 1, 8, 8, "X", "abc def Xghi"},
+		{"行尾右边", ime, 40, 1, 11, 11, "X", "abc def ghiX"},
+		{"行尾右边，定两个字", ime, 40, 1, 11, 11, "你好", "abc def ghi你好"},
+		{"行尾右边，拼的是假名", kana, 40, 1, 11, 11, "X", "abc def ghiX"},
+		{"双击后面的 ghi", ime, 14, 2, 8, 11, "X", "abc def X"},
+	} {
+		tt, d, b := editable(t, src)
+		p0 := charAt(t, d, 0, 0)
+		cw := charAt(t, d, 0, 1).X - p0.X
+		tt.ClickAt(charAt(t, d, 0, 3))
+		tt.Compose(c.ime, utf8.RuneCountInString(c.ime))
+		if d.compose != c.ime {
+			t.Fatalf("%s：没拼上字", c.name)
+		}
+		tt.ClickCount(col(d, p0, cw, c.col), c.clicks)
+		if want := (selection{side: 1, a: pos{0, c.a}, b: pos{0, c.b}}); d.sel != want {
+			t.Fatalf("%s：拼着 %q 时点第 %d 格，选的是 %+v，应是 %+v（第 0 行只有 %d 个字节）", c.name, c.ime, c.col, d.sel, want, len("abc def ghi"))
+		}
+		tt.Type(c.typed)
+		if got, _, _ := strings.Cut(b.String(), "\n"); got != c.want {
+			t.Errorf("%s：接着定了 %q，第 0 行 %q，应是 %q", c.name, c.typed, got, c.want)
+		}
+	}
+
+	// 拖着选：按在 e（画出来的第 10 格）上，拖到行尾右边
+	tt, d, b := editable(t, src)
+	p0 := charAt(t, d, 0, 0)
+	cw := charAt(t, d, 0, 1).X - p0.X
+	tt.ClickAt(charAt(t, d, 0, 3))
+	tt.Compose(ime, len(ime))
+	tt.Press(col(d, p0, cw, 10), 0)
+	tt.MoveTo(col(d, p0, cw, 40))
+	tt.Release(col(d, p0, cw, 40))
+	if want := (selection{side: 1, a: pos{0, 5}, b: pos{0, 11}}); d.sel != want {
+		t.Fatalf("拼着字时从 e 拖到行尾右边：选的是 %+v，应是 %+v", d.sel, want)
+	}
+	tt.Type("X")
+	if got, _, _ := strings.Cut(b.String(), "\n"); got != "abc dX" {
+		t.Errorf("拖着选完定了 X：第 0 行 %q，应是 %q", got, "abc dX")
 	}
 }

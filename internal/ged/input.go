@@ -451,7 +451,13 @@ func (d *Diff) posAt(x, y float32, side int, g geom, s *Style) pos {
 	if tx <= 0 && k == 0 {
 		return pos{line, 0}
 	}
-	return pos{line, l.byteAt(l.l.IndexAt(wui.Point{X: max(tx, 0), Y: (float32(k) + 0.5) * l.lt}))}
+	off := l.byteAt(l.l.IndexAt(wui.Point{X: max(tx, 0), Y: (float32(k) + 0.5) * l.lt}))
+	if d.composing(side, line) { // 排的是插着拼的字的那一行：换回缓冲区里的位置，落在拼着的字上算光标那里
+		if o := min(d.sel.b.off, len(clean(lines[line]))); off > o {
+			off = max(o, off-len(d.compose))
+		}
+	}
+	return pos{line, off}
 }
 
 // wordAt 是 p 所在的那个词（p 在行尾时是空的）。

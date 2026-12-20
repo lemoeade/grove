@@ -165,9 +165,11 @@ prefix/suffix diffs), so `app` code works with or without a mounted view:
 - **Editing and undo (`edit.go`, `undo.go`)**: `editKey` / `editInput` handle navigation, grapheme-cluster stepping
   (`linediff.CharStart` / `CharEnd` for emoji, flags and combining marks), auto-indent on Return, auto-closing pairs
   skipping strings/comments (`typeChar`), matching brackets (scanned up to 5,000 lines), IME composition (`InputCompose`,
-  rendered uncached) and Edit-menu commands (`InputCommand`). Because each `Buffer.Edit` is one undo step, `undoLog`
-  groups consecutive same-kind typing/deletion within 1 s and replays the group count on undo/redo (resetting if an
-  external edit moves the buffer version).
+  rendered uncached) and Edit-menu commands (`InputCommand`). While an input method composes, the caret's line is laid
+  out with the composed text inserted at the caret (`Diff.composing`), so byte offsets read from that layout are not
+  buffer offsets: `posAt` maps a pointer position back (a point on the composed text counts as the caret). Because each
+  `Buffer.Edit` is one undo step, `undoLog` groups consecutive same-kind typing/deletion within 1 s and replays the
+  group count on undo/redo (resetting if an external edit moves the buffer version).
 - **Multiple carets (`multi.go`)**: primary `sel` plus sorted, merged `extra` carets (`⌥`-click, `⌘D`, Add Cursor Above /
   Below, Select All Occurrences, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection). Per-caret
   edits run bottom-up (`eachCursor`) and line commands run per merged block (`eachBlock`) inside one `Buffer.Transact`

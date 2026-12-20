@@ -169,11 +169,17 @@ func (lc *layoutCache) most() int {
 	return 600
 }
 
+// composing 是 side 那边第 line 行正插着输入法拼的字：line 排出来的是光标那里插了 d.compose 的一行，
+// 里面的字节位置过了光标就比缓冲区里的多 len(d.compose)（posAt 换回来）。
+func (d *Diff) composing(side, line int) bool {
+	return side == 1 && d.compose != "" && d.sel.side == 1 && line == d.sel.b.line
+}
+
 // line 排一行字：语法高亮的颜色、制表符展开成空格。排好的留着。
 func (lc *layoutCache) line(side, line int, s *Style) *lineLayout {
 	d := lc.d
 	k := lineKey{side, line}
-	composing := side == 1 && d.compose != "" && d.sel.side == 1 && line == d.sel.b.line // 输入法拼着的字排进去，不留
+	composing := d.composing(side, line) // 输入法拼着的字排进去，不留
 	if l := lc.m[k]; l != nil && !composing {
 		return l
 	}
