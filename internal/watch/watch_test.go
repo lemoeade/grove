@@ -517,6 +517,32 @@ func TestSourceChangeRefs(t *testing.T) {
 	}
 }
 
+// 外面只改了 .git/config（加远程、设上游：远程列表、上游分支从它来），同一批里根下又有文件变：也要标 Git。
+func TestSourceChangeConfig(t *testing.T) {
+	r := testutil.NewRepo(t, "config")
+	r.Write("a.txt", "1\n")
+	r.Commit("init")
+	stamper := &gitStamper{dir: filepath.Join(r.Root, ".git")}
+	src := source{classify: workChange, stamp: stamper.stamp, last: stamper.stamp()}
+	hint := []mygo.FileEvent{{Path: ".", Op: mygo.FileHint}}
+	for _, c := range []struct {
+		what string
+		act  func()
+	}{
+		{"加远程", func() { r.Git("remote", "add", "origin", "https://example.invalid/x.git") }},
+		{"设上游", func() { r.Git("config", "branch.main.merge", "refs/heads/m1") }},
+		{"换上游（config 一样长）", func() { r.Git("config", "branch.main.merge", "refs/heads/m2") }},
+	} {
+		c.act()
+		if got := src.change(hint); !got.Git {
+			t.Errorf("%s：%+v，要标 Git", c.what, got)
+		}
+		if got := src.change(hint); got.Git {
+			t.Errorf("%s：报过了又标了一次 Git", c.what)
+		}
+	}
+}
+
 // .git/refs 是符号链接的仓库（git-new-workdir 建的工作区，引用放在别处）：跟过去看，那边动了一样标 Git，没动的时候也不重列。
 func TestSourceChangeRefsLink(t *testing.T) {
 	r := testutil.NewRepo(t, "link")

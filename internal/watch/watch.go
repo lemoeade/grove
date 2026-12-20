@@ -355,7 +355,7 @@ func workChange(p string) Change {
 }
 
 // gitStamper 算 git 目录 dir 的指纹：看得出"有没有动过"的那些文件和目录的大小、时间。HEAD 和它指的分支、index、
-// 打了包的引用、进行到一半的合并……看文件；松散的引用看目录：git 改一个引用是先写 <名字>.lock 再改名换上，它所在的
+// config（远程、上游分支记在里面）、打了包的引用、进行到一半的合并……看文件；松散的引用看目录：git 改一个引用是先写 <名字>.lock 再改名换上，它所在的
 // 那一层目录的时间跟着变。refs 下每一层都看（feature/x 这样带斜杠的分支、origin/main 这样的远程分支在更下面一层），
 // worktrees/<名字> 和它的 reftable 也看（链接的工作树各自的 HEAD、index），就是 ignoreGitDir 放进来的那些目录：只看到
 // refs/heads 这一层的话，这些动了、同一批里根下又正好有文件变，就认不出动了 git。
@@ -383,7 +383,7 @@ func (g *gitStamper) stamp() string {
 		line(n, fi, err)
 	}
 	for _, n := range []string{
-		"HEAD", "index", "packed-refs", "reftable/tables.list",
+		"HEAD", "index", "config", "packed-refs", "reftable/tables.list",
 		"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply",
 	} {
 		lstat(n)
