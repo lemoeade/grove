@@ -268,8 +268,9 @@ is. A new module is an entry in `AppModules` (name, facade, files, state) plus a
 accessor and its `st()` at the top of the module's first file.
 
 **New `app` state.** It belongs to a module (listed in `internal/arch/modules.go`): add it to that module's state struct
-on `Workspace` or `Repo`, and give other files facade methods rather than fields (`modules/cross-refs` = 0). Writes that must
-reach state.json call `a.MarkDirty()`, which queues a single `Flush`.
+on `Workspace` or `Repo`, and give other files facade methods rather than fields (`modules/cross-refs` = 0). Session state
+reaches state.json on its own (`saveTick` at the end of a beat, at most every 2 s); a change another window or process
+must see at once calls `a.MarkDirty()`, which queues a single `Flush`.
 
 **A new ui view.** Pass it the state it reads (`a.W.Settings()`, a module's read accessor, `winOf(win)` / `wsOf(win, wsp)`),
 concrete module facade values (`actEd app.EdMod`, `actTree app.TreeMod`, `actWin app.WinMod`, …), and either callbacks

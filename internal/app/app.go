@@ -77,19 +77,19 @@ type Window struct {
 	// Lay 是这个窗口的布局（三栏开关和大小、侧栏的页、diff 和右栏历史的看法）：换工作区时换成那个工作区记的
 	Lay workspace.Panels
 	// View 是 ui 包自己的每窗口状态（ui.winState）：app 不看，只替它挂着
-	View       any
-	after      []func()    // AfterFrame 排的、这一帧画完再做的事（frame.go）
-	ticked     []*docs.Doc // 这一帧 BeginFrame 同步过的标签（EndFrame 看半路换没换）
-	focus      focusState  // 还没被界面拿走的焦点请求和它什么时候说的（focus.go）
-	saveQueued bool        // MarkDirty 排了一次 Flush 还没跑
-	Host       Host        // 和系统打交道的窗口级接缝：废纸篓、访达、浏览器、快速查看、打开 / 存储面板、钟（测试里换掉）
-	Main       MainHooks   // main 给的：设置和关于窗口、日志目录、上次崩溃（测试里多半没有）
-	dialogs    []Dialog    // 叠着的对话框，从下到上（dialogs.go）
-	Output     []LogEntry
-	BottomTab  int
-	Proc       *Process         // 和系统打交道的接缝（剪贴板、termd、语言服务器、更新），System 的副本；测试换自己这份
-	ownStore   *workspace.Store // 没有注册表时自己的 Store（store）
-	lastPane   int              // 最后发出去的终端格号（TermPane.ID）：整个窗口唯一，换工作区也接着数，输出标签按它找格
+	View      any
+	after     []func()    // AfterFrame 排的、这一帧画完再做的事（frame.go）
+	ticked    []*docs.Doc // 这一帧 BeginFrame 同步过的标签（EndFrame 看半路换没换）
+	focus     focusState  // 还没被界面拿走的焦点请求和它什么时候说的（focus.go）
+	save      saveState   // state.json 的存盘排没排着、上一次是什么时候
+	Host      Host        // 和系统打交道的窗口级接缝：废纸篓、访达、浏览器、快速查看、打开 / 存储面板、钟（测试里换掉）
+	Main      MainHooks   // main 给的：设置和关于窗口、日志目录、上次崩溃（测试里多半没有）
+	dialogs   []Dialog    // 叠着的对话框，从下到上（dialogs.go）
+	Output    []LogEntry
+	BottomTab int
+	Proc      *Process         // 和系统打交道的接缝（剪贴板、termd、语言服务器、更新），System 的副本；测试换自己这份
+	ownStore  *workspace.Store // 没有注册表时自己的 Store（store）
+	lastPane  int              // 最后发出去的终端格号（TermPane.ID）：整个窗口唯一，换工作区也接着数，输出标签按它找格
 }
 
 // Host 是窗口和系统打交道的接缝：默认走 mygo.Shell / mygo.Dialog / time.Now / ps，测试里换成记录的版本，
@@ -362,19 +362,26 @@ func (a *App) Close() {
 // WsName 是工作区的名字：工作区文件去掉 .code-workspace，目录就是目录名。
 func (ws *Workspace) WsName() string { return wsName(ws.WsPath) }
 
+// saveState 是窗口存 state.json 的进度。
+type saveState struct {
+	queued bool      // MarkDirty 排了一次 Flush 还没跑
+	at     time.Time // 上一次 Flush 的时刻：每拍的兜底存盘按它隔开（SpaceMod.saveTick，session.go）
+}
+
 // MarkDirty 记下 state.json 要重写：同一帧里改多少次只存一次（排进 a.Update，主线程下一轮跑到时 Flush）。
-// 关窗口、退出、换工作区和要读 state.json 的测试直接调 Flush。
+// 关窗口、退出、换工作区和要读 state.json 的测试直接调 Flush。别的窗口、别的进程马上要读的（设置、终端标签、最近的表）
+// 才用得着它：只是会话变了（开关标签、展开目录、换当前仓库）不调也丢不了，每拍的兜底存盘（SpaceMod.saveTick）隔一会儿存一次。
 func (a *App) MarkDirty() {
-	if a.W.StateDir == "" || a.W.saveQueued {
+	if a.W.StateDir == "" || a.W.save.queued {
 		return
 	}
 	if a.W.Update == nil {
 		a.Flush()
 		return
 	}
-	a.W.saveQueued = true
+	a.W.save.queued = true
 	a.W.Update(func() {
-		if a.W.saveQueued {
+		if a.W.save.queued {
 			a.Flush()
 		}
 	})
@@ -386,7 +393,8 @@ func (a *App) MarkDirty() {
 // 在 Shared 里，各窗口指着同一份，谁存都是最新的。布局（三栏开关和大小、diff 视图……）
 // 也记进会话（按工作区），顶层的照写，是最近存的那个窗口的。
 func (a *App) Flush() {
-	a.W.saveQueued = false
+	a.W.save.queued = false
+	a.W.save.at = a.Win().now()
 	if a.W.StateDir == "" {
 		return
 	}

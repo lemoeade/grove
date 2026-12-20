@@ -112,6 +112,7 @@ func (a *App) EndFrame() bool {
 	if len(shown) != len(a.W.ticked) || slices.ContainsFunc(shown, func(s shownDoc) bool { return !slices.Contains(a.W.ticked, s.d) }) {
 		redraw = true
 	}
+	a.Space().saveTick()
 	return redraw
 }
 

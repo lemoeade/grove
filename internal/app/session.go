@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -60,3 +61,24 @@ func (sp SpaceMod) restoreTree(s *workspace.Session) {
 
 // restoreTabs 重新打开上次的标签（Start 里）：照这个工作区的会话交给编辑器模块（EdMod.restoreTabs）。
 func (sp SpaceMod) restoreTabs() { sp.a.Ed().restoreTabs(sp.a.Ws.saved) }
+
+// sessionSaveGap 是会话隔多久兜底存一次。
+const sessionSaveGap = 2 * time.Second
+
+// saveTick 是每拍的兜底存盘（EndFrame 调）：会话里的东西（开着的标签、展开的目录、当前仓库……）不是每处改动都 MarkDirty，
+// 以前这些只在关窗口、退出时才写进 state.json，崩溃、被强杀、断电之后重开回到的是很久以前的样子。
+// 现在离上一次存盘过了 sessionSaveGap 的那一拍存一次：内容没变不写盘（Store.Save 比过字节），所以平时只是编一遍 JSON；
+// 没有输入就没有拍，也就不存——最多丢最后这一段里的改动。
+func (sp SpaceMod) saveTick() {
+	if sp.a.W.StateDir == "" {
+		return
+	}
+	now := sp.a.Win().now()
+	if sp.a.W.save.at.IsZero() { // 还没存过（刚开的窗口）：从现在算起
+		sp.a.W.save.at = now
+		return
+	}
+	if now.Sub(sp.a.W.save.at) >= sessionSaveGap {
+		sp.a.Flush()
+	}
+}

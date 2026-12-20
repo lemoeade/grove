@@ -4,6 +4,9 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Open tabs, expanded folders and the current repository are saved while you work (at most every 2 seconds, and only
+  when something changed), so reopening after a crash, a force quit or a power cut brings back what you had. Closing a
+  tab, expanding a folder and switching repositories used to be written only when the window closed.
 - Rebuilt the interface on mygo 1.0 (beta): only what changed updates instead of rebuilding the whole window on every
   keystroke or pointer move. Window updates take a fourth to a seventh of the time they used to, and typing in a large
   file takes a third.

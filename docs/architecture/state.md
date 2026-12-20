@@ -313,6 +313,13 @@ sessions. Tests that read state.json or reopen the same state directory go throu
 `newTestAppIn` / `uitest.Start`, which flush the test's live Apps for that directory first; a test that calls `app.New`
 itself calls `a.Flush()` before it.
 
+Not every change to a session calls `MarkDirty`: closing or reopening a tab, expanding a folder and switching the current
+repository only change memory. So that a crash, a force quit or a power cut doesn't take them along, `saveTick`
+(`app/session.go`) runs at the end of every beat and calls `Flush` once `sessionSaveGap` (2 s) has passed since the last one.
+An unchanged session costs one JSON encoding and no write, and with no input there are no beats, so an idle window never
+saves; at most the changes of the last beats before the crash are lost. `MarkDirty` is for what must be on disk at once
+because another window or process reads it (settings, terminal tabs, the recent lists).
+
 Writes are atomic: `write` puts the new content in a temporary file in the same folder (`.state.json.*.tmp`), syncs it, sets
 its mode to 0644 and renames it over state.json, so a crash or a full disk mid-write leaves the old file intact. If
 state.json is a symlink, the file it points to is replaced and the link stays. A state.json

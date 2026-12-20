@@ -516,7 +516,7 @@ func (sp SpaceMod) sharedLSPHub() *langclient.Hub {
 func (sp SpaceMod) flushPeers() {
 	if w := sp.a.W.Windows; w != nil {
 		for _, o := range w.Apps {
-			if o.W.saveQueued {
+			if o.W.save.queued {
 				o.Flush()
 			}
 		}
