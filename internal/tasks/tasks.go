@@ -16,6 +16,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/shellrun"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // Task 是一个能跑的任务。
@@ -134,7 +135,7 @@ func readSmall(root, name string) ([]byte, error) {
 	}
 	var buf []byte
 	data, _, err := files.ReadRegularInto(path, &buf, maxFile)
-	return bytes.TrimPrefix(data, []byte("\ufeff")), err
+	return data[textenc.BOMLen(data):], err
 }
 
 // scanPackageJSON 认 package.json 的 scripts（按文件里的顺序）→ "<包管理器> run <名字>"。

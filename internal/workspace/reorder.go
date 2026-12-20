@@ -9,6 +9,7 @@ import (
 	"slices"
 
 	"github.com/lemoeade/grove/internal/safefile"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // Reorder 把工作区文件 path 的 folders 按 roots（绝对路径）的先后重排：指向 roots 里的那几项互相换位置，
@@ -41,10 +42,7 @@ var errFolders = errors.New("工作区文件里的 folders 不是认得的写法
 
 // reorderFolders 是 Reorder 对文件内容 data 做的（base 是相对路径的起点）：返回换好的内容，不用换是 nil。
 func reorderFolders(data []byte, base string, roots []string) ([]byte, error) {
-	s := scanner{data: data}
-	if bytes.HasPrefix(data, utf8BOM) { // BOM 跳过去、原样留着（只换 folders 里的几段）
-		s.i = len(utf8BOM)
-	}
+	s := scanner{data: data, i: textenc.BOMLen(data)} // BOM 跳过去、原样留着（只换 folders 里的几段）
 	s.space()
 	if !s.eat('{') {
 		return nil, errFolders

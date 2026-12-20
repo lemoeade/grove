@@ -5,6 +5,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 替换：按搜索结果把匹配换掉。这里只算内容，不读写文件；读进来、写回去（或者改编辑器的缓冲区）归调用方。
@@ -26,7 +28,7 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 		p.repl = strings.ReplaceAll(strings.ReplaceAll(repl, "\r\n", "\n"), "\n", "\r\n")
 	}
 	if m.lit.text == nil {
-		p.norm = m.lf(p.data[bomLen(data):])
+		p.norm = m.lf(p.data[textenc.BOMLen(data):])
 	}
 	if m.adv != nil {
 		var err error
@@ -36,7 +38,7 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 	}
 	ms = slices.Clone(ms)
 	slices.SortFunc(ms, func(x, y Match) int { return cmp.Or(cmp.Compare(x.Line, y.Line), cmp.Compare(x.Col, y.Col)) })
-	line, lineStart, end := 0, bomLen(data), 0 // end 是上一处改到哪
+	line, lineStart, end := 0, textenc.BOMLen(data), 0 // end 是上一处改到哪
 	for _, mt := range ms {
 		for lineStart >= 0 && line < mt.Line {
 			i := bytes.IndexByte(p.data[lineStart:], '\n')
@@ -102,7 +104,7 @@ func (p *planner) at(lineStart int, mt Match) (string, int, bool) {
 		}
 		return p.repl, span, true
 	}
-	bom := bomLen(p.data)
+	bom := textenc.BOMLen(p.data)
 	loc := p.matchAt(p.norm.text, p.norm.of(s-bom))
 	p.norm.rawLoc(loc, bom)
 	if loc == nil || loc[1]-loc[0] != span {
@@ -167,14 +169,6 @@ func (m *Matcher) Expand(mt Match, repl string) (string, bool) {
 	return string(m.re.Expand(nil, []byte(repl), src, loc)), true
 }
 
-// bomLen 是 data 开头 UTF-8 BOM 的长度（0 或 3）。
-func bomLen(data []byte) int {
-	if bytes.HasPrefix(data, []byte("\xef\xbb\xbf")) {
-		return 3
-	}
-	return 0
-}
-
 // Find 是 data 里的全部匹配（最多 MaxMatches 处），填好行、列、预览；仓库和路径由调用方填。
 // 替换完之后在内存里重搜改过的文件用它（编辑器里没保存的内容不在磁盘上）。
 // 高级正则超时的话是空的。
@@ -185,7 +179,7 @@ func (m *Matcher) Find(data []byte) []Match {
 
 // Shift 是 data 里 line:col 那一处在按 edits 改成 out 之后的行和列；它落在被换掉的那一段里时 ok 为假。
 func Shift(data, out []byte, edits []Edit, line, col int) (int, int, bool) {
-	off := bomLen(data)
+	off := textenc.BOMLen(data)
 	for ; line > 0; line-- {
 		i := bytes.IndexByte(data[off:], '\n')
 		if i < 0 {
@@ -208,7 +202,7 @@ func Shift(data, out []byte, edits []Edit, line, col int) (int, int, bool) {
 	if off < 0 || off > len(out) {
 		return 0, 0, false
 	}
-	start := bomLen(out)
+	start := textenc.BOMLen(out)
 	n := bytes.Count(out[start:off], []byte("\n"))
 	if i := bytes.LastIndexByte(out[:off], '\n'); i >= start {
 		start = i + 1

@@ -12,6 +12,7 @@ import (
 	"github.com/dlclark/regexp2/v2"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // Matcher 是编译好的搜索条件：lit、re、adv 里用一个。
@@ -110,7 +111,7 @@ func (m *Matcher) matchAt(b []byte, s int) []int {
 // file 找 data 里最多 limit 处匹配，填好行、列、预览（仓库和路径由调用方填）。只有高级正则超时会报错。
 func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 	// 开头的 BOM 编辑器里没有：不算进第一行的列，^、\b 也不该看到它
-	data = data[bomLen(data):]
+	data = data[textenc.BOMLen(data):]
 	// 先筛照原文看就够了（必含的字面里没有换行），除了带换行的字面（有坏字节、没法走正则的多行查找）：
 	// 它要配的换行在只用 \r 换行的文件里是 \r，得先照编辑器的读法换过来再筛，不然这样的文件整个被筛掉
 	lines, read := data, false

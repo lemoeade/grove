@@ -22,6 +22,7 @@ import (
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -503,7 +504,7 @@ func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, o
 				t = ot
 			} else if b, _, err := files.ReadRegular(abs, lspMaxBytes); err == nil && utf8.Valid(b) {
 				var s string
-				s, boms[abs] = strings.CutPrefix(string(b), "\xef\xbb\xbf")
+				s, boms[abs] = strings.CutPrefix(string(b), textenc.BOM)
 				t = lsp.TextOf(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")) // 同打开后的缓冲区
 			}
 			texts[abs] = t

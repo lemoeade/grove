@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // DefaultPath 是只读测试和截图用的真实工作区（.code-workspace 或目录），取自环境变量 WORKBENCH_TEST_WS；
@@ -103,9 +104,6 @@ func settingsOf(m map[string]json.RawMessage) WsSettings {
 	return s
 }
 
-// utf8BOM 是 UTF-8 的 BOM。
-var utf8BOM = []byte("\xef\xbb\xbf")
-
 // unmarshalJSONC 按 JSON 解，不行再去掉注释和多余的逗号解一次。
 func unmarshalJSONC(data []byte, v any) error {
 	if err := json.Unmarshal(data, v); err != nil {
@@ -119,7 +117,7 @@ func unmarshalJSONC(data []byte, v any) error {
 // StripJSONC 把 JSONC（VS Code 的设置和工作区文件）变成 JSON：去掉开头的 UTF-8 BOM（VS Code 能存成带 BOM 的，
 // encoding/json 不认）、字符串外面的 // 和 /* */ 注释、} ] 前面多余的逗号。
 func StripJSONC(data []byte) []byte {
-	data = bytes.TrimPrefix(data, utf8BOM)
+	data = data[textenc.BOMLen(data):]
 	out := make([]byte, 0, len(data))
 	str := false
 	for i := 0; i < len(data); i++ {

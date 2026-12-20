@@ -200,7 +200,7 @@ func diskLines(q search.Query) func(root, rel string) []string {
 		if dec.Enc == textenc.Binary {
 			return nil
 		}
-		text := breaks.Replace(strings.TrimPrefix(dec.Text, "\ufeff"))
+		text := breaks.Replace(strings.TrimPrefix(dec.Text, textenc.BOM))
 		return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	}
 }

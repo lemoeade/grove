@@ -22,6 +22,7 @@ import (
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是 Markdown 预览里的图片：本地文件、data: 地址、网上的（https，徽章、截图）。读好的放进一个进程级的缓存
@@ -437,7 +438,7 @@ func retryLater(img *MDImage, remote bool) bool {
 // isSVG 是 data 的第一个元素是 <svg>（网上的徽章地址常常没有 .svg 后缀，看不了名字）：前面可以有 XML 声明、DOCTYPE
 // 和很长的注释（授权说明）。
 func isSVG(data []byte) bool {
-	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	data = data[textenc.BOMLen(data):]
 	for ok := true; ok; {
 		data = bytes.TrimLeft(data, " \t\r\n")
 		end := ">"

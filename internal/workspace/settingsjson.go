@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是设置的 JSON：编辑器区的 settings.json 文档（app.OpenSettingsDoc）、导出 / 导入的文件都用。
@@ -119,7 +121,7 @@ func ParseSettings(data []byte) (Settings, error) {
 // ReadSettingsFile 宽松地解导入的文件：有 "settings" 键（导出的文件、整份 state.json）取它，不然整个对象当设置；
 // 不认识的键、值的类型不对的键跳过，记在 ignored 里（照文件里的顺序）。只有不是 JSON 对象时报错（*SettingsError）。没 Clamp。
 func ReadSettingsFile(data []byte) (s Settings, ignored []string, err error) {
-	data = bytes.TrimPrefix(data, utf8BOM)
+	data = data[textenc.BOMLen(data):]
 	if err := objectStart(data); err != nil {
 		return s, nil, err
 	}

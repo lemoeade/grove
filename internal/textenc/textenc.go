@@ -52,7 +52,6 @@ var ChoiceGroups = [][]Encoding{{UTF8}, {GB18030, Big5, ShiftJIS, EUCKR, EUCJP},
 var Choices = slices.Concat(ChoiceGroups...)
 
 var (
-	bomUTF8    = []byte{0xEF, 0xBB, 0xBF}
 	bomUTF16LE = []byte{0xFF, 0xFE}
 	bomUTF16BE = []byte{0xFE, 0xFF}
 )
@@ -225,8 +224,8 @@ func detect(data []byte, str func([]byte) string) Decoded {
 	switch {
 	case IsBinary(data):
 		return Decoded{Enc: Binary}
-	case bytes.HasPrefix(data, bomUTF8):
-		body := data[len(bomUTF8):]
+	case BOMLen(data) > 0:
+		body := data[len(BOM):]
 		return Decoded{Text: str(body), Enc: UTF8BOM, Broken: !utf8.Valid(body)}
 	case utf8.Valid(data):
 		return Decoded{Text: str(data), Enc: UTF8}
@@ -257,8 +256,8 @@ func decodeAs(data []byte, want Encoding, str func([]byte) string) Decoded {
 		}
 		if f == UTF8 {
 			broken := !utf8.Valid(data)
-			if bytes.HasPrefix(data, bomUTF8) {
-				return Decoded{Text: str(data[len(bomUTF8):]), Enc: UTF8BOM, Broken: broken}
+			if n := BOMLen(data); n > 0 {
+				return Decoded{Text: str(data[n:]), Enc: UTF8BOM, Broken: broken}
 			}
 			return Decoded{Text: str(data), Enc: UTF8, Broken: broken}
 		}
@@ -614,7 +613,7 @@ func big5Low(data []byte) int {
 func Encode(text string, enc Encoding) []byte {
 	switch enc {
 	case UTF8BOM:
-		return append(bytes.Clone(bomUTF8), text...)
+		return append(append(make([]byte, 0, len(BOM)+len(text)), BOM...), text...)
 	case UTF16LE, UTF16BE:
 		order := unicode.LittleEndian
 		if enc == UTF16BE {

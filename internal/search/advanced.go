@@ -13,6 +13,7 @@ import (
 	"github.com/dlclark/regexp2/v2/syntax"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 高级正则：Go 的 RE2 不认反向引用和环视。表达式 RE2 编不了、里面又有这几种写法时，换 regexp2
@@ -100,7 +101,7 @@ func (m *Matcher) advHits(data []byte, t lfText, repl string) (map[int]advHit, e
 	hit, err := m.adv.FindStringMatch(bytesString(t.text))
 	for n := 0; hit != nil && err == nil && n < 2*MaxLimit; n++ {
 		loc, names := advLoc(hit)
-		t.rawLoc(loc, bomLen(data))
+		t.rawLoc(loc, textenc.BOMLen(data))
 		hits[loc[0]] = advHit{loc[1] - loc[0], string(expandTemplate(nil, repl, src, loc, names))}
 		hit, err = m.adv.FindNextMatch(hit)
 	}
