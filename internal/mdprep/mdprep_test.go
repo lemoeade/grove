@@ -450,6 +450,31 @@ func TestOpener(t *testing.T) {
 			src:  "<details \n  OPEN=\"\">\n<summary>   </summary>\n\n正文\n\n</details>\n",
 			want: Opener{Open: true},
 		},
+		{ // 属性值里的 open 是字，不是属性：以前 title="click to open" 的 details 一打开预览就是展开的
+			name: "details 属性值里的 open",
+			src:  "<details title=\"click to open\" class='note open'>\n<summary>题</summary>\n\n正文\n\n</details>\n",
+			want: Opener{Summary: "题"},
+		},
+		{
+			name: "details 属性值中间的 open",
+			src:  "<details title=\"how to open it\" data-x=' open = 1 '>\n<summary>题</summary>\n\n正文\n\n</details>\n",
+			want: Opener{Summary: "题"},
+		},
+		{
+			name: "details open-state 不是 open",
+			src:  "<details open-state>\n<summary>题</summary>\n\n正文\n\n</details>\n",
+			want: Opener{Summary: "题"},
+		},
+		{
+			name: "details 带引号的属性后面的 open",
+			src:  "<details title=\"to open\" open>\n<summary>题</summary>\n\n正文\n\n</details>\n",
+			want: Opener{Summary: "题", Open: true},
+		},
+		{
+			name: "details open/>",
+			src:  "<details class=x open>\n<summary>题</summary>\n\n正文\n\n</details>\n",
+			want: Opener{Summary: "题", Open: true},
+		},
 		{
 			name: "div align=center + 头部图片",
 			src:  "<div align=\"center\">\n<img src=\"logo.png\" width=\"120\">\n\n# 标题\n\n</div>\n",

@@ -72,7 +72,8 @@ type Opener struct {
 var (
 	reOpenTag = regexp.MustCompile(`(?is)^\s*<[a-z]+[^>]*>`)
 	reAlign   = regexp.MustCompile(`(?i)[^\w-]align\s*=\s*["']?(center|middle|right|left)`)
-	reOpen    = regexp.MustCompile(`(?i)\sopen\b`)
+	reOpen    = regexp.MustCompile(`(?i)\sopen(?:[\s=/>]|$)`) // open 这个属性：open-x、opened 不是
+	reQuoted  = regexp.MustCompile(`"[^"]*"|'[^']*'`)         // 属性的值：里面的 open 是字
 	reSummary = regexp.MustCompile(`(?is)<summary[^>]*>(.*?)</summary>`)
 	reTag     = regexp.MustCompile(`<[^>]*>`)
 )
@@ -89,7 +90,7 @@ func (r *Region) Opener() Opener {
 		o.Align = "center"
 	}
 	if r.Tag == "details" {
-		o.Open = reOpen.MatchString(tag)
+		o.Open = reOpen.MatchString(reQuoted.ReplaceAllString(tag, `""`))
 		if m := reSummary.FindStringSubmatchIndex(rest); m != nil {
 			text := html.UnescapeString(reTag.ReplaceAllString(rest[m[2]:m[3]], ""))
 			o.Summary = strings.Join(strings.Fields(text), " ")

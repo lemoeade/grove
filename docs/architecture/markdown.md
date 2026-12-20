@@ -221,7 +221,7 @@ setting refreshes them:
 
 - Blocks: `CodeBlock` (`codeBlock` in `ui/mdblocks.go`) recognizes `grove-region` fences: front matter is drawn as a
   collapsible key-value card (`mdEnv.frontMatter`), and cross-block containers read the align, summary, open
-  state and remaining HTML of their opening tag from `mdprep.Region.Opener` and draw collapsible cards or aligned columns, rendering any
+  state (an `open` attribute of the tag; the word inside a quoted attribute value, or `open-…`, isn't one) and remaining HTML of their opening tag from `mdprep.Region.Opener` and draw collapsible cards or aligned columns, rendering any
   header HTML through `Options.HTMLView` and the inner Markdown through a nested `ShareSelection` view (`mdEnv.nested`,
   with its own `mdEnv` and preprocessing result). Cards stay open or collapsed while the text inside them is edited. The
   `Block` hook (`mdEnv.block`) places the bar for the source's caret and the link button of headings (below), and takes
