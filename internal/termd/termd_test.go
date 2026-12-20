@@ -23,6 +23,7 @@ import (
 	"github.com/egoist/mygo/plugins/terminal"
 
 	"github.com/lemoeade/grove/internal/shellrun"
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // 测试里的 termd 都在本进程里跑，套接字在 t.TempDir()（太长时 SockPath 换到临时目录，Cleanup 删掉）；
@@ -103,7 +104,7 @@ func show(t *testing.T, c *Conn) *view {
 
 func (v *view) waitText(t *testing.T, want string) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testutil.Budget(10 * time.Second))
 	for !strings.Contains(v.term.Text(), want) {
 		if time.Now().After(deadline) {
 			t.Fatalf("屏幕上没有 %q：\n%s", want, v.term.Text())
@@ -121,7 +122,7 @@ func (v *view) typeLine(t *testing.T, line string) {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(testutil.Budget(10 * time.Second))
 	for !ok() {
 		if time.Now().After(deadline) {
 			t.Fatalf("等不到：%s", what)
@@ -130,13 +131,19 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// mustList 列出会话。list 要拿每个会话的锁，会话正拿着锁画带整个回滚的第一帧时得等它画完（5 万行：平常 80 ms，
+// -race 下 1.4 s，机器再忙就过了 List 自己的 5 秒）：超时的再问，别的错马上失败。
 func mustList(t *testing.T, sock string) []Info {
 	t.Helper()
-	l, err := List(sock)
-	if err != nil {
-		t.Fatal(err)
+	for end := time.Now().Add(testutil.Budget(15 * time.Second)); ; {
+		l, err := List(sock)
+		if err == nil {
+			return l
+		}
+		if !errors.Is(err, os.ErrDeadlineExceeded) || time.Now().After(end) {
+			t.Fatal(err)
+		}
 	}
-	return l
 }
 
 // 伪终端：shell 看到的大小、它是一个 tty、退出码。

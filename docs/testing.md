@@ -106,6 +106,11 @@ so fix it instead of retrying. The causes found so far:
   `TestRunStream` ran its last three commands under the 800 ms "no progress" limit it had set for the step before. On a
   busy machine the healthy steps ran past those limits. A test that shortens a limit puts it back before the steps that
   aren't about it.
+- **A request that waits behind work the test started.** `termd.List` takes every session's lock and gives up after
+  5 s, and a session holds its lock while it draws the first frame with the whole scrollback: 80 ms for 50,000 lines,
+  1.4 s under `-race`, over 5 s under `-race` on a busy machine. `TestKillBeforeFirstFrame` and
+  `TestAttachLongScrollback` then failed with `i/o timeout`. `mustList` asks again when the request timed out, and the
+  package's waits take `testutil.Budget`.
 - **A fake that records calls without a lock.** Moving to the Trash runs in the background, so a fake that appends to a
   slice races with the test reading it (`TestTreeMultiSelect`). Use `uitest.FakeTrash`, or put a mutex in the fake. To
   bring out races like this, run the suite under `-race` with a short sleep at the start of the goroutines in
