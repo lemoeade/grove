@@ -4,6 +4,9 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Change bars in the editor no longer stay behind once the text is the same as in HEAD again. After a few edits among
+  identical lines (blank lines, repeated lines) and undoing them all, the gutter could still show lines as added in
+  one place and removed in another, and Discard Hunk on one of them changed the file.
 - Accept All Ours / Accept All Theirs in a file with thousands of conflicts no longer freezes the window: 8,000
   conflicts take under 0.1 seconds instead of about 8.
 - Discard Hunk in an editor emptied of all its text (Select All, Delete in a file that has content in HEAD) brings

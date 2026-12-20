@@ -57,7 +57,38 @@ func (t *HunkTracker) Hunks(old, nw *text.Buffer) []text.DiffHunk {
 	from, to := now.LineOf(r.pre), now.LineOf(r.newEnd)
 	delta := (to - from) - (hi - lo)
 	t.redo(old.Snapshot(), now, lo, hi, from, to, delta)
+	if len(t.hunks) > 0 && backToOld(old.Snapshot(), now, t.hunks) {
+		// 只重比了改动附近：重复的行里（空行、一样的行）前面留下的块和这次比出的块各自都对，合起来却是这头加几行、
+		// 那头删一样的几行，文字其实和旧的一样了（多半是撤销回去的）。一样就是没有块。
+		t.hunks = nil
+	}
 	return t.hunks
+}
+
+// backToOld 是 nw 和 old 的文字一样了；hs 是它们之间对得上的块，不空。块外面的行本来就一样，长度、行数一样时只按字节
+// 比第一块到最后一块之间那一段：平常就是改动附近的几行，不整篇比。
+func backToOld(old, nw text.Snapshot, hs []text.DiffHunk) bool {
+	if old.Len() != nw.Len() || old.LineCount() != nw.LineCount() {
+		return false
+	}
+	from, to := nw.Len(), nw.Len()
+	if l := hs[0].NewStart; l < nw.LineCount() {
+		from = nw.LineStart(l)
+	}
+	if l := hs[len(hs)-1].NewEnd; l < nw.LineCount() {
+		to = nw.LineStart(l)
+	}
+	part := func(s text.Snapshot) (out []string) {
+		s.Chunks(from, to, func(c string) bool {
+			if c != "" {
+				out = append(out, c)
+			}
+			return true
+		})
+		return out
+	}
+	pre, _ := linediff.Ends(part(old), part(nw))
+	return pre == to-from
 }
 
 // full 整篇比。

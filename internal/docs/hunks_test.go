@@ -82,6 +82,82 @@ func TestHunkTrackerRevertRepeatedLines(t *testing.T) {
 	}
 }
 
+// 重复的行里改几处再一步步撤销回去：文字和旧的一样了就一块都不剩。只重比改动附近时，前面留下的块和新比出的块
+// 合起来会是“这里加三行、那里删三行”，其实什么都没改。
+func TestHunkTrackerBackToOld(t *testing.T) {
+	oldS := "\n\na\na\n\na\na\n\na\na\n\na\n\na\na\n\n\n\n"
+	old, nw := text.NewBuffer(oldS), text.NewBuffer(oldS)
+	var tr HunkTracker
+	tr.Hunks(old, nw)
+	delLine := func(l int) {
+		nw.Edit(text.Edit{Start: nw.Offset(text.Pos{Line: l}), End: nw.Offset(text.Pos{Line: l + 1})})
+		tr.Hunks(old, nw)
+	}
+	delLine(11)
+	nw.Edit(text.Edit{Start: 5, End: 7}) // 两行并成一行，中间的空行也没了
+	tr.Hunks(old, nw)
+	delLine(6)
+	for range 3 {
+		nw.Undo()
+		if hs := tr.Hunks(old, nw); !validHunks(hs, old.LineCount(), nw.LineCount(), old, nw) {
+			t.Fatalf("撤销后块对不上两边的行 %+v", hs)
+		}
+	}
+	if nw.String() != oldS {
+		t.Fatalf("撤销三次该回到旧的: %q", nw.String())
+	}
+	if hs := tr.Hunks(old, nw); len(hs) != 0 {
+		t.Errorf("文字和旧的一样了，还剩 %+v", hs)
+	}
+
+	// 随机删行、加行、打字、撤销、重做：什么时候文字回到和旧的一样，什么时候就没有块
+	same := 0
+	for _, words := range [][]string{{"0,"}, {"a", ""}} {
+		for seed := range uint64(400) {
+			r := rand.New(rand.NewPCG(seed, 21))
+			var sb strings.Builder
+			for range 5 + r.IntN(40) {
+				sb.WriteString(words[r.IntN(len(words))] + "\n")
+			}
+			oldS := sb.String()
+			old, nw := text.NewBuffer(oldS), text.NewBuffer(oldS)
+			var tr HunkTracker
+			tr.Hunks(old, nw)
+			for range 40 {
+				n := nw.Len()
+				switch k := r.IntN(10); {
+				case k < 3 && nw.CanUndo():
+					nw.Undo()
+				case k < 4 && nw.CanRedo():
+					nw.Redo()
+				case k < 6: // 删一整行
+					l := r.IntN(nw.LineCount())
+					nw.Edit(text.Edit{Start: nw.Offset(text.Pos{Line: l}), End: nw.Offset(text.Pos{Line: l + 1})})
+				case k < 8: // 加一整行
+					at := nw.Offset(text.Pos{Line: r.IntN(nw.LineCount())})
+					nw.Edit(text.Edit{Start: at, End: at, Text: words[r.IntN(len(words))] + "\n"})
+				default:
+					at := r.IntN(n + 1)
+					nw.Edit(text.Edit{Start: at, End: min(n, at+r.IntN(3)), Text: []string{"", "z", "\n"}[r.IntN(3)]})
+				}
+				hs := tr.Hunks(old, nw)
+				if !validHunks(hs, old.LineCount(), nw.LineCount(), old, nw) {
+					t.Fatalf("%q #%d：块对不上两边的行 %+v", words, seed, hs)
+				}
+				if nw.String() != oldS {
+					continue
+				}
+				if same++; len(hs) != 0 {
+					t.Fatalf("%q #%d：文字和旧的一样了，还剩 %+v", words, seed, hs)
+				}
+			}
+		}
+	}
+	if same < 500 {
+		t.Errorf("只有 %d 次回到和旧的一样，没测到什么", same)
+	}
+}
+
 // 新的一边清空了（全选删掉）再还原那一块：换回的就是旧的那几行，不多出一个换行。两种分行都看：HunkTracker 的
 // （空文字没有行，旧的整篇是一块）和 Diff 标签 DiffModel 的（空文字是一行空的）。
 func TestRevertHunkEmptyNew(t *testing.T) {
