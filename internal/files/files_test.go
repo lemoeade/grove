@@ -13,9 +13,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/git"
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 func names(rows []Row) []string {
@@ -436,6 +438,54 @@ func TestApply(t *testing.T) {
 	}
 	if tr.Apply([]string{"a/x.go"}, []string{"b/z.go"}, nil, nil) {
 		t.Error("没有要改的也说变了")
+	}
+}
+
+// 一次去掉很多：一个十万个文件的目录去掉一半、一个四万个子目录的目录里一半跟着空掉。Apply 在主线程上跑，
+// 一个个 slices.Delete、一个个 prune 是平方的（原先要好几秒）；去完和照剩下的文件重建的树一样。
+func TestApplyRemoveMany(t *testing.T) {
+	paths := []string{"deep/a/b/c.txt", "deep/a/d.txt", "keep/k.go", "top.txt"}
+	removed := []string{"deep/a/b/c.txt", "nodir/x.txt", "keep/k.go", "deep/a/d.txt", "deep/a/b/c.txt"}
+	left := []string{"top.txt"}
+	add := func(p string, drop bool) {
+		paths = append(paths, p)
+		if drop {
+			removed = append(removed, p)
+		} else {
+			left = append(left, p)
+		}
+	}
+	for i := range 100000 {
+		add(fmt.Sprintf("big/f%06d.txt", i), i%2 == 0)
+	}
+	for i := range 40000 {
+		add(fmt.Sprintf("pkgs/p%05d/index.js", i), i%2 == 1)
+	}
+	removed = append(removed, "big/nope.txt", "big/f000000.txt")
+	var tr Tree
+	tr.Done(tr.Start(), List(paths, nil), nil)
+	tr.Extra = map[string]bool{"keep": true}
+	start := time.Now()
+	if !tr.Apply(nil, removed, nil, nil) {
+		t.Fatal("Apply 说没变")
+	}
+	d := time.Since(start)
+	if tr.Count != len(left) || !reflect.DeepEqual(tr.Paths, left) {
+		t.Errorf("Count %d、Paths %d 个，要 %d 个", tr.Count, len(tr.Paths), len(left))
+	}
+	var same func(got, want *Node)
+	same = func(got, want *Node) {
+		if got.Path != want.Path || !slices.Equal(got.Files, want.Files) || len(got.Dirs) != len(want.Dirs) {
+			t.Fatalf("%q：%d 个文件 %d 个目录，重建的 %q 是 %d 个文件 %d 个目录",
+				got.Path, len(got.Files), len(got.Dirs), want.Path, len(want.Files), len(want.Dirs))
+		}
+		for i := range got.Dirs {
+			same(got.Dirs[i], want.Dirs[i])
+		}
+	}
+	same(tr.Root, Build(left, "keep")) // deep 一层层空了去掉，keep 在 Extra 里留着
+	if d > testutil.Budget(500*time.Millisecond) {
+		t.Errorf("去掉 %d 个文件用了 %v", len(removed), d)
 	}
 }
 

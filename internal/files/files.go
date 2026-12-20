@@ -793,22 +793,42 @@ func (t *Tree) Apply(added, removed, unlinked []string, links map[string]Link) b
 		return false
 	}
 	gone := map[string]bool{}
+	// 去掉的文件先记下标，一个目录最后压一遍，空了的目录也攒到最后一起去掉（pruneAll）：一个个 slices.Delete、
+	// 一个个 prune，几万个文件的目录里去掉一半、几万个子目录的目录搬走一半都是平方的，卡在主线程上。
+	drop := map[*Node][]int{}
+	var dirs []string // 去掉了文件的目录，按 removed 里的先后
 	for _, p := range removed {
 		n := t.Dir(DirOf(p))
-		if n == nil {
+		if n == nil || gone[p] {
 			continue
 		}
 		i, ok := n.file(BaseName(p))
 		if !ok {
 			continue
 		}
-		n.Files, n.paths = slices.Delete(n.Files, i, i+1), nil
+		if drop[n] == nil {
+			dirs = append(dirs, DirOf(p))
+		}
+		drop[n] = append(drop[n], i)
 		gone[p] = true
 		delete(t.Links, p)
 		delete(t.Ignored, p)
 		t.dropLazy(p)
-		t.prune(DirOf(p))
 	}
+	for n, at := range drop {
+		slices.Sort(at)
+		w := at[0]
+		for k, i := range at {
+			end := len(n.Files)
+			if k+1 < len(at) {
+				end = at[k+1]
+			}
+			w += copy(n.Files[w:], n.Files[i+1:end])
+		}
+		clear(n.Files[w:])
+		n.Files, n.paths = n.Files[:w], nil
+	}
+	t.pruneAll(dirs)
 	var add []string
 	for _, p := range added {
 		if p == "" || strings.HasSuffix(p, "/") || t.Has(p) {
@@ -859,6 +879,32 @@ func (t *Tree) prune(dir string) {
 		}
 		parent := t.Dir(DirOf(dir))
 		parent.Dirs = slices.DeleteFunc(parent.Dirs, func(d *Node) bool { return d == n })
+	}
+}
+
+// pruneAll 同 prune，一次过 dirs 里的每个目录：空了的先记着，它们的上级目录最后各压一遍。
+func (t *Tree) pruneAll(dirs []string) {
+	dead := map[*Node]bool{}
+	left := map[*Node]int{} // 去掉过子目录的目录还剩几个子目录
+	for _, dir := range dirs {
+		for ; dir != ""; dir = DirOf(dir) {
+			n := t.Dir(dir)
+			if n == nil || dead[n] || len(n.Files) > 0 || n.Ignored || t.Extra[dir] {
+				break
+			}
+			if c, ok := left[n]; ok && c > 0 || !ok && len(n.Dirs) > 0 {
+				break
+			}
+			parent := t.Dir(DirOf(dir))
+			if _, ok := left[parent]; !ok {
+				left[parent] = len(parent.Dirs)
+			}
+			left[parent]--
+			dead[n] = true
+		}
+	}
+	for parent := range left {
+		parent.Dirs = slices.DeleteFunc(parent.Dirs, func(d *Node) bool { return dead[d] })
 	}
 }
 
