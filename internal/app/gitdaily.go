@@ -258,8 +258,9 @@ func noNewChanges(ctx context.Context, root string, asked git.Status) error {
 	if err != nil {
 		return err
 	}
+	before := asked.ByPath()
 	for _, ch := range now.Changes {
-		if was, ok := asked.ChangeAt(ch.Path); ch.Kind != git.Untracked && (!ok || was.Kind == git.Untracked) {
+		if was, ok := before[ch.Path]; ch.Kind != git.Untracked && (!ok || was.Kind == git.Untracked) {
 			return humanErr(i18n.Tf("%s 又有了新的改动，这次没做；看一眼再试", ch.Path))
 		}
 	}

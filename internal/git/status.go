@@ -40,6 +40,18 @@ func (st Status) ChangeAt(rel string) (ch Change, ok bool) {
 	return ch, ok
 }
 
+// ByPath 是按路径查变更的表，查到的和 ChangeAt 的一样（同路径兼有已暂存与未暂存时是未暂存的）。要查很多条路径时先建它：
+// 一条条 ChangeAt 是变更数的平方，两万个单独列着的未跟踪文件时就是两秒。
+func (st Status) ByPath() map[string]Change {
+	m := make(map[string]Change, len(st.Changes))
+	for _, c := range st.Changes {
+		if _, ok := m[c.Path]; !ok || c.Kind == Unstaged {
+			m[c.Path] = c
+		}
+	}
+	return m
+}
+
 // HasDirs 是状态里有整个未跟踪的目录（Change.Dir）。
 func (st Status) HasDirs() bool {
 	return slices.ContainsFunc(st.Changes, func(ch Change) bool { return ch.Dir })
@@ -275,13 +287,20 @@ func canMerge(prev, scoped Status) bool {
 		return false
 	}
 	// 子目录里的：整个读时可能折叠到上层的未跟踪目录，限定了路径看不出来
+	var was map[string]Change // prev 按路径查的表，用到才建（一次限定路径的读可能带回上万个未跟踪文件）
 	for _, ch := range scoped.Changes {
 		if !strings.Contains(strings.TrimSuffix(ch.Path, "/"), "/") {
 			continue
 		}
 		switch {
 		case ch.Kind == Untracked: // 上次就单独列着的才不会折叠
-			if was, ok := prev.ChangeAt(ch.Path); ch.Dir || !ok || was.Kind != Untracked {
+			if ch.Dir {
+				return false
+			}
+			if was == nil {
+				was = prev.ByPath()
+			}
+			if w, ok := was[ch.Path]; !ok || w.Kind != Untracked {
 				return false
 			}
 		case ch.Kind == Staged && (ch.Code == 'A' || ch.Code == 'D') && prev.Untracked > 0: // 目录里有没有跟踪的文件可能变了
