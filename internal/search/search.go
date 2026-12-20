@@ -93,8 +93,9 @@ func (q Query) Filter() (func(repo, path string) bool, error) {
 	if err != nil {
 		return nil, err
 	}
+	in, out := inc.Finder(), exc.Finder() // 记着每个目录合不合：整份文件列表都要过一遍
 	return func(repo, path string) bool {
-		return (len(inc) == 0 || inc.Match(repo, path)) && !exc.Match(repo, path)
+		return (len(inc) == 0 || in.Match(repo, path)) && !out.Match(repo, path)
 	}, nil
 }
 

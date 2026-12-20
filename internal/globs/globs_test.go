@@ -1,9 +1,14 @@
 package globs
 
 import (
+	"fmt"
+	"math/rand"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // TestGlobs 是全文搜索的包含 / 排除（从 search 包搬过来的，行为不变）。
@@ -160,5 +165,62 @@ func TestMatchRepo(t *testing.T) {
 		if got := gs.Match(c.repo, c.rel); got != c.want {
 			t.Errorf("Match(%q, %q) = %v，要 %v", c.repo, c.rel, got, c.want)
 		}
+	}
+}
+
+// TestFinderSameAsMatch：带缓存的 Finder 和 Set.Match 一条条比的答案一样（随机的规则和路径，同一个 Finder 连着问）；
+// 十万个文件、四条 "**/x/**" 这样的规则过一遍，用的 CPU 不到不记的一半。
+func TestFinderSameAsMatch(t *testing.T) {
+	rng := rand.New(rand.NewSource(7))
+	names := []string{"a", "b", "src", "node_modules", "dist", "x.go", "y.md", "Repo", "repo", "a.b"}
+	pats := []string{"**/node_modules/**", "**/dist", "src/**", "*.go", "a", "repo/src/**", "**/a/*.md", "{a,b}/**", "repo", "**/*.b/**", "dist/"}
+	for range 300 {
+		var list []string
+		for range 1 + rng.Intn(3) {
+			list = append(list, pats[rng.Intn(len(pats))])
+		}
+		set, err := CompileList(list)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := set.Finder()
+		for range 60 {
+			var segs []string
+			for range 1 + rng.Intn(5) {
+				segs = append(segs, names[rng.Intn(len(names))])
+			}
+			repo, rel := names[rng.Intn(len(names))], strings.Join(segs, "/")
+			if got, want := f.Match(repo, rel), set.Match(repo, rel); got != want {
+				t.Fatalf("规则 %q，仓库 %q 里的 %q：Finder %v，Match %v", list, repo, rel, got, want)
+			}
+		}
+	}
+
+	set, err := Compile("**/node_modules/**, **/dist/**, **/build/**, **/vendor/**")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 100000
+	if testutil.Race { // race 下正则慢几十倍：比例一样，少比一些
+		n = 2000
+	}
+	var paths []string
+	for i := range n {
+		d := i % (n / 20) // 一个目录里二十个文件
+		paths = append(paths, fmt.Sprintf("pkg%d/sub%d/lib%d/src/mod%d/f%d.go", d%20, d%50, d%7, d, i))
+	}
+	cpu := func(match func(repo, rel string) bool) time.Duration {
+		start := testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍
+		for _, p := range paths {
+			if match("repo", p) {
+				t.Fatalf("%s 不该合", p)
+			}
+		}
+		return testutil.CPUTime(t) - start
+	}
+	plain, cached := cpu(set.Match), cpu(set.Finder().Match)
+	t.Logf("%d 个文件：Set.Match %v，Finder %v", n, plain, cached)
+	if 2*cached > plain { // 比的是两种比法的 CPU 时间之比（平常三倍多），不看绝对值
+		t.Errorf("%d 个文件过一遍用了 %v CPU，不记的 %v：应该不到一半", n, cached, plain)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/lemoeade/grove/internal/i18n"
@@ -140,6 +141,50 @@ func (s Set) Match(repo, rel string) bool {
 			if g.match(seg) {
 				return true
 			}
+		}
+	}
+	return false
+}
+
+// Finder 是带缓存的 Match（全文搜索的比法）：同一个目录底下的文件，上级目录合不合是一样的，每个目录只比一次。
+// 整份文件列表过一遍时用——带 / 的规则（"**/node_modules/**"）不记的话，每个文件、每一级目录都跑一遍正则，
+// 十万个文件、四条这样的规则，每搜一次先花一秒。可以几个 goroutine 一起用。
+type Finder struct {
+	s    Set
+	mu   sync.Mutex
+	dirs map[string]bool // 仓库名 + "\x00" + 目录 → 这个目录（或它的上级、仓库名）合不合
+}
+
+// Finder 是这组规则的一个新的带缓存的比法。
+func (s Set) Finder() *Finder { return &Finder{s: s, dirs: map[string]bool{}} }
+
+// Match 同 Set.Match。
+func (f *Finder) Match(repo, rel string) bool {
+	if len(f.s) == 0 {
+		return false
+	}
+	dir := path.Dir(rel)
+	key := repo + "\x00" + dir
+	f.mu.Lock()
+	hit, ok := f.dirs[key]
+	f.mu.Unlock()
+	if !ok {
+		if dir == "." || dir == "/" { // 最上层的文件：上面只剩带仓库名开头的那种比法里的仓库名自己
+			hit = slices.ContainsFunc(f.s, func(g Glob) bool { return !g.segment && g.under(repo) })
+		} else {
+			hit = f.s.Match(repo, dir)
+		}
+		f.mu.Lock()
+		f.dirs[key] = hit
+		f.mu.Unlock()
+	}
+	if hit {
+		return true
+	}
+	base := rel[strings.LastIndexByte(rel, '/')+1:]
+	for i := range f.s {
+		if g := &f.s[i]; g.segment && g.match(base) || !g.segment && (g.match(rel) || g.match(repo+"/"+rel)) {
+			return true
 		}
 	}
 	return false
