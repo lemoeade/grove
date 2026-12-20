@@ -133,7 +133,15 @@ type PosMapper struct {
 	text  string // 这一行，不含换行
 	off   int    // 上一次换到 text 的第几个字节、
 	col   int    // 第几列（按 enc 数）
+	// marks 是这一行里数过的地方隔 posMarkStride 字节记下的一个个字符开头（只有 UTF-16 用），从前往后排
+	marks []posMark
 }
+
+// posMark 是一行里的一个字符开头：第几个字节、第几列（UTF-16 码元）。
+type posMark struct{ off, col int }
+
+// posMarkStride 是一行里每隔多少字节记一个 posMark。
+const posMarkStride = 256
 
 // NewPosMapper 开始在 t 上换算一批按 enc 数的位置。
 func NewPosMapper(t Text, enc Encoding) *PosMapper { return &PosMapper{t: t, enc: enc, line: -1} }
@@ -155,13 +163,45 @@ func (m *PosMapper) ToOffLineCol(p Position) (off, line, col int) {
 		m.line, m.start = p.Line, m.t.LineStart(p.Line)
 		m.text = m.t.Slice(m.start, m.t.LineEnd(p.Line))
 		m.off, m.col = 0, 0
+		m.marks = m.marks[:0]
 	}
-	if p.Character < m.col || m.enc == UTF8 { // 在上一次的前面：从行首重新数（UTF-8 的列就是字节，不用数）
+	if m.enc == UTF8 { // UTF-8 的列就是字节，不用数
+		m.off, m.col = column(m.text, p.Character, m.enc)
+	} else {
+		m.seek16(p.Character)
+	}
+	return m.start + m.off, p.Line, m.off
+}
+
+// seek16 把 m.off、m.col 换到这一行的第 ch 列（UTF-16 码元，规则见 ToOff），结果和 column 从行首数的一样。
+// 从上一次的位置接着数；在它前面的从 ch 前面最近的一个记号数起，不从行首：压成一行的文件里上万个位置来回跳
+// （符号的范围和名字、换同一段的补全项、没排序的诊断）时，每个都从行首数是位置数 × 行长。
+func (m *PosMapper) seek16(ch int) {
+	if ch < m.col {
 		m.off, m.col = 0, 0
 	}
-	n, c := column(m.text[m.off:], p.Character-m.col, m.enc)
-	m.off, m.col = m.off+n, m.col+c
-	return m.start + m.off, p.Line, m.off
+	if i := sort.Search(len(m.marks), func(i int) bool { return m.marks[i].col > ch }); i > 0 && m.marks[i-1].off > m.off {
+		m.off, m.col = m.marks[i-1].off, m.marks[i-1].col
+	}
+	next := posMarkStride // 下一个记号最早记在哪个字节：只在最后一个记号后面接着记
+	if k := len(m.marks); k > 0 {
+		next += m.marks[k-1].off
+	}
+	base, n := m.off, m.col
+	m.off = len(m.text)
+	for i, r := range m.text[base:] {
+		w := utf16.RuneLen(r)
+		if n+w > ch {
+			m.off = base + i
+			break
+		}
+		if base+i >= next {
+			m.marks = append(m.marks, posMark{base + i, n})
+			next = base + i + posMarkStride
+		}
+		n += w
+	}
+	m.col = n
 }
 
 // TrimBOM 把服务器 server 给的、一个没打开的文件里的位置 p（按 enc 数）换成去掉文件开头的 BOM 之后的；那个文件真的以 BOM

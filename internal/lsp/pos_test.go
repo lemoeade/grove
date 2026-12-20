@@ -2,11 +2,14 @@ package lsp
 
 import (
 	"math"
+	"math/rand"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
+	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -248,6 +251,60 @@ func TestPosMapper(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPosMapperLongLine：压成一行的文件里一批位置在行里来回跳（符号的范围和名字、换同一段的补全项、没排序的诊断）。
+// UTF-16 的列要一个个字符数，往回跳的不能每个都从行首数起：1 MB 的一行上一远一近换 4000 对，从行首数要读 4 GB（好几秒），
+// 该是几毫秒。结果和 column 从行首数的一样：落在代理对中间、坏字节、越界、负数都是。
+func TestPosMapperLongLine(t *testing.T) {
+	// 结果：1–4 字节的字符、肤色修饰符、坏字节混着的一行，列有随机跳的、有挨着上一个的
+	line := strings.Repeat("ab中😀é\xe4x👍🏽\xf0\x9f", 400)
+	doc := "头\n" + line + "\n尾"
+	_, cols := column(line, math.MaxInt, UTF16)
+	for name, tx := range map[string]Text{"StringText": TextOf(doc), "ropeSnapshot": text.NewBuffer(doc).Snapshot()} {
+		m := NewPosMapper(tx, UTF16)
+		rng := rand.New(rand.NewSource(3))
+		ch := 0
+		for i := range 1500 {
+			if i%3 == 0 {
+				ch = rng.Intn(cols+40) - 20
+			} else {
+				ch += rng.Intn(9) - 4
+			}
+			want, _ := column(line, ch, UTF16)
+			off, ln, col := m.ToOffLineCol(Position{Line: 1, Character: ch})
+			if off != len("头\n")+want || ln != 1 || col != want {
+				t.Fatalf("%s 第 %d 个：第 %d 列换成 (%d,%d,%d)，该是行里第 %d 个字节", name, i, ch, off, ln, col, want)
+			}
+		}
+		// 换一行再回来：上一行记下的不能用到这一行
+		if off := m.ToOff(Position{Line: 2, Character: 1}); off != len(doc) {
+			t.Fatalf("%s：换到最后一行是 %d，该是 %d", name, off, len(doc))
+		}
+		want, _ := column(line, cols-3, UTF16)
+		if off := m.ToOff(Position{Line: 1, Character: cols - 3}); off != len("头\n")+want {
+			t.Fatalf("%s：换回来是 %d，该是 %d", name, off, len("头\n")+want)
+		}
+	}
+
+	// 花的工夫
+	const n, pairs = 350000, 4000
+	m := NewPosMapper(TextOf(strings.Repeat("中", n)), UTF16)
+	start := testutil.CPUTime(t) // 不用墙上时间：机器忙时等核的那段会算进来
+	for i := range pairs {
+		far, near := n-1-i, i
+		if off := m.ToOff(Position{Character: far}); off != 3*far {
+			t.Fatalf("第 %d 列换成 %d，该是 %d", far, off, 3*far)
+		}
+		if off := m.ToOff(Position{Character: near}); off != 3*near {
+			t.Fatalf("第 %d 列换成 %d，该是 %d", near, off, 3*near)
+		}
+	}
+	el := testutil.CPUTime(t) - start
+	t.Logf("1 MB 的一行上来回换 %d 对位置：%v", pairs, el)
+	if budget := testutil.Budget(300 * time.Millisecond); el > budget {
+		t.Fatalf("1 MB 的一行上来回换 %d 对位置花了 %v，超过预算 %v：往回跳的是不是又从行首数起了", pairs, el, budget)
 	}
 }
 

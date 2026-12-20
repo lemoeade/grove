@@ -2,10 +2,14 @@ package lsp
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // 补全、签名、符号、引用结果的解码：每种形状（包括少见的）一张表。
@@ -316,6 +320,76 @@ func TestDecodeDocumentSymbols(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestDecodeOneLineFile：压成一行的文件（打包、压缩过的 js）。只会 UTF-16 的服务器（tsserver）给的位置要数着换成字节，
+// 一个符号换三次（范围的头尾、名字的开头，名字在范围结尾的前面），补全项都换光标前的同一段：每次往回都从行首数起的话是
+// 项数 × 行长，1.2 万个符号、400 KB 的一行要两秒，再解 8000 个补全项又是两三秒。该和 UTF-8（列就是字节）差不多，几十毫秒。
+func TestDecodeOneLineFile(t *testing.T) {
+	const n = 12000
+	var b strings.Builder
+	offs := make([]int, 0, n+1)
+	for i := range n {
+		offs = append(offs, b.Len())
+		fmt.Fprintf(&b, "function f%06d(){return \"😀\"};", i)
+	}
+	offs = append(offs, b.Len())
+	src := b.String()
+	tx := TextOf(src)
+	// 一个函数 32 个码元（😀 两个）、34 个字节
+	var js strings.Builder
+	js.WriteString("[")
+	for i := range n {
+		if i > 0 {
+			js.WriteString(",")
+		}
+		fmt.Fprintf(&js, `{"name":"f%06d","kind":12,"range":{"start":{"line":0,"character":%d},"end":{"line":0,"character":%d}},"selectionRange":{"start":{"line":0,"character":%d},"end":{"line":0,"character":%d}}}`,
+			i, 32*i, 32*i+32, 32*i+9, 32*i+16)
+	}
+	js.WriteString("]")
+	start := testutil.CPUTime(t) // 不用墙上时间：机器忙时等核的那段会算进来
+	syms, err := decodeDocumentSymbols(json.RawMessage(js.String()), "file:///x/a.min.js", tx, UTF16)
+	el := testutil.CPUTime(t) - start
+	if err != nil || len(syms) != n {
+		t.Fatalf("解出 %d 个符号，%v", len(syms), err)
+	}
+	for _, i := range []int{0, 1, n / 2, n - 1} {
+		if s := syms[i]; s.Start != offs[i] || s.End != offs[i+1] || s.SelStart != offs[i]+9 || s.SelEnd != offs[i]+16 || src[s.SelStart:s.SelEnd] != s.Name {
+			t.Fatalf("第 %d 个符号 %+v，该从 %d 到 %d", i, s, offs[i], offs[i+1])
+		}
+	}
+	t.Logf("%d 个符号、%d KB 的一行：%v", n, len(src)>>10, el)
+	if budget := testutil.Budget(500 * time.Millisecond); el > budget {
+		t.Fatalf("一行里 %d 个符号解了 %v，超过预算 %v", n, el, budget)
+	}
+
+	// 补全：光标在行尾，每一项都换它前面的三个字节
+	const items = 8000
+	js.Reset()
+	js.WriteString(`{"isIncomplete":false,"items":[`)
+	end := 32 * n
+	for i := range items {
+		if i > 0 {
+			js.WriteString(",")
+		}
+		fmt.Fprintf(&js, `{"label":"item%06d","textEdit":{"range":{"start":{"line":0,"character":%d},"end":{"line":0,"character":%d}},"newText":"item%06d"}}`, i, end-3, end, i)
+	}
+	js.WriteString("]}")
+	start = testutil.CPUTime(t)
+	_, list, err := decodeCompletion(json.RawMessage(js.String()), tx, UTF16)
+	el = testutil.CPUTime(t) - start
+	if err != nil || len(list) != items {
+		t.Fatalf("解出 %d 个补全项，%v", len(list), err)
+	}
+	for _, i := range []int{0, items / 2, items - 1} {
+		if it := list[i]; it.Start != len(src)-3 || it.End != len(src) {
+			t.Fatalf("第 %d 个补全项换 [%d, %d)，该是 [%d, %d)", i, it.Start, it.End, len(src)-3, len(src))
+		}
+	}
+	t.Logf("%d 个补全项、%d KB 的一行：%v", items, len(src)>>10, el)
+	if budget := testutil.Budget(500 * time.Millisecond); el > budget {
+		t.Fatalf("一行里 %d 个补全项解了 %v，超过预算 %v", items, el, budget)
+	}
 }
 
 func TestDecodeWorkspaceSymbols(t *testing.T) {
