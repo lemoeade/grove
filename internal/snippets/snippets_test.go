@@ -107,6 +107,21 @@ func TestExpandUnclosed(t *testing.T) {
 	}
 }
 
+// 一万层没有收尾的 }：照原样，时间还是跟长度走。以前每退一层都把后面拆好的抄一遍（平方），语言服务器给的一条
+// 50 KB 的片段要拆一两秒。
+func TestExpandUnclosedDeep(t *testing.T) {
+	const n = 10000
+	body := strings.Repeat("${1:a", n) + " $2"
+	start, cpu := time.Now(), testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍
+	e := Expand(body, "", "\t")
+	if el := testutil.CPUTime(t) - cpu; el > testutil.Budget(100*time.Millisecond) {
+		t.Errorf("展开 %d 层用了 %v CPU（墙上 %v）", n, el, time.Since(start))
+	}
+	if want := strings.TrimSuffix(body, "$2"); e.Text != want || len(e.Stops) != 2 || e.Stops[0].Ranges[0] != [2]int{len(want), len(want)} {
+		t.Errorf("得到 %d 字节（要 %d）%v", len(e.Text), len(want), e.Stops)
+	}
+}
+
 // 默认值一个引用下一个两次，展开的字每层翻倍（40 层就是 1 TB）：抄来的字到了上限就停，跳位照样都有。
 func TestExpandDoubling(t *testing.T) {
 	const n = 24
