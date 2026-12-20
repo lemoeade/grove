@@ -157,6 +157,38 @@ func TestLayoutHTMLRootRules(t *testing.T) {
 	}
 }
 
+// 最外层的元素是造出来的 <body> 的孩子：选择器里写着 body、html 的（body > p、html p）对它们和它们里面的照常中，
+// :root 只是造出来的 <html>，不是每个最外层的元素（原来它们没有父元素：:root 的 padding、background 落到每个
+// 最外层的元素上，带 body、html 的后代选择器哪个元素都不中）。
+func TestLayoutHTMLTopLevelParent(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.th.FontSize = 16
+	sheet := `:root { padding-left: 40px; font-size: 150% } body > p { color: #ff0000 } body span { margin-top: 7px }
+		html div > span { margin-left: 3px } :root > body > div { margin-right: 5px } body > span { color: #00ff00 }`
+	hs := st.layoutHTML(`<p>甲</p><div><span>乙</span></div>`, css.ParseSheet(sheet))
+	p, div := hs.body.kids[0], hs.body.kids[1]
+	span := div.kids[0]
+	if got := p.get("padding-left"); got == "40px" {
+		t.Errorf(":root 的 padding-left 落到了最外层的 <p> 上：%q", got)
+	}
+	if got := p.get("font-size"); got != "24px" {
+		t.Errorf(":root 的 font-size: 150%% 该只算一次：<p> 是 %q", got)
+	}
+	if got := p.get("color"); got != "#ff0000" {
+		t.Errorf("body > p 没中最外层的 <p>：color = %q", got)
+	}
+	if got := div.get("margin-right"); got != "5px" {
+		t.Errorf(":root > body > div 没中：margin-right = %q", got)
+	}
+	if span.get("margin-top") != "7px" || span.get("margin-left") != "3px" {
+		t.Errorf("body span、html div > span 没中里面的 <span>：margin-top = %q，margin-left = %q", span.get("margin-top"), span.get("margin-left"))
+	}
+	if got := span.get("color"); got == "#00ff00" {
+		t.Errorf("body > span 中了不是 body 孩子的 <span>：color = %q", got)
+	}
+}
+
 // overflow 不是 visible 的盒子自己开一个块格式上下文：里面第一个孩子的上外边距不穿出去，留在盒子里（盒子的底色盖住它）。
 // overflow 在 css 里总是展开成 overflow-x / overflow-y，两个都得看。
 func TestHTMLOverflowFlowRoot(t *testing.T) {

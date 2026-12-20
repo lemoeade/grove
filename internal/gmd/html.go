@@ -318,6 +318,10 @@ func (st *viewState) layoutHTML(src string, sheet *css.Sheet) *htmlState {
 	root := &hnode{tag: "html"}
 	root.st = css.Compute(sheet, root, "", nil, hs.root, th.FontSize)
 	hs.body = &hnode{tag: "body", parent: root, kids: parseHTML(src)}
+	for _, k := range hs.body.kids {
+		// 最外层的也是 <body> 的孩子：body > p、html p 这样的选择器才中得了，:root 才只是那个 <html>
+		k.parent = hs.body
+	}
 	hs.body.st = css.Compute(sheet, hs.body, "", nil, root.st, th.FontSize)
 	st.styleKids(hs, hs.body)
 	return hs
