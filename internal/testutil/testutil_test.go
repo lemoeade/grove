@@ -51,6 +51,30 @@ func TestTemplated(t *testing.T) {
 	}
 }
 
+// 临时仓库里的 git 命令返回了就没有它起的进程还在仓库里：git commit 默认起一个脱离出去的 git maintenance，
+// 比 commit 晚退。记仓库的 readTree 紧接着列目录，列到 .git/objects/maintenance.lock 再去读，它已经被删了
+// （CI 上见过三次）。第一次搭的和照记下的写出来的都一样。
+func TestNoBackgroundGit(t *testing.T) {
+	demo, _ := TempRepo(t)
+	alpha, _, gamma, _ := ThreeRepos(t)
+	for _, r := range []*Repo{NewRepo(t, "new"), {t: t, Root: demo}, alpha, gamma} {
+		trace := filepath.Join(t.TempDir(), "trace")
+		r.Write("x.txt", "x\n")
+		r.Git("add", "-A")
+		r.gitWith([]string{"GIT_TRACE2_EVENT=" + trace}, "commit", "-q", "-m", "x")
+		data, err := os.ReadFile(trace)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), `"name":"commit"`) {
+			t.Fatalf("git 的记录里没有这次 commit：\n%s", data)
+		}
+		if strings.Contains(string(data), "maintenance") {
+			t.Errorf("%s 里的 commit 起了 git maintenance：\n%s", filepath.Base(r.Root), data)
+		}
+	}
+}
+
 // 回调可以从别的 goroutine 排进来，Drain 在调用方 goroutine 上按顺序跑完。
 func TestQueue(t *testing.T) {
 	q := NewQueue()

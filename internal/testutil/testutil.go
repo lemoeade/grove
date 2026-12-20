@@ -82,6 +82,10 @@ func (r *Repo) init() {
 	r.Git("config", "user.name", Author)
 	r.Git("config", "user.email", "t@example.com")
 	r.Git("config", "commit.gpgsign", "false")
+	// commit、merge、fetch 这些完了会起一个脱离出去的 git maintenance，命令返回了它还在仓库里（拿着、随后删掉
+	// .git/objects/maintenance.lock）。测试接着读仓库目录，列到这个文件再去读时它已经没了。写在仓库配置里：
+	// 测试自己跑的 git 和被测的应用跑的 git 都不起它
+	r.Git("config", "maintenance.auto", "false")
 }
 
 // Git 在仓库里跑 git，失败就 Fatal，返回去掉首尾空白的输出。

@@ -248,6 +248,10 @@ traps:
   Multi-step ops (`merge`, `rebase`, `cherry-pick`, `revert`, `--continue`, `--skip`) exit non-zero when stopping on the
   next conflict (`CONFLICT (` in output → `runStep` / `stopOp`), while `git rebase -i` exits **0** when stopping at an
   `edit` (check `git.ReadOngoing` before assuming completion; keep todo/message files until `Rebasing` ends).
+- `git commit`, `merge`, `fetch`, `rebase` … start `git maintenance run --auto --detach` when they finish, and the
+  detached process is still in the repository after the command has returned (it removes
+  `.git/objects/maintenance.lock`). Listing a directory right after such a command can list a file that is gone by the
+  time it is read. Temporary repositories from `testutil` turn it off in their config (`maintenance.auto=false`).
 - `--numstat -z` emits `added\tdeleted\t\0oldpath\0newpath\0` for renames (`parseDiffTree` parses `--raw` + `--numstat`
   together). Untracked files from `stash -u` live in parent `^3` (inspect `%P` first; never construct `stash@{n}^3`
   blindly).

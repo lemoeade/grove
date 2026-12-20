@@ -75,6 +75,14 @@ so fix it instead of retrying. The causes found so far:
   arguments. Reading them straight after `Start` returned failed 5 times in 3000 (and 3 more times they weren't the new
   program's yet), and a child a shell has forked is still the shell until it execs. Wait until `ps` shows what the test
   expects instead of asserting on the first answer.
+- **A process the command left behind.** `git commit` (and `merge`, `fetch`, `rebase` …) finishes by starting
+  `git maintenance run --auto --detach`, which carries on after the command has returned: it outlived `git commit` in
+  292 of 300 runs here, by up to 0.8 ms, and removes `.git/objects/maintenance.lock` on its way out. `testutil` reads a
+  repository it has just built in order to copy it for later tests; it listed that file and then failed to read it
+  (`lstat …/maintenance.lock: no such file or directory`, on three CI runs, in whichever test built a repository
+  first). Repositories from `testutil` carry `maintenance.auto=false` in their config, so neither the test's git nor
+  the app's starts it (`TestNoBackgroundGit`); a repository a test makes itself (`git clone`, `git init --bare`) still
+  does.
 - **Relying on a file being read within 40 ms.** Opening a tab waits up to `Process.QuickLoad` for the content and
   otherwise finishes in the background, so a test that uses the buffer right after `OpenFile` fails when the disk or CPU
   is busy. Wait until the tab has loaded, or, to test the immediate path itself, raise `a.W.Proc.QuickLoad`
