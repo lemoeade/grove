@@ -665,6 +665,15 @@ type Spawner struct {
 // NewSpawner 用 cfg 起之后的假服务器。
 func NewSpawner(cfg Config) *Spawner { return &Spawner{cfg: cfg, nextPid: 900000} }
 
+// SafeOptions 是测试里默认的语言服务器选项（各包的 TestMain 装上）：起不来任何进程，PATH 里什么都没有，
+// 不跑用户的登录 shell。要假服务器的测试自己换掉。只写这一份：哪个包的那份改松了，那个包的测试就会去起开发机上真的服务器。
+func SafeOptions() lsp.Options {
+	sp := NewSpawner(Config{})
+	sp.FailWith(errors.New("测试里不起语言服务器"))
+	return lsp.Options{Spawner: sp, Debounce: -1, StopTimeout: 200 * time.Millisecond,
+		Env: func(context.Context) ([]string, error) { return []string{"PATH=/nonexistent"}, nil }}
+}
+
 // SetConfig 改之后起的假服务器的配置。
 func (f *Spawner) SetConfig(cfg Config) {
 	f.mu.Lock()

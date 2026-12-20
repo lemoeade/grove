@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,15 +23,6 @@ import (
 
 // lspBig 是交给语言服务器、重构改的文件最多多少字节（langclient 的 lspMaxBytes）。
 const lspBig = 2 << 20
-
-// lspSafeOptions 是测试里默认的语言服务器选项（TestMain 里装上）：起不来任何进程，PATH 里什么都没有，
-// 不跑用户的登录 shell。要假服务器的测试用 useFakeLSP 换掉。
-func lspSafeOptions() lsp.Options {
-	sp := lsptest.NewSpawner(lsptest.Config{})
-	sp.FailWith(errors.New("测试里不起语言服务器"))
-	return lsp.Options{Spawner: sp, Debounce: -1, StopTimeout: 200 * time.Millisecond,
-		Env: func(context.Context) ([]string, error) { return []string{"PATH=/nonexistent"}, nil }}
-}
 
 // useFakeLSP 让之后建的 Manager 用进程内的假服务器（lsptest），PATH 里只有 names 这几个假命令；
 // perRoot 为 true 时 gopls 当成不支持 workspace folder（每个仓库根一个进程）。测试结束换回来。

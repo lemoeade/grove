@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/askpass"
+	"github.com/lemoeade/grove/internal/lsp/lsptest"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -17,8 +18,8 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "askpass" {
 		os.Exit(askpass.Main(os.Args[2:]))
 	}
-	System = System.Offline()          // 不碰真的剪贴板、不上网
-	System.LSPOptions = lspSafeOptions // 不起真的语言服务器、不跑登录 shell
+	System = System.Offline()               // 不碰真的剪贴板、不上网
+	System.LSPOptions = lsptest.SafeOptions // 不起真的语言服务器、不跑登录 shell
 	// 孤儿清理只许碰测试的临时目录：真的 state 目录（~/Library/Application Support/Grove）里是在用的 Grove 的进程记录
 	clean := System.CleanOrphans
 	System.CleanOrphans = func(dir string) ([]int, error) {
