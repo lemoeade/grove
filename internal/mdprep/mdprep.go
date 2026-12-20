@@ -295,6 +295,7 @@ type note struct {
 func (s *scanner) scan(i int) {
 	fence := "" // 在围栏代码块里：开头那一串 ` 或 ~
 	comment := false
+	raw := false                            // 在 <pre>、<script> 这样的块里
 	s.closed = i                            // 前面的 front matter 换成了围栏
 	blank, list, code := true, false, false // 上一行是空行（或开头）；前面有还可能没完的列表项；这一行是缩进代码块里的
 	for ; i < len(s.lines); i++ {
@@ -303,7 +304,7 @@ func (s *scanner) scan(i int) {
 		// 缩进 4 格以上的行是缩进代码块里的：上一行是空行，或者也是这样的行（接在段落下面的是续行）。列表项里的内容本来
 		// 就缩进着，分不清，不算；空行后面缩进不到 2 格、又不是列表项的行出了列表
 		switch {
-		case empty, fence != "", comment:
+		case empty, fence != "", comment, raw:
 			code = false
 		case !list && (blank || code) && indented(ln):
 			code = true
@@ -324,12 +325,16 @@ func (s *scanner) scan(i int) {
 			}
 		case comment:
 			comment, s.closed = !strings.Contains(ln, "-->"), i+1
+		case raw:
+			raw, s.closed = !rawClose(ln), i+1
 		case (opens || multi) && s.inHTML(i): // 不是围栏、注释块：closed 不能记它，它下面紧跟着的容器也还在这个块里
 			i = s.htmlBlock(i) - 1
 		case opens:
 			fence = mark
 		case isComment:
 			comment = multi
+		case rawOpen(ln) && s.blockStart(i, s.closed) == i: // <img> 下面紧跟着的 <pre> 还在那个块里，到空行就完了
+			raw, s.closed = !rawClose(ln), i+1
 		case openTag(s.lines[i]) >= 0:
 			i = s.htmlBlock(i) - 1
 		default:
@@ -672,6 +677,39 @@ func (s *scanner) definition(i int) (name, def string) {
 		return "", ""
 	}
 	return parser.NormalizeLabel(name), def
+}
+
+// rawTags 起头的 HTML 块（CommonMark 的第 1 种）到写着其中一个闭标签的那行为止，空行不断开它：里面的 <div>、</div>、
+// ``` 都是它的字，不是容器、围栏。
+var rawTags = [...]string{"pre", "script", "style", "textarea"}
+
+// rawOpen 认第 0 列起的 <pre、<script、<style、<textarea（后面是空白、> 或行尾）。缩进着的可能是列表项里的，到列表项
+// 完了就完了，不算。
+func rawOpen(ln string) bool {
+	rest, ok := strings.CutPrefix(ln, "<")
+	for _, t := range rawTags {
+		if ok && len(rest) >= len(t) && strings.EqualFold(rest[:len(t)], t) &&
+			(len(rest) == len(t) || strings.IndexByte(" \t>", rest[len(t)]) >= 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// rawClose 是这一行写着 rawTags 里哪个的闭标签（不必和开头的是同一种）。
+func rawClose(ln string) bool {
+	for rest := ln; ; {
+		_, after, ok := strings.Cut(rest, "</")
+		if !ok {
+			return false
+		}
+		for _, t := range rawTags {
+			if len(after) > len(t) && strings.EqualFold(after[:len(t)], t) && after[len(t)] == '>' {
+				return true
+			}
+		}
+		rest = after
+	}
 }
 
 // openTag 认第 0 列起的容器开标签，返回它是 containerTags 里的第几个；不是返回 -1。

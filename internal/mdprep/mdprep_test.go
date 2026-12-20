@@ -262,6 +262,52 @@ func parsed(d *Doc) []string {
 	return out
 }
 
+// <pre>、<script>、<style>、<textarea> 起头的 HTML 块到写着闭标签的那行为止，空行不断开它：里面顶格的 <div>…</div>
+// 是它的字，不是容器。以前照样换成围栏，```grove-region 那一行就写进了 <pre> 里面。
+func TestContainerInsideRawBlock(t *testing.T) {
+	const box = "<div>\n\n# 题\n\n</div>\n"
+	for _, c := range []struct {
+		name, src string
+		want      []string
+	}{
+		{"pre", "<pre>\n\n" + box + "\n</pre>\n\n后\n", []string{"HTML block 0", "paragraph 10"}},
+		{"script 没闭", "<script>\n\n" + box, []string{"HTML block 0"}},
+		{"style", "<style>\n\n" + box + "</style>\n", []string{"HTML block 0"}},
+		{"textarea", "<textarea>\n\n" + box + "</textarea>\n", []string{"HTML block 0"}},
+		{"大写、带属性", "<PRE class=x>\n\n" + box + "\n</Pre> 尾\n", []string{"HTML block 0"}},
+		{"段落下面的", "字\n<pre>\n\n" + box + "\n</pre>\n", []string{"paragraph 0", "HTML block 1"}},
+		{"里面的围栏、注释也是字", "<pre>\n\n```\n\n<!--\n\n</pre>\n\n" + box, []string{"HTML block 0", "region 8"}},
+		{"闭标签不必是同一种", "<pre>\n\n</script>\n\n" + box, []string{"HTML block 0", "region 4"}},
+		{"当行就闭了", "<pre>x</pre>\n\n" + box, []string{"HTML block 0", "region 2"}},
+		{"闭了以后的", "<pre>\n\n</div>\n\n</pre>\n\n" + box, []string{"HTML block 0", "region 6"}},
+		{"容器里的 pre", "<div>\n\n<pre>\n\n</div>\n\n</pre>\n\n</div>\n", []string{"region 0"}},
+		{"闭标签下面紧跟着的容器", "<pre>\n\nx\n\n</pre>\n" + box, []string{"HTML block 0", "region 5"}},
+		// 不是这种块的照旧
+		{"prefix 不是 pre", "<prefix>\n\n" + box, []string{"HTML block 0", "region 2"}},
+		{"img 下面紧跟着的 pre 到空行就完了", "<img src=x>\n<pre>\n\n" + box, []string{"HTML block 0", "region 3"}},
+		{"缩进代码里的", "字\n\n    <pre>\n\n" + box, []string{"paragraph 0", "code block 2", "region 4"}},
+		{"缩进着起的 HTML 块里的 pre", "  </p>\n<pre>\n</pre>\n" + box, []string{"region 0"}},
+	} {
+		d := prepare(c.src)
+		got := parsed(d)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s：解析成 %q，应为 %q\n%s", c.name, got, c.want, d.Src)
+		}
+		drawn := 0 // 换出来的每一段解析器都得认成那个代码块：少了就是围栏写进了别的块里
+		for _, k := range got {
+			if strings.HasPrefix(k, "region ") {
+				drawn++
+			}
+		}
+		if drawn != len(d.Regions) {
+			t.Errorf("%s：换了 %d 段，解析器只认出 %d 段\n%s", c.name, len(d.Regions), drawn, d.Src)
+		}
+		if got := d.Restore(d.Src); got != c.src {
+			t.Errorf("%s：换不回原文：%q", c.name, got)
+		}
+	}
+}
+
 // 紧跟在 <h1>、<img> 这样的行下面的跨行注释和 ``` 还在那个 HTML 块里（CommonMark 的这种块到空行为止），不是自己的块：
 // 再下面紧跟着的容器要从那个块的第一行起换。以前把它们当成注释块、围栏，容器的围栏就写进了 HTML 块中间：预览里露出
 // ```grove-region 那一行，结尾的 ``` 又成了一个代码块的开头，把后面的标题、正文全吞成代码。

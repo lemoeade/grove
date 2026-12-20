@@ -52,6 +52,9 @@ What changed in each version, newest first.
 - Opening a file whose outline is nested thousands of levels deep, or has thousands of headings under one very long
   heading, no longer takes a gigabyte of memory: a 1 MB file with 2,000 nested classes used to take 1,020 MB and stall
   the window for a quarter of a second or more each time its outline was rebuilt; now under 10 MB and 3 ms.
+- Markdown preview: a `<div>`, `<details>` or other container written inside a `<pre>`, `<script>`, `<style>` or
+  `<textarea>` block, after an empty line, stays that block's text. Its first and last lines used to be replaced
+  with code-fence lines inside the block.
 - Markdown preview: a fenced code block at the end of a document that isn't closed yet (the one you are typing) no
   longer shows the document's link reference definitions (`[name]: url`) as extra lines of code.
 - Markdown preview: a `<details>` whose tag only mentions the word, as in `title="click to open"` or `class="x open"`,
