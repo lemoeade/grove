@@ -2,9 +2,7 @@ package langclient
 
 import (
 	"context"
-	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -173,26 +171,12 @@ func (lm Mod) formatDoc(d *docs.Doc, then func(res formatOutcome, msg string)) {
 // formatRun 是后台跑完格式化命令的结果（runFormatter 的三个返回值）。
 type formatRun struct{ out, msg, detail string }
 
-// Shell 是跑格式化命令的 shell：设置里的 Shell，没设是 $SHELL，再退回常见系统 shell。
+// Shell 是跑格式化命令的 shell：设置里的 Shell，没设是 shellrun.Default（$SHELL 或系统自带的 shell）。
 func (lm Mod) Shell() string {
 	if s := lm.h.Settings().Shell; s != "" {
 		return s
 	}
-	if s := os.Getenv("SHELL"); s != "" {
-		return s
-	}
-	if runtime.GOOS == "windows" {
-		if s := os.Getenv("COMSPEC"); s != "" {
-			return s
-		}
-		return "cmd.exe"
-	}
-	for _, s := range []string{"/bin/zsh", "/bin/bash"} {
-		if _, err := os.Stat(s); err == nil {
-			return s
-		}
-	}
-	return "/bin/sh"
+	return shellrun.Default()
 }
 
 // runFormatter 跑 cmd：text 进 stdin，stdout 是格式化好的文字（\r\n 换成 \n）。失败时 msg 是给人看的一句、

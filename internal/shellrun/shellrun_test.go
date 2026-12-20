@@ -9,6 +9,50 @@ import (
 	"time"
 )
 
+// 没指定 shell 时：$SHELL；没设时 Windows 上是 %COMSPEC%、再没有 cmd.exe，别处是 /bin/zsh、/bin/bash 里有的第一个，都没有 /bin/sh。
+func TestDefaultShell(t *testing.T) {
+	env := func(kv ...string) func(string) string {
+		return func(k string) string {
+			for i := 0; i+1 < len(kv); i += 2 {
+				if kv[i] == k {
+					return kv[i+1]
+				}
+			}
+			return ""
+		}
+	}
+	has := func(paths ...string) func(string) bool {
+		return func(p string) bool { return strings.Contains(" "+strings.Join(paths, " ")+" ", " "+p+" ") }
+	}
+	for _, tc := range []struct {
+		goos   string
+		getenv func(string) string
+		exists func(string) bool
+		want   string
+	}{
+		{"darwin", env(), has("/bin/zsh", "/bin/bash", "/bin/sh"), "/bin/zsh"},
+		{"linux", env(), has("/bin/bash", "/bin/sh"), "/bin/bash"},
+		{"linux", env(), has("/bin/sh"), "/bin/sh"},
+		{"linux", env(), has(), "/bin/sh"},
+		{"linux", env("COMSPEC", `C:\cmd.exe`), has("/bin/bash"), "/bin/bash"}, // 别处不看 %COMSPEC%
+		{"windows", env("COMSPEC", `C:\Windows\System32\cmd.exe`), has(), `C:\Windows\System32\cmd.exe`},
+		{"windows", env(), has(), "cmd.exe"},
+		{"windows", env(), has("/bin/zsh", "/bin/bash", "/bin/sh"), "cmd.exe"}, // Windows 上不找 /bin 下的
+	} {
+		if got := system(tc.goos, tc.getenv, tc.exists); got != tc.want {
+			t.Errorf("system(%s) = %q，应为 %q", tc.goos, got, tc.want)
+		}
+	}
+	t.Setenv("SHELL", "/opt/homebrew/bin/fish")
+	if got := Default(); got != "/opt/homebrew/bin/fish" {
+		t.Errorf("设了 $SHELL：Default() = %q", got)
+	}
+	t.Setenv("SHELL", "")
+	if got := Default(); got == "" || got != System() {
+		t.Errorf("没设 $SHELL：Default() = %q，System() = %q", got, System())
+	}
+}
+
 // 输出超过上限只留开头、Truncated；命令照常跑完，退出码不受影响。
 func TestRunCapsOutput(t *testing.T) {
 	// 4 MB stdout、2 MB stderr，最后退出 3

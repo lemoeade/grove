@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/terminal"
+
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 测试里的 termd 都在本进程里跑，套接字在 t.TempDir()（太长时 SockPath 换到临时目录，Cleanup 删掉）；
@@ -628,6 +630,13 @@ func TestNewReqArgs(t *testing.T) {
 	}
 	if p, args := shellCommand("sh", []string{"-i"}, []string{path}); p != "/bin/sh" || !slices.Equal(args, []string{"sh", "-i"}) {
 		t.Fatalf("有参数：%q %q", p, args)
+	}
+	// 没指定 shell：env 里的 $SHELL，没有是系统自带的；argv[0] 前面加 - 当登录 shell
+	if p, args := shellCommand("", nil, []string{path, "SHELL=/opt/homebrew/bin/fish"}); p != "/opt/homebrew/bin/fish" || !slices.Equal(args, []string{"-fish"}) {
+		t.Fatalf("env 里有 $SHELL：%q %q", p, args)
+	}
+	if p, args := shellCommand("", nil, []string{path}); p != shellrun.System() || !slices.Equal(args, []string{"-" + filepath.Base(p)}) {
+		t.Fatalf("env 里没有 $SHELL：%q %q，系统自带的是 %q", p, args, shellrun.System())
 	}
 
 	_, sock := startServer(t, -1)

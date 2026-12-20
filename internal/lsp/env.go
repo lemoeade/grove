@@ -2,16 +2,20 @@ package lsp
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 登录环境：从 Dock 启动的应用只有 launchd 给的最小 PATH，Homebrew、go install、npm -g 装的语言服务器都不在上面。
@@ -72,7 +76,7 @@ func runShell(ctx context.Context, name string, args ...string) ([]byte, error) 
 	return out.buf.Bytes(), err
 }
 
-// LoginEnv 取并缓存登录 shell 的环境。零值可用（Shell 空是 $SHELL，再没有依次回退 zsh / bash / sh）；并发安全。
+// LoginEnv 取并缓存登录 shell 的环境。零值可用（Shell 空是 shellrun.Default：$SHELL，再没有依次回退 zsh / bash / sh）；并发安全。
 // 建好以后换 shell 用 SetShell，不要直接写 Shell。
 type LoginEnv struct {
 	Shell string
@@ -91,18 +95,15 @@ type LoginEnv struct {
 }
 
 func (e *LoginEnv) shell() string {
-	if e.Shell != "" {
+	switch {
+	case e.Shell != "":
 		return e.Shell
+	case runtime.GOOS == "windows":
+		// Windows 上 shellrun.Default 给的是 cmd.exe，不是能 -lc 取环境的登录 shell。这里照旧：$SHELL 没设时是一个
+		// 起不来的 /bin/sh，取环境马上失败、用本进程的环境
+		return cmp.Or(os.Getenv("SHELL"), "/bin/sh")
 	}
-	if s := os.Getenv("SHELL"); s != "" {
-		return s
-	}
-	for _, sh := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
-		if _, err := os.Stat(sh); err == nil {
-			return sh
-		}
-	}
-	return "/bin/sh"
+	return shellrun.Default()
 }
 
 // Get 返回登录环境（"K=V" 列表）。缓存没过期时直接返回；过期了重新跑一次 shell（同时只跑一个，别的调用等它，

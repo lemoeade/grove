@@ -4,11 +4,14 @@ package shellrun
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -141,6 +144,36 @@ func isFish(shell string) bool {
 
 func shellSafe(r rune) bool {
 	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_@%+=:,./-", r)
+}
+
+// Default 是没指定 shell 时用的那个：$SHELL，没设是 System()。设置里的 Shell、终端配置里的 Shell 由调用的一方先看。
+func Default() string {
+	if s := os.Getenv("SHELL"); s != "" {
+		return s
+	}
+	return System()
+}
+
+// System 是这台机器自带的 shell：Windows 上是 %COMSPEC%，没设是 cmd.exe；别处是 /bin/zsh、/bin/bash 里有的第一个，
+// 都没有是 /bin/sh。
+func System() string {
+	return system(runtime.GOOS, os.Getenv, func(p string) bool {
+		_, err := os.Stat(p)
+		return err == nil
+	})
+}
+
+// system 是 System 的规则；系统、环境变量和文件在不在由参数给，测试在 macOS 上也走得到 Windows 那一支。
+func system(goos string, getenv func(string) string, exists func(string) bool) string {
+	if goos == "windows" {
+		return cmp.Or(getenv("COMSPEC"), "cmd.exe")
+	}
+	for _, sh := range []string{"/bin/zsh", "/bin/bash"} {
+		if exists(sh) {
+			return sh
+		}
+	}
+	return "/bin/sh"
 }
 
 // NoLoginFlag 是 shell（路径或程序名，\ 和 / 都认）不吃 Unix 登录 shell 的 -l：Windows 原生的 cmd / PowerShell，

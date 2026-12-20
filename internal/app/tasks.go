@@ -1,8 +1,6 @@
 package app
 
 import (
-	"os"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -81,7 +79,7 @@ func (tm TermMod) taskItems(q string) ([]PaletteItem, string) {
 	return items, ""
 }
 
-// paneShell 返回终端格 p 使用的 shell（先看终端配置，再看设置里的 Shell，最后退回 $SHELL 或常见系统 shell）。
+// paneShell 返回终端格 p 使用的 shell（先看终端配置，再看设置里的 Shell，最后是 shellrun.Default：$SHELL 或系统自带的 shell）。
 func (tm TermMod) paneShell(p *TermPane) string {
 	s := &tm.a.W.Shared.Settings
 	if p != nil && p.Profile != "" {
@@ -92,21 +90,7 @@ func (tm TermMod) paneShell(p *TermPane) string {
 	if s.Shell != "" {
 		return s.Shell
 	}
-	if sh := os.Getenv("SHELL"); sh != "" {
-		return sh
-	}
-	if runtime.GOOS == "windows" {
-		if sh := os.Getenv("COMSPEC"); sh != "" {
-			return sh
-		}
-		return "cmd.exe"
-	}
-	for _, sh := range []string{"/bin/zsh", "/bin/bash"} {
-		if _, err := os.Stat(sh); err == nil {
-			return sh
-		}
-	}
-	return "/bin/sh"
+	return shellrun.Default()
 }
 
 // taskCommand 按目标终端的 shell 拼出任务要执行的命令行：有原始 Args 时按该 shell 重新安全引用参数，否则退回 t.Cmd。

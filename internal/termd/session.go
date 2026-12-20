@@ -147,7 +147,7 @@ func newSession(srv *Server, sid string, req NewReq) (*session, error) {
 }
 
 // shellCommand 和终端插件一样：设置里的 shell 带 -l（终端配置有参数时是那些参数；Windows 上 cmd / PowerShell / wsl 不带 -l，见 shellrun.NoLoginFlag）；
-// 没设是 $SHELL（没有则依次回退），Windows 下优先 pwsh.exe / powershell.exe，其次 %COMSPEC% / cmd.exe；
+// 没设是 env 里的 $SHELL（没有是 shellrun.System），Windows 下优先 pwsh.exe / powershell.exe，其次 %COMSPEC% / cmd.exe（也是 shellrun.System）；
 // argv[0] 前面加 - 当登录 shell。不带路径分隔符的 shell（配置里写 fish）按 env 里的 PATH 找。
 func shellCommand(shell string, args, env []string) (string, []string) {
 	if shell != "" {
@@ -172,10 +172,7 @@ func shellCommand(shell string, args, env []string) (string, []string) {
 			}
 		}
 		if shell == "" {
-			shell = os.Getenv("COMSPEC")
-		}
-		if shell == "" {
-			shell = "cmd.exe"
+			shell = shellrun.System()
 		}
 		return shell, []string{shell}
 	}
@@ -185,19 +182,9 @@ func shellCommand(shell string, args, env []string) (string, []string) {
 		}
 	}
 	if shell == "" {
-		shell = defaultUnixShell()
+		shell = shellrun.System()
 	}
 	return shell, []string{"-" + filepath.Base(shell)}
-}
-
-// defaultUnixShell 在 $SHELL 未设置时依次探测常见 Unix shell。
-func defaultUnixShell() string {
-	for _, sh := range []string{"/bin/zsh", "/bin/bash", "/bin/sh"} {
-		if _, err := os.Stat(sh); err == nil {
-			return sh
-		}
-	}
-	return "/bin/sh"
 }
 
 // lookPath 是 name 在 env 的 PATH 里找到的可执行文件；带路径分隔符的、找不到的原样。跳过空项和相对路径。

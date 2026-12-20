@@ -2,7 +2,6 @@ package workspace
 
 import (
 	"cmp"
-	"os"
 	"os/exec"
 	"runtime"
 	"slices"
@@ -192,10 +191,7 @@ func DefaultShellCommand(shell string) []string {
 			return []string{p}
 		}
 	}
-	if comspec := os.Getenv("COMSPEC"); comspec != "" {
-		return []string{comspec}
-	}
-	return []string{"cmd.exe"}
+	return []string{shellrun.System()}
 }
 
 // Command 是这个配置开终端跑的命令：Shell 加参数，没有参数时按 DefaultShellCommand 补齐默认参数。
