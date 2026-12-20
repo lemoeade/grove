@@ -156,8 +156,9 @@ func TestSlowLoadAfterDelay(t *testing.T) {
 	r.Commit("一")
 	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
 	release := testutil.HoldGit(t, "blob")
+	head := r.Git("rev-parse", "HEAD") // 在计时之前问：这是测试自己起的子进程，机器忙时要几百毫秒，不是主线程在等
 	start := time.Now()
-	d := a.Ed().OpenVersion(a.Ws.Repos[0], git.Change{Kind: git.InCommit, Path: "slow.txt", Code: 'A', Commit: r.Git("rev-parse", "HEAD")})
+	d := a.Ed().OpenVersion(a.Ws.Repos[0], git.Change{Kind: git.InCommit, Path: "slow.txt", Code: 'A', Commit: head})
 	// 主线程最多等 quickLoad 就回来（issue #50：读得快的同步放上，读得慢的照旧在后台读），不卡死
 	if took := time.Since(start); took > a.W.Proc.QuickLoad+testutil.Budget(500*time.Millisecond) {
 		t.Fatalf("打开读不完的文件在主线程上等了 %v", took)

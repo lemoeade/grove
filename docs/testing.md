@@ -59,6 +59,11 @@ so fix it instead of retrying. The causes found so far:
   generous: a wait only costs time when it fails. When the budget is about how much work the code does, compare
   `testutil.CPUTime(t)` before and after instead of the clock: time spent waiting for a core on a busy machine isn't
   counted (`TestHistogramScatteredBalanced` took 1.9 s by the clock at a load of about 50, and 0.2 s otherwise).
+- **The test's own setup inside the timed span.** `TestSlowLoadAfterDelay` allows the main thread 540 ms to come back
+  from opening a file whose read is held, and once took 894 ms. The clock started before the arguments of the call were
+  evaluated, and one of them ran `git rev-parse` in a subprocess: 250–385 ms at a load of 16, while the open itself took
+  40–57 ms. Start the clock after everything the test does for itself, so that the span holds only what the budget is
+  about.
 - **Relying on a file being read within 40 ms.** Opening a tab waits up to `Process.QuickLoad` for the content and
   otherwise finishes in the background, so a test that uses the buffer right after `OpenFile` fails when the disk or CPU
   is busy. Wait until the tab has loaded, or, to test the immediate path itself, raise `a.W.Proc.QuickLoad`
