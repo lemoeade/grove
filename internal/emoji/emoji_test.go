@@ -123,9 +123,9 @@ func TestBacktickRunLengths(t *testing.T) {
 		ticks.WriteByte('a')
 	}
 	in := ticks.String() + " :tada:"
-	start := time.Now()
+	start := testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍
 	got := Replace(in)
-	if took := time.Since(start); took > testutil.Budget(100*time.Millisecond) {
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(100*time.Millisecond) {
 		t.Errorf("1500 种长度的反引号串（%d KB）花了 %v", len(in)>>10, took)
 	}
 	if !strings.HasSuffix(got, " 🎉") || len(got) != len(in)-len(":tada:")+len("🎉") {
@@ -133,9 +133,9 @@ func TestBacktickRunLengths(t *testing.T) {
 	}
 
 	in = ticks.String()[len("`a``a"):] + strings.Repeat(" `:fire:` ``:fire: ` :fire:`` :tada:", 20000) // 一个、两个的留给后面配对
-	start = time.Now()
+	start = testutil.CPUTime(t)
 	got = Replace(in)
-	if took := time.Since(start); took > testutil.Budget(100*time.Millisecond) {
+	if took := testutil.CPUTime(t) - start; took > testutil.Budget(100*time.Millisecond) {
 		t.Errorf("没收尾的反引号后面两万组行内代码（%d KB）花了 %v", len(in)>>10, took)
 	}
 	if n := strings.Count(got, "🎉"); n != 20000 || strings.Contains(got, "🔥") || strings.Count(got, ":fire:") != 60000 {

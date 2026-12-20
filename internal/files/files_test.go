@@ -465,11 +465,11 @@ func TestApplyRemoveMany(t *testing.T) {
 	var tr Tree
 	tr.Done(tr.Start(), List(paths, nil), nil)
 	tr.Extra = map[string]bool{"keep": true}
-	start := time.Now()
+	start := testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍
 	if !tr.Apply(nil, removed, nil, nil) {
 		t.Fatal("Apply 说没变")
 	}
-	d := time.Since(start)
+	d := testutil.CPUTime(t) - start
 	if tr.Count != len(left) || !reflect.DeepEqual(tr.Paths, left) {
 		t.Errorf("Count %d、Paths %d 个，要 %d 个", tr.Count, len(tr.Paths), len(left))
 	}
@@ -485,7 +485,7 @@ func TestApplyRemoveMany(t *testing.T) {
 	}
 	same(tr.Root, Build(left, "keep")) // deep 一层层空了去掉，keep 在 Extra 里留着
 	if d > testutil.Budget(500*time.Millisecond) {
-		t.Errorf("去掉 %d 个文件用了 %v", len(removed), d)
+		t.Errorf("去掉 %d 个文件用了 %v CPU", len(removed), d)
 	}
 }
 
