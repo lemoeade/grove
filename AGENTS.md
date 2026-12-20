@@ -72,8 +72,8 @@ Docs:
      regions, overlays and windows need a step in it that draws them, or they go unchecked.
    - No shortcut conflicts (`TestShortcutConflicts`, computed per dispatch context).
    - Idle memory ≤ 100 MB, hard cap 300 MB.
-   - All UI text goes through `i18n.T("中文")` / `i18n.Tf(…)`; after changing UI text, run `TestCatalog -update` and
-     then fill in `en.json`.
+   - All UI text goes through `i18n.T("中文")` / `i18n.Tf(…)`; after changing UI text, run `TestCatalog`; it lists
+     what `en.json` is missing or has extra.
    - Terminology follows the UI: English UI strings in `internal/i18n/en.json` are the source of truth for README,
      CHANGELOG and docs; [docs/terms.md](docs/terms.md) is the bilingual glossary (English ↔ Chinese).
 6. **state.json stays backward compatible**: `~/Library/Application Support/Grove/state.json` carries a format version
@@ -99,8 +99,8 @@ WORKBENCH_TEST_WS=<.code-workspace or directory> GOTOOLCHAIN=auto go test ./... 
 mkdir -p <dir> && WORKBENCH_SHOT=<dir> GOTOOLCHAIN=auto go test -run 'TestScreenshot|TestAboutView' -v ./internal/ui/
 GOTOOLCHAIN=auto go test -run '^$' -bench . -benchtime 20x ./internal/search/ ./internal/fuzzy/   # search / fuzzy-match speed
 GOTOOLCHAIN=auto go test -run TestShortcutDoc ./internal/app/ -update   # regenerate docs/shortcuts.md after changing commands / shortcuts
-GOTOOLCHAIN=auto go test -run TestCatalog ./internal/i18n/ -update      # re-collect zh-CN.json after changing UI text;
-                                                                   # then run it again without -update: it lists what en.json is missing / has extra; add translations by hand
+GOTOOLCHAIN=auto go test -run TestCatalog ./internal/i18n/              # after changing UI text: it lists what en.json is missing or has extra;
+                                                                   # add / remove those entries by hand
 GOTOOLCHAIN=auto go test ./internal/appicon -update                     # regenerate assets/icon.png after changing how the icon is drawn
 GOTOOLCHAIN=auto go tool mygo build -skip-dmg -skip-notarize -sign -    # produces build/darwin-arm64/Grove.app (ad hoc signed)
 open -g -n build/darwin-arm64/Grove.app --env WORKBENCH_STATE=<temp dir> --env WORKBENCH_LOGS=<temp dir>
@@ -214,14 +214,15 @@ returned by the owning module's `xxxCommands()` function in that module's file (
 `buildCommands` is the position in the menu. `Run` calls a module method (`a.Hist().ToggleBlame()`), and the UI calls
 `a.Exec(id)`. If it writes,
 it runs only from that command; if it loses data, changes a remote or rewrites history, `Run` goes through `a.AskDanger`.
-Then run `TestShortcutConflicts`, `TestShortcutDoc -update` and `TestCatalog -update` and fill in `en.json`.
+Then run `TestShortcutConflicts`, `TestShortcutDoc -update` and `TestCatalog` (it lists what `en.json` is missing or
+has extra) and fill in `en.json`.
 
 **A new setting.** Three edits: the field in `workspace.Settings` (JSON key in the tag), one entry in the settings schema
 (`workspace/settings_schema.go`: key, Chinese name, allowed values or range, accessor) and one row in
 `ui/settingsrows.go` (`t.toggle(page, "key", "description")`). Loading (`Clamp`), the settings file, import / export and
 the name shown in the import confirmation follow the schema; don't repeat values or names anywhere else. Add a line to
-`SettingsChanged` (`app/settings.go`) only if something must happen when it changes. Then `TestCatalog -update`, `en.json`
-and the state.json example in `docs/architecture/state.md`.
+`SettingsChanged` (`app/settings.go`) only if something must happen when it changes. Then `TestCatalog` (it lists what
+`en.json` is missing or has extra), `en.json` and the state.json example in `docs/architecture/state.md`.
 
 **A dialog.** Define a struct in `app` for its state, give it the `dialog()` marker in `dialogs.go`, push it with
 `a.Win().ShowDialog(d)` and close it with `a.Win().Dismiss(d)` (cancel, Esc, clicking the scrim, done). There is no

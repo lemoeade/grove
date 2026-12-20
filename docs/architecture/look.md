@@ -117,8 +117,8 @@ All UI strings go through `internal/i18n`:
 
 - `T` / `Tf` / `Tn` (count-aware English plurals via `|1`, `|1|`, `||1`, `|1|1` variants in `PluralKeys`) / `List`, plus
   locale-aware punctuation (`Colon`, `Comma`, `Paren`).
-- Source strings in code are Chinese literals; `TestCatalog -update` collects `zh-CN.json`, and `en.json` supplies
-  English translations.
+- Source strings in code are Chinese literals and the keys of `en.json`, which supplies English translations;
+  `TestCatalog` collects the strings from code and lists what `en.json` is missing or has extra.
 - `Settings.Lang` (`zh`, `en`, or `""` falling back to `i18n.Default`, set to `"en"` in `cmd/workbench`) switches both
   `i18n.Set` and mygo's locale (`SetLanguages(i18n.Locale())`).
 - Every icon button requires a `Label` / `Tooltip`, enforced across window states by `TestAccessLabels` (see

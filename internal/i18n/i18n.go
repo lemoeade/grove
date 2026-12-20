@@ -1,6 +1,6 @@
 // Package i18n 是界面文案表。代码里文案直接写中文，显示前过一下 T / Tf（带数的 Tn）：界面是中文时原样返回，
-// 是英文时查 en.json。zh-CN.json 是代码里的全部中文文案（catalog_test.go 用 -update 从代码里收集，
-// 并检查 en.json 每条都有、占位符对得上）；en.json 先是机翻。
+// 是英文时查 en.json。en.json 的键就是代码里的全部中文文案（catalog_test.go 的 TestCatalog 从代码里现收集，
+// 列出 en.json 少了的、多了的、占位符对不上的）；en.json 先是机翻。
 package i18n
 
 import (

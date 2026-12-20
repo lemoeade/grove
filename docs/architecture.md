@@ -224,7 +224,7 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/css/` | CSS: parsing colors, lengths, grid tracks, declarations and style sheets; selector matching, specificity-based cascading, inheritance, `var()`, the UA style sheet; callers wrap elements as `css.Element`, and it never touches the UI |
 | `internal/render/` | Rendering Mermaid diagrams and math in the Markdown preview: `Renderer` (cache, queue, one goroutine) and `Backend`; `web.go` uses an invisible `mygo.WebView` as the backend |
 | `internal/fonts/` | Choosing the monospace font for the editor / terminal and registering bundled fonts; `app` also uses it when rendering Markdown, so it doesn't live in `ui` |
-| `internal/i18n/` | String catalog: `T` / `Tf` / `Tn` / `List`, `zh-CN.json` (collected from code by a test), `en.json`; `Set` / `Lang` / `Locale` |
+| `internal/i18n/` | String catalog: `T` / `Tf` / `Tn` / `List`, `en.json` (its keys are the Chinese strings in code, checked against the code by a test); `Set` / `Lang` / `Locale` |
 | `internal/version/` | Version numbers: `App` (compiled in via ldflags by `mygo build`; `dev` under `go run` and in tests), `Mygo()`, `Go()`, `Platform()`, `String()` |
 | `internal/crash/` | The log folder: `workbench.log` (rotated at 1 MB) and crash logs |
 | `internal/appicon/` | Draws the app icon with a signed distance field (a steel-blue G-shaped git branch on a light rounded square); `-update` generates `assets/icon.png`, and the About and update windows use the same drawing code |

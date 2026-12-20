@@ -2,6 +2,8 @@ package textenc
 
 import (
 	"bytes"
+	"encoding/json"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"slices"
@@ -125,14 +127,23 @@ func TestDetectCJK(t *testing.T) {
 	}
 }
 
-// 本项目的中文界面字符串按 GB18030 编，切成 1、3、10、40 行一段，都要认成 GB18030：GB2312 的一级字多半落在 EUC-KR 的谚文区，
-// 短的一段能有 100% 的"谚文"（koCommon 那条防的就是这个）。
-func TestDetectCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../i18n/zh-CN.json")
+// uiStrings 是本项目的中文界面字符串：en.json 的键（代码里的中文原文），排好序，一条一行。
+func uiStrings(t *testing.T) []string {
+	raw, err := os.ReadFile("../i18n/en.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := strings.Split(string(raw), "\n")
+	var en map[string]string
+	if err := json.Unmarshal(raw, &en); err != nil {
+		t.Fatal(err)
+	}
+	return slices.Sorted(maps.Keys(en))
+}
+
+// 本项目的中文界面字符串按 GB18030 编，切成 1、3、10、40 行一段，都要认成 GB18030：GB2312 的一级字多半落在 EUC-KR 的谚文区，
+// 短的一段能有 100% 的"谚文"（koCommon 那条防的就是这个）。
+func TestDetectCorpus(t *testing.T) {
+	lines := uiStrings(t)
 	for _, size := range []int{1, 3, 10, 40} {
 		var n, wrong int
 		for i := 0; i+size <= len(lines); i += size {
@@ -268,11 +279,7 @@ func TestKanaHangulMost(t *testing.T) {
 // 跳过挑不上的和每种都解一遍挑出来的一样：界面字符串、几种样本随便切开拼起来、随机字节、超过样本长度的。
 func TestPickSkip(t *testing.T) {
 	var cases [][]byte
-	raw, err := os.ReadFile("../i18n/zh-CN.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(string(raw), "\n")
+	lines := uiStrings(t)
 	for _, size := range []int{1, 3, 10, 40} {
 		for i := 0; i+size <= len(lines); i += size {
 			cases = append(cases, gb(t, strings.Join(lines[i:i+size], "\n")))

@@ -9,7 +9,7 @@ Run the standard verification commands from the repo root (full build, live-relo
 GOTOOLCHAIN=auto go vet ./...
 GOTOOLCHAIN=auto go test -count=1 ./...               # ~2–3 min on an idle machine
 GOTOOLCHAIN=auto go test -race -timeout 30m ./...     # ~10–15 min (mostly internal/ui; raises default 10m cap)
-GOTOOLCHAIN=auto go test -run TestCatalog ./internal/i18n/      # run with -update after UI copy edits, then fill en.json
+GOTOOLCHAIN=auto go test -run TestCatalog ./internal/i18n/      # after UI copy edits: lists what en.json is missing or has extra
 GOTOOLCHAIN=auto go test -run TestShortcutDoc ./internal/app/   # run with -update after shortcut edits
 ```
 
@@ -112,8 +112,8 @@ packages are unit tested with temporary directories and temporary repos, and run
   `internal/arch/baseline.json` (struct sizes, `go` statements in app, ui writes to app/docs fields, imports against
   the layer table, ui tests' direct field references…). When a metric goes down, run it with `-update` to lock in
   the lower value; `-update` never raises one. Raising a value by hand needs a reason in the PR.
-- `TestCatalog` in `internal/i18n` checks that `zh-CN.json` contains every Chinese string in the code, that `en.json`
-  is complete, and that placeholders match.
+- `TestCatalog` in `internal/i18n` collects every Chinese string in the code and checks that `en.json` has exactly
+  those keys (it lists what is missing or extra), that every translation is filled in, and that placeholders match.
 
 ### UI
 

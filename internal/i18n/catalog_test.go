@@ -1,14 +1,11 @@
 package i18n
 
 import (
-	"encoding/json"
-	"flag"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -18,42 +15,22 @@ import (
 	"unicode"
 )
 
-var update = flag.Bool("update", false, "从代码里重新收集 zh-CN.json")
-
 // sourceDirs 是界面文案所在的代码（不含测试、i18n 自己和 testutil）。
 var sourceDirs = []string{"../app", "../docs", "../files", "../fuzzy", "../git", "../globs", "../keys", "../outline", "../render", "../search", "../snippets", "../textenc", "../ui", "../uikit", "../watch", "../workspace", "../../cmd"}
 
-// TestCatalog：zh-CN.json 是代码里全部的中文文案（go test -run TestCatalog ./internal/i18n/ -update 重新收集）；
-// en.json 每条都有、没有多余的、占位符和中文一样（个数、顺序、种类），译文里没有中文。
+// TestCatalog：en.json 的键正好是代码里全部的中文文案（collect 现收集，不另存一份），
+// 每条都有译文、没有多余的、占位符和中文一样（个数、顺序、种类），译文里没有中文；复数变体见 variantSuffixes。
+// 报错时照着改 en.json：少了的加上（键是报出来的中文，值写英文），多了的删掉。
 func TestCatalog(t *testing.T) {
 	got := collect(t)
-	if *update {
-		b, _ := json.MarshalIndent(got, "", "  ")
-		if err := os.WriteFile("zh-CN.json", append(b, '\n'), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var want []string
-	readJSON(t, "zh-CN.json", &want)
-	if !slices.Equal(got, want) {
-		for _, s := range got {
-			if !slices.Contains(want, s) {
-				t.Errorf("zh-CN.json 少了 %q", s)
-			}
-		}
-		for _, s := range want {
-			if !slices.Contains(got, s) {
-				t.Errorf("zh-CN.json 多了 %q（代码里没有了）", s)
-			}
-		}
-		t.Fatal("zh-CN.json 和代码对不上：go test -run TestCatalog ./internal/i18n/ -update")
-	}
 	en := English()
 	for _, s := range got {
 		e, ok := en[s]
 		switch {
-		case !ok || e == "":
-			t.Errorf("en.json 少了 %q", s)
+		case !ok:
+			t.Errorf("en.json 少了 %q（代码里有）：在 en.json 里加上这个键和它的英文译文", s)
+		case e == "":
+			t.Errorf("en.json 里 %q 的译文是空的：填上英文", s)
 		case hasHan(e):
 			t.Errorf("en.json 里 %q 的译文 %q 还有中文", s, e)
 		case !slices.Equal(verbs(s), verbs(e)):
@@ -64,7 +41,7 @@ func TestCatalog(t *testing.T) {
 		base, suf, variant := strings.Cut(s, "|")
 		switch {
 		case !variant && !slices.Contains(got, s):
-			t.Errorf("en.json 多了 %q（代码里没有了）", s)
+			t.Errorf("en.json 多了 %q（代码里没有了）：从 en.json 删掉这一条", s)
 		case !variant:
 		case !slices.Contains(got, base):
 			t.Errorf("en.json 的复数变体 %q 没有对应的 %q", s, base)
@@ -140,16 +117,6 @@ func collect(t *testing.T) []string {
 	}
 	slices.Sort(out)
 	return out
-}
-
-func readJSON(t *testing.T, path string, v any) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(b, v); err != nil {
-		t.Fatalf("%s: %v", path, err)
-	}
 }
 
 func hasHan(s string) bool {

@@ -2,7 +2,7 @@
 
 When the UI, README, CHANGELOG or code comments talk about the same thing, they use the same word. **The UI is the
 source of truth**: the English terms below are the strings that actually appear in `internal/i18n/en.json`, and the
-Chinese terms are the source strings in `internal/i18n/zh-CN.json` (the keys of `en.json`). English docs (README.md,
+Chinese terms are the source strings in code (the keys of `internal/i18n/en.json`). English docs (README.md,
 CHANGELOG, docs/) use the English column; the Chinese README (README.zh-CN.md) and code comments use the Chinese column.
 When the UI renames something, update this table and both READMEs together; define new concepts here first.
 
