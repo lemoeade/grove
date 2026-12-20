@@ -4,6 +4,10 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Discard Hunk in an editor emptied of all its text (Select All, Delete in a file that has content in HEAD) brings
+  back exactly what HEAD has. It used to add an empty line at the end: a file whose HEAD version is `a` came back as
+  `a` plus a line break, so the tab still showed as changed against HEAD. Discarding the same hunk in a diff was
+  already right.
 - Line breaks that Replace All and language server edits put into files that aren't open take the file's line ending:
   the one most of its lines have (the first line's on a tie), which is the one the status bar shows. A file that breaks
   lines with a lone CR gets CR, where it used to get LF and became a file with mixed endings, and a file with mostly LF

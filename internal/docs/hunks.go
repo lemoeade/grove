@@ -197,6 +197,10 @@ func RevertHunkEdit(old, nw text.Snapshot, h text.DiffHunk) text.Edit {
 	}
 	n := nw.LineCount()
 	switch {
+	case nw.Len() == 0 && h.OldStart == 0 && h.OldEnd == old.LineCount():
+		// 新的一边空了、旧的整篇都在这一块里（HunkTracker 的分法：空文字没有行，LineCount 却是 1）：
+		// 换回的就是旧的整篇，不再添换行
+		return text.Edit{Text: s}
 	case h.NewEnd > h.NewStart && h.OldEnd > h.OldStart:
 		return text.Edit{Start: nw.LineStart(h.NewStart), End: nw.LineEnd(h.NewEnd - 1), Text: s}
 	case h.NewEnd > h.NewStart:

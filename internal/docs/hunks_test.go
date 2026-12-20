@@ -82,6 +82,33 @@ func TestHunkTrackerRevertRepeatedLines(t *testing.T) {
 	}
 }
 
+// 新的一边清空了（全选删掉）再还原那一块：换回的就是旧的那几行，不多出一个换行。两种分行都看：HunkTracker 的
+// （空文字没有行，旧的整篇是一块）和 Diff 标签 DiffModel 的（空文字是一行空的）。
+func TestRevertHunkEmptyNew(t *testing.T) {
+	split := func(s string) []string { return strings.Split(s, "\n") }
+	for _, oldS := range []string{"a", "a\n", "b\na", "b\na\n", "\n", "\n\n", "a\n\n", "\na"} {
+		old := text.NewBuffer(oldS)
+		hs := (&HunkTracker{}).Hunks(old, text.NewBuffer(""))
+		if len(hs) != 1 {
+			t.Errorf("旧的 %q、新的空：该是一块，得到 %+v", oldS, hs)
+			continue
+		}
+		nw := text.NewBuffer("")
+		RevertHunk(old, nw, hs[0])
+		if got := nw.String(); got != oldS {
+			t.Errorf("编辑器里的块：旧的 %q 清空后还原成 %q", oldS, got)
+		}
+		for _, h := range (&DiffModel{Old: old, New: text.NewBuffer("")}).Hunks() {
+			nw := text.NewBuffer("")
+			RevertHunk(old, nw, h)
+			want := strings.Join(slices.Concat(split("")[:h.NewStart], split(oldS)[h.OldStart:h.OldEnd], split("")[h.NewEnd:]), "\n")
+			if got := nw.String(); got != want {
+				t.Errorf("Diff 里的块 %+v：旧的 %q 清空后还原成 %q，该是 %q", h, oldS, got, want)
+			}
+		}
+	}
+}
+
 // TestHunkTrackerManyHunksBoundary 压测多改动块场景：首尾增删、合并相邻两块、拆分一块、清空与恢复。
 func TestHunkTrackerManyHunksBoundary(t *testing.T) {
 	var sb strings.Builder
