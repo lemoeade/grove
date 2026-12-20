@@ -726,6 +726,44 @@ func TestSelectionsOpenFolds(t *testing.T) {
 	}
 }
 
+// 选中所有相同的、按行拆开选区：新加的光标落在折起来的段里时展开那段（留在藏着的行里，打字就改了看不见的字）；
+// 没有光标的折叠不动。
+func TestMultiCursorOpensFolds(t *testing.T) {
+	src := "var os = 1\nfunc main() {\n\tos.Exit(1)\n\tos.Exit(2)\n}\nfunc other() {\n\treturn\n}\nvar x = os"
+	g := geom{h: 400, lh: 20}
+	for _, c := range []struct {
+		name string
+		cmd  editor.Command
+		sel  selection
+		n    int
+	}{
+		{"选中所有相同的", editor.SelectAllMatches, selection{side: 1, a: pos{0, 4}, b: pos{0, 6}}, 4},
+		{"按行拆开选区", editor.SplitSelectionIntoLines, selection{side: 1, a: pos{0, 0}, b: pos{4, 1}}, 5},
+	} {
+		buf := text.NewBuffer(src)
+		s := &Style{Buf: buf}
+		d := NewEditor()
+		d.SetBuffer(buf, editor.LanguageFor("a.go"))
+		d.editable = true
+		if !d.fold.fold(1) || !d.fold.fold(5) {
+			t.Fatalf("%s：折不起两个函数：%v", c.name, d.Folded())
+		}
+		d.sel = c.sel
+		d.exec(c.cmd, d.sel.b, g, s)
+		if rs := d.Selections(); len(rs) != c.n {
+			t.Fatalf("%s：光标 %+v，要 %d 个", c.name, rs, c.n)
+		}
+		for _, r := range d.Selections() {
+			if _, hid := d.fold.hiddenBy(r.BL); hid {
+				t.Errorf("%s：光标 %+v 在藏着的行里（折着 %v）", c.name, r, d.Folded())
+			}
+		}
+		if !d.fold.has(5) {
+			t.Errorf("%s：没有光标的折叠也展开了：%v", c.name, d.Folded())
+		}
+	}
+}
+
 // 行尾的开括号：后面的注释里有好几个 // 也认得出；块注释里的 { 不算；字符串里的 // 不当注释。
 func TestTrailingOpener(t *testing.T) {
 	d := NewEditor()

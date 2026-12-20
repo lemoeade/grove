@@ -427,6 +427,30 @@ func (fo *folder) reveal(line int) bool {
 	return changed
 }
 
+// show 让 all 里每个光标两头的行都露出来（同 reveal）：一次加了好些光标（选中所有相同的、按行拆开选区）时用，
+// 一个个 reveal 的话每个光标都要把折叠翻一遍。折叠只有单栏编辑器有，Diff 里什么都不做。
+func (fo *folder) show(all []selection) {
+	if len(fo.folded) == 0 {
+		return
+	}
+	lines := make([]int, 0, 2*len(all))
+	for _, c := range all {
+		lines = append(lines, c.a.line, c.b.line)
+	}
+	slices.Sort(lines)
+	changed := false
+	for h, end := range fo.folded {
+		if i, _ := slices.BinarySearch(lines, h+1); i < len(lines) && lines[i] <= end {
+			delete(fo.folded, h)
+			delete(fo.manual, h)
+			changed = true
+		}
+	}
+	if changed {
+		fo.d.refold()
+	}
+}
+
 // foldGutterW 是单栏编辑器行号右边放折叠箭头的那一格多宽。
 const foldGutterW = 16
 

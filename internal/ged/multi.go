@@ -994,6 +994,7 @@ func (r command) sel() bool {
 	case editor.SelectAllMatches:
 		if all, prim := d.allMatches(d.sel); all != nil {
 			d.setCursors(all, prim)
+			d.fold.show(all) // 光标留在藏着的行里，打字就改了看不见的字
 		}
 	case editor.AddCursorAbove, editor.AddCursorBelow: // 最上 / 最下那个光标的上 / 下一行同一列处多加一个，新的是主光标
 		all, _ := d.cursors()
@@ -1013,6 +1014,7 @@ func (r command) sel() bool {
 		all, _ := d.cursors()
 		out := d.splitLines(all)
 		d.setCursors(out, len(out)-1)
+		d.fold.show(out)
 	case editor.SelectLarger:
 		d.selectLarger(d.larger1)
 	case editor.SelectSmaller:
