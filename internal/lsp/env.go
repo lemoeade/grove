@@ -47,25 +47,13 @@ const EnvTimeout = 10 * time.Second
 // Runner 跑 name args… 返回标准输出；测试用它代替真的登录 shell。
 type Runner func(ctx context.Context, name string, args ...string) ([]byte, error)
 
-// cappedBuffer 最多保留 max 字节，超出后静默丢弃（不返回写错，避免给子进程触发 SIGPIPE）。
-type cappedBuffer struct {
-	buf bytes.Buffer
-	max int
-}
-
-func (c *cappedBuffer) Write(p []byte) (int, error) {
-	if rem := c.max - c.buf.Len(); rem > 0 {
-		c.buf.Write(p[:min(len(p), rem)])
-	}
-	return len(p), nil
-}
-
-// runShell 是默认的 Runner：标准输入接 /dev/null，独立会话（Setsid，无控制终端防 SIGTTIN 挂起），超时或取消时连同子进程组一起杀掉。
+// runShell 是默认的 Runner：标准输入接 /dev/null，独立会话（Setsid，无控制终端防 SIGTTIN 挂起），超时或取消时连同子进程组一起杀掉；
+// 标准输出最多留 maxEnvBytes，多出的丢掉。
 func runShell(ctx context.Context, name string, args ...string) ([]byte, error) {
 	innerCtx, cancel := context.WithTimeout(ctx, EnvTimeout)
 	defer cancel()
 	c := exec.CommandContext(innerCtx, name, args...)
-	out := &cappedBuffer{max: maxEnvBytes}
+	out := &shellrun.Capped{Max: maxEnvBytes}
 	c.Stdout = out
 	setEnvProcAttr(c)
 	c.WaitDelay = time.Second
@@ -73,7 +61,7 @@ func runShell(ctx context.Context, name string, args ...string) ([]byte, error) 
 	if err != nil && innerCtx.Err() != nil {
 		err = innerCtx.Err()
 	}
-	return out.buf.Bytes(), err
+	return out.Bytes(), err
 }
 
 // LoginEnv 取并缓存登录 shell 的环境。零值可用（Shell 空是 shellrun.Default：$SHELL，再没有依次回退 zsh / bash / sh）；并发安全。

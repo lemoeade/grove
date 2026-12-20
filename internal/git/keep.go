@@ -2,7 +2,6 @@ package git
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // Keep 是一条写命令的超时钟：默认 opTimeout 到点就结束命令（和以前一样）；
@@ -92,19 +92,6 @@ const (
 	maxStreamStdout = 1 << 20  // stdout 最多留这么多字节，超出的丢弃（不打断命令执行）
 )
 
-// streamCapBuf 收集 stdout，最多留 max 字节，超出的丢掉但照样返回写成功（不让管道断掉）。
-type streamCapBuf struct {
-	buf bytes.Buffer
-	max int
-}
-
-func (b *streamCapBuf) Write(p []byte) (int, error) {
-	if room := b.max - b.buf.Len(); room > 0 {
-		b.buf.Write(p[:min(len(p), room)])
-	}
-	return len(p), nil
-}
-
 // RunStream 跑一条长的 git 写命令（克隆），在 dir 里、环境同 RunOpKeep。stderr 一段一段交给 onChunk（按 \r 和 \n 切，
 // 空的不给；在读的 goroutine 上调）；每段都 Touch 一下 keep（nil 就自己建一个），所以 opTimeout 没有新的输出才停，
 // 返回"2 分钟没有进展，已停止"。取消同 RunOp（ErrCanceled）。返回的输出是 stdout 加上 stderr 的最后 200 行，
@@ -123,7 +110,7 @@ func RunStream(ctx context.Context, dir string, env []string, keep *Keep, onChun
 	})
 	defer keep.stop()
 	cmd := newOp(tctx, dir, env, args)
-	stdout := &streamCapBuf{max: maxStreamStdout}
+	stdout := &shellrun.Capped{Max: maxStreamStdout}
 	cmd.Stdout = stdout
 	pipe, err := cmd.StderrPipe()
 	if err != nil {
@@ -139,7 +126,7 @@ func RunStream(ctx context.Context, dir string, env []string, keep *Keep, onChun
 		}
 	})
 	err = cmd.Wait()
-	text := strings.TrimRight(strings.TrimRight(stdout.buf.String(), "\n")+"\n"+strings.Join(lines, "\n"), "\n")
+	text := strings.TrimRight(strings.TrimRight(stdout.String(), "\n")+"\n"+strings.Join(lines, "\n"), "\n")
 	text = strings.TrimLeft(text, "\n")
 	switch {
 	case ctx.Err() != nil:

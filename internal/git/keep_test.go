@@ -175,6 +175,12 @@ func TestRunStream(t *testing.T) {
 	if err == nil || err.Error() != "fatal: nope" {
 		t.Fatalf("失败：%v", err)
 	}
+
+	// stdout 最多留 maxStreamStdout 字节，多出的丢掉；命令照常跑完，stderr 的最后一行照收
+	out, err = RunStream(ctx, root, nil, nil, nil, slowAlias(t, "head -c 2097152 /dev/zero | tr '\\0' x; echo done >&2")...)
+	if err != nil || out != strings.Repeat("x", maxStreamStdout)+"\ndone" {
+		t.Fatalf("2 MB 的 stdout：留了 %d 字节，结尾 %q，err=%v", len(out), out[max(len(out)-8, 0):], err)
+	}
 }
 
 // readChunks 按 \r、\n 切，空段不要；\r 结尾的那段被下一段盖掉；只留最后 maxStreamLines 行。

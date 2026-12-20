@@ -1,13 +1,47 @@
 package shellrun
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+// Capped 留下的是写进来的那些字节的开头 Max 个；每次 Write 都说全写成了；丢过字节 Over 才是真。
+func TestCapped(t *testing.T) {
+	r := rand.New(rand.NewPCG(7, 11))
+	for i := 0; i < 20000; i++ {
+		c := &Capped{Max: r.IntN(40)}
+		var all []byte
+		for k := r.IntN(8); k > 0; k-- {
+			p := make([]byte, r.IntN(20))
+			for j := range p {
+				p[j] = byte('a' + r.IntN(26))
+			}
+			all = append(all, p...)
+			if n, err := c.Write(p); n != len(p) || err != nil {
+				t.Fatalf("Write(%d 字节) = %d, %v", len(p), n, err)
+			}
+		}
+		want := all[:min(len(all), c.Max)]
+		if !bytes.Equal(c.Bytes(), want) || c.String() != string(want) || c.Over() != (len(all) > c.Max) {
+			t.Fatalf("Max %d，写了 %d 字节：留了 %q（Over %v），应为 %q", c.Max, len(all), c.Bytes(), c.Over(), want)
+		}
+	}
+	var zero Capped
+	if n, err := zero.Write([]byte("abc")); n != 3 || err != nil || len(zero.Bytes()) != 0 || !zero.Over() {
+		t.Errorf("零值：n=%d err=%v 留了 %q Over=%v", n, err, zero.Bytes(), zero.Over())
+	}
+	// io.Copy 见到 ReadFrom 会绕过 Write，上限就不管用了
+	if _, ok := any(&Capped{}).(io.ReaderFrom); ok {
+		t.Error("Capped 不能有 ReadFrom")
+	}
+}
 
 // 没指定 shell 时：$SHELL；没设时 Windows 上是 %COMSPEC%、再没有 cmd.exe，别处是 /bin/zsh、/bin/bash 里有的第一个，都没有 /bin/sh。
 func TestDefaultShell(t *testing.T) {

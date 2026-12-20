@@ -66,12 +66,12 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 	c := exec.CommandContext(ctx, shell, "-lc", cmd)
 	c.Dir = dir
 	c.Stdin = strings.NewReader(stdin)
-	stdout, stderr := &capped{max: maxOut}, &capped{max: MaxStderr}
+	stdout, stderr := &Capped{Max: maxOut}, &Capped{Max: MaxStderr}
 	c.Stdout, c.Stderr = stdout, stderr
 	SetProcGroup(c, killGrace)
 	err := c.Run()
-	res := Result{Stdout: stdout.buf.String(), Stderr: strings.TrimSpace(stderr.buf.String()), Exit: -1, Truncated: stdout.over}
-	if stderr.over {
+	res := Result{Stdout: stdout.String(), Stderr: strings.TrimSpace(stderr.String()), Exit: -1, Truncated: stdout.Over()}
+	if stderr.Over() {
 		res.Stderr += "\n…"
 	}
 	var exit *exec.ExitError
@@ -98,22 +98,32 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 	return res
 }
 
-// capped 收输出，最多 max 字节，多出的丢掉但照样说写成了（不让命令因为管道断了提前退出）。
+// Capped 收一个子进程的一路输出，最多留开头 Max 字节，多出的丢掉但照样说写成了：命令不会因为管道断了提前退出
+// （也不会收到 SIGPIPE），照常跑完，退出码照旧。零值一个字节都不留。一个 goroutine 写，写完再读。
 // buf 不嵌入：嵌入的 bytes.Buffer 带 ReadFrom，io.Copy 会绕过这里的 Write。
-type capped struct {
+type Capped struct {
+	Max  int
 	buf  bytes.Buffer
-	max  int
 	over bool
 }
 
-func (c *capped) Write(p []byte) (int, error) {
-	if room := c.max - c.buf.Len(); len(p) > room {
+func (c *Capped) Write(p []byte) (int, error) {
+	if room := c.Max - c.buf.Len(); len(p) > room {
 		c.over = true
 		c.buf.Write(p[:max(room, 0)])
 		return len(p), nil
 	}
 	return c.buf.Write(p)
 }
+
+// Bytes 是留下的那些字节（不拷贝）。
+func (c *Capped) Bytes() []byte { return c.buf.Bytes() }
+
+// String 是留下的那些字节。
+func (c *Capped) String() string { return c.buf.String() }
+
+// Over 是有没有丢掉过字节。
+func (c *Capped) Over() bool { return c.over }
 
 // Quote 把 s 写成 sh / bash / zsh 的一个参数：不用引号的原样，别的用单引号包，里面的单引号先收掉引号、
 // 写一个反斜杠转义的单引号、再开引号。

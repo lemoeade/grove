@@ -1,8 +1,6 @@
 package lsp
 
 import (
-	"bytes"
-
 	"github.com/lemoeade/grove/internal/langserver"
 
 	"context"
@@ -322,15 +320,6 @@ func TestParseEnvNoise(t *testing.T) {
 	}
 	if !slices.Equal(env, []string{"GOOD=1", "OK_2=v"}) {
 		t.Fatalf("ParseEnv = %q", env)
-	}
-}
-
-// TestCappedBuffer：满了之后的扔掉，写的一方看不出来。
-func TestCappedBuffer(t *testing.T) {
-	cb := &cappedBuffer{max: 16}
-	n, err := cb.Write(bytes.Repeat([]byte("x"), 100))
-	if err != nil || n != 100 || cb.buf.Len() != 16 {
-		t.Fatalf("cappedBuffer n=%d err=%v len=%d", n, err, cb.buf.Len())
 	}
 }
 
