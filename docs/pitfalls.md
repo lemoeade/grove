@@ -276,6 +276,12 @@ traps:
   mojibake without U+FFFD): it scores full-width kana (`U+3040–U+30FF` only), Hangul and Big5 byte distributions, and
   skips losing candidates (`cannotWin`). Run `TestDetectCJK`, `TestDetectCorpus`, `TestDetectUTF16NoBOM`, `TestPickSkip`
   and `TestKanaHangulMost` before tuning thresholds.
+- Ask `textenc` what a BOM, a line break and a file's line ending are (`BOM` / `BOMLen`, `LF`, `LineEnding`) instead of
+  writing it out: a lone `\r` is a line break (the editor buffer and the LSP specification both say so), and line
+  breaks put into a file that isn't open take the ending most of its lines have, not `\r\n` because one line has it.
+  Copies of these rules drifted apart before (a lone `\r` dropped from language server edits, CR-only files given `\n`
+  by Replace All). `LineEnding` is not what the editor gives a new line: the buffer follows the line being split, which
+  is the same thing only where a file's lines end alike (`TestNewBreaksInUniformFile`).
 - Not all valid GB18030 sequences round-trip (`0x80` → `€` → `A2 E3`): editability is checked by re-encoding
   (`Lossy` / `Writable`), not by encoding name; BOM-less UTF-16 stays read-only.
 - `search/advanced.go` (`regexp2`): use `FindStringMatch` (not `FindRunesMatch`) for byte offsets, set
