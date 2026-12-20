@@ -1,6 +1,10 @@
 package docs
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/lemoeade/grove/internal/text"
+)
 
 // ConflictBlock 是文本里的一处冲突标记块（git 合并 / 变基 / 拣选留下的），行号从 0 起：
 // Start 是 `<<<<<<< ` 行，Base 是 diff3 的 `||||||| ` 行（没有这一段为 -1），Mid 是 `=======` 行，End 是 `>>>>>>> ` 行。
@@ -94,7 +98,23 @@ const (
 // Resolved 是块 b 解决成 how 之后的文字，和它替换的字节范围 [start, end)：从 Start 行行首到 End 行的换行之后
 // （End 是最后一行、后面没有换行时到文本尾，换上的文字也不带最后那个换行）。
 func Resolved(text string, b ConflictBlock, how Take) (start, end int, repl string) {
-	offs := lineOffsets(text)
+	return resolved(text, lineOffsets(text), b, how)
+}
+
+// ResolvedAll 是把 s 里的 blocks（ParseConflicts(s) 给的）每一块都解决成 how 的编辑，位置都按 s 算（Buffer.Edit 一次改完）。
+// 每行行首在哪只算一遍：一块块调 Resolved 的话每块都把整篇的重算一遍，一万多块就是十几秒。
+func ResolvedAll(s string, blocks []ConflictBlock, how Take) []text.Edit {
+	offs := lineOffsets(s)
+	edits := make([]text.Edit, len(blocks))
+	for i, b := range blocks {
+		start, end, repl := resolved(s, offs, b, how)
+		edits[i] = text.Edit{Start: start, End: end, Text: repl}
+	}
+	return edits
+}
+
+// resolved 是 Resolved，offs 是 lineOffsets(text)。
+func resolved(text string, offs []int, b ConflictBlock, how Take) (start, end int, repl string) {
 	at := func(line int) int {
 		if line >= len(offs) {
 			return len(text)

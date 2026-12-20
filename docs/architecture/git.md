@@ -367,7 +367,9 @@ When git needs a username, password or SSH passphrase, Grove shows a credentials
 ## Conflicts and three-way merge
 
 Conflict markers are parsed by `docs/conflicts.go`: `ParseConflicts`, plus the `Doc` method `ConflictBlocks` (cached by
-`Buf.Version`); `Resolved` computes the replacement text and range after resolving one block.
+`Buf.Version`); `Resolved` computes the replacement text and range after resolving one block, and `ResolvedAll` the
+edits for every block at once (it finds where each line starts once; `Resolved` does that on every call, so calling it
+per block is quadratic).
 
 `ResolveConflict` / `ResolveAll` in `app/conflicts.go` only change the buffer: keep ours, theirs, or both. Only
 `MarkResolved` runs a git write command: it saves the file first, then runs `git add`; if the file still contains conflict markers, it asks first.

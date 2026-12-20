@@ -103,13 +103,7 @@ func (om OpsMod) resolveAll(d *docs.Doc, how docs.Take) {
 	if len(blocks) == 0 {
 		return
 	}
-	txt := d.Buf.String()
-	edits := make([]text.Edit, len(blocks))
-	for i, b := range blocks { // 偏移都按改之前的文字算，Edit 一次改完
-		start, end, repl := docs.Resolved(txt, b, how)
-		edits[i] = text.Edit{Start: start, End: end, Text: repl}
-	}
-	d.Buf.Edit(edits...)
+	d.Buf.Edit(docs.ResolvedAll(d.Buf.String(), blocks, how)...) // 偏移都按改之前的文字算，Edit 一次改完
 	d.JumpTo(docs.Jump{Line: blocks[0].Start})
 }
 

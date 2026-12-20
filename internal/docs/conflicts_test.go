@@ -3,6 +3,8 @@ package docs
 import (
 	"reflect"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // ParseConflicts：只认 <<<<<<< 打开之后的标记；没闭合的丢掉；CRLF、diff3、文件尾没有换行都认。
@@ -72,5 +74,33 @@ func TestResolved(t *testing.T) {
 	start, end, repl = Resolved(empty, ParseConflicts(empty)[0], TakeOurs)
 	if got := empty[:start] + repl + empty[end:]; got != "" {
 		t.Errorf("我的那边空: %q", got)
+	}
+}
+
+// ResolvedAll：每一块的编辑和单独调 Resolved 给的一样（四种解法、diff3、CRLF、最后一块后面没有换行），套上去以后没有标记剩下。
+func TestResolvedAll(t *testing.T) {
+	for _, s := range []string{
+		"a\n<<<<<<< HEAD\nm1\nm2\n||||||| base\nb\n=======\nt\n>>>>>>> f\nz\n<<<<<<< HEAD\n=======\nt2\n>>>>>>> f\n",
+		"<<<<<<< HEAD\r\nm\r\n=======\r\nt\r\n>>>>>>> f\r\nmid\r\n<<<<<<< HEAD\r\nm2\r\n=======\r\n>>>>>>> f",
+		"没有冲突\n",
+	} {
+		blocks := ParseConflicts(s)
+		for how := TakeOurs; how <= TakeBothReversed; how++ {
+			edits := ResolvedAll(s, blocks, how)
+			if len(edits) != len(blocks) {
+				t.Fatalf("how %d: %d 块得到 %d 处编辑", how, len(blocks), len(edits))
+			}
+			for i, b := range blocks {
+				start, end, repl := Resolved(s, b, how)
+				if want := (text.Edit{Start: start, End: end, Text: repl}); edits[i] != want {
+					t.Errorf("how %d 第 %d 块: %+v，单独算是 %+v", how, i, edits[i], want)
+				}
+			}
+			buf := text.NewBuffer(s)
+			buf.Edit(edits...)
+			if left := ParseConflicts(buf.String()); len(left) != 0 {
+				t.Errorf("how %d: 套上去以后还剩 %d 块: %q", how, len(left), buf.String())
+			}
+		}
 	}
 }

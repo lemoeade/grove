@@ -1,11 +1,13 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
@@ -62,6 +64,38 @@ func TestResolveConflict(t *testing.T) {
 	}
 	if disk, _ := os.ReadFile(d.Abs); string(disk) != orig {
 		t.Errorf("磁盘上的被改了: %q", disk)
+	}
+}
+
+// 八千处冲突“全部用我的”：每行行首在哪整篇只算一遍。一块块各算一遍时是 8 秒 CPU（每块都把一百多万行首重新数过），
+// 现在不到 0.1 秒。
+func TestResolveAllManyBlocks(t *testing.T) {
+	const n = 8000
+	repo := testutil.NewRepo(t, "many")
+	var src, want strings.Builder
+	for i := range n {
+		fmt.Fprintf(&src, "line %d\n<<<<<<< HEAD\nours %d\n=======\ntheirs %d\n>>>>>>> feature\n", i, i, i)
+		fmt.Fprintf(&want, "line %d\nours %d\n", i, i)
+	}
+	repo.Write("c.txt", src.String())
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "c.txt", true)
+	wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
+	if got := len(d.ConflictBlocks()); got != n {
+		t.Fatalf("应有 %d 处冲突，认出 %d 处", n, got)
+	}
+	a.Ops().ResolveAll(d, docs.TakeOurs)
+	cpu := testutil.CPUTime(t) // 按 CPU 时间算：机器忙时墙上时间慢好几倍
+	a.Win().Accept()
+	if el := testutil.CPUTime(t) - cpu; el > testutil.Budget(800*time.Millisecond) {
+		t.Errorf("%d 处冲突全部用我的用了 %v CPU，应在 0.8 秒内", n, el)
+	}
+	if d.Buf.String() != want.String() {
+		t.Errorf("全部用我的以后不是每处都换成了我的（%d 字节，应是 %d）", d.Buf.Len(), want.Len())
+	}
+	d.Buf.Undo()
+	if d.Buf.String() != src.String() {
+		t.Error("一次 ⌘Z 没回到原样")
 	}
 }
 

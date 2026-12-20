@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Accept All Ours / Accept All Theirs in a file with thousands of conflicts no longer freezes the window: 8,000
+  conflicts take under 0.1 seconds instead of about 8.
 - Discard Hunk in an editor emptied of all its text (Select All, Delete in a file that has content in HEAD) brings
   back exactly what HEAD has. It used to add an empty line at the end: a file whose HEAD version is `a` came back as
   `a` plus a line break, so the tab still showed as changed against HEAD. Discarding the same hunk in a diff was
