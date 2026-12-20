@@ -1,7 +1,7 @@
 //go:build ignore
 
 // gen.go 生成 alias.go：mygo editor 包里数据类型的别名和它们的常量（go generate ./internal/text）。
-// 要别名的类型列在 types 里：只有 app / ui 不读字段、不调方法的（命令号、种类这些整数，分词、高亮的接口……）；
+// 要别名的类型列在 types 里：只有 app / ui 不读字段、不调方法的（命令号、种类这些整数，分词的接口……）；
 // 要读字段的数据类型是 text 自己定义的（types.go），缓冲区也是（buffer.go）。控件（View、State、Theme……）不在这。
 package main
 
@@ -17,8 +17,7 @@ import (
 	"strings"
 )
 
-var types = strings.Fields(`Change Command CompletionKind DiffSide Highlighter IndentStyle Language Range Replacement Severity
-Snippet Token TokenKind Tokenizer TokenizerFunc Whitespace FilePatch PatchHunk`)
+var types = strings.Fields(`Command CompletionKind DiffSide IndentStyle Language Severity Snippet Token TokenKind Tokenizer`)
 
 // syntaxType 是没写类型的常量 v 的类型：editor 包把词的种类转自 ui/syntax（TokenText = syntax.TokenText），是 TokenKind；
 // 别的认不出来，是空。
