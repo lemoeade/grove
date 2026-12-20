@@ -151,6 +151,7 @@ type Document struct {
 	Commit string // 历史版本、提交里的 diff：提交哈希
 	Title  string
 	Buf    *text.Buffer
+	resets int          // Buf 重读时 Reset 进来过多少字节的文字（setText：超过 resetMax 换新的缓冲区）
 	Base   *text.Buffer // HEAD（历史版本：父提交）里的版本，编辑器槽里标出改动
 	Image  *Image       // 图片：原样的字节和图头里的大小，界面画的时候解码
 	// Hex 是按十六进制看：缓冲区里是 HexDump 的 dump（只读），HexTotal 是文件一共多少字节（dump 只有前 HexMax）

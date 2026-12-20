@@ -155,7 +155,12 @@ traps:
   `SyncProblems` clears first, sets with the recorded version, and recomputes against current text if empty.
 - `editor.NewBuffer` is safe on background goroutines, whereas `Buffer.Reset` pushes the entire previous text into the
   256-entry undo log (retaining multiple copies of multi-MB files). Big-file reloads build a fresh buffer in the
-  background and swap pointers (`docs.setText` saves/restores caret and `ScrollY`).
+  background and swap pointers (`docs.setText` saves/restores caret and `ScrollY`). Files up to 8 MB reload through
+  `Reset`, and the log can't be trimmed from outside: an unedited tab on a 1 MB file that another program kept
+  rewriting held on to 100 MB after 100 reloads and 150–250 MB from then on. `docs.setText` counts the bytes it has
+  `Reset` into a buffer (`Document.resets`) and builds a new buffer instead once they would pass `resetMax` (8 MB);
+  selections follow as they do across a `Reset`. Other callers of `Reset` (`SetSearchText`, `SetTermText`,
+  `SetSettingsText`) run on a user action, not on every change on disk.
 - Whole-file commands (`FoldAll`, `SelectAllOccurrences`, `SplitSelectionIntoLines`) run on the main thread and stall on
   64 MB files; mark them `whole` so they disable above `MaxWholeTextBytes` (1 MB).
 - `Loading` is not set on reload of an already-loaded tab (tests wait on content or `Gen`, not `!d.Loading`).

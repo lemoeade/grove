@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -185,6 +186,62 @@ func TestGrowsBig(t *testing.T) {
 	if d.Buf.Language() != text.LanguageFor("b.go") {
 		t.Error("改名后照 mygo 的语言")
 	}
+}
+
+// heapMB 是回收之后堆上还占着多少 MB。
+func heapMB() float64 {
+	runtime.GC()
+	runtime.GC()
+	var s runtime.MemStats
+	runtime.ReadMemStats(&s)
+	return float64(s.HeapAlloc) / (1 << 20)
+}
+
+// 磁盘上一直在变的文件（1 MB 的日志，一次追加一行）开着标签，没改过，每次都重读：重读用的 Reset 把每一版整篇留在
+// 缓冲区的修改日志里，150 次就多占 150 MB。Reset 进来的加起来过了 resetMax（8 MB）就换一个新的缓冲区，占的不再跟着
+// 重读的次数涨；换的那次和 Reset 的一样：选中的还是那几个字，文件照样能编辑、算没改过，语言还认得。
+func TestReloadBoundsBufferLog(t *testing.T) {
+	r := testutil.NewRepo(t, "log")
+	line := strings.Repeat("x", 99) + "\n"
+	body := strings.Repeat(line, 10000)
+	r.Write("gen.go", body)
+	d := NewFile(r.Root, "gen.go")
+	open(t, d)
+	sel := text.Selection{Anchor: 5000*len(line) + 7, Head: 5001*len(line) + 3}
+	d.SetSelections(sel)
+	before, buf, swaps := heapMB(), d.Buf, 0
+	f, err := os.OpenFile(d.Abs, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	const reloads = 150
+	for i := range reloads {
+		if _, err := f.WriteString(line); err != nil {
+			t.Fatal(err)
+		}
+		open(t, d)
+		if d.Buf != buf {
+			buf, swaps = d.Buf, swaps+1
+		}
+		if got := d.Selection(); got != sel {
+			t.Fatalf("第 %d 次重读后选中的是 %+v，应还是 %+v", i+1, got, sel)
+		}
+	}
+	if d.Buf.Len() != len(body)+reloads*len(line) || d.Modified() || !d.Editable() || d.Buf.CanUndo() {
+		t.Errorf("重读 %d 次后：%d 字节 modified=%v editable=%v", reloads, d.Buf.Len(), d.Modified(), d.Editable())
+	}
+	if d.Buf.Language() != text.LanguageFor("gen.go") {
+		t.Error("换上的缓冲区也该认出语言")
+	}
+	if grew := heapMB() - before; grew > 40 {
+		t.Errorf("重读 %d 次后多占 %.0f MB，该在 40 MB 以内（留着的不超过 resetMax）", reloads, grew)
+	}
+	// 一个缓冲区最多 Reset 进 resetMax 字节：这个文件是 8 次，第 9 次重读换新的
+	if want := reloads / (resetMax/len(body) + 1); swaps != want {
+		t.Errorf("重读 %d 次换了 %d 次缓冲区，该是 %d 次", reloads, swaps, want)
+	}
+	runtime.KeepAlive(d)
 }
 
 // 超过 MaxDiffBaseBytes（2 MB）的文件（或 HEAD 里的那份）：不设对比基准（BaseSum 照记），NoBase；没跟踪的、

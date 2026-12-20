@@ -4,6 +4,8 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- An open file that another program keeps rewriting (a log, generated output) no longer makes memory grow with every
+  reload. A tab on a 1 MB file held on to 150 MB after 150 reloads and up to 250 MB later; now it stays within 8 MB.
 - Change bars in the editor no longer stay behind once the text is the same as in HEAD again. After a few edits among
   identical lines (blank lines, repeated lines) and undoing them all, the gutter could still show lines as added in
   one place and removed in another, and Discard Hunk on one of them changed the file.

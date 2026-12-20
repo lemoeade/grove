@@ -385,8 +385,14 @@ func (d *Doc) StopEdit() {
 	}
 }
 
-// setText 把读到的内容放进标签：后台建好了缓冲区的（新标签、大文件重读）直接换上，否则重设原来的；
-// 再换上 HEAD 里的版本。大文件重读换了缓冲区，光标留在原来那行（原来在最后一行的跟到新的最后一行；滚动 ged 自己留着）。
+// resetMax 是一个缓冲区重读时 Reset 进来的文字最多加起来多少字节，再多就换一个新的缓冲区。mygo 的 Reset 把换上的每一版
+// 整篇留在缓冲区的修改日志里（最多 256 版，没有办法清），磁盘上一直在变的文件（日志、生成出来的文件）开着标签就越留越多：
+// 1 MB 的文件重读 100 次多占 100 MB，之后在 150 到 250 MB 之间。
+const resetMax = MaxEditBytes
+
+// setText 把读到的内容放进标签：后台建好了缓冲区的（新标签、大文件重读）直接换上，否则重设原来的（Reset 进来的超过
+// resetMax 时换一个新的）；再换上 HEAD 里的版本。大文件重读换了缓冲区，光标留在原来那行（原来在最后一行的跟到新的
+// 最后一行；滚动 ged 自己留着）。
 func (d *Doc) setText(l Loaded) {
 	swap := l.Buf != nil && d.Buf != nil
 	var at text.Pos
@@ -396,16 +402,19 @@ func (d *Doc) setText(l Loaded) {
 			at = text.Pos{Line: l.Buf.LineCount() - 1}
 		}
 	}
-	fresh := d.Buf == nil || l.Buf != nil
+	old := d.Buf
 	switch {
 	case l.Buf != nil:
-		d.Buf = l.Buf
-	case d.Buf == nil:
-		d.Buf = text.NewBuffer(l.Text)
+		d.Buf, d.resets = l.Buf, 0
+	case d.Buf == nil || d.resets+len(l.Text) > resetMax:
+		// 还没有缓冲区，或者原来那个的日志里留的够多了（见 resetMax）：不 Reset，换新的。光标、选择和 Reset 时一样，
+		// 按两版前后相同的部分挪（model.go 的 current）
+		d.Buf, d.resets = text.NewBuffer(l.Text), 0
 	default:
 		d.Buf.Reset(l.Text)
+		d.resets += len(l.Text)
 	}
-	if fresh {
+	if d.Buf != old {
 		if lang := d.language(); lang != nil {
 			d.Buf.SetLanguage(lang)
 		}
