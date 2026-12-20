@@ -225,6 +225,40 @@ func TestLSPReleaseAndSweep(t *testing.T) {
 	}
 }
 
+// 压成一行的文件开着时查引用：一行上的上万处只列一条（同一行的合并），不能每一处都把那一行整个拷出来再丢掉。
+// 1 MB 的一行上 2 万处是 20 GB，好几秒；该是几毫秒。
+func TestLSPTargetsOneLineFile(t *testing.T) {
+	const refs = 20000
+	line := strings.Repeat("e=e+1;", 170000) // 1 MB
+	open := map[string]lsp.Text{"/x/min.js": text.NewBuffer("  " + line + "\nlet tail = e\n").Snapshot()}
+	uri := lsp.FileURI("/x/min.js")
+	var locs []lsp.Location
+	for i := range refs {
+		c := 2 + 48*i // 每 8 个语句里的第一个 e
+		locs = append(locs, lsp.Location{URI: uri, Range: lsp.Range{Start: lsp.Position{Character: c}, End: lsp.Position{Character: c + 1}}})
+	}
+	locs = append(locs, lsp.Location{URI: uri, Range: lsp.Range{Start: lsp.Position{Line: 1, Character: 11}, End: lsp.Position{Line: 1, Character: 12}}})
+	for _, enc := range []lsp.Encoding{lsp.UTF8, lsp.UTF16} {
+		start := testutil.CPUTime(t) // 不用墙上时间：机器忙时等核的那段会算进来
+		ts := resolveLSPLocations("tsserver", locs, enc, open, lspMaxRefs)
+		el := testutil.CPUTime(t) - start
+		if len(ts) != 2 {
+			t.Fatalf("%s：列出 %d 处，该是两处（一行一处）", enc, len(ts))
+		}
+		// 一行里留的是第一处；那一行的预览去掉首尾空白、截到 160 字节
+		if ts[0].line != 0 || ts[0].col != 2 || len(ts[0].text) > 160 || !strings.HasPrefix(ts[0].text, "e=e+1;e=e+1;") || !strings.HasSuffix(ts[0].text, "…") {
+			t.Fatalf("%s：第一处 %d:%d %q", enc, ts[0].line, ts[0].col, ts[0].text)
+		}
+		if ts[1].line != 1 || ts[1].col != 11 || ts[1].text != "let tail = e" {
+			t.Fatalf("%s：第二处 %d:%d %q", enc, ts[1].line, ts[1].col, ts[1].text)
+		}
+		t.Logf("%s：1 MB 的一行上 %d 处引用 %v", enc, refs, el)
+		if budget := testutil.Budget(300 * time.Millisecond); el > budget {
+			t.Fatalf("%s：1 MB 的一行上 %d 处引用花了 %v，超过预算 %v", enc, refs, el, budget)
+		}
+	}
+}
+
 // lsp.go & format.go：resolveLSPLocations UTF-8 截断、lspDiagHome 放行 ..env、fish shell 引号转义。
 func TestLSPTargetsDiagHomeAndShellQuote(t *testing.T) {
 	r0 := testutil.NewRepo(t, "misc")

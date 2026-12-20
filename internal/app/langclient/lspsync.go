@@ -518,13 +518,15 @@ func resolveLSPLocations(server string, locs []lsp.Location, enc lsp.Encoding, o
 				pos = lsp.TrimBOM(server, pos, enc)
 			}
 			_, tg.line, tg.col = mappers[abs].ToOffLineCol(pos)
-			tg.text = clip(strings.TrimSpace(t.Slice(t.LineStart(tg.line), t.LineEnd(tg.line))), 160)
 		}
 		k := locKey{abs, tg.line}
 		if seen[k] {
 			continue
 		}
 		seen[k] = true
+		if t != nil { // 这一行已经列了的不取：压成一行的文件里上万处引用，每处都拷一遍整行是处数 × 行长
+			tg.text = clip(strings.TrimSpace(t.Slice(t.LineStart(tg.line), t.LineEnd(tg.line))), 160)
+		}
 		out = append(out, tg)
 		if len(out) == limit {
 			break
