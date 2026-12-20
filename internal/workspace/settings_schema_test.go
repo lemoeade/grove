@@ -246,3 +246,78 @@ func TestSettingsSchemaLookup(t *testing.T) {
 		}()
 	}
 }
+
+// TestSettingLabels：每个设置键都有名字，名字不重（导入确认里靠它分得清是哪一项）；不在表里的那几项（tableLabels）
+// 都是设置键，没有和表里重的。
+func TestSettingLabels(t *testing.T) {
+	seen := map[string]string{}
+	for _, k := range SettingsKeys() {
+		l := SettingLabel(k)
+		if l == "" {
+			t.Errorf("设置键 %s 没有名字：表里的写在 settingsSchema 那一项上，别的写进 tableLabels", k)
+			continue
+		}
+		if prev, ok := seen[l]; ok {
+			t.Errorf("%s 和 %s 的名字都是 %q", prev, k, l)
+		}
+		seen[l] = k
+	}
+	for k := range tableLabels {
+		if !slices.Contains(SettingsKeys(), k) {
+			t.Errorf("tableLabels 里的 %s 不是设置键", k)
+		}
+		if _, ok := LookupSetting(k); ok {
+			t.Errorf("%s 在设置表里，名字该写在那一项上，不是 tableLabels", k)
+		}
+	}
+	if SettingLabel("nope") != "" {
+		t.Error("不是设置键的不该有名字")
+	}
+}
+
+// TestClampFollowsSchema：Clamp 照设置表查——每项下拉不认的值换回默认、认的留着；每项数字出了范围的换回默认（0），
+// 范围两头的留着。表里加一项，不用再去 Clamp 里写一遍。
+func TestClampFollowsSchema(t *testing.T) {
+	for _, d := range settingsSchema {
+		switch d := d.(type) {
+		case ChoiceSetting:
+			if d.Values == nil {
+				continue
+			}
+			var s Settings
+			if d.field != nil { // 值直接存在字段里的：不认的换回 ""（默认）
+				*d.field(&s) = "不认的值"
+				s.Clamp()
+				if got := *d.field(&s); got != "" {
+					t.Errorf("%s：不认的值 Clamp 后是 %q，要换回默认", d.Key, got)
+				}
+			}
+			for _, v := range d.Values {
+				s = Settings{}
+				d.set(&s, v)
+				s.Clamp()
+				if got := d.Get(&s); got != v {
+					t.Errorf("%s：%q Clamp 后成了 %q", d.Key, v, got)
+				}
+			}
+		case NumberSetting:
+			for _, v := range []float64{d.Min, d.Max} {
+				var s Settings
+				d.Set(&s, v)
+				s.Clamp()
+				if got := d.Get(&s); got != v {
+					t.Errorf("%s：范围边上的 %v Clamp 后成了 %v", d.Key, v, got)
+				}
+			}
+			if !d.outside(d.Max+d.Step) || !d.outside(d.Min-d.Step) && d.Min-d.Step != 0 || d.outside(0) {
+				t.Errorf("%s：outside 判断错（范围 %v–%v）", d.Key, d.Min, d.Max)
+			}
+		}
+	}
+	// 存着的数出了范围：换回默认
+	s := Settings{EditorSize: 99, TermSize: 3, Scrollback: -5, Zoom: 999, Frost: 7}
+	s.Clamp()
+	if s.EditorSize != 0 || s.TermSize != 0 || s.Scrollback != 0 || s.Zoom != 0 || s.Frost != 0 {
+		t.Errorf("出了范围的数该换回默认：%+v", s)
+	}
+}

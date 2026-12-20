@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -251,19 +250,17 @@ func TestSettingsExportImport(t *testing.T) {
 	wait("面板出错", func() bool { return a.Win().Alerting() != nil })
 }
 
-// 每个设置键在导入确认里都有名字（settingLabels），没有多余的；English 下也翻好了。
+// 每个设置键在导入确认里都有名字（workspace 设置表里的，见那边的 TestSettingLabels）；English 下也翻好了。
 func TestSettingLabels(t *testing.T) {
 	t.Cleanup(func() { i18n.Set("") })
 	keys := workspace.SettingsKeys()
 	for _, k := range keys {
-		if _, ok := settingLabels[k]; !ok {
+		if SettingName(k) == k {
 			t.Errorf("设置键 %s 没有名字", k)
 		}
 	}
-	for k := range settingLabels {
-		if !slices.Contains(keys, k) {
-			t.Errorf("settingLabels 里的 %s 不是设置键", k)
-		}
+	if got := SettingName("nope"); got != "nope" {
+		t.Errorf("不是设置键的名字该是键本身：%q", got)
 	}
 	i18n.Set("en")
 	for _, k := range keys {

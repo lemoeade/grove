@@ -336,33 +336,30 @@ func (s *Settings) ZoomPercent() int { return cmp.Or(s.Zoom, 100) }
 // Clamp 把读不懂的值换回默认（读 state.json、设置文档保存、导入时）。
 func (s *Settings) Clamp() {
 	s.zeroDefaults()
-	for _, f := range []struct {
-		v  *string
-		ok []string
-	}{
-		{&s.Theme, Themes}, {&s.Look, Looks}, {&s.Backdrop, Backdrops}, {&s.Material, Materials}, {&s.Accent, Accents}, {&s.Indent, Indents}, {&s.Wrap, Wraps}, {&s.Whitespace, Whitespaces}, {&s.AutoSave, AutoSaves},
-		{&s.TermDock, TermDocks}, {&s.PullMode, PullModes}, {&s.Lang, Langs},
-	} {
-		if !slices.Contains(f.ok, *f.v) {
-			*f.v = ""
+	// 下拉和数字照设置表查：能选的值、范围只写在表里（settings_schema.go）
+	for _, d := range settingsSchema {
+		if c, ok := d.(ChoiceSetting); ok && c.field != nil && c.Values != nil {
+			if v := c.field(s); !slices.Contains(c.Values, *v) {
+				*v = ""
+			}
 		}
 	}
 	if len(s.TermTheme) > 200 || strings.ContainsAny(s.TermTheme, "\x00\n") {
 		s.TermTheme = ""
 	}
-	if badFloat(float64(s.EditorSize)) || (s.EditorSize != 0 && (s.EditorSize < 9 || s.EditorSize > 32)) {
+	if Number("editorSize").outside(float64(s.EditorSize)) {
 		s.EditorSize = 0
 	}
-	if badFloat(float64(s.TermSize)) || (s.TermSize != 0 && (s.TermSize < 9 || s.TermSize > 32)) {
+	if Number("termSize").outside(float64(s.TermSize)) {
 		s.TermSize = 0
 	}
-	if s.Scrollback < 0 || s.Scrollback > 1000 {
+	if Number("scrollback").outside(float64(s.Scrollback)) {
 		s.Scrollback = 0
 	}
-	if s.Zoom < 50 || s.Zoom > 300 {
+	if Number("zoom").outside(float64(s.Zoom)) {
 		s.Zoom = 0
 	}
-	if s.Frost < 50 || s.Frost > 100 {
+	if Number("frostOpacity").outside(float64(s.Frost)) {
 		s.Frost = 0
 	}
 	if !slices.Contains(HistoryDayOpts, s.HistoryDays) {

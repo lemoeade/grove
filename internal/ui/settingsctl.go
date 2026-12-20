@@ -23,6 +23,7 @@ import (
 // 这个文件是设置窗口里一项怎么画：一行左边名字和说明、右边控件（settingField），各种控件（settingsTable），和一行一行改的几张表。
 
 // settingRow 是设置窗口里的一项：Label、Desc 是中文原文（显示时过 i18n.T；搜索时中文、英文都认），Draw 画这一项。
+// 一项一个值的设置，Label 是 workspace 设置表里的名字（settingsTable 的 toggle / choice / … 按键取）。
 // 一项可以画好几行（格式化表、其他配置、网页风格）。
 type settingRow struct {
 	Page        int
@@ -30,6 +31,12 @@ type settingRow struct {
 	Now         func() string // 说明里带着快捷键、数的：画出来的说明（跟着变）；nil 就是 Desc
 	When        func() bool   // 这一组里现在有没有这一项，往里缩一点；nil 是总有。搜索时不看
 	Draw        func(f settingField)
+}
+
+// as 换一个名字：设置表里的名字带着是哪一页的（“编辑器字体”），在那一页里写短的（“字体”）。
+func (r settingRow) as(label string) settingRow {
+	r.Label = label
+	return r
 }
 
 // now 换上会变的说明。
@@ -119,9 +126,9 @@ type settingsTable struct {
 }
 
 // toggle 是键为 key 的一项开关。
-func (t settingsTable) toggle(page int, label, desc, key string) settingRow {
+func (t settingsTable) toggle(page int, key, desc string) settingRow {
 	sw := workspace.Toggle(key)
-	return settingRow{Page: page, Label: label, Desc: desc, Draw: func(f settingField) {
+	return settingRow{Page: page, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return wui.Switch(boundTo(func() bool { return sw.Get(t.set) }, func(on bool) {
 				sw.Set(t.set, on)
@@ -132,17 +139,17 @@ func (t settingsTable) toggle(page int, label, desc, key string) settingRow {
 }
 
 // choice 是键为 key 的一项下拉，能选的值在设置表里，names 是它们的名字（中文原文）。
-func (t settingsTable) choice(page int, label, desc, key string, names map[string]string) settingRow {
-	return t.pick(page, label, desc, key, nil, named(names))
+func (t settingsTable) choice(page int, key, desc string, names map[string]string) settingRow {
+	return t.pick(page, key, desc, nil, named(names))
 }
 
 // pick 同 choice：values 是能选的值，nil 用表里的（字体、终端配色表里不列，这里给）；name 是显示的名字。
-func (t settingsTable) pick(page int, label, desc, key string, values func() []string, name func(v string) string) settingRow {
+func (t settingsTable) pick(page int, key, desc string, values func() []string, name func(v string) string) settingRow {
 	c := workspace.Choice(key)
 	if values == nil {
 		values = func() []string { return c.Values }
 	}
-	return settingRow{Page: page, Label: label, Desc: desc, Draw: func(f settingField) {
+	return settingRow{Page: page, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return pickBox(boundTo(func() string { return c.Get(t.set) }, func(v string) {
 				c.Set(t.set, v)
@@ -153,9 +160,9 @@ func (t settingsTable) pick(page int, label, desc, key string, values func() []s
 }
 
 // number 是键为 key 的一项数字（范围、步长、存 0 时显示的默认都在表里）。
-func (t settingsTable) number(page int, label, desc, key string) settingRow {
+func (t settingsTable) number(page int, key, desc string) settingRow {
 	n := workspace.Number(key)
-	return settingRow{Page: page, Label: label, Desc: desc, Draw: func(f settingField) {
+	return settingRow{Page: page, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return numberBox(f, n.Min, n.Max, n.Step, func() float64 { return n.Get(t.set) }, func(v float64) {
 				n.Set(t.set, v)
@@ -166,9 +173,9 @@ func (t settingsTable) number(page int, label, desc, key string) settingRow {
 }
 
 // text 是键为 key 的一项文字；place 是空着时的灰字。
-func (t settingsTable) text(page int, label, desc, key, place string) settingRow {
+func (t settingsTable) text(page int, key, desc, place string) settingRow {
 	x := workspace.Text(key)
-	return settingRow{Page: page, Label: label, Desc: desc, Draw: func(f settingField) {
+	return settingRow{Page: page, Label: workspace.SettingLabel(key), Desc: desc, Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return t.input(func() string { return x.Get(t.set) }, func(v string) { x.Set(t.set, v) }).Placeholder(place).Style(s.Width(settingCtlW))
 		})

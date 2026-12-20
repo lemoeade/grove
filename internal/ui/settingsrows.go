@@ -50,46 +50,46 @@ func withDefault(names map[string]string, def string) map[string]string {
 
 // lookRows 是“外观”一组。
 func lookRows(t settingsTable, setZoom func(percent int)) []settingRow {
-	material := t.choice(pageLook, "材质", "透出桌面的是哪种系统材质，改了马上换；玻璃要 macOS 26，更早的系统里像弹出层", "material", materialNames)
+	material := t.choice(pageLook, "material", "透出桌面的是哪种系统材质，改了马上换；玻璃要 macOS 26，更早的系统里像弹出层", materialNames)
 	material.When = func() bool { return t.set.Backdrop == "vibrancy" }
 	return []settingRow{
-		t.choice(pageLook, "外观", "", "theme", themeNames),
-		t.choice(pageLook, "风格", "VS Code 是不透明的平面和 VS Code 的代码配色；Grove 是窗口底上的圆角卡片，窗口底和材质只在 Grove 风格里用", "look", lookNames),
-		t.choice(pageLook, "窗口底", "柔和是纯色底上几团淡淡的颜色；纯色一色到底；通透透出桌面的系统材质，稍费内存", "backdrop", backdropNames),
+		t.choice(pageLook, "theme", "", themeNames),
+		t.choice(pageLook, "look", "VS Code 是不透明的平面和 VS Code 的代码配色；Grove 是窗口底上的圆角卡片，窗口底和材质只在 Grove 风格里用", lookNames),
+		t.choice(pageLook, "backdrop", "柔和是纯色底上几团淡淡的颜色；纯色一色到底；通透透出桌面的系统材质，稍费内存", backdropNames),
 		material,
-		t.choice(pageLook, "强调色", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", "accent", accentNames),
-		t.toggle(pageLook, "选中行用淡底", "列表里选中的行是强调色淡淡的一层、左边一道竖条，字不换色；关着是强调色的实心块", "solidSelection"),
-		t.number(pageLook, "浮层不透明度（%）", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明", "frostOpacity"),
+		t.choice(pageLook, "accent", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", accentNames),
+		t.toggle(pageLook, "solidSelection", "列表里选中的行是强调色淡淡的一层、左边一道竖条，字不换色；关着是强调色的实心块"),
+		t.number(pageLook, "frostOpacity", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明").as("浮层不透明度（%）"),
 		settingRow{Page: pageLook, Label: "界面缩放（%）", Desc: "放大、缩小、回到 100% 的快捷键；所有窗口一起", Draw: func(f settingField) {
 			z := workspace.Number("zoom") // 改了走 Prefs().SetZoom：所有窗口一起，提示一行百分数
 			f.row(func() wui.Element {
 				return numberBox(f, z.Min, z.Max, z.Step, func() float64 { return z.Get(t.set) }, func(v float64) { setZoom(int(v)) })
 			})
 		}}.now(zoomDesc),
-		t.toggle(pageLook, "Markdown 预览里渲染 Mermaid 图和公式", "关了只显示代码块和公式的 TeX 原文；渲染用一个看不见的网页视图，60 秒不用就关掉", "noDiagrams"),
-		t.toggle(pageLook, "Markdown 预览里显示网上的图片", "README 里 https 地址的徽章、截图；只取图片本身，不带 Cookie。关了显示图片的说明文字", "noRemoteImages"),
-		t.toggle(pageLook, "并排预览跟着编辑器滚", "滚源文件时并排的 Markdown 预览滚到对应的地方（VS Code 的 scrollPreviewWithEditor）", "noPreviewScrollSync"),
-		t.toggle(pageLook, "编辑器跟着并排预览滚", "在并排的 Markdown 预览上滚时源文件跟过去（VS Code 的 scrollEditorWithPreview）", "noEditorScrollSync"),
+		t.toggle(pageLook, "noDiagrams", "关了只显示代码块和公式的 TeX 原文；渲染用一个看不见的网页视图，60 秒不用就关掉"),
+		t.toggle(pageLook, "noRemoteImages", "README 里 https 地址的徽章、截图；只取图片本身，不带 Cookie。关了显示图片的说明文字"),
+		t.toggle(pageLook, "noPreviewScrollSync", "滚源文件时并排的 Markdown 预览滚到对应的地方（VS Code 的 scrollPreviewWithEditor）"),
+		t.toggle(pageLook, "noEditorScrollSync", "在并排的 Markdown 预览上滚时源文件跟过去（VS Code 的 scrollEditorWithPreview）"),
 	}
 }
 
 // editorRows 是“编辑器”一组。
 func editorRows(t settingsTable, host *app.Host, hist app.HistMod) []settingRow {
 	return []settingRow{
-		t.pick(pageEditor, "字体", "", "editorFont", monoFonts, func(f string) string { return cmp.Or(f, i18n.Tf("默认（%s）", fonts.Mono())) }),
-		t.number(pageEditor, "字号", "", "editorSize"),
-		t.choice(pageEditor, "缩进", "文件里还看不出来时按语言的习惯", "indent", indentNames),
-		t.choice(pageEditor, "软换行", "长行折到窗口宽度；快捷键只切换当前文件", "wrap", wrapNames).now(func() string {
+		t.pick(pageEditor, "editorFont", "", monoFonts, func(f string) string { return cmp.Or(f, i18n.Tf("默认（%s）", fonts.Mono())) }).as("字体"),
+		t.number(pageEditor, "editorSize", "").as("字号"),
+		t.choice(pageEditor, "indent", "文件里还看不出来时按语言的习惯", indentNames),
+		t.choice(pageEditor, "wrap", "长行折到窗口宽度；快捷键只切换当前文件", wrapNames).now(func() string {
 			return app.Tip(i18n.T("长行折到窗口宽度；快捷键只切换当前文件"), "view.softWrap")
 		}),
-		t.toggle(pageEditor, "粘性滚动", "滚动时把当前函数 / 类 / 标题吸在编辑器顶上", "noStickyScroll"),
-		t.toggle(pageEditor, "敲字时提示补全", "代码文件里敲字就列出这个文件、开着的文件和符号索引里的词；⌃Space 随时手动提示", "noWordComplete"),
-		t.toggle(pageEditor, "悬停时显示定义", "指针停在代码里的名字上，给出它的声明、注释和在哪个仓库哪一行；看光标处的用命令面板里的“显示悬停提示”", "noHoverDefinition"),
-		t.choice(pageEditor, "显示空白字符", "", "whitespace", whitespaceNames),
-		t.choice(pageEditor, "自动保存", "", "autoSave", autoSaveNames),
-		t.toggle(pageEditor, "保存时去掉行尾空白", "光标所在的行不动；Markdown 里正好两个空格的硬换行留着", "trimTrailing"),
-		t.toggle(pageEditor, "保存时补上末尾换行", "", "finalNewline"),
-		t.toggle(pageEditor, "本地历史", "每次保存在状态目录里留一份（大于 256 KB、二进制、图片、隐藏的文件不记）；文件历史里和提交按时间排在一起，能比较、恢复。删掉的文件用“从本地历史恢复文件…”拿回来", "noLocalHistory"),
+		t.toggle(pageEditor, "noStickyScroll", "滚动时把当前函数 / 类 / 标题吸在编辑器顶上"),
+		t.toggle(pageEditor, "noWordComplete", "代码文件里敲字就列出这个文件、开着的文件和符号索引里的词；⌃Space 随时手动提示"),
+		t.toggle(pageEditor, "noHoverDefinition", "指针停在代码里的名字上，给出它的声明、注释和在哪个仓库哪一行；看光标处的用命令面板里的“显示悬停提示”"),
+		t.choice(pageEditor, "whitespace", "", whitespaceNames),
+		t.choice(pageEditor, "autoSave", "", autoSaveNames),
+		t.toggle(pageEditor, "trimTrailing", "光标所在的行不动；Markdown 里正好两个空格的硬换行留着"),
+		t.toggle(pageEditor, "finalNewline", ""),
+		t.toggle(pageEditor, "noLocalHistory", "每次保存在状态目录里留一份（大于 256 KB、二进制、图片、隐藏的文件不记）；文件历史里和提交按时间排在一起，能比较、恢复。删掉的文件用“从本地历史恢复文件…”拿回来"),
 		localHistoryRow(t, host, hist),
 	}
 }
@@ -97,62 +97,62 @@ func editorRows(t settingsTable, host *app.Host, hist app.HistMod) []settingRow 
 // formatRows 是“格式化”一组；检查那两项画在格式化那段说明后面另起的一组（afterFoot）。
 func formatRows(t settingsTable, extraFormatters, extraLinters func() []string) []settingRow {
 	return []settingRow{
-		t.toggle(pageFormat, "保存时格式化", "保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次", "formatOnSave").now(formatOnSaveDesc),
+		t.toggle(pageFormat, "formatOnSave", "保存时先跑这种语言的格式化命令再存；失败了照样存，提示一次").now(formatOnSaveDesc),
 		// 格式化表算一项（名字不画：每行是语言名），说明是这一页底下那段
-		{Page: pageFormat, Label: "格式化命令", Desc: formatterFoot, Draw: formatterTable(t, extraFormatters).draw},
-		t.toggle(pageFormat, "保存时检查", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次", "lintOnSave"),
-		{Page: pageFormat, Label: "检查命令", Desc: lintFoot, Draw: linterTable(t, extraLinters).draw},
+		{Page: pageFormat, Label: workspace.SettingLabel("formatters"), Desc: formatterFoot, Draw: formatterTable(t, extraFormatters).draw},
+		t.toggle(pageFormat, "lintOnSave", "保存后跑这种语言的检查命令，问题标进编辑器（波浪线）、列进底栏的问题面板；没装、失败提示一次"),
+		{Page: pageFormat, Label: workspace.SettingLabel("linters"), Desc: lintFoot, Draw: linterTable(t, extraLinters).draw},
 	}
 }
 
 // treeRows 是“文件树”一组。
 func treeRows(t settingsTable) []settingRow {
 	return []settingRow{
-		t.toggle(pageTree, "文件树跟随当前文件", "换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”", "treeNoFollow").now(func() string {
+		t.toggle(pageTree, "treeNoFollow", "换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”").now(func() string {
 			return app.Tip(i18n.T("换了标签，文件树展开到那个文件、选中它（不抢焦点）；关着时用文件树头上的“定位当前文件”"), "file.revealCurrent")
 		}),
-		t.toggle(pageTree, "合并只有一个子目录的目录", "只有一个子目录、没有文件的目录跟它的子目录显示成一行，如 internal / ui", "treeNoCompact"),
-		t.toggle(pageTree, "缩进参考线", "每一层缩进画一道细竖线，光标所在的那一层深一点", "treeNoGuides"),
-		t.toggle(pageTree, "按 Git 状态给文件名着色", "改了的黄、新的和没跟踪的绿、删了的灰加删除线、冲突的红；关着时只有名字后面的字母带色", "treeNoStatusColors"),
-		t.choice(pageTree, "图标风格", "彩色底块是类别色的淡色圆角块上一个同色的图标，目录按名字上色、带用途符号；线形是单色的线框图标。文件树、标签、快速打开、搜索结果都跟着换", "treeIconsPlain", iconStyleNames),
-		t.toggle(pageTree, "显示被忽略的文件", "被 .gitignore 忽略的文件和目录灰显在文件树里；搜索和快速打开仍不含它们", "showIgnored"),
-		t.toggle(pageTree, "显示打开的编辑器", "文件树上面一段，所有编辑器组的标签各一行；拆分了按组分开。视图菜单里也能开关", "showOpenEditors"),
-		t.text(pageTree, "隐藏的文件", "glob，逗号分开，从每个仓库的根算起（**/ 开头的哪一级都算）；和工作区文件、仓库 .vscode/settings.json 的 files.exclude 并在一起。文件树、快速打开、搜索都看不到，Git 栏的改动照常列", "exclude", "**/node_modules, **/*.log"),
+		t.toggle(pageTree, "treeNoCompact", "只有一个子目录、没有文件的目录跟它的子目录显示成一行，如 internal / ui"),
+		t.toggle(pageTree, "treeNoGuides", "每一层缩进画一道细竖线，光标所在的那一层深一点"),
+		t.toggle(pageTree, "treeNoStatusColors", "改了的黄、新的和没跟踪的绿、删了的灰加删除线、冲突的红；关着时只有名字后面的字母带色"),
+		t.choice(pageTree, "treeIconsPlain", "彩色底块是类别色的淡色圆角块上一个同色的图标，目录按名字上色、带用途符号；线形是单色的线框图标。文件树、标签、快速打开、搜索结果都跟着换", iconStyleNames),
+		t.toggle(pageTree, "showIgnored", "被 .gitignore 忽略的文件和目录灰显在文件树里；搜索和快速打开仍不含它们"),
+		t.toggle(pageTree, "showOpenEditors", "文件树上面一段，所有编辑器组的标签各一行；拆分了按组分开。视图菜单里也能开关"),
+		t.text(pageTree, "exclude", "glob，逗号分开，从每个仓库的根算起（**/ 开头的哪一级都算）；和工作区文件、仓库 .vscode/settings.json 的 files.exclude 并在一起。文件树、快速打开、搜索都看不到，Git 栏的改动照常列", "**/node_modules, **/*.log"),
 	}
 }
 
 // termRows 是“终端”一组。
 func termRows(t settingsTable, win *app.Window, term app.TermMod, daemonChanged func()) []settingRow {
 	return []settingRow{
-		t.text(pageTerm, "Shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", "shell", ""),
-		settingRow{Page: pageTerm, Label: "其他配置", Desc: termProfilesDesc, Draw: t.termProfiles}.now(func() string { return i18n.Tf(termProfilesDesc, workspace.MaxTermProfiles) }),
-		t.pick(pageTerm, "字体", "", "termFont", monoFonts, func(f string) string { return cmp.Or(f, i18n.T("跟编辑器一样")) }),
-		t.number(pageTerm, "字号", "", "termSize"),
-		t.pick(pageTerm, "配色", "", "termTheme", func() []string { return append(slices.Clone(workspace.TermThemes), terminal.GhosttyThemes()...) }, named(termThemeNames)),
-		t.number(pageTerm, "回滚（MB）", "", "scrollback"),
-		t.toggle(pageTerm, "光标闪烁", "默认不闪（闪烁的光标让窗口一直在画，多占内存）；新开的终端生效", "termBlink"),
-		t.toggle(pageTerm, "⌥ 作为 Meta 键", "⌥ 加一个键发 Esc 加那个键（Emacs、shell 里的 ⌥B / ⌥F 跳词），⌥ 就打不出特殊字符了；新开的终端生效", "termOptionAsAlt"),
-		t.toggle(pageTerm, "选中即复制", "在终端里拖选文字，松手就复制到剪贴板", "termCopyOnSelect"),
-		t.choice(pageTerm, "位置", "", "termDock", termDockNames),
-		settingsTable{set: t.set, done: func() { t.done(); daemonChanged() }}.toggle(pageTerm, "关掉窗口后终端继续在后台运行", termdDesc, "termDaemon").now(func() string { return i18n.Tf(termdDesc, termdMB) }),
+		t.text(pageTerm, "shell", "默认是 $SHELL；新开的终端生效，格式化命令也用它", ""),
+		settingRow{Page: pageTerm, Label: workspace.SettingLabel("termProfiles"), Desc: termProfilesDesc, Draw: t.termProfiles}.now(func() string { return i18n.Tf(termProfilesDesc, workspace.MaxTermProfiles) }),
+		t.pick(pageTerm, "termFont", "", monoFonts, func(f string) string { return cmp.Or(f, i18n.T("跟编辑器一样")) }).as("字体"),
+		t.number(pageTerm, "termSize", "").as("字号"),
+		t.pick(pageTerm, "termTheme", "", func() []string { return append(slices.Clone(workspace.TermThemes), terminal.GhosttyThemes()...) }, named(termThemeNames)).as("配色"),
+		t.number(pageTerm, "scrollback", ""),
+		t.toggle(pageTerm, "termBlink", "默认不闪（闪烁的光标让窗口一直在画，多占内存）；新开的终端生效"),
+		t.toggle(pageTerm, "termOptionAsAlt", "⌥ 加一个键发 Esc 加那个键（Emacs、shell 里的 ⌥B / ⌥F 跳词），⌥ 就打不出特殊字符了；新开的终端生效"),
+		t.toggle(pageTerm, "termCopyOnSelect", "在终端里拖选文字，松手就复制到剪贴板"),
+		t.choice(pageTerm, "termDock", "", termDockNames).as("位置"),
+		settingsTable{set: t.set, done: func() { t.done(); daemonChanged() }}.toggle(pageTerm, "termDaemon", termdDesc).now(func() string { return i18n.Tf(termdDesc, termdMB) }),
 		{Page: pageTerm, Label: "后台", Desc: "终端后台进程在不在跑、几个会话；停止…", Draw: func(f settingField) { termdField(f.titled(f.label), win, term) }},
-		t.text(pageTerm, "agent 命令", "终端前台是这些命令时，标签上标出 agent 在等你（停下来了、响铃）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", "agentNames", "goose, amp"),
-		t.toggle(pageTerm, "agent 等你时发系统通知", "Grove 的窗口不在最前面时弹一条，点了回到那个终端；第一次 macOS 会问让不让发。声音和样式在系统设置 → 通知里调", "noAgentNotify"),
+		t.text(pageTerm, "agentNames", "终端前台是这些命令时，标签上标出 agent 在等你（停下来了、响铃）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", "goose, amp"),
+		t.toggle(pageTerm, "noAgentNotify", "Grove 的窗口不在最前面时弹一条，点了回到那个终端；第一次 macOS 会问让不让发。声音和样式在系统设置 → 通知里调"),
 	}
 }
 
 // gitRows 是“Git”一组；current 是当前仓库。
 func gitRows(t settingsTable, current func() *app.Repo) []settingRow {
 	return []settingRow{
-		t.choice(pageGit, "拉取方式", "", "pullMode", pullModeNames),
-		t.toggle(pageGit, "提交后推送", "提交成功后马上推送当前分支（默认关）", "autoPush"),
-		t.toggle(pageGit, "在 Git 栏显示工作树", "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）", "showWorktrees"),
-		t.toggle(pageGit, "在 Git 栏显示贮藏", "贮藏组和段头的贮藏数；关着时贮藏还在，贮藏、弹出贮藏照常能用（默认关）", "showStashes"),
-		t.toggle(pageGit, "行内 blame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）", "noInlineBlame"),
-		t.toggle(pageGit, "状态栏 blame", "状态栏写光标所在行是谁、多久前改的；点了在右栏历史里看那次提交（改了没保存时不显示）", "noBlameStatus"),
-		t.text(pageGit, "作者名字", "名字和邮箱都填了才用，否则用 git 自己的配置", "authorName", ""),
-		t.text(pageGit, "作者邮箱", "", "authorEmail", ""),
-		{Page: pageGit, Label: "网页风格", Desc: webHostsDesc, Draw: func(f settingField) { t.webHosts(f, current) }},
+		t.choice(pageGit, "pullMode", "", pullModeNames),
+		t.toggle(pageGit, "autoPush", "提交成功后马上推送当前分支（默认关）"),
+		t.toggle(pageGit, "showWorktrees", "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）"),
+		t.toggle(pageGit, "showStashes", "贮藏组和段头的贮藏数；关着时贮藏还在，贮藏、弹出贮藏照常能用（默认关）"),
+		t.toggle(pageGit, "noInlineBlame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）"),
+		t.toggle(pageGit, "noBlameStatus", "状态栏写光标所在行是谁、多久前改的；点了在右栏历史里看那次提交（改了没保存时不显示）"),
+		t.text(pageGit, "authorName", "名字和邮箱都填了才用，否则用 git 自己的配置", ""),
+		t.text(pageGit, "authorEmail", "", ""),
+		{Page: pageGit, Label: workspace.SettingLabel("webHosts"), Desc: webHostsDesc, Draw: func(f settingField) { t.webHosts(f, current) }},
 	}
 }
 
@@ -224,7 +224,7 @@ func termdField(f settingField, win *app.Window, term app.TermMod) {
 
 // localHistoryRow 是“本地历史保留”：几天，下面一行灰字——现在占多少、几个文件（后台算），和“在 Finder 中显示”。
 func localHistoryRow(t settingsTable, host *app.Host, hist app.HistMod) settingRow {
-	r := t.pick(pageEditor, "本地历史保留", "", "historyDays", nil, func(v string) string { return i18n.Tf("%s 天", v) })
+	r := t.pick(pageEditor, "historyDays", "", nil, func(v string) string { return i18n.Tf("%s 天", v) })
 	days := r.Draw
 	r.Draw = func(f settingField) {
 		f.off = func() bool { return !workspace.Toggle("noLocalHistory").Get(t.set) }
@@ -263,7 +263,7 @@ func monoFonts() []string {
 // langRows 是“语言”一组：界面语言，没选过（存的 ""）时显示现在用着的那种（应用默认英文），选了存 "en" / "zh"。
 func langRows(t settingsTable) []settingRow {
 	c := workspace.Choice("lang")
-	return []settingRow{{Page: pageLang, Label: "界面语言", Draw: func(f settingField) {
+	return []settingRow{{Page: pageLang, Label: workspace.SettingLabel("lang"), Draw: func(f settingField) {
 		f.row(func() wui.Element {
 			return pickBox(boundTo(func() string {
 				if v := c.Get(t.set); v != "" {

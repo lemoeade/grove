@@ -103,11 +103,15 @@ list, see [look.md](look.md).
   settings schema (`workspace/settings_schema.go`), looked up by its JSON key: `workspace.Choice(key)` (a closed list of
   values, or an open one such as font names), `Toggle` (switches stored inverted, `noXxx`, are flipped there, so `Get`
   is always "the switch is on"), `Number` (default, range and step; `Set` clamps and stores the default as zero) and `Text`.
-  Each has `Get(s)` / `Set(s, v)`, and the setters tidy values the same way `Clamp` and the named methods do.
+  Each has `Get(s)` / `Set(s, v)`, and the setters tidy values the same way `Clamp` and the named methods do. The
+  descriptor is the one place a setting's key, name, allowed values and range are written: `Clamp` checks choices and
+  numbers against it, and the name (`workspace.SettingLabel(key)`) is what both the Settings window and the import
+  confirmation show.
 - The Settings window is a table of `settingRow`s (`ui/settingsrows.go`: page, label, description, how to draw the
   control) made by `settingsTable` (`ui/settingsctl.go`): a row names its key
-  (`t.toggle(page, label, desc, "noDiagrams")`), and `toggle`, `choice`, `number` and `text` bind the control to the
-  descriptor, then call `done` (`SettingsChanged`). The setter may store something else than was typed (trimmed,
+  (`t.toggle(page, "noDiagrams", desc)`), and `toggle`, `choice`, `number` and `text` take the label from the
+  descriptor (`.as("Font")` shortens one that is qualified for the import list, such as "Editor font"), bind the control
+  to it, then call `done` (`SettingsChanged`). The setter may store something else than was typed (trimmed,
   clamped); the control then shows the stored value. The tables (web hosts, terminal profiles, formatters, linters,
   language servers) are edited through named indexed methods on `workspace.Settings` (`settings_edit.go`:
   `SetWebHost(i, …)`, `SetProfileName`, `SetFormatter(lang, cmd, hasDefault)`, `RemoveLinter`, `AddTermProfile`,

@@ -68,6 +68,13 @@ the settings schema and named methods on what it gets from `SettingsInput`). Aft
 every window up to date (`app/settings.go` applies fonts, theme, material, zoom, terminal options, language servers and
 so on, and reloads what depends on them) and calls `MarkDirty`.
 
+**Adding a setting** takes three edits: the field in `workspace.Settings` (with its JSON key), one entry in the settings
+schema (`workspace/settings_schema.go`: key, name, allowed values or range, accessor) and one row in
+`ui/settingsrows.go` (page, key, description); then the English text in `en.json` and the key in the state.json example
+below. Cleaning up on load (`Clamp`), the settings file, import, export and the names in the import confirmation all
+follow the schema. Only a setting that needs something done when it changes (a font to load, terminals to restyle) also
+gets a line in `SettingsChanged`.
+
 Settings can be changed in three ways, all of which end up updating the same `Settings`.
 
 ### The settings window

@@ -216,6 +216,13 @@ returned by the owning module's `xxxCommands()` function in that module's file (
 it runs only from that command; if it loses data, changes a remote or rewrites history, `Run` goes through `a.AskDanger`.
 Then run `TestShortcutConflicts`, `TestShortcutDoc -update` and `TestCatalog -update` and fill in `en.json`.
 
+**A new setting.** Three edits: the field in `workspace.Settings` (JSON key in the tag), one entry in the settings schema
+(`workspace/settings_schema.go`: key, Chinese name, allowed values or range, accessor) and one row in
+`ui/settingsrows.go` (`t.toggle(page, "key", "description")`). Loading (`Clamp`), the settings file, import / export and
+the name shown in the import confirmation follow the schema; don't repeat values or names anywhere else. Add a line to
+`SettingsChanged` (`app/settings.go`) only if something must happen when it changes. Then `TestCatalog -update`, `en.json`
+and the state.json example in `docs/architecture/state.md`.
+
 **A dialog.** Define a struct in `app` for its state, give it the `dialog()` marker in `dialogs.go`, push it with
 `a.Win().ShowDialog(d)` and close it with `a.Win().Dismiss(d)` (cancel, Esc, clicking the scrim, done). There is no
 "open" flag: `dialogs` in `ui/dialogs.go` builds a dialog once when it enters `a.Win().Dialogs()` and removes it when it

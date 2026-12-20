@@ -330,27 +330,9 @@ func (ps PrefsMod) ResetSettings() {
 }
 
 // settingLabels 是设置键（json 名）在导入确认里的名字：设置窗口里那一项的名字，几处同名的（字体、字号）带上是哪一页的。
-var settingLabels = map[string]string{
-	"theme": "外观", "look": "风格", "backdrop": "窗口底", "material": "材质", "accent": "强调色", "solidSelection": "选中行用淡底", "zoom": "界面缩放", "frostOpacity": "浮层不透明度",
-	"noDiagrams": "Markdown 预览里渲染 Mermaid 图和公式", "noRemoteImages": "Markdown 预览里显示网上的图片",
-	"noPreviewScrollSync": "并排预览跟着编辑器滚", "noEditorScrollSync": "编辑器跟着并排预览滚",
-	"editorFont": "编辑器字体", "editorSize": "编辑器字号", "indent": "缩进", "wrap": "软换行", "whitespace": "显示空白字符",
-	"autoSave": "自动保存", "trimTrailing": "保存时去掉行尾空白", "finalNewline": "保存时补上末尾换行", "noStickyScroll": "粘性滚动", "noWordComplete": "敲字时提示补全", "noHoverDefinition": "悬停时显示定义",
-	"noLocalHistory": "本地历史", "historyDays": "本地历史保留",
-	"showIgnored": "显示被忽略的文件", "treeNoFollow": "文件树跟随当前文件", "treeNoCompact": "合并只有一个子目录的目录",
-	"treeNoGuides": "缩进参考线", "treeNoStatusColors": "按 Git 状态给文件名着色", "treeIconsPlain": "图标风格", "exclude": "隐藏的文件",
-	"showOpenEditors": "显示打开的编辑器", "shell": "Shell", "termFont": "终端字体", "termSize": "终端字号", "termTheme": "终端配色", "scrollback": "回滚（MB）",
-	"termBlink": "光标闪烁", "termDock": "终端位置", "termDaemon": "关掉窗口后终端继续在后台运行", "termOptionAsAlt": "⌥ 作为 Meta 键",
-	"termCopyOnSelect": "选中即复制", "termProfiles": "其他配置", "agentNames": "agent 命令", "noAgentNotify": "agent 等你时发系统通知", "pullMode": "拉取方式", "autoPush": "提交后推送",
-	"showWorktrees": "在 Git 栏显示工作树", "showStashes": "在 Git 栏显示贮藏",
-	"authorName": "作者名字", "authorEmail": "作者邮箱", "noInlineBlame": "行内 blame", "noBlameStatus": "状态栏 blame", "webHosts": "网页风格",
-	"formatOnSave": "保存时格式化", "formatters": "格式化命令", "lintOnSave": "保存时检查", "linters": "检查命令", "lang": "界面语言",
-	"languageServers": "语言服务器", "languageServerIdleMinutes": "语言服务器空闲多久后停止",
-}
-
-// SettingName 是设置键 key 的名字（过了 i18n）；表里没有的就是键本身。
+// SettingName 是设置键 key 在导入确认里的名字（workspace 设置表里的，过了 i18n）；不是设置键的就是键本身。
 func SettingName(key string) string {
-	if l, ok := settingLabels[key]; ok {
+	if l := workspace.SettingLabel(key); l != "" {
 		return i18n.T(l)
 	}
 	return key
