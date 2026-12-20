@@ -105,6 +105,9 @@ packages are unit tested with temporary directories and temporary repos, and run
   state being updated. The watch tests all use temporary repos in `t.TempDir()`; point `TMPDIR` at an external volume
   to run them again on another file system.
 - Budgets for timing assertions are written as `testutil.Budget(…)` and relaxed automatically under `-race`.
+- Tests that need Unix process APIs (`syscall.Kill`, `Setpgid`, process groups, `ps`) go into `*_unix_test.go`
+  files with `//go:build unix`, so `GOOS=windows GOARCH=amd64 go vet ./...` (run by CI) still compiles every
+  test package; on macOS the same tests run as before.
 - Table tests for the command registry are in `internal/app`: `TestShortcutConflicts` (shortcut conflicts, computed
   per dispatch context), `TestShortcutDoc` (`docs/shortcuts.md` matches the registry; after changing shortcuts, run it
   with `-update` to regenerate) and `TestMenuStructure`.

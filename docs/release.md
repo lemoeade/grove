@@ -325,8 +325,8 @@ manual tests and memory runs via `WORKBENCH_STATE` and `WORKBENCH_SINGLE=1`, see
 For the release workflow `release.yml`, see "[Releasing (GitHub Actions)](#releasing-github-actions)" above. The
 everyday `.github/workflows/ci.yml` runs on `macos-latest`:
 
-- On every push to any branch and every PR, the `gofmt / vet / build` job runs gofmt, `go vet ./...` (for macOS
-  and Linux), builds the Windows and Linux binaries and `mygo build -skip-dmg -skip-notarize -sign -`, zips the .app and keeps it as a build artifact for 14 days. Next to
+- On every push to any branch and every PR, the `gofmt / vet / build` job runs gofmt, `go vet ./...` (for macOS,
+  Linux and Windows), builds the Windows and Linux binaries and `mygo build -skip-dmg -skip-notarize -sign -`, zips the .app and keeps it as a build artifact for 14 days. Next to
   it, the tests run in three parallel shards (`internal/ui`, `internal/app`, everything else; the split is in
   `.github/scripts/test-shard.sh`, and new packages land in "everything else" automatically), each with
   `-count=1 -timeout 20m`.
