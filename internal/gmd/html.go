@@ -55,6 +55,8 @@ type hnode struct {
 	disp   display
 	atomic bool // 见 isAtomic
 	ord    int  // 列表项前面的兄弟里有几个列表项；<details> 是这段 HTML 里的第几个
+	// nth 是它在兄弟元素里排第几（从 1 数）：从前数、从后数、只数同标签的从前数、从后数。见 SiblingIndex。
+	nth [4]int32
 }
 
 func (h *hnode) Tag() string { return h.tag }
@@ -92,6 +94,18 @@ func (h *hnode) Next() css.Element {
 	return h.next
 }
 
+// SiblingIndex 是 h 在兄弟元素里排第几（css.Indexed）：:nth-child 这类伪类直接用，不把兄弟一个个数过去。
+func (h *hnode) SiblingIndex(ofType, fromEnd bool) int {
+	i := 0
+	if fromEnd {
+		i = 1
+	}
+	if ofType {
+		i += 2
+	}
+	return int(h.nth[i])
+}
+
 func (h *hnode) attr(name string) string { v, _ := h.Attr(name); return v }
 
 func (h *hnode) get(p string) string { return h.st.Get(p) }
@@ -121,6 +135,8 @@ func addNodes(nodes []*html.Node, parent *hnode, depth int) []*hnode {
 	}
 	var out []*hnode
 	var prevEl *hnode
+	var count int32
+	var ofTag map[string]int32 // 每种标签到这里有几个
 	for _, n := range nodes {
 		switch n.Type {
 		case html.TextNode:
@@ -135,8 +151,19 @@ func addNodes(nodes []*html.Node, parent *hnode, depth int) []*hnode {
 				prevEl.next = h
 			}
 			prevEl = h
+			if ofTag == nil {
+				ofTag = map[string]int32{}
+			}
+			count++
+			ofTag[tag]++
+			h.nth[0], h.nth[2] = count, ofTag[tag]
 			h.kids = addNodes(slices.Collect(n.ChildNodes()), h, depth+1)
 			out = append(out, h)
+		}
+	}
+	for _, h := range out {
+		if h.tag != "" {
+			h.nth[1], h.nth[3] = count-h.nth[0]+1, ofTag[h.tag]-h.nth[2]+1
 		}
 	}
 	return out

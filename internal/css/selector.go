@@ -18,6 +18,14 @@ type Element interface {
 	Next() Element
 }
 
+// Indexed 是知道自己在兄弟里排第几的元素，Element 可以顺带实现它：:nth-child、:last-child 这类伪类就直接问，
+// 不把兄弟一个个数过去。没实现的照旧数：几万个兄弟的列表、斑马纹的大表格，每个元素数一遍是兄弟数的平方，
+// 排在 matchBudget 个以后的还数不到头，算成不中。
+type Indexed interface {
+	// SiblingIndex 是它在兄弟元素里排第几，从 1 数；fromEnd 是从后往前数，ofType 是只数同标签的。
+	SiblingIndex(ofType, fromEnd bool) int
+}
+
 // selector 是一个复杂选择器：几个复合选择器用组合符连起来，combs[i] 在 parts[i] 和 parts[i+1] 之间（' ' '>' '+' '~'）。
 type selector struct {
 	parts []compound
@@ -623,20 +631,20 @@ func (a attrSel) match(e Element) bool {
 }
 
 func (p pseudoSel) match(e Element, budget *int) bool {
-	nth := func(a, b int, step func(Element) Element) bool {
-		return matchNth(e, a, b, strings.HasSuffix(p.kind, "-of-type"), step, budget)
+	nth := func(a, b int, fromEnd bool) bool {
+		return matchNth(e, a, b, strings.HasSuffix(p.kind, "-of-type"), fromEnd, budget)
 	}
 	switch p.kind {
 	case "first-child", "first-of-type":
-		return nth(0, 1, Element.Prev)
+		return nth(0, 1, false)
 	case "last-child", "last-of-type":
-		return nth(0, 1, Element.Next)
+		return nth(0, 1, true)
 	case "only-child", "only-of-type":
-		return nth(0, 1, Element.Prev) && nth(0, 1, Element.Next)
+		return nth(0, 1, false) && nth(0, 1, true)
 	case "nth-child", "nth-of-type":
-		return nth(p.a, p.b, Element.Prev)
+		return nth(p.a, p.b, false)
 	case "nth-last-child", "nth-last-of-type":
-		return nth(p.a, p.b, Element.Next)
+		return nth(p.a, p.b, true)
 	case "root":
 		return e.Parent() == nil
 	case "link", "any-link":
@@ -658,8 +666,17 @@ func (p pseudoSel) match(e Element, budget *int) bool {
 	return false
 }
 
-// matchNth 看 e 在兄弟里的序号（从 1 数，往 step 那头数；ofType 只数同标签的）是不是 an+b。步数用完了算不是。
-func matchNth(e Element, a, b int, ofType bool, step func(Element) Element, budget *int) bool {
+// matchNth 看 e 在兄弟里的序号（从 1 数，fromEnd 是从后往前数；ofType 只数同标签的）是不是 an+b。
+// 元素自己知道排第几的（Indexed）直接问；不知道的一个个数，步数用完了算不是。
+func matchNth(e Element, a, b int, ofType, fromEnd bool, budget *int) bool {
+	if x, ok := e.(Indexed); ok {
+		*budget--
+		return isNth(a, b, x.SiblingIndex(ofType, fromEnd))
+	}
+	step := Element.Prev
+	if fromEnd {
+		step = Element.Next
+	}
 	n := 1
 	for q := step(e); q != nil; q = step(q) {
 		if *budget--; *budget <= 0 || a == 0 && n > b {

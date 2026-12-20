@@ -17,6 +17,48 @@ import (
 	"github.com/lemoeade/grove/internal/css"
 )
 
+// 元素记着自己在兄弟里排第几（css.Indexed）：:nth-child、:last-child 这类伪类不把兄弟一个个数过去。
+// 原来每个元素数一遍，三万个 <p> 的 "p:nth-child(odd)" 要算二十秒，排在五万个以后的步数用完、算成不中。
+func TestHTMLSiblingIndex(t *testing.T) {
+	kids := parseHTML(`<div><p>a</p>字<span>b</span><p>c</p><style>x{}</style><b>d</b><p>e</p><span>f</span></div>`)[0].kids
+	n := 0
+	for _, h := range kids {
+		if h.tag == "" {
+			continue
+		}
+		n++
+		for _, c := range []struct{ ofType, fromEnd bool }{{false, false}, {false, true}, {true, false}, {true, true}} {
+			want := 1
+			for q := h; ; {
+				if q = map[bool]*hnode{false: q.prev, true: q.next}[c.fromEnd]; q == nil {
+					break
+				}
+				if !c.ofType || q.tag == h.tag {
+					want++
+				}
+			}
+			if got := h.SiblingIndex(c.ofType, c.fromEnd); got != want {
+				t.Errorf("<%s>%s：SiblingIndex(%v, %v) = %d，要 %d", h.tag, h.kids[0].text, c.ofType, c.fromEnd, got, want)
+			}
+		}
+	}
+	if n != 6 {
+		t.Fatalf("有 %d 个元素", n)
+	}
+
+	const many = 60001
+	big := parseHTML("<div>" + strings.Repeat("<p>x</p>", many) + "</div>")[0].kids
+	sheet := css.ParseSheet(`p:nth-child(odd) { color: red } p:last-child { margin-top: 1px } p:nth-last-of-type(2) { margin-left: 2px }
+		p:nth-of-type(60000) { margin-right: 3px } p:first-child { margin-bottom: 4px }`)
+	last, prev := css.Compute(sheet, big[many-1], "", nil, nil, 16), css.Compute(sheet, big[many-2], "", nil, nil, 16)
+	if last.Get("color") != "red" || last.Get("margin-top") != "1px" || last.Get("margin-left") == "2px" || last.Get("margin-bottom") == "4px" {
+		t.Errorf("第 %d 个 <p>：%v", many, last.Props())
+	}
+	if prev.Get("color") == "red" || prev.Get("margin-left") != "2px" || prev.Get("margin-right") != "3px" || prev.Get("margin-top") == "1px" {
+		t.Errorf("第 %d 个 <p>：color=%q margin-left=%q margin-right=%q", many-1, prev.Get("color"), prev.Get("margin-left"), prev.Get("margin-right"))
+	}
+}
+
 // parseHTML：不显示的元素（<style>、<script>、<template>……）整个跳过，连里面的字；
 // 别的元素按顺序挂成树，兄弟元素之间（不算文字）用 prev / next 连着。
 func TestParseHTMLTree(t *testing.T) {

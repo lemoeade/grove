@@ -232,6 +232,58 @@ func TestSiblingBudget(t *testing.T) {
 	}
 }
 
+// indexedEl 是自己知道排第几的元素（Indexed）；steps 数 Prev / Next 走了几步。
+type indexedEl struct {
+	*node
+	steps *int
+}
+
+func (e indexedEl) Prev() Element { *e.steps++; return e.node.Prev() }
+func (e indexedEl) Next() Element { *e.steps++; return e.node.Next() }
+
+func (e indexedEl) SiblingIndex(ofType, fromEnd bool) int {
+	n := 1
+	for _, k := range e.parent.kids {
+		if k == e.node {
+			if !fromEnd {
+				break
+			}
+			n = 0
+		}
+		if !ofType || k.tag == e.tag {
+			n++
+		}
+	}
+	return n
+}
+
+// 元素自己知道排第几（Indexed）：:nth-child 这类伪类直接问它，不数兄弟、不费步数，结果和一个个数出来的一样。
+func TestIndexedSiblings(t *testing.T) {
+	var kids []*node
+	for i := range 12 {
+		kids = append(kids, el([]string{"p", "span", "p", "b"}[i%4], ""))
+	}
+	el("div", "", kids...)
+	for _, src := range []string{"*:first-child", "*:last-child", "*:only-child", "*:first-of-type", "*:last-of-type", "*:only-of-type",
+		"*:nth-child(odd)", "*:nth-child(3n+1)", "*:nth-child(-n+4)", "*:nth-child(5)", "*:nth-last-child(2n)", "*:nth-last-child(1)",
+		"p:nth-of-type(2n+1)", "*:nth-of-type(2)", "*:nth-last-of-type(odd)", "b:nth-last-of-type(3)", "span:nth-child(2)"} {
+		sel, ok := parseSelector(src)
+		if !ok {
+			t.Fatalf("%s 读不出", src)
+		}
+		for i, k := range kids {
+			steps, budget := 0, 3
+			got := sel.match(indexedEl{k, &steps}, &budget)
+			if want := matches(sel, k); got != want {
+				t.Errorf("%s 对第 %d 个：%v，数出来的是 %v", src, i+1, got, want)
+			}
+			if steps != 0 || budget < 0 {
+				t.Errorf("%s 对第 %d 个：数了 %d 个兄弟，步数剩 %d", src, i+1, steps, budget)
+			}
+		}
+	}
+}
+
 // 单个元素 Compute 的作者选择器匹配受总步数上限保护，规则再多也不会卡死。
 func TestComputeTotalMatchBudget(t *testing.T) {
 	leaf := el("i", "")
