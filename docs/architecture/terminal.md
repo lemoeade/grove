@@ -244,7 +244,11 @@ panes run in the terminal background process termd, and terminals in the window 
   stream ends, so a `frameKill` the window wrote just before closing still closes the session (a pane closed while its
   scrollback is still being sent).
 - A session allows only one connection at a time: a new connection replaces the old one, which receives `frameGone "kicked"`, and
-  that window's pane shows "This terminal was attached in another window".
+  that window's pane shows "This terminal was attached in another window" and forgets the session id, so closing the pane
+  leaves the session to its new window. The window reads that frame even if a write of its own fails first
+  (`Conn.writer`): a failed write to a connection termd has closed stops the writing, and the reader ends the
+  connection when it gets to the end (`Conn.drain` ends it after `sendTimeout` if it never does). Only a write that
+  timed out, to a termd that doesn't read, disconnects at once.
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
   in the Grove session, so reopening the same workspace reattaches (if the session is gone, a new one is opened with a notice).
   Closing a pane or tab, removing a repository and restarting close the session (the shell receives SIGHUP).

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -126,11 +127,11 @@ type outFrame struct {
 	last bool
 }
 
-// 写连接的两个上限：最多排几帧（再多的丢掉、send 报错），一帧最多写多久（termd 卡住了：断开，会话留在 termd 里）。
-const (
-	sendQueue   = 512
-	sendTimeout = 10 * time.Second
-)
+// sendQueue 是写连接最多排几帧（再多的丢掉、send 报错）。
+const sendQueue = 512
+
+// sendTimeout 是一帧最多写多久（termd 卡住了：断开，会话留在 termd 里）。测试里调短。
+var sendTimeout = 10 * time.Second
 
 // closeTimeout 是 Close 最多等排着的帧写多久：termd 卡住了就不等了，直接关，不拖到 sendTimeout。
 var closeTimeout = 100 * time.Millisecond
@@ -194,16 +195,24 @@ func open(sock string, typ byte, req []byte) (*Conn, error) {
 	return conn, nil
 }
 
-// writer 按顺序把排着的帧写给 termd；写不出去（出错、超过 sendTimeout）就断开。
+// writer 按顺序把排着的帧写给 termd。写不出去分两种：termd 卡住不读（超过 sendTimeout）的马上断开；那头已经关了
+// 连接的不在这里断，只是后面的帧不写了：它关之前发的帧（会话被别的窗口接走了的 gone "kicked"）Read 可能还没读到，
+// 这里一断就读不到了。那样这一格当成连接断了、还记着会话号，关它的时候会把别的窗口正在用的会话关掉。
+// Read 读到头自己断开（drain）。
 func (c *Conn) writer() {
+	gone := false
 	for {
 		select {
 		case f := <-c.out:
-			if f.typ != 0 {
+			if f.typ != 0 && !gone {
 				c.c.SetWriteDeadline(time.Now().Add(sendTimeout))
 				if err := writeFrame(c.c, f.typ, f.p); err != nil {
-					c.shut()
-					return
+					if errors.Is(err, os.ErrDeadlineExceeded) {
+						c.shut()
+						return
+					}
+					gone = true
+					go c.drain()
 				}
 			}
 			if f.last {
@@ -213,6 +222,21 @@ func (c *Conn) writer() {
 		case <-c.done:
 			return
 		}
+	}
+}
+
+// drain 在写不出去以后等 Read 把那头关之前发的读完：Read 起来以后给它 sendTimeout，到点还没读到头的（那头其实
+// 还开着）断开，不留一个写不进去又不报错的终端。
+func (c *Conn) drain() {
+	select {
+	case <-c.ready:
+	case <-c.done:
+		return
+	}
+	select {
+	case <-time.After(sendTimeout):
+		c.shut()
+	case <-c.done:
 	}
 }
 

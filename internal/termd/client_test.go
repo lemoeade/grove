@@ -12,8 +12,12 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 // TestMaxFrameCap：超过 maxFrame（32 MB）的帧头被直接拒绝。
@@ -175,5 +179,108 @@ func TestConnReadCut(t *testing.T) {
 	case <-c.done:
 	default:
 		t.Error("连接没关")
+	}
+}
+
+// 这一格的会话被别的窗口接走（termd 发 gone "kicked"、关了连接）时这边正好在写：写不出去不当成连接断了，
+// "被接走了"照样读得到（OnGone(true)）。读不到的话这一格还记着会话号，关它、重启它的时候会去关那个会话，
+// 而它正在别的窗口里用着。
+func TestKickedWhileWriting(t *testing.T) {
+	_, sock := startServer(t, -1)
+	a, err := New(sock, shReq(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Attach(sock, AttachReq{Sid: a.Hello.Sid, Cols: 80, Rows: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// termd 这时关了（或者马上关）a 的连接：多写几次，等 a 的 writer 真有一次写不出去
+	for range 50 {
+		a.ResizePixels(100, 30, 8, 16)
+		time.Sleep(10 * time.Millisecond)
+	}
+	gone := make(chan bool, 1)
+	a.OnGone = func(kicked bool) { gone <- kicked }
+	a.Start()
+	go io.Copy(io.Discard, a)
+	select {
+	case kicked := <-gone:
+		if !kicked {
+			t.Fatal("读到的是会话没了，不是被接走了")
+		}
+	case <-time.After(testutil.Budget(5 * time.Second)):
+		t.Fatal("写不出去之后没读到“被接走了”")
+	}
+	v := show(t, b)
+	v.typeLine(t, "echo still-$((40+2))")
+	v.waitText(t, "still-42")
+	if l := mustList(t, sock); len(l) != 1 || l[0].Sid != a.Hello.Sid || !l[0].Attached {
+		t.Fatalf("接走的会话：%+v", l)
+	}
+}
+
+// brokenWrite 是写什么都报 err、读一直等到关掉的连接。
+type brokenWrite struct {
+	net.Conn
+	err    error
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (c *brokenWrite) Write([]byte) (int, error) { return 0, c.err }
+func (c *brokenWrite) Read([]byte) (int, error)  { <-c.closed; return 0, net.ErrClosed }
+func (c *brokenWrite) Close() error              { c.once.Do(func() { close(c.closed) }); return nil }
+
+// brokenConn 是写不出去的 Conn（writer 已经在跑）。
+func brokenConn(t *testing.T, err error) *Conn {
+	c1, c2 := net.Pipe()
+	t.Cleanup(func() { c1.Close(); c2.Close() })
+	bw := &brokenWrite{Conn: c1, err: err, closed: make(chan struct{})}
+	c := &Conn{c: bw, r: bufio.NewReader(bw), ready: make(chan struct{}), out: make(chan outFrame, sendQueue), done: make(chan struct{})}
+	go c.writer()
+	t.Cleanup(c.shut)
+	return c
+}
+
+// 写不出去：termd 卡住不读（写超时）的马上断开；那头关了连接的先不断，后面的帧不写、也排不满，等 Read 读到头；
+// Read 起来以后过 sendTimeout 还没读到头的（那头其实还开着）再断，不留一个写不进去又不报错的终端。
+func TestConnWriteFailed(t *testing.T) {
+	old := sendTimeout
+	sendTimeout = 300 * time.Millisecond
+	t.Cleanup(func() { sendTimeout = old })
+	shut := func(c *Conn, within time.Duration) bool {
+		select {
+		case <-c.done:
+			return true
+		case <-time.After(within):
+			return false
+		}
+	}
+
+	stuck := brokenConn(t, os.ErrDeadlineExceeded)
+	stuck.Write([]byte("x"))
+	if !shut(stuck, testutil.Budget(time.Second)) {
+		t.Fatal("写超时了没断开")
+	}
+
+	c := brokenConn(t, syscall.EPIPE)
+	for range 2 * sendQueue { // 后面的帧丢掉，不堆在队里
+		if _, err := c.Write([]byte("x")); err != nil {
+			time.Sleep(time.Millisecond)
+		}
+	}
+	if _, err := c.Write([]byte("x")); err != nil {
+		t.Fatalf("写不出去以后再写：%v", err)
+	}
+	if shut(c, 2*sendTimeout) {
+		t.Fatal("那头关了连接、Read 还没起来就断开了：它关之前发的帧读不到了")
+	}
+	c.Start()
+	if shut(c, sendTimeout/2) {
+		t.Fatal("Read 刚起来就断开了")
+	}
+	if !shut(c, testutil.Budget(2*time.Second)) {
+		t.Fatal("一直读不到头的没断开")
 	}
 }

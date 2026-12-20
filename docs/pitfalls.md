@@ -187,6 +187,9 @@ traps:
   frame (`kill`) and closed, and closing the socket on that error throws away what hasn't been read yet, which leaves
   the session and its shell running with nobody attached. `termd` stops writing and lets `stream` read to the end (for
   at most `clientWriteTimeout` more); only a write that timed out, to a window that doesn't read, closes at once.
+  The window does the same (`Conn.writer`): closing on a failed write lost the `kicked` termd had sent just before
+  closing, the pane showed a broken connection and kept the session id, and closing that pane closed the session
+  another window had just attached.
 - Claude Code picks notification channels from `TERM_PROGRAM` and stays silent in Grove, so `AgentWaiting` also triggers
   after sustained output followed by quiet.
 - Terminal search runs incrementally across frames and reports progress only via `Options.OnSearch` (which must forward

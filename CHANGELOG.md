@@ -20,6 +20,10 @@ What changed in each version, newest first.
 - Markdown preview, HTML blocks: selectors through `body` and `html` (`body > p`, `html div > span`) now match, and
   `:root` rules apply to the root alone instead of to every top-level element as well (a `:root { font-size: 150% }`
   used to be applied twice).
+- Closing a terminal pane whose session another window had just attached no longer closes that session. If the pane was
+  writing at the moment the session moved (typing, a resize), it could miss the notice, show "Lost the connection to
+  the terminal background process" instead of "This terminal was attached in another window", and close the session
+  when the pane was closed or restarted.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,
