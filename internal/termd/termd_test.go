@@ -289,6 +289,73 @@ func TestAttachLongScrollback(t *testing.T) {
 	v.waitText(t, "new-5")
 }
 
+// 套接字上来的大小有上限：开的时候、接的时候、换大小的时候给得再大也按 maxCols × maxRows 算，窗口从 hello、resized
+// 里知道实际多大。不限的话十万列 × 十万行的会话画不完一帧，它自己不动了，list 也等到超时。
+func TestSizeCapped(t *testing.T) {
+	_, sock := startServer(t, -1)
+	req := shReq(t)
+	req.Cols, req.Rows = 100000, 100000
+	big, err := New(sock, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if big.Hello.Cols != maxCols || big.Hello.Rows != maxRows {
+		t.Fatalf("开的时候给十万见方：%d×%d", big.Hello.Cols, big.Hello.Rows)
+	}
+	start := time.Now()
+	if l, err := List(sock); err != nil || len(l) != 1 {
+		t.Fatalf("list：%v %v", l, err)
+	}
+	if d := time.Since(start); d > testutil.Budget(2*time.Second) {
+		t.Errorf("list 等了 %v", d)
+	}
+	big.Close()
+	waitFor(t, "断开", func() bool { l := mustList(t, sock); return len(l) == 1 && !l[0].Attached })
+	back, err := Attach(sock, AttachReq{Sid: big.Hello.Sid, Cols: 1 << 20, Rows: 1 << 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if back.Hello.Cols != maxCols || back.Hello.Rows != maxRows {
+		t.Fatalf("接的时候给一百万见方：%d×%d", back.Hello.Cols, back.Hello.Rows)
+	}
+	back.Kill()
+
+	c, err := New(sock, shReq(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := show(t, c)
+	v.typeLine(t, "echo ready")
+	v.waitText(t, "ready")
+	sizes := make(chan [2]int, 8)
+	c.OnResized = func(cols, rows int) { sizes <- [2]int{cols, rows} }
+	if err := c.ResizePixels(1<<20, 1<<20, 8, 16); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-sizes:
+		if got != [2]int{maxCols, maxRows} {
+			t.Fatalf("换成一百万见方：%v", got)
+		}
+	case <-time.After(testutil.Budget(5 * time.Second)):
+		t.Fatal("换大小没有回音")
+	}
+	if err := c.ResizePixels(100, 30, 8, 16); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-sizes:
+		if got != [2]int{100, 30} {
+			t.Fatalf("换回 100×30：%v", got)
+		}
+		v.term.Resize(100, 30)
+	case <-time.After(testutil.Budget(5 * time.Second)):
+		t.Fatal("换回来没有回音")
+	}
+	v.typeLine(t, "stty size")
+	v.waitText(t, "30 100")
+}
+
 // 窗口的大小经 ResizePixels 给 termd，termd 换了大小发 resized，窗口的终端跟着换；shell 看到新大小。
 func TestResizeByConn(t *testing.T) {
 	_, sock := startServer(t, -1)

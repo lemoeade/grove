@@ -249,6 +249,8 @@ panes run in the terminal background process termd, and terminals in the window 
   (`Conn.writer`): a failed write to a connection termd has closed stops the writing, and the reader ends the
   connection when it gets to the end (`Conn.drain` ends it after `sendTimeout` if it never does). Only a write that
   timed out, to a termd that doesn't read, disconnects at once.
+- Sizes from the socket are capped at 4096 × 2048 cells (`maxCols`, `maxRows`) when a session is opened, attached or
+  resized; the window learns the real size from `hello` and `resized`.
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
   in the Grove session, so reopening the same workspace reattaches (if the session is gone, a new one is opened with a notice).
   Closing a pane or tab, removing a repository and restarting close the session (the shell receives SIGHUP).

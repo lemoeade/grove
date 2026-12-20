@@ -30,6 +30,8 @@ What changed in each version, newest first.
   ones, and went on after the search was replaced by a new one.
 - A completion item or snippet with placeholders nested hundreds of thousands deep no longer crashes Grove; nesting
   beyond 100 levels is inserted as plain text.
+- The terminal background process caps a session at 4096 × 2048 cells. A request for a size like 100,000 × 100,000
+  used to stall that session and the list of sessions.
 - Extreme inputs that used to freeze the window for seconds now take milliseconds:
   - Markdown preview: paragraphs with tens of thousands of unclosed inline HTML tags, tables whose rows have fewer cells
     than the header (every edit rebuilt their empty cells), long chains of descendant selectors that match nothing,

@@ -81,8 +81,16 @@ func (h *headless) Close() error {
 	return nil
 }
 
+// maxCols、maxRows 是一个会话最大多少列、多少行，再大的按它算（窗口从 hello、resized 里知道实际的大小）。
+// 大小是套接字上来的数：十万列 × 十万行的会话画一帧要走一百亿个格子，它拿着自己的锁出不来，list 也跟着等到超时。
+// 8K 的屏上 5 像素宽的字是 1536 列。
+const (
+	maxCols = 4096
+	maxRows = 2048
+)
+
 func newSession(srv *Server, sid string, req NewReq) (*session, error) {
-	cols, rows := req.Cols, req.Rows
+	cols, rows := min(req.Cols, maxCols), min(req.Rows, maxRows)
 	if cols <= 0 || rows <= 0 {
 		cols, rows = 80, 24
 	}
@@ -454,6 +462,7 @@ func (s *session) resizeLocked(cols, rows, cellW, cellH int) {
 	if cols <= 0 || rows <= 0 || s.killed {
 		return
 	}
+	cols, rows = min(cols, maxCols), min(rows, maxRows)
 	if cellW > 0 && cellH > 0 && (cellW != s.cellW || cellH != s.cellH) {
 		s.cellW, s.cellH = cellW, cellH
 		s.term.ResizePixels(s.cols, s.rows, cellW, cellH)
