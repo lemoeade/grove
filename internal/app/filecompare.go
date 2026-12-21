@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -14,30 +15,24 @@ import (
 // 或多选正好两个文件"比较这两个文件"、"与剪贴板比较"。开成只读的 Compare 标签（docs.Compare），
 // 读法同 Diff 标签；不记进会话，哪边在仓库里变了跟着重读（syncDocs）。
 
-// CompareItem 是"选择以进行比较"记下的文件。
-type CompareItem struct {
-	Repo     *Repo
-	Rel, Abs string
-}
-
 // SelectForCompare 记下 r 里的 rel，等下一次"与已选项目比较"。
 func (tr TreeMod) SelectForCompare(r *Repo, rel string) {
-	tr.st().CompareSel = &CompareItem{Repo: r, Rel: rel, Abs: filepath.Join(r.Root, filepath.FromSlash(rel))}
+	tr.st().CompareSel = filepath.Join(r.Root, filepath.FromSlash(rel))
 	tr.a.Ws.Toast = i18n.Tf("已选择 %s，在另一个文件上右键“与 %s 比较”", filepath.Base(rel), filepath.Base(rel))
 }
 
 // CanCompareWithSel 是 r 里的 rel 能和已选的比较：选过、不是同一个文件。
 func (tr TreeMod) CanCompareWithSel(r *Repo, rel string) bool {
 	s := tr.st().CompareSel
-	return s != nil && s.Abs != filepath.Join(r.Root, filepath.FromSlash(rel))
+	return s != "" && s != filepath.Join(r.Root, filepath.FromSlash(rel))
 }
 
 // CompareSelName 是已选的文件名（菜单的"与 a.go 比较"），没选为空。
 func (tr TreeMod) CompareSelName() string {
-	if tr.st().CompareSel == nil {
+	if tr.st().CompareSel == "" {
 		return ""
 	}
-	return filepath.Base(tr.st().CompareSel.Abs)
+	return filepath.Base(tr.st().CompareSel)
 }
 
 // CompareWithSel 打开已选的（左）和 r 里的 rel（右）的比较，清掉已选的。
@@ -45,15 +40,15 @@ func (tr TreeMod) CompareWithSel(r *Repo, rel string) *docs.Doc {
 	if !tr.CanCompareWithSel(r, rel) {
 		return nil
 	}
-	left := tr.st().CompareSel.Abs
-	tr.st().CompareSel = nil
+	left := tr.st().CompareSel
+	tr.st().CompareSel = ""
 	return tr.CompareFiles(left, filepath.Join(r.Root, filepath.FromSlash(rel)))
 }
 
 // CanCompareCurrent 是当前标签是磁盘上的文件、能和已选的比较（命令 diff.compareWithSel）。
 func (tr TreeMod) CanCompareCurrent() bool {
 	d := tr.a.Ed().CurrentDoc()
-	return tr.st().CompareSel != nil && d != nil && d.IsFile() && d.Abs != "" && d.Abs != tr.st().CompareSel.Abs
+	return tr.st().CompareSel != "" && d != nil && d.IsFile() && d.Abs != "" && d.Abs != tr.st().CompareSel
 }
 
 // CompareCurrentWithSel 打开已选的（左）和当前文件（右）的比较，清掉已选的。
@@ -61,8 +56,8 @@ func (tr TreeMod) CompareCurrentWithSel() {
 	if !tr.CanCompareCurrent() {
 		return
 	}
-	left := tr.st().CompareSel.Abs
-	tr.st().CompareSel = nil
+	left := tr.st().CompareSel
+	tr.st().CompareSel = ""
 	tr.CompareFiles(left, tr.a.Ed().CurrentDoc().Abs)
 }
 
@@ -120,6 +115,27 @@ func (tr TreeMod) compareKey(d *docs.Doc) docs.Key {
 		d.Root, d.Rel = r.Root, rel
 	}
 	return d.Key()
+}
+
+// compareMoved 是应用里把 from（磁盘路径，文件或目录）改名成了 to：已选的和开着的比较标签跟着换，不然标签重读时
+// 说读不到，"与 … 比较"也去找没了的那个。本地历史的比较标签在 localMoved 里换。
+func (tr TreeMod) compareMoved(from, to string) {
+	moved := func(p string) string {
+		if files.Under(filepath.ToSlash(p), filepath.ToSlash(from)) {
+			return to + p[len(from):]
+		}
+		return p
+	}
+	for _, d := range tr.a.Ed().AllDocs() {
+		if !IsCompare(d) || IsLocalCompare(d) {
+			continue
+		}
+		if left, right := moved(d.Abs), moved(d.Compare.Right); left != d.Abs || right != d.Compare.Right {
+			d.SetCompared(left, right)
+			tr.compareKey(d)
+		}
+	}
+	tr.st().CompareSel = moved(tr.st().CompareSel)
 }
 
 // compareTouches 是比较标签 d 的某一边在仓库 r 下。

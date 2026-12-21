@@ -35,7 +35,7 @@ func TestCompareFiles(t *testing.T) {
 		t.Fatalf("选了 a.go：和自己 %v、和 b.go %v、名字 %q", a.Tree().CanCompareWithSel(r, "a.go"), a.Tree().CanCompareWithSel(r, "b.go"), a.Tree().CompareSelName())
 	}
 	d := a.Tree().CompareWithSel(r, "b.go")
-	if a.Ws.Tree.CompareSel != nil {
+	if a.Ws.Tree.CompareSel != "" {
 		t.Error("比较完已选的应该清掉")
 	}
 	if d == nil || d.Kind != docs.Compare || d.Title != "a.go ↔ b.go" || d.Root != r.Root || d.Rel != "a.go" || !d.Pinned {
@@ -106,6 +106,45 @@ func TestCompareFiles(t *testing.T) {
 	}
 }
 
+// 比较着的文件在应用里改了名（或所在的目录改了名）：标签跟到新路径，两边照样读得出，‹ 也回得去；
+// 选了等着比较的那个也跟着。
+func TestCompareFollowsRename(t *testing.T) {
+	root, a, r, wait, _ := undoApp(t)
+	os.MkdirAll(filepath.Join(root, "one"), 0o755)
+	os.WriteFile(filepath.Join(root, "one", "x.txt"), []byte("x\n"), 0o644)
+	a.Tree().LoadFiles(r)
+	wait("读文件列表", func() bool { return hasFile(r, "one/x.txt") })
+	d := a.Tree().CompareFiles(filepath.Join(root, "one", "x.txt"), filepath.Join(root, "u.txt"))
+	wait("读两边", compareLoaded(d))
+	other := a.Ed().OpenFile(r, "a.txt", true)
+	a.Tree().SelectForCompare(r, "u.txt")
+	for _, mv := range [][2]string{{"u.txt", "v.txt"}, {"one", "two"}} {
+		a.Tree().StartRename(r, mv[0], mv[0] == "one")
+		a.Ws.Tree.Edit.Name = mv[1]
+		if !a.Tree().CommitEdit() {
+			t.Fatalf("%s 没改成：%q", mv[0], a.Ws.Tree.Edit.Err)
+		}
+		wait("改好", func() bool { return idle(r)() && !FilesOf(r).Loading && !d.Loading })
+	}
+	if d.Title != "x.txt ↔ v.txt" || d.Rel != "two/x.txt" || CompareRight(d) != filepath.Join(root, "v.txt") {
+		t.Errorf("标签 %q，左 %q，右 %q", d.Title, d.Rel, CompareRight(d))
+	}
+	a.Ed().syncDocs(r, true)
+	wait("重读", compareLoaded(d))
+	if d.Info != "" || d.DiffModel == nil {
+		t.Errorf("读不出了：%q", d.Info)
+	}
+	if a.Ed().CurrentDoc() != other {
+		t.Fatalf("当前标签 %q", a.Ed().CurrentDoc().Title)
+	}
+	if a.Ed().Back(); a.Ed().CurrentDoc() != d {
+		t.Errorf("‹ 没回到比较标签：%q", a.Ed().CurrentDoc().Title)
+	}
+	if n := a.Tree().CompareSelName(); n != "v.txt" || a.Tree().CanCompareWithSel(r, "v.txt") {
+		t.Errorf("已选的是 %q", n)
+	}
+}
+
 // TestCompareClipboard：剪贴板空着只提示；和剪贴板比的标题是“a.go ↔ 剪贴板”，同一个文件再比换成新的文字；
 // 命令"比较当前文件与已选项目"只在选过别的文件、当前是文件标签时能用，已选的在左。
 func TestCompareClipboard(t *testing.T) {
@@ -148,7 +187,7 @@ func TestCompareClipboard(t *testing.T) {
 	a.Tree().SelectForCompare(r, "b.go")
 	a.Exec("diff.compareWithSel")
 	cd := a.Ed().CurrentDoc()
-	if cd.Kind != docs.Compare || cd.Title != "b.go ↔ a.go" || a.Ws.Tree.CompareSel != nil {
+	if cd.Kind != docs.Compare || cd.Title != "b.go ↔ a.go" || a.Ws.Tree.CompareSel != "" {
 		t.Fatalf("比较当前文件与已选项目：%q、已选 %v", cd.Title, a.Ws.Tree.CompareSel)
 	}
 }

@@ -832,6 +832,7 @@ func (em EdMod) followMove(root, from, to string) {
 			}
 		}
 		em.sidePreviewsMoved()
+		em.a.Tree().compareMoved(docs.NewFile(root, from).Abs, docs.NewFile(root, to).Abs)
 	})
 	st := em.st()
 	for i, c := range st.closed {

@@ -310,8 +310,15 @@ func NewDiff(root string, ch git.Change) *Doc {
 }
 
 // NewCompare 是比较两个文件的标签：left、right 是磁盘路径，right 为 "" 时右边是剪贴板的文字 clip。
-// 标题如 a.go ↔ b.go，两边同名时带上一级目录；Root、Rel（左边所在的仓库）由调用方填。
+// Root、Rel（左边所在的仓库）由调用方填。
 func NewCompare(left, right string, clip []byte) *Doc {
+	d := &Doc{Kind: Compare, Document: &Document{}, Compare: CompareInfo{Text: clip}}
+	d.SetCompared(left, right)
+	return d
+}
+
+// SetCompared 定下比较标签两边的路径和标题（新开的，应用里改了名的）：标题如 a.go ↔ b.go，两边同名时带上一级目录。
+func (d *Doc) SetCompared(left, right string) {
 	l, r := filepath.Base(left), filepath.Base(right)
 	switch {
 	case right == "":
@@ -320,7 +327,7 @@ func NewCompare(left, right string, clip []byte) *Doc {
 		l = filepath.Base(filepath.Dir(left)) + "/" + l
 		r = filepath.Base(filepath.Dir(right)) + "/" + r
 	}
-	return &Doc{Kind: Compare, Document: &Document{Abs: left, Title: l + " ↔ " + r}, Compare: CompareInfo{Right: right, Text: clip}}
+	d.Abs, d.Compare.Right, d.Title = left, right, l+" ↔ "+r
 }
 
 // IsDiffView 是这个标签显示的是 diff（Diff、替换预览、比较）：J / K、上 / 下一处改动、没有大纲。

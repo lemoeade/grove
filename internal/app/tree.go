@@ -59,7 +59,7 @@ type TreeState struct {
 	anchor      treeAnchor       // ⇧点从哪行选起（应用自己选的、列表不知道的时候）
 	ignoredOn   bool             // 文件树最近一次读的时候开没开"显示被忽略的文件"（设置改了对不上就全部重读）
 	excludeOn   string           // 文件树最近按的设置里的"隐藏的文件"（exclude.go）
-	CompareSel  *CompareItem     // 文件树右键"选择以进行比较"记下的文件（filecompare.go）
+	CompareSel  string           // 文件树右键"选择以进行比较"记下的文件的磁盘路径，没选为空（filecompare.go）
 	Undo        []FileOp         // 文件树能撤销的操作，最新的在后（fileundo.go）
 	excludeWait debounce         // 设置里的"隐藏的文件"停手之后重读
 	wsExclude   []string         // 工作区文件 settings 的 files.exclude（exclude.go）

@@ -138,12 +138,14 @@ func (hm HistMod) localMoved(oldAbs, newAbs string, dir bool) {
 		hm.st().LocalPath, pathMode = p, p
 	}
 	var tabs []*docs.Doc
-	for _, d := range hm.a.Ed().AllDocs() {
-		if right, ok := moved(d.Compare.Right); ok && IsLocalCompare(d) {
-			d.Compare.Right, d.Title = right, localCompareTitle(right, d.Snapshot)
-			tabs = append(tabs, d)
+	hm.a.Ed().rekey(func() {
+		for _, d := range hm.a.Ed().AllDocs() {
+			if right, ok := moved(d.Compare.Right); ok && IsLocalCompare(d) {
+				d.Compare.Right, d.Title = right, localCompareTitle(right, d.Snapshot)
+				tabs = append(tabs, d)
+			}
 		}
-	}
+	})
 	move := s.Mover(oldAbs, newAbs, dir)
 	ws := wsScope(hm.a)
 	core.Go(ws, func(context.Context) (int, error) { return move() }, func(n int, err error) {
@@ -160,7 +162,7 @@ func (hm HistMod) localMoved(oldAbs, newAbs string, dir bool) {
 			es := s.Load(d.Compare.Right).Entries
 			if i := slices.IndexFunc(es, func(e history.Entry) bool { return e.T == d.Snapshot }); i >= 0 {
 				if p, err := s.ContentPath(d.Compare.Right, es[i]); err == nil {
-					d.Abs = p
+					hm.a.Ed().rekey(func() { d.Abs = p })
 				}
 			}
 			hm.a.Ed().Reload(d)
