@@ -418,6 +418,8 @@ What changed in each version, newest first.
 - Renaming or moving a folder that contains another repository of the workspace asks first and names the repository: the
   workspace finds it by its path, so it stops working until it is added again at the new place or the folder gets its old
   path back. Undoing such a rename or move asks too when the undo is what would change that path.
+- `⇧⌘F` and `⇧⌘H` with text selected search for that text also while Regular expression is on: characters such as `(` and
+  `.` are escaped. They used to be read as a regular expression, which matched something else or was an error.
 - Undoing a copy or a new folder names the workspace repositories in what goes to the Trash and counts the tabs with unsaved
   changes, as Move to Trash does.
 

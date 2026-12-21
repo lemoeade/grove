@@ -220,6 +220,46 @@ func TestShowSearchSeedsSelection(t *testing.T) {
 	}
 }
 
+// 开着正则时 ⇧⌘F 拿来的字先转义：搜的是选着的那几个字，不是把它们当正则。没开的原样。
+func TestShowSearchEscapesSelection(t *testing.T) {
+	r := testutil.NewRepo(t, "one")
+	r.Write("a.txt", "f(a.b)[0]\nfxa.b0\nf(a.b)[0]\n")
+	r.Commit("1")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
+	wait("读文件", func() bool { return d.Buf != nil })
+	q := &a.Ws.Search.Query
+	seed := func(regexp bool, from, to int, want string, hits int) {
+		t.Helper()
+		q.Text, q.Regexp = "", regexp
+		d.Select(from, to)
+		a.Exec("view.search")
+		if q.Text != want {
+			t.Fatalf("正则 %v：框里是 %q，要 %q", regexp, q.Text, want)
+		}
+		wait("搜索", func() bool { return a.Ws.Search.Done && !a.Ws.Search.Running })
+		if n := len(a.Ws.Search.Res.Matches); n != hits || a.Ws.Search.Res.Err != nil {
+			t.Errorf("正则 %v：找到 %d 处（%v），要 %d", regexp, n, a.Ws.Search.Res.Err, hits)
+		}
+		a.Exec("view.search") // 再按一次不变（不会越转越多）
+		if q.Text != want {
+			t.Errorf("正则 %v：再按一次成了 %q", regexp, q.Text)
+		}
+	}
+	seed(false, 0, 9, "f(a.b)[0]", 2)
+	seed(true, 0, 9, `f\(a\.b\)\[0\]`, 2)
+	seed(true, 1, 2, `\(`, 2) // 单独一个括号不转义就是写错的正则
+
+	// 选着的正好是框里的正则（从结果跳过来的）：不动它
+	q.Text = "a.b"
+	d.Select(2, 5)
+	a.Exec("view.search")
+	if q.Text != "a.b" {
+		t.Errorf("框里的正则被换成了 %q", q.Text)
+	}
+}
+
 // TestSearchSummaryCounts 验证 SearchSummary / Count / Dismissed 缓存与变更一致，且 close 停掉 followTimer。
 func TestSearchSummaryCounts(t *testing.T) {
 	a := Blank()

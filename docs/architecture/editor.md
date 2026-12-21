@@ -302,6 +302,8 @@ Command Palette…), looking up displayed shortcuts from `EdMod.EditorBindings()
 
 - By default, binaries and files over `MaxFileSize` 2 MB are skipped; checking "Also search files over 2 MB" raises the limit to `MaxBigFileSize` 32 MB, and checking "Also search ignored files (.gitignore)" adds ignored files (`Query.Big` / `Ignored`).
 - At most `MaxMatches` 5000 matches; "Load 5000 more" raises it, up to `MaxLimit` 50,000.
+- `⇧⌘F` / `⇧⌘H` start from the text selected in the editor when it is on one line (`ShowSearch`), escaped with
+  `regexp.QuoteMeta` while Regular expression is on: what was selected is text to find, not an expression.
 - Non-UTF-8 files have their encoding detected with `textenc.Sniff` and are decoded to text before searching, so
   positions are positions in the editor buffer (`Match.Enc`).
 - Multi-line literal terms are converted to regular expressions, with line breaks written as `\r?\n`. `Match.Len` extends only to the end of the line, `Match.Span` is the length of the whole match, and `CR` / `BufLen` convert byte positions in CRLF files to buffer positions.

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -126,13 +127,21 @@ type matchKey struct {
 
 func keyOf(m search.Match) matchKey { return matchKey{m.Root, m.Path, m.Line, m.Col} }
 
-// ShowSearch 打开侧栏的搜索页并把焦点给搜索框（⇧⌘F）；编辑器里选着一行内的文字就拿它来搜。
+// ShowSearch 打开侧栏的搜索页并把焦点给搜索框（⇧⌘F）；编辑器里选着一行内的文字就拿它来搜：
+// 要找的是这几个字，开着正则时先转义（a.b(c) 不转义会配到别的，或者写错了）。
 func (sm SearchMod) ShowSearch() {
 	sm.a.Ed().ShowSidebar(workspace.ModeSearch)
 	sm.a.Win().RequestFocus(FocusSearch)
 	if d := sm.a.Ed().CurrentDoc(); d != nil && d.Buf != nil {
-		if s := d.SelectedText(); s != "" && !strings.ContainsAny(s, "\r\n") && s != sm.st().Query.Text {
-			sm.st().Query.Text = s
+		s, q := d.SelectedText(), &sm.st().Query
+		if s == "" || strings.ContainsAny(s, "\r\n") {
+			return
+		}
+		if q.Regexp && s != q.Text { // 选着的正好是框里的（从结果跳过来的）照旧
+			s = regexp.QuoteMeta(s)
+		}
+		if s != q.Text {
+			q.Text = s
 			sm.SearchNow()
 		}
 	}
