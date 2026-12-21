@@ -1172,3 +1172,47 @@ func TestRefactorPathsAndLineEndings(t *testing.T) {
 		t.Fatalf("第 K 个写盘失败后仍继续写了第 K+1 个文件：%q", got)
 	}
 }
+
+// 在能改的 Diff 里存（文件没开成标签）：保存时格式化设成 lsp 的照样格式化，服务器只在格式化那一下拿着这个文件；
+// 以前说"没有开着的语言服务器"，存下去的是没格式化的。
+func TestFormatLSPInDiff(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("f.go", "package a\n\nvar x = 1\n")
+	m.Commit("初始")
+	m.Write("f.go", "package a\n\nvar x = 2\n")
+	sp, _ := useFakeLSP(t, lsptest.Config{UTF8: true}, false)
+	c := newDiffCase(t, m)
+	a := c.a
+	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
+	a.W.Shared.Settings.Formatters = map[string]string{"Go": langclient.FormatLSP}
+	a.W.Shared.Settings.FormatOnSave = true
+	t.Cleanup(func() {
+		a.Close()
+		a.LSP().LSPManager().StopAll(time.Second)
+	})
+	d := c.bind(c.open("f.go", false))
+	f := d.EditDoc
+
+	f.Buf.Edit(text.Edit{Start: f.Buf.Len(), End: f.Buf.Len(), Text: "var y = 3  \n"})
+	a.Ed().Save(d)
+	c.wait("存好", func() bool { return !langclient.FormatOf(f).Running && !f.Modified() })
+	if a.Ws.Toast != "已保存 f.go · gopls 还没就绪，没有格式化" {
+		t.Errorf("服务器在起：%q", a.Ws.Toast)
+	}
+	c.wait("服务器就绪", func() bool {
+		ss := a.LSP().LSPManager().Status()
+		return len(ss) == 1 && ss[0].State == lsp.Ready
+	})
+	sv := sp.Servers()[0]
+	for i, add := range []string{"var z = 4  \n", "var w = 5  \n"} {
+		f.Buf.Edit(text.Edit{Start: f.Buf.Len(), End: f.Buf.Len(), Text: add})
+		a.Ws.Toast = ""
+		a.Ed().Save(d)
+		c.wait("格式化后存", func() bool { return !langclient.FormatOf(f).Running && !f.Modified() })
+		want := []string{"package a\n\nvar x = 2\nvar y = 3\nvar z = 4\n", "package a\n\nvar x = 2\nvar y = 3\nvar z = 4\nvar w = 5\n"}[i]
+		if got := diskOf(t, f.Abs); got != want || strings.Contains(a.Ws.Toast, "gopls") || strings.Contains(a.Ws.Toast, "语言服务器") {
+			t.Fatalf("第 %d 次：%q，提示 %q", i+1, got, a.Ws.Toast)
+		}
+		c.wait("格式化完就放开", func() bool { _, _, ok := sv.Text(lsp.FileURI(f.Abs)); return !ok })
+	}
+}

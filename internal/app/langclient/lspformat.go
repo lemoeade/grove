@@ -16,7 +16,14 @@ import (
 // 回来时缓冲区还是那个、那一版才一步套上（和外部命令一样走 formatDoc 的 then：格式化文档、保存时格式化都一样）。
 // 没有开着的服务器、没就绪、不支持、出错、超时都是 formatFailed，说原因，不退回外部命令。
 // 一个文件交给了几个服务器（ty + ruff）时用第一个支持格式化的（主服务器在前）；都不支持才说不支持。
-func (lm Mod) lspFormat(d *docs.Doc, lang string, then func(res formatOutcome, msg string)) {
+// Diff 手里的文件（没开成标签）平时不交给服务器，只为这一次登记，问完就放开：之后在 Diff 里接着改，服务器不会拿着旧的。
+func (lm Mod) lspFormat(d *docs.Doc, lang string, done func(res formatOutcome, msg string)) {
+	then := func(res formatOutcome, msg string) {
+		if !lm.h.HasTab(d) {
+			lm.LSPRelease(d)
+		}
+		done(res, msg)
+	}
 	var reg *lspReg
 	if d != nil && d.Buf != nil {
 		lm.SyncLSP(d)

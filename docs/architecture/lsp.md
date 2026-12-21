@@ -300,8 +300,9 @@ or stale edits are refused immediately with `applied: false`.
 
 Setting a language's formatter to `lsp` (`app.FormatLSP`, `lspFormat`) sends `textDocument/formatting` with the file's
 indentation to the first attached server that supports formatting (primary first, e.g. `ruff` when paired with `ty`),
-applying edits as one undo step if the buffer version is unchanged. There is no fallback to external commands (Format on
-save still saves).
+applying edits as one undo step if the buffer version is unchanged. A file that only an editable diff holds (no tab of its
+own) isn't synced otherwise: it is opened in the server for this one request and closed right after. There is no fallback
+to external commands (Format on save still saves).
 
 ## Settings and status bar
 

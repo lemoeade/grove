@@ -175,7 +175,7 @@ func (lm Mod) lspSweep() {
 		return
 	}
 	ls.swept = now
-	all := lm.h.AllDocs()
+	all := lm.h.LiveDocs() // 连 Diff 手里的：正在格式化的（lspFormat）别刚登记就关了
 	live := make(map[*text.Buffer]bool, len(all))
 	liveDocs := make(map[*docs.Doc]bool, len(all))
 	for _, d := range all {
