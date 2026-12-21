@@ -212,7 +212,7 @@ func (l lspSettings) server(f settingField, name string) {
 	when(func() bool { return l.sf.lsp.open[name] }, func() {
 		wui.Column().Style(s.Padding(0, 14, f.pad+3, 14+lspIndent), s.Gap(10)).Children(func() {
 			if d := lspDescs[name]; d != "" {
-				wui.Text(i18n.T(d)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+				wui.Text(i18n.T(d)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			}
 			if in().Custom {
 				l.customForm(name)
@@ -234,7 +234,7 @@ func (l lspSettings) header(f settingField, name string, in func() langclient.LS
 			wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 				foldArrow(iconInline, open.Get)
 			})
-			x := wui.Text(f.label).Style(s.FontSize(13), s.TextColor(t.Text), s.SingleLine(true), s.NoShrink(true))
+			x := wui.Text(f.label).Style(s.FontSize(bodyFont), s.TextColor(t.Text), s.SingleLine(true), s.NoShrink(true))
 			if f.hit {
 				x.Style(s.FontWeight(600))
 			}
@@ -243,9 +243,9 @@ func (l lspSettings) header(f settingField, name string, in func() langclient.LS
 					return strings.Join(in.Langs, ", ")
 				}
 				return strings.Join(in().Exts, " ")
-			})).Style(s.FontSize(11), s.TextColor(t.TextMuted), oneLine(), s.Grow(1))
+			})).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), oneLine(), s.Grow(1))
 			now := read(func() lspLine { return lspShortState(t, in()) })
-			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(11.5), s.TextColor(func() s.Color { return now.Get().color }), s.SingleLine(true), s.NoShrink(true))
+			wui.Text(func() string { return now.Get().text }).Style(s.FontSize(noteFont), s.TextColor(func() s.Color { return now.Get().color }), s.SingleLine(true), s.NoShrink(true))
 		})
 		wui.Switch(boundTo(func() bool { return in().On }, func(bool) { l.act.LSPToggle(name) }), "").
 			Label(i18n.Tf("启用 %s", name)).Tooltip(i18n.Tf("开着时打开 %s 管的文件就启动它", name))
@@ -291,9 +291,9 @@ func lspShortState(t *wui.Theme, in langclient.LSPServerInfo) lspLine {
 // lspCaption 是表里一个框上面的小字（名字和一句提示）。
 func lspCaption(title, hint string) {
 	wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-		wui.Text(title).Style(s.FontSize(11), s.FontWeight(500), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(title).Style(s.FontSize(capFont), s.FontWeight(500), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
 		if hint != "" {
-			wui.Text(hint).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), oneLine())
+			wui.Text(hint).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), oneLine())
 		}
 	})
 }
@@ -387,7 +387,7 @@ func (l lspSettings) status(name string, in func() langclient.LSPServerInfo) {
 				return
 			}
 			wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-				wui.Text(install).Style(s.Font(mono()), s.FontSize(11.5), s.TextColor(t.Text), s.MinWidth(0)).Selectable()
+				wui.Text(install).Style(s.Font(mono()), s.FontSize(noteFont), s.TextColor(t.Text), s.MinWidth(0)).Selectable()
 				linkButton(i18n.T("复制"), i18n.T("复制安装命令，到终端里自己跑")).Label(i18n.Tf("复制 %s 的安装命令", name)).OnClick(func() {
 					l.proc.CopyText(install)
 					l.app.Say(i18n.T("已复制安装命令"))
@@ -396,7 +396,7 @@ func (l lspSettings) status(name string, in func() langclient.LSPServerInfo) {
 		})
 		notes := readList(func() []string { return lspNotes(l.app.RepoFor, in()) })
 		eachRow(func() int { return len(notes.Get()) }, func(i int) {
-			wui.Text(func() string { return rowAt(notes.Get(), i) }).Style(s.FontSize(11.5), s.TextColor(t.TextMuted), s.MinWidth(0)).Selectable()
+			wui.Text(func() string { return rowAt(notes.Get(), i) }).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.MinWidth(0)).Selectable()
 		})
 	})
 }
@@ -645,7 +645,7 @@ func (l lspSettings) customForm(name string) {
 func (l lspSettings) add(f settingField) {
 	st := &l.sf.lsp
 	desc := func() {
-		wui.Text(f.desc()).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0))
+		wui.Text(f.desc()).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0))
 	}
 	when(func() bool { return !st.adding }, func() {
 		wui.Row().Style(s.Padding(f.pad, 14), s.Gap(16), s.Align(s.Center)).Children(func() {
@@ -660,11 +660,11 @@ func (l lspSettings) add(f settingField) {
 		}
 		wui.Column().Style(s.Padding(f.pad+2, 14), s.Gap(8)).Children(func() {
 			wui.Column().Style(s.Gap(2)).Children(func() {
-				wui.Text(f.label).Style(s.FontSize(13), s.TextColor(s.Palette.Text))
+				wui.Text(f.label).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Text))
 				desc()
 			})
 			lspFormInputs(form, i18n.T("新服务器"))
-			wui.Text(i18n.T(lspTrust)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+			wui.Text(i18n.T(lspTrust)).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			lspFormButtons(form, func() {
 				wui.Button(i18n.T("取消")).Label(i18n.T("取消添加")).Tooltip(i18n.T("收起，不添加")).OnClick(done)
 				wui.Button(i18n.T("添加")).Label(i18n.T("添加这个语言服务器")).Tooltip(i18n.T("加上就开着；Grove 不替你装，命令要能在登录 shell 的 PATH 里找到")).OnClick(func() {

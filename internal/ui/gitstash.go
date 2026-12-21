@@ -24,14 +24,14 @@ func (p *gitPanel) stashRow(row wui.ListRow, r *app.Repo, st git.Stash) {
 	wui.Row().Style(s.Height(26), s.Padding(0, 4, 0, 16), s.Gap(6), s.Align(s.Center)).
 		Tooltip(st.Ref + "  " + st.Message + "\n" + st.Date.Local().Format("2006-01-02 15:04")).Children(func() {
 		chevron(iconRow, func() bool { return app.PanelOf(r).StashOpen[st.Hash] }, st.Ref, mutedText(on), toggle)
-		wui.Text(strings.TrimPrefix(st.Ref, "stash")).Style(s.Font(mono()), s.FontSize(sideSub), mutedText(on), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(strings.TrimPrefix(st.Ref, "stash")).Style(s.Font(mono()), s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		wui.Text(stashTitle(st.Message)).Style(s.FontSize(sideFont()), oneLine(), s.Grow(1))
 		wui.Show(rowHot(p.lk, row), func() {
 			rowButton(iconStashApply, i18n.T("应用改动"), i18n.Tf("应用改动（git stash apply %s，贮藏留着）", st.Ref), func() { p.git.StashApply(r, st) })
 			rowButton(iconStashPop, i18n.T("弹出"), i18n.Tf("弹出（git stash pop %s，放回后删掉这条贮藏）", st.Ref), func() { p.git.StashPopRef(r, st) })
 			rowButton(iconTrash, i18n.T("丢弃这条贮藏…"), i18n.T("丢弃这条贮藏…"), func() { p.git.StashDrop(r, st) })
 		}, func() {
-			wui.Text(read(func() string { return agoNow(st.Date) })).Style(s.FontSize(sideSub), mutedText(on), s.SingleLine(true), s.NoShrink(true))
+			wui.Text(read(func() string { return agoNow(st.Date) })).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		})
 	})
 }

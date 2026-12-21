@@ -127,7 +127,7 @@ func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app
 	item := func(get func(it docItems) string, look style.Attr, more func(x wui.Element)) {
 		text := func() string { return get(it.Get()) }
 		wui.Show(func() bool { return text() != "" }, func() {
-			x := wui.Text(text).Style(style.FontSize(10.5), style.SingleLine(true), style.NoShrink(true), look)
+			x := wui.Text(text).Style(style.FontSize(capFont), style.SingleLine(true), style.NoShrink(true), look)
 			if more != nil {
 				more(x)
 			}

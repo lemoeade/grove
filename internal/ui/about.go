@@ -30,6 +30,12 @@ var thirdParty = [][2]string{
 	{"Simple Icons", "CC0-1.0"},
 }
 
+// 关于窗口打开时多大：一屏放得下全部内容（cmd/workbench 照它开窗口，TestAboutView 照它看按钮点不点得到）。
+const (
+	AboutWidth  = 460
+	AboutHeight = 680
+)
+
 // AboutView 是关于窗口：图标、版本、编进来的 mygo 和 Go 的版本、日志目录（崩溃和错误日志）、第三方许可。
 // licenses 是许可证全文所在的目录（应用资源目录的 licenses/）。
 func AboutView(set *workspace.Settings, host *app.Host, hooks app.MainHooks, fail func(title string, err error), zoomFactor func() float32, licenses string) func() {
@@ -58,7 +64,7 @@ func AboutView(set *workspace.Settings, host *app.Host, hooks app.MainHooks, fai
 // aboutHead 是关于窗口顶上的图标、名字、版本和一句介绍。
 func aboutHead(icon *wui.Bitmap) {
 	wui.Image(icon).Style(s.Width(88), s.Height(88)).Label(i18n.T("Grove 图标"))
-	wui.Text("Grove").Style(s.FontSize(20), s.FontWeight(600), s.Margin(6, 0, 0, 0))
+	wui.Text("Grove").Style(s.FontSize(headFont), s.FontWeight(600), s.Margin(6, 0, 0, 0))
 	wui.Text(i18n.Tf("版本 %s", version.App)).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted))
 	wui.Text(i18n.T("多仓库工作台：文件树、编辑器、按仓库的 Git 审阅和终端，所有仓库同时可见。")).
 		Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.Margin(4, 0, 10, 0))
@@ -66,7 +72,7 @@ func aboutHead(icon *wui.Bitmap) {
 
 // aboutBuild 是编进来的 mygo 和 Go 的版本、日志目录（能选中复制），和打开日志的按钮。
 func aboutBuild(hooks app.MainHooks, show func(path string)) {
-	wui.Column().Style(s.Gap(4), s.Padding(10, 14), s.Radius(8), s.Background(s.Palette.Surface)).Selectable().Children(func() {
+	wui.Column().Style(s.Gap(4), s.Padding(10, 14), s.Radius(cardRadius), s.Background(s.Palette.Surface)).Selectable().Children(func() {
 		aboutRow("mygo", version.Mygo())
 		aboutRow("Go", version.Go()+" · "+version.Platform())
 		aboutRow(i18n.T("日志"), cmp.Or(hooks.LogDir, "—"))
@@ -86,8 +92,8 @@ func aboutLicenses(licenses string, show func(path string)) {
 	wui.Column().Style(s.Gap(3)).Children(func() {
 		for _, p := range thirdParty {
 			wui.Row().Style(s.Gap(8)).Children(func() {
-				wui.Text(p[0]).Style(s.FontSize(11.5), s.MinWidth(190), s.TextAlign(s.End))
-				wui.Text(p[1]).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MinWidth(190))
+				wui.Text(p[0]).Style(s.FontSize(noteFont), s.MinWidth(190), s.TextAlign(s.End))
+				wui.Text(p[1]).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(190))
 			})
 		}
 	})
@@ -97,7 +103,7 @@ func aboutLicenses(licenses string, show func(path string)) {
 // aboutRow 是关于窗口里一行"名字　值"。
 func aboutRow(name, value string) {
 	wui.Row().Style(s.Gap(10)).Children(func() {
-		wui.Text(name).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.MinWidth(44), s.NoShrink(true))
-		wui.Text(value).Style(s.Font(mono()), s.FontSize(11.5), s.MinWidth(0))
+		wui.Text(name).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(44), s.NoShrink(true))
+		wui.Text(value).Style(s.Font(mono()), s.FontSize(noteFont), s.MinWidth(0))
 	})
 }

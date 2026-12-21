@@ -457,6 +457,7 @@ func TestTermTextTab(t *testing.T) {
 	}
 
 	// 终端关了：刷新变灰，标签里留着关之前的
+	wait("shell 闲下来", func() bool { return p.Job() == "" }) // 还在跑命令的话关之前会先问
 	a.Term().CloseTermTab(r, uitest.TermTabs(r)[0])
 	tt.Frame()
 	if a.Term().CanRefreshTermText(d) {

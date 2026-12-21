@@ -67,7 +67,7 @@ func tabClose(closeDoc func(d *docs.Doc), d *docs.Doc, active, hover func() bool
 		case dot:
 			tip := i18n.T("有没保存的改动")
 			tooltip(x, tip).Children(func() {
-				wui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(t.TextMuted)).Label(tip)
+				wui.Box().Style(style.Width(8), style.Height(8), style.Radius(pillRadius), style.Background(t.TextMuted)).Label(tip)
 			})
 		case cross:
 			label := read(func() string { return i18n.Tf("关闭 %s", d.Title) })

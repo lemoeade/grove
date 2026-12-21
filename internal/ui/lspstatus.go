@@ -153,7 +153,7 @@ func lspStatus(proc *app.Process, actApp execActs, actLSP langclient.Mod, fit *w
 				})
 			})
 			wui.Show(func() bool { return !tight() }, func() {
-				wui.Text(func() string { return it.Get().shown }).Style(style.FontSize(10.5), style.SingleLine(true), style.NoShrink(true))
+				wui.Text(func() string { return it.Get().shown }).Style(style.FontSize(capFont), style.SingleLine(true), style.NoShrink(true))
 			})
 		})
 		menuButton(x, func(m menu) { lspMenu(proc, actApp, actLSP, m, strings.Split(it.Peek().names, ", ")) })

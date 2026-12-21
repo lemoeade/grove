@@ -65,14 +65,14 @@ func statusBar(a *app.App) {
 			batch := func() *app.Batch { return a.Ws.Net.Batch }
 			when(func() bool { return batch() != nil }, func() { batchStatus(a.Ops().StopBatch, batch) })
 			when(func() bool { return a.Ws.Current() == nil }, func() {
-				wui.Text(i18n.T("没有仓库")).Style(style.FontSize(10.5), style.TextColor(muted), style.SingleLine(true))
+				wui.Text(i18n.T("没有仓库")).Style(style.FontSize(capFont), style.TextColor(muted), style.SingleLine(true))
 			}, func() {
 				// 所有仓库的总况（当前仓库和分支在标题栏、右栏头上已经有了）
 				reposStatus(func() reposSum { return reposSummary(a.Ws.Repos) }, func() { a.Ed().ShowSidebar(workspace.ModeGit) })
 				problemStatus(a.Exec, a.Probs().ProblemList) // 检查报的问题（所有仓库一起）
 				state := read(func() string { return repoState(a.Ws.Current()) })
 				wui.Show(func() bool { return state.Get() != "" }, func() {
-					wui.Text(state).Style(style.FontSize(10.5), style.TextColor(muted.Alpha(0.8)), style.SingleLine(true), style.NoShrink(true)).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
+					wui.Text(state).Style(style.FontSize(capFont), style.TextColor(muted.Alpha(0.8)), style.SingleLine(true), style.NoShrink(true)).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
 				})
 			})
 		})
@@ -219,7 +219,7 @@ func changeSummary(st git.Status) string {
 
 // statusLink 是状态栏上能点的一项：次级色的小字，悬停换正文色。
 func statusLink[V wui.StringValue](text V) wui.Element {
-	return wui.Text(text).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text)), style.SingleLine(true))
+	return wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(style.Palette.TextMuted), style.Hover(style.TextColor(style.Palette.Text)), style.SingleLine(true))
 }
 
 // reposStatus 是所有仓库的总况，点了打开 Git 栏（open）；没有 git 仓库时不画。
@@ -230,10 +230,10 @@ func reposStatus(sum func() reposSum, open func()) {
 			Label(func() string { return i18n.Tf("所有仓库：%s", v.Get().line()) }).
 			Tooltip(func() string { return v.Get().tip }).OnClick(open).Children(func() {
 			wui.Show(func() bool { return v.Get().text != "" }, func() {
-				wui.Text(func() string { return v.Get().text }).Style(style.FontSize(10.5), style.FontWeight(500), oneLine(), style.Shrink(1))
+				wui.Text(func() string { return v.Get().text }).Style(style.FontSize(capFont), style.FontWeight(500), oneLine(), style.Shrink(1))
 			})
 			wui.Show(func() bool { return v.Get().bad != "" }, func() {
-				wui.Text(func() string { return v.Get().bad }).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(style.Palette.Danger), style.SingleLine(true), style.NoShrink(true))
+				wui.Text(func() string { return v.Get().bad }).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(style.Palette.Danger), style.SingleLine(true), style.NoShrink(true))
 			})
 		})
 	})

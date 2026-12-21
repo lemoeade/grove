@@ -105,7 +105,7 @@ func diffFooter(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) {
 		return stats{true, added, deleted}
 	})
 	count := func(text func() string, c style.Color) {
-		wui.Text(text).Style(style.Font(mono()), style.FontSize(11), style.FontWeight(600), style.TextColor(c), style.NoShrink(true))
+		wui.Text(text).Style(style.Font(mono()), style.FontSize(capFont), style.FontWeight(600), style.TextColor(c), style.NoShrink(true))
 	}
 	sides := read(func() compared { return comparedOf(repoOf, d) })
 	hunk := read(func() string { // 局部 | 全文、并排 | 统一在标签条上（diffTools）
@@ -123,11 +123,11 @@ func diffFooter(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) {
 			count(func() string { return fmt.Sprintf("+%d", st.Get().added) }, t.Success)
 			count(func() string { return fmt.Sprintf("−%d", st.Get().deleted) }, t.Danger)
 		})
-		wui.Text(func() string { return sides.Get().label }).Style(style.FontSize(10.5), style.TextColor(t.TextMuted), oneLine(), style.Shrink(1)).
+		wui.Text(func() string { return sides.Get().label }).Style(style.FontSize(capFont), style.TextColor(t.TextMuted), oneLine(), style.Shrink(1)).
 			Tooltip(func() string { return sides.Get().tip })
 		wui.Spacer()
 		wui.Show(func() bool { return hunk.Get() != "" }, func() {
-			wui.Text(hunk).Style(style.FontSize(10.5), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true))
+			wui.Text(hunk).Style(style.FontSize(capFont), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true))
 		})
 	})
 }

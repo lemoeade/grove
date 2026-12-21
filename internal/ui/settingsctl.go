@@ -90,12 +90,12 @@ func (f settingField) row(control func() wui.Element) {
 		var name, hint wui.Element
 		wui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			head := wui.Column().Style(s.MinWidth(0), s.Gap(2)).Children(func() {
-				name = wui.Text(f.label).Style(s.FontSize(13), s.TextColor(s.Palette.Text))
+				name = wui.Text(f.label).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Text))
 				if f.hit {
 					name.Style(s.FontWeight(600))
 				}
 				if f.desc != nil {
-					hint = wui.Text(read(f.desc)).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+					hint = wui.Text(read(f.desc)).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted))
 				}
 			})
 			if f.bare != nil {
@@ -429,7 +429,7 @@ func (t settingsTable) termProfile(i int) {
 		}
 		return ""
 	})
-	wui.Text(why).Style(s.FontSize(11), s.TextColor(s.Palette.Danger)).Hidden(func() bool { return why.Get() == "" })
+	wui.Text(why).Style(s.FontSize(capFont), s.TextColor(s.Palette.Danger)).Hidden(func() bool { return why.Get() == "" })
 }
 
 // toolTable 是格式化表和检查表共用的一张表：每种语言一行命令输入框，空着时灰字是内置默认；

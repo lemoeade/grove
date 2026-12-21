@@ -555,10 +555,10 @@ func edDiagnosticsAt(d *docs.Doc, off int) []text.Diagnostic {
 // diagnosticRows 是悬停提示里诊断的那几行：按严重程度上色的一个点，消息，后面淡字写来源。
 func diagnosticRows(ds []text.Diagnostic) {
 	t := theme()
-	ct, size := fullCodeTheme(t), style.FontSize(t.FontSize-1)
+	ct, size := fullCodeTheme(t), style.FontSize(noteFont)
 	for _, g := range ds {
 		wui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
-			wui.Text("●").Style(style.FontSize(t.FontSize-3), style.TextColor(severityColor(ct, g.Severity)), style.NoShrink(true), style.Padding(2, 0, 0, 0))
+			wui.Text("●").Style(style.FontSize(capFont), style.TextColor(severityColor(ct, g.Severity)), style.NoShrink(true), style.Padding(2, 0, 0, 0))
 			wui.Text(g.Message).Style(size, style.TextColor(style.Palette.Text), style.Shrink(1))
 			if g.Source != "" {
 				wui.Text(g.Source).Style(size, style.TextColor(style.Palette.TextMuted), style.NoShrink(true))

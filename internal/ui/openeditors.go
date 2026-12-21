@@ -28,7 +28,7 @@ func (t *fileTree) openEditors() {
 			wui.For(rows, key, func(r app.OpenEditorRow) {
 				if r.Head() {
 					wui.Row().Style(style.Height(rowH), style.Padding(0, 8, 0, treeIndent(0)), style.Align(style.Center)).Children(func() {
-						wui.Text(i18n.Tf("第 %d 组", r.N)).Style(style.FontSize(sideSub), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+						wui.Text(i18n.Tf("第 %d 组", r.N)).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 					})
 					return
 				}
@@ -69,7 +69,7 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 		on = cur.Get
 	}
 	hover := wui.NewSignal(false)
-	el := wui.Row().Style(style.Gap(treeGap), style.Radius(rowRadius), style.Align(style.Center), style.Cursor(style.CursorPointer), style.Dynamic(func() style.Attr {
+	el := wui.Row().Style(style.Gap(treeGap), style.Radius(ctlRadius), style.Align(style.Center), style.Cursor(style.CursorPointer), style.Dynamic(func() style.Attr {
 		pad := style.Padding(3, 4, 3, treeIndent(0))
 		if split() {
 			pad = style.Padding(3, 4, 3, treeIndent(1))
@@ -94,7 +94,7 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 	el.Children(func() {
 		if on == nil {
 			wui.Show(cur.Get, func() {
-				wui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(softBarInset), style.Bottom(softBarInset), style.Width(2), style.Radius(1), style.Background(th.Accent))
+				wui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(softBarInset), style.Bottom(softBarInset), style.Width(2), style.Radius(pillRadius), style.Background(th.Accent))
 			})
 		}
 		remake(func() string { return d.Title }, func(string) { docGlyph(set, t.term, d, on) })
@@ -103,7 +103,7 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 			style.Italic(func() bool { return !pinned.Get() }))
 		detail := read(func() string { return t.ed.OpenEditorDetail(d) })
 		wui.Show(func() bool { return detail.Get() != "" }, func() { // 地方不够先缩它
-			wui.Text(detail).Style(style.FontSize(sideSub), mutedText(on), oneLine(), style.Shrink(100), style.Margin(0, 0, textNudge, 0))
+			wui.Text(detail).Style(style.FontSize(noteFont), mutedText(on), oneLine(), style.Shrink(100), style.Margin(0, 0, textNudge, 0))
 		})
 		wui.Spacer()
 		tabClose(t.ed.CloseDoc, d, func() bool { return false }, hover.Get)

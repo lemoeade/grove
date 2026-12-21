@@ -91,7 +91,7 @@ func refactorBar(act langclient.Mod, d *docs.Doc) {
 		line(func(v text) string { return v.head }, append(attrs, style.FontSize(noteFont), style.FontWeight(600), style.TextColor(tone(t.Text, t.Warning)), style.SingleLine(true))...)
 	}
 	sub := func(attrs ...style.Attr) {
-		line(func(v text) string { return v.sub }, append(attrs, style.FontSize(11.5), style.TextColor(t.TextMuted), style.SingleLine(true))...)
+		line(func(v text) string { return v.sub }, append(attrs, style.FontSize(noteFont), style.TextColor(t.TextMuted), style.SingleLine(true))...)
 	}
 	texts := func(narrow bool) {
 		wui.DynamicOn(bad, func(bad bool) {
@@ -118,7 +118,7 @@ func refactorBar(act langclient.Mod, d *docs.Doc) {
 					sub(style.Shrink(1))
 				})
 			}
-			line(func(v text) string { return v.line }, style.FontSize(11.5), style.TextColor(tone(t.TextMuted, t.Text)), style.MaxLines(lines))
+			line(func(v text) string { return v.line }, style.FontSize(noteFont), style.TextColor(tone(t.TextMuted, t.Text)), style.MaxLines(lines))
 		})
 	}
 	buttons := func() {
@@ -196,7 +196,7 @@ func (m *area) refactorFiles(d *docs.Doc, w func() float32, focused func() bool,
 	now := read(func() refactorKey { _, sel := refactorItems(m.lsp, d); return sel })
 	cur := wui.NewSignal(now.Peek())
 	wui.Watch(now.Get, func(k, _ refactorKey) { cur.Set(k) })
-	lk := newListLook(set, rowRadius)
+	lk := newListLook(set, ctlRadius)
 	list := wui.List(rows, refactorItem.key, func(it refactorItem, r wui.ListRow) {
 		if it.head {
 			m.refactorHead(it, narrow.Get, func() { m.lsp.FoldRefactorRepo(d, it.g) })
@@ -271,7 +271,7 @@ func refactorFileRow(m *area, f langclient.RefactorFile, on, narrow, tiny func()
 	dir, base := path.Split(f.Rel)
 	el := wui.Row().Style(style.Height(refactorRowH), style.Padding(0, 6, 0, 22), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer))
 	tooltip(el, f.Rel+"\n"+i18n.Tn("%d 处改动", f.N)+" · "+refactorWhere(f))
-	small := style.Of(style.FontSize(11), mutedText(on), style.SingleLine(true))
+	small := style.Of(style.FontSize(capFont), mutedText(on), style.SingleLine(true))
 	el.Children(func() {
 		fileGlyph(m.win.Settings(), base, on).Style(style.NoShrink(true))
 		wui.Text(base).Style(style.FontSize(bodyFont), onAccentText(on, theme().Text), oneLine(), style.Shrink(1), style.MaxWidth(160))
@@ -295,10 +295,10 @@ func refactorTag(f langclient.RefactorFile, on, iconOnly func() bool) {
 	if f.Open {
 		ic, text, fg, bg = iconPencil, i18n.T("编辑器"), t.Text, t.Accent.Alpha(0.2) // 强调色可能是灰的：字用正文色，对比够
 	}
-	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.NoShrink(true), onAccentText(on, fg), chipBack(on, bg)).Children(func() {
+	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(pillRadius), style.NoShrink(true), onAccentText(on, fg), chipBack(on, bg)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconInline))
 		wui.Show(func() bool { return !iconOnly() }, func() {
-			wui.Text(text).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true))
+			wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(500), style.SingleLine(true))
 		})
 	})
 }

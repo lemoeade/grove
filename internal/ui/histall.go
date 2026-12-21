@@ -111,7 +111,7 @@ func allHead(title string) {
 		return
 	}
 	wui.Row().Style(style.Height(histDayH), style.Padding(0, 8), style.Align(style.Center), style.Background(t.Background)).Children(func() {
-		wui.Text(title).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(t.TextMuted), style.SingleLine(true))
+		wui.Text(title).Style(style.FontSize(noteFont), style.FontWeight(600), style.TextColor(t.TextMuted), style.SingleLine(true))
 	})
 }
 
@@ -124,7 +124,7 @@ func (p *histPage) repoRow(k histKey, on func() bool) {
 	})
 	el.Children(func() {
 		repoDot(p.wsp, r, on)
-		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(13), oneLine(), style.Grow(1)).Tooltip(read(func() string { return changeSummary(r.Status) }))
+		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(bodyFont), oneLine(), style.Grow(1)).Tooltip(read(func() string { return changeSummary(r.Status) }))
 		pill(read(func() string { return strconv.Itoa(r.Status.Count) }), theme().Warning, on)
 	})
 }
@@ -132,12 +132,12 @@ func (p *histPage) repoRow(k histKey, on func() bool) {
 // repoChip 是一行右边写着仓库名的胶囊：仓库颜色（和左边的圆点、文件树里的一样）的淡底、深一点的字。
 func repoChip(wsp *app.Workspace, r *app.Repo, on func() bool) {
 	t, tone := theme(), repoTone(wsp, r)
-	wui.Row().Style(style.Padding(1, 6), style.Radius(999), style.NoShrink(true), style.MaxWidth(96), style.Dynamic(func() style.Attr {
+	wui.Row().Style(style.Padding(1, 6), style.Radius(pillRadius), style.NoShrink(true), style.MaxWidth(96), style.Dynamic(func() style.Attr {
 		if on != nil && on() {
 			return style.Of(style.Background(t.AccentText.Alpha(0.18)), style.TextColor(t.AccentText))
 		}
 		return style.Of(style.Background(tone.Get().Alpha(0.22)), style.TextColor(tone.Get().MixOklab(t.Text, 0.35)))
 	})).Tooltip(r.Root).Children(func() {
-		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(11), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
+		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(capFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
 	})
 }

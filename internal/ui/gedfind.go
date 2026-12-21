@@ -72,7 +72,7 @@ func findCount(status *wui.Memo[findStatus], text *wui.Signal[string]) {
 		default:
 			return i18n.Tf("%d / %d", st.cur, st.total)
 		}
-	}).Style(style.FontSize(11), style.SingleLine(true), style.MinWidth(52), style.TextAlign(style.End), style.Margin(0, 4, 0, 0), style.Dynamic(func() style.Attr {
+	}).Style(style.FontSize(capFont), style.SingleLine(true), style.MinWidth(52), style.TextAlign(style.End), style.Margin(0, 4, 0, 0), style.Dynamic(func() style.Attr {
 		if none() {
 			return style.TextColor(style.Palette.Danger)
 		}
@@ -88,7 +88,7 @@ func gedFindBar(bar wui.Element, g *ged.Diff, label string) {
 		return func() { fn(); g.Refresh() }
 	}
 	replacing := func() bool { return f.Replace && g.CanEdit() }
-	bar.Style(style.Padding(2, 4, 2, 4), style.Gap(2), style.Align(style.Start), style.Radius(8), style.Background(style.Palette.Background),
+	bar.Style(style.Padding(2, 4, 2, 4), style.Gap(2), style.Align(style.Start), style.Radius(cardRadius), style.Background(style.Palette.Background),
 		style.BorderWidth(1), style.BorderColor(style.Palette.Border), shadowFloat()).Children(func() {
 		when(g.CanEdit, func() {
 			remake(replacing, func(on bool) {

@@ -133,7 +133,7 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 			}
 		}).Role(wui.RoleNone).Children(func() {
 			wui.Show(func() bool { return title.Get() != "" }, func() {
-				wui.Text(title).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), oneLine(), s.Margin(0, 0, 0, 6))
+				wui.Text(title).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Margin(0, 0, 0, 6))
 			})
 		})
 		remake(func() int { return b.win.BottomTab }, func(which int) {
@@ -260,7 +260,7 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 		panelTabText(label)
 		remake(tt.PaneCount, func(n int) {
 			if n > 1 {
-				wui.Text(strconv.Itoa(n)).Style(s.FontSize(10), s.TextColor(t.TextMuted), s.SingleLine(true), s.Padding(0, 4), s.Radius(999), s.Background(quietFill(t))).
+				wui.Text(strconv.Itoa(n)).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.Padding(0, 4), s.Radius(pillRadius), s.Background(quietFill(t))).
 					Tooltip(i18n.Tf("分成 %d 格", n))
 			}
 		})
@@ -292,7 +292,7 @@ func renameTab(tm app.TermMod, r *app.Repo, tt *app.TermTab) {
 				tm.CancelRenameTerm()
 				return true
 			})
-		in.Label(i18n.T("终端标签的名字")).Style(s.FontSize(barFont), s.Width(140)).OnFocus(act1(func(in bool) {
+		in.Label(i18n.T("终端标签的名字")).Style(s.FontSize(noteFont), s.Width(140)).OnFocus(act1(func(in bool) {
 			if !in && tm.TermRenaming(tt) == e { // 点到别处去了
 				done()
 			}
@@ -324,7 +324,7 @@ func noTerminal(newTerminal func(r *app.Repo, dir string), repo func() *app.Repo
 	t := theme()
 	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconEmpty), s.TextColor(t.TextMuted.Alpha(0.8)))
-		wui.Text(read(func() string { return i18n.Tf("%s 没有打开的终端", repo().Name) })).Style(s.FontSize(13), s.FontWeight(600), s.TextColor(t.Text))
+		wui.Text(read(func() string { return i18n.Tf("%s 没有打开的终端", repo().Name) })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.TextColor(t.Text))
 		wui.Button(i18n.T("新建终端")).Tooltip(app.Tip(i18n.T("新建终端"), "term.new")).OnClick(func() { newTerminal(repo(), "") })
 	})
 }
@@ -463,7 +463,7 @@ func (v *termView) paneBody(p *app.TermPane) {
 
 // closeButton 是分屏时指针所在那一格右上角的 ×：关掉这一格（前台有命令在跑先问），别的格占回它的地方。
 func (v *termView) closeButton(p *app.TermPane) {
-	wui.Box().Style(s.Position(s.Absolute), s.Top(5), s.Right(5), s.Padding(1), s.Radius(7), s.Background(s.Palette.Background),
+	wui.Box().Style(s.Position(s.Absolute), s.Top(5), s.Right(5), s.Padding(1), s.Radius(cardRadius), s.Background(s.Palette.Background),
 		s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowLow()).Children(func() {
 		rowButton(iconClose, i18n.T("关闭这一格分屏"), app.Tip(i18n.T("关闭这一格分屏"), "term.closePane"), func() { v.term.ClosePane(v.r, v.tab, p) })
 	})
@@ -482,7 +482,7 @@ func (v *termView) exitedBar(p *app.TermPane) {
 		}
 		return i18n.Tf("shell 已退出，退出码 %d", p.ExitCode)
 	})
-	wui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Padding(6, 6, 6, 10), s.Gap(4), s.Align(s.Center), s.Radius(8),
+	wui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Padding(6, 6, 6, 10), s.Gap(4), s.Align(s.Center), s.Radius(cardRadius),
 		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat()).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted))
 		wui.Text(msg).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Text), oneLine()).Tooltip(msg)
@@ -494,7 +494,7 @@ func (v *termView) exitedBar(p *app.TermPane) {
 
 // find 是一格终端右上角的查找条：敲字就找（屏幕和回看），↩ 往旧的输出找下一个，⇧↩ 上一个，Esc 关掉。
 func (v *termView) find(p *app.TermPane) {
-	row := wui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(10), s.Height(32), s.Padding(0, 4, 0, 10), s.Radius(8),
+	row := wui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(10), s.Height(32), s.Padding(0, 4, 0, 10), s.Radius(cardRadius),
 		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat())
 	on := func(fn func(*terminal.Terminal)) func() {
 		return func() {
@@ -535,7 +535,7 @@ func bottomTab(ic *wui.SVG, on func() bool, label func() string, count func() in
 	tooltip(b, name).OnClick(choose).Children(func() {
 		wui.Icon(ic).Style(s.FontSize(iconRow))
 		wui.Show(func() bool { return n.Get() > 0 }, func() {
-			wui.Text(func() string { return strconv.Itoa(n.Get()) }).Style(s.FontSize(barFont), s.FontWeight(500), s.SingleLine(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
+			wui.Text(func() string { return strconv.Itoa(n.Get()) }).Style(s.FontSize(noteFont), s.FontWeight(500), s.SingleLine(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
 		})
 	})
 }
@@ -561,14 +561,14 @@ func logEntry(e app.LogEntry) {
 	}
 	wui.Column().Selectable().Style(s.Padding(4, 8), s.Gap(2)).Children(func() {
 		wui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			wui.Text(e.Time.Format("15:04:05")).Style(s.Font(mono()), s.FontSize(10.5), s.TextColor(t.TextMuted), s.NoShrink(true))
+			wui.Text(e.Time.Format("15:04:05")).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(t.TextMuted), s.NoShrink(true))
 			if e.Repo != "" {
-				wui.Text(e.Repo).Style(s.FontSize(10.5), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
+				wui.Text(e.Repo).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
 			}
-			wui.Text(e.Title).Style(s.Font(mono()), s.FontSize(11.5), s.FontWeight(600), s.TextColor(title), oneLine())
+			wui.Text(e.Title).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(title), oneLine())
 		})
 		if e.Text != "" {
-			wui.Text(e.Text).Style(s.Font(mono()), s.FontSize(11), s.TextColor(body))
+			wui.Text(e.Text).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(body))
 		}
 	})
 }

@@ -50,7 +50,7 @@ func (t *fileTree) row(it treeItem, r wui.ListRow) {
 	case tr.Note != "":
 		t.lk.row(r, func() {
 			wui.Row().Style(style.MinHeight(treeRowH()), style.Padding(3, 8, 3, 30), style.Align(style.Center)).Children(func() {
-				wui.Text(tr.Note).Style(style.FontSize(sideSub), mutedText(on), oneLine())
+				wui.Text(tr.Note).Style(style.FontSize(noteFont), mutedText(on), oneLine())
 			})
 		})
 		return
@@ -179,7 +179,7 @@ func (t *fileTree) dirLine(v *treeRowVM, on func() bool, segMenu func(menu, file
 		name = wui.Text(v.Name).Style(style.FontSize(sideFont()), oneLine(), col)
 	}
 	if v.Mark {
-		wui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(codeColor(theme(), 'M')), style.NoShrink(true)).Tooltip(i18n.T("里面有未提交的改动"))
+		wui.Box().Style(style.Width(6), style.Height(6), style.Radius(pillRadius), style.Background(codeColor(theme(), 'M')), style.NoShrink(true)).Tooltip(i18n.T("里面有未提交的改动"))
 	}
 	if v.link != "" { // 指向目录的链接：展开看里面，git 状态照文件那样跟在后面
 		linkMark(v.link, on)
@@ -221,7 +221,7 @@ func (t *fileTree) fileLine(v *treeRowVM, on func() bool) (name wui.Element) {
 		linkMark(v.link, on)
 	}
 	if dir := files.DirOf(v.Path); v.filtering && dir != "" {
-		hitText(dir, v.Hits, 0, on).Style(style.FontSize(sideSub), mutedText(on), oneLine(), style.Shrink(2))
+		hitText(dir, v.Hits, 0, on).Style(style.FontSize(noteFont), mutedText(on), oneLine(), style.Shrink(2))
 	}
 	if v.Sub != 0 || v.Code != 0 {
 		wui.Spacer()
@@ -231,7 +231,7 @@ func (t *fileTree) fileLine(v *treeRowVM, on func() bool) (name wui.Element) {
 		if v.Sub == '-' {
 			label = i18n.T("未初始化")
 		}
-		wui.Text(label).Style(style.FontSize(sideSub), mutedText(on), style.SingleLine(true), style.NoShrink(true))
+		wui.Text(label).Style(style.FontSize(noteFont), mutedText(on), style.SingleLine(true), style.NoShrink(true))
 	}
 	if v.Code != 0 {
 		codeLetter(v.Code, on)
@@ -338,7 +338,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			if !v.cur {
 				name.Style(onAccentText(on, th.Text.Alpha(0.85)))
 			}
-			sub := style.Of(style.FontSize(sideSub), mutedText(on), oneLine())
+			sub := style.Of(style.FontSize(noteFont), mutedText(on), oneLine())
 			switch {
 			case v.err != "":
 				wui.Text(i18n.T("git status 失败")).Style(sub)
@@ -417,7 +417,7 @@ func (t *fileTree) editRow(depth int, on func() bool) {
 			}))
 		})
 		wui.Show(func() bool { return failed.Get() != "" }, func() {
-			wui.Text(failed).Style(style.FontSize(sideSub), style.TextColor(th.Danger), style.Padding(0, 0, 0, 16+treeGap)) // 和图标左边齐
+			wui.Text(failed).Style(style.FontSize(noteFont), style.TextColor(th.Danger), style.Padding(0, 0, 0, 16+treeGap)) // 和图标左边齐
 		})
 	})
 }

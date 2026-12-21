@@ -89,7 +89,7 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 				return i18n.T("代码操作")
 			}
 			return i18n.T("快速打开或命令")
-		}).Style(s.FontSize(14), s.Grow(1), s.MinWidth(0), s.Height(30)).AutoFocus()
+		}).Style(s.FontSize(titleFont), s.Grow(1), s.MinWidth(0), s.Height(30)).AutoFocus()
 	})
 	onBeat(func() {
 		if p.TakeSelectAll() { // 改名：旧名字选着，直接打字就换掉
@@ -121,7 +121,7 @@ func paletteHeading(p *app.PaletteState) {
 				wui.Text(h.sym).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.Accent), oneLine(), s.Shrink(1))
 			}
 			if h.server != "" {
-				wui.Text("· "+h.server).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
+				wui.Text("· "+h.server).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 			}
 		})
 	})
@@ -138,7 +138,7 @@ func paletteNote(p *app.PaletteState) {
 	wui.Show(func() bool { return note.Get() != "" }, func() {
 		wui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 10, 2, 10)).Children(func() {
 			when(func() bool { return p.Busy() != "" }, func() { wui.Spinner() })
-			wui.Text(note).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), oneLine()).Tooltip(note)
+			wui.Text(note).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), oneLine()).Tooltip(note)
 		})
 	})
 }
@@ -266,11 +266,11 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 		hitText(it.Text[it.Name:], it.Hits, it.Name, on).Style(s.FontSize(size), text).Style(more...)
 	}
 	lead := func(sep string, more ...s.Attr) { // Name 前面的那段（目录、仓库、外层符号），灰的小一号
-		hitText(strings.TrimSuffix(it.Text[:it.Name], sep), it.Hits, 0, on).Style(s.FontSize(11.5), muted).Style(more...)
+		hitText(strings.TrimSuffix(it.Text[:it.Name], sep), it.Hits, 0, on).Style(s.FontSize(noteFont), muted).Style(more...)
 	}
 	icon := func(ic *wui.SVG) { wui.Icon(ic).Style(s.FontSize(iconRow), muted, s.NoShrink(true)) }
 	tail := func(str string, more ...s.Attr) { // 右边的灰字
-		wui.Text(str).Style(s.FontSize(11), muted, s.SingleLine(true), s.NoShrink(true)).Style(more...)
+		wui.Text(str).Style(s.FontSize(capFont), muted, s.SingleLine(true), s.NoShrink(true)).Style(more...)
 	}
 	wui.Row().Style(s.Height(paletteRowH), s.PaddingLeft(left), s.PaddingRight(right), s.Gap(8), s.Align(s.Center)).Children(func() {
 		switch it.Kind {
@@ -282,7 +282,7 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 			if it.Kind == app.ItemDeleted {
 				tail(v.detail)
 			} else if it.Recent {
-				tail(i18n.T("最近打开"), s.FontSize(10.5))
+				tail(i18n.T("最近打开"), s.FontSize(capFont))
 			}
 		case app.ItemCodeAction, app.ItemRename:
 			actionRow(v, on, text, muted)
@@ -291,7 +291,7 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 			tail(v.detail)
 			wui.Spacer()
 			if it.Keys != "" {
-				tail(it.Keys, s.FontSize(11.5))
+				tail(it.Keys, s.FontSize(noteFont))
 			}
 		case app.ItemGit, app.ItemGitHistory, app.ItemTerm:
 			if it.Kind == app.ItemGitHistory {
@@ -312,9 +312,9 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 				break
 			}
 			// "#"：名字、签名，右边是在哪
-			tail(v.detail, s.FontSize(11.5), s.Ellipsis("…"), cutW())
+			tail(v.detail, s.FontSize(noteFont), s.Ellipsis("…"), cutW())
 			wui.Spacer()
-			loc := wui.Text(it.Loc).Style(s.FontSize(11), muted, oneLine(), s.Shrink(1), s.MaxWidth(420))
+			loc := wui.Text(it.Loc).Style(s.FontSize(capFont), muted, oneLine(), s.Shrink(1), s.MaxWidth(420))
 			if strings.HasPrefix(it.Loc, "/") || strings.HasPrefix(it.Loc, "~") {
 				// 仓库外的（语言服务器给的，比如模块缓存里的）：路径长，省略号放中间，留住文件名和行号
 				loc.TruncateMiddle()
@@ -323,24 +323,24 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 			icon(iconTerminal)
 			name(13, keepW(260))
 			wui.Spacer()
-			tail(v.detail, s.Font(mono()), s.FontSize(11.5), s.Ellipsis("…"), cutW())
+			tail(v.detail, s.Font(mono()), s.FontSize(noteFont), s.Ellipsis("…"), cutW())
 		case app.ItemTask: // 命令（等宽，命中高亮）在前、仓库灰字在后，右边是哪个文件认出来的
 			icon(iconPlay)
-			name(12.5, s.Font(mono()), cutW(), s.MaxWidth(420))
+			name(noteFont, s.Font(mono()), cutW(), s.MaxWidth(420))
 			lead(" · ", keepW(160))
 			wui.Spacer()
 			if it.Recent {
-				tail(i18n.T("最近跑过"), s.FontSize(10.5))
+				tail(i18n.T("最近跑过"), s.FontSize(capFont))
 			}
 			tail(v.detail)
 		case app.ItemSnippet: // 前缀（等宽，命中高亮），右边是说明
 			icon(iconCode)
-			name(12.5, s.Font(mono()), keepW(260))
+			name(noteFont, s.Font(mono()), keepW(260))
 			wui.Spacer()
 			tail(v.detail, s.Ellipsis("…"), cutW())
 		case app.ItemLine:
 			icon(iconChevronRight)
-			wui.Text(it.Text).Style(s.FontSize(13), text, s.SingleLine(true), s.NoShrink(true))
+			wui.Text(it.Text).Style(s.FontSize(bodyFont), text, s.SingleLine(true), s.NoShrink(true))
 			wui.Spacer()
 			tail(v.detail, s.Ellipsis("…"), cutW())
 		}
@@ -365,7 +365,7 @@ func actionRow(v paletteItem, on func() bool, text, muted s.Attr) {
 		fg, onFg = t.TextMuted.Alpha(0.6), onFg.Alpha(0.6)
 	}
 	wui.Icon(ic).Style(s.FontSize(iconRow), onColor(on, fg, onFg), s.NoShrink(true))
-	hitText(it.Text, it.Hits, 0, on).Style(s.FontSize(13), text).Style(cutW())
+	hitText(it.Text, it.Hits, 0, on).Style(s.FontSize(bodyFont), text).Style(cutW())
 	if it.Preferred {
 		pill(i18n.T("推荐"), t.Text, on) // 强调色可能是灰的（深色里看不清）：用正文色
 	}
@@ -374,7 +374,7 @@ func actionRow(v paletteItem, on func() bool, text, muted s.Attr) {
 		wui.Spinner()
 		return
 	}
-	detail := wui.Text(v.detail).Style(s.FontSize(11), muted, oneLine(), s.Shrink(1), s.MaxWidth(320))
+	detail := wui.Text(v.detail).Style(s.FontSize(capFont), muted, oneLine(), s.Shrink(1), s.MaxWidth(320))
 	if v.off {
 		detail.Tooltip(v.detail)
 	}
@@ -431,13 +431,13 @@ func hitText(str string, hits []int, off int, on func() bool) wui.Element {
 	}
 	spans := runs(s.FontWeight(700))
 	if !vscode() {
-		spans = runs(s.Of(s.Background(t.Accent.Alpha(0.22)), s.Radius(2)))
+		spans = runs(s.Of(s.Background(t.Accent.Alpha(0.22)), s.Radius(tinyRadius)))
 	}
 	var el wui.Element
 	if on == nil || vscode() {
 		el = wui.Spans(spans)
 	} else { // 一段字的样子不能自己跟着变，整列跟着重给
-		lit := runs(s.Of(s.Background(t.AccentText.Alpha(0.28)), s.Radius(2)))
+		lit := runs(s.Of(s.Background(t.AccentText.Alpha(0.28)), s.Radius(tinyRadius)))
 		el = wui.Spans(func() []wui.Span {
 			if on() {
 				return lit

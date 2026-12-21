@@ -110,7 +110,7 @@ func (k keysPane) page() {
 		}, func() {
 			k.table(items)
 			wui.Text(i18n.T("同一处（窗口、终端、文件树……）两条命令同一个键，后改的那条赢，被顶掉的没有快捷键。不支持和弦。")).
-				Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.Padding(2, 4, 12), s.NoShrink(true))
+				Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.Padding(2, 4, 12), s.NoShrink(true))
 		})
 	})
 }
@@ -149,12 +149,12 @@ func (k keysPane) table(items *wui.Memo[[]keyItem]) {
 // errorsBox 是快捷键页顶上 keybindings.json 没用上的条目：一行说几条、每条一行灰字，右边"打开 keybindings.json"。
 func (k keysPane) errorsBox(errs []string) {
 	t := theme()
-	wui.Row().Style(s.Padding(8, 10), s.Gap(8), s.Radius(8), s.Background(quietFill(t)), s.Align(s.Start), s.NoShrink(true)).Children(func() {
+	wui.Row().Style(s.Padding(8, 10), s.Gap(8), s.Radius(cardRadius), s.Background(quietFill(t)), s.Align(s.Start), s.NoShrink(true)).Children(func() {
 		wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(t.Danger), s.NoShrink(true), s.AlignSelf(s.Start))
 		wui.Column().Style(s.Gap(3), s.Grow(1), s.MinWidth(0)).Children(func() {
 			wui.Text(i18n.Tn("keybindings.json 里有 %d 条没用上，其余的照常生效", len(errs))).Style(s.FontSize(noteFont), s.FontWeight(600))
 			for _, e := range errs {
-				wui.Text(e).Style(s.FontSize(11.5), s.TextColor(t.TextMuted), s.MinWidth(0))
+				wui.Text(e).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.MinWidth(0))
 			}
 		})
 		if k.act.KeybindingsPath() != "" {
@@ -172,7 +172,7 @@ func keyHeader(it keyItem) {
 	if it.first {
 		top = 4
 	}
-	wui.Text(it.title).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.Padding(top, 10, 4, 10), s.Background(s.Palette.Background))
+	wui.Text(it.title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.Padding(top, 10, 4, 10), s.Background(s.Palette.Background))
 }
 
 // row 是快捷键表的一行：命令名、"自定义"胶囊、被顶掉时灰字"（被 X 占了）"，右边键（没有写"—"）；悬停或选中时键左边
@@ -191,7 +191,7 @@ func (k keysPane) row(it keyItem, sel, on func() bool) wui.Element {
 			pill(i18n.T("自定义"), t.TextMuted, on)
 		}
 		if it.holder != "" {
-			wui.Text(i18n.Tf("（被 %s 占了）", it.holder)).Style(s.FontSize(11.5), muted, oneLine())
+			wui.Text(i18n.Tf("（被 %s 占了）", it.holder)).Style(s.FontSize(noteFont), muted, oneLine())
 		}
 		wui.Box().Style(s.Grow(1))
 		wui.Show(func() bool { return over.Get() || sel != nil && sel() }, func() {
@@ -224,7 +224,7 @@ func (k keysPane) results(q func() string, more func()) func() bool {
 	found := func() bool { return len(hits.Get()) > 0 }
 	wui.Show(found, func() {
 		wui.Column().Style(s.Gap(2)).Children(func() {
-			wui.Text(i18n.T("快捷键")).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 6, 0))
+			wui.Text(i18n.T("快捷键")).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.Margin(0, 0, 6, 0))
 			wui.For(func() []keyItem { return hits.Get()[:min(len(hits.Get()), keysResultsMax)] }, keyItem.key, func(it keyItem) {
 				k.row(it, nil, nil).ObserveInput(func(ev wui.InputEvent) {
 					if ev.Kind == wui.InputPointerDown && ev.Button == 0 && ev.Clicks == 2 {
@@ -323,7 +323,7 @@ func (k keysPane) recorder() {
 		k.act.SetKeyRecording(true)
 		wui.OnCleanup(func() { k.act.SetKeyRecording(false) })
 		dialogFrame(dialogOpts{Title: i18n.T("按下新的快捷键"), Note: cmd.Label(), Width: dlgConfirm, Hint: i18n.T("确定")}, k.close, func() {
-			wui.Box().Focusable().AutoFocus().Label(i18n.T("按下新的快捷键")).Style(s.Height(64), s.Radius(8), s.Background(quietFill(t)), s.Align(s.Center), s.Justify(s.Center)).
+			wui.Box().Focusable().AutoFocus().Label(i18n.T("按下新的快捷键")).Style(s.Height(64), s.Radius(cardRadius), s.Background(quietFill(t)), s.Align(s.Center), s.Justify(s.Center)).
 				OnKey(func(ev wui.KeyEvent) bool {
 					if !ev.Repeat { // 在行上按 ⏎ 开的卡片，手没松时连发的 ⏎ 会被录下、再存掉
 						k.press(ev.Key, ev.Physical, ev.Mods)
@@ -347,12 +347,12 @@ func (k keysPane) recorder() {
 						}
 					}).Style(s.Dynamic(func() s.Attr {
 						if rec.Get().key == 0 {
-							return s.Of(s.FontSize(15), s.TextColor(t.TextMuted))
+							return s.Of(s.FontSize(titleFont), s.TextColor(t.TextMuted))
 						}
-						return s.Of(s.FontSize(24), s.FontWeight(600))
+						return s.Of(s.FontSize(headFont), s.FontWeight(600))
 					}))
 				})
-			wui.Text(func() string { return keyRecLine(rec.Get()) }).Style(s.FontSize(11.5), s.MinWidth(0), s.TextColor(func() s.Color {
+			wui.Text(func() string { return keyRecLine(rec.Get()) }).Style(s.FontSize(noteFont), s.MinWidth(0), s.TextColor(func() s.Color {
 				switch r := rec.Get(); {
 				case r.bad:
 					return t.Danger

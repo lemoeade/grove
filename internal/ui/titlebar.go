@@ -85,7 +85,7 @@ func (tb *titleItems) wsButton() {
 		}
 		return name.Get()
 	}
-	b := wui.ButtonBase().Label(label).Tooltip(read(func() string { return tb.wsp.WsPath })).Style(style.Gap(4), style.Align(style.Center), style.Padding(3, 6), style.Radius(6),
+	b := wui.ButtonBase().Label(label).Tooltip(read(func() string { return tb.wsp.WsPath })).Style(style.Gap(4), style.Align(style.Center), style.Padding(3, 6), style.Radius(ctlRadius),
 		style.Cursor(style.CursorPointer), style.MinWidth(0), style.MaxWidth(200), style.NoShrink(true), // 面包屑先缩
 		style.Hover(style.Background(toolFill(theme(), 0.06))))
 	b.Children(func() {
@@ -151,8 +151,8 @@ func crumbFit(avail float32, repo string, dirs []string, file string) crumbLayou
 	if avail <= 0 {
 		return l
 	}
-	w := func(s string) float32 { return wui.ShapeText(s, style.FontSize(barFont), 0).Width + 8 } // 左右各 4 的内边距
-	sep := w("›") - 8 + 2                                                                         // 分隔符和它两边各 1 的间隔
+	w := func(s string) float32 { return wui.ShapeText(s, style.FontSize(noteFont), 0).Width + 8 } // 左右各 4 的内边距
+	sep := w("›") - 8 + 2                                                                          // 分隔符和它两边各 1 的间隔
 	more := sep + w("…")
 	room := avail - 10.5 - sep // 文件段前面的类型图标（12，左右边距 2 和 −3.5）和分隔符
 	repoW, fileW := min(w(repo), crumbRepoMax), min(w(file), crumbFileMax)
@@ -216,7 +216,7 @@ func crumb(text, label string, last bool, ready func()) wui.Element {
 		}
 	}))
 	return b.Children(func() {
-		wui.Text(text).Label(label).Style(style.FontSize(barFont), style.TextColor(color), oneLine(), style.Margin(0, 0, textNudge, 0))
+		wui.Text(text).Label(label).Style(style.FontSize(noteFont), style.TextColor(color), oneLine(), style.Margin(0, 0, textNudge, 0))
 	})
 }
 
@@ -277,7 +277,7 @@ func (c *ctxMenus) dirMenu(m menu, r *app.Repo, dir string, depth, budget int) i
 func (tb *titleItems) quickOpen() {
 	t := theme()
 	b := wui.ButtonBase().Label(i18n.T("快速打开")).Tooltip(app.Tip(i18n.T("按文件名快速打开"), "file.quickOpen")).Style(style.Gap(6), style.Align(style.Center), style.Padding(3, 10),
-		style.Radius(6), style.Width(260), style.MinWidth(120), style.Shrink(1), style.BorderWidth(1), style.Cursor(style.CursorPointer))
+		style.Radius(ctlRadius), style.Width(260), style.MinWidth(120), style.Shrink(1), style.BorderWidth(1), style.Cursor(style.CursorPointer))
 	if vscode() { // VS Code 2026 的命令中心：白底（深色和标题栏一色）、#D8D8D8 2/3 的框，悬停淡淡一层灰（commandCenter.*）
 		bg := pick(t, style.Hex("#ffffff"), vsSide(t))
 		b.Style(style.Background(bg), style.BorderColor(pick(t, style.Hex("#d8d8d8").Alpha(0xaa/255.0), style.Hex("#2e3031"))),
@@ -287,8 +287,8 @@ func (tb *titleItems) quickOpen() {
 	}
 	b.Children(func() {
 		wui.Icon(iconSearch).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted))
-		wui.Text(i18n.T("快速打开")).Style(style.FontSize(barFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
-		wui.Text(app.Find("file.quickOpen").Keys()).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted.Alpha(0.7)), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
+		wui.Text(i18n.T("快速打开")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
+		wui.Text(app.Find("file.quickOpen").Keys()).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted.Alpha(0.7)), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
 	}).OnClick(func() { tb.app.Exec("file.quickOpen") })
 }
 
@@ -406,7 +406,7 @@ func (tb *titleItems) branchButton(r *app.Repo) {
 		b.Style(style.Radius(ctlRadius), style.Hover(style.Background(toolFill(t, 0.08))))
 		weight = 400
 	} else {
-		b.Style(style.Radius(999), style.Background(quietFill(t)), style.Hover(style.Background(toolFill(t, 0.12))))
+		b.Style(style.Radius(pillRadius), style.Background(quietFill(t)), style.Hover(style.Background(toolFill(t, 0.12))))
 	}
 	b.Children(func() {
 		wui.Icon(iconBranch).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
@@ -415,7 +415,7 @@ func (tb *titleItems) branchButton(r *app.Repo) {
 				return r.Status.Branch + "  " + s
 			}
 			return r.Status.Branch
-		})).Style(style.FontSize(11), style.FontWeight(weight), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 0))
+		})).Style(style.FontSize(capFont), style.FontWeight(weight), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 0))
 		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 	})
 	menuButton(b, func(m menu) { tb.menus.branchMenu(m, r) })
@@ -472,7 +472,7 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	r := at.repo
 	if r == nil || at.rel == "" {
 		kind()
-		wui.Text(at.tip).Style(style.FontSize(barFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 4)).Tooltip(at.tip)
+		wui.Text(at.tip).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 4)).Tooltip(at.tip)
 		return
 	}
 	dirs, file := at.parts()
@@ -482,7 +482,7 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	}
 	ready := func() { tb.tree.EnsureFiles(r) }
 	sep := func() {
-		wui.Text("›").Style(style.FontSize(barFont), style.TextColor(style.Palette.TextMuted.Alpha(0.6)), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
+		wui.Text("›").Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted.Alpha(0.6)), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
 	}
 	menuButton(crumb(r.Name, base, false, ready).Style(style.NoShrink(true), style.MaxWidth(fit.repoMax)).Tooltip(r.Root), menuOf(""))
 	for i := 0; i < len(dirs); i++ {

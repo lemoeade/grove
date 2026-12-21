@@ -51,9 +51,9 @@ func wtMark(st app.WtState) {
 	switch st {
 	case app.WtWaiting:
 		amber := agentWaitColor(t)
-		wui.Box().Style(s.Width(14), s.Height(14), s.Radius(999), s.Background(amber.Alpha(0.25)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
+		wui.Box().Style(s.Width(14), s.Height(14), s.Radius(pillRadius), s.Background(amber.Alpha(0.25)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
 			Label(name).Tooltip(name).Children(func() {
-			wui.Box().Style(s.Width(8), s.Height(8), s.Radius(999), s.Background(amber))
+			wui.Box().Style(s.Width(8), s.Height(8), s.Radius(pillRadius), s.Background(amber))
 		})
 	case app.WtRunning:
 		agentGlyph(app.AgentRunning)
@@ -62,7 +62,7 @@ func wtMark(st app.WtState) {
 	case app.WtMergeable:
 		icon(iconCheck, t.Success)
 	case app.WtIdle:
-		wui.Box().Style(s.Width(10), s.Height(10), s.Radius(999), s.BorderWidth(1.5), s.BorderColor(t.TextMuted), s.NoShrink(true)).Label(name).Tooltip(name)
+		wui.Box().Style(s.Width(10), s.Height(10), s.Radius(pillRadius), s.BorderWidth(1.5), s.BorderColor(t.TextMuted), s.NoShrink(true)).Label(name).Tooltip(name)
 	case app.WtMerged:
 		icon(iconMerge, t.TextMuted)
 	default:
@@ -127,7 +127,7 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 	t := theme()
 	wui.Row().Style(s.Height(36), s.Padding(0, 6, 0, 48), s.Gap(8), s.Align(s.Center)).Children(func() {
 		remake(func() wtSummary { return wtSummaryOf(p.wsp.GitView().WtExp) }, func(v wtSummary) {
-			line := s.Of(s.FontSize(sideSub), oneLine(), s.Shrink(1))
+			line := s.Of(s.FontSize(noteFont), oneLine(), s.Shrink(1))
 			switch {
 			case v.loading:
 				wui.Spinner()
@@ -141,8 +141,8 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 			wui.Text(v.text).Tooltip(v.tip).Style(line, s.TextColor(t.TextMuted), s.FontFeatures("tnum"))
 			if v.add+v.del > 0 {
 				wui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-					wui.Textf("+%d", v.add).Style(s.FontSize(sideSub), s.TextColor(t.Success), s.SingleLine(true), s.FontFeatures("tnum"))
-					wui.Textf("−%d", v.del).Style(s.FontSize(sideSub), s.TextColor(t.Danger), s.SingleLine(true), s.FontFeatures("tnum"))
+					wui.Textf("+%d", v.add).Style(s.FontSize(noteFont), s.TextColor(t.Success), s.SingleLine(true), s.FontFeatures("tnum"))
+					wui.Textf("−%d", v.del).Style(s.FontSize(noteFont), s.TextColor(t.Danger), s.SingleLine(true), s.FontFeatures("tnum"))
 				})
 			}
 		})
@@ -173,7 +173,7 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 		tip += "\n" + i18n.T("有没提交的改动")
 	}
 	wui.Row().Style(s.Height(26), s.Padding(0, 8, 0, 34), s.Gap(8), s.Align(s.Center)).Tooltip(tip).Children(func() { // 34 + 点 6 + 间隔 8 = 48
-		dot := wui.Box().Style(s.Width(6), s.Height(6), s.Radius(999), s.NoShrink(true))
+		dot := wui.Box().Style(s.Width(6), s.Height(6), s.Radius(pillRadius), s.NoShrink(true))
 		if dirty {
 			t := theme()
 			dot.Style(s.Background(func() s.Color {
@@ -190,7 +190,7 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 // wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名，做完了（空闲）是绿勾，加多久以前；点它跳到那个终端。
 func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 	t := theme()
-	wui.Row().Style(s.Height(26), s.Padding(0, 8, 0, 48), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(6), s.Hover(s.Background(toolFill(t, 0.06)))).
+	wui.Row().Style(s.Height(26), s.Padding(0, 8, 0, 48), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(ctlRadius), s.Hover(s.Background(toolFill(t, 0.06)))).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端")).OnClick(func() {
 		if ag := p.git.WtAgent(r, w); ag.Pane != nil {
 			p.term.GoToPane(ag.Repo, ag.Tab, ag.Pane)
@@ -216,7 +216,7 @@ func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 				return sinceDur(p.git.Now, at)
 			}
 			return ""
-		})).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), s.SingleLine(true), s.FontFeatures("tnum"))
+		})).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.FontFeatures("tnum"))
 	})
 }
 
@@ -242,14 +242,14 @@ func (p *gitPanel) needYouBar() {
 		squareButton(ic, label, label, smallToolSize, iconRow, nil, func() { p.git.StepNeedsYou(d) })
 	}
 	wui.Show(func() bool { return len(items.Get()) > 0 }, func() {
-		wui.Row().Style(s.Height(32), s.Margin(0, 8, 4, 8), s.Padding(0, 2, 0, 10), s.Gap(8), s.Radius(8), s.Align(s.Center),
+		wui.Row().Style(s.Height(32), s.Margin(0, 8, 4, 8), s.Padding(0, 2, 0, 10), s.Gap(8), s.Radius(cardRadius), s.Align(s.Center),
 			s.NoShrink(true), s.Background(agentWaitColor(t).Alpha(0.11))).Label(i18n.T("需要你")).Children(func() {
 			wui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
 				wui.For(shown, func(n item) [2]string { return [2]string{n.root, n.path} }, func(n item) {
 					needYouName(n.title, n.repo, n.state)
 				})
 				wui.Show(func() bool { return len(items.Get()) > maxShown }, func() {
-					wui.Text(func() string { return "+" + strconv.Itoa(len(items.Get())-maxShown) }).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
+					wui.Text(func() string { return "+" + strconv.Itoa(len(items.Get())-maxShown) }).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
 				})
 			})
 			wui.Spacer()
@@ -266,13 +266,13 @@ func needYouName(title, repo string, st app.WtState) {
 	wui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Tooltip(repo + " · " + wtStateName(st)).Children(func() {
 		switch st {
 		case app.WtWaiting:
-			wui.Box().Style(s.Width(8), s.Height(8), s.Radius(999), s.Background(agentWaitColor(t)), s.NoShrink(true))
+			wui.Box().Style(s.Width(8), s.Height(8), s.Radius(pillRadius), s.Background(agentWaitColor(t)), s.NoShrink(true))
 			color, weight = amberText(t), 600
 		case app.WtReview:
 			wui.Icon(iconEye).Style(s.FontSize(iconInline), s.TextColor(amberText(t)), s.NoShrink(true))
 		default:
 			wui.Icon(iconCheck).Style(s.FontSize(iconInline), s.TextColor(t.Success), s.NoShrink(true))
 		}
-		wui.Text(title).Style(s.FontSize(sideSub), s.FontWeight(weight), s.TextColor(color), oneLine(), s.Shrink(1))
+		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(weight), s.TextColor(color), oneLine(), s.Shrink(1))
 	})
 }

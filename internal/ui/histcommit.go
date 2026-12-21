@@ -65,7 +65,7 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 // commitTitle 是展开的提交的标题：读全（会折行），字重、位置都和收起时的标题一样，点开时字不变样。
 // 上下留的是收起时一行字在 histRowH 里居中留的那么多：点开时第一行字不上下挪，只多出下面几行。
 func commitTitle(subject string, left func() float32) {
-	size := style.FontSize(13)
+	size := style.FontSize(bodyFont)
 	pad := max(0, (histRowH()-wui.ShapeText("Ag", size, 0).Height)/2)
 	wui.Column().Style(style.PaddingY(pad), style.PaddingRight(8), style.PaddingLeft(left), style.Grow(1), style.MinWidth(0)).Children(func() {
 		wui.Text(subject).Style(size, style.MinWidth(0))
@@ -80,7 +80,7 @@ func (p *histPage) tight() bool { return p.width.Get() < histRoomy }
 // 标题至少占右栏宽的 histSubjectMin：放不下时先截分支胶囊的名字，不让一个长分支名把标题挤成"docs: 同步…"。
 func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hover *wui.Signal[bool], on func() bool) {
 	wui.Row().Style(style.PaddingRight(8), style.PaddingLeft(left), style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-		s := wui.Text(cm.Subject).Style(style.FontSize(13), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(func() float32 { return p.width.Get() * histSubjectMin }))
+		s := wui.Text(cm.Subject).Style(style.FontSize(bodyFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(func() float32 { return p.width.Get() * histSubjectMin }))
 		if len(cm.Parents) > 1 {
 			s.Style(mutedText(on))
 		}
@@ -98,9 +98,9 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 				return rowWhen(cm.Date, p.tight(), p.day.Get())
 			}).Style(mutedText(on), style.SingleLine(true), style.Dynamic(func() style.Attr {
 				if hover.Get() {
-					return style.Of(style.Font(mono()), style.FontSize(11))
+					return style.Of(style.Font(mono()), style.FontSize(capFont))
 				}
-				return style.FontSize(11.5)
+				return style.FontSize(noteFont)
 			})).Tooltip(cm.Date.Local().Format("2006-01-02 15:04"))
 		})
 	})
@@ -223,7 +223,7 @@ func (p *histPage) commitRefs(k histKey, tight func() bool, on func() bool) {
 			}
 		}
 		if v.more > 0 {
-			wui.Text("+"+strconv.Itoa(v.more)).Style(style.FontSize(10.5), mutedText(on), style.NoShrink(true)).Tooltip(v.rest)
+			wui.Text("+"+strconv.Itoa(v.more)).Style(style.FontSize(capFont), mutedText(on), style.NoShrink(true)).Tooltip(v.rest)
 		}
 	})
 }
@@ -245,9 +245,9 @@ func refChip(m refMark, lane int, tight bool, on func() bool) {
 	if tight {
 		maxW = histChipTight
 	}
-	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(999), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
+	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(pillRadius), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
 		wui.Icon(m.icon).Style(style.FontSize(iconInline), onAccentText(on, icon))
-		wui.Text(m.name).Style(style.FontSize(10.5), style.FontWeight(500), oneLine(), style.MaxWidth(maxW))
+		wui.Text(m.name).Style(style.FontSize(capFont), style.FontWeight(500), oneLine(), style.MaxWidth(maxW))
 		if m.twin {
 			wui.Icon(iconCloud).Style(style.FontSize(iconInline), style.NoShrink(true))
 		}
@@ -277,7 +277,7 @@ func (p *histPage) commitCard(k histKey, cm git.Commit) {
 		v.add, v.del = lineTotals(list)
 		return v
 	})
-	small := style.Of(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
+	small := style.Of(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.PaddingRight(8), style.PaddingLeft(p.left), style.PaddingBottom(func() float32 {
 		if fs.Get().n > 0 { // 下面接着文件行
 			return 2
@@ -359,7 +359,7 @@ func (p *histPage) commitMeta(k histKey, cm git.Commit) {
 		return s
 	})
 	wui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-		wui.Text(text).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), oneLine(), style.Shrink(1)).
+		wui.Text(text).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Shrink(1)).
 			Tooltip(strings.Join(tip, "\n"))
 		wui.Spacer()
 		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.MaxWidth(150)).Children(func() {
@@ -444,7 +444,7 @@ func (p *histPage) commitBody(k histKey, items []string) {
 				wui.Row().Style(style.Gap(6), style.Align(style.Start), style.MinWidth(0)).Children(func() {
 					if strings.HasPrefix(it, "- ") || strings.HasPrefix(it, "* ") {
 						it = it[2:]
-						wui.Box().Style(style.Width(3), style.Height(3), style.Margin(7, 0, 0, 1), style.Radius(2), style.Background(muted.Alpha(0.7)), style.NoShrink(true))
+						wui.Box().Style(style.Width(3), style.Height(3), style.Margin(7, 0, 0, 1), style.Radius(pillRadius), style.Background(muted.Alpha(0.7)), style.NoShrink(true))
 					}
 					wui.Text(it).Style(style.FontSize(bodyFont), style.TextColor(muted), style.Grow(1), style.MinWidth(0), cut)
 				})
@@ -460,7 +460,7 @@ func (p *histPage) commitBody(k histKey, items []string) {
 					p.hist.ToggleCommitBody(k.repo, app.HistOf(k.repo).Commits[ci])
 				}
 			}).Children(func() {
-				wui.Text(label).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(style.Palette.Accent), style.SingleLine(true))
+				wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.TextColor(style.Palette.Accent), style.SingleLine(true))
 			})
 		})
 	})

@@ -72,7 +72,7 @@ func (p *startView) page() {
 		wui.Row().Style(s.Justify(s.Center), s.Padding(36, 32, 28)).Children(func() {
 			wui.Column().Style(s.Gap(22), s.MaxWidth(620), s.Grow(1), s.MinWidth(0)).Children(func() {
 				wui.Column().Style(s.Gap(4)).Children(func() {
-					wui.Text(read(p.wsp.WsName)).Style(s.FontSize(20), s.FontWeight(650), s.SingleLine(true))
+					wui.Text(read(p.wsp.WsName)).Style(s.FontSize(headFont), s.FontWeight(650), s.SingleLine(true))
 					wui.Text(read(func() string { return reposSummary(p.wsp.Repos).line() })).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
 				})
 				startSection(i18n.T("有改动的文件"), p.changes, p.changesOfRepos)
@@ -106,8 +106,8 @@ func startSection(title string, items *wui.Memo[[]startItem], body func()) {
 	wui.Show(func() bool { return len(items.Get()) > 0 }, func() {
 		t := theme()
 		wui.Column().Style(s.Gap(6)).Children(func() {
-			wui.Text(title).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(t.TextMuted), s.Padding(0, 4))
-			wui.Column().Style(s.Radius(10), s.Padding(4), s.Background(toolFill(t, 0.035)), s.BorderWidth(1), s.BorderColor(t.Border.Alpha(0.55))).Children(body)
+			wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.Padding(0, 4))
+			wui.Column().Style(s.Radius(cardRadius), s.Padding(4), s.Background(toolFill(t, 0.035)), s.BorderWidth(1), s.BorderColor(t.Border.Alpha(0.55))).Children(body)
 		})
 	})
 }
@@ -153,7 +153,7 @@ func startTreesOf(repos []*app.Repo) (out []startItem) {
 // changesOfRepos 是"有改动的文件"里的：一个仓库一行标题（名字、分支、总况），下面是它的文件。
 func (p *startView) changesOfRepos() {
 	t := theme()
-	small := s.Of(s.FontSize(11.5), s.TextColor(t.TextMuted), s.SingleLine(true))
+	small := s.Of(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true))
 	repos := wui.NewMemoFunc(func() (out []*app.Repo) {
 		for _, it := range p.changes.Get() {
 			if !slices.Contains(out, it.r) {
@@ -188,7 +188,7 @@ func (p *startView) rows(items *wui.Memo[[]startItem]) {
 	wui.For(items, func(it startItem) startItem { return it }, func(it startItem) {
 		b := wui.ButtonBase().FocusBind(p.focus, it)
 		b.Label(read(func() string { return startLabel(it) })).OnClick(func() { p.open(it) })
-		b.Style(s.Height(28), s.Padding(0, 8), s.Gap(8), s.Radius(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
+		b.Style(s.Height(28), s.Padding(0, 8), s.Gap(8), s.Radius(ctlRadius), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			if b.Focused() {
 				return s.Background(toolFill(t, 0.1))
 			}
@@ -257,7 +257,7 @@ func (p *startView) open(it startItem) {
 
 func (p *startView) row(it startItem) {
 	t := theme()
-	small := s.Of(s.FontSize(11.5), s.TextColor(t.TextMuted), s.SingleLine(true))
+	small := s.Of(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true))
 	switch it.kind {
 	case startChange:
 		wui.Box().Style(s.Width(14), s.NoShrink(true))
@@ -271,7 +271,7 @@ func (p *startView) row(it startItem) {
 		wui.Text(it.r.Name).Style(small, s.NoShrink(true))
 	case startWorktree:
 		wui.Icon(iconBranch).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted), s.NoShrink(true))
-		wui.Text(read(func() string { return treeName(it) })).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(read(func() string { return treeName(it) })).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
 		wui.Text(it.r.Name).Style(small)
 		wui.Spacer()
 		wui.Text(read(func() string { return treeState(it) })).Style(small)
@@ -305,9 +305,9 @@ func startFile(set *workspace.Settings, rel string) {
 	if clean != rel {
 		name += "/"
 	}
-	wui.Text(name).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
+	wui.Text(name).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
 	if dir := path.Dir(clean); dir != "." {
-		wui.Text(dir).Style(s.FontSize(11.5), s.TextColor(theme().TextMuted), oneLine())
+		wui.Text(dir).Style(s.FontSize(noteFont), s.TextColor(theme().TextMuted), oneLine())
 	}
 	wui.Spacer()
 }
@@ -315,7 +315,7 @@ func startFile(set *workspace.Settings, rel string) {
 // startLink 是起始页底下的一个文字链接（图标 + 字，悬停加深）。
 func startLink(ic *wui.SVG, label string, fn func()) {
 	t := theme()
-	wui.ButtonBase().Label(label).OnClick(fn).Style(s.Gap(5), s.Padding(3, 6), s.Radius(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted),
+	wui.ButtonBase().Label(label).OnClick(fn).Style(s.Gap(5), s.Padding(3, 6), s.Radius(ctlRadius), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted),
 		s.Hover(s.TextColor(t.Text), s.Background(toolFill(t, 0.06)))).Children(func() {
 		wui.Icon(ic).Style(s.FontSize(iconRow))
 		wui.Text(label).Style(s.FontSize(noteFont))

@@ -62,7 +62,7 @@ func TestAboutView(t *testing.T) {
 	uitest.SetLastCrash(a, filepath.Join(uitest.LogDir(a), "crash-20261029-120000.log"))
 	licenses, _ := filepath.Abs("../../resources/licenses")
 
-	tt := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses), 460, 640)
+	tt := newTester(t, AboutView(a.W.Settings(), a.W.Hooks(), a.W.FromMain(), a.Fail, a.Prefs().ZoomFactor, licenses), AboutWidth, AboutHeight)
 	tt.SetLocale(i18n.Locale())
 	for _, s := range []string{"Grove", i18n.Tf("版本 %s", version.App), version.Mygo(), uitest.LogDir(a), "mygo", "purego", "SIL OFL 1.1"} {
 		if !tt.HasText(s) {

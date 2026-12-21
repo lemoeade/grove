@@ -26,7 +26,7 @@ const (
 func blameStaleBar(d *docs.Doc) {
 	when(func() bool { return app.BlameStale(d) }, func() {
 		wui.Row().Style(style.Padding(4, 10), style.Align(style.Center), style.NoShrink(true), style.Background(style.Palette.Warning.Alpha(0.1)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			wui.Text(i18n.T("改了没保存，blame 的行号可能对不上；保存后重算")).Style(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted), oneLine())
+			wui.Text(i18n.T("改了没保存，blame 的行号可能对不上；保存后重算")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine())
 		})
 	})
 }
@@ -51,7 +51,7 @@ func blameColumn(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, w func() flo
 			return style.Attr{}
 		})).Label(i18n.T("blame 装订线"))
 	size := col.Size()
-	small := style.Of(style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+	small := style.Of(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
 	col.Children(func() {
 		when(func() bool { return app.BlameOf(d).Blame != nil }, func() {
 			blameSegs(actHist, actEd, d, w, top, func() float32 { return size.Get().Height })
@@ -172,7 +172,7 @@ func blameSeg(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, r blameRow, w f
 		ctxMenu(seg, func(m menu) { blameMenu(actHist, actEd, m, d, cm) })
 	}
 	text := func(s wui.Element, attrs ...style.Attr) {
-		s.Style(style.FontSize(11.5), style.SingleLine(true), style.Of(attrs...))
+		s.Style(style.FontSize(noteFont), style.SingleLine(true), style.Of(attrs...))
 	}
 	seg.Children(func() {
 		if r.h > r.line*1.5 {
@@ -184,7 +184,7 @@ func blameSeg(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, r blameRow, w f
 				return
 			}
 			wui.Show(wide, func() {
-				text(wui.Text(cm.Short), style.Font(mono()), style.FontSize(11), style.TextColor(fg), style.NoShrink(true))
+				text(wui.Text(cm.Short), style.Font(mono()), style.FontSize(capFont), style.TextColor(fg), style.NoShrink(true))
 			})
 			text(wui.Text(who), style.TextColor(fg), style.Ellipsis("…"), style.MinWidth(0), style.NoShrink(true), style.MaxWidth(func() float32 { return w() - 76 }))
 			wui.Show(wide, func() {
@@ -224,7 +224,7 @@ func blameStatus(actHist app.HistMod, actEd app.EdMod, fit *wui.Memo[statusFit])
 		if cm == nil {
 			return
 		}
-		st := style.Of(style.FontSize(10.5), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(blameStatusMax), style.NoShrink(true))
+		st := style.Of(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(blameStatusMax), style.NoShrink(true))
 		if cm.Uncommitted() {
 			wui.Text(i18n.T("未提交的改动")).Style(st)
 			return
@@ -243,7 +243,7 @@ const blameStatusMax = 220
 // 再一行：哈希（在历史里显示）、这次提交里这个文件的 diff、复制哈希。
 func blameCard(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, cm *git.BlameCommit) {
 	t := theme()
-	size := style.Of(style.FontSize(t.FontSize-1), style.Shrink(1))
+	size := style.Of(style.FontSize(noteFont), style.Shrink(1))
 	wui.Text(cm.Summary).Style(size, style.FontWeight(600), style.TextColor(style.Palette.Text))
 	wui.Text(cm.Author+" <"+cm.Email+">").Style(size, style.TextColor(style.Palette.TextMuted))
 	wui.Text(read(func() string { followAgo(cm.Time); return git.AgoAt(cm.Time) })).Style(size, style.TextColor(style.Palette.TextMuted))

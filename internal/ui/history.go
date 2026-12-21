@@ -114,7 +114,7 @@ func (p histPage) histHeader() {
 	})
 }
 
-// histTitle 是头部左边：仓库名（repoFont() 半粗）加灰色的分支图标和分支名；看工作树 / 标签时是它们；"所有仓库"是层叠图标和"全部仓库"。
+// histTitle 是头部左边：仓库名（sideFont() 半粗）加灰色的分支图标和分支名；看工作树 / 标签时是它们；"所有仓库"是层叠图标和"全部仓库"。
 // 仓库名写全以后分支名放不下 histSubMin（短的放不下全名）就不写，免得只剩一个图标和"…"（标题栏的分支胶囊里有分支名；
 // 看工作树 / 标签时下面的胶囊里还写着）。
 func (p histPage) histTitle() {
@@ -147,7 +147,7 @@ func (p histPage) histTitle() {
 			}
 			return v
 		}, func(v title) {
-			bold := style.Of(style.FontSize(repoFont()), style.FontWeight(600))
+			bold := style.Of(style.FontSize(sideFont()), style.FontWeight(600))
 			if v.all {
 				wui.Icon(iconLayers).Style(style.FontSize(iconRow), muted, style.NoShrink(true))
 			}
@@ -155,10 +155,10 @@ func (p histPage) histTitle() {
 			if v.icon == nil {
 				return
 			}
-			need := wui.ShapeText(v.name, bold, 0).Width + 6 + iconRow + 6 + min(wui.ShapeText(v.sub, style.FontSize(sideSub), 0).Width, histSubMin)
+			need := wui.ShapeText(v.name, bold, 0).Width + 6 + iconRow + 6 + min(wui.ShapeText(v.sub, style.FontSize(noteFont), 0).Width, histSubMin)
 			wui.Show(func() bool { return size.Get().Width >= need }, func() {
 				wui.Icon(v.icon).Style(style.FontSize(iconRow), muted, style.NoShrink(true))
-				wui.Text(v.sub).Style(style.FontSize(sideSub), muted, oneLine(), style.Shrink(2)).Tooltip(v.hint)
+				wui.Text(v.sub).Style(style.FontSize(noteFont), muted, oneLine(), style.Shrink(2)).Tooltip(v.hint)
 			})
 		})
 	})
@@ -210,13 +210,13 @@ func (p histPage) histSearch() {
 	when(func() bool { return wsOf(p.win, p.wsp).histFind || p.wsp.HistState().Query != "" }, func() {
 		wui.Row().Style(style.Padding(6, 8, 2, 8), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 			f := wui.SearchField(bound(p.app.HistQueryInput, p.hist.HistQueryChanged)).Placeholder(i18n.T("提交信息、作者或哈希")).OnSubmit(p.hist.ReloadHistories)
-			f.Label(i18n.T("搜索提交")).Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).Style(style.FontSize(sideSub), style.Grow(1), style.MinWidth(0))
+			f.Label(i18n.T("搜索提交")).Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).Style(style.FontSize(noteFont), style.Grow(1), style.MinWidth(0))
 			takeFocus(f.Element, func() bool { return p.focus.TakeFocus(app.FocusHistory) })
 			wui.Icon(iconQuestion).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true)).Tooltip(histSyntaxTip())
 		}).OnShortcut(0, wui.KeyEscape, func() { p.closeHistSearch() })
 		bad := read(p.hist.HistQueryErr)
 		wui.Show(func() bool { return bad.Get() != "" }, func() {
-			wui.Text(bad).Style(style.FontSize(11), style.TextColor(style.Palette.Danger), style.Padding(0, 10, 2, 10), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(bad)
+			wui.Text(bad).Style(style.FontSize(capFont), style.TextColor(style.Palette.Danger), style.Padding(0, 10, 2, 10), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(bad)
 		})
 	})
 }
@@ -304,10 +304,10 @@ func compareTip(cp *app.Compare) string {
 // 灰胶囊、正文色的字，× 次级色。
 func filterPill(ic *wui.SVG, text, tip, closeLabel string, clear func()) {
 	t := theme()
-	wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(1, 2, 1, 8), style.Radius(999), style.Background(quietFill(t)), style.MinWidth(0), style.Shrink(1)).Children(func() {
+	wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(1, 2, 1, 8), style.Radius(pillRadius), style.Background(quietFill(t)), style.MinWidth(0), style.Shrink(1)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(t.Text))
-		wui.Text(text).Style(style.FontSize(11), style.TextColor(t.Text), oneLine(), style.Shrink(1)).Tooltip(tip)
-		wui.Box().Style(style.Padding(2), style.Radius(999), style.Cursor(style.CursorPointer), style.NoShrink(true), style.TextColor(t.TextMuted), style.Hover(style.Background(toolFill(t, 0.1)))).
+		wui.Text(text).Style(style.FontSize(capFont), style.TextColor(t.Text), oneLine(), style.Shrink(1)).Tooltip(tip)
+		wui.Box().Style(style.Padding(2), style.Radius(pillRadius), style.Cursor(style.CursorPointer), style.NoShrink(true), style.TextColor(t.TextMuted), style.Hover(style.Background(toolFill(t, 0.1)))).
 			Label(closeLabel).Tooltip(closeLabel).OnClick(clear).Children(func() { wui.Icon(iconClose).Style(style.FontSize(iconInline)) })
 	})
 }

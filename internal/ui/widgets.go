@@ -21,11 +21,8 @@ const (
 	headerHeight = 32 // 标签条、右栏和底栏的标题行
 	statusHeight = 22 // 状态栏
 
-	cardRadius = 8 // 卡片（编辑器组、底栏、右栏）的圆角
-	rowRadius  = 5 // 侧栏、右栏列表里选中行的圆角
-	ctlRadius  = 5 // 小控件的圆角：标签上关掉的 ×、面包屑、筛选开关、分段的一段、行里的小按钮和下拉、对话框里的小列表
-	cardGap    = 6 // 卡片之间、卡片和侧栏 / 标题栏 / 状态栏 / 窗口右边之间露出材质的缝，也是拖着改大小的地方
-	splitGap   = 4 // 同一张卡片里分出来的格（终端分屏）之间的缝
+	cardGap  = 6 // 卡片之间、卡片和侧栏 / 标题栏 / 状态栏 / 窗口右边之间露出材质的缝，也是拖着改大小的地方
+	splitGap = 4 // 同一张卡片里分出来的格（终端分屏）之间的缝
 
 	defaultSidebarW = 280
 	defaultRightW   = 320
@@ -55,11 +52,25 @@ const (
 	segIconW      = 30 // segIconTabs 每段的宽（侧栏顶上的四个图标靠左一组）
 )
 
-// 字号（侧栏的 sideFont() / sideSub / sideMono / repoFont() 在 sidebar.go）。12、12.5 不写数字（TestVisualConsts 扫源码），按用途取：
+// 字号只有五档，FontSize(…) 只写这几个常量（TestVisualConsts 扫源码），一档差一号，选不准时先看它是正文还是正文旁边的：
+// 列表行的名字、对话框的标题、按钮是 bodyFont；它旁边的说明、分支、分组标题是 noteFont；计数、时间、快捷键、状态栏是 capFont。
+// 侧栏的正文跟着风格（sideFont，look.go）；编辑器、终端、Markdown 的字号是用户设的，不归这里管。
 const (
-	barFont  = 12   // 标题栏（面包屑、快速打开）、卡片头标签、分段标签里的字，标签上的计数、终端标签的改名框
-	noteFont = 12   // 面板、对话框、设置、关于、起始页里小一号的字：说明、提示、复选框、小标题、问题列表的一行
-	bodyFont = 12.5 // 对话框、设置、关于、起始页、面板里列表行的标题和正文、输入框、下拉、按钮；标题栏上的工作区名
+	capFont   = 11 // 计数、时间、快捷键、胶囊里的字、状态栏、等宽的哈希和路径
+	noteFont  = 12 // 说明、分支、分组标题、筛选框、标题栏和卡片头、横幅
+	bodyFont  = 13 // 正文：列表行、对话框、设置、输入框、按钮（mygo 控件默认也是它）
+	titleFont = 14 // Grove 风格侧栏的正文、快速打开的输入框
+	headFont  = 20 // 一页的大标题：起始页的工作区名、设置的分组、关于
+)
+
+// 圆角只有四档加胶囊，Radius(…) 只写这几个常量和 0（TestVisualConsts 扫源码）。套在一起的里面比外面小一档：
+// 分段控件外面 cardRadius，内缩 2 的段是 ctlRadius。
+const (
+	tinyRadius = 3   // 比一行字还小的：命中的底、键帽、状态字母的小方块
+	ctlRadius  = 6   // 能点的和框住一段字的：按钮、输入框、列表行（VS Code 风格的列表是方的，sideRowRadius）、命令预览、提示
+	cardRadius = 8   // 卡片：编辑器组、底栏、右栏、提交框、设置的一组、浮在面板上的条
+	dlgRadius  = 12  // 对话框、命令面板
+	pillRadius = 999 // 胶囊、圆点、细条
 )
 
 // oneLine 是放不下时从尾巴截断的一行字。
@@ -107,8 +118,8 @@ func tipStyle(t *wui.Theme) style.Attr {
 	if !text.IsSet() {
 		text = t.Background
 	}
-	a := style.Of(style.Padding(t.Space(1.25), t.Space(2)), style.Radius(t.Space(1.25)), style.Background(fill), style.TextColor(text),
-		style.FontSize(t.FontSize-1), shadowTip(), style.MaxWidth(t.Space(80)))
+	a := style.Of(style.Padding(t.Space(1.25), t.Space(2)), style.Radius(ctlRadius), style.Background(fill), style.TextColor(text),
+		style.FontSize(noteFont), shadowTip(), style.MaxWidth(t.Space(80)))
 	if vscode() { // VS Code 的悬停提示是浅底，靠一道细框和底下分开
 		a = style.Of(a, style.BorderWidth(1), style.BorderColor(vsTipLine(t)))
 	}
@@ -263,13 +274,13 @@ func filterToggle(on *wui.Signal[bool], label, tip string, fn func()) wui.Elemen
 	return b.Children(fn)
 }
 
-// linkButton 是横幅里的动作（重新读取、保留我的、换编码…、转成 UTF-8…）：没有边和底的正文色字（11.5、500），悬停一层淡的灰底
+// linkButton 是横幅里的动作（重新读取、保留我的、换编码…、转成 UTF-8…）：没有边和底的正文色字（noteFont、500），悬停一层淡的灰底
 // （横幅本身的字是次级色，动作靠字色深、字重和悬停的底认出来）。返回按钮（OnClick，换编码… 接 menuButton）。
 func linkButton(label, tip string) wui.Element {
 	t := theme()
-	return wui.ButtonBase().Label(label).Style(style.Padding(2, 6), style.Radius(4), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
+	return wui.ButtonBase().Label(label).Style(style.Padding(2, 6), style.Radius(ctlRadius), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(toolFill(t, 0.06))), style.Pressed(style.Background(toolFill(t, 0.12)))).Tooltip(tip).Children(func() {
-		wui.Text(label).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(t.Text), style.SingleLine(true))
+		wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.TextColor(t.Text), style.SingleLine(true))
 	})
 }
 
@@ -317,7 +328,7 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 	if flat {
 		p.Group.Style(style.Height(toolSize), style.Align(style.Stretch), style.Gap(2), style.MinWidth(0))
 	} else {
-		p.Group.Style(style.Height(26), style.Padding(2), style.Gap(2), style.Radius(7), style.Background(t.Text.Alpha(0.055)), style.Align(style.Stretch), style.MinWidth(0))
+		p.Group.Style(style.Height(26), style.Padding(2), style.Gap(2), style.Radius(cardRadius), style.Background(t.Text.Alpha(0.055)), style.Align(style.Stretch), style.MinWidth(0))
 	}
 	p.Group.Children(func() {
 		for i, sg := range segs {
@@ -343,7 +354,7 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 					if sg.icon != nil {
 						wui.Icon(sg.icon).Style(style.FontSize(iconRow))
 					}
-					wui.Text(sg.label).Style(style.FontSize(barFont), style.FontWeight(500), oneLine())
+					wui.Text(sg.label).Style(style.FontSize(noteFont), style.FontWeight(500), oneLine())
 				})
 			})
 		}
@@ -408,13 +419,13 @@ func focusBar() {
 	if vscode() { // 当前标签自己有一道线
 		return
 	}
-	wui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(cardRadius), style.Right(cardRadius), style.Height(2), style.Radius(1),
+	wui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(cardRadius), style.Right(cardRadius), style.Height(2), style.Radius(pillRadius),
 		style.Background(theme().Accent.Alpha(0.8)))
 }
 
-// panelTabText 是卡片头标签里的标题：barFont / 500、单行，长了省略（最多 panelTabMaxW 宽）。
+// panelTabText 是卡片头标签里的标题：noteFont / 500、单行，长了省略（最多 panelTabMaxW 宽）。
 func panelTabText[V wui.StringValue](s V) wui.Element {
-	return wui.Text(s).Style(style.FontSize(barFont), style.FontWeight(500), oneLine(), style.MaxWidth(panelTabMaxW), style.Margin(0, 0, textNudge, 0))
+	return wui.Text(s).Style(style.FontSize(noteFont), style.FontWeight(500), oneLine(), style.MaxWidth(panelTabMaxW), style.Margin(0, 0, textNudge, 0))
 }
 
 // panelTabMaxW 是标签标题最宽多少，长名字省略。
@@ -600,7 +611,7 @@ func textButton(label, tip string, fn func()) wui.Element {
 func textButtonOn(label, tip string, on, cur func() bool, fn func()) wui.Element {
 	t := theme()
 	plain := style.Of(style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text), style.Background(toolFill(t, 0.06))))
-	b := wui.Box().Style(style.Padding(1, 6), style.Radius(6), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
+	b := wui.Box().Style(style.Padding(1, 6), style.Radius(ctlRadius), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
 	if on == nil && cur == nil {
 		b.Style(plain)
 	} else {
@@ -616,7 +627,7 @@ func textButtonOn(label, tip string, on, cur func() bool, fn func()) wui.Element
 	}
 	tooltip(b, tip)
 	return b.OnClick(fn).Children(func() {
-		wui.Text(label).Style(style.FontSize(10.5), style.FontWeight(500), style.SingleLine(true))
+		wui.Text(label).Style(style.FontSize(capFont), style.FontWeight(500), style.SingleLine(true))
 	})
 }
 
@@ -632,18 +643,18 @@ func pill[V wui.StringValue](text V, color style.Color, on func() bool) wui.Elem
 	if t := theme(); color == t.TextMuted {
 		bg = quietFill(t)
 	}
-	return wui.Box().Style(style.Padding(1, 7), style.Radius(999), style.NoShrink(true), chipBack(on, bg), onAccentText(on, color)).Children(func() {
-		wui.Text(text).Style(style.FontSize(11), style.FontWeight(600), style.SingleLine(true))
+	return wui.Box().Style(style.Padding(1, 7), style.Radius(pillRadius), style.NoShrink(true), chipBack(on, bg), onAccentText(on, color)).Children(func() {
+		wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(600), style.SingleLine(true))
 	})
 }
 
 // chip 是小标签：可选图标 + 文字。
 func chip(ic *wui.SVG, text string, fg, bg style.Color) wui.Element {
-	return wui.Row().Style(style.Gap(5), style.Align(style.Center), style.Padding(2, 8), style.Radius(999), style.Background(bg), style.NoShrink(true)).Children(func() {
+	return wui.Row().Style(style.Gap(5), style.Align(style.Center), style.Padding(2, 8), style.Radius(pillRadius), style.Background(bg), style.NoShrink(true)).Children(func() {
 		if ic != nil {
 			wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(fg))
 		}
-		wui.Text(text).Style(style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…"))
+		wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…"))
 	})
 }
 
@@ -666,9 +677,9 @@ func message(ic *wui.SVG, title, sub string, color style.Color) {
 	t := theme()
 	wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(4), style.Padding(16)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconEmpty), style.TextColor(color.Alpha(0.8)))
-		wui.Text(title).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(t.TextMuted), style.TextAlign(style.Center))
+		wui.Text(title).Style(style.FontSize(bodyFont), style.FontWeight(600), style.TextColor(t.TextMuted), style.TextAlign(style.Center))
 		if sub != "" {
-			wui.Text(sub).Style(style.FontSize(11), style.TextColor(t.TextMuted.Alpha(0.8)), style.TextAlign(style.Center))
+			wui.Text(sub).Style(style.FontSize(capFont), style.TextColor(t.TextMuted.Alpha(0.8)), style.TextAlign(style.Center))
 		}
 	})
 }
@@ -751,7 +762,7 @@ func tipText(v any) string {
 
 // toolBox、tabBox 是图标按钮、卡片头标签不变的那部分。
 var (
-	toolBox = style.Of(style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.NoShrink(true))
+	toolBox = style.Of(style.Align(style.Center), style.Justify(style.Center), style.Radius(ctlRadius), style.NoShrink(true))
 	tabBox  = style.Of(style.Height(headerHeight), style.Padding(0, 4, 0, 10), style.Gap(6), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer))
 )
 

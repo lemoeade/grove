@@ -204,13 +204,13 @@ func (p histPage) commits(r *app.Repo) {
 
 // histNote 是列表底下的一句灰字。
 func histNote[V wui.StringValue](s V) {
-	wui.Text(s).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Padding(6, 14), style.NoShrink(true))
+	wui.Text(s).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Padding(6, 14), style.NoShrink(true))
 }
 
 // moreRow 是列表底下的"已显示 N 条 · 再读 200 条"。
 func moreRow(shown func() int, tip string, more func()) {
 	wui.Row().Style(style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		wui.Text(read(func() string { return i18n.Tf("已显示 %d 条", shown()) })).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Grow(1)).Tooltip(tip)
+		wui.Text(read(func() string { return i18n.Tf("已显示 %d 条", shown()) })).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Grow(1)).Tooltip(tip)
 		linkButton(i18n.Tf("再读 %s 条", strconv.Itoa(git.LogPage)), "").OnClick(more)
 	})
 }
@@ -490,14 +490,14 @@ func (p *histPage) topRow(el wui.Element, pad topPad, cell func() graphCell, on 
 	})
 }
 
-// dayHead 是日期段头（11.5 半粗灰字）：列表的 Header，滚动时钉在顶上，所以有底色；graph 画左边的图格，可以没有。
+// dayHead 是日期段头（noteFont 半粗灰字）：列表的 Header，滚动时钉在顶上，所以有底色；graph 画左边的图格，可以没有。
 func dayHead(text func() string, left func() float32, graph func()) {
 	wui.Row().Style(style.Height(histDayH), style.Align(style.Stretch), style.NoShrink(true), style.Background(style.Palette.Background)).Children(func() {
 		if graph != nil {
 			graph()
 		}
 		wui.Row().Style(style.Padding(4, 8, 0, 0), style.PaddingLeft(left), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-			wui.Text(text).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
+			wui.Text(text).Style(style.FontSize(noteFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 		})
 	})
 }
@@ -573,7 +573,7 @@ func (p *histPage) dirtyRow(k histKey, on func() bool) {
 	})
 	el := wui.Row().Style(style.Height(histRowH())).Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
 	p.topRow(el, topPad{left: 10, graph: 4, gap: 6}, cell.Get, on, func() {
-		wui.Text(i18n.T("未提交的改动")).Style(style.FontSize(13), style.SingleLine(true), style.NoShrink(true))
+		wui.Text(i18n.T("未提交的改动")).Style(style.FontSize(bodyFont), style.SingleLine(true), style.NoShrink(true))
 		wui.Show(func() bool { return now.Get().n > 0 }, func() {
 			pill(func() string { return strconv.Itoa(now.Get().n) }, theme().Warning, on)
 		})
@@ -582,7 +582,7 @@ func (p *histPage) dirtyRow(k histKey, on func() bool) {
 		})
 		wui.Spacer()
 		wui.Show(func() bool { return now.Get().sides != "" }, func() {
-			wui.Text(func() string { return now.Get().sides }).Style(style.FontSize(11), mutedText(on), style.SingleLine(true), style.NoShrink(true)).Tooltip(i18n.T("领先 / 落后上游的提交数"))
+			wui.Text(func() string { return now.Get().sides }).Style(style.FontSize(capFont), mutedText(on), style.SingleLine(true), style.NoShrink(true)).Tooltip(i18n.T("领先 / 落后上游的提交数"))
 		})
 	})
 }

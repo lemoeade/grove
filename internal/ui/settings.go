@@ -36,10 +36,9 @@ var (
 )
 
 const (
-	settingsNavW      = 184 // 设置窗口左边侧栏的宽
-	settingsNavRowH   = 28  // 侧栏一行的高
-	settingsTitleFont = 17  // 右边顶上这一组的标题
-	settingCtlW       = 220 // 右边一列下拉、文字框的宽，几项的右边对齐
+	settingsNavW    = 184 // 设置窗口左边侧栏的宽
+	settingsNavRowH = 28  // 侧栏一行的高
+	settingCtlW     = 220 // 右边一列下拉、文字框的宽，几项的右边对齐
 )
 
 // sideWindow 是工作台以外的窗口（设置、关于）的内容：底是主题的底色；外观、语言变了 build 整个重建，别的 build 里自己跟。
@@ -195,7 +194,7 @@ func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn fu
 	t := theme()
 	f := softFills(t)
 	on := wui.NewMemo(sel)
-	b := wui.ButtonBase().Label(name).Style(s.Height(settingsNavRowH), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Radius(rowRadius),
+	b := wui.ButtonBase().Label(name).Style(s.Height(settingsNavRowH), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Radius(ctlRadius),
 		s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			switch {
 			case !on.Get():
@@ -233,7 +232,7 @@ func (sf *settingsForm) pane(rows []settingRow, snips func() *snippets.Set, lsp 
 			return i18n.T(settingsPages[at.page])
 		}
 		return i18n.T("搜索结果")
-	}).Style(s.FontSize(settingsTitleFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Padding(18, 28, 10), s.NoShrink(true), s.SingleLine(true))
+	}).Style(s.FontSize(headFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Padding(18, 28, 10), s.NoShrink(true), s.SingleLine(true))
 	wui.DynamicOn(sf.at, func(at settingsAt) {
 		if at == (settingsAt{page: keysPage}) {
 			keys.page()
@@ -260,7 +259,7 @@ func (sf *settingsForm) pane(rows []settingRow, snips func() *snippets.Set, lsp 
 // group 是一组的设置，和底下的说明。
 func (sf *settingsForm) group(rows []settingRow, page int, snips func() *snippets.Set, lsp lspSettings) {
 	foot := func(text func() string) {
-		wui.Text(read(text)).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted), s.Padding(0, 4))
+		wui.Text(read(text)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(0, 4))
 	}
 	if page == lspPage {
 		lsp.page()
@@ -337,9 +336,9 @@ func settingsCard(title string, body func()) {
 	t := theme()
 	wui.Column().Style(s.Gap(6)).Children(func() {
 		if title != "" {
-			wui.Text(i18n.T(title)).Style(s.FontSize(11.5), s.FontWeight(600), s.TextColor(t.TextMuted), s.Padding(0, 4))
+			wui.Text(i18n.T(title)).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.Padding(0, 4))
 		}
-		wui.Column().Style(s.Radius(10), s.Background(toolFill(t, 0.035)), s.BorderWidth(1), s.BorderColor(t.Border.Alpha(0.55))).Children(body)
+		wui.Column().Style(s.Radius(cardRadius), s.Background(toolFill(t, 0.035)), s.BorderWidth(1), s.BorderColor(t.Border.Alpha(0.55))).Children(body)
 	})
 }
 

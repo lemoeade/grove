@@ -96,7 +96,7 @@ func repoDot(wsp *app.Workspace, r *app.Repo, on func() bool) {
 
 // codeLetter 是文件树和 Git 栏行末的 git 状态字母（M / A / ? …），在强调色底上（on）是白的。
 func codeLetter(code byte, on func() bool) {
-	wui.Text(string(code)).Style(s.Font(mono()), s.FontSize(sideSub), s.FontWeight(700), onAccentText(on, codeColor(theme(), code)), s.NoShrink(true))
+	wui.Text(string(code)).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(700), onAccentText(on, codeColor(theme(), code)), s.NoShrink(true))
 }
 
 // changeLabel 是一项变更的文件图标（和文件树同一个）、文件名和目录（或重命名前的路径）。它撑满这一行：
@@ -139,7 +139,7 @@ func pathLabel(ch git.Change, on func() bool, size float32) {
 				return rest
 			}
 			return midDir(rest, room.Get().Width)
-		}).Style(s.FontSize(sideSub), mutedText(on), oneLine(), s.Shrink(1))
+		}).Style(s.FontSize(noteFont), mutedText(on), oneLine(), s.Shrink(1))
 	})
 }
 
@@ -154,7 +154,7 @@ func midDir(dir string, w float32) string {
 	if w <= 0 {
 		return ""
 	}
-	fits := func(p string) bool { return wui.ShapeText(p, s.FontSize(sideSub), 0).Width <= w }
+	fits := func(p string) bool { return wui.ShapeText(p, s.FontSize(noteFont), 0).Width <= w }
 	if fits(dir) {
 		return dir
 	}
@@ -182,12 +182,12 @@ func midCut(segs []string, fits func(string) bool) string {
 func lineCounts(ch git.Change, on func() bool, weight s.Weight) {
 	t := theme()
 	if ch.Binary {
-		wui.Text(i18n.T("二进制")).Style(s.FontSize(sideSub), mutedText(on), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(i18n.T("二进制")).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		return
 	}
 	count := func(format string, n int, c s.Color) {
 		if n > 0 {
-			wui.Textf(format, n).Style(s.Font(mono()), s.FontSize(sideSub), s.FontWeight(weight), onAccentText(on, c), s.SingleLine(true), s.NoShrink(true))
+			wui.Textf(format, n).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(weight), onAccentText(on, c), s.SingleLine(true), s.NoShrink(true))
 		}
 	}
 	count("+%d", ch.Add, t.Success)

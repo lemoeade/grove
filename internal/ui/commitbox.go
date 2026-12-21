@@ -16,11 +16,9 @@ import (
 // 提交框的尺寸：框的圆角、框里的字到边的留白，框里分裂按钮的高、圆角和到框边的距离。
 // 按钮的圆角比框小，差不多是框的圆角减去到框边的距离，内外两道弧才贴得顺。
 const (
-	commitRadius = 10
 	commitPadY   = 6
 	commitPadX   = 10
 	commitBtnH   = 22
-	commitBtnR   = 6
 	commitInset  = 5
 	vsCommitBtnH = 26 // VS Code 源代码管理里“✓ 提交”按钮的高
 )
@@ -53,7 +51,7 @@ func (p *gitPanel) commitRow(r *app.Repo) {
 	wui.Column().Style(s.Padding(2, 8, 6, 22)).OnHover(inRow.Set).Children(func() { // 左边对着下面分组标题的箭头
 		box := wui.Column()
 		// 平时贴着背景，半透明的底、淡边。指针在这一行时列表铺了悬停底色，半透明会透出来发灰，换实底；有键盘时也是实底
-		box.Style(s.Radius(commitRadius), s.BorderWidth(1), s.Background(func() s.Color {
+		box.Style(s.Radius(cardRadius), s.BorderWidth(1), s.Background(func() s.Color {
 			if inRow.Get() || box.FocusWithin() {
 				return t.Surface
 			}
@@ -107,7 +105,7 @@ func (p *gitPanel) vsCommitRow(r *app.Repo, input func()) {
 			return ""
 		})
 		wui.Show(func() bool { return hint.Get() != "" }, func() {
-			wui.Text(hint).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), oneLine())
+			wui.Text(hint).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), oneLine())
 		})
 	})
 }
@@ -117,7 +115,7 @@ func (p *gitPanel) vsCommitRow(r *app.Repo, input func()) {
 func (p *gitPanel) commitSplitButton(r *app.Repo, fullWidth bool) {
 	why := read(func() string { return app.CommitWhy(r) })
 	half := s.Dynamic(func() s.Attr { return splitStyle(why.Get() != "") })
-	h, rad, moreW := float32(commitBtnH), float32(commitBtnR), float32(commitBtnH-2)
+	h, rad, moreW := float32(commitBtnH), float32(ctlRadius), float32(commitBtnH-2)
 	if fullWidth {
 		h, rad, moreW = vsCommitBtnH, ctlRadius, vsCommitBtnH
 	}
@@ -267,7 +265,7 @@ func commitHint(r *app.Repo) string {
 // commitFoot 是框底下那一条：左边 commitHint，右边是提交分裂按钮（commitSplitButton）。
 func (p *gitPanel) commitFoot(r *app.Repo) {
 	wui.Row().Style(s.Padding(0, commitInset, commitInset, commitPadX), s.Gap(6), s.Align(s.Center)).Children(func() {
-		wui.Text(read(func() string { return commitHint(r) })).Style(s.FontSize(sideSub), s.TextColor(theme().TextMuted), oneLine(), s.Shrink(1))
+		wui.Text(read(func() string { return commitHint(r) })).Style(s.FontSize(noteFont), s.TextColor(theme().TextMuted), oneLine(), s.Shrink(1))
 		wui.Spacer()
 		p.commitSplitButton(r, false)
 	})

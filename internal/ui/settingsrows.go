@@ -238,7 +238,7 @@ func localHistoryRow(t settingsTable, host *app.Host, hist app.HistMod) settingR
 					return i18n.T("正在算…")
 				}
 				return i18n.Tn("现在 %s · %d 个文件", docs.HumanSize(b), n)
-			})).Style(s.FontSize(11.5), s.TextColor(s.Palette.TextMuted))
+			})).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted))
 			linkButton(i18n.T("在 Finder 中显示"), i18n.T("本地历史的目录")).OnClick(func() {
 				if d := hist.LocalHistDir(); d != "" {
 					host.InFinder(d)
@@ -301,10 +301,10 @@ func snippetRows(act langclient.Mod) []settingRow {
 						return dir
 					}
 					return i18n.Tf("%s（还没建，现在只有内置的）", dir)
-				})).Style(s.Font(mono()), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+				})).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			}
 			wui.For(errs, func(e string) string { return e }, func(e string) {
-				wui.Text(i18n.Tf("读不了 %s", e)).Style(s.FontSize(11.5), s.TextColor(s.Palette.Danger), s.MinWidth(0))
+				wui.Text(i18n.Tf("读不了 %s", e)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Danger), s.MinWidth(0))
 			})
 		})
 	}}}
@@ -321,7 +321,7 @@ func snippetTables(set *snippets.Set) {
 				x := wui.Text(c).Style(s.FontSize(noteFont), s.MinWidth(0))
 				switch {
 				case head:
-					x.Style(s.FontSize(11), s.FontWeight(600), s.TextColor(t.TextMuted))
+					x.Style(s.FontSize(capFont), s.FontWeight(600), s.TextColor(t.TextMuted))
 				case i == 0:
 					x.Style(s.Font(mono()))
 				case i == 2 || i == 3:

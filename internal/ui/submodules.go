@@ -76,17 +76,17 @@ func subDiff(addSubmoduleRepo func(r *app.Repo, p string), repoOf func(d *docs.D
 	r := repoOf(d)
 	wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(16)).Children(func() {
 		wui.Icon(iconSubmodule).Style(style.FontSize(iconEmpty), style.TextColor(style.Palette.TextMuted.Alpha(0.8)))
-		wui.Text(d.Info).Style(style.FontSize(13), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Align(style.Center), style.Justify(style.Center))
-		wui.Text(i18n.T("子模块是另一个仓库：父仓库只记着它的一次提交，里面的改动在它自己那边看")).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted.Alpha(0.8)), style.Align(style.Center), style.Justify(style.Center))
+		wui.Text(d.Info).Style(style.FontSize(bodyFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Align(style.Center), style.Justify(style.Center))
+		wui.Text(i18n.T("子模块是另一个仓库：父仓库只记着它的一次提交，里面的改动在它自己那边看")).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted.Alpha(0.8)), style.Align(style.Center), style.Justify(style.Center))
 		if r == nil {
 			return
 		}
 		p := d.Change.Path
 		wui.Row().Style(style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
-			wui.Button(i18n.T("添加为仓库…")).Style(style.FontSize(11.5)).Tooltip(i18n.T("把子模块添加为工作区里的仓库，和别的仓库一起看")).OnClick(func() {
+			wui.Button(i18n.T("添加为仓库…")).Style(style.FontSize(noteFont)).Tooltip(i18n.T("把子模块添加为工作区里的仓库，和别的仓库一起看")).OnClick(func() {
 				addSubmoduleRepo(r, p)
 			})
-			wui.Button(i18n.T("在新窗口中打开子模块")).Style(style.FontSize(11.5)).Tooltip(i18n.T("在新窗口里把子模块当工作区打开")).OnClick(func() {
+			wui.Button(i18n.T("在新窗口中打开子模块")).Style(style.FontSize(noteFont)).Tooltip(i18n.T("在新窗口里把子模块当工作区打开")).OnClick(func() {
 				submoduleWindow(r, p)
 			})
 		})

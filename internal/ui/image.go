@@ -174,7 +174,7 @@ func imageBar(actMD app.MDMod, cv *imgCanvas, d *docs.Doc, hex bool) {
 		textButtonOn("100%", i18n.T("按原大小显示"), nil, at(1), then(func() { cv.zoomTo(1, nil, 0, 0) }))
 		rowButton(iconMinus, i18n.T("缩小"), i18n.T("缩小（-，或按住 ⌥ 滚动、双指捏合）"), then(func() { cv.step(false) }))
 		rowButton(iconPlus, i18n.T("放大"), i18n.T("放大（=，或按住 ⌥ 滚动、双指张开）"), then(func() { cv.step(true) }))
-		wui.Text(func() string { return zoomLabel(cv.shown()) }).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, 0, 6))
+		wui.Text(func() string { return zoomLabel(cv.shown()) }).Style(style.FontSize(capFont), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, 0, 6))
 		wui.Spacer()
 		if hex {
 			when(func() bool { return actMD.CanHex(d) }, func() {
@@ -489,7 +489,7 @@ func imageDiff(actMD app.MDMod, d *docs.Doc) {
 						message(iconImage, i18n.T("没有"), "", t.TextMuted)
 					})
 				})
-				wui.Text(func() string { return side.Get().caption }).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.Padding(4, 10), style.NoShrink(true),
+				wui.Text(func() string { return side.Get().caption }).Style(style.FontSize(capFont), style.TextColor(t.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.Padding(4, 10), style.NoShrink(true),
 					style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0))
 			})
 		}

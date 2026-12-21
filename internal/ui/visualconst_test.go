@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -139,42 +140,30 @@ func onBase(e ast.Expr) bool {
 	}
 }
 
-// namedLits 是已经有常量的字号、圆角：写成字面量就报，该用哪个常量看用途。
-// 只管收拢过的这几个值，别的字号、圆角照旧可以写数字。
-var namedLits = map[string]map[string]string{
-	"FontSize": {
-		"12":   "sideSub / barFont / noteFont",
-		"12.5": "bodyFont / sideMono",
-		"14.5": "repoFont()",
-	},
-	"Radius": {
-		"5": "rowRadius / ctlRadius",
-	},
-}
-
-// TestVisualConsts 扫源码：FontSize(12) / FontSize(12.5) / FontSize(14.5) / Radius(5) 不写数字，用 widgets.go、sidebar.go 里的常量。
+// TestVisualConsts 扫源码：字号、圆角只取 widgets.go 里的几档，不写数字（圆角可以写 0，方的）。
 func TestVisualConsts(t *testing.T) {
-	if sideSub != 12 || barFont != 12 || noteFont != 12 || bodyFont != 12.5 || sideMono != 12.5 || repoFontGrove != 14.5 ||
-		rowRadius != 5 || ctlRadius != 5 {
-		t.Error("字号、圆角常量的值变了：改外观的话把这个测试和 namedLits 一起改")
+	if fonts := [...]float32{capFont, noteFont, bodyFont, titleFont, headFont}; fonts != [...]float32{11, 12, 13, 14, 20} {
+		t.Errorf("字号的几档变了：%v。改外观的话把这个测试和 docs/architecture/look.md 一起改", fonts)
 	}
+	if radii := [...]float32{0, tinyRadius, ctlRadius, cardRadius, dlgRadius}; !slices.IsSorted(radii[:]) || cardRadius-ctlRadius != 2 {
+		t.Errorf("圆角的几档要一档比一档大，分段控件内缩 2、外面正好大一档：%v", radii)
+	}
+	n := 0
 	scanUI(t, func(fset *token.FileSet, _ *ast.File, call *ast.CallExpr) {
 		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || len(call.Args) != 1 {
+		if !ok || sel.Sel.Name != "FontSize" && sel.Sel.Name != "Radius" {
 			return
 		}
-		vals, ok := namedLits[sel.Sel.Name]
-		if !ok {
-			return
-		}
-		lit, ok := call.Args[0].(*ast.BasicLit)
-		if !ok {
-			return
-		}
-		if use, ok := vals[lit.Value]; ok {
-			t.Errorf("%s：%s(%s) 写了数字，用 %s", fset.Position(lit.Pos()), sel.Sel.Name, lit.Value, use)
+		n++
+		for _, arg := range call.Args {
+			if lit, ok := arg.(*ast.BasicLit); ok && (sel.Sel.Name == "FontSize" || lit.Value != "0") {
+				t.Errorf("%s：%s(%s) 写了数字，用 widgets.go 的几档", fset.Position(lit.Pos()), sel.Sel.Name, lit.Value)
+			}
 		}
 	})
+	if n < 300 {
+		t.Errorf("只扫到 %d 处字号、圆角，扫漏了？", n)
+	}
 }
 
 // TestColorsAreSet 扫源码：颜色用 style.RGB / RGBA / Hex 造，不写 style.Color{R: …}。mygo 的 Color 另外记着"设置过没有"，

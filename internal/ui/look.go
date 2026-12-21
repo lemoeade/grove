@@ -187,20 +187,15 @@ func vsCodeTheme(ct *ged.Theme, t *wui.Theme) {
 	}
 }
 
-// 侧栏的字号和行高跟着风格：Grove 正文 14、仓库名 14.5、文件树一行 24；VS Code 风格照它的 13 号字、22 高的行，
-// 仓库名和正文一样 13（VS Code 的列表、源代码管理的仓库行都是 13）；右栏历史一个提交一行 30，VS Code 风格照源代码管理图的 22。
+// 侧栏的字号和行高跟着风格：Grove 正文 14、文件树一行 24；VS Code 风格照它的 13 号字、22 高的行；
+// 右栏历史一个提交一行 30，VS Code 风格照源代码管理图的 22。
 const (
-	sideFontGrove, sideFontVS = 14, 13
-	repoFontGrove, repoFontVS = 14.5, 13
-	treeRowGrove, treeRowVS   = 24, 22
-	histRowGrove, histRowVS   = 30, 22
+	treeRowGrove, treeRowVS = 24, 22
+	histRowGrove, histRowVS = 30, 22
 )
 
-// sideFont 是侧栏正文（文件名、仓库名、变更、结果）的字号。
-func sideFont() float32 { return lookSize(sideFontGrove, sideFontVS) }
-
-// repoFont 是 Git 栏仓库段头、右栏历史头部的仓库名的字号。
-func repoFont() float32 { return lookSize(repoFontGrove, repoFontVS) }
+// sideFont 是侧栏正文（文件名、仓库名、变更、结果）和右栏历史头部仓库名的字号。
+func sideFont() float32 { return lookSize(titleFont, bodyFont) }
 
 // treeRowH 是文件树目录 / 文件行的高（上下各 3 再凑成整数，行和吸顶层都按它对齐）。
 func treeRowH() float32 { return lookSize(treeRowGrove, treeRowVS) }
@@ -218,5 +213,5 @@ func histRowH() float32 { return lookSize(histRowGrove, histRowVS) }
 // sidePadX 是侧栏列表左右留的：Grove 内缩 4（圆角的选中块不贴边），VS Code 风格的行满宽、不留。
 func sidePadX() float32 { return lookSize(4, 0) }
 
-// sideRowRadius 是侧栏列表选中块的圆角：Grove 5，VS Code 风格方的（mygo 的实心选中块看它；淡底的见 listLook）。
-func sideRowRadius() float32 { return lookSize(rowRadius, 0) }
+// sideRowRadius 是侧栏列表选中块的圆角：Grove 是 ctlRadius，VS Code 风格方的（mygo 的实心选中块看它；淡底的见 listLook）。
+func sideRowRadius() float32 { return lookSize(ctlRadius, 0) }

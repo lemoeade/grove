@@ -82,14 +82,14 @@ func edComplRichRow(font wui.Font, r complRow) {
 	if in.Deprecated {
 		name = s.Of(s.TextColor(s.Palette.TextMuted), s.Strikethrough(true))
 	}
-	wui.Text(mark).Style(s.Font(font.Family), s.FontSize(t.FontSize-2), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true), s.Width(16), s.NoShrink(true))
+	wui.Text(mark).Style(s.Font(font.Family), s.FontSize(capFont), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true), s.Width(16), s.NoShrink(true))
 	wui.Text(r.label).Style(s.Font(font.Family), s.FontSize(font.Size), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(edComplLabelMax), name)
 	if in.LabelDetail != "" {
 		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
 	}
 	wui.Spacer()
 	if detail != "" {
-		wui.Text(detail).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
+		wui.Text(detail).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
 	}
 }
 
@@ -98,7 +98,7 @@ func (p *edPopups) buildDoc(in langclient.CompletionInfo) {
 	if in.Detail == "" && in.Doc == "" && !in.Deprecated {
 		return
 	}
-	t, font := theme(), p.w.md.EditorFont()
+	font := p.w.md.EditorFont()
 	panel := edCard().Style(s.Padding(6, 8), s.Gap(6)).Label(i18n.Tf("%s 的文档", in.Server))
 	p.doc.show(panel)
 	panel.Children(func() {
@@ -106,10 +106,10 @@ func (p *edPopups) buildDoc(in langclient.CompletionInfo) {
 			wui.Text(in.Detail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.NoShrink(true), s.MinWidth(0))
 		}
 		if in.Deprecated {
-			wui.Text(i18n.T("已弃用")).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.Warning), s.SingleLine(true), s.NoShrink(true))
+			wui.Text(i18n.T("已弃用")).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Warning), s.SingleLine(true), s.NoShrink(true))
 		}
 		if in.Doc != "" {
-			wui.Text(in.Doc).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), s.NoShrink(true), s.MinWidth(0))
+			wui.Text(in.Doc).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.NoShrink(true), s.MinWidth(0))
 		}
 	})
 }

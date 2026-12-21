@@ -72,7 +72,7 @@ func edSigCard(card wui.Element, font wui.Font, in langclient.SignatureInfo) {
 		wui.Row().Style(style.Gap(8), style.Align(style.Start), style.NoShrink(true)).Children(func() { // 卡片到了最高时不压它，裁下面的文档
 			wui.Spans(sigSpans(font, t, in)).Style(style.Shrink(1), style.MinWidth(0))
 			if n := sigCount(in); n != "" {
-				wui.Text(n).Style(style.FontSize(t.FontSize-1), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
+				wui.Text(n).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.NoShrink(true))
 			}
 		})
 		sigDocs(in)

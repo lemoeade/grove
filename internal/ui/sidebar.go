@@ -58,7 +58,7 @@ func noRepos(wsPath string, hidden []string, actRepos app.ReposMod, actApp execA
 	wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Justify(style.Center), style.Align(style.Center), style.Gap(10), style.Padding(16)).Children(func() {
 		wui.Icon(iconFolder).Style(style.FontSize(iconEmpty), style.TextColor(style.Palette.TextMuted.Alpha(0.6)))
 		if wsPath == "" { // 空工作区：第一次用，或最近的都打不开了
-			wui.Text(i18n.T("没有打开的工作区")).Style(style.FontSize(sideSub), style.TextColor(style.Palette.TextMuted))
+			wui.Text(i18n.T("没有打开的工作区")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
 			wui.Button(i18n.T("打开文件夹…")).Tooltip(app.Tip(i18n.T("打开文件夹"), "file.openFolder")).OnClick(func() {
 				actApp.Exec("file.openFolder")
 			})
@@ -70,7 +70,7 @@ func noRepos(wsPath string, hidden []string, actRepos app.ReposMod, actApp execA
 			})
 			return
 		}
-		wui.Text(i18n.T("列表里没有仓库")).Style(style.FontSize(sideSub), style.TextColor(style.Palette.TextMuted))
+		wui.Text(i18n.T("列表里没有仓库")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
 		wui.Button(i18n.T("添加仓库…")).Tooltip(app.Tip(i18n.T("添加仓库"), "repo.add")).OnClick(func() {
 			actRepos.ChooseRepoDir()
 		})
@@ -85,21 +85,6 @@ func noRepos(wsPath string, hidden []string, actRepos app.ReposMod, actApp execA
 	})
 }
 
-// 侧栏（文件树、Git、搜索、大纲、打开的编辑器）的字号：sideFont() 是正文（文件名、仓库名、变更、结果），
-// sideSub 是次要的（分支、计数、目录、分组标题、说明，还有侧栏和右栏历史的筛选框、搜索框），sideMono 是搜索结果里的等宽代码行。
-// 次要的只比正文小两号，层级还在、又不至于小得费眼（#5：原来是 13 / 10.5–11）。
-const (
-	sideSub  = 12
-	sideMono = 12.5
-)
-
 // sideTitle 是侧栏视图标题（仓库、变更、大纲、打开的编辑器）的字号：VS Code 风格照 VS Code 的视图标题、分栏头 11、半粗，
 // Grove 风格和次要的字一样大。
-func sideTitle() float32 {
-	if vscode() {
-		return sideTitleVS
-	}
-	return sideSub
-}
-
-const sideTitleVS = 11
+func sideTitle() float32 { return lookSize(noteFont, capFont) }

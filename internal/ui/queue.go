@@ -30,7 +30,7 @@ func queueButton(net *app.NetJobs, act app.OpsMod, r *app.Repo) {
 	b.Children(func() {
 		wui.Spinner().Style(s.Width(13), s.Height(13))
 		wui.Show(func() bool { return waiting.Get() > 0 }, func() {
-			wui.Text(func() string { return i18n.Tf("排队 %d", waiting.Get()) }).Style(s.FontSize(10.5), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Margin(0, 0, textNudge, 0))
+			wui.Text(func() string { return i18n.Tf("排队 %d", waiting.Get()) }).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Margin(0, 0, textNudge, 0))
 		})
 	})
 	menuButton(b, func(m menu) { queueMenu(net, act, m, r) })
@@ -84,7 +84,7 @@ func batchStatus(stopBatch func(), batch func() *app.Batch) {
 				text += i18n.Colon() + b.Cur.Name + "…"
 			}
 			return text
-		})).Style(s.FontSize(10.5), s.FontWeight(500), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)) // 不加 Label：读屏读的就是这段进度
+		})).Style(s.FontSize(capFont), s.FontWeight(500), s.TextColor(s.Palette.TextMuted), s.SingleLine(true)) // 不加 Label：读屏读的就是这段进度
 		stop := read(func() string { return i18n.Tf("停止全部%s", label()) })
 		squareButton(iconClose, stop, func() string { return stop.Get() + i18n.T("（正在跑的那个仓库取消，后面的不跑了）") }, tinyToolSize, iconInline, nil, stopBatch)
 	})

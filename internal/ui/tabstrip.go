@@ -75,7 +75,7 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 			return ""
 		})
 		wui.Show(func() bool { return repo.Get() != "" }, func() {
-			wui.Text(repo).Style(style.FontSize(11), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
+			wui.Text(repo).Style(style.FontSize(capFont), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
 		})
 		panelTabText(read(func() string { return d.Title })).Style(look(func() style.Attr {
 			a := style.Italic(!d.Pinned)

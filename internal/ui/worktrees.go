@@ -80,7 +80,7 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	ctxMenu(row.Element(), func(m menu) { p.menus.worktreeMenu(m, r, w) })
 	expanded := read(func() bool { return p.git.WtExpanded(r, w) && !w.Main })
 	viewed := read(func() bool { return app.HistOf(r).At.Path == w.Path }) // 右栏在看它的分支历史
-	wui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 26), s.Gap(6), s.Align(s.Center), s.Radius(6), s.Dynamic(func() s.Attr {
+	wui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 26), s.Gap(6), s.Align(s.Center), s.Radius(ctlRadius), s.Dynamic(func() s.Attr {
 		var a s.Attr
 		switch {
 		case on != nil && on():
@@ -143,7 +143,7 @@ func (p *gitPanel) wtTrailing(r *app.Repo, w app.Worktree, st *wui.Memo[app.WtSt
 		case v.badge != "":
 			pill(v.badge, t.Warning, on).Tooltip(v.tip).Label(v.tip)
 		case v.text != "":
-			wui.Text(v.text).Style(s.FontSize(sideSub), mutedText(on), s.SingleLine(true), s.NoShrink(true), s.FontFeatures("tnum")).Tooltip(v.tip)
+			wui.Text(v.text).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true), s.FontFeatures("tnum")).Tooltip(v.tip)
 		}
 	})
 }
@@ -368,7 +368,7 @@ func wtOldBranchField(actWt app.WtMod, existing *string, r *app.Repo) {
 	dlgField(i18n.T("分支"), "", func() {
 		free := r.WtFreeBranches()
 		if len(free) == 0 {
-			wui.Text(i18n.T("没有空着的本地分支：都在别的工作树里检出了")).Style(s.FontSize(11), s.TextColor(s.Palette.TextMuted))
+			wui.Text(i18n.T("没有空着的本地分支：都在别的工作树里检出了")).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted))
 			return
 		}
 		dlgSelect(bound(func() *string { return existing }, actWt.WtDirFollow), free, i18n.T("分支"), nil)
@@ -432,9 +432,9 @@ func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.Worktr
 		return i18n.T("会删掉这个目录（git worktree remove），被忽略的文件（.env 之类）也在内；分支和提交还在。")
 	}
 	dialogFrame(o, cancel, func() {
-		wui.Text(w.Path).Style(s.Font(mono()), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
+		wui.Text(w.Path).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 		if w.Locked {
-			wui.Text(i18n.T("它锁着：也要再确认一次。")).Style(s.FontSize(11.5), s.TextColor(theme().Warning))
+			wui.Text(i18n.T("它锁着：也要再确认一次。")).Style(s.FontSize(noteFont), s.TextColor(theme().Warning))
 		}
 		if w.Branch != "" {
 			also := bound(func() *bool { return d.Inputs().DeleteBranch }, nil)

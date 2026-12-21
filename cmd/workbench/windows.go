@@ -121,8 +121,8 @@ func (x *auxWindows) showAbout(a *app.App) {
 	x.aboutApp = a
 	x.about = mygo.NewWindow(mygo.WindowOptions{
 		Title:           i18n.T("关于 Grove"),
-		Width:           460,
-		Height:          640,
+		Width:           ui.AboutWidth,
+		Height:          ui.AboutHeight,
 		MinWidth:        400,
 		MinHeight:       420,
 		StateKey:        "about",

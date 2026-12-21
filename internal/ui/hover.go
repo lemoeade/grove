@@ -26,7 +26,7 @@ func tipBody(lsp langclient.Mod, d *docs.Doc, body any) {
 func hoverBody(lsp langclient.Mod, d *docs.Doc, h *langclient.Hover) {
 	t := theme()
 	if h.Doc != "" {
-		wui.Text(h.Doc).Style(s.FontSize(t.FontSize-1), s.TextColor(s.Palette.TextMuted), s.Shrink(1))
+		wui.Text(h.Doc).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Shrink(1))
 	}
 	if h.Loc == "" && h.More == 0 { // 语言服务器给的：没有位置那一行
 		return

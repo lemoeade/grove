@@ -18,7 +18,7 @@ func docBanner[V wui.StringValue](padY float32, bg style.Color, ic *wui.SVG, icC
 	wui.Row().Style(style.Padding(padY, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Background(bg),
 		style.BorderColor(theme().Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconRow), style.TextColor(icCol))
-		wui.Text(msg).Style(style.FontSize(11.5), style.TextColor(msgCol), oneLine(), style.Grow(1))
+		wui.Text(msg).Style(style.FontSize(noteFont), style.TextColor(msgCol), oneLine(), style.Grow(1))
 		if right != nil {
 			right()
 		}
@@ -33,7 +33,7 @@ func warnBanner[V wui.StringValue](msg V, right func()) {
 
 // faintLine 是淡淡的一句（没有底色和边框）。
 func faintLine[V wui.StringValue](msg V) {
-	wui.Text(msg).Style(style.FontSize(11), style.TextColor(theme().TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.Padding(3, 10), style.NoShrink(true))
+	wui.Text(msg).Style(style.FontSize(capFont), style.TextColor(theme().TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.Padding(3, 10), style.NoShrink(true))
 }
 
 // saveBars 是源码和预览都有的两条：磁盘上被改过、编码只读。

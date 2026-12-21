@@ -40,7 +40,6 @@ const (
 	dlgWidth   = 400 // 表单
 	dlgConfirm = 380 // 确认、出错
 	dlgPad     = 16
-	dlgRadius  = 12
 	dlgIconBox = 28
 )
 
@@ -102,7 +101,7 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 // dlgShade 是遮罩的深浅：浅色 .18，深色底本来就暗、压到 .26 才看得出。
 func dlgShade(t *wui.Theme) float32 { return pick[float32](t, 0.18, 0.26) }
 
-// dlgHeader 是对话框的头：图标块（dlgPlain 没有）、标题 13.5 / 600 和说明 11.5 次级色、右端的仓库名。
+// dlgHeader 是对话框的头：图标块（dlgPlain 没有）、标题 bodyFont / 600 和说明 noteFont 次级色、右端的仓库名。
 func dlgHeader(o dialogOpts) {
 	t := theme()
 	wui.Row().Style(style.Gap(10), style.Align(style.Start), style.MinWidth(0)).Children(func() {
@@ -110,14 +109,14 @@ func dlgHeader(o dialogOpts) {
 		top := float32(0)
 		if ic != nil {
 			top = 5 // 一行标题和图标块的中线对齐
-			wui.Box().Style(style.Width(dlgIconBox), style.Height(dlgIconBox), style.Radius(7), style.Background(fg.Alpha(0.12)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+			wui.Box().Style(style.Width(dlgIconBox), style.Height(dlgIconBox), style.Radius(cardRadius), style.Background(fg.Alpha(0.12)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
 				Children(func() {
 					wui.Icon(ic).Style(style.FontSize(iconTool), style.TextColor(fg))
 				})
 		}
 		wui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2), style.Padding(top, 0, 0, 0)).Children(func() {
-			wui.Text(o.Title).Style(style.FontSize(13.5), style.FontWeight(600), style.LineHeight(18.0/13.5), style.MinWidth(0))
-			note := style.Of(style.FontSize(11.5), style.LineHeight(16.0/11.5), style.TextColor(style.Palette.TextMuted), style.MinWidth(0))
+			wui.Text(o.Title).Style(style.FontSize(bodyFont), style.FontWeight(600), style.LineHeight(18.0/bodyFont), style.MinWidth(0))
+			note := style.Of(style.FontSize(noteFont), style.LineHeight(16.0/noteFont), style.TextColor(style.Palette.TextMuted), style.MinWidth(0))
 			switch {
 			case o.LiveNote != nil:
 				wui.Text(read(o.LiveNote)).Style(note)
@@ -126,7 +125,7 @@ func dlgHeader(o dialogOpts) {
 			}
 		})
 		if o.Repo != "" {
-			wui.Text(o.Repo).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.NoShrink(true), style.Padding(3, 0, 0, 0))
+			wui.Text(o.Repo).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.NoShrink(true), style.Padding(3, 0, 0, 0))
 		}
 	})
 }
@@ -146,21 +145,21 @@ func dlgIcon(t *wui.Theme, k dlgKind) (*wui.SVG, style.Color) {
 	return nil, style.Color{}
 }
 
-// dlgHint 是左下角的一条键提示：描边的键胶囊（等宽 10.5）后面一句次级色的字。
+// dlgHint 是左下角的一条键提示：描边的键胶囊（等宽 capFont）后面一句次级色的字。
 // 等宽字里没有 ⏎，退回去的字形只有一半大，所以 ⏎ 用界面字体、大一号（键胶囊一样高）。
 // 参数是键和字交替：("Esc", "取消")；只有一个按钮时 ("Esc", "/", "⏎", "好")，两个键共用后面的字。
 func dlgHint(parts ...string) {
 	wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
 		for i, s := range parts {
 			if i%2 == 1 {
-				wui.Text(s).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), oneLine())
+				wui.Text(s).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), oneLine())
 				continue
 			}
-			k := wui.Text(s).Style(style.TextColor(style.Palette.TextMuted), style.Padding(0, 4), style.Radius(4), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.NoShrink(true))
+			k := wui.Text(s).Style(style.TextColor(style.Palette.TextMuted), style.Padding(0, 4), style.Radius(tinyRadius), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.NoShrink(true))
 			if s == "⏎" {
 				k.Style(style.FontSize(noteFont), style.LineHeight(10.5/noteFont*1.3))
 			} else {
-				k.Style(style.Font(mono()), style.FontSize(10.5))
+				k.Style(style.Font(mono()), style.FontSize(capFont))
 			}
 		}
 	})
@@ -180,7 +179,7 @@ const (
 // focus 的那个是 ⏎ 的默认按钮（确认框里主按钮拿着焦点，Tab 能换到取消）。
 func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn func()) wui.Element {
 	t := theme()
-	b := wui.ButtonBase().Label(label).Style(style.Height(26), style.Padding(0, 12), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+	b := wui.ButtonBase().Label(label).Style(style.Height(26), style.Padding(0, 12), style.Radius(ctlRadius), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
 	base, fg := style.Palette.Surface, style.Palette.Text
 	hover, press := toolFill(t, 0.06).Over(base), toolFill(t, 0.12).Over(base) // 同图标按钮的悬停 / 按下，盖在不透明的底上
 	switch k {
@@ -219,22 +218,22 @@ func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn fun
 	})
 }
 
-// dlgField 是表单里的一项：上面 11.5 次级色的名字，下面 fn 画的输入框，有错时再下面一行红字。
+// dlgField 是表单里的一项：上面 noteFont 次级色的名字，下面 fn 画的输入框，有错时再下面一行红字。
 // 还是 wui.Field（点名字聚焦输入框、红字读给辅助技术），名字的字号颜色由 Field 往下传（输入框 dlgInput 自己定回来）。
 func dlgField[V wui.StringValue](label string, errMsg V, fn func()) {
-	wui.Field(label, fn).Error(errMsg).Style(style.Gap(4), style.MinWidth(0), style.FontSize(11.5), style.TextColor(style.Palette.TextMuted))
+	wui.Field(label, fn).Error(errMsg).Style(style.Gap(4), style.MinWidth(0), style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
 }
 
 // dlgInput 给对话框里的输入框统一的样子：26 高、描边、圆角 6、底是窗口底色（不要灰底）、正文色（不跟 dlgField 的次级色）；
 // 连发的 ⏎ 不算提交。
 func dlgInput(in *wui.TextInputElement) *wui.TextInputElement {
-	in.Style(style.Height(26), style.MinHeight(0), style.Radius(6), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.FontSize(bodyFont), style.TextColor(style.Palette.Text))
+	in.Style(style.Height(26), style.MinHeight(0), style.Radius(ctlRadius), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.FontSize(bodyFont), style.TextColor(style.Palette.Text))
 	return skipHeldReturn(in)
 }
 
 // dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，一行放不下截断。
 func dlgCommand[V wui.StringValue](s V) {
-	wui.Text(s).Style(style.Font(mono()), style.FontSize(11), style.TextColor(style.Palette.TextMuted), style.Background(style.Palette.Text.Alpha(0.05)), style.Radius(6), style.Padding(5, 8), oneLine()).Tooltip(s)
+	wui.Text(s).Style(style.Font(mono()), style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Background(style.Palette.Text.Alpha(0.05)), style.Radius(ctlRadius), style.Padding(5, 8), oneLine()).Tooltip(s)
 }
 
 // dialogOpen 是一个开着的对话框的 open：它在应用的栈里（Dialogs）才建，所以一开始就是真；Esc、点遮罩把它置假时跑

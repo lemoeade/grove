@@ -28,7 +28,7 @@ func agentMark(kind func() app.AgentKind) { remake(kind, agentGlyph) }
 func agentGlyph(k app.AgentKind) {
 	switch k {
 	case app.AgentWaiting:
-		wui.Box().Style(s.Width(7), s.Height(7), s.Radius(999), s.NoShrink(true), s.Background(agentWaitColor(theme()))).
+		wui.Box().Style(s.Width(7), s.Height(7), s.Radius(pillRadius), s.NoShrink(true), s.Background(agentWaitColor(theme()))).
 			Label(i18n.T("agent 在等你")).Tooltip(i18n.T("agent 在等你"))
 	case app.AgentRunning:
 		turn := wui.Loop(1600*time.Millisecond, wui.Linear)

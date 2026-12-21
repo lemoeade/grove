@@ -301,7 +301,7 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 	switch kind {
 	case git.Conflict:
 		p.groupHeader(el, cr, func() int { return r.Status.Conflicts }, func() {
-			wui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(kindColor(theme(), kind)), s.NoShrink(true))
+			wui.Box().Style(s.Width(6), s.Height(6), s.Radius(pillRadius), s.Background(kindColor(theme(), kind)), s.NoShrink(true))
 		}, func() {
 			remake(func() git.Ongoing { return r.Extra.Ongoing }, func(op git.Ongoing) {
 				if op != git.NoOp {
@@ -358,8 +358,8 @@ func foldHeader(el wui.Element, title string, count func() int, open func() bool
 		if mark != nil {
 			mark()
 		}
-		wui.Text(title).Style(s.FontSize(sideSub), s.FontWeight(600), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true))
-		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(sideSub), s.TextColor(muted.Alpha(0.7)), oneLine(), s.Shrink(1))
+		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(noteFont), s.TextColor(muted.Alpha(0.7)), oneLine(), s.Shrink(1))
 		wui.Spacer()
 		if actions != nil {
 			actions()
@@ -478,12 +478,12 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 		chevron(iconRow, open, ch.Path, mutedText(on), toggle)
 		wui.Row().Style(s.Padding(0, 0, 0, 2), s.Gap(8), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
 			col := codeColor(theme(), ch.Code)
-			wui.Box().Style(s.Width(18), s.Height(18), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), chipBack(on, col.Alpha(0.15))).Children(func() {
+			wui.Box().Style(s.Width(18), s.Height(18), s.Radius(tinyRadius), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), chipBack(on, col.Alpha(0.15))).Children(func() {
 				wui.Icon(iconFolder).Style(s.FontSize(iconInline), onAccentText(on, col))
 			})
 			pathLabel(ch, on, sideFont())
 			hotActions(hot, func() { p.stageActions(cr) }, func() { // 删除 · 暂存，都是整个目录
-				wui.Text(read(func() string { return dirCount(r, ch.Path) })).Style(s.FontSize(sideSub), mutedText(on), s.SingleLine(true), s.NoShrink(true))
+				wui.Text(read(func() string { return dirCount(r, ch.Path) })).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 			})
 		})
 	})
@@ -512,6 +512,6 @@ func noteRow(cr app.ChangeRow, on func() bool) {
 		left = 44
 	}
 	wui.Row().Style(s.Padding(4, 8, 6, left)).Children(func() {
-		wui.Text(cr.Title).Style(s.FontSize(sideSub), onAccentText(on, color), s.MinWidth(0))
+		wui.Text(cr.Title).Style(s.FontSize(noteFont), onAccentText(on, color), s.MinWidth(0))
 	})
 }

@@ -35,7 +35,7 @@ func (b *bottomPanel) problemsHeader() {
 		return ""
 	})
 	wui.Show(func() bool { return running.Get() != "" }, func() {
-		wui.Text(running).Style(style.FontSize(11), style.TextColor(style.Palette.TextMuted), oneLine(), style.Shrink(1), style.Margin(0, 6, 0, 0))
+		wui.Text(running).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Shrink(1), style.Margin(0, 6, 0, 0))
 	})
 	toolButton(iconRefresh, app.Tip(i18n.T("重新检查当前文件"), "lint.run"), func() bool {
 		cur := b.ed.CurrentDoc()
@@ -108,10 +108,10 @@ func problemRows(set *workspace.Settings, ws *wsView, sel func() *int, actProbs 
 		lk.row(r, func() {
 			wui.Row().Style(style.Padding(3, 8), style.Gap(8), style.Align(style.Center)).Children(func() {
 				wui.Icon(ic).Style(style.FontSize(iconRow), onAccentText(on, col), style.NoShrink(true))
-				wui.Text(it.place).Style(style.FontSize(11), muted, oneLine(), style.NoShrink(true), style.MaxWidth(360))
+				wui.Text(it.place).Style(style.FontSize(capFont), muted, oneLine(), style.NoShrink(true), style.MaxWidth(360))
 				wui.Text(q.Msg).Style(style.FontSize(noteFont), onAccentText(on, t.Text), oneLine(), style.Grow(1), style.Basis(0))
 				if q.Source != "" {
-					wui.Text(q.Source).Style(style.FontSize(10.5), muted, style.SingleLine(true), style.NoShrink(true))
+					wui.Text(q.Source).Style(style.FontSize(capFont), muted, style.SingleLine(true), style.NoShrink(true))
 				}
 			})
 		})
@@ -161,7 +161,7 @@ func problemStatus(exec func(id string), problemList func() (list []problems.Pro
 		wui.Row().Style(style.Gap(3), style.Align(style.Center), style.NoShrink(true), style.Hover(style.Opacity(0.8))).
 			Label(i18n.Tn("%d 个问题", n)).Tooltip(app.Tip(i18n.Tn("%d 个问题 · 点开问题面板", n), "view.problems")).Children(func() {
 			wui.Icon(iconAlert).Style(style.FontSize(iconInline), style.TextColor(col))
-			wui.Text(strconv.Itoa(n)).Style(style.FontSize(10.5), style.FontWeight(500), style.TextColor(col), style.SingleLine(true))
+			wui.Text(strconv.Itoa(n)).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(col), style.SingleLine(true))
 		}).OnClick(func() { exec("view.problems") })
 	})
 }

@@ -24,7 +24,7 @@ func scrollStrip(st *wui.ScrollState, grow bool, fn func()) {
 			return min(w, max(w*w/(w+st.MaxX()), 24))
 		}
 		wui.Show(func() bool { return hover.Get() && st.MaxX() > 0 && width.Get().Width > 0 }, func() {
-			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Bottom(0), s.Height(2), s.Radius(1), s.Background(theme().TextMuted.Alpha(0.45)), s.Width(thumb), s.Left(func() float32 {
+			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Bottom(0), s.Height(2), s.Radius(pillRadius), s.Background(theme().TextMuted.Alpha(0.45)), s.Width(thumb), s.Left(func() float32 {
 				return max(0, (width.Get().Width-thumb())*min(st.X()/max(st.MaxX(), 1), 1))
 			}))
 		})
@@ -93,6 +93,6 @@ func dropMark(at *wui.Signal[dropAt]) {
 		case dropRight:
 			side = s.Right(0)
 		}
-		wui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(1), s.Background(s.Palette.Accent), side)
+		wui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(pillRadius), s.Background(s.Palette.Accent), side)
 	})
 }

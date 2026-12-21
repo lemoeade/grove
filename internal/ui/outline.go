@@ -128,7 +128,7 @@ func outlineView(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod) {
 	wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 		wui.Row().Style(s.Padding(0, 8, 2, 14), s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.MinHeight(24)).Children(func() {
 			wui.Text(i18n.T("大纲")).Style(s.FontSize(sideTitle()), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-			wui.Text(func() string { return now.Get().title }).Style(s.FontSize(sideSub), s.TextColor(s.Palette.TextMuted.Alpha(0.8)), oneLine(), s.Grow(1))
+			wui.Text(func() string { return now.Get().title }).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted.Alpha(0.8)), oneLine(), s.Grow(1))
 			wui.Show(func() bool { t := tree(); return t != nil && len(t.Kids) > 0 }, func() {
 				iconButton(iconExpandAll, i18n.T("展开所有符号"), func() {
 					w := now.Peek()
@@ -208,7 +208,7 @@ func outlineTree(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod, d 
 	}).Expanded(st.open).Select(st.sel).RowLabel(func(k string) string { return symbolLabel(&cur.Flat[cur.ByKey[k]]) }).OnActivate(func(k string) { jump(k, true) })
 	lookList(lk, list.ListElement, true).Style(s.Grow(1), s.MinHeight(0), s.PaddingX(sidePadX()), s.PaddingY(2))
 	wui.Show(func() bool { return get().More != "" }, func() {
-		wui.Text(func() string { return get().More }).Style(s.FontSize(sideSub), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12), s.NoShrink(true))
+		wui.Text(func() string { return get().More }).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12), s.NoShrink(true))
 	})
 
 	following := false
@@ -252,10 +252,10 @@ func outlineRow(f *wui.Memo[symbolVM], on func() bool) {
 	t := theme()
 	glyph := func() s.Attr { return onAccentText(on, symbolColor(t, f.Get().kind, t.TextMuted)) } // 种类的小字是次级色，VS Code 风格按种类上色
 	wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Grow(1)).Children(func() {
-		wui.Text(func() string { return symbolGlyph(f.Get().kind) }).Style(s.FontSize(sideSub), s.FontWeight(600), s.Dynamic(glyph), s.Width(13), s.NoShrink(true))
+		wui.Text(func() string { return symbolGlyph(f.Get().kind) }).Style(s.FontSize(noteFont), s.FontWeight(600), s.Dynamic(glyph), s.Width(13), s.NoShrink(true))
 		wui.Text(func() string { return f.Get().name }).Style(s.FontSize(sideFont()), onAccentText(on, t.Text), oneLine())
 		wui.Show(func() bool { return f.Get().detail != "" }, func() {
-			wui.Text(func() string { return f.Get().detail }).Style(s.FontSize(sideSub), mutedText(on), oneLine())
+			wui.Text(func() string { return f.Get().detail }).Style(s.FontSize(noteFont), mutedText(on), oneLine())
 		})
 	})
 }

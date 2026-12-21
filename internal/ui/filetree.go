@@ -65,7 +65,7 @@ func (t *fileTree) treeFilter() {
 	wui.Box().Style(style.Padding(6, 8, 0, 8), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		wui.SearchField(bound(t.tree.FilterInput, func() { t.tree.SetFilter(*t.tree.FilterInput()) })).Placeholder(i18n.T("搜索")).OnSubmit(t.tree.OpenFirstMatch).Label(i18n.T("筛选文件")).
 			Tooltip(app.Tip(i18n.T("按名字筛选所有仓库的文件；跨仓库模糊找文件用快速打开"), "file.quickOpen")).
-			Style(style.FontSize(sideSub), style.Width(style.Fill))
+			Style(style.FontSize(noteFont), style.Width(style.Fill))
 	})
 }
 
@@ -140,7 +140,7 @@ func (t *fileTree) view() {
 		t.listView(items)
 	})
 	when(t.tree.TreeTruncated, func() {
-		wui.Text(i18n.Tf("匹配太多，只显示前 %d 个", files.FilterCap)).Style(style.FontSize(sideSub), style.TextColor(style.Palette.TextMuted), style.Padding(4, 12), style.NoShrink(true))
+		wui.Text(i18n.Tf("匹配太多，只显示前 %d 个", files.FilterCap)).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), style.Padding(4, 12), style.NoShrink(true))
 	})
 }
 

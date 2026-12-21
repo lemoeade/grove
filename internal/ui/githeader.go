@@ -67,7 +67,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 			chevron(iconRow, func() bool { return p.git.GitOpen(r) }, r.Name, s.TextColor(t.TextMuted), func() { p.git.ToggleGitRepo(r) })
 			repoDot(p.wsp, r, nil)
 		})
-		wui.Text(r.Name).Style(s.FontSize(repoFont()), s.FontWeight(600), oneLine(), s.Shrink(1), s.TextColor(func() s.Color {
+		wui.Text(r.Name).Style(s.FontSize(sideFont()), s.FontWeight(600), oneLine(), s.Shrink(1), s.TextColor(func() s.Color {
 			switch h := h.Get(); {
 			case h.plain:
 				return t.TextMuted
@@ -100,9 +100,9 @@ func (p *gitPanel) headBranch(r *app.Repo) {
 	t := theme()
 	tip := i18n.Tf("切换 %s 的分支", r.Name)
 	b := wui.ButtonBase().Label(tip).Tooltip(tip).Style(s.Gap(3), s.Align(s.Center), s.MinWidth(iconInline), s.Shrink(1000), s.Padding(1, 3), s.Margin(0, -3),
-		s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(toolFill(t, 0.08)))).Children(func() {
+		s.Radius(ctlRadius), s.Cursor(s.CursorPointer), s.Hover(s.Background(toolFill(t, 0.08)))).Children(func() {
 		wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted), s.NoShrink(true))
-		wui.Text(read(func() string { return r.Status.Branch })).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), oneLine())
+		wui.Text(read(func() string { return r.Status.Branch })).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), oneLine())
 	})
 	menuButton(b, func(m menu) { p.menus.branchMenu(m, r) })
 }
@@ -117,7 +117,7 @@ func headCount(ic *wui.SVG, tip string, n func() int) {
 		tip := i18n.Tf(tip, strconv.Itoa(n))
 		wui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Tooltip(tip).Label(tip).Children(func() {
 			wui.Icon(ic).Style(s.FontSize(iconInline), s.TextColor(muted))
-			wui.Text(strconv.Itoa(n)).Style(s.FontSize(sideSub), s.TextColor(muted), s.SingleLine(true))
+			wui.Text(strconv.Itoa(n)).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
 		})
 	})
 }
@@ -155,7 +155,7 @@ func headStatus(r *app.Repo, open func() bool) {
 		case st.err != "":
 			pill("!", t.Danger, nil).Tooltip(st.err)
 		case st.plain:
-			wui.Text(i18n.T("不是 Git 仓库")).Style(s.FontSize(sideSub), s.TextColor(t.TextMuted), s.SingleLine(true))
+			wui.Text(i18n.T("不是 Git 仓库")).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true))
 		case st.clean: // 一个绿色圈中勾，不写字
 			wui.Icon(iconCheck).Style(s.FontSize(iconTool), s.TextColor(t.Success), s.NoShrink(true)).
 				Label(i18n.T("工作区干净")).Tooltip(i18n.T("工作区干净"))
@@ -183,7 +183,7 @@ func (p *gitPanel) headSync(r *app.Repo) {
 		return strings.Join(parts, " ")
 	}
 	wui.Show(func() bool { return upDown() != "" }, func() {
-		wui.Text(upDown).Style(s.FontSize(sideSub), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true), s.FontFeatures("tnum")).
+		wui.Text(upDown).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true), s.FontFeatures("tnum")).
 			Tooltip(i18n.T("和上游比：↓ 落后、↑ 领先"))
 	})
 	syncButton(iconPull, i18n.Tf("拉取 %s", r.Name), func() string { return sync.Get().pullTip }, func() bool { return sync.Get().pullOff }, func() bool { return sync.Get().pulling }, func() {
@@ -222,7 +222,7 @@ func syncButton(ic *wui.SVG, label string, tip func() string, off, busy func() b
 func (p *gitPanel) ongoingRow(r *app.Repo) {
 	t := theme()
 	const indent = iconRow + 6
-	sub := s.Of(s.FontSize(sideSub), s.TextColor(t.TextMuted))
+	sub := s.Of(s.FontSize(noteFont), s.TextColor(t.TextMuted))
 	wui.Column().Style(s.Padding(6, 10), s.Gap(4), s.Background(t.Warning.Alpha(0.12)), s.BorderWidth(1, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
 		wui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(t.Warning))
@@ -271,7 +271,7 @@ func bannerButton(label, tip string, why func() string, primary bool, fn func())
 		why = func() string { return "" }
 	}
 	no := read(why)
-	b := wui.ButtonBase().Label(label).Style(s.Height(22), s.Padding(0, 10), s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
+	b := wui.ButtonBase().Label(label).Style(s.Height(22), s.Padding(0, 10), s.Radius(ctlRadius), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		switch {
 		case no.Get() != "":
 			return s.Of(s.TextColor(t.TextMuted.Alpha(0.7)), s.Background(toolFill(t, 0.05)))
@@ -294,6 +294,6 @@ func bannerButton(label, tip string, why func() string, primary bool, fn func())
 			fn()
 		}
 	}).Children(func() {
-		wui.Text(label).Style(s.FontSize(11.5), s.FontWeight(500), s.SingleLine(true))
+		wui.Text(label).Style(s.FontSize(noteFont), s.FontWeight(500), s.SingleLine(true))
 	})
 }
