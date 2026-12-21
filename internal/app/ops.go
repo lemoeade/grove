@@ -232,13 +232,13 @@ func (om OpsMod) Discard(r *Repo, ch git.Change) {
 			}
 		})
 	case discardClean, discardAdded:
-		args := []string{"clean", "-fdq"}
-		if way == discardAdded {
-			args = []string{"rm", "-fq"} // git clean 不管暂存区里有名字的
-		}
 		om.a.AskDanger(i18n.Tf("删除未跟踪的 %s？", ch.Path), i18n.T("它还没进过 Git，删了就找不回来。"), i18n.T("删除"), func() {
 			om.a.Git().markGitAfter(r, []string{ch.Path})
-			om.RunOp(r, i18n.T("删除"), onPaths([]string{ch.Path}, args...)...)
+			if way == discardAdded {
+				om.restore(r, nil, []string{ch.Path}) // git clean 不管暂存区里有名字的
+			} else {
+				om.clean(r, []string{ch.Path})
+			}
 		})
 	}
 }
@@ -250,6 +250,25 @@ func (om OpsMod) restore(r *Repo, paths, added []string) {
 	}
 	if len(added) > 0 {
 		om.enqueue(r, pathOp(i18n.T("删除"), added, "rm", "-fq"))
+	}
+}
+
+// clean 删掉未跟踪的 paths（git clean）。里面有别的 Git 仓库时 git 跳过它、一声不吭地算成功：删完看一眼，还列着的说出来。
+// 不用 -ff 连它一起删：里面可能有只在这里的提交。
+func (om OpsMod) clean(r *Repo, paths []string) {
+	for _, ps := range git.ArgBatches(paths) { // git clean 不认 --pathspec-from-file
+		args := onPaths(ps, "clean", "-fdq")
+		om.enqueue(r, &Op{Label: i18n.T("删除"), Cmd: opCmdLine(args), Args: args, Rest: func(ctx context.Context, root string) ([]string, error) {
+			left, err := git.Listed(ctx, root, ps)
+			if err != nil {
+				return nil, err
+			}
+			left = slices.DeleteFunc(left, func(p string) bool { return !strings.HasSuffix(p, "/") }) // 仓库列成 "名字/"，文件是刚又写出来的
+			if len(left) > 0 {
+				return nil, humanErr(i18n.Tf("%s 是单独的 Git 仓库，没有删：里面可能有只在这里的提交。要删就在文件树里把它移到废纸篓。", i18n.List(left)))
+			}
+			return nil, nil
+		}})
 	}
 }
 

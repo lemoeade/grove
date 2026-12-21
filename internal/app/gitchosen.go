@@ -306,9 +306,7 @@ func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 			if ps := subs[r]; len(ps) > 0 {
 				gm.a.Ops().RunOp(r, i18n.T("更新子模块"), onPaths(ps, "submodule", "update")...)
 			}
-			for _, ps := range git.ArgBatches(clean[r]) { // git clean 不认 --pathspec-from-file
-				gm.a.Ops().RunOp(r, i18n.T("删除"), onPaths(ps, "clean", "-fdq")...)
-			}
+			gm.a.Ops().clean(r, clean[r])
 		}
 	})
 }

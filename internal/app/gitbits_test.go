@@ -527,6 +527,44 @@ func TestDiscardChosen(t *testing.T) {
 	}
 }
 
+// 未跟踪的里面有单独的 Git 仓库：git clean 跳过它、照样算成功，得说出来；别的文件照删。
+func TestDiscardNestedRepo(t *testing.T) {
+	repo := testutil.NewRepo(t, "outer")
+	repo.Write("a.txt", "一\n")
+	repo.Commit("first")
+	inner := func(rel string) {
+		repo.Write(rel+"/f.txt", "里面的\n")
+		repo.Git("init", "-q", rel)
+	}
+	inner("lone")
+	inner("pkg/dep")
+	repo.Write("pkg/x.txt", "跟着删的\n")
+	a, r, wait := dailyApp(t, repo)
+	rows := slices.DeleteFunc(slices.Clone(a.Git().GitRows()), func(cr ChangeRow) bool { return cr.Kind != RowChange })
+	if len(rows) != 2 {
+		t.Fatalf("该有两项：%+v", rows)
+	}
+	kept := func(what, names string) {
+		t.Helper()
+		a.Win().Accept()
+		wait(what, idle(r))
+		if al := a.Win().Alerting(); al == nil || !strings.Contains(a.Win().AlertShown().Msg, names+" 是单独的 Git 仓库") {
+			t.Fatalf("%s：没说 %s 没删：%+v", what, names, al)
+		}
+		a.Win().Dismiss(a.Win().Alerting())
+	}
+	a.Git().DiscardRows(rows[:1])
+	kept("删一个", "lone/")
+	a.Git().DiscardRows(rows)
+	kept("一起删", "lone/、pkg/dep/")
+	for _, f := range []string{"lone/f.txt", "pkg/dep/f.txt"} {
+		mustRead(t, filepath.Join(repo.Root, f))
+	}
+	if _, err := os.Stat(filepath.Join(repo.Root, "pkg/x.txt")); !os.IsNotExist(err) {
+		t.Errorf("pkg/x.txt 还在：%v", err)
+	}
+}
+
 // 多选回车：都开成固定的 Diff（多于 OpenAsk 个先问），之后多选还在。
 func TestOpenDiffsChosen(t *testing.T) {
 	a, wait, alpha, _, _, roots := threeApp(t)
