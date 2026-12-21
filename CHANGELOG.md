@@ -335,6 +335,27 @@ What changed in each version, newest first.
   open a second window on the same files.
 - A side preview that switches to another Markdown file stays reachable with Back and keeps its position in the ⌃Tab
   order; it used to drop out of both.
+- Saving in an editable diff formats the file when Format on save is on and the language's formatter is `lsp`, also when
+  the file has no tab of its own. It used to be saved unformatted with "Go is set to format with a language server, but
+  no language server is on".
+- Hovering a name shows its current declaration after the file that declares it was changed, or after the language
+  server finished indexing. An answer was remembered until the hovered file itself was edited, so changing a function's
+  signature or comment in one tab kept showing the old one at its calls in other tabs.
+- Search: a match dismissed from the results stays dismissed when lines are added or removed above it in the file. The
+  dismissal used to stay at the old line, so it landed on a neighbouring match, and Replace All then changed the
+  match that had been excluded and skipped the other one.
+- Search: a dismissed match on the same line as a replaced one is still dismissed after Undo Last Replace; it used to
+  come back into the results, and the next Replace All changed it. In files that use a lone CR as the line ending,
+  dismissed matches also stay dismissed after replacing others in the file.
+- Search: a file that changes while the search is still running is read again when it finishes. Its old matches used to
+  stay in the results until the file changed once more.
+- Search: Whole Word with a regular expression finds every alternative. `id|ids` used to skip each `ids`, because the
+  shorter `id` matched first and isn't a whole word there; only writing `ids|id` found both.
+- Hovering a name declared in a file that isn't open shows the declaration and its comment correctly when that file is
+  not in UTF-8 (GBK, Shift_JIS, UTF-16) or uses a lone CR as the line ending. The comment used to be unreadable, or
+  only the name was shown.
+- ↓ in the search box goes back to the text you typed when another window cleared the recent searches while you were
+  stepping through them with ↑. It used to do nothing.
 
 ## v0.6.1 — 2026-12-06
 
