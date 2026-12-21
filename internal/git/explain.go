@@ -14,6 +14,8 @@ var explains = []struct {
 	text string
 }{
 	{regexp.MustCompile(`\(stale info\)`), "远程分支在上次抓取之后又变了：先抓取，看一眼再试。"}, // --force-with-lease 没对上
+	{regexp.MustCompile(`! \[rejected\].*\(already exists\)`), "远程已经有同名的标签，指着别的提交：换个名字，或者先删掉远程的那个再推送。"},
+	{regexp.MustCompile(`\(would clobber existing tag\)`), "有标签和远程的同名、指着别的提交，留着本地的没动：要用远程的，先删掉本地那个再抓取。"},
 	{regexp.MustCompile(`fetch first|non-fast-forward|! \[rejected\]`), "远程有本地没有的提交：先拉取（或变基到远程）再推送。"},
 	{regexp.MustCompile(`Authentication failed for|could not read Username|could not read Password|Invalid username or (?:token|password)`),
 		"凭据没给或不对；HTTPS 远程要的是访问令牌，不是网站密码。"},
