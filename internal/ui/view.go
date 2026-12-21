@@ -130,6 +130,7 @@ func root(a *app.App) {
 	altKeys := func(k wui.KeyEvent) bool {
 		return k.Mods&wui.Alt != 0 && k.Mods&(wui.Super|wui.Ctrl) == 0 && a.RunKey(k.Mods, k.Key)
 	}
+	keyboardBack(a.W, a.Ed(), a.Win())
 	mn := &ctxMenus{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), md: a.MD(), ops: a.Ops(), palette: a.Palette(),
 		repos: a.Repos(), search: a.Search(), space: a.Space(), term: a.Term(), tree: a.Tree(), focus: a.Win(), wt: a.Wt()}
 	wui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).OnKey(altKeys).Children(func() {
@@ -148,6 +149,35 @@ func root(a *app.App) {
 		statusBar(a)
 	})
 	dialogs(a)
+}
+
+// panels 是窗口里开着哪些面板；built 分开第一次（Watch 建的时候先跑一遍，之前的是零值）和后来变了。
+type panels struct{ built, side, right, bottom, maxed, dockRight bool }
+
+// keyboardBack 在收起的那块面板（⌘B、⌥⌘B、⌘J、最大化底栏盖掉编辑器…）带走键盘时把它交出去：给编辑器，底栏最大化着时给终端。
+// 不交的话焦点哪也不在，接着打的字没人收。要在画面板的 when 之前登记：Watch 按登记的先后跑，这时面板还在、问得出键盘在不在。
+func keyboardBack(win *app.Window, ed app.EdMod, focus app.WinMod) {
+	h := hook()
+	wui.Watch(read(func() panels {
+		lay := win.Layout()
+		return panels{true, lay.Sidebar, lay.RightBar, lay.BottomBar, focus.BottomMaxed(), win.Shared.Settings.TermDock == "right"}
+	}).Get, func(_, was panels) {
+		if !was.built || !h.c.Root().FocusWithin() {
+			return
+		}
+		h.c.Post(func() {
+			if h.c.Root().FocusWithin() || h.c.FocusInOverlay() || focus.Focusing().To != app.FocusNone {
+				return
+			}
+			switch {
+			case focus.BottomMaxed() && win.BottomTab == app.BottomTerminal:
+				focus.RequestFocus(app.FocusTerminal)
+			case !focus.BottomMaxed() && ed.CurrentDoc() != nil:
+				focus.RequestFocus(app.FocusEditor)
+			}
+			h.changed()
+		})
+	})
 }
 
 // fitWindow 照窗口大小收开着的面板，记下各个拖条现在最多能拖到多大（fitPanels）。

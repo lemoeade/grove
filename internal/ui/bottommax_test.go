@@ -210,3 +210,66 @@ func TestBottomMaximize(t *testing.T) {
 		}
 	}
 }
+
+// 收起键盘所在的面板（⌘J 终端、⌘B 文件树、⌥⌘B 历史的搜索框、最大化底栏盖掉编辑器），键盘不能跟着没了：给编辑器，最大化着时给终端
+// （以前焦点哪也不在，接着打的字没人收）。键盘在别处时开关面板不动它。
+func TestKeyboardBackFromPanels(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	file := a.Ed().OpenFile(r, "a.txt", true)
+	wait("读文件", func() bool { return !uitest.Loading(file) })
+	settle := func() {
+		for range 4 {
+			tt.Frame()
+		}
+	}
+	// where 说键盘在哪：打一个字看进没进文件
+	where := func() string {
+		if a.Term().TermHasFocus() {
+			return "终端"
+		}
+		if a.Tree().TreeHasFocus() {
+			return "文件树"
+		}
+		was := uitest.Buf(file).String()
+		tt.Type("x")
+		tt.Frame()
+		if uitest.Buf(file).String() != was {
+			return "编辑器"
+		}
+		return "没了或在输入框里"
+	}
+	step := func(what string, mods wui.Modifiers, key wui.Key, want string) {
+		t.Helper()
+		tt.Key(mods, key)
+		settle()
+		if got := where(); got != want {
+			t.Fatalf("%s：键盘在%s，应在%s", what, got, want)
+		}
+	}
+	files := func() { a.Win().RequestFocus(app.FocusFiles); settle() }
+
+	uitest.SetSidebarMode(a, "files")
+	readyPane(t, a, tt)
+	step("终端里 ⌘J", wui.Cmd, wui.KeyJ, "编辑器")
+	files()
+	step("文件树里 ⌘J（打开）", wui.Cmd, wui.KeyJ, "文件树")
+	step("文件树里 ⌘J（收起）", wui.Cmd, wui.KeyJ, "文件树")
+	step("文件树里 ⌘B", wui.Cmd, wui.KeyB, "编辑器")
+	step("编辑器里 ⌘B（打开）", wui.Cmd, wui.KeyB, "编辑器")
+	step("编辑器里 ⇧⌘J", wui.Cmd|wui.Shift, wui.KeyJ, "终端")
+	step("最大化着 ⌘J", wui.Cmd, wui.KeyJ, "编辑器")
+
+	uitest.SetRightBar(a, true)
+	settle()
+	if err := tt.Click("搜索历史"); err != nil { // 展开搜索框，键盘给它
+		t.Fatal(err)
+	}
+	settle()
+	if got := where(); got == "编辑器" {
+		t.Fatal("历史的搜索框没拿到键盘")
+	}
+	step("历史的搜索框里 ⌥⌘B", wui.Cmd|wui.Alt, wui.KeyB, "编辑器")
+}
