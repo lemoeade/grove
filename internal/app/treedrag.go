@@ -387,6 +387,11 @@ func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 		return copied{done, isDir}, err
 	}, func(c copied, err error) {
 		done, isDir := c.done, c.isDir
+		if !r.Plain { // 从访达拖来的名字常是拆开写的 é：照 git 报的记，不然树里列两份
+			for i, rel := range done {
+				done[i] = files.GitName(rel)
+			}
+		}
 		if FilesOf(r).Extra == nil {
 			FilesOf(r).Extra = map[string]bool{}
 		}

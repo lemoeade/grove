@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/watch"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -386,4 +388,69 @@ func TestTreeDecomposedNames(t *testing.T) {
 		t.Errorf("OpenLink 另开了 %+q", a.Ed().CurrentDoc().Rel)
 	}
 	wait("读完", func() bool { return !d.Loading })
+}
+
+// 拆开写的目录（磁盘上）里有空目录、从访达拖来的文件名是拆开写的：从磁盘读来的名字和 git 报的合起来的是同一个，
+// 树里只有一份。大仓库的空目录是展开到哪层读哪层，一样。
+func TestTreeDecomposedOnce(t *testing.T) {
+	const nfd, nfc = "cafe\u0301", "caf\u00e9"
+	if files.GitName(nfd) != nfc {
+		t.Skip("git 在这里照原样报名字")
+	}
+	for _, big := range []bool{false, true} {
+		t.Run(fmt.Sprintf("大仓库=%t", big), func(t *testing.T) {
+			if big {
+				old := files.MaxEmptyScan
+				files.MaxEmptyScan = 0
+				t.Cleanup(func() { files.MaxEmptyScan = old })
+			}
+			r0 := testutil.NewRepo(t, "norm")
+			r0.Write("dir-"+nfd+"/y.txt", "y\n")
+			r0.Commit("初始")
+			os.MkdirAll(filepath.Join(r0.Root, "dir-"+nfd, "empty"), 0o755)
+			a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+			r := a.Ws.Repos[0]
+			a.Repos().RefreshRepo(r, WhyManual)
+			a.Tree().EnsureFiles(r)
+			wait("读文件树", func() bool { return idle(r)() && FilesOf(r).Loaded })
+			TreeOf(r).Expanded = true
+			FilesOf(r).SetOpen("dir-"+nfc, true)
+			wait("找到空目录", func() bool {
+				a.Tree().TreeRows() // 大仓库的画行时才读
+				return FilesOf(r).Dir("dir-"+nfc+"/empty") != nil || FilesOf(r).Dir("dir-"+nfd) != nil
+			})
+
+			if FilesOf(r).Dir("dir-"+nfd) != nil {
+				t.Fatalf("目录列了两份：%v", FilesOf(r).Extra)
+			}
+
+			src := filepath.Join(t.TempDir(), "new-"+nfd+".txt")
+			os.WriteFile(src, []byte("x\n"), 0o644)
+			a.Tree().DropFiles([]string{src}, r, "dir-"+nfc)
+			a.Win().Accept()
+			wait("复制好", func() bool { return idle(r)() && hasFile(r, "dir-"+nfc+"/new-"+nfc+".txt") })
+			if n := len(FilesOf(r).Paths); n != 2 {
+				t.Errorf("复制进来的列了两份：%+q", FilesOf(r).Paths)
+			}
+
+			// 监听到的增量刷新：删掉文件，空了的目录留着
+			os.Remove(filepath.Join(r0.Root, "dir-"+nfd, "y.txt"))
+			os.Remove(filepath.Join(r0.Root, "dir-"+nfd, "new-"+nfd+".txt"))
+			os.Remove(filepath.Join(r0.Root, "dir-"+nfd, "empty"))
+			a.Repos().watchChanged(r, watch.Change{Files: true, Dirs: []string{"dir-" + nfc}})
+			var got []string
+			wait("只剩空了的目录", func() bool {
+				got = nil
+				for _, row := range a.Tree().TreeRows() {
+					if row.Path != "" {
+						got = append(got, row.Path)
+					}
+				}
+				return idle(r)() && !FilesOf(r).Loading && !FilesOf(r).Has("dir-"+nfc+"/y.txt") && len(got) > 0
+			})
+			if len(got) != 1 || got[0] != "dir-"+nfc {
+				t.Errorf("树里是 %+q", got)
+			}
+		})
+	}
 }

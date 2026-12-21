@@ -420,11 +420,20 @@ func emptyDirs(ctx context.Context, root string, nested []string, showIgnored bo
 			skip = slices.DeleteFunc(ig, func(p string) bool { return !strings.HasSuffix(p, "/") })
 		}
 	}
-	dirs := dropNested(files.FindEmptySkip(ctx, root, skip), nested)
+	dirs := dropNested(gitNames(files.FindEmptySkip(ctx, root, skip)), nested)
 	if showIgnored {
 		return dirs
 	}
 	return notIgnored(ctx, root, dirs)
+}
+
+// gitNames 把从磁盘读来的仓库内路径换成 git 报的写法（files.GitName，就地换）：树里已经有合起来写的 dir-é 时，
+// 磁盘上拆开写的那个和它底下的空目录不能再长出一个 dir-é。
+func gitNames(paths []string) []string {
+	for i, p := range paths {
+		paths[i] = files.GitName(p)
+	}
+	return paths
 }
 
 // notIgnored 是 dirs 里没被 .gitignore 忽略的（一个 git check-ignore 进程）；问不了时一个都不要。

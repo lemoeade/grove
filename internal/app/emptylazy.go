@@ -69,8 +69,8 @@ func (tr TreeMod) lazyEmpty(r *Repo) {
 				continue
 			}
 			for _, e := range ents {
-				if e.IsDir() && e.Name() != ".git" && !l.known[e.Name()] { // 符号链接不是 IsDir
-					cands = append(cands, files.JoinPath(l.dir, e.Name()))
+				if name := e.Name(); e.IsDir() && name != ".git" && !l.known[name] && !l.known[files.GitName(name)] { // 符号链接不是 IsDir
+					cands = append(cands, files.JoinPath(l.dir, files.GitName(name)))
 				}
 			}
 		}
