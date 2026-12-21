@@ -118,3 +118,39 @@ func TestAutoSaveSkipsDeletedFile(t *testing.T) {
 		t.Fatalf("⌘S 该重新建：%q", got)
 	}
 }
+
+// 文件连同它的目录一起没了（切到没有这个目录的分支、整个文件夹移到废纸篓）：⌘S 照样重新建，自动保存照样不写回来；
+// 仓库自己不在了的不建，报错、字留着。
+func TestSaveRemakesDeletedFolder(t *testing.T) {
+	root, a, r, wait, _ := undoApp(t)
+	p := filepath.Join(root, "pkg", "deep", "x.txt")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d := a.Ed().OpenFile(r, "pkg/deep/x.txt", true)
+	wait("读好", func() bool { return d.Buf != nil })
+	d.Buf.Set("mine\n")
+	if err := os.RemoveAll(filepath.Join(root, "pkg")); err != nil {
+		t.Fatal(err)
+	}
+	if canAutoSave(d) {
+		t.Error("自动保存不该把删掉的写回来")
+	}
+	a.Ed().Save(d)
+	if got, _ := os.ReadFile(p); string(got) != "mine\n" || d.Modified() || a.Win().Alerting() != nil {
+		t.Fatalf("⌘S 该连目录一起重新建：%q，提示 %+v", got, a.Win().Alerting())
+	}
+	wait("树里回来", func() bool { return idle(r)() && hasFile(r, "pkg/deep/x.txt") })
+
+	d.Buf.Set("again\n")
+	if err := os.Rename(root, root+"-moved"); err != nil {
+		t.Fatal(err)
+	}
+	a.Ed().Save(d)
+	if _, err := os.Stat(root); err == nil || !d.Modified() || a.Win().Alerting() == nil {
+		t.Errorf("仓库不在了：不该在原处建空壳（stat %v，改过 %v）", err, d.Modified())
+	}
+}

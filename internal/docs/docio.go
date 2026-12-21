@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -585,6 +586,9 @@ func (d *Doc) write(enc textenc.Encoding) error {
 	if mode == 0 {
 		mode = 0o644
 	}
+	if err := d.remakeDir(); err != nil {
+		return err
+	}
 	if err := files.WriteAtomic(d.Abs, data, mode); err != nil { // 不原地截断：写到一半出事原文件还在
 		return err
 	}
@@ -594,6 +598,19 @@ func (d *Doc) write(enc textenc.Encoding) error {
 		d.Mtime, d.Size = mt, size
 	}
 	return nil
+}
+
+// remakeDir 在文件连同目录一起被删掉时（切了分支、移到废纸篓）把目录建回来：⌘S 会重新建删掉的文件，目录没了也一样存得上。
+// 只在仓库里建：仓库自己不在了（改了名、磁盘拔了）的照样报错，不在原处留一个只有这个文件的空壳。
+func (d *Doc) remakeDir() error {
+	dir := filepath.Dir(d.Abs)
+	if _, err := os.Stat(dir); d.Root == "" || !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if _, err := os.Stat(d.Root); err != nil {
+		return err
+	}
+	return os.MkdirAll(dir, 0o755)
 }
 
 // Encoded 是缓冲区现在的内容存盘时的字节（编码、换行照原来的）。
