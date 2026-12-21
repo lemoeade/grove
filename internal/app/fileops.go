@@ -141,11 +141,29 @@ func (tr TreeMod) startEdit(e *TreeEdit) {
 	tr.a.Ed().ShowSidebar(workspace.ModeFiles)
 }
 
-// selectEditRow 选中输入框那一行并滚到眼前（文件列表还没读到时读到后再滚）。
+// selectEditRow 选中输入框那一行并滚到眼前（文件列表还没读到时读到后再滚）。开输入框时、文件列表变了之后调。
 func (tr TreeMod) selectEditRow() {
 	if i := slices.IndexFunc(tr.TreeRows(), func(row TreeRow) bool { return row.Edit }); i >= 0 {
 		tr.setTreeSel(i)
 		tr.a.Win().ListDo(ListFiles, ScrollIntoView, i)
+		return
+	}
+	// 那一行没了：重命名的那个（新建时是目标目录）在外面删了、改了名，就收起来、键盘还给文件树。不收的话界面上没有
+	// 输入框，树上的 F2、⌘⌫、⌘Z 却一直当还在输入。还在磁盘上的等着（被忽略的目录那几层重读之后才又有行）
+	e := tr.st().Edit
+	at := e.Dir
+	if e.Kind == EditRename {
+		at = e.Path
+	}
+	if at == "" || !FilesOf(e.Repo).Loaded {
+		return
+	}
+	if _, err := os.Lstat(filepath.Join(e.Repo.Root, filepath.FromSlash(at))); err == nil && files.OnDisk(e.Repo.Root, at) == at {
+		return
+	}
+	tr.CancelEdit()
+	if tr.treeShown() {
+		tr.a.Win().RequestFocus(FocusFiles)
 	}
 }
 

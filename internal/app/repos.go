@@ -176,7 +176,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	closeRepo(r, rm.a.W.Proc)
 	unwatchAsync(r)
 	rm.a.Ws.Repos = slices.Delete(rm.a.Ws.Repos, i, i+1)
-	rm.a.Tree().dropUndo(r)
+	rm.a.Tree().dropRepo(r)
 	rm.a.Probs().DropProblems(r.Root)
 	rm.a.LSP().LSPDropRoot(r.Root)
 	rm.a.Tree().clearChosen()

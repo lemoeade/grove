@@ -49,8 +49,11 @@ func (tr TreeMod) pushUndo(op FileOp) {
 	}
 }
 
-// dropUndo 丢掉仓库 r 的条目（移除仓库时）。
-func (tr TreeMod) dropUndo(r *Repo) {
+// dropRepo 丢掉文件树这里记着的仓库 r 的事（移除仓库时）：能撤销的、正在输入的名字。
+func (tr TreeMod) dropRepo(r *Repo) {
+	if e := tr.st().Edit; e != nil && e.Repo == r {
+		tr.st().Edit = nil
+	}
 	tr.st().Undo = slices.DeleteFunc(tr.st().Undo, func(op FileOp) bool { return op.Repo == r })
 }
 

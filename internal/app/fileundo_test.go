@@ -263,7 +263,7 @@ func TestUndoFileStackChangedWhileAsking(t *testing.T) {
 	}
 	fn1 := a.Win().Confirming().Fn
 	a.Win().Cancel()
-	a.Tree().dropUndo(r) // 栈已空
+	a.Tree().dropRepo(r) // 栈已空
 	fn1()                // 不得 panic
 
 	// 7b. 确认期间栈顶压入了另一条操作：旧回调不得弹出新条目

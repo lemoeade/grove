@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/watch"
 )
 
 // 文件操作都在临时仓库上测；废纸篓换成测试自己的目录。
@@ -385,6 +386,44 @@ func TestRenameKeepsPlace(t *testing.T) {
 	}
 	if a.Ed().Back(); a.Ed().CurrentDoc() != m {
 		t.Errorf("‹ 回到了 %q", a.Ed().CurrentDoc().Rel)
+	}
+}
+
+// 正在输入名字时那一行没了：重命名的文件、新建的目标目录在外面删了，仓库从列表移走了。输入框跟着收起来，
+// 不然界面上什么都没有，树上的 F2、⌘⌫、撤销却一直当还在输入。文件还在的，重读列表不收。
+func TestEditRowGone(t *testing.T) {
+	root, a, r, wait, _ := undoApp(t)
+	os.MkdirAll(filepath.Join(root, "src"), 0o755)
+	os.WriteFile(filepath.Join(root, "src", "m.go"), []byte("package src\n"), 0o644)
+	reload := func() {
+		a.Tree().LoadFiles(r)
+		wait("读文件列表", func() bool { return idle(r)() && !FilesOf(r).Loading })
+	}
+	reload()
+
+	a.Tree().StartRename(r, "u.txt", false)
+	reload()
+	if a.Ws.Tree.Edit == nil {
+		t.Fatal("文件还在，重读列表把输入框收了")
+	}
+	os.Remove(filepath.Join(root, "u.txt"))
+	reload()
+	if a.Ws.Tree.Edit != nil || !a.Win().WantsFocus(FocusFiles) {
+		t.Errorf("重命名的文件删了：%+v", a.Ws.Tree.Edit)
+	}
+
+	a.Tree().StartNew(r, "src", false)
+	os.RemoveAll(filepath.Join(root, "src"))
+	a.Repos().watchChanged(r, watch.Change{Files: true, Dirs: []string{"src"}})
+	wait("监听到了", func() bool { return idle(r)() && !FilesOf(r).Loading && FilesOf(r).Dir("src") == nil })
+	if a.Ws.Tree.Edit != nil {
+		t.Errorf("目标目录删了：%+v", a.Ws.Tree.Edit)
+	}
+
+	a.Tree().StartRename(r, "a.txt", false)
+	a.Repos().removeRepo(r)
+	if a.Ws.Tree.Edit != nil {
+		t.Errorf("仓库移走了：%+v", a.Ws.Tree.Edit)
 	}
 }
 
