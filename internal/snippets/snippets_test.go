@@ -359,7 +359,7 @@ func TestNestingLimit(t *testing.T) {
 	}
 
 	const deep = 1_000_000
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	for _, body := range []string{
 		strings.Repeat("${1:", deep) + "x" + strings.Repeat("}", deep),
 		strings.Repeat("${1:", deep) + "x",
@@ -369,7 +369,7 @@ func TestNestingLimit(t *testing.T) {
 			t.Fatal("没有跳位")
 		}
 	}
-	if d := time.Since(start); d > testutil.Budget(2*time.Second) {
+	if d := testutil.CPUTime(t) - start; d > testutil.Budget(2*time.Second) {
 		t.Errorf("套 %d 层的三条用了 %v", deep, d)
 	}
 }

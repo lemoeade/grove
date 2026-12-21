@@ -31,7 +31,7 @@ func TestRegexpTimeLimit(t *testing.T) {
 	write("ok.txt", []byte("x and y\n"))
 	root := Root{Name: "r", Dir: dir, Files: []string{"bad.txt", "ok.txt"}}
 	q := Query{Text: `x[\s\S]*y|x`, Regexp: true, CaseSensitive: true}
-	start := time.Now()
+	start := testutil.CPUTime(t)
 	res := Search(context.Background(), []Root{root}, q)
 	if res.Err != nil {
 		t.Fatal(res.Err)
@@ -39,8 +39,8 @@ func TestRegexpTimeLimit(t *testing.T) {
 	if res.Advanced || res.TimedOut != 1 || res.Skipped != 1 || res.Searched != 1 || len(res.Matches) != 1 || res.Matches[0].Path != "ok.txt" {
 		t.Fatalf("advanced=%v timedOut=%d skipped=%d searched=%d matches=%v", res.Advanced, res.TimedOut, res.Skipped, res.Searched, where(res.Matches))
 	}
-	if d := time.Since(start); d > testutil.Budget(2*time.Second) {
-		t.Errorf("跑了 %v", d)
+	if d := testutil.CPUTime(t) - start; d > testutil.Budget(2*time.Second) {
+		t.Errorf("用了 %v 的 CPU 时间", d)
 	}
 	m, err := Compile(q)
 	if err != nil {
