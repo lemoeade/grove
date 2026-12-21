@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 	"unsafe"
 
 	"github.com/lemoeade/grove/internal/repo"
@@ -28,6 +29,8 @@ func (gm GitMod) st() *GitPanel { return &gm.a.Ws.Git }
 // GitPanel 是 Git 栏（Workspace 那一份）的状态：选中的行和多选、停在工作树 / 贮藏 / 未跟踪目录上的选中、
 // 展开着的工作树、操作之后选中落到哪、上次套上的显示开关。只有 Git 栏的文件碰它的字段。
 type GitPanel struct {
+	at          *Repo     // Git 命令管的仓库，见 GitRepo
+	atDoc       *docs.Doc // at 对过的当前标签：换了标签才跟过去（followDoc）
 	Sel         int       // Git 栏里选中的行，-1 为无
 	prev        int       // 上一次选中的行，用来判断键盘是往上还是往下走
 	wt          string    // Git 栏的选中停在这个工作树上（路径），空为没有
@@ -650,12 +653,55 @@ func (gm GitMod) dirsUpdated(r *Repo) {
 	gm.syncChangeSel()
 }
 
+// GitRepo 是菜单栏、命令面板、快捷键里的 Git 命令和标题栏的分支、推拉按钮管的仓库：最后碰过的那个。点一个仓库的东西
+// （UseRepo）算碰，换到它的一个标签（切标签、⌘P、搜索结果、‹ ›，followDoc）也算。底栏的终端和右栏的历史跟的是 Current，
+// 不跟着标签跳；开着 beta 的文件时推送推的得是 beta，不是上次在侧栏里点过的 alpha。列表空的时候是 nil。
+func (ws *Workspace) GitRepo() *Repo {
+	if ws.Git.at != nil && slices.Contains(ws.Repos, ws.Git.at) {
+		return ws.Git.at
+	}
+	return ws.Current()
+}
+
+// touched 是用户碰了仓库 r 的东西：Git 命令从现在起管它（GitRepo）。
+func (gm GitMod) touched(r *Repo) { gm.st().at = r }
+
+// repoClosed 是仓库 r 从列表里移除了：不再拿着它。
+func (gm GitMod) repoClosed(r *Repo) {
+	if gm.st().at == r {
+		gm.st().at = nil
+	}
+}
+
+// showed 是又选了一次当前标签（它已经在前面）：也算碰了它的仓库，下面的 followDoc 重新对。
+func (gm GitMod) showed() { gm.st().atDoc = nil }
+
+// followDoc 在换了当前标签之后让 Git 命令跟到它的仓库（GitRepo）；标签没换、不在哪个仓库里的不动。
+func (gm GitMod) followDoc() {
+	d := gm.a.Ed().CurrentDoc()
+	if d == gm.st().atDoc {
+		return
+	}
+	gm.st().atDoc = d
+	if d == nil {
+		return
+	}
+	r := gm.a.Ed().RepoOf(d)
+	if r == nil {
+		return
+	}
+	gm.touched(r)
+	if r.Loaded && !r.Loading && !r.Watching() && time.Since(r.LoadedAt) > StaleAfter { // 同 UseRepo：好久没读的顺手重读
+		gm.a.Repos().RefreshRepo(r, WhyOpen)
+	}
+}
+
 // syncChangeSel 让 Git 栏的选中行跟着当前标签：当前标签是某项未提交改动的 Diff、展开的贮藏里一个文件的 Diff、
 // 或一个冲突文件就选中那一行（不管它是从 Git 栏、文件树、标签条还是 ‹ › 切过来的），否则哪行都不选。
 // 状态重读后行号会变，也再对一次。选中停在一个工作树或一条贮藏上时，只要当前标签还是那时的、那一行还在，
 // 就一直停在它上面。选着好几行时，只要当前标签没换、选中的还有两行以上看得见，就都留着（重读状态不打断多选）。
 func (gm GitMod) syncChangeSel() {
-	gm.a.followDoc() // 换标签都经过这里
+	gm.followDoc() // 换标签都经过这里
 	rows := gm.GitRows()
 	if gm.st().multi && gm.a.Ed().CurrentDoc() == gm.st().multiDoc && gm.shownChosen(rows) >= 2 {
 		return

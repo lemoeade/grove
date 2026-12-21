@@ -101,7 +101,7 @@ func (em EdMod) SelectDoc(i int) {
 	em.st().Sel = i
 	em.visit(em.st().Docs[i].Key())
 	em.a.Palette().noteRecent(em.st().Docs[i])
-	em.a.Ws.gitDoc = nil // 又打开已经在前面的那个标签也算碰了它的仓库（GitRepo）
+	em.a.Git().showed()
 	em.a.Git().syncChangeSel()
 }
 

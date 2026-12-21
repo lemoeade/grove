@@ -181,9 +181,7 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	rm.a.LSP().LSPDropRoot(r.Root)
 	rm.a.Tree().clearChosen()
 	rm.a.Git().clearChosen()
-	if rm.a.Ws.gitAt == r {
-		rm.a.Ws.gitAt = nil
-	}
+	rm.a.Git().repoClosed(r)
 	if j := slices.Index(rm.a.Ws.Added, r.Root); j >= 0 {
 		rm.a.Ws.Added = slices.Delete(rm.a.Ws.Added, j, j+1)
 	} else if !slices.Contains(rm.a.Ws.Hidden, r.Root) {

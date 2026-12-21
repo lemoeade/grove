@@ -44,7 +44,7 @@ func TestPushOpenTabRepo(t *testing.T) {
 	a, tt := dr.A, dr.T
 	ra, rb := uitest.Repos(a)[0], uitest.Repos(a)[1]
 	if a.Ws.Current() != ra {
-		t.Fatalf("一开始当前仓库是 %s，应是 alpha", a.Ws.Current().Name)
+		t.Fatalf("一开始当前仓库是 %s，应是 alpha", uitest.RepoName(a.Ws.Current()))
 	}
 	a.Ed().OpenFile(rb, "beta.go", true)
 	tt.Frame()
@@ -54,7 +54,7 @@ func TestPushOpenTabRepo(t *testing.T) {
 		t.Fatalf("开着 beta.go 按 ⌥⌘P：alpha 还领先 %s，beta 还领先 %s；该推的是 beta", ahead(alpha), ahead(beta))
 	}
 	if a.Ws.Current() != ra {
-		t.Errorf("开标签把底栏终端、历史跟的仓库换成了 %s", a.Ws.Current().Name)
+		t.Errorf("开标签把底栏终端、历史跟的仓库换成了 %s", uitest.RepoName(a.Ws.Current()))
 	}
 
 	// 侧栏里点了 alpha：Git 命令换成它，标签还开着 beta.go，标题栏写明是哪个
@@ -62,7 +62,7 @@ func TestPushOpenTabRepo(t *testing.T) {
 	tt.Frame()
 	mustClick(t, tt, "alpha")
 	if a.Ws.GitRepo() != ra {
-		t.Fatalf("点了 alpha 的段头，Git 命令管的还是 %s", a.Ws.GitRepo().Name)
+		t.Fatalf("点了 alpha 的段头，Git 命令管的还是 %s", uitest.RepoName(a.Ws.GitRepo()))
 	}
 	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "alpha · ") {
 		t.Errorf("标题栏的分支没写仓库名：%q", tt.Texts())
@@ -71,7 +71,7 @@ func TestPushOpenTabRepo(t *testing.T) {
 	_, i := a.Ed().GroupDocs(a.Ed().FocusedGroup())
 	a.Ed().SelectDoc(i)
 	if a.Ws.GitRepo() != rb {
-		t.Errorf("点了 beta.go 的标签，Git 命令管的还是 %s", a.Ws.GitRepo().Name)
+		t.Errorf("点了 beta.go 的标签，Git 命令管的还是 %s", uitest.RepoName(a.Ws.GitRepo()))
 	}
 }
 
@@ -91,7 +91,7 @@ func TestStageShowsNext(t *testing.T) {
 		if d == nil {
 			return ""
 		}
-		return d.Change.Path
+		return uitest.Change(d).Path
 	}
 	e, _ := tt.Find("alpha.txt")
 	tt.ClickAt(e.X+5, e.Y+5)
@@ -116,7 +116,7 @@ func TestStageShowsNext(t *testing.T) {
 	tt.Key(0, wui.KeySpace)
 	dr.Wait("暂存 gamma.md", func() bool {
 		d := a.Ed().CurrentDoc()
-		return staged(gamma, "gamma.md") && uitest.AllLoaded(a)() && d.Change.Kind == git.Staged
+		return staged(gamma, "gamma.md") && uitest.AllLoaded(a)() && uitest.Change(d).Kind == git.Staged
 	})
 	if got := shown(); got != "gamma.md" {
 		t.Fatalf("最后一个暂存完，主区是 %s，应停在 gamma.md 上", got)
