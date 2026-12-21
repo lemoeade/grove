@@ -3,6 +3,7 @@
 package files
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,32 @@ func TestWriteAtomicKeepsOldOnFailure(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "old\n" {
 		t.Fatalf("失败后内容 = %q，要还是旧的", b)
+	}
+}
+
+// 盘满时建不了临时文件（或抄不了扩展属性）：不能退回原地写，那样先截断、再写不进去，原来的就没了。
+// 只是目录不让建（只有文件本身可写）的照旧原地写。
+func TestWriteAtomicFullDisk(t *testing.T) {
+	old := createTemp
+	t.Cleanup(func() { createTemp = old })
+	p := filepath.Join(t.TempDir(), "a.txt")
+	for _, c := range []struct {
+		why  error
+		want string
+	}{{syscall.ENOSPC, "old"}, {syscall.EDQUOT, "old"}, {syscall.EIO, "old"}, {syscall.EACCES, "new"}} {
+		if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		createTemp = func(dir, _ string) (*os.File, error) {
+			return nil, &os.PathError{Op: "open", Path: dir, Err: c.why}
+		}
+		err := WriteAtomic(p, []byte("new"), 0o644)
+		if got, _ := os.ReadFile(p); string(got) != c.want {
+			t.Errorf("%v：文件里是 %q，应为 %q", c.why, got, c.want)
+		}
+		if failed := errors.Is(err, c.why); failed != (c.want == "old") {
+			t.Errorf("%v：返回 %v", c.why, err)
+		}
 	}
 }
 
