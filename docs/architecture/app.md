@@ -463,7 +463,8 @@ conditions are not supported.
 ### Multiple windows
 
 `app/windows.go`. Each window has one workspace and one `App`; a workspace is open in at most one window, and opening it again
-brings that window to the front.
+brings that window to the front. "The same workspace" is decided on disk (`Windows.Find`), so a path through a symlinked folder or in
+another case counts too; a symlink to a workspace *file* is a workspace of its own, since its relative folders start elsewhere.
 
 - `Windows` is the registry of open workbench windows (the settings and About windows don't count).
 - New windows are 1440×880, at least 960×600, offset 24 pt from the previous one.

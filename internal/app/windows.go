@@ -257,14 +257,45 @@ func (sp SpaceMod) Title() string {
 	return sp.a.Ws.WsName() + " — Grove"
 }
 
-// Find 是开着工作区 ws（绝对路径）的窗口，没有为 nil。
+// Find 是开着工作区 ws（绝对路径）的窗口，没有为 nil。写法不一样、磁盘上是同一个的也算（经符号链接的目录、大小写不同）：
+// 同一个工作区开成两个窗口，会话各存各的，同一个文件也是两份缓冲区。
 func (w *Windows) Find(ws string) *App {
+	if ws == "" {
+		return nil
+	}
 	for _, a := range w.Apps {
-		if a.Ws.WsPath != "" && a.Ws.WsPath == ws {
+		if a.Ws.WsPath == ws {
+			return a
+		}
+	}
+	fi := wsInfo(ws)
+	if fi == nil {
+		return nil
+	}
+	for _, a := range w.Apps {
+		if o := wsInfo(a.Ws.WsPath); o != nil && os.SameFile(fi, o) {
 			return a
 		}
 	}
 	return nil
+}
+
+// wsInfo 是工作区 ws 在磁盘上是哪一个（os.SameFile 比）：目录跟着符号链接走；工作区文件不跟——里面的相对路径从它所在的
+// 目录算，别处一个指着它的链接是另一个工作区。空的、没有的是 nil。
+func wsInfo(ws string) os.FileInfo {
+	if ws == "" {
+		return nil
+	}
+	if fi, err := os.Stat(ws); err != nil {
+		return nil
+	} else if fi.IsDir() {
+		return fi
+	}
+	fi, err := os.Lstat(ws)
+	if err != nil {
+		return nil
+	}
+	return fi
 }
 
 // Focused 是前台的工作台窗口：最后到前台的那个，没有就是第一个；一个窗口都没有时是 nil。

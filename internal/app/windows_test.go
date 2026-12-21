@@ -259,6 +259,55 @@ func TestWindowsOpenFocus(t *testing.T) {
 	}
 }
 
+// 同一个工作区换一种写法打开（经符号链接的目录、大小写不同）：还是那个窗口，不开第二个——两个窗口各存各的会话、
+// 同一个文件两份缓冲区互相盖。
+func TestWindowsFindOtherSpelling(t *testing.T) {
+	ws, _ := winWorkspaces(t, "proj", "other")
+	h := newWinHarness(t, t.TempDir())
+	h.w.Restore(ws[0])
+	a := h.w.Apps[0]
+	b := h.w.Open(ws[1], nil)
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(filepath.Dir(ws[0]), alias); err != nil {
+		t.Fatal(err)
+	}
+	spellings := []string{filepath.Join(alias, filepath.Base(ws[0]))}
+	if p := filepath.Join(filepath.Dir(ws[0]), "PROJ.code-workspace"); exists(p) { // 不分大小写的盘
+		spellings = append(spellings, p)
+	}
+	for _, p := range spellings {
+		h.w.Show(b)
+		if o := h.w.Open(p, b); o != a || len(h.w.Apps) != 2 || h.w.Focused() != a {
+			t.Errorf("%s 又开了一个窗口：%v", p, winPaths(h.w))
+		}
+		a.Space().OpenWorkspace(p)
+		if a.Ws.WsPath != ws[0] || a.Ws.Quit.Leave != nil {
+			t.Errorf("在自己的窗口里打开 %s 不该换：%s", p, a.Ws.WsPath)
+		}
+	}
+	h.idle()
+
+	// 工作区文件自己是链接：相对路径从链接所在的目录算，不是同一个工作区
+	link := filepath.Join(t.TempDir(), "link.code-workspace")
+	if err := os.Symlink(ws[0], link); err != nil {
+		t.Fatal(err)
+	}
+	if o := h.w.Find(link); o != nil {
+		t.Errorf("指着工作区文件的链接当成了 %s", o.Ws.WsPath)
+	}
+	// 目录当工作区：经符号链接也是同一个
+	dir := t.TempDir()
+	c := h.w.Open(dir, nil)
+	dirLink := filepath.Join(t.TempDir(), "dir")
+	if err := os.Symlink(dir, dirLink); err != nil {
+		t.Fatal(err)
+	}
+	if o := h.w.Open(dirLink, nil); o != c {
+		t.Errorf("同一个目录又开了一个窗口：%v", winPaths(h.w))
+	}
+	h.idle()
+}
+
 // 启动：上次开着的窗口按槽位一个个开回来，标签跟着各自的窗口；打不开的跳过、重复的只开一次；命令行给的工作区开着就叫到前面，
 // 没开就再开一个；一个都没开成就开最近的（都打不开是空工作区，提示一声）。
 func TestWindowsRestore(t *testing.T) {
