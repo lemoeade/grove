@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"runtime"
+	"slices"
 	"testing"
 	"weak"
 
@@ -52,6 +53,16 @@ func TestClosedFreed(t *testing.T) {
 		return true
 	})
 
+	wait("shell 闲下来", func() bool { // 收起底栏之前起的那个；刚起的算"可能有命令在跑"，换工作区会先问
+		for _, r := range uitest.Repos(a) {
+			for _, tab := range uitest.TermTabs(r) {
+				if slices.ContainsFunc(tab.Panes(), func(p *app.TermPane) bool { return p.Job() != "" }) {
+					return false
+				}
+			}
+		}
+		return true
+	})
 	old := weak.Make(a.Ws)
 	a.Space().OpenWorkspace(testutil.Workspace(t, other.Root))
 	wait("换工作区", uitest.AllLoaded(a))
