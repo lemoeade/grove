@@ -398,6 +398,7 @@ What changed in each version, newest first.
   menu bar used to run there. Clicking the commit box still picks its repository.
 - Opening several folders at once (`Grove a b`, or dropping them on the Dock icon) while an empty window is in front opens
   the first one there and each of the others in its own window; only the last one used to stay open.
+- Changing the interface language also changes the title of an open About window.
 
 ## v0.6.1 — 2026-12-06
 

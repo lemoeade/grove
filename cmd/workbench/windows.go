@@ -146,10 +146,13 @@ func (x *auxWindows) closeOf(a *app.App) {
 	}
 }
 
-// retitle 把设置窗口的标题换成现在的界面语言。
+// retitle 把设置、关于窗口的标题换成现在的界面语言。
 func (x *auxWindows) retitle() {
 	if x.settings != nil && !x.settings.IsDestroyed() {
 		x.settings.SetTitle(i18n.T("设置"))
+	}
+	if x.about != nil && !x.about.IsDestroyed() {
+		x.about.SetTitle(i18n.T("关于 Grove"))
 	}
 }
 
