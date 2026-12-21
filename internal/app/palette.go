@@ -5,12 +5,14 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/fuzzy"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
@@ -779,6 +781,16 @@ func (pa PaletteMod) noteRecent(d *docs.Doc) {
 	rs = slices.Insert(rs, 0, d.Abs)
 	pa.a.W.Shared.Recent = rs[:min(len(rs), maxRecent)]
 	pa.a.MarkDirty()
+}
+
+// recentMoved 是应用里把 from（磁盘路径，文件或目录）改名成了 to：最近打开的跟着换，不然快速打开里还列着没了的那个。
+func (pa PaletteMod) recentMoved(from, to string) {
+	for i, abs := range pa.a.W.Shared.Recent {
+		if files.Under(filepath.ToSlash(abs), filepath.ToSlash(from)) {
+			pa.a.W.Shared.Recent[i] = to + abs[len(from):]
+			pa.a.MarkDirty()
+		}
+	}
 }
 
 // RunCommand 在仓库 r 里跑一条用户敲的 git 命令（命令面板的 ">git "，git 可省）：排进仓库的队列（queue.go），

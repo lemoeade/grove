@@ -810,9 +810,10 @@ func (em EdMod) ReopenClosed() {
 }
 
 // filesMoved 是应用里把 r 的 from（文件或目录）重命名 / 移动成了 to：开着的标签跟着换路径（没保存的改动留着），
-// 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）也换。别的窗口里也开着这个仓库的，那里的标签一样：
+// 跟着它们的并排预览、关掉了还能重新打开的（⇧⌘T）、最近打开的也换。别的窗口里也开着这个仓库的，那里的标签一样：
 // 不跟的话停在没有了的路径上，一存盘又把旧文件建出来。
 func (em EdMod) filesMoved(r *Repo, from, to string) {
+	em.a.Palette().recentMoved(docs.NewFile(r.Root, from).Abs, docs.NewFile(r.Root, to).Abs)
 	for _, o := range em.a.Space().peers() {
 		o.Ed().followMove(r.Root, from, to)
 		if o != em.a {
@@ -824,16 +825,63 @@ func (em EdMod) filesMoved(r *Repo, from, to string) {
 
 // followMove 是 filesMoved 在一个窗口里做的。
 func (em EdMod) followMove(root, from, to string) {
-	for _, d := range em.LiveDocs() {
-		if d.IsFile() && d.Root == root && files.Under(d.Rel, from) {
-			d.Moved(to + d.Rel[len(from):])
+	em.rekey(func() {
+		for _, d := range em.LiveDocs() {
+			if d.IsFile() && d.Root == root && files.Under(d.Rel, from) {
+				d.Moved(to + d.Rel[len(from):])
+			}
+		}
+		em.sidePreviewsMoved()
+	})
+	st := em.st()
+	for i, c := range st.closed {
+		if c.kind == docs.File && c.root == root && files.Under(c.rel, from) {
+			st.closed[i].rel = to + c.rel[len(from):]
 		}
 	}
-	em.sidePreviewsMoved()
-	closed := em.st().closed
-	for i, c := range closed {
-		if c.kind == docs.File && c.root == root && files.Under(c.rel, from) {
-			closed[i].rel = to + c.rel[len(from):]
+	// 被顶掉的预览标签看到哪：标签已经不在了，按路径换。to 刚才还没有，记着它的是更早的一个文件：丢掉
+	st.viewOrder = slices.DeleteFunc(st.viewOrder, func(k docs.Key) bool {
+		stale := k.Kind == docs.File && k.Root == root && files.Under(k.Path, to)
+		if stale {
+			delete(st.views, k)
+		}
+		return stale
+	})
+	for i, k := range st.viewOrder {
+		if k.Kind != docs.File || k.Root != root || !files.Under(k.Path, from) {
+			continue
+		}
+		m := st.views[k]
+		delete(st.views, k)
+		k.Path = to + k.Path[len(from):]
+		st.viewOrder[i], st.views[k] = k, m
+	}
+}
+
+// rekey 跑 change，它给开着的标签换路径：‹ › 走的那串和 ⌃Tab 的顺序是按标签的 Key 记的，跟着换，
+// 不然改了名的标签退不回去、按最近使用排到最后。
+func (em EdMod) rekey(change func()) {
+	ds := slices.Clone(em.AllDocs())
+	old := make([]docs.Key, len(ds)) // 几份镜像共用一个路径：先都记下再换
+	for i, d := range ds {
+		old[i] = d.Key()
+	}
+	change()
+	moved := map[docs.Key]docs.Key{}
+	for i, d := range ds {
+		if k := d.Key(); k != old[i] {
+			moved[old[i]] = k
+		}
+	}
+	st := em.st()
+	for i := range st.nav.steps {
+		if k, ok := moved[st.nav.steps[i].key]; ok {
+			st.nav.steps[i].key = k
+		}
+	}
+	for i := range st.mru {
+		if k, ok := moved[st.mru[i]]; ok {
+			st.mru[i] = k
 		}
 	}
 }

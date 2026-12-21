@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/history"
@@ -339,6 +340,51 @@ func TestRename(t *testing.T) {
 	wait("重新打开", func() bool { return !again.Loading })
 	if again.Rel != "pkg/m.go" || again.Buf == nil || again.Info != "" {
 		t.Fatalf("⇧⌘T 打开了 %q：%q", again.Rel, again.Info)
+	}
+}
+
+// 改名（这里改的是所在的目录）之后，按路径记着的都跟着：‹ 回得到它、⌃Tab 还是上一个用过的、
+// 快速打开的最近打开里是新名字、被顶掉的预览标签再点开时回到看过的那一行。
+func TestRenameKeepsPlace(t *testing.T) {
+	root, a, r, wait, _ := undoApp(t)
+	os.MkdirAll(filepath.Join(root, "src"), 0o755)
+	os.WriteFile(filepath.Join(root, "src", "m.go"), []byte("package src\n"), 0o644)
+	a.Tree().LoadFiles(r)
+	wait("读文件列表", func() bool { return hasFile(r, "src/m.go") })
+	for _, p := range []string{"u.txt", "src/m.go", "a.txt"} {
+		d := a.Ed().OpenFile(r, p, true)
+		wait("读好 "+p, func() bool { return d.Buf != nil })
+	}
+	m := a.Ws.Editor.Docs[1]
+	seen, stale := docs.NewFile(root, "src/seen.go").Key(), docs.NewFile(root, "lib/seen.go").Key()
+	a.Ws.Editor.views, a.Ws.Editor.viewOrder = map[docs.Key]viewMark{seen: {top: 7}, stale: {top: 3}}, []docs.Key{seen, stale}
+
+	a.Tree().StartRename(r, "src", true)
+	a.Ws.Tree.Edit.Name = "lib"
+	if !a.Tree().CommitEdit() {
+		t.Fatalf("没改成：%q", a.Ws.Tree.Edit.Err)
+	}
+	wait("改好", func() bool { return idle(r)() && hasFile(r, "lib/m.go") })
+
+	if got := a.Ed().TabsByUse(); !slices.Equal(got, []int{2, 1, 0}) {
+		t.Errorf("⌃Tab 的顺序 %v，应为 a.txt、lib/m.go、u.txt", got)
+	}
+	var recent []string
+	for _, it := range a.Palette().recentItems() {
+		recent = append(recent, it.path)
+	}
+	if want := []string{"lib/m.go", "u.txt"}; !slices.Equal(recent, want) {
+		t.Errorf("最近打开 %q，应为 %q", recent, want)
+	}
+	d := docs.NewFile(root, "lib/seen.go")
+	if a.Ed().resumeView(d); d.Top != 7 {
+		t.Errorf("没回到看过的那一行：%d", d.Top)
+	}
+	if len(a.Ws.Editor.views)+len(a.Ws.Editor.viewOrder) != 0 {
+		t.Errorf("用过的还留着：%v %v", a.Ws.Editor.views, a.Ws.Editor.viewOrder)
+	}
+	if a.Ed().Back(); a.Ed().CurrentDoc() != m {
+		t.Errorf("‹ 回到了 %q", a.Ed().CurrentDoc().Rel)
 	}
 }
 
