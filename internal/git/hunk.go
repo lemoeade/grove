@@ -94,7 +94,7 @@ func HashRaw(ctx context.Context, root string, data []byte) (string, error) {
 
 func hashObject(ctx context.Context, root string, data []byte, how string) (string, error) {
 	var out bytes.Buffer
-	err := runPipe(ctx, root, bytes.NewReader(data), &out, "hash-object", "--stdin", how)
+	err := runPipe(ctx, root, data, &out, "hash-object", "--stdin", how)
 	return strings.TrimSpace(out.String()), err
 }
 

@@ -275,7 +275,8 @@ result into the `Repo`.
   fsmonitor) is killed, the refresh ends with an error on the repository (the "!" pill in the Git panel) and clears
   `Loading`, so later refreshes run again; before, one stuck read stopped that repository from ever refreshing. Every
   git command started by `git.runTo` also has `WaitDelay` set to 1 s, so a killed git whose child process still holds
-  the output pipe doesn't keep the read waiting.
+  the output pipe doesn't keep the read waiting. If git itself exited with 0 and only stderr is still held, the read is
+  good; if stdout is, the output may have been cut, so the command runs once more (`errCut`).
 - When the window comes back to the foreground, `RefreshOnFocus` rereads only the repositories without a watcher (errored,
   folder gone, never started), at most once per 3 seconds; watched repositories aren't reread.
 
@@ -290,7 +291,9 @@ has no such form and quotes unusual names (`unquotePath`).
 
 Write commands go through `git.RunOp`: non-interactive (`GIT_TERMINAL_PROMPT=0`, `GIT_EDITOR` /
 `GIT_SEQUENCE_EDITOR` replaced with `true`, the pager replaced with `cat`), a 2-minute timeout by default, run in their own
-process group; on cancel the whole group gets SIGTERM, then SIGKILL.
+process group; on cancel the whole group gets SIGTERM, then SIGKILL. A command that exited with 0 succeeded
+(`shellrun.Succeeded`), even if a process its hook left in the background still holds the output pipe, or the cancel came
+too late to stop it.
 
 Each repository has one queue (`app/queue.go`); `OpsMod.RunOp` enqueues into it, and only one command runs at a time.
 

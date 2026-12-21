@@ -94,7 +94,7 @@ const (
 
 // RunStream 跑一条长的 git 写命令（克隆），在 dir 里、环境同 RunOpKeep。stderr 一段一段交给 onChunk（按 \r 和 \n 切，
 // 空的不给；在读的 goroutine 上调）；每段都 Touch 一下 keep（nil 就自己建一个），所以 opTimeout 没有新的输出才停，
-// 返回"2 分钟没有进展，已停止"。取消同 RunOp（ErrCanceled）。返回的输出是 stdout 加上 stderr 的最后 200 行，
+// 返回"2 分钟没有进展，已停止"。取消、成了没有同 RunOp（ErrCanceled）。返回的输出是 stdout 加上 stderr 的最后 200 行，
 // 用 \r 刷新的进度只留最后一次。
 func RunStream(ctx context.Context, dir string, env []string, keep *Keep, onChunk func(string), args ...string) (string, error) {
 	defer BeginBlobWrite(dir)() // 同 RunOpKeep
@@ -112,28 +112,30 @@ func RunStream(ctx context.Context, dir string, env []string, keep *Keep, onChun
 	cmd := newOp(tctx, dir, env, args)
 	stdout := &shellrun.Capped{Max: maxStreamStdout}
 	cmd.Stdout = stdout
-	pipe, err := cmd.StderrPipe()
-	if err != nil {
-		return "", err
-	}
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	lines := readChunks(pipe, func(s string) {
-		keep.Touch()
-		if onChunk != nil {
-			onChunk(s)
-		}
-	})
-	err = cmd.Wait()
+	// 不用 StderrPipe：那要自己读到头才能 Wait，钩子留在后台的进程占着 stderr 时 git 早退了也不知道
+	pr, pw := io.Pipe()
+	cmd.Stderr = pw
+	read := make(chan []string, 1)
+	go func() {
+		read <- readChunks(pr, func(s string) {
+			keep.Touch()
+			if onChunk != nil {
+				onChunk(s)
+			}
+		})
+	}()
+	err := cmd.Run()
+	pw.Close()
+	lines := <-read
 	text := strings.TrimRight(strings.TrimRight(stdout.String(), "\n")+"\n"+strings.Join(lines, "\n"), "\n")
 	text = strings.TrimLeft(text, "\n")
 	switch {
+	case shellrun.Succeeded(err):
 	case ctx.Err() != nil:
 		return text, ErrCanceled
 	case stalled.Load():
 		return text, errors.New(i18n.T("2 分钟没有进展，已停止"))
-	case err != nil:
+	default:
 		if text == "" {
 			text = err.Error()
 		}

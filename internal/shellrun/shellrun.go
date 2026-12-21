@@ -59,6 +59,10 @@ type Result struct {
 	Err               error  // 别的没跑起来的原因
 }
 
+// Succeeded 是 err（exec.Cmd 的 Run、Wait 返回的）说命令自己成功退出了（退出码 0）。exec.ErrWaitDelay 也是：只是它留在后台的进程
+// （钩子、rc 文件里起的）还占着输出的管道，等了 WaitDelay 不再等，不能当成命令失败。超时、取消恰好在它退出以后才到的，以这个为准。
+func Succeeded(err error) bool { return err == nil || errors.Is(err, exec.ErrWaitDelay) }
+
 // Run 在 login shell（shell -lc）里、dir 下跑 cmd，stdin 进标准输入，最多等 timeout；格式化和检查共用。
 // 超时、ctx 取消时连同它起的子进程（同一个进程组）一起杀掉。stdout 最多留 maxOut 字节、stderr 最多 MaxStderr，
 // 多出的读掉丢弃（命令照常跑完，退出码照旧），Truncated / "…" 记一下——大仓库的检查一次吐几百 MB 也不全留在内存里。
@@ -78,9 +82,7 @@ func Run(ctx context.Context, shell, dir, cmd, stdin string, timeout time.Durati
 	}
 	var exit *exec.ExitError
 	switch {
-	case err == nil, errors.Is(err, exec.ErrWaitDelay):
-		// 命令已经成功退出（退出码 0）时优先返回成功，即使超时定时器在同一瞬间到期。ErrWaitDelay 也是退出 0：
-		// 只是它（或 login shell 的 rc 文件）留在后台的进程还占着输出的管道，等了 killGrace 不再等
+	case Succeeded(err):
 		res.Exit = 0
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		res.Timeout = true

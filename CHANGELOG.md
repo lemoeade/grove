@@ -363,6 +363,11 @@ What changed in each version, newest first.
   the change was committed.
 - An expanded link to a folder in the same repository shows files added to or removed from that folder. It kept the
   list from when it was expanded until the next full refresh.
+- A commit, pull or other command whose hook leaves something running in the background (`ctags -R . &` in
+  `post-commit`) no longer shows as failed after Git succeeded. A clone in that situation was stopped after 2 minutes and
+  its folder deleted, although it was complete.
+- Reading a repository no longer fails now and then with "WaitDelay expired before I/O complete" on a busy machine, or
+  every time with a `core.fsmonitor` hook that leaves a process running.
 
 ## v0.6.1 — 2026-12-06
 

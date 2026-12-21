@@ -99,30 +99,74 @@ var readConfig = func() []string {
 }()
 
 // runTo 跑 git，标准输出写进 w；出错时错误是 git 的 stderr（ctx 取消时是 ErrCanceled）。
-func runTo(ctx context.Context, root string, w io.Writer, args ...string) error {
+func runTo(ctx context.Context, root string, w output, args ...string) error {
 	return runPipe(ctx, root, nil, w, args...)
 }
 
-// runPipe 同 runTo，标准输入是 in（nil 是没有）。
-func runPipe(ctx context.Context, root string, in io.Reader, w io.Writer, args ...string) error {
+// output 收一条只读命令的标准输出；Reset 清掉收到的，重跑前用。
+type output interface {
+	io.Writer
+	Reset()
+}
+
+// errCut 是 git 成功退出了，标准输出却没读到头：别的进程还占着管道（它起的，或者同时在起、还没换成自己程序的），等了一会儿不等了。
+var errCut = errors.New("git: output cut short")
+
+// runPipe 同 runTo，标准输入是 in（nil 是没有）。输出没读到头时换一条管道重跑一遍：读到的多半是全的，可是说不准，
+// 不能拿半截当全的用（暂存、保存都从读到的内容算）。
+func runPipe(ctx context.Context, root string, in []byte, w output, args ...string) error {
+	err := runOnce(ctx, root, in, w, args)
+	if errors.Is(err, errCut) {
+		w.Reset()
+		err = runOnce(ctx, root, in, w, args)
+	}
+	if errors.Is(err, errCut) {
+		return errors.New(i18n.T("git 退出了，但它起的程序还占着它的输出，没法确定读全了"))
+	}
+	return err
+}
+
+// toEnd 把读到的转给 w，记下读到头了没有。
+type toEnd struct {
+	w   io.Writer
+	end bool
+}
+
+func (o *toEnd) Write(p []byte) (int, error) { return o.w.Write(p) }
+
+// ReadFrom 是 exec.Cmd 从管道往这里拷的时候走的。
+func (o *toEnd) ReadFrom(r io.Reader) (int64, error) {
+	n, err := io.Copy(o.w, r)
+	o.end = err == nil
+	return n, err
+}
+
+func runOnce(ctx context.Context, root string, in []byte, w io.Writer, args []string) error {
 	cmd := exec.CommandContext(ctx, "git", slices.Concat(readConfig, args)...)
 	cmd.Dir = root
 	cmd.Env = readEnv()
 	var stderr bytes.Buffer
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, w, &stderr
+	out := &toEnd{w: w}
+	cmd.Stdout, cmd.Stderr = out, &stderr
+	if in != nil {
+		cmd.Stdin = bytes.NewReader(in)
+	}
 	// 杀掉之后最多再等 WaitDelay 收尾：git 起的子进程（hook、fsmonitor、ssh）还拿着输出管道时不陪它一直等
 	shellrun.SetProcGroup(cmd, 0)
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return ErrCanceled
-		}
+	switch err := cmd.Run(); {
+	case shellrun.Succeeded(err) && out.end: // 只有 stderr 还被占着的也是
+		return nil
+	case ctx.Err() != nil:
+		return ErrCanceled
+	case shellrun.Succeeded(err):
+		return errCut
+	default:
 		msg := strings.TrimSpace(stderr.String())
 		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
 			return readError{msg, exit}
 		}
 		return errors.New(cmp.Or(msg, err.Error()))
 	}
-	return nil
 }
 
 // readError 是只读的 git 命令失败了：说的话和退出码（1 常常不是出错，是"没有"，见 answeredNo）。
@@ -164,6 +208,11 @@ func (b *capBuffer) Write(p []byte) (int, error) {
 		return 0, errTooLarge
 	}
 	return b.buf.Write(p)
+}
+
+func (b *capBuffer) Reset() {
+	b.buf.Reset()
+	b.over = false
 }
 
 // runCapped 同 RunCtx，输出最多收 limit 字节：超了就停掉 git，over 为真，out 是收到的前一截，不算出错。

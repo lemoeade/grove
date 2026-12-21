@@ -212,7 +212,7 @@ func LogNext(ctx context.Context, root string, skip, n int, q LogQuery, o *LogOr
 		return nil, o, nil
 	}
 	var out bytes.Buffer
-	if err := runPipe(ctx, root, bytes.NewReader(hashes), &out, "log", "-z", logFormat, "--no-walk=unsorted", "--stdin"); err != nil {
+	if err := runPipe(ctx, root, hashes, &out, "log", "-z", logFormat, "--no-walk=unsorted", "--stdin"); err != nil {
 		return nil, nil, err
 	}
 	return parseLog(out.Bytes()), o, nil

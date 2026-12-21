@@ -280,6 +280,7 @@
   "git 操作": "git operation",
   "git 操作和 %s 命令的输出会记在这里": "Output of git operations and %s commands shows up here",
   "git 操作和 git 命令的输出会记在这里": "Output of git operations and git commands shows up here",
+  "git 退出了，但它起的程序还占着它的输出，没法确定读全了": "git exited, but a program it started still holds its output, so the output may be incomplete",
   "git 没说原因就失败了（%v）": "git failed without saying why (%v)",
   "git 没说原因就失败了（%v），多半是仓库里的钩子（hook）拦下的": "git failed without saying why (%v); most likely one of the repository's hooks stopped it",
   "glob 写错了：%s": "Invalid glob: %s",

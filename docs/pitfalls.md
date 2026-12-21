@@ -298,6 +298,11 @@ traps:
   104-byte `sun_path` limit, never in `Application Support`) and pass `GIT_ASKPASS` only in write-op `cmd.Env`.
 - Wrap self-written error text in `humanErr` before `Fail`, or `git.Explain` will match substrings like `index.lock`
   inside your message and replace it.
+- A hook that starts something in the background without redirecting its output (`ctags -R . &` in `post-commit`) leaves
+  the pipe to Git open after Git has exited. `exec.Cmd` then returns `exec.ErrWaitDelay` for a command that succeeded; reading
+  `StderrPipe` to its end before `Wait` hangs until that process ends. Give `Cmd` a writer, let `Run` do the waiting, and
+  ask `shellrun.Succeeded(err)`, never `err == nil`. A process that is just being started elsewhere can hold the pipe
+  too: until its `exec` finishes it has a copy of every descriptor, and macOS checks new binaries for seconds there.
 
 ## File tree and file system
 

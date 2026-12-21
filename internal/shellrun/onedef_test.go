@@ -12,5 +12,6 @@ import (
 func TestOneDefinition(t *testing.T) {
 	testutil.OneDefinition(t, "internal/shellrun",
 		testutil.OneDef{Re: regexp.MustCompile(`"/bin/zsh"|"/bin/bash"|"(?i:cmd\.exe)"`), Use: "shellrun.Default / shellrun.System"},
-		testutil.OneDef{Re: regexp.MustCompile(`\b(syscall|unix)\.Kill\(\s*-`), Use: "shellrun.KillGroup / shellrun.SignalGroup（不到 2 的进程号它不发）"})
+		testutil.OneDef{Re: regexp.MustCompile(`\b(syscall|unix)\.Kill\(\s*-`), Use: "shellrun.KillGroup / shellrun.SignalGroup（不到 2 的进程号它不发）"},
+		testutil.OneDef{Re: regexp.MustCompile(`\bexec\.ErrWaitDelay\b`), Use: "shellrun.Succeeded"})
 }

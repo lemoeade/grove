@@ -156,7 +156,7 @@ func CheckIgnore(ctx context.Context, root string, paths []string) (map[string]b
 		return nil, nil
 	}
 	var out bytes.Buffer
-	err := runPipe(ctx, root, strings.NewReader(strings.Join(paths, "\x00")+"\x00"), &out, "check-ignore", "--stdin", "-z", "--no-index")
+	err := runPipe(ctx, root, []byte(strings.Join(paths, "\x00")+"\x00"), &out, "check-ignore", "--stdin", "-z", "--no-index")
 	if answeredNo(err) {
 		return nil, nil
 	}

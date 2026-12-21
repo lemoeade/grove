@@ -23,8 +23,8 @@ import (
 // opTimeout 是一条会改仓库的命令最多跑多久（fetch / push 走网络）；有 Keep 时是多久没有进展（见 Keep）。测试里改短。
 var opTimeout = 2 * time.Minute
 
-// killAfter 是取消后等 git 自己收尾（SIGTERM）的时间，过了就连它的子进程（ssh、远程助手）一起 SIGKILL。
-const killAfter = 3 * time.Second
+// killAfter 是取消后等 git 自己收尾（SIGTERM）的时间，过了就连它的子进程（ssh、远程助手）一起 SIGKILL。测试里改短。
+var killAfter = 3 * time.Second
 
 // ErrCanceled 是命令被取消了（用户点了取消、切工作区、退出）。
 var ErrCanceled = errors.New("已取消")
@@ -32,7 +32,8 @@ var ErrCanceled = errors.New("已取消")
 // RunOp 跑一条可能改仓库的 git 命令，stdout 和 stderr 合在一起返回；input 不空时从标准输入喂给它。
 // 不交互：不会弹凭据提示、不会开编辑器（没给 -m 的 commit 会因为空信息而失败）。
 // git 在自己的进程组里跑：ctx 取消时整组先收到 SIGTERM，killAfter 后还没退的整组 SIGKILL，
-// 返回 ErrCanceled；超过 opTimeout 同样结束，返回超时的错误。
+// 返回 ErrCanceled；超过 opTimeout 同样结束，返回超时的错误。git 自己成功退出了就是成了（shellrun.Succeeded），
+// 哪怕同时在取消、钩子（hook）留在后台的进程还占着输出。
 func RunOp(ctx context.Context, root, input string, args ...string) (string, error) {
 	return RunOpKeep(ctx, root, input, nil, nil, args...)
 }
@@ -61,11 +62,12 @@ func RunOpKeep(ctx context.Context, root, input string, env []string, keep *Keep
 	err := cmd.Run()
 	text := strings.TrimRight(out.String(), "\n")
 	switch {
+	case shellrun.Succeeded(err):
 	case ctx.Err() != nil:
 		return text, ErrCanceled
 	case timedOut.Load():
 		return text, fmt.Errorf(i18n.T("超过 %s 没结束，已终止"), opTimeout)
-	case err != nil:
+	default:
 		if exit := (*exec.ExitError)(nil); text == "" && errors.As(err, &exit) {
 			text = i18n.Tf("git 没说原因就失败了（%v），多半是仓库里的钩子（hook）拦下的", exit)
 		}
