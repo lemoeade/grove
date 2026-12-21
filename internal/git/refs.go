@@ -268,3 +268,12 @@ func revCount(ctx context.Context, root string, args ...string) (int, error) {
 	}
 	return strconv.Atoi(strings.TrimSpace(string(out)))
 }
+
+// UnstagedPaths 是工作区里和暂存区不一样的已跟踪文件（相对仓库根），不看子模块里面。
+func UnstagedPaths(ctx context.Context, root string) ([]string, error) {
+	out, err := RunCtx(ctx, root, "diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=all", "--")
+	if err != nil {
+		return nil, err
+	}
+	return splitZ(out), nil
+}

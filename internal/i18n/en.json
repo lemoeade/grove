@@ -3,6 +3,8 @@
   "\n那里有 %d 个打开的标签改了没保存，路径变了就存不回去，先保存它们。|1": "\n%d open tab there has unsaved changes that can't be saved once the path changes; save it first.",
   "%d 个代码操作 · 回车执行：改到别的文件时先给你看预览": "%d code actions · Return runs one; edits to other files show a preview first",
   "%d 个代码操作 · 回车执行：改到别的文件时先给你看预览|1": "%d code action · Return runs it; edits to other files show a preview first",
+  "%d 个文件在提交时又改了，没进这次提交": "%d files changed during the commit and aren't in it",
+  "%d 个文件在提交时又改了，没进这次提交|1": "%d file changed during the commit and isn't in it",
   "%s 不支持代码操作": "%s doesn't support code actions",
   "%s 不支持格式化": "%s doesn't support formatting",
   "%s 不支持重命名": "%s doesn't support renaming",

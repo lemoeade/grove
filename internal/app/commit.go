@@ -110,12 +110,16 @@ func (gm GitMod) commit(r *Repo, push bool) {
 		check = func(ctx context.Context, root string) error { return verifyHead(ctx, root, head, headMoved()) }
 	}
 	run := func() {
-		gm.a.Ops().runChecked(r, label, check, func(string) {
+		late := &lateEdits{}
+		o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: late.before(check), Rest: late.after}
+		o.End = func(string, error) Ending { return Ending{Done: doneAlso(label, late.note())} }
+		o.Then = func(string) {
 			gm.committed(r, msg, amend)
 			if push && !amend {
-				gm.a.Ops().pushNow(r) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
+				gm.a.Ops().pushNow(r, late.note()) // 刚提交完状态还没刷新，领先数是旧的：不查 PushWhy
 			}
-		}, args...)
+		}
+		gm.a.Ops().enqueue(r, o)
 	}
 	switch {
 	case all: // 暂存失败就不提交（then 只在成功后跑）
@@ -127,6 +131,53 @@ func (gm GitMod) commit(r *Repo, push bool) {
 	default:
 		run()
 	}
+}
+
+// lateEdits 找出提交跑着的时候又改了、没进这次提交的文件：提交前的钩子把文件重新排版却没有 git add，提交成功了，
+// 里面是排版前的样子，只说"提交完成"谁也不知道。只比前后没暂存的文件，是不是钩子改的不猜。
+// before、after 在后台先后跑，note 在这之后的主线程上读。
+type lateEdits struct {
+	had  []string
+	read bool
+	n    int
+}
+
+// before 是提交前的检查：先跑 check（可以没有），过了再记下已经有没暂存的改动的文件。
+func (l *lateEdits) before(check func(context.Context, string) error) func(context.Context, string) error {
+	return func(ctx context.Context, root string) error {
+		if check != nil {
+			if err := check(ctx, root); err != nil {
+				return err
+			}
+		}
+		had, err := git.UnstagedPaths(ctx, root)
+		l.had, l.read = had, err == nil
+		return nil
+	}
+}
+
+// after 在提交成功之后数多出来的；没有接着要跑的命令。读不出来就不说，提交已经成功了。
+func (l *lateEdits) after(ctx context.Context, root string) ([]string, error) {
+	if now, err := git.UnstagedPaths(ctx, root); err == nil && l.read {
+		had := make(map[string]bool, len(l.had))
+		for _, p := range l.had {
+			had[p] = true
+		}
+		for _, p := range now {
+			if !had[p] {
+				l.n++
+			}
+		}
+	}
+	return nil, nil
+}
+
+// note 是跟在"提交完成"后面说的，没有这样的文件是 ""。
+func (l *lateEdits) note() string {
+	if l.n == 0 {
+		return ""
+	}
+	return i18n.Tn("%d 个文件在提交时又改了，没进这次提交", l.n)
 }
 
 // commitRefused 是现在不能提交（说了原因）。

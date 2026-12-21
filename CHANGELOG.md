@@ -23,6 +23,8 @@ What changed in each version, newest first.
   titles of error dialogs.
 - When Git commands fail in several repositories, each failure gets its own error dialog, one after the other. Only the
   last one used to stay open, so a commit rejected by a hook in another repository could go unnoticed.
+- After a commit, Grove says how many files were changed again while it ran and aren't in it, typically by a hook that
+  formats files without staging them. It used to say only that the commit was done.
 - **Accept Ours and Accept Theirs are swapped during a rebase**, so that "ours" is always your work. In a rebase, Git
   puts the upstream's text in the upper half of a conflict and your commit in the lower one; Accept Ours (⌃⌥1) used to
   keep the upper half, throwing your commit's change away. The buttons, ⌃⌥1 / 2 / 3, Accept All and the green and blue

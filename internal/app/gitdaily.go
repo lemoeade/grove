@@ -337,10 +337,10 @@ func (om OpsMod) Sync(r *Repo) {
 	switch {
 	case om.Blocked(SyncWhy(r)):
 	case Upstream(r) == "":
-		om.pushNow(r)
+		om.pushNow(r, "")
 	default:
 		o := om.pullOp(r)
-		o.Then = func(string) { om.pushNow(r) }
+		o.Then = func(string) { om.pushNow(r, "") }
 		om.enqueue(r, o)
 	}
 }

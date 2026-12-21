@@ -432,16 +432,25 @@ func (om OpsMod) Push(r *Repo) {
 	if om.Blocked(PushWhy(r)) {
 		return
 	}
-	om.pushNow(r)
+	om.pushNow(r, "")
 }
 
 // pushNow 是不查 PushWhy 的推送：提交后推送、同步拉完再推时状态还没刷新（领先数是旧的），由调用方保证该推。
-func (om OpsMod) pushNow(r *Repo) {
+// also 不空时推完跟在"推送完成"后面说：前一条命令的提示这时候已经被换掉了。
+func (om OpsMod) pushNow(r *Repo, also string) {
+	label, args := i18n.T("推送"), []string{"push"}
 	if Upstream(r) == "" {
-		om.RunOp(r, i18n.T("推送（设置上游 origin）"), "push", "-u", "origin", "HEAD")
-		return
+		label, args = i18n.T("推送（设置上游 origin）"), []string{"push", "-u", "origin", "HEAD"}
 	}
-	om.RunOp(r, i18n.T("推送"), "push")
+	om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(args), Args: args, End: func(string, error) Ending { return Ending{Done: doneAlso(label, also)} }})
+}
+
+// doneAlso 是"X完成，also"；also 空时是空（照默认说）。
+func doneAlso(label, also string) string {
+	if also == "" {
+		return ""
+	}
+	return i18n.Tf("%s完成", i18n.Gap(label)) + i18n.Comma() + also
 }
 
 // Pulling 是仓库里有拉取在跑或在排队（Pull、同步的前一半、全部拉取排进来的）：按钮转圈、不能再点。
