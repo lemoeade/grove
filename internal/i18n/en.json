@@ -2328,6 +2328,7 @@
   "（没有）": "(none)",
   "（被 %s 占了）": "(taken by %s)",
   "（选中 %d 字）": " (%d selected)",
+  "，%d 个停在冲突上（%s）": ", %d stopped on conflicts (%s)",
   "，失败 %d 个（%s）": ", %d failed (%s)",
   "，没跑 %d 个": ", %d not run",
   "，落后 %s": ", %s behind",

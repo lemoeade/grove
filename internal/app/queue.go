@@ -207,6 +207,7 @@ type Batch struct {
 	Cur     *Repo // 正在跑（或排着）的那个仓库
 	OK      int
 	Failed  []string // 失败的仓库名
+	Stuck   []string // 停在冲突上的仓库名：不算失败，横幅里接着做
 	Kept    []string // 成功了、但自动贮藏的改动放回时有冲突的仓库名
 	Skipped []string // 跳过的仓库名（拉取时没有上游的）
 	Stopped bool     // 用户点了停止：后面的不跑了
@@ -236,7 +237,7 @@ func (om OpsMod) PullAll() {
 		if Upstream(r) == "" {
 			return nil, i18n.T("没有上游分支，跳过")
 		}
-		return om.pullOp(), ""
+		return om.pullOp(r), ""
 	})
 }
 
@@ -279,9 +280,16 @@ func (om OpsMod) batchNext(b *Batch) {
 			continue
 		}
 		b.Cur = r
+		end := o.End
 		o.End = func(out string, err error) Ending { // 一个个不说，汇总里说
 			b.Cur, b.op = nil, nil
+			var e Ending
+			if end != nil {
+				e = end(out, err)
+			}
 			switch {
+			case e.Stopped != "":
+				b.Stuck = append(b.Stuck, r.Name)
 			case errors.Is(err, git.ErrCanceled):
 				b.Skipped = append(b.Skipped, r.Name)
 			case err != nil:
@@ -293,7 +301,7 @@ func (om OpsMod) batchNext(b *Batch) {
 				}
 			}
 			b.Done++
-			return Ending{Quiet: true, Next: func() { om.batchNext(b) }}
+			return Ending{Quiet: true, Stopped: e.Stopped, Next: func() { om.batchNext(b) }}
 		}
 		b.op = o
 		om.enqueue(r, o)
@@ -317,6 +325,9 @@ func (om OpsMod) batchEnd(b *Batch) {
 	if n := len(b.Failed); n > 0 {
 		msg += i18n.Tf("，失败 %d 个（%s）", n, i18n.List(b.Failed))
 	}
+	if n := len(b.Stuck); n > 0 {
+		msg += i18n.Tf("，%d 个停在冲突上（%s）", n, i18n.List(b.Stuck))
+	}
 	if n := len(b.Skipped); n > 0 {
 		msg += i18n.Tf("，跳过 %d 个", n)
 	}
@@ -326,6 +337,8 @@ func (om OpsMod) batchEnd(b *Batch) {
 	if len(b.Failed) > 0 {
 		om.a.SayFailed(msg)
 		om.a.Offer(i18n.T("显示输出"), om.a.Win().ShowOutput)
+	} else if len(b.Stuck) > 0 {
+		om.a.SayNot(msg)
 	} else {
 		om.a.Say(msg)
 	}

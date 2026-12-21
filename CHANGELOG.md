@@ -13,6 +13,9 @@ What changed in each version, newest first.
   the selection used to move, so the next ↓ skipped a file you hadn't seen. The next one is the next file that isn't
   staged yet, across repositories; after the last one the selection stays on it, so pressing Space again takes back that
   file. Staging a whole group with its + leaves the main area alone.
+- A pull that stops on conflicts (Pull mode Merge or Rebase) says so, like Merge and Rebase do, and the banner in the Git
+  panel takes over. It used to open an error dialog titled "Pull failed". Pull All counts such repositories separately
+  instead of as failed.
 - Messages at the bottom of the window show how it went: nothing extra when it worked, an info icon when nothing was
   done (and why), a red one when it failed. Discarding lines or a hunk in an editable diff, replacing in files and
   applying a refactoring offer an Undo button there for 8 seconds.

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
@@ -159,5 +160,51 @@ func TestRebaseOntoAutostashConflict(t *testing.T) {
 	wait("变基到 main", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
 	if al := a.Win().Alerting(); al == nil || al.Title != "变基到 main 完成，没提交的改动放回时有冲突" {
 		t.Fatalf("放回有冲突没说：%+v", al)
+	}
+}
+
+// 拉取停在冲突上不是失败：横幅接手，说一句停在哪，不弹红框；全部拉取的汇总里单说，不算进失败的。
+func TestPullStopsOnConflict(t *testing.T) {
+	for _, mode := range []string{"rebase", "merge"} {
+		t.Run(mode, func(t *testing.T) {
+			mine := testutil.NewRepo(t, "mine")
+			mine.Write("a.txt", "1\n")
+			mine.Commit("base")
+			bareRemote(t, mine)
+			mine.Write("a.txt", "远程\n")
+			mine.Commit("theirs")
+			mine.Git("push", "-q", "origin", "main")
+			mine.Git("reset", "-q", "--hard", "HEAD~1")
+			mine.Write("a.txt", "本地\n")
+			mine.Commit("mine")
+
+			a, wait := newTestApp(t, testutil.Workspace(t, mine.Root))
+			a.W.Shared.Settings.PullMode = mode
+			r := a.Ws.Repos[0]
+			a.Repos().RefreshRepo(r, WhyManual)
+			wait("状态", idle(r))
+			a.Ops().Pull(r)
+			wait("拉取", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
+			if al := a.Win().Alerting(); al != nil {
+				t.Fatalf("停在冲突上弹了红框：%q %q", al.Title, al.Msg)
+			}
+			if got := a.Ws.saying; got.Kind != SayingNot || !strings.HasPrefix(got.Text, "拉取停在了冲突上") {
+				t.Errorf("说的是 %+v", got)
+			}
+
+			if mode == "rebase" {
+				mine.Git("rebase", "--abort")
+			} else {
+				mine.Git("merge", "--abort")
+			}
+			a.Repos().RefreshRepo(r, WhyManual)
+			wait("中止后的状态", func() bool { return idle(r)() && r.Status.Conflicts == 0 && r.Extra.Ongoing == git.NoOp })
+			a.Ws.saying = Saying{}
+			a.Ops().PullAll()
+			wait("全部拉取", func() bool { return a.Ws.Net.Batch == nil && idle(r)() })
+			if got := a.Ws.saying; got.Kind != SayingNot || got.Text != "全部拉取完成：成功 0 个，1 个停在冲突上（mine）" {
+				t.Errorf("汇总说的是 %+v", got)
+			}
+		})
 	}
 }
