@@ -358,6 +358,11 @@ What changed in each version, newest first.
   only the name was shown.
 - ↓ in the search box goes back to the text you typed when another window cleared the recent searches while you were
   stepping through them with ↑. It used to do nothing.
+- The file tree, Quick Open and search no longer list the files of a tracked folder that was replaced by a file or a
+  symbolic link of the same name (a `docs` folder turned into a link to a shared one). They stayed beside the link until
+  the change was committed.
+- An expanded link to a folder in the same repository shows files added to or removed from that folder. It kept the
+  list from when it was expanded until the next full refresh.
 
 ## v0.6.1 — 2026-12-06
 

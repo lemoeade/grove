@@ -321,7 +321,8 @@ func (t *Tree) Done(gen int, l *Listed, err error) bool {
 		return false
 	}
 	t.Loading, t.Loaded, t.Err = false, true, err
-	t.Lazy, t.lazyMore, t.lazyLinks, t.Links = nil, nil, nil, nil
+	t.Links = nil
+	t.Reread()
 	if err != nil {
 		l = &Listed{}
 	}
@@ -727,6 +728,17 @@ func (t *Tree) dropLazy(p string) {
 	maps.DeleteFunc(t.Lazy, func(k string, _ []string) bool { return Under(k, p) })
 	maps.DeleteFunc(t.lazyMore, func(k string, _ int) bool { return Under(k, p) })
 	maps.DeleteFunc(t.lazyLinks, func(k string, _ Link) bool { return k != p && Under(k, p) })
+}
+
+// Reread 让展开着的被忽略目录、链接目录下次画行时重读，返回有没有读过的。Done 把它们清掉；增量刷新说得出哪些文件多了少了，
+// 说不出它们在链接里面叫什么（链接指向的目录就在仓库里时）、未跟踪的嵌套仓库里面变了什么。
+func (t *Tree) Reread() bool {
+	if len(t.Lazy) == 0 {
+		return false
+	}
+	t.Lazy, t.lazyMore, t.lazyLinks = nil, nil, nil
+	t.Version++
+	return true
 }
 
 // ToggleRow 展开或收起目录行 row：合并行收起时只收最深那段，展开时链上每一层都展开

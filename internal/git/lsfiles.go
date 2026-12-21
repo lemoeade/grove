@@ -28,10 +28,14 @@ func LsFilesModes(ctx context.Context, root string) (Listing, error) { return ls
 
 // lsFiles 一条 ls-files 列全：-t 给每项标上种类，'?' 是未跟踪的，'R' 是工作区里已经删掉的（它在跟踪的里面也有一项），
 // 'S' 是记着跳过工作区的（稀疏检出没检出来的，git 不说它在不在，见 skipped），别的是跟踪的。
-func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
-	args := []string{"ls-files", "-z", "--cached", "--others", "--deleted", "--exclude-standard", "-t"}
+// specs 是只问这几处（按字面），没有就是整个仓库。
+func lsFiles(ctx context.Context, root string, modes bool, specs ...string) (Listing, error) {
+	args := []string{"--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--deleted", "--exclude-standard", "-t"}
 	if modes {
 		args = append(args, "-s")
+	}
+	if len(specs) > 0 {
+		args = append(append(args, "--"), specs...)
 	}
 	out, err := RunCtx(ctx, root, args...)
 	if err != nil {
@@ -40,7 +44,7 @@ func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 	var l Listing
 	seen := make(map[string]bool, bytes.Count(out, []byte{0})) // 有冲突的文件每个版本一项
 	gone := map[string]bool{}
-	var skip []string
+	var skip, tracked, others []string
 	for rec := range bytes.SplitSeq(out, []byte{0}) {
 		tag, path, _ := bytes.Cut(rec, []byte(" "))
 		untracked, link := string(tag) == "?", false
@@ -68,19 +72,37 @@ func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 			continue
 		}
 		l.Paths = append(l.Paths, s)
+		if untracked {
+			others = append(others, s)
+		} else {
+			tracked = append(tracked, s)
+		}
 		switch {
 		case link:
 			l.Links = append(l.Links, s)
-		case modes && untracked:
-			l.Others = append(l.Others, s)
 		}
 	}
+	if modes {
+		l.Others = others
+	}
 	skipped(root, skip, gone)
+	replaced(tracked, others, gone)
 	if len(gone) > 0 {
 		isGone := func(p string) bool { return gone[p] }
 		l.Paths, l.Links = slices.DeleteFunc(l.Paths, isGone), slices.DeleteFunc(l.Links, isGone)
 	}
 	return l, nil
+}
+
+// replaced 把 tracked（跟踪的，git 按名字排好的）里原来所在的目录换成了 others 里同名的一个（文件、符号链接）的加进 gone。
+// 换成指向另一个目录的链接时，那边有同名的文件 git 就不说它删了（它跟着链接看），可是它已经不在仓库里了：git status 报的是删了。
+func replaced(tracked, others []string, gone map[string]bool) {
+	for _, p := range others {
+		i, _ := slices.BinarySearch(tracked, p+"/")
+		for ; i < len(tracked) && strings.HasPrefix(tracked[i], p+"/"); i++ {
+			gone[tracked[i]] = true
+		}
+	}
 }
 
 // skipped 把 paths（记着跳过工作区的，git 给的顺序：同一目录的挨着）里磁盘上没有的加进 gone。稀疏检出时多半整个目录都没有，
@@ -114,14 +136,16 @@ func Listed(ctx context.Context, root string, specs []string) ([]string, error) 
 	if len(specs) == 0 {
 		return nil, nil
 	}
-	args := append([]string{"--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}, specs...)
-	out, err := RunCtx(ctx, root, args...)
+	l, err := lsFiles(ctx, root, false, specs...)
 	if err != nil {
 		return nil, err
 	}
-	paths := splitZ(out)
+	paths := l.Paths
+	for _, d := range l.Nested {
+		paths = append(paths, d+"/")
+	}
 	slices.Sort(paths)
-	return slices.Compact(paths), nil
+	return paths, nil
 }
 
 // CheckIgnore 是 paths（仓库内路径）里被 .gitignore 忽略的（它自己或上层目录被忽略都算；目录按磁盘上的认，

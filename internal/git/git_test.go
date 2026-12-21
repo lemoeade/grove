@@ -707,6 +707,36 @@ func TestListed(t *testing.T) {
 	}
 }
 
+// 已跟踪的目录删掉，原处换成同名的文件或者符号链接（链接那边同名的文件还在也一样）：原来在里面的文件都没了，只列换上的那个。
+// 整个列（LsFiles）和只问这一处（Listed）一样。
+func TestListDirReplaced(t *testing.T) {
+	for _, link := range []string{"", "nowhere", "../shared"} {
+		r := testutil.NewRepo(t, "replaced")
+		r.Write("a/docs/x.md", "x\n")
+		r.Write("a/docs/sub/y.md", "y\n")
+		r.Write("a/docs.md", "z\n")
+		r.Write("shared/x.md", "x\n")
+		r.Commit("root")
+		docs := filepath.Join(r.Root, "a/docs")
+		if err := os.RemoveAll(docs); err != nil {
+			t.Fatal(err)
+		}
+		if link == "" {
+			r.Write("a/docs", "现在是文件\n")
+		} else if err := os.Symlink(link, docs); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LsFiles(context.Background(), r.Root)
+		slices.Sort(got)
+		if want := []string{"a/docs", "a/docs.md", "shared/x.md"}; err != nil || !slices.Equal(got, want) {
+			t.Errorf("链接 %q：LsFiles = %q %v，要 %q", link, got, err, want)
+		}
+		if got, err := Listed(context.Background(), r.Root, []string{"a/docs"}); err != nil || !slices.Equal(got, []string{"a/docs"}) {
+			t.Errorf("链接 %q：Listed = %q %v，要 a/docs", link, got, err)
+		}
+	}
+}
+
 // RunOpKeep 的 env 接在默认的后面、同一个键后面的赢：GIT_SEQUENCE_EDITOR 换成 cp 写好的 todo，
 // git rebase -i 就照它做（这里把两个提交换了顺序、丢掉一个），全程不开编辑器。nil 的 env 和 RunOp 一样。
 func TestRunOpKeepEnv(t *testing.T) {

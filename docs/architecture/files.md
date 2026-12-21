@@ -106,7 +106,13 @@ The code is in `app/treediff.go`:
    leaving the repository `Loading` forever.
 3. Back on the main thread, `applyTreeDiff`: `Tree.Apply` applies the additions and removals (removals in one pass per
    directory, so a folder of tens of thousands of files going to the Trash doesn't cost their square). If the whole tree was reread
-   during the background computation (`Gen` changed) or is being read, the result is thrown away.
+   during the background computation (`Gen` changed) or is being read, the result is thrown away. Levels read lazily
+   (expanded links, ignored folders, untracked nested repositories) are read again (`Tree.Reread`): the diff knows files by
+   their path in the repository, not by what they are called behind a link.
+
+`TestTreeDiffRandom` changes files at random and checks that the incremental result is the same as a full read. Two
+differences are deliberate: a folder that was empty and now holds only ignored files stays in the tree until the next full
+read, and neither read notices that a tracked regular file became a symlink.
 
 Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loading or failed to load skip the incremental path and read the whole tree.
 
