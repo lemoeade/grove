@@ -88,6 +88,10 @@ so fix it instead of retrying. The causes found so far:
   (`/etc/zshrc` sets `HISTFILE`), so `TestTermZshReportsDir`, which points `ZDOTDIR` at a temporary directory, once
   ended with `TempDir RemoveAll cleanup: … directory not empty`. Its directory now holds a `.zshrc` that unsets
   `HISTFILE`.
+- **The app still writing when the test ends.** Renaming or moving a file moves its local history in the background, and
+  `a.Close` doesn't wait for it. `TestMoveFolderWithNestedRepo` ended right after its last move and failed on CI with
+  the same `directory not empty`, for `history` in its state directory (1 of 360 runs here). `newTestApp` and
+  `uitest.Start` now wait for the queued moves before the temporary directories go (`testutil.Settle`).
 - **A write error taken for the end of a connection.** This one was a bug in the app. `TestNewAbandonedBeforeHello`
   attached to a terminal session and closed it at once. termd was still writing the first frame, got an error because
   the window had already closed its end, and closed the socket before reading the `kill` the window had written just

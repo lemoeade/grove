@@ -486,3 +486,18 @@ func BreakTexts(n int) []string {
 	}
 	return out
 }
+
+// Settle 等 fn 返回：测试收尾时等后台还在写临时目录的活儿做完，不然 t.TempDir 删到一半又多出文件来。10 秒还没等到就报错，不一直挂着。
+func Settle(t testing.TB, what string, fn func()) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn()
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Errorf("等 %s 超时", what)
+	}
+}

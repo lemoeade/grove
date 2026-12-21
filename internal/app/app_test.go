@@ -53,6 +53,9 @@ func track(t *testing.T, a *App) {
 		liveApps.Lock()
 		liveApps.l = slices.DeleteFunc(liveApps.l, func(x *App) bool { return x == a })
 		liveApps.Unlock()
+		if s := a.Hist().LocalHist(); s != nil { // 改名、移动过的，本地历史在后台跟着挪：排在最后等它做完
+			testutil.Settle(t, "本地历史挪完", func() { s.Mover("", "", false)() })
+		}
 	})
 }
 
