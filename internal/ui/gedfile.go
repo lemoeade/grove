@@ -205,6 +205,7 @@ func (w *edWire) placed() {
 // edState 是编辑器画成什么样要看的应用状态（文字和选择另外对，见 sync）：变了就让 ged 重来一遍。
 type edState struct {
 	buf                       *text.Buffer
+	lang                      *text.Language // 状态栏上换了语言：文字没变，颜色变了
 	font                      wui.Font
 	label, indent, whitespace string
 	tab                       int
@@ -225,7 +226,7 @@ func (w *edWire) state() edState {
 	}
 	set := w.win.Settings()
 	hs, ds, in := w.ed.DocHunks(d), d.Diagnostics(), app.BlameOf(d).Inlay
-	st := edState{buf: d.Buf, font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
+	st := edState{buf: d.Buf, lang: d.Buf.Language(), font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
 		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
 		change: unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset}
 	st.tab, _ = w.md.IndentOf(d) // 制表符画几格跟状态栏里的缩进宽度（“Tab 8”）

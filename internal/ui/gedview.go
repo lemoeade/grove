@@ -88,7 +88,8 @@ func (v gedEdView) FoldImports() bool             { defer v.Refresh(); return v.
 type diffState struct {
 	model                                 *docs.DiffModel
 	oldBuf, newBuf                        *text.Buffer
-	old, new                              uint64 // 两边缓冲区的版本
+	lang                                  *text.Language // 新的一边的语言：能改的 Diff 和文件标签是同一个缓冲区，那边状态栏上能换
+	old, new                              uint64         // 两边缓冲区的版本
 	actions, unified, full, trim, editing bool
 	sel                                   text.DiffLineRange
 	picked                                bool
@@ -153,7 +154,7 @@ func diffStateOf(win *app.Window, actMD app.MDMod, actRepos app.ReposMod, d *doc
 		return diffState{}
 	}
 	set := win.Settings()
-	st := diffState{model: m, oldBuf: m.Old, newBuf: m.New, old: m.Old.Version(), new: m.New.Version(), actions: actions, unified: win.Lay.Unified || oneSided(m),
+	st := diffState{model: m, oldBuf: m.Old, newBuf: m.New, lang: m.New.Language(), old: m.Old.Version(), new: m.New.Version(), actions: actions, unified: win.Lay.Unified || oneSided(m),
 		full: win.Lay.FullDiff, trim: win.Lay.DiffTrim, editing: m.Editable, label: d.Where(), whitespace: set.Whitespace,
 		sticky: !set.NoStickyScroll, wrap: actMD.WrapOf(d), ops: hunkOpsOf(d)}
 	st.sel, st.picked = m.SelectedLines()
