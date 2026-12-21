@@ -19,7 +19,7 @@ import (
 //
 //	左：侧栏开关、工作区菜单、‹ ›、面包屑（组和组之间 8 pt）
 //	中：快速打开（⌘P）
-//	右：当前仓库的分支胶囊、抓取 / 拉取 / 推送、⋯ Git 操作，右栏和底栏开关
+//	右：最后碰过的仓库（GitRepo）的分支胶囊、抓取 / 拉取 / 推送、⋯ Git 操作，右栏和底栏开关
 //
 // 左右两组都 Grow(1)（基准宽 0），所以中间的按钮正好居中。行高固定 barHeight，红绿灯（TrafficLights）
 // 和图标的中心都在 barHeight/2；字的墨迹比图标低半点，标题栏上的字都加 textNudge 往上挪回来。
@@ -47,7 +47,7 @@ func titleBar(a *app.App, mn *ctxMenus) {
 		})
 		tb.quickOpen()
 		wui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2), style.Align(style.Center), style.Justify(style.End)).Children(func() {
-			remake(a.Ws.Current, func(r *app.Repo) {
+			remake(a.Ws.GitRepo, func(r *app.Repo) {
 				if r != nil {
 					tb.repoControls(r)
 					divider()
@@ -59,7 +59,7 @@ func titleBar(a *app.App, mn *ctxMenus) {
 	})
 }
 
-// titleItems 是标题栏上的几样：工作区、面包屑、快速打开、当前仓库的分支和同步。
+// titleItems 是标题栏上的几样：工作区、面包屑、快速打开、最后碰过的仓库的分支和同步。
 type titleItems struct {
 	win   *app.Window
 	wsp   *app.Workspace
@@ -292,7 +292,7 @@ func (tb *titleItems) quickOpen() {
 	}).OnClick(func() { tb.app.Exec("file.quickOpen") })
 }
 
-// repoControls 是标题栏右边当前仓库的分支胶囊、同步按钮和"⋯ Git 操作"。
+// repoControls 是标题栏右边仓库 r（GitRepo）的分支胶囊、同步按钮和"⋯ Git 操作"。
 func (tb *titleItems) repoControls(r *app.Repo) {
 	type state struct {
 		err          string
@@ -397,6 +397,7 @@ func pushMenu(ops app.OpsMod, m menu, r *app.Repo) {
 }
 
 // branchButton 是分支名的胶囊（VS Code 风格是平放的字），点开是本地分支和远程分支的菜单，可以切换和新建。
+// 面包屑里写的不是这个仓库（侧栏里点了别的仓库、没开标签）时前面带上仓库名：旁边的推送推的是它。
 func (tb *titleItems) branchButton(r *app.Repo) {
 	t := theme()
 	b := wui.ButtonBase().Label(read(func() string { return i18n.Tf("分支 %s", r.Status.Branch) })).Tooltip(i18n.Tf("切换 %s 的分支", r.Name)).
@@ -411,10 +412,14 @@ func (tb *titleItems) branchButton(r *app.Repo) {
 	b.Children(func() {
 		wui.Icon(iconBranch).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 		wui.Text(read(func() string {
-			if s := app.UpDown(r.Status); s != "" {
-				return r.Status.Branch + "  " + s
+			text := r.Status.Branch
+			if len(tb.wsp.Repos) > 1 && tb.crumbOf().repo != r {
+				text = r.Name + " · " + text
 			}
-			return r.Status.Branch
+			if s := app.UpDown(r.Status); s != "" {
+				text += "  " + s
+			}
+			return text
 		})).Style(style.FontSize(capFont), style.FontWeight(weight), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 0))
 		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 	})

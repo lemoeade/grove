@@ -135,6 +135,8 @@ type Workspace struct {
 	WsRoots  []string // 工作区文件里的仓库
 	Repos    []*Repo
 	Selected int
+	gitAt    *Repo     // Git 命令管的仓库，见 GitRepo
+	gitDoc   *docs.Doc // gitAt 对过的当前标签：换了标签才跟过去（followDoc）
 	// Added、Hidden 是这个工作区用"添加仓库"加进来的仓库根、从列表移除的工作区仓库（存在它的会话里）
 	Added, Hidden []string
 	saved         *workspace.Session // 打开时 state.json 里这个工作区的会话（restoreTabs 照它重开标签）；没有为 nil
@@ -461,6 +463,16 @@ func (ws *Workspace) Current() *Repo {
 	return ws.Repos[ws.Selected]
 }
 
+// GitRepo 是菜单栏、命令面板、快捷键里的 Git 命令和标题栏的分支、推拉按钮管的仓库：最后碰过的那个。点一个仓库的东西
+// （UseRepo）算碰，换到它的一个标签（切标签、⌘P、搜索结果、‹ ›，followDoc）也算。底栏的终端和右栏的历史跟的是 Current，
+// 不跟着标签跳；开着 beta 的文件时推送推的得是 beta，不是上次在侧栏里点过的 alpha。列表空的时候是 nil。
+func (ws *Workspace) GitRepo() *Repo {
+	if ws.gitAt != nil && slices.Contains(ws.Repos, ws.gitAt) {
+		return ws.gitAt
+	}
+	return ws.Current()
+}
+
 // repoOfPath 是磁盘路径 abs 所在的仓库和它在仓库里的路径（嵌套仓库 / 子模块取最深匹配的那个）。
 func (ws *Workspace) repoOfPath(abs string) (*Repo, string) {
 	var best *Repo
@@ -488,11 +500,35 @@ func (a *App) RepoFor(root string) *Repo {
 	return nil
 }
 
-// UseRepo 把当前仓库切到 r（终端、历史、标题栏的分支胶囊跟着它）：在 Git 栏、文件树、历史的
+// followDoc 在换了当前标签之后让 Git 命令跟到它的仓库（GitRepo）；标签没换、不在哪个仓库里的不动。
+func (a *App) followDoc() {
+	d := a.Ed().CurrentDoc()
+	if d == a.Ws.gitDoc {
+		return
+	}
+	a.Ws.gitDoc = d
+	if d == nil {
+		return
+	}
+	r := a.Ed().RepoOf(d)
+	if r == nil {
+		return
+	}
+	a.Ws.gitAt = r
+	if r.Loaded && !r.Loading && !r.Watching() && time.Since(r.LoadedAt) > StaleAfter { // 同 UseRepo：好久没读的顺手重读
+		a.Repos().RefreshRepo(r, WhyOpen)
+	}
+}
+
+// UseRepo 把当前仓库切到 r（终端、历史跟着它，Git 命令和标题栏的分支也是，见 GitRepo）：在 Git 栏、文件树、历史的
 // "所有仓库"里点到一个仓库的东西时调。好久没读的仓库顺手重读；右栏开着就读它的历史。
 func (a *App) UseRepo(r *Repo) {
 	i := slices.Index(a.Ws.Repos, r)
-	if i < 0 || i == a.Ws.Selected && a.Ws.Current() == r {
+	if i < 0 {
+		return
+	}
+	a.Ws.gitAt = r
+	if i == a.Ws.Selected && a.Ws.Current() == r {
 		return
 	}
 	a.Ws.Selected = i

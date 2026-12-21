@@ -331,10 +331,10 @@ func (om OpsMod) RebaseWhy(r *Repo, cm git.Commit) string {
 	return why
 }
 
-// repoWhy 把对当前仓库的 XxxWhy 包成命令的 Why（没有当前仓库时空：Enabled 已经管了）。
+// repoWhy 把 XxxWhy 包成命令的 Why：看 withRepo 会动的那个仓库（GitRepo；没有时空：Enabled 已经管了）。
 func repoWhy(fn func(r *Repo) string) func(a *App) string {
 	return func(a *App) string {
-		if r := a.Ws.Current(); r != nil {
+		if r := a.Ws.GitRepo(); r != nil {
 			return fn(r)
 		}
 		return ""

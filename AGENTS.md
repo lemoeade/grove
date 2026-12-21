@@ -33,10 +33,11 @@ Docs:
 ## Must follow
 
 0. **Every repo visible at once** (the first principle): the file tree and the Git panel always list every repo in the
-   workspace, one section / one root node per repo; no "current repo + switcher" views. The "current repo" only
-   decides the terminal, the right history panel (its "current repo" page) and the branch pill in the title bar;
-   whichever repo you click something in, or jump to with ⌘1–9, becomes the current repo. Git commands in the menu bar
-   / Command Palette act on the current repo, and confirmation titles for actions on a whole repo name it via
+   workspace, one section / one root node per repo; no "current repo + switcher" views. The "current repo"
+   (`Current()`) only decides the terminal and the right history panel (its "current repo" page); whichever repo you
+   click something in, or jump to with ⌘1–9, becomes the current repo. Git commands in the menu bar / Command Palette
+   and the branch pill in the title bar act on the repo touched last (`GitRepo()`), where switching to one of its tabs
+   counts as touching it too; confirmation titles for actions on a whole repo name it via
    `a.inRepo`. A new feature tested on only one repo doesn't count (use `testutil.ThreeRepos`).
 1. **The app writes only on explicit user action**: write operations such as commit, stage, discard, save, push and
    adding / removing worktrees run only after the user clicks a button / menu item or presses a shortcut. Anything that

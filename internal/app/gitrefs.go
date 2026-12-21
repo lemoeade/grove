@@ -67,11 +67,11 @@ func splitRemote(r *Repo, name string) (remote, branch string) {
 	return remote, name[len(remote)+1:]
 }
 
-// OpenNewBranch 开"新建分支"对话框：建在 r 里（nil = 当前仓库），从 from 起（空 = 那个仓库的 HEAD）。
+// OpenNewBranch 开"新建分支"对话框：建在 r 里（nil = Git 命令管的那个，GitRepo），从 from 起（空 = 那个仓库的 HEAD）。
 // 菜单栏、各仓库的分支 / Git 菜单、历史里"从这里新建分支"都走这里，哪个仓库的菜单就建在哪个仓库。
 func (om OpsMod) OpenNewBranch(r *Repo, from string) {
 	if r == nil {
-		r = om.a.Ws.Current()
+		r = om.a.Ws.GitRepo()
 	}
 	if r == nil {
 		return

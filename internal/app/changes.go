@@ -660,6 +660,7 @@ func (gm GitMod) dirsUpdated(r *Repo) {
 // 状态重读后行号会变，也再对一次。选中停在一个工作树或一条贮藏上时，只要当前标签还是那时的、那一行还在，
 // 就一直停在它上面。选着好几行时，只要当前标签没换、选中的还有两行以上看得见，就都留着（重读状态不打断多选）。
 func (gm GitMod) syncChangeSel() {
+	gm.a.followDoc() // 换标签都经过这里
 	rows := gm.GitRows()
 	if gm.st().multi && gm.a.Ed().CurrentDoc() == gm.st().multiDoc && gm.shownChosen(rows) >= 2 {
 		return

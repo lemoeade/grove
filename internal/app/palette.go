@@ -38,7 +38,7 @@ func (pa PaletteMod) st() *PaletteState { return &pa.a.Ws.Palette }
 //	名字@符号     名字打分第一的文件和它大纲里的符号，回车打开文件跳过去（palettesym.go）
 //	#名字         所有仓库里名字模糊匹配的符号，回车打开文件跳过去（langclient 的 symindex.go）
 //	>名字         命令（菜单里的全部），显示分组和快捷键，现在不能用的灰掉
-//	>git 参数     在当前仓库里跑一条 git 命令（替代原来的 ⌘K 对话框），下面列最近跑过的
+//	>git 参数     在最后碰过的仓库（GitRepo）里跑一条 git 命令（替代原来的 ⌘K 对话框），下面列最近跑过的
 //	>term 名字    默认的 shell 和设置里的终端配置，回车在当前仓库开一个新终端（"用配置新建终端…"）
 //	>snip 前缀    当前语言和所有语言的代码片段，回车插到光标处、开始跳位（"插入片段…"，langclient 的 snippets.go）
 //	!名字         所有仓库的任务（npm scripts、make / just 目标……），回车在那个仓库的终端里跑（tasks.go）
@@ -532,7 +532,7 @@ func (pa PaletteMod) commandState(c *Command) (string, bool) {
 	if c.Section != "" {
 		detail += " · " + i18n.T(c.Section)
 	}
-	if r := pa.a.Ws.Current(); c.ID == "git.openWeb" && r != nil && r.Extra.Web.OK() {
+	if r := pa.a.Ws.GitRepo(); c.ID == "git.openWeb" && r != nil && r.Extra.Web.OK() {
 		detail += " · " + pa.a.Git().WebOf(r).Host // 在哪个网站开
 	}
 	if l := pa.a.Tree().FileUndoLabel(); c.ID == "tree.undo" && l != "" {
@@ -599,7 +599,7 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 
 // gitItems 是 ">git 参数"：第一项跑这条命令，下面是最近跑过的（匹配参数的）。
 func (pa PaletteMod) gitItems(args string) ([]PaletteItem, string) {
-	r := pa.a.Ws.Current()
+	r := pa.a.Ws.GitRepo()
 	if r == nil {
 		return nil, i18n.T("列表里没有仓库")
 	}
@@ -744,7 +744,7 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		pa.a.run(it.cmd)
 	case ItemGit:
 		pa.ClosePalette()
-		if r := pa.a.Ws.Current(); r != nil {
+		if r := pa.a.Ws.GitRepo(); r != nil {
 			pa.RunCommand(r, it.args)
 		}
 	case ItemGitHistory:

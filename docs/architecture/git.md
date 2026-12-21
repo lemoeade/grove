@@ -12,10 +12,17 @@ This is Grove's first principle: the file tree, Git panel, search and history al
 at the same time; there is no "current repository + switcher" view. New features must follow it too — don't add a list
 that shows only the current repository.
 
-The "current repository" (`Current()`) still exists, but it is used in only a few places: where a new terminal opens, the
-"Current repository" page of the right-panel history, and the branch pill in the title bar. Clicking in the file tree or
-Git panel, or switching to a file tab, updates the current repository (`UseRepo` / `SelectRepo`); ⌘1–⌘9 jump to the nth
-repository (`JumpRepo`).
+The "current repository" (`Current()`) still exists, but it is used in only a few places: where a new terminal opens and
+the "Current repository" page of the right-panel history. Clicking in the file tree or Git panel updates it (`UseRepo` /
+`SelectRepo`); ⌘1–⌘9 jump to the nth repository (`JumpRepo`). Switching tabs doesn't: the bottom panel would jump to
+another repository's terminals, starting shells on the way.
+
+Git commands that act on one repository (menu bar, shortcuts, Command Palette, `>git …`) and the branch pill and sync
+buttons in the title bar use `GitRepo()`: the repository touched last, where moving to one of its tabs counts as touching
+it. `UseRepo` sets it, and so does `followDoc`, which runs in `syncChangeSel` (every way of changing the current tab ends
+there). Pushing with a file of beta open must push beta, even if alpha was clicked last. When the target isn't the
+repository in the breadcrumb, the branch pill starts with its name. `git.rebaseInteractive` is the exception: it acts on
+the commit selected in the history panel.
 
 The left side of the status bar doesn't show the current repository; it shows a summary of all of them (`reposSummary`):
 how many repositories, how many have changes / need pushing, which one is merging, and read failures in red. Hovering shows

@@ -4,6 +4,11 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Git commands from the menu bar, a shortcut or the Command Palette, and the branch and Push / Pull buttons in the title
+  bar, act on the repository of the tab you're looking at, however you got to it (⌘P, a search result, switching tabs).
+  They used to stay on the repository last clicked in the sidebar, so ⌥⌘P with a file of one repository open could push
+  another. Clicking a repository in the sidebar still switches to it; when that isn't the open tab's repository, the
+  title bar shows its name before the branch. Terminals and the history panel don't follow the tab.
 - Messages at the bottom of the window show how it went: nothing extra when it worked, an info icon when nothing was
   done (and why), a red one when it failed. Discarding lines or a hunk in an editable diff, replacing in files and
   applying a refactoring offer an Undo button there for 8 seconds.

@@ -17,8 +17,8 @@ import (
 func refDialog(wsp *app.Workspace, actOps app.OpsMod, actWin app.WinMod, actApp repoForActs, d *app.RefDialog) {
 	gone := func(r *app.Repo) bool { return r == nil || actApp.RepoFor(r.Root) != r }
 	repo := func() *app.Repo {
-		if d.Kind == app.DlgNewBranch && gone(d.Repo) { // 新建分支开着时它的仓库关了：换成当前仓库
-			return wsp.Current()
+		if d.Kind == app.DlgNewBranch && gone(d.Repo) { // 新建分支开着时它的仓库关了：换成 Git 命令管的那个
+			return wsp.GitRepo()
 		}
 		return d.Repo
 	}

@@ -79,7 +79,7 @@ func (a *App) AskDanger(title, message, button string, fn func()) {
 }
 
 // inRepo 给整个仓库范围的确认（丢弃全部、强制推送、重置、删分支……）的标题前加上“仓库名：”，工作区里只有一个仓库时不加。
-// 菜单栏、命令面板里的 Git 命令作用于当前仓库（它跟着上一次点的仓库走），确认框得说清是哪一个（第一原则）。
+// 菜单栏、命令面板里的 Git 命令作用于最后碰过的仓库（GitRepo），确认框得说清是哪一个（第一原则）。
 func (a *App) inRepo(r *Repo, title string) string {
 	if r == nil || len(a.Ws.Repos) < 2 {
 		return title
