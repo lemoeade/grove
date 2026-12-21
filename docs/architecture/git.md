@@ -279,6 +279,13 @@ result into the `Repo`.
 - When the window comes back to the foreground, `RefreshOnFocus` rereads only the repositories without a watcher (errored,
   folder gone, never started), at most once per 3 seconds; watched repositories aren't reread.
 
+Every Git process starts in `internal/git`: reads through `git.Run` / `RunCtx` (`readConfig` overrides the user settings
+that change output, `readEnv` keeps messages in English and takes no optional locks), writes through `RunOp`.
+`TestOneDefinition` there fails when another package runs `git` itself, parses `ls-files -u` instead of calling
+`git.Unmerged`, or looks up the `.git` directory instead of calling `git.GitDirsCtx`. A read that fails keeps Git's exit
+code, because 1 often means "none" rather than an error (`answeredNo`). Output with paths in it is read with `-z`; `git blame`
+has no such form and quotes unusual names (`unquotePath`).
+
 ## Write commands and the queue
 
 Write commands go through `git.RunOp`: non-interactive (`GIT_TERMINAL_PROMPT=0`, `GIT_EDITOR` /

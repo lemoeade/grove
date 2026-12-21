@@ -200,6 +200,12 @@ bar progress); use them only to line up with what's next to them. `TestButtonSiz
 `shadowFloat` / `shadowDialog` … from `widgets.go` (`el.Style(shadowDialog())`), and tooltips get their look from
 `tipStyle`.
 
+**One definition.** A rule several packages need is written once, in the lowest package that can hold it, and a
+`TestOneDefinition` there (`testutil.OneDefinition`) scans the source and fails when another package writes its own: line
+breaks and the BOM (`internal/textenc`), the default shell and signalling a process group (`internal/shellrun`), running
+`git`, reading conflicts and finding the `.git` directory (`internal/git`). When you find a rule written twice, unify it and
+add a line to that test, so the second copy can't come back.
+
 **New actions** go into the registry in `internal/app/commands.go` first (menus, shortcuts, hover tooltips and
 `docs/shortcuts.md` all come from it), then the UI calls them.
 

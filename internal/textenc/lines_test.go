@@ -1,9 +1,6 @@
 package textenc
 
 import (
-	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -80,33 +77,7 @@ func TestLineEnding(t *testing.T) {
 // BOM 和换行只在这个包里定义：别的非测试的 Go 文件里出现 BOM 的字面、或者两次 ReplaceAll（NewReplacer）把 \r\n
 // 和单独的 \r 换成 \n 的老写法，就失败。
 func TestOneDefinition(t *testing.T) {
-	rules := []struct {
-		re  *regexp.Regexp
-		use string
-	}{
-		{regexp.MustCompile(`\\x(?i:ef)\\x(?i:bb)\\x(?i:bf)|"\\u(?i:feff)"|0x(?i:ef),\s*0x(?i:bb),\s*0x(?i:bf)`), "textenc.BOM / textenc.BOMLen"},
-		{regexp.MustCompile(`"\\r\\n"[^"]{0,12}"\\n"[^"]{0,60}"\\r"[^"]{0,12}"\\n"`), "textenc.LF"},
-	}
-	root, self := filepath.Join("..", ".."), filepath.Join("..", "..", "internal", "textenc")
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case d.IsDir() && (path == self || d.Name() == "testdata" || path != root && strings.HasPrefix(d.Name(), ".")):
-			return filepath.SkipDir
-		case d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go"):
-			return nil
-		}
-		src, err := os.ReadFile(path)
-		for _, r := range rules {
-			for _, at := range r.re.FindAllIndex(src, -1) {
-				rel, _ := filepath.Rel(root, path)
-				t.Errorf("%s:%d：自己写了一份，用 %s", rel, 1+strings.Count(string(src[:at[0]]), "\n"), r.use)
-			}
-		}
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.OneDefinition(t, "internal/textenc",
+		testutil.OneDef{Re: regexp.MustCompile(`\\x(?i:ef)\\x(?i:bb)\\x(?i:bf)|"\\u(?i:feff)"|0x(?i:ef),\s*0x(?i:bb),\s*0x(?i:bf)`), Use: "textenc.BOM / textenc.BOMLen"},
+		testutil.OneDef{Re: regexp.MustCompile(`"\\r\\n"[^"]{0,12}"\\n"[^"]{0,60}"\\r"[^"]{0,12}"\\n"`), Use: "textenc.LF"})
 }
