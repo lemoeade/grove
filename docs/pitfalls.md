@@ -267,8 +267,9 @@ traps:
 - Git silently overwrites ignored files (`.env`) on switch, merge, pull and hard reset: switch uses
   `--no-overwrite-ignore`, hard reset lists overwrites, merge/rebase/cherry-pick/revert pre-check (`keepsIgnored`), and
   `pullOp` splits fetch + check + merge/rebase (`git.AfterFetch`).
-- User Git config (`log.showSignature`, `i18n.logOutputEncoding`) alters `git log` output; override in `git.Run`'s
-  `readConfig`. Git English messages also drift across versions even under `LC_ALL=C` (e.g. `--autostash` wording in
+- User Git config alters what `git log` lists and prints (`log.showSignature`, `i18n.logOutputEncoding`, `log.decorate`,
+  `log.showRoot`, `log.follow`); override in `git.Run`'s `readConfig`. To look for more, run the tests with
+  `GIT_CONFIG_GLOBAL` pointing at a file that changes everything (and `-count=1`: go test caches past that variable). Git English messages also drift across versions even under `LC_ALL=C` (e.g. `--autostash` wording in
   Git 2.55 vs Apple Git): test both texts (`TestAutostashKept`).
 - `git worktree prune --dry-run -v` prints to stderr (use `RunOp` combined output, not `git.Run`).
 - Resolving a conflict to match HEAD stages nothing (`Staged == 0`); `Repo.MergeReady()` still allows committing a merge.

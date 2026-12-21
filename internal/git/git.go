@@ -85,8 +85,18 @@ func RunCtx(ctx context.Context, root string, args ...string) ([]byte, error) {
 	return out.Bytes(), err
 }
 
-// readConfig 盖掉用户配置里会改变输出的几样：路径加引号转义、git log 在哈希前面多印验签结果、换成别的编码输出。
-var readConfig = []string{"-c", "core.quotePath=false", "-c", "log.showSignature=false", "-c", "i18n.logOutputEncoding=UTF-8"}
+// readConfig 盖掉用户配置里会改变输出的几样：路径加引号转义；git log 在哈希前面多印验签结果、换成别的编码输出、
+// 引用写全名（refs/heads/main）、--follow 时不列根提交、没叫它跟重命名也跟。
+var readConfig = func() []string {
+	var args []string
+	for _, kv := range []string{
+		"core.quotePath=false", "log.showSignature=false", "i18n.logOutputEncoding=UTF-8",
+		"log.decorate=auto", "log.showRoot=true", "log.follow=false",
+	} {
+		args = append(args, "-c", kv)
+	}
+	return args
+}()
 
 // runTo 跑 git，标准输出写进 w；出错时错误是 git 的 stderr（ctx 取消时是 ErrCanceled）。
 func runTo(ctx context.Context, root string, w io.Writer, args ...string) error {

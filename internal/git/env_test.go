@@ -85,3 +85,41 @@ func TestLogIgnoresUserConfig(t *testing.T) {
 		t.Errorf("上一次提交 %q %q", h, msg)
 	}
 }
+
+// 用户的 git 配置改了 git log 列哪些提交、引用怎么写时，历史照样读得对：log.decorate=full 把 main 写成 refs/heads/main，
+// log.showRoot=false 让 --follow 跟丢加进这个文件的根提交，log.follow 让没要跟重命名的单个文件也跟（翻页对不上）。
+func TestLogIgnoresLogConfig(t *testing.T) {
+	ctx := context.Background()
+	r := testutil.NewRepo(t, "logcfg")
+	r.Write("a.txt", "1\n2\n3\n4\n")
+	r.Commit("加 a")
+	r.Git("mv", "a.txt", "b.txt")
+	r.Git("commit", "-q", "-m", "改名")
+	r.Write("b.txt", "1\n2\n3\n4\n5\n")
+	r.Commit("改 b")
+	subjects := func(q LogQuery) string {
+		cs, _, err := LogNext(ctx, r.Root, 0, 10, q, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cs) > 0 && !slices.Equal(cs[0].Refs, []string{"main"}) {
+			t.Errorf("引用 %q", cs[0].Refs)
+		}
+		var ss []string
+		for _, c := range cs {
+			ss = append(ss, c.Subject)
+		}
+		return strings.Join(ss, " ")
+	}
+	for _, kv := range []string{"log.decorate=full", "log.showRoot=false", "log.follow=true"} {
+		k, v, _ := strings.Cut(kv, "=")
+		r.Git("config", k, v)
+		if got := subjects(LogQuery{Path: "b.txt", Follow: true}); got != "改 b 改名 加 a" {
+			t.Errorf("%s 跟着重命名：%s", kv, got)
+		}
+		if got := subjects(LogQuery{Path: "b.txt"}); got != "改 b 改名" {
+			t.Errorf("%s 不跟重命名：%s", kv, got)
+		}
+		r.Git("config", "--unset", k)
+	}
+}
