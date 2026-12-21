@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 这个文件是 Git 栏的多选：⌘点加减、⇧点一段、⌘A 全选、拖着选都是列表（ChangeList.Selection）做的，
@@ -151,13 +153,20 @@ func (gm GitMod) UnstageChanges(rows []ChangeRow) {
 	}
 }
 
-// gitAfter 记着 Git 栏里对选中的行做暂存 / 取消暂存 / 丢弃时，它后面（没有就是前面）第一个不在选中里、能停的行：
-// 状态重读后那行（连同多选的其余几行）挪到别的组或没了、选中跟不上当前标签时，选中停在 next 上（它也没了就 prev，
-// 再没有就原来的行号附近），键盘可以接着按。
+// gitAfter 记着 Git 栏里对选中的行做暂存 / 取消暂存 / 丢弃时，状态重读后那行（连同多选的其余几行）挪到别的组或没了、
+// 选中跟不上当前标签时选中停在哪，键盘可以接着按。依次是：
+//   - like：它后面第一个同一组的（暂存完一个，下一个是还没暂存的；别的仓库里已经暂存的跳过，再按空格不会把它取消掉）
+//   - 它自己，挪到了别的组里（最后一个暂存完了就停在它上面，不倒回前面看过的）
+//   - next、prev：后面、前面第一个能停的行；都没了就原来的行号附近
+//
+// 都不算选中里的其余几行。doc 是那时主区里正显示着它的 Diff 标签：主区跟着换到选中的下一个（diff 跟着选择走）。
+// 只挪选中、不换主区的话，再按 ↓ 就跳过了一个没看过的文件。
 type gitAfter struct {
-	set        bool
-	next, prev ChangeKey
-	at         int
+	set              bool
+	like, next, prev ChangeKey
+	root, path       string
+	at               int
+	doc              *docs.Doc
 }
 
 // markGitAfter 在改动 r 里的 paths 之前记下 gitAfter；选中的行不是其中之一时不记。
@@ -167,26 +176,54 @@ func (gm GitMod) markGitAfter(r *Repo, paths []string) {
 	if sel < 0 || sel >= len(rows) || rows[sel].Kind != RowChange || rows[sel].Repo != r || !slices.Contains(paths, rows[sel].Change.Path) {
 		return
 	}
-	after := gitAfter{set: true, at: sel}
-	near := func(d int) ChangeKey {
+	at := rows[sel]
+	after := gitAfter{set: true, at: sel, root: r.Root, path: at.Change.Path}
+	near := func(d int, ok func(ChangeRow) bool) ChangeKey {
 		for i := nextStop(rows, sel, d); i >= 0; i = nextStop(rows, i, d) {
-			if k := rows[i].Key(); !gm.st().Chosen.Has(k) {
+			if k := rows[i].Key(); !gm.st().Chosen.Has(k) && ok(rows[i]) {
 				return k
 			}
 		}
 		return ChangeKey{}
 	}
-	after.next, after.prev = near(1), near(-1)
+	all := func(ChangeRow) bool { return true }
+	after.next, after.prev = near(1, all), near(-1, all)
+	after.like = near(1, func(cr ChangeRow) bool {
+		return cr.Kind == RowChange && groupKind(cr.Change.Kind) == groupKind(at.Change.Kind)
+	})
+	if d := gm.a.Ed().CurrentDoc(); showsChange(d, at) && sidebarIs(workspace.ModeGit)(gm.a) { // 文件树右键里的暂存不换主区
+		after.doc = d
+	}
 	gm.st().after = after
+}
+
+// stayAfter 是整组整组地暂存、取消暂存：选中照 markGitAfter 挪，主区留在原来的标签上。
+func (gm GitMod) stayAfter() { gm.st().after.doc = nil }
+
+// showsChange 是标签 d 是变更行 cr 的 Diff。
+func showsChange(d *docs.Doc, cr ChangeRow) bool {
+	return d != nil && d.IsChangeDiff() && cr.Kind == RowChange && cr.Repo.Root == d.Root &&
+		cr.Change.Kind == d.Change.Kind && cr.Change.Path == d.Change.Path
 }
 
 // pick 是状态重读后选中落到的行，没有为 -1。
 func (g gitAfter) pick(rows []ChangeRow) int {
-	for _, k := range []ChangeKey{g.next, g.prev} {
+	find := func(k ChangeKey) int {
 		if k == (ChangeKey{}) {
-			continue
+			return -1
 		}
-		if i := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Key() == k }); i >= 0 {
+		return slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Key() == k })
+	}
+	if i := find(g.like); i >= 0 {
+		return i
+	}
+	if i := slices.IndexFunc(rows, func(cr ChangeRow) bool {
+		return cr.Kind == RowChange && cr.Repo.Root == g.root && cr.Change.Path == g.path
+	}); i >= 0 {
+		return i
+	}
+	for _, k := range []ChangeKey{g.next, g.prev} {
+		if i := find(k); i >= 0 {
 			return i
 		}
 	}

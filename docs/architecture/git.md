@@ -149,8 +149,12 @@ arrow keys skip rows that can't be selected, a click on one doesn't move the sel
   Return is `EnterGitRow`; a double click opens the file in a pinned tab (`OnChangeSelected(true)`) or opens the
   worktree in the workspace. Only Return expands / collapses the selected worktree, stash or untracked folder, so it
   works even with the pointer resting on that row (a click on the row toggles it itself).
-- When staging / unstaging / discarding will move the selected row away, `markGitAfter` first records the first row after
-  it (or before it, if none) that isn't selected; after the status is reread, if `syncChangeSel` can't follow the current tab, the selection lands on that row.
+- When staging / unstaging / discarding will move the selected row away, `markGitAfter` first records where the selection
+  goes: the next unselected row of the same group in any repository, else the row itself in its new group, else the
+  nearest row. After the status is reread, if `syncChangeSel` can't follow the current tab, the selection lands there.
+  If the main area was showing the diff of that row, it shows the new one (`showChange`), so the diff and the selection
+  never point at different files; a tab switched to in the meantime stays, and so does everything when a whole group is
+  staged (`stayAfter`).
 
 #### Commit box
 

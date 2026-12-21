@@ -593,22 +593,17 @@ func (gm GitMod) onSelected(pin, enter bool) {
 		return
 	}
 	gm.a.Hist().clearRefHistories(nil) // "点别处"：右栏不再看工作树的历史
-	gm.a.UseRepo(cr.Repo)
-	switch {
-	case cr.Kind == RowStash:
+	if cr.Kind == RowStash {
+		gm.a.UseRepo(cr.Repo)
 		g.stash, g.stashDoc = cr.Stash.Hash, gm.a.Ed().CurrentDoc()
 		if enter { // 鼠标的单击、双击是那一行自己的
 			gm.ToggleStash(cr.Repo, cr.Stash)
 		}
-	case cr.Change.Dir: // 未跟踪目录：选中停在上面，不开 Diff（点它展开 / 收起由那一行自己管），回车展开 / 收起
-		g.dir, g.dirDoc = cr.Key(), gm.a.Ed().CurrentDoc()
-		if enter {
-			gm.ToggleUntrackedDir(cr.Repo, cr.Change.Path)
-		}
-	case cr.Change.Kind == git.Conflict: // 冲突在编辑器里解决；HEAD ↔ 工作区的 Diff 在右键里
-		gm.a.Ops().OpenConflict(cr.Repo, cr.Change, pin)
-	default:
-		gm.a.Ed().OpenDiff(cr.Repo, cr.Change, pin)
+		return
+	}
+	gm.showChange(cr, pin)
+	if cr.Change.Dir && enter { // 未跟踪目录：回车展开 / 收起
+		gm.ToggleUntrackedDir(cr.Repo, cr.Change.Path)
 	}
 }
 
@@ -667,12 +662,32 @@ func (gm GitMod) syncChangeSel() {
 	}
 	gm.st().multi = false
 	sel := gm.docChangeRow(rows)
-	if sel < 0 && gm.st().after.set { // 暂存 / 丢弃了选中的那行：停在原来位置的下一行，不丢选中
-		sel = gm.st().after.pick(rows)
+	after := gm.st().after
+	if sel < 0 && after.set { // 暂存 / 丢弃了选中的那行：停在原来位置的下一行，不丢选中
+		sel = after.pick(rows)
 		gm.st().after = gitAfter{}
+	} else {
+		after = gitAfter{}
 	}
 	gm.st().Sel, gm.st().prev = sel, sel
 	gm.chooseGit(rows, sel)
+	if sel >= 0 && rows[sel].Kind == RowChange && after.doc != nil && after.doc == gm.a.Ed().CurrentDoc() {
+		gm.showChange(rows[sel], false) // 主区正显示着刚暂存的那个：跟到选中的下一个
+	}
+}
+
+// showChange 让主区显示选中的变更行 cr：在 Diff 标签里（pin 为固定的），冲突开成编辑器，未跟踪目录只是停在上面
+// （点它展开 / 收起由那一行自己管，回车见 onSelected）。当前仓库切到它的仓库。
+func (gm GitMod) showChange(cr ChangeRow, pin bool) {
+	gm.a.UseRepo(cr.Repo)
+	switch {
+	case cr.Change.Dir:
+		gm.st().dir, gm.st().dirDoc = cr.Key(), gm.a.Ed().CurrentDoc()
+	case cr.Change.Kind == git.Conflict: // 冲突在编辑器里解决；HEAD ↔ 工作区的 Diff 在右键里
+		gm.a.Ops().OpenConflict(cr.Repo, cr.Change, pin)
+	default:
+		gm.a.Ed().OpenDiff(cr.Repo, cr.Change, pin)
+	}
 }
 
 // docChangeRow 是 syncChangeSel 要选中的行（见它的说明），没有为 -1。
@@ -706,9 +721,7 @@ func (gm GitMod) docChangeRow(rows []ChangeRow) int {
 	switch {
 	case d == nil:
 	case d.IsChangeDiff() && d.Change.Kind != git.InCommit:
-		return slices.IndexFunc(rows, func(cr ChangeRow) bool {
-			return cr.Kind == RowChange && cr.Repo.Root == d.Root && cr.Change.Kind == d.Change.Kind && cr.Change.Path == d.Change.Path
-		})
+		return slices.IndexFunc(rows, func(cr ChangeRow) bool { return showsChange(d, cr) })
 	case d.IsChangeDiff():
 		return slices.IndexFunc(rows, func(cr ChangeRow) bool {
 			return (cr.Kind == RowStashFile || cr.Kind == RowWtFile) && cr.Repo.Root == d.Root &&

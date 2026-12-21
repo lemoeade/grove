@@ -2,12 +2,14 @@ package ui
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
@@ -70,5 +72,58 @@ func TestPushOpenTabRepo(t *testing.T) {
 	a.Ed().SelectDoc(i)
 	if a.Ws.GitRepo() != rb {
 		t.Errorf("点了 beta.go 的标签，Git 命令管的还是 %s", a.Ws.GitRepo().Name)
+	}
+}
+
+// TestStageShowsNext：Git 栏里按空格暂存，主区跟着选中换到下一个还没暂存的文件，一个都不跳过；最后一个暂存完停在它上面，
+// 再按空格是取消它，不是取消前面看过的。
+func TestStageShowsNext(t *testing.T) {
+	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
+	gamma.Write("gamma.md", "# 改过\n")
+	beta.Write("staged.txt", "agent 暂存的\n")
+	beta.Git("add", "staged.txt")
+	dr := threeLoaded(t, ws)
+	a, tt := dr.A, dr.T
+	a.Exec("view.git")
+	tt.Frame()
+	shown := func() string {
+		d := a.Ed().CurrentDoc()
+		if d == nil {
+			return ""
+		}
+		return d.Change.Path
+	}
+	e, _ := tt.Find("alpha.txt")
+	tt.ClickAt(e.X+5, e.Y+5)
+	dr.Wait("alpha.txt 的 Diff", func() bool { return shown() == "alpha.txt" })
+	staged := func(r *testutil.Repo, p string) bool {
+		return slices.Contains(strings.Fields(r.Git("diff", "--cached", "--name-only")), p)
+	}
+	steps := []struct {
+		repo       *testutil.Repo
+		path, next string
+	}{{alpha, "alpha.txt", "notes.md"}, {alpha, "notes.md", "beta.go"}, {beta, "beta.go", "gamma.md"}}
+	for _, st := range steps {
+		if got := shown(); got != st.path {
+			t.Fatalf("该看 %s，主区是 %s", st.path, got)
+		}
+		tt.Key(0, wui.KeySpace)
+		dr.Wait("暂存 "+st.path, func() bool { return staged(st.repo, st.path) && uitest.AllLoaded(a)() && shown() != st.path })
+		if got := shown(); got != st.next {
+			t.Fatalf("暂存 %s 之后主区是 %s，应是下一个没暂存的 %s", st.path, got, st.next)
+		}
+	}
+	tt.Key(0, wui.KeySpace)
+	dr.Wait("暂存 gamma.md", func() bool {
+		d := a.Ed().CurrentDoc()
+		return staged(gamma, "gamma.md") && uitest.AllLoaded(a)() && d.Change.Kind == git.Staged
+	})
+	if got := shown(); got != "gamma.md" {
+		t.Fatalf("最后一个暂存完，主区是 %s，应停在 gamma.md 上", got)
+	}
+	tt.Key(0, wui.KeySpace)
+	dr.Wait("取消暂存 gamma.md", func() bool { return !staged(gamma, "gamma.md") && uitest.AllLoaded(a)() })
+	if !staged(beta, "staged.txt") {
+		t.Error("别处暂存的 staged.txt 被取消了")
 	}
 }

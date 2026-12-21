@@ -147,6 +147,7 @@ func (om OpsMod) UnstageAll(r *Repo) {
 			}
 		}
 		om.Unstage(r, paths...)
+		om.a.Git().stayAfter()
 		return
 	}
 	om.runChecked(r, i18n.T("取消全部暂存"), noNewConflicts(r), nil, "reset", "-q", "--", ":/")
@@ -165,6 +166,7 @@ func (om OpsMod) StageUnstaged(r *Repo) {
 	if len(paths) == 0 {
 		return
 	}
+	defer om.a.Git().stayAfter()
 	if r.Status.Conflicts == 0 {
 		om.a.Git().markGitAfter(r, paths)
 		om.runChecked(r, i18n.T("暂存"), noNewConflicts(r), nil, addAll(r)...)
