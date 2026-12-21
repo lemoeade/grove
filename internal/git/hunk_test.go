@@ -1,6 +1,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math/rand"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 块级的补丁在临时仓库里真的交给 git apply：暂存一块（--cached）后索引就是"索引套上这一块"，
@@ -215,6 +217,29 @@ func TestReplaceLines(t *testing.T) {
 		if ok != tc.ok || string(got) != tc.want {
 			t.Errorf("ReplaceLines(%q, %q, %v) = %q %v，要 %q %v", tc.text, tc.with, tc.edits, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+// UTF-16 的按解码后的行换，编回原来的样子；一边是 UTF-16 一边不是、解不完整的换不了。
+func TestReplaceLinesUTF16(t *testing.T) {
+	for _, enc := range []textenc.Encoding{textenc.UTF16LE, textenc.UTF16BE, textenc.UTF16LENoBOM, textenc.UTF16BENoBOM} {
+		raw := func(s string) []byte { return textenc.EncodeUTF16(s, enc) }
+		old, nw := raw("a 上\r\nb 不\r\nc\r\n"), raw("a 上\r\nB 不上\r\nC\r\n")
+		if got, ok := ReplaceLines(old, nw, LineEdit{1, 2, 1, 2}); !ok || !bytes.Equal(got, raw("a 上\r\nB 不上\r\nc\r\n")) {
+			t.Errorf("%s：%q %v", enc, got, ok)
+		}
+		if got, ok := ReplaceLines(nil, nw, LineEdit{0, 0, 0, 4}); !ok || !bytes.Equal(got, nw) {
+			t.Errorf("%s 空的整个换成新的：%q %v", enc, got, ok)
+		}
+		if got, ok := ReplaceLines(old, nil, LineEdit{0, 4, 0, 0}); !ok || len(got) != 0 {
+			t.Errorf("%s 整个删掉：%q %v", enc, got, ok)
+		}
+		if got, ok := ReplaceLines([]byte("a\nb\n"), nw, LineEdit{1, 2, 1, 2}); ok {
+			t.Errorf("%s 换进 UTF-8 的：%q", enc, got)
+		}
+	}
+	if got, ok := ReplaceLines([]byte("\xff\xfea\x00\n\x00b"), []byte("\xff\xfea\x00\n\x00"), LineEdit{0, 1, 0, 1}); ok {
+		t.Errorf("少半个字的：%q", got)
 	}
 }
 

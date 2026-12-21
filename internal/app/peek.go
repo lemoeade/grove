@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -229,7 +230,7 @@ func (em EdMod) PeekStage() {
 		patch string
 		check func(ctx context.Context, root string) error
 	}
-	core.Go(repoScope(em.a, r), func(context.Context) (st staging, err error) {
+	core.Go(repoScope(em.a, r), func(ctx context.Context) (st staging, err error) {
 		disk, fi, err := files.ReadRegular(abs, git.MaxDiffBytes)
 		if errors.Is(err, files.ErrTooLarge) {
 			return st, errors.New(i18n.T("文件超过 2 MB"))
@@ -245,10 +246,10 @@ func (em EdMod) PeekStage() {
 		if to, ok := git.ReplaceLines(head, likeIndex(head, disk), git.LineEdit{Start: h.OldStart, End: h.OldEnd, From: h.NewStart, To: h.NewEnd}); ok {
 			st.patch = git.Patch(rel, head, to)
 		}
-		if st.patch == "" {
-			return st, errHunkStale()
-		}
 		st.check = stagesAsIs(rel, head, disk)
+		if st.patch == "" { // 存成别的编码的（working-tree-encoding=UTF-16）两边按行对不上：说要转换
+			return st, cmp.Or(st.check(ctx, root), errHunkStale())
+		}
 		return st, nil
 	}, func(st staging, err error) {
 		if r.Gone() || errors.Is(err, context.Canceled) {

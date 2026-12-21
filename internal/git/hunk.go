@@ -2,6 +2,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -27,7 +28,21 @@ type LineEdit struct{ Start, End, From, To int }
 // ReplaceLines 把 text 的 edits 这几处换成 with 里的行，返回新的全文。edits 要按 Start 排好、互不重叠；排错了、行号超出范围时
 // ok 为 false。两行之间总有换行、最后一行没有：原来是最后一行、后面接上了别的行的，补后面那一行在自己那一边前面的那个换行，
 // 那边它是第一行时照两边多数行的。空的 text 当一行空的，整个换成 with 时（编辑器里的改动标记把它当一行也没有）就是 with。
+// UTF-16 的解了码再换、编回去；一边是一边不是的换不了，ok 也为 false。
 func ReplaceLines(text, with []byte, edits ...LineEdit) (out []byte, ok bool) {
+	ta, ea, oka := textenc.DecodeUTF16(text)
+	tb, eb, okb := textenc.DecodeUTF16(with)
+	if ea != "" || eb != "" {
+		if enc := cmp.Or(ea, eb); !oka || !okb || len(text) > 0 && ea != enc || len(with) > 0 && eb != enc {
+			return nil, false
+		} else if out, ok = ReplaceLines([]byte(ta), []byte(tb), edits...); !ok {
+			return nil, false
+		} else if string(out) == tb { // 整个换成了 with（它是空的时编回去会多出 BOM）
+			return with, true
+		} else {
+			return textenc.EncodeUTF16(string(out), enc), true
+		}
+	}
 	a, b := textenc.SplitLines(string(text)), textenc.SplitLines(string(with))
 	if len(text) == 0 && len(edits) == 1 && edits[0] == (LineEdit{To: len(b)}) {
 		return with, true

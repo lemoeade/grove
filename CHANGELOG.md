@@ -302,6 +302,8 @@ What changed in each version, newest first.
   the line break at the end left a stray CR or a lone LF in the index. A trailing line break can now be staged by selecting
   the empty line that stands for it.
 - Stage Hunk on the change card in the editor no longer adds an empty line at the end when the committed file is empty.
+  In a UTF-16 file it stages the hunk shown; characters such as 上 and 不, which contain the bytes of a line break, made
+  it take other lines or refuse.
 - A file or folder created in Grove and then renamed outside it to the same name in another case (`a.txt` → `A.txt`) is
   listed once, under the new name; the old name used to stay in the file tree and Quick Open beside it.
 - New File with a folder typed in another case (`DOCS/a.md` when there is a `docs`) opens and lists `docs/a.md`; the

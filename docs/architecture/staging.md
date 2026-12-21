@@ -63,6 +63,8 @@ just those lines (`diff.stageLines` / `diff.unstageLines` / `diff.discardLines`,
   `\n` all end a line, and a trailing line break is followed by one more empty line), so the hunks' and the selection's line
   numbers fit as they are, including the empty last line that stands for a trailing newline. A line that was last and
   now has something after it gets the line break that stood before the following line on that line's own side.
+  UTF-16 content (only the change card gets that far; a Diff tab treats it as binary) is decoded first and encoded
+  back, because the bytes `0A` and `0D` also occur inside its characters.
 - `Patch(path, from, to)` compares two full texts by git's lines (only `\n` ends one) with `linediff` and writes standard
   unified hunks with `HunkContext` (3) lines of context, merging changes within `2×HunkContext` unchanged lines, marking
   missing trailing newlines and quoting special paths (`patchName`). The two ways of counting lines never meet: one

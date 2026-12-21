@@ -2,12 +2,15 @@ package app
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 行 → 块：块里的行；纯删除的块算它标记的那一行（删在它上面），删在文件末尾的标在最后一行；块外是 -1。
@@ -271,4 +274,52 @@ func TestPeekStageWhitespaceAndMove(t *testing.T) {
 		wait("等待告警或空闲", func() bool { return a.Win().Alerting() != nil || idle(r)() })
 		a.Win().Dismiss(a.Win().Alerting())
 	}
+}
+
+// UTF-16 的文件从编辑器的改动卡上暂存一块：行按解码后的算（原样的字节里 \r、\n 中间隔着 0，“上”“不”里又有这两个字节），暂存区里只有那一块变了。
+func TestPeekStageUTF16(t *testing.T) {
+	for _, enc := range []textenc.Encoding{textenc.UTF16LE, textenc.UTF16BE, textenc.UTF16LENoBOM} {
+		for _, nl := range []string{"\n", "\r\n", "\r"} {
+			t.Run(string(enc)+strconv.Quote(nl), func(t *testing.T) {
+				text := func(s string) string { return string(textenc.EncodeUTF16(strings.ReplaceAll(s, "\n", nl), enc)) }
+				m := testutil.NewRepo(t, "utf16")
+				m.Write("a.txt", text("a 上\nbc 不\nd\ne 下\n"))
+				m.Commit("初始")
+				m.Write("a.txt", text("a 上\nBC 不上\nd\nE 下\n"))
+				c := newDiffCase(t, m)
+				f := c.a.Ed().OpenFile(c.r, "a.txt", true)
+				c.wait("读文件", func() bool { return f.Buf != nil && !f.Loading && f.Base != nil })
+				if !c.a.Ed().TogglePeek(f, 1) {
+					t.Fatal("第 2 行没有改动")
+				}
+				c.a.Ed().PeekStage()
+				c.wait("暂存卡上这一块", func() bool {
+					return c.a.Win().Alerting() != nil || string(git.Blob(m.Root, "", "a.txt")) != text("a 上\nbc 不\nd\ne 下\n")
+				})
+				c.noAlert()
+				c.index("a.txt", text("a 上\nBC 不上\nd\ne 下\n"))
+			})
+		}
+	}
+}
+
+// 仓库里存成 UTF-8、工作区里是 UTF-16 的（working-tree-encoding）：两边原样的字节按行对不上，说要转换、只能暂存整个文件。
+func TestPeekStageConvertedUTF16(t *testing.T) {
+	m := testutil.NewRepo(t, "wte")
+	m.Write("a.txt", "a\nb\nc\n")
+	m.Commit("初始")
+	m.Write(".gitattributes", "*.txt working-tree-encoding=UTF-16LE-BOM\n")
+	m.Write("a.txt", string(textenc.Encode("a\nB\nc\n", textenc.UTF16LE)))
+	c := newDiffCase(t, m)
+	f := c.a.Ed().OpenFile(c.r, "a.txt", true)
+	c.wait("读文件", func() bool { return f.Buf != nil && !f.Loading && f.Base != nil })
+	if !c.a.Ed().TogglePeek(f, 1) {
+		t.Fatal("第 2 行没有改动")
+	}
+	c.a.Ed().PeekStage()
+	c.wait("说不能暂存", func() bool { return c.a.Win().Alerting() != nil })
+	if al := c.a.Win().AlertShown(); al.Msg != "a.txt 放进暂存区时 git 要转换内容（编码、换行或 filter），只能暂存整个文件。" {
+		t.Errorf("%+v", al)
+	}
+	c.index("a.txt", "a\nb\nc\n")
 }

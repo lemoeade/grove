@@ -164,6 +164,30 @@ func Sniff(data []byte) (text string, enc Encoding) {
 	return r.Text, r.Enc
 }
 
+// DecodeUTF16 解按 UTF-16 写的 data（带不带 BOM 都认，和 Decode 认的一样）；不是 UTF-16 的 enc 为空，解不完整的 ok 为假。
+// 别的编码里换行就是 \r、\n 这两个字节，UTF-16 里不是（“上”是 0A 4E），按行动原样的字节之前要先解码。
+func DecodeUTF16(data []byte) (text string, enc Encoding, ok bool) {
+	if !bytes.HasPrefix(data, bomUTF16LE) && !bytes.HasPrefix(data, bomUTF16BE) && !IsBinary(data) {
+		return "", "", true
+	}
+	switch r := DecodeWith(data, "", false, false); r.Enc {
+	case UTF16LE, UTF16BE, UTF16LENoBOM, UTF16BENoBOM:
+		return r.Text, r.Enc, !r.Broken
+	}
+	return "", "", true
+}
+
+// EncodeUTF16 把文字按 enc 编回 UTF-16：和 Encode 一样，没有 BOM 的也编。
+func EncodeUTF16(text string, enc Encoding) []byte {
+	switch enc {
+	case UTF16LENoBOM:
+		return bytes.TrimPrefix(Encode(text, UTF16LE), bomUTF16LE)
+	case UTF16BENoBOM:
+		return bytes.TrimPrefix(Encode(text, UTF16BE), bomUTF16BE)
+	}
+	return Encode(text, enc)
+}
+
 // DecodeWith 解 data：want 为 "" 时自动认，不然按 want（"用别的编码重新打开"，UTF-8 和 UTF-16 带不带 BOM 按文件自己的）；
 // owned 时拿走 data：原样的 UTF-8 / 认不出的直接借用这块内存当字符串，不再拷一份（64 MB 的文件少一份 64 MB），
 // 调了之后谁都不能再改 data；check 时老编码编回去逐字节比一遍（GB18030 6 MB 约 8 ms，在后台），不比的不算能编辑。
