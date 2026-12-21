@@ -276,13 +276,12 @@ style (`lookSize` in `ui/look.go`; for the default VS Code style and the Grove s
 | | Grove style | VS Code style |
 |---|---|---|
 | Body text `sideFont()` (file names, repository names, changes, results) | 14 | 13 |
-| Repository name in the Git panel's section header `repoFont()` | 14.5 | 13 |
-| File tree folder / file rows `treeRowH()` | 24 | 22 |
+| File rows `treeRowH()`: file tree, Open Editors, changes, stashes, worktree files, search results, recent searches | 24 | 22 |
+| Group titles and worktree rows `sideHeadH()` | 28 | 26 |
 
-- Secondary text `sideSub` 12 (branches, counts, folders, group titles, notes) and search-result code lines `sideMono`
-  12.5 are the same in both styles; the constants are in `ui/sidebar.go`.
-- Sticky levels and Open Editors rows align with `treeRowH()`.
-- The Git panel's section header is 34; group titles, stash rows and the worktree group header 26; worktree rows 28; the expanded worktree's summary row 36.
+- Secondary text (branches, counts, folders, group titles, notes, search-result code lines) is `noteFont` 12 in both styles.
+- Sticky levels align with `treeRowH()`, and the arrow of a repository starts at the same x in the file tree and the Git panel.
+- The Git panel's section header is 34; the expanded worktree's summary row 36.
 - Overall UI size goes through Zoom (⌘= / ⌘-); there is no separate sidebar font size setting.
 
 #### Colors and icons

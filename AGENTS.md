@@ -194,11 +194,25 @@ other sizes are reserved for a few existing spots: `headToolSize` 26 (right hist
 (Pull / Push in Git section headers, the expanded commit card, Review / Merge on worktree rows), `smallToolSize` 22
 (worktree rows, filter toggles), `closeSize` 18 (the × on tabs) and `tinyToolSize` 16 (the stop button after the status
 bar progress); use them only to line up with what's next to them. `TestButtonSizes` fails if `squareButton` /
-`iconActionSize` or a square `Width` / `Height` on `ButtonBase` / `ToggleBase` is given a number. Font sizes 12 / 12.5 /
-14.5 and corner radius 5 also have constants (`sideSub` / `barFont` / `noteFont`, `bodyFont` / `sideMono`, `repoFont()`,
-`rowRadius` / `ctlRadius`); `TestVisualConsts` fails on literal numbers. Shadows use `shadowCard` / `shadowLow` /
-`shadowFloat` / `shadowDialog` … from `widgets.go` (`el.Style(shadowDialog())`), and tooltips get their look from
+`iconActionSize` or a square `Width` / `Height` on `ButtonBase` / `ToggleBase` is given a number. Shadows use `shadowCard` /
+`shadowLow` / `shadowFloat` / `shadowDialog` … from `widgets.go` (`el.Style(shadowDialog())`), and tooltips get their look from
 `tipStyle`.
+
+**Font sizes and corner radii** have five and four steps in `widgets.go`: `capFont` 11, `noteFont` 12, `bodyFont` 13,
+`titleFont` 14, `headFont` 20; `tinyRadius` 3, `ctlRadius` 6, `cardRadius` 8, `dlgRadius` 12, plus `pillRadius`. Sidebar text
+and row heights follow the style (`sideFont()`, `treeRowH()`, `sideHeadH()`). `TestVisualConsts` fails on a literal number.
+
+**One of each control.** Text buttons, inputs and dropdowns come from `ui/controls.go` (`pushButton`, `dlgButton`,
+`bannerButton`, `linkButton`, `textButton`, `textField`, `textArea`, `searchBox`, `selectBox`, `rowField`), strips across a
+panel from `ui/bars.go` (`noticeBar`, or `barLook` with a tone), rows outside a list from `plainRow`, spinners from `spinner` /
+`spinnerIn` / `loading`. `TestOneControl` fails when a view uses the mygo control directly. If a control doesn't fit, change it
+there for everyone.
+
+**Telling the user something** goes through `app/feedback.go`: `Say` (it worked), `SayNot` (nothing was done, and why),
+`SayFailed` (it failed, one sentence covers it), `Fail` (it failed and has to be read), `Ask` / `AskDanger` (before it
+happens), and `Offer` for a button on a toast, such as Undo. A Git command never logs or reports its own result: `Op.End`
+says what differs and `report` in `app/ending.go` does the rest (see
+[Talking to the user](docs/architecture/app.md#talking-to-the-user)).
 
 **One definition.** A rule several packages need is written once, in the lowest package that can hold it, and a
 `TestOneDefinition` there (`testutil.OneDefinition`) scans the source and fails when another package writes its own: line

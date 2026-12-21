@@ -265,7 +265,7 @@ go/types, not counting the bridge (`live.go`) and the shared widgets:
 | Settings (`settings*.go`, `lspsettings.go`, `keybind.go`) | 10 names (icons, `lookKey`, `setupWindow` and small helpers), plus 54 from the bridge and shared widgets |
 
 None is free of them. Splitting one off would first mean turning the bridge and the shared widget layer (`widgets.go`,
-`look.go`, `accent.go`, `frost.go`, `dialogframe.go`, `icons.go`, `gmenu.go`, about 2,000 lines that read
+`look.go`, `controls.go`, `bars.go`, `accent.go`, `frost.go`, `dialogframe.go`, `icons.go`, `gmenu.go`, about 2,000 lines that read
 `workspace.Settings`) into an exported package, which every ui file would have to switch to. What the split is meant to
 achieve, a view that can't reach state it doesn't use, is already enforced function by function by the narrowing rule
 above. So ui stays one package, plus `uikit`.
@@ -280,9 +280,11 @@ the field loses focus. Fields that may hold any text (commit and tag messages, f
 
 ## Visual constants
 
-Icon sizes, button hit areas, font sizes, corner radii and shadows come from the constants in `widgets.go` (see the
-conventions in [AGENTS.md](../../AGENTS.md#conventions)). `TestIconSizes`, `TestButtonSizes` and `TestVisualConsts` scan
-the sources of every ui package listed in `uiPackages` (`internal/ui`, `internal/uikit`) and fail on literal numbers.
+Icon sizes, button hit areas, font sizes, corner radii and shadows come from the constants in `widgets.go`, and text buttons,
+inputs, bars and rows from one function each ([look.md](look.md#one-scale-one-of-each-control), and the conventions in
+[AGENTS.md](../../AGENTS.md#conventions)). `TestIconSizes`, `TestButtonSizes` and `TestVisualConsts` scan the sources of every
+ui package listed in `uiPackages` (`internal/ui`, `internal/uikit`) and fail on literal numbers; `TestOneControl` fails on a
+mygo control used directly where Grove has its own.
 `TestAccessLabels` draws the main window and the Settings window in their common states and fails on any icon button
 without a label. A new region, overlay or window needs a step there.
 

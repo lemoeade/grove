@@ -65,11 +65,36 @@ runs `applyAccent` on both and hands them to mygo (`SetThemes`). The theme is pa
 | | Grove | VS Code |
 |---|---|---|
 | Sidebar body font size `sideFont()` | 14 | 13 |
-| Repository name font size `repoFont()` | 14.5 | 13 |
-| File tree row height `treeRowH()` | 24 | 22 |
+| Sidebar view title `sideTitle()` | 12 | 11 |
+| Sidebar file row height `treeRowH()` | 24 | 22 |
+| Sidebar group title / worktree row height `sideHeadH()` | 28 | 26 |
 | Right panel history row height `histRowH()` | 30 | 22 |
 
 Commit graph nodes are vertically centered in the row (`graphNodeY()`).
+
+### One scale, one of each control
+
+Everything else is the same in both styles and comes from a short list; a number or a second copy in a view fails a test.
+
+- **Font sizes** (`ui/widgets.go`): `capFont` 11 (counts, times, shortcuts, status bar), `noteFont` 12 (notes, branches, group
+  titles, search fields, banners), `bodyFont` 13 (body text, buttons, inputs), `titleFont` 14 (the sidebar in Grove style, the
+  palette's input), `headFont` 20 (page titles). Editor, terminal and Markdown sizes are the user's settings.
+- **Corner radii**: `tinyRadius` 3 (highlights inside a line), `ctlRadius` 6 (controls, rows), `cardRadius` 8, `dlgRadius` 12,
+  `pillRadius` for capsules. `TestVisualConsts` fails on a literal in `FontSize(…)` or `Radius(…)`.
+- **Text buttons, inputs, dropdowns** (`ui/controls.go`): `pushButton(label, kind)` (plain, primary, danger) and its two uses
+  `dlgButton` and `bannerButton`; `linkButton` and the quieter `textButton`; `textField`, `textArea`, `searchBox`, `selectBox`,
+  and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
+  its border without focus too (`fieldLine`).
+- **Bars** (`ui/bars.go`): every strip across a panel is `barLook(tone, under)`, at least 28 high. The tone says what it is about:
+  `barNote` (gray: read-only, a snapshot, how to use it), `barWarn` (changed on disk, can't be applied, a merge stopped halfway)
+  and `barBad` (an error, conflicts to resolve). `noticeBar(tone, icon, message, actions)` is the usual one.
+- **Rows** (`ui/accent.go`): lists get their hover and selection from `listLook`, rows outside a list from `plainRow`; both use
+  `softFills`.
+- **Waiting** (`ui/widgets.go`): `spinner(size)` with an icon size, `spinnerIn` in the place of an icon button (its neighbors stay
+  put), `loading(what)` for an area with nothing in it yet.
+
+`TestOneControl` scans the sources: `wui.Button`, `wui.TextInput`, `wui.Select`, `wui.Spinner`, `AddToast` and the like appear
+only in the file that wraps them.
 
 ### Grove style: window backdrop and cards
 

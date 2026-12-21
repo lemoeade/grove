@@ -98,11 +98,11 @@ once.
 | problems | `Probs()` `problems.Mod` | the package `internal/app/problems`, see [Modules as subpackages](#modules-as-subpackages) | `problems.State` (`Workspace.Probs`) |
 | langclient | `LSP()` `langclient.Mod` | the package `internal/app/langclient`, see [Modules as subpackages](#modules-as-subpackages) | `langclient.State` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 
-What stays on `App` (63 methods: the 16 accessors and 47 more, in core files `app.go`, `feedback.go`, `menu.go`, `frame.go`,
+What stays on `App` (69 methods: the 16 accessors and 53 more, in core files `app.go`, `feedback.go`, `menu.go`, `frame.go`,
 `commands.go`, `bind.go`, `datadrop.go`, `splittree.go`, `process.go`, `procstate.go`, `paletteitem.go`, `rowcache.go`,
 `debounce.go`, `memtrim.go`, `probhost.go`, `langhost.go`, `probcommands.go`, `lspcommands.go`, `filelog.go`,
 `windowstate.go`) is the composition core:
-the command table and `Exec`, confirmations and alerts (`Ask`, `AskDanger`, `Fail`),
+the command table and `Exec`, talking to the user (`Ask`, `AskDanger`, `Fail`, the `Say` methods),
 the frame phases (`BeginFrame`, `EndFrame`, `AfterFrame`), `MarkDirty`, the menu bar, the binding accessors and the dialog
 openers that span several modules. `TestRatchet` reports that number (`methods/app.App`) without holding it. Reads that only look at
 workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `TotalChanges`, and the read accessors
@@ -265,6 +265,40 @@ worktree (`*WorktreeDialog`), branch / tag / remote (`*RefDialog`, including New
 
 Anything that loses data, changes a remote or rewrites history goes through `AskDanger`; `app/danger_test.go` counts those
 call sites from the source.
+
+### Talking to the user
+
+Everything `app` tells the user goes through `app/feedback.go`, by whether they have to stop and by how it went:
+
+| Call | When | What it looks like |
+|---|---|---|
+| `Ask` / `AskDanger` | before a repository changes or something is lost | dialog; the action runs only on its button |
+| `Say` | it worked, it started, or a plain note | toast |
+| `SayNot` | nothing was done and nothing went wrong: not possible now (`XxxWhy`), nothing to do, stopped halfway for the user to go on, canceled | toast, muted info icon |
+| `SayFailed` | it failed, nothing was lost and one sentence covers it (no answer from a language server) | toast, red icon |
+| `Fail` | it failed and has to be read: writing a file, a Git command, saving settings | error alert with the raw text |
+
+- `Offer(label, fn)` puts a button on the sentence just said ("Undo" after discarding lines or replacing in files, "Show
+  Output" after a batch that partly failed). A toast with a button stays 8 s; `fn` does nothing once another workspace is open.
+- `SayMore` appends to the sentence said in the same beat. A later `Say…` in one beat replaces an earlier one.
+- The pending sentence (`Saying`) is unexported on `Workspace`; ui takes it with `TakeSaid` and draws it in `ui/saying.go`, the
+  only place that adds toasts. The Host interfaces of `langclient` and `problems` have the same four methods.
+- Titles of failures read "X failed", from the command's name.
+
+**How a Git command ends** is decided in one place, `OpsMod.report` in `app/ending.go`, for queued commands, batches, clones and
+commands typed in the palette: the Output entry first, then the toast or the alert. A command that differs says how in
+`Op.End(out, err) Ending`, and never logs or shows anything itself:
+
+| Field of `Ending` | Meaning |
+|---|---|
+| `Stopped` | it stopped halfway (a conflict): say this instead of reporting a failure |
+| `Done` / `Log` | the sentence for success, and the text for Output |
+| `Err` | the error to show instead of Git's own |
+| `Quiet` | the caller sums up (batches) or asks something next |
+| `Output` | show the bottom panel's Output (`>git` in the palette) |
+| `Next` | what follows however it ended (the next repository of a batch, "force it?") |
+
+`TestEndOp` lists the cases, `TestSaying` the three kinds of toast.
 
 ### Focus requests
 

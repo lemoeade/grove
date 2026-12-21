@@ -341,7 +341,7 @@ commands that can't read them from there (`clean`, `ls-files`) run in batches (`
   some disks don't update, so `dirTimes` tries that first; and a clone without trees (`--filter=tree:0`) gets a commit-graph without
   changed paths, which would fetch the trees one by one. The operation has no time limit (`Op.Slow`), only Cancel.
 - When `--autostash` can't put the changes back cleanly (pull, rebase onto, interactive rebase), git still exits with 0,
-  leaves conflict markers in the files and keeps the original changes as a stash. `opDone` looks for that in the output
+  leaves conflict markers in the files and keeps the original changes as a stash. `report` looks for that in the output
   (`autostashKept`, which knows the wording from before and since git 2.55) and says so in an alert; Pull All names those
   repositories once at the end (`Batch.Kept`).
 
@@ -350,7 +350,8 @@ Long tasks with continuous output (like clone) use `RunStream` + `Keep`: `readCh
 
 On failure, `git.Explain` recognizes common errors (no upstream, rejected, authentication failed, merge conflict, etc.)
 and gives a short explanation; the last few lines of git's raw output go into the dialog's details section
-(`Alert.Detail`).
+(`Alert.Detail`), and its Show Output button opens the bottom panel at the full text. What is said when a command succeeds,
+fails, stops on a conflict or is canceled is decided in one place; see [Talking to the user](app.md#talking-to-the-user).
 
 Git commands that need a terminal (`git.NeedsTerminal`: `-i`, `-p`, `commit` without `-m` and the like), when typed in the
 Command Palette's `>git`, aren't run in the background; a terminal opens to run them instead (`runGitInTerm`).

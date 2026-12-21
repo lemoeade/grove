@@ -4,6 +4,20 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Messages at the bottom of the window show how it went: nothing extra when it worked, an info icon when nothing was
+  done (and why), a red one when it failed. Discarding lines or a hunk in an editable diff, replacing in files and
+  applying a refactoring offer an Undo button there for 8 seconds.
+- A Git command ends the same way wherever it was started (a button, the Command Palette, Pull All, clone): the error
+  dialog is titled "X failed" and has a Show Output button that opens the full text; a command that stops on a conflict
+  says so without an error dialog; Fetch All and Pull All that partly failed offer Show Output too. Clicking a hunk that
+  has changed since, or committing when there is nothing to commit, shows a short message instead of an error dialog.
+- One set of controls everywhere: text buttons, inputs and dropdowns in dialogs, Settings and banners have one look and
+  height, and inputs show their border without focus too. Banners above a tab use three colors: gray for notes, amber for
+  warnings, red for errors and conflicts.
+- Rows line up across the sidebar: files in the Git panel, stashes, Open Editors and search results are as high as in the
+  file tree, repositories start at the same position in the file tree and the Git panel, and Open Editors and expanded
+  worktrees use the same selection as the lists. Text sizes come from five steps instead of thirteen, so some labels are
+  half a point larger or smaller.
 - The line and column in the status bar are recomputed when a tab gets a new buffer (a file over 8 MB reloaded from
   disk). They could stay at the values from before the reload until the caret moved, when the caret was at the same
   byte position and the text before it had changed.
