@@ -154,7 +154,9 @@ func (em EdMod) FollowSidePreview(pv *docs.Doc) bool {
 	if em.GroupOf(cur) == em.GroupOf(pv) || em.SidePreviewOf(cur) != nil {
 		return false
 	}
-	pv.Side.Source, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
+	em.rekey(func() { // 还是同一个标签：‹ › 和 ⌃Tab 的顺序里留着位置
+		pv.Side.Source, pv.Root, pv.Rel, pv.Abs = cur, cur.Root, cur.Rel, cur.Abs
+	})
 	pv.Title = sidePreviewTitle(cur, false)
 	pv.Anchor = ""
 	pv.AnchorLine = 1 // 滚到新文件的开头，或者编辑器正停着的那一行（不然留着上一个文件滚过的位置）

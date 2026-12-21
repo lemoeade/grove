@@ -47,3 +47,44 @@ func TestCloseSourceWithSidePreview(t *testing.T) {
 		t.Fatalf("源文件关了：预览跟着关，只剩 b.txt：%q", groupTitles(a))
 	}
 }
+
+// 并排预览跟着换到别的 Markdown 标签以后还是同一个标签：‹ 退得回它，⌃Tab 的顺序里它也在原来的位置。
+func TestSidePreviewFollowKeepsPlace(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	for _, name := range []string{"guide.md", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("# x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, wait := newTestApp(t, ws)
+	t.Cleanup(a.Close)
+	r := a.Ws.Repos[0]
+	open := func(name string) *docs.Doc {
+		d := a.Ed().OpenFile(r, name, true)
+		wait(name+" 读完", func() bool { return !d.Loading })
+		return d
+	}
+	readme := open("README.md")
+	left := a.Ws.Editor.Grp
+	a.Ed().ToggleSidePreview()
+	pv := a.Ed().SidePreviewOf(readme)
+	a.Ed().FocusGroup(a.Ed().GroupOf(pv))
+	open("b.txt")
+	open("c.txt")
+	a.Ed().SelectDoc(slices.Index(a.Ws.Editor.Docs, pv)) // 预览是右边那组最近用的
+	a.Ed().FocusGroup(left)
+	guide := open("guide.md")
+	if !a.Ed().FollowSidePreview(pv) || pv.Side.Source != guide {
+		t.Fatal("预览没跟过去")
+	}
+	a.Ed().Back() // 换到左边那组时站着的 README
+	a.Ed().Back()
+	if cur := a.Ed().CurrentDoc(); cur != pv {
+		t.Errorf("退回去该是预览，是 %q", cur.Title)
+	}
+	a.Ed().FocusGroup(a.Ed().GroupOf(pv))
+	a.Ed().SelectDoc(slices.IndexFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Title == "b.txt" }))
+	if o := a.Ed().TabsByUse(); a.Ws.Editor.Docs[o[1]] != pv {
+		t.Errorf("上一个用过的该是预览，是 %q", a.Ws.Editor.Docs[o[1]].Title)
+	}
+}
