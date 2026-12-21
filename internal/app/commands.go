@@ -75,7 +75,10 @@ type Command struct {
 	Why     func(a *App) string
 	Checked func(a *App) bool // 非 nil = 菜单里是勾选项
 	Run     func(a *App)      // nil = 由界面元素自己处理（如提交框的 ⌘↩），这里只登记快捷键
-	Local   bool              // 有 Run 也不在窗口上登记键：键由界面元素自己接（编辑器的 ⇧⌥F、编辑器自带的命令），Run 给命令面板
+	// Writes 是一跑就改文件、仓库、远程，或者停掉在跑的东西、清掉存着的记录和设置：和文件混着列时排第一也不预选（palettemix.go）。
+	// 只打开一页、一个框的不算，框里还要用户自己确认；再按一次就还原的显示开关也不算。TestCommandWrites 逼着新命令表态。
+	Writes bool
+	Local  bool // 有 Run 也不在窗口上登记键：键由界面元素自己接（编辑器的 ⇧⌥F、编辑器自带的命令），Run 给命令面板
 
 	// 快捷键自定义（keybind.go）：Mods / Key / Hint 是生效的键，默认的另存
 	Custom   bool         // keybindings.json 里改过（包括去掉）
@@ -304,20 +307,20 @@ func buildCommands() []*Command {
 		{ID: "file.open", Title: "打开文件…", Group: "文件", Sep: true, Run: func(a *App) { a.Ed().ChooseFiles() }},
 		{ID: "file.openFolder", Title: "打开文件夹…", Group: "文件", Mods: cmd, Key: ui.KeyO, Run: func(a *App) { a.Space().ChooseFolder() }},
 		{ID: "file.openWsFile", Title: "打开工作区文件…", Group: "文件", Run: func(a *App) { a.Space().ChooseWsFile() }},
-		{ID: "file.clearRecent", Title: "清除最近工作区", Group: "文件", Enabled: func(a *App) bool { return len(a.W.Shared.RecentWs) > 0 }, Run: func(a *App) { a.Space().ClearRecentWs() }},
+		{ID: "file.clearRecent", Title: "清除最近工作区", Writes: true, Group: "文件", Enabled: func(a *App) bool { return len(a.W.Shared.RecentWs) > 0 }, Run: func(a *App) { a.Space().ClearRecentWs() }},
 		{ID: "file.newWindow", Title: "新建窗口", Group: "文件", Sep: true, Mods: alt | cmd, Key: ui.KeyN, Run: func(a *App) { a.Space().NewWindow() }},
 		{ID: "file.openFolderNewWindow", Title: "在新窗口中打开文件夹…", Group: "文件", Mods: alt | cmd, Key: ui.KeyO, Run: func(a *App) { a.Space().ChooseFolderNewWindow() }},
 		{ID: "file.openWsFileNewWindow", Title: "在新窗口中打开工作区文件…", Group: "文件", Run: func(a *App) { a.Space().ChooseWsFileNewWindow() }},
 	}...)
 	cs = append(cs, paletteMenuCommands()...)
 	cs = append(cs, []*Command{
-		{ID: "file.save", Title: "保存", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyS,
+		{ID: "file.save", Title: "保存", Writes: true, Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyS,
 			Enabled: func(a *App) bool {
 				d := a.Ed().CurrentDoc()
 				return d != nil && (d.Editable() || d.EditDoc != nil && d.EditDoc.Editable())
 			},
 			Run: func(a *App) { a.Ed().Save(a.Ed().CurrentDoc()) }},
-		{ID: "file.saveAll", Title: "全部保存", Group: "文件", Mods: alt | cmd, Key: ui.KeyS,
+		{ID: "file.saveAll", Title: "全部保存", Writes: true, Group: "文件", Mods: alt | cmd, Key: ui.KeyS,
 			Enabled: func(a *App) bool { return a.Ed().DirtyDocs() > 0 }, Run: func(a *App) { a.LSP().SaveEach() }},
 		{ID: "file.close", Title: "关闭标签", Group: "文件", Mods: cmd, Key: ui.KeyW, Run: func(a *App) { a.Ed().CloseCurrent() }},
 		{ID: "file.closeAll", Title: "关闭全部标签", Group: "文件", Mods: shift | cmd, Key: ui.KeyW,
@@ -330,7 +333,7 @@ func buildCommands() []*Command {
 	cs = append(cs, treeUndoCommands()...)
 	cs = append(cs, localHistCommands()...)
 	cs = append(cs, []*Command{
-		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Group: "文件", Enabled: hasLocalHist, Run: func(a *App) { a.Hist().ClearAllLocalHistory() }},
+		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Writes: true, Group: "文件", Enabled: hasLocalHist, Run: func(a *App) { a.Hist().ClearAllLocalHistory() }},
 		{ID: "git.refresh", Title: "刷新 Git 状态", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyR, Run: func(a *App) { a.Repos().RefreshAll(WhyManual) }},
 		{ID: "git.command", Title: "运行 git 命令…", Group: "文件", Mods: cmd, Key: ui.KeyK,
 			Enabled: hasRepo, Run: func(a *App) { a.Palette().OpenPalette(">git ") }},
@@ -428,46 +431,46 @@ func buildCommands() []*Command {
 	cs = append(cs, termMenuCommands()...)
 	cs = append(cs, []*Command{
 		// Git
-		{ID: "git.fetch", Title: "抓取（fetch --prune）", Group: "Git", Enabled: hasRepo, Why: repoWhy(FetchWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Fetch(p0) })},
-		{ID: "git.pull", Title: "拉取", Group: "Git", Mods: shift | cmd, Key: ui.KeyU,
+		{ID: "git.fetch", Title: "抓取（fetch --prune）", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(FetchWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Fetch(p0) })},
+		{ID: "git.pull", Title: "拉取", Writes: true, Group: "Git", Mods: shift | cmd, Key: ui.KeyU,
 			Enabled: hasRepo, Why: repoWhy(PullWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Pull(p0) })},
-		{ID: "git.push", Title: "推送", Group: "Git", Mods: alt | cmd, Key: ui.KeyP, Enabled: hasRepo, Why: repoWhy(PushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Push(p0) })},
-		{ID: "git.pushForce", Title: "强制推送（--force-with-lease）…", Group: "Git",
+		{ID: "git.push", Title: "推送", Writes: true, Group: "Git", Mods: alt | cmd, Key: ui.KeyP, Enabled: hasRepo, Why: repoWhy(PushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Push(p0) })},
+		{ID: "git.pushForce", Title: "强制推送（--force-with-lease）…", Writes: true, Group: "Git",
 			Enabled: hasRepo, Why: repoWhy(PushForceWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().PushForce(p0) })},
-		{ID: "git.sync", Title: "同步（拉取再推送）", Group: "Git", Enabled: hasRepo, Why: repoWhy(SyncWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Sync(p0) })},
-		{ID: "git.fetchAll", Title: "全部抓取", Group: "Git", Sep: true, Mods: shift | cmd, Key: ui.KeyR,
+		{ID: "git.sync", Title: "同步（拉取再推送）", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(SyncWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Sync(p0) })},
+		{ID: "git.fetchAll", Title: "全部抓取", Writes: true, Group: "Git", Sep: true, Mods: shift | cmd, Key: ui.KeyR,
 			Enabled: hasGitRepo, Run: func(a *App) { a.Ops().FetchAll() }},
-		{ID: "git.pullAll", Title: "全部拉取", Group: "Git", Mods: alt | shift | cmd, Key: ui.KeyU,
+		{ID: "git.pullAll", Title: "全部拉取", Writes: true, Group: "Git", Mods: alt | shift | cmd, Key: ui.KeyU,
 			Enabled: hasGitRepo, Run: func(a *App) { a.Ops().PullAll() }},
-		{ID: "git.cancel", Title: "取消正在跑的 git 命令", Group: "Git",
+		{ID: "git.cancel", Title: "取消正在跑的 git 命令", Writes: true, Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Running() != nil }, Run: withRepo(func(a *App, p0 *Repo) { a.Ops().CancelOp(p0) })},
-		{ID: "git.stopAll", Title: "停止全部抓取 / 拉取", Group: "Git",
+		{ID: "git.stopAll", Title: "停止全部抓取 / 拉取", Writes: true, Group: "Git",
 			Enabled: func(a *App) bool { return a.Ops().batchRunning() }, Run: func(a *App) { a.Ops().StopBatch() }},
-		{ID: "git.stageAll", Title: "暂存全部", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().StageAll(p0) })},
-		{ID: "git.unstageAll", Title: "取消全部暂存", Group: "Git", Enabled: hasRepo, Why: repoWhy(UnstageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().UnstageAll(p0) })},
-		{ID: "git.discardAll", Title: "丢弃所有未暂存改动…", Group: "Git", Enabled: hasRepo, Why: repoWhy(DiscardAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().DiscardAll(p0) })},
-		{ID: "git.commitPush", Title: "提交并推送", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(CommitPushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().CommitPush(p0) })},
+		{ID: "git.stageAll", Title: "暂存全部", Writes: true, Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().StageAll(p0) })},
+		{ID: "git.unstageAll", Title: "取消全部暂存", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(UnstageAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().UnstageAll(p0) })},
+		{ID: "git.discardAll", Title: "丢弃所有未暂存改动…", Writes: true, Group: "Git", Enabled: hasRepo, Why: repoWhy(DiscardAllWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().DiscardAll(p0) })},
+		{ID: "git.commitPush", Title: "提交并推送", Writes: true, Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(CommitPushWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().CommitPush(p0) })},
 		{ID: "git.amend", Title: "修改上一次提交…", Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Extra.Head != "" },
 			Checked: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && PanelOf(r).amending() },
 			Run:     withRepo(func(a *App, r *Repo) { a.Git().SetAmend(r, !PanelOf(r).amending()); a.Git().ShowCommit(r) })},
-		{ID: "git.undoCommit", Title: "撤销上次提交", Group: "Git",
+		{ID: "git.undoCommit", Title: "撤销上次提交", Writes: true, Group: "Git",
 			Enabled: hasRepo, Why: repoWhy(UndoWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().UndoCommit(p0) })},
-		{ID: "git.continue", Title: "继续合并 / 变基", Group: "Git",
+		{ID: "git.continue", Title: "继续合并 / 变基", Writes: true, Group: "Git",
 			Enabled: func(a *App) bool {
 				r := a.Ws.GitRepo()
 				return r != nil && r.Extra.Ongoing != git.NoOp && r.Status.Conflicts == 0
 			},
 			Run: withRepo(func(a *App, p0 *Repo) { a.Ops().ContinueOngoing(p0) })},
-		{ID: "git.skip", Title: "跳过这个提交…", Group: "Git",
+		{ID: "git.skip", Title: "跳过这个提交…", Writes: true, Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Extra.Ongoing.SkipArgs() != nil },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().SkipOngoing(p0) })},
-		{ID: "git.abort", Title: "中止合并 / 变基…", Group: "Git",
+		{ID: "git.abort", Title: "中止合并 / 变基…", Writes: true, Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Extra.Ongoing != git.NoOp },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Ops().AbortOngoing(p0) })},
 		{ID: "git.rebaseInteractive", Title: "交互式变基…", Group: "Git", Enabled: canRebaseHere, Run: func(a *App) { a.Ops().RebaseHere() }},
-		{ID: "git.stash", Title: "贮藏改动（stash）", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StashWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().Stash(p0) })},
-		{ID: "git.stashPop", Title: "弹出贮藏（stash pop）", Group: "Git",
+		{ID: "git.stash", Title: "贮藏改动（stash）", Writes: true, Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(StashWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().Stash(p0) })},
+		{ID: "git.stashPop", Title: "弹出贮藏（stash pop）", Writes: true, Group: "Git",
 			Enabled: hasRepo, Why: repoWhy(StashPopWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Git().StashPop(p0) })},
 		{ID: "git.openWeb", Title: "在网页打开仓库", Group: "Git", Sep: true,
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Extra.Web.OK() },
@@ -478,9 +481,9 @@ func buildCommands() []*Command {
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.Loaded && r.Err == nil },
 			Run:     withRepo(func(a *App, p0 *Repo) { a.Wt().NewWorktree(p0) })},
 		{ID: "git.refreshWorktrees", Title: "刷新工作树", Group: "Git", Enabled: hasRepo, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().RefreshWorktrees(p0) })},
-		{ID: "git.pruneWorktrees", Title: "清理失效的工作树…", Group: "Git",
+		{ID: "git.pruneWorktrees", Title: "清理失效的工作树…", Writes: true, Group: "Git",
 			Enabled: func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && r.HasWorktrees() }, Run: withRepo(func(a *App, p0 *Repo) { a.Wt().PruneWorktrees(p0) })},
-		{ID: "git.optimize", Title: "优化仓库…", Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(OptimizeWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Optimize(p0) })},
+		{ID: "git.optimize", Title: "优化仓库…", Writes: true, Group: "Git", Sep: true, Enabled: hasRepo, Why: repoWhy(OptimizeWhy), Run: withRepo(func(a *App, p0 *Repo) { a.Ops().Optimize(p0) })},
 	}...)
 
 	// 仓库：⌘1–9 切仓库，文件树和 Git 栏滚到它那一段（菜单里显示仓库名，见 menu.go）
@@ -512,7 +515,7 @@ func buildCommands() []*Command {
 		&Command{ID: "app.settingsJSON", Title: "编辑设置文件（JSON）…", Group: AppGroup, Run: func(a *App) { a.Prefs().OpenSettingsDoc() }},
 		&Command{ID: "app.settingsExport", Title: "导出设置…", Group: AppGroup, Run: func(a *App) { a.Prefs().ExportSettings(a.W.Win) }},
 		&Command{ID: "app.settingsImport", Title: "导入设置…", Group: AppGroup, Run: func(a *App) { a.Prefs().ImportSettings(a.W.Win) }},
-		&Command{ID: "app.settingsReset", Title: "恢复默认设置…", Group: AppGroup, Run: func(a *App) { a.Prefs().ResetSettings() }},
+		&Command{ID: "app.settingsReset", Title: "恢复默认设置…", Writes: true, Group: AppGroup, Run: func(a *App) { a.Prefs().ResetSettings() }},
 
 		// 编辑器：编辑器有焦点时它自己接这些键；没焦点（焦点在文件树、终端）或从命令面板来时走这里。
 		// 不进菜单栏：⌥⌘F 在菜单里是 Diff 的全文 diff，同一个键按当前标签分派（RunKey）
@@ -539,11 +542,11 @@ func buildCommands() []*Command {
 		&Command{ID: "merge.theirs", Title: "冲突：用他们的", Mods: ctrl | alt, Key: ui.Key2, Context: Editor},
 		&Command{ID: "merge.both", Title: "冲突：两个都要", Mods: ctrl | alt, Key: ui.Key3, Context: Editor},
 		// 行级暂存：Diff 里点行号选几行以后，底下那一栏的按钮和命令面板里的这几个
-		&Command{ID: "diff.stageLines", Title: "暂存选中的行", Context: DiffTab,
+		&Command{ID: "diff.stageLines", Title: "暂存选中的行", Writes: true, Context: DiffTab,
 			Enabled: func(a *App) bool { s, _, _ := LinesOps(a.Ed().CurrentDoc()); return s }, Run: func(a *App) { a.Ops().StageLines(a.Ed().CurrentDoc()) }},
-		&Command{ID: "diff.unstageLines", Title: "取消暂存选中的行", Context: DiffTab,
+		&Command{ID: "diff.unstageLines", Title: "取消暂存选中的行", Writes: true, Context: DiffTab,
 			Enabled: func(a *App) bool { _, u, _ := LinesOps(a.Ed().CurrentDoc()); return u }, Run: func(a *App) { a.Ops().UnstageLines(a.Ed().CurrentDoc()) }},
-		&Command{ID: "diff.discardLines", Title: "丢弃选中的行…", Context: DiffTab,
+		&Command{ID: "diff.discardLines", Title: "丢弃选中的行…", Writes: true, Context: DiffTab,
 			Enabled: func(a *App) bool { _, _, d := LinesOps(a.Ed().CurrentDoc()); return d }, Run: func(a *App) { a.Ops().DiscardLines(a.Ed().CurrentDoc()) }},
 		// J / K 由 mygo 的 Diff 自己接（ui/tabs.go hunkKeys；ged 的并排 Diff 是 ui/gedview.go gedKeys），Run 给命令面板和标签条上的按钮
 		&Command{ID: "diff.nextHunk", Title: "下一处改动", Key: ui.KeyJ, Context: DiffTab, Local: true,
@@ -565,15 +568,22 @@ func buildCommands() []*Command {
 	// Git 命令管的仓库（GitRepo）是普通文件夹（不是 Git 仓库）时它们都不能用；刷新、取消、全部抓取 / 拉取 / 停止不看是哪个，
 	// "交互式变基…"看的是右栏历史里选中的提交（canRebaseHere），"运行 git 命令…"留着（能 git init，别的命令 RunCommand 会说不行）。
 	for _, c := range cs {
-		switch c.ID {
-		case "git.refresh", "git.command", "git.cancel", "git.fetchAll", "git.pullAll", "git.stopAll", "git.rebaseInteractive":
+		if !c.onGitRepo() || c.ID == "git.command" || c.ID == "git.cancel" {
 			continue
 		}
-		if en := c.Enabled; strings.HasPrefix(c.ID, "git.") {
-			c.Enabled = func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && !r.Plain && (en == nil || en(a)) }
-		}
+		en := c.Enabled
+		c.Enabled = func(a *App) bool { r := a.Ws.GitRepo(); return r != nil && !r.Plain && (en == nil || en(a)) }
 	}
 	return cs
+}
+
+// onGitRepo 报命令是不是在 GitRepo（最后碰过的仓库）上跑的 Git 操作。
+func (c *Command) onGitRepo() bool {
+	switch c.ID {
+	case "git.refresh", "git.fetchAll", "git.pullAll", "git.stopAll", "git.rebaseInteractive":
+		return false
+	}
+	return strings.HasPrefix(c.ID, "git.")
 }
 
 // edFlags 是编辑器自带命令的限制：edits 会改文字（只读的标签上不能用），hunk 要有 HEAD 基准，
@@ -688,7 +698,7 @@ func editorCommands(menu []*Command) []*Command {
 			b.Key = 0
 		}
 		cs = append(cs, &Command{ID: "editor." + text.CommandName(e.cmd), Title: e.title, Context: Editor, Section: e.section,
-			Hint: hint, Enabled: en, Run: inEditorChecked(en, func(d *docs.Doc) { d.Run(e.cmd) }), Local: true, ed: e.cmd,
+			Hint: hint, Writes: e.flags&edits != 0 && e.cmd != text.ShowCompletions, Enabled: en, Run: inEditorChecked(en, func(d *docs.Doc) { d.Run(e.cmd) }), Local: true, ed: e.cmd,
 			hintMods: b.Mods, hintKey: b.Key})
 	}
 	// 折叠导入不是 mygo 的命令（打开文件时编辑器可以自己折一次），排在折叠那几条后面

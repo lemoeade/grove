@@ -20,7 +20,7 @@ const (
 )
 
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P、⌘K）：窗口上方居中的浮层，输入框加列表。
-// ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。按输入的开头分哪几种模式、每项做什么见 app/palette.go。
+// ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。不带前缀时文件、仓库、命令一起找；按输入的开头分哪几种模式、每项做什么见 app/palette.go。
 // 开着时执行一条命令可能接着开另一种模式（改名、">git "），浮层不重建，所以里面的字都跟着状态走。
 func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, actPalette app.PaletteMod, actWin app.WinMod) {
 	open := bound(func() *bool { on, _ := actPalette.PaletteInputs(); return on }, func() {
@@ -65,7 +65,10 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 			case app.PaletteCodeAction:
 				return i18n.T("筛选代码操作，回车执行")
 			}
-			return i18n.T("按名字找文件；> 命令，>git 运行 git 命令，:行号 跳行")
+			if actPalette.FindsRepos() {
+				return i18n.T("找文件、命令和仓库；> 只找命令，:行号 跳行")
+			}
+			return i18n.T("找文件和命令；> 只找命令，:行号 跳行")
 		}).OnTextKey(func(k wui.TextKey) bool {
 			switch {
 			case k.Mods == wui.Alt && k.Key == wui.KeyEnter:
@@ -224,6 +227,8 @@ func paletteLabel(v paletteItem) string {
 		return i18n.Tf("打开 %s", it.Text)
 	case app.ItemCommand:
 		return i18n.Tf("命令 %s", it.Text)
+	case app.ItemRepo:
+		return i18n.Tf("切到仓库 %s", it.Text)
 	case app.ItemCodeAction:
 		if v.off {
 			return i18n.Tf("%s，不能用：%s", it.Text, v.detail)
@@ -286,7 +291,12 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 			}
 		case app.ItemCodeAction, app.ItemRename:
 			actionRow(v, on, text, muted)
-		case app.ItemCommand:
+		case app.ItemCommand, app.ItemRepo:
+			if it.Kind == app.ItemRepo {
+				icon(iconFolder)
+			} else if it.Mixed { // 和文件混着列：图标的位置画个 ›（命令模式的 >），名字和文件的对齐
+				icon(iconChevronRight)
+			}
 			name(13, cutW())
 			tail(v.detail)
 			wui.Spacer()
@@ -413,8 +423,8 @@ func hitText(str string, hits []int, off int, on func() bool) wui.Element {
 	runs := func(mark s.Attr) []wui.Span {
 		var spans []wui.Span
 		at := 0
-		for _, h := range hits {
-			i := h - off
+		for k := 0; k < len(hits); k++ {
+			i := hits[k] - off
 			if i < at || i >= len(str) {
 				continue
 			}
@@ -422,6 +432,10 @@ func hitText(str string, hits []int, off int, on func() bool) wui.Element {
 				spans = append(spans, wui.Span{Text: str[at:i]})
 			}
 			at = search.RuneCeil(str, i+1)
+			for k+1 < len(hits) && hits[k+1]-off == at && at < len(str) { // 连着的合成一块：一个字一块时底色叠在一起发花
+				k++
+				at = search.RuneCeil(str, at+1)
+			}
 			spans = append(spans, wui.Span{Text: str[i:at], Style: mark})
 		}
 		if at < len(str) || len(spans) == 0 {

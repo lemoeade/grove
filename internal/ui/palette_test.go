@@ -30,7 +30,7 @@ func TestPalette(t *testing.T) {
 	}
 	wait("文件列表", func() bool { return uitest.Files(r).Loaded })
 	tt.Frame()
-	mustText(t, tt, "敲文件名在所有仓库里找")
+	mustText(t, tt, "敲名字找文件和命令")
 	tt.Type("a.tx")
 	tt.Frame()
 	mustText(t, tt, "打开 demo/a.txt")
@@ -253,5 +253,107 @@ func TestPaletteToEditor(t *testing.T) {
 	tt.Frame()
 	if pos, _ := d.Cursor(); pos.Line != 19 || uitest.PaletteOpen(a) {
 		t.Fatalf("光标在 %+v，open=%v", pos, uitest.PaletteOpen(a))
+	}
+}
+
+// ⌘P 里文件、仓库、命令混着列：会改东西的命令排第一时没有选中的行，回车什么都不做，↓ 再回车才跑；敲仓库的名字回车切过去。
+func TestPaletteMixed(t *testing.T) {
+	a, tt, wait, web, _ := mixedPalette(t)
+	r := uitest.Repos(a)[0]
+	web.Write("src/app.ts", "changed\n")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("看到改动", func() bool { return uitest.Idle(r)() && uitest.Status(r).Count == 1 })
+
+	tt.Key(wui.Cmd, wui.KeyP)
+	tt.Frame()
+	tt.Type("stash")
+	tt.Frame()
+	tt.Frame()
+	mustText(t, tt, "会改东西的命令不预选：按 ↓ 选中再回车")
+	mustText(t, tt, "命令 贮藏改动（stash）")
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if !uitest.PaletteOpen(a) || !uitest.Idle(r)() || uitest.Status(r).Count != 1 {
+		t.Fatalf("没选中时回车不该做什么：open=%v idle=%v 改动 %d", uitest.PaletteOpen(a), uitest.Idle(r)(), uitest.Status(r).Count)
+	}
+	tt.Key(0, wui.KeyDown)
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if uitest.PaletteOpen(a) {
+		t.Fatal("↓ 再回车应执行并关掉面板")
+	}
+	wait("贮藏好", func() bool { return uitest.Idle(r)() && uitest.Status(r).Count == 0 })
+
+	tt.Key(wui.Cmd, wui.KeyP)
+	tt.Frame()
+	tt.Type("api")
+	tt.Frame()
+	mustText(t, tt, "切到仓库 api")
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if uitest.PaletteOpen(a) || a.Ws.Current() != uitest.Repos(a)[1] {
+		t.Fatalf("回车没切到 api：open=%v", uitest.PaletteOpen(a))
+	}
+}
+
+// mixedPalette 是有 web、api 两个仓库的窗口，状态和文件列表都读完了。
+func mixedPalette(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(string, func() bool), web, api *testutil.Repo) {
+	t.Helper()
+	web, api = testutil.NewRepo(t, "web"), testutil.NewRepo(t, "api")
+	for _, f := range []string{"src/app.ts", "src/push.ts", "src/pushState.ts", "src/router.ts", "page/user/shell.ts", "README.md"} {
+		web.Write(f, "x\n")
+	}
+	for _, f := range []string{"cmd/api/main.go", "internal/push/push.go", "internal/push/push_test.go", "go.mod"} {
+		api.Write(f, "x\n")
+	}
+	web.Commit("Initial commit")
+	api.Commit("Initial commit")
+	a, tt, wait = newUI(t, testutil.Workspace(t, web.Root, api.Root), "")
+	for _, r := range uitest.Repos(a) {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		a.Tree().EnsureFiles(r)
+	}
+	wait("读完两个仓库", func() bool {
+		for _, r := range uitest.Repos(a) {
+			if !uitest.Idle(r)() || !uitest.Files(r).Loaded {
+				return false
+			}
+		}
+		return true
+	})
+	return a, tt, wait, web, api
+}
+
+// TestScreenshotPaletteMix 是 ⌘P 一个框的截图（WORKBENCH_SHOT=目录 时才跑），两种风格、浅色深色：
+//
+//	mix-file   敲 push：文件在前，命令在后
+//	mix-hold   敲 stash：会改东西的命令排第一，不预选
+//	mix-repo   敲 api：正好是仓库的名字
+func TestScreenshotPaletteMix(t *testing.T) {
+	dir := os.Getenv("WORKBENCH_SHOT")
+	if dir == "" {
+		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
+	}
+	a, tt, _, _, _ := mixedPalette(t)
+	tt.SetScale(2)
+	tt.SetTitleBar(shotBar)
+	for look, set := range map[string]string{"vscode": "", "grove": "grove"} {
+		uitest.Settings(a).Look = set
+		a.Prefs().SettingsChanged()
+		for _, dark := range []bool{false, true} {
+			tt.SetDark(dark)
+			for name, q := range map[string]string{"mix-file": "push", "mix-hold": "stash", "mix-repo": "api", "mix-empty": ""} {
+				a.Palette().OpenPalette(q)
+				tt.Frame()
+				tt.Frame()
+				tone := "light"
+				if dark {
+					tone = "dark"
+				}
+				writeShot(t, tt, dir, name+"-"+look+"-"+tone+".png")
+				a.Palette().ClosePalette()
+				tt.Frame()
+			}
+		}
 	}
 }

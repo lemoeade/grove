@@ -86,8 +86,11 @@ about 79 MiB of memory when idle.
 
 - Drag tabs to an edge (or press `⌘\` / `⌥⌘\`) to split the editor area, and `⇧⌘\` to open a mirror tab of the same
   file. Replaced preview tabs reopen where you left off.
-- Search and replace across all repos (`⇧⌘F` / `⇧⌘H`). Use `⌘P` for Quick Open, `⇧⌘P` for the Command Palette, `⌘T` for
-  workspace symbols, `⇧⌘[` / `⇧⌘]` for adjacent tabs, and `⌃Tab` for the previously used tab.
+- One box for everything: `⌘P` finds files, commands and repositories by name, in English or Chinese. Git commands say
+  which repo and branch they act on, and a command that changes something is never preselected, so Return can't push by
+  accident. `⇧⌘P` lists commands only.
+- Search and replace across all repos (`⇧⌘F` / `⇧⌘H`). Use `⌘T` for workspace symbols, `⇧⌘[` / `⇧⌘]` for adjacent tabs,
+  and `⌃Tab` for the previously used tab.
 - Includes an outline, sticky scroll, snippets, automatic indentation matching ("Match the file"), legacy encodings
   (GB18030, Big5, Shift-JIS, EUC-KR, UTF-16…), a filterable language switcher in the status bar, and formatters (`gofmt`,
   `prettier`, or `lsp`) and check commands (`go vet`, `eslint`, `ruff`) on save.

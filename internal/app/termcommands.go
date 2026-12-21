@@ -11,8 +11,8 @@ import "github.com/egoist/mygo/ui"
 func termKeyCommands() []*Command {
 	cmd, shift, alt := ui.Cmd, ui.Shift, ui.Alt
 	return []*Command{
-		{ID: "term.closePane", Title: "关闭终端", Mods: cmd, Key: ui.KeyW, Context: Terminal, Run: func(a *App) { a.Term().CloseActivePane() }},
-		{ID: "term.clear", Title: "清屏", Mods: cmd, Key: ui.KeyK, Context: Terminal, Run: func(a *App) { a.Term().ClearTerm() }},
+		{ID: "term.closePane", Title: "关闭终端", Writes: true, Mods: cmd, Key: ui.KeyW, Context: Terminal, Run: func(a *App) { a.Term().CloseActivePane() }},
+		{ID: "term.clear", Title: "清屏", Writes: true, Mods: cmd, Key: ui.KeyK, Context: Terminal, Run: func(a *App) { a.Term().ClearTerm() }},
 		{ID: "term.find", Title: "在终端里查找…", Mods: cmd, Key: ui.KeyF, Context: Terminal, Run: func(a *App) { a.Term().FindInTerm() }},
 		{ID: "term.findNext", Title: "查找下一个", Mods: cmd, Key: ui.KeyG, Context: Terminal, Run: func(a *App) { a.Term().StepTermFind(1) }},
 		{ID: "term.findPrev", Title: "查找上一个", Mods: shift | cmd, Key: ui.KeyG, Context: Terminal, Run: func(a *App) { a.Term().StepTermFind(-1) }},
@@ -42,14 +42,14 @@ func termMenuCommands() []*Command {
 			Run: func(a *App) { a.Term().SplitTerm(true) }},
 		{ID: "term.splitV", Title: "上下分屏", Group: "终端",
 			Run: func(a *App) { a.Term().SplitTerm(false) }},
-		{ID: "term.closeSplit", Title: "关闭这一格分屏", Group: "终端", Enabled: hasSplit, Run: func(a *App) { a.Term().CloseActivePane() }},
+		{ID: "term.closeSplit", Title: "关闭这一格分屏", Writes: true, Group: "终端", Enabled: hasSplit, Run: func(a *App) { a.Term().CloseActivePane() }},
 		{ID: "term.rename", Title: "重命名终端标签…", Group: "终端", Sep: true, Enabled: hasTermTab,
 			Run: func(a *App) { a.Term().RenameActiveTab() }},
-		{ID: "term.restart", Title: "重新启动终端", Group: "终端", Enabled: hasTermTab, Run: func(a *App) { a.Term().RestartActive() }},
-		{ID: "term.closeTab", Title: "关闭终端标签", Group: "终端", Enabled: hasTermTab,
+		{ID: "term.restart", Title: "重新启动终端", Writes: true, Group: "终端", Enabled: hasTermTab, Run: func(a *App) { a.Term().RestartActive() }},
+		{ID: "term.closeTab", Title: "关闭终端标签", Writes: true, Group: "终端", Enabled: hasTermTab,
 			Run: func(a *App) { a.Term().CloseActiveTab() }},
 		{ID: "term.outputTab", Title: "把终端内容开成标签", Group: "终端", Sep: true, Enabled: hasTermOutput, Run: func(a *App) { a.Term().OpenTermText() }},
 		{ID: "term.copyAll", Title: "复制全部输出", Group: "终端", Enabled: hasTermOutput, Run: func(a *App) { a.Term().CopyAllOutput() }},
-		{ID: "term.daemonStop", Title: "停止终端后台进程…", Group: "终端", Sep: true, Enabled: termdRunning, Run: func(a *App) { a.Term().StopTermDaemon() }},
+		{ID: "term.daemonStop", Title: "停止终端后台进程…", Writes: true, Group: "终端", Sep: true, Enabled: termdRunning, Run: func(a *App) { a.Term().StopTermDaemon() }},
 	}
 }

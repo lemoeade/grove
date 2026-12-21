@@ -160,7 +160,7 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 | Input | Contents |
 |---|---|
 | Empty | Recently used |
-| Text | Files in all repositories (`fuzzy`) |
+| Text | Files in all repositories, repositories and commands in one list (`app/palettemix.go`) |
 | `name@symbol` | Symbols in a given file (`app/palettesym.go`) |
 | `name:line[:col]` | A given file, opened at that line |
 | `@` | Symbols in the current file |
@@ -171,6 +171,25 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 | `>restore ` | Restore a deleted file from local history |
 | `!` | Tasks |
 | `:line` | Go to line |
+
+Without a prefix (`mixItems`), files are matched as they always were (`fuzzy.Match` on `repository/path`). Commands and
+repositories go through the stricter `fuzzy.Words`: every word typed has to be found, in any order, in pieces that each
+start a word, so letters that merely occur somewhere in a name don't drag commands into a file search. Both languages'
+names count, and so does the menu group (`git push`); a query with a slash or of one letter finds no commands, and
+`name:line` finds files only. The list is up to 7 files that match in whole pieces (`fuzzy.Tight`), up to 2 repositories,
+up to 3 commands, then the remaining files, so all three kinds are on the first screen of 12 rows. When the query is
+exactly a repository's name, files that match only by their folder come after it. Commands that can't run now sink below
+those that can, unless the query is exactly their name: then the row is there to say why. With one repository there are
+no repository rows.
+
+What Return does by default differs by kind. Typing a name and pressing Return is how files are opened, so when the first
+row is a command with `Command.Writes` set (it changes files, a repository, a remote, or stops or clears something), no
+row is selected and Return does nothing until ↓ is pressed. The same goes for a repository or command that is first only
+because a file list is still loading. After `>` the first command is selected as usual. `TestCommandWrites` makes every
+new Git, file, terminal, repository, app and language server command say which kind it is.
+
+When the list is rebuilt while the text stays the same (a file list finished loading), a row the user moved to stays
+selected (`relist`); otherwise the first row is.
 
 The workspace symbol index is built on first use: a few background workers read and parse files and hand results back to the main thread in batches; the build belongs to the workspace (`wsScope`), so switching workspace or closing the window stops the workers after the file in hand. After that, directories reported by the watcher are marked dirty, and the next use re-stats only dirty ones and reparses only files whose version changed. Open files use the tab's outline (unsaved edits count). The index isn't kept resident or saved to disk; there is one per window, capped at 200,000 symbols (`Process.MaxIndexSymbols`). At the cap no new files are added (the workers stop reading them), but files already in the index are still updated when they change, so the total can go slightly over; once deleted files or a removed repository bring it under 90% of the cap, every repository is compared again and the files left out are added.
 

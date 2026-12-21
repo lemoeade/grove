@@ -23,7 +23,7 @@ func treeKeyCommands() []*Command {
 		{ID: "tree.copy", Title: "复制文件", Mods: cmd, Key: ui.KeyC, Context: FileTree},
 		{ID: "tree.paste", Title: "粘贴文件", Mods: cmd, Key: ui.KeyV, Context: FileTree},
 		// ⌘D 在菜单栏里是终端的"左右分屏"：菜单接到按键、RunKey 分派，键盘在文件树里时落到这里
-		{ID: "tree.duplicate", Title: "创建副本", Mods: cmd, Key: ui.KeyD, Context: FileTree, Run: func(a *App) { a.Tree().DuplicateChosen() }},
+		{ID: "tree.duplicate", Title: "创建副本", Writes: true, Mods: cmd, Key: ui.KeyD, Context: FileTree, Run: func(a *App) { a.Tree().DuplicateChosen() }},
 		// ⌘Z 在窗口里先被菜单栏"编辑"的撤销接走，键盘在文件树里时 treeCommands 接（没有菜单栏时文件树自己接），
 		// 这里只进文档；命令面板和菜单栏用的是"文件"里的 tree.undo
 		{ID: "tree.undoKey", Title: "撤销上次文件操作", Mods: cmd, Key: ui.KeyZ, Context: FileTree},
@@ -33,7 +33,7 @@ func treeKeyCommands() []*Command {
 // treeUndoCommands 是菜单栏“文件”里的撤销上次文件操作。
 func treeUndoCommands() []*Command {
 	return []*Command{
-		{ID: "tree.undo", Title: "撤销上次文件操作", Group: "文件", Enabled: func(a *App) bool { return a.Tree().CanUndoFile() }, Run: func(a *App) { a.Tree().UndoFile() }},
+		{ID: "tree.undo", Title: "撤销上次文件操作", Writes: true, Group: "文件", Enabled: func(a *App) bool { return a.Tree().CanUndoFile() }, Run: func(a *App) { a.Tree().UndoFile() }},
 	}
 }
 

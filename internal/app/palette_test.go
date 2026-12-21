@@ -108,7 +108,7 @@ func TestPaletteFiles(t *testing.T) {
 	}
 	wait("读文件列表", func() bool { return FilesOf(a.Ws.Repos[0]).Loaded && FilesOf(a.Ws.Repos[1]).Loaded })
 	a.Palette().UpdatePalette()
-	if len(p.Items) != 0 || !strings.HasPrefix(p.Note, "敲文件名") {
+	if len(p.Items) != 0 || !strings.HasPrefix(p.Note, "敲名字") {
 		t.Fatalf("没打开过文件时应只有提示：%v %q", itemTexts(p.Items), p.Note)
 	}
 
@@ -128,7 +128,7 @@ func TestPaletteFiles(t *testing.T) {
 	}
 	p.Text = "zzz"
 	a.Palette().UpdatePalette()
-	if len(p.Items) != 0 || p.Note != "没有匹配的文件" || p.Sel != -1 {
+	if len(p.Items) != 0 || p.Note != "没有匹配的文件、命令和仓库" || p.Sel != -1 {
 		t.Fatalf("zzz：%v %q", itemTexts(p.Items), p.Note)
 	}
 

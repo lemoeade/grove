@@ -19,7 +19,8 @@ func ShortcutDoc() string {
 	var b strings.Builder
 	b.WriteString("# Keyboard shortcuts\n\nThis file is generated from the command registry (`internal/app/commands.go`) by " +
 		"`go test ./internal/app -run TestShortcutDoc -update`. Do not edit it by hand.\n\n")
-	b.WriteString("⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: input starting with `>` runs a command, " +
+	b.WriteString("⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: a name finds files, commands and repositories, " +
+		"input starting with `>` lists commands only, " +
 		"`>git ` runs a git command in the current repository (⌘K opens the palette with it already typed, even when the editor " +
 		"has focus, because the menu gets ⌘K first), `:line` jumps to a line in the current file, and `name:line` opens a file " +
 		"at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.\n\n" +

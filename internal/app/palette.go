@@ -29,10 +29,11 @@ func (a *App) Palette() PaletteMod { return PaletteMod{a} }
 // st 是这个工作区里命令面板模块的状态。每次现取：换了工作区，拿到的是新的那份。
 func (pa PaletteMod) st() *PaletteState { return &pa.a.Ws.Palette }
 
-// 这个文件是快速打开和命令面板：同一个浮层，按输入的开头分模式。
+// 这个文件是快速打开和命令面板：同一个浮层，不带前缀时文件、仓库、命令一起找，按输入的开头分别的模式。
 //
 //	（空）        最近打开的文件（当前的除外）
-//	名字          所有仓库的文件按"仓库/路径"模糊匹配，最近打开的靠前；"名字:12[:3]" 打开后跳到第 12 行（第 3 列）
+//	名字          文件、仓库、命令混着列（palettemix.go）。文件是所有仓库的，按"仓库/路径"模糊匹配，最近打开的靠前
+//	名字:12[:3]   只找文件，打开后跳到第 12 行（第 3 列）
 //	:12[:3]       在当前文件里跳到第 12 行
 //	@名字         当前文件大纲里的符号（"父 › 子" 模糊匹配），回车跳过去
 //	名字@符号     名字打分第一的文件和它大纲里的符号，回车打开文件跳过去（palettesym.go）
@@ -60,6 +61,9 @@ type PaletteState struct {
 	Sel     int
 	Items   []PaletteItem
 	Note    string // 输入框下面的一行提示（怎么用、没有匹配、不能跳行的原因……）
+	hold    bool   // 这次的第一项不预选（palettemix.go）：回车什么都不做，按 ↓ 才选中它
+	moved   bool   // 这次的输入下用户自己挪过选中：列表重算时留在原来那一项上
+	listed  string // 上次算 Items 时的输入
 
 	History []string // 跑过的 git 命令的参数，最新的在最后
 	sig     string   // 上次算 Items 时的输入和文件数，变了才重算
@@ -206,7 +210,7 @@ func (pa PaletteMod) OpenPalette(prefix string) {
 	if !p.Open {
 		pa.a.Term().lendKeys()
 	}
-	p.Open, p.Text, p.Sel, p.sig = true, prefix, 0, "\x00"
+	p.Open, p.Text, p.Sel, p.sig, p.moved = true, prefix, 0, "\x00", false
 	p.resetAsk()
 	pa.a.Hist().forgetDeleted()
 	for _, r := range pa.a.Ws.Repos {
@@ -267,24 +271,52 @@ func (pa PaletteMod) UpdatePalette() {
 	}
 	if sig := b.String(); sig != p.sig || doc != p.sigDoc || snips != p.sigSnips {
 		p.sig, p.sigDoc, p.sigSnips = sig, doc, snips
-		p.Items, p.Note = pa.paletteItems(p.Text)
-		p.Sel = min(0, len(p.Items)-1)
-		pa.a.Win().ListDo(ListPalette, ScrollStart, 0)
+		pa.relist()
 		return
 	}
 	// 列表没重算：命令能不能用不在签名里（算它得过一遍所有命令），就地刷新命令行，选中和滚动不动
 	for i := range p.Items {
-		if it := &p.Items[i]; it.Kind == ItemCommand {
+		switch it := &p.Items[i]; it.Kind {
+		case ItemCommand:
 			it.Detail, it.Off = pa.commandState(it.cmd)
+		case ItemRepo:
+			it.Detail = repoDetail(it.repo)
 		}
 	}
 }
 
-// MovePalette 把选中项上下移 d 项（↑ ↓，到头了绕回另一头）。
+// relist 重算列表，定下选中哪一项：输入变了选第一项（hold 时不选）；输入没变——文件列表读完了、符号索引更新了——而用户已经
+// 自己挪过选中，就留在那一项上，不把它从指头底下换走。
+func (pa PaletteMod) relist() {
+	p := pa.st()
+	var kept *PaletteItem
+	if p.moved = p.moved && p.Text == p.listed; p.moved && p.Sel >= 0 && p.Sel < len(p.Items) {
+		kept = &p.Items[p.Sel]
+	}
+	p.hold, p.listed = false, p.Text
+	p.Items, p.Note = pa.paletteItems(p.Text)
+	if kept != nil {
+		if i := slices.IndexFunc(p.Items, kept.same); i >= 0 {
+			p.Sel = i
+			pa.a.Win().ListDo(ListPalette, ScrollIntoView, i)
+			return
+		}
+	}
+	p.Sel = min(0, len(p.Items)-1)
+	if p.hold {
+		p.Sel = -1
+	}
+	pa.a.Win().ListDo(ListPalette, ScrollStart, 0)
+}
+
+// MovePalette 把选中项上下移 d 项（↑ ↓，到头了绕回另一头；还没选中时 ↓ 是第一项、↑ 是最后一项）。
 func (pa PaletteMod) MovePalette(d int) {
 	p := pa.st()
 	if n := len(p.Items); n > 0 {
-		p.Sel = ((p.Sel+d)%n + n) % n
+		if p.Sel < 0 && d < 0 {
+			p.Sel = 0
+		}
+		p.Sel, p.moved = ((p.Sel+d)%n+n)%n, true
 		pa.a.Win().ListDo(ListPalette, ScrollIntoView, p.Sel)
 	}
 }
@@ -342,11 +374,14 @@ func (pa PaletteMod) paletteItems(text string) ([]PaletteItem, string) {
 	case name == "":
 		items := pa.recentItems()
 		if len(items) == 0 {
-			return nil, i18n.T("敲文件名在所有仓库里找 · 名字:行号 打开到那一行 · :行号 在当前文件跳行 · @ 当前文件的符号 · 名字@符号 别的文件里的符号 · # 所有仓库里的符号 · > 命令 · >git 运行 git 命令 · ! 运行任务")
+			return nil, i18n.T("敲名字找文件和命令 · 名字:行号 打开到那一行 · :行号 在当前文件跳行 · @ 当前文件的符号 · 名字@符号 别的文件里的符号 · # 所有仓库里的符号 · > 命令 · >git 运行 git 命令 · ! 运行任务")
 		}
 		return items, ""
 	}
-	return pa.fileItems(name, j, at)
+	if at {
+		return pa.fileItems(name, j, at)
+	}
+	return pa.mixItems(name)
 }
 
 // splitLine 拆开 "名字:行[:列]"（行、列从 1 数）；没有行号时 at 为 false。
@@ -458,10 +493,20 @@ func cmpFileHit(x, y fileHit) int {
 	return strings.Compare(x.text(), y.text())
 }
 
-// fileItems 是所有仓库里按"仓库/路径"模糊匹配 q 的文件，分高的、最近打开的、短的靠前，最多 maxPaletteItems 个。
-// 每敲一个字所有文件都要过一遍：先只打分，只有最好的那些才算命中了哪些字。
+// fileItems 是所有仓库里按"仓库/路径"模糊匹配 q 的文件（bestFiles）；at 时回车打开并跳到 j。
 func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
+	top, total, loading := pa.bestFiles(pat)
+	note := filesNote(total, loading)
+	if at && len(top) > 0 {
+		note = i18n.Tf("回车打开并跳到%s", lineText(j))
+	}
+	return fileRows(pat, top, j, at), note
+}
+
+// bestFiles 是所有仓库里匹配 pat 的文件：分高的、最近打开的、短的靠前，最多留 maxPaletteItems 个；total 是一共几个，
+// loading 是还有仓库的文件列表没读完。每敲一个字所有文件都要过一遍：先只打分，只有最好的那些才算命中了哪些字（fileRows）。
+func (pa PaletteMod) bestFiles(pat fuzzy.Pattern) (top []fileHit, total int, loading bool) {
 	type file struct {
 		repo *Repo
 		rel  string
@@ -472,9 +517,6 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 			recent[file{r, rel}] = i
 		}
 	}
-	var top []fileHit // 排好的，最多 maxPaletteItems 个
-	total := 0
-	loading := false
 	var text []byte
 	for _, r := range pa.a.Ws.Repos {
 		if !FilesOf(r).Loaded {
@@ -503,18 +545,24 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 			}
 		}
 	}
-	note := ""
+	return top, total, loading
+}
+
+// filesNote 是文件的结果下面的提示。
+func filesNote(total int, loading bool) string {
 	switch {
 	case total == 0 && loading:
-		note = i18n.T("正在读文件列表…")
+		return i18n.T("正在读文件列表…")
 	case total == 0:
-		note = i18n.T("没有匹配的文件")
+		return i18n.T("没有匹配的文件")
 	case total > maxPaletteItems:
-		note = i18n.Tf("%d 个文件匹配，只列最好的 %d 个", total, maxPaletteItems)
+		return i18n.Tf("%d 个文件匹配，只列最好的 %d 个", total, maxPaletteItems)
 	}
-	if at && len(top) > 0 {
-		note = i18n.Tf("回车打开并跳到%s", lineText(j))
-	}
+	return ""
+}
+
+// fileRows 是 bestFiles 留下的文件列成的行，命中的字这时才算。
+func fileRows(pat fuzzy.Pattern, top []fileHit, j docs.Jump, at bool) []PaletteItem {
 	items := make([]PaletteItem, len(top))
 	for i, h := range top {
 		text := h.text()
@@ -522,13 +570,21 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 		_, hits, _ := pat.Match(text, name)
 		items[i] = PaletteItem{Kind: ItemFile, Text: text, Name: name, Hits: hits, Recent: h.recent, repo: h.repo, path: h.rel, jump: j, at: at}
 	}
-	return items, note
+	return items
 }
 
 // commandState 是命令那一行右边的说明和它现在能不能用；能不能用随状态变（取回做完、换了标签），
 // 列表不重算时 UpdatePalette 每帧拿它刷新命令行。
 func (pa PaletteMod) commandState(c *Command) (string, bool) {
 	detail := i18n.T(cmp.Or(c.Group, c.Context.String()))
+	if r := pa.a.Ws.GitRepo(); r != nil && !r.Plain && c.onGitRepo() { // 在哪个仓库、哪个分支上跑；只有一个仓库时不写它的名字
+		if len(pa.a.Ws.Repos) > 1 {
+			detail += " · " + r.Name
+		}
+		if b := r.Status.Branch; b != "" {
+			detail += " · " + b
+		}
+	}
 	if c.Section != "" {
 		detail += " · " + i18n.T(c.Section)
 	}
@@ -544,7 +600,7 @@ func (pa PaletteMod) commandState(c *Command) (string, bool) {
 	return detail, !pa.a.CanRun(c)
 }
 
-// commandItems 是名字模糊匹配 q 的命令（菜单里的全部）；q 为空时按菜单顺序。界面是中文时也认英文名：
+// commandItems 是名字模糊匹配 q 的命令（菜单里的全部）；q 为空时按菜单顺序。中文、英文的名字都认（paletteCommands）：
 // 敲着英文切不动输入法的时候多，git 的那些命令本来就叫 commit、pull、push。
 func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
@@ -553,40 +609,19 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 		score int
 	}
 	var hs []hit
-	for _, c := range Commands {
-		if c.Run == nil || (c.Group == "" && c.Context != Editor && c.Context != DiffTab && c.Context != GitList) {
-			continue
-		}
-		title, en := c.Label(), i18n.En(c.Title)
-		if n, ok := strings.CutPrefix(c.ID, "repo."); ok {
-			if i, err := strconv.Atoi(n); err == nil {
-				if i > len(pa.a.Ws.Repos) {
-					continue
-				}
-				const to = "切到仓库 %s"
-				name := pa.a.Ws.Repos[i-1].Name
-				title, en = i18n.Tf(to, name), fmt.Sprintf(i18n.En(to), name)
-			}
-		}
-		sc, hits, ok := pat.Match(title, 0)
-		// 几个名字取分高的；赢的不是标题时标题上不标字
-		also := func(name string) {
+	for _, c := range pa.paletteCommands() {
+		sc, hits, ok := pat.Match(c.names[0], 0)
+		for _, name := range c.names[1:] { // 几个名字取分高的；赢的不是写出来的那个时上面不标字
 			if s, found := pat.Score(name, 0); found && (!ok || s > sc) {
 				sc, hits, ok = s, nil, true
 			}
 		}
-		if en != "" && en != title {
-			also(en)
-		}
-		if id, found := strings.CutPrefix(c.ID, "editor."); found && c.Section != "" { // 编辑器自带的命令也按 mygo 的英文名（"foldAll"）
-			also(id)
-		}
 		if !ok {
 			continue
 		}
-		detail, off := pa.commandState(c)
-		hs = append(hs, hit{PaletteItem{Kind: ItemCommand, Text: title, Hits: hits, Detail: detail, Keys: ShownKeys(c),
-			Off: off, cmd: c}, sc})
+		detail, off := pa.commandState(c.cmd)
+		hs = append(hs, hit{PaletteItem{Kind: ItemCommand, Text: c.names[0], Hits: hits, Detail: detail, Keys: ShownKeys(c.cmd),
+			Off: off, cmd: c.cmd}, sc})
 	}
 	if !pat.Empty() {
 		slices.SortStableFunc(hs, func(x, y hit) int { return y.score - x.score })
@@ -751,6 +786,14 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		}
 		pa.ClosePalette()
 		pa.a.run(it.cmd)
+	case ItemRepo:
+		pa.ClosePalette()
+		i := slices.Index(pa.a.Ws.Repos, it.repo)
+		if i < 0 {
+			pa.a.SayNot(i18n.Tf("%s 已经不在列表里了", it.repo.Name))
+			return
+		}
+		pa.a.JumpRepo(i)
 	case ItemGit:
 		pa.ClosePalette()
 		if r := pa.a.Ws.GitRepo(); r != nil {
@@ -845,4 +888,4 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 func (pa PaletteMod) RepoOfPath(abs string) (*Repo, string) { return pa.a.Ws.repoOfPath(abs) }
 
 // SelectPaletteRow 选中面板的第 i 项（鼠标真的动到了那一行上）。
-func (pa PaletteMod) SelectPaletteRow(i int) { pa.st().Sel = i }
+func (pa PaletteMod) SelectPaletteRow(i int) { pa.st().Sel, pa.st().moved = i, true }

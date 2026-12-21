@@ -32,7 +32,7 @@ func lspEditorCommands() []*Command {
 			Run: func(a *App) { a.LSP().CodeAction(a.Ed().CurrentDoc()) }},
 		// 外部命令（format.go）；这种语言没有命令时照样能按，提示里说为什么。键由编辑器自己接（ui.docKeys）：
 		// 登记在窗口上的话编辑器拿不到这个键，macOS 照样把 ⇧⌥F 打出的 Ï 送进编辑器
-		{ID: "editor.format", Title: "格式化文档", Mods: shift | alt, Key: ui.KeyF, Context: Editor, Local: true,
+		{ID: "editor.format", Title: "格式化文档", Writes: true, Mods: shift | alt, Key: ui.KeyF, Context: Editor, Local: true,
 			Enabled: func(a *App) bool { return langclient.CanFormat(a.Ed().CurrentDoc()) }, Run: func(a *App) { a.LSP().Format(a.Ed().CurrentDoc()) }},
 	}
 }
@@ -44,8 +44,8 @@ func lspServerCommands() []*Command {
 		{ID: "edit.insertSnippet", Title: "插入片段…", Context: Editor,
 			Enabled: func(a *App) bool { return a.LSP().CanInsertSnippet() }, Run: func(a *App) { a.Palette().OpenPalette(">snip ") }},
 		// 语言服务器（lsp.go）：只进命令面板，没有快捷键；开关是设置里那一项（存进 state.json）
-		{ID: "lsp.restart", Title: "重启语言服务器", Context: Editor, Run: func(a *App) { a.LSP().LSPRestart("") }},
-		{ID: "lsp.stop", Title: "停止所有语言服务器", Context: Editor, Run: func(a *App) { a.LSP().LSPStop("") }},
+		{ID: "lsp.restart", Title: "重启语言服务器", Writes: true, Context: Editor, Run: func(a *App) { a.LSP().LSPRestart("") }},
+		{ID: "lsp.stop", Title: "停止所有语言服务器", Writes: true, Context: Editor, Run: func(a *App) { a.LSP().LSPStop("") }},
 		{ID: "lsp.log", Title: "显示语言服务器日志", Context: Editor, Run: func(a *App) { a.LSP().ShowLSPLog() }},
 		lspToggle(langserver.Gopls, "启用 Go 语言服务器"),
 		lspToggle(langserver.TSServer, "启用 TypeScript 语言服务器"),
@@ -58,6 +58,6 @@ func lspServerCommands() []*Command {
 
 // lspToggle 是命令面板里开 / 关一个内置语言服务器的命令（勾着的是开着）。和别的开关一样没有 Why：关着也能开。
 func lspToggle(name, title string) *Command {
-	return &Command{ID: "lsp.toggle." + name, Title: title, Context: Editor,
+	return &Command{ID: "lsp.toggle." + name, Title: title, Writes: true, Context: Editor,
 		Checked: func(a *App) bool { return a.LSP().LSPOn(name) }, Run: func(a *App) { a.LSP().LSPToggle(name) }}
 }

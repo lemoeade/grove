@@ -84,7 +84,7 @@ once.
 | terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termjobs_unix.go`, `termjobs_windows.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `agentnotify.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histload.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
-| palette | `Palette()` `PaletteMod` | `palette.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
+| palette | `Palette()` `PaletteMod` | `palette.go`, `palettemix.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |
 | filetree | `Tree()` `TreeMod` | `tree.go`, `treeclip.go`, `treediff.go`, `treedrag.go`, `treeload.go`, `treecommands.go`, `chosen.go`, `dirtip.go`, `emptylazy.go`, `exclude.go`, `filecompare.go`, `fileops.go`, `fileundo.go` | `TreeState` (`Workspace.Tree`), `RepoTree` (`TreeOf(r)`) |
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
 | editors | `Ed()` `EdMod` | `tabs.go`, `docload.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `held.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
@@ -394,6 +394,9 @@ editor commands on the same key. A command has:
   only rebuilt when its signature (input, file lists, …) changes, which leaves out availability, so `UpdatePalette`
   refreshes each command row's detail and gray state in place on every beat (`commandState`; the selection stays put),
   and Return re-checks `CanRun`
+- `Writes`: running it changes files, a repository or a remote, or stops or clears something; ⌘P never preselects such a
+  command (see [Navigation and the Command Palette](editor.md#navigation-and-the-command-palette)). `commandState` writes the
+  repository and branch a Git command acts on after its group ("Git · web · main"; without the repository when there is one)
 - `Section`: the second half of the command palette grouping (the "Fold" in "Editor · Fold"); `Hint`: the key shown in the command
   palette when `Key` is 0 (a default key the editor handles itself; displayed only, not registered)
 - `Local`: has a `Run`, but the key isn't registered on the window; a UI element handles it itself (the editor's ⇧⌥F, the editor's

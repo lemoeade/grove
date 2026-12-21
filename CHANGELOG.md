@@ -16,6 +16,15 @@ What changed in each version, newest first.
     the Grove style already had one).
   - In the dark theme the current branch, switched-on filters and other text in the accent color are readable with the
     default Black accent, and so are placeholders in input fields. Terminals have the same background as the editor.
+- `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists
+  commands only.
+  - Git commands say which repository and branch they act on, and why when they can't run ("Git · web · main · no
+    stashes").
+  - A command that changes something isn't preselected: Return does nothing until you press ↓, so typing a name and
+    pressing Return can't push by accident. Files, repositories and commands that only open something are preselected as
+    before.
+  - Picking a repository switches to it, like ⌘1–9.
+  - The row you moved to stays selected when the list is updated while a repository's files are still being read.
 - Git commands from the menu bar, a shortcut or the Command Palette, and the branch and Push / Pull buttons in the title
   bar, act on the repository of the tab you're looking at, however you got to it (⌘P, a search result, switching tabs).
   They used to stay on the repository last clicked in the sidebar, so ⌥⌘P with a file of one repository open could push

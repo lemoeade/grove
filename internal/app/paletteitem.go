@@ -28,6 +28,7 @@ const (
 	ItemDeleted                       // 从本地历史恢复这个删掉的文件（>restore ）
 	ItemRename                        // 改名模式：用输入的名字改名
 	ItemCodeAction                    // 代码操作模式：执行这个代码操作
+	ItemRepo                          // 切到这个仓库（和文件混着列）
 )
 
 // PaletteItem 是面板列表的一项。
@@ -42,6 +43,7 @@ type PaletteItem struct {
 	Off    bool         // 现在不能用的命令
 	Sym    outline.Kind // ItemSymbol 的种类（界面画小字）
 	Under  bool         // "名字@符号"里列在文件下面的符号（界面缩进一格）
+	Mixed  bool         // 和文件混着列的命令（界面在前面画个图标，和文件的对齐）
 	Loc    string       // "#" 工作区符号在哪：仓库/路径:行号（界面画在右边）
 
 	repo *Repo
@@ -58,4 +60,10 @@ type PaletteItem struct {
 
 	Group     int  // ItemCodeAction 的分组：0 快速修复、1 重构、2 源代码操作、3 其他（界面按它画图标）
 	Preferred bool // ItemCodeAction 是服务器推荐的（界面画“推荐”）
+}
+
+// same 报 o 是不是同一样东西（列表重算前后）：命中的字、说明这些会变的不看。
+func (it *PaletteItem) same(o PaletteItem) bool {
+	return it.Kind == o.Kind && it.Text == o.Text && it.Loc == o.Loc && it.repo == o.repo && it.path == o.path && it.cmd == o.cmd &&
+		it.args == o.args && it.abs == o.abs && it.jump == o.jump && it.pick == o.pick
 }
