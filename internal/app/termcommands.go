@@ -7,6 +7,7 @@ import "github.com/egoist/mygo/ui"
 // termKeyCommands 是键盘在终端里时归终端的键。排在登记表最前，RunKey 先看到它们，⌘W / ⌘K / ⌘F / ⌘G / ⇧⌘G 就盖过同键的
 // 全局和编辑器命令；⌘D、⇧⌘D 窗口不登记（编辑器自己要 ⌘D），由终端视图的 OnKey 交过来（terminals.go）。
 // ⇧⌘[ / ⇧⌘]、⌥⌘← / ⌥⌘→ 窗口上登记的是切编辑器标签（view.prevTab 等），键盘在终端里时终端的 OnKey 先接、RunKey 也先看到这里的。
+// 编辑器区的终端里它们还是切编辑器标签（StepTermTab）。
 func termKeyCommands() []*Command {
 	cmd, shift, alt := ui.Cmd, ui.Shift, ui.Alt
 	return []*Command{

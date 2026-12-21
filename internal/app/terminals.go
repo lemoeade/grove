@@ -638,9 +638,14 @@ func (tm TermMod) SelectTermTab(r *Repo, i int) {
 	tm.a.MarkDirty()
 }
 
-// StepTermTab 切到当前仓库的下一个（d = 1）/ 上一个（d = -1）终端标签，到头了绕回来。
+// StepTermTab 切到当前仓库的下一个（d = 1）/ 上一个（d = -1）终端标签，到头了绕回来。键盘在编辑器区的终端里时，
+// 挨着它的是编辑器的标签：切那些，不动底栏的。
 func (tm TermMod) StepTermTab(d int) {
-	r := tm.TermRepo()
+	r, tab, _ := tm.ActivePane()
+	if tab != nil && tab.InEditor {
+		tm.a.Ed().StepTab(d)
+		return
+	}
 	if len(TermsOf(r).Tabs) < 2 {
 		return
 	}

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"testing"
+	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
@@ -80,5 +81,17 @@ func TestTermTabSwitch(t *testing.T) {
 	wait("⌥⌘→ 切终端标签", func() bool { return uitest.TermSel(r) == 1 })
 	if uitest.DocSel(a) != before {
 		t.Fatalf("键盘在终端里时编辑器标签从第 %d 个变成了第 %d 个", before, uitest.DocSel(a))
+	}
+
+	// 编辑器区的终端：挨着它的是编辑器的标签，切那些，底栏的不动（以前切的是底栏的，键盘也跟着跳到底栏去了）
+	a.Exec("term.newEditor")
+	tt.Frame()
+	ed := uitest.EdTerms(r)[0]
+	testutil.WaitTermReady(t, tt, uitest.Term(ed.Current()), 300*time.Millisecond, 15*time.Second)
+	at := uitest.DocSel(a)
+	tt.Key(wui.Cmd|wui.Shift, wui.KeyBracketLeft)
+	tt.Frame()
+	if uitest.DocSel(a) != at-1 || uitest.TermSel(r) != 1 {
+		t.Fatalf("编辑器区的终端里 ⇧⌘[：编辑器标签第 %d 个（原来第 %d 个），底栏的第 %d 个", uitest.DocSel(a), at, uitest.TermSel(r))
 	}
 }
