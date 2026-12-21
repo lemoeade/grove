@@ -81,6 +81,30 @@ func TestStageQueuedBehindConflict(t *testing.T) {
 	}
 }
 
+// 暂存全部先问了"包括 1 个有冲突的文件"，问着的时候终端里换了一次合并、又多出来一个：没说过它，不能标成已解决。
+func TestStageAllAskedConflicts(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "merge", "c.txt", "原来\n", "我的\n", "他们的\n")
+	repo.Git("merge", "--abort")
+	repo.Write("d.txt", "我的\n")
+	repo.Commit("加 d")
+	repo.Git("switch", "-q", "-c", "both", "feature")
+	repo.Write("d.txt", "他们的\n")
+	repo.Commit("也加 d")
+	repo.Git("switch", "-q", "main")
+	repo.GitFails("merge", "feature")
+	a, r, wait := dailyApp(t, repo)
+	a.Ops().StageAll(r)
+	wait("问", func() bool { return a.Win().Confirming() != nil })
+	repo.Git("merge", "--abort")
+	repo.GitFails("merge", "both")
+	refresh(a, r, wait)
+	a.Win().Accept()
+	wait("跑完", idle(r))
+	if got := repo.Git("diff", "--name-only", "--diff-filter=U"); got != "c.txt\nd.txt" || a.Win().Alerting() == nil {
+		t.Errorf("冲突还剩 %q，提示 %+v", got, a.Win().Alerting())
+	}
+}
+
 // 合并等着提交的时候取消全部暂存：合并还在进行（MERGE_HEAD 还在），再提交出来的还是合并提交。有冲突没解决的，冲突也还在；
 // 排在合并后面、合并停在了冲突上：点的时候没有冲突，不动。
 func TestUnstageAllKeepsMerge(t *testing.T) {

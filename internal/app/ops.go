@@ -136,7 +136,8 @@ func (om OpsMod) StageAll(r *Repo) {
 	if om.Blocked(StageAllWhy(r)) {
 		return
 	}
-	do := func() { om.runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), nil, addAll(r)...) }
+	check := noNewConflicts(r) // 问之前记：问着的时候又多出来的冲突没说过
+	do := func() { om.runChecked(r, i18n.T("暂存全部"), check, nil, addAll(r)...) }
 	if n := r.Status.Conflicts; n > 0 {
 		om.a.Ask(i18n.Tn("暂存全部，包括 %d 个有冲突的文件？", n), i18n.T("有冲突的文件暂存后就算已解决；里面的冲突标记（<<<<<<< 等）还在的话会原样进提交。"), i18n.T("全部暂存"), do)
 		return

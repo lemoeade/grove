@@ -616,6 +616,15 @@ func TestHeadMovedBeforeRun(t *testing.T) {
 			queued(a, r)
 			a.Ops().UndoCommit(r)
 		}},
+		{"撤销推送过的", func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool)) {
+			bareRemote(t, repo)
+			refresh(a, r, wait)
+			a.Ops().UndoCommit(r)
+			wait("确认框", func() bool { return a.Win().Confirming() != nil })
+			queued(a, r)
+			wait("后来的提交", idle(r))
+			a.Win().Accept()
+		}},
 		{"修改", func(t *testing.T, a *App, r *Repo, repo *testutil.Repo, wait func(string, func() bool)) {
 			a.Git().SetAmend(r, true)
 			wait("读上一次的信息", func() bool { return PanelOf(r).CommitMsg == "second" })

@@ -275,8 +275,8 @@ func (om OpsMod) UndoCommit(r *Repo) {
 	if om.Blocked(UndoWhy(r)) {
 		return
 	}
+	head := r.Extra.Head // 问之前记：问着的时候又提交了，撤销的不能换成那个
 	run := func() {
-		head := r.Extra.Head
 		var msg string // check 在后台写、Then 在主线程读：Then 在 check 跑完之后才排上主线程
 		check := func(ctx context.Context, root string) error {
 			if err := verifyHead(ctx, root, head, headMoved()); err != nil {
