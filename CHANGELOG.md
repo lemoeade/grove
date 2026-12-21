@@ -257,6 +257,31 @@ What changed in each version, newest first.
     flashes console windows, and empty folders appear in the file tree.
   - About: the third-party list includes gemoji (the emoji shortcodes in Markdown preview, MIT), as the bundled license
     notice does, and that notice now names the mygo, purego and regexp2 versions Grove is built with.
+- Unstage All during a merge, cherry-pick or revert that is waiting for its commit keeps the operation going. It ran
+  `git reset`, which ends it, so the next commit was an ordinary one with a single parent. With conflicts left, it now
+  unstages only the staged files and leaves the conflicts alone.
+- Removing a worktree asks again when it holds untracked files even if Git is set not to show them
+  (`status.showUntrackedFiles=no`): `git worktree remove` doesn't see them either and deleted them without a word. The
+  dialog also says that ignored files, such as `.env`, go with the folder.
+- Deleting an untracked folder that is or contains a separate Git repository now says that the repository was not
+  deleted. Git skips it and reports success, and so did Grove.
+- History reads the same whatever `log.*` settings your Git configuration has. `log.showRoot=false` made a file's
+  history lose the commit that added it, `log.follow=true` repeated commits when loading more of it, and
+  `log.decorate=full` labelled branches `refs/heads/main`.
+- The file tree, Quick Open and search leave out files a sparse checkout didn't check out; they were listed and could
+  not be opened.
+- Undo Last Commit for a pushed commit, and Stage All with conflicts, act on what was there when they asked. A commit or
+  conflict that appeared while the question was open was taken along; now nothing is done and Grove says why.
+- Blame: "Open This File's Diff in This Commit" and "View Previous Version" work for files with quotes, backslashes or
+  tabs in their names.
+- In SHA-256 repositories, blame marks uncommitted lines as such instead of showing a commit made of zeros, and
+  searching the history for a full hash finds the commit.
+- A tag rejected on push or fetch because the remote has another one with that name is explained as that, not as
+  missing commits to pull.
+- Backslashes inside double quotes in a typed Git command reach Git (`git grep "a\|b"`), and so do those in a terminal
+  profile's arguments; they were dropped unless doubled.
+- The web address of a remote keeps its escapes, so links for Azure DevOps projects with a space in their name open.
+- Interactive rebase can't be started from the history filtered to commits by agents, which isn't one line of commits.
 
 ## v0.6.1 — 2026-12-06
 
