@@ -9,7 +9,7 @@ import (
 
 // 同一个文件在两组里开（镜像标签）：view.openInOtherGroup（⇧⌘\）在另一组里再开一份，和正本共用一个 docs.Document
 // （缓冲区、对比基准、从磁盘读来的状态），光标、滚动、折叠、查找、预览各自的。读盘、保存、外部改动、换编码 / 语言 /
-// 缩进 / 换行落在共用的文档上，几份自然一起变；读完 relink 让别的几份跳到还没跳的地方（docs.Doc.Follow）。打开文件（文件树、⌘P、跳转）
+// 缩进 / 换行落在共用的文档上，几份自然一起变；读完时别的几份的光标、还没跳的跳转跟着（docs.Doc.ApplyFile 的 mirrors）。打开文件（文件树、⌘P、跳转）
 // 找的是正本（Copy 为 0），镜像只从这条命令来。
 
 // siblings 是和 d 同一个文件的所有份（正本和镜像，含 d 自己），按组的顺序；d 不是文件标签为 nil。
@@ -33,13 +33,9 @@ func (em EdMod) siblings(d *docs.Doc) []*docs.Doc {
 // hasCopy 是 d 还有别的份开着（关它不算真的关：不问没保存的改动、⇧⌘T 不记）。
 func (em EdMod) hasCopy(d *docs.Doc) bool { return len(em.siblings(d)) > 1 }
 
-// relink 让 d 的别的几份跟上 d：d 读完之后，别的几份还没跳的跳转这时跳（文档本身是共用的，不用抄）。
-func (em EdMod) relink(d *docs.Doc) {
-	for _, o := range em.siblings(d) {
-		if o != d {
-			o.Follow()
-		}
-	}
+// mirrors 是和 d 同一个文件的别的几份。
+func (em EdMod) mirrors(d *docs.Doc) []*docs.Doc {
+	return slices.DeleteFunc(em.siblings(d), func(o *docs.Doc) bool { return o == d })
 }
 
 // CanMirror 是 d 能不能在另一组里再开一份：读好了的文本文件（不是十六进制、图片、Diff、历史版本、终端文字）。
@@ -129,7 +125,7 @@ func (em EdMod) promoteCopy(d *docs.Doc) {
 }
 
 // mirrorOf 是会话恢复时同一个路径第二次出现：在有键盘的组里给 d 再开一份（restoreLayout 再分回各组）；
-// d 还在读的读完了跟上（ApplyFile 之后的 relink），记下的跳转那时跳。
+// d 还在读的读完了跟上（ApplyFile 的 mirrors），记下的跳转那时跳。
 func (em EdMod) mirrorOf(d *docs.Doc) *docs.Doc {
 	m := docs.Mirror(d)
 	m.Pinned = true

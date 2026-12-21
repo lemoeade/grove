@@ -199,7 +199,7 @@ The editors module's state is one struct, `Workspace.Editor` (`EditorState` in `
 
 #### Mirror tabs
 
-To view the same file in two groups at once, use a mirror tab (`app/mirror.go`, ⇧⌘\): the tabs share one `docs.Document` (path, buffer, diff base, disk state, encoding / language / indentation, and caches derived from the text such as the outline and conflict blocks), while the caret, scrolling, folds and find state live on each `docs.Doc`. Reading from disk, saving, switching encodings and the like change the shared document, so every mirror sees them at once. After a read, `relink` lets the other copies take a jump they recorded while it was loading (`Doc.Follow`). When a read swaps the buffer, each copy's selections are carried over to the new text by the edit model. Opening a file always finds the original (`Copy` is 0).
+To view the same file in two groups at once, use a mirror tab (`app/mirror.go`, ⇧⌘\): the tabs share one `docs.Document` (path, buffer, diff base, disk state, encoding / language / indentation, and caches derived from the text such as the outline and conflict blocks), while the caret, scrolling, folds and find state live on each `docs.Doc`. Reading from disk, saving, switching encodings and the like change the shared document, so every mirror sees them at once. `Doc.ApplyFile` gets the other copies too: after a read they take a jump they recorded while it was loading, and when it swaps the buffer every copy's caret stays on its line. Opening a file always finds the original (`Copy` is 0).
 
 #### Maximized bottom panel and Zen Mode
 

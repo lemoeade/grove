@@ -954,7 +954,7 @@ func (em EdMod) syncDocs(r *Repo, checkBase bool) {
 			em.loadDoc(d)
 		case d.IsChangeDiff() && d.Change.Work != "":
 			em.loadDoc(d)
-		case d.IsFile() && d.Copy == 0: // 镜像跟着正本（relink）；上次没读到的（Gone）又有了也重读
+		case d.IsFile() && d.Copy == 0: // 镜像跟着正本（ApplyFile 的 mirrors）；上次没读到的（Gone）又有了也重读
 			em.syncFile(d, (checkBase || baseHeadStale(d, r)) && em.GroupOf(d) != nil) // 在 Diff 手里的没有编辑器槽
 		}
 	}

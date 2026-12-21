@@ -204,11 +204,17 @@ func (d *Doc) Start() int {
 }
 
 // ApplyFile 把 ReadFileText 的结果放进标签：文本进编辑器（已经开着的话保留撤销之外的状态），
-// 图片解码，二进制给一句说明。gen 过期时什么都不做并返回 false。
-func (d *Doc) ApplyFile(gen int, l Loaded) bool {
+// 图片解码，二进制给一句说明。mirrors 是共用这份文档的别的几份（Mirror），光标和还没跳的跳转跟着。
+// gen 过期时什么都不做并返回 false。
+func (d *Doc) ApplyFile(gen int, l Loaded, mirrors ...*Doc) bool {
 	if !d.Gen.Is(gen) {
 		return false
 	}
+	defer func() {
+		for _, m := range mirrors {
+			m.follow()
+		}
+	}()
 	d.Loading, d.Conflict, d.Gone = false, false, l.Err != nil
 	switch {
 	case l.Err != nil:
@@ -237,7 +243,7 @@ func (d *Doc) ApplyFile(gen int, l Loaded) bool {
 	default:
 		d.Hex = false
 		d.Image, d.Enc, d.Big, d.Lossy, d.Broken = nil, l.Enc, l.Big, l.Lossy, l.Broken
-		d.setText(l)
+		d.setText(l, mirrors...)
 		d.readOnly = !l.Editable || d.Snapshot != 0 || d.Locked // 本地历史的那一份、硬性只读的只读
 	}
 	return true
@@ -393,14 +399,16 @@ const resetMax = MaxEditBytes
 
 // setText 把读到的内容放进标签：后台建好了缓冲区的（新标签、大文件重读）直接换上，否则重设原来的（Reset 进来的超过
 // resetMax 时换一个新的）；再换上 HEAD 里的版本。大文件重读换了缓冲区，光标留在原来那行（原来在最后一行的跟到新的
-// 最后一行；滚动 ged 自己留着）。
-func (d *Doc) setText(l Loaded) {
-	swap := l.Buf != nil && d.Buf != nil
-	var at text.Pos
-	if swap {
-		at = d.CaretPos()
-		if at.Line >= d.Buf.LineCount()-1 {
-			at = text.Pos{Line: l.Buf.LineCount() - 1}
+// 最后一行；滚动 ged 自己留着），mirrors 的也是：不放的话按两版前后相同的部分挪，换了编码的每行都变了，就挪到别的行。
+func (d *Doc) setText(l Loaded, mirrors ...*Doc) {
+	var back []func()
+	if l.Buf != nil && d.Buf != nil {
+		for _, v := range append([]*Doc{d}, mirrors...) {
+			at := v.CaretPos()
+			if at.Line >= d.Buf.LineCount()-1 {
+				at = text.Pos{Line: l.Buf.LineCount() - 1}
+			}
+			back = append(back, func() { v.GoTo(at) })
 		}
 	}
 	old := d.Buf
@@ -426,12 +434,10 @@ func (d *Doc) setText(l Loaded) {
 	} else { // 基准还在后台读：重读的先留着原来的（HEAD 多半没变，改动标记不闪），新标签先占位
 		d.holdGutter()
 	}
-	if swap {
-		d.GoTo(at)
+	for _, f := range back {
+		f()
 	}
-	if d.Pending != nil {
-		d.JumpTo(*d.Pending)
-	}
+	d.follow()
 }
 
 // SetBase 换掉槽里的对比基准（BaseBuffer 建好的 HEAD 版本）和它的摘要；nil 为没有（新文件、仓库外、大文件），

@@ -564,9 +564,8 @@ func (d *Doc) Moved(rel string) {
 // 查找、预览、图片缩放各自的。Copy 由调用的人定。
 func Mirror(d *Doc) *Doc { return &Doc{Kind: File, Document: d.Document} }
 
-// Follow 让镜像跟上共用的文档：还没读完时记下的跳转，读好了就跳（app 在一份读完后对别的几份调）。
-// 光标不用管：选择按文字的版本记，换了缓冲区读的时候自己挪过去（model.go）。
-func (d *Doc) Follow() {
+// follow 去还没读完时记下要跳去的地方。
+func (d *Doc) follow() {
 	if d.Pending != nil && d.Buf != nil {
 		d.JumpTo(*d.Pending)
 	}

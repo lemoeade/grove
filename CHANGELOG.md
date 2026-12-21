@@ -372,6 +372,8 @@ What changed in each version, newest first.
   with a `textconv` filter. The lines had shifted against what the editor shows.
 - Commit messages are recorded as UTF-8 when `i18n.commitEncoding` is set to something else, such as GBK. Git labelled
   the text Grove passed it as GBK, and anything but ASCII came out garbled everywhere.
+- With a file open in two groups, reopening it with another encoding keeps the caret on its line in both. The other
+  one's caret ended up on a different line, also when the tabs came back after a restart.
 
 ## v0.6.1 — 2026-12-06
 

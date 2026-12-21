@@ -92,9 +92,7 @@ func (ld *docLoad) file() {
 				}
 				return
 			}
-			if d.ApplyFile(ld.gen, l) {
-				ld.em.relink(d) // 镜像：别的几份还没跳的跳转这时跳
-			}
+			d.ApplyFile(ld.gen, l, ld.em.mirrors(d)...)
 		})
 		ld.base(&l)
 	})

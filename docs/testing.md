@@ -238,6 +238,24 @@ test can't reach the real Trash or system panels by accident; a test that needs 
     hang on unapproved removable volumes (use an internal-disk clone).
 - Other non-obvious mygo / Git / macOS traps live in [pitfalls.md](pitfalls.md).
 
+### Random comparisons
+
+State that can be computed in two ways, or must survive a round trip, gets a test that does random things and compares.
+These found bugs that fixed cases and reading had missed several times over:
+
+| Test | Random steps | Compared with |
+|---|---|---|
+| `TestTreeDiffRandom` (`app`) | files, folders and links written, removed, renamed | the incremental tree with a full read |
+| `TestSessionRandom` (`app`) | tabs opened, split, dragged, mirrored, reopened with an encoding | tabs before saving with those after reopening |
+| `TestStageRandomLines` (`app`), `TestPatchRandom` (`git`) | texts with mixed line breaks | staged hunks and lines with `git apply` and the buffer |
+| `TestRandomCommands` (`ged`) | editor commands | the widget with a plain model of the text |
+
+- Derive everything from a seed in the subtest's name, and print the list of steps on a failure.
+- Check what must hold after every step (one tab in one group, no empty group), not only the final comparison.
+- Keep a few seeds that finish in about 2 seconds. While working on that code, run some hundred more, split over
+  processes; count the seeds that passed instead of reading only the last line.
+- Leave a difference that is deliberate out of the steps, with a comment that says why.
+
 ### Multiple repos
 
 Behavior that involves "every repo visible at once" is tested with `testutil.ThreeRepos`: three temporary repos in one

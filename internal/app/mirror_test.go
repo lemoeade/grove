@@ -137,6 +137,50 @@ func TestMirrorTabs(t *testing.T) {
 	}
 }
 
+// 换编码重新打开时每一行的字都变了：几个视图的光标都留在原来那行，不是只有发起的那个。会话恢复时也一样
+// （先按自动认的读，再按记着的编码重读）。
+func TestMirrorReopenEncoding(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	stateDir := t.TempDir()
+	a, wait := newTestAppIn(t, ws, stateDir)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
+	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	d.GoTo(text.Pos{Line: 3})
+	m := a.Ed().OpenMirror(d)
+	m.GoTo(text.Pos{Line: 27})
+	lines := func(ds ...*docs.Doc) (out []int) {
+		for _, d := range ds {
+			out = append(out, d.CaretPos().Line)
+		}
+		return out
+	}
+	for _, enc := range []textenc.Encoding{textenc.GB18030, ""} {
+		old := d.Buf
+		a.Ed().ReopenWithEncoding(d, enc)
+		wait("重新打开", func() bool { return !d.Loading && d.Buf != old })
+		if got := lines(d, m); !slices.Equal(got, []int{3, 27}) {
+			t.Errorf("按 %q 重新打开后光标在 %v 行", enc, got)
+		}
+	}
+	a.Ed().ReopenWithEncoding(m, textenc.GB18030)
+	wait("从镜像重新打开", func() bool { return !d.Loading && d.ForcedEnc == textenc.GB18030 && d.Enc == textenc.GB18030 })
+	if got := lines(d, m); !slices.Equal(got, []int{3, 27}) {
+		t.Errorf("从镜像重新打开后光标在 %v 行", got)
+	}
+	a.Flush()
+	a.Close()
+
+	b, wait := newTestAppIn(t, ws, stateDir)
+	b.Space().restoreTabs()
+	t.Cleanup(b.Close)
+	wait("重开读完", func() bool {
+		return !slices.ContainsFunc(b.Ed().AllDocs(), func(d *docs.Doc) bool { return d.Loading || d.Buf == nil || d.Enc != textenc.GB18030 })
+	})
+	if got := lines(b.Ed().AllDocs()...); !slices.Equal(got, []int{3, 27}) {
+		t.Errorf("会话恢复后光标在 %v 行", got)
+	}
+}
+
 // 镜像记进会话：同一个路径的第二个标签重开时挂成第一个的镜像（共用缓冲区，还在读的读完跟上），各自的光标和组照旧。
 func TestMirrorSession(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
