@@ -61,7 +61,14 @@ func (m *Matcher) compileAdvanced(q Query) error {
 	if err != nil {
 		return errors.New(i18n.Tf("正则写错了：%s", strings.TrimPrefix(err.Error(), "error parsing regexp: ")))
 	}
-	quick := regexp2.MustCompile(q.Text, opt, regexp2.OptionMaintainCaptureOrder())
+	expr := q.Text
+	if m.whole { // 两边是词的边界写进表达式：不然 id|ids 先挑中 id，后面接着 s 就算没有了（同 RE2 的 words）
+		whole := `(?<![` + wordClass + `])(?:` + q.Text + `)(?![` + wordClass + `])`
+		if re, err := regexp2.Compile(whole, opt, regexp2.OptionMaintainCaptureOrder()); err == nil {
+			adv, expr = re, whole
+		}
+	}
+	quick := regexp2.MustCompile(expr, opt, regexp2.OptionMaintainCaptureOrder())
 	adv.MatchTimeout, quick.MatchTimeout = advTimeout, previewTimeout
 	tree, err := syntax.Parse(q.Text, syntax.ParseOptions{RegexOptions: syntax.RegexOptions(opt), MaintainCaptureOrder: true})
 	if err != nil {

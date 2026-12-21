@@ -22,7 +22,8 @@ type Matcher struct {
 	lit    needle         // 字面搜索
 	re     *regexp.Regexp // 正则，或跨行的、带非 ASCII 字母又不区分大小写的字面搜索
 	must   []needle       // 匹配到的文字里一定有的几段（字面的就是它，正则的见 required）：缺一段的文件不用往下看
-	pinned *regexp.Regexp // 钉在开头的 re，前面多配一个字，matchAt 用
+	first  *regexp.Regexp // 钉在开头的 re，整个匹配是第 1 组；全字时后面还要是词尾。matchAt 用
+	pinned *regexp.Regexp // 同 first，前面多配一个字
 	atZero bool           // re 里有只在文件开头成立的断言（\A、不带 m 的 ^）：不能从中间的行首接着找（resumeAt）
 	expand bool           // 真的是正则：替换的文字按 $1 展开（re 是转义过的字面时不展开）
 	whole  bool
@@ -81,11 +82,19 @@ func (m *Matcher) compileRE(expr string) error {
 		return err
 	}
 	// 用语法树的写法：expr 里可能有没配对的 \Q，直接套括号会把括号也引进去
-	pinned, err := regexp.Compile(`\A(?s:.)(?:` + tree.String() + `)`)
+	body := "(" + tree.String() + ")"
+	if m.whole {
+		body += `(?:\z|[^` + wordClass + `])`
+	}
+	first, err := regexp.Compile(`\A` + body)
 	if err != nil {
 		return err
 	}
-	m.re, m.must, m.pinned, m.atZero = re, required(tree), pinned, hasBeginText(tree)
+	pinned, err := regexp.Compile(`\A(?s:.)` + body)
+	if err != nil {
+		return err
+	}
+	m.re, m.must, m.first, m.pinned, m.atZero = re, required(tree), first, pinned, hasBeginText(tree)
 	return nil
 }
 
@@ -94,26 +103,42 @@ func hasBeginText(re *syntax.Regexp) bool {
 	return re.Op == syntax.OpBeginText || slices.ContainsFunc(re.Sub, hasBeginText)
 }
 
-// matchAt 是 re 在 b 的 s 处那一处匹配和各组的位置（同 FindSubmatchIndex），那里配不上时是 nil。
+// matchAt 是 re 在 b 的 s 处那一处匹配和各组的位置（同 FindSubmatchIndex），那里配不上时是 nil；全字时是到词尾为止的那一处。
 // 不能从 s 切开再配：^、\b、\B 要看前一个字。
 func (m *Matcher) matchAt(b []byte, s int) []int {
-	if s == 0 {
-		if loc := m.re.FindSubmatchIndex(b); loc != nil && loc[0] == 0 {
-			return loc
-		}
+	re, from := m.first, s
+	if s > 0 {
+		_, prev := utf8.DecodeLastRune(b[:s])
+		re, from = m.pinned, s-prev
+	}
+	loc := re.FindSubmatchIndex(b[from:])
+	if loc == nil {
 		return nil
 	}
-	_, prev := utf8.DecodeLastRune(b[:s])
-	loc := m.pinned.FindSubmatchIndex(b[s-prev:])
+	loc = loc[2:] // 最外面那组连着前后那个字
 	for i := range loc {
 		if loc[i] >= 0 {
-			loc[i] += s - prev
+			loc[i] += from
 		}
 	}
-	if loc != nil {
-		loc[0] = s
-	}
 	return loc
+}
+
+// words 给全字的正则包一层 emit：正则在一个位置只给一种配法（id|ids 先配上 id），它后面接着字时不是整词，
+// 可是那里也许有另一种到词尾的（ids），换成那一处；换来的长了，落在它里面的后面几处不要。
+func (m *Matcher) words(data []byte, emit func(s, e int) bool) func(s, e int) bool {
+	end := 0
+	return func(s, e int) bool {
+		if s < end {
+			return true
+		}
+		if e > s && !wordBefore(data, s) && wordAfter(data, e) {
+			if loc := m.matchAt(data, s); loc != nil && loc[1] > s {
+				e, end = loc[1], loc[1]
+			}
+		}
+		return emit(s, e)
+	}
 }
 
 // file 找 data 里最多 limit 处匹配，填好行、列、预览（仓库和路径由调用方填）。只有高级正则超时会报错。
@@ -143,7 +168,11 @@ func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 		}
 	case m.re != nil:
 		t := m.lf(c.data)
-		if err := m.eachRE(t.text, func(s, e int) bool { return c.add(t.raw(s), t.raw(e)) }); err != nil {
+		emit := func(s, e int) bool { return c.add(t.raw(s), t.raw(e)) }
+		if m.whole {
+			emit = m.words(t.text, emit)
+		}
+		if err := m.eachRE(t.text, emit); err != nil {
 			return nil, err
 		}
 	default:
@@ -334,21 +363,21 @@ func preview(line []byte, s, e int) (string, int) {
 	return text, pre
 }
 
-func wordBounded(data []byte, s, e int) bool {
-	if s > 0 {
-		r, _ := utf8.DecodeLastRune(data[:s])
-		if isWord(r) {
-			return false
-		}
-	}
-	if e < len(data) {
-		r, _ := utf8.DecodeRune(data[e:])
-		if isWord(r) {
-			return false
-		}
-	}
-	return true
+func wordBounded(data []byte, s, e int) bool { return !wordBefore(data, s) && !wordAfter(data, e) }
+
+// wordBefore 是 i 前面那个字、wordAfter 是 i 后面那个字算词里的字。
+func wordBefore(data []byte, i int) bool {
+	r, _ := utf8.DecodeLastRune(data[:i])
+	return isWord(r) // 没有字时是 U+FFFD，不算
 }
+
+func wordAfter(data []byte, i int) bool {
+	r, _ := utf8.DecodeRune(data[i:])
+	return isWord(r)
+}
+
+// wordClass 是 isWord 写成正则的字符类（不带方括号）。
+const wordClass = `_\p{L}\p{Nd}`
 
 func isWord(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 

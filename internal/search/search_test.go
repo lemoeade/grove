@@ -516,3 +516,48 @@ func FuzzSearch(f *testing.F) {
 		}
 	})
 }
+
+// 正则加全字：分支里先写的短、后写的长（id|ids），短的后面接着字母时该认长的，不能因为先挑中的那个不是整词就算没有；
+// 替换核对、$1、预览跟着一样。
+func TestWholeWordAlternatives(t *testing.T) {
+	for _, c := range []struct {
+		expr, text, want string
+	}{
+		{`id|ids`, "id ids kids idsx\nids", "0:0+2 0:3+3 1:0+3"},
+		{`(get|getAll)(X?)`, "get getAll getAllX getAlly", "0:0+3 0:4+6 0:11+7"},
+		{`a|a b`, "a b", "0:0+1"},                 // 先写的已经是整词：不往长里找
+		{`foo|foox bar|bar`, "foox bar", "0:0+8"}, // 认长的盖住了后面的，不重叠
+		{`名|名字`, "名字 名", "0:0+6 0:7+3"},
+		{`^id|ids$`, "ids\r\nid\r\n", "0:0+3 1:0+2"},
+		{`(?<!x)id|ids`, "ids id", "0:0+3 0:4+2"}, // 高级正则
+		{`(a|ab)(?=c| )`, "ab abc", "0:0+2"},
+	} {
+		m, err := Compile(Query{Text: c.expr, Regexp: true, WholeWord: true, CaseSensitive: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ms := m.Find([]byte(c.text))
+		var got []string
+		for _, h := range ms {
+			got = append(got, fmt.Sprintf("%d:%d+%d", h.Line, h.Col, h.Span))
+		}
+		if s := strings.Join(got, " "); s != c.want {
+			t.Errorf("%s 在 %q 里：%s，要 %s", c.expr, c.text, s, c.want)
+		}
+		if edits, stale := m.Plan([]byte(c.text), ms, "x"); stale != 0 || len(edits) != len(ms) {
+			t.Errorf("%s 替换：%d 处对不上", c.expr, stale)
+		}
+	}
+	m, _ := Compile(Query{Text: `(get|getAll)(X?)`, Regexp: true, WholeWord: true})
+	data := []byte("getAllX()")
+	ms := m.Find(data)
+	if len(ms) != 1 {
+		t.Fatalf("%d 处", len(ms))
+	}
+	if out, _, _ := m.Replace(data, ms, "$1-$2"); string(out) != "getAll-X()" {
+		t.Errorf("换成 %q", out)
+	}
+	if got, ok := m.Expand(ms[0], "$1-$2"); !ok || got != "getAll-X" {
+		t.Errorf("预览 %q %v", got, ok)
+	}
+}
