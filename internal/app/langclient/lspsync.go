@@ -620,8 +620,8 @@ func (lm Mod) OpenLocked(abs string, j docs.Jump) {
 	lm.h.JumpIn(d, j)
 }
 
-// LSPHover 是语言服务器给 d 里 off 处的悬停提示：缓存里有（同一个缓冲区同一版同一个词）就返回；没有就发请求、返回 nil，
-// 回来时还是最后要的那个词、标签和内容都没变才在主线程上调 then（then 为 nil 只进缓存，下次悬停用）。
+// LSPHover 是语言服务器给 d 里 off 处的悬停提示：缓存里有（同一个缓冲区同一版同一个词，服务器知道的也没变）就返回；
+// 没有就发请求、返回 nil，回来时还是最后要的那个词、标签和内容都没变才在主线程上调 then（then 为 nil 只进缓存，下次悬停用）。
 // 设置关了悬停、服务器没就绪、不是名字的都返回 nil、不发请求。
 func (lm Mod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 	lm.st().hoverWant = lspHoverKey{}
@@ -637,7 +637,7 @@ func (lm Mod) LSPHover(d *docs.Doc, off int, then func(*Hover)) *Hover {
 		return nil
 	}
 	doc := lm.lspDoc(d, reg)
-	key := lspHoverKey{buf: d.Buf, ver: doc.Version, from: from, reg: reg}
+	key := lspHoverKey{buf: d.Buf, ver: doc.Version, from: from, reg: reg, news: reg.srv.News()}
 	lm.st().hoverWant = key
 	for _, e := range lm.st().hovers {
 		if e.key == key {

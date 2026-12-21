@@ -87,6 +87,7 @@ func (s *Server) onProgress(ss *session, p ProgressParams) {
 		it.seq = ss.progSeq
 	case "end":
 		delete(ss.progress, key)
+		s.news.Add(1)
 	default:
 		return
 	}

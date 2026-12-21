@@ -171,7 +171,9 @@ workspace repos open hard read-only (`"Read-only · outside the workspace"`), wh
 
 ### Hover
 
-`LSPHover` caches 16 replies keyed by `(buffer, version, word start, registration)`. `edHover` shows name-based hover
+`LSPHover` caches 16 replies keyed by `(buffer, version, word start, registration, Server.News)`. `News` goes up whenever
+what the server knows may have changed (any document or watched file it was told about, its state, the end of a progress
+report such as indexing), since the answer can come from another file than the one hovered. `edHover` shows name-based hover
 immediately and replaces it in place when the server replies (Markdown reduced to first code block + ≤ 4 KB plain text),
 if the same word, tab version and card are still active.
 

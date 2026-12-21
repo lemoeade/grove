@@ -10,7 +10,8 @@
 // 行为：initialize 回 hover / definition / 增量同步（Config.FullSync 时全量）/ workspace folder 的能力，以及补全（含 resolve）、
 // 签名帮助、文档符号、工作区符号、引用（见 features.go）；记下 didOpen / didChange 的文本和版本
 // （增量改动用到自己那份文本上，范围不合法记进 SyncErrors），每次都对含 "BAD" 的行发诊断（带版本）；
-// definition 在已知文本（打开着的，和 Index 给的）里找 "func <词>"；hover 回 "func <词>" 的代码块。
+// definition 在已知文本（打开着的，和 Index 给的）里找 "func <词>"；hover 回它声明里的名字和参数
+// （没有声明就 "func <词>()"；不带返回值，和按名字找的整行声明分得开）的代码块。
 // 改名、代码操作、格式化、执行命令见 write.go。
 // 模式（Mode）：ok、slow（initialize 之外的每个请求晚 Delay 才回，包括 shutdown）、crash（收到 initialized 就退出）、
 // garbage（只往 stdout 写杂行、从不回复；杂行不算坏帧，连接不断，等 initialize 超时）、nofolders（不声明 workspace folder 能力）、
@@ -613,8 +614,17 @@ func (s *Server) hover(params json.RawMessage) (any, error) {
 	if word == "" {
 		return nil, nil
 	}
+	decl := "func " + word + "()"
+	uris, texts := s.known()
+	for _, u := range uris {
+		for line := range strings.Lines(texts[u]) {
+			if head, _, ok := strings.Cut(line, ")"); ok && strings.HasPrefix(head, "func "+word+"(") {
+				decl = head + ")"
+			}
+		}
+	}
 	return map[string]any{
-		"contents": map[string]any{"kind": "markdown", "value": "```go\nfunc " + word + "()\n```"},
+		"contents": map[string]any{"kind": "markdown", "value": "```go\n" + decl + "\n```"},
 		"range":    lsp.Range{Start: lsp.ToPos(t, start, s.enc()), End: lsp.ToPos(t, end, s.enc())},
 	}, nil
 }

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -109,6 +110,49 @@ func TestLSPHoverAfterLanguageChange(t *testing.T) {
 		t.Fatalf("改名以后该交给 pyls：%q", got)
 	}
 	hover("pyls")
+}
+
+// 悬停的缓存只在服务器知道的没变时算数：改了声明所在的另一个文件、服务器干完一段活（索引建完了）之后，
+// 这个文件没动过也要再问，不能还给原来那句声明。
+func TestLSPHoverAfterOtherFile(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("main.go", "package main\n\nfunc main() {\n\thelper()\n}\n")
+	alpha.Write("lib.go", "package main\n\nfunc helper() {}\n")
+	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
+	a, wait := lspApp(t, ws)
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	lib := openSynced(t, a, wait, a.Ws.Repos[0], "lib.go")
+	readyIn(t, a, wait, sp, d, d.Abs, lib.Abs)
+	off := cursorAt(t, d, "helper()", 2)
+	ask := func(what, want string) {
+		t.Helper()
+		var got *langclient.Hover
+		if h := a.LSP().LSPHover(d, off, func(h *langclient.Hover) { got = h }); h != nil {
+			t.Fatalf("%s：该再问，用了缓存里的 %q", what, h.Code)
+		}
+		wait("悬停回来", func() bool { return got != nil })
+		if got.Code != want {
+			t.Fatalf("%s：%q，要 %q", what, got.Code, want)
+		}
+		if h := a.LSP().LSPHover(d, off, nil); h == nil || h.Code != want {
+			t.Fatalf("%s：什么都没变，该用缓存", what)
+		}
+	}
+	ask("第一次", "func helper()")
+
+	at := strings.Index(lib.Buf.String(), "()") + 1
+	lib.Buf.Edit(text.Edit{Start: at, End: at, Text: "n int"})
+	a.LSP().SyncLSP(lib)
+	ask("改了声明", "func helper(n int)")
+
+	sv := sp.Servers()[0]
+	if err := sv.CreateProgress("ix"); err != nil {
+		t.Fatal(err)
+	}
+	n := sv.Count(lsp.MethodHover)
+	sv.Progress("ix", lsp.WorkDoneProgress{Kind: "begin", Title: "Indexing"})
+	sv.Progress("ix", lsp.WorkDoneProgress{Kind: "end"})
+	wait("进度完了就再问", func() bool { a.LSP().LSPHover(d, off, nil); return sv.Count(lsp.MethodHover) > n })
 }
 
 // 没有服务器管的文件改名成有服务器管的扩展名（x.txt → x.zz，两个都没有编辑器语言、内容也没动）：马上交给它，不等下一次编辑。

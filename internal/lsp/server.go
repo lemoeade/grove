@@ -144,6 +144,7 @@ type Server struct {
 	draining bool
 	gone     bool // Manager.forget 把它从表里去掉了（Stopped）：Ensure 看到就另建一个
 
+	news      atomic.Uint64            // 见 News
 	feats     atomic.Pointer[Features] // 就绪时的能力，Features() 不拿锁读
 	progText  string                   // Status.Progress
 	progLast  time.Time                // 上次因为进度触发 Changed 的时刻
@@ -228,6 +229,10 @@ func (s *Server) Name() string { return s.spec.Name }
 // Spec 是它的 Spec。
 func (s *Server) Spec() Spec { return s.spec }
 
+// News 每当服务器知道的可能变了就递增：收到了打开、改动、关闭的文档或磁盘上的变化，状态变了，干完了一段活（索引建完）。
+// 缓存着它的答案的拿它当钥匙的一部分：答案可能来自别的文件，只看问的那个文件变没变不够。
+func (s *Server) News() uint64 { return s.news.Load() }
+
 // State 是现在的状态。
 func (s *Server) State() State {
 	s.mu.Lock()
@@ -293,6 +298,7 @@ func (s *Server) drain() {
 
 func (s *Server) setStateLocked(st State, err error) {
 	s.state, s.err = st, err
+	s.news.Add(1)
 	s.emitChangedLocked()
 }
 
@@ -944,6 +950,7 @@ func (s *Server) Open(d Doc) {
 	}
 	h.version, h.text = d.Version, d.Text
 	ds.want = d.Holder
+	s.news.Add(1)
 	stopTimer(&s.idle)
 	s.addFolderLocked(d.Owner, d.Root)
 	s.wakeLocked()
@@ -970,6 +977,7 @@ func (s *Server) Change(d Doc) {
 	defer s.mu.Unlock()
 	h.version, h.text = d.Version, d.Text
 	ds.want = d.Holder
+	s.news.Add(1)
 	s.scheduleSyncLocked()
 }
 
@@ -1009,6 +1017,7 @@ func (s *Server) closeLocked(ds *docState, holder any) {
 		return
 	}
 	delete(ds.holders, holder)
+	s.news.Add(1) // 没存的字没了：服务器回头看磁盘上的
 	if len(ds.holders) == 0 {
 		if len(ds.sent) > 0 {
 			s.sess.conn.Notify(MethodDidClose, DidCloseParams{TextDocument: TextDocumentIdentifier{URI: ds.uri}})

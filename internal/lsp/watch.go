@@ -311,6 +311,7 @@ func (s *Server) FilesChanged(root string, changes []FileChange) (sent int, relo
 	if s.sess != ss {
 		return 0, false
 	}
+	s.news.Add(1)
 	ss.conn.Notify(MethodDidChangeWatchedFiles, DidChangeWatchedFilesParams{Changes: evs})
 	return len(evs), false
 }
@@ -325,6 +326,7 @@ func (s *Server) ReloadRoot(root string) {
 		return
 	}
 	if s.spec.Folders && ss.caps.FolderChanges {
+		s.news.Add(1)
 		wf := workspaceFolders([]string{root})
 		ss.conn.Notify(MethodDidChangeFolders, DidChangeWorkspaceFoldersParams{Event: WorkspaceFoldersChangeEvent{Added: []WorkspaceFolder{}, Removed: wf}})
 		ss.conn.Notify(MethodDidChangeFolders, DidChangeWorkspaceFoldersParams{Event: WorkspaceFoldersChangeEvent{Added: wf, Removed: []WorkspaceFolder{}}})

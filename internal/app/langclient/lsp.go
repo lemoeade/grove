@@ -266,6 +266,8 @@ type lspHoverKey struct {
 	from int
 	// reg 是问的时候 d 的登记：改名换了语言（缓冲区版本不变）、换了服务器时登记换了一份，之前那个服务器给的不再算数
 	reg *lspReg
+	// news 是问的时候服务器的 News：声明在别的文件里，那个文件改了、服务器刚把索引建完，答案就不一样了
+	news uint64
 }
 
 type lspHoverHit struct {
