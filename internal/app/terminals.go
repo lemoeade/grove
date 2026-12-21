@@ -45,6 +45,7 @@ func (tm TermMod) st() *Terminals { return &tm.a.Ws.Term }
 // termhist.go、termd.go、termtext.go、agents.go）碰它的字段，别处经过方法（arch 的 modules/cross-refs 数着）。
 type Terminals struct {
 	focused    bool         // 这一帧键盘在终端里（底栏或编辑器区；View 的根上清，终端画出来时写）；终端的快捷键看它
+	lent       bool         // 键盘从编辑器区的终端（edTab）借给了命令面板：里面选的终端命令还对那一格，见 lendKeys
 	agents     *agentPoller // 后台看终端前台的 agent（agents.go）
 	edTab      *TermTab     // 键盘最近在的编辑器区终端标签（edRepo 的）；在底栏的格里为 nil。TermFocused 时 ActivePane 是它
 	edRepo     *Repo
@@ -72,6 +73,12 @@ type RepoTerms struct {
 
 // beginFrame 在每帧开头清掉“键盘在终端里”：终端那一格画出来时再写（底栏和编辑器区的）。
 func (t *Terminals) beginFrame() { t.focused = false }
+
+// lendKeys 在命令面板打开、拿走键盘之前记下键盘是不是在编辑器区的终端里：面板里的终端命令（重新启动、分屏、复制全部输出…）
+// 对的还是它（ActivePane），不是底栏里没有键盘的那一格。面板关掉后的下一帧作废（keysBack）。
+func (tm TermMod) lendKeys() { tm.st().lent = tm.st().focused && tm.st().edTab != nil }
+
+func (tm TermMod) keysBack() { tm.st().lent = false }
 
 // close 关掉空工作区时终端所在的家目录（它不在 Repos 里，仓库关的时候关不到）。
 func (t *Terminals) close(proc *Process) {
@@ -257,9 +264,11 @@ func (tm TermMod) TermRepo() *Repo {
 }
 
 // ActivePane 是当前仓库（TermRepo）当前终端标签里有键盘的那一格；没有为 nil。
-// 键盘在编辑器区的终端里时（TermFocused）是那个标签的：终端的快捷键、菜单都对它。
+// 键盘在编辑器区的终端里时（TermHasFocus；从那里打开了命令面板也算）是那个标签的，仓库也是它的（不一定是当前仓库）：
+// 终端的快捷键、菜单都对它。
 func (tm TermMod) ActivePane() (*Repo, *TermTab, *TermPane) {
-	if t, er := tm.st().edTab, tm.st().edRepo; tm.st().focused && t != nil && er != nil && slices.Contains(TermsOf(er).Ed, t) {
+	st := tm.st()
+	if t, er := st.edTab, st.edRepo; (st.focused || st.lent) && t != nil && er != nil && slices.Contains(TermsOf(er).Ed, t) {
 		return er, t, t.Current()
 	}
 	r := tm.TermRepo()
@@ -650,22 +659,15 @@ func (tm TermMod) MoveTermTab(r *Repo, from, to int) {
 	tm.a.MarkDirty()
 }
 
-// SplitTerm 把当前终端标签里有键盘的那一格分成两半（row 为左右，否则上下），新的一格在右 / 下，
-// 从那一格 shell 现在的目录启动、拿到键盘。键盘在编辑器区的终端里时分的是那个标签。
-func (tm TermMod) SplitTerm(r *Repo, row bool) {
-	if er, tab, p := tm.ActivePane(); tab != nil && tab.InEditor {
-		tm.SplitPane(er, tab, p, row)
-		return
-	}
-	tab := tm.CurTermTab(r)
+// SplitTerm 把有键盘的那一格（ActivePane）分成两半（row 为左右，否则上下），新的一格在右 / 下，
+// 从那一格 shell 现在的目录启动、拿到键盘。一个标签都没有就新开一个。
+func (tm TermMod) SplitTerm(row bool) {
+	r, tab, p := tm.ActivePane()
 	if tab == nil {
 		tm.NewTerminal(r, "")
 		return
 	}
-	if r != tm.TermRepo() {
-		tm.a.UseRepo(r)
-	}
-	tm.SplitPane(r, tab, tab.Current(), row)
+	tm.SplitPane(r, tab, p, row)
 }
 
 // SplitPane 把终端标签 tab 里的一格 p 分成两半（编辑器区标签的工具栏、SplitTerm）。
@@ -721,9 +723,16 @@ func (tm TermMod) ClosePane(r *Repo, tab *TermTab, p *TermPane) {
 }
 
 // CloseActivePane 是 ⌘W（焦点在终端里）：关掉有键盘的那一格（编辑器区的终端里是那个标签的）。
-func (tm TermMod) CloseActivePane(*Repo) {
+func (tm TermMod) CloseActivePane() {
 	if r, tab, p := tm.ActivePane(); p != nil {
 		tm.ClosePane(r, tab, p)
+	}
+}
+
+// CloseActiveTab 是菜单里的"关闭终端标签"：关掉有键盘的那一格所在的标签。
+func (tm TermMod) CloseActiveTab() {
+	if r, tab, _ := tm.ActivePane(); tab != nil {
+		tm.CloseTermTab(r, tab)
 	}
 }
 
@@ -863,18 +872,24 @@ func (tm TermMod) RestartPane(r *Repo, p *TermPane) {
 	do()
 }
 
-// RestartTerm 重新启动当前终端标签里有键盘的那一格（菜单、仓库的右键菜单）；一个标签都没有就新开一个。
-func (tm TermMod) RestartTerm(r *Repo) {
-	if r != tm.TermRepo() {
-		tm.a.UseRepo(r)
-	}
-	_, _, p := tm.ActivePane()
-	if p == nil {
+// RestartTerm 重新启动仓库 r 底栏当前终端标签的那一格（仓库的右键菜单）；一个标签都没有就新开一个。
+func (tm TermMod) RestartTerm(r *Repo) { tm.restartIn(r, tm.CurTermTab(r)) }
+
+// RestartActive 重新启动有键盘的那一格（菜单栏、命令面板）；一个标签都没有就新开一个。
+func (tm TermMod) RestartActive() {
+	r, tab, _ := tm.ActivePane()
+	tm.restartIn(r, tab)
+}
+
+func (tm TermMod) restartIn(r *Repo, tab *TermTab) {
+	if tab == nil {
 		tm.NewTerminal(r, "")
 		return
 	}
-	tm.showTerm(r)
-	tm.RestartPane(r, p)
+	if !tab.InEditor {
+		tm.showTerm(r)
+	}
+	tm.RestartPane(r, tab.Current())
 }
 
 // TermRename 是正在改名的终端标签（双击标签）。
@@ -903,6 +918,18 @@ func (tm TermMod) CancelRenameTerm() {
 		tm.FocusTermTab(tm.st().Rename.Tab)
 	}
 	tm.st().Rename = nil
+}
+
+// RenameActiveTab 是菜单里的"重命名终端标签…"：给有键盘的那一格所在的标签改名，在底栏的先打开底栏。
+func (tm TermMod) RenameActiveTab() {
+	r, tab, _ := tm.ActivePane()
+	if tab == nil {
+		return
+	}
+	if !tab.InEditor {
+		tm.showTerm(r)
+	}
+	tm.StartRenameTerm(r, tab)
 }
 
 // StartRenameTerm 开始给终端标签改名：标签变成输入框，里面是现在的名字。

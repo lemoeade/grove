@@ -94,6 +94,11 @@ there too): a `TermTab` is either in the bottom panel (`TermsOf(r).Tabs`) or in 
 tab). Moving it doesn't restart the shell, only changes where it's shown; it's drawn the same way as in the bottom panel
 (`ui.termNode`).
 
+The Terminal menu's commands act on the pane with the keyboard (`TermMod.ActivePane`), and on that pane's own repository,
+which need not be the current one: the editor area's terminal while the keyboard is in it, otherwise the current tab of
+the bottom panel. Opening the Command Palette takes the keyboard away, so it first notes that the keyboard was in an
+editor-area terminal (`lendKeys`); a command chosen there still acts on that pane.
+
 ### Opening terminal output in a tab
 
 The terminal has no keyboard selection, hence "Open Terminal Output in a Tab" (⇧⌘C, `app/termtext.go`): it opens a pane's screen and

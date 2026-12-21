@@ -190,3 +190,72 @@ func TestBottomSplitWhileEditorTermFocused(t *testing.T) {
 	}
 	t.Fatalf("底栏标题行上没有 %q", split)
 }
+
+// 键盘在编辑器区的终端里时，菜单栏和命令面板里的终端命令对的是它：重新启动还在它自己的仓库里（当前仓库是别的也一样）、
+// 不打开底栏，底栏里那一格不动；底栏的标签都关了时重命名、关闭标签也照样对它（以前拿着空的底栏标签去改，直接崩了）。
+func TestTermCommandsOnEditorTerm(t *testing.T) {
+	alpha, beta, _, ws := testutil.ThreeRepos(t)
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	wait("读完状态", uitest.AllLoaded(a))
+	ra, rb := a.RepoFor(alpha.Root), a.RepoFor(beta.Root)
+	bottom := readyPane(t, a, tt)
+	a.Exec("term.newEditor")
+	tt.Frame()
+	ed := uitest.EdTerms(ra)[0]
+	p := ed.Current()
+	// focused 把键盘给编辑器区的终端，等它的 shell 出提示符、认领到进程号（不然重新启动、关闭会先问）
+	focused := func() {
+		t.Helper()
+		a.Term().FocusTermTab(ed)
+		wait("编辑器区的终端拿到键盘", func() bool { tt.Frame(); _, at, _ := a.Term().ActivePane(); return at == ed && a.Term().TermHasFocus() })
+		testutil.WaitTermReady(t, tt, uitest.Term(p), 300*time.Millisecond, 15*time.Second)
+		wait("认领到 shell 的进程号", func() bool { return p.Job() == "" })
+	}
+	focused()
+
+	// 命令面板：键盘到了输入框里，命令还对它
+	old, below := uitest.Term(p), uitest.Term(bottom)
+	a.Palette().OpenPalette(">")
+	tt.Frame()
+	tt.Type("重新启动终端")
+	tt.Frame()
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if uitest.Term(bottom) != below || uitest.Term(p) == old {
+		t.Fatalf("面板里重新启动：底栏的换了 = %v，编辑器区的换了 = %v", uitest.Term(bottom) != below, uitest.Term(p) != old)
+	}
+
+	// 菜单栏：当前仓库是 beta，重新启动的还是 alpha 的这一格，在 alpha 里
+	a.UseRepo(rb)
+	uitest.SetBottomBar(a, false)
+	focused()
+	a.Exec("term.restart")
+	focused()
+	typeLine(t, tt, p, "echo in-$(basename \"$PWD\")", "in-alpha")
+	if uitest.BottomBar(a) {
+		t.Fatal("重新启动编辑器区的终端把底栏打开了")
+	}
+
+	// 底栏一个标签都没有
+	a.UseRepo(ra)
+	wait("底栏那一格的进程号", func() bool { return bottom.Job() == "" })
+	a.Term().CloseTermTab(ra, uitest.TermTabs(ra)[0])
+	focused()
+	a.Exec("term.rename")
+	tt.Frame()
+	if a.Term().TermRenaming(ed) == nil || !tt.Focused("终端标签的名字") {
+		t.Fatalf("重命名：%+v", uitest.TermRename(a))
+	}
+	tt.Type("构建")
+	tt.Key(0, wui.KeyEnter)
+	tt.Frame()
+	if uitest.TermName(ed) != "构建" {
+		t.Fatalf("改名后是 %q", uitest.TermName(ed))
+	}
+	focused()
+	a.Exec("term.closeTab")
+	tt.Frame()
+	if len(uitest.EdTerms(ra)) != 0 || uitest.Term(p) != nil {
+		t.Fatal("关闭终端标签没关编辑器区的那个")
+	}
+}

@@ -55,7 +55,7 @@ func TestCardGeometry(t *testing.T) {
 	a.Ed().OpenFile(r, "a.txt", true)
 	wait("a.txt", func() bool { d := a.Ed().CurrentDoc(); return d != nil && uitest.Buf(d) != nil })
 	readyPane(t, a, tt)
-	a.Term().SplitTerm(r, true)
+	a.Term().SplitTerm(true)
 	wait("左右分屏", func() bool { return len(a.Term().CurTermTab(r).Panes()) == 2 })
 	readyPane(t, a, tt)
 

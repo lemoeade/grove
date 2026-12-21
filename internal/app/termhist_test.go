@@ -24,10 +24,10 @@ func TestTermSplitRoundTrip(t *testing.T) {
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("读完状态", idle(r))
-	a.Term().SplitTerm(r, true)
+	a.Term().SplitTerm(true)
 	_, tab, right := a.Term().ActivePane()
 	right.Dir = filepath.Join(root, "docs")
-	a.Term().SplitTerm(r, false)
+	a.Term().SplitTerm(false)
 	_, _, low := a.Term().ActivePane()
 	low.Dir = filepath.Join(root, "src")
 	tab.Root.Ratio = 0.3

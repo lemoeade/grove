@@ -204,6 +204,9 @@ func (p *PaletteState) Mode() PaletteMode {
 // 并开始读还没读过的仓库的文件列表。
 func (pa PaletteMod) OpenPalette(prefix string) {
 	p := pa.st()
+	if !p.Open {
+		pa.a.Term().lendKeys()
+	}
 	p.Open, p.Text, p.Sel, p.sig = true, prefix, 0, "\x00"
 	p.resetAsk()
 	pa.a.Hist().forgetDeleted()
@@ -225,6 +228,8 @@ func (pa PaletteMod) ClosePalette() {
 func (pa PaletteMod) beginFrame() {
 	if pa.st().Open {
 		pa.UpdatePalette()
+	} else {
+		pa.a.Term().keysBack()
 	}
 }
 

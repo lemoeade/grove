@@ -49,7 +49,7 @@ func TestNewTerminalProfile(t *testing.T) {
 	if req.Shell != "/opt/homebrew/bin/fish" || !slices.Equal(req.Args, []string{"-i"}) || req.Env[len(req.Env)-1] != "PROF=1" {
 		t.Fatalf("termd 请求：%q %q …%q", req.Shell, req.Args, req.Env[len(req.Env)-1])
 	}
-	a.Term().SplitTerm(r, true)
+	a.Term().SplitTerm(true)
 	if _, _, q := a.Term().ActivePane(); q == p || q.Profile != "fish" {
 		t.Fatalf("分出来的格没跟着配置：%q", q.Profile)
 	}
