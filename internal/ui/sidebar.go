@@ -59,29 +59,33 @@ func noRepos(wsPath string, hidden []string, actRepos app.ReposMod, actApp execA
 		wui.Icon(iconFolder).Style(style.FontSize(iconEmpty), style.TextColor(style.Palette.TextMuted.Alpha(0.6)))
 		if wsPath == "" { // 空工作区：第一次用，或最近的都打不开了
 			wui.Text(i18n.T("没有打开的工作区")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
-			wui.Button(i18n.T("打开文件夹…")).Tooltip(app.Tip(i18n.T("打开文件夹"), "file.openFolder")).OnClick(func() {
-				actApp.Exec("file.openFolder")
-			})
-			wui.Button(i18n.T("打开工作区文件…")).Tooltip(i18n.T("打开 VS Code 的 .code-workspace")).OnClick(func() {
-				actApp.Exec("file.openWsFile")
-			})
-			wui.Button(i18n.T("克隆仓库…")).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完当工作区打开")).OnClick(func() {
-				actOps.OpenClone()
+			wui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() { // 一样宽，上下摞着不参差
+				pushButton(i18n.T("打开文件夹…"), btnPrimary).Tooltip(app.Tip(i18n.T("打开文件夹"), "file.openFolder")).OnClick(func() {
+					actApp.Exec("file.openFolder")
+				})
+				pushButton(i18n.T("打开工作区文件…"), btnPlain).Tooltip(i18n.T("打开 VS Code 的 .code-workspace")).OnClick(func() {
+					actApp.Exec("file.openWsFile")
+				})
+				pushButton(i18n.T("克隆仓库…"), btnPlain).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完当工作区打开")).OnClick(func() {
+					actOps.OpenClone()
+				})
 			})
 			return
 		}
 		wui.Text(i18n.T("列表里没有仓库")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
-		wui.Button(i18n.T("添加仓库…")).Tooltip(app.Tip(i18n.T("添加仓库"), "repo.add")).OnClick(func() {
-			actRepos.ChooseRepoDir()
-		})
-		wui.Button(i18n.T("克隆仓库…")).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完加进列表")).OnClick(func() {
-			actOps.OpenClone()
-		})
-		if len(hidden) > 0 {
-			wui.Button(i18n.T("显示移除的工作区仓库")).OnClick(func() {
-				actRepos.ShowAllRepos()
+		wui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
+			pushButton(i18n.T("添加仓库…"), btnPrimary).Tooltip(app.Tip(i18n.T("添加仓库"), "repo.add")).OnClick(func() {
+				actRepos.ChooseRepoDir()
 			})
-		}
+			pushButton(i18n.T("克隆仓库…"), btnPlain).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完加进列表")).OnClick(func() {
+				actOps.OpenClone()
+			})
+			if len(hidden) > 0 {
+				pushButton(i18n.T("显示移除的工作区仓库"), btnPlain).OnClick(func() {
+					actRepos.ShowAllRepos()
+				})
+			}
+		})
 	})
 }
 

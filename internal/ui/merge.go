@@ -24,8 +24,7 @@ func mergeBar(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
 	count := func() int { blocks, _ := actOps.Conflicted(d); return len(blocks) }
 	flagged := func() bool { _, on := actOps.Conflicted(d); return on }
 	when(func() bool { return count() > 0 || flagged() }, func() {
-		wui.Row().Style(s.Padding(5, 10), s.Gap(2), s.Wrap(true), s.Align(s.Center), s.NoShrink(true), s.Background(s.Palette.Danger.Alpha(0.12)),
-			s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		wui.Row().Style(barLook(barBad, false), s.Gap(2), s.Wrap(true)).Children(func() {
 			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(s.Palette.Danger), s.Margin(0, 4, 0, 0))
 			when(func() bool { return count() > 0 }, func() { mergeButtons(actOps, d, count) }, func() { mergeDone(actOps, d) })
 			when(flagged, func() {

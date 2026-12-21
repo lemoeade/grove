@@ -23,7 +23,7 @@ func cloneDialog(actOps app.OpsMod, actWin app.WinMod, d *app.CloneDialog) {
 	}
 	in := d.Inputs()
 	input := func(label string, p *string) *wui.TextInputElement { // 改了哪一栏，目录名都可能要跟着地址推
-		el := dlgInput(wui.TextInput(bound(func() *string { return p }, d.Sync)).OnSubmit(submit))
+		el := textField(bound(func() *string { return p }, d.Sync)).OnSubmit(submit)
 		el.Label(label)
 		return el
 	}
@@ -74,7 +74,7 @@ func cloneRow(cl *app.Clone, cancel func()) {
 	box.Children(func() {
 		line := s.Of(oneLine())
 		wui.Row().Style(s.Padding(5, 6, 5, 8), s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-			wui.Spinner()
+			spinner(iconRow)
 			wui.Text(cl.Name).Style(line, s.FontSize(sideFont()), s.FontWeight(600), s.Shrink(1))
 			wui.Text(read(func() string { return cl.Text })).Style(line, s.FontSize(noteFont), s.TextColor(t.TextMuted), s.Shrink(2))
 			wui.Spacer()

@@ -68,7 +68,7 @@ func (p *gitPanel) gitHead() {
 		squareButton(iconPull, i18n.T("全部拉取"), read(func() string {
 			return app.Tip(i18n.Tf("全部拉取：每个有上游的仓库 git %s，一个跑完再下一个", strings.Join(app.PullArgs(p.win.Settings().PullMode), " ")), "git.pullAll")
 		}), toolSize, iconTool, nil, func() { p.app.Exec("git.pullAll") })
-		when(func() bool { return anyReading(p.wsp) }, func() { wui.Spinner() }, func() {
+		when(func() bool { return anyReading(p.wsp) }, func() { spinnerIn(toolSize, iconTool) }, func() {
 			iconButton(iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), func() { p.app.Exec("git.refresh") })
 		})
 	})
@@ -348,12 +348,12 @@ func (p *gitPanel) groupHeader(el wui.Element, cr app.ChangeRow, count func() in
 	foldHeader(el, cr.Title, count, func() bool { return app.PanelOf(r).GroupOpen(cr.Group) }, func() { p.git.ToggleGitGroup(r, cr.Group) }, mark, actions)
 }
 
-// foldHeader 是能收起的标题行（分组标题、工作树块头，高 26）：箭头、mark、标题、条数，actions 画在右边（mark、actions 可以没有）。
+// foldHeader 是能收起的标题行（分组标题、工作树块头，高 sideHeadH）：箭头、mark、标题、条数，actions 画在右边（mark、actions 可以没有）。
 // 点整行（列表的行 el）收起 / 展开。
 func foldHeader(el wui.Element, title string, count func() int, open func() bool, toggle, mark, actions func()) {
 	muted := s.Palette.TextMuted
 	el.OnClick(toggle)
-	wui.Row().Style(s.Height(26), s.Padding(0, 4, 0, 14), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
+	wui.Row().Style(s.Height(sideHeadH()), s.Padding(0, 4, 0, 14), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
 		chevron(iconRow, open, title, s.TextColor(muted.Alpha(0.8)), toggle)
 		if mark != nil {
 			mark()
@@ -367,16 +367,8 @@ func foldHeader(el wui.Element, title string, count func() int, open func() bool
 	})
 }
 
-// rowPadY 是 Git 栏变更行、未跟踪目录行上下的留白：加上 rowToolSize 高的按钮（或同高的占位）是一行的高度。
-const rowPadY = 3
-
-// hotActions 是行尾：hot 时是按钮 actions，平时是 idle；平时另放一个和按钮同高的占位，行不跳。
-func hotActions(hot func() bool, actions, idle func()) {
-	wui.Show(hot, actions, func() {
-		wui.Box().Style(s.Width(0), s.Height(rowToolSize), s.NoShrink(true))
-		idle()
-	})
-}
+// hotActions 是行尾：hot 时是按钮 actions，平时是 idle。行高是定的（treeRowH），按钮出来行不跳。
+func hotActions(hot func() bool, actions, idle func()) { wui.Show(hot, actions, idle) }
 
 // changeRow 画一项变更：状态字母、文件名、目录；右键是暂存 / 取消暂存 / 丢弃之类。展开的未跟踪目录里的文件多缩进一级，
 // 目录写相对那个目录的（harness/sub/b.md 写成 b.md 和灰的 sub）。指针在上面（或列表有键盘时选中它）右边出行内按钮
@@ -395,7 +387,7 @@ func (p *gitPanel) changeRow(row wui.ListRow, cr app.ChangeRow) {
 		}
 		p.menus.changeMenu(m, cr.Repo, ch)
 	})
-	wui.Row().Style(s.Padding(rowPadY, 8, rowPadY, left), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 8, 0, left), s.Gap(8), s.Align(s.Center)).Children(func() {
 		changeLabel(p.win.Settings(), shown, on, sideFont())
 		hotActions(hot, func() { p.changeActions(cr) }, func() { codeLetter(ch.Code, on) })
 	})
@@ -474,7 +466,7 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 		m.Separator()
 		p.menus.changeMenu(m, r, ch)
 	})
-	wui.Row().Style(s.Padding(rowPadY, 8, rowPadY, 12), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 8, 0, 12), s.Align(s.Center)).Children(func() {
 		chevron(iconRow, open, ch.Path, mutedText(on), toggle)
 		wui.Row().Style(s.Padding(0, 0, 0, 2), s.Gap(8), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
 			col := codeColor(theme(), ch.Code)

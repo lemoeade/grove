@@ -310,7 +310,7 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 			chip(iconAlert, i18n.Tf("%s：git status 失败", r.Name), style.Palette.Danger, style.Palette.Danger.Alpha(0.12)).Tooltip(s.err)
 			return
 		case !s.loaded:
-			wui.Spinner()
+			spinner(iconRow)
 			return
 		}
 		when(func() bool { return repoBusy(r) }, func() { queueButton(tb.wsp.NetView(), tb.ops, r) })

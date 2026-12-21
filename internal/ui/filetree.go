@@ -37,7 +37,7 @@ func (t *fileTree) filesView() {
 func (t *fileTree) filesHeader() {
 	exec := func(id string) func() { return func() { t.app.Exec(id) } }
 	reading := func() bool { return anyReading(t.wsp) }
-	spin := func() { wui.Spinner() }
+	spin := func() { spinnerIn(toolSize, iconTool) }
 	wui.Row().Style(style.Padding(0, 8, 2, 14), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		wui.Text(i18n.T("仓库")).Style(style.FontSize(sideTitle()), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Grow(1))
 		wui.Show(t.tools, func() {
@@ -63,9 +63,9 @@ func (t *fileTree) filesHeader() {
 // treeFilter 是底下的筛选框。底下不留 padding：筛选框的底边和右边卡片的底边一条线（卡片下面的缝算在状态栏里）。
 func (t *fileTree) treeFilter() {
 	wui.Box().Style(style.Padding(6, 8, 0, 8), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		wui.SearchField(bound(t.tree.FilterInput, func() { t.tree.SetFilter(*t.tree.FilterInput()) })).Placeholder(i18n.T("搜索")).OnSubmit(t.tree.OpenFirstMatch).Label(i18n.T("筛选文件")).
+		searchBox(bound(t.tree.FilterInput, func() { t.tree.SetFilter(*t.tree.FilterInput()) }), i18n.T("筛选文件"), i18n.T("搜索")).OnSubmit(t.tree.OpenFirstMatch).
 			Tooltip(app.Tip(i18n.T("按名字筛选所有仓库的文件；跨仓库模糊找文件用快速打开"), "file.quickOpen")).
-			Style(style.FontSize(noteFont), style.Width(style.Fill))
+			Style(style.Width(style.Fill))
 	})
 }
 

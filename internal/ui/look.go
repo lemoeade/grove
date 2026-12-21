@@ -197,7 +197,7 @@ const (
 // sideFont 是侧栏正文（文件名、仓库名、变更、结果）和右栏历史头部仓库名的字号。
 func sideFont() float32 { return lookSize(titleFont, bodyFont) }
 
-// treeRowH 是文件树目录 / 文件行的高（上下各 3 再凑成整数，行和吸顶层都按它对齐）。
+// treeRowH 是侧栏里一行文件的高：文件树、打开的编辑器、Git 栏的变更和贮藏、搜索结果都是它（吸顶层也按它对齐）。
 func treeRowH() float32 { return lookSize(treeRowGrove, treeRowVS) }
 
 func lookSize(grove, vs float32) float32 {
@@ -206,6 +206,9 @@ func lookSize(grove, vs float32) float32 {
 	}
 	return grove
 }
+
+// sideHeadH 是侧栏里分组标题、工作树这种比文件行高一档的行：上下多 2，看得出是一段的头。
+func sideHeadH() float32 { return treeRowH() + 4 }
 
 // histRowH 是右栏历史一个提交一行的高。
 func histRowH() float32 { return lookSize(histRowGrove, histRowVS) }

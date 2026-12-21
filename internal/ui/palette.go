@@ -137,7 +137,7 @@ func paletteNote(p *app.PaletteState) {
 	})
 	wui.Show(func() bool { return note.Get() != "" }, func() {
 		wui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 10, 2, 10)).Children(func() {
-			when(func() bool { return p.Busy() != "" }, func() { wui.Spinner() })
+			when(func() bool { return p.Busy() != "" }, func() { spinner(iconRow) })
 			wui.Text(note).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), oneLine()).Tooltip(note)
 		})
 	})
@@ -371,7 +371,7 @@ func actionRow(v paletteItem, on func() bool, text, muted s.Attr) {
 	}
 	wui.Spacer()
 	if v.busy {
-		wui.Spinner()
+		spinner(iconRow)
 		return
 	}
 	detail := wui.Text(v.detail).Style(s.FontSize(capFont), muted, oneLine(), s.Shrink(1), s.MaxWidth(320))

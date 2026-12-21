@@ -60,8 +60,7 @@ func linesBar(actOps app.OpsMod, d *docs.Doc) {
 	clearSel := func() { app.ClearSelectedLines(d); edViewOf(d).differ().Refresh() }
 	wui.Show(func() bool { return n.Get() > 0 }, func() {
 		wui.Shortcut(0, wui.KeyEscape, clearSel) // 视图自己先接 Esc，键盘不在它上面时才到这里
-		wui.Row().Style(style.Padding(4, 10), style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.Background(bannerFill(theme())),
-			style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+		wui.Row().Style(barLook(barNote, true), style.Gap(4)).Children(func() {
 			wui.Text(func() string { return i18n.Tn("选中 %d 行", n.Get()) }).Style(style.FontSize(noteFont), style.FontWeight(600), style.SingleLine(true), style.NoShrink(true))
 			wui.Text(i18n.T("⇧ 点行号扩大选择")).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), oneLine())
 			wui.Spacer()

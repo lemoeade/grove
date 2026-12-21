@@ -9,7 +9,6 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/fonts"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/uikit"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -272,16 +271,6 @@ func filterToggle(on *wui.Signal[bool], label, tip string, fn func()) wui.Elemen
 		style.Checked(style.Background(t.Accent.Alpha(0.14)), style.TextColor(t.Accent)))
 	tooltip(b, tip)
 	return b.Children(fn)
-}
-
-// linkButton 是横幅里的动作（重新读取、保留我的、换编码…、转成 UTF-8…）：没有边和底的正文色字（noteFont、500），悬停一层淡的灰底
-// （横幅本身的字是次级色，动作靠字色深、字重和悬停的底认出来）。返回按钮（OnClick，换编码… 接 menuButton）。
-func linkButton(label, tip string) wui.Element {
-	t := theme()
-	return wui.ButtonBase().Label(label).Style(style.Padding(2, 6), style.Radius(ctlRadius), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(toolFill(t, 0.06))), style.Pressed(style.Background(toolFill(t, 0.12)))).Tooltip(tip).Children(func() {
-		wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.TextColor(t.Text), style.SingleLine(true))
-	})
 }
 
 // toolStyle 是图标按钮统一的样子：图标居中、圆角 6、不被挤小，悬停 / 按下 / 开着时的底色（toolFill）。图标的颜色跟着按钮的
@@ -601,36 +590,6 @@ func gapLine(b wui.Element, vertical bool) {
 	})
 }
 
-// textButton 是一个很小的文字按钮，用在分组标题右边（"全部暂存"这种）：次级色的字，悬停换正文色、一层淡的灰底。
-func textButton(label, tip string, fn func()) wui.Element {
-	return textButtonOn(label, tip, nil, nil, fn)
-}
-
-// textButtonOn 同 textButton；on（listLook.on，nil 是从不）为真时它在选中（强调色）的行上，换成反白的底和字，不然看不清；
-// cur（nil 是从不）为真时它是一排里现在的那个（图片工具条的 适应 / 100%）：灰胶囊、正文色的字。
-func textButtonOn(label, tip string, on, cur func() bool, fn func()) wui.Element {
-	t := theme()
-	plain := style.Of(style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text), style.Background(toolFill(t, 0.06))))
-	b := wui.Box().Style(style.Padding(1, 6), style.Radius(ctlRadius), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
-	if on == nil && cur == nil {
-		b.Style(plain)
-	} else {
-		b.Style(look(func() style.Attr {
-			switch {
-			case on != nil && on():
-				return style.Of(style.TextColor(t.AccentText), style.Background(t.AccentText.Alpha(0.16)), style.Hover(style.Background(t.AccentText.Alpha(0.28))))
-			case cur != nil && cur():
-				return style.Of(style.TextColor(t.Text), style.Background(quietFill(t)))
-			}
-			return plain
-		}))
-	}
-	tooltip(b, tip)
-	return b.OnClick(fn).Children(func() {
-		wui.Text(label).Style(style.FontSize(capFont), style.FontWeight(500), style.SingleLine(true))
-	})
-}
-
 // skipHeldReturn 让输入框不理按住的 ⏎ 连发的那几下：菜单、命令面板里按 ⏎ 开的输入框，手还没松就替人提交了。
 func skipHeldReturn(in *wui.TextInputElement) *wui.TextInputElement {
 	in.OnKey(func(k wui.KeyEvent) bool { return k.Key == wui.KeyEnter && k.Repeat })
@@ -684,11 +643,21 @@ func message(ic *wui.SVG, title, sub string, color style.Color) {
 	})
 }
 
-// loading 是一行"转圈 + 读取中…"。
-func loading() {
-	wui.Row().Style(style.Padding(16), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-		wui.Spinner()
-		wui.Text(i18n.T("读取中…")).Style(style.TextColor(style.Palette.TextMuted))
+// spinner 是转圈，大小和它替下来的（或旁边的）图标一档：行里、一句话前面 iconRow，跟着小字的 iconInline，图标按钮的位置 iconTool。
+func spinner(size float32) wui.Element {
+	return wui.Spinner().Style(style.Width(size), style.Height(size))
+}
+
+// spinnerIn 是占着 box 见方的转圈：图标按钮忙的时候换成它，旁边的按钮不挪。
+func spinnerIn(box, size float32) {
+	wui.Box().Style(style.Width(box), style.Height(box), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() { spinner(size) })
+}
+
+// loading 是一块地方还没内容时的一行"转圈 + 在做什么"，左上角起。
+func loading(what string) {
+	wui.Row().Style(style.Padding(12, 14), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		spinner(iconRow)
+		wui.Text(what).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine())
 	})
 }
 

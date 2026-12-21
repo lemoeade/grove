@@ -387,12 +387,12 @@ func svgPreview(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, focused func() 
 	})
 	t := theme()
 	wui.Show(func() bool { return svg.Get().err != "" }, func() {
-		docBanner(5, t.Danger.Alpha(0.10), iconAlert, t.Danger, func() string { return i18n.Tf("SVG 解析失败：%s", svg.Get().err) }, t.Danger, nil)
+		noticeBar(barBad, iconAlert, func() string { return i18n.Tf("SVG 解析失败：%s", svg.Get().err) }, nil)
 	})
 	wui.Show(func() bool { return svg.Get().missing != "" }, func() {
-		faintLine(func() string {
+		noticeBar(barNote, iconInfo, func() string {
 			return i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", svg.Get().missing)
-		})
+		}, nil)
 	})
 	wui.Show(func() bool { return svg.Get().img != nil }, func() {
 		imageView(actMD, actWin, d, func() picture { return vector(svg.Get().img) }, nil, focused)
@@ -510,14 +510,13 @@ func imgCaption(which string, s *docs.ImgSide, pic picture) string {
 
 // hexBar 是十六进制视图上面的一条：多少字节（只显示了前 1 MB 的说一声），右边用默认应用打开、按文本 / 图片打开（切回去）。
 func hexBar(actMD app.MDMod, d *docs.Doc) {
-	t := theme()
 	note := read(func() string {
 		if d.HexTotal > docs.HexMax {
 			return i18n.Tf("十六进制 · 只显示前 1 MB，共 %s 字节", docs.Grouped(d.HexTotal))
 		}
 		return d.HexNote()
 	})
-	docBanner(5, t.TextMuted.Alpha(0.08), iconFile, t.TextMuted, note, t.TextMuted, func() {
+	noticeBar(barNote, iconFile, note, func() {
 		if d.IsFile() && d.Abs != "" {
 			linkButton(i18n.T("用默认应用打开"), i18n.T("交给系统里打开这种文件的应用")).OnClick(func() { actMD.OpenDefault(d) })
 		}

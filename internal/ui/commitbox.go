@@ -91,11 +91,11 @@ func (p *gitPanel) vsCommitRow(r *app.Repo, input func()) {
 	t := theme()
 	wui.Column().Style(s.Padding(2, 8, 6, 22), s.Gap(6)).Children(func() {
 		box := wui.Column()
-		box.Style(s.Radius(ctlRadius), s.Background(pick(t, s.Hex("#ffffff"), s.Hex("#191a1b"))), s.BorderWidth(1), s.BorderColor(func() s.Color {
+		box.Style(s.Radius(ctlRadius), s.Background(fieldFill(t)), s.BorderWidth(1), s.BorderColor(func() s.Color {
 			if box.FocusWithin() {
 				return t.Accent
 			}
-			return pick(t, s.Hex("#d8d8d8").Alpha(0xaa/255.0), s.Hex("#333536"))
+			return fieldLine(t)
 		})).Children(input)
 		p.commitSplitButton(r, true)
 		hint := read(func() string {

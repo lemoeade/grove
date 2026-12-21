@@ -283,7 +283,7 @@ func renameTab(tm app.TermMod, r *app.Repo, tt *app.TermTab) {
 	done := func() { tm.RenameTerm(r, tt, e.Text) }
 	panelTitle(func() bool { return true }).Style(s.Padding(0, 6)).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(theme().Text))
-		in := skipHeldReturn(wui.TextInput(bound(e.Input, nil))).Placeholder(app.TermLabel(r, &app.TermTab{Num: tt.Num})).
+		in := rowField(bound(e.Input, nil)).Placeholder(app.TermLabel(r, &app.TermTab{Num: tt.Num})).
 			OnSubmit(func() { done(); tm.FocusTermTab(tt) }).
 			OnTextKey(func(k wui.TextKey) bool {
 				if k.Key != wui.KeyEscape || k.Mods != 0 {
@@ -325,7 +325,7 @@ func noTerminal(newTerminal func(r *app.Repo, dir string), repo func() *app.Repo
 	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconEmpty), s.TextColor(t.TextMuted.Alpha(0.8)))
 		wui.Text(read(func() string { return i18n.Tf("%s 没有打开的终端", repo().Name) })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.TextColor(t.Text))
-		wui.Button(i18n.T("新建终端")).Tooltip(app.Tip(i18n.T("新建终端"), "term.new")).OnClick(func() { newTerminal(repo(), "") })
+		pushButton(i18n.T("新建终端"), btnPlain).Tooltip(app.Tip(i18n.T("新建终端"), "term.new")).OnClick(func() { newTerminal(repo(), "") })
 	})
 }
 
@@ -449,10 +449,7 @@ func (v *termView) paneBody(p *app.TermPane) {
 		case f.err != "":
 			message(iconAlert, i18n.T("终端启动失败"), f.err, t.Danger)
 		case f.connecting: // 在连终端后台进程（第一次要先起它）
-			wui.Row().Style(s.Padding(12, 14), s.Gap(8), s.Align(s.Center)).Children(func() {
-				wui.Spinner()
-				wui.Text(i18n.T("启动中…")).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
-			})
+			loading(i18n.T("启动中…"))
 		case f.term != nil:
 			takeFocus(terminal.View(f.term).Style(s.Width(s.Fill), s.Grow(1), s.Basis(0), s.MinHeight(0)), func() bool {
 				return v.tab.Active == p && !p.Find.Open && v.wsp.Term.Rename == nil && v.focus.TakeTermFocus(v.tab, v.tab.InEditor)

@@ -158,7 +158,7 @@ func outlineView(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod) {
 			case p.msg != "":
 				message(iconOutline, p.msg, p.hint, s.Palette.TextMuted)
 			case p.wait:
-				loading()
+				loading(i18n.T("读取中…"))
 			}
 		})
 	})

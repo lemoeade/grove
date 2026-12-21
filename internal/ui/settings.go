@@ -175,7 +175,7 @@ func (sf *settingsForm) nav(set *workspace.Settings, more func(menu)) {
 	wui.Column().Style(s.Width(settingsNavW), s.NoShrink(true), s.Padding(12, 10), s.Gap(2), s.Background(toolFill(t, 0.025)),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(t.Border)).Children(func() {
 		wui.Row().Style(s.Gap(4), s.Align(s.Center), s.Margin(0, 0, 10, 0)).Children(func() {
-			box := filterBox(sf.query, i18n.T("搜索设置"), i18n.T("搜索设置")).Tooltip(i18n.T("在所有分组里找设置，名字、说明都算，中英文都行（⌘F）"))
+			box := searchBox(sf.query, i18n.T("搜索设置"), i18n.T("搜索设置")).Tooltip(i18n.T("在所有分组里找设置，名字、说明都算，中英文都行（⌘F）"))
 			sf.keep("search", box)
 			wui.Shortcut(wui.Cmd, wui.KeyF, func() { box.Focus() })
 			menuButton(iconButton(iconMore, i18n.T("更多"), func() {}), more)

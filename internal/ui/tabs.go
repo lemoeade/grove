@@ -339,7 +339,7 @@ func (m *area) textContent(d *docs.Doc, readOnly bool, focused func() bool) {
 // loadingSlow 是标签读着时的内容：读了 app 的 loadingDelay 还没读完（d.SlowLoad）才画"读取中…"，
 // 在那之前只占满、露出编辑区的底（预览标签换文件时不先闪转圈）。
 func loadingSlow(d *docs.Doc) {
-	when(func() bool { return d.SlowLoad }, loading)
+	when(func() bool { return d.SlowLoad }, func() { loading(i18n.T("读取中…")) })
 	wui.Spacer()
 }
 

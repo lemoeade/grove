@@ -41,11 +41,11 @@ func credFace(q *app.CredReq, submit func()) (o dialogOpts, foot string, body fu
 	in := q.Inputs()
 	// input 是一栏；secret 的遮成点。不遮的那栏是用户名：从英文模式起（密码框系统本来就不让用输入法）
 	input := func(label string, p *string, secret, focus bool) {
-		box := wui.TextInput(bound(func() *string { return p }, nil)).Password(secret).OnSubmit(submit)
+		box := textField(bound(func() *string { return p }, nil)).Password(secret).OnSubmit(submit)
 		if !secret {
 			box.Keyboard(wui.KeyboardASCII)
 		}
-		el := dlgInput(box).Label(label)
+		el := box.Label(label)
 		if focus {
 			el.AutoFocus()
 		}

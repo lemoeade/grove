@@ -69,18 +69,11 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 		on = cur.Get
 	}
 	hover := wui.NewSignal(false)
-	el := wui.Row().Style(style.Gap(treeGap), style.Radius(ctlRadius), style.Align(style.Center), style.Cursor(style.CursorPointer), style.Dynamic(func() style.Attr {
-		pad := style.Padding(3, 4, 3, treeIndent(0))
+	el := wui.Row().Style(plainRow(cur.Get, set.SolidSelection), style.Height(treeRowH()), style.Gap(treeGap), style.Dynamic(func() style.Attr {
 		if split() {
-			pad = style.Padding(3, 4, 3, treeIndent(1))
+			return style.Padding(0, 4, 0, treeIndent(1))
 		}
-		switch {
-		case !cur.Get():
-			return style.Of(pad, style.Hover(style.Background(toolFill(th, 0.06))))
-		case on != nil:
-			return style.Of(pad, style.Background(th.Accent))
-		}
-		return style.Of(pad, style.Background(accentTint(th).Alpha(softAlpha(th))))
+		return style.Padding(0, 4, 0, treeIndent(0))
 	})).Label(read(func() string { return i18n.Tf("打开的编辑器 %s", d.Title) }))
 	ctxMenu(el, func(m menu) { t.menus.tabMenu(m, d) })
 	tooltip(el, read(d.Where))
@@ -92,11 +85,7 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 		}
 	}))
 	el.Children(func() {
-		if on == nil {
-			wui.Show(cur.Get, func() {
-				wui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(softBarInset), style.Bottom(softBarInset), style.Width(2), style.Radius(pillRadius), style.Background(th.Accent))
-			})
-		}
+		rowBar(cur.Get, set.SolidSelection)
 		remake(func() string { return d.Title }, func(string) { docGlyph(set, t.term, d, on) })
 		pinned := read(func() bool { return d.Pinned })
 		wui.Text(read(func() string { return d.Title })).Style(style.FontSize(sideFont()), oneLine(), style.Shrink(1), onAccentText(on, th.Text),

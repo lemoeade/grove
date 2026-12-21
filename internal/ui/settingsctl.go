@@ -184,7 +184,7 @@ func (t settingsTable) text(page int, key, desc, place string) settingRow {
 
 // input 是一个文字框：边敲边存，存的是 set 整理过的，框里跟着变。
 func (t settingsTable) input(get func() string, set func(v string)) *wui.TextInputElement {
-	return wui.TextInput(boundTo(get, func(v string) {
+	return textField(boundTo(get, func(v string) {
 		set(v)
 		t.done()
 	}))
@@ -202,13 +202,13 @@ func named(names map[string]string) func(v string) string {
 
 // pickBox 是一个下拉；存的值不在 values 里（比如卸掉了的字体）时也列出来。
 func pickBox(cur *wui.Signal[string], values func() []string, name func(v string) string) wui.Element {
-	return wui.SelectNamed(cur, func() []string {
+	return selectBox(cur, func() []string {
 		vs, v := values(), cur.Peek()
 		if v != "" && !slices.Contains(vs, v) {
 			vs = append(slices.Clone(vs), v)
 		}
 		return vs
-	}, name).Style(s.MinWidth(settingCtlW))
+	}, name)
 }
 
 // numberBox 是 f 那一项的数字框：输入框（敲完对得上范围的数就算，↑↓ 加减 step）和 −、+ 两个按钮；返回输入框。
@@ -233,7 +233,7 @@ func numberBox(f settingField, lo, hi, step float64, get func() float64, set fun
 	}
 	var in wui.Element
 	wui.Row().Style(s.Gap(4), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-		in = wui.TextInput(text).Keyboard(wui.KeyboardDecimal).OnChange(func() {
+		in = textField(text).Keyboard(wui.KeyboardDecimal).OnChange(func() {
 			if x, err := strconv.ParseFloat(strings.TrimSpace(text.Peek()), 64); err == nil && x >= lo && x <= hi {
 				put(x)
 			}
@@ -260,7 +260,7 @@ func numberBox(f settingField, lo, hi, step float64, get func() float64, set fun
 			}
 		})
 		button := func(sign, tip string, d float64, end func(v float64) bool) {
-			f.keep(sign, wui.Button(sign).Label(tip).Style(s.Width(toolSize), s.Height(toolSize), s.Padding(0)).
+			f.keep(sign, pushButton(sign, btnPlain).Label(tip).Style(s.Width(ctlHeight), s.Padding(0)).
 				Disabled(func() bool { return end(now.Get()) }).OnClick(func() { by(d) }))
 		}
 		button("−", i18n.Tf("%s 减小", f.label), -step, func(v float64) bool { return v <= lo })
@@ -296,7 +296,7 @@ func eachRow(n func() int, row func(i int)) {
 // removeButton 是表里一行的"移除"。双击只算一下：第二下时这一行没了，鼠标底下已经是挪上来的下一行。
 func removeButton(fn func()) wui.Element {
 	again := false
-	return wui.Button(i18n.T("移除")).OnPointer(func(ev wui.PointerEvent) {
+	return pushButton(i18n.T("移除"), btnPlain).OnPointer(func(ev wui.PointerEvent) {
 		if ev.Kind == wui.PointerPress {
 			again = ev.Clicks > 1
 		}
@@ -336,7 +336,7 @@ func (t settingsTable) webHosts(f settingField, current func() *app.Repo) {
 	})
 	f.bare = func() bool { return n() > 0 }
 	f.row(func() (none wui.Element) {
-		wui.Button(i18n.T("添加主机")).OnClick(func() {
+		pushButton(i18n.T("添加主机"), btnPlain).OnClick(func() {
 			host, kind := "", "gitlab"
 			if r := current(); r != nil && r.Extra.Web.OK() && t.set.WebKindFor(r.Extra.Web.Host) == "" {
 				host, kind = r.Extra.Web.Host, string(r.Extra.Web.Kind)
@@ -386,7 +386,7 @@ func (t settingsTable) termProfiles(f settingField) {
 	})
 	f.bare = func() bool { return n() > 0 }
 	f.row(func() (none wui.Element) {
-		wui.Button(i18n.T("添加配置")).Style(s.AlignSelf(s.Start)).Disabled(read(func() bool { return n() >= workspace.MaxTermProfiles })).OnClick(func() { // 按钮不跟着撑满一行
+		pushButton(i18n.T("添加配置"), btnPlain).Style(s.AlignSelf(s.Start)).Disabled(read(func() bool { return n() >= workspace.MaxTermProfiles })).OnClick(func() { // 按钮不跟着撑满一行
 			if t.set.AddTermProfile() {
 				t.done()
 			}
@@ -416,10 +416,10 @@ func (t settingsTable) termProfile(i int) {
 		}
 		return strings.Join(out, " ")
 	}, func(text string) { t.set.SetProfileArgs(i, git.SplitWords(text)) })
-	wui.TextInput(args).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数")).Style(s.Width(260))
+	textField(args).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数")).Style(s.Width(260))
 	env := t.joined(func() []string { return get().Env }, func(env []string) string { return strings.Join(env, "\n") },
 		func(text string) { t.set.SetProfileEnv(i, text) })
-	wui.TextArea(env).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Style(s.Width(260), s.Height(48))
+	textArea(env).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Style(s.Width(260), s.Height(48))
 	why := read(func() string {
 		switch {
 		case name() == "" || strings.TrimSpace(get().Shell) == "":
@@ -511,6 +511,6 @@ func (tt toolTable) add(f settingField) {
 			tt.set(lang, "", false) // 新加的语言没有内置默认：空着也留一行
 			tt.t.done()
 		})
-		return wui.Select(sel, langs).Style(s.MinWidth(settingCtlW))
+		return selectBox(sel, langs, nil)
 	})
 }

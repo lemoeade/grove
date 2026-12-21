@@ -324,7 +324,7 @@ func (l lspSettings) command(name string) {
 	}
 	wui.Column().Style(s.Gap(4)).Children(func() {
 		lspCaption(i18n.T("命令"), i18n.T("空着用内置的；回车生效"))
-		wui.TextInput(dr.buf).Keyboard(wui.KeyboardASCII).Placeholder(def).OnChange(func() { dr.typing = true }).OnSubmit(save).Style(s.Font(mono()), s.FontSize(bodyFont)).
+		textField(dr.buf).Keyboard(wui.KeyboardASCII).Placeholder(def).OnChange(func() { dr.typing = true }).OnSubmit(save).Style(s.Font(mono())).
 			Label(i18n.Tf("%s 的命令", name)).Tooltip(i18n.Tf("内置的命令：%s", def)).OnFocus(act1(func(on bool) {
 			if !on && dr.shown {
 				save()
@@ -371,9 +371,9 @@ func (l lspSettings) status(name string, in func() langclient.LSPServerInfo) {
 				return ""
 			})
 			wui.Row().Style(s.Gap(8), s.NoShrink(true), s.Align(s.Center)).Children(func() {
-				wui.Button(i18n.T("停止")).Label(i18n.Tf("停止 %s", name)).Tooltip(i18n.Tf("停掉 %s，到重启之前不再起", name)).
+				pushButton(i18n.T("停止"), btnPlain).Label(i18n.Tf("停止 %s", name)).Tooltip(i18n.Tf("停掉 %s，到重启之前不再起", name)).
 					Disabled(read(func() bool { return in().Pid == 0 && in().State != lsp.Starting })).OnClick(func() { l.act.LSPStop(name) })
-				wui.Button(i18n.T("重启")).Label(i18n.Tf("重启 %s", name)).Tooltip(i18n.Tf("重新启动 %s（装好了以后也按这个）", name)).
+				pushButton(i18n.T("重启"), btnPlain).Label(i18n.Tf("重启 %s", name)).Tooltip(i18n.Tf("重新启动 %s（装好了以后也按这个）", name)).
 					Disabled(read(func() bool { return !in().On })).OnClick(func() { l.act.LSPRestart(name) })
 			})
 		})
@@ -574,7 +574,7 @@ func lspFormInputs(form func() *lspForm, who string) {
 	field := func(title, hint string, p func() *string, place func() string, grow float32, attrs ...s.Attr) {
 		wui.Column().Style(s.Grow(grow), s.Basis(0), s.MinWidth(0), s.Gap(4)).Children(func() {
 			lspCaption(title, "")
-			wui.TextInput(bound(p, nil)).Keyboard(wui.KeyboardASCII).Placeholder(place).Style(s.FontSize(bodyFont)).Style(attrs...).Label(i18n.Tf("%s的%s", who, title)).Tooltip(hint)
+			textField(bound(p, nil)).Keyboard(wui.KeyboardASCII).Placeholder(place).Style(attrs...).Label(i18n.Tf("%s的%s", who, title)).Tooltip(hint)
 		})
 	}
 	fixed := func(text string) func() string { return func() string { return text } }
@@ -619,15 +619,15 @@ func (l lspSettings) customForm(name string) {
 		lspFormInputs(form, name)
 		lspFormButtons(form, func() {
 			same := read(func() bool { return lspCustomEqual(form().custom(), form().base) })
-			wui.Button(i18n.T("还原修改")).Label(i18n.Tf("还原 %s 的修改", name)).Tooltip(i18n.T("放弃没保存的修改")).Disabled(same).OnClick(func() { form().reset(form().base) })
-			wui.Button(i18n.T("移除")).Label(i18n.Tf("移除 %s", name)).Tooltip(i18n.Tf("移除 %s，停掉它的进程", name)).OnClick(func() {
+			pushButton(i18n.T("还原修改"), btnPlain).Label(i18n.Tf("还原 %s 的修改", name)).Tooltip(i18n.T("放弃没保存的修改")).Disabled(same).OnClick(func() { form().reset(form().base) })
+			pushButton(i18n.T("移除"), btnPlain).Label(i18n.Tf("移除 %s", name)).Tooltip(i18n.Tf("移除 %s，停掉它的进程", name)).OnClick(func() {
 				if err := l.act.LSPRemoveCustom(name); err != nil {
 					form().err = langclient.LSPCustomErrorText(err)
 					return
 				}
 				forget()
 			})
-			wui.Button(i18n.T("保存")).Label(i18n.Tf("保存 %s", name)).Tooltip(i18n.T("改了的服务器的进程停掉，下次按新的样子启动")).Disabled(same).OnClick(func() {
+			pushButton(i18n.T("保存"), btnPrimary).Label(i18n.Tf("保存 %s", name)).Tooltip(i18n.T("改了的服务器的进程停掉，下次按新的样子启动")).Disabled(same).OnClick(func() {
 				c := form().custom()
 				if err := l.act.LSPEditCustom(name, c); err != nil {
 					form().err = langclient.LSPCustomErrorText(err)
@@ -650,7 +650,7 @@ func (l lspSettings) add(f settingField) {
 	when(func() bool { return !st.adding }, func() {
 		wui.Row().Style(s.Padding(f.pad, 14), s.Gap(16), s.Align(s.Center)).Children(func() {
 			desc()
-			wui.Button(i18n.T(lspAddButton)).Label(f.label).Tooltip(i18n.T("给一种语言加一个语言服务器")).OnClick(func() { st.adding = true })
+			pushButton(i18n.T(lspAddButton), btnPlain).Label(f.label).Tooltip(i18n.T("给一种语言加一个语言服务器")).OnClick(func() { st.adding = true })
 		})
 	}, func() {
 		form := func() *lspForm { return l.sf.lspFormOf(l.t.set, "") }
@@ -666,8 +666,8 @@ func (l lspSettings) add(f settingField) {
 			lspFormInputs(form, i18n.T("新服务器"))
 			wui.Text(i18n.T(lspTrust)).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			lspFormButtons(form, func() {
-				wui.Button(i18n.T("取消")).Label(i18n.T("取消添加")).Tooltip(i18n.T("收起，不添加")).OnClick(done)
-				wui.Button(i18n.T("添加")).Label(i18n.T("添加这个语言服务器")).Tooltip(i18n.T("加上就开着；Grove 不替你装，命令要能在登录 shell 的 PATH 里找到")).OnClick(func() {
+				pushButton(i18n.T("取消"), btnPlain).Label(i18n.T("取消添加")).Tooltip(i18n.T("收起，不添加")).OnClick(done)
+				pushButton(i18n.T("添加"), btnPrimary).Label(i18n.T("添加这个语言服务器")).Tooltip(i18n.T("加上就开着；Grove 不替你装，命令要能在登录 shell 的 PATH 里找到")).OnClick(func() {
 					if err := l.act.LSPAddCustom(form().custom(), true); err != nil {
 						form().err = langclient.LSPCustomErrorText(err)
 						return

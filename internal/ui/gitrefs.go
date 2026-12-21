@@ -132,7 +132,7 @@ func refPlanOf(actOps app.OpsMod, r *app.Repo, d *app.RefDialog) refPlan {
 func refFields(d *app.RefDialog, repo func() *app.Repo, nameErr func() string, submit func()) {
 	in := d.Inputs()
 	input := func(p *string) *wui.TextInputElement {
-		return dlgInput(wui.TextInput(bound(func() *string { return p }, nil)).OnSubmit(submit))
+		return textField(bound(func() *string { return p }, nil)).OnSubmit(submit)
 	}
 	// name 是填分支、标签、远程名字的框：只用 ASCII，开着中文输入法时也从英文模式起（离开框还原）
 	name := func(p *string) *wui.TextInputElement { return input(p).Keyboard(wui.KeyboardASCII) }

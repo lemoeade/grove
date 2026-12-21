@@ -145,7 +145,7 @@ func lspStatus(proc *app.Process, actApp execActs, actLSP langclient.Mod, fit *w
 			// 转圈、圆点总占着一个小图标的位置（没有时空着）：进度来来去去，名字和左边几项不跳
 			wui.Row().Style(style.Width(iconInline), style.Height(iconInline), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 				wui.Show(func() bool { return it.Get().spin }, func() {
-					wui.Spinner().Style(style.Width(iconInline), style.Height(iconInline))
+					spinner(iconInline)
 				}, func() {
 					wui.Show(func() bool { return it.Get().failed }, func() {
 						wui.Box().Style(style.Width(lspDotD), style.Height(lspDotD), style.Radius(lspDotD/2), style.Background(style.Palette.Warning), style.NoShrink(true))

@@ -97,7 +97,7 @@ func (k keysPane) page() {
 	items := k.items(func() string { return strings.ToLower(strings.TrimSpace(k.v.query.Get())) })
 	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 28, 0), s.Gap(10)).Children(func() {
 		wui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			filterBox(k.v.query, i18n.T("搜索快捷键"), i18n.T("命令、id 或键（⇧⌘P、cmd+shift+p）"))
+			searchBox(k.v.query, i18n.T("搜索快捷键"), i18n.T("命令、id 或键（⇧⌘P、cmd+shift+p）"))
 			menuButton(iconButton(iconMore, i18n.T("更多"), func() {}), k.menu)
 		})
 		remake(func() string { return strings.Join(k.act.Keys().Errors(), "\n") }, func(errs string) {

@@ -240,6 +240,41 @@ func softFills(t *wui.Theme) (f struct{ hover, inactive, active s.Color }) {
 	return f
 }
 
+// plainRow 是不在列表里的一行（打开的编辑器、最近搜索、工作树的终端）的样子，和 listLook 画的列表行一样：同一种圆角、
+// 悬停的底，cur 为真（它是"当前"的那个；nil 是从不）时是选中的底——Grove 风格是活动选中的淡底，VS Code 风格是中性的灰，
+// 设置里关掉淡底（solid）时是实心的强调色。Grove 风格左边那道竖条由调的人用 rowBar 画。
+func plainRow(cur func() bool, solid bool) s.Attr {
+	t := theme()
+	f := softFills(t)
+	over, chosen := f.hover, f.active
+	switch {
+	case solid:
+		over, chosen = t.SurfaceHover, t.Accent
+	case vscode():
+		chosen = f.inactive
+	}
+	base := s.Of(s.Radius(sideRowRadius()), s.Align(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true))
+	if cur == nil {
+		return s.Of(base, s.Hover(s.Background(over)))
+	}
+	return s.Of(base, s.Dynamic(func() s.Attr {
+		if cur() {
+			return s.Background(chosen)
+		}
+		return s.Hover(s.Background(over))
+	}))
+}
+
+// rowBar 是 plainRow 的当前行左边那道强调色竖条；只有 Grove 风格的淡底有。
+func rowBar(cur func() bool, solid bool) {
+	if solid || vscode() {
+		return
+	}
+	wui.Show(cur, func() {
+		wui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(softBarInset), s.Bottom(softBarInset), s.Width(softBarW), s.Radius(pillRadius), s.Background(theme().Accent))
+	})
+}
+
 // softBarInset 是淡底选中行左边竖条上下离行边的距离；softBarW 是竖条的宽。
 const (
 	softBarInset = 4

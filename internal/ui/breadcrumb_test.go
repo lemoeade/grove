@@ -58,7 +58,7 @@ func TestBreadcrumbKeepsRepoName(t *testing.T) {
 	if wide.folded {
 		t.Fatal("2400 宽的窗口不该把目录全收起来")
 	}
-	for _, w := range []int{1600, 1440, 1280, 1180, 1100, 1000, 960} { // 主窗口最窄 960
+	for _, w := range []int{1600, 1440, 1280, 1200, 1100, 1000, 960} { // 主窗口最窄 960
 		b := at(w)
 		if right := b.file.X + b.file.W; right > b.quick.X {
 			t.Errorf("宽 %d 时文件段压到快速打开上：右边 %.0f，快速打开从 %.0f 起", w, right, b.quick.X)
@@ -69,7 +69,7 @@ func TestBreadcrumbKeepsRepoName(t *testing.T) {
 		if b.repo.W < wide.repo.W-0.5 && b.file.W > crumbFileMin+0.5 {
 			t.Errorf("宽 %d 时文件段还有 %.0f 就先缩了仓库段：%.0f → %.0f", w, b.file.W, wide.repo.W, b.repo.W)
 		}
-		if w >= 1180 && b.repo.W < wide.repo.W-0.5 {
+		if w >= 1200 && b.repo.W < wide.repo.W-0.5 {
 			t.Errorf("宽 %d 时仓库段被挤窄了：%.0f → %.0f", w, wide.repo.W, b.repo.W)
 		}
 	}

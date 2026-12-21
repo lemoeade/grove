@@ -78,10 +78,10 @@ func aboutBuild(hooks app.MainHooks, show func(path string)) {
 		aboutRow(i18n.T("日志"), cmp.Or(hooks.LogDir, "—"))
 	})
 	wui.Row().Style(s.Gap(8), s.Margin(8, 0, 0, 0)).Children(func() {
-		wui.Button(i18n.T("打开日志目录")).Disabled(hooks.LogDir == "").
+		pushButton(i18n.T("打开日志目录"), btnPlain).Disabled(hooks.LogDir == "").
 			Tooltip(i18n.T("崩溃日志（crash-….log）和错误日志（workbench.log）在这里")).OnClick(func() { show(hooks.LogDir) })
 		if hooks.LastCrash != "" {
-			wui.Button(i18n.T("上次的崩溃日志")).Tooltip(filepath.Base(hooks.LastCrash)).OnClick(func() { show(hooks.LastCrash) })
+			pushButton(i18n.T("上次的崩溃日志"), btnPlain).Tooltip(filepath.Base(hooks.LastCrash)).OnClick(func() { show(hooks.LastCrash) })
 		}
 	})
 }
@@ -97,7 +97,7 @@ func aboutLicenses(licenses string, show func(path string)) {
 			})
 		}
 	})
-	wui.Button(i18n.T("查看许可证全文")).Style(s.Margin(8, 0, 0, 0)).Disabled(licenses == "").OnClick(func() { show(licenses) })
+	pushButton(i18n.T("查看许可证全文"), btnPlain).Style(s.Margin(8, 0, 0, 0)).Disabled(licenses == "").OnClick(func() { show(licenses) })
 }
 
 // aboutRow 是关于窗口里一行"名字　值"。

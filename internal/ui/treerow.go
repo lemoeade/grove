@@ -356,7 +356,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			wui.Spacer()
 			switch {
 			case v.busy:
-				wui.Spinner()
+				spinner(iconRow)
 			case v.err != "":
 				pill("!", th.Danger, on).Tooltip(v.err)
 			case v.count > 0:
@@ -391,7 +391,7 @@ func (t *fileTree) editRow(depth int, on func() bool) {
 					fileGlyphSize(set, name, on, false, iconTool)
 				}
 			})
-			in := skipHeldReturn(wui.TextInput(bound(e.Input, t.tree.EditChanged)).Placeholder(e.Placeholder()))
+			in := rowField(bound(e.Input, t.tree.EditChanged)).Placeholder(e.Placeholder())
 			in.Label(e.Label()).AutoFocus().Style(style.FontSize(sideFont()), style.TextColor(th.Text), style.Grow(1), style.MinWidth(0), style.Dynamic(func() style.Attr {
 				if failed.Get() != "" {
 					return style.BorderColor(th.Danger)

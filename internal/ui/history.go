@@ -96,7 +96,7 @@ func (p histPage) histHeader() {
 			}
 			r := p.wsp.Current()
 			return r != nil && app.HistOf(r).Loading
-		}, func() { wui.Spinner() })
+		}, func() { spinner(iconRow) })
 		ws := wsOf(p.win, p.wsp)
 		histToggle(iconSearch, i18n.T("搜索历史"), i18n.T("在历史里找提交信息、作者或哈希"), func() bool { return ws.histFind || p.wsp.Hist.Query != "" }, func(on bool) {
 			if !on {
@@ -209,8 +209,8 @@ func (p histPage) closeHistSearch() {
 func (p histPage) histSearch() {
 	when(func() bool { return wsOf(p.win, p.wsp).histFind || p.wsp.HistState().Query != "" }, func() {
 		wui.Row().Style(style.Padding(6, 8, 2, 8), style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-			f := wui.SearchField(bound(p.app.HistQueryInput, p.hist.HistQueryChanged)).Placeholder(i18n.T("提交信息、作者或哈希")).OnSubmit(p.hist.ReloadHistories)
-			f.Label(i18n.T("搜索提交")).Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交")).Style(style.FontSize(noteFont), style.Grow(1), style.MinWidth(0))
+			f := searchBox(bound(p.app.HistQueryInput, p.hist.HistQueryChanged), i18n.T("搜索提交"), i18n.T("提交信息、作者或哈希")).OnSubmit(p.hist.ReloadHistories)
+			f.Tooltip(i18n.T("在历史里找提交信息或作者里有这些字的提交，或哈希以它开头的提交"))
 			takeFocus(f.Element, func() bool { return p.focus.TakeFocus(app.FocusHistory) })
 			wui.Icon(iconQuestion).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true)).Tooltip(histSyntaxTip())
 		}).OnShortcut(0, wui.KeyEscape, func() { p.closeHistSearch() })

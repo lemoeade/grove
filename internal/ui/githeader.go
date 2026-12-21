@@ -52,7 +52,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 	ctxMenu(el, func(m menu) {
 		p.menus.repoMenu(m, r, false)
 	})
-	row := wui.Row().Style(s.Height(34), s.Padding(0, 4, 0, 2), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer),
+	row := wui.Row().Style(s.Height(34), s.Padding(0, 4, 0, 6), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), // 箭头和文件树的仓库行对齐
 		s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border.Alpha(0.6)), s.Background(func() s.Color {
 			if vibrancy.Get() { // 贴在顶上，要不透明的底挡住滚上来的行：不通透时和窗口同色（柔和底再画上同一片色斑），开着材质时是一条浅色带
 				return t.Surface
@@ -151,7 +151,7 @@ func headStatus(r *app.Repo, open func() bool) {
 	}, func(st status) {
 		switch {
 		case st.reading:
-			wui.Spinner()
+			spinner(iconRow)
 		case st.err != "":
 			pill("!", t.Danger, nil).Tooltip(st.err)
 		case st.plain:
@@ -213,7 +213,7 @@ func syncButton(ic *wui.SVG, label string, tip func() string, off, busy func() b
 			fn()
 		}
 	}).Children(func() {
-		wui.Show(busy, func() { wui.Spinner().Style(s.Width(iconInline), s.Height(iconInline)) }, func() { wui.Icon(ic).Style(s.FontSize(iconRow)) })
+		wui.Show(busy, func() { spinner(iconInline) }, func() { wui.Icon(ic).Style(s.FontSize(iconRow)) })
 	})
 }
 
@@ -223,7 +223,7 @@ func (p *gitPanel) ongoingRow(r *app.Repo) {
 	t := theme()
 	const indent = iconRow + 6
 	sub := s.Of(s.FontSize(noteFont), s.TextColor(t.TextMuted))
-	wui.Column().Style(s.Padding(6, 10), s.Gap(4), s.Background(t.Warning.Alpha(0.12)), s.BorderWidth(1, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
+	wui.Column().Style(barLook(barWarn, false), s.PaddingY(6), s.Gap(4), s.Align(s.Stretch), s.BorderWidth(1, 0, 1, 0)).Children(func() {
 		wui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(t.Warning))
 			wui.Text(read(func() string { return app.OngoingTitle(r) })).Style(s.FontSize(sideFont()), s.FontWeight(600), oneLine(), s.Grow(1))
@@ -261,39 +261,4 @@ func (p *gitPanel) ongoingButtons(r *app.Repo, op git.Ongoing) {
 		bannerButton(i18n.T("跳过"), i18n.Tf("跳过停在的这个提交（git %s，会先问）", strings.Join(args, " ")), nil, false, func() { p.ops.SkipOngoing(r) })
 	}
 	bannerButton(i18n.T("放弃"), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")), nil, false, func() { p.ops.AbortOngoing(r) })
-}
-
-// bannerButton 是合并 / 变基横幅里的小文字按钮（高 22）：primary 是强调色底（继续），其余是一层淡底；
-// why（nil 是总能点）不空时灰着、点了没用，提示里写原因、不写 tip。
-func bannerButton(label, tip string, why func() string, primary bool, fn func()) wui.Element {
-	t := theme()
-	if why == nil {
-		why = func() string { return "" }
-	}
-	no := read(why)
-	b := wui.ButtonBase().Label(label).Style(s.Height(22), s.Padding(0, 10), s.Radius(ctlRadius), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), s.Dynamic(func() s.Attr {
-		switch {
-		case no.Get() != "":
-			return s.Of(s.TextColor(t.TextMuted.Alpha(0.7)), s.Background(toolFill(t, 0.05)))
-		case primary:
-			return s.Of(s.Cursor(s.CursorPointer), s.TextColor(t.AccentText), s.Background(t.Accent), s.Hover(s.Background(t.Accent.Alpha(0.88))))
-		}
-		return s.Of(s.Cursor(s.CursorPointer), s.TextColor(t.Text), s.Background(toolFill(t, 0.07)), s.Hover(s.Background(toolFill(t, 0.12))))
-	}))
-	tooltip(b, func() string {
-		switch w := no.Get(); {
-		case w != "":
-			return withWhy(label, w)
-		case tip != "":
-			return label + "\n" + tip
-		}
-		return label
-	})
-	return b.OnClick(func() {
-		if why() == "" {
-			fn()
-		}
-	}).Children(func() {
-		wui.Text(label).Style(s.FontSize(noteFont), s.FontWeight(500), s.SingleLine(true))
-	})
 }

@@ -28,7 +28,7 @@ func queueButton(net *app.NetJobs, act app.OpsMod, r *app.Repo) {
 		return tip + i18n.T("点开可以取消")
 	})).Style(s.Height(20), s.Padding(0, 4), s.Gap(4), s.Radius(ctlRadius), s.Align(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true), s.Hover(s.Background(toolFill(theme(), 0.06))))
 	b.Children(func() {
-		wui.Spinner().Style(s.Width(13), s.Height(13))
+		spinner(iconRow)
 		wui.Show(func() bool { return waiting.Get() > 0 }, func() {
 			wui.Text(func() string { return i18n.Tf("排队 %d", waiting.Get()) }).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Margin(0, 0, textNudge, 0))
 		})
@@ -73,7 +73,7 @@ func batchStatus(stopBatch func(), batch func() *app.Batch) {
 		return ""
 	}
 	wui.Row().Style(s.Gap(5), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		wui.Spinner().Style(s.Width(11), s.Height(11))
+		spinner(iconInline)
 		wui.Text(read(func() string {
 			b := batch()
 			if b == nil {

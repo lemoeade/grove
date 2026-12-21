@@ -105,29 +105,23 @@ func searchSummary(actSearch app.SearchMod) {
 				return s.Palette.TextMuted
 			})).Tooltip(text)
 			has(func(v summary) bool { return v.more }, func() {
-				summaryLink(i18n.Tf("再读 %d", app.MoreStep), i18n.Tf("再多搜 %d 处（最多 %d 处）", app.MoreStep, search.MaxLimit)).OnClick(actSearch.SearchMore)
+				textButton(i18n.Tf("再读 %d", app.MoreStep), i18n.Tf("再多搜 %d 处（最多 %d 处）", app.MoreStep, search.MaxLimit), actSearch.SearchMore)
 			})
 			has(func(v summary) bool { return v.max }, func() {
 				wui.Text(i18n.T("最多 50 000 处")).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 			})
 			has(func(v summary) bool { return v.done }, func() {
-				summaryLink(i18n.T("重新搜索"), i18n.T("按同样的条件再搜一遍：结果里的文件改了会自己跟着变，新配上的文件要重新搜")).OnClick(actSearch.Research)
+				textButton(i18n.T("重新搜索"), i18n.T("按同样的条件再搜一遍：结果里的文件改了会自己跟着变，新配上的文件要重新搜"), actSearch.Research)
 			})
 			has(func(v summary) bool { return v.undo != "" }, func() {
-				summaryLink(func() string { return sum.Get().undo }, func() string { return sum.Get().undoTip }).OnClick(actSearch.UndoReplace)
+				textButton(func() string { return sum.Get().undo }, func() string { return sum.Get().undoTip }, actSearch.UndoReplace)
 			})
-			has(func(v summary) bool { return v.running }, func() { wui.Spinner() })
+			has(func(v summary) bool { return v.running }, func() { spinner(iconRow) })
 			has(func(v summary) bool { return v.rows }, func() {
 				rowButton(iconSearchDoc, i18n.T("在编辑器里打开"), app.Tip(i18n.T("在编辑器里打开：整页的纯文本，每处带上下文（⌥回车）"), "search.openInEditor"), actSearch.OpenSearchEditor)
 			})
 		})
 	})
-}
-
-// summaryLink 是链接样子的小按钮（摘要那一行后面的"再读 5000""重新搜索"，最近搜索的"清除"）：次级色，悬停正文色。
-func summaryLink[L, T wui.StringValue](text L, tip T) wui.Element {
-	return wui.Text(text).Style(s.FontSize(noteFont), s.FontWeight(500), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true), s.Cursor(s.CursorPointer),
-		s.Hover(s.TextColor(s.Palette.Text))).Label(text).Tooltip(tip)
 }
 
 // searchInputs 是搜索页顶上的搜索框（左边是展开替换的箭头）、替换框、范围胶囊、开关和包含 / 排除。
@@ -172,7 +166,7 @@ func searchGlobs(actSearch app.SearchMod) {
 		{func() *string { return actSearch.SearchInputs().Include }, i18n.T("包含的文件"), i18n.T("包含，如 *.go, docs/")},
 		{func() *string { return actSearch.SearchInputs().Exclude }, i18n.T("排除的文件"), i18n.T("排除，如 *_test.go, vendor/")},
 	} {
-		wui.TextInput(bound(g.v, actSearch.SearchChanged)).Placeholder(g.place).OnSubmit(actSearch.SearchNow).Label(g.label).
+		textField(bound(g.v, actSearch.SearchChanged)).Placeholder(g.place).OnSubmit(actSearch.SearchNow).Label(g.label).
 			Tooltip(i18n.T("逗号分开；不带 / 的比文件名或任一级目录名，带 / 的比路径；支持 * ** ? {a,b}")).Style(s.FontSize(noteFont))
 	}
 	for _, o := range []struct {
@@ -212,7 +206,7 @@ func queryField(win *app.Window, actSearch app.SearchMod, actWin app.WinMod, res
 	growField{
 		text: text, label: i18n.T("搜索文字"),
 		tip:  app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search"),
-		line: func() *wui.TextInputElement { return filterBox(text, i18n.T("搜索文字"), i18n.T("搜索")) },
+		line: func() *wui.TextInputElement { return searchBox(text, i18n.T("搜索文字"), i18n.T("搜索")) },
 		keys: func(k wui.TextKey) bool {
 			switch {
 			case k.Mods != 0:
@@ -233,13 +227,6 @@ func queryField(win *app.Window, actSearch app.SearchMod, actWin app.WinMod, res
 		enter: actSearch.SearchSubmitted, altEnter: actSearch.SearchToEditor,
 		take: func() bool { return actWin.TakeFocus(app.FocusSearch) },
 	}.build()
-}
-
-// filterBox 是单行的搜索框（搜索页、设置窗口里的）：左边放大镜，有字时右边有清空按钮，Esc 也是清空，清空后焦点留在框里。撑满给它的宽度。
-func filterBox(text *wui.Signal[string], label, placeholder string) *wui.TextInputElement {
-	f := wui.SearchField(text).Placeholder(placeholder)
-	f.Label(label).Style(s.FontSize(noteFont), s.Grow(1), s.MinWidth(0))
-	return f
 }
 
 // growField 是平时一行的输入框：⇧⏎ 在光标处换行，有了换行就换成多行的框（等宽，最多 4 行；⏎ 还是提交、⇧⏎ 换行），
@@ -278,7 +265,7 @@ func (g growField) build() {
 		}
 	}
 	wui.Show(multi, func() {
-		f := wui.TextArea(g.text).Lines(1, 4).OnTextKey(func(k wui.TextKey) bool {
+		f := textArea(g.text).Lines(1, 4).OnTextKey(func(k wui.TextKey) bool {
 			if k.Key == wui.KeyEnter && k.Mods == 0 {
 				g.enter()
 				return true
@@ -323,7 +310,7 @@ func replaceField(actSearch app.SearchMod, actWin app.WinMod) {
 		growField{
 			text: text, label: i18n.T("替换为"), tip: i18n.T("空着就是删掉；⇧回车换行；开着的文件改编辑器里的，没开的直接写盘"),
 			line: func() *wui.TextInputElement {
-				f := wui.TextInput(text).Placeholder(func() string {
+				f := textField(text).Placeholder(func() string {
 					if regexp.Get() {
 						return i18n.T("替换为…（$1 是第一个括号）")
 					}
@@ -399,10 +386,10 @@ func searchTail(e workspace.SearchEntry) string {
 func recentSearches(shared *workspace.Shared, act app.SearchMod) {
 	wui.Row().Style(s.Padding(4, 12, 4, 12), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		wui.Text(i18n.T("最近搜索")).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1))
-		summaryLink(i18n.T("清除"), i18n.T("清除最近搜索")).Label(i18n.T("清除最近搜索")).OnClick(act.ClearSearches)
+		textButton(i18n.T("清除"), i18n.T("清除最近搜索"), act.ClearSearches).Label(i18n.T("清除最近搜索"))
 	})
 	at := func(e workspace.SearchEntry) int { return slices.Index(shared.SearchHistory, e) } // 每条都不一样（noteSearch 去重）
-	wui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 4, 4, 4)).Children(func() {
+	wui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, sidePadX(), 4, sidePadX())).Children(func() {
 		wui.For(readList(func() []workspace.SearchEntry { return shared.SearchHistory }), func(e workspace.SearchEntry) workspace.SearchEntry { return e }, func(e workspace.SearchEntry) {
 			recentRow(e, func() { act.UseSearch(at(e)) }, func() { act.ForgetSearch(at(e)) })
 		})
@@ -417,7 +404,7 @@ func recentRow(e workspace.SearchEntry, use, forget func()) {
 		label += "  " + tail
 	}
 	hover := wui.NewSignal(false)
-	wui.Row().Style(s.Height(24), s.Padding(0, 4, 0, 8), s.Gap(6), s.Radius(ctlRadius), s.Align(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true), s.Hover(s.Background(toolFill(theme(), 0.06)))).
+	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH()), s.Padding(0, 4, 0, 8), s.Gap(6)).
 		Label(i18n.Tf("最近搜索 %s", label)).Tooltip(label).OnHover(hover.Set).OnClick(use).Children(func() {
 		wui.Icon(iconHistory).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		wui.Text(q).Style(s.Font(mono()), s.FontSize(noteFont), oneLine(), s.NoShrink(true), s.MaxWidth(320))
@@ -576,7 +563,7 @@ func (sr searchRow) build(lk *listLook, it searchItem, r wui.ListRow) {
 func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool]) {
 	t, m := theme(), it.m
 	muted := mutedText(on)
-	wui.Row().Style(s.Height(24), s.Padding(0, 4, 0, 4), s.Gap(5), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 4, 0, 4), s.Gap(5), s.Align(s.Center)).Children(func() {
 		foldArrow(iconRow, func() bool { return it.Open }).Style(muted)
 		fileGlyph(sr.set, m.Path, on)
 		wui.Text(path.Base(m.Path)).Style(s.FontSize(sideFont()), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
@@ -614,7 +601,7 @@ func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]
 		}
 		return sr.st.Preview(it.Match)
 	})
-	wui.Row().Style(s.Height(22), s.Padding(0, 4, 0, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 4, 0, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
 		wui.Text(strconv.Itoa(it.m.Line+1)).Style(s.Font(mono()), s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		wui.Spans(func() []wui.Span {
 			if !sr.replacing.Get() {

@@ -83,10 +83,10 @@ func subDiff(addSubmoduleRepo func(r *app.Repo, p string), repoOf func(d *docs.D
 		}
 		p := d.Change.Path
 		wui.Row().Style(style.Gap(8), style.Padding(6, 0, 0, 0)).Children(func() {
-			wui.Button(i18n.T("添加为仓库…")).Style(style.FontSize(noteFont)).Tooltip(i18n.T("把子模块添加为工作区里的仓库，和别的仓库一起看")).OnClick(func() {
+			pushButton(i18n.T("添加为仓库…"), btnPlain).Tooltip(i18n.T("把子模块添加为工作区里的仓库，和别的仓库一起看")).OnClick(func() {
 				addSubmoduleRepo(r, p)
 			})
-			wui.Button(i18n.T("在新窗口中打开子模块")).Style(style.FontSize(noteFont)).Tooltip(i18n.T("在新窗口里把子模块当工作区打开")).OnClick(func() {
+			pushButton(i18n.T("在新窗口中打开子模块"), btnPlain).Tooltip(i18n.T("在新窗口里把子模块当工作区打开")).OnClick(func() {
 				submoduleWindow(r, p)
 			})
 		})

@@ -36,7 +36,7 @@ func (p *gitPanel) worktreesHeader(el wui.Element, r *app.Repo) {
 				wtMarkBox(v.st)
 			}
 		})
-		when(func() bool { return r.Wt.Loading }, func() { wui.Spinner() })
+		when(func() bool { return r.Wt.Loading }, func() { spinner(iconRow) })
 		squareButton(iconPlus, i18n.T("新建工作树…"), app.Tip(i18n.T("新建工作树…（git worktree add）"), "git.newWorktree"),
 			toolSize, iconRow, func() bool { return r.Err != nil || !r.Loaded }, func() { p.wt.NewWorktree(r) })
 		more := wui.ButtonBase().Style(toolStyle(false), s.Width(toolSize), s.Height(toolSize)).Label(i18n.T("工作树操作")).Tooltip(i18n.T("更多工作树操作")).Children(func() {
@@ -65,12 +65,13 @@ func (p *gitPanel) worktreesMenu(m menu, r *app.Repo) {
 	m.Item(label).Do(func() { p.git.ToggleWorktrees(r) })
 }
 
-// worktreeRow 是一个工作树（高 28，一个词都不写）：状态符号（16 的格子，wtMark）、名字、右边一个灰色的小数字
+// worktreeRow 是一个工作树（高 sideHeadH，一个词都不写）：状态符号（16 的格子，wtMark）、名字、右边一个灰色的小数字
 // （等了 / 跑了多久、↑N、改动数徽标、↑N ↓M）；分支、路径、主 / 已打开 / 已锁定写在悬停提示里，已打开、已锁定另有小图标。
 // 已合并的整行半透明。指针在上面（或列表有键盘时选中它）右边出 22 见方的按钮：终端（有 agent 的终端）、
 // 审查（可合并、有改动）、移除工作树（已合并）。单击选中并展开，双击在工作区中打开，右键是锁定 / 移除之类。
 func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	t, on, hot := theme(), p.lk.on(row), rowHot(p.lk, row)
+	f := softFills(t)
 	st := read(func() app.WtState { return app.WtStateOf(p.git.WtAgent(r, w).State, w, r.Wt.Info[w.Path]) })
 	row.Element().OnClick(func() { // 点已经选着的那行：展开着就收起、收着就展开（点别的行是列表去选中、展开）
 		if !p.press.chose && !w.Main {
@@ -80,14 +81,17 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	ctxMenu(row.Element(), func(m menu) { p.menus.worktreeMenu(m, r, w) })
 	expanded := read(func() bool { return p.git.WtExpanded(r, w) && !w.Main })
 	viewed := read(func() bool { return app.HistOf(r).At.Path == w.Path }) // 右栏在看它的分支历史
-	wui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 26), s.Gap(6), s.Align(s.Center), s.Radius(ctlRadius), s.Dynamic(func() s.Attr {
+	wui.Row().Style(s.Height(sideHeadH()), s.Padding(0, 6, 0, 26), s.Gap(6), s.Align(s.Center), s.Radius(sideRowRadius()), s.Dynamic(func() s.Attr {
 		var a s.Attr
 		switch {
 		case on != nil && on():
-		case expanded.Get(): // 展开着：强调色 20% 的底加左边 3px 的竖条
-			a = s.Of(s.Background(t.Accent.Alpha(0.2)), s.BorderWidth(0, 0, 0, 3), s.BorderColor(t.Accent))
+		case expanded.Get(): // 展开着：和活动选中一样的底，Grove 风格加左边的竖条
+			a = s.Background(f.active)
+			if !vscode() {
+				a = s.Of(s.Background(f.active), s.BorderWidth(0, 0, 0, softBarW), s.BorderColor(t.Accent))
+			}
 		case viewed.Get():
-			a = s.Background(t.Accent.Alpha(0.12))
+			a = s.Background(f.inactive)
 		}
 		if st.Get() == app.WtMerged {
 			a = s.Of(a, s.Opacity(0.5))
@@ -325,7 +329,7 @@ func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.Worktre
 			OnChange(act(func() { actWt.WtSetNewBranch(mode.Peek() == 0) }))
 		when(func() bool { return d.NewBranch }, func() { wtNewBranchFields(actWt, d, r, submit) }, func() { wtOldBranchField(actWt, in.Existing, r) })
 		dlgField(i18n.T("目录"), read(func() string { return wtDirErr(actWt, d.Dir) }), func() {
-			dlgInput(wui.TextInput(bound(func() *string { return in.Dir }, actWt.WtDirEdited)).OnSubmit(submit)).Label(i18n.T("目录"))
+			textField(bound(func() *string { return in.Dir }, actWt.WtDirEdited)).OnSubmit(submit).Label(i18n.T("目录"))
 		})
 		wui.Checkbox(bound(func() *bool { return in.OpenAfter }, nil), i18n.T("建好后在工作区中打开")).Style(s.FontSize(noteFont))
 		when(actWt.WtCanCreate, func() { dlgCommand(read(func() string { return newWorktreeCmd(d) })) })
@@ -339,7 +343,7 @@ func newWorktreeDlg(actWt app.WtMod, o dialogOpts, cancel func(), d *app.Worktre
 func wtNewBranchFields(actWt app.WtMod, d *app.WorktreeDialog, r *app.Repo, submit func()) {
 	dlgField(i18n.T("分支名"), "", func() {
 		name := bound(func() *string { return d.Inputs().Name }, actWt.WtDirFollow)
-		dlgInput(wui.TextInput(name).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("如 wt/fix-io")).OnSubmit(submit)).Label(i18n.T("分支名")).AutoFocus()
+		textField(name).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("如 wt/fix-io")).OnSubmit(submit).Label(i18n.T("分支名")).AutoFocus()
 	})
 	head := i18n.Tf("当前 HEAD（%s）", r.Status.Branch)
 	opts := []string{head}
@@ -353,13 +357,13 @@ func wtNewBranchFields(actWt app.WtMod, d *app.WorktreeDialog, r *app.Repo, subm
 		from.Set(d.Base)
 	}
 	dlgField(i18n.T("起点"), "", func() {
-		dlgSelect(from, opts, i18n.T("起点"), func() {
+		selectBox(from, func() []string { return opts }, nil).Label(i18n.T("起点")).OnChange(act(func() {
 			base := from.Peek()
 			if base == head {
 				base = ""
 			}
 			actWt.WtSetBase(base)
-		})
+		}))
 	})
 }
 
@@ -371,16 +375,8 @@ func wtOldBranchField(actWt app.WtMod, existing *string, r *app.Repo) {
 			wui.Text(i18n.T("没有空着的本地分支：都在别的工作树里检出了")).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted))
 			return
 		}
-		dlgSelect(bound(func() *string { return existing }, actWt.WtDirFollow), free, i18n.T("分支"), nil)
+		selectBox(bound(func() *string { return existing }, actWt.WtDirFollow), func() []string { return free }, nil).Label(i18n.T("分支"))
 	})
-}
-
-// dlgSelect 是对话框里的下拉；changed（可以没有）在用户换了一项后跑。
-func dlgSelect(sel *wui.Signal[string], opts []string, label string, changed func()) {
-	el := wui.Select(sel, opts).Label(label).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Text))
-	if changed != nil {
-		el.OnChange(act(changed))
-	}
 }
 
 // wtDirErr 是目录框下面的红字。
@@ -414,7 +410,7 @@ func lockWorktreeDlg(lock func(), o dialogOpts, cancel func(), d *app.WorktreeDi
 	o.Note = i18n.T("锁着的工作树清理时不会被清掉（比如它在拔掉的 U 盘上），移除时要多确认一次。")
 	dialogFrame(o, cancel, func() {
 		reason := bound(func() *string { return d.Inputs().Reason }, nil)
-		dlgInput(wui.TextInput(reason).Placeholder(i18n.T("原因（可不填）")).OnSubmit(lock)).Label(i18n.T("锁定的原因")).AutoFocus()
+		textField(reason).Placeholder(i18n.T("原因（可不填）")).OnSubmit(lock).Label(i18n.T("锁定的原因")).AutoFocus()
 	}, func() {
 		dlgButton(i18n.T("取消"), btnPlain, nil, false, cancel)
 		dlgButton(i18n.T("锁定"), btnPrimary, nil, false, lock)

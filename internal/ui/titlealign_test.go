@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"math"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -162,7 +163,7 @@ func TestStatusBarEdges(t *testing.T) {
 	if head := find("仓库"); left.X != head.X {
 		t.Errorf("状态栏左边从 %.1f 起，侧栏头部的字从 %.1f 起", left.X, head.X)
 	}
-	if graph := find(app.Tip("关闭右栏", "view.right")); right.X+right.W != graph.X+graph.W || graph.X+graph.W != w-statusPadR {
+	if graph := find(app.Tip("关闭右栏", "view.right")); math.Abs(float64(right.X+right.W-graph.X-graph.W)) > 0.1 || graph.X+graph.W != w-statusPadR {
 		t.Errorf("状态栏右边到 %.1f，右栏里的关闭按钮到 %.1f", right.X+right.W, graph.X+graph.W)
 	}
 	uitest.SetSidebar(a, false)

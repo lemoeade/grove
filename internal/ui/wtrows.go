@@ -130,7 +130,7 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 			line := s.Of(s.FontSize(noteFont), oneLine(), s.Shrink(1))
 			switch {
 			case v.loading:
-				wui.Spinner()
+				spinner(iconRow)
 				return
 			case v.err != "":
 				wui.Text(v.err).Style(line, s.TextColor(t.Danger))
@@ -164,7 +164,7 @@ func wtReviewTip() string {
 	return i18n.T("审查：在主区看它比主分支多出的改动（main...分支，加上没提交的）")
 }
 
-// wtFileRow 是展开的工作树比主分支多出的一个文件（高 26）：状态徽标、文件名、灰色的目录、+/− 计数；
+// wtFileRow 是展开的工作树比主分支多出的一个文件：状态徽标、文件名、灰色的目录、+/− 计数；
 // 有没提交改动的最左边一个小点（别的行留着那个位置，图标对得齐）。选中开它的 Diff。
 func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 	dirty := ch.Work != ""
@@ -172,7 +172,7 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 	if dirty {
 		tip += "\n" + i18n.T("有没提交的改动")
 	}
-	wui.Row().Style(s.Height(26), s.Padding(0, 8, 0, 34), s.Gap(8), s.Align(s.Center)).Tooltip(tip).Children(func() { // 34 + 点 6 + 间隔 8 = 48
+	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 8, 0, 34), s.Gap(8), s.Align(s.Center)).Tooltip(tip).Children(func() { // 34 + 点 6 + 间隔 8 = 48
 		dot := wui.Box().Style(s.Width(6), s.Height(6), s.Radius(pillRadius), s.NoShrink(true))
 		if dirty {
 			t := theme()
@@ -190,7 +190,7 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 // wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名，做完了（空闲）是绿勾，加多久以前；点它跳到那个终端。
 func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 	t := theme()
-	wui.Row().Style(s.Height(26), s.Padding(0, 8, 0, 48), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Radius(ctlRadius), s.Hover(s.Background(toolFill(t, 0.06)))).
+	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH()), s.Padding(0, 8, 0, 48), s.Gap(6)).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端")).OnClick(func() {
 		if ag := p.git.WtAgent(r, w); ag.Pane != nil {
 			p.term.GoToPane(ag.Repo, ag.Tab, ag.Pane)

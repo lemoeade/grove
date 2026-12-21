@@ -185,7 +185,7 @@ func rebaseMsg(p *docs.RebasePlan, hash string, x docs.RebaseAction, st *wui.Mem
 		}
 		return &gone
 	}, p.Defaults) // 改了这一条，后面 squash 的默认信息要跟着变
-	ta := wui.TextArea(text).Lines(2, 8).Placeholder(i18n.T("提交信息")).ReadOnly(locked)
+	ta := textArea(text).Lines(2, 8).Placeholder(i18n.T("提交信息")).ReadOnly(locked)
 	ta.Label(func() string { return i18n.Tf(label, st.Get().i+1) }).Style(s.Font(mono()), s.FontSize(noteFont), s.Margin(0, 0, 0, 28))
 }
 
@@ -213,16 +213,11 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, p *docs.RebasePl
 		if n.text == "" {
 			return
 		}
-		t := theme()
-		bg := bannerFill(t)
+		tone := barNote
 		if n.warn {
-			bg = t.Warning.Alpha(0.1)
+			tone = barWarn
 		}
-		wui.Row().Style(s.Padding(5, 10), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.Background(bg),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
-			wui.Icon(iconRebase).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted))
-			wui.Text(n.text).Style(s.FontSize(noteFont), oneLine(), s.Grow(1)).Tooltip(n.text)
-		})
+		noticeBar(tone, iconRebase, n.text, nil)
 	})
 }
 

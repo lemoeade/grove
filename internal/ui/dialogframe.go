@@ -165,70 +165,10 @@ func dlgHint(parts ...string) {
 	})
 }
 
-// btnKind 是对话框按钮的样子：普通（描边）、主（强调色）、危险（红）。
-type btnKind int
-
-const (
-	btnPlain btnKind = iota
-	btnPrimary
-	btnDanger
-)
-
-// dlgButton 是对话框底部的按钮，三种一样高（26）、一样的圆角和字号；disabled（nil 是从不）为真时变淡、点不了。
-// mygo 的 Button / PrimaryButton 没有红的，覆上底色后它的悬停就不变色了，所以三种都自己画（ButtonBase，同标题栏的按钮）。
-// focus 的那个是 ⏎ 的默认按钮（确认框里主按钮拿着焦点，Tab 能换到取消）。
-func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn func()) wui.Element {
-	t := theme()
-	b := wui.ButtonBase().Label(label).Style(style.Height(26), style.Padding(0, 12), style.Radius(ctlRadius), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
-	base, fg := style.Palette.Surface, style.Palette.Text
-	hover, press := toolFill(t, 0.06).Over(base), toolFill(t, 0.12).Over(base) // 同图标按钮的悬停 / 按下，盖在不透明的底上
-	switch k {
-	case btnPrimary:
-		base, hover, press, fg = style.Palette.Accent, style.Palette.AccentHover, style.Palette.AccentPressed, style.Palette.AccentText
-	case btnDanger:
-		black := style.RGBA(0, 0, 0, 1)
-		base, hover, press, fg = style.Palette.Danger, t.Danger.Mix(black, 0.1), t.Danger.Mix(black, 0.18), style.Palette.AccentText
-	default:
-		border := style.Palette.Border
-		if vscode() { // VS Code 2026 的次要按钮：浅灰的面（深色是透明的、描一道框）
-			base, border = vsSecondary(t)
-			hover, press = toolFill(t, 0.06).Over(base), toolFill(t, 0.12).Over(base)
-		}
-		b.Style(style.BorderWidth(1), style.BorderColor(border))
-	}
-	b.Style(style.Background(base), style.TextColor(fg), style.Hover(style.Background(hover)), style.Pressed(style.Background(press)),
-		style.Disabled(style.Background(base.Alpha(0.5)), style.TextColor(fg.Alpha(0.5))))
-	if disabled != nil {
-		b.Disabled(read(disabled))
-	}
-	if focus {
-		b.AutoFocus()
-	}
-	run := act(fn)
-	return b.OnClick(run).OnKey(func(k wui.KeyEvent) bool { // 有焦点的按钮自己接 ⏎：不然先到对话框的 Enter，焦点在"取消"上也是主按钮
-		if k.Key != wui.KeyEnter || k.Mods != 0 {
-			return false
-		}
-		if !k.Repeat {
-			run()
-		}
-		return true
-	}).Children(func() {
-		wui.Text(label).Style(style.FontSize(bodyFont), style.FontWeight(500), style.SingleLine(true))
-	})
-}
-
 // dlgField 是表单里的一项：上面 noteFont 次级色的名字，下面 fn 画的输入框，有错时再下面一行红字。
 // 还是 wui.Field（点名字聚焦输入框、红字读给辅助技术），名字的字号颜色由 Field 往下传（输入框 dlgInput 自己定回来）。
 func dlgField[V wui.StringValue](label string, errMsg V, fn func()) {
 	wui.Field(label, fn).Error(errMsg).Style(style.Gap(4), style.MinWidth(0), style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
-}
-
-// dlgInput 给对话框里的输入框统一的样子：26 高、描边、圆角 6、底是窗口底色（不要灰底）、正文色（不跟 dlgField 的次级色）；
-// 连发的 ⏎ 不算提交。
-func dlgInput(in *wui.TextInputElement) *wui.TextInputElement {
-	in.Style(style.Height(26), style.MinHeight(0), style.Radius(ctlRadius), style.Background(style.Palette.Background), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.FontSize(bodyFont), style.TextColor(style.Palette.Text))
-	return skipHeldReturn(in)
 }
 
 // dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，一行放不下截断。

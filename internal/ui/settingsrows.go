@@ -211,7 +211,7 @@ func termdField(f settingField, win *app.Window, term app.TermMod) {
 				}
 				return i18n.T("没在运行")
 			}).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted))
-			wui.Button(i18n.T("停止…")).Disabled(func() bool { return !st.Get().Running || st.Get().Total == 0 }).Tooltip(i18n.T("停止终端后台进程…")).OnClick(func() {
+			pushButton(i18n.T("停止…"), btnPlain).Disabled(func() bool { return !st.Get().Running || st.Get().Total == 0 }).Tooltip(i18n.T("停止终端后台进程…")).OnClick(func() {
 				if win.Win != nil {
 					win.Win.Focus()
 				}
@@ -286,13 +286,7 @@ func langRows(t settingsTable) []settingRow {
 func snippetRows(act langclient.Mod) []settingRow {
 	return []settingRow{{Page: pageSnippets, Label: "片段目录", Desc: snippetDirDesc, Draw: func(f settingField) {
 		dir := act.SnippetDir()
-		f.row(func() (none wui.Element) {
-			buttonRow(8, func() {
-				wui.Button(i18n.T("打开片段目录")).Disabled(dir == "").Tooltip(i18n.T("没有就建，并复制一份内置的片段当样板；在访达里打开")).OnClick(act.OpenSnippetDir)
-				wui.Button(i18n.T("重新加载")).Tooltip(i18n.T("马上重读片段目录里的 JSON（平时用到时自己会看）")).OnClick(act.ReloadSnippets)
-			})
-			return
-		})
+		f.row(func() (none wui.Element) { return }) // 说明长，占满一行，按钮放在路径下面
 		errs := readList(func() []string { return act.Snippets().Errs })
 		wui.Column().Style(s.Gap(4), s.Padding(0, 14, 10, 14), s.MinWidth(0)).Hidden(func() bool { return dir == "" && len(errs.Get()) == 0 }).Children(func() {
 			if dir != "" {
@@ -306,6 +300,10 @@ func snippetRows(act langclient.Mod) []settingRow {
 			wui.For(errs, func(e string) string { return e }, func(e string) {
 				wui.Text(i18n.Tf("读不了 %s", e)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Danger), s.MinWidth(0))
 			})
+		})
+		wui.Row().Style(s.Gap(8), s.Padding(0, 14, 12, 14)).Children(func() {
+			pushButton(i18n.T("打开片段目录"), btnPlain).Disabled(dir == "").Tooltip(i18n.T("没有就建，并复制一份内置的片段当样板；在访达里打开")).OnClick(act.OpenSnippetDir)
+			pushButton(i18n.T("重新加载"), btnPlain).Tooltip(i18n.T("马上重读片段目录里的 JSON（平时用到时自己会看）")).OnClick(act.ReloadSnippets)
 		})
 	}}}
 }
@@ -414,7 +412,7 @@ func versionField(f settingField, proc *app.Process, hooks func() app.UpdateHook
 				}
 				return msg
 			})).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted))
-			wui.Button(i18n.T("检查更新…")).Disabled(read(func() bool { return proc.Updates == nil })).Tooltip(i18n.T("现在就去 GitHub 看有没有新版本")).OnClick(func() { update(checkUpdates) })
+			pushButton(i18n.T("检查更新…"), btnPlain).Disabled(read(func() bool { return proc.Updates == nil })).Tooltip(i18n.T("现在就去 GitHub 看有没有新版本")).OnClick(func() { update(checkUpdates) })
 		})
 		return
 	})

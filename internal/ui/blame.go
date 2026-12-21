@@ -25,9 +25,7 @@ const (
 // blameStaleBar 在改了没保存时在编辑器上面提醒行号可能对不上（blame 由 blameColumn 要）。
 func blameStaleBar(d *docs.Doc) {
 	when(func() bool { return app.BlameStale(d) }, func() {
-		wui.Row().Style(style.Padding(4, 10), style.Align(style.Center), style.NoShrink(true), style.Background(style.Palette.Warning.Alpha(0.1)), style.BorderColor(style.Palette.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-			wui.Text(i18n.T("改了没保存，blame 的行号可能对不上；保存后重算")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine())
-		})
+		noticeBar(barWarn, iconAlert, i18n.T("改了没保存，blame 的行号可能对不上；保存后重算"), nil)
 	})
 }
 
@@ -60,10 +58,7 @@ func blameColumn(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, w func() flo
 			wui.Show(func() bool { return bad.Get() != "" }, func() {
 				wui.Text(bad).Style(small, style.Padding(8, 10))
 			}, func() {
-				wui.Row().Style(style.Padding(8, 10), style.Gap(6), style.Align(style.Center)).Children(func() {
-					wui.Spinner()
-					wui.Text(i18n.T("正在算 blame…")).Style(small)
-				})
+				loading(i18n.T("正在算 blame…"))
 			})
 		})
 	})

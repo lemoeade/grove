@@ -77,8 +77,7 @@ func refactorBar(act langclient.Mod, d *docs.Doc) {
 			return ok
 		}
 	}
-	bar := wui.Column().Style(style.Padding(6, 10), style.Gap(6), style.NoShrink(true), style.Background(tone(bannerFill(t), t.Warning.Alpha(0.14))),
-		style.BorderWidth(0, 0, 1, 0), style.BorderColor(t.Border))
+	bar := wui.Column().Style(barLook(barNote, false), style.PaddingY(6), style.Gap(6), style.Align(style.Stretch), style.Background(tone(barNote.fill(t), barWarn.fill(t))))
 	size := bar.Size()
 	// line 画一行字，空的不占地方；提示是整句
 	line := func(of func(text) string, attrs ...style.Attr) {
