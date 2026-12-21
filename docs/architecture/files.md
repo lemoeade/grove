@@ -79,7 +79,7 @@ by `Tree.Done`).
 - Plain folders: walked by `files.Walk`, at most `WalkCap` (50,000) files; `node_modules` and dot-directories aren't
   entered and are listed as ignored folders.
 - After reading, it also: merges in things created inside the app that `ls-files` can't list (`Tree.Extra`: empty
-  folders, ignored files, `files.WithExtra`); removes other worktrees nested inside the repository (`Repo.Wt.Nested()`,
+  folders, ignored files, `files.WithExtra`, which drops an entry whose name on disk has changed, even only in case); removes other worktrees nested inside the repository (`Repo.Wt.Nested()`,
   `dropNested`); removes what `files.exclude` hides (`app/exclude.go`, see [Workspace and settings](state.md)).
 - An untracked nested repository (a clone inside the repository that isn't in the workspace) is listed by `ls-files` as
   `name/`, without its files. `git.Listing.Nested` takes it out of the file list (so Quick Open, filtering and search never
@@ -236,6 +236,14 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   volumes without it fall back to checking first), because a plain rename replaces a file created after the check.
 - ⌘Z in the file tree (`app/fileundo.go`): renames / moves are reversed, things created / copied in are moved to the Trash;
   moves to the Trash aren't recorded (put them back with Finder), and there is no redo; `undoStale` refuses to undo if the disk changed since.
+- A typed name is spelled the way the tree lists it (`relOnDisk`): folders that exist take their case from the disk, and in a Git repository
+  the name is composed (`files.GitName`), as git reports it.
+- A rename or move in the app takes along what refers to the file by path (`followMove`): its tabs in every window, their place in
+  Back / Forward and the ⌃Tab order (`rekey`), saved view positions, Quick Open's recent files, and compare tabs and
+  "Select for Compare" (`compareMoved`).
+- The Move to Trash confirmation names the workspace repositories inside the folder, which the outer repository's tree doesn't list, and
+  counts their unsaved tabs too (`trashAlso`).
+- The name field closes when what it stands on is gone (`selectEditRow`), and with its repository (`dropRepo`).
 - Quick Look: Space (command `tree.quickLook`, `QuickLookChosen`) shows the cursor row (file, folder or repository row;
   with several rows selected, still only the cursor row, since the panel shows one item at a time) in the system Quick
   Look panel; it's also under More in the context menu.
