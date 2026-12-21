@@ -282,6 +282,21 @@ What changed in each version, newest first.
   profile's arguments; they were dropped unless doubled.
 - The web address of a remote keeps its escapes, so links for Azure DevOps projects with a space in their name open.
 - Interactive rebase can't be started from the history filtered to commits by agents, which isn't one line of commits.
+- Editor, line commands with several cursors: move, copy, delete, comment and sort include the last line of a group of
+  neighbouring cursors when that line is empty. It was left out, so moving two lines up moved one of them.
+- Editor: moving whole selected lines down to the end of a file keeps them selected (the last one dropped out, so moving
+  back up left it behind), and Delete Line keeps the caret at the same character, not the same byte: after two Chinese
+  characters it landed on column 6.
+- Editor: Tab with one whole line selected indents it; it replaced the line's text with a tab.
+- Editor: ↑ and ↓ with text selected go from the start and the end of the selection, wherever the caret is, as in
+  other macOS editors. Selections that grow into each other keep their caret at the end it was on, so ⇧↑ goes on
+  selecting upwards instead of shrinking.
+- Editor: ⌘⌫ at the start of a line joins it to the line above, and ⌘⌦ at the end of a line joins the next one; both
+  did nothing. ⌘/ on an empty line starts a comment, ⇧⌥A there leaves the caret inside it, and ⌘↩ after
+  an opening bracket indents the new line like Return does.
+- Editor: a cursor that moves into folded lines opens the fold also when it isn't the primary one, and Fold All leaves
+  the caret alone on a line that stays visible after a fold that crosses another (a Python function with an unindented
+  triple-quoted string). Typing could change text in hidden lines.
 
 ## v0.6.1 — 2026-12-06
 

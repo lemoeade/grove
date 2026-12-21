@@ -2,6 +2,7 @@ package ged
 
 import (
 	"slices"
+	"sort"
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
@@ -33,19 +34,33 @@ func (fo *folder) sorted() []int {
 
 // rows 是单栏的行：每行一个 Same，折起来的段藏掉（头一行留着）；什么都没折时是 nil（不存，见 row）。
 func (fo *folder) rows() []Row {
-	d := fo.d
-	if len(fo.folded) == 0 {
+	heads := fo.heads()
+	if len(heads) == 0 {
 		return nil
 	}
-	n := len(d.lines[1])
+	n := len(fo.d.lines[1])
 	rows := make([]Row, 0, n)
 	for i := 0; i < n; i++ {
 		rows = append(rows, Row{Kind: Same, Old: i, New: i})
-		if end, ok := fo.folded[i]; ok && end > i {
-			i = end
+		if len(heads) > 0 && heads[0][0] == i {
+			i, heads = heads[0][1], heads[1:]
 		}
 	}
 	return rows
+}
+
+// heads 是露着的折起来的行和各自藏到第几行（含），从小到大：头一行自己藏在别处里的不算，展开外面那段以前它什么都不藏。
+// 两段可以交叉（Python 里参数是顶格的三引号字符串：按缩进折的函数到那行为止，按括号折的参数到字符串后面）。
+func (fo *folder) heads() [][2]int {
+	var out [][2]int
+	hidden := -1
+	for _, h := range fo.sorted() {
+		if end := fo.folded[h]; h > hidden && end > h {
+			out = append(out, [2]int{h, end})
+			hidden = end
+		}
+	}
+	return out
 }
 
 // closer 是第 line 行行尾的开括号在哪一行配上；行尾不是开括号、没配上的 ok 为 false。
@@ -360,8 +375,9 @@ func (fo *folder) unfoldAt() bool { return fo.unfold(fo.d.sel.b.line) }
 func (fo *folder) after() {
 	d := fo.d
 	d.refold()
+	heads := fo.heads()
 	hide := func(p *pos) {
-		if h, ok := fo.hiddenBy(p.line); ok {
+		if h, ok := hiddenIn(heads, p.line); ok {
 			*p = pos{h, len(d.lines[1][h])}
 		}
 	}
@@ -374,15 +390,15 @@ func (fo *folder) after() {
 	d.clampCursors()
 }
 
-// hiddenBy 是第 line 行藏在哪一行的折叠里（最外层的头一行）。
-func (fo *folder) hiddenBy(line int) (int, bool) {
-	best, ok := 0, false
-	for h, end := range fo.folded {
-		if line > h && line <= end && (!ok || h < best) {
-			best, ok = h, true
-		}
+// hiddenBy 是第 line 行藏在哪一行的折叠里（露着的那个头一行）。
+func (fo *folder) hiddenBy(line int) (int, bool) { return hiddenIn(fo.heads(), line) }
+
+func hiddenIn(heads [][2]int, line int) (int, bool) {
+	i := sort.Search(len(heads), func(i int) bool { return heads[i][0] >= line }) - 1
+	if i < 0 || line > heads[i][1] {
+		return 0, false
 	}
-	return best, ok
+	return heads[i][0], true
 }
 
 // fix 在内容变了以后丢掉不再成立的折叠（头一行没了、变成不能折了），折到哪按现在的字重算；
@@ -427,15 +443,15 @@ func (fo *folder) reveal(line int) bool {
 	return changed
 }
 
-// show 让 all 里每个光标两头的行都露出来（同 reveal）：一次加了好些光标（选中所有相同的、按行拆开选区）时用，
-// 一个个 reveal 的话每个光标都要把折叠翻一遍。折叠只有单栏编辑器有，Diff 里什么都不做。
+// show 让 all 里每个光标那一行都露出来（同 reveal，主光标的由 revealCaret 做）：光标留在藏着的行里，打字就改了看不见的字。
+// 不一个个 reveal：几千个光标时每个都要把折叠翻一遍。折叠只有单栏编辑器有，Diff 里什么都不做。
 func (fo *folder) show(all []selection) {
-	if len(fo.folded) == 0 {
+	if len(fo.folded) == 0 || len(all) == 0 {
 		return
 	}
-	lines := make([]int, 0, 2*len(all))
+	lines := make([]int, 0, len(all))
 	for _, c := range all {
-		lines = append(lines, c.a.line, c.b.line)
+		lines = append(lines, c.b.line)
 	}
 	slices.Sort(lines)
 	changed := false

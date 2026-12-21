@@ -83,18 +83,26 @@ func TestEditCommands(t *testing.T) {
 		{"⇧⌥↑ 复制行光标不动", "a.go", editor.DuplicateLinesUp, "a|b\nc", "a|b\nab\nc"},
 		{"⇧⌘K 删行", "a.go", editor.DeleteLine, "a\nb|cd\ne", "a\ne|"},
 		{"⇧⌘K 删最后一行", "a.go", editor.DeleteLine, "a\nb|", "a|"},
+		{"⇧⌘K 光标留在第几个字", "a.go", editor.DeleteLine, "中文|字\nabcdef", "ab|cdef"},
+		{"⌥↓ 整行挪到最后还选着整行", "a.go", editor.MoveLinesDown, "^a\nbc\n|d", "d\n^a\nbc|"},
 		{"⌘↩ 下面开一行", "a.go", editor.NewlineBelow, "\tfo|o\nx", "\tfoo\n\t|\nx"},
+		{"⌘↩ 开括号后面多缩一级", "a.go", editor.NewlineBelow, "if |x {\n}", "if x {\n\t|\n}"},
 		{"⇧⌘↩ 上面开一行", "a.go", editor.NewlineAbove, "x\n\tfo|o", "x\n\t|\n\tfoo"},
 		{"⌘] 缩进", "a.go", editor.Indent, "^a\nb|", "\t^a\n\tb|"},
 		{"⌘[ 减缩进", "a.go", editor.Outdent, "\ta|\n  b", "a|\n  b"},
 		{"空格缩进的文件按空格", "a.py", editor.Indent, "def f():\n  re|turn 1", "def f():\n    re|turn 1"},
 		{"Tab 插到下一格", "a.py", editor.Tab, "x = 1\n  y|", "x = 1\n  y |"},
 		{"Tab 选了几行是缩进", "a.go", editor.Tab, "^a\nb|", "\t^a\n\tb|"},
+		{"Tab 选了整行也是缩进", "a.go", editor.Tab, "x\n|ab^", "x\n|\tab^"},
+		{"Tab 选了半行是换掉", "a.go", editor.Tab, "a^b|", "a\t|"},
 		{"⇧Tab 减缩进", "a.go", editor.Backtab, "\t\tx|", "\tx|"},
 		{"⌘/ 注释", "a.go", editor.ToggleComment, "\t^a\n\t\tb|", "\t// ^a\n\t// \tb|"},
 		{"⌘/ 取消注释", "a.go", editor.ToggleComment, "\t// a|\n\t// b", "\ta|\n\t// b"},
+		{"⌘/ 空行也加记号", "a.go", editor.ToggleComment, "a\n\t|\nb", "a\n\t// |\nb"},
+		{"⌘/ 有字的几行里空行不加", "a.go", editor.ToggleComment, "^a\n\nb|", "// ^a\n\n// b|"},
 		{"⌘/ CSS 用块注释", "a.css", editor.ToggleComment, "a { co|lor: red }", "/* a { co|lor: red } */"},
 		{"⌘/ 纯文本不接", "", editor.ToggleComment, "a|", "a|"},
+		{"⇧⌥A 空行上光标在注释里面", "a.go", editor.ToggleBlockComment, "\t|", "\t/* | */"},
 		{"⇧⌥A 去掉块注释", "a.go", editor.ToggleBlockComment, "\t/* ^a\n\tb| */", "\t^a\n\tb|"},
 		{"⇧⌥A 两个挨着的块注释不是一个", "a.go", editor.ToggleBlockComment, "/* a */| /* b */", "/* /* a */| /* b */ */"},
 		{"⇧⌥A 再按一次还原", "a.go", editor.ToggleBlockComment, "/* /* a */| /* b */ */", "/* a */| /* b */"},
@@ -111,6 +119,9 @@ func TestEditCommands(t *testing.T) {
 		{"⌃K 剪到行尾", "a.go", editor.CutToLineEnd, "a|bc\nd", "a|\nd"},
 		{"⌃K 行尾剪换行", "a.go", editor.CutToLineEnd, "abc|\nd", "abc|d"},
 		{"⌘⌫ 删到行头", "a.go", editor.DeleteToLineStart, "abc|d", "|d"},
+		{"⌘⌫ 行头接到上一行", "a.go", editor.DeleteToLineStart, "ab\n|cd", "ab|cd"},
+		{"⌘⌦ 删到行尾", "a.go", editor.DeleteToLineEnd, "a|bc\nd", "a|\nd"},
+		{"⌘⌦ 行尾把下一行接上来", "a.go", editor.DeleteToLineEnd, "ab|\ncd", "ab|cd"},
 		{"⌥⌫ 删一个词", "a.go", editor.DeleteWordLeft, "foo bar|", "foo |"},
 		{"退格删一对空括号", "a.go", editor.Backspace, "f(|)", "f|"},
 		{"↩ 括号里拆成三行", "a.go", editor.Newline, "\tif x {|}", "\tif x {\n\t\t|\n\t}"},
@@ -133,6 +144,34 @@ func TestEditCommands(t *testing.T) {
 		if got := editText(d); got != c.want {
 			t.Errorf("%s：\n得到 %q\n应为 %q", c.name, got, c.want)
 		}
+	}
+}
+
+// 选了字时按 ↑ / ↓：从选中的那段的头往上、尾往下，不管光标在哪一头；⇧ 的还是挪光标那一头。
+func TestVerticalFromSelection(t *testing.T) {
+	for _, c := range []struct {
+		cmd      editor.Command
+		in, want string
+	}{
+		{editor.MoveUp, "ab\nc^d\nef\ng|h", "a|b\ncd\nef\ngh"},
+		{editor.MoveDown, "ab\nc^d\nef\ng|h\nij", "ab\ncd\nef\ngh\ni|j"},
+		{editor.MoveDown, "ab\nc^d\ne|f\ngh", "ab\ncd\nef\ng|h"},
+		{editor.SelectUp, "ab\nc^d\nef\ng|h", "ab\nc^d\ne|f\ngh"},
+	} {
+		d, s := editState(t, c.in, "")
+		s.Code, s.Font = DefaultTheme(wui.LightTheme()), wui.Font{Family: "monospace", Size: 13}
+		d.exec(c.cmd, d.sel.b, geom{h: 400, lh: 20}, s)
+		if got := editText(d); got != c.want {
+			t.Errorf("%q：%q，应为 %q", c.in, got, c.want)
+		}
+	}
+	// 光标在头上时（从下往上选的）往下，也从尾走
+	d, s := editState(t, "ab\nc|d\nef\ngh", "")
+	s.Code, s.Font = DefaultTheme(wui.LightTheme()), wui.Font{Family: "monospace", Size: 13}
+	d.sel.a = pos{2, 1}
+	d.exec(editor.MoveDown, d.sel.b, geom{h: 400, lh: 20}, s)
+	if got := editText(d); got != "ab\ncd\nef\ng|h" {
+		t.Errorf("从下往上选的往下：%q", got)
 	}
 }
 

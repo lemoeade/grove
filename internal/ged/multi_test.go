@@ -98,6 +98,9 @@ func TestMultiCursorCommands(t *testing.T) {
 		{"同一行两个光标", editor.Backspace, "ab|cd|", "a|c|"},
 		{"挪行：行挨着的并成一块", editor.MoveLinesDown, "a|\nb|\nc", "c\na|\nb|"},
 		{"挪行：分开的各挪各的", editor.MoveLinesDown, "a|\nx\nb|\ny", "x\na|\ny\nb|"},
+		{"挪行：一块的最后一行是空行", editor.MoveLinesUp, "x\n|a\n|", "|a\n|\nx"},
+		{"删行：一块的最后一行是空行", editor.DeleteLine, "x\na|\n|\ny", "x\n|y"},
+		{"复制行：一块的最后一行是空行", editor.DuplicateLinesDown, "a|\n|\ny", "a\n\na|\n|\ny"},
 		{"缩进", editor.Indent, "a|\nb\nc|", "\ta|\nb\n\tc|"},
 		{"注释", editor.ToggleComment, "a|\nb\nc|", "// a|\nb\n// c|"},
 		{"转大写", editor.Uppercase, "^ab| ^cd|", "^AB| ^CD|"},
@@ -110,6 +113,34 @@ func TestMultiCursorCommands(t *testing.T) {
 		if got := cursorsText(d); got != c.want {
 			t.Errorf("%s：\n得到 %q\n应为 %q", c.name, got, c.want)
 		}
+	}
+}
+
+// 选区往上长到并起来以后光标还在上头：再按 ⇧↑ 接着往上选，不往回缩。
+func TestMergedSelectionDirection(t *testing.T) {
+	d, s := cursorsState(t, "|xx\nab\ncd")
+	up := []selection{{side: 1, a: pos{1, 2}, b: pos{1, 0}}, {side: 1, a: pos{2, 2}, b: pos{1, 1}}}
+	down := []selection{{side: 1, a: pos{1, 0}, b: pos{2, 1}}, {side: 1, a: pos{2, 0}, b: pos{2, 2}}}
+	caret := selection{side: 1, a: pos{1, 1}, b: pos{1, 1}}
+	for _, c := range []struct {
+		all  []selection
+		want selection
+	}{
+		{up, selection{side: 1, a: pos{2, 2}, b: pos{1, 0}}},
+		{append(slices.Clone(up), caret), selection{side: 1, a: pos{2, 2}, b: pos{1, 0}}},
+		{down, selection{side: 1, a: pos{1, 0}, b: pos{2, 2}}},
+	} {
+		for prim := range c.all {
+			d.setCursors(slices.Clone(c.all), prim)
+			if len(d.extra) != 0 || d.sel != c.want {
+				t.Errorf("%v 主光标是第 %d 个：并成 %v %v，应为 %v", c.all, prim, d.sel, d.extra, c.want)
+			}
+		}
+	}
+	d.setCursors(up, 1)
+	d.exec(editor.SelectLeft, d.sel.b, geom{h: 400, lh: 20}, s)
+	if got := cursorsText(d); got != "xx|\nab\ncd^" {
+		t.Errorf("接着往前选：%q", got)
 	}
 }
 

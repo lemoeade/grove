@@ -726,6 +726,31 @@ func TestSelectionsOpenFolds(t *testing.T) {
 	}
 }
 
+// 两段折叠交叉（函数按缩进折到顶格的三引号字符串为止，它最后那行的括号折到字符串后面）：头一行藏起来了的那段不藏东西，
+// 露着的行上的光标不挪走。
+func TestCrossingFolds(t *testing.T) {
+	d := plainEd(t, []string{"def f():", "    x = dedent(", `"""`, "text", `"""`, "    )", "y = 1"})
+	d.PlaceCaret(3, 1)
+	d.fold.foldAll()
+	if want := map[int]int{0: 1, 1: 4, 4: 5}; !maps.Equal(d.fold.folded, want) {
+		t.Fatalf("折的是 %v，要 %v", d.fold.folded, want)
+	}
+	if d.sel.b != (pos{3, 1}) || d.plainRow(3) < 0 {
+		t.Errorf("第 3 行露着，光标却到了 %v", d.sel.b)
+	}
+	d.PlaceCaret(1, 0)
+	if h, ok := d.fold.hiddenBy(1); !ok || h != 0 {
+		t.Errorf("第 1 行藏在 %d %v", h, ok)
+	}
+	d.fold.reveal(1)
+	if d.fold.has(0) || !d.fold.has(1) {
+		t.Errorf("展开外面那段：%v", d.fold.folded)
+	}
+	if h, ok := d.fold.hiddenBy(3); !ok || h != 1 {
+		t.Errorf("外面那段展开了，里面的照折：%d %v", h, ok)
+	}
+}
+
 // 选中所有相同的、按行拆开选区：新加的光标落在折起来的段里时展开那段（留在藏着的行里，打字就改了看不见的字）；
 // 没有光标的折叠不动。
 func TestMultiCursorOpensFolds(t *testing.T) {
@@ -761,6 +786,21 @@ func TestMultiCursorOpensFolds(t *testing.T) {
 		if !d.fold.has(5) {
 			t.Errorf("%s：没有光标的折叠也展开了：%v", c.name, d.Folded())
 		}
+	}
+}
+
+// 几个光标一起往右挪，不是主光标的那个从折起来的行尾走进藏着的行：也展开。
+func TestExtraCursorWalksIntoFold(t *testing.T) {
+	buf := text.NewBuffer("func a() {\n\tx()\n\ty()\n}\nend")
+	s := &Style{Buf: buf}
+	d := NewEditor()
+	d.SetBuffer(buf, editor.LanguageFor("a.go"))
+	d.editable = true
+	d.fold.fold(0)
+	d.SetSelections([]Range{{AL: 0, AO: 10, BL: 0, BO: 10}, {AL: 4, AO: 0, BL: 4, BO: 0}}, false)
+	d.exec(editor.MoveRight, d.sel.b, geom{h: 200, lh: 20}, s)
+	if got := d.Selections(); got[0].BL != 1 || len(d.Folded()) != 0 {
+		t.Errorf("光标 %v，折着 %v", got, d.Folded())
 	}
 }
 

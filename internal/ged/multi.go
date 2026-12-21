@@ -20,6 +20,7 @@ type multiState struct {
 	extra    []selection   // 别的光标（不含主光标）
 	goals    []float32     // 每个光标（按位置排）上下挪时停在的 x，-1 没记着；光标换过以后是 nil
 	inMulti  bool          // 正在一个个光标上做（命令看见的 d.sel 只是其中一个）
+	block    *[2]int       // eachBlock 正在做的那块是第几行到第几行（含）；块里只有一个光标、没在做时是 nil
 	recs     []change      // inMulti 时在这个光标上改了哪些字
 	pending  []lineEdit    // 新的一边改了、别的还没跟上的（flush 用掉）：inMulti 时几个光标的攒在一起
 	cutParts []string      // inMulti 时 CutToLineEnd 剪下的字（从下往上），做完一起放进剪贴板
@@ -98,11 +99,18 @@ func sortSels(all []selection, prim int) ([]selection, int) {
 				if lb.less(b) {
 					lb = b
 				}
-				merged := out[n-1].s
-				if la != lb || merged.a != merged.b {
-					merged = selection{side: 1, a: la, b: lb}
+				// 光标在哪一头听主光标的（都不是时听后一个的，它没选字就听另一个的）：不然 ⇧↑ 选到并起来以后，再按就往回缩了
+				by, other := it.s, out[n-1].s
+				if out[n-1].prim {
+					by, other = other, by
 				}
-				out[n-1] = item{merged, out[n-1].prim || it.prim}
+				if by.empty() {
+					by = other
+				}
+				if by.b.less(by.a) {
+					la, lb = lb, la
+				}
+				out[n-1] = item{selection{side: 1, a: la, b: lb}, out[n-1].prim || it.prim}
 				continue
 			}
 		}
@@ -464,13 +472,15 @@ func (d *Diff) eachBlock(cmd editor.Command, g geom, s *Style) bool {
 			oldBlock := slices.Clone(d.lines[1][b.l0 : b.l1+1])
 			one := b.i0 == b.i1
 			union := all[b.i0]
-			if !one {
+			if !one { // 最后一行是空行时选区看不出包不包着它（选到行头的那一行不算）：另外记着是哪几行
 				union = selection{side: 1, a: pos{b.l0, 0}, b: pos{b.l1, len(oldBlock[b.l1-b.l0])}}
+				d.block = &[2]int{b.l0, b.l1}
 			}
 			d.sel, d.recs = union, d.recs[:0]
 			if d.runEdit(cmd, union.b, g, s) {
 				ok = true
 			}
+			d.block = nil
 			ua, _ := union.span()
 			na, _ := d.sel.span()
 			shift := na.line - ua.line
@@ -518,18 +528,29 @@ func spanLines(s selection) (l0, l1 int) {
 // lineMapped 是按行的命令以后 p 在哪：行号挪 shift，行里的位置跟着那一行前面多出 / 少了的字挪。old 是改之前从第
 // base 行起的几行，now 是现在的全部行。
 func lineMapped(p pos, shift, base int, old, now []string) pos {
-	nl := min(max(p.line+shift, 0), len(now)-1)
-	if k := p.line - base; k >= 0 && k < len(old) {
-		ot, nt := old[k], now[nl]
+	to := lineShifted(p, shift, now)
+	if k := p.line - base; k >= 0 && k < len(old) && to.line == p.line+shift {
+		ot, nt := old[k], now[to.line]
 		pre := 0
 		for pre < len(ot) && pre < len(nt) && ot[pre] == nt[pre] {
 			pre++
 		}
 		if p.off >= pre {
-			p.off = max(pre, p.off+len(nt)-len(ot))
+			to.off = runeFloor(nt, max(pre, p.off+len(nt)-len(ot)))
 		}
 	}
-	return pos{nl, runeFloor(now[nl], p.off)}
+	return to
+}
+
+// lineShifted 是 p 往下挪 n 行；过了最后一行的（选到下一行行头的那一头，挪到底以后没有下一行了）放到最后一行的行尾，
+// 不然最后那行就不在选中的里面了。
+func lineShifted(p pos, n int, lines []string) pos {
+	p.line = max(p.line+n, 0)
+	if last := len(lines) - 1; p.line > last {
+		return pos{last, len(lines[last])}
+	}
+	p.off = runeFloor(lines[p.line], p.off)
+	return p
 }
 
 // nextCursors 是 ⌘D 以后的光标们：没选字时选中每个光标处的词；选了时在主光标后面下一处一样的字上多加一个光标
@@ -994,7 +1015,6 @@ func (r command) sel() bool {
 	case editor.SelectAllMatches:
 		if all, prim := d.allMatches(d.sel); all != nil {
 			d.setCursors(all, prim)
-			d.fold.show(all) // 光标留在藏着的行里，打字就改了看不见的字
 		}
 	case editor.AddCursorAbove, editor.AddCursorBelow: // 最上 / 最下那个光标的上 / 下一行同一列处多加一个，新的是主光标
 		all, _ := d.cursors()
@@ -1014,7 +1034,6 @@ func (r command) sel() bool {
 		all, _ := d.cursors()
 		out := d.splitLines(all)
 		d.setCursors(out, len(out)-1)
-		d.fold.show(out)
 	case editor.SelectLarger:
 		d.selectLarger(d.larger1)
 	case editor.SelectSmaller:

@@ -300,7 +300,7 @@ func (d *Diff) editInput(ev InputEvent, g geom, s *Style) (took, handled bool) {
 			}
 			// 几个光标、贴的字正好几行时一个光标一行，不然每个光标处都贴整段
 			if t := s.Paste(); t != "" {
-				parts := strings.Split(strings.TrimSuffix(strings.ReplaceAll(t, "\r\n", "\n"), "\n"), "\n")
+				parts := strings.Split(strings.TrimSuffix(textenc.LF(t), "\n"), "\n")
 				n := len(d.extra) + 1
 				d.eachCursor(s, func(i int) {
 					if n > 1 && len(parts) == n {

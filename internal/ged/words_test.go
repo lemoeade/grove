@@ -234,11 +234,11 @@ func TestLineMapped(t *testing.T) {
 		{"减缩进：字里的跟着左移", pos{0, 6}, 0, []string{"    foo"}, []string{"foo"}, pos{0, 2}},
 		{"加注释记号", pos{0, 2}, 0, []string{"\tab"}, []string{"\t// ab"}, pos{0, 5}},
 		{"挪下一行", pos{0, 1}, 1, []string{"ab", "cd"}, []string{"cd", "ab"}, pos{1, 1}},
-		{"挪过头夹到最后一行", pos{1, 0}, 5, []string{"a", "b"}, []string{"a", "b"}, pos{1, 0}},
+		{"挪过了最后一行的到它的行尾", pos{1, 0}, 5, []string{"a", "b"}, []string{"a", "b"}, pos{1, 1}},
 		{"挪过头夹到第一行", pos{1, 1}, -5, []string{"a", "bc"}, []string{"bc", "a"}, pos{0, 1}},
 		{"新行短了：夹到行尾", pos{0, 5}, 0, []string{"abcde"}, []string{"ab"}, pos{0, 2}},
 		{"不落在字中间", pos{0, 3}, 0, []string{"ab日"}, []string{"日"}, pos{0, 0}},
-		{"行号超出原来的", pos{3, 0}, 0, []string{"a"}, []string{"a"}, pos{}},
+		{"行号超出原来的", pos{3, 0}, 0, []string{"a"}, []string{"a"}, pos{0, 1}},
 	}
 	for _, c := range cases {
 		if got := lineMapped(c.p, c.shift, 0, c.old, c.now); got != c.want {

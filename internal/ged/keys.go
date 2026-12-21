@@ -113,6 +113,7 @@ func (d *Diff) exec(cmd editor.Command, c pos, g geom, s *Style) bool {
 	default:
 		ok = d.runEdit(cmd, d.sel.b, g, s)
 	}
+	d.fold.show(d.extra)
 	if cmd != editor.UndoSelection && cmd != editor.RedoSelection {
 		d.noteSel(before)
 	}
@@ -207,6 +208,12 @@ func (r command) move() bool {
 	a, b := d.sel.span()
 	page := max(1, int((g.h-2*g.lh)/max(g.lh, 1)))
 	to := c
+	if up, down := r.cmd == editor.MoveUp || r.cmd == editor.MovePageUp, r.cmd == editor.MoveDown || r.cmd == editor.MovePageDown; (up || down) && !d.sel.empty() {
+		c, d.goalX = b, -1 // 选了字时从选中的那段的头 / 尾往上 / 下，不管光标在哪一头
+		if up {
+			c = a
+		}
+	}
 	switch r.cmd {
 	case editor.MoveLeft, editor.SelectLeft:
 		if to = d.left(c); !sel && !d.sel.empty() { // 有选中的字：收到前头
@@ -319,11 +326,12 @@ func (d *diffLayer) deleteEnd(cmd editor.Command, c pos) (to pos, ok bool) {
 		return d.wordLeft(c), true
 	case editor.DeleteWordRight, editor.DeleteSubwordRight:
 		return d.wordRight(c), true
-	case editor.DeleteToLineStart:
+	case editor.DeleteToLineStart: // 已经在行头、行尾时删掉换行，接到上一行、把下一行接上来
+		if c.off == 0 {
+			return d.left(c), true
+		}
 		return pos{c.line, 0}, true
-	case editor.DeleteToLineEnd:
-		return end, true
-	case editor.CutToLineEnd: // ⌃K：剪到行尾，已经在行尾时剪掉换行
+	case editor.DeleteToLineEnd, editor.CutToLineEnd:
 		if c == end {
 			end = d.right(c)
 		}
@@ -339,9 +347,10 @@ func (r command) line() bool {
 	switch r.cmd {
 	case editor.Newline:
 		d.newline(s)
-	case editor.NewlineBelow:
+	case editor.NewlineBelow: // 同在行尾按 ↩：开括号后面多缩一级
 		end := pos{c.line, len(line)}
-		d.replace(s, end, end, "\n"+indentOf(line), editOther)
+		d.sel = selection{side: 1, a: end, b: end}
+		d.newline(s)
 	case editor.NewlineAbove:
 		start, ind := pos{c.line, 0}, indentOf(line)
 		d.replace(s, start, start, ind+"\n", editOther)
@@ -360,10 +369,18 @@ func (r command) line() bool {
 	case editor.SortLines, editor.SortLinesCaseInsensitive, editor.ReverseLines, editor.UniqueLines:
 		d.manipLines(s, lineFunc(r.cmd))
 	case editor.Tab:
-		if a, b := d.sel.span(); a.line == b.line {
-			d.typeText(s, d.indentAt(s, a, d.indentUnit(s)), editTyping)
-		} else {
+		switch a, b := d.sel.span(); {
+		case a.line != b.line:
 			d.indentLines(s, 1)
+		case a != b && a.off == 0 && b.off == len(line): // 整行都选中了也是缩进这一行，不拿 Tab 换掉它；还选着整行，再按再缩
+			d.indentLines(s, 1)
+			sel := selection{side: 1, a: a, b: pos{a.line, len(d.lines[1][a.line])}}
+			if d.sel.b.less(d.sel.a) {
+				sel.a, sel.b = sel.b, sel.a
+			}
+			d.sel = sel
+		default:
+			d.typeText(s, d.indentAt(s, a, d.indentUnit(s)), editTyping)
 		}
 	case editor.Indent:
 		d.indentLines(s, 1)
@@ -391,8 +408,13 @@ func (d *diffLayer) paragraph(c pos, dir int) pos {
 	return pos{len(lines) - 1, len(lines[len(lines)-1])}
 }
 
-// lineSpan 是选中的字占的几行（从 l0 到 l1，两头都算）：选到下一行行头的，那一行不算。
-func (d *editLayer) lineSpan() (l0, l1 int) { return spanLines(d.sel) }
+// lineSpan 是选中的字占的几行（从 l0 到 l1，两头都算）：选到下一行行头的，那一行不算。几个光标的一块是它记着的那几行。
+func (d *editLayer) lineSpan() (l0, l1 int) {
+	if d.block != nil {
+		return d.block[0], d.block[1]
+	}
+	return spanLines(d.sel)
+}
 
 // rewriteLines 把新的一边第 l0 到 l1 行换成 out（一步撤销）；选中的字两头按那一行在 at[k] 处多出 / 少了的字挪
 // （at 为 nil 时光标放在 out 最后一行的行尾）。
@@ -489,7 +511,7 @@ func (d *Diff) indentLines(s *Style, dir int) {
 func (d *Diff) deleteLines(s *Style) {
 	l0, l1 := d.lineSpan()
 	lines := d.lines[1]
-	col := d.sel.b.off
+	col := utf8.RuneCountInString(lines[d.sel.b.line][:d.sel.b.off]) // 第几个字，不是第几个字节：中文一个字三个字节
 	switch {
 	case l1+1 < len(lines):
 		d.replace(s, pos{l0, 0}, pos{l1 + 1, 0}, "", editOther)
@@ -499,7 +521,13 @@ func (d *Diff) deleteLines(s *Style) {
 	default:
 		d.replace(s, pos{}, pos{l1, len(lines[l1])}, "", editOther)
 	}
-	p := d.clampPos(pos{l0, col})
+	p := pos{l0, len(d.lines[1][l0])}
+	for i := range d.lines[1][l0] {
+		if col--; col < 0 {
+			p.off = i
+			break
+		}
+	}
 	d.sel = selection{side: 1, a: p, b: p}
 }
 
@@ -517,9 +545,7 @@ func (d *Diff) moveLines(s *Style, dir int) {
 	} else {
 		d.replace(s, pos{l0, 0}, pos{l1 + 1, len(lines[l1+1])}, strings.Join(append([]string{lines[l1+1]}, block...), "\n"), editOther)
 	}
-	sel.a.line += dir
-	sel.b.line += dir
-	d.sel = selection{side: 1, a: d.clampPos(sel.a), b: d.clampPos(sel.b)}
+	d.sel = selection{side: 1, a: lineShifted(sel.a, dir, d.lines[1]), b: lineShifted(sel.b, dir, d.lines[1])}
 }
 
 // duplicateLines 把选中的几行（没选是光标那一行）复制一份放在下面；down 时选中的字跟到下面那份。
@@ -775,7 +801,8 @@ func (d *Diff) alignCloser(s *Style) {
 	d.sel = selection{side: 1, a: p, b: p}
 }
 
-// toggleComment 注释 / 取消注释选中的几行（没选是光标那一行）：都注释了就都去掉，不然在最浅的缩进处都加上。
+// toggleComment 注释 / 取消注释选中的几行（没选是光标那一行）：都注释了就都去掉，不然在最浅的缩进处都加上，
+// 空行不加——只有空行时才加（在空行上先按 ⌘/ 再写注释）。
 // 语言没有行注释时用块注释；都没有（纯文本）不接。
 func (d *Diff) toggleComment(s *Style) bool {
 	if d.lang == nil {
@@ -801,14 +828,14 @@ func (d *Diff) toggleComment(s *Style) bool {
 			all = false
 		}
 	}
-	if !any {
-		return true
-	}
 	out := make([]string, 0, l1-l0+1)
 	at := make([]int, 0, l1-l0+1)
 	for _, t := range lines[l0 : l1+1] {
 		n := len(indentOf(t))
 		switch {
+		case !any:
+			at = append(at, len(t))
+			t += tok + " "
 		case strings.TrimSpace(t) == "":
 			at = append(at, len(t))
 		case all:
@@ -849,7 +876,7 @@ func (d *Diff) toggleBlockComment(s *Style) bool {
 	}
 	d.rewriteLines(s, l0, l1, out, nil)
 	fix := func(p pos) pos {
-		if p.line == l0 && p.off > n {
+		if p.line == l0 && (p.off > n || p.off == n && sel.empty()) { // 光标正在字前面的也跟着字走：空行上括起来以后在注释里面
 			p.off = max(n, p.off+shift)
 		}
 		return d.clampPos(p)

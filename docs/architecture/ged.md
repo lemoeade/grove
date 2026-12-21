@@ -175,11 +175,12 @@ prefix/suffix diffs), so `app` code works with or without a mounted view:
 - **Multiple carets (`multi.go`)**: primary `sel` plus sorted, merged `extra` carets (`⌥`-click, `⌘D`, Add Cursor Above /
   Below, Select All Occurrences, Split Selection into Lines, Expand / Shrink Selection, Undo / Redo Selection). Per-caret
   edits run bottom-up (`eachCursor`) and line commands run per merged block (`eachBlock`) inside one `Buffer.Transact`
-  undo step, preserving per-caret column `goals` across `↑` / `↓` / Page Up / Page Down. Single-caret commands and `Esc`
-  collapse to the primary caret. The carets below an edit are not moved one by one for every edit (`movedSels`): line
+  undo step, preserving per-caret column `goals` across `↑` / `↓` / Page Up / Page Down. The block itself says which
+  lines it covers (`multiState.block`): a selection can't express a last line that is empty. Merged selections keep the
+  caret at the end it was on, and `exec` opens every fold an extra caret ends up in. Single-caret commands and `Esc`
+  collapse to the primary caret. `TestRandomCommands` holds the invariants over random commands. The carets below an edit are not moved one by one for every edit (`movedSels`): line
   shifts are added up and applied at the end, and so are column shifts for the carets already done on the line being
-  edited, so a keystroke with ten thousand carets on one minified line costs the carets, not their square. Select All
-  Occurrences and Split Selection into Lines open every fold that hides one of the new carets.
+  edited, so a keystroke with ten thousand carets on one minified line costs the carets, not their square.
 - **Diff hunk bar and line selection**: `Style.HunkBar` (`hunkActions`) sits in its own `Style.HunkBarW` strip (between
   panes in Side by side, left edge in Unified) so it never covers editable text, placed by `mount.Place` on layout.
   Clicking or dragging line numbers / `+`/`−` selects lines directly into `DiffModel.SelectedLines` (`Style.Lines` /
