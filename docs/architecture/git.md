@@ -295,7 +295,7 @@ Write commands go through `git.RunOp`: non-interactive (`GIT_TERMINAL_PROMPT=0`,
 `GIT_SEQUENCE_EDITOR` replaced with `true`, the pager replaced with `cat`), a 2-minute timeout by default, run in their own
 process group; on cancel the whole group gets SIGTERM, then SIGKILL. A command that exited with 0 succeeded
 (`shellrun.Succeeded`), even if a process its hook left in the background still holds the output pipe, or the cancel came
-too late to stop it.
+too late to stop it. Messages are handed over in UTF-8, so `newOp` overrides `i18n.commitEncoding`.
 
 Each repository has one queue (`app/queue.go`); `OpsMod.RunOp` enqueues into it, and only one command runs at a time.
 

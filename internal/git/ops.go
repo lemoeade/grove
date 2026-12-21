@@ -105,8 +105,10 @@ func ArgBatches(paths []string) [][]string {
 
 // newOp 是写命令共用的 git 进程：默认的环境（不交互、英文、不开编辑器和分页）接上 env，自己一个进程组，
 // ctx 取消时整组先 SIGTERM、killAfter 后还没退的整组 SIGKILL（在 shellrun.SetProcGroup 的 Cancel 里完成，Wait 回收后不再按 PID 发信号）。
+// 提交信息给的都是 UTF-8，照 UTF-8 记：配了 i18n.commitEncoding=GBK 的，git 会把它原样标成 GBK，哪儿看都是乱码。
 func newOp(ctx context.Context, dir string, env, args []string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false", "-c", "color.ui=never"}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-c", "core.quotePath=false", "-c", "color.ui=never",
+		"-c", "i18n.commitEncoding=UTF-8"}, args...)...)
 	cmd.Dir = dir
 	cmd.Env = append(environ(), "LC_ALL=C", "GIT_TERMINAL_PROMPT=0", "GIT_EDITOR=true",
 		"GIT_SEQUENCE_EDITOR=true", "GIT_PAGER=cat", "PAGER=cat", "GIT_ASKPASS=true")

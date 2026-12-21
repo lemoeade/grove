@@ -17,6 +17,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -735,6 +736,37 @@ func TestListDirReplaced(t *testing.T) {
 			t.Errorf("链接 %q：Listed = %q %v，要 a/docs", link, got, err)
 		}
 	}
+}
+
+// 提交信息给 git 的都是 UTF-8：用户配了 i18n.commitEncoding=GBK 时照样按 UTF-8 记，不能把 UTF-8 的字标成 GBK（哪儿看都是乱码）。
+// 原来按 GBK 写的提交修改、还原时信息也还是对的。
+func TestCommitMessageEncoding(t *testing.T) {
+	r := testutil.NewRepo(t, "encoding")
+	ctx := context.Background()
+	r.Git("config", "i18n.commitEncoding", "GBK")
+	r.Write("a.txt", "a\n")
+	r.Git("add", "-A")
+	run := func(want string, args ...string) {
+		t.Helper()
+		if out, err := RunOp(ctx, r.Root, "", args...); err != nil {
+			t.Fatalf("%v：%v\n%s", args, err, out)
+		}
+		out, err := RunCtx(ctx, r.Root, "log", "-1", "--format=%s")
+		if got := strings.TrimSpace(string(out)); err != nil || got != want {
+			t.Errorf("%v 之后的提交信息是 %q %v，要 %q", args, got, err, want)
+		}
+	}
+	run("中文提交", "commit", "-q", "-m", "中文提交")
+	gbk := filepath.Join(t.TempDir(), "msg")
+	if err := os.WriteFile(gbk, textenc.Encode("老提交", textenc.GB18030), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r.Git("commit", "-q", "--allow-empty", "-F", gbk)
+	run("老提交", "commit", "-q", "--amend", "--allow-empty", "--no-edit")
+	r.Write("a.txt", "b\n")
+	r.Git("add", "-A")
+	run("改", "commit", "-q", "-m", "改")
+	run("Revert \"改\"", "revert", "--no-edit", "HEAD")
 }
 
 // RunOpKeep 的 env 接在默认的后面、同一个键后面的赢：GIT_SEQUENCE_EDITOR 换成 cp 写好的 todo，

@@ -370,6 +370,8 @@ What changed in each version, newest first.
   every time with a `core.fsmonitor` hook that leaves a process running.
 - Blame names the right commit for a line in UTF-16 files, in files with old Mac line breaks (a lone CR) and in files
   with a `textconv` filter. The lines had shifted against what the editor shows.
+- Commit messages are recorded as UTF-8 when `i18n.commitEncoding` is set to something else, such as GBK. Git labelled
+  the text Grove passed it as GBK, and anything but ASCII came out garbled everywhere.
 
 ## v0.6.1 — 2026-12-06
 
