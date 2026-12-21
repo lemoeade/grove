@@ -3,10 +3,12 @@ package app
 import (
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/files"
+	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/search"
 )
 
@@ -100,7 +102,7 @@ func (sm SearchMod) followSearch(gen int) {
 }
 
 // searchFollowed 把重搜的结果换进来：和原来一样的文件不动（不然 ver 变了，问着的"全部替换？"会作废）；
-// 读的时候结果或排除变了（替换了、排除了）就按现在的样子再读一次。排除了的几处 (line, col) 还配得上就留着。
+// 读的时候结果或排除变了（替换了、排除了）就按现在的样子再读一次。排除了的几处跟着挪（carryDismissed）。
 func (sm SearchMod) searchFollowed(gen, ver int, fresh map[fileKey][]search.Match) {
 	s := sm.st()
 	if !s.gen.Is(gen) {
@@ -117,13 +119,7 @@ func (sm SearchMod) searchFollowed(gen, ver int, fresh map[fileKey][]search.Matc
 		sm.followLater()
 		return
 	}
-	old := map[fileKey][]search.Match{}
-	ms := s.Res.Matches
-	for i := 0; i < len(ms); {
-		_, j := s.fileRange(i)
-		old[fileKey{ms[i].Root, ms[i].Path}] = ms[i:j]
-		i = j
-	}
+	old := s.fileMatches()
 	changed := map[fileKey][]search.Match{}
 	for k, f := range fresh {
 		if o, ok := old[k]; ok && !slices.Equal(o, f) {
@@ -131,12 +127,7 @@ func (sm SearchMod) searchFollowed(gen, ver int, fresh map[fileKey][]search.Matc
 		}
 	}
 	if len(changed) > 0 {
-		for k := range s.dismissed {
-			f, ok := changed[fileKey{k.root, k.path}]
-			if ok && !slices.ContainsFunc(f, func(m search.Match) bool { return m.Line == k.line && m.Col == k.col }) {
-				delete(s.dismissed, k)
-			}
-		}
+		s.carryDismissed(old, changed)
 		s.splice(changed)
 		if c := s.resQ.MatchCap(); len(s.Res.Matches) > c {
 			// 截在上限的最后一个文件重读出来可能更多：照旧只留前 c 处
@@ -145,4 +136,73 @@ func (sm SearchMod) searchFollowed(gen, ver int, fresh map[fileKey][]search.Matc
 		}
 	}
 	sm.followLater()
+}
+
+// fileMatches 是结果里每个文件的几处。
+func (s *SearchState) fileMatches() map[fileKey][]search.Match {
+	out := map[fileKey][]search.Match{}
+	ms := s.Res.Matches
+	for i := 0; i < len(ms); {
+		_, j := s.fileRange(i)
+		out[fileKey{ms[i].Root, ms[i].Path}] = ms[i:j]
+		i = j
+	}
+	return out
+}
+
+// carryDismissed 在 fresh 里的文件重搜之后，让排除了的几处跟着它自己走：排除按（行，列）记，上面多一行，下面的就都
+// 变了，照旧认会落到别的一处上，全部替换就换掉了排除的、留下了没排除的。原来的几处（old）和新的按预览对齐，
+// 一样的对一样的，中间改了的几处前后数目相同时一个对一个；对不上的看原来的（行，列）上还有没有，也没有就丢掉。
+func (s *SearchState) carryDismissed(old, fresh map[fileKey][]search.Match) {
+	files := map[fileKey]map[matchKey]bool{} // 每个文件里排除了的
+	for k := range s.dismissed {
+		f := fileKey{k.root, k.path}
+		if _, ok := fresh[f]; !ok {
+			continue
+		}
+		if files[f] == nil {
+			files[f] = map[matchKey]bool{}
+		}
+		files[f][k] = true
+	}
+	for f, left := range files {
+		was, now := old[f], fresh[f]
+		var moved []matchKey
+		free := map[matchKey]bool{} // 新的里没有和原来哪一处对上的
+		o, n := 0, 0
+		pair := func(to int) { // 从 o、n 起一处对一处，直到原来的第 to 处
+			for ; o < to; o, n = o+1, n+1 {
+				if k := keyOf(was[o]); left[k] {
+					delete(left, k)
+					moved = append(moved, keyOf(now[n]))
+				}
+			}
+		}
+		for _, h := range linediff.DiffHunks(looks(was), looks(now), false) {
+			pair(h.OldStart)
+			if h.OldEnd-h.OldStart == h.NewEnd-h.NewStart {
+				pair(h.OldEnd)
+			}
+			for ; n < h.NewEnd; n++ {
+				free[keyOf(now[n])] = true
+			}
+			o = h.OldEnd
+		}
+		pair(len(was))
+		for k := range left {
+			if free[k] {
+				moved = append(moved, k)
+			}
+		}
+		s.setDismissedIn(f.root, f.path, moved)
+	}
+}
+
+// looks 是几处结果的样子（预览和标在哪），对齐用。
+func looks(ms []search.Match) []string {
+	out := make([]string, len(ms))
+	for i, m := range ms {
+		out[i] = strconv.Itoa(m.PreviewCol) + "+" + strconv.Itoa(m.Len) + " " + m.Preview
+	}
+	return out
 }

@@ -315,7 +315,7 @@ App side (`app/search.go`): searching starts 150 ms after typing stops, and a ne
 
 - Recent searches: `SearchHistory` (up to 20 entries, including toggles and globs), browsed with ↑↓ in the box.
 - Scope: right-click a folder and choose "Search Only in This Folder" (`SearchScope`, `Root.Sub`).
-- Dismissing: click × in the results to remove one match or a whole file (`DismissMatch` / `DismissFile`); dismissed items are skipped when replacing.
+- Dismissing: click × in the results to remove one match or a whole file (`DismissMatch` / `DismissFile`); dismissed items are skipped when replacing. They are stored by line and column, so when a file's matches are searched again (following, "Search again", undoing a replace) `carryDismissed` lines the old matches up with the new ones by their previews and moves the dismissals along; otherwise a line added above would leave the dismissal on a different match.
 - Following: when a file in the results changes, after `FollowDelay` 300 ms only those files are reread and searched again (`app/searchfollow.go`), without redoing the whole search.
 - ⇧⏎ turns the search box into a multi-line one.
 - Search editor (`app/searchdoc.go`): opens the results as a read-only text tab with context lines; Return jumps to a match.

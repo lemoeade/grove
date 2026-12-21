@@ -345,9 +345,11 @@ func (s *SearchState) show(res search.Result, q search.Query) {
 	s.rebuild()
 }
 
-// showMore 放进"再读"搜完的结果：前面的几处和原来一样，收起的、排除的、选中的、滚动都留着。
+// showMore 放进"再读"、"重新搜索"搜完的结果：收起的、排除的、选中的、滚动都留着（文件变过的，排除的跟着挪）。
 func (s *SearchState) showMore(res search.Result, q search.Query) {
+	old := s.fileMatches()
 	s.Res, s.Done = res, true
+	s.carryDismissed(old, s.fileMatches())
 	s.resQ = q
 	s.matcher, _ = search.Compile(q)
 	s.rebuild()

@@ -440,3 +440,47 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 		t.Errorf("太大：%v %q", s.CanUndoReplace(), a.Ws.Toast)
 	}
 }
+
+// 排除了的一处跟着它自己走：文件里上面多了一行、多了一处，下面几处的行号都变了，排除的还是原来那处；
+// 以前按（行，列）认，落到了别的一处上，接着全部替换会换掉排除了的、留下没排除的。
+func TestDismissedFollowsEdits(t *testing.T) {
+	r := testutil.NewRepo(t, "demo")
+	r.Write("a.txt", "foo 1\nfoo 2\nfoo 3\nfoo 4\n")
+	r.Write("b.txt", "foo\nbar foo\n")
+	r.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	repo := a.Ws.Current()
+	s := &a.Ws.Search
+	searchFor(t, a, wait, search.Query{Text: "foo"})
+	a.Search().DismissMatch(matchAt(t, s, "a.txt", 2, 0))
+	a.Search().DismissMatch(matchAt(t, s, "a.txt", 4, 0))
+	a.Search().DismissMatch(matchAt(t, s, "b.txt", 2, 4))
+	follow := func(want string) {
+		t.Helper()
+		a.Search().SearchFilesChanged(repo, nil, true)
+		wait("结果跟上", func() bool { return followIdle(s) })
+		if got := where(s); got != want {
+			t.Fatalf("结果 %s，要 %s", got, want)
+		}
+	}
+	r.Write("a.txt", "// 新的\nfoo 1\nfoo 2\nfoo 3\nfoo 4\n")
+	follow("a.txt:1:0 a.txt:2:0x a.txt:3:0 a.txt:4:0x b.txt:0:0 b.txt:1:4x")
+	r.Write("a.txt", "// 新的\nfoo 0\nfoo 1\nfoo 2\nfoo 4\n") // 多了一处、少了一处
+	r.Write("b.txt", "x\nfoo\nbar baz foo\n")               // 排除的那一行自己也改了
+	follow("a.txt:1:0 a.txt:2:0 a.txt:3:0x a.txt:4:0x b.txt:1:0 b.txt:2:8x")
+	r.Write("b.txt", "x\nfoo here\nfoo\nbar baz foo\n") // 没监听到：重新搜索时也一样
+	gen := s.Searches()
+	a.Search().Research()
+	wait("重新搜索", func() bool { return s.Searches() > gen && s.Done && !s.Running })
+	if got := where(s); got != "a.txt:1:0 a.txt:2:0 a.txt:3:0x a.txt:4:0x b.txt:1:0 b.txt:2:0 b.txt:3:8x" {
+		t.Fatalf("重新搜索 %s", got)
+	}
+
+	s.Replace = "bar"
+	a.Search().ReplaceAll()
+	confirm(t, a, wait, "把 4 处换成 “bar”？")
+	if got := mustRead(t, filepath.Join(r.Root, "a.txt")); got != "// 新的\nbar 0\nbar 1\nfoo 2\nfoo 4\n" {
+		t.Errorf("全部替换后 %q", got)
+	}
+}

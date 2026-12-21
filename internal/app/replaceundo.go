@@ -261,24 +261,17 @@ func (sm SearchMod) openDocModified(root, rel string) bool {
 }
 
 // spliceBack 同 splice，结果里没有了的文件（替换之后没有配上的、撤销后又配上了）按仓库的顺序和路径插回去，
-// 和搜出来的顺序一样；排除了的几处 (line, col) 配不上了就丢掉；超过上限的截掉。
+// 和搜出来的顺序一样；排除了的几处跟着挪（carryDismissed）；超过上限的截掉。
 func (sm SearchMod) spliceBack(fresh map[fileKey][]search.Match) {
 	s := sm.st()
-	in := map[fileKey]bool{}
-	for _, m := range s.Res.Matches {
-		in[fileKey{m.Root, m.Path}] = true
-	}
+	old := s.fileMatches()
 	var add []search.Match
 	for k, f := range fresh {
-		if !in[k] {
+		if _, in := old[k]; !in {
 			add = append(add, f...)
 		}
 	}
-	for k := range s.dismissed {
-		if f, ok := fresh[fileKey{k.root, k.path}]; ok && !slices.ContainsFunc(f, func(m search.Match) bool { return m.Line == k.line && m.Col == k.col }) {
-			delete(s.dismissed, k)
-		}
-	}
+	s.carryDismissed(old, fresh)
 	if len(add) > 0 {
 		rank := map[string]int{}
 		for i, r := range sm.a.Ws.Repos {
