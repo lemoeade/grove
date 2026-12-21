@@ -542,7 +542,9 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
 - Narrow panel (`histPage.tight`, below `histRoomy` = 380, which includes the default width of 320): `rowWhen` drops the
   time for This week / Last week (the group header already says which week), and `refChip` shows only the last part of a
   branch name, capped at `histChipTight`. The title has a minimum width of `histSubjectMin` × the panel width, so a long
-  branch label is cut before the title is.
+  branch label is cut before the title is. A label always shows at least `histChipName` of its name (all of a shorter one):
+  when two don't fit that way, the second one goes into `+N` (`refMarks.fit`, which measures against what the title and the
+  end of the row leave), and only then does the title give way. Two labels that both shrink to an icon say nothing.
 - The header (`histHeader`): search, a filter button (`histFilter`: a menu with All branches and Agent commits only; the
   button looks pressed while either is on), All Repositories, then Close. `histTitle` measures the repository name
   against the width of the title area (its `Size()` signal) and leaves the branch name out when less than `histSubMin`

@@ -129,10 +129,17 @@ func (p *histPage) repoRow(k histKey, on func() bool) {
 	})
 }
 
+// 历史一行右边的胶囊：两头的留白、图标和字之间的缝；仓库名的最宽多少。
+const (
+	chipPad     = 6
+	chipGap     = 3
+	repoChipMax = 96
+)
+
 // repoChip 是一行右边写着仓库名的胶囊：仓库颜色（和左边的圆点、文件树里的一样）的淡底、深一点的字。
 func repoChip(wsp *app.Workspace, r *app.Repo, on func() bool) {
 	t, tone := theme(), repoTone(wsp, r)
-	wui.Row().Style(style.Padding(1, 6), style.Radius(pillRadius), style.NoShrink(true), style.MaxWidth(96), style.Dynamic(func() style.Attr {
+	wui.Row().Style(style.Padding(1, chipPad), style.Radius(pillRadius), style.NoShrink(true), style.MaxWidth(repoChipMax), style.Dynamic(func() style.Attr {
 		if on != nil && on() {
 			return style.Of(style.Background(t.AccentText.Alpha(0.18)), style.TextColor(t.AccentText))
 		}

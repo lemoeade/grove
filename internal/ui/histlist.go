@@ -252,7 +252,7 @@ func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, pic
 	list := wui.List(func() []histKey { return p.rows.Get().keys }, func(k histKey) histKey { return k }, p.row).
 		Select(chosen).RowLabel(p.label).OnActivate(p.enter).EstimatedRowHeight(histRowH()).
 		Header(func(k histKey) bool { return k.kind == rowDay || k.kind == rowHead })
-	lookList(p.lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.Padding(2, 6))
+	lookList(p.lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.Padding(2, histListPad))
 	list.TrackScroll(scroll)
 	list.OnChange(func() {
 		*p.app.ListSel(id, r) = p.rows.Peek().find(chosen.Peek())

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -20,6 +21,10 @@ import (
 const (
 	histChipMax   = 110                    // 分支 / 标签胶囊里名字的最大宽
 	histChipTight = 64                     // 窄栏时的
+	histChipName  = 40                     // 胶囊里的名字至少露出这么宽（短的露全）：再窄就只剩一个图标，看不出是哪个分支
+	histTimeMin   = 48                     // 行尾时间那一栏
+	histListPad   = 6                      // 列表左右各留多宽，行在里面
+	histMetaRefs  = 150                    // 卡片上作者那一行右边，分支和标签最多占这么宽
 	filesWait     = 300 * time.Millisecond // 展开的提交的文件读了这么久还没读完，才写"读取文件…"
 )
 
@@ -77,20 +82,28 @@ func (p *histPage) tight() bool { return p.width.Get() < histRoomy }
 
 // commitLine 是收起的提交那一行：标题（合并提交次要色），右边依次是分支 / 标签、没推送的箭头、
 // （所有仓库时仓库名，和上一行不是一个仓库才写）、时间（悬停时换成短哈希）。agent 写在展开的卡片里。
-// 标题至少占右栏宽的 histSubjectMin：放不下时先截分支胶囊的名字，不让一个长分支名把标题挤成"docs: 同步…"。
+// 标题至少占右栏宽的 histSubjectMin：放不下时先截分支胶囊的名字，不让一个长分支名把标题挤成"docs: 同步…"；
+// 名字截到 histChipName 还放不下就少画一个胶囊（refMarks.fit），最后才轮到标题让。
 func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hover *wui.Signal[bool], on func() bool) {
+	free := func() float32 { return p.width.Get() - p.titleX() - p.lineTail(k, cm) } // 标题和胶囊分的
+	marks := p.commitMarks(k, p.tight, func() float32 {
+		title := wui.ShapeText(cm.Subject, style.FontSize(bodyFont), 0).Width // 短标题用不着留那么宽
+		return free() - min(title, p.width.Get()*histSubjectMin)
+	})
 	wui.Row().Style(style.PaddingRight(8), style.PaddingLeft(left), style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-		s := wui.Text(cm.Subject).Style(style.FontSize(bodyFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(func() float32 { return p.width.Get() * histSubjectMin }))
+		s := wui.Text(cm.Subject).Style(style.FontSize(bodyFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(func() float32 {
+			return max(0, min(p.width.Get()*histSubjectMin, free()-marks.Get().minW))
+		}))
 		if len(cm.Parents) > 1 {
 			s.Style(mutedText(on))
 		}
-		p.commitRefs(k, p.tight, on)
+		commitRefs(marks, on)
 		p.unpushedMark(k, on)
 		if p.all {
 			turn := read(func() bool { at, _ := p.at(k); return at.turn })
 			wui.Show(turn, func() { repoChip(p.wsp, k.repo, on) })
 		}
-		wui.Row().Style(style.MinWidth(48), style.Justify(style.End), style.NoShrink(true)).Children(func() {
+		wui.Row().Style(style.MinWidth(histTimeMin), style.Justify(style.End), style.NoShrink(true)).Children(func() {
 			wui.Text(func() string {
 				if hover.Get() {
 					return cm.Short
@@ -104,6 +117,36 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 			})).Tooltip(cm.Date.Local().Format("2006-01-02 15:04"))
 		})
 	})
+}
+
+// titleX 是提交的标题离面板左边多远：前面是图格，"所有仓库"里是仓库的圆点。
+func (p *histPage) titleX() float32 {
+	if p.all {
+		return allTitleLeft
+	}
+	g := p.geo.Get()
+	return g.w + g.left
+}
+
+// lineTail 是收起的提交那一行里标题和胶囊以外的占多宽：列表两边和行右边的留白、时间、它们前面的缝，没推送的箭头，仓库名。
+func (p *histPage) lineTail(k histKey, cm git.Commit) float32 {
+	const gap = 6
+	when := wui.ShapeText(rowWhen(cm.Date, p.tight(), p.day.Get()), style.FontSize(noteFont), 0).Width
+	w := 2*histListPad + 8 + 2*gap + max(histTimeMin, when)
+	if p.hist.Unpushed(k.repo, k.hash) {
+		w += iconInline + gap
+	}
+	if p.all {
+		if at, _ := p.at(k); at.turn {
+			w += min(repoChipMax, chipText(k.repo.Name)+2*chipPad) + gap
+		}
+	}
+	return w
+}
+
+// chipText 是胶囊里的字 s 有多宽。
+func chipText(s string) float32 {
+	return wui.ShapeText(s, style.Of(style.FontSize(capFont), style.FontWeight(500)), 0).Width
 }
 
 // unpushedMark 是没推送的提交的箭头。
@@ -168,6 +211,18 @@ type refMark struct {
 	head      bool     // 当前分支
 }
 
+// minW 是这个标记最窄画多宽：名字短的露全，长的至少露出 histChipName。
+func (m refMark) minW() float32 {
+	if m.name == "" {
+		return iconInline
+	}
+	w := 2*chipPad + iconInline + chipGap + min(histChipName, chipText(m.name))
+	if m.twin {
+		w += chipGap + iconInline
+	}
+	return float32(math.Ceil(float64(w)))
+}
+
 // refMarks 是提交的分支 / 标签标记：最多两个，多的写 +N、名字在悬停提示里。
 type refMarks struct {
 	shown [2]refMark
@@ -175,6 +230,32 @@ type refMarks struct {
 	rest  string
 	lane  int // 提交图里的泳道，没有提交图是 -1
 	tight bool
+	minW  float32 // 最窄画多宽，没有标记为 0（fit 算的）
+}
+
+// fit 只留 room 里放得下的：第二个放不下就算进 +N（名字在悬停提示里）。两个硬挤的话平分地方，谁的名字都露不出来。
+func (v refMarks) fit(room float32) refMarks {
+	const gap = 6
+	if v.shown[0].icon == nil {
+		return v
+	}
+	more := func() float32 {
+		if v.more == 0 {
+			return 0
+		}
+		return gap + chipText("+"+strconv.Itoa(v.more))
+	}
+	v.minW = v.shown[0].minW()
+	if two := v.shown[1]; two.icon != nil {
+		if w := v.minW + gap + two.minW(); w+more() <= room {
+			v.minW = w
+		} else {
+			v.shown[1], v.more = refMark{}, v.more+1
+			v.rest = strings.TrimSuffix(two.tip+"\n"+v.rest, "\n")
+		}
+	}
+	v.minW += more()
+	return v
 }
 
 // marksOf 是仓库 r 的提交上的 refs 怎么标。tight（右栏窄）时分支只写最后一段（codex/achievement → achievement），全名在悬停提示里。
@@ -203,15 +284,22 @@ func marksOf(r *app.Repo, refs []string, tight bool) refMarks {
 	return v
 }
 
-// commitRefs 画提交 k 的分支 / 标签标记。
-func (p *histPage) commitRefs(k histKey, tight func() bool, on func() bool) {
-	marks := readCommit(p, k, func(h *app.History, ci int) refMarks {
+// commitMarks 是提交 k 的分支 / 标签标记，room 是留给它们的宽。
+func (p *histPage) commitMarks(k histKey, tight func() bool, room func() float32) *wui.Memo[refMarks] {
+	return readCommit(p, k, func(h *app.History, ci int) refMarks {
 		v := marksOf(k.repo, h.Commits[ci].Refs, tight())
 		if !p.all && p.geo.Get().graph {
 			v.lane = h.Graph[ci].Lane
 		}
-		return v
+		if v.shown[0].icon == nil { // 多数提交什么都没有：不用量
+			return v
+		}
+		return v.fit(room())
 	})
+}
+
+// commitRefs 画提交的分支 / 标签标记。
+func commitRefs(marks *wui.Memo[refMarks], on func() bool) {
 	wui.DynamicOn(marks.Get, func(v refMarks) {
 		for _, m := range v.shown {
 			switch {
@@ -245,8 +333,8 @@ func refChip(m refMark, lane int, tight bool, on func() bool) {
 	if tight {
 		maxW = histChipTight
 	}
-	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(pillRadius), style.Shrink(1), style.MinWidth(0), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
-		wui.Icon(m.icon).Style(style.FontSize(iconInline), onAccentText(on, icon))
+	wui.Row().Style(style.Gap(chipGap), style.Align(style.Center), style.Padding(1, chipPad), style.Radius(pillRadius), style.Shrink(1), style.MinWidth(m.minW()), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
+		wui.Icon(m.icon).Style(style.FontSize(iconInline), style.NoShrink(true), onAccentText(on, icon))
 		wui.Text(m.name).Style(style.FontSize(capFont), style.FontWeight(500), oneLine(), style.MaxWidth(maxW))
 		if m.twin {
 			wui.Icon(iconCloud).Style(style.FontSize(iconInline), style.NoShrink(true))
@@ -362,8 +450,8 @@ func (p *histPage) commitMeta(k histKey, cm git.Commit) {
 		wui.Text(text).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Shrink(1)).
 			Tooltip(strings.Join(tip, "\n"))
 		wui.Spacer()
-		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.MaxWidth(150)).Children(func() {
-			p.commitRefs(k, func() bool { return false }, nil)
+		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.MaxWidth(histMetaRefs)).Children(func() {
+			commitRefs(p.commitMarks(k, func() bool { return false }, func() float32 { return histMetaRefs }), nil)
 			p.unpushedMark(k, nil)
 		})
 	})

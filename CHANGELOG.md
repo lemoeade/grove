@@ -25,6 +25,8 @@ What changed in each version, newest first.
   last one used to stay open, so a commit rejected by a hook in another repository could go unnoticed.
 - After a commit, Grove says how many files were changed again while it ran and aren't in it, typically by a hook that
   formats files without staging them. It used to say only that the commit was done.
+- Branch labels in the history panel always show at least the start of the name. At the panel's default width, a commit
+  with two branches showed two labels with an icon and no text; now the second one is counted in "+1".
 - **Accept Ours and Accept Theirs are swapped during a rebase**, so that "ours" is always your work. In a rebase, Git
   puts the upstream's text in the upper half of a conflict and your commit in the lower one; Accept Ours (⌃⌥1) used to
   keep the upper half, throwing your commit's change away. The buttons, ⌃⌥1 / 2 / 3, Accept All and the green and blue

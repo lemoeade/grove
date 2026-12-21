@@ -101,3 +101,59 @@ func TestHistNarrow(t *testing.T) {
 		savePNG(t, filepath.Join(dir, "hist-narrow.png"), tt.Image())
 	}
 }
+
+// 默认宽的右栏里，一个提交上有两个分支：写不下两个名字时只画第一个，另一个算进 +1；不能是两个只有图标的空胶囊。
+// 栏再窄，画出来的那个胶囊里也看得见名字，行尾的时间不挤到外面去；没推送的（多一个箭头）、所有仓库那一页也是。
+func TestHistChipsKeepNames(t *testing.T) {
+	repo := testutil.NewRepo(t, "api-server")
+	repo.Git("remote", "add", "origin", "https://example.invalid/x.git") // 有远程，提交算没推送的
+	repo.Write("a.txt", "0\n")
+	repo.Commit("Document api-server deployment")
+	repo.Git("branch", "feature/session-expiry-handling")
+	a, tt, _, _ := histUI(t, repo, 1)
+	tt.SetSize(1440, 600)
+	now := rowWhen(time.Now(), true, time.Now())
+	for i, w := range []float32{histNarrow, 320, histRoomy, 460, 700, histNarrow, 320, histRoomy, 460, 700} {
+		if i == 5 {
+			a.Hist().SetHistAll(true)
+		}
+		uitest.Layout(a).RightW = w
+		for range 3 {
+			tt.Frame()
+		}
+		chips := map[string]float64{} // 右栏里提交那一行上的名字 → 画了多宽
+		var more, when bool
+		for _, n := range accessTree(t, tt) {
+			if n.X < float64(1440-w) || n.Y < 40+histHeadH {
+				continue
+			}
+			switch n.Label {
+			case "main", "session-expiry-handling", "feature/session-expiry-handling":
+				chips[n.Label] = n.W
+			case "+1":
+				more = true
+			default:
+				if len(n.Label) == len(now) && n.Label[2] == ':' { // 几点几分
+					when = true
+					if right := n.X + n.W; right > 1440-histListPad-8+1 {
+						t.Errorf("右栏 %v：时间画到了 %.0f，出了右边", w, right)
+					}
+				}
+			}
+		}
+		if len(chips) == 0 {
+			t.Fatalf("右栏 %v：没找到分支胶囊；texts=%q", w, tt.Texts())
+		}
+		for name, got := range chips {
+			if want := min(histChipName, float64(chipText(name))); got < want-1 {
+				t.Errorf("右栏 %v：%s 的名字只画了 %.0f 宽，至少要 %.0f", w, name, got, want)
+			}
+		}
+		if (len(chips) == 1) != more {
+			t.Errorf("右栏 %v：画了 %d 个胶囊，+1 %v", w, len(chips), more)
+		}
+		if !when {
+			t.Errorf("右栏 %v：没找到时间", w)
+		}
+	}
+}
