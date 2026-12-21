@@ -40,7 +40,7 @@ func wtStateName(s app.WtState) string {
 	return i18n.T("没有 agent")
 }
 
-// wtMark 画工作树状态 s 的符号（放在 16 见方的格子里）：等你是 8px 的琥珀点加 3px 的淡琥珀光圈，运行中是 agentMark 的转圈，
+// wtMark 画工作树状态 s 的符号（放在 16 见方的格子里）：等你是 8px 的琥珀点加 3px 的淡琥珀光圈，运行中是 agentMark 的灰圆环，
 // 待审查是琥珀色的眼睛，可合并是绿勾，有改动、没有 agent 是文件夹，空闲是灰色空心圆，已合并是合并图标。
 func wtMark(st app.WtState) {
 	t := theme()

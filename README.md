@@ -66,9 +66,9 @@ about 79 MiB of memory when idle.
 - The **"Needs you"** bar at the top of the sidebar lists worktrees across all repos that are waiting for you, have
   uncommitted changes from an agent that stopped, or are ready to merge, with previous / next navigation.
 - Terminal tabs running agents such as `claude` or `codex` (more commands can be added in Settings) show an amber dot
-  when waiting for you (after working and stopping, ringing the bell, or sending a notification) and a spinner while
-  running. When Grove isn't in front, macOS sends a notification that jumps straight to that terminal on click (toggle
-  in Settings → Terminal).
+  when waiting for you (after working and stopping, ringing the bell, or sending a notification) and a gray ring while
+  running, also for agents that kept running in the background while Grove was closed. When Grove isn't in front, macOS
+  sends a notification that jumps straight to that terminal on click (toggle in Settings → Terminal).
 
 ### Commit history, blame and local history
 

@@ -325,3 +325,18 @@ func TestRenameAroundRepoKeyboard(t *testing.T) {
 	wait("改好", func() bool { return uitest.Files(r).Loaded && tt.HasText("lib") })
 	inTree("确认")
 }
+
+// agent 运行中的记号不动：它一跑几个小时，转着的圈让窗口一直出帧，帧内存也放不掉。
+func TestAgentMarkStill(t *testing.T) {
+	kind := app.AgentRunning
+	tt := newTester(t, func() { live(nil, nil, func(*winHook) { agentMark(func() app.AgentKind { return kind }) }) }, 100, 60)
+	for range 3 {
+		tt.Frame()
+	}
+	if !strings.Contains(fmt.Sprint(accessTree(t, tt)), "agent 运行中") {
+		t.Fatalf("没画运行中的记号：%v", accessTree(t, tt))
+	}
+	if tt.Animating() || tt.FramePending() {
+		t.Error("agent 在跑时窗口一直在出帧")
+	}
+}

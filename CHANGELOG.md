@@ -27,6 +27,8 @@ What changed in each version, newest first.
   formats files without staging them. It used to say only that the commit was done.
 - Branch labels in the history panel always show at least the start of the name. At the panel's default width, a commit
   with two branches showed two labels with an icon and no text; now the second one is counted in "+1".
+- The mark for a running agent is a still gray ring instead of a spinner, which kept the window redrawing for as long as
+  the agent ran.
 - **Accept Ours and Accept Theirs are swapped during a rebase**, so that "ours" is always your work. In a rebase, Git
   puts the upstream's text in the upper half of a conflict and your commit in the lower one; Accept Ours (⌃⌥1) used to
   keep the upper half, throwing your commit's change away. The buttons, ⌃⌥1 / 2 / 3, Accept All and the green and blue
