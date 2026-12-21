@@ -91,6 +91,8 @@ func TestParseWebEdgeCases(t *testing.T) {
 		{"  git@github.com:o/r.git  ", WebGitHub, "github.com", "https://github.com/o/r"},
 		{"https://[::1]:8443/o/r.git", WebGeneric, "[::1]:8443", "https://[::1]:8443/o/r"},
 		{"ssh://git@[::1]:2222/o/r.git", WebGeneric, "[::1]", "https://[::1]/o/r"},
+		{"https://org@dev.azure.com/org/My%20Project/_git/repo", WebGeneric, "dev.azure.com", "https://dev.azure.com/org/My%20Project/_git/repo"},
+		{"git@git.test:team/my repo.git", WebGeneric, "git.test", "https://git.test/team/my%20repo"},
 		{"https://gitlab.internal:8443/g/p.git", WebGitLab, "gitlab.internal:8443", "https://gitlab.internal:8443/g/p"},
 	} {
 		w := ParseWeb(tc.remote)

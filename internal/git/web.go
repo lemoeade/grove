@@ -116,7 +116,7 @@ func ParseWeb(remote string) Web {
 		default:
 			return Web{}
 		}
-		path = u.Path
+		path = u.EscapedPath() // 不解码：Azure DevOps 的项目名里常有空格（%20）
 	} else if at, rest, ok := strings.Cut(remote, ":"); ok && !strings.Contains(at, "/") && len(at) > 1 {
 		// scp 写法：[user@]host:owner/repo.git（单个字母的是 Windows 盘符，不算）
 		if i := strings.LastIndex(at, "@"); i >= 0 {
@@ -130,7 +130,7 @@ func ParseWeb(remote string) Web {
 		if i := strings.IndexAny(rest, "?#"); i >= 0 {
 			rest = rest[:i]
 		}
-		path = strings.TrimSpace(rest)
+		path = escapePath(strings.TrimSpace(rest))
 	} else {
 		return Web{}
 	}
