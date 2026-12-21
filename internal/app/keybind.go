@@ -490,6 +490,15 @@ func (ps PrefsMod) LoadKeybindings() {
 	}
 }
 
+// rereadKeybindings 在设置页改键之前重读一遍文件：启动之后可能在别的编辑器里改过（没有监听它），拿内存里那份写回去
+// 会把那些改动盖掉；改坏了的这时也认得出来，不往里写。
+func (ps PrefsMod) rereadKeybindings() *Keymap {
+	if ps.KeybindingsPath() != "" {
+		ps.LoadKeybindings()
+	}
+	return ps.a.W.Proc.Keys()
+}
+
 // parseKeybindings 读 keybindings.json（JSONC）。不是数组才算整个读不了；数组里某一条类型不对（"key": 1）
 // 只是那一条看不懂（bad 记着原文），别的照用，设置页也照样能改、能重置。
 func parseKeybindings(data []byte) ([]Keybinding, error) {
@@ -548,7 +557,7 @@ func (ps PrefsMod) keybindingsSaved(d *docs.Doc) {
 // SetKeybinding 把命令 c 的键换成 mods+key（key 为 0 = 去掉），写进 keybindings.json 再 apply。
 // 和默认的一样就只删掉文件里的那条。
 func (ps PrefsMod) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
-	km := ps.a.W.Proc.Keys()
+	km := ps.rereadKeybindings()
 	km.saveDefaults()
 	d := km.defaults[c]
 	list := slices.DeleteFunc(slices.Clone(km.file), func(b Keybinding) bool { return b.Command == c.ID })
@@ -564,13 +573,13 @@ func (ps PrefsMod) SetKeybinding(c *Command, mods ui.Modifiers, key ui.Key) {
 
 // ResetKeybinding 把命令 c 放回默认键（删掉文件里它的条目）。
 func (ps PrefsMod) ResetKeybinding(c *Command) {
-	km := ps.a.W.Proc.Keys()
+	km := ps.rereadKeybindings()
 	ps.writeKeybindings(slices.DeleteFunc(slices.Clone(km.file), func(b Keybinding) bool { return b.Command == c.ID }))
 }
 
 // ResetAllKeybindings 问过以后把所有快捷键放回默认（文件写成空数组）。
 func (ps PrefsMod) ResetAllKeybindings() {
-	km := ps.a.W.Proc.Keys()
+	km := ps.rereadKeybindings()
 	n := len(km.file)
 	if n == 0 {
 		return

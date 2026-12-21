@@ -332,6 +332,35 @@ func TestKeybindingsBadEntry(t *testing.T) {
 	}
 }
 
+// 启动之后在别的编辑器里改过文件：设置页再改一条、重置一条，那边加的留着（也马上生效）；那边改坏了的不往里写。
+func TestKeybindingsEditedElsewhere(t *testing.T) {
+	resetKeys(t)
+	a, _ := newTestApp(t, t.TempDir())
+	p := a.Prefs().KeybindingsPath()
+	pal, push := mustFind(t, "palette.commands"), mustFind(t, "git.push")
+	a.Prefs().LoadKeybindings()
+	const theirs = "{\"command\": \"palette.commands\", \"key\": \"cmd+shift+f6\"}"
+	if err := os.WriteFile(p, []byte("[\n  "+theirs+"\n]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
+	if got := mustRead(t, p); !strings.Contains(got, theirs) || !strings.Contains(got, "git.push") || pal.Key != ui.KeyF6 || push.Key != ui.KeyF5 {
+		t.Errorf("别处加的盖掉了（palette %v，push %v）：\n%s", pal.Key, push.Key, got)
+	}
+	a.Prefs().ResetKeybinding(push)
+	if got := mustRead(t, p); got != "[\n  "+theirs+"\n]\n" {
+		t.Errorf("重置一条以后：\n%s", got)
+	}
+	const broken = "[\n  " + theirs + "\n"
+	if err := os.WriteFile(p, []byte(broken), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
+	if got := mustRead(t, p); got != broken || a.Win().Alerting() == nil {
+		t.Errorf("别处改坏了的不该写：%q", got)
+	}
+}
+
 // 编辑器自带的命令：改了键，新键交给编辑器、mygo 的旧默认键拿走；窗口上的命令占了编辑器的默认键，
 // 编辑器让出来、那条编辑器命令没有键；Diff 的 J / K 跟着 diff.nextHunk / prevHunk。
 func TestEditorBindingsOverride(t *testing.T) {

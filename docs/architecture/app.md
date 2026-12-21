@@ -454,6 +454,8 @@ conditions are not supported.
 - Editing `keybindings.json` directly in the editor: it is reread on save (`keybindingsSaved`). Entries that can't be
   parsed are reported once and listed on the settings page (`Keymap.Errors`); when the whole file can't be read, the
   settings page stops writing to it so as not to overwrite the original.
+- Editing it in another program: the file isn't watched, but the settings page rereads it before every change
+  (`rereadKeybindings`), so what was added there is kept and takes effect then.
 - The file is written atomically (`writeFileAtomic`).
 
 ## Multiple windows and lifecycle
