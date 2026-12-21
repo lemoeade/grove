@@ -143,6 +143,12 @@ traps:
   blurs elements that are still there; the platform drops the marked text without telling the content). `ged.View`
   therefore clears a composition left over from the previous element (`unhook` in `ged/mount.go`); left in the `Diff`,
   it is drawn at the caret and `mount.onKey` hands every unmodified key to an input method that is no longer composing.
+- `OnFocus(true)` also fires when the keyboard comes back by itself: an overlay closes, or a theme change rebuilds the
+  window. It doesn't mean the user picked this element. The commit box used it to select its repository and undid a
+  `⌘1`–`⌘9` made in between; use `OnPressInside` for that.
+- When an element that holds the keyboard is replaced by one of another kind, or its panel closes, nothing has the
+  keyboard and typing goes nowhere. Ask `FocusWithin()` in a `Watch` registered before the swap, then hand the keyboard on
+  in a `Post`: `keepKeyboard` (`ui/tabs.go`) for an editor group, `keyboardBack` (`ui/view.go`) for the panels.
 - `OnSubmit` fires on held-Return key repeats (`skipHeldReturn` prevents confirming a newly opened dialog/input); an
   element has only one `OnTextKey` slot (later calls overwrite earlier ones).
 - Clicking a toolbar button moves focus onto the button so subsequent canvas keys (`=`, `-`, `0`) miss the canvas; set

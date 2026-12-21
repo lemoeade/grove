@@ -206,6 +206,10 @@ breaks and the BOM (`internal/textenc`), the default shell and signalling a proc
 `git`, reading conflicts and finding the `.git` directory (`internal/git`). When you find a rule written twice, unify it and
 add a line to that test, so the second copy can't come back.
 
+**Two ways to one state.** State that is updated in steps but could also be computed afresh (the incremental file tree), or
+that has to survive a round trip (the session), gets a test that takes random steps and compares the two, see "Random
+comparisons" in [docs/testing.md](docs/testing.md#random-comparisons).
+
 **New actions** go into the registry in `internal/app/commands.go` first (menus, shortcuts, hover tooltips and
 `docs/shortcuts.md` all come from it), then the UI calls them.
 
@@ -247,7 +251,9 @@ use `core.Spawn`.
 a particular repo, pane or terminal tab). Where that widget is built:
 `takeFocus(el, func() bool { return act.TakeFocus(app.FocusX) })` (`act` is the `app.WinMod` from `a.Win()`, through the
 view's consumer interface). A new target is a new `FocusTarget` constant in `focus.go`. There is one request per window; a
-later request replaces an earlier one.
+later request replaces an earlier one. Whatever removes or swaps an element that may hold the keyboard hands it on
+(`keepKeyboard`, `keyboardBack`), and `OnFocus` is not "the user picked this": the keyboard also comes back by itself
+(see "Keyboard and shortcuts" in [docs/pitfalls.md](docs/pitfalls.md#keyboard-and-shortcuts)).
 
 **Per-tab state.** State a module keeps per tab hangs on the tab as an attachment, not as a `docs.Doc` field (a `Doc`
 field is shared by every module; `TestRatchet` reports `fields/docs.Doc` but doesn't hold it): declare a key function
