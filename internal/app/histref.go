@@ -199,7 +199,7 @@ func reachable(commits []git.Commit, head string) []string {
 // 不是"所有仓库"视图。交互式变基只从这里开（别的视图里右键菜单没有那一项）。
 func (hm HistMod) RebaseView(r *Repo) bool {
 	h := HistOf(r)
-	return !hm.a.W.Lay.HistAll && h.At.Kind == RefNone && h.At.Ref == "" && h.src.ref == "" && !h.src.all && h.Path == "" && h.src.path == "" && h.src.query == ""
+	return !hm.a.W.Lay.HistAll && h.At.Kind == RefNone && h.At.Ref == "" && h.src.ref == "" && !h.src.all && !h.src.agent && h.Path == "" && h.src.path == "" && h.src.query == ""
 }
 
 // RebaseRange 是从 HEAD 到 cm（含）的提交，最新的在前（历史列表里的顺序）；why 不空时不能从这里开始

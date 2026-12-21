@@ -125,6 +125,11 @@ func TestRebasePlan(t *testing.T) {
 		t.Error("所有仓库视图里能开")
 	}
 	a.Hist().SetHistAll(false)
+	HistOf(r).src.agent = true // 只看 agent 写的：列出来的不是连着的一条
+	if a.Hist().RebaseView(r) {
+		t.Error("只看 agent 的提交时能开")
+	}
+	HistOf(r).src.agent = false
 	r.Extra.Ongoing = git.Merging
 	if _, why := a.Hist().RebaseRange(r, c1); why != "有进行中的操作" {
 		t.Errorf("进行中 %q", why)
