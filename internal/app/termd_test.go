@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -235,5 +236,123 @@ func TestTermdAttachFailsKeepsSession(t *testing.T) {
 	wait("再接一次", func() bool { return !p.Connecting() })
 	if !p.Daemon() || p.Sid != sid || p.pid != pid {
 		t.Errorf("没接回原来的 shell：%q %d，原来 %q %d（%v）", p.Sid, p.pid, sid, pid, p.Err)
+	}
+}
+
+// 关了窗口、agent 还在终端后台进程里干活：重开后没点进终端也要接回来，不然标签和工作树上什么都不画，不知道它在等你。
+// 只接前台跑着 agent 的；空着的 shell、跑着别的命令的、别的窗口接着的照旧等第一次显示。
+func TestRejoinAgents(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	stateDir := t.TempDir()
+	a, wait := newTestAppIn(t, ws, stateDir)
+	inProcTermd(t, a)
+	sids, pids := make([]string, 3), make([]int, 3)
+	for i, r := range a.Ws.Repos {
+		a.UseRepo(r)
+		_, _, p := a.Term().ActivePane()
+		a.Term().StartPane(r, p)
+		wait("开在 termd 里", func() bool { return p.Daemon() || p.Err != nil })
+		if p.Err != nil {
+			t.Fatal(p.Err)
+		}
+		if i > 0 { // beta 跑着别的命令，gamma 跑着 agent，alpha 空着
+			if _, err := p.conn.Write([]byte("sleep 60\r")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sids[i], pids[i] = p.Sid, p.pid
+	}
+	infos := func() map[string]termd.Info {
+		l, err := termd.List(termd.SockPath(stateDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]termd.Info{}
+		for _, in := range l {
+			out[in.Sid] = in
+		}
+		return out
+	}
+	wait("命令跑起来", func() bool { in := infos(); return in[sids[1]].Busy && in[sids[2]].Busy })
+	a.UseRepo(a.Ws.Repos[0])
+	a.Flush()
+	a.Close()
+	wait("都断开了", func() bool {
+		in := infos()
+		return len(in) == 3 && !in[sids[0]].Attached && !in[sids[1]].Attached && !in[sids[2]].Attached
+	})
+
+	open := func() (*App, func(string, func() bool), []*TermPane) {
+		b, wait := newTestAppIn(t, ws, stateDir)
+		b.W.Shared.Settings.TermDaemon, b.W.Shared.Settings.Shell = true, "/bin/sh"
+		b.Ws.Term.agents = &agentPoller{quit: true}
+		b.W.Host.fgJobs = func(ask []int) map[int]string {
+			return map[int]string{pids[0]: "sh", pids[1]: "vim", pids[2]: "claude"}
+		}
+		b.Start()
+		ps := make([]*TermPane, 3)
+		return b, wait, ps
+	}
+	b, wait, ps := open()
+	gamma := b.Ws.Repos[2]
+	wait("接回 gamma 的 agent", func() bool {
+		b.Term().eachRepoPane(gamma, func(_ *Repo, p *TermPane) { ps[2] = p })
+		return ps[2] != nil && ps[2].Daemon()
+	})
+	if ps[2].Sid != sids[2] || ps[2].pid != pids[2] {
+		t.Errorf("接的不是原来的会话：%s %d，要 %s %d", ps[2].Sid, ps[2].pid, sids[2], pids[2])
+	}
+	if in := infos(); !in[sids[2]].Attached || in[sids[0]].Attached || in[sids[1]].Attached {
+		t.Errorf("只该接 gamma 的：%+v", in)
+	}
+	if b.Ws.Current() != b.Ws.Repos[0] {
+		t.Error("接回后台的 agent 把当前仓库换走了")
+	}
+	b.Flush()
+	b.Close()
+	wait("断开", func() bool { return !infos()[sids[2]].Attached })
+	c, wait, _ := open() // 只接回来、没点开过的格也记着会话
+	wait("再重开一次还接得回", func() bool { return infos()[sids[2]].Attached })
+	c.Close()
+}
+
+// 窗口关着时 agent 干了一阵活停下来，接回来就是等你，从停下的时候算起；只闪了一下的、还在干的不是。
+func TestRejoinWaiting(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name     string
+		from, to time.Duration // 离现在多久以前
+		waiting  bool
+	}{
+		{"干了一小时，十分钟前停的", 70 * time.Minute, 10 * time.Minute, true},
+		{"只闪了一下", 10*time.Minute + time.Second, 10 * time.Minute, false},
+		{"还在干", time.Hour, time.Second, false},
+	} {
+		a, _ := newTestApp(t, ws)
+		a.Ws.Term.agents = &agentPoller{quit: true}
+		a.W.Host.clock = func() time.Time { return now }
+		a.W.Proc.TermdStart = func(*Process, string) error { return errors.New("测试里没有 termd") }
+		a.W.Shared.Settings.Shell = "/usr/bin/true"
+		tm := a.Term()
+		_, _, p := tm.ActivePane()
+		p.Sid = "s1"
+		tm.rejoin(termd.Info{Sid: "s1", AwayFrom: now.Add(-tc.from), AwayTo: now.Add(-tc.to)})
+		if !p.Started() {
+			t.Fatalf("%s：没接", tc.name)
+		}
+		if got := !p.waitAt.IsZero(); got != tc.waiting || got && (!p.waitAt.Equal(now.Add(-tc.to)) || !p.waitStop) {
+			t.Errorf("%s：waitAt=%v waitStop=%v", tc.name, p.waitAt, p.waitStop)
+		}
+		a.Close()
+	}
+	_, ws2 := testutil.TempRepo(t) // 没有 termd 在跑：什么都不做，也不起一个
+	a, _ := newTestApp(t, ws2)
+	a.W.Proc.TermdStart = func(*Process, string) error { t.Error("为了接回 agent 起了 termd"); return nil }
+	_, _, p := a.Term().ActivePane()
+	p.Sid = "s1"
+	a.Term().rejoinAgents()
+	if p.Started() {
+		t.Error("没有 termd 也启动了一格")
 	}
 }

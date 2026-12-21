@@ -327,12 +327,16 @@ func (tm TermMod) syncAgents() {
 		return
 	}
 	ap.running = true
-	jobsOf := tm.a.W.Host.fgJobs
-	if jobsOf == nil {
-		jobsOf = foregroundJobs
-	}
-	up, note := tm.a.W.Update, tm.noteAgents
+	up, jobsOf, note := tm.a.W.Update, tm.jobsOf(), tm.noteAgents
 	core.Spawn(func() { ap.poll(up, jobsOf, note) }) // 长期轮询，回主线程好几次：不是一来一回的 core.Go
+}
+
+// jobsOf 是读几个 shell 前台命令的函数：foregroundJobs，测试里换掉。
+func (tm TermMod) jobsOf() func(pids []int) map[int]string {
+	if f := tm.a.W.Host.fgJobs; f != nil {
+		return f
+	}
+	return foregroundJobs
 }
 
 // stopAgents 停掉后台轮询（窗口关了）。

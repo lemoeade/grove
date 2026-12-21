@@ -319,7 +319,7 @@ func newApp(wsPath string, roots []string, st workspace.State, w *Window) *App {
 	return a
 }
 
-// Start 重新打开上次的标签并在后台读状态；窗口建好之后调。终端第一次要显示时才启动（terminals.go）。
+// Start 重新打开上次的标签并在后台读状态；窗口建好之后调。终端第一次要显示时才启动（terminals.go），后台跑着 agent 的马上接回来。
 func (a *App) Start() {
 	a.Prefs().startKeybindings()
 	a.Repos().startReadyLog()
@@ -333,6 +333,7 @@ func (a *App) Start() {
 	}
 	a.Space().noteWs() // 会存一次：标签放回去之后再存，不然会话里的标签就丢了
 	a.Hist().startLocalHistory()
+	a.Term().rejoinAgents()
 }
 
 // Close 关掉所有终端和文件监听、取消还在跑的 git 命令、停掉还没搜完的搜索、作废标签还在后台读的结果

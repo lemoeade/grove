@@ -13,6 +13,10 @@ What changed in each version, newest first.
   the selection used to move, so the next ↓ skipped a file you hadn't seen. The next one is the next file that isn't
   staged yet, across repositories; after the last one the selection stays on it, so pressing Space again takes back that
   file. Staging a whole group with its + leaves the main area alone.
+- Agents that kept running in the background while Grove was closed show up again as soon as the workspace opens, on
+  their terminal tab, their worktree and the "Needs you" bar. They used to stay invisible until you opened their
+  terminal. One that worked while Grove was closed and then stopped shows as waiting for you. (Terminals left running by
+  an older version show as running or idle, not as waiting.)
 - **Accept Ours and Accept Theirs are swapped during a rebase**, so that "ours" is always your work. In a rebase, Git
   puts the upstream's text in the upper half of a conflict and your commit in the lower one; Accept Ours (⌃⌥1) used to
   keep the upper half, throwing your commit's change away. The buttons, ⌃⌥1 / 2 / 3, Accept All and the green and blue

@@ -840,3 +840,42 @@ func TestStreamEndShutsConn(t *testing.T) {
 		t.Errorf("Detach：%v", err)
 	}
 }
+
+// List 说得出没有窗口接着以后有没有输出、从什么时候到什么时候：接着窗口时的不算，再断开重新记。
+func TestAwayOutput(t *testing.T) {
+	_, sock := startServer(t, -1)
+	c, err := New(sock, shReq(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := show(t, c)
+	v.typeLine(t, "echo here-$((1+1))")
+	v.waitText(t, "here-2")
+	if in := mustList(t, sock)[0]; !in.AwayTo.IsZero() {
+		t.Fatalf("窗口接着的时候也记了：%+v", in)
+	}
+	v.typeLine(t, "sleep 0.5; echo one; sleep 0.5; echo two")
+	time.Sleep(100 * time.Millisecond) // 回显先出来
+	left := time.Now()
+	v.term.Close()
+	var in Info
+	waitFor(t, "两次输出之后", func() bool {
+		in = mustList(t, sock)[0]
+		return !in.Busy && in.AwayTo.Sub(in.AwayFrom) >= 300*time.Millisecond
+	})
+	if in.AwayFrom.Before(left) || in.AwayTo.After(time.Now()) {
+		t.Errorf("%v 离开，记的是 %v 到 %v", left, in.AwayFrom, in.AwayTo)
+	}
+
+	c2, err := Attach(sock, AttachReq{Sid: c.Hello.Sid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v2 := show(t, c2)
+	v2.waitText(t, "two")
+	v2.term.Close()
+	waitFor(t, "又断开", func() bool { in = mustList(t, sock)[0]; return !in.Attached })
+	if !in.AwayTo.IsZero() {
+		t.Errorf("上一次离开时的还留着：%+v", in)
+	}
+}

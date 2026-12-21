@@ -6,6 +6,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
@@ -180,6 +181,80 @@ func (tm TermMod) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 		}
 		tm.runReady(p)
 	})
+}
+
+// rejoinAgents 在打开工作区后把上次留在终端后台进程里、前台还跑着 agent 的会话接回来。别的格等第一次显示才接（StartPane），
+// agent 不行：不接上就不知道它在，标签和工作树上什么都不画，等着你的那个就漏了。
+// 只问已经在跑的 termd，不为这个起它；别的窗口接着的不抢。
+func (tm TermMod) rejoinAgents() {
+	sock, saved := tm.termdSock(), map[string]bool{}
+	for _, r := range tm.a.Ws.Repos {
+		for _, sid := range tm.looseSids(r) {
+			saved[sid] = true
+		}
+	}
+	if sock == "" || len(saved) == 0 {
+		return
+	}
+	names, jobsOf := tm.agentNames(), tm.jobsOf()
+	core.Go(wsScope(tm.a), func(context.Context) ([]termd.Info, error) {
+		all, err := termd.List(sock)
+		if err != nil {
+			return nil, err
+		}
+		all = slices.DeleteFunc(all, func(in termd.Info) bool { return !saved[in.Sid] || in.Exited || in.Attached || !in.Busy })
+		pids := make([]int, len(all))
+		for i, in := range all {
+			pids[i] = in.Pid
+		}
+		jobs := jobsOf(pids)
+		return slices.DeleteFunc(all, func(in termd.Info) bool { return !matchAgent(names, jobs[in.Pid]) }), nil
+	}, func(live []termd.Info, err error) {
+		if err != nil {
+			log.Printf("终端后台进程：没问到上次的会话：%v", err)
+		}
+		for _, in := range live {
+			tm.rejoin(in)
+		}
+	})
+}
+
+// rejoin 接回会话 in 的那一格（已经显示过、自己接上了的不动）。窗口关着时它干过一阵活、现在停着的，记成等你。
+func (tm TermMod) rejoin(in termd.Info) {
+	for _, r := range tm.a.Ws.Repos {
+		if !slices.Contains(tm.looseSids(r), in.Sid) {
+			continue
+		}
+		tm.initTerms(r)
+		tm.eachRepoPane(r, func(r *Repo, p *TermPane) {
+			if p.Sid != in.Sid || p.Started() {
+				return
+			}
+			tm.StartPane(r, p)
+			if in.AwayTo.Sub(in.AwayFrom) >= agentWorked && tm.now().Sub(in.AwayTo) >= agentQuiet {
+				p.waitAt, p.waitStop = in.AwayTo, true
+			}
+		})
+		return
+	}
+}
+
+// looseSids 是仓库 r 记着、这次还没接的会话：标签还没建的在 state.json 的那份里，建了的在没启动过的格上。
+func (tm TermMod) looseSids(r *Repo) (sids []string) {
+	if s := TermsOf(r).saved; s != nil {
+		for _, t := range s.Tabs {
+			sids = append(sids, t.Sids...)
+			for _, l := range t.Split.Leaves() {
+				sids = append(sids, l.Sid)
+			}
+		}
+	}
+	tm.eachRepoPane(r, func(_ *Repo, p *TermPane) {
+		if !p.Started() {
+			sids = append(sids, p.Sid)
+		}
+	})
+	return slices.DeleteFunc(sids, func(s string) bool { return s == "" })
 }
 
 // attachPane 用连上的会话建这一格的终端：屏幕的大小跟着 termd 那边（ResizeByConn），⌘K 交给 termd 清，

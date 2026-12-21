@@ -94,6 +94,10 @@ type Info struct {
 	Attached bool      `json:"attached,omitempty"` // 有窗口接着
 	Busy     bool      `json:"busy,omitempty"`     // 前台在跑命令
 	Started  time.Time `json:"started"`
+	// 最近一次没有窗口接着以后，第一笔和最后一笔输出的时候；没有输出为零（旧版 Grove 起的 termd 不给）。
+	// 应用据此知道窗口关着时里面的 agent 干没干活、是不是停下了。
+	AwayFrom time.Time `json:"awayFrom,omitzero"`
+	AwayTo   time.Time `json:"awayTo,omitzero"`
 }
 
 // ErrGone 是要接的会话不在了（termd 重启过、被关了）。

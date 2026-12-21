@@ -264,6 +264,12 @@ func (s *session) output(p []byte) {
 		return
 	}
 	s.term.Feed(p)
+	if s.cl == nil {
+		s.info.AwayTo = time.Now()
+		if s.info.AwayFrom.IsZero() {
+			s.info.AwayFrom = s.info.AwayTo
+		}
+	}
 	if d := s.term.Dir(); d != "" && d != s.dir {
 		// 镜像帧里没有 OSC 7：目录单独告诉窗口
 		s.dir = d
@@ -389,6 +395,7 @@ func (s *session) detach(c *client) {
 	s.mu.Lock()
 	if s.cl == c {
 		s.cl = nil
+		s.info.AwayFrom, s.info.AwayTo = time.Time{}, time.Time{}
 		c.mirror.Close()
 		s.lingerLocked()
 	}

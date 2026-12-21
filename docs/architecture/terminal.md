@@ -260,6 +260,12 @@ panes run in the terminal background process termd, and terminals in the window 
   resized; the window learns the real size from `hello` and `resized`.
 - Detaching and closing: closing a window, ⌘Q and switching workspaces detach; the session stays in termd and its sid is recorded
   in the Grove session, so reopening the same workspace reattaches (if the session is gone, a new one is opened with a notice).
+  A pane attaches when it is first shown, except where an agent is running: `rejoinAgents` asks a termd that is already up
+  (it never starts one) for the sessions this workspace remembers and attaches those with an agent in the foreground right
+  after the workspace opens, unless another window has them. Until then nothing would show that they exist. `Info.AwayFrom` /
+  `AwayTo` are the first and last output since the last window left; an agent that worked at least `agentWorked` in that time
+  and has been quiet for `agentQuiet` starts out as waiting for you, counted from its last output. A termd started by an
+  older Grove doesn't send them, and such an agent shows as idle.
   Closing a pane or tab, removing a repository and restarting close the session (the shell receives SIGHUP).
   A new session whose `Hello` could not be written to the connection that asked for it (the client gave up after its 5 s
   wait, or the app exited mid-dial) is closed at once: the sid only travels in that frame, so nobody could attach to it,
