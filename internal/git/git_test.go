@@ -740,6 +740,36 @@ func TestRunOpKeepEnv(t *testing.T) {
 	}
 }
 
+// 稀疏检出没检出来的文件索引里有、磁盘上没有：不列（文件树里点开是"文件不存在"，搜索也读不到）。
+// 用 --skip-worktree 标着、还在磁盘上的照样列。
+func TestLsFilesSparse(t *testing.T) {
+	r := testutil.NewRepo(t, "sparse")
+	for _, f := range []string{"top.txt", "app/a.go", "app/sub/b.go", "lib/c.go", "lib/deep/d.go", "libx.txt"} {
+		r.Write(f, f+"\n")
+	}
+	r.Commit("root")
+	list := func() string {
+		t.Helper()
+		l, err := LsFilesModes(t.Context(), r.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if plain, err := LsFiles(t.Context(), r.Root); err != nil || !slices.Equal(plain, l.Paths) {
+			t.Errorf("LsFiles %q %v，LsFilesModes %q", plain, err, l.Paths)
+		}
+		return strings.Join(l.Paths, " ")
+	}
+	r.Git("update-index", "--skip-worktree", "lib/c.go")
+	if got := list(); got != "app/a.go app/sub/b.go lib/c.go lib/deep/d.go libx.txt top.txt" {
+		t.Errorf("标着跳过、还在磁盘上：%s", got)
+	}
+	r.Git("update-index", "--no-skip-worktree", "lib/c.go")
+	r.Git("sparse-checkout", "set", "app/sub")
+	if got := list(); got != "app/a.go app/sub/b.go libx.txt top.txt" {
+		t.Errorf("稀疏检出：%s", got)
+	}
+}
+
 // LsFilesModes：Paths 和 LsFiles 一样；索引里 mode 120000 的进 Links（指向目录的、断了的也是），
 // 未跟踪的进 Others（git 不记它们是什么）；删了没暂存的不列。路径里的空格和制表符照样（-z）。
 // 未跟踪的嵌套仓库（ls-files 列成 "vendor/dep/"）不进 Paths，进 Nested（不带 /）。

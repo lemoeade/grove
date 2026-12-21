@@ -74,7 +74,8 @@ in `app/treeload.go` (read and built into a tree with `files.List` in the backgr
 by `Tree.Done`).
 
 - Git repositories: built from `git ls-files --cached --others --exclude-standard` (`git.LsFilesModes`, with `-s` to get
-  mode bits so symlinks and submodules are recognized; untracked files come from the same call, minus the deleted files listed by `ls-files --deleted`).
+  mode bits so symlinks and submodules are recognized; untracked files come from the same call, minus the deleted files listed by `ls-files --deleted`
+  and minus the ones a sparse checkout left out: git tags those `S` without saying whether they are on disk, so Grove looks).
 - Plain folders: walked by `files.Walk`, at most `WalkCap` (50,000) files; `node_modules` and dot-directories aren't
   entered and are listed as ignored folders.
 - After reading, it also: merges in things created inside the app that `ls-files` can't list (`Tree.Extra`: empty

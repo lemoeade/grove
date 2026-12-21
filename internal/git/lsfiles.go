@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -29,7 +31,7 @@ type Listing struct{ Paths, Links, Others, Nested []string }
 func LsFilesModes(ctx context.Context, root string) (Listing, error) { return lsFiles(ctx, root, true) }
 
 // lsFiles 一条 ls-files 列全：-t 给每项标上种类，'?' 是未跟踪的，'R' 是工作区里已经删掉的（它在跟踪的里面也有一项），
-// 别的是跟踪的。
+// 'S' 是记着跳过工作区的（稀疏检出没检出来的，git 不说它在不在，见 skipped），别的是跟踪的。
 func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 	args := []string{"ls-files", "-z", "--cached", "--others", "--deleted", "--exclude-standard", "-t"}
 	if modes {
@@ -42,6 +44,7 @@ func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 	var l Listing
 	seen := make(map[string]bool, bytes.Count(out, []byte{0})) // 有冲突的文件每个版本一项
 	gone := map[string]bool{}
+	var skip []string
 	for rec := range bytes.SplitSeq(out, []byte{0}) {
 		tag, path, _ := bytes.Cut(rec, []byte(" "))
 		untracked, link := string(tag) == "?", false
@@ -61,6 +64,9 @@ func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 			continue
 		}
 		seen[s] = true
+		if string(tag) == "S" {
+			skip = append(skip, s)
+		}
 		if d, ok := strings.CutSuffix(s, "/"); ok && untracked { // 未跟踪的嵌套仓库：不是文件，打不开
 			l.Nested = append(l.Nested, d)
 			continue
@@ -73,11 +79,37 @@ func lsFiles(ctx context.Context, root string, modes bool) (Listing, error) {
 			l.Others = append(l.Others, s)
 		}
 	}
+	skipped(root, skip, gone)
 	if len(gone) > 0 {
 		isGone := func(p string) bool { return gone[p] }
 		l.Paths, l.Links = slices.DeleteFunc(l.Paths, isGone), slices.DeleteFunc(l.Links, isGone)
 	}
 	return l, nil
+}
+
+// skipped 把 paths（记着跳过工作区的，git 给的顺序：同一目录的挨着）里磁盘上没有的加进 gone。稀疏检出时多半整个目录都没有，
+// 目录没了就不再看里面的每个文件；git update-index --skip-worktree 标的（本地改了不想提交）文件还在，照样要列。
+func skipped(root string, paths []string, gone map[string]bool) {
+	none := "\x00" // 上一个没有的目录，带着结尾的 /
+	for _, p := range paths {
+		if strings.HasPrefix(p, none) {
+			gone[p] = true
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p))); err == nil {
+			continue
+		}
+		gone[p] = true
+		for i := range len(p) { // 最上面那层没有的目录
+			if p[i] != '/' {
+				continue
+			}
+			if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p[:i]))); err != nil {
+				none = p[:i+1]
+				break
+			}
+		}
+	}
 }
 
 // Listed 是 specs（仓库内的文件或目录，按字面）里 LsFiles 会列出来的文件：跟踪的、没被忽略的未跟踪的，
