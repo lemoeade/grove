@@ -254,12 +254,12 @@ func (tr TreeMod) TrashRows(rows []TreeRow) {
 		return
 	}
 	rows = outermost(rows)
-	names, items := make([]string, 0, 6), make([]trashItem, len(rows))
+	names, items := make([]string, 0, 6), make([]treeItem, len(rows))
 	for i, row := range rows {
 		if i < 5 {
 			names = append(names, "  "+path.Base(row.Path))
 		}
-		items[i] = trashItem{row.Repo, row.Path}
+		items[i] = treeItem{row.Repo, row.Path}
 	}
 	if len(rows) > 5 {
 		names = append(names, "  "+i18n.Tf("…还有 %d 项", len(rows)-5))

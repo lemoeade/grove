@@ -415,6 +415,11 @@ What changed in each version, newest first.
 - Changing the interface language also changes the title of an open About window.
 - Confirming a terminal restart after its tab was closed or its repository removed no longer starts a shell that no tab
   shows.
+- Renaming or moving a folder that contains another repository of the workspace asks first and names the repository: the
+  workspace finds it by its path, so it stops working until it is added again at the new place or the folder gets its old
+  path back. Undoing such a rename or move asks too when the undo is what would change that path.
+- Undoing a copy or a new folder names the workspace repositories in what goes to the Trash and counts the tabs with unsaved
+  changes, as Move to Trash does.
 
 ## v0.6.1 — 2026-12-06
 

@@ -76,48 +76,43 @@ func (tr TreeMod) UndoFile() {
 	}
 	op := tr.st().Undo[len(tr.st().Undo)-1]
 	pop := func() { tr.st().Undo = tr.st().Undo[:len(tr.st().Undo)-1] }
-	if p := tr.undoStale(op); p != "" {
-		pop()
-		tr.a.SayNot(i18n.Tf("%s 已经变了，不能撤销", path.Base(p)))
+	stale := func() bool {
+		p := tr.undoStale(op)
+		if p != "" {
+			pop()
+			tr.a.SayNot(i18n.Tf("%s 已经变了，不能撤销", path.Base(p)))
+		}
+		return p != ""
+	}
+	if stale() {
 		return
 	}
-	r := op.Repo
+	r, items := op.Repo, treeItems(op.Repo, op.To)
+	// 问完回来：还是栈顶那一条、磁盘也没变才做
+	asked := func(do func()) func() {
+		return func() {
+			if us := tr.st().Undo; len(us) > 0 && us[len(us)-1].id == op.id && !r.Gone() && !stale() {
+				do()
+			}
+		}
+	}
 	switch op.Kind {
 	case OpRename:
-		pop()
-		var back []string
-		for i := len(op.To) - 1; i >= 0; i-- { // 倒着改回去
-			if err := tr.rename(r, op.To[i], op.From[i]); err != nil {
-				tr.a.Log(r, i18n.Tf("撤销：%s", op.Label), err.Error(), true)
-				tr.a.Fail(i18n.T("撤销失败"), err)
-				break
-			}
-			back = append(back, op.From[i])
+		run := func() {
+			pop()
+			tr.undoRename(op)
 		}
-		slices.Reverse(back)
-		if len(back) == len(op.To) {
-			tr.a.Say(i18n.Tf("已撤销：%s", op.Label))
+		if also := tr.moveAlso(items...); also != "" { // 改名以后才加进工作区的仓库：改回去它的路径也变
+			tr.a.Ask(i18n.Tf("撤销“%s”？", op.Label), also, i18n.T("撤销"), asked(run))
+			return
 		}
-		if len(back) > 0 {
-			tr.landed(r, files.DirOf(back[0]), back)
-		}
+		run()
 	case OpCreate:
-		items := make([]trashItem, len(op.To))
 		empty := true
-		for i, p := range op.To {
-			items[i] = trashItem{r, p}
+		for _, p := range op.To {
 			empty = empty && tr.dirtyUnder(r, p) == 0 && emptyTree(filepath.Join(r.Root, filepath.FromSlash(p)))
 		}
 		run := func() {
-			us := tr.st().Undo
-			if len(us) == 0 || us[len(us)-1].id != op.id || r.Gone() {
-				return
-			}
-			if p := tr.undoStale(op); p != "" {
-				pop()
-				tr.a.SayNot(i18n.Tf("%s 已经变了，不能撤销", path.Base(p)))
-				return
-			}
 			pop()
 			tr.trashAll(items)
 			tr.a.Say(i18n.Tf("已撤销：%s", op.Label))
@@ -134,7 +129,28 @@ func (tr TreeMod) UndoFile() {
 			}
 			names = append(names, path.Base(p))
 		}
-		tr.a.Ask(i18n.Tf("撤销“%s”？", op.Label), i18n.Tf("撤销新建会把 %s 移到废纸篓（可以在废纸篓找回）", i18n.List(names)), i18n.T("移到废纸篓"), run)
+		tr.a.Ask(i18n.Tf("撤销“%s”？", op.Label), i18n.Tf("撤销新建会把 %s 移到废纸篓（可以在废纸篓找回）", i18n.List(names))+tr.trashAlso(items), i18n.T("移到废纸篓"), asked(run))
+	}
+}
+
+// undoRename 把改过名、移动过的倒着改回去，第一个失败就停下报错。
+func (tr TreeMod) undoRename(op FileOp) {
+	r := op.Repo
+	var back []string
+	for i := len(op.To) - 1; i >= 0; i-- {
+		if err := tr.rename(r, op.To[i], op.From[i]); err != nil {
+			tr.a.Log(r, i18n.Tf("撤销：%s", op.Label), err.Error(), true)
+			tr.a.Fail(i18n.T("撤销失败"), err)
+			break
+		}
+		back = append(back, op.From[i])
+	}
+	slices.Reverse(back)
+	if len(back) == len(op.To) {
+		tr.a.Say(i18n.Tf("已撤销：%s", op.Label))
+	}
+	if len(back) > 0 {
+		tr.landed(r, files.DirOf(back[0]), back)
 	}
 }
 

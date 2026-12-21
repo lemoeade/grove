@@ -276,3 +276,52 @@ func TestGoToHunk(t *testing.T) {
 	at(i18n.Tf("第 %d / %d 处改动", 1, 3))
 	accessCheck(t, tt, "Diff 标签条")
 }
+
+// 给里面有工作区里别的仓库的文件夹改名：回车以后输入框收起、弹出确认，回车就是确认；Esc 取消、确认完，键盘都在文件树里
+// （输入框没了，不接着给的话哪也不在）。
+func TestRenameAroundRepoKeyboard(t *testing.T) {
+	outer := testutil.NewRepo(t, "outer")
+	outer.Write("pkg/own.txt", "own\n")
+	outer.Write("z.txt", "z\n")
+	outer.Commit("1")
+	inner := filepath.Join(outer.Root, "pkg", "inner")
+	outer.Git("init", "-q", inner)
+	outer.Write("pkg/inner/a.txt", "a\n")
+	a, tt, wait := newUI(t, testutil.Workspace(t, outer.Root, inner), "")
+	r := uitest.Repos(a)[0]
+	a.Tree().EnsureFiles(r)
+	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("z.txt") })
+	rename := func() {
+		t.Helper()
+		a.Tree().StartRename(r, "pkg", true)
+		wait("输入框", func() bool { return tt.Focused("新名字") })
+		tt.Type("lib") // 名字全选着，打字就换掉
+		tt.Frame()
+		tt.Key(0, wui.KeyEnter)
+		tt.Frame()
+		if uitest.ConfirmTitle(a) != "把“pkg”改名为“lib”？" || uitest.TreeEdit(a) != nil {
+			t.Fatalf("回车以后：问的 %q，输入框 %+v", uitest.ConfirmTitle(a), uitest.TreeEdit(a))
+		}
+	}
+	inTree := func(what string) {
+		t.Helper()
+		tt.Frame()
+		tt.Frame()
+		if uitest.ConfirmTitle(a) != "" {
+			t.Fatalf("%s：确认框还在", what)
+		}
+		was := uitest.TreeSel(a)
+		tt.Key(0, wui.KeyDown)
+		tt.Frame()
+		if uitest.TreeSel(a) == was {
+			t.Errorf("%s：键盘不在文件树里", what)
+		}
+	}
+	rename()
+	tt.Key(0, wui.KeyEscape)
+	inTree("取消")
+	rename()
+	tt.Key(0, wui.KeyEnter)
+	wait("改好", func() bool { return uitest.Files(r).Loaded && tt.HasText("lib") })
+	inTree("确认")
+}

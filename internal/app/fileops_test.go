@@ -541,10 +541,10 @@ func TestRenameAndTrashPaths(t *testing.T) {
 	}
 
 	// 5d. trashAll 拦截父符号链接越界与 .git
-	a.Tree().trashAll([]trashItem{{r, "esc/secret.txt"}})
+	a.Tree().trashAll([]treeItem{{r, "esc/secret.txt"}})
 	wait("trashAll 拒绝越界", func() bool { return a.Win().Alerting() != nil })
 	a.Win().Dismiss(a.Win().Alerting())
-	a.Tree().trashAll([]trashItem{{r, ".GIT/config"}})
+	a.Tree().trashAll([]treeItem{{r, ".GIT/config"}})
 	wait("trashAll 拒绝 .GIT", func() bool { return a.Win().Alerting() != nil })
 	a.Win().Dismiss(a.Win().Alerting())
 	mu.Lock()

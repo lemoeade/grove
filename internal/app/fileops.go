@@ -184,7 +184,7 @@ func (tr TreeMod) CancelEdit() {
 }
 
 // CommitEdit 是在输入框里按回车：名字不行就在输入框下面说为什么、输入框留着；行就新建或重命名。
-// 返回做没做成。
+// 返回做没做成（里面有工作区里别的仓库的文件夹改名先问，问的时候还没做）。
 func (tr TreeMod) CommitEdit() bool {
 	e := tr.st().Edit
 	if e == nil {
@@ -209,9 +209,15 @@ func (tr TreeMod) CommitEdit() bool {
 	switch e.Kind {
 	case EditRename:
 		rel = files.JoinPath(files.DirOf(e.Path), name)
+		if also := tr.moveAlso(treeItem{r, e.Path}); also != "" {
+			if _, _, err = planRename(r, e.Path, rel); err == nil { // 改不成的不用问，照常写在输入框下面
+				tr.askRename(e, rel, also)
+				return false
+			}
+			break
+		}
 		err = tr.rename(r, e.Path, rel)
-		op = FileOp{Repo: r, Kind: OpRename, From: []string{e.Path}, To: []string{rel},
-			Label: i18n.Tf("重命名 %s → %s", path.Base(e.Path), name)}
+		op = renameOp(r, e.Path, rel)
 	default:
 		// 已经有 docs 时敲的 DOCS/a.md 是 docs/a.md：照敲的记，树里多出一个 DOCS，标签也和 git 报的对不上
 		rel = relOnDisk(r, files.JoinPath(e.Dir, strings.Trim(name, "/")))
@@ -240,6 +246,30 @@ func (tr TreeMod) CommitEdit() bool {
 		tr.a.Win().RequestFocus(FocusFiles)
 	}
 	return true
+}
+
+// renameOp 是把 r 的 from 改名成 to 的那一条撤销。
+func renameOp(r *Repo, from, to string) FileOp {
+	return FileOp{Repo: r, Kind: OpRename, From: []string{from}, To: []string{to}, Label: i18n.Tf("重命名 %s → %s", path.Base(from), path.Base(to))}
+}
+
+// askRename 收起输入框，问过再把 e 改名成 rel；also 是连带着的（moveAlso）。
+func (tr TreeMod) askRename(e *TreeEdit, rel, also string) {
+	r, from := e.Repo, e.Path
+	tr.CancelEdit()
+	tr.a.Win().ShowDialog(&ConfirmReq{Title: i18n.Tf("把“%s”改名为“%s”？", path.Base(from), path.Base(rel)), Message: also, Button: i18n.T("重命名"), back: FocusFiles, Fn: func() {
+		if r.Gone() {
+			return
+		}
+		op := renameOp(r, from, rel)
+		if err := tr.rename(r, from, rel); err != nil {
+			tr.a.Log(r, op.Label, err.Error(), true)
+			tr.a.Fail(i18n.T("重命名失败"), err)
+			return
+		}
+		tr.pushUndo(op)
+		tr.landed(r, files.DirOf(rel), []string{rel})
+	}})
 }
 
 // checkName 检查输入的名字：新建时可以带子目录（a/b.txt），重命名只能是一段。
@@ -336,38 +366,46 @@ func (tr TreeMod) create(r *Repo, rel string, dir bool) error {
 	return nil
 }
 
-// rename 改名（只改最后一段）：目标已经有了就不改（files.RenameNew：看完之后才冒出来的也不盖），只改大小写的除外；
-// 源父目录与目标路径均经 files.ConfinedPath 限制在仓库根内（仍允许重命名仓库内的叶子符号链接）；打开着的标签跟着换路径，没保存的改动留着。
-func (tr TreeMod) rename(r *Repo, from, to string) error {
+// planRename 看 r 的 from 能不能改名成 to（磁盘上还没动），能就返回怎么改、是不是目录：目标已经有了的不行
+// （files.RenameNew：看完之后才冒出来的也不盖），只改大小写的除外；源父目录与目标路径均经 files.ConfinedPath 限制在仓库根内
+// （仍允许重命名仓库内的叶子符号链接）。
+func planRename(r *Repo, from, to string) (do func() error, isDir bool, err error) {
 	oldDir, _, oldName, err := confinedEntry(r.Root, from)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	oldReal := filepath.Join(oldDir, oldName)
 	oldFi, err := os.Lstat(oldReal)
 	if err != nil {
-		return friendly(err)
+		return nil, false, friendly(err)
 	}
 	newDir, _, newName, err := confinedEntry(r.Root, to)
 	if err != nil {
-		return err
+		return nil, false, err
 	}
-	oldAbs := filepath.Join(r.Root, filepath.FromSlash(from))
-	newAbs := filepath.Join(r.Root, filepath.FromSlash(to))
 	newReal, move := filepath.Join(newDir, newName), files.RenameNew
 	if fi, err := os.Lstat(newReal); err == nil {
 		// 同一个文件也可能是它的另一个硬链接：那时系统的 rename 什么都不做就算成功
 		if !os.SameFile(oldFi, fi) || hasEntry(newDir, newName) {
-			return fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(to))
+			return nil, false, fmt.Errorf(i18n.T("已经有 %s 了"), path.Base(to))
 		}
 		move = os.Rename // 只改大小写（包括仓库里的符号链接）
-	} else if newReal, _, err = confined(r.Root, newAbs); err != nil {
+	} else if newReal, _, err = confined(r.Root, filepath.Join(r.Root, filepath.FromSlash(to))); err != nil {
+		return nil, false, err
+	}
+	return func() error { return move(oldReal, newReal) }, oldFi.IsDir(), nil
+}
+
+// rename 改名（只改最后一段）或移动，能不能改见 planRename；打开着的标签跟着换路径，没保存的改动留着。
+func (tr TreeMod) rename(r *Repo, from, to string) error {
+	do, isDir, err := planRename(r, from, to)
+	if err != nil {
 		return err
 	}
-	if err := move(oldReal, newReal); err != nil {
+	if err := do(); err != nil {
 		return friendly(err)
 	}
-	tr.a.Hist().localMoved(oldAbs, newAbs, oldFi.IsDir())
+	tr.a.Hist().localMoved(filepath.Join(r.Root, filepath.FromSlash(from)), filepath.Join(r.Root, filepath.FromSlash(to)), isDir)
 	tr.a.Ed().filesMoved(r, from, to)
 	FilesOf(r).Moved(from, to)
 	if files.DirOf(from) != files.DirOf(to) { // 文件树里拖到别的目录
@@ -414,7 +452,7 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 	if isDir {
 		what, msg = i18n.T("文件夹"), i18n.Tf("里面的文件会一起移过去，%s", msg)
 	}
-	msg += tr.trashAlso([]trashItem{{r, p}})
+	msg += tr.trashAlso([]treeItem{{r, p}})
 	tr.a.Ask(i18n.Tf("把%s“%s”移到废纸篓？", what, path.Base(p)), msg, i18n.T("移到废纸篓"), func() {
 		if r.Gone() {
 			return
@@ -425,16 +463,11 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 
 // trashAlso 是移到废纸篓的问话里 items 连带着的：里面还有工作区里的别的仓库（外层的树不列它，看不出来会一起走）、
 // 改了没保存的标签（那些仓库里的也算）。没有就是空。
-func (tr TreeMod) trashAlso(items []trashItem) string {
-	var inner []string
-	for _, r := range tr.a.Ws.Repos {
-		if slices.ContainsFunc(items, func(it trashItem) bool { return it.repo != r && it.holds(r.Root) }) {
-			inner = append(inner, r.Name)
-		}
-	}
+func (tr TreeMod) trashAlso(items []treeItem) string {
+	inner := repoNames(tr.innerRepos(items))
 	dirty := 0
 	for _, d := range tr.a.Ed().LiveDocs() {
-		if d.IsFile() && d.Copy == 0 && d.Modified() && slices.ContainsFunc(items, func(it trashItem) bool { return it.holds(d.Abs) }) {
+		if d.IsFile() && d.Copy == 0 && d.Modified() && slices.ContainsFunc(items, func(it treeItem) bool { return it.holds(d.Abs) }) {
 			dirty++
 		}
 	}
@@ -448,6 +481,45 @@ func (tr TreeMod) trashAlso(items []trashItem) string {
 	return msg
 }
 
+// moveAlso 是改名、移动、撤销它们的问话里 items 连带着的：里面还有工作区里的别的仓库。工作区按路径记着它们，路径一变就打不开了，
+// 那里没保存的标签也存不回去；改回原来的路径就又好了。没有就是空，不用为这个问。
+func (tr TreeMod) moveAlso(items ...treeItem) string {
+	inner := tr.innerRepos(items)
+	if len(inner) == 0 {
+		return ""
+	}
+	msg := i18n.Tf("里面还有工作区里的仓库：%s。路径变了它们就打不开了，要在新的位置重新添加；改回原来的路径就恢复。", strings.Join(repoNames(inner), ", "))
+	dirty := 0
+	for _, d := range tr.a.Ed().LiveDocs() {
+		if d.IsFile() && d.Copy == 0 && d.Modified() && slices.ContainsFunc(inner, func(r *Repo) bool { return r.Root == d.Root }) {
+			dirty++
+		}
+	}
+	if dirty > 0 {
+		msg += i18n.Tn("\n那里有 %d 个打开的标签改了没保存，路径变了就存不回去，先保存它们。", dirty)
+	}
+	return msg
+}
+
+// innerRepos 是工作区里套在 items 里面的别的仓库：外层的树不列它们，看不出来会一起走。
+func (tr TreeMod) innerRepos(items []treeItem) []*Repo {
+	var out []*Repo
+	for _, r := range tr.a.Ws.Repos {
+		if slices.ContainsFunc(items, func(it treeItem) bool { return it.repo != r && it.holds(r.Root) }) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func repoNames(rs []*Repo) []string {
+	names := make([]string, len(rs))
+	for i, r := range rs {
+		names[i] = r.Name
+	}
+	return names
+}
+
 // dirtyUnder 是 r 的 p（或它下面）有几个标签改了没保存。
 func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
 	n := 0
@@ -459,22 +531,31 @@ func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
 	return n
 }
 
-func (tr TreeMod) trash(r *Repo, p string) { tr.trashAll([]trashItem{{r, p}}) }
+func (tr TreeMod) trash(r *Repo, p string) { tr.trashAll([]treeItem{{r, p}}) }
 
-// trashItem 是要移到废纸篓的一项：仓库和仓库内路径。
-type trashItem struct {
+// treeItem 是要移走（废纸篓、改名、移动）的一项：仓库和仓库内路径。
+type treeItem struct {
 	repo *Repo
 	path string
 }
 
 // holds 是磁盘路径 abs 是不是这一项或在它下面：套在里面的别的仓库里的也算，和它一起移走。
-func (it trashItem) holds(abs string) bool {
+func (it treeItem) holds(abs string) bool {
 	return files.Under(filepath.ToSlash(abs), filepath.ToSlash(filepath.Join(it.repo.Root, filepath.FromSlash(it.path))))
+}
+
+// treeItems 是 r 的这些路径。
+func treeItems(r *Repo, paths []string) []treeItem {
+	items := make([]treeItem, len(paths))
+	for i, p := range paths {
+		items[i] = treeItem{r, p}
+	}
+	return items
 }
 
 // trashAll 在后台依次把 items 移到废纸篓，遇到移不动的就停下（前面的已经移了）。每项记一条日志，
 // 没改过的标签跟着关掉，最后每个碰过的仓库重读一次文件列表和状态。
-func (tr TreeMod) trashAll(items []trashItem) {
+func (tr TreeMod) trashAll(items []treeItem) {
 	trash := tr.a.W.Host.Trash
 	ws := wsScope(tr.a)
 	// 写操作：换了工作区、关了窗口也照样记日志、报错，所以不挂会取消的 scope；但只在同一工作区仍活着时改标签和文件树状态

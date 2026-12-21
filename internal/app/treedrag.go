@@ -193,7 +193,11 @@ func (tr TreeMod) MoveTree(d TreeDrag, r *Repo, dir string) {
 	if len(items) == 0 {
 		return
 	}
-	move := func() { tr.moveAll(r, items, dir) }
+	move := func() {
+		if !r.Gone() {
+			tr.moveAll(r, items, dir)
+		}
+	}
 	if len(items) == 1 && !isDir && dirty == 0 {
 		move()
 		return
@@ -205,6 +209,9 @@ func (tr TreeMod) MoveTree(d TreeDrag, r *Repo, dir string) {
 	msg := i18n.T("git 会看成删除 + 新文件；已暂存的要重新暂存。")
 	if dirty > 0 {
 		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，它们跟着换到新的路径。", dirty)
+	}
+	if also := tr.moveAlso(treeItems(r, items)...); also != "" {
+		msg += "\n" + also
 	}
 	tr.a.Ask(title, msg, i18n.T("移动"), move)
 }

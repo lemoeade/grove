@@ -134,6 +134,9 @@ func (wi WinMod) AnswerConfirm(q *ConfirmReq, yes bool) {
 		return
 	}
 	wi.Dismiss(q)
+	if q.back != FocusNone {
+		wi.RequestFocus(q.back)
+	}
 	if yes {
 		q.Fn()
 	}

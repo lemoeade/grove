@@ -157,3 +157,157 @@ func TestTrashFolderWithNestedRepo(t *testing.T) {
 		t.Error("没保存的标签该留着")
 	}
 }
+
+// 改名、移动、撤销会挪动工作区里别的仓库的文件夹：先问，说清是哪个仓库、那里几个标签没保存。取消什么都不动，
+// 改了以后撤销就恢复；和里面的仓库不相干的照旧不问。
+func TestMoveFolderWithNestedRepo(t *testing.T) {
+	outer := testutil.NewRepo(t, "outer")
+	outer.Write("pkg/own.txt", "own\n")
+	outer.Write("free/own.txt", "own\n")
+	outer.Write("to/x.txt", "x\n")
+	outer.Commit("1")
+	inner := filepath.Join(outer.Root, "pkg", "inner")
+	outer.Git("init", "-q", inner)
+	outer.Write("pkg/inner/a.txt", "a\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, outer.Root, inner))
+	t.Cleanup(a.Close)
+	o, i := a.Ws.Repos[0], a.Ws.Repos[1]
+	tr := a.Tree()
+	tr.LoadFiles(o)
+	wait("文件列表", func() bool { return FilesOf(o).Loaded })
+	d := a.Ed().OpenFile(i, "a.txt", true)
+	wait("读文件", func() bool { return d.Buf != nil })
+	has := func(p string) bool {
+		_, err := os.Lstat(filepath.Join(outer.Root, filepath.FromSlash(p)))
+		return err == nil
+	}
+	rename := func(p, name string) bool {
+		tr.StartRename(o, p, true)
+		tr.st().Edit.Name = name
+		return tr.CommitEdit()
+	}
+	asked := func(what, title string, more ...string) {
+		t.Helper()
+		c := a.Win().Confirming()
+		if c == nil {
+			t.Fatalf("%s：没有问", what)
+		}
+		for _, s := range append(more, "工作区里的仓库：inner") {
+			if !strings.Contains(c.Message, s) {
+				t.Errorf("%s：该说 %q：%q", what, s, c.Message)
+			}
+		}
+		if c.Title != title {
+			t.Errorf("%s：标题 %q", what, c.Title)
+		}
+	}
+
+	if !rename("free", "free2") || a.Win().Confirming() != nil || !has("free2") {
+		t.Fatal("里面没有别的仓库的该直接改名")
+	}
+	if rename("pkg", "to") || a.Win().Confirming() != nil || tr.st().Edit == nil || tr.st().Edit.Err != "已经有 to 了" {
+		t.Fatalf("改不成的不用问，写在输入框下面：%+v", tr.st().Edit)
+	}
+	tr.CancelEdit()
+
+	if rename("pkg", "lib") {
+		t.Fatal("没问就改名了")
+	}
+	asked("改名", "把“pkg”改名为“lib”？")
+	if strings.Contains(a.Win().Confirming().Message, "没保存") {
+		t.Error("没有没保存的标签")
+	}
+	a.Win().Cancel()
+	if !has("pkg/inner") || has("lib") || tr.st().Edit != nil {
+		t.Fatal("取消了也改了，或者输入框还开着")
+	}
+	d.Buf.Set("mine\n")
+	rename("pkg", "lib")
+	asked("改名", "把“pkg”改名为“lib”？", "有 1 个打开的标签改了没保存")
+	a.Win().Accept()
+	if has("pkg") || !has("lib/inner/a.txt") {
+		t.Fatal("确认了没改名")
+	}
+	if tr.FileUndoLabel() != "重命名 pkg → lib" {
+		t.Errorf("撤销记的是 %q", tr.FileUndoLabel())
+	}
+	tr.UndoFile() // 里面那个仓库还记着老地方，改回去正好
+	if a.Win().Confirming() != nil || !has("pkg/inner/a.txt") {
+		t.Fatal("撤销没有直接改回去")
+	}
+	if err := a.Ed().WriteDoc(d, true); err != nil {
+		t.Errorf("改回去以后该存得回去：%v", err)
+	}
+
+	tr.MoveTree(TreeDrag{Repo: o, Paths: []string{"pkg"}}, o, "to")
+	asked("移动", "把 pkg 移到 to？", "已暂存的要重新暂存")
+	a.Win().Accept()
+	if !has("to/pkg/inner") {
+		t.Fatal("确认了没移动")
+	}
+
+	// 改名以后才把里面的仓库加进工作区：撤销会再挪它一次
+	tr.UndoFile()
+	tr.st().Undo = []FileOp{{Repo: o, Kind: OpRename, From: []string{"old"}, To: []string{"pkg"}, Label: "重命名 old → pkg"}}
+	tr.UndoFile()
+	asked("撤销", "撤销“重命名 old → pkg”？")
+	if has("old") {
+		t.Fatal("没问就撤销了")
+	}
+	a.Win().Accept()
+	if !has("old/inner") || tr.CanUndoFile() {
+		t.Fatal("确认了没撤销，或者撤销过的还留着")
+	}
+}
+
+// 撤销复制是移到废纸篓：里面的仓库（复制以后添加进工作区的）、没保存的标签和“移到废纸篓”说得一样。
+func TestUndoCopyWithNestedRepo(t *testing.T) {
+	outer := testutil.NewRepo(t, "outer")
+	outer.Write("copy/own.txt", "own\n")
+	outer.Commit("1")
+	inner := filepath.Join(outer.Root, "copy", "inner")
+	outer.Git("init", "-q", inner)
+	outer.Write("copy/inner/a.txt", "a\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, outer.Root, inner))
+	t.Cleanup(a.Close)
+	d := a.Ed().OpenFile(a.Ws.Repos[1], "a.txt", true)
+	wait("读文件", func() bool { return d.Buf != nil })
+	d.Buf.Set("mine\n")
+	a.Ws.Tree.Undo = []FileOp{{Repo: a.Ws.Repos[0], Kind: OpCreate, To: []string{"copy"}, Label: "复制 copy"}}
+	a.Tree().UndoFile()
+	c := a.Win().Confirming()
+	if c == nil {
+		t.Fatal("没有问")
+	}
+	for _, s := range []string{"可以在废纸篓找回", "工作区里的仓库，会一起移过去：inner", "有 1 个打开的标签改了没保存"} {
+		if !strings.Contains(c.Message, s) {
+			t.Errorf("该说 %q：%q", s, c.Message)
+		}
+	}
+	a.Win().Cancel()
+	if _, err := os.Lstat(filepath.Join(inner, "a.txt")); err != nil || !a.Tree().CanUndoFile() {
+		t.Error("取消了也移走了，或者不能再撤销了")
+	}
+}
+
+// 问移动的时候仓库从列表里移除了：确认了也不动它的文件。
+func TestMoveAfterRepoRemoved(t *testing.T) {
+	r := testutil.NewRepo(t, "one")
+	r.Write("dir/a.txt", "a\n")
+	r.Write("to/x.txt", "x\n")
+	r.Commit("1")
+	a, _ := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	one := a.Ws.Repos[0]
+	a.Tree().MoveTree(TreeDrag{Repo: one, Paths: []string{"dir"}}, one, "to")
+	c := a.Win().Confirming()
+	if c == nil {
+		t.Fatal("没有问")
+	}
+	a.Win().Cancel()
+	a.Repos().removeRepo(one)
+	c.Fn()
+	if _, err := os.Lstat(filepath.Join(r.Root, "dir", "a.txt")); err != nil {
+		t.Error("仓库移除了还移动了它的文件夹")
+	}
+}

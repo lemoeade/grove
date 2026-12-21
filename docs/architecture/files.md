@@ -248,7 +248,11 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   Back / Forward and the ⌃Tab order (`rekey`), saved view positions, Quick Open's recent files, and compare tabs and
   "Select for Compare" (`compareMoved`).
 - The Move to Trash confirmation names the workspace repositories inside the folder, which the outer repository's tree doesn't list, and
-  counts their unsaved tabs too (`trashAlso`).
+  counts their unsaved tabs too (`trashAlso`; undoing a copy or a new folder asks with the same words).
+- A workspace knows its repositories by path. Renaming or moving a folder around one of them (`innerRepos`) therefore asks first
+  (`moveAlso`), as does an undo that would change such a path; the repository isn't followed to the new place, and giving the folder
+  its old path back makes it work again. An inline rename checks first that it can be done (`planRename`), so a taken name is still
+  reported under the field and never asked about.
 - The name field closes when what it stands on is gone (`selectEditRow`), and with its repository (`dropRepo`).
 - Quick Look: Space (command `tree.quickLook`, `QuickLookChosen`) shows the cursor row (file, folder or repository row;
   with several rows selected, still only the cursor row, since the panel shows one item at a time) in the system Quick

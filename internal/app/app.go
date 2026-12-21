@@ -47,6 +47,7 @@ type ConfirmReq struct {
 	Title, Message, Button string
 	Danger                 bool // 删掉、丢掉、改写别人看得到的东西：红的警告图标和红按钮（AskDanger）
 	Fn                     func()
+	back                   FocusTarget // 答完（取消也算）键盘给谁：问之前拿着键盘的输入框收起了，对话框关掉时没处还
 }
 
 // 底栏的标签。
