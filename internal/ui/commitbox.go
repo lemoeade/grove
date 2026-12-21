@@ -195,17 +195,14 @@ func commitPlaceholder() string {
 	return i18n.T("提交信息")
 }
 
-// commitInput 是展开的提交框里的输入：没有自己的边，边是外面的框。
+// commitInput 是展开的提交框里的输入：没有自己的边，边是外面的框。点它就把当前仓库切过来，照按下算、不照拿到键盘算：
+// 命令面板、对话框关了，换了主题整个窗口重建，键盘都会自己回到这里，那时用户可能已经 ⌘1–9 跳到别的仓库了。
 func (p *gitPanel) commitInput(r *app.Repo) wui.Element {
 	text := bound(func() *string { return p.git.CommitMsgInput(r) }, nil)
 	// TextArea 默认至少 80 高，Base 没有这一条，从一行起、随内容长到四行。
 	ta := wui.TextAreaBase(text).Lines(1, 4).Placeholder(commitPlaceholder()).OnTextKey(func(k wui.TextKey) bool { return p.commitKey(r, k) })
 	ta.Label(i18n.T("提交信息")).Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.FontSize(sideFont()), s.TextColor(theme().Text)).
-		OnFocus(act1(func(in bool) {
-			if in {
-				p.app.UseRepo(r)
-			}
-		}))
+		OnPressInside(act(func() { p.app.UseRepo(r) }))
 	return takeFocus(ta.Element, func() bool { return p.focus.TakeFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r}) })
 }
 

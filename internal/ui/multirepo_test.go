@@ -331,3 +331,41 @@ func TestRepoDotsFollowOrder(t *testing.T) {
 		a.Repos().MoveRepo(gamma, 2)
 	}
 }
+
+// 键盘自己回到提交框不切当前仓库：在 alpha 的框里写着信息，⌘3 跳到 gamma，再开关一次命令面板、换一次主题（整个窗口重建），
+// 键盘都回到 alpha 的框，当前仓库还是 gamma（以前跳回 alpha，接着跑的 Git 命令就落在 alpha 上）。真的点了框才切，键盘本来就在里面也算。
+func TestCommitBoxKeepsCurrentRepo(t *testing.T) {
+	_, _, _, ws := testutil.ThreeRepos(t)
+	a, tt, wait := newUI(t, ws, "")
+	uitest.SetBottomBar(a, false)
+	alpha, gamma := uitest.Repos(a)[0], uitest.Repos(a)[2]
+	for _, r := range uitest.Repos(a) {
+		a.Repos().RefreshRepo(r, app.WhyManual)
+	}
+	wait("三个仓库的状态", uitest.AllLoaded(a))
+	a.Git().ShowCommit(alpha)
+	wait("alpha 的提交框", func() bool { return tt.Focused("提交信息") })
+	tt.Type("说明")
+	tt.Key(wui.Cmd, wui.Key3)
+	tt.Frame()
+	check := func(what string, want *app.Repo) {
+		t.Helper()
+		tt.Frame()
+		tt.Frame()
+		if !tt.Focused("提交信息") {
+			t.Errorf("%s：键盘不在提交框里", what)
+		}
+		if got := a.Ws.Current(); got != want {
+			t.Errorf("%s：当前仓库 %s，该是 %s", what, uitest.RepoName(got), uitest.RepoName(want))
+		}
+	}
+	check("⌘3", gamma)
+	a.Exec("palette.commands")
+	wait("命令面板", func() bool { return !tt.Focused("提交信息") })
+	tt.Key(0, wui.KeyEscape)
+	check("关了命令面板", gamma)
+	tt.SetDark(true)
+	check("换了主题", gamma)
+	mustClickRow(t, tt, "提交信息")
+	check("点了 alpha 的框", alpha)
+}
