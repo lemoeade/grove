@@ -374,6 +374,30 @@ What changed in each version, newest first.
   the text Grove passed it as GBK, and anything but ASCII came out garbled everywhere.
 - With a file open in two groups, reopening it with another encoding keeps the caret on its line in both. The other
   one's caret ended up on a different line, also when the tabs came back after a restart.
+- Terminals opened in the editor area: Restart Terminal, Rename Terminal Tab…, Close Terminal Tab, the split commands and
+  Copy All Output in the Terminal menu and the Command Palette act on the terminal you were typing in. From the Command
+  Palette they used to act on the bottom panel's terminal; from the menu, renaming or closing crashed Grove when the bottom
+  panel had no tab left (and closed the bottom panel's tab otherwise), and restarting brought the shell back in the
+  current repository's folder when that was another one.
+- In a terminal opened in the editor area, `⇧⌘[` / `⇧⌘]` (and `⌥⌘←` / `⌥⌘→`) go to the editor tab next to it. They used to
+  switch the bottom panel's terminal tab and take the keyboard there, or do nothing.
+- The keyboard follows the editor tabs: after clicking a tab, stepping with `⌃Tab` or `⇧⌘]` between a file and an image, a
+  Diff, a Markdown preview or a terminal, or closing one of them, you can type right away. Typing used to go nowhere until
+  you clicked into the editor. Closing another tab with its × leaves the keyboard where it was.
+- Closing the panel you are typing in (`⌘J` in the terminal, `⌘B` in the file tree, `⌥⌘B` in the history search box) gives
+  the keyboard to the editor, and maximizing the bottom panel gives it to the terminal. It used to go nowhere until you
+  clicked somewhere.
+- After `Esc` in an empty commit box, or a commit that leaves changes behind, the folded commit box keeps the keyboard and
+  `Enter` opens it again. The keyboard used to be lost.
+- A terminal that was attached in another window, or lost its connection to the background process, says "Disconnected" in
+  the panel header and the status bar. It used to say "Exited 0", though the shell may still be running.
+- Choosing another language in the status bar recolours the whole file at once, and a diff of the same file open beside
+  it too; before, lines already on screen could keep the old language's colours until you typed or scrolled.
+- With the keyboard in one repository's commit box and another repository picked with `⌘1`–`⌘9`, closing the Command
+  Palette or a change of theme no longer makes the first one the current repository again; the next Git command from the
+  menu bar used to run there. Clicking the commit box still picks its repository.
+- Opening several folders at once (`Grove a b`, or dropping them on the Dock icon) while an empty window is in front opens
+  the first one there and each of the others in its own window; only the last one used to stay open.
 
 ## v0.6.1 — 2026-12-06
 
