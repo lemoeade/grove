@@ -7,12 +7,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"golang.org/x/text/unicode/norm"
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
@@ -166,10 +164,10 @@ func (md MDMod) linkRepo(p string) (*Repo, string) {
 // git 在 macOS 上报成合起来的（core.precomposeunicode），树里没有拆开的那个就也合起来。
 func relOnDisk(r *Repo, rel string) string {
 	rel = files.OnDisk(r.Root, rel)
-	if runtime.GOOS != "darwin" || r.Plain || FilesOf(r).Has(rel) {
+	if r.Plain || FilesOf(r).Has(rel) {
 		return rel
 	}
-	return norm.NFC.String(rel)
+	return files.GitName(rel)
 }
 
 // Markdown 预览里行内代码当路径认（`src/app.go`、`docs/guide.md:12`，ui 的 mdEnv.codeLink）：认不认得看文件在不在，

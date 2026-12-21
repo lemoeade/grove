@@ -5,9 +5,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // OpenRegular 只读打开普通文件，别的（目录、管道、设备）返回 ErrNotRegular。打开前后各看一次类型：
@@ -103,4 +106,13 @@ func OnDisk(root, rel string) string {
 		dir = filepath.Join(dir, segs[i])
 	}
 	return strings.Join(segs, "/")
+}
+
+// GitName 是仓库内路径 p 照 git 报的写法：磁盘上拆开写的 é（e + U+0301，老 Mac 上建的、解压出来的常见）git 在 macOS 上
+// 报成合起来的（core.precomposeunicode）。文件树、标签、状态认的是这个；普通文件夹没有 git，照磁盘上的，别用它。
+func GitName(p string) string {
+	if runtime.GOOS != "darwin" {
+		return p
+	}
+	return norm.NFC.String(p)
 }

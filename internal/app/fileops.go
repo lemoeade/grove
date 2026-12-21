@@ -173,6 +173,9 @@ func (tr TreeMod) CommitEdit() bool {
 		return false
 	}
 	name := strings.TrimSpace(e.Name)
+	if !e.Repo.Plain {
+		name = files.GitName(name) // 贴来的名字可能是拆开写的 é：建成、改成树里会列出来的那种写法
+	}
 	if base := path.Base(e.Path); e.Kind == EditRename && (name == base || e.Name == base) {
 		tr.CancelEdit() // 没改（原来的名字前后就带着空格的也算）
 		return false
@@ -192,7 +195,8 @@ func (tr TreeMod) CommitEdit() bool {
 		op = FileOp{Repo: r, Kind: OpRename, From: []string{e.Path}, To: []string{rel},
 			Label: i18n.Tf("重命名 %s → %s", path.Base(e.Path), name)}
 	default:
-		rel = files.JoinPath(e.Dir, strings.Trim(name, "/"))
+		// 已经有 docs 时敲的 DOCS/a.md 是 docs/a.md：照敲的记，树里多出一个 DOCS，标签也和 git 报的对不上
+		rel = relOnDisk(r, files.JoinPath(e.Dir, strings.Trim(name, "/")))
 		top := topNew(r.Root, rel) // 缺的上级目录一起建：撤销时整个拿走
 		err = tr.create(r, rel, e.IsDir)
 		what := i18n.T("新建文件 ")

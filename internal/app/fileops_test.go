@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lemoeade/grove/internal/files"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/testutil"
 )
@@ -123,6 +125,59 @@ func TestNewFileAndFolder(t *testing.T) {
 	wait("重读文件列表", func() bool { return !FilesOf(r).Loading })
 	if FilesOf(r).Dir("notes/drafts") != nil || FilesOf(r).Extra["notes/drafts"] {
 		t.Fatal("删掉的空文件夹还在树里")
+	}
+}
+
+// 敲的名字和树里的写法不一样：目录 docs 敲成了 DOCS（不分大小写的卷），é 是拆开写的（贴来的）。
+// 文件树、标签、撤销记的都是 git 报的那个名字，不多出一份。
+func TestNewFileSpelledAsListed(t *testing.T) {
+	root, a, r, wait, moved := undoApp(t)
+	os.MkdirAll(filepath.Join(root, "docs"), 0o755)
+	os.WriteFile(filepath.Join(root, "docs", "x.md"), []byte("x\n"), 0o644)
+	a.Tree().LoadFiles(r)
+	wait("读文件列表", func() bool { return hasFile(r, "docs/x.md") })
+	if !exists(filepath.Join(root, "DOCS")) || !exists(filepath.Join(root, "docs")) {
+		t.Skip("这个卷分大小写")
+	}
+	const nfd, nfc = "cafe\u0301", "caf\u00e9"
+	if files.GitName(nfd) != nfc {
+		t.Skip("git 在这里照原样报名字")
+	}
+	a.Tree().StartNew(r, "", false)
+	a.Ws.Tree.Edit.Name = "DOCS/" + nfd + ".md"
+	if !a.Tree().CommitEdit() {
+		t.Fatalf("没建成：%q", a.Ws.Tree.Edit.Err)
+	}
+	const want = "docs/" + nfc + ".md"
+	if d := a.Ed().CurrentDoc(); d.Rel != want {
+		t.Errorf("标签 %+q，应为 %+q", d.Rel, want)
+	}
+	wait("树里有新文件", func() bool { return idle(r)() && hasFile(r, want) })
+	if n := len(FilesOf(r).Paths); n != 5 || FilesOf(r).Dir("DOCS") != nil {
+		t.Errorf("树里多了：%+q", FilesOf(r).Paths)
+	}
+	if ch, ok := r.ChangeOf(want); !ok || ch.Kind != git.Untracked {
+		t.Errorf("状态对不上：%+v", r.Status.Changes)
+	}
+
+	// 重命名成拆开写的
+	a.Tree().StartRename(r, "u.txt", false)
+	a.Ws.Tree.Edit.Name = "r" + nfd + ".txt"
+	if !a.Tree().CommitEdit() {
+		t.Fatalf("没改成：%q", a.Ws.Tree.Edit.Err)
+	}
+	wait("树里换了名字", func() bool { return idle(r)() && hasFile(r, "r"+nfc+".txt") })
+	if n := len(FilesOf(r).Paths); n != 5 {
+		t.Errorf("树里多了：%+q", FilesOf(r).Paths)
+	}
+	a.Tree().UndoFile()
+	wait("改回来", func() bool { return idle(r)() && hasFile(r, "u.txt") && !hasFile(r, "r"+nfc+".txt") })
+
+	// 撤销新建只拿走那个文件，docs 还在
+	a.Tree().UndoFile()
+	wait("撤了新建", func() bool { return len(moved()) == 1 && idle(r)() && !hasFile(r, want) })
+	if !hasFile(r, "docs/x.md") {
+		t.Errorf("docs 也没了：%q", moved())
 	}
 }
 
