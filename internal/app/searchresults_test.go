@@ -484,3 +484,28 @@ func TestDismissedFollowsEdits(t *testing.T) {
 		t.Errorf("全部替换后 %q", got)
 	}
 }
+
+// 撤销替换以后排除的还是排除的：同一行前面换长了的那处跟着挪回来；只用 \r 换行的文件里替换时也跟着挪。
+func TestUndoReplaceKeepsDismissed(t *testing.T) {
+	r := testutil.NewRepo(t, "demo")
+	r.Write("cr.txt", "x\rfoo\rfoo foo\r")
+	r.Write("lf.txt", "foo foo foo\n")
+	r.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	s := &a.Ws.Search
+	searchFor(t, a, wait, search.Query{Text: "foo"})
+	a.Search().DismissMatch(matchAt(t, s, "cr.txt", 3, 4))
+	a.Search().DismissMatch(matchAt(t, s, "lf.txt", 1, 4))
+	s.Replace = "long foo"
+	a.Search().ReplaceAll()
+	confirm(t, a, wait, "把 4 处换成 “long foo”？")
+	if got := where(s); got != "cr.txt:1:5 cr.txt:2:5 cr.txt:2:9x lf.txt:0:5 lf.txt:0:9x lf.txt:0:18" {
+		t.Fatalf("替换以后 %s", got)
+	}
+	a.Search().UndoReplace()
+	confirm(t, a, wait, "撤销上次替换？")
+	if got := where(s); got != "cr.txt:1:0 cr.txt:2:0 cr.txt:2:4x lf.txt:0:0 lf.txt:0:4x lf.txt:0:8" {
+		t.Fatalf("撤销以后 %s", got)
+	}
+}

@@ -173,6 +173,9 @@ func TestShift(t *testing.T) {
 	if _, _, ok := Shift(data, out, edits, 0, 0); ok {
 		t.Error("换掉的那一处还在")
 	}
+	if back := Apply(out, Inverse(data, edits)); string(back) != string(data) {
+		t.Errorf("改回去 %q", back)
+	}
 	if got := m.Find(out); len(got) != 2 || got[0].Line != 1 || got[0].Col != 7 || got[1].Line != 2 {
 		t.Errorf("重搜：%v", where(got))
 	}

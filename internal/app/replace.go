@@ -403,8 +403,8 @@ func replaceOnDisk(j diskJob, m *search.Matcher, repl string, maxSize int64) dis
 			return fail(err)
 		}
 		d.res.wrote = true
-		d.res.undo = &undoFile{root: j.root, rel: j.rel, before: raw, afterSum: sha256.Sum256(b), mode: fi.Mode().Perm()}
-		d.moved, d.changed = shiftDismissed(j.dismissed, data, out, edits), true
+		d.res.undo = &undoFile{root: j.root, rel: j.rel, before: raw, edits: edits, afterSum: sha256.Sum256(b), mode: fi.Mode().Perm()}
+		d.moved, d.changed = shiftDismissed(m, j.dismissed, data, out, edits), true
 	}
 	d.res.refind(m, j.name, out, len(edits))
 	return d
@@ -433,7 +433,7 @@ func (s *SearchState) moveDismissed(root, rel string, data, out []byte, edits []
 	if len(s.dismissed) == 0 || len(edits) == 0 {
 		return
 	}
-	s.setDismissedIn(root, rel, shiftDismissed(s.dismissedIn(root, rel), data, out, edits))
+	s.setDismissedIn(root, rel, shiftDismissed(s.matcher, s.dismissedIn(root, rel), data, out, edits))
 }
 
 // dismissedIn 是这个文件里排除了的几处。
@@ -463,8 +463,12 @@ func (s *SearchState) setDismissedIn(root, rel string, ks []matchKey) {
 }
 
 // shiftDismissed 是排除了的几处 ks 在 data 按 edits 改成 out 之后挪到哪（那一处被换掉了的不要）。不碰状态，后台可以调。
-func shiftDismissed(ks []matchKey, data, out []byte, edits []search.Edit) []matchKey {
+func shiftDismissed(m *search.Matcher, ks []matchKey, data, out []byte, edits []search.Edit) []matchKey {
+	if len(ks) == 0 {
+		return nil
+	}
 	var moved []matchKey
+	data, out = m.Breaks(data), m.Breaks(out)
 	for _, k := range ks {
 		if line, col, ok := search.Shift(data, out, edits, k.line, k.col); ok {
 			moved = append(moved, matchKey{k.root, k.path, line, col})

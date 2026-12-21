@@ -11,9 +11,9 @@ func (m *Matcher) wantsCR() bool {
 	return slices.ContainsFunc(m.must, func(n needle) bool { return bytes.IndexByte(n.text, '\r') >= 0 })
 }
 
-// breaks 是 data 把单独的 \r 写成 \n（一样长，位置不变；没有就是 data 自己）：编辑器把它也当换行，
+// Breaks 是 data 把单独的 \r 写成 \n（一样长，位置不变；没有就是 data 自己）：编辑器把它也当换行，
 // 行号、^、$ 要和那边对得上。
-func (m *Matcher) breaks(data []byte) []byte {
+func (m *Matcher) Breaks(data []byte) []byte {
 	if m.wantsCR() {
 		return data
 	}
@@ -40,7 +40,7 @@ type lfText struct {
 	cr   []int // 去掉的每个 \r 后面那个 \n 在 text 里的位置
 }
 
-// lf 是 data（breaks 过的）的 lfText；没有 \r\n、或者 wantsCR 的照原文。
+// lf 是 data（Breaks 过的）的 lfText；没有 \r\n、或者 wantsCR 的照原文。
 func (m *Matcher) lf(data []byte) lfText {
 	if !bytes.Contains(data, []byte("\r\n")) || m.wantsCR() {
 		return lfText{text: data}

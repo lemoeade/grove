@@ -17,7 +17,7 @@ func TestBreaksLikeLF(t *testing.T) {
 			t.Fatalf("%+v：%v %v", q, err, m.wantsCR())
 		}
 		for _, s := range texts {
-			b := m.breaks([]byte(s))
+			b := m.Breaks([]byte(s))
 			if len(b) != len(s) {
 				t.Fatalf("%+v %q：breaks 改了长度 %q", q, s, b)
 			}

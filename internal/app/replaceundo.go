@@ -14,6 +14,7 @@ import (
 	"github.com/lemoeade/grove/internal/history"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是撤销上次替换：替换时没开着、直接写了盘的文件记下替换前的字节，"撤销上次替换"问过之后
@@ -36,6 +37,7 @@ type replaceUndo struct {
 type undoFile struct {
 	root, rel string
 	before    []byte
+	edits     []search.Edit // 替换时在 before 解出来的文字上做的改动：撤销后排除了的几处按它挪回来；重构的没有
 	afterSum  [sha256.Size]byte
 	mode      os.FileMode
 }
@@ -130,7 +132,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 	s.lastReplace = nil
 	var logs fileLogs
 	var restored, changed int
-	fresh := map[fileKey][]search.Match{}
+	fresh, moved := map[fileKey][]search.Match{}, map[fileKey][]matchKey{}
 	wants := s.wants()
 	var buf []byte
 	for _, f := range u.files {
@@ -172,10 +174,15 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 				ms[i].Repo, ms[i].Root, ms[i].Path = r.Name, f.root, f.rel
 			}
 			fresh[fileKey{f.root, f.rel}] = ms
+			if ks := s.dismissedIn(f.root, f.rel); len(ks) > 0 && len(f.edits) > 0 {
+				text, _, _ := textenc.Decode(f.before)
+				was := []byte(text)
+				moved[fileKey{f.root, f.rel}] = shiftDismissed(s.matcher, ks, search.Apply(was, f.edits), was, search.Inverse(was, f.edits))
+			}
 		}
 	}
 	if len(fresh) > 0 {
-		sm.spliceBack(fresh)
+		sm.spliceBack(fresh, moved)
 	}
 	sm.reportUndo(u.refactor, &logs, restored, changed)
 }
@@ -261,8 +268,8 @@ func (sm SearchMod) openDocModified(root, rel string) bool {
 }
 
 // spliceBack 同 splice，结果里没有了的文件（替换之后没有配上的、撤销后又配上了）按仓库的顺序和路径插回去，
-// 和搜出来的顺序一样；排除了的几处跟着挪（carryDismissed）；超过上限的截掉。
-func (sm SearchMod) spliceBack(fresh map[fileKey][]search.Match) {
+// 和搜出来的顺序一样；排除了的几处跟着挪：moved 是按写回的改动算好的，别的照 carryDismissed；超过上限的截掉。
+func (sm SearchMod) spliceBack(fresh map[fileKey][]search.Match, moved map[fileKey][]matchKey) {
 	s := sm.st()
 	old := s.fileMatches()
 	var add []search.Match
@@ -272,6 +279,9 @@ func (sm SearchMod) spliceBack(fresh map[fileKey][]search.Match) {
 		}
 	}
 	s.carryDismissed(old, fresh)
+	for f, ks := range moved {
+		s.setDismissedIn(f.root, f.path, ks)
+	}
 	if len(add) > 0 {
 		rank := map[string]int{}
 		for i, r := range sm.a.Ws.Repos {

@@ -124,7 +124,7 @@ func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 	// 它要配的换行在只用 \r 换行的文件里是 \r，得先照编辑器的读法换过来再筛，不然这样的文件整个被筛掉
 	lines, read := data, false
 	if m.lit.text != nil && bytes.IndexByte(m.lit.text, '\n') >= 0 {
-		lines, read = m.breaks(data), true
+		lines, read = m.Breaks(data), true
 	}
 	for _, n := range m.must {
 		if !n.in(lines) {
@@ -132,7 +132,7 @@ func (m *Matcher) file(data []byte, limit int) ([]Match, error) {
 		}
 	}
 	if !read {
-		lines = m.breaks(data)
+		lines = m.Breaks(data)
 	}
 	c := collector{data: lines, whole: m.whole, limit: limit}
 	switch {

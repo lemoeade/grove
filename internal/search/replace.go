@@ -24,7 +24,7 @@ type Edit struct {
 // data 多数行用 \r\n 或 \r 换行时（textenc.LineEnding：这个文件用的换行，状态栏显示的那种）repl 里的换行（\n、\r\n）写成那一种，
 // 多数是 \n 的原样插进去；没有 \r\n 的 data（编辑器缓冲区）里跨行的匹配按 BufLen 核对。
 func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stale int) {
-	p := planner{Matcher: m, orig: data, data: m.breaks(data), repl: repl, crlf: bytes.Contains(data, []byte("\r\n"))}
+	p := planner{Matcher: m, orig: data, data: m.Breaks(data), repl: repl, crlf: bytes.Contains(data, []byte("\r\n"))}
 	if strings.Contains(repl, "\n") { // 没有换行的 repl 不用数 data 的换行（LineEnding 要把 data 看一遍）
 		if eol := textenc.LineEnding(data); eol != "\n" {
 			p.repl = strings.ReplaceAll(strings.ReplaceAll(repl, "\r\n", "\n"), "\n", eol)
@@ -67,7 +67,7 @@ func (m *Matcher) Plan(data []byte, ms []Match, repl string) (edits []Edit, stal
 type planner struct {
 	*Matcher
 	orig []byte // 传进来的内容，展开 $1 时从它取
-	data []byte // breaks 过的 orig
+	data []byte // Breaks 过的 orig
 	repl string
 	crlf bool           // 用 \r\n 换行：是磁盘上的，匹配的长度是 Span；不然是编辑器缓冲区，长度是 BufLen
 	norm lfText         // data 去掉 BOM 之后的，正则在它上面核对
@@ -180,7 +180,19 @@ func (m *Matcher) Find(data []byte) []Match {
 	return ms
 }
 
+// Inverse 是把 data 按 edits 改成的样子改回 data 的改动。
+func Inverse(data []byte, edits []Edit) []Edit {
+	back, delta := make([]Edit, len(edits)), 0
+	for i, e := range edits {
+		s := e.Start + delta
+		back[i] = Edit{s, s + len(e.Text), string(data[e.Start:e.End])}
+		delta += len(e.Text) - (e.End - e.Start)
+	}
+	return back
+}
+
 // Shift 是 data 里 line:col 那一处在按 edits 改成 out 之后的行和列；它落在被换掉的那一段里时 ok 为假。
+// 行按 \n 数，两边要先过 Breaks。
 func Shift(data, out []byte, edits []Edit, line, col int) (int, int, bool) {
 	off := textenc.BOMLen(data)
 	for ; line > 0; line-- {
