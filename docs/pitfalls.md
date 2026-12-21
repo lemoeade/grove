@@ -269,8 +269,11 @@ traps:
   `pullOp` splits fetch + check + merge/rebase (`git.AfterFetch`).
 - User Git config alters what `git log` lists and prints (`log.showSignature`, `i18n.logOutputEncoding`, `log.decorate`,
   `log.showRoot`, `log.follow`); override in `git.Run`'s `readConfig`. To look for more, run the tests with
-  `GIT_CONFIG_GLOBAL` pointing at a file that changes everything (and `-count=1`: go test caches past that variable). Git English messages also drift across versions even under `LC_ALL=C` (e.g. `--autostash` wording in
-  Git 2.55 vs Apple Git): test both texts (`TestAutostashKept`).
+  `GIT_CONFIG_GLOBAL` pointing at a file that changes everything (and `-count=1`: go test caches past that variable).
+- Git's English messages also drift across versions even under `LC_ALL=C` (e.g. `--autostash` wording in Git 2.55 vs
+  Apple Git): test both texts (`TestAutostashKept`).
+- `git reset` without a path ends a merge, cherry-pick or revert that is waiting for its commit (it deletes
+  `MERGE_HEAD`): to unstage everything, reset the pathspec `:/` instead (`OpsMod.UnstageAll`).
 - `git worktree prune --dry-run -v` prints to stderr (use `RunOp` combined output, not `git.Run`).
 - Resolving a conflict to match HEAD stages nothing (`Staged == 0`); `Repo.MergeReady()` still allows committing a merge.
   Multi-step ops (`merge`, `rebase`, `cherry-pick`, `revert`, `--continue`, `--skip`) exit non-zero when stopping on the

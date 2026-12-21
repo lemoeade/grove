@@ -69,8 +69,8 @@ func (om OpsMod) Stage(r *Repo, paths ...string) {
 	om.enqueue(r, o)
 }
 
-// noNewConflicts 是暂存跑之前的核对：paths（不给是全部）里有点的时候还没有的冲突就不跑。排在前面的拉取、合并停在了
-// 冲突上时，git add 会把那些文件连同冲突标记标成已解决，而用户没见过它们，也没问过。
+// noNewConflicts 是暂存、取消全部暂存跑之前的核对：paths（不给是全部）里有点的时候还没有的冲突就不跑。排在前面的拉取、合并
+// 停在了冲突上时，git add 会把那些文件连同冲突标记标成已解决，而用户没见过它们，也没问过；git reset 会把冲突抹掉。
 func noNewConflicts(r *Repo, paths ...string) func(ctx context.Context, root string) error {
 	asked := r.Status
 	staged := map[string]bool{}
@@ -144,12 +144,23 @@ func (om OpsMod) StageAll(r *Repo) {
 	do()
 }
 
-// UnstageAll 取消全部暂存。
+// UnstageAll 取消全部暂存。给 git reset 一个从仓库根算起的路径 :/，不能光写 git reset：那样会顺带结束正等着提交的
+// 合并、拣选、还原（删掉 MERGE_HEAD），之后提交出来的就不是合并提交了。有冲突的文件时按路径取消：:/ 会把冲突也抹掉。
 func (om OpsMod) UnstageAll(r *Repo) {
 	if om.Blocked(UnstageAllWhy(r)) {
 		return
 	}
-	om.RunOp(r, i18n.T("取消全部暂存"), "reset", "-q")
+	if r.Status.Conflicts > 0 {
+		var paths []string
+		for _, ch := range r.Status.Changes {
+			if ch.Kind == git.Staged {
+				paths = append(paths, ch.Path)
+			}
+		}
+		om.Unstage(r, paths...)
+		return
+	}
+	om.runChecked(r, i18n.T("取消全部暂存"), noNewConflicts(r), nil, "reset", "-q", "--", ":/")
 }
 
 // StageUnstaged 暂存"未暂存"一组：已跟踪文件的改动和未跟踪的文件（Git 栏这一组的 +）。

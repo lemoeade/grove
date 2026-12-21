@@ -81,6 +81,54 @@ func TestStageQueuedBehindConflict(t *testing.T) {
 	}
 }
 
+// 合并等着提交的时候取消全部暂存：合并还在进行（MERGE_HEAD 还在），再提交出来的还是合并提交。有冲突没解决的，冲突也还在；
+// 排在合并后面、合并停在了冲突上：点的时候没有冲突，不动。
+func TestUnstageAllKeepsMerge(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "merge", "c.txt", "原来\n", "我的\n", "他们的\n")
+	repo.Git("merge", "--abort")
+	repo.Git("switch", "-q", "-c", "clean", "main")
+	repo.Write("d.txt", "干净的\n")
+	repo.Commit("加 d")
+	repo.Git("switch", "-q", "main")
+	repo.Write("m.txt", "主线的\n")
+	repo.Commit("加 m")
+	merging := func() bool {
+		_, err := os.Stat(filepath.Join(repo.Root, ".git", "MERGE_HEAD"))
+		return err == nil
+	}
+	a, r, wait := dailyApp(t, repo)
+
+	repo.Git("merge", "-q", "--no-commit", "--no-ff", "clean")
+	refresh(a, r, wait)
+	a.Ops().UnstageAll(r)
+	wait("取消全部暂存", idle(r))
+	if r.Status.Staged != 0 || !merging() || a.Win().Alerting() != nil {
+		t.Errorf("还暂存着 %d 个，合并还在 %v", r.Status.Staged, merging())
+	}
+	os.Remove(filepath.Join(repo.Root, "d.txt"))
+	repo.Git("merge", "--abort")
+
+	repo.GitFails("merge", "feature")
+	repo.Write("new.txt", "新的\n")
+	repo.Git("add", "new.txt")
+	refresh(a, r, wait)
+	a.Ops().UnstageAll(r)
+	wait("有冲突时取消全部暂存", idle(r))
+	if r.Status.Staged != 0 || r.Status.Conflicts != 1 || !merging() {
+		t.Errorf("还暂存着 %d 个，冲突 %d 个，合并还在 %v", r.Status.Staged, r.Status.Conflicts, merging())
+	}
+	repo.Git("merge", "--abort")
+
+	repo.Git("add", "new.txt")
+	refresh(a, r, wait)
+	a.Ops().RunOp(r, "合并", "merge", "--autostash", "feature") // 不带 --autostash 时有暂存的改动就不肯合并
+	a.Ops().UnstageAll(r)
+	wait("排在合并后面", idle(r))
+	if repo.Git("ls-files", "-u") == "" || !merging() {
+		t.Error("合并停下来的冲突被抹掉了")
+	}
+}
+
 // 用户设了 status.showUntrackedFiles=no（整个主目录当仓库的常这么设）：Git 栏里没有未跟踪的文件，
 // 提交全部、暂存全部、组头的 + 也不能把它们带上。
 func TestStageAllSkipsHiddenUntracked(t *testing.T) {
