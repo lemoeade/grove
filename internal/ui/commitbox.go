@@ -31,7 +31,16 @@ const (
 // ⌘↩ 和按钮一样；信息空着按 Esc 收起来，空着按 ↑ 翻以前写过的。
 func (p *gitPanel) commitRow(r *app.Repo) {
 	input := func() {
-		when(func() bool { return app.CommitShown(r) }, func() { p.commitInput(r) }, func() { p.commitIdle(r) })
+		shown := read(func() bool { return app.CommitShown(r) })
+		var text, idle wui.Element
+		h := hook()
+		// 提交完、按 Esc 收起来时键盘在输入框里：给收着的那一行（回车再展开），不然焦点跟着输入框没了
+		wui.Watch(shown.Get, func(on, _ bool) {
+			if !on && text.Focused() {
+				h.c.Post(func() { idle.Focus() })
+			}
+		})
+		wui.Show(shown, func() { text = p.commitInput(r) }, func() { idle = p.commitIdle(r) })
 	}
 	if vscode() {
 		p.vsCommitRow(r, input)
@@ -168,13 +177,14 @@ func splitStyle(off bool) s.Attr {
 }
 
 // commitIdle 是收着的提交框：只是看着像输入框（和 commitInput 一样的字号、留白），点了才换成真的。
-func (p *gitPanel) commitIdle(r *app.Repo) {
+func (p *gitPanel) commitIdle(r *app.Repo) wui.Element {
 	b := wui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.Cursor(s.CursorText)).
 		Label(i18n.Tf("提交 %s 的改动…", r.Name)).Tooltip(i18n.T("写提交信息；没有已暂存的文件时提交全部改动")).
 		OnClick(func() { p.git.OpenCommit(r) }).Children(func() {
 		wui.Text(commitPlaceholder()).Style(s.FontSize(sideFont()), s.TextColor(theme().TextMuted.Alpha(0.7)), oneLine())
 	})
 	ctxMenu(b, func(m menu) { p.commitBoxMenu(m, r) })
+	return b
 }
 
 // commitPlaceholder 是提交框没写字时的灰字。
@@ -186,7 +196,7 @@ func commitPlaceholder() string {
 }
 
 // commitInput 是展开的提交框里的输入：没有自己的边，边是外面的框。
-func (p *gitPanel) commitInput(r *app.Repo) {
+func (p *gitPanel) commitInput(r *app.Repo) wui.Element {
 	text := bound(func() *string { return p.git.CommitMsgInput(r) }, nil)
 	// TextArea 默认至少 80 高，Base 没有这一条，从一行起、随内容长到四行。
 	ta := wui.TextAreaBase(text).Lines(1, 4).Placeholder(commitPlaceholder()).OnTextKey(func(k wui.TextKey) bool { return p.commitKey(r, k) })
@@ -196,7 +206,7 @@ func (p *gitPanel) commitInput(r *app.Repo) {
 				p.app.UseRepo(r)
 			}
 		}))
-	takeFocus(ta.Element, func() bool { return p.focus.TakeFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r}) })
+	return takeFocus(ta.Element, func() bool { return p.focus.TakeFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r}) })
 }
 
 // commitKey 是提交信息框里自己管的键：↑ ↓ 翻以前写过的，⌘↩ 提交，空着按 Esc 收起。

@@ -466,3 +466,32 @@ func TestCommitBoxSurvivesRows(t *testing.T) {
 		t.Errorf("提交信息 %q，要 \"修复登录\"", got)
 	}
 }
+
+// 空着按 Esc 收起提交框、提交完它自己收起来，键盘留在收着的那一行上，回车再展开（以前焦点跟着输入框没了）。
+func TestCommitBoxKeepsKeyboard(t *testing.T) {
+	repo := testutil.NewRepo(t, "keys")
+	repo.Write("a.txt", "a\n")
+	repo.Write("b.txt", "b\n")
+	repo.Commit("初始提交")
+	repo.Write("a.txt", "a2\n")
+	repo.Write("b.txt", "b2\n")
+	repo.Git("add", "a.txt")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Exec("view.git")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("读状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
+	idle := "提交 keys 的改动…"
+	folded := func() bool { return !app.CommitShown(r) && tt.Focused(idle) }
+
+	a.Git().OpenCommit(r)
+	tt.Frame()
+	tt.Type("改 a")
+	tt.Key(wui.Cmd, wui.KeyEnter)
+	wait("提交完", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 0 && uitest.Status(r).Unstaged == 1 })
+	wait("提交完键盘在收着的提交框上", folded)
+	tt.Key(0, wui.KeyEnter)
+	wait("回车再展开", func() bool { return app.CommitShown(r) && tt.Focused("提交信息") })
+	tt.Key(0, wui.KeyEscape)
+	wait("Esc 收起，键盘在收着的提交框上", folded)
+}
