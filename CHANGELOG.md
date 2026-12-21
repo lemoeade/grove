@@ -302,6 +302,39 @@ What changed in each version, newest first.
   the line break at the end left a stray CR or a lone LF in the index. A trailing line break can now be staged by selecting
   the empty line that stands for it.
 - Stage Hunk on the change card in the editor no longer adds an empty line at the end when the committed file is empty.
+- A file or folder created in Grove and then renamed outside it to the same name in another case (`a.txt` → `A.txt`) is
+  listed once, under the new name; the old name used to stay in the file tree and Quick Open beside it.
+- New File with a folder typed in another case (`DOCS/a.md` when there is a `docs`) opens and lists `docs/a.md`; the
+  tree used to show a second `DOCS` folder, and the tab had no Git status. The same goes for a pasted name whose accents
+  are stored as separate characters.
+- A folder whose accents are stored as separate characters (common on disks from older Macs and in archives) is listed
+  once when it contains an empty folder, and so is a file with such a name dragged in from Finder or pasted; both used
+  to appear twice in the file tree and in Quick Open.
+- After renaming or moving a file or folder in the file tree, Back / Forward still reach its tab, ⌃Tab keeps its order,
+  and Quick Open lists it under its new name; Back used to skip it, and the recent files offered the old path, which
+  opened as "read failed".
+- A tab comparing two files follows either of them when it, or its folder, is renamed or moved in the file tree; it used
+  to turn into a "read failed" message. A file picked with Select for Compare is followed too.
+- Saving on a full disk (or over quota) fails with the file on disk unchanged. When there was no room even for the
+  temporary copy, the save used to fall back to writing in place, which emptied the file first and then failed; the text
+  survived only in the open tab.
+- When a file is deleted or renamed outside Grove while its new name is being typed in the file tree (or its repository
+  is removed from the list), the name field closes and the keyboard goes back to the tree. F2, ⌘⌫, ⏎ and Undo in the
+  tree used to stay dead until another name field was opened and cancelled.
+- Changing or resetting a shortcut in Settings keeps what another editor wrote to `keybindings.json` since Grove
+  started; it used to write back the entries read at launch, dropping the new ones (and overwriting a file with a
+  mistake in it).
+- Toggling Sticky Scroll or Show Whitespace updates an open `settings.json` tab; saving another key there used to turn
+  the toggle back.
+- Saving an open file whose folder is gone too (a branch switch, the folder moved to the Trash) creates the folder again
+  and saves; it used to fail with "no such file or directory", although a file deleted on its own was saved back.
+- Moving a folder to the Trash that contains another repository of the workspace now says so, counts the unsaved tabs of
+  that repository and closes its other tabs; the outer repository's tree doesn't show the inner one, so nothing told you
+  it went along.
+- Opening a workspace through a symlinked folder, or typed in another case, brings its window to the front; it used to
+  open a second window on the same files.
+- A side preview that switches to another Markdown file stays reachable with Back and keeps its position in the ⌃Tab
+  order; it used to drop out of both.
 
 ## v0.6.1 — 2026-12-06
 
