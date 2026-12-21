@@ -2,6 +2,7 @@ package docs
 
 import (
 	"os"
+	"strings"
 
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/outline"
@@ -34,13 +35,23 @@ func StatOutline(abs string) (DiskKey, bool) {
 
 // ReadOutline 读盘、解码、解析 abs 的大纲（按 rel 认语言）；读不了、不是普通文件、太大、是二进制为 nil。在后台调。
 func ReadOutline(abs, rel string) *outline.Tree {
-	data, _, err := files.ReadRegular(abs, outline.MaxBytes)
-	if err != nil {
+	text, ok := DiskText(abs, outline.MaxBytes)
+	if !ok {
 		return nil
+	}
+	return outline.Build(outline.Parse(rel, text))
+}
+
+// DiskText 是没开着的文件 abs 打开以后缓冲区里会是的文字（自动认编码、去掉 BOM、换行都是 \n）：行号、列和编辑器里的对得上。
+// 读不了、不是普通文件（命名管道不等）、超过 limit 字节、是二进制时 ok 为假。
+func DiskText(abs string, limit int64) (text string, ok bool) {
+	data, _, err := files.ReadRegular(abs, limit)
+	if err != nil {
+		return "", false
 	}
 	dec := textenc.DecodeWith(data, "", true, false)
 	if dec.Enc == textenc.Binary {
-		return nil
+		return "", false
 	}
-	return outline.Build(outline.Parse(rel, dec.Text))
+	return textenc.LF(strings.TrimPrefix(dec.Text, textenc.BOM)), true
 }

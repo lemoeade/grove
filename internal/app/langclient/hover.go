@@ -1,9 +1,6 @@
 package langclient
 
 import (
-	"bufio"
-	"bytes"
-	"io"
 	"os"
 	"path"
 	"slices"
@@ -11,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -126,44 +122,22 @@ type hoverRead struct {
 	at    int
 }
 
-// readAround 读 abs 里第 line 行上下一段（和开着的文件取的一样多）：只读到那段的末尾、只留那几行，
-// 不把整个文件切成行；经 OpenRegular + LimitReader 避开 FIFO 与超大文件，单行缓冲封顶防超长行耗尽内存；
-// 读不了、不是普通文件、太大、是二进制、没有那一行为 nil。
+// readAround 读 abs 里第 line 行上下一段（和开着的文件取的一样多），文字和打开以后一样（docs.DiskText）：只留那几行，
+// 单行封顶；读不了、不是普通文件、太大、是二进制、没有那一行为 nil。
 func readAround(abs string, line int) ([]string, int) {
-	f, fi, err := files.OpenRegular(abs)
-	if err != nil {
-		return nil, 0
-	}
-	defer f.Close()
-	if fi.Size() > hoverMaxFile {
-		return nil, 0
-	}
-	br := bufio.NewReaderSize(io.LimitReader(f, hoverMaxFile), 64<<10)
-	if head, _ := br.Peek(8000); bytes.IndexByte(head, 0) >= 0 {
+	text, ok := docs.DiskText(abs, hoverMaxFile)
+	if !ok {
 		return nil, 0
 	}
 	const maxLineBytes = 256 << 10
 	lo, hi := max(0, line-2*hoverDoc), line+hoverDecl+hoverDoc
 	var lines []string
 	for i := 0; i < hi; i++ {
-		l, err := br.ReadSlice('\n')
-		if err == bufio.ErrBufferFull { // 很长的一行：拼起来（只在那段里的才留，单行封顶）
-			var buf []byte
-			if i >= lo {
-				buf = slices.Clone(l[:min(len(l), maxLineBytes)])
-			}
-			for err == bufio.ErrBufferFull {
-				l, err = br.ReadSlice('\n')
-				if i >= lo && len(buf) < maxLineBytes {
-					buf = append(buf, l[:min(len(l), maxLineBytes-len(buf))]...)
-				}
-			}
-			l = buf
-		}
+		l, rest, more := strings.Cut(text, "\n")
 		if i >= lo {
-			lines = append(lines, strings.TrimSuffix(strings.TrimSuffix(string(l), "\n"), "\r"))
+			lines = append(lines, strings.Clone(l[:min(len(l), maxLineBytes)])) // 拷一份：不然整个文件跟着留在 hoverRead 里
 		}
-		if err != nil {
+		if text = rest; !more {
 			break
 		}
 	}

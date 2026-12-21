@@ -10,10 +10,8 @@ import (
 
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/search"
-	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是搜索编辑器：把一次搜索的结果开成一个只读的纯文本标签（docs.SearchDoc），每处带前后几行上下文，
@@ -191,15 +189,10 @@ func (sm SearchMod) fillSearchDoc(d *docs.Doc) {
 func diskLines(q search.Query) func(root, rel string) []string {
 	limit := q.MaxSize()
 	return func(root, rel string) []string {
-		raw, _, err := files.ReadRegular(filepath.Join(root, filepath.FromSlash(rel)), limit)
-		if err != nil {
+		text, ok := docs.DiskText(filepath.Join(root, filepath.FromSlash(rel)), limit)
+		if !ok {
 			return nil
 		}
-		dec := textenc.DecodeWith(raw, "", true, false)
-		if dec.Enc == textenc.Binary {
-			return nil
-		}
-		text := textenc.LF(strings.TrimPrefix(dec.Text, textenc.BOM)) // 编辑器认的几种换行：行号和搜索结果对得上
 		return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 	}
 }

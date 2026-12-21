@@ -8,9 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/text/encoding/simplifiedchinese"
+
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // declText：参数折行的声明连着取、去掉末尾的 {、去掉共同缩进；上面紧挨着的行注释、块注释、跳过注解；
@@ -135,5 +138,37 @@ func TestReadAroundBounded(t *testing.T) {
 	lines, at := readAround(long, 0)
 	if len(lines) < 1 || at != 0 || len(lines[0]) > 256<<10 {
 		t.Fatalf("readAround 超长单行未封顶：len(lines)=%d at=%d lineLen=%d", len(lines), at, len(lines[0]))
+	}
+}
+
+// 没开着的文件照编辑器的规矩读：不是 UTF-8 的（GBK、UTF-16）解码，单独的 \r 也是换行。以前悬停里的注释是乱码，
+// UTF-16 的当成二进制，只用 \r 换行的整个文件算一行、声明都在第一行。
+func TestHoverDecodesDisk(t *testing.T) {
+	const src = "#include <stdio.h>\n\n// 计算两个整数的总和，出错时返回负数。\nint total(int a, int b) {\n\treturn a + b;\n}\n"
+	gbk, err := simplifiedchinese.GBK.NewEncoder().String(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"utf8":  src,
+		"gbk":   gbk,
+		"utf16": string(textenc.Encode(src, textenc.UTF16LE)),
+		"cr":    strings.ReplaceAll(src, "\n", "\r"),
+		"crlf":  strings.ReplaceAll(src, "\n", "\r\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			alpha, beta, gamma, _ := testutil.ThreeRepos(t)
+			alpha.Write("main.c", "int main() {\n\ttotal(1, 2);\n}\n")
+			alpha.Write("total.c", body)
+			alpha.Commit("c")
+			h, lm := newHost(t, alpha.Root, beta.Root, gamma.Root)
+			d := h.open(h.repos[0], "main.c")
+			off := d.Buf.Offset(text.Pos{Line: 1, Col: 2})
+			var got *Hover
+			h.wait("建索引", func() bool { got = lm.HoverAt(d, off); return got != nil && !lm.defPending() })
+			if got.Code != "int total(int a, int b)" || got.Doc != "计算两个整数的总和，出错时返回负数。" || got.Loc != "alpha/total.c:4" {
+				t.Errorf("悬停 %+v", got)
+			}
+		})
 	}
 }
