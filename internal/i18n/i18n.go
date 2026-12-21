@@ -85,6 +85,14 @@ func List(items []string) string {
 // （"已暂存：%s"）就那样写；拼的只是名字、路径、错误这类不翻译的片段时，标点从下面拿：
 // 中文给全角，英文给半角（该带的空格也带上）。弯引号 “” 中英文都用，不在这里。
 
+// Gap 是后面紧接着中文的 s：以西文字母、数字、标点结尾的空一格（"克隆 grove 失败"），英文照原样（句子里自己有空格）。
+func Gap(s string) string {
+	if Lang() == "en" || s == "" || s[len(s)-1] >= 0x80 || s[len(s)-1] == ' ' {
+		return s
+	}
+	return s + " "
+}
+
 // Colon 是 "标签：内容" 里的冒号：中文 "："，英文 ": "。如 r.Name + i18n.Colon() + err.Error()。
 func Colon() string {
 	if Lang() == "en" {

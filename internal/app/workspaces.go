@@ -231,7 +231,7 @@ func (sp SpaceMod) RequestLeave(to string) {
 		roots, err := workspaceRoots(to)
 		if err != nil {
 			sp.a.W.Shared.RecentWs = slices.DeleteFunc(sp.a.W.Shared.RecentWs, func(s string) bool { return s == to })
-			sp.a.Fail(i18n.T("打不开工作区"), err)
+			sp.a.Fail(i18n.T("打开工作区失败"), err)
 			return
 		}
 		l.roots = roots

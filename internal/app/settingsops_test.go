@@ -140,7 +140,7 @@ func TestSettingsExportImport(t *testing.T) {
 	saveTo = filepath.Join(dir, "没有这个目录", "x.json")
 	a.Exec("app.settingsExport")
 	wait("写不了", func() bool { return a.Win().Alerting() != nil })
-	if a.Win().AlertShown().Title != "没能导出设置" {
+	if a.Win().AlertShown().Title != "导出设置失败" {
 		t.Fatalf("写不了的提示 %q", a.Win().AlertShown().Title)
 	}
 	a.Win().Dismiss(a.Win().Alerting())
@@ -227,7 +227,7 @@ func TestSettingsExportImport(t *testing.T) {
 	}
 	// 不是 JSON；取消
 	imp("bad.json", "{\n  \"theme\": \"dark\",\n}")
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "没能导入设置" || !strings.HasPrefix(a.Win().AlertShown().Msg, "第 3 行第 1 列：") {
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "导入设置失败" || !strings.HasPrefix(a.Win().AlertShown().Msg, "第 3 行第 1 列：") {
 		t.Fatalf("坏文件：%v %q %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
 	before := *s

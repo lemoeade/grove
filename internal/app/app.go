@@ -39,6 +39,7 @@ type (
 	Worktree = repo.Worktree
 	WtInfo   = repo.WtInfo
 	Op       = repo.Op
+	Ending   = repo.Ending
 )
 
 // ConfirmReq 是等用户确认的一步会改仓库或丢数据的操作。

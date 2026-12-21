@@ -316,7 +316,7 @@ func (om OpsMod) StartClone() {
 	})
 }
 
-// cloneDone 是克隆跑完（主线程）：成功的加进列表并选中，失败的出错框（带 git.Explain 的说明），取消的只 toast。
+// cloneDone 是克隆跑完（主线程）：成功的加进列表并选中，别的同别的命令（report）。
 func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 	if !cl.ws.Alive() {
 		return
@@ -327,24 +327,18 @@ func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 	}
 	cmd := "$ git clone " + RedactURL(cl.URL) + " " + cl.Name
 	label := i18n.Tf("克隆 %s", cl.Name)
-	switch {
-	case errors.Is(err, git.ErrCanceled):
-		om.a.Log(nil, cmd, canceledText(out, label, nil), true)
-		om.a.SayNot(i18n.Tf("已取消：%s", label))
-	case err != nil:
-		om.a.Log(nil, cmd, logText(out, err), true)
-		om.a.Fail(i18n.T("克隆失败"), err)
-	default:
-		om.a.Log(nil, cmd, logText(out, nil), false)
+	om.report(nil, label, cmd, opResult{out: out, err: err}, Ending{Quiet: err == nil}) // 做成了的等打开了再说
+	if err == nil {
 		om.a.W.Shared.CloneDir = cl.Parent
 		if om.a.Ws.WsPath == "" { // 空工作区没有可以加进去的工作区：把克隆下来的当工作区打开
 			om.a.MarkDirty()
 			om.a.Space().OpenWorkspace(cl.Dest)
+			om.a.Say(i18n.Tf("已克隆 %s", cl.Name))
 		} else if err := om.a.Repos().AddRepoDir(cl.Dest); err != nil {
 			om.a.Fail(i18n.T("克隆好了，加进列表失败"), err)
-			break
+		} else {
+			om.a.Say(i18n.Tf("已克隆 %s", cl.Name))
 		}
-		om.a.Say(i18n.Tf("已克隆 %s", cl.Name))
 	}
 	om.a.Space().writesStopped()
 }

@@ -258,8 +258,12 @@ func (em EdMod) PeekStage() {
 		if err == nil && (d.Rel != rel || d.Abs != abs) {
 			err = errHunkStale()
 		}
-		if err != nil {
-			em.a.Fail(label, err)
+		switch {
+		case errors.Is(err, errHunkMoved):
+			em.a.SayNot(err.Error())
+			return
+		case err != nil:
+			em.a.Fail(i18n.Tf("%s失败", i18n.Gap(label)), err)
 			return
 		}
 		em.a.Ops().stagePatch(r, label, st.patch, i18n.Tf("（%s 第 %d 行起的一块）", rel, h.NewStart+1), st.check)

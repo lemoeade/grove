@@ -390,3 +390,17 @@ func TestNoBareFullwidth(t *testing.T) {
 		}
 	}
 }
+
+func TestGap(t *testing.T) {
+	defer Set("")
+	Set("zh")
+	for in, want := range map[string]string{"推送": "推送", "克隆 grove": "克隆 grove ", "git log -1": "git log -1 ", "x ": "x ", "": ""} {
+		if got := Gap(in); got != want {
+			t.Errorf("中文 %q：%q，要 %q", in, got, want)
+		}
+	}
+	Set("en")
+	if got := Gap("Clone grove"); got != "Clone grove" {
+		t.Errorf("英文不加空格：%q", got)
+	}
+}

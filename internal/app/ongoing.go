@@ -112,41 +112,18 @@ func (om OpsMod) AbortOngoing(r *Repo) {
 func (om OpsMod) runStep(r *Repo, label string, check func(ctx context.Context, root string) error, args []string) {
 	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}
 	gitDir := r.Extra.GitDir
-	o.Done = func(out string, err error) {
-		stopped, done := "", i18n.Tf("%s完成", label)
+	o.End = func(out string, err error) (e Ending) {
 		switch {
 		case err != nil && strings.Contains(out, "CONFLICT ("):
-			stopped = i18n.T("继续了，又停在下一处冲突")
-		case err == nil && gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp: // 停在了不是冲突的地方（edit、exec）；只看几个文件在不在
-			done = i18n.T("继续了，又停在下一处")
+			e.Stopped = i18n.T("继续了，又停在下一处冲突")
+		case err != nil:
+			e.Err = skipHint(args, err)
+		case gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp: // 停在了不是冲突的地方（edit、exec）；只看几个文件在不在
+			e.Stopped = i18n.T("继续了，又停在下一处")
 		}
-		om.opEnded(r, o, out, err, stopped, done)
+		return e
 	}
 	om.enqueue(r, o)
-}
-
-// opEnded 是可能停在半路的命令跑完（stopOp、runStep 的 Done）：记进输出栏，提示一声。stopped 不空是它停在了半路上，
-// 出错也不算失败；done 是做完了的提示。
-func (om OpsMod) opEnded(r *Repo, o *Op, out string, err error, stopped, done string) {
-	toast, failed := done, false
-	switch {
-	case errors.Is(err, git.ErrCanceled):
-		om.a.Log(r, o.Cmd, canceledText(out, o.Label, nil), true)
-		toast = i18n.Tf("已取消：%s", o.Label)
-	case stopped != "":
-		om.a.Log(r, o.Cmd, logText(out, nil), false)
-		toast = stopped
-	default:
-		failed = err != nil
-		om.a.Log(r, o.Cmd, logText(out, err), failed)
-	}
-	switch {
-	case r.Gone():
-	case failed:
-		om.a.Fail(i18n.Tf("%s失败", o.Label), skipHint(o.Args, err))
-	default:
-		om.a.Say(toast)
-	}
 }
 
 // skipHint 给"继续"失败的提示补一句：git 说这个提交解决完没有改动了（和那边一样），该点的是"跳过"。合并没有跳过，不补。

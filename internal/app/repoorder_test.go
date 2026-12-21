@@ -106,7 +106,7 @@ func TestMoveRepo(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(filepath.Dir(ws), 0o755) })
 	by(repo(ra), -1)
 	order("写不了", rb, rc, ra, ry, rx)
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "没能写工作区文件" {
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "写工作区文件失败" {
 		t.Errorf("写不了没报错：%q %v", a.Win().AlertShown().Title, a.Win().Alerting() != nil)
 	}
 	os.Chmod(filepath.Dir(ws), 0o755)

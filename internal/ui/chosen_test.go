@@ -143,7 +143,7 @@ func TestTreeMultiSelect(t *testing.T) {
 	}
 	uitest.OnShowPath(a, func(string) error { return errors.New("没有能打开它的应用") })
 	menu("notes.md", "更多", "用默认应用打开")
-	if a.Win().Alerting() == nil || uitest.AlertTitle(a) != "打不开文件" {
+	if a.Win().Alerting() == nil || uitest.AlertTitle(a) != "打开文件失败" {
 		t.Fatalf("打不开：alert=%v %q", a.Win().Alerting() != nil, uitest.AlertTitle(a))
 	}
 	a.Win().Dismiss(a.Win().Alerting())

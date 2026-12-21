@@ -311,7 +311,7 @@ func (rm ReposMod) MoveRepo(r *Repo, to int) {
 		}
 		if err != nil {
 			rm.a.Ws.Repos = old
-			rm.a.Fail(i18n.T("没能写工作区文件"), err)
+			rm.a.Fail(i18n.T("写工作区文件失败"), err)
 			return
 		}
 	}

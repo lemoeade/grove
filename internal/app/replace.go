@@ -571,6 +571,9 @@ func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 	if dirty > 0 {
 		sm.a.SayMore(i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty))
 	}
+	if u := sm.st().lastReplace; u != nil && !u.refactor && slices.ContainsFunc(results, func(r replaced) bool { return r.wrote }) {
+		sm.a.Offer(i18n.T("撤销"), sm.UndoReplace)
+	}
 	slices.Sort(logs.fails)
 	if err := logs.err(); err != nil {
 		sm.a.Fail(i18n.T("替换失败"), err)

@@ -311,7 +311,7 @@ func TestSearchMultiLine(t *testing.T) {
 	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "撤销上次替换？" || !strings.Contains(uitest.ConfirmMsg(a), "把 1 个文件写回替换前的内容（开着的 1 个文件请在编辑器里 ⌘Z）") {
 		t.Fatalf("问话 %+v", a.Win().Confirming())
 	}
-	mustClick(t, tt, "撤销")
+	tt.Key(0, wui.KeyEnter) // 底下的提示上也有一个"撤销"，不按名字点
 	tt.Frame()
 	if got := mustRead(t, filepath.Join(repo.Root, "a.txt")); got != "foo\nbar\n" || tt.HasText("撤销上次替换") {
 		t.Errorf("撤销后 a.txt %q，链接还在 %v", got, tt.HasText("撤销上次替换"))

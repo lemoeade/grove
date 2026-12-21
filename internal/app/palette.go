@@ -3,7 +3,6 @@ package app
 import (
 	"bytes"
 	"cmp"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -799,7 +798,7 @@ func (pa PaletteMod) recentMoved(from, to string) {
 }
 
 // RunCommand 在仓库 r 里跑一条用户敲的 git 命令（命令面板的 ">git "，git 可省）：排进仓库的队列（queue.go），
-// 跑完输出记进底栏的"输出"并切过去，失败再弹一个 toast。不开编辑器（git.RunOp）；要凭据时弹凭据框（askpass.go）。
+// 跑完输出记进底栏的"输出"并切过去（Ending.Output），失败再弹一句。不开编辑器（git.RunOp）；要凭据时弹凭据框（askpass.go）。
 func (pa PaletteMod) RunCommand(r *Repo, line string) {
 	args := git.SplitArgs(line)
 	if len(args) == 0 {
@@ -824,25 +823,12 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 		pa.a.Say(i18n.Tf("%s：%s，已在终端里运行", cmd, why))
 		return
 	}
-	pa.a.Ops().enqueue(r, &Op{Label: cmd, Cmd: "$ " + cmd, Args: args, Done: func(out string, err error) {
-		text := logText(out, err)
-		switch {
-		case errors.Is(err, git.ErrCanceled):
-			text = canceledText(out, cmd, nil)
-		case text == "":
-			text = i18n.T("（没有输出）")
+	pa.a.Ops().enqueue(r, &Op{Label: cmd, Cmd: "$ " + cmd, Args: args, End: func(out string, err error) Ending {
+		e := Ending{Output: true}
+		if strings.TrimSpace(out) == "" {
+			e.Log = i18n.T("（没有输出）")
 		}
-		pa.a.Log(r, "$ "+cmd, text, err != nil)
-		if r.Gone() {
-			return
-		}
-		pa.a.W.BottomTab = BottomOutput
-		if !pa.a.W.Lay.BottomBar {
-			pa.a.Win().ToggleArea(&pa.a.W.Lay.BottomBar)
-		}
-		if err != nil && !errors.Is(err, git.ErrCanceled) {
-			pa.a.SayFailed(i18n.Tf("%s 失败，输出在底栏", cmd))
-		}
+		return e
 	}})
 }
 

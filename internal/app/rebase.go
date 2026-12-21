@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/lemoeade/grove/internal/repo"
 	"os"
@@ -362,40 +361,19 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 	p.Files, p.Running, p.Stopped, p.Ended, p.Reason = files, true, false, false, ""
 	rebaseOf(r).plan = p
 	gitDir := r.Extra.GitDir
-	o.Done = func(out string, err error) {
+	o.End = func(out string, err error) Ending {
 		p.Running = false
-		stopped := gitDir != "" && git.ReadOngoing(gitDir) == git.Rebasing
-		if !stopped {
-			rebaseOf(r).plan = nil
-		}
-		switch {
-		case stopped: // 冲突、edit、exec 失败：横幅接手，临时文件留到变基结束（后面的 exec 还要读）
-			om.a.Log(r, o.Cmd, logText(out, nil), false)
+		if gitDir != "" && git.ReadOngoing(gitDir) == git.Rebasing { // 冲突、edit、exec 失败：横幅接手，临时文件留到变基结束（后面的 exec 还要读）
 			p.Stopped, p.Reason = true, rebaseReason(out)
-			if !r.Gone() {
-				om.a.SayNot(i18n.Tf("变基停下了：%s", p.Reason))
-			}
-		case errors.Is(err, git.ErrCanceled):
-			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
-			if !r.Gone() {
-				om.a.SayNot(i18n.Tf("已取消：%s", label))
-			}
-			om.dropRebaseFiles(p)
-		case err != nil:
-			om.a.Log(r, o.Cmd, logText(out, err), true)
-			if !r.Gone() {
-				om.a.Fail(i18n.Tf("%s失败", label), err)
-			}
-			om.dropRebaseFiles(p)
-		default:
-			om.a.Log(r, o.Cmd, logText(out, nil), false)
-			om.dropRebaseFiles(p)
-			if !r.Gone() {
-				om.a.Say(i18n.Tn("变基完成：%d 个提交 → %d 个", n, m))
-				if om.a.Ed().GroupOf(d) != nil {
-					om.a.Ed().RemoveDoc(d)
-				}
-			}
+			return Ending{Stopped: i18n.Tf("变基停下了：%s", p.Reason)}
+		}
+		rebaseOf(r).plan = nil
+		om.dropRebaseFiles(p)
+		return Ending{Done: i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)}
+	}
+	o.Then = func(string) {
+		if om.a.Ed().GroupOf(d) != nil {
+			om.a.Ed().RemoveDoc(d)
 		}
 	}
 	om.enqueue(r, o)

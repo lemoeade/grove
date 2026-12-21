@@ -106,7 +106,7 @@ func TestMergeBranch(t *testing.T) {
 
 	a.Ops().Merge(r, branchNamed(t, r, "ff"))
 	wait("合并 ff", idle(r))
-	if a.Ws.saying.Text != "合并 ff完成" || a.Win().Alerting() != nil {
+	if a.Ws.saying.Text != "合并 ff 完成" || a.Win().Alerting() != nil {
 		t.Fatalf("toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	repo.Git("merge-base", "--is-ancestor", "ff", "HEAD")
@@ -181,7 +181,7 @@ func TestRebaseOnto(t *testing.T) {
 		}
 	}
 	wait("变基到 main", idle(r))
-	if a.Ws.saying.Text != "变基到 main完成" || a.Win().Alerting() != nil {
+	if a.Ws.saying.Text != "变基到 main 完成" || a.Win().Alerting() != nil {
 		t.Fatalf("toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\ntopic one\nmain change\nbase" {
@@ -274,7 +274,7 @@ func TestCherryPickRevert(t *testing.T) {
 		t.Fatal("拣选不该问")
 	}
 	wait("拣选", idle(r))
-	if a.Ws.saying.Text != "拣选 "+x.Short+"完成" {
+	if a.Ws.saying.Text != "拣选 "+x.Short+" 完成" {
 		t.Fatalf("toast %q alert %q", a.Ws.saying.Text, a.Win().AlertShown().Msg)
 	}
 	if _, err := os.Stat(filepath.Join(repo.Root, "x.txt")); err != nil {

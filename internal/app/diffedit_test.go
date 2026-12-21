@@ -198,6 +198,34 @@ func TestDiffEditStageDiscard(t *testing.T) {
 	}
 }
 
+// 丢弃接着存了盘的，提示上有"撤销"：换回来再存盘；之后又改过的不撤，只说一声。
+func TestDiffEditDiscardOffer(t *testing.T) {
+	c := newDiffCase(t, changedRepo(t))
+	d := c.bind(c.open("a.txt", true))
+	f := d.EditDoc
+	before := f.Buf.String()
+	c.a.Ops().DiscardHunk(d, d.DiffModel.Hunks()[0])
+	s := c.a.TakeSaid()
+	if s.Text != "已丢弃" || s.Action != "撤销" || f.Buf.String() == before {
+		t.Fatalf("提示 %+v", s)
+	}
+	s.Run()
+	if f.Buf.String() != before || f.Modified() || c.a.Said().Kind != SayingDone {
+		t.Fatalf("撤销后 %q（没存 %v），提示 %+v", f.Buf.String(), f.Modified(), c.a.Said())
+	}
+	c.disk("a.txt", before)
+
+	c.a.Ops().DiscardHunk(d, d.DiffModel.Hunks()[0])
+	s = c.a.TakeSaid()
+	f.Buf.Edit(text.Edit{Text: "零\n"})
+	now := f.Buf.String()
+	s.Run()
+	if f.Buf.String() != now || c.a.Said().Kind != SayingNot {
+		t.Fatalf("又改过了还撤：%q，提示 %+v", f.Buf.String(), c.a.Said())
+	}
+	c.noAlert()
+}
+
 // 选中的几行在没存的字上也能暂存、丢弃。
 func TestDiffEditLines(t *testing.T) {
 	c := newDiffCase(t, changedRepo(t))

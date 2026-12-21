@@ -163,7 +163,7 @@ func (w *Windows) next() {
 		w.Show(o)
 	}
 	if f := w.Focused(); f != nil && w.failed != nil {
-		f.Fail(i18n.T("打不开工作区"), w.failed)
+		f.Fail(i18n.T("打开工作区失败"), w.failed)
 	}
 	w.front, w.failed = "", nil
 	if w.Restored != nil {
@@ -206,7 +206,7 @@ func (w *Windows) Open(ws string, from *App) *App {
 	if err != nil {
 		if from != nil {
 			from.W.Shared.RecentWs = slices.DeleteFunc(from.W.Shared.RecentWs, func(s string) bool { return s == ws })
-			from.Fail(i18n.T("打不开工作区"), err)
+			from.Fail(i18n.T("打开工作区失败"), err)
 		}
 		return nil
 	}

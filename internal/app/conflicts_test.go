@@ -312,7 +312,7 @@ func TestConflictsGuards(t *testing.T) {
 	testutil.Fifo(t, fifoAbs)
 	a.Ops().MarkResolvedPath(r, fifoRel)
 	wait("FIFO 报错", func() bool { return a.Win().Alerting() != nil })
-	if a.Win().AlertShown().Title != "标记为已解决" {
+	if a.Win().AlertShown().Title != "标记为已解决失败" {
 		t.Fatalf("FIFO 告警标题不对：%q", a.Win().AlertShown().Title)
 	}
 	a.Win().Dismiss(a.Win().Alerting())

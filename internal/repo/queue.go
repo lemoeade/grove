@@ -5,17 +5,19 @@ import (
 	"slices"
 )
 
-// Op 是排队的一条会改仓库的 git 命令。怎么跑（凭据提示、输出栏、提示）在 app 的 queue.go。
+// Op 是排队的一条会改仓库的 git 命令。怎么跑（凭据提示）在 app 的 queue.go，跑完怎么说在 ending.go。
 type Op struct {
 	Label string // 如 "推送"
 	Cmd   string // 输出栏里记的那一行，如 "$ git push"
 
 	Args  []string
-	Input string                      // 不空时从标准输入喂给命令（git apply 的补丁）
-	Env   []string                    // 接在默认环境和凭据提示的环境后面的（只有交互式变基用，见 git.RunOpKeep）
-	Slow  bool                        // 可能要跑很久：不限时间，只能取消
-	Then  func(out string)            // 成功后在主线程上跑
-	Done  func(out string, err error) // 有的话由它记输出、出提示（命令面板的 git 命令、全部抓取），代替默认的
+	Input string           // 不空时从标准输入喂给命令（git apply 的补丁）
+	Env   []string         // 接在默认环境和凭据提示的环境后面的（只有交互式变基用，见 git.RunOpKeep）
+	Slow  bool             // 可能要跑很久：不限时间，只能取消
+	Then  func(out string) // 做成了，说完之后在主线程上跑；仓库已经关了的不跑
+	// End 有的话在跑完、还没说结果时（主线程）跑一次：收自己的状态，看输出说清这次算什么（Ending），记和说还是由 app 来。
+	// 取消了、还排着就移出队列了、仓库关了也会跑，err 是 git.ErrCanceled
+	End func(out string, err error) Ending
 	// Check 有的话在排到它、命令跑之前（后台）先跑：返回错误就不跑命令，当作这条失败了。用来核对确认之后、排队期间
 	// 可能变了的东西（stash@{n} 还指着那条贮藏、HEAD 还是问的时候那个）
 	Check func(ctx context.Context, root string) error
@@ -24,6 +26,17 @@ type Op struct {
 	Rest func(ctx context.Context, root string) ([]string, error)
 
 	cancel context.CancelFunc
+}
+
+// Ending 是一条命令跑完该怎么说和默认的不一样的地方；零值是照默认：取消了、失败了、做成了各说各的。
+type Ending struct {
+	Stopped string // 停在了半路（冲突、edit、exec 失败）等用户接着处理：不算失败，说这句
+	Done    string // 做成了说的，空是"X完成"
+	Err     error  // 代替原来的错误（补一句该怎么办）
+	Log     string // 做成了时输出栏里的正文，空是命令的输出
+	Quiet   bool   // 只记进输出栏不说：批量的在汇总里说，git 不肯的接着问要不要强制
+	Output  bool   // 用户敲的命令：跑完翻到输出栏给他看，做成了不另说
+	Next    func() // 说完之后跑，成不成都跑（仓库关了也跑）
 }
 
 // Cancel 取消这条命令（在跑的话 git 的整个进程组都结束）。

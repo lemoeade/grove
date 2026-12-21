@@ -89,7 +89,7 @@ func (tr TreeMod) UndoFile() {
 		for i := len(op.To) - 1; i >= 0; i-- { // 倒着改回去
 			if err := tr.rename(r, op.To[i], op.From[i]); err != nil {
 				tr.a.Log(r, i18n.Tf("撤销：%s", op.Label), err.Error(), true)
-				tr.a.Fail(i18n.T("没能撤销"), err)
+				tr.a.Fail(i18n.T("撤销失败"), err)
 				break
 			}
 			back = append(back, op.From[i])

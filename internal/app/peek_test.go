@@ -225,9 +225,9 @@ func TestPeekStageChangedOnDisk(t *testing.T) {
 	repo.Write("a.txt", "1\n没看过的一行\n3\n4\n5\n6\n7\n8\n八点五\n9\n")
 	a.Ed().PeekStage()
 	wait("做完", func() bool {
-		return a.Win().Alerting() != nil || strings.Contains(a.Ws.saying.Text, "暂存这一块") && idle(r)()
+		return a.Said().Text != "" && idle(r)()
 	})
-	if cached := repo.Git("diff", "--cached"); cached != "" || a.Win().Alerting() == nil {
+	if cached := repo.Git("diff", "--cached"); cached != "" || a.Said().Kind != SayingNot || a.Said().Text != errHunkStale().Error() {
 		t.Fatalf("暂存了没看过的内容：%s", cached)
 	}
 }

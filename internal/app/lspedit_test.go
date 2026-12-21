@@ -167,8 +167,8 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 	if a.Ed().GroupOf(prev) != nil || preview(a) != nil || a.LSP().RefactorWhy(prev) == "" {
 		t.Fatal("应用之后预览该关掉")
 	}
-	if !strings.Contains(a.Ws.saying.Text, "改了 4 个文件") || !strings.Contains(a.Ws.saying.Text, "撤销上次替换或重构") {
-		t.Errorf("提示 %q", a.Ws.saying.Text)
+	if !strings.Contains(a.Ws.saying.Text, "改了 4 个文件") || a.Said().Action != "撤销" {
+		t.Errorf("提示 %+v", a.Said())
 	}
 	for _, d := range []*docs.Doc{f.main, f.use} {
 		orig := map[*docs.Doc]string{f.main: fixMain, f.use: fixUse}[d]

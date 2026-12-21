@@ -167,7 +167,7 @@ func (tr TreeMod) IgnoreRows(rows []TreeRow) {
 		what := strings.Join(lines[r], " ")
 		if err := appendIgnore(r.Root, lines[r]); err != nil {
 			tr.a.Log(r, i18n.Tf("添加到 .gitignore：%s", what), err.Error(), true)
-			tr.a.Fail(i18n.T("没能写 .gitignore"), err)
+			tr.a.Fail(i18n.T("写 .gitignore 失败"), err)
 			continue
 		}
 		tr.a.Log(r, i18n.Tf("添加到 .gitignore：%s", what), "", false)

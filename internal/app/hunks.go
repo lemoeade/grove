@@ -95,7 +95,7 @@ func (om OpsMod) applyHunk(d *docs.Doc, h text.DiffHunk, label string, stage boo
 	}
 	patch, ok := hunkPatch(d, h, stage)
 	if !ok || patch == "" {
-		om.a.Fail(label, errHunkStale())
+		om.a.SayNot(errHunkStale().Error())
 		return
 	}
 	var check func(ctx context.Context, root string) error
@@ -119,9 +119,16 @@ func (om OpsMod) applyPatch(d *docs.Doc, r *Repo, label, patch, note string, che
 	})
 }
 
-// errHunkStale 是这一块和 diff 读到的两边对不上了（刚重读过）。
+// errHunkMoved 是这一块和 diff 读到的两边对不上了（刚重读过）；带话的用 errHunkStale。
+var errHunkMoved = errors.New("app: hunk moved")
+
+type hunkMoved struct{ humanErr }
+
+func (e hunkMoved) Unwrap() []error { return []error{errHunkMoved, e.humanErr} }
+
+// errHunkStale 是 errHunkMoved 配上给人看的话：什么都没做，等重读。
 func errHunkStale() error {
-	return errors.New(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试"))
+	return hunkMoved{humanErr(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试"))}
 }
 
 // StageHunk 暂存未暂存 diff 里的一块（git apply --cached）。
@@ -145,7 +152,7 @@ func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 	label := i18n.T("丢弃这一块")
 	if f := diffFile(d); f != nil {
 		if h.OldEnd > d.DiffModel.Old.LineCount() || h.NewEnd > f.Buf.LineCount() {
-			om.a.Fail(label, errHunkStale())
+			om.a.SayNot(errHunkStale().Error())
 			return
 		}
 		om.discardIn(d, label, docs.RevertHunkEdit(d.DiffModel.Old.Snapshot(), f.Buf.Snapshot(), h))
@@ -153,7 +160,7 @@ func (om OpsMod) DiscardHunk(d *docs.Doc, h text.DiffHunk) {
 	}
 	patch, ok := hunkPatch(d, h, false)
 	if !ok || patch == "" {
-		om.a.Fail(label, errHunkStale())
+		om.a.SayNot(errHunkStale().Error())
 		return
 	}
 	note := hunkNote(d, h)

@@ -1091,7 +1091,7 @@ func (c *ctxMenus) pathItems(m menu, d *docs.Doc) {
 // openWithDefault 用默认应用打开 path：经 a.ShowPath（测试里换掉），打不开的弹应用自己的提示。
 func openWithDefault(host *app.Host, fail func(title string, err error), path string) {
 	if err := host.ShowPath(path); err != nil {
-		fail(i18n.T("打不开文件"), err)
+		fail(i18n.T("打开文件失败"), err)
 	}
 }
 

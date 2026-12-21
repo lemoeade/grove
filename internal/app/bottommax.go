@@ -47,3 +47,11 @@ func (wi WinMod) ToggleArea(area *bool) {
 	}
 	wi.a.MarkDirty()
 }
+
+// ShowOutput 打开底栏、翻到"输出"。
+func (wi WinMod) ShowOutput() {
+	wi.a.W.BottomTab = BottomOutput
+	if !wi.a.W.Lay.BottomBar {
+		wi.ToggleArea(&wi.a.W.Lay.BottomBar)
+	}
+}

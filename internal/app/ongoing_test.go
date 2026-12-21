@@ -188,7 +188,7 @@ func TestSkipHint(t *testing.T) {
 	}
 }
 
-// ongoing.go：仓库移除（r.Gone()）后 runStep 的 o.Done 不得污染 Toast / Alert，且 Cmd 使用 opCmdLine。
+// ongoing.go：仓库移除（r.Gone()）后跑完的 runStep 不得污染 Toast / Alert，且 Cmd 使用 opCmdLine。
 func TestOngoingStepAfterRepoGone(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
 	a, _ := newTestApp(t, ws)
@@ -196,7 +196,7 @@ func TestOngoingStepAfterRepoGone(t *testing.T) {
 	r := a.Ws.Repos[0]
 	r.Extra.GitDir = filepath.Join(r.Root, ".git")
 
-	// 直接拦截排队观察 Op.Cmd 与 o.Done
+	// 直接拦截排队观察 Op.Cmd 和跑完说什么
 	r.Ops.Queue = []*Op{{Label: "blocker"}}
 	blocker, _ := r.Ops.Next(r.Ctx())
 	a.Ops().runStep(r, "继续变基", nil, []string{"rebase", "--continue", "--end-of-options"})
@@ -216,11 +216,10 @@ func TestOngoingStepAfterRepoGone(t *testing.T) {
 		t.Fatal("移除后 r.Gone() 应为 true")
 	}
 	a.Ws.saying = Saying{}
-	op.Done("", git.ErrCanceled)
-	op.Done("CONFLICT (content)", errors.New("exit 1"))
-	op.Done("fatal: bad", errors.New("exit 128"))
-	op.Done("", nil)
+	for _, res := range []opResult{{err: git.ErrCanceled}, {out: "CONFLICT (content)", err: errors.New("exit 1")}, {out: "fatal: bad", err: errors.New("exit 128")}, {}} {
+		a.Ops().endOp(r, op, res)
+	}
 	if a.Ws.saying.Text != "" || a.Win().Alerting() != nil {
-		t.Fatalf("r.Gone() 后 runStep.Done 不应写 Toast/Alert：toast=%q alert=%v", a.Ws.saying.Text, a.Win().Alerting() != nil)
+		t.Fatalf("r.Gone() 后不应写 Toast/Alert：toast=%q alert=%v", a.Ws.saying.Text, a.Win().Alerting() != nil)
 	}
 }

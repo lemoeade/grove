@@ -41,6 +41,8 @@ type Alert struct {
 	Title  string // 标题
 	Msg    string // 说明
 	Detail string // git.Explain 认出来时 git 原话的最后几行（等宽小字，在说明下面），否则空
+
+	ShowOutput func() // 翻到底栏的"输出"看完整的（多一个按钮），nil 为没有
 }
 
 // CloseAsk 是关一个有没保存改动的标签之前问存不存（CloseDoc）。

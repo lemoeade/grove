@@ -68,6 +68,9 @@ func alertDialog(dismiss func(d app.Dialog), al *app.Alert) {
 	}
 	ok := func() { dismiss(al) }
 	dialogFrame(dialogOpts{Kind: kind, Title: al.Title, Note: al.Msg, Width: width, Hint: i18n.T("好"), Single: true, Enter: ok}, ok, body, func() {
+		if al.ShowOutput != nil {
+			dlgButton(i18n.T("显示输出"), btnPlain, nil, false, func() { ok(); al.ShowOutput() })
+		}
 		dlgButton(i18n.T("好"), btnPrimary, nil, true, ok)
 	})
 }

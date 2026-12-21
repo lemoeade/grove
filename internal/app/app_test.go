@@ -112,10 +112,9 @@ func TestOpsOnTempRepo(t *testing.T) {
 
 	// 没写提交信息、没暂存：提示而不跑
 	a.Git().Commit(r)
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Msg != "先写一句提交信息" {
-		t.Fatalf("没写信息的提交：%v %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
+	if s := a.TakeSaid(); a.Win().Alerting() != nil || s.Kind != SayingNot || s.Text != "先写一句提交信息" {
+		t.Fatalf("没写信息的提交：%+v", s)
 	}
-	a.Win().Dismiss(a.Win().Alerting())
 	PanelOf(r).CommitMsg = "测试提交"
 
 	a.Exec("git.stageAll")

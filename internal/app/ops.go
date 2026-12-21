@@ -32,18 +32,6 @@ func (om OpsMod) RunOpThen(r *Repo, label string, then func(out string), args ..
 	om.runOp(r, label, "", "", then, args...)
 }
 
-// logText 是输出栏里一条命令的正文：输出，出错时（输出里没有的话）再加上错误。
-func logText(out string, err error) string {
-	out = strings.TrimRight(out, "\n")
-	if err != nil && !strings.Contains(out, err.Error()) {
-		if out != "" {
-			out += "\n"
-		}
-		out += err.Error()
-	}
-	return out
-}
-
 // onPaths 是只管这几个文件的 git 参数：args -- paths，路径照原样认（--literal-pathspecs）。不然名字里有 [ ] * ? 的
 // （app/[id]/page.tsx）当成通配，会连匹配上的别的文件一起暂存、丢弃、删除。
 func onPaths(paths []string, args ...string) []string {

@@ -157,7 +157,7 @@ func TestRebaseOntoAutostashConflict(t *testing.T) {
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
 	confirm(t, a, wait, "把 topic 变基到 main？")
 	wait("变基到 main", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
-	if al := a.Win().Alerting(); al == nil || al.Title != "变基到 main完成，没提交的改动放回时有冲突" {
+	if al := a.Win().Alerting(); al == nil || al.Title != "变基到 main 完成，没提交的改动放回时有冲突" {
 		t.Fatalf("放回有冲突没说：%+v", al)
 	}
 }

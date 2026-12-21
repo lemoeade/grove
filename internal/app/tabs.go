@@ -562,7 +562,7 @@ func (em EdMod) ConvertUTF8(d *docs.Doc) {
 	}
 	convert := func() {
 		if err := em.a.Hist().diskWrite(d, d.ConvertUTF8); err != nil {
-			em.a.Fail(i18n.T("没能转成 UTF-8"), err)
+			em.a.Fail(i18n.T("转成 UTF-8 失败"), err)
 			return
 		}
 		em.a.Say(i18n.Tf("%s 已转成 UTF-8", d.Title))

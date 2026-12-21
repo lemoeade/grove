@@ -599,7 +599,7 @@ func (ps PrefsMod) writeKeybindings(list []Keybinding) {
 		return
 	}
 	if km.broken {
-		ps.a.Fail(i18n.T("没有改快捷键"), errors.New(i18n.T("keybindings.json 读不了，先在编辑器里改好它")))
+		ps.a.Fail(i18n.T("改快捷键失败"), errors.New(i18n.T("keybindings.json 读不了，先在编辑器里改好它")))
 		return
 	}
 	var b strings.Builder
@@ -621,7 +621,7 @@ func (ps PrefsMod) writeKeybindings(list []Keybinding) {
 	}
 	b.WriteString("]\n")
 	if err := writeFileAtomic(p, []byte(b.String())); err != nil {
-		ps.a.Fail(i18n.T("没有改快捷键"), err)
+		ps.a.Fail(i18n.T("改快捷键失败"), err)
 		return
 	}
 	km.file = list
@@ -649,7 +649,7 @@ func (ps PrefsMod) OpenKeybindings() {
 	}
 	if _, err := os.Stat(p); errors.Is(err, fs.ErrNotExist) {
 		if err := writeFileAtomic(p, []byte("[]\n")); err != nil {
-			ps.a.Fail(i18n.T("打不开 keybindings.json"), err)
+			ps.a.Fail(i18n.T("打开 keybindings.json 失败"), err)
 			return
 		}
 	}

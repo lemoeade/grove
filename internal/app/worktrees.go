@@ -502,36 +502,27 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool, ch
 	}
 	args = append(args, "--end-of-options", w.Path)
 	label := i18n.Tf("移除工作树 %s", w.Name())
-	cmd := opCmdLine(args)
-	wm.a.Ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Check: check, Done: func(out string, err error) {
-		switch {
-		case errors.Is(err, git.ErrCanceled):
-			wm.a.Log(r, cmd, canceledText(out, label, nil), true)
-		case err != nil && !force && wtRefused(err):
-			wm.a.Log(r, cmd, logText(out, err), true)
-			look := func(ctx context.Context) string { return wtLook(ctx, w) }
+	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}
+	o.End = func(_ string, err error) Ending {
+		if err == nil || force || errors.Is(err, git.ErrCanceled) || r.Gone() || !wtRefused(err) {
+			return Ending{}
+		}
+		look := func(ctx context.Context) string { return wtLook(ctx, w) }
+		return Ending{Quiet: true, Next: func() {
 			core.Go(repoScope(wm.a, r), func(ctx context.Context) (string, error) { return look(ctx), nil }, func(asked string, _ error) {
 				wm.a.AskDanger(i18n.Tf("强制移除工作树 %s？", w.Name()),
 					i18n.Tf("git 不肯移除：%s\n\n强制移除会丢掉它里面未提交的改动和未跟踪的文件，不能撤销。", err.Error()),
 					i18n.T("强制移除"), func() { wm.removeWorktree(r, w, deleteBranch, true, wtSame(w, asked, look)) })
 			})
-		case err != nil:
-			wm.a.Log(r, cmd, logText(out, err), true)
-			if !r.Gone() {
-				wm.a.Fail(i18n.Tf("%s失败", label), err)
-			}
-		default:
-			wm.a.Log(r, cmd, logText(out, nil), false)
-			if r.Gone() {
-				return
-			}
-			wm.a.Say(i18n.Tf("%s完成", label))
-			wm.dropWorktreeRepo(w)
-			if deleteBranch && w.Branch != "" {
-				wm.deleteBranch(r, w.Branch, false)
-			}
+		}}
+	}
+	o.Then = func(string) {
+		wm.dropWorktreeRepo(w)
+		if deleteBranch && w.Branch != "" {
+			wm.deleteBranch(r, w.Branch, false)
 		}
-	}})
+	}
+	wm.a.Ops().enqueue(r, o)
 }
 
 // wtRefused 是 git worktree remove 因为有改动、未跟踪的文件或锁着而不肯（加 --force 就行）。
@@ -564,19 +555,14 @@ func (wm WtMod) deleteBranch(r *Repo, branch string, force bool) {
 	}
 	args := []string{"branch", flag, "--end-of-options", branch}
 	label := i18n.Tf("删除分支 %s", branch)
-	cmd := opCmdLine(args)
-	wm.a.Ops().enqueue(r, &Op{Label: label, Cmd: cmd, Args: args, Done: func(out string, err error) {
-		wm.a.Log(r, cmd, logText(out, err), err != nil)
-		switch {
-		case r.Gone() || errors.Is(err, git.ErrCanceled):
-		case err != nil && !force && strings.Contains(err.Error(), "not fully merged"):
+	wm.a.Ops().enqueue(r, &Op{Label: label, Cmd: opCmdLine(args), Args: args, End: func(_ string, err error) Ending {
+		if err == nil || force || r.Gone() || !strings.Contains(err.Error(), "not fully merged") {
+			return Ending{}
+		}
+		return Ending{Quiet: true, Next: func() {
 			wm.a.AskDanger(i18n.Tf("强制删除分支 %s？", branch), i18n.Tf("%s 还没合并进当前分支或它的上游，删掉后它独有的提交只能从 reflog 找回。", branch),
 				i18n.T("强制删除"), func() { wm.deleteBranch(r, branch, true) })
-		case err != nil:
-			wm.a.Fail(i18n.Tf("%s失败", label), err)
-		default:
-			wm.a.Say(i18n.Tf("%s完成", label))
-		}
+		}}
 	}})
 }
 

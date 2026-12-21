@@ -362,14 +362,11 @@ func (om OpsMod) Optimize(r *Repo) {
 					om.a.Fail(i18n.Tf("%s失败", label), err)
 					return
 				}
-				o := &Op{Label: label, Cmd: opCmdLine(cmds[0]), Args: cmds[0], Slow: true, Rest: func(context.Context, string) ([]string, error) { return cmds[1], nil }}
-				o.Done = func(out string, err error) {
-					if err == nil {
-						out = "" // 里面只有 status 列的改动
-					}
-					om.opEnded(r, o, out, err, "", i18n.Tf("%s完成", label))
-				}
-				om.enqueue(r, o)
+				om.enqueue(r, &Op{Label: label, Cmd: opCmdLine(cmds[0]), Args: cmds[0], Slow: true,
+					Rest: func(context.Context, string) ([]string, error) { return cmds[1], nil },
+					End: func(string, error) Ending {
+						return Ending{Log: i18n.Tf("%s完成", label)} // 命令的输出里只有 status 列的改动
+					}})
 			})
 		})
 }
@@ -379,16 +376,15 @@ func (om OpsMod) Optimize(r *Repo) {
 func (om OpsMod) stopOp(r *Repo, label string, check func(ctx context.Context, root string) error, args ...string) {
 	o := &Op{Label: label, Cmd: opCmdLine(args), Args: args, Check: check}
 	gitDir := r.Extra.GitDir
-	o.Done = func(out string, err error) {
-		stopped := ""
+	o.End = func(out string, err error) (e Ending) {
 		switch {
 		case err == nil:
 		case strings.Contains(out, "CONFLICT ("):
-			stopped = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
+			e.Stopped = i18n.Tf("%s停在了冲突上：在 Git 栏的横幅里解决后继续，或中止", label)
 		case gitDir != "" && git.ReadOngoing(gitDir) != git.NoOp:
-			stopped = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
+			e.Stopped = i18n.Tf("%s停下了：输出栏里有原因，在 Git 栏的横幅里继续、跳过或中止", label)
 		}
-		om.opEnded(r, o, out, err, stopped, i18n.Tf("%s完成", label))
+		return e
 	}
 	om.enqueue(r, o)
 }

@@ -36,8 +36,8 @@ func TestSetAmend(t *testing.T) {
 	if log := full.Git("log", "--format=%s"); log != "终端里的\n上一次" {
 		t.Errorf("改了终端里的那个提交:\n%s", log)
 	}
-	if PanelOf(rf).Amend || PanelOf(rf).CommitMsg != "写了一半" || a.Win().Alerting() == nil {
-		t.Errorf("该取消勾选、说一声: %v %q", PanelOf(rf).Amend, PanelOf(rf).CommitMsg)
+	if PanelOf(rf).Amend || PanelOf(rf).CommitMsg != "写了一半" || a.Said().Text != headMoved() || a.Said().Kind != SayingNot {
+		t.Errorf("该取消勾选、说一声: %v %q %+v", PanelOf(rf).Amend, PanelOf(rf).CommitMsg, a.Said())
 	}
 
 	PanelOf(re).CommitMsg = "第一次提交"

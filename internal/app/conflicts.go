@@ -168,7 +168,7 @@ func (om OpsMod) MarkResolvedPath(r *Repo, rel string) {
 		}
 		switch {
 		case err != nil:
-			om.a.Fail(i18n.T("标记为已解决"), err)
+			om.a.Fail(i18n.T("标记为已解决失败"), err)
 		case n > 0:
 			om.askMarkers(n, mark)
 		default:

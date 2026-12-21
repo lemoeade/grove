@@ -210,11 +210,11 @@ func (ps PrefsMod) ExportSettings(parent *mygo.Window) {
 	}, func(path string, err error) {
 		switch {
 		case err != nil:
-			ps.a.Fail(i18n.T("没能导出设置"), err)
+			ps.a.Fail(i18n.T("导出设置失败"), err)
 		case path == "": // 取消了
 		default:
 			if err := files.WriteAtomic(path, data, 0o600); err != nil {
-				ps.a.Fail(i18n.T("没能导出设置"), err)
+				ps.a.Fail(i18n.T("导出设置失败"), err)
 				return
 			}
 			ps.a.Say(i18n.Tf("已导出到 %s", files.Tilde(path)))
@@ -264,7 +264,7 @@ func (ps PrefsMod) ImportSettings(parent *mygo.Window) {
 	}, func(p picked, err error) {
 		switch {
 		case err != nil:
-			ps.a.Fail(i18n.T("没能导入设置"), err)
+			ps.a.Fail(i18n.T("导入设置失败"), err)
 		case len(p.paths) == 0: // 取消了
 		default:
 			if parent != nil && ps.a.W.Win != nil && parent != ps.a.W.Win {
@@ -279,7 +279,7 @@ func (ps PrefsMod) ImportSettings(parent *mygo.Window) {
 func (ps PrefsMod) importSettings(data []byte) {
 	s, ignored, err := workspace.ReadSettingsFile(data)
 	if err != nil {
-		ps.a.Fail(i18n.T("没能导入设置"), settingsErrText(err))
+		ps.a.Fail(i18n.T("导入设置失败"), settingsErrText(err))
 		return
 	}
 	s.Clamp()

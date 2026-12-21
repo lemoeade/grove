@@ -50,7 +50,7 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   `Selected`), the repos added to / removed from this workspace (`Added`, `Hidden`) and the session it was opened with
   (`saved`), one state struct per module (next section), plus `Zen ZenMode`, `Quit QuitState` (the leave questions),
   `Net NetJobs` (Fetch / Pull all, remembered credentials, clones), the pending list requests (`listReqs`), the next toast
-  (`Toast`), the bottom panel's maximized flag (`BottomMax`) and `life` (ctx, watching, startup timing).
+  (`saying`, see [Talking to the user](#talking-to-the-user)), the bottom panel's maximized flag (`BottomMax`) and `life` (ctx, watching, startup timing).
 - `Repo` is the domain model in `internal/repo` (`app.Repo` is an alias of `repo.Repo`; no embedding): what was read
   (`Status`, `Branches`, `Tags`, `Extra`, `Tasks`, `Err`, `Loading` / `Loaded` / `LoadedAt`, `Plain`), `Wt` (worktrees:
   the list, the lazily computed info and its `core.Latest`, nested worktrees, the per-worktree watchers), `Ops` (the
@@ -89,7 +89,7 @@ once.
 | gitpanel | `Git()` `GitMod` | `changes.go`, `gitchosen.go`, `untracked.go`, `wtstate.go`, `stash.go`, `commit.go`, `gitcommands.go` | `GitPanel` (`Workspace.Git`), `RepoPanel` (`PanelOf(r)`) |
 | editors | `Ed()` `EdMod` | `tabs.go`, `docload.go`, `groups.go`, `tabswitch.go`, `openeditors.go`, `mirror.go`, `held.go`, `mdside.go`, `peek.go`, `autosave.go`, `edsession.go` | `EditorState` (`Workspace.Editor`) |
 | repos | `Repos()` `ReposMod` | `repos.go`, `watch.go`, `repoload.go`, `ready.go`, `wtwatch.go`, `docstatus.go` | the `Repo` values themselves (`internal/repo`) |
-| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `NetJobs` (`Workspace.Net`) |
+| gitops | `Ops()` `OpsMod` | `ops.go`, `gitrefs.go`, `conflicts.go`, `queue.go`, `ending.go`, `rebase.go`, `clone.go`, `gitdaily.go`, `submodules.go`, `askpass.go`, `gitwhy.go`, `ongoing.go`, `hunks.go`, `lines.go`, `diffedit.go`, `diffnav.go` | `Repo.Ops` (the write-command queue), `repoRebase` (`rebaseOf(r)`), `NetJobs` (`Workspace.Net`) |
 | worktrees | `Wt()` `WtMod` | `worktrees.go` | `Repo.Wt` |
 | workspaces | `Space()` `SpaceMod` | `workspaces.go`, `session.go`, `openarg.go`, `windows.go`, `allopen.go`, `updates.go` | the `Workspace` and the window registry, `QuitState` (`Workspace.Quit`) |
 | settings | `Prefs()` `PrefsMod` | `settings.go`, `settingsfile.go`, `keybind.go` | `workspace.Settings` (state.json) |
@@ -296,7 +296,7 @@ UI gets pointers to them from binding accessors (`app/bind.go` and the modules):
 pane's find bar). The UI connects such a field to the widget's signal with `bound` / `boundTo` (`ui/live.go`), which
 work in both directions; after the widget changed the value the UI calls the matching "changed" method (`SearchEdited`,
 `HistQueryChanged`, `EditChanged`, `SettingsChanged`, `WtDirFollow`...). Every other change is a named method
-(`ShowToast`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`, `SelectPaletteRow`, `WtSetNewBranch`,
+(`Say`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`, `SelectPaletteRow`, `WtSetNewBranch`,
 `WtSetBase`, `Group.NoteSize`, ...). `internal/arch` counts direct assignments from `ui` to fields of `app` types
 (`ui/state-writes`, any receiver, including `&x.F`); it is 0 and ratcheted.
 

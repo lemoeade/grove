@@ -216,7 +216,7 @@ test can't reach the real Trash or system panels by accident; a test that needs 
 - **Queue and dialogs**: `testutil.NewQueue` holds 256 callbacks and drains only via `wait` / `Drain`, so never loop on
   `a.W.Update` on the test goroutine. After `a.Ask` or closing a dialog (`Dismiss` / `Cancel` / click), run `tt.Frame()`
   once before looking for dialog text or sending keys underneath. Check toasts with `tt.HasText` in UI tests (a beat
-  empties `a.Ws.Toast`; only `app` tests read it directly).
+  empties `a.Said()`; only `app` tests read it directly).
 - **Finding and clicking elements**:
   - `Find` requires exact text and searches top-most overlays first; `HasText` matches substrings. `Spans` runs match
     only by `Label`, not text; `wui.Toggle` appears as `wui.RoleToggleButton` in `accessTree`.

@@ -100,16 +100,12 @@ func (om OpsMod) nextOp(r *Repo) {
 		}
 		return git.RunOpKeep(ctx, r.Root, input, env, keep, args...)
 	}
-	type opRun struct {
-		out   string
-		locks []string
-	}
 	// 不挂仓库的 scope：命令按自己的 ctx（r.ctx 底下的）取消，跑完 opDone 总要跑（仓库没了也在输出栏记一笔、接着收拾）
-	core.Go(keepScope(om.a), func(context.Context) (opRun, error) {
+	core.Go(keepScope(om.a), func(context.Context) (opResult, error) {
 		if o.Check != nil {
 			if err := o.Check(ctx, r.Root); err != nil {
 				o.Cancel()
-				return opRun{}, err
+				return opResult{}, err
 			}
 		}
 		out, err := run(ctx, o.Input, o.Args)
@@ -126,85 +122,27 @@ func (om OpsMod) nextOp(r *Repo) {
 		if errors.Is(err, git.ErrCanceled) && !r.Gone() {
 			locks = git.StaleLocks(r.Root)
 		}
-		return opRun{out, locks}, err
-	}, func(res opRun, err error) {
+		return opResult{out: out, locks: locks}, err
+	}, func(res opResult, err error) {
 		om.askDone(ask)
-		om.opDone(r, o, ask, res.out, err, res.locks)
+		res.err = err
+		om.opDone(r, o, ask, res)
 	})
 }
 
-// opDone 是一条命令跑完（主线程）：记输出、出提示，重读状态，跑下一条。
-func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, out string, err error, locks []string) {
+// opDone 是一条命令跑完（主线程）：说结果（ending.go），重读状态，跑下一条。
+func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, res opResult) {
 	r.Ops.Finish(o)
-	if ask != nil && ask.canceled && err != nil { // 凭据框里点了取消：git 是没拿到凭据失败的，当作取消
-		err = git.ErrCanceled
+	if ask != nil && ask.canceled && res.err != nil { // 凭据框里点了取消：git 是没拿到凭据失败的，当作取消
+		res.err = git.ErrCanceled
 	}
-	canceled := errors.Is(err, git.ErrCanceled)
-	batched := om.a.Ws.Net.Batch != nil && om.a.Ws.Net.Batch.op == o // 全部拉取：汇总里说，不一个个弹
-	if r.Gone() {                                                    // 切了工作区或关了窗口：只在输出栏记一笔
-		if o.Done != nil {
-			o.Done(out, err)
-		} else {
-			om.a.Log(r, o.Cmd, canceledText(out, o.Label, locks), canceled || err != nil)
-		}
+	om.endOp(r, o, res)
+	if r.Gone() {
 		return
-	}
-	switch {
-	case o.Done != nil:
-		o.Done(out, err)
-		if canceled && len(locks) > 0 {
-			om.a.Fail(i18n.T("取消后留下了锁文件"), humanErr(locksText(locks)))
-		}
-	case canceled:
-		om.a.Log(r, o.Cmd, canceledText(out, o.Label, locks), true)
-		if len(locks) > 0 {
-			om.a.Fail(i18n.T("取消后留下了锁文件"), humanErr(locksText(locks)))
-		} else {
-			om.a.SayNot(i18n.Tf("已取消：%s", o.Label))
-		}
-	case err != nil:
-		om.a.Log(r, o.Cmd, logText(out, err), true)
-		om.a.Fail(i18n.Tf("%s失败", o.Label), err)
-	default:
-		om.a.Log(r, o.Cmd, logText(out, nil), false)
-		om.a.Say(i18n.Tf("%s完成", o.Label))
-		if o.Then != nil {
-			o.Then(out)
-		}
-	}
-	if err == nil && autostashKept(out) && !batched {
-		om.a.Fail(i18n.Tf("%s完成，没提交的改动放回时有冲突", o.Label),
-			humanErr(i18n.T("同一处两边都改了，文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在贮藏里（autostash），解决完可以删掉它。")))
 	}
 	om.a.Repos().RefreshRepo(r, WhyOp)
 	om.nextOp(r)
 	om.a.Space().writesStopped()
-}
-
-// autostashKept 是 out 里 git 说 --autostash 贮藏的改动放回时有冲突、留在贮藏里了。命令本身成功了（退出码是 0），
-// 不看输出就当一切都好，编辑着的文件里却多了冲突标记。git 2.55 换了说法，两种都认（macOS 自带的还是旧的，Homebrew 的是新的）。
-func autostashKept(out string) bool {
-	return strings.Contains(out, "Applying autostash resulted in conflicts") ||
-		strings.Contains(out, "Your local changes are stashed, however applying them")
-}
-
-// canceledText 是取消了的命令在输出栏里的正文：命令已经输出的、"已取消：…"、留下的锁文件。
-func canceledText(out, label string, locks []string) string {
-	text := strings.TrimRight(out, "\n")
-	if text != "" {
-		text += "\n"
-	}
-	text += i18n.Tf("已取消：%s", label)
-	if len(locks) > 0 {
-		text += "\n" + locksText(locks)
-	}
-	return text
-}
-
-// locksText 是取消后留下锁文件的提醒。
-func locksText(locks []string) string {
-	return i18n.Tf("仓库里有锁文件：%s。如果确定没有别的 git 在跑，手动删掉它再继续；Grove 不会替你删。",
-		i18n.List(locks))
 }
 
 // CancelOp 取消仓库里正在跑的命令（git 的整个进程组都结束）；跑完的回调照常走，记"已取消"并重读状态。
@@ -221,11 +159,7 @@ func (om OpsMod) Dequeue(r *Repo, i int) {
 	}
 	o := r.Ops.Queue[i]
 	r.Ops.Queue = slices.Delete(r.Ops.Queue, i, i+1)
-	if o.Done != nil {
-		o.Done("", git.ErrCanceled)
-	} else {
-		om.a.Log(r, o.Cmd, i18n.Tf("已移出队列：%s", o.Label), false)
-	}
+	om.endOp(r, o, opResult{err: git.ErrCanceled, removed: true})
 }
 
 // WritesRunning 是还在跑或在排队的写命令，"仓库：名字"（克隆是"克隆 目录名"，后台写盘的替换是"替换 N 个文件"），退出和切工作区前问用。
@@ -254,11 +188,7 @@ func closeRepo(r *Repo, proc *Process) {
 	r.Ops.Queue = nil
 	r.Cancel()
 	git.ClosePool(r.Root)
-	for _, o := range queued {
-		if o.Done != nil { // 全部抓取里排着的：算没跑，接着排下一个（下一个多半也关了，跳过）
-			o.Done("", git.ErrCanceled)
-		}
-	}
+	dropOps(queued)
 	closeTerms(r, proc)
 }
 
@@ -349,28 +279,21 @@ func (om OpsMod) batchNext(b *Batch) {
 			continue
 		}
 		b.Cur = r
-		o.Done = func(out string, err error) {
-			if !b.ws.Alive() {
-				b.Cur, b.op = nil, nil
-				return
-			}
+		o.End = func(out string, err error) Ending { // 一个个不说，汇总里说
+			b.Cur, b.op = nil, nil
 			switch {
 			case errors.Is(err, git.ErrCanceled):
-				om.a.Log(r, o.Cmd, canceledText(out, o.Label, nil), true)
 				b.Skipped = append(b.Skipped, r.Name)
 			case err != nil:
-				om.a.Log(r, o.Cmd, logText(out, err), true)
 				b.Failed = append(b.Failed, r.Name)
 			default:
-				om.a.Log(r, o.Cmd, logText(out, nil), false)
 				b.OK++
 				if autostashKept(out) {
 					b.Kept = append(b.Kept, r.Name)
 				}
 			}
 			b.Done++
-			b.Cur, b.op = nil, nil
-			om.batchNext(b)
+			return Ending{Quiet: true, Next: func() { om.batchNext(b) }}
 		}
 		b.op = o
 		om.enqueue(r, o)
@@ -400,7 +323,12 @@ func (om OpsMod) batchEnd(b *Batch) {
 	if rest := b.Total - b.Done; rest > 0 {
 		msg += i18n.Tf("，没跑 %d 个", rest)
 	}
-	om.a.Say(msg)
+	if len(b.Failed) > 0 {
+		om.a.SayFailed(msg)
+		om.a.Offer(i18n.T("显示输出"), om.a.Win().ShowOutput)
+	} else {
+		om.a.Say(msg)
+	}
 	if len(b.Kept) > 0 {
 		om.a.Fail(i18n.Tf("全部%s：有仓库没提交的改动放回时有冲突", b.Label),
 			humanErr(i18n.Tf("%s：文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在各自的贮藏里（autostash），解决完可以删掉它。", i18n.List(b.Kept))))

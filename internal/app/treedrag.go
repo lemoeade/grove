@@ -298,7 +298,7 @@ func (tr TreeMod) moveAll(r *Repo, items []string, dir string) {
 		to := files.JoinPath(dir, path.Base(p))
 		if err := tr.rename(r, p, to); err != nil {
 			tr.a.Log(r, i18n.Tf("移动 %s → %s", p, to), err.Error(), true)
-			tr.a.Fail(i18n.T("没能移动"), err)
+			tr.a.Fail(i18n.T("移动失败"), err)
 			break
 		}
 		moved = append(moved, to)
@@ -401,7 +401,7 @@ func (tr TreeMod) copyAll(r *Repo, srcs []string, dir string, dup bool) {
 		}
 		if err != nil {
 			tr.a.Log(r, i18n.Tf("复制 %s → %s", srcs[len(done)], placeName(dir)), err.Error(), true)
-			tr.a.Fail(i18n.T("没能复制"), err)
+			tr.a.Fail(i18n.T("复制失败"), err)
 		}
 		if !ws.Alive() || r.Gone() {
 			return

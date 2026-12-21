@@ -138,12 +138,12 @@ func (om OpsMod) afterSave(d *docs.Doc, then func()) {
 }
 
 // discardIn 是在能改的 Diff 里丢弃：把 edits 套到文件的缓冲区上（一步撤销，所以不问）。原来没有没保存的字就接着存盘，
-// 有的话只改不存（不替用户存别的字）。
+// 有的话只改不存（不替用户存别的字）。存了盘的提示上有"撤销"：换回来再存。
 func (om OpsMod) discardIn(d *docs.Doc, label string, edits ...text.Edit) {
 	f := diffFile(d)
 	dirty := f.Modified()
 	if !dirty && f.NeedsOverwrite() { // 磁盘上刚变了、还没重读：看到的是旧的
-		om.a.Fail(label, errHunkStale())
+		om.a.SayNot(errHunkStale().Error())
 		return
 	}
 	f.Buf.Edit(edits...)
@@ -152,9 +152,21 @@ func (om OpsMod) discardIn(d *docs.Doc, label string, edits ...text.Edit) {
 		om.a.Say(i18n.T("已丢弃，还没保存"))
 		return
 	}
-	if om.a.Ed().WriteDoc(f, false) == nil {
-		om.a.Say(i18n.T("已丢弃，可以撤销"))
+	if om.a.Ed().WriteDoc(f, false) != nil {
+		return
 	}
+	om.a.Say(i18n.T("已丢弃"))
+	v := f.Buf.Version()
+	om.a.Offer(i18n.T("撤销"), func() { // 之后又改过、关掉了的不撤：撤的就不是这一步了
+		if !om.a.Ed().live(f) || f.Buf.Version() != v {
+			om.a.SayNot(i18n.Tf("%s 之后又改过了，没有撤销；在编辑器里 ⌘Z", f.Title))
+			return
+		}
+		f.Buf.Undo()
+		if om.a.Ed().WriteDoc(f, false) == nil {
+			om.a.Say(i18n.Tf("已撤销：%s", label))
+		}
+	})
 }
 
 // RevertDiffHunk 把能改的 Diff 里光标（新的一边第 line 行）所在的那处改动换回旧的（⌥⌘Z，和文件标签一样）；不在改动里返回 false。

@@ -97,7 +97,7 @@ func (m *mdPane) linkMenu(wm *wui.Menu, u string) {
 		mn.Item(i18n.T("复制路径")).Do(func() { m.win.Proc.CopyText(p) })
 		mn.Item(i18n.T("在 Finder 中显示")).Disabled(err != nil).Do(func() {
 			if err := m.win.Hooks().ShowPath(p); err != nil {
-				m.acts.Fail(i18n.T("没能在 Finder 中显示"), err)
+				m.acts.Fail(i18n.T("在 Finder 中显示失败"), err)
 			}
 		})
 	}

@@ -516,7 +516,7 @@ func (tr TreeMod) trashAll(items []trashItem) {
 		if err != nil {
 			it := items[n]
 			tr.a.Log(it.repo, i18n.Tf("移到废纸篓 %s", it.path), err.Error(), true)
-			tr.a.Fail(i18n.T("没能移到废纸篓"), err)
+			tr.a.Fail(i18n.T("移到废纸篓失败"), err)
 		}
 		if !ws.Alive() {
 			return

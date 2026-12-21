@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -137,14 +136,14 @@ func (gm GitMod) commitRefused(r *Repo, label, msg string, all bool) bool {
 	case Committing(r):
 		gm.a.SayNot(i18n.Tf("%s已经在队列里", label))
 	case msg == "":
-		gm.a.Fail(label, errors.New(i18n.T("先写一句提交信息")))
+		gm.a.SayNot(i18n.T("先写一句提交信息"))
 	case p.Amend && r.Extra.Head == "":
-		gm.a.Fail(label, errors.New(i18n.T("还没有提交，没有可以修改的")))
+		gm.a.SayNot(i18n.T("还没有提交，没有可以修改的"))
 	case !p.Amend && r.Status.Staged == 0 && !MergeReady(r) && !all:
-		gm.a.Fail(label, errors.New(i18n.T("没有已暂存的改动；先把要提交的文件暂存")))
+		gm.a.SayNot(i18n.T("没有已暂存的改动；先把要提交的文件暂存"))
 	case p.Amend && p.amendHead != "" && p.amendHead != r.Extra.Head: // 勾上之后又有了新的提交：框里的信息不是它的
 		gm.SetAmend(r, false)
-		gm.a.Fail(label, humanErr(headMoved()))
+		gm.a.SayNot(headMoved())
 	// 前面排着的可能是暂存，刚跑完的暂存状态也还没读回来：等一下，不然把别的文件一起提交了
 	case all && (r.Running() != nil || len(r.Ops.Queue) > 0):
 		gm.a.SayNot(i18n.T("有 git 命令在跑"))

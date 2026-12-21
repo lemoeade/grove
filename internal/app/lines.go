@@ -153,7 +153,7 @@ func (om OpsMod) DiscardLines(d *docs.Doc) {
 		to, ok := git.ReplaceLines([]byte(now), []byte(d.DiffModel.Old.String()), linesEdits(d.DiffModel.Hunks(), sel, false)...)
 		ClearSelectedLines(d)
 		if !ok {
-			om.a.Fail(i18n.T("丢弃选中的行"), errHunkStale())
+			om.a.SayNot(errHunkStale().Error())
 			return
 		}
 		om.discardIn(d, i18n.T("丢弃选中的行"), docs.LineEdits(now, string(to))...)

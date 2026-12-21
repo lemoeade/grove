@@ -46,12 +46,7 @@ func (h langHost) SayFailed(s string)                           { h.a.SayFailed(
 func (h langHost) SayMore(s string)                             { h.a.SayMore(s) }
 func (h langHost) Log(r *Repo, title, text string, failed bool) { h.a.Log(r, title, text, failed) }
 func (h langHost) ShowPath(path string) error                   { return h.a.W.Host.ShowPath(path) }
-func (h langHost) ShowOutput() {
-	h.a.W.BottomTab = BottomOutput
-	if !h.a.W.Lay.BottomBar {
-		h.a.Win().ToggleArea(&h.a.W.Lay.BottomBar)
-	}
-}
+func (h langHost) ShowOutput()                                  { h.a.Win().ShowOutput() }
 
 // langclient.Tabs
 func (h langHost) AllDocs() []*docs.Doc             { return h.a.Ed().AllDocs() }
@@ -187,14 +182,14 @@ func reportRefactor(a *App, title string, done []langclient.Refactored) error {
 	if open > 0 {
 		toast += i18n.Tn("；开着的 %d 个没保存，在编辑器里 ⌘Z 撤销", open)
 	}
-	switch {
-	case len(undo) == 0:
-	case a.Search().noteRefactor(undo, open):
+	big := len(undo) > 0 && a.Search().noteRefactor(undo, open)
+	if big {
 		toast += i18n.T("；这次太大（原文件合计超过 20 MB），写了盘的不能撤销")
-	default:
-		toast += i18n.T("；写了盘的可以“撤销上次替换或重构”")
 	}
 	a.Say(toast)
+	if len(undo) > 0 && !big { // 写了盘的；开着没保存的在编辑器里撤
+		a.Offer(i18n.T("撤销"), a.Search().UndoReplace)
+	}
 	err := logs.err()
 	if err != nil {
 		a.Fail(i18n.T("重构没写完"), err)

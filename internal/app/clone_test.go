@@ -219,7 +219,7 @@ func TestCloneRuns(t *testing.T) {
 	a.Ops().CloneDlg().Sync()
 	a.Ops().StartClone()
 	wait("克隆失败", func() bool { return len(a.Ws.Net.Clones) == 0 })
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "克隆失败" || a.Win().AlertShown().Msg != "远程仓库不存在，或者没有权限看它。" || !strings.Contains(a.Win().AlertShown().Detail, "does not appear to be a git repository") {
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "克隆 nope 失败" || a.Win().AlertShown().Msg != "远程仓库不存在，或者没有权限看它。" || !strings.Contains(a.Win().AlertShown().Detail, "does not appear to be a git repository") {
 		t.Fatalf("失败框：%q %q %q", a.Win().AlertShown().Title, a.Win().AlertShown().Msg, a.Win().AlertShown().Detail)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "nope")); err == nil {

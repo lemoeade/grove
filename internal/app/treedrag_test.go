@@ -108,7 +108,7 @@ func TestMoveTree(t *testing.T) {
 		mustRead(t, filepath.Join(root, "dst", "a.txt")) != "dst/a.txt\n" {
 		t.Fatal("多选移动的结果不对")
 	}
-	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "没能移动" || a.Win().AlertShown().Msg != "已经有 a.txt 了" {
+	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "移动失败" || a.Win().AlertShown().Msg != "已经有 a.txt 了" {
 		t.Fatalf("同名没报错：%v %q %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
 	a.Win().Dismiss(a.Win().Alerting())
@@ -173,7 +173,7 @@ func TestDropFiles(t *testing.T) {
 	a.Win().Accept()
 	a.Win().Cancel()
 	wait("报错", func() bool { return a.Win().Alerting() != nil })
-	if a.Win().AlertShown().Title != "没能复制" || a.Win().AlertShown().Msg != "x.sh：已经有 x.sh 了" || !exists(filepath.Join(root, "in", "z.txt")) {
+	if a.Win().AlertShown().Title != "复制失败" || a.Win().AlertShown().Msg != "x.sh：已经有 x.sh 了" || !exists(filepath.Join(root, "in", "z.txt")) {
 		t.Fatalf("同名：%q %q", a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
 	a.Win().Dismiss(a.Win().Alerting())

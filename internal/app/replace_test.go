@@ -126,8 +126,8 @@ func TestReplaceOne(t *testing.T) {
 	if dirty.Buf.String() != "bar 1\nfoo 2\nfoo 3\n" || !dirty.Modified() || mustRead(t, filepath.Join(one.Root, "dirty.go")) != "foo 1\nfoo 2\n" {
 		t.Fatalf("dirty.go：%q modified=%v", dirty.Buf.String(), dirty.Modified())
 	}
-	if a.Ws.saying.Text != "替换了 1 处，1 个文件；1 个文件在编辑器里改了，还没保存" {
-		t.Errorf("提示 %q", a.Ws.saying.Text)
+	if a.Ws.saying.Text != "替换了 1 处，1 个文件；1 个文件在编辑器里改了，还没保存" || a.Said().Action != "" { // 只改了缓冲区：在编辑器里 ⌘Z
+		t.Errorf("提示 %+v", a.Said())
 	}
 	// 重搜的是缓冲区：多出来的第 3 行也在结果里了
 	if want := "clean.go×1 1:0 dirty.go×2 2:0 3:0 disk.txt×1 1:2 t.txt×1 1:0"; rowsOf(s) != want {
@@ -224,8 +224,8 @@ func TestReplaceAllAsks(t *testing.T) {
 	a.Win().Accept()
 	waitReplace(wait, a)
 	a.Win().Cancel()
-	if a.Ws.saying.Text != "替换了 6 处，3 个文件；1 个文件在编辑器里改了，还没保存" {
-		t.Errorf("提示 %q", a.Ws.saying.Text)
+	if a.Ws.saying.Text != "替换了 6 处，3 个文件；1 个文件在编辑器里改了，还没保存" || a.Said().Action != "撤销" {
+		t.Errorf("提示 %+v", a.Said())
 	}
 	for p, want := range map[string]string{"clean.go": "bar bar\n", "disk.txt": "x bar\r\ny bar\r\n", "dirty.go": "foo 1\nfoo 2\n"} {
 		if got := mustRead(t, filepath.Join(one.Root, p)); got != want {

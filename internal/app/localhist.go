@@ -702,7 +702,7 @@ func (hm HistMod) DeleteLocal(abs string, e history.Entry) {
 	if s := hm.LocalHist(); s != nil {
 		content, _ := s.ContentPath(abs, e) // 删之前才问得到；别的文件同一毫秒记的那条不跟着关
 		if err := s.Delete(abs, e.T); err != nil {
-			hm.a.Fail(i18n.T("没能删掉"), err)
+			hm.a.Fail(i18n.T("删除失败"), err)
 		}
 		hm.st().localUsage.at = time.Time{}
 		for _, d := range slices.Clone(hm.a.Ed().AllDocs()) { // CloseDoc 改 Editor.Docs
@@ -723,7 +723,7 @@ func (hm HistMod) ClearLocal(abs string) {
 	n := len(s.Load(abs).Entries)
 	hm.a.AskDanger(i18n.Tf("清除 %s 的本地历史？", filepath.Base(abs)), i18n.Tn("%d 条都会删掉，不能撤销。", n), i18n.T("清除"), func() {
 		if err := s.Clear(abs); err != nil {
-			hm.a.Fail(i18n.T("没能清除"), err)
+			hm.a.Fail(i18n.T("清除失败"), err)
 		}
 		hm.st().localUsage.at = time.Time{}
 		hm.localChanged(abs)
@@ -744,7 +744,7 @@ func (hm HistMod) ClearAllLocalHistory() {
 		}
 		hm.a.AskDanger(i18n.Tn("删掉全部 %d 个文件的本地历史（%s）？", n, docs.HumanSize(size)), i18n.T("比较、恢复都用不了了，不能撤销。"), i18n.T("全部删掉"), func() {
 			if err := s.ClearAll(); err != nil {
-				hm.a.Fail(i18n.T("没能清除"), err)
+				hm.a.Fail(i18n.T("清除失败"), err)
 			}
 			hm.st().localUsage = localUsage{}
 			for _, r := range hm.a.Ws.Repos {

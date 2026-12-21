@@ -599,7 +599,7 @@ func (tr TreeMod) QuickLookChosen() {
 // QuickLook 用系统的"快速查看"面板看 path（只看，不改文件）；打不开时说一声。
 func (tr TreeMod) QuickLook(path string) {
 	if err := tr.a.W.Host.Preview(path); err != nil {
-		tr.a.Fail(i18n.T("没法快速查看"), err)
+		tr.a.Fail(i18n.T("快速查看失败"), err)
 	}
 }
 
