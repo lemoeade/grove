@@ -177,15 +177,27 @@ func ParseBlame(out []byte) (*Blame, error) {
 			cur.Summary = val
 		case "previous":
 			cur.Previous, cur.PrevPath, _ = strings.Cut(val, " ")
+			cur.PrevPath = unquotePath(cur.PrevPath)
 		case "boundary":
 			cur.Boundary = true
 		case "filename":
 			if cur.Path == "" {
-				cur.Path = val
+				cur.Path = unquotePath(val)
 			}
 		}
 	}
 	return b, nil
+}
+
+// unquotePath 是 git 写的文件名 p 的原样：里面有引号、反斜杠、制表符、换行的，不带 -z 的输出（blame）给它加引号、像 C 那样转义，
+// core.quotePath=false 只管得到中文这些。
+func unquotePath(p string) string {
+	if strings.HasPrefix(p, `"`) {
+		if s, err := strconv.Unquote(p); err == nil {
+			return s
+		}
+	}
+	return p
 }
 
 // zone 是 author-tz（"+0800"）的时区，认不出时是本地时间。

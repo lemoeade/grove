@@ -104,3 +104,24 @@ func TestBlameParse(t *testing.T) {
 		t.Error("没有的文件没报错")
 	}
 }
+
+// 名字里有引号、反斜杠、制表符的文件，git blame 写的是加了引号、转义过的：照原样记，拿它去读那一版才找得到。
+func TestBlameQuotedPath(t *testing.T) {
+	r := testutil.NewRepo(t, "quoted")
+	was, now := "中 \"旧\".txt", "a\\b\tc.txt"
+	r.Write(was, "1\n2\n3\n")
+	r.Commit("first")
+	r.Git("mv", was, now)
+	r.Write(now, "1\n2\n三\n")
+	r.Commit("second")
+	b, err := ReadBlame(t.Context(), r.Root, "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := b.Segments()[0].Commit; c.Path != was {
+		t.Errorf("第一次提交里叫 %q，要 %q", c.Path, was)
+	}
+	if c := b.Segments()[1].Commit; c.Path != now || c.PrevPath != was || Blob(r.Root, c.Previous, c.PrevPath) == nil {
+		t.Errorf("第二次提交里叫 %q、上一版 %q", c.Path, c.PrevPath)
+	}
+}
