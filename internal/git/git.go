@@ -268,7 +268,7 @@ var errNotRegular = errors.New("not a regular file")
 
 // LoadDiffContent 读取变更的两侧：
 // 已暂存比较 HEAD 与索引，未暂存比较索引与工作区，未跟踪整个文件算新增，
-// 冲突比较 HEAD 与工作区（索引里有多个版本；Code 'S' 比较两边：:2 我们的与 :3 他们的），历史里的文件比较父提交与该提交。
+// 冲突比较 HEAD 与工作区（索引里有多个版本；Code 'S' 比较两边：:2 HEAD 那边与 :3 合进来的），历史里的文件比较父提交与该提交。
 // 每边最多 limit 字节（一般是 MaxDiffBytes，图片放宽到 8 MB）。
 func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (DiffContent, error) {
 	d := DiffContent{OldName: ch.Path, NewName: ch.Path}
@@ -389,7 +389,7 @@ func Unmerged(ctx context.Context, root string, rels ...string) (map[string][4]b
 	return un, nil
 }
 
-// loadStages 读冲突文件索引里的两边：:2 是我们的（HEAD 那边），:3 是他们的。一边没有（那边删了、或只有一边加了）
+// loadStages 读冲突文件索引里的两边：:2 是 HEAD 那边，:3 是合进来的。不叫我们的、他们的：变基时是反的。一边没有（那边删了、或只有一边加了）
 // 就留空，Note 说明——界面显示这句话，不显示一边空的 diff。
 func loadStages(ctx context.Context, root, rel string, limit int, d *DiffContent) error {
 	un, err := Unmerged(ctx, root, rel)
@@ -409,9 +409,9 @@ func loadStages(ctx context.Context, root, rel string, limit int, d *DiffContent
 	}
 	switch {
 	case has[2] && !has[3]:
-		d.Note = i18n.T("他们那边删了这个文件")
+		d.Note = i18n.T("合进来的那边删了这个文件")
 	case !has[2] && has[3]:
-		d.Note = i18n.T("我们这边没有这个文件")
+		d.Note = i18n.T("HEAD 那边没有这个文件")
 	case !has[2] && !has[3]:
 		d.Note = i18n.T("索引里已经没有这个文件的冲突了")
 	}

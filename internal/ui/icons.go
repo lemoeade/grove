@@ -140,9 +140,9 @@ var (
 
 // 面板里的动作按钮改成只有图标（#56）：冲突条、进行中横幅、提交框的 amend 开关。
 var (
-	iconTakeOurs   = icon("arrow-line-up")     // 用我的
-	iconTakeTheirs = icon("arrow-line-down")   // 用他们的
+	iconTakeUpper  = icon("arrow-line-up")     // 用上半（多半是我的）
+	iconTakeLower  = icon("arrow-line-down")   // 用下半
 	iconTakeBoth   = icon("arrows-merge")      // 两个都要
-	iconChevronsUp = icon("caret-double-up")   // 全部用我的
-	iconChevronsDn = icon("caret-double-down") // 全部用他们的
+	iconChevronsUp = icon("caret-double-up")   // 全部用上半
+	iconChevronsDn = icon("caret-double-down") // 全部用下半
 )

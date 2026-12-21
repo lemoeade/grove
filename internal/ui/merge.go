@@ -26,7 +26,9 @@ func mergeBar(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
 	when(func() bool { return count() > 0 || flagged() }, func() {
 		wui.Row().Style(barLook(barBad, false), s.Gap(2), s.Wrap(true)).Children(func() {
 			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(s.Palette.Danger), s.Margin(0, 4, 0, 0))
-			when(func() bool { return count() > 0 }, func() { mergeButtons(actOps, d, count) }, func() { mergeDone(actOps, d) })
+			when(func() bool { return count() > 0 }, func() {
+				remake(func() bool { return actOps.MineBelow(d) }, func(below bool) { mergeButtons(actOps, d, count, below) })
+			}, func() { mergeDone(actOps, d) })
 			when(flagged, func() {
 				tip := stagesTip(actEd.RepoOf(d))
 				iconAction(iconDiff, i18n.T("两边的 diff"), tip, nil, s.Color{}, func() { actOps.OpenStagesDiff(actEd.RepoOf(d), d.Rel) })
@@ -42,16 +44,23 @@ func mergeDone(actOps app.OpsMod, d *docs.Doc) {
 }
 
 // mergeButtons 是还有 count 处冲突时的条：都是图标按钮（iconAction），读屏名和测试按的名字是原来按钮上的字。
-// 我的绿、他们的强调色，和编辑器里两块的底色一样。
-func mergeButtons(actOps app.OpsMod, d *docs.Doc, count func() int) {
+// 我的绿、他们的强调色，和编辑器里两块的底色一样；below 是我的在下半（MineBelow），箭头朝哪边、提示说的是哪一段跟着换。
+func mergeButtons(actOps app.OpsMod, d *docs.Doc, count func() int, below bool) {
 	c := wui.Current()
 	ours, theirs, plain := s.Palette.Success, s.Palette.Accent, s.Color{}
 	one := func(how docs.Take) func() { return func() { actOps.ResolveCurrent(d, how) } }
 	all := func(how docs.Take) func() { return func() { actOps.ResolveAll(d, how) } }
 	wui.Text(read(func() string { return i18n.Tf("第 %d / %d 处冲突", actOps.CurrentConflict(d)+1, count()) })).
 		Style(s.FontSize(noteFont), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true), s.Margin(0, 4, 0, 0))
-	iconAction(iconTakeOurs, i18n.T("用我的"), app.Tip(i18n.T("留下我们这边（<<<<<<< 和 ======= 之间）"), "merge.ours"), nil, ours, one(docs.TakeOurs))
-	iconAction(iconTakeTheirs, i18n.T("用他们的"), app.Tip(i18n.T("留下他们那边（======= 和 >>>>>>> 之间）"), "merge.theirs"), nil, theirs, one(docs.TakeTheirs))
+	mineIcon, theirIcon, allMine, allTheirs := iconTakeUpper, iconTakeLower, iconChevronsUp, iconChevronsDn
+	mineTip, theirTip := i18n.T("留下我们这边（<<<<<<< 和 ======= 之间）"), i18n.T("留下他们那边（======= 和 >>>>>>> 之间）")
+	if below {
+		mineIcon, theirIcon, allMine, allTheirs = theirIcon, mineIcon, allTheirs, allMine
+		mineTip = i18n.T("留下我们这边（======= 和 >>>>>>> 之间：变基和放回贮藏时，我们的在下半）")
+		theirTip = i18n.T("留下他们那边（<<<<<<< 和 ======= 之间：变基和放回贮藏时，他们的在上半）")
+	}
+	iconAction(mineIcon, i18n.T("用我的"), app.Tip(mineTip, "merge.ours"), nil, ours, one(docs.TakeOurs))
+	iconAction(theirIcon, i18n.T("用他们的"), app.Tip(theirTip, "merge.theirs"), nil, theirs, one(docs.TakeTheirs))
 	iconAction(iconTakeBoth, i18n.T("两个都要"), app.Tip(i18n.T("我的在前、他们的在后；⌥点是他们的在前"), "merge.both"), nil, plain, func() {
 		how := docs.TakeBoth
 		if c.Modifiers()&wui.Alt != 0 {
@@ -62,15 +71,15 @@ func mergeButtons(actOps app.OpsMod, d *docs.Doc, count func() int) {
 	rowButton(iconChevronUp, i18n.T("上一处冲突"), app.Tip(i18n.T("上一处冲突"), "merge.prev"), func() { actOps.GoToConflict(d, -1) })
 	rowButton(iconChevron, i18n.T("下一处冲突"), app.Tip(i18n.T("下一处冲突"), "merge.next"), func() { actOps.GoToConflict(d, 1) })
 	wui.Spacer()
-	iconAction(iconChevronsUp, i18n.T("全部用我的"), i18n.T("每处冲突都留下我们这边，先问一声"), nil, ours, all(docs.TakeOurs))
-	iconAction(iconChevronsDn, i18n.T("全部用他们的"), i18n.T("每处冲突都留下他们那边，先问一声"), nil, theirs, all(docs.TakeTheirs))
+	iconAction(allMine, i18n.T("全部用我的"), i18n.T("每处冲突都留下我们这边，先问一声"), nil, ours, all(docs.TakeOurs))
+	iconAction(allTheirs, i18n.T("全部用他们的"), i18n.T("每处冲突都留下他们那边，先问一声"), nil, theirs, all(docs.TakeTheirs))
 }
 
-// stagesTip 是"两边的 diff"的工具提示；变基时 git 的"我们的"是上游那边，说一声。
+// stagesTip 是"两边的 diff"的工具提示；变基时 HEAD 那边是上游，说一声。
 func stagesTip(r *app.Repo) string {
-	tip := i18n.T("只读：索引里我们的（:2）和他们的（:3）两个版本比一比")
+	tip := i18n.T("只读：索引里 HEAD 那边（:2）和合进来的（:3）两个版本比一比")
 	if r != nil && r.Extra.Ongoing == git.Rebasing {
-		tip += "\n" + i18n.T("变基时'我们的'是上游那边")
+		tip += "\n" + i18n.T("变基时 HEAD 那边是上游，合进来的是你的提交")
 	}
 	return tip
 }
@@ -158,13 +167,16 @@ func mergeMenu(ops app.OpsMod, m menu, d *docs.Doc) {
 	})
 }
 
-// conflictFill 是 ged 编辑器的 Style.LineFill：我的绿、他们的蓝、底的灰，<<<<<<< 那行左边一道红条。
+// conflictFill 是 ged 编辑器的 Style.LineFill：我的绿、他们的蓝、底的灰，<<<<<<< 那行左边一道红条；below 是我的在下半（MineBelow）。
 // 只问画出来的行，按块的起点二分找；没有块为 nil。
-func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock) func(line int) (back, bar s.Color) {
+func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock, below bool) func(line int) (back, bar s.Color) {
 	if len(blocks) == 0 {
 		return nil
 	}
-	ours, theirs, base := t.Success, t.Accent, t.TextMuted
+	upper, lower, base := t.Success, t.Accent, t.TextMuted
+	if below {
+		upper, lower = lower, upper
+	}
 	return func(line int) (back, bar s.Color) {
 		k := sort.Search(len(blocks), func(i int) bool { return blocks[i].End >= line })
 		if k == len(blocks) || !blocks[k].Contains(line) {
@@ -173,9 +185,9 @@ func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock) func(line int) (bac
 		b := blocks[k]
 		switch {
 		case line == b.Start:
-			return ours.Alpha(0.22), t.Danger
+			return upper.Alpha(0.22), t.Danger
 		case line < b.OursEnd():
-			return ours.Alpha(0.10), bar
+			return upper.Alpha(0.10), bar
 		case line == b.Base:
 			return base.Alpha(0.22), bar
 		case b.Base >= 0 && line < b.Mid:
@@ -183,8 +195,8 @@ func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock) func(line int) (bac
 		case line == b.Mid:
 			return base.Alpha(0.22), bar
 		case line < b.End:
-			return theirs.Alpha(0.10), bar
+			return lower.Alpha(0.10), bar
 		}
-		return theirs.Alpha(0.22), bar
+		return lower.Alpha(0.22), bar
 	}
 }

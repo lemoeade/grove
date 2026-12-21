@@ -65,6 +65,27 @@ func (om OpsMod) GoToConflict(d *docs.Doc, dir int) {
 	}
 }
 
+// stashedLabel 是 git 放回贮藏冲突时写在 >>>>>>> 后面的名字（上半块是 Updated upstream），不跟语言走。
+const stashedLabel = "Stashed changes"
+
+// MineBelow 是 d 的冲突块里"我的"在下半：变基是把我的提交一个个重新放到上游上面，停下来时 HEAD（<<<<<<< 到 =======）
+// 是上游那边，我的提交在下半；放回贮藏时下半才是没提交的改动。合并、拣选、还原时我的在上半。
+func (om OpsMod) MineBelow(d *docs.Doc) bool {
+	if r := om.a.RepoFor(d.Root); r != nil && r.Extra.Ongoing == git.Rebasing {
+		return true
+	}
+	blocks := d.ConflictBlocks()
+	return len(blocks) > 0 && blocks[0].TheirsLabel == stashedLabel
+}
+
+// mineTake 把界面上的 how（ours 是我的）换成按位置的（ours 是上半）。
+func (om OpsMod) mineTake(d *docs.Doc, how docs.Take) docs.Take {
+	if om.MineBelow(d) {
+		return how.Flip()
+	}
+	return how
+}
+
 // ResolveConflict 把 d 的第 i 处冲突换成 how 那样（用我的 / 用他们的 / 两个都要），光标放到换上的第一行。
 // 只改缓冲区，一次 ⌘Z 撤回；保存、git add 是"标记为已解决"的事。
 func (om OpsMod) ResolveConflict(d *docs.Doc, i int, how docs.Take) {
@@ -72,7 +93,7 @@ func (om OpsMod) ResolveConflict(d *docs.Doc, i int, how docs.Take) {
 	if i < 0 || i >= len(blocks) || !d.Editable() {
 		return
 	}
-	start, end, repl := docs.Resolved(d.Buf.String(), blocks[i], how)
+	start, end, repl := docs.Resolved(d.Buf.String(), blocks[i], om.mineTake(d, how))
 	d.Buf.Edit(text.Edit{Start: start, End: end, Text: repl})
 	d.JumpTo(docs.Jump{Line: blocks[i].Start})
 }
@@ -103,7 +124,7 @@ func (om OpsMod) resolveAll(d *docs.Doc, how docs.Take) {
 	if len(blocks) == 0 {
 		return
 	}
-	d.Buf.Edit(docs.ResolvedAll(d.Buf.String(), blocks, how)...) // 偏移都按改之前的文字算，Edit 一次改完
+	d.Buf.Edit(docs.ResolvedAll(d.Buf.String(), blocks, om.mineTake(d, how))...) // 偏移都按改之前的文字算，Edit 一次改完
 	d.JumpTo(docs.Jump{Line: blocks[0].Start})
 }
 
@@ -213,7 +234,7 @@ func (om OpsMod) OpenConflict(r *Repo, ch git.Change, pin bool) *docs.Doc {
 	return om.a.Ed().OpenFile(r, ch.Path, pin)
 }
 
-// OpenStagesDiff 开冲突文件"两边的 diff"：索引里的 :2（我们的）↔ :3（他们的），只读。
+// OpenStagesDiff 开冲突文件"两边的 diff"：索引里的 :2（HEAD 那边）↔ :3（合进来的），只读。
 func (om OpsMod) OpenStagesDiff(r *Repo, rel string) *docs.Doc {
 	return om.a.Ed().OpenDiff(r, git.Change{Kind: git.Conflict, Path: rel, Code: 'S'}, true)
 }

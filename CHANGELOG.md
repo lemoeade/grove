@@ -13,6 +13,11 @@ What changed in each version, newest first.
   the selection used to move, so the next ↓ skipped a file you hadn't seen. The next one is the next file that isn't
   staged yet, across repositories; after the last one the selection stays on it, so pressing Space again takes back that
   file. Staging a whole group with its + leaves the main area alone.
+- **Accept Ours and Accept Theirs are swapped during a rebase**, so that "ours" is always your work. In a rebase, Git
+  puts the upstream's text in the upper half of a conflict and your commit in the lower one; Accept Ours (⌃⌥1) used to
+  keep the upper half, throwing your commit's change away. The buttons, ⌃⌥1 / 2 / 3, Accept All and the green and blue
+  backgrounds all follow, also for conflicts from putting stashed changes back. Merges, cherry-picks and reverts work as
+  before. The diff of both sides now calls them "HEAD's side (:2)" and "incoming (:3)", which is true in every case.
 - A pull that stops on conflicts (Pull mode Merge or Rebase) says so, like Merge and Rebase do, and the banner in the Git
   panel takes over. It used to open an error dialog titled "Pull failed". Pull All counts such repositories separately
   instead of as failed.

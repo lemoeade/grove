@@ -178,7 +178,7 @@ func compareLabel(ch git.Change) (string, string) {
 		return i18n.Tf("父提交 ↔ %s", git.Short(ch.Commit)), ""
 	case git.Conflict:
 		if ch.Code == 'S' {
-			return i18n.T("我们的（:2）↔ 他们的（:3）"), ""
+			return i18n.T("HEAD 那边（:2）↔ 合进来的（:3）"), ""
 		}
 		return i18n.T("HEAD ↔ 工作区（有冲突）"), ""
 	default:

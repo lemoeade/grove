@@ -211,6 +211,7 @@ type edState struct {
 	tab                       int
 	readOnly, wrap            bool
 	hex, sticky, def, search  bool
+	mineBelow                 bool           // 冲突块里我的在下半（变基）：底色对调
 	change                    *text.DiffHunk // 改动块那个切片（HunkTracker 没重算就还是它）
 	changes                   int
 	diag                      *text.Diagnostic // 诊断那个切片（挪过、换过就是新的）
@@ -228,7 +229,8 @@ func (w *edWire) state() edState {
 	hs, ds, in := w.ed.DocHunks(d), d.Diagnostics(), app.BlameOf(d).Inlay
 	st := edState{buf: d.Buf, lang: d.Buf.Language(), font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
 		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
-		change: unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset}
+		mineBelow: w.ops.MineBelow(d),
+		change:    unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset}
 	st.tab, _ = w.md.IndentOf(d) // 制表符画几格跟状态栏里的缩进宽度（“Tab 8”）
 	return st
 }
@@ -275,7 +277,7 @@ func (w *edWire) style() func() ged.Style {
 			s.Notes = []ged.Note{{Line: d.Buf.Pos(st.noteAt).Line, Text: st.note}}
 		}
 		// 冲突块染底色（mergeBar 在上面，⌃⌥1 / 2 / 3 这些键在 keys 里）
-		s.LineFill = conflictFill(t, d.ConflictBlocks())
+		s.LineFill = conflictFill(t, d.ConflictBlocks(), st.mineBelow)
 		switch {
 		case st.search: // 搜索编辑器：每一处涂上和结果列表一样的底，⌘点一行打开那个文件（双击、回车在 searchDocKeys）
 			s.LineMarks = marks

@@ -317,3 +317,52 @@ func TestConflictsGuards(t *testing.T) {
 	}
 	a.Win().Dismiss(a.Win().Alerting())
 }
+
+// 变基停在冲突上时，"用我的"留下的是我的提交（标记的下半：HEAD 是上游那边），合并时还是上半；放回贮藏的冲突里
+// 我的是没提交的改动，也在下半。
+func TestTakeMineWhileRebasing(t *testing.T) {
+	repo := testutil.RebaseRepo(t, "rebase")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("git status", func() bool { return idle(r)() && r.Extra.Ongoing == git.Rebasing })
+	open := func() *docs.Doc {
+		t.Helper()
+		d := a.Ed().OpenFile(r, "f.txt", true)
+		wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
+		if len(d.ConflictBlocks()) != 1 {
+			t.Fatalf("应有一处冲突：%q", d.Buf.String())
+		}
+		return d
+	}
+	d := open()
+	for how, want := range map[docs.Take]string{
+		docs.TakeOurs: "1\nT\n3\n", docs.TakeTheirs: "1\nM\n3\n", docs.TakeBoth: "1\nT\nM\n3\n", docs.TakeBothReversed: "1\nM\nT\n3\n",
+	} {
+		a.Ops().ResolveCurrent(d, how)
+		if got := d.Buf.String(); got != want {
+			t.Errorf("变基时 %v：%q，应是 %q（T 是我的提交，M 是上游）", how, got, want)
+		}
+		d.Buf.Undo()
+	}
+	a.Ops().resolveAll(d, docs.TakeOurs)
+	if got := d.Buf.String(); got != "1\nT\n3\n" {
+		t.Errorf("变基时全部用我的：%q", got)
+	}
+
+	stash := testutil.NewRepo(t, "stash")
+	stash.Write("f.txt", "1\n2\n3\n")
+	stash.Commit("base")
+	stash.Write("f.txt", "1\n没提交的\n3\n")
+	stash.Git("stash")
+	stash.Write("f.txt", "1\n拉下来的\n3\n")
+	stash.Commit("upstream")
+	stash.GitFails("stash", "pop")
+	b, wait := newTestApp(t, testutil.Workspace(t, stash.Root))
+	a, r = b, b.Ws.Repos[0]
+	d = open()
+	a.Ops().ResolveCurrent(d, docs.TakeOurs)
+	if got := d.Buf.String(); got != "1\n没提交的\n3\n" {
+		t.Errorf("放回贮藏时用我的：%q", got)
+	}
+}

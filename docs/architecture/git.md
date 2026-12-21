@@ -395,7 +395,10 @@ Conflict markers are parsed by `docs/conflicts.go`: `ParseConflicts`, plus the `
 edits for every block at once (it finds where each line starts once; `Resolved` does that on every call, so calling it
 per block is quadratic).
 
-`ResolveConflict` / `ResolveAll` in `app/conflicts.go` only change the buffer: keep ours, theirs, or both. Only
+`ResolveConflict` / `ResolveAll` in `app/conflicts.go` only change the buffer: keep ours, theirs, or both. "Ours" in the
+UI means the user's own work, which isn't always the upper half of a block (Git's "ours", HEAD): a rebase replays your
+commits onto the upstream, so your commit is the lower half, and so are the changes of a stash being put back
+(`MineBelow`). `mineTake` translates the UI's choice to halves, and `docs.Take` only knows halves. Only
 `MarkResolved` runs a git write command: it saves the file first, then runs `git add`; if the file still contains conflict markers, it asks first.
 For a conflicted file that isn't open (`MarkResolvedPath`, the ✓ on a Git panel row) the file on disk is read and its
 markers counted in the background before asking or staging.
@@ -403,9 +406,9 @@ markers counted in the background before asking or staging.
 - Conflicted files are in the Git panel's "Conflicts" group (`Change{Kind: Conflict}`); a single click opens them in the
   editor (`OpenConflict`, falling back to opening a Diff if the file is gone), and the conflicts are resolved there.
 - The context menu can open two kinds of Diff: HEAD vs. the working tree, or "both sides" (`Code: 'S'`, where
-  `git ls-files -u` finds `:2:` ours and `:3:` theirs).
+  `git ls-files -u` finds `:2:`, HEAD's side, and `:3:`, the incoming one; not called ours / theirs, see `MineBelow`).
 - In a file tab, `ui/merge.go` colors the conflict blocks from the parse result through ged's `Style.LineFill`
-  (`conflictFill`, a red bar on each `<<<<<<<` line); the buttons are on the conflict bar (`mergeBar`).
+  (`conflictFill`, green for ours and a red bar on each `<<<<<<<` line); the buttons are on the conflict bar (`mergeBar`).
 - Shortcuts (`mergeKeys`): ⌃⌥1 / 2 / 3 accept ours / theirs / both; ⌥F7 / ⌥⇧F7 or ⌃⌥↓ / ↑ jump to the next / previous conflict.
 
 ## Operations in progress

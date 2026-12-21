@@ -8,13 +8,14 @@ import (
 
 // ConflictBlock 是文本里的一处冲突标记块（git 合并 / 变基 / 拣选留下的），行号从 0 起：
 // Start 是 `<<<<<<< ` 行，Base 是 diff3 的 `||||||| ` 行（没有这一段为 -1），Mid 是 `=======` 行，End 是 `>>>>>>> ` 行。
-// 我的 = Start 和 Base（或 Mid）之间，基础 = Base 和 Mid 之间，他们的 = Mid 和 End 之间，都不含标记行。
+// 上半 = Start 和 Base（或 Mid）之间，基础 = Base 和 Mid 之间，下半 = Mid 和 End 之间，都不含标记行。
+// 上半是 HEAD 那边：合并、拣选时是我的，变基时是上游的（app 的 MineBelow）。
 type ConflictBlock struct {
 	Start, Mid, Base, End  int
 	OursLabel, TheirsLabel string // 标记后面的名字，如 HEAD、feature
 }
 
-// OursEnd 是"我的"那段后面的标记行（Base 或 Mid）。
+// OursEnd 是上半（git 的 ours）后面的标记行（Base 或 Mid）。
 func (b ConflictBlock) OursEnd() int {
 	if b.Base >= 0 {
 		return b.Base
@@ -85,15 +86,28 @@ func marker(line, m string) (string, bool) {
 	return strings.TrimSpace(rest), true
 }
 
-// Take 是一块冲突怎么解决。
+// Take 是一块冲突怎么解决。Resolved 按位置认：ours 是上半，theirs 是下半；界面上的“用我的”先经过 app 的 mineTake。
 type Take int
 
 const (
-	TakeOurs         Take = iota // 用我的
-	TakeTheirs                   // 用他们的
-	TakeBoth                     // 两个都要，我的在前
-	TakeBothReversed             // 两个都要，他们的在前
+	TakeOurs         Take = iota // 用上半
+	TakeTheirs                   // 用下半
+	TakeBoth                     // 两个都要，上半在前
+	TakeBothReversed             // 两个都要，下半在前
 )
+
+// Flip 是上下两半对调的 t。
+func (t Take) Flip() Take {
+	switch t {
+	case TakeOurs:
+		return TakeTheirs
+	case TakeTheirs:
+		return TakeOurs
+	case TakeBoth:
+		return TakeBothReversed
+	}
+	return TakeBoth
+}
 
 // Resolved 是块 b 解决成 how 之后的文字，和它替换的字节范围 [start, end)：从 Start 行行首到 End 行的换行之后
 // （End 是最后一行、后面没有换行时到文本尾，换上的文字也不带最后那个换行）。

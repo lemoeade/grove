@@ -128,7 +128,7 @@ func TestMergeMenuAfterReload(t *testing.T) {
 
 // conflictPaint 数 ged 编辑器上冲突块涂了几行底、几道红条（conflictFill 对每一行问一遍）。
 func conflictPaint(d *docs.Doc) (backs, bars int) {
-	fill := conflictFill(wui.LightTheme(), d.ConflictBlocks())
+	fill := conflictFill(wui.LightTheme(), d.ConflictBlocks(), false)
 	if fill == nil {
 		return 0, 0
 	}
@@ -193,7 +193,7 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	}
 	wait("读两边", func() bool { return !uitest.Loading(s) })
 	tt.Frame()
-	mustText(t, tt, "我们的（:2）↔ 他们的（:3）")
+	mustText(t, tt, "HEAD 那边（:2）↔ 合进来的（:3）")
 	if n := len(a.Ed().AllDocs()); n != 3 {
 		t.Errorf("应有文件、HEAD Diff、两边 diff 三个标签，有 %d 个", n)
 	}
@@ -209,5 +209,28 @@ func TestConflictRowOpensEditor(t *testing.T) {
 	mustClick(t, tt, "取消")
 	if uitest.Status(r).Conflicts != 1 {
 		t.Errorf("取消了还是暂存了: %+v", uitest.Status(r))
+	}
+}
+
+// 变基停在冲突上：编辑器里我的（绿）是下半，⌃⌥1 和冲突条的"用我的"留下的是我的提交。
+func TestMergeBarRebase(t *testing.T) {
+	repo := testutil.RebaseRepo(t, "rebase")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", func() bool { return uitest.Idle(r)() && uitest.Status(r).Conflicts == 1 })
+	d := a.Ed().OpenFile(r, "f.txt", true)
+	wait("读文件", func() bool { return uitest.Buf(d) != nil })
+	tt.Frame()
+	mustText(t, tt, "第 1 / 1 处冲突")
+	accessCheck(t, tt, "变基时的冲突条")
+	th := wui.LightTheme()
+	mine, _ := conflictFill(th, d.ConflictBlocks(), a.Ops().MineBelow(d))(uitest.BlockStart(d.ConflictBlocks()[0]) + 3)
+	if mine != th.Success.Alpha(0.10) {
+		t.Errorf("我的提交那行的底色是 %v，不是绿的", mine)
+	}
+	mustClick(t, tt, "用我的")
+	if got := uitest.Text(d); got != "1\nT\n3\n" {
+		t.Errorf("用我的之后 %q，应留下我的提交 T", got)
 	}
 }
