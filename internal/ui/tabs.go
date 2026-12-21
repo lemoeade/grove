@@ -76,12 +76,17 @@ func (m *area) groupCard(g *app.Group) {
 	focused := func() bool { return g == m.ed.FocusedGroup() }
 	tabs := read(func() bool { ds, _ := m.ed.GroupDocs(g); return len(ds) > 0 })
 	rows := wui.NewSignal(false) // 文件树的行拖着停在上面、松手会开
-	box := card(func() {
+	var box wui.Element
+	box = card(func() {
 		wui.Show(tabs, func() { m.tabBar(g, rows.Get) })
 		body := wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch))
 		zone := m.dropTabs(g, body)
 		body.Children(func() {
-			m.content(g, focused)
+			m.content(g, focused, func() {
+				if box.FocusWithin() {
+					h.c.Post(func() { m.keepKeyboard(box, focused) })
+				}
+			})
 			dropPreview(body, func() app.Side {
 				if rows.Get() && !tabs.Get() { // 没有标签条：整个内容区当落点
 					return app.SideCenter
@@ -109,19 +114,31 @@ func (m *area) groupCard(g *app.Group) {
 			h.changed()
 		}
 	})
-	// 分屏时程序换了组（搬标签、收组、‹ ›）：内容里的编辑器先拿键盘；Diff、预览、图片不要就给这张卡片，键盘至少离开了
-	// 原来那组，回去点它才算进去
+	// 要把键盘给这组的当前标签：内容里的编辑器、终端、图片先拿；Diff、预览、打不开的不要，就给这张卡片。这样分屏时键盘离开了
+	// 原来那组，回去点它才算进去；⌃Tab 从这里再切回文件时键盘还在这组里，编辑器接得上（keepKeyboard）
 	onBeat(func() {
 		d := m.current(g)
-		if !m.ed.Split() || !focused() || d == nil || d.Loading || !m.focus.WantsFocus(app.FocusEditor) {
+		if !focused() || d == nil || d.Loading || !m.focus.WantsFocus(app.FocusEditor) {
 			return
 		}
 		h.c.Post(func() {
-			if focused() && m.focus.TakeFocus(app.FocusEditor) && !wui.Untrack(box.FocusWithin) {
-				box.Focus()
+			if focused() && m.focus.TakeFocus(app.FocusEditor) && !box.FocusWithin() {
+				box.Focus(wui.FocusOptions{NoRing: true})
 			}
 		})
 	})
+}
+
+// keepKeyboard 在一组换了内容（切标签、关标签、切预览）、键盘原来在它里面时跑。换上来的是同一种内容时 mygo 把键盘给了同一个
+// 位置上的元素；不是同一种的（文件换成终端、图片、Diff，或换回来）键盘跟着旧内容没了，打的字哪也不去：请求给新的内容。
+// 停在卡片 box 自己上的（原来是 Diff、预览）也是。已经在别处的（换标签的那一下开了面板、菜单，或另要了焦点）不动。
+func (m *area) keepKeyboard(box wui.Element, focused func() bool) {
+	h := hook()
+	idle := box.Focused() || !h.c.Root().FocusWithin() && !h.c.FocusInOverlay()
+	if idle && focused() && m.focus.Focusing().To == app.FocusNone {
+		m.focus.RequestFocus(app.FocusEditor)
+		h.changed()
+	}
 }
 
 // dropTabs 让组 g 的内容区 body 接拖来的标签，返回拖着停在上面时的落点：按指针离四边多近分五块（app.DropSide），
@@ -230,10 +247,12 @@ func fileViewOf(d *docs.Doc) docView {
 }
 
 // content 是一组的当前标签的内容：编辑器、图片、预览、终端、Diff…；没有标签时是空状态。focused 是这组有键盘
-// （给编辑器的焦点请求只归那组）。
-func (m *area) content(g *app.Group, focused func() bool) {
+// （给编辑器的焦点请求只归那组）；swapping 在换内容之前跑，旧的那些元素还在。
+func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
 	muted := theme().TextMuted
-	wui.DynamicOn(read(func() contentKey { return m.contentOf(m.current(g)) }).Get, func(k contentKey) {
+	key := read(func() contentKey { return m.contentOf(m.current(g)) })
+	wui.Watch(key.Get, func(_, _ contentKey) { swapping() })
+	wui.DynamicOn(key.Get, func(k contentKey) {
 		d := k.d
 		switch k.view {
 		case viewNoWorkspace:
@@ -254,7 +273,6 @@ func (m *area) content(g *app.Group, focused func() bool) {
 		case viewCompare:
 			m.diffDocView(d)
 		case viewSource:
-			dropFocus(m.focus, focused)
 			markdownPreview(m.win, m.app, m.ed, m.md, m.prefs, d)
 		default:
 			if d.IsChangeDiff() {
@@ -266,15 +284,6 @@ func (m *area) content(g *app.Group, focused func() bool) {
 	})
 }
 
-// dropFocus 撤掉给编辑器的焦点请求：这里的东西不拿键盘，别一直等着。
-func dropFocus(actWin app.WinMod, focused func() bool) {
-	onBeat(func() {
-		if focused() {
-			actWin.DropFocus(app.FocusEditor)
-		}
-	})
-}
-
 // fileContent 是文件 / 历史版本标签的内容。
 func (m *area) fileContent(k contentKey, focused func() bool) {
 	d := k.d
@@ -282,7 +291,6 @@ func (m *area) fileContent(k contentKey, focused func() bool) {
 	case viewLoading:
 		loadingSlow(d)
 	case viewInfo:
-		dropFocus(m.focus, focused) // 打不开就不等它了
 		message(iconAlert, k.info, d.Where(), theme().TextMuted)
 	case viewImage:
 		m.imageContent(d, focused)
@@ -291,12 +299,9 @@ func (m *area) fileContent(k contentKey, focused func() bool) {
 		svgPreview(m.md, m.focus, d, focused)
 	case viewMarkdown:
 		m.saveBars(d)
-		dropFocus(m.focus, focused)
 		markdownPreview(m.win, m.app, m.ed, m.md, m.prefs, d)
 	case viewText:
 		m.textContent(d, k.readOnly, focused)
-	default:
-		dropFocus(m.focus, focused)
 	}
 }
 
@@ -307,7 +312,6 @@ func (m *area) imageContent(d *docs.Doc, focused func() bool) {
 	bad := read(func() string { return of().err })
 	wui.DynamicOn(bad.Get, func(bad string) {
 		if bad != "" {
-			dropFocus(m.focus, focused)
 			message(iconAlert, i18n.Tf("图片解码失败：%s", bad), d.Where(), theme().TextMuted)
 			return
 		}

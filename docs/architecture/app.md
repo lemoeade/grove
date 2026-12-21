@@ -279,7 +279,8 @@ target went away.
 
 There is one request at a time: the keyboard can only be in one place, so a later request replaces an earlier one, and a
 request for something not on screen can't linger and grab the keyboard later while something else was asked for. A
-request for the editor waits while the tab is still loading, and is dropped if the tab can't be opened. `switchTo`
+request for the editor waits while the tab is still loading; a tab that has no use for it (a Diff, a preview, a file that
+can't be opened) leaves the keyboard on its group's card. `switchTo`
 clears the request. A request nobody takes expires: at the end of a beat (`EndFrame` → `expireFocus`) one older than
 `focusTTL` (5 s) is dropped, so a widget that appears minutes later (the bottom panel reopened, the sidebar switched
 back to Files) doesn't grab the keyboard. It isn't dropped after a single beat because targets often appear a little

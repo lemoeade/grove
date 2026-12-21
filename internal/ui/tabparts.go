@@ -73,7 +73,7 @@ func tabClose(closeDoc func(d *docs.Doc), d *docs.Doc, active, hover func() bool
 			label := read(func() string { return i18n.Tf("关闭 %s", d.Title) })
 			tooltip(x.Label(label), label).Style(style.Cursor(style.CursorPointer), style.TextColor(t.TextMuted),
 				style.Hover(style.Background(toolFill(t, 0.06)), style.TextColor(t.Text))).
-				OnClick(func() { closeDoc(d) }).
+				KeepFocus().OnClick(func() { closeDoc(d) }). // 关的是别的标签时键盘留在正在写的地方
 				Children(func() { wui.Icon(iconClose).Style(style.FontSize(iconRow)) })
 		}
 	})

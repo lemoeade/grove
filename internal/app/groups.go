@@ -196,13 +196,11 @@ func (em EdMod) toGroup(g *Group) {
 	}
 }
 
-// SelectIn 切到组 g 的第 i 个标签（点标签）：别的组的就把键盘也给那组的编辑器。
+// SelectIn 切到组 g 的第 i 个标签（点标签），键盘给它。
 func (em EdMod) SelectIn(g *Group, i int) {
-	if g != em.st().Grp {
-		em.FocusGroup(g)
-		em.a.Win().RequestFocus(FocusEditor)
-	}
+	em.FocusGroup(g)
 	em.SelectDoc(i)
+	em.a.Win().RequestFocus(FocusEditor)
 }
 
 // takeOut 把 d 从组 g 里拿掉（组空了也不收）：关的是当前标签就换到它后面那个，最后一个就换到前面那个。

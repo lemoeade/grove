@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"image/color"
 	"testing"
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
@@ -93,5 +95,120 @@ func TestTermTabSwitch(t *testing.T) {
 	tt.Frame()
 	if uitest.DocSel(a) != at-1 || uitest.TermSel(r) != 1 {
 		t.Fatalf("编辑器区的终端里 ⇧⌘[：编辑器标签第 %d 个（原来第 %d 个），底栏的第 %d 个", uitest.DocSel(a), at, uitest.TermSel(r))
+	}
+}
+
+// 键盘在编辑器组里时跟着标签走：⌃Tab 到图片、Diff、Markdown 预览、终端再 ⌃Tab 回来，关掉它们，接着打的字都进文件
+// （以前只有文件换文件接得上，换成别的种类键盘就没了，打的字哪也不去）；点标签（当前的也是）把键盘给它，点别的标签的 × 键盘留在原处。
+// 键盘在文件树里时换标签不抢。
+func TestKeyboardFollowsTabs(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	writePNG(t, root, "pic.png", 8, 8, color.RGBA{A: 255})
+	a, tt, wait := termUI(t, ws, termState(t, true))
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	settle := func() {
+		for range 4 {
+			tt.Frame()
+		}
+	}
+	open := func(rel string) *docs.Doc {
+		t.Helper()
+		a.Ed().OpenFile(r, rel, true)
+		wait("读 "+rel, func() bool { return !uitest.Loading(a.Ed().CurrentDoc()) })
+		settle()
+		return a.Ed().CurrentDoc()
+	}
+	file := open("a.txt")
+	// typed 说现在打的字进没进 a.txt
+	typed := func() bool {
+		t.Helper()
+		if a.Ed().CurrentDoc() != file {
+			t.Fatalf("当前标签是 %q，应为 a.txt", uitest.Title(a.Ed().CurrentDoc()))
+		}
+		was := uitest.Buf(file).String()
+		tt.Type("x")
+		tt.Frame()
+		return uitest.Buf(file).String() != was
+	}
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+		settle()
+	}
+	for _, kind := range []struct {
+		name string
+		open func()
+	}{
+		{"图片", func() { open("pic.png") }},
+		{"Markdown 预览", func() { uitest.SetPreviewing(open("README.md"), true); tt.Frame() }},
+		{"Diff", func() {
+			a.Ed().ShowDiffFor(r, "a.txt")
+			wait("diff", func() bool { return !uitest.Loading(a.Ed().CurrentDoc()) })
+		}},
+		{"终端", func() {
+			a.Exec("term.newEditor")
+			tt.Frame()
+			testutil.WaitTermReady(t, tt, uitest.Term(uitest.EdTerms(r)[0].Current()), 300*time.Millisecond, 15*time.Second)
+		}},
+	} {
+		kind.open()
+		settle()
+		other := a.Ed().CurrentDoc()
+		click("标签 a.txt")
+		if !typed() {
+			t.Fatalf("%s：点 a.txt 的标签没拿到键盘", kind.name)
+		}
+		for range 2 { // 来回两趟
+			tt.Key(wui.Ctrl, wui.KeyTab)
+			settle()
+			if a.Ed().CurrentDoc() != other {
+				t.Fatalf("⌃Tab 到了 %q，应为%s", uitest.Title(a.Ed().CurrentDoc()), kind.name)
+			}
+			if other.IsTerm() && !a.Term().TermHasFocus() {
+				t.Fatal("⌃Tab 到终端标签，键盘没给终端")
+			}
+			tt.Key(wui.Ctrl, wui.KeyTab)
+			settle()
+			if !typed() {
+				t.Fatalf("⌃Tab 到%s再回来，键盘丢了", kind.name)
+			}
+		}
+		switch {
+		case other.IsTerm(): // 留着
+		case other.IsChangeDiff(): // 切过去 ⌘W：换上来的是文件
+			tt.Key(wui.Ctrl, wui.KeyTab)
+			settle()
+			tt.Key(wui.Cmd, wui.KeyW)
+			settle()
+		default: // 指针移上去出的 ×
+			f, ok := tt.Find("标签 " + uitest.Title(other))
+			if !ok {
+				t.Fatalf("没有%s的标签", kind.name)
+			}
+			tt.Move(f.X+f.W/2, f.Y+f.H/2)
+			tt.Frame()
+			click("关闭 " + uitest.Title(other))
+		}
+		if gone := a.Ed().GroupOf(other) == nil; gone == other.IsTerm() || !typed() {
+			t.Fatalf("关掉%s（关了 %v）以后键盘不在 a.txt 里了", kind.name, gone)
+		}
+	}
+
+	click("标签 a.txt") // 点的就是当前标签
+	if !typed() {
+		t.Fatal("点当前标签以后键盘丢了")
+	}
+
+	// 键盘在文件树里：换标签不抢
+	uitest.SetSidebarMode(a, "files")
+	a.Win().RequestFocus(app.FocusFiles)
+	settle()
+	open("pic.png")
+	open("a.txt")
+	if typed() {
+		t.Fatal("键盘在文件树里，换标签时被编辑器抢走了")
 	}
 }

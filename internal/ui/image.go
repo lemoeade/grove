@@ -397,7 +397,6 @@ func svgPreview(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, focused func() 
 	wui.Show(func() bool { return svg.Get().img != nil }, func() {
 		imageView(actMD, actWin, d, func() picture { return vector(svg.Get().img) }, nil, focused)
 	}, func() {
-		dropFocus(actWin, focused)
 		message(iconImage, i18n.T("SVG 画不出来"), app.KeyHint("view.markdownPreview", "改好源码（%s 回去）后这里跟着变", "改好源码后这里跟着变"), t.TextMuted)
 	})
 }
