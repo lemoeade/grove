@@ -524,13 +524,16 @@ func TestRunOp(t *testing.T) {
 
 func TestSplitArgs(t *testing.T) {
 	cases := map[string][]string{
-		"git log --oneline -3": {"log", "--oneline", "-3"},
-		`commit -m "两个 词"`:     {"commit", "-m", "两个 词"},
-		`commit -m 'a "b"'`:    {"commit", "-m", `a "b"`},
-		`log a\ b`:             {"log", "a b"},
-		"  status   ":          {"status"},
-		"":                     nil,
-		`branch ""`:            {"branch", ""},
+		"git log --oneline -3":  {"log", "--oneline", "-3"},
+		`commit -m "两个 词"`:      {"commit", "-m", "两个 词"},
+		`commit -m 'a "b"'`:     {"commit", "-m", `a "b"`},
+		`log a\ b`:              {"log", "a b"},
+		"  status   ":           {"status"},
+		"":                      nil,
+		`branch ""`:             {"branch", ""},
+		`grep "a\|b" 'c\d'`:     {"grep", `a\|b`, `c\d`}, // 双引号里反斜杠只转义 $ ` " \，别的原样
+		`log -S "a \"b\" \\ $"`: {"log", "-S", `a "b" \ $`},
+		`log "a\`:               {"log", `a\`},
 	}
 	for in, want := range cases {
 		if got := SplitArgs(in); !reflect.DeepEqual(got, want) {

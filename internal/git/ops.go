@@ -143,7 +143,7 @@ func StaleLocks(root string) []string {
 	return locks
 }
 
-// SplitArgs 把用户敲的一行命令拆成参数，支持单双引号和反斜杠；开头的 git 去掉。
+// SplitArgs 把用户敲的一行命令拆成参数，支持单双引号和反斜杠（同 shell）；开头的 git 去掉。
 func SplitArgs(line string) []string {
 	args := SplitWords(line)
 	if len(args) > 0 && args[0] == "git" {
@@ -163,6 +163,8 @@ func SplitWords(line string) []string {
 		case esc:
 			cur.WriteByte(ch)
 			esc = false
+		case ch == '\\' && quote == '"' && (i+1 == len(line) || !strings.ContainsRune("$`\"\\", rune(line[i+1]))):
+			cur.WriteByte(ch) // 双引号里它只转义这四个字符："a\|b" 里的是正则的，原样留着
 		case ch == '\\' && quote != '\'':
 			esc = true
 			in = true
