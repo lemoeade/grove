@@ -100,15 +100,15 @@ func DiffDirty(d *docs.Doc) bool { return d != nil && d.EditDoc != nil && d.Edit
 func (om OpsMod) SayDiffLocked(d *docs.Doc) {
 	switch {
 	case IsCompare(d) && editPath(d) == "":
-		om.a.Ws.Toast = i18n.T("剪贴板里的内容只能看")
+		om.a.SayNot(i18n.T("剪贴板里的内容只能看"))
 	case !IsCompare(d) && !d.IsChangeDiff():
-		om.a.Ws.Toast = i18n.T("预览只能看")
+		om.a.SayNot(i18n.T("预览只能看"))
 	case d.Change.Kind == git.Staged:
-		om.a.Ws.Toast = i18n.T("暂存区里的内容只能看，要改请在编辑器中打开")
+		om.a.SayNot(i18n.T("暂存区里的内容只能看，要改请在编辑器中打开"))
 	case d.Change.Kind == git.InCommit:
-		om.a.Ws.Toast = i18n.T("提交里的内容只能看，要改请在编辑器中打开")
+		om.a.SayNot(i18n.T("提交里的内容只能看，要改请在编辑器中打开"))
 	default:
-		om.a.Ws.Toast = i18n.T("这个文件不能在 Diff 里改")
+		om.a.SayNot(i18n.T("这个文件不能在 Diff 里改"))
 	}
 }
 
@@ -149,11 +149,11 @@ func (om OpsMod) discardIn(d *docs.Doc, label string, edits ...text.Edit) {
 	f.Buf.Edit(edits...)
 	docs.Ext(d, diffEditExtKey()).touched, d.Pinned = true, true
 	if dirty {
-		om.a.Ws.Toast = i18n.T("已丢弃，还没保存")
+		om.a.Say(i18n.T("已丢弃，还没保存"))
 		return
 	}
 	if om.a.Ed().WriteDoc(f, false) == nil {
-		om.a.Ws.Toast = i18n.T("已丢弃，可以撤销")
+		om.a.Say(i18n.T("已丢弃，可以撤销"))
 	}
 }
 

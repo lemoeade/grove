@@ -209,7 +209,7 @@ func TestPeekStageCRLF(t *testing.T) {
 	}
 	a.Ed().PeekStage()
 	wait("暂存", func() bool {
-		return a.Win().Alerting() != nil || idle(r)() && strings.Contains(a.Ws.Toast, "暂存这一块")
+		return a.Win().Alerting() != nil || idle(r)() && strings.Contains(a.Ws.saying.Text, "暂存这一块")
 	})
 	if got := r0.Git("show", ":a.txt"); got != "1\n二\n3" && got != "1\n二\n3\n" {
 		t.Fatalf("暂存区里是 %q，提示 %+v", got, a.Win().AlertShown())
@@ -225,7 +225,7 @@ func TestPeekStageChangedOnDisk(t *testing.T) {
 	repo.Write("a.txt", "1\n没看过的一行\n3\n4\n5\n6\n7\n8\n八点五\n9\n")
 	a.Ed().PeekStage()
 	wait("做完", func() bool {
-		return a.Win().Alerting() != nil || strings.Contains(a.Ws.Toast, "暂存这一块") && idle(r)()
+		return a.Win().Alerting() != nil || strings.Contains(a.Ws.saying.Text, "暂存这一块") && idle(r)()
 	})
 	if cached := repo.Git("diff", "--cached"); cached != "" || a.Win().Alerting() == nil {
 		t.Fatalf("暂存了没看过的内容：%s", cached)
@@ -254,7 +254,7 @@ func TestPeekStageWhitespaceAndMove(t *testing.T) {
 	}
 	a.Ed().PeekStage()
 	wait("暂存完成", func() bool {
-		return idle(r)() && strings.Contains(a.Ws.Toast, "暂存这一块") || a.Win().Alerting() != nil
+		return idle(r)() && strings.Contains(a.Ws.saying.Text, "暂存这一块") || a.Win().Alerting() != nil
 	})
 	if a.Win().Alerting() != nil {
 		t.Fatalf("apply.whitespace=error 下 PeekStage 失败：%+v", a.Win().AlertShown())

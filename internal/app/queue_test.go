@@ -88,12 +88,12 @@ func TestFetchAllPullAll(t *testing.T) {
 		t.Fatalf("应从第一个仓库开始：%+v", b)
 	}
 	a.Exec("git.fetchAll") // 跑着时再按：提示，不排第二遍
-	if a.Ws.Toast != "正在全部抓取（1/3）" {
-		t.Errorf("再按：toast=%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "正在全部抓取（1/3）" {
+		t.Errorf("再按：toast=%q", a.Ws.saying.Text)
 	}
 	wait("全部抓取", allIdle)
-	if a.Ws.Toast != "全部抓取完成：成功 2 个，失败 1 个（bad）" {
-		t.Errorf("汇总：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "全部抓取完成：成功 2 个，失败 1 个（bad）" {
+		t.Errorf("汇总：%q", a.Ws.saying.Text)
 	}
 	for _, name := range []string{"ok", "bad", "none"} {
 		if got := outputsFor(a, name); len(got) != 1 || got[0] != "$ git fetch --prune" {
@@ -111,8 +111,8 @@ func TestFetchAllPullAll(t *testing.T) {
 	a.W.Output = nil
 	a.Exec("git.pullAll")
 	wait("全部拉取", allIdle)
-	if a.Ws.Toast != "全部拉取完成：成功 1 个，失败 1 个（bad），跳过 1 个" {
-		t.Errorf("汇总：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "全部拉取完成：成功 1 个，失败 1 个（bad），跳过 1 个" {
+		t.Errorf("汇总：%q", a.Ws.saying.Text)
 	}
 	if got := ok.Git("rev-parse", "HEAD"); got != remoteHead {
 		t.Errorf("ok 没快进到远程：%s ≠ %s", got, remoteHead)
@@ -177,8 +177,8 @@ func TestQueueCancel(t *testing.T) {
 		t.Fatalf("抓取应排在慢命令后面：%d", len(r.Ops.Queue))
 	}
 	a.Exec("git.stopAll")
-	if a.Ws.Net.Batch != nil || len(r.Ops.Queue) != 0 || a.Ws.Toast != "全部抓取已停止：成功 0 个，跳过 1 个" {
-		t.Errorf("停止：batch=%v queue=%d toast=%q", a.Ws.Net.Batch, len(r.Ops.Queue), a.Ws.Toast)
+	if a.Ws.Net.Batch != nil || len(r.Ops.Queue) != 0 || a.Ws.saying.Text != "全部抓取已停止：成功 0 个，跳过 1 个" {
+		t.Errorf("停止：batch=%v queue=%d toast=%q", a.Ws.Net.Batch, len(r.Ops.Queue), a.Ws.saying.Text)
 	}
 	if w := a.Ops().WritesRunning(); len(w) != 1 || w[0] != "demo：慢命令" {
 		t.Errorf("还在跑的：%v", w)

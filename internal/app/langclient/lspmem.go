@@ -23,7 +23,7 @@ func (lm Mod) LSPSetCommand(name, cmd string) {
 	cmd = strings.TrimSpace(cmd)
 	if strings.ContainsAny(cmd, "\x00\r\n") || len(cmd) > workspace.MaxLangServerCmd {
 		// 不截短了存：半截的命令（砍掉的参数、路径）起服务器时的毛病很难查。同自定义服务器，说清楚让人改
-		lm.h.Toast(LSPCustomErrorText(ErrLSPCommandLong))
+		lm.h.SayFailed(LSPCustomErrorText(ErrLSPCommandLong))
 		return
 	}
 	s := lm.h.Settings()
@@ -41,9 +41,9 @@ func (lm Mod) LSPSetCommand(name, cmd string) {
 		return nil
 	})
 	if cmd == "" {
-		lm.h.Toast(i18n.Tf("%s 改回内置的命令", name))
+		lm.h.Say(i18n.Tf("%s 改回内置的命令", name))
 	} else {
-		lm.h.Toast(i18n.Tf("%s 的命令改成了 %s", name, cmd))
+		lm.h.Say(i18n.Tf("%s 的命令改成了 %s", name, cmd))
 	}
 }
 

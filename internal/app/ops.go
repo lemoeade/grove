@@ -280,7 +280,7 @@ func (om OpsMod) discardSub(r *Repo, ch git.Change) {
 		return
 	}
 	if discardWayOf(ch) == discardInner {
-		om.a.Ws.Toast = i18n.Tf("子模块 %s 检出的还是记录的提交；里面的改动要在子模块自己里丢弃（把它添加为仓库）", ch.Path)
+		om.a.SayNot(i18n.Tf("子模块 %s 检出的还是记录的提交；里面的改动要在子模块自己里丢弃（把它添加为仓库）", ch.Path))
 		return
 	}
 	s, _ := r.Submodule(ch.Path)
@@ -323,7 +323,7 @@ func (om OpsMod) DiscardAll(r *Repo) {
 	}
 	n := len(paths) + len(moved)
 	if n == 0 {
-		om.a.Ws.Toast = strings.Join(left, "\n")
+		om.a.SayNot(strings.Join(left, "\n"))
 		return
 	}
 	msg := i18n.T("已暂存和未跟踪的不动；工作区里其余修改会恢复成暂存区的样子，不能撤销。")
@@ -364,7 +364,7 @@ func (om OpsMod) SwitchBranch(r *Repo, b git.Branch) {
 		}
 	}
 	if b.CheckedOutElsewhere(r.Root) { // git 会拒绝：一个分支只能在一个工作树里检出（SwitchWhy 的第二条，这里说全一点）
-		om.a.Ws.Toast = i18n.Tf("%s 已在 %s 检出", b.Name, filepath.Base(b.Worktree))
+		om.a.SayNot(i18n.Tf("%s 已在 %s 检出", b.Name, filepath.Base(b.Worktree)))
 		return
 	}
 	if om.Blocked(SwitchWhy(r, b)) {

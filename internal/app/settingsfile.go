@@ -33,7 +33,7 @@ func (ps PrefsMod) ZoomFactor() float32 { return float32(ps.a.W.Shared.Settings.
 func (ps PrefsMod) SetZoom(p int) {
 	ps.a.W.Shared.Settings.SetZoom(p)
 	ps.SettingsChanged()
-	ps.a.Ws.Toast = fmt.Sprintf("%d%%", ps.a.W.Shared.Settings.ZoomPercent())
+	ps.a.Say(fmt.Sprintf("%d%%", ps.a.W.Shared.Settings.ZoomPercent()))
 }
 
 // ZoomIn、ZoomOut 是 ⌘=、⌘-：缩放表里比现在大 / 小的下一档（现在不在表上的，比如设置里填的 105，也是挨着的那档），到头了不动。
@@ -87,7 +87,7 @@ func (ps PrefsMod) OpenSettingsDoc() {
 func (ps PrefsMod) RegenSettingsDoc(d *docs.Doc) {
 	regen := func() {
 		d.SetSettingsText(string(workspace.SettingsJSON(ps.a.W.Shared.Settings)))
-		ps.a.Ws.Toast = i18n.T("已换回现在的设置")
+		ps.a.Say(i18n.T("已换回现在的设置"))
 	}
 	if !d.Modified() {
 		regen()
@@ -131,15 +131,15 @@ func (ps PrefsMod) applySettingsDoc(d *docs.Doc) error {
 	if n > 0 {
 		ps.SettingsChanged()
 	}
-	ps.a.Ws.Toast = i18n.T("设置没变")
+	ps.a.Say(i18n.T("设置没变"))
 	if n > 0 {
-		ps.a.Ws.Toast = i18n.Tn("已应用 %d 项设置", n)
+		ps.a.Say(i18n.Tn("已应用 %d 项设置", n))
 	}
 	if len(bad) > 0 {
 		keys := i18n.List(bad)
-		ps.a.Ws.Toast = i18n.Tf("%s 的值用不了，换回了默认", keys)
+		ps.a.SayNot(i18n.Tf("%s 的值用不了，换回了默认", keys))
 		if n > 0 {
-			ps.a.Ws.Toast = i18n.Tn("已应用 %d 项设置；%s 的值用不了，换回了默认", n, keys)
+			ps.a.SayNot(i18n.Tn("已应用 %d 项设置；%s 的值用不了，换回了默认", n, keys))
 		}
 	}
 	return nil
@@ -217,7 +217,7 @@ func (ps PrefsMod) ExportSettings(parent *mygo.Window) {
 				ps.a.Fail(i18n.T("没能导出设置"), err)
 				return
 			}
-			ps.a.Ws.Toast = i18n.Tf("已导出到 %s", files.Tilde(path))
+			ps.a.Say(i18n.Tf("已导出到 %s", files.Tilde(path)))
 		}
 	})
 }
@@ -285,9 +285,9 @@ func (ps PrefsMod) importSettings(data []byte) {
 	s.Clamp()
 	changed := workspace.ChangedKeys(ps.a.W.Shared.Settings, s)
 	if len(changed) == 0 {
-		ps.a.Ws.Toast = i18n.T("和现在的设置一样")
+		ps.a.Say(i18n.T("和现在的设置一样"))
 		if len(ignored) > 0 {
-			ps.a.Ws.Toast += " · " + i18n.Tn("忽略了 %d 个不认识的键", len(ignored))
+			ps.a.SayMore(" · " + i18n.Tn("忽略了 %d 个不认识的键", len(ignored)))
 		}
 		return
 	}
@@ -311,7 +311,7 @@ func (ps PrefsMod) importSettings(data []byte) {
 	ps.a.AskDanger(i18n.T("导入设置？"), msg, i18n.T("导入"), func() {
 		ps.a.W.Shared.Settings = s
 		ps.SettingsChanged()
-		ps.a.Ws.Toast = i18n.Tn("已导入 %d 项设置", len(changed))
+		ps.a.Say(i18n.Tn("已导入 %d 项设置", len(changed)))
 	})
 }
 
@@ -319,13 +319,13 @@ func (ps PrefsMod) importSettings(data []byte) {
 func (ps PrefsMod) ResetSettings() {
 	n := len(workspace.ChangedKeys(ps.a.W.Shared.Settings, workspace.Settings{}))
 	if n == 0 {
-		ps.a.Ws.Toast = i18n.T("已经是默认设置")
+		ps.a.Say(i18n.T("已经是默认设置"))
 		return
 	}
 	ps.a.AskDanger(i18n.T("恢复默认设置？"), i18n.Tn("%d 项会回到默认（界面语言和缩放也会）；不能撤销，想留一份先导出。", n), i18n.T("恢复默认"), func() {
 		ps.a.W.Shared.Settings = workspace.Settings{}
 		ps.SettingsChanged()
-		ps.a.Ws.Toast = i18n.T("已恢复默认设置")
+		ps.a.Say(i18n.T("已恢复默认设置"))
 	})
 }
 

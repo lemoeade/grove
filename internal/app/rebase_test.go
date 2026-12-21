@@ -65,8 +65,8 @@ func TestRebasePlan(t *testing.T) {
 	}
 
 	a.Ops().SetRebaseAction(p, 0, docs.RebaseSquash)
-	if p.Steps[0].Action != docs.RebasePick || a.Ws.Toast != "前面没有能并入的提交" {
-		t.Errorf("第一条 squash：%v，toast %q", p.Steps[0].Action, a.Ws.Toast)
+	if p.Steps[0].Action != docs.RebasePick || a.Ws.saying.Text != "前面没有能并入的提交" {
+		t.Errorf("第一条 squash：%v，toast %q", p.Steps[0].Action, a.Ws.saying.Text)
 	}
 	a.Ops().SetRebaseAction(p, 1, docs.RebaseSquash)
 	if got := p.Steps[1].Msg; got != "c1\n\nc2" {
@@ -114,8 +114,8 @@ func TestRebasePlan(t *testing.T) {
 	}
 	d.Rebase.Stopped = true
 	a.Ops().OpenRebase(r, c2)
-	if len(d.Rebase.Steps) != 4 || a.Ws.Toast != "这个仓库的变基还没结束" {
-		t.Errorf("停着的不换：%d 步，toast %q", len(d.Rebase.Steps), a.Ws.Toast)
+	if len(d.Rebase.Steps) != 4 || a.Ws.saying.Text != "这个仓库的变基还没结束" {
+		t.Errorf("停着的不换：%d 步，toast %q", len(d.Rebase.Steps), a.Ws.saying.Text)
 	}
 	d.Rebase.Stopped = false
 
@@ -251,8 +251,8 @@ func TestRebaseRun(t *testing.T) {
 	}
 	files := p.Files
 	wait("变基", func() bool { return idle(r)() && !p.Running })
-	if a.Ws.Toast != "变基完成：6 个提交 → 3 个" || a.Win().Alerting() != nil {
-		t.Fatalf("toast %q，alert %q %q\n%s", a.Ws.Toast, a.Win().AlertShown().Title, a.Win().AlertShown().Msg, a.W.Output[len(a.W.Output)-1].Text)
+	if a.Ws.saying.Text != "变基完成：6 个提交 → 3 个" || a.Win().Alerting() != nil {
+		t.Fatalf("toast %q，alert %q %q\n%s", a.Ws.saying.Text, a.Win().AlertShown().Title, a.Win().AlertShown().Msg, a.W.Output[len(a.W.Output)-1].Text)
 	}
 	if a.Ed().GroupOf(d) != nil || rebaseOf(r).plan != nil || len(p.Files) != 0 {
 		t.Error("做完向导还开着 / 计划还挂着")
@@ -293,8 +293,8 @@ func TestRebaseEditStops(t *testing.T) {
 	a.Ops().StartRebase(d)
 	a.Win().Accept()
 	wait("停在 edit", func() bool { return idle(r)() && !p.Running && r.Extra.Ongoing == git.Rebasing })
-	if !p.Stopped || p.Ended || p.Reason != "停在 edit 这一步" || a.Win().Alerting() != nil || a.Ws.Toast != "变基停下了：停在 edit 这一步" {
-		t.Fatalf("停下：stopped %v reason %q alert %v toast %q", p.Stopped, p.Reason, a.Win().Alerting() != nil, a.Ws.Toast)
+	if !p.Stopped || p.Ended || p.Reason != "停在 edit 这一步" || a.Win().Alerting() != nil || a.Ws.saying.Text != "变基停下了：停在 edit 这一步" {
+		t.Fatalf("停下：stopped %v reason %q alert %v toast %q", p.Stopped, p.Reason, a.Win().Alerting() != nil, a.Ws.saying.Text)
 	}
 	if a.Ed().GroupOf(d) == nil || rebaseOf(r).plan != p || len(p.Files) != 2 || RebaseProblem(p) != "这次变基已经开始了" {
 		t.Fatalf("停下后向导 / 计划：%d 个文件", len(p.Files))
@@ -375,8 +375,8 @@ func TestRebaseHeadMoved(t *testing.T) {
 
 	r.Ops.Queue = append(r.Ops.Queue, &Op{Label: "排着的"})
 	a.Ops().StartRebase(d)
-	if a.Win().Confirming() != nil || a.Ws.Toast != "等仓库里的 git 命令跑完再变基" {
-		t.Fatalf("有排着的命令还问了：%+v，toast %q", a.Win().Confirming(), a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text != "等仓库里的 git 命令跑完再变基" {
+		t.Fatalf("有排着的命令还问了：%+v，toast %q", a.Win().Confirming(), a.Ws.saying.Text)
 	}
 	r.Ops.Queue = nil
 

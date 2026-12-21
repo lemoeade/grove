@@ -208,17 +208,17 @@ func TestWindowsOpenFocus(t *testing.T) {
 	h.idle()
 
 	// 已经开着的：叫到前面、在那个窗口里说一声
-	if o := h.w.Open(ws[0], b); o != a || len(h.w.Apps) != 2 || h.w.Focused() != a || a.Ws.Toast != "已经开着工作区 甲" {
-		t.Fatalf("再开甲：%v focused=%v toast=%q", winPaths(h.w), h.w.Focused().Ws.WsPath, a.Ws.Toast)
+	if o := h.w.Open(ws[0], b); o != a || len(h.w.Apps) != 2 || h.w.Focused() != a || a.Ws.saying.Text != "已经开着工作区 甲" {
+		t.Fatalf("再开甲：%v focused=%v toast=%q", winPaths(h.w), h.w.Focused().Ws.WsPath, a.Ws.saying.Text)
 	}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	b.Space().openNewWindow(ws[0]) // 在新窗口中打开…
-	if len(h.w.Apps) != 2 || h.w.Focused() != a || a.Ws.Toast != "已经开着工作区 甲" {
-		t.Errorf("新窗口里再开甲：%v toast=%q", winPaths(h.w), a.Ws.Toast)
+	if len(h.w.Apps) != 2 || h.w.Focused() != a || a.Ws.saying.Text != "已经开着工作区 甲" {
+		t.Errorf("新窗口里再开甲：%v toast=%q", winPaths(h.w), a.Ws.saying.Text)
 	}
 	a.Space().OpenWorkspace(ws[1]) // 换工作区、最近的工作区：换到别的窗口开着的也是叫过去，这个窗口不换
-	if a.Ws.WsPath != ws[0] || a.Ws.Quit.Leave != nil || h.w.Focused() != b || b.Ws.Toast != "已经开着工作区 乙" || len(h.w.Apps) != 2 {
-		t.Errorf("在甲里换到乙：甲=%s leave=%+v toast=%q", a.Ws.WsPath, a.Ws.Quit.Leave, b.Ws.Toast)
+	if a.Ws.WsPath != ws[0] || a.Ws.Quit.Leave != nil || h.w.Focused() != b || b.Ws.saying.Text != "已经开着工作区 乙" || len(h.w.Apps) != 2 {
+		t.Errorf("在甲里换到乙：甲=%s leave=%+v toast=%q", a.Ws.WsPath, a.Ws.Quit.Leave, b.Ws.saying.Text)
 	}
 
 	// 新建窗口：空工作区，可以开好几个
@@ -410,8 +410,8 @@ func TestWindowsRestore(t *testing.T) {
 	h.quit()
 	h = newWinHarness(t, dir)
 	h.w.Restore("")
-	if len(h.w.Apps) != 1 || h.w.Apps[0].Ws.WsPath != "" || h.w.Apps[0].Ws.Toast != "最近的工作区都打不开了" {
-		t.Errorf("都打不开：%v toast=%q", winPaths(h.w), h.w.Apps[0].Ws.Toast)
+	if len(h.w.Apps) != 1 || h.w.Apps[0].Ws.WsPath != "" || h.w.Apps[0].Ws.saying.Text != "最近的工作区都打不开了" {
+		t.Errorf("都打不开：%v toast=%q", winPaths(h.w), h.w.Apps[0].Ws.saying.Text)
 	}
 }
 
@@ -649,8 +649,8 @@ func TestWindowsRouting(t *testing.T) {
 		t.Fatalf("交进来丙：%v", winPaths(h.w))
 	}
 	h.w.Route([]string{ws[0]})
-	if len(h.w.Apps) != 3 || h.w.Focused() != a || a.Ws.Toast != "已经开着工作区 甲" {
-		t.Errorf("交进来开着的甲：%v toast=%q", winPaths(h.w), a.Ws.Toast)
+	if len(h.w.Apps) != 3 || h.w.Focused() != a || a.Ws.saying.Text != "已经开着工作区 甲" {
+		t.Errorf("交进来开着的甲：%v toast=%q", winPaths(h.w), a.Ws.saying.Text)
 	}
 	h.idle()
 	h.w.Focus(c)

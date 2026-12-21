@@ -139,7 +139,7 @@ func (em EdMod) autoWrite(d *docs.Doc, tidy bool) bool {
 	}
 	if err := em.a.Hist().diskWrite(d, d.Write); err != nil {
 		if ue := (*docs.UnencodableError)(nil); errors.As(err, &ue) { // 不弹问话：⌘S 时再问要不要转成 UTF-8
-			em.a.Ws.Toast = i18n.Tf("%s 没自动保存：%v", d.Title, err)
+			em.a.SayFailed(i18n.Tf("%s 没自动保存：%v", d.Title, err))
 			return false
 		}
 		em.a.Fail(i18n.T("自动保存失败"), err)

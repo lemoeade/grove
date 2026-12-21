@@ -82,8 +82,8 @@ func TestEditorGroups(t *testing.T) {
 	}
 	// 只有一个标签：分不出来
 	a.Ed().SplitEditor(false)
-	if len(a.Ed().Groups()) != 2 || a.Ws.Toast != "这一组只有一个标签，分不出新的一组" {
-		t.Fatalf("一个标签也分了：%q %q", groupTitles(a), a.Ws.Toast)
+	if len(a.Ed().Groups()) != 2 || a.Ws.saying.Text != "这一组只有一个标签，分不出新的一组" {
+		t.Fatalf("一个标签也分了：%q %q", groupTitles(a), a.Ws.saying.Text)
 	}
 
 	// 在左边那组开 u.txt（键盘先回左边），⌥⌘\ 搬到它下面：左边上下两组 + 右边一组
@@ -94,7 +94,7 @@ func TestEditorGroups(t *testing.T) {
 	u := a.Ed().OpenFile(r, "u.txt", true)
 	a.Ws.Editor.Grp.H = 2*MinGroupH - 1
 	a.Ed().SplitEditor(false)
-	if a.Ws.Toast != "这一组太小，分不开了" || len(a.Ed().Groups()) != 2 {
+	if a.Ws.saying.Text != "这一组太小，分不开了" || len(a.Ed().Groups()) != 2 {
 		t.Fatalf("太小也分了：%q", groupTitles(a))
 	}
 	a.Ws.Editor.Grp.H = 600
@@ -313,11 +313,11 @@ func TestOpenSide(t *testing.T) {
 	}
 	// 左组只剩它一个：只提示
 	a.Ed().FocusGroup(left)
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Ed().OpenFileSide(r, "b.txt")
 	if got := groupTitles(a); len(got) != 2 || !slices.Equal(got[0], []string{"b.txt"}) || a.Ws.Editor.Grp != left || a.Ed().CurrentDoc() != b ||
-		a.Ws.Toast != "这一组只有一个标签，分不出新的一组" {
-		t.Fatalf("只有一个标签：%q %q", got, a.Ws.Toast)
+		a.Ws.saying.Text != "这一组只有一个标签，分不出新的一组" {
+		t.Fatalf("只有一个标签：%q %q", got, a.Ws.saying.Text)
 	}
 	// 开在右组的：跳过去选中它
 	a.Ed().OpenFileSide(r, "a.txt")
@@ -328,10 +328,10 @@ func TestOpenSide(t *testing.T) {
 	// 一组、太小：提示，开在这组
 	a.Ed().MergeGroups()
 	a.Ws.Editor.Grp.W = 2*MinGroupW - 1
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	c := a.Ed().OpenFileSide(r, "c.txt")
-	if a.Ed().Split() || a.Ed().CurrentDoc() != c || !c.Pinned || a.Ws.Toast != "这一组太小，分不开了" {
-		t.Fatalf("太小：%q %q", groupTitles(a), a.Ws.Toast)
+	if a.Ed().Split() || a.Ed().CurrentDoc() != c || !c.Pinned || a.Ws.saying.Text != "这一组太小，分不开了" {
+		t.Fatalf("太小：%q %q", groupTitles(a), a.Ws.saying.Text)
 	}
 
 	// 多选两个：都进新分出的右组，最后一个当前
@@ -428,8 +428,8 @@ func TestCloseOthersAndViewMarksCap(t *testing.T) {
 	// 标记 da 为已修改，CloseAllEditors 应关掉所有组里未修改的（dc），留着 da 并提示
 	da.Buf.Set("modified\n")
 	a.Ed().CloseAllEditors()
-	if len(a.Ed().AllDocs()) != 1 || a.Ed().AllDocs()[0] != da || a.Ws.Toast == "" {
-		t.Fatalf("CloseAllEditors 结果不对：docs=%v toast=%q", a.Ed().AllDocs(), a.Ws.Toast)
+	if len(a.Ed().AllDocs()) != 1 || a.Ed().AllDocs()[0] != da || a.Ws.saying.Text == "" {
+		t.Fatalf("CloseAllEditors 结果不对：docs=%v toast=%q", a.Ed().AllDocs(), a.Ws.saying.Text)
 	}
 }
 

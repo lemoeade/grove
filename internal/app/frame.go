@@ -130,15 +130,5 @@ func (a *App) RevealDoc(d *docs.Doc) {
 	a.Tree().Reveal(r, d.Rel)
 }
 
-// ShowToast 在下一帧显示一句 toast（复制了、跳不到…）；后说的盖掉先说的。
-func (a *App) ShowToast(msg string) { a.Ws.Toast = msg }
-
-// TakeToast 拿走等着显示的 toast（界面每帧拿一次，没有是 ""）。
-func (a *App) TakeToast() string {
-	m := a.Ws.Toast
-	a.Ws.Toast = ""
-	return m
-}
-
 // NoteSize 记下编辑器组 g 这一帧画出来的大小（能不能再分看它，见 CanSplit）。
 func (g *Group) NoteSize(w, h float32) { g.W, g.H = w, h }

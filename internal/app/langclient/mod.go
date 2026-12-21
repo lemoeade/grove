@@ -54,8 +54,10 @@ type Process interface {
 
 // Notices 是说给用户的：提示、输出栏、访达。
 type Notices interface {
-	Toast(s string)
-	ToastMore(s string) // 接在刚弹的提示后面
+	Say(s string)       // 做成了、开始了；四种的分法见 app/feedback.go
+	SayNot(s string)    // 什么都没做，也没出错
+	SayFailed(s string) // 试了没做成
+	SayMore(s string)   // 接在刚弹的提示后面
 	Log(r *repo.Repo, title, text string, failed bool)
 	ShowOutput()
 	ShowPath(path string) error

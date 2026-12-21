@@ -315,7 +315,7 @@ func (tm TermMod) initTerms(r *Repo) {
 		}
 		TermsOf(r).Sel = s.Active
 		if len(gone) > 0 {
-			tm.a.Ws.Toast = i18n.Tf("终端配置“%s”没有了，用默认的 shell", gone[0])
+			tm.a.Say(i18n.Tf("终端配置“%s”没有了，用默认的 shell", gone[0]))
 		}
 	} else {
 		tm.addTermTab(r, 0, "", "")
@@ -682,7 +682,7 @@ func (tm TermMod) SplitPane(r *Repo, tab *TermTab, p *TermPane, row bool) {
 		return
 	}
 	if tab.PaneCount() >= MaxPanes {
-		tm.a.Ws.Toast = i18n.Tf("一个终端标签最多分 %d 格", MaxPanes)
+		tm.a.SayNot(i18n.Tf("一个终端标签最多分 %d 格", MaxPanes))
 		return
 	}
 	q := tm.newPane(r, tm.liveDir(p))
@@ -967,7 +967,7 @@ func (tm TermMod) ClearTerm() {
 	case p.conn != nil:
 		p.conn.Clear()
 	case !p.Term.ClearScreen():
-		tm.a.Ws.Toast = i18n.T("全屏程序里不清屏")
+		tm.a.SayNot(i18n.T("全屏程序里不清屏"))
 	}
 }
 
@@ -1050,7 +1050,7 @@ func (tm TermMod) termInput(r *Repo, line string, enter, newTab bool) {
 	}
 	t := p.Term
 	if t == nil {
-		tm.a.Ws.Toast = i18n.T("终端启动失败")
+		tm.a.SayFailed(i18n.T("终端启动失败"))
 		return
 	}
 	if !fresh {

@@ -175,7 +175,7 @@ func TestUnsafeLinksNotOpened(t *testing.T) {
 		{"https://example.org/a\x00foo", "不打开这个链接："},
 	}
 	for _, tc := range blocked {
-		a.Ws.Toast = ""
+		a.Ws.saying = Saying{}
 		if !a.MD().TerminalLink(r.Root, tc.link) {
 			t.Errorf("TerminalLink(%q) 返回 false，会落回 mygo 未过滤 OpenURL", tc.link)
 		}
@@ -183,13 +183,13 @@ func TestUnsafeLinksNotOpened(t *testing.T) {
 			t.Errorf("TerminalLink(%q) 不应调用 Host.OpenURL，实际打开 %v", tc.link, opened)
 			opened = nil
 		}
-		if !strings.Contains(a.Ws.Toast, tc.wantToast) {
-			t.Errorf("TerminalLink(%q) Toast=%q，应包含 %q", tc.link, a.Ws.Toast, tc.wantToast)
+		if !strings.Contains(a.Ws.saying.Text, tc.wantToast) {
+			t.Errorf("TerminalLink(%q) Toast=%q，应包含 %q", tc.link, a.Ws.saying.Text, tc.wantToast)
 		}
 	}
 
 	// 找不到的普通路径也必须返回 true，不触发系统打开
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	if !a.MD().TerminalLink(r.Root, "no-such-path.go:10") {
 		t.Fatal("找不到的路径 TerminalLink 必须返回 true")
 	}
@@ -223,7 +223,7 @@ func TestUnsafeLinksNotOpened(t *testing.T) {
 		for _, h := range []string{host, strings.ToUpper(host), strings.TrimSuffix(host, ".local") + ".local"} {
 			a.MD().TerminalLink(r.Root, "a.txt") // 先切到别的标签，看主机名链接确实切回 index.md
 			if !a.MD().TerminalLink(r.Root, "file://"+h+filepath.Join(r.Root, "index.md")) || a.Ed().CurrentDoc() == nil || a.Ed().CurrentDoc().Rel != "index.md" {
-				t.Fatalf("file://%s 本机主机名打开失败：%+v toast=%q", h, a.Ed().CurrentDoc(), a.Ws.Toast)
+				t.Fatalf("file://%s 本机主机名打开失败：%+v toast=%q", h, a.Ed().CurrentDoc(), a.Ws.saying.Text)
 			}
 		}
 	}
@@ -241,17 +241,17 @@ func TestUnsafeLinksNotOpened(t *testing.T) {
 	idx := a.Ed().OpenFile(r, "index.md", true)
 	wait("读 index.md", func() bool { return !idx.Loading && idx.Buf != nil })
 
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.MD().MarkdownLink(idx, "file://"+filepath.Join(r.Root, "100%25.md"))
 	cur := a.Ed().CurrentDoc()
 	if cur == nil || cur.Rel != "100%.md" || !cur.Preview {
-		t.Fatalf("file:///.../100%%25.md 应打开 100%%.md 预览，实际 doc=%+v toast=%q", cur, a.Ws.Toast)
+		t.Fatalf("file:///.../100%%25.md 应打开 100%%.md 预览，实际 doc=%+v toast=%q", cur, a.Ws.saying.Text)
 	}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.MD().MarkdownLink(idx, "file://"+filepath.Join(r.Root, "100%2520.md"))
 	cur = a.Ed().CurrentDoc()
 	if cur == nil || cur.Rel != "100%20.md" || !cur.Preview {
-		t.Fatalf("file:///.../100%%2520.md 不应二次解码，实际 doc=%+v toast=%q", cur, a.Ws.Toast)
+		t.Fatalf("file:///.../100%%2520.md 不应二次解码，实际 doc=%+v toast=%q", cur, a.Ws.saying.Text)
 	}
 
 	// 链接指着文件自己（README.md#用法）：就在点的那个预览里滚过去，旁边的预览不把源文件的编辑器翻成预览

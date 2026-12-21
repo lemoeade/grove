@@ -272,7 +272,7 @@ func TestWorktreeOps(t *testing.T) {
 
 	// 没有失效的：不问；删掉目录后清理（先列出来、问过再清）
 	a.Wt().PruneWorktrees(r)
-	wait("没有失效的", func() bool { return a.Ws.Toast == "没有失效的工作树" })
+	wait("没有失效的", func() bool { return a.Ws.saying.Text == "没有失效的工作树" })
 	if err := os.RemoveAll(freeDir); err != nil {
 		t.Fatal(err)
 	}
@@ -424,8 +424,8 @@ func TestSwitchRefusedElsewhere(t *testing.T) {
 		t.Fatalf("分支：%+v", r.Branches)
 	}
 	a.Ops().SwitchBranch(r, r.Branches[i])
-	if a.Ws.Toast != "feat 已在 proj-feat 检出" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 || a.Win().Confirming() != nil {
-		t.Errorf("toast %q busy %q", a.Ws.Toast, r.Ops.Busy)
+	if a.Ws.saying.Text != "feat 已在 proj-feat 检出" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 || a.Win().Confirming() != nil {
+		t.Errorf("toast %q busy %q", a.Ws.saying.Text, r.Ops.Busy)
 	}
 	if got := testutil.GitOut(t, m.Root, "branch", "--show-current"); got != "main" {
 		t.Errorf("当前分支 %q", got)

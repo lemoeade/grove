@@ -107,10 +107,10 @@ func TestReviewWorktreeUncommitted(t *testing.T) {
 	if cur() != "new-feat.txt" {
 		t.Fatalf("展开了 fix 之后下一个是 %q", cur())
 	}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Exec("diff.nextFile")
-	if cur() != "new-feat.txt" || a.Ws.Toast != "已经是最后一个文件" {
-		t.Errorf("到头了：%q toast=%q", cur(), a.Ws.Toast)
+	if cur() != "new-feat.txt" || a.Ws.saying.Text != "已经是最后一个文件" {
+		t.Errorf("到头了：%q toast=%q", cur(), a.Ws.saying.Text)
 	}
 	// 全收起来，往回也能走
 	a.Git().ToggleWorktree(r, tree("fix"))
@@ -175,10 +175,10 @@ func TestStepFileRangeAndUnread(t *testing.T) {
 	a.Ed().OpenDiff(r, git.Change{Kind: git.InCommit, Commit: two, Parent: base, Path: "a.txt", Code: 'A'}, false)
 	a.Exec("diff.nextFile")
 	wait("读完再走", func() bool { return cur() == "b.txt" })
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Exec("diff.nextFile")
-	if cur() != "b.txt" || a.Ws.Toast != "已经是最后一个文件" {
-		t.Errorf("这次提交只有两个文件：%q %q", cur(), a.Ws.Toast)
+	if cur() != "b.txt" || a.Ws.saying.Text != "已经是最后一个文件" {
+		t.Errorf("这次提交只有两个文件：%q %q", cur(), a.Ws.saying.Text)
 	}
 }
 

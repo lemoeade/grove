@@ -183,7 +183,7 @@ func HasLinked(rows []TreeRow) bool {
 
 // linkedToast 是对链接目录里面的行做了写磁盘的事（重命名、删掉、创建副本…）时说的。
 func (tr TreeMod) linkedToast() {
-	tr.a.Ws.Toast = i18n.T("链接目录里面的只能打开、复制路径、在访达中显示")
+	tr.a.SayNot(i18n.T("链接目录里面的只能打开、复制路径、在访达中显示"))
 }
 
 // FullPath 是这一行在磁盘上的路径（仓库行是仓库根）。

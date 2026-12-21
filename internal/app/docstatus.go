@@ -71,10 +71,10 @@ func (rm ReposMod) ConvertIndent(d *docs.Doc, toTabs bool) {
 	}
 	switch {
 	case n == 0:
-		rm.a.Ws.Toast = i18n.T("没有要转的缩进")
+		rm.a.SayNot(i18n.T("没有要转的缩进"))
 	case toTabs:
-		rm.a.Ws.Toast = i18n.Tn("%d 行的缩进转成了 Tab", n)
+		rm.a.Say(i18n.Tn("%d 行的缩进转成了 Tab", n))
 	default:
-		rm.a.Ws.Toast = i18n.Tn("%d 行的缩进转成了空格", n)
+		rm.a.Say(i18n.Tn("%d 行的缩进转成了空格", n))
 	}
 }

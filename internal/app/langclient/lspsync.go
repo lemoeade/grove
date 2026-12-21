@@ -615,7 +615,7 @@ func (lm Mod) OpenLocked(abs string, j docs.Jump) {
 	if d.Root == "" && !slices.Contains(before, d) {
 		d.Locked = true
 		d.SetReadOnly(true)
-		lm.h.Toast(i18n.Tf("%s 不在工作区的仓库里，只读打开", files.Tilde(abs)))
+		lm.h.Say(i18n.Tf("%s 不在工作区的仓库里，只读打开", files.Tilde(abs)))
 	}
 	lm.h.JumpIn(d, j)
 }

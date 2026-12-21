@@ -216,7 +216,7 @@ func (lm Mod) Format(d *docs.Doc) {
 	st.saveNext = false
 	lm.formatDoc(d, func(res formatOutcome, msg string) {
 		if msg != "" {
-			lm.h.Toast(msg)
+			lm.h.Say(msg)
 		}
 		if res == formatSame || res == formatApplied {
 			st.Warned, msg = false, ""
@@ -232,7 +232,7 @@ func (lm Mod) writeFormatted(d *docs.Doc, note string, done func(error)) {
 	lm.h.ConfirmWrite(d, func() {
 		err := lm.h.WriteDoc(d, true)
 		if err == nil && note != "" {
-			lm.h.Toast(i18n.Tf("已保存 %s · %s", d.Title, note))
+			lm.h.Say(i18n.Tf("已保存 %s · %s", d.Title, note))
 		}
 		if done != nil {
 			done(err)

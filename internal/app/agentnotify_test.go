@@ -267,25 +267,25 @@ func TestAgentNotice(t *testing.T) {
 // 系统没让发通知：说一次在哪里打开，之后不再说；没有通知可用的（没打包）不说。
 func TestAgentNoticeDenied(t *testing.T) {
 	g := newAgentRig(t)
-	g.a.Ws.Toast = ""
+	g.a.Ws.saying = Saying{}
 	g.n.err = errors.ErrUnsupported
 	g.work(g.panes[0], time.Minute)
 	g.wait("没有通知可用", func() bool { n, _ := g.n.count(); return n == 1 })
 	g.wait("回调跑完", func() bool { return true })
-	if g.a.Ws.Toast != "" {
-		t.Errorf("没打包时不该说：%q", g.a.Ws.Toast)
+	if g.a.Ws.saying.Text != "" {
+		t.Errorf("没打包时不该说：%q", g.a.Ws.saying.Text)
 	}
 	g.n.Lock()
 	g.n.err = mygo.ErrNotificationsDenied
 	g.n.Unlock()
 	g.work(g.panes[1], time.Minute)
-	g.wait("说一次", func() bool { return strings.Contains(g.a.Ws.Toast, "系统设置 → 通知") })
-	g.a.Ws.Toast = ""
+	g.wait("说一次", func() bool { return strings.Contains(g.a.Ws.saying.Text, "系统设置 → 通知") })
+	g.a.Ws.saying = Saying{}
 	g.work(g.panes[2], time.Minute)
 	g.wait("第三条", func() bool { n, _ := g.n.count(); return n == 3 })
 	g.wait("回调跑完", func() bool { return true })
-	if g.a.Ws.Toast != "" {
-		t.Errorf("说了两次：%q", g.a.Ws.Toast)
+	if g.a.Ws.saying.Text != "" {
+		t.Errorf("说了两次：%q", g.a.Ws.saying.Text)
 	}
 }
 

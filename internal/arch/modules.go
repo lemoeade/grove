@@ -99,7 +99,7 @@ func moduleOfFacade(nt *types.Named) *AppModule {
 // CoreFiles 是 internal/app 里不属于任何模块的文件——拼装层：命令表和 Exec、确认、帧的几个阶段、菜单栏、进程级的状态，
 // 和几个模块共用、不认 App 的小工具。app 里每个文件不是某个模块的就得列在这里（TestAppFiles）：新文件放哪是加的时候定的，
 // 落在拼装层的代码模块的规矩管不到，不能是漏登记落进来的。
-var CoreFiles = []string{"app.go", "menu.go", "frame.go", "commands.go", "bind.go", "datadrop.go", "splittree.go", "process.go", "procstate.go",
+var CoreFiles = []string{"app.go", "feedback.go", "menu.go", "frame.go", "commands.go", "bind.go", "datadrop.go", "splittree.go", "process.go", "procstate.go",
 	"paletteitem.go", "rowcache.go", "debounce.go", "memtrim.go", "probhost.go", "langhost.go", "probcommands.go", "lspcommands.go",
 	"filelog.go", "windowstate.go"}
 

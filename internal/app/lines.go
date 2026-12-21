@@ -96,11 +96,11 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	}
 	to, ok := git.ReplaceLines(base, other, linesEdits(d.DiffModel.Hunks(), sel, toOld)...)
 	if !ok {
-		om.a.Ws.Toast = errHunkStale().Error()
+		om.a.SayNot(errHunkStale().Error())
 		return "", 0
 	}
 	if patch = git.Patch(d.Change.Path, base, to); patch == "" {
-		om.a.Ws.Toast = i18n.T("选中的行里没有改动")
+		om.a.SayNot(i18n.T("选中的行里没有改动"))
 	}
 	return patch, sel.End - sel.Start + 1
 }

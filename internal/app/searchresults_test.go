@@ -294,8 +294,8 @@ func TestUndoReplaceOnDisk(t *testing.T) {
 	if got := where(s); got != "dirty.go:0:0 dirty.go:1:0 disk.txt:0:2 disk.txt:1:2 ja.txt:0:10 t.txt:0:0" {
 		t.Errorf("撤销后的结果 %s", got)
 	}
-	if s.CanUndoReplace() || a.Ws.Toast != "撤销了替换，写回 3 个文件" {
-		t.Errorf("撤销后：能撤销 %v，提示 %q", s.CanUndoReplace(), a.Ws.Toast)
+	if s.CanUndoReplace() || a.Ws.saying.Text != "撤销了替换，写回 3 个文件" {
+		t.Errorf("撤销后：能撤销 %v，提示 %q", s.CanUndoReplace(), a.Ws.saying.Text)
 	}
 	if clean.Buf.String() != "bar bar\n" || dirty.Buf.String() != "bar 1\nbar 2\nfoo 3\n" {
 		t.Errorf("开着的也动了：%q %q", clean.Buf.String(), dirty.Buf.String())
@@ -333,8 +333,8 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	if read("a.txt") != "foo\n" || read("b.txt") != "bar!\n" || read("c.txt") != "bar\n" || c.Buf.String() != "bar?\n" {
 		t.Errorf("a %q b %q c %q / %q", read("a.txt"), read("b.txt"), read("c.txt"), c.Buf.String())
 	}
-	if a.Ws.Toast != "撤销了替换，写回 1 个文件；2 个文件替换之后改过了，没动（见输出栏）" {
-		t.Errorf("提示 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "撤销了替换，写回 1 个文件；2 个文件替换之后改过了，没动（见输出栏）" {
+		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
 	if e, ok := lastLog(a, "撤销替换：写回 1 个文件"); !ok || e.Text != "a.txt：写回了\nb.txt：替换之后改过了，没动\nc.txt：在编辑器里改了还没保存，没动" {
 		t.Errorf("输出栏 %q", e.Text)
@@ -384,8 +384,8 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	r.Write("a.txt", "改了\n")
 	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次替换？")
-	if a.Ws.Toast != "这 1 个文件替换之后都改过了，没动（见输出栏）" || read("a.txt") != "改了\n" {
-		t.Errorf("全改过了：%q %q", a.Ws.Toast, read("a.txt"))
+	if a.Ws.saying.Text != "这 1 个文件替换之后都改过了，没动（见输出栏）" || read("a.txt") != "改了\n" {
+		t.Errorf("全改过了：%q %q", a.Ws.saying.Text, read("a.txt"))
 	}
 
 	// 问着的时候又替换了一次：不撤销
@@ -400,8 +400,8 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	a.Search().ReplaceFile(0)
 	waitReplace(wait, a)
 	fn()
-	if a.Ws.Toast != "问的时候又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
-		t.Errorf("又替换了一次：%q d %q", a.Ws.Toast, read("d.txt"))
+	if a.Ws.saying.Text != "问的时候又替换或重构了一次，没有撤销" || read("d.txt") != "bar\n" {
+		t.Errorf("又替换了一次：%q d %q", a.Ws.saying.Text, read("d.txt"))
 	}
 
 	// 只改了缓冲区：清掉，不能撤销上一次的
@@ -428,8 +428,8 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	r.Write("h.txt", "xx foo\n")
 	a.Search().ReplaceFile(0)
 	waitReplace(wait, a)
-	if !s.CanUndoReplace() || !strings.Contains(a.Ws.Toast, "变了") {
-		t.Errorf("没换成也清了：%v %q", s.CanUndoReplace(), a.Ws.Toast)
+	if !s.CanUndoReplace() || !strings.Contains(a.Ws.saying.Text, "变了") {
+		t.Errorf("没换成也清了：%v %q", s.CanUndoReplace(), a.Ws.saying.Text)
 	}
 
 	// 原文件合计超过 20 MB：不记，报告里说
@@ -437,8 +437,8 @@ func TestUndoReplaceSkipsChanged(t *testing.T) {
 	searchFor(t, a, wait, search.Query{Text: "foo", Include: "big.txt", Big: true})
 	a.Search().ReplaceFile(0)
 	waitReplace(wait, a)
-	if s.CanUndoReplace() || !strings.HasSuffix(a.Ws.Toast, "；这次太大（原文件合计超过 20 MB），不能撤销") {
-		t.Errorf("太大：%v %q", s.CanUndoReplace(), a.Ws.Toast)
+	if s.CanUndoReplace() || !strings.HasSuffix(a.Ws.saying.Text, "；这次太大（原文件合计超过 20 MB），不能撤销") {
+		t.Errorf("太大：%v %q", s.CanUndoReplace(), a.Ws.saying.Text)
 	}
 }
 

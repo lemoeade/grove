@@ -18,7 +18,7 @@ func (om OpsMod) Blocked(why string) bool {
 	if why == "" {
 		return false
 	}
-	om.a.Ws.Toast = why
+	om.a.SayNot(why)
 	return true
 }
 

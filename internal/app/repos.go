@@ -111,7 +111,7 @@ func (rm ReposMod) addRepoRoot(rd repoDir) error {
 	rm.a.Tree().rowsChanged()
 	rm.a.SelectRepo(at)
 	if plain {
-		rm.a.Ws.Toast = i18n.Tf("已添加 %s（不是 Git 仓库）", r.Name)
+		rm.a.Say(i18n.Tf("已添加 %s（不是 Git 仓库）", r.Name))
 	}
 	return nil
 }

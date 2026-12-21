@@ -135,7 +135,7 @@ func (gm GitMod) commitRefused(r *Repo, label, msg string, all bool) bool {
 	p := PanelOf(r)
 	switch {
 	case Committing(r):
-		gm.a.Ws.Toast = i18n.Tf("%s已经在队列里", label)
+		gm.a.SayNot(i18n.Tf("%s已经在队列里", label))
 	case msg == "":
 		gm.a.Fail(label, errors.New(i18n.T("先写一句提交信息")))
 	case p.Amend && r.Extra.Head == "":
@@ -147,9 +147,9 @@ func (gm GitMod) commitRefused(r *Repo, label, msg string, all bool) bool {
 		gm.a.Fail(label, humanErr(headMoved()))
 	// 前面排着的可能是暂存，刚跑完的暂存状态也还没读回来：等一下，不然把别的文件一起提交了
 	case all && (r.Running() != nil || len(r.Ops.Queue) > 0):
-		gm.a.Ws.Toast = i18n.T("有 git 命令在跑")
+		gm.a.SayNot(i18n.T("有 git 命令在跑"))
 	case all && r.Loading:
-		gm.a.Ws.Toast = i18n.T("正在读状态，稍后再提交")
+		gm.a.SayNot(i18n.T("正在读状态，稍后再提交"))
 	default:
 		return false
 	}
@@ -216,7 +216,7 @@ func (gm GitMod) refillCommit(r *Repo, msg string) {
 		return
 	}
 	gm.noteCommitMsg(msg)
-	gm.a.Ws.Toast = i18n.T("信息已复制到提交信息历史（↑）")
+	gm.a.Say(i18n.T("信息已复制到提交信息历史（↑）"))
 }
 
 // CommitWhy 是提交框里的提交按钮不能点的原因，能点是 ""。灰着时写在按钮左边和悬停提示里。

@@ -160,14 +160,14 @@ func (om OpsMod) opDone(r *Repo, o *Op, ask *askOwner, out string, err error, lo
 		if len(locks) > 0 {
 			om.a.Fail(i18n.T("取消后留下了锁文件"), humanErr(locksText(locks)))
 		} else {
-			om.a.Ws.Toast = i18n.Tf("已取消：%s", o.Label)
+			om.a.SayNot(i18n.Tf("已取消：%s", o.Label))
 		}
 	case err != nil:
 		om.a.Log(r, o.Cmd, logText(out, err), true)
 		om.a.Fail(i18n.Tf("%s失败", o.Label), err)
 	default:
 		om.a.Log(r, o.Cmd, logText(out, nil), false)
-		om.a.Ws.Toast = i18n.Tf("%s完成", o.Label)
+		om.a.Say(i18n.Tf("%s完成", o.Label))
 		if o.Then != nil {
 			o.Then(out)
 		}
@@ -312,7 +312,7 @@ func (om OpsMod) PullAll() {
 
 func (om OpsMod) runAll(label string, next func(r *Repo) (*Op, string)) {
 	if om.a.Ws.Net.Batch != nil {
-		om.a.Ws.Toast = i18n.Tf("正在全部%s（%d/%d）", om.a.Ws.Net.Batch.Label, om.a.Ws.Net.Batch.Done+1, om.a.Ws.Net.Batch.Total)
+		om.a.SayNot(i18n.Tf("正在全部%s（%d/%d）", om.a.Ws.Net.Batch.Label, om.a.Ws.Net.Batch.Done+1, om.a.Ws.Net.Batch.Total))
 		return
 	}
 	repos := slices.DeleteFunc(slices.Clone(om.a.Ws.Repos), func(r *Repo) bool { return r.Plain }) // 普通文件夹没有远程
@@ -400,7 +400,7 @@ func (om OpsMod) batchEnd(b *Batch) {
 	if rest := b.Total - b.Done; rest > 0 {
 		msg += i18n.Tf("，没跑 %d 个", rest)
 	}
-	om.a.Ws.Toast = msg
+	om.a.Say(msg)
 	if len(b.Kept) > 0 {
 		om.a.Fail(i18n.Tf("全部%s：有仓库没提交的改动放回时有冲突", b.Label),
 			humanErr(i18n.Tf("%s：文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在各自的贮藏里（autostash），解决完可以删掉它。", i18n.List(b.Kept))))

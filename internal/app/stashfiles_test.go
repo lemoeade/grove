@@ -75,8 +75,8 @@ func TestStashApplyFiles(t *testing.T) {
 	if got := readFile(t, repo.Root, "b.txt"); got != "1\n" {
 		t.Errorf("b.txt 不该动：%q", got)
 	}
-	if a.Ws.Toast != "已应用 1 个文件" {
-		t.Errorf("Toast %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "已应用 1 个文件" {
+		t.Errorf("Toast %q", a.Ws.saying.Text)
 	}
 	if out := repo.Git("diff", "--cached", "--name-only"); strings.TrimSpace(out) != "" {
 		t.Errorf("暂存区不该动：%q", out)
@@ -102,8 +102,8 @@ func TestStashApplyFiles(t *testing.T) {
 	if readFile(t, repo.Root, "a.txt") != "a 改了\n" || readFile(t, repo.Root, "b.txt") != "b 改了\n" {
 		t.Errorf("两个都该回来：%q %q", readFile(t, repo.Root, "a.txt"), readFile(t, repo.Root, "b.txt"))
 	}
-	if a.Ws.Toast != "已应用 2 个文件" {
-		t.Errorf("Toast %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "已应用 2 个文件" {
+		t.Errorf("Toast %q", a.Ws.saying.Text)
 	}
 	// 不在选中里的行：只管它自己
 	a.Ws.Git.Chosen.Clear()

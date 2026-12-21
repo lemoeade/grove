@@ -83,13 +83,13 @@ func (lm Mod) OpenSnippetDir() {
 	}
 	if names, _ := filepath.Glob(filepath.Join(dir, "*.json")); len(names) == 0 {
 		if _, err := snippets.WriteBuiltins(dir); err != nil {
-			lm.h.Toast(i18n.Tf("建不了片段目录：%s", err.Error()))
+			lm.h.SayFailed(i18n.Tf("建不了片段目录：%s", err.Error()))
 			return
 		}
 		lm.ReloadSnippets()
 	}
 	if err := lm.h.ShowPath(dir); err != nil {
-		lm.h.Toast(i18n.Tf("打不开 %s：%s", dir, err.Error()))
+		lm.h.SayFailed(i18n.Tf("打不开 %s：%s", dir, err.Error()))
 	}
 }
 

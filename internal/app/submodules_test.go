@@ -59,21 +59,21 @@ func TestSubmodulePaths(t *testing.T) {
 	}
 	a.Win().Dismiss(a.Win().Alerting())
 
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Ops().SubmoduleWindow(r, "../../outside")
-	if a.Ws.WsPath != origWs || a.Ws.Toast == "" {
-		t.Fatalf("SubmoduleWindow 非法路径不应切工作区或开窗：ws=%q toast=%q", a.Ws.WsPath, a.Ws.Toast)
+	if a.Ws.WsPath != origWs || a.Ws.saying.Text == "" {
+		t.Fatalf("SubmoduleWindow 非法路径不应切工作区或开窗：ws=%q toast=%q", a.Ws.WsPath, a.Ws.saying.Text)
 	}
 
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Ops().InitSubmodule(r, ".git/evil")
-	if a.Win().Confirming() != nil || a.Ws.Toast == "" {
-		t.Fatalf("InitSubmodule 非法路径不应弹确认框：confirm=%v toast=%q", a.Win().Confirming(), a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text == "" {
+		t.Fatalf("InitSubmodule 非法路径不应弹确认框：confirm=%v toast=%q", a.Win().Confirming(), a.Ws.saying.Text)
 	}
 
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Ops().UpdateSubmodule(r, "../../outside")
-	if a.Win().Confirming() != nil || a.Ws.Toast == "" {
-		t.Fatalf("UpdateSubmodule 非法路径不应弹确认框：confirm=%v toast=%q", a.Win().Confirming(), a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text == "" {
+		t.Fatalf("UpdateSubmodule 非法路径不应弹确认框：confirm=%v toast=%q", a.Win().Confirming(), a.Ws.saying.Text)
 	}
 }

@@ -371,7 +371,7 @@ func (c *ctxMenus) hunkItems(m menu, d *docs.Doc, h text.DiffHunk) {
 	do := func(op func(*docs.Doc, text.DiffHunk)) func() {
 		return func() {
 			if d.DiffModel == nil || !slices.Contains(d.DiffModel.Hunks(), h) || hunkText(d, h) != was {
-				c.app.ShowToast(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试"))
+				c.app.SayNot(i18n.T("这一块已经和磁盘上的对不上了，等 diff 重读后再试"))
 				return
 			}
 			op(d, h)

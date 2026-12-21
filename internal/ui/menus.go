@@ -313,7 +313,7 @@ func (c *ctxMenus) remoteItems(m menu, r *app.Repo) {
 		}
 		m.Item(rm.Name + "  " + app.RedactURL(rm.URL)).Do(func() { // 显示的遮掉令牌，复制的是原样的
 			c.win.Proc.CopyText(rm.URL)
-			c.app.ShowToast(i18n.Tf("已复制 %s 的地址", rm.Name))
+			c.app.Say(i18n.Tf("已复制 %s 的地址", rm.Name))
 		})
 		m.Item(i18n.Tf("抓取 %s", rm.Name)).Do(func() {
 			c.ops.FetchRemote(r, rm.Name)

@@ -112,7 +112,7 @@ type mdPane struct {
 	ed    app.EdMod
 	md    app.MDMod
 	prefs app.PrefsMod
-	acts  failToastActs
+	acts  failSayActs
 	d     *docs.Doc // 预览所在的标签：链接、图片相对它的目录，跳转看它的 Anchor / AnchorLine
 	v     *mdView
 
@@ -135,7 +135,7 @@ type mdPane struct {
 }
 
 // markdownPreview 是 Markdown 的预览：铺满标签的一栏，照 VS Code 不限宽（大文件是虚拟列表），点链接见 App.MarkdownLink。
-func markdownPreview(win *app.Window, actApp failToastActs, actEd app.EdMod, actMD app.MDMod, actPrefs app.PrefsMod, d *docs.Doc) {
+func markdownPreview(win *app.Window, actApp failSayActs, actEd app.EdMod, actMD app.MDMod, actPrefs app.PrefsMod, d *docs.Doc) {
 	mdShown(win, actMD)
 	if !app.IsSidePreview(d) {
 		newMDPane(win, actApp, actEd, actMD, actPrefs, d, d).show()
@@ -198,7 +198,7 @@ func mdShown(win *app.Window, md app.MDMod) {
 	})
 }
 
-func newMDPane(win *app.Window, acts failToastActs, ed app.EdMod, md app.MDMod, prefs app.PrefsMod, d, src *docs.Doc) *mdPane {
+func newMDPane(win *app.Window, acts failSayActs, ed app.EdMod, md app.MDMod, prefs app.PrefsMod, d, src *docs.Doc) *mdPane {
 	m := &mdPane{
 		h: hook(), win: win, ed: ed, md: md, prefs: prefs, acts: acts, d: d, v: mdViewOf(d, src),
 		strings: mdStrings(), ink: newMDInk(theme()),
@@ -512,7 +512,7 @@ func (m *mdPane) seek() (again bool) {
 			d.HeadingFound()
 			v.tries = 0
 		case !ok:
-			m.acts.ShowToast(i18n.Tf("没有叫 #%s 的标题", d.Anchor))
+			m.acts.SayNot(i18n.Tf("没有叫 #%s 的标题", d.Anchor))
 			d.HeadingFound()
 			v.tries = 0
 			m.h.changed()

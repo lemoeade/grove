@@ -128,8 +128,8 @@ func TestOpsOnTempRepo(t *testing.T) {
 	}
 	a.Ops().Dequeue(r, 0) // 移出队列：不跑，输出里记一笔
 	wait("暂存全部", func() bool { return idle(r)() && r.Status.Staged == 2 })
-	if a.Ws.Toast != "暂存全部完成" || len(a.W.Output) != 2 || a.W.Output[0].Text != "已移出队列：贮藏" || a.W.Output[1].Title != "$ git add -A" {
-		t.Fatalf("toast %q 输出 %+v", a.Ws.Toast, a.W.Output)
+	if a.Ws.saying.Text != "暂存全部完成" || len(a.W.Output) != 2 || a.W.Output[0].Text != "已移出队列：贮藏" || a.W.Output[1].Title != "$ git add -A" {
+		t.Fatalf("toast %q 输出 %+v", a.Ws.saying.Text, a.W.Output)
 	}
 
 	a.Git().Commit(r)
@@ -215,8 +215,8 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 	a.Ed().SelectDoc(0)
 	a.Exec("file.save")
 	wait("保存后刷新", idle(r))
-	if d2.Modified() || a.Ws.Toast != "已保存 a.txt" {
-		t.Fatalf("保存后 modified=%v toast=%q", d2.Modified(), a.Ws.Toast)
+	if d2.Modified() || a.Ws.saying.Text != "已保存 a.txt" {
+		t.Fatalf("保存后 modified=%v toast=%q", d2.Modified(), a.Ws.saying.Text)
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "a.txt")); !strings.HasPrefix(string(data), "新的一行\n") {
 		t.Fatal("没写进磁盘")
@@ -225,8 +225,8 @@ func TestTabsPreviewSaveReopen(t *testing.T) {
 	// 改过的标签关的时候先问；关全部留下改过的
 	d2.Buf.Set("x" + d2.Buf.String())
 	a.Exec("file.closeAll")
-	if len(a.Ws.Editor.Docs) != 1 || a.Ws.Toast != "1 个没保存的标签留着了" {
-		t.Fatalf("关全部后 %d 个标签，toast %q", len(a.Ws.Editor.Docs), a.Ws.Toast)
+	if len(a.Ws.Editor.Docs) != 1 || a.Ws.saying.Text != "1 个没保存的标签留着了" {
+		t.Fatalf("关全部后 %d 个标签，toast %q", len(a.Ws.Editor.Docs), a.Ws.saying.Text)
 	}
 	a.Exec("file.close")
 	if a.Win().CloseAsking() == nil || a.Win().CloseAsking().Doc != d2 {
@@ -263,8 +263,8 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 		t.Fatal("没有 Diff 标签时 ⌥⌘F 不该生效")
 	}
 	a.Ed().ShowDiffFor(r, "README.md")
-	if a.Ws.Toast != "README.md 没有未提交的改动" {
-		t.Fatalf("toast %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "README.md 没有未提交的改动" {
+		t.Fatalf("toast %q", a.Ws.saying.Text)
 	}
 	a.Ed().ShowDiffFor(r, "a.txt")
 	d := a.Ed().CurrentDoc()

@@ -115,7 +115,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 		return
 	}
 	if d.NeedsOverwrite() {
-		om.a.Ws.Toast = i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的")
+		om.a.SayNot(i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的"))
 		return
 	}
 	mark := func() {
@@ -123,7 +123,7 @@ func (om OpsMod) MarkResolved(d *docs.Doc) {
 			return
 		}
 		if d.NeedsOverwrite() {
-			om.a.Ws.Toast = i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的")
+			om.a.SayNot(i18n.T("这个文件在磁盘上被改过了：先在上面那条里选重新读取或保留我的"))
 			return
 		}
 		if d.Modified() && om.a.Ed().WriteDoc(d, true) != nil {

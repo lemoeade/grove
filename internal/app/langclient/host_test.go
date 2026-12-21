@@ -37,7 +37,7 @@ type fakeHost struct {
 	scope core.Scope
 	stop  context.CancelFunc
 	probs problems.State
-	toast string
+	said  string
 	state string // 状态目录，空为不保存
 }
 
@@ -160,8 +160,10 @@ func (h *fakeHost) StateDir() string              { return h.state }
 func (h *fakeHost) Env() *Env                     { return &h.env }
 func (h *fakeHost) Hub() *Hub                     { return nil }
 
-func (h *fakeHost) Toast(s string)                       { h.toast = s }
-func (h *fakeHost) ToastMore(s string)                   { h.toast += s }
+func (h *fakeHost) Say(s string)                         { h.said = s }
+func (h *fakeHost) SayNot(s string)                      { h.said = s }
+func (h *fakeHost) SayFailed(s string)                   { h.said = s }
+func (h *fakeHost) SayMore(s string)                     { h.said += s }
 func (h *fakeHost) Log(*repo.Repo, string, string, bool) {}
 func (h *fakeHost) ShowOutput()                          {}
 func (h *fakeHost) ShowPath(string) error                { return nil }

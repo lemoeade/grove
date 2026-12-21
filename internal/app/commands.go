@@ -746,7 +746,7 @@ func (a *App) run(c *Command) {
 	defer a.W.Changed() // 菜单栏来的命令不经过窗口里的输入事件
 	if !a.CanRun(c) {
 		if why := a.WhyNot(c); why != "" { // 菜单栏不置灰：点了不能做的 Git 操作说为什么
-			a.Ws.Toast = why
+			a.SayNot(why)
 		}
 		return
 	}

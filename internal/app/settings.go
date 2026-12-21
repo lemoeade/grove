@@ -128,9 +128,9 @@ func (ps PrefsMod) TermDaemonChanged() {
 	switch {
 	case other == 0:
 	case on:
-		ps.a.Ws.Toast = i18n.T("已经开着的终端重新启动后才会在后台运行")
+		ps.a.Say(i18n.T("已经开着的终端重新启动后才会在后台运行"))
 	default:
-		ps.a.Ws.Toast = i18n.T("已经开着的终端重新启动后才会在进程内运行")
+		ps.a.Say(i18n.T("已经开着的终端重新启动后才会在进程内运行"))
 	}
 }
 

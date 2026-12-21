@@ -125,7 +125,7 @@ func (sp SpaceMod) noteWs() {
 func (sp SpaceMod) ClearRecentWs() {
 	sp.a.W.Shared.RecentWs = nil
 	sp.a.MarkDirty()
-	sp.a.Ws.Toast = i18n.T("已清除最近工作区")
+	sp.a.Say(i18n.T("已清除最近工作区"))
 }
 
 // ChooseFolder 用系统的打开面板选一个文件夹当工作区（⌘O）。
@@ -184,7 +184,7 @@ func (sp SpaceMod) chooseWorkspace(opts mygo.OpenDialogOptions, newWin bool) {
 func (sp SpaceMod) OpenWorkspace(p string) {
 	p = absPath(p)
 	if p == sp.a.Ws.WsPath {
-		sp.a.Ws.Toast = i18n.Tf("已经开着工作区 %s", sp.a.Ws.WsName())
+		sp.a.Say(i18n.Tf("已经开着工作区 %s", sp.a.Ws.WsName()))
 		return
 	}
 	if sp.a.W.Windows != nil && sp.a.W.Windows.Find(p) != nil {
@@ -223,7 +223,7 @@ const (
 // 工作区打不开就报错，现在的工作区不动。
 func (sp SpaceMod) RequestLeave(to string) {
 	if l := sp.a.Ws.Quit.Leave; l != nil && l.Waiting {
-		sp.a.Ws.Toast = i18n.T("正在中断 git 命令…")
+		sp.a.Say(i18n.T("正在中断 git 命令…"))
 		return
 	}
 	l := &Leave{To: to}
@@ -357,7 +357,7 @@ func (sp SpaceMod) LeaveAnswer(i int) {
 		sp.stopWrites()
 		if len(sp.a.Ops().WritesRunning()) > 0 {
 			l.Waiting, l.alert = true, sp.a.Win().Alerting()
-			sp.a.Ws.Toast = i18n.T("正在中断 git 命令…")
+			sp.a.Say(i18n.T("正在中断 git 命令…"))
 			return // writesStopped 接着走
 		}
 	}
@@ -420,5 +420,5 @@ func (sp SpaceMod) switchTo(p string, roots []string) {
 		sp.a.W.Win.SetTitle(sp.Title())
 	}
 	sp.a.Start()
-	sp.a.Ws.Toast = i18n.Tf("已打开工作区 %s", sp.a.Ws.WsName())
+	sp.a.Say(i18n.Tf("已打开工作区 %s", sp.a.Ws.WsName()))
 }

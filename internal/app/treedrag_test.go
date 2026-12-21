@@ -70,8 +70,8 @@ func TestMoveTree(t *testing.T) {
 
 	// 别的仓库的：提示，不动
 	a.Tree().MoveTree(TreeDrag{Paths: []string{"lib/x.txt"}}, r, "")
-	if a.Ws.Toast != "只能在同一个仓库里移动" || !exists(filepath.Join(root, "lib", "x.txt")) {
-		t.Fatalf("跨仓库：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "只能在同一个仓库里移动" || !exists(filepath.Join(root, "lib", "x.txt")) {
+		t.Fatalf("跨仓库：%q", a.Ws.saying.Text)
 	}
 
 	// 目录：先问；里面打开着的标签和展开状态跟着
@@ -266,8 +266,8 @@ func TestDropTreeCopy(t *testing.T) {
 		t.Fatal("复制进自己里面了")
 	}
 	a.Tree().DropTree(TreeDrag{Paths: []string{"u.txt"}}, or, "", false)
-	if a.Win().Confirming() != nil || a.Ws.Toast != "选中的在好几个仓库里，不能一起拖" {
-		t.Fatalf("选中跨了仓库：%q", a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text != "选中的在好几个仓库里，不能一起拖" {
+		t.Fatalf("选中跨了仓库：%q", a.Ws.saying.Text)
 	}
 	wait("刷新完", func() bool { return idle(pr)() && idle(or)() })
 }

@@ -544,7 +544,7 @@ func (m Mod) lintFrom(sn lintSnap, manual bool) {
 	lang := LangName(d)
 	if name := m.LintByLSP(d, lang); name != "" {
 		if manual {
-			m.h.Toast(i18n.Tf("%s 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）", name))
+			m.h.SayNot(i18n.Tf("%s 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）", name))
 		}
 		return
 	}
@@ -552,9 +552,9 @@ func (m Mod) lintFrom(sn lintSnap, manual bool) {
 	if cmd == "" {
 		if manual {
 			if strings.TrimSpace(m.h.Settings().Linters[lang]) == shellrun.Off {
-				m.h.Toast(i18n.Tf("%s 的检查在设置里关掉了", lang))
+				m.h.SayNot(i18n.Tf("%s 的检查在设置里关掉了", lang))
 			} else {
-				m.h.Toast(i18n.Tf("没有 %s 的检查命令（设置里加）", lang))
+				m.h.SayNot(i18n.Tf("没有 %s 的检查命令（设置里加）", lang))
 			}
 		}
 		return
@@ -622,7 +622,7 @@ func (m Mod) lintFrom(sn lintSnap, manual bool) {
 					detail = strings.TrimSpace(res.Stdout)
 				}
 				m.h.Log(r, title, detail, true)
-				m.h.Toast(msg)
+				m.h.Say(msg)
 			}
 		} else {
 			delete(p.warned, lang)

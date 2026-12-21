@@ -85,7 +85,7 @@ func (sm SearchMod) OpenSearchEditor() {
 	case s.Running && !s.Done:
 		s.aux.toEditor = s.gen.Count()
 	case !s.CanOpenSearchEditor():
-		sm.a.Ws.Toast = i18n.T("没有能打开的搜索结果")
+		sm.a.SayNot(i18n.T("没有能打开的搜索结果"))
 	default:
 		sm.openSearchEditor()
 	}
@@ -112,7 +112,7 @@ func (sm SearchMod) SearchToEditor() {
 func (sm SearchMod) openSearchEditor() {
 	s := sm.st()
 	if s.Res.Err != nil || len(s.Rows) == 0 {
-		sm.a.Ws.Toast = i18n.T("没有能打开的搜索结果")
+		sm.a.SayNot(i18n.T("没有能打开的搜索结果"))
 		return
 	}
 	res := s.Res
@@ -206,7 +206,7 @@ func (sm SearchMod) ResearchSearchDoc(d *docs.Doc) {
 	}
 	roots, fill, gone := sm.rootsIn(src.scope)
 	if gone {
-		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", src.scope.Repo)
+		sm.a.Say(i18n.Tf("%s 已经不在列表里了，改成搜全部", src.scope.Repo))
 		src.scope = nil
 	}
 	ws := wsScope(sm.a) // 换了工作区 / 关了窗口：标签已经不在了，不再回写
@@ -246,7 +246,7 @@ func (sm SearchMod) OpenSearchHit(d *docs.Doc, offset int) {
 	}
 	r := sm.a.RepoFor(h.Root)
 	if r == nil {
-		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", filepath.Base(h.Root))
+		sm.a.SayNot(i18n.Tf("%s 已经不在列表里了", filepath.Base(h.Root)))
 		return
 	}
 	j := docs.Jump{Line: h.Line}

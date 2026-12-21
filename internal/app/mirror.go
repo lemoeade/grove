@@ -65,7 +65,7 @@ func (em EdMod) OpenMirror(d *docs.Doc) *docs.Doc {
 	from := em.GroupOf(d)
 	to := em.otherGroup(from)
 	if to == nil && !from.roomFor(true) {
-		em.a.Ws.Toast = i18n.T("这一组太小，分不开了")
+		em.a.SayNot(i18n.T("这一组太小，分不开了"))
 		return nil
 	}
 	sibs := em.siblings(d)

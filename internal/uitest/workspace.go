@@ -14,10 +14,10 @@ import (
 // --- 提示（toast） ---
 
 // Toast 是下一帧要显示的提示，空为没有（界面拿去显示以后也是空）。
-func Toast(a *app.App) string { return a.Ws.Toast }
+func Toast(a *app.App) string { return a.Said().Text }
 
 // ClearToast 清掉排着的提示，好看下一条。
-func ClearToast(a *app.App) { a.Ws.Toast = "" }
+func ClearToast(a *app.App) { a.TakeSaid() }
 
 // --- 命令面板（快速打开、命令、跳行……） ---
 

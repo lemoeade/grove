@@ -45,12 +45,10 @@ func View(a *app.App) func() {
 			setupWindow(a.W.Settings, a.Prefs().ZoomFactor)
 			windowFloor(a.W.Settings)
 			wui.DynamicOn(read(func() rootKey { return rootKeyOf(a.W.Settings(), a.Ws) }).Get, func(rootKey) { root(a) })
-			wui.ToastViewport(func(v wui.Element) { // 底部居中，让出状态栏
-				v.Style(s.AlignSelf(s.Center), s.Margin(s.AutoMargin, 16, statusHeight+cardGap+8, 16))
-			})
+			sayViewport()
 			onBeat(func() {
-				if m := a.TakeToast(); m != "" {
-					h.c.Toast(m)
+				if n := a.TakeSaid(); n.Text != "" {
+					showSaying(h, n)
 				}
 			})
 		})

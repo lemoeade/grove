@@ -200,8 +200,8 @@ func TestAutoSave(t *testing.T) {
 	if el := time.Since(start); el < AutoSaveDelay-50*time.Millisecond {
 		t.Fatalf("%v 就保存了", el)
 	}
-	if d.Modified() || a.Win().Alerting() != nil || a.Ws.Toast != "" {
-		t.Fatalf("自动保存后 modified=%v alert=%v toast=%q", d.Modified(), a.Win().Alerting() != nil, a.Ws.Toast)
+	if d.Modified() || a.Win().Alerting() != nil || a.Ws.saying.Text != "" {
+		t.Fatalf("自动保存后 modified=%v alert=%v toast=%q", d.Modified(), a.Win().Alerting() != nil, a.Ws.saying.Text)
 	}
 
 	a.W.Shared.Settings.AutoSave = "blur"

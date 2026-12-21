@@ -53,7 +53,7 @@ func (sp SpaceMod) openArg(p string) string {
 	info, err := os.Stat(p)
 	switch {
 	case err != nil:
-		sp.a.Ws.Toast = i18n.Tf("找不到 %s", p)
+		sp.a.SayNot(i18n.Tf("找不到 %s", p))
 	case !info.IsDir() && filepath.Ext(p) == ".code-workspace":
 		if p != sp.a.Ws.WsPath {
 			sp.OpenWorkspace(p)
@@ -65,7 +65,7 @@ func (sp SpaceMod) openArg(p string) string {
 	default:
 		root, err := git.Toplevel(p)
 		if err != nil && !git.NotRepo(p) {
-			sp.a.Ws.Toast = err.Error()
+			sp.a.SayFailed(err.Error())
 			return ""
 		}
 		if err != nil { // 普通文件夹；列表里普通文件夹的子目录就是跳到那个文件夹
@@ -111,12 +111,12 @@ func (sp SpaceMod) askAdd(roots []string) {
 func (sp SpaceMod) Greet(version string) {
 	switch {
 	case sp.a.W.Main.LastCrash != "":
-		sp.a.Ws.Toast = i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(sp.a.W.Main.LastCrash))
-	case sp.a.Ws.Toast != "": // 启动时已经有要说的（最近的工作区都打不开了）
+		sp.a.Say(i18n.Tf("上次异常退出了，崩溃日志 %s 在\"关于 Grove\"里能打开", filepath.Base(sp.a.W.Main.LastCrash)))
+	case sp.a.Said().Text != "": // 启动时已经有要说的（最近的工作区都打不开了）
 	case sp.a.W.Shared.AppVersion == "":
-		sp.a.Ws.Toast = i18n.Tf("欢迎使用 Grove %s", version)
+		sp.a.Say(i18n.Tf("欢迎使用 Grove %s", version))
 	case sp.a.W.Shared.AppVersion != version:
-		sp.a.Ws.Toast = i18n.Tf("已更新到 Grove %s", version)
+		sp.a.Say(i18n.Tf("已更新到 Grove %s", version))
 	}
 	if sp.a.W.Shared.AppVersion != version {
 		sp.a.W.Shared.AppVersion = version

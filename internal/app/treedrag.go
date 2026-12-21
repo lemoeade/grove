@@ -168,11 +168,11 @@ func (tr TreeMod) MoveTree(d TreeDrag, r *Repo, dir string) {
 		return
 	}
 	if d.Repo != r {
-		tr.a.Ws.Toast = i18n.T("只能在同一个仓库里移动")
+		tr.a.SayNot(i18n.T("只能在同一个仓库里移动"))
 		return
 	}
 	if d.Linked() {
-		tr.a.Ws.Toast = i18n.T("链接目录里面的不能移动，按着 ⌥ 拖是复制")
+		tr.a.SayNot(i18n.T("链接目录里面的不能移动，按着 ⌥ 拖是复制"))
 		return
 	}
 	var items []string
@@ -215,7 +215,7 @@ func (tr TreeMod) DropTree(d TreeDrag, r *Repo, dir string, alt bool) {
 	switch {
 	case len(d.Paths) == 0 || r == nil:
 	case d.Repo == nil:
-		tr.a.Ws.Toast = i18n.T("选中的在好几个仓库里，不能一起拖")
+		tr.a.SayNot(i18n.T("选中的在好几个仓库里，不能一起拖"))
 	case DropCopies(d, r, alt):
 		tr.CopyTree(d, r, dir)
 	default:
@@ -332,12 +332,12 @@ func (tr TreeMod) DropFiles(paths []string, r *Repo, dir string) {
 	for _, p := range paths {
 		p = filepath.Clean(p)
 		if files.HasDotGit(filepath.Base(p)) {
-			tr.a.Ws.Toast = errDotGit().Error()
+			tr.a.SayNot(errDotGit().Error())
 			return
 		}
 		if rr, rel := tr.a.MD().linkRepo(p); rr == r && rel != "" {
 			if files.HasDotGit(rel) {
-				tr.a.Ws.Toast = errDotGit().Error()
+				tr.a.SayNot(errDotGit().Error())
 				return
 			}
 			inside = append(inside, rel)

@@ -238,8 +238,8 @@ func TestLocalHistoryRestore(t *testing.T) {
 	if fi, _ := os.Stat(abs); fi.Mode().Perm() != 0o600 {
 		t.Errorf("权限变成了 %v", fi.Mode().Perm())
 	}
-	if a.Ws.Toast != "已恢复到 "+stamp+" 的那一份（恢复前的留在本地历史里）" {
-		t.Errorf("toast %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "已恢复到 "+stamp+" 的那一份（恢复前的留在本地历史里）" {
+		t.Errorf("toast %q", a.Ws.saying.Text)
 	}
 	wait("标签重读", func() bool { return !d.Loading && d.Buf.String() == "v1\n" })
 	whys, texts := localWhys(t, a, abs)
@@ -291,8 +291,8 @@ func TestLocalHistoryRestore(t *testing.T) {
 	}
 	c.Snapshot = es[0].T
 	a.Hist().RestoreSnapshot(c)
-	if a.Ws.Toast != "这一条本地历史已经没有了" {
-		t.Errorf("删掉的那条：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "这一条本地历史已经没有了" {
+		t.Errorf("删掉的那条：%q", a.Ws.saying.Text)
 	}
 	wait("空闲", idle(r))
 }
@@ -328,8 +328,8 @@ func TestLocalHistoryRestoreBig(t *testing.T) {
 	}
 	a.Hist().RestoreLocal(abs, es[0])
 	a.Win().Accept()
-	if mustRead(t, abs) != "v1\n" || a.Ws.Toast != "已恢复到 "+LocalStamp(at)+" 的那一份" {
-		t.Fatalf("确认后磁盘 %d 字节，toast %q", len(mustRead(t, abs)), a.Ws.Toast)
+	if mustRead(t, abs) != "v1\n" || a.Ws.saying.Text != "已恢复到 "+LocalStamp(at)+" 的那一份" {
+		t.Fatalf("确认后磁盘 %d 字节，toast %q", len(mustRead(t, abs)), a.Ws.saying.Text)
 	}
 	if got := len(a.Hist().LocalHist().Load(abs).Entries); got != n {
 		t.Errorf("太大的那份不该记，条目 %d → %d", n, got)
@@ -426,8 +426,8 @@ func TestRestoreDeleted(t *testing.T) {
 	if got := mustRead(t, gone); got != "新的\n" {
 		t.Fatalf("恢复后 %q", got)
 	}
-	if c := a.Ed().CurrentDoc(); c == nil || c.Abs != gone || a.Ws.Toast != "已恢复 gone.txt（"+LocalStamp(at)+" 的那一份）" {
-		t.Fatalf("没打开 / toast %q", a.Ws.Toast)
+	if c := a.Ed().CurrentDoc(); c == nil || c.Abs != gone || a.Ws.saying.Text != "已恢复 gone.txt（"+LocalStamp(at)+" 的那一份）" {
+		t.Fatalf("没打开 / toast %q", a.Ws.saying.Text)
 	}
 
 	// 原处又有了：先问
@@ -615,8 +615,8 @@ func TestLocalHistoryPruned(t *testing.T) {
 	if d := a.Hist().OpenLocalCompare(abs, stale, true); d != nil || len(a.Ed().AllDocs()) != n {
 		t.Fatalf("清理掉的那条开了比较标签：%+v", d)
 	}
-	if a.Ws.Toast != "这一条本地历史已经没有了" || a.Win().AlertShown().Msg != "" || len(a.Ws.Hist.LocalRows) != 1 {
-		t.Errorf("toast %q，提示 %q，%d 行", a.Ws.Toast, a.Win().AlertShown().Msg, len(a.Ws.Hist.LocalRows))
+	if a.Ws.saying.Text != "这一条本地历史已经没有了" || a.Win().AlertShown().Msg != "" || len(a.Ws.Hist.LocalRows) != 1 {
+		t.Errorf("toast %q，提示 %q，%d 行", a.Ws.saying.Text, a.Win().AlertShown().Msg, len(a.Ws.Hist.LocalRows))
 	}
 }
 
@@ -630,7 +630,7 @@ func TestClearAllLocalHistoryAsync(t *testing.T) {
 
 	// 空历史：后台算完后弹 toast，不弹确认框
 	a.Hist().ClearAllLocalHistory()
-	wait("空历史提示", func() bool { return a.Ws.Toast == "还没有本地历史" })
+	wait("空历史提示", func() bool { return a.Ws.saying.Text == "还没有本地历史" })
 	if a.Win().Confirming() != nil {
 		t.Fatalf("空历史不应弹确认框：%+v", a.Win().Confirming())
 	}
@@ -648,8 +648,8 @@ func TestClearAllLocalHistoryAsync(t *testing.T) {
 		t.Fatalf("确认框异常：%+v", q)
 	}
 	a.Win().Accept()
-	if a.Ws.Toast != "已清除本地历史" {
-		t.Fatalf("toast = %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "已清除本地历史" {
+		t.Fatalf("toast = %q", a.Ws.saying.Text)
 	}
 	if _, n := s.Usage(); n != 0 {
 		t.Fatalf("清空后仍有 %d 个文件", n)

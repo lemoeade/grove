@@ -91,13 +91,13 @@ func TestLintOnSave(t *testing.T) {
 	}
 	set("echo 'command not found: lintx' >&2; exit 127")
 	save(d, "没装")
-	if !strings.Contains(a.Ws.Toast, "没找到 lintx") || len(probs()) != 0 || failed() != 1 {
-		t.Fatalf("没装：提示 %q，问题 %q，输出栏 %d 条", a.Ws.Toast, probs(), failed())
+	if !strings.Contains(a.Ws.saying.Text, "没找到 lintx") || len(probs()) != 0 || failed() != 1 {
+		t.Fatalf("没装：提示 %q，问题 %q，输出栏 %d 条", a.Ws.saying.Text, probs(), failed())
 	}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	save(d, "又没装")
-	if a.Ws.Toast != "已保存 a.go" || failed() != 1 {
-		t.Errorf("保存时同一种语言失败第二次还提示：%q（输出栏 %d 条）", a.Ws.Toast, failed())
+	if a.Ws.saying.Text != "已保存 a.go" || failed() != 1 {
+		t.Errorf("保存时同一种语言失败第二次还提示：%q（输出栏 %d 条）", a.Ws.saying.Text, failed())
 	}
 
 	old := a.W.Proc.LintTimeout
@@ -107,8 +107,8 @@ func TestLintOnSave(t *testing.T) {
 	start := time.Now()
 	a.Probs().Lint(d) // 手动的：失败都提示
 	wait("超时", idle)
-	if !strings.Contains(a.Ws.Toast, "没跑完") || failed() != 2 || time.Since(start) > 4*time.Second {
-		t.Fatalf("超时：提示 %q，输出栏 %d 条，用了 %v", a.Ws.Toast, failed(), time.Since(start))
+	if !strings.Contains(a.Ws.saying.Text, "没跑完") || failed() != 2 || time.Since(start) > 4*time.Second {
+		t.Fatalf("超时：提示 %q，输出栏 %d 条，用了 %v", a.Ws.saying.Text, failed(), time.Since(start))
 	}
 	a.W.Proc.LintTimeout = old
 
@@ -170,8 +170,8 @@ func TestLintOnSave(t *testing.T) {
 	}
 	set(langclient.FormatOff)
 	a.Probs().Lint(d)
-	if !idle() || a.Ws.Toast != "Go 的检查在设置里关掉了" {
-		t.Errorf("关掉了：%q", a.Ws.Toast)
+	if !idle() || a.Ws.saying.Text != "Go 的检查在设置里关掉了" {
+		t.Errorf("关掉了：%q", a.Ws.saying.Text)
 	}
 	s.Linters = nil
 	if a.Probs().LinterOf("Go") != "go vet ./{dir}" || a.Probs().LinterOf("Kotlin") != "" {
@@ -228,11 +228,11 @@ func TestLintOutsideRepoWorkspaceSwitch(t *testing.T) {
 		t.Fatal("检查没跑起来")
 	}
 	a.Space().OpenWorkspace(testutil.Workspace(t, rb.Root))
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	end := time.Now().Add(time.Second) // 命令 0.3 秒跑完（取消了就是被杀掉）：等结果回主线程
 	wait("回主线程", func() bool { return time.Now().After(end) })
-	if list, _, _ := a.Probs().ProblemList(); len(list) != 0 || a.Ws.Toast != "" {
-		t.Fatalf("旧工作区的检查写进了新工作区：%+v（提示 %q）", list, a.Ws.Toast)
+	if list, _, _ := a.Probs().ProblemList(); len(list) != 0 || a.Ws.saying.Text != "" {
+		t.Fatalf("旧工作区的检查写进了新工作区：%+v（提示 %q）", list, a.Ws.saying.Text)
 	}
 }
 

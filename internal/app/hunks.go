@@ -287,9 +287,9 @@ func (om OpsMod) StepFile(dir int) bool {
 		}
 	}
 	if next < 0 || next >= len(chs) {
-		om.a.Ws.Toast = i18n.T("已经是最后一个文件")
+		om.a.SayNot(i18n.T("已经是最后一个文件"))
 		if dir < 0 {
-			om.a.Ws.Toast = i18n.T("已经是第一个文件")
+			om.a.SayNot(i18n.T("已经是第一个文件"))
 		}
 		return false
 	}

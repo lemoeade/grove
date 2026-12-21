@@ -59,7 +59,7 @@ func TestGoToDefinition(t *testing.T) {
 	a.LSP().GoToDefinition(d, at(3, 3))
 	idle()
 	if a.Ed().CurrentDoc() != d || d.CaretPos().Line != 9 {
-		t.Fatalf("helper 应跳到第 10 行，在 %s:%d（%s）", a.Ed().CurrentDoc().Rel, d.CaretPos().Line, a.Ws.Toast)
+		t.Fatalf("helper 应跳到第 10 行，在 %s:%d（%s）", a.Ed().CurrentDoc().Rel, d.CaretPos().Line, a.Ws.saying.Text)
 	}
 	a.Ed().Back()
 	if d.CaretPos().Line != 3 {
@@ -100,19 +100,19 @@ func TestGoToDefinition(t *testing.T) {
 
 	// 本身就是定义、哪里都没有
 	a.LSP().GoToDefinition(d, at(9, 7))
-	if a.Ws.Toast != i18n.Tf("这里就是 %s 的定义", "helper") {
-		t.Errorf("在定义上：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != i18n.Tf("这里就是 %s 的定义", "helper") {
+		t.Errorf("在定义上：%q", a.Ws.saying.Text)
 	}
 	a.LSP().GoToDefinition(d, at(6, 3))
-	if a.Ws.Toast != i18n.Tf("没找到 %s 的定义", "nowhere") || a.Ed().CurrentDoc() != d {
-		t.Errorf("没有定义：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != i18n.Tf("没找到 %s 的定义", "nowhere") || a.Ed().CurrentDoc() != d {
+		t.Errorf("没有定义：%q", a.Ws.saying.Text)
 	}
 
 	// 没保存的改动也算：在这个文件里新加的函数
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\nfunc nowhere() {}\n"})
 	a.LSP().GoToDefinition(d, at(6, 3))
 	if d.CaretPos().Line != 11 {
-		t.Errorf("新加的 nowhere 应跳到第 12 行，在 %d（%s）", d.CaretPos().Line, a.Ws.Toast)
+		t.Errorf("新加的 nowhere 应跳到第 12 行，在 %d（%s）", d.CaretPos().Line, a.Ws.saying.Text)
 	}
 
 	// 不是文件的标签没有跳到定义

@@ -106,8 +106,8 @@ func TestMergeBranch(t *testing.T) {
 
 	a.Ops().Merge(r, branchNamed(t, r, "ff"))
 	wait("合并 ff", idle(r))
-	if a.Ws.Toast != "合并 ff完成" || a.Win().Alerting() != nil {
-		t.Fatalf("toast %q alert %v %q", a.Ws.Toast, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
+	if a.Ws.saying.Text != "合并 ff完成" || a.Win().Alerting() != nil {
+		t.Fatalf("toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	repo.Git("merge-base", "--is-ancestor", "ff", "HEAD")
 
@@ -134,8 +134,8 @@ func TestMergeBranch(t *testing.T) {
 
 	a.Ops().Merge(r, branchNamed(t, r, "clash"))
 	wait("合并 clash", func() bool { return idle(r)() && r.Extra.Ongoing == git.Merging })
-	if a.Win().Alerting() != nil || !strings.Contains(a.Ws.Toast, "停在了冲突上") {
-		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.Toast, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
+	if a.Win().Alerting() != nil || !strings.Contains(a.Ws.saying.Text, "停在了冲突上") {
+		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	if r.Status.Conflicts != 1 || OngoingTitle(r) == "" {
 		t.Fatalf("冲突 %d 横幅 %q", r.Status.Conflicts, OngoingTitle(r))
@@ -181,8 +181,8 @@ func TestRebaseOnto(t *testing.T) {
 		}
 	}
 	wait("变基到 main", idle(r))
-	if a.Ws.Toast != "变基到 main完成" || a.Win().Alerting() != nil {
-		t.Fatalf("toast %q alert %v %q", a.Ws.Toast, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
+	if a.Ws.saying.Text != "变基到 main完成" || a.Win().Alerting() != nil {
+		t.Fatalf("toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\ntopic one\nmain change\nbase" {
 		t.Fatalf("变基后的历史:\n%s", log)
@@ -198,7 +198,7 @@ func TestRebaseOnto(t *testing.T) {
 
 	// 已经在 main 上面了：不问、不跑，只提示
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
-	wait("数提交", func() bool { return a.Ws.Toast == "topic 已经在 main 上面了，不用变基" })
+	wait("数提交", func() bool { return a.Ws.saying.Text == "topic 已经在 main 上面了，不用变基" })
 	if a.Win().Confirming() != nil || r.Ops.Busy != "" {
 		t.Fatal("不用变基时不该问、不该跑")
 	}
@@ -223,8 +223,8 @@ func TestRebaseOnto(t *testing.T) {
 	a.Ops().RebaseOnto(r, branchNamed(t, r, "main"))
 	confirm(t, a, wait, "把 topic 变基到 main？")
 	wait("变基停下", func() bool { return idle(r)() && r.Extra.Ongoing == git.Rebasing })
-	if a.Win().Alerting() != nil || !strings.Contains(a.Ws.Toast, "停在了冲突上") {
-		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.Toast, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
+	if a.Win().Alerting() != nil || !strings.Contains(a.Ws.saying.Text, "停在了冲突上") {
+		t.Fatalf("冲突应交给横幅：toast %q alert %v %q", a.Ws.saying.Text, a.Win().Alerting() != nil, a.Win().AlertShown().Msg)
 	}
 }
 
@@ -274,8 +274,8 @@ func TestCherryPickRevert(t *testing.T) {
 		t.Fatal("拣选不该问")
 	}
 	wait("拣选", idle(r))
-	if a.Ws.Toast != "拣选 "+x.Short+"完成" {
-		t.Fatalf("toast %q alert %q", a.Ws.Toast, a.Win().AlertShown().Msg)
+	if a.Ws.saying.Text != "拣选 "+x.Short+"完成" {
+		t.Fatalf("toast %q alert %q", a.Ws.saying.Text, a.Win().AlertShown().Msg)
 	}
 	if _, err := os.Stat(filepath.Join(repo.Root, "x.txt")); err != nil {
 		t.Fatal("拣选后应有 x.txt")
@@ -460,7 +460,7 @@ func TestOptimize(t *testing.T) {
 		t.Fatalf("该先问：%+v", q)
 	}
 	a.Win().Accept()
-	wait("优化仓库", func() bool { return idle(r)() && a.Ws.Toast == "优化仓库完成" })
+	wait("优化仓库", func() bool { return idle(r)() && a.Ws.saying.Text == "优化仓库完成" })
 	if !exists(graph) || !cached() {
 		t.Errorf("没写缓存：提交图 %v，未跟踪 %v", exists(graph), cached())
 	}
@@ -500,7 +500,7 @@ func TestPullKeepsIgnored(t *testing.T) {
 		for _, cmd := range []string{"git.pull", "git.sync", "git.pullAll"} {
 			a.Exec(cmd)
 			wait(cmd, func() bool { return idle(r)() && a.Ws.Net.Batch == nil })
-			why := a.Ws.Toast
+			why := a.Ws.saying.Text
 			if cmd != "git.pullAll" {
 				why = a.Win().AlertShown().Title + "：" + a.Win().AlertShown().Msg
 				a.Win().Dismiss(a.Win().Alerting())
@@ -592,8 +592,8 @@ func TestUndoCommit(t *testing.T) {
 	refresh(a, r, wait)
 	a.Ops().UndoCommit(r)
 	wait("撤销", func() bool { return idle(r)() && r.Extra.HeadRoot })
-	if PanelOf(r).CommitMsg != "写了一半" || a.W.Shared.CommitMsgs[0] != "again" || a.Ws.Toast != "信息已复制到提交信息历史（↑）" {
-		t.Fatalf("有字时：框 %q 历史 %q toast %q", PanelOf(r).CommitMsg, a.W.Shared.CommitMsgs, a.Ws.Toast)
+	if PanelOf(r).CommitMsg != "写了一半" || a.W.Shared.CommitMsgs[0] != "again" || a.Ws.saying.Text != "信息已复制到提交信息历史（↑）" {
+		t.Fatalf("有字时：框 %q 历史 %q toast %q", PanelOf(r).CommitMsg, a.W.Shared.CommitMsgs, a.Ws.saying.Text)
 	}
 
 	repo.Git("commit", "-q", "-m", "pushed")
@@ -704,8 +704,8 @@ func TestPushForceLease(t *testing.T) {
 		t.Errorf("问话 %q", c.Message)
 	}
 	wait("强制推送", idle(r))
-	if a.Win().Alerting() != nil || a.Ws.Toast != "强制推送完成" {
-		t.Fatalf("抓取后应成功：alert %q toast %q", a.Win().AlertShown().Msg, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.saying.Text != "强制推送完成" {
+		t.Fatalf("抓取后应成功：alert %q toast %q", a.Win().AlertShown().Msg, a.Ws.saying.Text)
 	}
 	if got := testutil.GitOut(t, remote, "rev-parse", "main"); got != repo.Git("rev-parse", "HEAD") {
 		t.Fatal("远程应是改写后的提交")
@@ -806,8 +806,8 @@ func TestSync(t *testing.T) {
 	remote := bare
 	refresh(a, r, wait)
 	a.Ops().Sync(r)
-	if a.Ws.Toast != "和 origin 一致" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
-		t.Fatalf("一致时只提示：toast %q busy %q", a.Ws.Toast, r.Ops.Busy)
+	if a.Ws.saying.Text != "和 origin 一致" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
+		t.Fatalf("一致时只提示：toast %q busy %q", a.Ws.saying.Text, r.Ops.Busy)
 	}
 
 	repo.Write("a.txt", "2\n")
@@ -902,11 +902,11 @@ func TestGitNamesLikeOptionsAndWhitespace(t *testing.T) {
 	// 6d. Batch（全部抓取）在工作区切换（wsScope 取消）后不得污染新工作区的 Toast
 	wsCtx, wsCancel := context.WithCancel(context.Background())
 	wsCancel()
-	a.Ws.Toast = "新工作区提示"
+	a.Say("新工作区提示")
 	deadBatch := &Batch{Label: "抓取", Total: 1, repos: []*Repo{r}, ws: core.Scope{Ctx: wsCtx}}
 	a.Ops().batchNext(deadBatch)
 	a.Ops().batchEnd(deadBatch)
-	if a.Ws.Toast != "新工作区提示" {
-		t.Fatalf("已取消工作区的 Batch 覆盖了新工作区 Toast：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "新工作区提示" {
+		t.Fatalf("已取消工作区的 Batch 覆盖了新工作区 Toast：%q", a.Ws.saying.Text)
 	}
 }

@@ -35,8 +35,8 @@ func TestContinueRebase(t *testing.T) {
 	}
 
 	a.Ops().ContinueOngoing(r)
-	if a.Ws.Toast != "还有 1 个文件有冲突" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
-		t.Fatalf("有冲突时不该跑: toast %q busy %q queue %d", a.Ws.Toast, r.Ops.Busy, len(r.Ops.Queue))
+	if a.Ws.saying.Text != "还有 1 个文件有冲突" || r.Ops.Busy != "" || len(r.Ops.Queue) != 0 {
+		t.Fatalf("有冲突时不该跑: toast %q busy %q queue %d", a.Ws.saying.Text, r.Ops.Busy, len(r.Ops.Queue))
 	}
 
 	repo.Write("f.txt", "1\nTM\n3\n")
@@ -52,8 +52,8 @@ func TestContinueRebase(t *testing.T) {
 		t.Fatalf("Busy = %q", r.Ops.Busy)
 	}
 	wait("继续变基", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if a.Ws.Toast != "继续变基完成" {
-		t.Errorf("toast %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "继续变基完成" {
+		t.Errorf("toast %q", a.Ws.saying.Text)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\ntopic one\nmain change\nbase" {
 		t.Errorf("变基后的历史:\n%s", log)
@@ -87,8 +87,8 @@ func TestContinueStopsAgain(t *testing.T) {
 	a.Ops().SkipOngoing(r) // 问着要不要跳过 topic one 的时候，变基走到了 topic two
 	a.Ops().ContinueOngoing(r)
 	wait("继续变基", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
-	if a.Ws.Toast != "继续了，又停在下一处冲突" || r.Extra.Ongoing != git.Rebasing {
-		t.Errorf("toast %q，%v", a.Ws.Toast, r.Extra.Ongoing)
+	if a.Ws.saying.Text != "继续了，又停在下一处冲突" || r.Extra.Ongoing != git.Rebasing {
+		t.Errorf("toast %q，%v", a.Ws.saying.Text, r.Extra.Ongoing)
 	}
 	a.Win().Accept()
 	wait("不跳过", idle(r))
@@ -128,8 +128,8 @@ func TestSkipRebase(t *testing.T) {
 	}
 	a.Win().Accept()
 	wait("跳过", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
-	if a.Ws.Toast != "跳过这个提交完成" {
-		t.Errorf("toast %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "跳过这个提交完成" {
+		t.Errorf("toast %q", a.Ws.saying.Text)
 	}
 	if log := repo.Git("log", "--format=%s"); log != "topic two\nmain change\nbase" {
 		t.Errorf("跳过后的历史:\n%s", log)
@@ -215,12 +215,12 @@ func TestOngoingStepAfterRepoGone(t *testing.T) {
 	if !r.Gone() {
 		t.Fatal("移除后 r.Gone() 应为 true")
 	}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	op.Done("", git.ErrCanceled)
 	op.Done("CONFLICT (content)", errors.New("exit 1"))
 	op.Done("fatal: bad", errors.New("exit 128"))
 	op.Done("", nil)
-	if a.Ws.Toast != "" || a.Win().Alerting() != nil {
-		t.Fatalf("r.Gone() 后 runStep.Done 不应写 Toast/Alert：toast=%q alert=%v", a.Ws.Toast, a.Win().Alerting() != nil)
+	if a.Ws.saying.Text != "" || a.Win().Alerting() != nil {
+		t.Fatalf("r.Gone() 后 runStep.Done 不应写 Toast/Alert：toast=%q alert=%v", a.Ws.saying.Text, a.Win().Alerting() != nil)
 	}
 }

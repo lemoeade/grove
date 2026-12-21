@@ -68,7 +68,7 @@ func (em EdMod) ToggleSidePreview() {
 	}
 	from, side := em.st().Grp, em.sideOf(em.st().Grp)
 	if side == nil && !from.roomFor(true) {
-		em.a.Ws.Toast = i18n.T("这一组太小，分不开了")
+		em.a.SayNot(i18n.T("这一组太小，分不开了"))
 		return
 	}
 	pv := &docs.Doc{Kind: docs.MDPreview, Document: &docs.Document{Root: d.Root, Rel: d.Rel, Abs: d.Abs, Title: sidePreviewTitle(d, false)}, Side: docs.SidePreview{Source: d}}

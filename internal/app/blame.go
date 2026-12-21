@@ -306,7 +306,7 @@ func (hm HistMod) findWanted(r *Repo) {
 	if h.Err != nil || h.Done || h.want.left <= 0 {
 		h.want.hash = ""
 		if h.Err == nil {
-			hm.a.Ws.Toast = i18n.T("这次提交太早，历史里没读到")
+			hm.a.SayNot(i18n.T("这次提交太早，历史里没读到"))
 		}
 		return
 	}
@@ -354,7 +354,7 @@ func (hm HistMod) BlamePrevious(d *docs.Doc, c *git.BlameCommit) {
 // CopyBlameHash 把这次提交的完整哈希复制到剪贴板。
 func (hm HistMod) CopyBlameHash(c *git.BlameCommit) {
 	hm.a.W.Proc.CopyText(c.Hash)
-	hm.a.Ws.Toast = i18n.Tf("已复制 %s", c.Short)
+	hm.a.Say(i18n.Tf("已复制 %s", c.Short))
 }
 
 // hideBlame 关掉 d 的行内 blame（换成十六进制视图时）。

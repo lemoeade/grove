@@ -60,7 +60,7 @@ func (om OpsMod) ContinueOngoing(r *Repo) {
 		return
 	}
 	if n := r.Status.Conflicts; n > 0 {
-		om.a.Ws.Toast = i18n.Tn("还有 %d 个文件有冲突", n)
+		om.a.SayNot(i18n.Tn("还有 %d 个文件有冲突", n))
 		return
 	}
 	om.runStep(r, op.ContinueLabel(), nil, op.ContinueArgs())
@@ -145,7 +145,7 @@ func (om OpsMod) opEnded(r *Repo, o *Op, out string, err error, stopped, done st
 	case failed:
 		om.a.Fail(i18n.Tf("%s失败", o.Label), skipHint(o.Args, err))
 	default:
-		om.a.Ws.Toast = toast
+		om.a.Say(toast)
 	}
 }
 

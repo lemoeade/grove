@@ -531,7 +531,7 @@ func (ps PrefsMod) startKeybindings() {
 	ps.LoadKeybindings()
 	if n := len(km.errors); n > 0 && !km.toasted {
 		km.toasted = true
-		ps.a.Ws.Toast = km.errorsToast(n)
+		ps.a.SayFailed(km.errorsToast(n))
 	}
 }
 
@@ -550,7 +550,7 @@ func (ps PrefsMod) keybindingsSaved(d *docs.Doc) {
 	}
 	ps.LoadKeybindings()
 	if n := len(km.errors); n > 0 {
-		ps.a.Ws.Toast = km.errorsToast(n)
+		ps.a.SayFailed(km.errorsToast(n))
 	}
 }
 

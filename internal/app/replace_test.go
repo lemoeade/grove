@@ -106,8 +106,8 @@ func TestReplaceOne(t *testing.T) {
 	if want := "clean.go×1 1:0 dirty.go×2 1:0 2:0 disk.txt×2 1:2 2:2 t.txt×1 1:0"; rowsOf(s) != want || s.Sel != 2 {
 		t.Fatalf("替换后结果 %q sel=%d", rowsOf(s), s.Sel)
 	}
-	if a.Ws.Toast != "替换了 1 处，1 个文件" {
-		t.Errorf("提示 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "替换了 1 处，1 个文件" {
+		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
 	if e := a.W.Output[len(a.W.Output)-1]; e.Title != "替换 “foo” → “bar”：1 处 / 1 个文件" || e.Text != "clean.go：1 处" || e.Failed {
 		t.Errorf("输出栏：%+v", e)
@@ -126,8 +126,8 @@ func TestReplaceOne(t *testing.T) {
 	if dirty.Buf.String() != "bar 1\nfoo 2\nfoo 3\n" || !dirty.Modified() || mustRead(t, filepath.Join(one.Root, "dirty.go")) != "foo 1\nfoo 2\n" {
 		t.Fatalf("dirty.go：%q modified=%v", dirty.Buf.String(), dirty.Modified())
 	}
-	if a.Ws.Toast != "替换了 1 处，1 个文件；1 个文件在编辑器里改了，还没保存" {
-		t.Errorf("提示 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "替换了 1 处，1 个文件；1 个文件在编辑器里改了，还没保存" {
+		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
 	// 重搜的是缓冲区：多出来的第 3 行也在结果里了
 	if want := "clean.go×1 1:0 dirty.go×2 2:0 3:0 disk.txt×1 1:2 t.txt×1 1:0"; rowsOf(s) != want {
@@ -138,8 +138,8 @@ func TestReplaceOne(t *testing.T) {
 	os.WriteFile(filepath.Join(one.Root, "disk.txt"), []byte("x fox\r\ny bar\r\n"), 0o644)
 	a.Search().ReplaceOne(matchAt(t, s, "disk.txt", 1, 2))
 	waitReplace(wait, a)
-	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x fox\r\ny bar\r\n" || a.Ws.Toast != "这 1 处在搜完后变了，没动" {
-		t.Fatalf("变了的也换了：%q %q", got, a.Ws.Toast)
+	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x fox\r\ny bar\r\n" || a.Ws.saying.Text != "这 1 处在搜完后变了，没动" {
+		t.Fatalf("变了的也换了：%q %q", got, a.Ws.saying.Text)
 	}
 	if strings.Contains(rowsOf(s), "disk.txt") {
 		t.Errorf("没有了的文件还在结果里：%q", rowsOf(s))
@@ -213,8 +213,8 @@ func TestReplaceAllAsks(t *testing.T) {
 	a.Win().Cancel()
 	a.Search().DismissMatch(matchAt(t, s, "t.txt", 1, 0))
 	fn()
-	if a.Ws.Toast != "搜索结果变了，没有替换；再看一眼再换" || mustRead(t, filepath.Join(one.Root, "disk.txt")) != "x foo\r\ny foo\r\n" {
-		t.Fatalf("结果变了还换了：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "搜索结果变了，没有替换；再看一眼再换" || mustRead(t, filepath.Join(one.Root, "disk.txt")) != "x foo\r\ny foo\r\n" {
+		t.Fatalf("结果变了还换了：%q", a.Ws.saying.Text)
 	}
 
 	a.Search().ReplaceAll()
@@ -224,8 +224,8 @@ func TestReplaceAllAsks(t *testing.T) {
 	a.Win().Accept()
 	waitReplace(wait, a)
 	a.Win().Cancel()
-	if a.Ws.Toast != "替换了 6 处，3 个文件；1 个文件在编辑器里改了，还没保存" {
-		t.Errorf("提示 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "替换了 6 处，3 个文件；1 个文件在编辑器里改了，还没保存" {
+		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
 	for p, want := range map[string]string{"clean.go": "bar bar\n", "disk.txt": "x bar\r\ny bar\r\n", "dirty.go": "foo 1\nfoo 2\n"} {
 		if got := mustRead(t, filepath.Join(one.Root, p)); got != want {
@@ -465,8 +465,8 @@ func TestSearchScope(t *testing.T) {
 	wait("搜索", func() bool { return s.Done && !s.Running })
 	a.Ws.Repos = a.Ws.Repos[1:]
 	a.Search().SearchNow()
-	if s.Scope != nil || a.Ws.Toast != "one 已经不在列表里了，改成搜全部" {
-		t.Fatalf("仓库没了：%+v %q", s.Scope, a.Ws.Toast)
+	if s.Scope != nil || a.Ws.saying.Text != "one 已经不在列表里了，改成搜全部" {
+		t.Fatalf("仓库没了：%+v %q", s.Scope, a.Ws.saying.Text)
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })
 }
@@ -594,8 +594,8 @@ func TestReplaceAllInBackground(t *testing.T) {
 	if !s.CanReplace() || !s.CanUndoReplace() {
 		t.Errorf("写完了：能替换 %v、能撤销 %v", s.CanReplace(), s.CanUndoReplace())
 	}
-	if a.Ws.Toast != fmt.Sprintf("替换了 %d 处，%d 个文件", 2*n, n+1) {
-		t.Errorf("提示 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != fmt.Sprintf("替换了 %d 处，%d 个文件", 2*n, n+1) {
+		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
 	if got := mustRead(t, filepath.Join(repo.Root, "f00.txt")); got != "barbar one\nfoo two\n" {
 		t.Errorf("f00.txt：%q", got)
@@ -763,10 +763,10 @@ func TestUndoReplacePathsAndRace(t *testing.T) {
 	fn := a.Win().Confirming().Fn
 	a.Win().Cancel()
 	a.Ws.Search.replaceRun = &replaceRun{files: 2}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	fn()
-	if a.Ws.Toast != "问的时候又替换或重构了一次，没有撤销" {
-		t.Fatalf("确认回调未拦住并发 replaceRun：toast=%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "问的时候又替换或重构了一次，没有撤销" {
+		t.Fatalf("确认回调未拦住并发 replaceRun：toast=%q", a.Ws.saying.Text)
 	}
 	a.Ws.Search.replaceRun = nil
 
@@ -788,7 +788,7 @@ func TestUndoReplacePathsAndRace(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(alpha.Root, "plain.txt")); string(got) != "needle\n" {
 		t.Fatalf("Replace 文本变更后不应执行替换：%q", got)
 	}
-	if !strings.Contains(a2.Ws.Toast, "没有替换") {
-		t.Fatalf("Replace 文本变更后提示不对：%q", a2.Ws.Toast)
+	if !strings.Contains(a2.Ws.saying.Text, "没有替换") {
+		t.Fatalf("Replace 文本变更后提示不对：%q", a2.Ws.saying.Text)
 	}
 }

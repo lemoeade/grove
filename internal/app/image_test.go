@@ -81,8 +81,8 @@ func TestHexToggle(t *testing.T) {
 	}
 	a.W.Host.ShowPath = func(string) error { return errors.New("没有能打开它的应用") }
 	a.MD().OpenDefault(b)
-	if a.Ws.Toast != "打不开 bin.dat：没有能打开它的应用" {
-		t.Errorf("打不开的提示 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "打不开 bin.dat：没有能打开它的应用" {
+		t.Errorf("打不开的提示 %q", a.Ws.saying.Text)
 	}
 
 	p := a.Ed().OpenFile(r, "pic.png", true)

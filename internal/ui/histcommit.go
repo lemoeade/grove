@@ -289,7 +289,7 @@ func (p *histPage) commitCard(k histKey, cm git.Commit) {
 		wui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 			wui.Row().Style(style.Align(style.Center), style.Padding(2, 0), style.NoShrink(true), style.Cursor(style.CursorPointer)).Label(i18n.T("复制提交哈希")).Tooltip(i18n.T("复制提交哈希") + "\n" + cm.Hash).OnClick(func() {
 				p.win.Proc.CopyText(cm.Hash)
-				p.app.ShowToast(i18n.T("已复制提交哈希"))
+				p.app.Say(i18n.T("已复制提交哈希"))
 			}).Children(func() {
 				wui.Text(cm.Short).Style(small, style.Font(mono()), style.SingleLine(true))
 			})
@@ -480,7 +480,7 @@ func (c *ctxMenus) commitMoreMenu(m menu, r *app.Repo, cm git.Commit) {
 	copyItem := func(label, text string) {
 		m.Item(label).Do(func() {
 			c.win.Proc.CopyText(text)
-			c.app.ShowToast(i18n.T("已复制"))
+			c.app.Say(i18n.T("已复制"))
 		})
 	}
 	copyItem(cm.Hash, cm.Hash)

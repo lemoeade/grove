@@ -83,11 +83,11 @@ func (om OpsMod) AddSubmoduleRepo(r *Repo, p string) {
 func (om OpsMod) SubmoduleWindow(r *Repo, p string) {
 	dir, ok := subDir(r, p)
 	if !ok {
-		om.a.Ws.Toast = files.ErrOutsideRoot.Error()
+		om.a.SayNot(files.ErrOutsideRoot.Error())
 		return
 	}
 	if s, ok := r.Submodule(p); ok && !s.Inited() {
-		om.a.Ws.Toast = i18n.Tf("子模块 %s 还没初始化", p)
+		om.a.SayNot(i18n.Tf("子模块 %s 还没初始化", p))
 		return
 	}
 	om.a.Space().openNewWindow(dir)
@@ -96,7 +96,7 @@ func (om OpsMod) SubmoduleWindow(r *Repo, p string) {
 // InitSubmodule 初始化并更新一个子模块（git submodule update --init -- p）：从它的地址克隆，检出父仓库记录的那次提交。先问。
 func (om OpsMod) InitSubmodule(r *Repo, p string) {
 	if _, ok := subDir(r, p); !ok {
-		om.a.Ws.Toast = files.ErrOutsideRoot.Error()
+		om.a.SayNot(files.ErrOutsideRoot.Error())
 		return
 	}
 	om.a.Ask(i18n.Tf("初始化并更新子模块 %s？", p),
@@ -108,7 +108,7 @@ func (om OpsMod) InitSubmodule(r *Repo, p string) {
 // UpdateSubmodule 把初始化过的子模块检出到父仓库记录的提交（git submodule update -- p）。先问。
 func (om OpsMod) UpdateSubmodule(r *Repo, p string) {
 	if _, ok := subDir(r, p); !ok {
-		om.a.Ws.Toast = files.ErrOutsideRoot.Error()
+		om.a.SayNot(files.ErrOutsideRoot.Error())
 		return
 	}
 	s, _ := r.Submodule(p)
@@ -122,7 +122,7 @@ func (om OpsMod) UpdateSubmodule(r *Repo, p string) {
 // InitAllSubmodules 初始化并更新全部子模块，子模块里的子模块也是（git submodule update --init --recursive）。先问。
 func (om OpsMod) InitAllSubmodules(r *Repo) {
 	if len(r.Extra.Subs) == 0 {
-		om.a.Ws.Toast = i18n.T("没有子模块")
+		om.a.SayNot(i18n.T("没有子模块"))
 		return
 	}
 	om.a.Ask(i18n.Tf("初始化并更新 %s 的全部子模块？", r.Name),

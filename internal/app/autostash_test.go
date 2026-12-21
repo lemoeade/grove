@@ -60,8 +60,8 @@ func TestPullRebaseAutostash(t *testing.T) {
 	for _, name := range []string{"other", "mine"} {
 		a.Ops().Pull(repo(name))
 		wait("拉取 "+name, idle(repo(name)))
-		if a.Win().Alerting() != nil || a.Ws.Toast != "拉取完成" {
-			t.Fatalf("%s：toast %q，提示 %q", name, a.Ws.Toast, a.Win().AlertShown().Msg)
+		if a.Win().Alerting() != nil || a.Ws.saying.Text != "拉取完成" {
+			t.Fatalf("%s：toast %q，提示 %q", name, a.Ws.saying.Text, a.Win().AlertShown().Msg)
 		}
 		if got := readFile(t, repos[name].Root, "a.txt"); got != "远程\n2\n3\n" {
 			t.Errorf("%s 没拉下来：%q", name, got)
@@ -126,8 +126,8 @@ func TestPullAllRebaseAutostash(t *testing.T) {
 	wait("状态", allIdle)
 	a.Exec("git.pullAll")
 	wait("全部拉取", allIdle)
-	if a.Ws.Toast != "全部拉取完成：成功 3 个" {
-		t.Errorf("汇总：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "全部拉取完成：成功 3 个" {
+		t.Errorf("汇总：%q", a.Ws.saying.Text)
 	}
 	al := a.Win().Alerting()
 	if al == nil || !strings.HasPrefix(al.Title, "全部拉取") || !strings.HasPrefix(al.Msg, "clash：") {

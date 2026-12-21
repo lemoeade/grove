@@ -263,14 +263,14 @@ func TestKeybindingsFile(t *testing.T) {
 
 	// 在编辑器里保存了它：重读，有看不懂的说一声；别的文件不管
 	write("[{\"command\": \"git.push\", \"key\": \"cmd+shift+f4\"}, {\"command\": \"x\", \"key\": \"y\"}]")
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Prefs().keybindingsSaved(&docs.Doc{Document: &docs.Document{Abs: filepath.Join(a.W.StateDir, "other.json")}})
 	if push.Key == ui.KeyF4 {
 		t.Fatal("别的文件保存了不该重读")
 	}
 	a.Prefs().keybindingsSaved(&docs.Doc{Document: &docs.Document{Abs: p}})
-	if push.Key != ui.KeyF4 || keymap().broken || a.Ws.Toast == "" {
-		t.Errorf("保存了 keybindings.json 该重读：%v toast=%q", push.Key, a.Ws.Toast)
+	if push.Key != ui.KeyF4 || keymap().broken || a.Ws.saying.Text == "" {
+		t.Errorf("保存了 keybindings.json 该重读：%v toast=%q", push.Key, a.Ws.saying.Text)
 	}
 
 	es, _ := os.ReadDir(a.W.StateDir)

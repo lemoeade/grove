@@ -40,15 +40,15 @@ func TestStopTermDaemonStuck(t *testing.T) {
 		}
 	}()
 	a, wait := newTestAppIn(t, ws, stateDir)
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 
 	start := time.Now()
 	a.Term().StopTermDaemon()
 	if d := time.Since(start); d > testutil.Budget(200*time.Millisecond) {
 		t.Fatalf("主线程等 termd 等了 %v", d)
 	}
-	if a.Win().Confirming() != nil || a.Ws.Toast != "" {
-		t.Fatalf("还没问到 termd 就问了 / 报了：%q", a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text != "" {
+		t.Fatalf("还没问到 termd 就问了 / 报了：%q", a.Ws.saying.Text)
 	}
 	wait("连上卡住的 termd", func() bool { mu.Lock(); defer mu.Unlock(); return len(held) > 0 })
 	mu.Lock()
@@ -56,7 +56,7 @@ func TestStopTermDaemonStuck(t *testing.T) {
 		c.Close()
 	}
 	mu.Unlock()
-	wait("问完", func() bool { return a.Ws.Toast == "终端后台进程里没有会话" })
+	wait("问完", func() bool { return a.Ws.saying.Text == "终端后台进程里没有会话" })
 }
 
 // 上次存下的回滚（关窗口时本地的终端写进 termhist）在后台模式下开新会话时随请求交给 termd、喂在 shell 前面：

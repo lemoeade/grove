@@ -330,7 +330,7 @@ func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 	switch {
 	case errors.Is(err, git.ErrCanceled):
 		om.a.Log(nil, cmd, canceledText(out, label, nil), true)
-		om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+		om.a.SayNot(i18n.Tf("已取消：%s", label))
 	case err != nil:
 		om.a.Log(nil, cmd, logText(out, err), true)
 		om.a.Fail(i18n.T("克隆失败"), err)
@@ -344,7 +344,7 @@ func (om OpsMod) cloneDone(cl *Clone, out string, err error) {
 			om.a.Fail(i18n.T("克隆好了，加进列表失败"), err)
 			break
 		}
-		om.a.Ws.Toast = i18n.Tf("已克隆 %s", cl.Name)
+		om.a.Say(i18n.Tf("已克隆 %s", cl.Name))
 	}
 	om.a.Space().writesStopped()
 }

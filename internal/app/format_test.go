@@ -29,7 +29,7 @@ func TestFormatDoc(t *testing.T) {
 	set := func(cmd string) { a.W.Shared.Settings.Formatters = map[string]string{"Go": cmd} }
 	run := func(what string) {
 		t.Helper()
-		a.Ws.Toast = ""
+		a.Ws.saying = Saying{}
 		a.LSP().Format(d)
 		if !langclient.FormatOf(d).Running {
 			t.Fatalf("%s：没在后台跑", what)
@@ -41,15 +41,15 @@ func TestFormatDoc(t *testing.T) {
 	at := d.Buf.Offset(text.Pos{Line: 2, Col: 10}) // 改了的那一行的末尾
 	d.Select(at, at)
 	run("只改一行")
-	if got := d.Buf.String(); got != "package a\n\nvar x = 1\nvar y = 2\n" || a.Ws.Toast != "" {
-		t.Fatalf("格式化成 %q，提示 %q", got, a.Ws.Toast)
+	if got := d.Buf.String(); got != "package a\n\nvar x = 1\nvar y = 2\n" || a.Ws.saying.Text != "" {
+		t.Fatalf("格式化成 %q，提示 %q", got, a.Ws.saying.Text)
 	}
 	if p := d.CaretPos(); p != (text.Pos{Line: 2, Col: 9}) {
 		t.Errorf("光标跑到了 %+v", p)
 	}
 	run("再来一次")
-	if a.Ws.Toast != "已经是格式好的" {
-		t.Errorf("已经格式好：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "已经是格式好的" {
+		t.Errorf("已经格式好：%q", a.Ws.saying.Text)
 	}
 
 	set("tr a-z A-Z")
@@ -76,8 +76,8 @@ func TestFormatDoc(t *testing.T) {
 	} {
 		set(c.cmd)
 		run(c.cmd)
-		if a.Ws.Toast != c.toast || d.Buf.String() != before {
-			t.Errorf("%s：提示 %q，文字 %q", c.cmd, a.Ws.Toast, d.Buf.String())
+		if a.Ws.saying.Text != c.toast || d.Buf.String() != before {
+			t.Errorf("%s：提示 %q，文字 %q", c.cmd, a.Ws.saying.Text, d.Buf.String())
 		}
 	}
 	if last := a.W.Output[len(a.W.Output)-1]; !last.Failed || !strings.Contains(last.Title, "格式化 a.go") {
@@ -90,8 +90,8 @@ func TestFormatDoc(t *testing.T) {
 	set("sleep 20; cat")
 	start := time.Now()
 	run("超时")
-	if a.Ws.Toast != "格式化失败：1 秒还没跑完" || d.Buf.String() != before || time.Since(start) > 5*time.Second {
-		t.Errorf("超时：提示 %q，用了 %v", a.Ws.Toast, time.Since(start))
+	if a.Ws.saying.Text != "格式化失败：1 秒还没跑完" || d.Buf.String() != before || time.Since(start) > 5*time.Second {
+		t.Errorf("超时：提示 %q，用了 %v", a.Ws.saying.Text, time.Since(start))
 	}
 	a.W.Proc.FormatTimeout = old
 
@@ -99,8 +99,8 @@ func TestFormatDoc(t *testing.T) {
 	a.LSP().Format(d)
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// 新\n"})
 	wait("跑的时候改了", func() bool { return !langclient.FormatOf(d).Running })
-	if a.Ws.Toast != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+before {
-		t.Errorf("跑的时候改了：提示 %q，文字 %q", a.Ws.Toast, d.Buf.String())
+	if a.Ws.saying.Text != "文件改了，没套用格式化" || d.Buf.String() != "// 新\n"+before {
+		t.Errorf("跑的时候改了：提示 %q，文字 %q", a.Ws.saying.Text, d.Buf.String())
 	}
 
 	set("cat >/dev/null; pwd; echo {file}")
@@ -112,8 +112,8 @@ func TestFormatDoc(t *testing.T) {
 
 	set(langclient.FormatOff)
 	a.LSP().Format(d)
-	if langclient.FormatOf(d).Running || a.Ws.Toast != "Go 的格式化在设置里关掉了" {
-		t.Errorf("关掉了：%v %q", langclient.FormatOf(d).Running, a.Ws.Toast)
+	if langclient.FormatOf(d).Running || a.Ws.saying.Text != "Go 的格式化在设置里关掉了" {
+		t.Errorf("关掉了：%v %q", langclient.FormatOf(d).Running, a.Ws.saying.Text)
 	}
 	a.W.Shared.Settings.Formatters = nil
 	if a.LSP().FormatterOf("Go") != "gofmt" || a.LSP().FormatterOf("Kotlin") != "" {
@@ -122,8 +122,8 @@ func TestFormatDoc(t *testing.T) {
 	txt := a.Ed().OpenFile(a.Ws.Repos[0], "a.txt", true)
 	wait("读好 a.txt", func() bool { return txt.Buf != nil && !txt.Loading })
 	a.LSP().Format(txt)
-	if langclient.FormatOf(txt).Running || a.Ws.Toast != "没有 纯文本 的格式化命令（设置里加）" {
-		t.Errorf("纯文本：%v %q", langclient.FormatOf(txt).Running, a.Ws.Toast)
+	if langclient.FormatOf(txt).Running || a.Ws.saying.Text != "没有 纯文本 的格式化命令（设置里加）" {
+		t.Errorf("纯文本：%v %q", langclient.FormatOf(txt).Running, a.Ws.saying.Text)
 	}
 }
 
@@ -163,22 +163,22 @@ func TestFormatOnSave(t *testing.T) {
 	}
 	a.Ed().Save(d) // 格式化着再按：不另起
 	wait("格式化后存", saved(d))
-	if disk("a.go") != "PACKAGE A\nVAR X = 1\n" || a.Ws.Toast != "已保存 a.go" {
-		t.Fatalf("存的是 %q，提示 %q", disk("a.go"), a.Ws.Toast)
+	if disk("a.go") != "PACKAGE A\nVAR X = 1\n" || a.Ws.saying.Text != "已保存 a.go" {
+		t.Fatalf("存的是 %q，提示 %q", disk("a.go"), a.Ws.saying.Text)
 	}
 
 	s.Formatters["Go"] = "echo nope >&2; exit 1"
 	edit(d, "y\n")
 	a.Ed().Save(d)
 	wait("失败照存", saved(d))
-	if disk("a.go") != "PACKAGE A\nVAR X = 1\ny\n" || a.Ws.Toast != "已保存 a.go · 格式化失败：nope" || !langclient.FormatOf(d).Warned {
-		t.Fatalf("失败：%q，提示 %q", disk("a.go"), a.Ws.Toast)
+	if disk("a.go") != "PACKAGE A\nVAR X = 1\ny\n" || a.Ws.saying.Text != "已保存 a.go · 格式化失败：nope" || !langclient.FormatOf(d).Warned {
+		t.Fatalf("失败：%q，提示 %q", disk("a.go"), a.Ws.saying.Text)
 	}
 	edit(d, "z\n")
 	a.Ed().Save(d)
 	wait("又失败", saved(d))
-	if a.Ws.Toast != "已保存 a.go" {
-		t.Errorf("第二次失败还提示：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "已保存 a.go" {
+		t.Errorf("第二次失败还提示：%q", a.Ws.saying.Text)
 	}
 	s.Formatters["Go"] = "tr a-z A-Z"
 	edit(d, "w\n")

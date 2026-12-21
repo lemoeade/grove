@@ -103,7 +103,7 @@ func (gm GitMod) ApplyStashFiles(r *Repo, files []git.Change) {
 		for i, c := range order {
 			o := pathOp(i18n.T("应用贮藏里的文件"), groups[c], "restore", "--source="+c, "--worktree")
 			if i == len(order)-1 {
-				o.Then = func(string) { gm.a.Ws.Toast = i18n.Tn("已应用 %d 个文件", n) }
+				o.Then = func(string) { gm.a.Say(i18n.Tn("已应用 %d 个文件", n)) }
 			}
 			gm.a.Ops().enqueue(r, o)
 		}

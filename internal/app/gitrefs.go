@@ -105,7 +105,7 @@ func (om OpsMod) RenameBranch(r *Repo, old, name string) {
 		}
 		rm, _ := splitRemote(r, up)
 		om.RunOpThen(r, i18n.Tf("取消 %s 的上游", name), func(string) {
-			om.a.Ws.Toast = i18n.Tf("远程分支名没变，推送时会新建 %s", rm+"/"+name)
+			om.a.Say(i18n.Tf("远程分支名没变，推送时会新建 %s", rm+"/"+name))
 		}, "branch", "--unset-upstream", "--end-of-options", name)
 	}, "branch", "-m", "--end-of-options", old, name)
 }

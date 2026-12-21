@@ -209,7 +209,7 @@ func (wm WtMod) OpenWorktree(w Worktree) {
 		return
 	}
 	if w.Prunable {
-		wm.a.Ws.Toast = i18n.Tf("%s 的目录已经不在了", w.Name())
+		wm.a.SayNot(i18n.Tf("%s 的目录已经不在了", w.Name()))
 		return
 	}
 	wm.a.Repos().AddRepoDirs([]string{w.Path}, func(errs []string) {
@@ -525,7 +525,7 @@ func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool, ch
 			if r.Gone() {
 				return
 			}
-			wm.a.Ws.Toast = i18n.Tf("%s完成", label)
+			wm.a.Say(i18n.Tf("%s完成", label))
 			wm.dropWorktreeRepo(w)
 			if deleteBranch && w.Branch != "" {
 				wm.deleteBranch(r, w.Branch, false)
@@ -575,7 +575,7 @@ func (wm WtMod) deleteBranch(r *Repo, branch string, force bool) {
 		case err != nil:
 			wm.a.Fail(i18n.Tf("%s失败", label), err)
 		default:
-			wm.a.Ws.Toast = i18n.Tf("%s完成", label)
+			wm.a.Say(i18n.Tf("%s完成", label))
 		}
 	}})
 }
@@ -597,7 +597,7 @@ func (wm WtMod) PruneWorktrees(r *Repo) {
 			return
 		}
 		if len(list) == 0 {
-			wm.a.Ws.Toast = i18n.T("没有失效的工作树")
+			wm.a.SayNot(i18n.T("没有失效的工作树"))
 			return
 		}
 		wm.a.Ask(i18n.Tn("清理 %d 个失效的工作树？", len(list)), i18n.Tf("它们的目录已经不在了，清掉的只是 .git/worktrees 里的记录：\n\n%s", strings.Join(list, "\n")),

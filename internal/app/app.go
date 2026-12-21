@@ -8,7 +8,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"log"
 	"path/filepath"
 	"slices"
@@ -21,7 +20,6 @@ import (
 	"github.com/lemoeade/grove/internal/app/problems"
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/render"
 	"github.com/lemoeade/grove/internal/repo"
@@ -169,7 +167,7 @@ type Workspace struct {
 	Term Terminals // 终端模块的（terminals.go）
 
 	// 对话框和提示
-	Toast string // 下一帧要显示的 toast
+	saying Saying // 下一跳要弹的提示，见 feedback.go
 
 	Probs problems.State // 检查报的问题（internal/app/problems）：所有仓库一起，换工作区时不带过去
 
@@ -211,7 +209,7 @@ func New(wsPath, stateDir string) (*App, error) {
 	a.W.StateDir = stateDir
 	a.defaults()
 	if failed {
-		a.Ws.Toast = i18n.T("最近的工作区都打不开了")
+		a.SayNot(i18n.T("最近的工作区都打不开了"))
 	}
 	return a, nil
 }
@@ -547,60 +545,6 @@ func (ws *Workspace) TotalChanges() int {
 		n += r.Status.Count
 	}
 	return n
-}
-
-// Ask 让用户确认一步会改仓库或丢东西的操作；点了 button 才跑 fn。
-func (a *App) Ask(title, message, button string, fn func()) {
-	a.Win().ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn})
-}
-
-// AskDanger 是 Ask 的危险版：删分支 / 标签 / 远程、丢弃改动、重置 --hard、强制推送、移除工作树、中止变基 / 合并、丢弃贮藏这一类，
-// 对话框是红的警告和红按钮；保存时盖掉磁盘上别人的改动、换编码丢掉没保存的、撤销 / 修改推送过的提交也是。
-func (a *App) AskDanger(title, message, button string, fn func()) {
-	a.Win().ShowDialog(&ConfirmReq{Title: title, Message: message, Button: button, Fn: fn, Danger: true})
-}
-
-// inRepo 给整个仓库范围的确认（丢弃全部、强制推送、重置、删分支……）的标题前加上“仓库名：”，工作区里只有一个仓库时不加。
-// 菜单栏、命令面板里的 Git 命令作用于当前仓库（它跟着上一次点的仓库走），确认框得说清是哪一个（第一原则）。
-func (a *App) inRepo(r *Repo, title string) string {
-	if r == nil || len(a.Ws.Repos) < 2 {
-		return title
-	}
-	return r.Name + i18n.Colon() + title
-}
-
-// Fail 在窗口里弹一个错误提示。
-func (a *App) Fail(title string, err error) {
-	al := &Alert{Err: true, Title: title, Msg: i18n.T(err.Error())} // 包里的固定错误（如 search.ErrEmpty）在表里
-	// 认出了 git / ssh 的原话：先一句人话，原话的最后几行放下面；我们自己写的话（humanErr）不认
-	var said humanErr
-	if why := git.Explain(err.Error()); why != "" && !errors.As(err, &said) {
-		al.Msg, al.Detail = why, tailLines(err.Error(), alertTail)
-	}
-	a.Win().dismissIf(func(d Dialog) bool { _, ok := d.(*Alert); return ok }) // 同时只一个出错提示：新的换掉旧的
-	a.Win().ShowDialog(al)
-}
-
-// humanErr 是已经写给人看的错误（如取消后留下锁文件的那句），Fail 照原样显示、不拿 git.Explain 认。
-type humanErr string
-
-func (e humanErr) Error() string { return string(e) }
-
-// alertTail 是出错框里 git 原话留几行。
-const alertTail = 8
-
-// tailLines 是 s 去掉空行和 git 的 hint: 行（上面那句人话说的就是它）后的最后 n 行。
-func tailLines(s string, n int) string {
-	var keep []string
-	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
-		if l = strings.TrimRight(l, " \r"); strings.TrimSpace(l) != "" && !strings.HasPrefix(l, "hint:") {
-			keep = append(keep, l)
-		}
-	}
-	if len(keep) > n {
-		keep = keep[len(keep)-n:]
-	}
-	return strings.Join(keep, "\n")
 }
 
 // LogEntry 是输出栏里的一条：git 操作、⌘K 命令的结果。

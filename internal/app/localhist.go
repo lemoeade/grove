@@ -390,7 +390,7 @@ func (hm HistMod) localContentPath(s *history.Store, abs string, e history.Entry
 	p, err := s.ContentPath(abs, e)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		hm.a.Ws.Toast = i18n.T("这一条本地历史已经没有了")
+		hm.a.SayNot(i18n.T("这一条本地历史已经没有了"))
 		hm.localChanged(abs)
 		return "", false
 	case err != nil:
@@ -430,7 +430,7 @@ func (hm HistMod) RestoreSnapshot(d *docs.Doc) {
 			return
 		}
 	}
-	hm.a.Ws.Toast = i18n.T("这一条本地历史已经没有了")
+	hm.a.SayNot(i18n.T("这一条本地历史已经没有了"))
 }
 
 // OpenLocalFile 只读地打开 abs 的本地历史 e（右键"在编辑器中打开"）：标题 "a.go · 14:32"，不进会话、最近打开。
@@ -629,9 +629,9 @@ func (hm HistMod) RestoreLocal(abs string, e history.Entry) {
 		if !hm.restoreEntry(abs, e, big) {
 			return
 		}
-		hm.a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time()))
+		hm.a.Say(i18n.Tf("已恢复到 %s 的那一份（恢复前的留在本地历史里）", LocalStamp(e.Time())))
 		if big {
-			hm.a.Ws.Toast = i18n.Tf("已恢复到 %s 的那一份", LocalStamp(e.Time()))
+			hm.a.Say(i18n.Tf("已恢复到 %s 的那一份", LocalStamp(e.Time())))
 		}
 	}
 	switch {
@@ -739,7 +739,7 @@ func (hm HistMod) ClearAllLocalHistory() {
 	}
 	confirm := func(size int64, n int) {
 		if n == 0 {
-			hm.a.Ws.Toast = i18n.T("还没有本地历史")
+			hm.a.SayNot(i18n.T("还没有本地历史"))
 			return
 		}
 		hm.a.AskDanger(i18n.Tn("删掉全部 %d 个文件的本地历史（%s）？", n, docs.HumanSize(size)), i18n.T("比较、恢复都用不了了，不能撤销。"), i18n.T("全部删掉"), func() {
@@ -755,7 +755,7 @@ func (hm HistMod) ClearAllLocalHistory() {
 			if hm.st().LocalPath != "" {
 				hm.st().LocalRows = nil
 			}
-			hm.a.Ws.Toast = i18n.T("已清除本地历史")
+			hm.a.Say(i18n.T("已清除本地历史"))
 		})
 	}
 	u := &hm.st().localUsage
@@ -867,7 +867,7 @@ func (hm HistMod) RestoreDeleted(abs string) {
 	}
 	e, ok := s.Load(abs).Latest()
 	if !ok {
-		hm.a.Ws.Toast = i18n.Tf("本地历史里没有 %s", filepath.Base(abs))
+		hm.a.SayNot(i18n.Tf("本地历史里没有 %s", filepath.Base(abs)))
 		return
 	}
 	real, err := hm.checkRestoreTarget(abs)
@@ -881,7 +881,7 @@ func (hm HistMod) RestoreDeleted(abs string) {
 			return
 		}
 		hm.a.Ed().OpenPath(abs)
-		hm.a.Ws.Toast = i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time()))
+		hm.a.Say(i18n.Tf("已恢复 %s（%s 的那一份）", filepath.Base(abs), LocalStamp(e.Time())))
 	}
 	switch {
 	case slices.ContainsFunc(hm.a.Ed().LiveDocs(), func(d *docs.Doc) bool { return d.IsFile() && d.Abs == abs && d.Modified() }):

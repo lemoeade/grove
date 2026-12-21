@@ -30,7 +30,9 @@ func (h probHost) ProblemState() *problems.State                { return &h.a.Ws
 func (h probHost) Repos() []*Repo                               { return h.a.Ws.Repos }
 func (h probHost) RepoFor(root string) *Repo                    { return h.a.RepoFor(root) }
 func (h probHost) Settings() *workspace.Settings                { return &h.a.W.Shared.Settings }
-func (h probHost) Toast(msg string)                             { h.a.Ws.Toast = msg }
+func (h probHost) Say(msg string)                               { h.a.Say(msg) }
+func (h probHost) SayNot(msg string)                            { h.a.SayNot(msg) }
+func (h probHost) SayFailed(msg string)                         { h.a.SayFailed(msg) }
 func (h probHost) LintTimeout() time.Duration                   { return h.a.W.Proc.LintTimeout }
 func (h probHost) Log(r *Repo, title, text string, failed bool) { h.a.Log(r, title, text, failed) }
 

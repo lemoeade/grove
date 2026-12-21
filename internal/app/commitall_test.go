@@ -221,8 +221,8 @@ func TestCommitAllBlocked(t *testing.T) {
 	r.Loading = true
 	a.Git().Commit(r)
 	r.Loading = false
-	if a.Ws.Toast != i18n.T("正在读状态，稍后再提交") {
-		t.Errorf("读状态时的提示：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != i18n.T("正在读状态，稍后再提交") {
+		t.Errorf("读状态时的提示：%q", a.Ws.saying.Text)
 	}
 	r.Ops.Queue = []*Op{{Label: "别的命令"}}
 	other, _ := r.Ops.Next(context.Background())
@@ -231,8 +231,8 @@ func TestCommitAllBlocked(t *testing.T) {
 	}
 	a.Git().Commit(r)
 	r.Ops.Finish(other)
-	if a.Ws.Toast != i18n.T("有 git 命令在跑") {
-		t.Errorf("跑命令时的提示：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != i18n.T("有 git 命令在跑") {
+		t.Errorf("跑命令时的提示：%q", a.Ws.saying.Text)
 	}
 	if got := testutil.GitOut(t, root, "rev-parse", "HEAD"); got != head || len(r.Ops.Queue) != 0 {
 		t.Errorf("被拦的提交跑了：%s 队列 %d", got, len(r.Ops.Queue))

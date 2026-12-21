@@ -138,8 +138,8 @@ func TestReplaceGB18030(t *testing.T) {
 	if got, _ := os.ReadFile(filepath.Join(root, "gb.txt")); !bytes.Equal(got, want) {
 		t.Fatalf("盘上 %q", got)
 	}
-	if rows := rowsOf(s); rows != "" || a.Ws.Toast != "替换了 2 处，1 个文件" {
-		t.Errorf("换完结果 %q，提示 %q", rows, a.Ws.Toast)
+	if rows := rowsOf(s); rows != "" || a.Ws.saying.Text != "替换了 2 处，1 个文件" {
+		t.Errorf("换完结果 %q，提示 %q", rows, a.Ws.saying.Text)
 	}
 	if !d.Buf.Undo() || d.Buf.String() != before || !d.Modified() || d.Buf.Undo() {
 		t.Errorf("一步撤销：%q", d.Buf.String())
@@ -179,8 +179,8 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	s.Replace = "新"
 	a.Search().ReplaceMatches([]int{0, 1, 2, 3})
 	waitReplace(wait, a)
-	if want := "替换了 3 处，3 个文件；1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.Toast != want {
-		t.Errorf("提示 %q，想要 %q", a.Ws.Toast, want)
+	if want := "替换了 3 处，3 个文件；1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.saying.Text != want {
+		t.Errorf("提示 %q，想要 %q", a.Ws.saying.Text, want)
 	}
 	got := mustRead(t, gbPath)
 	if want := encodeAs(t, simplifiedchinese.GB18030, "第一行不动 中文\r\n第二行 旧词 新\r\n第三行\r\n"); got != string(want) {
@@ -208,7 +208,7 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	// 只有只读编码的：提示只说这个
 	a.Search().ReplaceMatches([]int{0})
 	waitReplace(wait, a)
-	if want := "1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.Toast != want {
-		t.Errorf("提示 %q，想要 %q", a.Ws.Toast, want)
+	if want := "1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.saying.Text != want {
+		t.Errorf("提示 %q，想要 %q", a.Ws.saying.Text, want)
 	}
 }

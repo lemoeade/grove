@@ -77,8 +77,8 @@ func TestPlainFolder(t *testing.T) {
 		}
 	}
 	a.Palette().RunCommand(r, "git status")
-	if a.Ws.Toast != "当前文件夹不是 Git 仓库" || r.Running() != nil || len(r.Ops.Queue) != 0 {
-		t.Errorf("git status：toast %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "当前文件夹不是 Git 仓库" || r.Running() != nil || len(r.Ops.Queue) != 0 {
+		t.Errorf("git status：toast %q", a.Ws.saying.Text)
 	}
 	a.UseRepo(gr)
 	if !a.CanRun(Find("git.newBranch")) { // 抓取要有远程（FetchWhy），这里看新建分支

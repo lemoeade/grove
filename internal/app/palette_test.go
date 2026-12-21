@@ -180,8 +180,8 @@ func TestPaletteFiles(t *testing.T) {
 	a.Palette().UpdatePalette()
 	a.Repos().RemoveRepo(a.Ws.Repos[0])
 	a.Palette().AcceptPalette(0)
-	if a.Ws.Toast != "one 已经不在列表里了" || a.Ed().CurrentDoc() != nil {
-		t.Errorf("toast %q doc %v", a.Ws.Toast, a.Ed().CurrentDoc())
+	if a.Ws.saying.Text != "one 已经不在列表里了" || a.Ed().CurrentDoc() != nil {
+		t.Errorf("toast %q doc %v", a.Ws.saying.Text, a.Ed().CurrentDoc())
 	}
 }
 
@@ -251,8 +251,8 @@ func TestPaletteCommands(t *testing.T) {
 		t.Fatalf(">全文diff：%+v", p.Items)
 	}
 	a.Palette().AcceptPalette(0)
-	if !p.Open || a.Ws.Toast != "“全文 diff”现在不能用" {
-		t.Errorf("不能用的命令：open=%v toast=%q", p.Open, a.Ws.Toast)
+	if !p.Open || a.Ws.saying.Text != "“全文 diff”现在不能用" {
+		t.Errorf("不能用的命令：open=%v toast=%q", p.Open, a.Ws.saying.Text)
 	}
 	p.Text = ">git"
 	a.Palette().UpdatePalette()
@@ -278,7 +278,7 @@ func TestPaletteCommands(t *testing.T) {
 		t.Fatalf(">git rev-parse：%v", got)
 	}
 	n := len(a.W.Output)
-	a.W.Lay.BottomBar, a.Ws.Toast = false, "" // toast 平时由界面取走
+	a.W.Lay.BottomBar, a.Ws.saying = false, Saying{} // toast 平时由界面取走
 	a.Palette().AcceptPalette(0)
 	if p.Open || r.Ops.Busy != "git rev-parse --show-toplevel" {
 		t.Fatalf("应关掉面板并开始跑：open=%v busy=%q", p.Open, r.Ops.Busy)
@@ -288,8 +288,8 @@ func TestPaletteCommands(t *testing.T) {
 	if last.Failed || last.Title != "$ git rev-parse --show-toplevel" || last.Repo != "one" {
 		t.Fatalf("输出：%+v", last)
 	}
-	if !a.W.Lay.BottomBar || a.W.BottomTab != BottomOutput || a.Ws.Toast != "" {
-		t.Errorf("跑完应打开底栏的输出：bar=%v tab=%d toast=%q", a.W.Lay.BottomBar, a.W.BottomTab, a.Ws.Toast)
+	if !a.W.Lay.BottomBar || a.W.BottomTab != BottomOutput || a.Ws.saying.Text != "" {
+		t.Errorf("跑完应打开底栏的输出：bar=%v tab=%d toast=%q", a.W.Lay.BottomBar, a.W.BottomTab, a.Ws.saying.Text)
 	}
 	// 跑过的列在下面；选它填回输入框，不直接跑
 	a.Exec("git.command")
@@ -306,8 +306,8 @@ func TestPaletteCommands(t *testing.T) {
 	a.Palette().UpdatePalette()
 	a.Palette().AcceptPalette(0)
 	wait("失败的命令", func() bool { return idle(r)() && len(a.W.Output) > n+1 })
-	if last := a.W.Output[len(a.W.Output)-1]; !last.Failed || a.Ws.Toast != "git no-such-subcommand 失败，输出在底栏" {
-		t.Errorf("失败：%+v toast=%q", last, a.Ws.Toast)
+	if last := a.W.Output[len(a.W.Output)-1]; !last.Failed || a.Ws.saying.Text != "git no-such-subcommand 失败，输出在底栏" {
+		t.Errorf("失败：%+v toast=%q", last, a.Ws.saying.Text)
 	}
 	if !slices.Equal(p.History, []string{"rev-parse --show-toplevel", "no-such-subcommand"}) {
 		t.Errorf("历史：%v", p.History)
@@ -530,7 +530,7 @@ func TestPaletteCommandAvailability(t *testing.T) {
 	}
 	a.Palette().AcceptPalette(p.Sel)
 	if ran != 1 || p.Open {
-		t.Errorf("回车应执行：ran=%d open=%v toast=%q", ran, p.Open, a.Ws.Toast)
+		t.Errorf("回车应执行：ran=%d open=%v toast=%q", ran, p.Open, a.Ws.saying.Text)
 	}
 }
 

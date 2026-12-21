@@ -47,14 +47,14 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 		d.Anchor = anchorName(u[1:])
 	case scheme == "http" || scheme == "https" || scheme == "mailto":
 		if !ui.SafeToOpen(u) {
-			md.a.Ws.Toast = i18n.Tf("不打开这个链接：%s", u)
+			md.a.SayNot(i18n.Tf("不打开这个链接：%s", u))
 			return
 		}
 		if err := md.a.W.Host.OpenURL(u); err != nil {
 			md.a.Fail(i18n.T("打开链接失败"), err)
 		}
 	case scheme != "" && scheme != "file":
-		md.a.Ws.Toast = i18n.Tf("不打开 %s: 链接", scheme)
+		md.a.SayNot(i18n.Tf("不打开 %s: 链接", scheme))
 	default:
 		p, frag, _ := strings.Cut(u, "#")
 		p, _, _ = strings.Cut(p, "?")
@@ -68,7 +68,7 @@ func (md MDMod) MarkdownLink(d *docs.Doc, u string) {
 		}
 		t, ok := md.linkTarget(d.Dir(), p)
 		if !ok {
-			md.a.Ws.Toast = i18n.Tf("找不到 %s", p)
+			md.a.SayNot(i18n.Tf("找不到 %s", p))
 			return
 		}
 		if t.is(d) || t.is(PreviewSource(d)) { // 指着这个文件自己（README.md#用法）：就在点的这个预览里滚，别的标签不动

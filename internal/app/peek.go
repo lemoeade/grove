@@ -282,7 +282,7 @@ func (em EdMod) PeekOpenDiff() {
 		}
 	}
 	if found == nil {
-		em.a.Ws.Toast = i18n.Tf("%s 没有未提交的改动", d.Rel)
+		em.a.SayNot(i18n.Tf("%s 没有未提交的改动", d.Rel))
 		return
 	}
 	em.ClosePeek()

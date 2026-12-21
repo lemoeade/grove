@@ -230,13 +230,13 @@ func TestSearchToEditor(t *testing.T) {
 	if len(a.W.Shared.SearchHistory) == 0 || a.W.Shared.SearchHistory[0].Text != "beta" {
 		t.Error("没记进最近搜索")
 	}
-	a.Ws.Search.Query.Text, a.Ws.Toast = "nothing-here", ""
+	a.Ws.Search.Query.Text, a.Ws.saying = "nothing-here", Saying{}
 	a.Search().SearchToEditor()
 	wait("搜完", func() bool {
 		return a.Ws.Search.Done && !a.Ws.Search.Running && a.Ws.Search.resQ.Text == "nothing-here"
 	})
-	if a.Ws.Toast == "" || a.Ed().CurrentDoc().Title != "搜索: beta" {
-		t.Errorf("没有结果还开了：%q %s", a.Ws.Toast, a.Ed().CurrentDoc().Title)
+	if a.Ws.saying.Text == "" || a.Ed().CurrentDoc().Title != "搜索: beta" {
+		t.Errorf("没有结果还开了：%q %s", a.Ws.saying.Text, a.Ed().CurrentDoc().Title)
 	}
 }
 

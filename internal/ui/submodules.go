@@ -47,7 +47,7 @@ func (c *ctxMenus) submoduleMenu(m menu, r *app.Repo, p string) {
 	})
 	m.Item(i18n.T("复制 URL")).Disabled(s.URL == "").Do(func() {
 		c.win.Proc.CopyText(s.URL)
-		c.app.ShowToast(i18n.Tf("已复制 %s 的地址", p))
+		c.app.Say(i18n.Tf("已复制 %s 的地址", p))
 	})
 	m.Item(i18n.T("复制仓库内路径")).Do(func() {
 		c.win.Proc.CopyText(p)

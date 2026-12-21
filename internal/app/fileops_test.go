@@ -602,8 +602,8 @@ func TestFileOpsThroughSymlinks(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(ext, ".GIT"), 0o755)
 	_ = os.WriteFile(filepath.Join(ext, ".GIT", "config"), []byte("x"), 0o644)
 	a.Tree().DropFiles([]string{filepath.Join(ext, ".GIT")}, r, "")
-	if a.Win().Confirming() != nil || !strings.Contains(a.Ws.Toast, ".git") {
-		t.Fatalf("DropFiles 应拒绝 .GIT：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+	if a.Win().Confirming() != nil || !strings.Contains(a.Ws.saying.Text, ".git") {
+		t.Fatalf("DropFiles 应拒绝 .GIT：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.saying.Text)
 	}
 	// 符号链接循环：src/loop -> src，copyIn(src, src/loop/copy) 必须识别出真实路径在 src 之内并立刻拒绝
 	loopBase := t.TempDir()

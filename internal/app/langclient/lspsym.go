@@ -412,12 +412,12 @@ func (lm Mod) lspReferences(d *docs.Doc, off int, word string) bool {
 			return
 		}
 		if !d.Gen.Is(dgen) || d.Buf != buf || buf.Version() != doc.Version {
-			lm.h.Toast(i18n.Tf("等 %s 给引用时 %s 改了，没列出来；再查一次", srv.Name(), d.Title))
+			lm.h.SayNot(i18n.Tf("等 %s 给引用时 %s 改了，没列出来；再查一次", srv.Name(), d.Title))
 			return
 		}
 		if err != nil || len(refs) == 0 {
 			lm.findByName(d, word)
-			lm.h.Toast(i18n.Tf("%s 没给出引用，改为按名字搜（文本匹配）", srv.Name())) // 说清楚下面的不是服务器的结果
+			lm.h.Say(i18n.Tf("%s 没给出引用，改为按名字搜（文本匹配）", srv.Name())) // 说清楚下面的不是服务器的结果
 			return
 		}
 		lm.lspShowRefs(d, word, refs, srv.Name())

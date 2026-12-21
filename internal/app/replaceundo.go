@@ -116,7 +116,7 @@ func (sm SearchMod) UndoReplace() {
 	}
 	sm.a.Ask(title, msg, i18n.T("撤销"), func() {
 		if sm.st().lastReplace != u || sm.st().replaceRun != nil {
-			sm.a.Ws.Toast = i18n.T("问的时候又替换或重构了一次，没有撤销")
+			sm.a.SayNot(i18n.T("问的时候又替换或重构了一次，没有撤销"))
 			return
 		}
 		sm.undoReplace(u)
@@ -235,22 +235,21 @@ func (sm SearchMod) reportUndo(refactor bool, logs *fileLogs, restored, changed 
 		}
 		sm.a.Log(l.repo, title, l.text(), l.failed)
 	}
-	toast := &sm.a.Ws.Toast
 	switch {
 	case restored > 0 && refactor:
-		*toast = i18n.Tn("撤销了重构，写回 %d 个文件", restored)
+		sm.a.Say(i18n.Tn("撤销了重构，写回 %d 个文件", restored))
 		if changed > 0 {
-			*toast += i18n.Tn("；%d 个文件重构之后改过了，没动（见输出栏）", changed)
+			sm.a.SayMore(i18n.Tn("；%d 个文件重构之后改过了，没动（见输出栏）", changed))
 		}
 	case restored > 0:
-		*toast = i18n.Tn("撤销了替换，写回 %d 个文件", restored)
+		sm.a.Say(i18n.Tn("撤销了替换，写回 %d 个文件", restored))
 		if changed > 0 {
-			*toast += i18n.Tn("；%d 个文件替换之后改过了，没动（见输出栏）", changed)
+			sm.a.SayMore(i18n.Tn("；%d 个文件替换之后改过了，没动（见输出栏）", changed))
 		}
 	case changed > 0 && refactor:
-		*toast = i18n.Tn("这 %d 个文件重构之后都改过了，没动（见输出栏）", changed)
+		sm.a.SayNot(i18n.Tn("这 %d 个文件重构之后都改过了，没动（见输出栏）", changed))
 	case changed > 0:
-		*toast = i18n.Tn("这 %d 个文件替换之后都改过了，没动（见输出栏）", changed)
+		sm.a.SayNot(i18n.Tn("这 %d 个文件替换之后都改过了，没动（见输出栏）", changed))
 	}
 	if err := logs.err(); err != nil {
 		title := i18n.T("撤销替换失败")

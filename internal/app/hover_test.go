@@ -127,7 +127,7 @@ func TestFindReferences(t *testing.T) {
 	// 不在名字上
 	ts.Select(ts.Buf.Len(), ts.Buf.Len())
 	a.LSP().FindReferences(ts, ts.Buf.Len())
-	if a.Ws.Toast == "" {
+	if a.Ws.saying.Text == "" {
 		t.Error("不在名字上该提示")
 	}
 }

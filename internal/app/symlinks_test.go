@@ -151,12 +151,12 @@ func TestDirLinkRows(t *testing.T) {
 		t.Errorf("打开的 %q：%q", d.Rel, d.Buf.String())
 	}
 	a.Tree().TrashRows([]TreeRow{in})
-	if a.Win().Confirming() != nil || a.Ws.Toast != "链接目录里面的只能打开、复制路径、在访达中显示" {
-		t.Errorf("删链接里面的：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text != "链接目录里面的只能打开、复制路径、在访达中显示" {
+		t.Errorf("删链接里面的：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.saying.Text)
 	}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Tree().DuplicateRows([]TreeRow{in})
-	if a.Ws.Toast == "" {
+	if a.Ws.saying.Text == "" {
 		t.Error("创建副本没说一声")
 	}
 	if PasteDir(in) != "" || PasteDir(dl) != "" || CanIgnore([]TreeRow{in}) {
@@ -166,10 +166,10 @@ func TestDirLinkRows(t *testing.T) {
 	if !drag.Linked() || len(drag.FileRows()) != 1 {
 		t.Fatalf("拖着的 %+v", drag)
 	}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Tree().DropTree(drag, r, "", false)
-	if a.Ws.Toast != "链接目录里面的不能移动，按着 ⌥ 拖是复制" || !exists(filepath.Join(r0.Root, "src", "b.go")) {
-		t.Fatalf("移动链接里面的：toast=%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "链接目录里面的不能移动，按着 ⌥ 拖是复制" || !exists(filepath.Join(r0.Root, "src", "b.go")) {
+		t.Fatalf("移动链接里面的：toast=%q", a.Ws.saying.Text)
 	}
 	a.Tree().DropTree(drag, r, "", true)
 	wait("⌥ 复制出来", func() bool { return idle(r)() && hasFile(r, "b.go") })

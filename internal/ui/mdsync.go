@@ -236,7 +236,7 @@ func (m *mdPane) headingLink(ch *mdChunk, b gmd.Block) {
 				}
 				slug := slugs[n]
 				m.win.Proc.CopyText(mdHeadingLink(m.d, slug))
-				m.acts.ShowToast(i18n.T("已复制标题链接"))
+				m.acts.Say(i18n.T("已复制标题链接"))
 				m.d.SeekHeading(slug)
 			})
 		})

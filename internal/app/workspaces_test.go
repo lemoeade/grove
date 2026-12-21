@@ -76,8 +76,8 @@ func TestSwitchWorkspace(t *testing.T) {
 	if a.Ws.Quit.Leave != nil || a.Ws.WsPath != wsB || a.Ws.WsName() != "乙" || !slices.Equal(repoRoots(a), []string{rb.Root}) || len(a.Ws.Editor.Docs) != 0 {
 		t.Fatalf("换到乙：leave=%+v ws=%s repos=%v docs=%d", a.Ws.Quit.Leave, a.Ws.WsPath, repoRoots(a), len(a.Ws.Editor.Docs))
 	}
-	if a.Ws.Toast != "已打开工作区 乙" || len(a.Ws.Added) != 0 {
-		t.Errorf("toast=%q added=%v", a.Ws.Toast, a.Ws.Added)
+	if a.Ws.saying.Text != "已打开工作区 乙" || len(a.Ws.Added) != 0 {
+		t.Errorf("toast=%q added=%v", a.Ws.saying.Text, a.Ws.Added)
 	}
 	if !slices.Equal(a.W.Shared.RecentWs, []string{wsB, wsA}) || !slices.Equal(a.Space().RecentWorkspaces(), []string{wsA}) {
 		t.Errorf("最近的工作区：%v / %v", a.W.Shared.RecentWs, a.Space().RecentWorkspaces())
@@ -101,8 +101,8 @@ func TestSwitchWorkspace(t *testing.T) {
 		t.Errorf("标签：%s", d.Abs)
 	}
 	a.Space().OpenWorkspace(wsA)
-	if a.Ws.Toast != "已经开着工作区 甲" {
-		t.Errorf("再开同一个：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "已经开着工作区 甲" {
+		t.Errorf("再开同一个：%q", a.Ws.saying.Text)
 	}
 
 	// 文件夹：是仓库就是它自己；不是就找下面一层
@@ -289,8 +289,8 @@ func TestStartEmpty(t *testing.T) {
 	a, wait := newTestAppIn(t, "", stateDir)
 	t.Cleanup(a.Close)
 	a.Start()
-	if a.Ws.WsPath != "" || len(a.Ws.Repos) != 0 || a.Ws.Toast != "" {
-		t.Fatalf("应是空工作区：ws=%q repos=%v toast=%q", a.Ws.WsPath, repoRoots(a), a.Ws.Toast)
+	if a.Ws.WsPath != "" || len(a.Ws.Repos) != 0 || a.Ws.saying.Text != "" {
+		t.Fatalf("应是空工作区：ws=%q repos=%v toast=%q", a.Ws.WsPath, repoRoots(a), a.Ws.saying.Text)
 	}
 	home, _ := os.UserHomeDir()
 	if r := a.Term().TermRepo(); r.Root != home || r.Name != "~" || slices.Contains(a.Ws.Repos, r) || a.Term().TermRepo() != r {
@@ -323,8 +323,8 @@ func TestStartEmpty(t *testing.T) {
 	b, _ := newTestAppIn(t, "", stateDir)
 	t.Cleanup(b.Close)
 	b.Space().Greet("9.9.9")
-	if b.Ws.WsPath != "" || len(b.Ws.Repos) != 0 || b.Ws.Toast != "最近的工作区都打不开了" {
-		t.Errorf("最近的都打不开：ws=%q repos=%v toast=%q", b.Ws.WsPath, repoRoots(b), b.Ws.Toast)
+	if b.Ws.WsPath != "" || len(b.Ws.Repos) != 0 || b.Ws.saying.Text != "最近的工作区都打不开了" {
+		t.Errorf("最近的都打不开：ws=%q repos=%v toast=%q", b.Ws.WsPath, repoRoots(b), b.Ws.saying.Text)
 	}
 }
 

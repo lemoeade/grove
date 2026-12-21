@@ -70,7 +70,7 @@ func (lm Mod) RenameSymbolWhy(d *docs.Doc) string {
 // RenameSymbol 是 F2：问光标处能不能改名，能就开输入框。回来时标签、内容、光标变了就作废（不提示）。
 func (lm Mod) RenameSymbol(d *docs.Doc) {
 	if why := lm.RenameSymbolWhy(d); why != "" {
-		lm.h.Toast(why)
+		lm.h.SayNot(why)
 		return
 	}
 	reg := lm.lspReady(d)
@@ -105,17 +105,17 @@ func (lm Mod) RenameSymbol(d *docs.Doc) {
 		switch {
 		case errors.Is(err, lsp.ErrUnsupported):
 			if word == "" {
-				lm.h.Toast(i18n.T("光标处不是一个名字"))
+				lm.h.SayNot(i18n.T("光标处不是一个名字"))
 				return
 			}
 		case err != nil:
-			lm.h.Toast(i18n.Tf("重命名失败：%v", lspErrText(err)))
+			lm.h.SayFailed(i18n.Tf("重命名失败：%v", lspErrText(err)))
 			return
 		case !pr.OK:
-			lm.h.Toast(i18n.T("这里不能重命名"))
+			lm.h.SayNot(i18n.T("这里不能重命名"))
 			return
 		case word == "" || pr.Start != from || pr.End != from+len(word):
-			lm.h.Toast(i18n.T("光标处不是一个名字"))
+			lm.h.SayNot(i18n.T("光标处不是一个名字"))
 			return
 		}
 		lm.askRename(&RenameAsk{d: d, buf: buf, gen: dgen, ver: doc.Version, off: off, old: word, srv: name})
@@ -176,11 +176,11 @@ func (lm Mod) AcceptRename(ask *RenameAsk, name string) {
 	}
 	d := ask.d
 	if ask.stale() || !lm.h.HasTab(d) {
-		lm.h.Toast(i18n.T("文件在问名字的时候改了，没有重命名"))
+		lm.h.SayNot(i18n.T("文件在问名字的时候改了，没有重命名"))
 		return
 	}
 	if why := lm.RenameSymbolWhy(d); why != "" {
-		lm.h.Toast(why)
+		lm.h.SayNot(why)
 		return
 	}
 	reg := lm.lspReady(d)
@@ -204,11 +204,11 @@ func (lm Mod) AcceptRename(ask *RenameAsk, name string) {
 		}
 		if !d.Gen.Is(ask.gen) || d.Buf != ask.buf || ask.buf.Version() != doc.Version {
 			// 回车之后等服务器时又改了文件：说一声（以前什么都不说，像是改名没反应）；代码操作的同样情况也提示
-			lm.h.Toast(i18n.T("等服务器的时候文件改了，没有重命名"))
+			lm.h.SayNot(i18n.T("等服务器的时候文件改了，没有重命名"))
 			return
 		}
 		if err != nil {
-			lm.h.Toast(i18n.Tf("重命名失败：%v", lspErrText(err)))
+			lm.h.SayFailed(i18n.Tf("重命名失败：%v", lspErrText(err)))
 			return
 		}
 		lm.applyWorkspaceEdit(we, editOpts{title: title}) // 版本不对的（等的时候改了）在核对里拒绝

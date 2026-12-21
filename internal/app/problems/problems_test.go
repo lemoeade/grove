@@ -24,7 +24,7 @@ type fakeHost struct {
 	set   workspace.Settings
 	st    State
 	logs  []string
-	toast string
+	said  string
 	uiCh  chan func()
 }
 
@@ -50,7 +50,9 @@ func (f *fakeHost) Shell() string                             { return f.shell }
 func (f *fakeHost) LintTimeout() time.Duration                { return 5 * time.Second }
 func (f *fakeHost) LiveExtras(*docs.Doc) []string             { return nil }
 func (f *fakeHost) Log(_ *repo.Repo, title, _ string, _ bool) { f.logs = append(f.logs, title) }
-func (f *fakeHost) Toast(s string)                            { f.toast = s }
+func (f *fakeHost) Say(s string)                              { f.said = s }
+func (f *fakeHost) SayNot(s string)                           { f.said = s }
+func (f *fakeHost) SayFailed(s string)                        { f.said = s }
 
 func drainUntil(t *testing.T, ch chan func(), cond func() bool) {
 	t.Helper()

@@ -354,11 +354,11 @@ func TestLSPExtraCodeActions(t *testing.T) {
 	}
 	ruffSrv.SetFail(lsp.MethodCodeAction, true)
 	a.Palette().ClosePalette()
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.LSP().CodeAction(d)
-	wait("都出错的提示", func() bool { return a.Ws.Toast != "" })
-	if !strings.HasPrefix(a.Ws.Toast, "代码操作失败：ty：") || !strings.Contains(a.Ws.Toast, "，ruff：") || a.Ws.Palette.Open {
-		t.Fatalf("都出错：%q", a.Ws.Toast)
+	wait("都出错的提示", func() bool { return a.Ws.saying.Text != "" })
+	if !strings.HasPrefix(a.Ws.saying.Text, "代码操作失败：ty：") || !strings.Contains(a.Ws.saying.Text, "，ruff：") || a.Ws.Palette.Open {
+		t.Fatalf("都出错：%q", a.Ws.saying.Text)
 	}
 }
 
@@ -371,15 +371,15 @@ func TestLSPExtraFormat(t *testing.T) {
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "w = 0   \n"})
 	run := func() {
 		t.Helper()
-		a.Ws.Toast = ""
+		a.Ws.saying = Saying{}
 		a.LSP().SyncLSP(d)
 		a.LSP().Format(d)
 		wait("格式化完", func() bool { return !langclient.FormatOf(d).Running })
 	}
 	allReady(t, a, wait, sp, d, langserver.TyServer)
 	run()
-	if a.Ws.Toast != "ty 不支持格式化" {
-		t.Fatalf("只有 ty（不支持）：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "ty 不支持格式化" {
+		t.Fatalf("只有 ty（不支持）：%q", a.Ws.saying.Text)
 	}
 
 	// 开 ruff（支持）：用它
@@ -389,7 +389,7 @@ func TestLSPExtraFormat(t *testing.T) {
 	run()
 	tySrv, ruffSrv := sp.Named(langserver.TyServer)[0], sp.Named(langserver.Ruff)[0]
 	if !strings.HasPrefix(d.Buf.String(), "w = 0\n") || ruffSrv.Count(lsp.MethodFormatting) != 1 || tySrv.Count(lsp.MethodFormatting) != 0 {
-		t.Fatalf("该用 ruff 格式化：%q（提示 %q）", d.Buf.String(), a.Ws.Toast)
+		t.Fatalf("该用 ruff 格式化：%q（提示 %q）", d.Buf.String(), a.Ws.saying.Text)
 	}
 
 	// 两个都不支持
@@ -400,8 +400,8 @@ func TestLSPExtraFormat(t *testing.T) {
 	wait("新的 ruff", func() bool { a.LSP().SyncLSP(d); s := sp.Named(langserver.Ruff); return len(s) == 1 && s[0] != ruffSrv })
 	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	run()
-	if a.Ws.Toast != "ty, ruff 不支持格式化" {
-		t.Fatalf("都不支持：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "ty, ruff 不支持格式化" {
+		t.Fatalf("都不支持：%q", a.Ws.saying.Text)
 	}
 
 	// 两个都支持：主服务器在前
@@ -417,7 +417,7 @@ func TestLSPExtraFormat(t *testing.T) {
 	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 	run()
 	if ty, ruff := sp.Named(langserver.TyServer)[0], sp.Named(langserver.Ruff)[0]; ty.Count(lsp.MethodFormatting) != 1 || ruff.Count(lsp.MethodFormatting) != 0 {
-		t.Fatalf("都支持时该用 ty：ty %d 次、ruff %d 次（%q）", ty.Count(lsp.MethodFormatting), ruff.Count(lsp.MethodFormatting), a.Ws.Toast)
+		t.Fatalf("都支持时该用 ty：ty %d 次、ruff %d 次（%q）", ty.Count(lsp.MethodFormatting), ruff.Count(lsp.MethodFormatting), a.Ws.saying.Text)
 	}
 }
 
@@ -545,8 +545,8 @@ func TestLSPExtraLintSkip(t *testing.T) {
 	}
 
 	a.Probs().Lint(d)
-	if a.Ws.Toast != "ruff 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）" || len(a.Probs().LintRunning()) != 0 {
-		t.Fatalf("手动检查：%q，%d 个在跑", a.Ws.Toast, len(a.Probs().LintRunning()))
+	if a.Ws.saying.Text != "ruff 语言服务器已经在检查这个文件（设置里另填检查命令才会再跑命令行的）" || len(a.Probs().LintRunning()) != 0 {
+		t.Fatalf("手动检查：%q，%d 个在跑", a.Ws.saying.Text, len(a.Probs().LintRunning()))
 	}
 	d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "\n"})
 	a.Ed().Save(d)
@@ -642,8 +642,8 @@ func TestLSPExtraRestartStop(t *testing.T) {
 		t.Fatal("gopls 不该停")
 	}
 	a.LSP().LSPRestart(names...)
-	if a.Ws.Toast != "正在重启 ty, ruff…" {
-		t.Errorf("提示 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "正在重启 ty, ruff…" {
+		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
 	allReady(t, a, wait, sp, d, langserver.TyServer, langserver.Ruff)
 

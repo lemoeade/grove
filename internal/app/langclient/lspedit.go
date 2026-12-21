@@ -126,19 +126,19 @@ func (lm Mod) applyWorkspaceEdit(we lsp.WorkspaceEdit, o editOpts) {
 	switch {
 	case errors.Is(err, errNoEdit):
 		if o.after == nil {
-			lm.h.Toast(i18n.Tf("%s：没有要改的地方", o.title))
+			lm.h.SayNot(i18n.Tf("%s：没有要改的地方", o.title))
 		}
 		o.applied()
 		return
 	case err != nil:
-		lm.h.Toast(i18n.Tf("没有应用“%s”：%v", o.title, err))
+		lm.h.SayFailed(i18n.Tf("没有应用“%s”：%v", o.title, err))
 		o.reply(false, err.Error())
 		return
 	}
 	if len(files) == 1 && files[0].buf != nil {
 		f := files[0]
 		f.buf.Edit(f.edits...)
-		lm.h.Toast(i18n.Tn("%s：改了 %d 处（没保存，⌘Z 撤销）", o.title, f.n))
+		lm.h.Say(i18n.Tn("%s：改了 %d 处（没保存，⌘Z 撤销）", o.title, f.n))
 		o.applied()
 		return
 	}
@@ -448,7 +448,7 @@ func (lm Mod) openRefactor(p *refactorPlan) {
 	p.doc = d
 	lm.st().edit.plan = p
 	lm.showRefactorFile(p, 0)
-	lm.h.Toast(i18n.T("先看预览：按“应用改动”才改"))
+	lm.h.SayNot(i18n.T("先看预览：按“应用改动”才改"))
 }
 
 // showRefactorFile 在预览里显示第 i 个文件的 diff。
@@ -690,7 +690,7 @@ func (lm Mod) ApplyRefactor(d *docs.Doc) {
 	}
 	if err := lm.recheck(p); err != nil {
 		p.dead = i18n.Tf("没有应用：%v", err)
-		lm.h.Toast(p.dead)
+		lm.h.SayNot(p.dead)
 		p.reply(false, err.Error())
 		p.req = nil
 		return

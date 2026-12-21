@@ -119,7 +119,7 @@ func (sm SearchMod) ReplaceAll() {
 	sm.a.Ask(title, i18n.Tn("%d 个文件，%d 个仓库。没开着的文件直接写进磁盘：换完可以点摘要行的“撤销上次替换”写回，或用 Git 栏的 diff 看、不要了就丢弃。", len(files), len(repos)),
 		i18n.T("全部替换"), func() {
 			if sm.st().ver != ver || sm.st().Replace != repl {
-				sm.a.Ws.Toast = i18n.T("搜索结果变了，没有替换；再看一眼再换")
+				sm.a.SayNot(i18n.T("搜索结果变了，没有替换；再看一眼再换"))
 				return
 			}
 			sm.ReplaceMatches(idx)
@@ -175,7 +175,7 @@ func (sm SearchMod) ReplaceMatches(idx []int) {
 	rctx, rcancel := context.WithCancel(wsScope(sm.a).Ctx)
 	s.replaceRun = &replaceRun{files: len(jobs)}
 	s.replaceCancel = rcancel
-	sm.a.Ws.Toast = i18n.Tn("正在替换 %d 个文件…", len(jobs))
+	sm.a.Say(i18n.Tn("正在替换 %d 个文件…", len(jobs)))
 	core.Go(wsScope(sm.a), func(ctx context.Context) ([]diskDone, error) {
 		done := make([]diskDone, 0, len(jobs))
 		for _, j := range jobs {
@@ -254,7 +254,7 @@ func (sm SearchMod) finishReplace(results []replaced, same bool, what replaceWha
 	big := s.noteUndo(results)
 	sm.reportReplace(results, what)
 	if big {
-		sm.a.Ws.Toast += i18n.Tf("；这次太大（原文件合计超过 %d MB），不能撤销", MaxUndoReplace>>20)
+		sm.a.SayMore(i18n.Tf("；这次太大（原文件合计超过 %d MB），不能撤销", MaxUndoReplace>>20))
 	}
 }
 
@@ -546,30 +546,30 @@ func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 	}
 	switch {
 	case done > 0:
-		sm.a.Ws.Toast = i18n.Tn("替换了 %d 处，%d 个文件", done, files)
+		sm.a.Say(i18n.Tn("替换了 %d 处，%d 个文件", done, files))
 	case stale > 0:
-		sm.a.Ws.Toast = i18n.Tn("这 %d 处在搜完后变了，没动", stale)
+		sm.a.SayNot(i18n.Tn("这 %d 处在搜完后变了，没动", stale))
 		stale = 0
 	case encRO > 0:
-		sm.a.Ws.Toast = i18n.Tn("%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
+		sm.a.SayNot(i18n.Tn("%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs)))
 		encRO = 0
 	case readonly > 0:
-		sm.a.Ws.Toast = i18n.T("只读的文件没动")
+		sm.a.SayNot(i18n.T("只读的文件没动"))
 		readonly = 0
 	default:
-		sm.a.Ws.Toast = ""
+		sm.a.Say("")
 	}
 	if stale > 0 {
-		sm.a.Ws.Toast += i18n.Tn("；%d 处在搜完后变了，没动", stale)
+		sm.a.SayMore(i18n.Tn("；%d 处在搜完后变了，没动", stale))
 	}
 	if encRO > 0 {
-		sm.a.Ws.Toast += i18n.Tn("；%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs))
+		sm.a.SayMore(i18n.Tn("；%d 个文件因为编码只读（%s），没换", encRO, i18n.List(encs)))
 	}
 	if readonly > 0 {
-		sm.a.Ws.Toast += i18n.Tn("；%d 个文件只读，没动", readonly)
+		sm.a.SayMore(i18n.Tn("；%d 个文件只读，没动", readonly))
 	}
 	if dirty > 0 {
-		sm.a.Ws.Toast += i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty)
+		sm.a.SayMore(i18n.Tn("；%d 个文件在编辑器里改了，还没保存", dirty))
 	}
 	slices.Sort(logs.fails)
 	if err := logs.err(); err != nil {

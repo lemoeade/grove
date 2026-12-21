@@ -44,7 +44,7 @@ func (md MDMod) OpenDefault(d *docs.Doc) {
 		return
 	}
 	if err := md.a.W.Host.ShowPath(d.Abs); err != nil {
-		md.a.Ws.Toast = i18n.Tf("打不开 %s：%s", d.Title, err.Error())
+		md.a.SayFailed(i18n.Tf("打不开 %s：%s", d.Title, err.Error()))
 	}
 }
 

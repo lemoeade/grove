@@ -197,8 +197,8 @@ func TestCloneRuns(t *testing.T) {
 	}
 	wait("克隆完", func() bool { return len(a.Ws.Net.Clones) == 0 })
 	dest := filepath.Join(parent, "src")
-	if a.Win().Alerting() != nil || a.Ws.Toast != "已克隆 src" {
-		t.Fatalf("克隆完：提示 %v %q %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Win().AlertShown().Detail, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.saying.Text != "已克隆 src" {
+		t.Fatalf("克隆完：提示 %v %q %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Win().AlertShown().Detail, a.Ws.saying.Text)
 	}
 	if !slices.ContainsFunc(a.Ws.Repos, func(r *Repo) bool { return git.SamePath(r.Root, dest) }) {
 		t.Fatalf("没进仓库列表：%v", repoRoots(a))
@@ -286,8 +286,8 @@ exec sleep 30`)
 	a.Win().Dismiss(a.Ops().CloneDlg())
 	a.Ops().CancelClone(cl)
 	wait("取消完", func() bool { return len(a.Ws.Net.Clones) == 0 })
-	if a.Win().Alerting() != nil || a.Ws.Toast != "已取消：克隆 x" {
-		t.Fatalf("取消后：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.saying.Text != "已取消：克隆 x" {
+		t.Fatalf("取消后：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.saying.Text)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "x")); err == nil {
 		t.Error("取消了还留着目录")
@@ -298,7 +298,7 @@ exec sleep 30`)
 
 	fakeSSH(t, `"$SSH_ASKPASS" "git@h.test's password: " >/dev/null || { echo "git@h.test: Permission denied (publickey,password)." >&2; exit 255; }
 exec sleep 30`)
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Win().ShowDialog(&CloneDialog{URL: "ssh://git@h.test/y.git", Parent: parent})
 	a.Ops().CloneDlg().Sync()
 	a.Ops().StartClone()
@@ -308,8 +308,8 @@ exec sleep 30`)
 	}
 	a.Ops().AnswerCred(false)
 	wait("取消完", func() bool { return len(a.Ws.Net.Clones) == 0 })
-	if a.Win().Alerting() != nil || a.Ws.Toast != "已取消：克隆 y" {
-		t.Fatalf("凭据框取消后：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.saying.Text != "已取消：克隆 y" {
+		t.Fatalf("凭据框取消后：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.saying.Text)
 	}
 	if _, err := os.Stat(filepath.Join(parent, "y")); err == nil {
 		t.Error("取消了还留着目录")
@@ -386,10 +386,10 @@ func TestCloneDoneAfterSwitch(t *testing.T) {
 	if oldScope.Alive() {
 		t.Fatal("切换工作区后旧 wsScope 应已取消")
 	}
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Ops().cloneDone(cl, "", errors.New("network failed"))
 	a.Ops().cloneDone(cl, "", nil)
-	if a.Ws.Toast != "" || a.Win().Alerting() != nil {
-		t.Fatalf("旧克隆回调污染了新工作区：toast=%q alert=%v", a.Ws.Toast, a.Win().Alerting() != nil)
+	if a.Ws.saying.Text != "" || a.Win().Alerting() != nil {
+		t.Fatalf("旧克隆回调污染了新工作区：toast=%q alert=%v", a.Ws.saying.Text, a.Win().Alerting() != nil)
 	}
 }

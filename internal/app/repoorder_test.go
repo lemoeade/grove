@@ -152,8 +152,8 @@ func TestAddRepoDirsAsync(t *testing.T) {
 		t.Fatalf("在主线程上就认完加了：%d 个仓库", len(a.Ws.Repos))
 	}
 	wait("加完", func() bool { return called })
-	if len(a.Ws.Repos) != n+2 || a.RepoFor(realDir(t, r1.Root)) == nil || a.RepoFor(plain) == nil || !strings.Contains(a.Ws.Toast, "不是 Git 仓库") {
-		t.Fatalf("加完：%v，toast %q", repoRoots(a), a.Ws.Toast)
+	if len(a.Ws.Repos) != n+2 || a.RepoFor(realDir(t, r1.Root)) == nil || a.RepoFor(plain) == nil || !strings.Contains(a.Ws.saying.Text, "不是 Git 仓库") {
+		t.Fatalf("加完：%v，toast %q", repoRoots(a), a.Ws.saying.Text)
 	}
 	if len(errs) != 1 || !strings.Contains(errs[0], "没有") {
 		t.Errorf("不在的目录：%q", errs)

@@ -262,7 +262,7 @@ func (gm GitMod) DiscardChanges(rows []ChangeRow) {
 	switch {
 	case nu == 0 && nn == 0:
 		if ni > 0 {
-			gm.a.Ws.Toast = inner
+			gm.a.SayNot(inner)
 		}
 		return
 	case nn == 0:

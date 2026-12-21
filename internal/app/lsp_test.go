@@ -216,8 +216,8 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 		t.Errorf("仓库外的定义应只读打开：locked=%v editable=%v ro=%v", o.Locked, o.Editable(), o.ReadOnly())
 	}
 	wait("跳到行", func() bool { return o.CaretPos().Line == 2 })
-	if !strings.Contains(a.Ws.Toast, "outside.go") {
-		t.Errorf("应提示只读打开：%q", a.Ws.Toast)
+	if !strings.Contains(a.Ws.saying.Text, "outside.go") {
+		t.Errorf("应提示只读打开：%q", a.Ws.saying.Text)
 	}
 }
 
@@ -233,8 +233,8 @@ func TestOpenLockedThroughLink(t *testing.T) {
 	a.LSP().OpenLocked(filepath.Join(link, "a.txt"), docs.Jump{})
 	d := a.Ed().CurrentDoc()
 	wait("读文件", func() bool { return d.Buf != nil && !d.Loading })
-	if d.Root == "" || d.Locked || !d.Editable() || a.Ws.Toast != "" {
-		t.Fatalf("root=%q locked=%v editable=%v 提示 %q", d.Root, d.Locked, d.Editable(), a.Ws.Toast)
+	if d.Root == "" || d.Locked || !d.Editable() || a.Ws.saying.Text != "" {
+		t.Fatalf("root=%q locked=%v editable=%v 提示 %q", d.Root, d.Locked, d.Editable(), a.Ws.saying.Text)
 	}
 }
 

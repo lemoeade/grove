@@ -40,8 +40,10 @@ func (h langHost) Env() *langclient.Env          { return &h.a.W.Proc.Env }
 func (h langHost) Hub() *langclient.Hub          { return h.a.Space().sharedLSPHub() }
 
 // langclient.Notices
-func (h langHost) Toast(s string)                               { h.a.Ws.Toast = s }
-func (h langHost) ToastMore(s string)                           { h.a.Ws.Toast += s }
+func (h langHost) Say(s string)                                 { h.a.Say(s) }
+func (h langHost) SayNot(s string)                              { h.a.SayNot(s) }
+func (h langHost) SayFailed(s string)                           { h.a.SayFailed(s) }
+func (h langHost) SayMore(s string)                             { h.a.SayMore(s) }
 func (h langHost) Log(r *Repo, title, text string, failed bool) { h.a.Log(r, title, text, failed) }
 func (h langHost) ShowPath(path string) error                   { return h.a.W.Host.ShowPath(path) }
 func (h langHost) ShowOutput() {
@@ -192,7 +194,7 @@ func reportRefactor(a *App, title string, done []langclient.Refactored) error {
 	default:
 		toast += i18n.T("；写了盘的可以“撤销上次替换或重构”")
 	}
-	a.Ws.Toast = toast
+	a.Say(toast)
 	err := logs.err()
 	if err != nil {
 		a.Fail(i18n.T("重构没写完"), err)

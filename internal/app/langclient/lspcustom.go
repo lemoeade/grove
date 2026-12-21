@@ -36,7 +36,7 @@ func (lm Mod) LSPAddCustom(c langserver.Custom, on bool) error {
 	if err := lm.lspPutCustom("", name, e); err != nil {
 		return err
 	}
-	lm.h.Toast(i18n.Tf("已添加语言服务器 %s", name))
+	lm.h.Say(i18n.Tf("已添加语言服务器 %s", name))
 	return nil
 }
 
@@ -58,7 +58,7 @@ func (lm Mod) LSPEditCustom(name string, c langserver.Custom) error {
 	if err := lm.lspPutCustom(name, to, e); err != nil {
 		return err
 	}
-	lm.h.Toast(i18n.Tf("已保存语言服务器 %s", to))
+	lm.h.Say(i18n.Tf("已保存语言服务器 %s", to))
 	return nil
 }
 
@@ -71,7 +71,7 @@ func (lm Mod) LSPRemoveCustom(name string) error {
 		delete(m, name)
 		return nil
 	})
-	lm.h.Toast(i18n.Tf("已移除语言服务器 %s", name))
+	lm.h.Say(i18n.Tf("已移除语言服务器 %s", name))
 	return nil
 }
 

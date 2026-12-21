@@ -37,8 +37,8 @@ func TestZoomSteps(t *testing.T) {
 	step := func(id string, want int) {
 		t.Helper()
 		a.Exec(id)
-		if s.ZoomPercent() != want || a.Ws.Toast != fmt.Sprintf("%d%%", want) {
-			t.Fatalf("%s：%d%%（提示 %q），要 %d%%", id, s.ZoomPercent(), a.Ws.Toast, want)
+		if s.ZoomPercent() != want || a.Ws.saying.Text != fmt.Sprintf("%d%%", want) {
+			t.Fatalf("%s：%d%%（提示 %q），要 %d%%", id, s.ZoomPercent(), a.Ws.saying.Text, want)
 		}
 	}
 	step("view.zoomIn", 110)
@@ -55,9 +55,9 @@ func TestZoomSteps(t *testing.T) {
 		step("view.zoomOut", want)
 	}
 	step("view.zoomReset", 100)
-	a.Ws.Toast = ""
-	if a.Exec("view.zoomReset"); a.Ws.Toast != "" {
-		t.Fatalf("100%% 时 ⌘0 还跑了：%q", a.Ws.Toast)
+	a.Ws.saying = Saying{}
+	if a.Exec("view.zoomReset"); a.Ws.saying.Text != "" {
+		t.Fatalf("100%% 时 ⌘0 还跑了：%q", a.Ws.saying.Text)
 	}
 	a.Prefs().SetZoom(300)
 	step("view.zoomIn", 300)
@@ -95,15 +95,15 @@ func TestSettingsExportImport(t *testing.T) {
 	var opts mygo.SaveDialogOptions
 	saveTo, asked := out, make(chan bool, 8)
 	a.W.Host.SaveDialog = func(o mygo.SaveDialogOptions) (string, error) { opts = o; asked <- true; return saveTo, nil }
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Exec("app.settingsExport")
-	wait("导出", func() bool { return a.Ws.Toast != "" || a.Win().Alerting() != nil })
+	wait("导出", func() bool { return a.Ws.saying.Text != "" || a.Win().Alerting() != nil })
 	if !strings.HasSuffix(opts.DefaultPath, filepath.Join("Downloads", "grove-settings.json")) || opts.Title != "导出设置" || opts.ButtonLabel != "导出" ||
 		opts.Parent != a.W.Win || len(opts.Filters) != 1 || opts.Filters[0].Extensions[0] != "json" {
 		t.Fatalf("存储面板的选项 %+v", opts)
 	}
-	if a.Ws.Toast != "已导出到 "+out {
-		t.Fatalf("导出的提示 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "已导出到 "+out {
+		t.Fatalf("导出的提示 %q", a.Ws.saying.Text)
 	}
 	data, err := os.ReadFile(out)
 	if err != nil {
@@ -129,13 +129,13 @@ func TestSettingsExportImport(t *testing.T) {
 	}
 	// 取消；写不了
 	<-asked
-	saveTo, a.Ws.Toast = "", ""
+	saveTo, a.Ws.saying = "", Saying{}
 	a.Exec("app.settingsExport")
 	<-asked
 	time.Sleep(20 * time.Millisecond) // 面板返回之后排进队列的那一下
 	wait("取消导出", func() bool { return true })
-	if a.Ws.Toast != "" || a.Win().Alerting() != nil {
-		t.Fatalf("取消了还提示：%q %v", a.Ws.Toast, a.Win().Alerting() != nil)
+	if a.Ws.saying.Text != "" || a.Win().Alerting() != nil {
+		t.Fatalf("取消了还提示：%q %v", a.Ws.saying.Text, a.Win().Alerting() != nil)
 	}
 	saveTo = filepath.Join(dir, "没有这个目录", "x.json")
 	a.Exec("app.settingsExport")
@@ -164,10 +164,10 @@ func TestSettingsExportImport(t *testing.T) {
 			t.Fatal(err)
 		}
 		a.Win().Cancel()
-		a.Ws.Toast = ""
+		a.Ws.saying = Saying{}
 		a.Win().Dismiss(a.Win().Alerting())
 		a.Exec("app.settingsImport")
-		wait("导入 "+name, func() bool { return a.Win().Confirming() != nil || a.Ws.Toast != "" || a.Win().Alerting() != nil })
+		wait("导入 "+name, func() bool { return a.Win().Confirming() != nil || a.Ws.saying.Text != "" || a.Win().Alerting() != nil })
 	}
 	imp("a.json", `{"workbench": "0.18.2", "settings": {"theme": "light", "editorSize": 15, "pullMode": "rebase", "termSize": "大", "colour": 1}}`)
 	c := a.Win().Confirming()
@@ -179,26 +179,26 @@ func TestSettingsExportImport(t *testing.T) {
 		t.Fatal("没确认就换了")
 	}
 	c.Fn()
-	if s.Theme != "light" || s.Zoom != 0 || s.EditorSize != 15 || s.PullMode != "rebase" || a.Ws.Toast != "已导入 3 项设置" {
-		t.Fatalf("确认后：%+v，提示 %q", *s, a.Ws.Toast)
+	if s.Theme != "light" || s.Zoom != 0 || s.EditorSize != 15 || s.PullMode != "rebase" || a.Ws.saying.Text != "已导入 3 项设置" {
+		t.Fatalf("确认后：%+v，提示 %q", *s, a.Ws.saying.Text)
 	}
 	if st, _ := loadState(stateDir); st.Settings.PullMode != "rebase" || st.Settings.Theme != "light" {
 		t.Fatalf("导入的没存进 state.json：%+v", st.Settings)
 	}
 	// 同一份再导一次：一样，只提示
 	imp("b.json", `{"settings": {"theme": "light", "editorSize": 15, "pullMode": "rebase", "colour": 1}}`)
-	if a.Win().Confirming() != nil || a.Ws.Toast != "和现在的设置一样 · 忽略了 1 个不认识的键" {
-		t.Fatalf("一样的导入：%+v %q", a.Win().Confirming(), a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text != "和现在的设置一样 · 忽略了 1 个不认识的键" {
+		t.Fatalf("一样的导入：%+v %q", a.Win().Confirming(), a.Ws.saying.Text)
 	}
 	// 导出的文件导回来：一样
 	imp("c.json", string(SettingsExport(*s, time.Now())))
-	if a.Ws.Toast != "和现在的设置一样" {
-		t.Fatalf("导出的文件导回来：%+v %q", a.Win().Confirming(), a.Ws.Toast)
+	if a.Ws.saying.Text != "和现在的设置一样" {
+		t.Fatalf("导出的文件导回来：%+v %q", a.Win().Confirming(), a.Ws.saying.Text)
 	}
 	// 格式化程序写 lsp（交给语言服务器）：导入、存进 state.json、导出再导回来都不变
 	imp("lsp.json", `{"settings": {"theme": "light", "editorSize": 15, "pullMode": "rebase", "formatters": {"Go": "lsp", "Markdown": "-"}}}`)
 	if c = a.Win().Confirming(); c == nil || c.Message != "会改 1 项：格式化命令。现在的设置整份换掉，不合并。\n注意：包含会执行外部命令的设置（格式化命令），请确认文件来源可信。" {
-		t.Fatalf("导入 lsp 格式化：%+v %q", c, a.Ws.Toast)
+		t.Fatalf("导入 lsp 格式化：%+v %q", c, a.Ws.saying.Text)
 	}
 	c.Fn()
 	if s.Formatters["Go"] != langclient.FormatLSP || s.Formatters["Markdown"] != langclient.FormatOff {
@@ -211,8 +211,8 @@ func TestSettingsExportImport(t *testing.T) {
 		t.Fatal("导出里没有 lsp")
 	}
 	imp("lsp2.json", string(SettingsExport(*s, time.Now())))
-	if a.Ws.Toast != "和现在的设置一样" {
-		t.Fatalf("lsp 导出再导回来：%+v %q", a.Win().Confirming(), a.Ws.Toast)
+	if a.Ws.saying.Text != "和现在的设置一样" {
+		t.Fatalf("lsp 导出再导回来：%+v %q", a.Win().Confirming(), a.Ws.saying.Text)
 	}
 	s.Formatters = nil
 	a.Prefs().SettingsChanged()
@@ -223,7 +223,7 @@ func TestSettingsExportImport(t *testing.T) {
 	imp("state.json", string(whole))
 	if c = a.Win().Confirming(); c == nil || !strings.HasPrefix(c.Message, "会改 7 项：Shell、强调色、编辑器字号、软换行、终端位置等 7 项。") ||
 		!strings.Contains(c.Message, "注意：包含会执行外部命令的设置（Shell），请确认文件来源可信。") {
-		t.Fatalf("整份 state.json：%+v %q", c, a.Ws.Toast)
+		t.Fatalf("整份 state.json：%+v %q", c, a.Ws.saying.Text)
 	}
 	// 不是 JSON；取消
 	imp("bad.json", "{\n  \"theme\": \"dark\",\n}")
@@ -231,7 +231,7 @@ func TestSettingsExportImport(t *testing.T) {
 		t.Fatalf("坏文件：%v %q %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
 	before := *s
-	pick, a.Ws.Toast = "", ""
+	pick, a.Ws.saying = "", Saying{}
 	a.Win().Cancel()
 	a.Win().Dismiss(a.Win().Alerting())
 	for len(asked) > 0 {
@@ -241,7 +241,7 @@ func TestSettingsExportImport(t *testing.T) {
 	<-asked
 	time.Sleep(20 * time.Millisecond)
 	wait("取消导入", func() bool { return true })
-	if a.Win().Confirming() != nil || a.Win().Alerting() != nil || a.Ws.Toast != "" || len(workspace.ChangedKeys(before, *s)) != 0 {
+	if a.Win().Confirming() != nil || a.Win().Alerting() != nil || a.Ws.saying.Text != "" || len(workspace.ChangedKeys(before, *s)) != 0 {
 		t.Fatal("取消导入还动了")
 	}
 	// 面板出错
@@ -287,8 +287,8 @@ func TestSettingsReset(t *testing.T) {
 	stateDir := t.TempDir()
 	a, _ := newTestAppIn(t, ws, stateDir)
 	a.Exec("app.settingsReset")
-	if a.Win().Confirming() != nil || a.Ws.Toast != "已经是默认设置" {
-		t.Fatalf("默认时：%+v %q", a.Win().Confirming(), a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text != "已经是默认设置" {
+		t.Fatalf("默认时：%+v %q", a.Win().Confirming(), a.Ws.saying.Text)
 	}
 	s := &a.W.Shared.Settings
 	s.Theme, s.Zoom, s.Formatters = "dark", 150, map[string]string{"Go": "-"}
@@ -303,8 +303,8 @@ func TestSettingsReset(t *testing.T) {
 		t.Fatal("没确认就恢复了")
 	}
 	c.Fn()
-	if len(workspace.ChangedKeys(*s, workspace.Settings{})) != 0 || a.Ws.Toast != "已恢复默认设置" || a.Prefs().Zoomed() {
-		t.Fatalf("确认后：%+v %q", *s, a.Ws.Toast)
+	if len(workspace.ChangedKeys(*s, workspace.Settings{})) != 0 || a.Ws.saying.Text != "已恢复默认设置" || a.Prefs().Zoomed() {
+		t.Fatalf("确认后：%+v %q", *s, a.Ws.saying.Text)
 	}
 	if st, _ := loadState(stateDir); st.Settings.Theme != "" || st.Settings.Zoom != 0 {
 		t.Fatalf("恢复的没存进 state.json：%+v", st.Settings)
@@ -350,8 +350,8 @@ func TestSettingsDocClampedToast(t *testing.T) {
 	if s := a.W.Shared.Settings; s.Theme != "" || s.Zoom != 0 {
 		t.Fatalf("读不懂的值套上了：%q %d", s.Theme, s.Zoom)
 	}
-	if a.Ws.Toast != "theme、zoom 的值用不了，换回了默认" {
-		t.Fatalf("提示是 %q", a.Ws.Toast)
+	if a.Ws.saying.Text != "theme、zoom 的值用不了，换回了默认" {
+		t.Fatalf("提示是 %q", a.Ws.saying.Text)
 	}
 
 	edit(`"wrap": ""`, `"wrap": "all"`)
@@ -360,13 +360,13 @@ func TestSettingsDocClampedToast(t *testing.T) {
 	if err := a.Prefs().applySettingsDoc(d); err != nil {
 		t.Fatal(err)
 	}
-	if a.W.Shared.Settings.Wrap != "all" || a.Ws.Toast != "已应用 1 项设置；editorSize 的值用不了，换回了默认" {
-		t.Fatalf("软换行 %q，提示 %q", a.W.Shared.Settings.Wrap, a.Ws.Toast)
+	if a.W.Shared.Settings.Wrap != "all" || a.Ws.saying.Text != "已应用 1 项设置；editorSize 的值用不了，换回了默认" {
+		t.Fatalf("软换行 %q，提示 %q", a.W.Shared.Settings.Wrap, a.Ws.saying.Text)
 	}
 
 	edit(`"zoom": 0`, `"zoom": 100`)
-	if err := a.Prefs().applySettingsDoc(d); err != nil || a.Ws.Toast != "设置没变" {
-		t.Fatalf("写明默认值：%v %q", err, a.Ws.Toast)
+	if err := a.Prefs().applySettingsDoc(d); err != nil || a.Ws.saying.Text != "设置没变" {
+		t.Fatalf("写明默认值：%v %q", err, a.Ws.saying.Text)
 	}
 }
 
@@ -433,7 +433,7 @@ func TestImportSettingsCommandWarningAndSecurity(t *testing.T) {
 	out := filepath.Join(dir, "exp.json")
 	a.W.Host.SaveDialog = func(mygo.SaveDialogOptions) (string, error) { return out, nil }
 	a.Prefs().ExportSettings(nil)
-	wait("导出完成", func() bool { return a.Ws.Toast != "" || a.Win().Alerting() != nil })
+	wait("导出完成", func() bool { return a.Ws.saying.Text != "" || a.Win().Alerting() != nil })
 	if fi, err := os.Stat(out); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Fatalf("ExportSettings 权限应为 0600：err=%v perm=%v", err, fi.Mode().Perm())
 	}

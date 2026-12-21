@@ -70,7 +70,7 @@ type lspSettings struct {
 	t    settingsTable
 	proc *app.Process
 	act  langclient.Mod
-	app  repoForToastActs
+	app  repoForSayActs
 }
 
 // lspEvery 是这一页画着时多久看一次服务器的状态：它们在后台变，只告诉工作台窗口。正在启动的看得勤一点。
@@ -390,7 +390,7 @@ func (l lspSettings) status(name string, in func() langclient.LSPServerInfo) {
 				wui.Text(install).Style(s.Font(mono()), s.FontSize(11.5), s.TextColor(t.Text), s.MinWidth(0)).Selectable()
 				linkButton(i18n.T("复制"), i18n.T("复制安装命令，到终端里自己跑")).Label(i18n.Tf("复制 %s 的安装命令", name)).OnClick(func() {
 					l.proc.CopyText(install)
-					l.app.ShowToast(i18n.T("已复制安装命令"))
+					l.app.Say(i18n.T("已复制安装命令"))
 				})
 			})
 		})

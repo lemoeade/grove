@@ -115,7 +115,7 @@ func (tm TermMod) noticeSent(err error) {
 	case errors.Is(err, mygo.ErrNotificationsDenied):
 		if !*once {
 			*once = true
-			tm.a.Ws.Toast = i18n.T("macOS 没让 Grove 发通知：agent 等你时只有标签上的圆点。要通知的话在系统设置 → 通知 → Grove 里打开")
+			tm.a.SayNot(i18n.T("macOS 没让 Grove 发通知：agent 等你时只有标签上的圆点。要通知的话在系统设置 → 通知 → Grove 里打开"))
 		}
 	default:
 		log.Printf("系统通知没发出去：%v", err)

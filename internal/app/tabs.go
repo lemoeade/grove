@@ -397,7 +397,7 @@ func (em EdMod) OpenDiff(r *Repo, ch git.Change, pin bool) *docs.Doc {
 func (em EdMod) ShowDiffFor(r *Repo, rel string) {
 	ch, ok := r.ChangeOf(rel)
 	if !ok {
-		em.a.Ws.Toast = i18n.Tf("%s 没有未提交的改动", rel)
+		em.a.SayNot(i18n.Tf("%s 没有未提交的改动", rel))
 		return
 	}
 	em.OpenDiff(r, ch, true)
@@ -527,9 +527,9 @@ func (em EdMod) WriteDoc(d *docs.Doc, tidy bool) error {
 		em.a.Fail(i18n.T("保存失败"), err)
 		return err
 	}
-	em.a.Ws.Toast = i18n.Tf("已保存 %s", d.Title)
+	em.a.Say(i18n.Tf("已保存 %s", d.Title))
 	if n > 0 {
-		em.a.Ws.Toast = i18n.Tn("已保存 %s · 整理了 %d 行", d.Title, n)
+		em.a.Say(i18n.Tn("已保存 %s · 整理了 %d 行", d.Title, n))
 	}
 	em.a.Repos().refreshSaved(d)
 	return nil
@@ -543,7 +543,7 @@ func (em EdMod) askUTF8(d *docs.Doc, ue *docs.UnencodableError) {
 			em.a.Fail(i18n.T("保存失败"), err)
 			return
 		}
-		em.a.Ws.Toast = i18n.Tf("已按 UTF-8 保存 %s", d.Title)
+		em.a.Say(i18n.Tf("已按 UTF-8 保存 %s", d.Title))
 		em.a.Repos().refreshSaved(d)
 	}
 	em.a.Ask(i18n.Tn("有 %d 个字 %s 写不了：转成 UTF-8 保存？", ue.N, ue.Enc.Label()),
@@ -565,7 +565,7 @@ func (em EdMod) ConvertUTF8(d *docs.Doc) {
 			em.a.Fail(i18n.T("没能转成 UTF-8"), err)
 			return
 		}
-		em.a.Ws.Toast = i18n.Tf("%s 已转成 UTF-8", d.Title)
+		em.a.Say(i18n.Tf("%s 已转成 UTF-8", d.Title))
 		em.a.Repos().refreshSaved(d)
 	}
 	em.a.Ask(i18n.Tf("把 %s 转成 UTF-8 保存？", d.Title), msg, i18n.T("转换"), func() {
@@ -737,7 +737,7 @@ func (em EdMod) closeDocs(ds []*docs.Doc, keep *docs.Doc) {
 		msg = i18n.Tn("%d 个没保存的标签留着了", left)
 	}
 	if msg = busyToast(msg, busy); msg != "" {
-		em.a.Ws.Toast = msg
+		em.a.Say(msg)
 	}
 }
 
@@ -764,7 +764,7 @@ func (em EdMod) CloseSaved() {
 		msg = i18n.Tn("关了 %d 个已保存的标签，%d 个没保存的留着", n, left)
 	}
 	if msg = busyToast(msg, busy); msg != "" {
-		em.a.Ws.Toast = msg
+		em.a.Say(msg)
 	}
 }
 

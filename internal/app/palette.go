@@ -718,7 +718,7 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 	case ItemFile:
 		pa.ClosePalette()
 		if pa.a.RepoFor(it.repo.Root) == nil {
-			pa.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", it.repo.Name)
+			pa.a.SayNot(i18n.Tf("%s 已经不在列表里了", it.repo.Name))
 			return
 		}
 		switch {
@@ -738,7 +738,7 @@ func (pa PaletteMod) acceptPalette(i int, side bool) {
 		pa.a.Win().RequestFocus(FocusEditor)
 	case ItemCommand:
 		if !pa.a.CanRun(it.cmd) { // 按现在的状态判，不按列表上次算的
-			pa.a.Ws.Toast = cmp.Or(pa.a.WhyNot(it.cmd), i18n.Tf("“%s”现在不能用", it.Text))
+			pa.a.SayNot(cmp.Or(pa.a.WhyNot(it.cmd), i18n.Tf("“%s”现在不能用", it.Text)))
 			return
 		}
 		pa.ClosePalette()
@@ -806,7 +806,7 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 		return
 	}
 	if r.Plain && args[0] != "init" {
-		pa.a.Ws.Toast = i18n.T("当前文件夹不是 Git 仓库") // git init 能跑：跑完重读就成了仓库
+		pa.a.SayNot(i18n.T("当前文件夹不是 Git 仓库")) // git init 能跑：跑完重读就成了仓库
 		return
 	}
 	cmd := "git " + strings.Join(args, " ")
@@ -821,7 +821,7 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 	}
 	if why := git.NeedsTerminal(args); why != "" { // 这里不开编辑器、不能一块块选：交给终端
 		pa.a.Term().runGitInTerm(r, line)
-		pa.a.Ws.Toast = i18n.Tf("%s：%s，已在终端里运行", cmd, why)
+		pa.a.Say(i18n.Tf("%s：%s，已在终端里运行", cmd, why))
 		return
 	}
 	pa.a.Ops().enqueue(r, &Op{Label: cmd, Cmd: "$ " + cmd, Args: args, Done: func(out string, err error) {
@@ -841,7 +841,7 @@ func (pa PaletteMod) RunCommand(r *Repo, line string) {
 			pa.a.Win().ToggleArea(&pa.a.W.Lay.BottomBar)
 		}
 		if err != nil && !errors.Is(err, git.ErrCanceled) {
-			pa.a.Ws.Toast = i18n.Tf("%s 失败，输出在底栏", cmd)
+			pa.a.SayFailed(i18n.Tf("%s 失败，输出在底栏", cmd))
 		}
 	}})
 }

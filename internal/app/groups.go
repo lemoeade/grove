@@ -334,9 +334,9 @@ func (em EdMod) SplitEditor(row bool) {
 	switch {
 	case d == nil:
 	case len(em.st().Docs) < 2:
-		em.a.Ws.Toast = i18n.T("这一组只有一个标签，分不出新的一组")
+		em.a.SayNot(i18n.T("这一组只有一个标签，分不出新的一组"))
 	case !em.st().Grp.roomFor(row):
-		em.a.Ws.Toast = i18n.T("这一组太小，分不开了")
+		em.a.SayNot(i18n.T("这一组太小，分不开了"))
 	case row:
 		em.splitOff(d, em.st().Grp, SideRight)
 	default:
@@ -418,12 +418,12 @@ func (em EdMod) openSide(r *Repo, rel string, from, side *Group) (*docs.Doc, *Gr
 		return em.OpenFile(r, rel, true), side
 	case g == from:
 		if ds, _ := em.GroupDocs(from); len(ds) < 2 {
-			em.a.Ws.Toast = i18n.T("这一组只有一个标签，分不出新的一组")
+			em.a.SayNot(i18n.T("这一组只有一个标签，分不出新的一组"))
 			return ds[i], side
 		}
 	}
 	if side == nil && !from.roomFor(true) {
-		em.a.Ws.Toast = i18n.T("这一组太小，分不开了")
+		em.a.SayNot(i18n.T("这一组太小，分不开了"))
 		return em.OpenFile(r, rel, true), nil
 	}
 	d := em.OpenFile(r, rel, true)

@@ -71,8 +71,8 @@ printf '%s|%s\n' "$u" "$p" > '`+out+`'`)
 	if b, err := os.ReadFile(out); err != nil || string(b) != "octo|tok-123\n" {
 		t.Fatalf("git 拿到 %q %v", b, err)
 	}
-	if len(All[*CredReq](a)) != 0 || a.Win().Alerting() != nil || a.Ws.Toast != "推送完成" {
-		t.Fatalf("答完：凭据框 %d，提示 %v %q，toast %q", len(All[*CredReq](a)), a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.Toast)
+	if len(All[*CredReq](a)) != 0 || a.Win().Alerting() != nil || a.Ws.saying.Text != "推送完成" {
+		t.Fatalf("答完：凭据框 %d，提示 %v %q，toast %q", len(All[*CredReq](a)), a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.saying.Text)
 	}
 	asks := 0
 	for _, e := range a.W.Output {
@@ -88,13 +88,13 @@ printf '%s|%s\n' "$u" "$p" > '`+out+`'`)
 	}
 
 	os.Remove(out)
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Ops().RunOp(r, "推送", args...)
 	wait("凭据框", func() bool { return len(All[*CredReq](a)) == 1 })
 	a.Ops().AnswerCred(false)
 	wait("推送跑完", idle(r))
-	if a.Win().Alerting() != nil || a.Ws.Toast != "已取消：推送" {
-		t.Fatalf("取消：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.Toast)
+	if a.Win().Alerting() != nil || a.Ws.saying.Text != "已取消：推送" {
+		t.Fatalf("取消：提示 %v %q，toast %q", a.Win().Alerting() != nil, a.Win().AlertShown().Msg, a.Ws.saying.Text)
 	}
 	if e := a.W.Output[len(a.W.Output)-1]; !e.Failed || !strings.Contains(e.Text, "已取消：推送") {
 		t.Errorf("取消后输出栏 %+v", e)

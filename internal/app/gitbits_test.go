@@ -193,8 +193,8 @@ func TestCompareCommits(t *testing.T) {
 	cC, cB, cA := h.Commits[0], h.Commits[1], h.Commits[2]
 
 	a.Hist().MarkCompareFrom(r, cC)
-	if h.CompareFrom == nil || h.CompareFrom.Hash != cC.Hash || !strings.Contains(a.Ws.Toast, cC.Short) {
-		t.Fatalf("起点 %+v toast %q", h.CompareFrom, a.Ws.Toast)
+	if h.CompareFrom == nil || h.CompareFrom.Hash != cC.Hash || !strings.Contains(a.Ws.saying.Text, cC.Short) {
+		t.Fatalf("起点 %+v toast %q", h.CompareFrom, a.Ws.saying.Text)
 	}
 	h.Sel = 1 // 选着 C
 	a.Hist().CompareCommits(r, cC, cA)
@@ -720,10 +720,10 @@ func TestDiscardSubs(t *testing.T) {
 			t.Fatalf("%s：丢弃后还剩 %q", way.name, subs)
 		}
 
-		a.Ws.Toast = ""
+		a.Ws.saying = Saying{}
 		way.discard("s/m", "s/u")
-		if a.Win().Confirming() != nil || a.Ws.Toast != inner {
-			t.Fatalf("%s：全是里面改动的子模块：confirm=%v toast=%q", way.name, a.Win().Confirming() != nil, a.Ws.Toast)
+		if a.Win().Confirming() != nil || a.Ws.saying.Text != inner {
+			t.Fatalf("%s：全是里面改动的子模块：confirm=%v toast=%q", way.name, a.Win().Confirming() != nil, a.Ws.saying.Text)
 		}
 	}
 }
@@ -754,10 +754,10 @@ func TestDiscardIntentToAdd(t *testing.T) {
 		t.Fatalf("问 %+v", c)
 	}
 	step("丢弃 1 项未暂存的改动？", "A [n]1.txt A n1.txt A n2.txt")
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Ops().DiscardAll(r)
-	if a.Win().Confirming() != nil || a.Ws.Toast != added {
-		t.Fatalf("只剩新文件：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.Toast)
+	if a.Win().Confirming() != nil || a.Ws.saying.Text != added {
+		t.Fatalf("只剩新文件：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.saying.Text)
 	}
 	for _, p := range []string{"[n]1.txt", "n1.txt", "n2.txt"} {
 		if got := mustRead(t, filepath.Join(m.Root, p)); got != "新写的\n" {

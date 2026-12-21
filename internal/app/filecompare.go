@@ -18,7 +18,7 @@ import (
 // SelectForCompare 记下 r 里的 rel，等下一次"与已选项目比较"。
 func (tr TreeMod) SelectForCompare(r *Repo, rel string) {
 	tr.st().CompareSel = filepath.Join(r.Root, filepath.FromSlash(rel))
-	tr.a.Ws.Toast = i18n.Tf("已选择 %s，在另一个文件上右键“与 %s 比较”", filepath.Base(rel), filepath.Base(rel))
+	tr.a.Say(i18n.Tf("已选择 %s，在另一个文件上右键“与 %s 比较”", filepath.Base(rel), filepath.Base(rel)))
 }
 
 // CanCompareWithSel 是 r 里的 rel 能和已选的比较：选过、不是同一个文件。
@@ -87,7 +87,7 @@ func (tr TreeMod) CompareFiles(left, right string) *docs.Doc {
 func (tr TreeMod) CompareClipboard(r *Repo, rel string) *docs.Doc {
 	clip := tr.a.W.Proc.ReadClipboard()
 	if clip == "" {
-		tr.a.Ws.Toast = i18n.T("剪贴板是空的")
+		tr.a.SayNot(i18n.T("剪贴板是空的"))
 		return nil
 	}
 	d := docs.NewCompare(filepath.Join(r.Root, filepath.FromSlash(rel)), "", []byte(clip))

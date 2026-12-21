@@ -169,8 +169,8 @@ func TestSearchFlow(t *testing.T) {
 	wait("再搜", func() bool { return s.Done && !s.Running })
 	a.Ws.Repos = a.Ws.Repos[:1]
 	a.Search().OpenSearchMatch(len(s.Res.Matches)-1, false)
-	if !strings.Contains(a.Ws.Toast, "two 已经不在列表里了") {
-		t.Errorf("toast %q", a.Ws.Toast)
+	if !strings.Contains(a.Ws.saying.Text, "two 已经不在列表里了") {
+		t.Errorf("toast %q", a.Ws.saying.Text)
 	}
 	_ = one
 }

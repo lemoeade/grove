@@ -151,7 +151,7 @@ func (w *Windows) next() {
 		}
 		a := w.open(r.ws, r.roots, from)
 		if r.gone {
-			a.Ws.Toast = i18n.T("最近的工作区都打不开了")
+			a.SayNot(i18n.T("最近的工作区都打不开了"))
 		}
 		if len(w.queue) > 0 && w.Later != nil {
 			w.waiting = a
@@ -198,7 +198,7 @@ func (w *Windows) Open(ws string, from *App) *App {
 	ws = absPath(ws)
 	if o := w.Find(ws); o != nil {
 		w.Show(o)
-		o.Ws.Toast = i18n.Tf("已经开着工作区 %s", o.Ws.WsName())
+		o.Say(i18n.Tf("已经开着工作区 %s", o.Ws.WsName()))
 		o.W.Update(func() {})
 		return o
 	}

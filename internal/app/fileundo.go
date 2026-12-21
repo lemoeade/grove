@@ -78,7 +78,7 @@ func (tr TreeMod) UndoFile() {
 	pop := func() { tr.st().Undo = tr.st().Undo[:len(tr.st().Undo)-1] }
 	if p := tr.undoStale(op); p != "" {
 		pop()
-		tr.a.Ws.Toast = i18n.Tf("%s 已经变了，不能撤销", path.Base(p))
+		tr.a.SayNot(i18n.Tf("%s 已经变了，不能撤销", path.Base(p)))
 		return
 	}
 	r := op.Repo
@@ -96,7 +96,7 @@ func (tr TreeMod) UndoFile() {
 		}
 		slices.Reverse(back)
 		if len(back) == len(op.To) {
-			tr.a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)
+			tr.a.Say(i18n.Tf("已撤销：%s", op.Label))
 		}
 		if len(back) > 0 {
 			tr.landed(r, files.DirOf(back[0]), back)
@@ -115,12 +115,12 @@ func (tr TreeMod) UndoFile() {
 			}
 			if p := tr.undoStale(op); p != "" {
 				pop()
-				tr.a.Ws.Toast = i18n.Tf("%s 已经变了，不能撤销", path.Base(p))
+				tr.a.SayNot(i18n.Tf("%s 已经变了，不能撤销", path.Base(p)))
 				return
 			}
 			pop()
 			tr.trashAll(items)
-			tr.a.Ws.Toast = i18n.Tf("已撤销：%s", op.Label)
+			tr.a.Say(i18n.Tf("已撤销：%s", op.Label))
 		}
 		if empty {
 			run()

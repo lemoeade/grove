@@ -622,9 +622,9 @@ func (lm Mod) LSPToggle(name string) {
 		return nil
 	})
 	if on {
-		lm.h.Toast(i18n.Tf("已启用 %s", name))
+		lm.h.Say(i18n.Tf("已启用 %s", name))
 	} else {
-		lm.h.Toast(i18n.Tf("已停用 %s", name))
+		lm.h.Say(i18n.Tf("已停用 %s", name))
 	}
 }
 
@@ -650,11 +650,11 @@ func (lm Mod) LSPRestart(names ...string) {
 	h.stopped, h.dirty = false, true
 	switch {
 	case len(done) == 0:
-		lm.h.Toast(i18n.T("没有开着的语言服务器（设置里开）"))
+		lm.h.SayNot(i18n.T("没有开着的语言服务器（设置里开）"))
 	case len(names) > 0 && !slices.Contains(names, ""):
-		lm.h.Toast(i18n.Tf("正在重启 %s…", strings.Join(done, ", ")))
+		lm.h.Say(i18n.Tf("正在重启 %s…", strings.Join(done, ", ")))
 	default:
-		lm.h.Toast(i18n.T("正在重启语言服务器…"))
+		lm.h.Say(i18n.T("正在重启语言服务器…"))
 	}
 }
 
@@ -669,7 +669,7 @@ func (lm Mod) LSPStop(names ...string) {
 		}
 	}
 	h.dirty = true
-	lm.h.Toast(i18n.T("已停止语言服务器"))
+	lm.h.Say(i18n.T("已停止语言服务器"))
 }
 
 // lspStatusErr 是服务器状态里的错误给用户看的样子：lsp 包的错误是中文原文、带着 "lsp: " 前缀，这里按种类换成过了
@@ -714,7 +714,7 @@ func (lm Mod) ShowLSPLog() {
 		n++
 	}
 	if n == 0 {
-		lm.h.Toast(i18n.T("还没有起过语言服务器"))
+		lm.h.SayNot(i18n.T("还没有起过语言服务器"))
 		return
 	}
 	lm.h.ShowOutput()

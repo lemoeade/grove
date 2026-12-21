@@ -896,10 +896,10 @@ func TestLSPReferences(t *testing.T) {
 	d.Select(0, 0)
 	wait("挪了光标照样列", func() bool { return a.Ws.Palette.Open && len(a.Ws.Palette.lspDefs) == 4 })
 	a.Palette().ClosePalette()
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "// x\n"})
-	wait("改了内容说一声", func() bool { return strings.Contains(a.Ws.Toast, "main.go") })
+	wait("改了内容说一声", func() bool { return strings.Contains(a.Ws.saying.Text, "main.go") })
 	if a.Ws.Palette.Open || a.Ws.Search.Query.Text != "" {
 		t.Error("内容改了还列了引用")
 	}
@@ -912,8 +912,8 @@ func TestLSPReferences(t *testing.T) {
 	a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
 	a.LSP().FindReferences(d, cursorAt(t, d, "Helper()", 2))
 	wait("按名字搜", func() bool { return a.Ws.Search.Query.Text == "Helper" && a.W.Lay.SidebarMode == "search" })
-	if !strings.Contains(a.Ws.Toast, langserver.Gopls) {
-		t.Errorf("退回按名字搜应提示：%q", a.Ws.Toast)
+	if !strings.Contains(a.Ws.saying.Text, langserver.Gopls) {
+		t.Errorf("退回按名字搜应提示：%q", a.Ws.saying.Text)
 	}
 	srv.SetFail(lsp.MethodReferences, false)
 

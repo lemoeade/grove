@@ -72,7 +72,7 @@ func (om OpsMod) RebaseOnto(r *Repo, b git.Branch) {
 			return
 		}
 		if behind == 0 { // 目标已经在当前分支里了：git 什么也不会做，不问
-			om.a.Ws.Toast = i18n.Tf("%s 已经在 %s 上面了，不用变基", cur.Name, b.Name)
+			om.a.SayNot(i18n.Tf("%s 已经在 %s 上面了，不用变基", cur.Name, b.Name))
 			return
 		}
 		var msg string

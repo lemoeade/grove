@@ -44,7 +44,9 @@ type Space interface {
 	Repos() []*repo.Repo
 	RepoFor(root string) *repo.Repo
 	Settings() *workspace.Settings
-	Toast(msg string)
+	Say(msg string)       // 做成了、开始了；分法见 app/feedback.go
+	SayNot(msg string)    // 什么都没做，也没出错
+	SayFailed(msg string) // 试了没做成
 	ProblemsShown() bool
 	ShowProblems(on bool) // 开底栏、换到问题页；false 为关掉底栏（连同最大化）
 }

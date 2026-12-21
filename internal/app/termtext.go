@@ -32,7 +32,7 @@ func (tm TermMod) OpenTermText() { tm.OpenPaneText(tm.ActivePane()) }
 // 这一格已经开过的话刷新那个标签。
 func (tm TermMod) OpenPaneText(r *Repo, tab *TermTab, p *TermPane) {
 	if p == nil || p.Term == nil {
-		tm.a.Ws.Toast = i18n.T("这个终端还没启动")
+		tm.a.SayNot(i18n.T("这个终端还没启动"))
 		return
 	}
 	d := docs.NewTermText(r.Root, p.ID, termTextTitle(r, tab))
@@ -74,7 +74,7 @@ func TermTextTaken(d *docs.Doc) time.Time { return d.TermText.At }
 func (tm TermMod) RefreshTermText(d *docs.Doc) {
 	p := tm.termTextPane(d)
 	if p == nil || p.Term == nil {
-		tm.a.Ws.Toast = i18n.T("这个终端已经关了，标签里是关之前的内容")
+		tm.a.SayNot(i18n.T("这个终端已经关了，标签里是关之前的内容"))
 		return
 	}
 	d.SetTermText(paneText(p), time.Now())
@@ -90,11 +90,11 @@ func (tm TermMod) CanRefreshTermText(d *docs.Doc) bool {
 func (tm TermMod) copyLines(text string) {
 	n := docs.CountLines(text)
 	if n == 0 {
-		tm.a.Ws.Toast = i18n.T("终端里没有输出")
+		tm.a.SayNot(i18n.T("终端里没有输出"))
 		return
 	}
 	tm.a.W.Proc.CopyText(text)
-	tm.a.Ws.Toast = i18n.Tn("已复制 %d 行", n)
+	tm.a.Say(i18n.Tn("已复制 %d 行", n))
 }
 
 // CopyTermText 是终端输出标签横幅上的"复制全部"。
@@ -113,7 +113,7 @@ func (tm TermMod) CopyAllOutput() {
 // CopyPaneOutput 复制一格终端的屏幕和回滚。
 func (tm TermMod) CopyPaneOutput(p *TermPane) {
 	if p == nil || p.Term == nil {
-		tm.a.Ws.Toast = i18n.T("这个终端还没启动")
+		tm.a.SayNot(i18n.T("这个终端还没启动"))
 		return
 	}
 	tm.copyLines(paneText(p))

@@ -298,7 +298,7 @@ func (s *SearchState) stop() {
 func (sm SearchMod) searchRoots() (roots []search.Root, fill func()) {
 	roots, fill, gone := sm.rootsIn(sm.st().Scope)
 	if gone {
-		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了，改成搜全部", sm.st().Scope.Repo)
+		sm.a.Say(i18n.Tf("%s 已经不在列表里了，改成搜全部", sm.st().Scope.Repo))
 		sm.st().Scope = nil
 	}
 	return roots, fill
@@ -572,7 +572,7 @@ func (sm SearchMod) matchTarget(i int) (r *Repo, path string, to docs.Jump) {
 	}
 	m := sm.st().Res.Matches[i]
 	if r = sm.a.RepoFor(m.Root); r == nil {
-		sm.a.Ws.Toast = i18n.Tf("%s 已经不在列表里了", m.Repo)
+		sm.a.SayNot(i18n.Tf("%s 已经不在列表里了", m.Repo))
 		return nil, "", to
 	}
 	sm.noteSearch(sm.st().resQ)

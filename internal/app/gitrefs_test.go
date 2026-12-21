@@ -57,7 +57,7 @@ func TestRenameBranch(t *testing.T) {
 		t.Fatalf("改名对话框: %+v", d)
 	}
 	a.Ops().RenameBranch(r, "main", " trunk ")
-	wait("改名", func() bool { return idle(r)() && strings.Contains(a.Ws.Toast, "推送时会新建 origin/trunk") })
+	wait("改名", func() bool { return idle(r)() && strings.Contains(a.Ws.saying.Text, "推送时会新建 origin/trunk") })
 	b, ok := CurrentBranch(r)
 	if !ok || b.Name != "trunk" || b.Upstream != "" {
 		t.Fatalf("改名后当前分支 %+v", b)
@@ -68,13 +68,13 @@ func TestRenameBranch(t *testing.T) {
 		t.Errorf("远程分支 %q", got)
 	}
 	// 没上游的分支改名不多跑一步
-	a.Ws.Toast = ""
+	a.Ws.saying = Saying{}
 	a.Ops().RenameBranch(r, "feature", "feat")
 	wait("改名 feature", func() bool {
 		return idle(r)() && slices.ContainsFunc(r.Branches, func(b git.Branch) bool { return b.Name == "feat" })
 	})
-	if strings.Contains(a.Ws.Toast, "推送时会新建") {
-		t.Errorf("没上游也提示了: %q", a.Ws.Toast)
+	if strings.Contains(a.Ws.saying.Text, "推送时会新建") {
+		t.Errorf("没上游也提示了: %q", a.Ws.saying.Text)
 	}
 }
 

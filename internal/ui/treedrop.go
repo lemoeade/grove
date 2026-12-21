@@ -152,7 +152,7 @@ func (t *fileTree) repoDropTarget(el, slot wui.Element, r *app.Repo) {
 			to := t.repos.RepoNear(d.Repo, r, low)
 			t.app.AfterFrame(func() { t.repos.MoveRepo(d.Repo, to) })
 		} else if t.repos.InWsFile(d.Repo) != t.repos.InWsFile(r) {
-			t.app.ShowToast(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
+			t.app.SayNot(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
 		}
 	})))
 	col := theme().Accent

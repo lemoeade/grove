@@ -23,7 +23,7 @@ type Compare struct {
 // MarkCompareFrom 把 cm 标成比较起点（提交右键"标记为比较起点"）。
 func (hm HistMod) MarkCompareFrom(r *Repo, cm git.Commit) {
 	HistOf(r).CompareFrom = &cm
-	hm.a.Ws.Toast = i18n.Tf("起点：%s，再在另一个提交上右键“与 %s 比较”", cm.Short, cm.Short)
+	hm.a.Say(i18n.Tf("起点：%s，再在另一个提交上右键“与 %s 比较”", cm.Short, cm.Short))
 }
 
 // CompareCommits 比较同一个仓库的两个提交：时间早的当起点（同一时间的保持点的顺序），在后台读它们之间改了的文件。

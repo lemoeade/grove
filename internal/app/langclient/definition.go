@@ -131,7 +131,7 @@ func (lm Mod) goToDefinitionByName(d *docs.Doc, off int) {
 	lm.refreshSymbols()
 	if lm.defPending() {
 		lm.st().defWait = &defWait{d: d, word: word, qual: qual, ver: d.Buf.Version(), off: off}
-		lm.h.Toast(i18n.Tf("正在建符号索引，建好了跳到 %s 的定义…", word))
+		lm.h.Say(i18n.Tf("正在建符号索引，建好了跳到 %s 的定义…", word))
 		return
 	}
 	lm.resolveDefinition(d, word, qual, off)
@@ -186,9 +186,9 @@ func (lm Mod) resolveDefinition(d *docs.Doc, word, qual string, off int) {
 	})
 	if len(sites) == 0 {
 		if self {
-			lm.h.Toast(i18n.Tf("这里就是 %s 的定义", word))
+			lm.h.SayNot(i18n.Tf("这里就是 %s 的定义", word))
 		} else {
-			lm.h.Toast(i18n.Tf("没找到 %s 的定义", word))
+			lm.h.SayNot(i18n.Tf("没找到 %s 的定义", word))
 		}
 		return
 	}

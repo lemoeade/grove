@@ -55,8 +55,8 @@ func TestReplaceCancelNoFalseFailure(t *testing.T) {
 	if wrote == n {
 		t.Logf("取消之前就全写完了，这次没测到中断的那条路")
 	}
-	if want := fmt.Sprintf("%d", wrote); wrote > 0 && !strings.Contains(a.Ws.Toast, want) {
-		t.Errorf("提示 %q 里该有真写了的文件数 %d", a.Ws.Toast, wrote)
+	if want := fmt.Sprintf("%d", wrote); wrote > 0 && !strings.Contains(a.Ws.saying.Text, want) {
+		t.Errorf("提示 %q 里该有真写了的文件数 %d", a.Ws.saying.Text, wrote)
 	}
 	// 没写的那些还留在结果里，能接着换
 	if left := len(s.Res.Matches); left != n-wrote {
@@ -129,7 +129,7 @@ func TestSwitchDropsReplaceAndRestore(t *testing.T) {
 	if a.Ws.WsPath != ws2 {
 		t.Fatalf("未切换到新工作区：%q", a.Ws.WsPath)
 	}
-	a.Ws.Toast = "NEW_WS_TOAST"
+	a.Say("NEW_WS_TOAST")
 
 	// 排干旧工作区投递的回调：必须清理旧 replaceRun 且绝不覆写新工作区 Toast / Search
 	for _, fn := range queued {
@@ -138,8 +138,8 @@ func TestSwitchDropsReplaceAndRestore(t *testing.T) {
 	if oldSearch.replaceRun != nil || oldSearch.replaceCancel != nil {
 		t.Fatal("旧工作区的 replaceRun/replaceCancel 应已清理")
 	}
-	if a.Ws.Toast != "NEW_WS_TOAST" {
-		t.Fatalf("旧工作区替换回调污染了新工作区 Toast：%q", a.Ws.Toast)
+	if a.Ws.saying.Text != "NEW_WS_TOAST" {
+		t.Fatalf("旧工作区替换回调污染了新工作区 Toast：%q", a.Ws.saying.Text)
 	}
 	if a.Ws.Search.lastReplace != nil {
 		t.Fatal("旧工作区替换回调污染了新工作区 lastReplace")

@@ -111,7 +111,7 @@ func (lm Mod) SignatureWhy(d *docs.Doc) string {
 // SignatureHelp 是 ⇧⌘Space：问 d 光标处的签名帮助。
 func (lm Mod) SignatureHelp(d *docs.Doc) {
 	if why := lm.SignatureWhy(d); why != "" {
-		lm.h.Toast(why)
+		lm.h.SayNot(why)
 		return
 	}
 	reg := lm.lspReady(d)
@@ -155,7 +155,7 @@ func (lm Mod) lspAskSig(d *docs.Doc, reg *lspReg, tr lsp.SignatureTrigger) {
 		}
 		if err != nil || len(res.Signatures) == 0 {
 			if s.explicit && !s.has && err == nil {
-				lm.h.Toast(i18n.T("这里没有签名信息"))
+				lm.h.SayNot(i18n.T("这里没有签名信息"))
 			}
 			lm.lspCloseSig()
 			return

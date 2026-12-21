@@ -49,7 +49,7 @@ func (lm Mod) FindReferences(d *docs.Doc, off int) {
 	}
 	word, _, _ := identAt(d.Buf, off)
 	if word == "" {
-		lm.h.Toast(i18n.T("光标不在名字上"))
+		lm.h.SayNot(i18n.T("光标不在名字上"))
 		return
 	}
 	if lm.lspReferences(d, off, word) { // 语言服务器开着、就绪时先问它（lspsym.go），不行再按名字搜

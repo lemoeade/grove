@@ -28,14 +28,14 @@ func (md MDMod) TerminalLink(dir, link string) bool {
 	switch scheme := linkScheme(link); {
 	case scheme == "http" || scheme == "https" || scheme == "mailto":
 		if !ui.SafeToOpen(link) {
-			md.a.Ws.Toast = i18n.Tf("不打开这个链接：%s", link)
+			md.a.SayNot(i18n.Tf("不打开这个链接：%s", link))
 			return true
 		}
 		if err := md.a.W.Host.OpenURL(link); err != nil {
 			md.a.Fail(i18n.T("打开链接失败"), err)
 		}
 	case scheme != "":
-		md.a.Ws.Toast = i18n.Tf("不打开 %s: 链接", scheme)
+		md.a.SayNot(i18n.Tf("不打开 %s: 链接", scheme))
 	}
 	return true
 }

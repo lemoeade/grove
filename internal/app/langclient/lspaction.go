@@ -89,7 +89,7 @@ func (lm Mod) CodeActionWhy(d *docs.Doc) string {
 // CodeAction 是 ⌘.：问光标处（有选区时问选区）的代码操作，有就开命令面板列出来，没有提示一声。
 func (lm Mod) CodeAction(d *docs.Doc) {
 	if why := lm.CodeActionWhy(d); why != "" {
-		lm.h.Toast(why)
+		lm.h.SayNot(why)
 		return
 	}
 	srvs := lm.lspActionServers(d)
@@ -184,9 +184,9 @@ func (lm Mod) offerActions(ask *ActionAsk, srvs []*lsp.Server, got []*actionAnsw
 		ask.name, ask.many = strings.Join(names, ", "), from > 1
 		lm.h.AskAction(ask, ask.name)
 	case len(errs) > 0:
-		lm.h.Toast(i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma())))
+		lm.h.SayFailed(i18n.Tf("代码操作失败：%v", strings.Join(errs, i18n.Comma())))
 	default:
-		lm.h.Toast(i18n.T("这里没有代码操作"))
+		lm.h.SayNot(i18n.T("这里没有代码操作"))
 	}
 }
 
@@ -286,12 +286,12 @@ func (lm Mod) AcceptAction(ask *ActionAsk, i int) {
 	}
 	it := ask.list[i]
 	if it.off != "" {
-		lm.h.Toast(i18n.Tf("“%s”现在不能用：%s", it.a.Title, it.off))
+		lm.h.SayNot(i18n.Tf("“%s”现在不能用：%s", it.a.Title, it.off))
 		return
 	}
 	if lm.actionStale(ask) {
 		lm.h.ClosePalette()
-		lm.h.Toast(i18n.T("文件在选的时候改了，代码操作作废了"))
+		lm.h.SayNot(i18n.T("文件在选的时候改了，代码操作作废了"))
 		return
 	}
 	if !it.a.NeedsResolve {
@@ -325,11 +325,11 @@ func (lm Mod) AcceptAction(ask *ActionAsk, i int) {
 		}
 		lm.h.ClosePalette()
 		if err != nil {
-			lm.h.Toast(i18n.Tf("代码操作失败：%v", lspErrText(err)))
+			lm.h.SayFailed(i18n.Tf("代码操作失败：%v", lspErrText(err)))
 			return
 		}
 		if lm.actionStale(ask) {
-			lm.h.Toast(i18n.T("文件在选的时候改了，代码操作作废了"))
+			lm.h.SayNot(i18n.T("文件在选的时候改了，代码操作作废了"))
 			return
 		}
 		lm.runAction(srv, res)
@@ -344,23 +344,23 @@ func (lm Mod) runAction(srv *lsp.Server, ca lsp.CodeAction) {
 			after = func() { lm.lspExecute(srv, ca) }
 		} else {
 			after = func() {
-				lm.h.ToastMore(i18n.Tf("；没有执行它带的命令 %s（Grove 只执行允许的命令）", ca.Command))
+				lm.h.SayMore(i18n.Tf("；没有执行它带的命令 %s（Grove 只执行允许的命令）", ca.Command))
 			}
 		}
 	}
 	switch {
 	case ca.Disabled != "":
-		lm.h.Toast(i18n.Tf("“%s”现在不能用：%s", ca.Title, ca.Disabled))
+		lm.h.SayNot(i18n.Tf("“%s”现在不能用：%s", ca.Title, ca.Disabled))
 	case ca.HasEdit && ca.EditErr != nil:
-		lm.h.Toast(i18n.Tf("没有应用“%s”：%v", ca.Title, lspErrText(ca.EditErr)))
+		lm.h.SayFailed(i18n.Tf("没有应用“%s”：%v", ca.Title, lspErrText(ca.EditErr)))
 	case ca.HasEdit:
 		lm.applyWorkspaceEdit(ca.Edit, editOpts{title: ca.Title, after: after})
 	case ca.Command != "" && ca.Allowed:
 		lm.lspExecute(srv, ca)
 	case ca.Command != "":
-		lm.h.Toast(i18n.Tf("“%s”要执行命令 %s，Grove 只执行允许的命令", ca.Title, ca.Command))
+		lm.h.SayNot(i18n.Tf("“%s”要执行命令 %s，Grove 只执行允许的命令", ca.Title, ca.Command))
 	default:
-		lm.h.Toast(i18n.Tf("%s：没有要改的地方", ca.Title))
+		lm.h.SayNot(i18n.Tf("%s：没有要改的地方", ca.Title))
 	}
 }
 
@@ -392,7 +392,7 @@ func (lm Mod) lspExecute(srv *lsp.Server, ca lsp.CodeAction) {
 			delete(e.cmdBy, name)
 		}
 		if err != nil {
-			lm.h.Toast(i18n.Tf("“%s”执行失败：%v", ca.Title, lspErrText(err)))
+			lm.h.SayFailed(i18n.Tf("“%s”执行失败：%v", ca.Title, lspErrText(err)))
 		}
 	})
 }

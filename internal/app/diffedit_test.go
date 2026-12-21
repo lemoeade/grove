@@ -293,9 +293,9 @@ func TestDiffEditKinds(t *testing.T) {
 		if DiffEditable(d) || d.EditDoc != nil {
 			t.Errorf("%s 不该能改", p)
 		}
-		c.a.Ws.Toast = ""
+		c.a.Ws.saying = Saying{}
 		c.a.Ops().SayDiffLocked(d)
-		if c.a.Ws.Toast == "" {
+		if c.a.Ws.saying.Text == "" {
 			t.Errorf("%s：打字该说为什么改不了", p)
 		}
 	}

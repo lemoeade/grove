@@ -98,7 +98,7 @@ once.
 | problems | `Probs()` `problems.Mod` | the package `internal/app/problems`, see [Modules as subpackages](#modules-as-subpackages) | `problems.State` (`Workspace.Probs`) |
 | langclient | `LSP()` `langclient.Mod` | the package `internal/app/langclient`, see [Modules as subpackages](#modules-as-subpackages) | `langclient.State` (`Workspace.lsps`: registered documents, hover cache, workspace symbol index, completion words, snippets) |
 
-What stays on `App` (63 methods: the 16 accessors and 47 more, in core files `app.go`, `menu.go`, `frame.go`,
+What stays on `App` (63 methods: the 16 accessors and 47 more, in core files `app.go`, `feedback.go`, `menu.go`, `frame.go`,
 `commands.go`, `bind.go`, `datadrop.go`, `splittree.go`, `process.go`, `procstate.go`, `paletteitem.go`, `rowcache.go`,
 `debounce.go`, `memtrim.go`, `probhost.go`, `langhost.go`, `probcommands.go`, `lspcommands.go`, `filelog.go`,
 `windowstate.go`) is the composition core:
@@ -233,7 +233,7 @@ built):
    switched in between gets its sync on the next beat).
 
 Before `BeginFrame`, `ui.View` drops the view state of repositories and editor groups that are gone and fits the panels
-to the window; during the beat it shows the pending toast (`TakeToast`). The queues belong to the `Window`, so work
+to the window; during the beat it shows the pending toast (`TakeSaid`). The queues belong to the `Window`, so work
 queued with `AfterFrame` survives a workspace switch. Nothing here runs while the window is idle: without input,
 background results or a timer there is no beat, and frames the widgets draw on their own (the caret, scrolling, terminal
 output) don't make one.

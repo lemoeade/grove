@@ -157,8 +157,8 @@ func TestCompareClipboard(t *testing.T) {
 	clip := ""
 	a.W.Proc.ReadClipboard = func() string { return clip }
 
-	if d := a.Tree().CompareClipboard(r, "a.go"); d != nil || a.Ws.Toast != "剪贴板是空的" || len(a.Ws.Editor.Docs) != 0 {
-		t.Fatalf("剪贴板空着：%v、%q", d, a.Ws.Toast)
+	if d := a.Tree().CompareClipboard(r, "a.go"); d != nil || a.Ws.saying.Text != "剪贴板是空的" || len(a.Ws.Editor.Docs) != 0 {
+		t.Fatalf("剪贴板空着：%v、%q", d, a.Ws.saying.Text)
 	}
 	clip = "one\nthree\n"
 	d := a.Tree().CompareClipboard(r, "a.go")

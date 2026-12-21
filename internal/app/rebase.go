@@ -31,7 +31,7 @@ func RebaseTitle(r *Repo, n int) string {
 func (om OpsMod) OpenRebase(r *Repo, cm git.Commit) {
 	commits, why := om.a.Hist().RebaseRange(r, cm)
 	if why != "" {
-		om.a.Ws.Toast = why
+		om.a.SayNot(why)
 		return
 	}
 	plan := &docs.RebasePlan{Head: r.Extra.Head}
@@ -47,7 +47,7 @@ func (om OpsMod) OpenRebase(r *Repo, cm git.Commit) {
 	d := docs.NewRebase(r.Root, RebaseTitle(r, len(commits)), plan)
 	if old := om.a.Ed().reuse(d.Key(), true); old != nil {
 		if p := old.Rebase; p.Running || p.Stopped && !p.Ended {
-			om.a.Ws.Toast = i18n.T("这个仓库的变基还没结束")
+			om.a.SayNot(i18n.T("这个仓库的变基还没结束"))
 			om.a.Win().RequestFocus(FocusEditor)
 			return
 		}
@@ -76,7 +76,7 @@ func (om OpsMod) RebaseHere() {
 		om.OpenRebase(r, cm)
 		return
 	}
-	om.a.Ws.Toast = i18n.T("先在右栏的历史里选一个提交")
+	om.a.SayNot(i18n.T("先在右栏的历史里选一个提交"))
 }
 
 // RebaseResult 是做完以后剩几个提交（drop、squash、fixup 都不算）。
@@ -153,7 +153,7 @@ func (om OpsMod) SetRebaseAction(p *docs.RebasePlan, i int, x docs.RebaseAction)
 		return
 	}
 	if x.Melds() && !CanMeld(p, i) {
-		om.a.Ws.Toast = i18n.T("前面没有能并入的提交")
+		om.a.SayNot(i18n.T("前面没有能并入的提交"))
 		return
 	}
 	s := &p.Steps[i]
@@ -306,18 +306,18 @@ func (om OpsMod) StartRebase(d *docs.Doc) {
 	}
 	p.Defaults()
 	if why := RebaseProblem(p); why != "" {
-		om.a.Ws.Toast = why
+		om.a.SayNot(why)
 		return
 	}
 	switch {
 	case r.Extra.Ongoing != git.NoOp:
-		om.a.Ws.Toast = i18n.T("有进行中的操作")
+		om.a.SayNot(i18n.T("有进行中的操作"))
 		return
 	case r.Ops.Pending(): // 排着的命令（提交、拉取……）会挪 HEAD，计划就对不上了：等它们跑完
-		om.a.Ws.Toast = i18n.T("等仓库里的 git 命令跑完再变基")
+		om.a.SayNot(i18n.T("等仓库里的 git 命令跑完再变基"))
 		return
 	case r.Extra.Head != p.Head:
-		om.a.Ws.Toast = i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")
+		om.a.SayNot(i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导"))
 		return
 	}
 	n := len(p.Steps)
@@ -373,12 +373,12 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
 			p.Stopped, p.Reason = true, rebaseReason(out)
 			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("变基停下了：%s", p.Reason)
+				om.a.SayNot(i18n.Tf("变基停下了：%s", p.Reason))
 			}
 		case errors.Is(err, git.ErrCanceled):
 			om.a.Log(r, o.Cmd, canceledText(out, label, nil), true)
 			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tf("已取消：%s", label)
+				om.a.SayNot(i18n.Tf("已取消：%s", label))
 			}
 			om.dropRebaseFiles(p)
 		case err != nil:
@@ -391,7 +391,7 @@ func (om OpsMod) runRebase(r *Repo, d *docs.Doc) {
 			om.a.Log(r, o.Cmd, logText(out, nil), false)
 			om.dropRebaseFiles(p)
 			if !r.Gone() {
-				om.a.Ws.Toast = i18n.Tn("变基完成：%d 个提交 → %d 个", n, m)
+				om.a.Say(i18n.Tn("变基完成：%d 个提交 → %d 个", n, m))
 				if om.a.Ed().GroupOf(d) != nil {
 					om.a.Ed().RemoveDoc(d)
 				}

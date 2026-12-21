@@ -166,7 +166,7 @@ func (tm TermMod) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 			p.Err = errors.New(i18n.T("终端后台进程没有答复。原来的 shell 可能还在跑，重新启动终端会再接一次。"))
 		case res.err != nil:
 			log.Printf("终端后台进程：%v", res.err)
-			tm.a.Ws.Toast = i18n.T("终端后台进程没起来，这次用普通终端")
+			tm.a.SayNot(i18n.T("终端后台进程没起来，这次用普通终端"))
 			p.Sid = ""
 			tm.startLocal(r, p, gen, dir)
 		case res.conn == nil:
@@ -176,7 +176,7 @@ func (tm TermMod) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 			tm.attachPane(r, p, gen, dir, res)
 		}
 		if res.lost && res.err == nil {
-			tm.a.Ws.Toast = i18n.T("上次的终端会话不在了，开了新的")
+			tm.a.SayNot(i18n.T("上次的终端会话不在了，开了新的"))
 		}
 		tm.runReady(p)
 	})
@@ -255,7 +255,7 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 	conn.OnNoClear = func() {
 		up(func() {
 			if p.gen.Is(gen) {
-				tm.a.Ws.Toast = i18n.T("全屏程序里不清屏")
+				tm.a.SayNot(i18n.T("全屏程序里不清屏"))
 			}
 		})
 	}
@@ -383,7 +383,7 @@ func (tm TermMod) StopTermDaemon() {
 // askStopTermd 是 StopTermDaemon 问到 termd 的样子之后：没有会话就说一声，有就问要不要停。
 func (tm TermMod) askStopTermd(sock string, st TermdState) {
 	if !st.Running || st.Total == 0 {
-		tm.a.Ws.Toast = i18n.T("终端后台进程里没有会话")
+		tm.a.SayNot(i18n.T("终端后台进程里没有会话"))
 		return
 	}
 	tm.a.Ask(i18n.T("停止终端后台进程？"),
@@ -397,10 +397,10 @@ func (tm TermMod) askStopTermd(sock string, st TermdState) {
 				return n, err
 			}, func(n int, err error) {
 				if err != nil {
-					tm.a.Ws.Toast = i18n.Tf("停止失败：%v", err)
+					tm.a.SayFailed(i18n.Tf("停止失败：%v", err))
 					return
 				}
-				tm.a.Ws.Toast = i18n.Tn("挂断了 %d 个 shell", n)
+				tm.a.Say(i18n.Tn("挂断了 %d 个 shell", n))
 			})
 		})
 }
