@@ -284,9 +284,13 @@ Everything `app` tells the user goes through `app/feedback.go`, by whether they 
 - The pending sentence (`Saying`) is unexported on `Workspace`; ui takes it with `TakeSaid` and draws it in `ui/saying.go`, the
   only place that adds toasts. The Host interfaces of `langclient` and `problems` have the same four methods.
 - Titles of failures read "X failed", from the command's name.
+- An error alert replaces the previous one about the same repository (`Alert.repo`, nil for anything else). Alerts about
+  different repositories queue up, and `Dialogs` shows the oldest: two commits whose hooks both failed are two alerts, one
+  after the other.
 
 **How a Git command ends** is decided in one place, `OpsMod.report` in `app/ending.go`, for queued commands, batches, clones and
-commands typed in the palette: the Output entry first, then the toast or the alert. A command that differs says how in
+commands typed in the palette: the Output entry first, then the toast or the alert, both starting with the repository's name when
+the workspace has several (`inRepo`; you may be looking at another one by the time a push ends). A command that differs says how in
 `Op.End(out, err) Ending`, and never logs or shows anything itself:
 
 | Field of `Ending` | Meaning |

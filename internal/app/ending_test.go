@@ -60,6 +60,11 @@ func TestEndOp(t *testing.T) {
 			next--
 		}
 		a.Ops().endOp(r, &o, c.res)
+		for _, s := range []*string{&c.say, &c.alert} { // 工作区里有三个仓库：每句前面写着是哪个
+			if *s != "" {
+				*s = "alpha：" + *s
+			}
+		}
 		if got := a.Said(); got.Text != c.say || got.Kind != c.kind {
 			t.Errorf("%s：弹了 %d %q，要 %d %q", c.name, got.Kind, got.Text, c.kind, c.say)
 		}

@@ -19,6 +19,10 @@ What changed in each version, newest first.
   an older version show as running or idle, not as waiting.)
 - The Command Palette finds commands by their English names in the Chinese UI too: `>commit`, `>pull` and `>push` used to
   find nothing or something else.
+- Messages about a Git command name the repository when the workspace has several ("web-client: Push done"), and so do the
+  titles of error dialogs.
+- When Git commands fail in several repositories, each failure gets its own error dialog, one after the other. Only the
+  last one used to stay open, so a commit rejected by a hook in another repository could go unnoticed.
 - **Accept Ours and Accept Theirs are swapped during a rebase**, so that "ours" is always your work. In a rebase, Git
   puts the upstream's text in the upper half of a conflict and your commit in the lower one; Accept Ours (⌃⌥1) used to
   keep the upper half, throwing your commit's change away. The buttons, ⌃⌥1 / 2 / 3, Accept All and the green and blue

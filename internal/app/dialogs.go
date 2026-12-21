@@ -43,21 +43,31 @@ type Alert struct {
 	Detail string // git.Explain 认出来时 git 原话的最后几行（等宽小字，在说明下面），否则空
 
 	ShowOutput func() // 翻到底栏的"输出"看完整的（多一个按钮），nil 为没有
+
+	repo *Repo // 是哪个仓库的事，nil 为哪个都不是（failShow）
 }
 
 // CloseAsk 是关一个有没保存改动的标签之前问存不存（CloseDoc）。
 type CloseAsk struct{ Doc *docs.Doc }
 
-// Dialogs 是这一帧要画的对话框，从下到上。凭据框排队：同时只露最早的那个（git 一个一个地等）。
+// Dialogs 是这一帧要画的对话框，从下到上。凭据框和出错框各自排队：同时只露最早的那个（git 一个一个地等；几个仓库都失败了，
+// 看完一个再看下一个，正要按 ⏎ 时也不会换成另一个）。
 func (wi WinMod) Dialogs() []Dialog {
 	out := make([]Dialog, 0, len(wi.a.W.dialogs))
-	cred := false
+	cred, alert := false, false
 	for _, d := range wi.a.W.dialogs {
-		if _, ok := d.(*CredReq); ok {
-			if cred {
+		var queued *bool
+		switch d.(type) {
+		case *CredReq:
+			queued = &cred
+		case *Alert:
+			queued = &alert
+		}
+		if queued != nil {
+			if *queued {
 				continue
 			}
-			cred = true
+			*queued = true
 		}
 		out = append(out, d)
 	}
@@ -125,7 +135,7 @@ func All[T Dialog](a *App) []T {
 // Confirming 是最上面那个在问的确认（Ask / AskDanger），没有为 nil。
 func (wi WinMod) Confirming() *ConfirmReq { return Top[*ConfirmReq](wi.a) }
 
-// Alerting 是开着的出错提示，没有为 nil。
+// Alerting 是最近弹的那个还开着的出错提示，没有为 nil。
 func (wi WinMod) Alerting() *Alert { return Top[*Alert](wi.a) }
 
 // AnswerConfirm 回答确认 q：yes 先关掉再跑它的 Fn（Fn 可能接着问下一个），否则只关掉。

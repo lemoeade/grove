@@ -326,7 +326,7 @@ func TestPaletteCommands(t *testing.T) {
 	a.Palette().UpdatePalette()
 	a.Palette().AcceptPalette(0)
 	wait("失败的命令", func() bool { return idle(r)() && len(a.W.Output) > n+1 })
-	if last := a.W.Output[len(a.W.Output)-1]; !last.Failed || a.Ws.saying.Text != "git no-such-subcommand 失败，输出在底栏" {
+	if last := a.W.Output[len(a.W.Output)-1]; !last.Failed || a.Ws.saying.Text != "one：git no-such-subcommand 失败，输出在底栏" {
 		t.Errorf("失败：%+v toast=%q", last, a.Ws.saying.Text)
 	}
 	if !slices.Equal(p.History, []string{"rev-parse --show-toplevel", "no-such-subcommand"}) {

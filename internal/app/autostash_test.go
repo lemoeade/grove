@@ -61,7 +61,7 @@ func TestPullRebaseAutostash(t *testing.T) {
 	for _, name := range []string{"other", "mine"} {
 		a.Ops().Pull(repo(name))
 		wait("拉取 "+name, idle(repo(name)))
-		if a.Win().Alerting() != nil || a.Ws.saying.Text != "拉取完成" {
+		if a.Win().Alerting() != nil || a.Ws.saying.Text != name+"：拉取完成" {
 			t.Fatalf("%s：toast %q，提示 %q", name, a.Ws.saying.Text, a.Win().AlertShown().Msg)
 		}
 		if got := readFile(t, repos[name].Root, "a.txt"); got != "远程\n2\n3\n" {
@@ -81,7 +81,7 @@ func TestPullRebaseAutostash(t *testing.T) {
 	clash := repo("clash")
 	a.Ops().Pull(clash)
 	wait("拉取 clash", func() bool { return idle(clash)() && clash.Status.Conflicts == 1 })
-	if al := a.Win().Alerting(); al == nil || al.Title != "拉取完成，没提交的改动放回时有冲突" || !strings.Contains(al.Msg, "还在贮藏里") {
+	if al := a.Win().Alerting(); al == nil || al.Title != "clash：拉取完成，没提交的改动放回时有冲突" || !strings.Contains(al.Msg, "还在贮藏里") {
 		t.Fatalf("放回有冲突没说：%+v", al)
 	}
 	if s := repos["clash"].Git("stash", "show", "-p", "stash@{0}"); !strings.Contains(s, "+本地") {

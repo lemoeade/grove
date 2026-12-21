@@ -48,7 +48,8 @@ func TestConfirmInRepo(t *testing.T) {
 		"PushForce", "RebaseOnto", "ResetTo", "StashDrop", "UndoCommit", "commit",
 	}
 	got, _ := funcsUsing(t, ".", "inRepo", "")
-	got = slices.DeleteFunc(got, func(s string) bool { return s == "inRepo" })
+	// 说结果的（report、failShow）也写仓库名，不是确认
+	got = slices.DeleteFunc(got, func(s string) bool { return s == "inRepo" || s == "report" || s == "failShow" })
 	if !slices.Equal(got, want) {
 		t.Errorf("用 inRepo 的函数\n  有 %v\n  该 %v", got, want)
 	}

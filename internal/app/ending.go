@@ -46,7 +46,7 @@ func endOf(o *Op, res opResult) Ending {
 //	失败         出错框"X失败"，能翻到输出栏
 //	做成了       提示 e.Done 或"X完成"；自动贮藏的改动放回时有冲突的再弹一框
 //
-// r 是 nil 的是没有仓库的命令（克隆）。
+// 工作区里有几个仓库时每句前面都写上仓库名（inRepo）：命令跑完时人可能已经在看别的仓库了。r 是 nil 的是没有仓库的命令（克隆）。
 func (om OpsMod) report(r *Repo, label, cmd string, res opResult, e Ending) {
 	err := res.err
 	if err != nil {
@@ -72,31 +72,31 @@ func (om OpsMod) report(r *Repo, label, cmd string, res opResult, e Ending) {
 		om.a.Win().ShowOutput()
 	}
 	if len(res.locks) > 0 {
-		om.a.Fail(i18n.T("取消后留下了锁文件"), humanErr(locksText(res.locks)))
+		om.a.failShow(r, i18n.T("取消后留下了锁文件"), humanErr(locksText(res.locks)), nil)
 	}
 	switch {
 	case e.Quiet:
 		return
 	case stopped:
-		om.a.SayNot(e.Stopped)
+		om.a.SayNot(om.a.inRepo(r, e.Stopped))
 	case res.canceled():
 		if len(res.locks) == 0 {
-			om.a.SayNot(res.stop(label))
+			om.a.SayNot(om.a.inRepo(r, res.stop(label)))
 		}
 	case err != nil && e.Output:
-		om.a.SayFailed(i18n.Tf("%s失败，输出在底栏", i18n.Gap(label)))
+		om.a.SayFailed(om.a.inRepo(r, i18n.Tf("%s失败，输出在底栏", i18n.Gap(label))))
 	case err != nil:
 		var show func()
 		if strings.TrimSpace(res.out) != "" { // 框里只放得下最后几行，命令是哪条也在那里
 			show = om.a.Win().ShowOutput
 		}
-		om.a.failShow(i18n.Tf("%s失败", i18n.Gap(label)), err, show)
+		om.a.failShow(r, i18n.Tf("%s失败", i18n.Gap(label)), err, show)
 	case !e.Output:
-		om.a.Say(cmp.Or(e.Done, i18n.Tf("%s完成", i18n.Gap(label))))
+		om.a.Say(om.a.inRepo(r, cmp.Or(e.Done, i18n.Tf("%s完成", i18n.Gap(label)))))
 	}
 	if err == nil && autostashKept(res.out) {
-		om.a.Fail(i18n.Tf("%s完成，没提交的改动放回时有冲突", i18n.Gap(label)),
-			humanErr(i18n.T("同一处两边都改了，文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在贮藏里（autostash），解决完可以删掉它。")))
+		om.a.failShow(r, i18n.Tf("%s完成，没提交的改动放回时有冲突", i18n.Gap(label)),
+			humanErr(i18n.T("同一处两边都改了，文件里留着冲突标记，在 Git 栏里解决。改动原样的一份还在贮藏里（autostash），解决完可以删掉它。")), nil)
 	}
 }
 
