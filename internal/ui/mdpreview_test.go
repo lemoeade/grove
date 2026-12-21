@@ -119,7 +119,8 @@ func TestMarkdownRichPreview(t *testing.T) {
 		t.Fatalf("关了还在取图片：%d 次", fetched.Load())
 	}
 
-	// 行内代码里的路径：点了打开那个文件
+	// 行内代码里的路径：后台看过文件在才是链接，点了打开那个文件
+	wait("认出路径", func() bool { _, ok := tt.Find("docs/other.md"); return ok })
 	mustClick(t, tt, "docs/other.md")
 	wait("打开 other.md", func() bool { d := a.Ed().CurrentDoc(); return d != guide && uitest.Rel(d) == "docs/other.md" })
 }
