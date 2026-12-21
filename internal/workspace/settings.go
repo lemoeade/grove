@@ -52,7 +52,7 @@ type Settings struct {
 	TreeNoCompact bool `json:"treeNoCompact,omitempty"` // 不合并只有一个子目录的目录（默认合并成 "internal / ui" 一行）
 	TreeNoGuides  bool `json:"treeNoGuides,omitempty"`  // 不画缩进参考线
 	// 默认开，存反面（v0.1.0 以前的版本存的是正面的 treeStatusColors、默认关；导入设置文件时还认，见 ReadSettingsFile）
-	TreeNoStatusColors bool `json:"treeNoStatusColors,omitempty"` // 不按 git 状态给文件名着色（默认改了黄、新的绿、删了灰加删除线、冲突红，有改动的目录名也黄）
+	TreeNoStatusColors bool `json:"treeNoStatusColors,omitempty"` // 不按 git 状态给文件名着色（默认改了蓝、新的绿、删了灰加删除线，冲突不变色，有改动的目录名也蓝）
 	// 默认彩色底块，存反面
 	TreeIconsPlain bool   `json:"treeIconsPlain,omitempty"` // 图标风格"线形"：单色图标、线框的目录（默认是彩色底块、按名字着色的实心目录）
 	Exclude        string `json:"exclude,omitempty"`        // 隐藏的文件（glob，逗号分开）：和工作区文件、仓库 .vscode/settings.json 的 files.exclude 并在一起（app/exclude.go）

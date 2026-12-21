@@ -45,7 +45,7 @@ func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 			}
 			return true
 		})
-		in.Label(o.label).Style(style.FontSize(bodyFont), style.Width(170))
+		in.Label(o.label).Style(style.FontSize(bodyFont), style.Width(170), style.PlaceholderColor(placeholderInk(theme())))
 		findCount(read(o.status), o.text)
 		onUp, onDown := o.prev, o.next
 		if o.reverse {
@@ -150,7 +150,7 @@ func replaceRow(g *ged.Diff, do func(func()) func()) {
 			}
 			return true
 		})
-		in.Label(i18n.T("替换为")).Style(style.FontSize(bodyFont), style.Width(170))
+		in.Label(i18n.T("替换为")).Style(style.FontSize(bodyFont), style.Width(170), style.PlaceholderColor(placeholderInk(theme())))
 		takeFind(in, &f.FocusWith, &f.With)
 		iconButton(iconReplace, i18n.T("替换（↩）"), one)
 		iconButton(iconCheck, i18n.T("全部替换（⌥⌘↩）"), all)

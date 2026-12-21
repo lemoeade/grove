@@ -42,8 +42,7 @@ type histKey struct {
 
 // histAt 是一行现在在应用状态里的哪里。
 type histAt struct {
-	ci, file int  // 第几个提交（日期段头是下面第一个），它的（比较的、本地历史的）第几个文件
-	turn     bool // 和上一个提交不是一个仓库的（"所有仓库"）
+	ci, file int // 第几个提交（日期段头是下面第一个），它的（比较的、本地历史的）第几个文件
 }
 
 // histRows 是列表现在的行，建好就不改。
@@ -83,7 +82,7 @@ type histPage struct {
 	rows *wui.Memo[*histRows]
 	day  *wui.Memo[time.Time] // 今天（today）
 	lk   *listLook
-	all  bool // "所有仓库"：没有提交图，每行左边一个仓库圆点
+	all  bool // "所有仓库"：没有提交图，每行右边写着仓库名
 
 	// "当前仓库"那一页的提交图；"所有仓库"没有图，是零值
 	geo *wui.Memo[histGeo]
@@ -507,7 +506,7 @@ func (p *histPage) dayRow(k histKey, r wui.ListRow) {
 	text := readCommit(p, k, func(h *app.History, ci int) string { return groupLabel(h.Commits[ci].Date, p.day.Get()) })
 	r.Element().Label(text)
 	if p.all {
-		dayHead(text.Get, func() float32 { return 10 }, nil)
+		dayHead(text.Get, func() float32 { return allLeft }, nil)
 		return
 	}
 	dayHead(text.Get, p.left, func() { p.graph(k, graphAbove, nil) })
@@ -516,7 +515,7 @@ func (p *histPage) dayRow(k histKey, r wui.ListRow) {
 // left 是标题、卡片、文件行的内容离图格（没有图格时离行左边）多远。
 func (p *histPage) left() float32 {
 	if p.all {
-		return allTitleLeft
+		return allLeft
 	}
 	return p.geo.Get().left
 }
@@ -575,7 +574,7 @@ func (p *histPage) dirtyRow(k histKey, on func() bool) {
 	p.topRow(el, topPad{left: 10, graph: 4, gap: 6}, cell.Get, on, func() {
 		wui.Text(i18n.T("未提交的改动")).Style(style.FontSize(bodyFont), style.SingleLine(true), style.NoShrink(true))
 		wui.Show(func() bool { return now.Get().n > 0 }, func() {
-			pill(func() string { return strconv.Itoa(now.Get().n) }, theme().Warning, on)
+			pill(func() string { return strconv.Itoa(now.Get().n) }, theme().TextMuted, on)
 		})
 		wui.Show(func() bool { return now.Get().n == 0 }, func() {
 			wui.Icon(iconCheck).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted)).Tooltip(i18n.T("工作区干净"))

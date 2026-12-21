@@ -65,28 +65,35 @@ func (ps PrefsMod) TermFont() terminal.Font {
 // 浅色的卡片是白色，就是主题的底色。
 var CardDark = style.Hex("#202023")
 
-// termLight、termDark 是内置的浅色 / 深色终端配色：mygo 的配色，底色换成卡片的颜色，终端和它所在的卡片一色
-// （前景色表不动）。各只有一份：终端按指针认配色，换了才重新套。
-var termLight, termDark = func() (*terminal.Theme, *terminal.Theme) {
-	d := terminal.DarkTheme()
-	d.Background = CardDark
-	return terminal.LightTheme(), d
+// EditorDark 是 VS Code 风格深色外观里编辑器和终端的底色。
+var EditorDark = style.Hex("#141517")
+
+// termLight、termDark、termDarkCard 是内置的终端配色：mygo 的配色，深色的底换成编辑器的颜色（VS Code 风格是 EditorDark，
+// Grove 风格是 CardDark），终端和编辑器一色（前景色表不动）。各只有一份：终端按指针认配色，换了才重新套。
+var termLight, termDark, termDarkCard = func() (light, flat, card *terminal.Theme) {
+	flat, card = terminal.DarkTheme(), terminal.DarkTheme()
+	flat.Background, card.Background = EditorDark, CardDark
+	return terminal.LightTheme(), flat, card
 }()
 
 // TermTheme 是终端的配色：没设就跟着窗口的浅色 / 深色走（两份都给）；Ghostty 的主题名找不到（主题文件删了）也跟着外观。
 func (ps PrefsMod) TermTheme() (theme, dark *terminal.Theme) {
+	deep := termDark
+	if ps.a.W.Shared.Settings.Look != "" {
+		deep = termDarkCard
+	}
 	switch name := ps.a.W.Shared.Settings.TermTheme; name {
 	case "":
 	case "light":
 		return termLight, termLight
 	case "dark":
-		return termDark, termDark
+		return deep, deep
 	default:
 		if t, err := terminal.GhosttyTheme(name); err == nil {
 			return t, t
 		}
 	}
-	return termLight, termDark
+	return termLight, deep
 }
 
 // termOptions 是新开的终端用的 shell、字体、配色、回滚大小和光标闪不闪；profile 是终端配置的名字（"" 默认）：

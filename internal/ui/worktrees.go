@@ -17,11 +17,11 @@ import (
 // 每行是 Git 栏列表里能选中的一行：单击或 ↑↓ 停上去在右栏看它的分支历史，双击或回车在工作区中打开，
 // 右键是锁定 / 移除 / 清理之类。
 
-// worktreesHeader 是工作树组头（高 26）：箭头、"工作树"、个数，和已暂存 / 改动两组一样；收起时右边放组里
-// 最需要你的那一档的符号（等你 / 运行中 / 可合并，没有就不放），右边是新建和更多。
+// worktreesHeader 是工作树组头（高 26）：箭头、"工作树"、个数，和已暂存 / 改动两组一样；收起时右边写组里
+// 最需要你的那一档（等你 / 待审查 / 可合并 / 运行中，没有就不写），右边是新建和更多。
 func (p *gitPanel) worktreesHeader(el wui.Element, r *app.Repo) {
 	open := func() bool { return p.git.WtShown(r) }
-	foldHeader(el, i18n.T("工作树"), func() int { return len(r.Wt.List) }, open, func() { p.git.ToggleWorktrees(r) }, nil, func() {
+	foldHeader(el, i18n.T("工作树"), func() int { return len(r.Wt.List) }, open, func() { p.git.ToggleWorktrees(r) }, func() {
 		type top struct {
 			st app.WtState
 			ok bool
@@ -33,7 +33,7 @@ func (p *gitPanel) worktreesHeader(el wui.Element, r *app.Repo) {
 			return top{}
 		}, func(v top) {
 			if v.ok {
-				wtMarkBox(v.st)
+				wtWord(v.st, nil)
 			}
 		})
 		when(func() bool { return r.Wt.Loading }, func() { spinner(iconRow) })
@@ -65,8 +65,8 @@ func (p *gitPanel) worktreesMenu(m menu, r *app.Repo) {
 	m.Item(label).Do(func() { p.git.ToggleWorktrees(r) })
 }
 
-// worktreeRow 是一个工作树（高 sideHeadH，一个词都不写）：状态符号（16 的格子，wtMark）、名字、右边一个灰色的小数字
-// （等了 / 跑了多久、↑N、改动数徽标、↑N ↓M）；分支、路径、主 / 已打开 / 已锁定写在悬停提示里，已打开、已锁定另有小图标。
+// worktreeRow 是一个工作树（高 sideHeadH）：状态符号（16 的格子，wtMark）、名字、右边是状态的词（wtWord，等你的一直在）和一个灰色的
+// 小数字（等了 / 跑了多久、↑N、改动数徽标、↑N ↓M）；分支、路径、主 / 已打开 / 已锁定写在悬停提示里，已打开、已锁定另有小图标。
 // 已合并的整行半透明。指针在上面（或列表有键盘时选中它）右边出 22 见方的按钮：终端（有 agent 的终端）、
 // 审查（可合并、有改动）、移除工作树（已合并）。单击选中并展开，双击在工作区中打开，右键是锁定 / 移除之类。
 func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
@@ -88,7 +88,7 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 		case expanded.Get(): // 展开着：和活动选中一样的底，Grove 风格加左边的竖条
 			a = s.Background(f.active)
 			if !vscode() {
-				a = s.Of(s.Background(f.active), s.BorderWidth(0, 0, 0, softBarW), s.BorderColor(t.Accent))
+				a = s.Of(s.Background(f.active), s.BorderWidth(0, 0, 0, softBarW), s.BorderColor(accentInk(t)))
 			}
 		case viewed.Get():
 			a = s.Background(f.inactive)
@@ -107,6 +107,7 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 		}))
 		p.wtBadges(w, on)
 		wui.Spacer()
+		wui.Show(func() bool { return st.Get() == app.WtWaiting }, func() { wtWord(app.WtWaiting, on) })
 		acts := read(func() wtActs { return wtActsOf(p.git.WtAgent(r, w), w, st.Get()) })
 		wui.Show(func() bool { return hot() && acts.Get() != wtActs{} }, func() {
 			p.wtButtons(r, w, acts)
@@ -140,12 +141,17 @@ type wtTrail struct{ text, badge, tip string }
 // wtTrailing 是工作树一行右边灰色的小数字：等你 / 运行中是多久，可合并是 ↑N，有改动是改动数徽标，没有 agent 是 ↑N ↓M。
 func (p *gitPanel) wtTrailing(r *app.Repo, w app.Worktree, st *wui.Memo[app.WtState], on func() bool) {
 	t := theme()
+	remake(st.Get, func(st app.WtState) {
+		if st != app.WtWaiting { // 等你的那块一直在，按钮出来时也在（worktreeRow）
+			wtWord(st, on)
+		}
+	})
 	remake(func() wtTrail { return p.wtTrailOf(r, w, st.Get()) }, func(v wtTrail) {
 		switch {
 		case v.badge == "!":
 			pill(v.badge, t.Danger, on).Tooltip(v.tip)
 		case v.badge != "":
-			pill(v.badge, t.Warning, on).Tooltip(v.tip).Label(v.tip)
+			pill(v.badge, t.TextMuted, on).Tooltip(v.tip).Label(v.tip)
 		case v.text != "":
 			wui.Text(v.text).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true), s.FontFeatures("tnum")).Tooltip(v.tip)
 		}
@@ -430,7 +436,7 @@ func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.Worktr
 	dialogFrame(o, cancel, func() {
 		wui.Text(w.Path).Style(s.Font(mono()), s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 		if w.Locked {
-			wui.Text(i18n.T("它锁着：也要再确认一次。")).Style(s.FontSize(noteFont), s.TextColor(theme().Warning))
+			wui.Text(i18n.T("它锁着：也要再确认一次。")).Style(s.FontSize(noteFont), s.TextColor(theme().Text))
 		}
 		if w.Branch != "" {
 			also := bound(func() *bool { return d.Inputs().DeleteBranch }, nil)

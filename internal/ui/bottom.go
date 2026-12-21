@@ -255,9 +255,8 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 	el.Children(func() {
 		dropMark(drop)
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow))
-		repoDot(b.wsp, r, nil)
-		agentMark(func() app.AgentKind { return b.term.TabAgent(tt) })
 		panelTabText(label)
+		agentMark(func() app.AgentKind { return b.term.TabAgent(tt) }, nil)
 		remake(tt.PaneCount, func(n int) {
 			if n > 1 {
 				wui.Text(strconv.Itoa(n)).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.Padding(0, 4), s.Radius(pillRadius), s.Background(quietFill(t))).

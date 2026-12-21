@@ -58,7 +58,7 @@ func (p *gitPanel) commitRow(r *app.Repo) {
 			return t.Surface.Alpha(0.6)
 		}), s.BorderColor(func() s.Color {
 			if box.FocusWithin() {
-				return t.Accent.Alpha(0.6)
+				return accentInk(t).Alpha(0.6)
 			}
 			return t.Border.Alpha(0.45)
 		})).OnHover(inBox.Set).Children(func() {
@@ -93,7 +93,7 @@ func (p *gitPanel) vsCommitRow(r *app.Repo, input func()) {
 		box := wui.Column()
 		box.Style(s.Radius(ctlRadius), s.Background(fieldFill(t)), s.BorderWidth(1), s.BorderColor(func() s.Color {
 			if box.FocusWithin() {
-				return t.Accent
+				return accentInk(t)
 			}
 			return fieldLine(t)
 		})).Children(input)
@@ -179,7 +179,7 @@ func (p *gitPanel) commitIdle(r *app.Repo) wui.Element {
 	b := wui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.Cursor(s.CursorText)).
 		Label(i18n.Tf("提交 %s 的改动…", r.Name)).Tooltip(i18n.T("写提交信息；没有已暂存的文件时提交全部改动")).
 		OnClick(func() { p.git.OpenCommit(r) }).Children(func() {
-		wui.Text(commitPlaceholder()).Style(s.FontSize(sideFont()), s.TextColor(theme().TextMuted.Alpha(0.7)), oneLine())
+		wui.Text(commitPlaceholder()).Style(s.FontSize(sideFont()), s.TextColor(placeholderInk(theme())), oneLine())
 	})
 	ctxMenu(b, func(m menu) { p.commitBoxMenu(m, r) })
 	return b
@@ -199,7 +199,7 @@ func (p *gitPanel) commitInput(r *app.Repo) wui.Element {
 	text := bound(func() *string { return p.git.CommitMsgInput(r) }, nil)
 	// TextArea 默认至少 80 高，Base 没有这一条，从一行起、随内容长到四行。
 	ta := wui.TextAreaBase(text).Lines(1, 4).Placeholder(commitPlaceholder()).OnTextKey(func(k wui.TextKey) bool { return p.commitKey(r, k) })
-	ta.Label(i18n.T("提交信息")).Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.FontSize(sideFont()), s.TextColor(theme().Text)).
+	ta.Label(i18n.T("提交信息")).Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.FontSize(sideFont()), s.TextColor(theme().Text), s.PlaceholderColor(placeholderInk(theme()))).
 		OnPressInside(act(func() { p.app.UseRepo(r) }))
 	return takeFocus(ta.Element, func() bool { return p.focus.TakeFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r}) })
 }

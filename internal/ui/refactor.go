@@ -77,7 +77,7 @@ func refactorBar(act langclient.Mod, d *docs.Doc) {
 			return ok
 		}
 	}
-	bar := wui.Column().Style(barLook(barNote, false), style.PaddingY(6), style.Gap(6), style.Align(style.Stretch), style.Background(tone(barNote.fill(t), barWarn.fill(t))))
+	bar := wui.Column().Style(barLook(barNote, false), style.PaddingY(6), style.Gap(6), style.Align(style.Stretch), style.Background(tone(barNote.fill(t), barBad.fill(t))))
 	size := bar.Size()
 	// line 画一行字，空的不占地方；提示是整句
 	line := func(of func(text) string, attrs ...style.Attr) {
@@ -87,7 +87,7 @@ func refactorBar(act langclient.Mod, d *docs.Doc) {
 		})
 	}
 	head := func(attrs ...style.Attr) {
-		line(func(v text) string { return v.head }, append(attrs, style.FontSize(noteFont), style.FontWeight(600), style.TextColor(tone(t.Text, t.Warning)), style.SingleLine(true))...)
+		line(func(v text) string { return v.head }, append(attrs, style.FontSize(noteFont), style.FontWeight(600), style.TextColor(t.Text), style.SingleLine(true))...)
 	}
 	sub := func(attrs ...style.Attr) {
 		line(func(v text) string { return v.sub }, append(attrs, style.FontSize(noteFont), style.TextColor(t.TextMuted), style.SingleLine(true))...)
@@ -98,7 +98,7 @@ func refactorBar(act langclient.Mod, d *docs.Doc) {
 			if bad {
 				ic = iconAlert
 			}
-			wui.Icon(ic).Style(style.FontSize(iconTool), style.TextColor(tone(t.TextMuted, t.Warning)), style.NoShrink(true))
+			wui.Icon(ic).Style(style.FontSize(iconTool), style.TextColor(tone(barNote.ink(t), barBad.ink(t))), style.NoShrink(true))
 		})
 		wui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(1)).Children(func() {
 			lines := 2
@@ -250,9 +250,6 @@ func (m *area) refactorHead(it refactorItem, narrow func() bool, fold func()) {
 	tooltip(el, it.repo+"\n"+i18n.Tn("%d 个文件", it.files)+" · "+i18n.Tn("%d 处改动", it.n))
 	el.Children(func() {
 		chevron(iconRow, func() bool { return !it.folded }, it.repo, style.TextColor(t.TextMuted), fold)
-		if it.r != nil {
-			repoDot(m.wsp, it.r, nil)
-		}
 		wui.Text(it.repo).Style(style.FontSize(noteFont), style.FontWeight(600), oneLine(), style.Shrink(1))
 		wui.Spacer()
 		pill(func() string {

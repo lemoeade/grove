@@ -53,7 +53,7 @@ func (m *area) textBars(d *docs.Doc) {
 
 // conflictBar 在文件被别处改过、这里也改了时显示：重读丢掉这里的，或留着这里的。
 func (m *area) conflictBar(d *docs.Doc) {
-	noticeBar(barWarn, iconAlert, i18n.T("这个文件在磁盘上被改过了，这里的改动还没保存"), func() {
+	noticeBar(barWait, iconAlert, i18n.T("这个文件在磁盘上被改过了，这里的改动还没保存"), func() {
 		linkButton(i18n.T("重新读取"), i18n.T("丢掉这里的改动，读磁盘上的")).OnClick(func() { m.ed.Reload(d) })
 		linkButton(i18n.T("保留我的"), i18n.T("下次保存直接覆盖磁盘上的")).OnClick(func() { m.ed.KeepMine(d) })
 	})
@@ -80,7 +80,7 @@ func encodingReadOnly(d *docs.Doc) bool {
 
 // encodingBar 在编码只读的文件标签上面：说清楚为什么只读，"换编码…"按别的编码重新打开，解得通的可以转成 UTF-8（先问）。
 func (m *area) encodingBar(d *docs.Doc) {
-	noticeBar(barWarn, iconAlert, read(func() string {
+	noticeBar(barNote, iconAlert, read(func() string {
 		switch {
 		case d.Broken:
 			return i18n.Tf("按 %s 解码有解不出来的字节，只读", d.Enc.Label())
@@ -189,10 +189,10 @@ func replaceBar(search *app.SearchState, act app.SearchMod, d *docs.Doc) {
 				why = i18n.T("没有要替换的")
 			}
 			iconAction(iconReplace, i18n.Tf("替换这个文件（%d 处）", st.n),
-				i18n.T("换掉这个文件里没排除的几处（开着的改编辑器里的，没开的直接写盘），换完关掉预览"), func() string { return why }, t.Accent, func() { act.ReplaceFromPreview(d) })
+				i18n.T("换掉这个文件里没排除的几处（开着的改编辑器里的，没开的直接写盘），换完关掉预览"), func() string { return why }, accentInk(t), func() { act.ReplaceFromPreview(d) })
 		}
 		if st.stale {
-			noticeBar(barWarn, iconAlert, i18n.T("搜索结果变了，这个预览是旧的"), buttons)
+			noticeBar(barNote, iconAlert, i18n.T("搜索结果变了，这个预览是旧的"), buttons)
 			return
 		}
 		noticeBar(barNote, iconReplace, i18n.T("按当前搜索与替换生成，没有写盘"), buttons)

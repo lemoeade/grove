@@ -275,8 +275,8 @@ func writeMaterialShot(t *testing.T, tt *uitest.Tester, dir, name string, dark b
 // TestScreenshotGitBar 是 Git 栏改成"所有仓库同时列出"之后的截图（WORKBENCH_SHOT=目录 时才跑），在临时仓库里做：
 //
 //	gitbar.png       Git 栏：四个仓库一段一段（已暂存 + 未暂存 + 未跟踪、未暂存 + 收起的未跟踪、合并冲突、干净），
-//	                 段头右边是改动数徽标（干净的是绿色圈中勾）、↓ / ↑ 灰字和 24 见方的拉取 / 推送；未暂存 / 已暂存组头是橙色铅笔 /
-//	                 绿色勾选框加个数，分组标题上的 + / − / 中止合并图标，选中一项在预览 Diff 标签里看，有已暂存改动的那段提交框展开
+//	                 段头右边是改动数（干净的什么都不画）、↓ / ↑ 灰字和 24 见方的拉取 / 推送；未暂存 / 已暂存组头是铅笔 /
+//	                 勾选框加个数，分组标题上的 + / − / 中止合并图标，选中一项在预览 Diff 标签里看，有已暂存改动的那段提交框展开
 //	history-all.png  右栏"所有仓库"：置顶有改动的仓库，各仓库的提交按时间交错、带仓库胶囊，展开一个提交
 func TestScreenshotGitBar(t *testing.T) {
 	dir := os.Getenv("WORKBENCH_SHOT")
@@ -623,7 +623,7 @@ func TestScreenshotTitlebarQueue(t *testing.T) {
 //
 //	history-graph.png  右栏历史开着"所有分支"（graphRepo）：头部是仓库名、分支和图标开关；一个提交一行、按日期分段，
 //	                   feature/login、feature/search 两次合并（空心节点、标题次要色），没合并的 topic，HEAD（main）
-//	                   实心点外面一圈、分支标记是强调色；"未提交的改动"是橙色铅笔加改动数，橙色虚线圈用虚线连到 HEAD；
+//	                   实心点外面一圈、分支标记是强调色；"未提交的改动"是铅笔加改动数，虚线圈用虚线连到 HEAD；
 //	                   选中展开的是"合并 feature/login"，下面的卡片里是短哈希、作者、三个按钮和它改的文件
 func TestScreenshotHistoryGraph(t *testing.T) {
 	dir := os.Getenv("WORKBENCH_SHOT")
@@ -779,7 +779,7 @@ func TestScreenshotTreeMulti(t *testing.T) {
 }
 
 // TestScreenshotWorktrees 是 worktrees.png（WORKBENCH_SHOT=目录 时才跑）：临时仓库 api-server 旁边四个工作树——
-// wt/fix-io（领先 2、干净：可合并的绿勾和 ↑2，在工作区里打开着，段头有"工作树"标签，侧栏顶上的"需要你"条里有它）、
+// wt/fix-io（领先 2、干净，可合并，在工作区里打开着，段头有"工作树"标签，侧栏顶上的"需要你"条里有它）、
 // wt/search（3 处改动：文件夹加改动数徽标）、分离 HEAD 的 demo（锁着，没有 agent）、目录删掉了的 wt/old（已合并，半透明）；
 // 组里按状态排。Git 栏里工作树组展开，wt/search 展开着（摘要、审查、合并到 main、main...分支 的文件），右栏看它的分支历史。
 // 深色的同一画面是 worktrees-dark.png。

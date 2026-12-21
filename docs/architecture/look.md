@@ -12,9 +12,10 @@ zoom, the app icon, and Chinese / English localization. For custom shortcuts, se
 The visual style is `Settings.Look`, implemented in `ui/look.go`:
 
 - The default `""` is **VS Code**: modeled on the Light 2026 / Dark 2026 themes from VS Code 1.147 on, with opaque flat
-  surfaces. The three surface colors are `vsSide` (title bar, sidebar, status bar, terminal, right panel), `vsEditor`
-  (editor groups) and `vsLine` (lines); `vsActiveLine` is the line on the current tab and bottom panel title (black in
-  light, `#BFBFBF` in dark), and `vsActivityLine` is the line on the view switcher. The accent color defaults to
+  surfaces. The three surface colors are `vsSide` (title bar, sidebar, status bar, terminal bar, right panel; `#F5F5F7` /
+  `#1B1C1E`), `vsEditor` (editor groups and terminals; `#FFFFFF` / `#141517`) and `vsLine` (lines; `#E0E0E4` / `#303236`);
+  body text is `#1E1E21` / `#D2D2D5`, secondary text `#5E5E63` / `#A0A0A6`. `vsActiveLine` is the line on the current tab
+  and bottom panel title (black in light, the text color in dark), and `vsActivityLine` is the line on the view switcher. The accent color defaults to
   "Black"; "Blue" is VS Code's `#0069CC` / `#297AA0`.
 - `grove` is **Grove**: rounded cards on the window backdrop; see
   [Grove style: window backdrop and cards](#grove-style-window-backdrop-and-cards) below.
@@ -27,8 +28,33 @@ runs `applyAccent` on both and hands them to mygo (`SetThemes`). The theme is pa
 
 - `setLook` stores the style in package-level `vsLook` (read by `vscode()`), stores overlay opacity in `frostPct`, and
   calls `highlight.SetDocComments`.
-- `applyLook` (called by `applyAccent`, VS Code style only) swaps text colors, line colors, `Surface` (input/dropdown
+- `applyLook` (called by `applyAccent`) puts in the status colors for both styles (`applyTones`, see
+  [Status colors](#status-colors)); for the VS Code style it also swaps text colors, line colors, `Surface` (input/dropdown
   backgrounds), `ScrollbarStyle`, and `Inverse` / `InverseText` (for light tooltips and notification bars).
+
+### Status colors
+
+Outside of code, color says two things: how the code changed, and what is waiting for you. The whole table is `ui/tones.go`,
+shared by both styles:
+
+| Color | Means | Drawn as |
+|---|---|---|
+| Amber | Waiting for you: an agent asks, a merge or rebase stopped, conflicts, a file changed on disk and you have to choose | Only `waitBlock` (a filled block with words in it) and `barWait` (a bar's tint under body-colored text); never as text or a small dot, which red-green color blindness can't tell from red |
+| Blue (`modifiedColor`) | Modified, renamed | `M` / `R`, file names, the dot on a folder with changes |
+| Green (`Success`) | Added, untracked | `A` / `?`, file names, `+12` |
+| Red (`Danger`) | Deleted, failed | `D`, `−4`, error messages |
+| Ink (body text) | Where you are | The bar on the selected row of the list with the keyboard, the current tab's line |
+| Gray | Everything else: branches, paths, times, counts, "Running", "To review", "Ready to merge" | Text |
+
+- A clean repository draws nothing, repositories have no colors (names are written out), and search matches are a gray
+  background with bold text (`hitFill`).
+- The theme's `Warning` isn't used: it is yellow too. `TestAmberOnlyWaits` scans the sources for it and for amber outside
+  `waitBlock` / `barWait` / the "Needs you" bar. `TestToneContrast` holds every color used as text to 4.5:1 on the sidebar, the
+  editor, a hovered row and a selected row, in both styles and themes.
+- Danger buttons have their own fill (`dangerFill`), since the dark theme's `Danger` is a light red meant for text. For the
+  same reason the accent color used as text, an icon or a thin line is `accentInk`: in the dark theme the default Black is a
+  mid gray made for white text on top, and turns into the body color there.
+- Code is not part of this: token colors, diagnostics' squiggles and the ours / theirs fills of a conflict stay as they are.
 
 ### VS Code style: layout, scrollbars, lists and code colors
 
@@ -40,7 +66,8 @@ runs `applyAccent` on both and hands them to mygo (`SetThemes`). The theme is pa
 - **Scrollbars**: `vsScrollbar` is 10 wide, square, flush with both ends, transparent track, 25% gray thumb (40% hover,
   55% drag). The ged Diff overview ruler is 14 wide.
 - **Sidebar and lists**: no horizontal padding (`sidePadX()`), square selection blocks (`sideRowRadius()` = 0), neutral
-  gray `softFills` with no focus outline or bar, `vsGuide` indent guides (other levels at 40%) drawn over hover/selection
+  gray `softFills` with no focus outline: the selected row is the same gray (`#E4E4E8` / `#34363A`) whether or not the list
+  has the keyboard, and a 3 pt bar in the text color on its left says that it does, `vsGuide` indent guides (other levels at 40%) drawn over hover/selection
   without gaps (`TestVSTreeHoverGuides`), `vsSide` sticky stack, bold-only `hitText` matches, `sideTitle()` 11, and
   VS Code `symbolIcon.*` colors (`symbolColor`).
 - **Code colors**: `vsCodeTheme` (Light+ / Dark+ token colors, 2026 UI colors) swapped in by `fullCodeTheme`
@@ -86,8 +113,8 @@ Everything else is the same in both styles and comes from a short list; a number
   and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
   its border without focus too (`fieldLine`).
 - **Bars** (`ui/bars.go`): every strip across a panel is `barLook(tone, under)`, at least 28 high. The tone says what it is about:
-  `barNote` (gray: read-only, a snapshot, how to use it), `barWarn` (changed on disk, can't be applied, a merge stopped halfway)
-  and `barBad` (an error, conflicts to resolve). `noticeBar(tone, icon, message, actions)` is the usual one.
+  `barNote` (gray: read-only, a snapshot, how to use it), `barWait` (amber: waiting for you, e.g. changed on disk, a merge
+  stopped halfway, conflicts to resolve) and `barBad` (red: an error, can't be applied). Text on all three is body-colored. `noticeBar(tone, icon, message, actions)` is the usual one.
 - **Rows** (`ui/accent.go`): lists get their hover and selection from `listLook`, rows outside a list from `plainRow`; both use
   `softFills`.
 - **Waiting** (`ui/widgets.go`): `spinner(size)` with an icon size, `spinnerIn` in the place of an icon button (its neighbors stay

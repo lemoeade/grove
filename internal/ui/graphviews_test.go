@@ -14,9 +14,10 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 搜索结果画圆点；"所有仓库"不画提交图，画仓库圆点。
+// 搜索结果画圆点；"所有仓库"不画提交图。
 
 // twoRepos 建两个提交时间交错的临时仓库（都是一条直线的历史）：
 //
@@ -92,7 +93,7 @@ func allCommits(a *app.App) []string {
 	return out
 }
 
-// "所有仓库"：不画提交图，每行左边一个仓库圆点（颜色按仓库顺序轮换）。
+// "所有仓库"：不画提交图，也没有仓库的圆点，每行右边写着仓库的全名。
 func TestAllHistGraphRows(t *testing.T) {
 	alpha, _, ws := twoRepos(t)
 	alpha.Write("f.txt", "改\n") // 有一段"未提交的改动"，下面才有"提交"段头
@@ -121,12 +122,11 @@ func TestAllHistGraphRows(t *testing.T) {
 		savePNG(t, filepath.Join(dir, "all-graph.png"), tt.Image())
 	}
 
-	// 没有提交图：每行左边一个仓库圆点，颜色按仓库顺序轮换（alpha 第一个、beta 第二个）
+	// 没有提交图，每个提交都写着是哪个仓库的（“有改动的仓库”那段里 alpha 还有一行）
 	g := graphPixels{t, tt}
 	if a.Hist().HistGraph(uitest.Repos(a)[0]) && histGraphW(a.Hist(), uitest.Repos(a)[0]) == 0 {
 		t.Fatal("当前仓库视图应有提交图")
 	}
-	th := lightTheme()
 	repoOf := func(subject string) *app.Repo {
 		name := "alpha"
 		if strings.HasPrefix(subject, "乙") {
@@ -135,12 +135,12 @@ func TestAllHistGraphRows(t *testing.T) {
 		return uitest.Repos(a)[slices.IndexFunc(uitest.Repos(a), func(r *app.Repo) bool { return uitest.RepoName(r) == name })]
 	}
 	for _, s := range order {
-		rc := g.find(uitest.RepoName(repoOf(s)) + " " + s)
-		y := rc.Y + histRowH()/2
-		want := rgba(repoColor(uitest.Repos(a), th, repoOf(s)))
-		if c := g.at(rc.X+8+histDotD/2, y); !nearRGBA(c, want) {
-			t.Errorf("%s 的仓库圆点是 %v，应接近 %v", s, c, want)
-		}
+		g.find(uitest.RepoName(repoOf(s)) + " " + s)
+	}
+	a.Ed().ShowSidebar(workspace.ModeSearch) // 侧栏里别再有仓库名
+	tt.Frame()
+	if n, m := countText(tt, "alpha"), countText(tt, "beta"); n < 6 || m < 2 {
+		t.Errorf("五个提交是 alpha 的、两个是 beta 的，名字只写了 %d、%d 遍：%q", n, m, tt.Texts())
 	}
 	if dir := os.Getenv("GRAPH_PNG"); dir != "" {
 		savePNG(t, filepath.Join(dir, "all-dots.png"), tt.Image())

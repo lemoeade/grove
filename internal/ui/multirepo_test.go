@@ -41,8 +41,8 @@ func TestGitBarAllRepos(t *testing.T) {
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 
-	// 三段都在，按工作区里的顺序；干净的 gamma 收成一行"工作区干净"
-	for _, s := range []string{"alpha（仓库）", "alpha.txt", "notes.md", "beta（仓库）", "beta.go", "gamma（仓库）", "工作区干净", commitPlaceholder()} {
+	// 三段都在，按工作区里的顺序；干净的 gamma 只有段头
+	for _, s := range []string{"alpha（仓库）", "alpha.txt", "notes.md", "beta（仓库）", "beta.go", "gamma（仓库）", commitPlaceholder()} {
 		mustText(t, tt, s)
 	}
 	above(t, tt, "notes.md", "beta（仓库）")
@@ -160,7 +160,7 @@ func hasCommitInput(tt *uitest.Tester) bool {
 	return ok
 }
 
-// 右栏的"所有仓库"：各仓库的提交按时间交错、每行左边一个仓库圆点，置顶有改动的仓库；在 beta 的提交上
+// 右栏的"所有仓库"：各仓库的提交按时间交错、每行右边写着仓库名，置顶有改动的仓库；在 beta 的提交上
 // 右键"从这里新建分支…"只动 beta，当前仓库切过去；点有改动的仓库那行跳到 Git 栏；选择记进 state.json。
 func TestHistoryAllRepos(t *testing.T) {
 	ra, rb, _, ws := testutil.ThreeRepos(t)
@@ -291,45 +291,6 @@ func TestGitBarBranchEntry(t *testing.T) {
 		t.Errorf("仓库菜单（%d 项）：%q", n, m)
 	}
 	closeMenu(t, tt)
-}
-
-// 仓库圆点的颜色按仓库的顺序轮换：挪了仓库，几处的圆点一起换（文件树、Git 栏段头、底栏终端标签），同一个仓库到处一个颜色。
-func TestRepoDotsFollowOrder(t *testing.T) {
-	_, _, _, ws := testutil.ThreeRepos(t)
-	a, tt, wait := newUI(t, ws, termState(t, true))
-	for _, r := range uitest.Repos(a) {
-		a.Repos().RefreshRepo(r, app.WhyManual)
-	}
-	wait("三个仓库的状态", uitest.AllLoaded(a))
-	gamma := uitest.Repos(a)[2]
-	a.UseRepo(gamma)
-	// dot 是 label（侧栏里的仓库名，或整个终端标签）的字左边有没有 gamma 现在那个颜色的圆点
-	dot := func(label string) bool {
-		b, ok := tt.Find(label)
-		if !ok {
-			t.Fatalf("没有 %q：%q", label, tt.Texts())
-		}
-		want, img := rgba(repoColor(uitest.Repos(a), lightTheme(), gamma)), tt.Image()
-		for x := b.X - 24; x < b.X+42; x++ {
-			if nearRGBA(img.RGBAAt(int(x), int(b.Y+b.H/2)), want) {
-				return true
-			}
-		}
-		return false
-	}
-	for _, mode := range []string{workspace.ModeFiles, workspace.ModeGit} {
-		a.Ed().ShowSidebar(mode)
-		for _, to := range []int{2, 0, 1} {
-			a.Repos().MoveRepo(gamma, to)
-			tt.Frame()
-			for _, label := range []string{"gamma", "终端 · gamma"} {
-				if !dot(label) {
-					t.Errorf("%s：gamma 挪到第 %d 个，%q 左边的圆点没跟着换颜色", mode, to, label)
-				}
-			}
-		}
-		a.Repos().MoveRepo(gamma, 2)
-	}
 }
 
 // 键盘自己回到提交框不切当前仓库：在 alpha 的框里写着信息，⌘3 跳到 gamma，再开关一次命令面板、换一次主题（整个窗口重建），

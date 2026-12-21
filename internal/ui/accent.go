@@ -12,8 +12,8 @@ import (
 // 强调色淡淡的一层、字不换色、左边一道强调色的竖条，列表没有键盘时换成中性的灰（listLook）；关掉淡底是 mygo 原来的实心块、行上的字换成 AccentText。
 //
 // 少画：强调色只留给“这里是当前 / 焦点 / 可以放”——焦点环、主按钮、勾选和开关、当前标签组和底栏标签的 2 pt 条、
-// 选中行的底和竖条、拖放的落点、搜索命中的高亮、对话框的信息 / 提问图标、几处按类别分的色板（泳道、ours / theirs、R / C）、进度条。
-// 别的角标、胶囊、横幅、文字按钮、图标都是灰的（quietFill 的底、TextMuted 或正文色的字）。
+// 选中行的底和竖条（Grove 风格）、拖放的落点、对话框的信息 / 提问图标、几处按类别分的色板（泳道、ours / theirs）、进度条。
+// 别的角标、胶囊、横幅、文字按钮、图标都是灰的（quietFill 的底、TextMuted 或正文色的字）；带颜色的见 tones.go。
 
 // accentColors 是能选的强调色（跟随系统的 "system" 不在这里）：浅色、深色主题各一个；
 // darkText 是深色主题里强调色上的字，零值是白色（石墨的深色太浅，白字看不清）。
@@ -77,8 +77,8 @@ func applyAccent(set *workspace.Settings, t *wui.Theme) {
 }
 
 // listLook 是一个列表的选中行怎么画。淡底（默认）时列表自己的选中块是透明的，由 row 画：列表有键盘时是强调色淡淡的一层
-// 加左边一道竖条（活动选中），没有时是中性的灰（非活动选中，和 VS Code 一样，焦点在编辑器里时树上的选中变灰）。
-// 悬停 < 非活动选中 < 活动选中，三档都从主题的颜色来（softFills）。设置里关掉淡底（solid）是 mygo 原来的实心块，
+// 加左边一道竖条（活动选中），没有时是中性的灰（非活动选中，焦点在编辑器里时树上的选中变灰）。
+// 悬停 < 非活动选中 < 活动选中，三档都从主题的颜色来（softFills）；VS Code 风格的两种选中是同一档灰，键盘在哪只看竖条。设置里关掉淡底（solid）是 mygo 原来的实心块，
 // 行上的字换成 AccentText（fg、on）。
 type listLook struct {
 	solid  bool
@@ -142,8 +142,8 @@ func chipBack(on func() bool, c s.Color) s.Attr {
 	})
 }
 
-// row 建列表的一行：选中的行底下铺一层满行的底，列表有键盘时是强调色的淡底、左边再加一道强调色的竖条，
-// 没有时是中性的灰、不加竖条。多选时上下相邻的行也选中的话（near），这一行的底在那一边不留圆角、竖条通到行边，
+// row 建列表的一行：选中的行底下铺一层满行的底，列表有键盘时是强调色的淡底、左边再加一道强调色的竖条
+// （VS Code 风格的底还是那档灰，竖条是正文色、通到行的上下边），没有时是中性的灰、不加竖条：键盘在哪，哪行左边有竖条。多选时上下相邻的行也选中的话（near），这一行的底在那一边不留圆角、竖条通到行边，
 // 几行接成一整块、一整条（Finder、VS Code 都这样），不是一格一格的。
 func (l *listLook) row(r wui.ListRow, fn func()) wui.Element {
 	near := func() (up, down bool) { // 上、下那一行也选中
@@ -173,17 +173,6 @@ func (l *listLook) row(r wui.ListRow, fn func()) wui.Element {
 	f := softFills(t)
 	active := func() bool { return l.active || l.el.Valid() && l.el.FocusWithin() }
 	box := wui.Box().Style(s.NoShrink(true)).Children(fn)
-	if vscode() { // 活动选中只是深一档的灰，不画竖条，也不描 VS Code 那道 focusOutline 的蓝框（太花）
-		return box.Style(s.Background(func() s.Color {
-			switch {
-			case !r.Selected():
-				return s.Transparent
-			case active():
-				return f.active
-			}
-			return f.inactive
-		}))
-	}
 	type state struct{ sel, active, up, down bool }
 	st := wui.NewMemo(func() state {
 		v := state{sel: r.Selected()}
@@ -193,14 +182,17 @@ func (l *listLook) row(r wui.ListRow, fn func()) wui.Element {
 		}
 		return v
 	})
-	rad, bar := l.radius, t.Accent
+	rad, bar, barRad, inset := l.radius, accentInk(t), float32(1), float32(softBarInset)
+	if vscode() { // 不描 VS Code 那道 focusOutline 的蓝框（太花）
+		bar, barRad, inset = t.Text, 0, 0
+	}
 	box.Draw(func(p *wui.Painter, rc wui.Rect) {
 		v := st.Peek()
 		if !v.sel {
 			return
 		}
-		fr, br := [4]float32{rad, rad, rad, rad}, [4]float32{1, 1, 1, 1}
-		top, bottom := float32(softBarInset), float32(softBarInset)
+		fr, br := [4]float32{rad, rad, rad, rad}, [4]float32{barRad, barRad, barRad, barRad}
+		top, bottom := inset, inset
 		if v.up {
 			fr[0], fr[1], br[0], br[1], top = 0, 0, 0, 0, 0
 		}
@@ -228,11 +220,10 @@ func softAlpha(t *wui.Theme) float32 {
 // softFills 是淡底列表行的三档底色：悬停是字色 4%（深色 6%），非活动选中是字色 8%（深色 12%），
 // 活动选中是强调色 softAlpha。深色主题里 mygo 的 SurfaceHover 和淡底的选中几乎一样亮，所以悬停也换掉。
 func softFills(t *wui.Theme) (f struct{ hover, inactive, active s.Color }) {
-	if vscode() { // VS Code 2026 的列表全是中性的灰：list.hoverBackground、inactiveSelectionBackground、activeSelectionBackground；
-		// 活动选中不另描 focusBorder 的框
-		f.hover = pick(t, s.RGBA(0, 0, 0, 0x14/255.0), s.RGBA(255, 255, 255, 0x14/255.0))
-		f.inactive = pick(t, s.Hex("#dadada").Alpha(0x99/255.0), s.Hex("#2c2d2e"))
-		f.active = pick(t, s.RGBA(0, 0, 0, 0x25/255.0), s.RGBA(255, 255, 255, 0x22/255.0))
+	if vscode() { // 全是中性的灰；活动、非活动选中同一档，键盘在哪看竖条（listLook.row）
+		f.hover = pick(t, s.RGBA(0, 0, 0, 0.04), s.RGBA(255, 255, 255, 0.06))
+		f.inactive = pick(t, s.Hex("#e4e4e8"), s.Hex("#34363a"))
+		f.active = f.inactive
 		return f
 	}
 	f.hover, f.inactive = t.Text.Alpha(pick[float32](t, 0.04, 0.06)), t.Text.Alpha(pick[float32](t, 0.08, 0.12))
@@ -271,7 +262,7 @@ func rowBar(cur func() bool, solid bool) {
 		return
 	}
 	wui.Show(cur, func() {
-		wui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(softBarInset), s.Bottom(softBarInset), s.Width(softBarW), s.Radius(pillRadius), s.Background(theme().Accent))
+		wui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(softBarInset), s.Bottom(softBarInset), s.Width(softBarW), s.Radius(pillRadius), s.Background(accentInk(theme())))
 	})
 }
 

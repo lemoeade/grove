@@ -99,12 +99,12 @@ func (ls laneSet) of(t *wui.Theme, lane int, sel bool) style.Color {
 	return ls.cols[lane%ls.n]
 }
 
-// dirtyColor 是"未提交的改动"的虚线圈和连到 HEAD 的虚线：橙色（实心选中的行上 AccentText）。
+// dirtyColor 是"未提交的改动"的虚线圈和连到 HEAD 的虚线：次级的灰（实心选中的行上 AccentText）。
 func dirtyColor(t *wui.Theme, sel bool) style.Color {
 	if sel {
 		return t.AccentText
 	}
-	return t.Warning
+	return t.TextMuted
 }
 
 // histHead 是右栏历史的 HEAD 和它上面未提交的改动数：平时是这个仓库的，看着一个工作树的历史时是那个工作树的
@@ -227,7 +227,7 @@ func thinColor(t *wui.Theme, head, sel bool) style.Color {
 	case sel:
 		return t.AccentText
 	case head:
-		return t.Accent
+		return accentInk(t)
 	}
 	return t.TextMuted.Alpha(0.6)
 }

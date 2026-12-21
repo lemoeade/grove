@@ -357,7 +357,7 @@ func (k keysPane) recorder() {
 				case r.bad:
 					return t.Danger
 				case r.got && r.key != 0 && app.KeyConflict(r.cmd, r.mods, r.key) != nil:
-					return t.Warning
+					return t.Text
 				}
 				return t.TextMuted
 			}))

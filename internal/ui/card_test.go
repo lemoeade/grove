@@ -50,6 +50,7 @@ func TestCardGeometry(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := termUI(t, ws, termState(t, true))
 	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // 卡片的圆角、缝是 Grove 风格的
+	a.Prefs().SettingsChanged()                                            // 开着的终端跟着换底色
 	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	a.Ed().OpenFile(r, "a.txt", true)

@@ -264,11 +264,11 @@ func lspShortState(t *wui.Theme, in langclient.LSPServerInfo) lspLine {
 	case !in.On:
 		return lspLine{i18n.T("关着"), t.TextMuted}
 	case in.State == lsp.Missing:
-		return lspLine{i18n.T("未找到"), t.Warning}
+		return lspLine{i18n.T("未找到"), t.Text}
 	case in.State == lsp.Failed:
-		return lspLine{i18n.T("出错"), t.Warning}
+		return lspLine{i18n.T("出错"), t.Danger}
 	case in.State == lsp.Disabled:
-		return lspLine{i18n.T("已停用"), t.Warning}
+		return lspLine{i18n.T("已停用"), t.Danger}
 	case in.State == lsp.Stopped:
 		return lspLine{i18n.T("已停止"), t.TextMuted}
 	case in.State == lsp.Starting && in.Pid == 0:
@@ -281,9 +281,9 @@ func lspShortState(t *wui.Theme, in langclient.LSPServerInfo) lspLine {
 			}
 		}
 		if n > 1 {
-			return lspLine{i18n.Tn("运行中 · %d 个进程", n), t.Success}
+			return lspLine{i18n.Tn("运行中 · %d 个进程", n), t.TextMuted}
 		}
-		return lspLine{i18n.T("运行中"), t.Success}
+		return lspLine{i18n.T("运行中"), t.TextMuted}
 	}
 	return lspLine{i18n.T("等待文件"), t.TextMuted} // 开着、还没起：显示它管的文件时才起，不是出了错
 }
@@ -479,21 +479,21 @@ func lspStatusLine(t *wui.Theme, in langclient.LSPServerInfo, mem langclient.LSP
 	case in.State == lsp.Missing:
 		cmd, _, _ := strings.Cut(in.Cmd, " ")
 		if in.Install == "" {
-			return lspLine{i18n.Tf("没找到 %s，装好后按“重启”", cmd), t.Warning}
+			return lspLine{i18n.Tf("没找到 %s，装好后按“重启”", cmd), t.Text}
 		}
-		return lspLine{i18n.Tf("没找到 %s，装好后按“重启”：", cmd), t.Warning}
+		return lspLine{i18n.Tf("没找到 %s，装好后按“重启”：", cmd), t.Text}
 	case in.State == lsp.Failed:
 		msg := i18n.T("出错")
 		if in.Err != "" {
 			msg = i18n.Tf("出错：%s", firstLine(in.Err))
 		}
-		return lspLine{msg, t.Warning}
+		return lspLine{msg, t.Danger}
 	case in.State == lsp.Disabled:
 		msg := i18n.T("崩溃太多次，已停用；按“重启”再试")
 		if in.Err != "" {
 			msg += " · " + firstLine(in.Err)
 		}
-		return lspLine{msg, t.Warning}
+		return lspLine{msg, t.Danger}
 	case in.State == lsp.Stopped:
 		return lspLine{i18n.T("已停止；按“重启”再起"), t.TextMuted}
 	case in.State == lsp.Starting && in.Pid == 0:
@@ -600,7 +600,7 @@ func lspFormButtons(form func() *lspForm, buttons func()) {
 		why := read(func() string { return form().err })
 		wui.Box().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			when(func() bool { return why.Get() != "" }, func() {
-				wui.Text(why).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Warning)).Selectable()
+				wui.Text(why).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Danger)).Selectable()
 			})
 		})
 		wui.Row().Style(s.Gap(8), s.NoShrink(true), s.Align(s.Center)).Children(buttons)

@@ -38,8 +38,8 @@ func buttonFace(k btnKind) (base, hover, press, fg, border style.Color) {
 	case btnPrimary:
 		return style.Palette.Accent, style.Palette.AccentHover, style.Palette.AccentPressed, style.Palette.AccentText, style.Color{}
 	case btnDanger:
-		black := style.RGBA(0, 0, 0, 1)
-		return style.Palette.Danger, t.Danger.Mix(black, 0.1), t.Danger.Mix(black, 0.18), style.Palette.AccentText, style.Color{}
+		black, red := style.RGBA(0, 0, 0, 1), dangerFill(t)
+		return red, red.Mix(black, 0.1), red.Mix(black, 0.18), style.Hex("#ffffff"), style.Color{}
 	}
 	base, border = style.Palette.Surface, style.Palette.Border
 	if vscode() { // VS Code 2026 的次要按钮：浅灰的面（深色是透明的、描一道框）
@@ -199,7 +199,7 @@ func fieldLook() style.Attr {
 func fieldBox() style.Attr {
 	t := theme()
 	return style.Of(style.Radius(ctlRadius), style.Background(fieldFill(t)), style.BorderWidth(1), style.BorderColor(fieldLine(t)),
-		style.FontSize(bodyFont), style.TextColor(style.Palette.Text))
+		style.FontSize(bodyFont), style.TextColor(style.Palette.Text), style.PlaceholderColor(placeholderInk(t)))
 }
 
 // textField 是一行的输入框；连发的 ⏎ 不算提交（skipHeldReturn）。宽、等宽字体、名字由调的人接着设。
@@ -219,7 +219,7 @@ func textArea(text *wui.Signal[string]) *wui.TextAreaElement {
 // rowField 是行里就地改名的框（文件树、终端标签）：和 textField 一样的底和边，高和字号跟着那一行。
 func rowField(text *wui.Signal[string]) *wui.TextInputElement {
 	in, t := wui.TextInput(text), theme()
-	in.Style(style.Radius(ctlRadius), style.Background(fieldFill(t)), style.BorderColor(fieldLine(t)))
+	in.Style(style.Radius(ctlRadius), style.Background(fieldFill(t)), style.BorderColor(fieldLine(t)), style.PlaceholderColor(placeholderInk(t)))
 	return skipHeldReturn(in)
 }
 

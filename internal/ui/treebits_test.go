@@ -193,9 +193,9 @@ func TestTreeDragDwell(t *testing.T) {
 	}
 }
 
-// 按 Git 状态给文件名着色（默认开）：开着时改了的名字发黄、没跟踪的发绿，
-// 里面有改动的目录名也发黄；关掉以后名字是正文色。量的是行的左边六成（含名字，不含右边的字母；目录的圆点在里面，
-// 所以目录比的是开关前后差多少）里偏黄 / 偏绿的点。
+// 按 Git 状态给文件名着色（默认开）：开着时改了的名字发蓝、没跟踪的发绿，
+// 里面有改动的目录名也发蓝；关掉以后名字是正文色。量的是行的左边六成（含名字，不含右边的字母；目录的圆点在里面，
+// 所以目录比的是开关前后差多少）里偏蓝 / 偏绿的点。
 func TestTreeStatusColors(t *testing.T) {
 	proj := testutil.NewRepo(t, "proj")
 	for _, p := range []string{"a.txt", "m.txt", "src/s.txt", "doc/d.txt"} {
@@ -231,20 +231,20 @@ func TestTreeStatusColors(t *testing.T) {
 		}
 		return n
 	}
-	yellow := func(c color.RGBA) bool { return int(c.R) > int(c.B)+70 && int(c.G) > int(c.B)+40 }
+	blue := func(c color.RGBA) bool { return int(c.B) > int(c.R)+70 && int(c.B) > int(c.G)+30 }
 	green := func(c color.RGBA) bool { return int(c.G) > int(c.R)+40 && int(c.G) > int(c.B)+20 }
-	m1, n1, s1, d1 := count("m.txt", yellow), count("n.txt", green), count("src", yellow), count("doc", yellow)
+	m1, n1, s1, d1 := count("m.txt", blue), count("n.txt", green), count("src", blue), count("doc", blue)
 	uitest.Settings(a).TreeNoStatusColors = true
-	m0, n0, s0 := count("m.txt", yellow), count("n.txt", green), count("src", yellow)
-	t.Logf("偏黄 %d → %d，偏绿 %d → %d，目录 src 偏黄 %d → %d（doc %d）", m0, m1, n0, n1, s0, s1, d1)
+	m0, n0, s0 := count("m.txt", blue), count("n.txt", green), count("src", blue)
+	t.Logf("偏蓝 %d → %d，偏绿 %d → %d，目录 src 偏蓝 %d → %d（doc %d）", m0, m1, n0, n1, s0, s1, d1)
 	if m1 < m0+15 || n1 < n0+15 {
-		t.Fatalf("开着时名字没变色：改了的偏黄点 %d / 关了 %d，没跟踪的偏绿点 %d / 关了 %d", m1, m0, n1, n0)
+		t.Fatalf("开着时名字没变色：改了的偏蓝点 %d / 关了 %d，没跟踪的偏绿点 %d / 关了 %d", m1, m0, n1, n0)
 	}
 	if s1 < s0+10 || d1 > s0 {
-		t.Errorf("有改动的目录 src 名字没变黄（%d，关着时 %d），没改动的 doc %d", s1, s0, d1)
+		t.Errorf("有改动的目录 src 名字没变蓝（%d，关着时 %d），没改动的 doc %d", s1, s0, d1)
 	}
 	uitest.Settings(a).TreeNoStatusColors = false
-	if m2 := count("m.txt", yellow); m2 != m1 {
+	if m2 := count("m.txt", blue); m2 != m1 {
 		t.Errorf("再开回来不一样：%d（原来 %d）", m2, m1)
 	}
 }

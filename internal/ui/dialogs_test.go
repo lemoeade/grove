@@ -329,7 +329,7 @@ func TestRenameAroundRepoKeyboard(t *testing.T) {
 // agent 运行中的记号不动：它一跑几个小时，转着的圈让窗口一直出帧，帧内存也放不掉。
 func TestAgentMarkStill(t *testing.T) {
 	kind := app.AgentRunning
-	tt := newTester(t, func() { live(nil, nil, func(*winHook) { agentMark(func() app.AgentKind { return kind }) }) }, 100, 60)
+	tt := newTester(t, func() { live(nil, nil, func(*winHook) { agentMark(func() app.AgentKind { return kind }, nil) }) }, 100, 60)
 	for range 3 {
 		tt.Frame()
 	}

@@ -155,7 +155,7 @@ func (t *fileTree) repoDropTarget(el, slot wui.Element, r *app.Repo) {
 			t.app.SayNot(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
 		}
 	})))
-	col := theme().Accent
+	col := accentInk(theme())
 	slot.DrawOver(func(p *wui.Painter, b wui.Rect) {
 		switch line.Peek() {
 		case above:

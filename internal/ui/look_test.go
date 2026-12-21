@@ -12,7 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 风格：默认（存成 ""）是 VS Code——字色、线色、底色照 VS Code 的 2026 主题，卡片是平的；
+// 风格：默认（存成 ""）是 VS Code——字色、线色、底色见 look.go 开头，卡片是平的；
 // “grove” 是原来的样子，主题不动。代码配色见 TestLookCode。
 func TestLook(t *testing.T) {
 	defer vsLook.Store(true)
@@ -24,9 +24,9 @@ func TestLook(t *testing.T) {
 			th = *wui.DarkTheme()
 		}
 		applyAccent(uitest.Settings(a), &th)
-		txt, bg := "#202020", "#ffffff"
+		txt, bg := "#1e1e21", "#ffffff"
 		if dark {
-			txt, bg = "#bfbfbf", "#121314"
+			txt, bg = "#d2d2d5", "#141517"
 		}
 		if !vscode() || th.Text != style.Hex(txt) || th.Background != style.Hex(bg) || th.Border != vsLine(&th) {
 			t.Errorf("深色 %v：默认风格的字 %v、底 %v、线 %v", dark, th.Text, th.Background, th.Border)
@@ -113,7 +113,7 @@ func TestLookCode(t *testing.T) {
 		kw, bg := "#0000ff", "#ffffff"
 		if dark {
 			th = *wui.DarkTheme()
-			kw, bg = "#569cd6", "#121314"
+			kw, bg = "#569cd6", "#141517"
 		}
 		applyAccent(uitest.Settings(a), &th)
 		ct := fullCodeTheme(&th)

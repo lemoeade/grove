@@ -164,7 +164,6 @@ func (p *startView) changesOfRepos() {
 	}, slices.Equal)
 	wui.For(repos, func(r *app.Repo) *app.Repo { return r }, func(r *app.Repo) {
 		wui.Row().Style(s.Height(26), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
-			repoDot(p.wsp, r, nil)
 			wui.Text(read(func() string { return r.Name })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.SingleLine(true))
 			wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted))
 			wui.Text(read(func() string { return r.Status.Branch })).Style(small, s.Ellipsis("…"), s.MinWidth(0))

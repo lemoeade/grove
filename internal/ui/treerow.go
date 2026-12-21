@@ -264,7 +264,7 @@ func chainName(row files.Row, muted, col style.Attr, segMenu func(menu, files.Ro
 	})
 }
 
-// dirNameColor 是目录行名字的颜色：被忽略的淡色；按状态着色开着时里面有改动的黄（和圆点一样），实心选中块上照旧白；
+// dirNameColor 是目录行名字的颜色：被忽略的淡色；按状态着色开着时里面有改动的蓝（和圆点一样），实心选中块上照旧白；
 // 别的跟着行。
 func dirNameColor(v *treeRowVM, on func() bool) style.Attr {
 	switch {
@@ -301,7 +301,7 @@ func (t *fileTree) rowTip(v *treeRowVM, name wui.Element) treeTipText {
 	return tip
 }
 
-// repoLine 画仓库行（列表里的和钉在顶上的共用）：箭头、名字、分支、变更数（或 ✓ / ! / 转圈）。
+// repoLine 画仓库行（列表里的和钉在顶上的共用）：箭头、名字、分支、变更数（或 ! / 转圈，干净的什么都不画）。
 func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.Element {
 	r := tr.Repo
 	type lineVM struct {
@@ -331,9 +331,6 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			return v
 		}, func(v lineVM) {
 			th := theme()
-			if !v.plain {
-				repoDot(t.wsp, r, on)
-			}
 			name := wui.Text(v.name).Style(style.FontSize(sideFont()), style.FontWeight(600), oneLine(), style.Shrink(1))
 			if !v.cur {
 				name.Style(onAccentText(on, th.Text.Alpha(0.85)))
@@ -361,8 +358,6 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 				pill("!", th.Danger, on).Tooltip(v.err)
 			case v.count > 0:
 				pill(strconv.Itoa(v.count), th.TextMuted, on).Tooltip(i18n.T("与 git status --porcelain 的行数一致"))
-			case v.loaded && !v.plain:
-				wui.Icon(iconCheck).Style(style.FontSize(iconRow), onColor(on, th.Success.Alpha(0.7), th.AccentText.Alpha(0.7))).Tooltip(i18n.T("工作区干净"))
 			}
 		})
 	})

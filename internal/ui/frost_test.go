@@ -63,14 +63,14 @@ func TestFrostFill(t *testing.T) {
 }
 
 // 默认的不透明度下 VS Code 风格的浮层字还读得清：底下是最坏的颜色（浅色底下全黑、深色底下全白）时，
-// VS Code 的字色（#202020 / #BFBFBF）在菜单、命令面板、悬停提示的底上至少 2.5:1（
+// VS Code 风格的字色（#1E1E21 / #D2D2D5）在菜单、命令面板、悬停提示的底上至少 2.5:1（
 // 真的底下是糊开的、平均过的内容，到不了纯白一片，嫌淡可以把浮层不透明度调高）。
 func TestFrostContrast(t *testing.T) {
 	a := float32(workspace.DefaultFrost) / 100
 	for _, dark := range []bool{false, true} {
-		th, worst, text := wui.LightTheme(), style.RGBA(0, 0, 0, 1), style.Hex("#202020")
+		th, worst, text := wui.LightTheme(), style.RGBA(0, 0, 0, 1), style.Hex("#1e1e21")
 		if dark {
-			th, worst, text = wui.DarkTheme(), style.RGBA(255, 255, 255, 1), style.Hex("#bfbfbf")
+			th, worst, text = wui.DarkTheme(), style.RGBA(255, 255, 255, 1), style.Hex("#d2d2d5")
 		}
 		panel := worst.Mix(vsOverlayBg(th), a)
 		if r := contrast(text, panel); r < 2.5 {

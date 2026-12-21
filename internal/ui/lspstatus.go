@@ -15,10 +15,10 @@ import (
 // 这个文件是状态栏右边的语言服务器那一项（lspStatus，statusbar.go 摆在当前标签那几项前面）和点开的菜单：
 // 当前标签的语言有内置的语言服务器、并且设置里开着时才有。字是服务器的名字（一个文件交给了几个时用 ", " 连起来，
 // 主服务器在前："ty, ruff"）；有一个正在启动、在报进度（加载包、建索引）时带个转圈，进度的字在悬停提示和无障碍标签里；
-// 有一个出错带个琥珀色的点，全都找不到、停了的字更淡。点开：重启、停止（这个文件的几个服务器一起）、显示日志、
+// 有一个出错带个红点，全都找不到、停了的字更淡。点开：重启、停止（这个文件的几个服务器一起）、显示日志、
 // 打开设置（到"语言服务器"那一页）。
 
-// lspDotD 是出错时名字前那个琥珀色圆点的直径。
+// lspDotD 是出错时名字前那个红点的直径。
 const lspDotD = 6
 
 // lspStateWord 是一个语言服务器状态的说法（状态栏的标签、设置页的状态行用）。
@@ -148,7 +148,7 @@ func lspStatus(proc *app.Process, actApp execActs, actLSP langclient.Mod, fit *w
 					spinner(iconInline)
 				}, func() {
 					wui.Show(func() bool { return it.Get().failed }, func() {
-						wui.Box().Style(style.Width(lspDotD), style.Height(lspDotD), style.Radius(lspDotD/2), style.Background(style.Palette.Warning), style.NoShrink(true))
+						wui.Box().Style(style.Width(lspDotD), style.Height(lspDotD), style.Radius(lspDotD/2), style.Background(style.Palette.Danger), style.NoShrink(true))
 					})
 				})
 			})

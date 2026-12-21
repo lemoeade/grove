@@ -339,7 +339,7 @@ func replaceField(actSearch app.SearchMod, actWin app.WinMod) {
 	}
 	wui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 		wui.Text(func() string { return i18n.Tn("%d 处", count.Get()) }).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Grow(1), s.Margin(0, 0, 0, 2))
-		iconAction(iconReplace, func() string { return i18n.Tf("全部替换（%d 处）", count.Get()) }, app.Tip(i18n.T("全部替换…"), "search.replaceAll"), why, s.Palette.Accent, actSearch.ReplaceAll)
+		iconAction(iconReplace, func() string { return i18n.Tf("全部替换（%d 处）", count.Get()) }, app.Tip(i18n.T("全部替换…"), "search.replaceAll"), why, accentInk(theme()), actSearch.ReplaceAll)
 		iconAction(iconEye, i18n.T("预览"), i18n.T("先在一个 diff 标签里看第一个文件换完的样子，不写盘"), why, s.Color{}, actSearch.PreviewReplaceFirst)
 	})
 }
@@ -605,7 +605,7 @@ func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]
 		wui.Text(strconv.Itoa(it.m.Line+1)).Style(s.Font(mono()), s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		wui.Spans(func() []wui.Span {
 			if !sr.replacing.Get() {
-				return []wui.Span{{Text: before}, {Text: hit, Style: mark(t.Warning.Alpha(0.3), 0.28)}, {Text: after}}
+				return []wui.Span{{Text: before}, {Text: hit, Style: mark(hitFill(t), 0.28, s.FontWeight(700))}, {Text: after}}
 			}
 			spans := []wui.Span{{Text: before}, {Text: hit, Style: mark(t.Danger.Alpha(0.18), 0.16, s.Strikethrough(true))}}
 			if with := repl.Get(); with != "" {

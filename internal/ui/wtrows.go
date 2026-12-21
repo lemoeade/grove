@@ -14,10 +14,7 @@ import (
 )
 
 // Git 栏里"工作树就是 agent 的工位"的界面：状态符号、展开的工作树（摘要、main...分支 的文件、终端）、"需要你"条。
-// 只有琥珀点和绿勾带颜色（绿用主题的 t.Success，和 Git 栏已暂存的点、+N 一致），别的一律次要灰、更淡的灰。
-
-// amberText 是"需要你"条上等你的名字的琥珀字；条的底是 agentWaitColor 的 11%。
-func amberText(t *wui.Theme) s.Color { return pick(t, s.Hex("#8A5000"), s.Hex("#F2B04A")) }
+// 只有“等你”带颜色（waitBlock），别的状态都是次要灰的字（stateWord）。
 
 // wtStateName 是工作树状态的名字（悬停提示、读屏）。
 func wtStateName(s app.WtState) string {
@@ -40,34 +37,46 @@ func wtStateName(s app.WtState) string {
 	return i18n.T("没有 agent")
 }
 
-// wtMark 画工作树状态 s 的符号（放在 16 见方的格子里）：等你是 8px 的琥珀点加 3px 的淡琥珀光圈，运行中是 agentMark 的灰圆环，
-// 待审查是琥珀色的眼睛，可合并是绿勾，有改动、没有 agent 是文件夹，空闲是灰色空心圆，已合并是合并图标。
+// wtMark 画工作树状态 st 的符号（放在 16 见方的格子里），都是次要灰：运行中是中间有点的圆环（不动），空闲是空心圆，
+// 已合并是合并图标，别的是文件夹——等你、待审查、可合并写在这一行的右边（wtWord）。
 func wtMark(st app.WtState) {
-	t := theme()
-	name := wtStateName(st)
-	icon := func(ic *wui.SVG, c s.Color) {
+	c, name := theme().TextMuted, wtStateName(st)
+	icon := func(ic *wui.SVG) {
 		wui.Icon(ic).Style(s.FontSize(iconRow), s.TextColor(c), s.NoShrink(true)).Label(name).Tooltip(name)
 	}
+	ring := func(fn func()) {
+		wui.Box().Style(s.Width(10), s.Height(10), s.Radius(pillRadius), s.BorderWidth(1.5), s.BorderColor(c), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
+			Label(name).Tooltip(name).Children(fn)
+	}
+	switch st {
+	case app.WtRunning:
+		ring(func() { wui.Box().Style(s.Width(4), s.Height(4), s.Radius(pillRadius), s.Background(c)) })
+	case app.WtIdle:
+		ring(func() {})
+	case app.WtMerged:
+		icon(iconMerge)
+	default:
+		icon(iconFolder)
+	}
+}
+
+// wtWord 是工作树状态 st 的词：“等你”是琥珀的实心块，运行中、待审查、可合并是灰字，别的不写。on 见 listLook.on。
+func wtWord(st app.WtState, on func() bool) {
+	word := ""
 	switch st {
 	case app.WtWaiting:
-		amber := agentWaitColor(t)
-		wui.Box().Style(s.Width(14), s.Height(14), s.Radius(pillRadius), s.Background(amber.Alpha(0.25)), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).
-			Label(name).Tooltip(name).Children(func() {
-			wui.Box().Style(s.Width(8), s.Height(8), s.Radius(pillRadius), s.Background(amber))
-		})
+		agentWord(app.AgentWaiting, on)
+		return
 	case app.WtRunning:
-		agentGlyph(app.AgentRunning)
+		word = i18n.T("运行中")
 	case app.WtReview:
-		icon(iconEye, amberText(t))
+		word = i18n.T("待审查")
 	case app.WtMergeable:
-		icon(iconCheck, t.Success)
-	case app.WtIdle:
-		wui.Box().Style(s.Width(10), s.Height(10), s.Radius(pillRadius), s.BorderWidth(1.5), s.BorderColor(t.TextMuted), s.NoShrink(true)).Label(name).Tooltip(name)
-	case app.WtMerged:
-		icon(iconMerge, t.TextMuted)
+		word = i18n.T("可合并")
 	default:
-		icon(iconFolder, t.TextMuted)
+		return
 	}
+	stateWord(word, on).Label(wtStateName(st)).Tooltip(wtStateName(st))
 }
 
 // sinceDur 是从 t 到现在多久的短写（shortDur），到下一次变的时候再看一遍。在绑定里调。
@@ -154,7 +163,7 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 				into = "main"
 			}
 			label := i18n.Tf("合并到 %s…", into)
-			iconActionSize(midToolSize, iconMerge, label, label, func() string { return app.MergeWorktreeWhy(r, w) }, t.Accent, func() { p.git.MergeWorktree(r, w) })
+			iconActionSize(midToolSize, iconMerge, label, label, func() string { return app.MergeWorktreeWhy(r, w) }, accentInk(t), func() { p.git.MergeWorktree(r, w) })
 		})
 	})
 }
@@ -165,7 +174,7 @@ func wtReviewTip() string {
 }
 
 // wtFileRow 是展开的工作树比主分支多出的一个文件：状态徽标、文件名、灰色的目录、+/− 计数；
-// 有没提交改动的最左边一个小点（别的行留着那个位置，图标对得齐）。选中开它的 Diff。
+// 有没提交改动的最左边一个蓝的小点（别的行留着那个位置，图标对得齐）。选中开它的 Diff。
 func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 	dirty := ch.Work != ""
 	tip := ch.Path
@@ -180,14 +189,14 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 				if on != nil && on() {
 					return t.AccentText
 				}
-				return amberText(t)
+				return modifiedColor(t)
 			})).Label(i18n.T("有没提交的改动"))
 		}
 		commitFileLabel(p.win.Settings(), ch, on)
 	})
 }
 
-// wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名，做完了（空闲）是绿勾，加多久以前；点它跳到那个终端。
+// wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名、状态（空闲是“做完了”），加多久以前；点它跳到那个终端。
 func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 	t := theme()
 	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH()), s.Padding(0, 8, 0, 48), s.Gap(6)).
@@ -205,10 +214,10 @@ func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 		})).Style(s.FontSize(sideFont()), oneLine(), s.Shrink(1))
 		remake(func() app.AgentKind { return p.git.WtAgent(r, w).State }, func(k app.AgentKind) {
 			if k == app.AgentIdle {
-				wui.Icon(iconCheck).Style(s.FontSize(iconInline), s.TextColor(t.Success), s.NoShrink(true)).Label(i18n.T("做完了")).Tooltip(i18n.T("做完了"))
+				stateWord(i18n.T("做完了"), nil)
 				return
 			}
-			agentGlyph(k)
+			agentWord(k, nil)
 		})
 		wui.Spacer()
 		wui.Text(read(func() string {
@@ -220,20 +229,22 @@ func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 	})
 }
 
-// needYouBar 是 Git 栏顶上、所有仓库前面的"需要你"条（高 32，圆角 8，琥珀色 11% 的底）：只在有工作树等你、待审查或可合并时出现。
-// 内容只有工作树名：琥珀点加等你的（半粗琥珀字），眼睛加待审查的、绿勾加可合并的（次要色），放不下的写"+N"；右边是上一个 / 下一个。
+// needYouBar 是 Git 栏顶上、所有仓库前面的"需要你"条（高 32，圆角 8）：只在有工作树等你、待审查或可合并时出现。有等你的才是
+// 琥珀的淡底，不然是灰的。内容是状态和工作树名：“等你”加名字，灰字的“待审查”“可合并”加名字；接着的几个同一种状态
+// 只写一遍。放不下的写"+N"；右边是上一个 / 下一个。
 func (p *gitPanel) needYouBar() {
 	type item struct {
 		repo, root, title, path string
 		state                   app.WtState
+		first                   bool // 前一个不是这种状态：写上状态
 	}
-	const maxShown = 3
+	const maxShown = 2 // 带着状态的词，再多名字就剩不下几个字
 	t := theme()
 	items := readList(func() []item {
 		ns := p.git.NeedsYou()
 		out := make([]item, len(ns))
 		for i, n := range ns {
-			out[i] = item{n.Repo.Name, n.Repo.Root, wtTitle(n.Wt), n.Wt.Path, n.State}
+			out[i] = item{n.Repo.Name, n.Repo.Root, wtTitle(n.Wt), n.Wt.Path, n.State, i == 0 || ns[i-1].State != n.State}
 		}
 		return out
 	})
@@ -243,11 +254,14 @@ func (p *gitPanel) needYouBar() {
 	}
 	wui.Show(func() bool { return len(items.Get()) > 0 }, func() {
 		wui.Row().Style(s.Height(32), s.Margin(0, 8, 4, 8), s.Padding(0, 2, 0, 10), s.Gap(8), s.Radius(cardRadius), s.Align(s.Center),
-			s.NoShrink(true), s.Background(agentWaitColor(t).Alpha(0.11))).Label(i18n.T("需要你")).Children(func() {
+			s.NoShrink(true), s.Background(func() s.Color {
+				if slices.ContainsFunc(items.Get(), func(n item) bool { return n.state == app.WtWaiting }) {
+					return waitTint(t)
+				}
+				return bannerFill(t)
+			})).Label(i18n.T("需要你")).Children(func() {
 			wui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				wui.For(shown, func(n item) [2]string { return [2]string{n.root, n.path} }, func(n item) {
-					needYouName(n.title, n.repo, n.state)
-				})
+				wui.For(shown, func(n item) item { return n }, func(n item) { needYouName(n.title, n.repo, n.state, n.first) })
 				wui.Show(func() bool { return len(items.Get()) > maxShown }, func() {
 					wui.Text(func() string { return "+" + strconv.Itoa(len(items.Get())-maxShown) }).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
 				})
@@ -259,20 +273,16 @@ func (p *gitPanel) needYouBar() {
 	})
 }
 
-// needYouName 是"需要你"条上的一个工作树：符号加名字。
-func needYouName(title, repo string, st app.WtState) {
-	t := theme()
-	color, weight := t.TextMuted, s.Weight(400)
-	wui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Tooltip(repo + " · " + wtStateName(st)).Children(func() {
-		switch st {
-		case app.WtWaiting:
-			wui.Box().Style(s.Width(8), s.Height(8), s.Radius(pillRadius), s.Background(agentWaitColor(t)), s.NoShrink(true))
-			color, weight = amberText(t), 600
-		case app.WtReview:
-			wui.Icon(iconEye).Style(s.FontSize(iconInline), s.TextColor(amberText(t)), s.NoShrink(true))
-		default:
-			wui.Icon(iconCheck).Style(s.FontSize(iconInline), s.TextColor(t.Success), s.NoShrink(true))
+// needYouName 是"需要你"条上的一个工作树：状态（first 时写）加名字，等你的名字半粗。
+func needYouName(title, repo string, st app.WtState, first bool) {
+	weight := s.Weight(400)
+	if st == app.WtWaiting {
+		weight = 600
+	}
+	wui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Tooltip(repo + " · " + title + " · " + wtStateName(st)).Children(func() {
+		if first {
+			wtWord(st, nil)
 		}
-		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(weight), s.TextColor(color), oneLine(), s.Shrink(1))
+		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(weight), oneLine(), s.Shrink(1))
 	})
 }

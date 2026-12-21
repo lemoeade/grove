@@ -265,7 +265,7 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   the right edge (unsaved state and zoom, the rightmost, went first). Under 760 pt (`statusCompact`) it leaves out the
   caret line's blame, indentation, line endings, encoding and size; under 520 pt (`statusTight`) also the language and
   blame items, writes the caret position as `line:col` (with the full text as its label), and the language server item
-  keeps only its spinner / warning dot.
+  keeps only its spinner / error dot.
 - Snippets (`internal/snippets`): built-in ones plus those in the state folder; Tab expands, Tab / ⇧Tab move between
   placeholders. `langclient.Mod.Snippets` never touches the disk on the main thread (completion asks on every keystroke, the
   Settings page on every beat): the first use has only the built-in ones while the folder is read in the background, and

@@ -13,8 +13,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// VS Code 风格的侧栏列表：行满宽、方的；非活动选中是 #DADADA 60% 盖在侧栏的 #FAFAFD 上（list.inactiveSelectionBackground），
-// 活动选中是黑 15% 的灰底，不描 VS Code 的 focusOutline 蓝框，也没有 Grove 那道 3 pt 的竖条：整行一个颜色。
+// VS Code 风格的侧栏列表：行满宽、方的；选中是 #E4E4E8 的灰底，列表有没有键盘都是这一档，不描 VS Code 的 focusOutline 蓝框。
+// 键盘在哪看左边：有键盘时 3 pt 的墨色竖条，通到行的上下边，没有时没有。
 func TestVSListSelection(t *testing.T) {
 	r0 := testutil.NewRepo(t, "vslist")
 	for _, name := range []string{"go.mod", "main.go", "zz.txt"} {
@@ -54,7 +54,7 @@ func TestVSListSelection(t *testing.T) {
 
 	a.Win().DropFocus(app.FocusFiles)
 	px, row := shot()
-	inactive := vsSideLight.Mix(s.Hex("#dadada"), 0x99/255.0)
+	inactive := s.Hex("#e4e4e8")
 	mid := row.Y + row.H/2
 	// 满宽：行的左头（侧栏的边往里半个像素）、右头往里 12 pt（滚动条之外）都是选中的底；方的：左上角那个像素也是
 	for _, p := range []struct {
@@ -68,13 +68,15 @@ func TestVSListSelection(t *testing.T) {
 
 	a.Win().RequestFocus(app.FocusFiles)
 	px, row = shot()
-	act := vsSideLight.Mix(s.RGBA(0, 0, 0, 1), 0x25/255.0)
+	ink := lightTheme().Text
 	for _, p := range []struct {
 		name string
 		x, y float32
-	}{{"左边", row.X + 0.25, mid}, {"左头往里 4 pt", row.X + 4, mid}, {"顶上", row.X + row.W/2, row.Y + 0.25}, {"右头", row.X + row.W - 12, mid}} {
-		if c := px(p.x, p.y); !near(c, act, 4) {
-			t.Errorf("活动选中的%s是 %v，应是一色的灰 %v（没有框、没有竖条）", p.name, c, act)
+		want s.Color
+	}{{"竖条", row.X + 1, mid, ink}, {"竖条顶上", row.X + 1, row.Y + 0.25, ink}, {"竖条底下", row.X + 1, row.Y + row.H - 0.5, ink}, {"左头往里 4 pt", row.X + 4, mid, inactive},
+		{"顶上", row.X + row.W/2, row.Y + 0.25, inactive}, {"右头", row.X + row.W - 12, mid, inactive}} {
+		if c := px(p.x, p.y); !near(c, p.want, 4) {
+			t.Errorf("有键盘时选中行的%s是 %v，应是 %v", p.name, c, p.want)
 		}
 	}
 }
@@ -174,15 +176,13 @@ func TestVSTreeHoverGuides(t *testing.T) {
 		d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 		return d(c.R, w.R) <= tol && d(c.G, w.G) <= tol && d(c.B, w.B) <= tol
 	}
-	black := s.RGBA(0, 0, 0, 1)
-
-	hov := vsSideLight.Mix(black, 0x14/255.0)
+	hov := vsSideLight.Mix(s.RGBA(0, 0, 0, 1), 0.04)
 	if c := px(other.X+0.5, other.Y+0.5); !near(c, hov, 3) {
 		t.Errorf("悬停块的左上角是 %v，应是满行、方的悬停色 %v", c, hov)
 	}
 
 	deep, third := find("deep.txt"), find("third.txt")
-	act := vsSideLight.Mix(black, 0x25/255.0)
+	act := s.Hex("#e4e4e8")
 	mid := deep.Y + deep.H/2
 	for k := 0; k < 3; k++ {
 		c := px(deep.X+guideX(k), mid)

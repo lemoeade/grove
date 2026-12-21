@@ -2,19 +2,17 @@ package ui
 
 import (
 	"path"
-	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
-	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 这个文件是列表行上几处共用的小零件：展开的箭头、仓库圆点、git 状态字母，和一项变更的名字、目录、行数
+// 这个文件是列表行上几处共用的小零件：展开的箭头、git 状态字母，和一项变更的名字、目录、行数
 // （Git 栏、文件树、右栏历史都用）。on（listLook.on）是"这一行现在画在实心的强调色底上"，nil 是从不。
 
 // mutedText 是行上次要的字（目录、时间、个数）的颜色：次级色，在强调色底上是淡一点的 AccentText。
@@ -52,50 +50,12 @@ func foldArrow(size float32, open func() bool) wui.Element {
 	}))
 }
 
-// repoColor 是仓库的颜色（文件树、Git 栏的仓库行、"所有仓库"的历史、终端标签、起始页上的圆点和胶囊）：按仓库在工作区里的顺序
-// 在灰蓝、灰绿、灰沙、灰紫、灰玫、灰青六个之间轮换。
-func repoColor(repos []*app.Repo, t *wui.Theme, r *app.Repo) s.Color {
-	light := [...]s.Color{
-		s.RGB(0x6f, 0x86, 0xa0),
-		s.RGB(0x7f, 0xa3, 0x93),
-		s.RGB(0xb7, 0x9a, 0x73),
-		s.RGB(0x92, 0x86, 0xa8),
-		s.RGB(0xa7, 0x80, 0x8f),
-		s.RGB(0x6f, 0x9a, 0xa0),
-	}
-	dark := [...]s.Color{
-		s.RGB(0x8f, 0xa4, 0xbc),
-		s.RGB(0x86, 0xb0, 0x9d),
-		s.RGB(0xc9, 0xab, 0x82),
-		s.RGB(0xa7, 0x9c, 0xc0),
-		s.RGB(0xc5, 0x9a, 0xab),
-		s.RGB(0x86, 0xb3, 0xb8),
-	}
-	return pick(t, light, dark)[max(0, slices.Index(repos, r))%len(light)]
-}
-
-// histDotD 是仓库圆点的直径。
-const histDotD = 7
-
-// repoTone 是 wsp 里仓库 r 的颜色（repoColor），挪了、移除了前面的仓库跟着换。
-func repoTone(wsp *app.Workspace, r *app.Repo) *wui.Memo[s.Color] {
-	t := theme()
-	return read(func() s.Color { return repoColor(wsp.Repos, t, r) })
-}
-
-// repoDot 是仓库行、"所有仓库"视图每行左边 7 px 的仓库圆点（悬停是仓库的路径）。
-func repoDot(wsp *app.Workspace, r *app.Repo, on func() bool) {
-	t, tone := theme(), repoTone(wsp, r)
-	wui.Box().Style(s.Width(histDotD), s.Height(histDotD), s.Radius(histDotD/2), s.NoShrink(true), s.Background(func() s.Color {
-		if on != nil && on() {
-			return t.AccentText
-		}
-		return tone.Get()
-	})).Tooltip(r.Name + "\n" + r.Root)
-}
-
-// codeLetter 是文件树和 Git 栏行末的 git 状态字母（M / A / ? …），在强调色底上（on）是白的。
+// codeLetter 是文件树和 Git 栏行末的 git 状态字母（M / A / ? …），在强调色底上（on）是白的；有冲突（U）在等你解决，是琥珀的实心块。
 func codeLetter(code byte, on func() bool) {
+	if code == 'U' {
+		waitBlock(string(code)).Style(s.Font(mono()))
+		return
+	}
 	wui.Text(string(code)).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(700), onAccentText(on, codeColor(theme(), code)), s.NoShrink(true))
 }
 

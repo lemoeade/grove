@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/text"
@@ -13,10 +14,10 @@ import (
 )
 
 // 这个文件是设置里的“风格”。默认是 VS Code 风格：照 VS Code 1.147 起的两个默认主题 Light 2026 / Dark 2026，
-// 不透明的平面——标题栏、侧栏、状态栏、终端和右栏都是 #FAFAFD（深色 #191A1B），只有编辑器组是白底（深色 #121314），
-// 中间一道 #F0F1F2（深色 #2A2B2C）的线；卡片不要圆角和阴影，窗口底不画色斑、不透；代码是 VS Code 经典的 Light+ / Dark+ 配色，
-// 行号、光标、查找、配对括号、缩进参考线也照它。界面是中性的灰：列表的选中是灰的、当前标签顶上是黑线（深色浅灰），
-// 命中只加粗；强调色默认是黑（#333333，深色中灰 #5C5C61），只用在按钮、开关和选中的文字上，选了「蓝」才是 VS Code 的 #0069CC / #297AA0。“Grove”是原来的样子：柔和底（或纯色、通透）上的圆角卡片、GitHub 配色。
+// 不透明的平面——标题栏、侧栏、状态栏和右栏都是 #F5F5F7（深色 #1B1C1E），编辑器组和终端是白底（深色 #141517），
+// 中间一道 #E0E0E4（深色 #303236）的线（比 2026 主题的那几档分得开一点）；卡片不要圆角和阴影，窗口底不画色斑、不透；代码是 VS Code 经典的 Light+ / Dark+ 配色，
+// 行号、光标、查找、配对括号、缩进参考线也照它。界面是中性的灰：列表的选中是灰的、有键盘的列表选中行左边一道墨色的竖条、当前标签顶上是黑线（深色浅灰），
+// 命中只加粗；带颜色的只有代码怎么变了和哪里在等你（tones.go）；强调色默认是黑（#333333，深色中灰 #5C5C61），只用在按钮、开关和选中的文字上，选了「蓝」才是 VS Code 的 #0069CC / #297AA0。“Grove”是原来的样子：柔和底（或纯色、通透）上的圆角卡片、GitHub 配色。
 //
 // 取颜色的小函数（cardBg、windowBg、headerBg……）只拿得到主题、拿不到 App，而设置是整个应用一份（几个窗口一样），
 // 所以换主题时（followTheme）照设置记在 vsLook 里。
@@ -34,17 +35,17 @@ func setLook(set *workspace.Settings) {
 // vscode 是 VS Code 风格。
 func vscode() bool { return vsLook.Load() }
 
-// VS Code 2026 主题的界面颜色：side 是标题栏、侧栏、面板、状态栏、标签条，editor 是编辑器，line 是它们之间的线。
+// VS Code 风格的界面颜色：side 是标题栏、侧栏、面板、状态栏、标签条，editor 是编辑器，line 是它们之间的线。
 var (
-	vsSideLight, vsSideDark     = style.Hex("#fafafd"), style.Hex("#191a1b")
-	vsEditorLight, vsEditorDark = style.Hex("#ffffff"), style.Hex("#121314")
-	vsLineLight, vsLineDark     = style.Hex("#f0f1f2"), style.Hex("#2a2b2c")
+	vsSideLight, vsSideDark     = style.Hex("#f5f5f7"), style.Hex("#1b1c1e")
+	vsEditorLight, vsEditorDark = style.Hex("#ffffff"), app.EditorDark
+	vsLineLight, vsLineDark     = style.Hex("#e0e0e4"), style.Hex("#303236")
 )
 
 // vsActiveLine 是当前标签顶上、底栏当前标题底下、视图切换（活动栏）当前那个底下的线（tab.activeBorderTop、
-// panelTitle.activeBorder、activityBarTop.activeBorder）：浅色是黑的，深色不照 2026 的 #3994BC（蓝），用正文色 #BFBFBF。
+// panelTitle.activeBorder、activityBarTop.activeBorder）：浅色是黑的，深色不照 2026 的 #3994BC（蓝），用正文色。
 func vsActiveLine(t *wui.Theme) style.Color {
-	return pick(t, style.Hex("#000000"), style.Hex("#bfbfbf"))
+	return pick(t, style.Hex("#000000"), t.Text)
 }
 
 // vsSecondary 是次要按钮（对话框的“取消”）的底和框：button.secondaryBackground / secondaryBorder，浅色 #EAEAEA，
@@ -66,18 +67,19 @@ func pick[T any](t *wui.Theme, light, dark T) T {
 	return light
 }
 
-// applyLook 在 VS Code 风格时把主题换成 VS Code 的字色、线色和弹出层的底：
-// 正文 #202020（深色 #BFBFBF）、次要的字 #606060（#8C8C8C）、线 #F0F1F2（#2A2B2C）、底白（#121314），
-// 控件的面（mygo 的输入框、下拉框、步进器拿它垫底）是 input.background 的白（#191A1B），悬停、按下深一档。强调色另由 applyAccent 换。
+// applyLook 把主题的绿和红换成 tones.go 的，在 VS Code 风格时再换字色、线色和弹出层的底：
+// 正文 #1E1E21（深色 #D2D2D5）、次要的字 #5E5E63（#A0A0A6，在选中行的灰底上也有 4.5:1）、线 #E0E0E4（#303236）、底白（#141517），
+// 控件的面（mygo 的输入框、下拉框、步进器拿它垫底）是白（#1B1C1E），悬停、按下深一档。强调色另由 applyAccent 换。
 func applyLook(t *wui.Theme) {
+	applyTones(t)
 	if !vscode() {
 		return
 	}
 	if t.Dark {
-		t.Text, t.TextMuted = style.Hex("#bfbfbf"), style.Hex("#8c8c8c")
-		t.Surface, t.SurfaceHover, t.SurfacePressed = style.Hex("#191a1b"), style.Hex("#323233"), style.Hex("#3c3d3e")
+		t.Text, t.TextMuted = style.Hex("#d2d2d5"), style.Hex("#a0a0a6")
+		t.Surface, t.SurfaceHover, t.SurfacePressed = vsSideDark, style.Hex("#323233"), style.Hex("#3c3d3e")
 	} else {
-		t.Text, t.TextMuted = style.Hex("#202020"), style.Hex("#606060")
+		t.Text, t.TextMuted = style.Hex("#1e1e21"), style.Hex("#5e5e63")
 		t.Surface, t.SurfaceHover, t.SurfacePressed = style.Hex("#ffffff"), style.Hex("#e3e3e5"), style.Hex("#d6d6d8")
 	}
 	t.Background, t.Border = vsEditor(t), vsLine(t)
@@ -116,6 +118,15 @@ func accentTint(t *wui.Theme) style.Color {
 		return style.Hex("#d4d4d4")
 	}
 	return a
+}
+
+// accentInk 是当字、当图标、当细线用的强调色（HEAD 的胶囊和圆圈、开着的筛选开关、有键盘的输入框的边、拖放的落点……）。
+// 深色主题里默认的黑是中灰，是给白字当底的，自己当字只有 2.6:1：换成正文色。
+func accentInk(t *wui.Theme) style.Color {
+	if t.Dark && neutral(t.Accent) {
+		return t.Text
+	}
+	return t.Accent
 }
 
 // neutral 报颜色是不是灰的（三个分量差不过 12）。

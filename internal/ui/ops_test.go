@@ -240,7 +240,9 @@ func TestGitOps(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "u.txt")); !os.IsNotExist(err) {
 		t.Errorf("u.txt 还在: %v", err)
 	}
-	mustText(t, tt, "工作区干净")
+	if tt.HasText("未跟踪 1") {
+		t.Errorf("干净了还写着改动数：%q", tt.Texts())
+	}
 
 	// 没有上游时拉取按钮灰着；直接调（点时再查）也不跑，提示原因
 	a.Ops().Pull(r)

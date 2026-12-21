@@ -236,8 +236,8 @@ func TestHistoryGraph(t *testing.T) {
 	expect("文件行泳道 1", at(gx(1), fy), lane(1))
 	expect("文件行泳道 2", at(gx(2), fy), lane(2))
 
-	// 有改动：未提交的改动那行 HEAD 的泳道（0）上一个橙色虚线圈，橙色虚线穿过 topic 那行（泳道 0 留给 HEAD，空着）连到 HEAD
-	orange := rgba(th.Warning)
+	// 有改动：未提交的改动那行 HEAD 的泳道（0）上一个灰的虚线圈，灰的虚线穿过 topic 那行（泳道 0 留给 HEAD，空着）连到 HEAD
+	gray := rgba(th.TextMuted)
 	if tt.HasText("未提交的改动") {
 		t.Error("工作区干净时不该有未提交的改动那行")
 	}
@@ -246,14 +246,14 @@ func TestHistoryGraph(t *testing.T) {
 	wait("改动", func() bool { return uitest.Idle(r)() && uitest.Status(r).Count > 0 })
 	tt.Frame()
 	und := find("未提交的改动")
-	if n := count(gx(0)-5, und.Y, gx(0)+5, und.Y+und.H, orange); n == 0 {
+	if n := count(gx(0)-5, und.Y, gx(0)+5, und.Y+und.H, gray); n == 0 {
 		t.Error("有改动时未提交的改动那行没有虚线圈")
 	}
 	if dir := os.Getenv("GRAPH_PNG"); dir != "" {
 		savePNG(t, filepath.Join(dir, "graph-dirty.png"), tt.Image())
 	}
 	top := find("试验：新布局")
-	if n := count(gx(0)-2, top.Y, gx(0)+2, top.Y+top.H, orange); n == 0 {
+	if n := count(gx(0)-2, top.Y, gx(0)+2, top.Y+top.H, gray); n == 0 {
 		t.Error("虚线没穿过 topic 那行连到 HEAD")
 	}
 	if to := dirtyLine(r); to != (dirtyTo{lane: 0, head: 1}) {

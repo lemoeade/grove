@@ -134,9 +134,9 @@ func dlgHeader(o dialogOpts) {
 func dlgIcon(t *wui.Theme, k dlgKind) (*wui.SVG, style.Color) {
 	switch k {
 	case dlgInfo:
-		return iconInfo, t.Accent
+		return iconInfo, accentInk(t)
 	case dlgQuestion:
-		return iconQuestion, t.Accent
+		return iconQuestion, accentInk(t)
 	case dlgWarning, dlgDanger:
 		return iconAlert, t.Danger
 	case dlgError:

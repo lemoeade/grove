@@ -13,8 +13,8 @@ type barTone uint8
 
 const (
 	barNote barTone = iota // 说明：只读、快照、怎么用
-	barWarn                // 要留意：磁盘上变了、不能应用、合并停在半路
-	barBad                 // 出错了，或有冲突要解决
+	barWait                // 等你：磁盘上变了要你选、合并或变基停在半路、有冲突要解决
+	barBad                 // 出错了，或做不成
 )
 
 const (
@@ -22,22 +22,22 @@ const (
 	barPadX = 10
 )
 
-// fill 是这一条的底：说明是灰的（bannerFill），另两种是警告色、危险色淡淡的一层。
+// fill 是这一条的底：说明是灰的（bannerFill），等你是琥珀的淡底（waitTint），出错是红的淡淡一层。
 func (b barTone) fill(t *wui.Theme) style.Color {
 	switch b {
-	case barWarn:
-		return t.Warning.Alpha(0.14)
+	case barWait:
+		return waitTint(t)
 	case barBad:
 		return t.Danger.Alpha(0.12)
 	}
 	return bannerFill(t)
 }
 
-// ink 是这一条的图标的颜色。
+// ink 是这一条的图标的颜色：琥珀不当字色，等你的图标和字一样是正文色。
 func (b barTone) ink(t *wui.Theme) style.Color {
 	switch b {
-	case barWarn:
-		return t.Warning
+	case barWait:
+		return t.Text
 	case barBad:
 		return t.Danger
 	}

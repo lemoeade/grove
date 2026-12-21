@@ -195,9 +195,9 @@ setting `noAgentNotify` turns it off.
 
 ### UI
 
-After the icon of a terminal tab (bottom panel and editor area), waiting for you is drawn as a 7px amber dot and running as a 10px
-gray ring with a dot in it (`agentMark` in `ui/agents.go`); idle and no agent draw nothing. Worktree rows in the Git sidebar use the
-same symbols (`wtMark` in `ui/wtrows.go`). The ring doesn't turn: agents run for hours, and an animation that never ends draws a
+After the title of a terminal tab (bottom panel and editor area), waiting for you is written as "Needs you" in an amber block and
+running as "Running" in gray (`agentMark` / `agentWord` in `ui/agents.go`); idle and no agent write nothing. Worktree rows in the Git
+sidebar use the same words (`wtWord` in `ui/wtrows.go`). Nothing turns: agents run for hours, and an animation that never ends draws a
 frame on every refresh of the display and keeps mygo's frame memory from being released (`TestAgentMarkStill`).
 
 ## Saving scrollback

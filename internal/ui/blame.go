@@ -25,7 +25,7 @@ const (
 // blameStaleBar 在改了没保存时在编辑器上面提醒行号可能对不上（blame 由 blameColumn 要）。
 func blameStaleBar(d *docs.Doc) {
 	when(func() bool { return app.BlameStale(d) }, func() {
-		noticeBar(barWarn, iconAlert, i18n.T("改了没保存，blame 的行号可能对不上；保存后重算"), nil)
+		noticeBar(barNote, iconAlert, i18n.T("改了没保存，blame 的行号可能对不上；保存后重算"), nil)
 	})
 }
 
@@ -151,7 +151,7 @@ func blameSeg(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, r blameRow, w f
 		bg = style.Palette.Success.Alpha(0.12)
 	}
 	if r.cur {
-		fg, line = style.Palette.Text, style.Palette.Accent
+		fg, line = style.Palette.Text, accentInk(theme())
 	}
 	seg := wui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(r.y), style.Width(w), style.Height(r.h), style.Background(bg))
 	if r.start > 0 {

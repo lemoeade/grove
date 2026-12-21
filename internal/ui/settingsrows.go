@@ -113,7 +113,7 @@ func treeRows(t settingsTable) []settingRow {
 		}),
 		t.toggle(pageTree, "treeNoCompact", "只有一个子目录、没有文件的目录跟它的子目录显示成一行，如 internal / ui"),
 		t.toggle(pageTree, "treeNoGuides", "每一层缩进画一道细竖线，光标所在的那一层深一点"),
-		t.toggle(pageTree, "treeNoStatusColors", "改了的黄、新的和没跟踪的绿、删了的灰加删除线、冲突的红；关着时只有名字后面的字母带色"),
+		t.toggle(pageTree, "treeNoStatusColors", "改了的蓝、新的和没跟踪的绿、删了的灰加删除线，冲突的名字不变色；关着时只有名字后面的字母带色"),
 		t.choice(pageTree, "treeIconsPlain", "彩色底块是类别色的淡色圆角块上一个同色的图标，目录按名字上色、带用途符号；线形是单色的线框图标。文件树、标签、快速打开、搜索结果都跟着换", iconStyleNames),
 		t.toggle(pageTree, "showIgnored", "被 .gitignore 忽略的文件和目录灰显在文件树里；搜索和快速打开仍不含它们"),
 		t.toggle(pageTree, "showOpenEditors", "文件树上面一段，所有编辑器组的标签各一行；拆分了按组分开。视图菜单里也能开关"),

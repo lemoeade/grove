@@ -89,7 +89,7 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 				return i18n.T("代码操作")
 			}
 			return i18n.T("快速打开或命令")
-		}).Style(s.FontSize(titleFont), s.Grow(1), s.MinWidth(0), s.Height(30)).AutoFocus()
+		}).Style(s.FontSize(titleFont), s.Grow(1), s.MinWidth(0), s.Height(30), s.PlaceholderColor(placeholderInk(theme()))).AutoFocus()
 	})
 	onBeat(func() {
 		if p.TakeSelectAll() { // 改名：旧名字选着，直接打字就换掉
@@ -118,7 +118,7 @@ func paletteHeading(p *app.PaletteState) {
 		wui.Row().Style(s.Padding(4, 10, 0, 10), s.Gap(5), s.Align(s.Baseline), s.MinWidth(0)).Label(label).Children(func() {
 			wui.Text(h.what).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
 			if h.sym != "" {
-				wui.Text(h.sym).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.Accent), oneLine(), s.Shrink(1))
+				wui.Text(h.sym).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(accentInk(theme())), oneLine(), s.Shrink(1))
 			}
 			if h.server != "" {
 				wui.Text("· "+h.server).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
@@ -393,13 +393,13 @@ func actionIcon(group int) *wui.SVG {
 	return iconSparkle
 }
 
-// actionColor 是代码操作分组图标的颜色：快速修复黄（和问题的警告一色，修的多是它）、重构强调色、其他灰。
+// actionColor 是代码操作分组图标的颜色：快速修复是正文色（最常要的）、重构强调色、其他灰。
 func actionColor(t *wui.Theme, group int) s.Color {
 	switch group {
 	case 0:
-		return t.Warning
+		return t.Text
 	case 1:
-		return t.Accent
+		return accentInk(t)
 	}
 	return t.TextMuted
 }

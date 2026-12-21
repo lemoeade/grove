@@ -58,13 +58,13 @@ type probKey struct {
 
 func (r probRow) key() probKey { return probKey{r.q, r.nth} }
 
-// sevIcon 是问题严重程度的图标和颜色：错误红叉、警告黄三角（圆里的感叹号）、提示灰 i。
+// sevIcon 是问题严重程度的图标和颜色：错误红叉、警告灰的感叹号、提示灰 i（黄色只给编辑器里的波浪线）。
 func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, style.Color) {
 	switch s {
 	case text.SeverityError:
 		return iconCircleX, t.Danger
 	case text.SeverityWarning:
-		return iconAlert, t.Warning
+		return iconAlert, t.TextMuted
 	}
 	return iconInfo, t.TextMuted
 }
@@ -143,7 +143,7 @@ func problemRows(set *workspace.Settings, ws *wsView, sel func() *int, actProbs 
 	})
 }
 
-// problemStatus 是状态栏左边的问题计数（有错误或警告才有）：错误时红、只有警告时黄，点开问题面板。
+// problemStatus 是状态栏左边的问题计数（有错误或警告才有）：错误时红、只有警告时灰，点开问题面板。
 func problemStatus(exec func(id string), problemList func() (list []problems.Problem, errs int, warns int)) {
 	type count struct{ errs, warns int }
 	remake(func() count {
@@ -154,7 +154,7 @@ func problemStatus(exec func(id string), problemList func() (list []problems.Pro
 		if n == 0 {
 			return
 		}
-		col := style.Palette.Warning
+		col := style.Palette.TextMuted
 		if c.errs > 0 {
 			col = style.Palette.Danger
 		}

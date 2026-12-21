@@ -180,7 +180,7 @@ func TestLSPStatusItem(t *testing.T) {
 	}
 }
 
-// 一个 Python 文件交给 ty 和 ruff：状态栏那一项写 "ty, ruff"，无障碍标签两段各带状态；有一个出错就带琥珀色的点；
+// 一个 Python 文件交给 ty 和 ruff：状态栏那一项写 "ty, ruff"，无障碍标签两段各带状态；有一个出错就带红点；
 // 点开的重启、停止对两个一起，日志、设置照旧。
 func TestLSPStatusTwoServers(t *testing.T) {
 	alpha, _, _, ws := testutil.ThreeRepos(t)
@@ -242,7 +242,7 @@ func TestLSPStatusTwoServers(t *testing.T) {
 	}
 }
 
-// 找不到命令：字是"gopls 未找到"、标签是"未找到"；起不来（不回 initialize）：先转圈"正在启动"，超时后是"出错"带琥珀色的点。
+// 找不到命令：字是"gopls 未找到"、标签是"未找到"；起不来（不回 initialize）：先转圈"正在启动"，超时后是"出错"带红点。
 func TestLSPStatusStates(t *testing.T) {
 	setup := func(t *testing.T, cfg lsptest.Config, names ...string) (*app.App, *uitest.Tester, func(string, func() bool)) {
 		alpha, _, _, ws := testutil.ThreeRepos(t)

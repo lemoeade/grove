@@ -24,6 +24,7 @@ func TestApplyAccent(t *testing.T) {
 	defer vsLook.Store(true)
 	base := func(dark bool) wui.Theme {
 		th := wui.Theme{Dark: dark, Accent: style.Hex("#0a84ff"), AccentText: style.Hex("#ffffff"), Focus: style.Hex("#0a84ff").Alpha(0.55)}
+		applyTones(&th) // 绿和红不管哪种风格、哪个强调色都换
 		return th
 	}
 	for _, v := range []string{"system", "nope"} {

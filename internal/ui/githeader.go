@@ -39,7 +39,7 @@ func (p *gitPanel) headOf(r *app.Repo) headState {
 }
 
 // repoHeader 是一个仓库段的段头（el 是列表的那一行）：箭头、仓库名、分支和领先 / 落后、（收起时）贮藏条数，右边是收起时的改动数
-// （展开时下面的分组标题上就有，不写两遍；干净的是一个勾）、拉取和推送，在读状态或跑 git 操作时转圈。
+// （展开时下面的分组标题上就有，不写两遍；干净的什么都不画）、拉取和推送，在读状态或跑 git 操作时转圈。
 // 暂存的按钮在分组标题上。点它展开 / 收起并切成当前仓库，右键是仓库菜单。它会贴在列表顶上，要有底色。
 func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 	t := theme()
@@ -65,7 +65,6 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 			wui.Box().Style(s.Width(16), s.NoShrink(true))
 		}, func() {
 			chevron(iconRow, func() bool { return p.git.GitOpen(r) }, r.Name, s.TextColor(t.TextMuted), func() { p.git.ToggleGitRepo(r) })
-			repoDot(p.wsp, r, nil)
 		})
 		wui.Text(r.Name).Style(s.FontSize(sideFont()), s.FontWeight(600), oneLine(), s.Shrink(1), s.TextColor(func() s.Color {
 			switch h := h.Get(); {
@@ -80,7 +79,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		wui.Show(func() bool { return h.Get().linked }, func() { linkedTag(r, nil) })
 		wui.DynamicOn(func() git.Ongoing { return h.Get().ongoing }, func(op git.Ongoing) {
 			if op != git.NoOp {
-				pill(op.Badge(), t.Warning, nil).Tooltip(i18n.Tf("正在%s：看下面的横幅", op.String()))
+				waitBlock(op.Badge()).Tooltip(i18n.Tf("正在%s：看下面的横幅", op.String()))
 			}
 		})
 		headCount(iconArchive, "%s 条贮藏", func() int { return h.Get().stashes })
@@ -122,14 +121,14 @@ func headCount(ic *wui.SVG, tip string, n func() int) {
 	})
 }
 
-// headStatus 是段头右边的一小块：在读的转圈、出错的"!"、干净的勾、收着时的改动数（一个数，各组几条写在悬停提示里，
-// 有冲突时是红的）。
+// headStatus 是段头右边的一小块：在读的转圈、出错的"!"、收着时有几个冲突（琥珀的实心块）和改动数（一个灰的数，各组几条写在
+// 悬停提示里）。干净的什么都不画。
 func headStatus(r *app.Repo, open func() bool) {
 	type status struct {
-		reading, plain, clean, conflict bool
-		err                             string
-		n                               int
-		sum                             string
+		reading, plain bool
+		err            string
+		n, conflicts   int
+		sum            string
 	}
 	t := theme()
 	remake(func() status {
@@ -142,10 +141,8 @@ func headStatus(r *app.Repo, open func() bool) {
 			return status{}
 		case r.Plain:
 			return status{plain: true}
-		case st.Count == 0:
-			return status{clean: true}
 		case !open():
-			return status{n: st.Count, conflict: st.Conflicts > 0, sum: changeSummary(st)}
+			return status{n: st.Count, conflicts: st.Conflicts, sum: changeSummary(st)}
 		}
 		return status{}
 	}, func(st status) {
@@ -156,15 +153,11 @@ func headStatus(r *app.Repo, open func() bool) {
 			pill("!", t.Danger, nil).Tooltip(st.err)
 		case st.plain:
 			wui.Text(i18n.T("不是 Git 仓库")).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true))
-		case st.clean: // 一个绿色圈中勾，不写字
-			wui.Icon(iconCheck).Style(s.FontSize(iconTool), s.TextColor(t.Success), s.NoShrink(true)).
-				Label(i18n.T("工作区干净")).Tooltip(i18n.T("工作区干净"))
 		case st.n > 0:
-			color := kindColor(t, git.Unstaged)
-			if st.conflict {
-				color = kindColor(t, git.Conflict)
+			if st.conflicts > 0 {
+				waitBlock(i18n.Tn("%d 个冲突", st.conflicts)).Tooltip(st.sum)
 			}
-			pill(strconv.Itoa(st.n), color, nil).Tooltip(st.sum).Label(st.sum)
+			pill(strconv.Itoa(st.n), t.TextMuted, nil).Tooltip(st.sum).Label(st.sum)
 		}
 	})
 }
@@ -223,9 +216,9 @@ func (p *gitPanel) ongoingRow(r *app.Repo) {
 	t := theme()
 	const indent = iconRow + 6
 	sub := s.Of(s.FontSize(noteFont), s.TextColor(t.TextMuted))
-	wui.Column().Style(barLook(barWarn, false), s.PaddingY(6), s.Gap(4), s.Align(s.Stretch), s.BorderWidth(1, 0, 1, 0)).Children(func() {
+	wui.Column().Style(barLook(barWait, false), s.PaddingY(6), s.Gap(4), s.Align(s.Stretch), s.BorderWidth(1, 0, 1, 0)).Children(func() {
 		wui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(t.Warning))
+			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barWait.ink(t)))
 			wui.Text(read(func() string { return app.OngoingTitle(r) })).Style(s.FontSize(sideFont()), s.FontWeight(600), oneLine(), s.Grow(1))
 		})
 		wui.Row().Style(s.Gap(6), s.Wrap(true), s.Padding(0, 0, 0, indent)).Children(func() {

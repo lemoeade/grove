@@ -259,7 +259,7 @@ func (p *gitPanel) gitRow(row wui.ListRow, cr app.ChangeRow) {
 		case app.RowCommit:
 			p.commitRow(r)
 		case app.RowStashes:
-			p.groupHeader(row.Element(), cr, func() int { return len(r.Extra.Stashes) }, nil, nil) // 贮藏的组头没有自己的动作
+			p.groupHeader(row.Element(), cr, func() int { return len(r.Extra.Stashes) }, nil) // 贮藏的组头没有自己的动作
 		case app.RowStash:
 			p.stashRow(row, r, cr.Stash)
 		case app.RowStashFile:
@@ -280,20 +280,7 @@ func (p *gitPanel) gitRow(row wui.ListRow, cr app.ChangeRow) {
 	})
 }
 
-// kindColor 是一组变更的颜色：段头的计数、分组标题前的点用同一个。
-func kindColor(t *wui.Theme, k git.Kind) s.Color {
-	switch k {
-	case git.Conflict:
-		return t.Danger
-	case git.Staged:
-		return t.Success
-	case git.Unstaged:
-		return t.Warning
-	}
-	return t.TextMuted
-}
-
-// groupRow 是段里的分组标题：箭头、组名、条数（冲突组前面有个红点），点标题收起 / 展开这一组。
+// groupRow 是段里的分组标题：箭头、组名、条数，点标题收起 / 展开这一组。
 // 暂存、取消暂存、丢弃是这一组的动作：指针在这一行上才出来，右键也有；中止合并一直在。
 func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 	r, kind := cr.Repo, cr.Change.Kind
@@ -301,8 +288,6 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 	switch kind {
 	case git.Conflict:
 		p.groupHeader(el, cr, func() int { return r.Status.Conflicts }, func() {
-			wui.Box().Style(s.Width(6), s.Height(6), s.Radius(pillRadius), s.Background(kindColor(theme(), kind)), s.NoShrink(true))
-		}, func() {
 			remake(func() git.Ongoing { return r.Extra.Ongoing }, func(op git.Ongoing) {
 				if op != git.NoOp {
 					rowButton(iconCircleX, op.AbortLabel(), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")),
@@ -313,14 +298,14 @@ func (p *gitPanel) groupRow(row wui.ListRow, cr app.ChangeRow) {
 		return
 	case git.Staged:
 		hot := rowHot(p.lk, row)
-		p.groupHeader(el, cr, func() int { return r.Status.Staged }, nil, func() {
+		p.groupHeader(el, cr, func() int { return r.Status.Staged }, func() {
 			wui.Show(hot, func() {
 				rowButton(iconMinus, i18n.T("全部取消暂存"), i18n.T("全部取消暂存（git reset）"), func() { p.ops.UnstageAll(r) })
 			})
 		})
 	default: // 这一组含未跟踪的文件
 		hot := rowHot(p.lk, row)
-		p.groupHeader(el, cr, func() int { return r.Status.Unstaged + r.Status.Untracked }, nil, func() {
+		p.groupHeader(el, cr, func() int { return r.Status.Unstaged + r.Status.Untracked }, func() {
 			wui.Show(hot, func() {
 				when(func() bool { return r.Status.Unstaged > 0 }, func() { // 全是未跟踪的时没有可丢弃的（git restore . 不动未跟踪的）
 					rowButton(iconUndo, i18n.T("丢弃所有未暂存的改动…"), i18n.T("丢弃所有未暂存的改动…（git restore .，未跟踪的文件不动，会先问）"), func() { p.ops.DiscardAll(r) })
@@ -343,21 +328,18 @@ func (p *gitPanel) groupMenu(m menu, r *app.Repo, kind git.Kind) {
 }
 
 // groupHeader 是分组标题的一行：箭头、mark（颜色点，没有就是空的）、组名、条数，actions 画在右边。点整行收起 / 展开。
-func (p *gitPanel) groupHeader(el wui.Element, cr app.ChangeRow, count func() int, mark, actions func()) {
+func (p *gitPanel) groupHeader(el wui.Element, cr app.ChangeRow, count func() int, actions func()) {
 	r := cr.Repo
-	foldHeader(el, cr.Title, count, func() bool { return app.PanelOf(r).GroupOpen(cr.Group) }, func() { p.git.ToggleGitGroup(r, cr.Group) }, mark, actions)
+	foldHeader(el, cr.Title, count, func() bool { return app.PanelOf(r).GroupOpen(cr.Group) }, func() { p.git.ToggleGitGroup(r, cr.Group) }, actions)
 }
 
-// foldHeader 是能收起的标题行（分组标题、工作树块头，高 sideHeadH）：箭头、mark、标题、条数，actions 画在右边（mark、actions 可以没有）。
+// foldHeader 是能收起的标题行（分组标题、工作树块头，高 sideHeadH）：箭头、标题、条数，actions 画在右边（可以没有）。
 // 点整行（列表的行 el）收起 / 展开。
-func foldHeader(el wui.Element, title string, count func() int, open func() bool, toggle, mark, actions func()) {
+func foldHeader(el wui.Element, title string, count func() int, open func() bool, toggle, actions func()) {
 	muted := s.Palette.TextMuted
 	el.OnClick(toggle)
 	wui.Row().Style(s.Height(sideHeadH()), s.Padding(0, 4, 0, 14), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
 		chevron(iconRow, open, title, s.TextColor(muted.Alpha(0.8)), toggle)
-		if mark != nil {
-			mark()
-		}
 		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true))
 		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(noteFont), s.TextColor(muted.Alpha(0.7)), oneLine(), s.Shrink(1))
 		wui.Spacer()

@@ -93,6 +93,6 @@ func dropMark(at *wui.Signal[dropAt]) {
 		case dropRight:
 			side = s.Right(0)
 		}
-		wui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(pillRadius), s.Background(s.Palette.Accent), side)
+		wui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(pillRadius), s.Background(accentInk(theme())), side)
 	})
 }

@@ -268,7 +268,7 @@ func filterToggle(on *wui.Signal[bool], label, tip string, fn func()) wui.Elemen
 	b := wui.ToggleBase(on).Label(label).Style(style.Width(smallToolSize), style.Height(smallToolSize), style.Align(style.Center), style.Justify(style.Center),
 		style.Radius(ctlRadius), style.NoShrink(true), style.Cursor(style.CursorPointer), style.TextColor(t.TextMuted),
 		style.Hover(style.Background(toolFill(t, 0.06)), style.TextColor(t.Text)), style.Pressed(style.Background(toolFill(t, 0.12)), style.TextColor(t.Text)),
-		style.Checked(style.Background(t.Accent.Alpha(0.14)), style.TextColor(t.Accent)))
+		style.Checked(style.Background(accentInk(t).Alpha(0.14)), style.TextColor(accentInk(t))))
 	tooltip(b, tip)
 	return b.Children(fn)
 }
@@ -409,7 +409,7 @@ func focusBar() {
 		return
 	}
 	wui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(cardRadius), style.Right(cardRadius), style.Height(2), style.Radius(pillRadius),
-		style.Background(theme().Accent.Alpha(0.8)))
+		style.Background(accentInk(theme()).Alpha(0.8)))
 }
 
 // panelTabText 是卡片头标签里的标题：noteFont / 500、单行，长了省略（最多 panelTabMaxW 宽）。
@@ -579,7 +579,7 @@ func cardHeader() wui.Element {
 
 // gapLine 给缝（卡片之间、分屏格之间）b 放上悬停或拖着时正中那条 2 pt、强调色 60% 的线；平时看不见。
 func gapLine(b wui.Element, vertical bool) {
-	line := theme().Accent.Alpha(0.6)
+	line := accentInk(theme()).Alpha(0.6)
 	b.Group().Children(func() {
 		el := wui.Box().Style(style.GroupHover(style.Background(line)), style.GroupPressed(style.Background(line)))
 		if vertical {
@@ -617,16 +617,17 @@ func chip(ic *wui.SVG, text string, fg, bg style.Color) wui.Element {
 	})
 }
 
+// codeColor 是 git 状态字母 code 的颜色（tones.go）。
 func codeColor(t *wui.Theme, code byte) style.Color {
 	switch code {
 	case 'A', '?':
 		return t.Success
-	case 'M':
-		return t.Warning
-	case 'D', 'U':
+	case 'M', 'R', 'C':
+		return modifiedColor(t)
+	case 'D':
 		return t.Danger
-	case 'R', 'C':
-		return t.Accent
+	case 'U': // 冲突在等你解决：字母是琥珀的实心块（codeLetter），名字就是正文色
+		return t.Text
 	}
 	return t.TextMuted
 }

@@ -241,7 +241,7 @@ func (w *edWire) style() func() ged.Style {
 	state := read(w.state)
 	font := read(w.md.EditorFont)
 	base := wui.NewMemoFunc(func() ged.Style { return w.baseStyle(font.Get()) }, func(_, _ ged.Style) bool { return false })
-	marks := searchLineMarks(d, style.Palette.Warning.Alpha(0.3))
+	marks := searchLineMarks(d, hitFill(theme()))
 	t := theme()
 	var changes memo1[*text.DiffHunk, []ged.Change]
 	type diagKey struct {

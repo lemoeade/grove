@@ -51,9 +51,8 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 			title.Children(func() {
 				p.graph(k, graphSelf, on)
 				left := p.left
-				if p.all { // 圆点在第一行的高度里居中，开着收着都一样
-					wui.Row().Style(style.Height(histRowH()), style.PaddingLeft(allDotLeft), style.Align(style.Center), style.NoShrink(true)).Children(func() { repoDot(p.wsp, k.repo, on) })
-					left = func() float32 { return allDotGap }
+				if p.all {
+					left = func() float32 { return allLeft }
 				}
 				wui.Show(open, func() { commitTitle(cm.Subject, left) }, func() { p.commitLine(k, cm, left, hover, on) })
 			})
@@ -81,7 +80,7 @@ func commitTitle(subject string, left func() float32) {
 func (p *histPage) tight() bool { return p.width.Get() < histRoomy }
 
 // commitLine 是收起的提交那一行：标题（合并提交次要色），右边依次是分支 / 标签、没推送的箭头、
-// （所有仓库时仓库名，和上一行不是一个仓库才写）、时间（悬停时换成短哈希）。agent 写在展开的卡片里。
+// （所有仓库时仓库名）、时间（悬停时换成短哈希）。agent 写在展开的卡片里。
 // 标题至少占右栏宽的 histSubjectMin：放不下时先截分支胶囊的名字，不让一个长分支名把标题挤成"docs: 同步…"；
 // 名字截到 histChipName 还放不下就少画一个胶囊（refMarks.fit），最后才轮到标题让。
 func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hover *wui.Signal[bool], on func() bool) {
@@ -100,8 +99,7 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 		commitRefs(marks, on)
 		p.unpushedMark(k, on)
 		if p.all {
-			turn := read(func() bool { at, _ := p.at(k); return at.turn })
-			wui.Show(turn, func() { repoChip(p.wsp, k.repo, on) })
+			repoLabel(k.repo, on)
 		}
 		wui.Row().Style(style.MinWidth(histTimeMin), style.Justify(style.End), style.NoShrink(true)).Children(func() {
 			wui.Text(func() string {
@@ -119,10 +117,10 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 	})
 }
 
-// titleX 是提交的标题离面板左边多远：前面是图格，"所有仓库"里是仓库的圆点。
+// titleX 是提交的标题离面板左边多远：前面是图格，"所有仓库"里没有。
 func (p *histPage) titleX() float32 {
 	if p.all {
-		return allTitleLeft
+		return allLeft
 	}
 	g := p.geo.Get()
 	return g.w + g.left
@@ -137,9 +135,7 @@ func (p *histPage) lineTail(k histKey, cm git.Commit) float32 {
 		w += iconInline + gap
 	}
 	if p.all {
-		if at, _ := p.at(k); at.turn {
-			w += min(repoChipMax, chipText(k.repo.Name)+2*chipPad) + gap
-		}
+		w += min(repoLabelMax, wui.ShapeText(k.repo.Name, style.FontSize(noteFont), 0).Width) + gap
 	}
 	return w
 }
@@ -152,8 +148,7 @@ func chipText(s string) float32 {
 // unpushedMark 是没推送的提交的箭头。
 func (p *histPage) unpushedMark(k histKey, on func() bool) {
 	when(func() bool { return p.hist.Unpushed(k.repo, k.hash) }, func() {
-		t := theme()
-		wui.Icon(iconArrowUp).Style(style.FontSize(iconInline), onColor(on, t.Warning, t.AccentText.Alpha(0.75)), style.NoShrink(true)).Label(i18n.T("未推送")).Tooltip(i18n.T("还没推送到任何远程分支"))
+		wui.Icon(iconArrowUp).Style(style.FontSize(iconInline), mutedText(on), style.NoShrink(true)).Label(i18n.T("未推送")).Tooltip(i18n.T("还没推送到任何远程分支"))
 	})
 }
 
@@ -323,7 +318,8 @@ func refChip(m refMark, lane int, tight bool, on func() bool) {
 	t := theme()
 	bg, fg, icon := quietFill(t), t.TextMuted, t.TextMuted
 	if m.head {
-		bg, fg, icon = t.Accent.Alpha(0.12), t.Accent, t.Accent
+		ink := accentInk(t)
+		bg, fg, icon = ink.Alpha(0.12), ink, ink
 	}
 	if lane > 0 {
 		icon = laneColors(t).of(t, lane, false)
@@ -548,7 +544,7 @@ func (p *histPage) commitBody(k histKey, items []string) {
 					p.hist.ToggleCommitBody(k.repo, app.HistOf(k.repo).Commits[ci])
 				}
 			}).Children(func() {
-				wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.TextColor(style.Palette.Accent), style.SingleLine(true))
+				wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.TextColor(accentInk(theme())), style.SingleLine(true))
 			})
 		})
 	})

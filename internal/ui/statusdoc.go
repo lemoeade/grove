@@ -43,7 +43,7 @@ type docItems struct {
 	state      docState
 }
 
-// docState 是最右边那条状态；warn 为加粗的警告色（没保存）。
+// docState 是最右边那条状态；warn 为加粗的正文色（没保存）。
 type docState struct {
 	text, tip string
 	warn      bool
@@ -178,13 +178,13 @@ func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app
 	item(func(it docItems) string { return it.snippet }, strong, func(x wui.Element) {
 		x.Tooltip(i18n.T("在片段的跳位之间：Tab 下一个，⇧Tab 上一个，Esc 结束"))
 	})
-	item(func(it docItems) string { return it.conflicts }, style.Of(strong, style.TextColor(t.Danger)), func(x wui.Element) {
+	item(func(it docItems) string { return it.conflicts }, style.Of(strong, style.TextColor(t.Text)), func(x wui.Element) {
 		x.Label(i18n.T("下一处冲突")).Tooltip(app.Tip(i18n.T("下一处冲突"), "merge.next")).OnClick(func() { actOps.GoToConflict(cur(), 1) })
 	})
 	item(func(it docItems) string { return it.extra }, muted, nil)
 	item(func(it docItems) string { return it.state.text }, style.Dynamic(func() style.Attr {
 		if it.Get().state.warn {
-			return style.Of(strong, style.TextColor(t.Warning))
+			return style.Of(strong, style.TextColor(t.Text))
 		}
 		return muted
 	}), func(x wui.Element) { x.Tooltip(func() string { return it.Get().state.tip }) })

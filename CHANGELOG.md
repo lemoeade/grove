@@ -4,6 +4,18 @@ What changed in each version, newest first.
 
 ## Unreleased
 
+- Colors now say two things only: how the code changed, and what is waiting for you.
+  - Amber is kept for "waiting for you": an agent that asks, a merge or rebase that stopped, conflicts, a file changed on
+    disk. It is always a block with words in it ("Needs you", "merging", "2 conflicts"), never a small dot. Terminal tabs
+    and worktrees write "Needs you" and "Running" where they had a dot and a ring.
+  - Modified is blue instead of yellow, in the file tree, the Git panel and history; added is green, deleted and errors are
+    red. Counts, "Ready to merge" and the like are gray.
+  - Clean repositories no longer get a green check, and the colored dots that stood for repositories are gone: "All
+    repositories" in history writes the repository's name on every commit.
+  - The selected row looks the same in every list, and a bar on its left shows which list has the keyboard (VS Code style;
+    the Grove style already had one).
+  - In the dark theme the current branch, switched-on filters and other text in the accent color are readable with the
+    default Black accent, and so are placeholders in input fields. Terminals have the same background as the editor.
 - Git commands from the menu bar, a shortcut or the Command Palette, and the branch and Push / Pull buttons in the title
   bar, act on the repository of the tab you're looking at, however you got to it (⌘P, a search result, switching tabs).
   They used to stay on the repository last clicked in the sidebar, so ⌥⌘P with a file of one repository open could push
@@ -50,7 +62,7 @@ What changed in each version, newest first.
   has changed since, or committing when there is nothing to commit, shows a short message instead of an error dialog.
 - One set of controls everywhere: text buttons, inputs and dropdowns in dialogs, Settings and banners have one look and
   height, and inputs show their border without focus too. Banners above a tab use three colors: gray for notes, amber for
-  warnings, red for errors and conflicts.
+  what needs you (conflicts, a file changed on disk), red for errors.
 - Rows line up across the sidebar: files in the Git panel, stashes, Open Editors and search results are as high as in the
   file tree, repositories start at the same position in the file tree and the Git panel, and Open Editors and expanded
   worktrees use the same selection as the lists. Text sizes come from five steps instead of thirteen, so some labels are
@@ -209,7 +221,7 @@ What changed in each version, newest first.
 - Coding agents and worktrees:
   - Terminal tabs mark an agent as waiting for you after it worked for a while and stopped, not only when it rang the
     bell (Claude Code doesn't ring it in Grove by default), and switching apps with the keyboard no longer clears the
-    dot. When the window isn't in front, Grove sends a macOS notification naming the agent, repository / worktree and
+    mark. When the window isn't in front, Grove sends a macOS notification naming the agent, repository / worktree and
     task; clicking jumps to that terminal (toggle under Settings → Terminal).
   - Reviewing a worktree includes uncommitted changes alongside the branch's commits (marked with a dot), diffs against
     the working tree, and follows along as the agent keeps editing. The "Needs you" bar also lists worktrees where an
@@ -282,7 +294,7 @@ What changed in each version, newest first.
     opening named pipes reports they aren't regular files; ⇧⌘T, case-variant / symlink links, nested repos and cross-window
     tabs follow renames and moves; files outside workspace repos reload or flag conflicts on external changes; decomposed
     accents stay visible; symlinked repos aren't listed twice; Compare decodes UTF-16 as text; launching Grove raises the
-    last used window; symlinked `state.json` stays a symlink; repo dots keep their colors after reordering or removal;
+    last used window; symlinked `state.json` stays a symlink;
     changing line endings during a reload is kept; deleting a local-history entry no longer closes another file's tab;
     and "Interactive Rebase from Here…" explains in a tooltip why it is disabled.
   - Markdown preview: fixed reference links inside `<div align>`, `<details>`, tables with images and large files;

@@ -124,7 +124,7 @@ func rebaseRow(actOps app.OpsMod, p *docs.RebasePlan, hash string, locked *wui.M
 				return s.Attr{}
 			}))
 			if pushed {
-				pill(i18n.T("已推送"), theme().Warning, on).Tooltip(i18n.T("已经推送到远程：改写以后要强制推送"))
+				pill(i18n.T("已推送"), theme().TextMuted, on).Tooltip(i18n.T("已经推送到远程：改写以后要强制推送"))
 			}
 			wui.Text(cm.Author).Style(small, s.Ellipsis("…"), s.MaxWidth(120))
 			wui.Text(read(func() string { return agoNow(cm.Date) })).Style(small, s.NoShrink(true)).Tooltip(cm.Date.Local().Format("2006-01-02 15:04"))
@@ -215,7 +215,7 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, p *docs.RebasePl
 		}
 		tone := barNote
 		if n.warn {
-			tone = barWarn
+			tone = barWait
 		}
 		noticeBar(tone, iconRebase, n.text, nil)
 	})
@@ -232,7 +232,7 @@ func rebaseFooter(actEd app.EdMod, actOps app.OpsMod, d *docs.Doc, p *docs.Rebas
 					Style(s.FontSize(noteFont), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true))
 				pushed, color := app.RebasePushed(p), t.TextMuted
 				if pushed > 0 {
-					color = t.Warning
+					color = t.Text
 				}
 				wui.Text(i18n.Tf("%d 个已推送，完成后要强制推送（Git 菜单 → 强制推送）", pushed)).Style(line, s.TextColor(color))
 			})
@@ -250,7 +250,7 @@ func rebaseFooter(actEd app.EdMod, actOps app.OpsMod, d *docs.Doc, p *docs.Rebas
 			return ""
 		}
 		when(func() bool { return !p.Stopped }, func() {
-			iconAction(iconPlay, i18n.T("开始变基"), i18n.T("先问一次，再跑 git rebase -i --autostash"), func() string { return app.RebaseProblem(p) }, t.Accent,
+			iconAction(iconPlay, i18n.T("开始变基"), i18n.T("先问一次，再跑 git rebase -i --autostash"), func() string { return app.RebaseProblem(p) }, accentInk(t),
 				func() { actOps.StartRebase(d) })
 			iconAction(iconUndo, i18n.T("重置"), i18n.T("换回全是 pick、原来的顺序"), func() string {
 				if why := busy(); why != "" || p.Changed() {

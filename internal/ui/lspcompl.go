@@ -106,7 +106,7 @@ func (p *edPopups) buildDoc(in langclient.CompletionInfo) {
 			wui.Text(in.Detail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.NoShrink(true), s.MinWidth(0))
 		}
 		if in.Deprecated {
-			wui.Text(i18n.T("已弃用")).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Warning), s.SingleLine(true), s.NoShrink(true))
+			wui.Text(i18n.T("已弃用")).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 		}
 		if in.Doc != "" {
 			wui.Text(in.Doc).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.NoShrink(true), s.MinWidth(0))

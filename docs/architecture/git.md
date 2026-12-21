@@ -50,7 +50,8 @@ Each repository is a section; from top to bottom:
 6. The stash group header (only when "Show stashes in the Git panel" is on in Settings; collapsed by default)
 
 The stash and worktree group headers show their name and count just like the Staged / Changes groups (`foldHeader`'s
-`iconOnly` is false for all of them). A repository whose working tree is clean has no note row; its header shows a green check.
+`iconOnly` is false for all of them). A repository whose working tree is clean has no note row and nothing
+on its header: no check, no count.
 
 Section folding is `PanelOf(r).Fold`:
 
@@ -116,10 +117,11 @@ list has the keyboard, `rowHot`); right-click (`groupMenu`) offers the same acti
 
 #### Section header
 
-The section header (`ui/githeader.go`), left to right: the fold arrow, the repository dot (`repoDot`), the
-repository name, the branch button, the linked-worktree marker, and the pill for an operation in progress; when collapsed,
+The section header (`ui/githeader.go`), left to right: the fold arrow, the repository name, the
+branch button, the linked-worktree marker, and an amber block for an operation in progress (`waitBlock`); when collapsed,
 also the stash count / worktree count. On the right, depending on the situation: the queue button / a reading spinner /
-a ! for a read failure / "Not a Git repository" / a check when clean / the change count, then the ↓↑ counts, and finally
+a ! for a read failure / "Not a Git repository" / the change count, with an amber "N conflicts" block before it when
+collapsed (a clean repository shows nothing), then the ↓↑ counts, and finally
 this repository's pull / push buttons (`syncButton`).
 
 The reading spinner (here, in the panel header and Repositories header in place of the refresh button, and the status
@@ -214,11 +216,9 @@ drawn by `histPage.allRepos` in `ui/histall.go`).
   `LoadMoreAllHistory`, which loads another page for the repositories that are behind.
 - At the top are the "Uncommitted changes" rows of repositories with changes, one row per repository.
 - The selection is `Workspace.Hist.AllSel`.
-- The All Repositories page draws no commit graph: each row has a repository dot on the left, and the repository name at
-  the end of the row is a pill with a faint background of the same color (`repoChip`).
-
-Repository colors (`repoColor`, cycling through six muted colors in workspace order) are also used for the dots
-(`repoDot`) on repository rows in the file tree and Git panel, on terminal tabs, and on the start page.
+- The All Repositories page draws no commit graph: every commit row writes its repository's name in gray before the
+  time (`repoLabel`, cut at `repoLabelMax`). Repositories have no colors: wherever one has to be told from another, its
+  name is written out.
 
 ## Reads and refresh
 
@@ -609,8 +609,8 @@ to the next page. When viewing all branches, `Reserve` pins HEAD to lane 0. The 
 - Lines are 1.5 wide; lines that change lanes follow `graphBend` (vertical, rounded corner, horizontal, rounded corner,
   vertical). Nodes have no background-colored outline (no white halo on hovered or selected rows).
 - With a single lane (`GraphW <= 1`) it goes thin: a faint gray thin line and small dots, with gaps in the line before and
-  after each node (`nodeGap`); HEAD is a thin ring in the accent color.
-- The "Uncommitted changes" row is an orange dashed ring, connected to HEAD's lane by an orange dashed line (`dirtyLine`).
+  after each node (`nodeGap`); HEAD is a thin ring in the accent color (`accentInk`).
+- The "Uncommitted changes" row is a gray dashed ring, connected to HEAD's lane by a gray dashed line (`dirtyLine`).
 - When the list is filtered (search terms, agent commits only, file history), no lanes are computed and only dots are
   drawn (`HistDots`, `dotCell` / `dotPassCell`); adjacent dots are connected by a line segment only if they are parent
   and child.
@@ -645,6 +645,8 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   have looked at its terminal it usually counts as waiting for you, which comes first ([terminal.md](terminal.md#agent-status)). Only
   linked worktrees get it: the main worktree's changes are already listed right above. Uncommitted changes without an agent
   stay "has changes", since they are most likely your own work in progress, and don't count as needing you.
+- A row says its state in words on the right (`wtWord`): "Needs you" as an amber block, "Running", "To review" and "Ready
+  to merge" in gray, nothing for the others. The mark on the left (`wtMark`) is always gray.
 - `SortWts` sorts by it (the main worktree first), and `WtGroupTop` is the level shown on the collapsed group header.
 - "Merged" means 0 ahead and at least 1 behind (the branch is already in the mainline); a worktree whose folder is gone
   (prunable) also counts. A freshly created worktree that is 0 ahead and 0 behind doesn't count as merged.
@@ -656,7 +658,7 @@ to review → ready to merge → has changes → idle → no agent → merged (l
 - Whether state is computed and folders are watched is separate: `wtTracked(r, settings)` = `Panel.WtOpen` or
   `Panel.wtAuto` (some worktree is waiting for you / running / to review / ready to merge, checked on every beat by
   `SyncWtAuto` while the Git panel is shown; also an idle agent in a repository with no `WtInfo` yet, whose changes have
-  to be counted once to know), so even when collapsed, the "Needs you" bar and the group header's symbol stay current.
+  to be counted once to know), so even when collapsed, the "Needs you" bar and the group header's state word stay current.
   When it stops being tracked (or the repository has no worktrees left) while a `WtInfo` round is running, that round is
   cancelled and `Wt.Loading` is cleared with it, so the header doesn't keep spinning.
 - Only one worktree is expanded at a time (`GitPanel.WtExp`, not saved). Selecting a worktree row expands it; clicking
@@ -677,7 +679,8 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   `syncWtExpand` (called from `setWorktrees`) reads its summary and files again; the old file rows stay listed until the new
   ones arrive.
 - "Merge into main" goes through `OpsMod.Merge` after an `Ask`; the reason it's grayed out is `MergeWorktreeWhy`.
-- The "Needs you" bar is `NeedsYou` (waiting-for-you first, then to-review, then ready-to-merge; the last two are only recognized for
+- The "Needs you" bar names the first two worktrees with their state and then "+N"; it is amber only when something is waiting
+  for you, gray when there are only worktrees to review or merge. It is `NeedsYou` (waiting-for-you first, then to-review, then ready-to-merge; the last two are only recognized for
   groups whose `WtInfo` has been computed); previous / next are `StepNeedsYou` → `GoToWorktree`.
 
 ### Operations

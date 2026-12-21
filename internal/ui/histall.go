@@ -11,13 +11,10 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 这个文件是右栏历史的"所有仓库"视图：有改动的仓库各一行，再是各仓库的提交按时间合并。没有提交图，每行左边一个仓库圆点。
+// 这个文件是右栏历史的"所有仓库"视图：有改动的仓库各一行，再是各仓库的提交按时间合并。没有提交图，每行右边写仓库的全名。
 
-const (
-	allDotLeft   = 8                                 // 圆点离行左边多远
-	allDotGap    = 6                                 // 标题离圆点多远
-	allTitleLeft = allDotLeft + histDotD + allDotGap // 标题离行左边多远：卡片、文件行和它对齐
-)
+// allLeft 是标题离行左边多远：仓库名、卡片、文件行和它对齐。
+const allLeft = 8
 
 // allRepos 是"所有仓库"视图。
 func (p histPage) allRepos() {
@@ -80,7 +77,6 @@ func (p histPage) allRepos() {
 // allRows 是"所有仓库"的行换成按 histKey 认的。
 func allRows(rows []app.AllHistRow) *histRows {
 	out := &histRows{keys: make([]histKey, len(rows)), at: make([]histAt, len(rows))}
-	var prev *app.Repo // 上一个提交的仓库
 	for i, row := range rows {
 		k, at := histKey{repo: row.Repo, path: row.Title}, histAt{ci: row.CI, file: row.File}
 		switch row.Kind {
@@ -94,7 +90,6 @@ func allRows(rows []app.AllHistRow) *histRows {
 			k.kind, k.hash, k.path = rowFile, row.Commit().Hash, app.HistOf(row.Repo).FileAt(row.CI, row.File).Path
 		case app.AllCommit:
 			k.kind, k.hash = rowCommit, row.Commit().Hash
-			at.turn, prev = row.Repo != prev, row.Repo
 		}
 		out.keys[i], out.at[i] = k, at
 	}
@@ -115,36 +110,27 @@ func allHead(title string) {
 	})
 }
 
-// repoRow 是有改动的一个仓库：圆点、名字、改动数。
+// repoRow 是有改动的一个仓库：名字、改动数。
 func (p *histPage) repoRow(k histKey, on func() bool) {
 	r := k.repo
-	el := wui.Row().Style(style.Height(histRowH()), style.PaddingRight(8), style.PaddingLeft(allDotLeft), style.Gap(allDotGap), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
+	el := wui.Row().Style(style.Height(histRowH()), style.PaddingRight(8), style.PaddingLeft(allLeft), style.Gap(6), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
 	ctxMenu(el, func(mn menu) {
 		p.menus.repoMenu(mn, r, false)
 	})
 	el.Children(func() {
-		repoDot(p.wsp, r, on)
 		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(bodyFont), oneLine(), style.Grow(1)).Tooltip(read(func() string { return changeSummary(r.Status) }))
-		pill(read(func() string { return strconv.Itoa(r.Status.Count) }), theme().Warning, on)
+		pill(read(func() string { return strconv.Itoa(r.Status.Count) }), theme().TextMuted, on)
 	})
 }
 
 // 历史一行右边的胶囊：两头的留白、图标和字之间的缝；仓库名的最宽多少。
 const (
-	chipPad     = 6
-	chipGap     = 3
-	repoChipMax = 96
+	chipPad      = 6
+	chipGap      = 3
+	repoLabelMax = 96
 )
 
-// repoChip 是一行右边写着仓库名的胶囊：仓库颜色（和左边的圆点、文件树里的一样）的淡底、深一点的字。
-func repoChip(wsp *app.Workspace, r *app.Repo, on func() bool) {
-	t, tone := theme(), repoTone(wsp, r)
-	wui.Row().Style(style.Padding(1, chipPad), style.Radius(pillRadius), style.NoShrink(true), style.MaxWidth(repoChipMax), style.Dynamic(func() style.Attr {
-		if on != nil && on() {
-			return style.Of(style.Background(t.AccentText.Alpha(0.18)), style.TextColor(t.AccentText))
-		}
-		return style.Of(style.Background(tone.Get().Alpha(0.22)), style.TextColor(tone.Get().MixOklab(t.Text, 0.35)))
-	})).Tooltip(r.Root).Children(func() {
-		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(capFont), style.FontWeight(500), style.SingleLine(true), style.Ellipsis("…"))
-	})
+// repoLabel 是一行右边的仓库名，次级的灰字，太长的省略。
+func repoLabel(r *app.Repo, on func() bool) {
+	wui.Text(read(func() string { return r.Name })).Style(style.FontSize(noteFont), mutedText(on), oneLine(), style.NoShrink(true), style.MaxWidth(repoLabelMax)).Tooltip(r.Root)
 }

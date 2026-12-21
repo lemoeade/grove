@@ -314,7 +314,7 @@ to external commands (Format on save still saves).
   (`LSPMemory` via `ps -A -o pgid=,rss=`) / install command + Copy when missing, taken-over extensions, and per-root
   process rows.
 - **Status bar & commands** (`ui/lspstatus.go`, `app/lspcommands.go`): appears when an enabled server covers the current
-  tab (`"ty, ruff"` when multiple attach), with spinner on startup/progress, amber dot on failure, tooltip details, and
+  tab (`"ty, ruff"` when multiple attach), with spinner on startup/progress, red dot on failure, tooltip details, and
   menu for Restart / Stop / Show Language Server Log / Language Server Settings…. Palette commands cover Restart All,
   Stop All, Show Log and per-built-in toggles.
 
