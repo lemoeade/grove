@@ -429,7 +429,7 @@ func removeWorktreeDlg(remove func(), o dialogOpts, cancel func(), d *app.Worktr
 		if info := r.Wt.Info[w.Path]; info != nil && info.Dirty > 0 {
 			return i18n.Tf("这个工作树有 %s 处未提交的改动：git 会先拒绝，再问一次才强制移除，改动就丢了。", strconv.Itoa(info.Dirty))
 		}
-		return i18n.T("会删掉这个目录（git worktree remove）；分支和提交还在。")
+		return i18n.T("会删掉这个目录（git worktree remove），被忽略的文件（.env 之类）也在内；分支和提交还在。")
 	}
 	dialogFrame(o, cancel, func() {
 		wui.Text(w.Path).Style(s.Font(mono()), s.FontSize(11), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))

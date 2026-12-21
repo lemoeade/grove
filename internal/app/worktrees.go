@@ -492,7 +492,8 @@ func wtLook(ctx context.Context, w Worktree) string {
 // removeWorktree 是 git worktree remove，跑之前先在后台核对 check（见 wtSame）。git 因为有改动或锁着不肯时再问一次，点了才 --force；
 // 移除了的工作树是工作区里的一段就把那段拿掉、关掉它没改过的文件标签；勾了"同时删除分支"再删分支。
 func (wm WtMod) removeWorktree(r *Repo, w Worktree, deleteBranch, force bool, check func(ctx context.Context, root string) error) {
-	args := []string{"worktree", "remove"}
+	// 用户设了 status.showUntrackedFiles=no 的话，git 自己检查有没有改动时也看不到未跟踪的文件，不说一声就连它们一起删了
+	args := []string{"-c", "status.showUntrackedFiles=normal", "worktree", "remove"}
 	if force {
 		args = append(args, "--force")
 		if w.Locked {

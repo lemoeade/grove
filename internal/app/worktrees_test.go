@@ -343,6 +343,30 @@ func TestRemoveDetachedWorktree(t *testing.T) {
 	wait("跑完", idle(r))
 }
 
+// 用户设了 status.showUntrackedFiles=no：git worktree remove 自己检查时也看不到未跟踪的文件，会直接删掉。照样要再问一次。
+func TestRemoveWorktreeHiddenUntracked(t *testing.T) {
+	m := testutil.NewRepo(t, "proj")
+	m.Write("a.txt", "一\n")
+	m.Commit("初始")
+	m.Git("config", "status.showUntrackedFiles", "no")
+	dir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
+	m.Git("worktree", "add", "-q", "-b", "feat", dir)
+	m.In(dir).Write("notes.md", "还没提交过\n")
+	a, wait := newTestApp(t, wsFile(t, "未跟踪", m.Root))
+	r := a.Ws.Repos[0]
+	a.Repos().RefreshRepo(r, WhyOpen)
+	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
+	gone := func() bool { _, err := os.Stat(dir); return os.IsNotExist(err) }
+	a.Wt().RemoveWorktree(r, r.Wt.List[0])
+	a.Wt().DoRemoveWorktree()
+	wait("再问", func() bool { return a.Win().Confirming() != nil || gone() })
+	if gone() {
+		t.Fatal("没问就把未跟踪的文件一起删了")
+	}
+	a.Win().Accept()
+	wait("强制移除", func() bool { return gone() && idle(r)() })
+}
+
 // 锁定 / 移除对话框开着时工作树在终端里被移除了：对话框关掉，确认也不跑 git、不问"强制移除"。
 func TestWorktreeDialogGone(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")

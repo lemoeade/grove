@@ -531,7 +531,7 @@
   "以十六进制查看": "View as Hex",
   "会从 .gitmodules 里的地址克隆它（要联网，可能要一会儿），然后检出父仓库记录的那次提交。": "It's cloned from the URL in .gitmodules (needs network access and may take a while), then the commit recorded by the parent repository is checked out.",
   "会停在这里；改完用 Git 栏的横幅继续": "Stops here; when you're done, continue from the banner in the Git view",
-  "会删掉这个目录（git worktree remove）；分支和提交还在。": "Deletes this folder (git worktree remove). The branch and its commits stay.",
+  "会删掉这个目录（git worktree remove），被忽略的文件（.env 之类）也在内；分支和提交还在。": "Deletes this folder (git worktree remove), ignored files such as .env included. The branch and its commits stay.",
   "会在 %s 上删掉分支 %s，别人抓取后也就没了。": "On %s, this deletes branch %s; others lose it too once they fetch.",
   "会在子模块里检出 %s。里面没提交的改动不会丢（挡着检出时 git 会停下），但子模块的 HEAD 会变成分离的。": "%s will be checked out in the submodule. Uncommitted changes inside are kept (git stops if they are in the way), but the submodule's HEAD becomes detached.",
   "会在子模块里检出父仓库记录的 %s（git submodule update），子模块的 HEAD 变成分离的；里面没提交的改动和未跟踪的文件不动。": "%s, the commit recorded by the parent repository, will be checked out in the submodule (git submodule update), detaching its HEAD; uncommitted changes and untracked files inside are left alone.",
