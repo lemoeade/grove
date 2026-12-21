@@ -492,7 +492,8 @@ can't tell these apart; those collected during a cold start are dispatched toget
 - Workspace files: open a new window (or bring it to the front if already open).
 - Folders go to `routeDir`: if it's already some window's workspace, bring that window forward; if it is (or its git root is) a
   repository in some open window, bring that window forward and jump to that repository; if the frontmost window has an empty
-  workspace, open it there; otherwise open one new window per folder.
+  workspace, open it there (of several folders at once only the first: opening is queued, so the check runs again when a
+  folder's turn comes); otherwise open one new window per folder.
 - Files: handed to the frontmost window's `OpenArgs`.
 - Nothing (Grove launched again without arguments): the window used last comes forward.
 

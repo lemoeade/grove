@@ -1078,6 +1078,48 @@ func TestWindowsRouteDirs(t *testing.T) {
 	}
 }
 
+// 前台是空工作区，一次交进来两个目录（第一次用时 `Grove 甲 乙`、一起拖到 Dock 上）：第一个在它里面开，第二个开新窗口。
+// 以前两个都排着在它里面开，后一个把前一个换掉。前一个还在问没保存的文件时也一样，不把那一问顶掉。
+func TestWindowsRouteDirsIntoEmpty(t *testing.T) {
+	for _, dirty := range []bool{false, true} {
+		h := newWinHarness(t, t.TempDir())
+		h.w.Restore("")
+		e := h.w.Apps[0]
+		h.idle()
+		if dirty {
+			f := filepath.Join(t.TempDir(), "草稿.txt")
+			if err := os.WriteFile(f, []byte("1\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			h.w.Route([]string{f}) // 访达里双击来的文件，不属于哪个仓库
+			h.wait("草稿读好", func() bool { d := e.Ed().CurrentDoc(); return d != nil && d.Buf != nil && !d.Loading })
+			e.Ed().CurrentDoc().Insert("改")
+		}
+		x, y := testutil.NewRepo(t, "丙"), testutil.NewRepo(t, "丁")
+		h.w.Route([]string{x.Root}) // OnOpenFile 一个路径来一次
+		h.w.Route([]string{y.Root})
+		if !dirty { // 丙的仓库里的目录：丙开好了就跳过去，不再开一个窗口
+			sub := filepath.Join(x.Root, "子目录")
+			if err := os.MkdirAll(sub, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			h.w.Route([]string{sub})
+		}
+		h.q.Drain()
+		if dirty {
+			if l := e.Ws.Quit.Leave; l == nil || l.To != absPath(x.Root) {
+				t.Errorf("在问要不要离开去丙：%+v", l)
+			}
+		} else if e.Ws.WsPath != absPath(x.Root) {
+			t.Errorf("空窗口里开的是 %q，应是丙", e.Ws.WsPath)
+		}
+		if len(h.w.Apps) != 2 || h.w.Find(absPath(y.Root)) == nil {
+			t.Errorf("没保存的=%v：丁应开在新窗口里：%q", dirty, openPaths(h.w))
+		}
+		h.idle()
+	}
+}
+
 // 程序坞菜单：最近的工作区里没开着的（开着的系统自己列窗口），点了开新窗口；清除最近工作区后只剩"新建窗口"。
 func TestDockMenu(t *testing.T) {
 	ws, _ := winWorkspaces(t, "甲", "乙", "丙")

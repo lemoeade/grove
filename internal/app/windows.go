@@ -350,7 +350,7 @@ func (w *Windows) Route(paths []string) {
 // routeDir 打开外面交进来的目录 p：
 //  1. 它就是哪个窗口的工作区：叫到前面（Open）；
 //  2. 它（或它的 git 根）是哪个开着的窗口里的仓库：叫到前面、跳到那个仓库（同一个仓库不开第二个窗口）；
-//  3. 前台窗口是空工作区：就在它里面开；
+//  3. 前台窗口是空工作区：就在它里面开（一起交进来几个目录时只有第一个）；
 //  4. 别的开新窗口。
 func (w *Windows) routeDir(p string) {
 	p = absPath(p)
@@ -373,7 +373,16 @@ func (w *Windows) routeDir(p string) {
 	}
 	if t := w.Focused(); t != nil && t.Ws.WsPath == "" {
 		w.Show(t)
-		t.W.Update(func() { t.Space().OpenWorkspace(p) })
+		t.W.Update(func() { // Update 是排队的：一起交进来几个目录时，轮到这个，前一个可能已经开在这里、或正在问没保存的文件
+			switch {
+			case t.Ws.WsPath != "":
+				w.routeDir(p)
+			case t.Ws.Quit.Leave != nil:
+				w.Open(p, t)
+			default:
+				t.Space().OpenWorkspace(p)
+			}
+		})
 		return
 	}
 	w.Open(p, nil)
