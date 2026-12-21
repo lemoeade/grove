@@ -75,6 +75,9 @@ func T(s string) string {
 	return s
 }
 
+// En 是中文文案 s 的英文，不管现在是什么语言；表里没有是 ""。命令面板拿它让中文界面也认英文命令名。
+func En(s string) string { return English()[s] }
+
 // List 把几项连成一句里的列举：中文用 "、"，英文用 ", "。
 func List(items []string) string {
 	return strings.Join(items, ListSep())

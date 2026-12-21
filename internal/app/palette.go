@@ -544,7 +544,8 @@ func (pa PaletteMod) commandState(c *Command) (string, bool) {
 	return detail, !pa.a.CanRun(c)
 }
 
-// commandItems 是名字模糊匹配 q 的命令（菜单里的全部）；q 为空时按菜单顺序。
+// commandItems 是名字模糊匹配 q 的命令（菜单里的全部）；q 为空时按菜单顺序。界面是中文时也认英文名：
+// 敲着英文切不动输入法的时候多，git 的那些命令本来就叫 commit、pull、push。
 func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
 	type hit struct {
@@ -556,21 +557,29 @@ func (pa PaletteMod) commandItems(q string) ([]PaletteItem, string) {
 		if c.Run == nil || (c.Group == "" && c.Context != Editor && c.Context != DiffTab && c.Context != GitList) {
 			continue
 		}
-		title := c.Label()
+		title, en := c.Label(), i18n.En(c.Title)
 		if n, ok := strings.CutPrefix(c.ID, "repo."); ok {
 			if i, err := strconv.Atoi(n); err == nil {
 				if i > len(pa.a.Ws.Repos) {
 					continue
 				}
-				title = i18n.Tf("切到仓库 %s", pa.a.Ws.Repos[i-1].Name)
+				const to = "切到仓库 %s"
+				name := pa.a.Ws.Repos[i-1].Name
+				title, en = i18n.Tf(to, name), fmt.Sprintf(i18n.En(to), name)
 			}
 		}
 		sc, hits, ok := pat.Match(title, 0)
-		// 编辑器自带的命令也按 mygo 的英文名搜（"foldAll" 找得到"全部折叠"），取分高的；英文名赢了标题上不标字
-		if en, found := strings.CutPrefix(c.ID, "editor."); found && c.Section != "" {
-			if esc, eok := pat.Score(en, 0); eok && (!ok || esc > sc) {
-				sc, hits, ok = esc, nil, true
+		// 几个名字取分高的；赢的不是标题时标题上不标字
+		also := func(name string) {
+			if s, found := pat.Score(name, 0); found && (!ok || s > sc) {
+				sc, hits, ok = s, nil, true
 			}
+		}
+		if en != "" && en != title {
+			also(en)
+		}
+		if id, found := strings.CutPrefix(c.ID, "editor."); found && c.Section != "" { // 编辑器自带的命令也按 mygo 的英文名（"foldAll"）
+			also(id)
 		}
 		if !ok {
 			continue

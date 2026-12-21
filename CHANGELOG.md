@@ -17,6 +17,8 @@ What changed in each version, newest first.
   their terminal tab, their worktree and the "Needs you" bar. They used to stay invisible until you opened their
   terminal. One that worked while Grove was closed and then stopped shows as waiting for you. (Terminals left running by
   an older version show as running or idle, not as waiting.)
+- The Command Palette finds commands by their English names in the Chinese UI too: `>commit`, `>pull` and `>push` used to
+  find nothing or something else.
 - **Accept Ours and Accept Theirs are swapped during a rebase**, so that "ours" is always your work. In a rebase, Git
   puts the upstream's text in the upper half of a conflict and your commit in the lower one; Accept Ours (⌃⌥1) used to
   keep the upper half, throwing your commit's change away. The buttons, ⌃⌥1 / 2 / 3, Accept All and the green and blue

@@ -40,6 +40,26 @@ func itemTexts(items []PaletteItem) []string {
 	return out
 }
 
+// 界面是中文时也认英文的命令名：commit、pull、push 排在前面；中文名照旧。
+func TestPaletteEnglishCommand(t *testing.T) {
+	_, _, ws := paletteRepos(t)
+	a, _ := newTestApp(t, ws)
+	p := &a.Ws.Palette
+	a.Palette().OpenPalette(">")
+	for q, want := range map[string]string{"commit": "git.commitPush", "pull": "git.pull", "push": "git.push", "推送": "git.push", "switch to repository two": "repo.2"} {
+		p.Text = ">" + q
+		a.Palette().UpdatePalette()
+		if len(p.Items) == 0 || p.Items[0].cmd == nil || !strings.HasPrefix(p.Items[0].cmd.ID, want) {
+			t.Errorf(">%s：%v，第一个要是 %s", q, itemTexts(p.Items), want)
+		}
+		for _, it := range p.Items {
+			if len(it.Hits) > 0 && it.Hits[len(it.Hits)-1] >= len(it.Text) {
+				t.Errorf(">%s：%q 上标的字越界了 %v", q, it.Text, it.Hits)
+			}
+		}
+	}
+}
+
 // ⌘P 里 ⌥回车：文件项在侧边打开（只有一组时向右分出一组、固定、键盘跟过去），
 // 键盘已经在最后一组时接着开进这组；名字:行号 的再跳到那一行。
 func TestPaletteSide(t *testing.T) {
