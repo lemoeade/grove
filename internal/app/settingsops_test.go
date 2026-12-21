@@ -311,6 +311,22 @@ func TestSettingsReset(t *testing.T) {
 	}
 }
 
+// 视图菜单里的开关改的也是设置：开着、没改过的 settings.json 跟着换，不然改别的键一保存就把刚按的盖回去。
+func TestSettingsDocFollowsMenuToggles(t *testing.T) {
+	a, _ := newTestApp(t, t.TempDir())
+	a.Prefs().OpenSettingsDoc()
+	d := a.Ed().CurrentDoc()
+	a.MD().ToggleStickyScroll()
+	a.MD().ToggleWhitespace()
+	d.Buf.Set(strings.Replace(d.Buf.String(), `"zoom": 0`, `"zoom": 125`, 1))
+	if err := a.Prefs().applySettingsDoc(d); err != nil {
+		t.Fatal(err)
+	}
+	if s := a.W.Shared.Settings; !s.NoStickyScroll || s.Whitespace != "all" || s.Zoom != 125 {
+		t.Errorf("保存设置文档盖掉了菜单里改的：noStickyScroll %v，whitespace %q，zoom %d", s.NoStickyScroll, s.Whitespace, s.Zoom)
+	}
+}
+
 // 设置文档保存时值读不懂的键（主题不在表里、缩放超出范围）Clamp 换回默认，提示里说出来是哪几个：
 // 不能悄悄把手写的值丢掉还说"设置没变"。写明的默认值（zoom 100）意思没变，不报。
 func TestSettingsDocClampedToast(t *testing.T) {
