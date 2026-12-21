@@ -658,7 +658,10 @@ func (sm SearchMod) StepSearch(dir int) bool {
 		next = 2 // 框里就是最近那条：↑ 直接到上一条
 	}
 	if next > len(hist) {
-		return true
+		if dir > 0 {
+			return true
+		}
+		next = len(hist) // 翻着的时候别的窗口去掉了几条、全清了
 	}
 	s.hist.pos = next
 	if next == 0 {

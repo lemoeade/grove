@@ -392,6 +392,22 @@ func TestRecentSearches(t *testing.T) {
 		t.Fatalf("开关不一样时 ↑：%+v", s.Query)
 	}
 
+	// 翻到第三条，别的窗口把最近搜索清了（几个窗口共用一份）：↓ 照样回到原来的字，不卡在这一条上
+	three := a.W.Shared.SearchHistory
+	s.Query = search.Query{Text: "draft"}
+	a.Search().SearchEdited()
+	for range 3 {
+		a.Search().StepSearch(1)
+	}
+	a.W.Shared.SearchHistory = nil
+	if !a.Search().StepSearch(-1) || s.Query.Text != "draft" {
+		t.Fatalf("翻着的时候清了，↓：%q", s.Query.Text)
+	}
+	if a.Search().StepSearch(-1) {
+		t.Fatal("回到原来的字之后 ↓ 应该交给结果列表")
+	}
+	a.W.Shared.SearchHistory = three
+
 	// 点一条（开关跟着换）、去掉一条、全清
 	s.Globs = false
 	a.Search().UseSearch(1)
