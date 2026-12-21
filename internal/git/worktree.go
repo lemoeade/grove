@@ -23,7 +23,7 @@ import (
 // Worktree 是 `git worktree list --porcelain` 的一块。
 type Worktree struct {
 	Path        string // 绝对路径，Clean 过（git 给的原样，没解符号链接）
-	Head        string // 完整哈希；bare 为空
+	Head        string // 完整哈希；bare、还没有提交的（git worktree add --orphan）为空
 	Branch      string // 短名（去掉 refs/heads/），分离 HEAD 为空
 	Detached    bool
 	Bare        bool
@@ -66,7 +66,9 @@ func ParseWorktrees(out []byte) []Worktree {
 			cur = &wts[len(wts)-1]
 		case cur == nil:
 		case key == "HEAD":
-			cur.Head = val
+			if !zeroHash(val) {
+				cur.Head = val
+			}
 		case key == "branch":
 			cur.Branch = strings.TrimPrefix(val, "refs/heads/")
 		case key == "detached":
@@ -169,7 +171,7 @@ func WorktreeDirty(ctx context.Context, wt string) (int, error) {
 // AheadBehind 是 head 比 base 多几个提交（领先）、少几个（落后），在 root 里跑
 // `rev-list --left-right --count base...head`。两个都是同一个对象库里的哈希（主仓库和它的工作树共用一个）。
 func AheadBehind(ctx context.Context, root, base, head string) (ahead, behind int, err error) {
-	if base == "" || head == "" || base == ZeroHash || head == ZeroHash {
+	if base == "" || head == "" {
 		return 0, 0, nil
 	}
 	out, err := RunCtx(ctx, root, "rev-list", "--left-right", "--count", "--end-of-options", base+"..."+head, "--")
@@ -191,7 +193,7 @@ func ReadWorktreeInfo(ctx context.Context, root, base string, w Worktree, needAB
 	if w.Prunable || w.Bare {
 		return 0, 0, 0, nil
 	}
-	if !needAB || w.Main || base == "" || base == ZeroHash || w.Head == "" || w.Head == ZeroHash || w.Head == base {
+	if !needAB || w.Main || base == "" || w.Head == "" || w.Head == base {
 		dirty, err = WorktreeDirty(ctx, w.Path)
 		return dirty, 0, 0, err
 	}
@@ -205,7 +207,7 @@ func ReadWorktreeInfo(ctx context.Context, root, base string, w Worktree, needAB
 
 // CommitTimes 是这些提交的提交时间（一条 `git log --no-walk`），读不出来的不在里面。
 func CommitTimes(ctx context.Context, root string, hashes []string) map[string]time.Time {
-	hashes = slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return h == "" || h == ZeroHash })
+	hashes = slices.DeleteFunc(slices.Clone(hashes), func(h string) bool { return h == "" })
 	if len(hashes) == 0 {
 		return map[string]time.Time{}
 	}
@@ -232,7 +234,7 @@ func PruneList(ctx context.Context, root string) ([]string, error) {
 // BranchFiles 是 head 比 base 多出来的改动（`git diff base...head`，只读）：先求两边的 merge-base，再列
 // merge-base → head 改了的文件（带行数，Range 为真、Parent 是 merge-base）和中间的提交数。base 后来多出的提交不算。
 func BranchFiles(ctx context.Context, root, base, head string) (mb string, files []Change, commits int, err error) {
-	if base == "" || head == "" || base == ZeroHash || head == ZeroHash {
+	if base == "" || head == "" {
 		return "", nil, 0, nil
 	}
 	out, err := RunCtx(ctx, root, "merge-base", "--end-of-options", base, head)

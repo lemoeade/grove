@@ -210,25 +210,50 @@ func TestSamePathUnder(t *testing.T) {
 	}
 }
 
-// 还没有提交的工作树 HEAD 是全 0：问提交时间、领先 / 落后、改了哪些文件都不出错；没暂存的改名（mv + add -N）只算一条。
-func TestWorktreeZeroHashAndRename(t *testing.T) {
+// 还没有提交的工作树（worktree add --orphan）git 报的 HEAD 是全 0（SHA-256 的仓库 64 个）：当作没有 HEAD，问提交时间、
+// 领先 / 落后、改了哪些文件都不出错。
+func TestWorktreeOrphan(t *testing.T) {
+	ctx := context.Background()
+	for _, format := range []string{"sha1", "sha256"} {
+		r := testutil.NewRepo(t, "orphan-"+format)
+		os.RemoveAll(filepath.Join(r.Root, ".git"))
+		r.Git("init", "-q", "-b", "main", "--object-format="+format)
+		r.Write("a.txt", "1\n")
+		r.Git("add", "-A")
+		r.Git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "init")
+		head := r.Git("rev-parse", "HEAD")
+		r.Git("worktree", "add", "-q", "--orphan", "-b", "empty", filepath.Join(filepath.Dir(r.Root), "empty"))
+		wts, err := Worktrees(ctx, r.Root)
+		if err != nil || len(wts) != 2 || wts[0].Head != head || wts[1].Head != "" || wts[1].Branch != "empty" {
+			t.Fatalf("%s 工作树 %+v %v", format, wts, err)
+		}
+		if times := CommitTimes(ctx, r.Root, []string{head, wts[1].Head}); len(times) != 1 || times[head].IsZero() {
+			t.Errorf("%s 提交时间 %v", format, times)
+		}
+		if n, a, b, err := ReadWorktreeInfo(ctx, r.Root, head, wts[1], true); err != nil || n+a+b != 0 {
+			t.Errorf("%s 状态 %d %d %d %v", format, n, a, b, err)
+		}
+		if mb, fs, n, err := BranchFiles(ctx, r.Root, head, wts[1].Head); err != nil || mb != "" || len(fs) != 0 || n != 0 {
+			t.Errorf("%s BranchFiles %q %v %d %v", format, mb, fs, n, err)
+		}
+
+		// 同一个仓库：没提交的行认得出，历史里按整个哈希找得到
+		r.Write("a.txt", "1\n2\n")
+		if b, err := ReadBlame(ctx, r.Root, "", "a.txt"); err != nil || b.Segments()[0].Commit.Uncommitted() || !b.Segments()[1].Commit.Uncommitted() {
+			t.Errorf("%s blame %+v %v", format, b, err)
+		}
+		if cs, err := Log(ctx, r.Root, 0, 10, LogQuery{Search: head}); err != nil || len(cs) != 1 {
+			t.Errorf("%s 按哈希找 %+v %v", format, cs, err)
+		}
+	}
+}
+
+// 没暂存的改名（mv + add -N）只算一条。
+func TestWorktreeRename(t *testing.T) {
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "wtfix")
 	r.Write("old.txt", "1\n2\n3\n4\n5\n6\n7\n8\n")
 	r.Commit("init")
-	head := r.Git("rev-parse", "HEAD")
-
-	times := CommitTimes(ctx, r.Root, []string{head, ZeroHash})
-	if len(times) != 1 || times[head].IsZero() {
-		t.Errorf("CommitTimes 应过滤 ZeroHash 并保留有效提交：%v", times)
-	}
-	if a, b, err := AheadBehind(ctx, r.Root, head, ZeroHash); err != nil || a != 0 || b != 0 {
-		t.Errorf("AheadBehind(ZeroHash) = %d %d %v", a, b, err)
-	}
-	if mb, fs, n, err := BranchFiles(ctx, r.Root, head, ZeroHash); err != nil || mb != "" || len(fs) != 0 || n != 0 {
-		t.Errorf("BranchFiles(ZeroHash) = %q %v %d %v", mb, fs, n, err)
-	}
-
 	if err := os.Rename(filepath.Join(r.Root, "old.txt"), filepath.Join(r.Root, "new.txt")); err != nil {
 		t.Fatal(err)
 	}

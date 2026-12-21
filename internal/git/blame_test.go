@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +34,8 @@ func TestBlameParse(t *testing.T) {
 	if b.Hash != "" || len(b.Lines) != 3 || len(b.Commits) != 3 {
 		t.Fatalf("工作树的 blame：hash %q，%d 行，%d 个提交", b.Hash, len(b.Lines), len(b.Commits))
 	}
-	for i, want := range []string{alice, bob, ZeroHash} {
+	none := strings.Repeat("0", 40)
+	for i, want := range []string{alice, bob, none} {
 		if b.Lines[i].Hash != want {
 			t.Errorf("第 %d 行是 %s，要 %s", i+1, b.Lines[i].Hash, want)
 		}
@@ -55,7 +57,7 @@ func TestBlameParse(t *testing.T) {
 	if bc.Author != "Bob" || bc.Path != "b.txt" || bc.Previous != alice || bc.PrevPath != "a.txt" || bc.Boundary {
 		t.Errorf("Bob 那次：%+v", bc)
 	}
-	if z := b.Commits[ZeroHash]; !z.Uncommitted() || z.Author != "" || z.Email != "" {
+	if z := b.Commits[none]; !z.Uncommitted() || z.Author != "" || z.Email != "" {
 		t.Errorf("未提交的那次：%+v", z)
 	}
 
@@ -76,7 +78,7 @@ func TestBlameParse(t *testing.T) {
 		t.Errorf("Commits 变化后未重算：%v – %v", oldest, newest)
 	}
 	// 全未提交或空 Commits 返回零值并缓存
-	empty := &Blame{Commits: map[string]*BlameCommit{ZeroHash: {Hash: ZeroHash, Time: later}}}
+	empty := &Blame{Commits: map[string]*BlameCommit{none: {Hash: none, Time: later}}}
 	if o, n := empty.Span(); !o.IsZero() || !n.IsZero() || !empty.spanDone {
 		t.Errorf("仅未提交的 Span 应为零值：%v – %v (spanDone=%v)", o, n, empty.spanDone)
 	}

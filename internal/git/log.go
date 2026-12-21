@@ -307,9 +307,9 @@ func containsFold(s, sub string) bool {
 	return strings.Contains(strings.ToLower(s), strings.ToLower(sub))
 }
 
-// isHashPrefix 是 s 看着像提交哈希的开头（4 到 40 位十六进制）。
+// isHashPrefix 是 s 看着像提交哈希的开头（4 到 64 位十六进制：SHA-1 的 40 位，SHA-256 的 64 位）。
 func isHashPrefix(s string) bool {
-	return len(s) >= 4 && len(s) <= 40 && !strings.ContainsFunc(s, func(r rune) bool {
+	return len(s) >= 4 && len(s) <= 64 && !strings.ContainsFunc(s, func(r rune) bool {
 		return !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F')
 	})
 }

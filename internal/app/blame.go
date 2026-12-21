@@ -264,9 +264,11 @@ func blameErrText(err error) string {
 
 // BlameCommits 是 blame 里有几次提交（不算还没提交的改动）。
 func BlameCommits(b *git.Blame) int {
-	n := len(b.Commits)
-	if b.Commits[git.ZeroHash] != nil {
-		n--
+	n := 0
+	for _, c := range b.Commits {
+		if !c.Uncommitted() {
+			n++
+		}
 	}
 	return n
 }

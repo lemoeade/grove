@@ -253,7 +253,7 @@ func TestBlameGutter(t *testing.T) {
 	}
 	a.Ed().Save(d)
 	wait("保存后重算", func() bool {
-		return !d.Modified() && uitest.Blame(d) != nil && uitest.Blame(d).Lines[0].Hash == git.ZeroHash && !uitest.BlameLoading(d)
+		return !d.Modified() && uitest.Blame(d) != nil && uitest.Blame(d).Segments()[0].Commit.Uncommitted() && !uitest.BlameLoading(d)
 	})
 
 	tt.Key(wui.Ctrl|wui.Cmd, wui.KeyB)

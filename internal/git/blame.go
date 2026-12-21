@@ -14,8 +14,9 @@ import (
 // （author、author-mail、author-time、author-tz、summary、previous、boundary、filename）只在它第一次出现时给一次，
 // 之后同一个提交的行只有 "<hash> <orig> <final> [<n>]" 一行，按哈希查。
 
-// ZeroHash 是 blame 里"未提交"的行（工作区里改了还没提交）的哈希。
-const ZeroHash = "0000000000000000000000000000000000000000"
+// zeroHash 是 git 用全 0 的哈希说的"没有提交"：blame 里没提交的行、还没有提交的工作树的 HEAD（SHA-1 的仓库 40 个 0，
+// SHA-256 的 64 个）。
+func zeroHash(h string) bool { return strings.Trim(h, "0") == "" }
 
 // BlameMaxBytes / BlameMaxLines 是肯 blame 的最大文件：再大就不算（git blame 要把整个历史走一遍）。
 const (
@@ -46,7 +47,7 @@ type BlameLine struct {
 	Orig int
 }
 
-// BlameCommit 是 blame 里出现的一次提交。未提交的（ZeroHash）Author、Email 为空。
+// BlameCommit 是 blame 里出现的一次提交。未提交的 Author、Email 为空。
 type BlameCommit struct {
 	Hash, Short   string
 	Author, Email string
@@ -59,7 +60,7 @@ type BlameCommit struct {
 }
 
 // Uncommitted 是还没提交的改动。
-func (c *BlameCommit) Uncommitted() bool { return c.Hash == ZeroHash }
+func (c *BlameCommit) Uncommitted() bool { return zeroHash(c.Hash) }
 
 // BlameSeg 是连着几行是同一次提交改的：[Start, End)。
 type BlameSeg struct {
@@ -106,7 +107,7 @@ func (b *Blame) Span() (oldest, newest time.Time) {
 	return oldest, newest
 }
 
-// ReadBlame 读 rel 的 blame（只读）：commit 为空时是工作树里磁盘上的那份（改了没提交的行是 ZeroHash），
+// ReadBlame 读 rel 的 blame（只读）：commit 为空时是工作树里磁盘上的那份（改了没提交的行的哈希全是 0），
 // 否则是那次提交里的版本。git blame 不允许同时用 --end-of-options 和 "--"，所以直接拒掉 '-' 开头的 commit 防选项注入（如 --contents=）。
 func ReadBlame(ctx context.Context, root, commit, rel string) (*Blame, error) {
 	if HasDashPrefix(commit) {
