@@ -4,6 +4,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -73,7 +74,6 @@ func (c Change) IntentToAdd() bool {
 }
 
 // Run 在仓库里跑一条只读的 git 命令。
-// GIT_OPTIONAL_LOCKS=0 让 git status 不去刷新磁盘上的索引（不写 index.lock）。
 func Run(root string, args ...string) ([]byte, error) {
 	return RunCtx(context.Background(), root, args...)
 }
@@ -107,7 +107,7 @@ func runTo(ctx context.Context, root string, w io.Writer, args ...string) error 
 func runPipe(ctx context.Context, root string, in io.Reader, w io.Writer, args ...string) error {
 	cmd := exec.CommandContext(ctx, "git", slices.Concat(readConfig, args)...)
 	cmd.Dir = root
-	cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
+	cmd.Env = readEnv()
 	var stderr bytes.Buffer
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, w, &stderr
 	// 杀掉之后最多再等 WaitDelay 收尾：git 起的子进程（hook、fsmonitor、ssh）还拿着输出管道时不陪它一直等
@@ -116,21 +116,34 @@ func runPipe(ctx context.Context, root string, in io.Reader, w io.Writer, args .
 		if ctx.Err() != nil {
 			return ErrCanceled
 		}
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
-			return errors.New(msg)
-		}
+		msg := strings.TrimSpace(stderr.String())
 		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
-			return errSilent{exit}
+			return readError{msg, exit}
 		}
-		return errors.New(err.Error())
+		return errors.New(cmp.Or(msg, err.Error()))
 	}
 	return nil
 }
 
-// errSilent 是只读的 git 命令一个字没说就失败了（rev-parse -q、没有共同祖先的 merge-base）。
-type errSilent struct{ exit *exec.ExitError }
+// readError 是只读的 git 命令失败了：说的话和退出码（1 常常不是出错，是"没有"，见 answeredNo）。
+type readError struct {
+	msg  string
+	exit *exec.ExitError
+}
 
-func (e errSilent) Error() string { return i18n.Tf("git 没说原因就失败了（%v）", e.exit) }
+func (e readError) Error() string {
+	if e.msg == "" {
+		return i18n.Tf("git 没说原因就失败了（%v）", e.exit)
+	}
+	return e.msg
+}
+
+// answeredNo 是 err 不是出错，是 git 用退出码 1 说"没有"：没有共同祖先的 merge-base、一个都没被忽略的 check-ignore。
+// 不看它说了什么：配置里有读不了的文件时，它照样会先说一句警告。
+func answeredNo(err error) bool {
+	var e readError
+	return errors.As(err, &e) && e.exit.ExitCode() == 1
+}
 
 // maxLsBytes 是 ls-files、blame 这些命令的输出最多收多少字节，防极端大仓库撑爆内存。
 const maxLsBytes = 32 << 20
@@ -308,22 +321,33 @@ func LoadDiffContent(ctx context.Context, root string, ch Change, limit int) (Di
 	return d, nil
 }
 
+// Unmerged 是索引里还没合并的（冲突的）文件，和各自有哪几份：[1] 共同的祖先、[2] 我们的、[3] 他们的。
+// 给了 rels（按字面）只看它们和它们里面的。
+func Unmerged(ctx context.Context, root string, rels ...string) (map[string][4]bool, error) {
+	out, err := RunCtx(ctx, root, append([]string{"--literal-pathspecs", "ls-files", "-z", "-u", "--"}, rels...)...)
+	if err != nil {
+		return nil, err
+	}
+	un := map[string][4]bool{}
+	for _, rec := range splitZ(out) {
+		meta, p, _ := strings.Cut(rec, "\t") // <mode> <hash> <stage>\t<path>
+		if n := len(meta) - 1; n >= 0 && meta[n] >= '1' && meta[n] <= '3' {
+			has := un[p]
+			has[meta[n]-'0'] = true
+			un[p] = has
+		}
+	}
+	return un, nil
+}
+
 // loadStages 读冲突文件索引里的两边：:2 是我们的（HEAD 那边），:3 是他们的。一边没有（那边删了、或只有一边加了）
 // 就留空，Note 说明——界面显示这句话，不显示一边空的 diff。
 func loadStages(ctx context.Context, root, rel string, limit int, d *DiffContent) error {
-	out, err := RunCtx(ctx, root, "--literal-pathspecs", "ls-files", "-z", "-u", "--", rel)
+	un, err := Unmerged(ctx, root, rel)
 	if err != nil {
 		return err
 	}
-	var has [4]bool
-	for _, rec := range strings.Split(string(out), "\x00") {
-		// <mode> <hash> <stage>\t<path>
-		if meta, _, ok := strings.Cut(rec, "\t"); ok {
-			if f := strings.Fields(meta); len(f) == 3 && len(f[2]) == 1 && f[2][0] >= '1' && f[2][0] <= '3' {
-				has[f[2][0]-'0'] = true
-			}
-		}
-	}
+	has := un[rel]
 	if has[2] {
 		if d.Old, err = readBlob(ctx, root, ":2:"+rel, limit); err != nil {
 			return err

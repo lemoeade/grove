@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"path"
 	"path/filepath"
 	"slices"
@@ -86,13 +87,12 @@ func noNewConflicts(r *Repo, paths ...string) func(ctx context.Context, root str
 		return len(paths) == 0
 	}
 	return func(ctx context.Context, root string) error {
-		out, err := git.RunCtx(ctx, root, "ls-files", "-u", "-z") // 冲突的没几个：全列出来自己挑，不把上万个路径写在参数里
+		un, err := git.Unmerged(ctx, root) // 冲突的没几个：全列出来自己挑，不把上万个路径写在参数里
 		if err != nil {
 			return err
 		}
-		for rec := range strings.SplitSeq(string(out), "\x00") {
-			_, p, ok := strings.Cut(rec, "\t") // <mode> <hash> <stage>\t<path>
-			if was, _ := asked.ChangeAt(p); ok && was.Kind != git.Conflict && touches(p) {
+		for _, p := range slices.Sorted(maps.Keys(un)) {
+			if was, _ := asked.ChangeAt(p); was.Kind != git.Conflict && touches(p) {
 				return humanErr(i18n.Tf("%s 又有了新的改动，这次没做；看一眼再试", p))
 			}
 		}

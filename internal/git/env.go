@@ -19,6 +19,9 @@ var localEnv = []string{
 // environ 是起 git 用的基础环境：os.Environ() 去掉 localEnv（GIT_CONFIG_COUNT 带的 GIT_CONFIG_KEY_n / VALUE_n 一起去掉）。
 func environ() []string { return dropLocal(os.Environ()) }
 
+// readEnv 是只读命令的环境：说英文（错误要认），不拿可拿可不拿的锁（git status 不去刷新磁盘上的索引，不写 index.lock）。
+func readEnv() []string { return append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0") }
+
 func dropLocal(env []string) []string {
 	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")

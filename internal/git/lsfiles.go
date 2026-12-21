@@ -3,14 +3,10 @@ package git
 import (
 	"bytes"
 	"context"
-	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-
-	"github.com/lemoeade/grove/internal/shellrun"
 )
 
 // 这个文件列仓库里的文件（git ls-files、check-ignore，只读）：文件树、搜索、文件监听用。
@@ -135,23 +131,16 @@ func CheckIgnore(ctx context.Context, root string, paths []string) (map[string]b
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	cmd := exec.CommandContext(ctx, "git", "-c", "core.quotePath=false", "check-ignore", "--stdin", "-z", "--no-index")
-	cmd.Dir = root
-	cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
-	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00") + "\x00")
-	shellrun.SetProcGroup(cmd, 0)
-	out, err := cmd.Output()
-	var ee *exec.ExitError
-	switch {
-	case ctx.Err() != nil:
-		return nil, ErrCanceled
-	case errors.As(err, &ee) && ee.ExitCode() == 1:
+	var out bytes.Buffer
+	err := runPipe(ctx, root, strings.NewReader(strings.Join(paths, "\x00")+"\x00"), &out, "check-ignore", "--stdin", "-z", "--no-index")
+	if answeredNo(err) {
 		return nil, nil
-	case err != nil:
+	}
+	if err != nil {
 		return nil, err
 	}
 	ig := map[string]bool{}
-	for _, p := range splitZ(out) {
+	for _, p := range splitZ(out.Bytes()) {
 		ig[p] = true
 	}
 	return ig, nil

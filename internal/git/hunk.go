@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 这个文件是块级（hunk）暂存 / 取消暂存 / 丢弃用的补丁。Diff 视图按行（"\n" 分开，CRLF 当一行）
@@ -133,8 +135,7 @@ func mergeEdits(a []string, edits []LineEdit) (es []LineEdit, ok bool) {
 		e.With = slices.Clone(e.With)
 		es = append(es, e)
 	}
-	// 保留 CRLF 文件的换行风格（原本有 \r\n 或改动行带 \r\n 时补 \r\n，不硬补裸 \n）
-	eol := detectEOL(a, es)
+	eol := lineBreak(a, es)
 	// 没换行的最后一行后面接着写：把它也算进改动、补上换行（这样可能和前一处挨上）
 	if k, n := len(es)-1, len(a); k >= 0 && es[k].Start == n && n > 0 && !strings.HasSuffix(a[n-1], "\n") {
 		e := &es[k]
@@ -177,19 +178,14 @@ func hunkRange(start, n int) string {
 	return strconv.Itoa(start+1) + "," + strconv.Itoa(n)
 }
 
-// detectEOL 是文件用的换行：看原来的第一行，没有就看改动里的；CRLF 的文件补换行也补 "\r\n"。
-func detectEOL(a []string, es []LineEdit) string {
-	lines := slices.Clone(a[:min(1, len(a))])
+// lineBreak 是给没换行的行补哪种：文件里（算上改动里的）多数行用的那种，同编辑器；git 不把单独的 \r 当换行，补 \n。
+func lineBreak(a []string, es []LineEdit) string {
+	text := strings.Join(a, "")
 	for _, e := range es {
-		lines = append(lines, e.With...)
+		text += strings.Join(e.With, "")
 	}
-	for _, l := range lines {
-		if strings.HasSuffix(l, "\r\n") {
-			return "\r\n"
-		}
-		if strings.HasSuffix(l, "\n") {
-			break
-		}
+	if textenc.LineEnding(text) == "\r\n" {
+		return "\r\n"
 	}
 	return "\n"
 }

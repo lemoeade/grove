@@ -251,7 +251,7 @@ func (r *blobReader) start() error {
 	r.kill = cancel
 	r.cmd = exec.CommandContext(ctx, "git", "--git-dir="+r.gitDir, "cat-file", "--batch")
 	r.cmd.Dir = os.TempDir()
-	r.cmd.Env = append(environ(), "LC_ALL=C", "GIT_OPTIONAL_LOCKS=0")
+	r.cmd.Env = readEnv()
 	shellrun.SetProcGroup(r.cmd, 0)
 	in, err := r.cmd.StdinPipe()
 	if err != nil {

@@ -408,15 +408,11 @@ func rebaseCheck(head string) func(ctx context.Context, root string) error {
 		if err := verifyHead(ctx, root, head, i18n.T("仓库的 HEAD 变了，从历史里重新开一次向导")); err != nil {
 			return err
 		}
-		dir, err := git.RunCtx(ctx, root, "rev-parse", "--absolute-git-dir")
-		if err != nil {
-			if errors.Is(err, git.ErrCanceled) || ctx.Err() != nil {
-				return git.ErrCanceled
-			}
-		} else if git.ReadOngoing(strings.TrimSpace(string(dir))) != git.NoOp {
-			return humanErr(i18n.T("有进行中的操作"))
+		dir, _, err := git.GitDirsCtx(ctx, root)
+		if err == nil && git.ReadOngoing(dir) != git.NoOp {
+			err = humanErr(i18n.T("有进行中的操作"))
 		}
-		return nil
+		return err
 	}
 }
 

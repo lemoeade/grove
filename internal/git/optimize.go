@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -14,7 +13,7 @@ import (
 //   - cache 让 status 把未跟踪文件的缓存（untracked cache）写进索引：目录没变过就不用再读，刷新时的 status 快几倍。
 //     在 -c 里开一次就够，写进去以后 git 一直留着它。它按目录的修改时间认，有的磁盘不更新，那里为 nil。
 func Optimize(ctx context.Context, root string) (graph, cache []string, err error) {
-	dir, err := RunCtx(ctx, root, "rev-parse", "--absolute-git-dir")
+	dir, _, err := GitDirsCtx(ctx, root)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -22,7 +21,7 @@ func Optimize(ctx context.Context, root string) (graph, cache []string, err erro
 	if out, _ := RunCtx(ctx, root, "config", "--get-regexp", `^remote\..*\.partialclonefilter$`, "^tree:"); len(out) == 0 {
 		graph = append(graph, "--changed-paths") // 没取下目录树的克隆会为它一个个去远程取
 	}
-	if dirTimes(strings.TrimSuffix(string(dir), "\n")) {
+	if dirTimes(dir) {
 		cache = []string{"-c", "core.untrackedCache=true", "status", "--porcelain"}
 	}
 	return graph, cache, nil

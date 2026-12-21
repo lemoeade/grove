@@ -238,7 +238,7 @@ func BranchFiles(ctx context.Context, root, base, head string) (mb string, files
 		return "", nil, 0, nil
 	}
 	out, err := RunCtx(ctx, root, "merge-base", "--end-of-options", base, head)
-	if errors.As(err, new(errSilent)) {
+	if answeredNo(err) {
 		err = errors.New(i18n.T("两边没有共同的祖先，没法比较"))
 	}
 	if err != nil {

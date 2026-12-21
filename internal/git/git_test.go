@@ -1046,6 +1046,35 @@ func TestLogBodyWithSeparatorAndWeb(t *testing.T) {
 	}
 }
 
+// 一个都没被忽略时 git 退出码是 1，不是出错；用户的全局忽略文件读不了、git 先说了一句警告时也一样。
+func TestCheckIgnoreNone(t *testing.T) {
+	r := testutil.NewRepo(t, "noignore")
+	r.Write("a.txt", "a\n")
+	locked := filepath.Join(t.TempDir(), "ignore")
+	if err := os.WriteFile(locked, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if ig, err := CheckIgnore(t.Context(), r.Root, []string{"a.txt"}); err != nil || len(ig) != 0 {
+			t.Errorf("CheckIgnore = %v %v", ig, err)
+		}
+		r.Git("config", "core.excludesFile", locked)
+	}
+}
+
+// 冲突的文件和各自有哪几份：我们改了、他们删了的没有第 3 份；只问一个文件时不带上别的。
+func TestUnmerged(t *testing.T) {
+	r := testutil.ConflictRepo(t, "unmerged", "dir/a.txt", "原来\n", "我的\n", "")
+	for _, rels := range [][]string{nil, {"dir/a.txt"}, {"dir"}} {
+		if un, err := Unmerged(t.Context(), r.Root, rels...); err != nil || len(un) != 1 || un["dir/a.txt"] != [4]bool{1: true, 2: true} {
+			t.Errorf("%q：%v %v", rels, un, err)
+		}
+	}
+	if un, err := Unmerged(t.Context(), r.Root, "b.txt"); err != nil || len(un) != 0 {
+		t.Errorf("没有冲突的：%v %v", un, err)
+	}
+}
+
 // 取消了的 IgnoredCtx 报错，不当成"一个忽略的都没有"；CheckIgnore 认得中文路径。
 func TestIgnoredCanceledAndQuoting(t *testing.T) {
 	r := testutil.NewRepo(t, "ignctx")

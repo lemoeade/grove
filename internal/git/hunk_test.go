@@ -158,6 +158,7 @@ func TestLinesPatch(t *testing.T) {
 		{"改没换行的最后一行再接着插", "a\nb", []LineEdit{{Start: 1, End: 2, With: []string{"B"}}, {Start: 2, End: 2, With: []string{"c\n"}}}, "a\nB\nc\n", 1},
 		{"换进来的行没换行但后面还有行", "a\nb\nc\n", []LineEdit{{Start: 1, End: 2, With: []string{"B"}}}, "a\nB\nc\n", 1},
 		{"CRLF", "a\r\nb\r\nc\r\n", []LineEdit{{Start: 1, End: 2, With: []string{"B\r\n"}}}, "a\r\nB\r\nc\r\n", 1},
+		{"混着的照多数行的换行补", "a\nb\r\nc\r\nd", []LineEdit{{Start: 4, End: 4, With: []string{"e"}}}, "a\nb\r\nc\r\nd\r\ne", 1},
 		{"空文件加两行", "", []LineEdit{{Start: 0, End: 0, With: []string{"一\n", "二\n"}}}, "一\n二\n", 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
