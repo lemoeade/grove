@@ -1188,15 +1188,19 @@ func (t *Tree) emptyOK(d string) bool {
 
 // WithExtra 把 extra（Tree.Extra 的副本）里磁盘上还在的并进读到的文件列表：paths 里没有的文件加到后面，
 // 目录另外返回；kept 是还在的那些，调用方用它换掉 Tree.Extra。只读磁盘，可以在后台调用。
+//
+// 还在是磁盘上的名字就是它（spelled）：不分大小写的卷上，外面把 a.txt 改名成 A.txt 之后 Lstat a.txt 照样成功，
+// 只看它的话旧名字会和 git 报的新名字一起留在树里。
 func WithExtra(root string, paths []string, extra map[string]bool) (out, dirs []string, kept map[string]bool) {
 	if len(extra) == 0 {
 		return paths, nil, nil
 	}
 	kept = map[string]bool{}
 	var want []string // 还在的文件
+	sp := spelled{root: root}
 	for p, dir := range extra {
 		fi, err := os.Lstat(filepath.Join(root, filepath.FromSlash(p)))
-		if err != nil || fi.IsDir() != dir {
+		if err != nil || fi.IsDir() != dir || !sp.has(p) {
 			continue
 		}
 		kept[p] = dir
@@ -1222,6 +1226,44 @@ func WithExtra(root string, paths []string, extra map[string]bool) (out, dirs []
 		return out, dirs, kept
 	}
 	return paths, dirs, kept
+}
+
+// spelled 看仓库内路径在磁盘上是不是就这么写的：每一段都在上一级的目录列表里，大小写一样（é 合起来写、拆开写算一样：
+// 树里跟 git 是合起来的，磁盘上可以是拆开的）。读过的目录和看过的上级目录记着。
+type spelled struct {
+	root  string
+	names map[string]map[string]bool // 目录 → 里面的名字（NFC）；读不了的是 nil
+	ok    map[string]bool            // 看过的目录
+}
+
+func (s *spelled) has(p string) bool {
+	dir := DirOf(p)
+	if dir != "" {
+		ok, seen := s.ok[dir]
+		if !seen {
+			if ok = s.has(dir); s.ok == nil {
+				s.ok = map[string]bool{}
+			}
+			s.ok[dir] = ok
+		}
+		if !ok {
+			return false
+		}
+	}
+	names, seen := s.names[dir]
+	if !seen {
+		if ents, err := os.ReadDir(filepath.Join(s.root, filepath.FromSlash(dir))); err == nil {
+			names = make(map[string]bool, len(ents))
+			for _, e := range ents {
+				names[norm.NFC.String(e.Name())] = true
+			}
+		}
+		if s.names == nil {
+			s.names = map[string]map[string]bool{}
+		}
+		s.names[dir] = names
+	}
+	return names == nil || names[norm.NFC.String(BaseName(p))] // 列不了的目录（没有读权限）：Lstat 说在就当在
 }
 
 // Moved 是 from 改名成了 to（文件或目录）：展开状态、Extra 和 Links 里 from 和它下面的路径跟着换，

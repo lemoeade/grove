@@ -343,6 +343,46 @@ func TestLazyDirWithExtra(t *testing.T) {
 
 // 合并单子目录：internal/ui 合成一行（Path 是最深的、Chain 是那串目录、深度只算一层）；展开时链上每一层都开，
 // 收起只收最深的；中间那层多出文件后链拆开，拆出来的两层还展开着；被忽略的目录、keep 不合。
+// 外面只改了大小写：不分大小写的卷上旧名字照样 Lstat 得到，不能当它还在（和 git 报的新名字一起列成两份）；
+// 上级目录改了的，里面的一样。
+func TestWithExtraCaseRenamed(t *testing.T) {
+	root := t.TempDir()
+	for _, p := range []string{"src/new.txt", "keep/x.txt"} {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(DirOf(p))), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, filepath.FromSlash(p)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Rename(filepath.Join(root, "src"), filepath.Join(root, "Src")); err != nil {
+		t.Fatal(err)
+	}
+	extra := map[string]bool{"src": true, "src/new.txt": false, "keep": true, "keep/x.txt": false}
+	paths, dirs, kept := WithExtra(root, []string{"Src/new.txt"}, extra)
+	if want := []string{"Src/new.txt", "keep/x.txt"}; !slices.Equal(paths, want) {
+		t.Errorf("文件 %q，应为 %q", paths, want)
+	}
+	if !slices.Equal(dirs, []string{"keep"}) || len(kept) != 2 {
+		t.Errorf("目录 %q，留着 %v", dirs, kept)
+	}
+}
+
+// 合起来写的 é 在磁盘上是拆开写的（e + U+0301）：是同一个名字，留着。
+func TestWithExtraDecomposed(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "cafe\u0301.txt"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(root, "caf\u00e9.txt")); err != nil {
+		t.Skip("这个卷上两种写法是两个文件")
+	}
+	paths, _, _ := WithExtra(root, nil, map[string]bool{"caf\u00e9.txt": false})
+	if !slices.Equal(paths, []string{"caf\u00e9.txt"}) {
+		t.Errorf("%+q", paths)
+	}
+}
+
 func TestCompactRows(t *testing.T) {
 	var tr Tree
 	tr.Done(tr.Start(), List([]string{"internal/ui/view.go", "internal/ui/list.go", "cmd/app/main.go", "cmd/tool/x.go", "go.mod"}, nil), nil)
