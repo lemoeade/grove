@@ -15,8 +15,8 @@ import (
 )
 
 // 这个文件是 Diff 标签里一块改动（hunk）上的按钮：未暂存的 diff（索引 ↔ 工作区）能暂存、丢弃这一块，
-// 已暂存的（HEAD ↔ 索引）能取消暂存这一块。补丁由 git.HunkPatch 按这个 Diff 标签两边原样的内容算（新的一边能改时是
-// 缓冲区里的，newSide），交给 git apply：暂存是 --cached，取消暂存是 --cached -R。丢弃是改缓冲区（discardIn，能撤销）；
+// 已暂存的（HEAD ↔ 索引）能取消暂存这一块。补丁由 git.ReplaceLines、git.Patch 按这个 Diff 标签两边原样的内容算（新的
+// 一边能改时是缓冲区里的，newSide），交给 git apply：暂存是 --cached，取消暂存是 --cached -R。丢弃是改缓冲区（discardIn，能撤销）；
 // 文件改不了时才是 git apply -R（改工作区，先问）。
 
 // HunkOps 是 d 这个 Diff 标签的每一块上能点什么。未跟踪、有冲突、提交里的，以及新加 / 删掉 / 改了类型的
@@ -40,18 +40,20 @@ func HunkOps(d *docs.Doc) (stage, unstage, discard bool) {
 func hunkPatch(d *docs.Doc, h text.DiffHunk, stage bool) (string, bool) {
 	old, nw := d.Raw[0], newSide(d)
 	if stage {
-		to, ok := git.ReplaceLines(old, h.OldStart, h.OldEnd, likeIndex(old, nw), h.NewStart, h.NewEnd)
-		return git.HunkPatch(d.Change.Path, old, to), ok
+		to, ok := git.ReplaceLines(old, likeIndex(old, nw), git.LineEdit{Start: h.OldStart, End: h.OldEnd, From: h.NewStart, To: h.NewEnd})
+		return git.Patch(d.Change.Path, old, to), ok
 	}
-	from, ok := git.ReplaceLines(nw, h.NewStart, h.NewEnd, old, h.OldStart, h.OldEnd)
-	return git.HunkPatch(d.Change.Path, from, nw), ok
+	from, ok := git.ReplaceLines(nw, old, git.LineEdit{Start: h.NewStart, End: h.NewEnd, From: h.OldStart, To: h.OldEnd})
+	return git.Patch(d.Change.Path, from, nw), ok
 }
 
 // likeIndex 是工作区里的 nw 放进暂存区时的样子：暂存区里全是 LF、工作区里全是 CRLF 时（.gitattributes 的 eol=crlf、
 // core.autocrlf）换成 LF，和 git add 一样。git apply --cached 不替我们换，原样放进去就成了两种换行混着。
+// 还有单独的 \r 的不换：换完它会和后面的 \n 并成一个换行，行号就对不上了（git 真要换的，stagesAsIs 会拦下）。
 func likeIndex(index, nw []byte) []byte {
 	lf, crlf := []byte("\n"), []byte("\r\n")
-	if !bytes.Contains(index, lf) || bytes.Contains(index, crlf) || bytes.Count(nw, crlf) != bytes.Count(nw, lf) {
+	n := bytes.Count(nw, crlf)
+	if !bytes.Contains(index, lf) || bytes.Contains(index, crlf) || bytes.Count(nw, lf) != n || bytes.Count(nw, []byte("\r")) != n {
 		return nw
 	}
 	return bytes.ReplaceAll(nw, crlf, lf)

@@ -2,8 +2,10 @@ package app
 
 import (
 	"context"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // 行级暂存的配对规则在临时仓库里走一遍：旧的十行里 3、4 改成 3x、4x、4y（前两行配对，4y 没配对），8 删了。
@@ -31,6 +34,13 @@ func TestLinesEdits(t *testing.T) {
 		return text.DiffLineRange{Side: text.DiffOld, Start: a, End: b}
 	}
 
+	patchOf := func(t *testing.T, base, other string, sel text.DiffLineRange, toOld bool) string {
+		to, ok := git.ReplaceLines([]byte(base), []byte(other), linesEdits(hunks, sel, toOld)...)
+		if !ok {
+			t.Fatal("行号超出范围")
+		}
+		return git.Patch("f.txt", []byte(base), to)
+	}
 	r := testutil.NewRepo(t, "lines")
 	r.Write("f.txt", old)
 	r.Commit("初始")
@@ -58,7 +68,11 @@ func TestLinesEdits(t *testing.T) {
 			}
 			r.Write("f.txt", base)
 			r.Git("add", "f.txt")
-			patch := git.LinesPatch("f.txt", git.Lines([]byte(base)), linesEdits(git.Lines([]byte(old)), git.Lines([]byte(nw)), hunks, tc.sel, tc.toOld))
+			other := old
+			if tc.toOld {
+				other = nw
+			}
+			patch := patchOf(t, base, other, tc.sel, tc.toOld)
 			if out, err := git.RunOp(context.Background(), r.Root, patch, "apply", "--check", "--cached", "-"); err != nil {
 				t.Fatalf("--check: %v\n%s\n补丁:\n%s", err, out, patch)
 			}
@@ -73,7 +87,7 @@ func TestLinesEdits(t *testing.T) {
 
 	// 丢弃：工作区（新的）上去掉选中的没配对的那一行
 	r.Write("f.txt", nw)
-	patch := git.LinesPatch("f.txt", git.Lines([]byte(nw)), linesEdits(git.Lines([]byte(old)), git.Lines([]byte(nw)), hunks, newSide(4, 4), false))
+	patch := patchOf(t, nw, old, newSide(4, 4), false)
 	if out, err := git.RunOp(context.Background(), r.Root, patch, "apply", "-"); err != nil {
 		t.Fatalf("丢弃: %v\n%s", err, out)
 	}
@@ -83,8 +97,58 @@ func TestLinesEdits(t *testing.T) {
 
 	// 只选了没改的行
 	for _, sel := range []text.DiffLineRange{newSide(0, 1), oldSide(4, 6), newSide(9, 9)} {
-		if es := linesEdits(git.Lines([]byte(old)), git.Lines([]byte(nw)), hunks, sel, true); len(es) != 0 {
+		if es := linesEdits(hunks, sel, true); len(es) != 0 {
 			t.Errorf("%+v 选的都是没改的行，却有改动 %+v", sel, es)
+		}
+	}
+}
+
+// 随机的两份文字（三种换行混着、末尾有没有换行）：一块块暂存完和工作区的一样（换行只看认成几行）；
+// 从新的一边选中一块两边的全部行取消暂存，那一块回到旧的样子。补丁每次都打得出来的那份全文由 git.Patch 的测试保证。
+func TestStageRandomLines(t *testing.T) {
+	rng := rand.New(rand.NewPCG(7, 21))
+	doc := func() string {
+		var b strings.Builder
+		for range rng.IntN(7) {
+			b.WriteString([]string{"a", "b", "c", "", "d"}[rng.IntN(5)] + []string{"\n", "\n", "\r\n", "\r"}[rng.IntN(4)])
+		}
+		return b.String() + []string{"", "e"}[rng.IntN(2)]
+	}
+	for i := range 3000 {
+		hunksOf := func(old, nw string) []text.DiffHunk { // Diff 标签里的，编辑器里改动标记的（空文件算没有行）
+			if i%2 == 0 {
+				return (&docs.DiffModel{Old: text.NewBuffer(old), New: text.NewBuffer(nw)}).Hunks()
+			}
+			return (&docs.HunkTracker{}).Hunks(text.NewBuffer(old), text.NewBuffer(nw))
+		}
+		old, nw := doc(), doc()
+		index := old
+		for _, h := range slices.Backward(hunksOf(old, nw)) { // 从后往前，前面几块的行号不变
+			d := &docs.Doc{}
+			d.Raw, d.Change.Path = [2][]byte{[]byte(index), []byte(nw)}, "f"
+			to, ok := git.ReplaceLines(d.Raw[0], likeIndex(d.Raw[0], d.Raw[1]), git.LineEdit{Start: h.OldStart, End: h.OldEnd, From: h.NewStart, To: h.NewEnd})
+			if patch, pok := hunkPatch(d, h, true); !ok || !pok || patch == "" {
+				t.Fatalf("%q → %q：%+v 没有补丁", index, nw, h)
+			}
+			index = string(to)
+		}
+		if textenc.LF(index) != textenc.LF(nw) {
+			t.Fatalf("%q → %q：都暂存了是 %q", old, nw, index)
+		}
+
+		for _, h := range hunksOf(old, nw) { // 每一块：先取消旧的一边选中的，再取消新的一边选中的，两边合起来就是整块取消
+			es := append(linesEdits([]text.DiffHunk{h}, text.DiffLineRange{Side: text.DiffNew, Start: h.NewStart, End: h.NewEnd - 1}, false),
+				linesEdits([]text.DiffHunk{h}, text.DiffLineRange{Side: text.DiffOld, Start: h.OldStart + min(h.OldEnd-h.OldStart, h.NewEnd-h.NewStart), End: h.OldEnd - 1}, false)...)
+			byLines, ok := git.ReplaceLines([]byte(nw), []byte(old), es...)
+			whole, _ := git.ReplaceLines([]byte(nw), []byte(old), git.LineEdit{Start: h.NewStart, End: h.NewEnd, From: h.OldStart, To: h.OldEnd})
+			if i%2 == 0 && (!ok || string(byLines) != string(whole)) { // 选行只在 Diff 标签里
+				t.Fatalf("%q → %q：%+v 按行取消是 %q，整块取消是 %q", old, nw, h, byLines, whole)
+			}
+			buf := text.NewBuffer(nw) // 能改的 Diff 里丢弃这一块，改的是缓冲区
+			docs.RevertHunk(text.NewBuffer(old), buf, h)
+			if textenc.LF(buf.String()) != textenc.LF(string(whole)) {
+				t.Fatalf("%q → %q：%+v 丢弃是 %q，取消暂存是 %q", old, nw, h, buf.String(), whole)
+			}
 		}
 	}
 }

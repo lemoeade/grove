@@ -3,6 +3,8 @@ package git
 import (
 	"strings"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // FuzzParseWeb 模糊测试远程地址解析：不 panic，且返回 OK 时 Base 必须带合法前缀且无空白。
@@ -37,20 +39,26 @@ func FuzzParseWeb(f *testing.F) {
 	})
 }
 
-// FuzzLinesPatch 模糊测试补丁生成：不 panic，对有效编辑总能产出含 diff --git 头的补丁。
-func FuzzLinesPatch(f *testing.F) {
-	f.Add("a.txt", "a\nb\nc\n", 1, 2, "B\n")
-	f.Add("foo b/bar.txt", "a\r\nb", 2, 2, "c")
-	f.Add(`we"ird\path`, "", 0, 0, "x\n")
-	f.Add("trail ", "line1\r\nline2\r\n", 0, 1, "NEW")
-	f.Fuzz(func(t *testing.T, path, old string, start, end int, with string) {
-		var w []string
-		if with != "" {
-			w = Lines([]byte(with))
+// FuzzReplaceLines 模糊测试按行换：不 panic；没有改动时原样，换出来的行数对得上；补丁有 diff 头，没差别时是空的。
+func FuzzReplaceLines(f *testing.F) {
+	f.Add("a.txt", "a\nb\nc\n", "B\n", 1, 2, 0, 1)
+	f.Add("foo b/bar.txt", "a\r\nb", "a\r\nb\r\nc", 2, 2, 2, 3)
+	f.Add(`we"ird\path`, "", "x\n", 0, 1, 0, 2)
+	f.Add("trail ", "line1\rline2\r\n", "NEW", 0, 1, 0, 1)
+	f.Fuzz(func(t *testing.T, path, old, with string, start, end, from, to int) {
+		if same, ok := ReplaceLines([]byte(old), []byte(with)); !ok || string(same) != old {
+			t.Fatalf("没有改动时 %q 成了 %q", old, same)
 		}
-		p := LinesPatch(path, Lines([]byte(old)), []LineEdit{{Start: start, End: end, With: w}})
-		if p != "" && !strings.HasPrefix(p, "diff --git ") {
-			t.Errorf("补丁缺少 diff 头：%q", p)
+		out, ok := ReplaceLines([]byte(old), []byte(with), LineEdit{Start: start, End: end, From: from, To: to})
+		if !ok {
+			return
+		}
+		// 都删光了也还有一行空的
+		if got, want := len(textenc.SplitLines(string(out))), max(1, len(textenc.SplitLines(old))-(end-start)+to-from); got != want {
+			t.Errorf("%q 的 [%d, %d) 换成 %q 的 [%d, %d) 成了 %q：%d 行，要 %d 行", old, start, end, with, from, to, out, got, want)
+		}
+		if p := Patch(path, []byte(old), out); strings.HasPrefix(p, "diff --git ") == (old == string(out)) {
+			t.Errorf("%q → %q 的补丁 %q", old, out, p)
 		}
 	})
 }

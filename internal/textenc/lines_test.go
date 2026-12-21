@@ -74,6 +74,22 @@ func TestLineEnding(t *testing.T) {
 	}
 }
 
+// SplitLines 分的行拼起来就是原文，每行只有结尾有换行，行数和去掉换行的字和 LF 以后按 \n 切的一样。
+func TestSplitLines(t *testing.T) {
+	for _, s := range []string{"", "a", "a\n", "a\r", "a\r\n", "\n\r", "\r\r\n\n", "a\rb\nc\r\nd", "一\r\n\r\n二\n"} {
+		got, want := SplitLines(s), strings.Split(LF(s), "\n")
+		if strings.Join(got, "") != s || len(got) != len(want) {
+			t.Errorf("SplitLines(%q) = %q，要 %d 行", s, got, len(want))
+			continue
+		}
+		for i, l := range got {
+			if strings.TrimRight(l, "\r\n") != want[i] || (LF(l) == want[i]) != (i == len(got)-1) {
+				t.Errorf("SplitLines(%q) 的第 %d 行是 %q，要 %q", s, i, l, want[i])
+			}
+		}
+	}
+}
+
 // BOM 和换行只在这个包里定义：别的非测试的 Go 文件里出现 BOM 的字面、或者两次 ReplaceAll（NewReplacer）把 \r\n
 // 和单独的 \r 换成 \n 的老写法，就失败。
 func TestOneDefinition(t *testing.T) {

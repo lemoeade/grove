@@ -242,8 +242,8 @@ func (em EdMod) PeekStage() {
 		if !fi.ModTime().Equal(mtime) || fi.Size() != size || docs.SumOf(head) != base {
 			return st, errHunkStale()
 		}
-		if to, ok := git.ReplaceLines(head, h.OldStart, h.OldEnd, likeIndex(head, disk), h.NewStart, h.NewEnd); ok {
-			st.patch = git.HunkPatch(rel, head, to)
+		if to, ok := git.ReplaceLines(head, likeIndex(head, disk), git.LineEdit{Start: h.OldStart, End: h.OldEnd, From: h.NewStart, To: h.NewEnd}); ok {
+			st.patch = git.Patch(rel, head, to)
 		}
 		if st.patch == "" {
 			return st, errHunkStale()

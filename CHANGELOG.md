@@ -297,6 +297,11 @@ What changed in each version, newest first.
 - Editor: a cursor that moves into folded lines opens the fold also when it isn't the primary one, and Fold All leaves
   the caret alone on a line that stays visible after a fold that crosses another (a Python function with an unindented
   triple-quoted string). Typing could change text in hidden lines.
+- Staging, unstaging or discarding a hunk or selected lines acts on the lines shown. In a file with lone CR line breaks
+  it could take a different line (staging one change dropped another) or refuse, and in a CRLF file, adding or removing
+  the line break at the end left a stray CR or a lone LF in the index. A trailing line break can now be staged by selecting
+  the empty line that stands for it.
+- Stage Hunk on the change card in the editor no longer adds an empty line at the end when the committed file is empty.
 
 ## v0.6.1 — 2026-12-06
 

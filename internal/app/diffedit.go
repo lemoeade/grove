@@ -3,7 +3,6 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
@@ -171,23 +170,4 @@ func (om OpsMod) RevertDiffHunk(d *docs.Doc, line int) bool {
 	}
 	om.discardIn(d, i18n.T("丢弃这一块"), docs.RevertHunkEdit(d.DiffModel.Old.Snapshot(), f.Buf.Snapshot(), hs[i]))
 	return true
-}
-
-// withEdits 是把 edits 套到 lines（git.Lines 分的，带着换行）上的全文；中间的行都得有换行。
-func withEdits(lines []string, edits []git.LineEdit) string {
-	var out []string
-	at := 0
-	for _, e := range edits {
-		out = append(append(out, lines[at:e.Start]...), e.With...)
-		at = e.End
-	}
-	out = append(out, lines[at:]...)
-	var b strings.Builder
-	for i, l := range out {
-		b.WriteString(l)
-		if i < len(out)-1 && !strings.HasSuffix(l, "\n") {
-			b.WriteByte('\n')
-		}
-	}
-	return b.String()
 }

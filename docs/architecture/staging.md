@@ -29,8 +29,8 @@ the context menu):
   type-changed diffs, compares and previews have no hunk buttons. `diffContent` (`ui/difftab.go`) forwards this to
   `DiffModel.HunkActions`, including while there is unsaved text.
 - `hunkPatch` builds the patch from the tab's raw bytes (`Doc.Raw[0]` / `Raw[1]`, or the live buffer `newSide` in an
-  editable Diff): `git.ReplaceLines` applies that single hunk to one side, then `git.HunkPatch` produces a single-hunk
-  patch:
+  editable Diff): `git.ReplaceLines` applies that single hunk to one side, then `git.Patch` compares the two full
+  texts:
   - Stage (`StageHunk`): apply hunk onto old side → `git apply --cached -`.
   - Unstage (`UnstageHunk`): remove hunk from new side → `git apply --cached -R -`.
   - Discard (`DiscardHunk`): in an editable Diff, edits the buffer directly (`discardIn`, undoable via `⌘Z`, no prompt).
@@ -44,14 +44,14 @@ Clicking line numbers (and `⇧`-click / dragging) selects lines in `DiffModel.S
 just those lines (`diff.stageLines` / `diff.unstageLines` / `diff.discardLines`, and `linesBar`), governed by `LinesOps`:
 
 - `linesEdits` pairs old line `i` and new line `i` within each hunk (up to the shorter side) and converts selections into
-  `[]git.LineEdit`:
+  `[]git.LineEdit` (lines of one side replaced by lines of the other):
   - Stage (targets old side / index): selected paired new line replaces its old counterpart; unpaired new line inserts
     at the hunk's end; selected old line deletes.
   - Unstage / discard (targets new side): selected paired new line reverts to its old counterpart; unpaired new line
     deletes; selected paired old line inserts back before its counterpart; unpaired old line inserts at the end.
   - Selecting only unchanged context lines shows `"No changes on the selected lines"`.
-- `git.LinesPatch` **always applies forward** (never `-R`), avoiding reverse-patch context issues and second full-text
-  passes: Stage applies onto the index (`--cached`), Unstage applies onto the staged copy (`--cached`, leaving the
+- `linesPatch` runs them through the same `git.ReplaceLines` and `git.Patch`, and the patch **always applies forward**
+  (never `-R`), avoiding reverse-patch context issues: Stage applies onto the index (`--cached`), Unstage applies onto the staged copy (`--cached`, leaving the
   working tree alone), and Discard applies onto the working tree (after `AskDanger`, or into the buffer via `discardIn`
   for editable Diffs).
 - Pairing always uses `DiffModel.Hunks()` (ged's once drawn, otherwise `linediff`), matching what is on screen. Selection
@@ -59,11 +59,14 @@ just those lines (`diff.stageLines` / `diff.unstageLines` / `diff.discardLines`,
 
 ### Building the patch (`git/hunk.go`)
 
-- `HunkPatch(path, from, to)` strips identical head/tail runs and delegates the middle to `LinesPatch`.
-- `LinesPatch(path, old, edits)` formats standard unified hunks with `HunkContext` (3) lines of context, merging changes
-  within `2×HunkContext` unchanged lines, handling missing trailing newlines and quoting special paths (`patchName`).
-  `git.Lines` preserves each line's `"\n"`, whereas the Diff view splits on `"\n"` (so a trailing newline's empty final
-  view row is ignored).
+- `ReplaceLines(text, with, edits...)` counts lines the way the view does (`textenc.SplitLines`: `\r\n`, a lone `\r` and
+  `\n` all end a line, and a trailing line break is followed by one more empty line), so the hunks' and the selection's line
+  numbers fit as they are, including the empty last line that stands for a trailing newline. A line that was last and
+  now has something after it gets the line break that stood before the following line on that line's own side.
+- `Patch(path, from, to)` compares two full texts by git's lines (only `\n` ends one) with `linediff` and writes standard
+  unified hunks with `HunkContext` (3) lines of context, merging changes within `2×HunkContext` unchanged lines, marking
+  missing trailing newlines and quoting special paths (`patchName`). The two ways of counting lines never meet: one
+  produces a text, the other compares texts.
 - **Line endings and filters**: when the index is LF-only and the working tree CRLF-only (`eol=crlf` / `core.autocrlf`),
   staging normalizes to LF (`likeIndex`) because `git apply --cached` doesn't run `git add`'s conversion. For other
   Git conversions (`working-tree-encoding`, LFS / clean filters, `ident`, mixed line endings under `text`), `stagesAsIs`
@@ -129,7 +132,7 @@ original hunk:
 
 - **Revert** (`PeekRevert`): applies `docs.RevertHunkEdit` straight to the buffer (undoable via `⌘Z`, no confirmation).
 - **Stage** (`PeekStage`): requires the file to be saved (and unchanged on disk since the card opened), then builds a
-  patch from HEAD and the file on disk via `ReplaceLines` + `HunkPatch` and runs `git apply --cached`.
+  patch from HEAD and the file on disk via `ReplaceLines` + `Patch` and runs `git apply --cached`.
 - **Open in Diff** (`PeekOpenDiff`): prefers the unstaged diff and sets `Doc.HunkLine` so `gedDiff` focuses the hunk
   containing that new-side line (`HunkNav().AtLine`).
 - **Incremental hunks (`docs.HunkTracker`)**: compares `d.Base` (HEAD, or parent commit for history versions) with

@@ -352,6 +352,48 @@ func TestStageHunkEOL(t *testing.T) {
 	}
 }
 
+// 暂存、丢弃一块和选中的几行都按视图里看到的行算：单独的 \r 在视图里也是换行，补丁不能差出几行去；CRLF 的文件加上、去掉
+// 末尾的换行时，不多出一个 \r、不混进 \n。
+func TestStageHunkSameLinesAsView(t *testing.T) {
+	for _, tc := range []struct{ name, index, disk, first string }{
+		{"前面有单独的 \\r", "a\rb\nc\nd\ne\nf\ng\nh\ni\nj\n", "a\rb\nc\nD\nE\nf\ng\nh\nI\nj\n", "a\rb\nc\nD\nE\nf\ng\nh\ni\nj\n"},
+		{"改的行里有单独的 \\r", "a\nb\rc\nd\n", "a\nb\rC\nd\n", "a\nb\rC\nd\n"},
+		{"都是单独的 \\r", "a\rb\rc", "a\rB\rc", "a\rB\rc"},
+		{"CRLF 去掉末尾换行", "a\r\nb\r\n", "a\r\nb", "a\r\nb"},
+		{"CRLF 加上末尾换行", "a\r\nb", "a\r\nb\r\n", "a\r\nb\r\n"},
+		{"CRLF 末尾没有换行，后面加一行", "a\r\nb", "a\r\nb\r\nc", "a\r\nb\r\nc"},
+	} {
+		open := func(t *testing.T) (*diffCase, *docs.Doc, text.DiffHunk) {
+			m := testutil.NewRepo(t, "view")
+			m.Write("a.x", tc.index)
+			m.Commit("初始")
+			m.Write("a.x", tc.disk)
+			c := newDiffCase(t, m)
+			d := c.bind(c.open("a.x", true))
+			return c, d, d.DiffModel.Hunks()[0]
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			c, d, h := open(t)
+			c.a.Ops().StageHunk(d, h)
+			c.wait("暂存这一块", idle(c.r))
+			c.noAlert()
+			c.index("a.x", tc.first)
+		})
+		t.Run(tc.name+"：选中的行", func(t *testing.T) {
+			c, d, h := open(t)
+			side, from, to := text.DiffNew, h.NewStart, h.NewEnd
+			if from == to {
+				side, from, to = text.DiffOld, h.OldStart, h.OldEnd
+			}
+			d.DiffModel.SetSelectedLines(text.DiffLineRange{Side: side, Start: from, End: to - 1}, true)
+			c.a.Ops().StageLines(d)
+			c.wait("暂存选中的行", idle(c.r))
+			c.noAlert()
+			c.index("a.x", tc.first)
+		})
+	}
+}
+
 // git add 会转换内容的文件（.gitattributes 的 working-tree-encoding、filter，混着两种换行又要转换的）：磁盘上的一块
 // 原样放进暂存区就坏了，不放，说要暂存整个文件。
 func TestStageHunkConverted(t *testing.T) {

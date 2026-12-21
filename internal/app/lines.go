@@ -10,7 +10,8 @@ import (
 )
 
 // 行级暂存：Diff 标签里点行号选几行（⇧ 点扩大到那一行），只暂存 / 取消暂存 / 丢弃选中的那几行。能做的和每一块上的
-// 一样（HunkOps）。一块改动里旧的第 i 行和新的第 i 行配成一对（i 小于两边行数少的那个），补丁由 git.LinesPatch 算：
+// 一样（HunkOps）。一块改动里旧的第 i 行和新的第 i 行配成一对（i 小于两边行数少的那个），改完的全文由 git.ReplaceLines 算、
+// 补丁由 git.Patch 算：
 //
 //   - 暂存（改旧的一边，git apply --cached）：选中新的一行，配了对的换掉对面那行，没配对的插在这一块旧的末尾；
 //     选中旧的一行，删掉它。
@@ -49,37 +50,33 @@ func ClearSelectedLines(d *docs.Doc) {
 	}
 }
 
-// linesEdits 是选中的行 sel 要套的改动：toOld 为真时改旧的一边（暂存），否则改新的一边（取消暂存、丢弃）。
-// a、b 是两边的行（git.Lines），hunks 是 Diff 视图里的每一块（行号一样，只是视图在以换行结尾的文件后面多一行空的，
-// 那一行不算）。选中的行里不在任何一块里的（没改的上下文）什么也不做。
-func linesEdits(a, b []string, hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
+// linesEdits 是选中的行 sel 要套的改动：toOld 为真时改旧的一边（暂存），否则改新的一边（取消暂存、丢弃），换上去的行都来自另一边。
+// hunks 是 Diff 视图里的每一块。选中的行里不在任何一块里的（没改的上下文）什么也不做。
+func linesEdits(hunks []text.DiffHunk, sel text.DiffLineRange, toOld bool) []git.LineEdit {
 	var es []git.LineEdit
 	for _, h := range hunks {
-		o0, o1 := min(h.OldStart, len(a)), min(h.OldEnd, len(a))
-		n0, n1 := min(h.NewStart, len(b)), min(h.NewEnd, len(b))
-		pairs := min(o1-o0, n1-n0)
-		lo, hi := o0, o1
+		pairs := min(h.OldEnd-h.OldStart, h.NewEnd-h.NewStart)
+		lo, hi := h.OldStart, h.OldEnd
 		if sel.Side == text.DiffNew {
-			lo, hi = n0, n1
+			lo, hi = h.NewStart, h.NewEnd
 		}
 		for l := max(lo, sel.Start); l < min(hi, sel.End+1); l++ {
 			i := l - lo
+			o, n := h.OldStart+i, h.NewStart+i
 			var e git.LineEdit
 			switch {
 			case toOld && sel.Side == text.DiffNew && i < pairs:
-				e = git.LineEdit{Start: o0 + i, End: o0 + i + 1, With: []string{b[l]}}
+				e = git.LineEdit{Start: o, End: o + 1, From: l, To: l + 1}
 			case toOld && sel.Side == text.DiffNew:
-				e = git.LineEdit{Start: o1, End: o1, With: []string{b[l]}}
-			case toOld:
-				e = git.LineEdit{Start: l, End: l + 1}
+				e = git.LineEdit{Start: h.OldEnd, End: h.OldEnd, From: l, To: l + 1}
 			case sel.Side == text.DiffNew && i < pairs:
-				e = git.LineEdit{Start: l, End: l + 1, With: []string{a[o0+i]}}
-			case sel.Side == text.DiffNew:
+				e = git.LineEdit{Start: l, End: l + 1, From: o, To: o + 1}
+			case toOld, sel.Side == text.DiffNew: // 自己这一边的一行，删掉
 				e = git.LineEdit{Start: l, End: l + 1}
 			case i < pairs:
-				e = git.LineEdit{Start: n0 + i, End: n0 + i, With: []string{a[l]}}
+				e = git.LineEdit{Start: n, End: n, From: l, To: l + 1}
 			default:
-				e = git.LineEdit{Start: n1, End: n1, With: []string{a[l]}}
+				e = git.LineEdit{Start: h.NewEnd, End: h.NewEnd, From: l, To: l + 1}
 			}
 			es = append(es, e)
 		}
@@ -93,17 +90,16 @@ func (om OpsMod) linesPatch(d *docs.Doc, toOld bool) (patch string, n int) {
 	if !ok {
 		return "", 0
 	}
-	old, nw := d.Raw[0], newSide(d)
+	base, other := newSide(d), d.Raw[0]
 	if toOld {
-		nw = likeIndex(old, nw)
+		base, other = other, likeIndex(other, base)
 	}
-	a, b := git.Lines(old), git.Lines(nw)
-	base := b
-	if toOld {
-		base = a
+	to, ok := git.ReplaceLines(base, other, linesEdits(d.DiffModel.Hunks(), sel, toOld)...)
+	if !ok {
+		om.a.Ws.Toast = errHunkStale().Error()
+		return "", 0
 	}
-	patch = git.LinesPatch(d.Change.Path, base, linesEdits(a, b, d.DiffModel.Hunks(), sel, toOld))
-	if patch == "" {
+	if patch = git.Patch(d.Change.Path, base, to); patch == "" {
 		om.a.Ws.Toast = i18n.T("选中的行里没有改动")
 	}
 	return patch, sel.End - sel.Start + 1
@@ -154,10 +150,13 @@ func (om OpsMod) DiscardLines(d *docs.Doc) {
 	if f := diffFile(d); f != nil {
 		sel, _ := d.DiffModel.SelectedLines()
 		now := f.Buf.String()
-		a, b := git.Lines([]byte(d.DiffModel.Old.String())), git.Lines([]byte(now))
-		to := withEdits(b, linesEdits(a, b, d.DiffModel.Hunks(), sel, false))
+		to, ok := git.ReplaceLines([]byte(now), []byte(d.DiffModel.Old.String()), linesEdits(d.DiffModel.Hunks(), sel, false)...)
 		ClearSelectedLines(d)
-		om.discardIn(d, i18n.T("丢弃选中的行"), docs.LineEdits(now, to)...)
+		if !ok {
+			om.a.Fail(i18n.T("丢弃选中的行"), errHunkStale())
+			return
+		}
+		om.discardIn(d, i18n.T("丢弃选中的行"), docs.LineEdits(now, string(to))...)
 		return
 	}
 	note := linesNote(d, n)

@@ -65,7 +65,7 @@ func (m *DiffModel) Present(unified, actions bool) {
 	m.Unified, m.HunkActions, m.LineSelection = unified, actions, actions
 }
 
-// Hunks 是一处处改动（行号从 0 起，和 git.Lines 分的一样，只是以换行结尾的文件后面多一行空的）。
+// Hunks 是一处处改动（行号从 0 起，和 textenc.SplitLines 分的一样：以换行结尾的文件后面还有一行空的）。
 func (m *DiffModel) Hunks() []text.DiffHunk {
 	if m.View != nil {
 		return m.View.Hunks()

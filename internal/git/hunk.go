@@ -8,41 +8,63 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/linediff"
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
-// 这个文件是块级（hunk）暂存 / 取消暂存 / 丢弃用的补丁。Diff 视图按行（"\n" 分开，CRLF 当一行）
-// 给出每一块改动的位置；把那一块套到一边上得到另一份全文，再和原来的比出只有这一块的补丁，交给
-// git apply（--cached 改索引，-R 反着打）。git apply 要上下文对得上才打，所以磁盘上的文件在
-// 读 diff 之后又被改过时，它会失败而不是乱改。
+// 这个文件是块级（hunk）、行级暂存 / 取消暂存 / 丢弃用的补丁：Diff 视图按编辑器的行（\r\n、单独的 \r、\n 都是换行）
+// 给出改动的位置，ReplaceLines 把要的那几处套到一边上得到另一份全文，Patch 再按 git 的行（只认 \n）比两份全文出补丁，
+// 交给 git apply（--cached 改索引，-R 反着打）。git apply 要上下文对得上才打，所以磁盘上的文件在读 diff 之后
+// 又被改过时，它会失败而不是乱改。
 
 // HunkContext 是补丁里改动上下各带几行没改的，和 git diff 默认的一样。
 const HunkContext = 3
 
-// ReplaceLines 把 text 的第 from 到 to 行（从 0 起，不含 to；按 "\n" 分行，和 Diff 视图的行号一样）
-// 换成 with 的第 wFrom 到 wTo 行，返回新的全文。行号超出范围时 ok 为 false。
-func ReplaceLines(text []byte, from, to int, with []byte, wFrom, wTo int) (out []byte, ok bool) {
-	nl := []byte{'\n'}
-	a, b := bytes.Split(text, nl), bytes.Split(with, nl)
-	if from < 0 || from > to || to > len(a) || wFrom < 0 || wFrom > wTo || wTo > len(b) {
-		return nil, false
-	}
-	return bytes.Join(slices.Concat(a[:from], b[wFrom:wTo], a[to:]), nl), true
-}
+// LineEdit 是按行的一处改动：一边的第 Start 到 End 行（从 0 起，不含 End，和 Diff 视图的行号一样）换成另一边的
+// 第 From 到 To 行。From == To 是删掉，Start == End 是插在第 Start 行前面。
+type LineEdit struct{ Start, End, From, To int }
 
-// HunkPatch 是把 path 从 from 改成 to 的补丁（git diff 的格式，一个文件一块，上下各带 HunkContext 行），
-// 两份一样时为 ""。from 和 to 应只差连续的一段：去掉相同的头尾，中间就是那一块。
-func HunkPatch(path string, from, to []byte) string {
-	a, b := Lines(from), Lines(to)
-	p := 0
-	for p < len(a) && p < len(b) && a[p] == b[p] {
-		p++
+// ReplaceLines 把 text 的 edits 这几处换成 with 里的行，返回新的全文。edits 要按 Start 排好、互不重叠；排错了、行号超出范围时
+// ok 为 false。两行之间总有换行、最后一行没有：原来是最后一行、后面接上了别的行的，补后面那一行在自己那一边前面的那个换行，
+// 那边它是第一行时照两边多数行的。空的 text 当一行空的，整个换成 with 时（编辑器里的改动标记把它当一行也没有）就是 with。
+func ReplaceLines(text, with []byte, edits ...LineEdit) (out []byte, ok bool) {
+	a, b := textenc.SplitLines(string(text)), textenc.SplitLines(string(with))
+	if len(text) == 0 && len(edits) == 1 && edits[0] == (LineEdit{To: len(b)}) {
+		return with, true
 	}
-	s := 0
-	for s < len(a)-p && s < len(b)-p && a[len(a)-1-s] == b[len(b)-1-s] {
-		s++
+	last := "" // 上一行，还没写它的换行
+	n := 0
+	add := func(side []string, from, to int) {
+		for i := from; i < to; i++ {
+			if n > 0 {
+				words := strings.TrimRight(last, "\r\n")
+				eol := last[len(words):]
+				if eol == "" && i > 0 {
+					eol = side[i-1][len(strings.TrimRight(side[i-1], "\r\n")):]
+				}
+				if eol == "" {
+					eol = textenc.LineEnding(slices.Concat(text, with))
+				}
+				if words == "" && eol == "\n" && len(out) > 0 && out[len(out)-1] == '\r' {
+					eol = "\r" // 接在单独的 \r 后面的空行：写 \n 就和它并成一个换行了
+				}
+				out = append(append(out, words...), eol...)
+			}
+			last = side[i]
+			n++
+		}
 	}
-	return LinesPatch(path, a, []LineEdit{{Start: p, End: len(a) - s, With: b[p : len(b)-s]}})
+	at := 0
+	for _, e := range edits {
+		if e.Start < at || e.Start > e.End || e.End > len(a) || e.From < 0 || e.From > e.To || e.To > len(b) {
+			return nil, false
+		}
+		add(a, at, e.Start)
+		add(b, e.From, e.To)
+		at = e.End
+	}
+	add(a, at, len(a))
+	return append(out, strings.TrimRight(last, "\r\n")...), true
 }
 
 // HashAdded 是 git add 把内容是 data 的 path 放进暂存区后的哈希：按 .gitattributes、配置转换过（编码、换行、filter），
@@ -61,38 +83,30 @@ func hashObject(ctx context.Context, root string, data []byte, how string) (stri
 	return strings.TrimSpace(out.String()), err
 }
 
-// LineEdit 是按行的一处改动（行级暂存）：把第 Start 到 End 行（从 0 起，不含 End，和 Diff 视图的行号一样）
-// 换成 With。With 的每行带着自己的换行（git 分行的算法，见 Lines）；为空是删掉这几行，Start == End 是插在第 Start 行前面。
-type LineEdit struct {
-	Start, End int
-	With       []string
-}
-
-// LinesPatch 是把 edits 套到 path 的 old（Lines 分好的行）上的补丁（git diff 的格式）：每处改动一块，上下各带 HunkContext 行，
-// 隔得近（中间没改的不超过 2×HunkContext 行）的并成一块。edits 要按 Start 排好、互不重叠，行号超出 old 时为 ""；
-// 什么都没改也是 ""。套完以后除了最后一行都得有换行：没有换行的最后一行后面插了东西，就把它也算进改动、补上换行。
-func LinesPatch(path string, old []string, edits []LineEdit) string {
-	es, ok := mergeEdits(old, edits)
-	if !ok || len(es) == 0 {
+// Patch 是把 path 从 from 改成 to 的补丁（git diff 的格式）：每处改动一块，上下各带 HunkContext 行，隔得近
+// （中间没改的不超过 2×HunkContext 行）的并成一块。两份一样时为 ""。
+func Patch(path string, from, to []byte) string {
+	a, b := gitLines(from), gitLines(to)
+	hs := linediff.DiffHunks(a, b, false)
+	if len(hs) == 0 {
 		return ""
 	}
 	var w strings.Builder
 	an, bn := patchName("a/", path), patchName("b/", path)
 	fmt.Fprintf(&w, "diff --git %s %s\n--- %s\n+++ %s\n", an, bn, an, bn)
-	delta := 0 // 前面的块让新的一边多了（少了）几行
-	for len(es) > 0 {
+	for len(hs) > 0 {
 		n := 1
-		for n < len(es) && es[n].Start-es[n-1].End <= 2*HunkContext {
+		for n < len(hs) && hs[n].OldStart-hs[n-1].OldEnd <= 2*HunkContext {
 			n++
 		}
-		delta += writeHunk(&w, old, es[:n], delta)
-		es = es[n:]
+		writeHunk(&w, a, b, hs[:n])
+		hs = hs[n:]
 	}
 	return w.String()
 }
 
-// writeHunk 写一块：edits 这几处改动连同上下文。delta 是前面的块让新的一边多了几行，返回这一块又多了几行。
-func writeHunk(w *strings.Builder, old []string, edits []LineEdit, delta int) (grow int) {
+// writeHunk 写一块：hs 这几处改动连同上下文。
+func writeHunk(w *strings.Builder, a, b []string, hs []linediff.Hunk) {
 	write := func(prefix byte, lines []string) {
 		for _, l := range lines {
 			w.WriteByte(prefix)
@@ -102,64 +116,25 @@ func writeHunk(w *strings.Builder, old []string, edits []LineEdit, delta int) (g
 			}
 		}
 	}
-	from := max(0, edits[0].Start-HunkContext)
-	to := min(len(old), edits[len(edits)-1].End+HunkContext)
-	for _, e := range edits {
-		grow += len(e.With) - (e.End - e.Start)
-	}
-	fmt.Fprintf(w, "@@ -%s +%s @@\n", hunkRange(from, to-from), hunkRange(from+delta, to-from+grow))
+	first, last := hs[0], hs[len(hs)-1]
+	before := min(first.OldStart, HunkContext) // 改动前后没改的行两边一样多
+	after := min(len(a)-last.OldEnd, HunkContext)
+	from, to := first.OldStart-before, last.OldEnd+after
+	bfrom := first.NewStart - before
+	fmt.Fprintf(w, "@@ -%s +%s @@\n", hunkRange(from, to-from), hunkRange(bfrom, last.NewEnd+after-bfrom))
 	pos := from
-	for _, e := range edits {
-		write(' ', old[pos:e.Start])
-		write('-', old[e.Start:e.End])
-		write('+', e.With)
-		pos = e.End
+	for _, h := range hs {
+		write(' ', a[pos:h.OldStart])
+		write('-', a[h.OldStart:h.OldEnd])
+		write('+', b[h.NewStart:h.NewEnd])
+		pos = h.OldEnd
 	}
-	write(' ', old[pos:to])
-	return grow
+	write(' ', a[pos:to])
 }
 
-// mergeEdits 把挨着的改动并起来，该有换行的补上；行号不对时 ok 为假。
-func mergeEdits(a []string, edits []LineEdit) (es []LineEdit, ok bool) {
-	for _, e := range edits {
-		if e.Start < 0 || e.Start > e.End || e.End > len(a) || len(es) > 0 && e.Start < es[len(es)-1].End {
-			return nil, false
-		}
-		if e.Start == e.End && len(e.With) == 0 {
-			continue
-		}
-		if k := len(es) - 1; k >= 0 && es[k].End == e.Start { // 挨着的并起来
-			es[k].End, es[k].With = e.End, append(es[k].With, e.With...)
-			continue
-		}
-		e.With = slices.Clone(e.With)
-		es = append(es, e)
-	}
-	eol := lineBreak(a, es)
-	// 没换行的最后一行后面接着写：把它也算进改动、补上换行（这样可能和前一处挨上）
-	if k, n := len(es)-1, len(a); k >= 0 && es[k].Start == n && n > 0 && !strings.HasSuffix(a[n-1], "\n") {
-		e := &es[k]
-		e.Start--
-		e.With = append([]string{a[n-1] + eol}, e.With...)
-		if k > 0 && es[k-1].End == e.Start {
-			es[k-1].End, es[k-1].With = e.End, append(es[k-1].With, e.With...)
-			es = es[:k]
-		}
-	}
-	for i := range es { // 后面还有行的，自己的最后一行要有换行
-		e := &es[i]
-		for j, l := range e.With {
-			if !strings.HasSuffix(l, "\n") && (j < len(e.With)-1 || e.End < len(a)) {
-				e.With[j] = l + eol
-			}
-		}
-	}
-	return es, true
-}
-
-// Lines 按 git 的算法分行（LineEdit.With 要的那种）：每行带着自己的 "\n"，最后一行没有 "\n" 时就是没有。
-// 以 "\n" 结尾的文件比 Diff 视图少一行（视图把最后那个换行后面的空行也算一行）。
-func Lines(data []byte) []string {
+// gitLines 按 git 的算法分行（只认 "\n"）：每行带着自己的 "\n"，最后一行没有 "\n" 时就是没有。以 "\n" 结尾的文件比
+// Diff 视图少一行（视图把最后那个换行后面的空行也算一行）。
+func gitLines(data []byte) []string {
 	lines := strings.SplitAfter(string(data), "\n")
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
@@ -176,18 +151,6 @@ func hunkRange(start, n int) string {
 		return strconv.Itoa(start + 1)
 	}
 	return strconv.Itoa(start+1) + "," + strconv.Itoa(n)
-}
-
-// lineBreak 是给没换行的行补哪种：文件里（算上改动里的）多数行用的那种，同编辑器；git 不把单独的 \r 当换行，补 \n。
-func lineBreak(a []string, es []LineEdit) string {
-	text := strings.Join(a, "")
-	for _, e := range es {
-		text += strings.Join(e.With, "")
-	}
-	if textenc.LineEnding(text) == "\r\n" {
-		return "\r\n"
-	}
-	return "\n"
 }
 
 // patchName 是补丁头里的文件名：有引号、反斜杠、控制字符时像 git 一样加引号转义；有 " b/" 或以空格结尾的也加，

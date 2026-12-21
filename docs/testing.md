@@ -271,12 +271,13 @@ local clones, fixed `window-state.json`, no `WORKBENCH_CAPTURE`; use `/bin/cat` 
 
 Tests involving write operations all use temporary repos; real repos are only used for read-only tests.
 
-- **Hunk operations**: in `internal/git`, patches from `git.HunkPatch` are actually fed to `git apply` and checked
+- **Hunk operations**: in `internal/git`, patches from `git.Patch` are actually fed to `git apply` and checked
   against the index / working tree (start and end of file, no trailing newline, CRLF, special file names, touching only
   one of two hunks, the file changing again after the diff was read); in the UI, `TestHunkOps` is the hunk part of
   `TestGitOps` (stage / unstage / discard a hunk, J / K, ⌥J / ⌥K).
-- **Line staging**: `TestLinesPatch` feeds patches from `LinesPatch` to `git apply --cached` / `git apply` (paired
-  lines, extra lines, only the old side selected, no trailing newline), and `TestLinesEdits` checks the pairing rules;
+- **Line staging**: `TestLinesEdits` checks the pairing rules (paired lines, extra lines, only the old side selected),
+  `TestPatchRandom` applies patches between random texts with `git apply`, and `TestStageRandomLines` stages random texts
+  hunk by hunk and checks that lines, whole hunks and discarding in the buffer agree, with all three line breaks mixed;
   the UI's `TestLineStaging` selects lines with `DiffModel.SetSelectedLines`, stages / unstages / discards once each, and
   compares against `git diff --cached`.
 - **blame**: `TestBlameParse` in `internal/git` runs a real `git blame --porcelain` (`--author` / `--date` pin the

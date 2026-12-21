@@ -41,6 +41,22 @@ func LF(s string) string {
 	return b.String()
 }
 
+// SplitLines 是 s 的每一行，带着自己的换行（照 LF 的认法），拼起来就是 s：最后一行是最后一个换行后面的字，没有换行，可能是空的。
+// 行号和编辑器的缓冲区、Diff 视图一样。
+func SplitLines(s string) []string {
+	var out []string
+	for {
+		i := strings.IndexAny(s, "\r\n")
+		if i < 0 {
+			return append(out, s)
+		}
+		if i++; s[i-1] == '\r' && i < len(s) && s[i] == '\n' {
+			i++
+		}
+		out, s = append(out, s[:i]), s[i:]
+	}
+}
+
 // LineEnding 是 text 这个文件用的换行：多数行用的那种（\r\n、\r 或 \n），和第一行的一样多时取第一行的，只有一行的是 \n。
 // 换行照 LF 的认法。这就是编辑器缓冲区的 LineEnding（状态栏显示的那种）；没打开的文件（全部替换、语言服务器的改动）
 // 插进去的换行照它写。编辑器里新打的换行跟的是被拆开的那一行：换行都是一种的文件里两边一样（internal/text 的测试比着），
