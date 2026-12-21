@@ -97,3 +97,29 @@ func TestNewTerminalProfile(t *testing.T) {
 		t.Fatalf("删了的配置：%q %q，提示 %q", tabs[1].Root.A.Leaf.Profile, tabs[2].Root.Leaf.Profile, c.Ws.Toast)
 	}
 }
+
+// 重新启动前问的时候那一格没了（别处关了标签、仓库移除了）：点了"重新启动"也不再起 shell，起了没有标签管它。
+func TestRestartGonePane(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, wait := newTestAppIn(t, ws, t.TempDir())
+	a.W.Shared.Settings.Shell = "/bin/sh"
+	a.W.Shared.Settings.TermDaemon = false
+	tm, r := a.Term(), a.Ws.Repos[0]
+	tm.NewTerminal(r, "")
+	_, tab, p := tm.ActivePane()
+	tm.StartPane(r, p)
+	wait("起来", func() bool { return p.Term != nil && p.pid != 0 })
+	p.pid = 0 // 问不出前台是什么：先问
+	tm.RestartPane(r, p)
+	req := a.Win().Confirming()
+	if req == nil {
+		t.Fatal("没有问")
+	}
+	a.Win().Cancel()
+	tm.closeTab(r, tab)
+	req.Fn()
+	if p.Term != nil {
+		tm.killPane(p)
+		t.Error("标签关了还重新启动了 shell")
+	}
+}

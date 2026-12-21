@@ -399,6 +399,8 @@ What changed in each version, newest first.
 - Opening several folders at once (`Grove a b`, or dropping them on the Dock icon) while an empty window is in front opens
   the first one there and each of the others in its own window; only the last one used to stay open.
 - Changing the interface language also changes the title of an open About window.
+- Confirming a terminal restart after its tab was closed or its repository removed no longer starts a shell that no tab
+  shows.
 
 ## v0.6.1 — 2026-12-06
 

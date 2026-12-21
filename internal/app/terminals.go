@@ -867,8 +867,12 @@ func closeTerm(proc *Process, p *TermPane, kill bool) {
 // RestartPane 重新启动一格的 shell（在它启动的目录）：前台有命令在跑先问。
 func (tm TermMod) RestartPane(r *Repo, p *TermPane) {
 	do := func() {
+		tab := tabOf(r, p)
+		if tab == nil || r.Gone() { // 问的时候标签关了、仓库移除了：起了没有标签管它
+			return
+		}
 		tm.StartPane(r, p)
-		tm.FocusTermTab(tabOf(r, p))
+		tm.FocusTermTab(tab)
 	}
 	if job := p.Job(); job != "" {
 		tm.a.Ask(i18n.T("重新启动终端？"), jobMessage([]string{job}), i18n.T("重新启动"), do)
