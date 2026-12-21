@@ -2247,6 +2247,7 @@
   "里面有改动": "modified content",
   "里面有未提交的改动": "Contains uncommitted changes",
   "里面有未跟踪的文件": "untracked files inside",
+  "里面还有工作区里的仓库，会一起移过去：%s": "It also contains repositories of this workspace, which are moved too: %s",
   "里面的文件会一起移过去，%s": "The files inside are moved too. %s",
   "重做选区变化": "Redo Selection Change",
   "重命名 %s → %s": "Rename %s → %s",

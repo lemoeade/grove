@@ -414,9 +414,7 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 	if isDir {
 		what, msg = i18n.T("文件夹"), i18n.Tf("里面的文件会一起移过去，%s", msg)
 	}
-	if n := tr.dirtyUnder(r, p); n > 0 {
-		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，它们会留着。", n)
-	}
+	msg += tr.trashAlso([]trashItem{{r, p}})
 	tr.a.Ask(i18n.Tf("把%s“%s”移到废纸篓？", what, path.Base(p)), msg, i18n.T("移到废纸篓"), func() {
 		if r.Gone() {
 			return
@@ -425,6 +423,32 @@ func (tr TreeMod) TrashPath(r *Repo, p string, isDir bool) {
 	})
 }
 
+// trashAlso 是移到废纸篓的问话里 items 连带着的：里面还有工作区里的别的仓库（外层的树不列它，看不出来会一起走）、
+// 改了没保存的标签（那些仓库里的也算）。没有就是空。
+func (tr TreeMod) trashAlso(items []trashItem) string {
+	var inner []string
+	for _, r := range tr.a.Ws.Repos {
+		if slices.ContainsFunc(items, func(it trashItem) bool { return it.repo != r && it.holds(r.Root) }) {
+			inner = append(inner, r.Name)
+		}
+	}
+	dirty := 0
+	for _, d := range tr.a.Ed().LiveDocs() {
+		if d.IsFile() && d.Copy == 0 && d.Modified() && slices.ContainsFunc(items, func(it trashItem) bool { return it.holds(d.Abs) }) {
+			dirty++
+		}
+	}
+	msg := ""
+	if len(inner) > 0 {
+		msg += "\n" + i18n.Tf("里面还有工作区里的仓库，会一起移过去：%s", strings.Join(inner, ", "))
+	}
+	if dirty > 0 {
+		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，它们会留着。", dirty)
+	}
+	return msg
+}
+
+// dirtyUnder 是 r 的 p（或它下面）有几个标签改了没保存。
 func (tr TreeMod) dirtyUnder(r *Repo, p string) int {
 	n := 0
 	for _, d := range tr.a.Ed().LiveDocs() {
@@ -441,6 +465,11 @@ func (tr TreeMod) trash(r *Repo, p string) { tr.trashAll([]trashItem{{r, p}}) }
 type trashItem struct {
 	repo *Repo
 	path string
+}
+
+// holds 是磁盘路径 abs 是不是这一项或在它下面：套在里面的别的仓库里的也算，和它一起移走。
+func (it trashItem) holds(abs string) bool {
+	return files.Under(filepath.ToSlash(abs), filepath.ToSlash(filepath.Join(it.repo.Root, filepath.FromSlash(it.path))))
 }
 
 // trashAll 在后台依次把 items 移到废纸篓，遇到移不动的就停下（前面的已经移了）。每项记一条日志，
@@ -474,7 +503,7 @@ func (tr TreeMod) trashAll(items []trashItem) {
 			tr.a.Log(r, i18n.Tf("移到废纸篓 %s", p), "", false)
 			if ws.Alive() {
 				for _, d := range slices.Clone(tr.a.Ed().AllDocs()) {
-					if d.IsFile() && d.Root == r.Root && files.Under(d.Rel, p) && !d.Modified() {
+					if d.IsFile() && it.holds(d.Abs) && !d.Modified() {
 						tr.a.Ed().RemoveDoc(d)
 					}
 				}

@@ -254,27 +254,18 @@ func (tr TreeMod) TrashRows(rows []TreeRow) {
 		return
 	}
 	rows = outermost(rows)
-	names, dirty := make([]string, 0, 6), 0
+	names, items := make([]string, 0, 6), make([]trashItem, len(rows))
 	for i, row := range rows {
 		if i < 5 {
 			names = append(names, "  "+path.Base(row.Path))
 		}
-		dirty += tr.dirtyUnder(row.Repo, row.Path)
+		items[i] = trashItem{row.Repo, row.Path}
 	}
 	if len(rows) > 5 {
 		names = append(names, "  "+i18n.Tf("…还有 %d 项", len(rows)-5))
 	}
-	msg := strings.Join(names, "\n") + "\n" + i18n.T("可以在废纸篓里找回。")
-	if dirty > 0 {
-		msg += i18n.Tn("\n有 %d 个打开的标签改了没保存，它们会留着。", dirty)
-	}
-	tr.a.Ask(i18n.Tn("把 %d 项移到废纸篓？", len(rows)), msg, i18n.T("移到废纸篓"), func() {
-		items := make([]trashItem, len(rows))
-		for i, row := range rows {
-			items[i] = trashItem{row.Repo, row.Path}
-		}
-		tr.trashAll(items)
-	})
+	msg := strings.Join(names, "\n") + "\n" + i18n.T("可以在废纸篓里找回。") + tr.trashAlso(items)
+	tr.a.Ask(i18n.Tn("把 %d 项移到废纸篓？", len(rows)), msg, i18n.T("移到废纸篓"), func() { tr.trashAll(items) })
 }
 
 // outermost 去掉在别的选中目录里面的行（同一个仓库），顺序不变。

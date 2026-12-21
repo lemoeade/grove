@@ -115,3 +115,45 @@ func TestLinkIntoNestedRepo(t *testing.T) {
 		t.Errorf("里层仓库的根：(%v, %q)", r, rel)
 	}
 }
+
+// 把套着工作区里别的仓库的文件夹移到废纸篓：外层的树不列里面那个仓库，问话里要说它会一起走、它开着的标签有几个没保存；
+// 移走以后没改过的标签跟着关，改过的留着。
+func TestTrashFolderWithNestedRepo(t *testing.T) {
+	outer := testutil.NewRepo(t, "outer")
+	outer.Write("pkg/own.txt", "own\n")
+	outer.Write("top.txt", "top\n")
+	outer.Commit("1")
+	inner := filepath.Join(outer.Root, "pkg", "inner")
+	outer.Git("init", "-q", inner)
+	outer.Write("pkg/inner/a.txt", "a\n")
+	outer.Write("pkg/inner/b.txt", "b\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, outer.Root, inner))
+	trash, moved := fakeTrash(t)
+	a.W.Host.Trash = trash
+	o, i := a.Ws.Repos[0], a.Ws.Repos[1]
+	dirty, clean := a.Ed().OpenFile(i, "a.txt", true), a.Ed().OpenFile(i, "b.txt", true)
+	wait("读文件", func() bool { return dirty.Buf != nil && clean.Buf != nil })
+	dirty.Buf.Set("mine\n")
+
+	a.Tree().TrashPath(o, "top.txt", false)
+	if msg := a.Win().Confirming().Message; strings.Contains(msg, "inner") || strings.Contains(msg, "没保存") {
+		t.Errorf("和里面的仓库不相干：%q", msg)
+	}
+	a.Win().Cancel()
+	a.Tree().TrashPath(o, "pkg", true)
+	msg := a.Win().Confirming().Message
+	if !strings.Contains(msg, "仓库，会一起移过去：inner") || !strings.Contains(msg, "有 1 个打开的标签改了没保存") {
+		t.Errorf("该说里面的仓库和没保存的标签：%q", msg)
+	}
+	a.Win().Cancel()
+	a.Tree().TrashRows([]TreeRow{{Repo: o, Path: "pkg", Dir: true}, {Repo: o, Path: "top.txt"}})
+	if msg := a.Win().Confirming().Message; !strings.Contains(msg, "inner") || !strings.Contains(msg, "有 1 个打开的标签改了没保存") {
+		t.Errorf("几项一起移的也要说：%q", msg)
+	}
+	a.Win().Accept()
+	wait("移走", func() bool { return len(moved()) == 2 })
+	wait("没改过的标签跟着关", func() bool { return a.Ed().GroupOf(clean) == nil })
+	if a.Ed().GroupOf(dirty) == nil {
+		t.Error("没保存的标签该留着")
+	}
+}
