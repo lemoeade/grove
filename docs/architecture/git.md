@@ -285,7 +285,9 @@ that change output, `readEnv` keeps messages in English and takes no optional lo
 `TestOneDefinition` there fails when another package runs `git` itself, parses `ls-files -u` instead of calling
 `git.Unmerged`, or looks up the `.git` directory instead of calling `git.GitDirsCtx`. A read that fails keeps Git's exit
 code, because 1 often means "none" rather than an error (`answeredNo`). Output with paths in it is read with `-z`; `git blame`
-has no such form and quotes unusual names (`unquotePath`).
+has no such form and quotes unusual names (`unquotePath`). Its lines are Git's, which end only at a `\n` byte, so
+`shownLines` maps them to the editor's (a lone CR ends a line too, UTF-16 is decoded first), and `--no-textconv` keeps
+them those of the file.
 
 ## Write commands and the queue
 

@@ -368,6 +368,8 @@ What changed in each version, newest first.
   its folder deleted, although it was complete.
 - Reading a repository no longer fails now and then with "WaitDelay expired before I/O complete" on a busy machine, or
   every time with a `core.fsmonitor` hook that leaves a process running.
+- Blame names the right commit for a line in UTF-16 files, in files with old Mac line breaks (a lone CR) and in files
+  with a `textconv` filter. The lines had shifted against what the editor shows.
 
 ## v0.6.1 — 2026-12-06
 
