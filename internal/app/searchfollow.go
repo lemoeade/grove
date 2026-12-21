@@ -18,11 +18,22 @@ import (
 // FollowDelay 是文件变了之后等多久重搜结果里的这些文件：这段时间里又变的并成一次。
 const FollowDelay = 300 * time.Millisecond
 
+// searchTouch 是搜着的时候来的一次 SearchFilesChanged。
+type searchTouch struct {
+	r    *Repo
+	dirs []string
+	full bool
+}
+
 // SearchFilesChanged 是仓库 r 里 dirs 底下（仓库内路径，文件或目录；full 是整个仓库）的文件变了：
-// 结果里有的这些文件记下来，FollowDelay 后重搜。正在搜、出错了、还没搜的不管（搜完的就是新的）。
+// 结果里有的这些文件记下来，FollowDelay 后重搜。正在搜的等搜完再看（变的时候可能已经读过了）；出错了、还没搜的不管。
 func (sm SearchMod) SearchFilesChanged(r *Repo, dirs []string, full bool) {
 	s := sm.st()
-	if !s.Done || s.Running || s.matcher == nil || s.Res.Err != nil {
+	if s.Running {
+		s.touched = append(s.touched, searchTouch{r, dirs, full})
+		return
+	}
+	if !s.Done || s.matcher == nil || s.Res.Err != nil {
 		return
 	}
 	ms := s.Res.Matches
@@ -62,7 +73,7 @@ func (s *SearchState) stopFollow() {
 		s.followTimer.Stop()
 		s.followTimer = nil
 	}
-	s.follow, s.following = nil, false
+	s.follow, s.following, s.touched = nil, false, nil
 }
 
 // followSearch 在后台重读重搜记下的文件，读完回主线程 searchFollowed。

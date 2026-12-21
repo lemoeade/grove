@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/text/encoding/japanese"
 
@@ -507,5 +508,30 @@ func TestUndoReplaceKeepsDismissed(t *testing.T) {
 	confirm(t, a, wait, "撤销上次替换？")
 	if got := where(s); got != "cr.txt:1:0 cr.txt:2:0 cr.txt:2:4x lf.txt:0:0 lf.txt:0:4x lf.txt:0:8" {
 		t.Fatalf("撤销以后 %s", got)
+	}
+}
+
+// 搜着的时候文件变了：它可能已经读过了，搜完要再读一次，不然结果一直是旧的，直到它下次再变。
+func TestSearchFollowsWhileRunning(t *testing.T) {
+	r := testutil.NewRepo(t, "demo")
+	r.Write("a.txt", "foo\n")
+	r.Write("b.txt", "foo\n")
+	r.Commit("初始")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	s := &a.Ws.Search
+	s.Query.Text = "foo"
+	a.Search().SearchNow()
+	time.Sleep(300 * time.Millisecond) // 后台读完了，结果还排在主线程的队列里
+	if !s.Running {
+		t.Fatal("还没跑主线程，不该搜完")
+	}
+	r.Write("a.txt", "new\nfoo\n")
+	r.Write("b.txt", "none\n")
+	a.Search().SearchFilesChanged(a.Ws.Current(), []string{"a.txt"}, false)
+	a.Search().SearchFilesChanged(a.Ws.Current(), []string{"b.txt"}, false)
+	wait("搜完、跟上", func() bool { return s.Done && !s.Running && followIdle(s) })
+	if got := where(s); got != "a.txt:1:0" {
+		t.Errorf("结果 %s", got)
 	}
 }

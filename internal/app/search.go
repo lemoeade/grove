@@ -59,6 +59,7 @@ type SearchState struct {
 	replaceRun    *replaceRun        // 在后台写盘的替换（replace.go）；没有为 nil
 	replaceCancel context.CancelFunc // 中断后台替换（退出 / 换工作区时由 stopWrites 调）
 	follow        map[fileKey]bool   // 结果里变了、等着重搜的文件（searchfollow.go）
+	touched       []searchTouch      // 搜着的时候变了的，搜完再看
 	followTimer   *time.Timer
 	following     bool // 在后台重搜，回来之前不再起定时器
 
@@ -225,6 +226,11 @@ func (sm SearchMod) search(limit int, more bool) {
 			} else {
 				sm.st().show(res, q)
 				sm.a.Win().ListDo(ListSearch, ScrollStart, 0)
+			}
+			touched := sm.st().touched
+			sm.st().touched = nil
+			for _, c := range touched {
+				sm.SearchFilesChanged(c.r, c.dirs, c.full)
 			}
 			if sm.st().aux.toEditor == gen {
 				sm.st().aux.toEditor = 0
