@@ -103,8 +103,8 @@ clipboard compares, deleted files, submodules and symlinks stay read-only (`Styl
   pinned tab.
 - The first edit pins the Diff tab. `Save` saves `EditDoc` (dirty dot and status bar follow `DiffDirty`), and external
   disk edits trigger the same conflict bar (`diffConflict`).
-- Staging saves unsaved edits first (`afterSave`, without formatting) and stages from the buffer (`newSide`). Discarding
-  edits the buffer (`discardIn`) without asking (undoable via `⌘Z`), saving immediately only when there were no other
+- Staging a hunk or lines saves unsaved edits first (`afterSave`, without formatting) and stages from the buffer
+  (`newSide`). Staging whole files saves first too (`savedFirst`, see [Git](git.md)). Discarding edits the buffer (`discardIn`) without asking (undoable via `⌘Z`), saving immediately only when there were no other
   unsaved changes.
 - If edits remove the diff against an unchanged old side (e.g. you undid your change) or unsaved text remains, the Diff
   stays open so `⌘Z` keeps working; if the old side changed (staged / committed), it shows `GoneNote` (`diffGone`).

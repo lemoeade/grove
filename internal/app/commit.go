@@ -122,8 +122,8 @@ func (gm GitMod) commit(r *Repo, push bool) {
 		gm.a.Ops().enqueue(r, o)
 	}
 	switch {
-	case all: // 暂存失败就不提交（then 只在成功后跑）
-		gm.a.Ops().runChecked(r, i18n.T("暂存全部"), noNewConflicts(r), func(string) { run() }, addAll(r)...)
+	case all: // 没存上、暂存失败就不提交（then 只在成功后跑）
+		gm.a.Ops().stageAll(r, noNewConflicts(r), func(string) { run() })
 	case amend && r.Extra.HeadPushed():
 		gm.a.AskDanger(gm.a.inRepo(r, i18n.T("修改已经推送过的提交？")),
 			i18n.Tf("上一次提交 %s 已经在远程分支里了。修改后它会变成新的提交，要强推才能推上去，已经拉过它的人那边会对不上。",

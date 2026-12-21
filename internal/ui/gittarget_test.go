@@ -76,7 +76,7 @@ func TestPushOpenTabRepo(t *testing.T) {
 }
 
 // TestStageShowsNext：Git 栏里按空格暂存，主区跟着选中换到下一个还没暂存的文件，一个都不跳过；最后一个暂存完停在它上面，
-// 再按空格是取消它，不是取消前面看过的。
+// 再按空格是取消它，不是取消前面看过的。在 Diff 里打了字没保存的先存盘，照样换到下一个。
 func TestStageShowsNext(t *testing.T) {
 	alpha, beta, gamma, ws := testutil.ThreeRepos(t)
 	gamma.Write("gamma.md", "# 改过\n")
@@ -107,10 +107,20 @@ func TestStageShowsNext(t *testing.T) {
 		if got := shown(); got != st.path {
 			t.Fatalf("该看 %s，主区是 %s", st.path, got)
 		}
+		typed := st.path == "notes.md"
+		if typed {
+			d := a.Ed().CurrentDoc()
+			dr.Wait("notes.md 的 Diff 能改", func() bool { return uitest.DiffEditable(d) })
+			uitest.Buf(uitest.EditDoc(d)).Set("在 Diff 里打的\n")
+			tt.Frame()
+		}
 		tt.Key(0, wui.KeySpace)
 		dr.Wait("暂存 "+st.path, func() bool { return staged(st.repo, st.path) && uitest.AllLoaded(a)() && shown() != st.path })
 		if got := shown(); got != st.next {
 			t.Fatalf("暂存 %s 之后主区是 %s，应是下一个没暂存的 %s", st.path, got, st.next)
+		}
+		if got := st.repo.Git("show", ":"+st.path); typed && got != "在 Diff 里打的" {
+			t.Errorf("在 Diff 里改了没保存的 %s，暂存的是 %q", st.path, got)
 		}
 	}
 	tt.Key(0, wui.KeySpace)

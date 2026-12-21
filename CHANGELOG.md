@@ -13,6 +13,10 @@ What changed in each version, newest first.
   the selection used to move, so the next ↓ skipped a file you hadn't seen. The next one is the next file that isn't
   staged yet, across repositories; after the last one the selection stays on it, so pressing Space again takes back that
   file. Staging a whole group with its + leaves the main area alone.
+- Staging whole files saves their unsaved edits first, as staging a hunk does: a file, the selected files, a group's +,
+  Stage All, and a commit with nothing staged ("Commit all N files"). They used to take the text on disk, so what you had
+  just typed was left out, and Stage All could stage a conflict you had resolved but not saved with its markers still in
+  it. If another program has changed the file, Grove asks before overwriting it.
 - Agents that kept running in the background while Grove was closed show up again as soon as the workspace opens, on
   their terminal tab, their worktree and the "Needs you" bar. They used to stay invisible until you opened their
   terminal. One that worked while Grove was closed and then stopped shows as waiting for you. (Terminals left running by

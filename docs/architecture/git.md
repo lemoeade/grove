@@ -89,6 +89,13 @@ Untracked files and unstaged changes share the "Changes" group (`groupKind`, `gr
   macOS's command-line length limit with tens of thousands of changed files), or `git add -u` when no untracked file is
   listed (`addAll`: with `status.showUntrackedFiles=no`, `-A` would add files nobody saw); with conflicts it passes paths,
   `git add -A -- …`, never a path-less `add -A` / `-u` (that would stage the conflicted files too, which marks them resolved).
+- Staging whole files (a row, the selected rows, the group's +, Stage All) and "Commit all N files" first save the files
+  they stage that have unsaved edits (`savedFirst`): `git add` reads the disk, so it would stage the text from before the
+  edits, and a conflict resolved in the editor but not saved would go in with its markers. Only files listed as not staged
+  are saved, as Save All on quit does (trailing spaces and final newline by the settings, no formatter); an unsaved file
+  the list doesn't show stays unsaved. If another program has changed the file, it asks before overwriting; when the
+  answer is no, or a file can't be saved, nothing is staged or committed. A file deleted on disk is staged as deleted, not
+  written back.
 - The group header's discard leaves untracked files alone; it is hidden when the group is entirely untracked files. It
   restores exactly the files listed when it asked (`pathOp`): a plain `git restore .` would also drop edits made while
   the question was open, and fails as a whole when a file has conflicts.

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -50,12 +51,64 @@ func pathOp(label string, paths []string, args ...string) *Op {
 	return o
 }
 
-// Stage 暂存（git add -A -- paths）。Git 栏里选中的那行因此挪走时选中停在它的下一行（markGitAfter）。
+// Stage 暂存（git add -A -- paths），改了没保存的先存盘。Git 栏里选中的那行因此挪走时选中停在它的下一行（markGitAfter）。
 func (om OpsMod) Stage(r *Repo, paths ...string) {
-	om.a.Git().markGitAfter(r, paths)
 	o := pathOp(i18n.T("暂存"), paths, "add", "-A")
 	o.Check = noNewConflicts(r, paths...)
-	om.enqueue(r, o)
+	om.savedFirst(r, paths, func() {
+		om.a.Git().markGitAfter(r, paths)
+		om.enqueue(r, o)
+	})
+}
+
+// savedFirst 把 paths（未跟踪的目录带尾斜杠，连里面的）里在编辑器里改了没保存的存盘，再跑 then：按整个文件暂存、提交全部时
+// git add 读的是磁盘，不先存，进去的是改之前的，解决了没保存的冲突连标记一起进去。照保存时的设置整理（WriteDoc），不等格式化。
+// 磁盘上被别处改过的先问要不要覆盖；不覆盖、没存上就停下，then 不跑。磁盘上删掉了的不写回来，照删掉暂存。
+func (om OpsMod) savedFirst(r *Repo, paths []string, then func()) {
+	if r.Gone() {
+		return
+	}
+	has := make(map[string]bool, len(paths))
+	for _, p := range paths {
+		has[p] = true
+	}
+	picked := func(rel string) bool {
+		if has[rel] {
+			return true
+		}
+		for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
+			if has[dir+"/"] {
+				return true
+			}
+		}
+		return false
+	}
+	for _, d := range om.a.Ed().LiveDocs() {
+		if !d.IsFile() || d.Root != r.Root || !picked(d.Rel) || !d.Modified() || !d.Editable() {
+			continue
+		}
+		if _, _, err := docs.Stat(d.Abs); err != nil {
+			continue
+		}
+		om.a.Ed().confirmWrite(d, func() {
+			if om.a.Ed().WriteDoc(d, true) == nil {
+				om.savedFirst(r, paths, then) // 接着存剩下的
+			}
+		})
+		return
+	}
+	then()
+}
+
+// notStaged 是 r 里还没暂存的变更的路径：未暂存、未跟踪的，conflicts 时连有冲突的。
+func notStaged(r *Repo, conflicts bool) []string {
+	var paths []string
+	for _, ch := range r.Status.Changes {
+		if CanStage(ch) || conflicts && ch.Kind == git.Conflict {
+			paths = append(paths, ch.Path)
+		}
+	}
+	return paths
 }
 
 // noNewConflicts 是暂存、取消全部暂存跑之前的核对：paths（不给是全部）里有点的时候还没有的冲突就不跑。排在前面的拉取、合并
@@ -119,18 +172,23 @@ func addAll(r *Repo) []string {
 	return []string{"add", "-A"}
 }
 
-// StageAll 暂存全部，包括未跟踪的。有冲突的文件时先问：暂存会把它们（连同冲突标记）标成已解决。
+// StageAll 暂存全部，包括未跟踪的；列着的里面改了没保存的先存盘。有冲突的文件时先问：暂存会把它们（连同冲突标记）标成已解决。
 func (om OpsMod) StageAll(r *Repo) {
 	if om.Blocked(StageAllWhy(r)) {
 		return
 	}
 	check := noNewConflicts(r) // 问之前记：问着的时候又多出来的冲突没说过
-	do := func() { om.runChecked(r, i18n.T("暂存全部"), check, nil, addAll(r)...) }
+	do := func() { om.stageAll(r, check, nil) }
 	if n := r.Status.Conflicts; n > 0 {
 		om.a.Ask(i18n.Tn("暂存全部，包括 %d 个有冲突的文件？", n), i18n.T("有冲突的文件暂存后就算已解决；里面的冲突标记（<<<<<<< 等）还在的话会原样进提交。"), i18n.T("全部暂存"), do)
 		return
 	}
 	do()
+}
+
+// stageAll 存盘、暂存全部，成功后跑 then；check 见 Op.Check。
+func (om OpsMod) stageAll(r *Repo, check func(ctx context.Context, root string) error, then func(string)) {
+	om.savedFirst(r, notStaged(r, true), func() { om.runChecked(r, i18n.T("暂存全部"), check, then, addAll(r)...) })
 }
 
 // UnstageAll 取消全部暂存。给 git reset 一个从仓库根算起的路径 :/，不能光写 git reset：那样会顺带结束正等着提交的
@@ -157,22 +215,21 @@ func (om OpsMod) UnstageAll(r *Repo) {
 // 没有冲突时就是 git add -A（addAll，不用一个个给路径）；
 // 有冲突时才按路径暂存，不用 git add -A / -u：那两个会把冲突的文件也暂存了（等于标成已解决）。
 func (om OpsMod) StageUnstaged(r *Repo) {
-	var paths []string
-	for _, ch := range r.Status.Changes {
-		if ch.Kind == git.Unstaged || ch.Kind == git.Untracked {
-			paths = append(paths, ch.Path)
-		}
-	}
+	paths := notStaged(r, false)
 	if len(paths) == 0 {
 		return
 	}
-	defer om.a.Git().stayAfter()
-	if r.Status.Conflicts == 0 {
-		om.a.Git().markGitAfter(r, paths)
-		om.runChecked(r, i18n.T("暂存"), noNewConflicts(r), nil, addAll(r)...)
-		return
+	args := addAll(r)
+	o := &Op{Label: i18n.T("暂存"), Cmd: opCmdLine(args), Args: args, Check: noNewConflicts(r)}
+	if r.Status.Conflicts > 0 {
+		o = pathOp(i18n.T("暂存"), paths, "add", "-A")
+		o.Check = noNewConflicts(r, paths...)
 	}
-	om.Stage(r, paths...)
+	om.savedFirst(r, paths, func() {
+		om.a.Git().markGitAfter(r, paths)
+		om.a.Git().stayAfter()
+		om.enqueue(r, o)
+	})
 }
 
 // discardWay 是一项改动怎么丢弃。Discard（一项）、DiscardChanges（选中的）、DiscardAll（全部）都照它分。
