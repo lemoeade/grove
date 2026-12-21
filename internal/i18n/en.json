@@ -373,6 +373,7 @@
   "在编辑器里改了还没保存，语言服务器是按磁盘上的算的": "has unsaved changes in the editor; the language server worked from the file on disk",
   "在预览之后改了": "changed after the preview",
   "就是当前分支": "it's the current branch",
+  "已断开": "Disconnected",
   "已暂存的改动": "Staged changes",
   "已经合并": "already merged",
   "快速修复": "Quick Fix",

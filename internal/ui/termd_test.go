@@ -516,3 +516,37 @@ func TestSettingsTerminalDaemon(t *testing.T) {
 		t.Fatal("关掉后台运行没存上")
 	}
 }
+
+// 会话被别的窗口接走了：标题行和状态栏写"已断开"，不写"已退出 0"——shell 还在那边跑着。
+func TestDaemonTakenLabel(t *testing.T) {
+	inProcTermd(t)
+	_, ws := testutil.TempRepo(t)
+	state := daemonState(t)
+	a, tt, wait := termUI(t, ws, state)
+	r := uitest.Repos(a)[0]
+	wait("git status", uitest.Idle(r))
+	p := startedPane(t, a, tt, wait)
+	c, err := termd.Attach(termd.SockPath(state), termd.AttachReq{Sid: uitest.TermSession(p)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Kill() })
+	wait("被接走", func() bool { return p.Lost() != "" && uitest.TermExited(p) })
+	check := func(where string, want int) {
+		t.Helper()
+		tt.Frame()
+		tt.Frame()
+		n := 0
+		for _, s := range tt.Texts() {
+			if s == "已断开" {
+				n++
+			}
+		}
+		if n != want || tt.HasText("已退出 0") {
+			t.Errorf("%s：已断开 %d 处（应为 %d），已退出 0 %v", where, n, want, tt.HasText("已退出 0"))
+		}
+	}
+	check("底栏", 1)
+	a.Term().MoveTermToEditor(r, uitest.TermTabs(r)[0])
+	check("编辑器区（卡片头和状态栏）", 2)
+}

@@ -221,11 +221,8 @@ func termStatus(termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.D
 	if tab == nil {
 		return ""
 	}
-	if p := tab.Current(); p.Exited {
-		return i18n.Tf("已退出 %d", p.ExitCode)
-	} else {
-		return p.Title
-	}
+	p := tab.Current()
+	return cmp.Or(p.Ended(), p.Title)
 }
 
 // encodingMenu 是状态栏编码那项的菜单（文件、历史版本）：用别的编码重新打开，能转的转成 UTF-8。

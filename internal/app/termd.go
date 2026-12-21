@@ -39,6 +39,18 @@ func (p *TermPane) Connecting() bool { return p.dial != nil }
 // Lost 是这一格和终端后台进程的连接断了时的说明（会话没了、被别的窗口接走了），没断为空。
 func (p *TermPane) Lost() string { return p.lost }
 
+// Ended 是这一格不活着了写的几个字（底栏标题行、状态栏）：shell 退出了是"已退出 2"；和后台会话断了（被别的窗口接走、
+// 连接没了）是"已断开"，那边的 shell 可能还在跑，没有退出码。还活着为空。
+func (p *TermPane) Ended() string {
+	switch {
+	case !p.Exited:
+		return ""
+	case p.lost != "":
+		return i18n.T("已断开")
+	}
+	return i18n.Tf("已退出 %d", p.ExitCode)
+}
+
 // savedSid 是会话（state.json）里给这一格记的 termd 会话：shell 退出了的没用，不记；连接断了的照记，shell 可能还在 termd 里跑着。
 func (p *TermPane) savedSid() string {
 	if p.Exited && p.lost == "" {

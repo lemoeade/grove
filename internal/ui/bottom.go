@@ -172,11 +172,11 @@ const bottomNarrow = 360
 // 失败的条）。
 func paneTools(term app.TermMod, shown func() (*app.Repo, *app.TermTab), narrow func() bool) {
 	type state struct {
-		r                                   *app.Repo
-		tab                                 *app.TermTab
-		pane                                *app.TermPane
-		failed, exited, live, split, narrow bool
-		code                                int
+		r                           *app.Repo
+		tab                         *app.TermTab
+		pane                        *app.TermPane
+		failed, live, split, narrow bool
+		ended                       string
 	}
 	remake(func() state {
 		r, tab := shown()
@@ -184,7 +184,7 @@ func paneTools(term app.TermMod, shown func() (*app.Repo, *app.TermTab), narrow 
 			return state{}
 		}
 		p := tab.Current()
-		return state{r: r, tab: tab, pane: p, failed: p.Err != nil, exited: p.Exited, live: p.Term != nil, split: tab.Root.Leaf == nil, narrow: narrow(), code: p.ExitCode}
+		return state{r: r, tab: tab, pane: p, failed: p.Err != nil, live: p.Term != nil, split: tab.Root.Leaf == nil, narrow: narrow(), ended: p.Ended()}
 	}, func(k state) {
 		r, tab, p, t := k.r, k.tab, k.pane, theme()
 		switch {
@@ -193,8 +193,8 @@ func paneTools(term app.TermMod, shown func() (*app.Repo, *app.TermTab), narrow 
 		case k.narrow:
 		case k.failed:
 			chip(iconAlert, i18n.T("启动失败"), t.Danger, t.Danger.Alpha(0.12))
-		case k.exited:
-			chip(nil, i18n.Tf("已退出 %d", k.code), t.TextMuted, t.Text.Alpha(0.06))
+		case k.ended != "":
+			chip(nil, k.ended, t.TextMuted, t.Text.Alpha(0.06))
 		}
 		var acts []paneAct
 		if k.live {
