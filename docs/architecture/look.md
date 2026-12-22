@@ -87,7 +87,8 @@ Color says two things: how the code changed, and what has stopped and needs a de
   mid gray made for white text on top, and turns into the body color there.
 - Token colors and diagnostics' squiggles are not part of this: they stay the Light+ / Dark+ ones (`ui/codetheme.go`), and so
   do the terminal's sixteen colors. The Markdown preview takes its colors from here (`mdColors`): code blocks have the
-  editor's token colors, the fills are gray steps, and the note / tip / caution boxes are the blue, green and red above.
+  editor's token colors, the fills are gray steps, and the note / tip / caution boxes are the blue, green and red above. Its
+  links are `accentInk` and always underlined, as the default Black is the color of the text around them.
 
 ### Layout, scrollbars, lists and code colors
 

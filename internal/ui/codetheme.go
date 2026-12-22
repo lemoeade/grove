@@ -137,6 +137,7 @@ func mdColors(t *wui.Theme, th *markdown.Theme) {
 		cc.Tokens[k] = markdown.TokenStyle{Color: tok.Color, Italic: tok.Italic, Bold: tok.Bold}
 	}
 	th.CodeColors = cc
+	th.Link = accentInk(t)
 	th.CodeBackground, th.CodeBlockBackground = gray(t, grayHover), gray(t, grayRow)
 	th.TableHeader, th.TableStripe = gray(t, grayHover), gray(t, grayRow)
 	th.Alerts = [5]style.Color{modifiedColor(t), t.Success, symbolColor(t, outline.Func, t.TextMuted),

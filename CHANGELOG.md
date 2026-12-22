@@ -40,7 +40,8 @@ What changed in each version, newest first.
     status" covers both.
   - Icons in the Git panel, Quick Open and search results no longer have a tile behind them; tabs and the title bar path keep
     it. The commit graph has clearer colors in the light theme.
-  - Code blocks in the Markdown preview have the editor's colors, and its notes and warnings the ones used elsewhere.
+  - Code blocks in the Markdown preview have the editor's colors, and its notes and warnings the ones used elsewhere. Links
+    are underlined: with the default Black accent they looked like the text around them.
   - Titles, arrows and rows in the sidebar start on the same lines on every page. Tooltips, popups, dialogs and notifications
     have the same edge and shadow, and a drop target always has the same ring.
   - Times, hashes and placeholders are easier to read in both themes.

@@ -32,7 +32,7 @@ small { font-size: smaller }
 big { font-size: larger }
 sub { vertical-align: sub; font-size: smaller }
 sup { vertical-align: super; font-size: smaller }
-u, ins { text-decoration: underline }
+u, ins, a[href] { text-decoration: underline }
 s, strike, del { text-decoration: line-through }
 abbr[title], acronym[title] { text-decoration: underline dotted }
 mark { background-color: yellow; color: black }

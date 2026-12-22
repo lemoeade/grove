@@ -591,6 +591,37 @@ func TestHTMLTableCellsCap(t *testing.T) {
 	find(t, tt, "正文。")
 }
 
+// 链接平时就有下划线：默认的强调色和正文是一个颜色，光靠颜色看不出是链接。Markdown 的、行内代码的、作者 HTML 里的都是；
+// 作者写了 text-decoration: none 的照作者。
+func TestLinksUnderlined(t *testing.T) {
+	st := newState()
+	st.o = &Options{}
+	st.th = *markdown.DefaultTheme(&wui.Theme{})
+	st.doc = parser.New(parser.Default)
+	st.doc.Set("before [link](https://e.com) and [`code`](https://e.com) after")
+	st.sb.d, st.sb.th, st.sb.block = st.doc, &st.th, 1
+	var p para
+	st.sb.build(&p, spanStyle{})
+	hs := st.layoutHTML(`<p>plain <a href="https://e.com">html <b>bold</b></a> <a style="text-decoration:none" href="https://e.com">bare</a> <a name="x">anchor</a></p>`, nil)
+	links := 0
+	for _, pc := range append(p.pieces, st.newHTML(hs, nil).pieces(hs.body.kids[0].kids)...) {
+		for _, sp := range pc.spans {
+			if strings.TrimSpace(sp.text) == "" {
+				continue
+			}
+			if want := pc.id != -1 && sp.text != "bare"; sp.under != want {
+				t.Errorf("%q 的下划线是 %v，要 %v", sp.text, sp.under, want)
+			}
+			if pc.id != -1 {
+				links++
+			}
+		}
+	}
+	if links != 5 {
+		t.Errorf("链接里的字有 %d 截，要 5 截（link、code、html、bold、bare）", links)
+	}
+}
+
 // 行内的 HTML 标签（<b>、<i> 这些）开着多少个都只记个数：每截字的样式、每个收尾的标签不把开着的从头数一遍。
 // 几万个没收尾的 <b>、对不上的 </i> 原来是标签数的平方，五百 KB 的一段话要算十秒。开了又关的照旧。
 func TestInlineHTMLTagsLinear(t *testing.T) {

@@ -106,7 +106,7 @@ func (sb *spanBuilder) add(text string, src, end int, exact bool, s spanStyle, l
 		return
 	}
 	th := sb.th
-	sp := span{text: text, look: look{font: th.Font, size: th.FontSize, weight: s.weight, italic: s.italic, strike: s.strike, under: s.underline}}
+	sp := span{text: text, look: look{font: th.Font, size: th.FontSize, weight: s.weight, italic: s.italic, strike: s.strike, under: s.underline || s.inLink}}
 	if s.size != 0 {
 		sp.size = s.size
 	}

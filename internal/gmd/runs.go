@@ -129,7 +129,8 @@ func (st *viewState) makePieces(ps []piece) {
 	}
 }
 
-// link 让 el（段落里的一截字或一块）成为链接。
+// link 让 el（段落里的一截字或一块）成为链接。下划线平时就有（spans.go、css 的 UA 表）：默认的强调色和正文是一个颜色，
+// 光靠颜色看不出是链接；作者的 HTML 去掉了的，悬停时再画。
 func (st *viewState) link(el wui.Element, to linkTo) {
 	el.Style(s.TextColor(st.th.Link), s.Cursor(s.CursorPointer), s.Hover(s.Underline(true)))
 	el.OnClick(func() { st.follow(to) })
