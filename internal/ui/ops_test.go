@@ -280,7 +280,7 @@ func TestGitOps(t *testing.T) {
 	}
 }
 
-// 历史分页：200 个提交时第一页 200 条（标题 200+），"再读"一次后读完。
+// 历史分页：第一页 200 条，停在开头不往下读；滚到快到底时自己读第二页，读完了底下什么也不写。
 func TestHistoryPaging(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	// 一个 fast-import 造 198 个提交（原来循环里起六百个 git，机器忙时偶尔 "could not parse HEAD"）；
@@ -307,13 +307,29 @@ echo 198 > n.txt`)
 	if len(uitest.Commits(h)) != git.LogPage || uitest.HistDone(h) {
 		t.Fatalf("第一页 %d 条 done=%v", len(uitest.Commits(h)), uitest.HistDone(h))
 	}
-	mustText(t, tt, i18n.Tf("已显示 %d 条", 200))
-	mustClickRow(t, tt, "再读 200 条")
-	wait("第二页", func() bool { return !uitest.HistLoading(h) && uitest.HistDone(h) })
+	tt.Frame()
+	tt.Advance(4 * histNearWait)
+	tt.Frame()
+	if uitest.HistLoading(h) || uitest.HistDone(h) {
+		t.Fatal("停在开头就读了第二页")
+	}
+	tt.Frame()
+	x, y := float32(1440-160), float32(400)
+	wait("第二页", func() bool {
+		tt.Scroll(x, y, 0, 400)
+		tt.Advance(2 * histNearWait)
+		tt.Frame()
+		return !uitest.HistLoading(h) && uitest.HistDone(h)
+	})
 	if len(uitest.Commits(h)) != 200 || uitest.Commits(h)[199].Subject != "初始提交" {
 		t.Errorf("读完应是 200 条，最后是初始提交: %d %q", len(uitest.Commits(h)), uitest.Commits(h)[len(uitest.Commits(h))-1].Subject)
 	}
-	if tt.HasText("再读 200 条") {
-		t.Error("读完后不该再有\"再读\"按钮")
+	wait("最早的提交", func() bool {
+		tt.Scroll(x, y, 0, 4000)
+		tt.Frame()
+		return tt.HasText("初始提交")
+	})
+	if tt.HasText("正在读更早的提交…") {
+		t.Error("读完了底下还写着正在读")
 	}
 }

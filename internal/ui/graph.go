@@ -3,6 +3,7 @@ package ui
 import (
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
+	"math"
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
@@ -24,6 +25,7 @@ const (
 	graphNodeR  = 3.2 // 节点半径
 	graphRingR  = 5.5 // HEAD 外面那圈的半径
 	graphRingW  = 1.4 // 圈（HEAD、合并提交）的线宽
+	graphRingN  = 6   // "未提交的改动"的虚线圈分几段
 	graphCoreR  = 2.6 // HEAD 圈里那个点的半径
 	graphStroke = 1.5 // 线宽
 	graphBendR  = 5.5 // 拐弯的圆角半径
@@ -149,6 +151,14 @@ func dashedLine(p *wui.Painter, r wui.Rect, lane int, y0, y1 float32, col style.
 	p.StrokePath(&path, graphStroke, col)
 }
 
+// dashedRing 是"未提交的改动"的节点：和 HEAD 的圈一样大，分成 graphRingN 段，段比空长一半。
+func dashedRing(p *wui.Painter, x, y float32, col style.Color) {
+	const step = 2 * math.Pi * graphRingR / graphRingN
+	var ring wui.Path
+	ring.Circle(x, y, graphRingR).Cap(wui.ButtCap).Dash(0, step*0.6, step*0.4)
+	p.StrokePath(&ring, graphRingW, col)
+}
+
 // graphLine 画图格里泳道 lane 上从 y0 到 y1 的竖线；thin 是单线历史的细淡线。
 func graphLine(p *wui.Painter, r wui.Rect, lane int, y0, y1 float32, col style.Color, thin bool) {
 	w := float32(graphStroke)
@@ -178,7 +188,7 @@ func graphBend(p *wui.Path, x0, y0, x1, y1 float32) {
 // nodeGap 是穿过节点的竖线离圆心多远断开。
 func nodeGap(mark graphMark, thin bool) float32 {
 	switch {
-	case mark == markClock:
+	case mark == markClock, mark == markDirty:
 		return graphRingR + 1
 	case thin && mark == markHead:
 		return thinHeadGap
@@ -388,7 +398,7 @@ func clockCell(pass bool) graphCell {
 	return c
 }
 
-// uncommittedCell 是"未提交的改动"那一行的图格：有改动、HEAD 读到了，就在 HEAD 的泳道上画一个虚线空心节点，
+// uncommittedCell 是"未提交的改动"那一行的图格：有改动、HEAD 读到了，就在 HEAD 的泳道上画一个虚线圈，
 // dirtyLine 连得上再一条虚线到行底（下面的行接着画到 HEAD）。没改动只占宽度、和下面的提交对齐。
 func uncommittedCell(r *app.Repo, dirty dirtyTo) graphCell {
 	var c graphCell
@@ -475,13 +485,10 @@ func (c graphCell) draw(p *wui.Painter, r wui.Rect, on bool) {
 	switch x := r.X + graphX(c.lane); {
 	case c.mark == markNone:
 	case c.mark == markDirty:
-		var path wui.Path
-		path.Circle(x, ny, graphNodeR-graphStroke/2)
+		dashedRing(p, x, ny, dirtyColor(t, on))
 		if c.dash == spanBottom {
-			path.MoveTo(x, ny+graphNodeR).LineTo(x, bottom)
+			dashedLine(p, r, c.lane, ny+gap, bottom, dirtyColor(t, on))
 		}
-		path.Cap(wui.ButtCap).Dash(0, graphDash)
-		p.StrokePath(&path, graphStroke, dirtyColor(t, on))
 	case c.mark == markClock:
 		clockNode(p, x, ny, thinColor(t, false, on))
 	case c.thin:

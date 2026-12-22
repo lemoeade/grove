@@ -19,7 +19,7 @@ const HistDebounce = 250 * time.Millisecond
 // logQuery 是读这个仓库的历史时用的筛选，日期还没认（hq.resolveDates 在后台填）。
 func (hm HistMod) logQuery(r *Repo) (git.LogQuery, HistQuery) {
 	h := HistOf(r)
-	q := git.LogQuery{All: hm.a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.At.Ref}
+	q := git.LogQuery{All: hm.a.W.Lay.HistBranches, Path: h.Path, Follow: h.Path != "" && !h.PathDir, Rev: h.At.Ref, Agent: hm.st().Agent}
 	hq := ParseHistQuery(hm.st().Query)
 	hq.apply(&q)
 	return q, hq
@@ -79,6 +79,16 @@ func (hm HistMod) ToggleHistBranches() {
 // 只在这个窗口里记着，不进 state.json（和搜索词一样）。
 func (hm HistMod) ToggleHistAgent() {
 	hm.st().Agent = !hm.st().Agent
+	hm.ReloadHistories()
+}
+
+// ClearHistFilters 去掉搜索之外的筛选（没有对得上的提交时的"清除筛选"）：只看 agent 写的，和仓库 r 只看的那个文件；
+// r 是 nil（"所有仓库"）没有文件。
+func (hm HistMod) ClearHistFilters(r *Repo) {
+	hm.st().Agent = false
+	if r != nil {
+		HistOf(r).Path, HistOf(r).PathDir = "", false
+	}
 	hm.ReloadHistories()
 }
 

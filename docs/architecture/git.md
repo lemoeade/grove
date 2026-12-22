@@ -235,9 +235,11 @@ Besides the "Current repository" page, the right-panel history has an "All Repos
 drawn by `histPage.allRepos` in `ui/histall.go`).
 
 - `AllHistRows` does a k-way merge of each repository's page of commits by author time (`%at`). Repositories load at
-  different rates, so it only merges down to the time every repository has reached (the horizon); "Load 200 More" under
-  the list (`LoadMoreAllHistory`) loads another page for every repository that hasn't been read to the end.
-- At the top are the "Uncommitted changes" rows of repositories with changes, one row per repository.
+  different rates, so it only merges down to the time every repository has reached (the horizon). Near the end of the list
+  `LoadMoreAllHistory` loads another page, only for the repositories whose loaded commits are nearly all in the list
+  (`allHistLow`): one with a few commits a year isn't read again for every page of a busy one.
+- At the top are the repositories with changes, one row each: its name, "Uncommitted changes" and how many, like the first
+  row of a single repository's history. There is no heading above them.
 - The selection is `Workspace.Hist.AllSel`.
 - The All Repositories page draws no commit graph: every commit row writes its repository's name in gray before the
   time (`repoLabel`, cut at `repoLabelMax`). Repositories have no colors: wherever one has to be told from another, its
@@ -507,7 +509,7 @@ The right-panel history can show a tag's or a worktree's history instead of HEAD
 
 ### Reading and searching
 
-`git.LogQuery` builds the log arguments: search terms, all branches, path. The right panel's search box is parsed by `ParseHistQuery`:
+`git.LogQuery` builds the log arguments: search terms, all branches, path, commits by agents. The right panel's search box is parsed by `ParseHistQuery`:
 
 - `key:value`: `author:` / `作者:`, `path:` / `路径:` (leading and trailing `/` dropped; `path:/` is the whole repository, `.`), `after:` / `since:` / `之后:`, `before:` / `until:` / `之前:`;
 - `/regex/`;
@@ -516,18 +518,23 @@ The right-panel history can show a tag's or a worktree's history instead of HEAD
 File history uses `--follow`; git can't combine `--follow` with search terms, so in that case up to `MaxFollowSearch`
 (5000) commits are read and filtered in Go (`followLog`).
 
-A page (`LogPage`) is 200 commits; "Load 200 More" loads the next page. `git log --skip=N` walks the whole history again
-for every page, so `git.LogNext` lists the hashes in order once (`LogOrder`, up to 100 pages at a time) and reads each
+A page (`LogPage`) is 200 commits. The next page is read when fewer than `histNear` rows are left below the ones on screen
+(`histPage.readOn`); the last row says "Loading older commits…" (`tailRow`) while there are more, and nothing is written
+at the end of the history. `git log --skip=N` walks the whole history again for every page, so `git.LogNext` lists the hashes in order once (`LogOrder`, up to 100 pages at a time) and reads each
 page's commits by hash (`--no-walk=unsorted --stdin`). `History.next` keeps the order for the following page; reading
 from the top drops it. If a reference moved since the first page was read (`RefStamp`; the refresh may not have arrived
 yet), counting on from the last commit would repeat or skip some, so the pages read so far are read again together with
 the next one. A search is read from the top again for every page (`searchLog`), and a file's history lists its order
 from the top, because with `--follow` `--skip` counts the commits walked, not the ones shown. A refresh after the
 repository changed reads the same view again with as many pages as were loaded (rounded up to whole pages), so pages
-read with "Load 200 More" and a selected commit on them survive staging or committing; changing the search, filter or
-ref reads only the first page. With "Agent commits only" a page is filtered after it is read, so the "All Repositories"
-view can find nothing in the pages read so far while there are more: it says there are no matching commits and still
-offers "Load 200 More".
+read by scrolling and a selected commit on them survive staging or committing; changing the search, filter or
+ref reads only the first page. "Agent commits only" is part of the query (`LogQuery.Agent`): git looks for the trailers in
+the whole history with `agentGrep`, which lets through a little more than `AgentOf`, and what it finds is checked with
+`AgentOf`.
+
+With no rows at all the list gives way to a note in the middle (`histPage.noRows`): "No matching commits" with a button that
+clears what is in the way (the search first, then the filters), or "No commits yet". When git fails, its message comes with
+"Try Again".
 
 ### Commit details, comparison, stashes
 
@@ -560,8 +567,9 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
   list's `Header`: pinned to the top while scrolling, pushed away by the next day, not selectable by keyboard or mouse,
   and they need a background.
 - The first row, "Uncommitted changes", only exists when the working tree has changes (or the status hasn't been read,
-  or you're viewing a worktree / tag) (`uncommittedRow`); when it comes and goes, `keepRowSel` moves `History.Sel` by
-  one row.
+  or you're viewing a worktree) and the list is the whole history: it counts the whole working tree, so a search, "Agent
+  commits only", a file's history and a tag's don't have it (`uncommittedRow`). When it comes and goes, `keepRowSel` moves
+  `History.Sel` by one row.
 - Expanding works as in VS Code's Source Control Graph: clicking a commit's title (`histPage.titleClick`: a plain click
   within the title's height, so not one on the details below) or pressing Return expands it, doing it again collapses it
   (`HistMod.ToggleCommit`), and expanding another one leaves the first open; several commits can be open at once
@@ -656,7 +664,8 @@ lines don't get too long.
   vertical). Nodes have no background-colored outline (no white halo on hovered or selected rows).
 - With a single lane (`GraphW <= 1`) it goes thin: a faint gray thin line and small dots, with gaps in the line before and
   after each node (`nodeGap`); HEAD is a thin ring in the accent color (`accentInk`).
-- The "Uncommitted changes" row is a gray dashed ring, connected to HEAD's lane by a gray dashed line (`dirtyLine`).
+- The "Uncommitted changes" row is a gray ring as large as HEAD's, in six dashes (`dashedRing`), connected to HEAD's lane by
+  a gray dashed line (`dirtyLine`).
 - When the list is filtered (search terms, agent commits only, file history), no lanes are computed and only dots are
   drawn (`HistDots`, `dotCell` / `dotPassCell`); adjacent dots are connected by a line segment only if they are parent
   and child.

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/lemoeade/grove/internal/git"
-	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/testutil"
 )
@@ -128,7 +127,7 @@ func TestHistRowsFollowChanges(t *testing.T) {
 	}
 	alpha.Status.Count = 0
 
-	// 4. AllHistRows 命中缓存，且语言切换 / 脏状态变更后立即失效
+	// 4. AllHistRows 命中缓存，脏状态变更后立即失效
 	ar1 := a.Hist().AllHistRows()
 	ar2 := a.Hist().AllHistRows()
 	if len(ar1) == 0 || &ar1[0] != &ar2[0] {
@@ -137,15 +136,97 @@ func TestHistRowsFollowChanges(t *testing.T) {
 
 	alpha.Status.Count = 2
 	ar3 := a.Hist().AllHistRows()
-	if len(ar3) <= len(ar1) || ar3[0].Kind != AllHeader || ar3[0].Title != i18n.T("未提交的改动") {
+	if len(ar3) != len(ar1)+1 || ar3[0].Kind != AllDirty || ar3[0].Repo != alpha {
 		t.Fatalf("仓库变脏后 AllHistRows 未更新：%+v", ar3[:min(3, len(ar3))])
 	}
+}
 
-	oldLang := i18n.Lang()
-	t.Cleanup(func() { i18n.Set(oldLang) })
-	i18n.Set("en")
-	ar4 := a.Hist().AllHistRows()
-	if ar4[0].Title == ar3[0].Title {
-		t.Fatalf("切换语言后 AllHistRows 缓存未刷新：%q", ar4[0].Title)
+// "未提交的改动"只在看整段历史时有：搜索、只看 agent、一个文件的历史没有。它来去的时候选中还落在原来的提交上。
+func TestUncommittedRow(t *testing.T) {
+	repo := testutil.NewRepo(t, "dirty")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("一")
+	repo.Write("a.txt", "2\n")
+	repo.Commit("二")
+	repo.Write("a.txt", "3\n")
+	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	t.Cleanup(a.Close)
+	r := a.Ws.Current()
+	h := HistOf(r)
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("状态", idle(r))
+	a.Hist().LoadHistory(r, true)
+	read := func() bool { return h.Loaded && !h.Loading }
+	wait("历史", read)
+	first := func() bool { return slices.Contains(HistRows(r), HistRow{-1, -1}) }
+	if !first() {
+		t.Fatal("有改动时第一行不是未提交的改动")
+	}
+	old := h.Commits[1].Hash
+	setHistSel(r, 1, -1)
+
+	a.Ws.Hist.Query = "一"
+	a.Hist().ReloadHistories()
+	wait("搜索", read)
+	if first() || len(h.Commits) != 1 {
+		t.Errorf("搜索时还有未提交的改动：%v", HistRows(r))
+	}
+	if ci, _ := histKey(r); ci < 0 || h.Commits[ci].Hash != old {
+		t.Errorf("那一行走了之后选中的是第 %d 个", ci)
+	}
+	a.Hist().ClearHistQuery()
+	wait("清空搜索", read)
+	if ci, _ := histKey(r); !first() || ci < 0 || h.Commits[ci].Hash != old {
+		t.Errorf("那一行回来之后选中的是第 %d 个", ci)
+	}
+
+	a.Hist().ShowFileHistory(r, "a.txt", false)
+	wait("文件历史", read)
+	if first() {
+		t.Error("一个文件的历史里还有未提交的改动")
+	}
+	a.Hist().ToggleHistAgent()
+	wait("只看 agent", read)
+	if first() || len(h.Commits) != 0 {
+		t.Error("只看 agent 写的时还有未提交的改动")
+	}
+	a.Hist().ClearHistFilters(r)
+	wait("清除筛选", read)
+	if !first() || h.Path != "" || a.Ws.Hist.Agent || len(h.Commits) != 2 {
+		t.Errorf("清除筛选后：路径 %q，只看 agent %v，%d 个", h.Path, a.Ws.Hist.Agent, len(h.Commits))
+	}
+}
+
+// "所有仓库"接着读时只读快排到头的仓库：提交密的排完了一页，提交稀的一页还剩得多，不跟着读。
+func TestLoadMoreAllHistory(t *testing.T) {
+	busy, quiet := testutil.NewRepo(t, "busy"), testutil.NewRepo(t, "quiet")
+	for _, repo := range []*testutil.Repo{busy, quiet} {
+		repo.Write("a.txt", "1\n")
+		repo.Commit("base")
+		repo.ManyCommits(git.LogPage + 50)
+	}
+	a, wait := newTestApp(t, testutil.Workspace(t, busy.Root, quiet.Root))
+	t.Cleanup(a.Close)
+	b, q := a.Ws.Repos[0], a.Ws.Repos[1]
+	a.Repos().RefreshAll(WhyOpen)
+	wait("仓库读完", func() bool { return b.Loaded && q.Loaded })
+	if a.Hist().AllHistMore() {
+		t.Error("一页都没读就说还有")
+	}
+	a.Hist().EnsureAllHistory()
+	wait("第一页", func() bool { return !a.Hist().AllHistLoading() && HistOf(b).Loaded && HistOf(q).Loaded })
+	for i := range HistOf(q).Commits { // quiet 的都比 busy 的早
+		HistOf(q).Commits[i].Date = HistOf(q).Commits[i].Date.AddDate(-1, 0, 0)
+	}
+	if !a.Hist().AllHistMore() || a.Hist().AllHistDone() {
+		t.Fatal("两个仓库都没读到头，却说没有了")
+	}
+	a.Hist().LoadMoreAllHistory()
+	wait("第二页", func() bool { return !a.Hist().AllHistLoading() })
+	if n := len(HistOf(b).Commits); n != git.LogPage+51 || !HistOf(b).Done {
+		t.Errorf("busy 读到 %d 个，读完 %v", n, HistOf(b).Done)
+	}
+	if n := len(HistOf(q).Commits); n != git.LogPage {
+		t.Errorf("quiet 一个都没排出来，却又读了一页：%d 个", n)
 	}
 }

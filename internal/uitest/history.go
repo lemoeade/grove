@@ -1,6 +1,8 @@
 package uitest
 
 import (
+	"errors"
+
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/graph"
@@ -77,3 +79,6 @@ func HistAtKind(r *app.Repo) app.RefKind { return app.HistOf(r).At.Kind }
 
 // HistAtPath 是仓库 r 的历史在看的那个工作树的目录；不在看工作树为空。
 func HistAtPath(r *app.Repo) string { return app.HistOf(r).At.Path }
+
+// FailHist 让历史像刚读失败那样（git 说了 msg）。
+func FailHist(h *app.History, msg string) { h.Err = errors.New(msg) }

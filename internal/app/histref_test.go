@@ -56,7 +56,7 @@ func TestInHeadCache(t *testing.T) {
 	}
 }
 
-// 仓库变了（暂存、提交、抓取……）重读历史：读过几页就重读几页，"再读"读出来的还在，选在后面几页的提交还选着；
+// 仓库变了（暂存、提交、抓取……）重读历史：读过几页就重读几页，往下翻出来的还在，选在后面几页的提交还选着；
 // 换了筛选只读第一页。刷新还没到就接着读下一页时，和上一页也接得上：不重复、不漏。
 func TestHistoryRefreshKeepsPages(t *testing.T) {
 	repo := testutil.NewRepo(t, "pages")

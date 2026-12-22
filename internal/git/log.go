@@ -48,28 +48,35 @@ type LogQuery struct {
 	After   time.Time // 提交时间在这之后（含），零值不限
 	Before  time.Time // 提交时间在这之前，零值不限
 	Paths   []string  // 动过其中任一个文件或目录（仓库内路径）；有 Path（文件历史）时不算
+	Agent   bool      // 只要正文里有 Co-Authored-By: 某个编码 agent 的（agentGrep，比 AgentOf 松）：读到的还要看 Commit.Agent
 }
 
 // Narrowed 是这次读只要一部分提交（有搜索词或别的条件），提交图没意义；Path（文件历史）另算。
 func (q LogQuery) Narrowed() bool {
-	return q.Search != "" || len(q.Authors) > 0 || !q.After.IsZero() || !q.Before.IsZero() || q.Path == "" && len(q.Paths) > 0
+	return q.Search != "" || q.Agent || len(q.Authors) > 0 || !q.After.IsZero() || !q.Before.IsZero() || q.Path == "" && len(q.Paths) > 0
 }
 
-// filterArgs 是 Search 以外的条件给 git log 的参数：作者（-i，Regex 时 -E 也管它，就先转义）、时间。
-// 路径在 logRun 里接在 -- 后面。
+// patterns 是 git log 的 --grep / --author 按什么认：一条命令只能一种。搜索词是正则、或要认 agent 的 trailer 时是 -E，
+// 这时别的字面的词先转义（lit）。
+func (q LogQuery) patterns() (mode string, lit func(s string) string) {
+	if q.Agent || q.Regex && q.Search != "" {
+		return "-E", regexp.QuoteMeta
+	}
+	return "-F", func(s string) string { return s }
+}
+
+// filterArgs 是 Search 以外的条件给 git log 的参数：作者、agent（都带 patterns 和 -i）、时间。路径在 logRun 里接在 -- 后面。
 func (q LogQuery) filterArgs() []string {
 	var args []string
+	mode, lit := q.patterns()
 	for _, a := range q.Authors {
-		if q.Regex && q.Search != "" {
-			a = regexp.QuoteMeta(a)
-		}
-		args = append(args, "--author="+a)
+		args = append(args, "--author="+lit(a))
 	}
-	if len(q.Authors) > 0 && (q.Search == "" || !q.Regex) {
-		args = append(args, "-F")
+	if q.Agent { // --all-match：和 Search 的 --grep 是"且"
+		args = append(args, "--grep="+agentGrep(), "--all-match")
 	}
-	if len(q.Authors) > 0 {
-		args = append(args, "-i")
+	if len(args) > 0 {
+		args = append(args, mode, "-i")
 	}
 	if !q.After.IsZero() {
 		args = append(args, "--since=@"+strconv.FormatInt(q.After.Unix(), 10))
@@ -86,6 +93,9 @@ func (q LogQuery) matchLocal(c Commit, re *regexp.Regexp) bool {
 	if len(q.Authors) > 0 && !slices.ContainsFunc(q.Authors, func(a string) bool {
 		return containsFold(c.Author, a) || containsFold(c.Email, a)
 	}) {
+		return false
+	}
+	if q.Agent && c.Agent == "" {
 		return false
 	}
 	if !q.After.IsZero() && c.committed.Before(q.After) || !q.Before.IsZero() && !c.committed.Before(q.Before) {
@@ -240,12 +250,13 @@ func followLog(ctx context.Context, root string, q LogQuery) ([]Commit, error) {
 // 三条 git log 一起跑：提交多的仓库里每条都要把历史走一遍。
 func searchLog(ctx context.Context, root string, n int, q LogQuery) ([]Commit, error) {
 	filter := q.filterArgs()
-	mode := "-F"
-	if q.Regex {
-		mode = "-E"
+	mode, lit := q.patterns()
+	pat := q.Search
+	if !q.Regex {
+		pat = lit(pat)
 	}
 	find := func(by string) ([]Commit, error) {
-		return logRun(ctx, root, q, "", append([]string{"-n", strconv.Itoa(n), "-i", mode, by + q.Search}, filter...)...)
+		return logRun(ctx, root, q, "", append([]string{"-n", strconv.Itoa(n), "-i", mode, by + pat}, filter...)...)
 	}
 	var byMsg, byAuthor, byHash []Commit
 	var errMsg, errAuthor error

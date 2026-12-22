@@ -74,7 +74,7 @@ func (ld *histLoad) plan(ifMoved bool) {
 	}
 	had := h.src
 	had.read, had.refs = 0, ""
-	// 按同样的条件重读（仓库变了刷新）：读过几页就重读几页，"再读"读出来的、选在后面几页的提交都还在；换了筛选只读第一页
+	// 按同样的条件重读（仓库变了刷新）：读过几页就重读几页，往下翻出来的、选在后面几页的提交都还在；换了筛选只读第一页
 	if ld.reset && h.Loaded && h.Err == nil && had == ld.src {
 		ld.count = max(1, (h.src.read+git.LogPage-1)/git.LogPage) * git.LogPage
 		if ifMoved && !q.Narrowed() && ld.hq.After == "" && ld.hq.Before == "" { // 日期可以是相对今天的，照样重读
@@ -137,13 +137,15 @@ func (ld *histLoad) apply(p histPage, err error) {
 	}
 	h.next.order = p.order
 	ld.src.read, ld.src.refs = h.src.read, h.src.refs
+	had := uncommittedRow(r)
 	h.Loaded, h.Err, h.BadDates, h.src = true, err, p.bad, ld.src
+	keepRowSel(r, had)
 	if err != nil {
 		h.want.hash = ""
 		return
 	}
 	cs := p.cs
-	if ld.src.agent { // 只看 agent 写的：读一页再筛，提交不连续，和搜索一样不算提交图
+	if ld.src.agent { // git 挑的比 AgentOf 松（LogQuery.Agent），再筛一遍
 		cs = slices.DeleteFunc(cs, func(c git.Commit) bool { return c.Agent == "" })
 	}
 	if ld.reset || p.unpushed != nil {
@@ -171,7 +173,7 @@ func (ld *histLoad) apply(p histPage, err error) {
 // 上一页的 Lanes 接着用：汇入时会改上一页最后一行的 Edges（Graph 里存的就是那一份）。
 func (ld *histLoad) growGraph(cs []git.Commit) {
 	h := ld.h
-	if ld.src.agent || ld.q.Narrowed() || ld.q.Path != "" || len(h.Graph) != len(h.Commits)-len(cs) {
+	if ld.q.Narrowed() || ld.q.Path != "" || len(h.Graph) != len(h.Commits)-len(cs) {
 		return
 	}
 	for _, c := range cs {

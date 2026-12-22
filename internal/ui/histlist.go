@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -29,7 +30,7 @@ const (
 	rowCompare              // 比较段的标题
 	rowCompareFile          // 比较的两个提交之间改了的一个文件
 	rowLocal                // 一条本地历史
-	rowHead                 // "所有仓库"的段头，字是 path
+	rowTail                 // 列表最后的一行灰字（histPage.tail）：正在读更早的提交，或还没有提交。hash 是上面最后一个提交
 )
 
 // histKey 是历史列表一行的身份；零值是没有。
@@ -83,6 +84,7 @@ type histPage struct {
 	day  *wui.Memo[time.Time] // 今天（today）
 	lk   *listLook
 	all  bool // "所有仓库"：没有提交图，每行右边写着仓库名
+	tail *wui.Memo[string]
 
 	// "当前仓库"那一页的提交图；"所有仓库"没有图，是零值
 	geo *wui.Memo[histGeo]
@@ -159,7 +161,7 @@ func (p histPage) oneRepo(r *app.Repo) {
 	}, func(v state) {
 		switch {
 		case v.err != "":
-			messageBad(iconAlert, i18n.T("读历史失败"), v.err)
+			histFailed(v.err, func() { p.hist.LoadHistory(r, true) })
 		case v.loaded:
 			p.commits(r)
 		}
@@ -185,40 +187,88 @@ func (p histPage) commits(r *app.Repo) {
 		return top
 	})
 	p.rows = histRowsOf(func() []app.HistRow { return app.HistRows(r) }, func(rows []app.HistRow) *histRows { return repoRows(r, rows) })
-	list := p.list(app.ListHistory, r, scroll, func() { p.hist.OnHistSelected(r) })
-	p.followLanes(r, list, scroll, lanes)
-
-	none := read(func() string {
-		switch {
-		case len(app.HistOf(r).Commits) > 0:
-			return ""
+	p.tail = read(func() string {
+		switch h := app.HistOf(r); {
+		case !h.Done:
+			return i18n.T("正在读更早的提交…")
 		case p.hist.HistFiltered(r):
 			return i18n.T("没有对得上的提交")
 		}
 		return i18n.T("还没有提交")
 	})
-	wui.Show(func() bool { return none.Get() != "" }, func() { histNote(none) })
-	when(func() bool { return !app.HistOf(r).Done }, func() {
-		moreRow(func() int { return len(app.HistOf(r).Commits) }, "", func() {
-			if !app.HistOf(r).Loading {
-				p.hist.LoadHistory(r, false)
-			}
+	list := p.list(app.ListHistory, r, scroll, func() { p.hist.OnHistSelected(r) })
+	p.followLanes(r, list, scroll, lanes)
+	p.readOn(list, scroll, func() bool { return app.HistOf(r).Loading }, func() {
+		if h := app.HistOf(r); !h.Done && !h.Loading && h.Err == nil {
+			p.hist.LoadHistory(r, false)
+		}
+	})
+	p.noRows(list, r, func() bool { return true })
+}
+
+// histFailed 是读历史失败：git 说了什么，和"重试"。
+func histFailed(err string, again func()) {
+	emptyNote(iconAlert, i18n.T("读历史失败"), err, theme().Danger, func() {
+		pushButton(i18n.T("重试"), btnPlain).OnClick(again)
+	})
+}
+
+// noRows 在列表一行都没有的时候（read 为真：读过了）代替它写在中间：没有对得上的提交，连去掉条件的按钮；还没有提交。
+// 列表还在，只是不占地方：键盘留在它上面。r 是"当前仓库"，看"所有仓库"时是 nil。
+func (p *histPage) noRows(list *wui.ListElement[histKey, histKey], r *app.Repo, readAll func() bool) {
+	type none int
+	const (
+		some   none = iota // 有行，或者还没读
+		search             // 搜的没有
+		filter             // 只看 agent 的、一个文件的没有
+		empty              // 还没有提交
+	)
+	now := read(func() none {
+		switch {
+		case len(p.rows.Get().keys) > 0 || !readAll():
+			return some
+		case strings.TrimSpace(p.wsp.HistState().Query) != "":
+			return search
+		case p.wsp.HistState().Agent || r != nil && p.hist.HistFiltered(r):
+			return filter
+		}
+		return empty
+	})
+	list.Style(style.Dynamic(func() style.Attr {
+		if len(p.rows.Get().keys) == 0 {
+			return style.Grow(0)
+		}
+		return style.Grow(1)
+	}))
+	wui.DynamicOn(now.Get, func(v none) {
+		switch v {
+		case search:
+			emptyNote(iconSearch, i18n.T("没有对得上的提交"), "", faintIcon(theme()), func() {
+				pushButton(i18n.T("清除搜索"), btnPlain).OnClick(p.closeHistSearch)
+			})
+		case filter:
+			emptyNote(iconHistory, i18n.T("没有对得上的提交"), "", faintIcon(theme()), func() {
+				pushButton(i18n.T("清除筛选"), btnPlain).OnClick(func() { p.hist.ClearHistFilters(r) })
+			})
+		case empty:
+			message(iconHistory, i18n.T("还没有提交"), "")
+		}
+	})
+}
+
+// tailRow 是列表的最后一行：下面还有时写着正在读，滚到这里已经在读了（readOn）；提交图的线从它穿过去。
+func (p *histPage) tailRow(k histKey, r wui.ListRow) {
+	r.Element().Label(p.tail)
+	wui.Row().Style(style.Height(histRowH), style.Align(style.Stretch), style.NoShrink(true)).Children(func() {
+		p.graph(k, graphBelow, nil)
+		wui.Row().Style(style.PaddingRight(sidePadR), style.PaddingLeft(p.left), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			wui.Text(p.tail).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine())
 		})
 	})
 }
 
-// histNote 是列表底下的一句灰字。
-func histNote[V wui.StringValue](s V) {
-	wui.Text(s).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Padding(6, sideTextX), style.NoShrink(true))
-}
-
-// moreRow 是列表底下的"已显示 N 条 · 再读 200 条"。
-func moreRow(shown func() int, tip string, more func()) {
-	wui.Row().Style(style.Padding(6, 8, 6, sideTextX), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		wui.Text(read(func() string { return i18n.Tf("已显示 %d 条", shown()) })).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Grow(1)).Tooltip(tip)
-		linkButton(i18n.Tf("再读 %s 条", strconv.Itoa(git.LogPage)), "").OnClick(more)
-	})
-}
+// tailKey 是仓库 r 的历史（所有仓库是 nil）最后那行灰字的身份：last 是上面最后一个提交，图的线接着它。
+func tailKey(r *app.Repo, last string) histKey { return histKey{kind: rowTail, repo: r, hash: last} }
 
 // repoRows 是仓库 r 的历史的行 rows 换成按 histKey 认的。
 func repoRows(r *app.Repo, rows []app.HistRow) *histRows {
@@ -246,8 +296,18 @@ func repoRows(r *app.Repo, rows []app.HistRow) *histRows {
 		}
 		out.keys[i], out.at[i] = k, at
 	}
+	n := len(h.Commits)
+	switch {
+	case n > 0 && !h.Done:
+		out.add(tailKey(r, h.Commits[n-1].Hash), histAt{ci: n - 1})
+	case !h.Done || n == 0 && len(rows) > 0: // 只有"未提交的改动"、比较段时也说一声下面为什么没有提交
+		out.add(tailKey(r, ""), histAt{ci: -1})
+	}
 	return out
 }
+
+// add 在最后加一行。
+func (h *histRows) add(k histKey, at histAt) { h.keys, h.at = append(h.keys, k), append(h.at, at) }
 
 // list 建这一页的列表。应用按行号记选中的行（ListSel），列表按 histKey 选：用户选了一行，行号写回去、调 picked；
 // 应用挪了选中（方向键之外的：展开、刷新、跳到一个提交），下一次跳的时候跟上。
@@ -256,7 +316,7 @@ func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, pic
 	chosen := wui.NewSignal(histKey{})
 	list := wui.List(func() []histKey { return p.rows.Get().keys }, func(k histKey) histKey { return k }, p.row).
 		Select(chosen).RowLabel(p.label).OnActivate(p.enter).EstimatedRowHeight(histRowH).
-		Header(func(k histKey) bool { return k.kind == rowDay || k.kind == rowHead })
+		Header(func(k histKey) bool { return k.kind == rowDay || k.kind == rowTail }) // 选不中
 	lookList(p.lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingY(2))
 	list.TrackScroll(scroll)
 	list.OnChange(func() {
@@ -277,7 +337,42 @@ func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, pic
 const (
 	histFirstRows = 60                     // 列表还没摆好时按这么多行估图格多宽
 	histSettle    = 200 * time.Millisecond // 滚动停下这么久，图格才跟着看得见的行变宽变窄
+
+	histNear     = 50                    // 离最后一行不到这么多行就读下一页：一屏多一点，平常滚着看不到"正在读"
+	histNearWait = 50 * time.Millisecond // 滚动、换了行之后隔这么久看一次
 )
+
+// readOn 让列表快到底时自己接着读：more 读下一页（没有了、在读着就什么也不做）。读回来的还不够一屏（只看 agent 的一页里
+// 可能一个都没有）就再读一页。
+func (p *histPage) readOn(list *wui.ListElement[histKey, histKey], scroll *wui.ScrollState, loading func() bool, more func()) {
+	type place struct {
+		rows    *histRows
+		y, h    float32
+		loading bool
+	}
+	h, busy := hook(), read(loading)
+	var stop func()
+	wui.OnCleanup(func() {
+		if stop != nil {
+			stop()
+		}
+	})
+	look := func() { // 隔一会儿看一次，不是等停下来：按着滚动条往下拖也接着读
+		if stop != nil {
+			return
+		}
+		stop = h.c.After(histNearWait, func() {
+			stop = nil
+			if _, end := list.Visible(); end > 0 && end >= len(p.rows.Peek().keys)-histNear {
+				if more(); loading() {
+					h.changed() // 头部的转圈跟上
+				}
+			}
+		})
+	}
+	wui.Watch(func() place { return place{p.rows.Get(), scroll.Y(), scroll.MaxY(), busy.Get()} }, func(_, _ place) { look() })
+	look()
+}
 
 // lanesIn 是仓库 r 的提交图在第 from 到 to 个提交（不含）用到几条泳道，连同从前一个提交接下来的线和"未提交的改动"的虚线。
 func lanesIn(r *app.Repo, from, to int) int {
@@ -347,10 +442,10 @@ func readCommit[T comparable](p *histPage, k histKey, fn func(h *app.History, ci
 
 // label 是读屏念的一行，也是在列表里打字找行时比的。
 func (p *histPage) label(k histKey) string {
-	if k.kind == rowHead {
-		return k.path
-	}
 	return wui.Untrack(func() string {
+		if k.kind == rowTail {
+			return p.tail.Get()
+		}
 		h := app.HistOf(k.repo)
 		switch k.kind {
 		case rowDirty:
@@ -438,8 +533,8 @@ func (p *histPage) row(k histKey, r wui.ListRow) {
 		p.commitRow(k, r)
 	case rowDay:
 		p.dayRow(k, r)
-	case rowHead:
-		allHead(k.path)
+	case rowTail:
+		p.tailRow(k, r)
 	default:
 		p.lk.row(r, func() {
 			on := p.lk.on(r)
@@ -583,26 +678,18 @@ func (p *histPage) fileLabel(ch git.Change, on func() bool) {
 }
 
 // dirtyRow 是历史列表的第一行：工作区里还没提交的改动，字加改动数；有提交图时左边是虚线圈，连到 HEAD。
-// 工作区干净时没有这一行，看工作树 / 标签时还在（圈是空的）。
+// 什么时候有这一行见 app 的 uncommittedRow；看工作树的历史时它干净也在（写着干净）。
 func (p *histPage) dirtyRow(k histKey, on func() bool) {
-	type state struct {
-		n     int // 改动数，-1 是还不知道
-		sides string
-	}
 	r := k.repo
-	now := read(func() state {
-		_, n := histHead(r)
-		v := state{n: n}
+	now := read(func() int { // 改动数，-1 是还不知道
 		if !r.Loaded {
-			v.n = -1
+			return -1
 		}
-		if app.HistOf(r).At.Kind == app.RefNone {
-			v.sides = app.UpDown(r.Status)
-		}
-		return v
+		_, n := histHead(r)
+		return n
 	})
 	cell := read(func() graphCell {
-		if !p.geo.Get().graph { // 搜着、看一个文件的历史：没有提交图可取泳道
+		if !p.geo.Get().graph { // 关了提交图
 			return graphCell{}
 		}
 		return uncommittedCell(r, p.top.Get().dirty)
@@ -610,15 +697,11 @@ func (p *histPage) dirtyRow(k histKey, on func() bool) {
 	el := wui.Row().Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
 	p.topRow(el, 6, cell.Get, on, func() {
 		wui.Text(i18n.T("未提交的改动")).Style(style.FontSize(bodyFont), style.SingleLine(true), style.NoShrink(true))
-		wui.Show(func() bool { return now.Get().n > 0 }, func() {
-			pill(func() string { return strconv.Itoa(now.Get().n) }, theme().TextMuted, on)
+		wui.Show(func() bool { return now.Get() > 0 }, func() {
+			pill(func() string { return strconv.Itoa(now.Get()) }, theme().TextMuted, on)
 		})
-		wui.Show(func() bool { return now.Get().n == 0 }, func() {
+		wui.Show(func() bool { return now.Get() == 0 }, func() {
 			wui.Icon(iconCheck).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted)).Tooltip(i18n.T("工作区干净"))
-		})
-		wui.Spacer()
-		wui.Show(func() bool { return now.Get().sides != "" }, func() {
-			wui.Text(func() string { return now.Get().sides }).Style(style.FontSize(capFont), mutedText(on), style.SingleLine(true), style.NoShrink(true)).Tooltip(i18n.T("领先 / 落后上游的提交数"))
 		})
 	})
 }

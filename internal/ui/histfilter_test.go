@@ -2,7 +2,6 @@ package ui
 
 import (
 	"slices"
-	"strconv"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -213,8 +212,9 @@ func TestHistoryAgentFilter(t *testing.T) {
 	}
 }
 
-// "所有仓库"里只看 agent 写的、最近一页里一个都没有（agent 写的更早）：说没有对得上的，但给"再读"，读了就排出来。
-func TestAllHistoryAgentOlder(t *testing.T) {
+// 只看 agent 写的时 git 照着提交信息里的署名在整段历史里找：最近两百个里一个都没有，更早的那个第一页就出来，
+// "当前仓库"和"所有仓库"都是。
+func TestHistoryAgentOlder(t *testing.T) {
 	repo := testutil.NewRepo(t, "older")
 	repo.Write("a.txt", "a\n")
 	repo.Commit("修登录\n\nCo-Authored-By: Claude <noreply@anthropic.com>")
@@ -227,19 +227,69 @@ func TestAllHistoryAgentOlder(t *testing.T) {
 		a.Exec("view.right")
 	}
 	pickHistShow(t, tt, "只看 agent 写的")
-	a.Hist().SetHistAll(true)
-	wait("第一页", func() bool {
+	wait("当前仓库", func() bool {
 		tt.Frame()
-		return uitest.HistReady(app.HistOf(r)) && !a.Hist().AllHistLoading() && tt.HasText("没有对得上的提交")
+		return uitest.HistReady(app.HistOf(r)) && uitest.HistDone(app.HistOf(r)) && tt.HasText("修登录")
 	})
-	if a.Hist().AllHistDone() || len(a.Hist().AllHistRows()) != 0 {
-		t.Fatalf("第一页就读完了 / 有行：%v %d", a.Hist().AllHistDone(), len(a.Hist().AllHistRows()))
+	if n := len(uitest.Commits(app.HistOf(r))); n != 1 {
+		t.Errorf("只看 agent 写的有 %d 个", n)
 	}
-	mustClickRow(t, tt, "再读 "+strconv.Itoa(git.LogPage)+" 条")
-	wait("第二页", func() bool {
+	a.Hist().SetHistAll(true)
+	wait("所有仓库", func() bool {
 		tt.Frame()
 		return a.Hist().AllHistDone() && app.AllHistShown(a.Hist().AllHistRows()) == 1 && tt.HasText("修登录")
 	})
+	if tt.HasText("正在读更早的提交…") || tt.HasText("没有对得上的提交") {
+		t.Error("读完了底下还写着字")
+	}
+}
+
+// 没有对得上的提交：写在中间，按钮去掉挡着的那个条件；读历史失败可以重试。
+func TestHistoryNothing(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	if !uitest.RightBar(a) {
+		a.Exec("view.right")
+	}
+	h := app.HistOf(r)
+	shows := func(what string, texts ...string) {
+		t.Helper()
+		wait(what, func() bool {
+			tt.Frame()
+			return uitest.HistReady(h) && !slices.ContainsFunc(texts, func(s string) bool { return !tt.HasText(s) })
+		})
+	}
+	for _, all := range []bool{false, true} {
+		a.Hist().SetHistAll(all)
+		shows("历史", "初始提交")
+
+		mustClickRow(t, tt, "搜索历史")
+		tt.Type("没有这个")
+		shows("搜不到", "没有对得上的提交", "清除搜索")
+		mustClickRow(t, tt, "清除搜索")
+		shows("清除搜索后", "初始提交")
+		if tt.HasText("搜索提交") {
+			t.Error("清除搜索后搜索框还开着")
+		}
+
+		pickHistShow(t, tt, "只看 agent 写的")
+		shows("没有 agent 写的", "没有对得上的提交", "清除筛选")
+		mustClickRow(t, tt, "清除筛选")
+		shows("清除筛选后", "初始提交")
+	}
+	a.Hist().SetHistAll(false)
+
+	uitest.FailHist(h, "fatal: bad object")
+	wait("读不了", func() bool { tt.Frame(); return tt.HasText("读历史失败") })
+	mustText(t, tt, "fatal: bad object")
+	mustClickRow(t, tt, "重试")
+	shows("重试后", "初始提交")
+	if tt.HasText("读历史失败") {
+		t.Error("重试后还写着失败")
+	}
 }
 
 // pickHistShow 点历史头部的"显示"按钮，在弹出的菜单里勾 / 取消 item。

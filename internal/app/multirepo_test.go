@@ -289,8 +289,6 @@ func TestAllHistory(t *testing.T) {
 	var got []string
 	for _, row := range rows {
 		switch row.Kind {
-		case AllHeader:
-			got = append(got, "#"+row.Title)
 		case AllDirty:
 			got = append(got, "*"+row.Repo.Name)
 		case AllCommit:
@@ -300,7 +298,7 @@ func TestAllHistory(t *testing.T) {
 			got = append(got, row.Commit().Subject)
 		}
 	}
-	want := "#未提交的改动 *alpha *beta #提交 gamma 1 alpha 3 beta 2 alpha 2 beta 1 alpha 1"
+	want := "*alpha *beta gamma 1 alpha 3 beta 2 alpha 2 beta 1 alpha 1"
 	if s := strings.Join(got, " "); s != want {
 		t.Fatalf("合并的历史:\n got %s\nwant %s", s, want)
 	}
@@ -347,7 +345,7 @@ func TestAllHistory(t *testing.T) {
 
 	// 有改动的仓库那行：侧栏切到 Git 栏，当前仓库切过去
 	a.W.Lay.SidebarMode = workspace.ModeFiles
-	a.Ws.Hist.AllSel = 2 // *beta
+	a.Ws.Hist.AllSel = 1 // *beta
 	a.Hist().OnAllHistSelected()
 	if a.W.Lay.SidebarMode != workspace.ModeGit || a.Ws.Current() != beta {
 		t.Errorf("点 beta 的未提交改动后 mode=%q 当前 %s", a.W.Lay.SidebarMode, a.Ws.Current().Name)

@@ -1,9 +1,13 @@
 package git
 
-import "strings"
+import (
+	"regexp"
+	"slices"
+	"strings"
+)
 
 // 这个文件认"agent 写的提交"：提交正文里有 Co-Authored-By: trailer，名字或邮箱像编码 agent。
-// 右栏历史展开的提交卡片在信息行里写上 agent 的名字（Commit.Agent），头部的"只看 agent 写的"开关只留这些提交。
+// 右栏历史展开的提交卡片在信息行里写上 agent 的名字（Commit.Agent），"显示"菜单里的"只看 agent 写的"只留这些提交。
 
 // agentPat 是一个 agent 的认法：words 是名字或邮箱用户名里的一个词（不分大小写，按非字母数字切开比），
 // domains 是邮箱域名（等于或是它的子域名）。
@@ -24,6 +28,18 @@ var agentPats = []agentPat{
 	{name: "Aider", words: []string{"aider"}, domains: []string{"aider.chat"}},
 	{name: "Amp", domains: []string{"ampcode.com"}},
 	{name: "Windsurf", words: []string{"windsurf", "codeium"}, domains: []string{"codeium.com", "windsurf.com"}},
+}
+
+// agentGrep 是让 git 先挑一遍 agent 写的提交的正则（git log -E -i --grep）：一行 Co-Authored-By: 里有哪个 agent 的词或域名。
+// AgentOf 认得的它都挑得到，挑到的不一定都是（人名里含着那个词的），读回来再按 AgentOf 筛。
+func agentGrep() string {
+	var alts []string
+	for _, p := range agentPats {
+		for _, s := range slices.Concat(p.words, p.domains) {
+			alts = append(alts, regexp.QuoteMeta(s))
+		}
+	}
+	return `^[[:space:]]*co-authored-by[[:space:]]*:.*(` + strings.Join(alts, "|") + ")"
 }
 
 // AgentOf 是提交正文 body 里 Co-Authored-By: trailer 认出的 agent 名字（几个 trailer 时第一个认出的），没有为空。

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"iter"
 	"slices"
 	"time"
 	"unsafe"
@@ -26,8 +27,8 @@ func (a *App) Hist() HistMod { return HistMod{a} }
 func (hm HistMod) st() *HistPanel { return &hm.a.Ws.Hist }
 
 // 这个文件是右栏历史的状态：分页读 git log，展开一个提交看它改的文件，
-// 点文件在主区开 Diff 标签。"当前仓库"视图第一行固定是"未提交的改动"；"所有仓库"视图把
-// 各仓库读到的提交按时间合并成一列，上面一段是有改动的仓库各一行。
+// 点文件在主区开 Diff 标签。"当前仓库"视图工作区有改动时第一行是"未提交的改动"；"所有仓库"视图把
+// 各仓库读到的提交按时间合并成一列，上面是有改动的仓库各一行。
 
 // HistPanel 是右栏历史在窗口一级的状态（各仓库自己的在 HistOf(r)）：搜索框（不记；所有分支的开关在设置里）、
 // "所有仓库"视图的选中，和本地历史的路径模式（localhist.go：仓库外、普通文件夹里、未跟踪的文件"查看本地历史"时，
@@ -173,6 +174,9 @@ type histSrc struct {
 	refs             string // 读第一页之前的 git.RefStamp：没变就不用重读（reloadHistory）
 }
 
+// narrowed 是按搜索词、一个文件或只看 agent 读的：列的不是整段历史。
+func (s histSrc) narrowed() bool { return s.query != "" || s.path != "" || s.agent }
+
 // histWant 是 ShowInHistory 要选中的提交（blame 上点的）：读完一页还没有就接着读，最多再读 left 页。
 type histWant struct {
 	hash string
@@ -265,9 +269,14 @@ func histDeps(r *Repo) []any {
 	return deps
 }
 
-// uncommittedRow 是历史列表第一行要不要"未提交的改动"：这个仓库自己的历史、工作区干净时没有这一行。
+// uncommittedRow 是历史列表第一行要不要"未提交的改动"。它数的是整个工作区，所以只在看整段历史时有：搜索、只看 agent、
+// 一个文件的、一个标签的历史没有；这个仓库自己的历史、工作区干净时也没有。
 func uncommittedRow(r *Repo) bool {
-	return !r.Loaded || r.Err != nil || r.Status.Count > 0 || HistOf(r).At.Kind != RefNone
+	h := HistOf(r)
+	if h.src.narrowed() || h.At.Kind == RefTag {
+		return false
+	}
+	return !r.Loaded || r.Err != nil || r.Status.Count > 0 || h.At.Kind == RefWorktree
 }
 
 // keepRowSel 在第一行"未提交的改动"来了 / 走了之后（had 是之前有没有）让选中还落在原来那行；选着它的就不选了。
@@ -603,8 +612,7 @@ func (hm HistMod) SetHistAll(all bool) {
 
 // 右栏"所有仓库"视图的行的种类。
 const (
-	AllHeader = iota // 段标题："未提交的改动" / "提交"（列表的 Header）
-	AllDirty         // 一个有未提交改动的仓库
+	AllDirty  = iota // 一个有未提交改动的仓库
 	AllCommit        // 一个提交
 	AllFile          // 展开的提交改的一个文件
 	AllDay           // 日期段头（列表的 Header）：下面第一个提交是 HistOf(r).Commits[CI]
@@ -612,50 +620,43 @@ const (
 
 // AllHistRow 是右栏"所有仓库"视图的一行。
 type AllHistRow struct {
-	Kind  int
-	Repo  *Repo
-	CI    int    // AllCommit / AllFile / AllDay：HistOf(r).Commits 下标
-	File  int    // AllFile：HistOf(r).Files 下标
-	Title string // AllHeader
+	Kind int
+	Repo *Repo
+	CI   int // AllCommit / AllFile / AllDay：HistOf(r).Commits 下标
+	File int // AllFile：HistOf(r).Files 下标
 }
 
 // Commit 是这一行的提交（AllCommit / AllFile / AllDay）。
 func (row AllHistRow) Commit() git.Commit { return HistOf(row.Repo).Commits[row.CI] }
 
-// AllHistRows 是"所有仓库"视图现在的行：先一段"未提交的改动"（有改动的仓库各一行，都干净就没有这段），再是各仓库
-// 读到的提交按时间合并。没变时给的是同一片，调用的人不能改它。
+// AllHistRows 是"所有仓库"视图现在的行：先是有未提交改动的仓库各一行，再是各仓库读到的提交按时间合并。
+// 没变时给的是同一片，调用的人不能改它。
 func (hm HistMod) AllHistRows() []AllHistRow {
 	now := time.Now()
-	deps := append(dayDeps(now), i18n.Lang())
+	deps := dayDeps(now)
 	for _, r := range hm.a.Ws.Repos {
-		deps = append(deps, r.Loaded, r.Err != nil, r.Plain, r.Status.Count > 0)
+		deps = append(deps, r.Err != nil, r.Plain, allDirty(r))
 		deps = append(deps, histDeps(r)...)
 	}
 	return hm.st().allCache.get(deps, func() []AllHistRow {
-		return hm.appendAllCommits(hm.allDirtyRows(), now)
+		var rows []AllHistRow
+		for _, r := range hm.a.Ws.Repos {
+			if allDirty(r) {
+				rows = append(rows, AllHistRow{Kind: AllDirty, Repo: r})
+			}
+		}
+		return hm.appendAllCommits(rows, now)
 	})
 }
 
-// allDirtyRows 是"未提交的改动"那段，连着它后面"提交"的段头。
-func (hm HistMod) allDirtyRows() []AllHistRow {
-	var rows []AllHistRow
-	for _, r := range hm.a.Ws.Repos {
-		if r.Loaded && r.Err == nil && r.Status.Count > 0 {
-			if len(rows) == 0 {
-				rows = append(rows, AllHistRow{Kind: AllHeader, Title: i18n.T("未提交的改动")})
-			}
-			rows = append(rows, AllHistRow{Kind: AllDirty, Repo: r})
-		}
-	}
-	if len(rows) > 0 {
-		rows = append(rows, AllHistRow{Kind: AllHeader, Title: i18n.T("提交")})
-	}
-	return rows
+// allDirty 是"所有仓库"视图里有没有仓库 r 的"未提交的改动"；筛过的历史没有，同 uncommittedRow。
+func allDirty(r *Repo) bool {
+	return r.Loaded && r.Err == nil && r.Status.Count > 0 && !HistOf(r).src.narrowed()
 }
 
 // appendAllCommits 把各仓库读到的提交按时间合并加到 rows 后面（每个仓库自己的顺序不变，同一时刻的按仓库的顺序），
 // 换一个日期段（Bucket）先是一个段头。有仓库读到的那页用完了、后面还有没读的，就停在那里：再往下的提交可能比它没读的
-// 那些早，等"再读"读了下一页再接着排，免得顺序错。
+// 那些早，等 LoadMoreAllHistory 读了下一页再接着排，免得顺序错。
 func (hm HistMod) appendAllCommits(rows []AllHistRow, now time.Time) []AllHistRow {
 	type source struct {
 		r    *Repo
@@ -663,10 +664,8 @@ func (hm HistMod) appendAllCommits(rows []AllHistRow, now time.Time) []AllHistRo
 		next int // 下一个没排的提交
 	}
 	var srcs []*source
-	for _, r := range hm.a.Ws.Repos {
-		if h := HistOf(r); !r.Plain && r.Err == nil && h.Err == nil { // 普通文件夹没有历史，读不了的仓库不挡别的
-			srcs = append(srcs, &source{r: r, h: h})
-		}
+	for r := range hm.allHistRepos() {
+		srcs = append(srcs, &source{r: r, h: HistOf(r)})
 	}
 	bc, prev := newBucketClock(now), -1
 	for {
@@ -742,15 +741,51 @@ func (hm HistMod) ToggleAllCommit(row AllHistRow) {
 	})
 }
 
-// AllHistDone 是每个仓库的历史都读到头了。
-func (hm HistMod) AllHistDone() bool {
-	return !slices.ContainsFunc(hm.a.Ws.Repos, func(r *Repo) bool { return !r.Plain && r.Err == nil && HistOf(r).Err == nil && !HistOf(r).Done })
+// allHistRepos 是"所有仓库"视图里有历史的仓库：普通文件夹没有，读不了的不挡别的。
+func (hm HistMod) allHistRepos() iter.Seq[*Repo] {
+	return func(yield func(*Repo) bool) {
+		for _, r := range hm.a.Ws.Repos {
+			if !r.Plain && r.Err == nil && HistOf(r).Err == nil && !yield(r) {
+				return
+			}
+		}
+	}
 }
 
-// LoadMoreAllHistory 是"所有仓库"视图的"再读 200 条"：每个还没读到头的仓库各读一页。
+// AllHistDone 是每个仓库的历史都读到头了。
+func (hm HistMod) AllHistDone() bool {
+	for r := range hm.allHistRepos() {
+		if !HistOf(r).Done {
+			return false
+		}
+	}
+	return true
+}
+
+// AllHistMore 是每个仓库都读过第一页了，有的还没读到头：列表最后写着"正在读更早的提交…"，滚到那里 LoadMoreAllHistory。
+func (hm HistMod) AllHistMore() bool {
+	for r := range hm.allHistRepos() {
+		if !HistOf(r).Loaded {
+			return false
+		}
+	}
+	return !hm.AllHistDone()
+}
+
+// allHistLow 是"所有仓库"视图里一个仓库读到了还没排出来的提交剩这么多就读它的下一页。
+const allHistLow = git.LogPage / 2
+
+// LoadMoreAllHistory 给"所有仓库"视图接着读：排到头的（后面的都等着它）和快排到头的仓库各读一页。读得多排得少的
+// （提交稀的仓库，一页就是几年）不读，不然别的仓库每翻一页它都白读一页。
 func (hm HistMod) LoadMoreAllHistory() {
-	for _, r := range hm.a.Ws.Repos {
-		if h := HistOf(r); !r.Plain && r.Err == nil && h.Loaded && h.Err == nil && !h.Done {
+	shown := map[*Repo]int{}
+	for _, row := range hm.AllHistRows() {
+		if row.Kind == AllCommit {
+			shown[row.Repo]++
+		}
+	}
+	for r := range hm.allHistRepos() {
+		if h := HistOf(r); h.Loaded && !h.Done && len(h.Commits)-shown[r] < allHistLow {
 			hm.LoadHistory(r, false)
 		}
 	}

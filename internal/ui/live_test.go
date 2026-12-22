@@ -112,7 +112,7 @@ func TestRebuildKeepsFocus(t *testing.T) {
 	rebuilt("搜索框", func() bool { return tt.Focused(i18n.T("搜索文字")) })
 }
 
-// 有没提交的改动时搜历史：没有提交图了，第一行照样画（它的图格不去取 HEAD 的泳道）。
+// 有没提交的改动时关了提交图：第一行照样画（它的图格不去取 HEAD 的泳道）；搜历史时没有这一行。
 func TestDirtyRowWithoutGraph(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
 	a, tt, wait := newUI(t, ws, "")
@@ -126,13 +126,19 @@ func TestDirtyRowWithoutGraph(t *testing.T) {
 	ready := func() bool { tt.Frame(); return uitest.HistReady(app.HistOf(r)) }
 	wait("历史", ready)
 	mustText(t, tt, "未提交的改动")
+	pickHistShow(t, tt, "提交图")
+	tt.Frame()
+	mustText(t, tt, "未提交的改动")
+	pickHistShow(t, tt, "提交图")
 	uitest.SetHistQuery(a, "after:2000-01-01")
 	a.Hist().HistQueryChanged()
 	wait("搜历史", func() bool { return ready() && !app.HistOf(r).HasGraph() })
-	mustText(t, tt, "未提交的改动")
+	if tt.HasText("未提交的改动") {
+		t.Error("搜历史时还有未提交的改动")
+	}
 	tt.Advance(2 * histSettle) // 图格的宽跟着看得见的行（followLanes）：搜到了 HEAD，但没有提交图可看
 	tt.Frame()
-	mustText(t, tt, "未提交的改动")
+	mustText(t, tt, "alpha 3")
 }
 
 // 写着"刚刚""3 分钟前"的字到点自己换，不等别的事来跳。

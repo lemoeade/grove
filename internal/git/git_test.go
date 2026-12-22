@@ -431,7 +431,8 @@ func TestLogQueryArgs(t *testing.T) {
 	}{
 		{LogQuery{Search: "x"}, ""},
 		{LogQuery{Authors: []string{"ada", "bob"}}, "--author=ada --author=bob -F -i"},
-		{LogQuery{Search: "fix|bug", Regex: true, Authors: []string{"a.b"}}, `--author=a\.b -i`},
+		{LogQuery{Search: "fix|bug", Regex: true, Authors: []string{"a.b"}}, `--author=a\.b -E -i`},
+		{LogQuery{Agent: true, Authors: []string{"a.b"}}, `--author=a\.b --grep=` + agentGrep() + " --all-match -E -i"},
 		{LogQuery{After: day(2)}, "--since=@" + strconv.FormatInt(day(2).Unix(), 10)},
 		{LogQuery{Before: day(2)}, "--until=@" + strconv.FormatInt(day(2).Unix()-1, 10)},
 	} {
@@ -1197,7 +1198,7 @@ func TestLogNext(t *testing.T) {
 		r.Commit(fmt.Sprintf("支线 %d", i))
 		r.Git("switch", "-q", "main")
 		r.Write("b.txt", strings.Repeat("b\n", i+1))
-		r.Commit(fmt.Sprintf("主线 %d", i))
+		r.Commit(fmt.Sprintf("主线 %d\n\nCo-Authored-By: Claude <noreply@anthropic.com>", i))
 		r.Git("merge", "-q", "--no-ff", "-m", fmt.Sprintf("合并 %d", i), fmt.Sprintf("side%d", i))
 	}
 	r.Git("switch", "-q", "-c", "ahead")
@@ -1206,7 +1207,7 @@ func TestLogNext(t *testing.T) {
 	r.Git("switch", "-q", "main")
 	ctx := context.Background()
 	for _, q := range []LogQuery{{}, {All: true}, {Rev: "ahead"}, {Path: "b.txt"}, {Path: "b.txt", Follow: true}, {Paths: []string{"s1.txt", "s2.txt"}},
-		{Authors: []string{"没有这个人"}}, {Search: "支线"}, {Path: "b.txt", Follow: true, Search: "主线"}} {
+		{Authors: []string{"没有这个人"}}, {Search: "支线"}, {Path: "b.txt", Follow: true, Search: "主线"}, {Agent: true}} {
 		all, err := Log(ctx, r.Root, 0, 1000, q)
 		if err != nil {
 			t.Fatal(err)

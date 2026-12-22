@@ -133,15 +133,15 @@ func TestLocalHistoryRows(t *testing.T) {
 
 	a.Hist().ShowFileHistory(r, "f.txt", false)
 	wait("读文件历史", func() bool { return HistOf(r).Loaded && !HistOf(r).Loading })
-	want := []HistRow{{-1, -1}, {LocalRow, 2}, {DayRow, 0}, {0, -1}, {LocalRow, 1}, {1, -1}, {LocalRow, 0}}
+	want := []HistRow{{LocalRow, 2}, {DayRow, 0}, {0, -1}, {LocalRow, 1}, {1, -1}, {LocalRow, 0}}
 	if got := HistRows(r); !slices.Equal(got, want) || HistOf(r).localFor != abs {
 		t.Fatalf("混排 %v，要 %v（localFor %q）", got, want, HistOf(r).localFor)
 	}
-	if !LocalPass(r, want, 4) || LocalPass(r, want, 1) || LocalPass(r, want, 6) {
+	if !LocalPass(r, want, 3) || LocalPass(r, want, 0) || LocalPass(r, want, 5) {
 		t.Error("竖线只该穿过两个提交中间的那条")
 	}
 	HistOf(r).Done = false // 提交没读完：比最后一个读到的还早的先不列
-	if got := HistRows(r); len(got) != 6 {
+	if got := HistRows(r); len(got) != 5 {
 		t.Errorf("没读完时 %v", got)
 	}
 	HistOf(r).Done = true

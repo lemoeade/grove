@@ -16,69 +16,69 @@ import (
 // allRepos 是"所有仓库"视图。
 func (p histPage) allRepos() {
 	p.all, p.day = true, today()
-	p.rows = histRowsOf(p.hist.AllHistRows, allRows)
+	p.rows = histRowsOf(p.hist.AllHistRows, p.allRows)
+	p.tail = read(func() string {
+		switch {
+		case !p.hist.AllHistDone():
+			return i18n.T("正在读更早的提交…")
+		case p.filtered():
+			return i18n.T("没有对得上的提交")
+		}
+		return i18n.T("还没有提交")
+	})
 	h := hook()
-	loading := p.hist.AllHistLoading
 	onBeat(func() {
-		was := loading()
-		if p.hist.EnsureAllHistory(); loading() != was {
+		was := p.hist.AllHistLoading()
+		if p.hist.EnsureAllHistory(); p.hist.AllHistLoading() != was {
 			h.changed() // 头部的转圈跟上
 		}
 	})
-	const (
-		list    = iota
-		reading // 还在读：先空着
-		later   // 读到的几页里没有对得上的（只看 agent 的是读完一页再筛），后面还有：给"再读"
-		nomatch
-		none
-	)
-	more := func(shown func() int) {
-		moreRow(shown, i18n.T("每个仓库各读一页再按时间合并；有仓库那一页读完了，后面的等再读一页才排得准"), func() {
-			if !loading() {
+	remake(func() string { // 一个都没读出来、又有读失败的：说第一个是怎么失败的
+		if len(p.rows.Get().keys) > 0 || p.allReading() {
+			return ""
+		}
+		for _, r := range p.wsp.Repos {
+			if err := app.HistOf(r).Err; err != nil {
+				return r.Name + ": " + err.Error()
+			}
+		}
+		return ""
+	}, func(bad string) {
+		if bad != "" {
+			histFailed(bad, func() {
+				for _, r := range p.wsp.Repos {
+					if app.HistOf(r).Err != nil {
+						p.hist.LoadHistory(r, true)
+					}
+				}
+			})
+			return
+		}
+		scroll := wsOf(p.win, p.wsp).scroll(app.ListAllHist)
+		list := p.list(app.ListAllHist, nil, scroll, p.hist.OnAllHistSelected)
+		p.readOn(list, scroll, p.hist.AllHistLoading, func() {
+			if p.hist.AllHistMore() && !p.hist.AllLogLoading() {
 				p.hist.LoadMoreAllHistory()
 			}
 		})
-	}
-	remake(func() int {
-		filtered := strings.TrimSpace(p.wsp.Hist.Query) != "" || p.wsp.Hist.Agent
-		switch {
-		case len(p.rows.Get().keys) > 0:
-			return list
-		case loading() || p.wsp.AnyLoading():
-			return reading
-		case filtered && !p.hist.AllHistDone():
-			return later
-		case filtered:
-			return nomatch
-		}
-		return none
-	}, func(state int) {
-		switch state {
-		case list:
-			p.list(app.ListAllHist, nil, wsOf(p.win, p.wsp).scroll(app.ListAllHist), p.hist.OnAllHistSelected)
-			when(func() bool { return !p.hist.AllHistDone() }, func() {
-				more(func() int { return app.AllHistShown(p.hist.AllHistRows()) })
-			})
-		case later:
-			histNote(i18n.T("没有对得上的提交"))
-			wui.Spacer()
-			more(func() int { return 0 })
-		case nomatch:
-			message(iconHistory, i18n.T("没有对得上的提交"), "")
-		case none:
-			message(iconHistory, i18n.T("还没有提交"), "")
-		}
+		p.noRows(list, nil, func() bool { return !p.allReading() })
 	})
 }
 
+// allReading 是"所有仓库"的第一页还在读：没有行也先空着。
+func (p *histPage) allReading() bool { return p.hist.AllHistLoading() || p.wsp.AnyLoading() }
+
+// filtered 是"所有仓库"有筛选：搜索，或只看 agent 写的。
+func (p *histPage) filtered() bool {
+	return strings.TrimSpace(p.wsp.HistState().Query) != "" || p.wsp.HistState().Agent
+}
+
 // allRows 是"所有仓库"的行换成按 histKey 认的。
-func allRows(rows []app.AllHistRow) *histRows {
+func (p *histPage) allRows(rows []app.AllHistRow) *histRows {
 	out := &histRows{keys: make([]histKey, len(rows)), at: make([]histAt, len(rows))}
 	for i, row := range rows {
-		k, at := histKey{repo: row.Repo, path: row.Title}, histAt{ci: row.CI, file: row.File}
+		k, at := histKey{repo: row.Repo}, histAt{ci: row.CI, file: row.File}
 		switch row.Kind {
-		case app.AllHeader:
-			k.kind = rowHead
 		case app.AllDirty:
 			k.kind = rowDirty
 		case app.AllDay:
@@ -90,24 +90,13 @@ func allRows(rows []app.AllHistRow) *histRows {
 		}
 		out.keys[i], out.at[i] = k, at
 	}
+	if n := len(rows); p.hist.AllHistMore() || n > 0 && rows[n-1].Kind == app.AllDirty && p.hist.AllHistDone() {
+		out.add(tailKey(nil, ""), histAt{ci: -1})
+	}
 	return out
 }
 
-// allHead 是"未提交的改动""提交"两段的段头；"提交"那个只是一条细线，和上面那段分开。
-func allHead(title string) {
-	t := theme()
-	if title != i18n.T("未提交的改动") {
-		wui.Box().Style(style.Height(9), style.Background(t.Background)).Draw(func(p *wui.Painter, rc wui.Rect) {
-			p.Fill(wui.Rect{X: rc.X + sideTextX, Y: rc.Y + 4, W: rc.W - sideTextX - sidePadR, H: 1}, lineColor(t), 0)
-		})
-		return
-	}
-	wui.Row().Style(style.Height(sideHeadH), style.Padding(0, sidePadR, 0, sideTextX), style.Align(style.Center), style.Background(t.Background)).Children(func() {
-		wui.Text(title).Style(style.FontSize(noteFont), style.FontWeight(600), style.TextColor(t.TextMuted), style.SingleLine(true))
-	})
-}
-
-// repoRow 是有改动的一个仓库：名字、改动数。
+// repoRow 是有改动的一个仓库：名字，后面和"当前仓库"那一行一样写着未提交的改动和几处。
 func (p *histPage) repoRow(k histKey, on func() bool) {
 	r := k.repo
 	el := wui.Row().Style(style.Height(histRowH), style.PaddingRight(sidePadR), style.PaddingLeft(sideTextX), style.Gap(6), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
@@ -115,7 +104,8 @@ func (p *histPage) repoRow(k histKey, on func() bool) {
 		p.menus.repoMenu(mn, r, false)
 	})
 	el.Children(func() {
-		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(bodyFont), oneLine(), style.Grow(1)).Tooltip(read(func() string { return changeSummary(r.Status) }))
+		wui.Text(read(func() string { return r.Name })).Style(style.FontSize(bodyFont), oneLine(), style.Shrink(1)).Tooltip(read(func() string { return changeSummary(r.Status) }))
+		wui.Text(i18n.T("未提交的改动")).Style(style.FontSize(bodyFont), mutedText(on), style.SingleLine(true), style.NoShrink(true))
 		pill(read(func() string { return strconv.Itoa(r.Status.Count) }), theme().TextMuted, on)
 	})
 }
