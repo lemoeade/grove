@@ -53,23 +53,55 @@ func (em EdMod) TabsByUse() []int {
 
 // tabPick 是按住 ⌃ 挑标签的列表：tabs 是打开时按最近使用排的（TabsByUse），at 是挑到第几个。挑的时候不切标签，
 // 松开 ⌃ 才切过去（TakeTabPick），所以经过的标签不算用过、不读盘，也不留在 ‹ › 里。
+// 记的是标签本身，不是键：键会跟着文件改名变。
 type tabPick struct {
-	tabs []docs.Key
+	grp  *Group    // 列的是这个组的标签
+	from *docs.Doc // 打开列表时的当前标签
+	tabs []*docs.Doc
 	at   int
+}
+
+// syncTabPick 让列表跟上标签（每拍一次，按键和松开时也先跟上）：关掉了的（文件删了）不列；按着 ⌃ 时换了组、
+// 别的办法切走了（⌃-、点了别处）或只剩一个，就不挑了，松开也不切。
+func (em EdMod) syncTabPick() {
+	st := em.st()
+	p := st.pick
+	if p == nil {
+		return
+	}
+	shut := func(d *docs.Doc) bool { return em.docIndex(d) < 0 }
+	if slices.ContainsFunc(p.tabs, shut) {
+		var left []*docs.Doc // 新的一份：界面还拿着旧的那份比
+		at := 0
+		for i, d := range p.tabs {
+			if shut(d) {
+				continue
+			}
+			if i < p.at {
+				at++
+			}
+			left = append(left, d)
+		}
+		p.tabs, p.at = left, min(at, max(len(left)-1, 0))
+	}
+	if p.grp != em.FocusedGroup() || len(p.tabs) < 2 || em.CurrentDoc() != p.from && !shut(p.from) {
+		st.pick = nil
+	}
 }
 
 // StepTabByUse 按最近使用挑标签：d = 1 往回一个（按一下松开就是上一个用过的），d = -1 倒着走（先到最久没用的）。
 // 按键的修饰键松开时界面调 TakeTabPick（ui/tabpick.go）；从菜单、⌘P 跑的没按着修饰键，界面当场就调。
 func (em EdMod) StepTabByUse(d int) {
+	em.syncTabPick()
 	st := em.st()
 	if st.pick == nil {
 		order := em.TabsByUse()
 		if len(order) < 2 {
 			return
 		}
-		st.pick = &tabPick{}
+		st.pick = &tabPick{grp: em.FocusedGroup(), from: em.CurrentDoc()}
 		for _, i := range order {
-			st.pick.tabs = append(st.pick.tabs, st.Docs[i].Key())
+			st.pick.tabs = append(st.pick.tabs, st.Docs[i])
 		}
 	}
 	n := len(st.pick.tabs)
@@ -79,33 +111,23 @@ func (em EdMod) StepTabByUse(d int) {
 // PickingTab 是正按着 ⌃ 挑标签。
 func (em EdMod) PickingTab() bool { return em.st().pick != nil }
 
-// TabPick 是挑标签的列表和挑到第几个；挑着的时候关掉了的（文件删了）不列。没在挑时是空的。
+// TabPick 是挑标签的列表和挑到第几个。没在挑时是空的。
 func (em EdMod) TabPick() (tabs []*docs.Doc, at int) {
-	p := em.st().pick
-	if p == nil {
-		return nil, 0
+	if p := em.st().pick; p != nil {
+		return p.tabs, p.at
 	}
-	for i, k := range p.tabs {
-		if j := slices.IndexFunc(em.st().Docs, func(d *docs.Doc) bool { return d.Key() == k }); j >= 0 {
-			if i < p.at {
-				at++
-			}
-			tabs = append(tabs, em.st().Docs[j])
-		}
-	}
-	return tabs, min(at, max(len(tabs)-1, 0))
+	return nil, 0
 }
 
 // TakeTabPick 切到挑中的那个标签，收起列表。
 func (em EdMod) TakeTabPick() {
-	tabs, at := em.TabPick()
-	em.st().pick = nil
-	if at < len(tabs) {
-		em.SelectDoc(em.docIndex(tabs[at]))
+	em.syncTabPick()
+	if p := em.st().pick; p != nil {
+		em.TakeTabRow(p.tabs[p.at])
 	}
 }
 
-// TakeTabRow 是点了列表里的标签 d。
+// TakeTabRow 切到列表里的标签 d（点了它），收起列表。
 func (em EdMod) TakeTabRow(d *docs.Doc) {
 	em.st().pick = nil
 	em.SelectDoc(em.docIndex(d))

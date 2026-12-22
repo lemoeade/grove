@@ -44,6 +44,7 @@ func (a *App) BeginFrame() {
 	}
 	a.SyncMenu()
 	a.Ed().AutoSaveTick()
+	a.Ed().syncTabPick()
 	a.Ws.Tree.beginFrame()
 	a.Ws.Term.beginFrame()
 	a.Git().beginWtFrame() // 这一帧里各工作树上的 agent 只算一遍
