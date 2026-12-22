@@ -75,7 +75,7 @@ func cloneRow(cl *app.Clone, cancel func()) {
 		line := s.Of(oneLine())
 		wui.Row().Style(s.Padding(5, 6, 5, 8), s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 			spinner(iconRow)
-			wui.Text(cl.Name).Style(line, s.FontSize(sideFont()), s.FontWeight(600), s.Shrink(1))
+			wui.Text(cl.Name).Style(line, s.FontSize(bodyFont), s.FontWeight(600), s.Shrink(1))
 			wui.Text(read(func() string { return cl.Text })).Style(line, s.FontSize(noteFont), s.TextColor(t.TextMuted), s.Shrink(2))
 			wui.Spacer()
 			iconButton(iconClose, i18n.Tf("取消克隆 %s", cl.Name), cancel)

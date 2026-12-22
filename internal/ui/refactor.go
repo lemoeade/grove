@@ -195,7 +195,7 @@ func (m *area) refactorFiles(d *docs.Doc, w func() float32, focused func() bool,
 	now := read(func() refactorKey { _, sel := refactorItems(m.lsp, d); return sel })
 	cur := wui.NewSignal(now.Peek())
 	wui.Watch(now.Get, func(k, _ refactorKey) { cur.Set(k) })
-	lk := newListLook(set, ctlRadius)
+	lk := newListLook(set)
 	list := wui.List(rows, refactorItem.key, func(it refactorItem, r wui.ListRow) {
 		if it.head {
 			m.refactorHead(it, narrow.Get, func() { m.lsp.FoldRefactorRepo(d, it.g) })
@@ -245,7 +245,7 @@ func refactorWhere(f langclient.RefactorFile) string {
 // refactorHead 是文件列表里一个仓库的标题行，点了 fold（收起 / 展开）。贴在顶上时要不透明的底；narrow 时右边只写数。
 func (m *area) refactorHead(it refactorItem, narrow func() bool, fold func()) {
 	t := theme()
-	el := wui.Row().Style(style.Height(refactorHeadH), style.Padding(0, 6, 0, 2), style.Gap(6), style.Align(style.Center), style.Background(cardBg(t)), style.Cursor(style.CursorPointer)).
+	el := wui.Row().Style(style.Height(refactorHeadH), style.Padding(0, 6, 0, 2), style.Gap(6), style.Align(style.Center), style.Background(editorBg(t)), style.Cursor(style.CursorPointer)).
 		OnClick(fold)
 	tooltip(el, it.repo+"\n"+i18n.Tn("%d 个文件", it.files)+" · "+i18n.Tn("%d 处改动", it.n))
 	el.Children(func() {

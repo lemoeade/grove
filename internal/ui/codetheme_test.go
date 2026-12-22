@@ -5,8 +5,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
-
-	"github.com/lemoeade/grove/internal/ged"
 )
 
 // 选中里画出来的空白符号（制表符的箭头）比 mygo 默认的淡，浅色、深色都是。
@@ -29,11 +27,10 @@ func TestWhitespaceFaint(t *testing.T) {
 	}
 }
 
-// VS Code 配色的每种词的颜色放进样式里也算数（style.Color 直接写字面量的当没设，补全列表的记号、签名的参数就成了正文色）。
-func TestVSCodeTokenColorsSet(t *testing.T) {
+// 代码配色的每种词的颜色放进样式里也算数（style.Color 直接写字面量的当没设，补全列表的记号、签名的参数就成了正文色）。
+func TestTokenColorsSet(t *testing.T) {
 	for _, th := range []*wui.Theme{wui.LightTheme(), wui.DarkTheme()} {
-		ct := ged.DefaultTheme(th)
-		vsCodeTheme(ct, th)
+		ct := fullCodeTheme(th)
 		for k, tok := range ct.Tokens {
 			if c := tok.Color; c.A == 255 && c != s.RGB(c.R, c.G, c.B) {
 				t.Errorf("dark=%v 第 %d 种词的颜色 %+v 没设", th.Dark, k, c)

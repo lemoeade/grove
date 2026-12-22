@@ -143,9 +143,6 @@ func historyDayValues() []string {
 var settingsSchema = []Setting{
 	// 外观
 	choiceField("theme", "外观", Themes, func(s *Settings) *string { return &s.Theme }),
-	choiceField("look", "风格", Looks, func(s *Settings) *string { return &s.Look }),
-	choiceField("backdrop", "窗口底", Backdrops, func(s *Settings) *string { return &s.Backdrop }),
-	choiceField("material", "材质", Materials, func(s *Settings) *string { return &s.Material }),
 	choiceField("accent", "强调色", Accents, func(s *Settings) *string { return &s.Accent }),
 	invertedField("solidSelection", "选中行用淡底", func(s *Settings) *bool { return &s.SolidSelection }), // 开关是“选中行用淡底”
 	NumberSetting{"zoom", "界面缩放", 100, 50, 300, 5,

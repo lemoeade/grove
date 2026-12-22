@@ -82,6 +82,6 @@ func mustClickTitle(t *testing.T, tt *uitest.Tester, s string) {
 	if !ok || r.W <= 0 || r.H <= 0 {
 		t.Fatalf("历史里没有提交 %q；texts=%q", s, tt.Texts())
 	}
-	tt.ClickAt(r.X+r.W/2, r.Y+min(r.H, histRowH())/2)
+	tt.ClickAt(r.X+r.W/2, r.Y+min(r.H, histRowH)/2)
 	tt.Frame()
 }

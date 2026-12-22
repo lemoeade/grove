@@ -200,7 +200,7 @@ func TestSearchGraphLinks(t *testing.T) {
 	accent := rgba(lightTheme().Accent) // 单线时 HEAD 的圈是主题的强调色，不是泳道 0 的颜色
 	row := func(s string) wui.Rect { return g.find(s) }
 	// 单线的历史：HEAD 是强调色的圈，别的是淡灰的点
-	bg := rgba(cardBg(lightTheme()))
+	bg := rgba(editorBg(lightTheme()))
 	for i, s := range subjects() {
 		c := g.at(x0+graphX(0), row(s).Y+graphNodeY())
 		if i == 0 && !nearRGBA(c, accent) {

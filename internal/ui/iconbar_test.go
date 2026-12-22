@@ -121,16 +121,15 @@ func TestAmendToggle(t *testing.T) {
 		t.Fatal("再选一下该关了")
 	}
 
-	// 没写信息：框里没有提交按钮
+	// 没写信息：提交按钮也在
 	repo.Write("a.txt", "b\n")
 	repo.Git("add", "a.txt")
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Staged == 1 })
 	uitest.SetCommitMsg(r, "")
 	tt.Frame()
-	// Grove 风格没写信息时框里没有提交按钮；VS Code 风格的“✓ 提交”一直在
-	if tt.HasText(i18n.Tn("提交 %d 个文件", 1)) != vscode() {
-		t.Fatalf("没写信息时提交按钮在不在不对（VS Code 风格=%v）", vscode())
+	if !tt.HasText(i18n.Tn("提交 %d 个文件", 1)) {
+		t.Fatal("没写信息时提交按钮该在")
 	}
 
 	// 前面排着一条慢命令，提交排在它后面：提交中，▾ 里那一项灰着

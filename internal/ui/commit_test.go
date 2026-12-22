@@ -195,20 +195,16 @@ func TestCommitButton(t *testing.T) {
 		uitest.SetCommitMsg(r, "")
 		tt.Frame()
 		label := i18n.Tn("提交 %d 个文件", want)
-		// Grove 风格没写信息时框里没有按钮；VS Code 风格的“✓ 提交”一直在，灰着，点了把键盘给输入框、不提交
-		if vscode() {
-			if !tt.HasText(label) {
-				t.Fatal("VS Code 风格没写信息时也该有提交按钮")
-			}
-			uitest.SetCommitOpen(r, false)
-			tt.Frame()
-			_ = tt.Click(label)
-			tt.Frame()
-			if !uitest.CommitOpen(r) || app.Committing(r) {
-				t.Errorf("没写信息点提交该展开输入框、不提交：open=%v committing=%v", uitest.CommitOpen(r), app.Committing(r))
-			}
-		} else if tt.HasText(label) {
-			t.Fatal("没写信息时框里不该有提交按钮")
+		// “✓ 提交”一直在：没写信息时灰着，点了把键盘给输入框、不提交
+		if !tt.HasText(label) {
+			t.Fatal("没写信息时也该有提交按钮")
+		}
+		uitest.SetCommitOpen(r, false)
+		tt.Frame()
+		_ = tt.Click(label)
+		tt.Frame()
+		if !uitest.CommitOpen(r) || app.Committing(r) {
+			t.Errorf("没写信息点提交该展开输入框、不提交：open=%v committing=%v", uitest.CommitOpen(r), app.Committing(r))
 		}
 		uitest.SetCommitMsg(r, "一百二十个")
 		tt.Frame()
@@ -223,8 +219,8 @@ func TestCommitButton(t *testing.T) {
 		if btn.X+btn.W > box.X+box.W+0.5 {
 			t.Errorf("%d 个文件：提交按钮 %v 超出了输入框 %v 的右边", want, btn, box)
 		}
-		if hmax := float32(midToolSize); btn.H > hmax && !vscode() || btn.H > vsCommitBtnH {
-			t.Errorf("提交按钮高了: %v", btn)
+		if btn.H != commitBtnH {
+			t.Errorf("提交按钮的高：%v", btn)
 		}
 	}
 
@@ -401,43 +397,39 @@ func focusCommitBox(t *testing.T, tt *uitest.Tester) {
 // 提交框是 Git 栏列表里的一行，列表按字母跳到那个名字的行：焦点在框里时字母归框，不能被列表接走（接走了 macOS 就不出字）。
 // 焦点在列表上时照样跳。
 func TestCommitBoxTakesLetters(t *testing.T) {
-	for _, look := range []string{"", "grove"} {
-		_, rb, _, ws := testutil.ThreeRepos(t)
-		a, tt, wait := newUI(t, ws, "")
-		a.W.Settings().Look = look
-		a.Prefs().SettingsChanged()
-		a.Exec("view.git")
-		beta := uitest.Repos(a)[1]
-		rb.Write("beta.go", "package beta // 改\n")
-		rb.Write("n1.go", "package beta\n")
-		a.Repos().RefreshRepo(beta, app.WhyManual)
-		wait("状态", func() bool { return uitest.Idle(beta)() && uitest.Status(beta).Count == 2 })
-		sel := func() string {
-			if i := *a.ListSel(app.ListChanges, nil); i >= 0 {
-				return gitRowLabel(a.Git().GitRows()[i])
-			}
-			return ""
+	_, rb, _, ws := testutil.ThreeRepos(t)
+	a, tt, wait := newUI(t, ws, "")
+	a.Exec("view.git")
+	beta := uitest.Repos(a)[1]
+	rb.Write("beta.go", "package beta // 改\n")
+	rb.Write("n1.go", "package beta\n")
+	a.Repos().RefreshRepo(beta, app.WhyManual)
+	wait("状态", func() bool { return uitest.Idle(beta)() && uitest.Status(beta).Count == 2 })
+	sel := func() string {
+		if i := *a.ListSel(app.ListChanges, nil); i >= 0 {
+			return gitRowLabel(a.Git().GitRows()[i])
 		}
+		return ""
+	}
 
-		mustClick(t, tt, "提交 beta 的改动…")
-		if !tt.Focused("提交信息") {
-			t.Fatalf("%q：点了框没拿到键盘", look)
-		}
-		was := sel()
-		tt.TypeKeys("N1 beta") // 两个文件名的开头
-		if got := uitest.CommitMsg(beta); got != "N1 beta" {
-			t.Errorf("%q：打进去的是 %q", look, got)
-		}
-		if got := sel(); got != was {
-			t.Errorf("%q：打字时列表从 %q 跳到了 %q", look, was, got)
-		}
+	mustClick(t, tt, "提交 beta 的改动…")
+	if !tt.Focused("提交信息") {
+		t.Fatalf("点了框没拿到键盘")
+	}
+	was := sel()
+	tt.TypeKeys("N1 beta") // 两个文件名的开头
+	if got := uitest.CommitMsg(beta); got != "N1 beta" {
+		t.Errorf("打进去的是 %q", got)
+	}
+	if got := sel(); got != was {
+		t.Errorf("打字时列表从 %q 跳到了 %q", was, got)
+	}
 
-		mustClickRow(t, tt, "beta.go")
-		tt.Advance(2 * time.Second) // 过了这么久，前面敲的字母不算数
-		tt.TypeKeys("n")
-		if got := sel(); got != "n1.go" || uitest.CommitMsg(beta) != "N1 beta" {
-			t.Errorf("%q：列表上按 N 选中 %q，信息 %q", look, got, uitest.CommitMsg(beta))
-		}
+	mustClickRow(t, tt, "beta.go")
+	tt.Advance(2 * time.Second) // 过了这么久，前面敲的字母不算数
+	tt.TypeKeys("n")
+	if got := sel(); got != "n1.go" || uitest.CommitMsg(beta) != "N1 beta" {
+		t.Errorf("列表上按 N 选中 %q，信息 %q", got, uitest.CommitMsg(beta))
 	}
 }
 

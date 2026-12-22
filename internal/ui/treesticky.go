@@ -72,13 +72,10 @@ func (t *fileTree) stickyStack() *stickyPins {
 
 // slot 建第 k 格。
 func (p *stickyPins) slot(k int) *stickySlot {
+	// 和侧栏一色，只靠底下的阴影分开
 	s := &stickySlot{what: wui.NewSignal(app.FileKey{}), index: wui.NewSignal(-1), shadow: wui.NewSignal(false)}
 	t, th := p.t, theme()
-	bg := cardBg(th)
-	if vscode() { // VS Code 的侧栏是平的，吸顶栈和它一色，只靠底下的阴影分开
-		bg = vsSide(th)
-	}
-	s.el = wui.Box().Style(style.Padding(0, sidePadX(), 0, sidePadX()), style.Background(bg), style.Dynamic(func() style.Attr {
+	s.el = wui.Box().Style(style.Background(sideBg(th)), style.Dynamic(func() style.Attr {
 		if !s.shadow.Get() {
 			return style.Attr{}
 		}
@@ -110,7 +107,7 @@ func (p *stickyPins) pin(k int, v *treeRowVM) {
 	if v.Root {
 		el = t.repoLine(v.TreeRow, false, nil).Label(i18n.Tf("%s（仓库，钉在顶上）", v.Repo.Name))
 	} else {
-		el = wui.Row().Style(style.MinHeight(treeRowH()), style.Padding(3, 8, 3, treeIndent(v.Depth)), style.Gap(treeGap), style.Align(style.Center)).
+		el = wui.Row().Style(style.MinHeight(treeRowH), style.Padding(3, 8, 3, treeIndent(v.Depth)), style.Gap(treeGap), style.Align(style.Center)).
 			Label(i18n.Tf("%s（钉在顶上）", v.Label()))
 		el.Children(func() {
 			t.dirLine(v, nil, func(m menu, seg files.Row) { t.rowMenu(m, v.TreeRow, seg, true) })
@@ -220,7 +217,7 @@ func (t *fileTree) rowHeight() float32 {
 	if t.rowH > 0 {
 		return t.rowH
 	}
-	return treeRowH()
+	return treeRowH
 }
 
 // uncover 去掉盖着光标那行（↑ 走上去滚到顶的）的层和它下面的，让光标那行看得见。整行都在列表上面的（列表多建的那两行）

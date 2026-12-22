@@ -16,7 +16,7 @@ func (t *fileTree) openEditors() {
 	open := read(func() bool { return !t.win.Lay.OpenEditorsFolded })
 	t.openEditorsHead(open.Get, func() bool { return len(rows.Get()) == 0 })
 	wui.Show(func() bool { return open.Get() && len(rows.Get()) > 0 }, func() {
-		rowH := treeRowH() // 和文件树的行一样高
+		rowH := treeRowH // 和文件树的行一样高
 		split := func() bool { l := rows.Get(); return len(l) > 0 && l[0].Head() }
 		key := func(r app.OpenEditorRow) any {
 			if r.Head() {
@@ -24,7 +24,7 @@ func (t *fileTree) openEditors() {
 			}
 			return [2]any{r.G, r.Doc}
 		}
-		wui.ScrollView().Style(style.NoShrink(true), style.MaxHeight(rowH*app.OpenEditorsMax+4), style.Padding(2, sidePadX(), 2, sidePadX()), style.Margin(0, 0, 6, 0)).Children(func() {
+		wui.ScrollView().Style(style.NoShrink(true), style.MaxHeight(rowH*app.OpenEditorsMax+4), style.PaddingY(2), style.Margin(0, 0, 6, 0)).Children(func() {
 			wui.For(rows, key, func(r app.OpenEditorRow) {
 				if r.Head() {
 					wui.Row().Style(style.Height(rowH), style.Padding(0, 8, 0, treeIndent(0)), style.Align(style.Center)).Children(func() {
@@ -47,7 +47,7 @@ func (t *fileTree) openEditorsHead(open, none func() bool) {
 			wui.Box().Style(style.Width(12), style.Height(16), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
 				foldArrow(iconInline, open).Style(style.TextColor(style.Palette.TextMuted))
 			})
-			wui.Text(name).Style(style.FontSize(sideTitle()), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), oneLine())
+			wui.Text(name).Style(style.FontSize(capFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), oneLine())
 		})
 		wui.Show(t.tools, func() {
 			toolButton(iconSave, app.Tip(i18n.T("全部保存"), "file.saveAll"), func() bool { return t.ed.DirtyDocs() == 0 }, func() { t.app.Exec("file.saveAll") })
@@ -69,7 +69,7 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 		on = cur.Get
 	}
 	hover := wui.NewSignal(false)
-	el := wui.Row().Style(plainRow(cur.Get, set.SolidSelection), style.Height(treeRowH()), style.Gap(treeGap), style.Dynamic(func() style.Attr {
+	el := wui.Row().Style(plainRow(cur.Get, set.SolidSelection), style.Height(treeRowH), style.Gap(treeGap), style.Dynamic(func() style.Attr {
 		if split() {
 			return style.Padding(0, 4, 0, treeIndent(1))
 		}
@@ -85,10 +85,9 @@ func (t *fileTree) openEditorRow(r app.OpenEditorRow, split func() bool) {
 		}
 	}))
 	el.Children(func() {
-		rowBar(cur.Get, set.SolidSelection)
 		remake(func() string { return d.Title }, func(string) { docGlyph(set, t.term, d, on) })
 		pinned := read(func() bool { return d.Pinned })
-		wui.Text(read(func() string { return d.Title })).Style(style.FontSize(sideFont()), oneLine(), style.Shrink(1), onAccentText(on, th.Text),
+		wui.Text(read(func() string { return d.Title })).Style(style.FontSize(bodyFont), oneLine(), style.Shrink(1), onAccentText(on, th.Text),
 			style.Italic(func() bool { return !pinned.Get() }))
 		detail := read(func() string { return t.ed.OpenEditorDetail(d) })
 		wui.Show(func() bool { return detail.Get() != "" }, func() { // 地方不够先缩它

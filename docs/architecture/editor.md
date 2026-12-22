@@ -205,7 +205,7 @@ The workspace symbol index is built on first use: a few background workers read 
 - Scroll positions are ui view state, one per group / repository (`wsOf(win, wsp).group(g).strip` /
   `wsOf(win, wsp).repo(r).strip`, dropped when the group or repository goes away); when the current tab changes it is
   scrolled into view.
-- Each tab is a `panelTab` (`ui/widgets.go`): full-bleed tiles of equal height `headerHeight`, no rounded corners, a `cardLine` on the right; the current tab covers the line under the card header with the card body color. The first tab sits flush with the card's left edge (card header left padding 0). In the VS Code style, a 1 px line is also drawn on top of the current tab (`vsActiveLine`).
+- Each tab is a `panelTab` (`ui/widgets.go`): full-bleed tiles of equal height `headerHeight`, no rounded corners, a `lineColor` on the right; the current tab covers the line under the tab strip with the color of the editor, and has a 1 px line on top (`activeLine`). The first tab sits flush with the left edge of its group.
 
 #### The current group and other groups
 
@@ -301,7 +301,7 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
 - Images: preview, and image diff against HEAD. Markdown and SVG toggle between source and preview with ⇧⌘V (`TogglePreview`); `ToggleHex` in `app/image.go` toggles the hex view, and files can also be opened in the default app.
 - Diffs come Side by side or Unified, and as a Full-File Diff or showing only the lines around changes (`unified` / `fullDiff` in the window layout); they can also Ignore Leading/Trailing Whitespace (`diffTrim`).
 - Comparing two files on disk, or a file with the clipboard: `app/filecompare.go` (first "Select for Compare", then "Compare with <file>").
-- Code colors (`fullCodeTheme` / `softTokens` in `ui/codetheme.go`, a `ged.Theme` handed to ged through its `Style`): the VS Code style swaps in its own colors wholesale (`vsCodeTheme`); the Grove style changes only two things and otherwise follows mygo's default colors — whitespace symbols drawn inside selections (dots, arrows) use `TextMuted` at 0.22 (mygo's default is 0.45), and operators and punctuation use `TextMuted` (`softTokens`).
+- Code colors: `fullCodeTheme` in `ui/codetheme.go`, a `ged.Theme` handed to ged through its `Style` (see [Appearance](look.md#layout-scrollbars-lists-and-code-colors)).
 
 #### Caret
 

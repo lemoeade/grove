@@ -453,18 +453,12 @@ func edSquiggles(d *docs.Doc, ct *ged.Theme) []ged.Squiggle {
 // gedEditorStyle 是文件编辑器的样子：编辑器的颜色和字（不是 Diff 的小半号）。
 func gedEditorStyle(font wui.Font, t *wui.Theme) ged.Style {
 	s := gedStyleBase(t, fullCodeTheme(t), font)
-	s.PlainNumbers = vscode()
-	s.Brackets = bracketColors(t)
-	s.Minimap = vscode() // 小地图：VS Code 默认开着
+	s.Minimap = true // 小地图：VS Code 默认开着
 	return s
 }
 
-// bracketColors 是 VS Code 风格里括号按层轮着用的三种颜色（editorBracketHighlight.foreground1–3，Light+ / Dark+ 的），
-// Grove 风格不上色（nil）。
+// bracketColors 是括号按层轮着用的三种颜色（editorBracketHighlight.foreground1–3，Light+ / Dark+ 的）。
 func bracketColors(t *wui.Theme) []style.Color {
-	if !vscode() {
-		return nil
-	}
 	return pick(t, []style.Color{style.Hex("#0431FA"), style.Hex("#319331"), style.Hex("#7B3814")},
 		[]style.Color{style.Hex("#FFD700"), style.Hex("#DA70D6"), style.Hex("#179FFF")})
 }

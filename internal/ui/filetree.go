@@ -39,7 +39,7 @@ func (t *fileTree) filesHeader() {
 	reading := func() bool { return anyReading(t.wsp) }
 	spin := func() { spinnerIn(toolSize, iconTool) }
 	wui.Row().Style(style.Padding(0, 8, 2, 14), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-		wui.Text(i18n.T("仓库")).Style(style.FontSize(sideTitle()), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+		wui.Text(i18n.T("仓库")).Style(style.FontSize(capFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Grow(1))
 		wui.Show(t.tools, func() {
 			when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
 				iconButton(iconFilePlus, app.Tip(i18n.T("新建文件…"), "file.new"), exec("file.new"))
@@ -60,7 +60,7 @@ func (t *fileTree) filesHeader() {
 	})
 }
 
-// treeFilter 是底下的筛选框。底下不留 padding：筛选框的底边和右边卡片的底边一条线（卡片下面的缝算在状态栏里）。
+// treeFilter 是底下的筛选框。
 func (t *fileTree) treeFilter() {
 	wui.Box().Style(style.Padding(6, 8, 0, 8), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		searchBox(bound(t.tree.FilterInput, func() { t.tree.SetFilter(*t.tree.FilterInput()) }), i18n.T("筛选文件"), i18n.T("搜索")).OnSubmit(t.tree.OpenFirstMatch).
@@ -169,9 +169,8 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 	t.sel = wui.NewSignal(t.keyAt(t.wsp.Tree.Sel))
 	t.guides = read(t.guidesNow)
 	t.dragging = wui.NewSignal(false)
-	t.lk = newListLook(t.win.Settings(), sideRowRadius())
+	t.lk = newListLook(t.win.Settings())
 	chosen := t.tree.TreeSelection()
-	t.lk.near = func(i int) bool { return i < len(t.rows) && chosen.Has(t.rows[i].Key()) }
 
 	c := wui.Current()
 	box := wui.Themed(func() *wui.Theme { // 吸顶栈叠在列表上面；行的提示比别处出得早一点
@@ -183,7 +182,7 @@ func (t *fileTree) listView(items *wui.Memo[[]treeItem]) {
 		t.list = wui.List(items, func(it treeItem) app.FileKey { return it.key }, t.row)
 		// 右键不改选中：没选中的那行的菜单只对它（MenuRows），原来的多选留着
 		t.list.SelectMany(chosen).Select(t.sel).DragSelect().MenuKeepsSelection().RowLabel(func(it treeItem) string { return it.label })
-		lookList(t.lk, t.list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingX(sidePadX()), style.PaddingY(treeListPad))
+		lookList(t.lk, t.list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingY(treeListPad))
 		t.pins = t.stickyStack()
 	})
 	t.scroll.Attach(box, t.list.Element, t.rowHeight)

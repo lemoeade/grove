@@ -15,7 +15,7 @@ const (
 )
 
 // fitPanels 按窗口大小 win 收开着的面板（lay 里的大小已经有了，见 App.PanelSize），返回各个拖条的上限。
-// 一排是侧栏、主区、（右边的终端）、右栏，中间和右边各一道缝；一列是标题栏、主区、底栏、状态栏，上下各一道缝。
+// 一排是侧栏、主区、（右边的终端）、右栏，中间最多三道拖条；一列是标题栏、主区、底栏、状态栏，主区和底栏之间一道。
 // 窗口还没量出大小（0）时不收，拖条按固定的范围。
 func fitPanels(win ui.Rect, lay *workspace.Panels, termRight bool) workspace.PanelRoom {
 	if win.W <= 0 || win.H <= 0 {
@@ -23,6 +23,6 @@ func fitPanels(win ui.Rect, lay *workspace.Panels, termRight bool) workspace.Pan
 	}
 	// 编辑区最少留 mainMinW × mainMinH，但不超过能给的一半：窗口最小、界面放大到 250% 以上时只剩三百来点宽，
 	// 全给编辑区面板就没了，各给一半两边都还看得见（面板收到最小值以下，见 workspace.fitSpans）
-	w, h := win.W-4*cardGap, win.H-barHeight-statusHeight-3*cardGap
+	w, h := win.W-3*grabW, win.H-barHeight-statusHeight-grabW
 	return lay.Fit(w-min(mainMinW, w/2), h-min(mainMinH, h/2), termRight)
 }

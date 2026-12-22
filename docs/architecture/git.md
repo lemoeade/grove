@@ -174,16 +174,13 @@ the change groups. Committing, amending the last commit and the commit message h
   commits the box that has the keyboard.
 - The box is a row of the list, so its text, focus and input-method state survive whatever the other rows do (`gitItems`
   replaces a row only when its `ChangeRow.Shape()` changes).
-- One box does it all (`commitRow`): collapsed or with no message it looks like a single-line input; once a message is
-  written (or while amending), the explanation and split button (`commitFoot`) grow out of the bottom of the box.
-- In the Grove style the button shows only a paper plane (`iconSend`); the consequence is spelled out in the
-  screen-reader name and the first line of the tooltip: "Commit N files", "Commit all N files" when nothing is staged, or "Amend Commit".
-- The VS Code style uses `vsCommitRow`: a white input with a thin border, with a full-width "✓ Commit …" split button
-  (`commitSplitButton(..., true)`) always below it, whose text is the consequence described above; clicking it with no message runs
-  `OpenCommit`; any unusual explanation goes on a line below the button.
+- One box does it all (`commitRow`): an input with a thin border and a full-width "✓ Commit …" split button
+  (`commitSplitButton`) always below it. The button spells out the consequence: "Commit N files", "Commit all N files" when
+  nothing is staged, or "Amend Commit"; clicking it with no message runs `OpenCommit`. Any unusual explanation goes on a line
+  below the button (`commitHint`).
 - The button's ▾ and the box's context menu are the same menu (`commitBoxMenu`): Commit and Push (`CommitPush`, which
   ignores the auto-push setting; when it can't push, `CommitPushWhy` gives the reason), Amend Last Commit, Undo Last
-  Commit. With no message, the ▾ only appears while the pointer is over the box or its menu is open.
+  Commit.
 - When committing isn't possible (`CommitWhy`), the button is drawn gray and clicking it doesn't commit, but `Disabled` is
   not used (mygo's `Disabled` suppresses the tooltip); the tooltip gives the reason (`CommitWhy`).
 - The last 30 commit messages (`MaxCommitMsgs`, shared by all repositories) are stored in `Shared.CommitMsgs`; ↑↓ cycles

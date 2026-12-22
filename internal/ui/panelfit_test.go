@@ -100,7 +100,7 @@ func TestPanelsFitWindow(t *testing.T) {
 		tt.Frame()
 		k := float32(z) / 100 // Find 给的是窗口里的点（缩放后），面板大小是缩放前的
 		sideR, term, right = find("调整侧栏宽度"), find("调整终端宽度"), find("调整右栏宽度")
-		row := float32(960)/k - 4*cardGap
+		row := float32(960)/k - 3*grabW
 		if main := (term.X - (sideR.X + sideR.W)) / k; main < min(mainMinW, row/2)-1 {
 			t.Errorf("%d%%：编辑区只剩 %.0f pt（侧栏 %.0f 终端 %.0f 右栏 %.0f）", z, main, lay.SidebarW, lay.TermW, lay.RightW)
 		}

@@ -2,9 +2,7 @@ package ui
 
 import (
 	"image"
-	"image/color"
 	"image/png"
-	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -80,59 +78,6 @@ func savePNG(t *testing.T, path string, img image.Image) {
 		t.Fatal(err)
 	}
 	t.Logf("写了 %s", path)
-}
-
-// material 把通透背景开着的截图（材质那块是透明像素）铺到一块合成的"毛玻璃"上，和设计样稿的画法一样：
-// 糊开的彩色壁纸（几团径向渐变）上盖 84% 的材质色。Tester 和 WORKBENCH_CAPTURE 都画不出系统的材质，
-// 这只是近似，真窗口里透出来的是桌面，要手测。
-func material(img *image.RGBA, dark bool) *image.RGBA {
-	type blob struct {
-		x, y, rx, ry float64 // 中心是窗口宽高的比例，半径按 1440 × 880 的窗口算
-		c            color.RGBA
-	}
-	base, tint := color.RGBA{0xdf, 0xe3, 0xea, 255}, color.RGBA{242, 242, 245, 255}
-	blobs := []blob{ // 底下的先画
-		{0.30, 0.75, 500, 500, color.RGBA{0x9f, 0xe0, 0xc8, 255}},
-		{0.55, 0.92, 640, 520, color.RGBA{0xf0, 0xa3, 0xc8, 255}},
-		{0.88, 0.22, 600, 460, color.RGBA{0xff, 0xc4, 0x8a, 255}},
-		{0.12, 0.18, 520, 420, color.RGBA{0x8f, 0xb6, 0xff, 255}},
-	}
-	if dark {
-		base, tint = color.RGBA{0x24, 0x26, 0x2c, 255}, color.RGBA{30, 30, 34, 255}
-		blobs = []blob{
-			{0.55, 0.92, 640, 520, color.RGBA{0x7a, 0x3a, 0x62, 255}},
-			{0.88, 0.22, 600, 460, color.RGBA{0x8a, 0x4e, 0x2a, 255}},
-			{0.12, 0.18, 520, 420, color.RGBA{0x2d, 0x4f, 0x9a, 255}},
-		}
-	}
-	b := img.Bounds()
-	w, h := float64(b.Dx()), float64(b.Dy())
-	sx, sy := w/1440, h/880
-	mix := func(dst *[3]float64, c color.RGBA, a float64) {
-		dst[0] += (float64(c.R) - dst[0]) * a
-		dst[1] += (float64(c.G) - dst[1]) * a
-		dst[2] += (float64(c.B) - dst[2]) * a
-	}
-	out := image.NewRGBA(b)
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			px := [3]float64{float64(base.R), float64(base.G), float64(base.B)}
-			for _, bl := range blobs {
-				dx, dy := (float64(x)-bl.x*w)/(bl.rx*sx), (float64(y)-bl.y*h)/(bl.ry*sy)
-				if d := dx*dx + dy*dy; d < 0.49 { // 渐变到半径的 70% 透明
-					mix(&px, bl.c, 1-math.Sqrt(d)/0.7)
-				}
-			}
-			mix(&px, tint, 0.84)
-			// 截图是预乘过的：结果 = 截图 + 材质 × (1 − 截图的不透明度)
-			s := img.RGBAAt(b.Min.X+x, b.Min.Y+y)
-			k := 1 - float64(s.A)/255
-			out.SetRGBA(b.Min.X+x, b.Min.Y+y, color.RGBA{
-				uint8(float64(s.R) + px[0]*k + 0.5), uint8(float64(s.G) + px[1]*k + 0.5), uint8(float64(s.B) + px[2]*k + 0.5), 255,
-			})
-		}
-	}
-	return out
 }
 
 // termState 是终端测试的状态目录：shell 用 /bin/sh，底栏开不开看 bar。写进 state.json，

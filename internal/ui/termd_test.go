@@ -549,5 +549,5 @@ func TestDaemonTakenLabel(t *testing.T) {
 	}
 	check("底栏", 1)
 	a.Term().MoveTermToEditor(r, uitest.TermTabs(r)[0])
-	check("编辑器区（卡片头和状态栏）", 2)
+	check("编辑器区（标签条和状态栏）", 2)
 }

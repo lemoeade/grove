@@ -6,13 +6,11 @@ import (
 
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
-	"github.com/lemoeade/grove/internal/uitest"
 )
 
 // TestScreenshotSettingsPages 是设置窗口每一页的截图（WORKBENCH_SHOT=目录 时才跑），窗口高一点好看全一页：
 //
 //	settings-page-0 … settings-page-9   外观 … 更新，一组一块圆角底（语言服务器页是 8）
-//	settings-page-0-vibrancy            窗口底选了通透：“材质”在“窗口底”下面缩进着出来
 func TestScreenshotSettingsPages(t *testing.T) {
 	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")
@@ -31,8 +29,6 @@ func TestScreenshotSettingsPages(t *testing.T) {
 	for p := range keysPage {
 		shot("settings-page-"+strconv.Itoa(p)+".png", p)
 	}
-	uitest.Settings(a).Backdrop = "vibrancy"
-	shot("settings-page-0-vibrancy.png", 0)
 }
 
 // TestScreenshotSettingsWindow 是设置窗口按默认大小（860×640）开着的样子（WORKBENCH_SHOT=目录 时才跑）：

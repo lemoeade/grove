@@ -132,5 +132,5 @@ func titleAt(t *testing.T, tt *uitest.Tester, s string) (float32, float32) {
 	if !ok {
 		t.Fatalf("历史里没有提交 %q", s)
 	}
-	return r.X + r.W/2, r.Y + min(r.H, histRowH())/2
+	return r.X + r.W/2, r.Y + min(r.H, histRowH)/2
 }

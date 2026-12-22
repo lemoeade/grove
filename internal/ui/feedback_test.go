@@ -34,7 +34,7 @@ func TestSidebarFits(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
-	status := float32(h - statusHeight) // VS Code 风格（默认）卡片贴着状态栏，Grove 风格中间还隔一道缝
+	status := float32(h - statusHeight)
 	fits := func(what, s string) {
 		t.Helper()
 		rc, ok := tt.Find(s)
@@ -60,7 +60,7 @@ func TestSidebarFits(t *testing.T) {
 	wait("Git 栏滚到底", func() bool { rc, ok := tt.Find(last); return ok && rc.H > 0 })
 	fits("Git 栏滚到底", last)
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" { // 矮窗口里 Git 栏滚到底：最后一行在状态栏上面
-		savePNG(t, filepath.Join(dir, "fix-gitbar-bottom.png"), material(tt.Image(), false))
+		savePNG(t, filepath.Join(dir, "fix-gitbar-bottom.png"), tt.Image())
 	}
 }
 
@@ -120,7 +120,7 @@ func TestTabStripScroll(t *testing.T) {
 		}
 	}
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" { // 标签挤不下、指针在标签条上：底边的细条
-		savePNG(t, filepath.Join(dir, "fix-tabstrip.png"), material(tt.Image(), false))
+		savePNG(t, filepath.Join(dir, "fix-tabstrip.png"), tt.Image())
 	}
 
 	// 换到第一个标签（后退、命令面板这样不点标签换过去的）：滚回最左
@@ -181,12 +181,12 @@ func TestTipsBelowTitleBar(t *testing.T) {
 	tt.Frame()
 	below(i18n.T("文件"), app.Tip(i18n.T("文件"), "view.files"))
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" { // 侧栏"文件"那段的提示在它下面、红绿灯露着
-		savePNG(t, filepath.Join(dir, "fix-tip-below.png"), material(tt.Image(), false).SubImage(image.Rect(0, 0, 480, 140)))
+		savePNG(t, filepath.Join(dir, "fix-tip-below.png"), tt.Image().SubImage(image.Rect(0, 0, 480, 140)))
 	}
 	below(i18n.T("搜索"), app.Tip(i18n.T("搜索"), "view.search"))
 	below("Git", app.Tip("Git", "view.git"))
 	below(i18n.Tf("标签 %s", "a.txt"), "src/deep/a.txt")
-	// 右栏的 当前仓库 | 所有仓库 在卡片头下面一行，提示照常在上面，只要不进标题栏
+	// 右栏的 当前仓库 | 所有仓库 在面板头下面一行，提示照常在上面，只要不进标题栏
 	if ar, tr := hover(i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）")); tr.Y < barHeight {
 		t.Errorf("%q 的提示盖到了标题栏（下沿 %d）：元素 %v 提示 %v", i18n.T("所有仓库"), barHeight, ar, tr)
 	}

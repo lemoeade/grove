@@ -206,7 +206,7 @@ func TestBottomMaximize(t *testing.T) {
 			if dark {
 				name = "bottom-max-dark.png"
 			}
-			savePNG(t, filepath.Join(dir, name), material(tt.Image(), dark))
+			savePNG(t, filepath.Join(dir, name), tt.Image())
 		}
 	}
 }

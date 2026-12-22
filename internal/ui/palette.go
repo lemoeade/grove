@@ -34,7 +34,7 @@ func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, a
 		back.Style(s.Justify(s.Start), s.Padding(56, 16, 16, 16))
 		panel.Style(s.Width(func() float32 { return min(640, max(280, size.Get().Width-32)) }), s.Padding(6), s.Gap(4), s.Radius(dlgRadius),
 			s.BorderWidth(1), s.BorderColor(t.Border), shadowDialog())
-		observe(frostFill(panel, dialogBg(t))) // 和 dialogFrame 一样的圆角、阴影；磨砂的（frost.go）
+		observe(frostFill(panel, overlayBg(t))) // 和 dialogFrame 一样的圆角、阴影；磨砂的（frost.go）
 		paletteHeading(p)
 		field := paletteField(p, actPalette)
 		paletteNote(p)
@@ -171,17 +171,13 @@ func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.Pa
 	})
 	// 出滚动条时行的右边让出滚动条的宽，快捷键、右边的灰字不压在滑块底下
 	t := theme()
-	barW := t.ScrollbarStyle.TrackWidth // VS Code 风格 10；Grove 风格没设，按 mygo 的细滚动条
-	if barW <= 0 {
-		barW = t.ScrollbarWidth
-	}
 	right := func() float32 {
 		if len(items.Get()) > paletteRows {
-			return 10 + max(barW, 6)
+			return 10 + t.ScrollbarStyle.TrackWidth
 		}
 		return 10
 	}
-	lk := newListLook(set, 0)
+	lk := newListLook(set)
 	lk.active = true // 键盘在输入框里，上下键移的是这个列表
 	under := -1      // 指针下面那一行
 	sel := bound(func() *int { return actApp.ListSel(app.ListPalette, nil) }, nil)
@@ -268,10 +264,10 @@ func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right fu
 		left = 30 // "名字@符号"：符号缩在文件下面
 	}
 	name := func(size float32, more ...s.Attr) { // Text 里从 Name 开始的那段
-		hitText(it.Text[it.Name:], it.Hits, it.Name, on).Style(s.FontSize(size), text).Style(more...)
+		hitText(it.Text[it.Name:], it.Hits, it.Name).Style(s.FontSize(size), text).Style(more...)
 	}
 	lead := func(sep string, more ...s.Attr) { // Name 前面的那段（目录、仓库、外层符号），灰的小一号
-		hitText(strings.TrimSuffix(it.Text[:it.Name], sep), it.Hits, 0, on).Style(s.FontSize(noteFont), muted).Style(more...)
+		hitText(strings.TrimSuffix(it.Text[:it.Name], sep), it.Hits, 0).Style(s.FontSize(noteFont), muted).Style(more...)
 	}
 	icon := func(ic *wui.SVG) { wui.Icon(ic).Style(s.FontSize(iconRow), muted, s.NoShrink(true)) }
 	tail := func(str string, more ...s.Attr) { // 右边的灰字
@@ -375,7 +371,7 @@ func actionRow(v paletteItem, on func() bool, text, muted s.Attr) {
 		fg, onFg = t.TextMuted.Alpha(0.6), onFg.Alpha(0.6)
 	}
 	wui.Icon(ic).Style(s.FontSize(iconRow), onColor(on, fg, onFg), s.NoShrink(true))
-	hitText(it.Text, it.Hits, 0, on).Style(s.FontSize(bodyFont), text).Style(cutW())
+	hitText(it.Text, it.Hits, 0).Style(s.FontSize(bodyFont), text).Style(cutW())
 	if it.Preferred {
 		pill(i18n.T("推荐"), t.Text, on) // 强调色可能是灰的（深色里看不清）：用正文色
 	}
@@ -414,50 +410,28 @@ func actionColor(t *wui.Theme, group int) s.Color {
 	return t.TextMuted
 }
 
-// hitText 画 str（在原文里从 off 开始），hits 里落在它上面的字加底色；on 见 listLook.on（底色跟着选中变）。
-// 字号、颜色、粗细、删除线都在返回的元素上设。
-//
-// VS Code 风格照它的列表命中不加底，但不换成它那个蓝（list.highlightForeground）：只加粗，字色跟着行。
-func hitText(str string, hits []int, off int, on func() bool) wui.Element {
-	t := theme()
-	runs := func(mark s.Attr) []wui.Span {
-		var spans []wui.Span
-		at := 0
-		for k := 0; k < len(hits); k++ {
-			i := hits[k] - off
-			if i < at || i >= len(str) {
-				continue
-			}
-			if at < i {
-				spans = append(spans, wui.Span{Text: str[at:i]})
-			}
-			at = search.RuneCeil(str, i+1)
-			for k+1 < len(hits) && hits[k+1]-off == at && at < len(str) { // 连着的合成一块：一个字一块时底色叠在一起发花
-				k++
-				at = search.RuneCeil(str, at+1)
-			}
-			spans = append(spans, wui.Span{Text: str[i:at], Style: mark})
+// hitText 画 str（在原文里从 off 开始），hits 里落在它上面的字加粗：照 VS Code 的列表命中不加底，也不换成它那个蓝
+// （list.highlightForeground），字色跟着行。字号、颜色、删除线都在返回的元素上设。
+func hitText(str string, hits []int, off int) wui.Element {
+	var spans []wui.Span
+	at := 0
+	for k := 0; k < len(hits); k++ {
+		i := hits[k] - off
+		if i < at || i >= len(str) {
+			continue
 		}
-		if at < len(str) || len(spans) == 0 {
-			spans = append(spans, wui.Span{Text: str[at:]})
+		if at < i {
+			spans = append(spans, wui.Span{Text: str[at:i]})
 		}
-		return spans
+		at = search.RuneCeil(str, i+1)
+		for k+1 < len(hits) && hits[k+1]-off == at && at < len(str) { // 连着的合成一段
+			k++
+			at = search.RuneCeil(str, at+1)
+		}
+		spans = append(spans, wui.Span{Text: str[i:at], Style: s.FontWeight(700)})
 	}
-	spans := runs(s.FontWeight(700))
-	if !vscode() {
-		spans = runs(s.Of(s.Background(t.Accent.Alpha(0.22)), s.Radius(tinyRadius)))
+	if at < len(str) || len(spans) == 0 {
+		spans = append(spans, wui.Span{Text: str[at:]})
 	}
-	var el wui.Element
-	if on == nil || vscode() {
-		el = wui.Spans(spans)
-	} else { // 一段字的样子不能自己跟着变，整列跟着重给
-		lit := runs(s.Of(s.Background(t.AccentText.Alpha(0.28)), s.Radius(tinyRadius)))
-		el = wui.Spans(func() []wui.Span {
-			if on() {
-				return lit
-			}
-			return spans
-		})
-	}
-	return el.Style(s.SingleLine(true), s.Ellipsis("…"))
+	return wui.Spans(spans).Style(s.SingleLine(true), s.Ellipsis("…"))
 }

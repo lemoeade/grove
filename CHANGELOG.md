@@ -14,6 +14,9 @@ What changed in each version, newest first.
   - Grove no longer tells you that an agent is waiting for you. The "Needs you" bar at the top of the sidebar, the waiting
     mark on terminal tabs and worktrees, and what the bell did to them are gone. Terminal tabs still say "Running" while an
     agent works, and worktrees (off by default) still show their state.
+- Grove has one look. The second style (rounded cards on a window backdrop) is gone, and with it the Style, Window backdrop
+  and Material settings; if you had picked it, Grove now opens in the look everyone else had. Python docstrings are always
+  colored as strings.
 - Colors now say two things only: how the code changed, and what has stopped until you decide.
   - Amber is kept for the second: a merge or rebase that stopped, conflicts, a file changed on disk. It is always a block
     with words in it ("merging", "2 conflicts"), never a small dot. Terminal tabs and worktrees write "Running" where they
@@ -22,8 +25,7 @@ What changed in each version, newest first.
     red. Counts, "Ready to merge" and the like are gray.
   - Clean repositories no longer get a green check, and the colored dots that stood for repositories are gone: "All
     repositories" in history writes the repository's name on every commit.
-  - The selected row looks the same in every list, and a bar on its left shows which list has the keyboard (VS Code style;
-    the Grove style already had one).
+  - The selected row looks the same in every list, and a bar on its left shows which list has the keyboard.
   - In the dark theme the current branch, switched-on filters and other text in the accent color are readable with the
     default Black accent, and so are placeholders in input fields. Terminals have the same background as the editor.
 - `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists

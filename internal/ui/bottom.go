@@ -18,7 +18,7 @@ import (
 // 和问题（检查命令报的，所有仓库一起，problems.go）。
 // 终端标签里可以左右 / 上下分屏；shell 在那一格第一次画出来时才启动（app/terminals.go），格子、回滚都是应用的，这里的元素
 // 没了（收起底栏、换标签、换仓库）shell 照跑，再显示时接着画。
-// 底栏是一张卡片，标签条是它的头；分了屏的标签里卡身不铺底、每格自己铺，格与格之间露出 4 pt 的材质缝。
+// 底栏的标签条是它的头；分了屏的标签每格自己铺底，格与格之间露出 4 pt 的窗口底。
 func bottomBar(a *app.App) {
 	repo := read(a.Term().TermRepo) // 没有仓库时是家目录
 	// shown 是卡身上画着的：哪一页，终端页上是哪个标签（都关了是 nil）
@@ -90,7 +90,7 @@ type bottomHeadActs interface {
 // 右边的按钮总在。
 func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 	on := func(which int) func() bool { return func() bool { return b.win.BottomTab == which } }
-	head := cardHeader().Style(s.Padding(0, 6, 0, 0), s.Gap(2)) // 左边 0：第一个标签贴着卡片左边
+	head := cardHeader().Style(s.Padding(0, 6, 0, 0), s.Gap(2)) // 左边 0：第一个标签贴着左边
 	width := head.Size()
 	narrow := wui.NewMemo(func() bool { w := width.Get().Width; return w > 0 && w < bottomNarrow })
 	head.Children(func() {
@@ -111,11 +111,11 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 				return i18n.T("输出") + " " + strconv.Itoa(n)
 			}
 			return i18n.T("输出")
-		}, logs, true, func() { b.app.SetBottomTab(app.BottomOutput) })
+		}, logs, func() { b.app.SetBottomTab(app.BottomOutput) })
 		bottomTab(iconAlert, on(app.BottomProblems), func() string { return problemsTabLabel(b.probs.ProblemList) }, func() int {
 			_, errs, warns := b.probs.ProblemList()
 			return errs + warns
-		}, false, func() { b.app.SetBottomTab(app.BottomProblems) })
+		}, func() { b.app.SetBottomTab(app.BottomProblems) })
 
 		maximize := func() { b.app.Exec("view.maximizeBottom") }
 		// shell 的标题只拿标签和按钮剩下的地方（Basis 0）：长标题（user@host:很长的路径）先省略，标签不让
@@ -347,14 +347,13 @@ func (v *termView) view() {
 	})
 }
 
-// pane 是一格终端：shell 第一次画出来时才启动。分屏时每格自己铺卡片的底，有键盘的一格顶上一条强调色。
+// pane 是一格终端：shell 第一次画出来时才启动。分屏时每格自己铺底。
 //
 // 输出不经过这里：终端视图自己攒着、重画变了的几行，整个窗口不跳。
 func (v *termView) pane(p *app.TermPane) {
 	t := theme()
 	wui.Untrack(func() bool { v.term.EnsurePane(v.r, p); return true })
 	multi := read(func() bool { return v.tab.Root.Leaf == nil })
-	active := read(func() bool { return v.tab.Active == p })
 	finding := read(func() bool { return p.Term != nil && p.Find.Open })
 	live := read(func() bool { return p.Term != nil && !p.Exited })
 	exited := read(func() bool { return p.Term != nil && p.Exited })
@@ -372,7 +371,6 @@ func (v *termView) pane(p *app.TermPane) {
 		v.paneBody(p)
 		wui.Show(exited, func() { v.exitedBar(p) })
 		wui.Show(finding, func() { v.find(p) })
-		wui.Show(func() bool { return multi.Get() && active.Get() }, focusBar)
 		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { v.closeButton(p) })
 		wui.Show(over, func() {
 			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
@@ -518,13 +516,10 @@ func (v *termView) find(p *app.TermPane) {
 }
 
 // bottomTab 是底栏标题行里的一个只有图标的紧凑标签（输出、问题）：有条数时图标后面跟着数字。读屏名和提示是
-// "输出 3" / "问题 2" 这样的全名。left：前面是「+」，左边也画一条分隔线。
-func bottomTab(ic *wui.SVG, on func() bool, label func() string, count func() int, left bool, choose func()) {
+// "输出 3" / "问题 2" 这样的全名。
+func bottomTab(ic *wui.SVG, on func() bool, label func() string, count func() int, choose func()) {
 	name, n := read(label), read(count)
 	b := panelTitle(read(on).Get).Style(s.Padding(0, 10), s.Gap(4)).Label(name)
-	if left && !vscode() {
-		b.Style(s.BorderWidth(0, 1, 0, 1))
-	}
 	tooltip(b, name).OnClick(choose).Children(func() {
 		wui.Icon(ic).Style(s.FontSize(iconRow))
 		wui.Show(func() bool { return n.Get() > 0 }, func() {

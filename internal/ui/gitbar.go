@@ -51,10 +51,10 @@ func (p *gitPanel) view() {
 func (p *gitPanel) gitHead() {
 	muted := s.Palette.TextMuted
 	wui.Row().Style(s.Padding(0, 8, 2, 14), s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		wui.Text(i18n.T("变更")).Style(s.FontSize(sideTitle()), s.FontWeight(600), s.TextColor(muted))
+		wui.Text(i18n.T("变更")).Style(s.FontSize(capFont), s.FontWeight(600), s.TextColor(muted))
 		total := read(p.wsp.TotalChanges)
 		wui.Show(func() bool { return total.Get() > 0 }, func() {
-			wui.Text(func() string { return strconv.Itoa(total.Get()) }).Style(s.FontSize(sideTitle()), s.TextColor(muted.Alpha(0.7)), s.Margin(0, 0, 0, 4))
+			wui.Text(func() string { return strconv.Itoa(total.Get()) }).Style(s.FontSize(capFont), s.TextColor(muted.Alpha(0.7)), s.Margin(0, 0, 0, 4))
 		})
 		wui.Spacer()
 		when(p.git.AllGitOpen, func() {
@@ -93,15 +93,11 @@ type gitPress struct {
 // gitList 是 Git 栏的列表：所有仓库的段头、横幅、工作树、提交框、分组、变更和贮藏在一个虚拟列表里。
 func (p *gitPanel) gitList() {
 	items := gitItems(p.git.GitRows)
-	lk, list := sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListChanges), items, app.ChangeRow.Key, func(lk *listLook, cr app.ChangeRow, row wui.ListRow) {
+	_, list := sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListChanges), items, app.ChangeRow.Key, func(lk *listLook, cr app.ChangeRow, row wui.ListRow) {
 		p.lk = lk
 		p.gitRow(row, cr)
 	})
-	chosen := p.git.ChangeSelection() // ⌘点、⇧点、⌘A、拖着选多行
-	lk.near = func(i int) bool {
-		rows := items.Get()
-		return i < len(rows) && chosen.Has(rows[i].Key())
-	}
+	chosen := p.git.ChangeSelection()     // ⌘点、⇧点、⌘A、拖着选多行
 	sel := wui.NewSignal(app.ChangeKey{}) // 应用记的是行号（wsp.Git.Sel），列表按键选
 	at := p.app.ListSel(app.ListChanges, nil)
 	chosenKey := func() app.ChangeKey {
@@ -337,7 +333,7 @@ func (p *gitPanel) groupHeader(el wui.Element, cr app.ChangeRow, count func() in
 func foldHeader(el wui.Element, title string, count func() int, open func() bool, toggle, actions func()) {
 	muted := s.Palette.TextMuted
 	el.OnClick(toggle)
-	wui.Row().Style(s.Height(sideHeadH()), s.Padding(0, 4, 0, 14), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
+	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 4, 0, 14), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
 		chevron(iconRow, open, title, s.TextColor(muted.Alpha(0.8)), toggle)
 		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true))
 		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(noteFont), s.TextColor(muted.Alpha(0.7)), oneLine(), s.Shrink(1))
@@ -368,8 +364,8 @@ func (p *gitPanel) changeRow(row wui.ListRow, cr app.ChangeRow) {
 		}
 		p.menus.changeMenu(m, cr.Repo, ch)
 	})
-	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 8, 0, left), s.Gap(8), s.Align(s.Center)).Children(func() {
-		changeLabel(p.win.Settings(), shown, on, sideFont())
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, left), s.Gap(8), s.Align(s.Center)).Children(func() {
+		changeLabel(p.win.Settings(), shown, on, bodyFont)
 		hotActions(hot, func() { p.changeActions(cr) }, func() { codeLetter(ch.Code, on) })
 	})
 }
@@ -447,14 +443,14 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 		m.Separator()
 		p.menus.changeMenu(m, r, ch)
 	})
-	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 8, 0, 12), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, 12), s.Align(s.Center)).Children(func() {
 		chevron(iconRow, open, ch.Path, mutedText(on), toggle)
 		wui.Row().Style(s.Padding(0, 0, 0, 2), s.Gap(8), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
 			col := codeColor(theme(), ch.Code)
 			wui.Box().Style(s.Width(18), s.Height(18), s.Radius(tinyRadius), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), chipBack(on, col.Alpha(0.15))).Children(func() {
 				wui.Icon(iconFolder).Style(s.FontSize(iconInline), onAccentText(on, col))
 			})
-			pathLabel(ch, on, sideFont())
+			pathLabel(ch, on, bodyFont)
 			hotActions(hot, func() { p.stageActions(cr) }, func() { // 删除 · 暂存，都是整个目录
 				wui.Text(read(func() string { return dirCount(r, ch.Path) })).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 			})

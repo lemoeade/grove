@@ -273,7 +273,6 @@ func TestStateSessions(t *testing.T) {
 	st.RecentWs = []string{"/w/one.code-workspace", "/w/dir"}
 	st.HistNoGraph, st.DiffTrim = true, true
 	st.HistBranches, st.CommitMsgs, st.Settings.TermBlink, st.Settings.TermTheme = true, []string{"修复登录", "初始提交"}, true, "Dracula"
-	st.Settings.Material, st.Settings.Backdrop = "glass", "vibrancy"
 	st.Settings.Accent, st.Settings.SolidSelection = "teal", true
 	st.Settings.TreeNoFollow, st.Settings.TreeNoCompact, st.Settings.TreeNoGuides = true, true, true
 	st.Settings.TreeNoStatusColors = true
@@ -379,7 +378,7 @@ func TestStateSessions(t *testing.T) {
 	for range MaxTermTabs {
 		tabs += `,{}`
 	}
-	bad = `{"version":4,"settings":{"termTheme":"x\ny","material":"chrome","backdrop":"blur"},"sessions":{"/w/x.code-workspace":{"terms":{"rel":{"tabs":[{}]},"/a":{"tabs":[{"dir":"rel"},` + tabs + `],"active":999},"/b":null}}}}`
+	bad = `{"version":4,"settings":{"termTheme":"x\ny"},"sessions":{"/w/x.code-workspace":{"terms":{"rel":{"tabs":[{}]},"/a":{"tabs":[{"dir":"rel"},` + tabs + `],"active":999},"/b":null}}}}`
 	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(bad), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -391,28 +390,20 @@ func TestStateSessions(t *testing.T) {
 	if len(ts) != 1 || ts["/a"] == nil || len(ts["/a"].Tabs) != MaxTermTabs || !reflect.DeepEqual(ts["/a"].Tabs[0], TermTab{Name: "t", Dir: "/a"}) || ts["/a"].Active != 0 {
 		t.Fatalf("终端标签没理干净：%+v", ts)
 	}
-	if st.Settings.TermTheme != "" || st.Settings.Material != "" || st.Settings.Backdrop != "" {
-		t.Fatalf("主题名 %q、材质 %q、窗口底 %q 应该不认", st.Settings.TermTheme, st.Settings.Material, st.Settings.Backdrop)
+	if st.Settings.TermTheme != "" {
+		t.Fatalf("主题名 %q 应该不认", st.Settings.TermTheme)
 	}
 
-	// 以前能选的 HUD、透明玻璃去掉了：存过的读回来是空（侧栏）
-	for _, m := range []string{"hud", "glass-clear"} {
-		if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(`{"version":4,"settings":{"material":"`+m+`"}}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if st, err = LoadState(dir); err != nil || st.Settings.Material != "" {
-			t.Errorf("存的材质 %q 读成了 %q（%v）", m, st.Settings.Material, err)
-		}
+	// 以前的风格、窗口底、材质（和更早的通透开关）没有了：存着的读进来忽略，不报错，别的设置照留，再存就没有这几个键
+	old := `{"version":4,"settings":{"look":"grove","backdrop":"vibrancy","material":"glass","opaque":true,"accent":"teal"}}`
+	if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
 	}
-
-	// 以前的通透背景开关（opaque）换成了窗口底：旧键读进来忽略，不报错，都成柔和；材质照留
-	for _, o := range []string{"true", "false"} {
-		if err := os.WriteFile(filepath.Join(dir, StateFile), []byte(`{"version":4,"settings":{"opaque":`+o+`,"material":"menu"}}`), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if st, err = LoadState(dir); err != nil || st.Settings.Backdrop != "" || st.Settings.Material != "menu" {
-			t.Errorf("opaque:%s 读成了窗口底 %q、材质 %q（%v）", o, st.Settings.Backdrop, st.Settings.Material, err)
-		}
+	if st, err = LoadState(dir); err != nil || !reflect.DeepEqual(st.Settings, Settings{Accent: "teal", Lang: st.Settings.Lang}) {
+		t.Errorf("旧的外观设置读成了 %+v（%v）", st.Settings, err)
+	}
+	if b, err := json.Marshal(st.Settings); err != nil || strings.Contains(string(b), "look") || strings.Contains(string(b), "backdrop") || strings.Contains(string(b), "material") {
+		t.Errorf("存出来的设置还带着旧键：%s（%v）", b, err)
 	}
 
 	// 强调色：认识的照读；存成默认那个的、不认识的读回来是 ""（默认）；跟随系统（不是默认）存实名

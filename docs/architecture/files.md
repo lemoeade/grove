@@ -276,17 +276,16 @@ thin adapter in `ui/gmenu.go`; see [Context menus and button menus](ui.md#contex
 
 #### Font size and row height
 
-Font sizes in the sidebar (file tree, Git panel, search, outline, Open Editors) are unified as constants that follow the
-style (`lookSize` in `ui/look.go`; for the default VS Code style and the Grove style, see [Appearance](look.md)):
+Font sizes in the sidebar (file tree, Git panel, search, outline, Open Editors) are unified as constants in `ui/widgets.go`:
 
-| | Grove style | VS Code style |
-|---|---|---|
-| Body text `sideFont()` (file names, repository names, changes, results) | 14 | 13 |
-| File rows `treeRowH()`: file tree, Open Editors, changes, stashes, worktree files, search results, recent searches | 24 | 22 |
-| Group titles and worktree rows `sideHeadH()` | 28 | 26 |
+| | |
+|---|---|
+| Body text `bodyFont` (file names, repository names, changes, results) | 13 |
+| File rows `treeRowH`: file tree, Open Editors, changes, stashes, worktree files, search results, recent searches | 22 |
+| Group titles and worktree rows `sideHeadH` | 26 |
 
-- Secondary text (branches, counts, folders, group titles, notes, search-result code lines) is `noteFont` 12 in both styles.
-- Sticky levels align with `treeRowH()`, and the arrow of a repository starts at the same x in the file tree and the Git panel.
+- Secondary text (branches, counts, folders, group titles, notes, search-result code lines) is `noteFont` 12.
+- Sticky levels align with `treeRowH`, and the arrow of a repository starts at the same x in the file tree and the Git panel.
 - The Git panel's section header is 34; the expanded worktree's summary row 36.
 - Overall UI size goes through Zoom (⌘= / ⌘-); there is no separate sidebar font size setting.
 

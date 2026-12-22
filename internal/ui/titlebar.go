@@ -278,13 +278,10 @@ func (tb *titleItems) quickOpen() {
 	t := theme()
 	b := wui.ButtonBase().Label(i18n.T("快速打开")).Tooltip(app.Tip(i18n.T("按文件名快速打开"), "file.quickOpen")).Style(style.Gap(6), style.Align(style.Center), style.Padding(3, 10),
 		style.Radius(ctlRadius), style.Width(260), style.MinWidth(120), style.Shrink(1), style.BorderWidth(1), style.Cursor(style.CursorPointer))
-	if vscode() { // VS Code 2026 的命令中心：白底（深色和标题栏一色）、#D8D8D8 2/3 的框，悬停淡淡一层灰（commandCenter.*）
-		bg := pick(t, style.Hex("#ffffff"), vsSide(t))
-		b.Style(style.Background(bg), style.BorderColor(pick(t, style.Hex("#d8d8d8").Alpha(0xaa/255.0), style.Hex("#2e3031"))),
-			style.Hover(style.Background(pick(t, style.Hex("#dadada").Alpha(0x4f/255.0), style.RGBA(255, 255, 255, 0x0f/255.0)).Over(bg))))
-	} else {
-		b.Style(style.Background(t.Text.Alpha(0.05)), style.BorderColor(t.Border), style.Hover(style.Background(toolFill(t, 0.08))))
-	}
+	// VS Code 2026 的命令中心：白底（深色和标题栏一色）、#D8D8D8 2/3 的框，悬停淡淡一层灰（commandCenter.*）
+	bg := pick(t, style.Hex("#ffffff"), sideBg(t))
+	b.Style(style.Background(bg), style.BorderColor(pick(t, style.Hex("#d8d8d8").Alpha(0xaa/255.0), style.Hex("#2e3031"))),
+		style.Hover(style.Background(pick(t, style.Hex("#dadada").Alpha(0x4f/255.0), style.RGBA(255, 255, 255, 0x0f/255.0)).Over(bg))))
 	b.Children(func() {
 		wui.Icon(iconSearch).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted))
 		wui.Text(i18n.T("快速打开")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
@@ -396,19 +393,13 @@ func pushMenu(ops app.OpsMod, m menu, r *app.Repo) {
 	})
 }
 
-// branchButton 是分支名的胶囊（VS Code 风格是平放的字），点开是本地分支和远程分支的菜单，可以切换和新建。
+// branchButton 是分支名：平放的字，悬停才垫底（同标题栏的图标按钮）。点开是本地分支和远程分支的菜单，可以切换和新建。
 // 面包屑里写的不是这个仓库（侧栏里点了别的仓库、没开标签）时前面带上仓库名：旁边的推送推的是它。
 func (tb *titleItems) branchButton(r *app.Repo) {
 	t := theme()
 	b := wui.ButtonBase().Label(read(func() string { return i18n.Tf("分支 %s", r.Status.Branch) })).Tooltip(i18n.Tf("切换 %s 的分支", r.Name)).
-		Style(style.Gap(5), style.Align(style.Center), style.Padding(2, 6, 2, 8), style.Cursor(style.CursorPointer), style.MinWidth(0), style.Shrink(1), style.Margin(0, 4, 0, 0))
-	weight := style.Weight(500)
-	if vscode() { // VS Code 的标题栏上没有胶囊：平放的字，方一点的角，悬停才垫底（同标题栏的图标按钮）
-		b.Style(style.Radius(ctlRadius), style.Hover(style.Background(toolFill(t, 0.08))))
-		weight = 400
-	} else {
-		b.Style(style.Radius(pillRadius), style.Background(quietFill(t)), style.Hover(style.Background(toolFill(t, 0.12))))
-	}
+		Style(style.Gap(5), style.Align(style.Center), style.Padding(2, 6, 2, 8), style.Cursor(style.CursorPointer), style.MinWidth(0), style.Shrink(1), style.Margin(0, 4, 0, 0),
+			style.Radius(ctlRadius), style.Hover(style.Background(toolFill(t, 0.08))))
 	b.Children(func() {
 		wui.Icon(iconBranch).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 		wui.Text(read(func() string {
@@ -420,7 +411,7 @@ func (tb *titleItems) branchButton(r *app.Repo) {
 				text += "  " + s
 			}
 			return text
-		})).Style(style.FontSize(capFont), style.FontWeight(weight), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 0))
+		})).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 0))
 		wui.Icon(iconChevron).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 	})
 	menuButton(b, func(m menu) { tb.menus.branchMenu(m, r) })

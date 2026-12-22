@@ -13,116 +13,56 @@ import (
 
 // 这个文件是 Git 栏里每个仓库的提交框。它是列表里的一行，别的行怎么变它都不重做：字、焦点、输入法写到一半的都留着。
 
-// 提交框的尺寸：框的圆角、框里的字到边的留白，框里分裂按钮的高、圆角和到框边的距离。
-// 按钮的圆角比框小，差不多是框的圆角减去到框边的距离，内外两道弧才贴得顺。
+// 提交框的尺寸：框里的字到边的留白，“✓ 提交”按钮的高（照 VS Code 的源代码管理）。
 const (
-	commitPadY   = 6
-	commitPadX   = 10
-	commitBtnH   = 22
-	commitInset  = 5
-	vsCommitBtnH = 26 // VS Code 源代码管理里“✓ 提交”按钮的高
+	commitPadY = 6
+	commitPadX = 10
+	commitBtnH = 26
 )
 
-// commitRow 是仓库段里的提交框（工作树组头下面、改动分组上面）：一个框管到底。平时只有一行，看着就是输入框；
-// 写了信息框长高（到四行），右下角长出分裂按钮，按钮上写着点了会怎样（commitLabel），▾ 里是提交并推送、修改上一次提交、
-// 撤销上次提交（commitBoxMenu）。没写信息时指针移上来，框右边出一个小 ▾，同一个菜单。
+// commitRow 是仓库段里的提交框（工作树组头下面、改动分组上面），照 VS Code 的源代码管理视图：上面一个白底细边的输入框
+// （input.background / input.border，和标题栏的快速打开一样的框；平时一行，写了信息长到四行），下面一个满宽的“✓ 提交”主按钮
+// （button.background 是强调色），右边分出 ▾：提交并推送、修改上一次提交、撤销上次提交（commitBoxMenu）。
+// 按钮一直在：不能提交时画灰，没写信息时点它把键盘给输入框（VS Code 是弹框要信息）。按钮上的字写着点了会怎样（commitLabel），
+// 和平常不一样的地方（修改提交、合并、在跑）写在按钮下面一行（commitHint）。
 // ⌘↩ 和按钮一样；信息空着按 Esc 收起来，空着按 ↑ 翻以前写过的。
 func (p *gitPanel) commitRow(r *app.Repo) {
-	input := func() {
-		shown := read(func() bool { return app.CommitShown(r) })
-		var text, idle wui.Element
-		h := hook()
-		// 提交完、按 Esc 收起来时键盘在输入框里：给收着的那一行（回车再展开），不然焦点跟着输入框没了
-		wui.Watch(shown.Get, func(on, _ bool) {
-			if !on && text.Focused() {
-				h.c.Post(func() { idle.Focus() })
-			}
-		})
-		wui.Show(shown, func() { text = p.commitInput(r) }, func() { idle = p.commitIdle(r) })
-	}
-	if vscode() {
-		p.vsCommitRow(r, input)
-		return
-	}
 	t := theme()
-	// 改上一次提交时没有信息也留着按钮：▾ 里才能退出来
-	foot := read(func() bool { return app.PanelOf(r).CommitMsg != "" || app.PanelOf(r).Amend })
-	inRow, inBox, moreOpen := wui.NewSignal(false), wui.NewSignal(false), wui.NewSignal(false)
-	wui.Column().Style(s.Padding(2, 8, 6, 22)).OnHover(inRow.Set).Children(func() { // 左边对着下面分组标题的箭头
+	wui.Column().Style(s.Padding(2, 8, 6, 22), s.Gap(6)).Children(func() { // 左边对着下面分组标题的箭头
 		box := wui.Column()
-		// 平时贴着背景，半透明的底、淡边。指针在这一行时列表铺了悬停底色，半透明会透出来发灰，换实底；有键盘时也是实底
-		box.Style(s.Radius(cardRadius), s.BorderWidth(1), s.Background(func() s.Color {
-			if inRow.Get() || box.FocusWithin() {
-				return t.Surface
-			}
-			return t.Surface.Alpha(0.6)
-		}), s.BorderColor(func() s.Color {
-			if box.FocusWithin() {
-				return accentInk(t).Alpha(0.6)
-			}
-			return t.Border.Alpha(0.45)
-		})).OnHover(inBox.Set).Children(func() {
-			wui.Row().Style(s.Align(s.Center)).Children(func() {
-				input()
-				// 菜单开着时鼠标离开输入框也不收起按钮
-				wui.Show(func() bool { return !foot.Get() && (inBox.Get() || moreOpen.Get()) }, func() { p.commitMore(r, moreOpen) })
-			})
-			wui.Show(foot, func() { p.commitFoot(r) })
-		})
-	})
-}
-
-// commitMore 是没写信息时指针移上来出的小 ▾；open 是菜单开着没有。
-func (p *gitPanel) commitMore(r *app.Repo, open *wui.Signal[bool]) {
-	label := i18n.T("更多提交操作")
-	b := wui.ButtonBase().Style(toolStyle(false), s.Width(rowToolSize), s.Height(rowToolSize), s.Margin(0, commitInset, 0, 0)).Label(label).Children(func() {
-		wui.Icon(iconChevron).Style(s.FontSize(iconInline))
-	})
-	tooltip(b, label)
-	h := hook()
-	b.PopoverMenuButton(func(m *wui.Menu) { p.commitBoxMenu(&wuiMenu{m: m, h: h}, r) }, wui.PopoverMenuButtonOptions{Open: open})
-}
-
-// vsCommitRow 是 VS Code 风格的提交框，照源代码管理视图：上面一个白底细边的输入框（input.background / input.border，
-// 和标题栏的快速打开一样的框），下面一个满宽的“✓ 提交”主按钮（button.background 是强调色），右边分出 ▾。
-// 按钮一直在：不能提交时画灰，没写信息时点它把键盘给输入框（VS Code 是弹框要信息）。按钮上的字同 commitLabel，
-// 和平常不一样的地方（修改提交、合并、在跑）写在按钮下面一行。
-func (p *gitPanel) vsCommitRow(r *app.Repo, input func()) {
-	t := theme()
-	wui.Column().Style(s.Padding(2, 8, 6, 22), s.Gap(6)).Children(func() {
-		box := wui.Column()
-		box.Style(s.Radius(ctlRadius), s.Background(fieldFill(t)), s.BorderWidth(1), s.BorderColor(func() s.Color {
+		box.Style(s.Radius(ctlRadius), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(func() s.Color {
 			if box.FocusWithin() {
 				return accentInk(t)
 			}
 			return fieldLine(t)
-		})).Children(input)
-		p.commitSplitButton(r, true)
-		hint := read(func() string {
-			if hint := commitHint(r); hint != app.CommitWhy(r) {
-				return hint
-			}
-			return ""
+		})).Children(func() {
+			shown := read(func() bool { return app.CommitShown(r) })
+			var text, idle wui.Element
+			h := hook()
+			// 提交完、按 Esc 收起来时键盘在输入框里：给收着的那一行（回车再展开），不然焦点跟着输入框没了
+			wui.Watch(shown.Get, func(on, _ bool) {
+				if !on && text.Focused() {
+					h.c.Post(func() { idle.Focus() })
+				}
+			})
+			wui.Show(shown, func() { text = p.commitInput(r) }, func() { idle = p.commitIdle(r) })
 		})
+		p.commitSplitButton(r)
+		hint := read(func() string { return commitHint(r) })
 		wui.Show(func() bool { return hint.Get() != "" }, func() {
 			wui.Text(hint).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), oneLine())
 		})
 	})
 }
 
-// commitSplitButton 是提交框的分裂按钮：左半提交、右半 ▾（commitBoxMenu）。fullWidth 为真时是 VS Code 风格满宽带字按钮，
-// 为假时是 Grove 风格框底紧凑的纸飞机按钮；不能提交时画灰，▾ 一直能开。
-func (p *gitPanel) commitSplitButton(r *app.Repo, fullWidth bool) {
+// commitSplitButton 是提交框的分裂按钮：左半提交、右半 ▾（commitBoxMenu）；不能提交时画灰，▾ 一直能开。
+func (p *gitPanel) commitSplitButton(r *app.Repo) {
 	why := read(func() string { return app.CommitWhy(r) })
 	half := s.Dynamic(func() s.Attr { return splitStyle(why.Get() != "") })
-	h, rad, moreW := float32(commitBtnH), float32(ctlRadius), float32(commitBtnH-2)
-	if fullWidth {
-		h, rad, moreW = vsCommitBtnH, ctlRadius, vsCommitBtnH
-	}
-	wui.Row().Style(s.Height(h), s.Gap(1), s.NoShrink(!fullWidth)).Children(func() {
-		p.commitButton(r, why, fullWidth).Style(half, s.Height(h), s.Padding(0, 10), s.Radius(rad, 0, 0, rad))
+	wui.Row().Style(s.Height(commitBtnH), s.Gap(1)).Children(func() {
+		p.commitButton(r, why).Style(half, s.Height(commitBtnH), s.Padding(0, 10), s.Radius(ctlRadius, 0, 0, ctlRadius))
 		more := i18n.T("更多提交操作")
-		m := wui.ButtonBase().Style(half, s.Width(moreW), s.Height(h), s.NoShrink(true), s.Radius(0, rad, rad, 0)).Label(more).Children(func() {
+		m := wui.ButtonBase().Style(half, s.Width(commitBtnH), s.Height(commitBtnH), s.NoShrink(true), s.Radius(0, ctlRadius, ctlRadius, 0)).Label(more).Children(func() {
 			wui.Icon(iconChevron).Style(s.FontSize(iconInline))
 		})
 		tooltip(m, more)
@@ -131,27 +71,20 @@ func (p *gitPanel) commitSplitButton(r *app.Repo, fullWidth bool) {
 }
 
 // commitButton 是分裂按钮的左半：名字写清楚点了会提交什么，提示里是 git 命令和快捷键，不能提交时（why）写原因。
-func (p *gitPanel) commitButton(r *app.Repo, why *wui.Memo[string], fullWidth bool) wui.Element {
+func (p *gitPanel) commitButton(r *app.Repo, why *wui.Memo[string]) wui.Element {
 	label := read(func() string { return commitLabel(r) })
-	b := wui.ButtonBase().Label(label).OnClick(func() {
+	b := wui.ButtonBase().Label(label).Style(s.Grow(1), s.MinWidth(0), s.Gap(6)).OnClick(func() {
 		switch {
 		case app.CommitWhy(r) == "":
 			p.app.UseRepo(r)
 			p.git.Commit(r)
-		case fullWidth && strings.TrimSpace(app.PanelOf(r).CommitMsg) == "" && !app.Committing(r):
+		case strings.TrimSpace(app.PanelOf(r).CommitMsg) == "" && !app.Committing(r):
 			p.git.OpenCommit(r)
 		}
 	}).Children(func() {
-		if !fullWidth {
-			wui.Icon(iconSend).Style(s.FontSize(iconRow))
-			return
-		}
 		wui.Icon(iconTick).Style(s.FontSize(iconRow))
 		wui.Text(label).Style(s.FontSize(bodyFont), oneLine(), s.Margin(0, 0, textNudge, 0))
 	})
-	if fullWidth {
-		b.Style(s.Grow(1), s.MinWidth(0), s.Gap(6))
-	}
 	return tooltip(b, read(func() string {
 		tip := "git commit"
 		switch {
@@ -179,7 +112,7 @@ func (p *gitPanel) commitIdle(r *app.Repo) wui.Element {
 	b := wui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.Cursor(s.CursorText)).
 		Label(i18n.Tf("提交 %s 的改动…", r.Name)).Tooltip(i18n.T("写提交信息；没有已暂存的文件时提交全部改动")).
 		OnClick(func() { p.git.OpenCommit(r) }).Children(func() {
-		wui.Text(commitPlaceholder()).Style(s.FontSize(sideFont()), s.TextColor(placeholderInk(theme())), oneLine())
+		wui.Text(commitPlaceholder()).Style(s.FontSize(bodyFont), s.TextColor(placeholderInk(theme())), oneLine())
 	})
 	ctxMenu(b, func(m menu) { p.commitBoxMenu(m, r) })
 	return b
@@ -199,7 +132,7 @@ func (p *gitPanel) commitInput(r *app.Repo) wui.Element {
 	text := bound(func() *string { return p.git.CommitMsgInput(r) }, nil)
 	// TextArea 默认至少 80 高，Base 没有这一条，从一行起、随内容长到四行。
 	ta := wui.TextAreaBase(text).Lines(1, 4).Placeholder(commitPlaceholder()).OnTextKey(func(k wui.TextKey) bool { return p.commitKey(r, k) })
-	ta.Label(i18n.T("提交信息")).Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.FontSize(sideFont()), s.TextColor(theme().Text), s.PlaceholderColor(placeholderInk(theme()))).
+	ta.Label(i18n.T("提交信息")).Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.FontSize(bodyFont), s.TextColor(theme().Text), s.PlaceholderColor(placeholderInk(theme()))).
 		OnPressInside(act(func() { p.app.UseRepo(r) }))
 	return takeFocus(ta.Element, func() bool { return p.focus.TakeFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r}) })
 }
@@ -247,7 +180,7 @@ func commitLabel(r *app.Repo) string {
 	return i18n.Tf("提交全部 %s 个文件", strconv.Itoa(st.Count))
 }
 
-// commitHint 是按钮左边的一句话：这次提交和平常不一样的地方，或者为什么现在点不了。
+// commitHint 是按钮下面的一句话：这次提交和平常不一样的地方；平常是空的（现在为什么点不了写在按钮的提示里）。
 func commitHint(r *app.Repo) string {
 	switch {
 	case r.Ops.Busy != "":
@@ -259,16 +192,7 @@ func commitHint(r *app.Repo) string {
 	case app.MergeReady(r) && r.Status.Staged == 0:
 		return i18n.T("冲突都解决了：提交这次合并")
 	}
-	return app.CommitWhy(r)
-}
-
-// commitFoot 是框底下那一条：左边 commitHint，右边是提交分裂按钮（commitSplitButton）。
-func (p *gitPanel) commitFoot(r *app.Repo) {
-	wui.Row().Style(s.Padding(0, commitInset, commitInset, commitPadX), s.Gap(6), s.Align(s.Center)).Children(func() {
-		wui.Text(read(func() string { return commitHint(r) })).Style(s.FontSize(noteFont), s.TextColor(theme().TextMuted), oneLine(), s.Shrink(1))
-		wui.Spacer()
-		p.commitSplitButton(r, false)
-	})
+	return ""
 }
 
 // commitBoxMenu 是提交框 ▾ 的菜单，框的右键也是它。

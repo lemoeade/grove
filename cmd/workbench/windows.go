@@ -10,10 +10,9 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/ui"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 这个文件建窗口：工作台窗口（newWindow）、设置和关于窗口（auxWindows），和它们的位置、材质。
+// 这个文件建窗口：工作台窗口（newWindow）、设置和关于窗口（auxWindows），和它们的位置。
 
 // newWindow 给 a 建一个工作台窗口、接上它的事件；from 不为 nil（新开的，不是启动时开回来的）时错开 from 的窗口放。
 func newWindow(wins *app.Windows, aux *auxWindows, a, from *app.App, plain bool) {
@@ -28,12 +27,11 @@ func newWindow(wins *app.Windows, aux *auxWindows, a, from *app.App, plain bool)
 		// 紧凑的 38 pt 标题栏：红绿灯挪到和标题栏的图标一条中线上（不用 HiddenInset 那 66 pt 高的）
 		TitleBarStyle:        mygo.TitleBarHidden,
 		TrafficLightPosition: &ui.TrafficLights,
-		Vibrancy:             vibrancy(&a.W.Shared.Settings),
 		Content:              wui.View(ui.View(a)),
 	}
-	// 调试：WORKBENCH_PLAIN=1 用普通标题栏、不要毛玻璃（窗口底选了通透也不透），用来对比内存。
+	// 调试：WORKBENCH_PLAIN=1 用系统的普通标题栏，用来对比内存。
 	if plain {
-		opts.TitleBarStyle, opts.Vibrancy = mygo.TitleBarDefault, mygo.VibrancyNone
+		opts.TitleBarStyle = mygo.TitleBarDefault
 	}
 	win := mygo.NewWindow(opts)
 	a.W.Win = win
@@ -198,21 +196,6 @@ func cascade(r mygo.Rectangle) mygo.Rectangle {
 		n.Y = area.Y
 	}
 	return n
-}
-
-// vibrancy 是主窗口的材质：设置里"窗口底"选了通透才透出桌面，用设置里"材质"选的那种（默认侧栏）；
-// 柔和（默认）、纯色没有材质，界面自己画底。调试：WORKBENCH_MATERIAL=hud 之类压过设置里的材质（不是通透时照样不透）。
-func vibrancy(s *workspace.Settings) mygo.Vibrancy {
-	if s.Backdrop != "vibrancy" || s.Look == "" { // VS Code 风格不透
-		return mygo.VibrancyNone
-	}
-	if m := os.Getenv("WORKBENCH_MATERIAL"); m != "" {
-		return mygo.Vibrancy(m)
-	}
-	if s.Material != "" {
-		return mygo.Vibrancy(s.Material)
-	}
-	return mygo.VibrancySidebar
 }
 
 // themeSource 是设置里的外观对应的 mygo 主题来源；没选过跟系统走。

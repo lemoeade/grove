@@ -15,10 +15,10 @@ import (
 
 // 状态栏两头和上面那一列的内容对齐（不跟着侧栏、右栏的显隐变）：
 //   - 左边第一个字和侧栏头部的字（"仓库"、"大纲"、Git 栏的标题，Padding 左 14）一条竖线；
-//   - 右边最后一个字和右栏卡片里分段控件、搜索框、开关的右缘一条竖线：卡片外的缝、1 px 描边、卡片里的 8。
+//   - 右边最后一个字和右栏里分段控件、搜索框、开关的右缘一条竖线。
 const (
 	statusPadL = 14
-	statusPadR = cardGap + 1 + 8
+	statusPadR = 8
 )
 
 // statusFit 是状态栏右边按多宽收：窗口最小 960 宽，可界面放大到 150% 以上时剩的点数就不够把每项都摆下了，
@@ -49,15 +49,10 @@ func statusFitFor(w float32) statusFit {
 }
 
 // statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、刷新状态；
-// 右：当前标签的行列、语言、换行、大小和状态。高 statusHeight 加上卡片底下那条缝（center 底下不留 padding）：
-// 卡片底边到窗口底边整条带子是同色的，字在这一整条里居中（只在下面 22 里居中的话，上面空 11、下面空 6.5，看着偏下）。
+// 右：当前标签的行列、语言、换行、大小和状态。高 statusHeight，顶上一道线。
 func statusBar(a *app.App) {
 	muted := style.Palette.TextMuted
-	h := lookSize(statusHeight+cardGap, statusHeight) // VS Code 风格不带卡片底下的缝
-	bar := wui.Row().Style(style.Height(h), style.Padding(0, statusPadR, 0, statusPadL), style.Gap(12), style.Align(style.Center), style.NoShrink(true))
-	if vscode() { // VS Code：状态栏顶上一道线
-		bar.Draw(drawVSTopLine)
-	}
+	bar := wui.Row().Style(style.Height(statusHeight), style.Padding(0, statusPadR, 0, statusPadL), style.Gap(12), style.Align(style.Center), style.NoShrink(true)).Draw(drawTopLine)
 	width := bar.Size()
 	fit := wui.NewMemo(func() statusFit { return statusFitFor(width.Get().Width) })
 	bar.Children(func() {

@@ -57,37 +57,6 @@ func TestSettingsWindow(t *testing.T) {
 	if uitest.Settings(a).Theme != "dark" || len(themes) == 0 || themes[len(themes)-1] != "dark" {
 		t.Fatalf("外观 %q，交给窗口的 %q", uitest.Settings(a).Theme, themes)
 	}
-	// 窗口底默认柔和；纯色存成 flat、通透存成 vibrancy，都马上交给窗口（窗口换材质）；不是通透时没有材质那一项
-	n := len(themes)
-	pick("柔和", "纯色")
-	if uitest.Settings(a).Backdrop != "flat" || saved().Backdrop != "flat" || len(themes) != n+1 {
-		t.Fatalf("换成纯色：%q 存的 %q，交给窗口 %d 次", uitest.Settings(a).Backdrop, saved().Backdrop, len(themes)-n)
-	}
-	if _, ok := st.Find("材质"); ok { // HasText 是子串，窗口底的说明里就有"材质"两个字
-		t.Fatalf("不是通透时不该有材质一项：%q", st.Texts())
-	}
-	n = len(themes)
-	pick("纯色", "通透")
-	if uitest.Settings(a).Backdrop != "vibrancy" || saved().Backdrop != "vibrancy" || len(themes) != n+1 {
-		t.Fatalf("换成通透：%q 存的 %q，交给窗口 %d 次", uitest.Settings(a).Backdrop, saved().Backdrop, len(themes)-n)
-	}
-	if _, ok := st.Find("材质"); !ok {
-		t.Fatal("通透时材质一项该出来")
-	}
-	// 材质默认侧栏；通透时换了马上交给窗口（窗口 SetVibrancy）、存进 state.json
-	n = len(themes)
-	pick("侧栏", "菜单")
-	if uitest.Settings(a).Material != "menu" || saved().Material != "menu" || len(themes) != n+1 {
-		t.Fatalf("换材质：%q 存的 %q，交给窗口 %d 次", uitest.Settings(a).Material, saved().Material, len(themes)-n)
-	}
-	pick("菜单", "侧栏")
-	if uitest.Settings(a).Material != "" || saved().Material != "" {
-		t.Fatalf("换回侧栏应存成空：%q", uitest.Settings(a).Material)
-	}
-	pick("通透", "柔和")
-	if uitest.Settings(a).Backdrop != "" || saved().Backdrop != "" {
-		t.Fatalf("换回柔和应存成空：%q", uitest.Settings(a).Backdrop)
-	}
 	// 强调色默认黑；选中行用淡底默认开着，关掉存成 solidSelection
 	pick("黑", "青绿")
 	if uitest.Settings(a).Accent != "teal" || saved().Accent != "teal" {
@@ -228,17 +197,12 @@ func TestSettingsRebuildKeeps(t *testing.T) {
 	st.Type("某")
 	st.Frame()
 	at, _ := st.Find("作者名字")
-	for what, fn := range map[string]func(s *workspace.Settings){
-		"强调色": func(s *workspace.Settings) { s.Accent = "teal" },
-		"风格":  func(s *workspace.Settings) { s.Look = "grove" },
-	} {
-		set(fn)
-		if now, ok := st.Find("作者名字"); !ok || now.Y != at.Y {
-			t.Errorf("换%s后“作者名字”在 %+v，原来 %+v", what, now, at)
-		}
-		if !focused(pageGit, "作者名字") {
-			t.Errorf("换%s后键盘不在“作者名字”里了", what)
-		}
+	set(func(s *workspace.Settings) { s.Accent = "teal" })
+	if now, ok := st.Find("作者名字"); !ok || now.Y != at.Y {
+		t.Errorf("换强调色后“作者名字”在 %+v，原来 %+v", now, at)
+	}
+	if !focused(pageGit, "作者名字") {
+		t.Error("换强调色后键盘不在“作者名字”里了")
 	}
 	st.Type("人")
 	st.Frame()

@@ -129,7 +129,7 @@ about 79 MiB of memory when idle.
 
 - English (default) and Chinese UI (Settings → Language → Interface language; installs from before English became the
   default keep Chinese).
-- VS Code (default) and Grove visual styles, light and dark themes, UI zoom (`⌘=` / `⌘-` / `⌘0`), and customizable
+- Light and dark themes, UI zoom (`⌘=` / `⌘-` / `⌘0`), and customizable
   shortcuts (Settings → Shortcuts).
 
 ## Installing

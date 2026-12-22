@@ -15,7 +15,7 @@ var sidebarModes = []string{workspace.ModeFiles, workspace.ModeSearch, workspace
 
 // sidebar 是左侧栏：顶部 文件 | 搜索 | Git | 大纲 四段切换，下面是对应的内容。
 func sidebar(a *app.App, mn *ctxMenus) {
-	// 侧栏不是卡片：直接画在窗口的材质（或"通透背景"关了时的纯色底）上
+	// 侧栏自己不铺底：直接画在窗口底上
 	col := wui.Column().Style(style.Width(panelSize(a, app.PanelSidebar, defaultSidebarW)), style.NoShrink(true), style.MinHeight(0))
 	inside := wui.NewSignal(false)
 	col.OnHover(inside.Set)
@@ -88,7 +88,3 @@ func noRepos(wsPath string, hidden []string, actRepos app.ReposMod, actApp execA
 		})
 	})
 }
-
-// sideTitle 是侧栏视图标题（仓库、变更、大纲、打开的编辑器）的字号：VS Code 风格照 VS Code 的视图标题、分栏头 11、半粗，
-// Grove 风格和次要的字一样大。
-func sideTitle() float32 { return lookSize(noteFont, capFont) }

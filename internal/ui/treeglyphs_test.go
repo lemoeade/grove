@@ -250,7 +250,7 @@ func TestQuietGlyph(t *testing.T) {
 	}
 }
 
-// dropGuides 去掉缩进参考线：1 pt 宽、竖着贯穿整行的那几块（VS Code 风格的线是 #A9A9A9 的 40%，够深，会被当成墨迹）。
+// dropGuides 去掉缩进参考线：1 pt 宽、竖着贯穿整行的那几块（线是 #A9A9A9 的 40%，够深，会被当成墨迹）。
 func dropGuides(runs []inkRun, scale float32) []inkRun {
 	out := runs[:0]
 	for _, r := range runs {

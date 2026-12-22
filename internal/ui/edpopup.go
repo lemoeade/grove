@@ -54,7 +54,7 @@ func (p *popup) put(r wui.Rect) {
 
 // edCard 是浮在编辑器上的一张空卡（补全列表、它的文档、提示），内容和边距调用方加。
 func edCard() wui.Element {
-	return frostFill(wui.Column().Style(s.Radius(ctlRadius), s.Overflow(s.Clip)), widgetBg(theme())).
+	return frostFill(wui.Column().Style(s.Radius(ctlRadius), s.Overflow(s.Clip)), overlayBg(theme())).
 		Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat())
 }
 
@@ -217,7 +217,7 @@ func (p *edPopups) complRows() []complRow {
 	return rows
 }
 
-// buildList 画补全列表：选中的那行垫强调色，点一项接它。有语言服务器给的项时每项带种类记号、detail 靠右（lspcompl.go）。
+// buildList 画补全列表：选中的那行垫列表选中的灰，点一项接它。有语言服务器给的项时每项带种类记号、detail 靠右（lspcompl.go）。
 func (p *edPopups) buildList() {
 	w := p.w
 	rows := readList(p.complRows)
@@ -231,7 +231,7 @@ func (p *edPopups) buildList() {
 					s.Hover(s.Background(toolFill(t, 0.06))),
 					look(func() s.Attr {
 						if cl := langclient.PopupsOf(w.d).Compl; cl != nil && cl.Sel == r.i {
-							on := s.Background(accentTint(t).Alpha(softAlpha(t)))
+							on := s.Background(rowFills(t).selected)
 							return s.Of(on, s.Hover(on))
 						}
 						return s.Of()

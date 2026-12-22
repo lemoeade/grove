@@ -20,8 +20,8 @@ const (
 	headerHeight = 32 // 标签条、右栏和底栏的标题行
 	statusHeight = 22 // 状态栏
 
-	cardGap  = 6 // 卡片之间、卡片和侧栏 / 标题栏 / 状态栏 / 窗口右边之间露出材质的缝，也是拖着改大小的地方
-	splitGap = 4 // 同一张卡片里分出来的格（终端分屏）之间的缝
+	grabW    = 6 // 拖条的宽：看得见的只有两块之间那道线，抓得住要宽一点
+	splitGap = 4 // 同一个标签里分出来的格（终端分屏）之间的缝
 
 	defaultSidebarW = 280
 	defaultRightW   = 320
@@ -32,16 +32,16 @@ const (
 // 图标只有三档（参考 Claude 桌面端），各处的 Icon(...).FontSize 只能取这几个（TestIconSizes 扫源码）：
 const (
 	iconInline = 11 // 行内跟着字的小标：分支、作者、胶囊里的、下拉的 ▾
-	iconRow    = 13 // 列表行、标签、卡片头和输入框里的图标，行里的小按钮
-	iconTool   = 16 // 标题栏、卡片头、侧栏头的图标按钮，快速打开面板输入框前面那个（框里的字 14）
+	iconRow    = 13 // 列表行、标签、面板头和输入框里的图标，行里的小按钮
+	iconTool   = 16 // 标题栏、面板头、侧栏头的图标按钮，快速打开面板输入框前面那个（框里的字 14）
 	iconEmpty  = 26 // 空着的区域中央那个大图标（message），不算一档
 )
 
 // 图标按钮的热区（见方的边长）。squareButton / iconActionSize 的大小、ButtonBase / ToggleBase 的 Size 只取这几个，
-// 不写数字（TestButtonSizes 扫源码）。常用的是两档：标题栏、卡片头、侧栏头的 toolSize（图标 iconTool），
+// 不写数字（TestButtonSizes 扫源码）。常用的是两档：标题栏、面板头、侧栏头的 toolSize（图标 iconTool），
 // 列表行里的 rowToolSize（图标 iconRow）。别的几档是排得紧、或者要和旁边的东西一样高的那几处专用的，新按钮先用这两档。
 const (
-	toolSize      = 28 // 标题栏、卡片头、侧栏头的图标按钮（toolButton / iconButton / toggleButton），图标 iconTool
+	toolSize      = 28 // 标题栏、面板头、侧栏头的图标按钮（toolButton / iconButton / toggleButton），图标 iconTool
 	headToolSize  = 26 // 右栏历史头部的图标按钮和开关（头部一行 histHeadH 46）
 	midToolSize   = 24 // Git 栏仓库段头的拉取 / 推送（syncButton 的高）；展开的提交里的按钮；工作树行上的审查 / 合并
 	smallToolSize = 22 // 工作树一行、摘要行上的按钮（跳到终端、审查、移除、上一个 / 下一个）；筛选开关 filterToggle
@@ -53,12 +53,12 @@ const (
 
 // 字号只有五档，FontSize(…) 只写这几个常量（TestVisualConsts 扫源码），一档差一号，选不准时先看它是正文还是正文旁边的：
 // 列表行的名字、对话框的标题、按钮是 bodyFont；它旁边的说明、分支、分组标题是 noteFont；计数、时间、快捷键、状态栏是 capFont。
-// 侧栏的正文跟着风格（sideFont，look.go）；编辑器、终端、Markdown 的字号是用户设的，不归这里管。
+// 侧栏的正文也是 bodyFont；编辑器、终端、Markdown 的字号是用户设的，不归这里管。
 const (
 	capFont   = 11 // 计数、时间、快捷键、胶囊里的字、状态栏、等宽的哈希和路径
-	noteFont  = 12 // 说明、分支、分组标题、筛选框、标题栏和卡片头、横幅
+	noteFont  = 12 // 说明、分支、分组标题、筛选框、标题栏和面板头、横幅
 	bodyFont  = 13 // 正文：列表行、对话框、设置、输入框、按钮（mygo 控件默认也是它）
-	titleFont = 14 // Grove 风格侧栏的正文、快速打开的输入框
+	titleFont = 14 // 快速打开的输入框
 	headFont  = 20 // 一页的大标题：起始页的工作区名、设置的分组、关于
 )
 
@@ -66,8 +66,8 @@ const (
 // 分段控件外面 cardRadius，内缩 2 的段是 ctlRadius。
 const (
 	tinyRadius = 3   // 比一行字还小的：命中的底、键帽、状态字母的小方块
-	ctlRadius  = 6   // 能点的和框住一段字的：按钮、输入框、列表行（VS Code 风格的列表是方的，sideRowRadius）、命令预览、提示
-	cardRadius = 8   // 卡片：编辑器组、底栏、右栏、提交框、设置的一组、浮在面板上的条
+	ctlRadius  = 6   // 能点的和框住一段字的：按钮、输入框、命令预览、提示（列表行是方的）
+	cardRadius = 8   // 卡片：提交框、设置的一组、浮在面板上的条
 	dlgRadius  = 12  // 对话框、命令面板
 	pillRadius = 999 // 胶囊、圆点、细条
 )
@@ -78,13 +78,9 @@ func oneLine() style.Attr {
 }
 
 // 阴影配方：el.Style(shadowXxx())。
-// 卡片和分段（贴着底的一层）最轻，浮条、提示、菜单、对话框一层比一层重。
+// 分段（贴着底的一层）最轻，浮条、提示、菜单、对话框一层比一层重。
 func shadow(y, blur float32, c style.Color) style.Attr {
 	return style.Shadow(style.BoxShadow{Y: y, Blur: blur, Color: c})
-}
-
-func shadowCard() style.Attr { // 卡片（浅色才加）
-	return shadow(1, 2, style.RGBA(0, 0, 0, 0.06))
 }
 
 func shadowRaised() style.Attr { // 分段标签里选中的那段
@@ -107,27 +103,11 @@ func shadowDialog() style.Attr { // 对话框、命令面板
 	return shadow(12, 32, style.RGBA(0, 0, 0, 0.22))
 }
 
-// tipStyle 是提示框统一的样子：主题 Inverse 的底和字（Grove 风格是反色的，VS Code 风格是浮层的浅底加一道框）、圆角、
+// tipStyle 是提示框统一的样子：浮层的浅底加一道细框（靠它和底下分开）、圆角、
 // 内边距、小一号的字、阴影。整个窗口的 Tooltip 都用它（root 里 SetTooltipStyle），自己摆的提示（tooltip）也是。
 func tipStyle(t *wui.Theme) style.Attr {
-	fill, text := t.Inverse, t.InverseText // 同 mygo 的 Theme.inverse
-	if !fill.IsSet() {
-		fill = t.Text
-	}
-	if !text.IsSet() {
-		text = t.Background
-	}
-	a := style.Of(style.Padding(t.Space(1.25), t.Space(2)), style.Radius(ctlRadius), style.Background(fill), style.TextColor(text),
-		style.FontSize(noteFont), shadowTip(), style.MaxWidth(t.Space(80)))
-	if vscode() { // VS Code 的悬停提示是浅底，靠一道细框和底下分开
-		a = style.Of(a, style.BorderWidth(1), style.BorderColor(vsTipLine(t)))
-	}
-	return a
-}
-
-// raisedBg 是浮起来的一层的不透明底：浅色白，深色 #2C2C30（比卡片亮一档）。
-func raisedBg(t *wui.Theme) style.Color {
-	return pick(t, style.RGBA(255, 255, 255, 1), style.RGBA(44, 44, 48, 1))
+	return style.Of(style.Padding(t.Space(1.25), t.Space(2)), style.Radius(ctlRadius), style.Background(t.Inverse), style.TextColor(t.InverseText),
+		style.BorderWidth(1), style.BorderColor(tipLine(t)), style.FontSize(noteFont), shadowTip(), style.MaxWidth(t.Space(80)))
 }
 
 // textNudge 是标题栏、标签条上的字底下多留的边距：字在行里居中时墨迹的中心比图标低 0.5–0.75 pt
@@ -313,8 +293,7 @@ func segIconTabs(sel *wui.Signal[int], segs ...seg) wui.Element { return segTabs
 func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 	t := theme()
 	p := wui.SegmentedBase(sel)
-	flat := iconOnly && vscode() // VS Code 风格的视图切换照它放在顶上的活动栏：没有胶囊，图标平放，当前那个字色深、底下一道黑线（深色是正文色）
-	if flat {
+	if iconOnly { // 照 VS Code 放在顶上的活动栏：没有胶囊，图标平放，当前那个字色深、底下一道线（activeLine）
 		p.Group.Style(style.Height(toolSize), style.Align(style.Stretch), style.Gap(2), style.MinWidth(0))
 	} else {
 		p.Group.Style(style.Height(26), style.Padding(2), style.Gap(2), style.Radius(cardRadius), style.Background(t.Text.Alpha(0.055)), style.Align(style.Stretch), style.MinWidth(0))
@@ -329,8 +308,8 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 				s.Style(style.Grow(1), style.Basis(0))
 			}
 			tooltip(s, sg.tip)
-			if flat {
-				drawWhen(s, func() bool { return sel.Get() == i }, drawVSActiveBottom)
+			if iconOnly {
+				drawWhen(s, func() bool { return sel.Get() == i }, drawActiveBottom)
 			} else {
 				s.Style(style.Hover(style.Background(toolFill(t, 0.06))), style.Checked(style.Background(t.Background), shadowRaised()))
 			}
@@ -352,47 +331,41 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 }
 
 // 无捕获绘制回调：直接从 p.Theme() 取色，避免每帧为边线/指示线分配闭包。
-func drawVSTopLine(p *wui.Painter, r wui.Rect) {
-	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, vsLine(p.Theme()), 0)
+func drawTopLine(p *wui.Painter, r wui.Rect) {
+	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, lineColor(p.Theme()), 0)
 }
 
-func drawVSActiveTop(p *wui.Painter, r wui.Rect) {
-	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, vsActiveLine(p.Theme()), 0)
+func drawActiveTop(p *wui.Painter, r wui.Rect) {
+	p.Fill(wui.Rect{X: r.X, Y: r.Y, W: r.W, H: 1}, activeLine(p.Theme()), 0)
 }
 
-func drawVSActiveBottom(p *wui.Painter, r wui.Rect) {
-	p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, vsActiveLine(p.Theme()), 0)
+func drawActiveBottom(p *wui.Painter, r wui.Rect) {
+	p.Fill(wui.Rect{X: r.X + 6, Y: r.Y + r.H - 1, W: r.W - 12, H: 1}, activeLine(p.Theme()), 0)
 }
 
-func drawCardBottomLine(p *wui.Painter, rc wui.Rect) {
-	p.Fill(wui.Rect{X: rc.X, Y: rc.Y + rc.H - 1, W: rc.W, H: 1}, cardLine(p.Theme()), 0)
+func drawBottomLine(p *wui.Painter, rc wui.Rect) {
+	p.Fill(wui.Rect{X: rc.X, Y: rc.Y + rc.H - 1, W: rc.W, H: 1}, lineColor(p.Theme()), 0)
 }
 
-// panelTab 是卡片头里的一个标签（编辑器标签、终端标签、输出 / 问题）：通栏平铺，所有标签一样高（headerHeight）、
-// 没有圆角，相邻的靠右边一条 1 px 的 cardLine 分开（第一个贴着卡片左边，卡片自己有描边，不画左边线）。
-// 当前标签是卡身底色，盖住卡片头底下那条线（标签"长"在卡身上）；别的没有底色，悬停一层淡底。
+// panelTab 是面板头里的一个标签（编辑器标签、终端标签）：通栏平铺，所有标签一样高（headerHeight）、
+// 没有圆角，相邻的靠右边一条 1 px 的 lineColor 分开。当前标签是编辑器的底色，盖住面板头底下那条线（标签"长"在内容上），
+// 顶上一道线（tab.activeBorderTop，activeLine）；别的没有底色，悬停一层淡底。
 // 两种标签的内边距一样，字在同一条线上。字和图标的颜色跟着标签（当前的和悬停的字深，别的 TextMuted），里面别自己设。
 // 返回整个标签，调用的人接着加内容、Label、右键菜单、点击。
 func panelTab(active func() bool) wui.Element {
 	t := theme()
-	b := wui.Row().Style(tabBox, style.BorderWidth(0, 1, 0, 0), style.BorderColor(cardLine(t)), look(func() style.Attr {
+	b := wui.Row().Style(tabBox, style.BorderWidth(0, 1, 0, 0), style.BorderColor(lineColor(t)), look(func() style.Attr {
 		if active() {
 			return style.Of(style.Background(t.Background), style.TextColor(t.Text))
 		}
 		return style.Of(style.TextColor(t.TextMuted), style.Hover(style.Background(toolFill(t, 0.06)), style.TextColor(t.Text)))
 	}))
-	if vscode() { // VS Code 2026：当前标签顶上一道线（tab.activeBorderTop：浅色黑；深色不用 2026 的 #3994BC，用正文色，见 vsActiveLine）
-		drawWhen(b, active, drawVSActiveTop)
-	}
-	return b
+	return drawWhen(b, active, drawActiveTop)
 }
 
-// panelTitle 是底栏标题行里的标签（终端、输出、问题）。Grove 风格同 panelTab；VS Code 风格照它面板的标题：
-// 不分格、不垫底色，当前的那个字深、底下一道 1 pt 的线（panelTitle.activeBorder：浅色黑、深色正文色，见 vsActiveLine），别的字淡、悬停变深。
+// panelTitle 是底栏标题行里的标签（终端、输出、问题），照 VS Code 面板的标题：不分格、不垫底色，
+// 当前的那个字深、底下一道 1 pt 的线（panelTitle.activeBorder，activeLine），别的字淡、悬停变深。
 func panelTitle(active func() bool) wui.Element {
-	if !vscode() {
-		return panelTab(active)
-	}
 	t := theme()
 	b := wui.Row().Style(tabBox, look(func() style.Attr {
 		if active() {
@@ -400,19 +373,10 @@ func panelTitle(active func() bool) wui.Element {
 		}
 		return style.Of(style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text)))
 	}))
-	return drawWhen(b, active, drawVSActiveBottom)
+	return drawWhen(b, active, drawActiveBottom)
 }
 
-// focusBar 是分屏时当前那一格顶上 2 pt 的强调色条。两头让开卡片的圆角：通栏的话，条的平底在圆角那里被裁成一个斜茬。
-func focusBar() {
-	if vscode() { // 当前标签自己有一道线
-		return
-	}
-	wui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Left(cardRadius), style.Right(cardRadius), style.Height(2), style.Radius(pillRadius),
-		style.Background(accentInk(theme()).Alpha(0.8)))
-}
-
-// panelTabText 是卡片头标签里的标题：noteFont / 500、单行，长了省略（最多 panelTabMaxW 宽）。
+// panelTabText 是面板头标签里的标题：noteFont / 500、单行，长了省略（最多 panelTabMaxW 宽）。
 func panelTabText[V wui.StringValue](s V) wui.Element {
 	return wui.Text(s).Style(style.FontSize(noteFont), style.FontWeight(500), oneLine(), style.MaxWidth(panelTabMaxW), style.Margin(0, 0, textNudge, 0))
 }
@@ -420,121 +384,21 @@ func panelTabText[V wui.StringValue](s V) wui.Element {
 // panelTabMaxW 是标签标题最宽多少，长名字省略。
 const panelTabMaxW = 200
 
-// cardBg 是卡片的底色：浅色是主题的白底；深色是 #202023（app.CardDark），比窗口的材质亮一档。VS Code 风格是编辑器的底。
-func cardBg(t *wui.Theme) style.Color {
-	if vscode() {
-		return vsEditor(t)
-	}
-	return pick(t, t.Background, app.CardDark)
-}
-
-// cardLine 是卡片的描边和卡片头底下的线：浅色是字色 7%，深色是白 8%（一圈亮边）。
-func cardLine(t *wui.Theme) style.Color {
-	if vscode() {
-		return vsLine(t)
-	}
-	return pick(t, t.Text.Alpha(0.07), style.RGBA(255, 255, 255, 0.08))
-}
-
-// headerBg 是卡片头的底色：卡片色上浅色盖 3% 的黑、深色盖 3% 的白（混好的不透明色，卡片底透明时也一样）。
-func headerBg(t *wui.Theme) style.Color {
-	if vscode() { // VS Code 的标签条和侧栏一色
-		return vsSide(t)
-	}
-	return cardBg(t).Mix(pick(t, style.Hex("#000000"), style.Hex("#ffffff")), 0.03)
-}
-
-// windowBg 是不通透（柔和、纯色，或者系统不给材质）时窗口的底色：浅 #EDEDF0、深 #1F1F22；VS Code 风格是侧栏色。
-func windowBg(t *wui.Theme) style.Color {
-	if vscode() {
-		return vsSide(t)
-	}
-	return pick(t, style.Hex("#ededf0"), style.Hex("#1f1f22"))
-}
-
-// softBackdrop 是这一帧窗口底要不要画柔和底的色斑：设置里是柔和（默认）、窗口没有材质。
-func softBackdrop(set *workspace.Settings) bool {
-	return !wui.Untrack(wui.Current().Vibrancy().Get) && set.Backdrop == "" && !vscode()
-}
-
-// blob 是柔和底上的一团颜色：中心在窗口宽高的比例 (x, y)，大小 w×h pt 固定，颜色带着浓淡。
-// accent 的那团颜色从主题的强调色推出来（blobColor），c 只给浓淡。
-type blob struct {
-	x, y, w, h float32
-	c          style.Color
-	accent     bool
-}
-
-// 柔和底的色斑：设计样稿 .wall 的位置和原色，α 直接盖在 windowBg 上（样稿是糊开的壁纸上盖 84% 的窗色，约等于 16%）。
-// 晕开 blobBlur（σ 是一半）、再往外撑 blobSpread。先画的在下面。
-var (
-	lightBlobs = []blob{
-		{0.30, 0.75, 250, 250, style.Hex("#9fe0c8").Alpha(0.14), false}, // 薄荷
-		{0.55, 0.92, 320, 260, style.Hex("#f0a3c8").Alpha(0.16), false}, // 粉
-		{0.88, 0.22, 300, 230, style.Hex("#ffc48a").Alpha(0.16), false}, // 桃
-		{0.12, 0.18, 260, 210, style.Hex("#8fb6ff").Alpha(0.18), true},  // 左上：强调色（原来是蓝）
-	}
-	darkBlobs = []blob{
-		{0.55, 0.92, 320, 260, style.Hex("#7a3a62").Alpha(0.26), false},
-		{0.88, 0.22, 300, 230, style.Hex("#8a4e2a").Alpha(0.26), false},
-		{0.12, 0.18, 260, 210, style.Hex("#2d4f9a").Alpha(0.30), true},
-	}
-)
-
-const (
-	blobBlur   = 110
-	blobSpread = 40
-)
-
-// paintBackdrop 在 win（整个窗口）里画柔和底的色斑，底色另外铺。每团是一个晕开的胶囊形：mygo 的 Shadow 只画在
-// 矩形外面，矩形是空的（宽或高是 0）时整团都画，所以拿一条线段当投影的盒子、spread 把它撑成 w×h 再往外 blobSpread、
-// 再晕开——中间不用补一块 Fill，没有接缝。不用 Element.Blur（整层离屏位图，窗口那么大十几 MiB），也不用 Canvas。
-// 卡片不透明，看得到色斑的只有标题栏、侧栏、状态栏和卡片之间的缝。
-func paintBackdrop(p *wui.Painter, win wui.Rect, t *wui.Theme) {
-	for _, b := range pick(t, lightBlobs, darkBlobs) {
-		cx, cy := win.X+b.x*win.W, win.Y+b.y*win.H
-		short := min(b.w, b.h)
-		seg := wui.Rect{X: cx - (b.w-short)/2, Y: cy - (b.h-short)/2, W: b.w - short, H: b.h - short}
-		p.Shadow(seg, 1, 0, 0, blobBlur, short/2+blobSpread, blobColor(t, b))
-	}
-}
-
-// blobColor 是一团色斑的颜色：accent 的那团是强调色调成样稿那种粉彩（浅色往白挪、深色往黑挪），浓淡照 b.c。
-func blobColor(t *wui.Theme, b blob) style.Color {
-	if !b.accent {
-		return b.c
-	}
-	c := pick(t, t.Accent.MixOklab(style.Hex("#ffffff"), 0.35), t.Accent.MixOklab(style.Hex("#000000"), 0.3))
-	return c.Alpha(float32(b.c.A) / 255)
-}
-
-// underBackdrop 给盖在窗口底上的不透明元素（Git 栏贴在顶上的段头）画上同一片色斑，接得上、没有一条平带。
-func underBackdrop(set *workspace.Settings, el wui.Element) {
-	if !softBackdrop(set) {
-		return
-	}
-	t, size := theme(), wui.Current().Size()
-	el.Draw(func(p *wui.Painter, r wui.Rect) {
-		w := size.Peek()
-		p.Clip(r, 0, func() { paintBackdrop(p, wui.Rect{W: w.Width, H: w.Height}, t) })
-	})
-}
-
-// sideList 是侧栏的列表（搜索结果、Git 栏、变基的提交；文件树要吸顶、拖放，自己搭，尺寸照它）：选中行左右内缩 4、圆角 5（Finder 侧栏那样），样子见 listLook。
+// sideList 是侧栏的列表（搜索结果、Git 栏、变基的提交；文件树要吸顶、拖放，自己搭，尺寸照它）：行满宽，样子见 listLook。
 // 行函数里先 lk.row。滚到哪记在 st 里（wsView.scroll：换页、收起侧栏再回来还在那里）。
 //
 // 滚动（issue #58）：鼠标滚轮一格走一个行高（mygo 一行是 40，等于 1.67 个树行，加速后一次好几行，一顿一顿的），往累计的
 // 目标滑（uikit.SideScroll）；触控板（precise）的照旧交给 mygo。
 func sideList[T any, K comparable, V wui.ListValue[T]](set *workspace.Settings, st *wui.ScrollState, items V, key func(T) K, row func(lk *listLook, it T, r wui.ListRow)) (*listLook, *wui.ListElement[T, K]) {
-	lk := newListLook(set, sideRowRadius())
+	lk := newListLook(set)
 	s := &uikit.SideScroll{S: st}
 	var list *wui.ListElement[T, K]
 	box := wui.Column().Style(style.Grow(1), style.MinHeight(0))
 	box.Children(func() {
 		list = wui.List(items, key, func(it T, r wui.ListRow) { row(lk, it, r) })
-		lookList(lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingX(sidePadX()), style.PaddingY(2))
+		lookList(lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingY(2))
 	})
-	s.Attach(box, list.Element, treeRowH)
+	s.Attach(box, list.Element, func() float32 { return treeRowH })
 	return lk, list
 }
 
@@ -545,39 +409,30 @@ func themeWithBg(t *wui.Theme, bg style.Color) *wui.Theme {
 	return &out
 }
 
-// card 是一张卡片：不透明的底、圆角 8、1 px 极淡的描边，浅色再加一点阴影；里面的东西裁在圆角里。竖着排，attrs 加在上面。
-// fn 里建的元素用卡片的主题：底色换成卡片色，编辑器、Diff、浮在上面的小条跟卡片一色。
+// card 是一块编辑器底色的面，描一道 1 px 的线：编辑器组、浮在编辑器上的框。里面的东西裁在边里，竖着排，attrs 加在上面。
+// fn 里建的元素的主题底色也是它：编辑器、Diff、浮在上面的小条跟它一色。
 func card(fn func(), attrs ...style.Attr) wui.Element {
 	t := theme()
-	bg := cardBg(t)
-	e := wui.Themed(themeWithBg(t, bg)).Style(style.Background(bg), style.BorderWidth(1), style.BorderColor(cardLine(t)), style.Overflow(style.Clip))
-	if !vscode() { // VS Code 是平的：没有圆角、阴影，一道它的线
-		e.Style(style.Radius(cardRadius))
-		if !t.Dark {
-			e.Style(shadowCard())
-		}
-	}
-	return e.Style(attrs...).Children(fn)
+	bg := editorBg(t)
+	return wui.Themed(themeWithBg(t, bg)).Style(style.Background(bg), style.BorderWidth(1), style.BorderColor(lineColor(t)), style.Overflow(style.Clip)).
+		Style(attrs...).Children(fn)
 }
 
-// panelCard 是底栏、右栏的卡片：Grove 风格同 card；VS Code 风格是侧栏色、不描边，和窗口底连成一片（VS Code 的面板、
-// 辅助侧栏），和编辑器组之间只有编辑器组那一道线。
+// panelCard 是底栏、右栏：侧栏色、不描边，和窗口底连成一片（VS Code 的面板、辅助侧栏），
+// 和编辑器组之间只有编辑器组那一道线。
 func panelCard(fn func(), attrs ...style.Attr) wui.Element {
-	if !vscode() {
-		return card(fn, attrs...)
-	}
 	t := theme()
-	bg := vsSide(t)
+	bg := sideBg(t)
 	return wui.Themed(themeWithBg(t, bg)).Style(style.Background(bg), style.Overflow(style.Clip)).Style(attrs...).Children(fn)
 }
 
-// cardHeader 是卡片头（标签行、右栏的标题行）：高 32，淡淡一层底色，底下一条 1 px 的线。
+// cardHeader 是面板头（标签行、右栏的标题行）：高 32，侧栏色，底下一条 1 px 的线。
 // 线画在底色上、子元素下面，当前标签（panelTab）的底就把它下面那一段盖掉了。
 func cardHeader() wui.Element {
-	return wui.Row().Style(style.Height(headerHeight), style.Align(style.Center), style.NoShrink(true), style.Background(headerBg(theme()))).Draw(drawCardBottomLine)
+	return wui.Row().Style(style.Height(headerHeight), style.Align(style.Center), style.NoShrink(true), style.Background(sideBg(theme()))).Draw(drawBottomLine)
 }
 
-// gapLine 给缝（卡片之间、分屏格之间）b 放上悬停或拖着时正中那条 2 pt、强调色 60% 的线；平时看不见。
+// gapLine 给拖条（两块之间、分屏格之间）b 放上悬停或拖着时正中那条 2 pt、强调色 60% 的线；平时看不见。
 func gapLine(b wui.Element, vertical bool) {
 	line := accentInk(theme()).Alpha(0.6)
 	b.Group().Children(func() {
@@ -667,15 +522,15 @@ func divider() {
 	wui.Box().Style(style.Width(1), style.Height(16), style.Background(style.Palette.Border), style.Margin(0, 4), style.NoShrink(true))
 }
 
-// resizer 是两块之间可以拖的缝（6 pt，露出材质）：侧栏和卡片之间、右栏 / 底栏的卡片和主区之间。
+// resizer 是两块之间可以拖的一条（grabW 宽，窗口底色）：侧栏和主区之间、右栏 / 底栏和主区之间。
 // size 是那一栏的宽（vertical）或高，hi 是现在最多能到多大；before 为那一栏在缝的左边（侧栏），往右拖变大，否则往主区拖变大。
-// 平时不画线，悬停 / 拖着时缝的正中一条强调色的线；松手时调 done（存 state.json）。
+// 平时不画线，悬停 / 拖着时正中一条强调色的线；松手时调 done（存 state.json）。
 func resizer(label string, vertical, before bool, size *float32, lo float32, hi func() float32, done func()) {
 	var b wui.Element
 	if vertical {
-		b = wui.Row().Style(style.Width(cardGap), style.Justify(style.Center), style.Cursor(style.CursorResizeColumn))
+		b = wui.Row().Style(style.Width(grabW), style.Justify(style.Center), style.Cursor(style.CursorResizeColumn))
 	} else {
-		b = wui.Column().Style(style.Height(cardGap), style.Justify(style.Center), style.Cursor(style.CursorResizeRow))
+		b = wui.Column().Style(style.Height(grabW), style.Justify(style.Center), style.Cursor(style.CursorResizeRow))
 	}
 	b.Style(style.NoShrink(true), style.Align(style.Stretch)).Label(label).Tooltip(label)
 	var from wui.Point
@@ -730,7 +585,7 @@ func tipText(v any) string {
 	return ""
 }
 
-// toolBox、tabBox 是图标按钮、卡片头标签不变的那部分。
+// toolBox、tabBox 是图标按钮、面板头标签不变的那部分。
 var (
 	toolBox = style.Of(style.Align(style.Center), style.Justify(style.Center), style.Radius(ctlRadius), style.NoShrink(true))
 	tabBox  = style.Of(style.Height(headerHeight), style.Padding(0, 4, 0, 10), style.Gap(6), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer))

@@ -246,10 +246,10 @@ func repoRows(r *app.Repo, rows []app.HistRow) *histRows {
 // list 建这一页的列表。应用按行号记选中的行（ListSel），列表按 histKey 选：用户选了一行，行号写回去、调 picked；
 // 应用挪了选中（方向键之外的：展开、刷新、跳到一个提交），下一次跳的时候跟上。
 func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, picked func()) {
-	p.lk = newListLook(p.win.Settings(), 0)
+	p.lk = newListLook(p.win.Settings())
 	chosen := wui.NewSignal(histKey{})
 	list := wui.List(func() []histKey { return p.rows.Get().keys }, func(k histKey) histKey { return k }, p.row).
-		Select(chosen).RowLabel(p.label).OnActivate(p.enter).EstimatedRowHeight(histRowH()).
+		Select(chosen).RowLabel(p.label).OnActivate(p.enter).EstimatedRowHeight(histRowH).
 		Header(func(k histKey) bool { return k.kind == rowDay || k.kind == rowHead })
 	lookList(p.lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.Padding(2, histListPad))
 	list.TrackScroll(scroll)
@@ -570,7 +570,7 @@ func (p *histPage) dirtyRow(k histKey, on func() bool) {
 		}
 		return uncommittedCell(r, p.top.Get().dirty)
 	})
-	el := wui.Row().Style(style.Height(histRowH())).Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
+	el := wui.Row().Style(style.Height(histRowH)).Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
 	p.topRow(el, topPad{left: 10, graph: 4, gap: 6}, cell.Get, on, func() {
 		wui.Text(i18n.T("未提交的改动")).Style(style.FontSize(bodyFont), style.SingleLine(true), style.NoShrink(true))
 		wui.Show(func() bool { return now.Get().n > 0 }, func() {

@@ -59,9 +59,9 @@ terminal output) run neither. Work that really belongs to every drawn frame, suc
 ### When the window is rebuilt
 
 `View` builds `root` inside a `DynamicOn` over `rootKey`: the workspace, `lookKey` (theme, interface language, monospace
-font, window backdrop, selection style, frosted glass, vibrancy), plain tree icons, and `app.KeysRev` (shortcuts). When one
+font, selection style, frosted glass), plain tree icons, and `app.KeysRev` (shortcuts). When one
 of them changes, the whole content is built again. These change rarely and show up everywhere, which is why views use
-`vscode()`, `i18n.T`, `theme()` and `app.Tip` directly, without bindings. `Draw` callbacks take the theme from the painter
+`i18n.T`, `theme()` and `app.Tip` directly, without bindings. `Draw` callbacks take the theme from the painter
 (`p.Theme()`). The Settings and About windows (`sideWindow`) are rebuilt on `lookKey` only.
 
 A rebuild must not lose anything: state that has to survive it lives in `app`, in `winState` / `wsView` or on the tab

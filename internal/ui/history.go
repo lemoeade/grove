@@ -83,7 +83,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 // 只看 agent 写的，收在一个菜单里，开着哪个按钮都是灰底）、所有仓库，竖线后是关闭。右键头部能开关提交图。
 func (p histPage) histHeader() {
 	head := wui.Row().Style(style.Height(histHeadH), style.Padding(0, 8, 0, 14), style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Label(i18n.T("历史")).
-		Draw(drawCardBottomLine)
+		Draw(drawBottomLine)
 	ctxMenu(head, func(m menu) {
 		m.Item(i18n.T("提交图")).Checked(!p.win.Lay.HistNoGraph).Do(p.hist.ToggleHistGraph)
 	})
@@ -108,13 +108,13 @@ func (p histPage) histHeader() {
 		})
 		p.histFilter()
 		histToggle(iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), func() bool { return p.win.Lay.HistAll }, p.hist.SetHistAll)
-		wui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4), style.Background(cardLine(theme())), style.NoShrink(true))
+		wui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4), style.Background(lineColor(theme())), style.NoShrink(true))
 		closeTip := app.Tip(i18n.T("关闭右栏"), "view.right")
 		squareButton(iconClose, closeTip, closeTip, headToolSize, iconRow, nil, func() { p.app.Exec("view.right") })
 	})
 }
 
-// histTitle 是头部左边：仓库名（sideFont() 半粗）加灰色的分支图标和分支名；看工作树 / 标签时是它们；"所有仓库"是层叠图标和"全部仓库"。
+// histTitle 是头部左边：仓库名（bodyFont 半粗）加灰色的分支图标和分支名；看工作树 / 标签时是它们；"所有仓库"是层叠图标和"全部仓库"。
 // 仓库名写全以后分支名放不下 histSubMin（短的放不下全名）就不写，免得只剩一个图标和"…"（标题栏的分支胶囊里有分支名；
 // 看工作树 / 标签时下面的胶囊里还写着）。
 func (p histPage) histTitle() {
@@ -147,7 +147,7 @@ func (p histPage) histTitle() {
 			}
 			return v
 		}, func(v title) {
-			bold := style.Of(style.FontSize(sideFont()), style.FontWeight(600))
+			bold := style.Of(style.FontSize(bodyFont), style.FontWeight(600))
 			if v.all {
 				wui.Icon(iconLayers).Style(style.FontSize(iconRow), muted, style.NoShrink(true))
 			}

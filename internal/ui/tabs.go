@@ -93,7 +93,6 @@ func (m *area) groupCard(g *app.Group) {
 				return zone.Get()
 			})
 		})
-		when(func() bool { return m.ed.Split() && focused() }, focusBar)
 	}, style.Grow(1), style.MinHeight(0), style.MinWidth(0)).TabStop(false)
 	m.dropRows(g, box, rows)
 	wui.Watch(box.Size().Get, func(v, _ wui.Size) {

@@ -29,7 +29,6 @@ import (
 // 用用户的真实工作区，只读：git status / diff / log、ls-files、读文件，终端里敲 echo 和 ls。
 //
 //	light.png / dark.png  侧栏 + 编辑器，第一次打开的样子（README 的头图）
-//	flat.png              再开着历史和终端，窗口底选纯色
 //	diff.png              Git 栏 + Diff 标签 + 输出
 //	search.png            搜索页（搜 TODO，第一处在预览标签里打开）
 //	palette.png           快速打开（readme）
@@ -127,9 +126,6 @@ func TestScreenshot(t *testing.T) {
 			tt.Frame()
 		}
 	}
-	uitest.Settings(a).Backdrop = "flat"
-	shot("flat.png")
-	uitest.Settings(a).Backdrop = ""
 
 	// Git 栏 + Diff 标签 + 输出
 	a.Exec("view.git")
@@ -262,15 +258,6 @@ func shotEnglish(t *testing.T, a *app.App, tt *uitest.Tester) {
 	i18n.Set("en")
 	tt.SetLocale(i18n.Locale())
 	t.Cleanup(func() { i18n.Set("") })
-}
-
-// writeMaterialShot 和 writeShot 一样，给开着通透背景（tt.SetVibrancy(true)）的窗口用：透明的材质那块铺上合成的毛玻璃。
-func writeMaterialShot(t *testing.T, tt *uitest.Tester, dir, name string, dark bool) {
-	t.Helper()
-	tt.Frame()
-	tt.Advance(500 * time.Millisecond)
-	tt.Frame()
-	savePNG(t, filepath.Join(dir, name), material(tt.Image(), dark))
 }
 
 // TestScreenshotGitBar 是 Git 栏改成"所有仓库同时列出"之后的截图（WORKBENCH_SHOT=目录 时才跑），在临时仓库里做：
@@ -534,8 +521,7 @@ func TestScreenshotTerminals(t *testing.T) {
 	tt.Move(div.X+120, div.Y+div.H/2)
 	tt.Frame()
 	mustText(t, tt, i18n.T("关闭这一格分屏"))
-	tt.SetVibrancy(true)
-	writeMaterialShot(t, tt, dir, "terminals.png", false)
+	writeShot(t, tt, dir, "terminals.png")
 }
 
 // TestScreenshotTitlebarQueue 是标题栏和操作队列的截图（WORKBENCH_SHOT=目录 时才跑），在临时仓库里做：

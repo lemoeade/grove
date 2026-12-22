@@ -40,9 +40,9 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 		p.lk.row(r, func() {
 			title := wui.Row().Style(style.Align(style.Stretch), style.Dynamic(func() style.Attr {
 				if open.Get() { // 标题可能折行，高度跟着字
-					return style.MinHeight(histRowH())
+					return style.MinHeight(histRowH)
 				}
-				return style.Height(histRowH())
+				return style.Height(histRowH)
 			}))
 			p.titleClick(r, title, func() { p.toggle(k) })
 			ctxMenu(title, func(m menu) { p.menus.commitMenu(m, k.repo, cm) })
@@ -70,7 +70,7 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 // 上下留的是收起时一行字在 histRowH 里居中留的那么多：点开时第一行字不上下挪，只多出下面几行。
 func commitTitle(subject string, left func() float32) {
 	size := style.FontSize(bodyFont)
-	pad := max(0, (histRowH()-wui.ShapeText("Ag", size, 0).Height)/2)
+	pad := max(0, (histRowH-wui.ShapeText("Ag", size, 0).Height)/2)
 	wui.Column().Style(style.PaddingY(pad), style.PaddingRight(8), style.PaddingLeft(left), style.Grow(1), style.MinWidth(0)).Children(func() {
 		wui.Text(subject).Style(size, style.MinWidth(0))
 	})

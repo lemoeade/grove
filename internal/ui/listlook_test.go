@@ -13,9 +13,9 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// VS Code 风格的侧栏列表：行满宽、方的；选中是 #E4E4E8 的灰底，列表有没有键盘都是这一档，不描 VS Code 的 focusOutline 蓝框。
+// 侧栏的列表：行满宽、方的；选中是 #E4E4E8 的灰底，列表有没有键盘都是这一档，不描 VS Code 的 focusOutline 蓝框。
 // 键盘在哪看左边：有键盘时 3 pt 的墨色竖条，通到行的上下边，没有时没有。
-func TestVSListSelection(t *testing.T) {
+func TestListSelection(t *testing.T) {
 	r0 := testutil.NewRepo(t, "vslist")
 	for _, name := range []string{"go.mod", "main.go", "zz.txt"} {
 		r0.Write(name, "x\n")
@@ -26,7 +26,6 @@ func TestVSListSelection(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	uitest.Settings(a).Look = ""
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Ed().ShowSidebar(workspace.ModeFiles)
@@ -81,14 +80,13 @@ func TestVSListSelection(t *testing.T) {
 	}
 }
 
-// VS Code 风格的筛选命中只加粗：不垫底色，也不换成蓝的（行里没有带颜色的像素），和不命中的同名行比，字的墨迹多（粗了）。
-func TestVSHitText(t *testing.T) {
+// 筛选命中的字只加粗：不垫底色，也不换成蓝的（行里没有带颜色的像素），和不命中的同名行比，字的墨迹多（粗了）。
+func TestHitText(t *testing.T) {
 	repo := testutil.NewRepo(t, "proj")
 	repo.Write("notes/docs.txt", "n\n")
 	repo.Write("main.go", "package main\n")
 	repo.Commit("init")
 	a, tt, wait := filesUI(t, testutil.Workspace(t, repo.Root), "main.go")
-	uitest.Settings(a).Look = ""
 	tt.Move(1000, 400)
 	const scale = 2
 	tt.SetScale(scale)
@@ -133,9 +131,9 @@ func TestVSHitText(t *testing.T) {
 	}
 }
 
-// VS Code 风格的文件树：悬停块和选中一样满行、方的（左上角那个像素也垫着）；缩进参考线是 tree.indentGuidesStroke
+// 文件树：悬停块和选中一样满行、方的（左上角那个像素也垫着）；缩进参考线是 tree.indentGuidesStroke
 // （选中行的上一级那条 #A9A9A9，别的 40%），压在选中的灰底上只会更深，不会把底切出一条条浅色的缝。
-func TestVSTreeHoverGuides(t *testing.T) {
+func TestTreeHoverGuides(t *testing.T) {
 	r0 := testutil.NewRepo(t, "vsguide")
 	for _, name := range []string{"dir/a.txt", "dir/sub/deep.txt", "dir/sub/other.txt", "dir/sub/third.txt"} {
 		r0.Write(name, "x\n")
@@ -146,7 +144,6 @@ func TestVSTreeHoverGuides(t *testing.T) {
 	tt.SetScale(scale)
 	uitest.SetBottomBar(a, false)
 	uitest.SetRightBar(a, false)
-	uitest.Settings(a).Look = ""
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	a.Ed().ShowSidebar(workspace.ModeFiles)
@@ -176,7 +173,7 @@ func TestVSTreeHoverGuides(t *testing.T) {
 		d := func(a, b uint8) int { return max(int(a)-int(b), int(b)-int(a)) }
 		return d(c.R, w.R) <= tol && d(c.G, w.G) <= tol && d(c.B, w.B) <= tol
 	}
-	hov := vsSideLight.Mix(s.RGBA(0, 0, 0, 1), 0.04)
+	hov := sideLight.Mix(s.RGBA(0, 0, 0, 1), 0.04)
 	if c := px(other.X+0.5, other.Y+0.5); !near(c, hov, 3) {
 		t.Errorf("悬停块的左上角是 %v，应是满行、方的悬停色 %v", c, hov)
 	}
@@ -195,7 +192,7 @@ func TestVSTreeHoverGuides(t *testing.T) {
 	if c := px(third.X+guideX(2), tm); !near(c, guide, 6) {
 		t.Errorf("选中行上一级的参考线是 %v，应是 %v", c, guide)
 	}
-	if c := px(third.X+guideX(0), tm); !near(c, vsSideLight.Mix(guide, 0.4), 6) {
+	if c := px(third.X+guideX(0), tm); !near(c, sideLight.Mix(guide, 0.4), 6) {
 		t.Errorf("别的参考线是 %v，应是 %v 的 40%%", c, guide)
 	}
 }

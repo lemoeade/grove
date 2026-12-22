@@ -64,7 +64,7 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 				sz := size.Get()
 				return style.Of(style.MaxWidth(max(sz.Width-32, 200)), style.MaxHeight(max(sz.Height*0.8-32, 120)))
 			})).Label(o.Title)
-		observe(frostFill(panel, dialogBg(t))) // 磨砂的（frost.go）
+		observe(frostFill(panel, overlayBg(t))) // 磨砂的（frost.go）
 		if o.Enter != nil {
 			enter := act(o.Enter)
 			panel.OverlayShortcut(0, wui.KeyEnter, func() {

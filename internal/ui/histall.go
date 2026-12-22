@@ -101,7 +101,7 @@ func allHead(title string) {
 	t := theme()
 	if title != i18n.T("未提交的改动") {
 		wui.Box().Style(style.Height(9), style.Background(t.Background)).Draw(func(p *wui.Painter, rc wui.Rect) {
-			p.Fill(wui.Rect{X: rc.X + 8, Y: rc.Y + 4, W: rc.W - 16, H: 1}, cardLine(t), 0)
+			p.Fill(wui.Rect{X: rc.X + 8, Y: rc.Y + 4, W: rc.W - 16, H: 1}, lineColor(t), 0)
 		})
 		return
 	}
@@ -113,7 +113,7 @@ func allHead(title string) {
 // repoRow 是有改动的一个仓库：名字、改动数。
 func (p *histPage) repoRow(k histKey, on func() bool) {
 	r := k.repo
-	el := wui.Row().Style(style.Height(histRowH()), style.PaddingRight(8), style.PaddingLeft(allLeft), style.Gap(6), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
+	el := wui.Row().Style(style.Height(histRowH), style.PaddingRight(8), style.PaddingLeft(allLeft), style.Gap(6), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
 	ctxMenu(el, func(mn menu) {
 		p.menus.repoMenu(mn, r, false)
 	})

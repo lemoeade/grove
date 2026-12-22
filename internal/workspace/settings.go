@@ -16,11 +16,8 @@ import (
 type Settings struct {
 	// 外观
 	Theme          string `json:"theme,omitempty"`          // "" 跟随系统、"light"、"dark"
-	Look           string `json:"look,omitempty"`           // 风格："" VS Code（不透明的平面：侧栏、标题栏 #F5F5F7，编辑器白底，VS Code 的代码配色）、"grove" Grove（柔和底上的圆角卡片）
-	Backdrop       string `json:"backdrop,omitempty"`       // 窗口底："" 柔和（纯色底上几团淡淡的颜色）、"flat" 纯色、"vibrancy" 通透（透出桌面的系统材质）
-	Material       string `json:"material,omitempty"`       // 通透时用的系统材质："" 侧栏，或 Materials 里别的（mygo.Vibrancy 的值）
 	Accent         string `json:"accent,omitempty"`         // 强调色："" 是默认的那个（DefaultAccent），或 Accents 里别的
-	SolidSelection bool   `json:"solidSelection,omitempty"` // 列表的选中行用强调色的实心块；默认（关着）是淡底：强调色淡淡的一层、左边一道竖条
+	SolidSelection bool   `json:"solidSelection,omitempty"` // 列表的选中行用强调色的实心块；默认（关着）是淡底：中性的灰、左边一道竖条
 	Zoom           int    `json:"zoom,omitempty"`           // 界面缩放，百分数（⌘= / ⌘- / ⌘0，所有窗口一起）；0 为 100
 	Frost          int    `json:"frostOpacity,omitempty"`   // 浮层（菜单、命令面板、对话框、悬停提示）磨砂时底色盖多少，百分数 50–100（100 不透）；0 为 DefaultFrost
 	// 默认开，存反面
@@ -268,9 +265,6 @@ func (s *Settings) WebKindFor(host string) string {
 // 设置里各项可选的值（第一个是默认，存成 ""）。
 var (
 	Themes      = []string{"", "light", "dark"}
-	Looks       = []string{"", "grove"}
-	Backdrops   = []string{"", "flat", "vibrancy"}                         // 以前的 "opaque" 键不认了（读进来忽略），开没开通透的都成柔和
-	Materials   = []string{"", "under-window", "popover", "menu", "glass"} // "" 是 sidebar；hud、glass-clear 去掉了（HUD 把侧栏的字洗淡），存过的读回来是空
 	Accents     = accents()
 	Indents     = []string{"", "tab", "2", "4", "8"}
 	Wraps       = []string{"", "all", "off"}

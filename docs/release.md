@@ -35,7 +35,7 @@ To release a new version:
 3. `GOTOOLCHAIN=auto go vet ./... && GOTOOLCHAIN=auto go test -count=1 ./... && GOTOOLCHAIN=auto go test -race -timeout 30m ./...`
    (`-race` takes 10–15 minutes, nearly all of it `internal/ui`, which is past go test's default 10-minute timeout)
 4. Build as described below, and manually check in a real window what screenshots can't verify (menus, dialogs,
-   vibrancy, drag and drop, terminal).
+   drag and drop, terminal).
 5. Memory gate: measure that build idle and with everything open, then check both runs (details under "Memory gate"
    in [testing.md](testing.md)); release only when `gate` exits 0:
 

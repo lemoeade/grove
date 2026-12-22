@@ -115,7 +115,7 @@ func (p histPage) localPathView(abs string) {
 func (p histPage) localList(abs string, es *wui.Memo[[]lhist.Entry]) {
 	key := func(e lhist.Entry) int64 { return e.T }
 	open := func(e lhist.Entry, pin bool) { p.hist.OpenLocalCompare(abs, e, pin) }
-	lk := newListLook(p.win.Settings(), 0)
+	lk := newListLook(p.win.Settings())
 	row := func(e lhist.Entry, r wui.ListRow) {
 		on := lk.on(r)
 		localName(r, e)

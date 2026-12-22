@@ -156,7 +156,7 @@ func lineCounts(ch git.Change, on func() bool, weight s.Weight) {
 
 // commitFileLabel 是提交里的一个文件：changeLabel，右边是行数和状态字母。
 func commitFileLabel(set *workspace.Settings, ch git.Change, on func() bool) {
-	changeLabel(set, ch, on, sideFont())
+	changeLabel(set, ch, on, bodyFont)
 	lineCounts(ch, on, 600)
 	codeLetter(ch.Code, on)
 }

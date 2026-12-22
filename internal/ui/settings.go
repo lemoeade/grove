@@ -188,11 +188,11 @@ func (sf *settingsForm) nav(set *workspace.Settings, more func(menu)) {
 	})
 }
 
-// settingsNavRow 是设置侧栏的一行：图标和分组名，选中的照“选中行用淡底”画（淡底是强调色淡淡的一层，solid 是强调色的块），
+// settingsNavRow 是设置侧栏的一行：图标和分组名，选中的照“选中行用淡底”画（淡底是中性的灰，solid 是强调色的块），
 // 悬停一层淡灰。是按钮（Tab 能按到，读屏念名字）。
 func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn func()) {
 	t := theme()
-	f := softFills(t)
+	f := rowFills(t)
 	on := wui.NewMemo(sel)
 	b := wui.ButtonBase().Label(name).Style(s.Height(settingsNavRowH), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Start), s.Radius(ctlRadius),
 		s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
@@ -202,7 +202,7 @@ func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn fu
 			case solid:
 				return s.Of(s.TextColor(t.AccentText), s.Background(t.Accent))
 			}
-			return s.Of(s.TextColor(t.Text), s.Background(f.active))
+			return s.Of(s.TextColor(t.Text), s.Background(f.selected))
 		}))
 	b.OnClick(fn).Children(func() {
 		wui.Icon(ic).Style(s.FontSize(iconRow), s.TextColor(func() s.Color {
@@ -211,10 +211,8 @@ func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn fu
 				return t.TextMuted
 			case solid:
 				return t.AccentText
-			case vscode():
-				return t.Text
 			}
-			return accentTint(t)
+			return t.Text
 		}))
 		wui.Text(name).Style(s.FontSize(bodyFont), s.SingleLine(true), s.MinWidth(0), s.Dynamic(func() s.Attr {
 			if on.Get() {
@@ -299,7 +297,6 @@ func (r settingRow) matches(q string) (hit, label bool) {
 }
 
 // cards 画一组（after：格式化页底下那段说明后面的检查那组，afterFoot）：一块一块圆角底，块里一行一项、细线隔开。
-// “材质”收在“窗口底”下面，选了通透才出来、往里缩一点（settingRow.When）。
 func (sf *settingsForm) cards(rows []settingRow, page int, after bool) {
 	var groups [][]settingRow
 	var titles []string
@@ -315,17 +312,10 @@ func (sf *settingsForm) cards(rows []settingRow, page int, after bool) {
 	for g, rs := range groups {
 		settingsCard(titles[g], func() {
 			for i, r := range rs {
-				if i > 0 && r.When == nil {
+				if i > 0 {
 					settingsSep()
 				}
-				if r.When == nil {
-					r.Draw(sf.field(r, false))
-					continue
-				}
-				when(r.When, func() {
-					settingsSep()
-					wui.Column().Style(s.Padding(0, 0, 0, 18)).Children(func() { r.Draw(sf.field(r, false)) })
-				})
+				r.Draw(sf.field(r, false))
 			}
 		})
 	}

@@ -19,7 +19,7 @@ import (
 //	     ┆ [底栏（终端 / 输出）]          ┆
 //	状态栏
 //
-// [ ] 是卡片，┆ 是露出材质的缝（拖着改大小）。
+// [ ] 是主区和两块面板，┆ 是拖着改大小的地方。
 func View(a *app.App) func() {
 	return func() {
 		size := wui.Current().Size()
@@ -43,7 +43,8 @@ func View(a *app.App) func() {
 				h.pulse.Beat()
 			})
 			setupWindow(a.W.Settings, a.Prefs().ZoomFactor)
-			windowFloor(a.W.Settings)
+			c := wui.Current() // 窗口底：标题栏、侧栏、状态栏直接画在上面
+			wui.Watch(c.Theme, func(t, _ *wui.Theme) { c.Root().Style(s.Background(sideBg(t))) })
 			wui.DynamicOn(read(func() rootKey { return rootKeyOf(a.W.Settings(), a.Ws) }).Get, func(rootKey) { root(a) })
 			sayViewport()
 			onBeat(func() {
@@ -70,18 +71,16 @@ func rootKeyOf(set *workspace.Settings, wsp *app.Workspace) rootKey {
 
 // lookKey 是外观和语言：设置、关于窗口只跟这些重建。
 type lookKey struct {
-	theme    *wui.Theme
-	lang     string
-	mono     string
-	backdrop string
-	solid    bool
-	frost    int
-	vibrant  bool
+	theme *wui.Theme
+	lang  string
+	mono  string
+	solid bool
+	frost int
 }
 
 func lookKeyOf(set *workspace.Settings) lookKey {
 	c := wui.Current()
-	return lookKey{theme: c.Theme(), lang: i18n.Lang(), mono: fonts.Mono(), backdrop: set.Backdrop, solid: set.SolidSelection, frost: set.FrostPercent(), vibrant: c.Vibrancy().Get()}
+	return lookKey{theme: c.Theme(), lang: i18n.Lang(), mono: fonts.Mono(), solid: set.SolidSelection, frost: set.FrostPercent()}
 }
 
 // setupWindow 是三种窗口（工作台、设置、关于）的内容共有的：主题、缩放、菜单画在窗口里、提示框的样子。
@@ -94,29 +93,6 @@ func setupWindow(settings func() *workspace.Settings, zoom func() float32) {
 	wui.Watch(read(zoom).Get, func(z, _ float32) { c.SetZoom(z) }) // 界面缩放（⌘= ⌘- ⌘0）：按窗口的，每个窗口自己设
 	observe(c.Root())
 	wui.Watch(c.Theme, func(t, _ *wui.Theme) { c.SetTooltipStyle(tipStyle(t)) })
-}
-
-// windowFloor 是工作台的窗口底：标题栏、侧栏、状态栏直接画在上面，编辑器组、底栏、右栏是放在上面的卡片。默认是柔和底
-// （底色上几团淡淡的颜色），可以是纯色，或者通透（整个窗口是一块材质，Vibrancy；系统不给材质时是纯色）。
-func windowFloor(settings func() *workspace.Settings) {
-	c := wui.Current()
-	wui.Watch(read(func() lookKey { return lookKeyOf(settings()) }).Get, func(lookKey, lookKey) {
-		t := theme()
-		c.Root().Style(s.Background(rootBg(t)))
-		if softBackdrop(settings()) {
-			c.Root().Draw(func(p *wui.Painter, r wui.Rect) { paintBackdrop(p, r, t) })
-		} else {
-			c.Root().Draw(nil)
-		}
-	})
-}
-
-// rootBg 是窗口根的底色：通透时透明，不然是 windowBg。
-func rootBg(t *wui.Theme) s.Color {
-	if wui.Untrack(wui.Current().Vibrancy().Get) {
-		return s.Transparent
-	}
-	return windowBg(t)
 }
 
 func root(a *app.App) {
@@ -133,10 +109,7 @@ func root(a *app.App) {
 		repos: a.Repos(), search: a.Search(), space: a.Space(), term: a.Term(), tree: a.Tree(), focus: a.Win(), wt: a.Wt()}
 	wui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).OnKey(altKeys).Children(func() {
 		titleBar(a, mn)
-		mid := wui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch))
-		if vscode() { // VS Code：标题栏底下一道线（编辑器组贴着它，自己的上边线和它重合）
-			mid.Draw(drawVSTopLine)
-		}
+		mid := wui.Row().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Draw(drawTopLine) // 标题栏底下一道线（编辑器组贴着它，自己的上边线和它重合）
 		mid.Children(func() {
 			when(func() bool { return a.W.Lay.Sidebar }, func() {
 				sidebar(a, mn)
@@ -188,10 +161,9 @@ func panelSize(a panelSizeActs, p app.Panel, def float32) *wui.Memo[float32] {
 	return read(func() float32 { return *a.PanelSize(p, def) })
 }
 
-// center 是侧栏右边的卡片：编辑器组和它下面的底栏，最右是右栏；卡片之间、卡片和窗口边之间是 6 pt 的缝，
-// 侧栏和卡片之间的缝是 root 里那个拖条；卡片底下的缝算在状态栏里（statusBar），底栏文字在卡片底边和窗口底边中间。
+// center 是侧栏右边那些：编辑器组和它下面的底栏，最右是右栏，它们之间是拖条（侧栏和主区之间的在 root 里）；
+// 贴着标题栏、状态栏和窗口右边，不留缝。
 func center(a *app.App, mn *ctxMenus) {
-	gap := lookSize(cardGap, 0) // VS Code 风格：卡片贴着标题栏、窗口右边，不留缝
 	lay := a.W.Layout
 	right := func() bool { return a.W.Shared.Settings.TermDock == "right" }
 	maxed := a.Win().BottomMaxed // 底栏最大化：不画主区和它旁边的拖条，底栏占掉那块地方
@@ -200,15 +172,10 @@ func center(a *app.App, mn *ctxMenus) {
 	size := wui.Current().Size()
 	zen := read(func() bool { return a.Ws.Zen.On && size.Get().Width >= app.ZenWidth+2*app.ZenMargin })
 	row := wui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Stretch), look(func() s.Attr {
-		left := float32(0)
-		if !lay().Sidebar {
-			left = gap
-		}
-		pad := s.Padding(gap, gap, 0, left)
 		if zen.Get() {
-			return s.Of(pad, s.Justify(s.Center))
+			return s.Justify(s.Center)
 		}
-		return pad
+		return s.Attr{}
 	}))
 	row.Children(func() {
 		when(func() bool { return a.Ws.Zen.On && !lay().Sidebar && !lay().RightBar && !lay().BottomBar }, func() {

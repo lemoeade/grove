@@ -98,7 +98,7 @@ func problemRows(set *workspace.Settings, ws *wsView, sel func() *int, actProbs 
 	}, slices.Equal)
 	cur := wui.NewSignal(probKey{})
 	t := theme()
-	lk := newListLook(set, 0)
+	lk := newListLook(set)
 	list := wui.List(rows, probRow.key, func(it probRow, r wui.ListRow) {
 		q := it.q
 		on := lk.on(r)

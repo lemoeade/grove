@@ -59,38 +59,27 @@ func TestAmberOnlyAlerts(t *testing.T) {
 	}
 }
 
-// 当字用的颜色在它会落到的底上都有 4.5:1，选中行的灰底也算；两种风格、浅色深色都看。
+// 当字用的颜色在它会落到的底上都有 4.5:1，选中行的灰底也算；浅色深色都看。
 func TestToneContrast(t *testing.T) {
-	defer vsLook.Store(vsLook.Load())
 	white := style.Hex("#ffffff")
-	for _, vs := range []bool{true, false} {
-		vsLook.Store(vs)
-		for _, th := range []*wui.Theme{wui.LightTheme(), wui.DarkTheme()} {
-			applyAccent(uitest.Settings(app.Blank()), th)
-			f := softFills(th)
-			side, card := windowBg(th), cardBg(th)
-			inks := map[string]style.Color{"新增": th.Success, "删除": th.Danger, "改过": modifiedColor(th), "强调色": accentInk(th)}
-			if vs { // Grove 风格的正文色、次级色是 mygo 的
-				inks["正文"], inks["次级"] = th.Text, th.TextMuted
-			}
-			backs := map[string]style.Color{"侧栏": side, "编辑器": card, "悬停": f.hover.Over(side), "非活动选中": f.inactive.Over(side)}
-			if vs {
-				backs["活动选中"] = f.active.Over(side)
-			}
-			for ink, c := range inks {
-				for back, bg := range backs {
-					if r := contrast(c, bg); r < 4.5 {
-						t.Errorf("VS Code 风格 %v 深色 %v：%s的字在%s的底上只有 %.2f:1", vs, th.Dark, ink, back, r)
-					}
+	for _, th := range []*wui.Theme{wui.LightTheme(), wui.DarkTheme()} {
+		applyAccent(uitest.Settings(app.Blank()), th)
+		f := rowFills(th)
+		side := sideBg(th)
+		backs := map[string]style.Color{"侧栏": side, "编辑器": editorBg(th), "悬停": f.hover.Over(side), "选中": f.selected.Over(side)}
+		for ink, c := range map[string]style.Color{"正文": th.Text, "次级": th.TextMuted, "新增": th.Success, "删除": th.Danger, "改过": modifiedColor(th), "强调色": accentInk(th)} {
+			for back, bg := range backs {
+				if r := contrast(c, bg); r < 4.5 {
+					t.Errorf("深色 %v：%s的字在%s的底上只有 %.2f:1", th.Dark, ink, back, r)
 				}
 			}
-			for name, r := range map[string]float64{
-				"要处理的实心块": contrast(alertInk, alertFill(th)), "要处理的横条": contrast(th.Text, alertTint(th)), "危险按钮": contrast(white, dangerFill(th)),
-				"占位的": contrast(placeholderInk(th), style.Hex(map[bool]string{false: "#ffffff", true: "#1b1c1e"}[th.Dark])),
-			} {
-				if r < 4.5 {
-					t.Errorf("VS Code 风格 %v 深色 %v：%s的字只有 %.2f:1", vs, th.Dark, name, r)
-				}
+		}
+		for name, r := range map[string]float64{
+			"要处理的实心块": contrast(alertInk, alertFill(th)), "要处理的横条": contrast(th.Text, alertTint(th)), "危险按钮": contrast(white, dangerFill(th)),
+			"占位的": contrast(placeholderInk(th), th.Surface),
+		} {
+			if r < 4.5 {
+				t.Errorf("深色 %v：%s的字只有 %.2f:1", th.Dark, name, r)
 			}
 		}
 	}
@@ -107,38 +96,35 @@ func TestRepoRowsNoColor(t *testing.T) {
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
 	wait("三个仓库的状态", uitest.AllLoaded(a))
-	for _, look := range []string{"", "grove"} {
-		uitest.Settings(a).Look, uitest.Settings(a).Backdrop = look, "flat"
-		for _, mode := range []string{workspace.ModeFiles, workspace.ModeGit} {
-			a.Ed().ShowSidebar(mode)
-			if mode == workspace.ModeGit { // 收起来，段头上才写改动数
-				for _, r := range uitest.Repos(a) {
-					if a.Git().GitOpen(r) {
-						a.Git().ToggleGitRepo(r)
+	for _, mode := range []string{workspace.ModeFiles, workspace.ModeGit} {
+		a.Ed().ShowSidebar(mode)
+		if mode == workspace.ModeGit { // 收起来，段头上才写改动数
+			for _, r := range uitest.Repos(a) {
+				if a.Git().GitOpen(r) {
+					a.Git().ToggleGitRepo(r)
+				}
+			}
+		}
+		tt.Move(1000, 400)
+		tt.Frame()
+		tt.Frame()
+		img := tt.Image()
+		for _, name := range []string{"alpha", "beta", "gamma"} {
+			row, ok := tt.Find(name + "（仓库）")
+			if !ok {
+				t.Fatalf("%s：找不到 %s：%q", mode, name, tt.Texts())
+			}
+			n := 0
+			for y := int(row.Y * scale); y < int((row.Y+row.H)*scale); y++ {
+				for x := int(row.X * scale); x < int((row.X+row.W)*scale); x++ {
+					c := img.RGBAAt(x, y)
+					if max(c.R, c.G, c.B)-min(c.R, c.G, c.B) > 24 {
+						n++
 					}
 				}
 			}
-			tt.Move(1000, 400)
-			tt.Frame()
-			tt.Frame()
-			img := tt.Image()
-			for _, name := range []string{"alpha", "beta", "gamma"} {
-				row, ok := tt.Find(name + "（仓库）")
-				if !ok {
-					t.Fatalf("%s：找不到 %s：%q", mode, name, tt.Texts())
-				}
-				n := 0
-				for y := int(row.Y * scale); y < int((row.Y+row.H)*scale); y++ {
-					for x := int(row.X * scale); x < int((row.X+row.W)*scale); x++ {
-						c := img.RGBAAt(x, y)
-						if max(c.R, c.G, c.B)-min(c.R, c.G, c.B) > 24 {
-							n++
-						}
-					}
-				}
-				if n > 0 {
-					t.Errorf("风格 %q 的 %s：%s 那一行有 %d 个带颜色的像素", look, mode, name, n)
-				}
+			if n > 0 {
+				t.Errorf("%s：%s 那一行有 %d 个带颜色的像素", mode, name, n)
 			}
 		}
 	}

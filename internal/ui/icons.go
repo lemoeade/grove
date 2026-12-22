@@ -34,7 +34,7 @@ var (
 	iconHome     = icon("house")
 	iconMerge    = icon("git-merge")
 	iconCheck    = icon("check-circle")
-	iconTick     = icon("check") // VS Code 风格提交按钮上的 ✓
+	iconTick     = icon("check") // 提交按钮上的 ✓
 	iconLayers   = icon("stack")
 	iconSparkle  = icon("sparkle")
 	iconCloud    = icon("cloud")
@@ -73,7 +73,6 @@ var (
 	iconClock     = icon("clock")
 	iconUndo      = icon("arrow-u-up-left")
 	iconTrash     = icon("trash")
-	iconSend      = icon("paper-plane-tilt") // 提交按钮：只放图标，字在 Label 和悬停提示里
 )
 
 // 文件和编辑器面板用的图标。

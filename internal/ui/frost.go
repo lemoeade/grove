@@ -52,22 +52,3 @@ func frostFill(el wui.Element, bg s.Color) wui.Element {
 	}
 	return el.Material(frostMaterial{bg.Alpha(frostAlpha())})
 }
-
-// VS Code 2026 主题里浮层的底：menu.background（菜单）、quickInput.background（命令面板）、editorWidget / editorHoverWidget /
-// editorSuggestWidget.background（对话框、悬停提示、补全）都是 #FAFAFD，深色 #202122。Grove 风格还是原来的底色。
-func vsOverlayBg(t *wui.Theme) s.Color { return pick(t, s.Hex("#fafafd"), s.Hex("#202122")) }
-
-// dialogBg、widgetBg 是对话框（和命令面板）、编辑器里浮层（悬停提示、补全）不磨砂时的底色。
-func dialogBg(t *wui.Theme) s.Color {
-	if vscode() {
-		return vsOverlayBg(t)
-	}
-	return t.Background
-}
-
-func widgetBg(t *wui.Theme) s.Color {
-	if vscode() {
-		return vsOverlayBg(t)
-	}
-	return raisedBg(t)
-}

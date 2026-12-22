@@ -42,7 +42,7 @@ func graphWidth(lanes int) float32 {
 }
 
 // graphNodeY 是节点圆心离行顶：一个提交一行（histRowH）的正中，展开成卡片的行也照它。
-func graphNodeY() float32 { return histRowH() / 2 }
+func graphNodeY() float32 { return histRowH / 2 }
 
 // graphX 是泳道 lane 的中线离图格左边多远。
 func graphX(lane int) float32 {

@@ -12,7 +12,7 @@ import (
 // sayViewport 放窗口底下弹的提示（app/feedback.go 的 Say、SayNot、SayFailed）：底部居中，让出状态栏；一条的样子是 sayBox。
 func sayViewport() {
 	wui.ToastViewportBase(func(v wui.Element) {
-		v.Style(s.AlignSelf(s.Center), s.Margin(s.AutoMargin, 16, statusHeight+cardGap+8, 16), s.Gap(8), s.Align(s.Center))
+		v.Style(s.AlignSelf(s.Center), s.Margin(s.AutoMargin, 16, statusHeight+8, 16), s.Gap(8), s.Align(s.Center))
 	}, sayBox)
 }
 
@@ -39,20 +39,13 @@ func showSaying(h *winHook, n app.Saying) {
 func sayBox(t wui.ToastParts) {
 	th := theme()
 	fg := th.InverseText
-	if !fg.IsSet() {
-		fg = th.Background
-	}
 	t.Root.Style(tipStyle(th), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(7, 12), s.Radius(cardRadius), s.MaxWidth(480),
 		s.FontSize(bodyFont), shadowFloat())
 	switch t.Type {
 	case sayNot:
 		wui.Icon(iconInfo).Style(s.FontSize(iconRow), s.TextColor(fg.Alpha(0.65)), s.Shrink(0))
 	case sayFailed:
-		c := th.Danger
-		if !vscode() { // 反色的底上主题的红太暗
-			c = c.Mix(fg, 0.35)
-		}
-		wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(c), s.Shrink(0))
+		wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(th.Danger), s.Shrink(0))
 	}
 	wui.Text(t.Title).Style(s.MinWidth(0), s.Shrink(1))
 	if t.Action != "" {

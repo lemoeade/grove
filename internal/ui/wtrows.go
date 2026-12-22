@@ -174,7 +174,7 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 	if dirty {
 		tip += "\n" + i18n.T("有没提交的改动")
 	}
-	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 8, 0, 34), s.Gap(8), s.Align(s.Center)).Tooltip(tip).Children(func() { // 34 + 点 6 + 间隔 8 = 48
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, 34), s.Gap(8), s.Align(s.Center)).Tooltip(tip).Children(func() { // 34 + 点 6 + 间隔 8 = 48
 		dot := wui.Box().Style(s.Width(6), s.Height(6), s.Radius(pillRadius), s.NoShrink(true))
 		if dirty {
 			t := theme()
@@ -192,7 +192,7 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 // wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名、状态（空闲是“做完了”），加多久以前；点它跳到那个终端。
 func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 	t := theme()
-	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH()), s.Padding(0, 8, 0, 48), s.Gap(6)).
+	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH), s.Padding(0, 8, 0, 48), s.Gap(6)).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端")).OnClick(func() {
 		if ag := p.git.WtAgent(r, w); ag.Pane != nil {
 			p.term.GoToPane(ag.Repo, ag.Tab, ag.Pane)
@@ -204,7 +204,7 @@ func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 				return ag.Pane.AgentJob()
 			}
 			return ""
-		})).Style(s.FontSize(sideFont()), oneLine(), s.Shrink(1))
+		})).Style(s.FontSize(bodyFont), oneLine(), s.Shrink(1))
 		remake(func() app.AgentKind { return p.git.WtAgent(r, w).State }, func(k app.AgentKind) {
 			if k == app.AgentIdle {
 				stateWord(i18n.T("做完了"), nil)

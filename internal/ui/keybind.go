@@ -130,7 +130,7 @@ func (k keysPane) menu(m menu) {
 
 // table 是所有命令的表。
 func (k keysPane) table(items *wui.Memo[[]keyItem]) {
-	lk := newListLook(k.set, 0)
+	lk := newListLook(k.set)
 	list := wui.List(items, keyItem.key, func(it keyItem, r wui.ListRow) {
 		if it.id == "" {
 			keyHeader(it)

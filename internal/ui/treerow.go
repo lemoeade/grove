@@ -49,7 +49,7 @@ func (t *fileTree) row(it treeItem, r wui.ListRow) {
 		return
 	case tr.Note != "":
 		t.lk.row(r, func() {
-			wui.Row().Style(style.MinHeight(treeRowH()), style.Padding(3, 8, 3, 30), style.Align(style.Center)).Children(func() {
+			wui.Row().Style(style.MinHeight(treeRowH), style.Padding(3, 8, 3, 30), style.Align(style.Center)).Children(func() {
 				wui.Text(tr.Note).Style(style.FontSize(noteFont), mutedText(on), oneLine())
 			})
 		})
@@ -82,7 +82,7 @@ func (t *fileTree) row(it treeItem, r wui.ListRow) {
 						t.repoLine(v.TreeRow, v.filtering, on)
 						return
 					}
-					line := wui.Row().Style(style.MinHeight(treeRowH()), style.Padding(3, 8, 3, rowIndent(v)), style.Gap(treeGap), style.Align(style.Center))
+					line := wui.Row().Style(style.MinHeight(treeRowH), style.Padding(3, 8, 3, rowIndent(v)), style.Gap(treeGap), style.Align(style.Center))
 					t.drawGuides(line, v.TreeRow)
 					line.Children(func() {
 						if v.Dir {
@@ -132,8 +132,7 @@ func (t *fileTree) clicks(el wui.Element, k app.FileKey, now func() app.TreeRow)
 	})
 }
 
-// drawGuides 在 el（tr 那一行）上画它上面各级的竖线：1 px 描边色，选中行的上一级那条用淡字色。
-// VS Code 风格照它的 tree.indentGuidesStroke（#A9A9A9，深色 #585858）：选中行的上一级那条是它，别的是它的 40%
+// drawGuides 在 el（tr 那一行）上画它上面各级的竖线，1 px，照 VS Code 的 tree.indentGuidesStroke（guideColor）：选中行的上一级那条是它，别的是它的 40%
 // （tree.inactiveIndentGuidesStroke）。半透明的线压在选中、悬停的灰底上是深一点，不会像不透的浅色线那样把底切成一条一条的。
 func (t *fileTree) drawGuides(el wui.Element, tr app.TreeRow) {
 	type look struct {
@@ -146,12 +145,8 @@ func (t *fileTree) drawGuides(el wui.Element, tr app.TreeRow) {
 		if !v.on {
 			return
 		}
-		th := p.Theme()
-		line, lit := th.Border, th.TextMuted
-		if vscode() {
-			lit = vsGuide(th)
-			line = lit.Alpha(0.4)
-		}
+		lit := guideColor(p.Theme())
+		line := lit.Alpha(0.4)
 		for k := range tr.Depth {
 			col := line
 			if k == v.lit {
@@ -176,7 +171,7 @@ func (t *fileTree) dirLine(v *treeRowVM, on func() bool, segMenu func(menu, file
 	if len(v.Chain) > 0 {
 		chainName(v.Row, mutedText(on), col, segMenu)
 	} else {
-		name = wui.Text(v.Name).Style(style.FontSize(sideFont()), oneLine(), col)
+		name = wui.Text(v.Name).Style(style.FontSize(bodyFont), oneLine(), col)
 	}
 	if v.Mark {
 		wui.Box().Style(style.Width(6), style.Height(6), style.Radius(pillRadius), style.Background(codeColor(theme(), 'M')), style.NoShrink(true)).Tooltip(i18n.T("里面有未提交的改动"))
@@ -207,11 +202,11 @@ func (t *fileTree) fileLine(v *treeRowVM, on func() bool) (name wui.Element) {
 	}
 	// 筛选的行：名字和后面淡字的目录里命中的字加底色（和快速打开一样）
 	if v.filtering && v.Hits != nil {
-		name = hitText(v.Name, v.Hits, len(v.Path)-len(v.Name), on)
+		name = hitText(v.Name, v.Hits, len(v.Path)-len(v.Name))
 	} else {
 		name = wui.Text(v.Name)
 	}
-	name.Style(style.FontSize(sideFont()), oneLine(), style.Shrink(1))
+	name.Style(style.FontSize(bodyFont), oneLine(), style.Shrink(1))
 	if dim {
 		name.Style(mutedText(on))
 	} else if v.Code != 0 && !v.plain {
@@ -221,7 +216,7 @@ func (t *fileTree) fileLine(v *treeRowVM, on func() bool) (name wui.Element) {
 		linkMark(v.link, on)
 	}
 	if dir := files.DirOf(v.Path); v.filtering && dir != "" {
-		hitText(dir, v.Hits, 0, on).Style(style.FontSize(noteFont), mutedText(on), oneLine(), style.Shrink(2))
+		hitText(dir, v.Hits, 0).Style(style.FontSize(noteFont), mutedText(on), oneLine(), style.Shrink(2))
 	}
 	if v.Sub != 0 || v.Code != 0 {
 		wui.Spacer()
@@ -251,11 +246,11 @@ func chainName(row files.Row, muted, col style.Attr, segMenu func(menu, files.Ro
 	wui.Row().Style(style.Align(style.Center), style.Gap(3), style.MinWidth(0), style.Shrink(1)).Children(func() {
 		for i, p := range row.Chain {
 			if i > 0 {
-				wui.Text("/").Style(style.FontSize(sideFont()), muted, style.SingleLine(true), style.NoShrink(true))
+				wui.Text("/").Style(style.FontSize(bodyFont), muted, style.SingleLine(true), style.NoShrink(true))
 			}
 			seg := row
 			seg.Path, seg.Name, seg.Chain = p, files.BaseName(p), nil
-			name := wui.Text(seg.Name).Style(style.FontSize(sideFont()), oneLine(), style.Shrink(1))
+			name := wui.Text(seg.Name).Style(style.FontSize(bodyFont), oneLine(), style.Shrink(1))
 			ctxMenu(name, func(m menu) { segMenu(m, seg) })
 			if i == len(row.Chain)-1 {
 				name.Style(col)
@@ -287,7 +282,7 @@ func statusName(code byte, on func() bool) style.Attr {
 
 // rowTip 是一行的悬停提示。name 是画着的名字。
 func (t *fileTree) rowTip(v *treeRowVM, name wui.Element) treeTipText {
-	tip := treeTipText{name: cutName(name, v.Name, sideFont())}
+	tip := treeTipText{name: cutName(name, v.Name, bodyFont)}
 	switch {
 	case v.Root:
 		tip.text = t.tree.RepoTip(v.Repo)
@@ -331,7 +326,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			return v
 		}, func(v lineVM) {
 			th := theme()
-			name := wui.Text(v.name).Style(style.FontSize(sideFont()), style.FontWeight(600), oneLine(), style.Shrink(1))
+			name := wui.Text(v.name).Style(style.FontSize(bodyFont), style.FontWeight(600), oneLine(), style.Shrink(1))
 			if !v.cur {
 				name.Style(onAccentText(on, th.Text.Alpha(0.85)))
 			}
@@ -387,7 +382,7 @@ func (t *fileTree) editRow(depth int, on func() bool) {
 				}
 			})
 			in := rowField(bound(e.Input, t.tree.EditChanged)).Placeholder(e.Placeholder())
-			in.Label(e.Label()).AutoFocus().Style(style.FontSize(sideFont()), style.TextColor(th.Text), style.Grow(1), style.MinWidth(0), style.Dynamic(func() style.Attr {
+			in.Label(e.Label()).AutoFocus().Style(style.FontSize(bodyFont), style.TextColor(th.Text), style.Grow(1), style.MinWidth(0), style.Dynamic(func() style.Attr {
 				if failed.Get() != "" {
 					return style.BorderColor(th.Danger)
 				}

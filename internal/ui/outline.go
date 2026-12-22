@@ -127,7 +127,7 @@ func outlineView(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod) {
 	tree := func() *outline.Tree { return now.Get().tree }
 	wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 		wui.Row().Style(s.Padding(0, 8, 2, 14), s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.MinHeight(24)).Children(func() {
-			wui.Text(i18n.T("大纲")).Style(s.FontSize(sideTitle()), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			wui.Text(i18n.T("大纲")).Style(s.FontSize(capFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 			wui.Text(func() string { return now.Get().title }).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted.Alpha(0.8)), oneLine(), s.Grow(1))
 			wui.Show(func() bool { t := tree(); return t != nil && len(t.Kids) > 0 }, func() {
 				iconButton(iconExpandAll, i18n.T("展开所有符号"), func() {
@@ -195,7 +195,7 @@ func outlineTree(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod, d 
 			}
 		}
 	}
-	lk := newListLook(set, sideRowRadius())
+	lk := newListLook(set)
 	list := wui.Tree(func() []string { return get().Roots }, func(k string) string { return k }, func(k string) []string { return get().Kids[k] }, func(k string, r wui.TreeRow) {
 		r.Element().Style(s.Cursor(s.CursorPointer)).OnClick(func() { jump(k, true) })
 		lk.row(r.ListRow, func() {
@@ -206,7 +206,7 @@ func outlineTree(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod, d 
 			}), lk.on(r.ListRow))
 		})
 	}).Expanded(st.open).Select(st.sel).RowLabel(func(k string) string { return symbolLabel(&cur.Flat[cur.ByKey[k]]) }).OnActivate(func(k string) { jump(k, true) })
-	lookList(lk, list.ListElement, true).Style(s.Grow(1), s.MinHeight(0), s.PaddingX(sidePadX()), s.PaddingY(2))
+	lookList(lk, list.ListElement, true).Style(s.Grow(1), s.MinHeight(0), s.PaddingY(2))
 	wui.Show(func() bool { return get().More != "" }, func() {
 		wui.Text(func() string { return get().More }).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(4, 12), s.NoShrink(true))
 	})
@@ -250,10 +250,10 @@ type symbolVM struct {
 // outlineRow 画大纲的一行：种类的小字、名字、灰着的说明。
 func outlineRow(f *wui.Memo[symbolVM], on func() bool) {
 	t := theme()
-	glyph := func() s.Attr { return onAccentText(on, symbolColor(t, f.Get().kind, t.TextMuted)) } // 种类的小字是次级色，VS Code 风格按种类上色
+	glyph := func() s.Attr { return onAccentText(on, symbolColor(t, f.Get().kind, t.TextMuted)) } // 种类的小字按种类上色
 	wui.Row().Style(s.Gap(6), s.Align(s.Center), s.MinWidth(0), s.Grow(1)).Children(func() {
 		wui.Text(func() string { return symbolGlyph(f.Get().kind) }).Style(s.FontSize(noteFont), s.FontWeight(600), s.Dynamic(glyph), s.Width(13), s.NoShrink(true))
-		wui.Text(func() string { return f.Get().name }).Style(s.FontSize(sideFont()), onAccentText(on, t.Text), oneLine())
+		wui.Text(func() string { return f.Get().name }).Style(s.FontSize(bodyFont), onAccentText(on, t.Text), oneLine())
 		wui.Show(func() bool { return f.Get().detail != "" }, func() {
 			wui.Text(func() string { return f.Get().detail }).Style(s.FontSize(noteFont), mutedText(on), oneLine())
 		})
@@ -277,12 +277,9 @@ func symbolGlyph(k outline.Kind) string {
 	return "•"
 }
 
-// symbolColor 是种类小字的颜色。VS Code 风格照 VS Code 的符号图标（symbolIcon.*Foreground 的默认）：类橙、函数和方法紫、
-// 变量蓝，标题、类型、常量、一组是灰的（VS Code 里这几样跟着前景色，这里用次级色）；Grove 风格都是 muted。
+// symbolColor 是种类小字的颜色，照 VS Code 的符号图标（symbolIcon.*Foreground 的默认）：类橙、函数和方法紫、
+// 变量蓝，标题、类型、常量、一组是灰的（VS Code 里这几样跟着前景色，这里用次级色 muted）。
 func symbolColor(t *wui.Theme, k outline.Kind, muted s.Color) s.Color {
-	if !vscode() {
-		return muted
-	}
 	switch k {
 	case outline.Class:
 		return pick(t, s.Hex("#d67e00"), s.Hex("#ee9d28"))

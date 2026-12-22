@@ -465,46 +465,35 @@ func gedKeys(goToHunk func(d *docs.Doc, dir int), d *docs.Doc, ev ged.InputEvent
 // gedStyle 是 ged 的 Diff 按 Grove 的主题的样子。
 func gedStyle(font wui.Font, t *wui.Theme) ged.Style {
 	ct := fullCodeTheme(t)
-	ct.Background = diffBase(t)
 	diffTint(ct, t)
 	font.Size -= 0.5
-	s := gedStyleBase(t, ct, font)
-	if !vscode() {
-		return s
-	}
-	// VS Code 2026 的 Diff 颜色：改了的词 #587C0C26 / #AD070726（深色 #57AB5A4D / #F470674D），
-	// 深色改了的行也换成它的 #347D3926 / #C93C3726（浅色还是默认的 #9BB95533 / #FF000033）；对面空着的斜线 #22222233（深色 #cccccc33）
-	word := pick[float32](t, 0x26, 0x4d) / 255
-	s.AddedWord, s.DeletedWord = pick(t, style.Hex("#587c0c"), style.Hex("#57ab5a")).Alpha(word), pick(t, style.Hex("#ad0707"), style.Hex("#f47067")).Alpha(word)
-	if t.Dark {
-		s.AddedLine, s.DeletedLine = style.Hex("#347d39").Alpha(0x26/255.0), style.Hex("#c93c37").Alpha(0x26/255.0)
-	}
-	s.Filler = pick(t, style.Hex("#222222"), style.Hex("#cccccc")).Alpha(0.2)
-	s.FoldBack = vsSide(t)
-	s.PlainNumbers = true
-	s.Brackets = bracketColors(t)
-	return s
+	return gedStyleBase(t, ct, font)
 }
 
-// gedStyleBase 是 Grove 风格的 ged 样子（VS Code 风格在上面再改几种颜色）。
+// gedStyleBase 是 ged 的样子里文件编辑器和 Diff 一样的那些。Diff 的颜色照 VS Code 2026：改了的词 #587C0C26 / #AD070726
+// （深色 #57AB5A4D / #F470674D），深色改了的行是 #347D3926 / #C93C3726，浅色还是默认的 #9BB95533 / #FF000033；
+// 对面空着的斜线 #22222233（深色 #cccccc33）。
 func gedStyleBase(t *wui.Theme, ct *ged.Theme, font wui.Font) ged.Style {
+	word := pick[float32](t, 0x26, 0x4d) / 255
 	return ged.Style{
-		Code:        ct,
-		Font:        wui.Font{Family: font.Family, Size: font.Size},
-		AddedLine:   diffAddedLine,
-		DeletedLine: diffDeletedLine,
-		AddedWord:   style.Hex("#9ccc2c").Alpha(0.3),
-		DeletedWord: style.Hex("#ff0000").Alpha(0.25),
-		AddedMark:   ct.Added,
-		DeletedMark: ct.Deleted,
-		Filler:      t.TextMuted.Alpha(0.16),
-		FoldBack:    ct.Text.Alpha(0.035),
-		FoldHover:   toolFill(t, 0.08),
-		FoldText:    t.TextMuted,
-		ScopeText:   ct.Text.Alpha(0.72),
-		Divider:     t.Border,
-		Ruler:       ct.Text.Alpha(0.02),
-		UIFont:      wui.Font{Size: 11},
-		FoldLabel:   func(n int) string { return i18n.Tn("%d 行未修改", n) },
+		Code:         ct,
+		Font:         wui.Font{Family: font.Family, Size: font.Size},
+		AddedLine:    pick(t, style.RGBA(155, 185, 85, 0.2), style.Hex("#347d39").Alpha(0x26/255.0)),
+		DeletedLine:  pick(t, style.RGBA(255, 0, 0, 0.2), style.Hex("#c93c37").Alpha(0x26/255.0)),
+		AddedWord:    pick(t, style.Hex("#587c0c"), style.Hex("#57ab5a")).Alpha(word),
+		DeletedWord:  pick(t, style.Hex("#ad0707"), style.Hex("#f47067")).Alpha(word),
+		AddedMark:    ct.Added,
+		DeletedMark:  ct.Deleted,
+		Filler:       pick(t, style.Hex("#222222"), style.Hex("#cccccc")).Alpha(0.2),
+		FoldBack:     sideBg(t),
+		PlainNumbers: true,
+		Brackets:     bracketColors(t),
+		FoldHover:    toolFill(t, 0.08),
+		FoldText:     t.TextMuted,
+		ScopeText:    ct.Text.Alpha(0.72),
+		Divider:      t.Border,
+		Ruler:        ct.Text.Alpha(0.02),
+		UIFont:       wui.Font{Size: 11},
+		FoldLabel:    func(n int) string { return i18n.Tn("%d 行未修改", n) },
 	}
 }

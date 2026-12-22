@@ -134,10 +134,10 @@ func TestTreePressFeel(t *testing.T) {
 			tt.Move(x, y)
 			tt.Frame()
 			tt.Frame()
-			savePNG(t, filepath.Join(dir, "tree-hover-"+mode+".png"), material(tt.Image(), dark))
+			savePNG(t, filepath.Join(dir, "tree-hover-"+mode+".png"), tt.Image())
 			tt.Press(x, y)
 			tt.Frame()
-			savePNG(t, filepath.Join(dir, "tree-press-"+mode+".png"), material(tt.Image(), dark))
+			savePNG(t, filepath.Join(dir, "tree-press-"+mode+".png"), tt.Image())
 			tt.Release(x, y)
 			tt.Frame()
 			a.Exec("file.closeAll")
@@ -147,7 +147,7 @@ func TestTreePressFeel(t *testing.T) {
 			}
 			tt.Frame()
 			tt.Frame()
-			savePNG(t, filepath.Join(dir, "tree-menu-"+mode+".png"), material(tt.Image(), dark))
+			savePNG(t, filepath.Join(dir, "tree-menu-"+mode+".png"), tt.Image())
 			closeMenu(t, tt)
 		}
 	}

@@ -71,7 +71,7 @@ func (p *gitPanel) worktreesMenu(m menu, r *app.Repo) {
 // 审查（可合并、有改动）、移除工作树（已合并）。单击选中并展开，双击在工作区中打开，右键是锁定 / 移除之类。
 func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	t, on, hot := theme(), p.lk.on(row), rowHot(p.lk, row)
-	f := softFills(t)
+	f := rowFills(t)
 	st := read(func() app.WtState { return app.WtStateOf(p.git.WtAgent(r, w).State, w, r.Wt.Info[w.Path]) })
 	row.Element().OnClick(func() { // 点已经选着的那行：展开着就收起、收着就展开（点别的行是列表去选中、展开）
 		if !p.press.chose && !w.Main {
@@ -81,17 +81,12 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	ctxMenu(row.Element(), func(m menu) { p.menus.worktreeMenu(m, r, w) })
 	expanded := read(func() bool { return p.git.WtExpanded(r, w) && !w.Main })
 	viewed := read(func() bool { return app.HistOf(r).At.Path == w.Path }) // 右栏在看它的分支历史
-	wui.Row().Style(s.Height(sideHeadH()), s.Padding(0, 6, 0, 26), s.Gap(6), s.Align(s.Center), s.Radius(sideRowRadius()), s.Dynamic(func() s.Attr {
+	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 6, 0, 26), s.Gap(6), s.Align(s.Center), s.Dynamic(func() s.Attr {
 		var a s.Attr
 		switch {
 		case on != nil && on():
-		case expanded.Get(): // 展开着：和活动选中一样的底，Grove 风格加左边的竖条
-			a = s.Background(f.active)
-			if !vscode() {
-				a = s.Of(s.Background(f.active), s.BorderWidth(0, 0, 0, softBarW), s.BorderColor(accentInk(t)))
-			}
-		case viewed.Get():
-			a = s.Background(f.inactive)
+		case expanded.Get() || viewed.Get(): // 展开着、右栏在看它：和选中的行一样的底
+			a = s.Background(f.selected)
 		}
 		if st.Get() == app.WtMerged {
 			a = s.Of(a, s.Opacity(0.5))
@@ -99,7 +94,7 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 		return a
 	})).Tooltip(func() string { return wtTip(w, st.Get()) }).Children(func() {
 		wui.DynamicOn(st.Get, wtMarkBox)
-		wui.Text(wtTitle(w)).Style(s.FontSize(sideFont()), oneLine(), s.Shrink(1))
+		wui.Text(wtTitle(w)).Style(s.FontSize(bodyFont), oneLine(), s.Shrink(1))
 		p.wtBadges(w, on)
 		wui.Spacer()
 		acts := read(func() wtActs { return wtActsOf(p.git.WtAgent(r, w), w, st.Get()) })

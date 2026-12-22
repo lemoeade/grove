@@ -107,9 +107,9 @@ so unrelated beats skip refreshing:
 
 - `gedStyleBase` (`ui/gedview.go`): shared code theme (`fullCodeTheme`), editor font, fold-bar text.
 - `gedStyle` (`ui/gedview.go`, `ui/diffstyle.go`): diff backgrounds (`diffAddedLine` / `diffDeletedLine` / `diffTint`,
-  VS Code 2026 branch, `PlainNumbers`, bracket colors). `diffBaseStyle` adds `HunkBar`, `Lines` / `SetLines`,
+  `PlainNumbers`, bracket colors). `diffBaseStyle` adds `HunkBar`, `Lines` / `SetLines`,
   `FoldScope`, `DiffEditBindings`; `diffLiveStyle` removes what the current state doesn't use.
-- `gedEditorStyle` (`ui/gedfile.go`): single-pane styling (minimap & bracket colors in VS Code style).
+- `gedEditorStyle` (`ui/gedfile.go`): single-pane styling (minimap & bracket colors).
   `edWire.baseStyle` and `edWire.style` add `Intercept` (completion keys), `Changed`, `Fallback` (`edFallback`), `Hover`,
   `Definition` (`⌘`-click), `Changes` (gutter change bars), `GutterClick` (peek card), `Squiggles` (diagnostics),
   `Notes` / `NoteHover` (inline blame), `LineFill` (conflicts), `LineMarks` (search editor), `NoGutter` (hex view),
@@ -155,13 +155,13 @@ prefix and suffix of the two revisions, `linediff.Ends`), so `app` code works wi
 - **Chrome overlays**:
   - **Overview ruler** (14 pt right strip in diffs): merges adjacent marks into `rulerRuns` and supports press/drag
     scrolling; lines facing a blank get 45° diagonal hatching via `StrokePolyline`.
-  - **Minimap** (`minimap.go`): single-pane editor only in VS Code style when width ≥ `minimapMinW` (480 pt); 100 pt
+  - **Minimap** (`minimap.go`): single-pane editor only, when width ≥ `minimapMinW` (480 pt); 100 pt
     wide, 2 pt per line, 1 pt per char, cached token color bars, always-visible slider.
   - **Sticky scroll** (`sticky.go`): up to `stickyMax` (5) lines and ≤ 1/3 view height, supplied by `Style.Sticky`
     (`StickyOutline` / `DiffStickyOutline`); clicking scrolls that line right beneath the stuck header.
   - **Indent guides and brackets** (`guides.go`, `tokens.go`): 1 pt guides per indent level with active-block highlight
     (clamped to visible lines when the caret is on screen, cached when off screen); bracket nesting depth cached with
-    tokenizer state (VS Code style).
+    tokenizer state.
   - **Gutter marks** (`marks.go`): change bars (`Style.Changes`, clicking triggers `Style.GutterClick` → peek card),
     diagnostic squiggles (`Style.Squiggles`), end-of-line inline blame (`Style.Notes`) and conflict fills (`Style.LineFill`).
 

@@ -191,7 +191,7 @@ mermaid.js 12.4 draws all diagrams; their look is set by `groveConfig` in `page.
 Colors: `mdPalette` in `ui/mdrender.go` computes them from the theme (background, text, line, accent, node fill,
 border); the JSON goes in `Request.Palette` and is part of the cache key. When the theme changes, the old image stands
 in while the new one renders. The background is taken from the window background of mygo's light / dark theme, not from
-the `Background` around the preview, which is different in cards and on vibrancy.
+the `Background` around the preview.
 
 ### Math
 
@@ -255,8 +255,8 @@ setting refreshes them:
     `Doc.TrimPreviewSource`) and keeps their scroll position (`mdView.scroll`).
   - It accepts local files (read relative to the document's folder), `data:` URLs and remote URLs; remote ones are fetched in the background via `FetchImage` (GET only, no cookies, 8 MB limit, at most 6 at once; stubbed out in tests). Bitmaps whose header claims more than `docs.MaxImagePixels` (50 megapixels) aren't decoded and show an error. `http:` URLs aren't loaded (`imageKey` returns `errInsecure`). The `NoRemoteImages` setting turns off remote images, showing only their alt text. `ForgetImages` clears the process-wide cache (for tests).
 - Theme: `mdTheme` in `ui/mdtheme.go` adjusts font size, line height, and heading and block spacing on top of mygo's
-  default theme, using the editor font for code; the VS Code style follows its `markdown.preview.fontSize` 14 /
-  `lineHeight` 1.6. It is computed when the preview is built; a change of theme or style rebuilds the window
+  default theme, using the editor font for code; sizes follow VS Code's `markdown.preview.fontSize` 14 /
+  `lineHeight` 1.6. It is computed when the preview is built; a change of theme rebuilds the window
   ([ui.md](ui.md#when-the-window-is-rebuilt)).
 - Emoji shortcodes: see `internal/emoji` above.
 - Links:

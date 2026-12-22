@@ -29,7 +29,6 @@ type settingRow struct {
 	Page        int
 	Label, Desc string
 	Now         func() string // 说明里带着快捷键、数的：画出来的说明（跟着变）；nil 就是 Desc
-	When        func() bool   // 这一组里现在有没有这一项，往里缩一点；nil 是总有。搜索时不看
 	Draw        func(f settingField)
 }
 

@@ -11,21 +11,6 @@ import (
 	"github.com/lemoeade/grove/internal/outline"
 )
 
-// Diff 的颜色照 VS Code 的默认主题。改了的行的底色：diffEditor.insertedLineBackground #9bb95533、
-// removedLineBackground #ff000033，深浅色一样；ged 画在行底（Style.AddedLine / DeletedLine）。
-var (
-	diffAddedLine   = s.RGBA(155, 185, 85, 0.2)
-	diffDeletedLine = s.RGBA(255, 0, 0, 0.2)
-)
-
-// diffBase 是 Diff 里没改的行的底色（编辑器的默认底色；VS Code 风格是编辑器的底）。
-func diffBase(t *wui.Theme) s.Color {
-	if vscode() {
-		return vsEditor(t)
-	}
-	return ged.DefaultTheme(t).Background
-}
-
 // diffTint 是 Diff 改了的那几行的行号和行里改了的词的颜色。照 VS Code：改了的词是 insertedTextBackground #9ccc2c /
 // removedTextBackground #ff0000 的两三成，叠在行底上。浅色里 #9ccc2c 的行号叠在浅绿的行底上看不清（对比度 1.6），
 // 换成深一点的绿（约 3.3）。

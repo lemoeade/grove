@@ -19,12 +19,8 @@ func mdTheme(code string) *markdown.Theme {
 	if base == 0 {
 		base = 13
 	}
-	th.FontSize = base * 15 / 13
-	th.LineHeight = 1.65
-	if vscode() { // VS Code 的预览：14px 的字、1.6 倍行高（界面 13 的时候）
-		th.FontSize = base * 14 / 13
-		th.LineHeight = 1.6
-	}
+	th.FontSize = base * 14 / 13 // 照 VS Code 的预览：14px 的字、1.6 倍行高（界面 13 的时候）
+	th.LineHeight = 1.6
 	th.CodeLineHeight = 1.45
 	th.BlockSpacing = 1
 	th.ItemSpacing = 0.3

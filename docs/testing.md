@@ -30,7 +30,7 @@ For routine memory measurement use `tools/measure/measure.sh`; the method and ru
 [Single instance, real windows and measuring memory](../AGENTS.md#single-instance-real-windows-and-measuring-memory)
 section of AGENTS.md.
 
-Anything screenshots can't verify (system menus, native dialogs, vibrancy, input methods, native drag and drop,
+Anything screenshots can't verify (system menus, native dialogs, input methods, native drag and drop,
 shortcuts in a real window) needs manual testing; say in the PR what you tested and how.
 
 After a behavior change, update README.md and README.zh-CN.md (features, shortcuts), the "## Unreleased" section of
@@ -268,8 +268,8 @@ test can't reach the real Trash or system panels by accident; a test that needs 
     + `a.Tree().EnsureFiles(r)`.
 - **Pixels, timers and real windows**:
   - `tt.Frame()` runs layout only; `tt.Image()` rasterizes. Don't count `Tester` frames as wall-clock time (1,800 frames
-    finish in < 1 s). Compare colors with `inkDist` tolerance (the soft backdrop is a gradient), use `inkRunsOver(…, 20)`
-    for faint fills, and set `Backdrop: "flat"` + dark mode for clean geometry measurements (`TestCardGeometry`).
+    finish in < 1 s). Compare colors with `inkDist` tolerance (text is anti-aliased) and use `inkRunsOver(…, 20)`
+    for faint fills.
   - Wait for a probe event (`probe`) before asserting "watcher should not fire", and wait for search result text rather
     than `Done` alone (150 ms debounce). Don't run real `go vet` / `tsc` / `cargo` in tests — use tiny shell commands or
     temp scripts with `Settings.Shell = "/bin/sh"`.

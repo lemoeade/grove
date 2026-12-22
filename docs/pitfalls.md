@@ -52,10 +52,8 @@ traps:
     `Disabled`, `Checked`, `Invalid`.
 - Adding a border on hover shifts layout by 1 pt; draw stateful borders in `Draw` or swap background fill instead.
 - On Metal only the innermost clip supports rounded corners: a full-bleed child with its own clip shows square corners
-  inside a rounded card (`scrollStrip` rounds its own corners). Headless screenshots do not reproduce this.
-- Blur elements allocate full offscreen layer bitmaps (several MB). Draw soft backdrop blobs with `Painter.Shadow` on a
-  zero-height line segment (spread `h/2` + margin, sigma = blur/2); opaque sticky headers over the backdrop must
-  `underBackdrop` in window coordinates (`TestBackdrop`).
+  inside a rounded parent. Headless screenshots do not reproduce this.
+- Blur elements allocate full offscreen layer bitmaps (several MB): only for overlays that come and go (`ui/frost.go`).
 - `Draw` is non-reactive (call `Repaint` when state changes) and never runs when clipped off screen. `Painter.Image`
   paints an SVG's `currentColor` black (unlike `Image` / `Icon` elements); substitute color explicitly (`inkOf`).
 - Title bar height must be even (`38`) for 14 pt integer-positioned `TrafficLights` to center cleanly; text next to

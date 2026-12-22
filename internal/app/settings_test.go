@@ -78,11 +78,6 @@ func TestTermSettings(t *testing.T) {
 		t.Fatal("默认终端配色应跟着外观，底色和编辑器一样（浅色白、深色 #141517）")
 	}
 	s := &a.W.Shared.Settings
-	s.Look = "grove"
-	if l, d := a.Prefs().TermTheme(); l != termLight || d.Background != CardDark {
-		t.Fatal("Grove 风格的深色终端应和它的卡片一色（#202023）")
-	}
-	s.Look = ""
 	s.TermFont, s.TermSize, s.TermTheme, s.Shell, s.Scrollback = "Monaco", 14, "dark", "/bin/zsh", 50
 	if f := a.Prefs().TermFont(); f.Family != "Monaco" || f.Size != 14 {
 		t.Fatalf("终端字体 %+v", f)

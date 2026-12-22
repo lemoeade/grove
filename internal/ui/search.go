@@ -389,7 +389,7 @@ func recentSearches(shared *workspace.Shared, act app.SearchMod) {
 		textButton(i18n.T("清除"), i18n.T("清除最近搜索"), act.ClearSearches).Label(i18n.T("清除最近搜索"))
 	})
 	at := func(e workspace.SearchEntry) int { return slices.Index(shared.SearchHistory, e) } // 每条都不一样（noteSearch 去重）
-	wui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, sidePadX(), 4, sidePadX())).Children(func() {
+	wui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, 4, 0)).Children(func() {
 		wui.For(readList(func() []workspace.SearchEntry { return shared.SearchHistory }), func(e workspace.SearchEntry) workspace.SearchEntry { return e }, func(e workspace.SearchEntry) {
 			recentRow(e, func() { act.UseSearch(at(e)) }, func() { act.ForgetSearch(at(e)) })
 		})
@@ -404,7 +404,7 @@ func recentRow(e workspace.SearchEntry, use, forget func()) {
 		label += "  " + tail
 	}
 	hover := wui.NewSignal(false)
-	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH()), s.Padding(0, 4, 0, 8), s.Gap(6)).
+	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH), s.Padding(0, 4, 0, 8), s.Gap(6)).
 		Label(i18n.Tf("最近搜索 %s", label)).Tooltip(label).OnHover(hover.Set).OnClick(use).Children(func() {
 		wui.Icon(iconHistory).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		wui.Text(q).Style(s.Font(mono()), s.FontSize(noteFont), oneLine(), s.NoShrink(true), s.MaxWidth(320))
@@ -563,10 +563,10 @@ func (sr searchRow) build(lk *listLook, it searchItem, r wui.ListRow) {
 func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool]) {
 	t, m := theme(), it.m
 	muted := mutedText(on)
-	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 4, 0, 4), s.Gap(5), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 4, 0, 4), s.Gap(5), s.Align(s.Center)).Children(func() {
 		foldArrow(iconRow, func() bool { return it.Open }).Style(muted)
 		fileGlyph(sr.set, m.Path, on)
-		wui.Text(path.Base(m.Path)).Style(s.FontSize(sideFont()), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
+		wui.Text(path.Base(m.Path)).Style(s.FontSize(bodyFont), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
 		where := m.Repo
 		if dir := path.Dir(m.Path); dir != "." {
 			where += " · " + dir
@@ -601,7 +601,7 @@ func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]
 		}
 		return sr.st.Preview(it.Match)
 	})
-	wui.Row().Style(s.Height(treeRowH()), s.Padding(0, 4, 0, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 4, 0, 24), s.Gap(8), s.Align(s.Center)).Children(func() {
 		wui.Text(strconv.Itoa(it.m.Line+1)).Style(s.Font(mono()), s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		wui.Spans(func() []wui.Span {
 			if !sr.replacing.Get() {

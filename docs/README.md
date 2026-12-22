@@ -28,8 +28,7 @@ repo root. The documents under `docs/` cover product scope, architecture, testin
     built-in servers and trust boundaries, custom servers, additional servers, refactor preview and write gate)
   - [architecture/terminal.md](architecture/terminal.md): terminal tabs and splits, tasks, agent status,
     scrollback persistence and `termd`
-  - [architecture/look.md](architecture/look.md): VS Code and Grove visual styles, window backdrops, frosted-glass
-    overlays, accent colors, UI zoom, app icon and localization
+  - [architecture/look.md](architecture/look.md): the look of the window, frosted-glass overlays, accent colors, UI zoom, app icon and localization
 - [testing.md](testing.md): test layout, flaky-test patterns, `uitest.Tester` gotchas, `termd` smoke testing and
   pre-release checks
 - [pitfalls.md](pitfalls.md): non-obvious mygo, Git, macOS, encoding and Go runtime traps

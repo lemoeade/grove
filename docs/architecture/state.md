@@ -65,7 +65,7 @@ Excluded files don't appear in the file tree, ⌘P, full-text search or `#`; the
 `workspace.Settings` holds the options from the settings window. It is part of `workspace.Shared`, so every window reads
 the same copy (`a.W.Shared.Settings`; the UI reads it as `a.W.Settings()`, and the settings window changes it through
 the settings schema and named methods on what it gets from `SettingsInput`). After a change, `SettingsChanged` brings
-every window up to date (`app/settings.go` applies fonts, theme, material, zoom, terminal options, language servers and
+every window up to date (`app/settings.go` applies fonts, theme, zoom, terminal options, language servers and
 so on, and reloads what depends on them) and calls `MarkDirty`.
 
 **Adding a setting** takes three edits: the field in `workspace.Settings` (with its JSON key), one entry in the settings
@@ -99,7 +99,6 @@ Settings can be changed in three ways, all of which end up updating the same `Se
   same as clicking the control, and screen readers can read it).
 - Numeric options use a hand-built `numberBox`: the two buttons of `wui.NumberInput` are labelled only Increase and
   Decrease, which doesn't say which option they belong to.
-- "Material" is there only when the window backdrop is Translucent, indented by 18.
 
 ### The settings document
 
@@ -172,7 +171,7 @@ Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOG
  "searchHistory":[{"text":"TODO(","case":true,"word":false,"regexp":true,"include":"*.go","exclude":"vendor/","ignored":false,"big":false}],
  "taskHistory":[{"repo":"/abs/repo","cmd":"make test"}],
  "added":[],"hidden":[],
- "settings":{"theme":"dark","look":"grove","backdrop":"vibrancy","material":"menu","editorFont":"…","editorSize":13,"indent":"2",
+ "settings":{"theme":"dark","editorFont":"…","editorSize":13,"indent":"2",
              "autoSave":"delay","shell":"…","termFont":"…","termSize":12.5,"termTheme":"","scrollback":10,
              "termProfiles":[{"name":"fish","shell":"/opt/homebrew/bin/fish","args":["-l"],"env":["K=V"]}],
              "noHoverDefinition":true,"treeNoCompact":true,"pullMode":"rebase","zoom":110,"historyDays":90,"lang":"en",
@@ -257,7 +256,7 @@ read as `noInlineBlame`); the old `softWrap` switch (written by v0.1.0) is read 
 - Layout (`Panels.Clamp`): an unknown sidebar mode goes back to files (`files` / `search` / `git` / `outline` are accepted); widths
   and heights out of range go back to their defaults: `sidebarW` 160–800, `rightW` 200–900, `bottomH` 80–1200, `termW` 240–1200.
 - Settings (`Settings.Clamp`, also run when saving the settings document and on import):
-  - Options not in their list of allowed values (theme, style, window backdrop, material, accent color, indentation, wrapping,
+  - Options not in their list of allowed values (theme, accent color, indentation, wrapping,
     whitespace, auto save, terminal position, pull mode, language) go back to the default; an accent color set to the default one
     is stored as `""`.
   - Terminal theme names containing control characters or that are too long are cleared.

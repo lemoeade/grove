@@ -324,7 +324,7 @@ func mixedPalette(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(string
 	return a, tt, wait, web, api
 }
 
-// TestScreenshotPaletteMix 是 ⌘P 一个框的截图（WORKBENCH_SHOT=目录 时才跑），两种风格、浅色深色：
+// TestScreenshotPaletteMix 是 ⌘P 一个框的截图（WORKBENCH_SHOT=目录 时才跑），浅色深色：
 //
 //	mix-file   敲 push：文件在前，命令在后
 //	mix-hold   敲 stash：会改东西的命令排第一，不预选
@@ -334,23 +334,19 @@ func TestScreenshotPaletteMix(t *testing.T) {
 	a, tt, _, _, _ := mixedPalette(t)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	for look, set := range map[string]string{"vscode": "", "grove": "grove"} {
-		uitest.Settings(a).Look = set
-		a.Prefs().SettingsChanged()
-		for _, dark := range []bool{false, true} {
-			tt.SetDark(dark)
-			for name, q := range map[string]string{"mix-file": "push", "mix-hold": "stash", "mix-repo": "api", "mix-empty": ""} {
-				a.Palette().OpenPalette(q)
-				tt.Frame()
-				tt.Frame()
-				tone := "light"
-				if dark {
-					tone = "dark"
-				}
-				writeShot(t, tt, dir, name+"-"+look+"-"+tone+".png")
-				a.Palette().ClosePalette()
-				tt.Frame()
+	for _, dark := range []bool{false, true} {
+		tt.SetDark(dark)
+		for name, q := range map[string]string{"mix-file": "push", "mix-hold": "stash", "mix-repo": "api", "mix-empty": ""} {
+			a.Palette().OpenPalette(q)
+			tt.Frame()
+			tt.Frame()
+			tone := "light"
+			if dark {
+				tone = "dark"
 			}
+			writeShot(t, tt, dir, name+"-"+tone+".png")
+			a.Palette().ClosePalette()
+			tt.Frame()
 		}
 	}
 }

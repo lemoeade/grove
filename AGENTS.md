@@ -64,7 +64,7 @@ Docs:
    go.mod. Never run `go get -u` in CI.
 4. **Look at the UI through screenshots**: coding agents usually lack Screen Recording / Accessibility permissions, so
    they inspect the UI through headless Tester screenshots (`WORKBENCH_SHOT`) and `WORKBENCH_CAPTURE`. Things that can't
-   be captured (system menus, native dialogs, vibrancy, input methods, native drag and drop) must be called out in the
+   be captured (system menus, native dialogs, input methods, native drag and drop) must be called out in the
    PR as needing manual testing. Real windows steal focus and the keyboard: on a machine someone else is using, prefer
    headless tests, and if you really need a window, launch it in the background with `open -g -n --env …`.
 5. **Quality bar**:
@@ -138,8 +138,7 @@ WORKBENCH_FOCUS=editor|terminal              # give keyboard focus to the editor
 WORKBENCH_TERMS=all                          # start every terminal at launch (to measure n repos × m terminals)
 WORKBENCH_TERM_CMD='echo MARK-$$'            # type this line once the first terminal of the first repo shows a prompt (termd smoke test)
 WORKBENCH_ALLOPEN='async def'                # "everything open": once repos are loaded, open two diffs, search the sidebar for this text, start the current repo's terminals
-WORKBENCH_MATERIAL=hud                       # material to use when the window background is translucent (a mygo.Vibrancy value); overrides the Material setting
-WORKBENCH_PLAIN=1                            # plain title bar, no vibrancy; for comparing memory
+WORKBENCH_PLAIN=1                            # the system's plain title bar; for comparing memory
 WORKBENCH_FONT=<font family>                 # monospace font for terminals / editors ("monospace" is the system default)
 WORKBENCH_SECOND=<workspace>  WORKBENCH_SECOND_CLOSE=30s   # open a second window at launch; close it after this long (to check memory is returned)
 WORKBENCH_RESTORE_GAP=600ms                  # when restoring several windows, wait this long after one draws its first frame before opening the next (default 2.5s)
@@ -203,7 +202,7 @@ bar progress); use them only to line up with what's next to them. `TestButtonSiz
 
 **Font sizes and corner radii** have five and four steps in `widgets.go`: `capFont` 11, `noteFont` 12, `bodyFont` 13,
 `titleFont` 14, `headFont` 20; `tinyRadius` 3, `ctlRadius` 6, `cardRadius` 8, `dlgRadius` 12, plus `pillRadius`. Sidebar text
-and row heights follow the style (`sideFont()`, `treeRowH()`, `sideHeadH()`). `TestVisualConsts` fails on a literal number.
+is `bodyFont` and rows are `treeRowH` / `sideHeadH` high. `TestVisualConsts` fails on a literal number.
 
 **One of each control.** Text buttons, inputs and dropdowns come from `ui/controls.go` (`pushButton`, `dlgButton`,
 `bannerButton`, `linkButton`, `textButton`, `textField`, `textArea`, `searchBox`, `selectBox`, `rowField`), strips across a

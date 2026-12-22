@@ -43,7 +43,6 @@ func (p *gitPanel) headOf(r *app.Repo) headState {
 // 暂存的按钮在分组标题上。点它展开 / 收起并切成当前仓库，右键是仓库菜单。它会贴在列表顶上，要有底色。
 func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 	t := theme()
-	vibrancy := wui.Current().Vibrancy()
 	h := read(func() headState { return p.headOf(r) })
 	el.OnClick(func() {
 		p.git.ToggleGitRepo(r)
@@ -53,20 +52,14 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		p.menus.repoMenu(m, r, false)
 	})
 	row := wui.Row().Style(s.Height(34), s.Padding(0, 4, 0, 6), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), // 箭头和文件树的仓库行对齐
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border.Alpha(0.6)), s.Background(func() s.Color {
-			if vibrancy.Get() { // 贴在顶上，要不透明的底挡住滚上来的行：不通透时和窗口同色（柔和底再画上同一片色斑），开着材质时是一条浅色带
-				return t.Surface
-			}
-			return windowBg(t)
-		}))
-	underBackdrop(p.win.Settings(), row)
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border.Alpha(0.6)), s.Background(sideBg(t))) // 贴在顶上时底要不透明，挡住滚上来的行
 	row.Children(func() {
 		wui.Show(func() bool { return h.Get().plain }, func() {
 			wui.Box().Style(s.Width(16), s.NoShrink(true))
 		}, func() {
 			chevron(iconRow, func() bool { return p.git.GitOpen(r) }, r.Name, s.TextColor(t.TextMuted), func() { p.git.ToggleGitRepo(r) })
 		})
-		wui.Text(r.Name).Style(s.FontSize(sideFont()), s.FontWeight(600), oneLine(), s.Shrink(1), s.TextColor(func() s.Color {
+		wui.Text(r.Name).Style(s.FontSize(bodyFont), s.FontWeight(600), oneLine(), s.Shrink(1), s.TextColor(func() s.Color {
 			switch h := h.Get(); {
 			case h.plain:
 				return t.TextMuted
@@ -219,7 +212,7 @@ func (p *gitPanel) ongoingRow(r *app.Repo) {
 	wui.Column().Style(barLook(barAlert, false), s.PaddingY(6), s.Gap(4), s.Align(s.Stretch), s.BorderWidth(1, 0, 1, 0)).Children(func() {
 		wui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barAlert.ink(t)))
-			wui.Text(read(func() string { return app.OngoingTitle(r) })).Style(s.FontSize(sideFont()), s.FontWeight(600), oneLine(), s.Grow(1))
+			wui.Text(read(func() string { return app.OngoingTitle(r) })).Style(s.FontSize(bodyFont), s.FontWeight(600), oneLine(), s.Grow(1))
 		})
 		wui.Row().Style(s.Gap(6), s.Wrap(true), s.Padding(0, 0, 0, indent)).Children(func() {
 			onto := read(func() string {

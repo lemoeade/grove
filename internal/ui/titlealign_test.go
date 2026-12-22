@@ -40,7 +40,6 @@ func rowRuns(img *image.RGBA, strip wui.Rect, scale float32, bg color.RGBA, mid,
 func TestTitleBarAlign(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	uitest.Settings(a).Look = "grove" // 卡片之间的缝是 Grove 风格的
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -110,7 +109,7 @@ func TestTitleBarAlign(t *testing.T) {
 		{"标签条", wui.Rect{X: tab.X + 1, Y: tab.Y + 3, W: tab.W - 2, H: tab.H - 4}, tab.Y + tab.H/2}, // 不扫上面的强调色条
 		{"Git 栏仓库段头", wui.Rect{X: 1, Y: hdr.Y + hdr.H/2 - 13, W: grp.X + 200, H: 26}, hdr.Y + hdr.H/2},
 		{"Git 栏分组标题", wui.Rect{X: 1, Y: grp.Y + grp.H/2 - 10, W: grp.X + 120, H: 20}, grp.Y + grp.H/2},
-		{"状态栏", wui.Rect{X: 1, Y: h - statusHeight - cardGap + 1, W: 600, H: statusHeight + cardGap - 2}, h - (statusHeight+cardGap)/2},
+		{"状态栏", wui.Rect{X: 1, Y: h - statusHeight + 2, W: 600, H: statusHeight - 3}, h - statusHeight/2.0},
 	} {
 		bg := img.RGBAAt(int(row.strip.X*scale)+1, int((row.strip.Y+1)*scale))
 		if desc, ok := rowRuns(img, row.strip, scale, bg, row.mid, 2.5); !ok || desc == "" {
@@ -125,12 +124,11 @@ func TestTitleBarAlign(t *testing.T) {
 	crumbGap(tt.Image(), 90)
 }
 
-// 状态栏两头和上面那一列的内容齐：左边第一个字和侧栏头部的"仓库"一条竖线，右边最后一个字的右缘和右栏卡片里
-// "提交图"开关的右缘一条竖线；侧栏、右栏关掉也不跳；字在卡片底边和窗口底边中间，侧栏的筛选框底边和卡片底边齐。
+// 状态栏两头和上面那一列的内容齐：左边第一个字和侧栏头部的"仓库"一条竖线，右边最后一个字的右缘和右栏里
+// "提交图"开关的右缘一条竖线；侧栏、右栏关掉也不跳；字在状态栏正中，侧栏的筛选框底边挨着状态栏。
 func TestStatusBarEdges(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
-	uitest.Settings(a).Look = "grove" // 卡片之间的缝是 Grove 风格的
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -149,16 +147,14 @@ func TestStatusBarEdges(t *testing.T) {
 	}
 	const w, h = 1440, 880 // newUI 的 Tester 是 1440×880
 	left, right := find("所有仓库：未暂存 2"), find("有未提交的改动")
-	// 字在卡片底边和窗口底边中间（只在下面 22 里居中的话看着偏下 3 pt）
-	bottom := float32(h - statusHeight - cardGap) // 卡片底边（TestCardGeometry 量过）
+	bottom := float32(h - statusHeight)
 	if mid := left.Y + left.H/2; mid > (bottom+h)/2+0.5 || mid < (bottom+h)/2-0.5 {
-		t.Errorf("状态栏的字中线在 %.1f，卡片底边 %.0f 和窗口底边 %d 的中点是 %.1f", mid, bottom, h, (bottom+h)/2)
+		t.Errorf("状态栏的字中线在 %.1f，状态栏的中线是 %.1f", mid, (bottom+h)/2)
 	}
-	// 侧栏底下的筛选框和卡片底边一条线
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	tt.Frame()
 	if f := find("筛选文件"); f.Y+f.H != bottom {
-		t.Errorf("筛选框的底边在 %.1f，卡片底边在 %.0f", f.Y+f.H, bottom)
+		t.Errorf("筛选框的底边在 %.1f，状态栏从 %.0f 起", f.Y+f.H, bottom)
 	}
 	if head := find("仓库"); left.X != head.X {
 		t.Errorf("状态栏左边从 %.1f 起，侧栏头部的字从 %.1f 起", left.X, head.X)

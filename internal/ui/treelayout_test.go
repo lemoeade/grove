@@ -118,7 +118,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 	}
 }
 
-// 文件树的尺寸（照 VS Code 量的）：行距 22、每级缩进 10、深 4 级的文件名从 104 起、
+// 文件树的尺寸（照 VS Code 量的）：行距 22、每级缩进 10、深 4 级的文件名从 100 起、
 // 行里的类型图标在 16 宽的格子里、离名字 6。名字都是 n 开头，墨迹的左边一样。
 func TestTreeSizes(t *testing.T) {
 	repo := testutil.NewRepo(t, "proj")
@@ -128,7 +128,6 @@ func TestTreeSizes(t *testing.T) {
 	repo.Write("n0.cs", "package main\n")
 	repo.Commit("init")
 	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
-	uitest.Settings(a).Look = "grove" // 量的是 Grove 风格的内缩（列表左右各留 4）；VS Code 风格的行满宽，整体左移 4
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Ws.Current()
 	a.Tree().EnsureFiles(r)
@@ -149,6 +148,7 @@ func TestTreeSizes(t *testing.T) {
 		}
 		bg := img.RGBAAt(int((row.X+row.W-20)*scale), int((row.Y+row.H/2)*scale))
 		runs := inkRuns(img, wui.Rect{X: row.X + 1, Y: row.Y + 1, W: row.W - 30, H: row.H - 2}, scale, bg, 3)
+		runs = dropGuides(runs, scale)
 		if len(runs) != 2 {
 			t.Fatalf("%s 那行的墨迹不是图标、名字两块：%v", name, runs)
 		}
@@ -178,16 +178,16 @@ func TestTreeSizes(t *testing.T) {
 	_, _, n1 := ink("n1.cs")
 	r2, _, n2 := ink("n2.cs")
 	r3, b3, n3 := ink("n3.cs")
-	if n3[0] < 104 || n3[0] > 105.5 {
-		t.Errorf("深 4 级的文件名从 %.1f 起，应该是 104（加上字形左边那一点）", n3[0])
+	if n3[0] < 100 || n3[0] > 101.5 {
+		t.Errorf("深 4 级的文件名从 %.1f 起，应该是 100（加上字形左边那一点）", n3[0])
 	}
 	for _, d := range []float32{n1[0] - n0[0], n3[0] - n2[0]} {
 		if d < 9.5 || d > 10.5 {
 			t.Errorf("每级缩进 %.1f，应该是 10", d)
 		}
 	}
-	if d := r2.Y - r3.Y; d != treeRowH() || r0.H != treeRowH() {
-		t.Errorf("行距 %.1f、行高 %.1f，应该都是 %.0f", d, r0.H, treeRowH())
+	if d := r2.Y - r3.Y; d != treeRowH || r0.H != treeRowH {
+		t.Errorf("行距 %.1f、行高 %.1f，应该都是 %d", d, r0.H, treeRowH)
 	}
 	if w := b3[1] - b3[0]; w > 15 {
 		t.Errorf("图标宽 %.1f，放不进 16 的格子", w)

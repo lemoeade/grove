@@ -41,10 +41,7 @@ func buttonFace(k btnKind) (base, hover, press, fg, border style.Color) {
 		black, red := style.RGBA(0, 0, 0, 1), dangerFill(t)
 		return red, red.Mix(black, 0.1), red.Mix(black, 0.18), style.Hex("#ffffff"), style.Color{}
 	}
-	base, border = style.Palette.Surface, style.Palette.Border
-	if vscode() { // VS Code 2026 的次要按钮：浅灰的面（深色是透明的、描一道框）
-		base, border = vsSecondary(t)
-	}
+	base, border = secondaryFill(t)
 	return base, toolFill(t, 0.06).Over(base), toolFill(t, 0.12).Over(base), style.Palette.Text, border // 悬停、按下同图标按钮，盖在不透明的底上
 }
 
@@ -175,20 +172,9 @@ func textButtonOn[L, T wui.StringValue](label L, tip T, on, cur func() bool, fn 
 	})
 }
 
-// fieldFill、fieldLine 是输入框（和下拉、提交框）的底和边：VS Code 风格是 input.background / input.border，
-// Grove 风格是窗口的底色（不要灰底）和重一档的线，没有键盘时也看得出是个框。
-func fieldFill(t *wui.Theme) style.Color {
-	if vscode() {
-		return style.Palette.Surface // applyLook 把它换成了 input.background
-	}
-	return style.Palette.Background
-}
-
+// fieldLine 是输入框（和下拉、提交框）的边（input.border）；底是 Palette.Surface，applyLook 把它换成了 input.background。
 func fieldLine(t *wui.Theme) style.Color {
-	if vscode() {
-		return pick(t, style.Hex("#d8d8d8"), style.Hex("#333536"))
-	}
-	return style.Palette.BorderStrong
+	return pick(t, style.Hex("#d8d8d8"), style.Hex("#333536"))
 }
 
 // fieldLook 是一行高的输入框、下拉的样子；有键盘时的强调色边是 mygo 的。字色写明：不跟 dlgField 往下传的次级色。
@@ -198,7 +184,7 @@ func fieldLook() style.Attr {
 
 func fieldBox() style.Attr {
 	t := theme()
-	return style.Of(style.Radius(ctlRadius), style.Background(fieldFill(t)), style.BorderWidth(1), style.BorderColor(fieldLine(t)),
+	return style.Of(style.Radius(ctlRadius), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(fieldLine(t)),
 		style.FontSize(bodyFont), style.TextColor(style.Palette.Text), style.PlaceholderColor(placeholderInk(t)))
 }
 
@@ -219,7 +205,7 @@ func textArea(text *wui.Signal[string]) *wui.TextAreaElement {
 // rowField 是行里就地改名的框（文件树、终端标签）：和 textField 一样的底和边，高和字号跟着那一行。
 func rowField(text *wui.Signal[string]) *wui.TextInputElement {
 	in, t := wui.TextInput(text), theme()
-	in.Style(style.Radius(ctlRadius), style.Background(fieldFill(t)), style.BorderColor(fieldLine(t)), style.PlaceholderColor(placeholderInk(t)))
+	in.Style(style.Radius(ctlRadius), style.Background(style.Palette.Surface), style.BorderColor(fieldLine(t)), style.PlaceholderColor(placeholderInk(t)))
 	return skipHeldReturn(in)
 }
 

@@ -15,9 +15,7 @@ func scrollStrip(st *wui.ScrollState, grow bool, fn func()) {
 		box.Style(s.Grow(1))
 	}
 	box.Children(func() {
-		// 左上的圆角同卡片：Metal 只有最里层的裁剪是圆的，外层的（卡片）只按矩形裁，贴着卡片左边的标签（滚动后
-		// 哪一个都可能）的方底色会在卡片的角上露出一个尖。无头截图的软件光栅没这个差别，看不出来。
-		wui.Row().TrackScroll(st).Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Height(headerHeight), s.NoShrink(true), s.Radius(cardRadius-1, 0, 0, 0), s.Align(s.Center)).Children(fn)
+		wui.Row().TrackScroll(st).Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Height(headerHeight), s.NoShrink(true), s.Align(s.Center)).Children(fn)
 		width := box.Size()
 		thumb := func() float32 {
 			w := width.Get().Width

@@ -26,9 +26,6 @@ import (
 // 设置窗口里每一项可选的值（state.json 里存的）对应的名字；显示时过 i18n.T。
 var (
 	themeNames      = map[string]string{"": "跟随系统", "light": "浅色", "dark": "深色"}
-	lookNames       = map[string]string{"": "VS Code", "grove": "Grove"}
-	backdropNames   = map[string]string{"": "柔和", "flat": "纯色", "vibrancy": "通透"}
-	materialNames   = map[string]string{"": "侧栏", "under-window": "窗口下", "popover": "弹出层", "menu": "菜单", "glass": "玻璃"}
 	accentNames     = withDefault(map[string]string{"system": "跟随系统", "black": "黑", "blue": "蓝", "forest": "森绿", "steel": "钢蓝", "ink": "墨蓝", "graphite": "石墨", "teal": "青绿", "indigo": "靛紫"}, workspace.DefaultAccent)
 	indentNames     = map[string]string{"": "跟文件里用的", "tab": "Tab", "2": "2 个空格", "4": "4 个空格", "8": "8 个空格"}
 	wrapNames       = map[string]string{"": "Markdown 和纯文本", "all": "所有文件", "off": "关"}
@@ -50,15 +47,10 @@ func withDefault(names map[string]string, def string) map[string]string {
 
 // lookRows 是“外观”一组。
 func lookRows(t settingsTable, setZoom func(percent int)) []settingRow {
-	material := t.choice(pageLook, "material", "透出桌面的是哪种系统材质，改了马上换；玻璃要 macOS 26，更早的系统里像弹出层", materialNames)
-	material.When = func() bool { return t.set.Backdrop == "vibrancy" }
 	return []settingRow{
 		t.choice(pageLook, "theme", "", themeNames),
-		t.choice(pageLook, "look", "VS Code 是不透明的平面和 VS Code 的代码配色；Grove 是窗口底上的圆角卡片，窗口底和材质只在 Grove 风格里用", lookNames),
-		t.choice(pageLook, "backdrop", "柔和是纯色底上几团淡淡的颜色；纯色一色到底；通透透出桌面的系统材质，稍费内存", backdropNames),
-		material,
 		t.choice(pageLook, "accent", "按钮、选中的行、焦点环和选中的文字用的颜色；跟随系统是系统设置里的强调色", accentNames),
-		t.toggle(pageLook, "solidSelection", "列表里选中的行是强调色淡淡的一层、左边一道竖条，字不换色；关着是强调色的实心块"),
+		t.toggle(pageLook, "solidSelection", "列表里选中的行是一层中性的灰、左边一道竖条，字不换色；关着是强调色的实心块"),
 		t.number(pageLook, "frostOpacity", "菜单、命令面板、对话框、悬停提示的底色盖多少：越小越透，底下的内容糊开透出来；100 是不透明的。系统开了“减少透明度”时总是不透明").as("浮层不透明度（%）"),
 		settingRow{Page: pageLook, Label: "界面缩放（%）", Desc: "放大、缩小、回到 100% 的快捷键；所有窗口一起", Draw: func(f settingField) {
 			z := workspace.Number("zoom") // 改了走 Prefs().SetZoom：所有窗口一起，提示一行百分数

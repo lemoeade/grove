@@ -116,14 +116,9 @@ func main() {
 
 		aux := &auxWindows{}
 
-		// 外观和语言：启动时和设置窗口改了之后套上，每个窗口的材质都换。
+		// 外观和语言：启动时和设置窗口改了之后套上。
 		onSettings := func(s *workspace.Settings) {
 			mygo.Theme.SetSource(themeSource(s.Theme))
-			for _, o := range wins.Apps {
-				if o.W.Win != nil && !o.W.Win.IsDestroyed() && !plain {
-					o.W.Win.SetVibrancy(vibrancy(s))
-				}
-			}
 			mygo.App.SetLanguages(i18n.Locale())
 			aux.retitle()
 			ui.ChangedAll() // 缩放、外观、别处改的值（⌘=、设置文档、导入）：每个窗口都跟上
