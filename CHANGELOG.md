@@ -44,6 +44,9 @@ What changed in each version, newest first.
     `⌃Tab` still goes back to the previous tab.
   - Go to Implementation (`⌘F12`) and Go to Type Definition, for languages with a running language server.
   - Hovering a problem offers Quick Fix…, wherever the cursor is.
+  - `⌘K` starts the editor's two-stroke keys, as in VS Code: `⌘K ⌘0` folds everything, `⌘K ⌘J` unfolds it, `⌘K ⌘/` toggles a
+    block comment, `⌘K Z` toggles soft wrap. The status bar shows that a second key is expected. **Run Git Command…** no longer
+    has a key: type `>git ` in the Command Palette, or give it one on the Shortcuts page of Settings.
   - The Problems panel has one section per file, and each row starts with the message instead of the path.
   - New settings: line height, and turning the minimap off.
 - `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists

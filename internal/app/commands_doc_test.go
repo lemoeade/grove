@@ -21,8 +21,7 @@ func ShortcutDoc() string {
 		"`go test ./internal/app -run TestShortcutDoc -update`. Do not edit it by hand.\n\n")
 	b.WriteString("⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: a name finds files, commands and repositories, " +
 		"input starting with `>` lists commands only, " +
-		"`>git ` runs a git command in the current repository (⌘K opens the palette with it already typed, even when the editor " +
-		"has focus, because the menu gets ⌘K first), `:line` jumps to a line in the current file, and `name:line` opens a file " +
+		"`>git ` runs a git command in the current repository (File › Run Git Command… opens the palette with it already typed), `:line` jumps to a line in the current file, and `name:line` opens a file " +
 		"at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.\n\n" +
 		"The same key can mean different commands in different contexts, dispatched by the current tab: ⌥⌘F is the full-file " +
 		"diff in a Diff tab and Replace in a file tab. The editor's built-in ⇧⌘G (Find Previous) shares its key with the Git " +
@@ -34,7 +33,7 @@ func ShortcutDoc() string {
 		"URL opens in the system browser.\n\n" +
 		"While the keyboard is in a terminal, the keys in the Terminal section below belong to the terminal and override global " +
 		"and editor commands on the same key: ⌘W closes the focused pane (with a single pane it closes the tab, asking first if " +
-		"a command is running), ⌘K clears the screen (instead of opening the Command Palette with `>git `), and ⌘F / ⌘G / ⇧⌘G " +
+		"a command is running), ⌘K clears the screen, and ⌘F / ⌘G / ⇧⌘G " +
 		"search the terminal's scrollback. ⌃⇧` (new terminal tab) works wherever the keyboard is.\n\n" +
 		"⌘= / ⌘- / ⌘0 zoom the interface (View menu; applies to all windows, and the status bar shows the zoom when it is not " +
 		"100%). This also holds in the terminal: its own font-size keys (⌘= ⇧⌘= ⌘- ⌘0) are given up for interface zoom; change " +
@@ -69,10 +68,11 @@ func ShortcutDoc() string {
 		"The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their "+
 		"English id (such as `foldAll`), grouped like \"Editor · Folding\". While the editor has focus you can also press the "+
 		"keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked \"—\" are default "+
-		"keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⌘K is "+
-		"\"Run Git Command…\" and the menu gets it first, so ⌘K chords (⌘K ⌘0 fold all, ⌘K ⌘L toggle fold, ⌘K ⌘/ block "+
-		"comment…) do not work in the window; ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is "+
+		"keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is "+
 		"the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.\n\n"+
+		"Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). "+
+		"The second key goes to the editor even when the menu bar uses it (⌘K ⌘0 folds everything, ⌘0 alone is Actual Size). A second "+
+		"key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘S saves).\n\n"+
 		"Commands that change text are unavailable in read-only tabs (history versions, big files); jumping to and reverting "+
 		"changes needs a HEAD comparison; Fold All, Fold Level N, Fold Recursively, Select All Occurrences and Split Selection "+
 		"into Lines scan the whole text and are unavailable on files over %d MB.\n\n| Shortcut | Group | Command |\n| --- | --- | --- |\n%s\n",
@@ -83,8 +83,8 @@ func ShortcutDoc() string {
 		"directly (normally `~/Library/Application Support/Grove/keybindings.json`; on the shortcuts page, ⋯ at the top right → " +
 		"Open keybindings.json). The file is an array, one entry per command:\n\n```json\n" +
 		`[
-  {"command": "palette.commands", "key": "cmd+k"},
-  {"command": "git.command", "key": ""}
+  {"command": "git.command", "key": "ctrl+cmd+g"},
+  {"command": "git.pullAll", "key": ""}
 ]` + "\n```\n\n" +
 		"- `command` is the command id: hover a command name on the shortcuts page to see it, and that page's search field " +
 		"also matches ids. An empty `key` removes the command's shortcut; deleting the entry (or clicking \"Reset\" on the " +
@@ -102,7 +102,8 @@ func ShortcutDoc() string {
 		"entries in the file use the same key, the later one wins.\n" +
 		"- The editor's built-in commands (`editor.*`, the previous table) can be rebound too; once changed, mygo's default " +
 		"key stops working.\n" +
-		"- There are no chords (two-stroke keys like ⌘K ⌘0) and no `when` conditions.\n" +
+		"- You can't assign chords (two-stroke keys like ⌘K ⌘0), and there are no `when` conditions. Giving ⌘K to a command of the " +
+		"window turns the editor's ⌘K chords off; the recorder says so before you save.\n" +
 		"- When the shortcuts page writes this file it rewrites it whole, one entry per line, so comments in the file are lost; " +
 		"entries it cannot understand are kept as they are and listed at the top of the shortcuts page, while the rest take " +
 		"effect. If the whole file cannot be read (it is not a JSON array) all default keys are used and the shortcuts page does " +

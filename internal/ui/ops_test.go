@@ -20,7 +20,7 @@ import (
 // 会改仓库的操作只在临时仓库上测：用户的 5 个仓库从头到尾只读。
 
 // 临时仓库上走一遍界面里的 git 操作：Git 栏右键暂存、提交框提交、右栏展开提交看文件的 diff、
-// 全文 / 局部切换、分支菜单切分支、新建分支、⌘K 在命令面板里跑 `>git` 命令、确认后删未跟踪文件、
+// 全文 / 局部切换、分支菜单切分支、新建分支、在命令面板里跑 `>git` 命令、确认后删未跟踪文件、
 // 出错提示、三个区域的开关和持久化。
 func TestGitOps(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
@@ -168,12 +168,12 @@ func TestGitOps(t *testing.T) {
 		t.Errorf("对话框应已关闭并清空: %+v", a.Ops().RefDlg())
 	}
 
-	// ⌘K 打开命令面板并带着 ">git "：回车在当前仓库跑，面板关掉，输出记进底栏的"输出"并切过去
+	// “运行 git 命令…”打开命令面板并带着 ">git "：回车在当前仓库跑，面板关掉，输出记进底栏的"输出"并切过去
 	n0 := len(uitest.Output(a))
-	tt.Key(wui.Cmd, wui.KeyK)
+	a.Exec("git.command")
 	tt.Frame()
 	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != ">git " || !tt.Focused("快速打开或命令") {
-		t.Fatalf("⌘K 没带着 >git 打开面板: open=%v text=%q", uitest.PaletteOpen(a), uitest.PaletteText(a))
+		t.Fatalf("没带着 >git 打开面板: open=%v text=%q", uitest.PaletteOpen(a), uitest.PaletteText(a))
 	}
 	tt.Type("branch --show-current")
 	tt.Frame()
@@ -194,7 +194,7 @@ func TestGitOps(t *testing.T) {
 		t.Errorf("命令历史不对: %v", uitest.PaletteHistory(a))
 	}
 	// 再开：跑过的列在下面，回车把它填回输入框（不直接跑）；改成一条会失败的命令
-	tt.Key(wui.Cmd, wui.KeyK)
+	a.Exec("git.command")
 	tt.Frame()
 	mustText(t, tt, "git branch --show-current")
 	tt.Key(0, wui.KeyEnter)

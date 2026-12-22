@@ -19,7 +19,7 @@ const (
 	paletteRowH = 28
 )
 
-// palette 是快速打开 / 命令面板（⌘P、⇧⌘P、⌘K）：窗口上方居中的浮层，输入框加列表。
+// palette 是快速打开 / 命令面板（⌘P、⇧⌘P）：窗口上方居中的浮层，输入框加列表。
 // ↑ ↓ 选，回车或点一项执行，Esc 或点外面关掉。不带前缀时文件、仓库、命令一起找；按输入的开头分哪几种模式、每项做什么见 app/palette.go。
 // 开着时执行一条命令可能接着开另一种模式（改名、">git "），浮层不重建，所以里面的字都跟着状态走。
 func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, actPalette app.PaletteMod, actWin app.WinMod) {

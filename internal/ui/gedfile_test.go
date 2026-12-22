@@ -104,6 +104,62 @@ func TestGedFileEdit(t *testing.T) {
 	}
 }
 
+// 两段键：⌘K 以后状态栏写着在等第二个键；第二下是菜单的键（⌘0 实际大小、⌘J 底栏）也归编辑器；接不成和弦的 ⌘S 照样保存；
+// ⌘K Z 开关软换行、不打字；5 秒没等到就算了。
+func TestGedFileChord(t *testing.T) {
+	a, tt, d, _, wait := openGedFile(t)
+	g := edViewOf(d).ed
+	src := uitest.Text(d)
+	first := func() {
+		t.Helper()
+		tt.Key(wui.Cmd, wui.KeyK)
+		tt.Frame()
+		mustText(t, tt, "⌘K，等第二个键…")
+	}
+	idle := func(what string) {
+		t.Helper()
+		tt.Frame()
+		if tt.HasText("⌘K，等第二个键…") {
+			t.Fatalf("%s以后还在等第二个键", what)
+		}
+	}
+	first()
+	if !a.RunKey(wui.Cmd, wui.Key0) { // 菜单栏接到的 ⌘0
+		t.Fatal("⌘K 以后的 ⌘0 没人接")
+	}
+	idle("⌘K ⌘0")
+	if len(g.Folded()) == 0 || a.Prefs().Zoomed() {
+		t.Fatalf("⌘K ⌘0 该全部折叠：%v", g.Folded())
+	}
+	bottom := uitest.BottomBar(a)
+	first()
+	a.RunKey(wui.Cmd, wui.KeyJ)
+	idle("⌘K ⌘J")
+	if len(g.Folded()) != 0 || uitest.BottomBar(a) != bottom {
+		t.Fatalf("⌘K ⌘J 该全部展开、不碰底栏：%v", g.Folded())
+	}
+
+	tt.Type("x")
+	tt.Frame()
+	first()
+	tt.Key(wui.Cmd, wui.KeyS)
+	idle("⌘K ⌘S")
+	wait("⌘K 以后 ⌘S 照样保存", func() bool { tt.Frame(); return !d.Modified() })
+	tt.Key(0, wui.KeyBackspace)
+
+	wrap := a.MD().WrapOf(d)
+	first()
+	tt.TypeKeys("z")
+	idle("⌘K Z")
+	if a.MD().WrapOf(d) == wrap || uitest.Text(d) != src {
+		t.Fatalf("⌘K Z 该开关软换行、不打字：%v %q", a.MD().WrapOf(d), uitest.Text(d))
+	}
+
+	first()
+	tt.Advance(ged.ChordWait + time.Second)
+	idle("过了 5 秒")
+}
+
 // 多光标：模型有两个光标时打字两处都进；Esc 只留一个；⌥点击加光标；注册表里的多光标、删行命令走 ged。
 func TestGedFileMultiCursor(t *testing.T) {
 	a, tt, d, _, _ := openGedFile(t)

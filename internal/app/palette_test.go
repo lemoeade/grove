@@ -285,7 +285,7 @@ func TestPaletteCommands(t *testing.T) {
 		t.Errorf(">zzz：%v %q", got, p.Note)
 	}
 
-	// >git：⌘K 带着它打开；在当前仓库跑，输出记进底栏
+	// >git：“运行 git 命令…”带着它打开；在当前仓库跑，输出记进底栏
 	a.SelectRepo(0)
 	a.Exec("git.command")
 	a.Palette().UpdatePalette()

@@ -22,8 +22,8 @@ func (d *Diff) input(ev InputEvent, s *Style) bool {
 	case InputPointerDown, InputScroll:
 		d.keyed = false
 	}
-	if ev.Kind == InputPointerDown || ev.Kind == InputText || ev.Kind == InputCompose {
-		d.keys.cancel() // 按了和弦的第一个键以后点了一下、打了字（输入法）：不等第二个键了。滚轮不算（惯性滚动还在来）
+	if ev.Kind == InputPointerDown || ev.Kind == InputText || ev.Kind == InputCompose || ev.Kind == InputCommand {
+		d.keys.cancel() // 按了和弦的第一个键以后点了一下、打了字（输入法）、复制粘贴了：不等第二个键了。滚轮不算（惯性滚动还在来）
 	}
 	g := d.geomNow(s)
 	inBar := ev.X >= g.ruler.X && g.content+d.tail(g) > g.h

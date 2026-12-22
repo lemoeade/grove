@@ -20,7 +20,7 @@ import (
 //	local-history         右栏 cart.go 的文件历史：本地的三条（保存、恢复前、磁盘上改了）混排在两个提交中间和上面
 //	local-compare         本地历史 ↔ 工作区的只读比较标签：说明条上的“恢复到这一份”
 //	settings-keys         设置 → 快捷键：分组、键帽、搜索框
-//	key-recorder          录键卡片：按了 ⌘K，写着被谁占了
+//	key-recorder          录键卡片：按了 ⌘R，写着被谁占了
 //	gitbar-untracked-dir  左栏 Git：未跟踪的 drafts/ 展开、两个子行（选中一个，开着它的 Diff），旁边一个未跟踪文件
 func TestScreenshotLocalHistory(t *testing.T) {
 	dir := shotDir(t)
@@ -111,7 +111,7 @@ func TestScreenshotLocalHistory(t *testing.T) {
 	shots(sv, "settings-keys")
 	mustClick(t, sv, "命令面板…")
 	mustClick(t, sv, "改…")
-	sv.Key(wui.Cmd, wui.KeyK)
+	sv.Key(wui.Cmd, wui.KeyR)
 	shots(sv, "key-recorder")
 	sv.Key(0, wui.KeyEscape)
 	sv.Frame()

@@ -13,8 +13,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 设置 → 快捷键：搜到命令面板，选中点“改…”开录键卡片；单按 ⌘ 不算；按 ⌘K 提示和“运行 git 命令…”冲突，回车写进 keybindings.json，
-// 行上换成 ⌘K、有“自定义”，git.command 那行写着被谁占了；录着的时候菜单栏不带键。再录 ⌫ 是去掉、Esc 不改、
+// 设置 → 快捷键：搜到命令面板，选中点“改…”开录键卡片；单按 ⌘ 不算；按 ⌘R 提示和“刷新 Git 状态”冲突，回车写进 keybindings.json，
+// 行上换成 ⌘R、有“自定义”，git.refresh 那行写着被谁占了；录着的时候菜单栏不带键。再录 ⌫ 是去掉、Esc 不改、
 // 菜单栏“编辑”的键（⌘C 作为命令送来）也录得到；“重置”回到默认。设置的搜索框里也搜得到命令。
 func TestKeyRecorder(t *testing.T) {
 	r0 := testutil.NewRepo(t, "keys")
@@ -52,16 +52,16 @@ func TestKeyRecorder(t *testing.T) {
 	if !st.HasText("按下新的快捷键") || !st.HasText("等你按…") || !a.W.Proc.Keys().Recording() {
 		t.Fatalf("录键卡片没开（录着 %v）：%q", a.W.Proc.Keys().Recording(), st.Texts())
 	}
-	// mygo v0.8 起单按的修饰键也作为按键送来：按 ⌘K 时先到的 ⌘ 不算录了键，更不是"不能用"
+	// mygo v0.8 起单按的修饰键也作为按键送来：按 ⌘R 时先到的 ⌘ 不算录了键，更不是"不能用"
 	st.CodeDown(wui.Cmd, wui.CodeSuperLeft)
 	st.Frame()
 	if !st.HasText("等你按…") || st.HasText("这个键不能用") {
 		t.Fatalf("单按 ⌘：%q", st.Texts())
 	}
-	st.Key(wui.Cmd, wui.KeyK)
+	st.Key(wui.Cmd, wui.KeyR)
 	st.Frame()
-	if !st.HasText("⌘K") || !st.HasText("⌘K — 已被 运行 git 命令… 用着，保存后它没有快捷键") {
-		t.Fatalf("按了 ⌘K：%q", st.Texts())
+	if !st.HasText("⌘R") || !st.HasText("⌘R — 已被 刷新 Git 状态 用着，保存后它没有快捷键") {
+		t.Fatalf("按了 ⌘R：%q", st.Texts())
 	}
 	st.Key(0, wui.KeyEnter)
 	st.Frame()
@@ -69,22 +69,26 @@ func TestKeyRecorder(t *testing.T) {
 	if st.HasText("等你按…") || st.HasText("按下新的快捷键") || a.W.Proc.Keys().Recording() {
 		t.Fatalf("回车该保存并关掉（录着 %v）：%q", a.W.Proc.Keys().Recording(), st.Texts())
 	}
-	if !strings.Contains(file(), `{"command": "palette.commands", "key": "cmd+k"}`) {
+	if !strings.Contains(file(), `{"command": "palette.commands", "key": "cmd+r"}`) {
 		t.Fatalf("keybindings.json：%q", file())
 	}
-	if !st.HasText("⌘K") || !st.HasText("自定义") {
+	if !st.HasText("⌘R") || !st.HasText("自定义") {
 		t.Errorf("改了的行：%q", st.Texts())
 	}
-	if c := app.Find("git.command"); uitest.CmdKey(c) != 0 || uitest.CmdShadowed(c) != "palette.commands" {
-		t.Errorf("git.command 该被顶掉：%v %q", uitest.CmdKey(c), uitest.CmdShadowed(c))
+	if c := app.Find("git.refresh"); uitest.CmdKey(c) != 0 || uitest.CmdShadowed(c) != "palette.commands" {
+		t.Errorf("git.refresh 该被顶掉：%v %q", uitest.CmdKey(c), uitest.CmdShadowed(c))
 	}
 
-	// 再录：Esc 不改
+	// 再录：⌘K 是编辑器两段键的第一下，说一声；Esc 不改
 	mustClick(t, st, "改…")
-	st.Key(wui.Cmd, wui.KeyJ)
+	st.Key(wui.Cmd, wui.KeyK)
+	st.Frame()
+	if !strings.Contains(strings.Join(st.Texts(), "\n"), "条命令的键以它开头，保存后它们没有快捷键") {
+		t.Errorf("⌘K 会顶掉编辑器的两段键：%q", st.Texts())
+	}
 	st.Key(0, wui.KeyEscape)
 	st.Frame()
-	if st.HasText("等你按…") || uitest.CmdKey(app.Find("palette.commands")) != wui.KeyK {
+	if st.HasText("等你按…") || uitest.CmdKey(app.Find("palette.commands")) != wui.KeyR {
 		t.Fatalf("Esc 该不改就关：%q", st.Texts())
 	}
 	// 在行上按 ⏎ 开的卡片：手没松时连发的 ⏎ 不是录的键，更不会接着存下
@@ -93,7 +97,7 @@ func TestKeyRecorder(t *testing.T) {
 	st.KeyRepeat(0, wui.KeyEnter)
 	st.KeyRepeat(0, wui.KeyEnter)
 	st.KeyRelease(0, wui.KeyEnter)
-	if !st.HasText("等你按…") || uitest.CmdKey(app.Find("palette.commands")) != wui.KeyK {
+	if !st.HasText("等你按…") || uitest.CmdKey(app.Find("palette.commands")) != wui.KeyR {
 		t.Fatalf("按住 ⏎ 开卡片：%v %q", uitest.CmdKey(app.Find("palette.commands")), st.Texts())
 	}
 	st.Key(0, wui.KeyEscape)
@@ -115,8 +119,8 @@ func TestKeyRecorder(t *testing.T) {
 	if c := app.Find("palette.commands"); uitest.CmdKey(c) != 0 || !strings.Contains(file(), `{"command": "palette.commands", "key": ""}`) {
 		t.Fatalf("去掉键：%v %q", uitest.CmdKey(c), file())
 	}
-	if c := app.Find("git.command"); uitest.CmdKey(c) != wui.KeyK {
-		t.Errorf("命令面板不占 ⌘K 了，git.command 该回来：%v", uitest.CmdKey(c))
+	if c := app.Find("git.refresh"); uitest.CmdKey(c) != wui.KeyR {
+		t.Errorf("命令面板不占 ⌘R 了，git.refresh 该回来：%v", uitest.CmdKey(c))
 	}
 	mustClick(t, st, "重置")
 	if c := app.Find("palette.commands"); uitest.CmdKey(c) != wui.KeyP || uitest.CmdCustom(c) || file() != "[]\n" {

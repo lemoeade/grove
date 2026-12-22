@@ -133,11 +133,16 @@ traps:
   without pressing keys and doesn't notice; test an input that sits inside a list with `tt.TypeKeys`.
 - Lone modifiers, Caps Lock and F13 arrive in `OnKey` / `ObserveInput` with `Key == KeyUnknown` and `Physical ==
   KeyUnknown` (only `Code` set); filter with `unnamedKey` in key-recording UIs.
-- On macOS, menu bar shortcuts intercept keys before the editor and terminal (`performKeyEquivalent` isn't overridden):
-  `⌘K` opens `>git ` in real windows so editor `⌘K` chords never arrive (even though they work in headless tests without
-  a menu bar). Window shortcuts (`⇧⌘G`, `⇧⌘H`, `⇧⌘\`) likewise shadow editor bindings. Keys needed by a focused terminal
-  (`⌘W`, `⌘K`, `⇧⌘[`) must be registered in the command registry with `Context: Terminal` *before* the global command so
-  `RunKey` dispatches them first; `⌘D`, which the window doesn't bind, reaches its command through `Options.OnKey`.
+- On macOS, menu bar shortcuts intercept keys before the editor and terminal (`performKeyEquivalent` isn't overridden), so
+  an editor binding whose first stroke is in the menu never arrives in real windows (even though it works in headless tests
+  without a menu bar): `⇧⌘G`, `⇧⌘H` and `⇧⌘\` shadow editor bindings that way. The second stroke of a chord has the same
+  problem (`⌘0` of `⌘K ⌘0` reaches "Actual Size"), so `RunKey` first offers every key to an editor that waits for one
+  (`Doc.ChordKey`). Keys needed by a focused terminal (`⌘W`, `⇧⌘[`) must be registered in the command registry with
+  `Context: Terminal` *before* the global command so `RunKey` dispatches them first; `⌘K` and `⌘D`, which the window doesn't
+  bind, reach their commands through `Options.OnKey`.
+- On macOS `⌃`-click is a secondary press: `OnClick` doesn't fire while `⌃` is held, `OnPressInside` / `OnPressOutside` do.
+  In the Tester, `ClickAt` / `RightClickAt` undo `HoldModifiers`; use `PressButton` / `ReleaseButton` to click with a
+  modifier held.
 - In real windows, `⌘C` / `⌘V` / `⌘X` / `⌘A` / `⌘Z` arrive via the Edit menu as `InputCommand` (enabled only if the
   focused element handles the command or a shortcut is registered), not `OnKey`. Test with `tt.Command("copy")`.
 - An `⌥` shortcut consumed in a `TextClient`'s `OnKey` (`⇧⌥F`) still delivers its composed character (`"Ï"`) to

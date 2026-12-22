@@ -553,7 +553,7 @@ func (ws *Workspace) TotalChanges() int {
 	return n
 }
 
-// LogEntry 是输出栏里的一条：git 操作、⌘K 命令的结果。
+// LogEntry 是输出栏里的一条：git 操作、">git " 命令的结果。
 type LogEntry struct {
 	Time   time.Time
 	Repo   string

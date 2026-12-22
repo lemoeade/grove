@@ -2737,5 +2737,8 @@
   "%d 处类型定义": "%d type definitions",
   "%d 处类型定义|1": "%d type definition",
   "快速修复…": "Quick Fix…",
-  "列出这里的代码操作": "List code actions here"
+  "列出这里的代码操作": "List code actions here",
+  "%s，等第二个键…": "%s, then a second key…",
+  "编辑器有 %d 条命令的键以它开头，保存后它们没有快捷键": "%d editor commands have keys that start with it; they lose them when you save",
+  "编辑器有 %d 条命令的键以它开头，保存后它们没有快捷键|1": "%d editor command has a key that starts with it; it loses it when you save"
 }

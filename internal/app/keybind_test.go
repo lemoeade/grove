@@ -101,19 +101,19 @@ func TestKeyParse(t *testing.T) {
 func TestKeybindingsApply(t *testing.T) {
 	resetKeys(t)
 	keymap().apply(nil)
-	pal, gitCmd, push := mustFind(t, "palette.commands"), mustFind(t, "git.command"), mustFind(t, "git.push")
-	treeCopy, termClear := mustFind(t, "tree.copy"), mustFind(t, "term.clear")
+	pal, closeTab, push := mustFind(t, "palette.commands"), mustFind(t, "file.close"), mustFind(t, "git.push")
+	treeCopy, termClose := mustFind(t, "tree.copy"), mustFind(t, "term.closePane")
 	rev := keymap().rev
 
-	if c := KeyConflict(pal, ui.Super, ui.KeyK); c != gitCmd {
-		t.Errorf("⌘K 该和 git.command 冲突：%v", c)
+	if c := KeyConflict(pal, ui.Super, ui.KeyW); c != closeTab {
+		t.Errorf("⌘W 该和 file.close 冲突：%v", c)
 	}
 	if c := KeyConflict(pal, ui.Super, ui.KeyC); c != nil && c.Context == FileTree {
 		t.Errorf("文件树的 ⌘C 不该算冲突：%s", c.ID)
 	}
 
 	errs := keymap().apply([]Keybinding{
-		{Command: "palette.commands", Key: "cmd+k"},
+		{Command: "palette.commands", Key: "cmd+w"},
 		{Command: "nope.command", Key: "cmd+1"},
 		{Command: "git.push", Key: "hyper+x"},
 		{Command: "file.quickOpen", Key: ""},
@@ -126,14 +126,14 @@ func TestKeybindingsApply(t *testing.T) {
 	if keymap().rev != rev+1 {
 		t.Errorf("apply 一次 keymap().rev 该加一：%d → %d", rev, keymap().rev)
 	}
-	if pal.Mods != ui.Super || pal.Key != ui.KeyK || !pal.Custom || pal.Shadowed != "" {
+	if pal.Mods != ui.Super || pal.Key != ui.KeyW || !pal.Custom || pal.Shadowed != "" {
 		t.Errorf("palette.commands：%v %v custom=%v", pal.Mods, pal.Key, pal.Custom)
 	}
-	if gitCmd.Key != 0 || gitCmd.Shadowed != "palette.commands" || gitCmd.Custom {
-		t.Errorf("git.command 该被顶掉：%v %q", gitCmd.Key, gitCmd.Shadowed)
+	if closeTab.Key != 0 || closeTab.Shadowed != "palette.commands" || closeTab.Custom {
+		t.Errorf("file.close 该被顶掉：%v %q", closeTab.Key, closeTab.Shadowed)
 	}
-	if termClear.Key != ui.KeyK || termClear.Shadowed != "" {
-		t.Errorf("终端的 ⌘K 不是一个域，不该动：%v %q", termClear.Key, termClear.Shadowed)
+	if termClose.Key != ui.KeyW || termClose.Shadowed != "" {
+		t.Errorf("终端的 ⌘W 不是一个域，不该动：%v %q", termClose.Key, termClose.Shadowed)
 	}
 	if q := mustFind(t, "file.quickOpen"); q.Key != 0 || !q.Custom || q.Shadowed != "" {
 		t.Errorf("键写空该去掉：%v custom=%v", q.Key, q.Custom)
@@ -142,13 +142,13 @@ func TestKeybindingsApply(t *testing.T) {
 	if fetch.Key != ui.KeyF9 || push.Key != 0 || push.Shadowed != "git.fetch" || !push.Custom {
 		t.Errorf("同一个键两条，后写的赢：fetch %v，push %v %q", fetch.Key, push.Key, push.Shadowed)
 	}
-	if keymap().DefaultKeys(pal) != "⇧⌘P" || keymap().DefaultKeys(gitCmd) != "⌘K" {
-		t.Errorf("默认键：%q %q", keymap().DefaultKeys(pal), keymap().DefaultKeys(gitCmd))
+	if keymap().DefaultKeys(pal) != "⇧⌘P" || keymap().DefaultKeys(closeTab) != "⌘W" {
+		t.Errorf("默认键：%q %q", keymap().DefaultKeys(pal), keymap().DefaultKeys(closeTab))
 	}
-	if m, k, ok := KeyOf("palette.commands"); !ok || m != ui.Super || k != ui.KeyK {
+	if m, k, ok := KeyOf("palette.commands"); !ok || m != ui.Super || k != ui.KeyW {
 		t.Errorf("KeyOf：%v %v %v", m, k, ok)
 	}
-	if _, _, ok := KeyOf("git.command"); ok {
+	if _, _, ok := KeyOf("file.close"); ok {
 		t.Error("被顶掉的命令 KeyOf 该没有键")
 	}
 
@@ -165,8 +165,8 @@ func TestKeybindingsApply(t *testing.T) {
 	}
 
 	keymap().apply(nil)
-	if pal.Key != ui.KeyP || pal.Mods != ui.Super|ui.Shift || pal.Custom || gitCmd.Key != ui.KeyK || gitCmd.Shadowed != "" {
-		t.Errorf("重新 apply 该回到默认：%v %v / %v %q", pal.Mods, pal.Key, gitCmd.Key, gitCmd.Shadowed)
+	if pal.Key != ui.KeyP || pal.Mods != ui.Super|ui.Shift || pal.Custom || closeTab.Key != ui.KeyW || closeTab.Shadowed != "" {
+		t.Errorf("重新 apply 该回到默认：%v %v / %v %q", pal.Mods, pal.Key, closeTab.Key, closeTab.Shadowed)
 	}
 }
 
@@ -480,13 +480,13 @@ func TestMenuFollowsKeys(t *testing.T) {
 		}
 		return it.Accelerator
 	}
-	if accel("palette.commands") != "Cmd+Shift+P" || accel("git.command") != "Cmd+K" {
-		t.Fatalf("默认：%q %q", accel("palette.commands"), accel("git.command"))
+	if accel("palette.commands") != "Cmd+Shift+P" || accel("git.refresh") != "Cmd+R" {
+		t.Fatalf("默认：%q %q", accel("palette.commands"), accel("git.refresh"))
 	}
 	sig := a.menuSignature()
-	keymap().apply([]Keybinding{{Command: "palette.commands", Key: "cmd+k"}})
-	if accel("palette.commands") != "Cmd+K" || accel("git.command") != "" {
-		t.Errorf("改了以后：%q %q", accel("palette.commands"), accel("git.command"))
+	keymap().apply([]Keybinding{{Command: "palette.commands", Key: "cmd+r"}})
+	if accel("palette.commands") != "Cmd+R" || accel("git.refresh") != "" {
+		t.Errorf("改了以后：%q %q", accel("palette.commands"), accel("git.refresh"))
 	}
 	if a.menuSignature() == sig {
 		t.Error("改了快捷键菜单的签名该变")

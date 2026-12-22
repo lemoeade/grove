@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"time"
 	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
@@ -214,8 +215,10 @@ func (m *mount) ticks() {
 	if d.plain && d.sel.b.line < len(d.lines[1]) {
 		cur = clean(d.lines[1][d.sel.b.line])
 	}
-	if w := d.occ.tick(now, st, cur); w > 0 && (wait == 0 || w < wait) {
-		wait = w
+	for _, w := range []time.Duration{d.occ.tick(now, st, cur), d.keys.tick(now)} {
+		if w > 0 && (wait == 0 || w < wait) {
+			wait = w
+		}
 	}
 	if m.stopWake != nil {
 		m.stopWake()

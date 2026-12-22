@@ -446,6 +446,19 @@ func KeyConflict(c *Command, mods ui.Modifiers, key ui.Key) *Command {
 	return nil
 }
 
+// ChordsLost 是给 c 换成 mods+key 以后用不了的编辑器和弦有几条：第一个键是它的（⌘K ⌘0 这些），窗口先接走了。
+func ChordsLost(c *Command, mods ui.Modifiers, key ui.Key) (n int) {
+	if c.Context != Global && c.Context != Editor {
+		return 0
+	}
+	for _, o := range Commands {
+		if o != c && editorOwn(o) && !o.Custom && o.hintKey == 0 && strings.HasPrefix(o.Hint, keys.Label(mods, key)+" ") {
+			n++
+		}
+	}
+	return n
+}
+
 // SetKeyRecording 开始 / 结束录键：录着的时候菜单栏不带快捷键（马上重建）。
 func (ps PrefsMod) SetKeyRecording(on bool) {
 	km := ps.a.W.Proc.Keys()

@@ -79,7 +79,7 @@ func TestShortcutConflicts(t *testing.T) {
 		}
 		for k, id := range m {
 			g, ok := byCtx[Global][k]
-			// 终端的键可以和全局同键（⌘W 关终端 / 关标签、⌘K 清屏 / git 命令），但得排在前面，RunKey 才先给终端
+			// 终端的键可以和全局同键（⌘W 关终端 / 关标签），但得排在前面，RunKey 才先给终端
 			if ok && !(ctx == Terminal && index[id] < index[g]) {
 				t.Errorf("%s 的 %s 和全局命令 %s 同一快捷键", ctx, id, g)
 			}
@@ -228,7 +228,7 @@ func TestEditorCommands(t *testing.T) {
 			}
 		}
 	}
-	// 显示的键：第一下不是菜单快捷键（菜单先接到），⌘K 开头的都不显示；写得出每个键
+	// 显示的键：第一下不是菜单快捷键（菜单先接到）；写得出每个键
 	menuKeys := map[string]string{}
 	for _, c := range Commands {
 		if c.Group != "" && c.Key != 0 {
@@ -249,7 +249,7 @@ func TestEditorCommands(t *testing.T) {
 	}
 	for id, want := range map[string]string{
 		"editor.fold": "⌥⌘[", "editor.selectNext": "⌘D", "editor.addCursorBelow": "⌥⌘↓", "editor.toggleComment": "⌘/",
-		"editor.nextHunk": "⌘F8", "editor.foldAll": "", "editor.redoSelection": "", "editor.findInSelection": "", "editor.findPrevious": "",
+		"editor.nextHunk": "⌘F8", "editor.foldAll": "⌘K ⌘0", "editor.toggleBlockComment": "⌘K ⌘/", "editor.redoSelection": "", "editor.findInSelection": "", "editor.findPrevious": "",
 	} {
 		if got := Find(id).Hint; got != want {
 			t.Errorf("%s 显示的键 %q，应为 %q", id, got, want)

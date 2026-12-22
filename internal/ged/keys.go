@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -19,14 +20,19 @@ import (
 
 var defaultBindings = text.DefaultBindings
 
+// ChordWait 是按了和弦的第一个键以后等第二个键的时长（和 VS Code 一样）。
+const ChordWait = 5 * time.Second
+
 // keymap 是查键位表：记着按了一半的和弦。
 type keymap struct {
 	chord text.Binding // 按了和弦的第一个键（on 时）
 	on    bool
+	since time.Time // 从哪一刻起等的；零值是还没开始算（下一次 tick 时算）
 }
 
 // lookup 是 ev 在键位表里对应的命令。改过的键（Style.Bindings）先查，绑到 NoCommand 的键算拿走了。
-// 和弦（⌘K ⌘L 这种）：第一个键只是记下来（返回 chordPending），下一个键和它一起查；查不到就算了（两个键都吃掉）。
+// 和弦（⌘K ⌘L 这种）：第一个键只是记下来（返回 chordPending），下一个键和它一起查。查不到时，带 ⌘ / ⌃ 的照它自己的意思算
+// （⌘K 以后按 ⌘S 还是保存），别的吃掉（不打成字）。
 // 和弦只在单栏编辑器（plain）里认（Diff 里 ⌘K 没有要接的）。
 func (k *keymap) lookup(ev InputEvent, s *Style, plain bool) editor.Command {
 	mods := ev.Mods & (wui.Shift | wui.Ctrl | wui.Alt | wui.Super)
@@ -35,14 +41,12 @@ func (k *keymap) lookup(ev InputEvent, s *Style, plain bool) editor.Command {
 	}
 	if k.on {
 		k.on = false
-		for _, list := range [][]text.Binding{s.Bindings, defaultBindings()} {
-			for _, b := range list {
-				if b.ThenKey != 0 && b.Mods == k.chord.Mods && b.Key == k.chord.Key && b.ThenMods == mods && b.ThenKey == ev.Key {
-					return b.Command
-				}
-			}
+		if cmd := k.second(mods, ev.Key, s); cmd != editor.NoCommand {
+			return cmd
 		}
-		return chordDropped
+		if mods&(wui.Super|wui.Ctrl) == 0 {
+			return chordDropped
+		}
 	}
 	prefix := false
 	for _, list := range [][]text.Binding{s.Bindings, defaultBindings()} {
@@ -60,10 +64,56 @@ func (k *keymap) lookup(ev InputEvent, s *Style, plain bool) editor.Command {
 		}
 	}
 	if prefix && plain {
-		k.chord, k.on = text.Binding{Mods: mods, Key: ev.Key}, true
+		k.chord, k.on, k.since = text.Binding{Mods: mods, Key: ev.Key}, true, time.Time{}
 		return chordPending
 	}
 	return editor.NoCommand
+}
+
+// second 是和弦的第一个键后面接 mods+key 是哪个命令；没有这个和弦是 NoCommand。
+func (k *keymap) second(mods wui.Modifiers, key wui.Key, s *Style) editor.Command {
+	for _, list := range [][]text.Binding{s.Bindings, defaultBindings()} {
+		for _, b := range list {
+			if b.ThenKey != 0 && b.Mods == k.chord.Mods && b.Key == k.chord.Key && b.ThenMods == mods && b.ThenKey == key {
+				return b.Command
+			}
+		}
+	}
+	return editor.NoCommand
+}
+
+// tick 等到 ChordWait 就不等了；返回还要等多久（0 是没在等）。
+func (k *keymap) tick(now time.Time) time.Duration {
+	if !k.on {
+		return 0
+	}
+	if k.since.IsZero() {
+		k.since = now
+	}
+	if wait := ChordWait - now.Sub(k.since); wait > 0 {
+		return wait
+	}
+	k.cancel()
+	return 0
+}
+
+// Chord 是正等着第二个键的那个和弦的第一个键；没在等时 Key 为 0。
+func (d *Diff) Chord() text.Binding {
+	if !d.keys.on {
+		return text.Binding{}
+	}
+	return d.keys.chord
+}
+
+// ChordKey 把 stroke（只看 Mods 和 Key）当和弦的第二个键接了，返回接了没有：菜单栏先于编辑器收到按键，⌘K ⌘0 的 ⌘0 到的是"实际大小"，
+// 分派菜单快捷键的先来问一声。没在等、接上去不是和弦的不接（那个和弦也不等了）。
+func (d *Diff) ChordKey(stroke text.Binding) bool {
+	if !d.keys.on || !d.focused {
+		return false
+	}
+	d.keys.on = false
+	cmd := d.keys.second(stroke.Mods, stroke.Key, &d.style)
+	return cmd != editor.NoCommand && d.Command(cmd)
 }
 
 // cancel 丢掉按了一半的和弦：第一个键以后点了、打了字、焦点走了，下一个键照它自己的意思算。

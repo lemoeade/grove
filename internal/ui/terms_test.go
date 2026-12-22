@@ -431,7 +431,7 @@ func TestTermPaneMenu(t *testing.T) {
 	}
 }
 
-// ⌘K：键盘在终端里清屏（回看也清），不在终端里还是带着 >git 打开命令面板。⌘F 在终端里查找：数匹配、Esc 关掉。
+// ⌘K：键盘在终端里清屏（回看也清）。⌘F 在终端里查找：数匹配、Esc 关掉。
 // 切到别的仓库再切回来，回看里的输出还在。
 func TestTermClearFindScrollback(t *testing.T) {
 	alpha, beta, _, ws := testutil.ThreeRepos(t)
@@ -469,27 +469,12 @@ func TestTermClearFindScrollback(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyK)
 	tt.Frame()
 	testutil.WaitTermGone(t, tt, uitest.Term(p), "行300", 15*time.Second)
-	if uitest.PaletteOpen(a) {
-		t.Fatal("键盘在终端里，⌘K 开了命令面板")
-	}
 	uitest.Term(p).Search("行1")
 	wait("清屏后找 行1", func() bool { return !uitest.Term(p).SearchStatus().Searching })
 	if st := uitest.Term(p).SearchStatus(); st.Total > 1 { // 只剩命令那一行
 		t.Fatalf("清屏后回看里还有 %d 个 行1", st.Total)
 	}
 	uitest.Term(p).EndSearch()
-
-	// 把键盘挪到侧栏的搜索框，⌘K 照旧带着 >git 开命令面板
-	a.Exec("view.search")
-	tt.Frame()
-	if a.Term().TermHasFocus() || !tt.Focused("搜索文字") {
-		t.Fatalf("键盘没离开终端：term=%v", a.Term().TermHasFocus())
-	}
-	tt.Key(wui.Cmd, wui.KeyK)
-	tt.Frame()
-	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != ">git " {
-		t.Fatalf("键盘不在终端里，⌘K 应打开 >git：open=%v text=%q", uitest.PaletteOpen(a), uitest.PaletteText(a))
-	}
 }
 
 // 终端的输出只重画终端自己：输出再多也不让整个窗口重读应用的状态。

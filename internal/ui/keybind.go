@@ -356,7 +356,7 @@ func (k keysPane) recorder() {
 				switch r := rec.Get(); {
 				case r.bad:
 					return t.Danger
-				case r.got && r.key != 0 && app.KeyConflict(r.cmd, r.mods, r.key) != nil:
+				case r.got && r.key != 0 && (app.KeyConflict(r.cmd, r.mods, r.key) != nil || app.ChordsLost(r.cmd, r.mods, r.key) > 0):
 					return t.Text
 				}
 				return t.TextMuted
@@ -386,6 +386,9 @@ func keyRecLine(r keyRec) string {
 	}
 	if o := app.KeyConflict(r.cmd, r.mods, r.key); o != nil {
 		return i18n.Tf("%s — 已被 %s 用着，保存后它没有快捷键", keys, o.Label())
+	}
+	if n := app.ChordsLost(r.cmd, r.mods, r.key); n > 0 {
+		return i18n.Tn("编辑器有 %d 条命令的键以它开头，保存后它们没有快捷键", n)
 	}
 	return i18n.T("没有冲突")
 }

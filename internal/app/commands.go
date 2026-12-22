@@ -335,7 +335,7 @@ func buildCommands() []*Command {
 	cs = append(cs, []*Command{
 		{ID: "file.clearLocalHistory", Title: "清理本地历史…", Writes: true, Group: "文件", Enabled: hasLocalHist, Run: func(a *App) { a.Hist().ClearAllLocalHistory() }},
 		{ID: "git.refresh", Title: "刷新 Git 状态", Group: "文件", Sep: true, Mods: cmd, Key: ui.KeyR, Run: func(a *App) { a.Repos().RefreshAll(WhyManual) }},
-		{ID: "git.command", Title: "运行 git 命令…", Group: "文件", Mods: cmd, Key: ui.KeyK,
+		{ID: "git.command", Title: "运行 git 命令…", Group: "文件",
 			Enabled: hasRepo, Run: func(a *App) { a.Palette().OpenPalette(">git ") }},
 
 		// 视图
@@ -679,7 +679,7 @@ var editorTable = []struct {
 
 // editorCommands 把 editorTable 注册成命令，ID 是 "editor." 加 mygo 的英文名（命令面板也按英文名搜）。
 // Key 留 0、Local：不进菜单栏和窗口快捷键，编辑器有焦点时按键由它自己接；Hint 是它的默认键里第一下不归菜单的那条
-// （菜单的快捷键先于编辑器接到按键，⌘K 是"运行 git 命令…"，所以 ⌘K 开头的和弦都不显示）。改了键的（keybind.go）
+// （菜单的快捷键先于编辑器接到按键；和弦的第二下是菜单的键没关系，RunKey 先问编辑器）。改了键的（keybind.go）
 // Key 是新键，由 EditorBindings 交给编辑器。State.Run 不管 ReadOnly，所以 Run 自己再查一遍 Enabled，不只靠面板灰掉。
 func editorCommands(menu []*Command) []*Command {
 	defs, taken := text.DefaultBindings(), menuTaken(menu)
@@ -786,7 +786,12 @@ func windowKey(c *Command) bool {
 
 // RunKey 执行 mods+key 对应的、现在能用的第一个命令（如 ⌥⌘F：Diff 标签里是全文 diff，文件标签里是替换；
 // ⌘W：键盘在终端里是关终端，否则关标签；⌘D：终端里是分屏，文件树里是创建副本），返回有没有执行。
+// 编辑器按了和弦的第一个键（⌘K）、正等着第二个时先问它：菜单先接到按键，⌘K ⌘0 的 ⌘0 到这里是"实际大小"。
 func (a *App) RunKey(mods ui.Modifiers, key ui.Key) bool {
+	if d := a.Ed().CurrentDoc(); d != nil && d.ChordKey(text.Binding{Mods: mods, Key: key}) {
+		a.W.Changed()
+		return true
+	}
 	for _, c := range Commands {
 		if (windowKey(c) || (c.Context == Terminal || c.Context == FileTree) && c.Run != nil) && c.Mods == mods && c.Key == key && a.CanRun(c) {
 			c.Run(a)

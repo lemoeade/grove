@@ -338,7 +338,7 @@ func (w *edWire) baseStyle(font wui.Font) ged.Style {
 	s.FindBar = func(bar wui.Element) { gedFindBar(bar, g, i18n.T("在文件里查找")) }
 	s.Intercept, s.Keys, s.Changed, s.Placed = w.intercept, w.onKeys, w.changed, w.placed
 	s.Fallback = func(cmd text.Command) bool {
-		return edFallback(w.win.Settings(), w.lsp, w.palette, w.ed.RevertHunkAt, d, cmd)
+		return w.fallback(cmd)
 	}
 	s.Hover, s.NoteHover = act2(w.hover), act1(w.noteHover)
 	s.GutterClick = func(line int) bool { return w.ed.TogglePeek(d, line) }
@@ -538,29 +538,33 @@ func bracketColors(t *wui.Theme) []style.Color {
 		[]style.Color{style.Hex("#FFD700"), style.Hex("#DA70D6"), style.Hex("#179FFF")})
 }
 
-// edFallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、丢弃这一块走 App。
-func edFallback(set *workspace.Settings, actLSP langclient.Mod, actPalette app.PaletteMod, revertHunkAt func(d *docs.Doc, line int) bool, d *docs.Doc, cmd text.Command) bool {
+// fallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、软换行、丢弃这一块走 App。
+func (w *edWire) fallback(cmd text.Command) bool {
+	d := w.d
 	edPush(d) // ged 刚挪过的光标先推给模型：下面问的是模型的光标
 	switch cmd {
 	case text.GoToLine:
-		actPalette.OpenPalette(":")
+		w.palette.OpenPalette(":")
 		return true
 	case text.ShowCompletions:
-		edComplete(actLSP.Complete, d, true)
+		edComplete(w.lsp.Complete, d, true)
 		return true
 	case text.GoToDefinition:
 		if langclient.CanGoToDefinition(d) {
-			actLSP.GoToDefinition(d, d.Caret())
+			w.lsp.GoToDefinition(d, d.Caret())
 		}
 		return true
 	case text.ShowHover:
 		if langclient.CanGoToDefinition(d) {
 			edViewOf(d).out = false
-			edHover(set, actLSP, d, d.Caret())
+			edHover(w.win.Settings(), w.lsp, d, d.Caret())
 		}
 		return true
+	case text.ToggleSoftWrap:
+		w.md.ToggleWrapOf(d)
+		return true
 	case text.RevertHunk:
-		return revertHunkAt(d, d.CaretPos().Line)
+		return w.ed.RevertHunkAt(d, d.CaretPos().Line)
 	}
 	return false
 }

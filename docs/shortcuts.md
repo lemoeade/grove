@@ -2,13 +2,13 @@
 
 This file is generated from the command registry (`internal/app/commands.go`) by `go test ./internal/app -run TestShortcutDoc -update`. Do not edit it by hand.
 
-⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: a name finds files, commands and repositories, input starting with `>` lists commands only, `>git ` runs a git command in the current repository (⌘K opens the palette with it already typed, even when the editor has focus, because the menu gets ⌘K first), `:line` jumps to a line in the current file, and `name:line` opens a file at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.
+⌘P (Quick Open) and ⇧⌘P (Command Palette) are the same overlay: a name finds files, commands and repositories, input starting with `>` lists commands only, `>git ` runs a git command in the current repository (File › Run Git Command… opens the palette with it already typed), `:line` jumps to a line in the current file, and `name:line` opens a file at that line; ⌥↩ on a file item opens it to the side. Esc closes dialogs and panels.
 
 The same key can mean different commands in different contexts, dispatched by the current tab: ⌥⌘F is the full-file diff in a Diff tab and Replace in a file tab. The editor's built-in ⇧⌘G (Find Previous) shares its key with the Git sidebar: when there is a menu bar the menu gets it first, so it opens the Git sidebar; use ⇧↩ in the find bar for Find Previous. The editor's built-in ⇧⌘H (Replace) likewise yields to the sidebar's search and replace (all repositories); to replace only in the current file use ⌥⌘F.
 
 ⌘-click in the terminal: a file path (`path:line[:col]`, relative to the shell's current directory; `~/` and `file://` also work) opens pinned in the editor at that line, a directory inside a repository is revealed in the file tree, and a URL opens in the system browser.
 
-While the keyboard is in a terminal, the keys in the Terminal section below belong to the terminal and override global and editor commands on the same key: ⌘W closes the focused pane (with a single pane it closes the tab, asking first if a command is running), ⌘K clears the screen (instead of opening the Command Palette with `>git `), and ⌘F / ⌘G / ⇧⌘G search the terminal's scrollback. ⌃⇧` (new terminal tab) works wherever the keyboard is.
+While the keyboard is in a terminal, the keys in the Terminal section below belong to the terminal and override global and editor commands on the same key: ⌘W closes the focused pane (with a single pane it closes the tab, asking first if a command is running), ⌘K clears the screen, and ⌘F / ⌘G / ⇧⌘G search the terminal's scrollback. ⌃⇧` (new terminal tab) works wherever the keyboard is.
 
 ⌘= / ⌘- / ⌘0 zoom the interface (View menu; applies to all windows, and the status bar shows the zoom when it is not 100%). This also holds in the terminal: its own font-size keys (⌘= ⇧⌘= ⌘- ⌘0) are given up for interface zoom; change the terminal font size on the Terminal page of Settings. In the Settings window ⌘F focuses the search field, and Esc clears it when it has text.
 
@@ -31,7 +31,6 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⌥⌘W | File › Close Saved Tabs |
 | ⇧⌘T | File › Reopen Closed Tab |
 | ⌘R | File › Refresh Git Status |
-| ⌘K | File › Run Git Command… |
 | ⌘B | View › Sidebar |
 | ⌘J | View › Bottom Panel (Terminal / Output) |
 | ⇧⌘J | View › Maximize Bottom Panel |
@@ -172,7 +171,9 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 
 ## Built into the editor (default keys)
 
-The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⌘K is "Run Git Command…" and the menu gets it first, so ⌘K chords (⌘K ⌘0 fold all, ⌘K ⌘L toggle fold, ⌘K ⌘/ block comment…) do not work in the window; ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.
+The editor's built-in commands (following mygo's default key table) are all in the ⇧⌘P Command Palette, searchable by their display name or their English id (such as `foldAll`), grouped like "Editor · Folding". While the editor has focus you can also press the keys in the table below (the editor handles them itself; they are not in the menu bar). Rows marked "—" are default keys whose first stroke is taken by the menu bar, so they can only be run from the Command Palette: ⇧⌘U (redo after undoing a selection change) is Pull, ⌥⌘L (find in selection) is the unified diff, and ⇧⌘G (Find Previous) is the Git sidebar.
+
+Two-stroke keys (chords) start with ⌘K: press ⌘K, then the second key within 5 seconds (the status bar says it is waiting). The second key goes to the editor even when the menu bar uses it (⌘K ⌘0 folds everything, ⌘0 alone is Actual Size). A second key with ⌘ or ⌃ that completes no chord keeps its own meaning (⌘K ⌘S saves).
 
 Commands that change text are unavailable in read-only tabs (history versions, big files); jumping to and reverting changes needs a HEAD comparison; Fold All, Fold Level N, Fold Recursively, Select All Occurrences and Split Selection into Lines scan the whole text and are unavailable on files over 1 MB.
 
@@ -180,19 +181,19 @@ Commands that change text are unavailable in read-only tabs (history versions, b
 | --- | --- | --- |
 | ⌥⌘[ | Fold | Fold |
 | ⌥⌘] | Fold | Expand |
-| — | Fold | Toggle Fold |
-| — | Fold | Fold All |
-| — | Fold | Unfold All |
-| — | Fold | Fold Recursively |
-| — | Fold | Unfold Recursively |
+| ⌘K ⌘L | Fold | Toggle Fold |
+| ⌘K ⌘0 | Fold | Fold All |
+| ⌘K ⌘J | Fold | Unfold All |
+| ⌘K ⌘[ | Fold | Fold Recursively |
+| ⌘K ⌘] | Fold | Unfold Recursively |
 | — | Fold | Fold Selected Lines |
-| — | Fold | Fold Level 1 |
-| — | Fold | Fold Level 2 |
-| — | Fold | Fold Level 3 |
-| — | Fold | Fold Level 4 |
-| — | Fold | Fold Level 5 |
-| — | Fold | Fold Level 6 |
-| — | Fold | Fold Level 7 |
+| ⌘K ⌘1 | Fold | Fold Level 1 |
+| ⌘K ⌘2 | Fold | Fold Level 2 |
+| ⌘K ⌘3 | Fold | Fold Level 3 |
+| ⌘K ⌘4 | Fold | Fold Level 4 |
+| ⌘K ⌘5 | Fold | Fold Level 5 |
+| ⌘K ⌘6 | Fold | Fold Level 6 |
+| ⌘K ⌘7 | Fold | Fold Level 7 |
 | — | Fold | Fold Imports |
 | ⌥⌘↑ | Multiple Cursors and Selection | Add Cursor Above |
 | ⌥⌘↓ | Multiple Cursors and Selection | Add Cursor Below |
@@ -218,7 +219,7 @@ Commands that change text are unavailable in read-only tabs (history versions, b
 | ⌘] | Lines | Indent Line |
 | ⌘[ | Lines | Outdent Line |
 | ⌘/ | Lines | Toggle Line Comment |
-| — | Lines | Toggle Block Comment |
+| ⌘K ⌘/ | Lines | Toggle Block Comment |
 | — | Lines | Sort Lines Ascending |
 | — | Lines | Sort Lines Ascending (Case Insensitive) |
 | — | Lines | Reverse Lines |
@@ -235,7 +236,7 @@ Commands that change text are unavailable in read-only tabs (history versions, b
 | ⌘E | Find | Use Selection for Find |
 | — | Find | Find in Selection |
 | F12 | Code | Go to Definition |
-| — | Code | Show Hover |
+| ⌘K ⌘I | Code | Show Hover |
 | ⌃Space | Code | Trigger Suggest |
 | ⌃L | Other | Scroll Cursor to Center |
 | ⌘F8 | Other | Next Change |
@@ -248,8 +249,8 @@ The keys above are the defaults and can be changed: in Settings → Shortcuts se
 
 ```json
 [
-  {"command": "palette.commands", "key": "cmd+k"},
-  {"command": "git.command", "key": ""}
+  {"command": "git.command", "key": "ctrl+cmd+g"},
+  {"command": "git.pullAll", "key": ""}
 ]
 ```
 
@@ -257,5 +258,5 @@ The keys above are the defaults and can be changed: in Settings → Shortcuts se
 - `key` is modifiers plus a key joined by `+`, case-insensitive: modifiers `cmd` (`command`, `meta`, `⌘`), `ctrl` (`control`, `⌃`), `alt` (`option`, `opt`, `⌥`), `shift` (`⇧`); symbols written at the front need no `+` (`⇧⌘P`). Keys are `a`–`z`, `0`–`9`, `f1`–`f12`, `enter`, `escape` (`esc`), `backspace`, `tab`, `space`, `delete`, `insert`, `home`, `end`, `pageup`, `pagedown`, `left`, `right`, `up`, `down` and `` - = , . / ; ' [ ] \ ` `` (or `minus`, `equal`, `comma`, `period`, `slash`, `semicolon`, `quote`, `bracketleft`, `bracketright`, `backslash`, `backquote`).
 - Conflicts are counted per receiver: the window (global, Diff tab, editor), the terminal, the file tree, the commit box and the search results are each one receiver. Within one receiver the same key conflicts only if the contexts match or one of them is global (⌥⌘F being one command in Diff tabs and another in the editor is fine): the changed binding wins, the displaced command loses its key, and its row on the shortcuts page says what took it; if two entries in the file use the same key, the later one wins.
 - The editor's built-in commands (`editor.*`, the previous table) can be rebound too; once changed, mygo's default key stops working.
-- There are no chords (two-stroke keys like ⌘K ⌘0) and no `when` conditions.
+- You can't assign chords (two-stroke keys like ⌘K ⌘0), and there are no `when` conditions. Giving ⌘K to a command of the window turns the editor's ⌘K chords off; the recorder says so before you save.
 - When the shortcuts page writes this file it rewrites it whole, one entry per line, so comments in the file are lost; entries it cannot understand are kept as they are and listed at the top of the shortcuts page, while the rest take effect. If the whole file cannot be read (it is not a JSON array) all default keys are used and the shortcuts page does not write to it, so nothing is overwritten; after you fix it in the editor and save, it takes effect immediately.

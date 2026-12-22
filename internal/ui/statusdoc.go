@@ -25,6 +25,7 @@ import (
 
 // docItems 是状态栏右边关于当前标签的几项写的字；空着的那项不出。
 type docItems struct {
+	chord      string // 编辑器按了和弦的第一个键，在等第二个
 	image      string // 宽 × 高 · 倍数
 	hex        string // 十六进制：光标那个字节的偏移
 	pos, label string // 光标位置；挤的时候写成 行:列，label 还是整句
@@ -54,6 +55,9 @@ type docState struct {
 func docItemsOf(repoOf func(d *docs.Doc) *app.Repo, indentLabel func(d *docs.Doc) string, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc, fit statusFit) (it docItems) {
 	if d == nil {
 		return it
+	}
+	if c := d.Chord(); c.Key != 0 {
+		it.chord = i18n.Tf("%s，等第二个键…", app.KeysOf(c.Mods, c.Key))
 	}
 	it.image = imageStatus(d)
 	if d.Hex && d.Buf != nil { // 十六进制没有语言、缩进、换行、编码
@@ -136,6 +140,7 @@ func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app
 	label := func(format string, get func(it docItems) string) func() string {
 		return func() string { return i18n.Tf(format, get(it.Get())) }
 	}
+	item(func(it docItems) string { return it.chord }, strong, nil)
 	item(func(it docItems) string { return it.image }, muted, nil)
 	item(func(it docItems) string { return it.hex }, muted, nil)
 	item(func(it docItems) string { return it.pos }, muted, func(x wui.Element) {

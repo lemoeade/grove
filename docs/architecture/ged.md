@@ -194,8 +194,9 @@ prefix and suffix of the two revisions, `linediff.Ends`), so `app` code works wi
   supports `Fold` / `Unfold` / `FoldAll` / `FoldLevel1`–`9` / `FoldSelection` / `FoldImports`.
 - **Keys and chords (`keys.go`, `mount.go`)**: input flows `Style.Intercept` (completion list) → `Style.Keys` (`docKeys`
   for snippets and `⌥` shortcuts, or `gedKeys` for `J`/`K` in read-only / caretless diffs) → `ged` command lookup
-  (`Style.Bindings` then `DefaultBindings`, plus single-pane chords canceled on click/blur/text) → `Style.Fallback`
-  (`edFallback`: Go to Line, completion, definition, hover, Revert Change). While a caret is active in an editable diff,
+  (`Style.Bindings` then `DefaultBindings`, plus single-pane chords, canceled by a click, blur, text or `ChordWait`, 5 s; `ChordKey` takes a second key the menu bar
+  got first, `Chord` is what the status bar shows) → `Style.Fallback`
+  (`edWire.fallback`: Go to Line, completion, definition, hover, soft wrap, Revert Change). While a caret is active in an editable diff,
   unmodified keys return early before `Style.Keys` so `J`/`K` type normally (`Esc` drops the caret).
 - **Find, replace and occurrences (`find.go`, `occur.go`)**: `Style.FindBar` (`ui/gedfind.go`) sits at the top right;
   matching uses ASCII case-folding up to `findMax` (20,000) matches in aligned order (new side + changed old lines),

@@ -27,6 +27,8 @@ type EditorView interface {
 	Command(cmd text.Command) bool
 	Focused() bool
 	FoldImports() bool
+	Chord() text.Binding
+	ChordKey(stroke text.Binding) bool
 }
 
 // SetEditorView 是界面每帧画编辑器之前：画它的部件。
@@ -118,3 +120,16 @@ type Tip struct {
 
 // EditorFocused 是编辑器上一帧有键盘焦点。
 func (d *Doc) EditorFocused() bool { return d.UsingEd() && d.edView.Focused() }
+
+// Chord 是编辑器正等着第二个键的那个和弦的第一个键（⌘K）；没在等时 Key 为 0。
+func (d *Doc) Chord() text.Binding {
+	if d.UsingEd() {
+		return d.edView.Chord()
+	}
+	return text.Binding{}
+}
+
+// ChordKey 把 stroke（只看 Mods 和 Key）交给编辑器当和弦的第二个键，返回接了没有。
+func (d *Doc) ChordKey(stroke text.Binding) bool {
+	return d.UsingEd() && d.edView.ChordKey(stroke)
+}
