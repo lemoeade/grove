@@ -106,7 +106,7 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 		commitRefs(marks, on)
 		p.unpushedMark(k, on)
 		if p.all {
-			repoLabel(k.repo, on)
+			p.repoLabel(k.repo, on)
 		}
 	})
 }
@@ -127,7 +127,7 @@ func (p *histPage) lineTail(k histKey) float32 {
 		w += iconInline + lineGap
 	}
 	if p.all {
-		w += min(repoLabelMax, wui.ShapeText(k.repo.Name, style.FontSize(noteFont), 0).Width) + lineGap
+		w += min(p.repoMax(), wui.ShapeText(k.repo.Name, style.FontSize(noteFont), 0).Width) + lineGap
 	}
 	return w
 }
@@ -308,20 +308,20 @@ func commitRefs(marks *wui.Memo[refMarks], on func() bool) {
 // lane > 0（提交图里不在主线上）时胶囊的底和图标用泳道的颜色，一眼对得上是哪条线。
 func refChip(m refMark, lane int, tight bool, on func() bool) {
 	t := theme()
-	bg, fg, icon := quietFill(t), t.TextMuted, t.TextMuted
+	bg, fg, icon := gray(t, grayOn), t.TextMuted, t.TextMuted
 	if m.head {
 		ink := accentInk(t)
-		bg, fg, icon = ink.Alpha(0.12), ink, ink
+		bg, fg, icon = accentWash(t), ink, ink
 	}
 	if lane > 0 {
 		icon = laneColors(t).of(t, lane, false)
-		bg = icon.Alpha(0.16)
+		bg = markTint(t, icon)
 	}
 	maxW := float32(histChipMax)
 	if tight {
 		maxW = histChipTight
 	}
-	wui.Row().Style(style.Gap(chipGap), style.Align(style.Center), style.Padding(1, chipPad), style.Radius(pillRadius), style.Shrink(1), style.MinWidth(m.minW()), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
+	wui.Row().Style(chipLook(), style.Shrink(1), style.MinWidth(m.minW()), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
 		wui.Icon(m.icon).Style(style.FontSize(iconInline), style.NoShrink(true), onAccentText(on, icon))
 		wui.Text(m.name).Style(style.FontSize(capFont), style.FontWeight(500), oneLine(), style.MaxWidth(maxW))
 		if m.twin {
@@ -515,12 +515,12 @@ func (p *histPage) commitBody(k histKey, items []string) {
 			}
 		}
 		muted := theme().TextMuted
-		wui.Column().Style(style.Gap(3), style.MinWidth(0)).Children(func() {
+		wui.Column().Style(style.Gap(4), style.MinWidth(0)).Children(func() {
 			for _, it := range shown {
 				wui.Row().Style(style.Gap(6), style.Align(style.Start), style.MinWidth(0)).Children(func() {
 					if strings.HasPrefix(it, "- ") || strings.HasPrefix(it, "* ") {
 						it = it[2:]
-						wui.Box().Style(style.Width(3), style.Height(3), style.Margin(7, 0, 0, 1), style.Radius(pillRadius), style.Background(muted.Alpha(0.7)), style.NoShrink(true))
+						wui.Box().Style(style.Width(4), style.Height(4), style.Margin(6, 0, 0, 0), style.Radius(pillRadius), style.Background(faintIcon(theme())), style.NoShrink(true))
 					}
 					wui.Text(it).Style(style.FontSize(bodyFont), style.TextColor(muted), style.Grow(1), style.MinWidth(0), cut)
 				})

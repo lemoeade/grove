@@ -76,7 +76,7 @@ func TestToneContrast(t *testing.T) {
 		}
 		for name, r := range map[string]float64{
 			"要处理的实心块": contrast(alertInk, alertFill(th)), "要处理的横条": contrast(th.Text, alertTint(th)), "危险按钮": contrast(white, dangerFill(th)),
-			"占位的": contrast(placeholderInk(th), th.Surface),
+			"占位的": contrast(faintInk(th), th.Surface),
 		} {
 			if r < 4.5 {
 				t.Errorf("深色 %v：%s的字只有 %.2f:1", th.Dark, name, r)

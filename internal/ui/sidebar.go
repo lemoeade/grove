@@ -24,7 +24,7 @@ func sidebar(a *app.App, mn *ctxMenus) {
 	col.Children(func() {
 		sel := wui.NewSignal(0)
 		wui.Watch(read(mode).Get, func(m, _ string) { sel.Set(max(0, slices.Index(sidebarModes, m))) })
-		wui.Row().Style(style.Height(headerHeight+4), style.Padding(0, 8), style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+		wui.Row().Style(style.Height(headerHeight), style.Padding(0, 4), style.Align(style.Center), style.NoShrink(true)).Draw(drawBottomLine).Children(func() {
 			segIconTabs(sel, seg{iconFiles, i18n.T("文件"), app.Tip(i18n.T("文件"), "view.files")},
 				seg{iconSearch, i18n.T("搜索"), app.Tip(i18n.T("搜索"), "view.search")}, seg{iconBranch, "Git", app.Tip("Git", "view.git")},
 				seg{iconOutline, i18n.T("大纲"), i18n.T("当前文件的大纲")}) // 靠左一组，不铺满
@@ -53,25 +53,13 @@ func sidebar(a *app.App, mn *ctxMenus) {
 	})
 }
 
-// noRepos 是列表里一个仓库都没有时侧栏的样子；空工作区（第一次用）是打开文件夹 / 工作区文件两个按钮。两种都能克隆。
-func noRepos(wsPath string, hidden []string, actRepos app.ReposMod, actApp execActs, actOps app.OpsMod) {
-	wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Justify(style.Center), style.Align(style.Center), style.Gap(10), style.Padding(16)).Children(func() {
-		wui.Icon(iconFolder).Style(style.FontSize(iconEmpty), style.TextColor(style.Palette.TextMuted.Alpha(0.6)))
-		if wsPath == "" { // 空工作区：第一次用，或最近的都打不开了
-			wui.Text(i18n.T("没有打开的工作区")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
-			wui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() { // 一样宽，上下摞着不参差
-				pushButton(i18n.T("打开文件夹…"), btnPrimary).Tooltip(app.Tip(i18n.T("打开文件夹"), "file.openFolder")).OnClick(func() {
-					actApp.Exec("file.openFolder")
-				})
-				pushButton(i18n.T("打开工作区文件…"), btnPlain).Tooltip(i18n.T("打开 VS Code 的 .code-workspace")).OnClick(func() {
-					actApp.Exec("file.openWsFile")
-				})
-				pushButton(i18n.T("克隆仓库…"), btnPlain).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完当工作区打开")).OnClick(func() {
-					actOps.OpenClone()
-				})
-			})
-			return
-		}
+// noRepos 是列表里一个仓库都没有时侧栏的样子。空工作区（wsPath 是空的）什么都不写：没有打开、怎么打开，主区中间写着（noWorkspace）。
+func noRepos(wsPath string, hidden []string, actRepos app.ReposMod, actOps app.OpsMod) {
+	if wsPath == "" {
+		return
+	}
+	wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Justify(style.Center), style.Align(style.Center), style.Gap(8), style.Padding(16)).Children(func() {
+		wui.Icon(iconFolder).Style(style.FontSize(iconEmpty), style.TextColor(faintIcon(theme())))
 		wui.Text(i18n.T("列表里没有仓库")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted))
 		wui.Column().Style(style.Gap(8), style.Align(style.Stretch)).Children(func() {
 			pushButton(i18n.T("添加仓库…"), btnPrimary).Tooltip(app.Tip(i18n.T("添加仓库"), "repo.add")).OnClick(func() {
@@ -85,6 +73,21 @@ func noRepos(wsPath string, hidden []string, actRepos app.ReposMod, actApp execA
 					actRepos.ShowAllRepos()
 				})
 			}
+		})
+	})
+}
+
+// noWorkspace 是空工作区（第一次用，或最近的都打不开了）的主区：整个窗口只有这里写"没有打开的工作区"，下面是打开的三个按钮。
+func noWorkspace(actApp execActs, actOps app.OpsMod) {
+	emptyNote(iconLayers, i18n.T("没有打开的工作区"), "", faintIcon(theme()), func() {
+		pushButton(i18n.T("打开文件夹…"), btnPrimary).Tooltip(app.Tip(i18n.T("打开文件夹"), "file.openFolder")).OnClick(func() {
+			actApp.Exec("file.openFolder")
+		})
+		pushButton(i18n.T("打开工作区文件…"), btnPlain).Tooltip(i18n.T("打开 VS Code 的 .code-workspace")).OnClick(func() {
+			actApp.Exec("file.openWsFile")
+		})
+		pushButton(i18n.T("克隆仓库…"), btnPlain).Tooltip(i18n.T("从地址克隆一个 Git 仓库，克隆完当工作区打开")).OnClick(func() {
+			actOps.OpenClone()
 		})
 	})
 }

@@ -180,7 +180,7 @@ func TestHistoryGraph(t *testing.T) {
 	// HEAD 外面一圈（泳道 0）
 	expect("HEAD 的外圈", at(gx(0)+graphRingR, nodeY("合并 feature/search")), lane(0))
 	// 日期段头（第一个提交上面）没有节点
-	if n := count(gx(0)-4, find("试验：新布局").Y-histDayH, gx(0)+4, find("试验：新布局").Y-2, lane(1)); n > 0 {
+	if n := count(gx(0)-4, find("试验：新布局").Y-sideHeadH, gx(0)+4, find("试验：新布局").Y-2, lane(1)); n > 0 {
 		t.Errorf("日期段头左边有 %d 个泳道 1 颜色的像素", n)
 	}
 

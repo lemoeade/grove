@@ -3,7 +3,6 @@ package ui
 import (
 	"path"
 	"slices"
-	"strings"
 
 	s "github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -60,7 +59,7 @@ const (
 // 行是按钮：Tab 进来，↑↓ 在行间走（到头停住），⏎ / 空格打开。
 func startPage(win *app.Window, wsp *app.Workspace, actApp areaActs, actEd app.EdMod, actPalette app.PaletteMod) {
 	when(func() bool { return winOf(win).bareStart }, func() { wui.Box().Style(s.Grow(1)) }, func() {
-		p := &startView{set: win.Settings(), wsp: wsp, app: actApp, ed: actEd, focus: wui.NewSignal(startItem{})}
+		p := &startView{set: win.Settings, wsp: wsp, app: actApp, ed: actEd, focus: wui.NewSignal(startItem{})}
 		p.cmds = readList(func() []startItem { return startCommandsOf(win.Lay.BottomBar) })
 		p.recent = readList(func() []startItem { return startRecentOf(win.Shared.Recent, actPalette.RepoOfPath) })
 		p.changes = readList(func() []startItem { return startChangesOf(wsp.Repos) })
@@ -70,7 +69,7 @@ func startPage(win *app.Window, wsp *app.Workspace, actApp areaActs, actEd app.E
 
 // startView 是一张起始页：三块各有哪些行，和键盘在哪一行上。
 type startView struct {
-	set                   *workspace.Settings
+	set                   func() *workspace.Settings
 	wsp                   *app.Workspace
 	app                   areaActs
 	ed                    app.EdMod
@@ -83,10 +82,10 @@ func (p *startView) page() {
 	page := wui.ScrollView().Style(s.Grow(1), s.MinHeight(0))
 	page.OnShortcut(0, wui.KeyDown, func() { p.step(1) }).OnShortcut(0, wui.KeyUp, func() { p.step(-1) })
 	page.Children(func() {
-		wui.Row().Style(s.Justify(s.Center), s.Padding(36, 32, 28)).Children(func() {
-			wui.Column().Style(s.Gap(22), s.MaxWidth(620), s.Grow(1), s.MinWidth(0)).Children(func() {
+		wui.Row().Style(s.Justify(s.Center), s.Padding(24)).Children(func() {
+			wui.Column().Style(s.Gap(24), s.MaxWidth(620), s.Grow(1), s.MinWidth(0)).Children(func() {
 				wui.Column().Style(s.Gap(4)).Children(func() {
-					wui.Text(read(p.wsp.WsName)).Style(s.FontSize(headFont), s.FontWeight(650), s.SingleLine(true))
+					wui.Text(read(p.wsp.WsName)).Style(s.FontSize(headFont), s.FontWeight(600), s.SingleLine(true))
 					wui.Text(read(func() string { return reposSummary(p.wsp.Repos).line() })).Style(s.FontSize(noteFont), s.TextColor(muted), s.SingleLine(true))
 				})
 				startSection(i18n.T("开始"), p.cmds, func() { p.rows(p.cmds) })
@@ -113,7 +112,7 @@ func startSection(title string, items *wui.Memo[[]startItem], body func()) {
 		t := theme()
 		wui.Column().Style(s.Gap(6)).Children(func() {
 			wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.Padding(0, 4))
-			wui.Column().Style(s.Radius(cardRadius), s.Padding(4), s.Background(toolFill(t, 0.035)), s.BorderWidth(1), s.BorderColor(t.Border.Alpha(0.55))).Children(body)
+			groupCard().Style(s.Padding(4)).Children(body)
 		})
 	})
 }
@@ -171,7 +170,7 @@ func (p *startView) changesOfRepos() {
 	}, slices.Equal)
 	wui.For(repos, func(r *app.Repo) *app.Repo { return r }, func(r *app.Repo) {
 		when(func() bool { return len(p.wsp.Repos) > 1 }, func() {
-			wui.Row().Style(s.Height(26), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
+			wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 8), s.Gap(6), s.Align(s.Center)).Children(func() {
 				wui.Text(read(func() string { return r.Name })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.SingleLine(true))
 				wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted))
 				wui.Text(read(func() string { return r.Status.Branch })).Style(small, s.Ellipsis("…"), s.MinWidth(0))
@@ -196,11 +195,11 @@ func (p *startView) rows(items *wui.Memo[[]startItem]) {
 	wui.For(items, func(it startItem) startItem { return it }, func(it startItem) {
 		b := wui.ButtonBase().FocusBind(p.focus, it)
 		b.Label(read(func() string { return p.label(it) })).OnClick(func() { p.open(it) })
-		b.Style(s.Height(28), s.Padding(0, 8), s.Gap(8), s.Radius(ctlRadius), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
+		b.Style(s.Height(stripHeight), s.Padding(0, 8), s.Gap(8), s.Radius(ctlRadius), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			if b.Focused() {
-				return s.Background(toolFill(t, 0.1))
+				return s.Background(gray(t, grayOn))
 			}
-			return s.Hover(s.Background(toolFill(t, 0.07)))
+			return s.Hover(s.Background(gray(t, grayRow)))
 		}))
 		b.Children(func() { p.row(it) })
 	})
@@ -250,13 +249,18 @@ func (p *startView) row(it startItem) {
 	switch it.kind {
 	case startChange:
 		p.indent()
-		startFile(p.set, it.rel)
-		remake(func() byte { ch, _ := startChangeOf(it); return ch.Code }, func(code byte) { codeLetter(code, nil) })
+		remake(func() git.Change { ch, _ := startChangeOf(it); return ch }, func(ch git.Change) {
+			if ch.Path == "" { // 列表马上换掉这一行
+				return
+			}
+			changeLabel(p.set(), ch, nil, bodyFont, changeName(p.set, ch.Code, nil))
+			codeLetter(ch.Code, nil)
+		})
 	case startMore:
 		p.indent()
 		wui.Text(read(func() string { return p.label(it) })).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
 	case startFileRow:
-		startFile(p.set, it.rel)
+		startFile(p.set(), it.rel)
 		wui.Text(it.r.Name).Style(small, s.NoShrink(true))
 	case startCommand:
 		i := slices.IndexFunc(startCommands, func(c startCmd) bool { return c.id == it.rel })
@@ -272,18 +276,11 @@ func (p *startView) indent() {
 	when(func() bool { return len(p.wsp.Repos) > 1 }, func() { wui.Box().Style(s.Width(14), s.NoShrink(true)) })
 }
 
-// startFile 是一行里的文件：图标、文件名，后面灰的目录。
+// startFile 是"最近的文件"里的一行：图标、文件名，后面灰的目录。
 func startFile(set *workspace.Settings, rel string) {
-	clean := strings.TrimSuffix(rel, "/") // 未跟踪的目录是 "store/"：名字写 "store/"，目录是它上面那层
-	name := path.Base(clean)
-	if clean != rel {
-		folderGlyph(set, []string{name}, false, false, nil).Style(s.NoShrink(true))
-		name += "/"
-	} else {
-		fileGlyph(set, rel, nil).Style(s.NoShrink(true))
-	}
-	wui.Text(name).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
-	if dir := path.Dir(clean); dir != "." {
+	fileGlyph(set, rel, nil).Style(s.NoShrink(true))
+	wui.Text(path.Base(rel)).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
+	if dir := path.Dir(rel); dir != "." {
 		wui.Text(dir).Style(s.FontSize(noteFont), s.TextColor(theme().TextMuted), oneLine())
 	}
 	wui.Spacer()

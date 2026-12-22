@@ -28,6 +28,23 @@ What changed in each version, newest first.
   - The selected row looks the same in every list, and a bar on its left shows which list has the keyboard.
   - In the dark theme the current branch, switched-on filters and other text in the accent color are readable with the
     default Black accent, and so are placeholders in input fields. Terminals have the same background as the editor.
+- The same thing looks the same everywhere. Colors, grays, heights, spacing, overlays and buttons each come from one short
+  list now.
+  - Diffs, the marks next to the line numbers, inline changes and conflicts use the green, red and blue of the file tree. They
+    used to have a second set of their own, so "added" was one green in the sidebar and another in the diff. In a conflict,
+    yours is green and theirs is blue.
+  - In the dark theme with the default Black accent, Commit and the other main buttons are light with dark text. The mid gray
+    they had looked switched off. Buttons that can't be pressed look the same everywhere.
+  - The filter box of the file tree is at the top of the sidebar, where Search has its box.
+  - Changed files in the Git panel and on the start page have the color of their name in the file tree; Settings → File Tree → "Color file names by Git
+    status" covers both.
+  - Icons in the Git panel, Quick Open and search results no longer have a tile behind them; tabs and the title bar path keep
+    it. The commit graph has clearer colors in the light theme.
+  - Code blocks in the Markdown preview have the editor's colors, and its notes and warnings the ones used elsewhere.
+  - Titles, arrows and rows in the sidebar start on the same lines on every page. Tooltips, popups, dialogs and notifications
+    have the same edge and shadow, and a drop target always has the same ring.
+  - Times, hashes and placeholders are easier to read in both themes.
+  - An empty workspace says so once, in the middle of the window, instead of in every panel.
 - Small things you look at all day:
   - A search result keeps the match in view when the line is too long for the sidebar, and the line above the results shows
     in full, on two lines if it has to.

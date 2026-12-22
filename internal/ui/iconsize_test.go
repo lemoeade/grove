@@ -16,10 +16,14 @@ import (
 var sizedIcons = map[string]struct {
 	arg, nargs int
 }{
-	"squareButton":  {4, 7}, // squareButton(ic, label, tip, size, iconSize, disabled, fn)
-	"fileGlyphSize": {4, 5}, // fileGlyphSize(set, name, on, dim, size)
-	"chevron":       {0, 5}, // chevron(size, open, name, color, toggle)
-	"foldArrow":     {0, 2}, // foldArrow(size, open)
+	"squareButton":  {4, 7},  // squareButton(ic, label, tip, size, iconSize, disabled, fn)
+	"fileGlyphSize": {4, 5},  // fileGlyphSize(set, name, on, dim, size)
+	"chevron":       {0, 5},  // chevron(size, open, name, color, toggle)
+	"arrowBox":      {0, 3},  // arrowBox(size, open, color)
+	"foldArrow":     {0, 2},  // foldArrow(size, open)
+	"glyphOf":       {4, 5},  // glyphOf(t, name, on, dim, size)
+	"fileGlyphOf":   {4, 5},  // fileGlyphOf(t, name, on, dim, size)
+	"glyphBox":      {0, -1}, // glyphBox(g)：大小在 g 里，是 glyphOf 给的，只免查它自己
 }
 
 // TestIconSizes 扫界面各包（uiPackages）的源码：图标只有三档（iconInline / iconRow / iconTool，空态 iconEmpty），

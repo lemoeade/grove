@@ -1,7 +1,6 @@
 package ui
 
 import (
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/lemoeade/grove/internal/gmd"
@@ -9,7 +8,7 @@ import (
 )
 
 // 这个文件是 Markdown 预览的排版：比界面的字大一号、行距宽一些，一级、二级标题下面一条线（GitHub 的样子），
-// 代码用编辑器的字体，表格隔行一点底色。
+// 代码用编辑器的字体，表格隔行一点底色；颜色在 codetheme.go 的 mdColors。
 
 // mdTheme 是预览的排版主题，code 是代码的字体。窗口主题、风格变了整个窗口重建，所以预览排的时候算一次。
 func mdTheme(code string) *markdown.Theme {
@@ -28,7 +27,6 @@ func mdTheme(code string) *markdown.Theme {
 	th.CodeSize = 0.86
 	th.CodeBlockPadding = 0.9
 	th.QuoteBarWidth = 3.5
-	th.TableStripe = s.Palette.Text.Alpha(0.025)
 	th.TableCellPadding = [2]float32{0.75, 0.45}
 	sizes := [6]float32{2, 1.5, 1.25, 1.05, 0.95, 0.88}
 	tops := [6]float32{1.6, 1.5, 1.35, 1.2, 1.2, 1.2}
@@ -37,7 +35,8 @@ func mdTheme(code string) *markdown.Theme {
 		h.Size, h.Top, h.Bottom = sizes[i], tops[i], 0.6
 		h.Rule = i < 2
 	}
-	th.Headings[0].Weight = 700
+	th.Headings[0].Weight = 600
+	mdColors(t, th)
 	return th
 }
 

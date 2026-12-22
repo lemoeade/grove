@@ -97,6 +97,9 @@ type rebaseStep struct {
 	x    docs.RebaseAction
 }
 
+// rebaseNumW 是一行前面序号的宽，下面的信息框让开它。
+const rebaseNumW = 20
+
 // rebaseRow 是计划里的一步：提交 hash 那一行。
 func rebaseRow(actOps app.OpsMod, p *docs.RebasePlan, hash string, locked *wui.Memo[bool], on func() bool) {
 	at := rebaseIndex(p, hash)
@@ -114,7 +117,7 @@ func rebaseRow(actOps app.OpsMod, p *docs.RebasePlan, hash string, locked *wui.M
 	small := s.Of(s.FontSize(capFont), mutedText(on), s.SingleLine(true))
 	wui.Column().Style(s.Padding(4, 6, 4, 8), s.Gap(4)).Children(func() {
 		wui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			wui.Text(func() string { return strconv.Itoa(st.Get().i + 1) }).Style(s.Font(mono()), s.FontSize(capFont), mutedText(on), s.Width(20), s.NoShrink(true))
+			wui.Text(func() string { return strconv.Itoa(st.Get().i + 1) }).Style(s.Font(mono()), s.FontSize(capFont), mutedText(on), s.Width(rebaseNumW), s.NoShrink(true))
 			rebaseAction(actOps.SetRebaseAction, p, hash, st, locked)
 			wui.Text(cm.Short).Style(s.Font(mono()), s.FontSize(capFont), onAccentText(on, theme().TextMuted), s.SingleLine(true), s.NoShrink(true))
 			wui.Text(cm.Subject).Style(s.FontSize(bodyFont), s.FontWeight(500), oneLine(), s.Grow(1), s.Dynamic(func() s.Attr {
@@ -140,7 +143,7 @@ func rebaseRow(actOps app.OpsMod, p *docs.RebasePlan, hash string, locked *wui.M
 			case x.HasMsg():
 				rebaseMsg(p, hash, x, st, locked)
 			case x == docs.RebaseEdit:
-				wui.Text(i18n.T("会停在这里；改完用 Git 栏的横幅继续")).Style(s.FontSize(capFont), mutedText(on), s.Margin(0, 0, 0, 28))
+				wui.Text(i18n.T("会停在这里；改完用 Git 栏的横幅继续")).Style(s.FontSize(capFont), mutedText(on), s.Margin(0, 0, 0, rebaseNumW+8))
 			}
 		})
 	})
@@ -149,12 +152,12 @@ func rebaseRow(actOps app.OpsMod, p *docs.RebasePlan, hash string, locked *wui.M
 // rebaseAction 是一行上的动作选择：点开是弹出菜单（当前的打勾，不能合并的灰着）。
 func rebaseAction(setRebaseAction func(p *docs.RebasePlan, i int, x docs.RebaseAction), p *docs.RebasePlan, hash string, st *wui.Memo[rebaseStep], locked *wui.Memo[bool]) {
 	t := theme()
-	b := wui.ButtonBase().Style(s.Width(84), s.Height(22), s.NoShrink(true), s.Padding(0, 4, 0, 8), s.Gap(4), s.Align(s.Center),
+	b := wui.ButtonBase().Style(s.Width(84), s.Height(barCtlHeight), s.NoShrink(true), s.Padding(0, 4, 0, 8), s.Gap(4), s.Align(s.Center),
 		s.Radius(ctlRadius), s.BorderWidth(1), s.BorderColor(t.Border), s.Dynamic(func() s.Attr {
 			if locked.Get() {
 				return s.Attr{}
 			}
-			return s.Hover(s.Background(toolFill(t, 0.06)))
+			return s.Hover(s.Background(gray(t, grayHover)))
 		})).
 		Label(func() string { return i18n.Tf("第 %d 行做什么：%s", st.Get().i+1, st.Get().x) }).Tooltip(func() string { return st.Get().x.Text() }).Disabled(locked).Children(func() {
 		wui.Text(func() string { return st.Get().x.String() }).Style(s.Font(mono()), s.FontSize(noteFont), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
@@ -186,7 +189,7 @@ func rebaseMsg(p *docs.RebasePlan, hash string, x docs.RebaseAction, st *wui.Mem
 		return &gone
 	}, p.Defaults) // 改了这一条，后面 squash 的默认信息要跟着变
 	ta := textArea(text).Lines(2, 8).Placeholder(i18n.T("提交信息")).ReadOnly(locked)
-	ta.Label(func() string { return i18n.Tf(label, st.Get().i+1) }).Style(s.Font(mono()), s.FontSize(noteFont), s.Margin(0, 0, 0, 28))
+	ta.Label(func() string { return i18n.Tf(label, st.Get().i+1) }).Style(s.Font(mono()), s.FontSize(noteFont), s.Margin(0, 0, 0, rebaseNumW+8))
 }
 
 // rebaseBar 是向导上面说现在怎样的一栏：跑着、停下了（第几步、为什么）、停下以后结束了。没开始时没有。
@@ -225,9 +228,9 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, p *docs.RebasePl
 func rebaseFooter(actEd app.EdMod, actOps app.OpsMod, d *docs.Doc, p *docs.RebasePlan) {
 	t := theme()
 	line := s.Of(s.FontSize(capFont), oneLine())
-	wui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border)).Children(func() {
+	wui.Row().Style(s.Padding(6, 8, 6, 12), s.Gap(8), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border)).Children(func() {
 		wui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
-			wui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			wui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				wui.Text(read(func() string { return i18n.Tn("%d 个提交 → %d 个", len(p.Steps), app.RebaseResult(p)) })).
 					Style(s.FontSize(noteFont), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true))
 				pushed, color := app.RebasePushed(p), t.TextMuted

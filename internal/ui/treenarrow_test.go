@@ -39,7 +39,7 @@ func TestTreeHeadNarrow(t *testing.T) {
 		{"一个仓库", testutil.Workspace(t, repo.Root), name, 280, 60},
 		{"链接的工作树", testutil.Workspace(t, wt), "workbench-side-tree", 360, 60},
 		{"读不出来", testutil.Workspace(t, broken.Root), "workbench-broken", 360, 45},
-		{"几个仓库", testutil.Workspace(t, repo.Root, wt), i18n.T("仓库"), 280, 60},
+		{"几个仓库", testutil.Workspace(t, repo.Root, wt), i18n.T("仓库列表"), 280, 60},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			a, tt, wait := newUI(t, c.ws, "")

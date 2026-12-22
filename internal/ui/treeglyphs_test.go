@@ -142,7 +142,7 @@ func TestFolderTint(t *testing.T) {
 		}
 	}
 	for _, th := range []*wui.Theme{light, dark} {
-		grey := th.TextMuted.Alpha(0.8)
+		grey := faintIcon(th)
 		for _, c := range []struct {
 			dirs    []string
 			ignored bool
@@ -151,7 +151,7 @@ func TestFolderTint(t *testing.T) {
 			{[]string{"src"}, false, tintBlue.color(th)},
 			{[]string{"foo"}, false, grey},
 			{[]string{"node_modules"}, false, grey},
-			{[]string{"src"}, true, th.TextMuted.Alpha(0.5)},
+			{[]string{"src"}, true, offInk(th)},
 		} {
 			k, ok := folderKindOf(c.dirs)
 			if got := folderColor(th, k, ok, c.ignored); got != c.want {
@@ -222,7 +222,7 @@ func TestFolderTint(t *testing.T) {
 }
 
 // 文件树里的彩色图标是"安静"的（#20）：没有底块，图形是类别色往次级字色混 quietMix；
-// Go / Markdown / JSON / 图片几类还是各是各的颜色。选中块上、灰显的和 glyphOf 一样。标签那一档（iconRow）照旧有底块。
+// Go / Markdown / JSON / 图片几类还是各是各的颜色。选中块上、灰显的和 glyphOf 一样。两档大小的图形一样大。标签和标题栏的路径照旧有底块（fileTile）。
 func TestQuietGlyph(t *testing.T) {
 	for _, th := range []*wui.Theme{wui.LightTheme(), wui.DarkTheme()} {
 		dark := th.Dark
@@ -239,6 +239,9 @@ func TestQuietGlyph(t *testing.T) {
 				t.Errorf("dark=%v %s 和 %s 一个颜色，分不开类型", dark, name, prev)
 			}
 			seen[g.ink] = name
+		}
+		if small, big := fileGlyphOf(th, "main.go", false, false, iconRow), fileGlyphOf(th, "main.go", false, false, iconTool); small.icon != big.icon || small.tile != s.Transparent {
+			t.Errorf("dark=%v 改动、搜索结果里的图标：图形 %v、底块 %v；要和树里的 %v 一样大、没有底块", dark, small.icon, small.tile, big.icon)
 		}
 		if g := quiet(th, glyphOf(th, "README.md", false, false, iconTool), false, false); g.ink != glyphOf(th, "README.md", false, false, iconTool).ink {
 			t.Errorf("dark=%v README.md：文档本来是正文灰，不该再混", dark)

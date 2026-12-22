@@ -16,7 +16,9 @@ import (
 // paletteRows 是面板列表最多同时显示几行，多了滚动。
 const (
 	paletteRows = 12
-	paletteRowH = 28
+	paletteRowH = stripHeight
+	palettePadX = 8  // 面板里一行的左右，面板自己还有 6
+	paletteTop  = 56 // 离窗口顶边多远（⌃Tab 的列表也是）
 )
 
 // palette 是快速打开 / 命令面板（⌘P、⇧⌘P）：窗口上方居中的浮层，输入框加列表。
@@ -30,11 +32,9 @@ func palette(set *workspace.Settings, p *app.PaletteState, actApp listSelActs, a
 	})
 	size := wui.Current().Size()
 	wui.DialogBase(open, func(back, panel wui.Element) {
-		t := theme()
-		back.Style(s.Justify(s.Start), s.Padding(56, 16, 16, 16))
-		panel.Style(s.Width(func() float32 { return min(640, max(280, size.Get().Width-32)) }), s.Padding(6), s.Gap(4), s.Radius(dlgRadius),
-			s.BorderWidth(1), s.BorderColor(t.Border), shadowDialog())
-		observe(frostFill(panel, overlayBg(t))) // 和 dialogFrame 一样的圆角、阴影；磨砂的（frost.go）
+		back.Style(s.Justify(s.Start), s.Padding(paletteTop, 16, 16, 16))
+		panel.Style(s.Width(func() float32 { return min(640, max(280, size.Get().Width-32)) }), s.Padding(6), s.Gap(4))
+		observe(floatLook(panel, floatDialog)) // 和 dialogFrame 一样；磨砂的（frost.go）
 		paletteHeading(p)
 		field := paletteField(p, actPalette)
 		paletteNote(p)
@@ -92,7 +92,7 @@ func paletteField(p *app.PaletteState, actPalette app.PaletteMod) wui.Element {
 				return i18n.T("代码操作")
 			}
 			return i18n.T("快速打开或命令")
-		}).Style(s.FontSize(titleFont), s.Grow(1), s.MinWidth(0), s.Height(30), s.PlaceholderColor(placeholderInk(theme()))).AutoFocus()
+		}).Style(s.FontSize(titleFont), s.Grow(1), s.MinWidth(0), s.Height(headerHeight), s.PlaceholderColor(faintInk(theme()))).AutoFocus()
 	})
 	onBeat(func() {
 		if p.TakeSelectAll() { // 改名：旧名字选着，直接打字就换掉
@@ -118,7 +118,7 @@ func paletteHeading(p *app.PaletteState) {
 		if h.server != "" {
 			label += " · " + h.server
 		}
-		wui.Row().Style(s.Padding(4, 10, 0, 10), s.Gap(5), s.Align(s.Baseline), s.MinWidth(0)).Label(label).Children(func() {
+		wui.Row().Style(s.Padding(4, palettePadX, 0, palettePadX), s.Gap(6), s.Align(s.Baseline), s.MinWidth(0)).Label(label).Children(func() {
 			wui.Text(h.what).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
 			if h.sym != "" {
 				wui.Text(h.sym).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), s.TextColor(accentInk(theme())), oneLine(), s.Shrink(1))
@@ -139,7 +139,7 @@ func paletteNote(p *app.PaletteState) {
 		return p.Note
 	})
 	wui.Show(func() bool { return note.Get() != "" }, func() {
-		wui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 10, 2, 10)).Children(func() {
+		wui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, palettePadX, 2, palettePadX)).Children(func() {
 			when(func() bool { return p.Busy() != "" }, func() { spinner(iconRow) })
 			wui.Text(note).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0), s.Shrink(1)) // 长的折行：这些写法只在这里说
 		})
@@ -173,13 +173,13 @@ func paletteList(set *workspace.Settings, p *app.PaletteState, actPalette app.Pa
 	t := theme()
 	right := func() float32 {
 		if len(items.Get()) > paletteRows {
-			return 10 + t.ScrollbarStyle.TrackWidth
+			return palettePadX + t.ScrollbarStyle.TrackWidth
 		}
-		return 10
+		return palettePadX
 	}
 	lk := newListLook(set)
-	lk.active = true // 键盘在输入框里，上下键移的是这个列表
-	under := -1      // 指针下面那一行
+	lk.inset = true
+	under := -1 // 指针下面那一行
 	sel := bound(func() *int { return actApp.ListSel(app.ListPalette, nil) }, nil)
 	list := wui.List(items, func(v paletteItem) int { return v.i }, func(v paletteItem, r wui.ListRow) {
 		row := r.Element().Style(s.Cursor(s.CursorPointer)).OnClick(func() { actPalette.AcceptPalette(v.i) })
@@ -254,10 +254,10 @@ func paletteLabel(v paletteItem) string {
 func paletteRow(set *workspace.Settings, v paletteItem, on func() bool, right func() float32) {
 	t := theme()
 	it := v.it
-	onMuted := t.AccentText.Alpha(0.75)
+	onMuted := onAccentFaint(t)
 	text, muted := onAccentText(on, t.Text), mutedText(on)
 	if v.off {
-		text = onColor(on, t.TextMuted.Alpha(0.7), onMuted.Alpha(0.7))
+		text = onColor(on, offInk(t), onMuted)
 	}
 	left := float32(10)
 	if it.Under {
@@ -362,13 +362,13 @@ func cutW() s.Attr           { return s.Of(s.MinWidth(0), s.Shrink(1)) }
 func actionRow(v paletteItem, on func() bool, text, muted s.Attr) {
 	t := theme()
 	it := v.it
-	ic, fg, onFg := iconPencil, t.TextMuted, t.AccentText.Alpha(0.75)
+	ic, fg, onFg := iconPencil, t.TextMuted, onAccentFaint(t)
 	if it.Kind == app.ItemCodeAction {
 		ic = actionIcon(it.Group)
 		fg = actionColor(t, it.Group)
 	}
 	if v.off {
-		fg, onFg = t.TextMuted.Alpha(0.6), onFg.Alpha(0.6)
+		fg = offInk(t)
 	}
 	wui.Icon(ic).Style(s.FontSize(iconRow), onColor(on, fg, onFg), s.NoShrink(true))
 	hitText(it.Text, it.Hits, 0).Style(s.FontSize(bodyFont), text).Style(cutW())
@@ -428,7 +428,7 @@ func hitText(str string, hits []int, off int) wui.Element {
 			k++
 			at = search.RuneCeil(str, at+1)
 		}
-		spans = append(spans, wui.Span{Text: str[i:at], Style: s.FontWeight(700)})
+		spans = append(spans, wui.Span{Text: str[i:at], Style: s.FontWeight(600)})
 	}
 	if at < len(str) || len(spans) == 0 {
 		spans = append(spans, wui.Span{Text: str[at:]})

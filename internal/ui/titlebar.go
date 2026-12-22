@@ -31,7 +31,7 @@ func titleBar(a *app.App, mn *ctxMenus) {
 	wui.Watch(bar.Get, func(b, _ wui.TitleBar) { // 红绿灯占的位置（启动、全屏时变）记一笔，对齐用
 		log.Printf("标题栏：窗口按钮 %+v，行高 %v，红绿灯放在 %+v", b, barHeight, TrafficLights)
 	})
-	wui.Row().Style(style.Height(barHeight), style.Gap(10), style.Align(style.Center), style.NoShrink(true), style.Dynamic(func() style.Attr {
+	wui.Row().Style(style.Height(barHeight), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.Dynamic(func() style.Attr {
 		b := bar.Get()
 		return style.Padding(0, b.Right+8, 0, b.Left+8)
 	})).DragWindow().Children(func() {
@@ -72,11 +72,11 @@ type titleItems struct {
 	menus *ctxMenus
 }
 
-// wsButton 是工作区名（空工作区写"没有打开的工作区"），点开是工作区菜单。
+// wsButton 是工作区名（空工作区只写"工作区"，没有打开写在主区中间），点开是工作区菜单。
 func (tb *titleItems) wsButton() {
 	name := read(func() string {
 		if tb.wsp.WsPath == "" {
-			return i18n.T("没有打开的工作区")
+			return i18n.T("工作区")
 		}
 		return tb.wsp.WsName()
 	})
@@ -86,9 +86,9 @@ func (tb *titleItems) wsButton() {
 		}
 		return name.Get()
 	}
-	b := wui.ButtonBase().Label(label).Tooltip(read(func() string { return tb.wsp.WsPath })).Style(style.Gap(4), style.Align(style.Center), style.Padding(3, 6), style.Radius(ctlRadius),
+	b := wui.ButtonBase().Label(label).Tooltip(read(func() string { return tb.wsp.WsPath })).Style(style.Gap(4), style.Align(style.Center), style.Padding(4, 6), style.Radius(ctlRadius),
 		style.Cursor(style.CursorPointer), style.MinWidth(0), style.MaxWidth(200), style.NoShrink(true), // 面包屑先缩
-		style.Hover(style.Background(toolFill(theme(), 0.06))))
+		style.Hover(style.Background(gray(theme(), grayHover))))
 	b.Children(func() {
 		wui.Icon(iconLayers).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted))
 		wui.Text(name).Style(style.FontSize(bodyFont), style.FontWeight(600), oneLine(), style.Margin(0, 0, textNudge, 0))
@@ -102,7 +102,7 @@ func (tb *titleItems) wsButton() {
 // 每段的文字带标签"位置 仓库/路径"，免得测试按文字找文件树里同名的行时找到这里。仓库外的文件只显示路径。
 func (tb *titleItems) breadcrumb() {
 	// 这一行 Grow(1)，宽度就是左边那组剩下的位置、和内容无关，所以按它收不会来回变。ClipX 兜底：算差了也不画到快速打开上。
-	row := wui.Row().Style(style.Gap(1), style.Align(style.Center), style.MinWidth(0), style.Grow(1), style.Basis(0), style.Overflow(style.ClipX))
+	row := wui.Row().Style(style.Gap(hairline), style.Align(style.Center), style.MinWidth(0), style.Grow(1), style.Basis(0), style.Overflow(style.ClipX))
 	size := row.Size()
 	at := read(func() crumbAt { return tb.crumbOf() })
 	type key struct {
@@ -238,7 +238,7 @@ func crumb(text, label string, last bool, ready func()) wui.Element {
 		color = style.Palette.Text
 	}
 	b := wui.ButtonBase().Label(label).Style(style.Padding(2, 4), style.Radius(ctlRadius), style.MinWidth(0), style.Shrink(1), style.MaxWidth(crumbDirMax), style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(toolFill(theme(), 0.06))))
+		style.Hover(style.Background(gray(theme(), grayHover))))
 	b.OnHover(act1(func(in bool) {
 		if in {
 			ready()
@@ -305,16 +305,14 @@ func (c *ctxMenus) dirMenu(m menu, r *app.Repo, dir string, depth, budget int) i
 // quickOpen 是标题栏中间的"快速打开"按钮（= ⌘P，打开快速打开面板）。
 func (tb *titleItems) quickOpen() {
 	t := theme()
-	b := wui.ButtonBase().Label(i18n.T("快速打开")).Tooltip(app.Tip(i18n.T("按文件名快速打开"), "file.quickOpen")).Style(style.Gap(6), style.Align(style.Center), style.Padding(3, 10),
+	b := wui.ButtonBase().Label(i18n.T("快速打开")).Tooltip(app.Tip(i18n.T("按文件名快速打开"), "file.quickOpen")).Style(style.Gap(6), style.Align(style.Center), style.Padding(4, 8),
 		style.Radius(ctlRadius), style.Width(260), style.MinWidth(120), style.Shrink(1), style.BorderWidth(1), style.Cursor(style.CursorPointer))
-	// VS Code 2026 的命令中心：白底（深色和标题栏一色）、#D8D8D8 2/3 的框，悬停淡淡一层灰（commandCenter.*）
-	bg := pick(t, style.Hex("#ffffff"), sideBg(t))
-	b.Style(style.Background(bg), style.BorderColor(pick(t, style.Hex("#d8d8d8").Alpha(0xaa/255.0), style.Hex("#2e3031"))),
-		style.Hover(style.Background(pick(t, style.Hex("#dadada").Alpha(0x4f/255.0), style.RGBA(255, 255, 255, 0x0f/255.0)).Over(bg))))
+	// 和输入框一样的底和框，悬停淡淡一层灰
+	b.Style(style.Background(t.Surface), style.BorderColor(fieldLine(t)), style.Hover(style.Background(gray(t, grayHover).Over(t.Surface))))
 	b.Children(func() {
 		wui.Icon(iconSearch).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted))
 		wui.Text(i18n.T("快速打开")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Grow(1), style.MinWidth(0), style.Margin(0, 0, textNudge, 0))
-		wui.Text(app.Find("file.quickOpen").Keys()).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted.Alpha(0.7)), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
+		wui.Text(app.Find("file.quickOpen").Keys()).Style(style.FontSize(capFont), style.TextColor(faintInk(theme())), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
 	}).OnClick(func() { tb.app.Exec("file.quickOpen") })
 }
 
@@ -333,7 +331,7 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 	}, func(s state) {
 		switch {
 		case s.err != "":
-			chip(iconAlert, i18n.Tf("%s：git status 失败", r.Name), style.Palette.Danger, style.Palette.Danger.Alpha(0.12)).Tooltip(s.err)
+			chip(iconAlert, i18n.Tf("%s：git status 失败", r.Name), theme().Danger, changeLine(theme(), theme().Danger)).Tooltip(s.err)
 			return
 		case !s.loaded:
 			spinner(iconRow)
@@ -341,7 +339,7 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 		}
 		when(func() bool { return repoBusy(r) }, func() { queueButton(tb.wsp.NetView(), tb.ops, r) })
 		if s.flat { // 普通文件夹：一个灰的"无 Git"，git 按钮一个都用不上
-			chip(iconBranch, i18n.T("无 Git"), style.Palette.TextMuted, style.Palette.Text.Alpha(0.06)).Style(style.Margin(0, 4, 0, 0)).
+			chip(iconBranch, i18n.T("无 Git"), style.Palette.TextMuted, gray(theme(), grayOn)).Style(style.Margin(0, 4, 0, 0)).
 				Tooltip(i18n.Tf("%s 不是 Git 仓库", r.Name))
 			return
 		}
@@ -367,8 +365,8 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 func (tb *titleItems) branchButton(r *app.Repo) {
 	t := theme()
 	b := wui.ButtonBase().Label(read(func() string { return i18n.Tf("分支 %s", r.Status.Branch) })).Tooltip(i18n.Tf("切换 %s 的分支", r.Name)).
-		Style(style.Gap(5), style.Align(style.Center), style.Padding(2, 6, 2, 8), style.Cursor(style.CursorPointer), style.MinWidth(0), style.Shrink(1), style.Margin(0, 4, 0, 0),
-			style.Radius(ctlRadius), style.Hover(style.Background(toolFill(t, 0.08))))
+		Style(style.Gap(6), style.Align(style.Center), style.Padding(2, 6, 2, 8), style.Cursor(style.CursorPointer), style.MinWidth(0), style.Shrink(1), style.Margin(0, 4, 0, 0),
+			style.Radius(ctlRadius), style.Hover(style.Background(gray(t, grayOn))))
 	b.Children(func() {
 		wui.Icon(iconBranch).Style(style.FontSize(iconInline), style.TextColor(style.Palette.TextMuted))
 		wui.Text(read(func() string {
@@ -425,19 +423,22 @@ func (at crumbAt) parts() (dirs []string, file string) {
 	return dirs[:len(dirs)-1], file
 }
 
+// kindPull 把线形的类型图标往文件名那边拉近：图标的格子两边各空着一截，墨迹离文件名留 3.5。
+const kindPull = -3.5
+
 // crumbs 画一个位置 at 的面包屑，fit 是各段怎么摆。
 func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	// 标签的类型（文件、Diff、历史版本）的图标挨着最后的文件名那段；墨迹（彩色底块是块的边）离文件名 3.5
 	kind := func() {
 		if at.icon != nil {
-			wui.Icon(at.icon).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true), style.Margin(0, -3.5, 0, 2))
+			wui.Icon(at.icon).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true), style.Margin(0, kindPull, 0, 2))
 			return
 		}
 		gap := float32(-2)
 		if tb.win.Settings().TreeIconsPlain {
-			gap = -3.5
+			gap = kindPull
 		}
-		fileGlyph(tb.win.Settings(), at.abs, nil).Style(style.Margin(0, gap, 0, 2))
+		fileTile(tb.win.Settings(), at.abs).Style(style.Margin(0, gap, 0, 2))
 	}
 	r := at.repo
 	if r == nil || at.rel == "" {
@@ -452,7 +453,7 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	}
 	ready := func() { tb.tree.EnsureFiles(r) }
 	sep := func() {
-		wui.Text("›").Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted.Alpha(0.6)), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
+		wui.Text("›").Style(style.FontSize(noteFont), style.TextColor(faintIcon(theme())), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
 	}
 	first := true // 第一段前面没有分隔符
 	next := func() {
@@ -480,7 +481,7 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	crumb(file, base+"/"+files.JoinPath(files.DirOf(at.rel), file), true, ready).Style(style.NoShrink(true), style.MaxWidth(fit.fileMax)).
 		Tooltip(i18n.Tf("%s\n点一下在文件树里显示", at.tip)).OnClick(func() { tb.tree.Reveal(r, at.rel) })
 	if at.syms != nil && fit.sym > 0 {
-		wui.Row().Style(style.Width(fit.sym), style.NoShrink(true), style.Gap(1), style.Align(style.Center)).Children(func() { tb.crumbSymbol(at.syms, sep) })
+		wui.Row().Style(style.Width(fit.sym), style.NoShrink(true), style.Gap(hairline), style.Align(style.Center)).Children(func() { tb.crumbSymbol(at.syms, sep) })
 	}
 }
 
@@ -514,7 +515,7 @@ func (tb *titleItems) crumbSymbol(d *docs.Doc, sep func()) {
 			return
 		}
 		sep()
-		wui.Text(symbolGlyph(s.kind)).Style(style.FontSize(noteFont), style.TextColor(symbolColor(theme(), s.kind, style.Palette.TextMuted)), style.NoShrink(true), style.Margin(0, -2, textNudge, 3))
+		wui.Text(symbolGlyph(s.kind)).Style(style.FontSize(noteFont), style.TextColor(symbolColor(theme(), s.kind, style.Palette.TextMuted)), style.NoShrink(true), style.Margin(0, -2, textNudge, 2))
 		crumb(s.name, i18n.Tf("位置 %s", s.path), true, func() {}).Style(style.MaxWidth(crumbSymMax)).Tooltip(app.Tip(s.path, "editor.symbol")).OnClick(func() { tb.app.Exec("editor.symbol") })
 	})
 }

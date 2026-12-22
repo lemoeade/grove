@@ -38,19 +38,18 @@ func showSaying(h *winHook, n app.Saying) {
 // sayBox 是一条提示：和悬停提示一套底和框（tipStyle），字大一号；图标、话、按钮。
 func sayBox(t wui.ToastParts) {
 	th := theme()
-	fg := th.InverseText
-	t.Root.Style(tipStyle(th), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(7, 12), s.Radius(cardRadius), s.MaxWidth(480),
-		s.FontSize(bodyFont), shadowFloat())
+	t.Root.Style(tipStyle(th), s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8), s.Padding(8, 12), s.MaxWidth(480),
+		s.FontSize(bodyFont), floatFrame(th, floatPanel))
 	switch t.Type {
 	case sayNot:
-		wui.Icon(iconInfo).Style(s.FontSize(iconRow), s.TextColor(fg.Alpha(0.65)), s.Shrink(0))
+		wui.Icon(iconInfo).Style(s.FontSize(iconRow), s.TextColor(th.TextMuted), s.Shrink(0))
 	case sayFailed:
 		wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(th.Danger), s.Shrink(0))
 	}
 	wui.Text(t.Title).Style(s.MinWidth(0), s.Shrink(1))
 	if t.Action != "" {
-		t.ActionButton().Style(s.Padding(3, 8), s.Margin(-2, -5, -2, 4), s.Radius(ctlRadius), s.Shrink(0), s.Background(fg.Alpha(0.1)),
-			s.Hover(s.Background(fg.Alpha(0.18))), s.Pressed(s.Background(fg.Alpha(0.26)))).
+		t.ActionButton().Style(s.Padding(4, 8), s.Margin(-4, -4, -4, 4), s.Radius(ctlRadius), s.Shrink(0), s.Background(gray(th, grayOn)),
+			s.Hover(s.Background(gray(th, grayPress))), s.Pressed(s.Background(gray(th, grayNow)))).
 			Children(func() { wui.Text(t.Action).Style(s.FontWeight(s.Medium), oneLine()) })
 	}
 }

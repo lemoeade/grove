@@ -18,7 +18,7 @@ import (
 const (
 	ctlHeight    = toolSize
 	barCtlHeight = smallToolSize
-	fieldPadX    = 10 // 输入框、下拉里的字离左边
+	fieldPadX    = 8 // 输入框、下拉里的字离左边
 )
 
 // btnKind 是带底的按钮的三种：次要的（取消……）、主按钮、危险的（丢弃、删除……）。
@@ -30,45 +30,36 @@ const (
 	btnDanger
 )
 
-// buttonFace 是一种按钮的颜色：底、悬停、按下、字和边（只有次要的画边）。
+// buttonFace 是一种按钮的颜色：底、悬停、按下和字。主按钮是强调色（primaryFace），危险的是红的，次要的是一层灰。
 // mygo 的 Button / PrimaryButton 没有红的，覆上底色后它的悬停就不变色了，所以三种都自己画。
-func buttonFace(k btnKind) (base, hover, press, fg, border style.Color) {
+func buttonFace(k btnKind) (base, hover, press, fg style.Color) {
 	t := theme()
 	switch k {
 	case btnPrimary:
-		return style.Palette.Accent, style.Palette.AccentHover, style.Palette.AccentPressed, style.Palette.AccentText, style.Color{}
+		return primaryFace(t)
 	case btnDanger:
-		black, red := style.RGBA(0, 0, 0, 1), dangerFill(t)
-		return red, red.Mix(black, 0.1), red.Mix(black, 0.18), style.Hex("#ffffff"), style.Color{}
+		return dangerFace(t)
 	}
-	base, border = secondaryFill(t)
-	return base, toolFill(t, 0.06).Over(base), toolFill(t, 0.12).Over(base), style.Palette.Text, border // 悬停、按下同图标按钮，盖在不透明的底上
+	return gray(t, grayOn), gray(t, grayPress), gray(t, grayNow), t.Text
 }
 
-// buttonLook 是带底的按钮平时的样子：底、边、字色、悬停 / 按下。
+// buttonLook 是带底的按钮平时的样子：底、字色、悬停 / 按下。
 func buttonLook(k btnKind) style.Attr {
-	base, hover, press, fg, border := buttonFace(k)
-	a := style.Of(style.Radius(ctlRadius), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
+	base, hover, press, fg := buttonFace(k)
+	return style.Of(style.Radius(ctlRadius), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
 		style.TextColor(fg), style.Background(base), style.Hover(style.Background(hover)), style.Pressed(style.Background(press)))
-	if k == btnPlain {
-		a = style.Of(a, style.BorderWidth(1), style.BorderColor(border))
-	}
-	return a
 }
 
-// buttonOff 是点不了时变淡的底和字。
-func buttonOff(k btnKind) style.Attr {
-	base, _, _, fg, _ := buttonFace(k)
-	ink := float32(0.5)
-	if k != btnPlain {
-		ink = 0.8 // 实心的底变淡以后已经很灰，字再淡就看不清了
-	}
-	return style.Of(style.Background(base.Alpha(0.5)), style.TextColor(fg.Alpha(ink)), style.Cursor(style.CursorDefault))
+// buttonOff 是点不了的按钮，三种一个样：淡淡的底、一圈细线、淡字。不留原来的颜色：点不了的主按钮要是一大块实心的灰，
+// 每个仓库的提交框里都有一块。Opacity 写明 1：mygo 会把禁用的控件再变淡一半，淡字就看不清了。
+func buttonOff() style.Attr {
+	t := theme()
+	return style.Of(style.Opacity(1), style.Background(gray(t, grayRow)), innerRing(lineColor(t), 1), style.TextColor(faintInk(t)), style.Cursor(style.CursorDefault))
 }
 
 // pushButton 是带底的文字按钮（高 ctlHeight）。接着调 OnClick、Tooltip、Disabled；禁用时变淡。
 func pushButton(label string, k btnKind) wui.Element {
-	return wui.ButtonBase().Label(label).Style(style.Height(ctlHeight), style.Padding(0, 12), buttonLook(k), style.Disabled(buttonOff(k))).Children(func() {
+	return wui.ButtonBase().Label(label).Style(style.Height(ctlHeight), style.Padding(0, 12), buttonLook(k), style.Disabled(buttonOff())).Children(func() {
 		wui.Text(label).Style(style.FontSize(bodyFont), style.FontWeight(500), style.SingleLine(true))
 	})
 }
@@ -116,7 +107,7 @@ type bannerLook struct {
 // liveBannerButton 是字和做的事会变的横幅按钮：一直是同一个按钮，变了键盘还在它上面。
 func liveBannerButton(look func() bannerLook, fn func()) wui.Element {
 	l := read(look)
-	b := wui.ButtonBase().Label(func() string { return l.Get().label }).Style(style.Height(barCtlHeight), style.Padding(0, 10), style.Dynamic(func() style.Attr {
+	b := wui.ButtonBase().Label(func() string { return l.Get().label }).Style(style.Height(barCtlHeight), style.Padding(0, 8), style.Dynamic(func() style.Attr {
 		k := btnPlain
 		if l.Get().primary {
 			k = btnPrimary
@@ -124,8 +115,8 @@ func liveBannerButton(look func() bannerLook, fn func()) wui.Element {
 		if l.Get().why == "" {
 			return buttonLook(k)
 		}
-		off := buttonOff(k)
-		return style.Of(buttonLook(k), off, style.Hover(off), style.Pressed(off))
+		off := buttonOff()
+		return style.Of(buttonLook(k), off, style.Hover(off), style.Pressed(off)) // 没真的禁用（见 bannerButton），悬停和按下也得压住
 	}))
 	tooltip(b, func() string {
 		switch l := l.Get(); {
@@ -151,7 +142,7 @@ func liveBannerButton(look func() bannerLook, fn func()) wui.Element {
 func linkButton(label, tip string) wui.Element {
 	t := theme()
 	return wui.ButtonBase().Label(label).Style(style.Padding(2, 6), style.Radius(ctlRadius), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
-		style.Hover(style.Background(toolFill(t, 0.06))), style.Pressed(style.Background(toolFill(t, 0.12)))).Tooltip(tip).Children(func() {
+		style.Hover(style.Background(gray(t, grayHover))), style.Pressed(style.Background(gray(t, grayPress)))).Tooltip(tip).Children(func() {
 		wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.TextColor(t.Text), style.SingleLine(true))
 	})
 }
@@ -166,17 +157,17 @@ func textButton[L, T wui.StringValue](label L, tip T, fn func()) wui.Element {
 // cur（nil 是从不）为真时它是一排里现在的那个（图片工具条的 适应 / 100%）：灰胶囊、正文色的字。
 func textButtonOn[L, T wui.StringValue](label L, tip T, on, cur func() bool, fn func()) wui.Element {
 	t := theme()
-	plain := style.Of(style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text), style.Background(toolFill(t, 0.06))))
-	b := wui.Box().Style(style.Padding(1, 6), style.Radius(ctlRadius), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
+	plain := style.Of(style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text), style.Background(gray(t, grayHover))))
+	b := wui.Box().Style(style.Padding(2, 6), style.Radius(ctlRadius), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
 	if on == nil && cur == nil {
 		b.Style(plain)
 	} else {
 		b.Style(look(func() style.Attr {
 			switch {
 			case on != nil && on():
-				return style.Of(style.TextColor(t.AccentText), style.Background(t.AccentText.Alpha(0.16)), style.Hover(style.Background(t.AccentText.Alpha(0.28))))
+				return style.Of(style.TextColor(t.AccentText), style.Background(onAccentFill(t)))
 			case cur != nil && cur():
-				return style.Of(style.TextColor(t.Text), style.Background(quietFill(t)))
+				return style.Of(style.TextColor(t.Text), style.Background(gray(t, grayOn)))
 			}
 			return plain
 		}))
@@ -187,11 +178,6 @@ func textButtonOn[L, T wui.StringValue](label L, tip T, on, cur func() bool, fn 
 	})
 }
 
-// fieldLine 是输入框（和下拉、提交框）的边（input.border）；底是 Palette.Surface，applyLook 把它换成了 input.background。
-func fieldLine(t *wui.Theme) style.Color {
-	return pick(t, style.Hex("#d8d8d8"), style.Hex("#333536"))
-}
-
 // fieldLook 是一行高的输入框、下拉的样子；有键盘时的强调色边是 mygo 的。字色写明：不跟 dlgField 往下传的次级色。
 func fieldLook() style.Attr {
 	return style.Of(fieldBox(), style.Height(ctlHeight), style.MinHeight(0), style.PaddingY(4))
@@ -200,7 +186,7 @@ func fieldLook() style.Attr {
 func fieldBox() style.Attr {
 	t := theme()
 	return style.Of(style.Radius(ctlRadius), style.Background(style.Palette.Surface), style.BorderWidth(1), style.BorderColor(fieldLine(t)),
-		style.FontSize(bodyFont), style.TextColor(style.Palette.Text), style.PlaceholderColor(placeholderInk(t)))
+		style.FontSize(bodyFont), style.TextColor(style.Palette.Text), style.PlaceholderColor(faintInk(t)))
 }
 
 // textField 是一行的输入框；连发的 ⏎ 不算提交（skipHeldReturn）。宽、等宽字体、名字由调的人接着设。
@@ -220,7 +206,7 @@ func textArea(text *wui.Signal[string]) *wui.TextAreaElement {
 // rowField 是行里就地改名的框（文件树、终端标签）：和 textField 一样的底和边，高和字号跟着那一行。
 func rowField(text *wui.Signal[string]) *wui.TextInputElement {
 	in, t := wui.TextInput(text), theme()
-	in.Style(style.Radius(ctlRadius), style.Background(style.Palette.Surface), style.BorderColor(fieldLine(t)), style.PlaceholderColor(placeholderInk(t)))
+	in.Style(style.Radius(ctlRadius), style.Background(style.Palette.Surface), style.BorderColor(fieldLine(t)), style.PlaceholderColor(faintInk(t)))
 	return skipHeldReturn(in)
 }
 

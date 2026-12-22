@@ -50,7 +50,7 @@ func AboutView(set *workspace.Settings, host *app.Host, hooks app.MainHooks, fai
 					}
 				}
 				wui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					wui.Column().Style(s.Padding(24, 32, 24), s.Gap(6), s.Align(s.Center)).Children(func() {
+					wui.Column().Style(s.Padding(24), s.Gap(6), s.Align(s.Center)).Children(func() {
 						aboutHead(icon)
 						aboutBuild(hooks, show)
 						aboutLicenses(licenses, show)
@@ -67,12 +67,12 @@ func aboutHead(icon *wui.Bitmap) {
 	wui.Text("Grove").Style(s.FontSize(headFont), s.FontWeight(600), s.Margin(6, 0, 0, 0))
 	wui.Text(i18n.Tf("版本 %s", version.App)).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.TextMuted))
 	wui.Text(i18n.T("多仓库工作台：文件树、编辑器、按仓库的 Git 审阅和终端，所有仓库同时可见。")).
-		Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.Margin(4, 0, 10, 0))
+		Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.Center), s.Margin(4, 0, 8, 0))
 }
 
 // aboutBuild 是编进来的 mygo 和 Go 的版本、日志目录（能选中复制），和打开日志的按钮。
 func aboutBuild(hooks app.MainHooks, show func(path string)) {
-	wui.Column().Style(s.Gap(4), s.Padding(10, 14), s.Radius(cardRadius), s.Background(s.Palette.Surface)).Selectable().Children(func() {
+	groupCard().Style(s.Gap(4), s.Padding(8, 12)).Selectable().Children(func() {
 		aboutRow("mygo", version.Mygo())
 		aboutRow("Go", version.Go()+" · "+version.Platform())
 		aboutRow(i18n.T("日志"), cmp.Or(hooks.LogDir, "—"))
@@ -89,7 +89,7 @@ func aboutBuild(hooks app.MainHooks, show func(path string)) {
 // aboutLicenses 是第三方组件的许可证，和打开全文的按钮。
 func aboutLicenses(licenses string, show func(path string)) {
 	wui.Text(i18n.T("许可")).Style(s.FontSize(noteFont), s.FontWeight(600), s.Margin(16, 0, 2, 0))
-	wui.Column().Style(s.Gap(3)).Children(func() {
+	wui.Column().Style(s.Gap(4)).Children(func() {
 		for _, p := range thirdParty {
 			wui.Row().Style(s.Gap(8)).Children(func() {
 				wui.Text(p[0]).Style(s.FontSize(noteFont), s.MinWidth(190), s.TextAlign(s.End))
@@ -102,7 +102,7 @@ func aboutLicenses(licenses string, show func(path string)) {
 
 // aboutRow 是关于窗口里一行"名字　值"。
 func aboutRow(name, value string) {
-	wui.Row().Style(s.Gap(10)).Children(func() {
+	wui.Row().Style(s.Gap(8)).Children(func() {
 		wui.Text(name).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(44), s.NoShrink(true))
 		wui.Text(value).Style(s.Font(mono()), s.FontSize(noteFont), s.MinWidth(0))
 	})

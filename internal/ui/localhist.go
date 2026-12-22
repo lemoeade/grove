@@ -63,7 +63,7 @@ func localClock(on func() bool) {
 
 // localBody 是本地行的内容：标题和第二行"5 分钟前 · 1.2 KB"、右端"本地"胶囊。
 func localBody(e lhist.Entry, on func() bool) {
-	wui.Column().Style(style.Gap(3), style.Grow(1), style.MinWidth(0)).Children(func() {
+	wui.Column().Style(style.Gap(4), style.Grow(1), style.MinWidth(0)).Children(func() {
 		wui.Text(app.LocalTitle(e)).Style(style.FontSize(bodyFont), style.FontWeight(500), oneLine()).Tooltip(e.From)
 		wui.Text(read(func() string { followAgo(e.Time()); return app.LocalMeta(e) })).Style(style.FontSize(capFont), mutedText(on), style.SingleLine(true)).
 			Tooltip(e.Time().Local().Format("2006-01-02 15:04:05"))
@@ -105,9 +105,9 @@ func (p histPage) localPathView(abs string) {
 		p.localList(abs, es)
 		wui.Text(read(func() string {
 			return i18n.Tn("%d 条，留 %s 天", len(es.Get()), strconv.Itoa(p.win.Settings().LocalHistoryDays()))
-		})).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Padding(6, 14), style.NoShrink(true))
+		})).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Padding(6, sideTextX), style.NoShrink(true))
 	}, func() {
-		message(iconClock, i18n.T("还没有本地历史"), i18n.T("保存过的文件每次保存都会留一份"), style.Palette.TextMuted)
+		message(iconClock, i18n.T("还没有本地历史"), i18n.T("保存过的文件每次保存都会留一份"))
 	})
 }
 

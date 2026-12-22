@@ -38,7 +38,7 @@ func tabPicker(set *workspace.Settings, ed app.EdMod, term app.TermMod) {
 		shown := wui.NewSignal(false)
 		wui.OnCleanup(h.c.After(tabPickDelay, func() { shown.Set(true) }))
 		wui.Show(shown.Get, func() {
-			wui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Padding(56, 16, 16, 16)).
+			wui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), s.Align(s.Center), s.Padding(paletteTop, 16, 16, 16)).
 				PassThrough(true).Children(func() { tabPickList(set, ed, term).OnPressOutside(drop) })
 		})
 	})
@@ -46,7 +46,6 @@ func tabPicker(set *workspace.Settings, ed app.EdMod, term app.TermMod) {
 
 // tabPickList 是列表那张卡片。
 func tabPickList(set *workspace.Settings, ed app.EdMod, term app.TermMod) wui.Element {
-	t := theme()
 	tabs := readList(func() []*docs.Doc { ds, _ := ed.TabPick(); return ds })
 	at := read(func() int { _, i := ed.TabPick(); return i })
 	pick := func(i int) *docs.Doc {
@@ -57,11 +56,10 @@ func tabPickList(set *workspace.Settings, ed app.EdMod, term app.TermMod) wui.El
 	}
 	sel := wui.NewSignal(pick(at.Peek()))
 	size := wui.Current().Size()
-	card := wui.Column().Style(s.Width(func() float32 { return min(480, max(280, size.Get().Width-32)) }), s.Padding(6), s.Radius(dlgRadius), s.NoShrink(true),
-		s.BorderWidth(1), s.BorderColor(t.Border), shadowDialog())
-	frostFill(card, overlayBg(t)).Children(func() {
+	card := wui.Column().Style(s.Width(func() float32 { return min(480, max(280, size.Get().Width-32)) }), s.Padding(6), s.NoShrink(true))
+	floatLook(card, floatDialog).Children(func() {
 		lk := newListLook(set)
-		lk.active = true // 键盘不在列表上，⌃Tab 移的是它
+		lk.inset = true
 		list := wui.List(tabs, func(d *docs.Doc) *docs.Doc { return d }, func(d *docs.Doc, r wui.ListRow) {
 			r.Element().Style(s.Cursor(s.CursorPointer)).OnPressInside(act(func() { ed.TakeTabRow(d) })) // 按着 ⌃，macOS 上点是右键，OnClick 收不到
 			lk.row(r, func() { tabPickRow(set, ed, term, d, lk.on(r)) })
@@ -78,7 +76,7 @@ func tabPickList(set *workspace.Settings, ed app.EdMod, term app.TermMod) wui.El
 
 // tabPickRow 是一行：图标、名字、没保存的点，右边灰着写在哪（和“打开的编辑器”一样）。
 func tabPickRow(set *workspace.Settings, ed app.EdMod, term app.TermMod, d *docs.Doc, on func() bool) {
-	wui.Row().Style(s.Height(paletteRowH), s.Padding(0, 10), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(paletteRowH), s.Padding(0, palettePadX), s.Gap(8), s.Align(s.Center)).Children(func() {
 		docGlyph(set, term, d, on)
 		wui.Text(d.Title).Style(s.FontSize(bodyFont), onAccentText(on, theme().Text), keepW(300), oneLine())
 		if d.Modified() || app.DiffDirty(d) {

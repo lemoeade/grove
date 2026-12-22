@@ -41,13 +41,11 @@ func (t *fileTree) openEditors() {
 // openEditorsHead 是"打开的编辑器"那一行。
 func (t *fileTree) openEditorsHead(open, none func() bool) {
 	name := i18n.T("打开的编辑器")
-	wui.Row().Style(style.Padding(0, 8, 2, 2), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-		// 三角 + 名字一起是收起的开关（三角窄一点，名字和下面“仓库”的左边齐）
-		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(foldName(name, open)).OnClick(t.ed.ToggleOpenEditorsFolded).Children(func() {
-			wui.Box().Style(style.Width(12), style.Height(16), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
-				foldArrow(iconInline, open).Style(style.TextColor(style.Palette.TextMuted))
-			})
-			wui.Text(name).Style(style.FontSize(capFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), oneLine())
+	sideHead().Style(style.PaddingLeft(sideArrowX)).Children(func() {
+		// 三角 + 名字一起是收起的开关
+		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(treeGap), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(foldName(name, open)).OnClick(t.ed.ToggleOpenEditorsFolded).Children(func() {
+			arrowBox(iconRow, open, style.TextColor(style.Palette.TextMuted))
+			sideTitle(name)
 		})
 		wui.Show(t.tools, func() {
 			toolButton(iconSave, app.Tip(i18n.T("全部保存"), "file.saveAll"), func() bool { return t.ed.DirtyDocs() == 0 }, func() { t.app.Exec("file.saveAll") })

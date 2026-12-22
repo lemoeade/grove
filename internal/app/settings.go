@@ -64,12 +64,18 @@ func (ps PrefsMod) TermFont() terminal.Font {
 // EditorDark 是深色外观里编辑器和终端的底色（VS Code 2026 Dark 的 editor.background）。
 var EditorDark = style.Hex("#141517")
 
-// termLight、termDark 是内置的终端配色：mygo 的配色，深色的底换成 EditorDark，终端和编辑器一色（前景色表不动）。
+// termLight、termDark 是内置的终端配色：mygo 的配色，深色的底换成 EditorDark，终端和编辑器一色（前景色表不动）；
+// 查找的命中是灰的（当前那处深一档），和编辑器里一样，不用 Ghostty 默认的橙黄。
 // 各只有一份：终端按指针认配色，换了才重新套。
 var termLight, termDark = func() (light, dark *terminal.Theme) {
 	dark = terminal.DarkTheme()
 	dark.Background = EditorDark
-	return terminal.LightTheme(), dark
+	dark.Search, dark.SearchText = style.Hex("#3a3b3f"), style.Hex("#ffffff")
+	dark.SearchSelected, dark.SearchSelectedText = style.Hex("#6a6b70"), style.Hex("#ffffff")
+	light = terminal.LightTheme()
+	light.Search, light.SearchText = style.Hex("#dededf"), light.Foreground
+	light.SearchSelected, light.SearchSelectedText = style.Hex("#a8a8ad"), light.Foreground
+	return light, dark
 }()
 
 // TermTheme 是终端的配色：没设就跟着窗口的浅色 / 深色走（两份都给）；Ghostty 的主题名找不到（主题文件删了）也跟着外观。

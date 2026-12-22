@@ -157,8 +157,8 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 - Following: switching tabs expands the tree down to that file, selects it and scrolls to it (`FollowCurrent`; the
   `TreeNoFollow` setting turns it off); ⌥⇧⌘E reveals it manually (`RevealCurrent`, command `file.revealCurrent`).
 - Sticky rows: while scrolling, the repository row and ancestor folders stick to the top (`stickyPins` in `ui/treesticky.go`, at most
-  `maxSticky` 3 levels), and the bottom level casts a shadow downward (`stickyShadow`: in light mode the same as the
-  editor's sticky scroll, darker in dark mode), with no border line. Nothing sticks while filtering.
+  `maxSticky` 3 levels), and the bottom level casts a shadow downward (`shadowLow`, the same as the
+  editor's sticky scroll), with no border line. Nothing sticks while filtering.
   - The stack is a `Placer` over the list. `List.Keep` has it placed again each time the list places its rows, so it works
     from this frame's row positions and never trails the rows, however fast they scroll.
   - When the cursor row is covered, the stack yields (that level and the ones below aren't drawn), but only for the row
@@ -288,19 +288,23 @@ Font sizes in the sidebar (file tree, Git panel, search, outline, Open Editors) 
 | Body text `bodyFont` (file names, repository names, changes, results) | 13 |
 | File rows `treeRowH`: file tree, Open Editors, changes, stashes, worktree files, search results, recent searches | 22 |
 | Group titles and worktree rows `sideHeadH` | 26 |
+| Repositories in the file tree `stripHeight` | 28 |
+| Repositories in the Git panel, the summary row of an expanded worktree `headerHeight` | 32 |
 
 - Secondary text (branches, counts, folders, group titles, notes, search-result code lines) is `noteFont` 12.
 - Sticky levels align with `treeRowH`, and the arrow of a repository starts at the same x in the file tree and the Git panel.
-- The Git panel's section header is 34; the expanded worktree's summary row 36.
+- Titles, arrows and rows start on the left lines listed in [look.md](look.md#one-scale-one-of-each-control).
+- The filter box is above the "Repositories" row, where the Search page has its own.
 - Overall UI size goes through Zoom (⌘= / ⌘-); there is no separate sidebar font size setting.
 
 #### Colors and icons
 
 - File names are colored by status (modified, added, ignored); a conflicted file keeps the text color and gets an amber
   block around its status letter (`codeLetter`). `TreeNoStatusColors` turns the name colors off.
-- File icons are by default the colored squares from `ui/fileicons.go` (by extension); the file tree and Open Editors, at
-  the `iconTool` size, use `quiet`: no background square, with the color mixed toward the secondary text color by
-  `quietMix`, so dozens of them on a screen aren't as heavy. `TreeIconsPlain` switches to line icons.
+- File icons come from `ui/fileicons.go` (by extension). Every list (the file tree, Open Editors, changes, Quick Open, search
+  results) uses `quiet`: no background square, with the color mixed toward the secondary text color by `quietMix`, so dozens
+  of them on a screen aren't as heavy. Tabs and the title bar path have the colored square (`fileTile`). `TreeIconsPlain`
+  switches to line icons.
 - Folder icons are colored by name and carry a purpose symbol (`folderKinds`).
 
 UI icons are SVGs in `ui/icons/` (Phosphor 2.1.1, MIT; the file name is the icon name), read by `icons.go` with

@@ -11,9 +11,9 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 文件类型图标：文件树、编辑器标签、快速打开、搜索结果、面包屑都用 fileGlyph。默认是彩色底块：
-// 图标见方的圆角块填上类别色的淡色，上面是同色的线性图标，代码文件是语言的单色图标；
-// 设置里的"图标风格：线形"是单色的图标，不画底块，目录是线框。
+// 文件类型图标：列表里（文件树、改动、搜索结果、快速打开、问题……）都用 fileGlyph，编辑器标签和标题栏的路径用 fileTile。
+// 默认是彩色的：线性图标取类别色，代码文件是语言的单色图标；fileTile 多一个圆角底块，填同色的淡色。
+// 设置里的"图标风格：线形"是单色的图标，哪儿都不画底块，目录是线框。
 // 颜色按类别一组十来个（代码按语言取 GitHub linguist 的主色、压到和强调色差不多的饱和度，深色主题亮一档），
 // 不是每种语言一个色。目录是自己画的实心文件夹，颜色和用途符号按目录名查表（folderKinds）。不用系统的 Finder 图标（mygo.Shell.FileIcon）：
 // 源码文件全是白纸、位图、和线性图标不搭。语言图标是单色的，跟着类别色走，不用各家的彩色原版。
@@ -65,7 +65,7 @@ var (
 	tintRed    = hues("#cc4545", "#ea6a6a") // PDF、Ruby
 
 	tintMuted = tint{of: func(t *wui.Theme) s.Color { return t.TextMuted }, faint: true} // 锁文件、点文件、不认识的
-	tintDoc   = tint{of: func(t *wui.Theme) s.Color { return t.Text.Alpha(0.62) }}       // 文档：正文色偏灰
+	tintDoc   = tint{of: func(t *wui.Theme) s.Color { return t.TextMuted }}              // 文档：正文色偏灰
 )
 
 // fileKind 是一类文件的图标：线性图标或语言图标，和它的类别色。
@@ -182,7 +182,7 @@ func fileKindOf(name string) fileKind {
 	return fileKind{icon: iconFile, tint: tintMuted}
 }
 
-// 彩色底块（默认）：size 见方、圆角 size × tileRadius 的块，填图形颜色的 tileAlpha（深色主题 tileAlphaDark，
+// 彩色底块（fileTile）：size 见方、圆角 size × tileRadius 的块，填图形颜色的 tileAlpha（深色主题 tileAlphaDark，
 // 灰的那类 tileFaint）；上面的线性图标 size × tileIcon（取整到 2 倍屏的整像素居中）。在实心选中块上图形是 AccentText、底块是它的 tileOnAccent。
 const (
 	tileRadius    = 0.22
@@ -193,9 +193,8 @@ const (
 	tileOnAccent  = 0.22
 )
 
-// 文件树（iconTool 那档：文件树、打开的编辑器）里的彩色图标是"安静"的（#20）：一屏几十个同色底块太重，
-// 所以不画底块，图形照旧按类别取色、往次级字色混 quietMix（饱和度和亮度都降下来）。
-// 类别还是靠颜色和图形分得开；标签、快速打开、面包屑这些一行一两个的地方（iconRow）照旧画底块。
+// 列表里的彩色图标是"安静"的（#20）：一屏几十个同色底块太重，所以不画底块，图形照旧按类别取色、往次级字色混 quietMix
+// （饱和度和亮度都降下来）。类别还是靠颜色和图形分得开；一处只有一个的标签、标题栏的路径才带底块。
 const quietMix = 0.35
 
 // glyph 是一个类型图标怎么画（彩色底块）：size 见方的底块（圆角 radius，颜色 tile），上面 ink 色的图标（icon 大）。
@@ -220,7 +219,7 @@ func glyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
 	if on {
 		g.ink, alpha = t.AccentText, tileOnAccent
 		if dim {
-			g.ink = t.AccentText.Alpha(0.75)
+			g.ink = onAccentFaint(t)
 		}
 	}
 	g.tile = g.ink.Alpha(alpha)
@@ -230,58 +229,63 @@ func glyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
 	return g
 }
 
-// quiet 把 glyphOf 给的 g 换成文件树里的彩色图标（见 quietMix）：去掉底块，图形的类别色往次级字色混一些；
+// quietIcon 是没有底块的图标画多大：文件树 16 的格子里就是这么大，13 的格子里也一样，几处列表的图标才一般大。
+const quietIcon = 12
+
+// quiet 把 glyphOf 给的 g 换成列表里的彩色图标（见 quietMix）：去掉底块，图形的类别色往次级字色混一些；
 // 选中块上、灰显的行只去底块（本来就是单色的）。
 func quiet(t *wui.Theme, g glyph, on, dim bool) glyph {
-	g.tile = s.Transparent
+	g.tile, g.icon = s.Transparent, quietIcon
 	if !on && !dim && g.kind.tint.of == nil {
 		g.ink = g.ink.Mix(t.TextMuted, quietMix)
 	}
 	return g
 }
 
-// fileGlyphOf 是 fileGlyphSize 画的彩色图标：iconTool 那档（文件树）是安静的（quiet），小的带底块（glyphOf）。
-// 类别只认一遍：文件树每帧每行都要。
+// fileGlyphOf 是列表里的彩色图标（quiet）。类别只认一遍：文件树每帧每行都要。
 func fileGlyphOf(t *wui.Theme, name string, on, dim bool, size float32) glyph {
-	g := glyphOf(t, name, on, dim, size)
-	if size >= iconTool {
-		g = quiet(t, g, on, dim)
-	}
-	return g
+	return quiet(t, glyphOf(t, name, on, dim, size), on, dim)
 }
 
-// fileGlyph 画文件 name（可以带目录）的图标，iconRow 见方（标签、快速打开、面包屑、搜索结果）；on（nil 为从不）说这一行
+// fileGlyph 画文件 name（可以带目录）的图标，iconRow 见方（改动、快速打开、搜索结果）；on（nil 为从不）说这一行
 // 现在画在实心的强调色底上（listLook.on）。调用方可以接着设边距、提示。
 func fileGlyph(set *workspace.Settings, name string, on func() bool) wui.Element {
 	return fileGlyphSize(set, name, on, false, iconRow)
 }
 
+// fileTile 是带底块的 fileGlyph：编辑器标签、标题栏的路径，一处只有一个，多一点颜色好认。
+func fileTile(set *workspace.Settings, name string) wui.Element {
+	t := theme()
+	if set.TreeIconsPlain {
+		return fileGlyph(set, name, nil)
+	}
+	return glyphBox(glyphOf(t, name, false, false, iconRow))
+}
+
+// glyphBox 是 g 那一格：底块（列表里的是透明的）和居中的图标，颜色由 g 给，调用方可以盖掉。
+func glyphBox(g glyph) wui.Element {
+	return wui.Row().Style(s.Width(g.size), s.Height(g.size), s.NoShrink(true), s.Radius(g.radius), s.Align(s.Center), s.Justify(s.Center), s.Background(g.tile), s.TextColor(g.ink)).
+		Children(func() { wui.Icon(g.kind.icon).Style(s.FontSize(g.icon), s.NoShrink(true)) })
+}
+
 // fileGlyphSize 是 size（iconRow 或 iconTool）见方的 fileGlyph；dim 为灰显（文件树里被忽略的文件）。
-// 按设置画彩色底块，或线形（TreeIconsPlain）。
+// 按设置画彩色的，或线形（TreeIconsPlain）。
 func fileGlyphSize(set *workspace.Settings, name string, on func() bool, dim bool, size float32) wui.Element {
 	t := theme()
 	if set.TreeIconsPlain {
 		k := fileKindOf(name)
 		plain, accent := k.tint.color(t), t.AccentText
 		if dim {
-			plain, accent = t.TextMuted, t.AccentText.Alpha(0.75)
+			plain, accent = t.TextMuted, onAccentFaint(t)
 		}
 		return wui.Icon(k.icon).Style(s.FontSize(size), s.NoShrink(true), onColor(on, plain, accent))
 	}
 	g := fileGlyphOf(t, name, false, dim, size)
-	box := wui.Row().Style(s.Width(size), s.Height(size), s.NoShrink(true), s.Radius(g.radius), s.Align(s.Center), s.Justify(s.Center))
-	if on == nil {
-		box.Style(s.Background(g.tile), s.TextColor(g.ink))
-	} else {
-		sel := fileGlyphOf(t, name, true, dim, size)
-		box.Style(s.Background(func() s.Color {
-			if on() {
-				return sel.tile
-			}
-			return g.tile
-		}), onColor(on, g.ink, sel.ink))
+	box := glyphBox(g)
+	if on != nil {
+		box.Style(onColor(on, g.ink, fileGlyphOf(t, name, true, dim, size).ink))
 	}
-	return box.Children(func() { wui.Icon(g.kind.icon).Style(s.FontSize(g.icon), s.NoShrink(true)) })
+	return box
 }
 
 // 文件树里的目录是自己画的实心文件夹（256 格，和 Phosphor 一样的外框），上面抠出目录用途的符号，所以全靠一个
@@ -405,11 +409,11 @@ func folderKindOf(dirs []string) (k folderKind, ok bool) {
 func folderColor(t *wui.Theme, k folderKind, ok, ignored bool) s.Color {
 	switch {
 	case ignored:
-		return t.TextMuted.Alpha(0.5)
+		return offInk(t)
 	case ok:
 		return k.tint.color(t)
 	}
-	return t.TextMuted.Alpha(0.8)
+	return faintIcon(t)
 }
 
 // folderGlyph 画文件树里目录的图标（iconTool 见方）：彩色底块风格是按名字着色、带用途符号的实心夹（folderKinds），
@@ -424,14 +428,14 @@ func folderGlyph(set *workspace.Settings, dirs []string, open, ignored bool, on 
 			ic = iconFolderOpen
 		}
 		if ignored {
-			plain = t.TextMuted.Alpha(0.6)
+			plain = offInk(t)
 		}
 	} else {
 		ic, plain = folderInk(t, dirs, open, ignored)
 	}
 	accent := t.AccentText
 	if ignored {
-		accent = t.AccentText.Alpha(0.75)
+		accent = onAccentFaint(t)
 	}
 	return wui.Icon(ic).Style(s.FontSize(iconTool), s.NoShrink(true), onColor(on, plain, accent))
 }

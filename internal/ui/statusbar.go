@@ -14,11 +14,11 @@ import (
 )
 
 // 状态栏两头和上面那一列的内容对齐（不跟着侧栏、右栏的显隐变）：
-//   - 左边第一个字和侧栏头部的字（"仓库"、"大纲"、Git 栏的标题，Padding 左 14）一条竖线；
-//   - 右边最后一个字和右栏里分段控件、搜索框、开关的右缘一条竖线。
+//   - 左边第一个字和侧栏头部的字（"仓库列表"、"大纲"、Git 栏的标题）一条竖线；
+//   - 右边最后一个字和右栏、底栏的头上最后一个图标（关闭）的右缘一条竖线：头的右边留 4，按钮里图标外面还有一圈。
 const (
-	statusPadL = 14
-	statusPadR = 8
+	statusPadL = sideTextX
+	statusPadR = 4 + (toolSize-iconTool)/2
 )
 
 // statusFit 是状态栏右边按多宽收：窗口最小 960 宽，可界面放大到 150% 以上时剩的点数就不够把每项都摆下了，
@@ -67,7 +67,7 @@ func statusBar(a *app.App) {
 				problemStatus(a.Exec, a.Probs().ProblemList) // 检查报的问题（所有仓库一起）
 				state := read(func() string { return repoState(a.Ws.Current()) })
 				wui.Show(func() bool { return state.Get() != "" }, func() {
-					wui.Text(state).Style(style.FontSize(capFont), style.TextColor(muted.Alpha(0.8)), style.SingleLine(true), style.NoShrink(true))
+					wui.Text(state).Style(style.FontSize(capFont), style.TextColor(faintInk(theme())), style.SingleLine(true), style.NoShrink(true))
 				})
 			})
 		})

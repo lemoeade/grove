@@ -56,15 +56,15 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 	open := dialogOpen(cancel)
 	wui.DialogBase(open, func(back, panel wui.Element) {
 		// 居中在去掉底下 20% 的那块里：矮的确认框顶边落在窗高三成左右，高的表单照样放得下
-		back.Style(style.Background(style.RGBA(0, 0, 0, dlgShade(t))), style.Dynamic(func() style.Attr {
+		back.Style(style.Background(scrimColor(t)), style.Dynamic(func() style.Attr {
 			return style.Padding(16, 16, 16+size.Get().Height*0.2, 16)
 		}))
-		panel.Style(style.Width(w), style.Padding(14, dlgPad, 14, dlgPad), style.Gap(12), style.Radius(dlgRadius), style.BorderWidth(1), style.BorderColor(style.Palette.Border), shadowDialog(),
+		panel.Style(style.Width(w), style.Padding(dlgPad), style.Gap(12),
 			style.Dynamic(func() style.Attr {
 				sz := size.Get()
 				return style.Of(style.MaxWidth(max(sz.Width-32, 200)), style.MaxHeight(max(sz.Height*0.8-32, 120)))
 			})).Label(o.Title)
-		observe(frostFill(panel, overlayBg(t))) // 磨砂的（frost.go）
+		observe(floatLook(panel, floatDialog)) // 磨砂的（frost.go）
 		if o.Enter != nil {
 			enter := act(o.Enter)
 			panel.OverlayShortcut(0, wui.KeyEnter, func() {
@@ -75,7 +75,7 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 		}
 		dlgHeader(o)
 		if body != nil {
-			wui.Column().Style(style.Gap(10), style.MinWidth(0)).Children(body)
+			wui.Column().Style(style.Gap(12), style.MinWidth(0)).Children(body)
 		}
 		// 底部一行反着排：按钮先建（Tab 和按名字找都先到按钮，提示里的"取消""删除分支"是同样的字），画出来提示在左
 		wui.Row().Style(style.Reverse(true), style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
@@ -84,7 +84,7 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 					footer()
 				}
 			})
-			wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(10), style.Align(style.Center)).Children(func() {
+			wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if o.Single {
 					dlgHint("Esc", "/", "⏎", o.Hint)
 					return
@@ -98,18 +98,15 @@ func dialogFrame(o dialogOpts, cancel func(), body, footer func()) {
 	})
 }
 
-// dlgShade 是遮罩的深浅：浅色 .18，深色底本来就暗、压到 .26 才看得出。
-func dlgShade(t *wui.Theme) float32 { return pick[float32](t, 0.18, 0.26) }
-
 // dlgHeader 是对话框的头：图标块（dlgPlain 没有）、标题 bodyFont / 600 和说明 noteFont 次级色、右端的仓库名。
 func dlgHeader(o dialogOpts) {
 	t := theme()
-	wui.Row().Style(style.Gap(10), style.Align(style.Start), style.MinWidth(0)).Children(func() {
+	wui.Row().Style(style.Gap(12), style.Align(style.Start), style.MinWidth(0)).Children(func() {
 		ic, fg := dlgIcon(t, o.Kind)
 		top := float32(0)
 		if ic != nil {
 			top = 5 // 一行标题和图标块的中线对齐
-			wui.Box().Style(style.Width(dlgIconBox), style.Height(dlgIconBox), style.Radius(cardRadius), style.Background(fg.Alpha(0.12)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+			wui.Box().Style(style.Width(dlgIconBox), style.Height(dlgIconBox), style.Radius(cardRadius), style.Background(markTint(t, fg)), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
 				Children(func() {
 					wui.Icon(ic).Style(style.FontSize(iconTool), style.TextColor(fg))
 				})
@@ -125,7 +122,7 @@ func dlgHeader(o dialogOpts) {
 			}
 		})
 		if o.Repo != "" {
-			wui.Text(o.Repo).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.NoShrink(true), style.Padding(3, 0, 0, 0))
+			wui.Text(o.Repo).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(120), style.NoShrink(true), style.Padding(2, 0, 0, 0))
 		}
 	})
 }
@@ -173,7 +170,7 @@ func dlgField[V wui.StringValue](label string, errMsg V, fn func()) {
 
 // dlgCommand 是表单底下"会跑的命令"：等宽 11 次级色，浅底圆角，一行放不下截断。
 func dlgCommand[V wui.StringValue](s V) {
-	wui.Text(s).Style(style.Font(mono()), style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Background(style.Palette.Text.Alpha(0.05)), style.Radius(ctlRadius), style.Padding(5, 8), oneLine()).Tooltip(s)
+	wui.Text(s).Style(style.Font(mono()), style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), quoteLook(theme()), oneLine()).Tooltip(s)
 }
 
 // dialogOpen 是一个开着的对话框的 open：它在应用的栈里（Dialogs）才建，所以一开始就是真；Esc、点遮罩把它置假时跑

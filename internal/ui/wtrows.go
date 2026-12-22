@@ -127,7 +127,7 @@ func shortDur(d time.Duration) string {
 // 和合并到 main（强调色实心、白色合并图标；灰着时提示里写原因，点了先问）。
 func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 	t := theme()
-	wui.Row().Style(s.Height(36), s.Padding(0, 6, 0, 48), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(headerHeight), s.Padding(0, 6, 0, sideNestX), s.Gap(8), s.Align(s.Center)).Children(func() {
 		remake(func() wtSummary { return wtSummaryOf(p.wsp.GitView().WtExp) }, func(v wtSummary) {
 			line := s.Of(s.FontSize(noteFont), oneLine(), s.Shrink(1))
 			switch {
@@ -174,7 +174,7 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 	if dirty {
 		tip += "\n" + i18n.T("有没提交的改动")
 	}
-	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, 34), s.Gap(8), s.Align(s.Center)).Tooltip(tip).Children(func() { // 34 + 点 6 + 间隔 8 = 48
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, sideNestX-6-8), s.Gap(8), s.Align(s.Center)).Tooltip(tip).Children(func() { // 点 6 加间隔 8，图标从 sideNestX 开始
 		dot := wui.Box().Style(s.Width(6), s.Height(6), s.Radius(pillRadius), s.NoShrink(true))
 		if dirty {
 			t := theme()
@@ -192,7 +192,7 @@ func (p *gitPanel) wtFileRow(ch git.Change, on func() bool) {
 // wtTermRow 是展开的工作树上 agent 的终端：终端图标、前台进程名、状态（空闲是“做完了”），加多久以前；点它跳到那个终端。
 func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 	t := theme()
-	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH), s.Padding(0, 8, 0, 48), s.Gap(6)).
+	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH), s.Padding(0, 8, 0, sideNestX), s.Gap(6)).
 		Label(i18n.T("跳到终端")).Tooltip(i18n.T("跳到这个工作树上的 agent 终端")).OnClick(func() {
 		if ag := p.git.WtAgent(r, w); ag.Pane != nil {
 			p.term.GoToPane(ag.Repo, ag.Tab, ag.Pane)

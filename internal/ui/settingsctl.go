@@ -57,7 +57,7 @@ type settingField struct {
 
 // field 是 r 画出来的样子；bold 是搜索时名字对上了。
 func (sf *settingsForm) field(r settingRow, bold bool) settingField {
-	f := settingField{label: i18n.T(r.Label), hit: bold, pad: 9, keep: func(part string, el wui.Element) { sf.keep(strconv.Itoa(r.Page)+r.Label+part, el) }}
+	f := settingField{label: i18n.T(r.Label), hit: bold, pad: 8, keep: func(part string, el wui.Element) { sf.keep(strconv.Itoa(r.Page)+r.Label+part, el) }}
 	if f.desc = r.Now; f.desc == nil && r.Desc != "" {
 		d := i18n.T(r.Desc)
 		f.desc = func() string { return d }
@@ -81,7 +81,7 @@ func (f settingField) titled(label string) settingField {
 // （点名字等于点控件、读屏读它）；返回空的 wui.Element{}（几个按钮、一张表，各自有名字）时名字只是字。说明是控件、
 // 或者右边那一格的说明。
 func (f settingField) row(control func() wui.Element) {
-	row := wui.Row().Style(s.Padding(f.pad, 14), s.Gap(16), s.Align(s.Center))
+	row := wui.Row().Style(s.Padding(f.pad, setPadX), s.Gap(16), s.Align(s.Center))
 	if f.off != nil {
 		row.Disabled(read(f.off))
 	}
@@ -394,6 +394,9 @@ func (t settingsTable) termProfiles(f settingField) {
 	})
 }
 
+// envBoxH 是任务的环境变量那个框的高：两三行，再多就滚。
+const envBoxH = 48
+
 // termProfile 是"其他配置"表的第 i 个。
 func (t settingsTable) termProfile(i int) {
 	get := func() workspace.TermProfile { return rowAt(t.set.TermProfiles, i) }
@@ -418,7 +421,7 @@ func (t settingsTable) termProfile(i int) {
 	textField(args).Keyboard(wui.KeyboardASCII).Placeholder(i18n.T("参数，空格分开；空着是 -l")).Label(i18n.T("参数")).Style(s.Width(260))
 	env := t.joined(func() []string { return get().Env }, func(env []string) string { return strings.Join(env, "\n") },
 		func(text string) { t.set.SetProfileEnv(i, text) })
-	textArea(env).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Style(s.Width(260), s.Height(48))
+	textArea(env).Placeholder(i18n.T("环境变量，每行一个 KEY=value")).Label(i18n.T("环境变量")).Style(s.Width(260), s.Height(envBoxH))
 	why := read(func() string {
 		switch {
 		case name() == "" || strings.TrimSpace(get().Shell) == "":

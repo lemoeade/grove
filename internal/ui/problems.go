@@ -104,7 +104,7 @@ func sevIcon(t *wui.Theme, s text.Severity) (*wui.SVG, style.Color) {
 func problemsPanel(set *workspace.Settings, ws *wsView, sel func() *int, actProbs problems.Mod) {
 	when(func() bool { list, _, _ := actProbs.ProblemList(); return len(list) == 0 }, func() {
 		sub := app.KeyHint("lint.run", "开着“保存时检查”时保存后列在这里，或按 %s 检查当前文件", "开着“保存时检查”（设置 → 格式化）时保存后列在这里，或用命令面板“检查当前文件”")
-		message(iconCheck, i18n.T("没有问题"), sub, style.Palette.TextMuted)
+		message(iconCheck, i18n.T("没有问题"), sub)
 	}, func() { problemRows(set, ws, sel, actProbs) })
 }
 
@@ -135,7 +135,7 @@ func problemRows(set *workspace.Settings, ws *wsView, sel func() *int, actProbs 
 		ic, col := sevIcon(t, q.Sev)
 		r.Element().Tooltip(q.Msg).OnClick(func() { actProbs.OpenProblem(q, false) }) // 点已经选着的那行也再开一次
 		lk.row(r, func() {
-			wui.Row().Style(style.Height(treeRowH), style.Padding(0, 8, 0, 22), style.Gap(6), style.Align(style.Center)).Children(func() {
+			wui.Row().Style(style.Height(treeRowH), style.Padding(0, 8, 0, 24), style.Gap(6), style.Align(style.Center)).Children(func() {
 				wui.Icon(ic).Style(style.FontSize(iconRow), onAccentText(on, col), style.NoShrink(true))
 				msg, _, _ := strings.Cut(q.Msg, "\n")
 				wui.Text(msg).Style(style.FontSize(noteFont), onAccentText(on, t.Text), oneLine(), style.Shrink(1))
@@ -195,7 +195,7 @@ func problemRows(set *workspace.Settings, ws *wsView, sel func() *int, actProbs 
 func problemHead(set *workspace.Settings, it probRow) {
 	t := theme()
 	name := path.Base(filepath.ToSlash(it.q.Abs()))
-	wui.Row().Style(style.Height(treeRowH), style.Padding(0, 8, 0, 4), style.Gap(5), style.Align(style.Center), style.Background(sideBg(t))).Children(func() {
+	wui.Row().Style(style.Height(treeRowH), style.Padding(0, 8), style.Gap(6), style.Align(style.Center), style.Background(editorBg(t))).Children(func() {
 		fileGlyph(set, name, nil)
 		wui.Text(name).Style(style.FontSize(noteFont), style.FontWeight(600), oneLine(), style.Shrink(1))
 		if it.dir != "" {
@@ -220,7 +220,7 @@ func problemStatus(exec func(id string), problemList func() (list []problems.Pro
 		if c.errs > 0 {
 			col = style.Palette.Danger
 		}
-		wui.Row().Style(style.Gap(3), style.Align(style.Center), style.NoShrink(true), style.Hover(style.Opacity(0.8))).
+		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.Hover(style.Opacity(0.8))).
 			Label(i18n.Tn("%d 个问题", n)).Tooltip(app.Tip(i18n.Tn("%d 个问题 · 点开问题面板", n), "view.problems")).Children(func() {
 			wui.Icon(iconAlert).Style(style.FontSize(iconInline), style.TextColor(col))
 			wui.Text(strconv.Itoa(n)).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(col), style.SingleLine(true))

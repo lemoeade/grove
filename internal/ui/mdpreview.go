@@ -32,7 +32,8 @@ const (
 	mdChunkHead   = 512                    // 一段到这么多字节后遇到标题就另起一段
 	mdChunkMax    = 4 << 10                // 一段到这么多字节后遇到哪个块都另起一段
 	mdBottom      = 48                     // 一屏放得下时内容底下留的空白
-	mdTop         = 20                     // 内容顶上的空白
+	mdTop         = 24                     // 内容顶上的空白
+	mdSide        = 24                     // 内容左右的空白
 	mdSeekTries   = 8                      // 跳转等目标那一段排出来，最多等几帧
 	mdIdleTrimAge = 2 * time.Minute        // 没有预览开着这么久以后，清一次图片和渲染结果的缓存
 )
@@ -166,7 +167,7 @@ func markdownPreview(win *app.Window, actApp failSayActs, actEd app.EdMod, actMD
 			if locked {
 				hint = app.KeyHint("view.markdownSidePreview", "在源文件上按 %s 再开旁边的预览", "在源文件上再开旁边的预览")
 			}
-			message(iconEye, i18n.T("源文件的标签关了"), hint, theme().TextMuted)
+			message(iconEye, i18n.T("源文件的标签关了"), hint)
 		})
 	})
 }
@@ -288,7 +289,7 @@ func (m *mdPane) page() {
 			if size.Get().Height+mdTop > viewH {
 				bottom = m.tail(viewH)
 			}
-			return style.Padding(mdTop, 32, bottom)
+			return style.Padding(mdTop, mdSide, bottom)
 		}))
 	})
 }
@@ -308,7 +309,7 @@ func (m *mdPane) list() {
 			if i == len(v.chunks.Get())-1 {
 				bottom = m.tail(view.Get().Height)
 			}
-			return style.Padding(top, 32, bottom)
+			return style.Padding(top, mdSide, bottom)
 		}))
 		row.Children(func() { m.chunk(ch) })
 	}).EstimatedRowHeight(mdEm(th, 24))

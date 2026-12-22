@@ -169,7 +169,7 @@ func (e *mdEnv) frontMatter(region func() mdprep.Region, open map[mdprep.Kind]*w
 					n = i18n.Tn("%s · %d 项", n, len(r.Meta))
 				}
 				return n
-			}).Style(style.TextColor(th.Muted.Alpha(0.75))).Unselectable()
+			}).Style(style.TextColor(faintInk(theme()))).Unselectable()
 		})
 		p.Panel(func(body wui.Element) {
 			body.Style(style.AlignSelf(style.Stretch), style.Padding(0, e.em(0.85), e.em(0.6)), style.Gap(e.em(0.3)))

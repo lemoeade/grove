@@ -210,7 +210,7 @@ func (l lspSettings) server(f settingField, name string) {
 	}
 	l.header(f, name, in)
 	when(func() bool { return l.sf.lsp.open[name] }, func() {
-		wui.Column().Style(s.Padding(0, 14, f.pad+3, 14+lspIndent), s.Gap(10)).Children(func() {
+		wui.Column().Style(s.Padding(0, setPadX, f.pad+4, setPadX+lspIndent), s.Gap(8)).Children(func() {
 			if d := lspDescs[name]; d != "" {
 				wui.Text(i18n.T(d)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			}
@@ -228,7 +228,7 @@ func (l lspSettings) server(f settingField, name string) {
 func (l lspSettings) header(f settingField, name string, in func() langclient.LSPServerInfo) {
 	t, st := theme(), &l.sf.lsp
 	open := read(func() bool { return st.open[name] })
-	wui.Row().Style(s.Padding(f.pad, 14), s.Gap(12), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Padding(f.pad, setPadX), s.Gap(12), s.Align(s.Center)).Children(func() {
 		wui.ButtonBase().Label(foldName(name, open.Get)).Style(s.Grow(1), s.MinWidth(0), s.Gap(8), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(t.TextMuted), s.Hover(s.TextColor(t.Text))).
 			OnClick(func() { st.open[name] = !st.open[name] }).Children(func() {
 			wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
@@ -264,7 +264,7 @@ func lspShortState(t *wui.Theme, in langclient.LSPServerInfo) lspLine {
 	case !in.On:
 		return lspLine{i18n.T("关着"), t.TextMuted}
 	case in.State == lsp.Missing:
-		return lspLine{i18n.T("未找到"), t.Text}
+		return lspLine{i18n.T("未找到"), t.TextMuted}
 	case in.State == lsp.Failed:
 		return lspLine{i18n.T("出错"), t.Danger}
 	case in.State == lsp.Disabled:
@@ -479,9 +479,9 @@ func lspStatusLine(t *wui.Theme, in langclient.LSPServerInfo, mem langclient.LSP
 	case in.State == lsp.Missing:
 		cmd, _, _ := strings.Cut(in.Cmd, " ")
 		if in.Install == "" {
-			return lspLine{i18n.Tf("没找到 %s，装好后按“重启”", cmd), t.Text}
+			return lspLine{i18n.Tf("没找到 %s，装好后按“重启”", cmd), t.TextMuted}
 		}
-		return lspLine{i18n.Tf("没找到 %s，装好后按“重启”：", cmd), t.Text}
+		return lspLine{i18n.Tf("没找到 %s，装好后按“重启”：", cmd), t.TextMuted}
 	case in.State == lsp.Failed:
 		msg := i18n.T("出错")
 		if in.Err != "" {
@@ -578,7 +578,7 @@ func lspFormInputs(form func() *lspForm, who string) {
 		})
 	}
 	fixed := func(text string) func() string { return func() string { return text } }
-	wui.Row().Style(s.Gap(10)).Children(func() {
+	wui.Row().Style(s.Gap(8)).Children(func() {
 		field(i18n.T("名字"), i18n.T("不能和内置的重名"), func() *string { return &form().name }, fixed("zls"), 1)
 		field(i18n.T("扩展名"), i18n.T("空格分开，如 .zig .zon"), func() *string { return &form().exts }, fixed(".zig .zon"), 1.3, s.Font(mono()))
 		lid := read(func() string { // 灰字是空着时实际用的（第一个扩展名去掉点）
@@ -648,7 +648,7 @@ func (l lspSettings) add(f settingField) {
 		wui.Text(f.desc()).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0))
 	}
 	when(func() bool { return !st.adding }, func() {
-		wui.Row().Style(s.Padding(f.pad, 14), s.Gap(16), s.Align(s.Center)).Children(func() {
+		wui.Row().Style(s.Padding(f.pad, setPadX), s.Gap(16), s.Align(s.Center)).Children(func() {
 			desc()
 			pushButton(i18n.T(lspAddButton), btnPlain).Label(f.label).Tooltip(i18n.T("给一种语言加一个语言服务器")).OnClick(func() { st.adding = true })
 		})
@@ -658,7 +658,7 @@ func (l lspSettings) add(f settingField) {
 			form().reset(langserver.Custom{})
 			st.adding = false
 		}
-		wui.Column().Style(s.Padding(f.pad+2, 14), s.Gap(8)).Children(func() {
+		wui.Column().Style(s.Padding(f.pad+4, setPadX), s.Gap(8)).Children(func() {
 			wui.Column().Style(s.Gap(2)).Children(func() {
 				wui.Text(f.label).Style(s.FontSize(bodyFont), s.TextColor(s.Palette.Text))
 				desc()

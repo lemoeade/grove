@@ -52,8 +52,8 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 	ctxMenu(el, func(m menu) {
 		p.menus.repoMenu(m, r, false)
 	})
-	row := wui.Row().Style(s.Height(34), s.Padding(0, 4, 0, 6), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), // 箭头和文件树的仓库行对齐
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(t.Border.Alpha(0.6)), s.Background(sideBg(t))) // 贴在顶上时底要不透明，挡住滚上来的行
+	row := wui.Row().Style(s.Height(headerHeight), s.Padding(0, 4, 0, sideArrowX), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer), // 箭头和文件树的仓库行对齐
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(lineColor(t)), s.Background(sideBg(t))) // 贴在顶上时底要不透明，挡住滚上来的行
 	row.Children(func() {
 		wui.Show(func() bool { return h.Get().plain }, func() {
 			wui.Box().Style(s.Width(16), s.NoShrink(true))
@@ -65,7 +65,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 			case h.plain:
 				return t.TextMuted
 			case !h.current:
-				return t.Text.Alpha(0.85)
+				return t.TextMuted
 			}
 			return t.Text
 		}))
@@ -94,8 +94,8 @@ func repoBusy(r *app.Repo) bool { return r.Running() != nil || len(r.Ops.Queue) 
 func (p *gitPanel) headBranch(r *app.Repo) {
 	t := theme()
 	tip := i18n.Tf("切换 %s 的分支", r.Name)
-	b := wui.ButtonBase().Label(tip).Tooltip(tip).Style(s.Gap(3), s.Align(s.Center), s.MinWidth(iconInline), s.Shrink(1000), s.Padding(1, 3), s.Margin(0, -3),
-		s.Radius(ctlRadius), s.Cursor(s.CursorPointer), s.Hover(s.Background(toolFill(t, 0.08)))).Children(func() {
+	b := wui.ButtonBase().Label(tip).Tooltip(tip).Style(s.Gap(4), s.Align(s.Center), s.MinWidth(iconInline), s.Shrink(1000), s.Padding(2, 4), s.Margin(0, -4),
+		s.Radius(ctlRadius), s.Cursor(s.CursorPointer), s.Hover(s.Background(gray(t, grayOn)))).Children(func() {
 		wui.Icon(iconBranch).Style(s.FontSize(iconInline), s.TextColor(t.TextMuted), s.NoShrink(true))
 		wui.Text(read(func() string { return r.Status.Branch })).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), oneLine())
 	})

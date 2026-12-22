@@ -22,6 +22,7 @@ import (
 const (
 	edComplW    = 380
 	edComplDocW = 320
+	popPad      = 4 // 补全这样的卡片四周的空白
 	edComplGap  = 4
 )
 
@@ -129,7 +130,7 @@ func complDocRect(panel wui.Element, list complBox, area wui.Rect) wui.Rect {
 	default:
 		r.X, r.W, stacked = list.X, list.W, true
 	}
-	maxH := edCompletionRows*list.rowH + 6
+	maxH := edCompletionRows*list.rowH + 2*popPad
 	switch {
 	case stacked && list.above:
 		maxH = min(maxH, list.Y-edComplGap-2)

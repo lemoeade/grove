@@ -191,7 +191,7 @@ var settingsSchema = []Setting{
 	invertedField("treeNoCompact", "合并只有一个子目录的目录", func(s *Settings) *bool { return &s.TreeNoCompact }),
 	invertedField("treeNoGuides", "缩进参考线", func(s *Settings) *bool { return &s.TreeNoGuides }),
 	invertedField("treeNoStatusColors", "按 Git 状态给文件名着色", func(s *Settings) *bool { return &s.TreeNoStatusColors }),
-	ChoiceSetting{"treeIconsPlain", "图标风格", []string{"", "plain"}, // 图标风格：存的是 treeIconsPlain（零值 = 默认的彩色底块）
+	ChoiceSetting{"treeIconsPlain", "图标风格", []string{"", "plain"}, // 图标风格：存的是 treeIconsPlain（零值 = 默认的彩色）
 		func(s *Settings) string {
 			if s.TreeIconsPlain {
 				return "plain"

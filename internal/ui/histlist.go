@@ -158,7 +158,7 @@ func (p histPage) oneRepo(r *app.Repo) {
 	}, func(v state) {
 		switch {
 		case v.err != "":
-			message(iconAlert, i18n.T("读历史失败"), v.err, style.Palette.Danger)
+			messageBad(iconAlert, i18n.T("读历史失败"), v.err)
 		case v.loaded:
 			p.commits(r)
 		}
@@ -208,12 +208,12 @@ func (p histPage) commits(r *app.Repo) {
 
 // histNote 是列表底下的一句灰字。
 func histNote[V wui.StringValue](s V) {
-	wui.Text(s).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Padding(6, 14), style.NoShrink(true))
+	wui.Text(s).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Padding(6, sideTextX), style.NoShrink(true))
 }
 
 // moreRow 是列表底下的"已显示 N 条 · 再读 200 条"。
 func moreRow(shown func() int, tip string, more func()) {
-	wui.Row().Style(style.Padding(6, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	wui.Row().Style(style.Padding(6, 8, 6, sideTextX), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		wui.Text(read(func() string { return i18n.Tf("已显示 %d 条", shown()) })).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.Grow(1)).Tooltip(tip)
 		linkButton(i18n.Tf("再读 %s 条", strconv.Itoa(git.LogPage)), "").OnClick(more)
 	})
@@ -514,22 +514,18 @@ func (p *histPage) graph(k histKey, part graphPart, on func() bool) {
 // topPad 是提交上面的一行里面怎么留边：上下 y，没有图格时内容离行左边 left，有的话离图格 graph，几样东西之间 gap。
 type topPad struct{ y, left, graph, gap float32 }
 
-// topRow 把 el 做成提交上面的一行（未提交的改动、比较段）：有提交图时左边留一格同宽的，画 cell；只画点时不留。
+// topRow 把 el 做成提交上面的一行（未提交的改动、比较段）：左边留一格和提交行同宽的，有提交图时画 cell，只画点时空着，
+// 字和下面的提交标题对齐。
 func (p *histPage) topRow(el wui.Element, pad topPad, cell func() graphCell, on func() bool, body func()) {
 	el.Style(style.Align(style.Stretch)).Children(func() {
-		graphBox(func() float32 {
-			if g := p.geo.Get(); g.graph {
-				return g.w
-			}
-			return 0
-		}, wui.NewMemo(func() graphCell {
+		graphBox(func() float32 { return p.geo.Get().w }, wui.NewMemo(func() graphCell {
 			if !p.geo.Get().graph {
 				return graphCell{}
 			}
 			return cell()
 		}), on)
 		wui.Row().Style(style.PaddingY(pad.y), style.PaddingRight(8), style.PaddingLeft(func() float32 {
-			if p.geo.Get().graph {
+			if p.geo.Get().w > 0 {
 				return pad.graph
 			}
 			return pad.left
@@ -539,7 +535,7 @@ func (p *histPage) topRow(el wui.Element, pad topPad, cell func() graphCell, on 
 
 // dayHead 是日期段头（noteFont 半粗灰字）：列表的 Header，滚动时钉在顶上，所以有底色；graph 画左边的图格，可以没有。
 func dayHead(text func() string, left func() float32, graph func()) {
-	wui.Row().Style(style.Height(histDayH), style.Align(style.Stretch), style.NoShrink(true), style.Background(style.Palette.Background)).Children(func() {
+	wui.Row().Style(style.Height(sideHeadH), style.Align(style.Stretch), style.NoShrink(true), style.Background(style.Palette.Background)).Children(func() {
 		if graph != nil {
 			graph()
 		}
@@ -573,7 +569,7 @@ func (p *histPage) left() float32 {
 // 两种底叠在相邻两行上时左边对得齐。
 func (p *histPage) fileRow(k histKey, on func() bool) {
 	ch := wui.Untrack(func() git.Change { return p.change(k) })
-	el := wui.Row().Style(style.Height(histFileH), style.Align(style.Stretch), style.NoShrink(true))
+	el := wui.Row().Style(style.Height(histRowH), style.Align(style.Stretch), style.NoShrink(true))
 	ctxMenu(el, func(m menu) { p.menus.changeMenu(m, k.repo, ch) })
 	el.Children(func() {
 		p.graph(k, graphBelow, on)

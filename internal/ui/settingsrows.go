@@ -36,7 +36,7 @@ var (
 	termDockNames   = map[string]string{"": "底栏", "right": "右边"}
 	pullModeNames   = map[string]string{"": "只快进（--ff-only）", "rebase": "变基（--rebase --autostash）", "merge": "合并（--no-rebase）"}
 	langNames       = map[string]string{"en": "English", "zh": "中文"}
-	iconStyleNames  = map[string]string{"": "彩色底块", "plain": "线形"}
+	iconStyleNames  = map[string]string{"": "彩色", "plain": "线形"}
 	webKindNames    = map[string]string{"github": "GitHub", "gitlab": "GitLab", "bitbucket": "Bitbucket", "gitea": "Gitea / Forgejo", "generic": "通用（GitHub 的路径）"}
 )
 
@@ -109,8 +109,8 @@ func treeRows(t settingsTable) []settingRow {
 		}),
 		t.toggle(pageTree, "treeNoCompact", "只有一个子目录、没有文件的目录跟它的子目录显示成一行，如 internal / ui"),
 		t.toggle(pageTree, "treeNoGuides", "每一层缩进画一道细竖线，光标所在的那一层深一点"),
-		t.toggle(pageTree, "treeNoStatusColors", "改了的蓝、新的和没跟踪的绿、删了的灰加删除线，冲突的名字不变色；关着时只有名字后面的字母带色"),
-		t.choice(pageTree, "treeIconsPlain", "彩色底块是类别色的淡色圆角块上一个同色的图标，目录按名字上色、带用途符号；线形是单色的线框图标。文件树、标签、快速打开、搜索结果都跟着换", iconStyleNames),
+		t.toggle(pageTree, "treeNoStatusColors", "文件树和 Git 栏里，改了的蓝、新的和没跟踪的绿、删了的灰加删除线，冲突的名字不变色；关着时只有名字后面的字母带色"),
+		t.choice(pageTree, "treeIconsPlain", "彩色是按类别上色的图标，目录按名字上色、带用途符号，标签和标题栏路径里的多一块同色的淡底；线形是单色的线框图标。文件树、标签、快速打开、搜索结果都跟着换", iconStyleNames),
 		t.toggle(pageTree, "showIgnored", "被 .gitignore 忽略的文件和目录灰显在文件树里；搜索和快速打开仍不含它们"),
 		t.toggle(pageTree, "showOpenEditors", "文件树上面一段，所有编辑器组的标签各一行；拆分了按组分开。视图菜单里也能开关"),
 		t.text(pageTree, "exclude", "glob，逗号分开，从每个仓库的根算起（**/ 开头的哪一级都算）；和工作区文件、仓库 .vscode/settings.json 的 files.exclude 并在一起。文件树、快速打开、搜索都看不到，Git 栏的改动照常列", "**/node_modules, **/*.log"),
@@ -225,7 +225,7 @@ func localHistoryRow(t settingsTable, host *app.Host, hist app.HistMod) settingR
 		f.off = func() bool { return !workspace.Toggle("noLocalHistory").Get(t.set) }
 		days(f)
 		h := hook()
-		wui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 14, 10, 14)).Children(func() {
+		wui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, setPadX, 12, setPadX)).Children(func() {
 			wui.Text(read(func() string {
 				b, n, ok := hist.LocalUsage()
 				if !ok {
@@ -283,7 +283,7 @@ func snippetRows(act langclient.Mod) []settingRow {
 		dir := act.SnippetDir()
 		f.row(func() (none wui.Element) { return }) // 说明长，占满一行，按钮放在路径下面
 		errs := readList(func() []string { return act.Snippets().Errs })
-		wui.Column().Style(s.Gap(4), s.Padding(0, 14, 10, 14), s.MinWidth(0)).Hidden(func() bool { return dir == "" && len(errs.Get()) == 0 }).Children(func() {
+		wui.Column().Style(s.Gap(4), s.Padding(0, setPadX, 12, setPadX), s.MinWidth(0)).Hidden(func() bool { return dir == "" && len(errs.Get()) == 0 }).Children(func() {
 			if dir != "" {
 				wui.Text(read(func() string {
 					if act.SnippetDirExists() {
@@ -296,7 +296,7 @@ func snippetRows(act langclient.Mod) []settingRow {
 				wui.Text(i18n.Tf("读不了 %s", e)).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Danger), s.MinWidth(0))
 			})
 		})
-		wui.Row().Style(s.Gap(8), s.Padding(0, 14, 12, 14)).Children(func() {
+		wui.Row().Style(s.Gap(8), s.Padding(0, setPadX, 12, setPadX)).Children(func() {
 			pushButton(i18n.T("打开片段目录"), btnPlain).Disabled(dir == "").Tooltip(i18n.T("没有就建，并复制一份内置的片段当样板；在访达里打开")).OnClick(act.OpenSnippetDir)
 			pushButton(i18n.T("重新加载"), btnPlain).Tooltip(i18n.T("马上重读片段目录里的 JSON（平时用到时自己会看）")).OnClick(act.ReloadSnippets)
 		})
@@ -309,7 +309,7 @@ func snippetTables(set *snippets.Set) {
 	t := theme()
 	cols := [3]float32{96, 120, 96} // 前缀、名字、来源；说明占剩下的
 	row := func(cells [4]string, head bool) {
-		wui.Row().Style(s.Gap(10), s.Padding(3, 0), s.Align(s.Start), s.BorderWidth(0, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
+		wui.Row().Style(s.Gap(8), s.Padding(4, 0), s.Align(s.Start), s.BorderWidth(0, 0, 1, 0), s.BorderColor(t.Border)).Children(func() {
 			for i, c := range cells {
 				x := wui.Text(c).Style(s.FontSize(noteFont), s.MinWidth(0))
 				switch {
@@ -329,7 +329,7 @@ func snippetTables(set *snippets.Set) {
 		})
 	}
 	for _, lang := range set.Langs() {
-		wui.Column().Style(s.Margin(10, 0, 0, 0)).Children(func() {
+		wui.Column().Style(s.Margin(12, 0, 0, 0)).Children(func() {
 			wui.Text(snippetLangName(lang)).Style(s.FontSize(bodyFont), s.FontWeight(600), s.Margin(0, 0, 4, 0))
 			row([4]string{i18n.T("前缀"), i18n.T("名字"), i18n.T("来源"), i18n.T("说明")}, true)
 			for _, sn := range set.Of(lang) {

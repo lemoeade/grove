@@ -126,9 +126,9 @@ func outlineView(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod) {
 	})
 	tree := func() *outline.Tree { return now.Get().tree }
 	wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-		wui.Row().Style(s.Padding(0, 8, 2, 14), s.Gap(6), s.Align(s.Center), s.NoShrink(true), s.MinHeight(24)).Children(func() {
-			wui.Text(i18n.T("大纲")).Style(s.FontSize(capFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
-			wui.Text(func() string { return now.Get().title }).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted.Alpha(0.8)), oneLine(), s.Grow(1))
+		sideHead().Style(s.Gap(6)).Children(func() {
+			sideTitle(i18n.T("大纲")).Style(s.NoShrink(true))
+			wui.Text(func() string { return now.Get().title }).Style(s.FontSize(noteFont), s.TextColor(faintInk(theme())), oneLine(), s.Grow(1))
 			wui.Show(func() bool { t := tree(); return t != nil && len(t.Kids) > 0 }, func() {
 				iconButton(iconExpandAll, i18n.T("展开所有符号"), func() {
 					w := now.Peek()
@@ -156,7 +156,7 @@ func outlineView(set *workspace.Settings, actEd app.EdMod, actWin app.WinMod) {
 			case p.d != nil:
 				outlineTree(set, actEd, actWin, p.d, tree)
 			case p.msg != "":
-				message(iconOutline, p.msg, p.hint, s.Palette.TextMuted)
+				message(iconOutline, p.msg, p.hint)
 			case p.wait:
 				loading(i18n.T("读取中…"))
 			}
@@ -275,20 +275,6 @@ func symbolGlyph(k outline.Kind) string {
 		return "§"
 	}
 	return "•"
-}
-
-// symbolColor 是种类小字的颜色，照 VS Code 的符号图标（symbolIcon.*Foreground 的默认）：类橙、函数和方法紫、
-// 变量蓝，标题、类型、常量、一组是灰的（VS Code 里这几样跟着前景色，这里用次级色 muted）。
-func symbolColor(t *wui.Theme, k outline.Kind, muted s.Color) s.Color {
-	switch k {
-	case outline.Class:
-		return pick(t, s.Hex("#d67e00"), s.Hex("#ee9d28"))
-	case outline.Func, outline.Method:
-		return pick(t, s.Hex("#652d90"), s.Hex("#b180d7"))
-	case outline.Var:
-		return pick(t, s.Hex("#007acc"), s.Hex("#75beff"))
-	}
-	return muted
 }
 
 // symbolLabel 是读屏念的：名字加上 Detail。

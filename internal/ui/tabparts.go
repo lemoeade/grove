@@ -13,14 +13,18 @@ import (
 // 这个文件是编辑器标签和侧栏"打开的编辑器"那一行共用的零件：前面的图标、后面的圆点 / ×。
 
 // docGlyph 是标签前面的图标：文件按名字（fileGlyph），Diff、历史版本、终端、搜索、设置、替换预览、比较、变基各有一个；
-// 打开的编辑器那一行用同一个。终端的图标后面写它的 agent 在跑。on 为画在实心的强调色底上（nil 是从不）。
+// 打开的编辑器那一行用同一个。终端的图标后面写它的 agent 在跑。on 为画在实心的强调色底上；nil 是标签：文件的图标带底块（fileTile）。
 func docGlyph(set *workspace.Settings, actTerm app.TermMod, d *docs.Doc, on func() bool) {
 	type glyph struct {
 		ic   *wui.SVG
 		name string
 	}
 	remake(func() glyph { return glyph{docKindIcon(d), d.Title} }, func(g glyph) {
-		if g.ic == nil {
+		switch {
+		case g.ic == nil && on == nil:
+			fileTile(set, g.name)
+			return
+		case g.ic == nil:
 			fileGlyph(set, g.name, on)
 			return
 		}
@@ -72,7 +76,7 @@ func tabClose(closeDoc func(d *docs.Doc), d *docs.Doc, active, hover func() bool
 		case cross:
 			label := read(func() string { return i18n.Tf("关闭 %s", d.Title) })
 			tooltip(x.Label(label), label).Style(style.Cursor(style.CursorPointer), style.TextColor(t.TextMuted),
-				style.Hover(style.Background(toolFill(t, 0.06)), style.TextColor(t.Text))).
+				style.Hover(style.Background(gray(t, grayHover)), style.TextColor(t.Text))).
 				KeepFocus().OnClick(func() { closeDoc(d) }). // 关的是别的标签时键盘留在正在写的地方
 				Children(func() { wui.Icon(iconClose).Style(style.FontSize(iconRow)) })
 		}

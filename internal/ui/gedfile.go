@@ -250,7 +250,7 @@ func (w *edWire) style() func() ged.Style {
 	state := read(w.state)
 	font := read(w.md.EditorFont)
 	base := wui.NewMemoFunc(func() ged.Style { return w.baseStyle(font.Get()) }, func(_, _ ged.Style) bool { return false })
-	marks := searchLineMarks(d, hitFill(theme()))
+	marks := searchLineMarks(d, gray(theme(), grayPress))
 	t := theme()
 	var changes memo1[*text.DiffHunk, []ged.Change]
 	type diagKey struct {
@@ -342,7 +342,7 @@ func (w *edWire) baseStyle(font wui.Font) ged.Style {
 	}
 	s.Hover, s.NoteHover = act2(w.hover), act1(w.noteHover)
 	s.GutterClick = func(line int) bool { return w.ed.TogglePeek(d, line) }
-	s.NoteColor = style.Palette.TextMuted
+	s.NoteColor = faintInk(theme())
 	s.Definition = func(line, off int) { w.lsp.GoToDefinition(d, d.Offset(line, off)) }
 	return s
 }
@@ -496,7 +496,7 @@ func problemNotes(d *docs.Doc, ct *ged.Theme) (out []ged.Note) {
 			out = out[:n-1]
 		}
 		sev = g.Severity
-		out = append(out, ged.Note{Line: line, Text: "    " + firstLine(g.Message), Color: severityColor(ct, sev).Alpha(0.85)})
+		out = append(out, ged.Note{Line: line, Text: "    " + firstLine(g.Message), Color: severityColor(ct, sev)})
 	}
 	return out
 }
@@ -530,12 +530,6 @@ func (w *edWire) showsProblem(line int) bool {
 // gedEditorStyle 是文件编辑器的样子：编辑器的颜色和字（不是 Diff 的小半号）。
 func gedEditorStyle(font wui.Font, t *wui.Theme) ged.Style {
 	return gedStyleBase(t, fullCodeTheme(t), font)
-}
-
-// bracketColors 是括号按层轮着用的三种颜色（editorBracketHighlight.foreground1–3，Light+ / Dark+ 的）。
-func bracketColors(t *wui.Theme) []style.Color {
-	return pick(t, []style.Color{style.Hex("#0431FA"), style.Hex("#319331"), style.Hex("#7B3814")},
-		[]style.Color{style.Hex("#FFD700"), style.Hex("#DA70D6"), style.Hex("#179FFF")})
 }
 
 // fallback 是 ged 自己不做的命令：跳行开命令面板的 ":"，补全、跳到定义、悬停、软换行、丢弃这一块走 App。

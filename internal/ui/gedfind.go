@@ -45,7 +45,7 @@ func findBarRow(row wui.Element, o findBarSpec) *wui.TextInputElement {
 			}
 			return true
 		})
-		in.Label(o.label).Style(style.FontSize(bodyFont), style.Width(170), style.PlaceholderColor(placeholderInk(theme())))
+		in.Label(o.label).Style(style.FontSize(bodyFont), style.Width(170), style.PlaceholderColor(faintInk(theme())))
 		findCount(read(o.status), o.text)
 		onUp, onDown := o.prev, o.next
 		if o.reverse {
@@ -88,8 +88,7 @@ func gedFindBar(bar wui.Element, g *ged.Diff, label string) {
 		return func() { fn(); g.Refresh() }
 	}
 	replacing := func() bool { return f.Replace && g.CanEdit() }
-	bar.Style(style.Padding(2, 4, 2, 4), style.Gap(2), style.Align(style.Start), style.Radius(cardRadius), style.Background(style.Palette.Background),
-		style.BorderWidth(1), style.BorderColor(style.Palette.Border), shadowFloat()).Children(func() {
+	floatLook(bar.Style(style.Padding(2, 4), style.Gap(2), style.Align(style.Start)), floatPanel).Children(func() {
 		when(g.CanEdit, func() {
 			remake(replacing, func(on bool) {
 				ic, tip := iconChevronRight, i18n.T("展开替换")
@@ -101,7 +100,7 @@ func gedFindBar(bar wui.Element, g *ged.Diff, label string) {
 		})
 		wui.Column().Style(style.Gap(2)).Children(func() {
 			text := bound(func() *string { return &f.Text }, nil)
-			in := findBarRow(wui.Row().Style(style.Height(28), style.Padding(0, 0, 0, 6)), findBarSpec{
+			in := findBarRow(wui.Row().Style(style.Height(stripHeight), style.Padding(0, 0, 0, 6)), findBarSpec{
 				text: text, label: label,
 				prev: do(func() { find.Step(-1) }), next: do(func() { find.Step(1) }), end: do(find.Close),
 				status: func() findStatus {
@@ -137,7 +136,7 @@ func takeFind(in *wui.TextInputElement, want *bool, text *string) {
 func replaceRow(g *ged.Diff, do func(func()) func()) {
 	f, find := &g.Find, g.Search()
 	one, all := do(func() { find.ReplaceOne() }), do(func() { find.ReplaceAll() })
-	wui.Row().Style(style.Height(28), style.Gap(4), style.Align(style.Center), style.Padding(0, 0, 0, 6)).Children(func() {
+	wui.Row().Style(style.Height(stripHeight), style.Gap(4), style.Align(style.Center), style.Padding(0, 0, 0, 6)).Children(func() {
 		wui.Icon(iconReplace).Style(style.FontSize(iconRow), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
 		in := wui.TextInputBase(bound(func() *string { return &f.With }, nil)).Placeholder(i18n.T("替换")).OnSubmit(one).OnTextKey(func(k wui.TextKey) bool {
 			switch {
@@ -150,7 +149,7 @@ func replaceRow(g *ged.Diff, do func(func()) func()) {
 			}
 			return true
 		})
-		in.Label(i18n.T("替换为")).Style(style.FontSize(bodyFont), style.Width(170), style.PlaceholderColor(placeholderInk(theme())))
+		in.Label(i18n.T("替换为")).Style(style.FontSize(bodyFont), style.Width(170), style.PlaceholderColor(faintInk(theme())))
 		takeFind(in, &f.FocusWith, &f.With)
 		iconButton(iconReplace, i18n.T("替换（↩）"), one)
 		iconButton(iconCheck, i18n.T("全部替换（⌥⌘↩）"), all)

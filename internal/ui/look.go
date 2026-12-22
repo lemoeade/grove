@@ -40,19 +40,66 @@ func activeLine(t *wui.Theme) style.Color {
 // editorSuggestWidget.background（对话框、悬停提示、补全）在 2026 主题里是同一个颜色。磨砂时盖的也是它（frost.go）。
 func overlayBg(t *wui.Theme) style.Color { return pick(t, style.Hex("#fafafd"), style.Hex("#202122")) }
 
-// tipLine 是提示框的边（widget.border）。
-func tipLine(t *wui.Theme) style.Color { return pick(t, style.Hex("#e2e2e5"), style.Hex("#2a2b2c")) }
+// floatLine 是浮层的边。深色的底本来就近黑，阴影几乎看不出（对比 1.15），靠这道边和底下分开，所以比普通的线亮一档。
+func floatLine(t *wui.Theme) style.Color { return pick(t, lineLight, style.Hex("#44464b")) }
+
+// fieldLine 是输入框（和下拉、提交框、标题栏的快速打开框）的边（input.border）；底是 Palette.Surface，applyLook 把它换成了
+// input.background。
+func fieldLine(t *wui.Theme) style.Color {
+	return pick(t, style.Hex("#d8d8d8"), style.Hex("#333536"))
+}
+
+// 字和图标分五级，视图里只取这五级，不现场拿 Alpha 调淡（TestColorsInPlace 扫源码）：
+//
+//   - 正文 Palette.Text、次级 Palette.TextMuted：要读的；
+//   - faintInk：还要读、但排在次级后面的小字（时间、哈希、说明、占位的字、快捷键）。选中行的灰底上它不够清楚，
+//     所以能选中的行里用次级色（mutedText），它只在标题行、输入框和面板上；
+//   - faintIcon：不用读的图标和记号（路径里的 ›、空状态的大图标、折叠箭头）；
+//   - offInk：点不了的图标和字。
+func faintInk(t *wui.Theme) style.Color { return pick(t, style.Hex("#69696e"), style.Hex("#93939a")) }
+func faintIcon(t *wui.Theme) style.Color {
+	return pick(t, style.Hex("#808086"), style.Hex("#7a7a81"))
+}
+func offInk(t *wui.Theme) style.Color { return pick(t, style.Hex("#a0a0a6"), style.Hex("#5e5e64")) }
+
+// grayStep 是灰底的一档，gray 按它给颜色：浅色是黑的这么多，深色是白的 4/3 倍。都是半透明，盖在底下的颜色上。
+// 只有这五档，不写数字（TestColorsInPlace 扫源码）。
+type grayStep float32
+
+const (
+	grayRow   grayStep = 0.04 // 列表行的悬停、说明的横幅、一组设置的卡片、点不了的按钮
+	grayHover grayStep = 0.06 // 按钮的悬停、分段控件的槽
+	grayOn    grayStep = 0.08 // 开着的开关、计数和分支的底、次要按钮
+	grayPress grayStep = 0.12 // 按下、开着的再悬停、搜索命中
+	grayNow   grayStep = 0.16 // 开着的再按下、搜索命中里现在的那个
+)
+
+func gray(t *wui.Theme, step grayStep) style.Color {
+	a := float32(step)
+	return pick(t, style.RGBA(0, 0, 0, a), style.RGBA(255, 255, 255, a*4/3))
+}
 
 // guideColor 是文件树缩进参考线的颜色（VS Code 默认的 tree.indentGuidesStroke，2026 主题没改它）。
 func guideColor(t *wui.Theme) style.Color {
 	return pick(t, style.Hex("#a9a9a9"), style.Hex("#585858"))
 }
 
-// secondaryFill 是次要按钮（对话框的“取消”）的底和框：button.secondaryBackground / secondaryBorder，浅色 #EAEAEA，
-// 深色透明（这里给对话框的底色）描 #333536。
-func secondaryFill(t *wui.Theme) (bg, border style.Color) {
-	return pick(t, style.Hex("#eaeaea"), overlayBg(t)), pick(t, style.Hex("#eaeaea"), style.Hex("#333536"))
+// guideFaint 是不在当前那一支上的参考线：同一个颜色的四成。
+func guideFaint(t *wui.Theme) style.Color { return guideColor(t).Alpha(0.4) }
+
+// quoteLook 是对话框里引一段原文（路径、命令、报错）的样子：淡灰的底，圆角和留白都一样。
+func quoteLook(t *wui.Theme) style.Attr {
+	return style.Of(style.Padding(8), style.Radius(ctlRadius), style.Background(gray(t, grayRow)))
 }
+
+// 提交图泳道的颜色，按泳道号循环，都是淡的，和底至少 3:1：强调色（调淡一点，graph.go 的 accentLane）打头，再灰绿、灰沙、灰紫、灰青、灰玫（深色灰褐）、灰蓝；不用红色。
+// 和打头那条最像的一个（强调色是森绿时的灰绿）不用，免得头两条泳道分不开。
+var (
+	lightLanes = [...]style.Color{style.Hex("#688679"), style.Hex("#947d5d"), style.Hex("#867b9b"),
+		style.Hex("#61868b"), style.Hex("#a36b7c"), style.Hex("#4e6e8e")}
+	darkLanes = [...]style.Color{style.Hex("#86b09d"), style.Hex("#c9ab82"), style.Hex("#a79cc0"),
+		style.Hex("#84b3b9"), style.Hex("#b8a38e"), style.Hex("#8fa9c6")}
+)
 
 // pick 是 t 的深浅对应的那个。
 func pick[T any](t *wui.Theme, light, dark T) T {
@@ -76,7 +123,7 @@ func applyLook(t *wui.Theme) {
 	}
 	t.Background, t.Border = editorBg(t), lineColor(t)
 	t.ScrollbarStyle = scrollbarLook(t)
-	// 提示和 toast 不是反色的黑块：照 VS Code 的 editorHoverWidget，浮层的浅底、正文色的字，再描 tipLine 的框（tipStyle）
+	// 提示和 toast 不是反色的黑块：照 VS Code 的 editorHoverWidget，浮层的浅底、正文色的字，再描 floatLine 的框（floats.go）
 	t.Inverse, t.InverseText = overlayBg(t), t.Text
 }
 
@@ -119,5 +166,5 @@ func neutral(c style.Color) bool {
 const (
 	treeRowH  = 22           // 侧栏里一行文件：文件树、打开的编辑器、Git 栏的变更和贮藏、搜索结果（吸顶层也按它对齐）
 	sideHeadH = treeRowH + 4 // 侧栏里分组标题、工作树这种比文件行高一档的行：上下多 2，看得出是一段的头
-	histRowH  = 22           // 右栏历史一个提交一行
+	histRowH  = 22           // 右栏历史一个提交一行，展开的提交里的一个文件
 )

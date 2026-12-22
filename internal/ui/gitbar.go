@@ -37,7 +37,7 @@ type gitPanel struct {
 // "在 Git 栏显示贮藏"才有，默认收着）；每组点标题收起。点一项在主区的预览 Diff 标签里看（当前仓库切到它），双击 / 回车固定。
 func (p *gitPanel) view() {
 	when(func() bool { return len(p.wsp.Repos) == 0 }, func() {
-		noRepos(p.wsp.WsPath, p.wsp.Hidden, p.repos, p.app, p.ops)
+		noRepos(p.wsp.WsPath, p.wsp.Hidden, p.repos, p.ops)
 	}, func() {
 		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			p.gitHead()
@@ -59,21 +59,11 @@ func (p *gitPanel) gitHead() {
 	})
 }
 
-// headLook 是 Git 栏顶上那一行的样子。
-func headLook() s.Attr {
-	return s.Of(s.Padding(0, 8, 2, 14), s.Gap(2), s.Align(s.Center), s.NoShrink(true))
-}
-
-// headTitle 是它左边的"变更"。
-func headTitle() {
-	wui.Text(i18n.T("变更")).Style(s.FontSize(capFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
-}
-
 // headOne 是只有一个仓库时栏顶的一行，替它的段头：仓库名、分支、拉取和推送标题栏上有，几个改动各组标题上有，跑着、排着的 git 命令也在
 // 标题栏上，这里只剩读不出来时的说明和刷新。右键是仓库菜单。
 func (p *gitPanel) headOne(r *app.Repo) {
-	row := wui.Row().Style(headLook()).Children(func() {
-		headTitle()
+	row := sideHead().Children(func() {
+		sideTitle(i18n.T("变更"))
 		wui.Spacer()
 		headStatus(r, func() bool { return true })
 		p.refreshButton()
@@ -89,12 +79,12 @@ func (p *gitPanel) refreshButton() {
 }
 
 func (p *gitPanel) headAll() {
-	muted := s.Palette.TextMuted
-	wui.Row().Style(headLook()).Children(func() {
-		headTitle()
+	t := theme()
+	sideHead().Children(func() {
+		sideTitle(i18n.T("变更"))
 		total := read(p.wsp.TotalChanges)
 		wui.Show(func() bool { return total.Get() > 0 }, func() {
-			wui.Text(func() string { return strconv.Itoa(total.Get()) }).Style(s.FontSize(capFont), s.TextColor(muted.Alpha(0.7)), s.Margin(0, 0, 0, 4))
+			wui.Text(func() string { return strconv.Itoa(total.Get()) }).Style(s.FontSize(capFont), s.TextColor(faintInk(t)), s.Margin(0, 0, 0, 4))
 		})
 		wui.Spacer()
 		when(p.git.AllGitOpen, func() {
@@ -372,12 +362,12 @@ func (p *gitPanel) groupHeader(el wui.Element, cr app.ChangeRow, count func() in
 // foldHeader 是能收起的标题行（分组标题、工作树块头，高 sideHeadH）：箭头、标题、条数，actions 画在右边（可以没有）。
 // 点整行（列表的行 el）收起 / 展开。
 func foldHeader(el wui.Element, title string, count func() int, open func() bool, toggle, actions func()) {
-	muted := s.Palette.TextMuted
+	t := theme()
 	el.OnClick(toggle)
-	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 4, 0, 14), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
-		chevron(iconRow, open, title, s.TextColor(muted.Alpha(0.8)), toggle)
-		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true))
-		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(noteFont), s.TextColor(muted.Alpha(0.7)), oneLine(), s.Shrink(1))
+	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 4, 0, sideSubX), s.Gap(6), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
+		chevron(iconRow, open, title, s.TextColor(faintIcon(t)), toggle)
+		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(noteFont), s.TextColor(faintInk(t)), oneLine(), s.Shrink(1))
 		wui.Spacer()
 		if actions != nil {
 			actions()
@@ -393,9 +383,9 @@ func hotActions(hot func() bool, actions, idle func()) { wui.Show(hot, actions, 
 // （changeActions），名字先省略号截断、按钮贴在最右边。
 func (p *gitPanel) changeRow(row wui.ListRow, cr app.ChangeRow) {
 	ch, on := cr.Change, p.lk.on(row)
-	left, shown := float32(30), ch
+	left, shown := float32(sideRowX), ch
 	if cr.InDir != "" {
-		left, shown.Path = 44, strings.TrimPrefix(ch.Path, cr.InDir)
+		left, shown.Path = sideNestX, strings.TrimPrefix(ch.Path, cr.InDir)
 	}
 	hot := rowHot(p.lk, row)
 	ctxMenu(row.Element(), func(m menu) {
@@ -406,7 +396,7 @@ func (p *gitPanel) changeRow(row wui.ListRow, cr app.ChangeRow) {
 		p.menus.changeMenu(m, cr.Repo, ch)
 	})
 	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, left), s.Gap(8), s.Align(s.Center)).Children(func() {
-		changeLabel(p.win.Settings(), shown, on, bodyFont)
+		changeLabel(p.win.Settings(), shown, on, bodyFont, changeName(p.win.Settings, ch.Code, on))
 		hotActions(hot, func() { p.changeActions(cr) }, func() { codeLetter(ch.Code, on) })
 	})
 }
@@ -486,12 +476,8 @@ func (p *gitPanel) dirRow(row wui.ListRow, cr app.ChangeRow) {
 	})
 	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, 12), s.Align(s.Center)).Children(func() {
 		chevron(iconRow, open, ch.Path, mutedText(on), toggle)
-		wui.Row().Style(s.Padding(0, 0, 0, 2), s.Gap(8), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
-			col := codeColor(theme(), ch.Code)
-			wui.Box().Style(s.Width(18), s.Height(18), s.Radius(tinyRadius), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true), chipBack(on, col.Alpha(0.15))).Children(func() {
-				wui.Icon(iconFolder).Style(s.FontSize(iconInline), onAccentText(on, col))
-			})
-			pathLabel(ch, on, bodyFont)
+		wui.Row().Style(s.Padding(0, 0, 0, 4), s.Gap(8), s.Align(s.Center), s.Grow(1), s.MinWidth(0)).Children(func() {
+			changeLabel(p.win.Settings(), ch, on, bodyFont, changeName(p.win.Settings, ch.Code, on))
 			hotActions(hot, func() { p.stageActions(cr) }, func() { // 删除 · 暂存，都是整个目录
 				wui.Text(read(func() string { return dirCount(r, ch.Path) })).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 			})
@@ -517,9 +503,9 @@ func noteRow(cr app.ChangeRow, on func() bool) {
 	if cr.Repo.Err != nil {
 		color = s.Palette.Danger
 	}
-	left := float32(30)
+	left := float32(sideRowX)
 	if cr.Stash.Hash != "" || cr.InDir != "" { // 展开的贮藏、未跟踪目录下面：和里面的文件一样缩进
-		left = 44
+		left = sideNestX
 	}
 	wui.Row().Style(s.Padding(4, 8, 6, left)).Children(func() {
 		wui.Text(cr.Title).Style(s.FontSize(noteFont), onAccentText(on, color), s.MinWidth(0))

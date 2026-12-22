@@ -191,24 +191,34 @@ of empty states use `iconEmpty`: `wui.Icon(ic).Style(style.FontSize(iconRow))`. 
 fails if that `FontSize` is given a number. Icon buttons use `toolButton(ic, tip, disabled, fn)` /
 `iconButton(ic, tip, fn)` (`toolSize`, 28 square), `rowButton(ic, label, tip, fn)` (20) and
 `toggleButton(ic, tip, on, fn)`; hand-built buttons get their look from `toolStyle(on)`, and their hover fill is
-`toolFill`, not `SurfaceHover`. Button hit areas (side length of the square) only come from the sizes in `widgets.go`:
+`gray(t, grayHover)`, not `SurfaceHover`. Button hit areas (side length of the square) only come from the sizes in `widgets.go`:
 new buttons use `toolSize` (28; title bar, card headers, sidebar headers) or `rowToolSize` (20; inside list rows). The
-other sizes are reserved for a few existing spots: `headToolSize` 26 (right history panel header), `midToolSize` 24
+other sizes are reserved for a few existing spots: `midToolSize` 24
 (Pull / Push in Git section headers, the expanded commit card, Review / Merge on worktree rows), `smallToolSize` 22
 (worktree rows, filter toggles), `closeSize` 18 (the × on tabs) and `tinyToolSize` 16 (the stop button after the status
 bar progress); use them only to line up with what's next to them. `TestButtonSizes` fails if `squareButton` /
-`iconActionSize` or a square `Width` / `Height` on `ButtonBase` / `ToggleBase` is given a number. Shadows use `shadowCard` /
-`shadowLow` / `shadowFloat` / `shadowDialog` … from `widgets.go` (`el.Style(shadowDialog())`), and tooltips get their look from
-`tipStyle`.
+`iconActionSize` or a square `Width` / `Height` on `ButtonBase` / `ToggleBase` is given a number.
+
+**Colors** have names; a view never writes one down or thins one with `.Alpha(…)` (`TestColorsInPlace`). Text and icons use
+`Palette.Text` / `Palette.TextMuted` / `faintInk` / `faintIcon` / `offInk`, gray fills are `gray(t, grayRow…grayNow)`, changes are
+`Success` / `Danger` / `modifiedColor` with `changeLine` / `changeWord` as fills, amber only comes from `alertBlock` / `barAlert`,
+and the accent color as text, line or tint is `accentInk`. What floats is made with `floatLook(el, floatTip | floatPanel |
+floatDialog)` (`ui/floats.go`), which brings the edge, radius, shadow and frost; what lies on content uses `shadowLow`. The
+tables are in [docs/architecture/look.md](docs/architecture/look.md#surfaces-colors-and-controls).
 
 **Font sizes and corner radii** have five and four steps in `widgets.go`: `capFont` 11, `noteFont` 12, `bodyFont` 13,
 `titleFont` 14, `headFont` 20; `tinyRadius` 3, `ctlRadius` 6, `cardRadius` 8, `dlgRadius` 12, plus `pillRadius`. Sidebar text
-is `bodyFont` and rows are `treeRowH` / `sideHeadH` high. `TestVisualConsts` fails on a literal number.
+is `bodyFont`. `TestVisualConsts` fails on a literal number.
+
+**Heights, spacing and weights**: a row, bar or header is `barHeight` 38, `headerHeight` 32, `stripHeight` 28, `sideHeadH` 26 or
+`treeRowH` 22; gaps and padding are 2, 4, 6, 8, 12, 16 or 24; weights 400, 500 or 600. In the sidebar, things start on `sideTextX`,
+`sideArrowX`, `sideSubX`, `sideRowX` or `sideNestX`. `TestSpaceSteps` fails on other numbers: an exception needs a named constant that
+says why.
 
 **One of each control.** Text buttons, inputs and dropdowns come from `ui/controls.go` (`pushButton`, `dlgButton`,
 `bannerButton`, `linkButton`, `textButton`, `textField`, `textArea`, `searchBox`, `selectBox`, `rowField`), strips across a
 panel from `ui/bars.go` (`noticeBar`, or `barLook` with a tone), rows outside a list from `plainRow`, spinners from `spinner` /
-`spinnerIn` / `loading`. `TestOneControl` fails when a view uses the mygo control directly. If a control doesn't fit, change it
+`spinnerIn` / `loading`, empty areas from `message` / `messageBad`, counts and branch names from `chip`. `TestOneControl` fails when a view uses the mygo control directly. If a control doesn't fit, change it
 there for everyone.
 
 **Telling the user something** goes through `app/feedback.go`: `Say` (it worked), `SayNot` (nothing was done, and why),

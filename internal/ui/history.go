@@ -16,10 +16,6 @@ import (
 
 // 右栏历史的几何，单位 DIP。
 const (
-	histHeadH = 46 // 头部一行
-	histDayH  = 26 // 日期段头（一个提交一行的高见 histRowH）
-	histFileH = 24 // 卡片里的一个文件
-
 	histNarrow = 300 // 右栏比这窄：卡片的按钮只留"更多"
 	histRoomy  = 380 // 右栏比这窄（默认宽 320 也算）：分支胶囊只写最后一段、更窄
 
@@ -44,7 +40,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 		})
 		type page struct {
 			local, title string // 本地历史的路径模式盖过别的；title 是空着时的那句话
-			all          bool
+			none, all    bool
 			r            *app.Repo
 		}
 		remake(func() page {
@@ -53,7 +49,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 			case local() != "":
 				return page{local: local()}
 			case r == nil && a.Ws.WsPath == "":
-				return page{title: i18n.T("没有打开的工作区")}
+				return page{none: true} // 中间写着，还有打开的按钮
 			case r == nil:
 				return page{title: i18n.T("没有仓库")}
 			case p.hist.All():
@@ -64,12 +60,13 @@ func rightBar(a *app.App, mn *ctxMenus) {
 			return page{r: r}
 		}, func(v page) {
 			switch {
+			case v.none:
 			case v.local != "":
 				p.localPathView(v.local)
 			case v.title != "" && v.r != nil:
-				message(iconFolder, v.title, "", style.Palette.TextMuted)
+				message(iconFolder, v.title, "")
 			case v.title != "":
-				message(iconHistory, v.title, "", style.Palette.TextMuted)
+				message(iconHistory, v.title, "")
 			case v.all:
 				p.allRepos()
 			default:
@@ -79,10 +76,10 @@ func rightBar(a *app.App, mn *ctxMenus) {
 	}, style.Width(width), style.NoShrink(true))
 }
 
-// histHeader 是右栏的头部：左边是看的是什么，右边一排 26 见方的图标按钮（开着是灰底）：搜索、筛选（所有分支 /
+// histHeader 是右栏的头部：左边是看的是什么，右边一排图标按钮（开着是灰底）：搜索、筛选（所有分支 /
 // 只看 agent 写的，收在一个菜单里，开着哪个按钮都是灰底）、所有仓库，竖线后是关闭。右键头部能开关提交图。
 func (p histPage) histHeader() {
-	head := wui.Row().Style(style.Height(histHeadH), style.Padding(0, 8, 0, 14), style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Label(i18n.T("历史")).
+	head := wui.Row().Style(style.Height(headerHeight), style.Padding(0, 4, 0, sideTextX), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Label(i18n.T("历史")).
 		Draw(drawBottomLine)
 	ctxMenu(head, func(m menu) {
 		m.Item(i18n.T("提交图")).Checked(!p.win.Lay.HistNoGraph).Do(p.hist.ToggleHistGraph)
@@ -110,9 +107,9 @@ func (p histPage) histHeader() {
 		when(func() bool { return p.wsp.OneRepo() == nil }, func() {
 			histToggle(iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), p.hist.All, p.hist.SetHistAll)
 		})
-		wui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4), style.Background(lineColor(theme())), style.NoShrink(true))
+		wui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 2), style.Background(lineColor(theme())), style.NoShrink(true))
 		closeTip := app.Tip(i18n.T("关闭右栏"), "view.right")
-		squareButton(iconClose, closeTip, closeTip, headToolSize, iconRow, nil, func() { p.app.Exec("view.right") })
+		iconButton(iconClose, closeTip, func() { p.app.Exec("view.right") })
 	})
 }
 
@@ -170,9 +167,9 @@ func (p histPage) histTitle() {
 	})
 }
 
-// headTool 是头部的一个图标按钮的样子：headToolSize 见方，on 为真（开着）时灰底、图标字色。
+// headTool 是头部的一个图标按钮的样子：toolSize 见方，on 为真（开着）时灰底、图标字色。
 func headTool(on func() bool) style.Attr {
-	return style.Of(style.Width(headToolSize), style.Height(headToolSize), style.Dynamic(func() style.Attr { return toolStyle(on()) }))
+	return style.Of(style.Width(toolSize), style.Height(toolSize), style.Dynamic(func() style.Attr { return toolStyle(on()) }))
 }
 
 // histToggle 是头部的一个图标开关；读屏念"开 / 关"。on 说现在开着没有，用户按了调 set。
@@ -180,7 +177,7 @@ func histToggle(ic *wui.SVG, label, tip string, on func() bool, set func(on bool
 	now, sig := read(on), wui.NewSignal(false)
 	wui.Watch(now.Get, func(v, _ bool) { sig.Set(v) })
 	b := wui.ToggleBase(sig).Style(headTool(sig.Get)).Label(label).OnChange(func() { set(sig.Peek()) })
-	tooltip(b, tip).Children(func() { wui.Icon(ic).Style(style.FontSize(iconRow)) })
+	tooltip(b, tip).Children(func() { wui.Icon(ic).Style(style.FontSize(iconTool)) })
 }
 
 // histFilter 是头部的筛选按钮：点开一个菜单，勾"所有分支""只看 agent 写的"；开着哪个按钮都是灰底。
@@ -198,7 +195,7 @@ func (p histPage) histFilter() {
 		return i18n.T("筛选历史") + "\n" +
 			mark(branches.Get()) + i18n.T("所有分支：也列出其他本地分支、远程分支和标签上的提交（否则只当前分支）") + "\n" +
 			mark(agent.Get()) + i18n.T("只看 agent 写的：正文里有编码 agent（Claude、Codex、Copilot、Gemini……）的 Co-Authored-By 的提交")
-	}).Children(func() { wui.Icon(iconFilter).Style(style.FontSize(iconRow)) })
+	}).Children(func() { wui.Icon(iconFilter).Style(style.FontSize(iconTool)) })
 	menuButton(b, func(m menu) {
 		m.Item(i18n.T("所有分支")).Checked(p.win.Lay.HistBranches).Do(p.hist.ToggleHistBranches)
 		m.Item(i18n.T("只看 agent 写的")).Checked(p.wsp.HistState().Agent).Do(p.hist.ToggleHistAgent)
@@ -222,7 +219,7 @@ func (p histPage) histSearch() {
 		}).OnShortcut(0, wui.KeyEscape, func() { p.closeHistSearch() })
 		bad := read(p.hist.HistQueryErr)
 		wui.Show(func() bool { return bad.Get() != "" }, func() {
-			wui.Text(bad).Style(style.FontSize(capFont), style.TextColor(style.Palette.Danger), style.Padding(0, 10, 2, 10), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(bad)
+			wui.Text(bad).Style(style.FontSize(capFont), style.TextColor(style.Palette.Danger), style.Padding(0, 8, 2, sideTextX), style.NoShrink(true), style.SingleLine(true), style.Ellipsis("…")).Tooltip(bad)
 		})
 	})
 }
@@ -310,10 +307,10 @@ func compareTip(cp *app.Compare) string {
 // 灰胶囊、正文色的字，× 次级色。
 func filterPill(ic *wui.SVG, text, tip, closeLabel string, clear func()) {
 	t := theme()
-	wui.Row().Style(style.Gap(4), style.Align(style.Center), style.Padding(1, 2, 1, 8), style.Radius(pillRadius), style.Background(quietFill(t)), style.MinWidth(0), style.Shrink(1)).Children(func() {
+	wui.Row().Style(chipLook(), style.PaddingRight(2), style.Background(gray(t, grayOn)), style.MinWidth(0), style.Shrink(1)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(t.Text))
 		wui.Text(text).Style(style.FontSize(capFont), style.TextColor(t.Text), oneLine(), style.Shrink(1)).Tooltip(tip)
-		wui.Box().Style(style.Padding(2), style.Radius(pillRadius), style.Cursor(style.CursorPointer), style.NoShrink(true), style.TextColor(t.TextMuted), style.Hover(style.Background(toolFill(t, 0.1)))).
+		wui.Box().Style(style.Padding(2), style.Radius(pillRadius), style.Cursor(style.CursorPointer), style.NoShrink(true), style.TextColor(t.TextMuted), style.Hover(style.Background(gray(t, grayOn)))).
 			Label(closeLabel).Tooltip(closeLabel).OnClick(clear).Children(func() { wui.Icon(iconClose).Style(style.FontSize(iconInline)) })
 	})
 }

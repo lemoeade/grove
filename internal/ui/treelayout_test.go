@@ -203,7 +203,7 @@ func TestTreeHeaderHover(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	t.Run("一个仓库", func(t *testing.T) { treeHeaderHover(t, ws, "demo（仓库）") })
 	t.Run("两个仓库", func(t *testing.T) {
-		treeHeaderHover(t, testutil.Workspace(t, root, testutil.NewRepo(t, "other").Root), "仓库")
+		treeHeaderHover(t, testutil.Workspace(t, root, testutil.NewRepo(t, "other").Root), "仓库列表")
 	})
 }
 

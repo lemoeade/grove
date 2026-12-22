@@ -22,7 +22,7 @@ func scrollStrip(st *wui.ScrollState, grow bool, fn func()) {
 			return min(w, max(w*w/(w+st.MaxX()), 24))
 		}
 		wui.Show(func() bool { return hover.Get() && st.MaxX() > 0 && width.Get().Width > 0 }, func() {
-			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Bottom(0), s.Height(2), s.Radius(pillRadius), s.Background(theme().TextMuted.Alpha(0.45)), s.Width(thumb), s.Left(func() float32 {
+			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Bottom(0), s.Height(2), s.Radius(pillRadius), s.Background(offInk(theme())), s.Width(thumb), s.Left(func() float32 {
 				return max(0, (width.Get().Width-thumb())*min(st.X()/max(st.MaxX(), 1), 1))
 			}))
 		})
@@ -81,7 +81,7 @@ const (
 	dropRight
 )
 
-// dropMark 在标签里画拖着的标签放下去的位置：那一边一条 2 pt 的强调色竖线。
+// dropMark 在标签里画拖着的标签放下去的位置：那一边一条强调色的竖线（dropLineW）。
 func dropMark(at *wui.Signal[dropAt]) {
 	wui.DynamicOn(at.Get, func(v dropAt) {
 		side := s.Left(0)
@@ -91,6 +91,6 @@ func dropMark(at *wui.Signal[dropAt]) {
 		case dropRight:
 			side = s.Right(0)
 		}
-		wui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(2), s.Radius(pillRadius), s.Background(accentInk(theme())), side)
+		wui.Box().Style(s.Position(s.Absolute), s.Top(4), s.Bottom(4), s.Width(dropLineW), s.Radius(pillRadius), s.Background(accentLine(theme())), side)
 	})
 }

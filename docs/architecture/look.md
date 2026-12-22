@@ -20,9 +20,35 @@ The surface colors are in `ui/look.go`:
 | `sideBg` | `#F5F5F7` | `#1B1C1E` | Title bar, sidebar, status bar, right panel, header of the bottom panel |
 | `editorBg` | `#FFFFFF` | `#141517` | Editor groups and terminals |
 | `lineColor` | `#E0E0E4` | `#303236` | Lines between areas |
-| `activeLine` | black | body text | The line on the current tab, the bottom panel's current title and the view switcher |
+| `overlayBg` | `#FAFAFD` | `#202122` | Everything that floats: tooltips, popups, dialogs, the Command Palette |
+| `floatLine` | `#E0E0E4` | `#44464B` | The edge of what floats; the dark one is a step brighter, as a shadow hardly shows on near-black |
+| `activeLine` | black | body text | The line that marks the current one: on **top** of an editor tab, at the **bottom** of the sidebar's view switcher and of the bottom panel's titles |
 
-Body text is `#1E1E21` / `#D2D2D5`, secondary text `#5E5E63` / `#A0A0A6`.
+There is no number for a color outside the files that define them: `TestColorsInPlace` allows color literals and
+`.Alpha(…)` only in `tones.go`, `look.go`, `accent.go`, `floats.go`, `codetheme.go` and `fileicons.go`. A view takes a
+name from the lists below.
+
+**Text and icons** have five levels:
+
+| | Light | Dark | Used for |
+|---|---|---|---|
+| `Palette.Text` | `#1E1E21` | `#D2D2D5` | What you read |
+| `Palette.TextMuted` | `#5E5E63` | `#A0A0A6` | What stands next to it: branches, folders, notes |
+| `faintInk` | `#69696E` | `#93939A` | Still read, but last: times, hashes, placeholders, shortcuts. Not in rows that can be selected, where the gray behind it takes the contrast away; those use the secondary color (`mutedText`) |
+| `faintIcon` | `#808086` | `#7A7A81` | Not read: the `›` in a path, fold arrows, the large icon of an empty area |
+| `offInk` | `#A0A0A6` | `#5E5E64` | What can't be clicked |
+
+`TestToneContrast` and `TestLayerContrast` hold the readable ones to 4.5:1 on every surface they are used on.
+
+**Gray fills** have five steps, `gray(t, step)`, black in the light theme and white (4/3 as strong) in the dark one:
+
+| Step | | Used for |
+|---|---|---|
+| `grayRow` | 4% | A hovered row, notes, a group of settings, a disabled button |
+| `grayHover` | 6% | A hovered button, the groove of a segmented control, inline code |
+| `grayOn` | 8% | A switched-on toggle, chips, secondary buttons |
+| `grayPress` | 12% | A pressed button, a search match |
+| `grayNow` | 16% | A switched-on toggle being pressed, the current search match |
 
 **How a change of theme reaches the views**: color helpers take only the theme, not `App`. `followTheme` (`ui/accent.go`,
 called once when each window is built: main, Settings, About) watches the accent color, overlay opacity and system
@@ -34,26 +60,34 @@ are read once at build time. `applyLook` (called by `applyAccent`) puts in the s
 
 ### Status colors
 
-Outside of code, color says two things: how the code changed, and what has stopped and needs a decision. The whole table is `ui/tones.go`:
+Color says two things: how the code changed, and what has stopped and needs a decision. The whole table is `ui/tones.go`:
 
 | Color | Means | Drawn as |
 |---|---|---|
 | Amber | Stopped until you decide: a merge or rebase stopped halfway, conflicts, a file changed on disk and you have to choose | Only `alertBlock` (a filled block with words in it) and `barAlert` (a bar's tint under body-colored text); never as text or a small dot, which red-green color blindness can't tell from red |
-| Blue (`modifiedColor`) | Modified, renamed | `M` / `R`, file names, the dot on a folder with changes |
-| Green (`Success`) | Added, untracked | `A` / `?`, file names, `+12` |
-| Red (`Danger`) | Deleted, failed | `D`, `−4`, error messages |
+| Blue (`modifiedColor`, `#1F5FA8` / `#7DB0E8`) | Modified, renamed; theirs in a conflict | `M` / `R`, file names, the dot on a folder with changes, the bar next to a line number |
+| Green (`Success`, `#146B34` / `#5DBB7B`) | Added, untracked; ours in a conflict | `A` / `?`, file names, `+12`, added lines |
+| Red (`Danger`, `#B3261E` / `#F5857B`) | Deleted, failed | `D`, `−4`, deleted lines, error messages |
 | Ink (body text) | Where you are | The bar on the selected row of the list with the keyboard, the current tab's line |
 | Gray | Everything else: branches, paths, times, counts, "Running", "To review", "Ready to merge" | Text |
 
 - A clean repository draws nothing, repositories have no colors (names are written out), and search matches are a gray
-  background with bold text (`hitFill`).
+  background (`grayPress`) with bold text.
+- **Diffs and the marks beside the code use the same three colors** as the letters in the file tree: the bars next to the line
+  numbers, the minimap and scroll bar, both kinds of diff, inline changes and conflicts. A changed line is filled with
+  `changeLine` (12% light, 14% dark), the words that changed in it with `changeWord` on top (18% / 24%), so the three weigh the
+  same. The common ancestor of a conflict is gray.
+- In the file tree, in the Git panel and on the start page the name of a changed file has its color too (`statusName`; the setting
+  `treeNoStatusColors` turns both off). In history every row is a change, so only the letter and the counts are colored.
 - The theme's `Warning` isn't used: it is yellow too. `TestAmberOnlyAlerts` scans the sources for it and for amber outside
   `alertBlock` / `barAlert`. `TestToneContrast` holds every color used as text to 4.5:1 on the sidebar, the
   editor, a hovered row and a selected row, in both themes.
 - Danger buttons have their own fill (`dangerFill`), since the dark theme's `Danger` is a light red meant for text. For the
   same reason the accent color used as text, an icon or a thin line is `accentInk`: in the dark theme the default Black is a
   mid gray made for white text on top, and turns into the body color there.
-- Code is not part of this: token colors, diagnostics' squiggles and the ours / theirs fills of a conflict stay as they are.
+- Token colors and diagnostics' squiggles are not part of this: they stay the Light+ / Dark+ ones (`ui/codetheme.go`), and so
+  do the terminal's sixteen colors. The Markdown preview takes its colors from here (`mdColors`): code blocks have the
+  editor's token colors, the fills are gray steps, and the note / tip / caution boxes are the blue, green and red above.
 
 ### Layout, scrollbars, lists and code colors
 
@@ -74,12 +108,22 @@ Outside of code, color says two things: how the code changed, and what has stopp
 
 ### Overlays, menus and tooltips
 
-- **Tooltips**: `applyLook`'s `Inverse` / `InverseText` swap makes tooltips and notification bars use the overlay background
-  and body text color, with a `tipLine` border from `tipStyle`.
+Everything that floats has one look, `floatLook(el, kind)` in `ui/floats.go`: `overlayBg`, a 1 pt `floatLine` edge, a corner
+radius and a shadow. The kind only says how big it is:
+
+| Kind | Radius | Used for |
+|---|---|---|
+| `floatTip` | 6 | Tooltips (`tipStyle`, always opaque) |
+| `floatPanel` | 8 | Completions, signature help, hover and inline changes, the find bar, the bar over an exited terminal, notifications |
+| `floatDialog` | 12 | Dialogs, the Command Palette, the ⌃Tab list |
+
+- What lies directly on content (sticky rows, the × of a split) has no edge, only `shadowLow`. Shadows are written nowhere
+  else (`TestOwnedLooks`), and the layer under a dialog is `scrimColor`.
+- **Tooltips**: `applyLook` sets `Inverse` / `InverseText` to the overlay background and body text, so tooltips and
+  notifications aren't inverted blocks.
 - **Popup menus**: across every window, context and button menus use mygo's native `PopoverMenus` (see
-  [ui.md](ui.md#context-menus-and-button-menus)), following the active theme.
-- **Frosted glass (`ui/frost.go`)**: non-menu overlays — the command palette and `dialogFrame` (`dialogBg`), and editor
-  hover tips / completion list (`widgetBg`, `ui/edpopup.go` and `ui/lspcompl.go`) — use `frostFill(el, bg)`. When Reduce
+  [ui.md](ui.md#context-menus-and-button-menus)), following the active theme. System menus and dialogs are drawn by macOS.
+- **Frosted glass (`ui/frost.go`)**: `floatLook` puts the background in with `frostFill(el, bg)`. When Reduce
   Transparency and Increase Contrast are off and opacity is below 100 (`Settings.Frost`, JSON `frostOpacity`, 50–100,
   default `DefaultFrost` 80), `frostMaterial` blurs what was drawn underneath via `glass.Blur{Radius: frostBlur}` and lays
   `bg` at `frostAlpha()` on top; otherwise it falls back to opaque `bg`.
@@ -90,14 +134,27 @@ Sizes and controls come from a short list; a number or a second copy in a view f
 
 - **Font sizes** (`ui/widgets.go`): `capFont` 11 (counts, times, shortcuts, status bar), `noteFont` 12 (notes, branches, group
   titles, search fields, banners), `bodyFont` 13 (body text, buttons, inputs), `titleFont` 14 (the palette's input), `headFont` 20 (page titles). Editor, terminal and Markdown sizes are the user's settings.
-- **Row heights**: `treeRowH` 22 (file rows), `histRowH` 22 (history; commit graph nodes are vertically centered in it,
-  `graphNodeY()`), `sideHeadH` 26 (group titles, worktree rows).
+- **Heights** come in five steps: `barHeight` 38 (title bar), `headerHeight` 32 (every panel header: the sidebar's view
+  switcher, tab strips, the history and bottom panels, a repository in the Git panel), `stripHeight` 28 (bars, toolbars of a
+  tab, rows of the Command Palette and the settings navigation, a repository in the file tree), `sideHeadH` 26 (group titles,
+  worktree rows) and `treeRowH` / `histRowH` / `statusHeight` 22 (rows, the status bar; commit graph nodes are centered in it,
+  `graphNodeY()`).
+- **Left lines of the sidebar**: section titles, panel headers and the status bar start at `sideTextX` 12; a section with an
+  arrow starts at `sideArrowX` 6, which puts the drawn arrow on the same line; groups inside it at `sideSubX` 16, their rows at
+  `sideRowX` 32 and one level further in at `sideNestX` 48.
+- **Spacing** is 2, 4, 6, 8, 12, 16 or 24, and **weights** are 400, 500 and 600. Something else (a point to line up the ink, a
+  margin computed from the window) gets a named constant that says why, next to where it's used. `TestSpaceSteps` fails on
+  any other number, and on a row height written as one.
 - **Corner radii**: `tinyRadius` 3 (highlights inside a line), `ctlRadius` 6 (controls, rows), `cardRadius` 8, `dlgRadius` 12,
   `pillRadius` for capsules. `TestVisualConsts` fails on a literal in `FontSize(…)` or `Radius(…)`.
 - **Text buttons, inputs, dropdowns** (`ui/controls.go`): `pushButton(label, kind)` (plain, primary, danger) and its two uses
   `dlgButton` and `bannerButton`; `linkButton` and the quieter `textButton`; `textField`, `textArea`, `searchBox`, `selectBox`,
   and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
-  its border without focus too (`fieldLine`).
+  its border without focus too (`fieldLine`). A disabled button of any kind is `buttonOff`: a 4% fill, a thin line, faint text.
+- **Chips** (`chip`, `chipLook`): counts and branch names, 18 high, `grayOn`, `capFont`. Anything else is plain text; only what
+  has stopped gets a block (`alertBlock`).
+- **An empty area** (`message` / `messageBad`): a large faint icon, a title, one line that says what to do, and buttons if there
+  is something to press. An empty workspace says so once, in the middle of the window.
 - **Bars** (`ui/bars.go`): every strip across a panel is `barLook(tone, under)`, at least 28 high. The tone says what it is about:
   `barNote` (gray: read-only, a snapshot, how to use it), `barAlert` (amber: needs a decision, e.g. changed on disk, a merge
   stopped halfway, conflicts to resolve) and `barBad` (red: an error, can't be applied). Text is body-colored on the
@@ -106,6 +163,9 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   `rowFills`.
 - **Waiting** (`ui/widgets.go`): `spinner(size)` with an icon size, `spinnerIn` in the place of an icon button (its neighbors stay
   put), `loading(what)` for an area with nothing in it yet.
+
+- **File icons** are colored by category (`fileGlyph`), without a background in lists; `fileTile` adds a light tile of the same
+  color where there is only one of them, on a tab and in the title bar path.
 
 `TestOneControl` scans the sources: `wui.Button`, `wui.TextInput`, `wui.Select`, `wui.Spinner`, `AddToast` and the like appear
 only in the file that wraps them.
@@ -122,7 +182,9 @@ Implemented in `ui/accent.go`:
   list has the keyboard; a 3 pt bar in the text color on its left says that it does. Consecutive selected rows join into one
   block. `SolidSelection` switches to a solid accent block, and `listLook.on` + `onAccentText` / `onColor` switch
   foregrounds to `AccentText`.
-- Keep decoration minimal: banners and hover fills use faint `quietFill` / `bannerFill` without borders.
+- Lists in a panel run from edge to edge, so their selection is square; lists inside something that floats, and the settings
+  navigation, keep a margin and have rounded, inset ones (`listLook.inset`).
+- Keep decoration minimal: banners and hover fills are gray steps without borders.
 
 ### UI zoom
 

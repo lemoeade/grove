@@ -101,7 +101,7 @@ func refactorBar(act langclient.Mod, d *docs.Doc) {
 			}
 			wui.Icon(ic).Style(style.FontSize(iconTool), style.TextColor(tone(barNote.ink(t), barBad.ink(t))), style.NoShrink(true))
 		})
-		wui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(1)).Children(func() {
+		wui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Gap(2)).Children(func() {
 			lines := 2
 			if narrow { // 窄：名字、计数各占一行
 				lines = 3
@@ -129,7 +129,7 @@ func refactorBar(act langclient.Mod, d *docs.Doc) {
 	bar.Children(func() {
 		narrow := func() bool { w := size.Get().Width; return w > 0 && w < refactorBarNarrow }
 		wui.DynamicOn(narrow, func(narrow bool) { // 窄：按钮放到字下面一行，字有整行宽
-			row := style.Of(style.Gap(10), style.Align(style.Center))
+			row := style.Of(style.Gap(8), style.Align(style.Center))
 			wui.Row().Style(row, style.MinWidth(0)).Children(func() {
 				texts(narrow)
 				if !narrow {
@@ -293,11 +293,11 @@ func refactorFileRow(m *area, it refactorItem, on, narrow, tiny func() bool) {
 // refactorTag 是文件行右边的小标签：开着的文件改在编辑器里（强调色的底、铅笔，不保存），没开着的写盘（灰、软盘）；iconOnly 只画图标。
 func refactorTag(f langclient.RefactorFile, on, iconOnly func() bool) {
 	t := theme()
-	ic, text, fg, bg := iconSave, i18n.T("磁盘"), t.TextMuted, quietFill(t)
+	ic, text, fg, bg := iconSave, i18n.T("磁盘"), t.TextMuted, gray(t, grayOn)
 	if f.Open {
-		ic, text, fg, bg = iconPencil, i18n.T("编辑器"), t.Text, t.Accent.Alpha(0.2) // 强调色可能是灰的：字用正文色，对比够
+		ic, text, fg, bg = iconPencil, i18n.T("编辑器"), t.Text, accentWash(t) // 强调色可能是灰的：字用正文色，对比够
 	}
-	wui.Row().Style(style.Gap(3), style.Align(style.Center), style.Padding(1, 6), style.Radius(pillRadius), style.NoShrink(true), onAccentText(on, fg), chipBack(on, bg)).Children(func() {
+	wui.Row().Style(chipLook(), style.NoShrink(true), onAccentText(on, fg), chipBack(on, bg)).Children(func() {
 		wui.Icon(ic).Style(style.FontSize(iconInline))
 		wui.Show(func() bool { return !iconOnly() }, func() {
 			wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(500), style.SingleLine(true))

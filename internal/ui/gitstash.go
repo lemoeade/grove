@@ -51,7 +51,7 @@ func (p *gitPanel) stashFileRow(el wui.Element, cr app.ChangeRow, on func() bool
 		m.Separator()
 		p.menus.changeMenu(m, cr.Repo, cr.Change)
 	})
-	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, 44), s.Gap(8), s.Align(s.Center)).Children(func() {
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, 8, 0, sideNestX), s.Gap(8), s.Align(s.Center)).Children(func() {
 		commitFileLabel(p.win.Settings(), cr.Change, on)
 	})
 }

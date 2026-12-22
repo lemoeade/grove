@@ -16,12 +16,22 @@ import (
 // 这个文件是各区域共用的小部件：图标按钮、开关按钮、胶囊、状态字母、居中的提示。
 
 const (
+	// 一条横着的东西只有五档高（TestVisualConsts 扫源码）：38 标题栏；32 面板头；28 一条工具、横幅和弹出面板里的一行；
+	// 26 分组标题（sideHeadH）；22 列表的一行（treeRowH、histRowH）和状态栏。
 	barHeight    = 38 // 标题栏：固定这么高，红绿灯按 TrafficLights 居中在里面
-	headerHeight = 32 // 标签条、右栏和底栏的标题行
+	headerHeight = 32 // 面板头：侧栏的视图切换、标签条、右栏和底栏的标题行，侧栏的段头和 Git 栏的仓库头
+	stripHeight  = 28 // 横幅、查找和图片的工具条、命令面板和设置导航的一行、文件树的仓库行
 	statusHeight = 22 // 状态栏
 
 	grabW    = 6 // 拖条的宽：看得见的只有两块之间那道线，抓得住要宽一点
 	splitGap = 4 // 同一个标签里分出来的格（终端分屏）之间的缝
+
+	// 侧栏的几条左线，各页的段头和行都从这上面开始（离侧栏左边多远）。
+	sideTextX  = 12 // 没有三角的段头的字："仓库列表""变更""大纲"、搜索的结果数；右栏和底栏的头也是它
+	sideArrowX = 6  // 段头的三角那一格（16 宽）：画出来的三角和上面的字左边齐
+	sideSubX   = 16 // 段里的小标题（Git 栏的分组、工作树）的三角
+	sideRowX   = 32 // 小标题下面一行的图标：让开那个三角
+	sideNestX  = 48 // 再往里一级
 
 	defaultSidebarW = 280
 	defaultRightW   = 320
@@ -42,7 +52,6 @@ const (
 // 列表行里的 rowToolSize（图标 iconRow）。别的几档是排得紧、或者要和旁边的东西一样高的那几处专用的，新按钮先用这两档。
 const (
 	toolSize      = 28 // 标题栏、面板头、侧栏头的图标按钮（toolButton / iconButton / toggleButton），图标 iconTool
-	headToolSize  = 26 // 右栏历史头部的图标按钮和开关（头部一行 histHeadH 46）
 	midToolSize   = 24 // Git 栏仓库段头的拉取 / 推送（syncButton 的高）；展开的提交里的按钮；工作树行上的审查 / 合并
 	smallToolSize = 22 // 工作树一行、摘要行上的按钮（跳到终端、审查、移除、上一个 / 下一个）；筛选开关 filterToggle
 	rowToolSize   = 20 // 列表行里的小按钮（rowButton、iconAction）
@@ -77,42 +86,12 @@ func oneLine() style.Attr {
 	return style.Of(style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0))
 }
 
-// 阴影配方：el.Style(shadowXxx())。
-// 分段（贴着底的一层）最轻，浮条、提示、菜单、对话框一层比一层重。
-func shadow(y, blur float32, c style.Color) style.Attr {
-	return style.Shadow(style.BoxShadow{Y: y, Blur: blur, Color: c})
-}
-
-func shadowRaised() style.Attr { // 分段标签里选中的那段
-	return shadow(1, 2, style.RGBA(0, 0, 0, 0.10))
-}
-
-func shadowLow() style.Attr { // 贴着内容的一层：编辑器的粘性滚动、文件树吸顶栈（浅色）、分屏格的 ×
-	return shadow(2, 6, style.RGBA(0, 0, 0, 0.12))
-}
-
-func shadowTip() style.Attr { // 提示框（tipStyle）
-	return shadow(2, 8, style.RGBA(0, 0, 0, 0.2))
-}
-
-func shadowFloat() style.Attr { // 浮在面板上的条和卡片：终端的查找条、退出条、编辑器里的速览
-	return shadow(4, 12, style.RGBA(0, 0, 0, 0.18))
-}
-
-func shadowDialog() style.Attr { // 对话框、命令面板
-	return shadow(12, 32, style.RGBA(0, 0, 0, 0.22))
-}
-
-// tipStyle 是提示框统一的样子：浮层的浅底加一道细框（靠它和底下分开）、圆角、
-// 内边距、小一号的字、阴影。整个窗口的 Tooltip 都用它（root 里 SetTooltipStyle），自己摆的提示（tooltip）也是。
-func tipStyle(t *wui.Theme) style.Attr {
-	return style.Of(style.Padding(t.Space(1.25), t.Space(2)), style.Radius(ctlRadius), style.Background(t.Inverse), style.TextColor(t.InverseText),
-		style.BorderWidth(1), style.BorderColor(tipLine(t)), style.FontSize(noteFont), shadowTip(), style.MaxWidth(t.Space(80)))
-}
-
 // textNudge 是标题栏、标签条上的字底下多留的边距：字在行里居中时墨迹的中心比图标低 0.5–0.75 pt
 // （TestTitleBarAlign 4 倍渲染量的），底下多留 1，整个往上挪 0.5，和图标、红绿灯一条中线。
 const textNudge = 1
+
+// hairline 是连在一起的两块之间的缝（分裂按钮的两半、路径栏的各段）：间距档位（TestVisualConsts）以外只有它。
+const hairline = 1
 
 // trafficLightH 是红绿灯按钮的高（macOS 量的：启动日志里"标题栏：窗口按钮"的 Height − 2×Y）。
 const trafficLightH = 14
@@ -247,33 +226,27 @@ func filterToggle(on *wui.Signal[bool], label, tip string, fn func()) wui.Elemen
 	t := theme()
 	b := wui.ToggleBase(on).Label(label).Style(style.Width(smallToolSize), style.Height(smallToolSize), style.Align(style.Center), style.Justify(style.Center),
 		style.Radius(ctlRadius), style.NoShrink(true), style.Cursor(style.CursorPointer), style.TextColor(t.TextMuted),
-		style.Hover(style.Background(toolFill(t, 0.06)), style.TextColor(t.Text)), style.Pressed(style.Background(toolFill(t, 0.12)), style.TextColor(t.Text)),
-		style.Checked(style.Background(accentInk(t).Alpha(0.14)), style.TextColor(accentInk(t))))
+		style.Hover(style.Background(gray(t, grayHover)), style.TextColor(t.Text)), style.Pressed(style.Background(gray(t, grayPress)), style.TextColor(t.Text)),
+		style.Checked(style.Background(accentWash(t)), style.TextColor(accentInk(t))))
 	tooltip(b, tip)
 	return b.Children(fn)
 }
 
-// toolStyle 是图标按钮统一的样子：图标居中、圆角 6、不被挤小，悬停 / 按下 / 开着时的底色（toolFill）。图标的颜色跟着按钮的
+// toolStyle 是图标按钮统一的样子：图标居中、圆角 6、不被挤小，悬停 / 按下 / 开着时的底色（gray）。图标的颜色跟着按钮的
 // 字色：开着、悬停、按下时是字色，平时次级色。按钮的大小由调用的人定，里面的图标别自己设颜色。
 func toolStyle(on bool) style.Attr {
 	t := theme()
-	base, fg := float32(0), t.TextMuted
-	if on {
-		base, fg = 0.08, t.Text
+	fg, hover, press := t.TextMuted, grayHover, grayPress
+	if on { // 开着的从 grayOn 起，悬停、按下各深一档
+		fg, hover, press = t.Text, grayPress, grayNow
 	}
 	a := style.Of(toolBox, style.Cursor(style.CursorPointer), style.TextColor(fg),
-		style.Hover(style.Background(toolFill(t, base+0.06)), style.TextColor(t.Text)),
-		style.Pressed(style.Background(toolFill(t, base+0.12)), style.TextColor(t.Text)))
+		style.Hover(style.Background(gray(t, hover)), style.TextColor(t.Text)),
+		style.Pressed(style.Background(gray(t, press)), style.TextColor(t.Text)))
 	if on {
-		a = style.Of(a, style.Background(toolFill(t, base)))
+		a = style.Of(a, style.Background(gray(t, grayOn)))
 	}
 	return a
-}
-
-// toolFill 是按钮的底色：浅色是黑色 a，深色是白色 a×4/3（悬停 a = 6%：浅色黑 6%、深色白 8%；开着的开关 8%，
-// 按下 12%，开着再悬停 / 按下叠上去）。都是半透明，盖在底下的颜色上。
-func toolFill(t *wui.Theme, a float32) style.Color {
-	return pick(t, style.RGBA(0, 0, 0, a), style.RGBA(255, 255, 255, a*4/3))
 }
 
 // seg 是 segTabs 的一段：图标（可以没有）、文字和悬停在这一段上的说明（可以没有）。
@@ -296,7 +269,7 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 	if iconOnly { // 照 VS Code 放在顶上的活动栏：没有胶囊，图标平放，当前那个字色深、底下一道线（activeLine）
 		p.Group.Style(style.Height(toolSize), style.Align(style.Stretch), style.Gap(2), style.MinWidth(0))
 	} else {
-		p.Group.Style(style.Height(26), style.Padding(2), style.Gap(2), style.Radius(cardRadius), style.Background(t.Text.Alpha(0.055)), style.Align(style.Stretch), style.MinWidth(0))
+		p.Group.Style(style.Height(ctlHeight), style.Padding(2), style.Gap(2), style.Radius(cardRadius), style.Background(gray(t, grayHover)), style.Align(style.Stretch), style.MinWidth(0))
 	}
 	p.Group.Children(func() {
 		for i, sg := range segs {
@@ -311,10 +284,10 @@ func segTabsOf(sel *wui.Signal[int], iconOnly bool, segs []seg) wui.Element {
 			if iconOnly {
 				drawWhen(s, func() bool { return sel.Get() == i }, drawActiveBottom)
 			} else {
-				s.Style(style.Hover(style.Background(toolFill(t, 0.06))), style.Checked(style.Background(t.Background), shadowRaised()))
+				s.Style(style.Hover(style.Background(gray(t, grayHover))), style.Checked(style.Background(t.Background), shadowRaised()))
 			}
 			s.Children(func() {
-				wui.Row().Style(style.Gap(5), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0), style.Padding(0, 6)).Children(func() {
+				wui.Row().Style(style.Gap(6), style.Align(style.Center), style.Justify(style.Center), style.MinWidth(0), style.Padding(0, 6)).Children(func() {
 					if iconOnly {
 						wui.Icon(sg.icon).Style(style.FontSize(iconTool))
 						return
@@ -358,7 +331,7 @@ func panelTab(active func() bool) wui.Element {
 		if active() {
 			return style.Of(style.Background(t.Background), style.TextColor(t.Text))
 		}
-		return style.Of(style.TextColor(t.TextMuted), style.Hover(style.Background(toolFill(t, 0.06)), style.TextColor(t.Text)))
+		return style.Of(style.TextColor(t.TextMuted), style.Hover(style.Background(gray(t, grayHover)), style.TextColor(t.Text)))
 	}))
 	return drawWhen(b, active, drawActiveTop)
 }
@@ -432,9 +405,20 @@ func cardHeader() wui.Element {
 	return wui.Row().Style(style.Height(headerHeight), style.Align(style.Center), style.NoShrink(true), style.Background(sideBg(theme()))).Draw(drawBottomLine)
 }
 
+// sideHead 是侧栏里一段的段头（"仓库列表""变更""大纲"）：和别的面板头一样高，字从 sideTextX 开始，右边是这一段的按钮。
+// 有三角的（打开的编辑器）左边改成 sideArrowX。
+func sideHead() wui.Element {
+	return wui.Row().Style(style.Height(headerHeight), style.Padding(0, 8, 0, sideTextX), style.Gap(2), style.Align(style.Center), style.NoShrink(true))
+}
+
+// sideTitle 是段头上的名字。
+func sideTitle(name string) wui.Element {
+	return wui.Text(name).Style(style.FontSize(capFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), oneLine())
+}
+
 // gapLine 给拖条（两块之间、分屏格之间）b 放上悬停或拖着时正中那条 2 pt、强调色 60% 的线；平时看不见。
 func gapLine(b wui.Element, vertical bool) {
-	line := accentInk(theme()).Alpha(0.6)
+	line := accentLine(theme())
 	b.Group().Children(func() {
 		el := wui.Box().Style(style.GroupHover(style.Background(line)), style.GroupPressed(style.Background(line)))
 		if vertical {
@@ -451,23 +435,34 @@ func skipHeldReturn(in *wui.TextInputElement) *wui.TextInputElement {
 	return in
 }
 
-// pill 是一个小圆角计数标签；on（listLook.on）为真时在选中（强调色）的行上，换成反白。灰的（color 是 TextMuted）底用 quietFill。
+// pill 是一个小圆角计数标签；on（listLook.on）为真时在选中（强调色）的行上，换成反白。灰的（color 是 TextMuted）底是 gray 的 grayOn。
 func pill[V wui.StringValue](text V, color style.Color, on func() bool) wui.Element {
-	bg := color.Alpha(0.14)
-	if t := theme(); color == t.TextMuted {
-		bg = quietFill(t)
+	t := theme()
+	bg := markTint(t, color)
+	if color == t.TextMuted {
+		bg = gray(t, grayOn)
 	}
-	return wui.Box().Style(style.Padding(1, 7), style.Radius(pillRadius), style.NoShrink(true), chipBack(on, bg), onAccentText(on, color)).Children(func() {
+	return wui.Box().Style(style.Padding(0, 6), style.Radius(pillRadius), style.NoShrink(true), chipBack(on, bg), onAccentText(on, color)).Children(func() {
 		wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(600), style.SingleLine(true))
 	})
 }
 
-// chip 是小标签：可选图标 + 文字。
+// 小标签只有两种：pill 是一个数或一个词；前面带图标的（分支、标签、筛选条件、出错）都照 chipLook 排，只有颜色不同。
+const (
+	chipH   = 18
+	chipPad = 6 // 两头的留白
+	chipGap = 4 // 图标和字之间
+)
+
+// chipLook 是带图标的小标签的样子：高、留白、圆角。
+func chipLook() style.Attr {
+	return style.Of(style.Height(chipH), style.Padding(0, chipPad), style.Gap(chipGap), style.Align(style.Center), style.Radius(pillRadius))
+}
+
+// chip 是带图标的小标签。
 func chip(ic *wui.SVG, text string, fg, bg style.Color) wui.Element {
-	return wui.Row().Style(style.Gap(5), style.Align(style.Center), style.Padding(2, 8), style.Radius(pillRadius), style.Background(bg), style.NoShrink(true)).Children(func() {
-		if ic != nil {
-			wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(fg))
-		}
+	return wui.Row().Style(chipLook(), style.Background(bg), style.NoShrink(true)).Children(func() {
+		wui.Icon(ic).Style(style.FontSize(iconInline), style.TextColor(fg))
 		wui.Text(text).Style(style.FontSize(capFont), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…"))
 	})
 }
@@ -488,13 +483,22 @@ func codeColor(t *wui.Theme, code byte) style.Color {
 }
 
 // message 是区域中央的提示：图标、标题和一行说明。
-func message(ic *wui.SVG, title, sub string, color style.Color) {
+func message(ic *wui.SVG, title, sub string) { emptyNote(ic, title, sub, faintIcon(theme()), nil) }
+
+// messageBad 是没做成的 message（读历史失败、终端启动失败）：图标是红的。
+func messageBad(ic *wui.SVG, title, sub string) { emptyNote(ic, title, sub, theme().Danger, nil) }
+
+// emptyNote 是空着的一块地方中间的那几行：图标（color）、标题、说明，下面是 more 建的（按钮；nil 是没有）。
+func emptyNote(ic *wui.SVG, title, sub string, color style.Color, more func()) {
 	t := theme()
 	wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(4), style.Padding(16)).Children(func() {
-		wui.Icon(ic).Style(style.FontSize(iconEmpty), style.TextColor(color.Alpha(0.8)))
+		wui.Icon(ic).Style(style.FontSize(iconEmpty), style.TextColor(color))
 		wui.Text(title).Style(style.FontSize(bodyFont), style.FontWeight(600), style.TextColor(t.TextMuted), style.TextAlign(style.Center))
 		if sub != "" {
-			wui.Text(sub).Style(style.FontSize(capFont), style.TextColor(t.TextMuted.Alpha(0.8)), style.TextAlign(style.Center))
+			wui.Text(sub).Style(style.FontSize(capFont), style.TextColor(faintInk(t)), style.TextAlign(style.Center))
+		}
+		if more != nil {
+			wui.Column().Style(style.Gap(8), style.Align(style.Stretch), style.Margin(12, 0, 0)).Children(more) // 按钮一样宽，上下摞着不参差
 		}
 	})
 }
@@ -511,7 +515,7 @@ func spinnerIn(box, size float32) {
 
 // loading 是一块地方还没内容时的一行"转圈 + 在做什么"，左上角起。
 func loading(what string) {
-	wui.Row().Style(style.Padding(12, 14), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+	wui.Row().Style(style.Padding(12), style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		spinner(iconRow)
 		wui.Text(what).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine())
 	})
@@ -588,11 +592,11 @@ func tipText(v any) string {
 // toolBox、tabBox 是图标按钮、面板头标签不变的那部分。
 var (
 	toolBox = style.Of(style.Align(style.Center), style.Justify(style.Center), style.Radius(ctlRadius), style.NoShrink(true))
-	tabBox  = style.Of(style.Height(headerHeight), style.Padding(0, 4, 0, 10), style.Gap(6), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer))
+	tabBox  = style.Of(style.Height(headerHeight), style.Padding(0, 4, 0, 12), style.Gap(6), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer))
 )
 
 // toolOff 是禁用的图标按钮：更淡，悬停没有底。
-func toolOff() style.Attr { return style.Of(toolBox, style.TextColor(theme().TextMuted.Alpha(0.4))) }
+func toolOff() style.Attr { return style.Of(toolBox, style.TextColor(offInk(theme()))) }
 
 // drawWhen 让 el 在 on 为真时多画 fn（当前标签的那道线）。
 func drawWhen(el wui.Element, on func() bool, fn func(*wui.Painter, wui.Rect)) wui.Element {

@@ -76,7 +76,7 @@ func TestTitleBarAlign(t *testing.T) {
 		}
 	}
 
-	// 类型图标挨着文件名：彩色底块（默认）量块的边，线形量图标的墨迹，都离文件名 3–4 pt
+	// 类型图标挨着文件名：彩色的（默认）带底块，量块的边，线形量图标的墨迹，都离文件名 3–4 pt
 	file, _ := tt.Find("位置 demo/a.txt")
 	crumbGap := func(img *image.RGBA, thr int) {
 		t.Helper()
@@ -127,7 +127,7 @@ func TestTitleBarAlign(t *testing.T) {
 }
 
 // 状态栏两头和上面那一列的内容齐：左边第一个字和 Git 栏头部的"变更"一条竖线，右边最后一个字的右缘和右栏里
-// "提交图"开关的右缘一条竖线；侧栏、右栏关掉也不跳；字在状态栏正中，侧栏的筛选框底边挨着状态栏。
+// 关闭按钮的图标的右缘一条竖线；侧栏、右栏关掉也不跳；字在状态栏正中。
 func TestStatusBarEdges(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, "")
@@ -153,23 +153,40 @@ func TestStatusBarEdges(t *testing.T) {
 	if mid := left.Y + left.H/2; mid > (bottom+h)/2+0.5 || mid < (bottom+h)/2-0.5 {
 		t.Errorf("状态栏的字中线在 %.1f，状态栏的中线是 %.1f", mid, (bottom+h)/2)
 	}
-	a.Ed().ShowSidebar(workspace.ModeFiles)
-	tt.Frame()
-	if f := find("筛选文件"); f.Y+f.H != bottom {
-		t.Errorf("筛选框的底边在 %.1f，状态栏从 %.0f 起", f.Y+f.H, bottom)
-	}
 	a.Ed().ShowSidebar(workspace.ModeGit)
 	tt.Frame()
 	if head := find("变更"); left.X != head.X {
 		t.Errorf("状态栏左边从 %.1f 起，侧栏头部的字从 %.1f 起", left.X, head.X)
 	}
-	if graph := find(app.Tip("关闭右栏", "view.right")); math.Abs(float64(right.X+right.W-graph.X-graph.W)) > 0.1 || graph.X+graph.W != w-statusPadR {
-		t.Errorf("状态栏右边到 %.1f，右栏里的关闭按钮到 %.1f", right.X+right.W, graph.X+graph.W)
+	shut := find(app.Tip("关闭右栏", "view.right"))
+	if icon := shut.X + shut.W - (toolSize-iconTool)/2; math.Abs(float64(right.X+right.W-icon)) > 0.1 || icon != w-statusPadR {
+		t.Errorf("状态栏右边到 %.1f，右栏里关闭的图标到 %.1f", right.X+right.W, icon)
 	}
 	uitest.SetSidebar(a, false)
 	uitest.SetRightBar(a, false)
 	tt.Frame()
 	if l, r := find("所有仓库：未暂存 2"), find("UTF-8"); l.X != left.X || r.X+r.W != right.X+right.W {
 		t.Errorf("侧栏、右栏关掉以后状态栏两头跳了：%.1f–%.1f，原来 %.1f–%.1f", l.X, r.X+r.W, left.X, right.X+right.W)
+	}
+}
+
+// 文件页的筛选框和搜索页的搜索框都在侧栏的视图切换底下，换页时框不上下跳。
+func TestSideBoxesOneTop(t *testing.T) {
+	_, ws := testutil.TempRepo(t)
+	a, tt, _ := newUI(t, ws, "")
+	uitest.SetSidebar(a, true)
+	top := func(mode, label string) float32 {
+		t.Helper()
+		a.Ed().ShowSidebar(mode)
+		tt.Frame()
+		rc, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("找不到 %q：%q", label, tt.Texts())
+		}
+		return rc.Y
+	}
+	files, search := top(workspace.ModeFiles, "筛选文件"), top(workspace.ModeSearch, "搜索文字")
+	if files != search || files > barHeight+headerHeight+16 {
+		t.Errorf("筛选框的顶在 %.1f，搜索框的顶在 %.1f", files, search)
 	}
 }

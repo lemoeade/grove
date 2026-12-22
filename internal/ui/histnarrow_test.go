@@ -45,7 +45,7 @@ func TestHistNarrow(t *testing.T) {
 	// 头部的分支名：右栏里、列表上面那一条（标题栏的分支胶囊也写着 main，在右栏左边之外或更上面）
 	headBranch := func() bool {
 		for _, n := range accessTree(t, tt) {
-			if n.Label == "main" && n.X > float64(winW-uitest.Layout(a).RightW) && n.Y > 40 && n.Y < 40+histHeadH {
+			if n.Label == "main" && n.X > float64(winW-uitest.Layout(a).RightW) && n.Y > 40 && n.Y < 40+headerHeight {
 				return true
 			}
 		}
@@ -113,7 +113,7 @@ func TestHistChipsKeepNames(t *testing.T) {
 	row := func(w float32) map[string]wui.Rect { // 右栏里提交那一行上写的 → 画在哪
 		out := map[string]wui.Rect{}
 		for _, n := range accessTree(t, tt) {
-			if n.X < float64(1440-w) || n.Y < 40+histHeadH {
+			if n.X < float64(1440-w) || n.Y < 40+headerHeight {
 				continue
 			}
 			switch n.Label {

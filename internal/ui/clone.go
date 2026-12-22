@@ -69,11 +69,11 @@ func cloneRows(net *app.NetJobs, cancelClone func(cl *app.Clone)) {
 // cloneRow 是正在跑的一个克隆。
 func cloneRow(cl *app.Clone, cancel func()) {
 	t := theme()
-	box := wui.Column().Style(s.Radius(ctlRadius), s.Overflow(s.Clip), s.Background(t.Text.Alpha(0.04))).Tooltip(app.RedactURL(cl.URL))
+	box := wui.Column().Style(s.Radius(ctlRadius), s.Overflow(s.Clip), s.Background(gray(t, grayRow))).Tooltip(app.RedactURL(cl.URL))
 	ctxMenu(box, func(m menu) { m.Item(i18n.T("取消克隆")).Do(cancel) }) // 克隆完了这一行没了，菜单跟着关
 	box.Children(func() {
 		line := s.Of(oneLine())
-		wui.Row().Style(s.Padding(5, 6, 5, 8), s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
+		wui.Row().Style(s.Padding(4, 8, 4, sideTextX), s.Gap(6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
 			spinner(iconRow)
 			wui.Text(cl.Name).Style(line, s.FontSize(bodyFont), s.FontWeight(600), s.Shrink(1))
 			wui.Text(read(func() string { return cl.Text })).Style(line, s.FontSize(noteFont), s.TextColor(t.TextMuted), s.Shrink(2))
@@ -83,7 +83,7 @@ func cloneRow(cl *app.Clone, cancel func()) {
 		pct := read(func() int { return cl.Pct })
 		wui.Show(func() bool { return pct.Get() >= 0 }, func() { // 还不知道百分比时只有上面转着的圈
 			wui.ProgressBar(func() float64 { return float64(max(pct.Get(), 0)) / 100 }).
-				Style(s.Height(2), s.Radius(0), s.NoShrink(true), s.Background(t.Accent.Alpha(0.15))).Label(i18n.Tf("克隆 %s", cl.Name))
+				Style(s.Height(2), s.Radius(0), s.NoShrink(true), s.Background(accentWash(t))).Label(i18n.Tf("克隆 %s", cl.Name))
 		})
 	})
 }

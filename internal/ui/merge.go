@@ -47,7 +47,7 @@ func mergeDone(actOps app.OpsMod, d *docs.Doc) {
 // 我的绿、他们的强调色，和编辑器里两块的底色一样；below 是我的在下半（MineBelow），箭头朝哪边、提示说的是哪一段跟着换。
 func mergeButtons(actOps app.OpsMod, d *docs.Doc, count func() int, below bool) {
 	c := wui.Current()
-	ours, theirs, plain := s.Palette.Success, s.Palette.Accent, s.Color{}
+	ours, theirs, plain := s.Palette.Success, modifiedColor(theme()), s.Color{}
 	one := func(how docs.Take) func() { return func() { actOps.ResolveCurrent(d, how) } }
 	all := func(how docs.Take) func() { return func() { actOps.ResolveAll(d, how) } }
 	wui.Text(read(func() string { return i18n.Tf("第 %d / %d 处冲突", actOps.CurrentConflict(d)+1, count()) })).
@@ -167,13 +167,13 @@ func mergeMenu(ops app.OpsMod, m menu, d *docs.Doc) {
 	})
 }
 
-// conflictFill 是 ged 编辑器的 Style.LineFill：我的绿、他们的蓝、底的灰，<<<<<<< 那行左边一道红条；below 是我的在下半（MineBelow）。
+// conflictFill 是 ged 编辑器的 Style.LineFill：我的绿、他们的蓝、底的灰（和 Diff 同一套淡底，标记行深一档），<<<<<<< 那行左边一道红条；below 是我的在下半（MineBelow）。
 // 只问画出来的行，按块的起点二分找；没有块为 nil。
 func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock, below bool) func(line int) (back, bar s.Color) {
 	if len(blocks) == 0 {
 		return nil
 	}
-	upper, lower, base := t.Success, t.Accent, t.TextMuted
+	upper, lower, base := t.Success, modifiedColor(t), t.TextMuted
 	if below {
 		upper, lower = lower, upper
 	}
@@ -185,18 +185,18 @@ func conflictFill(t *wui.Theme, blocks []docs.ConflictBlock, below bool) func(li
 		b := blocks[k]
 		switch {
 		case line == b.Start:
-			return upper.Alpha(0.22), t.Danger
+			return changeWord(t, upper), t.Danger
 		case line < b.OursEnd():
-			return upper.Alpha(0.10), bar
+			return changeLine(t, upper), bar
 		case line == b.Base:
-			return base.Alpha(0.22), bar
+			return changeWord(t, base), bar
 		case b.Base >= 0 && line < b.Mid:
-			return base.Alpha(0.08), bar
+			return changeLine(t, base), bar
 		case line == b.Mid:
-			return base.Alpha(0.22), bar
+			return changeWord(t, base), bar
 		case line < b.End:
-			return lower.Alpha(0.10), bar
+			return changeLine(t, lower), bar
 		}
-		return lower.Alpha(0.22), bar
+		return changeWord(t, lower), bar
 	}
 }

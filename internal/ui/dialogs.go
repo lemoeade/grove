@@ -61,7 +61,7 @@ func alertDialog(dismiss func(d app.Dialog), al *app.Alert) {
 	if al.Detail != "" {
 		width = cloneWidth // 原话里常有地址，宽一档
 		body = func() {
-			wui.Column().Style(s.Padding(7, 10), s.Radius(ctlRadius), s.Background(s.Palette.Text.Alpha(0.05)), s.MinWidth(0)).Selectable().Children(func() {
+			wui.Column().Style(quoteLook(theme()), s.MinWidth(0)).Selectable().Children(func() {
 				wui.Text(al.Detail).Style(s.Font(mono()), s.FontSize(capFont), s.LineHeight(1.45), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			})
 		}

@@ -16,29 +16,29 @@ import (
 // 侧栏的文件树分几个文件：这里是整页、列表、键盘和选中；行在 treerow.go，行的提示在 treetip.go，拖放在 treedrop.go，
 // 顶上的吸顶栈在 treesticky.go，上面那段"打开的编辑器"在 openeditors.go。
 
-// filesView 是侧栏的文件模式：一棵树，每个仓库是根节点，下面是它的文件；底部筛选框筛所有仓库。
+// filesView 是侧栏的文件模式：一棵树，每个仓库是根节点，下面是它的文件；顶上的筛选框筛所有仓库（和搜索页的框在一个位置）。
 // 单击预览、双击 / 回车固定打开，改过的文件带状态字母，含改动的目录带个点。
 // 头部那排按钮指针进了侧栏才画（tools，VS Code 也是）；不画时留一样高的空，行不跳；读着状态的转圈一直画。
 func (t *fileTree) filesView() {
 	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
+		when(func() bool { return len(t.wsp.Repos) > 0 }, t.treeFilter)
 		when(func() bool { return t.win.Settings().ShowOpenEditors }, t.openEditors)
-		when(func() bool { return t.wsp.OneRepo() == nil }, t.filesHeader) // 只有一个仓库时按钮在它那一行上（repoLine）
+		when(func() bool { return t.wsp.OneRepo() == nil && t.wsp.WsPath != "" }, t.filesHeader) // 只有一个仓库时按钮在它那一行上（repoLine）
 		cloneRows(t.wsp.NetView(), t.ops.CancelClone)
 		when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
 			t.view()
-			t.treeFilter()
 		}, func() {
-			remake(func() bool { return len(t.wsp.Hidden) > 0 }, func(bool) { noRepos(t.wsp.WsPath, t.wsp.Hidden, t.repos, t.app, t.ops) })
+			remake(func() bool { return len(t.wsp.Hidden) > 0 }, func(bool) { noRepos(t.wsp.WsPath, t.wsp.Hidden, t.repos, t.ops) })
 		})
 	})
 }
 
-// filesHeader 是"仓库"那一行：标题和右边的按钮。
+// filesHeader 是"仓库列表"那一行：标题和右边的按钮。
 func (t *fileTree) filesHeader() {
-	row := wui.Row().Style(style.Padding(0, 8, 2, 14), style.Gap(2), style.Align(style.Center), style.NoShrink(true))
+	row := sideHead()
 	narrow := narrower(row, func() float32 { return treeToolsW })
 	row.Children(func() {
-		wui.Text(i18n.T("仓库")).Style(style.FontSize(capFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Grow(1))
+		sideTitle(i18n.T("仓库列表")).Style(style.Grow(1))
 		wui.Show(t.tools, func() { t.headTools(false, narrow) }, func() {
 			wui.Box().Style(style.Width(0), style.Height(toolSize), style.NoShrink(true))
 			when(func() bool { return anyReading(t.wsp) }, func() { spinnerIn(toolSize, iconTool) })
@@ -46,7 +46,7 @@ func (t *fileTree) filesHeader() {
 	})
 }
 
-// 文件树头上那一行（"仓库"，或只有一个仓库时它那一行）窄到多少让出地方，先保名字。侧栏默认 280 宽，最窄 160。
+// 文件树头上那一行（"仓库列表"，或只有一个仓库时它那一行）窄到多少让出地方，先保名字。侧栏默认 280 宽，最窄 160。
 const (
 	treeToolsW = 268 // 比这窄：那排按钮只留新建文件，别的收进"更多"
 	treeNoteW  = 230 // 比这窄：名字后面的标签和出错的字也不画（悬停提示里有）；画着时按钮要多让出 treeNote 才摆得开
@@ -59,7 +59,7 @@ func narrower(el wui.Element, w func() float32) *wui.Memo[bool] {
 	return wui.NewMemo(func() bool { got := size.Get().Width; return got > 0 && got < w() })
 }
 
-// headTools 是文件树的那排按钮：在"仓库"那一行上；只有一个仓库时在它那一行上（inRow），小一号。
+// headTools 是文件树的那排按钮：在"仓库列表"那一行上；只有一个仓库时在它那一行上（inRow），小一号。
 // narrow 时只画新建文件和"更多"，别的在菜单里。读着状态时刷新那里转圈，narrow 时转圈在"更多"左边。
 func (t *fileTree) headTools(inRow bool, narrow *wui.Memo[bool]) {
 	place := func(ic *wui.SVG, tip string, off func() bool, fn func()) wui.Element {
@@ -125,9 +125,9 @@ func (t *fileTree) headTools(inRow bool, narrow *wui.Memo[bool]) {
 	})
 }
 
-// treeFilter 是底下的筛选框。
+// treeFilter 是顶上的筛选框。
 func (t *fileTree) treeFilter() {
-	wui.Box().Style(style.Padding(6, 8, 0, 8), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	wui.Box().Style(style.Padding(8, 8, 4, 8), style.NoShrink(true)).Children(func() {
 		searchBox(bound(t.tree.FilterInput, func() { t.tree.SetFilter(*t.tree.FilterInput()) }), i18n.T("筛选文件"), i18n.T("筛选文件")).OnSubmit(t.tree.OpenFirstMatch).
 			Tooltip(app.Tip(i18n.T("按名字筛选所有仓库的文件；跨仓库模糊找文件用快速打开"), "file.quickOpen")).
 			Style(style.Width(style.Fill))
@@ -200,7 +200,7 @@ func (t *fileTree) view() {
 		return out
 	}, slices.Equal)
 	wui.Show(func() bool { return len(items.Get()) == 0 && t.what.Get().filtering }, func() {
-		message(iconSearch, i18n.T("没有匹配的文件"), "", style.Palette.TextMuted)
+		message(iconSearch, i18n.T("没有匹配的文件"), "")
 	}, func() {
 		t.listView(items)
 	})

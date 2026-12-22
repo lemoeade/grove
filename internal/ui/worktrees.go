@@ -81,7 +81,7 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 	ctxMenu(row.Element(), func(m menu) { p.menus.worktreeMenu(m, r, w) })
 	expanded := read(func() bool { return p.git.WtExpanded(r, w) && !w.Main })
 	viewed := read(func() bool { return app.HistOf(r).At.Path == w.Path }) // 右栏在看它的分支历史
-	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 6, 0, 26), s.Gap(6), s.Align(s.Center), s.Dynamic(func() s.Attr {
+	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, 6, 0, sideNestX-16-8), s.Gap(8), s.Align(s.Center), s.Dynamic(func() s.Attr {
 		var a s.Attr
 		switch {
 		case on != nil && on():

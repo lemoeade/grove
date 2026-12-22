@@ -76,7 +76,7 @@ func credFace(q *app.CredReq, submit func()) (o dialogOpts, foot string, body fu
 		o.Title, o.Width, o.Hint, o.Enter = i18n.T("确认远程主机指纹"), 460, i18n.T("继续连接"), submit
 		o.Note = i18n.Tf("第一次连 %s：核对下面的指纹和服务方公布的一样再继续，之后 ssh 记在 ~/.ssh/known_hosts 里。", q.Host)
 		return o, "", func() {
-			wui.Column().Style(s.Padding(8, 10), s.Radius(ctlRadius), s.Background(s.Palette.Text.Alpha(0.05)), s.MinWidth(0)).Selectable().Children(func() {
+			wui.Column().Style(quoteLook(theme()), s.MinWidth(0)).Selectable().Children(func() {
 				wui.Text(q.Prompt.Text).Style(s.Font(mono()), s.FontSize(capFont), s.LineHeight(1.45), s.TextColor(s.Palette.TextMuted), s.MinWidth(0))
 			})
 		}

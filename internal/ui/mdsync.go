@@ -213,7 +213,7 @@ func (e *mdEnv) marks(ch *mdChunk, b gmd.Block, heading bool) {
 			line, next := e.v.blockLines(ch, b)
 			return line <= caret && caret < next
 		}, func() {
-			wui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(-mdCaretGap), style.Width(mdCaretBar), style.Background(style.Palette.Text.Alpha(0.22))).
+			wui.Box().Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(-mdCaretGap), style.Width(mdCaretBar), style.Background(gray(theme(), grayNow))).
 				IgnoreInput(true).AccessHidden(true)
 		})
 	}

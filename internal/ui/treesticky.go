@@ -81,7 +81,7 @@ func (p *stickyPins) slot(k int) *stickySlot {
 		}
 		// 和编辑器的粘性滚动一样是柔和的阴影、不画硬边线：被顶住一半的那行读起来是从栈底下滚过去的。
 		// 往上、往两边的那点被上面的层和列表的 Clip 盖住
-		return stickyShadow(th)
+		return shadowLow(th)
 	}))
 	s.el.Children(func() {
 		wui.DynamicOn(s.what.Get, func(key app.FileKey) {
@@ -107,7 +107,7 @@ func (p *stickyPins) pin(k int, v *treeRowVM) {
 	if v.Root {
 		el = t.repoLine(v.TreeRow, false, nil).Label(i18n.Tf("%s（仓库，钉在顶上）", v.Repo.Name))
 	} else {
-		el = wui.Row().Style(style.MinHeight(treeRowH), style.Padding(3, 8, 3, treeIndent(v.Depth)), style.Gap(treeGap), style.Align(style.Center)).
+		el = wui.Row().Style(style.MinHeight(treeRowH), style.Padding(2, 8, 2, treeIndent(v.Depth)), style.Gap(treeGap), style.Align(style.Center)).
 			Label(i18n.Tf("%s（钉在顶上）", v.Label()))
 		el.Children(func() {
 			t.dirLine(v, nil, func(m menu, seg files.Row) { t.rowMenu(m, v.TreeRow, seg, true) })
@@ -268,11 +268,6 @@ func (p *stickyPins) target(l stickyLayer) int {
 		}
 	}
 	return i
-}
-
-// stickyShadow 是吸顶栈底下的阴影：浅色同编辑器的粘性滚动（shadowLow）；深色底本来就暗，黑 12% 看不出来，加深到 45%。
-func stickyShadow(t *wui.Theme) style.Attr {
-	return pick(t, shadowLow(), shadow(2, 6, style.RGBA(0, 0, 0, 0.45)))
 }
 
 // stickyLayers 算吸顶栈。栈满（仓库 + 两级目录）时见 stickyFull；没满时和 VS Code 的一样：列表顶往下、栈底下那条线上的那行，

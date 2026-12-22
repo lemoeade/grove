@@ -37,16 +37,16 @@ func diffViewOf(d *docs.Doc) docView {
 
 // diffContent 是 Diff 标签的内容和它底部的一行。
 func (m *area) diffContent(k contentKey) {
-	d, muted := k.d, theme().TextMuted
+	d := k.d
 	switch k.view {
 	case viewLoading:
 		loadingSlow(d)
 	case viewGone:
-		message(iconCheck, i18n.T(k.info), d.Where(), muted)
+		message(iconCheck, i18n.T(k.info), d.Where())
 	case viewSubmodule:
 		subDiff(m.ops.AddSubmoduleRepo, m.ed.RepoOf, m.ops.SubmoduleWindow, d)
 	case viewInfo:
-		message(iconAlert, k.info, d.Where(), muted)
+		message(iconAlert, k.info, d.Where())
 	case viewImageDiff:
 		imageDiff(m.md, d)
 	case viewDiff:
@@ -76,7 +76,7 @@ func (m *area) plainDiff(d *docs.Doc, sub func() string) (focus func()) {
 		el = wui.Element{}
 		switch {
 		case k.info != "":
-			message(iconAlert, k.info, sub(), theme().TextMuted)
+			message(iconAlert, k.info, sub())
 		case k.diff:
 			m.diffConflict(d)
 			el = m.gedDiff(d, nil)
@@ -119,7 +119,7 @@ func diffFooter(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) {
 		}
 		return i18n.Tn("%d 处改动", n)
 	})
-	wui.Row().Style(style.Height(26), style.Padding(0, 8, 0, 10), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
+	wui.Row().Style(style.Height(stripHeight), style.Padding(0, 8, 0, 12), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
 		wui.Show(func() bool { return st.Get().on }, func() {
 			count(func() string { return fmt.Sprintf("+%d", st.Get().added) }, t.Success)
 			count(func() string { return fmt.Sprintf("−%d", st.Get().deleted) }, t.Danger)
@@ -139,7 +139,7 @@ func (m *area) diffTools(d *docs.Doc, in func(func()) func(), pencil bool) {
 	type layout struct{ oneSided, unified, auto bool }
 	lay, border := m.win.Layout(), theme().Border
 	sep := func() {
-		wui.Box().Style(style.Width(1), style.Height(14), style.Background(border), style.NoShrink(true), style.Margin(0, 3))
+		wui.Box().Style(style.Width(1), style.Height(16), style.Background(border), style.NoShrink(true), style.Margin(0, 4))
 	}
 	stuck := func(dir int) func() bool { return func() bool { return !app.CanGoToHunk(d, dir) } }
 	toolButton(iconChevronUp, app.Tip(i18n.T("上一处改动"), "diff.prevHunk"), stuck(-1), in(func() { m.ops.GoToHunk(d, -1) }))

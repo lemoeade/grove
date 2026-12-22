@@ -56,7 +56,7 @@ func blameColumn(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, w func() flo
 		}, func() {
 			bad := read(func() string { return app.BlameOf(d).Err })
 			wui.Show(func() bool { return bad.Get() != "" }, func() {
-				wui.Text(bad).Style(small, style.Padding(8, 10))
+				wui.Text(bad).Style(small, style.Padding(8, 12))
 			}, func() {
 				loading(i18n.T("正在算 blame…"))
 			})
@@ -69,7 +69,7 @@ type blameRow struct {
 	cm         *git.BlameCommit
 	start, end int
 	y, h, line float32
-	shade      float32
+	shade      grayStep
 	cur        bool // 光标在这一段里
 }
 
@@ -134,28 +134,30 @@ func blameVisible(segs []git.BlameSeg, n int, h float32, top func(line int) floa
 }
 
 // blameShade 是一段的底色有多深：最新的提交最深、最早的最浅，按时间插值。
-func blameShade(cm *git.BlameCommit, oldest, newest time.Time) float32 {
+// 从悬停那档的一半到开着的那档，不比选中行深。
+func blameShade(cm *git.BlameCommit, oldest, newest time.Time) grayStep {
 	if !newest.After(oldest) {
-		return 0.16
+		return grayOn
 	}
-	f := float32(cm.Time.Sub(oldest)) / float32(newest.Sub(oldest))
-	return 0.03 + 0.13*max(0, min(1, f))
+	f := grayStep(cm.Time.Sub(oldest)) / grayStep(newest.Sub(oldest))
+	return grayRow/2 + (grayOn-grayRow/2)*max(0, min(1, f))
 }
 
 // blameSeg 是装订线上的一段：第一行写短哈希、作者 · 多久前和摘要（窄的只写作者和时间），好几行的左边一道竖线连起来。
 // 悬停看完整的提交，单击在右栏历史里选中它，右键可以打开这次提交的 diff、上一版、复制哈希。
 func blameSeg(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, r blameRow, w func() float32, wide func() bool) {
 	cm := r.cm
-	bg, fg, line := toolFill(theme(), r.shade*0.6), style.Palette.TextMuted, style.Palette.TextMuted.Alpha(0.35) // 越新越深的灰
+	t := theme()
+	bg, fg, line := gray(t, r.shade), t.TextMuted, lineColor(t) // 越新越深的灰
 	if cm.Uncommitted() {
-		bg = style.Palette.Success.Alpha(0.12)
+		bg = changeLine(t, t.Success)
 	}
 	if r.cur {
-		fg, line = style.Palette.Text, accentInk(theme())
+		fg, line = t.Text, accentInk(t)
 	}
 	seg := wui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(r.y), style.Width(w), style.Height(r.h), style.Background(bg))
 	if r.start > 0 {
-		seg.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(style.Palette.Border.Alpha(0.6)))
+		seg.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(lineColor(t)))
 	}
 	who := read(func() string { return cm.Author + " · " + agoNow(cm.Time) })
 	if cm.Uncommitted() {
@@ -173,7 +175,7 @@ func blameSeg(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, r blameRow, w f
 		if r.h > r.line*1.5 {
 			wui.Box().Style(style.Position(style.Absolute), style.Left(3), style.Top(4), style.Bottom(4), style.Width(1), style.Background(line))
 		}
-		wui.Row().Style(style.Height(r.line), style.Padding(0, 9), style.Gap(6), style.Align(style.Center)).Children(func() {
+		wui.Row().Style(style.Height(r.line), style.Padding(0, 8), style.Gap(6), style.Align(style.Center)).Children(func() {
 			if cm.Uncommitted() {
 				text(wui.Text(i18n.T("未提交")), style.TextColor(style.Palette.Success))
 				return
@@ -183,7 +185,7 @@ func blameSeg(actHist app.HistMod, actEd app.EdMod, d *docs.Doc, r blameRow, w f
 			})
 			text(wui.Text(who), style.TextColor(fg), style.Ellipsis("…"), style.MinWidth(0), style.NoShrink(true), style.MaxWidth(func() float32 { return w() - 76 }))
 			wui.Show(wide, func() {
-				text(wui.Text(cm.Summary), style.TextColor(style.Palette.TextMuted.Alpha(0.75)), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+				text(wui.Text(cm.Summary), style.TextColor(faintInk(t)), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			})
 		})
 	})

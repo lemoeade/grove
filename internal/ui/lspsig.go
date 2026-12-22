@@ -53,7 +53,7 @@ func sigSpans(font wui.Font, t *wui.Theme, in langclient.SignatureInfo) []wui.Sp
 	if in.ParamStart < 0 || in.ParamEnd > len(in.Label) || in.ParamStart >= in.ParamEnd {
 		return []wui.Span{plain(in.Label)}
 	}
-	hl := wui.Span{Text: in.Label[in.ParamStart:in.ParamEnd], Style: style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(700), style.TextColor(sigParamColor(t)))}
+	hl := wui.Span{Text: in.Label[in.ParamStart:in.ParamEnd], Style: style.Of(style.Font(font.Family), style.FontSize(font.Size), style.FontWeight(600), style.TextColor(sigParamColor(t)))}
 	var out []wui.Span
 	if in.ParamStart > 0 {
 		out = append(out, plain(in.Label[:in.ParamStart]))

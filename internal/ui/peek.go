@@ -69,7 +69,7 @@ func (p *edPopups) buildPeek() {
 	w, vm := p.w, read(p.peeked)
 	wui.Show(func() bool { return vm.Get().n > 0 }, func() {
 		ct := fullCodeTheme(theme())
-		card := wui.Column().Style(s.Overflow(s.Clip), s.Background(ct.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(ctlRadius), shadowFloat()).
+		card := edCard().
 			Label(i18n.T("这处改动")).OverlayShortcut(0, wui.KeyEscape, w.ed.ClosePeek)
 		p.peek.show(card)
 		card.Children(func() {
@@ -85,7 +85,7 @@ func (p *edPopups) buildPeek() {
 
 // peekHead 是卡的头一行：第 k / n 处改动 · −a +b，右边 ↑ ↓、丢弃、暂存、在 Diff 中打开、✕。
 func peekHead(act app.EdMod, d *docs.Doc, vm *wui.Memo[peekVM], ct *ged.Theme) {
-	wui.Row().Style(s.Padding(4, 6, 4, 10), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+	wui.Row().Style(s.Padding(4, 6, 4, 12), s.Gap(4), s.Align(s.Center), s.NoShrink(true), s.BorderColor(s.Palette.Border), s.BorderWidth(0, 0, 1, 0)).Children(func() {
 		num := s.Of(s.FontSize(noteFont), s.SingleLine(true), s.NoShrink(true))
 		wui.Text(func() string { m := vm.Get(); return i18n.Tf("第 %d / %d 处改动", m.i+1, m.n) }).Style(num, s.FontWeight(500))
 		wui.Text("·").Style(num, s.TextColor(s.Palette.TextMuted))
@@ -115,12 +115,12 @@ const peekMaxLines = 300
 
 // peekBody 是这一块在 HEAD 里的旧行：删除底色、等宽、行号用旧行号；纯新增的块只写一句。
 func peekBody(d *docs.Doc, h text.DiffHunk, lh float32, ct *ged.Theme, font wui.Font) {
-	note := s.Of(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(6, 10), s.NoShrink(true))
+	note := s.Of(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.Padding(6, 12), s.NoShrink(true))
 	if h.OldEnd <= h.OldStart {
 		wui.Text(i18n.Tn("新增 %d 行，HEAD 里没有", h.NewEnd-h.NewStart)).Style(note)
 		return
 	}
-	bg := ct.Deleted.Alpha(pick[float32](theme(), 0.12, 0.2))
+	bg := changeLine(theme(), theme().Danger)
 	code := s.Of(s.Font(font.Family), s.FontSize(font.Size), s.SingleLine(true))
 	numW := float32(len(strconv.Itoa(h.OldEnd)))*font.Size*0.62 + 12
 	// 整篇重写的块（换行符、格式化、生成的文件）旧行能有几万：只建前 peekMaxLines 行，余下的叫人去 Diff 里看
@@ -134,7 +134,7 @@ func peekBody(d *docs.Doc, h text.DiffHunk, lh float32, ct *ged.Theme, font wui.
 			for l := h.OldStart; l < end; l++ {
 				wui.Row().Style(s.Height(lh), s.NoShrink(true), s.Background(bg), s.Align(s.Center)).Children(func() {
 					wui.Text(strconv.Itoa(l+1)).Style(code, s.TextColor(ct.LineNumber), s.Width(numW), s.TextAlign(s.End), s.NoShrink(true))
-					wui.Text(expandTabs(d.Base.Line(l), d.TabSize())).Style(code, s.TextColor(ct.Text), s.Ellipsis("…"), s.Padding(0, 10), s.MinWidth(0))
+					wui.Text(expandTabs(d.Base.Line(l), d.TabSize())).Style(code, s.TextColor(ct.Text), s.Ellipsis("…"), s.Padding(0, 12), s.MinWidth(0))
 				})
 			}
 			if more > 0 {
@@ -148,11 +148,11 @@ func peekBody(d *docs.Doc, h text.DiffHunk, lh float32, ct *ged.Theme, font wui.
 func peekButton[T wui.StringValue](label string, tip T, disabled func() bool, fn func()) {
 	off := read(func() bool { return disabled != nil && disabled() })
 	t := theme()
-	b := wui.Box().Style(s.Padding(2, 7), s.Radius(ctlRadius), s.NoShrink(true), s.Dynamic(func() s.Attr {
+	b := wui.Box().Style(s.Padding(2, 6), s.Radius(ctlRadius), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if off.Get() {
-			return s.TextColor(s.Palette.TextMuted.Alpha(0.5))
+			return s.TextColor(offInk(theme()))
 		}
-		return s.Of(s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(s.Palette.Text), s.Background(toolFill(t, 0.06))))
+		return s.Of(s.TextColor(s.Palette.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.TextColor(s.Palette.Text), s.Background(gray(t, grayHover))))
 	}))
 	tooltip(b, tip)
 	b.Children(func() { wui.Text(label).Style(s.FontSize(capFont), s.FontWeight(500), s.SingleLine(true)) })

@@ -13,7 +13,10 @@ import (
 //
 // 少画：强调色只留给“这里是焦点 / 可以放”——焦点环、主按钮、勾选和开关、拖放的落点、对话框的信息 / 提问图标、
 // 几处按类别分的色板（泳道、ours / theirs）、进度条。
-// 别的角标、胶囊、横幅、文字按钮、图标都是灰的（quietFill 的底、TextMuted 或正文色的字）；带颜色的见 tones.go。
+// 别的角标、胶囊、横幅、文字按钮、图标都是灰的（gray 的底、TextMuted 或正文色的字）；带颜色的见 tones.go。
+//
+// 强调色有两种用法：给白字当底（Palette.Accent：实心的选中、开关、进度），和当字、当线、当淡底（accentInk：落点、开着的筛选、
+// 拖条的线）。深色主题里默认的黑是中灰，拿它自己淡化就看不见了（落点只有 1.09:1），所以淡底和线都从 accentInk 算。
 
 // accentColors 是能选的强调色（跟随系统的 "system" 不在这里）：浅色、深色主题各一个；
 // darkText 是深色主题里强调色上的字，零值是白色（石墨的深色太浅，白字看不清）。
@@ -76,13 +79,13 @@ func applyAccent(set *workspace.Settings, t *wui.Theme) {
 	}
 }
 
-// listLook 是一个列表的选中行怎么画，照 VS Code：满行、方的。淡底（默认）时列表自己的选中块是透明的，由 row 画：
+// listLook 是一个列表的选中行怎么画，照 VS Code：满行、方的（弹出来的面板里是圆的，见 inset）。淡底（默认）时列表自己的选中块是透明的，由 row 画：
 // 一层中性的灰，列表有键盘时左边再加一道墨色的竖条（焦点在编辑器里时树上的选中没有竖条）。设置里关掉淡底（solid）
 // 是 mygo 原来的实心强调色块，行上的字换成 AccentText（fg、on）。
 type listLook struct {
-	solid  bool
-	active bool        // 选中行总按有键盘画（命令面板：键盘在输入框里，上下键移的是列表）
-	el     wui.Element // 列表，建好之后才有
+	solid bool
+	inset bool        // 弹出来的面板里的列表（命令面板、⌃Tab）：四边留着空，选中块和补全列表、设置的导航一样是圆角的，没有竖条
+	el    wui.Element // 列表，建好之后才有
 }
 
 // newListLook 照设置给列表一个 listLook。
@@ -101,7 +104,7 @@ func lookList[T any, K comparable](lk *listLook, l *wui.ListElement[T, K], hover
 	if !hover {
 		over = s.Transparent
 	}
-	row := s.Of(s.Radius(0), s.Hover(s.Background(over)), s.Checked(s.Background(chosen)))
+	row := s.Of(s.Radius(lk.radius()), s.Hover(s.Background(over)), s.Checked(s.Background(chosen)))
 	if lk.solid { // SelectionColor 会把行的样子换回列表原来的，RowStyle 要在后面
 		l.KeepAccent()
 	} else {
@@ -146,14 +149,22 @@ func chipBack(on func() bool, c s.Color) s.Attr {
 	t := theme()
 	return s.Background(func() s.Color {
 		if on != nil && on() {
-			return t.AccentText.Alpha(0.22)
+			return onAccentFill(t)
 		}
 		return c
 	})
 }
 
+// radius 是选中块的圆角：贴着面板两边的满行是方的，四边留着空的是圆的。
+func (l *listLook) radius() float32 {
+	if l.inset {
+		return ctlRadius
+	}
+	return 0
+}
+
 // row 建列表的一行：选中的行底下铺一层满行的灰，列表有键盘时左边再加一道竖条。都是满行、方的，
-// 多选时上下相邻的几行自己就接成一整块、一整条。
+// 多选时上下相邻的几行自己就接成一整块、一整条（inset 的没有多选，也没有竖条）。
 func (l *listLook) row(r wui.ListRow, fn func()) wui.Element {
 	if l.solid {
 		fn()
@@ -164,13 +175,13 @@ func (l *listLook) row(r wui.ListRow, fn func()) wui.Element {
 	type state struct{ sel, active bool }
 	st := wui.NewMemo(func() state {
 		sel := r.Selected()
-		return state{sel, sel && (l.active || l.el.Valid() && l.el.FocusWithin())}
+		return state{sel, sel && !l.inset && l.el.Valid() && l.el.FocusWithin()}
 	})
 	box := wui.Box().Style(s.NoShrink(true)).Children(fn)
 	box.Draw(func(p *wui.Painter, rc wui.Rect) {
 		v := st.Peek()
 		if v.sel {
-			p.Fill(rc, fill, 0)
+			p.Fill(rc, fill, l.radius())
 		}
 		if v.active {
 			p.Fill(wui.Rect{X: rc.X, Y: rc.Y, W: rowBarW, H: rc.H}, bar, 0)
@@ -185,7 +196,7 @@ const rowBarW = 3
 
 // rowFills 是列表行的两档底色，都是中性的灰：悬停和选中。
 func rowFills(t *wui.Theme) (f struct{ hover, selected s.Color }) {
-	f.hover = pick(t, s.RGBA(0, 0, 0, 0.04), s.RGBA(255, 255, 255, 0.06))
+	f.hover = gray(t, grayRow)
 	f.selected = pick(t, s.Hex("#e4e4e8"), s.Hex("#34363a"))
 	return f
 }
@@ -211,8 +222,40 @@ func plainRow(cur func() bool, solid bool) s.Attr {
 	}))
 }
 
-// quietFill 是少画以后灰胶囊、灰角标的底：浅色字色 7%，深色 12%。
-func quietFill(t *wui.Theme) s.Color { return t.Text.Alpha(pick[float32](t, 0.07, 0.12)) }
+// onAccentFill、onAccentFaint 是实心的强调色块上面的淡底（小胶囊、小按钮）和淡字：都从 AccentText 算。
+func onAccentFill(t *wui.Theme) s.Color  { return t.AccentText.Alpha(0.22) }
+func onAccentFaint(t *wui.Theme) s.Color { return t.AccentText.Alpha(0.75) }
 
-// bannerFill 是标签上面那些横幅（终端快照、设置文档、搜索编辑器、替换预览、选中几行、变基）的底：浅色字色 5%，深色 8%。
-func bannerFill(t *wui.Theme) s.Color { return t.Text.Alpha(pick[float32](t, 0.05, 0.08)) }
+// accentWash 是强调色的淡底：开着的筛选开关、能放下的落点。accentLine 是强调色的线：落点的边、插入线、拖条正中那道。
+func accentWash(t *wui.Theme) s.Color { return accentInk(t).Alpha(0.12) }
+func accentLine(t *wui.Theme) s.Color { return accentInk(t).Alpha(0.6) }
+
+// accentRows 是点行号选中的那几行（按行暂存）：盖在变更色的淡底上也要看得出，所以比 accentWash 浓。
+func accentRows(t *wui.Theme) s.Color { return accentInk(t).Alpha(0.2) }
+
+// dropLook 是能放下的落点（文件树的目录和仓库、标签条、编辑器和终端的一格）：淡底加一圈里面的线，只有这一种画法。
+// 线用往里的阴影画，不占地方，拖到上面时行里的东西不挪。
+func dropLook(t *wui.Theme) s.Attr {
+	return s.Of(s.Background(accentWash(t)), innerRing(accentLine(t), dropRingW))
+}
+
+// dropRingW 是落点那一圈线的宽；插入线（标签之间、仓库行之间）是 dropLineW。
+const (
+	dropRingW = 1.5
+	dropLineW = 2
+)
+
+// innerRing 是贴着里边的一圈线，不像 BorderWidth 那样占地方。
+func innerRing(c s.Color, w float32) s.Attr {
+	return s.Shadow(s.BoxShadow{Spread: w, Color: c, Inset: true})
+}
+
+// primaryFace 是主按钮的四种颜色。默认的黑在深色主题里是中灰（给开关、选中的字当底的），做主按钮和次要按钮分不开：
+// 反过来用浅底深字（正文色的底、侧栏色的字，11:1）。别的强调色照旧。
+func primaryFace(t *wui.Theme) (base, hover, press, fg s.Color) {
+	if t.Dark && t.Accent == accentColors["black"].dark {
+		black, white := s.Hex("#000000"), s.Hex("#ffffff")
+		return t.Text, t.Text.Mix(white, 0.3), t.Text.Mix(black, 0.12), sideDark
+	}
+	return t.Accent, t.AccentHover, t.AccentPressed, t.AccentText
+}

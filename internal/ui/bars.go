@@ -18,19 +18,19 @@ const (
 )
 
 const (
-	noticeH = 28
-	barPadX = 10
+	noticeH = stripHeight
+	barPadX = sideTextX
 )
 
-// fill 是这一条的底：说明是灰的（bannerFill），要处理是琥珀的淡底（alertTint），出错是红的淡淡一层。
+// fill 是这一条的底：说明是灰的（gray），要处理是琥珀的淡底（alertTint），出错是红的淡淡一层。
 func (b barTone) fill(t *wui.Theme) style.Color {
 	switch b {
 	case barAlert:
 		return alertTint(t)
 	case barBad:
-		return t.Danger.Alpha(0.12)
+		return changeLine(t, t.Danger)
 	}
-	return bannerFill(t)
+	return gray(t, grayRow)
 }
 
 // ink 是这一条的图标的颜色：琥珀不当字色，要处理的图标和字一样是正文色。
@@ -59,7 +59,7 @@ func barLook(tone barTone, under bool) style.Attr {
 	if under {
 		line = style.BorderWidth(1, 0, 0, 0)
 	}
-	return style.Of(style.MinHeight(noticeH), style.Padding(3, barPadX), style.Gap(8), style.Align(style.Center), style.NoShrink(true),
+	return style.Of(style.MinHeight(noticeH), style.Padding(2, barPadX), style.Gap(8), style.Align(style.Center), style.NoShrink(true),
 		style.Background(tone.fill(t)), style.BorderColor(t.Border), line)
 }
 

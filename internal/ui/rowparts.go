@@ -17,17 +17,19 @@ import (
 
 // mutedText 是行上次要的字（目录、时间、个数）的颜色：次级色，在强调色底上是淡一点的 AccentText。
 func mutedText(on func() bool) s.Attr {
-	return onColor(on, theme().TextMuted, theme().AccentText.Alpha(0.75))
+	return onColor(on, theme().TextMuted, onAccentFaint(theme()))
 }
 
 // chevron 是目录 / 仓库行前面可以点的箭头，16 见方，图标 size（文件树 iconTool，别处 iconRow），字色 color；
 // name 是目录或仓库的名字，读屏念"展开 name" / "收起 name"。点在它上面不算点了这一行。
 func chevron(size float32, open func() bool, name string, color s.Attr, toggle func()) wui.Element {
 	on := read(open)
-	// 光标保持箭头（VS Code、访达都是）
-	b := wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true))
-	b.Children(func() { foldArrow(size, on.Get).Style(color) })
-	return b.Label(foldName(name, on.Get)).OnClick(toggle)
+	return arrowBox(size, on.Get, color).Label(foldName(name, on.Get)).OnClick(toggle) // 光标保持箭头（VS Code、访达都是）
+}
+
+// arrowBox 是三角那一格（16 见方），自己不接点击：整行一起收起、展开的用它。
+func arrowBox(size float32, open func() bool, color s.Attr) wui.Element {
+	return wui.Box().Style(s.Width(16), s.Height(16), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() { foldArrow(size, open).Style(color) })
 }
 
 // foldName 是展开 / 收起 name 的按钮的读屏名：点了会怎样。
@@ -56,25 +58,30 @@ func codeLetter(code byte, on func() bool) {
 		alertBlock(string(code)).Style(s.Font(mono()))
 		return
 	}
-	wui.Text(string(code)).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(700), onAccentText(on, codeColor(theme(), code)), s.NoShrink(true))
+	wui.Text(string(code)).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(600), onAccentText(on, codeColor(theme(), code)), s.NoShrink(true))
 }
 
 // changeLabel 是一项变更的文件图标（和文件树同一个）、文件名和目录（或重命名前的路径）。它撑满这一行：
-// 接着画的东西靠右。状态字母 codeLetter 在行尾，由调用的人画，变更行悬停时让给按钮。
-func changeLabel(set *workspace.Settings, ch git.Change, on func() bool, size float32) {
-	fileGlyph(set, ch.Path, on).Style(s.NoShrink(true))
-	pathLabel(ch, on, size)
+// 接着画的东西靠右。状态字母 codeLetter 在行尾，由调用的人画，变更行悬停时让给按钮。name 是文件名另外的样子（没提交的改动是 changeName）。
+// 整个未跟踪的目录是一个文件夹图标，和它的字母（?）同色。
+func changeLabel(set *workspace.Settings, ch git.Change, on func() bool, size float32, name ...s.Attr) {
+	if ch.Dir {
+		wui.Icon(iconFolder).Style(s.FontSize(iconRow), s.NoShrink(true), onAccentText(on, codeColor(theme(), ch.Code)))
+	} else {
+		fileGlyph(set, ch.Path, on).Style(s.NoShrink(true))
+	}
+	pathLabel(ch, on, size, name...)
 }
 
 // pathLabel 是 changeLabel 去掉图标：文件名、子模块标记、目录（或重命名前的路径）。整个未跟踪的目录
 // （git status 给的是 "scripts/"）名字写成 "scripts/"，后面是它的上级目录。
 // 文件名优先：路径的基准宽是 0，只分文件名剩下的地方，放不下先缩路径；文件名比整行还长时才自己截断。
-func pathLabel(ch git.Change, on func() bool, size float32) {
+func pathLabel(ch git.Change, on func() bool, size float32, name ...s.Attr) {
 	dir, base := path.Split(strings.TrimSuffix(ch.Path, "/"))
 	if strings.HasSuffix(ch.Path, "/") {
 		base += "/"
 	}
-	wui.Text(base).Style(s.FontSize(size), oneLine(), s.Shrink(1))
+	wui.Text(base).Style(s.FontSize(size), oneLine(), s.Shrink(1), s.Of(name...))
 	if ch.Sub != "" {
 		tip := i18n.T("子模块：父仓库里记的是它的一次提交")
 		if sub := git.SubText(ch.Sub); sub != "" {
@@ -100,6 +107,19 @@ func pathLabel(ch git.Change, on func() bool, size float32) {
 			}
 			return midDir(rest, room.Get().Width)
 		}).Style(s.FontSize(noteFont), mutedText(on), oneLine(), s.Shrink(1))
+	})
+}
+
+// changeName 是没提交的改动的文件名，和文件树里的同一个颜色（statusName），也跟着设置“按 Git 状态给文件名着色”走。
+// 历史里提交的文件不上色：那里每一行都是改动，颜色留给行数和字母。
+func changeName(set func() *workspace.Settings, code byte, on func() bool) s.Attr {
+	plain := read(func() bool { return set().TreeNoStatusColors })
+	colored := statusName(code, on)
+	return s.Dynamic(func() s.Attr {
+		if plain.Get() {
+			return s.Attr{}
+		}
+		return colored
 	})
 }
 

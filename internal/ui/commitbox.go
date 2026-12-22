@@ -17,7 +17,7 @@ import (
 const (
 	commitPadY = 6
 	commitPadX = 10
-	commitBtnH = 26
+	commitBtnH = ctlHeight
 )
 
 // commitRow 是仓库段里的提交框（工作树组头下面、改动分组上面），照 VS Code 的源代码管理视图：上面一个白底细边的输入框
@@ -28,7 +28,7 @@ const (
 // ⌘↩ 和按钮一样；信息空着按 Esc 收起来，空着按 ↑ 翻以前写过的。
 func (p *gitPanel) commitRow(r *app.Repo) {
 	t := theme()
-	wui.Column().Style(s.Padding(2, 8, 6, 22), s.Gap(6)).Children(func() { // 左边对着下面分组标题的箭头
+	wui.Column().Style(s.Padding(2, 8, 6, sideSubX+8), s.Gap(6)).Children(func() { // 左边对着下面分组标题的箭头
 		box := wui.Column()
 		box.Style(s.Radius(ctlRadius), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(func() s.Color {
 			if box.FocusWithin() {
@@ -58,11 +58,22 @@ func (p *gitPanel) commitRow(r *app.Repo) {
 // commitSplitButton 是提交框的分裂按钮：左半提交、右半 ▾（commitBoxMenu）；不能提交时画灰，▾ 一直能开。
 func (p *gitPanel) commitSplitButton(r *app.Repo) {
 	why := read(func() string { return app.CommitWhy(r) })
-	half := s.Dynamic(func() s.Attr { return splitStyle(why.Get() != "") })
-	wui.Row().Style(s.Height(commitBtnH), s.Gap(1)).Children(func() {
-		p.commitButton(r, why).Style(half, s.Height(commitBtnH), s.Padding(0, 10), s.Radius(ctlRadius, 0, 0, ctlRadius))
+	off := func() bool { return why.Get() != "" }
+	half := s.Dynamic(func() s.Attr { return splitStyle(off()) })
+	wui.Row().Style(s.Height(commitBtnH), s.Gap(hairline), s.Radius(ctlRadius), s.Dynamic(func() s.Attr {
+		if off() { // 灰的时候底和那一圈线画在外面，两半是一整块（同 buttonOff）
+			return s.Of(s.Background(gray(theme(), grayRow)), innerRing(lineColor(theme()), 1))
+		}
+		return s.Attr{}
+	})).Children(func() {
+		p.commitButton(r, why).Style(half, s.Height(commitBtnH), s.Padding(0, 12), s.Radius(ctlRadius, 0, 0, ctlRadius))
 		more := i18n.T("更多提交操作")
-		m := wui.ButtonBase().Style(half, s.Width(commitBtnH), s.Height(commitBtnH), s.NoShrink(true), s.Radius(0, ctlRadius, ctlRadius, 0)).Label(more).Children(func() {
+		m := wui.ButtonBase().Style(half, s.Width(commitBtnH), s.Height(commitBtnH), s.NoShrink(true), s.Radius(0, ctlRadius, ctlRadius, 0), s.Dynamic(func() s.Attr {
+			if off() { // ▾ 一直能开：字色不淡，悬停有底
+				return s.Of(s.TextColor(theme().TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.Background(gray(theme(), grayHover))))
+			}
+			return s.Attr{}
+		})).Label(more).Children(func() {
 			wui.Icon(iconChevron).Style(s.FontSize(iconInline))
 		})
 		tooltip(m, more)
@@ -97,14 +108,15 @@ func (p *gitPanel) commitButton(r *app.Repo, why *wui.Memo[string]) wui.Element 
 	}))
 }
 
-// splitStyle 是分裂按钮一半的底色和字色（同 dlgButton 的主按钮）；off 时是灰的。
+// splitStyle 是分裂按钮一半的底色和字色（主按钮的 primaryFace）；off 时是淡字，底由外面那一整块画。
 func splitStyle(off bool) s.Attr {
 	t := theme()
-	base := s.Of(s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center))
+	box := s.Of(s.Align(s.Center), s.Justify(s.Center))
 	if off {
-		return s.Of(base, s.Background(toolFill(t, 0.08)), s.TextColor(t.TextMuted))
+		return s.Of(box, s.Cursor(s.CursorDefault), s.TextColor(faintInk(t)))
 	}
-	return s.Of(base, s.Background(t.Accent), s.TextColor(t.AccentText), s.Hover(s.Background(t.AccentHover)), s.Pressed(s.Background(t.AccentPressed)))
+	base, hover, press, fg := primaryFace(t)
+	return s.Of(box, s.Cursor(s.CursorPointer), s.Background(base), s.TextColor(fg), s.Hover(s.Background(hover)), s.Pressed(s.Background(press)))
 }
 
 // commitIdle 是收着的提交框：只是看着像输入框（和 commitInput 一样的字号、留白），点了才换成真的。
@@ -112,7 +124,7 @@ func (p *gitPanel) commitIdle(r *app.Repo) wui.Element {
 	b := wui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.Cursor(s.CursorText)).
 		Label(i18n.Tf("提交 %s 的改动…", r.Name)).Tooltip(i18n.T("写提交信息；没有已暂存的文件时提交全部改动")).
 		OnClick(func() { p.git.OpenCommit(r) }).Children(func() {
-		wui.Text(commitPlaceholder()).Style(s.FontSize(bodyFont), s.TextColor(placeholderInk(theme())), oneLine())
+		wui.Text(commitPlaceholder()).Style(s.FontSize(bodyFont), s.TextColor(faintInk(theme())), oneLine())
 	})
 	ctxMenu(b, func(m menu) { p.commitBoxMenu(m, r) })
 	return b
@@ -132,7 +144,7 @@ func (p *gitPanel) commitInput(r *app.Repo) wui.Element {
 	text := bound(func() *string { return p.git.CommitMsgInput(r) }, nil)
 	// TextArea 默认至少 80 高，Base 没有这一条，从一行起、随内容长到四行。
 	ta := wui.TextAreaBase(text).Lines(1, 4).Placeholder(commitPlaceholder()).OnTextKey(func(k wui.TextKey) bool { return p.commitKey(r, k) })
-	ta.Label(i18n.T("提交信息")).Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.FontSize(bodyFont), s.TextColor(theme().Text), s.PlaceholderColor(placeholderInk(theme()))).
+	ta.Label(i18n.T("提交信息")).Style(s.Grow(1), s.MinWidth(0), s.Padding(commitPadY, commitPadX), s.FontSize(bodyFont), s.TextColor(theme().Text), s.PlaceholderColor(faintInk(theme()))).
 		OnPressInside(act(func() { p.app.UseRepo(r) }))
 	return takeFocus(ta.Element, func() bool { return p.focus.TakeFocusOn(app.FocusReq{To: app.FocusCommit, Repo: r}) })
 }

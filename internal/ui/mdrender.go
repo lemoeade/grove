@@ -153,7 +153,7 @@ func (m *mdPane) rendered(req func() render.Request, label string, fallback func
 						DrawOver(func(p *wui.Painter, _ wui.Rect) { m.seenScale(p) })
 				default:
 					fallback()
-					wui.Text(i18n.T("渲染中…")).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted.Alpha(0.8)))
+					wui.Text(i18n.T("渲染中…")).Style(style.FontSize(noteFont), style.TextColor(faintInk(theme())))
 				}
 			})
 		})
@@ -161,13 +161,13 @@ func (m *mdPane) rendered(req func() render.Request, label string, fallback func
 }
 
 // mdPalette 是 Mermaid 图的配色（JSON，给渲染页）：从主题来，图的底是透明的，节点比底深 / 亮一点点，线和次要的字用淡字色，
-// 强调色是主题的。底色取 mygo 浅色 / 深色主题的窗口底，不取这里的 Background（卡片、毛玻璃的不一样）。带透明的颜色压到底色上。
+// 强调色是主题的。带透明的颜色压到预览的底（editorBg）上。
 func mdPalette(t *wui.Theme) string {
-	bg := pick(t, wui.LightTheme(), wui.DarkTheme()).Background.Over(style.RGB(0, 0, 0)) // 万一带透明
+	bg := editorBg(t)
 	solid := func(c style.Color) string { return hexColor(c.Over(bg)) }
 	return render.Palette{
-		Bg: hexColor(bg), Fg: solid(t.Text), Line: solid(t.TextMuted), Muted: solid(t.TextMuted), Accent: solid(t.Accent),
-		Surface: solid(t.Text.Alpha(0.04)), Surface2: solid(t.Text.Alpha(0.08)), Border: solid(t.Border),
+		Bg: hexColor(bg), Fg: solid(t.Text), Line: solid(t.TextMuted), Muted: solid(t.TextMuted), Accent: solid(accentInk(t)),
+		Surface: solid(gray(t, grayRow)), Surface2: solid(gray(t, grayOn)), Border: solid(t.Border),
 	}.JSON()
 }
 

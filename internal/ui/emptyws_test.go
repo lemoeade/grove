@@ -14,8 +14,8 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 第一次用（空 state、没给工作区）是空工作区：标题栏、侧栏的文件、搜索、Git 三页和右栏都写"没有打开的工作区"，
-// 三页都有的两个按钮走系统的打开面板（测试里换掉）；面板取消了什么都不变，选了文件夹就换过去、文件树里有它。
+// 第一次用（空 state、没给工作区）是空工作区：只在主区中间说一次"没有打开的工作区"，侧栏的三页和右栏空着，
+// 中间的两个按钮走系统的打开面板（测试里换掉）；面板取消了什么都不变，选了文件夹就换过去、文件树里有它。
 // 底栏的终端不画（画了会起 shell），家目录的终端见 app 的 TestStartEmpty。
 func TestEmptyWorkspace(t *testing.T) {
 	a, tt, wait := newUI(t, "", termState(t, false))
@@ -57,20 +57,19 @@ func TestEmptyWorkspace(t *testing.T) {
 	}
 	uitest.SetRightBar(a, false)
 	tt.Frame()
-	const base = 3 // 标题栏、侧栏、主区
 	for _, mode := range []string{workspace.ModeSearch, workspace.ModeGit, workspace.ModeFiles} {
 		a.Ed().ShowSidebar(mode)
 		tt.Frame()
-		if count() != base {
-			t.Errorf("侧栏 %s：标题栏、侧栏和主区应都写%q，有 %d 处", mode, none, count())
+		if count() != 1 {
+			t.Errorf("侧栏 %s：%q 该只在主区中间写一次，有 %d 处", mode, none, count())
 		}
 		mustText(t, tt, i18n.T("打开文件夹…"))
 		mustText(t, tt, i18n.T("打开工作区文件…"))
 	}
 	uitest.SetRightBar(a, true)
 	tt.Frame()
-	if count() != base+1 {
-		t.Errorf("右栏也应写%q，一共 %d 处", none, count())
+	if count() != 1 {
+		t.Errorf("开着右栏时%q 也只写一次，有 %d 处", none, count())
 	}
 	uitest.SetRightBar(a, false)
 	tt.Frame()

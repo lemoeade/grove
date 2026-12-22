@@ -75,9 +75,9 @@ func (c *ctxMenus) submoduleItems(m menu, r *app.Repo) {
 func subDiff(addSubmoduleRepo func(r *app.Repo, p string), repoOf func(d *docs.Doc) *app.Repo, submoduleWindow func(r *app.Repo, p string), d *docs.Doc) {
 	r := repoOf(d)
 	wui.Column().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(16)).Children(func() {
-		wui.Icon(iconSubmodule).Style(style.FontSize(iconEmpty), style.TextColor(style.Palette.TextMuted.Alpha(0.8)))
+		wui.Icon(iconSubmodule).Style(style.FontSize(iconEmpty), style.TextColor(faintIcon(theme())))
 		wui.Text(d.Info).Style(style.FontSize(bodyFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Align(style.Center), style.Justify(style.Center))
-		wui.Text(i18n.T("子模块是另一个仓库：父仓库只记着它的一次提交，里面的改动在它自己那边看")).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted.Alpha(0.8)), style.Align(style.Center), style.Justify(style.Center))
+		wui.Text(i18n.T("子模块是另一个仓库：父仓库只记着它的一次提交，里面的改动在它自己那边看")).Style(style.FontSize(capFont), style.TextColor(faintInk(theme())), style.Align(style.Center), style.Justify(style.Center))
 		if r == nil {
 			return
 		}

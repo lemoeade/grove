@@ -136,7 +136,7 @@ func lspStatus(proc *app.Process, actApp execActs, actLSP langclient.Mod, fit *w
 		x := wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.Cursor(style.CursorPointer),
 			style.Dynamic(func() style.Attr {
 				if it.Get().dim {
-					return style.TextColor(style.Palette.TextMuted.Alpha(0.7))
+					return style.TextColor(faintInk(theme()))
 				}
 				return style.TextColor(style.Palette.TextMuted)
 			}), style.Hover(style.TextColor(style.Palette.Text))).

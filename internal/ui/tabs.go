@@ -166,7 +166,7 @@ func (m *area) dropTabs(g *app.Group, body wui.Element) *wui.Signal[app.Side] {
 func dropPreview(body wui.Element, side func() app.Side) {
 	wui.Show(func() bool { return side() != app.SideNone }, func() {
 		size := body.Size()
-		wui.Box().Style(style.Position(style.Absolute), style.Radius(cardRadius), style.Background(theme().Accent.Alpha(0.14)), style.Dynamic(func() style.Attr {
+		wui.Box().Style(style.Position(style.Absolute), style.Radius(cardRadius), dropLook(theme()), style.Dynamic(func() style.Attr {
 			b := size.Get()
 			x, y, w, h := app.DropRect(side(), b.Width, b.Height)
 			return style.Of(style.Left(x+4), style.Top(y+4), style.Width(max(w-8, 0)), style.Height(max(h-8, 0)))
@@ -247,16 +247,15 @@ func fileViewOf(d *docs.Doc) docView {
 // content 是一组的当前标签的内容：编辑器、图片、预览、终端、Diff…；没有标签时是空状态。focused 是这组有键盘
 // （给编辑器的焦点请求只归那组）；swapping 在换内容之前跑，旧的那些元素还在。
 func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
-	muted := theme().TextMuted
 	key := read(func() contentKey { return m.contentOf(m.current(g)) })
 	wui.Watch(key.Get, func(_, _ contentKey) { swapping() })
 	wui.DynamicOn(key.Get, func(k contentKey) {
 		d := k.d
 		switch k.view {
 		case viewNoWorkspace:
-			message(iconLayers, i18n.T("没有打开的工作区"), app.KeyHint("file.openFolder", "%s 打开一个文件夹，或用侧栏的按钮打开工作区文件", "从文件菜单打开一个文件夹，或用侧栏的按钮打开工作区文件"), muted)
+			noWorkspace(m.app, m.ops)
 		case viewNoRepos:
-			message(iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"), muted)
+			message(iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"))
 		case viewStart:
 			startPage(m.win, m.wsp, m.app, m.ed, m.palette)
 		case viewRebase:
@@ -289,7 +288,7 @@ func (m *area) fileContent(k contentKey, focused func() bool) {
 	case viewLoading:
 		loadingSlow(d)
 	case viewInfo:
-		message(iconAlert, k.info, d.Where(), theme().TextMuted)
+		message(iconAlert, k.info, d.Where())
 	case viewImage:
 		m.imageContent(d, focused)
 	case viewSVG:
@@ -310,7 +309,7 @@ func (m *area) imageContent(d *docs.Doc, focused func() bool) {
 	bad := read(func() string { return of().err })
 	wui.DynamicOn(bad.Get, func(bad string) {
 		if bad != "" {
-			message(iconAlert, i18n.Tf("图片解码失败：%s", bad), d.Where(), theme().TextMuted)
+			message(iconAlert, i18n.Tf("图片解码失败：%s", bad), d.Where())
 			return
 		}
 		src := read(func() picture { return of().picture() })
@@ -346,7 +345,7 @@ func (m *area) termContent(d *docs.Doc, focused func() bool) {
 	h := hook()
 	wui.DynamicOn(read(func() *app.TermTab { _, tab := m.term.TermTabOf(d); return tab }).Get, func(tab *app.TermTab) {
 		if tab == nil { // 终端已经没了（不该有：关终端时连标签一起关）
-			message(iconTerminal, i18n.T("终端已经关了"), "", theme().TextMuted)
+			message(iconTerminal, i18n.T("终端已经关了"), "")
 			return
 		}
 		r, _ := m.term.TermTabOf(d)

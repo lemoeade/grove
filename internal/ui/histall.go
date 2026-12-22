@@ -67,9 +67,9 @@ func (p histPage) allRepos() {
 			wui.Spacer()
 			more(func() int { return 0 })
 		case nomatch:
-			message(iconHistory, i18n.T("没有对得上的提交"), "", style.Palette.TextMuted)
+			message(iconHistory, i18n.T("没有对得上的提交"), "")
 		case none:
-			message(iconHistory, i18n.T("还没有提交"), "", style.Palette.TextMuted)
+			message(iconHistory, i18n.T("还没有提交"), "")
 		}
 	})
 }
@@ -105,7 +105,7 @@ func allHead(title string) {
 		})
 		return
 	}
-	wui.Row().Style(style.Height(histDayH), style.Padding(0, 8), style.Align(style.Center), style.Background(t.Background)).Children(func() {
+	wui.Row().Style(style.Height(sideHeadH), style.Padding(0, 8, 0, allLeft), style.Align(style.Center), style.Background(t.Background)).Children(func() {
 		wui.Text(title).Style(style.FontSize(noteFont), style.FontWeight(600), style.TextColor(t.TextMuted), style.SingleLine(true))
 	})
 }
@@ -123,14 +123,21 @@ func (p *histPage) repoRow(k histKey, on func() bool) {
 	})
 }
 
-// 历史一行右边的胶囊：两头的留白、图标和字之间的缝；仓库名的最宽多少。
+// repoLabelMax 是历史一行右边的仓库名最宽多少，repoLabelTight 是右栏窄时。
 const (
-	chipPad      = 6
-	chipGap      = 3
-	repoLabelMax = 96
+	repoLabelMax   = 144
+	repoLabelTight = 96
 )
 
-// repoLabel 是一行右边的仓库名，次级的灰字，太长的省略。
-func repoLabel(r *app.Repo, on func() bool) {
-	wui.Text(read(func() string { return r.Name })).Style(style.FontSize(noteFont), mutedText(on), oneLine(), style.NoShrink(true), style.MaxWidth(repoLabelMax)).Tooltip(r.Root)
+// repoMax 是现在的仓库名最宽多少。"所有仓库"里先要看出是哪个仓库的：地方不够时先截分支名（refMark.minW），名字留到这么宽。
+func (p *histPage) repoMax() float32 {
+	if p.tight() {
+		return repoLabelTight
+	}
+	return repoLabelMax
+}
+
+// repoLabel 是一行右边的仓库名，次级的灰字，比 repoMax 长的省略。
+func (p *histPage) repoLabel(r *app.Repo, on func() bool) {
+	wui.Text(read(func() string { return r.Name })).Style(style.FontSize(noteFont), mutedText(on), oneLine(), style.NoShrink(true), style.MaxWidth(p.repoMax)).Tooltip(r.Root)
 }

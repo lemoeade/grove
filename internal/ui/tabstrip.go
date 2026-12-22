@@ -20,7 +20,7 @@ func (m *area) tabBar(g *app.Group, rows func() bool) {
 	// 左边 0：第一个标签贴着卡片左边
 	cardHeader().Style(style.Padding(0, 6, 0, 0), style.Gap(4), style.Dynamic(func() style.Attr {
 		if rows() { // 同文件树里能放的目录行
-			return style.Background(t.Accent.Alpha(0.12))
+			return dropLook(t)
 		}
 		return style.Of()
 	})).Children(func() {

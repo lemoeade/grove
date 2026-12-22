@@ -36,9 +36,10 @@ var (
 )
 
 const (
-	settingsNavW    = 184 // 设置窗口左边侧栏的宽
-	settingsNavRowH = 28  // 侧栏一行的高
-	settingCtlW     = 220 // 右边一列下拉、文字框的宽，几项的右边对齐
+	settingsNavW    = 184         // 设置窗口左边侧栏的宽
+	settingsNavRowH = stripHeight // 侧栏一行的高
+	setPageX        = 24          // 右边一页左右的空白
+	settingCtlW     = 220         // 右边一列下拉、文字框的宽，几项的右边对齐
 )
 
 // sideWindow 是工作台以外的窗口（设置、关于）的内容：底是主题的底色；外观、语言变了 build 整个重建，别的 build 里自己跟。
@@ -172,9 +173,9 @@ func settingsMenu(m menu, win *app.Window, act app.PrefsMod, toMain func()) {
 // nav 是左边侧栏：搜索框和 ⋯，下面一组一行（图标 + 名字）；搜着的时候哪一行都不亮，点一行清掉搜索、去那一组。
 func (sf *settingsForm) nav(set *workspace.Settings, more func(menu)) {
 	t := theme()
-	wui.Column().Style(s.Width(settingsNavW), s.NoShrink(true), s.Padding(12, 10), s.Gap(2), s.Background(toolFill(t, 0.025)),
+	wui.Column().Style(s.Width(settingsNavW), s.NoShrink(true), s.Padding(12), s.Gap(2), s.Background(sideBg(t)),
 		s.BorderWidth(0, 1, 0, 0), s.BorderColor(t.Border)).Children(func() {
-		wui.Row().Style(s.Gap(4), s.Align(s.Center), s.Margin(0, 0, 10, 0)).Children(func() {
+		wui.Row().Style(s.Gap(4), s.Align(s.Center), s.Margin(0, 0, 8, 0)).Children(func() {
 			box := searchBox(sf.query, i18n.T("搜索设置"), i18n.T("搜索")).Tooltip(i18n.T("在所有分组里找设置，名字、说明都算，中英文都行（⌘F）"))
 			sf.keep("search", box)
 			wui.Shortcut(wui.Cmd, wui.KeyF, func() { box.Focus() })
@@ -198,7 +199,7 @@ func settingsNavRow(solid bool, ic *wui.SVG, name string, sel func() bool, fn fu
 		s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			switch {
 			case !on.Get():
-				return s.Of(s.TextColor(t.Text), s.Hover(s.Background(f.hover)), s.Pressed(s.Background(toolFill(t, 0.12))))
+				return s.Of(s.TextColor(t.Text), s.Hover(s.Background(f.hover)), s.Pressed(s.Background(gray(t, grayPress))))
 			case solid:
 				return s.Of(s.TextColor(t.AccentText), s.Background(t.Accent))
 			}
@@ -230,7 +231,7 @@ func (sf *settingsForm) pane(rows []settingRow, snips func() *snippets.Set, lsp 
 			return i18n.T(settingsPages[at.page])
 		}
 		return i18n.T("搜索结果")
-	}).Style(s.FontSize(headFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Padding(18, 28, 10), s.NoShrink(true), s.SingleLine(true))
+	}).Style(s.FontSize(headFont), s.FontWeight(600), s.TextColor(s.Palette.Text), s.Padding(16, setPageX, 8), s.NoShrink(true), s.SingleLine(true))
 	wui.DynamicOn(sf.at, func(at settingsAt) {
 		if at == (settingsAt{page: keysPage}) {
 			keys.page()
@@ -243,7 +244,7 @@ func (sf *settingsForm) pane(rows []settingRow, snips func() *snippets.Set, lsp 
 			}
 		}
 		wui.ScrollView().TrackScroll(sf.scroll).Style(s.Grow(1), s.MinHeight(0)).Children(func() {
-			wui.Column().Style(s.Padding(4, 28, 28), s.Gap(14)).Children(func() {
+			wui.Column().Style(s.Padding(4, 24, 24), s.Gap(16)).Children(func() {
 				if at.search {
 					sf.results(rows, lsp, keys)
 				} else {
@@ -328,13 +329,22 @@ func settingsCard(title string, body func()) {
 		if title != "" {
 			wui.Text(i18n.T(title)).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.Padding(0, 4))
 		}
-		wui.Column().Style(s.Radius(cardRadius), s.Background(toolFill(t, 0.035)), s.BorderWidth(1), s.BorderColor(t.Border.Alpha(0.55))).Children(body)
+		groupCard().Children(body)
 	})
 }
 
-// settingsSep 是一块里两项之间的细线（两头空 14）。
+// groupCard 是把几行圈在一起的一块（设置的一组、起始页的一段、关于里的版本）：淡灰的底、一道线、圆角。
+func groupCard() wui.Element {
+	t := theme()
+	return wui.Column().Style(s.Radius(cardRadius), s.Background(gray(t, grayRow)), s.BorderWidth(1), s.BorderColor(lineColor(t)))
+}
+
+// setPadX 是一组里每行左右的留白。
+const setPadX = 12
+
+// settingsSep 是一块里两项之间的细线（两头空 12，和行里的字对齐）。
 func settingsSep() {
-	wui.Box().Style(s.Height(1), s.Margin(0, 14), s.Background(theme().Border.Alpha(0.5)))
+	wui.Box().Style(s.Height(1), s.Margin(0, setPadX), s.Background(lineColor(theme())))
 }
 
 // settingHit 是搜索结果里的一项：哪一组的哪一项，名字对没对上，是不是这一组里的第一项（上面没有线）。

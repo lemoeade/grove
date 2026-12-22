@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -61,7 +62,7 @@ var sizedButtons = map[string]struct {
 
 // buttonTiers 是 widgets.go 里按钮热区的几档。
 var buttonTiers = map[string]bool{
-	"toolSize": true, "headToolSize": true, "midToolSize": true, "smallToolSize": true,
+	"toolSize": true, "midToolSize": true, "smallToolSize": true,
 	"rowToolSize": true, "closeSize": true, "tinyToolSize": true,
 }
 
@@ -142,6 +143,56 @@ func TestVisualConsts(t *testing.T) {
 	})
 	if n < 300 {
 		t.Errorf("只扫到 %d 处字号、圆角，扫漏了？", n)
+	}
+}
+
+// spaceSteps 是间距的几档：内外边距、行列之间的空只取这些（负的同样）；要别的数（按墨迹对齐的一两个点、按窗口算的留白）先在
+// 用的文件里起个名字、写明为什么。
+var spaceSteps = map[string]bool{"0": true, "2": true, "4": true, "6": true, "8": true, "12": true, "16": true, "24": true}
+
+// TestSpaceSteps 扫源码：间距写的数字都在 spaceSteps 里；字重只有 400 / 500 / 600；一行、一条面板头的高（20 到 50）
+// 不写数字，用 widgets.go、look.go 的常量（barHeight 38、headerHeight 32、stripHeight 28、sideHeadH 26、treeRowH 22）。
+func TestSpaceSteps(t *testing.T) {
+	if rows := [...]float32{barHeight, headerHeight, stripHeight, sideHeadH, treeRowH}; rows != [...]float32{38, 32, 28, 26, 22} || histRowH != treeRowH {
+		t.Errorf("高度的几档变了：%v。改外观的话把这个测试和 docs/architecture/look.md 一起改", rows)
+	}
+	spaces, weights := 0, 0
+	scanUI(t, func(fset *token.FileSet, _ *ast.File, call *ast.CallExpr) {
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return
+		}
+		if x, ok := sel.X.(*ast.Ident); !ok || x.Name != "s" && x.Name != "style" {
+			return
+		}
+		name := sel.Sel.Name
+		for _, arg := range call.Args {
+			if neg, ok := arg.(*ast.UnaryExpr); ok && neg.Op == token.SUB {
+				arg = neg.X
+			}
+			lit, ok := arg.(*ast.BasicLit)
+			if !ok {
+				continue
+			}
+			at := fset.Position(lit.Pos())
+			switch {
+			case strings.HasPrefix(name, "Padding"), strings.HasPrefix(name, "Margin"), strings.HasSuffix(name, "Gap"):
+				if spaces++; !spaceSteps[lit.Value] {
+					t.Errorf("%s：%s(… %s …) 不在间距的几档里（2 4 6 8 12 16 24）", at, name, lit.Value)
+				}
+			case name == "FontWeight":
+				if weights++; lit.Value != "400" && lit.Value != "500" && lit.Value != "600" {
+					t.Errorf("%s：字重 %s，只用 400 / 500 / 600", at, lit.Value)
+				}
+			case name == "Height", name == "MinHeight":
+				if v, err := strconv.ParseFloat(lit.Value, 32); err == nil && v >= 20 && v <= 50 {
+					t.Errorf("%s：%s(%s) 写了数字，行高、面板头的高用 widgets.go 的常量", at, name, lit.Value)
+				}
+			}
+		}
+	})
+	if spaces < 300 || weights < 50 {
+		t.Errorf("只扫到 %d 处间距、%d 处字重，扫漏了？", spaces, weights)
 	}
 }
 

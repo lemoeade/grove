@@ -55,9 +55,11 @@ func bottomBar(a *app.App) {
 			wui.DynamicOn(shown.Get, func(p page) {
 				switch r := repo.Peek(); {
 				case p.which == app.BottomProblems:
-					problemsPanel(a.W.Settings(), wsOf(a.W, a.Ws), func() *int { return a.ListSel(app.ListProblems, nil) }, a.Probs())
+					onEditor(func() {
+						problemsPanel(a.W.Settings(), wsOf(a.W, a.Ws), func() *int { return a.ListSel(app.ListProblems, nil) }, a.Probs())
+					})
 				case p.which == app.BottomOutput:
-					output(winOf(a.W).out, func() []app.LogEntry { return a.W.Output })
+					onEditor(func() { output(winOf(a.W).out, func() []app.LogEntry { return a.W.Output }) })
 				case p.tab == nil:
 					noTerminal(a.Term().NewTerminal, a.Term().TermRepo)
 				default:
@@ -66,6 +68,12 @@ func bottomBar(a *app.App) {
 			})
 		})
 	}, s.NoShrink(true), size, split)
+}
+
+// onEditor 让 fn 建的东西铺在编辑器的底色上：底栏的问题、输出和终端一个底。
+func onEditor(fn func()) {
+	bg := editorBg(theme())
+	wui.Themed(themeWithBg(theme(), bg)).Style(s.Grow(1), s.MinHeight(0), s.Background(bg)).Children(fn)
 }
 
 // bottomPanel 是底栏的标题行要用的：窗口、工作区和各个模块。
@@ -193,9 +201,9 @@ func paneTools(term app.TermMod, shown func() (*app.Repo, *app.TermTab), narrow 
 			return
 		case k.narrow:
 		case k.failed:
-			chip(iconAlert, i18n.T("启动失败"), t.Danger, t.Danger.Alpha(0.12))
+			chip(iconAlert, i18n.T("启动失败"), t.Danger, changeLine(t, t.Danger))
 		case k.ended != "":
-			chip(nil, k.ended, t.TextMuted, t.Text.Alpha(0.06))
+			pill(k.ended, t.TextMuted, nil)
 		}
 		var acts []paneAct
 		if k.live {
@@ -260,7 +268,7 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 		agentMark(func() app.AgentKind { return b.term.TabAgent(tt) }, nil)
 		remake(tt.PaneCount, func(n int) {
 			if n > 1 {
-				wui.Text(strconv.Itoa(n)).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.Padding(0, 4), s.Radius(pillRadius), s.Background(quietFill(t))).
+				wui.Text(strconv.Itoa(n)).Style(s.FontSize(capFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.Padding(0, 4), s.Radius(pillRadius), s.Background(gray(t, grayOn))).
 					Tooltip(i18n.Tf("分成 %d 格", n))
 			}
 		})
@@ -268,7 +276,7 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 		live := func() bool { return active.Get() || hover.Get() }
 		wui.Box().Style(s.Width(closeSize), s.Height(closeSize), s.Align(s.Center), s.Justify(s.Center), s.Radius(ctlRadius), s.NoShrink(true), s.Dynamic(func() s.Attr {
 			if live() {
-				return s.Of(s.TextColor(t.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.Background(toolFill(t, 0.06))))
+				return s.Of(s.TextColor(t.TextMuted), s.Cursor(s.CursorPointer), s.Hover(s.Background(gray(t, grayHover))))
 			}
 			return s.TextColor(s.Transparent)
 		})).Label(i18n.T("关闭终端标签")).Tooltip(i18n.T("关闭终端标签")).OnClick(func() { b.term.CloseTermTab(r, tt) }).Children(func() {
@@ -323,7 +331,7 @@ func termTabMenu(act app.TermMod, m menu, r *app.Repo, tt *app.TermTab) {
 func noTerminal(newTerminal func(r *app.Repo, dir string), repo func() *app.Repo) {
 	t := theme()
 	wui.Column().Style(s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(8)).Children(func() {
-		wui.Icon(iconTerminal).Style(s.FontSize(iconEmpty), s.TextColor(t.TextMuted.Alpha(0.8)))
+		wui.Icon(iconTerminal).Style(s.FontSize(iconEmpty), s.TextColor(faintIcon(t)))
 		wui.Text(read(func() string { return i18n.Tf("%s 没有打开的终端", repo().Name) })).Style(s.FontSize(bodyFont), s.FontWeight(600), s.TextColor(t.Text))
 		pushButton(i18n.T("新建终端"), btnPlain).Tooltip(app.Tip(i18n.T("新建终端"), "term.new")).OnClick(func() { newTerminal(repo(), "") })
 	})
@@ -374,8 +382,7 @@ func (v *termView) pane(p *app.TermPane) {
 		wui.Show(finding, func() { v.find(p) })
 		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { v.closeButton(p) })
 		wui.Show(over, func() {
-			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0),
-				s.Background(t.Accent.Alpha(0.08)), s.BorderWidth(2), s.BorderColor(t.Accent.Alpha(0.6)))
+			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), dropLook(t))
 		})
 	})
 }
@@ -439,10 +446,9 @@ func (v *termView) paneBody(p *app.TermPane) {
 		}
 		return f
 	}, func(f face) {
-		t := theme()
 		switch {
 		case f.err != "":
-			message(iconAlert, i18n.T("终端启动失败"), f.err, t.Danger)
+			messageBad(iconAlert, i18n.T("终端启动失败"), f.err)
 		case f.connecting: // 在连终端后台进程（第一次要先起它）
 			loading(i18n.T("启动中…"))
 		case f.term != nil:
@@ -455,8 +461,9 @@ func (v *termView) paneBody(p *app.TermPane) {
 
 // closeButton 是分屏时指针所在那一格右上角的 ×：关掉这一格（前台有命令在跑先问），别的格占回它的地方。
 func (v *termView) closeButton(p *app.TermPane) {
-	wui.Box().Style(s.Position(s.Absolute), s.Top(5), s.Right(5), s.Padding(1), s.Radius(cardRadius), s.Background(s.Palette.Background),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowLow()).Children(func() {
+	t := theme()
+	wui.Box().Style(s.Position(s.Absolute), s.Top(6), s.Right(6), s.Padding(2), s.Radius(cardRadius), s.Background(editorBg(t)),
+		s.BorderWidth(1), s.BorderColor(floatLine(t)), shadowLow(t)).Children(func() {
 		rowButton(iconClose, i18n.T("关闭这一格分屏"), app.Tip(i18n.T("关闭这一格分屏"), "term.closePane"), func() { v.term.ClosePane(v.r, v.tab, p) })
 	})
 }
@@ -474,8 +481,8 @@ func (v *termView) exitedBar(p *app.TermPane) {
 		}
 		return i18n.Tf("shell 已退出，退出码 %d", p.ExitCode)
 	})
-	wui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Padding(6, 6, 6, 10), s.Gap(4), s.Align(s.Center), s.Radius(cardRadius),
-		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat()).Children(func() {
+	bar := wui.Row().Style(s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(8), s.Padding(6, 6, 6, 12), s.Gap(4), s.Align(s.Center))
+	floatLook(bar, floatPanel).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted))
 		wui.Text(msg).Style(s.FontSize(noteFont), s.TextColor(s.Palette.Text), oneLine()).Tooltip(msg)
 		wui.Spacer()
@@ -486,8 +493,7 @@ func (v *termView) exitedBar(p *app.TermPane) {
 
 // find 是一格终端右上角的查找条：敲字就找（屏幕和回看），↩ 往旧的输出找下一个，⇧↩ 上一个，Esc 关掉。
 func (v *termView) find(p *app.TermPane) {
-	row := wui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(10), s.Height(32), s.Padding(0, 4, 0, 10), s.Radius(cardRadius),
-		s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat())
+	row := floatLook(wui.Row().Style(s.Position(s.Absolute), s.Top(6), s.Right(12), s.Height(headerHeight), s.Padding(0, 4, 0, 12)), floatPanel)
 	on := func(fn func(*terminal.Terminal)) func() {
 		return func() {
 			if p.Term != nil {
@@ -521,7 +527,7 @@ func (v *termView) find(p *app.TermPane) {
 func bottomTab(ic *wui.SVG, name string, text, on func() bool, label func() string, count func() int, choose func()) {
 	full, n := read(label), read(count)
 	small := s.Of(s.FontSize(noteFont), s.FontWeight(500), s.SingleLine(true), s.Margin(0, 0, textNudge, 0))
-	b := panelTitle(read(on).Get).Style(s.Padding(0, 10), s.Gap(5)).Label(full)
+	b := panelTitle(read(on).Get).Style(s.Padding(0, 12), s.Gap(6)).Label(full)
 	tooltip(b, full).OnClick(choose).Children(func() {
 		wui.Icon(ic).Style(s.FontSize(iconRow))
 		wui.Show(text, func() { wui.Text(name).Style(small) })
@@ -535,7 +541,7 @@ func bottomTab(ic *wui.SVG, name string, text, on func() bool, label func() stri
 // 开着时新记的一条滚进来；往上翻了就停在那，翻回底下又接着跟。滚到哪记在 scroll 里。
 func output(scroll *wui.ScrollState, logs func() []app.LogEntry) {
 	when(func() bool { return len(logs()) == 0 }, func() {
-		message(iconOutput, i18n.T("还没有输出"), app.KeyHint("git.command", "git 操作和 %s 命令的输出会记在这里", "git 操作和 git 命令的输出会记在这里"), s.Palette.TextMuted)
+		message(iconOutput, i18n.T("还没有输出"), app.KeyHint("git.command", "git 操作和 %s 命令的输出会记在这里", "git 操作和 git 命令的输出会记在这里"))
 	}, func() {
 		self := func(e app.LogEntry) app.LogEntry { return e } // 带着时刻，没有两条一样的
 		list := wui.List(readList(logs), self, func(e app.LogEntry, _ wui.ListRow) { logEntry(e) }).RowLabel(func(e app.LogEntry) string { return e.Title }).FollowEnd()
@@ -548,7 +554,7 @@ func logEntry(e app.LogEntry) {
 	t := theme()
 	title, body := t.Text, t.TextMuted
 	if e.Failed {
-		title, body = t.Danger, t.Danger.Alpha(0.85)
+		title, body = t.Danger, t.Danger
 	}
 	wui.Column().Selectable().Style(s.Padding(4, 8), s.Gap(2)).Children(func() {
 		wui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {

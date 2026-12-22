@@ -226,7 +226,7 @@ func TestMergeBarRebase(t *testing.T) {
 	accessCheck(t, tt, "变基时的冲突条")
 	th := wui.LightTheme()
 	mine, _ := conflictFill(th, d.ConflictBlocks(), a.Ops().MineBelow(d))(uitest.BlockStart(d.ConflictBlocks()[0]) + 3)
-	if mine != th.Success.Alpha(0.10) {
+	if mine != changeLine(th, th.Success) {
 		t.Errorf("我的提交那行的底色是 %v，不是绿的", mine)
 	}
 	mustClick(t, tt, "用我的")

@@ -49,15 +49,6 @@ func graphX(lane int) float32 {
 	return graphLeft + float32(lane)*graphLane + graphLane/2
 }
 
-// 泳道的颜色按泳道号循环，都是淡的：强调色（调淡一点，accentLane）打头，再灰绿、灰沙、灰紫、灰青、灰褐、灰蓝；不用红色。
-// 和打头那条最像的一个（强调色是森绿时的灰绿）不用，免得头两条泳道分不开。
-var (
-	lightLanes = [...]style.Color{style.Hex("#7fa393"), style.Hex("#b79a73"), style.Hex("#9286a8"),
-		style.Hex("#6f9aa0"), style.Hex("#a08c78"), style.Hex("#4e6e8e")}
-	darkLanes = [...]style.Color{style.Hex("#86b09d"), style.Hex("#c9ab82"), style.Hex("#a79cc0"),
-		style.Hex("#84b3b9"), style.Hex("#b8a38e"), style.Hex("#8fa9c6")}
-)
-
 // accentLane 是泳道 0 的颜色：强调色往次级字色挪一点（浅色）、往正文色挪一点（深色），和别的泳道一样不刺眼。
 func accentLane(t *wui.Theme) style.Color {
 	return pick(t, t.Accent.MixOklab(t.TextMuted, 0.2), t.Accent.MixOklab(t.Text, 0.25))
@@ -236,7 +227,7 @@ func thinColor(t *wui.Theme, head, sel bool) style.Color {
 	case head:
 		return accentInk(t)
 	}
-	return t.TextMuted.Alpha(0.6)
+	return faintIcon(t)
 }
 
 // thinNode 画单线历史的节点：小灰点，合并提交空心，HEAD 是强调色的细圈。线在 nodeGap 就断开了，不用盖底色。

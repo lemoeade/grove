@@ -106,13 +106,13 @@ func (t *fileTree) dropTarget(el wui.Element, now func() app.TreeRow) style.Attr
 		}
 	})
 	wui.OnCleanup(func() { stop() })
-	tint := theme().Accent.Alpha(0.12)
+	here := dropLook(theme())
 	return style.Dynamic(func() style.Attr {
 		switch v := st.Get(); {
 		case v.copies:
-			return style.Of(style.Background(tint), style.Cursor(style.CursorCopy))
+			return style.Of(here, style.Cursor(style.CursorCopy))
 		case v.over:
-			return style.Background(tint)
+			return here
 		}
 		return style.Attr{}
 	})
@@ -155,13 +155,13 @@ func (t *fileTree) repoDropTarget(el, slot wui.Element, r *app.Repo) {
 			t.app.SayNot(i18n.T("工作区文件里的仓库和后来添加的各排各的"))
 		}
 	})))
-	col := accentInk(theme())
+	col := accentLine(theme())
 	slot.DrawOver(func(p *wui.Painter, b wui.Rect) {
 		switch line.Peek() {
 		case above:
-			p.Fill(wui.Rect{X: b.X + 4, Y: b.Y - 1, W: b.W - 8, H: 2}, col, 1)
+			p.Fill(wui.Rect{X: b.X + 4, Y: b.Y - 1, W: b.W - 8, H: dropLineW}, col, 1)
 		case below:
-			p.Fill(wui.Rect{X: b.X + 4, Y: b.Y + b.H - 1, W: b.W - 8, H: 2}, col, 1)
+			p.Fill(wui.Rect{X: b.X + 4, Y: b.Y + b.H - 1, W: b.W - 8, H: dropLineW}, col, 1)
 		}
 	})
 	wui.Watch(line.Get, func(_, _ int) { slot.Repaint() })

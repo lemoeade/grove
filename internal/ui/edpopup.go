@@ -54,8 +54,7 @@ func (p *popup) put(r wui.Rect) {
 
 // edCard 是浮在编辑器上的一张空卡（补全列表、它的文档、提示），内容和边距调用方加。
 func edCard() wui.Element {
-	return frostFill(wui.Column().Style(s.Radius(ctlRadius), s.Overflow(s.Clip)), overlayBg(theme())).
-		Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border), shadowFloat())
+	return floatLook(wui.Column().Style(s.Overflow(s.Clip)), floatPanel)
 }
 
 func (p *edPopups) build() {
@@ -167,11 +166,11 @@ func (p *edPopups) complBox(area wui.Rect) (complBox, bool) {
 		return complBox{}, false
 	}
 	b := complBox{rowH: at.H + 2, rows: min(len(list), edCompletionRows)}
-	height := func() float32 { return float32(b.rows)*b.rowH + 6 }
+	height := func() float32 { return float32(b.rows)*b.rowH + 2*popPad }
 	below := area.H - (at.Y + at.H)
 	if area.H > 0 && height() > below {
 		if b.above = at.Y > height() || at.Y > below; height() >= max(at.Y, below) { // 上下都放不下：放空多的那边，少画几行
-			b.rows = max(1, min(b.rows, int((max(at.Y, below)-6)/b.rowH)))
+			b.rows = max(1, min(b.rows, int((max(at.Y, below)-2*popPad)/b.rowH)))
 		}
 	}
 	b.H, b.W, b.X, b.Y = height(), edComplW, max(0, at.X-8), at.Y+at.H
@@ -228,12 +227,12 @@ func (p *edPopups) buildList() {
 	rows := readList(p.complRows)
 	wui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		t := theme()
-		card := edCard().Style(s.Padding(3))
+		card := edCard().Style(s.Padding(popPad))
 		p.list.show(card)
 		card.Children(func() {
 			wui.For(rows, func(r complRow) int { return r.i }, func(r complRow) {
 				row := wui.Row().Label(r.label).Style(s.Height(r.rowH), s.NoShrink(true), s.Padding(0, 6), s.Gap(8), s.Align(s.Center), s.Radius(ctlRadius), s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(toolFill(t, 0.06))),
+					s.Hover(s.Background(gray(t, grayHover))),
 					look(func() s.Attr {
 						if cl := langclient.PopupsOf(w.d).Compl; cl != nil && cl.Sel == r.i {
 							on := s.Background(rowFills(t).selected)
