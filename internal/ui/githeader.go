@@ -224,8 +224,10 @@ func (p *gitPanel) stepButton(r *app.Repo, op git.Ongoing) {
 		}
 		return l
 	}, func() {
-		// 双击的第二下落在刚换上的下一步上：会写仓库的不能这样做掉
-		if st := p.ops.OngoingStep(r); !again || st.Kind == app.StepOpen || st.Kind == app.StepNext {
+		// 双击的第二下落在刚换上的下一步上：会写仓库的不能这样做掉。只算这一下：之后按键盘的不是双击
+		second := again
+		again = false
+		if st := p.ops.OngoingStep(r); !second || st.Kind == app.StepOpen || st.Kind == app.StepNext {
 			p.ops.DoOngoingStep(r, st)
 		}
 	}).OnPointer(func(ev wui.PointerEvent) {

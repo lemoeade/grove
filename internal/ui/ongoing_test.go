@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
@@ -126,5 +128,36 @@ func TestOngoingBanner(t *testing.T) {
 	}
 	if log := rb.Git("log", "--format=%s"); log != "topic two\nmain change\nbase" {
 		t.Errorf("跳过后的历史:\n%s", log)
+	}
+}
+
+// 横幅的主按钮双击：第二下不算到刚换上的下一步上，可只管那一下，之后用键盘按还是管用的。
+func TestStepButtonAfterDoubleClick(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "merge", "c.txt", "a\n", "b\n", "c\n")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Exec("view.git")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("状态", uitest.Idle(r))
+	tt.Frame()
+	b, ok := tt.Find("打开 c.txt")
+	if !ok {
+		t.Fatalf("没有打开冲突文件的按钮：%q", tt.Texts())
+	}
+	tt.ClickCount(b.Center(), 2)
+	d := a.Ed().CurrentDoc()
+	wait("读文件", func() bool { return uitest.Buf(d) != nil && !uitest.Loading(d) })
+	repo.Write("c.txt", "b\n")
+	repo.Git("add", "c.txt")
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("解决了", func() bool { return uitest.Idle(r)() && uitest.Status(r).Conflicts == 0 })
+	tt.Frame()
+	if err := tt.Focus("继续合并"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, wui.KeyEnter)
+	wait("合并完", func() bool { tt.Frame(); return uitest.Idle(r)() && !shows(tt, "继续合并") })
+	if n := len(strings.Fields(repo.Git("rev-list", "--parents", "-n1", "HEAD"))); n != 3 {
+		t.Errorf("HEAD 不是合并提交：%d", n)
 	}
 }
