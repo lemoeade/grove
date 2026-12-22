@@ -25,7 +25,7 @@ import (
 //	deltag    删标签 v1：红的、"同时删除远程上的"勾选
 //	worktree  新建工作树的表单（新分支 / 已有分支两段）
 //	closetab  关改过没存的 b.txt
-//	diff      a.txt 的 Diff 标签：标签条右端 ↑ ↓、只看改动附近、并排 / 统一，底栏"第 2 / 3 处改动"
+//	diff      a.txt 的 Diff 标签：标签条右端 ↑ ↓、只看改动附近、并排 / 统一，状态栏"第 2 / 3 处改动"
 //	toggles   搜索栏的 Aa / ab / .*、右栏历史头上的全部分支 / 图
 //	banner    lossy.txt 的编码横幅：动作是链接
 func TestScreenshotDialogs(t *testing.T) {

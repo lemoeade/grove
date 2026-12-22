@@ -97,19 +97,21 @@ func DiffEditable(d *docs.Doc) bool { return diffFile(d) != nil }
 func DiffDirty(d *docs.Doc) bool { return d != nil && d.EditDoc != nil && d.EditDoc.Modified() }
 
 // SayDiffLocked 是在改不了的 Diff 里打字：说为什么。
-func (om OpsMod) SayDiffLocked(d *docs.Doc) {
+func (om OpsMod) SayDiffLocked(d *docs.Doc) { om.a.SayNot(DiffLocked(d)) }
+
+// DiffLocked 是这个 Diff 标签新的一边为什么不能改（DiffEditable 为假时用）。
+func DiffLocked(d *docs.Doc) string {
 	switch {
 	case IsCompare(d) && editPath(d) == "":
-		om.a.SayNot(i18n.T("剪贴板里的内容只能看"))
+		return i18n.T("剪贴板里的内容只能看")
 	case !IsCompare(d) && !d.IsChangeDiff():
-		om.a.SayNot(i18n.T("预览只能看"))
+		return i18n.T("预览只能看")
 	case d.Change.Kind == git.Staged:
-		om.a.SayNot(i18n.T("暂存区里的内容只能看，要改请在编辑器中打开"))
+		return i18n.T("暂存区里的内容只能看，要改请在编辑器中打开")
 	case d.Change.Kind == git.InCommit:
-		om.a.SayNot(i18n.T("提交里的内容只能看，要改请在编辑器中打开"))
-	default:
-		om.a.SayNot(i18n.T("这个文件不能在 Diff 里改"))
+		return i18n.T("提交里的内容只能看，要改请在编辑器中打开")
 	}
+	return i18n.T("这个文件不能在 Diff 里改")
 }
 
 // newSide 是 d 新的一边现在看到的内容（原样的字节）：能改的是缓冲区里的，不然是读到的。

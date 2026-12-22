@@ -28,7 +28,7 @@ type statusFit int
 const (
 	statusFull    statusFit = iota // 全放
 	statusCompact                  // 省掉光标所在行的 blame、缩进、换行、编码
-	statusTight                    // 再省掉语言、blame；光标位置写成 行:列，语言服务器只剩转圈 / 圆点
+	statusTight                    // 再省掉语言、blame、diff 比的是哪两边；光标位置写成 行:列，第几处改动写成 i / n，语言服务器只剩转圈 / 圆点
 )
 
 // statusRoomy / statusNarrow 是状态栏宽到多少（上一帧量的，缩放后的点）全放 / 收一档。
@@ -49,7 +49,7 @@ func statusFitFor(w float32) statusFit {
 }
 
 // statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、正在跑的 git 操作；
-// 右：当前标签的行列、语言、换行、编码和状态。高 statusHeight，顶上一道线。
+// 右：当前标签的行列、语言、换行、编码（diff 是第几处改动、统计、比的是哪两边）和状态。高 statusHeight，顶上一道线。
 func statusBar(a *app.App) {
 	muted := style.Palette.TextMuted
 	bar := wui.Row().Style(style.Height(statusHeight), style.Padding(0, statusPadR, 0, statusPadL), style.Gap(12), style.Align(style.Center), style.NoShrink(true)).Draw(drawTopLine)

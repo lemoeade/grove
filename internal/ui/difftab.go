@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"path/filepath"
 
 	"github.com/egoist/mygo/style"
@@ -14,7 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// Diff 标签、替换预览、比较的内容：提示条、diff 本身、底下一行（统计、比较的两侧），和标签条右端它们的控件。
+// Diff 标签、替换预览、比较的内容：提示条、diff 本身，和标签条右端它们的控件。统计、比较的两侧、第几处改动在状态栏上（statusdoc.go）。
 
 // diffViewOf 是 Diff 标签画什么。
 func diffViewOf(d *docs.Doc) docView {
@@ -35,7 +34,7 @@ func diffViewOf(d *docs.Doc) docView {
 	return viewNone
 }
 
-// diffContent 是 Diff 标签的内容和它底部的一行。
+// diffContent 是 Diff 标签的内容。
 func (m *area) diffContent(k contentKey) {
 	d := k.d
 	switch k.view {
@@ -56,14 +55,10 @@ func (m *area) diffContent(k contentKey) {
 	default:
 		wui.Spacer()
 	}
-	diffFooter(m.ed.RepoOf, d)
 }
 
-// diffDocView 是替换预览、比较共用的内容与底栏：没有暂存 / 丢弃按钮、不能选行。比较右边是文件的能改。
-func (m *area) diffDocView(d *docs.Doc) {
-	m.plainDiff(d, d.Where)
-	diffFooter(m.ed.RepoOf, d)
-}
+// diffDocView 是替换预览、比较共用的内容：没有暂存 / 丢弃按钮、不能选行。比较右边是文件的能改。
+func (m *area) diffDocView(d *docs.Doc) { m.plainDiff(d, d.Where) }
 
 // plainDiff 是没有动作的 diff；出错时写为什么（sub 是第二行）。
 func (m *area) plainDiff(d *docs.Doc, sub func() string) (focus func()) {
@@ -89,48 +84,6 @@ func (m *area) plainDiff(d *docs.Doc, sub func() string) (focus func()) {
 			el.Focus()
 		}
 	}
-}
-
-// diffFooter 是 Diff 标签底部的状态行：左边是 +/− 统计和比较的两侧，右边是第几处改动。
-func diffFooter(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) {
-	type stats struct {
-		on             bool
-		added, deleted int
-	}
-	t := theme()
-	st := read(func() stats {
-		if d.DiffModel == nil {
-			return stats{}
-		}
-		added, deleted := d.DiffModel.Stats()
-		return stats{true, added, deleted}
-	})
-	count := func(text func() string, c style.Color) {
-		wui.Text(text).Style(style.Font(mono()), style.FontSize(capFont), style.FontWeight(600), style.TextColor(c), style.NoShrink(true))
-	}
-	sides := read(func() compared { return comparedOf(repoOf, d) })
-	hunk := read(func() string { // 局部 | 全文、并排 | 统一在标签条上（diffTools）
-		cur, n, _ := app.HunkPos(d)
-		switch {
-		case n == 0:
-			return ""
-		case cur >= 0:
-			return i18n.Tf("第 %d / %d 处改动", cur+1, n)
-		}
-		return i18n.Tn("%d 处改动", n)
-	})
-	wui.Row().Style(style.Height(stripHeight), style.Padding(0, 8, 0, 12), style.Gap(8), style.Align(style.Center), style.NoShrink(true), style.BorderColor(t.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		wui.Show(func() bool { return st.Get().on }, func() {
-			count(func() string { return fmt.Sprintf("+%d", st.Get().added) }, t.Success)
-			count(func() string { return fmt.Sprintf("−%d", st.Get().deleted) }, t.Danger)
-		})
-		wui.Text(func() string { return sides.Get().label }).Style(style.FontSize(capFont), style.TextColor(t.TextMuted), oneLine(), style.Shrink(1)).
-			Tooltip(func() string { return sides.Get().tip })
-		wui.Spacer()
-		wui.Show(func() bool { return hunk.Get() != "" }, func() {
-			wui.Text(hunk).Style(style.FontSize(capFont), style.TextColor(t.TextMuted), style.SingleLine(true), style.NoShrink(true))
-		})
-	})
 }
 
 // diffTools 是 Diff 标签在标签条右端的控件：上一处 / 下一处改动（到头灰掉），
@@ -165,7 +118,7 @@ func (m *area) diffTools(d *docs.Doc, in func(func()) func(), pencil bool) {
 	}
 }
 
-// compareLabel 说明 diff 比较的是哪两边：底栏写的字和悬停提示（空就是和字一样）。已暂存 / 未暂存写成大白话，
+// compareLabel 说明 diff 比较的是哪两边：状态栏写的字和悬停提示（空就是和字一样）。已暂存 / 未暂存写成大白话，
 // git 的叫法（HEAD ↔ 索引）放进提示。
 func compareLabel(ch git.Change) (string, string) {
 	switch ch.Kind {

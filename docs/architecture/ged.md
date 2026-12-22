@@ -40,9 +40,12 @@ model):
 - Incremental typing (`Aligner`): while editing a diff in place, only the new side changes, so `ged/source.go` renumbers
   edited lines and re-runs histogram diff reusing buffers — matching `AlignTrim` identically.
 - Folding (`Folded` / `FoldRows`): collapses unchanged runs more than `Context` (3) lines from a change into `Fold` rows
-  with `FoldInfo` (run key and whether it borders a change above / below) for step-by-step expansion (`FoldStep` 20 lines
-  via `Collapse.ExpandMore`). `ChangeAfter` identifies the old-side line of the change below each fold so `Style.FoldScope`
-  (`scopeAt` in `ui/diffstyle.go` using cached `DiffOutline`) shows the enclosing function or section.
+  when they hide at least `FoldMin` (4) lines, with `FoldInfo` (run key and whether it borders a change above / below) for
+  step-by-step expansion (`FoldStep` 20 lines via `Collapse.ExpandMore`). `Collapse.Dirs` says which steps are possible, for
+  the arrows on the row and its menu; when a step would leave fewer than `FoldMin` lines there are none, and a click shows
+  the whole run. `ChangeAfter` identifies the old-side line of the change below each fold so `Style.FoldScope` (`scopeAt` in
+  `ui/diffstyle.go` using cached `DiffOutline`) shows the enclosing function or section. Side by side, the row's text is
+  written once, on the left.
 - Word highlighting (`Words`): diffs paired `Changed` lines word by word; when less than 20% matches, highlights the
   whole non-whitespace span (`whole`). Tiny unchanged islands are merged (`joinChanges`, VS Code rules: ≤ 2 chars always,
   up to 20 between long changes).

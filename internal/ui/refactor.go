@@ -30,7 +30,7 @@ const (
 
 // refactorContent 是重构预览标签（语言服务器的改名、代码操作改到别的文件时，app/langclient/lspedit.go）：顶上 refactorBar
 // （改什么、按“应用”会怎样，取消、应用），左边按仓库分组的文件列表（涉及的仓库都列，能收起；↑ ↓ 换文件、回车把键盘给 diff），
-// 右边是选中的那个文件的只读 diff（现在 ↔ 重构后），底栏和 Diff 标签一样。按“应用”之前什么都不写；关掉标签就是取消。
+// 右边是选中的那个文件的只读 diff（现在 ↔ 重构后）。按“应用”之前什么都不写；关掉标签就是取消。
 func (m *area) refactorContent(d *docs.Doc, focused func() bool) {
 	refactorBar(m.lsp, d)
 	row := wui.Row().Style(style.Grow(1), style.MinHeight(0), style.Align(style.Stretch))
@@ -53,7 +53,6 @@ func (m *area) refactorContent(d *docs.Doc, focused func() bool) {
 			toDiff = m.plainDiff(d, func() string { return "" })
 		})
 	})
-	diffFooter(m.ed.RepoOf, d)
 }
 
 // refactorBar 是重构预览上面的一条：第一行是这次编辑的名字和计数（几处改动 · 几个文件 · 几个仓库），第二行说按“应用”会怎样

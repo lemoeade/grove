@@ -32,6 +32,9 @@ func (d *Doc) OpensInWorkTree() bool {
 	return d.Kind == Diff && d.Change.Code != 'D' && d.Change.Kind != git.InCommit || d.Kind == ReplacePreview
 }
 
+// InTree 是标签对着工作区里的一个文件，文件树能跟到它、定位它：文件，没提交、没删掉的改动的 Diff。
+func (d *Doc) InTree() bool { return d.IsFile() || d.Kind == Diff && d.OpensInWorkTree() }
+
 // Generated 是内容由 Grove 生成、不对应磁盘上哪个文件的文本标签：终端输出的快照、搜索编辑器、设置的 JSON。
 // 它们用和文件一样的编辑器画，但没有编码、换行符这些文件的属性。
 func (d *Doc) Generated() bool {

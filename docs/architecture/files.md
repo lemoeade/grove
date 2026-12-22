@@ -158,7 +158,7 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
   Filter results are flat: grouped by repository (each group starts with its repository row), sorted by score within the
   group, one file per row, with the matched characters highlighted (`HitRow`).
 - Following: switching tabs expands the tree down to that file, selects it and scrolls to it (`FollowCurrent`; the
-  `TreeNoFollow` setting turns it off); ⌥⇧⌘E reveals it manually (`RevealCurrent`, command `file.revealCurrent`).
+  `TreeNoFollow` setting turns it off), and so does the Diff tab of an uncommitted change (`Doc.InTree`); ⌥⇧⌘E reveals it manually (`RevealCurrent`, command `file.revealCurrent`).
 - Sticky rows: while scrolling, the repository row and ancestor folders stick to the top (`stickyPins` in `ui/treesticky.go`, at most
   `maxSticky` 3 levels: the repository and the two nearest folders, or the three nearest folders when there is no repository row), and the bottom level casts a shadow downward (`shadowLow`, the same as the
   editor's sticky scroll), with no border line. Nothing sticks while filtering.

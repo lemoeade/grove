@@ -10,6 +10,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/watch"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -125,6 +126,36 @@ func TestFollowCurrent(t *testing.T) {
 	a.W.Shared.Settings.TreeNoFollow = false
 	if frame() {
 		t.Fatal("定位过的标签不该再跟")
+	}
+}
+
+// 没提交的改动的 Diff 对着工作区里的那个文件：文件树照样跟、能定位；提交里的和删掉的文件的不跟，也没有"定位当前文件"。
+func TestFollowDiff(t *testing.T) {
+	r0 := testutil.NewRepo(t, "diffs")
+	r0.Write("docs/a.txt", "一\n")
+	r0.Write("gone.txt", "没了\n")
+	r0.Commit("初始")
+	r0.Write("docs/a.txt", "二\n")
+	os.Remove(filepath.Join(r0.Root, "gone.txt"))
+	a, wait := newTestApp(t, testutil.Workspace(t, r0.Root))
+	r := a.Ws.Repos[0]
+	a.Tree().EnsureFiles(r)
+	wait("读文件列表", func() bool { return FilesOf(r).Loaded })
+	for _, c := range []struct {
+		ch   git.Change
+		want bool
+	}{
+		{git.Change{Kind: git.InCommit, Code: 'A', Path: "docs/a.txt", Commit: r0.Git("rev-parse", "HEAD")}, false},
+		{git.Change{Kind: git.Unstaged, Code: 'D', Path: "gone.txt"}, false},
+		{git.Change{Kind: git.Unstaged, Code: 'M', Path: "docs/a.txt"}, true},
+	} {
+		a.Ed().OpenDiff(r, c.ch, true)
+		if got := a.Tree().FollowCurrent(); got != c.want || a.Tree().CanRevealCurrent() != c.want {
+			t.Errorf("%c %s（%v）：跟随 %v、能定位 %v，应是 %v", c.ch.Code, c.ch.Path, c.ch.Kind, got, a.Tree().CanRevealCurrent(), c.want)
+		}
+	}
+	if rr, p := selPath(a); rr != r || p != "docs/a.txt" {
+		t.Errorf("跟到了 %v %q，该是 docs/a.txt", rr, p)
 	}
 }
 

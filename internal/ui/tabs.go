@@ -234,7 +234,7 @@ func fileViewOf(d *docs.Doc) docView {
 		return viewInfo
 	case d.Image != nil:
 		return viewImage
-	case d.Buf != nil && d.Preview && docs.IsSVG(d.Name()):
+	case svgShown(d):
 		return viewSVG
 	case d.Buf != nil && d.Preview:
 		return viewMarkdown

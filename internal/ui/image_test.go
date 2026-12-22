@@ -35,7 +35,7 @@ func writePNG(t *testing.T, root, name string, w, h int, c color.RGBA) {
 }
 
 // 图片视图：大图适应着放下、小图照原大小；画布拿着键盘，= - 0 缩放；“100%”居中；⌥ 滚轮一档、双指捏合按倍数；
-// 放大后拖着看；状态栏是宽 × 高 · 倍数。
+// 放大后拖着看；状态栏是宽 × 高，倍数只在工具栏里。
 func TestImageZoom(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	writePNG(t, root, "big.png", 2000, 1000, color.RGBA{0, 128, 255, 200})
@@ -53,7 +53,8 @@ func TestImageZoom(t *testing.T) {
 	if p.W <= 0 || v.zoom.Peek() != 0 || v.shown.Peek() != fit || fit >= 1 {
 		t.Fatalf("适应：画布 %+v、倍数 %v（应是 %v）", p, v.shown.Peek(), fit)
 	}
-	mustText(t, tt, "2000 × 1000 · "+zoomLabel(fit))
+	mustText(t, tt, "2000 × 1000")
+	mustText(t, tt, zoomLabel(fit))
 	if !tt.Focused(i18n.T("图片 big.png")) {
 		t.Fatal("打开图片后画布没拿键盘")
 	}
@@ -82,7 +83,8 @@ func TestImageZoom(t *testing.T) {
 	if want := (2000 + 2*imgPad - p.W) / 2; v.scroll[0].X() < want-1 || v.scroll[0].X() > want+1 {
 		t.Errorf("100%% 应停在中间：滚到 %v，应 %v", v.scroll[0].X(), want)
 	}
-	mustText(t, tt, "2000 × 1000 · 100%")
+	mustText(t, tt, "2000 × 1000")
+	mustText(t, tt, "100%")
 	if !tt.Focused(i18n.T("图片 big.png")) {
 		t.Error("点了工具栏，键盘没回到画布")
 	}
@@ -124,7 +126,7 @@ func TestImageZoom(t *testing.T) {
 	if viewOf(s).img.shown.Peek() != 1 {
 		t.Errorf("小图适应时不该放大：%v", viewOf(s).img.shown.Peek())
 	}
-	mustText(t, tt, "20 × 10 · 100%")
+	mustText(t, tt, "20 × 10")
 	if !tt.HasText(i18n.T("十六进制")) {
 		t.Error("位图的工具栏右边应有“十六进制”")
 	}
@@ -168,7 +170,8 @@ func TestSVGPreviewUI(t *testing.T) {
 	}
 }
 
-// 图片 diff：左右两张、下面一行“旧 · 名字 · 宽 × 高 · 大小”；新加的旧的那边写“没有”；一起缩放。
+// 图片 diff：左右两张、下面一行“旧 · 宽 × 高 · 大小”（名字标签上有）；新加的旧的那边写“没有”；
+// 一起缩放；标签条上没有上 / 下一处改动、并排 / 统一这些一行行的 diff 才用得上的。
 func TestImageDiffUI(t *testing.T) {
 	r := testutil.NewRepo(t, "pics")
 	writePNG(t, r.Root, "logo.png", 40, 40, color.RGBA{0, 0, 255, 255})
@@ -184,13 +187,21 @@ func TestImageDiffUI(t *testing.T) {
 	wait("读 diff", func() bool { return d != nil && !uitest.Loading(d) && uitest.ImgDiff(d) != nil })
 	tt.Frame()
 	tt.Frame()
-	if !hasPrefixText(tt, i18n.T("旧")+" · logo.png · 40 × 40 · ") || !hasPrefixText(tt, i18n.T("新")+" · logo.png · 80 × 60 · ") {
+	if !hasPrefixText(tt, i18n.T("旧")+" · 40 × 40 · ") || !hasPrefixText(tt, i18n.T("新")+" · 80 × 60 · ") {
 		t.Fatalf("两边的说明：%q", tt.Texts())
 	}
 	old, _ := tt.Find(i18n.T("旧") + i18n.Colon() + "logo.png")
 	now, _ := tt.Find(i18n.T("新") + i18n.Colon() + "logo.png")
 	if old.W <= 0 || now.W <= 0 || old.X+old.W > now.X {
 		t.Fatalf("两块画布：%+v %+v", old, now)
+	}
+	for _, tip := range []string{app.Tip("下一处改动", "diff.nextHunk"), app.Tip("并排，点了换成统一", "diff.unified"), app.Tip("只看改动附近", "diff.full")} {
+		if _, ok := tt.Find(tip); ok {
+			t.Errorf("图片 diff 的标签条上不该有 %q", tip)
+		}
+	}
+	if _, ok := tt.Find("在编辑器中打开"); !ok {
+		t.Error("图片 diff 的标签条上该有“在编辑器中打开”")
 	}
 	mustClick(t, tt, "100%")
 	if viewOf(d).img.zoom.Peek() != 1 {
@@ -201,13 +212,13 @@ func TestImageDiffUI(t *testing.T) {
 	wait("读新文件的 diff", func() bool { return n != d && !uitest.Loading(n) && uitest.ImgDiff(n) != nil })
 	tt.Frame()
 	mustText(t, tt, i18n.T("旧")+" · "+i18n.T("没有"))
-	if !hasPrefixText(tt, i18n.T("新")+" · new.png · 16 × 16 · ") {
+	if !hasPrefixText(tt, i18n.T("新")+" · 16 × 16 · ") {
 		t.Errorf("新加的：%q", tt.Texts())
 	}
 }
 
-// 底栏最大化着、编辑区不画时当前标签成了一张没画过的图片（关了它前面的标签）：状态栏不写“0%”，也不为了状态栏在主线程上解码；
-// 还原后照常是宽 × 高 · 倍数。
+// 底栏最大化着、编辑区不画时当前标签成了一张没画过的图片（关了它前面的标签）：状态栏不写它的大小，也不为了状态栏在主线程上解码；
+// 还原后照常是宽 × 高。
 func TestImageStatusBottomMaxed(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	writePNG(t, root, "big.png", 2000, 1000, color.RGBA{0, 128, 255, 200})
@@ -229,8 +240,8 @@ func TestImageStatusBottomMaxed(t *testing.T) {
 	if !a.Win().BottomMaxed() || a.Ed().CurrentDoc() != img {
 		t.Fatalf("该是底栏最大化着、当前标签是图片：%v %v", a.Win().BottomMaxed(), a.Ed().CurrentDoc())
 	}
-	if hasPrefixText(tt, "2000 × 1000 · ") {
-		t.Errorf("编辑区不画时状态栏不该写图片的倍数：%q", tt.Texts())
+	if tt.HasText("2000 × 1000") {
+		t.Errorf("编辑区不画时状态栏不该写图片的大小：%q", tt.Texts())
 	}
 	if viewOf(img).bm[0].full != nil {
 		t.Error("编辑区不画时不该为了状态栏解码图片")
@@ -238,8 +249,8 @@ func TestImageStatusBottomMaxed(t *testing.T) {
 	a.Exec("view.maximizeBottom")
 	tt.Frame()
 	tt.Frame()
-	if fit := viewOf(img).img.shown.Peek(); fit <= 0 || !tt.HasText("2000 × 1000 · "+zoomLabel(fit)) {
-		t.Errorf("还原后状态栏该有宽 × 高 · 倍数（%v）：%q", fit, tt.Texts())
+	if fit := viewOf(img).img.shown.Peek(); fit <= 0 || !tt.HasText("2000 × 1000") {
+		t.Errorf("还原后状态栏该有宽 × 高（%v）：%q", fit, tt.Texts())
 	}
 }
 

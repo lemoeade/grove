@@ -42,7 +42,8 @@ func TestBigImageKeepsSmall(t *testing.T) {
 	if want := min((p.W-2*imgPad)/3600, (p.H-2*imgPad)/2400); fit != want {
 		t.Errorf("适应的倍数 %v，按原图算应是 %v", fit, want)
 	}
-	mustText(t, tt, "3600 × 2400 · "+zoomLabel(fit))
+	mustText(t, tt, "3600 × 2400")
+	mustText(t, tt, zoomLabel(fit))
 
 	mustClick(t, tt, "100%")
 	if b.picture().src != wui.ImageSource(b.small) {

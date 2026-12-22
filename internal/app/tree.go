@@ -753,7 +753,7 @@ func (tr TreeMod) FollowCurrent() bool {
 	}
 	tr.st().follow.shown = shown
 	d := tr.a.Ed().CurrentDoc()
-	if d == nil || !d.IsFile() || d.Root == "" || d.Commit != "" ||
+	if d == nil || !d.InTree() || d.Root == "" || d.Commit != "" ||
 		!shown || tr.a.W.Shared.Settings.TreeNoFollow || tr.st().Edit != nil || tr.st().dragging {
 		return false
 	}
@@ -787,10 +787,10 @@ func (tr TreeMod) RevealCurrent() {
 	}
 }
 
-// CanRevealCurrent 是当前标签是仓库里的文件（"定位当前文件"能用）。
+// CanRevealCurrent 是当前标签是仓库里的文件或它没提交的改动（"定位当前文件"能用）。
 func (tr TreeMod) CanRevealCurrent() bool {
 	d := tr.a.Ed().CurrentDoc()
-	return d != nil && d.IsFile() && d.Root != "" && tr.a.RepoFor(d.Root) != nil
+	return d != nil && d.InTree() && d.Root != "" && tr.a.RepoFor(d.Root) != nil
 }
 
 // setTreeSel 是应用自己选中文件树的第 i 行（显示、新建、重命名之后；i 是 TreeRows 现在的行号），多选换成只选它。

@@ -219,7 +219,7 @@ func TestBranchDialogBackdrop(t *testing.T) {
 	}
 }
 
-// TestGoToHunk 看 Diff 标签条上的上 / 下一处改动：到头灰掉（点了不动），底栏"第 i / n 处改动"跟着光标；命令面板的也能用。
+// TestGoToHunk 看 Diff 标签条上的上 / 下一处改动：到头灰掉（点了不动），状态栏的"第 i / n 处改动"跟着光标，旁边是加了删了几行；命令面板的也能用。
 func TestGoToHunk(t *testing.T) {
 	r := testutil.NewRepo(t, "hunks")
 	var lines []string
@@ -251,6 +251,8 @@ func TestGoToHunk(t *testing.T) {
 		mustText(t, tt, want)
 	}
 	at(i18n.Tf("%d 处改动", 3)) // 光标在第一处之前
+	at("+3")
+	at("−3")
 	if app.CanGoToHunk(d, -1) || !app.CanGoToHunk(d, 1) {
 		t.Fatal("在第一处之前：上一处该灰、下一处该能点")
 	}

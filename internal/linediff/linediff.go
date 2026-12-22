@@ -119,8 +119,11 @@ type FoldInfo struct {
 	Up, Down bool
 }
 
+// FoldMin 是至少藏几行才折：折叠条自己占一行，为两三行打断一次不值。
+const FoldMin = 4
+
 // FoldRows 把长段没改的行折成一行 Fold：改动前后各留 context 行，开头、结尾那段只在挨着改动的一头留，open 里的段
-// （按那段没改的行在旧的一边的第一行算）照它展开。没有改动时不折；只多一行的也不折。infos 按 Fold 行的 Old
+// （按那段没改的行在旧的一边的第一行算）照它展开。没有改动时不折；藏的不到 FoldMin 行的也不折。infos 按 Fold 行的 Old
 // （折起来的第一行，唯一）记来历。一段都没折时返回的就是 rows 本身。
 func FoldRows(rows []Row, context int, open map[int]Reveal) (out []Row, infos map[int]FoldInfo) {
 	context = max(context, 0)
@@ -162,7 +165,7 @@ func stretch(rows []Row, i, context int, open map[int]Reveal) (e, lo, hi int) {
 	if e < len(rows) {
 		hi -= context + max(rv.Bottom, 0)
 	}
-	if hi-lo <= 1 || rv.All {
+	if hi-lo < FoldMin || rv.All {
 		return e, e, e
 	}
 	return e, lo, hi

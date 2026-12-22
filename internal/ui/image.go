@@ -52,6 +52,13 @@ func newCanvas(v *imgView, src ...func() picture) *imgCanvas {
 		cv.panes = append(cv.panes, p)
 	}
 	wui.Watch(cv.shown, func(z, _ float32) { v.shown.Set(z) })
+	wui.Watch(func() wui.Size {
+		if p := cv.main(); p != nil {
+			pic := p.src.Get()
+			return wui.Size{Width: pic.w, Height: pic.h}
+		}
+		return wui.Size{}
+	}, func(sz, _ wui.Size) { v.size.Set(sz) })
 	return cv
 }
 
@@ -70,12 +77,20 @@ func (cv *imgCanvas) watchDetail(i int, sharpen func(to detail)) {
 	})
 }
 
-// shown 是工具栏写的倍数：两块画布适应时可能不一样，写右边的。
-func (cv *imgCanvas) shown() float32 {
+// main 是工具栏和状态栏说的那块画布：有图的里面最右边的；都没有图是 nil。
+func (cv *imgCanvas) main() *imgPane {
 	for i := len(cv.panes) - 1; i >= 0; i-- {
 		if p := cv.panes[i]; p.src.Get().src != nil {
-			return p.zoom.Get()
+			return p
 		}
+	}
+	return nil
+}
+
+// shown 是工具栏写的倍数：两块画布适应时可能不一样，写右边的。
+func (cv *imgCanvas) shown() float32 {
+	if p := cv.main(); p != nil {
+		return p.zoom.Get()
 	}
 	return 0
 }
@@ -393,7 +408,13 @@ func svgPreview(actMD app.MDMod, actWin app.WinMod, d *docs.Doc, focused func() 
 			return i18n.Tf("预览画不出里面的%s，和浏览器里看到的不一样", svg.Get().missing)
 		}, nil)
 	})
-	wui.Show(func() bool { return svg.Get().img != nil }, func() {
+	drawn := func() bool { return svg.Get().img != nil }
+	wui.Watch(drawn, func(ok, _ bool) {
+		if !ok { // 画不出来了：状态栏不留上一张的大小
+			viewOf(d).img.size.Set(wui.Size{})
+		}
+	})
+	wui.Show(drawn, func() {
 		imageView(actMD, actWin, d, func() picture { return vector(svg.Get().img) }, nil, focused)
 	}, func() {
 		message(iconImage, i18n.T("SVG 画不出来"), app.KeyHint("view.markdownPreview", "改好源码（%s 回去）后这里跟着变", "改好源码后这里跟着变"))
@@ -445,7 +466,7 @@ func diffSideOf(d *docs.Doc, i int, room wui.Size) diffSide {
 		bad = i18n.Tf("图片解码失败：%s", bad)
 	}
 	pic := b.picture()
-	return diffSide{pic, s.Name, s.Err + bad, imgCaption(sideName(i), &s, pic)}
+	return diffSide{pic, s.Name, s.Err + bad, imgCaption(sideName(i), &s, pic, d.ImgDiff[0].Name != d.ImgDiff[1].Name)}
 }
 
 func sideName(i int) string {
@@ -456,7 +477,7 @@ func sideName(i int) string {
 }
 
 // imageDiff 是图片的 diff（工作区、暂存区、提交里的改动）：左边旧的、右边新的，一起缩放、各自滚动；
-// 每张下面一行“旧 · 名字 · 宽 × 高 · 大小”，没有的那边（新加、删掉的）写“没有”，解不出来的写为什么。
+// 每张下面一行“旧 · 宽 × 高 · 大小”（改过名的加上名字；没改名的，标签上已经写着），没有的那边（新加、删掉的）写“没有”，解不出来的写为什么。
 func imageDiff(actMD app.MDMod, d *docs.Doc) {
 	t := theme()
 	var sides [2]*wui.Memo[diffSide]
@@ -495,12 +516,15 @@ func imageDiff(actMD app.MDMod, d *docs.Doc) {
 	})
 }
 
-// imgCaption 是图片 diff 一边下面的那行（pic 是这边画的图）。
-func imgCaption(which string, s *docs.ImgSide, pic picture) string {
+// imgCaption 是图片 diff 一边下面的那行（pic 是这边画的图）；named 是写上这边的名字。
+func imgCaption(which string, s *docs.ImgSide, pic picture, named bool) string {
 	if s.Image == nil && s.Err == "" {
 		return which + " · " + i18n.T("没有")
 	}
-	out := which + " · " + s.Name
+	out := which
+	if named {
+		out += " · " + s.Name
+	}
 	if pic.src != nil {
 		out += fmt.Sprintf(" · %.0f × %.0f", pic.w, pic.h)
 	}

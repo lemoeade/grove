@@ -68,6 +68,12 @@ What changed in each version, newest first.
   - The code starts at the same place in every file up to 9,999 lines, and the minimap has no slider when the whole file is
     visible. The horizontal scrollbar shows only while the pointer is in the editor.
   - The suggestion list closes when you click somewhere else.
+- Diffs:
+  - The line under a diff is gone. Which change you are at, how many lines were added and deleted and what is compared are
+    in the status bar, which says "read-only" only when you can't edit the diff.
+  - A bar that hides unchanged lines says so once instead of on both sides, and runs of fewer than four lines aren't hidden.
+  - The file tree follows a diff of uncommitted changes like it follows a file, and "Reveal Current File" works there.
+  - A diff of two images has only the buttons that do something for images.
 - Find in a file (`⌘F`, `⌥⌘F`) works like Search in the sidebar:
   - Match case, whole word and regular expression are inside the box, and a replacement can use `$1`. A mistake in
     a regular expression is said next to the box.

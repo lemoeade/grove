@@ -293,7 +293,10 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   right edge, unsaved state and zoom (the rightmost) first. Under 760 pt (`statusCompact`) it leaves out the caret
   line's blame, indentation, line endings and encoding; under 520 pt (`statusTight`) also the language and blame
   items, writes the caret position as `line:col` (with the full text as its label), and the language server item keeps
-  only its spinner / error dot.
+  only its spinner / error dot. A tab says things about itself in the status bar, never in a footer of its own: a diff
+  (`docItems.diff`) has the change the caret is at, the added and deleted lines and the two sides compared there, and
+  "read-only" with the reason (`app.DiffLocked`) only when its new side can't be edited; a picture (images, SVG previews)
+  has its size, and the zoom is in the toolbar above it only.
 - Snippets (`internal/snippets`): built-in ones plus those in the state folder; Tab expands, Tab / ⇧Tab move between
   placeholders. `langclient.Mod.Snippets` never touches the disk on the main thread (completion asks on every keystroke, the
   Settings page on every beat): the first use has only the built-in ones while the folder is read in the background, and

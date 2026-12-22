@@ -43,7 +43,7 @@ func TestDiffEditUI(t *testing.T) {
 	ch, _ := r.ChangeOf("a.txt")
 	d := a.Ed().OpenDiff(r, ch, true)
 	wait("a.txt 的 diff 能改", func() bool { tt.Frame(); return uitest.DiffEditable(d) && edViewOf(d).diff != nil })
-	if n := len(a.Ed().AllDocs()); n != 2 || tt.HasText("只读 · ") {
+	if n := len(a.Ed().AllDocs()); n != 2 || tt.HasText("只读") {
 		t.Fatalf("该直接能改、不另开标签：%d 个标签，%q", n, tt.Texts())
 	}
 	g, f := edViewOf(d).diff, uitest.EditDoc(d)
@@ -227,7 +227,7 @@ func TestDiffEditStatus(t *testing.T) {
 	st, _ := r.ChangeOf("b.txt")
 	ds := a.Ed().OpenDiff(r, st, true)
 	wait("读 b.txt 的 diff", func() bool { tt.Frame(); return !uitest.Loading(ds) && edViewOf(ds).diff != nil })
-	if !tt.HasText("只读 · ") {
+	if !tt.HasText("只读") {
 		t.Errorf("已暂存的 Diff 状态栏该写只读：%q", tt.Texts())
 	}
 	ch, _ := r.ChangeOf("a.txt")

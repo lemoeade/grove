@@ -10,7 +10,7 @@ import (
 )
 
 // 新文件只有一边有内容：选着并排也画成一栏（统一），并排 / 统一的按钮灰着；有两边的照旧并排。
-// 底栏写"未暂存的改动"（git 的叫法在悬停提示里）。
+// 状态栏写"未暂存的改动"（git 的叫法在悬停提示里）。
 func TestOneSidedDiff(t *testing.T) {
 	repo := testutil.NewRepo(t, "onesided")
 	repo.Write("a.txt", "一\n")

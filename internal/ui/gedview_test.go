@@ -154,7 +154,7 @@ func TestGedDiff(t *testing.T) {
 	}
 }
 
-// ged 的 Diff 上：标签条的上 / 下一处、底栏的“第 i / n 处改动”按 ged 的改动走，跳到的那处右上角有“暂存这一块”，
+// ged 的 Diff 上：标签条的上 / 下一处、状态栏的“第 i / n 处改动”按 ged 的改动走，跳到的那处右上角有“暂存这一块”，
 // 点了只暂存那一块（临时仓库）。
 func TestGedHunks(t *testing.T) {
 	old, new := gedFiles()
@@ -180,7 +180,7 @@ func TestGedHunks(t *testing.T) {
 		t.Fatalf("跳两次下一处后该在第 2 处：%d %v", cur, inside)
 	}
 	if !tt.HasText(i18n.Tf("第 %d / %d 处改动", 2, n)) {
-		t.Errorf("底栏没写第 2 / %d 处", n)
+		t.Errorf("状态栏没写第 2 / %d 处", n)
 	}
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
 		tt.SetScale(2)
@@ -851,7 +851,7 @@ func TestGedFoldExpand(t *testing.T) {
 		o.WriteString("line " + strconv.Itoa(i) + "\n")
 	}
 	old := o.String()
-	new := strings.Replace(strings.Replace(old, "line 50\n", "line 50 改\n", 1), "line 100\n", "line 100 改\n", 1)
+	new := strings.Replace(strings.Replace(old, "line 50\n", "line 50 改\n", 1), "line 101\n", "line 101 改\n", 1)
 	k := openGed(t, "a.txt", old, new, false)
 	a, tt, g := k.a, k.tt, k.g
 	rowY := func(i int) float32 { return g.Bounds().Y + g.RowTop(i) + g.RowHeight()/2 - g.ScrollY }
@@ -879,9 +879,9 @@ func TestGedFoldExpand(t *testing.T) {
 	if rw := g.Rows()[0]; rw.Kind != ged.Fold || rw.N != 27 || g.Rows()[1].Old != 27 {
 		t.Fatalf("点往上露后：%+v %+v", rw, g.Rows()[1])
 	}
-	// 中间那段 54..96：两个箭头；悬停在往下露的上面截个图
+	// 中间那段 54..97：两个箭头；悬停在往下露的上面截个图
 	mid := foldAfter(54)
-	if rw := g.Rows()[mid]; rw.Old != 54 || rw.N != 43 {
+	if rw := g.Rows()[mid]; rw.Old != 54 || rw.N != 44 {
 		t.Fatalf("中间那段：%+v", rw)
 	}
 	xd, ok1 := g.FoldArrowX(mid, -1)
@@ -905,10 +905,10 @@ func TestGedFoldExpand(t *testing.T) {
 	}
 	tt.ClickAt(xd, rowY(mid))
 	tt.Frame()
-	if rw := g.Rows()[foldAfter(54)]; rw.Old != 74 || rw.N != 23 {
+	if rw := g.Rows()[foldAfter(54)]; rw.Old != 74 || rw.N != 24 {
 		t.Fatalf("点往下露后：%+v", rw)
 	}
-	// 右键折叠条：往上展开 20 行，剩 3 行 → 再点条中间整段展开
+	// 右键折叠条：往上展开 20 行，剩 4 行 → 再点条中间整段展开
 	mid = foldAfter(54)
 	g.ScrollY = max(0, g.RowTop(mid)-4*g.RowHeight())
 	g.Refresh()
@@ -916,7 +916,7 @@ func TestGedFoldExpand(t *testing.T) {
 	tt.RightClickAt(g.LineX(1)+40, rowY(mid))
 	tt.Frame()
 	items := shownMenu(t, tt)
-	for _, want := range []string{"展开这 23 行", "往下展开 20 行", "往上展开 20 行"} {
+	for _, want := range []string{"展开这 24 行", "往下展开 20 行", "往上展开 20 行"} {
 		if !slices.Contains(items, want) {
 			t.Errorf("折叠条的菜单里没有 %q：%q", want, items)
 		}
@@ -926,11 +926,11 @@ func TestGedFoldExpand(t *testing.T) {
 	}
 	tt.Frame()
 	mid = foldAfter(54)
-	if rw := g.Rows()[mid]; rw.Kind != ged.Fold || rw.Old != 74 || rw.N != 3 {
+	if rw := g.Rows()[mid]; rw.Kind != ged.Fold || rw.Old != 74 || rw.N != 4 {
 		t.Fatalf("菜单往上露后：%+v", rw)
 	}
 	if _, ok := g.FoldArrowX(mid, 1); ok {
-		t.Error("剩 3 行时不该画箭头")
+		t.Error("剩 4 行时不该画箭头")
 	}
 	tt.ClickAt(g.LineX(1)+40, rowY(mid))
 	tt.Frame()
@@ -1173,7 +1173,7 @@ func TestGedEditKeys(t *testing.T) {
 	if n := strings.Count(buf.String(), "z"); n != 1 {
 		t.Fatalf("↩ 该换一处：%q", buf.String())
 	}
-	mustClick(t, tt, "全部替换（⌥⌘↩）")
+	mustClick(t, tt, "全部替换")
 	tt.Frame()
 	if l := lines(); l[3] != "\tz := 2" || l[4] != "\treturn a + z" {
 		t.Fatalf("全部替换：%q", l[3:5])

@@ -367,9 +367,6 @@ func foldItems(m menu, g *ged.Diff, fold int) {
 	}
 	m.Separator()
 	m.Item(i18n.Tn("展开这 %d 行", n)).Do(more(0))
-	if n <= ged.FoldStep+1 {
-		return
-	}
 	up, down := g.Collapse().Dirs(fold)
 	if up {
 		m.Item(i18n.Tf("往下展开 %d 行", ged.FoldStep)).Do(more(-1))

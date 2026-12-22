@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,7 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/linediff"
 )
 
-// ExpandMore：点箭头露 FoldStep 行，剩的不比它多时整段展开；Dirs 跟着段走。
+// ExpandMore：点箭头露 FoldStep 行，露完剩的不够再折时整段展开；Dirs 跟着段走。
 func TestExpandMore(t *testing.T) {
 	var old []string
 	for i := range 100 {
@@ -32,7 +33,7 @@ func TestExpandMore(t *testing.T) {
 	if r := d.Rows()[0]; r.Kind != Fold || r.N != 17 {
 		t.Fatalf("再露 20 行后：%v", r)
 	}
-	d.Collapse().ExpandMore(0, 1) // 剩 17 行，不比 20 多：整段展开
+	d.Collapse().ExpandMore(0, 1) // 剩 17 行，不够再露 20 行：整段展开
 	if r := d.Rows()[0]; r.Kind != Same || r.Old != 0 {
 		t.Fatalf("剩的不多时该整段展开：%v", r)
 	}
@@ -45,6 +46,28 @@ func TestExpandMore(t *testing.T) {
 	}
 	if d.Collapse().ExpandMore(0, 0) {
 		t.Fatal("不是折叠的行不该展开")
+	}
+}
+
+// 有箭头（steps）的折叠，点箭头一定还剩一条折叠；没有箭头的点哪都是整段展开。
+func TestFoldSteps(t *testing.T) {
+	for _, hidden := range []int{linediff.FoldMin, FoldStep + linediff.FoldMin - 1, FoldStep + linediff.FoldMin} {
+		var old []string
+		for i := range hidden + Context {
+			old = append(old, strconv.Itoa(i))
+		}
+		old = append(old, "尾")
+		new := slices.Clone(old)
+		new[len(new)-1] = "改"
+		d := NewDiff()
+		d.Set(1, func() ([]string, []string) { return old, new }, nil)
+		if r := d.Rows()[0]; r.Kind != Fold || r.N != hidden {
+			t.Fatalf("藏 %d 行：开头是 %v", hidden, r)
+		}
+		d.Collapse().ExpandMore(0, 1)
+		if left := d.Rows()[0].Kind == Fold; left != steps(hidden) {
+			t.Errorf("藏 %d 行，点一下箭头后还折着 = %v，steps = %v", hidden, left, steps(hidden))
+		}
 	}
 }
 

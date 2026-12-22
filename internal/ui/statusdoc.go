@@ -19,15 +19,21 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 这个文件是状态栏右边关于当前标签的几项（docStatus，statusbar.go 摆进去）：光标位置、语言、缩进、换行、编码、
+// 这个文件是状态栏右边关于当前标签的几项（docStatus，statusbar.go 摆进去）：光标位置、语言、缩进、换行、编码（diff 是第几处改动、
+// 加了删了几行、比的是哪两边）、
 // 状态，和点语言 / 缩进 / 换行 / 编码弹的菜单（编码那几项也给只读打开时的编码条 encodingBar 用）。
 
 // docItems 是状态栏右边关于当前标签的几项写的字；空着的那项不出。
 type docItems struct {
 	chord      string // 编辑器按了和弦的第一个键，在等第二个
-	image      string // 宽 × 高 · 倍数
+	image      string // 宽 × 高
 	hex        string // 十六进制：光标那个字节的偏移
 	pos, label string // 光标位置；挤的时候写成 行:列，label 还是整句
+	hunk       string // diff：第几处改动；挤的时候写成 i / n，hunkLabel 还是整句
+	hunkLabel  string
+	added      string // diff：+12、−3，是 0 的一边空着
+	deleted    string
+	sides      compared // diff 比的是哪两边
 	lang       string
 	indent     string
 	eol        string
@@ -50,7 +56,7 @@ type docState struct {
 
 // docItemsOf 读出标签 d 在状态栏上的几项。窄时按 fit 先省掉次要的（缩进、换行、编码，再是语言、blame），
 // 最右边的状态一直在。
-func docItemsOf(indentLabel func(d *docs.Doc) string, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc, fit statusFit) (it docItems) {
+func docItemsOf(indentLabel func(d *docs.Doc) string, repoOf func(d *docs.Doc) *app.Repo, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc, fit statusFit) (it docItems) {
 	if d == nil {
 		return it
 	}
@@ -61,7 +67,9 @@ func docItemsOf(indentLabel func(d *docs.Doc) string, termTabOf func(d *docs.Doc
 	if d.Hex && d.Buf != nil { // 十六进制没有语言、缩进、换行、编码
 		off := docs.HexOffset(d.CaretPos())
 		it.hex = i18n.Tf("偏移 0x%X（%s）", off, docs.Grouped(off))
-	} else if !d.IsChangeDiff() && d.Buf != nil {
+	} else if d.IsDiffView() {
+		it.diff(repoOf, d, fit)
+	} else if d.Buf != nil && !svgShown(d) { // 画着图：没有光标、缩进这些
 		it.text(indentLabel, d, fit)
 	}
 	if b := app.BlameOf(d); fit != statusTight && b.Show && b.Blame != nil {
@@ -77,6 +85,32 @@ func docItemsOf(indentLabel func(d *docs.Doc) string, termTabOf func(d *docs.Doc
 	it.extra = termStatus(termTabOf, d)
 	it.state = docStateOf(d)
 	return it
+}
+
+// diff 是 Diff、比较、替换和重构预览的那几项：第几处改动（还没走到第一处时是一共几处）、加了删了几行、比的是哪两边。
+func (it *docItems) diff(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, fit statusFit) {
+	if cur, n, _ := app.HunkPos(d); n > 0 {
+		it.hunkLabel = i18n.Tn("%d 处改动", n)
+		if cur >= 0 {
+			it.hunkLabel = i18n.Tf("第 %d / %d 处改动", cur+1, n)
+		}
+		it.hunk = it.hunkLabel
+		if fit == statusTight {
+			it.hunk = fmt.Sprintf("%d / %d", cur+1, n)
+		}
+	}
+	if d.DiffModel != nil {
+		added, deleted := d.DiffModel.Stats()
+		if added > 0 {
+			it.added = fmt.Sprintf("+%d", added)
+		}
+		if deleted > 0 {
+			it.deleted = fmt.Sprintf("−%d", deleted)
+		}
+	}
+	if fit != statusTight { // 标签名后面也写着
+		it.sides = comparedOf(repoOf, d)
+	}
 }
 
 // text 是有文字的标签的那几项：光标位置、语言、缩进、换行、编码。
@@ -110,12 +144,12 @@ func (it *docItems) text(indentLabel func(d *docs.Doc) string, d *docs.Doc, fit 
 	}
 }
 
-// docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码、状态。
+// docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码（diff 是第几处改动、统计、比的是哪两边）、状态。
 // 几个菜单点开时才看当前是哪个标签。
 func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, fit *wui.Memo[statusFit]) {
 	cur := actEd.CurrentDoc
 	it := read(func() docItems {
-		return docItemsOf(actMD.IndentLabel, actTerm.TermTabOf, cur(), fit.Get())
+		return docItemsOf(actMD.IndentLabel, actEd.RepoOf, actTerm.TermTabOf, cur(), fit.Get())
 	})
 	t := theme()
 	muted, strong := style.TextColor(t.TextMuted), style.Of(style.FontWeight(600), style.TextColor(t.Text))
@@ -137,6 +171,20 @@ func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app
 	item(func(it docItems) string { return it.hex }, muted, nil)
 	item(func(it docItems) string { return it.pos }, muted, func(x wui.Element) {
 		x.Label(func() string { return it.Get().label })
+	})
+	item(func(it docItems) string { return it.hunk }, muted, func(x wui.Element) {
+		x.Label(func() string { return it.Get().hunkLabel })
+	})
+	added, deleted := func(it docItems) string { return it.added }, func(it docItems) string { return it.deleted }
+	wui.Show(func() bool { return added(it.Get())+deleted(it.Get()) != "" }, func() {
+		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			count := style.Of(style.Font(mono()), style.FontWeight(600))
+			item(added, style.Of(count, style.TextColor(t.Success)), nil)
+			item(deleted, style.Of(count, style.TextColor(t.Danger)), nil)
+		})
+	})
+	item(func(it docItems) string { return it.sides.label }, muted, func(x wui.Element) {
+		x.Tooltip(func() string { return it.Get().sides.tip })
 	})
 	lang := func(it docItems) string { return it.lang }
 	item(lang, muted, func(x wui.Element) {
@@ -192,19 +240,17 @@ func onlyIf(ok bool, s string) string {
 	return ""
 }
 
-// imageStatus 是图片的宽 × 高 · 倍数：只看画布画着的（imagePane 记下 Shown）。底栏最大化时编辑区不画，没画过的图片
-// 这里既没有倍数（写出来是“0%”），也不该为了状态栏在主线程上解码。
+// imageStatus 是图片、SVG 预览的宽 × 高（倍数在图片上面的工具栏里）：只看画布画着的（imgView.size）。底栏最大化时编辑区不画，
+// 没画过的图片也不该为了状态栏在主线程上解码。
 func imageStatus(d *docs.Doc) string {
-	if d.Image == nil {
-		return ""
-	}
-	v := viewOf(d)
-	z := v.img.shown.Get()
-	if b := &v.bm[0]; b.of == d.Image && b.w > 0 && z > 0 {
-		return fmt.Sprintf("%d × %d · %s", b.w, b.h, zoomLabel(z))
+	if sz := viewOf(d).img.size.Get(); sz.Width > 0 && (d.Image != nil || svgShown(d)) {
+		return fmt.Sprintf("%.0f × %.0f", sz.Width, sz.Height)
 	}
 	return ""
 }
+
+// svgShown 是这个标签显示着 SVG 的预览（不是源码）。
+func svgShown(d *docs.Doc) bool { return d.Buf != nil && d.Preview && docs.IsSVG(d.Name()) }
 
 // termStatus 是编辑器区终端标签多出来的一项：退出码，或程序报的标题。
 func termStatus(termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc) string {

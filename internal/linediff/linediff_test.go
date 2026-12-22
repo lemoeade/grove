@@ -285,11 +285,33 @@ func TestFoldReveal(t *testing.T) {
 			t.Errorf("往下露 20 行后：%v", r)
 		}
 	}
-	// 再从下面往上露 20 行：剩的不到两行，整段展开
+	// 再从下面往上露 20 行：剩的不够再折，整段展开
 	out, _ = FoldRows(rows, 3, map[int]Reveal{31: {Top: 20, Bottom: 20}})
 	for _, r := range out {
 		if r.Kind == Fold && r.Old >= 31 && r.Old < 71 {
 			t.Errorf("两头都露了还折着：%v", r)
+		}
+	}
+}
+
+// 藏的不到 FoldMin 行的不折：折叠条自己占一行，为两三行打断一次不值。
+func TestFoldMin(t *testing.T) {
+	for _, c := range []struct{ same, folds int }{{2*3 + FoldMin - 1, 0}, {2*3 + FoldMin, 1}} {
+		old := []string{"头"}
+		for i := range c.same {
+			old = append(old, strconv.Itoa(i))
+		}
+		old = append(old, "尾")
+		new := slices.Clone(old)
+		new[0], new[len(new)-1] = "改了头", "改了尾"
+		n := 0
+		for _, r := range folded(Align(old, new), 3) {
+			if r.Kind == Fold {
+				n++
+			}
+		}
+		if n != c.folds {
+			t.Errorf("两处改动之间 %d 行没改（各留 3 行）：折了 %d 段，应 %d", c.same, n, c.folds)
 		}
 	}
 }

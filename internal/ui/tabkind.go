@@ -49,7 +49,7 @@ func (m *area) contentOf(d *docs.Doc) contentKey {
 	return k
 }
 
-// compared 说明 diff 比较的是哪两边：底栏写的字和悬停提示。
+// compared 说明 diff 比较的是哪两边：状态栏写的字和悬停提示。
 type compared struct{ label, tip string }
 
 func comparedOf(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) compared {
@@ -112,14 +112,9 @@ func docStateOf(d *docs.Doc) docState {
 	case docs.SearchDoc:
 		return docState{text: i18n.T("只读 · 搜索结果")}
 	case docs.ReplacePreview:
-		return docState{text: i18n.T("只读 · 替换预览，没有写盘")}
+		return docState{text: i18n.T("只读 · 没有写盘")}
 	case docs.RefactorPreview:
-		return docState{text: i18n.T("只读 · 重构预览，按“应用改动”之前什么都没改")}
-	case docs.Compare:
-		if d.Snapshot != 0 {
-			return docState{text: i18n.T("只读 · 本地历史")}
-		}
-		return docState{text: i18n.T("只读 · 比较")}
+		return docState{text: i18n.T("只读 · 按“应用改动”之前什么都没改")}
 	case docs.MDPreview:
 		return docState{text: app.KeyHint("view.markdownSidePreview", "跟着源文件 · %s 关掉", "跟着源文件")}
 	case docs.Term:
@@ -135,12 +130,8 @@ func docStateOf(d *docs.Doc) docState {
 	switch {
 	case app.DiffDirty(d):
 		return unsaved
-	case d.IsChangeDiff() && app.DiffEditable(d):
-		return docState{text: d.Change.Kind.String()}
-	case d.IsChangeDiff() && d.Change.Work != "": // 审查工作树：有没提交的改动
-		return docState{text: i18n.Tf("只读 · 工作树 %s", d.Rev())}
-	case d.IsChangeDiff():
-		return docState{text: i18n.Tf("只读 · %s", d.Change.Kind.String())}
+	case d.DiffModel != nil && !app.DiffEditable(d): // 比的是哪两边，旁边那项（comparedOf）说了
+		return docState{text: i18n.T("只读"), tip: app.DiffLocked(d)}
 	case d.Locked: // 跳到仓库外的定义：硬性只读
 		return docState{text: i18n.T("只读 · 不在工作区的仓库里"), tip: i18n.T("跳到定义时打开的仓库外的文件；只能看、接着跳，不能改")}
 	case d.Modified():
@@ -159,6 +150,18 @@ type barKey struct {
 	dirty         bool // 有没保存的改动
 	changed       bool // 文件有没提交的改动
 	deleted       bool // Diff 里删掉的文件：没东西可开
+	lines         bool // diff 是一行行的：有上 / 下一处改动、并排 / 统一（图片、子模块、出错的没有）
+}
+
+// canOpen 是一行行的 diff 后面还有“在编辑器中打开”（openTools），中间要一道竖线。
+func (k barKey) canOpen() bool {
+	switch k.kind {
+	case docs.Diff:
+		return k.r != nil && !k.deleted
+	case docs.ReplacePreview:
+		return k.r != nil
+	}
+	return k.kind == docs.Compare
 }
 
 func (m *area) barOf(d *docs.Doc) barKey {
@@ -168,30 +171,24 @@ func (m *area) barOf(d *docs.Doc) barKey {
 	r := m.ed.RepoOf(d)
 	return barKey{d: d, kind: d.Kind, r: r, canPreview: d.CanPreview(), preview: d.Preview, side: m.ed.SidePreviewOf(d) != nil,
 		dirty: d.Modified() || app.DiffDirty(d), changed: d.IsFile() && r != nil && app.ChangedIn(r, d.Rel) != 0,
-		deleted: d.Change.Code == 'D'}
+		deleted: d.Change.Code == 'D', lines: d.DiffModel != nil || d.IsDiffView() && d.Loading && !docs.IsImage(d.Name())}
 }
 
 // barTools 是标签条右端当前标签的动作：预览、保存、这种标签自己的（终端的分屏、Diff 的 diffTools），最后是看 diff、在编辑器打开。
 // 点别的组的这些按钮先把键盘换到那组，打开的东西也落在那组。
 func (m *area) barTools(g *app.Group, k barKey) {
-	d, r := k.d, k.r
+	d := k.d
 	in := func(fn func()) func() { return func() { m.ed.FocusGroup(g); fn() } }
 	m.previewTools(k, in)
 	if k.dirty {
 		iconButton(iconSave, app.Tip(i18n.T("保存（写回磁盘）"), "file.save"), func() { m.ed.Save(d) })
 	}
-	switch k.kind {
-	case docs.Term:
+	if k.kind == docs.Term {
 		paneTools(m.term, func() (*app.Repo, *app.TermTab) { return m.term.TermTabOf(d) }, func() bool { return false })
 		iconButton(iconBottombar, i18n.T("挪回底栏"), func() { m.term.MoveTermToBottom(d) })
-	case docs.Diff:
-		m.diffTools(d, in, r != nil && !k.deleted)
-	case docs.ReplacePreview:
-		m.diffTools(d, in, r != nil)
-	case docs.RefactorPreview:
-		m.diffTools(d, in, false)
-	case docs.Compare:
-		m.diffTools(d, in, true)
+	}
+	if k.lines {
+		m.diffTools(d, in, k.canOpen())
 	}
 	m.openTools(k, in)
 }

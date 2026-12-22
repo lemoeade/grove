@@ -51,7 +51,7 @@ func (cl *Collapse) fold(i int) (r Row, ok bool) {
 func (cl *Collapse) Expand(i int) bool { return cl.ExpandMore(i, 0) }
 
 // ExpandMore 展开 rows[i] 那段折叠：dir 0 整段，-1 接着上面那处改动往下露 FoldStep 行，1 接着下面那处改动往上露；
-// 剩的不比 FoldStep 多时整段展开。不是折叠时返回 false。
+// 露完剩的不够再折时整段展开。不是折叠时返回 false。
 func (cl *Collapse) ExpandMore(i, dir int) bool {
 	r, ok := cl.fold(i)
 	if !ok {
@@ -63,7 +63,7 @@ func (cl *Collapse) ExpandMore(i, dir int) bool {
 	}
 	rv := cl.open[f.Key]
 	switch {
-	case dir == 0 || r.N <= FoldStep+1:
+	case dir == 0 || !steps(r.N):
 		rv.All = true
 	case dir < 0:
 		rv.Top += FoldStep
@@ -78,10 +78,14 @@ func (cl *Collapse) ExpandMore(i, dir int) bool {
 	return true
 }
 
-// Dirs 是 rows[i] 那段折叠能往哪露：up 是上面挨着改动（能接着它往下露），down 是下面挨着改动。不是折叠时都是 false。
+// steps 是藏着 n 行的折叠能一次露 FoldStep 行：露完剩下的还够折（linediff.FoldMin）。
+func steps(n int) bool { return n >= FoldStep+linediff.FoldMin }
+
+// Dirs 是 rows[i] 那段折叠能往哪一步步露：up 是上面挨着改动（能接着它往下露），down 是下面挨着改动。不是折叠、藏的不够一步步露
+// （steps，点哪都是整段展开）时都是 false。折叠条上的箭头和右键菜单都看它。
 func (cl *Collapse) Dirs(i int) (up, down bool) {
 	r, ok := cl.fold(i)
-	if !ok {
+	if !ok || !steps(r.N) {
 		return false, false
 	}
 	f := cl.folds[r.Old]

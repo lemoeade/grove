@@ -413,7 +413,7 @@ func hatch(p *wui.Painter, r wui.Rect, cy float32, c style.Color) {
 	})
 }
 
-// paintFold 画折叠条。z 是指针在哪：2 不在这条上，0 在条上（点了整段展开），-1 / 1 在那个箭头上。
+// paintFold 画折叠条：一整条，字只写一次（并排时在左边那格），箭头两边的行号旁都有。z 是指针在哪：2 不在这条上，0 在条上（点了整段展开），-1 / 1 在那个箭头上。
 func (d *diffLayer) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i int, y float32, z int) {
 	bg := s.FoldBack
 	if z == 0 {
@@ -456,6 +456,9 @@ func (d *diffLayer) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i in
 				}
 				paintFoldArrow(p, ax+a.w/2, y+g.lh/2, a.dir, s.FoldText)
 			}
+			if side == 1 && !d.unified { // 字在左边写过了
+				return
+			}
 			x := x0 + g.textX
 			write := func(t string, f wui.Font, c style.Color) {
 				gs := wui.Shape(t, f)
@@ -474,9 +477,7 @@ func (d *diffLayer) paintFold(p *wui.Painter, r wui.Rect, g geom, s *Style, i in
 				write(mark, bold, s.FoldText)
 				x += 6
 			}
-			code := s.Font
-			code.Size -= 0.5
-			write(scope, code, sc)
+			write(scope, f, sc)
 		})
 	}
 }
@@ -488,12 +489,9 @@ type foldArrow struct {
 	x, w float32
 }
 
-// foldArrows 是 rows[i] 那条折叠上画哪几个箭头：剩的不比 FoldStep 多时一个也不画（点哪都是整段展开）。
+// foldArrows 是 rows[i] 那条折叠上画哪几个箭头（Collapse.Dirs 能往哪露）。
 // 两个都有时往下露的在左、往上露的在右，只有一个时靠右（挨着正文）。
 func (d *diffLayer) foldArrows(i int, g geom) []foldArrow {
-	if d.FoldSize(i) <= FoldStep+1 {
-		return nil
-	}
 	const aw = 18
 	right := g.textX - 6
 	last := foldArrow{x: max(2, right-aw), w: aw}

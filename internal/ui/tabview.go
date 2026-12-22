@@ -92,11 +92,12 @@ func (v *tabView) trim(d *docs.Doc) {
 // （1 = 100%）；shown 是画布上现在画的倍数（适应时也有），状态栏写它；scroll 是两块画布（图片 diff 有左右两块）各自滚到哪。
 type imgView struct {
 	zoom, shown *wui.Signal[float32]
+	size        *wui.Signal[wui.Size] // 画着的那张多大（两张时是右边的）；没画过、画不出来是 0
 	scroll      [2]*wui.ScrollState
 }
 
 func newImgView() imgView {
-	return imgView{wui.NewSignal[float32](0), wui.NewSignal[float32](0), [2]*wui.ScrollState{wui.NewScrollState(), wui.NewScrollState()}}
+	return imgView{wui.NewSignal[float32](0), wui.NewSignal[float32](0), wui.NewSignal(wui.Size{}), [2]*wui.ScrollState{wui.NewScrollState(), wui.NewScrollState()}}
 }
 
 // svgCache 是 SVG 预览按哪份源码解析的结果（PreviewSource 缓冲区没变时给的是同一个字符串）。
