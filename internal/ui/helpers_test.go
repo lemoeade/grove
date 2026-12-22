@@ -141,7 +141,7 @@ func setBar(t *testing.T, dir string, bar bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.Settings.Shell, st.BottomBar = "/bin/sh", bar
+	st.Settings.Shell, st.RightBar, st.BottomBar = "/bin/sh", true, bar
 	for _, s := range st.Sessions { // 会话也记布局，打开时用会话的
 		if s.Panels != nil {
 			s.Panels.BottomBar = bar

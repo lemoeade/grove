@@ -79,7 +79,7 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		wui.Show(func() bool { return h.Get().linked }, func() { linkedTag(r, nil) })
 		wui.DynamicOn(func() git.Ongoing { return h.Get().ongoing }, func(op git.Ongoing) {
 			if op != git.NoOp {
-				waitBlock(op.Badge()).Tooltip(i18n.Tf("正在%s：看下面的横幅", op.String()))
+				alertBlock(op.Badge()).Tooltip(i18n.Tf("正在%s：看下面的横幅", op.String()))
 			}
 		})
 		headCount(iconArchive, "%s 条贮藏", func() int { return h.Get().stashes })
@@ -155,7 +155,7 @@ func headStatus(r *app.Repo, open func() bool) {
 			wui.Text(i18n.T("不是 Git 仓库")).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true))
 		case st.n > 0:
 			if st.conflicts > 0 {
-				waitBlock(i18n.Tn("%d 个冲突", st.conflicts)).Tooltip(st.sum)
+				alertBlock(i18n.Tn("%d 个冲突", st.conflicts)).Tooltip(st.sum)
 			}
 			pill(strconv.Itoa(st.n), t.TextMuted, nil).Tooltip(st.sum).Label(st.sum)
 		}
@@ -216,9 +216,9 @@ func (p *gitPanel) ongoingRow(r *app.Repo) {
 	t := theme()
 	const indent = iconRow + 6
 	sub := s.Of(s.FontSize(noteFont), s.TextColor(t.TextMuted))
-	wui.Column().Style(barLook(barWait, false), s.PaddingY(6), s.Gap(4), s.Align(s.Stretch), s.BorderWidth(1, 0, 1, 0)).Children(func() {
+	wui.Column().Style(barLook(barAlert, false), s.PaddingY(6), s.Gap(4), s.Align(s.Stretch), s.BorderWidth(1, 0, 1, 0)).Children(func() {
 		wui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barWait.ink(t)))
+			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barAlert.ink(t)))
 			wui.Text(read(func() string { return app.OngoingTitle(r) })).Style(s.FontSize(sideFont()), s.FontWeight(600), oneLine(), s.Grow(1))
 		})
 		wui.Row().Style(s.Gap(6), s.Wrap(true), s.Padding(0, 0, 0, indent)).Children(func() {

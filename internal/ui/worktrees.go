@@ -18,7 +18,7 @@ import (
 // 右键是锁定 / 移除 / 清理之类。
 
 // worktreesHeader 是工作树组头（高 26）：箭头、"工作树"、个数，和已暂存 / 改动两组一样；收起时右边写组里
-// 最需要你的那一档（等你 / 待审查 / 可合并 / 运行中，没有就不写），右边是新建和更多。
+// 最靠前的那一档（运行中 / 待审查 / 可合并，没有就不写），右边是新建和更多。
 func (p *gitPanel) worktreesHeader(el wui.Element, r *app.Repo) {
 	open := func() bool { return p.git.WtShown(r) }
 	foldHeader(el, i18n.T("工作树"), func() int { return len(r.Wt.List) }, open, func() { p.git.ToggleWorktrees(r) }, func() {
@@ -99,15 +99,9 @@ func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {
 		return a
 	})).Tooltip(func() string { return wtTip(w, st.Get()) }).Children(func() {
 		wui.DynamicOn(st.Get, wtMarkBox)
-		wui.Text(wtTitle(w)).Style(s.FontSize(sideFont()), oneLine(), s.Shrink(1), s.Dynamic(func() s.Attr {
-			if st.Get() == app.WtWaiting {
-				return s.FontWeight(600)
-			}
-			return s.Attr{}
-		}))
+		wui.Text(wtTitle(w)).Style(s.FontSize(sideFont()), oneLine(), s.Shrink(1))
 		p.wtBadges(w, on)
 		wui.Spacer()
-		wui.Show(func() bool { return st.Get() == app.WtWaiting }, func() { wtWord(app.WtWaiting, on) })
 		acts := read(func() wtActs { return wtActsOf(p.git.WtAgent(r, w), w, st.Get()) })
 		wui.Show(func() bool { return hot() && acts.Get() != wtActs{} }, func() {
 			p.wtButtons(r, w, acts)
@@ -138,14 +132,10 @@ func (p *gitPanel) wtBadges(w app.Worktree, on func() bool) {
 // wtTrail 是工作树一行右边的小数字：text 是灰字，badge 是徽标（改动数，出错是"!"），都空是没有。
 type wtTrail struct{ text, badge, tip string }
 
-// wtTrailing 是工作树一行右边灰色的小数字：等你 / 运行中是多久，可合并是 ↑N，有改动是改动数徽标，没有 agent 是 ↑N ↓M。
+// wtTrailing 是工作树一行右边灰色的小数字：运行中是多久，可合并是 ↑N，有改动是改动数徽标，没有 agent 是 ↑N ↓M。
 func (p *gitPanel) wtTrailing(r *app.Repo, w app.Worktree, st *wui.Memo[app.WtState], on func() bool) {
 	t := theme()
-	remake(st.Get, func(st app.WtState) {
-		if st != app.WtWaiting { // 等你的那块一直在，按钮出来时也在（worktreeRow）
-			wtWord(st, on)
-		}
-	})
+	remake(st.Get, func(st app.WtState) { wtWord(st, on) })
 	remake(func() wtTrail { return p.wtTrailOf(r, w, st.Get()) }, func(v wtTrail) {
 		switch {
 		case v.badge == "!":
@@ -164,14 +154,12 @@ func (p *gitPanel) wtTrailOf(r *app.Repo, w app.Worktree, st app.WtState) wtTrai
 	case w.Bare:
 	case info != nil && info.Err != nil:
 		return wtTrail{badge: "!", tip: info.Err.Error()}
-	case info == nil && r.Wt.Loading && st != app.WtWaiting && st != app.WtRunning:
+	case info == nil && r.Wt.Loading && st != app.WtRunning:
 		return wtTrail{text: "…"}
 	}
 	switch st {
-	case app.WtWaiting:
-		return wtTrail{text: sinceDur(p.git.Now, p.git.WtAgent(r, w).Since()), tip: i18n.T("等了多久")}
 	case app.WtRunning:
-		return wtTrail{text: sinceDur(p.git.Now, p.git.WtAgent(r, w).Since()), tip: i18n.T("跑了多久")}
+		return wtTrail{text: sinceDur(p.git.Now, p.git.WtAgent(r, w).RunSince), tip: i18n.T("跑了多久")}
 	case app.WtMergeable:
 		return wtTrail{text: "↑" + strconv.Itoa(info.Ahead), tip: i18n.T("比主分支领先的提交数")}
 	case app.WtDirty, app.WtReview:

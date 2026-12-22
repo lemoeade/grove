@@ -18,12 +18,12 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 琥珀色只说“等你”：它的几个颜色只在 tones.go、横条的 barWait 和“需要你”条里拿得到，别处要画就用 waitBlock；
+// 琥珀色只说停住了要处理的：它的几个颜色只在 tones.go 和横条的 barAlert 里拿得到，别处要画就用 alertBlock；
 // 主题的 Warning（也是黄的）谁也不用，编辑器自己的诊断颜色（ct，ged.Theme）除外。
-func TestAmberOnlyWaits(t *testing.T) {
+func TestAmberOnlyAlerts(t *testing.T) {
 	may := map[string][]string{
-		"waitFill": {"tones.go"}, "waitInk": {"tones.go"},
-		"waitTint": {"tones.go", "bars.go", "wtrows.go"},
+		"alertFill": {"tones.go"}, "alertInk": {"tones.go"},
+		"alertTint": {"tones.go", "bars.go"},
 	}
 	blocks := 0
 	fset := token.NewFileSet()
@@ -36,15 +36,15 @@ func TestAmberOnlyWaits(t *testing.T) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch n := n.(type) {
 			case *ast.Ident:
-				if n.Name == "waitBlock" {
+				if n.Name == "alertBlock" {
 					blocks++
 				}
 				if files, ok := may[n.Name]; ok && !slices.Contains(files, name) {
-					t.Errorf("%s：%s 只给“等你”用，这里用 waitBlock 或 barWait", fset.Position(n.Pos()), n.Name)
+					t.Errorf("%s：%s 只给要处理的用，这里用 alertBlock 或 barAlert", fset.Position(n.Pos()), n.Name)
 				}
 			case *ast.SelectorExpr:
 				if x, ok := n.X.(*ast.Ident); n.Sel.Name == "Warning" && !(ok && x.Name == "ct") {
-					t.Errorf("%s：别用主题的 Warning（黄的）。在等人是 waitBlock，出错是 Danger，说明是灰的（tones.go）", fset.Position(n.Pos()))
+					t.Errorf("%s：别用主题的 Warning（黄的）。要处理是 alertBlock，出错是 Danger，说明是灰的（tones.go）", fset.Position(n.Pos()))
 				}
 			case *ast.BasicLit:
 				if v := strings.ToUpper(n.Value); name != "tones.go" && (strings.Contains(v, "#E8950C") || strings.Contains(v, "#F2A93B")) {
@@ -54,8 +54,8 @@ func TestAmberOnlyWaits(t *testing.T) {
 			return true
 		})
 	}
-	if blocks < 5 {
-		t.Errorf("只扫到 %d 处 waitBlock，扫漏了？", blocks)
+	if blocks < 4 {
+		t.Errorf("只扫到 %d 处 alertBlock，扫漏了？", blocks)
 	}
 }
 
@@ -85,7 +85,7 @@ func TestToneContrast(t *testing.T) {
 				}
 			}
 			for name, r := range map[string]float64{
-				"等你的实心块": contrast(waitInk, waitFill(th)), "等你的横条": contrast(th.Text, waitTint(th)), "危险按钮": contrast(white, dangerFill(th)),
+				"要处理的实心块": contrast(alertInk, alertFill(th)), "要处理的横条": contrast(th.Text, alertTint(th)), "危险按钮": contrast(white, dangerFill(th)),
 				"占位的": contrast(placeholderInk(th), style.Hex(map[bool]string{false: "#ffffff", true: "#1b1c1e"}[th.Dark])),
 			} {
 				if r < 4.5 {

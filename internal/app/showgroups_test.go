@@ -14,7 +14,7 @@ func hasRow(rows []ChangeRow, r *Repo, k RowKind) bool {
 	return slices.ContainsFunc(rows, func(cr ChangeRow) bool { return cr.Repo == r && cr.Kind == k })
 }
 
-// 设置里的"在 Git 栏显示工作树 / 贮藏"默认都关：没有工作树组、贮藏组、"需要你"条，干净但有工作树的仓库不自动展开，
+// 设置里的"在 Git 栏显示工作树 / 贮藏"默认都关：没有工作树组、贮藏组，干净但有工作树的仓库不自动展开，
 // 也不算各工作树的状态、不盯目录；打开后都回来（会话里的 WtOpen 照旧恢复），再关掉停掉监听。全在临时仓库上。
 func TestGitBarGroupsSetting(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
@@ -48,18 +48,12 @@ func TestGitBarGroupsSetting(t *testing.T) {
 		t.Errorf("关着时只该有段头：%+v", rows)
 	case a.Git().WtShown(r) || wtTracked(r, &a.W.Shared.Settings) || r.Wt.Watched() != 0 || r.Wt.Info != nil || r.Wt.Loading:
 		t.Errorf("关着时不该算、不该盯：shown=%v tracked=%v watch=%v info=%v", a.Git().WtShown(r), wtTracked(r, &a.W.Shared.Settings), r.Wt.WatchedPaths(), r.Wt.Info)
-	case a.Git().NeedsYou() != nil:
-		t.Errorf("关着时不该有\"需要你\"：%+v", a.Git().NeedsYou())
 	}
 	PanelOf(r).Fold = FoldOpen
 	if rows := a.Git().GitRows(); hasRow(rows, r, RowWorktrees) || hasRow(rows, r, RowStashes) {
 		t.Errorf("展开了也不该有工作树组、贮藏组：%+v", rows)
 	}
 	PanelOf(r).Fold = FoldAuto
-	a.Git().GoToWorktree(r, r.Wt.List[0])
-	if a.Ws.Git.WtExp != nil || PanelOf(r).Fold != FoldAuto || a.Ws.Git.Sel != -1 {
-		t.Errorf("关着时 GoToWorktree 不该留下状态：exp=%v fold=%v sel=%d", a.Ws.Git.WtExp, PanelOf(r).Fold, a.Ws.Git.Sel)
-	}
 
 	showGroups(a)
 	wait("打开后算状态、盯目录", func() bool { return r.Wt.Info != nil && !r.Wt.Loading && r.Wt.Watching() == 1 })
@@ -68,12 +62,13 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	if !a.Git().GitOpen(r) || !hasRow(rows, r, RowWorktrees) || !hasRow(rows, r, RowWorktree) || !hasRow(rows, r, RowStashes) {
 		t.Fatalf("打开后工作树组（按 WtOpen 展开着）、贮藏组都该回来：open=%v %+v", a.Git().GitOpen(r), rows)
 	}
-	if ns := a.Git().NeedsYou(); len(ns) != 1 || ns[0].Wt.Path != wtAt(t, r, feat).Path {
-		t.Errorf("打开后领先的工作树该在\"需要你\"里：%+v", ns)
+	if s := a.Git().WtState(r, wtAt(t, r, feat)); s != WtMergeable {
+		t.Errorf("打开后领先的工作树该是可合并：%v", s)
 	}
-	a.Git().GoToWorktree(r, wtAt(t, r, feat))
+	a.Git().ExpandWorktree(r, wtAt(t, r, feat))
+	a.Ws.Git.Sel = slices.IndexFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktree && !cr.Wt.Main })
 	if !a.Git().WtExpanded(r, wtAt(t, r, feat)) || a.Ws.Git.Sel < 0 {
-		t.Fatalf("打开后 GoToWorktree 该展开、选中：exp=%v sel=%d", a.Ws.Git.WtExp, a.Ws.Git.Sel)
+		t.Fatalf("打开后该能展开、选中：exp=%v sel=%d", a.Ws.Git.WtExp, a.Ws.Git.Sel)
 	}
 
 	// 关掉：收起展开着的工作树、停掉监听、扔掉状态；WtOpen 不清

@@ -66,7 +66,7 @@ type RepoPanel struct {
 	Toggled    map[string]bool         // Git 栏里这个仓库段点过、和默认（贮藏收着，别的展开）反过来的分组（GroupKey）
 	CommitOpen bool                    // 用户点开了段底的"提交…"
 	WtOpen     bool                    // Git 栏里"工作树"块展开着（记在会话的 wtOpen）
-	wtAuto     bool                    // 有工作树在等你、在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
+	wtAuto     bool                    // 有工作树在跑或可合并：组收着也接着算状态、盯着目录（SyncWtAuto 每帧对）
 	StashOpen  map[string]bool         // 展开看文件的贮藏（Stash.Hash，stash.go，不保存）
 	StashFiles map[string][]git.Change // 读过的贮藏改了的文件（按 Stash.Hash；贮藏的内容不会变，收起了也留着，贮藏没了才删）；展开着却还没有的是在读
 	DirOpen    map[string]bool         // Git 栏里展开着的未跟踪目录（Change.Path，untracked.go），不保存：换了工作区仓库是新的，自然清掉

@@ -3,7 +3,7 @@
 Development rules, recipes, common commands and memory-measurement procedures live in [AGENTS.md](../AGENTS.md) at the
 repo root. The documents under `docs/` cover product scope, architecture, testing, pitfalls and releasing:
 
-- [product.md](product.md): product scope — who Grove is for, its core jobs, non-goals and how to decide on a feature
+- [product.md](product.md): product scope — an editor first: who Grove is for, its core jobs, non-goals and how to decide on a feature
 - [architecture.md](architecture.md): architecture overview — layers and dependencies, package table, threads and state,
   and structural ratchets
   - [architecture/app.md](architecture/app.md): `App` (`Window` / `Workspace`), modules and subpackages, frame phases,
@@ -26,8 +26,8 @@ repo root. The documents under `docs/` cover product scope, architecture, testin
     `css`), Mermaid/MathJax rendering (`render`) and synced side-by-side preview
   - [architecture/lsp.md](architecture/lsp.md): language features (`langclient`) and optional language servers (`lsp`,
     built-in servers and trust boundaries, custom servers, additional servers, refactor preview and write gate)
-  - [architecture/terminal.md](architecture/terminal.md): terminal tabs and splits, tasks, agent status and
-    notifications, scrollback persistence and `termd`
+  - [architecture/terminal.md](architecture/terminal.md): terminal tabs and splits, tasks, agent status,
+    scrollback persistence and `termd`
   - [architecture/look.md](architecture/look.md): VS Code and Grove visual styles, window backdrops, frosted-glass
     overlays, accent colors, UI zoom, app icon and localization
 - [testing.md](testing.md): test layout, flaky-test patterns, `uitest.Tester` gotchas, `termd` smoke testing and

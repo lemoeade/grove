@@ -194,9 +194,9 @@ func TestReviewDiffNotInSession(t *testing.T) {
 	}
 }
 
-// agent 在工作树里停下了、留着没提交的改动：进"需要你"条（排在可合并的前面），组收着也认得出来；
-// 又跑起来、提交干净了就不算；没有 agent 的工作树光有改动不算。
-func TestNeedsYouReview(t *testing.T) {
+// agent 在工作树里停下了、留着没提交的改动：是待审查（排在可合并的前面），组收着也认得出来；
+// 又跑起来就是运行中；没有 agent 的工作树光有改动不算。
+func TestWtReviewState(t *testing.T) {
 	m, feat, fix, ws := reviewRepos(t)
 	m.In(fix).Git("stash", "-q", "-u") // fix 干净了：可合并
 	a, wait := newTestApp(t, ws)
@@ -211,8 +211,8 @@ func TestNeedsYouReview(t *testing.T) {
 	}
 	frame := func() { a.BeginFrame(); a.Git().SyncWtAuto(); a.EndFrame() }
 	frame()
-	if r.Wt.Loading || len(a.Git().NeedsYou()) != 0 {
-		t.Fatalf("没有 agent、组收着时不该算状态：%+v", a.Git().NeedsYou())
+	if _, ok := a.Git().WtGroupTop(r); r.Wt.Loading || r.Wt.Info != nil || ok {
+		t.Fatalf("没有 agent、组收着时不该算状态：%+v", r.Wt.Info)
 	}
 
 	_, _, p := a.Term().ActivePane()
@@ -224,9 +224,8 @@ func TestNeedsYouReview(t *testing.T) {
 	clock = clock.Add(time.Minute) // 一分钟没输出：停下了
 	frame()
 	wait("算工作树状态", func() bool { return r.Wt.Info != nil && !r.Wt.Loading })
-	ns := a.Git().NeedsYou()
-	if len(ns) != 2 || ns[0].State != WtReview || ns[0].Wt.Branch != "feat" || ns[1].State != WtMergeable || ns[1].Wt.Branch != "fix" {
-		t.Fatalf("feat 待审查、fix 可合并：%+v", ns)
+	if f, x := a.Git().WtState(r, wtAt(t, r, feat)), a.Git().WtState(r, wtAt(t, r, fix)); f != WtReview || x != WtMergeable {
+		t.Fatalf("feat 待审查、fix 可合并：%v %v", f, x)
 	}
 	if a.Git().WtShown(r) {
 		t.Error("不该自己展开组")
@@ -234,14 +233,10 @@ func TestNeedsYouReview(t *testing.T) {
 	if top, ok := a.Git().WtGroupTop(r); !ok || top != WtReview {
 		t.Errorf("收着的组头：%v %v", top, ok)
 	}
-	a.Git().StepNeedsYou(1)
-	if !a.Git().WtExpanded(r, ns[0].Wt) {
-		t.Error("下一个需要你的该跳到 feat")
-	}
 
-	p.paneOutput(clock) // 又有输出：在跑，不打扰
-	if ns := a.Git().NeedsYou(); slices.ContainsFunc(ns, func(n NeedYou) bool { return n.Wt.Branch == "feat" }) {
-		t.Errorf("在跑的不该在条上：%+v", ns)
+	p.paneOutput(clock) // 又有输出：在跑
+	if s := a.Git().WtState(r, wtAt(t, r, feat)); s != WtRunning {
+		t.Errorf("又跑起来了：%v", s)
 	}
 }
 

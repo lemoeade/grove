@@ -68,7 +68,6 @@ migration). `Repo` (`internal/repo`) knows nothing of settings: the places that 
 With worktrees off:
 
 - `GitRows` emits no worktree block, `GitOpen`'s auto-expand ignores `HasWorktrees`, and the header draws no worktree count;
-- `NeedsYou` is empty and `GoToWorktree` does nothing;
 - `WtShown` / `wtTracked` are both false (no `WtInfo` is computed, no folders are watched; the session's `WtOpen` is
   kept).
 
@@ -118,7 +117,7 @@ list has the keyboard, `rowHot`); right-click (`groupMenu`) offers the same acti
 #### Section header
 
 The section header (`ui/githeader.go`), left to right: the fold arrow, the repository name, the
-branch button, the linked-worktree marker, and an amber block for an operation in progress (`waitBlock`); when collapsed,
+branch button, the linked-worktree marker, and an amber block for an operation in progress (`alertBlock`); when collapsed,
 also the stash count / worktree count. On the right, depending on the situation: the queue button / a reading spinner /
 a ! for a read failure / "Not a Git repository" / the change count, with an amber "N conflicts" block before it when
 collapsed (a clean repository shows nothing), then the ↓↑ counts, and finally
@@ -633,32 +632,31 @@ Settings (see [Show worktrees / stashes toggles](#show-worktrees--stashes-toggle
 
 ### State and sorting
 
-`WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of eight states: waiting for you → running →
-to review → ready to merge → has changes → idle → no agent → merged (lower values need you more).
+`WtStateOf` combines the agent state (`WtAgent`) and `WtInfo` into one of seven states, in the order the
+rows are sorted: running → to review → ready to merge → has changes → idle → no agent → merged.
 
 - `TermMod.WtAgent` scans every terminal pane of every repository and resolves symlinks for agent panes, and one beat of
-  the Git panel asks it many times (`SyncWtAuto`, the "Needs you" bar, sorting in `GitRows`, the group header, each
+  the Git panel asks it many times (`SyncWtAuto`, sorting in `GitRows`, the group header, each
   worktree row, the terminal row). The Git module answers through `GitMod.WtAgent`, which caches per worktree between
   `BeginFrame` and `EndFrame` (`wtAgentFrame`); outside a beat (input callbacks, commands, tests) it computes afresh.
 
-- "To review" (`WtReview`) is an agent that stopped (idle, but still in its terminal) and left uncommitted changes. Until you
-  have looked at its terminal it usually counts as waiting for you, which comes first ([terminal.md](terminal.md#agent-status)). Only
+- "To review" (`WtReview`) is an agent that stopped (idle, but still in its terminal) and left uncommitted changes. Only
   linked worktrees get it: the main worktree's changes are already listed right above. Uncommitted changes without an agent
-  stay "has changes", since they are most likely your own work in progress, and don't count as needing you.
-- A row says its state in words on the right (`wtWord`): "Needs you" as an amber block, "Running", "To review" and "Ready
-  to merge" in gray, nothing for the others. The mark on the left (`wtMark`) is always gray.
+  stay "has changes", since they are most likely your own work in progress.
+- A row says its state in words on the right (`wtWord`): "Running", "To review" and "Ready to merge" in gray, nothing for
+  the others. The mark on the left (`wtMark`) is gray too.
 - `SortWts` sorts by it (the main worktree first), and `WtGroupTop` is the level shown on the collapsed group header.
 - "Merged" means 0 ahead and at least 1 behind (the branch is already in the mainline); a worktree whose folder is gone
   (prunable) also counts. A freshly created worktree that is 0 ahead and 0 behind doesn't count as merged.
 
-### Expanding, collapsing and "Needs you"
+### Expanding and collapsing
 
 - The group is collapsed by default: whether rows are listed (`GitMod.WtShown`) depends only on the user opening it
-  (`WtOpen`, saved in the session; `GoToWorktree` opens it too). Even with worktrees waiting for you / running / to review / ready to merge, it doesn't auto-expand.
+  (`WtOpen`, saved in the session). Even with worktrees running / to review / ready to merge, it doesn't auto-expand.
 - Whether state is computed and folders are watched is separate: `wtTracked(r, settings)` = `Panel.WtOpen` or
-  `Panel.wtAuto` (some worktree is waiting for you / running / to review / ready to merge, checked on every beat by
+  `Panel.wtAuto` (some worktree is running / to review / ready to merge, checked on every beat by
   `SyncWtAuto` while the Git panel is shown; also an idle agent in a repository with no `WtInfo` yet, whose changes have
-  to be counted once to know), so even when collapsed, the "Needs you" bar and the group header's state word stay current.
+  to be counted once to know), so even when collapsed, the group header's state word stays current.
   When it stops being tracked (or the repository has no worktrees left) while a `WtInfo` round is running, that round is
   cancelled and `Wt.Loading` is cleared with it, so the header doesn't keep spinning.
 - Only one worktree is expanded at a time (`GitPanel.WtExp`, not saved). Selecting a worktree row expands it; clicking
@@ -679,9 +677,6 @@ to review → ready to merge → has changes → idle → no agent → merged (l
   `syncWtExpand` (called from `setWorktrees`) reads its summary and files again; the old file rows stay listed until the new
   ones arrive.
 - "Merge into main" goes through `OpsMod.Merge` after an `Ask`; the reason it's grayed out is `MergeWorktreeWhy`.
-- The "Needs you" bar names the first two worktrees with their state and then "+N"; it is amber only when something is waiting
-  for you, gray when there are only worktrees to review or merge. It is `NeedsYou` (waiting-for-you first, then to-review, then ready-to-merge; the last two are only recognized for
-  groups whose `WtInfo` has been computed); previous / next are `StepNeedsYou` → `GoToWorktree`.
 
 ### Operations
 

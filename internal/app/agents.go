@@ -15,30 +15,27 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 )
 
-// 终端里的 agent（claude、codex……）的状态，按工作树汇总：工作树就是 agent 的工位。
+// 终端里的 agent（claude、codex……）在不在跑，按工作树汇总。
 // 全在本机算，只看 Grove 自己的终端：前台进程名在 agent 名单里算有 agent；最近 10 秒有输出算"运行中"，否则"空闲"。
-// 用户没在看这一格时，程序响铃（BEL）或要通知（OSC 9 / 777）、agent 干了一阵活停下来，都算"等你"，一直到用户切进这一格。
-// 光靠响铃不够：claude 默认只在它认识的几个终端里提醒，在 Grove 里一声不响。等你时的系统通知在 agentnotify.go。
+// 只标在跑没在跑，不猜它是不是停下来等人，也不提醒：这里是编辑器，不替 agent 叫人。
 // 不读 agent 的日志，不接它的接口，换一个 agent 也一样。
 
-// AgentKind 是一格终端（或一个工作树）上 agent 的状态，越往后越需要你。
+// AgentKind 是一格终端（或一个工作树）上 agent 的状态，越往后越忙。
 type AgentKind int
 
 const (
 	AgentNone    AgentKind = iota // 没有 agent
 	AgentIdle                     // 前台是 agent，超过 10 秒没输出
 	AgentRunning                  // 前台是 agent，最近 10 秒有输出
-	AgentWaiting                  // 响了铃 / 要了通知，或者干完一阵活停下了，用户还没切进这一格
 )
 
 // AgentState 是 agent 的状态和它在哪个终端。
 type AgentState struct {
-	State     AgentKind
-	RunSince  time.Time // 运行中：这一段从什么时候起有输出
-	WaitSince time.Time // 等你：从什么时候起
-	Repo      *Repo
-	Tab       *TermTab
-	Pane      *TermPane
+	State    AgentKind
+	RunSince time.Time // 运行中：这一段从什么时候起有输出
+	Repo     *Repo
+	Tab      *TermTab
+	Pane     *TermPane
 }
 
 // DefaultAgents 是默认认作 agent 的前台命令；设置里的「agent 命令」接在后面。
@@ -69,23 +66,6 @@ func (tm TermMod) agentNames() []string {
 // isAgent 是前台命令 job 在名单里。
 func (tm TermMod) isAgent(job string) bool { return matchAgent(tm.agentNames(), job) }
 
-// paneLooked 是用户正看着这一格：窗口在最前面，键盘在它上面（切到别的应用时窗口里的焦点不动，光看它不够）。
-func (tm TermMod) paneLooked(p *TermPane) bool {
-	if !tm.st().focused || !tm.inFront() {
-		return false
-	}
-	_, _, cur := tm.ActivePane()
-	return cur == p
-}
-
-// paneBell 是这一格响了铃 / 要了通知（主线程；said 是通知的文字，光响铃为空）：用户没在看它就记成等你。
-func (tm TermMod) paneBell(p *TermPane, gen int, said string) {
-	if !p.gen.Is(gen) || tm.paneLooked(p) {
-		return
-	}
-	tm.wait(p, tm.now(), false, said)
-}
-
 // paneOutput 记下这一格刚有输出（任意 goroutine：termd 的帧是在读连接的 goroutine 上到的）。
 func (p *TermPane) paneOutput(t time.Time) { p.outNs.Store(t.UnixNano()) }
 
@@ -97,33 +77,18 @@ func (p *TermPane) lastOutput() time.Time {
 	return time.Time{}
 }
 
-// seen 是用户切进了这一格（键盘到了它上面）：等你的记号去掉，系统通知收回。
-func (tm TermMod) seen(p *TermPane) {
-	p.waitAt, p.lookAt = time.Time{}, tm.now()
-	p.unnotify(tm.a.W.Proc)
-}
-
 // PaneAgent 是一格终端上 agent 的状态（只看记下的，不跑命令）。
 func (tm TermMod) PaneAgent(p *TermPane) AgentKind {
-	if p == nil || p.Term == nil || p.Exited { // shell 退了的格谁也不等：响过的铃没人能应（留着就一直是"等你"）
+	if p == nil || p.Term == nil || p.Exited || !tm.isAgent(p.job) {
 		return AgentNone
 	}
-	agent := tm.isAgent(p.job)
-	out := p.lastOutput()
-	running := agent && !out.IsZero() && tm.now().Sub(out) < agentQuiet
-	if !p.waitAt.IsZero() && !(running && p.waitStop && p.workedSince(p.waitAt)) { // 停下来之后自己又干起活来的不算在等
-		return AgentWaiting
-	}
-	switch {
-	case running:
+	if out := p.lastOutput(); !out.IsZero() && tm.now().Sub(out) < agentQuiet {
 		return AgentRunning
-	case agent:
-		return AgentIdle
 	}
-	return AgentNone
+	return AgentIdle
 }
 
-// TabAgent 是终端标签里最需要你的那一格的状态。
+// TabAgent 是终端标签里最忙的那一格的状态。
 func (tm TermMod) TabAgent(tab *TermTab) AgentKind {
 	k := AgentNone
 	tab.Root.Each(func(p *TermPane) {
@@ -135,25 +100,14 @@ func (tm TermMod) TabAgent(tab *TermTab) AgentKind {
 // AgentJob 是这一格前台的命令名（后台轮询记下的，不跑命令）；没认出来为 ""。
 func (p *TermPane) AgentJob() string { return p.job }
 
-// Since 是工作树上的 agent 这一状态从什么时候起（等你的从响铃或停下来起、运行中的从这一段有输出起），别的为零。
-func (s AgentState) Since() time.Time {
-	switch s.State {
-	case AgentWaiting:
-		return s.WaitSince
-	case AgentRunning:
-		return s.RunSince
-	}
-	return time.Time{}
-}
-
 // agentKind 是 WtAgent 给的 s 的状态（Git 栏从它一帧缓存的 AgentState 里取，见 GitMod.WtAgent）。
 func (tm TermMod) agentKind(s AgentState) AgentKind { return s.State }
 
 // agentHasPane 是 WtAgent 给的 s 落在一格开着的终端上（工作树里有开着的终端格）。
 func (tm TermMod) agentHasPane(s AgentState) bool { return s.Pane != nil }
 
-// WtAgent 是工作树 w（主工作树也算）上的 agent：这个窗口开着的终端里，现在的目录落在 w 里的那些格中最需要你的一个
-// （等你 > 运行中 > 空闲；一样的取先开的）。套在 w 里面的别的工作树的目录算那个工作树的。
+// WtAgent 是工作树 w（主工作树也算）上的 agent：这个窗口开着的终端里，现在的目录落在 w 里的那些格中最忙的一个
+// （运行中 > 空闲；一样的取先开的）。套在 w 里面的别的工作树的目录算那个工作树的。
 func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 	var best AgentState
 	path := w.Path
@@ -177,10 +131,7 @@ func (tm TermMod) WtAgent(r *Repo, w Worktree) AgentState {
 			return
 		}
 		best = AgentState{State: k, Repo: pr, Tab: tabOf(pr, p), Pane: p}
-		switch k {
-		case AgentWaiting:
-			best.WaitSince = p.waitAt
-		case AgentRunning:
+		if k == AgentRunning {
 			best.RunSince = p.runAt
 		}
 	})
@@ -254,14 +205,12 @@ func (tm TermMod) inWorktree(r *Repo, path, pathReal, dir string) bool {
 	return true
 }
 
-// GoToPane 切到这一格终端（工作树行上的终端按钮、"需要你"条的上一个 / 下一个用）：底栏的打开底栏、切到它的仓库和标签，
-// 编辑器区的切到那个标签；键盘给这一格，等你的记号随之去掉。
+// GoToPane 切到这一格终端（工作树行上的终端按钮用）：底栏的打开底栏、切到它的仓库和标签，编辑器区的切到那个标签；键盘给这一格。
 func (tm TermMod) GoToPane(r *Repo, tab *TermTab, p *TermPane) {
 	if r == nil || tab == nil || p == nil || tab.Root.Find(p) == nil {
 		return
 	}
 	tab.Active = p
-	tm.seen(p)
 	if tab.InEditor {
 		if d := tm.termDocOf(r, tab); d != nil {
 			if g, i := tm.a.Ed().locate(d.Key()); g != nil {
@@ -432,7 +381,7 @@ func screenSig(seed maphash.Seed, t *terminal.Terminal) termSig {
 	return termSig{hash: h.Sum64()}
 }
 
-// noteAgents 记下后台读到的（主线程）：前台的命令、运行从什么时候起，停下来了而用户没在看的记成等你；顺手按现在的格和名单换一次表。
+// noteAgents 记下后台读到的（主线程）：前台的命令、运行从什么时候起；顺手按现在的格和名单换一次表。
 func (tm TermMod) noteAgents(jobs []agentJob) {
 	for _, j := range jobs {
 		p := j.p
@@ -449,9 +398,6 @@ func (tm TermMod) noteAgents(jobs []agentJob) {
 				p.runAt = p.lastOutput()
 			}
 		} else {
-			if tm.isAgent(j.job) && p.Term != nil && !p.Exited && p.workedSince(p.lookAt) && !tm.paneLooked(p) {
-				tm.wait(p, p.lastOutput(), true, "")
-			}
 			p.runAt = time.Time{}
 		}
 	}

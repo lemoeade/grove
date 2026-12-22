@@ -53,7 +53,7 @@ func (m *area) textBars(d *docs.Doc) {
 
 // conflictBar 在文件被别处改过、这里也改了时显示：重读丢掉这里的，或留着这里的。
 func (m *area) conflictBar(d *docs.Doc) {
-	noticeBar(barWait, iconAlert, i18n.T("这个文件在磁盘上被改过了，这里的改动还没保存"), func() {
+	noticeBar(barAlert, iconAlert, i18n.T("这个文件在磁盘上被改过了，这里的改动还没保存"), func() {
 		linkButton(i18n.T("重新读取"), i18n.T("丢掉这里的改动，读磁盘上的")).OnClick(func() { m.ed.Reload(d) })
 		linkButton(i18n.T("保留我的"), i18n.T("下次保存直接覆盖磁盘上的")).OnClick(func() { m.ed.KeepMine(d) })
 	})

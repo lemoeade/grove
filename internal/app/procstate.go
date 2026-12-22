@@ -34,8 +34,6 @@ type procState struct {
 	launchLogged bool     // 已经给第一个窗口打过启动用时（ready.go）
 	copied       []string // 文件树里 ⌘C 复制的文件 / 目录（绝对路径），在哪个窗口都能 ⌘V 粘贴；应用里记着，不读系统剪贴板；只在主线程上用
 
-	noticeDenied bool // 已经说过系统没让发通知（agentnotify.go；只在主线程上用）
-
 	peek []*peekCache // 最近用过的几个标签的改动块（peek.go），前面的是最近的；只在主线程上用
 
 	termd struct {

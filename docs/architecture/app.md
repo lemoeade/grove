@@ -81,7 +81,7 @@ once.
 
 | Module | Facade | Files | State (where it hangs) |
 |---|---|---|---|
-| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termjobs_unix.go`, `termjobs_windows.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `agentnotify.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
+| terminals | `Term()` `TermMod` | `terminals.go`, `termeditor.go`, `termjobs.go`, `termjobs_unix.go`, `termjobs_windows.go`, `termhist.go`, `termd.go`, `termtext.go`, `agents.go`, `termcommands.go`, `tasks.go` | `Terminals` (`Workspace.Term`), `RepoTerms` (`TermsOf(r)`) |
 | search | `Search()` `SearchMod` | `search.go`, `searchdoc.go`, `searchfollow.go`, `replace.go`, `replacepreview.go`, `replaceundo.go`, `searchcommands.go` | `SearchState` (`Workspace.Search`) |
 | history | `Hist()` `HistMod` | `history.go`, `histload.go`, `histfilter.go`, `histquery.go`, `histref.go`, `localhist.go`, `compare.go`, `blame.go`, `histcommands.go` | `HistPanel` (`Workspace.Hist`), `History` (`HistOf(r)`) |
 | palette | `Palette()` `PaletteMod` | `palette.go`, `palettemix.go`, `palettesym.go`, `palettecommands.go` | `PaletteState` (`Workspace.Palette`, including the outline cache `olCache`) |

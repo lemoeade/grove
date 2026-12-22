@@ -397,9 +397,8 @@ func TestHistoryRows(t *testing.T) {
 	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
 	a.Exec("view.right")
-	a.Exec("view.right")
 	if !a.W.Lay.RightBar {
-		t.Fatal("⌥⌘B 两次后右栏应开着")
+		t.Fatal("⌥⌘B 后右栏应开着")
 	}
 	a.Hist().EnsureHistory(r)
 	wait("读历史", func() bool { return HistOf(r).Loaded && idle(r)() })
@@ -446,12 +445,12 @@ func TestHistoryRows(t *testing.T) {
 func TestAreasAndState(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
 	a, _ := newTestApp(t, ws)
-	if !a.W.Lay.Sidebar || !a.W.Lay.BottomBar || !a.W.Lay.RightBar {
-		t.Fatalf("第一次打开应三个区域都开着：%+v", a.W.Lay)
+	if !a.W.Lay.Sidebar || a.W.Lay.BottomBar || a.W.Lay.RightBar {
+		t.Fatalf("第一次打开应只开侧栏：%+v", a.W.Lay)
 	}
 	a.Exec("view.sidebar")
 	a.Exec("view.bottom")
-	if a.W.Lay.Sidebar || a.W.Lay.BottomBar {
+	if a.W.Lay.Sidebar || !a.W.Lay.BottomBar {
 		t.Fatal("⌘B / ⌘J 没切换")
 	}
 	a.Exec("view.git")
@@ -472,7 +471,7 @@ func TestAreasAndState(t *testing.T) {
 	}
 }
 
-// TestStateMigration：没发布过的老格式（顶层的 panels 表）不再换算，照样打开：三个区域用默认值（都开着、侧栏是文件树），
+// TestStateMigration：没发布过的老格式（顶层的 panels 表）不再换算，照样打开：三个区域用默认值（只开侧栏，侧栏是文件树），
 // 认得的键（unified、fullDiff、sidebarW）照读，再存就是新格式。
 func TestStateMigration(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
@@ -486,7 +485,7 @@ func TestStateMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles || !a.W.Lay.RightBar || !a.W.Lay.BottomBar || !a.W.Lay.Unified || !a.W.Lay.FullDiff || a.W.Lay.SidebarW != 230 {
+	if !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles || a.W.Lay.RightBar || a.W.Lay.BottomBar || !a.W.Lay.Unified || !a.W.Lay.FullDiff || a.W.Lay.SidebarW != 230 {
 		t.Fatalf("读进来 %+v", a.W.Lay)
 	}
 	// 旧文件里没有语言服务器的设置：全关、空闲时间是默认，也不会起任何语言服务器

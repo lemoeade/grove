@@ -171,14 +171,14 @@ func TestOpenEditorsType(t *testing.T) {
 	}
 }
 
-// 写死在文案里的键跟着 keybindings.json 走：快速打开改成 ⌃P，空编辑器区的提示写 ⌃P、不再写 ⌘P；去掉键换成没键的说法，
+// 写死在文案里的键跟着 keybindings.json 走：快速打开改成 ⌃P，标题栏和起始页上都写 ⌃P、不再写 ⌘P；去掉键就都不写，
 // 不留空括号。保存改成 ⌃S，改过的文件状态栏“未保存 · ⌃S”、设置文档的横幅和“没应用 · ⌃S”跟着变。
 func TestHintsFollowKeys(t *testing.T) {
 	r0 := testutil.NewRepo(t, "hints")
 	r0.Write("a.txt", "a\n")
 	r0.Commit("初始提交")
 	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
-	winOf(a.W).bareStart = false // 提示在起始页上（没有改动、没有最近的文件时）
+	winOf(a.W).bareStart = false // 起始页的命令后面写着键
 	p := a.Prefs().KeybindingsPath()
 	t.Cleanup(func() {
 		os.Remove(p)
@@ -187,18 +187,26 @@ func TestHintsFollowKeys(t *testing.T) {
 	a.Repos().RefreshRepo(uitest.Repos(a)[0], app.WhyManual)
 	wait("git status", uitest.Idle(uitest.Repos(a)[0]))
 	tt.Frame()
-	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌘P 按名字找") {
-		t.Fatalf("默认键的提示：%q", tt.Texts())
+	written := func(key string) (n int) {
+		for _, s := range tt.Texts() {
+			if s == key {
+				n++
+			}
+		}
+		return n
+	}
+	if written("⌘P") != 2 {
+		t.Fatalf("默认键该写在标题栏和起始页上：%q", tt.Texts())
 	}
 	a.Prefs().SetKeybinding(app.Find("file.quickOpen"), wui.Ctrl, wui.KeyP)
 	tt.Frame()
-	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌃P 按名字找") || hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或 ⌘P") {
-		t.Fatalf("改成 ⌃P 以后的提示：%q", tt.Texts())
+	if written("⌃P") != 2 || written("⌘P") != 0 {
+		t.Fatalf("改成 ⌃P 以后：%q", tt.Texts())
 	}
 	a.Prefs().SetKeybinding(app.Find("file.quickOpen"), 0, 0)
 	tt.Frame()
-	if !hasPrefixText(tt, "在侧栏里点一个文件或一项变更，或用快速打开按名字找") {
-		t.Fatalf("去掉键以后的提示：%q", tt.Texts())
+	if written("⌃P") != 0 || written("⌘P") != 0 || !tt.HasText("快速打开…") {
+		t.Fatalf("去掉键以后：%q", tt.Texts())
 	}
 	for _, s := range tt.Texts() {
 		if strings.Contains(s, "（）") || strings.Contains(s, "或  按") {

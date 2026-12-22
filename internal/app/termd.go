@@ -184,7 +184,7 @@ func (tm TermMod) dialPane(r *Repo, p *TermPane, gen int, dir, sock string) {
 }
 
 // rejoinAgents 在打开工作区后把上次留在终端后台进程里、前台还跑着 agent 的会话接回来。别的格等第一次显示才接（StartPane），
-// agent 不行：不接上就不知道它在，标签和工作树上什么都不画，等着你的那个就漏了。
+// agent 不行：不接上就不知道它在，标签和工作树上什么都不画。
 // 只问已经在跑的 termd，不为这个起它；别的窗口接着的不抢。
 func (tm TermMod) rejoinAgents() {
 	sock, saved := tm.termdSock(), map[string]bool{}
@@ -219,7 +219,7 @@ func (tm TermMod) rejoinAgents() {
 	})
 }
 
-// rejoin 接回会话 in 的那一格（已经显示过、自己接上了的不动）。窗口关着时它干过一阵活、现在停着的，记成等你。
+// rejoin 接回会话 in 的那一格（已经显示过、自己接上了的不动）。
 func (tm TermMod) rejoin(in termd.Info) {
 	for _, r := range tm.a.Ws.Repos {
 		if !slices.Contains(tm.looseSids(r), in.Sid) {
@@ -231,9 +231,6 @@ func (tm TermMod) rejoin(in termd.Info) {
 				return
 			}
 			tm.StartPane(r, p)
-			if in.AwayTo.Sub(in.AwayFrom) >= agentWorked && tm.now().Sub(in.AwayTo) >= agentQuiet {
-				p.waitAt, p.waitStop = in.AwayTo, true
-			}
 		})
 		return
 	}
@@ -307,7 +304,6 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 		up(func() {
 			if p.gen.Is(gen) {
 				p.Exited, p.ExitCode = true, code
-				p.unnotify(tm.a.W.Proc)
 				tm.syncAgents()
 			}
 		})
@@ -325,7 +321,6 @@ func (tm TermMod) attachPane(r *Repo, p *TermPane, gen int, dir string, res dial
 			}
 		})
 	}
-	conn.OnBell = func(said string) { up(func() { tm.paneBell(p, gen, said) }) }
 	conn.OnOutput = func() { p.paneOutput(time.Now()) }
 	conn.OnNoClear = func() {
 		up(func() {

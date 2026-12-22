@@ -28,8 +28,8 @@ import (
 // TestScreenshot 把整个窗口渲染成 PNG（WORKBENCH_SHOT=目录 时才跑），用来在没有屏幕权限时看界面。
 // 用用户的真实工作区，只读：git status / diff / log、ls-files、读文件，终端里敲 echo 和 ls。
 //
-//	light.png / dark.png  文件栏 + 编辑器标签 + 历史 + 终端，默认的柔和底
-//	flat.png              同一个画面，窗口底选纯色
+//	light.png / dark.png  侧栏 + 编辑器，第一次打开的样子（README 的头图）
+//	flat.png              再开着历史和终端，窗口底选纯色
 //	diff.png              Git 栏 + Diff 标签 + 输出
 //	search.png            搜索页（搜 TODO，第一处在预览标签里打开）
 //	palette.png           快速打开（readme）
@@ -86,6 +86,32 @@ func TestScreenshot(t *testing.T) {
 		a.Tree().Reveal(r, uitest.Rel(d))
 		wait("文件树展开", func() bool { return uitest.TreeSel(a) >= 0 })
 	}
+	shot := func(name string) {
+		t.Helper()
+		tt.Frame()
+		tt.Advance(500 * time.Millisecond)
+		tt.Frame()
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		if err := png.Encode(f, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("写了 %s", f.Name())
+	}
+	// README 的头图：第一次打开的样子，只有侧栏和编辑器
+	uitest.SetRightBar(a, false)
+	uitest.SetBottomBar(a, false)
+	shot("light.png")
+	tt.SetDark(true)
+	shot("dark.png")
+	tt.SetDark(false)
+	uitest.SetRightBar(a, true)
+	uitest.SetBottomBar(a, true)
+	tt.Frame()
+
 	// 在终端里敲一条命令，让截图里有内容；等提示符画出来再敲，免得上面多一行预输入的回显
 	if _, _, p := a.Term().ActivePane(); p != nil && uitest.Term(p) != nil {
 		term := uitest.Term(p)
@@ -104,25 +130,6 @@ func TestScreenshot(t *testing.T) {
 			tt.Frame()
 		}
 	}
-	shot := func(name string) {
-		t.Helper()
-		tt.Frame()
-		tt.Advance(500 * time.Millisecond)
-		tt.Frame()
-		f, err := os.Create(filepath.Join(dir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if err := png.Encode(f, tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		t.Logf("写了 %s", f.Name())
-	}
-	shot("light.png")
-	tt.SetDark(true)
-	shot("dark.png")
-	tt.SetDark(false)
 	uitest.Settings(a).Backdrop = "flat"
 	shot("flat.png")
 	uitest.Settings(a).Backdrop = ""
@@ -779,7 +786,7 @@ func TestScreenshotTreeMulti(t *testing.T) {
 }
 
 // TestScreenshotWorktrees 是 worktrees.png（WORKBENCH_SHOT=目录 时才跑）：临时仓库 api-server 旁边四个工作树——
-// wt/fix-io（领先 2、干净，可合并，在工作区里打开着，段头有"工作树"标签，侧栏顶上的"需要你"条里有它）、
+// wt/fix-io（领先 2、干净，可合并，在工作区里打开着，段头有"工作树"标签）、
 // wt/search（3 处改动：文件夹加改动数徽标）、分离 HEAD 的 demo（锁着，没有 agent）、目录删掉了的 wt/old（已合并，半透明）；
 // 组里按状态排。Git 栏里工作树组展开，wt/search 展开着（摘要、审查、合并到 main、main...分支 的文件），右栏看它的分支历史。
 // 深色的同一画面是 worktrees-dark.png。

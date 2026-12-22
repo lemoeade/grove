@@ -42,7 +42,6 @@ func (p *gitPanel) view() {
 		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			p.gitHead()
 			onBeat(p.git.SyncWtAuto)
-			p.needYouBar()
 			p.gitList()
 		})
 	})

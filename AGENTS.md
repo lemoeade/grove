@@ -1,7 +1,8 @@
 # Contributing guide (for humans and coding agents)
 
-Grove is a native macOS multi-repo workbench written in pure Go on [mygo](https://github.com/egoist/mygo): file tree +
-editor + per-repo Git review + terminals. A workspace can be a `.code-workspace` file or a plain directory (the
+Grove is a native macOS code editor for several repos at once, written in pure Go on
+[mygo](https://github.com/egoist/mygo): file tree + editor + per-repo Git + terminals, with the editor first
+([docs/product.md](docs/product.md)). A workspace can be a `.code-workspace` file or a plain directory (the
 directories in it don't have to be Git repos); the first launch starts with an empty workspace.
 
 Language conventions:

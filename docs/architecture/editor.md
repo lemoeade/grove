@@ -235,10 +235,15 @@ Zen Mode (`app/zen.go`, ⌃⌘Z): all three panels close and the editor groups a
 
 When an editor group has no tabs, the start page is drawn (`ui/startpage.go`):
 
-- Contents: the workspace name and `reposSummary`; changed files (up to 5 per repository, clicking runs `OpenDiff`); recently opened files (`Shared.Recent`, process-wide) that are still in the workspace (`RepoOfPath`); and worktrees other than the main one (status is shown only for those whose `WtInfo` has been computed, `Repo.Wt.Info`).
+- Contents, top to bottom: the workspace name and `reposSummary`; "Start", six commands with their shortcuts
+  (`startCommands`: names, shortcuts and whether they can run come from the registry, and the Bottom Panel row goes away
+  while that panel is open); recently opened files (`Shared.Recent`, process-wide) that are still in the workspace
+  (`RepoOfPath`), at most 8; and changed files, up to 5 per repository, where clicking runs `OpenDiff`. The last two are left
+  out when empty. With a single repository, changed files have no repository header and no indent.
 - Rows are `ButtonBase`s whose focus is bound to one signal (`startView.focus`); the page's `OnShortcut` moves through
-  them with ↑↓ by setting it (`startView.step`). A row's key is its whole `startItem` (the same file can be both staged
-  and unstaged, so names can repeat).
+  them with ↑↓ by setting it (`startView.step`). A row's key is its whole `startItem`: what identifies the row, not what
+  it shows (the same file can be both staged and unstaged, so names can repeat). Status letters, counts and shortcuts are
+  read while drawing, so a refresh doesn't rebuild the row that has the keyboard.
 
 ### Go to definition, completion, hover, find references
 

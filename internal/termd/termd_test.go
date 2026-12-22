@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -726,45 +725,6 @@ func TestNewReqArgs(t *testing.T) {
 	v.waitText(t, "env-two")
 }
 
-// 响铃和通知：BEL、OSC 9、OSC 777 各告诉窗口一次；OSC 0 / 2 / 7 / 52 里当结束符的 BEL 不算。
-func TestBell(t *testing.T) {
-	_, sock := startServer(t, -1)
-	c, err := New(sock, shReq(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var bells atomic.Int32
-	var said atomic.Value
-	c.OnBell = func(s string) { bells.Add(1); said.Store(s) }
-	v := show(t, c)
-	cases := []struct {
-		seq  string
-		want int32
-		said string
-	}{
-		{`\033]0;标题\007`, 0, ""},
-		{`\033]2;title\007`, 0, ""},
-		{`\033]7;file://localhost/tmp\007`, 0, ""},
-		{`\033]52;p;aGk=\007`, 0, ""}, // primary：终端不写剪贴板（测试不碰开发机的剪贴板）
-		{`\007`, 1, ""},
-		{`\033]9;agent 等你\007`, 1, "agent 等你"},
-		{`\033]777;notify;Claude;等你\007`, 1, "等你"},
-		{`\033]777;notify;Claude;\007`, 1, "Claude"},
-		{`\007`, 1, ""}, // 上一条的文字不留给它
-	}
-	for i, tc := range cases {
-		before := bells.Load()
-		v.typeLine(t, fmt.Sprintf("printf '%s'; echo mark-$((%d+1000))", tc.seq, i))
-		v.waitText(t, fmt.Sprintf("mark-%d", i+1000))
-		if got := bells.Load() - before; got != tc.want {
-			t.Errorf("%s：响了 %d 次，要 %d 次", tc.seq, got, tc.want)
-		}
-		if got, _ := said.Load().(string); tc.want > 0 && got != tc.said {
-			t.Errorf("%s：说的是 %q，要 %q", tc.seq, got, tc.said)
-		}
-	}
-}
-
 // 前台程序不读 stdin（raw 模式下的 sleep；cooked 模式 macOS 把装不下的丢掉、不卡）时粘贴一大段：伪终端的输入满了，termd 照样读连接，窗口那头的 Write、Kill
 // 都不等（它们在界面线程上调）；kill 送得到，shell 挂断，会话没了。
 func TestKillWhileInputStuck(t *testing.T) {
@@ -838,44 +798,5 @@ func TestStreamEndShutsConn(t *testing.T) {
 	}
 	if err := c.Detach(); err != nil {
 		t.Errorf("Detach：%v", err)
-	}
-}
-
-// List 说得出没有窗口接着以后有没有输出、从什么时候到什么时候：接着窗口时的不算，再断开重新记。
-func TestAwayOutput(t *testing.T) {
-	_, sock := startServer(t, -1)
-	c, err := New(sock, shReq(t))
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := show(t, c)
-	v.typeLine(t, "echo here-$((1+1))")
-	v.waitText(t, "here-2")
-	if in := mustList(t, sock)[0]; !in.AwayTo.IsZero() {
-		t.Fatalf("窗口接着的时候也记了：%+v", in)
-	}
-	v.typeLine(t, "sleep 0.5; echo one; sleep 0.5; echo two")
-	time.Sleep(100 * time.Millisecond) // 回显先出来
-	left := time.Now()
-	v.term.Close()
-	var in Info
-	waitFor(t, "两次输出之后", func() bool {
-		in = mustList(t, sock)[0]
-		return !in.Busy && in.AwayTo.Sub(in.AwayFrom) >= 300*time.Millisecond
-	})
-	if in.AwayFrom.Before(left) || in.AwayTo.After(time.Now()) {
-		t.Errorf("%v 离开，记的是 %v 到 %v", left, in.AwayFrom, in.AwayTo)
-	}
-
-	c2, err := Attach(sock, AttachReq{Sid: c.Hello.Sid})
-	if err != nil {
-		t.Fatal(err)
-	}
-	v2 := show(t, c2)
-	v2.waitText(t, "two")
-	v2.term.Close()
-	waitFor(t, "又断开", func() bool { in = mustList(t, sock)[0]; return !in.Attached })
-	if !in.AwayTo.IsZero() {
-		t.Errorf("上一次离开时的还留着：%+v", in)
 	}
 }

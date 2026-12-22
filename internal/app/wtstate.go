@@ -12,17 +12,15 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 这个文件是 Git 栏里"工作树就是 agent 的工位"那一套：每个工作树算成八种状态之一（WtStateOf），组里按状态排，
-// 收起的组头只放最需要你的那一档；点一个工作树展开看它比主分支多出的改动（main...分支），能审查、合并；
-// 侧栏顶上的"需要你"条列出所有仓库里在等你、可合并的工作树，上一个 / 下一个在它们之间跳。
+// 这个文件是 Git 栏的工作树组：每个工作树算成七种状态之一（WtStateOf），组里按状态排，收起的组头只放最靠前的那一档；
+// 点一个工作树展开看它比主分支多出的改动（main...分支），能审查、合并。
 
-// WtState 是一个工作树在 Git 栏里的状态，值越小越需要你（组里就按这个顺序排）。
+// WtState 是一个工作树在 Git 栏里的状态，组里就按这个顺序排。
 type WtState int
 
 const (
-	WtWaiting   WtState = iota // agent 在等你
-	WtRunning                  // agent 在跑
-	WtReview                   // agent 停下了（还开着），留着没提交的改动：等你看
+	WtRunning   WtState = iota // agent 在跑
+	WtReview                   // agent 停下了（还开着），留着没提交的改动
 	WtMergeable                // 没有 agent 在跑、工作区干净、比主分支领先 ≥ 1
 	WtDirty                    // 有未提交的改动，没有 agent（主工作树上有没有都算这个：它的改动就在上面列着）
 	WtIdle                     // 前台是 agent，但闲着
@@ -34,10 +32,7 @@ const (
 // WtStateOf 是工作树 w 的状态：ag 是它上面的 agent（WtAgent），info 是懒算的改动数和领先 / 落后（还没算为 nil）。
 // 主工作树不会是可合并、已合并（它就是比较的基准）。
 func WtStateOf(ag AgentKind, w Worktree, info *WtInfo) WtState {
-	switch ag {
-	case AgentWaiting:
-		return WtWaiting
-	case AgentRunning:
+	if ag == AgentRunning {
 		return WtRunning
 	}
 	if w.Prunable && !w.Main {
@@ -98,7 +93,7 @@ type wtSortedEntry struct {
 }
 
 // wtAgentFrame 是这一帧算过的各工作树上的 agent（TermMod.WtAgent 要扫所有仓库的所有终端格，有 agent 的格还要
-// 解开符号链接比目录）。Git 栏画一帧要问好多遍：SyncWtAuto、"需要你"条、GitRows 排序、组头、每个工作树行、终端行，
+// 解开符号链接比目录）。Git 栏画一帧要问好多遍：SyncWtAuto、GitRows 排序、组头、每个工作树行、终端行，
 // 工作树多、终端多时就是每帧几万次路径比较。BeginFrame 打开（清掉上一帧的）、EndFrame 关掉；
 // 帧外（输入回调、命令、测试直接调）不缓存，照旧现算。
 type wtAgentFrame struct {
@@ -144,7 +139,7 @@ func (gm GitMod) WtAgent(r *Repo, w Worktree) AgentState {
 	return s
 }
 
-// WtGroupTop 是仓库 r 的工作树组收起时组头右边的那一档：组里最需要你的状态，只算等你、运行中、待审查、可合并；
+// WtGroupTop 是仓库 r 的工作树组收起时组头右边的那一档：组里最靠前的状态，只算运行中、待审查、可合并；
 // 都没有 ok 为假。
 func (gm GitMod) WtGroupTop(r *Repo) (top WtState, ok bool) {
 	top = WtMerged
@@ -176,21 +171,21 @@ func (gm GitMod) SortedWorktrees(r *Repo) []Worktree {
 	return ws
 }
 
-// WtShown 是 Git 栏里仓库段的工作树组展开着（列出各工作树的行）：只有用户点开的（WtOpen，记在会话里），
-// 或 GoToWorktree 跳过去的。在等你、在跑、可合并也不自动展开，收着的组头右边有状态符号（WtGroupTop）。
+// WtShown 是 Git 栏里仓库段的工作树组展开着（列出各工作树的行）：只有用户点开的（WtOpen，记在会话里）。
+// 在跑、可合并也不自动展开，收着的组头右边有状态符号（WtGroupTop）。
 // 设置里没开"在 Git 栏显示工作树"时总是假（WtOpen 留着，再打开时恢复）。
 func (gm GitMod) WtShown(r *Repo) bool {
 	return PanelOf(r).WtOpen && gm.a.W.Shared.Settings.ShowWorktrees
 }
 
-// WtTracked 是各工作树的状态在算、目录在盯（loadWtInfo、syncWtWatch）：组展开着，或者收着但有工作树在等你、
-// 在跑、可合并（wtAuto）。和 WtShown 分开：组收着时"需要你"条和组头的状态符号也要跟得上（可合并要有 WtInfo 才认得出）。
+// WtTracked 是各工作树的状态在算、目录在盯（loadWtInfo、syncWtWatch）：组展开着，或者收着但有工作树
+// 在跑、可合并（wtAuto）。和 WtShown 分开：组收着时组头的状态符号也要跟得上（可合并要有 WtInfo 才认得出）。
 // 设置里没开"在 Git 栏显示工作树"时总是假：不算、不盯。
 func wtTracked(r *Repo, s *workspace.Settings) bool {
 	return s.ShowWorktrees && (PanelOf(r).WtOpen || PanelOf(r).wtAuto)
 }
 
-// SyncWtAuto 每帧画 Git 栏前对一次各仓库的 wtAuto：有工作树在等你、在跑或可合并就接着算状态（组不展开）；
+// SyncWtAuto 每帧画 Git 栏前对一次各仓库的 wtAuto：有工作树在跑或可合并就接着算状态（组不展开）；
 // 刚开始算时懒算各工作树的状态、盯着它们的目录（和点开一样），不用再算了就停掉监听。
 func (gm GitMod) SyncWtAuto() {
 	for _, r := range gm.a.Ws.Repos {
@@ -401,88 +396,7 @@ func (gm GitMod) MergeWorktree(r *Repo, w Worktree) {
 		i18n.T("合并"), func() { gm.a.Ops().Merge(r, MergeWtBranch(w)) })
 }
 
-// NeedYou 是"需要你"条上的一个工作树。
-type NeedYou struct {
-	Repo  *Repo
-	Wt    Worktree
-	State WtState // WtWaiting、WtReview 或 WtMergeable
-}
-
-// NeedsYou 是"需要你"条上的工作树：所有仓库里先是等你的，再是 agent 停下了、留着没提交改动的（待审查），最后是可合并的，
-// 同一档按仓库、组里的顺序。没有 agent 的工作树光有没提交的改动不算：多半是你自己改到一半的。
-// 待审查、可合并要知道改了几处、领先几个，只有算过状态的（组展开过，或收着但 WtTracked）才认得出。
-// 设置里没开"在 Git 栏显示工作树"时是空的（条不出现）。直接扫 r.Wt.List（不做整表排序，同一档顺序与稳定排序一致）。
-func (gm GitMod) NeedsYou() []NeedYou {
-	if !gm.a.W.Shared.Settings.ShowWorktrees {
-		return nil
-	}
-	var wait, review, merge []NeedYou
-	for _, r := range gm.a.Ws.Repos {
-		base := len(wait)
-		for _, w := range r.Wt.List {
-			switch s := gm.WtState(r, w); s {
-			case WtWaiting:
-				if w.Main && len(wait) > base {
-					wait = slices.Insert(wait, base, NeedYou{r, w, s})
-				} else {
-					wait = append(wait, NeedYou{r, w, s})
-				}
-			case WtReview:
-				review = append(review, NeedYou{r, w, s})
-			case WtMergeable:
-				merge = append(merge, NeedYou{r, w, s})
-			}
-		}
-	}
-	return append(append(wait, review...), merge...)
-}
-
-// StepNeedsYou 是"需要你"条的上一个（d = -1）/ 下一个（d = 1）：在这些工作树之间跳，展开它、选中、滚到它。
-func (gm GitMod) StepNeedsYou(d int) {
-	ns := gm.NeedsYou()
-	if len(ns) == 0 {
-		return
-	}
-	i := slices.IndexFunc(ns, func(n NeedYou) bool {
-		return gm.st().WtExp != nil && gm.st().WtExp.Repo == n.Repo && gm.st().WtExp.Path == n.Wt.Path
-	})
-	switch {
-	case i < 0 && d < 0:
-		i = len(ns) - 1
-	case i < 0:
-		i = 0
-	default:
-		i = (i + d + len(ns)) % len(ns)
-	}
-	gm.GoToWorktree(ns[i].Repo, ns[i].Wt)
-}
-
-// GoToWorktree 在 Git 栏里跳到工作树 w：展开它的仓库段和工作树组，展开它、选中它、滚到它（当前仓库跟过去）。
-// 设置里没开"在 Git 栏显示工作树"时什么都不做（没有工作树的行可跳）。
-func (gm GitMod) GoToWorktree(r *Repo, w Worktree) {
-	if !gm.a.W.Shared.Settings.ShowWorktrees {
-		return
-	}
-	if !gm.GitOpen(r) {
-		PanelOf(r).Fold = FoldOpen
-	}
-	if !gm.WtShown(r) {
-		gm.ToggleWorktrees(r)
-	}
-	gm.ExpandWorktree(r, w)
-	rows := gm.GitRows()
-	i := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowWorktree && cr.Repo == r && cr.Wt.Path == w.Path })
-	if i < 0 {
-		return
-	}
-	gm.st().Sel, gm.st().prev = i, i
-	gm.chooseGit(rows, i)
-	gm.st().wt, gm.st().wtDoc = w.Path, gm.a.Ed().CurrentDoc()
-	gm.a.Win().ListDo(ListChanges, ScrollCenter, i)
-	gm.a.UseRepo(r)
-}
-
-// Now 是现在（界面算"等了多久"用；测试里是可拨的钟）。
+// Now 是现在（界面算"跑了多久"用；测试里是可拨的钟）。
 func (gm GitMod) Now() time.Time { return gm.a.Term().now() }
 
 // syncShownGroups 在设置改了之后（SettingsChanged 里对每个窗口）对一次"在 Git 栏显示工作树 / 贮藏"：
@@ -514,7 +428,7 @@ func (gm GitMod) syncShownGroups() {
 }
 
 // ToggleWorktrees 展开 / 收起 Git 栏里仓库段的"工作树"块（记进会话的 wtOpen）；展开时重算各条的状态、开始盯着各工作树的目录。
-// 收起时有工作树在等你、在跑、可合并（wtAuto）的话照旧接着算、接着盯（WtTracked）。
+// 收起时有工作树在跑、可合并（wtAuto）的话照旧接着算、接着盯（WtTracked）。
 func (gm GitMod) ToggleWorktrees(r *Repo) {
 	PanelOf(r).WtOpen = !PanelOf(r).WtOpen
 	PanelOf(r).ver++

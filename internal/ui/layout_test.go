@@ -19,9 +19,9 @@ func TestLayoutShortcuts(t *testing.T) {
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
 
-	// 默认：侧栏（文件）、右栏、底栏都开着
+	// newUI 打开时：侧栏（文件）、右栏、底栏都开着
 	if !uitest.Sidebar(a) || !uitest.RightBar(a) || !uitest.BottomBar(a) || uitest.SidebarMode(a) != workspace.ModeFiles {
-		t.Fatalf("默认布局不对: %+v", *uitest.Layout(a))
+		t.Fatalf("打开时的布局不对: %+v", *uitest.Layout(a))
 	}
 	for _, s := range []string{"筛选文件", "历史", "终端 · demo", "输出", "快速打开", "工作区 demo", "分支 main"} {
 		mustText(t, tt, s)

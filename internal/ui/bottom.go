@@ -394,10 +394,7 @@ func (v *termView) paneFocus(box wui.Element, p *app.TermPane) {
 	})
 	onBeat(func() {
 		if box.FocusWithin() && v.tab.Active == p && (v.tab.InEditor || v.term.CurTermTab(v.r) == v.tab) {
-			kind := v.term.PaneAgent(p)
-			if v.term.FocusPane(v.r, p); kind != v.term.PaneAgent(p) { // 看过了就不再"在等你"
-				h.changed()
-			}
+			v.term.FocusPane(v.r, p)
 		}
 	})
 	wui.OnCleanup(h.changed) // 键盘可能跟着这一格没了：再跳一次，应用那边清掉

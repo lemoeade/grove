@@ -72,14 +72,12 @@ type Settings struct {
 	TermCopyOnSelect bool          `json:"termCopyOnSelect,omitempty"` // 终端里选中即复制到剪贴板（开着的终端马上生效）
 	TermProfiles     []TermProfile `json:"termProfiles,omitempty"`     // "其他配置"表：底栏「+」右键、"用配置新建终端…"里挑（上面的 Shell 是默认）
 	AgentNames       string        `json:"agentNames,omitempty"`       // 另外认作 agent 的前台命令，逗号分开（默认的 claude、codex… 不用写）
-	// 默认开，存反面
-	NoAgentNotify bool `json:"noAgentNotify,omitempty"` // agent 等你而窗口不在最前面时不发系统通知（默认发，app/agentnotify.go）
 
 	// Git
 	PullMode string `json:"pullMode,omitempty"` // 拉取方式："" 只快进（--ff-only）、"rebase"、"merge"
 	AutoPush bool   `json:"autoPush,omitempty"` // 提交后自动推送，默认关
 	// Git 栏里显示工作树 / 贮藏，默认都关（app 里 GitMod.WtShown、wtTracked、appendStashes 读它们）
-	ShowWorktrees bool      `json:"showWorktrees,omitempty"` // 工作树组、"需要你"条、段头的工作树数；关着时也不算各工作树的状态、不盯它们的目录
+	ShowWorktrees bool      `json:"showWorktrees,omitempty"` // 工作树组和段头的工作树数；关着时也不算各工作树的状态、不盯它们的目录
 	ShowStashes   bool      `json:"showStashes,omitempty"`   // 贮藏组和段头的贮藏数；关着时贮藏、弹出贮藏照常能用
 	AuthorName    string    `json:"authorName,omitempty"`    // 提交时改用的作者，空为用 git 自己的配置（默认）
 	AuthorEmail   string    `json:"authorEmail,omitempty"`   //

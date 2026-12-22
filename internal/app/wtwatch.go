@@ -10,7 +10,7 @@ import (
 	"github.com/lemoeade/grove/internal/watch"
 )
 
-// 这个文件是 Git 栏"工作树"块算着状态时（WtTracked：块展开着，或收着但有工作树在等你、在跑、可合并）对链接工作树目录的监听：
+// 这个文件是 Git 栏"工作树"块算着状态时（WtTracked：块展开着，或收着但有工作树在跑、可合并）对链接工作树目录的监听：
 // 算着状态，就给 r.Worktrees 里的每个工作树
 // （最多 WtWatchMax 个；已经在工作区里打开的那个有它自己的监听，不另开）开一个只看工作区的监听（watch.StartTree：
 // 一个 FSEvents 流，被 git 忽略的目录不看），里面的文件变了只重算那一条的 WtInfo。不算状态就不监听。

@@ -563,6 +563,8 @@ func BenchmarkMarkdownRichUIFrame(b *testing.B) {
 		return View(a)
 	})
 	a, tt := dr.A, dr.T
+	uitest.SetRightBar(a, true)
+	uitest.SetBottomBar(a, true)
 	r := uitest.Repos(a)[0]
 	d := a.Ed().OpenFile(r, "README.md", true)
 	dr.Wait("读好 README.md", func() bool { return uitest.Buf(d) != nil })

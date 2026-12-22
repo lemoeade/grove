@@ -33,16 +33,12 @@ const (
 	frameExited  = 'x' // int32 退出码：shell 退出了，会话留到关掉
 	frameGone    = 'g' // 会话不在了；内容 "kicked" 是被别的连接接走了
 	frameNoClear = 'N' // 全屏程序里不清屏
-	frameBell    = 'b' // 程序响铃（BEL）或要通知（OSC 9、OSC 777）：镜像帧里没有，单独告诉窗口；内容是通知的文字，光响铃、老 termd 发的为空
 	frameListed  = 'L' // []Info
 	frameOK      = 'o'
 	frameError   = 'e'
 )
 
 const maxFrame = 32 << 20
-
-// maxSaid 是 frameBell 里通知的文字最多几字节（界面只用得上开头）。
-const maxSaid = 4 << 10
 
 // NewReq 开一个新会话。Env 是应用当时的环境（shell 用它，termd 自己的不算），终端配置的环境接在后面（同名的后面的算）。
 // Args 是给 Shell 的参数（终端配置的），空为 -l。Feed 是 shell 起来之前先喂给会话终端的（上次窗口里存下的回滚），
@@ -94,10 +90,6 @@ type Info struct {
 	Attached bool      `json:"attached,omitempty"` // 有窗口接着
 	Busy     bool      `json:"busy,omitempty"`     // 前台在跑命令
 	Started  time.Time `json:"started"`
-	// 最近一次没有窗口接着以后，第一笔和最后一笔输出的时候；没有输出为零（旧版 Grove 起的 termd 不给）。
-	// 应用据此知道窗口关着时里面的 agent 干没干活、是不是停下了。
-	AwayFrom time.Time `json:"awayFrom,omitzero"`
-	AwayTo   time.Time `json:"awayTo,omitzero"`
 }
 
 // ErrGone 是要接的会话不在了（termd 重启过、被关了）。

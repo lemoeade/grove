@@ -157,15 +157,15 @@ func TestStashAndWeb(t *testing.T) {
 	}
 }
 
-// 设置里的"在 Git 栏显示工作树 / 贮藏"默认都关：段头没有贮藏数、工作树数，展开后没有贮藏组、工作树组，
-// 侧栏顶上没有"需要你"条；干净但有工作树的仓库不自动展开。打开开关后都回来。全在临时仓库上。
+// 设置里的"在 Git 栏显示工作树 / 贮藏"默认都关：段头没有贮藏数、工作树数，展开后没有贮藏组、工作树组；
+// 干净但有工作树的仓库不自动展开。打开开关后都回来。全在临时仓库上。
 func TestGitGroupsHiddenByDefault(t *testing.T) {
 	repo := testutil.NewRepo(t, "proj")
 	repo.Write("a.txt", "原来\n")
 	repo.Commit("初始提交")
 	feat := filepath.Join(filepath.Dir(repo.Root), "proj-feat")
 	repo.Git("worktree", "add", "-q", "-b", "wt/feat", feat)
-	repo.Git("-C", feat, "commit", "-q", "--allow-empty", "-m", "工作树里的提交") // 领先 1：开着时是"可合并"、进"需要你"条
+	repo.Git("-C", feat, "commit", "-q", "--allow-empty", "-m", "工作树里的提交") // 领先 1：开着时是"可合并"
 	repo.Write("a.txt", "改\n")
 	repo.Git("stash", "push", "-q", "-m", "一条")
 
@@ -180,7 +180,7 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 	if a.Git().GitOpen(r) {
 		t.Error("干净、只有工作树的仓库不该自动展开")
 	}
-	for _, s := range []string{"1 条贮藏", "1 个工作树", "需要你"} {
+	for _, s := range []string{"1 条贮藏", "1 个工作树"} {
 		if shows(tt, s) {
 			t.Errorf("关着时不该有 %q", s)
 		}

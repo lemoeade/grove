@@ -117,7 +117,7 @@ func readingConn(t *testing.T, raw []byte) *Conn {
 	}
 }
 
-// Conn.Read 一次读不完一帧的接着给，空帧不给 (0, nil)，别的帧在它们的位置上回调。
+// Conn.Read 一次读不完一帧的接着给，空帧不给 (0, nil)，别的帧在它们的位置上回调，不认识的（老 termd 还会发响铃）跳过。
 func TestConnRead(t *testing.T) {
 	payload := bytes.Repeat([]byte("0123456789"), 10)
 	longDir := "/" + strings.Repeat("长", 3000)
@@ -130,7 +130,7 @@ func TestConnRead(t *testing.T) {
 		{frameOutput, payload},
 		{frameResized, uint32s(120, 40)},
 		{frameDir, []byte(longDir)},
-		{frameBell, []byte("做完了")},
+		{'b', []byte("做完了")},
 		{frameNoClear, nil},
 		{frameExited, binary.BigEndian.AppendUint32(nil, 42)},
 		{frameOutput, []byte("tail")},
@@ -146,7 +146,6 @@ func TestConnRead(t *testing.T) {
 	c.OnOutput = func() { log("<out>") }
 	c.OnResized = func(cols, rows int) { log("<%dx%d>", cols, rows) }
 	c.OnDir = func(dir string) { log("<%s>", dir) }
-	c.OnBell = func(said string) { log("<%s>", said) }
 	c.OnNoClear = func() { log("<noclear>") }
 	c.OnExited = func(code int) { log("<exit %d>", code) }
 	c.OnGone = func(kicked bool) { log("<gone %v>", kicked) }
@@ -162,7 +161,7 @@ func TestConnRead(t *testing.T) {
 			t.Fatalf("Read = %d, %v", n, err)
 		}
 	}
-	want := "<out><out>" + string(payload) + "<120x40><" + longDir + "><做完了><noclear><exit 42><out>tail<gone true>"
+	want := "<out><out>" + string(payload) + "<120x40><" + longDir + "><noclear><exit 42><out>tail<gone true>"
 	if got.String() != want {
 		t.Errorf("读到 %q\n要 %q", got.String(), want)
 	}

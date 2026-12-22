@@ -10,7 +10,7 @@
     "github": "lemoeade/grove"
   },
   "linux": {
-    "comment": "Multi-repo workbench: file tree, editor, Git review and terminals",
+    "comment": "Code editor for several repos at once, with Git and terminals",
     "categories": ["Development"],
     "command": "grove"
   },

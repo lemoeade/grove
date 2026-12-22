@@ -2,9 +2,9 @@
 
 English · [中文](README.zh-CN.md)
 
-Grove is a multi-repo workbench for macOS. Browse files, edit code, review Git changes and commit history, and use
-terminals in one window. The file tree and Git panel show every repo in your workspace, so you can review their
-changes together.
+Grove is a native code editor for macOS that opens all your repos in one window. Write code, search and jump across every
+repo, and commit without leaving the editor. The file tree and Git panel always show every repo in your workspace, and
+commit history and terminals are a shortcut away.
 
 Grove is written in Go, with a native UI drawn by [mygo](https://github.com/egoist/mygo). With five repos open, it uses
 about 79 MiB of memory when idle.
@@ -32,55 +32,12 @@ about 79 MiB of memory when idle.
 ### Workspace and file tree
 
 - Open a `.code-workspace` file or a folder, with multiple windows and recent workspaces on the Dock icon menu.
-- Each repo gets a color used across the file tree, Git panel, terminal tabs, start page and merged history.
-- With no tabs open, the editor area shows a keyboard-navigable start page (`↑↓ ⏎`) of changed files across all repos,
-  recently opened files and other worktrees.
+- Grove first opens with just the sidebar and the editor. `⌥⌘B` opens the history panel, `⌘J` the terminals, and each
+  workspace keeps the layout you leave it in.
+- With no tabs open, the editor area shows a keyboard-navigable start page (`↑↓ ⏎`): Quick Open, Search and New File with
+  their shortcuts, recently opened files, and changed files across all repos.
 - Multi-select and drag files across repos in the file tree, undo the last file operation (`⌘Z`), and press `Space` to
   peek with macOS Quick Look (images and PDFs included).
-
-### Git review and staging
-
-- Every repo appears in the Git panel with its own Pull / Push buttons, ahead / behind counts, and a status bar summary
-  across all repos (click to open the Git panel). Untracked files share the "Changes" group with unstaged changes.
-- **Editable diffs**: click into the right side of an unstaged, untracked or conflicted diff and type directly (`⌘S`
-  saves, `⌘F8` / `⇧⌘F8` jump between changes, `⌥Z` toggles soft wrap, collapsed-lines bars show the enclosing
-  function). Stage, unstage or discard by hunk or by selected lines, or act on selected change rows from the keyboard
-  (`Space` stages / unstages, `⌘⌫` discards).
-- **Commit box**: sits at the top of each repo as a single input line; once you type a message, the Commit button shows
-  how many files it will commit (when nothing is staged, it commits all changes including untracked files), with `▾` for
-  Commit and Push, Amend Last Commit and Undo Last Commit.
-- Resolve merge conflicts in the editor, and run merge, rebase (including interactive rebase), cherry-pick, Stash,
-  worktree and submodule operations from the UI. Worktrees and stashes in the Git panel are hidden by default and can be
-  enabled under Settings → Git (Stash and Pop Stash work either way).
-- In large repos with tens of thousands of files or commits, **Optimize Repository…** (Git menu) writes Git's commit
-  graph and untracked cache to speed up status and history without changing files, commits or settings.
-- Disabled Git actions explain why in their tooltips, and button tooltips show the `git` command they run.
-
-### Worktrees and coding agents
-
-- With worktrees shown in the Git panel, each linked worktree acts as an agent's desk with a single status mark (waiting
-  for you, running, stopped with uncommitted changes, ready to merge, has changes, idle, merged); collapsed worktree
-  groups show the most urgent mark in their header.
-- Expand a worktree to see everything it adds over the main branch — committed and uncommitted changes together — review
-  it file by file (`⌥J` / `⌥K`), or merge it into main.
-- The **"Needs you"** bar at the top of the sidebar lists worktrees across all repos that are waiting for you, have
-  uncommitted changes from an agent that stopped, or are ready to merge, with previous / next navigation.
-- Terminal tabs running agents such as `claude` or `codex` (more commands can be added in Settings) say **Needs you** in
-  an amber block when waiting for you (after working and stopping, ringing the bell, or sending a notification) and
-  “Running” in gray while running, also for agents that kept running in the background while Grove was closed. When Grove isn't in front, macOS
-  sends a notification that jumps straight to that terminal on click (toggle in Settings → Terminal).
-
-### Commit history, blame and local history
-
-- The right panel shows a commit graph for the current repo or an **All Repositories** timeline merged by time, grouped
-  into sticky date sections (Today, Yesterday, This week, Last week, This month, earlier months).
-- Click a commit to expand it inline (several can stay open at once) for its full message, metadata and changed files.
-  Commits co-authored by coding agents via `Co-Authored-By` show the agent name and can be filtered with **Agent commits
-  only** alongside **All branches**.
-- **Blame**: the end of the caret line and the status bar show the line's author and time (hover for the commit card,
-  click to locate it in history), and `⌃⌘B` opens the full blame column.
-- **Local history**: every save keeps a snapshot. **View File History** interleaves a file's Git commits and saved
-  snapshots by time, and deleted files can be recovered from the Command Palette.
 
 ### Editor, Markdown and search
 
@@ -102,14 +59,6 @@ about 79 MiB of memory when idle.
   emoji shortcodes (`:tada:`), remote badges, and styled HTML (`<style>` / `style=` grid, flex, tables, `<details>`,
   `<picture>`).
 
-### Terminals
-
-- Built on Ghostty's `libghostty-vt`. Each repo has its own terminal tabs with split panes, `⌘`-click file and URL
-  links, and saved layout and scrollback when the window closes. Right-click a pane to copy, paste, find, split, open
-  its output in a tab or close it.
-- An optional background process (`termd`, under Settings → Terminal) keeps terminal shells running after you close the
-  window and reattaches when you reopen the workspace.
-
 ### Language servers (optional)
 
 - Off by default under **Settings → Language Servers** (Grove never installs servers). Built-in support covers `gopls`
@@ -128,6 +77,53 @@ about 79 MiB of memory when idle.
   formats through its server.
 - One shared server process serves every repo (`clangd` and custom servers run one process per repo). The status bar
   shows the active server, loading progress, and a menu to restart, stop or view its log.
+
+### Git review and staging
+
+- Every repo appears in the Git panel with its own Pull / Push buttons, ahead / behind counts, and a status bar summary
+  across all repos (click to open the Git panel). Untracked files share the "Changes" group with unstaged changes.
+- **Editable diffs**: click into the right side of an unstaged, untracked or conflicted diff and type directly (`⌘S`
+  saves, `⌘F8` / `⇧⌘F8` jump between changes, `⌥Z` toggles soft wrap, collapsed-lines bars show the enclosing
+  function). Stage, unstage or discard by hunk or by selected lines, or act on selected change rows from the keyboard
+  (`Space` stages / unstages, `⌘⌫` discards).
+- **Commit box**: sits at the top of each repo as a single input line; once you type a message, the Commit button shows
+  how many files it will commit (when nothing is staged, it commits all changes including untracked files), with `▾` for
+  Commit and Push, Amend Last Commit and Undo Last Commit.
+- Resolve merge conflicts in the editor, and run merge, rebase (including interactive rebase), cherry-pick, Stash,
+  worktree and submodule operations from the UI. Worktrees and stashes in the Git panel are hidden by default and can be
+  enabled under Settings → Git (Stash and Pop Stash work either way).
+- In large repos with tens of thousands of files or commits, **Optimize Repository…** (Git menu) writes Git's commit
+  graph and untracked cache to speed up status and history without changing files, commits or settings.
+- Disabled Git actions explain why in their tooltips, and button tooltips show the `git` command they run.
+
+### Commit history, blame and local history
+
+- The right panel shows a commit graph for the current repo or an **All Repositories** timeline merged by time, grouped
+  into sticky date sections (Today, Yesterday, This week, Last week, This month, earlier months).
+- Click a commit to expand it inline (several can stay open at once) for its full message, metadata and changed files.
+  Commits co-authored by coding agents via `Co-Authored-By` show the agent name and can be filtered with **Agent commits
+  only** alongside **All branches**.
+- **Blame**: the end of the caret line and the status bar show the line's author and time (hover for the commit card,
+  click to locate it in history), and `⌃⌘B` opens the full blame column.
+- **Local history**: every save keeps a snapshot. **View File History** interleaves a file's Git commits and saved
+  snapshots by time, and deleted files can be recovered from the Command Palette.
+
+### Terminals
+
+- Built on Ghostty's `libghostty-vt`. Each repo has its own terminal tabs with split panes, `⌘`-click file and URL
+  links, and saved layout and scrollback when the window closes. Right-click a pane to copy, paste, find, split, open
+  its output in a tab or close it.
+- An optional background process (`termd`, under Settings → Terminal) keeps terminal shells running after you close the
+  window and reattaches when you reopen the workspace.
+
+### Worktrees and coding agents
+
+- With worktrees shown in the Git panel, each linked worktree has a row with its state (running, stopped with uncommitted
+  changes, ready to merge, has changes, idle, merged).
+- Expand a worktree to see everything it adds over the main branch — committed and uncommitted changes together — review
+  it file by file (`⌥J` / `⌥K`), or merge it into main.
+- Terminal tabs running agents such as `claude` or `codex` (more commands can be added in Settings) say “Running” in gray
+  while the agent is working, also for agents that kept running in the background while Grove was closed.
 
 ### Appearance and language
 

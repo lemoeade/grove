@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"slices"
 	"strconv"
 	"time"
 
@@ -13,14 +12,11 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// Git 栏里"工作树就是 agent 的工位"的界面：状态符号、展开的工作树（摘要、main...分支 的文件、终端）、"需要你"条。
-// 只有“等你”带颜色（waitBlock），别的状态都是次要灰的字（stateWord）。
+// Git 栏里工作树的界面：状态符号、展开的工作树（摘要、main...分支 的文件、终端）。状态都是次要灰的字（stateWord）。
 
 // wtStateName 是工作树状态的名字（悬停提示、读屏）。
 func wtStateName(s app.WtState) string {
 	switch s {
-	case app.WtWaiting:
-		return i18n.T("agent 在等你")
 	case app.WtRunning:
 		return i18n.T("agent 运行中")
 	case app.WtReview:
@@ -38,7 +34,7 @@ func wtStateName(s app.WtState) string {
 }
 
 // wtMark 画工作树状态 st 的符号（放在 16 见方的格子里），都是次要灰：运行中是中间有点的圆环（不动），空闲是空心圆，
-// 已合并是合并图标，别的是文件夹——等你、待审查、可合并写在这一行的右边（wtWord）。
+// 已合并是合并图标，别的是文件夹——待审查、可合并写在这一行的右边（wtWord）。
 func wtMark(st app.WtState) {
 	c, name := theme().TextMuted, wtStateName(st)
 	icon := func(ic *wui.SVG) {
@@ -60,13 +56,10 @@ func wtMark(st app.WtState) {
 	}
 }
 
-// wtWord 是工作树状态 st 的词：“等你”是琥珀的实心块，运行中、待审查、可合并是灰字，别的不写。on 见 listLook.on。
+// wtWord 是工作树状态 st 的词：运行中、待审查、可合并是灰字，别的不写。on 见 listLook.on。
 func wtWord(st app.WtState, on func() bool) {
 	word := ""
 	switch st {
-	case app.WtWaiting:
-		agentWord(app.AgentWaiting, on)
-		return
 	case app.WtRunning:
 		word = i18n.T("运行中")
 	case app.WtReview:
@@ -117,7 +110,7 @@ func wtSummaryOf(x *app.WtExpand) wtSummary {
 	return v
 }
 
-// shortDur 是"2m""12m""3h""2d"：等了 / 跑了多久，不到一分钟写秒。
+// shortDur 是"2m""12m""3h""2d"：跑了多久，不到一分钟写秒。
 func shortDur(d time.Duration) string {
 	switch {
 	case d < time.Minute:
@@ -221,68 +214,10 @@ func (p *gitPanel) wtTermRow(r *app.Repo, w app.Worktree) {
 		})
 		wui.Spacer()
 		wui.Text(read(func() string {
-			if at := p.git.WtAgent(r, w).Since(); !at.IsZero() {
+			if at := p.git.WtAgent(r, w).RunSince; !at.IsZero() {
 				return sinceDur(p.git.Now, at)
 			}
 			return ""
 		})).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.FontFeatures("tnum"))
-	})
-}
-
-// needYouBar 是 Git 栏顶上、所有仓库前面的"需要你"条（高 32，圆角 8）：只在有工作树等你、待审查或可合并时出现。有等你的才是
-// 琥珀的淡底，不然是灰的。内容是状态和工作树名：“等你”加名字，灰字的“待审查”“可合并”加名字；接着的几个同一种状态
-// 只写一遍。放不下的写"+N"；右边是上一个 / 下一个。
-func (p *gitPanel) needYouBar() {
-	type item struct {
-		repo, root, title, path string
-		state                   app.WtState
-		first                   bool // 前一个不是这种状态：写上状态
-	}
-	const maxShown = 2 // 带着状态的词，再多名字就剩不下几个字
-	t := theme()
-	items := readList(func() []item {
-		ns := p.git.NeedsYou()
-		out := make([]item, len(ns))
-		for i, n := range ns {
-			out[i] = item{n.Repo.Name, n.Repo.Root, wtTitle(n.Wt), n.Wt.Path, n.State, i == 0 || ns[i-1].State != n.State}
-		}
-		return out
-	})
-	shown := wui.NewMemoFunc(func() []item { return items.Get()[:min(len(items.Get()), maxShown)] }, slices.Equal[[]item])
-	step := func(ic *wui.SVG, label string, d int) {
-		squareButton(ic, label, label, smallToolSize, iconRow, nil, func() { p.git.StepNeedsYou(d) })
-	}
-	wui.Show(func() bool { return len(items.Get()) > 0 }, func() {
-		wui.Row().Style(s.Height(32), s.Margin(0, 8, 4, 8), s.Padding(0, 2, 0, 10), s.Gap(8), s.Radius(cardRadius), s.Align(s.Center),
-			s.NoShrink(true), s.Background(func() s.Color {
-				if slices.ContainsFunc(items.Get(), func(n item) bool { return n.state == app.WtWaiting }) {
-					return waitTint(t)
-				}
-				return bannerFill(t)
-			})).Label(i18n.T("需要你")).Children(func() {
-			wui.Row().Style(s.Gap(10), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				wui.For(shown, func(n item) item { return n }, func(n item) { needYouName(n.title, n.repo, n.state, n.first) })
-				wui.Show(func() bool { return len(items.Get()) > maxShown }, func() {
-					wui.Text(func() string { return "+" + strconv.Itoa(len(items.Get())-maxShown) }).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
-				})
-			})
-			wui.Spacer()
-			step(iconChevronUp, i18n.T("上一个需要你的工作树"), -1)
-			step(iconChevron, i18n.T("下一个需要你的工作树"), 1)
-		})
-	})
-}
-
-// needYouName 是"需要你"条上的一个工作树：状态（first 时写）加名字，等你的名字半粗。
-func needYouName(title, repo string, st app.WtState, first bool) {
-	weight := s.Weight(400)
-	if st == app.WtWaiting {
-		weight = 600
-	}
-	wui.Row().Style(s.Gap(5), s.Align(s.Center), s.MinWidth(0), s.Shrink(1)).Tooltip(repo + " · " + title + " · " + wtStateName(st)).Children(func() {
-		if first {
-			wtWord(st, nil)
-		}
-		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(weight), oneLine(), s.Shrink(1))
 	})
 }

@@ -34,12 +34,12 @@ runs `applyAccent` on both and hands them to mygo (`SetThemes`). The theme is pa
 
 ### Status colors
 
-Outside of code, color says two things: how the code changed, and what is waiting for you. The whole table is `ui/tones.go`,
+Outside of code, color says two things: how the code changed, and what has stopped and needs a decision. The whole table is `ui/tones.go`,
 shared by both styles:
 
 | Color | Means | Drawn as |
 |---|---|---|
-| Amber | Waiting for you: an agent asks, a merge or rebase stopped, conflicts, a file changed on disk and you have to choose | Only `waitBlock` (a filled block with words in it) and `barWait` (a bar's tint under body-colored text); never as text or a small dot, which red-green color blindness can't tell from red |
+| Amber | Stopped until you decide: a merge or rebase stopped halfway, conflicts, a file changed on disk and you have to choose | Only `alertBlock` (a filled block with words in it) and `barAlert` (a bar's tint under body-colored text); never as text or a small dot, which red-green color blindness can't tell from red |
 | Blue (`modifiedColor`) | Modified, renamed | `M` / `R`, file names, the dot on a folder with changes |
 | Green (`Success`) | Added, untracked | `A` / `?`, file names, `+12` |
 | Red (`Danger`) | Deleted, failed | `D`, `−4`, error messages |
@@ -48,8 +48,8 @@ shared by both styles:
 
 - A clean repository draws nothing, repositories have no colors (names are written out), and search matches are a gray
   background with bold text (`hitFill`).
-- The theme's `Warning` isn't used: it is yellow too. `TestAmberOnlyWaits` scans the sources for it and for amber outside
-  `waitBlock` / `barWait` / the "Needs you" bar. `TestToneContrast` holds every color used as text to 4.5:1 on the sidebar, the
+- The theme's `Warning` isn't used: it is yellow too. `TestAmberOnlyAlerts` scans the sources for it and for amber outside
+  `alertBlock` / `barAlert`. `TestToneContrast` holds every color used as text to 4.5:1 on the sidebar, the
   editor, a hovered row and a selected row, in both styles and themes.
 - Danger buttons have their own fill (`dangerFill`), since the dark theme's `Danger` is a light red meant for text. For the
   same reason the accent color used as text, an icon or a thin line is `accentInk`: in the dark theme the default Black is a
@@ -113,7 +113,7 @@ Everything else is the same in both styles and comes from a short list; a number
   and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
   its border without focus too (`fieldLine`).
 - **Bars** (`ui/bars.go`): every strip across a panel is `barLook(tone, under)`, at least 28 high. The tone says what it is about:
-  `barNote` (gray: read-only, a snapshot, how to use it), `barWait` (amber: waiting for you, e.g. changed on disk, a merge
+  `barNote` (gray: read-only, a snapshot, how to use it), `barAlert` (amber: needs a decision, e.g. changed on disk, a merge
   stopped halfway, conflicts to resolve) and `barBad` (red: an error, can't be applied). Text on all three is body-colored. `noticeBar(tone, icon, message, actions)` is the usual one.
 - **Rows** (`ui/accent.go`): lists get their hover and selection from `listLook`, rows outside a list from `plainRow`; both use
   `softFills`.

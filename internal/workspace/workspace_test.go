@@ -47,7 +47,8 @@ func TestStateMigration(t *testing.T) {
 		name, file, data string
 		want             want
 	}{
-		{"没有文件", "", "", want{true, true, true, ModeFiles}},
+		{"没有文件", "", "", want{true, false, false, ModeFiles}},
+		{"第 5 版 三栏都开着的照旧", StateFile, `{"version":5,"sidebar":true,"rightBar":true,"bottomBar":true}`, want{true, true, true, ModeFiles}},
 		{"第 4 版", StateFile, `{"version":4,"sidebar":false,"rightBar":true,"bottomBar":false,"sidebarMode":"search"}`, want{false, true, false, ModeSearch}},
 		{"第 4 版 模式读不懂", StateFile, `{"version":4,"sidebar":true,"rightBar":true,"bottomBar":true,"sidebarMode":"zzz"}`, want{true, true, true, ModeFiles}},
 	}
@@ -99,15 +100,15 @@ func TestStateOlderFormats(t *testing.T) {
 		sidebarW               float32
 		rightW                 float32
 	}
-	open := want{sidebar: true, right: true, bottom: true, mode: ModeFiles} // 布局的默认：三栏开着、文件树
+	open := want{sidebar: true, mode: ModeFiles} // 布局的默认：只开侧栏、文件树
 	for _, tc := range []struct {
 		name, file, data string
 		want             want
 	}{
 		{"面板表", StateFile, `{"panels":{"files":false,"changes":true,"history":false,"terminal":false},"added":["/a"],"unified":true,"sidebarW":300,"centerPct":60}`,
-			want{true, true, true, ModeFiles, []string{"/a"}, true, 300, 0}},
+			want{true, false, false, ModeFiles, []string{"/a"}, true, 300, 0}},
 		{"面板表 第 1 版", StateFile, `{"version":1,"panels":{"files":false,"changes":true,"history":false,"terminal":true},"unified":true}`,
-			want{true, true, true, ModeFiles, nil, true, 0, 0}},
+			want{true, false, false, ModeFiles, nil, true, 0, 0}},
 		{"四个布尔", StateFile, `{"panels":[false,true,false,true]}`, open},
 		{"只有 repos.json", "repos.json", `{"added":["/x"],"hidden":["/y"]}`, open},
 		{"第 2 版", StateFile, `{"version":2,"added":["/a"],"sidebar":true,"rightBar":false,"bottomBar":true,"sidebarMode":"git","rightW":320,"searches":["needle"]}`,

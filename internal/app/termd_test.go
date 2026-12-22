@@ -1,7 +1,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -239,7 +238,7 @@ func TestTermdAttachFailsKeepsSession(t *testing.T) {
 	}
 }
 
-// 关了窗口、agent 还在终端后台进程里干活：重开后没点进终端也要接回来，不然标签和工作树上什么都不画，不知道它在等你。
+// 关了窗口、agent 还在终端后台进程里干活：重开后没点进终端也要接回来，不然标签和工作树上什么都不画。
 // 只接前台跑着 agent 的；空着的 shell、跑着别的命令的、别的窗口接着的照旧等第一次显示。
 func TestRejoinAgents(t *testing.T) {
 	_, _, _, ws := testutil.ThreeRepos(t)
@@ -316,38 +315,10 @@ func TestRejoinAgents(t *testing.T) {
 	c.Close()
 }
 
-// 窗口关着时 agent 干了一阵活停下来，接回来就是等你，从停下的时候算起；只闪了一下的、还在干的不是。
-func TestRejoinWaiting(t *testing.T) {
+// 没有 termd 在跑：接回 agent 什么都不做，也不起一个。
+func TestRejoinNoTermd(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
-	now := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
-	for _, tc := range []struct {
-		name     string
-		from, to time.Duration // 离现在多久以前
-		waiting  bool
-	}{
-		{"干了一小时，十分钟前停的", 70 * time.Minute, 10 * time.Minute, true},
-		{"只闪了一下", 10*time.Minute + time.Second, 10 * time.Minute, false},
-		{"还在干", time.Hour, time.Second, false},
-	} {
-		a, _ := newTestApp(t, ws)
-		a.Ws.Term.agents = &agentPoller{quit: true}
-		a.W.Host.clock = func() time.Time { return now }
-		a.W.Proc.TermdStart = func(*Process, string) error { return errors.New("测试里没有 termd") }
-		a.W.Shared.Settings.Shell = "/usr/bin/true"
-		tm := a.Term()
-		_, _, p := tm.ActivePane()
-		p.Sid = "s1"
-		tm.rejoin(termd.Info{Sid: "s1", AwayFrom: now.Add(-tc.from), AwayTo: now.Add(-tc.to)})
-		if !p.Started() {
-			t.Fatalf("%s：没接", tc.name)
-		}
-		if got := !p.waitAt.IsZero(); got != tc.waiting || got && (!p.waitAt.Equal(now.Add(-tc.to)) || !p.waitStop) {
-			t.Errorf("%s：waitAt=%v waitStop=%v", tc.name, p.waitAt, p.waitStop)
-		}
-		a.Close()
-	}
-	_, ws2 := testutil.TempRepo(t) // 没有 termd 在跑：什么都不做，也不起一个
-	a, _ := newTestApp(t, ws2)
+	a, _ := newTestApp(t, ws)
 	a.W.Proc.TermdStart = func(*Process, string) error { t.Error("为了接回 agent 起了 termd"); return nil }
 	_, _, p := a.Term().ActivePane()
 	p.Sid = "s1"

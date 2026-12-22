@@ -6,29 +6,32 @@ decision, not an implementation detail.
 
 ## In one sentence
 
-Grove is a native macOS window for one person working across several repos at once, often with coding agents writing
-in parallel: see every repo's changes, review them, decide, and commit, at under 100 MB idle.
+Grove is a native macOS code editor for one person working across several repos at once: open them all in one window,
+write code, see what changed and commit it, at under 100 MB idle.
 
 ## Who it is for
 
 One developer on a Mac with Apple Silicon, with a workspace of a handful of repos (typically 2–10) that change
-together, and often a few Claude Code / Codex sessions running in terminals and worktrees. Not teams sharing one
-window, not servers, not other platforms.
+together. Some of that code may come from Claude Code or Codex running in a terminal; the files, the diff and the commit
+are the same either way. Not teams sharing one window, not servers, not other platforms.
 
 ## Core jobs, in priority order
 
-1. **See what changed, everywhere.** The Git panel and file tree list every repo; the start page, the status bar
-   summary and the "Needs you" bar say where to look next.
-2. **Review and decide.** Diffs (side by side / unified, edit in place), staging by hunk or line, worktree review and
-   merge, the merged history of all repos, who wrote a commit (agent Co-Authored-By).
-3. **Land it safely.** Commit, Fetch / Pull / Push, merge, rebase, cherry-pick, Stash, conflicts, with a confirmation
+1. **Write code.** Open a file, change it, save it: `⌘P`, tabs and splits, multiple carets, find and replace, completion,
+   outline, formatters and checks on save. It has to feel right on every keystroke, in small files and large ones.
+2. **Find your way across repos.** The file tree, search and replace, Go to Definition and Find References cover every
+   repo at once, by name without a language server and more precisely with one.
+3. **See what changed and commit it.** The Git panel and file tree list every repo; diffs you can edit in place, staging
+   by hunk or line, commit, blame, the history of one repo or of all of them.
+4. **Land it safely.** Fetch / Pull / Push, merge, rebase, cherry-pick, Stash, conflicts, worktrees, with a confirmation
    before anything that loses data, changes a remote or rewrites history.
-4. **Run things next to the code.** Terminals per repo, with an agent's state (waiting for you / running) on its tab.
-5. **Fix what you just reviewed.** An editor good enough to make the fix in place: find, multiple carets, outline,
-   optional language servers, formatters and checks on save.
+5. **Run things next to the code.** Terminals per repo, tasks, the Problems panel.
 
-Job 5 serves jobs 1–3. The editor and the Markdown preview exist so you don't have to leave Grove to fix or read what
-you are reviewing, not to compete with a general-purpose editor.
+The editor comes first. A new install opens with the sidebar and the editor and nothing else: Git, history and terminals
+are one shortcut away and stay the way you leave them. When two jobs want the same space, the file you are editing wins.
+
+This order is the owner's decision of 2026-12-22. Before that, this page put reviewing what coding agents wrote first and
+the editor last, and Grove told you when an agent was waiting for you.
 
 ## Principles
 
@@ -38,12 +41,14 @@ resource budget: idle ≤ 100 MB, hard cap 300 MB for the Grove process, checked
 
 ## Not doing
 
-- **A general-purpose IDE.** No debugger, no plugin or extension system, no notebooks, no remote development. New
-  editor features need to answer "does this help review or fix a change?".
+- **A platform.** No debugger, no plugin or extension system, no notebooks, no remote development. Grove is an editor
+  with Git and terminals in it.
 - **New Markdown / HTML rendering features for their own sake.** The preview is in maintenance mode: fix what real
   READMEs break, don't extend the CSS engine otherwise.
-- **An agent harness or orchestrator.** Grove shows what agents did and lets you decide; it doesn't run, schedule or
-  prompt them.
+- **Watching over coding agents.** An agent is a program in a terminal: its tab says "Running" while it prints, and that is
+  all. Grove doesn't guess whether an agent wants an answer, doesn't collect agents in one place, doesn't send
+  notifications about them, and doesn't run, schedule or prompt them. The "Needs you" bar, the waiting mark on terminal
+  tabs and worktrees and the notification were removed on 2026-12-22; don't bring them back in another form.
 - **Accounts, servers, cloud sync, telemetry.** Grove only talks to a remote when you start a Git operation, and to
   GitHub Releases to check for updates.
 - **Other platforms as first-class targets.** Grove is designed and tested for macOS on Apple Silicon. Linux and
@@ -54,10 +59,12 @@ resource budget: idle ≤ 100 MB, hard cap 300 MB for the Grove process, checked
 
 A feature belongs in Grove when all of these hold:
 
-1. It makes one of jobs 1–4 better, or it is part of job 5 for fixes that come out of review.
+1. It makes one of the core jobs better. The higher the job is on the list, the more that counts.
 2. It works for every repo at once (no "current repo + switcher" views).
 3. It writes only on an explicit user action, and asks before anything destructive.
 4. It fits the memory budget with everything open, and the idle number doesn't move.
+5. It stays out of the way while you edit: a new panel, bar, badge or default needs a better reason than being useful to
+   someone.
 
 If it fails 1, the answer is no even when it is cheap: every feature is code to keep working across mygo upgrades.
 
@@ -67,9 +74,9 @@ On 2026-11-08 a larger direction was written down: Grove as an agent version con
 background service, MCP tools, hook recipes and a git shim, recording who wrote what, declared scopes, proofs and
 decision records. That document (`docs/requirements.md`) is kept under the tag `archive/map-step1` and is not on main.
 
-The parts that serve the current jobs landed: worktrees as agents' desks with one status mark each, the "Needs you"
-bar, agent attribution and the Agent commits filter in History, agent state on terminal tabs. The jj kernel, the
-background service and the agent-facing channels are not on the roadmap. Reopening them is the owner's call, and the
+What is left of it on main: worktrees in the Git panel with their state (off by default), agent attribution and the Agent
+commits filter in History, "Running" on terminal tabs. The jj kernel, the background service and the agent-facing
+channels are not on the roadmap. Reopening them is the owner's call, and the
 decision gets written here first, with a first step that is useful on its own.
 
 ## Open questions for the owner

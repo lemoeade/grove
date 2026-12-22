@@ -136,8 +136,7 @@ func termRows(t settingsTable, win *app.Window, term app.TermMod, daemonChanged 
 		t.choice(pageTerm, "termDock", "", termDockNames).as("位置"),
 		settingsTable{set: t.set, done: func() { t.done(); daemonChanged() }}.toggle(pageTerm, "termDaemon", termdDesc).now(func() string { return i18n.Tf(termdDesc, termdMB) }),
 		{Page: pageTerm, Label: "后台", Desc: "终端后台进程在不在跑、几个会话；停止…", Draw: func(f settingField) { termdField(f.titled(f.label), win, term) }},
-		t.text(pageTerm, "agentNames", "终端前台是这些命令时，标签上标出 agent 在等你（停下来了、响铃）或运行中；claude、codex、gemini、aider、opencode 不用写。逗号分开", "goose, amp"),
-		t.toggle(pageTerm, "noAgentNotify", "Grove 的窗口不在最前面时弹一条，点了回到那个终端；第一次 macOS 会问让不让发。声音和样式在系统设置 → 通知里调"),
+		t.text(pageTerm, "agentNames", "终端前台是这些命令而且在输出时，标签上写“运行中”；claude、codex、gemini、aider、opencode 不用写。逗号分开", "goose, amp"),
 	}
 }
 
@@ -146,7 +145,7 @@ func gitRows(t settingsTable, current func() *app.Repo) []settingRow {
 	return []settingRow{
 		t.choice(pageGit, "pullMode", "", pullModeNames),
 		t.toggle(pageGit, "autoPush", "提交成功后马上推送当前分支（默认关）"),
-		t.toggle(pageGit, "showWorktrees", "工作树组、顶上的“需要你”条和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）"),
+		t.toggle(pageGit, "showWorktrees", "工作树组和段头的工作树数；关着时都不出现，也不再盯各工作树的目录（默认关）"),
 		t.toggle(pageGit, "showStashes", "贮藏组和段头的贮藏数；关着时贮藏还在，贮藏、弹出贮藏照常能用（默认关）"),
 		t.toggle(pageGit, "noInlineBlame", "光标所在行的行尾显示作者、多久前和提交摘要（改了没保存时不显示）"),
 		t.toggle(pageGit, "noBlameStatus", "状态栏写光标所在行是谁、多久前改的；点了在右栏历史里看那次提交（改了没保存时不显示）"),

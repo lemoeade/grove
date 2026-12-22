@@ -341,7 +341,7 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	a, wait := newTestAppIn(t, wsA, stateDir)
 	a.Start()
 	wait("甲的状态", func() bool { return idle(a.Ws.Repos[0])() })
-	a.W.Lay.RightBar, a.W.Lay.SidebarW, a.W.Lay.Unified, a.W.Lay.SidebarMode = false, 400, true, workspace.ModeGit
+	a.W.Lay.BottomBar, a.W.Lay.SidebarW, a.W.Lay.Unified, a.W.Lay.SidebarMode = true, 400, true, workspace.ModeGit
 
 	// 乙没记过：接着用甲的
 	a.Space().OpenWorkspace(wsB)

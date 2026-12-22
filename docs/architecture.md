@@ -174,7 +174,7 @@ multiple windows), see [App, commands and windows](architecture/app.md).
 | [Editor, search and local history](architecture/editor.md) | Documents and tabs (`Doc` / shared `Document`, payloads, attachments, decoded images), file sizes, encodings, atomic saving, formatting and linting, outline and sticky scroll, navigation and Command Palette, editor groups, cross-repository search and replace, local history |
 | [Markdown rendering](architecture/markdown.md) | Preprocessing in `mdprep` and `emoji`, layout and drawing in `gmd`, cascading in `css`, Mermaid and MathJax (`render`), side-by-side preview and scroll sync |
 | [Language features and language servers](architecture/lsp.md) | `internal/app/langclient` and `internal/lsp`: built-in servers (`gopls`, `typescript-language-server`, `clangd`, `rust-analyzer`, `ty`, `ruff`) and trust boundaries, custom servers, primary + additional servers, orphan cleanup, lifecycle and document sync, editor features and name-based fallbacks, validated write operations / refactor preview / `workspace/applyEdit` gate, settings and status bar |
-| [Terminal](architecture/terminal.md) | Tabs and splits, tasks, agent status and notifications, saving scrollback, the `termd` background process |
+| [Terminal](architecture/terminal.md) | Tabs and splits, tasks, agent status, saving scrollback, the `termd` background process |
 | [Appearance and localization](architecture/look.md) | VS Code and Grove visual styles, window backdrops, frosted-glass overlays (`ui/frost.go`), accent colors and list selection, UI zoom, the app icon, Chinese and English localization |
 
 Other documents: [product scope](product.md), [testing](testing.md), [releasing](release.md), [shortcut table](shortcuts.md),

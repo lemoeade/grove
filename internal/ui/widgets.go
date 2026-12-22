@@ -626,7 +626,7 @@ func codeColor(t *wui.Theme, code byte) style.Color {
 		return modifiedColor(t)
 	case 'D':
 		return t.Danger
-	case 'U': // 冲突在等你解决：字母是琥珀的实心块（codeLetter），名字就是正文色
+	case 'U': // 冲突要解决：字母是琥珀的实心块（codeLetter），名字就是正文色
 		return t.Text
 	}
 	return t.TextMuted

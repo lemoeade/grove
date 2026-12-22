@@ -47,6 +47,7 @@ func startBenchUI(b *testing.B, ws string) *uitest.Driver {
 		winOf(a.W).bareStart = true
 		return View(a)
 	})
+	uitest.SetRightBar(dr.A, true) // 量的是历史开着、底栏收着
 	uitest.SetBottomBar(dr.A, false)
 	dr.T.SetSize(1280, 800)
 	for _, r := range uitest.Repos(dr.A) {

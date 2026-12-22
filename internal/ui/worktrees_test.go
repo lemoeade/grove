@@ -58,9 +58,6 @@ func TestWorktreeBlock(t *testing.T) {
 	if tt.HasText("proj-demo") || tt.HasText("proj-feat") || tt.HasText(i18n.Tf("%s 有改动", "1")) {
 		t.Errorf("行里不写目录名，组头不写说明：%q", tt.Texts())
 	}
-	if tt.HasText(i18n.T("需要你")) {
-		t.Error("没有等你、可合并的工作树时不该有\"需要你\"条")
-	}
 	accessCheck(t, tt, "工作树块展开")
 
 	// 单击：右栏看 wt/feat 的历史（有它自己的提交），胶囊 × 回到仓库自己的历史
@@ -186,7 +183,6 @@ func TestWorktreeKeys(t *testing.T) {
 	mustClick(t, tt, "展开 工作树")
 	wait("懒算的状态", func() bool { return uitest.WorktreeInfo(pr) != nil && !uitest.WorktreesLoading(pr) })
 	tt.Frame()
-	mustText(t, tt, i18n.T("需要你"))    // wt/feat 干净、领先 1：可合并，"需要你"条出现
 	ws := a.Git().SortedWorktrees(pr) // 组里按状态排：可合并的 wt/feat 在没有 agent 的分离 HEAD 前面
 	w1, w2 := ws[0], ws[1]
 	title := func(w app.Worktree) string {

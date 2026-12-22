@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -11,11 +12,10 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// 起始页：编辑区什么都没开时出来，列着有改动的文件和最近打开的文件；↑↓ 在行间走（到头停住），⏎ 打开；
-// 点一行有改动的文件开它的 Diff，起始页就让给它。
+// 起始页：编辑区什么都没开时出来，从上到下是打开 / 搜索 / 新建这几个命令、最近打开的文件、有改动的文件；↑↓ 在行间走
+// （到头停住），⏎ 打开；点命令就执行，点一行有改动的文件开它的 Diff，起始页就让给它。只有一个仓库时不写仓库标题。
 func TestStartPage(t *testing.T) {
 	alpha := testutil.NewRepo(t, "alpha")
 	alpha.Write("a.txt", "a\n")
@@ -30,22 +30,27 @@ func TestStartPage(t *testing.T) {
 	a.Repos().RefreshRepo(uitest.Repos(a)[0], app.WhyManual)
 	wait("仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
-	for _, s := range []string{"有改动的文件", "最近打开", "打开文件…"} {
+	for _, s := range []string{"开始", "最近打开", "有改动的文件"} {
 		if !tt.HasText(s) {
 			t.Fatalf("起始页上没有 %q：%q", s, tt.Texts())
 		}
+	}
+	if texts := tt.Texts(); slices.Index(texts, "开始") > slices.Index(texts, "最近打开") || slices.Index(texts, "最近打开") > slices.Index(texts, "有改动的文件") {
+		t.Fatalf("三块的顺序：%q", texts)
 	}
 	chs := uitest.Status(uitest.Repos(a)[0]).Changes
 	if len(chs) != 2 {
 		t.Fatalf("改动 = %v，要两个", chs)
 	}
-	rows := []string{"alpha/" + chs[0].Path, "alpha/" + chs[1].Path, "alpha/b.txt"}
+	rows := []string{"打开文件夹…", "底栏（终端 / 输出）", "alpha/b.txt", "alpha/" + chs[0].Path, "alpha/" + chs[1].Path}
 
-	if err := tt.Focus("快速打开 ⌘P"); err != nil {
+	if err := tt.Focus("快速打开…"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Key(0, wui.KeyDown) // 键盘在页上、不在哪一行：到第一行
-	tt.Frame()
+	for range 4 { // 快速打开、搜索、新建文件、打开文件、打开文件夹
+		tt.Key(0, wui.KeyDown)
+		tt.Frame()
+	}
 	focus := func(want int) {
 		t.Helper()
 		for i, r := range rows {
@@ -58,7 +63,7 @@ func TestStartPage(t *testing.T) {
 	for _, k := range []struct {
 		key  wui.Key
 		want int
-	}{{wui.KeyDown, 1}, {wui.KeyDown, 2}, {wui.KeyDown, 2}, {wui.KeyUp, 1}, {wui.KeyDown, 2}} {
+	}{{wui.KeyDown, 1}, {wui.KeyDown, 2}, {wui.KeyDown, 3}, {wui.KeyDown, 4}, {wui.KeyDown, 4}, {wui.KeyUp, 3}, {wui.KeyUp, 2}} {
 		tt.Key(0, k.key)
 		tt.Frame()
 		tt.Frame()
@@ -83,6 +88,41 @@ func TestStartPage(t *testing.T) {
 	if tt.HasText("有改动的文件") {
 		t.Fatal("开了 Diff 以后起始页应让给它")
 	}
+
+	a.Exec("file.closeAll")
+	tt.Frame()
+	mustClick(t, tt, "底栏（终端 / 输出）") // 点命令就执行；底栏开着时不列它（那时点它是关掉）
+	if !uitest.BottomBar(a) || hasLabel(tt, "底栏（终端 / 输出）") {
+		t.Fatalf("点了应打开底栏、不再列它：%v %q", uitest.BottomBar(a), tt.Texts())
+	}
+}
+
+// 第一次打开（没有 state.json）：侧栏的文件树和编辑器，历史、终端都收着；⌥⌘B、⌘J 打开，存下来，下次照旧开着。
+func TestFirstLaunchLayout(t *testing.T) {
+	repo := testutil.NewRepo(t, "solo")
+	repo.Write("a.txt", "a\n")
+	repo.Commit("初始提交")
+	ws, stateDir := testutil.Workspace(t, repo.Root), t.TempDir()
+	open := func() (*app.App, *uitest.Tester) {
+		dr := uitest.Start(t, ws, stateDir, func(a *app.App) func() { return View(a) })
+		dr.T.Frame()
+		return dr.A, dr.T
+	}
+	a, tt := open()
+	if !shows(tt, "筛选文件") || shows(tt, "调整右栏宽度") || shows(tt, "调整底栏高度") || !tt.HasText("开始") {
+		t.Fatalf("第一次打开该只有文件树和编辑区：%q", tt.Texts())
+	}
+	tt.Key(wui.Alt|wui.Cmd, wui.KeyB)
+	tt.Frame()
+	if !shows(tt, "调整右栏宽度") {
+		t.Fatal("⌥⌘B 该打开历史")
+	}
+	uitest.SetBottomBar(a, true)
+	a.MarkDirty()
+	a.Close()
+	if a, tt = open(); !uitest.RightBar(a) || !uitest.BottomBar(a) || !shows(tt, "调整右栏宽度") {
+		t.Fatalf("存过的布局该照旧：右栏 %v 底栏 %v", uitest.RightBar(a), uitest.BottomBar(a))
+	}
 }
 
 // 三个仓库：有改动的两个（alpha 改了一个、多一个未跟踪的，beta 改了一个）的改动都列出来，干净的 gamma 不列；
@@ -104,10 +144,10 @@ func TestStartPageThreeRepos(t *testing.T) {
 	if hasLabel(tt, "gamma/gamma.md") {
 		t.Fatal("干净的 gamma 不该列改动")
 	}
-	if err := tt.Focus("快速打开 ⌘P"); err != nil {
+	if err := tt.Focus("底栏（终端 / 输出）"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Key(0, wui.KeyDown) // 键盘在页上、不在哪一行：到第一行
+	tt.Key(0, wui.KeyDown) // 没有最近的文件：命令下面就是改动
 	tt.Frame()
 	for i, want := range rows {
 		if i > 0 {
@@ -173,7 +213,7 @@ func TestStartPageKeepsFocus(t *testing.T) {
 }
 
 // TestScreenshotStartPage 是 start-page.png / start-page-dark.png（WORKBENCH_SHOT=目录 时才跑）：两个仓库都有改动，
-// 最近打开过三个文件，api-server 有一个有改动的工作树；编辑区没开文件，画的是起始页。
+// 最近打开过三个文件；编辑区没开文件，画的是起始页。侧栏是文件树，别的面板照第一次打开时的样子收着。
 func TestScreenshotStartPage(t *testing.T) {
 	dir := os.Getenv("WORKBENCH_SHOT")
 	if dir == "" {
@@ -186,9 +226,6 @@ func TestScreenshotStartPage(t *testing.T) {
 	api.Write("handlers/user.go", "package handlers\n")
 	api.Write("handlers/order.go", "package handlers\n")
 	api.Commit("Scaffold the API server")
-	wt := filepath.Join(filepath.Dir(api.Root), "api-server-search")
-	api.Git("worktree", "add", "-q", "-b", "wt/search", wt)
-	api.In(wt).Write("search/index.go", "package search\n")
 	api.Write("handlers/order.go", "package handlers\n\n// ListOrders returns all orders.\n")
 	api.Write("handlers/user.go", "package handlers\n\n// ListUsers returns all users.\n")
 	api.Write("store/cache.go", "package store\n")
@@ -199,21 +236,17 @@ func TestScreenshotStartPage(t *testing.T) {
 	web.Write("src/App.tsx", "export default function App() {}\n")
 
 	a, tt, wait := newUI(t, testutil.Workspace(t, api.Root, web.Root), termState(t, false))
+	uitest.SetRightBar(a, false)
 	shotEnglish(t, a, tt)
 	winOf(a.W).bareStart = false
-	showGroups(a)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)
-	a.Ed().ShowSidebar(workspace.ModeGit)
 	uitest.Shared(a).Recent = []string{filepath.Join(api.Root, "main.go"), filepath.Join(web.Root, "package.json"), filepath.Join(api.Root, "go.mod")}
 	for _, r := range uitest.Repos(a) {
+		a.Tree().EnsureFiles(r)
 		a.Repos().RefreshRepo(r, app.WhyManual)
 	}
-	wait("两个仓库的状态和工作树", func() bool { return uitest.AllLoaded(a)() && len(uitest.Worktrees(uitest.Repos(a)[0])) >= 1 })
-	a.Git().ToggleWorktrees(uitest.Repos(a)[0])
-	wait("工作树的状态", func() bool {
-		return uitest.WorktreeInfo(uitest.Repos(a)[0]) != nil && !uitest.WorktreesLoading(uitest.Repos(a)[0])
-	})
+	wait("两个仓库的状态和文件", func() bool { return uitest.AllLoaded(a)() && tt.HasText("go.mod") && tt.HasText("package.json") })
 	writeShot(t, tt, dir, "start-page.png")
 	tt.SetDark(true)
 	writeShot(t, tt, dir, "start-page-dark.png")

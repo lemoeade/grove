@@ -128,32 +128,16 @@ Running happens in `app/tasks.go`:
 
 ## Agent status
 
-When an agent such as claude or codex is running in a terminal, its status is computed per pane and then aggregated per worktree
-(`app/agents.go`). It's all computed locally and only looks at Grove's own terminals; it doesn't read agent logs or talk to their
-APIs.
+When an agent such as claude or codex is running in a terminal, its tab says whether it is working, and so does the worktree it
+is in (`app/agents.go`). It's all computed locally and only looks at Grove's own terminals; it doesn't read agent logs or talk to
+their APIs. Grove doesn't guess whether an agent has a question for you and never notifies: the bell (BEL) and notification
+requests (OSC 9 / OSC 777) of any program are ignored (see [product.md](../product.md#not-doing)).
 
-### Three states
+### Running / idle
 
-- Waiting for you (`AgentWaiting`): while you weren't looking at the pane, the terminal rang the bell (BEL) or requested a
-  notification (OSC 9 / OSC 777), or an agent worked for a while and then stopped. Looking at it (`paneLooked`) means the
-  window is in front (`inFront`) and the keyboard is in that pane; the focus inside a window stays put when you switch to
-  another app, so the focus alone isn't enough.
-  - The bell alone isn't enough either: Claude Code's `preferredNotifChannel` defaults to `auto`, which only notifies in
-    terminals it knows by `TERM_PROGRAM` (iTerm2, kitty, Ghostty, and Terminal.app with its bell off). In Grove it stays silent.
-  - "Worked for a while" is at least 3 seconds of output (`agentWorked`) since you last looked (`lookAt`) or since it last
-    started waiting; then 10 seconds without output (`agentQuiet`). A TUI drawing its first screen, or redrawing when it loses
-    focus, takes a moment and doesn't count, and neither does the echo of what you typed before leaving.
-  - Recorded in `TermPane.waitAt` (`TermMod.wait`), and cleared when the user switches into that pane (`FocusPane`, `GoToPane`).
-    An agent that stopped and then went back to work by itself counts as running again. A pane whose shell has exited never
-    counts as waiting (nobody is left to answer).
-  - Sequences are recognized via the mygo terminal's `OnBell` / `OnNotify` (a BEL used as the terminator in OSC 0/2/7/52 doesn't
-    count).
-  - termd sessions hook these two callbacks on the headless terminal and send `frameBell` to the window (recorded when no window is
-    attached, with one frame sent on attach); on the window side it's `Conn.OnBell`. The frame carries the notification's text,
-    at most 4 KB. It is empty for a plain bell and from a termd started by an older Grove.
-- Running / idle (`AgentRunning` / `AgentIdle`): the foreground command is on the agent list (`DefaultAgents`: claude, codex,
-  gemini, aider, opencode, plus the "Agent commands" setting `AgentNames`); output within the last 10 seconds (`agentQuiet`) counts
-  as running, otherwise idle.
+`AgentRunning` / `AgentIdle`: the foreground command is on the agent list (`DefaultAgents`: claude, codex, gemini, aider,
+opencode, plus the "Agent commands" setting `AgentNames`); output within the last 10 seconds (`agentQuiet`) counts as running,
+otherwise idle.
 
 ### Background polling
 
@@ -172,31 +156,14 @@ APIs.
 
 - Which worktree the pane's current folder (`TermPane.workDir`: OSC 7, or the last lsof reading if absent) falls in
   (`git.Under` / `SamePath`; a folder inside a worktree nested within another counts toward the nested one).
-- `WtAgent(r, w)` takes the pane that most needs you (waiting for you > running > idle), along with when it started running /
-  waiting and which terminal it is.
+- `WtAgent(r, w)` takes the busiest pane (running > idle), along with when it started running and which terminal it is.
 - `GoToPane` switches to that pane (for the bottom panel: open the bottom panel, switch repository and tab; for the editor area:
   switch to that tab).
 
-### System notification
-
-`app/agentnotify.go`. When a pane starts waiting and its window isn't in front, `TermMod.notify` sends one notification; the
-setting `noAgentNotify` turns it off.
-
-- Title: the agent's command ("claude is waiting for you"; "A terminal is waiting for you" if the foreground command isn't an
-  agent). Subtitle: the repository, plus the folder of the linked worktree. Body: the text the program sent with OSC 9 / 777,
-  else the terminal's title without its leading status symbol (Claude Code puts the task there), else the tab's name.
-- One per wait: the ID is per pane, so the next one replaces it, and it is only sent again after the agent worked and stopped
-  again. Switching into the pane, closing it or its shell exiting withdraws it (`unnotify`).
-- A click (`openWaiting`) raises the window and goes through `GoToPane`.
-- Sending goes through `Process.Notify` in the background, because the first one blocks until the user answers macOS's
-  permission prompt. If the system reports that notifications aren't allowed, the status bar says once where to allow them
-  (right after the user declines, macOS may not report it). Tests replace `Notify` / `Unnotify`; `Process.Offline` makes them do
-  nothing.
-
 ### UI
 
-After the title of a terminal tab (bottom panel and editor area), waiting for you is written as "Needs you" in an amber block and
-running as "Running" in gray (`agentMark` / `agentWord` in `ui/agents.go`); idle and no agent write nothing. Worktree rows in the Git
+After the title of a terminal tab (bottom panel and editor area), running is written as "Running" in gray (`agentMark` /
+`agentWord` in `ui/agents.go`); idle and no agent write nothing. Worktree rows in the Git
 sidebar use the same words (`wtWord` in `ui/wtrows.go`). Nothing turns: agents run for hours, and an animation that never ends draws a
 frame on every refresh of the display and keeps mygo's frame memory from being released (`TestAgentMarkStill`).
 
@@ -263,10 +230,7 @@ panes run in the terminal background process termd, and terminals in the window 
   in the Grove session, so reopening the same workspace reattaches (if the session is gone, a new one is opened with a notice).
   A pane attaches when it is first shown, except where an agent is running: `rejoinAgents` asks a termd that is already up
   (it never starts one) for the sessions this workspace remembers and attaches those with an agent in the foreground right
-  after the workspace opens, unless another window has them. Until then nothing would show that they exist. `Info.AwayFrom` /
-  `AwayTo` are the first and last output since the last window left; an agent that worked at least `agentWorked` in that time
-  and has been quiet for `agentQuiet` starts out as waiting for you, counted from its last output. A termd started by an
-  older Grove doesn't send them, and such an agent shows as idle.
+  after the workspace opens, unless another window has them. Until then nothing would show that they exist.
   Closing a pane or tab, removing a repository and restarting close the session (the shell receives SIGHUP).
   A new session whose `Hello` could not be written to the connection that asked for it (the client gave up after its 5 s
   wait, or the app exited mid-dial) is closed at once: the sid only travels in that frame, so nobody could attach to it,
@@ -275,8 +239,6 @@ panes run in the terminal background process termd, and terminals in the window 
   (`dialResult.mute`): the pane says so, keeps its sid and starts no other shell, and Restart Terminal attaches again.
   A pane whose connection to termd broke while the session may still be running keeps its sid (`savedSid`) and closes the session
   over a new connection (`killLoose`).
-- Bell: when a session's headless terminal rings the bell or requests a notification, it sends `frameBell` (mirror frames don't
-  carry it); see [Agent status](#agent-status) above.
 - Exiting: sessions whose shell has exited and that have no attached window are removed after `Linger` (`DefaultLinger`, 10
   seconds); with no sessions and no connections for 60 seconds (`DefaultIdle`), termd exits on its own and deletes the socket.
   SIGTERM / SIGINT hang up all shells and then exit.

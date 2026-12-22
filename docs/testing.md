@@ -204,9 +204,10 @@ test can't reach the real Trash or system panels by accident; a test that needs 
   the terminal) must actually be triggered by a Tester test.
 - The Settings window uses a second Tester (`newTester(t, SettingsView(a), …)`) that shares one `App` with the main
   window.
-- `newUI` draws the editor area's start page empty (`winOf(a.W).bareStart = true`): the start page lists file names and
-  words like "Worktrees" that would collide with those in the sidebar and right panel (the Tester finds elements by text, and
-  `HasText` matches substrings). Tests that need the start page set it back to `false` after `newUI` and restore it with
+- `newUI` opens the right and bottom panels unless the test wrote its own state.json (the app itself first opens with only
+  the sidebar and the editor, see `TestFirstLaunchLayout`), and draws the editor area's start page empty
+  (`winOf(a.W).bareStart = true`): the start page lists file names and command names that would collide with those in the
+  sidebar and the title bar (the Tester finds elements by text, and `HasText` matches substrings). Tests that need the start page set it back to `false` after `newUI` and restore it with
   `t.Cleanup`.
 - For the English UI use `i18n.Set("en")` + `Tester.SetLocale(i18n.Locale())` (with `t.Cleanup(func() { i18n.Set("") })`);
   `TestEnglishUI` checks that the main window, context menus and the Command Palette contain no Chinese.

@@ -50,10 +50,10 @@ func foldArrow(size float32, open func() bool) wui.Element {
 	}))
 }
 
-// codeLetter 是文件树和 Git 栏行末的 git 状态字母（M / A / ? …），在强调色底上（on）是白的；有冲突（U）在等你解决，是琥珀的实心块。
+// codeLetter 是文件树和 Git 栏行末的 git 状态字母（M / A / ? …），在强调色底上（on）是白的；有冲突（U）要解决，是琥珀的实心块。
 func codeLetter(code byte, on func() bool) {
 	if code == 'U' {
-		waitBlock(string(code)).Style(s.Font(mono()))
+		alertBlock(string(code)).Style(s.Font(mono()))
 		return
 	}
 	wui.Text(string(code)).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(700), onAccentText(on, codeColor(theme(), code)), s.NoShrink(true))

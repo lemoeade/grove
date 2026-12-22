@@ -281,9 +281,10 @@ const (
 	MaxWindows = 100
 )
 
-// Default 是第一次打开时的样子：三个区域都开着，侧栏是文件树。
+// Default 是第一次打开时的样子：侧栏（文件树）和编辑器，历史、终端都收着，要用的时候打开（⌥⌘B、⌘J）。只管没有 state.json 的
+// 时候：存过的布局写着三个开关，照存的来。
 func Default() State {
-	return State{Version: Version, Shared: &Shared{}, Sidebar: true, RightBar: true, BottomBar: true, SidebarMode: ModeFiles}
+	return State{Version: Version, Shared: &Shared{}, Sidebar: true, SidebarMode: ModeFiles}
 }
 
 // TaskRun 是一条跑过的任务：在哪个仓库（根目录）跑的哪条命令。

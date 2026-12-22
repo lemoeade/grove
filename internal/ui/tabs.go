@@ -36,7 +36,6 @@ type area struct {
 	term    app.TermMod
 	tree    app.TreeMod
 	focus   app.WinMod
-	wt      app.WtMod
 	menus   *ctxMenus
 	held    *app.Group // 最近有过键盘的那组（groupCard）
 }
@@ -260,7 +259,7 @@ func (m *area) content(g *app.Group, focused func() bool, swapping func()) {
 		case viewNoRepos:
 			message(iconLayers, i18n.T("没有仓库"), app.KeyHint("repo.add", "用侧栏的 + 或 %s 添加一个 Git 仓库", "用侧栏的 + 添加一个 Git 仓库"), muted)
 		case viewStart:
-			startPage(m.win, m.wsp, m.app, m.ed, m.palette, m.wt)
+			startPage(m.win, m.wsp, m.app, m.ed, m.palette)
 		case viewRebase:
 			rebaseContent(m.win.Settings(), m.ed, m.ops, m.focus, d, focused)
 		case viewTerm:

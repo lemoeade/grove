@@ -9,7 +9,6 @@ import (
 )
 
 // agent 的状态写成字，终端标签和 Git 栏的工作树用同一套：
-//   - 等你：琥珀色的实心块“等你”（waitBlock）；
 //   - 运行中：次级色的字，不动：agent 一跑就是几个小时，转着的圈让窗口一直出帧；
 //   - 空闲、没有 agent：不画。
 
@@ -20,10 +19,7 @@ func agentMark(kind func() app.AgentKind, on func() bool) {
 
 // agentWord 是状态 k 的字。
 func agentWord(k app.AgentKind, on func() bool) {
-	switch k {
-	case app.AgentWaiting:
-		waitBlock(i18n.T("等你")).Label(i18n.T("agent 在等你")).Tooltip(i18n.T("agent 在等你"))
-	case app.AgentRunning:
+	if k == app.AgentRunning {
 		stateWord(i18n.T("运行中"), on).Label(i18n.T("agent 运行中")).Tooltip(i18n.T("agent 运行中"))
 	}
 }

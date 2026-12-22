@@ -15,6 +15,7 @@ func TestRestoreTabs(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	stateDir := t.TempDir()
 	st := workspace.Default()
+	st.BottomBar = true // 编辑区矮一点，a.txt 才滚得到第 20 行
 	st.Sessions = map[string]*workspace.Session{ws: {
 		Tabs:   []workspace.Tab{{Path: filepath.Join(root, "README.md")}, {Path: filepath.Join(root, "a.txt"), Pinned: true, Line: 25, Top: 20}},
 		Active: 1, Repo: root, Open: []string{root},

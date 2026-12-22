@@ -29,7 +29,7 @@ type AppModule struct {
 var AppModules = []AppModule{
 	{Name: "problems", Facade: "Mod", Pkg: "internal/app/problems"},
 	{Name: "langclient", Facade: "Mod", Pkg: "internal/app/langclient"},
-	{Name: "terminals", Facade: "TermMod", Files: []string{"terminals.go", "termeditor.go", "termjobs.go", "termjobs_unix.go", "termjobs_windows.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "agentnotify.go", "termcommands.go", "tasks.go"},
+	{Name: "terminals", Facade: "TermMod", Files: []string{"terminals.go", "termeditor.go", "termjobs.go", "termjobs_unix.go", "termjobs_windows.go", "termhist.go", "termd.go", "termtext.go", "agents.go", "termcommands.go", "tasks.go"},
 		State: []string{"Terminals", "RepoTerms"}},
 	{Name: "search", Facade: "SearchMod", Files: []string{"search.go", "searchdoc.go", "searchfollow.go", "replace.go", "replacepreview.go", "replaceundo.go",
 		"searchcommands.go"},

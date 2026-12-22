@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 
@@ -19,11 +21,16 @@ func newUI(t *testing.T, ws, stateDir string) (*app.App, *uitest.Tester, func(wh
 	return dr.A, dr.T, dr.Wait
 }
 
-// newDriver 和 newUI 一样，返回整个驱动。
+// newDriver 和 newUI 一样，返回整个驱动。没有存过布局（stateDir 里没有 state.json）时三栏都打开：默认只开侧栏，
+// 可多数测试要看历史、底栏；测默认布局的见 TestFirstLaunchLayout。
 func newDriver(t *testing.T, ws, stateDir string) *uitest.Driver {
 	t.Helper()
 	return uitest.Start(t, ws, stateDir, func(a *app.App) func() {
 		w := winOf(a.W)
+		if _, err := os.Stat(filepath.Join(stateDir, workspace.StateFile)); stateDir == "" || err != nil {
+			uitest.SetRightBar(a, true)
+			uitest.SetBottomBar(a, true)
+		}
 		w.bareStart = true // 起始页上的字会和侧栏撞；测起始页的自己关（winOf(a.W).bareStart = false）
 		return View(a)
 	})

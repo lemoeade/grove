@@ -211,18 +211,14 @@ traps:
   The window does the same (`Conn.writer`): closing on a failed write lost the `kicked` termd had sent just before
   closing, the pane showed a broken connection and kept the session id, and closing that pane closed the session
   another window had just attached.
-- Claude Code picks notification channels from `TERM_PROGRAM` and stays silent in Grove, so `AgentWaiting` also triggers
-  after sustained output followed by quiet.
 - Terminal search runs incrementally across frames and reports progress only via `Options.OnSearch` (which must forward
   via `a.W.Update`).
 
 ## Windows, tabs and lifecycle
 
-- In-window focus persists when another macOS app comes to the front: checking "user is looking at this pane" requires
-  `Window.IsFocused()` too (`TermMod.inFront`).
-- `Notification.Show` (first call waits on macOS permission prompt; macOS 27.2 may return `nil` even if denied) and
-  `mygo.Dialog.Open` block — always call them in a background goroutine. Notification permission is keyed by bundle ID,
-  so `WORKBENCH_STATE` test runs share permission state with daily Grove.
+- In-window focus persists when another macOS app comes to the front: checking "the user is looking at this" requires
+  `Window.IsFocused()` too.
+- `mygo.Dialog.Open` blocks: always call it in a background goroutine.
 - Copy `Doc` path fields (`Abs`, `Rel`, `Root`, `Change`) into local variables before starting background goroutines:
   `Doc.Moved` mutates them on the main thread and triggers `-race`.
 - Referencing `Commands` inside a command `Run` function causes an init cycle; wire those in `init()`.
@@ -260,7 +256,7 @@ traps:
   `Reserve` works only before the first `Next` (reading HEAD inside the same background job).
 - Check `<common dir>/worktrees` before running `git worktree list --porcelain -z` (skip unknown porcelain keys), and
   compute per-worktree status / ahead-behind (`WtInfo`) only while `wtTracked` (Worktrees expanded or an agent needs
-  tracking for the header mark / `"Needs you"` bar) to avoid ~90 git commands on idle multi-worktree repos.
+  tracking for the group header's state) to avoid ~90 git commands on idle multi-worktree repos.
 - The watcher must allow `.git/worktrees/<name>` (and `reftable/`) through so external worktree adds/switches reach the
   main repo, while ignoring deeper paths like `logs/`.
 - A watcher hint for `.` (an entry at the top of the repository changed) replaces every other hint of its batch, the

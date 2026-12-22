@@ -9,7 +9,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// TestGitRowsFollowChanges 验证 GitRows 没变时给同一片、各类变更时重来、WtGroupTop 零分配与 NeedsYou 顺序。
+// TestGitRowsFollowChanges 验证 GitRows 没变时给同一片、各类变更时重来、WtGroupTop 零分配。
 func TestGitRowsFollowChanges(t *testing.T) {
 	m := testutil.NewRepo(t, "alpha")
 	m.Write("a.txt", "1\n")
@@ -75,10 +75,8 @@ func TestGitRowsFollowChanges(t *testing.T) {
 	if !slices.ContainsFunc(rowsWt, func(cr ChangeRow) bool { return cr.Kind == RowWorktree }) {
 		t.Fatal("展开工作树后 GitRows 未包含工作树行")
 	}
-	// NeedsYou 未排序扫描也能按 合并 / 等待 分组并保持主工作树优先
-	ns := a.Git().NeedsYou()
-	if len(ns) != 1 || ns[0].State != WtMergeable || ns[0].Wt.Branch != "feat" {
-		t.Fatalf("NeedsYou 不对：%+v", ns)
+	if ws := wtsIn(a, alpha, WtMergeable); len(ws) != 1 || ws[0].Branch != "feat" {
+		t.Fatalf("可合并的该只有 feat：%+v", ws)
 	}
 
 	// 5. 贮藏展开失效

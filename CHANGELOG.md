@@ -4,10 +4,20 @@ What changed in each version, newest first.
 
 ## Unreleased
 
-- Colors now say two things only: how the code changed, and what is waiting for you.
-  - Amber is kept for "waiting for you": an agent that asks, a merge or rebase that stopped, conflicts, a file changed on
-    disk. It is always a block with words in it ("Needs you", "merging", "2 conflicts"), never a small dot. Terminal tabs
-    and worktrees write "Needs you" and "Running" where they had a dot and a ring.
+- **Grove is an editor first.** It opens with the sidebar and the editor, and Git, history and terminals come when you ask
+  for them.
+  - A new install opens with only the sidebar and the editor. The history panel (`⌥⌘B`) and the bottom panel (`⌘J`) used to
+    be open too. Workspaces you already have keep their layout.
+  - The start page begins with what you do next: Quick Open, Search, New File, Open File, Open Folder and the bottom panel,
+    with their shortcuts. Recently opened files come second and changed files third; other worktrees are no longer listed.
+    With a single repository its name isn't repeated above its files.
+  - Grove no longer tells you that an agent is waiting for you. The "Needs you" bar at the top of the sidebar, the waiting
+    mark on terminal tabs and worktrees, and what the bell did to them are gone. Terminal tabs still say "Running" while an
+    agent works, and worktrees (off by default) still show their state.
+- Colors now say two things only: how the code changed, and what has stopped until you decide.
+  - Amber is kept for the second: a merge or rebase that stopped, conflicts, a file changed on disk. It is always a block
+    with words in it ("merging", "2 conflicts"), never a small dot. Terminal tabs and worktrees write "Running" where they
+    had a spinner.
   - Modified is blue instead of yellow, in the file tree, the Git panel and history; added is green, deleted and errors are
     red. Counts, "Ready to merge" and the like are gray.
   - Clean repositories no longer get a green check, and the colored dots that stood for repositories are gone: "All
@@ -39,9 +49,7 @@ What changed in each version, newest first.
   just typed was left out, and Stage All could stage a conflict you had resolved but not saved with its markers still in
   it. If another program has changed the file, Grove asks before overwriting it.
 - Agents that kept running in the background while Grove was closed show up again as soon as the workspace opens, on
-  their terminal tab, their worktree and the "Needs you" bar. They used to stay invisible until you opened their
-  terminal. One that worked while Grove was closed and then stopped shows as waiting for you. (Terminals left running by
-  an older version show as running or idle, not as waiting.)
+  their terminal tab and their worktree. They used to stay invisible until you opened their terminal.
 - The Command Palette finds commands by their English names in the Chinese UI too: `>commit`, `>pull` and `>push` used to
   find nothing or something else.
 - Messages about a Git command name the repository when the workspace has several ("web-client: Push done"), and so do the
@@ -52,8 +60,7 @@ What changed in each version, newest first.
   formats files without staging them. It used to say only that the commit was done.
 - Branch labels in the history panel always show at least the start of the name. At the panel's default width, a commit
   with two branches showed two labels with an icon and no text; now the second one is counted in "+1".
-- The mark for a running agent is a still gray ring instead of a spinner, which kept the window redrawing for as long as
-  the agent ran.
+- The mark for a running agent no longer turns. The spinner kept the window redrawing for as long as the agent ran.
 - **Accept Ours and Accept Theirs are swapped during a rebase**, so that "ours" is always your work. In a rebase, Git
   puts the upstream's text in the upper half of a conflict and your commit in the lower one; Accept Ours (⌃⌥1) used to
   keep the upper half, throwing your commit's change away. The buttons, ⌃⌥1 / 2 / 3, Accept All and the green and blue
@@ -71,7 +78,7 @@ What changed in each version, newest first.
   has changed since, or committing when there is nothing to commit, shows a short message instead of an error dialog.
 - One set of controls everywhere: text buttons, inputs and dropdowns in dialogs, Settings and banners have one look and
   height, and inputs show their border without focus too. Banners above a tab use three colors: gray for notes, amber for
-  what needs you (conflicts, a file changed on disk), red for errors.
+  what needs a decision (conflicts, a file changed on disk), red for errors.
 - Rows line up across the sidebar: files in the Git panel, stashes, Open Editors and search results are as high as in the
   file tree, repositories start at the same position in the file tree and the Git panel, and Open Editors and expanded
   worktrees use the same selection as the lists. Text sizes come from five steps instead of thirteen, so some labels are
@@ -228,13 +235,8 @@ What changed in each version, newest first.
   (hover for the commit, click to locate it in history; toggle under Settings → Git → Status bar blame). View File
   History is available from the File menu, Command Palette and tab context menu, including on diff tabs.
 - Coding agents and worktrees:
-  - Terminal tabs mark an agent as waiting for you after it worked for a while and stopped, not only when it rang the
-    bell (Claude Code doesn't ring it in Grove by default), and switching apps with the keyboard no longer clears the
-    mark. When the window isn't in front, Grove sends a macOS notification naming the agent, repository / worktree and
-    task; clicking jumps to that terminal (toggle under Settings → Terminal).
   - Reviewing a worktree includes uncommitted changes alongside the branch's commits (marked with a dot), diffs against
-    the working tree, and follows along as the agent keeps editing. The "Needs you" bar also lists worktrees where an
-    agent stopped with uncommitted changes.
+    the working tree, and follows along as the agent keeps editing.
   - ⌥J / ⌥K now step through files in worktree reviews, compared commits, session-restored commit diffs and diffs opened
     from blame.
 - New command "Optimize Repository…" (Git menu and Command Palette) for repositories with tens of thousands of files or

@@ -215,7 +215,7 @@ func rebaseBar(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc, p *docs.RebasePl
 		}
 		tone := barNote
 		if n.warn {
-			tone = barWait
+			tone = barAlert
 		}
 		noticeBar(tone, iconRebase, n.text, nil)
 	})

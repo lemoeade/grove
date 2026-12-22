@@ -217,7 +217,6 @@ var settingsSchema = []Setting{
 	toggleField("termOptionAsAlt", "⌥ 作为 Meta 键", func(s *Settings) *bool { return &s.TermOptionAsAlt }),
 	toggleField("termCopyOnSelect", "选中即复制", func(s *Settings) *bool { return &s.TermCopyOnSelect }),
 	textField("agentNames", "agent 命令", func(s *Settings) *string { return &s.AgentNames }),
-	invertedField("noAgentNotify", "agent 等你时发系统通知", func(s *Settings) *bool { return &s.NoAgentNotify }),
 
 	// Git
 	choiceField("pullMode", "拉取方式", PullModes, func(s *Settings) *string { return &s.PullMode }),

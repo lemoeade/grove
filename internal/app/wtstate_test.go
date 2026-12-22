@@ -13,7 +13,7 @@ func wt(name string, main bool) Worktree {
 	return Worktree{Worktree: git.Worktree{Path: "/w/" + name, Branch: name, Head: "h-" + name, Main: main}}
 }
 
-// 八种状态怎么算：agent 的压过改动，有改动压过可合并，领先 0、落后 ≥ 1 的是已合并，目录没了的也算已合并；
+// 七种状态怎么算：agent 的压过改动，有改动压过可合并，领先 0、落后 ≥ 1 的是已合并，目录没了的也算已合并；
 // 刚建、还没提交的（领先、落后都是 0）不算已合并。
 func TestWtStateOf(t *testing.T) {
 	clean := &WtInfo{}
@@ -31,7 +31,7 @@ func TestWtStateOf(t *testing.T) {
 		info *WtInfo
 		want WtState
 	}{
-		{"等你压过改动", AgentWaiting, wt("a", false), dirty, WtWaiting},
+		{"运行中压过改动", AgentRunning, wt("a", false), dirty, WtRunning},
 		{"运行中", AgentRunning, wt("a", false), ahead, WtRunning},
 		{"可合并", AgentNone, wt("a", false), ahead, WtMergeable},
 		{"空闲时干净领先也算可合并", AgentIdle, wt("a", false), ahead, WtMergeable},
@@ -53,9 +53,9 @@ func TestWtStateOf(t *testing.T) {
 	}
 }
 
-// 组里按 等你 → 运行中 → 可合并 → 有改动 → 空闲 → 没有 agent → 已合并 排，主工作树仍在最前，同一档保持原来的顺序。
+// 组里按 运行中 → 待审查 → 可合并 → 有改动 → 空闲 → 没有 agent → 已合并 排，主工作树仍在最前，同一档保持原来的顺序。
 func TestSortWts(t *testing.T) {
-	st := map[string]WtState{"m": WtPlain, "a": WtMerged, "b": WtDirty, "c": WtWaiting, "d": WtMergeable, "e": WtDirty, "f": WtRunning, "g": WtIdle}
+	st := map[string]WtState{"m": WtPlain, "a": WtMerged, "b": WtDirty, "c": WtReview, "d": WtMergeable, "e": WtDirty, "f": WtRunning, "g": WtIdle}
 	var in []Worktree
 	for _, n := range []string{"a", "b", "m", "c", "d", "e", "f", "g"} {
 		in = append(in, wt(n, n == "m"))
@@ -65,7 +65,7 @@ func TestSortWts(t *testing.T) {
 	for _, w := range out {
 		got = append(got, w.Branch)
 	}
-	if want := []string{"m", "c", "f", "d", "b", "e", "g", "a"}; !slices.Equal(got, want) {
+	if want := []string{"m", "f", "c", "d", "b", "e", "g", "a"}; !slices.Equal(got, want) {
 		t.Errorf("排序 %v，要 %v", got, want)
 	}
 	if in[0].Branch != "a" {
@@ -73,7 +73,7 @@ func TestSortWts(t *testing.T) {
 	}
 }
 
-// 收起的组头只放要你管的那几档里最靠前的；有改动、空闲、已合并的不放（有 agent 的见 TestWtReview、TestNeedsYou 那几个）。
+// 收起的组头只放运行中、待审查、可合并里最靠前的；有改动、空闲、已合并的不放（有 agent 的见 TestWtReviewState）。
 func TestWtGroupTop(t *testing.T) {
 	a := Blank()
 	dirty, ahead, merged := &WtInfo{Dirty: 3}, &WtInfo{Ahead: 2}, &WtInfo{Behind: 1}
@@ -94,9 +94,18 @@ func TestWtGroupTop(t *testing.T) {
 	}
 }
 
-// 展开的工作树列的是 main...分支：主分支后来多出的改动不算；"需要你"条在有可合并的工作树时出现，
-// 上一个 / 下一个在它们之间跳、展开并选中；合并完（领先 0）就从条上消失。
-func TestWtExpandAndNeedsYou(t *testing.T) {
+// wtsIn 是仓库 r 里状态是 st 的工作树（照 r.Wt.List 的顺序）。
+func wtsIn(a *App, r *Repo, st WtState) (ws []Worktree) {
+	for _, w := range r.Wt.List {
+		if a.Git().WtState(r, w) == st {
+			ws = append(ws, w)
+		}
+	}
+	return ws
+}
+
+// 展开的工作树列的是 main...分支：主分支后来多出的改动不算；同时只展开一个；合并完（领先 0）从可合并变成已合并。
+func TestWtExpandAndMerge(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
 	m.Write("a.txt", "一\n")
 	m.Commit("初始")
@@ -111,22 +120,22 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	m.Write("main.txt", "主分支后来的\n") // 主分支在分出去之后又多了一个提交
 	m.Commit("主分支的提交")
 
-	a, wait := newTestApp(t, wsFile(t, "需要你", m.Root))
+	a, wait := newTestApp(t, wsFile(t, "展开", m.Root))
 	showGroups(a)
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))
-	if len(a.Git().NeedsYou()) != 0 {
-		t.Fatalf("没算过状态时不该认出可合并：%+v", a.Git().NeedsYou())
+	if ws := wtsIn(a, r, WtMergeable); len(ws) != 0 {
+		t.Fatalf("没算过状态时不该认出可合并：%+v", ws)
 	}
 	a.Git().ToggleWorktrees(r)
 	wait("算工作树状态", func() bool { return r.Wt.Info != nil && !r.Wt.Loading })
-	ns := a.Git().NeedsYou()
-	if len(ns) != 2 || ns[0].State != WtMergeable || ns[1].State != WtMergeable {
+	ns := wtsIn(a, r, WtMergeable)
+	if len(ns) != 2 {
 		t.Fatalf("两个都该可合并：%+v", ns)
 	}
 
-	// 收起组：有可合并的也不再自动展开，只剩组头；但状态照样算（"需要你"条、组头的符号还在），重读后 WtInfo 也还在
+	// 收起组：有可合并的也不再自动展开，只剩组头；但状态照样算（组头的符号还在），重读后 WtInfo 也还在
 	a.Git().ToggleWorktrees(r)
 	a.Git().SyncWtAuto()
 	if a.Git().WtShown(r) || !wtTracked(r, &a.W.Shared.Settings) {
@@ -135,32 +144,29 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 	if slices.ContainsFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowWorktree }) {
 		t.Fatal("收起的组不该列工作树")
 	}
-	if top, ok := a.Git().WtGroupTop(r); !ok || top != WtMergeable || len(a.Git().NeedsYou()) != 2 {
-		t.Fatalf("收着时组头符号 %v %v、需要你 %d 条", top, ok, len(a.Git().NeedsYou()))
+	if top, ok := a.Git().WtGroupTop(r); !ok || top != WtMergeable || len(wtsIn(a, r, WtMergeable)) != 2 {
+		t.Fatalf("收着时组头符号 %v %v、可合并 %d 个", top, ok, len(wtsIn(a, r, WtMergeable)))
 	}
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("重读", func() bool { return idle(r)() && !r.Wt.Loading })
 	a.Git().SyncWtAuto()
-	if r.Wt.Info == nil || len(a.Git().NeedsYou()) != 2 || a.Git().WtShown(r) {
-		t.Fatalf("收着重读后应照样算出可合并：%+v", a.Git().NeedsYou())
+	if r.Wt.Info == nil || len(wtsIn(a, r, WtMergeable)) != 2 || a.Git().WtShown(r) {
+		t.Fatalf("收着重读后应照样算出可合并：%+v", wtsIn(a, r, WtMergeable))
 	}
 
-	// 下一个：跳到第一个，展开、选中
-	a.Git().StepNeedsYou(1)
-	first := ns[0].Wt
+	// 打开组，展开第一个
+	a.Git().ToggleWorktrees(r)
+	first := ns[0]
+	a.Git().ExpandWorktree(r, first)
 	if !a.Git().WtExpanded(r, first) {
-		t.Fatalf("下一个后应展开 %s", first.Branch)
-	}
-	rows := a.Git().GitRows()
-	if a.Ws.Git.Sel < 0 || rows[a.Ws.Git.Sel].Kind != RowWorktree || rows[a.Ws.Git.Sel].Wt.Path != first.Path {
-		t.Fatalf("下一个后应选中 %s：%d", first.Branch, a.Ws.Git.Sel)
+		t.Fatalf("应展开 %s", first.Branch)
 	}
 	wait("读 main...分支", func() bool { return !a.Ws.Git.WtExp.Loading })
 	want := map[string]string{"feat": "feat.txt", "fix": "fix.txt"}[first.Branch]
 	if x := a.Ws.Git.WtExp; x.Err != nil || x.Commits != 1 || len(x.Files) != 1 || x.Files[0].Path != want {
 		t.Fatalf("main...%s 应只有 %s：%+v", first.Branch, want, x)
 	}
-	rows = a.Git().GitRows()
+	rows := a.Git().GitRows()
 	i := slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Kind == RowWtFile })
 	if i < 0 || rows[i-1].Kind != RowWtSummary || rows[i].Change.Path != want || !rows[i].Change.Range {
 		t.Fatalf("展开的工作树下面应是摘要和 %s：%+v", want, rows)
@@ -169,22 +175,13 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		t.Error("主分支后来的改动不该算进 main...分支")
 	}
 
-	// 下一个、再下一个：在两个之间转圈；上一个往回
-	a.Git().StepNeedsYou(1)
-	if !a.Git().WtExpanded(r, ns[1].Wt) {
-		t.Errorf("再下一个应展开 %s", ns[1].Wt.Branch)
-	}
-	a.Git().StepNeedsYou(1)
-	if !a.Git().WtExpanded(r, first) {
-		t.Errorf("转回第一个")
-	}
-	a.Git().StepNeedsYou(-1)
-	if !a.Git().WtExpanded(r, ns[1].Wt) {
-		t.Errorf("上一个应回到 %s", ns[1].Wt.Branch)
+	// 展开另一个，先前的收起
+	if a.Git().ExpandWorktree(r, ns[1]); !a.Git().WtExpanded(r, ns[1]) || a.Git().WtExpanded(r, first) {
+		t.Errorf("应只展开 %s", ns[1].Branch)
 	}
 
-	// 合并 feat：确认框点了才合，合完 feat 领先 0，从条上消失、变成已合并
-	feat := ns[slices.IndexFunc(ns, func(n NeedYou) bool { return n.Wt.Branch == "feat" })].Wt
+	// 合并 feat：确认框点了才合，合完 feat 领先 0，变成已合并
+	feat := wtAt(t, r, featDir)
 	if why := MergeWorktreeWhy(r, feat); why != "" {
 		t.Fatalf("feat 应能合并：%s", why)
 	}
@@ -197,16 +194,15 @@ func TestWtExpandAndNeedsYou(t *testing.T) {
 		info := r.Wt.Info[feat.Path]
 		return idle(r)() && r.Running() == nil && info != nil && info.Ahead == 0 && !r.Wt.Loading
 	})
-	ns = a.Git().NeedsYou()
-	if len(ns) != 1 || ns[0].Wt.Branch != "fix" {
-		t.Errorf("合并后条上只剩 fix：%+v", ns)
+	if ns := wtsIn(a, r, WtMergeable); len(ns) != 1 || ns[0].Branch != "fix" {
+		t.Errorf("合并后可合并的只剩 fix：%+v", ns)
 	}
 	if s := a.Git().WtState(r, feat); s != WtMerged {
 		t.Errorf("合并后 feat 应是已合并：%v", s)
 	}
 }
 
-// Git 栏画一帧（SyncWtAuto、"需要你"条、GitRows 排序、组头、每个工作树行、终端行）要问好多遍各工作树上的 agent，
+// Git 栏画一帧（SyncWtAuto、GitRows 排序、组头、每个工作树行、终端行）要问好多遍各工作树上的 agent，
 // 每一遍都扫所有终端格：一帧之内每个工作树只该真算一遍；帧外（输入回调、命令）照旧现算，看得到最新的终端状态。
 func TestWtAgentOncePerFrame(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
@@ -230,15 +226,14 @@ func TestWtAgentOncePerFrame(t *testing.T) {
 	if n < 3 {
 		t.Fatalf("工作树只有 %d 个", n)
 	}
-	if len(a.Git().NeedsYou()) != 3 {
-		t.Fatalf("三个都该可合并：%+v", a.Git().NeedsYou())
+	if ws := wtsIn(a, r, WtMergeable); len(ws) != 3 {
+		t.Fatalf("三个都该可合并：%+v", ws)
 	}
 
 	// 照 gitView 的顺序画一帧
 	frame := func() {
 		a.BeginFrame()
 		a.Git().SyncWtAuto()
-		a.Git().NeedsYou()
 		for _, cr := range a.Git().GitRows() {
 			switch cr.Kind {
 			case RowWorktrees:
