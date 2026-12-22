@@ -265,7 +265,7 @@ func shotEnglish(t *testing.T, a *app.App, tt *uitest.Tester) {
 //	gitbar.png       Git 栏：四个仓库一段一段（已暂存 + 未暂存 + 未跟踪、未暂存 + 收起的未跟踪、合并冲突、干净），
 //	                 段头右边是改动数（干净的什么都不画）、↓ / ↑ 灰字和 24 见方的拉取 / 推送；未暂存 / 已暂存组头是铅笔 /
 //	                 勾选框加个数，分组标题上的 + / − / 中止合并图标，选中一项在预览 Diff 标签里看，有已暂存改动的那段提交框展开
-//	history-all.png  右栏"所有仓库"：置顶有改动的仓库，各仓库的提交按时间交错、带仓库胶囊，展开一个提交
+//	history-all.png  右栏"所有仓库"：置顶有改动的仓库，各仓库的提交按时间交错、右边写着仓库名，展开一个提交
 func TestScreenshotGitBar(t *testing.T) {
 	dir := shotDir(t)
 	shotAuthor(t)
@@ -364,8 +364,7 @@ func TestScreenshotGitBar(t *testing.T) {
 //
 //	hunks.png           Git 栏（两条贮藏、合并中的仓库和"中止合并"、勾着"修改上一次提交"的提交框）+
 //	                    Diff 标签里光标所在那块的"暂存这一块 / 丢弃这一块"
-//	history-filter.png  右栏历史：搜索框里敲着"接口"、"未推送"的标记、展开的提交详情（作者和邮箱、完整哈希、
-//	                    父提交、在 GitHub 打开）
+//	history-filter.png  右栏历史：搜索框里敲着"接口"、"未推送"的标记、展开的提交详情（时间、作者、短哈希和几个按钮）
 func TestScreenshotHunksHistory(t *testing.T) {
 	dir := shotDir(t)
 	now := time.Now().Truncate(time.Minute)
@@ -596,10 +595,10 @@ func TestScreenshotTitlebarQueue(t *testing.T) {
 
 // TestScreenshotHistoryGraph 渲染历史提交图的截图（WORKBENCH_SHOT=目录）：
 //
-//	history-graph.png  右栏历史开着"所有分支"（graphRepo）：头部是仓库名、分支和图标开关；一个提交一行、按日期分段，
+//	history-graph.png  右栏历史开着"所有分支"（graphRepo）：头部是"历史"、灰字的"所有分支"和图标按钮；一个提交一行、按日期分段，
 //	                   feature/login、feature/search 两次合并（空心节点、标题次要色），没合并的 topic，HEAD（main）
-//	                   实心点外面一圈、分支标记是强调色；"未提交的改动"是铅笔加改动数，虚线圈用虚线连到 HEAD；
-//	                   选中展开的是"合并 feature/login"，下面的卡片里是短哈希、作者、三个按钮和它改的文件
+//	                   实心点外面一圈、分支标记是强调色；"未提交的改动"加改动数，虚线圈用虚线连到 HEAD；
+//	                   选中展开的是"合并 feature/login"，下面是时间、作者、短哈希、三个按钮和它改的文件
 func TestScreenshotHistoryGraph(t *testing.T) {
 	dir := shotDir(t)
 	shotAuthor(t)
