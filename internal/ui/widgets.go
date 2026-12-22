@@ -111,6 +111,9 @@ const tipGap = 6
 
 // tooltip 是 el.Tooltip(s)，只是紧贴在标题栏下面的元素（侧栏的分段、标签条、右栏标题行）提示往下弹：
 // mygo 的提示总在上面，那里只要还放得下就往上，会盖住标题栏上的红绿灯和按钮。样子和 Tooltip 一样。
+//
+// 该在哪边要到弹的时候才知道，那时改 TooltipPlacement 已经晚了。所以摆在上面的那层高是 0，看得见的框在它里面往下撑出去：
+// 框多高、折成几行都不用量。别用 tip.Size() 算着挪：第一帧它还是 0，从一个页签移到下一个时提示先盖在页签上、再跳下去。
 func tooltip[V wui.StringValue](el wui.Element, s V) wui.Element {
 	t := theme()
 	wui.TooltipBase(el, s, func(tip wui.Element) {
@@ -122,10 +125,9 @@ func tooltip[V wui.StringValue](el wui.Element, s V) wui.Element {
 		if txt == "" {
 			return
 		}
-		tip.Style(tipStyle(t), style.Dynamic(func() style.Attr { // 摆在上面的整个挪到下面：自己的高、元素的高、两边的缝
-			return style.Pose(style.Transform{Y: tip.Size().Get().Height + b.H + 2*tipGap})
-		}))
-		wui.Text(txt)
+		tip.Role(wui.RoleNone).Style(style.Height(0))
+		below := style.Margin(b.H+2*tipGap, 0, 0, 0) // 元素的高、两边的缝
+		wui.Box().Role(wui.RoleTooltip).Style(tipStyle(t), style.NoShrink(true), below).Children(func() { wui.Text(txt) })
 	})
 	return el
 }

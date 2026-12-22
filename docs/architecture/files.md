@@ -206,8 +206,8 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 #### Hover tooltips
 
 - Row tooltips are mygo's (`TooltipBase` in `ui/treetip.go`), after `treeTipDelay` (0.5 s, the theme's `TooltipDelay` around the
-  tree). mygo puts a tip centred above its element; a `Pose` moves it below the row, starting at the row's indent (above
-  when there's no room below), so it doesn't cover the previous row.
+  tree). `TooltipPlacement` puts it below the row, starting at the row's indent (above when there's no room below), so it
+  doesn't cover the previous row.
 - Warm start and dismissal are mygo's too: once one tooltip has shown, moving to another row shows its tooltip immediately;
   after a press or a right-click it doesn't show again until the pointer leaves the row.
 - The text is asked for only while the pointer is on the row (a file takes an `Lstat`).

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"os"
@@ -128,6 +129,64 @@ func TestTabStripScroll(t *testing.T) {
 	tt.Frame()
 	if uitest.DocSel(a) != 0 || tabBox("file-00.go").Empty() || wsOf(a.W, a.Ws).group(a.Ed().FocusedGroup()).strip.X() != 0 {
 		t.Errorf("换到第一个标签后它应滚进视图: 当前 %d 框 %v X %.0f", uitest.DocSel(a), tabBox("file-00.go"), wsOf(a.W, a.Ws).group(a.Ed().FocusedGroup()).strip.X())
+	}
+}
+
+// 提示出着的时候移到旁边的元素上，新的提示马上出来，第一帧就在它该在的地方：以前先盖在侧栏的页签上、下一帧才跳到下面。
+// 逐帧比画面（Move 自己画一帧）：Find 和读屏树给的是排版以后的位置，看不出这一帧画错了。
+func TestTipsSwitchInPlace(t *testing.T) {
+	repo := testutil.NewRepo(t, "tips")
+	for _, f := range []string{"a.txt", "b.txt", "x1.txt", "x2.txt", "x3.txt"} {
+		repo.Write(f, "a\n")
+	}
+	repo.Commit("初始提交")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	uitest.SetBottomBar(a, false) // 不起 shell
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	for _, f := range []string{"a.txt", "b.txt"} {
+		d := a.Ed().OpenFile(r, f, true)
+		wait("读 "+f, func() bool { return !uitest.Loading(d) })
+	}
+	a.Ed().ShowSidebar(workspace.ModeFiles)
+	wait("文件树", func() bool { return tt.HasText("x3.txt") })
+
+	for _, names := range [][]string{
+		{i18n.T("文件"), i18n.T("搜索"), "Git", i18n.T("大纲"), "Git", i18n.T("新建文件…"), i18n.T("新建文件夹…")},
+		{i18n.Tf("标签 %s", "a.txt"), i18n.Tf("标签 %s", "b.txt")},
+		{"x1.txt", "x2.txt", "x3.txt", "x1.txt"}, // 文件树的行
+	} {
+		tt.Move(0, 0)
+		tt.Advance(time.Second)
+		for i, name := range names {
+			b, ok := tt.Find(name)
+			if !ok {
+				t.Fatalf("没有 %q: %q", name, tt.Texts())
+			}
+			tt.Move(b.X+min(b.W/2, 20), b.Y+b.H/2)
+			if i == 0 {
+				tt.Advance(time.Second)
+			}
+			first := tt.Image()
+			tip, ok := tt.AccessByRole(wui.RoleTooltip, "")
+			if !ok || tip.Bounds.H < 10 {
+				t.Fatalf("移到 %q 上没有提示，或读屏拿不到它的框：%v", name, tip.Bounds)
+			}
+			if gap := tip.Bounds.Y - b.Y - b.H; b.Y < tipBelowY && (gap < tipGap-0.5 || gap > tipGap+0.5) { // 两行的（文件标签）也是
+				t.Errorf("%q 的提示离它 %.1f，应该是 %d：元素 %v 提示 %v", name, gap, tipGap, b, tip.Bounds)
+			}
+			for range 5 {
+				tt.Tester.Frame()
+			}
+			if last := tt.Image(); !bytes.Equal(first.Pix, last.Pix) {
+				t.Errorf("移到 %q 上，提示的第一帧和后来的不一样（跳了一下）", name)
+				if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {
+					savePNG(t, filepath.Join(dir, fmt.Sprintf("tip-first-%d-%d.png", len(names), i)), first)
+					savePNG(t, filepath.Join(dir, fmt.Sprintf("tip-last-%d-%d.png", len(names), i)), last)
+				}
+			}
+		}
 	}
 }
 

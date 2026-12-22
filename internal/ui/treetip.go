@@ -12,7 +12,6 @@ const (
 	// 出来以后在行间移动，新的一行的提示直接出；按下、右键收掉，指针离开那行之前不再出（都是 mygo 的 Tooltip 管的）。
 	treeTipDelay = 500 * time.Millisecond
 	treeTipGap   = 2 // 提示离行底边多远
-	tipEdge      = 4 // 提示离窗口边至少多远
 )
 
 // treeTipText 是一行的提示：name 不空是被省略号截断的名字的全名，放在第一行。
@@ -37,23 +36,17 @@ func treeTip(el wui.Element, left float32, text func() treeTipText) {
 		}
 		return v.name + "\n" + v.text
 	}
-	win := wui.Current().Size()
+	// 位置交给 mygo 摆，第一帧就在那里；自己量了再挪，第一帧还没有尺寸，在行间移动时提示先飞到别处、再跳回来。
+	el.TooltipPlacement(wui.Placement{Side: wui.SideBottom, Align: style.Start, Offset: treeTipGap})
 	wui.TooltipBase(el, full, func(panel wui.Element) {
-		// mygo 把提示摆在行的上方正中：排好以后整个挪到下面
-		panel.Style(tipStyle(theme()), style.Gap(2), style.Dynamic(func() style.Attr {
-			size, w := panel.Size().Get(), win.Get()
-			row, at := el.Bounds(), panel.LayoutBounds()
-			x, y := min(row.X+left, w.Width-size.Width-tipEdge), row.Y+row.H+treeTipGap
-			if y+size.Height > w.Height-tipEdge {
-				y = row.Y - treeTipGap - size.Height
-			}
-			return style.Pose(style.Transform{X: max(x, tipEdge) - at.X, Y: y - at.Y})
-		}))
-		wui.Show(func() bool { return tip.Get().name != "" }, func() {
-			wui.Text(func() string { return tip.Get().name }).Style(style.FontWeight(600))
-		})
-		wui.Show(func() bool { return tip.Get().text != "" }, func() {
-			wui.Text(func() string { return tip.Get().text })
+		panel.Role(wui.RoleNone).Style(style.Padding(0, 0, 0, left)) // 从行的左边摆起，看得见的框让出 left
+		wui.Column().Role(wui.RoleTooltip).Style(tipStyle(theme()), style.Gap(2)).Children(func() {
+			wui.Show(func() bool { return tip.Get().name != "" }, func() {
+				wui.Text(func() string { return tip.Get().name }).Style(style.FontWeight(600))
+			})
+			wui.Show(func() bool { return tip.Get().text != "" }, func() {
+				wui.Text(func() string { return tip.Get().text })
+			})
 		})
 	})
 }

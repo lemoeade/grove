@@ -60,6 +60,11 @@ traps:
 - Title bar height must be even (`38`) for 14 pt integer-positioned `TrafficLights` to center cleanly; text next to
   icons shifts up by `textNudge` (`TestTitleBarAlign` checks ±0.5 pt). Use `tooltip(el, s)` near the top edge so tips
   flip below instead of covering traffic lights.
+- Don't place a popup by its own measured size (`Size()` / `LayoutBounds()` in a `Pose`): both are 0 in the first frame, so
+  it's drawn once in the wrong place and then jumps. Moving between elements with a tooltip shows a new one at once, so it
+  flashes on every move. Let the layout do it: `TooltipPlacement` (`treeTip`), or a zero-height box whose content hangs out
+  below (`tooltip`). `Find` and the accessibility tree give the settled position; only comparing frames shows it
+  (`TestTipsSwitchInPlace`).
 - `Path.Dash(0, seg)` uses round caps by default (extending half stroke width into gaps); pair with `Cap(wui.ButtCap)`.
 - mygo ignores trailing spaces when measuring text width (`Text(" / ")` renders `"a /b"`); use `Gap` / `PaddingX`.
 - `SetZoom` is per window: every window type must call `setupWindow` (`ui/view.go`), or it stays at 100%.

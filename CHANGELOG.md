@@ -53,6 +53,9 @@ What changed in each version, newest first.
     file icons are as large in the Git panel as in the file tree. A repository in the Git panel is as high as in the file tree.
   - Rows reach the edge of the sidebar; the strip you drag to resize it no longer takes 6 points from them.
   - In a narrow sidebar the commit button says "Commit 3" instead of cutting its sentence off.
+- Moving the pointer along the sidebar's tabs and buttons, the editor tabs or the rows of the file tree no longer makes the
+  tooltip flash in the wrong place: over the icons you were pointing at, or far below the row. The tooltip of a file tab is
+  right under the tab.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.
