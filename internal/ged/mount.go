@@ -192,6 +192,13 @@ func (m *mount) placed() {
 	}
 }
 
+// changed 告诉外面视图变了（Style.Changed）。
+func (m *mount) changed() {
+	if d := m.d; d.m == m && d.style.Changed != nil {
+		d.style.Changed()
+	}
+}
+
 // wantHunk 是改动上那排按钮现在该对着哪处。
 func (m *mount) wantHunk() hunkKey {
 	if i := m.d.nav.bar(); i >= 0 && m.d.style.HunkBar != nil {
@@ -216,10 +223,14 @@ func (m *mount) ticks() {
 	if d.plain && d.sel.b.line < len(d.lines[1]) {
 		cur = clean(d.lines[1][d.sel.b.line])
 	}
+	chord := d.keys.on
 	for _, w := range []time.Duration{d.occ.tick(now, st, cur), d.keys.tick(now)} {
 		if w > 0 && (wait == 0 || w < wait) {
 			wait = w
 		}
+	}
+	if chord && !d.keys.on { // 等第二个键等过了头：没有输入，外面写着"等第二个键"的不知道
+		m.c.Post(m.changed)
 	}
 	if m.stopWake != nil {
 		m.stopWake()

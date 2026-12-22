@@ -168,7 +168,7 @@ func (d *Diff) SetSelection(r Range, reveal bool) {
 		return
 	}
 	if i := d.rowOfLine(1, b.line); i >= 0 {
-		d.vp.want = i
+		d.vp.goTo(i, 1)
 		d.reveal = true
 	}
 }

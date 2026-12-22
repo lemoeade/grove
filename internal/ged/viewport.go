@@ -11,7 +11,8 @@ import (
 // RowOf / LineAtRow）。滚到的位置本身是 Diff.ScrollY（界面也读它），Viewport 只管怎么挪它。用 Diff.Viewport 拿。
 type Viewport struct {
 	d        *Diff
-	want     int     // 下一帧要滚到离顶上三行的那行（rows 的下标；那时才知道行高），-1 没有
+	want     int     // 下一帧要滚到离顶上三行的那行（rows 的下标；那时才知道行高），-1 没有；用 goTo 放
+	wantSide int     // want 那一行认哪边的行号：换了怎么排时按它找回来
 	wantTop  int     // 下一帧滚到顶上的那行（rows 的下标 + 1），0 没有
 	wantFrac float32 // 和 wantTop 一起：那一行再往下滚过它自己高度的几分之几（0–1，并排预览拖着编辑器走时用）
 	glide    glide   // 滚轮还在路上的那几格（glide.go）
@@ -22,6 +23,50 @@ type Viewport struct {
 	hdragOff float32 // 按下的地方离横滑块左边多远
 	hover    int     // 指针在哪边的横滚动条上：边 + 1，0 不在
 	x        float32 // 上次夹完两边横着滚到的（clamp 按它认出这回动的是哪边）
+}
+
+// goTo 让下一帧滚到第 i 行（rows 的下标）离顶上三行；side 是要看的是哪边的行（见 wantSide）。
+func (vp *Viewport) goTo(i, side int) { vp.want, vp.wantSide = i, side }
+
+// hold 记下还没滚的几处（want、wantTop、换行开关的 wrapAt）和现在顶上的是哪一行，返回的 put 在 rows 重排（并排 ↔ 一栏）
+// 以后照行号把它们找回来：下标换了一套，照旧的滚就到了别处。折起来的还折着，不为了找它展开。
+func (vp *Viewport) hold() (put func()) {
+	d := vp.d
+	at := func(i int) (Row, bool) {
+		if i < 0 || i >= d.nrows() {
+			return Row{}, false
+		}
+		return d.row(i), true
+	}
+	want, goes := at(vp.want)
+	wrap, wraps := at(d.wrap.wrapAt)
+	if vp.wantTop == 0 && !wraps && d.lh > 0 && d.ScrollY > 0 { // 没有要滚的：现在顶上的那行还在顶上
+		v := d.ScrollY / d.lh
+		if i := d.wrap.rowIndex(int(v)); i < d.nrows() {
+			first := d.wrap.top(i)
+			vp.wantTop, vp.wantFrac = i+1, min(max((v-float32(first))/float32(max(d.wrap.top(i+1)-first, 1)), 0), 1)
+		}
+	}
+	top, tops := at(vp.wantTop - 1)
+	return func() {
+		if goes {
+			vp.want = d.sameRow(want, vp.wantSide)
+		}
+		if wraps {
+			d.wrap.wrapAt = d.sameRow(wrap, 0)
+		}
+		if tops {
+			vp.wantTop = d.sameRow(top, 0) + 1
+		}
+	}
+}
+
+// sameRow 是 r（重排以前的一行）现在是第几行：先按 side 那边的行号找，那边没有它就按另一边的。
+func (d *Diff) sameRow(r Row, side int) int {
+	if lineOf(r, side) < 0 {
+		side = 1 - side
+	}
+	return min(d.diffSearch(side, lineOf(r, side)), d.nrows()-1)
 }
 
 // Viewport 是这个视图怎么竖着滚（跳到哪行、看得见哪几行）。

@@ -966,3 +966,129 @@ func TestAutoLayout(t *testing.T) {
 		t.Error("指定了并排，也该说得出放不下")
 	}
 }
+
+// 还没摆过就跳到一处改动、一行，再摆进放不下两栏的宽度里：滚到的还是那里（跳的时候按并排记的是第几行，一栏时行多出来了）。
+func TestJumpBeforeNarrow(t *testing.T) {
+	var before, after []string
+	for i := range 600 {
+		s := "line " + strconv.Itoa(i)
+		before = append(before, s)
+		if i%10 >= 4 && i%10 <= 7 {
+			s += " changed"
+		}
+		after = append(after, s)
+	}
+	th := DefaultTheme(wui.LightTheme())
+	for _, wrap := range []bool{false, true} {
+		for name, jump := range map[string]func(d *Diff){
+			"改动": func(d *Diff) { d.HunkNav().GoTo(40) },
+			"行":  func(d *Diff) { d.GoToLine(405) },
+			"顶":  func(d *Diff) { d.Viewport().ScrollToLineFrac(402.5) },
+		} {
+			var got [2]float32
+			for i, l := range []Layout{LayoutUnified, LayoutAuto} { // 一上来就是一栏的，和先当并排跳的，该停在一处
+				d := NewDiff()
+				d.Collapse().SetFull(true)
+				d.SetLayout(l)
+				d.Set(1, func() ([]string, []string) { return before, after }, nil)
+				jump(d)
+				tt := mounted(d, func() Style {
+					return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: wrap}
+				}, 600, 400)
+				tt.Frame()
+				tt.Frame()
+				if !d.Unified() {
+					t.Fatal("600 宽该是一栏")
+				}
+				got[i] = d.ScrollY
+			}
+			if got[0] != got[1] || got[0] == 0 {
+				t.Errorf("跳到%s（换行 %v）：滚到了 %v，应是 %v", name, wrap, got[1], got[0])
+			}
+		}
+	}
+}
+
+// 换怎么排：折起来的还折着，删掉的一大段里看到哪就还在哪，来回换不会越挪越远。
+func TestLayoutKeepsPlace(t *testing.T) {
+	var before, after []string
+	for i := range 600 {
+		s := "line " + strconv.Itoa(i)
+		before = append(before, s)
+		if i >= 200 && i < 400 { // 删掉的一大段
+			continue
+		}
+		if i%60 == 30 {
+			s += " changed"
+		}
+		after = append(after, s)
+	}
+	th := DefaultTheme(wui.LightTheme())
+	for _, wrap := range []bool{false, true} {
+		d := NewDiff()
+		d.SetLayout(LayoutSplit)
+		d.Set(1, func() ([]string, []string) { return before, after }, nil)
+		tt := mounted(d, func() Style {
+			return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Wrap: wrap}
+		}, 1200, 300)
+		tt.Frame()
+		folds := func() (n int) {
+			for _, r := range d.rows {
+				if r.Kind == Fold {
+					n++
+				}
+			}
+			return n
+		}
+		top := func() (Row, float32) {
+			v := d.ScrollY / d.lh
+			i := d.wrap.rowIndex(int(v))
+			return d.rows[i], v - float32(d.wrap.top(i))
+		}
+		same := func(a, b Row) bool {
+			return a.Kind == Fold && b.Kind == Fold && a.Old == b.Old || a.Old >= 0 && a.Old == b.Old || a.Old < 0 && a.New == b.New
+		}
+		want, last := folds(), len(d.rows)-int(d.h/d.lh)-2
+		if want == 0 {
+			t.Fatal("没有折起来的，测不到")
+		}
+		for start := 1; start < last; start += 3 {
+			d.SetLayout(LayoutSplit)
+			d.ScrollY = (float32(start) + 0.5) * d.lh
+			tt.Frame()
+			r, frac := top()
+			for _, l := range []Layout{LayoutUnified, LayoutSplit, LayoutUnified} {
+				d.SetLayout(l)
+				tt.Frame()
+				if got, f := top(); !same(r, got) || math.Abs(float64(f-frac)) > 0.01 {
+					t.Fatalf("换行 %v，顶上是 %+v 过 %v：换成 %v 以后是 %+v 过 %v", wrap, r, frac, l, got, f)
+				}
+				if n := folds(); n != want {
+					t.Fatalf("换行 %v，顶上是 %+v：换成 %v 以后折着 %d 段，原来 %d 段", wrap, r, l, n, want)
+				}
+			}
+		}
+	}
+}
+
+// 按着 ⌘K 等第二个键，等过了头：告诉外面（状态栏写着“等第二个键”），不等下一个输入。
+func TestChordTimeoutTells(t *testing.T) {
+	d, b, told := NewEditor(), text.NewBuffer("one\ntwo\n"), 0
+	th := DefaultTheme(wui.LightTheme())
+	tt := mounted(d, func() Style {
+		d.SetBuffer(b, nil)
+		return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: b, Changed: func() { told++ }}
+	}, 600, 400)
+	tt.Frame()
+	tt.ClickAt(charAt(t, d, 0, 1))
+	tt.Key(wui.Cmd, wui.KeyK)
+	if d.Chord().Key == 0 {
+		t.Fatal("没在等第二个键")
+	}
+	told = 0
+	tt.Advance(ChordWait + time.Second)
+	tt.Tester.Frame()
+	if d.Chord().Key != 0 || told == 0 {
+		t.Errorf("等过了头：还在等 %v，说了 %d 声", d.Chord().Key != 0, told)
+	}
+}

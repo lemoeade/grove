@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // TestRulerRunsMerge：概览标尺上挨着的改动并成一段：五万行全改了也只画几段，不是一行一个；离得远的还是分开。
@@ -136,5 +138,32 @@ func TestFitGlyphs(t *testing.T) {
 	}
 	if gs := fitGlyphs(txt, f, full/10); gs != nil {
 		t.Errorf("几乎没地方还画了 %d 个字", len(gs))
+	}
+}
+
+// 指针在行尾的淡字上：只认画出来的那段，截短以后省掉的、窄得整条没画的都不算。
+func TestNoteHoverMatchesPaint(t *testing.T) {
+	d, b := NewEditor(), text.NewBuffer("package main\n")
+	d.SetBuffer(b, nil)
+	note := Note{Line: 0, Text: "    undefined: something quite long"}
+	for _, w := range []float32{800, 300, 170} {
+		st := Style{Code: DefaultTheme(wui.LightTheme()), Font: wui.Font{Family: "monospace", Size: 13}, Notes: []Note{note}, NoteHover: func(int) {}, Buf: b}
+		tt := mounted(d, func() Style { return st }, w, 100)
+		tt.Frame()
+		g := d.geomNow(&st)
+		at, ok := d.CharBox(0, len("package main"))
+		if !ok {
+			t.Fatal("第 0 行没画")
+		}
+		drawn := glyphsW(g.note(note, at.X, &st))
+		if full := glyphsW(wui.Shape(note.Text, st.Font)); (w == 800) != (drawn == full) || (w == 170) != (drawn == 0) {
+			t.Fatalf("宽 %v 画出来 %v，整条 %v：三种情形没都测到", w, drawn, full)
+		}
+		for x := at.X + 4*g.cw + 1; x < w; x += 3 {
+			if on := d.dwell.onNote(x, at.Y+2, 0, g, &st); on != (x < at.X+drawn) {
+				t.Errorf("宽 %v，x=%v：在淡字上 = %v，画到 %v 为止", w, x, on, at.X+drawn)
+				break
+			}
+		}
 	}
 }

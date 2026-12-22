@@ -117,13 +117,18 @@ func (c *cell) paintNotes() {
 			continue
 		}
 		at := c.l.caretAt(c.l.size(), c.sx, c.box.Y, c.g.lh)
-		gs := fitGlyphs(n.Text, c.s.Font, c.box.X+c.g.w-c.g.right-at.X-c.g.cw)
+		gs := c.g.note(n, at.X-c.box.X, c.s)
 		col := n.Color
 		if !col.IsSet() {
 			col = c.s.NoteColor
 		}
 		c.p.Glyphs(gs, at.X, c.g.baseline(at.Y), col)
 	}
+}
+
+// note 是行尾淡字 n 画出来的字：正文在视图里的 x 处完，放不下的截短，太短的是空的。画和认指针在不在它上面都照它。
+func (g geom) note(n Note, x float32, s *Style) []wui.Glyph {
+	return fitGlyphs(n.Text, s.Font, g.w-g.right-x-g.cw)
 }
 
 // fitGlyphs 是 t 排好的字；比 w 宽时截短、最后是“…”，截得只剩几个字就是空的。

@@ -92,7 +92,7 @@ type Style struct {
 	Intercept func(ev InputEvent) bool
 	// Fallback 做 ged 自己不做的编辑器命令（多光标、补全、跳到定义……：界面那边交给 mygo 的 State），做了返回 true。
 	Fallback func(cmd editor.Command) bool
-	// Changed 在视图接了一个输入以后调（光标挪了、字改了：界面那边同步给 mygo 的 State）。
+	// Changed 在视图接了一个输入以后调（光标挪了、字改了：界面那边同步给 mygo 的 State），和弦等第二个键等过了头也叫一声。
 	Changed func()
 	// Placed 在视图照现在的样子摆好以后调（滚了、改了大小、重排了都算）：叠在上面的东西（补全列表、悬停卡、blame 那一列）
 	// 按 CharBox / Viewport.LineTop 重摆。nil 不接。
@@ -470,12 +470,10 @@ func (d *Diff) fitLayout() {
 	if d.plain || on == d.unified {
 		return
 	}
-	line, ok := d.vp.TopLine()
+	put := d.vp.hold()
 	d.unified = on
 	d.refold()
-	if ok && d.ScrollY > 0 {
-		d.vp.ScrollToLineFrac(line)
-	}
+	put()
 }
 
 // refold 按怎么折重排显示的行，每行占几个屏幕行也重算。
@@ -593,7 +591,7 @@ func (d *Diff) GoToLine(line int) {
 	d.nav.pick(i)
 	p := pos{line: line}
 	d.sel, d.extra, d.side, d.focus, d.goalX = selection{side: side, a: p, b: p}, nil, side, true, -1
-	d.vp.want = i
+	d.vp.goTo(i, side)
 }
 
 // LineCount 是新的一边有几行（新的一边是空的时旧的一边）：跳行时给的范围。

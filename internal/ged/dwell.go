@@ -3,8 +3,6 @@ package ged
 import (
 	"strings"
 	"time"
-
-	wui "github.com/egoist/mygo/ui"
 )
 
 // dwell 是指针在字上停稳（单栏编辑器报 Style.Hover 用）：停在哪个字上、停到的时候、报过没有。
@@ -62,7 +60,7 @@ func (dw *dwell) onNote(x, y float32, line int, g geom, s *Style) bool {
 			return false
 		}
 		pad := float32(len(n.Text)-len(strings.TrimLeft(n.Text, " "))) * g.cw
-		return x >= b.X+pad && x < b.X+glyphsW(wui.Shape(n.Text, s.Font))
+		return x >= b.X+pad && x < b.X+glyphsW(g.note(n, b.X-g.paneX[1], s))
 	}
 	return false
 }
