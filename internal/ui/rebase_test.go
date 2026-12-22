@@ -129,6 +129,12 @@ func TestRebaseTab(t *testing.T) {
 	if uitest.StepMsg(p, 1) != "二！" || !uitest.StepEdited(p, 1) {
 		t.Errorf("打字以后信息 %q，edited %v", uitest.StepMsg(p, 1), uitest.StepEdited(p, 1))
 	}
+	tt.TypeKeys("c1 s") // 列表按字母跳行、按 S 是 squash：在框里都是字
+	if uitest.StepMsg(p, 1) != "二！c1 s" || uitest.StepAction(p, 1) != docs.RebaseReword || uitest.RebaseSel(p) != 1 {
+		t.Errorf("在框里按键：信息 %q，动作 %v，选中 %d", uitest.StepMsg(p, 1), uitest.StepAction(p, 1), uitest.RebaseSel(p))
+	}
+	tt.Key(wui.Cmd, wui.KeyA)
+	tt.Type("二！")
 	accessCheck(t, tt, "交互式变基向导")
 
 	mustClick(t, tt, "开始变基")

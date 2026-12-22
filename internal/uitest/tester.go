@@ -17,6 +17,7 @@ type Tester struct {
 
 	last   wui.Point // ClickAt 上一下点在哪、连着第几下
 	clicks int
+	loose  bool // 上一个按下的键一路冒到窗口的根都没人接（TypeKeys）
 }
 
 // Advance 让钟走 d；走过半秒，下一下点击就不和上一下凑成双击了。
@@ -43,7 +44,14 @@ func (t *Tester) ClickAt(x, y float32) {
 
 // NewTester 画 view（w×h），测试完收掉。
 func NewTester(t testing.TB, view func(), w, h float32) *Tester {
-	tt := &Tester{Tester: wui.NewTester(view, w, h)}
+	tt := &Tester{}
+	tt.Tester = wui.NewTester(func() {
+		wui.Current().Root().OnKey(func(wui.KeyEvent) bool {
+			tt.loose = true
+			return false
+		})
+		view()
+	}, w, h)
 	t.Cleanup(tt.Close)
 	return tt
 }
@@ -115,6 +123,28 @@ func (t *Tester) TypeKey(mods wui.Modifiers, key wui.Key, text string) {
 	t.KeyPress(mods, key)
 	t.Type(text)
 	t.KeyRelease(mods, key)
+}
+
+// TypeKeys 在有焦点的输入框里一个个敲 s（字母、数字、空格；大写的按着 ⇧），和 macOS 一样：先来按键，没有元素接它才来字。外面的
+// 列表、面板接走了键，字就打不进去；Type 直接给字，看不出来。只用在主窗口里的输入框：编辑器、终端自己接键，字照来（TypeKey）。
+func (t *Tester) TypeKeys(s string) {
+	for _, r := range s {
+		key, mods := wui.KeySpace, wui.Modifiers(0)
+		switch {
+		case r >= 'a' && r <= 'z':
+			key = wui.KeyA + wui.Key(r-'a')
+		case r >= 'A' && r <= 'Z':
+			key, mods = wui.KeyA+wui.Key(r-'A'), wui.Shift
+		case r >= '0' && r <= '9':
+			key = wui.Key0 + wui.Key(r-'0')
+		}
+		t.loose = false
+		t.KeyPress(mods, key)
+		if t.loose {
+			t.Type(string(r))
+		}
+		t.KeyRelease(mods, key)
+	}
 }
 
 // Access 是读屏念作 name 的元素。

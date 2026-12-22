@@ -99,7 +99,8 @@ func newListLook(set *workspace.Settings, radius float32) *listLook {
 	return &listLook{solid: set.SolidSelection, radius: radius}
 }
 
-// lookList 给列表 l 套上行的样子：圆角、悬停、选中块。hover 为假时不画悬停的底（命令面板：选中跟着鼠标走，悬停就是选中）。
+// lookList 给列表 l 套上行的样子：圆角、悬停、选中块；行里有输入框时字母归它（fieldsType）。hover 为假时不画悬停的底
+// （命令面板：选中跟着鼠标走，悬停就是选中）。
 func lookList[T any, K comparable](lk *listLook, l *wui.ListElement[T, K], hover bool) *wui.ListElement[T, K] {
 	lk.el = l.Element
 	over, chosen := softFills(theme()).hover, s.Transparent // 选中的行悬停时还是选中的样子
@@ -115,7 +116,25 @@ func lookList[T any, K comparable](lk *listLook, l *wui.ListElement[T, K], hover
 	} else {
 		l.SelectionColor(s.Transparent)
 	}
+	fieldsType(l.Element)
 	return l.RowStyle(row)
+}
+
+// fieldsType 让列表的行里的输入框（提交框、文件树的改名、变基的提交信息）打得进字。有 RowLabel 的列表按字母跳到那个名字的行，
+// 键盘在行里的框上时，键冒泡上来也被它接走，而 macOS 只给没人接的键出字。mygo 没有关掉这个的口子，但窗口有这个键的快捷键时
+// 列表让开，快捷键又让着正在打字的框（Context.FocusTakesText）：键盘在行里时登记一份什么也不做的。
+func fieldsType(list wui.Element) {
+	wui.Show(func() bool { return list.FocusWithin() && !list.Focused() }, func() {
+		for _, mods := range []wui.Modifiers{0, wui.Shift} {
+			for k := wui.KeyA; k <= wui.KeyZ; k++ {
+				wui.Shortcut(mods, k, func() {})
+			}
+			for k := wui.Key0; k <= wui.Key9; k++ {
+				wui.Shortcut(mods, k, func() {})
+			}
+			wui.Shortcut(mods, wui.KeySpace, func() {})
+		}
+	})
 }
 
 // on 是"这一行现在按在强调色上画"：实心选中、又选中了。淡底时是 nil：永远不是，行里的颜色不用跟着选中变。

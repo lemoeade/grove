@@ -86,7 +86,8 @@ is expanded) is read by the row itself:
 
 The list selects by key; `app` keeps a row index or a key of its own. `OnChange` carries the user's choice to `app`, and an
 `onBeat` carries a selection the app moved to the list. `listLook` (`look.go`) colors rows for the active and inactive
-list, see [look.md](look.md).
+list, see [look.md](look.md). `lookList` also leaves letters to an input inside a row (`fieldsType`): a labelled list would
+otherwise take them to jump to a row.
 
 ## Reading and changing state
 

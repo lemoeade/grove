@@ -67,7 +67,7 @@ func TestTreeFileOps(t *testing.T) {
 	}
 	tt.Frame()
 	wait("文件夹输入框", func() bool { return tt.Focused("新文件夹名") })
-	tt.Type("drafts")
+	tt.TypeKeys("drafts")
 	tt.Key(0, wui.KeyEnter)
 	wait("文件夹建好、在树里选中", func() bool {
 		row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a))
@@ -82,7 +82,7 @@ func TestTreeFileOps(t *testing.T) {
 	wait("选中 u.txt", func() bool { row, ok := a.Tree().TreeRowAt(uitest.TreeSel(a)); return ok && row.Path == "u.txt" })
 	tt.Key(0, wui.KeyF2)
 	wait("重命名输入框", func() bool { return tt.Focused("新名字") })
-	tt.Type("v")
+	tt.TypeKeys("v")
 	tt.Key(0, wui.KeyEnter)
 	wait("改名", func() bool { return uitest.TreeEdit(a) == nil && hasFile(r, "v.txt") && !hasFile(r, "u.txt") })
 	if _, err := os.Stat(filepath.Join(root, "v.txt")); err != nil {

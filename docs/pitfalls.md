@@ -128,6 +128,11 @@ traps:
 - Key dispatch order: focused element `OnKey` → ancestors → `OverlayShortcut` / `Esc` → window `wui.Shortcut`. Because
   editors and inputs consume `⌥` + letter for accented characters before `wui.Shortcut`, the root's `OnKey` (`altKeys`
   in `ui/view.go`) handles `⌥` shortcuts that the focused element didn't take.
+- On macOS a key that any element takes types nothing: the text comes only from keys nobody took. A list with `RowLabel`
+  takes letters, digits and Space to jump to a row, also those that bubble up from an input inside a row, so the commit
+  box, renaming in the file tree and the rebase messages accepted no text (input methods included). `fieldsType`
+  (`ui/accent.go`, called by `lookList`) makes lists step aside while the keyboard is inside a row. `tt.Type` inserts text
+  without pressing keys and doesn't notice; test an input that sits inside a list with `tt.TypeKeys`.
 - Lone modifiers, Caps Lock and F13 arrive in `OnKey` / `ObserveInput` with `Key == KeyUnknown` and `Physical ==
   KeyUnknown` (only `Code` set); filter with `unnamedKey` in key-recording UIs.
 - On macOS, menu bar shortcuts intercept keys before the editor and terminal (`performKeyEquivalent` isn't overridden):

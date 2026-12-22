@@ -229,6 +229,8 @@ test can't reach the real Trash or system panels by accident; a test that needs 
     center misses the link — wrap test links mid-sentence (e.g. `去看[另一篇](other.md)吧`).
   - For list cells whose `RowLabel` sits on the outer cell while an inner row or search field handles clicks, use
     `clickRow` / `rightClickRow` / `mustClickRow` / `mustRightClickRow` (`clickrow_test.go`).
+  - `tt.Type` hands text straight to the focused input. A real window presses the key first and types only if no element
+    took it: use `tt.TypeKeys` for inputs inside a list row or a panel that handles keys.
   - `view.files` (`⇧⌘E`) toggles the sidebar; to guarantee Files is open, call `a.Ed().ShowSidebar(workspace.ModeFiles)`
     + `a.Tree().EnsureFiles(r)`.
 - **Pixels, timers and real windows**:
