@@ -211,7 +211,8 @@ func center(a *app.App, mn *ctxMenus) {
 			bottomBar(a)
 		})
 		when(func() bool { return lay().RightBar }, func() {
-			resizer(i18n.T("调整右栏宽度"), true, false, a.PanelSize(app.PanelRight, defaultRightW), workspace.RightMinW, func() float32 { return winOf(a.W).room.Right }, a.MarkDirty)
+			resizer(i18n.T("调整右栏宽度"), true, false, a.PanelSize(app.PanelRight, defaultRightW), workspace.RightMinW, func() float32 { return winOf(a.W).room.Right }, a.MarkDirty).
+				Style(s.ZIndex(1)) // 和侧栏的一样盖在面板的边上：右栏从分隔线起，画在它底下
 			rightBar(a, mn)
 		})
 	})

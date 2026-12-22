@@ -77,7 +77,7 @@ type histPage struct {
 	hist  app.HistMod
 	focus app.WinMod
 	menus *ctxMenus
-	width *wui.Memo[float32] // 右栏多宽
+	width *wui.Memo[float32] // 右栏多宽，连左边盖着拖条的 grabW
 
 	rows *wui.Memo[*histRows]
 	day  *wui.Memo[time.Time] // 今天（today）
@@ -115,12 +115,13 @@ func histGraphW(actHist app.HistMod, r *app.Repo, lanes int) float32 {
 	return 0
 }
 
-// histLeft 是图格宽 w 时标题离它多远（没有图格时离行左边多远）。
+// histLeft 是图格宽 w 时标题离它多远（没有图格时离行左边多远）：只有一条泳道时标题从 sideRowX 起，没有图格从 sideTextX 起，
+// 和侧栏有三角、没有三角的行一样。
 func histLeft(w float32) float32 {
 	if w == 0 {
-		return 10
+		return sideTextX
 	}
-	return 4
+	return sideRowX - graphLeft - graphLane - graphRight
 }
 
 // histRowsOf 是一页的行：src 是应用那边的，它没换（同一个切片）就不重算。
@@ -256,7 +257,7 @@ func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, pic
 	list := wui.List(func() []histKey { return p.rows.Get().keys }, func(k histKey) histKey { return k }, p.row).
 		Select(chosen).RowLabel(p.label).OnActivate(p.enter).EstimatedRowHeight(histRowH).
 		Header(func(k histKey) bool { return k.kind == rowDay || k.kind == rowHead })
-	lookList(p.lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.Padding(2, histListPad))
+	lookList(p.lk, list, true).Style(style.Grow(1), style.MinHeight(0), style.PaddingY(2))
 	list.TrackScroll(scroll)
 	list.OnChange(func() {
 		*p.app.ListSel(id, r) = p.rows.Peek().find(chosen.Peek())
@@ -511,25 +512,17 @@ func (p *histPage) graph(k histKey, part graphPart, on func() bool) {
 	}), on)
 }
 
-// topPad 是提交上面的一行里面怎么留边：上下 y，没有图格时内容离行左边 left，有的话离图格 graph，几样东西之间 gap。
-type topPad struct{ y, left, graph, gap float32 }
-
 // topRow 把 el 做成提交上面的一行（未提交的改动、比较段）：左边留一格和提交行同宽的，有提交图时画 cell，只画点时空着，
-// 字和下面的提交标题对齐。
-func (p *histPage) topRow(el wui.Element, pad topPad, cell func() graphCell, on func() bool, body func()) {
-	el.Style(style.Align(style.Stretch)).Children(func() {
+// 字和下面的提交标题对齐；几样东西之间 gap。
+func (p *histPage) topRow(el wui.Element, gap float32, cell func() graphCell, on func() bool, body func()) {
+	el.Style(style.Height(histRowH), style.Align(style.Stretch)).Children(func() {
 		graphBox(func() float32 { return p.geo.Get().w }, wui.NewMemo(func() graphCell {
 			if !p.geo.Get().graph {
 				return graphCell{}
 			}
 			return cell()
 		}), on)
-		wui.Row().Style(style.PaddingY(pad.y), style.PaddingRight(8), style.PaddingLeft(func() float32 {
-			if p.geo.Get().w > 0 {
-				return pad.graph
-			}
-			return pad.left
-		}), style.Gap(pad.gap), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(body)
+		wui.Row().Style(style.PaddingRight(sidePadR), style.PaddingLeft(p.left), style.Gap(gap), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(body)
 	})
 }
 
@@ -539,7 +532,7 @@ func dayHead(text func() string, left func() float32, graph func()) {
 		if graph != nil {
 			graph()
 		}
-		wui.Row().Style(style.Padding(4, 8, 0, 0), style.PaddingLeft(left), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+		wui.Row().Style(style.Padding(4, sidePadR, 0, 0), style.PaddingLeft(left), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 			wui.Text(text).Style(style.FontSize(noteFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.SingleLine(true))
 		})
 	})
@@ -550,7 +543,7 @@ func (p *histPage) dayRow(k histKey, r wui.ListRow) {
 	text := readCommit(p, k, func(h *app.History, ci int) string { return groupLabel(h.Commits[ci].Date, p.day.Get()) })
 	r.Element().Label(text)
 	if p.all {
-		dayHead(text.Get, func() float32 { return allLeft }, nil)
+		dayHead(text.Get, p.left, nil)
 		return
 	}
 	dayHead(text.Get, p.left, func() { p.graph(k, graphAbove, nil) })
@@ -559,7 +552,7 @@ func (p *histPage) dayRow(k histKey, r wui.ListRow) {
 // left 是标题、卡片、文件行的内容离图格（没有图格时离行左边）多远。
 func (p *histPage) left() float32 {
 	if p.all {
-		return allLeft
+		return sideTextX
 	}
 	return p.geo.Get().left
 }
@@ -573,7 +566,7 @@ func (p *histPage) fileRow(k histKey, on func() bool) {
 	ctxMenu(el, func(m menu) { p.menus.changeMenu(m, k.repo, ch) })
 	el.Children(func() {
 		p.graph(k, graphBelow, on)
-		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.PaddingRight(8), style.PaddingLeft(p.left), style.Gap(8), style.Align(style.Center)).Children(func() {
+		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.PaddingRight(sidePadR), style.PaddingLeft(p.left), style.Gap(8), style.Align(style.Center)).Children(func() {
 			p.fileLabel(ch, on)
 		})
 	})
@@ -614,8 +607,8 @@ func (p *histPage) dirtyRow(k histKey, on func() bool) {
 		}
 		return uncommittedCell(r, p.top.Get().dirty)
 	})
-	el := wui.Row().Style(style.Height(histRowH)).Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
-	p.topRow(el, topPad{left: 10, graph: 4, gap: 6}, cell.Get, on, func() {
+	el := wui.Row().Tooltip(app.Tip(i18n.T("未提交的改动：在侧栏的 Git 栏里看"), "view.git"))
+	p.topRow(el, 6, cell.Get, on, func() {
 		wui.Text(i18n.T("未提交的改动")).Style(style.FontSize(bodyFont), style.SingleLine(true), style.NoShrink(true))
 		wui.Show(func() bool { return now.Get().n > 0 }, func() {
 			pill(func() string { return strconv.Itoa(now.Get().n) }, theme().TextMuted, on)
@@ -655,7 +648,7 @@ func (p *histPage) compareRow(k histKey, row wui.ListRow, on func() bool) {
 		m.Item(i18n.T("不再比较")).Do(func() { p.hist.ClearCompare(r) })
 	})
 	p.titleClick(row, el, toggle)
-	p.topRow(el, topPad{y: 6, left: 8, graph: 4, gap: 8}, p.dashCell, on, func() {
+	p.topRow(el, 8, p.dashCell, on, func() {
 		chevron(iconRow, func() bool { return now.Get().open }, wui.Untrack(now.Get).ends, mutedText(on), toggle)
 		wui.Icon(iconDiff).Style(style.FontSize(iconRow), onAccentText(on, style.Palette.TextMuted))
 		wui.Text(func() string { return now.Get().title }).Style(style.FontSize(bodyFont), style.FontWeight(500), oneLine(), style.Grow(1))
@@ -667,7 +660,7 @@ func (p *histPage) compareFileRow(k histKey, on func() bool) {
 	ch := wui.Untrack(func() git.Change { return p.change(k) })
 	el := wui.Row()
 	ctxMenu(el, func(m menu) { p.menus.changeMenu(m, k.repo, ch) })
-	p.topRow(el, topPad{y: 3, left: 28, graph: 24, gap: 8}, p.dashCell, on, func() { p.fileLabel(ch, on) })
+	p.topRow(el, 8, p.dashCell, on, func() { p.fileLabel(ch, on) })
 }
 
 // compareTitle 是比较段的标题："比较 abc1234 → def5678（3 个文件，+12 −4）"。

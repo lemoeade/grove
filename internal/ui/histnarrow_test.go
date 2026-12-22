@@ -65,6 +65,8 @@ func TestHistNarrow(t *testing.T) {
 	if tt.HasText("codex/achievement-badges") || !tt.HasText("achievement-badges") {
 		t.Errorf("窄右栏的分支胶囊该只写最后一段；texts=%q", tt.Texts())
 	}
+	uitest.Layout(a).RightW = 260
+	frames()
 	mustClickRow(t, tt, "docs: 1115")
 	wait("展开", func() bool {
 		return uitest.ExpandedCommit(app.HistOf(r)) != "" && uitest.FilesFor(app.HistOf(r)) == uitest.ExpandedCommit(app.HistOf(r)) && !uitest.FilesLoading(app.HistOf(r))
@@ -160,7 +162,7 @@ func TestHistChipsKeepNames(t *testing.T) {
 		tt.Move(title.X+10, title.Y+title.H/2)
 		tt.Frame()
 		over := row(w)
-		if tm, ok := over[when]; !ok || tm.X+tm.W > 1440-histListPad-8+1 {
+		if tm, ok := over[when]; !ok || tm.X+tm.W > 1440-sidePadR+1 {
 			t.Errorf("右栏 %v：指针移上来，时间画在 %v（%v）", w, tm, ok)
 		}
 		for name, was := range at {

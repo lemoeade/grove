@@ -18,7 +18,7 @@ import (
 // 图的几何，单位 DIP。
 const (
 	graphLane   = 12  // 泳道间距
-	graphLeft   = 4   // 左边距
+	graphLeft   = 8   // 左边距：第一条泳道的正中和侧栏三角的正中（sideArrowX 那一格）离面板的边一样远
 	graphRight  = 2   // 右边距
 	graphMax    = 6   // 图格最多这么多条泳道宽；再多的照样画，被图格裁掉
 	graphNodeR  = 3.2 // 节点半径

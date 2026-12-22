@@ -16,11 +16,12 @@ import (
 
 // 右栏历史的几何，单位 DIP。
 const (
-	histNarrow = 300 // 右栏比这窄：卡片的按钮只留"更多"
+	histNarrow = 300 // 右栏（Layout.RightW，不算盖着拖条的 grabW）比这窄：卡片的按钮只留"更多"
 	histRoomy  = 380 // 右栏比这窄（默认宽 320 也算）：分支胶囊只写最后一段、更窄
 
 	histSubjectMin = 0.5 // 收起的提交行里标题至少占右栏宽的这么多：先挤分支胶囊，再挤标题
 	histSubMin     = 56  // 头部的分支名至少露出这么宽才写
+	histHeadR      = 2   // 头部最后一个按钮离右边多远：里面的图标正好停在 sidePadR
 )
 
 // rightBar 是右栏：提交历史。头部一行是仓库名和分支（"所有仓库"时是层叠图标和"全部仓库"），右边是图标开关：
@@ -29,10 +30,12 @@ const (
 // 按日期分段，段头滚动时钉在顶上；"所有仓库"先是有改动的仓库各一行，再是各仓库的提交按时间合并、每行右边写着仓库名。
 // 选中的提交展开成一张卡片：标题读全、作者 / agent / 时间、分支、正文、短哈希、几个按钮，和它改的文件（点文件在主区开 Diff 标签）。
 func rightBar(a *app.App, mn *ctxMenus) {
-	width := panelSize(a, app.PanelRight, defaultRightW)
+	size := panelSize(a, app.PanelRight, defaultRightW)
+	width := read(func() float32 { return size.Get() + grabW }) // 左边多出来的 grabW 上面盖着拖条（center），和侧栏一样
 	p := histPage{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), focus: a.Win(), menus: mn, width: width}
 	local := func() string { return a.Ws.Hist.LocalPath }
-	panelCard(func() {
+	// 自己不铺底，直接画在窗口底上：标题栏底下那道线从上面接着画过去。主题的底色还是要换成侧栏的：钉着的段头、展开的卡片拿它铺底
+	wui.Themed(themeWithBg(theme(), sideBg(theme()))).Style(style.Width(width), style.MarginLeft(-grabW), style.NoShrink(true), style.MinHeight(0), style.Background(style.Transparent), style.Overflow(style.Clip)).Children(func() {
 		p.histHeader()
 		when(func() bool { return local() == "" }, func() {
 			p.histSearch()
@@ -73,13 +76,13 @@ func rightBar(a *app.App, mn *ctxMenus) {
 				p.oneRepo(v.r)
 			}
 		})
-	}, style.Width(width), style.NoShrink(true))
+	})
 }
 
 // histHeader 是右栏的头部：左边是看的是什么，右边一排图标按钮（开着是灰底）：搜索、筛选（所有分支 /
 // 只看 agent 写的，收在一个菜单里，开着哪个按钮都是灰底）、所有仓库，竖线后是关闭。右键头部能开关提交图。
 func (p histPage) histHeader() {
-	head := wui.Row().Style(style.Height(headerHeight), style.Padding(0, 4, 0, sideTextX), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Label(i18n.T("历史")).
+	head := wui.Row().Style(style.Height(headerHeight), style.Padding(0, histHeadR, 0, sideTextX), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Label(i18n.T("历史")).
 		Draw(drawBottomLine)
 	ctxMenu(head, func(m menu) {
 		m.Item(i18n.T("提交图")).Checked(!p.win.Lay.HistNoGraph).Do(p.hist.ToggleHistGraph)

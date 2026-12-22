@@ -37,12 +37,7 @@ func (p *histPage) localRow(k histKey, row wui.ListRow, on func() bool) {
 			}
 			return clockCell(app.LocalPass(r, app.HistRows(r), p.rows.Get().find(k)))
 		}), on)
-		wui.Row().Style(style.Padding(6, 8, 6, 0), style.PaddingLeft(func() float32 {
-			if dots() {
-				return 4
-			}
-			return 8
-		}), style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+		wui.Row().Style(style.Padding(6, sidePadR, 6, 0), style.PaddingLeft(p.left), style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 			wui.Show(func() bool { return !dots() }, func() { localClock(on) })
 			localBody(e, on)
 		})
@@ -119,7 +114,7 @@ func (p histPage) localList(abs string, es *wui.Memo[[]lhist.Entry]) {
 	row := func(e lhist.Entry, r wui.ListRow) {
 		on := lk.on(r)
 		localName(r, e)
-		el := wui.Row().Style(style.Padding(6, 8), style.Gap(8), style.Align(style.Center))
+		el := wui.Row().Style(style.Padding(6, sidePadR, 6, sideTextX), style.Gap(8), style.Align(style.Center))
 		ctxMenu(el, func(m menu) { p.localMenu(m, abs, e) })
 		again := false
 		r.Element().OnPointer(func(ev wui.PointerEvent) {
@@ -138,7 +133,7 @@ func (p histPage) localList(abs string, es *wui.Memo[[]lhist.Entry]) {
 	chosen := wui.NewSignal(int64(0))
 	list.Select(chosen).OnActivate(func(e lhist.Entry) { open(e, true) }).
 		RowLabel(localLabel)
-	list.Style(style.Grow(1), style.MinHeight(0), style.Padding(2, 6)).TrackScroll(wsOf(p.win, p.wsp).scroll(app.ListLocal))
+	list.Style(style.Grow(1), style.MinHeight(0), style.PaddingY(2)).TrackScroll(wsOf(p.win, p.wsp).scroll(app.ListLocal))
 	list.OnChange(func() {
 		rows := es.Peek()
 		if i := slices.IndexFunc(rows, func(e lhist.Entry) bool { return e.T == chosen.Peek() }); i >= 0 {

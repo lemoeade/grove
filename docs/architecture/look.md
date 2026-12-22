@@ -147,8 +147,11 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   On the right everything you see (text, a count's pill, the icon in a button) ends at `sidePadR` 8: a button is wider than its
   icon, so `rowTools` / `endTools` let it stick out. `TestSideLines` measures the ink on screenshots of each page, with one
   repository and with two.
-- **The sidebar's edge**: the drag strip (`grabW` 6) lies over the sidebar instead of beside it, so rows and their fill reach
-  the line between the panels.
+- **The panels' edges**: the drag strips of the sidebar and of the history panel (`grabW` 6) lie over the panel instead of beside
+  it, so rows and their fill reach the line between the panels. Neither panel paints a background of its own: the line under
+  the title bar shows through and meets the line beside the panel.
+- **The history panel** uses the sidebar's lines: text starts at `sideTextX` without a graph and at `sideRowX` beside a graph of
+  one lane, whose dots are where the sidebar's arrows are; everything ends `sidePadR` from the right. `TestHistLines` measures it.
 - **Spacing** is 2, 4, 6, 8, 12, 16 or 24, and **weights** are 400, 500 and 600. Something else (a point to line up the ink, a
   margin computed from the window) gets a named constant that says why, next to where it's used. `TestSpaceSteps` fails on
   any other number, and on a row height written as one.

@@ -23,7 +23,6 @@ const (
 	histChipTight = 64                     // 窄栏时的
 	histChipName  = 40                     // 胶囊里的名字至少露出这么宽（短的露全）：再窄就只剩一个图标，看不出是哪个分支
 	lineGap       = 6                      // 收起的那一行里各样之间的缝
-	histListPad   = 6                      // 列表左右各留多宽，行在里面
 	histMetaRefs  = 150                    // 卡片上作者那一行右边，分支和标签最多占这么宽
 	filesWait     = 300 * time.Millisecond // 展开的提交的文件读了这么久还没读完，才写"读取文件…"
 )
@@ -50,11 +49,7 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 			title.OnHover(func(in bool) { hover.Set(in) })
 			title.Children(func() {
 				p.graph(k, graphSelf, on)
-				left := p.left
-				if p.all {
-					left = func() float32 { return allLeft }
-				}
-				wui.Show(open, func() { commitTitle(cm.Subject, left) }, func() { p.commitLine(k, cm, left, hover, on) })
+				wui.Show(open, func() { commitTitle(cm.Subject, p.left) }, func() { p.commitLine(k, cm, p.left, hover, on) })
 			})
 		})
 		wui.Show(open, func() {
@@ -71,13 +66,13 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 func commitTitle(subject string, left func() float32) {
 	size := style.FontSize(bodyFont)
 	pad := max(0, (histRowH-wui.ShapeText("Ag", size, 0).Height)/2)
-	wui.Column().Style(style.PaddingY(pad), style.PaddingRight(8), style.PaddingLeft(left), style.Grow(1), style.MinWidth(0)).Children(func() {
+	wui.Column().Style(style.PaddingY(pad), style.PaddingRight(sidePadR), style.PaddingLeft(left), style.Grow(1), style.MinWidth(0)).Children(func() {
 		wui.Text(subject).Style(size, style.MinWidth(0))
 	})
 }
 
 // tight 是右栏窄（histRoomy 以下）：分支胶囊收紧。
-func (p *histPage) tight() bool { return p.width.Get() < histRoomy }
+func (p *histPage) tight() bool { return p.width.Get()-grabW < histRoomy }
 
 // commitLine 是收起的提交那一行：标题（合并提交次要色），右边依次是分支 / 标签、没推送的箭头、（所有仓库时仓库名）。
 // 时间只在指针移上来时写，挨着标题：日期段头已经说了是哪天，平时这点宽留给标题；写出来时只有标题让，右边的不动。
@@ -90,7 +85,7 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 		title := wui.ShapeText(cm.Subject, style.FontSize(bodyFont), 0).Width // 短标题用不着留那么宽
 		return free() - min(title, p.width.Get()*histSubjectMin)
 	})
-	wui.Row().Style(style.PaddingRight(8), style.PaddingLeft(left), style.Gap(lineGap), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+	wui.Row().Style(style.PaddingRight(sidePadR), style.PaddingLeft(left), style.Gap(lineGap), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
 		wui.Row().Style(style.Gap(lineGap), style.Align(style.Center), style.Grow(1), style.MinWidth(func() float32 {
 			return max(0, min(p.width.Get()*histSubjectMin, free()-marks.Get().minW))
 		})).Children(func() {
@@ -114,15 +109,15 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 // titleX 是提交的标题离面板左边多远：前面是图格，"所有仓库"里没有。
 func (p *histPage) titleX() float32 {
 	if p.all {
-		return allLeft
+		return sideTextX
 	}
 	g := p.geo.Get()
 	return g.w + g.left
 }
 
-// lineTail 是收起的提交那一行里标题和胶囊以外的占多宽：列表两边和行右边的留白、胶囊前面的缝，没推送的箭头，仓库名。
+// lineTail 是收起的提交那一行里标题和胶囊以外的占多宽：行右边的留白、胶囊前面的缝，没推送的箭头，仓库名。
 func (p *histPage) lineTail(k histKey) float32 {
-	w := float32(2*histListPad + 8 + lineGap)
+	w := float32(sidePadR + lineGap)
 	if p.hist.Unpushed(k.repo, k.hash) {
 		w += iconInline + lineGap
 	}
@@ -354,7 +349,7 @@ func (p *histPage) commitCard(k histKey, cm git.Commit) {
 		return v
 	})
 	small := style.Of(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), style.NoShrink(true))
-	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.PaddingRight(8), style.PaddingLeft(p.left), style.PaddingBottom(func() float32 {
+	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.PaddingRight(sidePadR), style.PaddingLeft(p.left), style.PaddingBottom(func() float32 {
 		if fs.Get().n > 0 { // 下面接着文件行
 			return 2
 		}
@@ -391,7 +386,7 @@ func (p *histPage) commitCard(k histKey, cm git.Commit) {
 func (p *histPage) commitTools(k histKey, cm git.Commit) {
 	r := k.repo
 	wui.Row().Style(style.Align(style.Center), style.NoShrink(true)).Children(func() {
-		wui.Show(func() bool { return p.width.Get() >= histNarrow }, func() {
+		wui.Show(func() bool { return p.width.Get()-grabW >= histNarrow }, func() {
 			squareButton(iconDiff, i18n.T("和 HEAD 比较"), i18n.T("和 HEAD 比较：在历史上面一段列出这个提交到 HEAD 改了的文件"), midToolSize, iconRow, func() bool {
 				head, ok := histHeadCommit(r)
 				return !ok || head.Hash == cm.Hash

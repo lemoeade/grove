@@ -13,9 +13,6 @@ import (
 
 // 这个文件是右栏历史的"所有仓库"视图：有改动的仓库各一行，再是各仓库的提交按时间合并。没有提交图，每行右边写仓库的全名。
 
-// allLeft 是标题离行左边多远：仓库名、卡片、文件行和它对齐。
-const allLeft = 8
-
 // allRepos 是"所有仓库"视图。
 func (p histPage) allRepos() {
 	p.all, p.day = true, today()
@@ -101,11 +98,11 @@ func allHead(title string) {
 	t := theme()
 	if title != i18n.T("未提交的改动") {
 		wui.Box().Style(style.Height(9), style.Background(t.Background)).Draw(func(p *wui.Painter, rc wui.Rect) {
-			p.Fill(wui.Rect{X: rc.X + 8, Y: rc.Y + 4, W: rc.W - 16, H: 1}, lineColor(t), 0)
+			p.Fill(wui.Rect{X: rc.X + sideTextX, Y: rc.Y + 4, W: rc.W - sideTextX - sidePadR, H: 1}, lineColor(t), 0)
 		})
 		return
 	}
-	wui.Row().Style(style.Height(sideHeadH), style.Padding(0, 8, 0, allLeft), style.Align(style.Center), style.Background(t.Background)).Children(func() {
+	wui.Row().Style(style.Height(sideHeadH), style.Padding(0, sidePadR, 0, sideTextX), style.Align(style.Center), style.Background(t.Background)).Children(func() {
 		wui.Text(title).Style(style.FontSize(noteFont), style.FontWeight(600), style.TextColor(t.TextMuted), style.SingleLine(true))
 	})
 }
@@ -113,7 +110,7 @@ func allHead(title string) {
 // repoRow 是有改动的一个仓库：名字、改动数。
 func (p *histPage) repoRow(k histKey, on func() bool) {
 	r := k.repo
-	el := wui.Row().Style(style.Height(histRowH), style.PaddingRight(8), style.PaddingLeft(allLeft), style.Gap(6), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
+	el := wui.Row().Style(style.Height(histRowH), style.PaddingRight(sidePadR), style.PaddingLeft(sideTextX), style.Gap(6), style.Align(style.Center)).Tooltip(i18n.T("在侧栏的 Git 栏里看这个仓库"))
 	ctxMenu(el, func(mn menu) {
 		p.menus.repoMenu(mn, r, false)
 	})
