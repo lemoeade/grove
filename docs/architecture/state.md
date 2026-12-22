@@ -153,6 +153,7 @@ several copies rely on this). It contains:
 | `history/` | Local history |
 | `termhist/` | Output replayed when terminals are reopened |
 | `snippets/` | User code snippets |
+| `lsp/` | One record per running language server process, so that ones a killed Grove left behind are stopped at the next start (see [lsp.md](lsp.md)) |
 | `termd.sock` | Socket of the terminal background process |
 
 Logs are not here but in `~/Library/Logs/Grove/` (changeable with `WORKBENCH_LOGS`): `workbench.log` (renamed to
@@ -201,7 +202,7 @@ appears in the example above (`settings` is not checked).
 
 #### What some keys mean
 
-- `appVersion`: the app version used last time; when starting a different version, the status bar mentions it.
+- `appVersion`: the app version used last time; when starting a different version, a toast says so.
 - The top-level layout keys (`sidebar` … `openEditorsFolded`) belong to the most recently saved window and are used for workspaces
   with no recorded layout and for empty workspaces; each workspace's own layout is in the session's `panels`. In memory the
   layout belongs to the window (`Window.Lay`, a `workspace.Panels`, which `State` embeds so the keys stay flat on disk);
@@ -213,7 +214,7 @@ appears in the example above (`settings` is not checked).
   - `taskHistory`: at most 20;
   - `recentWs`: at most 10.
 - `windows`: the workspaces of the windows open at quit (by slot; an empty workspace is `""`), reopened one by one at the next
-  startup; not recorded when there is only one window and it shows the most recent workspace.
+  startup; not recorded when there is only one window and it is empty or shows the most recent workspace.
 - Top-level `added` / `hidden` come from older versions (not per workspace) and are empty when saved; when read, they are assigned
   to the first workspace opened. They now live in the session.
 - In the session:
@@ -234,7 +235,7 @@ still read new files; they just don't use the new content. Keys not set in `sett
 - in settings: `noDiagrams`, `noRemoteImages`, `noPreviewScrollSync`, `noEditorScrollSync`, `noStickyScroll`, `noWordComplete`,
   `noHoverDefinition`, `noLocalHistory`, `treeNoFollow`, `treeNoCompact`, `treeNoGuides`, `treeNoStatusColors`,
   `noInlineBlame`, `noBlameStatus`;
-- plus `treeIconsPlain`, colored by default and stored inverted.
+- plus `treeIconsPlain` (icons are colored by default) and `solidSelection` (selected rows are faint by default).
 
 The old positive, default-off `inlineBlame` (written through v0.6.1) is recognized by `legacyToggles` (a stored false is
 read as `noInlineBlame`); the old `softWrap` switch (written by v0.1.0) is read by `legacySoftWrap` as `wrap: "all"`.
@@ -242,10 +243,11 @@ read as `noInlineBlame`); the old `softWrap` switch (written by v0.1.0) is read 
 **`clamp` cleans up data on read**, dropping only what it can't make sense of and keeping valid data as is:
 
 - Empty session keys and `null` sessions are dropped.
-- Relative paths where absolute paths are expected are dropped: `recentWs`, `recent`, `windows` (`""` is kept), the repository in
-  `taskHistory`, `added` / `hidden`; in sessions, `path`, `repo` (cleared), `open` and `wtOpen` of `tabs`, the repository-root keys
-  of `dirs` / `git` / `groups` / `terms`, a terminal tab's `dir` (the whole tab is dropped) and a split pane's `dir` (cleared).
-  Folders in `dirs` are paths within the repository, so absolute ones are dropped; `git` accepts only `open` / `closed`.
+- Relative paths where absolute paths are expected are dropped: `recentWs`, `recent`, `windows` (`""` is kept), the
+  repository in `taskHistory`, `added` / `hidden`; in sessions, tabs by their `path`, `repo` (cleared), `open` and
+  `wtOpen`, the repository-root keys of `dirs` / `git` / `groups` / `terms`, a terminal tab's `dir` (the whole tab is
+  dropped) and a split pane's `dir` (cleared). Folders in `dirs` are paths within the repository, so absolute ones are
+  dropped; `git` accepts only `open` / `closed`.
 - Deduplicate and truncate to the limits: `recentWs` 10, `recent` 50, `commitMsgs` 30 (empty ones dropped), `searchHistory` 20
   (entries without text dropped), `taskHistory` 20 (commands containing newlines dropped), `windows` 100, session `tabs` 50 (with
   negative line, column or scroll dropped), 200 terminal tabs per repository (far more than anyone opens:
@@ -259,13 +261,13 @@ read as `noInlineBlame`); the old `softWrap` switch (written by v0.1.0) is read 
     whitespace, auto save, terminal position, pull mode, language) go back to the default; an accent color set to the default one
     is stored as `""`.
   - Terminal theme names containing control characters or that are too long are cleared.
-  - Numbers out of range go back to the default (stored as 0): editor / terminal font size 9–32, scrollback 0–1000, zoom `zoom`
+  - Numbers out of range go back to the default (stored as 0): editor / terminal font size 9–32, scrollback 1–1000, zoom `zoom`
     50–300, overlay opacity `frostOpacity` 50–100; local history days `historyDays` accepts only the allowed steps (7 / 30 / 90 /
     365). Zoom, opacity and days that equal the default (100 for zoom) are also stored as 0.
-  - Terminal profiles keep every row as typed except rows left completely blank and rows past `MaxTermProfiles`; a row that
-    can't be used yet (no name or shell, a duplicate name, an argument over 4096 bytes, an environment line without `=`) stays
-    so it can be fixed in Settings, and `Profiles` skips it when listing the profiles to open. Web host entries with an
-    unknown kind or a host name longer than 255 bytes are dropped.
+  - Terminal profiles keep every row as typed except rows left completely blank and rows past `MaxTermProfiles`; a row
+    that can't be used yet (no name or shell, a duplicate name, an argument over 4096 bytes) stays so it can be fixed in
+    Settings, and `Profiles` skips it when listing the profiles to open; of an environment line without `=` it skips
+    only that line. Web host entries with an unknown kind or a host name longer than 255 bytes are dropped.
   - Language servers (`languageServers`, keyed by the built-in server name or a custom server's name, see [lsp.md](lsp.md)):
     entries with an empty or overlong name and entries with nothing set are dropped; a `command` longer than 512 bytes or
     containing NUL / newlines goes back to the built-in one; built-in entries lose `extensions` / `languageId`. Any other name

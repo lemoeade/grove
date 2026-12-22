@@ -16,7 +16,7 @@ import (
 // 这个文件是"终端的 shell 是哪个进程、前台在跑什么、在哪个目录"：mygo 的终端不给进程号，从应用的子进程里认领
 // （pollPids / claimPids）；前台的命令按 ps 读（一次拿到进程组、终端的前台进程组、可执行文件名和命令行）：
 // 关格 / 关标签前问一格（TermPane.Job，两次 ps -p），后台轮询 agent 时一次 ps -A 读所有格（foregroundJobs，agents.go），
-// 名字都按 jobName 算（node 跑的脚本写的 agent 按脚本名认）；shell 现在的目录按 lsof 读（procCwd）。
+// 名字都按 jobName 算（node 跑的脚本写的 agent 按脚本名认）；shell 现在的目录按 lsof 读（procCwds）。
 // termd 里的 shell 忙不忙由 termd 自己用 TIOCGPGRP 看（termd.proc.busy，"停止终端后台进程"的提示用），
 // 那里有不在任何窗口里的会话、应用不知道它们的进程号，所以不走这里。
 

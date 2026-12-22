@@ -389,7 +389,7 @@ func badControl(s string) bool {
 	return false
 }
 
-// 认编码的阈值（百分比），用 encoding_test.go 的样本调定：
+// 认编码的阈值（百分比），用 textenc_test.go 的样本调定：
 //   - 没有 BOM 的 UTF-16：一边的 NUL ≥ utf16NulMin、另一边 ≤ utf16NulMax；
 //   - 不是 UTF-8 时只看前 cjkSample 字节；非 ASCII 的字少于 cjkMinRunes 个不打分，按 cjk 的顺序取第一个解得通的；
 //   - 按 Shift-JIS 解出来的非 ASCII 字里（全角）假名 ≥ kanaMin 是 Shift-JIS；

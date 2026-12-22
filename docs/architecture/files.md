@@ -47,7 +47,9 @@ after the fingerprint changed (a directory can't appear or go without its parent
 it unchanged costs one `stat` per directory, however many loose refs there are.
 
 When the app receives it (`watchChanged`), it records it in `Repo.Hints()` (`repo.FileHints.Note`) and calls `RefreshRepo`; for
-`Files` it also notifies full-text search, the symbol index and the worktree block (`SearchFilesChanged`, `SymbolFilesChanged`, `wtTouched`), and the problems module, which drops check-command rows of files that are gone (`FilesChanged`).
+`Files` it also notifies the language servers (`LSPFilesChanged`), full-text search, the symbol index and the worktree
+block (`SearchFilesChanged`, `SymbolFilesChanged`, `wtTouched`), and the problems module, which drops check-command rows
+of files that are gone (`FilesChanged`).
 
 ### Three kinds of watchers
 
@@ -73,9 +75,9 @@ The model is `internal/files`'s `files.Tree` (`files.go`, one tree per repositor
 in `app/treeload.go` (read and built into a tree with `files.List` in the background, put in place on the main thread
 by `Tree.Done`).
 
-- Git repositories: built from `git ls-files --cached --others --exclude-standard` (`git.LsFilesModes`, with `-s` to get
-  mode bits so symlinks and submodules are recognized; untracked files come from the same call, minus the deleted files listed by `ls-files --deleted`
-  and minus the ones a sparse checkout left out: git tags those `S` without saying whether they are on disk, so Grove looks).
+- Git repositories: built from one `git ls-files --cached --others --deleted --exclude-standard -t` (`git.LsFilesModes`,
+  with `-s` to get mode bits so symlinks are recognized), minus the files it tags `R` (deleted) and minus the ones a
+  sparse checkout left out: git tags those `S` without saying whether they are on disk, so Grove looks.
 - Plain folders: walked by `files.Walk`, at most `WalkCap` (50,000) files; `node_modules` and dot-directories aren't
   entered and are listed as ignored folders.
 - After reading, it also: merges in things created inside the app that `ls-files` can't list (`Tree.Extra`: empty
@@ -112,7 +114,8 @@ The code is in `app/treediff.go`:
 
 `TestTreeDiffRandom` changes files at random and checks that the incremental result is the same as a full read. Two
 differences are deliberate: a folder that was empty and now holds only ignored files stays in the tree until the next full
-read, and neither read notices that a tracked regular file became a symlink.
+read, and only the incremental refresh notices that a tracked regular file became a symlink (a full read goes by the
+mode in the index).
 
 Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loading or failed to load skip the incremental path and read the whole tree.
 
@@ -257,9 +260,8 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 - Quick Look: Space (command `tree.quickLook`, `QuickLookChosen`) shows the cursor row (file, folder or repository row;
   with several rows selected, still only the cursor row, since the panel shows one item at a time) in the system Quick
   Look panel; it's also under More in the context menu.
-  - It goes through `Window.Host.Preview` (by default `mygo.Shell.PreviewItem`, available since mygo v0.9.0; replaced in
-    tests), view-only, never writing to disk; calling it again while the panel is open switches the item, and closing it
-    is up to the panel.
+  - It goes through `Window.Host.Preview` (by default `mygo.Shell.PreviewItem`; replaced in tests), view-only, never
+    writing to disk; calling it again while the panel is open switches the item, and closing it is up to the panel.
   - The panel is a system window, and while it's open it has the keyboard: ↑↓ don't move the file tree's selection; to
     switch, click back into the file tree and press Space again.
   - The file tree supports type-to-select (mygo's type-select): Space is registered as a shortcut, so when typing a name
@@ -290,7 +292,8 @@ style (`lookSize` in `ui/look.go`; for the default VS Code style and the Grove s
 
 #### Colors and icons
 
-- Files are colored by status (modified, added, conflicted, ignored); `TreeNoStatusColors` turns this off.
+- File names are colored by status (modified, added, ignored); a conflicted file keeps the text color and gets an amber
+  block around its status letter (`codeLetter`). `TreeNoStatusColors` turns the name colors off.
 - File icons are by default the colored squares from `ui/fileicons.go` (by extension); the file tree and Open Editors, at
   the `iconTool` size, use `quiet`: no background square, with the color mixed toward the secondary text color by
   `quietMix`, so dozens of them on a screen aren't as heavy. `TreeIconsPlain` switches to line icons.

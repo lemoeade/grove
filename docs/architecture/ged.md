@@ -58,7 +58,8 @@ One type, `ged.Diff`, serves both roles:
 - **Single-pane editor** (`ged.NewEditor`): `plain` mode where every row is unchanged and old == new (`gedFile` in
   `ui/gedfile.go`, used by every text tab: files of any size including 64 MB read-only files, history versions, settings
   document, search editors, hex view, terminal output). An unfolded single-pane editor allocates no per-line row arrays
-  (`row(i)` is line `i`), costing only a 16-byte string header plus 12 bytes of tokenizer state once painted past it.
+  (`row(i)` is line `i`), costing only a 16-byte string header plus 16 bytes of tokenizer state (state and bracket
+  depth) once painted past it.
 
 `ged.Diff` declares no fields of its own; it embeds three layers, with methods placed on the narrowest layer whose
 state they need (`internal/arch` reports each layer's field count and `methods/ged.Diff`):
@@ -106,11 +107,13 @@ so unrelated beats skip refreshing:
 
 - `gedStyleBase` (`ui/gedview.go`): shared code theme (`fullCodeTheme`), editor font, fold-bar text.
 - `gedStyle` (`ui/gedview.go`, `ui/diffstyle.go`): diff backgrounds (`diffAddedLine` / `diffDeletedLine` / `diffTint`,
-  VS Code 2026 branch, `PlainNumbers`, bracket colors), `HunkBar`, `Lines` / `SetLines`, `FoldScope`, `DiffEditBindings`.
-- `gedEditorStyle` (`ui/gedfile.go`): single-pane styling (minimap & bracket colors in VS Code style), plus `Intercept`
-  (completion keys), `Changed`, `Fallback` (`edFallback`), `Hover`, `Definition` (`⌘`-click), `Changes` (gutter change
-  bars), `GutterClick` (peek card), `Squiggles` (diagnostics), `Notes` / `NoteHover` (inline blame), `LineFill`
-  (conflicts), `LineMarks` (search editor), `NoGutter` (hex view), `ReadOnly` and `Placed`.
+  VS Code 2026 branch, `PlainNumbers`, bracket colors). `diffBaseStyle` adds `HunkBar`, `Lines` / `SetLines`,
+  `FoldScope`, `DiffEditBindings`; `diffLiveStyle` removes what the current state doesn't use.
+- `gedEditorStyle` (`ui/gedfile.go`): single-pane styling (minimap & bracket colors in VS Code style).
+  `edWire.baseStyle` and `edWire.style` add `Intercept` (completion keys), `Changed`, `Fallback` (`edFallback`), `Hover`,
+  `Definition` (`⌘`-click), `Changes` (gutter change bars), `GutterClick` (peek card), `Squiggles` (diagnostics),
+  `Notes` / `NoteHover` (inline blame), `LineFill` (conflicts), `LineMarks` (search editor), `NoGutter` (hex view),
+  `ReadOnly` and `Placed`.
 
 ### Syncing with `docs.Doc`'s edit model
 
@@ -118,8 +121,8 @@ The `*ged.Diff` lives in ui's per-tab `edView` attachment (`ui/edview.go`), neve
 to `Doc` as a `docs.EditorView` (`gedEdView`), and `gedDiff` attaches it as a `docs.DiffView` (`gedDiffView`).
 
 `docs.Doc`'s headless edit model (`docs/model.go`) tracks selections (primary last), read-only state, diagnostics,
-diff base and options as byte offsets stamped with text revisions (remapped across buffer edits via 64 KB block
-prefix/suffix diffs), so `app` code works with or without a mounted view:
+diff base and options as byte offsets stamped with text revisions (remapped across buffer edits by the common
+prefix and suffix of the two revisions, `linediff.Ends`), so `app` code works with or without a mounted view:
 
 - `edWire.sync` → `edPull` runs on every beat, before input and when `ged` requests its style: if `Doc`'s selections
   differ from `edView.sels`, `app` moved the carets, so all selections are pushed into `ged` (`SetSelections`).
@@ -164,7 +167,7 @@ prefix/suffix diffs), so `app` code works with or without a mounted view:
 
 ## Editing, keys and context menu
 
-- **Editing and undo (`edit.go`, `undo.go`)**: `editKey` / `editInput` handle navigation, grapheme-cluster stepping
+- **Editing and undo (`edit.go`, `undo.go`)**: `exec` (`keys.go`) / `editInput` handle navigation, grapheme-cluster stepping
   (`linediff.CharStart` / `CharEnd` for emoji, flags and combining marks), auto-indent on Return, auto-closing pairs
   skipping strings/comments (`typeChar`), matching brackets (scanned up to 5,000 lines), IME composition (`InputCompose`,
   rendered uncached) and Edit-menu commands (`InputCommand`). While an input method composes, the caret's line is laid
@@ -178,9 +181,10 @@ prefix/suffix diffs), so `app` code works with or without a mounted view:
   undo step, preserving per-caret column `goals` across `↑` / `↓` / Page Up / Page Down. The block itself says which
   lines it covers (`multiState.block`): a selection can't express a last line that is empty. Merged selections keep the
   caret at the end it was on, and `exec` opens every fold an extra caret ends up in. Single-caret commands and `Esc`
-  collapse to the primary caret. `TestRandomCommands` holds the invariants over random commands. The carets below an edit are not moved one by one for every edit (`movedSels`): line
-  shifts are added up and applied at the end, and so are column shifts for the carets already done on the line being
-  edited, so a keystroke with ten thousand carets on one minified line costs the carets, not their square.
+  collapse to the primary caret. `TestRandomCommands` holds the invariants over random commands. The carets below
+  an edit are not moved one by one for every edit (`movedSels`): line shifts are added up and applied at the end, and so
+  are column shifts for the carets already done on the line being edited, so a keystroke with ten thousand carets on one
+  minified line costs the carets, not their square.
 - **Diff hunk bar and line selection**: `Style.HunkBar` (`hunkActions`) sits in its own `Style.HunkBarW` strip (between
   panes in Side by side, left edge in Unified) so it never covers editable text, placed by `mount.Place` on layout.
   Clicking or dragging line numbers / `+`/`−` selects lines directly into `DiffModel.SelectedLines` (`Style.Lines` /

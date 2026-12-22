@@ -62,7 +62,7 @@ func debugStart(a *app.App) {
 	}
 
 	// 调试（仅开发构建）：WORKBENCH_CAPTURE=文件.png 时，启动 5 秒（或 WORKBENCH_CAPTURE_AFTER，如 2s）后把窗口内容
-	// 存成 PNG，没有录屏权限也能看到真实窗口的样子。状态栏提示只亮 4 秒，要看它得早点截。
+	// 存成 PNG，没有录屏权限也能看到真实窗口的样子。底下弹的提示只留 4 秒，要看它得早点截。
 	if mygo.IsDev() {
 		if out := os.Getenv("WORKBENCH_CAPTURE"); out != "" {
 			after, err := time.ParseDuration(os.Getenv("WORKBENCH_CAPTURE_AFTER"))

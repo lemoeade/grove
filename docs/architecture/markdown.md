@@ -66,7 +66,7 @@ UI-free CSS parsing and cascading. Elements are supplied by the caller implement
   ancestors. And `:nth-child()` and the other structural pseudo-classes ask the element for its position when it
   implements `css.Indexed` (gmd's HTML nodes record the four positions as the tree is built) instead of counting its
   siblings for every element they are tried on.
-- `cascade.go`: `Compute(author, e, pseudo, inline, parent, rootPx)` computes the `Style` of an element (or of `::before` / `::after`). Cascade order: UA → presentational attributes → the document's `<style>` → `style=`; reversed for `!important`. Within the same level, by specificity, then by order. It handles inheritance, then `finish` converts `font-size` to px, `font-weight` to a number, em / % / rem in `line-height` to px, and `currentcolor` to the element's `color`.
+- `cascade.go`: `Compute(author, e, pseudo, inline, parent, rootPx)` computes the `Style` of an element (or of `::before` / `::after`). Cascade order: UA → presentational attributes → the document's `<style>` → `style=`. `!important` turns the last two around: in `<style>` it beats a plain `style=`, in `style=` it beats everything. Within the same level, by specificity, then by order. It handles inheritance, then `finish` converts `font-size` to px, `font-weight` to a number, em / % / rem in `line-height` to px, and `currentcolor` to the element's `color`.
 - `shorthand.go`: the table of shorthands (`shorthands`), each with the longhands it sets and the function that reads its value.
 - `vars.go`: custom properties and `var()` (a value longer than `MaxVarLen`, 32 KB, after substitution is invalid, as CSS Variables §2.4 allows, so doubling chains can't grow exponentially; `var(` is found case-insensitively byte by byte in the original value, because `strings.ToLower` changes byte lengths for some letters). One element substitutes at most `maxVarSteps` (1,000) `var()`s, and properties refer to each other at most `maxVarResolveDepth` (32) deep; the ones in a cycle are all invalid, whatever their fallback. Custom properties aren't copied into every element's `Style`: an element that declares none shares its parent's `varScope` pointer, and one that declares some adds a layer holding only its own on top of the parent's (`varScope.push`). A chain 16 layers deep (`maxVarDepth`) is flattened once, and that flattened layer is shared by all of that element's children. An element keeps at most `MaxCustomProps` (4,096) custom properties of its own; later ones are ignored. So memory is the declarations plus one pointer per element, not variables × elements.
 - `ua.go`: `UA` (following the Rendering section of the HTML standard, with the browser default styles that can't be drawn removed) and `presentational` (declarations derived from `align`, `valign`, `width` / `height`, `bgcolor`, `<font>`, `<table>`'s `border` / `cellpadding` / `cellspacing`, and `nowrap`).
@@ -90,11 +90,11 @@ Only what the preview can actually draw is supported. Unrecognized rules, select
      in `grid-template-columns`, `grid-column: span`; at most `css.MaxTracks` = 1000 tracks, no nested `repeat()`),
      tables (columns sized by content, `colspan` clamped to 1–1000 as in HTML, at most 1000 columns; cells placed on an
      occupancy grid as browsers do, so `rowspan` pushes later rows' cells right and `rowspan="0"` spans to the last row;
-     the `<caption>` takes the first grid row. `planTable` works in three steps: `placeTable` places the cells on raw
-     columns; `pack` merges rows and columns in which no cell starts into their neighbor, so a `colspan="1000"` over two
+     the `<caption>` takes the first grid row. `planTable` works in three steps: `placeTable` places the cells of the
+     first 30,000 rows (`maxTableRows`) on raw columns; `pack` merges rows and columns in which no cell starts into their neighbor, so a `colspan="1000"` over two
      real columns is a span of 2 and a `rowspan="0"` over 30,000 otherwise empty rows is a span of 1 (mygo's grid sizes
      a span over empty tracks very slowly: 2,000 rows of `colspan="1000"` took 15 s, and the result looks the same);
-     `capCols` then limits what is left to 1000 columns, 30,000 rows and `maxTableCells` (about a million) rows ×
+     `capCols` then limits what is left to 1000 columns and `maxTableCells` (about a million) rows ×
      columns, so a long table with many real columns gets fewer of them and cells past the limit aren't drawn), images (`imgSide`: a percentage `width` / `height`
      resolves against the containing block, or is treated as auto when that has no definite size; a side given alone
      keeps the image's proportions; `Options.ImageError` maps failures to placeholder tooltips), `<picture>`
@@ -117,7 +117,7 @@ The preview spans the full width of the tab (as in VS Code; no column-width cap)
 Tables follow the browser's automatic table layout (`gmd/table.go`):
 
 - Each column asks for the width of its widest cell laid out on one line (max-content), and shrinks no further than its longest unbreakable piece (min-content; `minContent` measures by splitting at spaces, hyphens and CJK characters).
-- When it fits, the whole table is sized by content; when it doesn't, the table takes the column's width and each cell gives way in proportion to what it asked for, via `Width(max).Shrink(1).MinWidth(min)`.
+- When it fits, the whole table is sized by content; when it doesn't, the table takes the column's width and each cell gives way in proportion to what it asked for, via `Width(max)` and `MinWidth(min)` (mygo shrinks a row's children by default).
 - Only when even the sum of min-content widths doesn't fit does it scroll sideways, judged by the laid-out width of the element around it (`Size()`, known from the frame before).
 
 Tables with images are in `ui/mdtable.go`: when the `Block` hook meets a table with an image in a cell
@@ -184,7 +184,7 @@ mermaid.js 12.4 draws all diagrams; their look is set by `groveConfig` in `page.
 - Pie charts, mind maps, git graphs and Gantt charts use a low-saturation set of six colors (pale in light mode, dark in dark mode, with text always in the body text color; VS Code 2026's `charts.*` and Mermaid's own default theme are both too saturated).
 - `minNodeWidth` is turned off for `flowchart` / `state` (Mermaid 12 defaults to 120, which stretches short nodes).
 - After drawing, `polish` does only one thing: moves the text of a mind map's circular root node back to the exact center.
-- The user's own front matter / `%%{init}%%` still overrides all of this (for example `layout: dagre` to go back to the old layout).
+- The user's own front matter / `%%{init}%%` still overrides this (for example `layout: dagre` to go back to the old layout), except what `secure` locks, `themeCSS` and `htmlLabels` among them.
 - `htmlLabels: false`, so labels are drawn as SVG text, which is the only way the canvas can capture them. Every diagram is drawn onto a canvas and captured as PNG.
 - Mermaid 12 needs WebKit from Safari 17.4 or later: `mermaidSVG` checks first and throws `render.OldWebKit` on older versions, which the preview replaces with a message asking the user to update macOS ("Mermaid diagrams need Safari 17.4 or later: update macOS in System Settings → General → Software Update").
 

@@ -85,7 +85,7 @@ is expanded) is read by the row itself:
 - History rows are keyed by `histKey` and look up where their commit is now (`readCommit`).
 
 The list selects by key; `app` keeps a row index or a key of its own. `OnChange` carries the user's choice to `app`, and an
-`onBeat` carries a selection the app moved to the list. `listLook` (`look.go`) colors rows for the active and inactive
+`onBeat` carries a selection the app moved to the list. `listLook` (`accent.go`) colors rows for the active and inactive
 list, see [look.md](look.md). `lookList` also leaves letters to an input inside a row (`fieldsType`): a labelled list would
 otherwise take them to jump to a row.
 
@@ -144,11 +144,14 @@ A view function takes the state it reads, not the whole `*app.App`:
   interfaces of at most eight methods (shared ones live in `internal/ui/acts.go`):
 
   ```go
-  type execActs interface {
+  type searchViewAppActs interface {
   	Exec(id string)
+  	ListSel(l app.ListID, r *app.Repo) *int
+  	RepoFor(root string) *app.Repo
   }
 
-  func filesHeader(wsp *app.Workspace, actApp execActs, actRepos app.ReposMod, actTree app.TreeMod, tools func() bool) { … }
+  func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, actOps app.OpsMod,
+  	actRepos app.ReposMod, actSearch app.SearchMod, actWin app.WinMod) { … }
   ```
 
   Window- and workspace-level state comes as `win *app.Window` and `wsp *app.Workspace` (read-only: `ui/state-writes`
@@ -240,8 +243,9 @@ Dock menu remain system menus.
   (`ged.ContextMenu` records `Spot` / `KeySpot` before open; see [ged.md](ged.md#editing-keys-and-context-menu)), tabs,
   history, search, terminals, status bar and settings.
 - **Stable row keys & menu size**: an open menu stays alive as long as its row element does (e.g. search rows key on
-  `searchRowKey` rather than slice index). `fileMenu` and `changeMenu` cap top-level items at 14, grouping less common
-  actions under `"More"` in a fixed order: open/view → stage → Finder/paths → copy/paste → rename/Trash → More.
+  `searchRowKey` rather than slice index). `fileMenu` groups less common actions under `"More"`, which keeps a file's top
+  level at 15 items at most and a folder's at 14, in a fixed order: open/view → stage → Finder/paths → copy/paste →
+  rename/Trash → More.
 
 For frosted glass on other overlays (command palette, dialogs, editor popups), see
 [look.md](look.md#overlays-menus-and-tooltips).
@@ -255,15 +259,15 @@ For frosted glass on other overlays (command palette, dialogs, editor popups), s
 ## Package layout
 
 ui is one package, organized one file per area (see the directory table in [architecture.md](../architecture.md)).
-A file group moves into its own package only when it makes no sideways calls into the rest of ui. Measured with
-go/types, not counting the bridge (`live.go`) and the shared widgets:
+A file group moves into its own package only when it makes no sideways calls into the rest of ui, not counting the bridge
+(`live.go`) and the shared widgets:
 
 | Group | Uses from other ui files |
 |---|---|
-| History panel (`history.go`, `hist*.go`, `graph.go`, `localhist.go`) | 22 names: context menus, change-row helpers, per-workspace view state |
-| Terminal / Output tabs (`bottom.go`) | 16 names: Problems, tab strip and split helpers, the find bar, view state |
-| Command palette (`palette.go`) | 6 names: file and symbol glyphs |
-| Settings (`settings*.go`, `lspsettings.go`, `keybind.go`) | 10 names (icons, `lookKey`, `setupWindow` and small helpers), plus 54 from the bridge and shared widgets |
+| History panel (`history.go`, `hist*.go`, `graph.go`, `localhist.go`) | context menus, change-row helpers, per-workspace view state |
+| Terminal / Output tabs (`bottom.go`) | Problems, tab strip and split helpers, the find bar, view state |
+| Command palette (`palette.go`) | file and symbol glyphs |
+| Settings (`settings*.go`, `lspsettings.go`, `keybind.go`) | icons, `lookKey`, `setupWindow` and small helpers |
 
 None is free of them. Splitting one off would first mean turning the bridge and the shared widget layer (`widgets.go`,
 `look.go`, `controls.go`, `bars.go`, `accent.go`, `frost.go`, `dialogframe.go`, `icons.go`, `gmenu.go`, about 2,000 lines that read

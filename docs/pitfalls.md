@@ -80,7 +80,7 @@ traps:
 
 ## Lists, clicks and dragging
 
-- **mygo retains `DragFrom` / `DropTarget` callbacks in its node table after unmount** until the slot is reused,
+- **mygo retains `DragFrom` / `OnDrop` callbacks in its node table after unmount** until the slot is reused,
   pinning any captured `*docs.Doc` / `*app.Repo` / `*app.Workspace` in memory. Wrap callbacks capturing long-lived state
   in `scoped1` / `scoped2` and use `dragFrom` (`ui/live.go`). `TestClosedFreed` verifies collection with weak pointers.
 - Non-precise mouse-wheel events report 40 DIP per line with front-loaded easing that looks jerky on 24 pt rows; sidebar
@@ -114,7 +114,7 @@ traps:
   drags also carry filenames as `Text`. Editor and terminal `DataDrop` therefore accept `FileList` too. `terminal.View`
   has its own `OnFileDrop` (backslash-escaped); Grove intercepts on an outer frame (`ShellFiles` single-quotes) and uses
   `ExitedDrop` on exited panes so dropped files open in the window rather than writing into a dead pane.
-- An element removed while it is pressed gets neither `PointerUp` nor `PointerCancel` (mygo just forgets the press),
+- An element removed while it is pressed gets neither `PointerRelease` nor `PointerCancel` (mygo just forgets the press),
   and the release goes to whatever is under the pointer then. State that outlives the element must not wait for the
   release: a `ged.Diff` is kept per tab while its element is rebuilt on every tab switch, so `ged.View` ends any press
   left over from the previous element (`unhook` in `ged/mount.go`: selecting, line picking, scrollbar, minimap and
@@ -138,8 +138,8 @@ traps:
 - On macOS, menu bar shortcuts intercept keys before the editor and terminal (`performKeyEquivalent` isn't overridden):
   `⌘K` opens `>git ` in real windows so editor `⌘K` chords never arrive (even though they work in headless tests without
   a menu bar). Window shortcuts (`⇧⌘G`, `⇧⌘H`, `⇧⌘\`) likewise shadow editor bindings. Keys needed by a focused terminal
-  (`⌘W`, `⌘K`) must be registered in the command registry with `Context: Terminal` *before* the global command so
-  `RunKey` dispatches them first; terminal-only keys (`⌘D`, `⇧⌘[`) stay in `Options.OnKey`.
+  (`⌘W`, `⌘K`, `⇧⌘[`) must be registered in the command registry with `Context: Terminal` *before* the global command so
+  `RunKey` dispatches them first; `⌘D`, which the window doesn't bind, reaches its command through `Options.OnKey`.
 - In real windows, `⌘C` / `⌘V` / `⌘X` / `⌘A` / `⌘Z` arrive via the Edit menu as `InputCommand` (enabled only if the
   focused element handles the command or a shortcut is registered), not `OnKey`. Test with `tt.Command("copy")`.
 - An `⌥` shortcut consumed in a `TextClient`'s `OnKey` (`⇧⌥F`) still delivers its composed character (`"Ï"`) to
@@ -164,32 +164,32 @@ traps:
 
 ## Editor
 
-- mygo's `editor.View` blinks its caret on a 500 ms timer that cannot be disabled, preventing mygo from releasing
-  window-sized frame memory (costing 100–200 MB and steady CPU); mygo's `editor.DiffView` cannot customize hunk strips
-  or fold-bar scopes, and a WebView editor (Monaco/CodeMirror) costs 200–300 MB. Never revert from `internal/ged`.
+- Never revert from `internal/ged`: mygo's `editor.View` blinks its caret every 500 ms for 30 s after each key, caret
+  move or focus, with no option to turn that off, and while frames keep coming mygo doesn't release window-sized frame
+  memory (100–200 MB and steady CPU); a WebView editor (Monaco/CodeMirror) costs 200–300 MB.
 - Every `Buffer.Edit` is one undo step (mygo's typing coalescing is unexported), so `ged/undo.go` tracks group counts
   and clears them if the buffer version changes externally.
 - `Buffer.Modified()` compares whole ropes whenever edited and undone back to identical; always ask `Doc.Modified`
   (cached by buffer pointer, version and save count). Neither `Buffer.MarkSaved()` nor `SetLineEnding()` bumps
   `Version()` — always go through `Doc.markSaved` / `Doc.SetEOL`.
-- `SetDiagnostics(ver, ds)` silently drops diagnostics if the buffer no longer holds edit history back to `ver`;
-  `SyncProblems` clears first, sets with the recorded version, and recomputes against current text if empty.
-- `editor.NewBuffer` is safe on background goroutines, whereas `Buffer.Reset` pushes the entire previous text into the
-  256-entry undo log (retaining multiple copies of multi-MB files). Big-file reloads build a fresh buffer in the
-  background and swap pointers (`docs.setText` saves/restores caret and `ScrollY`). Files up to 8 MB reload through
-  `Reset`, and the log can't be trimmed from outside: an unedited tab on a 1 MB file that another program kept
+- `docs.MoveDiagnostics` drops diagnostics that lie inside the span edited since they were computed; when none of a
+  source's are left, `SyncProblems` recomputes their positions against the current text.
+- `editor.NewBuffer` is safe on background goroutines, whereas `Buffer.Reset` leaves the whole text of every version in
+  the buffer's 256-entry change log (retaining multiple copies of multi-MB files). Big-file reloads build a fresh buffer
+  in the background and swap pointers (`docs.setText` saves/restores caret and `ScrollY`). Files up to 8 MB reload
+  through `Reset`, and the log can't be trimmed from outside: an unedited tab on a 1 MB file that another program kept
   rewriting held on to 100 MB after 100 reloads and 150–250 MB from then on. `docs.setText` counts the bytes it has
   `Reset` into a buffer (`Document.resets`) and builds a new buffer instead once they would pass `resetMax` (8 MB);
   selections follow as they do across a `Reset`. Other callers of `Reset` (`SetSearchText`, `SetTermText`,
   `SetSettingsText`) run on a user action, not on every change on disk.
-- Whole-file commands (`FoldAll`, `SelectAllOccurrences`, `SplitSelectionIntoLines`) run on the main thread and stall on
+- Whole-file commands (`FoldAll`, `SelectAllMatches`, `SplitSelectionIntoLines`) run on the main thread and stall on
   64 MB files; mark them `whole` so they disable above `MaxWholeTextBytes` (1 MB).
 - `Loading` is not set on reload of an already-loaded tab (tests wait on content or `Gen`, not `!d.Loading`).
 - `unsafe.String` in `textenc.DecodeWith(…, owned=true)` requires exclusive ownership of the byte slice (never mutate
-  afterwards; use `Decode` for shared slices). Regex-extracted outline names kept in `symindex.go` must use
-  `strings.Clone` or they pin entire file buffers in memory. `files.Tree.Paths` is replaced wholesale, never appended in
-  place.
-- `Doc`'s headless edit model supports `Selections` / `GoTo` / `Select` / `Insert`, but `Doc.Exec` runs only Undo /
+  afterwards; use `Decode` for shared slices). Outline names kept in the symbol index (`app/langclient/symindex.go`)
+  must be copied out (`symEntries`) or they pin entire file buffers in memory. `files.Tree.Paths` is replaced wholesale,
+  never appended in place.
+- `Doc`'s headless edit model supports `Selections` / `GoTo` / `Select` / `Insert`, but `Doc.Run` runs only Undo /
   Redo / Select All until `ged` is mounted (`Doc.UsingEd`).
 
 ## Terminal and termd
@@ -205,7 +205,7 @@ traps:
 - In `termd` (`ResizeByConn`), never call local `Term.Resize` before receiving `resized` from `termd` (mirror frames
   would render at the old geometry); never call local `ClearScreen` (use `conn.Clear`); read cwd via `shellDir()` because
   mirror frames omit OSC 7.
-- Replaying saved scrollback (`Feed` in `app/termhist.go`) must run before the shell's first prompt output, or it
+- Replaying saved scrollback (`Feed` in `app/terminals.go`) must run before the shell's first prompt output, or it
   overwrites the prompt.
 - Exited `termd` sessions are coordinated from both sides (`Server.Linger` on `termd`, explicit `Kill` of exited panes
   on window close/switch); changing only one side either leaks sessions on crashes or reconnects to dying sessions.
@@ -221,8 +221,6 @@ traps:
 
 ## Windows, tabs and lifecycle
 
-- In-window focus persists when another macOS app comes to the front: checking "the user is looking at this" requires
-  `Window.IsFocused()` too.
 - `mygo.Dialog.Open` blocks: always call it in a background goroutine.
 - Copy `Doc` path fields (`Abs`, `Rel`, `Root`, `Change`) into local variables before starting background goroutines:
   `Doc.Moved` mutates them on the main thread and triggers `-race`.
@@ -232,7 +230,7 @@ traps:
 - `OnBeforeQuit` must coordinate multi-window quit prompts before closing any window (if `OnClose` cancels on window 2,
   window 1 stays closed).
 - `Window.OnReadyToShow` fires once (register immediately on creation; `Closed` calls `Ready` if closed before first
-  frame). `SetWindowStateStore` must run before `Run` (read once on first `StateKey` window). `mygo.App.Path` creates
+  frame). `SetWindowStateStore` must run before the first window with a `StateKey` is created. `mygo.App.Path` creates
   missing directories immediately.
 
 ## Git
@@ -260,8 +258,8 @@ traps:
   `graph.Lanes.Next` mutates the previous `Row.Edges` backing array on merges (don't copy/sort `Edges` prematurely), and
   `Reserve` works only before the first `Next` (reading HEAD inside the same background job).
 - Check `<common dir>/worktrees` before running `git worktree list --porcelain -z` (skip unknown porcelain keys), and
-  compute per-worktree status / ahead-behind (`WtInfo`) only while `wtTracked` (Worktrees expanded or an agent needs
-  tracking for the group header's state) to avoid ~90 git commands on idle multi-worktree repos.
+  compute per-worktree status / ahead-behind (`WtInfo`) only while `wtTracked` (Worktrees expanded, or collapsed while the
+  group header shows a state) to avoid ~90 git commands on idle multi-worktree repos.
 - The watcher must allow `.git/worktrees/<name>` (and `reftable/`) through so external worktree adds/switches reach the
   main repo, while ignoring deeper paths like `logs/`.
 - A watcher hint for `.` (an entry at the top of the repository changed) replaces every other hint of its batch, the
@@ -282,7 +280,7 @@ traps:
 - `git reset` without a path ends a merge, cherry-pick or revert that is waiting for its commit (it deletes
   `MERGE_HEAD`): to unstage everything, reset the pathspec `:/` instead (`OpsMod.UnstageAll`).
 - `git worktree prune --dry-run -v` prints to stderr (use `RunOp` combined output, not `git.Run`).
-- Resolving a conflict to match HEAD stages nothing (`Staged == 0`); `Repo.MergeReady()` still allows committing a merge.
+- Resolving a conflict to match HEAD stages nothing (`Staged == 0`); `app.MergeReady` still allows committing a merge.
   Multi-step ops (`merge`, `rebase`, `cherry-pick`, `revert`, `--continue`, `--skip`) exit non-zero when stopping on the
   next conflict (`CONFLICT (` in output → `runStep` / `stopOp`), while `git rebase -i` exits **0** when stopping at an
   `edit` (check `git.ReadOngoing` before assuming completion; keep todo/message files until `Rebasing` ends).
@@ -316,9 +314,9 @@ traps:
 - Temp dirs live under `/var` while `lsof` reports `/private/var`: `EvalSymlinks` both sides before comparing.
 - Copy dragged folders with `copyIn` / `copyDir` / `copyNode` (preserving symlinks and exact mode bits after umask),
   never `os.CopyFS` (which fails on symlinks and strips non-exec permissions).
-- Incremental tree refresh (`app/treediff.go`): background `treeDiff.run` must not touch main-thread maps (`Maps.Clone`
-  `Links`, never call `filePaths()`); deleting the last file removes the directory unless `AddEmpty` records it first;
-  when replacing a file with a symlink in tests, `os.Remove` first (`os.WriteFile` writes through symlinks).
+- Incremental tree refresh (`app/treediff.go`): background `treeDiff.run` must not touch the main thread's tree (it
+  reads the copy from `files.Tree.Snapshot`); deleting the last file removes the directory unless `AddEmpty` records it
+  first; when replacing a file with a symlink in tests, `os.Remove` first (`os.WriteFile` writes through symlinks).
 - macOS FSEvents and `os.ReadDir` report decomposed Unicode (NFD), while Git reports composed (NFC) via
   `core.precomposeunicode`: `files.Tree.Diff`, `linkRepo` and `fuzzy` normalize comparisons.
 - `find -empty` descends into submodules and nested repos (`dropNested` filters them); ignored directories sort after
@@ -381,7 +379,7 @@ traps:
 - Never call `Bitmap.ReleasePixels` on visible images: mygo drops GPU textures after 2 s idle (0.5 s when covered),
   forcing 0.1–0.5 s main-thread re-decodes on wake. Keep scaled bitmaps (`ui/bitmaps.go`).
 - Each active window holds 3 Metal drawables (~87 MB at 1920×992 @2×) plus driver memory, dropping to 1 drawable only
-  after 2 s without a frame (covered windows drop to ~63 MiB via `holdFrame`, invalidating idle comparisons). Startup
+  after 2 s without a frame (covered windows draw nothing and drop to ~63 MiB, invalidating idle comparisons). Startup
   peaks (~200+ MiB) are drawables, not Go heap, which is why multi-window restore spaces windows by `Process.RestoreGap`
   (2.5 s, `TestRestoreGapDefault`).
 
@@ -401,7 +399,7 @@ traps:
   leaves out patterns, filters, `<textPath>` and any other `<image>` (a PNG data URL, an external file) without failing:
   such an SVG draws natively with parts missing instead of falling back to WebKit. `internal/render/svg_test.go` keeps a
   badge with an embedded logo in view across mygo upgrades.
-- Embedded `.js.gz` scripts (16 MB → 5 MB) are decompressed manually in `web.go`'s `assetHandler` (`mygo.FileServer`
+- Embedded `.js.gz` scripts (18 MB → 5.6 MB) are decompressed manually in `web.go`'s `assetHandler` (`mygo.FileServer`
   does not gunzip).
 - In `internal/gmd`: call `Options.Refresh` after mutating plain `Options` fields or hooks; wrap lazily created
   `ShareSelection` subviews (`<details>` bodies) in `gmd.Later` or `"Copy as Markdown"` omits them; OR in

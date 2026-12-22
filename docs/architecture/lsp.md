@@ -61,8 +61,9 @@ A document's `lspReg` tracks `srv` (primary, possibly nil) and `extras` (`[]lspS
 - **Login environment**: apps launched from the Dock get launchd's minimal `PATH`, so `env.go` runs the login shell
   (`Settings.Shell`, else `shellrun.Default`, with `-lc`; in a session of its own, so an rc file that reads the terminal
   can't stop it) once (cached for `EnvTTL` 10 min, unlocked while running) and resolves the
-  executable with `LookPath` and direct `exec` (never through a shell). Missing binaries enter `missing` (`Hub.missing`),
-  logged once per run with their install hint until Restart or a Shell/spec change clears the cache.
+  executable with `LookPath` and direct `exec` (never through a shell). Missing binaries enter `missing` (`Hub.missing`)
+  until Restart or a changed command, and are logged with their install hint once per run. A changed Shell setting only
+  applies to servers started or restarted afterwards.
 - **Startup, idle stop and crash backoff**: env lookup, spawn and `initialize` share `InitTimeout` (30 s), negotiating
   UTF-8 or UTF-16 positions. Idle servers with no open documents shut down after `languageServerIdleMinutes` (default
   10 min, range 1–240). Unexpected exits retry with backoff (1, 2, 4, 8 s); 5 crashes in 5 minutes mark the server
@@ -102,9 +103,9 @@ Observed server behaviors and remaining trust caveats (enable servers only for t
   `workspace/applyEdit`. **Trust caveat (observed)**: executes `<first root>/node_modules/typescript/lib/tsserver.js`
   under Node as soon as a `.ts` file opens (repository code).
 - **`clangd`**: negotiates UTF-8 (`.m` / `.mm` map to `objective-c` / `objective-cpp` even though the editor labels them
-  C++); fix-its carry edits directly, tweaks use `clangd.applyTweak`; without a background index, Find References and
-  rename only see open files and their included headers. Reads `.clangd` and `compile_commands.json` flags without
-  running compilers.
+  C++); fix-its carry edits directly, tweaks use `clangd.applyTweak`; without a background index, Find References only
+  sees open files and the headers they include, and rename only edits open files (not a declaration in an unopened
+  header). Reads `.clangd` and `compile_commands.json` flags without running compilers.
 - **`rust-analyzer`**: negotiates UTF-8; runs `cargo metadata --lockfile-path <temp>/Cargo.lock -Zunstable-options` so
   repository `Cargo.lock` and `target/` are untouched; code actions resolve edits without commands; references/rename can
   miss calls inside macros like `println!`. **Trust caveat**: env vars block `.cargo/config.toml` `rustc`/`rustc-wrapper`,
@@ -153,8 +154,8 @@ requested), and `didClose` (`LSPRelease` / `lspSweep` when the last tab on a buf
 
 - **Incremental vs full**: servers requesting incremental sync (`change == 2`) get a single minimal range (`lsp.Diff`
   walking rope `Chunks` on the connection's write goroutine) unless another window's buffer was the last one sent for
-  that URI (in which case full text is sent). Servers with `change == 0` / no `openClose` receive no sync and cannot
-  format open buffers.
+  that URI (in which case full text is sent). Servers with `change == 0` get no `didChange` (and no `didOpen` either
+  without `openClose`) and cannot format open buffers.
 - **BOM and CR on disk**: open buffers strip BOM and normalize line endings to `\n`. For unopened files read from disk by
   servers, `lsp.TrimBOM` adjusts first-line columns for servers that count the BOM (`gopls`, `clangd`, `ty`, and custom
   servers; `tsserver` already excludes it), and bare `\r` counts as a line break.
@@ -181,8 +182,8 @@ if the same word, tab version and card are still active.
 
 `textDocument/publishDiagnostics` maps to the Problems panel (`lintSet{root, "lsp:"+name}`, up to 1,000/file and
 10,000/server with oldest-file eviction; once a server reaches the cap its files are kept in eviction order in
-`State.order`, so each further report pops from that list instead of sorting all of them again). Per-root servers store problems under their process root so nested worktrees
-clear cleanly when stopped or removed.
+`State.order`, so each further report pops from that list instead of sorting all of them again). Per-root servers store
+problems under their process root so nested worktrees clear cleanly when stopped or removed.
 
 - **Background conversion & anchors**: `problems.FromLSP` converts positions off the main thread against the diagnosed
   snapshot; open buffers track one revision anchor per source (`LSPAnchor`) so edits move each source's squiggles
@@ -228,9 +229,9 @@ under their type), keeping the last server tree while typing and falling back to
 ### Watched files
 
 When a ready server registered watched-file globs (`client/registerCapability`), `LSPFilesChanged` walks changed
-directories in the background (skipping `.git` / `node_modules`) to classify `Created` / `Changed` / `Deleted` files,
-`LSPFilesListed` catches moved files whose mtime didn't change, and branch switches or > 5,000 changes (> 50,000 walked)
-trigger `ReloadRoot` (drop+re-add workspace folder, or restart).
+directories in the background (skipping dot directories and `node_modules`) to classify `Created` / `Changed` /
+`Deleted` files, `LSPFilesListed` catches moved files whose mtime didn't change, and branch switches or > 5,000 changes
+(> 50,000 walked) trigger `ReloadRoot` (drop+re-add workspace folder, or restart).
 
 ### Progress
 

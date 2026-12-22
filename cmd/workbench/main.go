@@ -173,7 +173,7 @@ func main() {
 		wins.Restore(wsPath) // 打不开的报在窗口上，不退出
 		a := wins.Apps[0]    // 调试开关和启动提示只管第一个窗口
 
-		a.W.Update(func() { a.Space().Greet(version.App) }) // 状态栏：换了版本报版本号，上次崩了说一声
+		a.W.Update(func() { a.Space().Greet(version.App) }) // 换了版本报版本号，上次崩了说一声
 		debugSecond(wins, a)
 		if len(args) > 0 { // 命令行参数（-psn_… 之类的开关不算）
 			wd, _ := os.Getwd()

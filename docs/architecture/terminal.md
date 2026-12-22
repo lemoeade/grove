@@ -59,16 +59,17 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
   the folder via OSC 7 at every prompt and `cd` and lets zsh redraw its prompt after a resize. Other local shells report
   OSC 7 only if their own configuration does. termd starts its shells itself, without it: mirror frames carry no OSC 7,
   so a termd pane's folder is what termd's terminal heard (`TermPane.rdir`, read by `shellDir()`).
-- When a folder hasn't been reported via OSC 7, `lsof` is used to look up the cwd (`procCwd`). Before closing a window or switching
-  workspaces (`NoteTermDirs`, on the main thread) one `lsof` reads every such pane at once (`procCwds`), so the time doesn't grow
-  with the number of terminals.
+- When a folder hasn't been reported via OSC 7, `lsof` is used to look up the cwd (`procCwds`). Before closing a window or switching
+  workspaces (`NoteTermDirs`, on the main thread) one `lsof` reads every such pane at once, so the time doesn't grow with the
+  number of terminals.
 - Whether a session in termd is busy is checked by termd itself with `TIOCGPGRP` (some sessions aren't in any window, and the app
   doesn't know their process ids).
 
 ### Keys and settings
 
 - Terminal commands go through the registry: those in the Terminal context (split ⌘D / ⇧⌘D, find ⌘F, clear ⌘K, close pane ⌘W, ...)
-  and the global New Terminal ⌃⇧`; all other keys go to the terminal (`Options.OnKey` → `termKey`).
+  and the global New Terminal ⌃⇧`. `termKey` (`Options.OnKey`) runs those, the zoom keys and the window's other shortcuts;
+  all other keys go to the shell.
 - The settings include "Use ⌥ as Meta key", "Copy on select", "Cursor blink", and colors (follow appearance, light / dark, or a
   Ghostty theme name).
 - Terminal profiles (`TermProfiles`, at most `workspace.MaxTermProfiles` 10) are a shell plus arguments (each at most 4096
@@ -77,12 +78,12 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 
 ### ⌘-click
 
-⌘-clicking in the terminal (`OpenLink` in `app/links.go`):
+⌘-clicking in the terminal (`TerminalLink` in `app/links.go`, paths through `OpenLink`):
 
-- File paths (absolute, `~/`, relative to the terminal's current folder, and `file://` too) open in the editor, jumping to
-  `:line[:col]` if present;
+- File paths (absolute, `~/`, relative to the terminal's current folder, and `file://` URLs of this machine) open in the
+  editor, jumping to `:line[:col]` if present;
 - folders inside a repository are revealed in the file tree;
-- other URLs go to the system browser.
+- `http`, `https` and `mailto` links go to the system; any other scheme is refused with a notice.
 
 The folder reported by the shell may have symlinks resolved (`/var` → `/private/var`); when they don't match, both sides are
 resolved (links, and case on a case-insensitive volume: `files.RealPath`) before comparing (`linkRepo`).
@@ -92,7 +93,7 @@ resolved (links, and case on a case-insensitive volume: `files.RealPath`) before
 Terminal tabs can also be opened in the editor area (`app/termeditor.go`, ⌃⇧⌘`; the bottom panel tab's context menu can move them
 there too): a `TermTab` is either in the bottom panel (`TermsOf(r).Tabs`) or in the editor area (`TermsOf(r).Ed`, matching a `docs.Term`
 tab). Moving it doesn't restart the shell, only changes where it's shown; it's drawn the same way as in the bottom panel
-(`ui.termNode`).
+(`termView` in `ui/bottom.go`).
 
 The Terminal menu's commands act on the pane with the keyboard (`TermMod.ActivePane`), and on that pane's own repository,
 which need not be the current one: the editor area's terminal while the keyboard is in it, otherwise the current tab of
@@ -109,9 +110,9 @@ opened and can be refreshed from a banner (`RefreshTermText`). The same file als
 
 `internal/tasks` recognizes tasks at repository roots; it only reads files and never runs anything:
 
-- package.json scripts (the lock file decides which package manager to use; names starting with `-` are left out, since the
-  package manager would read them as its own options), Makefile / justfile targets, and common commands for
-  Cargo.toml / go.mod;
+- package.json scripts (the `packageManager` field decides which package manager to use, else the lock file; names starting
+  with `-` are left out, since the package manager would read them as its own options), Makefile / justfile targets, and
+  common commands for Cargo.toml / go.mod;
 - at most 200 (`tasks.Max`); `Stamp` decides whether to rescan based on the names, sizes and modification times of those files.
   Each file stops being collected at 200 too, so a generated Makefile with tens of thousands of targets costs what a
   small one does: collecting them all and cutting afterwards left the dropped ones alive behind the slice that was kept.
@@ -155,7 +156,8 @@ otherwise idle.
 ### Terminal → worktree
 
 - Which worktree the pane's current folder (`TermPane.workDir`: OSC 7, or the last lsof reading if absent) falls in
-  (`git.Under` / `SamePath`; a folder inside a worktree nested within another counts toward the nested one).
+  (`inWorktree`, symlinks resolved on both sides; a folder inside a worktree nested within another counts toward the nested
+  one).
 - `WtAgent(r, w)` takes the busiest pane (running > idle), along with when it started running and which terminal it is.
 - `GoToPane` switches to that pane (for the bottom panel: open the bottom panel, switch repository and tab; for the editor area:
   switch to that tab).
@@ -164,7 +166,7 @@ otherwise idle.
 
 After the title of a terminal tab (bottom panel and editor area), running is written as "Running" in gray (`agentMark` /
 `agentWord` in `ui/agents.go`); idle and no agent write nothing. Worktree rows in the Git
-sidebar use the same words (`wtWord` in `ui/wtrows.go`). Nothing turns: agents run for hours, and an animation that never ends draws a
+sidebar write it the same way (`wtWord` in `ui/wtrows.go`). Nothing turns: agents run for hours, and an animation that never ends draws a
 frame on every refresh of the display and keeps mygo's frame memory from being released (`TestAgentMarkStill`).
 
 ## Saving scrollback

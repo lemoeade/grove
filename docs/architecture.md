@@ -73,8 +73,8 @@ Why the layers are cut this way:
   Markdown link's target exists and shorten its path with `~`).
 - The boundary between them is not "logic vs. UI" but "who builds widgets":
   - `app` builds no widgets, draws nothing and never touches `wui.Context`: window shortcuts are a list (`WindowKeys`) that
-    `ui` registers, and hover / Signature Help tips carry data (`docs.Tip.Body`: `app.HoverTip`, `app.SigTip`) that `ui`
-    renders.
+    `ui` registers, and hover / Signature Help tips carry data (`docs.Tip.Body`: `langclient.HoverTip`,
+    `langclient.SigTip`) that `ui` renders.
   - The bridge from `app`'s plain state to signals (`uikit.Pulse`) and UI interaction helpers that know nothing of Grove
     live in `internal/uikit`, owned by `ui` and tested headless.
   - Shortcut labels (`⇧⌘P`, `Cmd+Shift+P`) come from the leaf package `internal/keys`, used by `app`'s command registry.
@@ -119,7 +119,7 @@ Besides `app` / `ui`, it uses directly:
 - `askpass` and `termd`: the same executable is also the entry point for these two subcommands;
 - `render`: `render.Register` in `main.go` registers the WebView backend;
 - `workspace`: callbacks from the settings window, materials;
-- `fonts`, `crash` (logging), `version`, `appicon` (the icon in the update window);
+- `crash` (logging), `version`, `i18n`;
 - mygo's `ui` (`wui.View` mounts the UI of the three windows) and the updater plugin `plugins/updater` (see
   [auto-update in app.md](architecture/app.md#auto-update)).
 
@@ -128,7 +128,7 @@ Besides `app` / `ui`, it uses directly:
 - `app.App` holds all the state of one window: `*Window` (survives a workspace switch) and `*Workspace` (replaced by
   one). The UI rereads that state whenever it may have changed (a beat, see
   [ui.md](architecture/ui.md#when-a-beat-happens)) and changes it only through commands (`a.Exec(id)`) or methods. Each
-  module's methods hang on its facade (`a.Ed()`, `a.Term()`, `a.Win()`, ...); `App` itself keeps 63 (the accessors and
+  module's methods hang on its facade (`a.Ed()`, `a.Term()`, `a.Win()`, ...); `App` itself keeps 69 (the accessors and
   the composition core: commands, confirmations, frame phases, saving state).
 - Background work starts through `internal/core` (`core.Go` / `core.Do` / `core.GoLatest` for work that reports back
   once, `core.Spawn` for loops, work that reports back several times, fire-and-forget helpers and workers feeding a
@@ -151,11 +151,12 @@ Besides `app` / `ui`, it uses directly:
   `Workspace` and/or an attachment on each repository (`Workspace.Term`, `PanelOf(r)`, …) that only its own files touch; the rest of `app` goes
   through its methods. Each module registers its commands from its own file, and after a repository refresh the modules'
   hooks run in a fixed order (`afterRefresh` in `watch.go`).
-- The main thread never runs git or walks folders. Synchronous disk reads are restricted to three bounded single-file
-  cases: hover declaration lookup (`app/langclient/hover.go`, capped at `hoverMaxFile` 1 MB), conflict-marker counting on
-  "Mark as Resolved" (only when the file isn't open — otherwise read in the background), and replace / replace preview
-  (capped at the search file-size limit, where open buffers must be edited on the main thread). All other disk reads run
-  in background goroutines.
+- The main thread never runs git or walks folders, except when a folder is opened or added: one `git rev-parse` for its
+  root and, for a workspace folder that isn't in a repository, one directory listing (`workspaceRoots`). Repository files
+  are read on it only where the answer is needed at once, each with a size limit: the hover declaration lookup
+  (`app/langclient/hover.go`, `hoverMaxFile` 1 MB), the replace preview (the search file-size limit) and checking a
+  refactoring's edits (`planDisk`, `lspMaxBytes` 2 MB per file). Other reads run in background goroutines, among them
+  the files Replace changes and the conflict markers "Mark as Resolved" counts in a file that isn't open.
 
 For details (what is in `Window` and `Workspace`, modules, frame phases, dialogs, focus requests, the command registry,
 multiple windows), see [App, commands and windows](architecture/app.md).
@@ -184,7 +185,7 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 
 | Directory | Responsibility |
 |---|---|
-| `cmd/workbench/` | Entry point. When the first argument is `askpass` / `termd` it hands off to `askpass.Main` / `termd.Main`; otherwise it parses arguments (the workspace path), loads fonts, wires up auto-update (`setupUpdates`), creates `app.Windows` and connects mygo's window callbacks to it (`NewWindow`, `OnClose` → `CanClose`, `OnClosed` → `Closed`, `OnFocus`, `OnBeforeQuit` → `RequestQuit`); also the single-instance lock and `deliver`, logs and crash logs, the settings and About windows, and the `WORKBENCH_*` environment variables |
+| `cmd/workbench/` | Entry point. When the first argument is `askpass` / `termd` it hands off to `askpass.Main` / `termd.Main`; otherwise it parses arguments (the workspace path), wires up auto-update (`setupUpdates`), creates `app.Windows` and connects mygo's window callbacks to it (`NewWindow`, `OnClose` → `CanClose`, `OnClosed` → `Closed`, `OnFocus`, `OnBeforeQuit` → `RequestQuit`); also the single-instance lock and `deliver`, logs and crash logs, the settings and About windows, and the `WORKBENCH_*` environment variables |
 | `internal/app/` | The state machine: workspaces and repositories, panel visibility, editor groups and tabs, the file tree, the Git sidebar, history, search, terminals, the git write-command queue, dialog state, the command registry and the menu bar generated from it, reading and writing state.json, the window registry, auto-update hooks (`updates.go`), and drag-and-drop geometry (see above). One `App` per window |
 | `internal/repo/` | The repository domain model behind `app.Repo` (an alias): what was read (status, branches, tags, extra, tasks), worktrees (list, lazily computed info, nested worktrees, per-worktree watchers), the git write-command queue (`Op`, `OpQueue`), background bookkeeping (ctx, watcher, refresh reasons, file-tree hints), and per-repository attachments for `app`'s modules (`ExtKey[T]`, `Ext`, `ExtIf`). Data and methods that only look at data; reading, running the queue and watching stay in `app`. Imports neither `app`, `ui` nor mygo's ui |
 | `internal/uikit/` | UI interaction helpers owned by `ui`: the bridge from `app` state to signals (`Pulse`) and the sidebar scroll-wheel steps (`SideScroll`) |
@@ -192,8 +193,8 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/app/problems/` | The problems module, moved out of `app` into its own package: check commands (default and configured linters, running them, parsing `path:line:col: message`), language-server diagnostics (`FromLSP`, per-server sets, merging with check-command problems) and the Problems panel's state (`State`). It imports neither `app` nor `ui`; what it needs from the window comes through `problems.Host`, which `app/probhost.go` implements. See [app.md](architecture/app.md#modules-as-subpackages) |
 | `internal/app/langclient/` | The language features of the editor, moved out of `app` into their own package: completion, hover, Go to Definition, Find References, Rename Symbol, Code Actions, formatting, Signature Help, symbols and snippets, asking a language server first and falling back to what works without one (names, words, external commands). It imports neither `app` nor `ui`; what it needs from the window comes through `langclient.Host`, which `app/langhost.go` implements. See [app.md](architecture/app.md#modules-as-subpackages) and [lsp.md](architecture/lsp.md) |
 | `internal/shellrun/` | Runs a formatter or linter command through the login shell (`Run`: stdin, timeout, cancellation, missing command), and quotes arguments for it (`Quote`); `Off` (`"-"`) is the "turned off" command value. What every child process needs is defined here once, for Git, language servers and terminals alike: which shell to use when none is set (`Default`: `$SHELL`, else `System`), a process group or session of its own that is ended as a whole on cancellation (`SetProcGroup` / `SetProcSession`, `KillGroup` / `SignalGroup`), output kept up to a limit while the command runs on (`Capped`), and no console window on Windows (`HideConsole`) |
-| `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies), `Running` (count for tests and logs) |
-| `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout, when a window is rebuilt), `panelfit.go`, `live.go` (following `app` state: beats, `read`, `when`, `bound`, focus and list requests), `winstate.go` (per-window and per-workspace view state, `winOf` / `wsOf`), `acts.go` (shared consumer interfaces), `titlebar.go`, `sidebar.go`, `filetree.go` (`treerow.go`, `treesticky.go`, `treetip.go`, `treedrop.go`), `gitbar.go` (`githeader.go`, `commitbox.go`, `gitstash.go`, `worktrees.go`, `wtrows.go`, `queue.go`, `submodules.go`), `rowparts.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (`split.go`, `tabstrip.go`, `tabkind.go`, `tabparts.go`, `tabview.go`, `edview.go`, `startpage.go`, `strip.go`), `gedfile.go` / `edpopup.go` / `edcompl.go` / `gedfind.go` / `hover.go` / `merge.go` / `peek.go` / `blame.go` / `doc.go` / `docbars.go` / `codetheme.go`, `gedview.go` / `difftab.go` / `diffstyle.go` / `hunkbar.go`, `lspcompl.go` / `lspsig.go` / `lspstatus.go` / `lspsettings.go` / `refactor.go`, `mdpreview.go` and the other `md*.go`, `history.go` / `hist*.go` / `graph.go` / `localhist.go`, `bottom.go` / `problems.go` / `agents.go`, `statusbar.go` / `statusdoc.go`, `palette.go`, `dialogs.go` / `dialogframe.go` / `askpass.go` / `clone.go` / `gitrefs.go` / `rebase.go`, `menus.go` / `gmenu.go`, `settings.go` / `settingsrows.go` / `settingsctl.go` / `keybind.go` / `about.go`, `widgets.go` / `icons.go` / `fileicons.go` / `accent.go` / `look.go` / `frost.go` / `image.go` / `bitmaps.go` |
+| `internal/core/` | Shared async primitives for `app`, independent of `App`: `Scope` (ctx + main-thread hop), `Go` / `Do` (background work that reports back unless its scope is cancelled), `Spawn` (long-lived loops), `Latest` / `GoLatest` (only the last request applies) |
+| `internal/ui/` | Pure UI, one file per area: `view.go` (overall layout, when a window is rebuilt), `panelfit.go`, `live.go` (following `app` state: beats, `read`, `when`, `bound`, focus and list requests), `winstate.go` (per-window and per-workspace view state, `winOf` / `wsOf`), `acts.go` (shared consumer interfaces), `titlebar.go`, `sidebar.go`, `filetree.go` (`treerow.go`, `treesticky.go`, `treetip.go`, `treedrop.go`), `gitbar.go` (`githeader.go`, `commitbox.go`, `gitstash.go`, `worktrees.go`, `wtrows.go`, `queue.go`, `submodules.go`), `rowparts.go`, `search.go`, `outline.go`, `openeditors.go`, `tabs.go` (`split.go`, `tabstrip.go`, `tabkind.go`, `tabparts.go`, `tabview.go`, `edview.go`, `startpage.go`, `strip.go`), `gedfile.go` / `edpopup.go` / `edcompl.go` / `gedfind.go` / `hover.go` / `merge.go` / `peek.go` / `blame.go` / `doc.go` / `docbars.go` / `codetheme.go`, `gedview.go` / `difftab.go` / `diffstyle.go` / `hunkbar.go`, `lspcompl.go` / `lspsig.go` / `lspstatus.go` / `lspsettings.go` / `refactor.go`, `mdpreview.go` and the other `md*.go`, `history.go` / `hist*.go` / `graph.go` / `localhist.go`, `bottom.go` / `problems.go` / `agents.go`, `statusbar.go` / `statusdoc.go`, `palette.go`, `dialogs.go` / `dialogframe.go` / `askpass.go` / `clone.go` / `gitrefs.go` / `rebase.go`, `menus.go` / `gmenu.go`, `settings.go` / `settingsrows.go` / `settingsctl.go` / `keybind.go` / `about.go`, `widgets.go` / `controls.go` / `bars.go` / `saying.go` / `icons.go` / `fileicons.go` / `accent.go` / `tones.go` / `look.go` / `frost.go` / `image.go` / `bitmaps.go` |
 | `internal/workspace/` | `.code-workspace` parsing, the state.json schema and migration of old formats, `Settings` and its schema of single-value settings (`settings_schema.go`) and table edits (`settings_edit.go`), `Session` (per-workspace tabs, expanded folders, terminals, layout), the `Store` shared by all windows, the JSON form of settings (`settingsjson.go`), reading `files.exclude` |
 | `internal/git/` | Invoking git. Reads: status (porcelain v2), both sides of a diff, log, branches / tags / remotes, blobs, ls-files, blame, worktrees, submodules. Writes: `RunOp` (non-interactive environment, timeouts, process groups). Hunk- and line-level patches (`hunk.go`), turning remote URLs into web pages (`web.go`), explanations of common errors (`explain.go`), detecting commands that need a terminal (`interactive.go`) |
 | `internal/askpass/` | Both ends of credential prompts: `Main` / `Run` handle the `Grove askpass <prompt>` child process (connect to the socket, send one line of JSON, wait for the answer); `Listen` / `Server` / `Close` handle the app side; `CleanStale` cleans up folders left over from last time; `Classify` recognizes username, password and passphrase prompts |
@@ -204,7 +205,7 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/highlight/` | The languages Grove knows: mygo's definitions plus Vue, with Python replaced by Grove's retuned tokenizer; `LanguageFor` / `LanguageNamed` / `Languages` are the only lookups the rest of Grove uses |
 | `internal/search/` | The computation behind cross-repository full-text search and replace: candidates, workers, literal / whole word / regex, globs, encodings, the regexp2 fallback in `advanced.go`, `replace.go` |
 | `internal/text/` | The seam between Grove and mygo's editor data types: its own `Buffer` and `Snapshot` (`buffer.go`: a pointer to / a copy of mygo's, every method forwarded, so `app` and `ui` never call mygo's methods), its own value types whose fields `app` and `ui` read (`types.go`: `Pos`, `Selection`, `Edit`, `DiffHunk`, `Diagnostic`, `Completion`, `Inlay`, `Binding` …, laid out exactly like mygo's so the forwarding converts them without copying; a compile-time conversion check keeps the layouts in step), aliases of the rest (`Language`, `Token`, `Tokenizer`, `Snippet`, the integer kinds `Command`, `Severity`, `TokenKind` … and their constants; generated by `gen.go` from its `types` list, `go generate ./internal/text`), plus wrappers for the constructors and lookups (`NewBuffer`, `LanguageFor`, `LanguageNamed`, `CommandNamed` …). `app`, `ui`, `docs`, `highlight`, `gmd` use these through `text.`; mygo's editor widgets (`View`, `State`, `DiffState`, `DiffView`) are no longer used anywhere; code colors are ged's own `ged.Theme`. `app` and `ui` don't import mygo's `ui/editor` package at all (the layer table in `internal/arch`) |
-| `internal/textenc/` | Text encodings: `Sniff` / `Decode` / `DecodeWith` detect the encoding (UTF-8, UTF-16 with or without BOM, GB18030, Big5, Shift-JIS, EUC-KR, EUC-JP, Windows-1252, ISO-8859-1) and decode to UTF-8 (borrowing the bytes without a copy when the caller owns them); `Encode` writes back in the original encoding. Used by `docs` (reading and writing files) and `search` (searching files). `lines.go` is the one definition of a UTF-8 BOM (`BOM`, `BOMLen`), of a line break (`LF`: `\r\n`, a lone `\r` and `\n`, as the editor buffer reads text) and of the line ending a file uses (`LineEnding`: the one most lines have, the first line's on a tie, as the buffer's `LineEnding`, which the status bar shows; line breaks put into a file that isn't open take it); tests in `internal/text` hold them to mygo's buffer, and tests in `search` and `lsp` hold the readers that keep byte positions (`Matcher.breaks` / `lf`, `contentText`) to `LF`. `TestOneDefinition` fails on a BOM literal or a hand-written `\r\n` / `\r` → `\n` normalisation elsewhere |
+| `internal/textenc/` | Text encodings: `Sniff` / `Decode` / `DecodeWith` detect the encoding (UTF-8, UTF-16 with or without BOM, GB18030, Big5, Shift-JIS, EUC-KR; EUC-JP, Windows-1252 and ISO-8859-1 only when chosen by hand) and decode to UTF-8 (borrowing the bytes without a copy when the caller owns them); `Encode` writes back in the original encoding. Used by `docs` (reading and writing files) and `search` (searching files). `lines.go` is the one definition of a UTF-8 BOM (`BOM`, `BOMLen`), of a line break (`LF`: `\r\n`, a lone `\r` and `\n`, as the editor buffer reads text) and of the line ending a file uses (`LineEnding`: the one most lines have, the first line's on a tie, as the buffer's `LineEnding`, which the status bar shows; line breaks put into a file that isn't open take it); tests in `internal/text` hold them to mygo's buffer, and tests in `search` and `lsp` hold the readers that keep byte positions (`Matcher.breaks` / `lf`, `contentText`) to `LF`. `TestOneDefinition` fails on a BOM literal or a hand-written `\r\n` / `\r` → `\n` normalisation elsewhere |
 | `internal/globs/` | Path globs (`**` crosses folders, `*` and `?` don't, `{a,b}`, case-insensitive): `Set.Match` for search include / exclude, `Set.MatchRoot` for `files.exclude`, and a `Matcher` with a folder cache |
 | `internal/fuzzy/` | Fuzzy matching for Quick Open and the command palette: matches the file name first and includes folders only when that fails; consecutive, word-start and full-file-name matches score higher, and match positions are returned to the UI for highlighting. `Words` is the stricter whole-word match for commands and repositories in Quick Open |
 | `internal/watch/` | File watching: one `Watcher` per repository wrapping the HintsOnly mode of `mygo.WatchFiles`, reporting two kinds of hints, "the working tree changed" and "git changed" |
@@ -227,12 +228,12 @@ Other documents: [product scope](product.md), [testing](testing.md), [releasing]
 | `internal/i18n/` | String catalog: `T` / `Tf` / `Tn` / `List`, `en.json` (its keys are the Chinese strings in code, checked against the code by a test); `Set` / `Lang` / `Locale` |
 | `internal/version/` | Version numbers: `App` (compiled in via ldflags by `mygo build`; `dev` under `go run` and in tests), `Mygo()`, `Go()`, `Platform()`, `String()` |
 | `internal/crash/` | The log folder: `workbench.log` (rotated at 1 MB) and crash logs |
-| `internal/appicon/` | Draws the app icon with a signed distance field (a steel-blue G-shaped git branch on a light rounded square); `-update` generates `assets/icon.png`, and the About and update windows use the same drawing code |
+| `internal/appicon/` | Draws the app icon with a signed distance field (a steel-blue G-shaped git branch on a light rounded square); `-update` generates `assets/icon.png`, and the About window uses the same drawing code |
 | `internal/testutil/` | Test helpers: temporary repositories (`TempRepo` / `NewRepo` / `ThreeRepos` / `SubmoduleRepo`), the background callback queue `Queue`, waiting by pumping frames, `Budget` / `Race`, `WaitTermReady` |
 | `internal/uitest/` | Driver for UI tests: `Start` builds a windowless `App` + Tester with browser / Finder / clipboard stubbed out; `Wait*` helpers; state reads and writes that tests use instead of reaching into fields (`Text` / `Select` / `Cursor` / `Selected`, `AllLoaded` / `Idle` / `Ready`, `SetSettings`, window layout such as `SetBottomBar` / `SetFullDiff`), so refactors that move fields change only this package |
 | `internal/arch/` | Architecture ratchet: loads the module with `go list -export` + go/types and measures structure (`go` statements in app, ui writes to app/docs fields, ui tests' direct field references…) and checks every import against the layer table in `layers.go`; `TestRatchet` fails if any metric rises above `baseline.json`, and reports the sizes of the big structs (see [Architecture ratchet](#architecture-ratchet)) |
 | `tools/measure/` | Scripts for measuring memory and startup time, not shipped in the app: `measure.sh`, `report.py`, `longrun.sh`, `seed/`; on the Go side there is only `TestMeasureScripts` |
-| `.github/workflows/` | `ci.yml`: vet, test and build the .app on pushes to main and on PRs (`-race` runs on manual trigger or weekly); `release.yml`: on a `v*` tag, build, sign and upload the update packages to a draft Release (see [release.md](release.md)); `claude.yml`: runs the Claude Agent SDK when `@claude` is mentioned in an issue / PR comment (`.github/claude/`) |
+| `.github/workflows/` | `ci.yml`: vet, test and build the .app on pushes to any branch and on PRs (`-race` runs nightly on main or on manual trigger); `release.yml`: on a `v*` tag, build, sign and upload the update packages to a draft Release (see [release.md](release.md)); `claude.yml`: runs the Claude Agent SDK when `@claude` is mentioned in an issue / PR comment (`.github/claude/`) |
 
 ## Architecture ratchet
 
@@ -268,11 +269,8 @@ Held at 0 (a new hit is a design error):
 - tests: `uitest/app-field-refs` / `uitest/docs-field-refs` (ui tests reading `app` / `repo` / `docs` fields directly
   instead of through `internal/uitest` accessors or the app facades).
 
-A metric stays only while it guards something the compiler can't and that could still go wrong. Counters for finished
-migrations (the mygo editor widgets, the fallback switches, `App`'s embedded parts), totals that only measured size
-(every package-level variable, read-only tables included) and the checks for the consumer interfaces modules used to
-declare for each other were removed on 2026-12-20; the layer table replaced the list of forbidden imports
-(`inversions`) and the four `mygo-editor/*` / `mygo-widgets` counters.
+A metric stays only while it guards something the compiler can't and that could still go wrong; counters for finished
+migrations and totals that only measure size are removed.
 
 Ratchets that are not at their floor and may only go down:
 
@@ -285,13 +283,12 @@ Ratchets that are not at their floor and may only go down:
 
 Reported, not held: the field counts of `App`, `Window`, `Workspace`, `Repo` (`repo.Repo` behind the alias), `docs.Doc`
 and the three `ged.Diff` layers, and the method counts of `App` and `ged.Diff` (`Sizes` in `metrics.go`). `TestRatchet`
-prints them at the end of its report (`go test -v -run TestRatchet ./internal/arch`) and compares them with nothing. They
-were ratchets while state and methods moved off the big structs (`App` went from 171 fields and 1,096 methods to 2 and
-63); since then they sat at their floor, and a number that may never rise gets changes shaped to fit it (two fields of
-`Window` were wrapped in a struct to keep its count) without saying anything about structure. What they stood for is
-held by the metrics above: state belongs to a module and only that module touches it (`modules/*`), no struct on the
-roots has more than 25 fields (`app/big-structs`), ui doesn't write state (`ui/*-writes`). Where new state and methods go
-is in the recipes of [AGENTS.md](../AGENTS.md#recipes): a module's state struct, a tab attachment, a module facade.
+prints them at the end of its report (`go test -v -run TestRatchet ./internal/arch`) and compares them with nothing: a
+number that may never rise gets changes shaped to fit it (two fields of `Window` were once wrapped in a struct to keep
+its count) without saying anything about structure. What they stand for is held by the metrics above: state belongs to a
+module and only that module touches it (`modules/*`), no struct on the roots has more than 25 fields
+(`app/big-structs`), ui doesn't write state (`ui/*-writes`). Where new state and methods go is in the recipes of
+[AGENTS.md](../AGENTS.md#recipes): a module's state struct, a tab attachment, a module facade.
 
 ## Development conventions
 

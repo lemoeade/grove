@@ -65,8 +65,8 @@ func (p *gitPanel) worktreesMenu(m menu, r *app.Repo) {
 	m.Item(label).Do(func() { p.git.ToggleWorktrees(r) })
 }
 
-// worktreeRow 是一个工作树（高 sideHeadH）：状态符号（16 的格子，wtMark）、名字、右边是状态的词（wtWord，等你的一直在）和一个灰色的
-// 小数字（等了 / 跑了多久、↑N、改动数徽标、↑N ↓M）；分支、路径、主 / 已打开 / 已锁定写在悬停提示里，已打开、已锁定另有小图标。
+// worktreeRow 是一个工作树（高 sideHeadH）：状态符号（16 的格子，wtMark）、名字、右边是状态的词（wtWord）和一个灰色的
+// 小数字（跑了多久、↑N、改动数徽标、↑N ↓M）；分支、路径、主 / 已打开 / 已锁定写在悬停提示里，已打开、已锁定另有小图标。
 // 已合并的整行半透明。指针在上面（或列表有键盘时选中它）右边出 22 见方的按钮：终端（有 agent 的终端）、
 // 审查（可合并、有改动）、移除工作树（已合并）。单击选中并展开，双击在工作区中打开，右键是锁定 / 移除之类。
 func (p *gitPanel) worktreeRow(row wui.ListRow, r *app.Repo, w app.Worktree) {

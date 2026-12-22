@@ -107,7 +107,7 @@ func (sp SpaceMod) askAdd(roots []string) {
 	})
 }
 
-// Greet 是启动时状态栏的提示：上次崩了说一声（关于窗口里能打开崩溃日志）；否则换了版本（含第一次用）报一下版本号。
+// Greet 是启动时的提示（toast）：上次崩了说一声（关于窗口里能打开崩溃日志）；否则换了版本（含第一次用）报一下版本号。
 func (sp SpaceMod) Greet(version string) {
 	switch {
 	case sp.a.W.Main.LastCrash != "":

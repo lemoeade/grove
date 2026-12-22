@@ -326,14 +326,14 @@ For the release workflow `release.yml`, see "[Releasing (GitHub Actions)](#relea
 everyday `.github/workflows/ci.yml` runs on `macos-latest`:
 
 - On every push to any branch and every PR, the `gofmt / vet / build` job runs gofmt, `go vet ./...` (for macOS,
-  Linux and Windows), builds the Windows and Linux binaries and `mygo build -skip-dmg -skip-notarize -sign -`, zips the .app and keeps it as a build artifact for 14 days. Next to
-  it, the tests run in three parallel shards (`internal/ui`, `internal/app`, everything else; the split is in
-  `.github/scripts/test-shard.sh`, and new packages land in "everything else" automatically), each with
-  `-count=1 -timeout 20m`.
+  Linux and Windows), builds the Windows and Linux binaries and `mygo build -skip-dmg -skip-notarize -sign -`, zips
+  the .app and keeps it as a build artifact for 14 days. Next to it, the tests run in three parallel shards
+  (`internal/ui`, `internal/app`, everything else; the split is in `.github/scripts/test-shard.sh`, and new packages
+  land in "everything else" automatically), each with `-count=1 -timeout 20m`.
 - `CI ok` passes only when all of those passed. The repository ruleset "main: CI ok" (Settings → Rules) requires it on
   the default branch, with no pull request required: a commit can only be pushed to main after `CI ok` passed on it.
-  The same ruleset blocks force pushes and deleting main. So the flow is: commit on a branch, push the branch, wait for `CI ok`, then fast-forward main to the same commit and
-  push main.
+  The same ruleset blocks force pushes and deleting main. So the flow is: commit on a branch, push the branch, wait
+  for `CI ok`, then fast-forward main to the same commit and push main.
 - `go test -race` takes longer (`internal/ui` alone is over ten minutes), so it runs every night on main
   (19:00 UTC), in the same three shards with `-timeout 30m`, and when triggered manually with `race` checked.
 - A test that fails on CI but passes when rerun is a bug to fix, not to retry: CI doesn't rerun failed tests. Find

@@ -2,7 +2,7 @@
 
 [← Architecture overview](../architecture.md)
 
-Open documents and tabs, editor groups, formatting, navigation, Grove's own editor component (`internal/ged`), cross-repository search and replace, and local history.
+Open documents and tabs, editor groups, formatting, navigation, cross-repository search and replace, and local history. Grove's own editor widget (`internal/ged`) has its own page, [ged.md](ged.md).
 
 ## Editor
 
@@ -23,7 +23,7 @@ A `docs.Doc` holds a `text.Buffer` and Grove's headless edit model (`docs/model.
 
 ### Documents and tabs
 
-A `docs.Doc` represents one open document. Its `Kind` is one of: file, history version (read-only), diff, interactive rebase, replace preview, refactor preview ([lsp.md](lsp.md#refactor-preview)), search editor, file compare, terminal in the editor area, settings document, terminal output text, or side-by-side Markdown preview (`MDPreview`, see [markdown.md](markdown.md)); there are also two display modes, image and hex. Everything except files lives only in memory.
+A `docs.Doc` represents one open document. Its `Kind` is one of: file, history version (read-only), diff, interactive rebase, replace preview, refactor preview ([lsp.md](lsp.md#refactor-preview)), search editor, file compare, terminal in the editor area, settings document, terminal output text, or side-by-side Markdown preview (`MDPreview`, see [markdown.md](markdown.md)); there are also two display modes, image and hex. Files, history versions, diffs and terminals are saved in the session; the other kinds live only in memory (`Kind.InMemory`).
 
 A `Doc` is a tab: it embeds the `*docs.Document` it shows (shared by mirror tabs, see below) and adds what belongs to
 the tab: its kind and pinned state, the edit model's selections, the position to restore, the soft-wrap override and the
@@ -99,11 +99,11 @@ There is no background tokenizing pass: the per-frame budget is enough, and `int
 
 - UTF-8 / UTF-16 with a BOM have the BOM stripped; UTF-16 without a BOM is detected from NULs at odd or even positions (`sniffUTF16`). UTF-16 with a BOM that isn't complete (an odd byte count or an unpaired surrogate, which the decoder silently turns into U+FFFD) is marked `Broken` and read-only, or, when it decodes to control characters, falls through to the binary check (`validUTF16`).
 - Anything containing NULs is binary; valid UTF-8 is taken as is.
-- Otherwise one of GB18030, Big5, Shift-JIS and EUC-KR is picked (`pickCJK`, thresholds tuned against the samples in `encoding_test.go`); if none fits, the encoding is unknown and the file is treated as read-only UTF-8.
+- Otherwise one of GB18030, Big5, Shift-JIS and EUC-KR is picked (`pickCJK`, thresholds tuned against the samples in `textenc_test.go`); if none fits, the encoding is unknown and the file is treated as read-only UTF-8.
 
 Legacy encodings (GB18030, Big5, Shift-JIS, EUC-KR, EUC-JP, Windows-1252, ISO-8859-1) are editable only if encoding the text back reproduces the original byte for byte (`Writable`; otherwise the file is marked `Lossy`). Saving writes in the original encoding, asking first if some characters can't be encoded. A manual "Reopen with Another Encoding" (`ReopenWithEncoding`) that fails to decode marks the file `Broken` and read-only; the chosen encoding is recorded in the session as `Tab.Enc`. "Convert to UTF-8…" (`ConvertUTF8`) switches the encoding so the next save writes UTF-8; it saves right away and, like every save, goes through `askOverwrite` first when another program changed the file.
 
-Diffs decode both sides too (`diffSides` in `docs/docs.go`, called by `ApplyDiff`): each side is detected on its own, and when both are legacy encodings but detection disagrees (a short old side can look like something else), the old side is decoded again with the new side's encoding if that decodes cleanly. The diff model is built from the decoded text; `Doc.Raw` keeps the original bytes, which is what line and hunk staging builds patches from. A re-read whose decoded sides equal the model's buffers (`bufIs`) keeps the model, so the view, folds and selection survive a refresh.
+Diffs decode both sides too (`diffSides` in `docs/docio.go`, called by `ApplyDiff`): each side is detected on its own, and when both are legacy encodings but detection disagrees (a short old side can look like something else), the old side is decoded again with the new side's encoding if that decodes cleanly. The diff model is built from the decoded text; `Doc.Raw` keeps the original bytes, which is what line and hunk staging builds patches from. A re-read whose decoded sides equal the model's buffers (`bufIs`) keeps the model, so the view, folds and selection survive a refresh.
 
 Line endings in the buffer are always `\n`; on write they are converted back to CRLF if that's what the file had. The status bar can change the line endings of the whole file (`Doc.SetEOL`).
 
@@ -111,9 +111,9 @@ Line endings in the buffer are always `\n`; on write they are converted back to 
 
 Tidying before save (`docs/tidy.go`, two settings toggles `TrimTrailing` / `FinalNewline`): trailing whitespace is removed and a final newline added, as a single undo step. The caret's line is left alone, and in Markdown a line ending in exactly two spaces (a hard line break) is kept.
 
-Auto save has three modes: Off, When the window loses focus (`blur`), and After 1 second of inactivity (`delay`). All file writes go through `WriteDoc` → `diskWrite`, which is also where local history is recorded (see [Local history](#local-history)).
+Auto save has three modes: Off, When the window loses focus (`blur`), and After 1 second of inactivity (`delay`). Every save of an open file goes through `HistMod.diskWrite`, which is also where local history is recorded (see [Local history](#local-history)).
 
-Writes that replace a user's file go through `files.WriteAtomic` (`files/atomic.go`): the bytes go to a temporary file in the same folder (`.<name>.<random>`), which is synced (`F_FULLFSYNC` on macOS, a few milliseconds) and renamed over the original, so a full disk, an I/O error, a crash or a power cut leaves either the old content or the new, never an empty or half-written file. A symbolic link is resolved first and its target replaced; the temporary file is given the original's permission bits, group and extended attributes (`copyXattrs`: Finder tags, quarantine) before the rename. A rename installs a new inode, so the cases where that would change something else are still written in place with `os.WriteFile`: a file that doesn't exist yet, anything that isn't a regular file, a file with other hard links (the other names would keep the old content), a file owned by another user (the replacement would be owned by us), a folder where the temporary file can't be created, and a file whose mode, group or attributes can't be copied. The last two aren't written in place when the reason was a full disk, an exceeded quota or an I/O error (`inPlace`): that would empty the file first and then most likely fail too. What a replacement doesn't keep: the creation date, ACLs, and anything that holds the old inode (a single-file bind mount, a per-file kqueue watch). `Doc.write` (⌘S, auto save, Convert to UTF-8) and restoring from local history use `WriteAtomic`; the writers that touch many files at once (Replace All, its undo, language server workspace edits) use `WriteAtomicNoSync`, which renames the same way without waiting for the sync (safe against a full disk, I/O errors and crashes, not against a power cut).
+Writes that replace a user's file go through `files.WriteAtomic` (`files/atomic.go`): the bytes go to a temporary file in the same folder (`.<name>.<random>`), which is synced (`F_FULLFSYNC` on macOS, a few milliseconds) and renamed over the original, so a full disk, an I/O error, a crash or a power cut leaves either the old content or the new, never an empty or half-written file. A symbolic link is resolved first and its target replaced; the temporary file is given the original's permission bits, group and extended attributes (`copyXattrs`: Finder tags, quarantine) before the rename. A rename installs a new inode, so the cases where that would change something else are still written in place with `os.WriteFile`: a file that doesn't exist yet, anything that isn't a regular file, a read-only file (the write reports the permission error), a file with other hard links (the other names would keep the old content), a file owned by another user (the replacement would be owned by us), a folder where the temporary file can't be created, and a file whose mode, group or attributes can't be copied. The last two aren't written in place when the reason was a full disk, an exceeded quota or an I/O error (`inPlace`): that would empty the file first and then most likely fail too. What a replacement doesn't keep: the creation date, ACLs, and anything that holds the old inode (a single-file bind mount, a per-file kqueue watch). `Doc.write` (⌘S, auto save, Convert to UTF-8) and restoring from local history use `WriteAtomic`; the writers that touch many files at once (Replace All, its undo, language server workspace edits) use `WriteAtomicNoSync`, which renames the same way without waiting for the sync (safe against a full disk, I/O errors and crashes, not against a power cut).
 
 ### Formatting and linting
 
@@ -134,8 +134,8 @@ Both formatting and linting call external commands; there are no built-in tools.
   every repository runs in the workspace's (`wsScope`), so switching workspaces cancels it and its result never lands
   in the next workspace's problem list.
 - `shellrun.Run` keeps at most `maxOut` bytes of stdout (`MaxLintOutput` 8 MB for linters; twice the text plus 1 MB for formatters, where a cut-off result fails instead of being applied) and `MaxStderr` 1 MB of stderr, reading and dropping the rest so the command still finishes with its own exit code. Each Output panel entry keeps at most `maxLogText` 64 KB.
-- Output is parsed as `path:line:col: message` (`ParseProblems`, stdout and stderr separately, at most `MaxLintProblems` 5000 per run) and set as the document's diagnostics (`SyncProblems` → `Doc.SetDiagnostics`, stamped with the text the check ran on, one anchor per problem source so a language server's publish doesn't move a check's rows; later edits move them, see the edit model below). ged's editor takes them from `Doc.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
-- The third tab of the bottom panel, "Problems", lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts.
+- Output is parsed as `path:line:col: message` (`ParseProblems`, stdout and stderr separately, at most `MaxLintProblems` 5000 per run) and set as the document's diagnostics (`SyncProblems` → `Doc.SetDiagnostics`, stamped with the text the check ran on, one anchor per problem source so a language server's publish doesn't move a check's rows; later edits move them, see [ged.md](ged.md#syncing-with-docsdocs-edit-model)). ged's editor takes them from `Doc.Diagnostics()` and draws squiggles (`edSquiggles`), also listing them in the hover.
+- The "Problems" tab of the bottom panel lists results from all repositories (sorted by repository, file, line), and the status bar shows the error and warning counts.
 - When the watcher reports changed files in a repository, check-command rows for files under the changed directories are stat'ed in the background and the rows of files that no longer exist (deleted, renamed, gone after a checkout) are dropped (`FilesChanged`): a `{file}` linter never runs on that file again. Language servers' rows are left to the server.
 
 ### Outline and sticky scroll
@@ -150,7 +150,7 @@ Both formatting and linting call external commands; there are no built-in tools.
 
 Sticky scroll overlays, at the top of the editor, the first line of each not-yet-ended symbol that contains the topmost visible lines, up to `stickyMax` (`ged/sticky.go`) 5 lines (`Tree.Sticky` decides which). The `NoStickyScroll` setting turns it off (`stickyOn` in `ui/gedfile.go`).
 
-- `gedFile` passes the result of `Doc.StickyOutline` through `Tree.Sticky` to `ged.Style.Sticky`, and ged draws it itself (see the ged section below).
+- `gedFile` passes the result of `Doc.StickyOutline` through `Tree.Sticky` to `ged.Style.Sticky`, and ged draws it itself (see [ged.md](ged.md#rendering-scrolling-and-wrapping)).
 - For files over `StickyQuick` 256 KB, or whose last parse took more than `StickySlow` 1 ms, the old outline is used while typing and recomputed only after a `StickyPause` of 500 ms, to avoid dropping frames while typing. A diff's sticky scroll does the same per side through `Doc.DiffStickyOutline` (the new side changes while editing in place). The sidebar's Outline page (`ui/outline.go`) reads the outline through the same `StickyOutline`, so an open Outline page doesn't reparse on every keystroke either.
 
 ### Navigation and the Command Palette
@@ -159,7 +159,7 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 
 | Input | Contents |
 |---|---|
-| Empty | Recently used |
+| Empty | Recently opened files, without the current one |
 | Text | Files in all repositories, repositories and commands in one list (`app/palettemix.go`) |
 | `name@symbol` | Symbols in a given file (`app/palettesym.go`) |
 | `name:line[:col]` | A given file, opened at that line |
@@ -172,15 +172,15 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 | `!` | Tasks |
 | `:line` | Go to line |
 
-Without a prefix (`mixItems`), files are matched as they always were (`fuzzy.Match` on `repository/path`). Commands and
-repositories go through the stricter `fuzzy.Words`: every word typed has to be found, in any order, in pieces that each
-start a word, so letters that merely occur somewhere in a name don't drag commands into a file search. Both languages'
-names count, and so does the menu group (`git push`); a query with a slash or of one letter finds no commands, and
-`name:line` finds files only. The list is up to 7 files that match in whole pieces (`fuzzy.Tight`), up to 2 repositories,
-up to 3 commands, then the remaining files, so all three kinds are on the first screen of 12 rows. When the query is
-exactly a repository's name, files that match only by their folder come after it. Commands that can't run now sink below
-those that can, unless the query is exactly their name: then the row is there to say why. With one repository there are
-no repository rows.
+Without a prefix (`mixItems`), files are matched as they always were (`fuzzy.Pattern` on `repository/path`). Commands
+and repositories go through the stricter `fuzzy.Words`: every word typed has to be found, in any order, in pieces that
+each start a word, so letters that merely occur somewhere in a name don't drag commands into a file search. Both
+languages' names count, and so does the menu group (`git push`); a query with a slash or of one letter finds no
+commands, and `name:line` finds files only. The list is up to 7 files that match in whole pieces (`fuzzy.Tight`), up to
+2 repositories, up to 3 commands, then the remaining files, so all three kinds are on the first screen of 12 rows. When
+the query is exactly a repository's name, files that match only by their folder come after it. Commands that can't run
+now sink below those that can, unless the query is exactly their name: then the row is there to say why. With one
+repository there are no repository rows.
 
 What Return does by default differs by kind. Typing a name and pressing Return is how files are opened, so when the first
 row is a command with `Command.Writes` set (it changes files, a repository, a remote, or stops or clears something), no
@@ -261,7 +261,7 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   `defWait` and complete only if tab, version and caret are unchanged.
 - **Completion** (`app/langclient/wordcomplete.go`, `lspcomplete.go`): combines snippets (`snippetCompletions`) and
   words (`wordItems`: ±128 KB around the caret using `LastOutline()` for kinds, open tabs of the same language family
-  cached in `lsps.words`, and already-built repo symbol index), prefix matches before subsequence matches, capped at
+  cached in `State.words`, and already-built repo symbol index), prefix matches before subsequence matches, capped at
   `wordMaxItems`. `NoWordComplete` disables automatic popup on typing (`⌃Space` still works; prose files like Markdown
   are `⌃Space`-only). `CompleteTick` (`BeginFrame`) updates or closes the list (`app.PopupsOf(d).Compl`, drawn by
   `ui/edpopup.go`) as typing continues; with a ready server, server items merge ahead of snippets and words within 800 ms.
@@ -285,11 +285,11 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   comments don't count) and falls back to the language's convention, then 4 spaces. The editor (`indentUnit`), the
   status bar, LSP formatting and snippets all go through it, so they can't disagree; `IndentOf` remembers the answer per
   buffer version. The status bar fits its width (`statusFitFor`, from the bar's width after UI zoom): the window is at
-  least 960 pt wide, but at 150% and up there is no room for every item, and those that don't fit used to be pushed past
-  the right edge (unsaved state and zoom, the rightmost, went first). Under 760 pt (`statusCompact`) it leaves out the
-  caret line's blame, indentation, line endings, encoding and size; under 520 pt (`statusTight`) also the language and
-  blame items, writes the caret position as `line:col` (with the full text as its label), and the language server item
-  keeps only its spinner / error dot.
+  least 960 pt wide, but at 150% and up there is no room for every item, and what doesn't fit would be pushed past the
+  right edge, unsaved state and zoom (the rightmost) first. Under 760 pt (`statusCompact`) it leaves out the caret
+  line's blame, indentation, line endings, encoding and size; under 520 pt (`statusTight`) also the language and blame
+  items, writes the caret position as `line:col` (with the full text as its label), and the language server item keeps
+  only its spinner / error dot.
 - Snippets (`internal/snippets`): built-in ones plus those in the state folder; Tab expands, Tab / ⇧Tab move between
   placeholders. `langclient.Mod.Snippets` never touches the disk on the main thread (completion asks on every keystroke, the
   Settings page on every beat): the first use has only the built-in ones while the folder is read in the background, and
@@ -301,7 +301,7 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
 - Images: preview, and image diff against HEAD. Markdown and SVG toggle between source and preview with ⇧⌘V (`TogglePreview`); `ToggleHex` in `app/image.go` toggles the hex view, and files can also be opened in the default app.
 - Diffs come Side by side or Unified, and as a Full-File Diff or showing only the lines around changes (`unified` / `fullDiff` in the window layout); they can also Ignore Leading/Trailing Whitespace (`diffTrim`).
 - Comparing two files on disk, or a file with the clipboard: `app/filecompare.go` (first "Select for Compare", then "Compare with <file>").
-- Code colors (`fullCodeTheme` / `softTokens` in `ui/codetheme.go`, a `ged.Theme` handed to ged through its `Style`): the VS Code style swaps in `fullCodeTheme` wholesale; the Grove style changes only two things and otherwise follows mygo's default colors — whitespace symbols drawn inside selections (dots, arrows) use `TextMuted` at 0.22 (mygo's default is 0.45), and operators and punctuation use `TextMuted` (`softTokens`).
+- Code colors (`fullCodeTheme` / `softTokens` in `ui/codetheme.go`, a `ged.Theme` handed to ged through its `Style`): the VS Code style swaps in its own colors wholesale (`vsCodeTheme`); the Grove style changes only two things and otherwise follows mygo's default colors — whitespace symbols drawn inside selections (dots, arrows) use `TextMuted` at 0.22 (mygo's default is 0.45), and operators and punctuation use `TextMuted` (`softTokens`).
 
 #### Caret
 
@@ -362,11 +362,11 @@ file with mixed endings. Whether the file has any `\r\n` still decides how a mat
 `ReplaceMatches` in `app/replace.go`:
 
 - Open files have their buffer modified (undoable) and, if they had no unsaved changes, saved like ⌘S does (`diskWrite`, so local history keeps the previous copy); files that aren't open are written straight to disk and covered by "Undo last replace" below, not by local history. A file that is a symbolic link on disk (`lstat`) is skipped with an error naming it, whether or not it is open in a tab (an open one would have its target rewritten on the next save): writing would change the link's target, possibly outside the workspace, while the confirmation and the Git panel only show the link. Undo likewise skips a file that is no longer a regular file.
-- Files that aren't open are read, replaced, encoded and written in one background job (`replaceOnDisk` under `core.Go(wsScope)`), so thousands of files don't freeze the window; open files are still edited on the main thread first. The job gets only values taken on the main thread (the compiled matcher, the replacement text, the size limit, the file's dismissed matches) and returns the results; `finishReplace` then splices, records the undo and reports on the main thread, as for a synchronous replace. While it runs (`SearchState.replaceRun`) Replace and "Undo last replace" are disabled, and it is listed by `WritesRunning`, so quitting or switching workspaces waits for it (it isn't cancelled: a half-written replace couldn't be undone) and `writesStopped` continues once it is done. Closing the window cancels the scope: files not reached yet are left alone.
+- Files that aren't open are read, replaced, encoded and written in one background job (`replaceOnDisk` under `core.Go(wsScope)`), so thousands of files don't freeze the window; open files are still edited on the main thread first. The job gets only values taken on the main thread (the compiled matcher, the replacement text, the size limit, the file's dismissed matches) and returns the results; `finishReplace` then splices, records the undo and reports on the main thread, as for a synchronous replace. While it runs (`SearchState.replaceRun`) Replace and "Undo last replace" are disabled, and it is listed by `WritesRunning`, so quitting or switching workspaces asks first: "Stop and Quit" / "Stop and Switch" stops it after the file in hand (`CancelReplace`), and `writesStopped` continues from there. Closing the window cancels the scope. Either way, files not reached yet are left alone.
 - After replacing, the search isn't redone wholesale: only the replaced files are rematched in memory against their new contents and spliced into the results (`splice`), with dismissed items moved along (`moveDismissed`).
 - Replace operations are logged in the Output panel.
 
-Replace preview (`app/replacepreview.go`): opens a diff-style tab with the original on the left and the replaced content on the right. If a file changes again while the preview is open, the preview is flagged as out of date and can be regenerated.
+Replace preview (`app/replacepreview.go`): opens a diff-style tab with the original on the left and the replaced content on the right. When the search results or the replacement text have changed since it was generated (`PreviewStale`), the preview is flagged as out of date and can be regenerated.
 
 "Undo last replace" (`app/replaceundo.go`, the command "Undo Last Replace or Refactor…") handles only files written directly to disk. It also covers a language server's refactor that wrote files to disk ([lsp.md](lsp.md#refactor-preview)): whichever of the two came last is the one undone, and the link in the search summary then reads "Undo last refactor".
 
@@ -385,14 +385,14 @@ Replace preview (`app/replacepreview.go`): opens a diff-style tab with the origi
 
 `app/localhist.go` decides when to record:
 
-- All file writes go through `diskWrite` (save, save all, save after formatting, auto save, convert to UTF-8 and replacing in an open file all use it).
+- Every save of an open file goes through `diskWrite` (save, save all, save after formatting, auto save, convert to UTF-8 and replacing in an open file all use it).
 - Writing and recording is one step, `HistMod.recorded`, which refactors and undoing them use too. Before writing, if the copy on disk hasn't been recorded yet, an "On disk before save" entry is recorded first (on the first save, or when another program has changed the file); after a successful write, the written copy is recorded.
 - Files in the state folder, under `.git`, images, and files hidden by `files.exclude` aren't recorded (`keepsHistory`).
 - Renames and moves inside the app carry the history along (`localMoved` → `Store.Move`). The move runs in the background (a folder move walks the whole store), in the order the renames happened (`Store.Mover` hands out moves that each wait for the previous one: renaming `a/` to `b/` and then `b/x` to `b/y` needs the first move done before the second can find `b/x`). The path-mode history panel and local history compare tabs switch to the new path at once; a compare tab's left side (the content file, which moves with the history) is switched and reloaded when the move is done. Side-by-side Markdown previews follow their source tab's new path (`sidePreviewsMoved`).
 
 In the right panel's file history, local history entries and commits are interleaved by time (`Hist.Local`). Clicking an entry opens a compare tab (`OpenLocalCompare`, with that entry on the left and the current file on the right; `docs.Doc.Snapshot` records which entry it is; an entry pruned since the list was read says so in a toast and the list is reread, and a prune rereads the lists of the window that ran it), from which it can be restored (`RestoreSnapshot`, which first records a "Before restore" entry). Accidentally deleted files can be recovered with "Restore File from Local History…" (`>restore ` in the Command Palette) (`RestoreDeleted`). The list of deleted files (`history.Store.Deleted`: every `index.json` parsed, every path `Lstat`ed) is read once per palette session in the background (`HistMod.deletedFiles`, a `core.GoLatest`); keystrokes only fuzzy-match that list, and opening or closing the palette forgets it.
 
-Restoring never overwrites what it can't keep: `keepBeforeRestore` records the copy on disk first, and if that fails the restore stops. A copy over `MaxSnapshot` can't be recorded, so both restores first ask with a red confirmation that says it won't be recoverable (`restoreWarning`), and the toast no longer claims it was kept; a file that grew past the limit between the question and the click stops the restore.
+Restoring never overwrites what it can't keep: `keepBeforeRestore` records the copy on disk first, and if that fails the restore stops. A copy over `MaxSnapshot` can't be recorded, so both restores first ask with a red confirmation that says it won't be recoverable (`restoreWarning`), and the toast doesn't claim it was kept; a file that grew past the limit between the question and the click stops the restore.
 
 ## Per-tab view state
 
@@ -406,8 +406,8 @@ made through a mirror sharing the document), because what it holds depends on th
 - ui's `edView` (`ui/edview.go`, `edViewOf(d)`): the ged used for a Diff and for the single-pane editor and their sync
   bookkeeping. Switching away from a tab takes its elements down; the ged stays here, so scroll position, folds and the
   find bar are there when the tab comes back.
-- ui's `tabView` (`ui/tabview.go`, `viewOf(d)`): the image view's zoom and scroll, decoded bitmaps (see
-  [Decoded images](#decoded-images)), the SVG preview's parse (`svgParsed`, keyed by buffer and version), and when the
+- ui's `tabView` (`ui/tabview.go`, `viewOf(d)`): the image view's zoom and scroll, decoded bitmaps (see [Decoded
+  images](#decoded-images)), the SVG preview's parse (`svgParsed`, redone when the source text changes), and when the
   tab was last shown.
 - ui's `outlineState` (`ui/outline.go`: the Outline page's expansion and selection) and `mdView` (`ui/mdpreview.go`: the
   Markdown preview).
@@ -418,9 +418,9 @@ made through a mirror sharing the document), because what it holds depends on th
 `app` reaches the views only through interfaces in `docs`: `Finder` (find bar), `EditorView` (visible lines, scrolling,
 editor commands) and `DiffView` (hunks, current hunk, go to hunk / line).
 
-Only the current tab of each group has elements. Of the hidden ones, the `warmTabs` (6) shown most recently keep what
-can be computed again (shaped text, the minimap, decoded bitmaps, the laid-out preview); `trimBackgroundTabs` drops it
-for the rest, which get it back when shown.
+Only the current tab of each group has elements. The `warmTabs` (6) shown most recently, the visible ones included, keep
+what can be computed again (shaped text, the minimap, decoded bitmaps, the laid-out preview); `trimBackgroundTabs` drops
+it for the rest, which get it back when shown.
 
 ### Decoded images
 

@@ -14,7 +14,7 @@ import (
 //  2. 界面重读状态，变了的地方跟着改；
 //  3. EndFrame：跑这一帧里 AfterFrame 排下的事（要等列表画完才能动列表的），再看要不要接着画一帧。
 //
-// 帧阶段只属于窗口：AfterFrame 排的事存在 Window 上，换工作区不丢（排的时候捕获了要动的仓库 / 标签）。
+// 帧阶段只属于窗口：AfterFrame 排的事存在 Window 上（排的时候捕获了要动的仓库 / 标签），换工作区时没跑的丢掉（SpaceMod.switchTo）。
 
 // shownDoc 是这一帧要画在编辑器组里的一个标签和它在不在有键盘的那组。
 type shownDoc struct {

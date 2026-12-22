@@ -24,10 +24,11 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   state.json (`Shared`) and the window's layout (`Lay`) (see [Multiple windows](#multiple-windows) and
   [state.md](state.md)), what main hands the window (`Main MainHooks`: the Settings / About windows and their callbacks,
   `LogDir`, `LastCrash`), the system hooks tests replace (`Host Host`: `Trash`, `OpenURL`, `ShowPath`, `InFinder`,
-  `OpenDialog`, `SaveDialog`, `Preview`, `clock`, `fgJobs`), the Output panel (`Output`, `BottomTab`), the dialog stack
-  (`dialogs`), the focus request (`focus`), the frame-phase queues (`after`, `ticked`), the queued save (`saveQueued`),
-  terminal pane IDs (`lastPane`, unique across switches), ui's per-window view state (`View`, an `any` that `app` never
-  looks into) and `Proc`. A new per-window field goes here.
+  `OpenDialog`, `SaveDialog`, `Preview`, `clock`, `fgJobs`, `cwds`), the Output panel (`Output`, `BottomTab`), the
+  dialog stack (`dialogs`), the focus request (`focus`), the frame-phase queues (`after`, `ticked`), the save state
+  (`save`: whether a `Flush` is queued and when the last one ran), terminal pane IDs (`lastPane`, unique across
+  switches), ui's per-window view state (`View`, an `any` that `app` never looks into) and `Proc`. A new per-window
+  field goes here.
 - `Proc` (`*Process`, `app/process.go`) is the seam to the world outside the process: clipboard (`CopyText`,
   `ReadClipboard`, `CopyFiles`), `FetchImage`, `TermdStart` / `TermdLog`, `LSPOptions`, `LSPSampleMem`,
   `CleanOrphans` / `OrphanLogf` and `Updates`, plus the tunables: timeouts (`LSPTimeout`, `LSPEditTimeout`,
@@ -63,8 +64,8 @@ function takes, ui's own view state, `internal/uikit`) is in [ui.md](ui.md).
   `docs.ExtKey`): `PanelOf(r)` (its Git panel section), `HistOf(r)` (its history), `TreeOf(r)` / `FilesOf(r)` (its file
   tree, the expanded flag, excluded files, the empty-directory scan), `TermsOf(r)` (its terminals) and `rebaseOf(r)` (the
   interactive rebase plan, which outlives the wizard). Attachments are created on first use and dropped with the
-  repository. Settings that used to be reached through a pointer on `Repo` (show worktrees / stashes in the Git panel)
-  are read from `Window.Shared.Settings` where they are needed.
+  repository. Settings (show worktrees / stashes in the Git panel) are read from `Window.Shared.Settings` where they are
+  needed, not through the `Repo`.
 
 The arch metric `app/big-structs` keeps `App`, `Window`, `Workspace`, `Repo`, every `app` / `repo` struct hanging directly off
 them and every per-repository attachment at ≤ 25 fields; when one fills up, split it by owner rather than raising the limit. `app.Blank()` is an `App` with an empty
@@ -116,15 +117,12 @@ workspace state are methods on `Workspace` (`Current`, `WsName`, `AnyLoading`, `
 - **Module to module, by calling the facade.** A module that needs another one calls its facade methods directly:
   `em.a.Term().CloseTermTab(t)` inside a facade method, `a.Term().CloseTermTab(t)` in free functions, methods of other
   types and command closures. The facade's method set is the module's interface; unexported methods are for other
-  modules in the package, exported ones also for ui. (Until 2026-12-20 every module declared a small interface per
-  module it used and reached the other facade through a one-line accessor: 121 interfaces and as many accessors, about
-  1,900 lines. They had no second implementation — tests run a whole `App` — and five arch metrics existed only to keep
-  them in shape, so they went. A module that really needs a narrow seam becomes a package with a `Host`, see
-  [Modules as subpackages](#modules-as-subpackages).) What grew out of keeping those interfaces small stays: a method
-  lives on the module that owns the data (the file-to-repo lookup `repoOfPath` is a `Workspace` read; `ToggleArea` /
-  `ToggleSidebarMode` are window layout and live on `WinMod`; saving and reopening the session's tabs is
-  `EdMod.saveTabs` / `restoreTabs` in `edsession.go`; opening a batch of tree rows side by side or into a dropped-on
-  group is `EdMod.openFilesSide` / `openFilesIn`).
+  modules in the package, exported ones also for ui. Don't declare an interface per module used: it would have no
+  second implementation, since tests run a whole `App`. A module that really needs a narrow seam becomes a package with
+  a `Host`, see [Modules as subpackages](#modules-as-subpackages). A method lives on the module that owns the data (the
+  file-to-repo lookup `repoOfPath` is a `Workspace` read; `ToggleArea` / `ToggleSidebarMode` are window layout and live
+  on `WinMod`; saving and reopening the session's tabs is `EdMod.saveTabs` / `restoreTabs` in `edsession.go`; opening a
+  batch of tree rows side by side or into a dropped-on group is `EdMod.openFilesSide` / `openFilesIn`).
 - **A module's data stays its own.** Other modules call a module's facade methods, never its fields and never methods of
   its state types: saving and restoring a session goes through `GitMod.savePanel` / `restorePanel`,
   `TreeMod.saveRepoTree` / `restoreRepoTree` and `TermMod.restoreTerms` rather than `RepoPanel.save` / `restore` or
@@ -173,7 +171,7 @@ language-server diagnostics, the Problems panel's state) and `internal/app/langc
 are built the same way:
 
 - The package imports neither `app` nor `ui` (the [layer table](../architecture.md#layers)). Everything it needs from the window comes through one interface,
-  `Host`, made of small groups by purpose (at most 8 methods each). A core file in `app` implements it (`probhost.go` with
+  `Host`, made of small groups by purpose. A core file in `app` implements it (`probhost.go` with
   `probHost{a}`, `langhost.go` with `langHost{a}`) and hands out the facade: `func (a *App) LSP() langclient.Mod`. Like any
   facade, `Mod` holds only the host, and the host reads the state from `a.Ws` on every call, so it follows a workspace switch.
 - What other modules and ui call is exported; the rest stays unexported, which the compiler now enforces instead of the module
@@ -185,10 +183,9 @@ are built the same way:
   facade: `problems.Mod.SetLint` / `LintSet`, `langclient.Mod.Activity` (what it is waiting for and holding), `ServersOf` and
   `ApplyEdit` exist for them.
 
-`problems` was the first to move because its edges were the narrowest: it called 2 other modules (7 methods), 2 modules called
-it (6 methods). Its host has four groups: `Editors` (open tabs, opening at a line), `Servers` (servers attached to a
-document, the login shell), `Space` (`ProblemState()`, repositories, settings, toast, whether the bottom bar shows the Problems
-tab) and `Runner` (background `Scope`, `LintTimeout`, `Log`).
+The host of `problems` has four groups: `Editors` (open tabs, opening at a line), `Servers` (servers attached to a
+document, the login shell), `Space` (`ProblemState()`, repositories, settings, toast, whether the bottom bar shows the
+Problems tab) and `Runner` (background `Scope`, `LintTimeout`, `Log`).
 
 `langclient` is everything the editor knows about a language: completion, hover, Go to Definition, Find References, Rename
 Symbol, Code Actions, formatting, Signature Help, symbols and snippets, with a language server or without one. It is one
@@ -211,7 +208,7 @@ calls into two more interfaces, each wider than any of the host's groups.
 To move another module the same way: list what its code calls on `App`, `Window`, `Workspace` and other facades (that becomes the
 host), move shared helpers that need nothing from `App` into a package of their own first (`shellrun`, `files.Tilde` and
 `docs.ReadOutline` came out of these moves), keep its commands and the host in core files, and give its `AppModules` entry a
-`Pkg`. The next candidates are much wider: `window` is called by 13 modules (34 methods, its `Dialog` type names other modules'
+`Pkg`. The next candidates are much wider: `window` is called by 13 modules (and its `Dialog` type names other modules'
 types) and `markdown` calls 6.
 
 ### Frame phases
@@ -233,8 +230,8 @@ built):
    switched in between gets its sync on the next beat).
 
 Before `BeginFrame`, `ui.View` drops the view state of repositories and editor groups that are gone and fits the panels
-to the window; during the beat it shows the pending toast (`TakeSaid`). The queues belong to the `Window`, so work
-queued with `AfterFrame` survives a workspace switch. Nothing here runs while the window is idle: without input,
+to the window; during the beat it shows the pending toast (`TakeSaid`). A workspace switch drops what was queued with
+`AfterFrame`: it was about the old workspace. Nothing here runs while the window is idle: without input,
 background results or a timer there is no beat, and frames the widgets draw on their own (the caret, scrolling, terminal
 output) don't make one.
 
@@ -249,8 +246,8 @@ the UI reads (scroll positions, folded groups, room left for the panels) stays i
 ### Dialogs
 
 Every modal dialog is a value on one stack (`Window.dialogs`, `app/dialogs.go`); each type implements `app.Dialog`. The
-values are confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`), error alerts (`Fail` pushes an `*Alert`, replacing any
-open one), "save before closing?" (`*CloseAsk`), the quit / switch questions (`*Leave`),
+values are confirmations (`Ask` / `AskDanger` push a `*ConfirmReq`), error alerts (`Fail` pushes an `*Alert`, replacing an
+open one about the same repository), "save before closing?" (`*CloseAsk`), the quit / switch questions (`*Leave`),
 worktree (`*WorktreeDialog`), branch / tag / remote (`*RefDialog`, including New Branch `DlgNewBranch`) and clone (`*CloneDialog`) dialogs, and credential prompts
 (`*CredReq`, queued: only the oldest is shown).
 
@@ -282,7 +279,8 @@ Everything `app` tells the user goes through `app/feedback.go`, by whether they 
   Output" after a batch that partly failed). A toast with a button stays 8 s; `fn` does nothing once another workspace is open.
 - `SayMore` appends to the sentence said in the same beat. A later `Say…` in one beat replaces an earlier one.
 - The pending sentence (`Saying`) is unexported on `Workspace`; ui takes it with `TakeSaid` and draws it in `ui/saying.go`, the
-  only place that adds toasts. The Host interfaces of `langclient` and `problems` have the same four methods.
+  only place that adds toasts. The Host interface of `langclient` has the same four methods, that of `problems` the first
+  three (no `SayMore`).
 - Titles of failures read "X failed", from the command's name.
 - An error alert replaces the previous one about the same repository (`Alert.repo`, nil for anything else). Alerts about
   different repositories queue up, and `Dialogs` shows the oldest: two commits whose hooks both failed are two alerts, one
@@ -330,13 +328,13 @@ Some values a widget edits are application state: a text input's string, a check
 UI gets pointers to them from binding accessors (`app/bind.go` and the modules): `ListSel(app.ListFiles, nil)`,
 `TreeSelection`, `ChangeSelection`, `SearchInputs`, `HistQueryInput`, `FilterInput`, `CommitMsgInput(r)`,
 `PaletteInputs`, `PanelSize(app.PanelSidebar, def)`, `SettingsInput`, and per-dialog `Inputs()` (`CredReq`,
-`CloneDialog`, `RefDialog`, `WorktreeDialog`), plus `Input()` on an inline edit (`TreeEdit`, `TermRename`, a terminal
-pane's find bar). The UI connects such a field to the widget's signal with `bound` / `boundTo` (`ui/live.go`), which
-work in both directions; after the widget changed the value the UI calls the matching "changed" method (`SearchEdited`,
-`HistQueryChanged`, `EditChanged`, `SettingsChanged`, `WtDirFollow`...). Every other change is a named method
-(`Say`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`, `SelectPaletteRow`, `WtSetNewBranch`,
-`WtSetBase`, `Group.NoteSize`, ...). `internal/arch` counts direct assignments from `ui` to fields of `app` types
-(`ui/state-writes`, any receiver, including `&x.F`); it is 0 and ratcheted.
+`CloneDialog`, `RefDialog`, `WorktreeDialog`), plus `Input()` on an inline edit (`TreeEdit`, `TermRename`) and
+`FindInput()` for a terminal pane's find bar. The UI connects such a field to the widget's signal with `bound` /
+`boundTo` (`ui/live.go`), which work in both directions; after the widget changed the value the UI calls the matching
+"changed" method (`SearchEdited`, `HistQueryChanged`, `EditChanged`, `SettingsChanged`, `WtDirFollow`...). Every other
+change is a named method (`Say`, `SetBottomTab`, `SetCommitMsg`, `CloseCommitBox`, `SelectSearchRow`,
+`SelectPaletteRow`, `WtSetNewBranch`, `WtSetBase`, `Group.NoteSize`, ...). `internal/arch` counts direct assignments
+from `ui` to fields of `app` types (`ui/state-writes`, any receiver, including `&x.F`); it is 0 and ratcheted.
 
 Lists, inputs and scroll positions (the file tree, Git panel, history, search results, Command Palette, tab strips, ...)
 belong to ui. When an action needs a list scrolled (reveal a file, select a commit, open the palette) or a ⇧-range
@@ -346,8 +344,8 @@ extended, it files a list request (`app/lists.go`): `a.Win().ListDo(app.ListFile
 is.
 
 `app` never builds widgets: window shortcuts are a list the UI registers (`WindowKeys`), and Hover and Signature Help
-bodies are data (`docs.Tip.Body` holds an `app.HoverTip` or `app.SigTip`) that the UI renders. `app` imports mygo's `ui`
-package only for key / modifier types and plain data (key sets, fonts, decoded images).
+bodies are data (`docs.Tip.Body` holds a `langclient.HoverTip` or `langclient.SigTip`) that the UI renders. `app`
+imports mygo's `ui` package only for key / modifier types and plain data (key sets, fonts, decoded images).
 
 ### Background work
 
@@ -365,7 +363,7 @@ package only for key / modifier types and plain data (key sets, fonts, decoded i
   open document, so neither a closed window nor a workspace switch receives a late load), as is `files.Tree.Gen`.
 - `core.Spawn` starts a goroutine that doesn't fit that one-trip shape: long-lived loops (watchers, polling, reading terminal
   output) that manage their own exit, and work that reports back several times, never reports back, or feeds a parent
-  goroutine. Each such site says why in a comment. `core.Running()` counts what `Go`, `Do` and `Spawn` have running.
+  goroutine. Each such site says why in a comment.
 
 ### Switching workspaces
 
@@ -373,8 +371,8 @@ Switching workspaces (`switchTo`, `app/workspaces.go`) records terminal folders,
 (`Close`: cancels its ctx and pending document loads, detaches from the language servers, stops watchers, searches,
 terminals, agents and clones), builds a new `Workspace` with `newApp` in the same `Window` and swaps the pointer; nothing is
 copied field by field. It carries over the Command Palette history (`Palette.History`) and the language server
-hub of an `App` without a window registry (`HandOver`), dismisses every dialog except alerts, clears the focus request, and
-starts the new workspace.
+hub of an `App` without a window registry (`HandOver`), dismisses every dialog except alerts, drops the focus request and
+what was queued with `AfterFrame`, and starts the new workspace.
 
 ### Command registry
 
@@ -411,7 +409,7 @@ Generated from the registry:
   Dock menu). The menu bar belongs to the whole app (`mygo.App.SetMenu`), and only the frontmost window's `App` syncs
   it, together with the Dock icon's menu (`DockMenu`: recent workspaces not already open, then New Window); a menu
   item's Click finds the `App` from the window passed in (`Windows.For(win)`). Menu items are never grayed out; clicking
-  a command that can't run does nothing.
+  a command that can't run does nothing, or says why when the command has a `Why`.
 - **Window shortcuts**. The UI registers `WindowKeys` (the global, Diff and editor commands' keys, each once) on the
   window root. With a menu bar, the menu receives key presses first, so menu shortcuts take precedence over the editor's
   shortcuts for the same key; without one (tests, `WORKBENCH_PLAIN`), the window-root registration catches them. The
@@ -447,7 +445,8 @@ block under the cursor, the text in the commit box, the selected row of a list).
 - `search.replaceOne` / `search.dismiss` for search results
 - `tree.*` for the file tree list (except `tree.duplicate`, see below)
 
-They are registered from their module's command file (`treeKeyCommands`, `searchKeyCommands`, `gitPanelKeyCommands`).
+They are registered from their module's command file (`treeKeyCommands`, `searchKeyCommands`, `gitPanelKeyCommands`),
+except `merge.*`, which is written in `buildCommands`.
 
 These file tree keys must not get a `Run`: `RunKey` dispatches file tree commands that have a `Run` on the window, and
 the key would no longer reach the list. `tree.duplicate` (⌘D) has a `Run` on purpose: in the menu bar ⌘D is the
@@ -463,8 +462,9 @@ without a `Run` has a key, isn't global, and has its id handled somewhere in `in
 
 #### Plain folders
 
-When the current repository is a plain folder (not a Git repository), all `git.*` commands are disabled, except those that don't
-look at the current repository (refresh, cancel, Fetch All / Pull All / stop) and "Run Git Command…" (which can `git init`).
+When the repository Git commands act on (`GitRepo()`, the one touched last) is a plain folder (not a Git repository), all
+`git.*` commands are disabled, except those that don't look at it (refresh, cancel, Fetch All / Pull All / stop, and
+Interactive Rebase, which goes by the commit selected in the history) and "Run Git Command…" (which can `git init`).
 
 ### Custom shortcuts
 
@@ -568,7 +568,7 @@ measuring and debugging are in `debug.go`):
    `Route`.
 8. `setupUpdates` (see [Auto-update](#auto-update)), then `i18n.Default("en")` (an unset language setting means English) and
    `SetLanguages(i18n.Locale())`.
-9. `WhenReady`: load fonts (`fonts.Load`), `NewWindows`, the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
+9. `WhenReady`: `NewWindows`, the settings callbacks (theme, material, language, ...), `Windows.Restore` to reopen the
    windows that were open at the last quit (`windows`), then `Greet`. A workspace from the command line that can't be opened never
    ends the launch: the other windows (or, with none, the recent workspace or an empty one) open as usual and the error is shown
    with `Fail` on the front window once they are all open.
@@ -578,7 +578,7 @@ opening them all at once would stack up a memory peak. So the next window opens 
 `WORKBENCH_RESTORE_GAP`) after the previous one has drawn its first frame (`OnReadyToShow` → `Ready`). There is no queue when only
 one window is opened.
 
-`Greet` (`app/openarg.go`) shows a one-line message in the status bar: if the app crashed last time, where the crash log is; on
+`Greet` (`app/openarg.go`) shows a one-line toast: if the app crashed last time, where the crash log is; on
 first use, "Welcome to Grove …"; if the version changed (the last version is recorded in `appVersion`), "Updated to Grove …".
 
 #### Startup time and memory
@@ -631,7 +631,7 @@ Both are opened in `cmd/workbench/windows.go` (`auxWindows`):
 
 - The settings window is 860×640 (at least 640×400), with `StateKey` `settings-sidebar`. The key changed with the sidebar
   layout so the size remembered under the old `settings` key (sized for the row of tabs, usually 640×480) isn't reused.
-- The About window is 460×640, with `StateKey` `about`.
+- The About window is 460×680, with `StateKey` `about`.
 - Both are created `Hidden` and shown by `showOver`, which first moves them to the center of the workbench window that
   opened them (pushed back inside that display's work area, see `centerIn`). So `StateKey` only brings back the last size:
   the position is worked out again every time they open.
@@ -653,7 +653,7 @@ on the `Window`, so it is kept across workspace switches), so changes in the set
 ### Auto-update
 
 mygo's updater plugin (`plugins/updater/native`, with a native update window) is installed by `setupUpdates` in
-`cmd/workbench/main.go` (before `SetLanguages`, with the icon from `appicon.Draw(256)`). The update feed and public key are under
+`cmd/workbench/main.go` (before `SetLanguages`). The update feed and public key are under
 `updates` in `mygo.json` (GitHub Releases of `lemoeade/grove`, Ed25519).
 
 The UI doesn't reference the plugin directly: `Process.Updates` in `internal/app/updates.go` (`UpdateHooks`: whether updating is

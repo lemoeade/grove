@@ -118,8 +118,8 @@ about 79 MiB of memory when idle.
 
 ### Worktrees and coding agents
 
-- With worktrees shown in the Git panel, each linked worktree has a row with its state (running, stopped with uncommitted
-  changes, ready to merge, has changes, idle, merged).
+- With worktrees shown in the Git panel, each linked worktree has a row with its state (running, to review, ready to
+  merge, has changes, idle, merged).
 - Expand a worktree to see everything it adds over the main branch — committed and uncommitted changes together — review
   it file by file (`⌥J` / `⌥K`), or merge it into main.
 - Terminal tabs running agents such as `claude` or `codex` (more commands can be added in Settings) say “Running” in gray

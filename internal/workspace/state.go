@@ -63,7 +63,7 @@ type State struct {
 // Shared 是 state.json 里跟着进程走、几个窗口共用的：版本、最近的表、设置。State 嵌着它的指针，
 // 窗口的注册表（app.Windows）让每个窗口的 State 指着同一份。
 type Shared struct {
-	AppVersion string   `json:"appVersion,omitempty"` // 上次用的应用版本（换了版本启动时状态栏提示一下）
+	AppVersion string   `json:"appVersion,omitempty"` // 上次用的应用版本（换了版本启动时提示一下）
 	RecentWs   []string `json:"recentWs,omitempty"`   // 最近打开的工作区（.code-workspace 或目录，最近的在前，最多 MaxRecentWs 个）
 	Recent     []string `json:"recent,omitempty"`     // 最近打开的文件（磁盘路径，最近的在前），快速打开里靠前
 

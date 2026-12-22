@@ -133,17 +133,17 @@ peek card (`buildPeek`, part of `edPopups` placed via `CharBox`) showing up to `
 original hunk:
 
 - **Revert** (`PeekRevert`): applies `docs.RevertHunkEdit` straight to the buffer (undoable via `⌘Z`, no confirmation).
-- **Stage** (`PeekStage`): requires the file to be saved (and unchanged on disk since the card opened), then builds a
+- **Stage** (`PeekStage`): requires the file to be saved (and unchanged on disk since the tab read it), then builds a
   patch from HEAD and the file on disk via `ReplaceLines` + `Patch` and runs `git apply --cached`.
 - **Open in Diff** (`PeekOpenDiff`): prefers the unstaged diff and sets `Doc.HunkLine` so `gedDiff` focuses the hunk
   containing that new-side line (`HunkNav().AtLine`).
 - **Incremental hunks (`docs.HunkTracker`)**: compares `d.Base` (HEAD, or parent commit for history versions) with
-  `d.Buf`, caching the most recent `peekCacheMax` (4) trackers per window. On edits, it narrows to the changed stretch
-  plus `hunkPad` (3) lines and intersecting hunks, falling back to a full diff only on base change, buffer swap, empty
-  side or regions over 20,000 lines. The hunks kept from before an edit and the ones just diffed are each right, but in
-  a run of identical lines (blank lines) they are not always the smallest diff, and together they can amount to no
-  change at all (three lines added here, the same three removed further down). So when the buffer has the base's length
-  and line count again, the bytes from the first hunk to the last are compared (`backToOld`) and equal text means no
-  hunks. `SyncPeek` runs in `BeginFrame` to keep the card attached to the hunk or close it when the hunk disappears or
-  the caret moves away.
+  `d.Buf`, caching the most recent `peekCacheMax` (4) trackers for all windows. On edits, it narrows to the changed
+  stretch plus `hunkPad` (3) lines and intersecting hunks, falling back to a full diff only on base change, buffer swap,
+  empty side or regions over 20,000 lines. The hunks kept from before an edit and the ones just diffed are each right,
+  but in a run of identical lines (blank lines) they are not always the smallest diff, and together they can amount to
+  no change at all (three lines added here, the same three removed further down). So when the buffer has the base's
+  length and line count again, the bytes from the first hunk to the last are compared (`backToOld`) and equal text means
+  no hunks. `SyncPeek` runs in `BeginFrame` to keep the card attached to the hunk or close it when the hunk disappears
+  or the caret moves away.
 - Because `ged`'s single-pane editor does not reserve inter-line height yet, the card overlays lines below the hunk.

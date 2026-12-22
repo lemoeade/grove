@@ -207,8 +207,8 @@ test can't reach the real Trash or system panels by accident; a test that needs 
 - `newUI` opens the right and bottom panels unless the test wrote its own state.json (the app itself first opens with only
   the sidebar and the editor, see `TestFirstLaunchLayout`), and draws the editor area's start page empty
   (`winOf(a.W).bareStart = true`): the start page lists file names and command names that would collide with those in the
-  sidebar and the title bar (the Tester finds elements by text, and `HasText` matches substrings). Tests that need the start page set it back to `false` after `newUI` and restore it with
-  `t.Cleanup`.
+  sidebar and the title bar (the Tester finds elements by text, and `HasText` matches substrings). Tests that need the
+  start page set it back to `false` after `newUI` and restore it with `t.Cleanup`.
 - For the English UI use `i18n.Set("en")` + `Tester.SetLocale(i18n.Locale())` (with `t.Cleanup(func() { i18n.Set("") })`);
   `TestEnglishUI` checks that the main window, context menus and the Command Palette contain no Chinese.
 
@@ -289,8 +289,9 @@ local clones, fixed `window-state.json`, no `WORKBENCH_CAPTURE`; use `/bin/cat` 
 
 - Measure without focus, with focus for 30 s, and with focus for 90 s separately, sampling `footprint` + `ps -o time`
   every 5 s with `MYGO_FRAME_STATS=all`.
-- Before a release, measure four scenarios (idle, everything open, editor focused 90 s, terminal focused 90 s) plus the
-  launch peak with categorized `footprint` samples every 0.3 s.
+- Before a release, measure four scenarios (idle and everything open, which the memory gate under
+  [Pre-release checks](#pre-release-checks) judges, plus editor focused 90 s and terminal focused 90 s) and the launch
+  peak with categorized `footprint` samples every 0.3 s.
 
 ### Git
 

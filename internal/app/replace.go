@@ -39,7 +39,7 @@ func (s *SearchState) CanReplace() bool {
 	return s.Done && !s.Running && s.Res.Err == nil && s.matcher != nil && s.replaceRun == nil
 }
 
-// replaceRun 是在后台写盘的一次替换（没开着的文件）：跑着时不能再替换，退出、换工作区等它写完（WritesRunning）。
+// replaceRun 是在后台写盘的一次替换（没开着的文件）：跑着时不能再替换，退出、换工作区先问要不要中断（WritesRunning、CancelReplace）。
 type replaceRun struct {
 	files int // 要写的文件数
 }

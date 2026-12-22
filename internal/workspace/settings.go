@@ -16,7 +16,7 @@ import (
 type Settings struct {
 	// 外观
 	Theme          string `json:"theme,omitempty"`          // "" 跟随系统、"light"、"dark"
-	Look           string `json:"look,omitempty"`           // 风格："" VS Code（不透明的平面：侧栏、标题栏 #F8F8F8，编辑器白底，VS Code 的代码配色）、"grove" Grove（柔和底上的圆角卡片）
+	Look           string `json:"look,omitempty"`           // 风格："" VS Code（不透明的平面：侧栏、标题栏 #F5F5F7，编辑器白底，VS Code 的代码配色）、"grove" Grove（柔和底上的圆角卡片）
 	Backdrop       string `json:"backdrop,omitempty"`       // 窗口底："" 柔和（纯色底上几团淡淡的颜色）、"flat" 纯色、"vibrancy" 通透（透出桌面的系统材质）
 	Material       string `json:"material,omitempty"`       // 通透时用的系统材质："" 侧栏，或 Materials 里别的（mygo.Vibrancy 的值）
 	Accent         string `json:"accent,omitempty"`         // 强调色："" 是默认的那个（DefaultAccent），或 Accents 里别的
@@ -228,7 +228,7 @@ func (s *Settings) Profiles() []TermProfile {
 }
 
 // clampProfiles 是读 state.json、导入时终端配置表的整理：只去掉整行空着的（加了没填）和多出 MaxTermProfiles 的；
-// 重名的、命令空着的、参数太长的、环境变量写错的行原样留着（Profiles 用的时候跳过），不然下次启动就永久丢了。
+// 重名的、命令空着的、参数太长的、环境变量写错的原样留着（Profiles 用的时候跳过：环境变量只跳过写错的那行），不然下次启动就永久丢了。
 func clampProfiles(ps []TermProfile) []TermProfile {
 	ps = slices.DeleteFunc(ps, func(p TermProfile) bool {
 		return strings.TrimSpace(p.Name) == "" && strings.TrimSpace(p.Shell) == "" && len(p.Args) == 0 && len(p.Env) == 0

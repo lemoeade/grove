@@ -358,11 +358,12 @@ Follow the same rules when measuring by hand:
 
 - Don't turn on `WORKBENCH_CAPTURE` (it adds an extra window bitmap).
 - The measured instance may become frontmost midway (someone clicked its window, or the frontmost app was killed and
-  the system activated the next one). Once frontmost, the caret blinks, frame counts rise and memory jumps into the
-  two hundreds. Check `front=` and frame counts in the log, and only use samples with `front=other` and unchanged frame
-  counts.
-- Measure both with and without focus: each caret blink is a frame, and mygo only releases window-sized frame memory
-  after 2 seconds without a new frame, so measuring only without focus misses one or two hundred MB.
+  the system activated the next one). Once frontmost, anything that keeps drawing (the pointer over it, the blinking
+  caret of a text field) makes frame counts rise and memory jump into the two hundreds. Check `front=` and frame counts
+  in the log, and only use samples with `front=other` and unchanged frame counts.
+- Measure both with and without focus. The editor's caret doesn't blink, nor does the terminal's unless "Cursor blink"
+  is on, because each blink is a frame and mygo only releases window-sized frame memory after 2 seconds without a new
+  one: if something draws again while focused, measuring only without focus misses one or two hundred MB.
 - Window position (`window-state.json`) lives in the `WORKBENCH_STATE` directory. A new directory doesn't have one, so
   the window opens at the default position; measured in the background, it may be fully covered by the frontmost app's
   window, mygo then stops drawing frames, and idle memory drops to about 63 MiB, which isn't comparable with other

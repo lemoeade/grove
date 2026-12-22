@@ -179,7 +179,7 @@ func (g *GitPanel) leaveWorktree(wt string) bool {
 // ChangeSelection 是 Git 栏里选中的多行。
 func (gm GitMod) ChangeSelection() *ui.Set[ChangeKey] { return gm.st().Chosen }
 
-// HoverGitRow 报 Git 栏指针所在的行（-1 为不在哪行上）。
+// HoverGitRow 报刚用指针选中的那一行（-1 是键盘选的）。
 func (gm GitMod) HoverGitRow(i int) { gm.st().hover = i }
 
 // 这个文件是侧栏 Git 模式的变更列表：工作区里所有仓库同时列出，一个仓库一段（段头贴在顶上），
