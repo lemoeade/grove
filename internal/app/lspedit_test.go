@@ -1207,3 +1207,38 @@ func TestFormatLSPInDiff(t *testing.T) {
 		c.wait("格式化完就放开", func() bool { _, _, ok := sv.Text(lsp.FileURI(f.Abs)); return !ok })
 	}
 }
+
+// 工作区只有一个仓库：预览的列表没有仓库标题、也收不起来，计数里不写几个仓库。
+func TestRefactorOneRepo(t *testing.T) {
+	r := testutil.NewRepo(t, "one")
+	r.Write("main.go", fixMain)
+	r.Write("sub/other.go", fixOther)
+	sp, _ := useFakeLSP(t, lsptest.Config{UTF8: true}, false)
+	a, wait := lspApp(t, testutil.Workspace(t, r.Root))
+	f := &renameFix{a: a, wait: wait, sp: sp}
+	f.main = openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	f.use = openSynced(t, a, wait, a.Ws.Repos[0], "sub/other.go")
+	readyIn(t, a, wait, sp, f.main, f.main.Abs, f.use.Abs)
+	prev := f.rename(t, "Common")
+	files := func() (out []string) {
+		gs, rows := a.LSP().RefactorRows(prev)
+		for _, row := range rows {
+			if row.Head {
+				out = append(out, "标题 "+gs[row.G].Repo)
+			} else {
+				out = append(out, gs[row.G].Files[row.F].Rel)
+			}
+		}
+		return out
+	}
+	if got := files(); !slices.Equal(got, []string{"main.go", "sub/other.go"}) {
+		t.Errorf("列表：%q", got)
+	}
+	a.LSP().FoldRefactorRepo(prev, 0)
+	if got := files(); len(got) != 2 {
+		t.Errorf("没有标题的收起来以后找不回来：%q", got)
+	}
+	if got := a.LSP().RefactorSummary(prev); got != "2 处改动 · 2 个文件" {
+		t.Errorf("计数：%q", got)
+	}
+}

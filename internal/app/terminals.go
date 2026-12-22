@@ -206,16 +206,19 @@ func (t *TermTab) Panes() []*TermPane { return t.Root.Leaves() }
 // PaneCount 是标签里的格数（零分配）。
 func (t *TermTab) PaneCount() int { return t.Root.Count() }
 
-// TermLabel 是终端标签显示的名字：用户起的，或者第一个"终端 · 仓库名"、往后"终端 n"；
+// Label 是终端标签显示的名字：用户起的，或者第一个"终端 · 仓库名"（只有一个仓库时只写"终端"）、往后"终端 n"；
 // 第一格用的是终端配置的，"终端"换成配置名（"fish · 仓库名"、"fish 2"）。
-func TermLabel(r *Repo, t *TermTab) string {
+func (tm TermMod) Label(r *Repo, t *TermTab) string {
 	prof := ""
 	if p := t.Root.First(); p != nil {
 		prof = p.Profile
 	}
+	one := tm.a.Ws.OneRepo() != nil
 	switch {
 	case t.Name != "":
 		return t.Name
+	case t.Num <= 1 && one:
+		return cmp.Or(prof, i18n.T("终端"))
 	case prof != "" && t.Num <= 1:
 		return prof + " · " + r.Name
 	case prof != "":
@@ -931,7 +934,7 @@ func (tm TermMod) RenameActiveTab() {
 
 // StartRenameTerm 开始给终端标签改名：标签变成输入框，里面是现在的名字。
 func (tm TermMod) StartRenameTerm(r *Repo, tab *TermTab) {
-	tm.st().Rename = &TermRename{Tab: tab, Text: TermLabel(r, tab)}
+	tm.st().Rename = &TermRename{Tab: tab, Text: tm.Label(r, tab)}
 }
 
 // RenameTerm 给终端标签改名；空的、和默认名一样的回到默认名。
@@ -939,7 +942,7 @@ func (tm TermMod) RenameTerm(r *Repo, tab *TermTab, name string) {
 	tm.st().Rename = nil
 	name = strings.TrimSpace(name)
 	tab.Name = ""
-	if name != TermLabel(r, tab) {
+	if name != tm.Label(r, tab) {
 		tab.Name = name
 	}
 	tm.syncTermDoc(r, tab)

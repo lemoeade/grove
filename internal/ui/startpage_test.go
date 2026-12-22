@@ -42,7 +42,7 @@ func TestStartPage(t *testing.T) {
 	if len(chs) != 2 {
 		t.Fatalf("改动 = %v，要两个", chs)
 	}
-	rows := []string{"打开文件夹…", "底栏（终端 / 输出）", "alpha/b.txt", "alpha/" + chs[0].Path, "alpha/" + chs[1].Path}
+	rows := []string{"打开文件夹…", "底栏（终端 / 输出）", "b.txt", chs[0].Path, chs[1].Path}
 
 	if err := tt.Focus("快速打开…"); err != nil {
 		t.Fatal(err)
@@ -80,7 +80,7 @@ func TestStartPage(t *testing.T) {
 
 	a.Exec("file.closeAll")
 	tt.Frame()
-	mustClick(t, tt, "alpha/a.txt")
+	mustClick(t, tt, "a.txt")
 	tt.Frame()
 	if d := a.Ed().CurrentDoc(); d == nil || uitest.Rel(d) != "a.txt" || uitest.Kind(d) != docs.Diff {
 		t.Fatalf("点了应开 a.txt 的 Diff：%+v", d)
@@ -191,7 +191,7 @@ func TestStartPageKeepsFocus(t *testing.T) {
 		tt.Frame()
 	}
 	refresh(6)
-	if err := tt.Focus("alpha/a.txt"); err != nil {
+	if err := tt.Focus("a.txt"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(alpha.Root, "a.txt")); err != nil {
@@ -199,7 +199,7 @@ func TestStartPageKeepsFocus(t *testing.T) {
 	}
 	alpha.Write("n6", "n\n")
 	refresh(7)
-	if !tt.Focused("alpha/a.txt") {
+	if !tt.Focused("a.txt") {
 		t.Error("a.txt 删了，它那一行还在，键盘应留在上面")
 	}
 	if err := tt.Focus("还有 2 个…"); err != nil {

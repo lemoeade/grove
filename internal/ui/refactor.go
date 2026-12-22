@@ -13,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // 重构预览的尺寸：左边文件列表一般 260 宽，标签窄的时候缩到内容区的四成（不小于 120），diff 留得下地方；
@@ -151,6 +152,7 @@ type refactorItem struct {
 	files, n int // 这个仓库几个文件、几处改动
 	folded   bool
 	f        langclient.RefactorFile
+	in       bool // 上面有仓库标题，文件行往里缩
 }
 
 type refactorKey struct {
@@ -174,7 +176,7 @@ func refactorItems(act langclient.Mod, d *docs.Doc) (out []refactorItem, sel ref
 		if r.Head {
 			it.head, it.files, it.n, it.folded = true, len(g.Files), g.N, g.Folded
 		} else {
-			it.f = g.Files[r.F].Row() // 选中的在 sel 里
+			it.f, it.in = g.Files[r.F].Row(), g.Head // 选中的在 sel 里
 			if g.Files[r.F].Sel {
 				sel = it.key()
 			}
@@ -201,12 +203,12 @@ func (m *area) refactorFiles(d *docs.Doc, w func() float32, focused func() bool,
 			m.refactorHead(it, narrow.Get, func() { m.lsp.FoldRefactorRepo(d, it.g) })
 			return
 		}
-		lk.row(r, func() { refactorFileRow(m, it.f, lk.on(r), narrow.Get, tiny.Get) })
+		lk.row(r, func() { refactorFileRow(m, it, lk.on(r), narrow.Get, tiny.Get) })
 	}).Select(cur).Header(func(it refactorItem) bool { return it.head }).RowLabel(func(it refactorItem) string {
 		if it.head {
 			return i18n.Tf("%s（仓库）", it.repo) + i18n.Comma() + i18n.Tn("%d 处改动", it.n)
 		}
-		return it.repo + "/" + it.f.Rel + i18n.Comma() + i18n.Tn("%d 处改动", it.f.N) + i18n.Comma() + refactorWhere(it.f)
+		return repo.Path(m.wsp.Repos, it.repo, it.f.Rel) + i18n.Comma() + i18n.Tn("%d 处改动", it.f.N) + i18n.Comma() + refactorWhere(it.f)
 	}).OnActivate(func(it refactorItem) {
 		if !it.head {
 			toDiff()
@@ -263,9 +265,13 @@ func (m *area) refactorHead(it refactorItem, narrow func() bool, fold func()) {
 
 // refactorFileRow 是文件列表的一行：文件图标、名字、灰的目录，右边几处和改在哪（编辑器 / 磁盘；narrow 时只画图标）。
 // 地方不够时先缩目录、再缩名字，右边的数和标签不缩。
-func refactorFileRow(m *area, f langclient.RefactorFile, on, narrow, tiny func() bool) {
+func refactorFileRow(m *area, it refactorItem, on, narrow, tiny func() bool) {
+	f, left := it.f, float32(6)
+	if it.in {
+		left = 22
+	}
 	dir, base := path.Split(f.Rel)
-	el := wui.Row().Style(style.Height(refactorRowH), style.Padding(0, 6, 0, 22), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer))
+	el := wui.Row().Style(style.Height(refactorRowH), style.Padding(0, 6, 0, left), style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer))
 	tooltip(el, f.Rel+"\n"+i18n.Tn("%d 处改动", f.N)+" · "+refactorWhere(f))
 	small := style.Of(style.FontSize(capFont), mutedText(on), style.SingleLine(true))
 	el.Children(func() {

@@ -131,3 +131,25 @@ func TestFindReferences(t *testing.T) {
 		t.Error("不在名字上该提示")
 	}
 }
+
+// 工作区只有一个仓库：悬停和跳到定义的列表里，位置只写路径。
+func TestPlacesInOneRepo(t *testing.T) {
+	r := testutil.NewRepo(t, "one")
+	r.Write("main.go", "package main\n\nfunc main() {\n\tParse()\n}\n")
+	r.Write("util/parse.go", "package util\n\nfunc Parse() {}\n")
+	r.Commit("go")
+	a, wait := newTestApp(t, testutil.Workspace(t, r.Root))
+	t.Cleanup(a.Close)
+	d := a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+	wait("读好", func() bool { return d.Buf != nil && !d.Loading })
+	var h *langclient.Hover
+	wait("建索引", func() bool { h = a.LSP().HoverAt(d, d.Buf.Offset(text.Pos{Line: 3, Col: 2})); return h != nil })
+	if h.Loc != "util/parse.go:3" {
+		t.Errorf("悬停：%q", h.Loc)
+	}
+	a.Palette().OpenPalette("#Parse")
+	a.Palette().UpdatePalette()
+	if p := a.Ws.Palette; len(p.Items) != 1 || p.Items[0].Loc != "util/parse.go:3" {
+		t.Errorf("工作区符号：%+v", p.Items)
+	}
+}

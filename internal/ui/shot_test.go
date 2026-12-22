@@ -112,7 +112,7 @@ func TestScreenshot(t *testing.T) {
 	if _, _, p := a.Term().ActivePane(); p != nil && uitest.Term(p) != nil {
 		term := uitest.Term(p)
 		testutil.WaitTermReady(t, tt, term, 400*time.Millisecond, 15*time.Second)
-		hdr, ok := tt.Find(i18n.Tf("终端 · %s", uitest.RepoName(r)))
+		hdr, ok := tt.Find(a.Term().Label(r, uitest.TermTabs(r)[0]))
 		if !ok {
 			t.Fatalf("底栏没有终端标签；texts=%q", tt.Texts())
 		}

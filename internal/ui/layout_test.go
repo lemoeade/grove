@@ -23,7 +23,7 @@ func TestLayoutShortcuts(t *testing.T) {
 	if !uitest.Sidebar(a) || !uitest.RightBar(a) || !uitest.BottomBar(a) || uitest.SidebarMode(a) != workspace.ModeFiles {
 		t.Fatalf("打开时的布局不对: %+v", *uitest.Layout(a))
 	}
-	for _, s := range []string{"筛选文件", "历史", "终端 · demo", "输出", "快速打开", "工作区 demo", "分支 main"} {
+	for _, s := range []string{"筛选文件", "历史", "终端", "输出", "快速打开", "工作区 demo", "分支 main"} {
 		mustText(t, tt, s)
 	}
 
@@ -65,7 +65,7 @@ func TestLayoutShortcuts(t *testing.T) {
 		gone string // 关掉后界面上不该有的
 	}{
 		{"侧栏", wui.Cmd, wui.KeyB, func() bool { return uitest.Sidebar(a) }, commitPlaceholder()},
-		{"底栏", wui.Cmd, wui.KeyJ, func() bool { return uitest.BottomBar(a) }, "终端 · demo"},
+		{"底栏", wui.Cmd, wui.KeyJ, func() bool { return uitest.BottomBar(a) }, app.Tip("关闭底栏", "view.bottom")},
 		{"右栏", wui.Cmd | wui.Alt, wui.KeyB, func() bool { return uitest.RightBar(a) }, app.Tip("关闭右栏", "view.right")},
 	} {
 		tt.Key(k.mods, k.key)

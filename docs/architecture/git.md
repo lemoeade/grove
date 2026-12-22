@@ -63,6 +63,11 @@ title bar, so nothing below repeats them:
   a failed read shows its "!" there. A clean repository gets a note row, "No uncommitted changes".
 - The history header has no All Repositories button and no name.
 - The file tree has no "Repositories" row; see [File tree](files.md#special-rows).
+- A file's place is written without the repository: `repo.Path` (`repository/path`) and `repo.Dir` (`repository · folder`) in
+  `internal/repo/place.go` are the only code that joins the two, and leave the name out when it is the workspace's only
+  repository. Quick Open, search results and the search editor, Problems, definitions, hovers, symbols, the start page and
+  the output of a replace all go through them. A result from a repository removed since keeps its name.
+- Terminal tabs (`TermMod.Label`) and tasks don't carry the name, and the refactor preview has no repository rows.
 
 A second repository brings all of it back: the views follow `OneRepo` through `remake` / `when`.
 

@@ -21,6 +21,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -548,7 +549,7 @@ func (lm Mod) lspLocationItem(word string, hits []int, t lspTarget, isRef bool) 
 	it := Item{Kind: ItemSymbol, Text: word, Hits: hits, Detail: t.text, Sym: outline.Var,
 		Jump: docs.Jump{Line: t.line, Col: t.col}, Ref: isRef}
 	if r, rel := lm.h.RepoOfPath(t.abs); r != nil {
-		it.Repo, it.Path, it.Loc = r, rel, r.Name+"/"+rel+":"+strconv.Itoa(t.line+1)
+		it.Repo, it.Path, it.Loc = r, rel, repo.Path(lm.h.Repos(), r.Name, rel)+":"+strconv.Itoa(t.line+1)
 	} else {
 		it.Abs, it.Loc = t.abs, files.Tilde(t.abs)+":"+strconv.Itoa(t.line+1)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/textenc"
 	"github.com/lemoeade/grove/internal/workspace"
@@ -36,7 +37,7 @@ func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, a
 	when(func() bool { return len(wsp.Repos) == 0 }, func() { noRepos(wsp.WsPath, wsp.Hidden, actRepos, actApp, actOps) }, func() {
 		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			var results wui.Element // 结果列表；没有时不 Valid
-			searchInputs(win, actSearch, actWin, func() wui.Element { return results })
+			searchInputs(win, wsp, actSearch, actWin, func() wui.Element { return results })
 			searchSummary(actSearch)
 			const (
 				recent = iota
@@ -127,7 +128,7 @@ func searchSummary(actSearch app.SearchMod) {
 }
 
 // searchInputs 是搜索页顶上的搜索框（左边是展开替换的箭头）、替换框、范围胶囊、开关和包含 / 排除。
-func searchInputs(win *app.Window, actSearch app.SearchMod, actWin app.WinMod, results func() wui.Element) {
+func searchInputs(win *app.Window, wsp *app.Workspace, actSearch app.SearchMod, actWin app.WinMod, results func() wui.Element) {
 	st := actSearch.State()
 	globs := bound(func() *bool { return actSearch.SearchInputs().Globs }, actSearch.SearchGlobsToggled)
 	wui.Column().Style(s.Padding(2, 8, 6, 4), s.Gap(5), s.NoShrink(true)).Children(func() {
@@ -150,7 +151,7 @@ func searchInputs(win *app.Window, actSearch app.SearchMod, actWin app.WinMod, r
 				}
 				wui.Row().Children(func() {
 					full := filepath.Join(sc.Root, filepath.FromSlash(sc.Dir))
-					filterPill(iconFolder, sc.Label(), i18n.Tf("只在 %s 里搜", full), i18n.T("清除范围"), actSearch.ClearScope)
+					filterPill(iconFolder, sc.Label(wsp.Repos), i18n.Tf("只在 %s 里搜", full), i18n.T("清除范围"), actSearch.ClearScope)
 				})
 			})
 			searchToggles(actSearch, globs)
@@ -441,11 +442,13 @@ func (it searchItem) key() searchRowKey {
 	return searchRowKey{root: it.m.Root, path: it.m.Path, line: it.m.Line, col: it.m.Col, length: it.m.Len}
 }
 
-func (it searchItem) label() string {
+// label 是屏幕阅读器念的：哪个文件，第几行第几列。
+func (sr searchRow) label(it searchItem) string {
+	file := repo.Path(sr.wsp.Repos, it.m.Repo, it.m.Path)
 	if it.File {
-		return i18n.Tf("结果文件 %s/%s", it.m.Repo, it.m.Path)
+		return i18n.Tf("结果文件 %s", file)
 	}
-	return i18n.Tf("结果 %s/%s:%s:%s", it.m.Repo, it.m.Path, strconv.Itoa(it.m.Line+1), strconv.Itoa(it.m.Col+1))
+	return i18n.Tf("结果 %s:%s:%s", file, strconv.Itoa(it.m.Line+1), strconv.Itoa(it.m.Col+1))
 }
 
 // searchResults 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
@@ -461,7 +464,7 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs
 		}
 		return out
 	}, func(a, b []searchItem) bool { return false })
-	row := searchRow{set: win.Settings(), proc: win.Proc, st: st, act: actSearch, repos: actApp, width: panelSize(actApp, app.PanelSidebar, defaultSidebarW),
+	row := searchRow{wsp: wsp, set: win.Settings(), proc: win.Proc, st: st, act: actSearch, repos: actApp, width: panelSize(actApp, app.PanelSidebar, defaultSidebarW),
 		replacing: read(func() bool { return st.Replacing }), can: read(func() bool { return st.Replacing && st.CanReplace() })}
 	_, list := sideList(win.Settings(), wsOf(win, wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
 
@@ -483,7 +486,7 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs
 			actSearch.OnSearchRow(false, false)
 		}
 	})
-	list.Select(sel).RowLabel(searchItem.label).OnActivate(func(searchItem) { actSearch.OnSearchRow(false, true) })
+	list.Select(sel).RowLabel(row.label).OnActivate(func(searchItem) { actSearch.OnSearchRow(false, true) })
 	listReqs(actWin.TakeListReq, app.ListSearch, list)
 
 	list.OnShortcut(0, wui.KeyLeft, func() { actSearch.FoldSearchFile(false) })
@@ -510,6 +513,7 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs
 
 // searchRow 建结果列表的行，也是行上的动作。
 type searchRow struct {
+	wsp            *app.Workspace
 	set            *workspace.Settings
 	proc           *app.Process
 	st             *app.SearchState
@@ -554,7 +558,7 @@ func (sr searchRow) build(lk *listLook, it searchItem, r wui.ListRow) {
 	})
 	on := lk.on(r)
 	if it.File {
-		el.Style(s.Cursor(s.CursorPointer)).Tooltip(it.m.Repo + "/" + it.m.Path)
+		el.Style(s.Cursor(s.CursorPointer)).Tooltip(repo.Path(sr.wsp.Repos, it.m.Repo, it.m.Path))
 		ctxMenu(el, func(m menu) { sr.fileMenu(m, it) })
 		lk.row(r, func() { sr.file(it, on, hover) })
 		return
@@ -570,14 +574,14 @@ func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool])
 		foldArrow(iconRow, func() bool { return it.Open }).Style(muted)
 		fileGlyph(sr.set, m.Path, on)
 		wui.Text(path.Base(m.Path)).Style(s.FontSize(bodyFont), s.FontWeight(600), onAccentText(on, t.Text), oneLine(), s.Shrink(1))
-		where := m.Repo
-		if dir := path.Dir(m.Path); dir != "." {
-			where += " · " + dir
+		where := make([]string, 0, 2)
+		if dir := repo.Dir(sr.wsp.Repos, m.Repo, m.Path); dir != "" {
+			where = append(where, dir)
 		}
 		if m.Enc != "" && m.Enc != textenc.UTF8BOM { // 不是 UTF-8、按认出的编码解了再搜的
-			where += " · " + m.Enc.Label()
+			where = append(where, m.Enc.Label())
 		}
-		wui.Text(where).Style(s.FontSize(noteFont), muted, oneLine(), s.Shrink(2))
+		wui.Text(strings.Join(where, " · ")).Style(s.FontSize(noteFont), muted, oneLine(), s.Shrink(2))
 		wui.Spacer()
 		wui.Show(hover, func() {
 			wui.Show(sr.can, func() {

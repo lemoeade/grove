@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/search"
 	"github.com/lemoeade/grove/internal/workspace"
 )
@@ -97,12 +98,12 @@ type SearchScope struct {
 	Dir  string // 仓库内的目录，空是整个仓库
 }
 
-// Label 是范围胶囊上的字：仓库名，或 仓库/目录。
-func (sc *SearchScope) Label() string {
+// Label 是范围胶囊上的字：仓库名，或 仓库/目录（repos 是工作区的仓库，只有一个时只写目录）。
+func (sc *SearchScope) Label(repos []*Repo) string {
 	if sc.Dir == "" {
 		return sc.Repo
 	}
-	return sc.Repo + "/" + sc.Dir
+	return repo.Path(repos, sc.Repo, sc.Dir)
 }
 
 // MaxSearches 是最近搜索最多记几条（state.json 的 "searchHistory"，所有窗口共用，最近的在前）。
@@ -732,7 +733,7 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 		text += i18n.Tf("（排除了 %d 处）", d)
 	}
 	if s.Scope != nil {
-		text += i18n.Tf(" · 范围 %s", s.Scope.Label())
+		text += i18n.Tf(" · 范围 %s", s.Scope.Label(sm.a.Ws.Repos))
 	}
 	if s.Res.IgnoredCut {
 		text += i18n.Tf(" · 被忽略的文件太多，每个仓库只搜了前 %d 个", git.MaxIgnoredFiles)

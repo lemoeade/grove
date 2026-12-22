@@ -60,22 +60,22 @@ func TestReplaceRow(t *testing.T) {
 	accessCheck(t, tt, "搜索并替换")
 
 	// 指针在一处上：替换这一处 / 排除
-	hoverOn(t, tt, "结果 demo/a.txt:1:1")
+	hoverOn(t, tt, "结果 a.txt:1:1")
 	mustClickRow(t, tt, "替换这一处")
 	wait("替换这一处写完", uitest.Replaced(a))
 	tt.Frame()
 	if got := testutil.ReadFile(t, filepath.Join(repo.Root, "a.txt")); got != "bar one\nfoo two\nfoo three\n" {
 		t.Fatalf("替换这一处：%q", got)
 	}
-	if tt.HasText("结果 demo/a.txt:1:1") || !tt.HasText("替换了 1 处，1 个文件") {
+	if tt.HasText("结果 a.txt:1:1") || !tt.HasText("替换了 1 处，1 个文件") {
 		t.Fatalf("换掉的那处还在，或没有提示；texts=%q", tt.Texts())
 	}
-	hoverOn(t, tt, "结果 demo/a.txt:2:1")
+	hoverOn(t, tt, "结果 a.txt:2:1")
 	mustClickRow(t, tt, "排除")
 	mustText(t, tt, "全部替换（2 处）")
 
 	// 键盘：点一处（开了预览标签、焦点在列表上），⌘↩ 换它，开着的标签跟着变；⌫ 排除
-	mustClickRow(t, tt, "结果 demo/a.txt:3:1")
+	mustClickRow(t, tt, "结果 a.txt:3:1")
 	d := a.Ed().CurrentDoc()
 	wait("读 a.txt", func() bool { return d != nil && uitest.Buf(d) != nil })
 	tt.Frame()
@@ -119,17 +119,17 @@ func TestReplaceRow(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyA)
 	tt.Type("bar")
 	searched("bar", 3)
-	hoverOn(t, tt, "结果 demo/a.txt:1:1")
+	hoverOn(t, tt, "结果 a.txt:1:1")
 	if _, ok := tt.Find("替换这一处"); ok {
 		t.Error("收起替换框了还有替换这一处")
 	}
 	mustClickRow(t, tt, "排除")
 	// 文件行：右键排除这个文件；⌫ 在列表上排除选中的
-	mustRightClickRow(t, tt, "结果文件 demo/docs/b.md", "排除这个文件")
-	if tt.HasText("结果文件 demo/docs/b.md") {
+	mustRightClickRow(t, tt, "结果文件 docs/b.md", "排除这个文件")
+	if tt.HasText("结果文件 docs/b.md") {
 		t.Error("排除的文件还在")
 	}
-	mustClickRow(t, tt, "结果 demo/a.txt:3:1")
+	mustClickRow(t, tt, "结果 a.txt:3:1")
 	tt.Key(0, wui.KeyBackspace)
 	tt.Frame()
 	if text, _ := a.Search().SearchSummary(); !strings.HasPrefix(text, "0 处，0 个文件（排除了 3 处）") {
@@ -209,7 +209,7 @@ func TestSearchMenuStale(t *testing.T) {
 	})
 	tt.Frame()
 
-	for _, row := range []string{"结果 demo/docs/b.md:1:3", "结果文件 demo/docs/b.md"} {
+	for _, row := range []string{"结果 docs/b.md:1:3", "结果文件 docs/b.md"} {
 		if err := rightClickRow(tt, row); err != nil {
 			t.Fatalf("右键 %q: %v；texts=%q", row, err, tt.Texts())
 		}
@@ -236,7 +236,7 @@ func TestSearchMenuStale(t *testing.T) {
 	}
 
 	// 下标还在、指到了别处：也关
-	if err := rightClickRow(tt, "结果 demo/docs/b.md:1:3"); err != nil {
+	if err := rightClickRow(tt, "结果 docs/b.md:1:3"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -265,11 +265,11 @@ func TestSearchInMenu(t *testing.T) {
 	mustRightClickRow(t, tt, "docs", "在此搜索")
 	wait("搜索", func() bool { return uitest.SearchDone(a) })
 	tt.Frame()
-	// 胶囊上的字：HasText 是包含，结果行的 Label 里也有 demo/docs，所以用 Find 整段比
-	if _, chip := tt.Find("demo/docs"); uitest.SidebarMode(a) != workspace.ModeSearch || uitest.SearchScope(a) == nil || !chip {
+	// 胶囊认它的 ×：结果的文件行也写着 docs
+	if _, chip := tt.Find("清除范围"); uitest.SidebarMode(a) != workspace.ModeSearch || uitest.SearchScope(a) == nil || !chip {
 		t.Fatalf("在此搜索：mode=%q scope=%+v", uitest.SidebarMode(a), uitest.SearchScope(a))
 	}
-	if !tt.HasText("结果文件 demo/docs/b.md") || tt.HasText("结果文件 demo/a.txt") {
+	if !tt.HasText("结果文件 docs/b.md") || tt.HasText("结果文件 a.txt") {
 		t.Fatalf("范围外的也搜了；texts=%q", tt.Texts())
 	}
 	accessCheck(t, tt, "范围胶囊")
@@ -278,14 +278,14 @@ func TestSearchInMenu(t *testing.T) {
 		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
 	})
 	tt.Frame()
-	if _, chip := tt.Find("demo/docs"); uitest.SearchScope(a) != nil || chip {
+	if _, chip := tt.Find("清除范围"); uitest.SearchScope(a) != nil || chip {
 		t.Fatal("× 没去掉范围")
 	}
 
 	// 结果文件行右键：只在这个目录里搜
-	mustRightClickRow(t, tt, "结果文件 demo/docs/b.md", "只在这个目录里搜")
+	mustRightClickRow(t, tt, "结果文件 docs/b.md", "只在这个目录里搜")
 	wait("搜索", func() bool { return uitest.SearchDone(a) })
-	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo/docs" || len(uitest.SearchResult(a).Matches) != 1 {
+	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label(uitest.Repos(a)) != "docs" || len(uitest.SearchResult(a).Matches) != 1 {
 		t.Fatalf("只在这个目录里搜：%+v %d", uitest.SearchScope(a), len(uitest.SearchResult(a).Matches))
 	}
 
@@ -296,7 +296,7 @@ func TestSearchInMenu(t *testing.T) {
 	wait("搜索", func() bool {
 		return uitest.SearchDone(a) && len(uitest.SearchResult(a).Matches) == 4
 	})
-	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label() != "demo" {
+	if uitest.SearchScope(a) == nil || uitest.SearchScope(a).Label(uitest.Repos(a)) != "demo" {
 		t.Fatalf("仓库行在此搜索：%+v", uitest.SearchScope(a))
 	}
 }

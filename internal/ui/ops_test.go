@@ -255,7 +255,7 @@ func TestGitOps(t *testing.T) {
 	// 区域：⌘J 关底栏，右栏的 × 关右栏，标题栏按钮再开；设置写进 state.json，重开生效
 	tt.Key(wui.Cmd, wui.KeyJ)
 	tt.Frame()
-	if uitest.BottomBar(a) || tt.HasText("终端 · demo") {
+	if _, tab := tt.Find("终端"); uitest.BottomBar(a) || tab {
 		t.Error("⌘J 没关掉底栏")
 	}
 	mustClickRow(t, tt, app.Tip("关闭右栏", "view.right"))

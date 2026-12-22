@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -194,7 +195,7 @@ func (p *startView) rows(items *wui.Memo[[]startItem]) {
 	t := theme()
 	wui.For(items, func(it startItem) startItem { return it }, func(it startItem) {
 		b := wui.ButtonBase().FocusBind(p.focus, it)
-		b.Label(read(func() string { return startLabel(it) })).OnClick(func() { p.open(it) })
+		b.Label(read(func() string { return p.label(it) })).OnClick(func() { p.open(it) })
 		b.Style(s.Height(28), s.Padding(0, 8), s.Gap(8), s.Radius(ctlRadius), s.Align(s.Center), s.Cursor(s.CursorPointer), s.Dynamic(func() s.Attr {
 			if b.Focused() {
 				return s.Background(toolFill(t, 0.1))
@@ -205,15 +206,15 @@ func (p *startView) rows(items *wui.Memo[[]startItem]) {
 	})
 }
 
-// startLabel 是一行在辅助功能和测试里的名字。
-func startLabel(it startItem) string {
+// label 是一行在辅助功能和测试里的名字。
+func (p *startView) label(it startItem) string {
 	switch it.kind {
 	case startMore:
 		return i18n.Tn("还有 %d 个…", len(it.r.Status.Changes)-startChangesMax)
 	case startCommand:
 		return i18n.T(app.Find(it.rel).Title)
 	}
-	return it.r.Name + "/" + it.rel
+	return repo.Path(p.wsp.Repos, it.r.Name, it.rel)
 }
 
 // startChangeOf 是有改动的文件那一行现在的改动；列表刚换掉时可能已经没有了。
@@ -253,14 +254,14 @@ func (p *startView) row(it startItem) {
 		remake(func() byte { ch, _ := startChangeOf(it); return ch.Code }, func(code byte) { codeLetter(code, nil) })
 	case startMore:
 		p.indent()
-		wui.Text(read(func() string { return startLabel(it) })).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
+		wui.Text(read(func() string { return p.label(it) })).Style(s.FontSize(noteFont), s.TextColor(t.TextMuted))
 	case startFileRow:
 		startFile(p.set, it.rel)
 		wui.Text(it.r.Name).Style(small, s.NoShrink(true))
 	case startCommand:
 		i := slices.IndexFunc(startCommands, func(c startCmd) bool { return c.id == it.rel })
 		wui.Icon(startCommands[i].ic).Style(s.FontSize(iconRow), s.TextColor(t.TextMuted), s.NoShrink(true))
-		wui.Text(startLabel(it)).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
+		wui.Text(p.label(it)).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
 		wui.Spacer()
 		wui.Text(read(func() string { return app.KeyText(it.rel) })).Style(small)
 	}

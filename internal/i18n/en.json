@@ -1969,9 +1969,7 @@
   "线形": "Outline",
   "终端": "Terminal",
   "终端 %d": "Terminal %d",
-  "终端 %d · %s": "Terminal %d · %s",
   "终端 · %s": "Terminal · %s",
-  "终端 · %s · %s": "Terminal · %s · %s",
   "终端位置": "Terminal position",
   "终端操作：查找、分屏、重新启动": "Terminal actions: find, split, restart",
   "终端后台进程在不在跑、几个会话；停止…": "Whether the terminal background process is running and how many sessions it has; Stop…",
@@ -1991,8 +1989,6 @@
   "终端里没有输出": "The terminal has no output",
   "结束并切换": "End and Switch",
   "结构体": "Struct",
-  "结果 %s/%s:%s:%s": "Result %s/%s:%s:%s",
-  "结果文件 %s/%s": "Result file %s/%s",
   "给 %s 再检出一份，在另一个目录里同时改另一个分支": "Check out %s again in another folder, to work on a different branch at the same time",
   "给 %s 加一个远程，加好后接着抓取它。": "Adds a remote to %s and fetches it right after.",
   "统一 diff": "Unified Diff",
@@ -2739,5 +2735,7 @@
   "打开提交框，自己写这次提交的信息": "Open the commit box to write this commit's message yourself",
   "在编辑器里打开 %s，光标放到第一处冲突": "Open %s in the editor with the caret on the first conflict",
   "保存 %s 并 git add": "Save %s and git add it",
-  "放不下两栏，先排成统一；点了换成并排": "Too narrow for two columns, so shown unified; click for side by side"
+  "放不下两栏，先排成统一；点了换成并排": "Too narrow for two columns, so shown unified; click for side by side",
+  "结果 %s:%s:%s": "Result %s:%s:%s",
+  "结果文件 %s": "Result file %s"
 }

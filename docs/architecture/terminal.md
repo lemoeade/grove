@@ -73,7 +73,7 @@ Whether a program is running in a terminal (whether to ask before closing a tab 
 - The settings include "Use ⌥ as Meta key", "Copy on select", "Cursor blink", and colors (follow appearance, light / dark, or a
   Ghostty theme name).
 - Terminal profiles (`TermProfiles`, at most `workspace.MaxTermProfiles` 10) are a shell plus arguments (each at most 4096
-  bytes, so `sh -c` with a script fits); when the first pane uses a profile, the tab is named after it (`TermLabel(r, t)`).
+  bytes, so `sh -c` with a script fits); when the first pane uses a profile, the tab is named after it (`TermMod.Label`).
   `Settings.Profiles` lists the usable ones; rows that aren't usable yet stay in the table (see [state.md](state.md)).
 
 ### ⌘-click

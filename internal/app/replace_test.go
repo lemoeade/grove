@@ -437,7 +437,7 @@ func TestSearchScope(t *testing.T) {
 	r := a.RepoFor(one.Root)
 	s.Query.Text = "foo"
 	a.Search().SearchIn(r, "sub")
-	if a.W.Lay.SidebarMode != "search" || !a.Win().WantsFocus(FocusSearch) || s.Scope == nil || s.Scope.Label() != "one/sub" {
+	if a.W.Lay.SidebarMode != "search" || !a.Win().WantsFocus(FocusSearch) || s.Scope == nil || s.Scope.Label(a.Ws.Repos) != "one/sub" {
 		t.Fatalf("在此搜索：mode=%q scope=%+v", a.W.Lay.SidebarMode, s.Scope)
 	}
 	wait("搜索", func() bool { return s.Done && !s.Running })
@@ -450,7 +450,7 @@ func TestSearchScope(t *testing.T) {
 
 	a.Search().SearchIn(r, "")
 	wait("搜索", func() bool { return s.Done && !s.Running })
-	if s.Scope.Label() != "one" || strings.Contains(rowsOf(s), "t.txt×") || !strings.Contains(rowsOf(s), "subway.txt") {
+	if s.Scope.Label(a.Ws.Repos) != "one" || strings.Contains(rowsOf(s), "t.txt×") || !strings.Contains(rowsOf(s), "subway.txt") {
 		t.Fatalf("整个仓库：%q", rowsOf(s))
 	}
 

@@ -45,7 +45,7 @@ func TestWorkbenchView(t *testing.T) {
 			t.Errorf("仓库 %s 的分支 %s 没显示", uitest.RepoName(r), uitest.Status(r).Branch)
 		}
 	}
-	mustText(t, tt, "终端 · "+uitest.RepoName(a.Ws.Current()))
+	mustText(t, tt, a.Term().Label(a.Ws.Current(), uitest.TermTabs(a.Ws.Current())[0]))
 
 	// 找一个有未暂存改动的仓库，在文件树里点它
 	var repo *app.Repo
@@ -62,7 +62,7 @@ func TestWorkbenchView(t *testing.T) {
 	if a.Ws.Current() != repo {
 		t.Fatalf("点了 %s，当前仓库却是 %s", uitest.RepoName(repo), uitest.RepoName(a.Ws.Current()))
 	}
-	mustText(t, tt, "终端 · "+uitest.RepoName(repo))
+	mustText(t, tt, a.Term().Label(repo, uitest.TermTabs(repo)[0]))
 
 	// Git 栏里点第一项未暂存的变更 → 预览 Diff 标签
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyG)

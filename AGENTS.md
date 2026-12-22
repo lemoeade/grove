@@ -220,8 +220,9 @@ says what differs and `report` in `app/ending.go` does the rest (see
 **One definition.** A rule several packages need is written once, in the lowest package that can hold it, and a
 `TestOneDefinition` there (`testutil.OneDefinition`) scans the source and fails when another package writes its own: line
 breaks and the BOM (`internal/textenc`), the default shell and signalling a process group (`internal/shellrun`), running
-`git`, reading conflicts and finding the `.git` directory (`internal/git`). When you find a rule written twice, unify it and
-add a line to that test, so the second copy can't come back.
+`git`, reading conflicts and finding the `.git` directory (`internal/git`), and writing where a file is, with the
+repository's name only when there are several (`repo.Path`, `repo.Dir`). When you find a rule written twice, unify it and add
+a line to that test, so the second copy can't come back.
 
 **Two ways to one state.** State that is updated in steps but could also be computed afresh (the incremental file tree), or
 that has to survive a round trip (the session), gets a test that takes random steps and compares the two, see "Random

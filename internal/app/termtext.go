@@ -35,7 +35,7 @@ func (tm TermMod) OpenPaneText(r *Repo, tab *TermTab, p *TermPane) {
 		tm.a.SayNot(i18n.T("这个终端还没启动"))
 		return
 	}
-	d := docs.NewTermText(r.Root, p.ID, termTextTitle(r, tab))
+	d := docs.NewTermText(r.Root, p.ID, tm.textTitle(r, tab))
 	if old := tm.a.Ed().reuse(d.Key(), true); old != nil {
 		d = old
 	} else {
@@ -45,15 +45,19 @@ func (tm TermMod) OpenPaneText(r *Repo, tab *TermTab, p *TermPane) {
 	tm.a.Win().RequestFocus(FocusEditor)
 }
 
-// termTextTitle 是终端输出标签的名字：终端 · 仓库；第 2 个起的终端标签带上它的号，改过名的带上名字。
-func termTextTitle(r *Repo, tab *TermTab) string {
-	switch {
-	case tab.Name != "":
-		return i18n.Tf("终端 · %s · %s", r.Name, tab.Name)
-	case tab.Num <= 1:
-		return i18n.Tf("终端 · %s", r.Name)
+// textTitle 是终端输出标签的名字：终端 · 仓库；第 2 个起的终端标签带上它的号，改过名的带上名字。只有一个仓库时不写仓库。
+func (tm TermMod) textTitle(r *Repo, tab *TermTab) string {
+	s := i18n.T("终端")
+	if tab.Name == "" && tab.Num > 1 {
+		s = i18n.Tf("终端 %d", tab.Num)
 	}
-	return i18n.Tf("终端 %d · %s", tab.Num, r.Name)
+	if tm.a.Ws.OneRepo() == nil {
+		s += " · " + r.Name
+	}
+	if tab.Name != "" {
+		s += " · " + tab.Name
+	}
+	return s
 }
 
 // termTextPane 是终端输出标签取自的那一格；关掉了为 nil。

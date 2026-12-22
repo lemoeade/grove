@@ -34,7 +34,7 @@ const (
 func (pa PaletteMod) mixItems(q string) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
 	top, total, loading := pa.bestFiles(pat)
-	files := fileRows(pat, top, docs.Jump{}, false)
+	files := pa.fileRows(pat, top, docs.Jump{}, false)
 	extra := append(pa.repoItems(q), pa.mixCommands(q)...)
 	note := filesNote(total, loading)
 	if len(extra) == 0 {

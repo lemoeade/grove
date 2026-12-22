@@ -502,7 +502,7 @@ func (s *SearchState) splice(fresh map[fileKey][]search.Match) {
 // reportReplace 说换了多少（提示），记进输出栏（每个仓库一条），刷新写过盘的仓库的 Git 状态；有出错的弹出来。
 func (sm SearchMod) reportReplace(results []replaced, what replaceWhat) {
 	var done, files, stale, dirty, readonly int
-	var logs fileLogs
+	logs := fileLogs{all: sm.a.Ws.Repos}
 	var encs []string // 因为编码只读的文件各是哪种（去重，按出现的顺序）
 	encRO := 0
 	for _, r := range results {

@@ -172,8 +172,8 @@ The ⌘P palette (`app/palette.go`) picks a mode by prefix:
 | `!` | Tasks |
 | `:line` | Go to line |
 
-Without a prefix (`mixItems`), files are matched as they always were (`fuzzy.Pattern` on `repository/path`). Commands
-and repositories go through the stricter `fuzzy.Words`: every word typed has to be found, in any order, in pieces that
+Without a prefix (`mixItems`), files are matched as they always were (`fuzzy.Pattern` on `repository/path`, or on the path
+alone with a single repository). Commands and repositories go through the stricter `fuzzy.Words`: every word typed has to be found, in any order, in pieces that
 each start a word, so letters that merely occur somewhere in a name don't drag commands into a file search. Both
 languages' names count, and so does the menu group (`git push`); a query with a slash or of one letter finds no
 commands, and `name:line` finds files only. The list is up to 7 files that match in whole pieces (`fuzzy.Tight`), up to

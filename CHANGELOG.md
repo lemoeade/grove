@@ -56,6 +56,8 @@ What changed in each version, newest first.
     in the title bar only.
   - The path in the title bar starts at the first folder when the repository and the workspace have the same name, and the
     history panel's header no longer offers "All Repositories".
+  - Search results, Quick Open, Problems, definitions and symbols show a file's folder without the repository in front, and
+    terminal tabs, tasks and the refactor preview leave its name out too.
 - Pull and Push show up only when there is something to pull or push, with the number of commits next to the icon, in the
   title bar and in the Git panel. "Pull All" follows the same rule. The commands stay in the Git menu.
 - A merge or rebase that stopped has one button to press: it opens the first conflict, goes to the next one, marks the file as

@@ -130,7 +130,7 @@ func (sm SearchMod) undoReplace(u *replaceUndo) {
 		return
 	}
 	s.lastReplace = nil
-	var logs fileLogs
+	logs := fileLogs{all: sm.a.Ws.Repos}
 	var restored, changed int
 	fresh, moved := map[fileKey][]search.Match{}, map[fileKey][]matchKey{}
 	wants := s.wants()

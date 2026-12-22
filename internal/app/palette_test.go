@@ -365,7 +365,7 @@ func TestPaletteFileSymbols(t *testing.T) {
 
 	p.Text = "svc@start"
 	a.Palette().UpdatePalette()
-	if p.Note != "正在读大纲…" || len(p.Items) != 1 || p.Items[0].Kind != ItemFile || p.Items[0].Text != "one/svc.go" {
+	if p.Note != "正在读大纲…" || len(p.Items) != 1 || p.Items[0].Kind != ItemFile || p.Items[0].Text != "svc.go" {
 		t.Fatalf("没开的文件先读大纲：%v %q", itemTexts(p.Items), p.Note)
 	}
 	wait("读大纲", func() bool { a.Palette().UpdatePalette(); return p.Note == "" })
@@ -377,7 +377,7 @@ func TestPaletteFileSymbols(t *testing.T) {
 	}
 	p.Text = "svc@"
 	a.Palette().UpdatePalette()
-	if got := itemTexts(p.Items); len(got) != 4 || got[0] != "one/svc.go" || !strings.HasSuffix(got[3], "NewServer") || p.Note != "" {
+	if got := itemTexts(p.Items); len(got) != 4 || got[0] != "svc.go" || !strings.HasSuffix(got[3], "NewServer") || p.Note != "" {
 		t.Fatalf("svc@（缓存里的，按文件里的顺序）：%v %q", got, p.Note)
 	}
 	p.Text = "svc@start"
@@ -414,7 +414,7 @@ func TestPaletteFileSymbols(t *testing.T) {
 	// 第一名没有大纲：整段当文件名
 	p.Text = "logo@2x"
 	a.Palette().UpdatePalette()
-	if got := itemTexts(p.Items); len(got) != 1 || got[0] != "one/logo@2x.png" || p.Items[0].Kind != ItemFile {
+	if got := itemTexts(p.Items); len(got) != 1 || got[0] != "logo@2x.png" || p.Items[0].Kind != ItemFile {
 		t.Fatalf("logo@2x：%v %q", got, p.Note)
 	}
 	p.Text = "empty@x"

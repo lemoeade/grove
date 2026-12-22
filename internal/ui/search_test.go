@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,10 +45,10 @@ func TestSearchPage(t *testing.T) {
 	mustText(t, tt, "在所有仓库里搜文字")
 	tt.Type("改过")
 	expect("1 处，1 个文件")
-	mustText(t, tt, "结果文件 demo/a.txt")
+	mustText(t, tt, "结果文件 a.txt")
 
 	// 点那一处："第 20 行（改过）"里"改"在第 13 个字节
-	mustClickRow(t, tt, "结果 demo/a.txt:20:14")
+	mustClickRow(t, tt, "结果 a.txt:20:14")
 	d := a.Ed().CurrentDoc()
 	if d == nil || uitest.Rel(d) != "a.txt" || uitest.Pinned(d) {
 		t.Fatalf("没在预览标签里打开 a.txt：%+v", d)
@@ -57,7 +58,7 @@ func TestSearchPage(t *testing.T) {
 	if p, _ := d.Cursor(); p.Line != 19 || uitest.Selected(d) != "改过" {
 		t.Fatalf("光标 %+v 选中 %q", p, uitest.Selected(d))
 	}
-	if !tt.Focused("结果 demo/a.txt:20:14") {
+	if !tt.Focused("结果 a.txt:20:14") {
 		t.Errorf("点结果后焦点应留在结果列表")
 	}
 	tt.Key(0, wui.KeyEnter)
@@ -68,7 +69,7 @@ func TestSearchPage(t *testing.T) {
 	// ← 收起文件，→ 展开
 	tt.Key(0, wui.KeyLeft)
 	tt.Frame()
-	if len(uitest.SearchRows(a)) != 1 || uitest.SearchRowOpen(uitest.SearchRows(a)[0]) || tt.HasText("结果 demo/a.txt:20:14") {
+	if len(uitest.SearchRows(a)) != 1 || uitest.SearchRowOpen(uitest.SearchRows(a)[0]) || tt.HasText("结果 a.txt:20:14") {
 		t.Fatalf("← 没收起：%+v", uitest.SearchRows(a))
 	}
 	tt.Key(0, wui.KeyRight)
@@ -80,23 +81,23 @@ func TestSearchPage(t *testing.T) {
 	if uitest.SearchSel(a) != 0 {
 		t.Fatalf("← → 以后 sel=%d", uitest.SearchSel(a))
 	}
-	mustClickRow(t, tt, "结果文件 demo/a.txt")
+	mustClickRow(t, tt, "结果文件 a.txt")
 	tt.Frame()
 	if len(uitest.SearchRows(a)) != 1 {
 		t.Fatalf("单击选着的文件行没收起：%+v", uitest.SearchRows(a))
 	}
-	mustClickRow(t, tt, "结果文件 demo/a.txt")
+	mustClickRow(t, tt, "结果文件 a.txt")
 	tt.Frame()
 	if len(uitest.SearchRows(a)) != 2 {
 		t.Fatalf("再单击没展开：%+v", uitest.SearchRows(a))
 	}
-	mustClickRow(t, tt, "结果 demo/a.txt:20:14")
+	mustClickRow(t, tt, "结果 a.txt:20:14")
 	a.Ed().OpenFile(r, "README.md", true)
 	tt.Frame()
 	if c := a.Ed().CurrentDoc(); c == nil || uitest.Rel(c) != "README.md" {
 		t.Fatalf("没换到 README.md：%+v", c)
 	}
-	mustClickRow(t, tt, "结果 demo/a.txt:20:14")
+	mustClickRow(t, tt, "结果 a.txt:20:14")
 	tt.Frame()
 	if c := a.Ed().CurrentDoc(); c != d {
 		t.Fatalf("单击选着的那一处没开回 a.txt：%+v", c)
@@ -129,7 +130,7 @@ func TestSearchPage(t *testing.T) {
 	mustClick(t, tt, "包含的文件")
 	tt.Type("*.md")
 	expect("1 处，1 个文件")
-	mustText(t, tt, "结果文件 demo/README.md")
+	mustText(t, tt, "结果文件 README.md")
 	mustClick(t, tt, "包含 / 排除的文件") // 收起就不再筛
 	expect("41 处，2 个文件")
 
@@ -137,7 +138,7 @@ func TestSearchPage(t *testing.T) {
 	mustClick(t, tt, "搜索文字")
 	tt.Key(0, wui.KeyDown)
 	tt.Frame()
-	if uitest.SearchSel(a) != 1 || !tt.Focused("结果 demo/README.md:3:1") {
+	if uitest.SearchSel(a) != 1 || !tt.Focused("结果 README.md:3:1") {
 		t.Fatalf("↓ 后 sel=%d", uitest.SearchSel(a))
 	}
 	if c := a.Ed().CurrentDoc(); c == nil || uitest.Rel(c) != "README.md" {
@@ -188,10 +189,10 @@ func TestSearchAlsoIgnoredBig(t *testing.T) {
 	mustClick(t, tt, "包含 / 排除的文件")
 	mustClick(t, tt, "也搜被忽略的文件（.gitignore）")
 	expect("2 处，2 个文件")
-	mustText(t, tt, "结果文件 demo/out/x.log")
+	mustText(t, tt, "结果文件 out/x.log")
 	mustClick(t, tt, "也搜 2 MB 以上的大文件")
 	expect("3 处，3 个文件")
-	mustText(t, tt, "结果文件 demo/big.txt")
+	mustText(t, tt, "结果文件 big.txt")
 	mustClick(t, tt, "搜索文字")
 	tt.Key(0, wui.KeyEnter) // 记进最近搜索，连两个"也搜"
 	expect("3 处，3 个文件")
@@ -251,12 +252,12 @@ func TestSearchMultiLine(t *testing.T) {
 	})
 	tt.Frame()
 	mustText(t, tt, "2 处，2 个文件")
-	if !tt.HasText("foo⏎bar") || tt.HasText("结果文件 demo/c.txt") {
+	if !tt.HasText("foo⏎bar") || tt.HasText("结果文件 c.txt") {
 		t.Fatalf("预览没有 ⏎，或者搜到了一行里的；texts=%q", tt.Texts())
 	}
 
 	// 打开 CRLF 的那处：选中整个匹配（缓冲区里没有 \r）
-	mustClickRow(t, tt, "结果 demo/b.txt:1:1")
+	mustClickRow(t, tt, "结果 b.txt:1:1")
 	d := a.Ed().CurrentDoc()
 	wait("读 b.txt", func() bool { return d != nil && uitest.Buf(d) != nil && uitest.Selected(d) != "" })
 	if got := uitest.Selected(d); got != "foo\nbar" {
@@ -376,14 +377,14 @@ func TestSearchKeyOverHoveredFile(t *testing.T) {
 	})
 	tt.Frame()
 	rows := uitest.SearchRows(a)
-	if len(rows) != 43 || !tt.HasText("结果文件 demo/README.md") || !tt.HasText("结果文件 demo/a.txt") {
+	if len(rows) != 43 || !tt.HasText("结果文件 README.md") || !tt.HasText("结果文件 a.txt") {
 		t.Fatalf("结果行：%d", len(rows))
 	}
-	mustClickRow(t, tt, "结果 demo/README.md:3:1") // 列表拿到键盘，选中第 1 行
-	if uitest.SearchSel(a) != 1 || !tt.Focused("结果 demo/README.md:3:1") {
+	mustClickRow(t, tt, "结果 README.md:3:1") // 列表拿到键盘，选中第 1 行
+	if uitest.SearchSel(a) != 1 || !tt.Focused("结果 README.md:3:1") {
 		t.Fatalf("点那一处后 sel=%d", uitest.SearchSel(a))
 	}
-	x, y, err := rowCenter(tt, "结果文件 demo/a.txt")
+	x, y, err := rowCenter(tt, "结果文件 a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,7 +399,7 @@ func TestSearchKeyOverHoveredFile(t *testing.T) {
 		t.Fatalf("键盘移到指针下的文件行把它收起了：%d 行", len(rows))
 	}
 
-	mustClickRow(t, tt, "结果文件 demo/README.md") // 单击没选着的文件行：收起
+	mustClickRow(t, tt, "结果文件 README.md") // 单击没选着的文件行：收起
 	tt.Frame()
 	if rows := uitest.SearchRows(a); len(rows) != 42 || uitest.SearchRowOpen(rows[0]) {
 		t.Fatalf("单击没选着的文件行没收起：%d 行", len(rows))
@@ -422,5 +423,26 @@ func TestHitBefore(t *testing.T) {
 		if got := hitBefore(c.before, c.hit, c.after, c.room, width); got != c.want {
 			t.Errorf("hitBefore(%q, %q, 宽 %v) = %q，要 %q", c.before, c.hit, c.room, got, c.want)
 		}
+	}
+}
+
+// 结果的文件行写着文件在哪：几个仓库时是"仓库 · 目录"，只有一个仓库时只有目录。
+func TestSearchPlace(t *testing.T) {
+	alpha, _, _, three := testutil.ThreeRepos(t)
+	alpha.Write("docs/deep/a.txt", "needle\n")
+	for _, c := range []struct{ ws, place, label string }{
+		{three, "alpha · docs/deep", "结果文件 alpha/docs/deep/a.txt"},
+		{testutil.Workspace(t, alpha.Root), "docs/deep", "结果文件 docs/deep/a.txt"},
+	} {
+		a, tt, wait := newUI(t, c.ws, "")
+		a.Ed().ShowSidebar(workspace.ModeSearch)
+		uitest.SetSearchText(a, "needle")
+		a.Search().SearchNow()
+		wait("搜索", func() bool { return uitest.SearchDone(a) })
+		tt.Frame()
+		if !slices.Contains(tt.Texts(), c.place) {
+			t.Errorf("%d 个仓库：文件行没写 %q；texts=%q", len(uitest.Repos(a)), c.place, tt.Texts())
+		}
+		mustText(t, tt, c.label)
 	}
 }

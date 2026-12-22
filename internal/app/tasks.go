@@ -35,8 +35,12 @@ func (tm TermMod) taskItems(q string) ([]PaletteItem, string) {
 	for _, r := range tm.a.Ws.Repos {
 		for _, t := range r.Tasks {
 			total++
-			text := r.Name + " · " + t.Cmd
-			sc, hits, ok := pat.Match(text, len(r.Name)+len(" · "))
+			text, name := t.Cmd, 0
+			if tm.a.Ws.OneRepo() == nil {
+				name = len(r.Name) + len(" · ")
+				text = r.Name + " · " + t.Cmd
+			}
+			sc, hits, ok := pat.Match(text, name)
 			if !ok {
 				continue
 			}
@@ -44,7 +48,7 @@ func (tm TermMod) taskItems(q string) ([]PaletteItem, string) {
 			if k >= 0 {
 				sc += recentBonus * (len(hist) - k) / len(hist)
 			}
-			hs = append(hs, hit{PaletteItem{Kind: ItemTask, Text: text, Name: len(r.Name) + len(" · "), Hits: hits, Detail: t.Source,
+			hs = append(hs, hit{PaletteItem{Kind: ItemTask, Text: text, Name: name, Hits: hits, Detail: t.Source,
 				Recent: k >= 0, repo: r, task: t}, sc, k})
 		}
 	}

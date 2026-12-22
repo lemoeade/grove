@@ -190,10 +190,10 @@ func (lm Mod) planEdit(we lsp.WorkspaceEdit) ([]*refactorFile, error) {
 	return out, nil
 }
 
-// shownPath 是提示里写的路径：仓库里的写 仓库/路径，别的写 ~ 开头的绝对路径。
+// shownPath 是提示里写的路径：仓库里的写 仓库/路径（repo.Path），别的写 ~ 开头的绝对路径。
 func (lm Mod) shownPath(abs string) string {
 	if r, rel := lm.h.RepoOfPath(filepath.Clean(abs)); r != nil {
-		return r.Name + "/" + rel
+		return repo.Path(lm.h.Repos(), r.Name, rel)
 	}
 	return files.Tilde(abs)
 }
@@ -492,6 +492,7 @@ type RefactorGroup struct {
 	R      *repo.Repo
 	Files  []RefactorFile
 	N      int  // 这个仓库里一共几处
+	Head   bool // 列表里有它的标题行；工作区只有一个仓库时没有，也就收不起来
 	Folded bool // 在列表里收起了
 }
 
@@ -503,9 +504,10 @@ func (lm Mod) RefactorGroups(d *docs.Doc) []RefactorGroup {
 	}
 	var out []RefactorGroup
 	var last *repo.Repo
+	head := len(lm.h.Repos()) > 1
 	for i, f := range p.files {
 		if len(out) == 0 || last != f.repo {
-			out = append(out, RefactorGroup{Repo: f.repo.Name, R: f.repo, Folded: p.fold[f.repo]})
+			out = append(out, RefactorGroup{Repo: f.repo.Name, R: f.repo, Head: head, Folded: head && p.fold[f.repo]})
 			last = f.repo
 		}
 		g := &out[len(out)-1]
@@ -521,7 +523,7 @@ type RefactorRow struct {
 	G, F int
 }
 
-// RefactorRows 是预览 d 左边列表的行（收起的仓库只有标题），顺带按选中的文件定列表的选中行（RefactorSel）。
+// RefactorRows 是预览 d 左边列表的行（收起的仓库只有标题，只有一个仓库时只有文件），顺带按选中的文件定列表的选中行（RefactorSel）。
 func (lm Mod) RefactorRows(d *docs.Doc) ([]RefactorGroup, []RefactorRow) {
 	p := lm.planOf(d)
 	gs := lm.RefactorGroups(d)
@@ -531,7 +533,9 @@ func (lm Mod) RefactorRows(d *docs.Doc) ([]RefactorGroup, []RefactorRow) {
 	var rows []RefactorRow
 	p.row = -1
 	for g, gr := range gs {
-		rows = append(rows, RefactorRow{Head: true, G: g, F: -1})
+		if gr.Head {
+			rows = append(rows, RefactorRow{Head: true, G: g, F: -1})
+		}
 		if gr.Folded {
 			continue
 		}
@@ -585,7 +589,7 @@ func (lm Mod) RefactorTitle(d *docs.Doc) string {
 	return ""
 }
 
-// RefactorSummary 是预览顶栏的计数：N 处改动 · M 个文件 · K 个仓库。
+// RefactorSummary 是预览顶栏的计数：N 处改动 · M 个文件 · K 个仓库（工作区只有一个仓库时不写）。
 func (lm Mod) RefactorSummary(d *docs.Doc) string {
 	p := lm.planOf(d)
 	if p == nil {
@@ -596,7 +600,11 @@ func (lm Mod) RefactorSummary(d *docs.Doc) string {
 		n += f.n
 		repos[f.repo] = true
 	}
-	return i18n.Tn("%d 处改动", n) + " · " + i18n.Tn("%d 个文件", len(p.files)) + " · " + i18n.Tn("%d 个仓库", len(repos))
+	text := i18n.Tn("%d 处改动", n) + " · " + i18n.Tn("%d 个文件", len(p.files))
+	if len(lm.h.Repos()) > 1 {
+		text += " · " + i18n.Tn("%d 个仓库", len(repos))
+	}
+	return text
 }
 
 // RefactorEffect 是预览顶栏的第二行：按“应用”会怎样——开着的几个文件改在编辑器里（不保存），没开着的几个写盘。
@@ -749,7 +757,9 @@ func (lm Mod) writeRefactored(f *refactorFile) (*Rewritten, error) {
 // 权限没变，期间没在哪个窗口里开着改了。
 func (lm Mod) recheck(p *refactorPlan) error {
 	for _, f := range p.files {
-		fail := func(msg string) error { return fmt.Errorf("%s/%s%s%s", f.repo.Name, f.rel, i18n.Colon(), msg) }
+		fail := func(msg string) error {
+			return fmt.Errorf("%s%s%s", repo.Path(lm.h.Repos(), f.repo.Name, f.rel), i18n.Colon(), msg)
+		}
 		if lm.h.RepoFor(f.root) != f.repo {
 			return fail(i18n.T("仓库已经不在列表里了"))
 		}

@@ -817,23 +817,14 @@ func (m Mod) ProblemDir(q Problem) string {
 	if r == nil || q.Root == "" {
 		return files.Tilde(filepath.Dir(q.Abs()))
 	}
-	dir := path.Dir(q.Rel)
-	switch {
-	case dir == "." && len(m.h.Repos()) == 1:
-		return ""
-	case dir == ".":
-		return r.Name
-	case len(m.h.Repos()) == 1:
-		return dir
-	}
-	return r.Name + " · " + dir
+	return repo.Dir(m.h.Repos(), r.Name, q.Rel)
 }
 
-// ProblemPlace 是问题在哪：“仓库 · 路径:行:列”（仓库外的是 ~/… 路径:行:列）。
+// ProblemPlace 是问题在哪：“仓库/路径:行:列”（只有一个仓库时不写仓库，仓库外的是 ~/… 路径:行:列）。
 func (m Mod) ProblemPlace(q Problem) string {
 	at := q.At()
 	if r := m.h.RepoFor(q.Root); r != nil && q.Root != "" {
-		return r.Name + " · " + q.Rel + ":" + at
+		return repo.Path(m.h.Repos(), r.Name, q.Rel) + ":" + at
 	}
 	return files.Tilde(q.Abs()) + ":" + at
 }

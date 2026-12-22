@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -65,7 +66,7 @@ func (lm Mod) HoverAt(d *docs.Doc, off int) *Hover {
 	}
 	s := sites[0]
 	h := &Hover{Start: from, End: from + len(word), More: len(sites) - 1, site: s,
-		Loc: s.r.Name + "/" + s.rel + ":" + strconv.Itoa(s.line+1)}
+		Loc: repo.Path(lm.h.Repos(), s.r.Name, s.rel) + ":" + strconv.Itoa(s.line+1)}
 	if lines, at := lm.siteLines(s); lines != nil {
 		h.Code, h.Doc = declText(lines, at, path.Ext(s.rel))
 	}

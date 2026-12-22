@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +12,7 @@ import (
 	"github.com/lemoeade/grove/internal/core"
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/search"
 )
 
@@ -166,16 +168,16 @@ func (sm SearchMod) fillSearchDoc(d *docs.Doc) {
 	}
 	d.Gen.Cancel()
 	gen, res, q, dismissed, n := d.Gen.Count(), src.res, src.q, src.dismissed, d.Search.Lines
-	scope := ""
+	scope, repos := "", slices.Clone(sm.a.Ws.Repos)
 	if src.scope != nil {
-		scope = src.scope.Label()
+		scope = src.scope.Label(repos)
 	}
 	type docText struct {
 		text string
 		hits []docs.SearchHit
 	}
 	core.Go(wsScope(sm.a), func(context.Context) (docText, error) {
-		text, hits := SearchEditorText(res, q, scope, dismissed, n, diskLines(q))
+		text, hits := SearchEditorText(res, q, repos, scope, dismissed, n, diskLines(q))
 		return docText{text, hits}, nil
 	}, func(t docText, err error) {
 		if err == nil && d.Gen.Is(gen) { // 换工作区时 d.Gen 也作废了，err 只是提前认出来
@@ -269,8 +271,8 @@ func (sm SearchMod) OpenSearchHit(d *docs.Doc, offset int) {
 //	  42: 又一处
 //
 // 重叠、挨着的上下文合并；跨行的匹配只标它开始的那一行（到行尾）；行号的宽度每个文件按它最大的那个。
-func SearchEditorText(res search.Result, q search.Query, scope string, dismissed, ctx int, lines func(root, rel string) []string) (string, []docs.SearchHit) {
-	w := &searchWriter{hits: make([]docs.SearchHit, 0, min(len(res.Matches)*2+8, 16384))}
+func SearchEditorText(res search.Result, q search.Query, repos []*Repo, scope string, dismissed, ctx int, lines func(root, rel string) []string) (string, []docs.SearchHit) {
+	w := &searchWriter{repos: repos, hits: make([]docs.SearchHit, 0, min(len(res.Matches)*2+8, 16384))}
 	w.line(searchHeader(res, q, scope, dismissed), docs.SearchHit{})
 	ms := res.Matches
 	for i := 0; i < len(ms); {
@@ -345,8 +347,9 @@ func searchHeader(res search.Result, q search.Query, scope string, dismissed int
 
 // searchWriter 一行一行往 Builder 里写搜索编辑器的文字，顺手记每行的命中位置。
 type searchWriter struct {
-	b    strings.Builder
-	hits []docs.SearchHit
+	repos []*Repo // 工作区的仓库，写路径用（repo.Path）
+	b     strings.Builder
+	hits  []docs.SearchHit
 }
 
 func (w *searchWriter) nextLine() {
@@ -365,9 +368,7 @@ func (w *searchWriter) line(s string, h docs.SearchHit) {
 func (w *searchWriter) file(ms []search.Match, ls []string, ctx int) {
 	m0 := ms[0]
 	w.nextLine()
-	w.b.WriteString(m0.Repo)
-	w.b.WriteByte('/')
-	w.b.WriteString(strings.ReplaceAll(m0.Path, "\n", "⏎")) // 一个文件名占一行，后面的行才对得上 hits
+	w.b.WriteString(strings.ReplaceAll(repo.Path(w.repos, m0.Repo, m0.Path), "\n", "⏎")) // 一个文件名占一行，后面的行才对得上 hits
 	w.b.WriteByte(':')
 	w.hits = append(w.hits, docs.SearchHit{Root: m0.Root, Path: m0.Path, Line: m0.Line})
 	type span struct{ lo, hi int }

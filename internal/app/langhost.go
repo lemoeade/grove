@@ -148,7 +148,7 @@ func langSymbol(it PaletteItem) langclient.Item {
 // reportRefactor 说一次重构改了哪些文件 done（提示、每个仓库一条输出栏记录）：写了盘的记进"撤销上次重构"、刷新它的仓库；
 // 有没写成的弹错误并返回它。
 func reportRefactor(a *App, title string, done []langclient.Refactored) error {
-	var logs fileLogs
+	logs := fileLogs{all: a.Ws.Repos}
 	var undo []undoFile
 	open, skipped := 0, 0
 	const maxShow = 10 // 没轮到的最多列几个

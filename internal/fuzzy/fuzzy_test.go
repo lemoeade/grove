@@ -228,8 +228,9 @@ func TestByteAndRuneScansAgree(t *testing.T) {
 				if sc, ok := p.Score(s, name); sc != want || ok != wok {
 					t.Errorf("%q in %q：Score %d %v，Match %d %v", q, s, sc, ok, want, wok)
 				}
-				if sc, ok := p.ScoreBytes([]byte(s), name); sc != want || ok != wok {
-					t.Errorf("%q in %q：ScoreBytes %d %v，Match %d %v", q, s, sc, ok, want, wok)
+				want, _, wok = p.MatchPath(s, name)
+				if sc, ok := p.ScorePathBytes([]byte(s), name); sc != want || ok != wok {
+					t.Errorf("%q in %q：ScorePathBytes %d %v，MatchPath %d %v", q, s, sc, ok, want, wok)
 				}
 			}
 		}

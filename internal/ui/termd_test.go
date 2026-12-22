@@ -338,11 +338,11 @@ func TestTermTabMenuText(t *testing.T) {
 	wait("git status", uitest.Idle(uitest.Repos(a)[0]))
 	p := readyPane(t, a, tt)
 	typeLine(t, tt, p, "echo 菜单$((3*3))", "菜单9")
-	mustRightClick(t, tt, "终端 · demo", "复制全部输出")
+	mustRightClick(t, tt, "终端", "复制全部输出")
 	if len(copied) != 1 || !strings.Contains(copied[0], "菜单9") {
 		t.Fatalf("右键复制全部输出：%q", copied)
 	}
-	mustRightClick(t, tt, "终端 · demo", "把终端内容开成标签")
+	mustRightClick(t, tt, "终端", "把终端内容开成标签")
 	if d := a.Ed().CurrentDoc(); d == nil || uitest.Kind(d) != docs.TermText || !strings.Contains(uitest.Text(d), "菜单9") {
 		t.Fatalf("右键开成标签：%+v", d)
 	}
@@ -397,7 +397,7 @@ func TestTermTextTab(t *testing.T) {
 	tt.Key(wui.Cmd|wui.Shift, wui.KeyC)
 	wait("⇧⌘C", func() bool { return a.Ed().CurrentDoc() != nil })
 	d := a.Ed().CurrentDoc()
-	if d == nil || uitest.Kind(d) != docs.TermText || uitest.Title(d) != "终端 · demo" || !d.ReadOnly() {
+	if d == nil || uitest.Kind(d) != docs.TermText || uitest.Title(d) != "终端" || !d.ReadOnly() {
 		t.Fatalf("⇧⌘C 没开成只读标签：%+v", d)
 	}
 	text := uitest.Text(d)

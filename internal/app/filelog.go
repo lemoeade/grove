@@ -2,15 +2,16 @@ package app
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/repo"
 )
 
 // fileLogs 是一次改了好些文件（替换、撤销替换、重构）之后要报告的：每个仓库一条输出栏记录，加上出错的。
 type fileLogs struct {
+	all   []*Repo    // 工作区的仓库，写路径用（repo.Path）
 	repos []*fileLog // 按第一次出现的顺序
 	fails []string   // "仓库/路径：原因"
 }
@@ -49,7 +50,7 @@ func (ls *fileLogs) fail(r *Repo, rel string, err error) {
 
 // skip 只在弹出来的错误里说 rel 怎么了，不记进输出栏。
 func (ls *fileLogs) skip(r *Repo, rel, why string) {
-	ls.fails = append(ls.fails, fmt.Sprintf("%s/%s%s%s", r.Name, rel, i18n.Colon(), why))
+	ls.fails = append(ls.fails, repo.Path(ls.all, r.Name, rel)+i18n.Colon()+why)
 }
 
 // text 是这条记录的正文。

@@ -33,7 +33,7 @@ func TestPalette(t *testing.T) {
 	mustText(t, tt, "敲名字找文件和命令")
 	tt.Type("a.tx")
 	tt.Frame()
-	mustText(t, tt, "打开 demo/a.txt")
+	mustText(t, tt, "打开 a.txt")
 	if len(uitest.PaletteItems(a)) != 1 {
 		t.Fatalf("a.tx 应只匹配 a.txt：%d 项", len(uitest.PaletteItems(a)))
 	}
@@ -53,7 +53,7 @@ func TestPalette(t *testing.T) {
 	}
 	tt.Type("readme")
 	tt.Frame()
-	mustClickRow(t, tt, "打开 demo/README.md")
+	mustClickRow(t, tt, "打开 README.md")
 	tt.Frame()
 	if c := a.Ed().CurrentDoc(); uitest.PaletteOpen(a) || c == nil || uitest.Rel(c) != "README.md" {
 		t.Fatalf("点一项没打开 README.md：open=%v", uitest.PaletteOpen(a))
@@ -62,7 +62,7 @@ func TestPalette(t *testing.T) {
 	tt.Key(wui.Cmd, wui.KeyP)
 	tt.Frame()
 	mustText(t, tt, "最近打开")
-	mustText(t, tt, "打开 demo/a.txt")
+	mustText(t, tt, "打开 a.txt")
 	// Esc 关掉
 	tt.Key(0, wui.KeyEscape)
 	tt.Frame()

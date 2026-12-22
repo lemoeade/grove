@@ -340,7 +340,7 @@ func (lm Mod) DefinitionItems(word string, d *docs.Doc, qual string) ([]Item, st
 	items := make([]Item, 0, len(sites))
 	for _, s := range sites {
 		items = append(items, Item{Kind: ItemSymbol, Text: word, Hits: lspWordHits(word), Detail: s.detail, Sym: s.kind,
-			Loc: s.r.Name + "/" + s.rel + ":" + strconv.Itoa(s.line+1), Repo: s.r, Path: s.rel, Jump: docs.Jump{Line: s.line}})
+			Loc: repo.Path(lm.h.Repos(), s.r.Name, s.rel) + ":" + strconv.Itoa(s.line+1), Repo: s.r, Path: s.rel, Jump: docs.Jump{Line: s.line}})
 	}
 	note := i18n.Tn("%s 有 %d 处定义；改了输入就是按名字模糊找", word, len(items))
 	if lm.st().syms.building {

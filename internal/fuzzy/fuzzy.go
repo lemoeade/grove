@@ -93,14 +93,14 @@ func (p Pattern) Score(s string, name int) (score int, ok bool) {
 	return p.find(s, name, name > 0, nil)
 }
 
-// ScoreBytes 和 Score 一样，给在缓冲里拼出来的目标用（快速打开的"仓库/路径"），省得每个文件拼一个字符串。
-func (p Pattern) ScoreBytes(s []byte, name int) (score int, ok bool) {
-	return p.Score(unsafe.String(unsafe.SliceData(s), len(s)), name)
-}
-
 // ScorePath 和 MatchPath 一样，只要分、不要命中的字：不分配，筛选几万个文件时先用它打分，留下的再 MatchPath。
 func (p Pattern) ScorePath(s string, name int) (score int, ok bool) {
 	return p.find(s, name, true, nil)
+}
+
+// ScorePathBytes 和 ScorePath 一样，给在缓冲里拼出来的路径用（快速打开的"仓库/路径"），省得每个文件拼一个字符串。
+func (p Pattern) ScorePathBytes(s []byte, name int) (score int, ok bool) {
+	return p.ScorePath(unsafe.String(unsafe.SliceData(s), len(s)), name)
 }
 
 // match 先只打分：大多数目标匹配不上，匹配得上的才要放命中的地方。

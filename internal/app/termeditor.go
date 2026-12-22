@@ -19,7 +19,7 @@ func (tm TermMod) NewEditorTerminal(r *Repo) {
 	tab := tm.newTermTab(r, "", "")
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
-	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
+	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, tm.Label(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -39,7 +39,7 @@ func (tm TermMod) MoveTermToEditor(r *Repo, tab *TermTab) {
 	}
 	tab.InEditor = true
 	TermsOf(r).Ed = append(TermsOf(r).Ed, tab)
-	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab)), true)
+	tm.a.Ed().addDoc(docs.NewTerm(r.Root, tab.Num, tm.Label(r, tab)), true)
 	tm.FocusTermTab(tab)
 	tm.a.MarkDirty()
 }
@@ -101,7 +101,7 @@ func (tm TermMod) syncTermDoc(r *Repo, tab *TermTab) {
 		return
 	}
 	if d := tm.termDocOf(r, tab); d != nil {
-		d.Title = TermLabel(r, tab)
+		d.Title = tm.Label(r, tab)
 	}
 }
 
@@ -167,7 +167,7 @@ func (tm TermMod) restoreTermDoc(t workspace.Tab) *docs.Doc {
 	for _, tab := range TermsOf(r).Ed {
 		if tab.saved == t.TermNum {
 			tab.saved = 0
-			d := docs.NewTerm(r.Root, tab.Num, TermLabel(r, tab))
+			d := docs.NewTerm(r.Root, tab.Num, tm.Label(r, tab))
 			tm.a.Ed().addDoc(d, true)
 			return d
 		}

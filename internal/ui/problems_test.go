@@ -65,7 +65,7 @@ func TestProblemsPanel(t *testing.T) {
 	for _, q := range list {
 		got = append(got, a.Probs().ProblemPlace(q))
 	}
-	if strings.Join(got, "|") != "shop · cart.go:4:6|shop · main.go:2:5|lib · util.go:1:1" || errs != 1 || warns != 1 {
+	if strings.Join(got, "|") != "shop/cart.go:4:6|shop/main.go:2:5|lib/util.go:1:1" || errs != 1 || warns != 1 {
 		t.Fatalf("问题：%q（错误 %d 警告 %d）", got, errs, warns)
 	}
 	if _, ok := tt.Find("问题 2"); !ok {
@@ -88,7 +88,7 @@ func TestProblemsPanel(t *testing.T) {
 	above(t, tt, "cart.go，1 个问题", "declared and not used: unused")
 	a.Repos().MoveRepo(lib, 0) // 侧栏拖动仓库：面板马上按新顺序排，不等下一次检查
 	tt.Frame()
-	if list, _, _ := a.Probs().ProblemList(); len(list) != 3 || a.Probs().ProblemPlace(list[0]) != "lib · util.go:1:1" {
+	if list, _, _ := a.Probs().ProblemList(); len(list) != 3 || a.Probs().ProblemPlace(list[0]) != "lib/util.go:1:1" {
 		t.Fatalf("lib 挪到前面以后：%+v", list)
 	}
 	above(t, tt, "just a note", "declared and not used: unused")

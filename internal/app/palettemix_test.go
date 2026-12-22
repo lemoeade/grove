@@ -216,7 +216,7 @@ func TestPaletteKeepsPick(t *testing.T) {
 	ask("util")
 	a.Palette().MovePalette(1)
 	picked := p.Items[p.Sel].Text
-	if add("util"); p.Items[0].Text != "one/util" || p.Items[p.Sel].Text != picked || p.Sel != 2 {
+	if add("util"); p.Items[0].Text != "util" || p.Items[p.Sel].Text != picked || p.Sel != 2 {
 		t.Errorf("挪过的选中没留在 %s 上：%d %v", picked, p.Sel, itemTexts(p.Items))
 	}
 	ask("uti")

@@ -31,14 +31,14 @@ func TestRunTask(t *testing.T) {
 	labels := func() []string {
 		var out []string
 		for _, tb := range a.Term().TermTabs(r) {
-			out = append(out, app.TermLabel(r, tb))
+			out = append(out, a.Term().Label(r, tb))
 		}
 		return out
 	}
 
 	a.Exec("task.run")
 	a.Palette().UpdatePalette()
-	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != "!" || len(uitest.PaletteItems(a)) != 2 || uitest.ItemText(uitest.PaletteItems(a)[0]) != "demo · echo task-$((6*7))" {
+	if !uitest.PaletteOpen(a) || uitest.PaletteText(a) != "!" || len(uitest.PaletteItems(a)) != 2 || uitest.ItemText(uitest.PaletteItems(a)[0]) != "echo task-$((6*7))" {
 		t.Fatalf("⇧⌘B：%v %q %+v", uitest.PaletteOpen(a), uitest.PaletteText(a), uitest.PaletteItems(a))
 	}
 	tt.Frame()

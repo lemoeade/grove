@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/shellrun"
 	"github.com/lemoeade/grove/internal/snippets"
 )
@@ -465,7 +466,7 @@ func (pa PaletteMod) recentItems() []PaletteItem {
 		if r == nil {
 			continue
 		}
-		text := r.Name + "/" + rel
+		text := repo.Path(pa.a.Ws.Repos, r.Name, rel)
 		items = append(items, PaletteItem{Kind: ItemFile, Text: text, Name: strings.LastIndexByte(text, '/') + 1,
 			Recent: true, repo: r, path: rel})
 	}
@@ -480,8 +481,6 @@ type fileHit struct {
 	recent bool
 }
 
-func (h fileHit) text() string { return h.repo.Name + "/" + h.rel }
-
 // cmpFileHit 排快速打开的文件：分高的、短的靠前，再按字母。
 func cmpFileHit(x, y fileHit) int {
 	if c := cmp.Or(y.score-x.score, len(x.repo.Name)+len(x.rel)-len(y.repo.Name)-len(y.rel)); c != 0 {
@@ -490,10 +489,10 @@ func cmpFileHit(x, y fileHit) int {
 	if x.repo == y.repo { // 每敲一个字要比几十万次，不拼串
 		return strings.Compare(x.rel, y.rel)
 	}
-	return strings.Compare(x.text(), y.text())
+	return cmp.Or(strings.Compare(x.repo.Name, y.repo.Name), strings.Compare(x.rel, y.rel))
 }
 
-// fileItems 是所有仓库里按"仓库/路径"模糊匹配 q 的文件（bestFiles）；at 时回车打开并跳到 j。
+// fileItems 是所有仓库里按"仓库/路径"（repo.Path）模糊匹配 q 的文件（bestFiles）；at 时回车打开并跳到 j。
 func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, string) {
 	pat := fuzzy.New(q)
 	top, total, loading := pa.bestFiles(pat)
@@ -501,7 +500,7 @@ func (pa PaletteMod) fileItems(q string, j docs.Jump, at bool) ([]PaletteItem, s
 	if at && len(top) > 0 {
 		note = i18n.Tf("回车打开并跳到%s", lineText(j))
 	}
-	return fileRows(pat, top, j, at), note
+	return pa.fileRows(pat, top, j, at), note
 }
 
 // bestFiles 是所有仓库里匹配 pat 的文件：分高的、最近打开的、短的靠前，最多留 maxPaletteItems 个；total 是一共几个，
@@ -523,11 +522,11 @@ func (pa PaletteMod) bestFiles(pat fuzzy.Pattern) (top []fileHit, total int, loa
 			loading = true
 			continue
 		}
-		text = append(append(text[:0], r.Name...), '/')
+		text = append(text[:0], repo.Path(pa.a.Ws.Repos, r.Name, "")...)
 		prefix := len(text)
 		for _, rel := range FilesOf(r).Paths {
 			text = append(text[:prefix], rel...)
-			sc, ok := pat.ScoreBytes(text, bytes.LastIndexByte(text, '/')+1)
+			sc, ok := pat.ScorePathBytes(text, bytes.LastIndexByte(text, '/')+1)
 			if !ok {
 				continue
 			}
@@ -562,12 +561,12 @@ func filesNote(total int, loading bool) string {
 }
 
 // fileRows 是 bestFiles 留下的文件列成的行，命中的字这时才算。
-func fileRows(pat fuzzy.Pattern, top []fileHit, j docs.Jump, at bool) []PaletteItem {
+func (pa PaletteMod) fileRows(pat fuzzy.Pattern, top []fileHit, j docs.Jump, at bool) []PaletteItem {
 	items := make([]PaletteItem, len(top))
 	for i, h := range top {
-		text := h.text()
+		text := repo.Path(pa.a.Ws.Repos, h.repo.Name, h.rel)
 		name := strings.LastIndexByte(text, '/') + 1
-		_, hits, _ := pat.Match(text, name)
+		_, hits, _ := pat.MatchPath(text, name)
 		items[i] = PaletteItem{Kind: ItemFile, Text: text, Name: name, Hits: hits, Recent: h.recent, repo: h.repo, path: h.rel, jump: j, at: at}
 	}
 	return items

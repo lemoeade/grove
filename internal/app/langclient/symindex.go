@@ -439,7 +439,7 @@ func (lm Mod) WorkspaceSymbolItems(q string) ([]Item, string) {
 	for i, h := range best {
 		_, hits, _ := pat.MatchPath(h.s.Name, 0)
 		items[i] = Item{Kind: ItemSymbol, Text: h.s.Name, Hits: hits, Detail: h.s.Detail, Sym: h.s.Kind,
-			Loc: h.r.Name + "/" + h.rel + ":" + strconv.Itoa(int(h.s.Line)+1), Repo: h.r, Path: h.rel, Jump: docs.Jump{Line: int(h.s.Line)}}
+			Loc: repo.Path(lm.h.Repos(), h.r.Name, h.rel) + ":" + strconv.Itoa(int(h.s.Line)+1), Repo: h.r, Path: h.rel, Jump: docs.Jump{Line: int(h.s.Line)}}
 	}
 	return lm.lspWorkspaceMerge(q, items, progress(note)) // 语言服务器的接在后面（lspsym.go）
 }

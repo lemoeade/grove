@@ -240,7 +240,7 @@ func (b *bottomPanel) termTab(r *app.Repo, tt *app.TermTab, on func() bool) {
 	t, active := theme(), read(on)
 	hover := wui.NewSignal(false)
 	at := func(tt *app.TermTab) int { return slices.Index(b.term.TermTabs(r), tt) }
-	label := read(func() string { return app.TermLabel(r, tt) })
+	label := read(func() string { return b.term.Label(r, tt) })
 	el := panelTitle(active.Get).Label(label).Tooltip(i18n.T("双击改名")).OnHover(hover.Set)
 	ctxMenu(el, func(m menu) { termTabMenu(b.term, m, r, tt) })
 	if active.Peek() {
@@ -283,7 +283,7 @@ func renameTab(tm app.TermMod, r *app.Repo, tt *app.TermTab) {
 	done := func() { tm.RenameTerm(r, tt, e.Text) }
 	panelTitle(func() bool { return true }).Style(s.Padding(0, 6)).Children(func() {
 		wui.Icon(iconTerminal).Style(s.FontSize(iconRow), s.TextColor(theme().Text))
-		in := rowField(bound(e.Input, nil)).Placeholder(app.TermLabel(r, &app.TermTab{Num: tt.Num})).
+		in := rowField(bound(e.Input, nil)).Placeholder(tm.Label(r, &app.TermTab{Num: tt.Num})).
 			OnSubmit(func() { done(); tm.FocusTermTab(tt) }).
 			OnTextKey(func(k wui.TextKey) bool {
 				if k.Key != wui.KeyEscape || k.Mods != 0 {
