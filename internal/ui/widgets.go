@@ -198,7 +198,7 @@ func wordAction[L wui.StringValue](word string, label L, tip string, why func() 
 	return action(label, tip, why, accentInk(theme()), fn).Style(wordLook()).Children(func() { actionWord(word) })
 }
 
-// linkAction 是一条里写字的动作（冲突条的"两个都要"、改动卡的"暂存"、替换预览的"替换这个文件"）：样子同 linkButton，
+// linkAction 是一条里写字的动作（冲突条的"两个都要"、改动卡的"暂存"、替换预览的"重新生成"）：样子同 linkButton，
 // why（nil 是总能点）不空时灰着、提示里写原因。一条里认图标认不出来的动作都写字，图标只留给一看就懂的（上 / 下一处、关闭）。
 func linkAction(label, tip string, why func() string, fn func()) wui.Element {
 	return action(label, tip, why, theme().Text, fn).Style(wordLook()).Children(func() { actionWord(label) })

@@ -137,6 +137,3 @@ var (
 	iconSearchDoc = icon("file-search")             // 搜索编辑器
 	iconPlay      = icon("play")                    // 运行任务
 )
-
-// 面板里的动作按钮改成只有图标（#56）：冲突条、进行中横幅、提交框的 amend 开关。
-var ()
