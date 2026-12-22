@@ -223,10 +223,11 @@ a row or a group title show only while the pointer is on it (`hotActions`).
 
 **One of each control.** Text buttons, inputs and dropdowns come from `ui/controls.go` (`pushButton`, `dlgButton`,
 `bannerButton`, `linkButton`, `textButton`, `textField`, `textArea`, `searchBox`, `boxedField` for an input with small buttons
-inside, `selectBox`, `rowField`), strips across a
-panel from `ui/bars.go` (`noticeBar`, or `barLook` with a tone), rows outside a list from `plainRow`, spinners from `spinner` /
-`spinnerIn` / `loading`, empty areas from `message` / `messageBad`, counts and branch names from `chip`. `TestOneControl` fails when a view uses the mygo control directly. If a control doesn't fit, change it
-there for everyone.
+inside, `selectBox`, `rowField`), strips across a panel from `ui/bars.go` (`noticeBar`, or `barLook` with a tone) with
+their actions as words (`linkAction`, `markedAction`), rows outside a list from `plainRow`, spinners from `spinner` /
+`spinnerIn` / `loading`, empty areas from `message` / `messageBad`, counts and branch names from `chip`, lines added and
+deleted from `plusMinus`. `TestOneControl` fails when a view uses the mygo control directly. If a control doesn't fit,
+change it there for everyone.
 
 **Telling the user something** goes through `app/feedback.go`: `Say` (it worked), `SayNot` (nothing was done, and why),
 `SayFailed` (it failed, one sentence covers it), `Fail` (it failed and has to be read), `Ask` / `AskDanger` (before it

@@ -130,7 +130,9 @@ clipboard compares, deleted files, submodules and symlinks stay read-only (`Styl
 
 Clicking the change bar or a changed line number in a file tab (`Style.GutterClick`), or running `diff.peekHunk`, opens a
 peek card (`buildPeek`, part of `edPopups` placed via `CharBox`) showing up to `peekMaxLines` (300) lines of the
-original hunk:
+original hunk. Its header says which change it is and how large (`plusMinus`), then previous / next and the actions as words
+(`linkAction`). The card is `KeepFocus`, so pressing a button leaves the keyboard in the editor; Tab reaches the buttons, and
+a card that goes away while it holds the keyboard hands it back to the editor.
 
 - **Revert** (`PeekRevert`): applies `docs.RevertHunkEdit` straight to the buffer (undoable via `⌘Z`, no confirmation).
 - **Stage** (`PeekStage`): requires the file to be saved (and unchanged on disk since the tab read it), then builds a

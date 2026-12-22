@@ -163,20 +163,25 @@ func midCut(segs []string, fits func(string) bool) string {
 	return best
 }
 
-// lineCounts 是提交里的文件行右边的 +12 −3（diff-tree --numstat），二进制是灰的"二进制"，是 0 的一边不画。
+// lineCounts 是提交里的文件行右边的 +12 −3（diff-tree --numstat），二进制是灰的"二进制"。
 func lineCounts(ch git.Change, on func() bool, weight s.Weight) {
-	t := theme()
 	if ch.Binary {
 		wui.Text(i18n.T("二进制")).Style(s.FontSize(noteFont), mutedText(on), s.SingleLine(true), s.NoShrink(true))
 		return
 	}
+	plusMinus(ch.Add, ch.Del, on, weight)
+}
+
+// plusMinus 是增删行数的写法：+12 −3，加在前、减在后，等宽，绿和红；是 0 的一边不画。
+func plusMinus(add, del int, on func() bool, weight s.Weight) {
+	t := theme()
 	count := func(format string, n int, c s.Color) {
 		if n > 0 {
 			wui.Textf(format, n).Style(s.Font(mono()), s.FontSize(noteFont), s.FontWeight(weight), onAccentText(on, c), s.SingleLine(true), s.NoShrink(true))
 		}
 	}
-	count("+%d", ch.Add, t.Success)
-	count("−%d", ch.Del, t.Danger)
+	count("+%d", add, t.Success)
+	count("−%d", del, t.Danger)
 }
 
 // commitFileLabel 是提交里的一个文件：changeLabel，右边是行数和状态字母。

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -112,13 +111,13 @@ func termTextBar(act app.TermMod, d *docs.Doc) {
 		return i18n.Tn("终端输出的快照（%d 行，%s），只读", d.Lines, app.TermTextTaken(d).Format("15:04:05"))
 	})
 	noticeBar(barNote, iconTerminal, msg, func() {
-		iconAction(iconRefresh, i18n.T("刷新"), i18n.T("重新取这一格终端现在的内容"), func() string {
+		linkAction(i18n.T("刷新"), i18n.T("重新取这一格终端现在的内容"), func() string {
 			if !act.CanRefreshTermText(d) {
 				return i18n.T("这个终端已经关了")
 			}
 			return ""
-		}, style.Color{}, func() { act.RefreshTermText(d) })
-		iconAction(iconCopy, i18n.T("复制全部"), i18n.T("把这个标签里的全部内容复制到剪贴板"), nil, style.Color{}, func() { act.CopyTermText(d) })
+		}, func() { act.RefreshTermText(d) })
+		linkAction(i18n.T("复制全部"), i18n.T("把这个标签里的全部内容复制到剪贴板"), nil, func() { act.CopyTermText(d) })
 	})
 }
 
@@ -143,12 +142,12 @@ func searchDocBar(act app.SearchMod, d *docs.Doc) {
 			})
 		})
 		wui.Show(running, func() { spinner(iconRow) })
-		iconAction(iconRefresh, i18n.T("重新搜索"), i18n.T("按这个标签的条件和范围再搜一遍，重写内容"), func() string {
+		linkAction(i18n.T("重新搜索"), i18n.T("按这个标签的条件和范围再搜一遍，重写内容"), func() string {
 			if running.Get() {
 				return i18n.T("等搜索完成")
 			}
 			return ""
-		}, style.Color{}, func() { act.ResearchSearchDoc(d) })
+		}, func() { act.ResearchSearchDoc(d) })
 	})
 }
 
@@ -175,11 +174,10 @@ func replaceBar(search *app.SearchState, act app.SearchMod, d *docs.Doc) {
 		stale, can bool
 		n          int
 	}
-	t := theme()
 	remake(func() state { return state{act.PreviewStale(d), search.CanReplace(), act.PreviewCount(d)} }, func(st state) {
 		buttons := func() {
 			if st.stale && st.can {
-				iconAction(iconRefresh, i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), nil, style.Color{}, func() { act.RegenPreview(d) })
+				linkAction(i18n.T("重新生成"), i18n.T("按现在的搜索结果和替换词再生成这个预览"), nil, func() { act.RegenPreview(d) })
 			}
 			why := ""
 			switch {
@@ -188,8 +186,8 @@ func replaceBar(search *app.SearchState, act app.SearchMod, d *docs.Doc) {
 			case st.n == 0:
 				why = i18n.T("没有要替换的")
 			}
-			iconAction(iconReplace, i18n.Tf("替换这个文件（%d 处）", st.n),
-				i18n.T("换掉这个文件里没排除的几处（开着的改编辑器里的，没开的直接写盘），换完关掉预览"), func() string { return why }, accentInk(t), func() { act.ReplaceFromPreview(d) })
+			bannerButton(i18n.Tf("替换这个文件（%d 处）", st.n), i18n.T("换掉这个文件里没排除的几处（开着的改编辑器里的，没开的直接写盘），换完关掉预览"),
+				func() string { return why }, true, func() { act.ReplaceFromPreview(d) })
 		}
 		if st.stale {
 			noticeBar(barNote, iconAlert, i18n.T("搜索结果变了，这个预览是旧的"), buttons)

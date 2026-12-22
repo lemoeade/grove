@@ -143,8 +143,7 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 			wui.Text(v.text).Tooltip(v.tip).Style(line, s.TextColor(t.TextMuted), s.FontFeatures("tnum"))
 			if v.add+v.del > 0 {
 				wui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-					wui.Textf("+%d", v.add).Style(s.FontSize(noteFont), s.TextColor(t.Success), s.SingleLine(true), s.FontFeatures("tnum"))
-					wui.Textf("−%d", v.del).Style(s.FontSize(noteFont), s.TextColor(t.Danger), s.SingleLine(true), s.FontFeatures("tnum"))
+					plusMinus(v.add, v.del, nil, 400)
 				})
 			}
 		})

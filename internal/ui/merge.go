@@ -17,15 +17,14 @@ import (
 // 冲突：有冲突标记的文件标签上面一条 mergeBar，编辑器里按块染底色、<<<<<<< 行的槽里一个红点，
 // 右键菜单里解决光标所在的那块，⌃⌥1 / 2 / 3、⌥F7 之类由 docKeys 接。解决的动作在 app/conflicts.go。
 
-// mergeBar 显示在 conflictBar 下面：第几处冲突、解决这一处（用我的 / 用他们的 / 两个都要）、上一处 / 下一处、
-// 全部用某边、两边的 diff。标记都处理完了、仓库还把它当冲突时，换成"标记为已解决"。没有冲突时什么都不画（自己跟着
-// 状态出现、消失）。
+// mergeBar 显示在 conflictBar 下面：第几处冲突、上一处 / 下一处、解决这一处（用我的 / 用他们的 / 两个都要），右边是全部用某边、
+// 两边的 diff。标记都处理完了、仓库还把它当冲突时，换成"标记为已解决"。没有冲突时什么都不画（自己跟着状态出现、消失）。
 func mergeBar(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
 	count := func() int { blocks, _ := actOps.Conflicted(d); return len(blocks) }
 	flagged := func() bool { _, on := actOps.Conflicted(d); return on }
 	when(func() bool { return count() > 0 || flagged() }, func() {
 		wui.Row().Style(barLook(barAlert, false), s.Gap(2), s.Wrap(true)).Children(func() {
-			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barAlert.ink(theme())), s.Margin(0, 4, 0, 0))
+			wui.Icon(iconAlert).Style(s.FontSize(iconRow), s.TextColor(barAlert.ink(theme())), s.Margin(0, 6, 0, 0))
 			when(func() bool { return count() > 0 }, func() {
 				remake(func() bool { return actOps.MineBelow(d) }, func(below bool) { mergeButtons(actOps, d, count, below) })
 			}, func() { mergeDone(actOps, d) })
@@ -37,42 +36,39 @@ func mergeBar(actOps app.OpsMod, actEd app.EdMod, d *docs.Doc) {
 	})
 }
 
-// mergeDone 是冲突标记都处理完了时的条。
+// mergeDone 是冲突标记都处理完了时的条：剩下的就这一步，是主按钮。
 func mergeDone(actOps app.OpsMod, d *docs.Doc) {
 	wui.Text(i18n.T("冲突标记都处理完了")).Style(s.FontSize(noteFont), oneLine(), s.Grow(1))
-	iconAction(iconCheck, i18n.T("标记为已解决"), i18n.T("保存并 git add：这个文件的冲突算解决了；冲突都解决了就在 Git 栏的横幅上继续"), nil, s.Color{}, func() { actOps.MarkResolved(d) })
+	bannerButton(i18n.T("标记为已解决"), i18n.T("保存并 git add：这个文件的冲突算解决了；冲突都解决了就在 Git 栏的横幅上继续"), nil, true, func() { actOps.MarkResolved(d) })
 }
 
-// mergeButtons 是还有 count 处冲突时的条：都是图标按钮（iconAction），读屏名和测试按的名字是原来按钮上的字。
-// 我的绿、他们的强调色，和编辑器里两块的底色一样；below 是我的在下半（MineBelow），箭头朝哪边、提示说的是哪一段跟着换。
+// mergeButtons 是还有 count 处冲突时的条。解决这一处的写字，前面的点是编辑器里那一段的颜色（我的绿、他们的蓝，conflictFill）；
+// below 是我的在下半（MineBelow），提示说的是哪一段跟着换。
 func mergeButtons(actOps app.OpsMod, d *docs.Doc, count func() int, below bool) {
 	c := wui.Current()
-	ours, theirs, plain := s.Palette.Success, modifiedColor(theme()), s.Color{}
 	one := func(how docs.Take) func() { return func() { actOps.ResolveCurrent(d, how) } }
 	all := func(how docs.Take) func() { return func() { actOps.ResolveAll(d, how) } }
 	wui.Text(read(func() string { return i18n.Tf("第 %d / %d 处冲突", actOps.CurrentConflict(d)+1, count()) })).
 		Style(s.FontSize(noteFont), s.FontWeight(600), s.SingleLine(true), s.NoShrink(true), s.Margin(0, 4, 0, 0))
-	mineIcon, theirIcon, allMine, allTheirs := iconTakeUpper, iconTakeLower, iconChevronsUp, iconChevronsDn
+	rowButton(iconChevronUp, i18n.T("上一处冲突"), app.Tip(i18n.T("上一处冲突"), "merge.prev"), func() { actOps.GoToConflict(d, -1) })
+	rowButton(iconChevron, i18n.T("下一处冲突"), app.Tip(i18n.T("下一处冲突"), "merge.next"), func() { actOps.GoToConflict(d, 1) })
 	mineTip, theirTip := i18n.T("留下我们这边（<<<<<<< 和 ======= 之间）"), i18n.T("留下他们那边（======= 和 >>>>>>> 之间）")
 	if below {
-		mineIcon, theirIcon, allMine, allTheirs = theirIcon, mineIcon, allTheirs, allMine
 		mineTip = i18n.T("留下我们这边（======= 和 >>>>>>> 之间：变基和放回贮藏时，我们的在下半）")
 		theirTip = i18n.T("留下他们那边（<<<<<<< 和 ======= 之间：变基和放回贮藏时，他们的在上半）")
 	}
-	iconAction(mineIcon, i18n.T("用我的"), app.Tip(mineTip, "merge.ours"), nil, ours, one(docs.TakeOurs))
-	iconAction(theirIcon, i18n.T("用他们的"), app.Tip(theirTip, "merge.theirs"), nil, theirs, one(docs.TakeTheirs))
-	iconAction(iconTakeBoth, i18n.T("两个都要"), app.Tip(i18n.T("我的在前、他们的在后；⌥点是他们的在前"), "merge.both"), nil, plain, func() {
+	markedAction(theme().Success, i18n.T("用我的"), app.Tip(mineTip, "merge.ours"), one(docs.TakeOurs)).Style(s.Margin(0, 0, 0, 8))
+	markedAction(modifiedColor(theme()), i18n.T("用他们的"), app.Tip(theirTip, "merge.theirs"), one(docs.TakeTheirs))
+	linkAction(i18n.T("两个都要"), app.Tip(i18n.T("我的在前、他们的在后；⌥点是他们的在前"), "merge.both"), nil, func() {
 		how := docs.TakeBoth
 		if c.Modifiers()&wui.Alt != 0 {
 			how = docs.TakeBothReversed
 		}
 		actOps.ResolveCurrent(d, how)
 	})
-	rowButton(iconChevronUp, i18n.T("上一处冲突"), app.Tip(i18n.T("上一处冲突"), "merge.prev"), func() { actOps.GoToConflict(d, -1) })
-	rowButton(iconChevron, i18n.T("下一处冲突"), app.Tip(i18n.T("下一处冲突"), "merge.next"), func() { actOps.GoToConflict(d, 1) })
 	wui.Spacer()
-	iconAction(allMine, i18n.T("全部用我的"), i18n.T("每处冲突都留下我们这边，先问一声"), nil, ours, all(docs.TakeOurs))
-	iconAction(allTheirs, i18n.T("全部用他们的"), i18n.T("每处冲突都留下他们那边，先问一声"), nil, theirs, all(docs.TakeTheirs))
+	linkAction(i18n.T("全部用我的"), i18n.T("每处冲突都留下我们这边，先问一声"), nil, all(docs.TakeOurs))
+	linkAction(i18n.T("全部用他们的"), i18n.T("每处冲突都留下他们那边，先问一声"), nil, all(docs.TakeTheirs))
 }
 
 // stagesTip 是"两边的 diff"的工具提示；变基时 HEAD 那边是上游，说一声。

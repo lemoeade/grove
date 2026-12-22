@@ -167,6 +167,12 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   `barNote` (gray: read-only, a snapshot, how to use it), `barAlert` (amber: needs a decision, e.g. changed on disk, a merge
   stopped halfway, conflicts to resolve) and `barBad` (red: an error, can't be applied). Text is body-colored on the
   last two and secondary on `barNote`. `noticeBar(tone, icon, message, actions)` is the usual one.
+- **What a bar does is written out** (`ui/widgets.go`): `linkAction(label, tip, why, fn)` is a word that can be pressed,
+  grayed with its reason while it can't; `markedAction` puts a dot in the color of a side before it (Accept Ours green, Accept
+  Theirs blue). At most one `bannerButton` in the primary kind, for what finishes the job (mark as resolved, replace in this
+  file). Icons stay for what has one meaning everywhere: previous, next, close. The conflict bar, the bars of documents
+  (`ui/docbars.go`) and the change card all do this.
+- **Lines added and deleted** are written by `plusMinus`: `+12 −3`, added first, in `Success` and `Danger`.
 - **Buttons in the sidebar** (`ui/pagetools.go`): what acts on a whole page is a `pageTool` in the row of the four tabs, always
   drawn, `midToolSize` 24, at least `pageTabsGap` 8 after the last tab. The ones that don't fit move into a "More" menu from
   the right (`pageToolSlots`); a `rare` one is always there. What acts on a row, a group or a repository shows at the end of

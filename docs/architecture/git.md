@@ -442,7 +442,8 @@ markers counted in the background before asking or staging.
 - The context menu can open two kinds of Diff: HEAD vs. the working tree, or "both sides" (`Code: 'S'`, where
   `git ls-files -u` finds `:2:`, HEAD's side, and `:3:`, the incoming one; not called ours / theirs, see `MineBelow`).
 - In a file tab, `ui/merge.go` colors the conflict blocks from the parse result through ged's `Style.LineFill`
-  (`conflictFill`, green for ours and a red bar on each `<<<<<<<` line); the buttons are on the conflict bar (`mergeBar`).
+  (`conflictFill`, green for ours and a red bar on each `<<<<<<<` line); the actions are on the conflict bar (`mergeBar`),
+  written out, with a dot in the color of the side they keep.
 - Shortcuts (`mergeKeys`): ⌃⌥1 / 2 / 3 accept ours / theirs / both; ⌥F7 / ⌥⇧F7 or ⌃⌥↓ / ↑ jump to the next / previous conflict.
 
 ## Operations in progress

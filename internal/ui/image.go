@@ -184,7 +184,7 @@ func imageBar(actMD app.MDMod, cv *imgCanvas, d *docs.Doc, hex bool) {
 	t := theme()
 	then := func(f func()) func() { return func() { f(); cv.focus() } }
 	at := func(z float32) func() bool { return func() bool { return cv.v.zoom.Get() == z } }
-	wui.Row().Style(style.Height(stripHeight), style.Padding(0, 8), style.Gap(2), style.Align(style.Center), style.NoShrink(true), style.BorderColor(t.Border), style.BorderWidth(0, 0, 1, 0)).Children(func() {
+	wui.Row().Style(barLook(barNote, false), style.Gap(2)).Children(func() {
 		textButtonOn(i18n.T("适应"), i18n.T("大图缩到放得下，小图照原大小（0）"), nil, at(0), then(cv.fit))
 		textButtonOn("100%", i18n.T("按原大小显示"), nil, at(1), then(func() { cv.zoomTo(1, nil, 0, 0) }))
 		rowButton(iconMinus, i18n.T("缩小"), i18n.T("缩小（-，或按住 ⌥ 滚动、双指捏合）"), then(func() { cv.step(false) }))

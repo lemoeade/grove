@@ -7,11 +7,12 @@ import (
 
 	wui "github.com/egoist/mygo/ui"
 
+	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 装订线改动块的就地卡：点块里的行号（Style.GutterClick → TogglePeek）弹卡，头一行“第 1 / 2 处改动”、−1 +1，下面是 HEAD 里的旧行；
+// 装订线改动块的就地卡：点块里的行号（Style.GutterClick → TogglePeek）弹卡，头一行“第 1 / 2 处改动”、+1 −1，下面是 HEAD 里的旧行；
 // 纯新增的块写一句；没保存时暂存灰着；点丢弃，编辑器里那一行换回去；Esc 关；块外的行号不开卡。
 func TestPeekCardUI(t *testing.T) {
 	repo := testutil.NewRepo(t, "peek")
@@ -63,6 +64,46 @@ func TestPeekCardUI(t *testing.T) {
 	}
 	if a.Ed().TogglePeek(d, 4) || uitest.PeekDoc(a) != nil { // 不接：ged 照旧选中那一行
 		t.Error("块外的行号不该开卡")
+	}
+}
+
+// 就地卡的头：加在减前面；点它的按钮键盘留在编辑器里，按钮也能用 Tab 走到；键盘在卡上时关了卡，还给编辑器。
+func TestPeekCardKeyboard(t *testing.T) {
+	repo := testutil.NewRepo(t, "peek")
+	repo.Write("a.txt", "1\n2\n3\n4\n5\n")
+	repo.Commit("base")
+	repo.Write("a.txt", "1\n二\n3\n4\n五\n")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "a.txt", true)
+	wait("读好", func() bool { return uitest.Buf(d) != nil && uitest.Base(d) != nil && !uitest.Loading(d) })
+	a.Win().RequestFocus(app.FocusEditor)
+	tt.Frame()
+	tt.Frame()
+	a.Ed().TogglePeek(d, 1)
+	tt.Frame()
+	tt.Frame()
+	add, _ := tt.Find("+1")
+	if del, ok := tt.Find("−1"); !ok || add.X >= del.X {
+		t.Errorf("加该在减前面：+1 在 %v，−1 在 %v", add, del)
+	}
+	mustClick(t, tt, "下一处改动")
+	mustText(t, tt, "第 2 / 2 处改动")
+	if !tt.Focused("编辑 a.txt") {
+		t.Error("点了卡上的按钮，键盘不在编辑器里了")
+	}
+	if err := tt.Focus("暂存"); err != nil {
+		t.Fatalf("暂存拿不到键盘：%v", err)
+	}
+	tt.Key(0, wui.KeyTab)
+	tt.Frame()
+	if !tt.Focused("在 Diff 中打开") {
+		t.Error("Tab 没走到下一个按钮")
+	}
+	a.Ed().ClosePeek()
+	tt.Frame()
+	tt.Frame()
+	if !tt.Focused("编辑 a.txt") {
+		t.Error("卡关了，键盘没还给编辑器")
 	}
 }
 

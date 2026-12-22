@@ -195,9 +195,30 @@ func iconActionSize[L wui.StringValue](size float32, ic *wui.SVG, label L, tip s
 
 // wordAction 是写字的 iconAction（替换框里的"全部替换"）：强调色的小字，高和旁边的图标一样；word 是画的字，label 是名字。
 func wordAction[L wui.StringValue](word string, label L, tip string, why func() string, fn func()) wui.Element {
-	return action(label, tip, why, accentInk(theme()), fn).Style(style.Height(rowToolSize), style.PaddingX(textBtnPad)).Children(func() {
-		wui.Text(word).Style(style.FontSize(noteFont), style.FontWeight(500), style.SingleLine(true))
+	return action(label, tip, why, accentInk(theme()), fn).Style(wordLook()).Children(func() { actionWord(word) })
+}
+
+// linkAction 是一条里写字的动作（冲突条的"两个都要"、改动卡的"暂存"、替换预览的"替换这个文件"）：样子同 linkButton，
+// why（nil 是总能点）不空时灰着、提示里写原因。一条里认图标认不出来的动作都写字，图标只留给一看就懂的（上 / 下一处、关闭）。
+func linkAction(label, tip string, why func() string, fn func()) wui.Element {
+	return action(label, tip, why, theme().Text, fn).Style(wordLook()).Children(func() { actionWord(label) })
+}
+
+// markedAction 是字前面有一个色点的 linkAction（冲突条的"用我的"）：点的颜色就是编辑器里那一段的颜色。
+func markedAction(mark style.Color, label, tip string, fn func()) wui.Element {
+	return action(label, tip, nil, theme().Text, fn).Style(wordLook(), style.Gap(4)).Children(func() {
+		wui.Box().Style(style.Width(6), style.Height(6), style.Radius(pillRadius), style.Background(mark), style.NoShrink(true))
+		actionWord(label)
 	})
+}
+
+// wordLook 是写字的动作的大小，actionWord 是里面的字。
+func wordLook() style.Attr {
+	return style.Of(style.Height(rowToolSize), style.PaddingX(textBtnPad), style.NoShrink(true))
+}
+
+func actionWord(word string) {
+	wui.Text(word).Style(style.FontSize(noteFont), style.FontWeight(500), style.SingleLine(true))
 }
 
 // action 是 iconAction、wordAction 的按钮，大小和里面由它们定。

@@ -74,6 +74,13 @@ What changed in each version, newest first.
   - A bar that hides unchanged lines says so once instead of on both sides, and runs of fewer than four lines aren't hidden.
   - The file tree follows a diff of uncommitted changes like it follows a file, and "Reveal Current File" works there.
   - A diff of two images has only the buttons that do something for images.
+- The bars above the text and the card of a change say what their buttons do.
+  - The conflict bar writes out Accept Ours, Accept Theirs and Accept Both, with a dot in the color of the side, and the two
+    that take a whole file. They were icons that had to be learned. "Mark as Resolved" is the main button once nothing is left.
+  - Refresh, Search Again, Copy All and the like are words too, and "Replace in This File" is the main button of a
+    replacement's preview.
+  - The card that opens from a changed line says which change it is, then +12 −3 like every other count, and the keyboard
+    stays in the editor when you press one of its buttons.
 - Find in a file (`⌘F`, `⌥⌘F`) works like Search in the sidebar:
   - Match case, whole word and regular expression are inside the box, and a replacement can use `$1`. A mistake in
     a regular expression is said next to the box.
