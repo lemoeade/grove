@@ -20,8 +20,10 @@ func sidebar(a *app.App, mn *ctxMenus) {
 		term: a.Term(), tree: a.Tree(), focus: a.Win(), menus: mn}
 	git := &gitPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), ops: a.Ops(),
 		repos: a.Repos(), term: a.Term(), focus: a.Win(), wt: a.Wt(), menus: mn}
+	search := &searchPage{win: a.W, wsp: a.Ws, app: a, ops: a.Ops(), repos: a.Repos(), act: a.Search(), focus: a.Win(), width: w}
 	outline := newOutlinePage(a.W.Settings(), a.Ed(), a.Win())
-	tools := map[string][]pageTool{workspace.ModeFiles: files.pageTools(), workspace.ModeGit: git.pageTools(), workspace.ModeOutline: outline.pageTools()}
+	tools := map[string][]pageTool{workspace.ModeFiles: files.pageTools(), workspace.ModeSearch: search.pageTools(),
+		workspace.ModeGit: git.pageTools(), workspace.ModeOutline: outline.pageTools()}
 	mode := func() string { return a.W.Lay.SidebarMode }
 	wide := func() float32 { return w.Get() + grabW } // 右边多出来的 grabW 上面盖着拖条（root）
 	// 侧栏自己不铺底：直接画在窗口底上
@@ -43,7 +45,7 @@ func sidebar(a *app.App, mn *ctxMenus) {
 		remake(mode, func(m string) {
 			switch m {
 			case workspace.ModeSearch:
-				searchView(a.W, a.Ws, a, a.Ops(), a.Repos(), a.Search(), a.Win())
+				search.view()
 			case workspace.ModeGit:
 				git.view()
 			case workspace.ModeOutline:

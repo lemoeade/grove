@@ -9,7 +9,7 @@ import (
 //
 //   - pushButton：带底的按钮（次要 / 主 / 危险），对话框底下的 dlgButton 和横幅里矮一点的 bannerButton 也是它的样子；
 //   - linkButton：横幅、面板里没有底的动作，正文色；textButton 更轻，次级色，跟在一行字后面；
-//   - textField / textArea / searchBox / selectBox：同一种底、边和高。
+//   - textField / textArea / searchBox / selectBox：同一种底、边和高；boxedField 是里面右边带小按钮的。
 //
 // 图标按钮在 widgets.go（toolStyle）。
 
@@ -147,6 +147,12 @@ func linkButton(label, tip string) wui.Element {
 	})
 }
 
+// textBtnPad 是 textButton 的字离它自己（悬停时的底）的边。
+const textBtnPad = 6
+
+// endText 让行尾的 textButton 的字到行的右边为止，和别的行的字对齐：它自己的留白算在外面。
+func endText() style.Attr { return style.Margin(0, -textBtnPad, 0, 0) }
+
 // textButton 是跟在一行字后面的小动作（摘要后面的"再读 5000"，最近搜索的"清除"）：次级色的字，悬停换正文色、
 // 一层淡的灰底。用 Box，点它不把键盘从列表、输入框里拿走。
 func textButton[L, T wui.StringValue](label L, tip T, fn func()) wui.Element {
@@ -158,7 +164,7 @@ func textButton[L, T wui.StringValue](label L, tip T, fn func()) wui.Element {
 func textButtonOn[L, T wui.StringValue](label L, tip T, on, cur func() bool, fn func()) wui.Element {
 	t := theme()
 	plain := style.Of(style.TextColor(t.TextMuted), style.Hover(style.TextColor(t.Text), style.Background(gray(t, grayHover))))
-	b := wui.Box().Style(style.Padding(2, 6), style.Radius(ctlRadius), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
+	b := wui.Box().Style(style.Padding(2, textBtnPad), style.Radius(ctlRadius), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
 	if on == nil && cur == nil {
 		b.Style(plain)
 	} else {
@@ -216,6 +222,24 @@ func searchBox(text *wui.Signal[string], label, placeholder string) *wui.TextInp
 	f := wui.SearchField(text).Placeholder(placeholder)
 	f.Label(label).Style(fieldLook(), style.FontSize(noteFont), style.Grow(1), style.MinWidth(0)) // 左右留的地方给放大镜和清空按钮，不改
 	return f
+}
+
+// boxedField 是右边带几个小按钮的输入框（搜索页的搜索框、替换框）：底和边画在外面这一层，键盘在里面时边是强调色。
+// field 建里面的输入框（样子加上 inBox：自己没有底和边），tools 建右边的按钮（rowToolSize 高），框长成几行时它们留在第一行。
+func boxedField(field, tools func()) wui.Element {
+	return wui.Row().Style(fieldBox(), style.Align(style.Start), style.Hover(style.BorderColor(style.Palette.BorderStrong)),
+		style.FocusWithin(style.BorderColor(style.Palette.Accent))).Children(func() {
+		field()
+		wui.Row().Style(style.Height(boxedLineH), style.Padding(0, 4, 0, 0), style.Align(style.Center), style.NoShrink(true)).Children(tools)
+	})
+}
+
+// boxedLineH 是 boxedField 里一行的高：上下的边画在外面那一层。
+const boxedLineH = ctlHeight - 2
+
+// inBox 是 boxedField 里的输入框：没有自己的底和边。
+func inBox() style.Attr {
+	return style.Of(style.Background(style.Transparent), style.BorderWidth(0))
 }
 
 // selectBox 是一个下拉：和 textField 一样的底、边和高，名字一样靠左 fieldPadX。name（nil 是照写）给值换个显示的名字。

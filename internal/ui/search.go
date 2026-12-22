@@ -19,7 +19,7 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// searchViewAppActs 是 searchView（连同它传下去的函数）用到的 App 方法。
+// searchViewAppActs 是搜索页用到的 App 方法。
 type searchViewAppActs interface {
 	Exec(id string)
 	ListSel(l app.ListID, r *app.Repo) *int
@@ -27,18 +27,57 @@ type searchViewAppActs interface {
 	panelSizeActs
 }
 
-// searchView 是侧栏的搜索页：搜索框和三个开关（区分大小写、全字匹配、正则），可展开的包含 / 排除，
-// 一行摘要，下面是按文件分组的结果。点一处在预览标签里打开并选中它，双击 / 回车固定标签；
-// 点文件行收起 / 展开，← → 也行；在搜索框里按 ↓ 进结果列表，↑ 翻最近搜索。
-// 搜索框左边的箭头（⇧⌘H）展开替换框：结果里画出换成什么，行上的按钮逐处 / 逐个文件替换、排除，"全部替换"先问。
-// 搜索框空着时下面是最近搜索。
-func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, actOps app.OpsMod, actRepos app.ReposMod, actSearch app.SearchMod, actWin app.WinMod) {
-	st := actSearch.State()
-	when(func() bool { return len(wsp.Repos) == 0 }, func() { noRepos(wsp.WsPath, wsp.Hidden, actRepos, actOps) }, func() {
+// searchPage 是侧栏的搜索页：最上面是搜索框（里面右边是区分大小写、全字匹配、正则三个开关）、替换框、范围和可展开的包含 / 排除，
+// 下面一行摘要，再下面是按文件分组的结果。点一处在预览标签里打开并选中它，双击 / 回车固定标签；点文件行收起 / 展开，← → 也行；
+// 在搜索框里按 ↓ 进结果列表，↑ 翻最近搜索。替换框开着时（⇧⌘H）结果里画出换成什么，行上的按钮逐处 / 逐个文件替换、排除，
+// "全部替换"先问。搜索框空着时下面是最近搜索。这一页的按钮在页签那一行的右边（pageTools）。
+type searchPage struct {
+	win   *app.Window
+	wsp   *app.Workspace
+	app   searchViewAppActs
+	ops   app.OpsMod
+	repos app.ReposMod
+	act   app.SearchMod
+	focus app.WinMod
+	width *wui.Memo[float32] // 侧栏多宽
+
+	results wui.Element // 结果列表；没有时不 Valid
+}
+
+// pageTools 是搜索页的按钮：替换、包含 / 排除、收起 / 展开所有文件、在编辑器里打开、重新搜索（正在搜时转圈）。
+func (p *searchPage) pageTools() []pageTool {
+	st := p.act.State
+	has := func() bool { return len(p.wsp.Repos) > 0 }
+	folded := func() bool { return st().AllSearchFilesFolded() }
+	return []pageTool{
+		{icon: iconReplace, name: i18n.T("替换"), id: "view.replace", tip: func() string { return i18n.T("搜索并替换") }, show: has,
+			on: func() bool { return st().Replacing }, run: func() {
+				p.act.SetReplacing(!st().Replacing)
+				if st().Replacing {
+					p.focus.RequestFocus(app.FocusReplace)
+				}
+			}},
+		{icon: iconFilter, name: i18n.T("包含 / 排除的文件"), tip: func() string { return i18n.T("只搜 / 不搜哪些文件") }, show: has,
+			on: func() bool { return st().Globs }, run: p.act.ToggleSearchGlobs},
+		{icon: iconCollapseAll, name: i18n.T("收起所有文件"), show: func() bool { return has() && !folded() }, off: func() bool { return len(st().Rows) == 0 },
+			run: func() { p.act.FoldAllSearchFiles(true) }},
+		{icon: iconExpandAll, name: i18n.T("展开所有文件"), show: func() bool { return has() && folded() }, run: func() { p.act.FoldAllSearchFiles(false) }},
+		{icon: iconSearchDoc, name: i18n.T("在编辑器里打开"), id: "search.openInEditor", tip: func() string {
+			return i18n.T("在编辑器里打开：整页的纯文本，每处带上下文（⌥回车）")
+		}, show: has, off: func() bool { return !st().CanOpenSearchEditor() }, run: p.act.OpenSearchEditor},
+		{icon: iconRefresh, name: i18n.T("重新搜索"), tip: func() string {
+			return i18n.T("按同样的条件再搜一遍：结果里的文件改了会自己跟着变，新配上的文件要重新搜")
+		}, show: has, off: func() bool { return !st().Done }, spin: func() bool { return st().Running }, run: p.act.Research},
+	}
+}
+
+// view 建这一页。
+func (p *searchPage) view() {
+	st := p.act.State()
+	when(func() bool { return len(p.wsp.Repos) == 0 }, func() { noRepos(p.wsp.WsPath, p.wsp.Hidden, p.repos, p.ops) }, func() {
 		wui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-			var results wui.Element // 结果列表；没有时不 Valid
-			searchInputs(win, wsp, actSearch, actWin, func() wui.Element { return results })
-			searchSummary(actSearch)
+			p.inputs()
+			searchSummary(p.act)
 			const (
 				recent = iota
 				hint
@@ -47,7 +86,7 @@ func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, a
 			)
 			remake(func() int {
 				switch idle := !st.Done && !st.Running; {
-				case idle && st.Query.Text == "" && len(win.Shared.SearchHistory) > 0:
+				case idle && st.Query.Text == "" && len(p.win.Shared.SearchHistory) > 0:
 					return recent
 				case idle:
 					return hint
@@ -56,33 +95,61 @@ func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, a
 				}
 				return list
 			}, func(page int) {
+				p.results = wui.Element{}
 				switch page {
 				case recent:
-					recentSearches(win.Shared, actSearch)
+					recentSearches(p.win.Shared, p.act)
 				case hint:
 					message(iconSearch, i18n.T("在所有仓库里搜文字"), i18n.T("敲字就搜，回车立刻搜"))
 				case none:
-					wui.Spacer()
+					nothingFound(p.act)
 				case list:
-					results = searchResults(win, wsp, actApp, actSearch, actWin)
+					p.results = p.list()
 				}
 			})
 		})
 	})
 }
 
-// searchSummary 是结果上面那一行：搜到几处（放不下就折行，范围、超时这些不能截掉）、"再读""撤销上次替换"、重新搜索和在编辑器里打开。
+// nothingFound 是搜完了一行都没有时列表中间的话；有让结果变少的条件时下面一个按钮，去掉它们再搜。
+func nothingFound(actSearch app.SearchMod) {
+	st := actSearch.State()
+	type empty struct {
+		title, why  string
+		bad, narrow bool
+	}
+	remake(func() empty {
+		e := empty{narrow: st.SearchNarrowed() && st.Dismissed() == 0}
+		e.title, e.why, e.bad = actSearch.SearchEmpty()
+		return e
+	}, func(e empty) {
+		if e.bad {
+			messageBad(iconAlert, e.title, e.why)
+			return
+		}
+		var more func()
+		if e.narrow {
+			more = func() {
+				pushButton(i18n.T("去掉条件再搜"), btnPlain).Tooltip(i18n.T("去掉区分大小写、全字匹配、包含 / 排除的文件和范围，在所有仓库里再搜一遍")).OnClick(actSearch.WidenSearch)
+			}
+		}
+		emptyNote(iconSearch, e.title, e.why, faintIcon(theme()), more)
+	})
+}
+
+// searchSummary 是结果上面那一行：搜到几处（放不下就折行，范围、超时这些不能截掉）、"再读""撤销上次替换"。
+// 一行结果都没有时中间写着（nothingFound），这里不重复。
 func searchSummary(actSearch app.SearchMod) {
 	st := actSearch.State()
 	type summary struct {
-		text, undo, undoTip              string
-		failed, running, more, max, done bool
-		rows                             bool
+		text, undo, undoTip string
+		more, max           bool
 	}
 	sum := read(func() summary {
-		v := summary{running: st.Running, more: st.CanSearchMore(), max: st.AtMaxLimit(), done: st.Done && !st.Running,
-			rows: st.Done && st.Res.Err == nil && len(st.Rows) > 0}
-		v.text, v.failed = actSearch.SearchSummary()
+		v := summary{more: st.CanSearchMore(), max: st.AtMaxLimit()}
+		if !st.Done || len(st.Rows) > 0 {
+			v.text, _ = actSearch.SearchSummary()
+		}
 		if st.CanUndoReplace() { // 撤销上次替换在搜索框清空之后也还在
 			v.undo, v.undoTip = i18n.T("撤销上次替换"), st.UndoReplaceTip()
 			if st.UndoIsRefactor() {
@@ -92,74 +159,54 @@ func searchSummary(actSearch app.SearchMod) {
 		return v
 	})
 	has := func(fn func(v summary) bool, then func()) { wui.Show(func() bool { return fn(sum.Get()) }, then) }
-	has(func(v summary) bool { return v.text != "" || v.running || v.undo != "" }, func() {
-		row := wui.Row().Style(s.Padding(0, 12, 4, 12), s.Gap(6), s.Align(s.Center), s.NoShrink(true))
+	has(func(v summary) bool { return v.text != "" || v.undo != "" }, func() {
+		row := wui.Row().Style(s.Padding(0, sidePadR, 4, sideTextX), s.Gap(6), s.Align(s.Center), s.NoShrink(true))
 		ctxMenu(row, func(m menu) {
 			if st.CanOpenSearchEditor() {
 				m.Item(i18n.T("在编辑器里打开")).Do(actSearch.OpenSearchEditor)
 			}
 		})
 		row.Children(func() {
-			text := func() string { return sum.Get().text }
-			wui.Text(text).Style(s.FontSize(noteFont), s.MinWidth(0), s.Shrink(1), s.Grow(1), s.TextColor(func() s.Color {
-				if sum.Get().failed {
-					return s.Palette.Danger
-				}
-				return s.Palette.TextMuted
-			}))
+			wui.Text(func() string { return sum.Get().text }).Style(s.FontSize(noteFont), s.MinWidth(0), s.Shrink(1), s.Grow(1), s.TextColor(s.Palette.TextMuted))
 			has(func(v summary) bool { return v.more }, func() {
-				textButton(i18n.Tf("再读 %d", app.MoreStep), i18n.Tf("再多搜 %d 处（最多 %d 处）", app.MoreStep, search.MaxLimit), actSearch.SearchMore)
+				textButton(i18n.Tf("再读 %d", app.MoreStep), i18n.Tf("再多搜 %d 处（最多 %d 处）", app.MoreStep, search.MaxLimit), actSearch.SearchMore).Style(endText())
 			})
 			has(func(v summary) bool { return v.max }, func() {
 				wui.Text(i18n.T("最多 50 000 处")).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true))
 			})
-			has(func(v summary) bool { return v.done }, func() {
-				rowButton(iconRefresh, i18n.T("重新搜索"), i18n.T("按同样的条件再搜一遍：结果里的文件改了会自己跟着变，新配上的文件要重新搜"), actSearch.Research)
-			})
 			has(func(v summary) bool { return v.undo != "" }, func() {
-				textButton(func() string { return sum.Get().undo }, func() string { return sum.Get().undoTip }, actSearch.UndoReplace)
-			})
-			has(func(v summary) bool { return v.running }, func() { spinner(iconRow) })
-			has(func(v summary) bool { return v.rows }, func() {
-				rowButton(iconSearchDoc, i18n.T("在编辑器里打开"), app.Tip(i18n.T("在编辑器里打开：整页的纯文本，每处带上下文（⌥回车）"), "search.openInEditor"), actSearch.OpenSearchEditor)
+				textButton(func() string { return sum.Get().undo }, func() string { return sum.Get().undoTip }, actSearch.UndoReplace).Style(endText())
 			})
 		})
 	})
 }
 
-// searchFieldX 是下面的开关让开展开替换的箭头（16 宽，间隔 2）、和搜索框左边对齐。
-const searchFieldX = 16 + 2
+// searchTogglesW：侧栏比这窄时搜索框里放不下三个开关（剩下的地方写不了几个字），开关换到框下面一行，"全部替换"只剩图标。
+const searchTogglesW = 190
 
-// searchInputs 是搜索页顶上的搜索框（左边是展开替换的箭头）、替换框、范围胶囊、开关和包含 / 排除。
-func searchInputs(win *app.Window, wsp *app.Workspace, actSearch app.SearchMod, actWin app.WinMod, results func() wui.Element) {
-	st := actSearch.State()
-	globs := bound(func() *bool { return actSearch.SearchInputs().Globs }, actSearch.SearchGlobsToggled)
-	wui.Column().Style(s.Padding(8, 8, 6, 4), s.Gap(6), s.NoShrink(true)).Children(func() {
-		wui.Row().Style(s.Gap(2), s.Align(s.Stretch)).Children(func() {
-			replaceToggle(st, actSearch.SetReplacing, actWin.RequestFocus)
-			wui.Column().Style(s.Gap(6), s.Grow(1), s.MinWidth(0)).Children(func() {
-				queryField(win, actSearch, actWin, results)
-				when(func() bool { return st.Replacing }, func() { replaceField(actSearch, actWin) })
+// inputs 是搜索页顶上的搜索框、替换框、范围胶囊和包含 / 排除。
+func (p *searchPage) inputs() {
+	st := p.act.State()
+	narrow := read(func() bool { return p.width.Get() < searchTogglesW })
+	wui.Column().Style(s.Padding(8, sidePadR, 6, sidePadR), s.Gap(6), s.NoShrink(true)).Children(func() {
+		p.queryField(narrow)
+		wui.Show(narrow, func() { wui.Row().Children(func() { searchToggles(p.act) }) })
+		when(func() bool { return st.Replacing }, func() { replaceField(p.act, p.focus, narrow) })
+		remake(func() app.SearchScope {
+			if sc := st.Scope; sc != nil {
+				return *sc
+			}
+			return app.SearchScope{}
+		}, func(sc app.SearchScope) {
+			if sc.Root == "" {
+				return
+			}
+			wui.Row().Children(func() {
+				full := filepath.Join(sc.Root, filepath.FromSlash(sc.Dir))
+				filterPill(iconFolder, sc.Label(p.wsp.Repos), i18n.Tf("只在 %s 里搜", full), i18n.T("清除范围"), p.act.ClearScope)
 			})
 		})
-		wui.Column().Style(s.Gap(6), s.Padding(0, 0, 0, searchFieldX)).Children(func() {
-			remake(func() app.SearchScope {
-				if sc := st.Scope; sc != nil {
-					return *sc
-				}
-				return app.SearchScope{}
-			}, func(sc app.SearchScope) {
-				if sc.Root == "" {
-					return
-				}
-				wui.Row().Children(func() {
-					full := filepath.Join(sc.Root, filepath.FromSlash(sc.Dir))
-					filterPill(iconFolder, sc.Label(wsp.Repos), i18n.Tf("只在 %s 里搜", full), i18n.T("清除范围"), actSearch.ClearScope)
-				})
-			})
-			searchToggles(actSearch, globs)
-			wui.Show(globs, func() { searchGlobs(actSearch) })
-		})
+		when(func() bool { return st.Globs }, func() { searchGlobs(p.act) })
 	})
 }
 
@@ -186,56 +233,42 @@ func searchGlobs(actSearch app.SearchMod) {
 	}
 }
 
-// replaceToggle 是搜索框左边的箭头：展开 / 收起替换框，和搜索框（展开时连同替换框）一样高。
-func replaceToggle(st *app.SearchState, setReplacing func(on bool), requestFocus func(to app.FocusTarget)) {
-	on := read(func() bool { return st.Replacing })
-	b := wui.Box().Style(toolStyle(false), s.Width(16), s.Height(s.Auto), s.Radius(tinyRadius)).Label(func() string { // 只有 16 宽，toolStyle 的圆角太圆
-		if on.Get() {
-			return i18n.T("隐藏替换")
-		}
-		return i18n.T("显示替换")
-	})
-	tooltip(b, app.Tip(i18n.T("搜索并替换"), "view.replace"))
-	b.Children(func() { foldArrow(iconRow, on.Get) }).OnClick(func() {
-		setReplacing(!st.Replacing)
-		if st.Replacing {
-			requestFocus(app.FocusReplace)
-		}
-	})
-}
-
-// queryField 是搜索框：↓ 进结果列表（翻最近搜索时是往回翻），↑ 翻最近搜索；⇧⏎ 换行（growField），⌥⏎ 开成搜索编辑器。
-// 多行时没有 ↑ ↓ 翻最近搜索。
-func queryField(win *app.Window, actSearch app.SearchMod, actWin app.WinMod, results func() wui.Element) {
-	st := actSearch.State()
-	text := bound(func() *string { return actSearch.SearchInputs().Text }, actSearch.SearchEdited)
-	growField{
-		text: text, label: i18n.T("搜索文字"),
-		tip:  app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search"),
-		line: func() *wui.TextInputElement { return searchBox(text, i18n.T("搜索文字"), i18n.T("搜索")) },
-		keys: func(k wui.TextKey) bool {
-			switch {
-			case k.Mods != 0:
-				return false
-			case k.Key == wui.KeyUp && len(win.Shared.SearchHistory) > 0:
-				actSearch.StepSearch(1)
-			case k.Key == wui.KeyDown:
-				if list := results(); !actSearch.StepSearch(-1) && len(st.Rows) >= 2 && list.Valid() {
-					list.Focus()
-					actSearch.SelectSearchRow(1) // 第一处（第 0 行是它的文件）
-					actSearch.OpenSearchMatch(st.Rows[1].Match, false)
+// queryField 是搜索框，里面右边是三个开关（narrow 时不在里面）：↓ 进结果列表（翻最近搜索时是往回翻），↑ 翻最近搜索；
+// ⇧⏎ 换行（growField），⌥⏎ 开成搜索编辑器。多行时没有 ↑ ↓ 翻最近搜索。
+func (p *searchPage) queryField(narrow *wui.Memo[bool]) {
+	st := p.act.State()
+	text := bound(func() *string { return p.act.SearchInputs().Text }, p.act.SearchEdited)
+	boxedField(func() {
+		growField{
+			text: text, label: i18n.T("搜索文字"),
+			tip:  app.Tip(i18n.T("在所有仓库的文件里搜文字，回车立刻搜，⇧回车换行，⌥回车开成搜索编辑器"), "view.search"),
+			line: func() *wui.TextInputElement { return searchBox(text, i18n.T("搜索文字"), i18n.T("搜索")) },
+			keys: func(k wui.TextKey) bool {
+				switch {
+				case k.Mods != 0:
+					return false
+				case k.Key == wui.KeyUp && len(p.win.Shared.SearchHistory) > 0:
+					p.act.StepSearch(1)
+				case k.Key == wui.KeyDown:
+					if !p.act.StepSearch(-1) && len(st.Rows) >= 2 && p.results.Valid() {
+						p.results.Focus()
+						p.act.SelectSearchRow(1) // 第一处（第 0 行是它的文件）
+						p.act.OpenSearchMatch(st.Rows[1].Match, false)
+					}
+				default:
+					return false
 				}
-			default:
-				return false
-			}
-			return true
-		},
-		enter: actSearch.SearchSubmitted, altEnter: actSearch.SearchToEditor,
-		take: func() bool { return actWin.TakeFocus(app.FocusSearch) },
-	}.build()
+				return true
+			},
+			enter: p.act.SearchSubmitted, altEnter: p.act.SearchToEditor,
+			take: func() bool { return p.focus.TakeFocus(app.FocusSearch) },
+		}.build()
+	}, func() {
+		wui.Show(narrow, nil, func() { searchToggles(p.act) })
+	})
 }
 
-// growField 是平时一行的输入框：⇧⏎ 在光标处换行，有了换行就换成多行的框（等宽，最多 4 行；⏎ 还是提交、⇧⏎ 换行），
+// growField 是 boxedField 里平时一行的输入框：⇧⏎ 在光标处换行，有了换行就换成多行的框（等宽，最多 4 行；⏎ 还是提交、⇧⏎ 换行），
 // 清空了回到一行。
 type growField struct {
 	text       *wui.Signal[string]
@@ -278,13 +311,14 @@ func (g growField) build() {
 			}
 			return alt(k) // ⇧⏎ 换行
 		})
-		made(f.Style(s.MinHeight(0), s.FontSize(noteFont), s.Font(mono()), s.Grow(1), s.MinWidth(0)))
+		made(f.Style(inBox(), s.MinHeight(0), s.FontSize(noteFont), s.Font(mono()), s.Grow(1), s.MinWidth(0)))
 		if caret >= 0 {
 			f.SetTextSelection(caret, caret)
 			caret = -1
 		}
 	}, func() {
 		f := g.line()
+		f.Style(inBox(), s.Height(boxedLineH))
 		made(f.OnSubmit(g.enter).OnTextKey(func(k wui.TextKey) bool {
 			if k.Key != wui.KeyEnter || k.Mods != wui.Shift {
 				return alt(k) || g.keys != nil && g.keys(k)
@@ -306,13 +340,23 @@ func (g growField) build() {
 	})
 }
 
-// replaceField 是替换框和"全部替换（N 处）"：框里回车也是全部替换（都先问）；⇧⏎ 换行，和搜索框一样换成多行的框。
-func replaceField(actSearch app.SearchMod, actWin app.WinMod) {
+// replaceField 是替换框，里面右边是"全部替换"和预览（开第一个文件的替换预览）；几处写在摘要里。框里回车也是全部替换（都先问）；
+// ⇧⏎ 换行，和搜索框一样换成多行的框。narrow 时"全部替换"只剩图标。
+func replaceField(actSearch app.SearchMod, actWin app.WinMod, narrow *wui.Memo[bool]) {
 	st := actSearch.State()
 	count := read(func() int { n, _ := st.Count(); return n })
 	regexp := read(func() bool { return st.Query.Regexp })
 	text := bound(func() *string { return actSearch.SearchInputs().Replace }, nil)
-	wui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+	why := func() string {
+		switch n, _ := st.Count(); {
+		case n == 0:
+			return i18n.T("没有要替换的")
+		case !st.CanReplace():
+			return i18n.T("等搜索完成")
+		}
+		return ""
+	}
+	boxedField(func() {
 		growField{
 			text: text, label: i18n.T("替换为"), tip: i18n.T("空着就是删掉；⇧回车换行；开着的文件改编辑器里的，没开的直接写盘"),
 			line: func() *wui.TextInputElement {
@@ -332,42 +376,30 @@ func replaceField(actSearch app.SearchMod, actWin app.WinMod) {
 			},
 			take: func() bool { return actWin.TakeFocus(app.FocusReplace) },
 		}.build()
-	})
-	// 一行字说有几处，右边两个图标：全部替换（强调色）、预览（开第一个文件的替换预览）
-	why := func() string {
-		switch n, _ := st.Count(); {
-		case n == 0:
-			return i18n.T("没有要替换的")
-		case !st.CanReplace():
-			return i18n.T("等搜索完成")
-		}
-		return ""
-	}
-	wui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		wui.Text(func() string { return i18n.Tn("%d 处", count.Get()) }).Style(s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Grow(1), s.Margin(0, 0, 0, 2))
-		iconAction(iconReplace, func() string { return i18n.Tf("全部替换（%d 处）", count.Get()) }, app.Tip(i18n.T("全部替换…"), "search.replaceAll"), why, accentInk(theme()), actSearch.ReplaceAll)
+	}, func() {
+		all := func() string { return i18n.Tf("全部替换（%d 处）", count.Get()) }
+		tip := app.Tip(i18n.T("全部替换…"), "search.replaceAll")
+		wui.Show(narrow, func() { iconAction(iconReplace, all, tip, why, accentInk(theme()), actSearch.ReplaceAll) }, func() {
+			wordAction(i18n.T("全部替换"), all, tip, why, actSearch.ReplaceAll)
+		})
 		iconAction(iconEye, i18n.T("预览"), i18n.T("先在一个 diff 标签里看第一个文件换完的样子，不写盘"), why, s.Color{}, actSearch.PreviewReplaceFirst)
 	})
 }
 
-// searchToggles 是三个开关和"包含 / 排除"的展开按钮。
-func searchToggles(actSearch app.SearchMod, globs *wui.Signal[bool]) {
-	wui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		for _, o := range []struct {
-			on          func() *bool
-			text, label string
-		}{
-			{func() *bool { return actSearch.SearchInputs().Case }, "Aa", i18n.T("区分大小写")},
-			{func() *bool { return actSearch.SearchInputs().Word }, "ab", i18n.T("全字匹配")},
-			{func() *bool { return actSearch.SearchInputs().Regexp }, ".*", i18n.T("正则表达式")},
-		} {
-			filterToggle(bound(o.on, actSearch.SearchNow), o.label, o.label, func() {
-				wui.Text(o.text).Style(s.Font(mono()), s.FontSize(capFont), s.SingleLine(true))
-			})
-		}
-		wui.Spacer()
-		filterToggle(globs, i18n.T("包含 / 排除的文件"), i18n.T("只搜 / 不搜哪些文件"), func() { wui.Icon(iconFilter).Style(s.FontSize(iconRow)) })
-	})
+// searchToggles 是三个开关：区分大小写、全字匹配、正则。
+func searchToggles(actSearch app.SearchMod) {
+	for _, o := range []struct {
+		on          func() *bool
+		text, label string
+	}{
+		{func() *bool { return actSearch.SearchInputs().Case }, "Aa", i18n.T("区分大小写")},
+		{func() *bool { return actSearch.SearchInputs().Word }, "ab", i18n.T("全字匹配")},
+		{func() *bool { return actSearch.SearchInputs().Regexp }, ".*", i18n.T("正则表达式")},
+	} {
+		filterToggle(bound(o.on, actSearch.SearchNow), o.label, o.label, func() {
+			wui.Text(o.text).Style(s.Font(mono()), s.FontSize(capFont), s.SingleLine(true))
+		})
+	}
 }
 
 // searchTail 是最近搜索一行后面的灰字：当时开着的开关（Aa ab .*）、包含的、"−"排除的、两个"也搜"。没有是 ""。
@@ -390,9 +422,9 @@ func searchTail(e workspace.SearchEntry) string {
 
 // recentSearches 是搜索框空着时的最近搜索：点一条拿它来搜，× 去掉一条，"清除"全清。
 func recentSearches(shared *workspace.Shared, act app.SearchMod) {
-	wui.Row().Style(s.Padding(4, 12, 4, 12), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, sidePadR, 0, sideTextX), s.Gap(6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		wui.Text(i18n.T("最近搜索")).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1))
-		textButton(i18n.T("清除"), i18n.T("清除最近搜索"), act.ClearSearches).Label(i18n.T("清除最近搜索"))
+		textButton(i18n.T("清除"), i18n.T("清除最近搜索"), act.ClearSearches).Label(i18n.T("清除最近搜索")).Style(endText())
 	})
 	at := func(e workspace.SearchEntry) int { return slices.Index(shared.SearchHistory, e) } // 每条都不一样（noteSearch 去重）
 	wui.ScrollView().Style(s.Grow(1), s.MinHeight(0), s.Padding(0, 0, 4, 0)).Children(func() {
@@ -410,7 +442,7 @@ func recentRow(e workspace.SearchEntry, use, forget func()) {
 		label += "  " + tail
 	}
 	hover := wui.NewSignal(false)
-	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH), s.Padding(0, 4, 0, sideTextX), s.Gap(6)).
+	wui.Row().Style(plainRow(nil, false), s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideTextX), s.Gap(6)).
 		Label(i18n.Tf("最近搜索 %s", label)).Tooltip(label).OnHover(hover.Set).OnClick(use).Children(func() {
 		wui.Icon(iconHistory).Style(s.FontSize(iconRow), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
 		wui.Text(q).Style(s.Font(mono()), s.FontSize(noteFont), oneLine(), s.NoShrink(true), s.MaxWidth(320))
@@ -419,7 +451,9 @@ func recentRow(e workspace.SearchEntry, use, forget func()) {
 		}
 		wui.Spacer()
 		wui.Show(hover, func() {
-			rowButton(iconClose, i18n.Tf("从最近搜索里去掉 %s", q), i18n.T("从最近搜索里去掉"), forget)
+			rowTools(func() {
+				rowButton(iconClose, i18n.Tf("从最近搜索里去掉 %s", q), i18n.T("从最近搜索里去掉"), forget)
+			})
 		})
 	})
 }
@@ -427,8 +461,9 @@ func recentRow(e workspace.SearchEntry, use, forget func()) {
 // searchItem 是结果列表的一行：app.SearchRow 和它指着的那一处（文件行是第一处），行上画的都在里面。
 type searchItem struct {
 	app.SearchRow
-	m   search.Match
-	one bool // 工作区里只有一个仓库：行里不写仓库。加了、移除了仓库以后行要重画
+	m      search.Match
+	one    bool // 工作区里只有一个仓库：行里不写仓库。加了、移除了仓库以后行要重画
+	digits int  // 这个文件里最大的行号几位：行号右对齐
 }
 
 // searchRowKey 是结果列表行的稳定键：用匹配本身的文件和位置而非结果下标，重搜或排除别的行导致下标重排时，
@@ -455,27 +490,37 @@ func (sr searchRow) label(it searchItem) string {
 	return i18n.Tf("结果 %s:%s:%s", file, strconv.Itoa(it.m.Line+1), strconv.Itoa(it.m.Col+1))
 }
 
-// searchResults 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
-func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, actSearch app.SearchMod, actWin app.WinMod) wui.Element {
-	st := actSearch.State()
+// list 是按文件分组的结果列表。键盘在列表上时 ⌘↩ 替换选中的一处 / 文件（替换框开着时），⌫ 排除它。
+func (p *searchPage) list() wui.Element {
+	actSearch, st := p.act, p.act.State()
 	// 结果可以有几万处：版本变了才重读，不是每次跳都读一遍
-	rev, one := read(st.Rev), read(func() bool { return wsp.OneRepo() != nil })
+	rev, one := read(st.Rev), read(func() bool { return p.wsp.OneRepo() != nil })
 	items := wui.NewMemoFunc(func() []searchItem {
 		rev.Get()
 		out := make([]searchItem, len(st.Rows))
-		for i, r := range st.Rows {
-			out[i] = searchItem{r, st.Res.Matches[r.Match], one.Get()}
+		digits := 0
+		for i := len(st.Rows) - 1; i >= 0; i-- { // 从后往前：一个文件里最后一处的行号最大
+			r := st.Rows[i]
+			m := st.Res.Matches[r.Match]
+			if !r.File {
+				digits = max(digits, len(strconv.Itoa(m.Line+1)))
+			}
+			out[i] = searchItem{r, m, one.Get(), digits}
+			if r.File {
+				digits = 0
+			}
 		}
 		return out
 	}, func(a, b []searchItem) bool { return false })
-	row := searchRow{wsp: wsp, set: win.Settings(), proc: win.Proc, st: st, act: actSearch, repos: actApp, width: panelSize(actApp, app.PanelSidebar, defaultSidebarW),
+	row := searchRow{wsp: p.wsp, set: p.win.Settings(), proc: p.win.Proc, st: st, act: actSearch, repos: p.app, width: p.width,
 		replacing: read(func() bool { return st.Replacing }), can: read(func() bool { return st.Replacing && st.CanReplace() })}
-	_, list := sideList(win.Settings(), wsOf(win, wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
+	_, list := sideList(p.win.Settings(), wsOf(p.win, p.wsp).scroll(app.ListSearch), items, searchItem.key, row.build)
+	clearGrab(list.Element)
 
 	// 应用记的是行号，列表记的是键
 	sel := wui.NewSignal(searchRowKey{})
 	now := read(func() searchRowKey { // 应用选着的那一行
-		if i := *actApp.ListSel(app.ListSearch, nil); i >= 0 && i < len(st.Rows) {
+		if i := *p.app.ListSel(app.ListSearch, nil); i >= 0 && i < len(st.Rows) {
 			return searchItem{SearchRow: st.Rows[i], m: st.Res.Matches[st.Rows[i].Match]}.key()
 		}
 		return searchRowKey{}
@@ -486,12 +531,12 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs
 			return
 		}
 		if i := slices.IndexFunc(items.Peek(), func(it searchItem) bool { return it.key() == k }); i >= 0 { // 方向键、按下指针挪的
-			*actApp.ListSel(app.ListSearch, nil) = i
+			*p.app.ListSel(app.ListSearch, nil) = i
 			actSearch.OnSearchRow(false, false)
 		}
 	})
 	list.Select(sel).RowLabel(row.label).OnActivate(func(searchItem) { actSearch.OnSearchRow(false, true) })
-	listReqs(actWin.TakeListReq, app.ListSearch, list)
+	listReqs(p.focus.TakeListReq, app.ListSearch, list)
 
 	list.OnShortcut(0, wui.KeyLeft, func() { actSearch.FoldSearchFile(false) })
 	list.OnShortcut(0, wui.KeyRight, func() { actSearch.FoldSearchFile(true) })
@@ -587,11 +632,13 @@ func (sr searchRow) file(it searchItem, on func() bool, hover *wui.Signal[bool])
 		}
 		dirLabel(func(w float32) string { return midDir(strings.Join(where, " · "), w) }, on)
 		wui.Show(hover, func() {
-			wui.Show(sr.can, func() {
-				label := i18n.Tn("替换这个文件里的 %d 处", it.Count)
-				rowButton(iconReplace, label, label, func() { sr.act.ReplaceFile(it.Match) })
+			rowTools(func() {
+				wui.Show(sr.can, func() {
+					label := i18n.Tn("替换这个文件里的 %d 处", it.Count)
+					rowButton(iconReplace, label, label, func() { sr.act.ReplaceFile(it.Match) })
+				})
+				rowButton(iconClose, i18n.T("排除这个文件"), i18n.T("排除这个文件（不显示，全部替换时跳过）"), func() { sr.act.DismissFile(it.Match) })
 			})
-			rowButton(iconClose, i18n.T("排除这个文件"), i18n.T("排除这个文件（不显示，全部替换时跳过）"), func() { sr.act.DismissFile(it.Match) })
 		}, func() { pill(strconv.Itoa(it.Count), t.TextMuted, on) })
 	})
 }
@@ -600,10 +647,11 @@ func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]
 	t := theme()
 	full, hit, after := previewParts(it.m)
 	line, code := strconv.Itoa(it.m.Line+1), s.Of(s.Font(mono()), s.FontSize(noteFont))
-	const left, right, gap = sideArrowX + 16 + 6, 4, 8 // 行号和上面的文件图标左边齐
-	before := read(func() string {                     // 前面的字太长时从开头截，命中的字总看得见
-		width := func(t string) float32 { return wui.ShapeText(t, code, 0).Width }
-		return hitBefore(full, hit, after, sr.width.Get()-left-right-gap-width(line), width)
+	const gap = 8
+	width := func(t string) float32 { return wui.ShapeText(t, code, 0).Width }
+	lineW := width(strings.Repeat("0", max(3, it.digits))) // 一个文件里的行号右对齐；至少三位宽，小文件之间代码也对得齐
+	before := read(func() string {                         // 前面的字太长时从开头截，命中的字总看得见
+		return hitBefore(full, hit, after, sr.width.Get()+grabW-sideRowX-sidePadR-gap-lineW, width)
 	})
 	mark := func(c s.Color, more ...s.Attr) s.Attr { // 一段字的底；在强调色的选中块上换成 AccentText 的一层
 		if on != nil && on() {
@@ -617,23 +665,25 @@ func (sr searchRow) match(it searchItem, on func() bool, hover *wui.Signal[bool]
 		}
 		return sr.st.Preview(it.Match)
 	})
-	wui.Row().Style(s.Height(treeRowH), s.Padding(0, right, 0, left), s.Gap(gap), s.Align(s.Center)).Children(func() {
-		wui.Text(line).Style(code, mutedText(on), s.SingleLine(true), s.NoShrink(true))
+	wui.Row().Style(s.Height(treeRowH), s.Padding(0, sidePadR, 0, sideRowX), s.Gap(gap), s.Align(s.Center)).Children(func() {
+		wui.Text(line).Style(code, mutedText(on), s.SingleLine(true), s.NoShrink(true), s.Width(lineW), s.TextAlign(s.End))
 		wui.Spans(func() []wui.Span {
 			if !sr.replacing.Get() {
 				return []wui.Span{{Text: before.Get()}, {Text: hit, Style: mark(gray(t, grayPress), s.FontWeight(600))}, {Text: after}}
 			}
 			spans := []wui.Span{{Text: before.Get()}, {Text: hit, Style: mark(changeWord(t, t.Danger), s.Strikethrough(true))}}
-			if with := repl.Get(); with != "" {
-				spans = append(spans, wui.Span{Text: with, Style: mark(changeWord(t, t.Success))})
+			if with := repl.Get(); with != "" { // 空开一点：底比字宽，挨着的两块会叠
+				spans = append(spans, wui.Span{Text: with, Style: mark(changeWord(t, t.Success), s.MarginLeft(4))})
 			}
 			return append(spans, wui.Span{Text: after})
 		}).Style(code, onAccentText(on, t.Text), oneLine(), s.Grow(1), s.Shrink(1))
 		wui.Show(hover, func() {
-			wui.Show(sr.can, func() {
-				rowButton(iconReplace, i18n.T("替换这一处"), app.Tip(i18n.T("替换这一处"), "search.replaceOne"), func() { sr.act.ReplaceOne(it.Match) })
+			rowTools(func() {
+				wui.Show(sr.can, func() {
+					rowButton(iconReplace, i18n.T("替换这一处"), app.Tip(i18n.T("替换这一处"), "search.replaceOne"), func() { sr.act.ReplaceOne(it.Match) })
+				})
+				rowButton(iconClose, i18n.T("排除"), app.Tip(i18n.T("排除这一处（不显示，全部替换时跳过）"), "search.dismiss"), func() { sr.act.DismissMatch(it.Match) })
 			})
-			rowButton(iconClose, i18n.T("排除"), app.Tip(i18n.T("排除这一处（不显示，全部替换时跳过）"), "search.dismiss"), func() { sr.act.DismissMatch(it.Match) })
 		})
 	})
 }

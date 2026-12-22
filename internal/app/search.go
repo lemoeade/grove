@@ -39,7 +39,7 @@ type SearchState struct {
 	Globs bool // 显示"包含 / 排除"两个框
 
 	Replace   string // 替换成的文字（空的就是删掉）
-	Replacing bool   // 显示替换那一行（⇧⌘H、搜索框左边的箭头）
+	Replacing bool   // 显示替换框（⇧⌘H、页签那一行的"替换"）
 	Scope     *SearchScope
 
 	Running bool
@@ -188,7 +188,7 @@ func (sm SearchMod) SearchMore() {
 	sm.search(min(s.resQ.MatchCap()+MoreStep, search.MaxLimit), true)
 }
 
-// Research 是摘要那一行的"重新搜索"：按搜出这些结果的条件、同样的处数再搜一遍（结果跟着磁盘变只重读结果里有的文件，
+// Research 是页签那一行的"重新搜索"：按搜出这些结果的条件、同样的处数再搜一遍（结果跟着磁盘变只重读结果里有的文件，
 // 外面新配上的要靠它），收起的、排除的、选中的留着。框里的条件已经改了（还没搜）就是普通的重搜。
 func (sm SearchMod) Research() {
 	s := sm.st()
@@ -519,13 +519,45 @@ func (sm SearchMod) ToggleSearchFile(row int) {
 	}
 	s.aux.collapsed[k] = !s.aux.collapsed[k]
 	s.rebuild()
+	if s.Sel >= 0 {
+		s.selectFile(m)
+	}
+}
+
+// selectFile 选中 m 所在的文件那一行。
+func (s *SearchState) selectFile(m search.Match) {
 	for i, r := range s.Rows {
-		if r.File && s.Res.Matches[r.Match].Root == m.Root && s.Res.Matches[r.Match].Path == m.Path {
-			if s.Sel >= 0 {
-				s.Sel = i
-			}
+		if f := s.Res.Matches[r.Match]; r.File && f.Root == m.Root && f.Path == m.Path {
+			s.Sel = i
 			return
 		}
+	}
+}
+
+// AllSearchFilesFolded 是结果里的文件是不是都收着。每次跳都看：只比两个记着的数。
+func (s *SearchState) AllSearchFilesFolded() bool {
+	_, files := s.Count()
+	return len(s.Rows) > 0 && len(s.Rows) == files
+}
+
+// FoldAllSearchFiles 收起 / 展开结果里所有的文件，选中留在那个文件上。
+func (sm SearchMod) FoldAllSearchFiles(fold bool) {
+	s := sm.st()
+	var at *search.Match
+	if s.Sel >= 0 && s.Sel < len(s.Rows) {
+		at = &s.Res.Matches[s.Rows[s.Sel].Match]
+	}
+	s.aux.collapsed = map[fileKey]bool{}
+	if fold {
+		for _, r := range s.Rows {
+			if m := s.Res.Matches[r.Match]; r.File {
+				s.aux.collapsed[fileKey{m.Root, m.Path}] = true
+			}
+		}
+	}
+	s.rebuild()
+	if at != nil {
+		s.selectFile(*at)
 	}
 }
 
@@ -732,6 +764,12 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 	if d := s.Dismissed(); d > 0 {
 		text += i18n.Tf("（排除了 %d 处）", d)
 	}
+	return text + sm.searchNotes(), false
+}
+
+// searchNotes 是这次搜索另外要说的，每条前面带 " · "：范围、被忽略的没搜全、正则超时、用的是高级正则。
+func (sm SearchMod) searchNotes() string {
+	s, text := sm.st(), ""
 	if s.Scope != nil {
 		text += i18n.Tf(" · 范围 %s", s.Scope.Label(sm.a.Ws.Repos))
 	}
@@ -744,7 +782,55 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 	if s.Res.Advanced { // 这次的正则走的 regexp2（反向引用、环视）
 		text += i18n.T(" · 高级正则")
 	}
-	return text, false
+	return text
+}
+
+// SearchEmpty 是搜完了一行都没有时列表中间写的：没有结果（或搜不了、都排除了）和为什么；bad 是搜索本身出错了。
+func (sm SearchMod) SearchEmpty() (title, why string, bad bool) {
+	s := sm.st()
+	switch d := s.Dismissed(); {
+	case s.Res.Err != nil:
+		return i18n.T("搜不了"), i18n.T(s.Res.Err.Error()), true
+	case d > 0:
+		return i18n.T("结果都排除了"), i18n.T("在搜索框里按回车重新搜"), false
+	}
+	return i18n.T("没有结果"), strings.TrimPrefix(strings.Join(queryLimits(s.Query), " · ")+sm.searchNotes(), " · "), false
+}
+
+// queryLimits 是查询 q 的条件，一条一段字；"也搜"的两个和范围另外说。
+func queryLimits(q search.Query) []string {
+	var out []string
+	if q.CaseSensitive {
+		out = append(out, i18n.T("区分大小写"))
+	}
+	if q.WholeWord {
+		out = append(out, i18n.T("全字"))
+	}
+	if q.Regexp {
+		out = append(out, i18n.T("正则"))
+	}
+	if q.Include != "" {
+		out = append(out, i18n.Tf("包含 %s", q.Include))
+	}
+	if q.Exclude != "" {
+		out = append(out, i18n.Tf("排除 %s", q.Exclude))
+	}
+	return out
+}
+
+// SearchNarrowed 是有没有让结果变少的条件开着：区分大小写、全字匹配、包含 / 排除的文件、范围。
+func (s *SearchState) SearchNarrowed() bool {
+	q := s.Query
+	return q.CaseSensitive || q.WholeWord || q.Include != "" || q.Exclude != "" || s.Scope != nil
+}
+
+// WidenSearch 是没有结果时的"去掉条件再搜"：SearchNarrowed 说的几个都去掉，在所有仓库里重新搜。
+func (sm SearchMod) WidenSearch() {
+	s := sm.st()
+	q := &s.Query
+	q.CaseSensitive, q.WholeWord, q.Include, q.Exclude = false, false, "", ""
+	s.Scope = nil
+	sm.SearchNow()
 }
 
 // Search 是搜索页的状态（界面读；改它走下面的方法，控件绑着的值走 SearchInputs）。
@@ -753,12 +839,12 @@ func (sm SearchMod) State() *SearchState { return sm.st() }
 // Rev 是结果列表的版本：Rows（就地重算）、Res 或排除的变了就递增，界面按它决定要不要重读几千行。
 func (s *SearchState) Rev() int { return s.ver }
 
-// SearchInputs 是搜索页上的控件直接绑着的值：输入框改字、开关切换就写在这里，改完界面调 SearchEdited / SearchNow
-// （包含 / 排除的展开按钮调 SearchGlobsToggled），结果列表的选中行跟着键盘和点击走。
+// SearchInputs 是搜索页上的控件直接绑着的值：输入框改字、开关切换就写在这里，改完界面调 SearchEdited / SearchNow，
+// 结果列表的选中行跟着键盘和点击走。
 type SearchInputs struct {
-	Text, Replace, Include, Exclude         *string
-	Case, Word, Regexp, Ignored, Big, Globs *bool
-	Sel                                     *int
+	Text, Replace, Include, Exclude  *string
+	Case, Word, Regexp, Ignored, Big *bool
+	Sel                              *int
 }
 
 // SearchInputs 见 SearchInputs 类型。
@@ -767,19 +853,20 @@ func (sm SearchMod) SearchInputs() SearchInputs {
 	q := &s.Query
 	return SearchInputs{
 		Text: &q.Text, Replace: &s.Replace, Include: &q.Include, Exclude: &q.Exclude,
-		Case: &q.CaseSensitive, Word: &q.WholeWord, Regexp: &q.Regexp, Ignored: &q.Ignored, Big: &q.Big, Globs: &s.Globs,
+		Case: &q.CaseSensitive, Word: &q.WholeWord, Regexp: &q.Regexp, Ignored: &q.Ignored, Big: &q.Big,
 		Sel: &s.Sel,
 	}
 }
 
-// SetReplacing 显示 / 收起替换那一行（搜索框左边的箭头）。
+// SetReplacing 显示 / 收起替换框（页签那一行的"替换"）。
 func (sm SearchMod) SetReplacing(on bool) { sm.st().Replacing = on }
 
 // SelectSearchRow 选中结果列表的第 i 行（在搜索框里按 ↓ 进结果列表）。
 func (sm SearchMod) SelectSearchRow(i int) { sm.st().Sel = i }
 
-// SearchGlobsToggled 是点了"包含 / 排除"的展开按钮之后：收起就是不再按它们筛（两个"也搜"一样），有筛的就清掉重搜。
-func (sm SearchMod) SearchGlobsToggled() {
+// ToggleSearchGlobs 展开 / 收起"包含 / 排除"（页签那一行的按钮）：收起就是不再按它们筛（两个"也搜"一样），有筛的就清掉重搜。
+func (sm SearchMod) ToggleSearchGlobs() {
+	sm.st().Globs = !sm.st().Globs
 	q := &sm.st().Query
 	if sm.st().Globs || q.Include == "" && q.Exclude == "" && !q.Ignored && !q.Big {
 		return

@@ -79,7 +79,7 @@ func (s *SearchState) CanOpenSearchEditor() bool {
 	return s.Running && !s.Done || s.Done && s.Res.Err == nil && len(s.Rows) > 0
 }
 
-// OpenSearchEditor 把搜索页现在显示的结果（没排除的几处）开成搜索编辑器（摘要行的图标、表头右键、search.openInEditor）：
+// OpenSearchEditor 把搜索页现在显示的结果（没排除的几处）开成搜索编辑器（页签那一行的按钮、摘要右键、search.openInEditor）：
 // 同一个查询的标签已经开着就重写它。还没有结果、正在搜就等搜完再开。
 func (sm SearchMod) OpenSearchEditor() {
 	s := sm.st()
@@ -310,22 +310,7 @@ func searchHeader(res search.Result, q search.Query, scope string, dismissed int
 	if dismissed > 0 {
 		b.WriteString(i18n.Tf("（排除了 %d 处）", dismissed))
 	}
-	parts := []string{"“" + shortQuery(q.Text, 200) + "”"}
-	if q.CaseSensitive {
-		parts = append(parts, i18n.T("区分大小写"))
-	}
-	if q.WholeWord {
-		parts = append(parts, i18n.T("全字"))
-	}
-	if q.Regexp {
-		parts = append(parts, i18n.T("正则"))
-	}
-	if q.Include != "" {
-		parts = append(parts, i18n.Tf("包含 %s", q.Include))
-	}
-	if q.Exclude != "" {
-		parts = append(parts, i18n.Tf("排除 %s", q.Exclude))
-	}
+	parts := append([]string{"“" + shortQuery(q.Text, 200) + "”"}, queryLimits(q)...)
 	if q.Ignored {
 		parts = append(parts, i18n.T("含被忽略的文件"))
 	}

@@ -54,7 +54,7 @@ const (
 const (
 	toolSize      = 28 // 标题栏、面板头、侧栏头的图标按钮（toolButton / iconButton / toggleButton），图标 iconTool
 	midToolSize   = 24 // Git 栏仓库段头的拉取 / 推送（syncButton 的高）；展开的提交里的按钮；工作树行上的审查 / 合并
-	smallToolSize = 22 // 工作树一行、摘要行上的按钮（跳到终端、审查、移除、上一个 / 下一个）；筛选开关 filterToggle
+	smallToolSize = 22 // 工作树一行、摘要行上的按钮（跳到终端、审查、移除、上一个 / 下一个）
 	rowToolSize   = 20 // 列表行里的小按钮（rowButton、iconAction）
 	closeSize     = 18 // 标签上关掉的 ×（编辑器标签、终端标签）
 	tinyToolSize  = 16 // 跟着一行小字的按钮：状态栏批量进度后面的停止（图标 iconInline）
@@ -188,11 +188,23 @@ func iconAction[L wui.StringValue](ic *wui.SVG, label L, tip string, why func() 
 
 // iconActionSize 是 iconAction，热区 size 见方（工作树行上的合并和旁边的审查一样 midToolSize）。
 func iconActionSize[L wui.StringValue](size float32, ic *wui.SVG, label L, tip string, why func() string, fg style.Color, fn func()) wui.Element {
+	return action(label, tip, why, fg, fn).Style(style.Width(size), style.Height(size)).Children(func() { wui.Icon(ic).Style(style.FontSize(iconRow)) })
+}
+
+// wordAction 是写字的 iconAction（替换框里的"全部替换"）：强调色的小字，高和旁边的图标一样；word 是画的字，label 是名字。
+func wordAction[L wui.StringValue](word string, label L, tip string, why func() string, fn func()) wui.Element {
+	return action(label, tip, why, accentInk(theme()), fn).Style(style.Height(rowToolSize), style.PaddingX(textBtnPad)).Children(func() {
+		wui.Text(word).Style(style.FontSize(noteFont), style.FontWeight(500), style.SingleLine(true))
+	})
+}
+
+// action 是 iconAction、wordAction 的按钮，大小和里面由它们定。
+func action[L wui.StringValue](label L, tip string, why func() string, fg style.Color, fn func()) wui.Element {
 	if why == nil {
 		why = func() string { return "" }
 	}
 	no := read(why)
-	b := wui.ButtonBase().Style(style.Width(size), style.Height(size), style.Dynamic(func() style.Attr {
+	b := wui.ButtonBase().Style(style.Dynamic(func() style.Attr {
 		switch {
 		case no.Get() != "":
 			return toolOff()
@@ -212,7 +224,6 @@ func iconActionSize[L wui.StringValue](size float32, ic *wui.SVG, label L, tip s
 		}
 		return full
 	})
-	b.Children(func() { wui.Icon(ic).Style(style.FontSize(iconRow)) })
 	return b.OnClick(func() {
 		if why() == "" {
 			fn()
@@ -220,12 +231,12 @@ func iconActionSize[L wui.StringValue](size float32, ic *wui.SVG, label L, tip s
 	})
 }
 
-// filterToggle 是筛选开关（历史的 所有分支 / 提交图，搜索的 Aa ab .* 和包含 / 排除）：smallToolSize 见方、没有边，
+// filterToggle 是搜索框里的筛选开关（Aa ab .*）：rowToolSize 见方、没有边，
 // 开着是强调色的浅底和强调色（面板开关 toggleButton 是浅底 + 字色，不动），关着是次级色、悬停一层淡底。
 // 还是切换按钮（读屏念"开 / 关"）；fn 画里面（图标，或几个等宽字，颜色照这里的，不用自己设）。on 一般是 bound 的。
 func filterToggle(on *wui.Signal[bool], label, tip string, fn func()) wui.Element {
 	t := theme()
-	b := wui.ToggleBase(on).Label(label).Style(style.Width(smallToolSize), style.Height(smallToolSize), style.Align(style.Center), style.Justify(style.Center),
+	b := wui.ToggleBase(on).Label(label).Style(style.Width(rowToolSize), style.Height(rowToolSize), style.Align(style.Center), style.Justify(style.Center),
 		style.Radius(ctlRadius), style.NoShrink(true), style.Cursor(style.CursorPointer), style.TextColor(t.TextMuted),
 		style.Hover(style.Background(gray(t, grayHover)), style.TextColor(t.Text)), style.Pressed(style.Background(gray(t, grayPress)), style.TextColor(t.Text)),
 		style.Checked(style.Background(accentWash(t)), style.TextColor(accentInk(t))))

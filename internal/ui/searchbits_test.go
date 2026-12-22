@@ -111,7 +111,7 @@ func TestReplaceRow(t *testing.T) {
 	wait("Git 状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 2 })
 
 	// 收起替换框：结果里只有排除，没有替换
-	mustClickRow(t, tt, "隐藏替换")
+	mustClick(t, tt, "替换")
 	if uitest.Replacing(a) {
 		t.Fatal("没收起")
 	}

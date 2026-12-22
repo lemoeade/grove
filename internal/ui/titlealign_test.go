@@ -183,7 +183,7 @@ func TestSideBoxesOneTop(t *testing.T) {
 		}
 		return rc.Y
 	}
-	files, search := top(workspace.ModeFiles, "筛选文件"), top(workspace.ModeSearch, "搜索文字")
+	files, search := top(workspace.ModeFiles, "筛选文件"), top(workspace.ModeSearch, "搜索文字")-1 // 搜索框的边画在外面一层（boxedField）
 	if files != search || files > barHeight+headerHeight+16 {
 		t.Errorf("筛选框的顶在 %.1f，搜索框的顶在 %.1f", files, search)
 	}
