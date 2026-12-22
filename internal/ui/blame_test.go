@@ -409,7 +409,7 @@ func TestInlineBlame(t *testing.T) {
 	}
 }
 
-// 停在行内 blame 上（HoverDelay）弹那次提交的卡片：摘要、作者、具体时间；停在行尾和淡字之间的空处不弹；
+// 停在行内 blame 上（HoverDelay）弹那次提交的卡片：摘要、作者、具体时间和三个链接；停在行尾和淡字之间的空处不弹；
 // 点哈希在历史里选中它，卡片收起。
 func TestInlineBlameCard(t *testing.T) {
 	r0, h := blameRepo(t)
@@ -434,13 +434,13 @@ func TestInlineBlameCard(t *testing.T) {
 		tt.Advance(ged.HoverDelay + 50*time.Millisecond)
 		tt.Frame()
 	}
-	email := "Bob <bob@example.com>"
 	rest(2 * b.W)
-	if tt.HasText(email) {
+	if tt.HasText("打开 diff") {
 		t.Error("停在淡字前面的空处也弹了")
 	}
 	rest(7 * b.W)
-	if !tt.HasText(email) || !tt.HasText("改大写") || !tt.HasText(git.AgoAt(uitest.Blame(d).Commits[h[1]].Time)) {
+	when := aboutBlame(uitest.Blame(d).Commits[h[1]]).meta(time.Now())
+	if !tt.HasText("Bob") || !tt.HasText("改大写") || !tt.HasText(" · "+when) || !tt.HasText("打开 diff") {
 		t.Fatalf("停在行内 blame 上没弹卡片：%q", tt.Texts())
 	}
 	if dir := os.Getenv("WORKBENCH_SHOT"); dir != "" {

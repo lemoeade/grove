@@ -329,6 +329,7 @@ func (p *edPopups) buildTip(k tipKey) {
 			wui.Text(k.tip.Code).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.Shrink(1))
 		}
 		if cm, ok := k.tip.Body.(*git.BlameCommit); ok {
+			card.Style(commitTipPad())
 			blameCard(w.hist, w.ed, w.d, cm)
 			return
 		}

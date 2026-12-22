@@ -47,6 +47,7 @@ func (p *histPage) commitRow(k histKey, r wui.ListRow) {
 			ctxMenu(title, func(m menu) { p.menus.commitMenu(m, k.repo, cm) })
 			hover := wui.NewSignal(false)
 			title.OnHover(func(in bool) { hover.Set(in) })
+			commitTip(title, p.day, func() bool { return hover.Get() && !open.Get() }, p.left, func() commitAbout { return p.about(k) })
 			title.Children(func() {
 				p.graph(k, graphSelf, on)
 				wui.Show(open, func() { commitTitle(cm.Subject, p.left) }, func() { p.commitLine(k, cm, p.left, hover, on) })
@@ -94,16 +95,29 @@ func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hov
 				s.Style(mutedText(on))
 			}
 			wui.Show(hover.Get, func() {
-				wui.Text(func() string { return rowWhen(cm.Date, p.day.Get()) }).Style(mutedText(on), style.FontSize(noteFont), style.SingleLine(true), style.NoShrink(true)).
-					Tooltip(cm.Date.Local().Format("2006-01-02 15:04"))
+				wui.Text(func() string { return rowWhen(cm.Date, p.day.Get()) }).Style(mutedText(on), style.FontSize(noteFont), style.SingleLine(true), style.NoShrink(true))
 			})
 		})
-		commitRefs(marks, on)
+		commitRefs(marks, on, false)
 		p.unpushedMark(k, on)
 		if p.all {
 			p.repoLabel(k.repo, on)
 		}
 	})
+}
+
+// about 是提交 k 的悬停卡片写什么。
+func (p *histPage) about(k histKey) commitAbout {
+	ci := p.commit(k)
+	if ci < 0 {
+		return commitAbout{}
+	}
+	cm := app.HistOf(k.repo).Commits[ci]
+	v := commitAbout{title: cm.Subject, author: cm.Author, at: cm.Date, agent: cm.Agent, refs: tipRefs(k.repo, cm.Refs), short: cm.Short}
+	if p.all {
+		v.repo = k.repo.Name
+	}
+	return v
 }
 
 // titleX 是提交的标题离面板左边多远：前面是图格，"所有仓库"里没有。
@@ -280,20 +294,25 @@ func (p *histPage) commitMarks(k histKey, tight func() bool, room func() float32
 	})
 }
 
-// commitRefs 画提交的分支 / 标签标记。
-func commitRefs(marks *wui.Memo[refMarks], on func() bool) {
+// commitRefs 画提交的分支 / 标签标记。tips 是它们各自有没有悬停提示：收起的一行没有，停在哪都弹提交的卡片，那里写全了。
+func commitRefs(marks *wui.Memo[refMarks], on func() bool, tips bool) {
+	tip := func(el wui.Element, s string) {
+		if tips {
+			el.Tooltip(s)
+		}
+	}
 	wui.DynamicOn(marks.Get, func(v refMarks) {
 		for _, m := range v.shown {
 			switch {
 			case m.icon == nil:
 			case m.name == "":
-				wui.Icon(m.icon).Style(style.FontSize(iconInline), onAccentText(on, style.Palette.TextMuted), style.NoShrink(true)).Tooltip(m.tip)
+				tip(wui.Icon(m.icon).Style(style.FontSize(iconInline), onAccentText(on, style.Palette.TextMuted), style.NoShrink(true)), m.tip)
 			default:
-				refChip(m, v.lane, v.tight, on)
+				tip(refChip(m, v.lane, v.tight, on), m.tip)
 			}
 		}
 		if v.more > 0 {
-			wui.Text("+"+strconv.Itoa(v.more)).Style(style.FontSize(capFont), mutedText(on), style.NoShrink(true)).Tooltip(v.rest)
+			tip(wui.Text("+"+strconv.Itoa(v.more)).Style(style.FontSize(capFont), mutedText(on), style.NoShrink(true)), v.rest)
 		}
 	})
 }
@@ -301,7 +320,7 @@ func commitRefs(marks *wui.Memo[refMarks], on func() bool) {
 // refChip 是一个分支 / 标签胶囊：本地分支是灰底（分支图标加名字），当前分支强调色字配强调色 12% 的底，
 // 同名的远程分支在同一个提交上时名字后面一朵云；标签是标签图标加名字。
 // lane > 0（提交图里不在主线上）时胶囊的底和图标用泳道的颜色，一眼对得上是哪条线。
-func refChip(m refMark, lane int, tight bool, on func() bool) {
+func refChip(m refMark, lane int, tight bool, on func() bool) wui.Element {
 	t := theme()
 	bg, fg, icon := gray(t, grayOn), t.TextMuted, t.TextMuted
 	if m.head {
@@ -316,7 +335,7 @@ func refChip(m refMark, lane int, tight bool, on func() bool) {
 	if tight {
 		maxW = histChipTight
 	}
-	wui.Row().Style(chipLook(), style.Shrink(1), style.MinWidth(m.minW()), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Tooltip(m.tip).Children(func() {
+	return wui.Row().Style(chipLook(), style.Shrink(1), style.MinWidth(m.minW()), style.Overflow(style.ClipX), chipBack(on, bg), onAccentText(on, fg)).Children(func() {
 		wui.Icon(m.icon).Style(style.FontSize(iconInline), style.NoShrink(true), onAccentText(on, icon))
 		wui.Text(m.name).Style(style.FontSize(capFont), style.FontWeight(500), oneLine(), style.MaxWidth(maxW))
 		if m.twin {
@@ -434,7 +453,7 @@ func (p *histPage) commitMeta(k histKey, cm git.Commit) {
 			Tooltip(strings.Join(tip, "\n"))
 		wui.Spacer()
 		wui.Row().Style(style.Gap(4), style.Align(style.Center), style.NoShrink(true), style.MaxWidth(histMetaRefs)).Children(func() {
-			commitRefs(p.commitMarks(k, func() bool { return false }, func() float32 { return histMetaRefs }), nil)
+			commitRefs(p.commitMarks(k, func() bool { return false }, func() float32 { return histMetaRefs }), nil, true)
 			p.unpushedMark(k, nil)
 		})
 	})

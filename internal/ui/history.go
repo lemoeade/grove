@@ -67,10 +67,14 @@ func rightBar(a *app.App, mn *ctxMenus) {
 				message(iconFolder, v.title, "")
 			case v.title != "":
 				message(iconHistory, v.title, "")
-			case v.all:
-				p.allRepos()
 			default:
-				p.oneRepo(v.r)
+				commitTipTheme().Children(func() {
+					if v.all {
+						p.allRepos()
+					} else {
+						p.oneRepo(v.r)
+					}
+				})
 			}
 		})
 	})

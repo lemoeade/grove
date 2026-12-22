@@ -596,16 +596,22 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
 - A collapsed commit is its title, then its labels (`commitLine`). The time is only written while the pointer is on the row:
   the date header already says which day it was, so the title gets the space. It sits inside the title's part of the row,
   which is the only thing that gives way, so labels don't move under the pointer.
+- What the row cuts or leaves out is on a card (`commitTip` in `ui/committip.go`): the whole title, author, time, agent,
+  every branch and tag, the hash, and the repository in All Repositories. It opens under the row after `commitTipDelay`
+  (0.5 s) and, unlike the tips of the file tree, waits again on the next row: at several rows high it would keep covering
+  the rows the pointer is moving to. Labels in a collapsed row have no tips of their own; an expanded commit has no card.
+  Blame uses the same card everywhere: the blame column, the status bar and, with links instead of the hash, the inline
+  blame (`blameCard`).
 - The title has a minimum width of `histSubjectMin` (half) × the panel width. In a narrow panel (`histPage.tight`, below
   `histRoomy` = 380, which includes the default width of 320) `refChip` shows only the last part of a branch name, capped
   at `histChipTight`, and a long branch label is cut before the title is. A label always shows at least `histChipName` of
   its name (all of a shorter one): when two don't fit that way, the second one goes into `+N` (`refMarks.fit`, which
   measures against what the title and the end of the row leave), and only then does the title give way. Two labels that
   both shrink to an icon say nothing.
-- The header (`histHeader`): search, a filter button (`histFilter`: a menu with All branches and Agent commits only; the
-  button looks pressed while either is on), All Repositories, then Close. `histTitle` measures the repository name
-  against the width of the title area (its `Size()` signal) and leaves the branch name out when less than `histSubMin`
-  of it would show, instead of drawing just an icon and "…".
+- The header (`histHeader`) has one title, "History", with what is shown after it in gray (`histTitle`: the repository when
+  there are several, "All branches"), then search, "Display" (`histShow`: a menu with the graph, all branches and agent
+  commits only), All Repositories, and Close after a line. Only what can be taken away is a pill, in a row under the
+  header (`histPills`): a worktree, a tag, a file, agent commits only. Nothing in it is written in the title as well.
 - Changed files of the expanded commit (`histPage.fileLabel`) show the status letter only when it isn't M. Their folder
   (as in the Git panel, `pathLabel`) drops the middle when it doesn't fit (`midDir`: `.agents/…/app-foo`, then
   `…/app-foo`), keeping the last folder, which is what tells two files of the same name apart.
@@ -616,8 +622,8 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
 matching the `agentPats` table) and fills in `Commit.Agent` while reading the log. List rows don't draw the marker; it goes
 on the info line of the expanded commit (`commitMeta`).
 
-"Agent commits only" (`HistPanel.Agent`, not saved to state.json) reads a page and then filters it; `histSrc.read`
-records how many commits git log has read, and the next page continues from there.
+"Agent commits only" (`HistPanel.Agent`, not saved to state.json) has git look for the trailers (`agentGrep`) and checks what
+it finds with `AgentOf`; `histSrc.read` records how many commits git log has read, and the next page continues from there.
 
 ### Blame
 
@@ -636,7 +642,8 @@ The status bar shows the caret line's author and time (`StatusBlame`, `blameStat
 `git.blame.statusBarItem`: on by default (`noBlameStatus`), click to find the commit in the history. It is drawn left of
 the language server and caret items so those stay put as its width changes, and only when the bar has room
 (`statusFull`). The inline blame is on by default too, like Zed (`noInlineBlame`). Resting the pointer on it opens the commit's
-card (`ged.Style.NoteHover`, `blameCard`); clicks still go to the editor.
+card (`ged.Style.NoteHover`, `blameCard`), the one the history has, with links to the commit, its diff and its hash; the
+author's email is the tip of the name. Clicks still go to the editor.
 
 Reads made only for the caret line (no column open) are automatic, so they are held back: `EnsureBlame` waits
 `lineBlameDelay`, runs one per workspace window (`lineBlameRun`; switching tabs cancels the previous `git blame`), and
@@ -669,7 +676,7 @@ lines don't get too long.
 - When the list is filtered (search terms, agent commits only, file history), no lanes are computed and only dots are
   drawn (`HistDots`, `dotCell` / `dotPassCell`); adjacent dots are connected by a line segment only if they are parent
   and child.
-- "Graph" in the header's context menu (`Lay.HistNoGraph`) turns the whole graph off.
+- "Graph" in the header's "Display" menu (`Lay.HistNoGraph`) turns the whole graph off.
 
 ## Worktrees
 

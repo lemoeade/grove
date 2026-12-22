@@ -35,7 +35,7 @@ func (hm HistMod) st() *HistPanel { return &hm.a.Ws.Hist }
 // 窗口级，不按仓库）。
 type HistPanel struct {
 	Query  string
-	Agent  bool     // 只看 agent 写的提交（头部的四角星开关），见 ToggleHistAgent
+	Agent  bool     // 只看 agent 写的提交（头部“显示”菜单里勾），见 ToggleHistAgent
 	typing debounce // 搜索框停手之后重读
 	AllSel int      // "所有仓库"视图里选中的行，-1 为无
 
