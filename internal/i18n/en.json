@@ -1662,7 +1662,6 @@
   "未暂存：%s": "Unstaged: %s",
   "未知": "Unknown",
   "未跟踪": "Untracked",
-  "本地": "Local",
   "本地分支 %s 留着，只是没了上游。": " The local branch %s is kept but loses its upstream.",
   "本地删掉后再跑 git push %s --delete": "After the local delete, runs git push %s --delete",
   "本地历史": "Local history",

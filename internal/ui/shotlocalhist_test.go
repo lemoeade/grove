@@ -2,6 +2,7 @@ package ui
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 // TestScreenshotLocalHistory 是本地历史 + 快捷键的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一套，临时仓库 shop：
 //
 //	local-history         右栏 cart.go 的文件历史：本地的三条（保存、恢复前、磁盘上改了）混排在两个提交中间和上面
+//	local-path            未跟踪的 notes.txt 的本地历史：只有本地行，按日期分段，最后一行写着几条
 //	local-compare         本地历史 ↔ 工作区的只读比较标签：说明条上的“恢复到这一份”
 //	settings-keys         设置 → 快捷键：分组、键帽、搜索框
 //	key-recorder          录键卡片：按了 ⌘R，写着被谁占了
@@ -89,6 +91,27 @@ func TestScreenshotLocalHistory(t *testing.T) {
 		return uitest.HistReady(app.HistOf(r)) && uitest.HistDone(app.HistOf(r)) && len(uitest.LocalEntries(app.HistOf(r))) == 3
 	})
 	shots(tt, "local-history")
+
+	notes := filepath.Join(shop.Root, "notes.txt")
+	for i, e := range []struct {
+		ago time.Duration
+		why string
+	}{
+		{20 * 24 * time.Hour, lhist.WhySave}, {20*24*time.Hour - time.Hour, lhist.WhySave}, {8 * 24 * time.Hour, lhist.WhyDisk}, {26 * time.Hour, lhist.WhySave},
+		{25 * time.Hour, lhist.WhyRestore}, {time.Minute, lhist.WhySave},
+	} {
+		at := now.Add(-e.ago)
+		s.Now = func() time.Time { return at }
+		if _, _, err := s.Record(notes, []byte(strings.Repeat("待办\n", i+1)), e.why); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Now = nil
+	a.Hist().ShowLocalHistory(notes)
+	wait("路径模式", func() bool { return tt.HasText("本地历史 · notes.txt") })
+	shots(tt, "local-path")
+	a.Hist().ShowLocalHistory(abs)
+	wait("回到文件历史", func() bool { return uitest.HistReady(app.HistOf(r)) && len(uitest.LocalEntries(app.HistOf(r))) == 3 })
 
 	d := a.Hist().OpenLocalCompare(abs, last, true)
 	wait("比较", func() bool { return d != nil && !uitest.Loading(d) && uitest.DiffModel(d) != nil })

@@ -229,7 +229,7 @@ func (hm HistMod) pruneLocal(s *history.Store, days int) {
 				}
 			}
 			if p := hm.st().LocalPath; p != "" {
-				hm.st().LocalRows = s.Load(p).Entries
+				hm.setLocalRows(s.Load(p).Entries)
 			}
 		}
 	})
@@ -262,7 +262,7 @@ func LocalTitle(e history.Entry) string {
 	return i18n.T("保存")
 }
 
-// LocalMeta 是本地历史一行的第二行："5 分钟前 · 1.2 KB"。
+// LocalMeta 是一条本地历史有多久、多大："5 分钟前 · 1.2 KB"。
 func LocalMeta(e history.Entry) string {
 	return git.Ago(e.Time()) + " · " + docs.HumanSize(e.Size)
 }
@@ -275,7 +275,7 @@ func (hm HistMod) localChanged(abs string) {
 		}
 	}
 	if hm.st().LocalPath == abs {
-		hm.st().LocalRows = hm.LocalHist().Load(abs).Entries
+		hm.setLocalRows(hm.LocalHist().Load(abs).Entries)
 	}
 }
 
@@ -287,7 +287,21 @@ func (hm HistMod) applyLocalEntries(abs string, es []history.Entry) {
 		}
 	}
 	if hm.st().LocalPath == abs {
-		hm.st().LocalRows = es
+		hm.setLocalRows(es)
+	}
+}
+
+// setLocalRows 换掉路径模式的条目，选中的行跟着那一条走：LocalSel 从新的数起，多保存一份它就往下挪一行。
+func (hm HistMod) setLocalRows(es []history.Entry) {
+	st := hm.st()
+	at := func(i int) int { return len(st.LocalRows) - 1 - i } // LocalSel 和下标互换
+	sel := int64(0)
+	if i := at(st.LocalSel); st.LocalSel >= 0 && i >= 0 {
+		sel = st.LocalRows[i].T
+	}
+	st.LocalRows, st.LocalSel = es, -1
+	if i := slices.IndexFunc(es, func(e history.Entry) bool { return e.T == sel }); i >= 0 {
+		st.LocalSel = at(i)
 	}
 }
 

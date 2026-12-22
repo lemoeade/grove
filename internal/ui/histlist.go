@@ -25,7 +25,7 @@ type histKind uint8
 const (
 	rowCommit      histKind = iota + 1
 	rowFile                 // 展开的提交改的一个文件
-	rowDay                  // 日期段头，下面第一个提交是 hash
+	rowDay                  // 日期段头，下面第一行是提交 hash，或本地历史 t
 	rowDirty                // 未提交的改动（"所有仓库"里一个有改动的仓库一行）
 	rowCompare              // 比较段的标题
 	rowCompareFile          // 比较的两个提交之间改了的一个文件
@@ -38,12 +38,12 @@ type histKey struct {
 	kind       histKind
 	repo       *app.Repo
 	hash, path string // 比较段的 hash 是两头的哈希
-	t          int64  // rowLocal：哪一条（history.Entry.T）
+	t          int64  // 本地历史的哪一条（history.Entry.T），段头是它打头时也有
 }
 
 // histAt 是一行现在在应用状态里的哪里。
 type histAt struct {
-	ci, file int // 第几个提交（日期段头是下面第一个），它的（比较的、本地历史的）第几个文件
+	ci, file int // 第几个提交（日期段头是下面第一个，本地历史打头时是 -1），它的（比较的、本地历史的）第几个文件
 }
 
 // histRows 是列表现在的行，建好就不改。
@@ -259,10 +259,17 @@ func (p *histPage) noRows(list *wui.ListElement[histKey, histKey], r *app.Repo, 
 // tailRow 是列表的最后一行：下面还有时写着正在读，滚到这里已经在读了（readOn）；提交图的线从它穿过去。
 func (p *histPage) tailRow(k histKey, r wui.ListRow) {
 	r.Element().Label(p.tail)
+	tailLine(p.tail, p.left, func() { p.graph(k, graphBelow, nil) })
+}
+
+// tailLine 是列表最后的一行灰字；graph 画左边的图格，可以没有。
+func tailLine(text *wui.Memo[string], left func() float32, graph func()) {
 	wui.Row().Style(style.Height(histRowH), style.Align(style.Stretch), style.NoShrink(true)).Children(func() {
-		p.graph(k, graphBelow, nil)
-		wui.Row().Style(style.PaddingRight(sidePadR), style.PaddingLeft(p.left), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-			wui.Text(p.tail).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine())
+		if graph != nil {
+			graph()
+		}
+		wui.Row().Style(style.PaddingRight(sidePadR), style.PaddingLeft(left), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+			wui.Text(text).Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted), oneLine())
 		})
 	})
 }
@@ -284,6 +291,9 @@ func repoRows(r *app.Repo, rows []app.HistRow) *histRows {
 			}
 		case row.CI == app.LocalRow:
 			k.kind, k.t = rowLocal, h.Local[row.File].T
+		case row.CI == app.DayRow && row.File < 0:
+			at = histAt{ci: -1, file: ^row.File}
+			k.kind, k.t = rowDay, h.Local[at.file].T
 		case row.CI == app.DayRow:
 			at.ci = row.File
 			k.kind, k.hash = rowDay, h.Commits[at.ci].Hash
@@ -420,10 +430,10 @@ func (p *histPage) at(k histKey) (histAt, bool) {
 	return histAt{}, false
 }
 
-// commit 是行 k（提交、它的文件、日期段头）的提交现在是第几个；-1 是不在了（历史刚换过，这一行马上就拆）。
+// commit 是行 k（提交、它的文件、日期段头）的提交现在是第几个；-1 是没有：不在了（历史刚换过，这一行马上就拆），或是本地历史打头的段头。
 func (p *histPage) commit(k histKey) int {
 	at, ok := p.at(k)
-	if cs := app.HistOf(k.repo).Commits; ok && at.ci < len(cs) && cs[at.ci].Hash == k.hash {
+	if cs := app.HistOf(k.repo).Commits; ok && at.ci >= 0 && at.ci < len(cs) && cs[at.ci].Hash == k.hash {
 		return at.ci
 	}
 	return -1
@@ -458,15 +468,17 @@ func (p *histPage) label(k histKey) string {
 				return compareTitle(k.repo, h.Compare)
 			}
 		case rowLocal:
-			if at, ok := p.at(k); ok && at.file < len(h.Local) {
-				return localLabel(h.Local[at.file])
+			if e, ok := p.local(k); ok {
+				return localLabel(e)
 			}
-		case rowCommit, rowDay:
+		case rowDay:
+			if d, ok := p.date(k); ok {
+				return groupLabel(d, p.day.Get())
+			}
+		case rowCommit:
 			ci := p.commit(k)
 			switch {
 			case ci < 0:
-			case k.kind == rowDay:
-				return groupLabel(h.Commits[ci].Date, p.day.Get())
 			case p.all:
 				return k.repo.Name + " " + h.Commits[ci].Subject
 			default:
@@ -479,7 +491,6 @@ func (p *histPage) label(k histKey) string {
 
 // enter 是回车和双击：提交、比较段的标题展开 / 收起（双击的第一下已经切过），文件固定它的 Diff 标签。
 func (p *histPage) enter(k histKey) {
-	h := app.HistOf(k.repo)
 	if p.doubled {
 		p.doubled = false
 		return
@@ -494,8 +505,8 @@ func (p *histPage) enter(k histKey) {
 			p.ed.OpenDiff(k.repo, ch, true)
 		}
 	case rowLocal:
-		if at, ok := p.at(k); ok && at.file < len(h.Local) {
-			p.hist.OpenLocalCompare(p.hist.LocalAbs(k.repo), h.Local[at.file], true)
+		if e, ok := p.local(k); ok {
+			p.hist.OpenLocalCompare(p.hist.LocalAbs(k.repo), e, true)
 		}
 	}
 }
@@ -650,15 +661,35 @@ func dayHead(text func() string, left func() float32, graph func()) {
 	})
 }
 
+// date 是日期段头 k 下面第一行（提交、本地历史）的时间；不在了是 false。
+func (p *histPage) date(k histKey) (time.Time, bool) {
+	if k.t != 0 {
+		e, ok := p.local(k)
+		return e.Time(), ok
+	}
+	if ci := p.commit(k); ci >= 0 {
+		return app.HistOf(k.repo).Commits[ci].Date, true
+	}
+	return time.Time{}, false
+}
+
 // dayRow 是一个日期段头；左边的图格接着上一行的线。
 func (p *histPage) dayRow(k histKey, r wui.ListRow) {
-	text := readCommit(p, k, func(h *app.History, ci int) string { return groupLabel(h.Commits[ci].Date, p.day.Get()) })
+	last := ""
+	text := read(func() string {
+		if d, ok := p.date(k); ok {
+			last = groupLabel(d, p.day.Get())
+		}
+		return last
+	})
 	r.Element().Label(text)
-	if p.all {
-		dayHead(text.Get, p.left, nil)
-		return
+	graph := func() { p.graph(k, graphAbove, nil) }
+	if k.t != 0 { // 本地历史打头，夹在两个提交中间
+		graph = func() {
+			graphBox(func() float32 { return p.geo.Get().w }, read(func() graphCell { return dotLine(p.localPass(k)) }), nil)
+		}
 	}
-	dayHead(text.Get, p.left, func() { p.graph(k, graphAbove, nil) })
+	dayHead(text.Get, p.left, graph)
 }
 
 // left 是标题、卡片、文件行的内容离图格（没有图格时离行左边）多远。

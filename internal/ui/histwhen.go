@@ -96,3 +96,11 @@ func rowWhen(d time.Time, now time.Time) string {
 	}
 	return d.Format("01-02")
 }
+
+// localWhen 是本地历史一行右边的时间：同 rowWhen，再早的也写几点（"10-25 15:04"），一天里常有好几条。
+func localWhen(d time.Time, now time.Time) string {
+	if b, _ := app.Bucket(d, now); b > 3 {
+		return d.Local().Format("01-02 15:04")
+	}
+	return rowWhen(d, now)
+}

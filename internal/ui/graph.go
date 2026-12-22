@@ -378,19 +378,23 @@ func dotCell(h *app.History, ci int, head string) graphCell {
 
 // dotPassCell 是圆点模式下提交 ci 下面的东西的图格：它和下一个连着就一条竖线穿过去。
 func dotPassCell(h *app.History, ci int) graphCell {
-	c := graphCell{thin: true}
-	if ci >= 0 {
-		if _, down := h.DotLinks(ci); down {
-			c.up.add(0)
-			c.down.add(0)
-		}
+	if ci < 0 {
+		return dotLine(false)
 	}
+	_, down := h.DotLinks(ci)
+	return dotLine(down)
+}
+
+// clockCell 是一条本地历史的图格：小时钟代替圆点；pass 时上下各一截竖线接到挨着的提交。
+func clockCell(pass bool) graphCell {
+	c := dotLine(pass)
+	c.mark = markClock
 	return c
 }
 
-// clockCell 是圆点模式下一条本地历史的图格：小时钟代替圆点；pass 时上下各一截竖线接到挨着的提交。
-func clockCell(pass bool) graphCell {
-	c := graphCell{mark: markClock, thin: true}
+// dotLine 是圆点模式下没有点的一格：pass 时一条竖线穿过去。
+func dotLine(pass bool) graphCell {
+	c := graphCell{thin: true}
 	if pass {
 		c.up.add(0)
 		c.down.add(0)

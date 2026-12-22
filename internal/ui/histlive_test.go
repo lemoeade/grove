@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -93,7 +94,9 @@ func TestLocalPathList(t *testing.T) {
 	}
 	s.Now = nil
 	a.Hist().ShowLocalHistory(abs)
-	wait("路径模式", func() bool { return tt.HasText("本地历史 · notes.txt") && tt.HasText("刚刚 · 4 B") })
+	wait("路径模式", func() bool {
+		return tt.HasText("本地历史 · notes.txt") && tt.HasText("保存前磁盘上的 · 刚刚 · 4 B")
+	})
 	newest := app.LocalTitle(s.Load(abs).Entries[1])
 
 	docs := func() int { return len(uitest.Docs(a)) }
@@ -116,10 +119,65 @@ func TestLocalPathList(t *testing.T) {
 		t.Errorf("回车没固定：%d 个标签", docs())
 	}
 
+	// 按日期分段（半夜跑时五分钟前是昨天），最后一行写着几条；提示里是大小和它是什么
+	day := groupLabel(s.Load(abs).Entries[1].Time(), time.Now())
+	mustText(t, tt, day)
+	mustText(t, tt, "2 条，留 30 天")
+	if x, y, err := rowCenter(tt, newest); err != nil {
+		t.Error(err)
+	} else {
+		tt.Move(5, 5) // 刚在这一行上点过：离开再回来才出
+		tt.Frame()
+		tt.Move(x, y)
+		tt.Frame()
+		tt.Advance(time.Second)
+		tt.Frame()
+		if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
+			return strings.Contains(s, " · 4 B\n") && strings.HasSuffix(s, "本地历史：保存时留的一份，不是提交")
+		}) {
+			t.Errorf("悬停没有提示：%q", tt.Texts())
+		}
+		tt.Move(5, 5)
+		tt.Frame()
+	}
+
 	time.Sleep(1200 * time.Millisecond) // git.Ago 看真的钟
 	tt.Advance(2 * time.Second)         // 不 Beat：到点自己跳
-	if tt.HasText("刚刚 · 4 B") || !tt.HasText("1 分钟前 · 4 B") {
+	if tt.HasText("保存前磁盘上的 · 刚刚 · 4 B") || !tt.HasText("保存前磁盘上的 · 1 分钟前 · 4 B") {
 		t.Errorf("过了一分钟没跟上：%q", tt.Texts())
+	}
+}
+
+// 文件历史里的本地行和提交行一样高、标题对齐，打头的那一段段头在它上面。
+func TestLocalRowsLook(t *testing.T) {
+	repo := testutil.NewRepo(t, "local")
+	now := time.Now()
+	for i := range 2 {
+		repo.Write("a.txt", fmt.Sprintln(i))
+		repo.CommitAt(fmt.Sprintf("提交 %d", i), now.AddDate(0, 0, -100+10*i))
+	}
+	a, tt, wait, r := histUI(t, repo, 2)
+	s := a.Hist().LocalHist()
+	abs := filepath.Join(repo.Root, "a.txt")
+	for _, days := range []int{95, 0} { // 两个提交中间、最新的提交上面
+		at := now.AddDate(0, 0, -days)
+		s.Now = func() time.Time { return at }
+		if _, _, err := s.Record(abs, fmt.Append(nil, days), lhist.WhySave); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Now = nil
+	a.Hist().ShowFileHistory(r, "a.txt", false)
+	wait("文件历史", func() bool { tt.Frame(); return tt.HasText("今天") && len(uitest.LocalEntries(app.HistOf(r))) == 2 })
+	head, _ := tt.Find("今天")
+	local, _ := tt.Find(localLabel(uitest.LocalEntries(app.HistOf(r))[1]))
+	top, _ := tt.Find("提交 1")
+	if local.H != histRowH || top.H != histRowH || head.Y+head.H != local.Y || local.Y+local.H >= top.Y {
+		t.Errorf("段头 %v、本地 %v、提交 %v", head, local, top)
+	}
+	mustText(t, tt, localWhen(now, now))
+	if n := tt.Untracked(); len(n) > 0 {
+		t.Errorf("没跟上的读：%v", n)
 	}
 }
 

@@ -200,7 +200,7 @@ func (h *History) HeadIndex(head string) int {
 // 展开的提交下的一个文件，或文件历史里的一条本地历史（CI = LocalRow）。
 type HistRow struct {
 	CI   int // Commits 下标；-1 为"未提交的改动"，CompareRow 为比较段，LocalRow 为本地历史，DayRow 为日期段头
-	File int // -1 为提交行（比较段的标题），否则 Files（比较段是 Compare.Files，本地历史是 Local）下标；段头是这一天第一个提交的下标
+	File int // -1 为提交行（比较段的标题），否则 Files（比较段是 Compare.Files，本地历史是 Local）下标；段头是下面第一行：提交的下标，本地历史打头时是 ^j
 }
 
 // CompareRow 是 HistRow.CI 里比较段的行；LocalRow 是本地历史的行；DayRow 是日期段头（列表的 Header，选不中，滚动时钉在顶上）。
@@ -318,20 +318,21 @@ func buildHistRows(r *Repo, now time.Time) []HistRow {
 	}
 	// 本地历史倒着（新的在前）插在比它早的提交前面；提交还没读完时比最后一个读到的提交还早的先不列（下一页可能更新）
 	lj := len(h.Local) - 1
+	bc, prev := newBucketClock(now), -1
+	day := func(t time.Time, first int) { // 换了一个日期段，先是段头
+		if b := bc.bucket(t); b != prev {
+			rows, prev = append(rows, HistRow{DayRow, first}), b
+		}
+	}
 	local := func(before time.Time) {
 		for ; lj >= 0 && (before.IsZero() || h.Local[lj].Time().After(before)); lj-- {
+			day(h.Local[lj].Time(), ^lj)
 			rows = append(rows, HistRow{LocalRow, lj})
 		}
 	}
-	bc := newBucketClock(now)
-	prevBucket := -1
 	for i, c := range h.Commits {
 		local(c.Date)
-		b := bc.bucket(c.Date)
-		if i == 0 || b != prevBucket {
-			rows = append(rows, HistRow{DayRow, i})
-			prevBucket = b
-		}
+		day(c.Date, i)
 		rows = append(rows, HistRow{i, -1})
 		if fs, ok := h.ShownFiles(c.Hash); ok {
 			for j := range fs {

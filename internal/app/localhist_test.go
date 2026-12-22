@@ -133,11 +133,11 @@ func TestLocalHistoryRows(t *testing.T) {
 
 	a.Hist().ShowFileHistory(r, "f.txt", false)
 	wait("读文件历史", func() bool { return HistOf(r).Loaded && !HistOf(r).Loading })
-	want := []HistRow{{LocalRow, 2}, {DayRow, 0}, {0, -1}, {LocalRow, 1}, {1, -1}, {LocalRow, 0}}
+	want := []HistRow{{DayRow, ^2}, {LocalRow, 2}, {0, -1}, {LocalRow, 1}, {1, -1}, {LocalRow, 0}}
 	if got := HistRows(r); !slices.Equal(got, want) || HistOf(r).localFor != abs {
 		t.Fatalf("混排 %v，要 %v（localFor %q）", got, want, HistOf(r).localFor)
 	}
-	if !LocalPass(r, want, 3) || LocalPass(r, want, 0) || LocalPass(r, want, 5) {
+	if !LocalPass(r, want, 3) || LocalPass(r, want, 1) || LocalPass(r, want, 5) {
 		t.Error("竖线只该穿过两个提交中间的那条")
 	}
 	HistOf(r).Done = false // 提交没读完：比最后一个读到的还早的先不列
@@ -181,6 +181,12 @@ func TestLocalHistoryRows(t *testing.T) {
 	if a.Ws.Hist.LocalPath != u || len(a.Ws.Hist.LocalRows) != 1 || !a.W.Lay.RightBar {
 		t.Errorf("未跟踪的：%q %d", a.Ws.Hist.LocalPath, len(a.Ws.Hist.LocalRows))
 	}
+	a.Ws.Hist.LocalSel = 0 // 路径模式多了一条，选着的还是原来那条
+	s.Record(u, []byte("未跟踪，改了\n"), history.WhySave)
+	a.Hist().localChanged(u)
+	if len(a.Ws.Hist.LocalRows) != 2 || a.Ws.Hist.LocalSel != 1 {
+		t.Errorf("多了一条后 %d 条，选中 %d", len(a.Ws.Hist.LocalRows), a.Ws.Hist.LocalSel)
+	}
 	out := filepath.Join(t.TempDir(), "out.txt")
 	a.Hist().ShowLocalHistory(out)
 	if a.Ws.Hist.LocalPath != out || len(a.Ws.Hist.LocalRows) != 0 {
@@ -196,13 +202,13 @@ func TestLocalHistoryRows(t *testing.T) {
 	if a.Ws.Hist.LocalPath != v {
 		t.Fatalf("路径模式没马上换过去：%q", a.Ws.Hist.LocalPath)
 	}
-	wait("挪本地历史", func() bool { return len(a.Ws.Hist.LocalRows) == 2 })
+	wait("挪本地历史", func() bool { return len(a.Ws.Hist.LocalRows) == 3 })
 	es := s.Load(v).Entries
-	if len(s.Load(u).Entries) != 0 || len(es) != 2 || es[1].Why != history.WhyRename || es[1].From != u || a.Ws.Hist.LocalPath != v {
+	if len(s.Load(u).Entries) != 0 || len(es) != 3 || es[2].Why != history.WhyRename || es[2].From != u || a.Ws.Hist.LocalPath != v {
 		t.Fatalf("改名后 %+v，路径模式 %q", es, a.Ws.Hist.LocalPath)
 	}
-	if LocalTitle(es[1]) != "改名自 u.txt" {
-		t.Errorf("改名条的标题 %q", LocalTitle(es[1]))
+	if LocalTitle(es[2]) != "改名自 u.txt" {
+		t.Errorf("改名条的标题 %q", LocalTitle(es[2]))
 	}
 	a.Hist().ShowFileHistory(r, "f.txt", false)
 	if a.Ws.Hist.LocalPath != "" {
