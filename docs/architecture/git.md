@@ -162,10 +162,11 @@ and the title bar's Fetch only when the repository has a remote.
 
 A row's identity is `ChangeRow.Key()` (repository + row kind + change kind + path). The list selects by key (`Select`,
 and `SelectMany` over the `ui.Set` in `Git.Chosen`); the app keeps the selection as a row index, `Workspace.Git.Sel`,
-and `syncChangeSel` moves it with its row when a refresh moves rows around, so the selection still points at the same
-item. `gitList` copies the one to the other: the user's choice goes to `Sel` in `OnChange`, a selection the app moved
-goes to the list on the next beat. `HoverGitRow` tells the app whether the row was clicked or reached with the keyboard:
-arrow keys skip rows that can't be selected, a click on one doesn't move the selection.
+and `GitRows` moves it with its row whenever the rows are rebuilt (a refresh, a repository added, removed or moved,
+worktrees shown), so Stage and Discard never act on whatever took its place; a row that is gone leaves nothing selected.
+`gitList` copies the one to the other: the user's choice goes to `Sel` in `OnChange`, a selection the app moved goes to
+the list on the next beat. `HoverGitRow` tells the app whether the row was clicked or reached with the keyboard: arrow
+keys skip rows that can't be selected, a click on one doesn't move the selection.
 
 - Multi-select operations (`StageChanges` / `UnstageChanges` / `DiscardChanges` / `OpenDiffs`) are first grouped by
   repository (`byRepo`), then queued in each repository's own queue; opening more than 20 Diffs at once asks for confirmation first.

@@ -107,8 +107,7 @@ func (rm ReposMod) addRepoRoot(rd repoDir) error {
 	rm.a.MarkDirty()
 	rm.RefreshRepo(r, WhyOpen)
 	rm.watchRepo(r)
-	rm.wtReposChanged()
-	rm.a.Tree().rowsChanged()
+	rm.reposChanged()
 	rm.a.SelectRepo(at)
 	if plain {
 		rm.a.Say(i18n.Tf("已添加 %s（不是 Git 仓库）", r.Name))
@@ -196,8 +195,15 @@ func (rm ReposMod) removeRepo(r *Repo) {
 	case rm.a.Ws.Selected >= len(rm.a.Ws.Repos):
 		rm.a.Ws.Selected = len(rm.a.Ws.Repos) - 1
 	}
-	rm.a.Tree().rowsChanged()
+	rm.reposChanged()
+}
+
+// reposChanged 是工作区里开着的仓库变了（加了、移除了）以后，别处要跟着变的。
+func (rm ReposMod) reposChanged() {
 	rm.wtReposChanged()
+	rm.a.Term().syncTermTitles()
+	rm.a.Tree().rowsChanged()
+	rm.a.Git().syncChangeSel()
 }
 
 // ShowAllRepos 把移除过的工作区仓库放回来，按工作区文件里的顺序排在前面。
@@ -227,8 +233,7 @@ func (rm ReposMod) ShowAllRepos() {
 	if i := slices.Index(rm.a.Ws.Repos, cur); i >= 0 {
 		rm.a.Ws.Selected = i
 	}
-	rm.wtReposChanged()
-	rm.a.Tree().rowsChanged()
+	rm.reposChanged()
 }
 
 // InWsFile 是 r 属于工作区自己（.code-workspace 的 folders 里的、打开的文件夹下面找到的），不是"添加仓库"加进来的。

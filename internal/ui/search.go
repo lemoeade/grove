@@ -424,7 +424,8 @@ func recentRow(e workspace.SearchEntry, use, forget func()) {
 // searchItem 是结果列表的一行：app.SearchRow 和它指着的那一处（文件行是第一处），行上画的都在里面。
 type searchItem struct {
 	app.SearchRow
-	m search.Match
+	m   search.Match
+	one bool // 工作区里只有一个仓库：行里不写仓库。加了、移除了仓库以后行要重画
 }
 
 // searchRowKey 是结果列表行的稳定键：用匹配本身的文件和位置而非结果下标，重搜或排除别的行导致下标重排时，
@@ -455,12 +456,12 @@ func (sr searchRow) label(it searchItem) string {
 func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, actSearch app.SearchMod, actWin app.WinMod) wui.Element {
 	st := actSearch.State()
 	// 结果可以有几万处：版本变了才重读，不是每次跳都读一遍
-	rev := read(st.Rev)
+	rev, one := read(st.Rev), read(func() bool { return wsp.OneRepo() != nil })
 	items := wui.NewMemoFunc(func() []searchItem {
 		rev.Get()
 		out := make([]searchItem, len(st.Rows))
 		for i, r := range st.Rows {
-			out[i] = searchItem{r, st.Res.Matches[r.Match]}
+			out[i] = searchItem{r, st.Res.Matches[r.Match], one.Get()}
 		}
 		return out
 	}, func(a, b []searchItem) bool { return false })
@@ -472,7 +473,7 @@ func searchResults(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs
 	sel := wui.NewSignal(searchRowKey{})
 	now := read(func() searchRowKey { // 应用选着的那一行
 		if i := *actApp.ListSel(app.ListSearch, nil); i >= 0 && i < len(st.Rows) {
-			return searchItem{st.Rows[i], st.Res.Matches[st.Rows[i].Match]}.key()
+			return searchItem{SearchRow: st.Rows[i], m: st.Res.Matches[st.Rows[i].Match]}.key()
 		}
 		return searchRowKey{}
 	})

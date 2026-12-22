@@ -25,6 +25,14 @@ func rowKey(rows []ChangeRow, i int) ChangeKey {
 	return rows[i].Key()
 }
 
+// keyRow 是键为 k 的那一行的行号，没有为 -1。
+func keyRow(rows []ChangeRow, k ChangeKey) int {
+	if k == (ChangeKey{}) {
+		return -1
+	}
+	return slices.IndexFunc(rows, func(cr ChangeRow) bool { return cr.Key() == k })
+}
+
 // chooseGit 把选中换成第 i 行（应用自己选的：跟着当前标签、键盘跳过分组标题之后）；-1 清掉。
 func (gm GitMod) chooseGit(rows []ChangeRow, i int) {
 	gm.st().Chosen.Clear()

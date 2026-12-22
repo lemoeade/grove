@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app/langclient"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 )
@@ -152,4 +153,32 @@ func TestPlacesInOneRepo(t *testing.T) {
 	if p := a.Ws.Palette; len(p.Items) != 1 || p.Items[0].Loc != "util/parse.go:3" {
 		t.Errorf("工作区符号：%+v", p.Items)
 	}
+}
+
+// 加了第二个仓库、又移除：编辑器区的终端标签、终端输出标签的名字跟着写上、去掉仓库。
+func TestTermTitlesFollowRepos(t *testing.T) {
+	repos := [2]*testutil.Repo{testutil.NewRepo(t, "web"), testutil.NewRepo(t, "api")}
+	for _, r := range repos {
+		r.Write("a", "1")
+		r.Commit("x")
+	}
+	a, r, _ := dailyApp(t, repos[0])
+	tab := a.Term().TermTabs(r)[0]
+	a.Term().MoveTermToEditor(r, tab)
+	d := a.Ed().CurrentDoc()
+	out := docs.NewTermText(r.Root, tab.Active.ID, a.Term().textTitle(r, tab))
+	a.Ed().addDoc(out, true)
+	check := func(when, want string) {
+		t.Helper()
+		if d.Title != want || out.Title != want {
+			t.Errorf("%s：终端标签 %q，输出标签 %q，都应是 %q", when, d.Title, out.Title, want)
+		}
+	}
+	check("一个仓库", "终端")
+	if err := a.Repos().AddRepoDir(repos[1].Root); err != nil {
+		t.Fatal(err)
+	}
+	check("加了一个", "终端 · web")
+	a.Repos().RemoveRepo(a.Ws.Repos[1])
+	check("移除了", "终端")
 }

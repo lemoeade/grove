@@ -105,6 +105,16 @@ func (tm TermMod) syncTermDoc(r *Repo, tab *TermTab) {
 	}
 }
 
+// syncTermTitles 让终端标签、终端输出标签的标签名跟上仓库多了、少了：名字里写不写仓库看有几个（Workspace.OneRepo）。
+func (tm TermMod) syncTermTitles() {
+	for _, r := range tm.a.Ws.Repos {
+		for _, tab := range slices.Concat(TermsOf(r).Tabs, TermsOf(r).Ed) {
+			tm.syncTermDoc(r, tab)
+			tm.syncTextTitle(r, tab)
+		}
+	}
+}
+
 // closeEdTab 关掉编辑器区的终端标签（不问）：连它的标签一起。
 func (tm TermMod) closeEdTab(r *Repo, tab *TermTab) {
 	if d := tm.termDocOf(r, tab); d != nil {

@@ -403,9 +403,14 @@ func (gm GitMod) rowsDeps() []any {
 
 // GitRows 是 Git 栏现在的行：每个仓库一段，按列表里仓库的顺序。没变时给的是同一片，调用的人不能改它：
 // 一次跳里要看好几遍，几千个改动时每次重建要一毫秒左右，界面也靠它在不在原处认出没变（ui 的 gitItems）。
+//
+// 选中按行号记，行变了就跟着原来那一行走：加、移除、挪动仓库，显示 / 不显示工作树都会让后面的行号变，而暂存、丢弃的键
+// 作用于选中的那一行。那一行没有了就不选。
 func (gm GitMod) GitRows() []ChangeRow {
-	return gm.st().rowsCache.get(gm.rowsDeps(), func() []ChangeRow {
-		var rows []ChangeRow
+	g := gm.st()
+	return g.rowsCache.get(gm.rowsDeps(), func() (rows []ChangeRow) {
+		was, prev := rowKey(g.rowsCache.rows, g.Sel), rowKey(g.rowsCache.rows, g.prev)
+		defer func() { g.Sel, g.prev = keyRow(rows, was), keyRow(rows, prev) }()
 		one := gm.a.Ws.OneRepo() != nil // 整栏就是它：没有段头，栏顶那一行管它
 		for _, r := range gm.a.Ws.Repos {
 			if !one {

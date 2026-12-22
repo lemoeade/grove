@@ -358,6 +358,9 @@ func NewTermText(root string, pane int, title string) *Doc {
 	return &Doc{Kind: TermText, Document: &Document{Root: root, Title: title}, TermText: TermTextInfo{Pane: pane}}
 }
 
+// FromPane 是 d 为取自第 pane 格终端的输出标签。
+func (d *Doc) FromPane(pane int) bool { return d.Kind == TermText && d.TermText.Pane == pane }
+
 // NewReplacePreview 是仓库 root 里 rel 的替换预览标签（两边由 SetReplacePreview 放进来）。
 func NewReplacePreview(root, rel string) *Doc {
 	return &Doc{Kind: ReplacePreview, Pinned: true, Document: &Document{Root: root, Rel: rel, Title: i18n.Tf("替换预览: %s", path.Base(rel))}}

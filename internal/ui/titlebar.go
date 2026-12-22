@@ -114,7 +114,7 @@ func (tb *titleItems) breadcrumb() {
 			k := key{at: at.Get()}
 			if k.at.repo != nil && k.at.rel != "" {
 				dirs, file := k.at.parts()
-				k.fit = crumbFit(size.Get().Width, tb.crumbRepo(k.at.repo), dirs, file, k.at.syms != nil)
+				k.fit = crumbFit(size.Get().Width, k.at.name, dirs, file, k.at.syms != nil)
 			}
 			return k
 		}, func(k key) {
@@ -388,6 +388,7 @@ type crumbAt struct {
 	icon     *wui.SVG // nil 为文件，按名字上色（fileGlyph）
 	abs, tip string
 	repo     *app.Repo
+	name     string // 仓库那一段写什么，见 crumbRepo
 	rel, rev string
 	syms     *docs.Doc // 有大纲的文件：后面跟光标所在的符号；没有时是 nil
 }
@@ -407,6 +408,9 @@ func (tb *titleItems) crumbOf() crumbAt {
 	if app.IsLocalCompare(d) { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
 		at.tip = app.CompareRight(d)
 		at.repo, at.rel = tb.hist.LocalCompareFile(d)
+	}
+	if at.repo != nil {
+		at.name = tb.crumbRepo(at.repo)
 	}
 	return at
 }
@@ -457,7 +461,7 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 		}
 		first = false
 	}
-	if name := tb.crumbRepo(r); name != "" {
+	if name := at.name; name != "" {
 		next()
 		menuButton(crumb(name, base, false, ready).Style(style.NoShrink(true), style.MaxWidth(fit.repoMax)).Tooltip(r.Root), menuOf(""))
 	}

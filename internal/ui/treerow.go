@@ -321,6 +321,9 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 		remake(func() lineVM {
 			v := lineVM{name: r.Name, cur: r == t.wsp.Current(), plain: r.Plain, linked: r.Wt.Linked,
 				loaded: r.Loaded, busy: r.Ops.Busy != "" || r.Loading && !r.Loaded, count: r.Status.Count, one: t.wsp.OneRepo() != nil}
+			if v.one { // 刷新按钮就在这一行上，读着也在这里转
+				v.busy = v.busy || showReading(r)
+			}
 			if r.Err != nil {
 				v.err = r.Err.Error()
 			} else if r.Loaded {
@@ -352,15 +355,16 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 				linkedTag(r, on)
 			}
 			wui.Spacer()
+			if v.err != "" && !v.busy { // 挪到标记上才看得到为什么：按钮出来时也留着
+				pill("!", th.Danger, on).Tooltip(v.err)
+			}
 			wui.Show(func() bool { return v.one && t.tools() }, func() {
 				wui.Row().Style(style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() { t.headTools(true) })
 			}, func() {
 				switch {
-				case v.busy || v.one && showReading(r):
+				case v.busy:
 					spinner(iconRow)
-				case v.err != "":
-					pill("!", th.Danger, on).Tooltip(v.err)
-				case v.count > 0:
+				case v.err == "" && v.count > 0:
 					pill(strconv.Itoa(v.count), th.TextMuted, on).Tooltip(i18n.T("与 git status --porcelain 的行数一致"))
 				}
 			})

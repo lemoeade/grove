@@ -64,6 +64,8 @@ What changed in each version, newest first.
   repository, or when the branch was deleted there. It used to say "in sync with origin".
 - Marking a conflicted file as resolved asks first where Git can't tell whether you're done: markers left in a file too big
   for the editor, a file deleted or renamed on one side, a submodule, a binary file. The question says what will be kept.
+- Removing a repository from the list no longer moves the selection in the Git panel to another file, where Space would have
+  staged that one instead.
 - A merge or rebase that stopped has one button to press: it opens the first conflict, goes to the next one, marks the file as
   resolved and finally continues, always in the same place. The commit box stays folded until you want to write the message
   yourself ("Write a Message…"), instead of offering a second way to finish.

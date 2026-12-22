@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -60,11 +61,20 @@ func (tm TermMod) textTitle(r *Repo, tab *TermTab) string {
 	return s
 }
 
+// syncTextTitle 让从终端标签 tab 取内容的那些标签的名字跟上。
+func (tm TermMod) syncTextTitle(r *Repo, tab *TermTab) {
+	for _, d := range tm.a.Ed().AllDocs() {
+		if d.Root == r.Root && slices.ContainsFunc(tab.Panes(), func(p *TermPane) bool { return d.FromPane(p.ID) }) {
+			d.Title = tm.textTitle(r, tab)
+		}
+	}
+}
+
 // termTextPane 是终端输出标签取自的那一格；关掉了为 nil。
 func (tm TermMod) termTextPane(d *docs.Doc) *TermPane {
 	var found *TermPane
 	tm.eachPane(func(r *Repo, p *TermPane) {
-		if r.Root == d.Root && p.ID == d.TermText.Pane {
+		if r.Root == d.Root && d.FromPane(p.ID) {
 			found = p
 		}
 	})
