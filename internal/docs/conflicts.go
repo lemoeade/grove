@@ -1,10 +1,15 @@
 package docs
 
 import (
+	"bufio"
+	"context"
+	"errors"
+	"io"
 	"strings"
 
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/textenc"
 )
 
 // ConflictBlock 是文本里的一处冲突标记块（git 合并 / 变基 / 拣选留下的），行号从 0 起：
@@ -34,42 +39,83 @@ func ParseConflicts(text string) []ConflictBlock {
 	if !strings.Contains(text, "<<<<<<<") {
 		return nil
 	}
-	const (
-		outside = iota
-		ours
-		base
-		theirs
-	)
 	var blocks []ConflictBlock
-	var cur ConflictBlock
-	state := outside
-	i := 0
+	var sc conflictScan
 	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		switch state {
-		case outside:
-			if label, ok := marker(line, "<<<<<<<"); ok {
-				cur, state = ConflictBlock{Start: i, Base: -1, Mid: -1, OursLabel: label}, ours
-			}
-		case ours:
-			if _, ok := marker(line, "|||||||"); ok {
-				cur.Base, state = i, base
-			} else if line == "=======" {
-				cur.Mid, state = i, theirs
-			}
-		case base:
-			if line == "=======" {
-				cur.Mid, state = i, theirs
-			}
-		case theirs:
-			if label, ok := marker(line, ">>>>>>>"); ok {
-				cur.End, cur.TheirsLabel = i, label
-				blocks, state = append(blocks, cur), outside
-			}
+		if sc.line(line) {
+			blocks = append(blocks, sc.cur)
 		}
-		i++
 	}
 	return blocks
+}
+
+// CountConflicts 数 r 里有几处冲突（同 ParseConflicts），一行一行地读，多大的文件都不整个放进内存。
+// 二进制的不数：git 不往里写标记。
+func CountConflicts(ctx context.Context, r io.Reader) (n int, binary bool, err error) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	if head, _ := br.Peek(textenc.BinaryProbe); textenc.IsBinary(head) {
+		return 0, true, nil
+	}
+	var sc conflictScan
+	for whole := true; ; {
+		line, more, err := br.ReadLine() // 一行太长分几段给：标记行都短，只看第一段
+		if whole && err == nil && sc.line(string(line)) {
+			n++
+		}
+		whole = !more
+		switch {
+		case errors.Is(err, io.EOF):
+			return n, false, nil
+		case err != nil:
+			return n, false, err
+		case ctx.Err() != nil:
+			return n, false, ctx.Err()
+		}
+	}
+}
+
+// conflictScan 按行认冲突块：line 喂进下一行，这一行收住了一块就为 true，那一块在 cur 里。
+type conflictScan struct {
+	at  conflictPart
+	i   int // 下一行是第几行
+	cur ConflictBlock
+}
+
+// conflictPart 是扫到了块的哪一段。
+type conflictPart int
+
+const (
+	outside conflictPart = iota
+	inOurs
+	inBase
+	inTheirs
+)
+
+func (sc *conflictScan) line(s string) (closed bool) {
+	s = strings.TrimSuffix(s, "\r")
+	switch sc.at {
+	case outside:
+		if label, ok := marker(s, "<<<<<<<"); ok {
+			sc.cur, sc.at = ConflictBlock{Start: sc.i, Base: -1, Mid: -1, OursLabel: label}, inOurs
+		}
+	case inOurs:
+		if _, ok := marker(s, "|||||||"); ok {
+			sc.cur.Base, sc.at = sc.i, inBase
+		} else if s == "=======" {
+			sc.cur.Mid, sc.at = sc.i, inTheirs
+		}
+	case inBase:
+		if s == "=======" {
+			sc.cur.Mid, sc.at = sc.i, inTheirs
+		}
+	case inTheirs:
+		if label, ok := marker(s, ">>>>>>>"); ok {
+			sc.cur.End, sc.cur.TheirsLabel, sc.at = sc.i, label, outside
+			closed = true
+		}
+	}
+	sc.i++
+	return closed
 }
 
 // marker 是 line 是不是以七个 m 打头的标记行（后面没有东西，或空格加名字），返回名字。
@@ -198,7 +244,11 @@ func NextConflict(blocks []ConflictBlock, line, dir int) int {
 	return len(blocks) - 1
 }
 
-// OnConflict 是 d 在看冲突的那个文件：文件标签，或者工作区里没有这个文件（一边删了）时打开的 Diff；"两边的 diff"不算。
-func (d *Doc) OnConflict() bool {
-	return d.IsFile() || d.Kind == Diff && d.Change.Kind == git.Conflict && d.Change.Code != 'S'
+// OnConflict 是 d 就是处理冲突 ch 的标签（App.OpenConflict 打开的那个）：文件标签；工作区里没有这个文件时是它的 Diff。
+// 文件还在时看着它的 Diff、"两边的 diff"都不算：那里改不了标记。
+func (d *Doc) OnConflict(ch git.Change) bool {
+	if d.Rel != ch.Path {
+		return false
+	}
+	return d.IsFile() || ch.Gone && d.Kind == Diff && d.Change.Kind == git.Conflict && d.Change.Code != 'S'
 }

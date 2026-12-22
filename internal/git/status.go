@@ -124,9 +124,10 @@ func parseStatus(out []byte) Status {
 				g.addTracked(f, orig)
 			}
 		case 'u':
-			if f, ok := statusFields(rec, 11); ok {
+			if f, ok := statusFields(rec, unmergedFields); ok {
 				st.Count++
-				g.add(Change{Kind: Conflict, Path: f.path, Code: 'U', Sub: f.sub})
+				g.add(Change{Kind: Conflict, Path: f.path, Code: 'U', Sub: f.sub, Gone: string(f.mode) == "000000",
+					OneSide: f.x != f.y || f.x == 'D'}) // 两边都有的只有 UU、AA
 			}
 		}
 	}
@@ -151,11 +152,16 @@ func (st *Status) parseHeader(s string) {
 	}
 }
 
-// trackedFields 是 1 / 2 / u 记录里要用的几样：索引、工作区两侧的状态字母，子模块那三位（见 Change.Sub），路径。
+// trackedFields 是 1 / 2 / u 记录里要用的几样：索引、工作区两侧的状态字母，子模块那三位（见 Change.Sub），路径，
+// 工作区里的文件模式（只有 u 记录的用得上，没有这个文件是 000000）。
 type trackedFields struct {
 	x, y      byte
 	sub, path string
+	mode      []byte
 }
+
+// unmergedFields 是 u 记录的字段数：u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <路径>。
+const unmergedFields = 11
 
 // statusFields 拆一条 "<类型> <XY> <sub> … <路径>"，一共 n 个字段，最后的路径里可以有空格。
 func statusFields(rec []byte, n int) (f trackedFields, ok bool) {
@@ -164,6 +170,9 @@ func statusFields(rec []byte, n int) (f trackedFields, ok bool) {
 		return f, false
 	}
 	f = trackedFields{x: fs[1][0], y: fs[1][1], path: string(fs[n-1])}
+	if n == unmergedFields {
+		f.mode = fs[6]
+	}
 	if sub := fs[2]; len(sub) == 4 && sub[0] == 'S' {
 		f.sub = string(sub[1:])
 	}

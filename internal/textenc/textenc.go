@@ -687,10 +687,13 @@ func Unencodable(text string, enc Encoding) int {
 	return n
 }
 
+// BinaryProbe 是 IsBinary 只看开头的多少字节。
+const BinaryProbe = 8000
+
 // IsBinary 说 b 是不是二进制：照 git 的办法，前 8000 字节里有 NUL 就算。
 func IsBinary(b []byte) bool {
-	if len(b) > 8000 {
-		b = b[:8000]
+	if len(b) > BinaryProbe {
+		b = b[:BinaryProbe]
 	}
 	return bytes.IndexByte(b, 0) >= 0
 }

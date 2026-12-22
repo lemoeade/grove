@@ -62,6 +62,9 @@ type Change struct {
 	Dir      bool // 整个未跟踪的目录：git status 不带 -uall 时折叠成一项（Path 带尾斜杠，如 "harness/"），里面的文件见 Status.DirFiles
 	Range    bool // InCommit：Parent 不是 Commit 的父提交，是"比较两个提交"的起点（DiffFiles）
 	Binary   bool
+	// 冲突（git status 的 u 记录）：OneSide 是只有一边有这个文件（另一边删了、改了名），这样的冲突没有标记；
+	// Gone 是工作区里没有这个文件。
+	OneSide, Gone bool
 	// Work 不空时（InCommit、Range）新的一边不是 Commit 里的那份，是这个工作树目录里磁盘上的文件：
 	// 审查工作树时有没提交改动的文件（ReadWorktreeFiles）。
 	Work string

@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/testutil"
@@ -86,5 +87,59 @@ func TestReadStatusRecords(t *testing.T) {
 	if parsed.Branch != "(detached 0123456)" || len(parsed.Changes) != 1 || parsed.Changes[0].Kind != Conflict ||
 		parsed.Changes[0].Path != "vendor/sub" || parsed.Changes[0].Sub != "C.." {
 		t.Errorf("u 冲突子模块解析不对：%+v", parsed)
+	}
+}
+
+// 冲突记录里看得出是哪一种：两边都有的（都改了、都加了）有标记；只有一边有的 OneSide；工作区里没有的 Gone。
+func TestConflictSides(t *testing.T) {
+	t.Parallel()
+	r := testutil.NewRepo(t, "sides")
+	for _, f := range []string{"both.txt", "ours-gone.txt", "theirs-gone.txt", "moved.txt"} {
+		r.Write(f, "1\n2\n3\n4\n5\n6\n")
+	}
+	r.Commit("init")
+	r.Git("checkout", "-q", "-b", "side")
+	r.Write("both.txt", "side\n")
+	r.Write("added.txt", "side\n")
+	r.Write("ours-gone.txt", "side\n")
+	r.Git("rm", "-q", "theirs-gone.txt")
+	r.Git("mv", "moved.txt", "side.txt")
+	r.Commit("side")
+	r.Git("checkout", "-q", "-")
+	r.Write("both.txt", "main\n")
+	r.Write("added.txt", "main\n")
+	r.Write("theirs-gone.txt", "main\n")
+	r.Git("rm", "-q", "ours-gone.txt")
+	r.Git("mv", "moved.txt", "main.txt")
+	r.Commit("main")
+	r.GitFails("merge", "side")
+
+	read := func() map[string][2]bool {
+		st, err := ReadStatus(context.Background(), r.Root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string][2]bool{}
+		for _, ch := range st.Changes {
+			if ch.Kind == Conflict {
+				got[ch.Path] = [2]bool{ch.OneSide, ch.Gone}
+			}
+		}
+		return got
+	}
+	want := map[string][2]bool{
+		"both.txt": {false, false}, "added.txt": {false, false},
+		"ours-gone.txt": {true, false}, "theirs-gone.txt": {true, false},
+		"moved.txt": {true, true}, "main.txt": {true, false}, "side.txt": {true, false},
+	}
+	if got := read(); !reflect.DeepEqual(got, want) {
+		t.Errorf("合并停下: %v，应为 %v", got, want)
+	}
+	if err := os.Remove(filepath.Join(r.Root, "both.txt")); err != nil {
+		t.Fatal(err)
+	}
+	want["both.txt"] = [2]bool{false, true}
+	if got := read(); !reflect.DeepEqual(got, want) {
+		t.Errorf("删了 both.txt: %v，应为 %v", got, want)
 	}
 }

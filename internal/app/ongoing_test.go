@@ -281,6 +281,8 @@ func TestOngoingSteps(t *testing.T) {
 	}
 	wait("Diff", func() bool { return !cur().Loading })
 	do(OngoingStep{Kind: StepResolve, Path: "gone.txt"})
+	wait("问删掉还是留下", func() bool { return a.Win().Confirming() != nil })
+	a.Win().Accept()
 	wait("都解决了", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
 	do(OngoingStep{})
 	wait("合并完", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
@@ -319,5 +321,97 @@ func TestCommitBoxFoldsWhileStopped(t *testing.T) {
 	wait("提交", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
 	if got := repo.Git("log", "-1", "--format=%s|%p"); !strings.HasPrefix(got, "自己写的合并信息|") || len(strings.Fields(got)) != 2 {
 		t.Errorf("应是自己写的信息的合并提交：%q", got)
+	}
+}
+
+// 主按钮一路点下去：文件大得只读打开时照样认得出标记，先问；不点就什么都没暂存。
+func TestOngoingStepBigFile(t *testing.T) {
+	pad := strings.Repeat("垫一行，凑够大小\n", docs.MaxEditBytes/20)
+	repo := testutil.ConflictRepo(t, "big", "c.txt", "1\n2\n"+pad, "1\n我的\n"+pad, "1\n他们的\n"+pad)
+	a, r, wait := ongoingApp(t, repo, git.Merging)
+	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r))
+	d := a.Ed().CurrentDoc()
+	wait("打开", func() bool { return !d.Loading })
+	if !d.Big {
+		t.Fatalf("%d 字节还能编辑，测不到大文件", d.Size)
+	}
+	a.Ops().DoOngoingStep(r, a.Ops().OngoingStep(r))
+	wait("问", func() bool { return a.Win().Confirming() != nil || r.Status.Conflicts == 0 })
+	if c := a.Win().Confirming(); c == nil || c.Title != "还有 1 处冲突标记，标成已解决？" {
+		t.Fatalf("大文件里的标记也要先问：%+v", c)
+	}
+	a.Win().Cancel()
+	if r.Status.Conflicts != 1 || r.Ops.Busy != "" {
+		t.Errorf("没点就不该动：%+v %q", r.Status, r.Ops.Busy)
+	}
+}
+
+// 看着 HEAD ↔ 工作区的 Diff：文件还在，标记只能在文件里改，主按钮是打开它，不是标记为已解决。
+func TestOngoingStepFromDiff(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "diff", "c.txt", "1\n2\n", "1\n我的\n", "1\n他们的\n")
+	a, r, wait := ongoingApp(t, repo, git.Merging)
+	d := a.Ed().OpenDiff(r, r.Status.Changes[0], true)
+	wait("Diff", func() bool { return !d.Loading })
+	if got, want := a.Ops().OngoingStep(r), (OngoingStep{Kind: StepOpen, Path: "c.txt"}); got != want {
+		t.Errorf("该做 %+v，是 %+v", want, got)
+	}
+}
+
+// 从来没有标记的冲突（一边删了、二进制、子模块）：标记为已解决就是选了 git 留下的那一份，先说清再做；取消了什么都不动。
+func TestResolveWithoutMarkers(t *testing.T) {
+	sub := func(t *testing.T) *testutil.Repo {
+		main, _ := testutil.SubmoduleRepo(t, "app")
+		lib := filepath.Join(main.Root, "vendor", "lib")
+		bump := func(msg string) {
+			main.Git("-C", lib, "commit", "-q", "--allow-empty", "-m", msg)
+			main.Git("commit", "-qam", msg)
+		}
+		main.Git("switch", "-q", "-c", "feature")
+		main.Git("-C", lib, "switch", "-q", "-c", "x")
+		bump("他们的")
+		main.Git("switch", "-q", "main")
+		main.Git("-C", lib, "switch", "-q", "-c", "y", "HEAD~1")
+		bump("我们的")
+		main.GitFails("merge", "feature")
+		return main
+	}
+	conflict := func(file, base, ours, theirs string) func(*testing.T) *testutil.Repo {
+		return func(t *testing.T) *testutil.Repo { return testutil.ConflictRepo(t, "c", file, base, ours, theirs) }
+	}
+	for _, c := range []struct {
+		name, path, button string
+		repo               func(*testing.T) *testutil.Repo
+	}{
+		{"他们删了", "c.txt", "留下文件", conflict("c.txt", "1\n2\n", "1\n我的\n", "")},
+		{"二进制", "c.bin", "用现在的文件", conflict("c.bin", "1\x00\n2\n", "1\x00\n我的\n", "1\x00\n他们的\n")},
+		{"子模块", "vendor/lib", "用现在的提交", sub},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a, r, wait := ongoingApp(t, c.repo(t), git.Merging)
+			for i := 0; a.Win().Confirming() == nil; i++ {
+				if i == 3 || r.Status.Conflicts == 0 {
+					t.Fatalf("没问就过去了：%+v", r.Status)
+				}
+				st := a.Ops().OngoingStep(r)
+				a.Ops().DoOngoingStep(r, st)
+				if d := a.Ed().CurrentDoc(); st.Kind == StepOpen {
+					wait("打开", func() bool { return !d.Loading })
+					continue
+				}
+				wait("问", func() bool { return a.Win().Confirming() != nil || idle(r)() && r.Status.Conflicts == 0 })
+			}
+			ask := *a.Win().Confirming()
+			if ask.Button != c.button || !strings.Contains(ask.Title, filepath.Base(c.path)) {
+				t.Errorf("问的是 %q，按钮 %q", ask.Title, ask.Button)
+			}
+			a.Win().Cancel()
+			if r.Status.Conflicts != 1 || r.Ops.Busy != "" {
+				t.Fatalf("取消了不该动：%+v %q", r.Status, r.Ops.Busy)
+			}
+			a.Ops().MarkResolvedPath(r, c.path) // Git 栏行上的 ✓ 也问
+			wait("再问", func() bool { return a.Win().Confirming() != nil })
+			a.Win().Accept()
+			wait("解决了", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
+		})
 	}
 }

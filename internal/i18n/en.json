@@ -2737,5 +2737,14 @@
   "保存 %s 并 git add": "Save %s and git add it",
   "放不下两栏，先排成统一；点了换成并排": "Too narrow for two columns, so shown unified; click for side by side",
   "结果 %s:%s:%s": "Result %s:%s:%s",
-  "结果文件 %s": "Result file %s"
+  "结果文件 %s": "Result file %s",
+  "把 %s 标记为已解决？": "Mark %s as resolved?",
+  "工作区里没有这个文件：标记以后按删除提交，另一边对它的改动不会进结果。": "This file isn't in the working tree. Marking it resolved commits the deletion, and the other side's changes to it are left out.",
+  "按删除提交": "Commit the Deletion",
+  "两边把这个子模块指到了不同的提交：标记以后记下它现在检出的那个。要用别的，先在子模块里切过去。": "The two sides point this submodule at different commits. Marking it resolved records the one checked out now. To use another, check it out in the submodule first.",
+  "用现在的提交": "Use the Current Commit",
+  "只有一边还有这个文件，另一边删了它或改了名：标记以后留下它。不想要，就先删除文件再标记。": "Only one side still has this file; the other deleted or renamed it. Marking it resolved keeps it. If you don't want it, delete the file first.",
+  "留下文件": "Keep the File",
+  "二进制文件里没有冲突标记，git 留下的是 HEAD 那边的：标记以后用工作区里现在的这一份。要用另一边的，先换掉文件再标记。": "Binary files have no conflict markers, and Git left the version from HEAD. Marking it resolved uses the file as it is in the working tree. To use the other side, replace the file first.",
+  "用现在的文件": "Use the Current File"
 }

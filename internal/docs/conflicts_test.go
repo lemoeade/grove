@@ -1,7 +1,10 @@
 package docs
 
 import (
+	"context"
+	"math/rand/v2"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/text"
@@ -102,5 +105,45 @@ func TestResolvedAll(t *testing.T) {
 				t.Errorf("how %d: 套上去以后还剩 %d 块: %q", how, len(left), buf.String())
 			}
 		}
+	}
+}
+
+// CountConflicts 一行一行读出来的处数和 ParseConflicts 整个读的一样：随机拼标记行、CRLF、比读的缓冲还长的行、没有结尾换行。
+func TestCountConflictsMatchesParse(t *testing.T) {
+	long := strings.Repeat("x", 70<<10)
+	lines := []string{"<<<<<<< HEAD", "||||||| base", "=======", ">>>>>>> b", "a", "", "<<<<<<<", "=======x", long, long + "=======", "<<<<<<< " + long}
+	r := rand.New(rand.NewPCG(7, 11))
+	blocks := 0
+	for i := range 400 {
+		var b strings.Builder
+		for range r.IntN(24) {
+			// 标记按顺序出现的机会多一些，不然很少凑得成一块
+			for _, k := range [][]int{{0, 4, 2, 3}, {r.IntN(len(lines))}}[r.IntN(2)] {
+				b.WriteString(lines[k])
+				b.WriteString([]string{"\n", "\r\n"}[r.IntN(2)])
+			}
+		}
+		s := b.String()
+		if r.IntN(3) == 0 {
+			s = strings.TrimRight(s, "\r\n")
+		}
+		want := len(ParseConflicts(s))
+		n, binary, err := CountConflicts(context.Background(), strings.NewReader(s))
+		if n != want || binary || err != nil {
+			t.Fatalf("第 %d 次: 数出 %d 处（二进制 %v，%v），应为 %d 处", i, n, binary, err, want)
+		}
+		blocks += want
+	}
+	if blocks < 100 {
+		t.Errorf("一共只凑出 %d 块，没测到什么", blocks)
+	}
+
+	if n, binary, err := CountConflicts(context.Background(), strings.NewReader("\x00\x01<<<<<<< a\n=======\n>>>>>>> b\n")); n != 0 || !binary || err != nil {
+		t.Errorf("二进制: %d 处，二进制 %v，%v", n, binary, err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := CountConflicts(ctx, strings.NewReader("a\nb\n")); err == nil {
+		t.Error("取消了还当读完了")
 	}
 }

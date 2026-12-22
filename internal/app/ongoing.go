@@ -64,7 +64,7 @@ const (
 	StepContinue StepKind = iota // 没有冲突了：接着做（ContinueOngoing）
 	StepOpen                     // 当前标签不是冲突文件：打开第一个
 	StepNext                     // 当前标签里还有冲突标记：去下一处
-	StepResolve                  // 当前标签的标记都处理完了，仓库还把它当冲突：标记为已解决
+	StepResolve                  // 当前标签里没有标记了（处理完了，或者本来就没有），仓库还把它当冲突：标记为已解决，见 askResolved
 )
 
 // OngoingStep 是仓库 r 现在该做的一步。
@@ -91,9 +91,9 @@ func (om OpsMod) OngoingStep(r *Repo) OngoingStep {
 	return OngoingStep{Kind: StepOpen, Path: first}
 }
 
-// onConflict 是当前标签 d 就是 OpenConflict 给冲突 ch 打开的那个：文件，或者工作区里没有这个文件时的 Diff。
+// onConflict 是当前标签 d 就是 OpenConflict 给仓库 r 的冲突 ch 打开的那个。
 func onConflict(d *docs.Doc, r *Repo, ch git.Change) bool {
-	return d != nil && d.Root == r.Root && d.Rel == ch.Path && d.OnConflict()
+	return d != nil && d.Root == r.Root && d.OnConflict(ch)
 }
 
 // DoOngoingStep 做 st 这一步。打开、去下一处以后键盘在编辑器里：接着就是改它。

@@ -452,6 +452,11 @@ The buttons are the next step, Write a Message… (once nothing conflicts), Skip
   the open file, "Mark as Resolved" saves and stages the open file once it has no conflicts, and "Continue" appears when no
   file conflicts any more. The button stays in place, so a conflict can be worked through by pressing it again. Because the
   label changes under the pointer, the second press of a double click never runs Mark as Resolved or Continue.
+- Marking a file as resolved asks first whenever Git can't tell that it was resolved (`askResolved` in `app/conflicts.go`).
+  Files the editor doesn't hold as text (too big, binary) and files that aren't open are read from disk, whatever their size
+  (`docs.CountConflicts`): if conflict markers are left, the question says how many. Conflicts that never have markers get a
+  question that says what staging will keep: a file deleted in the working tree, a file that exists on one side only
+  (`Change.Gone`, `Change.OneSide`, both from `git status`), a submodule and a binary file.
 - Skip and Abort go through `AskDanger` first; a merge has no Skip. Both run only if the operation is still stopped at
   the commit it was stopped at when asked (`stillStopped`): a terminal may have finished it and started another one.
 - Continue and Skip go through `runStep`: a non-zero exit code with `CONFLICT (` in the output is treated as stopping
