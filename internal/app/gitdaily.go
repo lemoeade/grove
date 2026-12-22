@@ -332,11 +332,11 @@ func (om OpsMod) PushForce(r *Repo) {
 }
 
 // Sync 拉取再推送：按设置的拉取方式拉，成功了再推；拉取失败（冲突、不能快进）就停在那。
-// 没有上游时和推送一样（推到 origin 并设置上游）；领先落后都是 0（按上次抓取）时只提示。
+// 没有上游时和推送一样（推到 origin 并设置上游），上游还不在远端时没有可拉的，也只推；领先落后都是 0（按上次抓取）时只提示。
 func (om OpsMod) Sync(r *Repo) {
 	switch {
 	case om.Blocked(SyncWhy(r)):
-	case Upstream(r) == "":
+	case Upstream(r) == "" || UpstreamMissing(r):
 		om.pushNow(r, "")
 	default:
 		o := om.pullOp(r)

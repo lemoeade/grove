@@ -60,6 +60,8 @@ What changed in each version, newest first.
     terminal tabs, tasks and the refactor preview leave its name out too.
 - Pull and Push show up only when there is something to pull or push, with the number of commits next to the icon, in the
   title bar and in the Git panel. "Pull All" follows the same rule. The commands stay in the Git menu.
+- Push works when the branch's upstream is set but missing on the remote: after the first commit in a clone of an empty
+  repository, or when the branch was deleted there. It used to say "in sync with origin".
 - Marking a conflicted file as resolved asks first where Git can't tell whether you're done: markers left in a file too big
   for the editor, a file deleted or renamed on one side, a submodule, a binary file. The question says what will be kept.
 - A merge or rebase that stopped has one button to press: it opens the first conflict, goes to the next one, marks the file as

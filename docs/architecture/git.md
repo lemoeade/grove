@@ -150,10 +150,13 @@ milliseconds, and showing the spinner at once made the header's right side jump 
 Push).
 
 The pull / push buttons are `syncPair` in `ui/sync.go`, the same in the title bar and in section headers: Pull is there
-when the repository is behind (`canPull`), Push when it is ahead or its branch has no upstream yet (`canPush`), each with the
-number of commits after the icon, and both stay, spinning, while `Pulling(r)` / `Pushing(r)` is running or queued. Clicking
-goes through `OpsMod.Pull` / `Push`; there is no separate set of git calls. The panel header's Pull All appears by the
-same rule (`TotalBehind`), and the title bar's Fetch only when the repository has a remote.
+when the repository is behind (`canPull`), Push when it is ahead or the remote doesn't have its branch yet (`canPush`),
+each with the number of commits after the icon, and both stay, spinning, while `Pulling(r)` / `Pushing(r)` is running or
+queued. Clicking goes through `OpsMod.Pull` / `Push`; there is no separate set of git calls. "Doesn't have it yet" is a
+branch without an upstream (pushed with `-u`), or one whose upstream is configured but missing on the remote as of the
+last fetch (`UpstreamMissing`: the first commit in a clone of an empty repository, or a branch deleted on the remote),
+for which Git reports no ahead / behind at all. The panel header's Pull All appears by the same rule (`TotalBehind`),
+and the title bar's Fetch only when the repository has a remote.
 
 #### Selection, multi-select and inline buttons
 

@@ -79,8 +79,14 @@ func PullWhy(r *Repo) string {
 	return ""
 }
 
+// UpstreamMissing 是上游配好了、远端（按上次抓取）却没有那条分支：空仓库的克隆里第一次提交以后，或者远端那条被删了。
+// 这时 git 不报领先落后，不是"一致"：提交都还没推过。
+func UpstreamMissing(r *Repo) bool {
+	return Upstream(r) != "" && r.Loaded && !r.Status.HasAB
+}
+
 // PushWhy 是"推送"不能做的原因：正在拉取 / 推送 → HEAD 不在分支上 → 没有上游又没有 origin
-// （有 origin 时不灰，变成"推送并设置上游"）→ 和远端一致 → 落后 / 分叉（先拉取，或强制推送）。
+// （有 origin 时不灰，变成"推送并设置上游"；上游还不在远端的也不灰）→ 和远端一致 → 落后 / 分叉（先拉取，或强制推送）。
 // 领先落后按上次抓取算。
 func PushWhy(r *Repo) string {
 	if why := busyWhy(r); why != "" {
@@ -96,6 +102,8 @@ func PushWhy(r *Repo) string {
 		return ""
 	}
 	switch st := r.Status; {
+	case UpstreamMissing(r):
+		return ""
 	case st.Ahead == 0 && st.Behind == 0:
 		return i18n.Tf("和 %s 一致", upstreamRemote(r))
 	case st.Ahead == 0:
@@ -106,7 +114,7 @@ func PushWhy(r *Repo) string {
 	return ""
 }
 
-// PushForceWhy 是"强制推送"不能做的原因：正在拉取 / 推送 → 没有上游 → 和远端一致。
+// PushForceWhy 是"强制推送"不能做的原因：正在拉取 / 推送 → 没有上游 → 上游还不在远端 → 和远端一致。
 func PushForceWhy(r *Repo) string {
 	if why := busyWhy(r); why != "" {
 		return why
@@ -114,13 +122,15 @@ func PushForceWhy(r *Repo) string {
 	switch {
 	case Upstream(r) == "":
 		return i18n.T("没有上游")
+	case UpstreamMissing(r):
+		return i18n.Tf("%s 上还没有这个分支，推送就行", upstreamRemote(r))
 	case r.Status.Ahead == 0 && r.Status.Behind == 0:
 		return i18n.Tf("和 %s 一致", upstreamRemote(r))
 	}
 	return ""
 }
 
-// SyncWhy 是"同步（拉取再推送）"不能做的原因：正在拉取 / 推送 → 有进行中的操作 → 没有上游时同推送
+// SyncWhy 是"同步（拉取再推送）"不能做的原因：正在拉取 / 推送 → 有进行中的操作 → 没有上游、上游还不在远端时同推送
 // → 和上游一致。
 func SyncWhy(r *Repo) string {
 	if why := busyWhy(r); why != "" {
@@ -129,7 +139,7 @@ func SyncWhy(r *Repo) string {
 	if r.Extra.Ongoing != git.NoOp {
 		return i18n.Tf("先处理进行中的%s", r.Extra.Ongoing.String())
 	}
-	if Upstream(r) == "" {
+	if Upstream(r) == "" || UpstreamMissing(r) {
 		return PushWhy(r)
 	}
 	if r.Status.Ahead == 0 && r.Status.Behind == 0 {

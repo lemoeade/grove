@@ -125,3 +125,43 @@ func TestGitBarSyncButtons(t *testing.T) {
 	uitest.ClearQueue(gamma)
 	tt.Frame()
 }
+
+// 上游配着、远端却没有那条分支（空仓库的克隆里第一次提交；远端的分支删了、抓取时清掉了）：提交都没推过，
+// 推送的按钮在、点了推上去，不说"和 origin 一致"。
+func TestPushMissingUpstream(t *testing.T) {
+	repo := testutil.NewRepo(t, "solo")
+	bare := filepath.Join(t.TempDir(), "empty.git")
+	repo.Git("init", "-q", "--bare", bare)
+	repo.Git("remote", "add", "origin", bare)
+	br := repo.Git("branch", "--show-current")
+	repo.Git("config", "branch."+br+".remote", "origin")
+	repo.Git("config", "branch."+br+".merge", "refs/heads/"+br)
+	repo.Write("a.txt", "a\n")
+	repo.Commit("first")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	r := uitest.Repos(a)[0]
+	a.Exec("view.git")
+	push := func(when string) {
+		t.Helper()
+		a.Repos().RefreshRepo(r, app.WhyManual)
+		wait("状态", uitest.Idle(r))
+		tt.Frame()
+		if s := syncOf(uitest.Settings(a), r); !s.canPush() || s.pushOff || s.pushTip != "推送（git push），远端还没有这个分支" || app.SyncWhy(r) != "" || app.PushForceWhy(r) == "" {
+			t.Fatalf("%s：%+v，同步 %q，强推 %q", when, s, app.SyncWhy(r), app.PushForceWhy(r))
+		}
+		a.Ops().Sync(r)
+		wait("推完", func() bool {
+			tt.Frame()
+			return uitest.Idle(r)() && !syncOf(uitest.Settings(a), r).canPush()
+		})
+		if got, want := repo.Git("--git-dir", bare, "rev-parse", "refs/heads/"+br), repo.Git("rev-parse", "HEAD"); got != want {
+			t.Errorf("%s：远端在 %s，本地 %s", when, got, want)
+		}
+	}
+	push("第一次提交")
+	repo.Git("--git-dir", bare, "update-ref", "-d", "refs/heads/"+br)
+	repo.Git("fetch", "-q", "--prune", "origin")
+	repo.Write("b.txt", "b\n")
+	repo.Commit("second")
+	push("远端的分支删了")
+}

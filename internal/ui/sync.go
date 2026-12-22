@@ -21,7 +21,7 @@ type syncState struct {
 	pullOff, pushOff bool // 灰着、点了没反应
 	pulling, pushing bool // 这个仓库的拉取 / 推送在跑或在排队
 	noUpstream       bool
-	publish          bool // 没有上游，但推得出去：推送会顺便设上游
+	publish          bool // 远端还没有这个分支，但推得出去；没有上游的，推送会顺便设上游
 	ahead, behind    int
 }
 
@@ -35,10 +35,14 @@ func syncOf(set *workspace.Settings, r *app.Repo) syncState {
 		pulling:    app.Pulling(r),
 		pushing:    app.Pushing(r),
 	}
-	if s.noUpstream {
+	_, branch := app.CurrentBranch(r)
+	switch committed := branch && r.Extra.Head != ""; {
+	case s.noUpstream:
 		s.pushTip = i18n.T("推送并设置上游（git push -u origin）")
-		_, branch := app.CurrentBranch(r)
-		s.publish = branch && r.Extra.Head != "" && app.HasRemote(r, "origin")
+		s.publish = committed && app.HasRemote(r, "origin")
+	case app.UpstreamMissing(r):
+		s.pushTip = i18n.T("推送（git push），远端还没有这个分支")
+		s.publish = committed
 	}
 	if s.behind > 0 {
 		s.pullTip += i18n.Tf("，落后 %s", strconv.Itoa(s.behind))
