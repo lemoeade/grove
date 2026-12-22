@@ -206,6 +206,9 @@ appears in the example above (`settings` is not checked).
   with no recorded layout and for empty workspaces; each workspace's own layout is in the session's `panels`. In memory the
   layout belongs to the window (`Window.Lay`, a `workspace.Panels`, which `State` embeds so the keys stay flat on disk);
   opening / switching to a workspace copies its session's `panels` into it, and saving copies it into both places.
+- `unified` in a layout: `true` is a unified diff, `false` side by side, both picked by the user; without it the width of the
+  editor decides (`DiffLayout`). Older versions only ever wrote `true`, and side by side was their default, so their files
+  read as before.
 - A few lists shared by all windows, most recent first:
   - `recent`: recently opened files, at most 50;
   - `commitMsgs`: commit message history, at most 30;

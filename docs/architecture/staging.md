@@ -115,7 +115,7 @@ clipboard compares, deleted files, submodules and symlinks stay read-only (`Styl
 
 `diffStateOf` (`ui/gedview.go`) feeds layout changes to `ged` via `diffSync` / `diffLiveStyle`:
 
-- **One-sided diffs** (`oneSided`: added or deleted files; in editable diffs only the old side counts so typing doesn't
+- **One-sided diffs** (`DiffModel.OneSided`: added or deleted files; in editable diffs only the old side counts so typing doesn't
   flip layout) render as a single unified column and disable the Side by side / Unified toggle.
 - **Soft wrap** (`⌥Z`, `WrapOf`) and **Ignore Leading/Trailing Whitespace** (`Window.Lay.DiffTrim`, `diff.ignoreTrim`,
   forwarded to both `ged.SetIgnoreTrim` and `DiffModel.Attach` so hunks and patches match what is shown).

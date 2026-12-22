@@ -299,7 +299,7 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   run backwards ends instead of syncing (`Session.Sync` cuts the text in range order). Placeholders nest up to 100 deep
   (`maxNest`); a deeper `${n:` is plain text, because the parser recurses and a stack overflow ends the process.
 - Images: preview, and image diff against HEAD. Markdown and SVG toggle between source and preview with ⇧⌘V (`TogglePreview`); `ToggleHex` in `app/image.go` toggles the hex view, and files can also be opened in the default app.
-- Diffs come Side by side or Unified, and as a Full-File Diff or showing only the lines around changes (`unified` / `fullDiff` in the window layout); they can also Ignore Leading/Trailing Whitespace (`diffTrim`).
+- Diffs come Side by side or Unified, and as a Full-File Diff or showing only the lines around changes (`unified` / `fullDiff` in the window layout). Until you pick a layout with `⌥⌘L` or the button on the tab bar, the width decides: side by side, or unified where a column would be narrower than 50 characters (`workspace.DiffAuto`, `ged.LayoutAuto`). Your pick wins at any width; picking what the width would have given goes back to letting it decide (`EdMod.ToggleLayout`). Diffs can also Ignore Leading/Trailing Whitespace (`diffTrim`).
 - Comparing two files on disk, or a file with the clipboard: `app/filecompare.go` (first "Select for Compare", then "Compare with <file>").
 - Code colors: `fullCodeTheme` in `ui/codetheme.go`, a `ged.Theme` handed to ged through its `Style` (see [Appearance](look.md#layout-scrollbars-lists-and-code-colors)).
 

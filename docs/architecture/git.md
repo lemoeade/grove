@@ -184,8 +184,9 @@ arrow keys skip rows that can't be selected, a click on one doesn't move the sel
 There is one per repository (`PanelOf(r).CommitOpen` / `CommitMsg`), below the section header (and worktree group header) and above
 the change groups. Committing, amending the last commit and the commit message history live in `app/commit.go`.
 
-- When it is expanded (`CommitShown`): there are staged changes, a message has been written, an amend is in progress,
-  the conflicts of a merge are all resolved, or the user opened the commit box.
+- When it is expanded (`CommitShown`): there are staged changes, a message has been written, an amend is in progress, or
+  the user opened the commit box. While a merge or rebase is stopped, staged changes alone don't expand it and its folded
+  row isn't there either: the banner has the button that goes on, and "Write a Message…" there opens the box.
 - `ShowCommit` scrolls the section header to the top (`ScrollStart`) so the sticky header doesn't cover it. ⌘↩
   commits the box that has the keyboard.
 - The box is a row of the list, so its text, focus and input-method state survive whatever the other rows do (`gitItems`
@@ -211,8 +212,8 @@ When amending, if the last commit has already been pushed (`HeadPushed`), `AskDa
 
 #### Banner and other buttons
 
-- The in-progress banner's (`ongoingRow`) Continue / Skip / Abort are small labeled buttons (`bannerButton`; Continue has
-  an accent background, and is grayed out with the reason in its tooltip while there are conflicts).
+- The in-progress banner's (`ongoingRow`) buttons are small and labeled (`bannerButton`). Only one has the accent
+  background, and it is always the next step (see [Operations in progress](#operations-in-progress)).
 - The row under an expanded worktree (`wtSummaryRow`) shows "N commits · N files" and +/−.
 - Actions in the other panels (the conflict bar, the Diff line-selection bar and hunk buttons, search's Replace All, the
   rebase wizard, the terminal's exit overlay) all use the same `iconAction` (`ui/widgets.go`): icon only, its screen-reader
@@ -439,9 +440,13 @@ markers counted in the background before asking or staging.
 When a merge, rebase, cherry-pick or revert stops halfway (`git/state.go` recognizes only these four), the top of the
 repository's section shows a banner (`RowOngoing`) with progress (`ReadProgress`: rebase step n of m).
 
-The buttons are Continue / Skip / Abort (`app/ongoing.go`: `ContinueOngoing`, `SkipOngoing`, `AbortOngoing`):
+The buttons are the next step, Write a Message… (once nothing conflicts), Skip and Abort (`app/ongoing.go`):
 
-- You can't continue while there are still conflicted files.
+- The next step is one button whose label follows what is left to do (`OpsMod.OngoingStep`, `stepButton` in
+  `ui/githeader.go`): "Open <file>" goes to the first conflict of a conflicted file, "Next Conflict" to the next one in
+  the open file, "Mark as Resolved" saves and stages the open file once it has no conflicts, and "Continue" appears when no
+  file conflicts any more. The button stays in place, so a conflict can be worked through by pressing it again. Because the
+  label changes under the pointer, the second press of a double click never runs Mark as Resolved or Continue.
 - Skip and Abort go through `AskDanger` first; a merge has no Skip. Both run only if the operation is still stopped at
   the commit it was stopped at when asked (`stillStopped`): a terminal may have finished it and started another one.
 - Continue and Skip go through `runStep`: a non-zero exit code with `CONFLICT (` in the output is treated as stopping
@@ -535,7 +540,7 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
 
 - Date headers are separate list rows (`HistRow.CI == DayRow`; `AllDay` for All Repositories). Grouping is `app.Bucket`:
   Today, Yesterday, This week (starting Monday), Last week, This month, then one group per month for anything older; the
-  text is `groupLabel`, and the time at the end of each row (`rowWhen`) changes format with the group. Headers use the
+  text is `groupLabel`, and the time of a row (`rowWhen`) changes format with the group. Headers use the
   list's `Header`: pinned to the top while scrolling, pushed away by the next day, not selectable by keyboard or mouse,
   and they need a background.
 - The first row, "Uncommitted changes", only exists when the working tree has changes (or the status hasn't been read,
@@ -564,12 +569,15 @@ dates in `ui/histwhen.go` and local history in `ui/localhist.go`. There is one r
 - The message body is split into items (`bodyItems`), and `HistExpand.BodyOpen` records which commit's body is expanded;
   `bodyFits` estimates from character widths whether "Show all" is needed, which is cheaper than laying out every item.
 - Branch labels go through `foldRefs`: a remote branch with the same name is folded into the local branch.
-- Narrow panel (`histPage.tight`, below `histRoomy` = 380, which includes the default width of 320): `rowWhen` drops the
-  time for This week / Last week (the group header already says which week), and `refChip` shows only the last part of a
-  branch name, capped at `histChipTight`. The title has a minimum width of `histSubjectMin` × the panel width, so a long
-  branch label is cut before the title is. A label always shows at least `histChipName` of its name (all of a shorter one):
-  when two don't fit that way, the second one goes into `+N` (`refMarks.fit`, which measures against what the title and the
-  end of the row leave), and only then does the title give way. Two labels that both shrink to an icon say nothing.
+- A collapsed commit is its title, then its labels (`commitLine`). The time is only written while the pointer is on the row:
+  the date header already says which day it was, so the title gets the space. It sits inside the title's part of the row,
+  which is the only thing that gives way, so labels don't move under the pointer.
+- The title has a minimum width of `histSubjectMin` (half) × the panel width. In a narrow panel (`histPage.tight`, below
+  `histRoomy` = 380, which includes the default width of 320) `refChip` shows only the last part of a branch name, capped
+  at `histChipTight`, and a long branch label is cut before the title is. A label always shows at least `histChipName` of
+  its name (all of a shorter one): when two don't fit that way, the second one goes into `+N` (`refMarks.fit`, which
+  measures against what the title and the end of the row leave), and only then does the title give way. Two labels that
+  both shrink to an icon say nothing.
 - The header (`histHeader`): search, a filter button (`histFilter`: a menu with All branches and Agent commits only; the
   button looks pressed while either is on), All Repositories, then Close. `histTitle` measures the repository name
   against the width of the title area (its `Size()` signal) and leaves the branch name out when less than `histSubMin`

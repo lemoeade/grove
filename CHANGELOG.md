@@ -58,6 +58,14 @@ What changed in each version, newest first.
     history panel's header no longer offers "All Repositories".
 - Pull and Push show up only when there is something to pull or push, with the number of commits next to the icon, in the
   title bar and in the Git panel. "Pull All" follows the same rule. The commands stay in the Git menu.
+- A merge or rebase that stopped has one button to press: it opens the first conflict, goes to the next one, marks the file as
+  resolved and finally continues, always in the same place. The commit box stays folded until you want to write the message
+  yourself ("Write a Message…"), instead of offering a second way to finish.
+- A diff without room for two columns is shown unified, and side by side again when there is room. Once you pick a layout
+  (`⌥⌘L`), it stays.
+- Commits in the history panel give at least half the width to the title. The time appears when you point at a commit; the
+  date header already says which day it was.
+- Making the font larger or smaller keeps the line at the top of the editor where it was.
 - The status bar keeps to the file you're in: size and modification time moved to the tab's tooltip, and it no longer
   repeats that a file has uncommitted changes. The Output and Problems tabs of the bottom panel have their names on them.
 - `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists

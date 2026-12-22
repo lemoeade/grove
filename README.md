@@ -85,14 +85,16 @@ about 79 MiB of memory when idle.
   something to pull or push (with a single repo, only in the title bar), and the status bar has a summary across all repos (click to open the Git panel). Untracked files share the "Changes" group with unstaged changes.
 - **Editable diffs**: click into the right side of an unstaged, untracked or conflicted diff and type directly (`⌘S`
   saves, `⌘F8` / `⇧⌘F8` jump between changes, `⌥Z` toggles soft wrap, collapsed-lines bars show the enclosing
-  function). Stage, unstage or discard by hunk or by selected lines, or act on selected change rows from the keyboard
-  (`Space` stages / unstages, `⌘⌫` discards).
+  function). A diff that has no room for two columns is shown unified until you pick a layout (`⌥⌘L`). Stage, unstage
+  or discard by hunk or by selected lines, or act on selected change rows from the keyboard (`Space` stages / unstages,
+  `⌘⌫` discards).
 - **Commit box**: sits at the top of each repo as a single input line; once you type a message, the Commit button shows
   how many files it will commit (when nothing is staged, it commits all changes including untracked files), with `▾` for
   Commit and Push, Amend Last Commit and Undo Last Commit.
-- Resolve merge conflicts in the editor, and run merge, rebase (including interactive rebase), cherry-pick, Stash,
-  worktree and submodule operations from the UI. Worktrees and stashes in the Git panel are hidden by default and can be
-  enabled under Settings → Git (Stash and Pop Stash work either way).
+- Resolve merge conflicts in the editor: while a merge or rebase is stopped, one button at the top of the repo always
+  does the next step (open the file, next conflict, mark as resolved, continue). Run merge, rebase (including
+  interactive rebase), cherry-pick, Stash, worktree and submodule operations from the UI. Worktrees and stashes in the
+  Git panel are hidden by default and can be enabled under Settings → Git (Stash and Pop Stash work either way).
 - In large repos with tens of thousands of files or commits, **Optimize Repository…** (Git menu) writes Git's commit
   graph and untracked cache to speed up status and history without changing files, commits or settings.
 - Disabled Git actions explain why in their tooltips, and button tooltips show the `git` command they run.

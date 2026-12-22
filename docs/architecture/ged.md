@@ -53,7 +53,8 @@ model):
 
 One type, `ged.Diff`, serves both roles:
 
-- **Diff** (`ged.NewDiff`): side by side, unified, and in-place editing of the new side (`gedDiff` in `ui/gedview.go`,
+- **Diff** (`ged.NewDiff`): side by side or unified (`SetLayout`; with `LayoutAuto` the width decides, `fitLayout`, and the
+  top line stays where it is when the layout flips), and in-place editing of the new side (`gedDiff` in `ui/gedview.go`,
   used by Diff tabs, file compares and replace / refactor previews).
 - **Single-pane editor** (`ged.NewEditor`): `plain` mode where every row is unchanged and old == new (`gedFile` in
   `ui/gedfile.go`, used by every text tab: files of any size including 64 MB read-only files, history versions, settings
