@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"path/filepath"
 	"testing"
 
 	wui "github.com/egoist/mygo/ui"
@@ -38,8 +39,9 @@ func rowRuns(img *image.RGBA, strip wui.Rect, scale float32, bg color.RGBA, mid,
 // 每块的中心和标题栏的中线（= 红绿灯的中心）差不过 0.5 pt；面包屑里类型图标离文件名 3–4 pt。
 // 标签条、Git 栏的仓库段头和分组标题、状态栏也一样（它们没有红绿灯，按自己那一行的中线）。
 func TestTitleBarAlign(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
-	a, tt, wait := newUI(t, ws, "")
+	root, _ := testutil.TempRepo(t)
+	testutil.GitOut(t, root, "remote", "add", "origin", filepath.Join(t.TempDir(), "o.git")) // 没推过：有抓取和推送按钮
+	a, tt, wait := newUI(t, testutil.Workspace(t, root, testutil.NewRepo(t, "other").Root), "")
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))
@@ -58,7 +60,7 @@ func TestTitleBarAlign(t *testing.T) {
 		t.Errorf("红绿灯的中心 %.1f 不在标题栏的中线 %.1f 上", mid, barHeight/2.0)
 	}
 	for _, label := range []string{"侧栏（⌘B）", "工作区 demo", "后退（⌃-）", "前进（⌃⇧-）", "位置 demo/a.txt", "快速打开",
-		"分支 main", "抓取（没有远程）", "Git 操作", "右栏（历史）（⌥⌘B）", "底栏（终端 / 输出）（⌘J）"} {
+		"分支 main", "推送并设置上游（git push -u origin）", "抓取（git fetch --prune）", "Git 操作", "右栏（历史）（⌥⌘B）", "底栏（终端 / 输出）（⌘J）"} {
 		rect, ok := tt.Find(label)
 		if !ok {
 			t.Errorf("找不到 %q", label)
@@ -124,7 +126,7 @@ func TestTitleBarAlign(t *testing.T) {
 	crumbGap(tt.Image(), 90)
 }
 
-// 状态栏两头和上面那一列的内容齐：左边第一个字和侧栏头部的"仓库"一条竖线，右边最后一个字的右缘和右栏里
+// 状态栏两头和上面那一列的内容齐：左边第一个字和 Git 栏头部的"变更"一条竖线，右边最后一个字的右缘和右栏里
 // "提交图"开关的右缘一条竖线；侧栏、右栏关掉也不跳；字在状态栏正中，侧栏的筛选框底边挨着状态栏。
 func TestStatusBarEdges(t *testing.T) {
 	_, ws := testutil.TempRepo(t)
@@ -146,7 +148,7 @@ func TestStatusBarEdges(t *testing.T) {
 		return rc
 	}
 	const w, h = 1440, 880 // newUI 的 Tester 是 1440×880
-	left, right := find("所有仓库：未暂存 2"), find("有未提交的改动")
+	left, right := find("所有仓库：未暂存 2"), find("UTF-8")
 	bottom := float32(h - statusHeight)
 	if mid := left.Y + left.H/2; mid > (bottom+h)/2+0.5 || mid < (bottom+h)/2-0.5 {
 		t.Errorf("状态栏的字中线在 %.1f，状态栏的中线是 %.1f", mid, (bottom+h)/2)
@@ -156,7 +158,9 @@ func TestStatusBarEdges(t *testing.T) {
 	if f := find("筛选文件"); f.Y+f.H != bottom {
 		t.Errorf("筛选框的底边在 %.1f，状态栏从 %.0f 起", f.Y+f.H, bottom)
 	}
-	if head := find("仓库"); left.X != head.X {
+	a.Ed().ShowSidebar(workspace.ModeGit)
+	tt.Frame()
+	if head := find("变更"); left.X != head.X {
 		t.Errorf("状态栏左边从 %.1f 起，侧栏头部的字从 %.1f 起", left.X, head.X)
 	}
 	if graph := find(app.Tip("关闭右栏", "view.right")); math.Abs(float64(right.X+right.W-graph.X-graph.W)) > 0.1 || graph.X+graph.W != w-statusPadR {
@@ -165,7 +169,7 @@ func TestStatusBarEdges(t *testing.T) {
 	uitest.SetSidebar(a, false)
 	uitest.SetRightBar(a, false)
 	tt.Frame()
-	if l, r := find("所有仓库：未暂存 2"), find("有未提交的改动"); l.X != left.X || r.X+r.W != right.X+right.W {
+	if l, r := find("所有仓库：未暂存 2"), find("UTF-8"); l.X != left.X || r.X+r.W != right.X+right.W {
 		t.Errorf("侧栏、右栏关掉以后状态栏两头跳了：%.1f–%.1f，原来 %.1f–%.1f", l.X, r.X+r.W, left.X, right.X+right.W)
 	}
 }

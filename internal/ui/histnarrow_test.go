@@ -30,7 +30,7 @@ func TestHistNarrow(t *testing.T) {
 	repo.Write(".agents/skills/cppt-reports/SKILL.md", "b\n")
 	repo.CommitAt("docs: 1115", today)
 
-	a, tt, wait, r := histUI(t, repo, 3)
+	a, tt, wait, r := histUI(t, repo, 3, testutil.NewRepo(t, "other").Root) // 只有一个仓库时头部不写仓库名和分支
 	const winW = 1100
 	tt.SetSize(winW, 600)
 	tt.SetScale(2)

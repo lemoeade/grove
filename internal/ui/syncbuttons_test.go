@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -10,9 +11,9 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// Git 栏每个仓库的段头上各有一组拉取 / 推送按钮，只作用于那个仓库（本地 bare 仓库当远端）：
-// alpha 有上游、领先 1 → "↑1"，点推送只推 alpha；回退一个提交后落后 1 → "↓1"，点拉取追上；
-// beta 有 origin 没上游 → 拉取灰着、推送是"推送并设置上游"；gamma 没远程，按钮照样在、不点。
+// Git 栏每个仓库的段头上各有一组拉取 / 推送按钮，只作用于那个仓库（本地 bare 仓库当远端），有东西可拉、可推才在，后面写着几个：
+// alpha 有上游、领先 1 → 只有推送，点了只推 alpha、推完按钮没了；回退一个提交后落后 1 → 只有拉取，点了追上；
+// beta 有 origin 没上游 → 推送是"推送并设置上游"；gamma 没远程，两个都没有。
 // 正在推送时再点不会多排一条。
 func TestGitBarSyncButtons(t *testing.T) {
 	ra, rb, _, ws := testutil.ThreeRepos(t)
@@ -38,8 +39,19 @@ func TestGitBarSyncButtons(t *testing.T) {
 	wait("三个仓库的状态", uitest.AllLoaded(a))
 	tt.Frame()
 
-	for _, s := range []string{"拉取 alpha", "推送 alpha", "拉取 beta", "推送 beta", "拉取 gamma", "推送 gamma", "↑1"} {
-		mustText(t, tt, s)
+	// shown 是界面上现在有哪几个
+	shown := func() []string {
+		tt.Frame()
+		var got []string
+		for _, s := range []string{"拉取 alpha", "推送 alpha", "拉取 beta", "推送 beta", "拉取 gamma", "推送 gamma"} {
+			if hasLabel(tt, s) {
+				got = append(got, s)
+			}
+		}
+		return got
+	}
+	if got := shown(); !slices.Equal(got, []string{"推送 alpha", "推送 beta"}) {
+		t.Errorf("按钮有 %q", got)
 	}
 	if s := syncOf(uitest.Settings(a), beta); !s.noUpstream || !s.pullOff || s.pushOff || s.pushTip != "推送并设置上游（git push -u origin）" {
 		t.Errorf("beta 没上游时: %+v", s)
@@ -55,18 +67,8 @@ func TestGitBarSyncButtons(t *testing.T) {
 		tt.Frame()
 	}
 
-	// beta 的拉取灰着：点了什么也不排
-	open := a.Git().GitOpen(beta)
-	mustClick(t, tt, "拉取 beta")
-	if beta.Running() != nil || len(uitest.Queued(beta)) > 0 {
-		t.Fatal("没上游时拉取不该跑")
-	}
-	if a.Git().GitOpen(beta) != open {
-		t.Error("点灰着的拉取把 beta 这一段收起 / 展开了")
-	}
-
 	// 推送 alpha：远端追上，别的仓库没动
-	open = a.Git().GitOpen(alpha)
+	open := a.Git().GitOpen(alpha)
 	mustClick(t, tt, "推送 alpha")
 	if a.Git().GitOpen(alpha) != open {
 		t.Error("点推送把 alpha 这一段收起 / 展开了")
@@ -82,12 +84,17 @@ func TestGitBarSyncButtons(t *testing.T) {
 		t.Error("推送 alpha 动了别的仓库")
 	}
 
-	// 回退一个提交：落后 1，"↓1"，点拉取追上
+	if got := shown(); !slices.Equal(got, []string{"推送 beta"}) {
+		t.Errorf("推完 alpha 按钮有 %q", got)
+	}
+
+	// 回退一个提交：落后 1，点拉取追上
 	ra.Git("reset", "-q", "--hard", "HEAD~1")
 	a.Repos().RefreshRepo(alpha, app.WhyManual)
 	wait("alpha 落后 1", func() bool { return uitest.Idle(alpha)() && uitest.Status(alpha).Behind == 1 })
-	tt.Frame()
-	mustText(t, tt, "↓1")
+	if got := shown(); !slices.Equal(got, []string{"拉取 alpha", "推送 beta"}) {
+		t.Errorf("alpha 落后 1 时按钮有 %q", got)
+	}
 	mustClick(t, tt, "拉取 alpha")
 	wait("拉取 alpha", func() bool { return uitest.Idle(alpha)() && uitest.Status(alpha).Behind == 0 })
 	if got, head := testutil.GitOut(t, bareA, "rev-parse", brA), ra.Git("rev-parse", "HEAD"); got != head {
@@ -101,15 +108,19 @@ func TestGitBarSyncButtons(t *testing.T) {
 		t.Fatalf("beta 推送后远端 %s，本地 %s", got, head)
 	}
 
-	// 正在推送（排着一条）：按钮转圈、点不了，不会多排一条
+	// 正在推送（排着一条）：按钮在、转圈、点不了，不会多排一条，也不收起这一段
 	uitest.FakeQueued(gamma, "推送")
 	tt.Frame()
+	open = a.Git().GitOpen(gamma)
 	if s := syncOf(uitest.Settings(a), gamma); !s.pushing || !s.pushOff || s.pushTip != "正在推送…" {
 		t.Errorf("排着推送时: %+v", s)
 	}
 	mustClick(t, tt, "推送 gamma")
 	if len(uitest.Queued(gamma)) != 1 {
 		t.Errorf("正在推送时又排了一条: %d", len(uitest.Queued(gamma)))
+	}
+	if a.Git().GitOpen(gamma) != open {
+		t.Error("点灰着的推送把 gamma 这一段收起 / 展开了")
 	}
 	uitest.ClearQueue(gamma)
 	tt.Frame()

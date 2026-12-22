@@ -197,10 +197,17 @@ func TestTreeSizes(t *testing.T) {
 	}
 }
 
-// 头部那排按钮：指针在编辑器里时不画，只有"仓库"两个字；指针进侧栏画出来，行高不变、下面的行不挪；
+// 头部那排按钮（只有一个仓库时在它那一行上，没有"仓库"那一行）：指针在编辑器里时不画；指针进侧栏画出来，行高不变、下面的行不挪；
 // 指针回到编辑器又没了；列表有键盘焦点时（Tab 进来）指针不在也画。
 func TestTreeHeaderHover(t *testing.T) {
-	_, ws := testutil.TempRepo(t)
+	root, ws := testutil.TempRepo(t)
+	t.Run("一个仓库", func(t *testing.T) { treeHeaderHover(t, ws, "demo（仓库）") })
+	t.Run("两个仓库", func(t *testing.T) {
+		treeHeaderHover(t, testutil.Workspace(t, root, testutil.NewRepo(t, "other").Root), "仓库")
+	})
+}
+
+func treeHeaderHover(t *testing.T, ws, header string) {
 	a, tt, wait := newUI(t, ws, "")
 	a.Ed().ShowSidebar(workspace.ModeFiles)
 	r := a.Ws.Current()
@@ -212,7 +219,7 @@ func TestTreeHeaderHover(t *testing.T) {
 		tt.Move(x, y)
 		tt.Frame()
 		tt.Frame()
-		head, ok1 := tt.Find("仓库")
+		head, ok1 := tt.Find(header)
 		row, ok2 := tt.Find("a.txt")
 		if !ok1 || !ok2 {
 			t.Fatalf("找不到头部或 a.txt：%q", tt.Texts())

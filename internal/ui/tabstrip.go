@@ -8,6 +8,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/docs"
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
@@ -50,7 +51,7 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 	t := theme()
 	active := read(func() bool { return m.current(g) == d })
 	// 当前标签和卡身同色、盖住卡片头底下那条线；别的标签是头上的一个圆角块，悬停才有底色
-	el := tooltip(panelTab(active.Get).Label(read(func() string { return i18n.Tf("标签 %s", d.Title) })), read(d.Where))
+	el := tooltip(panelTab(active.Get).Label(read(func() string { return i18n.Tf("标签 %s", d.Title) })), func() string { return tabTip(d) })
 	ctxMenu(el, func(mn menu) { m.menus.tabMenu(mn, d) })
 	hover := wui.NewSignal(false)
 	el.OnHover(hover.Set)
@@ -92,4 +93,13 @@ func (m *area) tab(g *app.Group, d *docs.Doc) {
 		})
 		tabClose(m.ed.CloseDoc, d, active.Get, hover.Get)
 	})
+}
+
+// tabTip 是标签的悬停提示：在哪，文件再加多大、什么时候改的（磁盘上那份）。
+func tabTip(d *docs.Doc) string {
+	tip := d.Where()
+	if !d.IsFile() || d.Mtime.IsZero() {
+		return tip
+	}
+	return tip + "\n" + docs.HumanSize(d.Size) + " · " + i18n.Tf("修改于 %s", git.AgoAt(d.Mtime))
 }

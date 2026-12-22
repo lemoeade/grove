@@ -544,11 +544,29 @@ func (ws *Workspace) AnyLoading() bool {
 	return slices.ContainsFunc(ws.Repos, func(r *Repo) bool { return r.Loading })
 }
 
+// OneRepo 是工作区里唯一的那个仓库，没有或不止一个时是 nil。只有一个仓库时，标题栏和文件树的根已经写着它是谁，
+// 别处不再写它的名字，也不画"所有仓库"这类开关。
+func (ws *Workspace) OneRepo() *Repo {
+	if len(ws.Repos) != 1 {
+		return nil
+	}
+	return ws.Repos[0]
+}
+
 // TotalChanges 是所有仓库的变更数。
 func (ws *Workspace) TotalChanges() int {
 	n := 0
 	for _, r := range ws.Repos {
 		n += r.Status.Count
+	}
+	return n
+}
+
+// TotalBehind 是所有仓库加起来落后几个提交（按上次抓取算）。
+func (ws *Workspace) TotalBehind() int {
+	n := 0
+	for _, r := range ws.Repos {
+		n += r.Status.Behind
 	}
 	return n
 }

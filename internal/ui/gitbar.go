@@ -47,11 +47,51 @@ func (p *gitPanel) view() {
 	})
 }
 
-// gitHead 是 Git 栏顶上的一行："变更"和总数，收起 / 展开所有仓库、全部抓取、全部拉取、刷新。
+// gitHead 是 Git 栏顶上的一行。几个仓库时是"变更"和总数，收起 / 展开所有仓库、全部拉取（有东西可拉才有）、全部抓取、刷新；
+// 只有一个仓库时整栏就是它（headOne）。
 func (p *gitPanel) gitHead() {
+	remake(p.wsp.OneRepo, func(r *app.Repo) {
+		if r != nil {
+			p.headOne(r)
+		} else {
+			p.headAll()
+		}
+	})
+}
+
+// headLook 是 Git 栏顶上那一行的样子。
+func headLook() s.Attr {
+	return s.Of(s.Padding(0, 8, 2, 14), s.Gap(2), s.Align(s.Center), s.NoShrink(true))
+}
+
+// headTitle 是它左边的"变更"。
+func headTitle() {
+	wui.Text(i18n.T("变更")).Style(s.FontSize(capFont), s.FontWeight(600), s.TextColor(s.Palette.TextMuted))
+}
+
+// headOne 是只有一个仓库时栏顶的一行，替它的段头：仓库名、分支、拉取和推送标题栏上有，几个改动各组标题上有，跑着、排着的 git 命令也在
+// 标题栏上，这里只剩读不出来时的说明和刷新。右键是仓库菜单。
+func (p *gitPanel) headOne(r *app.Repo) {
+	row := wui.Row().Style(headLook()).Children(func() {
+		headTitle()
+		wui.Spacer()
+		headStatus(r, func() bool { return true })
+		p.refreshButton()
+	})
+	ctxMenu(row, func(m menu) { p.menus.repoMenu(m, r, false) })
+}
+
+// refreshButton 是重新读所有仓库的状态，在读时转圈。
+func (p *gitPanel) refreshButton() {
+	when(func() bool { return anyReading(p.wsp) }, func() { spinnerIn(toolSize, iconTool) }, func() {
+		iconButton(iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), func() { p.app.Exec("git.refresh") })
+	})
+}
+
+func (p *gitPanel) headAll() {
 	muted := s.Palette.TextMuted
-	wui.Row().Style(s.Padding(0, 8, 2, 14), s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-		wui.Text(i18n.T("变更")).Style(s.FontSize(capFont), s.FontWeight(600), s.TextColor(muted))
+	wui.Row().Style(headLook()).Children(func() {
+		headTitle()
 		total := read(p.wsp.TotalChanges)
 		wui.Show(func() bool { return total.Get() > 0 }, func() {
 			wui.Text(func() string { return strconv.Itoa(total.Get()) }).Style(s.FontSize(capFont), s.TextColor(muted.Alpha(0.7)), s.Margin(0, 0, 0, 4))
@@ -62,14 +102,15 @@ func (p *gitPanel) gitHead() {
 		}, func() {
 			iconButton(iconExpandAll, i18n.T("展开所有仓库"), func() { p.git.SetAllGitOpen(true) })
 		})
+		behind := read(p.wsp.TotalBehind)
+		wui.Show(func() bool { return behind.Get() > 0 }, func() {
+			syncButton(iconPull, toolSize, func() string { return i18n.T("全部拉取") }, read(func() string {
+				return app.Tip(i18n.Tf("全部拉取：每个有上游的仓库 git %s，一个跑完再下一个", strings.Join(app.PullArgs(p.win.Settings().PullMode), " ")), "git.pullAll")
+			}).Get, behind.Get, func() bool { return false }, func() bool { return false }, func() { p.app.Exec("git.pullAll") })
+		})
 		squareButton(iconFetch, i18n.T("全部抓取"), app.Tip(i18n.T("全部抓取：每个仓库 git fetch --prune，一个跑完再下一个"), "git.fetchAll"),
 			toolSize, iconTool, nil, func() { p.app.Exec("git.fetchAll") })
-		squareButton(iconPull, i18n.T("全部拉取"), read(func() string {
-			return app.Tip(i18n.Tf("全部拉取：每个有上游的仓库 git %s，一个跑完再下一个", strings.Join(app.PullArgs(p.win.Settings().PullMode), " ")), "git.pullAll")
-		}), toolSize, iconTool, nil, func() { p.app.Exec("git.pullAll") })
-		when(func() bool { return anyReading(p.wsp) }, func() { spinnerIn(toolSize, iconTool) }, func() {
-			iconButton(iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), func() { p.app.Exec("git.refresh") })
-		})
+		p.refreshButton()
 	})
 }
 

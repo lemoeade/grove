@@ -22,7 +22,7 @@ import (
 func (t *fileTree) filesView() {
 	wui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0)).Children(func() {
 		when(func() bool { return t.win.Settings().ShowOpenEditors }, t.openEditors)
-		t.filesHeader()
+		when(func() bool { return t.wsp.OneRepo() == nil }, t.filesHeader) // 只有一个仓库时按钮在它那一行上（repoLine）
 		cloneRows(t.wsp.NetView(), t.ops.CancelClone)
 		when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
 			t.view()
@@ -35,28 +35,45 @@ func (t *fileTree) filesView() {
 
 // filesHeader 是"仓库"那一行：标题和右边的按钮。
 func (t *fileTree) filesHeader() {
-	exec := func(id string) func() { return func() { t.app.Exec(id) } }
-	reading := func() bool { return anyReading(t.wsp) }
-	spin := func() { spinnerIn(toolSize, iconTool) }
 	wui.Row().Style(style.Padding(0, 8, 2, 14), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		wui.Text(i18n.T("仓库")).Style(style.FontSize(capFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Grow(1))
-		wui.Show(t.tools, func() {
-			when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
-				iconButton(iconFilePlus, app.Tip(i18n.T("新建文件…"), "file.new"), exec("file.new"))
-				iconButton(iconFolderPlus, app.Tip(i18n.T("新建文件夹…"), "file.newFolder"), exec("file.newFolder"))
-			})
-			if t.wsp.WsPath != "" { // 空工作区没有可以加进去的工作区文件
-				iconButton(iconPlus, app.Tip(i18n.T("添加仓库…"), "repo.add"), t.repos.ChooseRepoDir)
-			}
-			toolButton(iconLocate, app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), func() bool { return !t.tree.CanRevealCurrent() }, t.tree.RevealCurrent)
-			iconButton(iconCollapseAll, i18n.T("收起所有目录"), t.tree.CollapseAll)
-			when(reading, spin, func() {
-				iconButton(iconRefresh, app.Tip(i18n.T("重新读取所有仓库的 git 状态"), "git.refresh"), exec("git.refresh"))
-			})
-		}, func() {
+		wui.Show(t.tools, func() { t.headTools(false) }, func() {
 			wui.Box().Style(style.Width(0), style.Height(toolSize), style.NoShrink(true))
-			when(reading, spin)
+			when(func() bool { return anyReading(t.wsp) }, func() { spinnerIn(toolSize, iconTool) })
 		})
+	})
+}
+
+// headTools 是文件树的那排按钮：在"仓库"那一行上；只有一个仓库时在它那一行上（inRow），小一号。
+func (t *fileTree) headTools(inRow bool) {
+	button := func(ic *wui.SVG, tip string, off func() bool, fn func()) {
+		if inRow {
+			squareButton(ic, tip, tip, rowToolSize, iconRow, off, fn)
+		} else {
+			toolButton(ic, tip, off, fn)
+		}
+	}
+	spin := func() {
+		if inRow {
+			spinnerIn(rowToolSize, iconRow)
+		} else {
+			spinnerIn(toolSize, iconTool)
+		}
+	}
+	exec := func(ic *wui.SVG, what, id string) {
+		button(ic, app.Tip(what, id), nil, func() { t.app.Exec(id) })
+	}
+	when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
+		exec(iconFilePlus, i18n.T("新建文件…"), "file.new")
+		exec(iconFolderPlus, i18n.T("新建文件夹…"), "file.newFolder")
+	})
+	if t.wsp.WsPath != "" { // 空工作区没有可以加进去的工作区文件
+		button(iconPlus, app.Tip(i18n.T("添加仓库…"), "repo.add"), nil, t.repos.ChooseRepoDir)
+	}
+	button(iconLocate, app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), func() bool { return !t.tree.CanRevealCurrent() }, t.tree.RevealCurrent)
+	button(iconCollapseAll, i18n.T("收起所有目录"), nil, t.tree.CollapseAll)
+	when(func() bool { return anyReading(t.wsp) }, spin, func() {
+		exec(iconRefresh, i18n.T("重新读取所有仓库的 git 状态"), "git.refresh")
 	})
 }
 

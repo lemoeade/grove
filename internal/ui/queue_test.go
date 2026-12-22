@@ -112,7 +112,10 @@ func TestQueueUI(t *testing.T) {
 	mustClick(t, tt, "全部抓取")
 	wait("全部抓取完", allIdle)
 	mustText(t, tt, "全部抓取完成：成功 2 个")
-	mustClick(t, tt, "全部拉取")
+	if _, ok := tt.Find("全部拉取"); ok {
+		t.Error("没有落后的提交，不该有“全部拉取”按钮")
+	}
+	a.Exec("git.pullAll")
 	wait("全部拉取完", allIdle)
 	mustText(t, tt, "全部拉取完成：成功 0 个，跳过 2 个")
 }

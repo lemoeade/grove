@@ -138,7 +138,7 @@ func TestTipsBelowTitleBar(t *testing.T) {
 	repo.Write("src/deep/a.txt", "a\n")
 	repo.Commit("初始提交")
 	repo.Write("new.txt", "没跟踪\n")
-	ws := testutil.Workspace(t, repo.Root)
+	ws := testutil.Workspace(t, repo.Root, testutil.NewRepo(t, "other").Root)
 	a, tt, wait := newUI(t, ws, "")
 	uitest.SetBottomBar(a, false) // 不起 shell
 	r := uitest.Repos(a)[0]
@@ -185,7 +185,7 @@ func TestTipsBelowTitleBar(t *testing.T) {
 	}
 	below(i18n.T("搜索"), app.Tip(i18n.T("搜索"), "view.search"))
 	below("Git", app.Tip("Git", "view.git"))
-	below(i18n.Tf("标签 %s", "a.txt"), "src/deep/a.txt")
+	below(i18n.Tf("标签 %s", "a.txt"), tabTip(a.Ed().CurrentDoc()))
 	// 右栏的 当前仓库 | 所有仓库 在面板头下面一行，提示照常在上面，只要不进标题栏
 	if ar, tr := hover(i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）")); tr.Y < barHeight {
 		t.Errorf("%q 的提示盖到了标题栏（下沿 %d）：元素 %v 提示 %v", i18n.T("所有仓库"), barHeight, ar, tr)

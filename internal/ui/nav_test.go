@@ -17,7 +17,8 @@ import (
 // 面包屑和后退 / 前进：仓库段的菜单列出顶层、从子菜单打开文件；目录段"在文件树里显示"；
 // 文件段点了在树里选中它；⌃- / ⌃⇧- 和标题栏的 ‹ › 在打开过的位置间来回。
 func TestBreadcrumbAndNav(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
+	root, _ := testutil.TempRepo(t)
+	ws := testutil.NamedWorkspace(t, "nav", root) // 和仓库不同名：面包屑有仓库那一段
 	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +119,37 @@ func TestBreadcrumbAndNav(t *testing.T) {
 	}
 }
 
+// 工作区就是一个同名的仓库时，面包屑从目录写起：仓库名左边的工作区按钮上已经有了。再加一个仓库就写出来。
+func TestCrumbOneRepo(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	other := testutil.NewRepo(t, "other")
+	for _, two := range []bool{false, true} {
+		if two {
+			ws = testutil.Workspace(t, root, other.Root)
+		}
+		a, tt, _ := newUI(t, ws, "")
+		a.Ed().OpenFile(uitest.Repos(a)[0], "docs/guide.md", true)
+		tt.Frame()
+		tt.Frame()
+		dir, ok := tt.Find("位置 demo/docs")
+		if !ok || hasLabel(tt, "位置 demo") != two {
+			t.Fatalf("两个仓库 %v：目录段 %v，仓库段 %v；%q", two, ok, hasLabel(tt, "位置 demo"), tt.Texts())
+		}
+		ink := 0 // 目录段前面还有几个分隔符
+		for _, s := range tt.Texts() {
+			if s == "›" {
+				ink++
+			}
+		}
+		if want := map[bool]int{false: 1, true: 2}[two]; ink != want {
+			t.Errorf("两个仓库 %v：%d 个分隔符，要 %d", two, ink, want)
+		}
+		if nav, _ := tt.Find("前进（⌃⇧-）"); dir.X < nav.X+nav.W {
+			t.Errorf("目录段 %v 压着前进按钮 %v", dir, nav)
+		}
+	}
+}
+
 // hasLabel 是界面上有没有正好是 s 的文字或标签。
 func hasLabel(tt *uitest.Tester, s string) bool { return slices.Contains(tt.Texts(), s) }
 
@@ -125,7 +157,8 @@ func hasLabel(tt *uitest.Tester, s string) bool { return slices.Contains(tt.Text
 // 两层 × 每层 80 项不设总数能到上百万项。连子菜单一共不超过 crumbMenuTotal 项，第一层的子目录照样是子菜单；
 // 分不够的第二层子目录是一项，选了在文件树里显示。
 func TestBreadcrumbMenuBounded(t *testing.T) {
-	root, ws := testutil.TempRepo(t)
+	root, _ := testutil.TempRepo(t)
+	ws := testutil.NamedWorkspace(t, "nav", root)
 	const n = 45
 	for i := range n {
 		for j := range n {

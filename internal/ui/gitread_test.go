@@ -10,7 +10,7 @@ import (
 )
 
 // git 操作跑完、监听报 .git 变了的重读一般几十毫秒就完：读满 readWait 之前段头照旧显示原来的改动数，
-// 状态栏也不换成"正在刷新…"，不然每做一次 git 操作段头右边就在转圈和数字之间跳一下，拉取 / 推送按钮跟着挪。
+// 不然每做一次 git 操作段头右边就在转圈和数字之间跳一下，拉取 / 推送按钮跟着挪。
 // 读得久的、还没读过的、手动刷新的照样转圈。
 func TestRepoReadSpinnerWaits(t *testing.T) {
 	repo := testutil.NewRepo(t, "readwait")
@@ -18,7 +18,7 @@ func TestRepoReadSpinnerWaits(t *testing.T) {
 	repo.Commit("base")
 	repo.Write("a.txt", "b\n")
 
-	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root, testutil.NewRepo(t, "other").Root), "") // 两个仓库才有段头
 	r := uitest.Repos(a)[0]
 	a.UseRepo(r)
 	a.Exec("view.git")
@@ -28,7 +28,7 @@ func TestRepoReadSpinnerWaits(t *testing.T) {
 		a.Git().ToggleGitRepo(r)
 	}
 	tt.Frame()
-	// 段头的改动数（状态栏里也有一处，按个数比）
+	// 写着这个仓库改动数的地方有几处（段头是一处）
 	count := func() int { return countText(tt, changeSummary(uitest.Status(r))) }
 	idle := count()
 	if idle == 0 {
@@ -42,23 +42,23 @@ func TestRepoReadSpinnerWaits(t *testing.T) {
 
 	// 刚开始读（git 操作之后）：不转圈
 	reading(app.WhyOp, 0)
-	if count() != idle || tt.HasText("正在刷新…") {
+	if count() != idle {
 		t.Fatalf("刚开始读就换成了在读：texts=%q", tt.Texts())
 	}
 	reading(app.WhyWatchGit, readWait/2)
-	if count() != idle || tt.HasText("正在刷新…") {
+	if count() != idle {
 		t.Fatalf("监听来的重读不到 readWait 就换成了在读：texts=%q", tt.Texts())
 	}
 
 	// 读满 readWait：转圈
 	reading(app.WhyOp, readWait+100*time.Millisecond)
-	if count() != idle-1 || !tt.HasText("正在刷新…") {
+	if count() != idle-1 {
 		t.Fatalf("读了很久还不显示在读：texts=%q", tt.Texts())
 	}
 
 	// 手动刷新：马上转圈
 	reading(app.WhyManual, 0)
-	if count() != idle-1 || !tt.HasText("正在刷新…") {
+	if count() != idle-1 {
 		t.Fatalf("手动刷新没马上显示在读：texts=%q", tt.Texts())
 	}
 }

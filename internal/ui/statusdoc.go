@@ -12,7 +12,6 @@ import (
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/app/langclient"
 	"github.com/lemoeade/grove/internal/docs"
-	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/highlight"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
@@ -21,7 +20,7 @@ import (
 )
 
 // 这个文件是状态栏右边关于当前标签的几项（docStatus，statusbar.go 摆进去）：光标位置、语言、缩进、换行、编码、
-// 大小、状态，和点语言 / 缩进 / 换行 / 编码弹的菜单（编码那几项也给只读打开时的编码条 encodingBar 用）。
+// 状态，和点语言 / 缩进 / 换行 / 编码弹的菜单（编码那几项也给只读打开时的编码条 encodingBar 用）。
 
 // docItems 是状态栏右边关于当前标签的几项写的字；空着的那项不出。
 type docItems struct {
@@ -35,7 +34,6 @@ type docItems struct {
 	eolMenu    bool
 	enc        string
 	encMenu    bool
-	size, when string // when 是磁盘上那份的修改时间（悬停）
 	blame      string
 	formatting string
 	snippet    string
@@ -50,9 +48,9 @@ type docState struct {
 	warn      bool
 }
 
-// docItemsOf 读出标签 d 在状态栏上的几项。窄时按 fit 先省掉次要的（缩进、换行、编码、大小，再是语言、blame），
+// docItemsOf 读出标签 d 在状态栏上的几项。窄时按 fit 先省掉次要的（缩进、换行、编码，再是语言、blame），
 // 最右边的状态一直在。
-func docItemsOf(repoOf func(d *docs.Doc) *app.Repo, indentLabel func(d *docs.Doc) string, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc, fit statusFit) (it docItems) {
+func docItemsOf(indentLabel func(d *docs.Doc) string, termTabOf func(d *docs.Doc) (*app.Repo, *app.TermTab), d *docs.Doc, fit statusFit) (it docItems) {
 	if d == nil {
 		return it
 	}
@@ -66,12 +64,6 @@ func docItemsOf(repoOf func(d *docs.Doc) *app.Repo, indentLabel func(d *docs.Doc
 	} else if !d.IsChangeDiff() && d.Buf != nil {
 		it.text(indentLabel, d, fit)
 	}
-	if fit == statusFull && (d.Size > 0 || d.Buf != nil) {
-		it.size = docs.HumanSize(d.Size)
-		if d.IsFile() && !d.Mtime.IsZero() {
-			it.when = i18n.Tf("修改于 %s", git.AgoAt(d.Mtime))
-		}
-	}
 	if b := app.BlameOf(d); fit != statusTight && b.Show && b.Blame != nil {
 		it.blame = i18n.Tn("blame · %d 次提交", app.BlameCommits(b.Blame))
 	}
@@ -83,7 +75,7 @@ func docItemsOf(repoOf func(d *docs.Doc) *app.Repo, indentLabel func(d *docs.Doc
 		it.conflicts = i18n.Tn("%d 处冲突", n)
 	}
 	it.extra = termStatus(termTabOf, d)
-	it.state = docStateOf(repoOf(d), d)
+	it.state = docStateOf(d)
 	return it
 }
 
@@ -118,12 +110,12 @@ func (it *docItems) text(indentLabel func(d *docs.Doc) string, d *docs.Doc, fit 
 	}
 }
 
-// docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码、大小、状态。
+// docStatus 是状态栏右边关于当前标签的几项：光标位置、语言、换行、编码、状态。
 // 几个菜单点开时才看当前是哪个标签。
 func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app.OpsMod, actRepos app.ReposMod, actTerm app.TermMod, fit *wui.Memo[statusFit]) {
 	cur := actEd.CurrentDoc
 	it := read(func() docItems {
-		return docItemsOf(actEd.RepoOf, actMD.IndentLabel, actTerm.TermTabOf, cur(), fit.Get())
+		return docItemsOf(actMD.IndentLabel, actTerm.TermTabOf, cur(), fit.Get())
 	})
 	t := theme()
 	muted, strong := style.TextColor(t.TextMuted), style.Of(style.FontWeight(600), style.TextColor(t.Text))
@@ -173,9 +165,6 @@ func docStatus(actEd app.EdMod, actHist app.HistMod, actMD app.MDMod, actOps app
 		menuButton(x, func(m menu) { encodingMenu(actEd, m, cur()) })
 	})
 	item(enc(false), muted, func(x wui.Element) { x.Tooltip(i18n.T("文件的编码；保存按同样的编码写回")) })
-	item(func(it docItems) string { return it.size }, muted, func(x wui.Element) {
-		x.Tooltip(func() string { return it.Get().when })
-	})
 	item(func(it docItems) string { return it.blame }, muted, func(x wui.Element) {
 		x.Tooltip(app.Tip(i18n.T("关掉 blame 装订线"), "view.blame")).OnClick(actHist.ToggleBlame)
 	})

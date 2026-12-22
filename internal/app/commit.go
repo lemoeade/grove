@@ -57,7 +57,7 @@ func (gm GitMod) ShowCommit(r *Repo) {
 	}
 	PanelOf(r).CommitOpen = true
 	gm.a.Win().RequestFocusOn(FocusReq{To: FocusCommit, Repo: r})
-	if row := slices.IndexFunc(gm.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == r }); row >= 0 {
+	if row := gm.GitRowOf(r); row >= 0 {
 		gm.a.Win().ListDo(ListChanges, ScrollStart, row)
 	}
 }

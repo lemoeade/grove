@@ -68,7 +68,9 @@ func TestProblemsPanel(t *testing.T) {
 	if strings.Join(got, "|") != "shop · cart.go:4:6|shop · main.go:2:5|lib · util.go:1:1" || errs != 1 || warns != 1 {
 		t.Fatalf("问题：%q（错误 %d 警告 %d）", got, errs, warns)
 	}
-	mustText(t, tt, "问题 2")
+	if _, ok := tt.Find("问题 2"); !ok {
+		t.Errorf("底栏的标签没写有几个问题：%q", tt.Texts())
+	}
 	above(t, tt, "declared and not used: unused", "shadow")
 	above(t, tt, "shadow", "just a note")
 	// 一个文件一段：标题行写文件名、在哪、几条，下面每条先写信息

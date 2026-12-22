@@ -27,7 +27,7 @@ type statusFit int
 
 const (
 	statusFull    statusFit = iota // 全放
-	statusCompact                  // 省掉光标所在行的 blame、缩进、换行、编码、大小
+	statusCompact                  // 省掉光标所在行的 blame、缩进、换行、编码
 	statusTight                    // 再省掉语言、blame；光标位置写成 行:列，语言服务器只剩转圈 / 圆点
 )
 
@@ -48,8 +48,8 @@ func statusFitFor(w float32) statusFit {
 	return statusTight
 }
 
-// statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、刷新状态；
-// 右：当前标签的行列、语言、换行、大小和状态。高 statusHeight，顶上一道线。
+// statusBar 是窗口最底下一行。左：所有仓库的总况（reposSummary，点了打开 Git 栏）、检查的问题、正在跑的 git 操作；
+// 右：当前标签的行列、语言、换行、编码和状态。高 statusHeight，顶上一道线。
 func statusBar(a *app.App) {
 	muted := style.Palette.TextMuted
 	bar := wui.Row().Style(style.Height(statusHeight), style.Padding(0, statusPadR, 0, statusPadL), style.Gap(12), style.Align(style.Center), style.NoShrink(true)).Draw(drawTopLine)
@@ -67,7 +67,7 @@ func statusBar(a *app.App) {
 				problemStatus(a.Exec, a.Probs().ProblemList) // 检查报的问题（所有仓库一起）
 				state := read(func() string { return repoState(a.Ws.Current()) })
 				wui.Show(func() bool { return state.Get() != "" }, func() {
-					wui.Text(state).Style(style.FontSize(capFont), style.TextColor(muted.Alpha(0.8)), style.SingleLine(true), style.NoShrink(true)).Tooltip(app.Tip(i18n.T("刷新"), "git.refresh"))
+					wui.Text(state).Style(style.FontSize(capFont), style.TextColor(muted.Alpha(0.8)), style.SingleLine(true), style.NoShrink(true))
 				})
 			})
 		})
@@ -234,16 +234,10 @@ func reposStatus(sum func() reposSum, open func()) {
 	})
 }
 
-// repoState 是当前仓库正在做什么、上次什么时候刷新的；r 为 nil 时是 ""。在 read 的函数里调。
+// repoState 是当前仓库正在跑的 git 操作，没有时是 ""。读状态不在这说：在读时列表头上转圈，读失败时左边是红字。在 read 的函数里调。
 func repoState(r *app.Repo) string {
-	switch {
-	case r == nil:
-	case r.Ops.Busy != "":
-		return i18n.Tf("正在%s…", r.Ops.Busy)
-	case showReading(r):
-		return i18n.T("正在刷新…")
-	case r.Loaded:
-		return i18n.Tf("%s刷新", agoNow(r.LoadedAt))
+	if r == nil || r.Ops.Busy == "" {
+		return ""
 	}
-	return ""
+	return i18n.Tf("正在%s…", r.Ops.Busy)
 }

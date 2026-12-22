@@ -31,7 +31,7 @@ func TestOngoingBanner(t *testing.T) {
 		t.Error("有冲突时 Git 菜单：继续、跳过应是灰的，中止能点")
 	}
 	accessCheck(t, tt, "合并停在冲突上的横幅")
-	if err := tt.RightClick("merge"); err != nil {
+	if err := tt.RightClick("变更"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
@@ -81,7 +81,7 @@ func TestOngoingBanner(t *testing.T) {
 		t.Error("变基时 Git 菜单里的跳过应能点")
 	}
 	accessCheck(t, tt, "变基停在冲突上的横幅")
-	if err := tt.RightClick("rebase"); err != nil {
+	if err := tt.RightClick("变更"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

@@ -583,6 +583,9 @@ func (hm HistMod) ToggleCommitBody(r *Repo, cm git.Commit) {
 	h.Exp.BodyOpen = cm.Hash
 }
 
+// All 是右栏看的是"所有仓库"；只有一个仓库时没有这一页，开关记着的不算。
+func (hm HistMod) All() bool { return hm.a.W.Lay.HistAll && hm.a.Ws.OneRepo() == nil }
+
 // SetHistAll 切换右栏的"所有仓库"（头部的开关），记进 state.json。
 func (hm HistMod) SetHistAll(all bool) {
 	if hm.a.W.Lay.HistAll == all {

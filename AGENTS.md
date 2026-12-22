@@ -39,7 +39,8 @@ Docs:
    click something in, or jump to with ⌘1–9, becomes the current repo. Git commands in the menu bar / Command Palette
    and the branch pill in the title bar act on the repo touched last (`GitRepo()`), where switching to one of its tabs
    counts as touching it too; confirmation titles for actions on a whole repo name it via
-   `a.inRepo`. A new feature tested on only one repo doesn't count (use `testutil.ThreeRepos`).
+   `a.inRepo`. A new feature tested on only one repo doesn't count (use `testutil.ThreeRepos`). A workspace with a single
+   repo (`Workspace.OneRepo()`) shows its name and branch once, in the title bar: no section head, no "Repositories" row.
 1. **The app writes only on explicit user action**: write operations such as commit, stage, discard, save, push and
    adding / removing worktrees run only after the user clicks a button / menu item or presses a shortcut. Anything that
    loses data, changes a remote or rewrites history asks for confirmation first (`a.AskDanger`; the list is counted

@@ -30,7 +30,7 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	m.Write("a.txt", "改\n")
 	m.Git("stash", "-q") // 主仓库干净、有一条贮藏
 
-	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "开关", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "开关", m.Root, testutil.NewRepo(t, "other").Root)) // 两个仓库：段能收起
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshAll(WhyOpen)
 	wait("读完", func() bool { return idle(r)() && len(r.Wt.List) > 0 && len(r.Extra.Stashes) == 1 })
@@ -44,7 +44,7 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	switch {
 	case a.Git().GitOpen(r):
 		t.Error("干净、只有工作树的仓库不该自动展开")
-	case len(rows) != 1:
+	case len(rows) != 2:
 		t.Errorf("关着时只该有段头：%+v", rows)
 	case a.Git().WtShown(r) || wtTracked(r, &a.W.Shared.Settings) || r.Wt.Watched() != 0 || r.Wt.Info != nil || r.Wt.Loading:
 		t.Errorf("关着时不该算、不该盯：shown=%v tracked=%v watch=%v info=%v", a.Git().WtShown(r), wtTracked(r, &a.W.Shared.Settings), r.Wt.WatchedPaths(), r.Wt.Info)

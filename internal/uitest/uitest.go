@@ -395,6 +395,3 @@ func StashFiles(r *app.Repo) map[string][]git.Change { return app.PanelOf(r).Sta
 
 // Settings 是 a 所在窗口的设置（进程共享的那份）：读，或者测试里直接改一项。
 func Settings(a *app.App) *workspace.Settings { return &a.W.Shared.Settings }
-
-// SetLoadedAt 改仓库 r 上次刷新的时间。
-func SetLoadedAt(r *app.Repo, at time.Time) { r.LoadedAt = at }

@@ -3,7 +3,6 @@ package ui
 import (
 	"log"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -15,7 +14,6 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
-	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // titleBar 占着窗口按钮那一行（整行可拖）：
@@ -116,7 +114,7 @@ func (tb *titleItems) breadcrumb() {
 			k := key{at: at.Get()}
 			if k.at.repo != nil && k.at.rel != "" {
 				dirs, file := k.at.parts()
-				k.fit = crumbFit(size.Get().Width, k.at.repo.Name, dirs, file, k.at.syms != nil)
+				k.fit = crumbFit(size.Get().Width, tb.crumbRepo(k.at.repo), dirs, file, k.at.syms != nil)
 			}
 			return k
 		}, func(k key) {
@@ -125,6 +123,14 @@ func (tb *titleItems) breadcrumb() {
 			}
 		})
 	})
+}
+
+// crumbRepo 是面包屑里仓库那一段写什么。工作区就是它自己（打开的是一个仓库的文件夹）时是 ""：左边的工作区按钮上已经写着这个名字。
+func (tb *titleItems) crumbRepo(r *app.Repo) string {
+	if tb.wsp.OneRepo() == r && tb.wsp.WsName() == r.Name {
+		return ""
+	}
+	return r.Name
 }
 
 // crumbDirs 是面包屑最多显示几层目录：第一层和最后几层，中间的收成"…"。
@@ -144,7 +150,7 @@ type crumbLayout struct {
 	repoMax, fileMax, sym float32
 }
 
-// crumbFit 算面包屑这一帧怎么摆。目录多于 crumbDirs 层时中间的收起来。位置不够时一步步让：
+// crumbFit 算面包屑这一帧怎么摆（repo 是 "" 时没有仓库那一段）。目录多于 crumbDirs 层时中间的收起来。位置不够时一步步让：
 // 先缩目录段（一行里只有它们 Shrink），按每段缩到 crumbDirMin 算还放不下，就把目录全收进"…"
 // （仓库 › … › 文件）；再不够缩文件段，文件段到 crumbFileMin 了才缩仓库段。
 // 符号段（withSym：这个文件有大纲）拿别的段都不缩时剩下的；剩不到 crumbSymMin，目录也先全收进"…"给它让，还不到就不要它。
@@ -163,6 +169,9 @@ func crumbFit(avail float32, repo string, dirs []string, file string, withSym bo
 	more := sep + w("…")
 	room := avail - 14 - sep // 文件段前面的类型图标（彩色的 14，连边距和间隔）和分隔符
 	repoW, fileW := min(w(repo), crumbRepoMax), min(w(file), crumbFileMax)
+	if repo == "" { // 没有仓库段，它后面的分隔符也没有
+		repoW = -sep
+	}
 	var dirsW, dirsFull float32 // 都缩到最窄、都不缩
 	if l.hi > l.lo {
 		dirsW, dirsFull = more, more
@@ -331,85 +340,25 @@ func (tb *titleItems) repoControls(r *app.Repo) {
 			return
 		}
 		when(func() bool { return repoBusy(r) }, func() { queueButton(tb.wsp.NetView(), tb.ops, r) })
-		if s.flat { // 普通文件夹：灰的"无 Git"、点不了，git 按钮都灰着
-			off := func() bool { return true }
+		if s.flat { // 普通文件夹：一个灰的"无 Git"，git 按钮一个都用不上
 			chip(iconBranch, i18n.T("无 Git"), style.Palette.TextMuted, style.Palette.Text.Alpha(0.06)).Style(style.Margin(0, 4, 0, 0)).
 				Tooltip(i18n.Tf("%s 不是 Git 仓库", r.Name))
-			toolButton(iconFetch, i18n.T("抓取（git fetch --prune）"), off, nil)
-			toolButton(iconPull, i18n.T("拉取"), off, nil)
-			toolButton(iconPush, i18n.T("推送（git push）"), off, nil)
-			toolButton(iconMore, i18n.T("Git 操作"), off, nil)
 			return
 		}
 		tb.branchButton(r)
-		sync := read(func() syncState { return syncOf(tb.win.Settings(), r) })
-		toolButton(iconFetch, read(func() string {
-			if why := app.FetchWhy(r); why != "" {
-				return withWhy(i18n.T("抓取"), why)
-			}
-			return i18n.T("抓取（git fetch --prune）")
-		}), func() bool { return app.FetchWhy(r) != "" }, func() { tb.ops.Fetch(r) })
-		toolButton(iconPull, func() string { return sync.Get().pullTip }, func() bool { return sync.Get().pullOff }, func() { tb.ops.Pull(r) })
-		push := toolButton(iconPush, func() string { return sync.Get().pushTip }, func() bool { return sync.Get().pushOff }, func() { tb.ops.Push(r) })
-		ctxMenu(push, func(m menu) { pushMenu(tb.ops, m, r) })
+		// 有东西才出的两个紧跟着分支，一直在的两个靠右：前面的来去不推着它们动
+		syncPair(tb.win.Settings(), tb.ops, r, toolSize, false, nil)
+		when(func() bool { return len(r.Extra.Remotes) > 0 }, func() {
+			toolButton(iconFetch, read(func() string {
+				if why := app.FetchWhy(r); why != "" {
+					return withWhy(i18n.T("抓取"), why)
+				}
+				return i18n.T("抓取（git fetch --prune）")
+			}), func() bool { return app.FetchWhy(r) != "" }, func() { tb.ops.Fetch(r) })
+		})
 		more := wui.ButtonBase().Label(i18n.T("Git 操作")).Tooltip(i18n.T("更多 git 操作")).Style(style.Width(toolSize), style.Height(toolSize), toolStyle(false))
 		more.Children(func() { wui.Icon(iconMore).Style(style.FontSize(iconTool)) })
 		menuButton(more, func(m menu) { tb.menus.gitMenu(m, r) })
-	})
-}
-
-// syncState 是一个仓库的拉取 / 推送按钮该怎么画：悬停提示（带 git 命令和领先 / 落后的数）、灰不灰。
-// 标题栏的同步按钮和 Git 栏段头的那一组共用它，两处的说法和规矩一样。
-type syncState struct {
-	pullTip, pushTip string
-	pullOff, pushOff bool // 灰着、点了没反应
-	pulling, pushing bool // 这个仓库的拉取 / 推送在跑或在排队
-	noUpstream       bool
-	ahead, behind    int
-}
-
-func syncOf(set *workspace.Settings, r *app.Repo) syncState {
-	s := syncState{
-		pullTip:    i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(set.PullMode), " ")),
-		pushTip:    i18n.T("推送（git push）"),
-		noUpstream: app.Upstream(r) == "",
-		ahead:      r.Status.Ahead,
-		behind:     r.Status.Behind,
-		pulling:    app.Pulling(r),
-		pushing:    app.Pushing(r),
-	}
-	if s.noUpstream {
-		s.pushTip = i18n.T("推送并设置上游（git push -u origin）")
-	}
-	if s.behind > 0 {
-		s.pullTip += i18n.Tf("，落后 %s", strconv.Itoa(s.behind))
-	}
-	if s.ahead > 0 {
-		s.pushTip += i18n.Tf("，领先 %s", strconv.Itoa(s.ahead))
-	}
-	// 不能做的原因都从 app 的 PullWhy / PushWhy 来（和菜单、命令面板同一处）
-	if why := app.PullWhy(r); why != "" {
-		s.pullTip, s.pullOff = withWhy(i18n.T("拉取"), why), true
-	}
-	if why := app.PushWhy(r); why != "" {
-		s.pushTip, s.pushOff = withWhy(i18n.T("推送"), why), true
-	}
-	if s.pulling {
-		s.pullTip = i18n.Tf("正在%s…", i18n.T("拉取"))
-	}
-	if s.pushing {
-		s.pushTip = i18n.Tf("正在%s…", i18n.T("推送"))
-	}
-	return s
-}
-
-// pushMenu 是推送按钮的右键菜单：强制推送、同步。
-func pushMenu(ops app.OpsMod, m menu, r *app.Repo) {
-	whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Do(func() {
-		ops.PushForce(r)
-	})
-	whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Do(func() {
-		ops.Sync(r)
 	})
 }
 
@@ -426,9 +375,6 @@ func (tb *titleItems) branchButton(r *app.Repo) {
 			text := r.Status.Branch
 			if len(tb.wsp.Repos) > 1 && tb.crumbOf().repo != r {
 				text = r.Name + " · " + text
-			}
-			if s := app.UpDown(r.Status); s != "" {
-				text += "  " + s
 			}
 			return text
 		})).Style(style.FontSize(capFont), style.TextColor(style.Palette.TextMuted), oneLine(), style.Margin(0, 0, textNudge, 0))
@@ -504,9 +450,19 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	sep := func() {
 		wui.Text("›").Style(style.FontSize(noteFont), style.TextColor(style.Palette.TextMuted.Alpha(0.6)), style.NoShrink(true), style.Margin(0, 0, textNudge, 0))
 	}
-	menuButton(crumb(r.Name, base, false, ready).Style(style.NoShrink(true), style.MaxWidth(fit.repoMax)).Tooltip(r.Root), menuOf(""))
+	first := true // 第一段前面没有分隔符
+	next := func() {
+		if !first {
+			sep()
+		}
+		first = false
+	}
+	if name := tb.crumbRepo(r); name != "" {
+		next()
+		menuButton(crumb(name, base, false, ready).Style(style.NoShrink(true), style.MaxWidth(fit.repoMax)).Tooltip(r.Root), menuOf(""))
+	}
 	for i := 0; i < len(dirs); i++ {
-		sep()
+		next()
 		if i == fit.lo && fit.hi > fit.lo {
 			tb.crumbMore(r, dirs, fit.lo, fit.hi)
 			i = fit.hi - 1
@@ -515,7 +471,7 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 		path := strings.Join(dirs[:i+1], "/")
 		menuButton(crumb(dirs[i], base+"/"+path, false, ready).Tooltip(r.Root+"/"+path), menuOf(path))
 	}
-	sep()
+	next()
 	kind()
 	crumb(file, base+"/"+files.JoinPath(files.DirOf(at.rel), file), true, ready).Style(style.NoShrink(true), style.MaxWidth(fit.fileMax)).
 		Tooltip(i18n.Tf("%s\n点一下在文件树里显示", at.tip)).OnClick(func() { tb.tree.Reveal(r, at.rel) })

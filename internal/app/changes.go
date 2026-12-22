@@ -316,6 +316,9 @@ func (gm GitMod) GitOpen(r *Repo) bool {
 	if r.Plain {
 		return false // 普通文件夹只有段头
 	}
+	if gm.a.Ws.OneRepo() != nil { // 没有段头，收起来就没处点开了
+		return true
+	}
 	switch PanelOf(r).Fold {
 	case FoldOpen:
 		return true
@@ -327,7 +330,7 @@ func (gm GitMod) GitOpen(r *Repo) bool {
 
 // ToggleGitRepo 展开 / 收起 Git 栏里的一个仓库段，记进 state.json。
 func (gm GitMod) ToggleGitRepo(r *Repo) {
-	if r.Plain {
+	if r.Plain || gm.a.Ws.OneRepo() != nil {
 		return
 	}
 	if gm.GitOpen(r) {
@@ -401,8 +404,11 @@ func (gm GitMod) rowsDeps() []any {
 func (gm GitMod) GitRows() []ChangeRow {
 	return gm.st().rowsCache.get(gm.rowsDeps(), func() []ChangeRow {
 		var rows []ChangeRow
+		one := gm.a.Ws.OneRepo() != nil // 整栏就是它：没有段头，栏顶那一行管它
 		for _, r := range gm.a.Ws.Repos {
-			rows = append(rows, ChangeRow{Kind: RowRepo, Repo: r})
+			if !one {
+				rows = append(rows, ChangeRow{Kind: RowRepo, Repo: r})
+			}
 			if gm.GitOpen(r) {
 				rows = gm.appendRepo(rows, r)
 			}
@@ -426,13 +432,16 @@ func (gm GitMod) appendRepo(rows []ChangeRow, r *Repo) []ChangeRow {
 	if set.ShowWorktrees && r.HasWorktrees() {
 		rows = gm.appendWorktrees(rows, r)
 	}
-	// 提交框在改动上面：文件多时不用滚到段底才够得着。干净由段头的勾表示，不再写一行"没有未提交的变更"；
+	// 提交框在改动上面：文件多时不用滚到段底才够得着。
 	// 干净的仓库也能修改上一次提交（只改信息）
 	if r.Status.Count > 0 || CommitShown(r) {
 		rows = append(rows, ChangeRow{Kind: RowCommit, Repo: r})
 	}
 	if r.Status.Count > 0 {
 		rows = appendChanges(rows, r)
+	}
+	if len(rows) == 0 { // 只有一个仓库又干净：没有段头，不写一句就是一片空白
+		rows = append(rows, ChangeRow{Kind: RowNote, Repo: r, Title: i18n.T("没有未提交的改动")})
 	}
 	return appendStashes(rows, r, set)
 }
@@ -782,9 +791,9 @@ func (gm GitMod) docChangeRow(rows []ChangeRow) int {
 	return -1
 }
 
-// GitRowOf 是 Git 栏里仓库 r 的段头所在的行，没有为 -1。
+// GitRowOf 是 Git 栏里仓库 r 那一段的第一行（段头；只有一个仓库时没有段头，是它的第一行），没有为 -1。
 func (gm GitMod) GitRowOf(r *Repo) int {
-	return slices.IndexFunc(gm.GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowRepo && cr.Repo == r })
+	return slices.IndexFunc(gm.GitRows(), func(cr ChangeRow) bool { return cr.Repo == r })
 }
 
 // ClearOutput 清空输出栏。

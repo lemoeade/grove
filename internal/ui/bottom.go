@@ -106,13 +106,14 @@ func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 			b.newTermButton(r)
 		})
 		logs := func() int { return len(b.win.Output) }
-		bottomTab(iconOutput, on(app.BottomOutput), func() string {
+		text := func() bool { return !narrow.Get() }
+		bottomTab(iconOutput, i18n.T("输出"), text, on(app.BottomOutput), func() string {
 			if n := logs(); n > 0 {
 				return i18n.T("输出") + " " + strconv.Itoa(n)
 			}
 			return i18n.T("输出")
 		}, logs, func() { b.app.SetBottomTab(app.BottomOutput) })
-		bottomTab(iconAlert, on(app.BottomProblems), func() string { return problemsTabLabel(b.probs.ProblemList) }, func() int {
+		bottomTab(iconAlert, i18n.T("问题"), text, on(app.BottomProblems), func() string { return problemsTabLabel(b.probs.ProblemList) }, func() int {
 			_, errs, warns := b.probs.ProblemList()
 			return errs + warns
 		}, func() { b.app.SetBottomTab(app.BottomProblems) })
@@ -515,15 +516,17 @@ func (v *termView) find(p *app.TermPane) {
 	})
 }
 
-// bottomTab 是底栏标题行里的一个只有图标的紧凑标签（输出、问题）：有条数时图标后面跟着数字。读屏名和提示是
-// "输出 3" / "问题 2" 这样的全名。
-func bottomTab(ic *wui.SVG, on func() bool, label func() string, count func() int, choose func()) {
-	name, n := read(label), read(count)
-	b := panelTitle(read(on).Get).Style(s.Padding(0, 10), s.Gap(4)).Label(name)
-	tooltip(b, name).OnClick(choose).Children(func() {
+// bottomTab 是底栏标题行里固定的两个标签（输出、问题）：图标、名字和条数（0 不写）；底栏窄得摆不下（text 是假）时不写名字。
+// 读屏名和提示是"输出 3" / "2 个错误…"这样的全名。
+func bottomTab(ic *wui.SVG, name string, text, on func() bool, label func() string, count func() int, choose func()) {
+	full, n := read(label), read(count)
+	small := s.Of(s.FontSize(noteFont), s.FontWeight(500), s.SingleLine(true), s.Margin(0, 0, textNudge, 0))
+	b := panelTitle(read(on).Get).Style(s.Padding(0, 10), s.Gap(5)).Label(full)
+	tooltip(b, full).OnClick(choose).Children(func() {
 		wui.Icon(ic).Style(s.FontSize(iconRow))
+		wui.Show(text, func() { wui.Text(name).Style(small) })
 		wui.Show(func() bool { return n.Get() > 0 }, func() {
-			wui.Text(func() string { return strconv.Itoa(n.Get()) }).Style(s.FontSize(noteFont), s.FontWeight(500), s.SingleLine(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
+			wui.Text(func() string { return strconv.Itoa(n.Get()) }).Style(small, s.FontFeatures("tnum"), s.TextColor(s.Palette.TextMuted))
 		})
 	})
 }

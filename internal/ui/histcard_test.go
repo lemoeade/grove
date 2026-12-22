@@ -71,9 +71,9 @@ func TestFoldRefs(t *testing.T) {
 }
 
 // histUI 开一个带历史的界面，等历史读完。
-func histUI(t *testing.T, repo *testutil.Repo, commits int) (*app.App, *uitest.Tester, func(string, func() bool), *app.Repo) {
+func histUI(t *testing.T, repo *testutil.Repo, commits int, more ...string) (*app.App, *uitest.Tester, func(string, func() bool), *app.Repo) {
 	t.Helper()
-	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	a, tt, wait := newUI(t, testutil.Workspace(t, append([]string{repo.Root}, more...)...), "")
 	r := uitest.Repos(a)[0]
 	a.Repos().RefreshRepo(r, app.WhyManual)
 	wait("git status", uitest.Idle(r))

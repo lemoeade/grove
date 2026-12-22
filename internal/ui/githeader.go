@@ -38,8 +38,8 @@ func (p *gitPanel) headOf(r *app.Repo) headState {
 	return h
 }
 
-// repoHeader 是一个仓库段的段头（el 是列表的那一行）：箭头、仓库名、分支和领先 / 落后、（收起时）贮藏条数，右边是收起时的改动数
-// （展开时下面的分组标题上就有，不写两遍；干净的什么都不画）、拉取和推送，在读状态或跑 git 操作时转圈。
+// repoHeader 是一个仓库段的段头（el 是列表的那一行）：箭头、仓库名、分支、（收起时）贮藏条数，右边是收起时的改动数
+// （展开时下面的分组标题上就有，不写两遍；干净的什么都不画）、拉取和推送（有东西才有），在读状态或跑 git 操作时转圈。
 // 暂存的按钮在分组标题上。点它展开 / 收起并切成当前仓库，右键是仓库菜单。它会贴在列表顶上，要有底色。
 func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 	t := theme()
@@ -79,7 +79,9 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		headCount(iconWorktree, "%s 个工作树", func() int { return h.Get().wt })
 		wui.Spacer()
 		when(func() bool { return repoBusy(r) }, func() { queueButton(p.wsp.NetView(), p.ops, r) }, func() { headStatus(r, func() bool { return h.Get().open }) })
-		wui.Show(func() bool { return h.Get().ready }, func() { p.headSync(r) })
+		wui.Show(func() bool { return h.Get().ready }, func() {
+			syncPair(p.win.Settings(), p.ops, r, midToolSize, true, func() { p.app.UseRepo(r) })
+		})
 	})
 }
 
@@ -152,54 +154,6 @@ func headStatus(r *app.Repo, open func() bool) {
 			}
 			pill(strconv.Itoa(st.n), t.TextMuted, nil).Tooltip(st.sum).Label(st.sum)
 		}
-	})
-}
-
-// headSync 是段头最右边的领先 / 落后和拉取、推送两个按钮。
-func (p *gitPanel) headSync(r *app.Repo) {
-	sync := read(func() syncState { return syncOf(p.win.Settings(), r) })
-	upDown := func() string {
-		st, parts := sync.Get(), []string(nil)
-		if st.behind > 0 {
-			parts = append(parts, "↓"+strconv.Itoa(st.behind))
-		}
-		if st.ahead > 0 {
-			parts = append(parts, "↑"+strconv.Itoa(st.ahead))
-		}
-		return strings.Join(parts, " ")
-	}
-	wui.Show(func() bool { return upDown() != "" }, func() {
-		wui.Text(upDown).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.NoShrink(true), s.FontFeatures("tnum")).
-			Tooltip(i18n.T("和上游比：↓ 落后、↑ 领先"))
-	})
-	syncButton(iconPull, i18n.Tf("拉取 %s", r.Name), func() string { return sync.Get().pullTip }, func() bool { return sync.Get().pullOff }, func() bool { return sync.Get().pulling }, func() {
-		p.app.UseRepo(r)
-		p.ops.Pull(r)
-	})
-	push := syncButton(iconPush, i18n.Tf("推送 %s", r.Name), func() string { return sync.Get().pushTip }, func() bool { return sync.Get().pushOff }, func() bool { return sync.Get().pushing }, func() {
-		p.app.UseRepo(r)
-		p.ops.Push(r)
-	})
-	ctxMenu(push, func(m menu) { pushMenu(p.ops, m, r) })
-}
-
-// syncButton 是段头右边的拉取 / 推送按钮（midToolSize 见方）：busy（这个仓库的这条在跑或在排队）时图标换成转圈。
-// label 带仓库名（每个仓库一组，读屏和测试按它找），tip 和标题栏的同一个按钮一样（syncOf）。
-// off 时画灰、点了没反应，但照样接住这一下：不然落到段头上，把这一段收起来了。
-func syncButton(ic *wui.SVG, label string, tip func() string, off, busy func() bool, fn func()) wui.Element {
-	b := wui.Row().Label(label).Style(s.Width(midToolSize), s.Height(midToolSize), s.Dynamic(func() s.Attr {
-		if off() {
-			return toolOff()
-		}
-		return toolStyle(false)
-	}))
-	tooltip(b, tip)
-	return b.OnClick(func() {
-		if !off() {
-			fn()
-		}
-	}).Children(func() {
-		wui.Show(busy, func() { spinner(iconInline) }, func() { wui.Icon(ic).Style(s.FontSize(iconRow)) })
 	})
 }
 

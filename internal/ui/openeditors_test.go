@@ -61,7 +61,7 @@ func TestOpenEditors(t *testing.T) {
 	above(t, tt, "第 1 组", row("a.txt"))
 	above(t, tt, row("b.go"), "第 2 组")
 	above(t, tt, "第 2 组", row("c.md"))
-	above(t, tt, row("c.md"), "仓库")
+	above(t, tt, row("c.md"), uitest.RepoName(r)+"（仓库）")
 
 	// 键盘在第二组（c.md）；点 a.txt 那一行回到第一组的 a.txt，键盘给编辑器
 	gs := a.Ed().Groups()
@@ -134,9 +134,9 @@ func TestOpenEditorsCap(t *testing.T) {
 	wait("文件树画出行", func() bool { tt.Frame(); return tt.HasText("f00.txt") })
 	tt.Frame()
 	first, ok1 := tt.Find(i18n.Tf("打开的编辑器 %s", "f00.txt"))
-	head, ok2 := tt.Find("仓库")
+	head, ok2 := tt.Find("oecap（仓库）")
 	if !ok1 || !ok2 || treeOf(a).rowHeight() <= 0 {
-		t.Fatalf("没找到第一行或仓库头（行高 %v）：%q", treeOf(a).rowHeight(), tt.Texts())
+		t.Fatalf("没找到第一行或仓库行（行高 %v）：%q", treeOf(a).rowHeight(), tt.Texts())
 	}
 	if h := head.Y - first.Y; h > treeOf(a).rowHeight()*app.OpenEditorsMax+16 {
 		t.Errorf("12 个标签把这一段撑到了 %.0f（行高 %.0f，最多 9 行）", h, treeOf(a).rowHeight())

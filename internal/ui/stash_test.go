@@ -24,7 +24,8 @@ func TestStashAndWeb(t *testing.T) {
 		repo.Write("a.txt", s+"\n")
 		repo.Git("stash", "push", "-q", "-m", "第"+s+"个")
 	}
-	ws := testutil.Workspace(t, repo.Root)
+	other := testutil.NewRepo(t, "other") // 两个仓库：有段头
+	ws := testutil.Workspace(t, repo.Root, other.Root)
 
 	a, tt, wait := newUI(t, ws, "")
 	showGroups(a)
@@ -169,7 +170,7 @@ func TestGitGroupsHiddenByDefault(t *testing.T) {
 	repo.Write("a.txt", "改\n")
 	repo.Git("stash", "push", "-q", "-m", "一条")
 
-	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), "")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root, testutil.NewRepo(t, "other").Root), "")
 	r := uitest.Repos(a)[0]
 	a.Exec("view.git")
 	a.Repos().RefreshRepo(r, app.WhyManual)

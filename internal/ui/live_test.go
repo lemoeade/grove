@@ -5,6 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,19 +135,41 @@ func TestDirtyRowWithoutGraph(t *testing.T) {
 	mustText(t, tt, "未提交的改动")
 }
 
-// 状态栏的"刚刚刷新"到点自己换字，不等别的事来跳。
-func TestRefreshedAgo(t *testing.T) {
-	_, _, _, ws := testutil.ThreeRepos(t)
-	a, tt, wait := newUI(t, ws, "")
-	a.Repos().RefreshAll(app.WhyManual)
-	wait("仓库读完", uitest.AllLoaded(a))
-	uitest.SetLoadedAt(uitest.Repos(a)[0], time.Now().Add(-59*time.Second))
+// 写着"刚刚""3 分钟前"的字到点自己换，不等别的事来跳。
+func TestAgoFollowsClock(t *testing.T) {
+	at := time.Now().Add(-59 * time.Second)
+	tt := newTester(t, func() {
+		live(nil, nil, func(*winHook) { wui.Text(read(func() string { return agoNow(at) })) })
+	}, 200, 100)
 	tt.Frame()
-	mustText(t, tt, "刚刚刷新")
+	mustText(t, tt, "刚刚")
 	time.Sleep(1200 * time.Millisecond) // git.Ago 看真的钟
 	tt.Advance(2 * time.Second)         // 不 Beat：到点自己跳
-	if !tt.HasText("1 分钟前刷新") {
+	if !tt.HasText("1 分钟前") {
 		t.Errorf("过了一分钟没跟上：%q", tt.Texts())
+	}
+}
+
+// 标签的提示：在哪、多大、什么时候改的（状态栏上没有这两样）。
+func TestTabTip(t *testing.T) {
+	root, ws := testutil.TempRepo(t)
+	a, tt, wait := newUI(t, ws, "")
+	if err := os.Chtimes(filepath.Join(root, "a.txt"), time.Time{}, time.Now().Add(-3*time.Minute-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "a.txt", true)
+	wait("a.txt", func() bool { tt.Frame(); return uitest.Buf(d) != nil })
+	tab, ok := tt.Find("标签 a.txt")
+	if !ok {
+		t.Fatalf("没有标签：%q", tt.Texts())
+	}
+	tt.Move(tab.X+tab.W/2, tab.Y+tab.H/2)
+	tt.Advance(700 * time.Millisecond)
+	tt.Frame()
+	if !slices.ContainsFunc(tt.Texts(), func(s string) bool {
+		return strings.HasPrefix(s, "a.txt\n") && strings.Contains(s, " B · 修改于 ") && strings.HasSuffix(s, "（3 分钟前）")
+	}) {
+		t.Errorf("提示里没有大小和修改时间：%q", tt.Texts())
 	}
 }
 

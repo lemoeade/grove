@@ -40,7 +40,8 @@ Code: `app/changes.go` (`GitRows` and the row model), `ui/gitbar.go` (the list a
 changed, callers get the same slice back, and the ui's lists take that as "nothing to redo": whatever decides which rows
 there are must be in the list. The history panel's rows (`HistRows`, `AllHistRows`) are kept the same way.
 
-Each repository is a section; from top to bottom:
+Each repository is a section; from top to bottom (a workspace with a single repository has no section header, see
+[One repository](#one-repository)):
 
 1. The section header (`RowRepo`, sticky)
 2. The banner for an operation in progress (`RowOngoing`)
@@ -51,6 +52,19 @@ Each repository is a section; from top to bottom:
 
 The stash and worktree group headers show their name and count just like the Staged / Changes groups (all are drawn by
 `foldHeader`). A repository whose working tree is clean has no note row and nothing on its header: no check, no count.
+
+#### One repository
+
+`Workspace.OneRepo()` is the repository when the workspace has exactly one, nil otherwise. Its name and branch are in the
+title bar, so nothing below repeats them:
+
+- `GitRows` leaves the `RowRepo` row out, `GitOpen` is always true (there would be nothing to click to open it again) and
+  the panel's top row stands in for the header (`headOne` in `ui/gitbar.go`): its right-click menu is the repository's, and
+  a failed read shows its "!" there. A clean repository gets a note row, "No uncommitted changes".
+- The history header has no All Repositories button and no name.
+- The file tree has no "Repositories" row; see [File tree](files.md#special-rows).
+
+A second repository brings all of it back: the views follow `OneRepo` through `remake` / `when`.
 
 Section folding is `PanelOf(r).Fold`:
 
@@ -119,8 +133,8 @@ The section header (`ui/githeader.go`), left to right: the fold arrow, the repos
 branch button, the linked-worktree marker, and an amber block for an operation in progress (`alertBlock`); when collapsed,
 also the stash count / worktree count. On the right, depending on the situation: the queue button / a reading spinner /
 a ! for a read failure / "Not a Git repository" / the change count, with an amber "N conflicts" block before it when
-collapsed (a clean repository shows nothing), then the ↓↑ counts, and finally
-this repository's pull / push buttons (`syncButton`).
+collapsed (a clean repository shows nothing), and finally this repository's pull / push buttons, when there is something
+to pull or push (`syncPair`).
 
 The reading spinner (here, in the panel header and Repositories header in place of the refresh button, and the status
 bar's "Refreshing…") goes through `showReading` (`ui/widgets.go`) / `anyReading` (`ui/gitbar.go`): a refresh only counts
@@ -130,9 +144,11 @@ the wait is over (`wakeIn`). Every git operation refreshes, and so does the watc
 milliseconds, and showing the spinner at once made the header's right side jump between spinner and count (moving Pull /
 Push).
 
-The pull / push buttons share `syncOf` with the title bar's sync button (tooltip text, grayed out with no upstream,
-spinning while `Pulling(r)` / `Pushing(r)` is running or queued); clicking goes through `OpsMod.Pull` / `Push` — there
-is no separate set of git calls.
+The pull / push buttons are `syncPair` in `ui/sync.go`, the same in the title bar and in section headers: Pull is there
+when the repository is behind (`canPull`), Push when it is ahead or its branch has no upstream yet (`canPush`), each with the
+number of commits after the icon, and both stay, spinning, while `Pulling(r)` / `Pushing(r)` is running or queued. Clicking
+goes through `OpsMod.Pull` / `Push`; there is no separate set of git calls. The panel header's Pull All appears by the
+same rule (`TotalBehind`), and the title bar's Fetch only when the repository has a remote.
 
 #### Selection, multi-select and inline buttons
 

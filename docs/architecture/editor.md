@@ -287,7 +287,7 @@ name-based paths below (`ui/gedfile.go` wires `Style.Definition`, `Style.Hover`,
   buffer version. The status bar fits its width (`statusFitFor`, from the bar's width after UI zoom): the window is at
   least 960 pt wide, but at 150% and up there is no room for every item, and what doesn't fit would be pushed past the
   right edge, unsaved state and zoom (the rightmost) first. Under 760 pt (`statusCompact`) it leaves out the caret
-  line's blame, indentation, line endings, encoding and size; under 520 pt (`statusTight`) also the language and blame
+  line's blame, indentation, line endings and encoding; under 520 pt (`statusTight`) also the language and blame
   items, writes the caret position as `line:col` (with the full text as its label), and the language server item keeps
   only its spinner / error dot.
 - Snippets (`internal/snippets`): built-in ones plus those in the state folder; Tab expands, Tab / ⇧Tab move between

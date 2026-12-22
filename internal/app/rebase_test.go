@@ -12,10 +12,10 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// rebaseApp 在仓库上开应用、读好状态和当前分支的历史。
-func rebaseApp(t *testing.T, repo *testutil.Repo) (*App, *Repo, func(string, func() bool)) {
+// rebaseApp 在仓库（和 more 里的）上开应用、读好 repo 的状态和当前分支的历史。
+func rebaseApp(t *testing.T, repo *testutil.Repo, more ...string) (*App, *Repo, func(string, func() bool)) {
 	t.Helper()
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
+	a, wait := newTestApp(t, testutil.Workspace(t, append([]string{repo.Root}, more...)...))
 	r := a.Ws.Repos[0]
 	a.UseRepo(r)
 	a.Repos().RefreshRepo(r, WhyManual)
@@ -44,7 +44,7 @@ func linearRepo(t *testing.T, name string, n int) *testutil.Repo {
 func TestRebasePlan(t *testing.T) {
 	repo := linearRepo(t, "plan", 3)
 	repo.Git("commit", "-q", "--amend", "-m", "c3", "-m", "正文三")
-	a, r, _ := rebaseApp(t, repo)
+	a, r, _ := rebaseApp(t, repo, testutil.NewRepo(t, "other").Root) // 两个仓库：有所有仓库视图
 	h := HistOf(r)
 	c3, c2, c1, base := h.Commits[0], h.Commits[1], h.Commits[2], h.Commits[3]
 

@@ -49,6 +49,17 @@ What changed in each version, newest first.
     has a key: type `>git ` in the Command Palette, or give it one on the Shortcuts page of Settings.
   - The Problems panel has one section per file, and each row starts with the message instead of the path.
   - New settings: line height, and turning the minimap off.
+- With a single repository, Grove stops repeating its name and branch.
+  - The Git panel has no repository header any more: the changes start right under the panel's title, and a clean
+    repository says so. Right-click the title for the repository's menu.
+  - The file tree has no "Repositories" row; its buttons are on the repository's own row when you point at it. The branch is
+    in the title bar only.
+  - The path in the title bar starts at the first folder when the repository and the workspace have the same name, and the
+    history panel's header no longer offers "All Repositories".
+- Pull and Push show up only when there is something to pull or push, with the number of commits next to the icon, in the
+  title bar and in the Git panel. "Pull All" follows the same rule. The commands stay in the Git menu.
+- The status bar keeps to the file you're in: size and modification time moved to the tab's tooltip, and it no longer
+  repeats that a file has uncommitted changes. The Output and Problems tabs of the bottom panel have their names on them.
 - `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists
   commands only.
   - Git commands say which repository and branch they act on, and why when they can't run ("Git · web · main · no

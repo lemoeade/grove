@@ -297,15 +297,21 @@ func (t *fileTree) rowTip(v *treeRowVM, name wui.Element) treeTipText {
 }
 
 // repoLine 画仓库行（列表里的和钉在顶上的共用）：箭头、名字、分支、变更数（或 ! / 转圈，干净的什么都不画）。
+// 只有一个仓库时不写分支（标题栏上有），指针进了侧栏时右边换成那排按钮（headTools）：上面没有"仓库"那一行。
 func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.Element {
 	r := tr.Repo
 	type lineVM struct {
 		name, branch, err          string
 		cur, plain, linked, loaded bool
-		busy                       bool
+		busy, one                  bool
 		count                      int
 	}
-	el := wui.Row().Style(style.Padding(5, 8, 5, 6), style.Gap(6), style.Align(style.Center))
+	el := wui.Row().Style(style.Padding(5, 8, 5, 6), style.Gap(6), style.Align(style.Center), style.Dynamic(func() style.Attr {
+		if t.wsp.OneRepo() == nil {
+			return style.Attr{}
+		}
+		return style.Of(style.Height(rowToolSize+8), style.Padding(0, 8, 0, 6)) // 按钮出来、收回去时行高不变
+	}))
 	el.Children(func() {
 		if filtering {
 			wui.Box().Style(style.Width(16), style.NoShrink(true))
@@ -314,7 +320,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 		}
 		remake(func() lineVM {
 			v := lineVM{name: r.Name, cur: r == t.wsp.Current(), plain: r.Plain, linked: r.Wt.Linked,
-				loaded: r.Loaded, busy: r.Ops.Busy != "" || r.Loading && !r.Loaded, count: r.Status.Count}
+				loaded: r.Loaded, busy: r.Ops.Busy != "" || r.Loading && !r.Loaded, count: r.Status.Count, one: t.wsp.OneRepo() != nil}
 			if r.Err != nil {
 				v.err = r.Err.Error()
 			} else if r.Loaded {
@@ -336,7 +342,7 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 				wui.Text(i18n.T("git status 失败")).Style(sub)
 			case v.plain:
 				wui.Text(i18n.T("不是 Git 仓库")).Style(sub)
-			case v.loaded:
+			case v.loaded && !v.one:
 				wui.Row().Style(style.Gap(3), style.Align(style.Center), style.MinWidth(0), style.Shrink(2)).Children(func() {
 					wui.Icon(iconBranch).Style(style.FontSize(iconInline), mutedText(on))
 					wui.Text(v.branch).Style(sub)
@@ -346,14 +352,18 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 				linkedTag(r, on)
 			}
 			wui.Spacer()
-			switch {
-			case v.busy:
-				spinner(iconRow)
-			case v.err != "":
-				pill("!", th.Danger, on).Tooltip(v.err)
-			case v.count > 0:
-				pill(strconv.Itoa(v.count), th.TextMuted, on).Tooltip(i18n.T("与 git status --porcelain 的行数一致"))
-			}
+			wui.Show(func() bool { return v.one && t.tools() }, func() {
+				wui.Row().Style(style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() { t.headTools(true) })
+			}, func() {
+				switch {
+				case v.busy || v.one && showReading(r):
+					spinner(iconRow)
+				case v.err != "":
+					pill("!", th.Danger, on).Tooltip(v.err)
+				case v.count > 0:
+					pill(strconv.Itoa(v.count), th.TextMuted, on).Tooltip(i18n.T("与 git status --porcelain 的行数一致"))
+				}
+			})
 		})
 	})
 	return el

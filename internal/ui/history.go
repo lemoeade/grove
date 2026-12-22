@@ -40,7 +40,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 		p.histHeader()
 		when(func() bool { return local() == "" }, func() {
 			p.histSearch()
-			when(func() bool { return !a.W.Lay.HistAll }, func() { p.histPills() })
+			when(func() bool { return !p.hist.All() }, func() { p.histPills() })
 		})
 		type page struct {
 			local, title string // 本地历史的路径模式盖过别的；title 是空着时的那句话
@@ -56,7 +56,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 				return page{title: i18n.T("没有打开的工作区")}
 			case r == nil:
 				return page{title: i18n.T("没有仓库")}
-			case a.W.Lay.HistAll:
+			case p.hist.All():
 				return page{all: true}
 			case r.Plain:
 				return page{title: i18n.T("这个文件夹不是 Git 仓库"), r: r}
@@ -91,7 +91,7 @@ func (p histPage) histHeader() {
 		p.histTitle()
 		// 只管读历史：展开一个提交时读它的文件很快，在这转一下圈会挤动标题（窄时分支名一隐一现）
 		when(func() bool {
-			if p.win.Lay.HistAll {
+			if p.hist.All() {
 				return p.hist.AllLogLoading()
 			}
 			r := p.wsp.Current()
@@ -107,7 +107,9 @@ func (p histPage) histHeader() {
 			p.focus.RequestFocus(app.FocusHistory)
 		})
 		p.histFilter()
-		histToggle(iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), func() bool { return p.win.Lay.HistAll }, p.hist.SetHistAll)
+		when(func() bool { return p.wsp.OneRepo() == nil }, func() {
+			histToggle(iconLayers, i18n.T("所有仓库"), i18n.T("所有仓库：各仓库的提交按时间合并（否则只看当前仓库）"), p.hist.All, p.hist.SetHistAll)
+		})
 		wui.Box().Style(style.Width(1), style.Height(16), style.Margin(0, 4), style.Background(lineColor(theme())), style.NoShrink(true))
 		closeTip := app.Tip(i18n.T("关闭右栏"), "view.right")
 		squareButton(iconClose, closeTip, closeTip, headToolSize, iconRow, nil, func() { p.app.Exec("view.right") })
@@ -115,6 +117,7 @@ func (p histPage) histHeader() {
 }
 
 // histTitle 是头部左边：仓库名（bodyFont 半粗）加灰色的分支图标和分支名；看工作树 / 标签时是它们；"所有仓库"是层叠图标和"全部仓库"。
+// 只有一个仓库时只写"历史"，看工作树 / 标签时后面跟着它。
 // 仓库名写全以后分支名放不下 histSubMin（短的放不下全名）就不写，免得只剩一个图标和"…"（标题栏的分支胶囊里有分支名；
 // 看工作树 / 标签时下面的胶囊里还写着）。
 func (p histPage) histTitle() {
@@ -131,18 +134,21 @@ func (p histPage) histTitle() {
 		remake(func() title {
 			r := p.wsp.Current()
 			switch {
-			case p.win.Lay.HistAll && p.wsp.Hist.LocalPath == "":
+			case p.hist.All() && p.wsp.Hist.LocalPath == "":
 				return title{all: true, name: i18n.T("全部仓库")}
 			case r == nil || p.wsp.Hist.LocalPath != "":
 				return title{name: i18n.T("历史")}
 			}
 			v := title{name: r.Name}
+			if p.wsp.OneRepo() != nil { // 是哪个仓库、哪个分支，标题栏上写着
+				v.name = i18n.T("历史")
+			}
 			switch at := app.HistOf(r).At; {
 			case at.Kind == app.RefWorktree:
 				v.icon, v.sub, v.hint = iconWorktree, i18n.Tf("%s（工作树）", at.Name), at.Path
 			case at.Kind == app.RefTag:
 				v.icon, v.sub = iconTag, i18n.Tf("%s（标签）", at.Name)
-			case r.Loaded && r.Err == nil && !r.Plain:
+			case p.wsp.OneRepo() == nil && r.Loaded && r.Err == nil && !r.Plain:
 				v.icon, v.sub = iconBranch, r.Status.Branch
 			}
 			return v

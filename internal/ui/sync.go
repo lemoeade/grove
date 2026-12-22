@@ -1,0 +1,130 @@
+package ui
+
+import (
+	"strconv"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
+)
+
+// 这个文件是拉取、推送按钮：标题栏的、Git 栏段头的、Git 栏顶上“全部拉取”的都是它。没东西可拉、可推时按钮不在
+// （菜单和命令面板里一直有）；在的时候后面写着几个提交，别处就不再写领先、落后。
+
+// syncState 是一个仓库的拉取 / 推送按钮该怎么画：在不在、悬停提示（带 git 命令和领先 / 落后的数）、灰不灰。
+type syncState struct {
+	pullTip, pushTip string
+	pullOff, pushOff bool // 灰着、点了没反应
+	pulling, pushing bool // 这个仓库的拉取 / 推送在跑或在排队
+	noUpstream       bool
+	publish          bool // 没有上游，但推得出去：推送会顺便设上游
+	ahead, behind    int
+}
+
+func syncOf(set *workspace.Settings, r *app.Repo) syncState {
+	s := syncState{
+		pullTip:    i18n.Tf("拉取（git %s）", strings.Join(app.PullArgs(set.PullMode), " ")),
+		pushTip:    i18n.T("推送（git push）"),
+		noUpstream: app.Upstream(r) == "",
+		ahead:      r.Status.Ahead,
+		behind:     r.Status.Behind,
+		pulling:    app.Pulling(r),
+		pushing:    app.Pushing(r),
+	}
+	if s.noUpstream {
+		s.pushTip = i18n.T("推送并设置上游（git push -u origin）")
+		_, branch := app.CurrentBranch(r)
+		s.publish = branch && r.Extra.Head != "" && app.HasRemote(r, "origin")
+	}
+	if s.behind > 0 {
+		s.pullTip += i18n.Tf("，落后 %s", strconv.Itoa(s.behind))
+	}
+	if s.ahead > 0 {
+		s.pushTip += i18n.Tf("，领先 %s", strconv.Itoa(s.ahead))
+	}
+	// 不能做的原因都从 app 的 PullWhy / PushWhy 来（和菜单、命令面板同一处）
+	if why := app.PullWhy(r); why != "" {
+		s.pullTip, s.pullOff = withWhy(i18n.T("拉取"), why), true
+	}
+	if why := app.PushWhy(r); why != "" {
+		s.pushTip, s.pushOff = withWhy(i18n.T("推送"), why), true
+	}
+	if s.pulling {
+		s.pullTip = i18n.Tf("正在%s…", i18n.T("拉取"))
+	}
+	if s.pushing {
+		s.pushTip = i18n.Tf("正在%s…", i18n.T("推送"))
+	}
+	return s
+}
+
+// canPull / canPush 是按钮在不在：有落后 / 领先的提交、没推过的分支，或者正在拉 / 推。
+func (st syncState) canPull() bool { return st.behind > 0 || st.pulling }
+func (st syncState) canPush() bool { return st.ahead > 0 || st.publish || st.pushing }
+
+// syncPair 画仓库 r 的拉取、推送两个按钮，h 高。named 时名字带仓库名（Git 栏每个仓库一对，读屏和测试按它找），
+// 不然名字就是提示。before 是点了以后、跑之前要做的（Git 栏里先切到这个仓库），可以是 nil。
+func syncPair(set *workspace.Settings, ops app.OpsMod, r *app.Repo, h float32, named bool, before func()) {
+	sync := read(func() syncState { return syncOf(set, r) })
+	label := func(name string, tip func() string) func() string {
+		if named {
+			return func() string { return name }
+		}
+		return tip
+	}
+	run := func(fn func(r *app.Repo)) func() {
+		return func() {
+			if before != nil {
+				before()
+			}
+			fn(r)
+		}
+	}
+	wui.Show(func() bool { return sync.Get().canPull() }, func() {
+		tip := func() string { return sync.Get().pullTip }
+		syncButton(iconPull, h, label(i18n.Tf("拉取 %s", r.Name), tip), tip, func() int { return sync.Get().behind },
+			func() bool { return sync.Get().pullOff }, func() bool { return sync.Get().pulling }, run(ops.Pull))
+	})
+	wui.Show(func() bool { return sync.Get().canPush() }, func() {
+		tip := func() string { return sync.Get().pushTip }
+		push := syncButton(iconPush, h, label(i18n.Tf("推送 %s", r.Name), tip), tip, func() int { return sync.Get().ahead },
+			func() bool { return sync.Get().pushOff }, func() bool { return sync.Get().pushing }, run(ops.Push))
+		ctxMenu(push, func(m menu) { pushMenu(ops, m, r) })
+	})
+}
+
+// syncButton 是一个拉取 / 推送按钮：图标后面跟着几个提交（0 不写），busy（这一条在跑或在排队）时图标换成转圈。
+// off 时画灰、点了没反应，但照样接住这一下：不然落到段头上，把这一段收起来了。
+func syncButton(ic *wui.SVG, h float32, label, tip func() string, n func() int, off, busy func() bool, fn func()) wui.Element {
+	b := wui.Row().Label(label).Style(s.Height(h), s.MinWidth(h), s.Padding(0, 4), s.Gap(2), s.NoShrink(true), s.Dynamic(func() s.Attr {
+		if off() {
+			return toolOff()
+		}
+		return toolStyle(false)
+	})).AccessDisabled(off)
+	tooltip(b, tip)
+	return b.OnClick(func() {
+		if !off() {
+			fn()
+		}
+	}).Children(func() {
+		wui.Show(busy, func() { spinner(iconInline) }, func() { wui.Icon(ic).Style(s.FontSize(iconRow)) })
+		wui.Show(func() bool { return n() > 0 }, func() {
+			wui.Text(func() string { return strconv.Itoa(n()) }).Style(s.FontSize(capFont), s.FontWeight(500), s.SingleLine(true), s.FontFeatures("tnum"), s.Margin(0, 0, textNudge, 0))
+		})
+	})
+}
+
+// pushMenu 是推送按钮的右键菜单：强制推送、同步。
+func pushMenu(ops app.OpsMod, m menu, r *app.Repo) {
+	whyItem(m, i18n.T("强制推送（--force-with-lease）…"), app.PushForceWhy(r)).Danger().Do(func() {
+		ops.PushForce(r)
+	})
+	whyItem(m, i18n.T("同步（拉取再推送）"), app.SyncWhy(r)).Do(func() {
+		ops.Sync(r)
+	})
+}

@@ -18,7 +18,7 @@ func TestOutputFollowsEnd(t *testing.T) {
 	step := func(i int) string { return fmt.Sprintf("$ git step %02d", i) }
 	log := func(i int) { // 记第 i 条（共 i+1 条），等底栏的"输出"标签数到它，再画一帧让列表滚完
 		a.Log(r, step(i), "完成", false)
-		wait(step(i), func() bool { tt.Frame(); return tt.HasText(fmt.Sprintf("输出 %d", i+1)) })
+		wait(step(i), func() bool { tt.Frame(); _, ok := tt.Find(fmt.Sprintf("输出 %d", i+1)); return ok })
 		tt.Frame()
 	}
 	seen := func(i int) bool { _, ok := tt.Visible(step(i)); return ok }

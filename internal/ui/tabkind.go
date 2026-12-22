@@ -100,8 +100,9 @@ func docKindIcon(d *docs.Doc) *wui.SVG {
 	return nil
 }
 
-// docStateOf 是状态栏最右边那一条：按标签种类写的（只读 · 终端输出、跟着源文件…），文件和 Diff 写改没改、能不能改。
-func docStateOf(r *app.Repo, d *docs.Doc) docState {
+// docStateOf 是状态栏最右边那一条：按标签种类写的（只读 · 终端输出、跟着源文件…），文件和 Diff 写存没存、能不能改
+// （和 HEAD 比改没改，标签名的颜色和行号旁的条已经说了）。
+func docStateOf(d *docs.Doc) docState {
 	unsaved := docState{text: app.KeyHint("file.save", "未保存 · %s", "未保存"), warn: true}
 	switch d.Kind {
 	case docs.Version:
@@ -144,8 +145,6 @@ func docStateOf(r *app.Repo, d *docs.Doc) docState {
 		return docState{text: i18n.T("只读 · 不在工作区的仓库里"), tip: i18n.T("跳到定义时打开的仓库外的文件；只能看、接着跳，不能改")}
 	case d.Modified():
 		return unsaved
-	case r != nil && app.ChangedIn(r, d.Rel) != 0:
-		return docState{text: i18n.T("有未提交的改动")}
 	}
 	return docState{}
 }
