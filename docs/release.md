@@ -325,7 +325,7 @@ manual tests and memory runs via `WORKBENCH_STATE` and `WORKBENCH_SINGLE=1`, see
 For the release workflow `release.yml`, see "[Releasing (GitHub Actions)](#releasing-github-actions)" above. The
 everyday `.github/workflows/ci.yml` runs on `macos-latest`:
 
-- On every push to any branch and every PR, the `gofmt / vet / build` job runs gofmt, `go vet ./...` (for macOS,
+- On every push to a branch and every PR (main: see below), the `gofmt / vet / build` job runs gofmt, `go vet ./...` (for macOS,
   Linux and Windows), builds the Windows and Linux binaries and `mygo build -skip-dmg -skip-notarize -sign -`, zips
   the .app and keeps it as a build artifact for 14 days. Next to it, the tests run in three parallel shards
   (`internal/ui`, `internal/app`, everything else; the split is in `.github/scripts/test-shard.sh`, and new packages
@@ -334,8 +334,14 @@ everyday `.github/workflows/ci.yml` runs on `macos-latest`:
   the default branch, with no pull request required: a commit can only be pushed to main after `CI ok` passed on it.
   The same ruleset blocks force pushes and deleting main. So the flow is: commit on a branch, push the branch, wait
   for `CI ok`, then fast-forward main to the same commit and push main.
+- A push to main doesn't test the same commit again: the `already passed` job looks for a successful push run of `ci.yml`
+  on that commit, and if there is one, the build and test jobs are skipped and `CI ok` passes right away. If it finds
+  none, or the lookup fails, everything runs as usual. To run it all on main anyway, trigger the workflow manually.
 - `go test -race` takes longer (`internal/ui` alone is over ten minutes), so it runs every night on main
-  (19:00 UTC), in the same three shards with `-timeout 30m`, and when triggered manually with `race` checked.
+  (19:00 UTC), in the same three shards with `-timeout 30m`, and when triggered manually with `race` checked. It keeps
+  its own Go build cache: packages built with `-race` are no use to the other jobs.
+- "The job was not acquired by Runner of type hosted" means GitHub had no free macOS machine and the job never ran:
+  rerun just those jobs with `gh run rerun <run id> --failed`.
 - A test that fails on CI but passes when rerun is a bug to fix, not to retry: CI doesn't rerun failed tests. Find
   what the test assumes about timing or order (see "Flaky tests" in [testing.md](testing.md)).
 

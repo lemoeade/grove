@@ -1,5 +1,6 @@
 # Grove 的 CI：macOS 上 gofmt、vet、构建 .app（ad hoc 签名，不出 DMG、不公证），测试分三片并行跑。
 # 推到任何分支都跑：先推功能分支、等它绿了再把 main 快进过去。main 设了“必须通过 CI ok”的规则时，没跑绿的提交推不上 main。
+# 所以推上 main 的提交都跑过一遍了，不再跑第二遍（seen）。
 # 测试只用 t.TempDir() 里 git init 的临时仓库；读真实工作区的只读测试只在设了 WORKBENCH_TEST_WS 时跑，CI 里跳过。
 # 竞态检测（-race）慢一倍多，不在每次推送都跑：每晚在 main 上跑一次，手动触发时勾上 race 也跑。
 name: CI
@@ -30,9 +31,37 @@ env:
   GOTOOLCHAIN: auto # go.mod 要的 Go 可能比 runner 上的新；mygo 锁在 go.mod 里的版本，不要升级
 
 jobs:
+  # 推上 main 的提交在分支上整套通过过没有：通过过，下面的 check 和 test 就跳过，"CI ok" 直接绿。
+  # 查不到或者接口出错都当没通过过，照常跑。要在 main 上重跑一遍，手动触发（workflow_dispatch）。
+  seen:
+    name: already passed
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.look.outputs.passed }}
+    steps:
+      - name: 查同一个提交的上一次
+        id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=1"
+          url=$(gh api "$runs" --jq '.workflow_runs[0].html_url // ""') || url=""
+          if [ -n "$url" ]; then
+            echo "已经通过：$url"
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "没查到通过的，照常跑"
+          fi
+
+  # seen 不在 main 上时是跳过的，条件里要写 !cancelled()，不然 needs 它的也跟着跳过
   check:
     name: gofmt / vet / build
-    if: github.event_name != 'schedule'
+    needs: seen
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seen.outputs.passed != 'true' }}
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -79,7 +108,8 @@ jobs:
   # 三片：internal/ui、internal/app 各占大头（各四五分钟），其余的包一片
   test:
     name: test (${{ matrix.shard }})
-    if: github.event_name != 'schedule'
+    needs: seen
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.seen.outputs.passed != 'true' }}
     runs-on: macos-latest
     timeout-minutes: 30
     strategy:
@@ -110,21 +140,27 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+          # 缓存的键跟上面几项分开：带 -race 编出来的它们用不上，键一样的话谁先存就占住了
+          cache-dependency-path: |
+            go.mod
+            go.sum
       # internal/ui 带 -race 要十几分钟，过了 go test 默认的 10 分钟一个包的上限，所以放到 30 分钟
       - name: go test -race
         run: bash .github/scripts/test-shard.sh "${{ matrix.shard }}" -count=1 -race -timeout 30m
 
-  # main 的规则只认这一项：上面几项都过了（或者按事件该跳过）它才绿
+  # main 的规则只认这一项：上面几项都过了，或者同一个提交已经通过过（seen），它才绿
   ok:
     name: CI ok
     if: always() && github.event_name != 'schedule'
-    needs: [check, test]
+    needs: [seen, check, test]
     runs-on: ubuntu-latest
     steps:
       - name: 汇总
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          PASSED: ${{ needs.seen.outputs.passed }}
+          RESULTS: ${{ needs.check.result }} ${{ needs.test.result }}
         run: |
+          if [ "$PASSED" = "true" ]; then echo "这个提交已经通过过，不再跑"; exit 0; fi
           echo "结果：$RESULTS"
           for r in $RESULTS; do
             if [ "$r" != "success" ]; then echo "::error::有一项没过：$r"; exit 1; fi
