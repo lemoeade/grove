@@ -76,7 +76,7 @@ func editorRows(t settingsTable, host *app.Host, hist app.HistMod) []settingRow 
 		t.choice(pageEditor, "wrap", "长行折到窗口宽度；快捷键只切换当前文件", wrapNames).now(func() string {
 			return app.Tip(i18n.T("长行折到窗口宽度；快捷键只切换当前文件"), "view.softWrap")
 		}),
-		t.toggle(pageEditor, "noMinimap", "编辑器右边整个文件的缩略图；关着时滚动条上仍标出改动、查找到的和问题"),
+		t.toggle(pageEditor, "minimap", "编辑器右边整个文件的缩略图；改动、查找到的和问题不用它也标在滚动条上"),
 		t.choice(pageEditor, "problemText", "错误和警告的消息写在那一行后面；指针停上去看全文", problemNames),
 		t.toggle(pageEditor, "noStickyScroll", "滚动时把当前函数 / 类 / 标题吸在编辑器顶上"),
 		t.toggle(pageEditor, "noWordComplete", "代码文件里敲字就列出这个文件、开着的文件和符号索引里的词；⌃Space 随时手动提示"),

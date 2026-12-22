@@ -174,7 +174,7 @@ var settingsSchema = []Setting{
 	toggleField("trimTrailing", "保存时去掉行尾空白", func(s *Settings) *bool { return &s.TrimTrailing }),
 	toggleField("finalNewline", "保存时补上末尾换行", func(s *Settings) *bool { return &s.FinalNewline }),
 	invertedField("noStickyScroll", "粘性滚动", func(s *Settings) *bool { return &s.NoStickyScroll }),
-	invertedField("noMinimap", "小地图", func(s *Settings) *bool { return &s.NoMinimap }),
+	toggleField("minimap", "小地图", func(s *Settings) *bool { return &s.Minimap }),
 	invertedField("noWordComplete", "敲字时提示补全", func(s *Settings) *bool { return &s.NoWordComplete }),
 	invertedField("noHoverDefinition", "悬停时显示定义", func(s *Settings) *bool { return &s.NoHoverDef }),
 	toggleField("showIgnored", "显示被忽略的文件", func(s *Settings) *bool { return &s.ShowIgnored }),

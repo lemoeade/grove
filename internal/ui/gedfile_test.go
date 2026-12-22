@@ -17,6 +17,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 const gedFileSrc = "package demo\n\nfunc foobar() int {\n\tif true {\n\t\treturn 1\n\t}\n\treturn 2\n}\n\nfunc g() {\n\tfoobar()\n}\n"
@@ -39,6 +40,36 @@ func openGedFile(t *testing.T) (*app.App, *uitest.Tester, *docs.Doc, string, fun
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("键盘给编辑器", func() bool { tt.Frame(); return edViewOf(d).ed.Focused() })
 	return a, tt, d, filepath.Join(repo.Root, "demo.go"), wait
+}
+
+// 小地图默认不画，设置里打开后当场就有：不画时点在编辑器最右边（滚动条左边）是正文，光标过去；画着时那 100pt 归小地图，光标不动。
+func TestGedFileMinimapOff(t *testing.T) {
+	a, tt, d, _, _ := openGedFile(t)
+	g := edViewOf(d).ed
+	box, lh := g.Bounds(), g.RowHeight()
+	click := func(line int) int { // 点第 line 行（从 0 数）的最右边，给出光标在哪一行
+		t.Helper()
+		tt.ClickAt(box.X+box.W-40, box.Y+(float32(line)+0.5)*lh-g.ScrollY)
+		tt.Frame()
+		l, _, ok := g.Caret()
+		if !ok {
+			t.Fatal("编辑器没有光标")
+		}
+		return l
+	}
+	if l := click(2); l != 2 {
+		t.Fatalf("默认不该有小地图：点第 3 行最右边，光标在第 %d 行", l+1)
+	}
+	workspace.Toggle("minimap").Set(uitest.Settings(a), true)
+	tt.Frame()
+	if l := click(6); l != 2 {
+		t.Errorf("打开了小地图：点在它上面，光标却到了第 %d 行", l+1)
+	}
+	workspace.Toggle("minimap").Set(uitest.Settings(a), false)
+	tt.Frame()
+	if l := click(6); l != 6 {
+		t.Errorf("又关掉了：点第 7 行最右边，光标在第 %d 行", l+1)
+	}
 }
 
 // 文件标签用 ged 画：点了放光标（模型跟着），打字进缓冲区，App 挪光标 ged 跟着，保存写盘，看得见的行、

@@ -159,7 +159,8 @@ prefix and suffix of the two revisions, `linediff.Ends`), so `app` code works wi
 - **Chrome overlays**:
   - **Overview ruler** (14 pt right strip in diffs): merges adjacent marks into `rulerRuns` and supports press/drag
     scrolling; lines facing a blank get 45° diagonal hatching via `StrokePolyline`.
-  - **Minimap** (`minimap.go`): single-pane editor only, when width ≥ `minimapMinW` (480 pt); 100 pt
+  - **Minimap** (`minimap.go`): off unless `Settings.Minimap` is on (it shows only the shape of the code; changes, matches and
+    problems are on the scroll bar). Single-pane editor only, when width ≥ `minimapMinW` (480 pt); 100 pt
     wide, 2 pt per line, 1 pt per char, cached token color bars, always-visible slider.
   - **Sticky scroll** (`sticky.go`): up to `stickyMax` (5) lines and ≤ 1/3 view height, supplied by `Style.Sticky`
     (`StickyOutline` / `DiffStickyOutline`); clicking scrolls that line right beneath the stuck header.

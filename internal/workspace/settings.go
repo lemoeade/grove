@@ -39,10 +39,11 @@ type Settings struct {
 	FinalNewline bool    `json:"finalNewline,omitempty"` // 保存时补上末尾换行
 	// 默认开，存反面
 	NoStickyScroll bool `json:"noStickyScroll,omitempty"`    // 不粘性滚动（默认开：滚动时把当前函数 / 类 / 标题吸在编辑器顶上，ui/gedfile.go 的 stickyOn）
-	NoMinimap      bool `json:"noMinimap,omitempty"`         // 不画小地图（默认画）
 	NoWordComplete bool `json:"noWordComplete,omitempty"`    // 敲字时不提示词补全（默认开：代码文件里敲字就列这个文件、开着的文件和符号索引里的词，app/langclient/wordcomplete.go；⌃Space 照样给）
 	NoHoverDef     bool `json:"noHoverDefinition,omitempty"` // 悬停时不显示定义（默认开：指针停在名字上给声明、注释和位置，app/langclient/hover.go）
 	ShowIgnored    bool `json:"showIgnored,omitempty"`       // 文件树里灰显被 .gitignore 忽略的文件和目录（放在设置的"文件树"页）
+	// 默认关，存正面
+	Minimap bool `json:"minimap,omitempty"` // 编辑器右边画小地图（ged/minimap.go）。它占 100pt，改动、查找到的、问题本来就标在滚动条上，所以默认不画
 	// 本地历史（默认开，存反面；app/localhist.go）
 	NoLocalHistory bool `json:"noLocalHistory,omitempty"` // 不记本地历史（默认每次保存在状态目录的 history 里留一份）
 	HistoryDays    int  `json:"historyDays,omitempty"`    // 本地历史留几天：0 为 30，或 HistoryDayOpts 里别的

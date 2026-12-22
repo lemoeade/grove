@@ -2712,7 +2712,7 @@
   "每一行": "Every line",
   "字号的几倍；Diff 也用它": "A multiple of the font size; diffs use it too",
   "小地图": "Minimap",
-  "编辑器右边整个文件的缩略图；关着时滚动条上仍标出改动、查找到的和问题": "A thumbnail of the whole file to the right of the editor; with it off, the scroll bar still marks changes, find matches and problems",
+  "编辑器右边整个文件的缩略图；改动、查找到的和问题不用它也标在滚动条上": "A thumbnail of the whole file to the right of the editor. Changes, find matches and problems are marked on the scroll bar without it",
   "行尾显示问题": "Problems at line end",
   "行高": "Line height",
   "错误和警告的消息写在那一行后面；指针停上去看全文": "Writes error and warning messages after their line; hover over one for the full text",

@@ -238,7 +238,7 @@ func (w *edWire) state() edState {
 		snippet:   langclient.SnippetsOf(d).Active != nil,
 		mineBelow: w.ops.MineBelow(d),
 		change:    unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset,
-		problems: set.ProblemText, lineHeight: set.LineHeight, minimap: !set.NoMinimap}
+		problems: set.ProblemText, lineHeight: set.LineHeight, minimap: set.Minimap}
 	if st.diags > 0 && st.problems == "" {
 		st.caretLine = d.CaretPos().Line
 	}

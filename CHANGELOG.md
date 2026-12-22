@@ -117,7 +117,9 @@ What changed in each version, newest first.
     block comment, `⌘K Z` toggles soft wrap. The status bar shows that a second key is expected. **Run Git Command…** no longer
     has a key: type `>git ` in the Command Palette, or give it one on the Shortcuts page of Settings.
   - The Problems panel has one section per file, and each row starts with the message instead of the path.
-  - New settings: line height, and turning the minimap off.
+  - The minimap is off by default, which leaves its 100 points to the code: the scroll bar next to it already shows where
+    changes, matches and problems are. Settings → Editor → Minimap brings it back.
+  - New setting: line height.
 - With a single repository, Grove stops repeating its name and branch.
   - The Git panel has no repository header any more: it starts with the commit box, and a clean repository says so.
   - The file tree has no repository row either: it starts with the files, one level further left. Right-click the empty area
