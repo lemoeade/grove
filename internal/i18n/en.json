@@ -2738,5 +2738,6 @@
   "写提交信息…": "Write a Message…",
   "打开提交框，自己写这次提交的信息": "Open the commit box to write this commit's message yourself",
   "在编辑器里打开 %s，光标放到第一处冲突": "Open %s in the editor with the caret on the first conflict",
-  "保存 %s 并 git add": "Save %s and git add it"
+  "保存 %s 并 git add": "Save %s and git add it",
+  "放不下两栏，先排成统一；点了换成并排": "Too narrow for two columns, so shown unified; click for side by side"
 }

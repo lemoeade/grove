@@ -16,6 +16,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/textenc"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // EdMod 是编辑器模块：标签、编辑器组、镜像、就地卡、自动保存。零值不能用：从 App.Ed() 拿。
@@ -905,9 +906,29 @@ func (em EdMod) ChooseFiles() {
 	})
 }
 
-// ToggleLayout 在并排和统一 diff 之间切换（⌥⌘L），所有 Diff 标签都跟着。
+// DiffUnified 是 Diff 标签 d 现在排成统一的一栏：选的是统一、放不下两栏，或者一边是空的。
+func (em EdMod) DiffUnified(d *docs.Doc) bool {
+	if d != nil && d.DiffModel != nil && d.DiffModel.View != nil {
+		return d.DiffModel.View.Unified()
+	}
+	return em.a.W.Lay.Diff == workspace.DiffUnified
+}
+
+// ToggleLayout 把 diff 从现在看到的换成另一种（⌥⌘L 并排、统一），所有 Diff 标签都跟着。换成的正好是现在这么宽自己会排成的，
+// 就回到看宽度定；不是的话记成选过的，变宽、变窄都不再换。
 func (em EdMod) ToggleLayout() {
-	em.a.W.Lay.Unified = !em.a.W.Lay.Unified
+	d := em.CurrentDoc()
+	lay, auto := workspace.DiffUnified, workspace.DiffSplit
+	if em.DiffUnified(d) {
+		lay = workspace.DiffSplit
+	}
+	if d != nil && d.DiffModel != nil && d.DiffModel.View != nil && d.DiffModel.View.Narrow() {
+		auto = workspace.DiffUnified
+	}
+	if lay == auto {
+		lay = workspace.DiffAuto
+	}
+	em.a.W.Lay.Diff = lay
 	em.a.MarkDirty()
 }
 

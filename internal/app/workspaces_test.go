@@ -318,19 +318,19 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	a, wait := newTestAppIn(t, wsA, stateDir)
 	a.Start()
 	wait("甲的状态", func() bool { return idle(a.Ws.Repos[0])() })
-	a.W.Lay.BottomBar, a.W.Lay.SidebarW, a.W.Lay.Unified, a.W.Lay.SidebarMode = true, 400, true, workspace.ModeGit
+	a.W.Lay.BottomBar, a.W.Lay.SidebarW, a.W.Lay.Diff, a.W.Lay.SidebarMode = true, 400, workspace.DiffUnified, workspace.ModeGit
 
 	// 乙没记过：接着用甲的
 	a.Space().OpenWorkspace(wsB)
-	if a.Ws.WsPath != wsB || a.W.Lay.RightBar || a.W.Lay.SidebarW != 400 || !a.W.Lay.Unified || a.W.Lay.SidebarMode != workspace.ModeGit {
+	if a.Ws.WsPath != wsB || a.W.Lay.RightBar || a.W.Lay.SidebarW != 400 || a.W.Lay.Diff != workspace.DiffUnified || a.W.Lay.SidebarMode != workspace.ModeGit {
 		t.Fatalf("乙没接着用最近的：%+v", a.keptPanels())
 	}
 	wait("乙的状态", func() bool { return idle(a.Ws.Repos[0])() })
-	a.W.Lay.RightBar, a.W.Lay.BottomBar, a.W.Lay.SidebarW, a.W.Lay.Unified, a.W.Lay.HistAll = true, false, 300, false, true
+	a.W.Lay.RightBar, a.W.Lay.BottomBar, a.W.Lay.SidebarW, a.W.Lay.Diff, a.W.Lay.HistAll = true, false, 300, workspace.DiffAuto, true
 	a.W.Lay.SidebarMode, a.W.Lay.BottomH = workspace.ModeFiles, 500
 
 	a.Space().OpenWorkspace(wsA)
-	if p := a.keptPanels(); p.RightBar || !p.BottomBar || p.SidebarW != 400 || !p.Unified || p.SidebarMode != workspace.ModeGit || p.HistAll || p.BottomH != 0 {
+	if p := a.keptPanels(); p.RightBar || !p.BottomBar || p.SidebarW != 400 || p.Diff != workspace.DiffUnified || p.SidebarMode != workspace.ModeGit || p.HistAll || p.BottomH != 0 {
 		t.Fatalf("回到甲不是甲的：%+v", p)
 	}
 	wait("甲的状态", func() bool { return idle(a.Ws.Repos[0])() })
@@ -338,7 +338,7 @@ func TestPanelsPerWorkspace(t *testing.T) {
 	// 禅模式里换走：甲记的是进之前的三个面板
 	a.Win().ToggleZen()
 	a.Space().OpenWorkspace(wsB)
-	if p := a.keptPanels(); a.Ws.Zen.On || !p.RightBar || p.BottomBar || !p.Sidebar || p.SidebarW != 300 || p.Unified || !p.HistAll || p.BottomH != 500 {
+	if p := a.keptPanels(); a.Ws.Zen.On || !p.RightBar || p.BottomBar || !p.Sidebar || p.SidebarW != 300 || p.Diff == workspace.DiffUnified || !p.HistAll || p.BottomH != 500 {
 		t.Fatalf("回到乙不是乙的：zen=%v %+v", a.Ws.Zen.On, p)
 	}
 	wait("乙的状态", func() bool { return idle(a.Ws.Repos[0])() })

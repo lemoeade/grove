@@ -146,6 +146,7 @@ func (m *mount) refresh() {
 	}
 	d.style = m.next
 	st := &d.style
+	d.fitLayout()
 	d.wrap.set(st.Wrap)
 	d.editable, d.buf = st.Buf != nil && !st.ReadOnly, st.Buf
 	if d.bare = d.plain && st.NoGutter; d.bare {
@@ -241,6 +242,7 @@ func (m *mount) Place(w, h float32) {
 	st := &d.style
 	if d.w != w || d.h != h {
 		d.w, d.h = w, h
+		d.fitLayout()
 		m.c.Post(m.placed) // 正在布局，这里不能改别的东西
 	}
 	g := d.geomNow(st)
@@ -279,6 +281,9 @@ func (m *mount) draw(p *wui.Painter, r wui.Rect) {
 	st := &d.style
 	g := d.geom(st, r.W, r.H, p.Scale())
 	again := d.lh != g.lh
+	if again && d.lh > 0 { // 字号、行高换了：顶上那行还在顶上
+		d.ScrollY *= g.lh / d.lh
+	}
 	d.w, d.h, d.lh, d.box = r.W, r.H, g.lh, r
 	d.textLeft = [2]float32{r.X + g.paneX[0] + g.textX, r.X + g.paneX[1] + g.textX}
 	d.settle(g, st)

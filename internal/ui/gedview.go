@@ -15,6 +15,7 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/text"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // 下面三个把 ged 的视图当 docs 的 DiffView、EditorView 用。改视图的方法都接着 Refresh：应用从菜单、命令、跳转里调它们，
@@ -90,7 +91,8 @@ type diffState struct {
 	oldBuf, newBuf                        *text.Buffer
 	lang                                  *text.Language // 新的一边的语言：能改的 Diff 和文件标签是同一个缓冲区，那边状态栏上能换
 	old, new                              uint64         // 两边缓冲区的版本
-	actions, unified, full, trim, editing bool
+	layout                                ged.Layout
+	actions, unified, full, trim, editing bool // unified 是现在排成了一栏（layout 可能是看宽度定的）
 	sel                                   text.DiffLineRange
 	picked                                bool
 	label, whitespace, indent             string
@@ -101,7 +103,7 @@ type diffState struct {
 }
 
 // gedDiff 建 ged 的 Diff（并排、统一、就地编辑），返回视图本身（好交键盘）：内容取 DiffModel 的两个缓冲区，颜色见
-// diffstyle.go。一边是空的（新文件、删掉的文件）总是统一，不然一半宽度是斜纹。actions（nil 是没有）是每块上放暂存 /
+// diffstyle.go。actions（nil 是没有）是每块上放暂存 /
 // 取消暂存 / 丢弃、能点行号选行：只有 Diff 标签按改动的种类有，替换预览、重构预览、比较没有。
 func (m *area) gedDiff(d *docs.Doc, actions func() bool) wui.Element {
 	h, v := hook(), edViewOf(d)
@@ -124,10 +126,11 @@ func (m *area) gedDiff(d *docs.Doc, actions func() bool) wui.Element {
 	})
 	font := read(m.md.EditorFont)
 	base := wui.NewMemoFunc(func() ged.Style { return diffBaseStyle(m.win, m.ops, d, font.Get()) }, func(_, _ ged.Style) bool { return false })
-	at := -2 // 上次摆好时的当前那处
+	at, one, narrow := -2, false, false // 上次摆好时的当前那处、是不是一栏、放不放得下两栏
 	placed := func() {
-		if cur, _, _ := app.HunkPos(d); cur != at { // 滚动也会换当前那处：底栏、标签条上的按钮跟着
-			at = cur
+		// 滚动会换当前那处、变窄会换成一栏：底栏、标签条上的按钮跟着
+		if cur, _, _ := app.HunkPos(d); cur != at || g.Unified() != one || g.Narrow() != narrow {
+			at, one, narrow = cur, g.Unified(), g.Narrow()
 			h.changed()
 		}
 	}
@@ -155,7 +158,7 @@ func diffStateOf(win *app.Window, actMD app.MDMod, actRepos app.ReposMod, d *doc
 		return diffState{}
 	}
 	set := win.Settings()
-	st := diffState{model: m, oldBuf: m.Old, newBuf: m.New, lang: m.New.Language(), old: m.Old.Version(), new: m.New.Version(), actions: actions, unified: win.Lay.Unified || oneSided(m),
+	st := diffState{model: m, oldBuf: m.Old, newBuf: m.New, lang: m.New.Language(), old: m.Old.Version(), new: m.New.Version(), actions: actions, layout: diffLayoutOf(win, m), unified: edViewOf(d).differ().Unified(),
 		full: win.Lay.FullDiff, trim: win.Lay.DiffTrim, editing: m.Editable, label: d.Where(), whitespace: set.Whitespace,
 		sticky: !set.NoStickyScroll, wrap: actMD.WrapOf(d), lineHeight: set.LineHeight, ops: hunkOpsOf(d)}
 	st.sel, st.picked = m.SelectedLines()
@@ -166,10 +169,22 @@ func diffStateOf(win *app.Window, actMD app.MDMod, actRepos app.ReposMod, d *doc
 	return st
 }
 
+// diffLayoutOf 是 m 该怎么排：一边是空的总是一栏（不然一半宽度是斜纹），别的听选的，没选过看放不放得下。
+func diffLayoutOf(win *app.Window, m *docs.DiffModel) ged.Layout {
+	switch lay := win.Lay.Diff; {
+	case lay == workspace.DiffUnified || m.OneSided():
+		return ged.LayoutUnified
+	case lay == workspace.DiffSplit:
+		return ged.LayoutSplit
+	default:
+		return ged.LayoutAuto
+	}
+}
+
 // diffSync 把模型现在的样子给 ged：两边的内容、怎么折、怎么排，和要滚到的那处改动。
 func diffSync(v *edView, st diffState) {
 	m, g := st.model, v.diff
-	m.Present(st.unified, st.actions)
+	m.Present(st.actions)
 	lang := m.New.Language()
 	if lang == nil {
 		lang = m.Old.Language()
@@ -177,7 +192,7 @@ func diffSync(v *edView, st diffState) {
 	g.SetBuffers(m.Old, m.New, lang)
 	g.Collapse().SetFull(st.full)
 	g.SetIgnoreTrim(st.trim)
-	g.SetUnified(st.unified)
+	g.SetLayout(st.layout)
 	m.Attach(v.diffView, st.trim) // 从这以后改动、当前那处、跳到哪处都问 ged（按它的对齐）
 	switch f := v.focusHunk; {
 	case f > 0:
@@ -306,7 +321,7 @@ func (c *ctxMenus) gedMenu(m menu, d *docs.Doc) {
 		m.Item(i18n.T("在编辑器中打开这一行")).Do(func() { c.ed.OpenAt(r, d.Rel, docs.Jump{Line: sp.New}, true) })
 	}
 	m.Separator()
-	key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(c.win.Lay.Unified).Disabled(oneSided(st)).Do(c.ed.ToggleLayout)
+	key(m.Item(i18n.T("统一 diff")), "diff.unified").Checked(c.ed.DiffUnified(d)).Disabled(st.OneSided()).Do(c.ed.ToggleLayout)
 	key(m.Item(i18n.T("全文 diff")), "diff.full").Checked(c.win.Lay.FullDiff).Do(c.ed.ToggleScope)
 	key(m.Item(i18n.T("忽略行首行尾空白")), "diff.ignoreTrim").Checked(c.win.Lay.DiffTrim).Do(c.ed.ToggleDiffTrim)
 	key(m.Item(i18n.T("软换行")), "view.softWrap").Checked(c.md.WrapOf(d)).Do(func() { c.md.ToggleWrapOf(d) })

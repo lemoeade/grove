@@ -191,7 +191,8 @@ type diffLayer struct {
 	rows    []Row
 	coll    Collapse // 没改的长段怎么折（collapse.go）
 	trim    bool     // 忽略行首行尾空白（SetIgnoreTrim）
-	unified bool     // 统一的一栏（不是并排）
+	layout  Layout   // 要怎么排（SetLayout）
+	unified bool     // 现在是统一的一栏（不是并排）：layout 是 LayoutAuto 时跟着宽度变
 	nav     HunkNav  // 改动和在它们之间跳（hunks.go）
 	alignMemo
 	tokState
@@ -432,16 +433,50 @@ func (d *Diff) SetIgnoreTrim(on bool) {
 // IgnoreTrim 是现在忽不忽略行首行尾空白。
 func (d *diffLayer) IgnoreTrim() bool { return d.trim }
 
-// SetUnified 换成统一的一栏（on：每处改动先列删的、再列加的，左边两列行号）或并排。滚动位置留着，选中的字、行照旧。
-func (d *Diff) SetUnified(on bool) {
-	if d.unified != on {
-		d.unified = on
-		d.refold()
-	}
+// Layout 是 Diff 怎么排。
+type Layout uint8
+
+const (
+	LayoutSplit   Layout = iota // 并排
+	LayoutUnified               // 统一的一栏：每处改动先列删的、再列加的，左边两列行号
+	LayoutAuto                  // 两边都放得下 autoCols 个字才并排，不然统一；跟着宽度变
+)
+
+// autoCols 是 LayoutAuto 并排时每边至少放得下几个字：再少，一般的代码行就要横着滚才看得完。
+const autoCols = 50
+
+// SetLayout 换怎么排。换了以后顶上那行还在顶上，选中的字、行照旧。
+func (d *Diff) SetLayout(l Layout) {
+	d.layout = l
+	d.fitLayout()
 }
 
 // Unified 是现在是不是统一的一栏。
 func (d *diffLayer) Unified() bool { return d.unified }
+
+// Narrow 是现在这么宽放不下两栏（LayoutAuto 时就是统一）。还没摆过时不算。
+func (d *Diff) Narrow() bool {
+	if d.w <= 0 {
+		return false
+	}
+	cw := fontInfo(d.style.Font).w
+	textX := splitTextX(max(len(d.lines[0]), len(d.lines[1])), cw)
+	return (d.w-1-d.style.HunkBarW)/2-textX-rulerW < autoCols*cw
+}
+
+// fitLayout 按 layout 和现在的宽度定是不是统一的一栏：换了怎么排、摆成了别的宽度、换了字体以后叫。
+func (d *Diff) fitLayout() {
+	on := d.layout == LayoutUnified || d.layout == LayoutAuto && d.Narrow()
+	if d.plain || on == d.unified {
+		return
+	}
+	line, ok := d.vp.TopLine()
+	d.unified = on
+	d.refold()
+	if ok && d.ScrollY > 0 {
+		d.vp.ScrollToLineFrac(line)
+	}
+}
 
 // refold 按怎么折重排显示的行，每行占几个屏幕行也重算。
 func (d *Diff) refold() {
@@ -702,6 +737,10 @@ func (g geom) inGutter(x float32) bool {
 
 const rulerW = 14
 
+// numbersW 是 n 行的一列行号右边到哪（左边留 10）；splitTextX 是并排时每边正文从哪起：行号、+ −、空隙。
+func numbersW(n int, cw float32) float32   { return 10 + float32(len(strconv.Itoa(n)))*cw }
+func splitTextX(n int, cw float32) float32 { return numbersW(n, cw) + 8 + cw + 8 }
+
 func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	size := s.Font.Size
 	if size <= 0 {
@@ -710,17 +749,19 @@ func (d *Diff) geom(s *Style, w, h, scale float32) geom {
 	scale = max(scale, 1)
 	g := geom{w: w, h: h}
 	g.lh = float32(math.Round(float64(size*s.lineHeight()*scale))) / scale
-	digits := len(strconv.Itoa(max(len(d.lines[0]), len(d.lines[1]))))
+	n := max(len(d.lines[0]), len(d.lines[1]))
 	fi := fontInfo(s.Font)
 	cw := fi.w
 	g.cw = cw
-	g.numR = 10 + float32(digits)*cw
+	g.numR = numbersW(n, cw)
 	g.numR2 = g.numR
+	g.textX = splitTextX(n, cw)
 	if d.unified { // 两列行号：旧的、新的
-		g.numR2 = g.numR + 8 + float32(digits)*cw
+		more := numbersW(n, cw) - 2
+		g.numR2 += more
+		g.textX += more
 	}
 	g.markX = g.numR2 + 8
-	g.textX = g.markX + cw + 8
 	if d.bare { // 没有行号那一列：字前面留一点空
 		g.numR, g.numR2, g.markX, g.textX = 0, 0, 0, 8
 	} else if d.plain { // 一列行号，后面是折叠箭头那一格

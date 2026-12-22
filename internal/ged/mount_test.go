@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -38,6 +39,14 @@ func mounted(d *Diff, st func() Style, w, h float32) *tester {
 	return &tester{wui.NewTester(func() {
 		wui.Column().Style(style.Width(w), style.Height(h)).Children(func() { View(d, st) })
 	}, w, h), d}
+}
+
+// layoutOf 是统一（on）还是并排。
+func layoutOf(unified bool) Layout {
+	if unified {
+		return LayoutUnified
+	}
+	return LayoutSplit
 }
 
 // center 是 r 的中心。
@@ -285,7 +294,7 @@ func TestMountHunkBar(t *testing.T) {
 	}
 	for _, unified := range []bool{false, true} {
 		d := NewDiff()
-		d.SetUnified(unified)
+		d.SetLayout(layoutOf(unified))
 		d.Set(1, func() ([]string, []string) { return before, after }, nil)
 		th := DefaultTheme(wui.LightTheme())
 		clicked, made := []int(nil), 0
@@ -884,4 +893,76 @@ func TestMountMultiClickDrag(t *testing.T) {
 		t.Errorf("双击按着时文档变短了再拖：选的是 %+v，应是 0:1 到 1:2（文档只有 ab、cd 两行）", d.sel)
 	}
 	tt.ReleaseButton(charAt(t, d, 0, 1), 0)
+}
+
+// 没指定怎么排的 Diff 看宽度：两边都放得下 autoCols 个字才并排；变窄、变宽、字变大时换，顶上那行还在顶上；指定了的不管多宽都不换。
+func TestAutoLayout(t *testing.T) {
+	var before, after []string
+	for i := range 200 {
+		s := "line " + strconv.Itoa(i)
+		before = append(before, s)
+		if i%10 == 5 {
+			s += " changed"
+		}
+		after = append(after, s)
+	}
+	d := NewDiff()
+	d.Collapse().SetFull(true)
+	d.SetLayout(LayoutAuto)
+	d.Set(1, func() ([]string, []string) { return before, after }, nil)
+	th, w, size, placed := DefaultTheme(wui.LightTheme()), wui.NewSignal(float32(1200)), wui.NewSignal(float32(13)), 0
+	tt := &tester{wui.NewTester(func() {
+		wui.Column().Style(style.Dynamic(func() style.Attr { return style.Width(w.Get()) }), style.Height(300)).Children(func() {
+			View(d, func() Style {
+				return Style{Code: th, Font: wui.Font{Family: "monospace", Size: size.Get()}, Placed: func() { placed++ }}
+			})
+		})
+	}, 1300, 300), d}
+	tt.Frame()
+	if d.Unified() || d.Narrow() {
+		t.Fatal("1200 宽放得下两栏")
+	}
+	d.Viewport().ScrollToLine(100)
+	d.Refresh()
+	tt.Frame()
+	top := func() float64 {
+		t.Helper()
+		line, ok := d.Viewport().TopLine()
+		if !ok {
+			t.Fatal("还没画过")
+		}
+		return line
+	}
+	if got := top(); got != 100 {
+		t.Fatalf("顶上该是第 100 行，是 %v", got)
+	}
+	step := func(what string, unified bool) {
+		t.Helper()
+		placed = 0
+		tt.Frame()
+		tt.Frame()
+		if d.Unified() != unified {
+			t.Errorf("%s：一栏 = %v", what, d.Unified())
+		}
+		if got := top(); math.Abs(got-100) > 1 {
+			t.Errorf("%s：顶上跑到了第 %v 行", what, got)
+		}
+		if placed == 0 {
+			t.Errorf("%s：没告诉外面摆好了", what)
+		}
+	}
+	w.Set(700)
+	step("变窄", true)
+	w.Set(1200)
+	step("变宽", false)
+	size.Set(24)
+	step("字变大", true)
+	size.Set(13)
+	step("字变回来", false)
+	d.SetLayout(LayoutSplit)
+	w.Set(700)
+	step("指定并排", false)
+	if !d.Narrow() {
+		t.Error("指定了并排，也该说得出放不下")
+	}
 }

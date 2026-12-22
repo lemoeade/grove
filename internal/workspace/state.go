@@ -96,24 +96,52 @@ type Session struct {
 	Panels *Panels             `json:"panels,omitempty"` // 三栏和 diff、历史的看法；没有 = 用顶层的（最近一次的）
 }
 
+// DiffLayout 是 diff 怎么排：没选过时看放不放得下，选过的听选的。
+// 存成 "unified": true / false，没选过不写：一直就是这个键，以前没开过统一的也没写，读进来正好是没选过。
+type DiffLayout uint8
+
+const (
+	DiffAuto    DiffLayout = iota // 放得下两栏就并排，放不下就统一
+	DiffUnified                   // 统一
+	DiffSplit                     // 并排
+)
+
+func (l DiffLayout) MarshalJSON() ([]byte, error) { return json.Marshal(l == DiffUnified) }
+
+func (l *DiffLayout) UnmarshalJSON(b []byte) error {
+	var on *bool
+	if err := json.Unmarshal(b, &on); err != nil {
+		return err
+	}
+	switch {
+	case on == nil:
+		*l = DiffAuto
+	case *on:
+		*l = DiffUnified
+	default:
+		*l = DiffSplit
+	}
+	return nil
+}
+
 // Panels 是一个工作区的布局：三栏开关和大小、侧栏的页、diff 和右栏历史的看法。在内存里是窗口的（app.Window.Lay），
 // 存盘时记进会话、也照写进 State 顶层（嵌着，盘上平铺），顶层是最近一次的，给没记过的工作区和空工作区用。
 type Panels struct {
-	Sidebar           bool    `json:"sidebar"`
-	RightBar          bool    `json:"rightBar"`
-	BottomBar         bool    `json:"bottomBar"`
-	SidebarMode       string  `json:"sidebarMode,omitempty"`
-	SidebarW          float32 `json:"sidebarW,omitempty"`
-	RightW            float32 `json:"rightW,omitempty"`
-	BottomH           float32 `json:"bottomH,omitempty"`
-	TermW             float32 `json:"termW,omitempty"`
-	Unified           bool    `json:"unified,omitempty"`
-	FullDiff          bool    `json:"fullDiff,omitempty"`
-	DiffTrim          bool    `json:"diffTrim,omitempty"`
-	HistAll           bool    `json:"histAll,omitempty"`
-	HistBranches      bool    `json:"histBranches,omitempty"`
-	HistNoGraph       bool    `json:"histNoGraph,omitempty"`
-	OpenEditorsFolded bool    `json:"openEditorsFolded,omitempty"`
+	Sidebar           bool       `json:"sidebar"`
+	RightBar          bool       `json:"rightBar"`
+	BottomBar         bool       `json:"bottomBar"`
+	SidebarMode       string     `json:"sidebarMode,omitempty"`
+	SidebarW          float32    `json:"sidebarW,omitempty"`
+	RightW            float32    `json:"rightW,omitempty"`
+	BottomH           float32    `json:"bottomH,omitempty"`
+	TermW             float32    `json:"termW,omitempty"`
+	Diff              DiffLayout `json:"unified,omitempty"`
+	FullDiff          bool       `json:"fullDiff,omitempty"`
+	DiffTrim          bool       `json:"diffTrim,omitempty"`
+	HistAll           bool       `json:"histAll,omitempty"`
+	HistBranches      bool       `json:"histBranches,omitempty"`
+	HistNoGraph       bool       `json:"histNoGraph,omitempty"`
+	OpenEditorsFolded bool       `json:"openEditorsFolded,omitempty"`
 }
 
 // Layout 是编辑器组的拆分树：叶子是一组，记它的标签在 Session.Tabs 里的下标、当前是其中第几个、

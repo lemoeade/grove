@@ -279,7 +279,7 @@ func TestDiffTabsFollowStatus(t *testing.T) {
 		t.Fatal("⌥⌘F 没切到全文")
 	}
 	a.Exec("diff.unified")
-	if !a.W.Lay.Unified {
+	if a.W.Lay.Diff != workspace.DiffUnified {
 		t.Fatal("⌥⌘L 没切到统一")
 	}
 
@@ -475,7 +475,7 @@ func TestStateMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles || a.W.Lay.RightBar || a.W.Lay.BottomBar || !a.W.Lay.Unified || !a.W.Lay.FullDiff || a.W.Lay.SidebarW != 230 {
+	if !a.W.Lay.Sidebar || a.W.Lay.SidebarMode != workspace.ModeFiles || a.W.Lay.RightBar || a.W.Lay.BottomBar || a.W.Lay.Diff != workspace.DiffUnified || !a.W.Lay.FullDiff || a.W.Lay.SidebarW != 230 {
 		t.Fatalf("读进来 %+v", a.W.Lay)
 	}
 	// 旧文件里没有语言服务器的设置：全关、空闲时间是默认，也不会起任何语言服务器

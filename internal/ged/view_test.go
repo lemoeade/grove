@@ -417,7 +417,7 @@ func TestRowOfAndHunkNav(t *testing.T) {
 	for _, unified := range []bool{false, true} {
 		for _, full := range []bool{false, true} {
 			d := NewDiff()
-			d.SetUnified(unified)
+			d.SetLayout(layoutOf(unified))
 			d.Collapse().SetFull(full)
 			d.Set(1, func() ([]string, []string) { return old, cur }, nil)
 			d.lh, d.h = 20, 200

@@ -125,7 +125,7 @@ func TestStateOlderFormats(t *testing.T) {
 			if err != nil {
 				t.Fatalf("老格式读不进来：%v", err)
 			}
-			got := want{st.Sidebar, st.RightBar, st.BottomBar, st.SidebarMode, st.Added, st.Unified, st.SidebarW, st.RightW}
+			got := want{st.Sidebar, st.RightBar, st.BottomBar, st.SidebarMode, st.Added, st.Diff == DiffUnified, st.SidebarW, st.RightW}
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("读成 %+v，要 %+v", got, tc.want)
 			}
@@ -196,7 +196,7 @@ func TestStateRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(st.Added, []string{"/a"}) || !reflect.DeepEqual(st.Hidden, []string{"/b"}) || !st.Unified || !st.FullDiff || st.SidebarW != 300 {
+	if !reflect.DeepEqual(st.Added, []string{"/a"}) || !reflect.DeepEqual(st.Hidden, []string{"/b"}) || st.Diff != DiffUnified || !st.FullDiff || st.SidebarW != 300 {
 		t.Errorf("旧字段丢了: %+v", st)
 	}
 	st.RightW, st.BottomH = 360, 240
@@ -243,7 +243,7 @@ func TestStateSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Version != Version || st.RightBar || st.SidebarMode != ModeGit || st.SidebarW != 280 || !st.Unified ||
+	if st.Version != Version || st.RightBar || st.SidebarMode != ModeGit || st.SidebarW != 280 || st.Diff != DiffUnified ||
 		!reflect.DeepEqual(st.Added, []string{"/a"}) || !reflect.DeepEqual(st.Recent, []string{"/a/x.go"}) || st.Sessions != nil {
 		t.Fatalf("第 4 版读成了 %+v", st)
 	}
@@ -260,7 +260,7 @@ func TestStateSessions(t *testing.T) {
 			Added: []string{"/x"}, Hidden: []string{"/b"},
 			WtOpen: []string{"/a"},
 			Layout: &Layout{Row: true, Ratio: 0.5, A: &Layout{Tabs: []int{0}}, B: &Layout{Tabs: []int{1, 2}, Sel: 1, Focus: true}},
-			Panels: &Panels{Sidebar: true, BottomBar: true, SidebarMode: ModeGit, SidebarW: 300, TermW: 420, Unified: true, DiffTrim: true, HistAll: true, HistNoGraph: true, OpenEditorsFolded: true},
+			Panels: &Panels{Sidebar: true, BottomBar: true, SidebarMode: ModeGit, SidebarW: 300, TermW: 420, Diff: DiffUnified, DiffTrim: true, HistAll: true, HistNoGraph: true, OpenEditorsFolded: true},
 		},
 	}
 	st.Sessions["/w/one.code-workspace"].Tabs = append(st.Sessions["/w/one.code-workspace"].Tabs,
@@ -1011,4 +1011,28 @@ func FuzzLoadState(f *testing.F) {
 			t.Fatalf("LoadState 成功但 encode 失败：%v", err)
 		}
 	})
+}
+
+// diff 怎么排：没选过不写，选过的写成 true / false，读回来一样；认不得的当没选过。
+func TestDiffLayoutJSON(t *testing.T) {
+	for _, tc := range []struct {
+		lay  DiffLayout
+		want string
+	}{{DiffAuto, ``}, {DiffUnified, `"unified":true`}, {DiffSplit, `"unified":false`}} {
+		b, err := json.Marshal(Panels{Diff: tc.lay})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(b); tc.want != "" && !strings.Contains(got, tc.want) || tc.want == "" && strings.Contains(got, "unified") {
+			t.Errorf("%d 写成了 %s", tc.lay, got)
+		}
+		var p Panels
+		if err := json.Unmarshal(b, &p); err != nil || p.Diff != tc.lay {
+			t.Errorf("%d 读回来是 %d：%v", tc.lay, p.Diff, err)
+		}
+	}
+	p := Panels{Diff: DiffSplit}
+	if err := json.Unmarshal([]byte(`{"unified":null}`), &p); err != nil || p.Diff != DiffAuto {
+		t.Errorf("null 该是没选过：%d %v", p.Diff, err)
+	}
 }

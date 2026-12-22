@@ -85,16 +85,3 @@ func linesButtons(actOps app.OpsMod, d *docs.Doc, o hunkOps) {
 		iconAction(iconUndo, discardLabel(d, i18n.T("丢弃选中的行")), tip, nil, style.Color{}, func() { discardLines(actOps, d) })
 	}
 }
-
-// oneSided 是 diff 的一边是空的：新文件（旧的一边空）或删掉的文件（新的一边空）。两边都空不算；能改的只看旧的一边，
-// 不然打头一个字、全删光时布局跳来跳去。
-func oneSided(st *docs.DiffModel) bool {
-	if st == nil {
-		return false
-	}
-	empty := func(b *text.Buffer) bool { return b == nil || b.Len() == 0 }
-	if st.Editable {
-		return empty(st.Old)
-	}
-	return empty(st.Old) != empty(st.New)
-}

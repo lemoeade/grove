@@ -18,13 +18,13 @@ type DiffView interface {
 	GoToHunk(i int)
 	GoToLine(line int) // 把新的一边第 line 行（从 0 起）滚进视图、放上光标
 	LineCount() int    // 新的一边有几行
+	Unified() bool     // 现在排成统一的一栏
+	Narrow() bool      // 现在这么宽放不下两栏
 }
 
 // DiffModel 是一个 Diff 标签的模型。
 type DiffModel struct {
 	Old, New *text.Buffer
-	// Unified 是排成统一的一栏（ui 按设置定：设置里的统一，或者一边是空的）。
-	Unified bool
 	// Trim 是忽略行首行尾空白（ui 每帧按设置填，和 ged 的一样）；没画过时是 false。
 	Trim bool
 	// Editable 是新的一边能改：New 就是那个文件的缓冲区（app.BindDiffEdit 每帧接上）。
@@ -48,11 +48,11 @@ type diffKey struct {
 	trim           bool
 }
 
-// newDiffModel 是比 old、nw 的模型；prev 是这个标签上一份的（重读），统一、空白、画它的部件留着。
+// newDiffModel 是比 old、nw 的模型；prev 是这个标签上一份的（重读），空白、画它的部件留着。
 func newDiffModel(old, nw *text.Buffer, prev *DiffModel) *DiffModel {
 	m := &DiffModel{Old: old, New: nw, cur: -1}
 	if prev != nil {
-		m.Unified, m.Trim, m.View = prev.Unified, prev.Trim, prev.View
+		m.Trim, m.View = prev.Trim, prev.View
 	}
 	return m
 }
@@ -60,9 +60,20 @@ func newDiffModel(old, nw *text.Buffer, prev *DiffModel) *DiffModel {
 // Attach 是 ui 每帧画之前：画它的部件、忽不忽略行首行尾空白（和部件的设置一样）。
 func (m *DiffModel) Attach(v DiffView, trim bool) { m.View, m.Trim = v, trim }
 
-// Present 是 ui 每帧定这一帧怎么画：unified 排成统一的一栏，actions 每块上放暂存 / 取消暂存 / 丢弃、能点行号选行。
-func (m *DiffModel) Present(unified, actions bool) {
-	m.Unified, m.HunkActions, m.LineSelection = unified, actions, actions
+// Present 是 ui 每帧定这一帧怎么画：actions 每块上放暂存 / 取消暂存 / 丢弃、能点行号选行。
+func (m *DiffModel) Present(actions bool) { m.HunkActions, m.LineSelection = actions, actions }
+
+// OneSided 是一边是空的：新文件（旧的一边空）或删掉的文件（新的一边空），总是排成一栏，换不了。两边都空不算；
+// 能改的只看旧的一边，不然打头一个字、全删光时布局跳来跳去。
+func (m *DiffModel) OneSided() bool {
+	if m == nil {
+		return false
+	}
+	empty := func(b *text.Buffer) bool { return b == nil || b.Len() == 0 }
+	if m.Editable {
+		return empty(m.Old)
+	}
+	return empty(m.Old) != empty(m.New)
 }
 
 // Hunks 是一处处改动（行号从 0 起，和 textenc.SplitLines 分的一样：以换行结尾的文件后面还有一行空的）。

@@ -362,6 +362,45 @@ func TestGedLines(t *testing.T) {
 	}
 }
 
+// 没选过怎么排时看宽度：放得下并排，窗口窄了自己换成一栏、标签条上的按钮跟着；这时点一下是要并排，记住、变窄也不换；
+// 再点回来正好是这么宽自己会排成的，又回到看宽度。
+func TestGedAutoLayout(t *testing.T) {
+	old, new := gedFiles()
+	k := openGed(t, "demo.go", old, new, false, uitest.SetDiffAuto)
+	a, tt, g := k.a, k.tt, k.g
+	at := func(w float32, unified bool, label string) {
+		t.Helper()
+		tt.Resize(w, 880)
+		tt.Frame()
+		tt.Frame()
+		if g.Unified() != unified {
+			t.Errorf("%v 宽：一栏 = %v", w, g.Unified())
+		}
+		if tip := app.Tip(i18n.T(label), "diff.unified"); !hasLabel(tt, tip) {
+			t.Errorf("%v 宽：标签条上没有 %q", w, tip)
+		}
+		if uitest.Checked(a, "diff.unified") != unified {
+			t.Errorf("%v 宽：菜单里的统一 diff 打勾 = %v", w, !unified)
+		}
+	}
+	const wide, narrow = 1800, 1200 // 侧栏、右栏都开着
+	at(wide, false, "并排，点了换成统一")
+	at(narrow, true, "放不下两栏，先排成统一；点了换成并排")
+	at(wide, false, "并排，点了换成统一")
+	tt.Resize(narrow, 880)
+	tt.Frame()
+	a.Exec("diff.unified")
+	at(narrow, false, "并排，点了换成统一")
+	at(wide, false, "并排，点了换成统一")
+	at(narrow, false, "并排，点了换成统一")
+	a.Exec("diff.unified")
+	at(narrow, true, "放不下两栏，先排成统一；点了换成并排")
+	at(wide, false, "并排，点了换成统一")
+	a.Exec("diff.unified")
+	at(wide, true, "统一，点了换成并排")
+	at(narrow, true, "统一，点了换成并排")
+}
+
 // 设置里选了统一时 ged 画成一栏：每处改动先删后加、没有 Changed 行；上 / 下一处照走；点删掉的那行的行号选的是旧的一边，
 // 暂存选中的行只暂存删掉那一行（临时仓库）；切回并排还是并排。
 func TestGedUnified(t *testing.T) {

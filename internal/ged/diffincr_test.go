@@ -31,7 +31,7 @@ func TestDiffEditsMatchFreshDiff(t *testing.T) {
 		unified, full, trim := seed&1 > 0, seed&2 > 0, seed&4 > 0
 		oldBuf, buf := text.NewBuffer(strings.Join(old, "\n")), text.NewBuffer(strings.Join(now, "\n"))
 		setup := func(d *Diff) {
-			d.SetUnified(unified)
+			d.SetLayout(layoutOf(unified))
 			d.Collapse().SetFull(full)
 			d.SetIgnoreTrim(trim)
 		}

@@ -210,13 +210,26 @@ func FullDiff(a *app.App) bool { return a.W.Lay.FullDiff }
 func SetFullDiff(a *app.App, on bool) { a.W.Lay.FullDiff = on }
 
 // Unified 是 diff 用统一视图（Unified）而不是左右对照。
-func Unified(a *app.App) bool { return a.W.Lay.Unified }
+func Unified(a *app.App) bool { return a.Ed().DiffUnified(a.Ed().CurrentDoc()) }
 
-// SetUnified 切 diff 统一视图 / 左右对照。
-func SetUnified(a *app.App, on bool) { a.W.Lay.Unified = on }
+// Checked 是菜单里命令 id 前面打没打勾。
+func Checked(a *app.App, id string) bool { return app.Find(id).Checked(a) }
+
+// SetUnified 选 diff 排成统一的 / 并排的（不再看宽度）。
+func SetUnified(a *app.App, on bool) {
+	a.W.Lay.Diff = workspace.DiffSplit
+	if on {
+		a.W.Lay.Diff = workspace.DiffUnified
+	}
+}
+
+// SetDiffAuto 让 diff 看放不放得下两栏自己排。
+func SetDiffAuto(a *app.App) { a.W.Lay.Diff = workspace.DiffAuto }
 
 // DiffUnified 是 Diff 标签 d 这一帧排成统一的一栏。
-func DiffUnified(d *docs.Doc) bool { return d != nil && d.DiffModel != nil && d.DiffModel.Unified }
+func DiffUnified(d *docs.Doc) bool {
+	return d != nil && d.DiffModel != nil && d.DiffModel.View != nil && d.DiffModel.View.Unified()
+}
 
 // DiffEditable 是 Diff 标签 d 在就地编辑（新的一边接着文件标签的缓冲区）。
 func DiffEditable(d *docs.Doc) bool { return d != nil && d.DiffModel != nil && d.DiffModel.Editable }

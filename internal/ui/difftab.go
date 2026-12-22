@@ -11,6 +11,7 @@ import (
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/workspace"
 )
 
 // Diff 标签、替换预览、比较的内容：提示条、diff 本身、底下一行（统计、比较的两侧），和标签条右端它们的控件。
@@ -135,7 +136,7 @@ func diffFooter(repoOf func(d *docs.Doc) *app.Repo, d *docs.Doc) {
 // diffTools 是 Diff 标签在标签条右端的控件：上一处 / 下一处改动（到头灰掉），
 // 竖线，只看改动附近（开着 = 不是全文），并排 / 统一（图标画现在的样子，点了换），后面有"在编辑器打开"时再一道竖线。
 func (m *area) diffTools(d *docs.Doc, in func(func()) func(), pencil bool) {
-	type layout struct{ unified, oneSided bool }
+	type layout struct{ oneSided, unified, auto bool }
 	lay, border := m.win.Layout(), theme().Border
 	sep := func() {
 		wui.Box().Style(style.Width(1), style.Height(14), style.Background(border), style.NoShrink(true), style.Margin(0, 3))
@@ -145,10 +146,14 @@ func (m *area) diffTools(d *docs.Doc, in func(func()) func(), pencil bool) {
 	toolButton(iconChevron, app.Tip(i18n.T("下一处改动"), "diff.nextHunk"), stuck(1), in(func() { m.ops.GoToHunk(d, 1) }))
 	sep()
 	toggleButton(iconFold, app.Tip(i18n.T("只看改动附近"), "diff.full"), func() bool { return !lay.FullDiff }, in(m.ed.ToggleScope))
-	remake(func() layout { return layout{lay.Unified, oneSided(d.DiffModel)} }, func(l layout) {
+	remake(func() layout {
+		return layout{d.DiffModel.OneSided(), m.ed.DiffUnified(d), lay.Diff == workspace.DiffAuto}
+	}, func(l layout) {
 		switch {
 		case l.oneSided: // 新文件 / 删掉的文件总是一栏，换不了
 			toolButton(iconRows, i18n.T("只有一边有内容，只显示一栏"), func() bool { return true }, func() {})
+		case l.unified && l.auto:
+			iconButton(iconRows, app.Tip(i18n.T("放不下两栏，先排成统一；点了换成并排"), "diff.unified"), in(m.ed.ToggleLayout))
 		case l.unified:
 			iconButton(iconRows, app.Tip(i18n.T("统一，点了换成并排"), "diff.unified"), in(m.ed.ToggleLayout))
 		default:

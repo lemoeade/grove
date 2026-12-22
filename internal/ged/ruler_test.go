@@ -83,7 +83,7 @@ func TestRulerRunsMatchScan(t *testing.T) {
 
 	for _, unified := range []bool{false, true} {
 		d := NewDiff()
-		d.SetUnified(unified)
+		d.SetLayout(layoutOf(unified))
 		d.Set(1, func() ([]string, []string) { return old, cur }, nil)
 		scale := float32(400) / float32(d.nrows())
 		got := rulerRuns(d, 0, scale, max(2, scale))
