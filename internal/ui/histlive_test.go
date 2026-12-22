@@ -37,8 +37,8 @@ func TestHistRefreshSteady(t *testing.T) {
 		t.Fatalf("没滚到中间：%q", tt.Texts())
 	}
 	tt.Move(hover.X+40, hover.Y+hover.H/2)
-	short := uitest.Commits(h)[60-1-28].Short
-	mustText(t, tt, short) // 悬停时行尾是短哈希
+	when := rowWhen(uitest.Commits(h)[60-1-28].Date, time.Now())
+	mustText(t, tt, when) // 悬停的那一行写着时间
 	before := map[string]wui.Rect{}
 	for _, s := range []string{"提交 32", "提交 30", "提交 28", "a.txt"} {
 		before[s], _ = tt.Find(s)
@@ -63,7 +63,7 @@ func TestHistRefreshSteady(t *testing.T) {
 			t.Errorf("刷新后 %q 从 %v 到 %v", s, was, now)
 		}
 	}
-	mustText(t, tt, short)
+	mustText(t, tt, when)
 	if rows := app.HistRows(r); uitest.Commits(h)[uitest.HistRowCommit(rows[uitest.HistSel(h)])].Subject != "提交 30" {
 		t.Errorf("刷新后选中的是第 %d 行", uitest.HistSel(h))
 	}

@@ -84,15 +84,13 @@ func groupLabel(d, now time.Time) string {
 // weekdays 是"周日"…"周六"（time.Weekday 的顺序）。
 var weekdays = [...]string{"周日", "周一", "周二", "周三", "周四", "周五", "周六"}
 
-// rowWhen 是提交行行尾的时间，配着段头（groupLabel）看：今天、昨天"15:04"，本周、上周"周四 15:04"
-// （tight 时只写"周四"，段头已经说了是哪一周），再早的"10-25"（悬停有完整的日期时间）。now 是今天里的随便一刻。
-func rowWhen(d time.Time, tight bool, now time.Time) string {
+// rowWhen 是指针移到提交行上时写的时间，配着段头（groupLabel）看：今天、昨天"15:04"，本周、上周"周四 15:04"，再早的"10-25"
+// （悬停有完整的日期时间）。now 是今天里的随便一刻。
+func rowWhen(d time.Time, now time.Time) string {
 	d = d.Local()
 	switch b, _ := app.Bucket(d, now); {
 	case b <= 1:
 		return d.Format("15:04")
-	case b <= 3 && tight:
-		return i18n.T(weekdays[d.Weekday()])
 	case b <= 3:
 		return i18n.T(weekdays[d.Weekday()]) + " " + d.Format("15:04")
 	}

@@ -8,8 +8,8 @@ import (
 	"github.com/lemoeade/grove/internal/i18n"
 )
 
-// 历史的段头和行尾时间（甲）：段头今天 / 昨天 / 本周 / 上周 / 本月 / "10 月" / 跨年的"2025 年 12 月"；
-// 行尾今天昨天"15:04"，本周上周"周四 15:04"（窄栏只写"周四"），再早"10-22"。
+// 历史的段头和行里的时间：段头今天 / 昨天 / 本周 / 上周 / 本月 / "10 月" / 跨年的"2025 年 12 月"；
+// 行里今天昨天"15:04"，本周上周"周四 15:04"，再早"10-22"。
 func TestHistWhen(t *testing.T) {
 	at := func(y, m, d, h int) time.Time { return time.Date(y, time.Month(m), d, h, 0, 0, 0, time.Local) }
 	now := at(2026, 11, 20, 15) // 周五
@@ -29,23 +29,19 @@ func TestHistWhen(t *testing.T) {
 			t.Errorf("groupLabel(%v) = %q，要 %q", c.d, got, c.want)
 		}
 	}
-	n := time.Now()
-	if got, want := rowWhen(n, false, time.Now()), n.Format("15:04"); got != want {
-		t.Errorf("今天的行尾 %q，要 %q", got, want)
-	}
-	w := n.AddDate(0, 0, -7) // 上周同一天
-	if got, want := rowWhen(w, false, time.Now()), i18n.T(weekdays[w.Weekday()])+" "+w.Format("15:04"); got != want {
-		t.Errorf("上周的行尾 %q，要 %q", got, want)
-	}
-	if got, want := rowWhen(w, true, time.Now()), i18n.T(weekdays[w.Weekday()]); got != want {
-		t.Errorf("窄栏上周的行尾 %q，要 %q（段头说了是上周，只写星期几）", got, want)
-	}
-	if got, want := rowWhen(n, true, time.Now()), n.Format("15:04"); got != want {
-		t.Errorf("窄栏今天的行尾 %q，要 %q", got, want)
-	}
-	o := n.AddDate(0, -3, 0)
-	if got, want := rowWhen(o, false, time.Now()), o.Format("01-02"); got != want {
-		t.Errorf("三个月前的行尾 %q，要 %q", got, want)
+	for _, c := range []struct {
+		d    time.Time
+		want string
+	}{
+		{at(2026, 11, 20, 9), "09:00"},
+		{at(2026, 11, 19, 9), "09:00"},
+		{at(2026, 11, 17, 9), i18n.T(weekdays[at(2026, 11, 17, 9).Weekday()]) + " 09:00"},
+		{at(2026, 11, 12, 9), i18n.T(weekdays[at(2026, 11, 12, 9).Weekday()]) + " 09:00"},
+		{at(2026, 10, 3, 9), "10-03"},
+	} {
+		if got := rowWhen(c.d, now); got != c.want {
+			t.Errorf("rowWhen(%v) = %q，要 %q", c.d, got, c.want)
+		}
 	}
 }
 

@@ -6,13 +6,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
+	wui "github.com/egoist/mygo/ui"
+
 	"github.com/lemoeade/grove/internal/app"
 
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 窄右栏（300）：上周的行尾只写星期几；别的分支的胶囊只写名字最后一段；仓库名写不全时头部不写分支名
+// 窄右栏（300）：别的分支的胶囊只写名字最后一段；仓库名写不全时头部不写分支名
 // （宽了才写）；展开的提交里两个同名文件的目录省掉中间、留下能分开它们的最后一级。
 // 展开第二个不收第一个；收起再展开读过的提交时文件马上就在。HIST_NARROW_PNG=<目录> 时存一张截图看。
 func TestHistNarrow(t *testing.T) {
@@ -62,14 +65,6 @@ func TestHistNarrow(t *testing.T) {
 	if tt.HasText("codex/achievement-badges") || !tt.HasText("achievement-badges") {
 		t.Errorf("窄右栏的分支胶囊该只写最后一段；texts=%q", tt.Texts())
 	}
-	ci := 1
-	if uitest.Commits(app.HistOf(r))[ci].Subject != "docs: 同步成就徽章的说明和截图" {
-		t.Fatalf("第二个提交是 %q", uitest.Commits(app.HistOf(r))[ci].Subject)
-	}
-	if when := rowWhen(uitest.Commits(app.HistOf(r))[ci].Date, true, time.Now()); !tt.HasText(when) || when != rowWhen(lastWeek, true, time.Now()) {
-		t.Errorf("上周的行尾该是 %q；texts=%q", rowWhen(lastWeek, true, time.Now()), tt.Texts())
-	}
-
 	mustClickRow(t, tt, "docs: 1115")
 	wait("展开", func() bool {
 		return uitest.ExpandedCommit(app.HistOf(r)) != "" && uitest.FilesFor(app.HistOf(r)) == uitest.ExpandedCommit(app.HistOf(r)) && !uitest.FilesLoading(app.HistOf(r))
@@ -103,57 +98,75 @@ func TestHistNarrow(t *testing.T) {
 }
 
 // 默认宽的右栏里，一个提交上有两个分支：写不下两个名字时只画第一个，另一个算进 +1；不能是两个只有图标的空胶囊。
-// 栏再窄，画出来的那个胶囊里也看得见名字，行尾的时间不挤到外面去；没推送的（多一个箭头）、所有仓库那一页也是。
+// 栏再窄，画出来的那个胶囊里也看得见名字；没推送的（多一个箭头）、所有仓库那一页也是。
+// 标题至少占右栏的一半。时间只在指针移上来时写：不出右边，胶囊不跟着动。
 func TestHistChipsKeepNames(t *testing.T) {
 	repo := testutil.NewRepo(t, "api-server")
 	repo.Git("remote", "add", "origin", "https://example.invalid/x.git") // 有远程，提交算没推送的
 	repo.Write("a.txt", "0\n")
 	repo.Commit("Document api-server deployment")
 	repo.Git("branch", "feature/session-expiry-handling")
-	a, tt, _, _ := histUI(t, repo, 1)
+	a, tt, _, r := histUI(t, repo, 1)
 	tt.SetSize(1440, 600)
-	now := rowWhen(time.Now(), true, time.Now())
-	for i, w := range []float32{histNarrow, 320, histRoomy, 460, 700, histNarrow, 320, histRoomy, 460, 700} {
-		if i == 5 {
-			a.Hist().SetHistAll(true)
-		}
-		uitest.Layout(a).RightW = w
-		for range 3 {
-			tt.Frame()
-		}
-		chips := map[string]float64{} // 右栏里提交那一行上的名字 → 画了多宽
-		var more, when bool
+	const subject = "Document api-server deployment"
+	when := rowWhen(uitest.Commits(app.HistOf(r))[0].Date, time.Now())
+	row := func(w float32) map[string]wui.Rect { // 右栏里提交那一行上写的 → 画在哪
+		out := map[string]wui.Rect{}
 		for _, n := range accessTree(t, tt) {
 			if n.X < float64(1440-w) || n.Y < 40+histHeadH {
 				continue
 			}
 			switch n.Label {
-			case "main", "session-expiry-handling", "feature/session-expiry-handling":
-				chips[n.Label] = n.W
-			case "+1":
-				more = true
-			default:
-				if len(n.Label) == len(now) && n.Label[2] == ':' { // 几点几分
-					when = true
-					if right := n.X + n.W; right > 1440-histListPad-8+1 {
-						t.Errorf("右栏 %v：时间画到了 %.0f，出了右边", w, right)
-					}
-				}
+			case subject, when, "+1", "main", "session-expiry-handling", "feature/session-expiry-handling":
+				out[n.Label] = wui.Rect{X: float32(n.X), Y: float32(n.Y), W: float32(n.W), H: float32(n.H)}
 			}
 		}
-		if len(chips) == 0 {
+		return out
+	}
+	for i, w := range []float32{histNarrow, 320, histRoomy, 460, 700, histNarrow, 320, histRoomy, 460, 700} {
+		if i == 5 {
+			a.Hist().SetHistAll(true)
+		}
+		uitest.Layout(a).RightW = w
+		tt.Move(0, 0)
+		for range 3 {
+			tt.Frame()
+		}
+		at := row(w)
+		n := 0
+		for name, r := range at {
+			if name == subject || name == when || name == "+1" {
+				continue
+			}
+			n++
+			if want := min(histChipName, chipText(name)); r.W < want-1 {
+				t.Errorf("右栏 %v：%s 的名字只画了 %.0f 宽，至少要 %.0f", w, name, r.W, want)
+			}
+		}
+		if n == 0 {
 			t.Fatalf("右栏 %v：没找到分支胶囊；texts=%q", w, tt.Texts())
 		}
-		for name, got := range chips {
-			if want := min(histChipName, float64(chipText(name))); got < want-1 {
-				t.Errorf("右栏 %v：%s 的名字只画了 %.0f 宽，至少要 %.0f", w, name, got, want)
+		if _, more := at["+1"]; (n == 1) != more {
+			t.Errorf("右栏 %v：画了 %d 个胶囊，+1 %v", w, n, more)
+		}
+		title := at[subject]
+		if want := min(w*histSubjectMin, wui.ShapeText(subject, style.FontSize(bodyFont), 0).Width); title.W < want-1 {
+			t.Errorf("右栏 %v：标题只有 %.0f 宽，至少要 %.0f", w, title.W, want)
+		}
+		if _, ok := at[when]; ok {
+			t.Errorf("右栏 %v：指针不在行上也写着时间", w)
+		}
+
+		tt.Move(title.X+10, title.Y+title.H/2)
+		tt.Frame()
+		over := row(w)
+		if tm, ok := over[when]; !ok || tm.X+tm.W > 1440-histListPad-8+1 {
+			t.Errorf("右栏 %v：指针移上来，时间画在 %v（%v）", w, tm, ok)
+		}
+		for name, was := range at {
+			if now := over[name]; name != subject && now != was {
+				t.Errorf("右栏 %v：指针移上来，%s 从 %v 挪到 %v", w, name, was, now)
 			}
-		}
-		if (len(chips) == 1) != more {
-			t.Errorf("右栏 %v：画了 %d 个胶囊，+1 %v", w, len(chips), more)
-		}
-		if !when {
-			t.Errorf("右栏 %v：没找到时间", w)
 		}
 	}
 }

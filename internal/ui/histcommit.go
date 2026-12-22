@@ -22,7 +22,7 @@ const (
 	histChipMax   = 110                    // 分支 / 标签胶囊里名字的最大宽
 	histChipTight = 64                     // 窄栏时的
 	histChipName  = 40                     // 胶囊里的名字至少露出这么宽（短的露全）：再窄就只剩一个图标，看不出是哪个分支
-	histTimeMin   = 48                     // 行尾时间那一栏
+	lineGap       = 6                      // 收起的那一行里各样之间的缝
 	histListPad   = 6                      // 列表左右各留多宽，行在里面
 	histMetaRefs  = 150                    // 卡片上作者那一行右边，分支和标签最多占这么宽
 	filesWait     = 300 * time.Millisecond // 展开的提交的文件读了这么久还没读完，才写"读取文件…"
@@ -76,44 +76,38 @@ func commitTitle(subject string, left func() float32) {
 	})
 }
 
-// tight 是右栏窄（histRoomy 以下）：行尾时间只写星期几，分支胶囊收紧。
+// tight 是右栏窄（histRoomy 以下）：分支胶囊收紧。
 func (p *histPage) tight() bool { return p.width.Get() < histRoomy }
 
-// commitLine 是收起的提交那一行：标题（合并提交次要色），右边依次是分支 / 标签、没推送的箭头、
-// （所有仓库时仓库名）、时间（悬停时换成短哈希）。agent 写在展开的卡片里。
+// commitLine 是收起的提交那一行：标题（合并提交次要色），右边依次是分支 / 标签、没推送的箭头、（所有仓库时仓库名）。
+// 时间只在指针移上来时写，挨着标题：日期段头已经说了是哪天，平时这点宽留给标题；写出来时只有标题让，右边的不动。
+// agent、短哈希写在展开的卡片里。
 // 标题至少占右栏宽的 histSubjectMin：放不下时先截分支胶囊的名字，不让一个长分支名把标题挤成"docs: 同步…"；
 // 名字截到 histChipName 还放不下就少画一个胶囊（refMarks.fit），最后才轮到标题让。
 func (p *histPage) commitLine(k histKey, cm git.Commit, left func() float32, hover *wui.Signal[bool], on func() bool) {
-	free := func() float32 { return p.width.Get() - p.titleX() - p.lineTail(k, cm) } // 标题和胶囊分的
+	free := func() float32 { return p.width.Get() - p.titleX() - p.lineTail(k) } // 标题和胶囊分的
 	marks := p.commitMarks(k, p.tight, func() float32 {
 		title := wui.ShapeText(cm.Subject, style.FontSize(bodyFont), 0).Width // 短标题用不着留那么宽
 		return free() - min(title, p.width.Get()*histSubjectMin)
 	})
-	wui.Row().Style(style.PaddingRight(8), style.PaddingLeft(left), style.Gap(6), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-		s := wui.Text(cm.Subject).Style(style.FontSize(bodyFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(func() float32 {
+	wui.Row().Style(style.PaddingRight(8), style.PaddingLeft(left), style.Gap(lineGap), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+		wui.Row().Style(style.Gap(lineGap), style.Align(style.Center), style.Grow(1), style.MinWidth(func() float32 {
 			return max(0, min(p.width.Get()*histSubjectMin, free()-marks.Get().minW))
-		}))
-		if len(cm.Parents) > 1 {
-			s.Style(mutedText(on))
-		}
+		})).Children(func() {
+			s := wui.Text(cm.Subject).Style(style.FontSize(bodyFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
+			if len(cm.Parents) > 1 {
+				s.Style(mutedText(on))
+			}
+			wui.Show(hover.Get, func() {
+				wui.Text(func() string { return rowWhen(cm.Date, p.day.Get()) }).Style(mutedText(on), style.FontSize(noteFont), style.SingleLine(true), style.NoShrink(true)).
+					Tooltip(cm.Date.Local().Format("2006-01-02 15:04"))
+			})
+		})
 		commitRefs(marks, on)
 		p.unpushedMark(k, on)
 		if p.all {
 			repoLabel(k.repo, on)
 		}
-		wui.Row().Style(style.MinWidth(histTimeMin), style.Justify(style.End), style.NoShrink(true)).Children(func() {
-			wui.Text(func() string {
-				if hover.Get() {
-					return cm.Short
-				}
-				return rowWhen(cm.Date, p.tight(), p.day.Get())
-			}).Style(mutedText(on), style.SingleLine(true), style.Dynamic(func() style.Attr {
-				if hover.Get() {
-					return style.Of(style.Font(mono()), style.FontSize(capFont))
-				}
-				return style.FontSize(noteFont)
-			})).Tooltip(cm.Date.Local().Format("2006-01-02 15:04"))
-		})
 	})
 }
 
@@ -126,16 +120,14 @@ func (p *histPage) titleX() float32 {
 	return g.w + g.left
 }
 
-// lineTail 是收起的提交那一行里标题和胶囊以外的占多宽：列表两边和行右边的留白、时间、它们前面的缝，没推送的箭头，仓库名。
-func (p *histPage) lineTail(k histKey, cm git.Commit) float32 {
-	const gap = 6
-	when := wui.ShapeText(rowWhen(cm.Date, p.tight(), p.day.Get()), style.FontSize(noteFont), 0).Width
-	w := 2*histListPad + 8 + 2*gap + max(histTimeMin, when)
+// lineTail 是收起的提交那一行里标题和胶囊以外的占多宽：列表两边和行右边的留白、胶囊前面的缝，没推送的箭头，仓库名。
+func (p *histPage) lineTail(k histKey) float32 {
+	w := float32(2*histListPad + 8 + lineGap)
 	if p.hist.Unpushed(k.repo, k.hash) {
-		w += iconInline + gap
+		w += iconInline + lineGap
 	}
 	if p.all {
-		w += min(repoLabelMax, wui.ShapeText(k.repo.Name, style.FontSize(noteFont), 0).Width) + gap
+		w += min(repoLabelMax, wui.ShapeText(k.repo.Name, style.FontSize(noteFont), 0).Width) + lineGap
 	}
 	return w
 }
