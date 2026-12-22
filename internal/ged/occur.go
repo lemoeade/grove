@@ -8,14 +8,16 @@ import (
 )
 
 // 涂别处一样的字（VS Code 的 selection highlight / occurrencesHighlight）：选中了一行之内的字时涂各行里和它一样的
-// 别处（分大小写）；单栏编辑器里没选字、光标在一个词上停稳了时涂这个词的别处（整词）。
+// 别处（分大小写；选中的正好是一个词时只算整词，选 i 不涂 if 里的 i）；单栏编辑器里没选字、光标在一个词上停稳了时涂这个词的
+// 别处（整词）。查找条开着找着字、正在填代码片段时不涂：底色只留给找到的那几处。
 
 // occurs 是这一帧要涂的字和光标下的词停了多久。
 type occurs struct {
-	d    *Diff
-	text string  // 这一帧选中的字（或停稳了的光标下的词，见 pick）
-	word bool    // text 是光标下的词（整词才算，见 tick），不是选中的字
-	rest occRest // 光标停在哪个词上、停了多久（tick）
+	d     *Diff
+	text  string  // 这一帧选中的字（或停稳了的光标下的词，见 pick）
+	word  bool    // text 是光标下的词（见 tick），不是选中的字
+	whole bool    // 只算整词：光标下的词，选中的正好是一个词
+	rest  occRest // 光标停在哪个词上、停了多久（tick）
 }
 
 // occurMax 是选中的字多长以内才涂别处一样的（再长就不像是在看“这个词还在哪用了”）。
@@ -90,13 +92,16 @@ func identAt(src string, off int) (a, b int) {
 func identRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // pick 是要涂别处一样的字：选中了一行之内的、不全是空白的字（VS Code 的 selection highlight，分大小写）；
-// 没选字时是停稳了的光标下的词（tick，word 为真）。
+// 没选字时是停稳了的光标下的词（tick，word 为真）。whole 是只算整词。
 func (oc *occurs) pick() string {
 	d := oc.d
-	oc.word = false
+	oc.word, oc.whole = false, false
+	if d.style.NoOccur || d.Find.Open && d.Find.Text != "" {
+		return ""
+	}
 	if d.sel.empty() {
 		if o := oc.rest; o.on && o.word != "" {
-			oc.word = true
+			oc.word, oc.whole = true, true
 			return o.word
 		}
 		return ""
@@ -108,6 +113,11 @@ func (oc *occurs) pick() string {
 	t := d.Selected()
 	if strings.TrimSpace(t) == "" {
 		return ""
+	}
+	if side := d.lines[d.sel.side]; a.line < len(side) {
+		src := clean(side[a.line])
+		from, to := identAt(src, a.off)
+		oc.whole = from == a.off && to == b.off && to > from
 	}
 	return t
 }
@@ -131,7 +141,7 @@ func (oc *occurs) in(side, line int) (out []int) {
 		}
 		o := at + k
 		at = o + len(oc.text)
-		if oc.word && !wholeWord(src, o, at) {
+		if oc.whole && !wholeWord(src, o, at) {
 			continue
 		}
 		if side != d.sel.side || line != a.line || o != own {

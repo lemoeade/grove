@@ -103,6 +103,8 @@ type Style struct {
 	Definition func(line, off int)
 	// NoWordOccur 是不涂光标下那个词的别处（搜索编辑器：底色是搜到的那几处；十六进制没有词）。选中的字的别处照涂。
 	NoWordOccur bool
+	// NoOccur 是选中的字的别处也不涂（正在填代码片段：选中的是要换掉的占位的字，不是在找它）。
+	NoOccur bool
 	// Changes 是行号右边那道改动的竖条（VS Code 的 dirty diff：加的绿、改的蓝，删的在下一行顶上画个红三角），
 	// 按 Start 排好；颜色是 Code.Added / Modified / Deleted。
 	Changes []Change
@@ -122,6 +124,8 @@ type Style struct {
 	// Brackets 是括号按层上色（VS Code 的 bracket pair colorization）用的几种颜色，一层一种、轮着用；
 	// 字符串、注释里的括号不算。空的不上色。
 	Brackets []style.Color
+	// MatchEdge 描在查找的当前那处外面（Theme.CurrentMatch 是它的底）；不设不描。
+	MatchEdge style.Color
 }
 
 // Note 是第 Line 行行尾后面的一段淡字（开头的空格算隔开的距离）；Color 是零值时用 Style.NoteColor。
@@ -735,8 +739,12 @@ func (g geom) inGutter(x float32) bool {
 
 const rulerW = 14
 
+// numberDigits 是 n 行的文件行号那一列留几位：至少四位，一万行以内的文件换来换去，代码都从同一处起（VS Code 的
+// lineNumbersMinChars 也是为这个）。编辑器和 Diff 都用它。
+func numberDigits(n int) float32 { return float32(max(4, len(strconv.Itoa(n)))) }
+
 // numbersW 是 n 行的一列行号右边到哪（左边留 10）；splitTextX 是并排时每边正文从哪起：行号、+ −、空隙。
-func numbersW(n int, cw float32) float32   { return 10 + float32(len(strconv.Itoa(n)))*cw }
+func numbersW(n int, cw float32) float32   { return 10 + numberDigits(n)*cw }
 func splitTextX(n int, cw float32) float32 { return numbersW(n, cw) + 8 + cw + 8 }
 
 func (d *Diff) geom(s *Style, w, h, scale float32) geom {

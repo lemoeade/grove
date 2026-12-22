@@ -26,7 +26,7 @@ func codeSelection(t *wui.Theme) style.Color {
 // Light Modern / Dark Modern 用的经典 Light+ / Dark+（关键字和 true / nil 蓝、类型青、函数黄褐、变量和属性名深蓝（深色浅蓝）、
 // 数字绿、字符串红褐、注释绿；运算符和正文一色），不用 2026 主题那套 GitHub 配色；其余照 2026：
 // 底色是编辑器的底，行号 #606060（深色 #858889），光标所在行的行号、光标和正文一色；选中、查找的命中、同名高亮、配对括号
-// 不写死它的蓝，跟着强调色（codeSelection：浅色照它的透明度 25% / 10% / 15%，深色淡底配浅字，透明度提一档；默认的黑就是灰的），
+// 不写死它的蓝，跟着强调色（codeSelection 和下面的 tint：深色淡底配浅字，透明度提一档；默认的黑就是灰的），
 // 缩进参考线、空白符号是它的值；行号旁、缩略图和滚动条上的改动标记是界面的三种变更色（tones.go）。粗体、斜体照 mygo 的（Markdown 的标题、强调）。
 func fullCodeTheme(t *wui.Theme) *ged.Theme {
 	ct := ged.DefaultTheme(t)
@@ -37,8 +37,9 @@ func fullCodeTheme(t *wui.Theme) *ged.Theme {
 	ct.Text, ct.LineNumber = codeText(t), lineNumberColor(t)
 	ct.ActiveLineNumber, ct.Cursor = ct.Text, ct.Text
 	ct.Selection, ct.InactiveSelection = codeSelection(t), tint(0x1a, 0x2a)
-	ct.MatchingBracket, ct.Occurrence = tint(0x40, 0x55), tint(0x26, 0x33)
-	ct.Match, ct.CurrentMatch = tint(0x1a, 0x40), tint(0x40, 0x66)
+	ct.MatchingBracket = tint(0x40, 0x55)
+	// 三档重音，一档比一档深：同名的别处 < 找到的 < 当前这处（再描一圈边，gedStyleBase）。
+	ct.Occurrence, ct.Match, ct.CurrentMatch = tint(0x1a, 0x26), tint(0x26, 0x38), tint(0x40, 0x55)
 	ct.ActiveLine = hex("#eaeaea", "#242526").Alpha(pick[float32](t, 0x40/255.0, 1))
 	ct.IndentGuide, ct.ActiveIndentGuide = hex("#f7f7f7", "#838485").Alpha(pick[float32](t, 0x40, 0x4d)/255), hex("#eeeeee", "#838485")
 	ct.WrapGuide = hex("#d3d3d3", "#848484")
@@ -97,6 +98,7 @@ func gedStyleBase(t *wui.Theme, ct *ged.Theme, font wui.Font) ged.Style {
 		FoldBack:     sideBg(t),
 		PlainNumbers: true,
 		Brackets:     bracketColors(t),
+		MatchEdge:    accentTint(t).Alpha(pick[float32](t, 0xa0, 0xc0) / 255),
 		FoldHover:    gray(t, grayOn),
 		FoldText:     t.TextMuted,
 		ScopeText:    t.TextMuted,

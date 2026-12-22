@@ -248,6 +248,11 @@ func (c *cell) paintUnder(words []Span) {
 			col = s.Code.CurrentMatch
 		}
 		c.fill(m.start, m.end, 1, col)
+		if edge := s.MatchEdge; k == d.search.cur && edge.A > 0 { // 描一圈：一屏几十处里一眼找到它
+			for _, r := range c.l.rects(m.start, m.end, c.sx, c.box.Y, c.g.lh) {
+				c.p.Border(wui.Rect{X: r.X, Y: r.Y + 1, W: r.W, H: r.H - 2}, edge, 1, 2)
+			}
+		}
 	}
 	if c.side == 1 {
 		for _, e := range d.extra { // 多光标：另外几个选中的字

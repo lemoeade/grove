@@ -8,6 +8,7 @@ import (
 // 小地图：单栏编辑器右边、概览条左边的一条缩略图（照 VS Code 的 minimap）。每行 mmLH 高，每个字 mmCW 宽，
 // 按词的颜色画成细条（空白不画）；整个文件比小地图高时它跟着编辑器按比例滚（编辑器滚到底它也到底）。
 // 当前一屏的那块（滑块）一直淡淡地画着，指针在上面时深一档；按在滑块上拖着滚，按在别处先把滑块挪到指针下、接着拖。
+// 整个文件一屏看得完时没有滑块：它盖住全部内容，什么都没说；宽照留着，敲几行字不会忽然挪一下正文。
 const (
 	minimapW    = 100 // 多宽（VS Code 默认一行最多画 120 个字，常见的宽差不多这么多）
 	minimapMinW = 480 // 编辑器比这窄就不画
@@ -57,6 +58,9 @@ func (mm *minimap) k(g geom) float32 {
 	}
 	return r - (total-g.h)/most
 }
+
+// fits 是整个文件一屏看得完：没有滑块，也没什么可拖的。
+func (mm *minimap) fits(g geom) bool { return g.content <= g.h }
 
 func (mm *minimap) slider(g geom) (top, h float32) {
 	d := mm.d
@@ -143,6 +147,9 @@ func (mm *minimap) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 			p.Fill(wui.Rect{X: x, Y: y, W: min((ru.c1-ru.c0)*mmCW, right-x), H: mmLH - 0.5}, ru.col, 0)
 		}
 	}
+	if mm.fits(g) {
+		return
+	}
 	// 滑块一直画（照 VS Code 的 minimap.showSlider: always），不然看不出这一屏在文件的哪儿；指针在上面深一档，拖着再深一档
 	top, h := mm.slider(g)
 	a := float32(0.12)
@@ -168,7 +175,7 @@ func (mm *minimap) input(ev InputEvent, g geom) (took, handled bool) {
 		if !in {
 			return false, false
 		}
-		if ev.Button != 0 {
+		if ev.Button != 0 || mm.fits(g) {
 			return true, true // 右键在小地图上不开编辑器的菜单
 		}
 		top, h := mm.slider(g)

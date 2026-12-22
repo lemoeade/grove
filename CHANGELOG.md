@@ -56,6 +56,13 @@ What changed in each version, newest first.
 - Moving the pointer along the sidebar's tabs and buttons, the editor tabs or the rows of the file tree no longer makes the
   tooltip flash in the wrong place: over the icons you were pointing at, or far below the row. The tooltip of a file tab is
   right under the tab.
+- The code area:
+  - Diffs have the font size and line height of the editor.
+  - The current match has an outline, so it stands out from the other matches. Selecting a word highlights it only where it is
+    a whole word.
+  - The code starts at the same place in every file up to 9,999 lines, and the minimap has no slider when the whole file is
+    visible. The horizontal scrollbar shows only while the pointer is in the editor.
+  - The suggestion list closes when you click somewhere else.
 - Search in the sidebar:
   - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
   - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.

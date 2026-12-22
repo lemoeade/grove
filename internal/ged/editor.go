@@ -2,7 +2,6 @@ package ged
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 
 	wui "github.com/egoist/mygo/ui"
@@ -94,7 +93,7 @@ func (d *diffLayer) Folded() []int { return d.fold.sorted() }
 
 // plainNumbersW 是单栏编辑器行号那一格的右边（按行数的位数）。
 func plainNumbersW(n int, cw float32) float32 {
-	return 18 + float32(len(strconv.Itoa(n)))*cw
+	return 18 + numberDigits(n)*cw
 }
 
 // plainRow 是第 line 行在 rows 里是第几行（单栏，藏着的返回 -1）：rows 按行号从小到大，二分找。

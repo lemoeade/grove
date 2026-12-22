@@ -20,6 +20,7 @@ type edPopups struct {
 	layer                wui.Element
 	list, doc, tip, peek popup
 	overTip              bool // 指针在悬停提示上：留着，好点里面的链接
+	had                  bool // 上次跳时编辑器有键盘
 }
 
 // popup 是层里的一张卡，on 是开着；off 是开着但没地方放，藏起来（读屏、找字都看不到它）。
@@ -76,9 +77,15 @@ func (p *edPopups) relayout() {
 	}
 }
 
-// beat 在每次跳之后：选中的补全项去要文档，该收的提示收掉，卡重摆。
+// beat 在每次跳之后：键盘走了收掉补全列表，选中的补全项去要文档，该收的提示收掉，卡重摆。
 func (p *edPopups) beat() {
 	d, pop := p.w.d, langclient.PopupsOf(p.w.d)
+	if p.had && !p.w.g.Focused() && pop.Compl != nil { // 去打查找框、终端了：上下键、回车已经不归它，别还挡着字
+		pop.CloseCompl()
+		p.w.lsp.CancelCompletion(d)
+		p.w.h.changed()
+	}
+	p.had = p.w.g.Focused()
 	if l := edCompletions(d); len(l) > 0 && pop.Compl.Sel >= 0 {
 		p.w.lsp.ResolveCompletion(d, l[pop.Compl.Sel]) // 语言服务器给的、还没文档的问它要（不支持 resolve 的什么都不做）
 	}
@@ -227,7 +234,7 @@ func (p *edPopups) buildList() {
 	rows := readList(p.complRows)
 	wui.Show(func() bool { return len(rows.Get()) > 0 }, func() {
 		t := theme()
-		card := edCard().Style(s.Padding(popPad))
+		card := edCard().Style(s.Padding(popPad)).KeepFocus() // 按在上面键盘不走：走了列表就收了，那一下点不着
 		p.list.show(card)
 		card.Children(func() {
 			wui.For(rows, func(r complRow) int { return r.i }, func(r complRow) {

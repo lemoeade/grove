@@ -274,6 +274,39 @@ func TestGedFileCompletion(t *testing.T) {
 	}
 }
 
+// 键盘离开编辑器（⌘F 去打查找框）时补全列表跟着收：上下键、回车已经不归它了。按在列表上键盘不走，点一项照样接。
+func TestGedFileCompletionFollowsKeyboard(t *testing.T) {
+	a, tt, d, _, _ := openGedFile(t)
+	open := func(pos text.Pos) {
+		t.Helper()
+		d.GoTo(pos)
+		tt.Frame()
+		tt.Type("fo")
+		tt.Frame()
+		tt.Type("o")
+		tt.Frame()
+		if uitest.Completions(d) == nil {
+			t.Fatal("打了 foo 没开补全列表")
+		}
+	}
+	open(text.Pos{Line: 12, Col: 0})
+	if err := tt.Click("foobar"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if got := strings.Split(uitest.Text(d), "\n")[12]; got != "foobar" {
+		t.Fatalf("点补全列表里的一项：%q", got)
+	}
+	tt.Type("\n")
+	open(text.Pos{Line: 13, Col: 0})
+	a.Exec("edit.find")
+	tt.Frame()
+	tt.Frame()
+	if uitest.Completions(d) != nil {
+		t.Error("键盘去了查找框，补全列表还开着")
+	}
+}
+
 // 补全列表在一帧里被前一个键关了（Esc、回车接受、打了不是词的字），同一帧里接着来的 ↓ / ↑ / 回车：列表是建那一帧时的
 // （还有项），不再当列表的键（之前拿着关掉的列表 Step、取 Sel，解引用 nil 崩溃），归编辑器。Tester 每个键以后都建一帧，
 // 碰不到“两个键之间没建帧”，所以直接拿那一帧的列表调 edComplKey。

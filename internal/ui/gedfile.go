@@ -212,6 +212,7 @@ type edState struct {
 	tab                       int
 	readOnly, wrap            bool
 	hex, sticky, def, search  bool
+	snippet                   bool           // 正在填代码片段
 	mineBelow                 bool           // 冲突块里我的在下半（变基）：底色对调
 	change                    *text.DiffHunk // 改动块那个切片（HunkTracker 没重算就还是它）
 	changes                   int
@@ -234,6 +235,7 @@ func (w *edWire) state() edState {
 	hs, ds, in := w.ed.DocHunks(d), d.Diagnostics(), app.BlameOf(d).Inlay
 	st := edState{buf: d.Buf, lang: d.Buf.Language(), font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
 		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
+		snippet:   langclient.SnippetsOf(d).Active != nil,
 		mineBelow: w.ops.MineBelow(d),
 		change:    unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset,
 		problems: set.ProblemText, lineHeight: set.LineHeight, minimap: !set.NoMinimap}
@@ -272,6 +274,7 @@ func (w *edWire) style() func() ged.Style {
 			s.NoGutter, s.Minimap, s.Guides = true, false, false
 		}
 		s.NoWordOccur = st.hex || st.search // 搜索编辑器的底色是搜到的那几处；十六进制没有词
+		s.NoOccur = st.snippet
 		if !st.sticky {
 			s.Sticky = nil
 		}

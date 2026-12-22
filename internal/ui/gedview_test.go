@@ -1299,29 +1299,28 @@ func TestGedFirstHunk(t *testing.T) {
 	lines[199], lines[259] = "line 200（改过）", "line 260（改过）"
 	k := openGed(t, "p.txt", old, strings.Join(lines, "\n")+"\n", true)
 	a, tt, g := k.a, k.tt, k.g
-	check := func(what string, hunk int) {
+	check := func(what string, hunk, row int) { // row 是那处改动显示在第几行（折起来的一段算一行）
 		t.Helper()
 		tt.Frame()
 		if i, in := g.HunkNav().Current(); i != hunk || !in {
 			t.Errorf("%s：当前该是第 %d 处，是 %d（看得见=%v）", what, hunk+1, i+1, in)
 		}
-		hs := g.Hunks()
-		if hunk >= len(hs) || g.RowHeight() <= 0 {
+		if hunk >= len(g.Hunks()) || g.RowHeight() <= 0 {
 			t.Fatalf("%s：没有第 %d 处或还没画", what, hunk+1)
 		}
-		y := (g.RowTop(hs[hunk].Row0) - g.ScrollY) / g.Bounds().H
+		y := (g.RowTop(row) - g.ScrollY) / g.Bounds().H
 		if y < 0 || y > 0.6 {
 			t.Errorf("%s：改动的那行应在视图的上半部分，在 %.2f", what, y)
 		}
 	}
-	check("全文打开", 0)
+	check("全文打开", 0, 199)
 	a.Ed().ToggleScope()
-	check("切到局部", 0)
+	check("切到局部", 0, 1+ged.Context)
 	g.HunkNav().GoTo(1)
 	g.Refresh()
 	tt.Frame()
 	a.Ed().ToggleScope()
-	check("在第 2 处切回全文", 1)
+	check("在第 2 处切回全文", 1, 259)
 }
 
 // 长行看得全：并排两边各有一条横滚动条（有长行时），拖哪条、在哪边用触控板横扫，两边都一起滚（改了的行左右对着）；

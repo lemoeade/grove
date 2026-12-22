@@ -1,11 +1,13 @@
 package ged
 
 import (
-	"github.com/lemoeade/grove/internal/text"
+	"strings"
 	"testing"
 	"time"
 
 	wui "github.com/egoist/mygo/ui"
+
+	"github.com/lemoeade/grove/internal/text"
 )
 
 // 光标停在一个词上 OccurRest 以后涂这个词的别处（整词、分大小写，光标下那处自己不涂）；改了字、不在词上、多光标不涂。
@@ -74,6 +76,90 @@ func TestIdentAt(t *testing.T) {
 	} {
 		if a, b := identAt(c.src, c.off); a != c.a || b != c.b {
 			t.Errorf("identAt(%q, %d) = %d, %d；要 %d, %d", c.src, c.off, a, b, c.a, c.b)
+		}
+	}
+}
+
+// 选中的正好是一个词时只涂整词（选 i 不涂 if 里的 i），选了词的一截照样哪里有涂哪里；查找条找着字、填代码片段时都不涂。
+func TestSelectedOccurrences(t *testing.T) {
+	d := NewEditor()
+	b := text.NewBuffer("for i := range list {\n\tif i > min(i, 9) {\n")
+	th, noOccur := DefaultTheme(wui.LightTheme()), false
+	tt := mounted(d, func() Style {
+		d.SetBuffer(b, nil)
+		return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b, NoOccur: noOccur}
+	}, 600, 400)
+	pick := func(line, a, b int) {
+		d.sel = selection{side: 1, a: pos{line, a}, b: pos{line, b}}
+		d.Refresh()
+		tt.Frame()
+	}
+	pick(0, 4, 5) // i
+	if got := d.Occurrences(1, 1); len(got) != 2 || got[0] != 4 || got[1] != 12 {
+		t.Errorf("选中 i：第二行只该涂两个单独的 i，得到 %v", got)
+	}
+	pick(0, 15, 17) // list 里的 li
+	if got := d.Occurrences(1, 1); len(got) != 0 {
+		t.Errorf("li 别处没有：%v", got)
+	}
+	pick(1, 9, 11) // min 里的 in
+	if got := d.Occurrences(1, 1); len(got) != 0 {
+		t.Errorf("自己那处不涂：%v", got)
+	}
+	pick(1, 8, 9) // min 里的 m：词的一截，不按整词
+	if d.occ.whole {
+		t.Error("选了词的一截不该只算整词")
+	}
+	pick(0, 4, 5)
+	d.Find.Open, d.Find.Text = true, "if"
+	d.Refresh()
+	tt.Frame()
+	if got := d.Occurrences(1, 1); len(got) != 0 {
+		t.Errorf("查找条找着字时还涂着选中的别处：%v", got)
+	}
+	d.Search().Close()
+	noOccur = true
+	d.Refresh()
+	tt.Frame()
+	if got := d.Occurrences(1, 1); len(got) != 0 {
+		t.Errorf("填代码片段时还涂着占位字的别处：%v", got)
+	}
+}
+
+// 行号那一列至少留四位：短文件和几千行的文件，编辑器和 Diff，代码都从同一处起；五位数的才往右让。
+func TestNumberColumnKeepsStill(t *testing.T) {
+	const cw = 8
+	for _, w := range []func(int, float32) float32{plainNumbersW, numbersW, splitTextX} {
+		if a, b, c := w(1, cw), w(9999, cw), w(10000, cw); a != b || c != b+cw {
+			t.Errorf("1 行 %v、9999 行 %v、10000 行 %v：前两个该一样，第三个多一位", a, b, c)
+		}
+	}
+}
+
+// 整个文件一屏看得完时小地图没有滑块，按上去也不滚；看不完时按在末尾滚下去。
+func TestMinimapFits(t *testing.T) {
+	for _, c := range []struct {
+		lines int
+		moves bool
+	}{{5, false}, {400, true}} {
+		d := NewEditor()
+		b := text.NewBuffer(strings.Repeat("x := 1\n", c.lines))
+		th := DefaultTheme(wui.LightTheme())
+		tt := mounted(d, func() Style {
+			d.SetBuffer(b, nil)
+			return Style{Code: th, Font: wui.Font{Size: 13}, Buf: b, Minimap: true}
+		}, 800, 400)
+		tt.Frame()
+		g := d.geomNow(&d.style)
+		if g.mm.W == 0 {
+			t.Fatal("没有小地图")
+		}
+		if d.mm.fits(g) == c.moves {
+			t.Errorf("%d 行：fits = %v", c.lines, d.mm.fits(g))
+		}
+		took, _ := d.mm.input(InputEvent{Kind: InputPointerDown, X: g.mm.X + 5, Y: 390}, g)
+		if !took || d.mm.drag != c.moves || (d.ScrollY > 0) != c.moves {
+			t.Errorf("%d 行按在小地图上：took %v、拖着 %v、滚到 %v", c.lines, took, d.mm.drag, d.ScrollY)
 		}
 	}
 }

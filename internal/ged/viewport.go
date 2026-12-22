@@ -334,8 +334,11 @@ func (vp *Viewport) rowAt(y float32, g geom) int {
 	return -1
 }
 
-// paintHBars 画横滚动条（Viewport.hbar）：滑块一直在，指针在条上、拖着时才铺底色。
+// paintHBars 画横滚动条（Viewport.hbar）：指针在视图里才画滑块（它压着最后一行，不用时别挡着），在条上、拖着时才铺底色。
 func (vp *Viewport) paintHBars(p *wui.Painter, r wui.Rect, g geom, s *Style) {
+	if m := vp.d.m; vp.hdrag == 0 && (m == nil || !m.hovered) {
+		return
+	}
 	for _, side := range vp.hbarSides() {
 		sb := vp.hbar(g, side)
 		if !sb.Scrolls() {

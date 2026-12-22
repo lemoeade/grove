@@ -480,6 +480,5 @@ func gedKeys(goToHunk func(d *docs.Doc, dir int), d *docs.Doc, ev ged.InputEvent
 // gedStyle 是 ged 的 Diff 按 Grove 的主题的样子。
 func gedStyle(font wui.Font, t *wui.Theme) ged.Style {
 	ct := fullCodeTheme(t)
-	font.Size -= 0.5
 	return gedStyleBase(t, ct, font)
 }
