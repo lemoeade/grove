@@ -170,7 +170,7 @@ func TestHistCard(t *testing.T) {
 	if tt.HasText("第四件") || tt.HasText("Co-Authored-By: Claude <noreply@anthropic.com>") {
 		t.Errorf("收起时不该有第四件和尾注：%q", tt.Texts())
 	}
-	if !strings.Contains(strings.Join(tt.Texts(), "\n"), "Claude · ") {
+	if !strings.Contains(strings.Join(tt.Texts(), "\n"), " · Claude") {
 		t.Errorf("信息行没写 agent：%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "展开全文")
@@ -190,4 +190,44 @@ func TestHistCard(t *testing.T) {
 		t.Error("窄右栏不该有和 HEAD 比较的按钮")
 	}
 	mustText(t, tt, "更多")
+}
+
+// 点开提交，右边的胶囊留在原地；"所有仓库"里不标各仓库的当前分支，标签和别的分支照旧。
+func TestHistRefsStay(t *testing.T) {
+	repo := testutil.NewRepo(t, "refs")
+	repo.Write("a.txt", "1\n")
+	repo.Commit("初始提交")
+	repo.Git("branch", "side")
+	repo.Git("checkout", "-q", "-b", "topic")
+	repo.Write("a.txt", "1\n2\n")
+	repo.Commit("标题长得一行放不下、点开以后要折成好几行才读得完的那种提交，看右边的标签挪不挪地方")
+	repo.Git("tag", "v9")
+	a, tt, wait, r := histUI(t, repo, 2, testutil.NewRepo(t, "other").Root)
+	topics := func() (n int) {
+		for _, s := range tt.Texts() {
+			if s == "topic" {
+				n++
+			}
+		}
+		return n
+	}
+	was, ok := tt.Find("v9")
+	if !ok {
+		t.Fatalf("没有标签：%q", tt.Texts())
+	}
+	a.Hist().ToggleCommit(r, 0)
+	wait("展开", func() bool { return uitest.FilesFor(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
+	tt.Frame()
+	if now, _ := tt.Find("v9"); now != was {
+		t.Errorf("点开后标签从 %v 挪到 %v", was, now)
+	}
+	a.Repos().RefreshRepo(uitest.Repos(a)[1], app.WhyManual)
+	wait("另一个仓库", uitest.Idle(uitest.Repos(a)[1]))
+	tt.Frame()
+	one := topics()
+	a.Hist().SetHistAll(true)
+	wait("所有仓库", func() bool { tt.Frame(); return !a.Hist().AllHistLoading() && tt.HasText("side") && tt.HasText("v9") })
+	if n := topics(); n != one-1 { // 标题栏里的还在
+		t.Errorf("所有仓库里还标着当前分支：%d 处，一个仓库时 %d 处", n, one)
+	}
 }

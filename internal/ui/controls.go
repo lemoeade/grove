@@ -153,6 +153,9 @@ const textBtnPad = 6
 // endText 让行尾的 textButton 的字到行的右边为止，和别的行的字对齐：它自己的留白算在外面。
 func endText() style.Attr { return style.Margin(0, -textBtnPad, 0, 0) }
 
+// startText 让自己占一行的 textButton 的字从这一行的左边起，和上下的字对齐。
+func startText() style.Attr { return style.Margin(0, 0, 0, -textBtnPad) }
+
 // textButton 是跟在一行字后面的小动作（摘要后面的"再读 5000"，最近搜索的"清除"）：次级色的字，悬停换正文色、
 // 一层淡的灰底。用 Box，点它不把键盘从列表、输入框里拿走。
 func textButton[L, T wui.StringValue](label L, tip T, fn func()) wui.Element {

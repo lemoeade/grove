@@ -512,14 +512,19 @@ func (p *histPage) toggle(k histKey) {
 	}
 }
 
-// change 是文件行 k 的那个文件；不在了（这一行马上就拆）是零值。
-func (p *histPage) change(k histKey) git.Change {
-	var fs []git.Change
+// files 是文件行 k 所在的提交（比较段）的那些文件。
+func (p *histPage) files(k histKey) (fs []git.Change) {
 	if h := app.HistOf(k.repo); k.kind == rowFile {
 		fs, _ = h.FilesOf(k.hash)
 	} else if h.Compare != nil {
 		fs = h.Compare.Files
 	}
+	return fs
+}
+
+// change 是文件行 k 的那个文件；不在了（这一行马上就拆）是零值。
+func (p *histPage) change(k histKey) git.Change {
+	fs := p.files(k)
 	if at, ok := p.at(k); ok && at.file < len(fs) && fs[at.file].Path == k.path {
 		return fs[at.file]
 	}
@@ -535,16 +540,23 @@ func (p *histPage) row(k histKey, r wui.ListRow) {
 		p.dayRow(k, r)
 	case rowTail:
 		p.tailRow(k, r)
+	case rowFile, rowCompareFile:
+		wui.Column().Children(func() {
+			p.lk.row(r, func() {
+				if on := p.lk.on(r); k.kind == rowFile {
+					p.fileRow(k, on)
+				} else {
+					p.compareFileRow(k, on)
+				}
+			})
+			p.filesEnd(k)
+		})
 	default:
 		p.lk.row(r, func() {
 			on := p.lk.on(r)
 			switch k.kind {
-			case rowFile:
-				p.fileRow(k, on)
 			case rowCompare:
 				p.compareRow(k, r, on)
-			case rowCompareFile:
-				p.compareFileRow(k, on)
 			case rowLocal:
 				p.localRow(k, r, on)
 			case rowDirty:
@@ -611,14 +623,19 @@ func (p *histPage) graph(k histKey, part graphPart, on func() bool) {
 // 字和下面的提交标题对齐；几样东西之间 gap。
 func (p *histPage) topRow(el wui.Element, gap float32, cell func() graphCell, on func() bool, body func()) {
 	el.Style(style.Height(histRowH), style.Align(style.Stretch)).Children(func() {
-		graphBox(func() float32 { return p.geo.Get().w }, wui.NewMemo(func() graphCell {
-			if !p.geo.Get().graph {
-				return graphCell{}
-			}
-			return cell()
-		}), on)
+		p.topGraph(cell, on)
 		wui.Row().Style(style.PaddingRight(sidePadR), style.PaddingLeft(p.left), style.Gap(gap), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(body)
 	})
+}
+
+// topGraph 是 topRow 左边的图格。
+func (p *histPage) topGraph(cell func() graphCell, on func() bool) {
+	graphBox(func() float32 { return p.geo.Get().w }, wui.NewMemo(func() graphCell {
+		if !p.geo.Get().graph {
+			return graphCell{}
+		}
+		return cell()
+	}), on)
 }
 
 // dayHead 是日期段头（noteFont 半粗灰字）：列表的 Header，滚动时钉在顶上，所以有底色；graph 画左边的图格，可以没有。
@@ -663,6 +680,24 @@ func (p *histPage) fileRow(k histKey, on func() bool) {
 		p.graph(k, graphBelow, on)
 		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.PaddingRight(sidePadR), style.PaddingLeft(p.left), style.Gap(8), style.Align(style.Center)).Children(func() {
 			p.fileLabel(ch, on)
+		})
+	})
+}
+
+// filesEnd 是展开的提交（比较段）最后一个文件下面的一小截空：详情到这里完了，下一行是别的提交。图上的线从它穿过去，
+// 选中、悬停的底只在文件那一行上。
+func (p *histPage) filesEnd(k histKey) {
+	last := func() bool {
+		at, ok := p.at(k)
+		return ok && at.file == len(p.files(k))-1
+	}
+	wui.Show(last, func() {
+		wui.Row().Style(style.Height(cardGap), style.Align(style.Stretch), style.NoShrink(true), style.Background(theme().Background)).Children(func() {
+			if k.kind == rowFile {
+				p.graph(k, graphBelow, nil)
+			} else {
+				p.topGraph(p.dashCell, nil)
+			}
 		})
 	})
 }
