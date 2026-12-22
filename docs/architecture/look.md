@@ -147,9 +147,14 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   On the right everything you see (text, a count's pill, the icon in a button) ends at `sidePadR` 8: a button is wider than its
   icon, so `rowTools` / `endTools` let it stick out. `TestSideLines` measures the ink on screenshots of each page, with one
   repository and with two.
-- **The panels' edges**: the drag strips of the sidebar and of the history panel (`grabW` 6) lie over the panel instead of beside
-  it, so rows and their fill reach the line between the panels. Neither panel paints a background of its own: the line under
-  the title bar shows through and meets the line beside the panel.
+- **The panels' edges**: two areas are always separated by one 1 pt line, and what you drag (`grabW` 6) lies over it instead of
+  beside it, so rows and their fill reach the line. The strips of the sidebar, the history panel and a bottom panel on the right
+  lie over the panel; the one above the bottom panel is centered on the line, so it doesn't cover the buttons of the header.
+  No panel paints a background of its own (`panelCard`): the line under the title bar shows through, also above a maximized
+  bottom panel, and meets the lines beside the panel. Between the halves of a split `drawSplitNode` draws the line
+  (`splitLine`, terminals) or lets the borders of the two editor groups lie on each other (`splitCards`). In a split terminal
+  the pane the buttons act on has a line on top, `activeLine` with the keyboard and `offInk` without, like the current tab of
+  an editor group. `TestPanelLines` counts the pixels.
 - **The history panel** uses the sidebar's lines: text starts at `sideTextX` without a graph and at `sideRowX` beside a graph of
   one lane, whose dots are where the sidebar's arrows are; everything ends `sidePadR` from the right. `TestHistLines` measures it.
   Four more rules hold for it. The title says where you are looking ("History", the repository when there are several) and

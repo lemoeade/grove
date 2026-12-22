@@ -40,9 +40,9 @@ type area struct {
 	held    *app.Group // 最近有过键盘的那组（groupCard）
 }
 
-// view 是主区：一组编辑器，或分屏的几组（左右 / 上下、可以嵌套），组之间一条 4 pt 能拖的缝。
+// view 是主区：一组编辑器，或分屏的几组（左右 / 上下、可以嵌套），组之间一道 1 pt 的线，拖得动。
 func (m *area) view() {
-	remake(m.ed.Editors, func(n *app.EdNode) { drawSplitNode(n, m.groupCard) }) // 换了会话时是另一棵树
+	remake(m.ed.Editors, func(n *app.EdNode) { drawSplitNode(n, splitCards, m.groupCard) }) // 换了会话时是另一棵树
 	m.trim()
 }
 

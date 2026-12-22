@@ -38,7 +38,7 @@ func TestPanelsFitWindow(t *testing.T) {
 		if right.X+right.W+lay.RightW > w+1 {
 			t.Errorf("%s：右栏伸出窗口：拖条在 %.0f，右栏 %.0f，窗口 %.0f", when, right.X, lay.RightW, w)
 		}
-		if bottom.Y-barHeight < mainMinH-1 || bottom.Y+bottom.H+lay.BottomH > h-statusHeight+1 {
+		if edge := bottom.Y + grabW/2; edge-barHeight < mainMinH-1 || edge+grabW+lay.BottomH > h-statusHeight+1 { // 拖条正中对着底栏的上边
 			t.Errorf("%s：底栏 %.0f 放不下：拖条在 %.0f，窗口高 %.0f", when, lay.BottomH, bottom.Y, h)
 		}
 		if lay.SidebarW < workspace.SidebarMinW || lay.RightW < workspace.RightMinW || lay.BottomH < workspace.BottomMinH {

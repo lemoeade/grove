@@ -23,8 +23,7 @@ const (
 	stripHeight  = 28 // 横幅、查找和图片的工具条、命令面板和设置导航的一行、侧栏里的仓库（文件树的仓库行、Git 栏的段头）
 	statusHeight = 22 // 状态栏
 
-	grabW    = 6 // 拖条的宽：看得见的只有两块之间那道线，抓得住要宽一点
-	splitGap = 4 // 同一个标签里分出来的格（终端分屏）之间的缝
+	grabW = 6 // 拖条的宽：看得见的只有两块之间那道 1 pt 的线，抓得住要宽一点，盖在两边上，不占地方
 
 	// 侧栏四页只有一套左线（离侧栏左边多远，TestSideLines 量画出来的）。一行是：三角那一格（16 见方）、空 6、字；
 	// 它下面一层的图标对着它的字，没有三角的行让出那一格。往里一层是 treeStep（文件树、大纲、几个仓库时的 Git 栏）。
@@ -447,12 +446,11 @@ func card(fn func(), attrs ...style.Attr) wui.Element {
 		Style(attrs...).Children(fn)
 }
 
-// panelCard 是底栏、右栏：侧栏色、不描边，和窗口底连成一片（VS Code 的面板、辅助侧栏），
-// 和编辑器组之间只有编辑器组那一道线。
+// panelCard 是底栏、右栏：自己不铺底，直接画在窗口底上（VS Code 的面板、辅助侧栏），标题栏底下那道线从上面接着画过去；
+// 和编辑器组之间只有编辑器组那一道线。主题的底色还是换成侧栏的：钉着的段头、标签条两头的过渡拿它铺底。
 func panelCard(fn func(), attrs ...style.Attr) wui.Element {
 	t := theme()
-	bg := sideBg(t)
-	return wui.Themed(themeWithBg(t, bg)).Style(style.Background(bg), style.Overflow(style.Clip)).Style(attrs...).Children(fn)
+	return wui.Themed(themeWithBg(t, sideBg(t))).Style(style.Background(style.Transparent), style.Overflow(style.Clip)).Style(attrs...).Children(fn)
 }
 
 // cardHeader 是面板头（标签行、右栏的标题行）：高 32，侧栏色，底下一条 1 px 的线。
@@ -466,7 +464,7 @@ func groupTitle(name string) wui.Element {
 	return wui.Text(name).Style(style.FontSize(noteFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), oneLine())
 }
 
-// gapLine 给拖条（两块之间、分屏格之间）b 放上悬停或拖着时正中那条 2 pt、强调色 60% 的线；平时看不见。
+// gapLine 给拖条（两块之间、分屏的两半之间）b 放上悬停或拖着时正中那条 2 pt、强调色 60% 的线；平时看不见。
 func gapLine(b wui.Element, vertical bool) {
 	line := accentLine(theme())
 	b.Group().Children(func() {
@@ -576,7 +574,7 @@ func divider() {
 	wui.Box().Style(style.Width(1), style.Height(16), style.Background(style.Palette.Border), style.Margin(0, 4), style.NoShrink(true))
 }
 
-// resizer 是两块之间可以拖的一条（grabW 宽，窗口底色）：侧栏和主区之间、右栏 / 底栏和主区之间。
+// resizer 是两块之间可以拖的一条（grabW 宽，盖在那一栏的边上，见 center）：侧栏和主区之间、右栏 / 底栏和主区之间。
 // size 是那一栏的宽（vertical）或高，hi 是现在最多能到多大；before 为那一栏在缝的左边（侧栏），往右拖变大，否则往主区拖变大。
 // 平时不画线，悬停 / 拖着时正中一条强调色的线；松手时调 done（存 state.json）。
 func resizer(label string, vertical, before bool, size *float32, lo float32, hi func() float32, done func()) wui.Element {

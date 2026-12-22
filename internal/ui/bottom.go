@@ -18,7 +18,7 @@ import (
 // 和问题（检查命令报的，所有仓库一起，problems.go）。
 // 终端标签里可以左右 / 上下分屏；shell 在那一格第一次画出来时才启动（app/terminals.go），格子、回滚都是应用的，这里的元素
 // 没了（收起底栏、换标签、换仓库）shell 照跑，再显示时接着画。
-// 底栏的标签条是它的头；分了屏的标签每格自己铺底，格与格之间露出 4 pt 的窗口底。
+// 底栏的标题行直接画在窗口底上（panelCard），内容都铺在编辑器的底色上；两边各一道线，侧栏、右栏的线这样一直画到底。
 func bottomBar(a *app.App) {
 	repo := read(a.Term().TermRepo) // 没有仓库时是家目录
 	// shown 是卡身上画着的：哪一页，终端页上是哪个标签（都关了是 nil）
@@ -37,29 +37,21 @@ func bottomBar(a *app.App) {
 		switch {
 		case a.Win().BottomMaxed(): // 最大化：占掉编辑区那块（ui/view.go 的 center 不画主区和拖条）
 			return s.Of(s.Grow(1), s.MinWidth(0), s.MinHeight(0))
-		case a.W.Shared.Settings.TermDock == "right":
-			return s.Width(a.W.Lay.TermW)
+		case a.W.Shared.Settings.TermDock == "right": // 左边多出来的 grabW 上面盖着拖条；左边的线是编辑器组的
+			return s.Of(s.Width(a.W.Lay.TermW+grabW), s.MarginLeft(-grabW), s.BorderWidth(0, 1, 0, 0))
 		}
-		return s.Height(a.W.Lay.BottomH)
-	})
-	split := look(func() s.Attr {
-		if tab := shown.Get().tab; tab != nil && tab.Root.Leaf == nil {
-			return s.Background(s.Transparent)
-		}
-		return s.Of()
+		return s.Height(a.W.Lay.BottomH + grabW) // 多出来的是拖条：一半盖在标题行上，一半盖在编辑器上
 	})
 	b := &bottomPanel{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), palette: a.Palette(), probs: a.Probs(), term: a.Term(), focus: a.Win()}
 	panelCard(func() {
 		b.bottomHead(repo)
-		wui.Column().Style(s.Grow(1), s.MinHeight(0)).Children(func() {
+		onEditor(func() {
 			wui.DynamicOn(shown.Get, func(p page) {
 				switch r := repo.Peek(); {
 				case p.which == app.BottomProblems:
-					onEditor(func() {
-						problemsPanel(a.W.Settings(), wsOf(a.W, a.Ws), func() *int { return a.ListSel(app.ListProblems, nil) }, a.Probs())
-					})
+					problemsPanel(a.W.Settings(), wsOf(a.W, a.Ws), func() *int { return a.ListSel(app.ListProblems, nil) }, a.Probs())
 				case p.which == app.BottomOutput:
-					onEditor(func() { output(winOf(a.W).out, func() []app.LogEntry { return a.W.Output }) })
+					output(winOf(a.W).out, func() []app.LogEntry { return a.W.Output })
 				case p.tab == nil:
 					noTerminal(a.Term().NewTerminal, a.Term().TermRepo)
 				default:
@@ -67,7 +59,7 @@ func bottomBar(a *app.App) {
 				}
 			})
 		})
-	}, s.NoShrink(true), size, split)
+	}, s.NoShrink(true), s.BorderWidth(0, 1), s.BorderColor(lineColor(theme())), size)
 }
 
 // onEditor 让 fn 建的东西铺在编辑器的底色上：底栏的问题、输出和终端一个底。
@@ -98,7 +90,7 @@ type bottomHeadActs interface {
 // 右边的按钮总在。
 func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 	on := func(which int) func() bool { return func() bool { return b.win.BottomTab == which } }
-	head := cardHeader().Style(s.Padding(0, headToolR, 0, 0), s.Gap(2)) // 左边 0：第一个标签贴着左边
+	head := cardHeader().Style(s.Background(s.Transparent), s.Padding(0, headToolR, 0, 0), s.Gap(2)) // 左边 0：第一个标签贴着左边；没有底：最大化、放在右边时标题栏底下那道线从它上面画过去
 	width := head.Size()
 	narrow := wui.NewMemo(func() bool { w := width.Get().Width; return w > 0 && w < bottomNarrow })
 	head.Children(func() {
@@ -345,15 +337,14 @@ type termView struct {
 	tab   *app.TermTab
 }
 
-// view 画终端标签 tab 里的一棵分屏树：叶子是一格终端，别的是左右（Row）/ 上下排开的两半，中间一条能拖的缝。
+// view 画终端标签 tab 里的一棵分屏树：叶子是一格终端，别的是左右（Row）/ 上下排开的两半，中间一道能拖的线。
 // 底栏和编辑器区的终端标签都用它；一个终端同时只能画在一处。
 func (v *termView) view() {
-	drawSplitNode(v.tab.Root, func(p *app.TermPane) {
-		v.pane(p)
-	})
+	drawSplitNode(v.tab.Root, splitLine, v.pane)
 }
 
-// pane 是一格终端：shell 第一次画出来时才启动。分屏时每格自己铺底。
+// pane 是一格终端：shell 第一次画出来时才启动。分屏时有键盘的那一格顶上一道线（activeLine，压在它上边的分隔线上），键盘不在
+// 终端里时是灰的，和编辑器组的当前标签一样：分屏、关闭这些按钮对着的就是它。
 //
 // 输出不经过这里：终端视图自己攒着、重画变了的几行，整个窗口不跳。
 func (v *termView) pane(p *app.TermPane) {
@@ -363,14 +354,10 @@ func (v *termView) pane(p *app.TermPane) {
 	finding := read(func() bool { return p.Term != nil && p.Find.Open })
 	live := read(func() bool { return p.Term != nil && !p.Exited })
 	exited := read(func() bool { return p.Term != nil && p.Exited })
+	current := read(func() bool { return v.tab.Active == p })
 	hover := wui.NewSignal(false)
 
-	box := wui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0), s.Dynamic(func() s.Attr {
-		if multi.Get() {
-			return s.Background(t.Background)
-		}
-		return s.Of()
-	})).OnHover(hover.Set)
+	box := wui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1), s.Basis(0), s.MinWidth(0), s.MinHeight(0)).OnHover(hover.Set)
 	v.paneFocus(box, p)
 	over := v.paneDrops(box, p, live, exited)
 	box.Children(func() {
@@ -378,6 +365,14 @@ func (v *termView) pane(p *app.TermPane) {
 		wui.Show(exited, func() { v.exitedBar(p) })
 		wui.Show(finding, func() { v.find(p) })
 		wui.Show(func() bool { return multi.Get() && hover.Get() && !finding.Get() }, func() { v.closeButton(p) })
+		wui.Show(func() bool { return multi.Get() && current.Get() }, func() {
+			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(-1), s.Left(0), s.Right(0), s.Height(1), s.Dynamic(func() s.Attr {
+				if box.FocusWithin() {
+					return s.Background(activeLine(t))
+				}
+				return s.Background(offInk(t))
+			}))
+		})
 		wui.Show(over, func() {
 			wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.Bottom(0), dropLook(t))
 		})

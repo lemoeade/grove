@@ -198,7 +198,8 @@ func center(a *app.App, mn *ctxMenus) {
 				})
 				when(func() bool { return lay().BottomBar && !right() }, func() {
 					when(func() bool { return !maxed() }, func() {
-						resizer(i18n.T("调整底栏高度"), false, false, a.PanelSize(app.PanelBottom, defaultBottomH), workspace.BottomMinH, func() float32 { return winOf(a.W).room.Bottom }, a.MarkDirty)
+						resizer(i18n.T("调整底栏高度"), false, false, a.PanelSize(app.PanelBottom, defaultBottomH), workspace.BottomMinH, func() float32 { return winOf(a.W).room.Bottom }, a.MarkDirty).
+							Style(s.Margin(-grabW/2, 0), s.ZIndex(1)) // 正中对着编辑器的下边线：标题行的按钮离上边只有 2 pt，全盖在那边会挡住它们
 					})
 					bottomBar(a)
 				})
@@ -206,7 +207,8 @@ func center(a *app.App, mn *ctxMenus) {
 		})
 		when(func() bool { return lay().BottomBar && right() }, func() { // 设置里把终端放在右边：底栏整个挪到主区右边
 			when(func() bool { return !maxed() }, func() {
-				resizer(i18n.T("调整终端宽度"), true, false, a.PanelSize(app.PanelTerm, defaultTermW), workspace.TermMinW, func() float32 { return winOf(a.W).room.Term }, a.MarkDirty)
+				resizer(i18n.T("调整终端宽度"), true, false, a.PanelSize(app.PanelTerm, defaultTermW), workspace.TermMinW, func() float32 { return winOf(a.W).room.Term }, a.MarkDirty).
+					Style(s.ZIndex(1)) // 盖在底栏的边上，和右栏的一样
 			})
 			bottomBar(a)
 		})

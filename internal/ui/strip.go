@@ -20,7 +20,7 @@ func scrollStrip(st *wui.ScrollState, grow bool, fn func()) {
 		wui.Row().TrackScroll(st).Scrollbars(false).Style(s.Overflow(s.ScrollX), s.Height(headerHeight), s.NoShrink(true), s.Align(s.Center)).Children(fn)
 		type hidden struct{ left, right float32 } // 两边各还有多少没露出来（最多算 stripFade）
 		more := wui.NewMemo(func() hidden { return hidden{min(st.X(), stripFade), min(st.MaxX()-st.X(), stripFade)} })
-		fade := wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Bottom(1), s.Left(0), s.Right(0)) // 底下那条线照画
+		fade := wui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(1), s.Bottom(1), s.Left(0), s.Right(0)) // 上下两道线照画
 		fade.Draw(func(p *wui.Painter, r wui.Rect) {
 			if w := more.Peek().left; w > 0 {
 				edgeFade(p, wui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}, sideBg(p.Theme()), false)

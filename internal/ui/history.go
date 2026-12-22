@@ -31,10 +31,9 @@ func rightBar(a *app.App, mn *ctxMenus) {
 	width := read(func() float32 { return size.Get() + grabW }) // 左边多出来的 grabW 上面盖着拖条（center），和侧栏一样
 	p := histPage{win: a.W, wsp: a.Ws, app: a, ed: a.Ed(), git: a.Git(), hist: a.Hist(), focus: a.Win(), menus: mn, width: width}
 	local := func() string { return a.Ws.Hist.LocalPath }
-	// 自己不铺底，直接画在窗口底上：标题栏底下那道线从上面接着画过去。主题的底色还是要换成侧栏的：钉着的段头拿它铺底
-	panel := wui.Themed(themeWithBg(theme(), sideBg(theme())))
+	var panel wui.Element
 	onBeat(func() { p.hist.NoteHistFocus(panel.FocusWithin()) })
-	panel.Style(style.Width(width), style.MarginLeft(-grabW), style.NoShrink(true), style.MinHeight(0), style.Background(style.Transparent), style.Overflow(style.Clip)).Children(func() {
+	panel = panelCard(func() {
 		p.histHeader()
 		when(func() bool { return local() == "" }, func() {
 			p.histSearch()
@@ -79,7 +78,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 				})
 			}
 		})
-	})
+	}, style.Width(width), style.MarginLeft(-grabW), style.NoShrink(true), style.MinHeight(0))
 }
 
 // histHeader 是右栏的头部：左边是标题，右边一排图标按钮（开着是灰底）：搜索、"显示"菜单、所有仓库，竖线后是关闭。
