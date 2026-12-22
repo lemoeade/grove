@@ -482,6 +482,8 @@ What changed in each version, newest first.
   `.` are escaped. They used to be read as a regular expression, which matched something else or was an error.
 - Undoing a copy or a new folder names the workspace repositories in what goes to the Trash and counts the tabs with unsaved
   changes, as Move to Trash does.
+- Opening a small file no longer leaves the editor empty for a moment now and then. A file read before Grove had started
+  waiting for it was shown only after the full 40 ms wait.
 
 ## v0.6.1 — 2026-12-06
 

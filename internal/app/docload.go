@@ -27,26 +27,38 @@ type docLoad struct {
 	hex   bool
 	held  bool        // 在 Diff 手里、没开成标签：没有编辑器槽，对比基准开成标签时再读（readBase）
 	slow  *time.Timer // 到点画"读取中…"
-	got   chan func() // 主线程正等着时从这里直接交结果；nil 是不等
+
+	// 主线程会来等的（willWait）才有这两个：
+	got  chan func()   // 从这里直接把结果交给主线程
+	left chan struct{} // 主线程不等了（waitQuick 走时关）
 }
 
-// hand 在后台把"放上去"交给主线程：正等着就直接给它（无缓冲，没人等就走 up）。
+// willWait 说主线程起完后台就来 waitQuick：说了就一定要来，hand 会等着它。
+func (ld *docLoad) willWait() { ld.got, ld.left = make(chan func()), make(chan struct{}) }
+
+// hand 在后台把"放上去"交给主线程：主线程会来等的就直接给它，等过走了的、本来就不等的走 up。读得比主线程走到
+// waitQuick 还快时在这里等它来：这时就走 up 的话，结果排在队列里，主线程却白等满 QuickLoad。
 func (ld *docLoad) hand(f func()) {
 	if ld.slow != nil {
 		ld.slow.Stop()
 	}
+	if ld.got == nil {
+		ld.up(f)
+		return
+	}
 	select {
-	case ld.got <- f: // got 是 nil（不等）时这一支永远不选
-	default:
+	case ld.got <- f:
+	case <-ld.left:
 		ld.up(f)
 	}
 }
 
-// waitQuick 在主线程等后台读完，最多 quickLoad；读得慢的后台读完走 up。
+// waitQuick 在主线程等后台读完，最多 QuickLoad；读得慢的后台读完走 up。
 func (ld *docLoad) waitQuick() {
 	if ld.got == nil {
 		return
 	}
+	defer close(ld.left)
 	t := time.NewTimer(ld.em.a.W.Proc.QuickLoad)
 	defer t.Stop()
 	select {

@@ -102,6 +102,12 @@ so fix it instead of retrying. The causes found so far:
   otherwise finishes in the background, so a test that uses the buffer right after `OpenFile` fails when the disk or CPU
   is busy. Wait until the tab has loaded, or, to test the immediate path itself, raise `a.W.Proc.QuickLoad`
   (`TestTreeClickNoBlank`). Setting the default to 0 and running the tests shows every test that relies on it.
+- **The other side isn't waiting yet.** This one was a bug in the app too. `TestTreeClickNoBlank` waited out its whole
+  30 s and found the file still loading: the background read had finished before the main thread got to the `select` that
+  takes the result, a send with a `default` found nobody there, and the result went into the queue behind the very wait
+  it should have ended. Users saw a blank frame after 40 ms. When a hand-over falls back to another way, only the
+  receiver leaving may trigger that, not its being late: it closes a channel when it goes. `testing/synctest` puts the
+  two sides in either order without sleeping (`TestQuickLoadReadBeforeWait`).
 - **A time limit of the app itself.** `TestTermTabs` found no folder for a terminal: closing a window gives `lsof` 500 ms
   to answer, because it waits on the main thread, and next to the other packages' tests that wasn't enough. Such limits
   are fields of `app.Process` that `Offline()` relaxes for every test (`CwdTimeout`).

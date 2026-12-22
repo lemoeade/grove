@@ -423,9 +423,9 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 				}
 			})
 		})
-		// 新开的标签读得快的不空一帧：主线程在 waitQuick 里最多等 quickLoad
-		if em.a.W.Proc.QuickLoad > 0 {
-			ld.got = make(chan func())
+		// 新开的标签读得快的不空一帧：主线程在 waitQuick 里最多等 QuickLoad
+		if em.a.W.Proc.QuickLoad > 0 && (d.WholeFile() || d.Kind == docs.Compare || d.IsChangeDiff()) {
+			ld.willWait()
 		}
 	}
 	// 下面几个不用 core.Go：结果要先试着交给在等的主线程（hand），文件、版本放上之后还要接着读对比基准再回一次
@@ -439,9 +439,7 @@ func (em EdMod) readDoc(d *docs.Doc, fresh bool) {
 	case docs.Diff:
 		ld.diff()
 	}
-	if d.WholeFile() || d.Kind == docs.Compare || d.IsChangeDiff() {
-		ld.waitQuick()
-	}
+	ld.waitQuick()
 }
 
 // Reload 丢掉这里的改动重读磁盘上的（冲突条的"重新读取"）。
