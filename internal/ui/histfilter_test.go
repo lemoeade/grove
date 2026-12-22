@@ -86,7 +86,7 @@ func TestHistoryFilter(t *testing.T) {
 	waitHist("清空搜索", all...)
 
 	// 所有分支：多出分支上的提交，记进 state.json
-	pickHistFilter(t, tt, "所有分支")
+	pickHistShow(t, tt, "所有分支")
 	waitHist("所有分支", append([]string{"分支上的提交"}, all...)...)
 	if !uitest.Layout(a).HistBranches {
 		t.Fatal("所有分支没记下来")
@@ -99,20 +99,20 @@ func TestHistoryFilter(t *testing.T) {
 		t.Error("state.json 里没有所有分支")
 	}
 	b.Close()
-	pickHistFilter(t, tt, "所有分支")
+	pickHistShow(t, tt, "所有分支")
 	waitHist("只当前分支", all...)
 
 	// 文件历史跟着重命名往前找到 a.txt 的提交，能再搜
 	a.Hist().ShowFileHistory(r, "docs/a.txt", false)
 	waitHist("文件历史", "挪 a", "改 a", "初始提交")
-	mustText(t, tt, "文件历史：docs/a.txt")
+	mustText(t, tt, "docs/a.txt")
 	search("改")
 	waitHist("文件历史里再搜", "改 a")
 	search("")
 	waitHist("文件历史", "挪 a", "改 a", "初始提交")
 	mustClickRow(t, tt, "不再只看这个文件")
 	waitHist("去掉文件筛选", all...)
-	if tt.HasText("文件历史：") {
+	if tt.HasText("docs/a.txt") {
 		t.Error("胶囊没去掉")
 	}
 
@@ -176,7 +176,7 @@ func TestHistoryAgentFilter(t *testing.T) {
 		t.Errorf("修登录的 agent 是 %q", got)
 	}
 
-	pickHistFilter(t, tt, "只看 agent 写的")
+	pickHistShow(t, tt, "只看 agent 写的")
 	waitHist("只看 agent", "改样式", "修登录")
 	if !a.Hist().HistFiltered(r) || a.Hist().HistGraph(r) {
 		t.Errorf("只看 agent 时 HistFiltered=%v HistGraph=%v", a.Hist().HistFiltered(r), a.Hist().HistGraph(r))
@@ -206,7 +206,7 @@ func TestHistoryAgentFilter(t *testing.T) {
 	a.Hist().SetHistAll(false)
 	tt.Frame()
 
-	pickHistFilter(t, tt, "只看 agent 写的")
+	pickHistShow(t, tt, "只看 agent 写的")
 	waitHist("关掉只看 agent", all...)
 	if !a.Hist().HistGraph(r) {
 		t.Error("关掉只看 agent 后提交图没回来")
@@ -226,7 +226,7 @@ func TestAllHistoryAgentOlder(t *testing.T) {
 	if !uitest.RightBar(a) {
 		a.Exec("view.right")
 	}
-	pickHistFilter(t, tt, "只看 agent 写的")
+	pickHistShow(t, tt, "只看 agent 写的")
 	a.Hist().SetHistAll(true)
 	wait("第一页", func() bool {
 		tt.Frame()
@@ -242,10 +242,10 @@ func TestAllHistoryAgentOlder(t *testing.T) {
 	})
 }
 
-// pickHistFilter 点历史头部的筛选按钮，在弹出的菜单里勾 / 取消 item。
-func pickHistFilter(t *testing.T, tt *uitest.Tester, item string) {
+// pickHistShow 点历史头部的"显示"按钮，在弹出的菜单里勾 / 取消 item。
+func pickHistShow(t *testing.T, tt *uitest.Tester, item string) {
 	t.Helper()
-	mustClickRow(t, tt, "筛选历史")
+	mustClickRow(t, tt, "显示")
 	choose(t, tt, item)
 }
 
@@ -280,10 +280,10 @@ func TestTreeFileHistory(t *testing.T) {
 	wait("文件树", func() bool { return uitest.Files(r).Loaded && tt.HasText("docs") })
 	mustRightClickRow(t, tt, "docs", "更多", "查看目录历史")
 	waitHist("目录历史", "挪 a")
-	mustText(t, tt, "文件历史：docs")
+	mustText(t, tt, "docs")
 	a.Tree().ToggleDir(r, "docs")
 	wait("展开 docs", func() bool { return tt.HasText("a.txt") })
 	mustRightClickRow(t, tt, "a.txt", "查看文件历史")
 	waitHist("文件历史", "挪 a", "改 a", "初始提交")
-	mustText(t, tt, "文件历史：docs/a.txt")
+	mustText(t, tt, "docs/a.txt")
 }

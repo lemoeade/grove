@@ -125,9 +125,9 @@ func TestAccessLabels(t *testing.T) {
 	mustClickRow(t, tt, "A 返回 1") // 提交行装了 Grove 的右键菜单（ctxMenu），点它按坐标
 	wait("展开的提交", func() bool { return uitest.ExpandedCommit(app.HistOf(r)) != "" && !uitest.FilesLoading(app.HistOf(r)) })
 	accessCheck(t, tt, "展开的提交")
-	// 头部的图标开关是切换按钮（按下 = 开）；所有分支 / 只看 agent 写的收在"筛选历史"的菜单里
-	if !slices.ContainsFunc(accessTree(t, tt), func(n accNode) bool { return n.Label == "筛选历史" }) {
-		t.Error("历史头部没有筛选按钮")
+	// 头部的图标开关是切换按钮（按下 = 开）；提交图、所有分支、只看 agent 写的收在"显示"的菜单里
+	if !slices.ContainsFunc(accessTree(t, tt), func(n accNode) bool { return n.Label == "显示" }) {
+		t.Error("历史头部没有叫显示的按钮")
 	}
 	for _, name := range []string{"搜索历史", "所有仓库"} {
 		if !slices.ContainsFunc(accessTree(t, tt), func(n accNode) bool { return n.Role == wui.RoleToggleButton && n.Label == name }) {

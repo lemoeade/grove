@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,8 +16,8 @@ import (
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
-// 窄右栏（300）：别的分支的胶囊只写名字最后一段；仓库名写不全时头部不写分支名
-// （宽了才写）；展开的提交里两个同名文件的目录省掉中间、留下能分开它们的最后一级。
+// 窄右栏（300）：别的分支的胶囊只写名字最后一段；头部写"历史"和仓库名，不写分支名；
+// 展开的提交里两个同名文件的目录省掉中间、留下能分开它们的最后一级。
 // 展开第二个不收第一个；收起再展开读过的提交时文件马上就在。HIST_NARROW_PNG=<目录> 时存一张截图看。
 func TestHistNarrow(t *testing.T) {
 	repo := testutil.NewRepo(t, "cppt-platform-workbench-proto")
@@ -42,25 +43,21 @@ func TestHistNarrow(t *testing.T) {
 			tt.Frame()
 		}
 	}
-	// 头部的分支名：右栏里、列表上面那一条（标题栏的分支胶囊也写着 main，在右栏左边之外或更上面）
-	headBranch := func() bool {
+	// 头部是"历史"加仓库名，不写分支名（标题栏的分支胶囊写着）；再窄仓库名也在
+	head := func() (texts []string) {
 		for _, n := range accessTree(t, tt) {
-			if n.Label == "main" && n.X > float64(winW-uitest.Layout(a).RightW) && n.Y > 40 && n.Y < 40+headerHeight {
-				return true
+			if n.X > float64(winW-uitest.Layout(a).RightW) && n.Y > 40 && n.Y < 40+headerHeight && n.Label != "" {
+				texts = append(texts, n.Label)
 			}
 		}
-		return false
+		return texts
 	}
-	uitest.Layout(a).RightW = 600
-	frames()
-	if !headBranch() {
-		t.Fatalf("宽右栏头部没写分支名；texts=%q", tt.Texts())
-	}
-
-	uitest.Layout(a).RightW = histNarrow
-	frames()
-	if headBranch() {
-		t.Error("窄右栏仓库名都写不全，头部还写着分支名")
+	for _, w := range []float64{600, histNarrow} {
+		uitest.Layout(a).RightW = float32(w)
+		frames()
+		if got := head(); !slices.Contains(got, "历史") || !slices.Contains(got, uitest.RepoName(r)) || slices.Contains(got, "main") {
+			t.Errorf("右栏宽 %v 时头部写的是 %q，应为历史和仓库名", w, got)
+		}
 	}
 	if tt.HasText("codex/achievement-badges") || !tt.HasText("achievement-badges") {
 		t.Errorf("窄右栏的分支胶囊该只写最后一段；texts=%q", tt.Texts())

@@ -172,8 +172,8 @@ func TestCompareRows(t *testing.T) {
 	tt.Frame()
 	wait("比较", func() bool { return uitest.HistCompare(h) != nil && !uitest.CompareLoading(h) })
 	tt.Frame()
-	title := "比较 " + cA.Short + " → " + cC.Short + "（3 个文件，+3 −2）"
-	mustText(t, tt, "比较："+cA.Short+" → "+cC.Short+" · 3 个文件")
+	title := "比较 " + cA.Short + " → HEAD（3 个文件，+3 −2）" // 丙是 HEAD
+	mustText(t, tt, cA.Short+" → HEAD")
 	mustText(t, tt, title)
 	mustText(t, tt, "c.txt")
 	accessCheck(t, tt, "比较两个提交（有提交图）")
@@ -349,7 +349,7 @@ func TestGitMultiSelect(t *testing.T) {
 	}
 }
 
-// 分支菜单的"标签"子菜单："v1 · 刚刚"，选了右栏看它的历史：胶囊"标签：v1"、仓库名后面"v1（标签）"，
+// 分支菜单的"标签"子菜单："v1 · 刚刚"，选了右栏看它的历史：胶囊"v1"，
 // 点胶囊上的 × 回到自己的历史；没有标签时是一行灰的"没有标签"。
 func TestTagsMenu(t *testing.T) {
 	repo := testutil.NewRepo(t, "tags")
@@ -375,7 +375,7 @@ func TestTagsMenu(t *testing.T) {
 	}
 	wait("标签的历史", func() bool { return loaded() && uitest.HistAtKind(r) == app.RefTag && len(uitest.Commits(h)) == 1 })
 	tt.Frame()
-	for _, s := range []string{"标签：v1", "v1（标签）", "打标签的提交"} {
+	for _, s := range []string{"v1", "打标签的提交"} {
 		if !shows(tt, s) {
 			t.Errorf("没有 %q: %q", s, tt.Texts())
 		}
@@ -388,7 +388,7 @@ func TestTagsMenu(t *testing.T) {
 	mustClickRow(t, tt, "回到这个仓库自己的历史")
 	wait("回到自己的历史", func() bool { return loaded() && uitest.HistAtKind(r) == app.RefNone && len(uitest.Commits(h)) == 2 })
 	tt.Frame()
-	if shows(tt, "标签：v1") {
+	if _, ok := tt.Find("回到这个仓库自己的历史"); ok {
 		t.Errorf("× 之后胶囊还在: %q", tt.Texts())
 	}
 
@@ -662,14 +662,6 @@ func TestGitRowsGroveMenu(t *testing.T) {
 	}
 	grove("贮藏里的文件", "只应用这个文件")
 
-	// 历史的标题行：提交图开关
-	graph := !uitest.Layout(a).HistNoGraph
-	mustRightClickRow(t, tt, "历史", "提交图")
-	if !uitest.Layout(a).HistNoGraph != !graph {
-		t.Fatal("右键历史标题行的提交图没切换")
-	}
-	a.Hist().ToggleHistGraph()
-	tt.Frame()
 }
 
 // 变更行放不下时路径先缩，文件名不截断；文件名比整行还长时才截断，行尾的状态字母还在行里。

@@ -65,8 +65,9 @@ func TestWorktreeBlock(t *testing.T) {
 	wait("工作树的历史", func() bool {
 		return uitest.HistAtPath(pr) != "" && uitest.HistReady(app.HistOf(pr)) && tt.HasText("工作树里的提交")
 	})
-	mustText(t, tt, i18n.Tf("工作树：%s", "wt/feat"))
-	mustText(t, tt, i18n.Tf("%s（工作树）", "wt/feat"))
+	if _, ok := tt.Find("回到这个仓库自己的历史"); !ok {
+		t.Error("头部下面没有工作树的胶囊")
+	}
 	accessCheck(t, tt, "右栏看工作树的历史")
 	tt.Advance(time.Second) // 和下一次点隔开，不算双击
 	mustClick(t, tt, "回到这个仓库自己的历史")
@@ -211,7 +212,9 @@ func TestWorktreeKeys(t *testing.T) {
 		if a.Ws.Current() != pr {
 			t.Errorf("%s：当前仓库是 %s", what, uitest.RepoName(a.Ws.Current()))
 		}
-		mustText(t, tt, i18n.Tf("工作树：%s", title(w)))
+		if _, ok := tt.Find("回到这个仓库自己的历史"); !ok {
+			t.Error("头部下面没有工作树的胶囊")
+		}
 	}
 
 	// 选中 aaa 的最后一项改动（未跟踪的 b.txt），预览 Diff
@@ -288,7 +291,7 @@ func TestWorktreeKeys(t *testing.T) {
 	if cr := selRow(); uitest.GitRowKind(cr) != app.RowChange || uitest.GitRowChange(cr).Path != "b.txt" {
 		t.Fatalf("↑ 选中的是 %v %q", uitest.GitRowKind(cr), uitest.GitRowChange(cr).Path)
 	}
-	if tt.HasText(i18n.Tf("工作树：%s", title(w1))) {
+	if _, ok := tt.Find("回到这个仓库自己的历史"); ok {
 		t.Error("回到改动后右栏还在看工作树的历史")
 	}
 

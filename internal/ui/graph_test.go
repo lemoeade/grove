@@ -261,8 +261,8 @@ func TestHistoryGraph(t *testing.T) {
 		t.Errorf("虚线在泳道 %d、连到第 %d 个提交，应为泳道 0、第 1 个（HEAD）", to.lane, to.head)
 	}
 
-	// 开关在头部的右键菜单里：关了图格没了，记进 state.json，新开的 App 也是关的
-	mustRightClickRow(t, tt, "历史", "提交图")
+	// 开关在头部的"显示"菜单里：关了图格没了，记进 state.json，新开的 App 也是关的
+	pickHistShow(t, tt, "提交图")
 	if !uitest.Layout(a).HistNoGraph || a.Hist().HistGraph(r) || histGraphW(a.Hist(), r, lanesIn(r, 0, 100)) != 0 {
 		t.Fatal("点了提交图开关没关掉")
 	}
@@ -275,7 +275,7 @@ func TestHistoryGraph(t *testing.T) {
 		t.Error("state.json 里没记下关了提交图")
 	}
 	b.Close()
-	mustRightClickRow(t, tt, "历史", "提交图")
+	pickHistShow(t, tt, "提交图")
 	if uitest.Layout(a).HistNoGraph || histGraphW(a.Hist(), r, lanesIn(r, 0, 100)) != graphWidth(3) {
 		t.Error("再点一下提交图没回来")
 	}

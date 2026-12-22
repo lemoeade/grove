@@ -360,7 +360,7 @@ func (p *histPage) label(k histKey) string {
 			return i18n.T("未提交的改动")
 		case rowCompare:
 			if h.Compare != nil {
-				return compareTitle(h.Compare)
+				return compareTitle(k.repo, h.Compare)
 			}
 		case rowLocal:
 			if at, ok := p.at(k); ok && at.file < len(h.Local) {
@@ -623,21 +623,31 @@ func (p *histPage) dirtyRow(k histKey, on func() bool) {
 	})
 }
 
-// compareRow 是比较段的标题：箭头、点它展开 / 收起，右键能清掉。
+// compareRow 是比较段的标题："abc1234 → HEAD"、几个文件、增删行数，右边 × 不再比较；点它展开 / 收起。
 func (p *histPage) compareRow(k histKey, row wui.ListRow, on func() bool) {
 	type state struct {
-		title, tip, ends string
-		open             bool
+		ends, tip, note string
+		add, del        int
+		open            bool
 	}
 	r := k.repo
 	var last state
 	now := read(func() state {
 		if cp := app.HistOf(r).Compare; cp != nil {
-			last = state{compareTitle(cp), compareTip(cp), cp.From.Short + " → " + cp.To.Short, cp.Open}
+			last = state{ends: compareEnds(r, cp), tip: compareTip(cp), open: cp.Open}
+			last.add, last.del = lineTotals(cp.Files)
+			switch {
+			case cp.Loading:
+				last.note = i18n.T("读取中…")
+			case len(cp.Files) == 0:
+				last.note = i18n.T("没有不同")
+			default:
+				last.note = i18n.Tn("%d 个文件", len(cp.Files))
+			}
 		}
 		return last
 	})
-	toggle := func() { p.hist.ToggleCompare(r) }
+	toggle, stop := func() { p.hist.ToggleCompare(r) }, func() { p.hist.ClearCompare(r) }
 	el := wui.Row().Tooltip(func() string { return now.Get().tip })
 	ctxMenu(el, func(m menu) {
 		cp := app.HistOf(r).Compare
@@ -645,14 +655,43 @@ func (p *histPage) compareRow(k histKey, row wui.ListRow, on func() bool) {
 			return
 		}
 		m.Item(foldLabel(cp.Open)).Do(toggle)
-		m.Item(i18n.T("不再比较")).Do(func() { p.hist.ClearCompare(r) })
+		m.Item(i18n.T("不再比较")).Do(stop)
 	})
 	p.titleClick(row, el, toggle)
-	p.topRow(el, 8, p.dashCell, on, func() {
+	p.topRow(el, 6, p.dashCell, on, func() {
 		chevron(iconRow, func() bool { return now.Get().open }, wui.Untrack(now.Get).ends, mutedText(on), toggle)
-		wui.Icon(iconDiff).Style(style.FontSize(iconRow), onAccentText(on, style.Palette.TextMuted))
-		wui.Text(func() string { return now.Get().title }).Style(style.FontSize(bodyFont), style.FontWeight(500), oneLine(), style.Grow(1))
+		wui.Text(func() string { return now.Get().ends }).Style(style.FontSize(bodyFont), style.FontWeight(500), oneLine(), style.Shrink(1))
+		wui.Text(func() string { return now.Get().note }).Style(style.FontSize(noteFont), mutedText(on), style.SingleLine(true), style.NoShrink(true))
+		wui.DynamicOn(func() [2]int { return [2]int{now.Get().add, now.Get().del} }, func(n [2]int) { plusMinus(n[0], n[1], on, 400) })
+		wui.Spacer()
+		rowTools(func() {
+			rowButton(iconClose, i18n.T("不再比较这两个提交"), i18n.T("不再比较这两个提交"), stop)
+		})
 	})
+}
+
+// compareEnds 是比较的两头："abc1234 → HEAD"。
+func compareEnds(r *app.Repo, cp *app.Compare) string {
+	return endName(r, cp.From.Hash, cp.From.Short) + " → " + endName(r, cp.To.Hash, cp.To.Short)
+}
+
+// endName 是比较的一头怎么写：HEAD、它上面的标签或本地分支的名字，都不是就写短哈希。按现在的引用算，不用比较时记下的：
+// 又提交了一次，原来的 HEAD 就不叫 HEAD 了。
+func endName(r *app.Repo, hash, short string) string {
+	if hash == r.Extra.Head {
+		return "HEAD"
+	}
+	for _, t := range r.Tags {
+		if t.Hash == hash {
+			return t.Name
+		}
+	}
+	for _, b := range r.Branches {
+		if b.Hash == hash && !b.Remote {
+			return b.Name
+		}
+	}
+	return short
 }
 
 // compareFileRow 是比较的两个提交之间改了的一个文件。
@@ -663,18 +702,18 @@ func (p *histPage) compareFileRow(k histKey, on func() bool) {
 	p.topRow(el, 8, p.dashCell, on, func() { p.fileLabel(ch, on) })
 }
 
-// compareTitle 是比较段的标题："比较 abc1234 → def5678（3 个文件，+12 −4）"。
-func compareTitle(cp *app.Compare) string {
-	from, to := cp.From.Short, cp.To.Short
+// compareTitle 是比较段标题的读屏名："比较 abc1234 → HEAD（3 个文件，+12 −4）"。
+func compareTitle(r *app.Repo, cp *app.Compare) string {
+	ends := compareEnds(r, cp)
 	switch add, del := lineTotals(cp.Files); {
 	case cp.Loading:
-		return i18n.Tf("比较 %s → %s（读取中…）", from, to)
+		return i18n.Tf("比较 %s（读取中…）", ends)
 	case len(cp.Files) == 0:
-		return i18n.Tf("比较 %s → %s（没有不同）", from, to)
+		return i18n.Tf("比较 %s（没有不同）", ends)
 	case add+del == 0:
-		return i18n.Tn("比较 %s → %s（%d 个文件）", from, to, len(cp.Files))
+		return i18n.Tn("比较 %s（%d 个文件）", ends, len(cp.Files))
 	default:
-		return i18n.Tn("比较 %s → %s（%d 个文件，+%d −%d）", from, to, len(cp.Files), add, del)
+		return i18n.Tn("比较 %s（%d 个文件，+%d −%d）", ends, len(cp.Files), add, del)
 	}
 }
 
