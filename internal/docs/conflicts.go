@@ -3,6 +3,7 @@ package docs
 import (
 	"strings"
 
+	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/text"
 )
 
@@ -195,4 +196,9 @@ func NextConflict(blocks []ConflictBlock, line, dir int) int {
 		}
 	}
 	return len(blocks) - 1
+}
+
+// OnConflict 是 d 在看冲突的那个文件：文件标签，或者工作区里没有这个文件（一边删了）时打开的 Diff；"两边的 diff"不算。
+func (d *Doc) OnConflict() bool {
+	return d.IsFile() || d.Kind == Diff && d.Change.Kind == git.Conflict && d.Change.Code != 'S'
 }

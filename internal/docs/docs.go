@@ -213,7 +213,10 @@ type Document struct {
 }
 
 // Jump 是要跳去的地方：行、列（字节）从 0 起；Len > 0 时选中这么多字节（搜索结果）。
-type Jump struct{ Line, Col, Len int }
+type Jump struct {
+	Line, Col, Len int
+	Conflict       bool // 去第一处冲突标记（没有就是开头），不看 Line：还没读完时不知道它在第几行
+}
 
 // JumpTo 把光标放到 j，那一行不在眼前就滚到中间；内容还没读完就记下，读完再跳。
 func (d *Doc) JumpTo(j Jump) {
@@ -222,6 +225,11 @@ func (d *Doc) JumpTo(j Jump) {
 		return
 	}
 	d.Pending = nil
+	if j.Conflict {
+		if blocks := d.ConflictBlocks(); len(blocks) > 0 {
+			j.Line = blocks[0].Start
+		}
+	}
 	p := text.Pos{Line: j.Line, Col: j.Col}
 	d.GoTo(p)
 	if j.Len > 0 {

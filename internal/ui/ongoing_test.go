@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/uitest"
@@ -39,9 +40,8 @@ func TestOngoingBanner(t *testing.T) {
 		t.Errorf("有冲突时右键里的继续合并应是灰的: %v；菜单=%q", err, shownMenu(t, tt))
 	}
 	closeMenu(t, tt)
-	mustClick(t, tt, "继续合并") // 灰的：点了什么都不做
-	if uitest.Busy(r) != "" || len(uitest.Queued(r)) != 0 || uitest.Toast(a) != "" {
-		t.Fatalf("灰的继续被点了: busy %q toast %q", uitest.Busy(r), uitest.Toast(a))
+	if shows(tt, "继续合并") || shows(tt, "提交…") || shows(tt, "写提交信息…") {
+		t.Error("有冲突时横幅上只该有眼下能做的，提交框收着")
 	}
 	mustClick(t, tt, "放弃")
 	mustText(t, tt, "中止 merge 里进行到一半的合并？")
@@ -50,11 +50,35 @@ func TestOngoingBanner(t *testing.T) {
 		t.Fatal("取消后应还在合并")
 	}
 
-	repo.Write("c.txt", "1\n我的\n")
-	a.Ops().Stage(r, "c.txt")
+	// 主按钮一路点下去：打开 → 下一处 → 标记为已解决 → 继续
+	mustClick(t, tt, "打开 c.txt")
+	d := a.Ed().CurrentDoc()
+	if d == nil || uitest.Rel(d) != "c.txt" {
+		t.Fatal("没打开冲突的文件")
+	}
+	wait("读文件", func() bool { return uitest.Buf(d) != nil && !uitest.Loading(d) })
+	tt.Frame()
+	mustText(t, tt, "下一处冲突")
+	a.Ops().ResolveCurrent(d, docs.TakeOurs)
+	tt.Frame()
+	if len(d.ConflictBlocks()) != 0 {
+		t.Fatal("冲突没解决")
+	}
+	mustClick(t, tt, "标记为已解决")
 	wait("暂存", func() bool { return uitest.Idle(r)() && uitest.Status(r).Conflicts == 0 })
 	tt.Frame()
-	mustText(t, tt, "冲突都解决了：点继续，或在提交框里写信息提交")
+	mustText(t, tt, "冲突都解决了，可以继续")
+	b, _ := tt.Find("继续合并")
+	tt.ClickCount(b.Center(), 2)
+	if uitest.Busy(r) != "" {
+		t.Error("双击的第二下不该把合并也做掉")
+	}
+	mustClick(t, tt, "写提交信息…")
+	if !app.CommitShown(r) {
+		t.Error("要自己写信息时提交框该打开")
+	}
+	a.Git().CloseCommitBox(r)
+	tt.Frame()
 	if !a.CanRun(app.Find("git.continue")) {
 		t.Error("冲突解决了 Git 菜单里的继续应能点")
 	}

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"path"
 	"strconv"
 	"strings"
 
@@ -184,21 +185,52 @@ func (p *gitPanel) ongoingRow(r *app.Repo) {
 			if op == git.NoOp { // 刚结束，这一行马上就没了
 				return
 			}
-			wui.Row().Style(s.Gap(6), s.Padding(2, 0, 0, indent), s.Align(s.Center)).Children(func() { p.ongoingButtons(r, op) })
+			wui.Row().Style(s.Gap(6), s.Wrap(true), s.Padding(2, 0, 0, indent), s.Align(s.Center)).Children(func() { p.ongoingButtons(r, op) })
 		})
 	})
 }
 
-// ongoingButtons 是横幅上的继续 / 跳过 / 放弃。继续是强调色底的小按钮，有冲突时灰、提示里写还剩几个文件。
+// ongoingButtons 是横幅上的下一步（stepButton）/ 写提交信息 / 跳过 / 放弃。
 func (p *gitPanel) ongoingButtons(r *app.Repo, op git.Ongoing) {
-	bannerButton(op.ContinueLabel(), i18n.Tf("git %s，用原来的提交信息", strings.Join(op.ContinueArgs(), " ")), func() string {
-		if n := r.Status.Conflicts; n > 0 {
-			return i18n.Tn("还有 %d 个文件有冲突：先解决、标记为已解决，才能继续", n)
-		}
-		return ""
-	}, true, func() { p.ops.ContinueOngoing(r) })
+	p.stepButton(r, op)
+	// 提交框这期间收着（app.CommitShown），要自己写信息、要把一个提交拆成几个时从这里打开
+	when(func() bool {
+		return r.Status.Conflicts == 0 && !app.CommitShown(r) && (op == git.Merging || r.Status.Count > 0)
+	}, func() {
+		bannerButton(i18n.T("写提交信息…"), i18n.T("打开提交框，自己写这次提交的信息"), nil, false, func() { p.git.OpenCommit(r) })
+	})
 	if args := op.SkipArgs(); args != nil {
 		bannerButton(i18n.T("跳过"), i18n.Tf("跳过停在的这个提交（git %s，会先问）", strings.Join(args, " ")), nil, false, func() { p.ops.SkipOngoing(r) })
 	}
 	bannerButton(i18n.T("放弃"), i18n.Tf("%s（git %s，会先问）", op.AbortLabel(), strings.Join(op.AbortArgs(), " ")), nil, false, func() { p.ops.AbortOngoing(r) })
+}
+
+// stepButton 是横幅上的主按钮，写着现在该做的一步（app.OngoingStep）：打开冲突的文件、去下一处冲突、标记为已解决、继续。
+// 提交框打开着时框里的提交才是主按钮，它不是强调色。
+func (p *gitPanel) stepButton(r *app.Repo, op git.Ongoing) {
+	step := read(func() app.OngoingStep { return p.ops.OngoingStep(r) })
+	again := false
+	liveBannerButton(func() bannerLook {
+		l := bannerLook{primary: !app.CommitShown(r)}
+		switch st := step.Get(); st.Kind {
+		case app.StepOpen:
+			l.label, l.tip = i18n.Tf("打开 %s", path.Base(st.Path)), i18n.Tf("在编辑器里打开 %s，光标放到第一处冲突", st.Path)
+		case app.StepNext:
+			l.label, l.tip = i18n.T("下一处冲突"), app.KeyText("merge.next")
+		case app.StepResolve:
+			l.label, l.tip = i18n.T("标记为已解决"), i18n.Tf("保存 %s 并 git add", st.Path)
+		default:
+			l.label, l.tip = op.ContinueLabel(), i18n.Tf("git %s，用原来的提交信息", strings.Join(op.ContinueArgs(), " "))
+		}
+		return l
+	}, func() {
+		// 双击的第二下落在刚换上的下一步上：会写仓库的不能这样做掉
+		if st := p.ops.OngoingStep(r); !again || st.Kind == app.StepOpen || st.Kind == app.StepNext {
+			p.ops.DoOngoingStep(r, st)
+		}
+	}).OnPointer(func(ev wui.PointerEvent) {
+		if ev.Kind == wui.PointerPress {
+			again = ev.Clicks > 1
+		}
+	})
 }

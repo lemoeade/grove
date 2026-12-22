@@ -2,10 +2,13 @@ package app
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/testutil"
 )
@@ -152,7 +155,7 @@ func TestContinueMerge(t *testing.T) {
 	repo.Git("add", "c.txt")
 	a.Repos().RefreshRepo(r, WhyManual)
 	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
-	if got := OngoingNote(r); got != "冲突都解决了：点继续，或在提交框里写信息提交" {
+	if got := OngoingNote(r); got != "冲突都解决了，可以继续" {
 		t.Errorf("小字 %q", got)
 	}
 	a.Ops().ContinueOngoing(r)
@@ -218,5 +221,103 @@ func TestOngoingStepAfterRepoGone(t *testing.T) {
 	}
 	if a.Ws.saying.Text != "" || a.Win().Alerting() != nil {
 		t.Fatalf("r.Gone() 后不应写 Toast/Alert：toast=%q alert=%v", a.Ws.saying.Text, a.Win().Alerting() != nil)
+	}
+}
+
+// 横幅上的主按钮一路带着走（OngoingStep）：打开冲突文件、光标在第一处；还有标记时去下一处；标记处理完了标记为已解决；
+// 换下一个文件，工作区里没有的（这边删了）开 Diff、直接标记；都解决了是继续，做完出合并提交。看"两边的 diff"不算在看那个文件。
+func TestOngoingSteps(t *testing.T) {
+	repo := testutil.NewRepo(t, "steps")
+	lines := func(a, b string) string { return "0\n" + a + "\n2\n3\n4\n5\n6\n" + b + "\n8\n" }
+	repo.Write("a.txt", lines("1", "7"))
+	repo.Write("gone.txt", "底\n")
+	repo.Commit("base")
+	repo.Git("switch", "-q", "-c", "other")
+	repo.Write("a.txt", lines("他们", "他们"))
+	repo.Write("gone.txt", "他们\n")
+	repo.Commit("other")
+	repo.Git("switch", "-q", "main")
+	repo.Write("a.txt", lines("我的", "我的"))
+	repo.Git("rm", "-q", "gone.txt")
+	repo.Commit("main")
+	repo.GitFails("merge", "-q", "other")
+	if err := os.Remove(filepath.Join(repo.Root, "gone.txt")); err != nil { // git 把他们那份留在了工作区里：就要这种没有文件的
+		t.Fatal(err)
+	}
+	a, r, wait := ongoingApp(t, repo, git.Merging)
+	do := func(want OngoingStep) {
+		t.Helper()
+		got := a.Ops().OngoingStep(r)
+		if got != want {
+			t.Fatalf("该做 %+v，是 %+v", want, got)
+		}
+		a.Ops().DoOngoingStep(r, got)
+	}
+	cur := func() *docs.Doc { return a.Ed().CurrentDoc() }
+
+	// 看"两边的 diff"：不算在看它，第一步还是打开
+	a.Ops().OpenStagesDiff(r, "a.txt")
+	do(OngoingStep{Kind: StepOpen, Path: "a.txt"})
+	wait("a.txt", func() bool { return cur().IsFile() && cur().Rel == "a.txt" && cur().Buf != nil && !cur().Loading })
+	if got := cur().CaretPos().Line; got != 1 {
+		t.Errorf("光标该在第一处冲突，在第 %d 行", got)
+	}
+	do(OngoingStep{Kind: StepNext})
+	if b := cur().ConflictBlocks(); len(b) != 2 || cur().CaretPos().Line != b[1].Start {
+		t.Errorf("光标该在第二处冲突，在第 %d 行：%+v", cur().CaretPos().Line, b)
+	}
+	if r.Status.Conflicts != 2 {
+		t.Fatalf("走一走不该标记什么：%+v", r.Status)
+	}
+	for len(cur().ConflictBlocks()) > 0 {
+		a.Ops().ResolveCurrent(cur(), docs.TakeOurs)
+	}
+	do(OngoingStep{Kind: StepResolve, Path: "a.txt"})
+	wait("a.txt 解决了", func() bool { return idle(r)() && r.Status.Conflicts == 1 })
+
+	do(OngoingStep{Kind: StepOpen, Path: "gone.txt"})
+	if cur().Kind != docs.Diff || cur().Rel != "gone.txt" {
+		t.Fatalf("工作区里没有的该开 Diff，开的是 %v %q", cur().Kind, cur().Rel)
+	}
+	wait("Diff", func() bool { return !cur().Loading })
+	do(OngoingStep{Kind: StepResolve, Path: "gone.txt"})
+	wait("都解决了", func() bool { return idle(r)() && r.Status.Conflicts == 0 })
+	do(OngoingStep{})
+	wait("合并完", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
+	if parents := strings.Fields(repo.Git("rev-list", "--parents", "-n1", "HEAD")); len(parents) != 3 {
+		t.Errorf("应是合并提交: %v", parents)
+	}
+}
+
+// 合并停着时提交框收着，解决了也不因为有已暂存的就展开；点开、写了信息才在。
+func TestCommitBoxFoldsWhileStopped(t *testing.T) {
+	repo := testutil.ConflictRepo(t, "fold", "c.txt", "1\n2\n", "1\n我的\n", "1\n他们的\n")
+	a, r, wait := ongoingApp(t, repo, git.Merging)
+	box := func() bool {
+		return slices.ContainsFunc(a.Git().GitRows(), func(cr ChangeRow) bool { return cr.Kind == RowCommit })
+	}
+	if box() {
+		t.Error("有冲突时提交框该收着")
+	}
+	repo.Write("c.txt", "1\n两个都要\n")
+	repo.Git("add", "c.txt")
+	a.Repos().RefreshRepo(r, WhyManual)
+	wait("暂存", func() bool { return idle(r)() && r.Status.Conflicts == 0 && r.Status.Staged == 1 })
+	if box() {
+		t.Error("解决了、还没继续时提交框该收着")
+	}
+	a.Git().OpenCommit(r)
+	if !box() {
+		t.Error("点开了提交框该在")
+	}
+	*a.Git().CommitMsgInput(r) = "自己写的合并信息"
+	a.Git().CloseCommitBox(r)
+	if !box() {
+		t.Error("写了字的提交框不能收走")
+	}
+	a.Git().Commit(r)
+	wait("提交", func() bool { return idle(r)() && r.Extra.Ongoing == git.NoOp })
+	if got := repo.Git("log", "-1", "--format=%s|%p"); !strings.HasPrefix(got, "自己写的合并信息|") || len(strings.Fields(got)) != 2 {
+		t.Errorf("应是自己写的信息的合并提交：%q", got)
 	}
 }

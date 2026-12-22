@@ -206,7 +206,7 @@ func TestConflictGroup(t *testing.T) {
 	if repo.Status.Conflicts != 1 || repo.Status.Changes[0].Kind != git.Conflict || repo.Status.Changes[0].Path != "x.txt" {
 		t.Fatalf("冲突没认出来: %+v", repo.Status)
 	}
-	want := "✎ =冲突 x.txt =改动 y.txt z.txt" // 只有一个仓库：没有段头
+	want := "=冲突 x.txt =改动 y.txt z.txt" // 只有一个仓库：没有段头；合并停着：提交框收着
 	if got := rowsSummary(a.Git().GitRows()); got != want {
 		t.Errorf("Git 栏:\n got %s\nwant %s", got, want)
 	}

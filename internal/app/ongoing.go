@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/git"
 	"github.com/lemoeade/grove/internal/i18n"
 )
@@ -38,18 +40,84 @@ func OngoingTitle(r *Repo) string {
 // OngoingNote 是横幅第一行下面的小字：还有几个文件有冲突，或者可以继续了；拣选 / 还原好几个时后面还排着几个。
 func OngoingNote(r *Repo) string {
 	var s string
-	switch n := r.Status.Conflicts; {
-	case n > 0:
-		s = i18n.Tn("还有 %d 个文件有冲突：在编辑器里解决，再点“标记为已解决”", n)
-	case r.Extra.Ongoing == git.Merging: // 提交框也能提交这次合并（MergeReady）
-		s = i18n.T("冲突都解决了：点继续，或在提交框里写信息提交")
-	default:
+	if n := r.Status.Conflicts; n > 0 {
+		s = i18n.Tn("还有 %d 个文件有冲突", n)
+	} else {
 		s = i18n.T("冲突都解决了，可以继续")
 	}
 	if n := r.Extra.Progress.Left; n > 0 {
 		s += i18n.Tn("；后面还排着 %d 个提交", n)
 	}
 	return s
+}
+
+// OngoingStep 是停下来的操作现在该做的一步，横幅上唯一的主按钮就是它（ui 的 stepButton）：一路点下去就做完。
+type OngoingStep struct {
+	Kind StepKind
+	Path string // 要打开、要标记的文件；别的两种为空
+}
+
+// StepKind 是 OngoingStep 的几种。
+type StepKind int
+
+const (
+	StepContinue StepKind = iota // 没有冲突了：接着做（ContinueOngoing）
+	StepOpen                     // 当前标签不是冲突文件：打开第一个
+	StepNext                     // 当前标签里还有冲突标记：去下一处
+	StepResolve                  // 当前标签的标记都处理完了，仓库还把它当冲突：标记为已解决
+)
+
+// OngoingStep 是仓库 r 现在该做的一步。
+func (om OpsMod) OngoingStep(r *Repo) OngoingStep {
+	d, first := om.a.Ed().CurrentDoc(), ""
+	for _, ch := range r.Status.Changes {
+		if ch.Kind != git.Conflict { // 冲突排在最前面
+			break
+		}
+		switch at := onConflict(d, r, ch); {
+		case at && len(d.ConflictBlocks()) > 0:
+			return OngoingStep{Kind: StepNext}
+		case at && !d.Loading:
+			return OngoingStep{Kind: StepResolve, Path: ch.Path}
+		case at:
+			return OngoingStep{Kind: StepOpen, Path: ch.Path}
+		case first == "":
+			first = ch.Path
+		}
+	}
+	if first == "" {
+		return OngoingStep{}
+	}
+	return OngoingStep{Kind: StepOpen, Path: first}
+}
+
+// onConflict 是当前标签 d 就是 OpenConflict 给冲突 ch 打开的那个：文件，或者工作区里没有这个文件时的 Diff。
+func onConflict(d *docs.Doc, r *Repo, ch git.Change) bool {
+	return d != nil && d.Root == r.Root && d.Rel == ch.Path && d.OnConflict()
+}
+
+// DoOngoingStep 做 st 这一步。打开、去下一处以后键盘在编辑器里：接着就是改它。
+func (om OpsMod) DoOngoingStep(r *Repo, st OngoingStep) {
+	switch st.Kind {
+	case StepContinue:
+		om.ContinueOngoing(r)
+	case StepOpen:
+		i := slices.IndexFunc(r.Status.Changes, func(ch git.Change) bool { return ch.Kind == git.Conflict && ch.Path == st.Path })
+		if i < 0 {
+			return
+		}
+		if d := om.OpenConflict(r, r.Status.Changes[i], false); d.IsFile() {
+			d.JumpTo(docs.Jump{Conflict: true})
+		}
+		om.a.Win().RequestFocus(FocusEditor)
+	case StepNext:
+		if d := om.a.Ed().CurrentDoc(); d != nil {
+			om.GoToConflict(d, 1)
+			om.a.Win().RequestFocus(FocusEditor)
+		}
+	case StepResolve:
+		om.MarkResolvedPath(r, st.Path)
+	}
 }
 
 // ContinueOngoing 接着做停下来的操作（git rebase --continue 之类，用原来的提交信息，不开编辑器）。

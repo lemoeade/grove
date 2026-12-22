@@ -362,9 +362,11 @@ func (gm GitMod) AllGitOpen() bool {
 	return !slices.ContainsFunc(gm.a.Ws.Repos, func(r *Repo) bool { return !r.Plain && !gm.GitOpen(r) })
 }
 
-// CommitShown 是提交框展开着：有已暂存的改动、写了信息、合并的冲突都解决了，或用户点开了"提交…"。
+// CommitShown 是提交框展开着：用户点开了、写了信息、在修改上一次提交，或有已暂存的改动。合并、变基停在一半时不因为有已暂存的
+// 就展开：那时候该点的是横幅上的（OngoingStep），两个主按钮不知道点哪个。
 func CommitShown(r *Repo) bool {
-	return PanelOf(r).CommitOpen || PanelOf(r).CommitMsg != "" || r.Status.Staged > 0 || PanelOf(r).Amend || MergeReady(r)
+	p := PanelOf(r)
+	return p.CommitOpen || p.CommitMsg != "" || p.Amend || r.Status.Staged > 0 && r.Extra.Ongoing == git.NoOp
 }
 
 // OpenCommit 点开仓库段里的"提交…"，下一帧焦点给提交信息框。
@@ -434,7 +436,7 @@ func (gm GitMod) appendRepo(rows []ChangeRow, r *Repo) []ChangeRow {
 	}
 	// 提交框在改动上面：文件多时不用滚到段底才够得着。
 	// 干净的仓库也能修改上一次提交（只改信息）
-	if r.Status.Count > 0 || CommitShown(r) {
+	if CommitShown(r) || r.Status.Count > 0 && r.Extra.Ongoing == git.NoOp {
 		rows = append(rows, ChangeRow{Kind: RowCommit, Repo: r})
 	}
 	if r.Status.Count > 0 {

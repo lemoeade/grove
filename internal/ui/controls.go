@@ -98,36 +98,51 @@ func dlgButton(label string, k btnKind, disabled func() bool, focus bool, fn fun
 // bannerButton 是横幅里带底的按钮（高 barCtlHeight）：primary 是主按钮（继续、应用），其余是次要的；
 // why（nil 是总能点）不空时灰着、点了没用，提示里写原因、不写 tip——不调 Disabled（那样 Tab 停不到它，读屏也念不到原因）。
 func bannerButton(label, tip string, why func() string, primary bool, fn func()) wui.Element {
-	if why == nil {
-		why = func() string { return "" }
-	}
-	k := btnPlain
-	if primary {
-		k = btnPrimary
-	}
-	no := read(why)
-	b := wui.ButtonBase().Label(label).Style(style.Height(barCtlHeight), style.Padding(0, 10), style.Dynamic(func() style.Attr {
-		if no.Get() == "" {
+	return liveBannerButton(func() bannerLook {
+		l := bannerLook{label: label, tip: tip, primary: primary}
+		if why != nil {
+			l.why = why()
+		}
+		return l
+	}, fn)
+}
+
+// bannerLook 是横幅按钮现在的样子：字、提示、灰着的原因（"" 是能点）、是不是主按钮。
+type bannerLook struct {
+	label, tip, why string
+	primary         bool
+}
+
+// liveBannerButton 是字和做的事会变的横幅按钮：一直是同一个按钮，变了键盘还在它上面。
+func liveBannerButton(look func() bannerLook, fn func()) wui.Element {
+	l := read(look)
+	b := wui.ButtonBase().Label(func() string { return l.Get().label }).Style(style.Height(barCtlHeight), style.Padding(0, 10), style.Dynamic(func() style.Attr {
+		k := btnPlain
+		if l.Get().primary {
+			k = btnPrimary
+		}
+		if l.Get().why == "" {
 			return buttonLook(k)
 		}
 		off := buttonOff(k)
 		return style.Of(buttonLook(k), off, style.Hover(off), style.Pressed(off))
 	}))
 	tooltip(b, func() string {
-		switch w := no.Get(); {
-		case w != "":
-			return withWhy(label, w)
-		case tip != "":
-			return label + "\n" + tip
+		switch l := l.Get(); {
+		case l.why != "":
+			return withWhy(l.label, l.why)
+		case l.tip != "":
+			return l.label + "\n" + l.tip
+		default:
+			return l.label
 		}
-		return label
 	})
 	return b.OnClick(func() {
-		if why() == "" {
+		if look().why == "" {
 			fn()
 		}
 	}).Children(func() {
-		wui.Text(label).Style(style.FontSize(noteFont), style.FontWeight(500), style.SingleLine(true))
+		wui.Text(func() string { return l.Get().label }).Style(style.FontSize(noteFont), style.FontWeight(500), style.SingleLine(true))
 	})
 }
 

@@ -733,7 +733,6 @@
   "冲突标记都处理完了": "No conflict markers left",
   "冲突都解决了，可以继续": "All conflicts resolved, ready to continue",
   "冲突都解决了：提交这次合并": "All conflicts resolved: commit this merge",
-  "冲突都解决了：点继续，或在提交框里写信息提交": "All conflicts resolved: click Continue, or write a message in the commit box and commit",
   "冲突：两个都要": "Conflict: Accept Both",
   "冲突：用他们的": "Conflict: Accept Theirs",
   "冲突：用我的": "Conflict: Accept Ours",
@@ -2132,8 +2131,6 @@
   "还原提交": "Revert Commit",
   "还原这个提交…": "Revert This Commit…",
   "还有 %d 个文件有冲突": "Files still in conflict: %d",
-  "还有 %d 个文件有冲突：先解决、标记为已解决，才能继续": "Files still in conflict: %d. Resolve them and mark them resolved before continuing",
-  "还有 %d 个文件有冲突：在编辑器里解决，再点“标记为已解决”": "Files still in conflict: %d. Resolve them in the editor, then click “Mark as Resolved”",
   "还有 %d 处冲突标记，标成已解决？": "%d conflicts still have markers. Mark as resolved anyway?",
   "还有 %d 处冲突标记，标成已解决？|1": "%d conflict still has markers. Mark as resolved anyway?",
   "还有 %d 项没列": "%d more not listed",
@@ -2737,5 +2734,9 @@
   "%s，等第二个键…": "%s, then a second key…",
   "编辑器有 %d 条命令的键以它开头，保存后它们没有快捷键": "%d editor commands have keys that start with it; they lose them when you save",
   "编辑器有 %d 条命令的键以它开头，保存后它们没有快捷键|1": "%d editor command has a key that starts with it; it loses it when you save",
-  "没有未提交的改动": "No uncommitted changes"
+  "没有未提交的改动": "No uncommitted changes",
+  "写提交信息…": "Write a Message…",
+  "打开提交框，自己写这次提交的信息": "Open the commit box to write this commit's message yourself",
+  "在编辑器里打开 %s，光标放到第一处冲突": "Open %s in the editor with the caret on the first conflict",
+  "保存 %s 并 git add": "Save %s and git add it"
 }
