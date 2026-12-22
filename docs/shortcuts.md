@@ -90,6 +90,7 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | ⌘G | Find Next |
 | ⌃G | Go to Line… |
 | ⌃⇧O | Go to Symbol… |
+| ⌘F12 | Go to Implementation |
 | ⇧F12 | Find References |
 | ⇧⌘Space | Signature Help |
 | F2 | Rename Symbol… |

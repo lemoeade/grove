@@ -208,6 +208,51 @@ func TestLSPDefinitionAcrossRepos(t *testing.T) {
 	}
 }
 
+// 跳到实现、跳到类型定义（⌘F12）：一处直接开，几处开面板、写几处和哪个服务器；没有时说一声，不按名字乱找；服务器不会的灰着。
+func TestLSPImplementation(t *testing.T) {
+	alpha, _, _, ws := testutil.ThreeRepos(t)
+	alpha.Write("main.go", "package main\n\nfunc main() {\n\tvar store Store\n\tstore.Load()\n\tstore.Save()\n\tnobody()\n}\n")
+	alpha.Write("store.go", "package main\n\ntype Store interface{ Load(); Save() }\n\nfunc (m mem) Load() {}\n\nfunc (d disk) Save() {}\n\nfunc (m mem) Save() {}\n\nfunc nobody() {}\n")
+	sp, _ := useFakeLSP(t, lsptest.Config{}, false)
+	a, wait := lspApp(t, ws)
+	d := openSynced(t, a, wait, a.Ws.Repos[0], "main.go")
+	if why := a.LSP().ImplementationWhy(d); why == "" {
+		t.Error("没就绪时应说原因")
+	}
+	st := openSynced(t, a, wait, a.Ws.Repos[0], "store.go")
+	readyIn(t, a, wait, sp, d, d.Abs, st.Abs)
+	from := func(needle string) {
+		t.Helper()
+		a.Ed().OpenFile(a.Ws.Repos[0], "main.go", true)
+		cursorAt(t, d, needle, 1)
+	}
+	from("Load()")
+	a.Exec("editor.implementation")
+	wait("跳到实现", func() bool { return a.Ed().CurrentDoc() == st && st.CaretPos().Line == 4 })
+	from("store.Load")
+	a.Exec("editor.typeDefinition")
+	wait("跳到类型定义", func() bool { return a.Ed().CurrentDoc() == st && st.CaretPos().Line == 2 })
+
+	from("Save()")
+	a.Exec("editor.implementation")
+	wait("开面板", func() bool { return a.Ws.Palette.Open })
+	a.Palette().UpdatePalette()
+	if got := len(a.Ws.Palette.Items); got != 2 {
+		t.Fatalf("面板里 %d 处，应为 2 处：%q", got, symLocs(a.Ws.Palette.Items))
+	}
+	if note := a.Ws.Palette.lspNote; note != "2 处实现 · gopls" {
+		t.Errorf("框下面写着 %q", note)
+	}
+	a.Palette().ClosePalette()
+
+	from("nobody()")
+	a.Exec("editor.implementation")
+	wait("说没找到", func() bool { return strings.Contains(a.Ws.saying.Text, "没找到光标处的实现") })
+	if a.Ed().CurrentDoc() != d {
+		t.Error("没有实现时不该按名字跳走")
+	}
+}
+
 // 服务器按符号链接那边的路径报工作区里的文件：开的是仓库里的那个，照常能改，不说它在仓库外。
 func TestOpenLockedThroughLink(t *testing.T) {
 	root, ws := testutil.TempRepo(t)

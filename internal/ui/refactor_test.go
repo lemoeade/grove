@@ -335,6 +335,32 @@ func TestCodeActionUI(t *testing.T) {
 	}
 }
 
+// 悬停在诊断上：提示里有“快速修复…”，点了问的是那个诊断的位置，光标在别处也一样；没有语言服务器能问时没有这个按钮。
+func TestHoverQuickFix(t *testing.T) {
+	a, tt, wait, d, _, _ := refactorUI(t)
+	at := strings.Index(refMain, "BAD") + 1
+	uitest.Select(d, 0, 0)
+	hover := func() {
+		tt.Frame()
+		edHover(a.W.Settings(), a.LSP(), d, at)
+		tt.Frame()
+	}
+	wait("提示里有快速修复", func() bool { hover(); return shows(tt, "快速修复…") })
+	mustClick(t, tt, "快速修复…")
+	wait("代码操作列表", func() bool {
+		tt.Frame()
+		return uitest.PaletteOpen(a) && a.Ws.PaletteView().Mode() == app.PaletteCodeAction && len(uitest.PaletteItems(a)) > 0
+	})
+	if got := uitest.ItemText(uitest.PaletteItems(a)[0]); got != lsptest.TitleFixBad {
+		t.Fatalf("第一项是 %q", got)
+	}
+	if shows(tt, "快速修复…") {
+		t.Error("列表开了，提示还在")
+	}
+	tt.Key(0, wui.KeyEnter)
+	wait("改了", func() bool { tt.Frame(); return strings.Contains(uitest.Text(d), "var x = GOOD") })
+}
+
 // toastLike 是提示（还在 a.Toast 里，或已经画出来了）以 prefix 开头。
 func toastLike(a *app.App, tt *uitest.Tester, prefix string) bool {
 	if strings.HasPrefix(uitest.Toast(a), prefix) {

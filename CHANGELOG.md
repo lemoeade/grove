@@ -42,6 +42,9 @@ What changed in each version, newest first.
   - The title bar ends with the function, class or heading you're in; click it for Go to Symbol.
   - Hold `⌃` and press Tab: the tabs you used last are listed, and the one you stop on opens when you let go. A quick
     `⌃Tab` still goes back to the previous tab.
+  - Go to Implementation (`⌘F12`) and Go to Type Definition, for languages with a running language server.
+  - Hovering a problem offers Quick Fix…, wherever the cursor is.
+  - The Problems panel has one section per file, and each row starts with the message instead of the path.
   - New settings: line height, and turning the minimap off.
 - `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists
   commands only.

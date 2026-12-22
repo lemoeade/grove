@@ -86,8 +86,18 @@ func (lm Mod) CodeActionWhy(d *docs.Doc) string {
 	return i18n.Tf("%s 不支持代码操作", e.spec.Name)
 }
 
-// CodeAction 是 ⌘.：问光标处（有选区时问选区）的代码操作，有就开命令面板列出来，没有提示一声。
+// CodeAction 是 ⌘.：问光标处（有选区时问选区）的代码操作。
 func (lm Mod) CodeAction(d *docs.Doc) {
+	if d == nil {
+		lm.CodeActionAt(d, 0, 0)
+		return
+	}
+	sel := d.Selection()
+	lm.CodeActionAt(d, min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head))
+}
+
+// CodeActionAt 问 d 里 [from, to) 的代码操作，有就开命令面板列出来，没有提示一声。
+func (lm Mod) CodeActionAt(d *docs.Doc, from, to int) {
 	if why := lm.CodeActionWhy(d); why != "" {
 		lm.h.SayNot(why)
 		return
@@ -98,8 +108,6 @@ func (lm Mod) CodeAction(d *docs.Doc) {
 		return
 	}
 	doc := lm.lspDoc(d, reg)
-	sel := d.Selection()
-	from, to := min(sel.Anchor, sel.Head), max(sel.Anchor, sel.Head)
 	ws := lm.h.Scope()
 	buf, dgen := d.Buf, d.Gen.Count()
 	seq := lm.st().edit.seq.Next()

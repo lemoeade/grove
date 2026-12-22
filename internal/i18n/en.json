@@ -2725,5 +2725,17 @@
   "行尾显示问题": "Problems at line end",
   "行高": "Line height",
   "错误和警告的消息写在那一行后面；指针停上去看全文": "Writes error and warning messages after their line; hover over one for the full text",
-  "最近用过的标签": "Recently used tabs"
+  "最近用过的标签": "Recently used tabs",
+  "跳到实现": "Go to Implementation",
+  "跳到类型定义": "Go to Type Definition",
+  "%s 不支持跳到实现": "%s doesn't support Go to Implementation",
+  "%s 不支持跳到类型定义": "%s doesn't support Go to Type Definition",
+  "%s 没找到光标处的实现": "%s found no implementation at the cursor",
+  "%s 没找到光标处的类型定义": "%s found no type definition at the cursor",
+  "%d 处实现": "%d implementations",
+  "%d 处实现|1": "%d implementation",
+  "%d 处类型定义": "%d type definitions",
+  "%d 处类型定义|1": "%d type definition",
+  "快速修复…": "Quick Fix…",
+  "列出这里的代码操作": "List code actions here"
 }

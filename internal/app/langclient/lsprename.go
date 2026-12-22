@@ -27,13 +27,18 @@ type RenameAsk struct {
 	srv string // 语言服务器的名字（输入框上面的标题写它）
 }
 
-// lspWriteWhy 是写操作（改名、代码操作）在 d 上不能用的原因（空 = 能用）：has 看服务器支不支持，unsup 是不支持时的话。
+// lspWriteWhy 是写操作（改名、代码操作）在 d 上不能用的原因（空 = 能用），别的同 lspWhy。
 func (lm Mod) lspWriteWhy(d *docs.Doc, has func(lsp.Features) bool, unsup func(name string) string) string {
-	if d == nil || !d.IsFile() || d.Buf == nil || !CanGoToDefinition(d) {
-		return i18n.T("不是代码文件")
-	}
-	if !d.Editable() {
+	if CanGoToDefinition(d) && !d.Editable() {
 		return i18n.T("文件是只读的")
+	}
+	return lm.lspWhy(d, has, unsup)
+}
+
+// lspWhy 是主语言服务器的一项功能在 d 上不能用的原因（空 = 能用）：has 看服务器支不支持，unsup 是不支持时的话。
+func (lm Mod) lspWhy(d *docs.Doc, has func(lsp.Features) bool, unsup func(name string) string) string {
+	if !CanGoToDefinition(d) {
+		return i18n.T("不是代码文件")
 	}
 	sp, ok := lm.lspSpecOf(d)
 	if !ok {

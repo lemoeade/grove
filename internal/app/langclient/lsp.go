@@ -160,7 +160,7 @@ type State struct {
 	idle   int
 	swept  time.Time // 上次清掉没有标签的登记
 
-	defSeq    core.Latest // 跳到定义的请求号：只认最后一次
+	defSeq    core.Latest // 跳到定义、实现、类型定义的请求号：只认最后一次
 	hovers    []lspHoverHit
 	hoverWait map[lspHoverKey]bool
 	hoverWant lspHoverKey // 最后一次要的悬停：回来的不是它就只进缓存

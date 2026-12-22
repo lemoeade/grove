@@ -221,7 +221,12 @@ under their type), keeping the last server tree while typing and falling back to
 `⌘T` (`#`) shows name-based index matches immediately and appends deduplicated server workspace symbols after
 `LSPSymbolDelay` (150 ms).
 
-### Find References
+### Implementation, type definition and references
+
+`Server.Locate` asks for a definition, an implementation or a type definition; `lspLocate` runs the three the same way (one
+place opens, several are listed in the Command Palette with `"N implementations · <server>"`). Only a definition falls back
+to names. Go to Implementation (`⌘F12`) and Go to Type Definition are dimmed with a reason while no server can answer
+(`lspWhy`), and say so when the server finds nothing.
 
 `FindReferences` (`⇧F12`, `LSPRefTimeout` 5 s) lists up to 1,000 server references in the Command Palette
 (`"N references · <server>"`). Falls back to sidebar name-based search (with a toast on empty/error/timeout).

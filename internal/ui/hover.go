@@ -15,7 +15,7 @@ import (
 func tipBody(lsp langclient.Mod, d *docs.Doc, body any) {
 	b, _ := body.(langclient.HoverTip)
 	if len(b.Diags) > 0 {
-		diagnosticRows(b.Diags)
+		diagnosticRows(lsp, d, b.Diags)
 	}
 	if b.Hover != nil {
 		hoverBody(lsp, d, b.Hover)

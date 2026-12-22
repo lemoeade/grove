@@ -25,6 +25,8 @@ type Features struct {
 	WorkspaceSymbols              bool
 	References                    bool
 	Definition, Hover             bool
+	Implementation                bool
+	TypeDefinition                bool
 	// 触发字符。切片和服务器的能力共用，不要改。
 	CompletionTriggers                     []string
 	SignatureTriggers, SignatureRetriggers []string
@@ -44,6 +46,7 @@ func featuresOf(c ServerCapabilities, enc Encoding) *Features {
 		SignatureHelp: c.SignatureHelpProvider, DocumentSymbols: c.DocumentSymbolProvider,
 		WorkspaceSymbols: c.WorkspaceSymbolProvider, References: c.ReferencesProvider,
 		Definition: c.DefinitionProvider, Hover: c.HoverProvider,
+		Implementation: c.ImplementationProvider, TypeDefinition: c.TypeDefinitionProvider,
 		CompletionTriggers: c.TriggerCharacters,
 		SignatureTriggers:  c.SignatureTriggers, SignatureRetriggers: c.SignatureRetriggers,
 		Rename: c.RenameProvider, PrepareRename: c.RenameProvider && c.PrepareRename,

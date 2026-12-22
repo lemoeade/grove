@@ -432,9 +432,9 @@ type lspTarget struct {
 	text      string
 }
 
-// lspDefinition 问语言服务器 d 里 off 处的定义（GoToDefinition）：服务器没就绪返回 false（调用的走按名字找）。
-// 回来时工作区、标签、内容、光标有一样变了就丢掉；出错、空、超时走按名字找。
-func (lm Mod) lspDefinition(d *docs.Doc, off int) bool {
+// lspLocate 问语言服务器 d 里 off 处的定义、实现或类型定义，开过去：服务器没就绪返回 false。
+// 回来时工作区、标签、内容、光标有一样变了就丢掉；出错、空、超时叫 none（定义走按名字找，别的说一声）。
+func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, none func(server string)) bool {
 	reg := lm.lspReady(d)
 	if reg == nil {
 		return false
@@ -447,7 +447,7 @@ func (lm Mod) lspDefinition(d *docs.Doc, off int) bool {
 	timeout := lm.h.Env().LSPTimeout
 	core.Go(ws, func(parent context.Context) ([]lspTarget, error) {
 		ctx, cancel := context.WithTimeout(parent, timeout)
-		res, err := srv.Definition(ctx, doc, off)
+		res, err := srv.Locate(ctx, at, doc, off)
 		cancel()
 		return resolveLSPLocations(srv.Name(), res.Locations, res.Encoding, open, lspMaxTargets), err
 	}, func(ts []lspTarget, err error) {
@@ -460,10 +460,17 @@ func (lm Mod) lspDefinition(d *docs.Doc, off int) bool {
 			return // 等的时候改了、换了、移走了：这次作废
 		}
 		if err != nil || len(ts) == 0 {
-			lm.goToDefinitionByName(d, off)
+			none(srv.Name())
 			return
 		}
-		lm.lspJump(d, off, ts)
+		note := ""
+		switch at {
+		case lsp.AtImplementation:
+			note = i18n.Tf("%s · %s", i18n.Tn("%d 处实现", len(ts)), srv.Name())
+		case lsp.AtTypeDefinition:
+			note = i18n.Tf("%s · %s", i18n.Tn("%d 处类型定义", len(ts)), srv.Name())
+		}
+		lm.lspJump(d, off, ts, note)
 	})
 	return true
 }
@@ -557,8 +564,8 @@ func lspWordHits(word string) []int {
 	return hits
 }
 
-// lspJump 跳到定义的结果（主线程）：一处直接开，几处开面板。
-func (lm Mod) lspJump(d *docs.Doc, off int, ts []lspTarget) {
+// lspJump 跳到定义、实现、类型定义的结果（主线程）：一处直接开，几处开面板，框下面写 note。
+func (lm Mod) lspJump(d *docs.Doc, off int, ts []lspTarget, note string) {
 	word, _, _ := identAt(d.Buf, off)
 	if len(ts) == 1 || word == "" {
 		lm.lspOpenTarget(ts[0])
@@ -578,7 +585,7 @@ func (lm Mod) lspJump(d *docs.Doc, off int, ts []lspTarget) {
 		items = append(items, it)
 	}
 	slices.SortStableFunc(items, func(x, y Item) int { return cmp.Compare(lspNear(x, d), lspNear(y, d)) })
-	lm.h.ShowDefs(word, d, "", items, "")
+	lm.h.ShowDefs(word, d, "", items, note)
 }
 
 // lspNear 是面板里的先后：这个文件的、同一个仓库的、别的仓库的、仓库外的。

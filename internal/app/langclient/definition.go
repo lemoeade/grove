@@ -11,6 +11,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/lsp"
 	"github.com/lemoeade/grove/internal/outline"
 	"github.com/lemoeade/grove/internal/repo"
 	"github.com/lemoeade/grove/internal/text"
@@ -109,10 +110,40 @@ func (lm Mod) GoToDefinition(d *docs.Doc, off int) {
 	if !CanGoToDefinition(d) {
 		return
 	}
-	if lm.lspDefinition(d, off) { // 语言服务器就绪：先问它，回来再定（出错、空、超时回到下面）
+	// 语言服务器就绪：先问它，回来再定（出错、空、超时按名字找）
+	if !lm.lspLocate(lsp.AtDefinition, d, off, func(string) { lm.goToDefinitionByName(d, off) }) {
+		lm.goToDefinitionByName(d, off)
+	}
+}
+
+// ImplementationWhy、TypeDefinitionWhy 是跳到实现、跳到类型定义在 d 上不能用的原因（空 = 能用）：两样只有语言服务器知道，
+// 按名字找不出来，所以没有退路。
+func (lm Mod) ImplementationWhy(d *docs.Doc) string {
+	return lm.lspWhy(d, func(f lsp.Features) bool { return f.Implementation },
+		func(name string) string { return i18n.Tf("%s 不支持跳到实现", name) })
+}
+
+func (lm Mod) TypeDefinitionWhy(d *docs.Doc) string {
+	return lm.lspWhy(d, func(f lsp.Features) bool { return f.TypeDefinition },
+		func(name string) string { return i18n.Tf("%s 不支持跳到类型定义", name) })
+}
+
+// GoToImplementation 跳到 d 光标处那个名字的实现（接口、抽象方法的；几处时开面板）。
+func (lm Mod) GoToImplementation(d *docs.Doc) {
+	if why := lm.ImplementationWhy(d); why != "" {
+		lm.h.SayNot(why)
 		return
 	}
-	lm.goToDefinitionByName(d, off)
+	lm.lspLocate(lsp.AtImplementation, d, d.Caret(), func(server string) { lm.h.SayNot(i18n.Tf("%s 没找到光标处的实现", server)) })
+}
+
+// GoToTypeDefinition 跳到 d 光标处那个名字的类型的定义。
+func (lm Mod) GoToTypeDefinition(d *docs.Doc) {
+	if why := lm.TypeDefinitionWhy(d); why != "" {
+		lm.h.SayNot(why)
+		return
+	}
+	lm.lspLocate(lsp.AtTypeDefinition, d, d.Caret(), func(server string) { lm.h.SayNot(i18n.Tf("%s 没找到光标处的类型定义", server)) })
 }
 
 // goToDefinitionByName 按名字找定义（没有语言服务器、或它没给出结果时）。

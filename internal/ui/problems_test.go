@@ -1,6 +1,9 @@
 package ui
 
 import (
+	"fmt"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +71,19 @@ func TestProblemsPanel(t *testing.T) {
 	mustText(t, tt, "问题 2")
 	above(t, tt, "declared and not used: unused", "shadow")
 	above(t, tt, "shadow", "just a note")
+	// 一个文件一段：标题行写文件名、在哪、几条，下面每条先写信息
+	var rows []string
+	for _, r := range problemRowsOf(list, a.Probs().ProblemDir) {
+		if r.head {
+			rows = append(rows, fmt.Sprintf("%s（%s）%d", filepath.Base(r.q.Abs()), r.dir, r.n))
+		} else {
+			rows = append(rows, fmt.Sprintf("%d %s", r.i, r.q.At()))
+		}
+	}
+	if want := []string{"cart.go（shop）1", "0 4:6", "main.go（shop）1", "1 2:5", "util.go（lib）1", "2 1:1"}; !slices.Equal(rows, want) {
+		t.Fatalf("分段：%q", rows)
+	}
+	above(t, tt, "cart.go，1 个问题", "declared and not used: unused")
 	a.Repos().MoveRepo(lib, 0) // 侧栏拖动仓库：面板马上按新顺序排，不等下一次检查
 	tt.Frame()
 	if list, _, _ := a.Probs().ProblemList(); len(list) != 3 || a.Probs().ProblemPlace(list[0]) != "lib · util.go:1:1" {

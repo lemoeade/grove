@@ -22,6 +22,8 @@ const (
 	MethodDidClose               = "textDocument/didClose"
 	MethodPublishDiagnostics     = "textDocument/publishDiagnostics"
 	MethodDefinition             = "textDocument/definition"
+	MethodImplementation         = "textDocument/implementation"
+	MethodTypeDefinition         = "textDocument/typeDefinition"
 	MethodHover                  = "textDocument/hover"
 	MethodDidChangeFolders       = "workspace/didChangeWorkspaceFolders"
 	MethodDidChangeConfiguration = "workspace/didChangeConfiguration"
@@ -392,6 +394,8 @@ type TextDocumentClientCapabilities struct {
 	PublishDiagnostics PublishDiagnosticsCapability     `json:"publishDiagnostics"`
 	Hover              HoverClientCapabilities          `json:"hover"`
 	Definition         DefinitionClientCapabilities     `json:"definition"`
+	Implementation     DefinitionClientCapabilities     `json:"implementation"`
+	TypeDefinition     DefinitionClientCapabilities     `json:"typeDefinition"`
 	Completion         CompletionClientCapabilities     `json:"completion"`
 	SignatureHelp      SignatureHelpClientCapabilities  `json:"signatureHelp"`
 	DocumentSymbol     DocumentSymbolClientCapabilities `json:"documentSymbol"`
@@ -555,6 +559,8 @@ func clientCapabilities() ClientCapabilities {
 			PublishDiagnostics: PublishDiagnosticsCapability{VersionSupport: true},
 			Hover:              HoverClientCapabilities{ContentFormat: formats},
 			Definition:         DefinitionClientCapabilities{LinkSupport: true},
+			Implementation:     DefinitionClientCapabilities{LinkSupport: true},
+			TypeDefinition:     DefinitionClientCapabilities{LinkSupport: true},
 			DocumentSymbol: DocumentSymbolClientCapabilities{
 				HierarchicalDocumentSymbolSupport: true,
 				SymbolKind:                        ValueSet{span(26)},
@@ -615,6 +621,8 @@ type ServerCapabilities struct {
 	Sync               TextDocumentSync
 	HoverProvider      bool
 	DefinitionProvider bool
+	// ImplementationProvider、TypeDefinitionProvider 是跳到实现、跳到类型定义。
+	ImplementationProvider, TypeDefinitionProvider bool
 	// Folders 是服务器支持多个 workspace folder；FolderChanges 是它接受 didChangeWorkspaceFolders。
 	Folders, FolderChanges bool
 	// TriggerCharacters 是补全的触发字符。
@@ -682,6 +690,8 @@ func (c *ServerCapabilities) UnmarshalJSON(b []byte) error {
 		Sync             TextDocumentSync `json:"textDocumentSync"`
 		Hover            option[none]     `json:"hoverProvider"`
 		Definition       option[none]     `json:"definitionProvider"`
+		Implementation   option[none]     `json:"implementationProvider"`
+		TypeDefinition   option[none]     `json:"typeDefinitionProvider"`
 		References       option[none]     `json:"referencesProvider"`
 		DocumentSymbol   option[none]     `json:"documentSymbolProvider"`
 		WorkspaceSymbol  option[none]     `json:"workspaceSymbolProvider"`
@@ -722,6 +732,8 @@ func (c *ServerCapabilities) UnmarshalJSON(b []byte) error {
 
 		HoverProvider:           raw.Hover.On,
 		DefinitionProvider:      raw.Definition.On,
+		ImplementationProvider:  raw.Implementation.On,
+		TypeDefinitionProvider:  raw.TypeDefinition.On,
 		ReferencesProvider:      raw.References.On,
 		DocumentSymbolProvider:  raw.DocumentSymbol.On,
 		WorkspaceSymbolProvider: raw.WorkspaceSymbol.On,

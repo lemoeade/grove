@@ -9,10 +9,17 @@ import (
 
 // 语言服务器模块的命令（commands.go 的 buildCommands 按原来的位置插进去，菜单、快捷键文档不变）。
 
-// lspEditorCommands 是编辑器里光标处的语言功能：查找引用、签名帮助、重命名符号、代码操作，和格式化文档。
+// lspEditorCommands 是编辑器里光标处的语言功能：跳到实现、跳到类型定义、查找引用、签名帮助、重命名符号、代码操作，和格式化文档。
 func lspEditorCommands() []*Command {
 	cmd, shift, alt := ui.Cmd, ui.Shift, ui.Alt
 	return []*Command{
+		// 跳到实现、类型定义（langclient 的 definition.go）：只有语言服务器知道，没有时灰着，后面写原因
+		{ID: "editor.implementation", Title: "跳到实现", Mods: cmd, Key: ui.KeyF12, Context: Editor,
+			Why: func(a *App) string { return a.LSP().ImplementationWhy(a.Ed().CurrentDoc()) },
+			Run: func(a *App) { a.LSP().GoToImplementation(a.Ed().CurrentDoc()) }},
+		{ID: "editor.typeDefinition", Title: "跳到类型定义", Context: Editor,
+			Why: func(a *App) string { return a.LSP().TypeDefinitionWhy(a.Ed().CurrentDoc()) },
+			Run: func(a *App) { a.LSP().GoToTypeDefinition(a.Ed().CurrentDoc()) }},
 		// 查找引用（langclient 的 references.go，下面的文件也在那里）：光标处的名字在侧栏搜索里整词搜整个工作区
 		{ID: "editor.findReferences", Title: "查找引用", Mods: shift, Key: ui.KeyF12, Context: Editor,
 			Enabled: func(a *App) bool { return langclient.CanGoToDefinition(a.Ed().CurrentDoc()) },

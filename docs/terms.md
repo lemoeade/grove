@@ -48,7 +48,7 @@ Terms in quotes are exact UI strings; the rest are the words to use in prose.
 | "Problems", "Output", "Terminal" | 问题、输出、终端 | The three tabs of the bottom panel ("Problems Panel" = 问题面板). Avoid: Diagnostics, Console; 诊断面板、控制台 |
 | "Show Inline Blame", "Status bar blame", "View File History" | 显示行内 blame、状态栏 blame、查看文件历史 | Caret-line end-of-line blame, status-bar blame item, and the file's interleaved commit + local-history view. |
 | "Match the file" | 跟文件里用的 | Automatic indentation setting that detects the file's own indentation. |
-| "Go to Definition", "Find References", "Show Definition on Hover" | 跳到定义、查找引用、悬停时显示定义 | Navigation: name-based, or from a language server when one is on. Avoid: Find All References; 转到定义、查找所有引用 |
+| "Go to Definition", "Go to Implementation", "Go to Type Definition", "Find References", "Show Definition on Hover" | 跳到定义、跳到实现、跳到类型定义、查找引用、悬停时显示定义 | Navigation: name-based, or from a language server when one is on (implementations and type definitions only from a server). Avoid: Find All References; 转到定义、查找所有引用 |
 
 ## Language servers
 

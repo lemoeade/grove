@@ -68,7 +68,8 @@ about 79 MiB of memory when idle.
   lists diagnostics labeled by server, `⌘.` Code Actions merges fixes from both, and the status bar shows `"ty, ruff"`.
 - When ready, language servers answer Go to Definition, hover, completions (with kind, type, docs and auto-imports in
   one undo step), Signature Help (`⇧⌘Space`, or typing `(` / `,`), outline, `⌘T` workspace symbols and Find References
-  (`⇧F12`), falling back to name-based lookup when off, starting or slow. Definitions outside the workspace open
+  (`⇧F12`), falling back to name-based lookup when off, starting or slow. **Go to Implementation** (`⌘F12`) and
+  **Go to Type Definition** need a server, and hovering a problem offers **Quick Fix…**. Definitions outside the workspace open
   read-only; files changed on disk (branch switch, `git pull`) are forwarded to the server.
 - **Rename Symbol** (`F2`) and **Code Actions** (`⌘.`) apply single-file edits directly in the open editor (`⌘Z` to
   undo) and open a multi-repo **refactor preview** for wider changes — nothing changes until you click **Apply**. Open

@@ -803,12 +803,35 @@ func firstProblem(d *docs.Doc, dir int, ok func(start int) bool) (text.Diagnosti
 	return text.Diagnostic{}, false
 }
 
+// At 是问题在文件里的位置：“行:列”，没有列时只有行。
+func (q Problem) At() string {
+	if q.Col > 0 {
+		return strconv.Itoa(q.Line) + ":" + strconv.Itoa(q.Col)
+	}
+	return strconv.Itoa(q.Line)
+}
+
+// ProblemDir 是问题的文件在哪个目录：“仓库 · 目录”，在仓库根上时只有仓库；只有一个仓库时不写仓库，仓库外的是 ~/…。
+func (m Mod) ProblemDir(q Problem) string {
+	r := m.h.RepoFor(q.Root)
+	if r == nil || q.Root == "" {
+		return files.Tilde(filepath.Dir(q.Abs()))
+	}
+	dir := path.Dir(q.Rel)
+	switch {
+	case dir == "." && len(m.h.Repos()) == 1:
+		return ""
+	case dir == ".":
+		return r.Name
+	case len(m.h.Repos()) == 1:
+		return dir
+	}
+	return r.Name + " · " + dir
+}
+
 // ProblemPlace 是问题在哪：“仓库 · 路径:行:列”（仓库外的是 ~/… 路径:行:列）。
 func (m Mod) ProblemPlace(q Problem) string {
-	at := strconv.Itoa(q.Line)
-	if q.Col > 0 {
-		at += ":" + strconv.Itoa(q.Col)
-	}
+	at := q.At()
 	if r := m.h.RepoFor(q.Root); r != nil && q.Root != "" {
 		return r.Name + " · " + q.Rel + ":" + at
 	}

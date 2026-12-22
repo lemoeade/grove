@@ -101,7 +101,7 @@ type Diagnostics struct {
 	Shared bool
 }
 
-// Definition 是跳到定义的结果。
+// Definition 是跳到定义、实现、类型定义（Locate）的结果。
 type Definition struct {
 	Holder    any      // 请求时的持有者
 	Version   uint64   // 请求时的版本：和当前版本不同就该丢掉
@@ -1269,11 +1269,32 @@ func (s *Server) onDiagnostics(ss *session, p PublishDiagnosticsParams, raws []j
 
 // ---- 请求 ----
 
-// Definition 问 d 里字节 off 处的定义。会先把 d 的文本同步给服务器。没就绪返回 ErrNotReady，
-// ctx 取消时给服务器发 $/cancelRequest 并返回 ctx.Err()。结果带请求时的 Holder 和 Version。
+// Place 是一个名字能跳去的地方。
+type Place int
+
+const (
+	AtDefinition     Place = iota // 定义
+	AtImplementation              // 实现（接口、抽象方法的）
+	AtTypeDefinition              // 它的类型的定义
+)
+
+// Definition 问 d 里字节 off 处的定义，同 Locate。
 func (s *Server) Definition(ctx context.Context, d Doc, off int) (Definition, error) {
+	return s.Locate(ctx, AtDefinition, d, off)
+}
+
+// Locate 问 d 里字节 off 处的名字的定义、实现或类型定义。会先把 d 的文本同步给服务器。没就绪返回 ErrNotReady，
+// ctx 取消时给服务器发 $/cancelRequest 并返回 ctx.Err()。结果带请求时的 Holder 和 Version。
+func (s *Server) Locate(ctx context.Context, at Place, d Doc, off int) (Definition, error) {
+	method, has := MethodDefinition, func(c ServerCapabilities) bool { return c.DefinitionProvider }
+	switch at {
+	case AtImplementation:
+		method, has = MethodImplementation, func(c ServerCapabilities) bool { return c.ImplementationProvider }
+	case AtTypeDefinition:
+		method, has = MethodTypeDefinition, func(c ServerCapabilities) bool { return c.TypeDefinitionProvider }
+	}
 	var locs Locations
-	_, enc, _, err := s.callRaw(ctx, &d, MethodDefinition, func(c ServerCapabilities) bool { return c.DefinitionProvider }, posParams(d, off), &locs)
+	_, enc, _, err := s.callRaw(ctx, &d, method, has, posParams(d, off), &locs)
 	if err != nil {
 		return Definition{}, err
 	}

@@ -623,8 +623,9 @@ func edDiagnosticsAt(d *docs.Doc, off int) []text.Diagnostic {
 	return out
 }
 
-// diagnosticRows 是悬停提示里诊断的那几行：按严重程度上色的一个点，消息，后面淡字写来源。
-func diagnosticRows(ds []text.Diagnostic) {
+// diagnosticRows 是悬停提示里诊断的那几行：按严重程度上色的一个点，消息，后面淡字写来源。语言服务器能给代码操作时下面有
+// “快速修复…”：问的是这几个诊断都盖住的那一段，光标不用先挪过来。
+func diagnosticRows(lsp langclient.Mod, d *docs.Doc, ds []text.Diagnostic) {
 	t := theme()
 	ct, size := fullCodeTheme(t), style.FontSize(noteFont)
 	for _, g := range ds {
@@ -636,6 +637,17 @@ func diagnosticRows(ds []text.Diagnostic) {
 			}
 		})
 	}
+	if lsp.CodeActionWhy(d) != "" {
+		return
+	}
+	from, to := ds[0].Start, ds[0].End
+	for _, g := range ds[1:] {
+		from, to = max(from, g.Start), min(to, g.End)
+	}
+	linkButton(i18n.T("快速修复…"), app.Tip(i18n.T("列出这里的代码操作"), "editor.codeAction")).OnClick(func() {
+		langclient.PopupsOf(d).CloseTip()
+		lsp.CodeActionAt(d, from, max(from, to))
+	})
 }
 
 func severityColor(ct *ged.Theme, s text.Severity) style.Color {
@@ -703,6 +715,10 @@ func (w *edWire) menu(m menu) {
 	mergeMenu(w.ops, m, d)
 	if langclient.CanGoToDefinition(d) {
 		edKey(m.Item(i18n.T("跳到定义")), text.GoToDefinition).Do(func() { w.lsp.GoToDefinition(d, d.Caret()) })
+		if w.lsp.HasLSP(d) {
+			key(whyItem(m, i18n.T("跳到实现"), w.lsp.ImplementationWhy(d)), "editor.implementation").Do(func() { w.lsp.GoToImplementation(d) })
+			key(whyItem(m, i18n.T("跳到类型定义"), w.lsp.TypeDefinitionWhy(d)), "editor.typeDefinition").Do(func() { w.lsp.GoToTypeDefinition(d) })
+		}
 		key(m.Item(i18n.T("查找引用")), "editor.findReferences").Do(func() { w.lsp.FindReferences(d, d.Caret()) })
 		lspWriteItems(w.lsp, w.ed, m, d)
 		m.Separator()

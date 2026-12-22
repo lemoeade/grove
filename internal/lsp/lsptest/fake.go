@@ -422,7 +422,11 @@ func (s *Server) handle(m *lsp.Incoming) (any, error) {
 	case lsp.MethodDidChangeFolders:
 		s.changeFolders(m.Params)
 	case lsp.MethodDefinition:
-		return s.definition(m.Params)
+		return s.locate(m.Params, func(word string) string { return "func " + word })
+	case lsp.MethodImplementation: // 假的：同名的方法
+		return s.locate(m.Params, func(word string) string { return ") " + word })
+	case lsp.MethodTypeDefinition: // 假的：首字母大写的同名类型（store 的类型是 Store）
+		return s.locate(m.Params, func(word string) string { return "type " + strings.ToUpper(word[:1]) + word[1:] })
 	case lsp.MethodHover:
 		return s.hover(m.Params)
 	case lsp.MethodCancelRequest:
@@ -476,6 +480,9 @@ func (s *Server) capabilities() map[string]any {
 		"textDocumentSync":   map[string]any{"openClose": true, "change": change, "save": map[string]any{"includeText": false}},
 		"hoverProvider":      true,
 		"definitionProvider": true,
+
+		"implementationProvider": true,
+		"typeDefinitionProvider": true,
 	}
 	editorCaps(caps)
 	writeCaps(caps)
@@ -568,7 +575,8 @@ func (s *Server) wordAt(uri lsp.DocumentURI, pos lsp.Position) (word string, t *
 	return text[start:end], t, start, end
 }
 
-func (s *Server) definition(params json.RawMessage) (any, error) {
+// locate 在知道的文件里找光标处那个词的 decl(词)，位置是其中名字那一段。
+func (s *Server) locate(params json.RawMessage, decl func(word string) string) (any, error) {
 	var p lsp.TextDocumentPositionParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, &lsp.Error{Code: lsp.CodeInvalidParams, Message: err.Error()}
@@ -579,7 +587,7 @@ func (s *Server) definition(params json.RawMessage) (any, error) {
 	}
 	uris, texts := s.known()
 	var locs []lsp.Location
-	needle := "func " + word
+	needle := decl(word)
 	for _, u := range uris {
 		text := texts[u]
 		for from := 0; ; {
@@ -595,7 +603,7 @@ func (s *Server) definition(params json.RawMessage) (any, error) {
 			}
 			t := lsp.TextOf(text)
 			locs = append(locs, lsp.Location{URI: u, Range: lsp.Range{
-				Start: lsp.ToPos(t, i+len("func "), s.enc()), End: lsp.ToPos(t, end, s.enc()),
+				Start: lsp.ToPos(t, end-len(word), s.enc()), End: lsp.ToPos(t, end, s.enc()),
 			}})
 		}
 	}
