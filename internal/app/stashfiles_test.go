@@ -170,10 +170,7 @@ func TestStashApplyOverUntracked(t *testing.T) {
 	repo.Git("stash", "push", "-q", "-a")
 	repo.Write("docs/new.md", "我手上的\n")
 	repo.Write(".env", "我手上的\n")
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	files, err := git.StashFiles(t.Context(), repo.Root, r.Extra.Stashes[0])
 	if err != nil || len(files) != 2 {
 		t.Fatalf("贮藏的文件 %+v %v", files, err)

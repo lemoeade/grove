@@ -17,13 +17,10 @@ import (
 func TestHistScrollKeepsWindowBg(t *testing.T) {
 	repo := testutil.NewRepo(t, "flicker")
 	base := time.Date(2025, 3, 1, 9, 0, 0, 0, time.Local)
-	for d := range 8 {
-		for i := range 8 {
-			msg := fmt.Sprintf("第 %d 天 %d", d, i)
-			repo.Write("a.txt", msg+"\n")
-			repo.CommitAt(msg, base.AddDate(0, 0, d).Add(time.Duration(i)*time.Minute))
-		}
-	}
+	repo.CommitsAt("a.txt", 64, func(n int) (string, time.Time) {
+		d, i := n/8, n%8
+		return fmt.Sprintf("第 %d 天 %d", d, i), base.AddDate(0, 0, d).Add(time.Duration(i) * time.Minute)
+	})
 	a, tt, _, r := histUI(t, repo, 64)
 	uitest.Settings(a).Look, uitest.Settings(a).Backdrop = "grove", "flat" // Grove 风格的纯色窗口底：右栏卡片右边那道缝里就是 windowBg（VS Code 风格没有缝，贴边的是滚动条）
 	tt.SetSize(1100, 500)

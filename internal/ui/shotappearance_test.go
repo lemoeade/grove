@@ -20,10 +20,7 @@ import (
 //	settings-accent  设置的外观页：强调色那一项
 //	settings-search  设置窗口搜“字号”：命中的名字加粗、不用强调色
 func TestScreenshotAppearance(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("README.md", "# Shop\n")
 	shop.Commit("初始")
@@ -60,10 +57,7 @@ func TestScreenshotAppearance(t *testing.T) {
 //	git              左栏 Git：改动的仓库行、改动数、行内的增删
 //	image            图片的工具栏：“适应”是当前的
 func TestScreenshotMain(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("src/main.go", "package main\n\nimport \"fmt\"\n\n// main 打个招呼。\nfunc main() {\n\tfmt.Println(\"shop\")\n}\n")
 	shop.Write("src/cart/cart.go", "package cart\n\n// Cart 是购物车。\ntype Cart struct{ Items []string }\n")

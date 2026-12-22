@@ -13,6 +13,7 @@ import (
 // 读子模块：没有 .gitmodules 是 nil；一个初始化了（检出着记的那次）、一个 deinit 了（路径里有空格）；
 // 子模块里检出了别的提交以后状态是 '+'，记的还是原来那次。
 func TestReadSubmodules(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	plain := testutil.NewRepo(t, "plain")
 	plain.Write("a.txt", "a\n")
@@ -53,6 +54,7 @@ func TestReadSubmodules(t *testing.T) {
 // 里面有未跟踪的文件是 "C.U"，它的 Diff 是两次提交；暂存以后已暂存那一项是两次提交、不提里面的（未暂存那边剩 "..U"）。
 // 提交里加子模块的那次也是两次提交。
 func TestStatusSubField(t *testing.T) {
+	t.Parallel()
 	for rec, want := range map[string]string{
 		"1 .M SC.U 160000 160000 160000 aaa aaa vendor/lib":      "C.U",
 		"1 M. S... 160000 160000 160000 aaa bbb a b/c d":         "...",
@@ -121,6 +123,7 @@ func TestStatusSubField(t *testing.T) {
 // L20：子模块改名（git mv）暂存以后，HEAD 那边按原来的路径读，不是新路径（那里没有，写成“（没有）”）；
 // 提交里的改名也一样按父提交里的原路径读。
 func TestSubmoduleRenameNote(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	m, lib := testutil.SubmoduleRepo(t, "main")
 	head := lib.Git("rev-parse", "HEAD")
@@ -152,6 +155,7 @@ func TestSubmoduleRenameNote(t *testing.T) {
 
 // 没初始化的子模块是个空目录，不往上读到父仓库的 HEAD；.gitmodules 里路径末尾的斜杠去掉。
 func TestSubmoduleUninitializedAndTrailingSlash(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	m, lib := testutil.SubmoduleRepo(t, "main")
 	libHead := lib.Git("rev-parse", "HEAD")
@@ -191,6 +195,7 @@ func TestSubmoduleUninitializedAndTrailingSlash(t *testing.T) {
 
 // ReadSubmodules 过滤 .gitmodules 里的危险路径（越界 ..、绝对路径、反斜杠、.git 段、控制字符等），只留合法的。
 func TestReadSubmodulesRejectsUnsafePaths(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		p    string
 		want bool

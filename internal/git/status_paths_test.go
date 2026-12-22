@@ -34,6 +34,7 @@ func assertStatusEqual(t *testing.T, label string, got, want Status) {
 // TestReadStatusPathsOracle 把 ReadStatusPaths 在各种工作区/暂存/未跟踪/删除/嵌套/重命名/冲突变更下
 // 的输出与全量 ReadStatus 逐字段对比。
 func TestReadStatusPathsOracle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "status-oracle")
 	t.Cleanup(func() { ClosePool(r.Root) })
@@ -167,6 +168,7 @@ func TestReadStatusPathsOracle(t *testing.T) {
 // TestReadStatusPathsSubmodule：提示路径落在子模块里面时（局部 pathspec 匹配不到 gitlink 那一项），
 // ReadStatusPaths 要回退全量，子模块变脏、变干净都和全量 ReadStatus 一致。
 func TestReadStatusPathsSubmodule(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	main, _ := testutil.SubmoduleRepo(t, "status-sub")
 	t.Cleanup(func() { ClosePool(main.Root) })

@@ -12,6 +12,7 @@ import (
 
 // 引用的指纹：历史会变的操作它都变，暂存、改文件、git status 它不变。
 func TestRefStamp(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "stamp")
 	r.Write("a.txt", "1\n")
 	r.Commit("一")

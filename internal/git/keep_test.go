@@ -17,6 +17,7 @@ import (
 
 // 常见失败认得出（用真的 git / ssh 原文），认不出的返回空。
 func TestExplain(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ out, want string }{
 		{"To github.com:o/r.git\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs to 'github.com:o/r.git'", "先拉取"},
 		{" ! [rejected]        main -> main (non-fast-forward)", "先拉取"},
@@ -48,6 +49,7 @@ func TestExplain(t *testing.T) {
 
 // git 一个字没说就失败了，不只报"exit status 1"：钩子拦下了提交；两边没有共同的祖先，比不了。
 func TestSilentFailure(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "silent")
 	r.Write("a.txt", "1\n")
 	r.Commit("base")
@@ -67,10 +69,7 @@ func TestSilentFailure(t *testing.T) {
 // slowAlias 是一个 git 别名，跑 dir 里的脚本 body（sh）。
 func slowAlias(t *testing.T, body string) []string {
 	t.Helper()
-	script := filepath.Join(t.TempDir(), "slow.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	script := testutil.Script(t, body)
 	return []string{"-c", "alias.slow=!" + script, "slow"}
 }
 
@@ -189,6 +188,7 @@ func TestRunStream(t *testing.T) {
 
 // readChunks 按 \r、\n 切，空段不要；\r 结尾的那段被下一段盖掉；只留最后 maxStreamLines 行。
 func TestReadChunks(t *testing.T) {
+	t.Parallel()
 	var got []string
 	lines := readChunks(strings.NewReader("a 1%\ra 2%\ra done\nline2\n\n  \nlast"), func(s string) { got = append(got, s) })
 	if want := []string{"a 1%", "a 2%", "a done", "line2", "last"}; !slices.Equal(got, want) {
@@ -214,6 +214,7 @@ func TestReadChunks(t *testing.T) {
 
 // readChunks 一行最长 maxStreamLine，只留最后 maxStreamLines 行，底层数组不跟着一直长。
 func TestReadChunksCapped(t *testing.T) {
+	t.Parallel()
 	huge := strings.Repeat("x", maxStreamLine*2) + "\nend\n"
 	var chunks []string
 	lines := readChunks(strings.NewReader(huge), func(s string) { chunks = append(chunks, s) })

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
 
@@ -26,16 +25,7 @@ const (
 	koText  = "설정 파일을 읽지 못하면 프로그램은 오류를 반환하고 로그에 기록합니다. 이 함수는 사용자가 입력한 경로를 절대 경로로 바꾼 다음 파일이 있는지 확인합니다."
 )
 
-func encodeWith(t testing.TB, e encoding.Encoding, s string) []byte {
-	t.Helper()
-	b, err := e.NewEncoder().Bytes([]byte(s))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
-func gb(t testing.TB, s string) []byte { return encodeWith(t, simplifiedchinese.GB18030, s) }
+func gb(t testing.TB, s string) []byte { return testutil.Encode(t, simplifiedchinese.GB18030, s) }
 
 // 读进来、改一个字、按原来的编码写回：BOM、UTF-16 的端序、GB18030 都在。
 func TestEncodeRoundTrip(t *testing.T) {
@@ -165,7 +155,7 @@ func TestConvertUTF8(t *testing.T) {
 // Big5 能编辑，也能转成 UTF-8。
 func TestReadFileAs(t *testing.T) {
 	r := testutil.NewRepo(t, "enc")
-	big5 := encodeWith(t, traditionalchinese.Big5, zhtText+"\n")
+	big5 := testutil.Encode(t, traditionalchinese.Big5, zhtText+"\n")
 	write := func(name string, data []byte) string {
 		p := filepath.Join(r.Root, name)
 		os.WriteFile(p, data, 0o644)
@@ -221,7 +211,7 @@ func TestReadFileAs(t *testing.T) {
 
 // HEAD 版本按文件的编码解（短的自己认会认成别的）；按它解不通的自动认。
 func TestBaseBuffer(t *testing.T) {
-	short := encodeWith(t, traditionalchinese.Big5, "中文\n")
+	short := testutil.Encode(t, traditionalchinese.Big5, "中文\n")
 	if got := BaseBuffer(bytes.Clone(short), "").String(); got == "中文\n" {
 		t.Fatal("这个样本自己认就认对了，测不出来")
 	}

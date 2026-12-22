@@ -52,7 +52,7 @@ func TestUndoRename(t *testing.T) {
 	a.Tree().CancelEdit()
 
 	a.Tree().UndoFile()
-	if !exists(filepath.Join(root, "u.txt")) || exists(filepath.Join(root, "v.txt")) {
+	if !testutil.Exists(filepath.Join(root, "u.txt")) || testutil.Exists(filepath.Join(root, "v.txt")) {
 		t.Fatal("没改回去")
 	}
 	if u.Rel != "u.txt" || a.Ws.saying.Text != "已撤销：重命名 u.txt → v.txt" || len(a.Ws.Tree.Undo) != 0 {
@@ -88,7 +88,7 @@ func TestUndoMove(t *testing.T) {
 	a.Tree().MoveTree(TreeDrag{Repo: r, Paths: []string{"u.txt", "src", "README.md"}}, r, "dst")
 	a.Win().Accept()
 	a.Win().Cancel()
-	if !exists(filepath.Join(root, "dst", "src", "m.go")) || m.Rel != "dst/src/m.go" {
+	if !testutil.Exists(filepath.Join(root, "dst", "src", "m.go")) || m.Rel != "dst/src/m.go" {
 		t.Fatal("没移过去")
 	}
 	if a.Tree().FileUndoLabel() != "移动 3 项 → dst" {
@@ -105,7 +105,7 @@ func TestUndoMove(t *testing.T) {
 
 	a.Tree().UndoFile()
 	for _, p := range []string{"u.txt", "src/m.go", "README.md"} {
-		if !exists(filepath.Join(root, p)) {
+		if !testutil.Exists(filepath.Join(root, p)) {
 			t.Errorf("%s 没回来", p)
 		}
 	}
@@ -122,7 +122,7 @@ func TestUndoMove(t *testing.T) {
 		t.Fatalf("一项：%q", a.Tree().FileUndoLabel())
 	}
 	a.Tree().UndoFile()
-	if !exists(filepath.Join(root, "u.txt")) {
+	if !testutil.Exists(filepath.Join(root, "u.txt")) {
 		t.Fatal("一项没回来")
 	}
 	wait("树里", func() bool { return idle(r)() && hasFile(r, "u.txt") && hasFile(r, "src/m.go") })
@@ -160,7 +160,7 @@ func TestUndoCreateEmpty(t *testing.T) {
 	if a.Win().Confirming() != nil {
 		t.Fatalf("空文件也问了：%+v", a.Win().Confirming())
 	}
-	wait("notes 进废纸篓", func() bool { return len(moved()) == 2 && !exists(filepath.Join(root, "notes")) })
+	wait("notes 进废纸篓", func() bool { return len(moved()) == 2 && !testutil.Exists(filepath.Join(root, "notes")) })
 	wait("树里没了", func() bool { return idle(r)() && !hasFile(r, "notes/deep/todo.md") })
 	if slices.ContainsFunc(a.Ws.Editor.Docs, func(d *docs.Doc) bool { return d.Rel == "notes/deep/todo.md" }) {
 		t.Error("没改过的标签还开着")
@@ -194,7 +194,7 @@ func TestUndoCreateDirty(t *testing.T) {
 	a.Win().Accept()
 	a.Win().Cancel()
 	wait("进废纸篓", func() bool { return len(moved()) == 2 })
-	if exists(filepath.Join(root, "z.txt")) || exists(filepath.Join(root, "y.txt")) || len(a.Ws.Tree.Undo) != 0 {
+	if testutil.Exists(filepath.Join(root, "z.txt")) || testutil.Exists(filepath.Join(root, "y.txt")) || len(a.Ws.Tree.Undo) != 0 {
 		t.Fatal("没拿走")
 	}
 
@@ -220,7 +220,7 @@ func TestUndoStale(t *testing.T) {
 	a.Tree().CommitEdit()
 	os.WriteFile(filepath.Join(root, "u.txt"), []byte("新的\n"), 0o644)
 	a.Tree().UndoFile()
-	if a.Ws.saying.Text != "u.txt 已经变了，不能撤销" || len(a.Ws.Tree.Undo) != 0 || !exists(filepath.Join(root, "v.txt")) {
+	if a.Ws.saying.Text != "u.txt 已经变了，不能撤销" || len(a.Ws.Tree.Undo) != 0 || !testutil.Exists(filepath.Join(root, "v.txt")) {
 		t.Fatalf("toast %q，栈 %d", a.Ws.saying.Text, len(a.Ws.Tree.Undo))
 	}
 

@@ -112,10 +112,7 @@ func mediaShots(t *testing.T, dir string, more map[string]string) (fresh func() 
 //
 // 十六进制、镜像、图和公式、片段那几张见 TestScreenshotMediaText。
 func TestScreenshotMedia(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	fresh, shots, open := mediaShots(t, dir, nil)
 
 	a, tt, wait := fresh()
@@ -211,10 +208,7 @@ const shotDiagramsMD = "# 下单流程\n\n" +
 //	snippet-settings  设置的“片段”页
 //	sticky-cursor     光标跳到被吸着的函数头盖住的那一行：露在叠层下面
 func TestScreenshotMediaText(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	fresh, shots, open := mediaShots(t, dir, map[string]string{"docs/design.md": shotDiagramsMD, "src/long.go": stickyGo()})
 
 	a, tt, wait := fresh()

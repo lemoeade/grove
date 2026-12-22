@@ -69,11 +69,7 @@ func mustRightClickRow(t *testing.T, tt *uitest.Tester, s string, item ...string
 		t.Fatalf("右键 %q: %v", s, err)
 	}
 	tt.Frame()
-	if err := chooseMenu(t, tt, item...); err != nil {
-		t.Fatalf("右键 %q 选 %q: %v；菜单=%q", s, item, err, shownMenu(t, tt))
-	}
-	tt.Frame()
-	tt.Frame()
+	choose(t, tt, item...)
 }
 
 // mustClickTitle 点历史里名字是 s 的提交那一格的第一行（标题）。展开的提交那一格往下还有作者、正文和文件，

@@ -20,10 +20,10 @@ func TestRefactorPartialWrite(t *testing.T) {
 	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "重构没写完" || !strings.Contains(a.Win().AlertShown().Msg, "def.go") {
 		t.Fatalf("弹框 %v %q %q", a.Win().Alerting() != nil, a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
-	if got := diskOf(t, f.defAbs); got != fixDef {
+	if got := testutil.ReadFile(t, f.defAbs); got != fixDef {
 		t.Fatalf("写失败的 def.go 变成了 %q", got)
 	}
-	if got := diskOf(t, f.otherAbs); got != strings.ReplaceAll(fixOther, "Shared", "Common") {
+	if got := testutil.ReadFile(t, f.otherAbs); got != strings.ReplaceAll(fixOther, "Shared", "Common") {
 		t.Fatalf("前面写成了的 other.go：%q", got)
 	}
 	if !strings.Contains(f.main.Buf.String(), "Common") || !strings.Contains(f.use.Buf.String(), "Common") {
@@ -41,7 +41,7 @@ func TestRefactorPartialWrite(t *testing.T) {
 	a.Win().Dismiss(a.Win().Alerting())
 	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次重构？")
-	if diskOf(t, f.otherAbs) != fixOther || diskOf(t, f.defAbs) != fixDef {
+	if testutil.ReadFile(t, f.otherAbs) != fixOther || testutil.ReadFile(t, f.defAbs) != fixDef {
 		t.Fatal("撤销后没回到原样")
 	}
 }

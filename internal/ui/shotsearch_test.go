@@ -3,7 +3,6 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -26,10 +25,7 @@ import (
 //	error      出错框：左下"Esc / ⏎ 好"
 //	reopen     改了没存的 b.txt 按 GB18030 重新打开：红的问话
 func TestScreenshotSearchExtras(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	repo := testutil.NewRepo(t, "demo")
 	var lines []string
 	for i := 1; i <= 40; i++ {

@@ -33,7 +33,7 @@ func TestReplacePreviewText(t *testing.T) {
 	if d.DiffModel.Old.String() != "x foo\ny foo\n" || d.DiffModel.New.String() != "x bar\ny bar\n" {
 		t.Errorf("diff 视图 %q → %q", d.DiffModel.Old.String(), d.DiffModel.New.String())
 	}
-	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x foo\r\ny foo\r\n" {
+	if got := testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")); got != "x foo\r\ny foo\r\n" {
 		t.Fatalf("预览写了盘：%q", got)
 	}
 	if _, ok := sessionTab(d); ok {
@@ -114,7 +114,7 @@ func TestReplacePreviewStale(t *testing.T) {
 	}
 	a.Search().ReplaceFromPreview(d)
 	waitReplace(wait, a)
-	if got := mustRead(t, disk); got != "x foo\r\ny foo\r\n" {
+	if got := testutil.ReadFile(t, disk); got != "x foo\r\ny foo\r\n" {
 		t.Fatalf("旧的预览换了：%q", got)
 	}
 	a.Search().RegenPreview(d)
@@ -135,7 +135,7 @@ func TestReplacePreviewStale(t *testing.T) {
 	// 从预览替换：写盘、关掉预览
 	a.Search().ReplaceFromPreview(d)
 	waitReplace(wait, a)
-	if got := mustRead(t, disk); got != "x foo\r\ny baz\r\n" {
+	if got := testutil.ReadFile(t, disk); got != "x foo\r\ny baz\r\n" {
 		t.Fatalf("换完：%q", got)
 	}
 	for _, x := range a.Ed().AllDocs() {

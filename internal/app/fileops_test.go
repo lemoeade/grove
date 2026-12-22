@@ -138,7 +138,7 @@ func TestNewFileSpelledAsListed(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "docs", "x.md"), []byte("x\n"), 0o644)
 	a.Tree().LoadFiles(r)
 	wait("读文件列表", func() bool { return hasFile(r, "docs/x.md") })
-	if !exists(filepath.Join(root, "DOCS")) || !exists(filepath.Join(root, "docs")) {
+	if !testutil.Exists(filepath.Join(root, "DOCS")) || !testutil.Exists(filepath.Join(root, "docs")) {
 		t.Skip("这个卷分大小写")
 	}
 	const nfd, nfc = "cafe\u0301", "caf\u00e9"
@@ -275,7 +275,7 @@ func TestRename(t *testing.T) {
 	if d.Rel != "b.md" || d.Title != "b.md" || d.Abs != filepath.Join(root, "b.md") || !d.Modified() {
 		t.Fatalf("标签没跟上：%+v modified=%v", d.Key(), d.Modified())
 	}
-	if err := a.Ed().WriteDoc(d, true); err != nil || !strings.HasPrefix(mustRead(t, filepath.Join(root, "b.md")), "没保存的\n") {
+	if err := a.Ed().WriteDoc(d, true); err != nil || !strings.HasPrefix(testutil.ReadFile(t, filepath.Join(root, "b.md")), "没保存的\n") {
 		t.Fatalf("存到新路径：%v", err)
 	}
 	wait("树里换成新名字", func() bool { return idle(r)() && hasFile(r, "b.md") && !hasFile(r, "a.txt") })
@@ -297,7 +297,7 @@ func TestRename(t *testing.T) {
 	}
 	a.Tree().StartRename(r, " 空格 .txt", false)
 	a.Ws.Tree.Edit.Name = " 空格 .txt"
-	if a.Tree().CommitEdit() || a.Ws.Tree.Edit != nil || mustRead(t, filepath.Join(root, " 空格 .txt")) != "x\n" {
+	if a.Tree().CommitEdit() || a.Ws.Tree.Edit != nil || testutil.ReadFile(t, filepath.Join(root, " 空格 .txt")) != "x\n" {
 		t.Fatal("没改带空格的名字也做了")
 	}
 	// 硬链接的两个名字是同一个文件，系统的 rename 什么都不做：要当成已经有了，不能说改成了

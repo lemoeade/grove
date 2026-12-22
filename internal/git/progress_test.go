@@ -10,6 +10,7 @@ import (
 
 // 进行中的操作停在哪（横幅）：变基第 1 / 2 步、合并、拣选一个 / 两个、还原、老式 rebase --apply，没有进行中是零值。临时仓库。
 func TestReadProgress(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	extra := func(r *testutil.Repo, want Ongoing) Progress {
 		t.Helper()
@@ -83,6 +84,7 @@ func TestReadProgress(t *testing.T) {
 
 // 四种进行中的操作的继续 / 跳过 / 中止参数和按钮名；合并没有跳过。
 func TestOngoingArgs(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		op                   Ongoing
 		cont, skip, abort    []string

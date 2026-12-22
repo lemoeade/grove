@@ -28,7 +28,7 @@ func TestTidy(t *testing.T) {
 	r := a.Ws.Current()
 	d, md, gb := a.Ed().OpenFile(r, "t.txt", true), a.Ed().OpenFile(r, "n.md", true), a.Ed().OpenFile(r, "gb.txt", true)
 	wait("读文件", func() bool { return !d.Loading && !md.Loading && !gb.Loading })
-	disk := func(name string) string { return mustRead(t, filepath.Join(root, name)) }
+	disk := func(name string) string { return testutil.ReadFile(t, filepath.Join(root, name)) }
 
 	// 默认两个都关着：原样保存
 	if err := a.Ed().WriteDoc(d, true); err != nil || disk("t.txt") != "a  \r\nb\t\r\nc" || a.Ws.saying.Text != "已保存 t.txt" {

@@ -114,7 +114,7 @@ func TestAutoSaveSkipsDeletedFile(t *testing.T) {
 	a.Ed().AutoSaveTick()
 	gone("停手后")
 	a.Ed().Save(d)
-	if got := mustRead(t, abs); got != "没存的\n" || d.Modified() {
+	if got := testutil.ReadFile(t, abs); got != "没存的\n" || d.Modified() {
 		t.Fatalf("⌘S 该重新建：%q", got)
 	}
 }

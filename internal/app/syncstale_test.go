@@ -23,7 +23,7 @@ func TestMissingFileComesBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := mustRead(t, abs)
+	raw := testutil.ReadFile(t, abs)
 	read := a.Ed().OpenFile(r, "README.md", true) // 读好过的
 	wait("读文件", func() bool { return read.Buf != nil && !read.Loading })
 	os.Remove(abs)

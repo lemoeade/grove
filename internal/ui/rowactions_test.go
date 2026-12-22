@@ -176,10 +176,7 @@ func TestChangeRowActions(t *testing.T) {
 // TestScreenshotRowActions 是 Git 栏行内按钮的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一张：
 // 悬停在长文件名的未暂存行上（名字省略号截断、按钮贴在最右边），已暂存的一行被键盘选中、也出按钮。
 func TestScreenshotRowActions(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	repo := testutil.NewRepo(t, "file_transfer_backend")
 	long := "services/storage/database_manager_v2_with_a_really_long_name.py"
 	repo.Write(long, "a = 1\n")

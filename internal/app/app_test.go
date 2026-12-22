@@ -78,17 +78,7 @@ func newTestAppIn(t *testing.T, ws, stateDir string) (*App, func(what string, co
 	a.W.Update = q.Post
 	wait := func(what string, cond func() bool) {
 		t.Helper()
-		deadline := time.Now().Add(15 * time.Second)
-		for {
-			q.Drain()
-			if cond() {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("等 %s 超时", what)
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
+		q.Wait(t, what, 15*time.Second, cond)
 	}
 	return a, wait
 }

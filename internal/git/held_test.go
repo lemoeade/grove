@@ -55,6 +55,7 @@ func TestOpHookLeavesProcess(t *testing.T) {
 
 // 只读的命令：只有 stderr 被占着时标准输出已经读到头，照用；标准输出也被占着时说不准有没有读全，重跑一遍。
 func TestReadLeavesProcess(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "held")
 	r.Write("a.txt", "a\n")
 	r.Commit("root")

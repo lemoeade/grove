@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -31,6 +32,9 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv("WORKBENCH_TERMD_HELPER") == "1" && len(os.Args) > 1 && os.Args[1] == "termd" {
 		os.Exit(Main(os.Args[2:]))
+	}
+	if signal.Ignored(syscall.SIGINT) { // 从忽略 SIGINT 的地方起的（脚本里放后台的命令、nohup）：不接过来，shell 和它的 sleep 都跟着忽略，⌃C 就没用了
+		signal.Notify(make(chan os.Signal, 1), syscall.SIGINT)
 	}
 	os.Exit(m.Run())
 }

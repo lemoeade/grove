@@ -164,7 +164,7 @@ func TestRecentWorkspacesUI(t *testing.T) {
 		r.Write("README.md", "# "+filepath.Base(r.Root)+"\n")
 		r.Commit("一")
 	}
-	wsA, wsB := namedWs(t, "甲", ra.Root), namedWs(t, "乙", rb.Root)
+	wsA, wsB := testutil.NamedWorkspace(t, "甲", ra.Root), testutil.NamedWorkspace(t, "乙", rb.Root)
 	itemA, itemB := "    "+app.WsLabel(wsA), "    "+app.WsLabel(wsB)
 	a, tt, wait := termUI(t, wsA, termState(t, true))
 	a.Start()

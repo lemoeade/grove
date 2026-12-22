@@ -30,7 +30,7 @@ func TestGitBarGroupsSetting(t *testing.T) {
 	m.Write("a.txt", "改\n")
 	m.Git("stash", "-q") // 主仓库干净、有一条贮藏
 
-	a, wait := newTestApp(t, wsFile(t, "开关", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "开关", m.Root))
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshAll(WhyOpen)
 	wait("读完", func() bool { return idle(r)() && len(r.Wt.List) > 0 && len(r.Extra.Stashes) == 1 })

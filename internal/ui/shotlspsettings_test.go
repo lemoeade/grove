@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -27,10 +26,7 @@ import (
 //	lsp4-add-error-{zh,en}                添加表开着：提醒、没填扩展名被拒的原因
 //	lsp4-failed-{zh,en}                   gopls 一起来就退出：状态行是它 stderr 的那一行
 func TestScreenshotLSPSettings(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	t.Cleanup(func() { i18n.Set("") })
 	for _, lang := range []string{"zh", "en"} {
 		t.Run(lang, func(t *testing.T) {

@@ -71,17 +71,7 @@ func newWinHarness(t *testing.T, stateDir string) *winHarness {
 // wait 跑掉排着的回调，直到 cond 成立。
 func (h *winHarness) wait(what string, cond func() bool) {
 	h.t.Helper()
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		h.q.Drain()
-		if cond() {
-			return
-		}
-		if time.Now().After(deadline) {
-			h.t.Fatalf("等 %s 超时", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	h.q.Wait(h.t, what, 15*time.Second, cond)
 }
 
 // idle 等所有窗口的仓库都读完状态。
@@ -149,7 +139,7 @@ func winWorkspaces(t *testing.T, names ...string) (ws, roots []string) {
 		r := testutil.NewRepo(t, n)
 		r.Write("README.md", n+"\n")
 		r.Commit("一")
-		ws, roots = append(ws, wsFile(t, n, r.Root)), append(roots, r.Root)
+		ws, roots = append(ws, testutil.NamedWorkspace(t, n, r.Root)), append(roots, r.Root)
 	}
 	return ws, roots
 }
@@ -272,7 +262,7 @@ func TestWindowsFindOtherSpelling(t *testing.T) {
 		t.Fatal(err)
 	}
 	spellings := []string{filepath.Join(alias, filepath.Base(ws[0]))}
-	if p := filepath.Join(filepath.Dir(ws[0]), "PROJ.code-workspace"); exists(p) { // 不分大小写的盘
+	if p := filepath.Join(filepath.Dir(ws[0]), "PROJ.code-workspace"); testutil.Exists(p) { // 不分大小写的盘
 		spellings = append(spellings, p)
 	}
 	for _, p := range spellings {
@@ -1223,7 +1213,7 @@ func TestWindowsCopyPaste(t *testing.T) {
 // 存盘写到新路径，不把旧文件又建出来。
 func TestWindowsRenameFollowed(t *testing.T) {
 	ws, roots := winWorkspaces(t, "甲", "乙")
-	both := wsFile(t, "两个", roots[1], roots[0])
+	both := testutil.NamedWorkspace(t, "两个", roots[1], roots[0])
 	h := newWinHarness(t, t.TempDir())
 	h.w.Restore(ws[0])
 	a := h.w.Apps[0]
@@ -1246,7 +1236,7 @@ func TestWindowsRenameFollowed(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.idle()
-	if exists(filepath.Join(roots[0], "README.md")) || mustRead(t, filepath.Join(roots[0], "GUIDE.md")) != "没保存的\n" {
+	if testutil.Exists(filepath.Join(roots[0], "README.md")) || testutil.ReadFile(t, filepath.Join(roots[0], "GUIDE.md")) != "没保存的\n" {
 		t.Errorf("存盘没写到新路径")
 	}
 }

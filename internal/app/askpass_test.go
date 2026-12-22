@@ -34,10 +34,7 @@ func TestMain(m *testing.M) {
 // askAlias 是一个 git 别名，跑脚本 body：像要凭据的 git 那样调 $GIT_ASKPASS。
 func askAlias(t *testing.T, body string) []string {
 	t.Helper()
-	script := filepath.Join(t.TempDir(), "ask.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	script := testutil.Script(t, body)
 	return []string{"-c", "alias.ask=!" + script, "ask"}
 }
 
@@ -219,7 +216,7 @@ func TestAskpassScopeAndCancel(t *testing.T) {
 	wait("读状态", idle(r))
 	a.Ops().RunOp(r, "提交", "commit", "-m", "local")
 	wait("提交完成", idle(r))
-	gotEnv := diskOf(t, envOut)
+	gotEnv := testutil.ReadFile(t, envOut)
 	if gotEnv != "true||\n" {
 		t.Fatalf("本地 commit 不应注入 askpass 环境变量，hook 拿到 %q", gotEnv)
 	}

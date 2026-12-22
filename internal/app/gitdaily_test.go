@@ -456,13 +456,13 @@ func TestOptimize(t *testing.T) {
 	cached := func() bool { return strings.Contains(readFile(t, repo.Root, ".git/index"), "UNTR") }
 	config, status := readFile(t, repo.Root, ".git/config"), repo.Git("status", "--porcelain")
 	a.Exec("git.optimize")
-	if q := a.Win().Confirming(); q == nil || q.Danger || exists(graph) || cached() {
+	if q := a.Win().Confirming(); q == nil || q.Danger || testutil.Exists(graph) || cached() {
 		t.Fatalf("该先问：%+v", q)
 	}
 	a.Win().Accept()
 	wait("优化仓库", func() bool { return idle(r)() && a.Ws.saying.Text == "优化仓库完成" })
-	if !exists(graph) || !cached() {
-		t.Errorf("没写缓存：提交图 %v，未跟踪 %v", exists(graph), cached())
+	if !testutil.Exists(graph) || !cached() {
+		t.Errorf("没写缓存：提交图 %v，未跟踪 %v", testutil.Exists(graph), cached())
 	}
 	if got := readFile(t, repo.Root, ".git/config"); got != config {
 		t.Errorf("改了设置：%s", got)

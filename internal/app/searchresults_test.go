@@ -230,7 +230,7 @@ func lastLog(a *App, title string) (LogEntry, bool) {
 // 替换之后没有配上而掉出结果的文件插回原来的位置；Git 状态跟着刷新；撤销完链接没了。
 func TestUndoReplaceOnDisk(t *testing.T) {
 	one, two, ws := replaceRepos(t)
-	ja := encodeAs(t, japanese.ShiftJIS, "日本語 foo\n")
+	ja := testutil.Encode(t, japanese.ShiftJIS, "日本語 foo\n")
 	if err := os.WriteFile(filepath.Join(one.Root, "ja.txt"), ja, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +481,7 @@ func TestDismissedFollowsEdits(t *testing.T) {
 	s.Replace = "bar"
 	a.Search().ReplaceAll()
 	confirm(t, a, wait, "把 4 处换成 “bar”？")
-	if got := mustRead(t, filepath.Join(r.Root, "a.txt")); got != "// 新的\nbar 0\nbar 1\nfoo 2\nfoo 4\n" {
+	if got := testutil.ReadFile(t, filepath.Join(r.Root, "a.txt")); got != "// 新的\nbar 0\nbar 1\nfoo 2\nfoo 4\n" {
 		t.Errorf("全部替换后 %q", got)
 	}
 }

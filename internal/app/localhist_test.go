@@ -232,7 +232,7 @@ func TestLocalHistoryRestore(t *testing.T) {
 	es := a.Hist().LocalHist().Load(abs).Entries
 
 	a.Hist().RestoreLocal(abs, es[0])
-	if got := mustRead(t, abs); got != "v1\n" {
+	if got := testutil.ReadFile(t, abs); got != "v1\n" {
 		t.Fatalf("恢复后磁盘上 %q", got)
 	}
 	if fi, _ := os.Stat(abs); fi.Mode().Perm() != 0o600 {
@@ -253,7 +253,7 @@ func TestLocalHistoryRestore(t *testing.T) {
 	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "恢复" || !strings.Contains(a.Win().Confirming().Title, "r.txt 有没保存的改动") {
 		t.Fatalf("没先问：%+v", a.Win().Confirming())
 	}
-	if mustRead(t, abs) != "v1\n" {
+	if testutil.ReadFile(t, abs) != "v1\n" {
 		t.Fatal("还没确认就恢复了")
 	}
 	a.Win().Accept()
@@ -266,7 +266,7 @@ func TestLocalHistoryRestore(t *testing.T) {
 		t.Errorf("比较标签 %q %d", c.Title, c.Snapshot)
 	}
 	a.Hist().RestoreSnapshot(c)
-	if mustRead(t, abs) != "v1\n" {
+	if testutil.ReadFile(t, abs) != "v1\n" {
 		t.Fatal("比较标签上恢复没写回")
 	}
 	ro := a.Hist().OpenLocalFile(abs, es[0])
@@ -323,13 +323,13 @@ func TestLocalHistoryRestoreBig(t *testing.T) {
 		t.Fatalf("太大的没先问 / 没照实说：%+v", q)
 	}
 	a.Win().Cancel()
-	if mustRead(t, abs) != big {
+	if testutil.ReadFile(t, abs) != big {
 		t.Fatal("取消了还恢复了")
 	}
 	a.Hist().RestoreLocal(abs, es[0])
 	a.Win().Accept()
-	if mustRead(t, abs) != "v1\n" || a.Ws.saying.Text != "已恢复到 "+LocalStamp(at)+" 的那一份" {
-		t.Fatalf("确认后磁盘 %d 字节，toast %q", len(mustRead(t, abs)), a.Ws.saying.Text)
+	if testutil.ReadFile(t, abs) != "v1\n" || a.Ws.saying.Text != "已恢复到 "+LocalStamp(at)+" 的那一份" {
+		t.Fatalf("确认后磁盘 %d 字节，toast %q", len(testutil.ReadFile(t, abs)), a.Ws.saying.Text)
 	}
 	if got := len(a.Hist().LocalHist().Load(abs).Entries); got != n {
 		t.Errorf("太大的那份不该记，条目 %d → %d", n, got)
@@ -344,7 +344,7 @@ func TestLocalHistoryRestoreBig(t *testing.T) {
 	}
 	os.WriteFile(abs, []byte(big), 0o644)
 	a.Win().Accept()
-	if mustRead(t, abs) != big || a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, "变大了") {
+	if testutil.ReadFile(t, abs) != big || a.Win().Alerting() == nil || !strings.Contains(a.Win().AlertShown().Msg, "变大了") {
 		t.Fatalf("变大了还恢复了：提示 %+v", a.Win().AlertShown())
 	}
 	a.Win().Dismiss(a.Win().Alerting())
@@ -423,7 +423,7 @@ func TestRestoreDeleted(t *testing.T) {
 	a.Palette().OpenPalette(">restore gone")
 	wait("面板读好删掉的文件", func() bool { a.Palette().UpdatePalette(); return len(a.Ws.Palette.Items) == 1 })
 	a.Palette().AcceptPalette(a.Ws.Palette.Sel)
-	if got := mustRead(t, gone); got != "新的\n" {
+	if got := testutil.ReadFile(t, gone); got != "新的\n" {
 		t.Fatalf("恢复后 %q", got)
 	}
 	if c := a.Ed().CurrentDoc(); c == nil || c.Abs != gone || a.Ws.saying.Text != "已恢复 gone.txt（"+LocalStamp(at)+" 的那一份）" {
@@ -433,7 +433,7 @@ func TestRestoreDeleted(t *testing.T) {
 	// 原处又有了：先问
 	os.WriteFile(gone, []byte("又写了\n"), 0o644)
 	a.Hist().RestoreDeleted(gone)
-	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "覆盖" || mustRead(t, gone) != "又写了\n" {
+	if a.Win().Confirming() == nil || a.Win().Confirming().Button != "覆盖" || testutil.ReadFile(t, gone) != "又写了\n" {
 		t.Fatalf("没先问：%+v", a.Win().Confirming())
 	}
 	a.Win().Cancel()
@@ -500,7 +500,7 @@ func TestLocalHistoryExclude(t *testing.T) {
 	e := b.Ed().OpenFile(b.Ws.Current(), "a.txt", true)
 	wait2("读文件", func() bool { return !e.Loading })
 	e.Buf.Set("c\n")
-	if err := b.Ed().WriteDoc(e, true); err != nil || mustRead(t, at("a.txt")) != "c\n" {
+	if err := b.Ed().WriteDoc(e, true); err != nil || testutil.ReadFile(t, at("a.txt")) != "c\n" {
 		t.Fatalf("没状态目录的保存：%v", err)
 	}
 	wait2("空闲", idle(b.Ws.Current()))

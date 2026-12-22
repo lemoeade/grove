@@ -56,12 +56,8 @@ func useFakeLSP(t *testing.T, cfg lsptest.Config, perRoot bool, names ...string)
 // lspApp 建一个开着 gopls 的测试窗口；结束时关窗口、停掉服务器。
 func lspApp(t *testing.T, ws string) (*App, func(string, func() bool)) {
 	t.Helper()
-	a, wait := newTestApp(t, ws)
+	a, wait := lspTestApp(t, ws)
 	a.W.Shared.Settings.LangServers = map[string]workspace.LangServer{langserver.Gopls: {On: true}}
-	t.Cleanup(func() {
-		a.Close()
-		a.LSP().LSPManager().StopAll(time.Second)
-	})
 	return a, wait
 }
 
@@ -116,16 +112,7 @@ func cursorAt(t *testing.T, d *docs.Doc, needle string, k int) int {
 	return i + k
 }
 
-func lspProbs(a *App) []problems.Problem {
-	list, _, _ := a.Probs().ProblemList()
-	var out []problems.Problem
-	for _, q := range list {
-		if q.Source == langserver.Gopls {
-			out = append(out, q)
-		}
-	}
-	return out
-}
+func lspProbs(a *App) []problems.Problem { return probsFrom(a, langserver.Gopls) }
 
 // 三个仓库共用一个 gopls 进程，每个仓库是一个 workspace folder（每个根一个进程的见 TestLSPClangdPerRepo，没开时一个进程都不起
 // 见 TestLSPAllOff）。

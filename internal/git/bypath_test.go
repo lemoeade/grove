@@ -11,6 +11,7 @@ import (
 
 // TestStatusByPath：ByPath 查到的和 ChangeAt 一条条查的一样（同一个路径上有几条时也是）。
 func TestStatusByPath(t *testing.T) {
+	t.Parallel()
 	rng := rand.New(rand.NewSource(1))
 	kinds := []Kind{Staged, Unstaged, Untracked, Conflict}
 	for range 500 {

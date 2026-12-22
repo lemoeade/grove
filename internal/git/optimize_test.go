@@ -9,6 +9,7 @@ import (
 
 // 没取下目录树的克隆不算每个提交改了哪些路径：那要为每个提交去远程取目录树。
 func TestOptimizePartialClone(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "opt")
 	r.Write("a.txt", "a\n")
 	r.Commit("c1")

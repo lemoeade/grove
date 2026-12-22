@@ -12,7 +12,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/encoding/korean"
 	"golang.org/x/text/encoding/simplifiedchinese"
@@ -32,15 +31,6 @@ const (
 	twLine = "設定檔讀取失敗時，程式會回傳錯誤並記錄日誌。這個函式負責把使用者輸入的路徑轉換成絕對路徑。"
 )
 
-func encodeWith(t *testing.T, e encoding.Encoding, s string) string {
-	t.Helper()
-	b, err := e.NewEncoder().Bytes([]byte(s))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 func TestSearchEncodings(t *testing.T) {
 	r := testutil.NewRepo(t, "enc")
 	// fake 的 GB18030 是 81 66：第二个字节是 "f"，后面跟 "oo" 就在字节里凑出一个 "foo"
@@ -48,13 +38,13 @@ func TestSearchEncodings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Write("gb.txt", encodeWith(t, simplifiedchinese.GB18030, "第一行\r\n中文"+fake+"oo 测试 foo\r\n"))
-	r.Write("ja.txt", encodeWith(t, japanese.ShiftJIS, "# "+jaLine+"\n"))
-	r.Write("ko.txt", encodeWith(t, korean.EUCKR, "# "+koLine+"\n"))
-	r.Write("tw.txt", encodeWith(t, traditionalchinese.Big5, "# "+twLine+"\n"))
+	r.Write("gb.txt", string(testutil.Encode(t, simplifiedchinese.GB18030, "第一行\r\n中文"+fake+"oo 测试 foo\r\n")))
+	r.Write("ja.txt", string(testutil.Encode(t, japanese.ShiftJIS, "# "+jaLine+"\n")))
+	r.Write("ko.txt", string(testutil.Encode(t, korean.EUCKR, "# "+koLine+"\n")))
+	r.Write("tw.txt", string(testutil.Encode(t, traditionalchinese.Big5, "# "+twLine+"\n")))
 	r.Write("le.txt", string(textenc.Encode("ascii\n中文 foo\n", textenc.UTF16LE)))
 	r.Write("be.txt", string(textenc.Encode("ascii\n中文 foo\n", textenc.UTF16BE)))
-	r.Write("bare.txt", encodeWith(t, unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM), "no bom here\nfoo 中文\n"))
+	r.Write("bare.txt", string(testutil.Encode(t, unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM), "no bom here\nfoo 中文\n")))
 	r.Write("odd.txt", "x \x80\x80\xff foo\n")
 	r.Write("bom.txt", "\xef\xbb\xbf中文 foo\n")
 	root := Root{Name: "enc", Dir: r.Root}
@@ -155,7 +145,7 @@ func TestMeasureEncodings(t *testing.T) {
 	body := strings.Repeat(unit, 10<<10/len(unit)/2)
 	text := body + "\t// 检查点：这里只出现一次\n" + body
 	roots := map[string]Root{}
-	for name, data := range map[string]string{"utf8": text, "gb": encodeWith(t, simplifiedchinese.GB18030, text)} {
+	for name, data := range map[string]string{"utf8": text, "gb": string(testutil.Encode(t, simplifiedchinese.GB18030, text))} {
 		dir := t.TempDir()
 		var list []string
 		for i := range 1000 {

@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/testutil"
 )
 
 func TestHasDotGit(t *testing.T) {
@@ -289,7 +291,7 @@ func TestConfinedPathRootAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := []string{root, alias}
-	if up := filepath.Join(base, "REPO"); exists(up) {
+	if up := filepath.Join(base, "REPO"); testutil.Exists(up) {
 		names = append(names, up)
 	}
 	for _, r := range []string{root, alias} {
@@ -305,11 +307,6 @@ func TestConfinedPathRootAlias(t *testing.T) {
 			}
 		}
 	}
-}
-
-func exists(p string) bool {
-	_, err := os.Lstat(p)
-	return err == nil
 }
 
 // 没清理过的路径怎么拆：Unix 上反斜杠是名字里的字；Windows 的 UNC 共享根放行，C:foo 不收，

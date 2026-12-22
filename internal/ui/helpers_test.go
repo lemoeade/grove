@@ -51,6 +51,16 @@ func diffDoc(a *app.App, commit string) *docs.Doc {
 	return d
 }
 
+// shotDir 是截图写到哪（WORKBENCH_SHOT）；没设就跳过这个只为截图的测试。
+func shotDir(t *testing.T) string {
+	t.Helper()
+	dir := os.Getenv("WORKBENCH_SHOT")
+	if dir == "" {
+		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
+	}
+	return dir
+}
+
 func writeShot(t *testing.T, tt *uitest.Tester, dir, name string) {
 	t.Helper()
 	tt.Frame()

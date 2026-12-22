@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -24,10 +23,7 @@ import (
 //	compare-clip  src/price.go ↔ 剪贴板
 //	git-terminal  >git commit 之后：底栏终端里开着编辑器（测试里是不读配置的 vi）
 func TestScreenshotTreeCompare(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	t.Setenv("GIT_EDITOR", "vi -u NONE -i NONE -n --cmd 'set shm+=F'") // 不读用户的配置、不写 viminfo 和交换文件，不报文件名（临时目录长，会折行停下来等回车）
 	var cart, old strings.Builder
 	cart.WriteString("package shop\n\n// Cart 是购物车。\ntype Cart struct {\n\tItems []Item\n\tCoupon string\n}\n\n")

@@ -62,6 +62,7 @@ func TestLocalEnvIgnored(t *testing.T) {
 // 用户的 git 配置改了 git log 的输出（log.showSignature 在哈希前面多印验签结果，i18n.logOutputEncoding 换了编码）时，
 // 历史和上一次提交的信息照样读得对。
 func TestLogIgnoresUserConfig(t *testing.T) {
+	t.Parallel()
 	keygen, err := exec.LookPath("ssh-keygen")
 	if err != nil {
 		t.Skip("没有 ssh-keygen，签不了名")
@@ -89,6 +90,7 @@ func TestLogIgnoresUserConfig(t *testing.T) {
 // 用户的 git 配置改了 git log 列哪些提交、引用怎么写时，历史照样读得对：log.decorate=full 把 main 写成 refs/heads/main，
 // log.showRoot=false 让 --follow 跟丢加进这个文件的根提交，log.follow 让没要跟重命名的单个文件也跟（翻页对不上）。
 func TestLogIgnoresLogConfig(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "logcfg")
 	r.Write("a.txt", "1\n2\n3\n4\n")

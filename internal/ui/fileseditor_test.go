@@ -24,11 +24,6 @@ import (
 
 // 文件与编辑器的小功能：树里拖动、访达拖入、被忽略的行、编码条、大纲、保存整理。都在临时仓库里。
 
-func exists(p string) bool {
-	_, err := os.Lstat(p)
-	return err == nil
-}
-
 // ⌘S 按设置整理：去掉行尾空白（光标所在的行不动），toast 说整理了几行。
 func TestTidySave(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
@@ -104,7 +99,7 @@ func TestTreeDragMove(t *testing.T) {
 	}
 	tt.Release(x1, y1)
 	tt.Frame()
-	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "u.txt")) || exists(filepath.Join(root, "u.txt")) {
+	if a.Win().Confirming() != nil || !testutil.Exists(filepath.Join(root, "lib", "u.txt")) || testutil.Exists(filepath.Join(root, "u.txt")) {
 		t.Fatalf("一个干净的文件应直接移过去：confirm=%+v", a.Win().Confirming())
 	}
 	wait("树里 lib 展开、选中移过去的", func() bool {
@@ -115,7 +110,7 @@ func TestTreeDragMove(t *testing.T) {
 	// 拖到仓库行：回到仓库根（它已经选中了）
 	tt.Frame()
 	dragTo(t, tt, "u.txt", "demo（仓库）", 0.5)
-	if !exists(filepath.Join(root, "u.txt")) {
+	if !testutil.Exists(filepath.Join(root, "u.txt")) {
 		t.Fatal("拖到仓库行没移到仓库根")
 	}
 	wait("树里", func() bool { return uitest.Idle(r)() && uitest.Files(r).Has("u.txt") })
@@ -123,11 +118,11 @@ func TestTreeDragMove(t *testing.T) {
 	// 目录：先问，点"移动"才移
 	chooseRow(t, a, tt, "docs")
 	dragTo(t, tt, "docs", "lib", 0.5)
-	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "把 docs 移到 lib？" || !exists(filepath.Join(root, "docs")) {
+	if a.Win().Confirming() == nil || uitest.ConfirmTitle(a) != "把 docs 移到 lib？" || !testutil.Exists(filepath.Join(root, "docs")) {
 		t.Fatalf("拖目录没先问：%+v", a.Win().Confirming())
 	}
 	mustClickRow(t, tt, "移动")
-	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "docs", "n.md")) {
+	if a.Win().Confirming() != nil || !testutil.Exists(filepath.Join(root, "lib", "docs", "n.md")) {
 		t.Fatal("点了移动没移")
 	}
 	wait("树里", func() bool { return uitest.Idle(r)() && uitest.Files(r).Has("lib/docs/n.md") })
@@ -144,7 +139,7 @@ func TestTreeDragMove(t *testing.T) {
 	}
 	mustClickRow(t, tt, "复制")
 	wait("复制进来", func() bool { return uitest.Idle(r)() && uitest.Files(r).Has("lib/z.txt") })
-	if !exists(filepath.Join(out, "z.txt")) {
+	if !testutil.Exists(filepath.Join(out, "z.txt")) {
 		t.Error("复制把原来的拿走了")
 	}
 
@@ -153,7 +148,7 @@ func TestTreeDragMove(t *testing.T) {
 	wait("筛选", func() bool { return tt.HasText("z.txt") && !tt.HasText("docs") })
 	chooseRow(t, a, tt, "a.txt")
 	dragTo(t, tt, "a.txt", "z.txt", 0.5)
-	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "a.txt")) || uitest.TreeChosen(a).Len() < 2 {
+	if a.Win().Confirming() != nil || !testutil.Exists(filepath.Join(root, "a.txt")) || uitest.TreeChosen(a).Len() < 2 {
 		t.Fatalf("筛选时拖了：confirm=%v 选中 %d", a.Win().Confirming() != nil, uitest.TreeChosen(a).Len())
 	}
 }

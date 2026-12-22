@@ -4,6 +4,7 @@ import "testing"
 
 // 要人输入的 git 命令：命令面板 >git 认出来转到终端去跑。
 func TestNeedsTerminal(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ line, want string }{
 		{"commit", "要写提交信息"},
 		{"commit -m x", ""},

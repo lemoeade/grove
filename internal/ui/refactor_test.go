@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -128,7 +127,7 @@ func TestRefactorKeys(t *testing.T) {
 		t.Fatalf("没写不能应用：%q", tt.Texts())
 	}
 	mustClick(t, tt, "应用改动")
-	if a.Ed().CurrentDoc() != prev || refDisk(t, paths[1]) != refUse {
+	if a.Ed().CurrentDoc() != prev || testutil.ReadFile(t, paths[1]) != refUse {
 		t.Fatal("不能应用时点“应用”不该做什么")
 	}
 }
@@ -206,15 +205,6 @@ func refactorUICfg(t *testing.T, cfg lsptest.Config) (*app.App, *uitest.Tester, 
 	return a, tt, wait, d, paths, sv
 }
 
-func refDisk(t *testing.T, path string) string {
-	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 // 按 F2 改名改到三个仓库：面板换成问新名字（带着旧名字），回车开预览标签：涉及的仓库都列出来、点文件换 diff，按“应用”之前
 // 磁盘不动；“应用”后开着的改编辑器（不保存），没开的写盘。另一次改名用“取消”关掉，什么都不写。
 func TestRefactorPreviewUI(t *testing.T) {
@@ -258,21 +248,21 @@ func TestRefactorPreviewUI(t *testing.T) {
 	if got := uitest.DiffNew(prev).String(); got != strings.ReplaceAll(refDef, "Shared", "Common") {
 		t.Errorf("def.go 重构后的一边：%q", got)
 	}
-	if refDisk(t, paths[1]) != refUse || refDisk(t, paths[2]) != refDef || uitest.Text(d) != refMain {
+	if testutil.ReadFile(t, paths[1]) != refUse || testutil.ReadFile(t, paths[2]) != refDef || uitest.Text(d) != refMain {
 		t.Fatal("按“应用”之前就改了")
 	}
 	mustClick(t, tt, "应用改动")
 	wait("应用了", func() bool { tt.Frame(); return a.Ed().CurrentDoc() != prev })
-	if !strings.Contains(refDisk(t, paths[1]), "var _ = Common") || !strings.Contains(refDisk(t, paths[2]), "func Common() {}") {
+	if !strings.Contains(testutil.ReadFile(t, paths[1]), "var _ = Common") || !strings.Contains(testutil.ReadFile(t, paths[2]), "func Common() {}") {
 		t.Fatal("没开的文件没写盘")
 	}
-	if !strings.Contains(uitest.Text(d), "func Common() {}") || !d.Modified() || refDisk(t, paths[0]) != refMain {
+	if !strings.Contains(uitest.Text(d), "func Common() {}") || !d.Modified() || testutil.ReadFile(t, paths[0]) != refMain {
 		t.Fatalf("开着的该只改编辑器、不保存：%q", uitest.Text(d))
 	}
 
 	// 再改一次，用“取消”关掉：什么都不写
-	sv.Index(lsp.FileURI(paths[1]), refDisk(t, paths[1]))
-	sv.Index(lsp.FileURI(paths[2]), refDisk(t, paths[2]))
+	sv.Index(lsp.FileURI(paths[1]), testutil.ReadFile(t, paths[1]))
+	sv.Index(lsp.FileURI(paths[2]), testutil.ReadFile(t, paths[2]))
 	a.Win().RequestFocus(app.FocusEditor)
 	wait("键盘回到编辑器", func() bool { tt.Frame(); return a.Ed().CurrentDoc() == d && edViewOf(d).ed.Focused() })
 	at = strings.Index(uitest.Text(d), "Common()") + 2
@@ -290,11 +280,11 @@ func TestRefactorPreviewUI(t *testing.T) {
 		tt.Frame()
 		return a.Ed().CurrentDoc() != nil && uitest.Kind(a.Ed().CurrentDoc()) == docs.RefactorPreview
 	})
-	prev, buf, use, def := a.Ed().CurrentDoc(), uitest.Text(d), refDisk(t, paths[1]), refDisk(t, paths[2])
+	prev, buf, use, def := a.Ed().CurrentDoc(), uitest.Text(d), testutil.ReadFile(t, paths[1]), testutil.ReadFile(t, paths[2])
 	wait("取消按钮", func() bool { tt.Frame(); return shows(tt, "取消") })
 	mustClick(t, tt, "取消")
 	wait("关掉预览", func() bool { tt.Frame(); return a.Ed().CurrentDoc() != prev })
-	if uitest.Text(d) != buf || refDisk(t, paths[1]) != use || refDisk(t, paths[2]) != def {
+	if uitest.Text(d) != buf || testutil.ReadFile(t, paths[1]) != use || testutil.ReadFile(t, paths[2]) != def {
 		t.Fatal("取消了还改")
 	}
 }
@@ -340,7 +330,7 @@ func TestCodeActionUI(t *testing.T) {
 		tt.Frame()
 		return !uitest.PaletteOpen(a) && strings.Contains(uitest.Text(d), "var x = GOOD")
 	})
-	if a.Ed().CurrentDoc() != d || !d.Modified() || refDisk(t, paths[0]) != refMain || !toastLike(a, tt, lsptest.TitleFixBad+"：改了 1 处") {
+	if a.Ed().CurrentDoc() != d || !d.Modified() || testutil.ReadFile(t, paths[0]) != refMain || !toastLike(a, tt, lsptest.TitleFixBad+"：改了 1 处") {
 		t.Fatalf("单个开着的文件该直接改、不保存：当前 %v，提示 %q", uitest.Title(a.Ed().CurrentDoc()), uitest.Toast(a))
 	}
 }

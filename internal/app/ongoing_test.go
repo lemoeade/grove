@@ -13,10 +13,7 @@ import (
 // ongoingApp 在仓库上开应用、读好状态，应停在 op 上。
 func ongoingApp(t *testing.T, repo *testutil.Repo, op git.Ongoing) (*App, *Repo, func(string, func() bool)) {
 	t.Helper()
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	if r.Extra.Ongoing != op {
 		t.Fatalf("应停在%v: %v", op, r.Extra.Ongoing)
 	}

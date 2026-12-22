@@ -244,10 +244,7 @@ func TestAllHistoryAgentOlder(t *testing.T) {
 func pickHistFilter(t *testing.T, tt *uitest.Tester, item string) {
 	t.Helper()
 	mustClickRow(t, tt, "筛选历史")
-	if err := chooseMenu(t, tt, item); err != nil {
-		t.Fatalf("筛选菜单选 %q：%v；菜单 %q", item, err, shownMenu(t, tt))
-	}
-	tt.Frame()
+	choose(t, tt, item)
 }
 
 // 文件树右键"查看目录历史 / 查看文件历史"：右栏只看动过它的提交，文件跟着重命名往前找。

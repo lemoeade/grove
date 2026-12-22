@@ -188,15 +188,6 @@ func TestGrowsBig(t *testing.T) {
 	}
 }
 
-// heapMB 是回收之后堆上还占着多少 MB。
-func heapMB() float64 {
-	runtime.GC()
-	runtime.GC()
-	var s runtime.MemStats
-	runtime.ReadMemStats(&s)
-	return float64(s.HeapAlloc) / (1 << 20)
-}
-
 // 磁盘上一直在变的文件（1 MB 的日志，一次追加一行）开着标签，没改过，每次都重读：重读用的 Reset 把每一版整篇留在
 // 缓冲区的修改日志里，150 次就多占 150 MB。Reset 进来的加起来过了 resetMax（8 MB）就换一个新的缓冲区，占的不再跟着
 // 重读的次数涨；换的那次和 Reset 的一样：选中的还是那几个字，文件照样能编辑、算没改过，语言还认得。
@@ -209,7 +200,7 @@ func TestReloadBoundsBufferLog(t *testing.T) {
 	open(t, d)
 	sel := text.Selection{Anchor: 5000*len(line) + 7, Head: 5001*len(line) + 3}
 	d.SetSelections(sel)
-	before, buf, swaps := heapMB(), d.Buf, 0
+	before, buf, swaps := testutil.HeapMB(), d.Buf, 0
 	f, err := os.OpenFile(d.Abs, os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		t.Fatal(err)
@@ -234,7 +225,7 @@ func TestReloadBoundsBufferLog(t *testing.T) {
 	if d.Buf.Language() != text.LanguageFor("gen.go") {
 		t.Error("换上的缓冲区也该认出语言")
 	}
-	if grew := heapMB() - before; grew > 40 {
+	if grew := testutil.HeapMB() - before; grew > 40 {
 		t.Errorf("重读 %d 次后多占 %.0f MB，该在 40 MB 以内（留着的不超过 resetMax）", reloads, grew)
 	}
 	// 一个缓冲区最多 Reset 进 resetMax 字节：这个文件是 8 次，第 9 次重读换新的

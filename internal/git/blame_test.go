@@ -13,6 +13,7 @@ import (
 // 工作树的 blame 分三段（Alice / Bob / 未提交），提交的头只给一次也认得；Bob 那次的上一版是 Alice 那次的 a.txt；
 // 按提交读是那一版；坏的输出报错。
 func TestBlameParse(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "blame")
 	commit := func(author, msg, date string) string {
@@ -107,6 +108,7 @@ func TestBlameParse(t *testing.T) {
 
 // 名字里有引号、反斜杠、制表符的文件，git blame 写的是加了引号、转义过的：照原样记，拿它去读那一版才找得到。
 func TestBlameQuotedPath(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "quoted")
 	was, now := "中 \"旧\".txt", "a\\b\tc.txt"
 	r.Write(was, "1\n2\n3\n")

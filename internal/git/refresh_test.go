@@ -138,6 +138,7 @@ func setupBareOrigin(t *testing.T, r *testutil.Repo) string {
 
 // 各种样子的仓库里，ReadRefresh 读到的和一样一样问 git 的一致。
 func TestReadRefresh(t *testing.T) {
+	t.Parallel()
 	t.Run("unborn_initial", func(t *testing.T) {
 		r := testutil.NewRepo(t, "unborn")
 		got := assertRefreshMatches(t, r.Root)
@@ -312,6 +313,7 @@ func TestReadRefresh(t *testing.T) {
 
 // 一个工作树的改动数和比 base 领先、落后几个提交（工作树里提交了两次、主仓库一次）；needAB 为假时只查改动数。
 func TestReadWorktreeInfo(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "wtinfo")
 	r.Write("a.txt", "1\n")
 	r.Commit("init")

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -109,14 +108,6 @@ func (m *measureUI) until(t *testing.T, what string, cond func() bool) {
 }
 
 func (m *measureUI) reset() { m.step, m.frame, m.frames = 0, 0, m.frames[:0] }
-
-func heapMB() float64 {
-	runtime.GC()
-	runtime.GC()
-	var s runtime.MemStats
-	runtime.ReadMemStats(&s)
-	return float64(s.HeapAlloc) / (1 << 20)
-}
 
 func ms(d time.Duration) string { return fmt.Sprintf("%.1f ms", float64(d)/float64(time.Millisecond)) }
 
@@ -226,7 +217,7 @@ func TestMeasureBigFile(t *testing.T) {
 			name := fmt.Sprintf("big%d.%s", mb, ext)
 			for _, wrap := range []bool{false, true} {
 				uitest.Settings(a).Wrap = map[bool]string{false: "off", true: "all"}[wrap]
-				h0 := heapMB()
+				h0 := testutil.HeapMB()
 				d, first := open(name)
 				t.Logf("%s（换行 %v）：读到第一帧 %s，最长回调 %s，最长一帧 %s", name, wrap, ms(first), ms(m.step), ms(m.frame))
 				// 马上 ⌘↓：一帧一帧推到不再要帧（1800 帧和 30 s 都过了也停），记下最后一行在屏幕上的位置哪一帧起不再变
@@ -259,7 +250,7 @@ func TestMeasureBigFile(t *testing.T) {
 				idle := time.Since(jump)
 				t.Logf("  ⌘↓：第 %d 帧到位（60 Hz 约 %.0f ms），%d 帧、%s 后不再要帧（%v）；跳的那帧 %s，之后每帧平均 %s、最长 %s",
 					settled, float64(settled)*1000/60, len(m.frames), ms(idle), !m.tt.FramePending(), ms(m.frames[0]), ms(avg(rest)), ms(worst))
-				opened := heapMB()
+				opened := testutil.HeapMB()
 				// 重读：后台读好、建好缓冲区，主线程只换上
 				if wrap && ext == "log" {
 					l := docs.ReadFileText(uitest.Abs(d), uitest.DocRoot(d), uitest.Rel(d), true, "")
@@ -273,7 +264,7 @@ func TestMeasureBigFile(t *testing.T) {
 					t.Logf("  重读换缓冲区：ApplyFile %s，下一帧 %s", ms(apply), ms(m.frame))
 				}
 				closeDoc(d)
-				after := heapMB()
+				after := testutil.HeapMB()
 				t.Logf("  堆：开之前 %.1f MB，开着 %.1f MB，关了 %.1f MB（差 %+.1f）", h0, opened, after, after-h0)
 			}
 		}

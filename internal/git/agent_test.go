@@ -4,6 +4,7 @@ import "testing"
 
 // agent trailer 的识别：键不分大小写、几个 trailer 取认出的那个、普通人的 Co-Authored-By 不算。
 func TestAgentOf(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ body, want string }{
 		{"", ""},
 		{"修了个 bug", ""},

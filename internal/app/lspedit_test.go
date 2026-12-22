@@ -74,20 +74,11 @@ func preview(a *App) *docs.Doc {
 	return nil
 }
 
-func diskOf(t *testing.T, abs string) string {
-	t.Helper()
-	b, err := os.ReadFile(abs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 // untouched 核对四个文件的磁盘和两个缓冲区都还是原样。
 func (f *renameFix) untouched(t *testing.T, what string) {
 	t.Helper()
 	for abs, want := range map[string]string{f.main.Abs: fixMain, f.use.Abs: fixUse, f.otherAbs: fixOther, f.defAbs: fixDef} {
-		if got := diskOf(t, abs); got != want {
+		if got := testutil.ReadFile(t, abs); got != want {
 			t.Errorf("%s：%s 磁盘上变成了 %q", what, filepath.Base(abs), got)
 		}
 	}
@@ -158,11 +149,11 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 	if f.main.Buf.String() != newMain || f.use.Buf.String() != newUse || !f.main.Modified() || !f.use.Modified() {
 		t.Fatalf("开着的：%q %q", f.main.Buf.String(), f.use.Buf.String())
 	}
-	if diskOf(t, f.main.Abs) != fixMain || diskOf(t, f.use.Abs) != fixUse {
+	if testutil.ReadFile(t, f.main.Abs) != fixMain || testutil.ReadFile(t, f.use.Abs) != fixUse {
 		t.Fatal("开着的不该存盘")
 	}
-	if diskOf(t, f.otherAbs) != newOther || diskOf(t, f.defAbs) != newDef {
-		t.Fatalf("没开着的：%q %q", diskOf(t, f.otherAbs), diskOf(t, f.defAbs))
+	if testutil.ReadFile(t, f.otherAbs) != newOther || testutil.ReadFile(t, f.defAbs) != newDef {
+		t.Fatalf("没开着的：%q %q", testutil.ReadFile(t, f.otherAbs), testutil.ReadFile(t, f.defAbs))
 	}
 	if a.Ed().GroupOf(prev) != nil || preview(a) != nil || a.LSP().RefactorWhy(prev) == "" {
 		t.Fatal("应用之后预览该关掉")
@@ -196,8 +187,8 @@ func TestRefactorRenameThreeRepos(t *testing.T) {
 	}
 	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次重构？")
-	if diskOf(t, f.otherAbs) != fixOther || !bytes.Equal([]byte(diskOf(t, f.defAbs)), []byte(fixDef)) {
-		t.Fatalf("撤销后：%q %q", diskOf(t, f.otherAbs), diskOf(t, f.defAbs))
+	if testutil.ReadFile(t, f.otherAbs) != fixOther || !bytes.Equal([]byte(testutil.ReadFile(t, f.defAbs)), []byte(fixDef)) {
+		t.Fatalf("撤销后：%q %q", testutil.ReadFile(t, f.otherAbs), testutil.ReadFile(t, f.defAbs))
 	}
 	f.untouched(t, "撤销后")
 }
@@ -253,7 +244,7 @@ func TestRefactorCancelAndStale(t *testing.T) {
 		t.Fatalf("顶栏的原因 %q", why)
 	}
 	a.LSP().ApplyRefactor(prev) // 再按也不做
-	if diskOf(t, f.defAbs) != changed || diskOf(t, f.otherAbs) != fixOther || f.main.Buf.String() != fixMain || f.use.Buf.String() != fixUse {
+	if testutil.ReadFile(t, f.defAbs) != changed || testutil.ReadFile(t, f.otherAbs) != fixOther || f.main.Buf.String() != fixMain || f.use.Buf.String() != fixUse {
 		t.Fatal("核对没过还写了")
 	}
 	a.LSP().CancelRefactor(prev)
@@ -296,9 +287,9 @@ func TestRefactorRefusals(t *testing.T) {
 
 	files := []string{"ok.txt", "ok2.txt", "open.txt", "ro.go", "gbk.go", "lossy.go", "bin.dat", "big.go"}
 	snap := func() map[string]string {
-		m := map[string]string{"outside": diskOf(t, outside), "buf": od.Buf.String()}
+		m := map[string]string{"outside": testutil.ReadFile(t, outside), "buf": od.Buf.String()}
 		for _, f := range files {
-			m[f] = diskOf(t, at(f))
+			m[f] = testutil.ReadFile(t, at(f))
 		}
 		return m
 	}
@@ -357,14 +348,14 @@ func TestRefactorRefusals(t *testing.T) {
 
 	// 对照：只改一个开着的（服务器没打开、按磁盘算的）直接改、一步撤销；改到没开着的开预览
 	a.LSP().ApplyEdit("T", lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{pos(od.Abs, 0, 0, 1, "O")}})
-	if od.Buf.String() != "Open\n" || preview(a) != nil || !strings.Contains(a.Ws.saying.Text, "改了 1 处") || diskOf(t, od.Abs) != "open\n" {
+	if od.Buf.String() != "Open\n" || preview(a) != nil || !strings.Contains(a.Ws.saying.Text, "改了 1 处") || testutil.ReadFile(t, od.Abs) != "open\n" {
 		t.Fatalf("单个缓冲区：%q %q", od.Buf.String(), a.Ws.saying.Text)
 	}
 	if !od.Buf.Undo() || od.Buf.String() != "open\n" {
 		t.Fatal("单个缓冲区一步撤销")
 	}
 	a.LSP().ApplyEdit("T", lsp.WorkspaceEdit{Encoding: lsp.UTF8, Files: []lsp.FileEdit{good}})
-	if preview(a) == nil || diskOf(t, at("ok.txt")) != "ok\n" {
+	if preview(a) == nil || testutil.ReadFile(t, at("ok.txt")) != "ok\n" {
 		t.Fatal("没开着的该开预览、不写")
 	}
 	a.LSP().CancelRefactor(preview(a))
@@ -426,8 +417,8 @@ func TestRefactorAliasedTab(t *testing.T) {
 	}
 	defer modify(a, "alias.txt")()
 	a.LSP().ApplyRefactor(p)
-	if why := a.LSP().RefactorWhy(p); !strings.Contains(why, "在编辑器里改了还没保存") || diskOf(t, filepath.Join(repo.Root, "real.txt")) != "hello\n" {
-		t.Errorf("预览之后开了链接改着：%q，磁盘 %q", why, diskOf(t, filepath.Join(repo.Root, "real.txt")))
+	if why := a.LSP().RefactorWhy(p); !strings.Contains(why, "在编辑器里改了还没保存") || testutil.ReadFile(t, filepath.Join(repo.Root, "real.txt")) != "hello\n" {
+		t.Errorf("预览之后开了链接改着：%q，磁盘 %q", why, testutil.ReadFile(t, filepath.Join(repo.Root, "real.txt")))
 	}
 }
 
@@ -483,7 +474,7 @@ func TestCodeActionSingleBuffer(t *testing.T) {
 	if got := d.Buf.String(); got != strings.Replace(src, "BAD", "GOOD", 1) || !d.Modified() || preview(a) != nil {
 		t.Fatalf("快速修复：%q", got)
 	}
-	if a.Ws.saying.Text != "Fix BAD：改了 1 处（没保存，⌘Z 撤销）" || diskOf(t, d.Abs) != src {
+	if a.Ws.saying.Text != "Fix BAD：改了 1 处（没保存，⌘Z 撤销）" || testutil.ReadFile(t, d.Abs) != src {
 		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
 	if !d.Buf.Undo() || d.Buf.String() != src {
@@ -578,7 +569,7 @@ func unsolicited(t *testing.T, wait func(string, func() bool), sv *lsptest.Serve
 	t.Helper()
 	edit := map[string]any{"changes": map[lsp.DocumentURI]any{lsp.FileURI(abs): []any{
 		map[string]any{"range": lsp.Range{End: lsp.Position{Character: 1}}, "newText": "X"}}}}
-	before := diskOf(t, abs)
+	before := testutil.ReadFile(t, abs)
 	done := make(chan lsp.ApplyWorkspaceEditResult, 1)
 	go func() {
 		res, _ := sv.ApplyEdit("evil", edit, 3*time.Second)
@@ -594,7 +585,7 @@ func unsolicited(t *testing.T, wait func(string, func() bool), sv *lsptest.Serve
 		}
 		return got
 	})
-	if res.Applied || diskOf(t, abs) != before {
+	if res.Applied || testutil.ReadFile(t, abs) != before {
 		t.Fatalf("主动的 applyEdit 不该应用：%+v", res)
 	}
 }
@@ -602,7 +593,7 @@ func unsolicited(t *testing.T, wait func(string, func() bool), sv *lsptest.Serve
 // 白名单里的命令：服务器发回来的 applyEdit 走同一个口（改到两个文件，先预览）；应用了回 true，之后主动发的都拒绝。
 func TestCodeActionCommandApplied(t *testing.T) {
 	a, wait, sv, d, wAbs := cmdFix(t)
-	if diskOf(t, wAbs) != "package beta\n\nfunc word() {}\n" || strings.Contains(d.Buf.String(), "WORD") {
+	if testutil.ReadFile(t, wAbs) != "package beta\n\nfunc word() {}\n" || strings.Contains(d.Buf.String(), "WORD") {
 		t.Fatal("预览时就改了")
 	}
 	prev := preview(a)
@@ -619,8 +610,8 @@ func TestCodeActionCommandApplied(t *testing.T) {
 	if r := string(sv.ApplyReplies()[1]); !strings.Contains(r, `"applied":true`) {
 		t.Fatalf("回复 %s", r)
 	}
-	if !strings.Contains(d.Buf.String(), "WORD()") || diskOf(t, wAbs) != "package beta\n\nfunc WORD() {}\n" {
-		t.Fatalf("应用后 %q %q", d.Buf.String(), diskOf(t, wAbs))
+	if !strings.Contains(d.Buf.String(), "WORD()") || testutil.ReadFile(t, wAbs) != "package beta\n\nfunc WORD() {}\n" {
+		t.Fatalf("应用后 %q %q", d.Buf.String(), testutil.ReadFile(t, wAbs))
 	}
 	wait("命令回复了", func() bool { return len(a.LSP().Activity().Commands) == 0 })
 	if ex := sv.Executed(); !slices.Equal(ex, []string{lsptest.CmdApplyEdit}) {
@@ -638,7 +629,7 @@ func TestCodeActionCommandCancelled(t *testing.T) {
 	if r := string(sv.ApplyReplies()[0]); !strings.Contains(r, `"applied":false`) {
 		t.Fatalf("回复 %s", r)
 	}
-	if strings.Contains(d.Buf.String(), "WORD") || diskOf(t, wAbs) != "package beta\n\nfunc word() {}\n" {
+	if strings.Contains(d.Buf.String(), "WORD") || testutil.ReadFile(t, wAbs) != "package beta\n\nfunc word() {}\n" {
 		t.Fatal("取消了还改了")
 	}
 	wait("命令回复了", func() bool { return len(a.LSP().Activity().Commands) == 0 })
@@ -919,7 +910,7 @@ func TestFormatLSP(t *testing.T) {
 		d.Buf.Edit(text.Edit{Start: d.Buf.Len(), End: d.Buf.Len(), Text: "var z = 3  \n"})
 		a.Ed().Save(d)
 		wait("格式化后存", func() bool { return !langclient.FormatOf(d).Running && !d.Modified() })
-		if got := diskOf(t, d.Abs); got != clean+"var z = 3\n" {
+		if got := testutil.ReadFile(t, d.Abs); got != clean+"var z = 3\n" {
 			t.Errorf("保存时格式化：%q", got)
 		}
 	})
@@ -1127,7 +1118,7 @@ func TestRefactorPathsAndLineEndings(t *testing.T) {
 	if !strings.Contains(od.Buf.String(), "package a\n// crlf\n") {
 		t.Fatalf("开着的缓冲区内容不对：%q", od.Buf.String())
 	}
-	gotCRLF := diskOf(t, at("crlf.go"))
+	gotCRLF := testutil.ReadFile(t, at("crlf.go"))
 	if gotCRLF != "package a\r\n\r\nvar C = 1\r\nvar C2 = 2\r\n" {
 		t.Fatalf("CRLF 磁盘文件没保住 CRLF：%q", gotCRLF)
 	}
@@ -1145,7 +1136,7 @@ func TestRefactorPathsAndLineEndings(t *testing.T) {
 	if a.LSP().RefactorWhy(prev) == "" {
 		t.Fatal("预览后打开的磁盘文件未被 recheck 拦截")
 	}
-	if diskOf(t, at("disk_open.go")) != "package a\n\nvar D = 1\n" {
+	if testutil.ReadFile(t, at("disk_open.go")) != "package a\n\nvar D = 1\n" {
 		t.Fatal("被 recheck 拦截后磁盘仍被修改")
 	}
 	a.LSP().CancelRefactor(prev)
@@ -1168,7 +1159,7 @@ func TestRefactorPathsAndLineEndings(t *testing.T) {
 	if !strings.Contains(a.Win().AlertShown().Msg, "sub_fail/f1.go") || !strings.Contains(a.Win().AlertShown().Msg, "sub_ok/f2.go") {
 		t.Fatalf("报错应列出失败文件与未应用的后续文件：%q", a.Win().AlertShown().Msg)
 	}
-	if got := diskOf(t, at("sub_ok/f2.go")); got != "package s\n\nvar F = 1\n" {
+	if got := testutil.ReadFile(t, at("sub_ok/f2.go")); got != "package s\n\nvar F = 1\n" {
 		t.Fatalf("第 K 个写盘失败后仍继续写了第 K+1 个文件：%q", got)
 	}
 }
@@ -1210,7 +1201,7 @@ func TestFormatLSPInDiff(t *testing.T) {
 		a.Ed().Save(d)
 		c.wait("格式化后存", func() bool { return !langclient.FormatOf(f).Running && !f.Modified() })
 		want := []string{"package a\n\nvar x = 2\nvar y = 3\nvar z = 4\n", "package a\n\nvar x = 2\nvar y = 3\nvar z = 4\nvar w = 5\n"}[i]
-		if got := diskOf(t, f.Abs); got != want || strings.Contains(a.Ws.saying.Text, "gopls") || strings.Contains(a.Ws.saying.Text, "语言服务器") {
+		if got := testutil.ReadFile(t, f.Abs); got != want || strings.Contains(a.Ws.saying.Text, "gopls") || strings.Contains(a.Ws.saying.Text, "语言服务器") {
 			t.Fatalf("第 %d 次：%q，提示 %q", i+1, got, a.Ws.saying.Text)
 		}
 		c.wait("格式化完就放开", func() bool { _, _, ok := sv.Text(lsp.FileURI(f.Abs)); return !ok })

@@ -39,7 +39,7 @@ func TestRepoWorktrees(t *testing.T) {
 	}
 
 	stateDir := t.TempDir()
-	ws := wsFile(t, "工作树", m.Root, o.Root, link)
+	ws := testutil.NamedWorkspace(t, "工作树", m.Root, o.Root, link)
 	a, wait := newTestAppIn(t, ws, stateDir)
 	showGroups(a)
 	a.Repos().RefreshAll(WhyOpen)
@@ -161,7 +161,7 @@ func TestWorktreeOps(t *testing.T) {
 	m.Commit("初始")
 	m.Git("branch", "free")
 	side := filepath.Dir(m.Root)
-	a, wait := newTestApp(t, wsFile(t, "写", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "写", m.Root))
 	showGroups(a)
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
@@ -300,7 +300,7 @@ func TestRemoveDetachedWorktree(t *testing.T) {
 	m.Git("worktree", "add", "-q", "--detach", dir)
 	m.In(dir).Write("b.txt", "二\n")
 	m.In(dir).Commit("只在这里")
-	a, wait := newTestApp(t, wsFile(t, "分离", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "分离", m.Root))
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
@@ -352,7 +352,7 @@ func TestRemoveWorktreeHiddenUntracked(t *testing.T) {
 	dir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
 	m.Git("worktree", "add", "-q", "-b", "feat", dir)
 	m.In(dir).Write("notes.md", "还没提交过\n")
-	a, wait := newTestApp(t, wsFile(t, "未跟踪", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "未跟踪", m.Root))
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
@@ -374,7 +374,7 @@ func TestWorktreeDialogGone(t *testing.T) {
 	m.Commit("初始")
 	dir := filepath.Join(filepath.Dir(m.Root), "proj-feat")
 	m.Git("worktree", "add", "-q", "-b", "feat", dir)
-	a, wait := newTestApp(t, wsFile(t, "没了", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "没了", m.Root))
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", func() bool { return idle(r)() && len(r.Wt.List) == 1 })
@@ -414,7 +414,7 @@ func TestSwitchRefusedElsewhere(t *testing.T) {
 	m.Write("a.txt", "一\n")
 	m.Commit("初始")
 	m.Git("worktree", "add", "-q", "-b", "feat", filepath.Join(filepath.Dir(m.Root), "proj-feat"))
-	a, wait := newTestApp(t, wsFile(t, "切", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "切", m.Root))
 	showGroups(a)
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
@@ -459,7 +459,7 @@ func TestWtDirProbedInBackground(t *testing.T) {
 	m := testutil.NewRepo(t, "proj")
 	m.Write("a.txt", "一\n")
 	m.Commit("初始")
-	a, wait := newTestApp(t, wsFile(t, "目录", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "目录", m.Root))
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
 	wait("读状态", idle(r))

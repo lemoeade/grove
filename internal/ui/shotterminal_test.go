@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -20,10 +19,7 @@ import (
 //
 // 设置窗口和编辑器区的两张在 TestScreenshotProfilesTermEditor。
 func TestScreenshotTasksProfiles(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("package.json", `{"name":"shop","scripts":{"dev":"vite","build":"vite build","test":"vitest run","lint":"eslint src"}}`+"\n")
 	shop.Write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
@@ -96,10 +92,7 @@ func TestScreenshotTasksProfiles(t *testing.T) {
 //	profiles     设置 → 终端 的“其他配置”表（两个配置）
 //	term-editor  编辑器区的终端标签（左右分屏），旁边是文件标签，底栏照旧有自己的终端
 func TestScreenshotProfilesTermEditor(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("package.json", `{"name":"shop","scripts":{"dev":"vite","build":"vite build","test":"vitest run","lint":"eslint src"}}`+"\n")
 	shop.Write("pnpm-lock.yaml", "lockfileVersion: '9.0'\n")

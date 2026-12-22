@@ -11,6 +11,7 @@ import (
 
 // 超过上限的 blob 不整个读进内存：readBlob 收到 limit 字节就停，LoadDiffContent 的每种变更都标 TooLarge。临时仓库。
 func TestBigBlobDiff(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "big")
 	big := strings.Repeat("0123456789abcdef\n", 64<<10) // 1 MB 多
 	r.Write("big.txt", big)

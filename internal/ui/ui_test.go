@@ -58,11 +58,7 @@ func mustRightClick(t *testing.T, tt *uitest.Tester, s string, item ...string) {
 		t.Fatalf("右键 %q: %v", s, err)
 	}
 	tt.Frame()
-	if err := chooseMenu(t, tt, item...); err != nil {
-		t.Fatalf("右键 %q 选 %q: %v；菜单=%q", s, item, err, shownMenu(t, tt))
-	}
-	tt.Frame()
-	tt.Frame()
+	choose(t, tt, item...)
 }
 
 func mustText(t *testing.T, tt *uitest.Tester, s string) {

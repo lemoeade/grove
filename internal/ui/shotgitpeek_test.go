@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"slices"
 	"testing"
 	"time"
@@ -23,10 +22,7 @@ import (
 //	all-graph    所有仓库：两个仓库的提交按时间穿插，各画各的泳道，被隔开的线淡出淡入
 //	web-hosts    设置 → Git 的“网页风格”表
 func TestScreenshotGitPeek(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	day := func(m, d int) time.Time { return time.Date(2026, time.Month(m), d, 10, 0, 0, 0, time.Local) }
 	p, q := testutil.NewRepo(t, "demo"), testutil.NewRepo(t, "beta")
 	p.Write("a.txt", "一\n二\n三\n四\n五\n六\n七\n八\n九\n十\n")

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -17,10 +16,7 @@ import (
 //	zen      禅模式：三个面板全关，编辑器组在 1440 宽的窗口中间
 //	symbols  ⌘T 打 check：两个仓库里的 checkout / check_all，右边"仓库/路径:行号"
 func TestScreenshotEditorExtras(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	var py strings.Builder
 	py.WriteString("class Shop:\n    \"\"\"购物车。\"\"\"\n\n    def checkout(self, cart):\n")
 	for i := 1; i <= 80; i++ {

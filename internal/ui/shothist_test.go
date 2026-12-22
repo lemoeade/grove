@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -20,10 +19,7 @@ import (
 //	hist-local    一个文件的历史，混着两条本地的
 //	hist-path     本地历史的路径模式
 func TestScreenshotHistory(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	for _, look := range []string{"grove", ""} {
 		repo := graphRepo(t)
 		other := testutil.NewRepo(t, "other")

@@ -21,7 +21,7 @@ import (
 func TestSaveUnencodable(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	line := "設定ファイルの読み込みに失敗した場合、プログラムはエラーを返してログに記録します。"
-	ja := encodeAs(t, japanese.ShiftJIS, line+"\n")
+	ja := testutil.Encode(t, japanese.ShiftJIS, line+"\n")
 	p := filepath.Join(root, "ja.txt")
 	os.WriteFile(p, ja, 0o644)
 	a, wait := newTestApp(t, ws)
@@ -34,7 +34,7 @@ func TestSaveUnencodable(t *testing.T) {
 
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "新"})
 	a.Ed().Save(d)
-	if got, _ := os.ReadFile(p); a.Win().Confirming() != nil || d.Modified() || !bytes.Equal(got, encodeAs(t, japanese.ShiftJIS, "新"+line+"\n")) {
+	if got, _ := os.ReadFile(p); a.Win().Confirming() != nil || d.Modified() || !bytes.Equal(got, testutil.Encode(t, japanese.ShiftJIS, "新"+line+"\n")) {
 		t.Fatalf("按 Shift_JIS 存：问 %v，改过 %v，%q", a.Win().Confirming() != nil, d.Modified(), got)
 	}
 
@@ -60,7 +60,7 @@ func TestSaveUnencodable(t *testing.T) {
 	a.W.Shared.Settings.AutoSave = ""
 	// 问着的时候磁盘上被别的程序改了：点了"转成 UTF-8"要再问要不要覆盖，不覆盖就不写
 	a.Ed().Save(d)
-	outside := encodeAs(t, japanese.ShiftJIS, "外から書き換えた"+line+"\n")
+	outside := testutil.Encode(t, japanese.ShiftJIS, "外から書き換えた"+line+"\n")
 	os.WriteFile(p, outside, 0o644)
 	a.Win().Accept()
 	if got, _ := os.ReadFile(p); a.Win().Confirming() == nil || a.Win().Confirming().Button != "覆盖" || !bytes.Equal(got, outside) {
@@ -76,7 +76,7 @@ func TestSaveUnencodable(t *testing.T) {
 	}
 
 	// 替换：没开着的 Shift_JIS 按 Shift_JIS 写回；替换成 emoji 的不换，报出来
-	sj := encodeAs(t, japanese.ShiftJIS, line+"foo\n")
+	sj := testutil.Encode(t, japanese.ShiftJIS, line+"foo\n")
 	q := filepath.Join(root, "sj.txt")
 	os.WriteFile(q, sj, 0o644)
 	s := &a.Ws.Search
@@ -94,7 +94,7 @@ func TestSaveUnencodable(t *testing.T) {
 	s.Replace = "済"
 	a.Search().ReplaceMatches([]int{matchAt(t, s, "sj.txt", 1, len(line))})
 	waitReplace(wait, a)
-	if got, _ := os.ReadFile(q); !bytes.Equal(got, encodeAs(t, japanese.ShiftJIS, line+"済\n")) {
+	if got, _ := os.ReadFile(q); !bytes.Equal(got, testutil.Encode(t, japanese.ShiftJIS, line+"済\n")) {
 		t.Errorf("按 Shift_JIS 写回：%q，提示 %q", got, a.Ws.saying.Text)
 	}
 }
@@ -105,7 +105,7 @@ func TestConvertUTF8AsksOverwrite(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	line := "設定ファイルの読み込みに失敗した場合、プログラムはエラーを返してログに記録します。"
 	p := filepath.Join(root, "ja.txt")
-	os.WriteFile(p, encodeAs(t, japanese.ShiftJIS, line+"\n"), 0o644)
+	os.WriteFile(p, testutil.Encode(t, japanese.ShiftJIS, line+"\n"), 0o644)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
 	r := a.Ws.Repos[0]
@@ -115,7 +115,7 @@ func TestConvertUTF8AsksOverwrite(t *testing.T) {
 		t.Fatalf("读成 %q，要能转成 UTF-8", d.Enc)
 	}
 	d.Buf.Edit(text.Edit{Start: 0, End: 0, Text: "新"}) // 改了没存：外面再改就是冲突
-	outside := encodeAs(t, japanese.ShiftJIS, "外から書き換えた内容です。"+line+"\n")
+	outside := testutil.Encode(t, japanese.ShiftJIS, "外から書き換えた内容です。"+line+"\n")
 	os.WriteFile(p, outside, 0o644)
 	later := d.Mtime.Add(time.Second)
 	os.Chtimes(p, later, later)

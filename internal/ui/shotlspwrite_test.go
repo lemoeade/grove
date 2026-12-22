@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"strings"
 	"testing"
 
@@ -27,10 +26,7 @@ import (
 //	lsp-settings-format-{zh,en}            设置“格式化”页：说明里讲 lsp
 //	lsp-settings-descs-{zh,en}             设置“语言服务器”页：两种服务器的说明带上重命名符号、代码操作、格式化
 func TestScreenshotLSPWrite(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	t.Cleanup(func() { i18n.Set("") })
 	for _, lang := range []string{"zh", "en"} {
 		t.Run(lang, func(t *testing.T) {

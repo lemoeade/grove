@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,15 +22,6 @@ func replaceRepo(t *testing.T) (*testutil.Repo, string) {
 	r.Write("docs/b.md", "# foo b\n")
 	r.Commit("初始")
 	return r, testutil.Workspace(t, r.Root)
-}
-
-func mustRead(t *testing.T, p string) string {
-	t.Helper()
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }
 
 // ⇧⌘H 打开替换框：结果里有换成什么，行上的按钮逐处 / 逐个文件替换、排除，⌘↩ / ⌫，全部替换先问。
@@ -74,7 +64,7 @@ func TestReplaceRow(t *testing.T) {
 	mustClickRow(t, tt, "替换这一处")
 	wait("替换这一处写完", uitest.Replaced(a))
 	tt.Frame()
-	if got := mustRead(t, filepath.Join(repo.Root, "a.txt")); got != "bar one\nfoo two\nfoo three\n" {
+	if got := testutil.ReadFile(t, filepath.Join(repo.Root, "a.txt")); got != "bar one\nfoo two\nfoo three\n" {
 		t.Fatalf("替换这一处：%q", got)
 	}
 	if tt.HasText("结果 demo/a.txt:1:1") || !tt.HasText("替换了 1 处，1 个文件") {
@@ -91,7 +81,7 @@ func TestReplaceRow(t *testing.T) {
 	tt.Frame()
 	tt.Key(wui.Cmd, wui.KeyEnter)
 	tt.Frame()
-	if uitest.Text(d) != "bar one\nfoo two\nbar three\n" || d.Modified() || mustRead(t, filepath.Join(repo.Root, "a.txt")) != uitest.Text(d) {
+	if uitest.Text(d) != "bar one\nfoo two\nbar three\n" || d.Modified() || testutil.ReadFile(t, filepath.Join(repo.Root, "a.txt")) != uitest.Text(d) {
 		t.Fatalf("⌘↩：缓冲区 %q modified=%v", uitest.Text(d), d.Modified())
 	}
 	mustText(t, tt, "全部替换（1 处）")
@@ -102,7 +92,7 @@ func TestReplaceRow(t *testing.T) {
 		t.Fatalf("没先问；texts=%q", tt.Texts())
 	}
 	mustClickRow(t, tt, "取消")
-	if mustRead(t, filepath.Join(repo.Root, "docs", "b.md")) != "# foo b\n" {
+	if testutil.ReadFile(t, filepath.Join(repo.Root, "docs", "b.md")) != "# foo b\n" {
 		t.Fatal("取消了还换")
 	}
 	tt.Key(0, wui.KeyUp) // 列表还有焦点：选回 b.md 那一处
@@ -112,10 +102,10 @@ func TestReplaceRow(t *testing.T) {
 	tt.Frame()
 	mustClickRow(t, tt, "全部替换")
 	wait("全部替换写完", uitest.Replaced(a))
-	if got := mustRead(t, filepath.Join(repo.Root, "docs", "b.md")); got != "# bar b\n" {
+	if got := testutil.ReadFile(t, filepath.Join(repo.Root, "docs", "b.md")); got != "# bar b\n" {
 		t.Fatalf("全部替换：%q", got)
 	}
-	if mustRead(t, filepath.Join(repo.Root, "a.txt")) != "bar one\nfoo two\nbar three\n" {
+	if testutil.ReadFile(t, filepath.Join(repo.Root, "a.txt")) != "bar one\nfoo two\nbar three\n" {
 		t.Error("排除的那处也换了")
 	}
 	wait("Git 状态", func() bool { return uitest.Idle(r)() && uitest.Status(r).Unstaged == 2 })

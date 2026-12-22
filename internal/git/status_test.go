@@ -11,6 +11,7 @@ import (
 
 // ReadStatus：分离 HEAD 直接取 # branch.oid；2 RM / 2 RD 不把旧路径错挂到未暂存项上；冲突记录解析子模块字段。
 func TestReadStatusRecords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "stfix")
 	r.Write("old.txt", "1\n2\n3\n4\n5\n6\n7\n8\n")

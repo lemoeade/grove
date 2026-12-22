@@ -309,7 +309,7 @@ func TestLeaveSkipsTerms(t *testing.T) {
 		r.Write("README.md", "# 一\n")
 		r.Commit("一")
 	}
-	wsA, wsB := namedWs(t, "甲", ra.Root), namedWs(t, "乙", rb.Root)
+	wsA, wsB := testutil.NamedWorkspace(t, "甲", ra.Root), testutil.NamedWorkspace(t, "乙", rb.Root)
 	state := daemonState(t)
 	sock := termd.SockPath(state)
 	a, tt, wait := termUI(t, wsA, state)

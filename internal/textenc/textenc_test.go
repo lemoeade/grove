@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/lemoeade/grove/internal/testutil"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/encoding/korean"
@@ -30,15 +31,6 @@ const (
 	koText  = "설정 파일을 읽지 못하면 프로그램은 오류를 반환하고 로그에 기록합니다. 이 함수는 사용자가 입력한 경로를 절대 경로로 바꾼 다음 파일이 있는지 확인합니다."
 )
 
-func encodeWith(t testing.TB, e encoding.Encoding, s string) []byte {
-	t.Helper()
-	b, err := e.NewEncoder().Bytes([]byte(s))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 func decodeWith(t testing.TB, e encoding.Encoding, b []byte) string {
 	t.Helper()
 	s, err := e.NewDecoder().Bytes(b)
@@ -48,7 +40,7 @@ func decodeWith(t testing.TB, e encoding.Encoding, b []byte) string {
 	return string(s)
 }
 
-func gb(t testing.TB, s string) []byte { return encodeWith(t, simplifiedchinese.GB18030, s) }
+func gb(t testing.TB, s string) []byte { return testutil.Encode(t, simplifiedchinese.GB18030, s) }
 
 func TestDecode(t *testing.T) {
 	lone := append(gb(t, "中文"), 0x80, '\n') // 单独的 0x80 读成 €，编回去是 A2 E3
@@ -72,7 +64,7 @@ func TestDecode(t *testing.T) {
 		{"FF FE 开头的二进制", []byte{0xFF, 0xFE, 1, 0, 0x00, 0xDE, 2}, "", Binary, false},
 		{"GB18030", gb(t, "你好，世界\n"), "你好，世界\n", GB18030, true},
 		{"GB18030 单独的 0x80", lone, "中文€\n", GB18030, false},
-		{"Big5", encodeWith(t, traditionalchinese.Big5, zhtText+"\n"), zhtText + "\n", Big5, true}, // 老编码都能编辑
+		{"Big5", testutil.Encode(t, traditionalchinese.Big5, zhtText+"\n"), zhtText + "\n", Big5, true}, // 老编码都能编辑
 		{"二进制", []byte{1, 0, 2}, "", Binary, false},
 		{"认不出", []byte{0x80, 0x80, 0xFF}, "\x80\x80\xFF", Unknown, false},
 	} {
@@ -111,14 +103,14 @@ func TestDetectCJK(t *testing.T) {
 		{"简体", gb(t, zhsText), zhsText, GB18030},
 		{"简体（GBK 扩展字）", gb(t, zhxText), zhxText, GB18030},
 		{"简体代码", gb(t, code(zhsText)), code(zhsText), GB18030},
-		{"繁体", encodeWith(t, traditionalchinese.Big5, zhtText), zhtText, Big5},
-		{"繁体代码", encodeWith(t, traditionalchinese.Big5, code(zhtText)), code(zhtText), Big5},
+		{"繁体", testutil.Encode(t, traditionalchinese.Big5, zhtText), zhtText, Big5},
+		{"繁体代码", testutil.Encode(t, traditionalchinese.Big5, code(zhtText)), code(zhtText), Big5},
 		{"GBK 里的繁体", gb(t, zhtText), zhtText, GB18030},
-		{"日文", encodeWith(t, japanese.ShiftJIS, jaText), jaText, ShiftJIS},
-		{"韩文", encodeWith(t, korean.EUCKR, koText), koText, EUCKR},
+		{"日文", testutil.Encode(t, japanese.ShiftJIS, jaText), jaText, ShiftJIS},
+		{"韩文", testutil.Encode(t, korean.EUCKR, koText), koText, EUCKR},
 		{"短的", gb(t, "// 中文\n"), "// 中文\n", GB18030},
 		// 短的 Big5 也先按 GB18030（A4A4 在 GB18030 里是假名），会认错，手动换
-		{"短的 Big5", encodeWith(t, traditionalchinese.Big5, "中文"), decodeWith(t, simplifiedchinese.GB18030, encodeWith(t, traditionalchinese.Big5, "中文")), GB18030},
+		{"短的 Big5", testutil.Encode(t, traditionalchinese.Big5, "中文"), decodeWith(t, simplifiedchinese.GB18030, testutil.Encode(t, traditionalchinese.Big5, "中文")), GB18030},
 	} {
 		text, enc, _ := Decode(c.data)
 		if enc != c.enc || text != c.text {
@@ -187,7 +179,7 @@ func TestDetectUTF16NoBOM(t *testing.T) {
 		order unicode.Endianness
 		enc   Encoding
 	}{{unicode.LittleEndian, UTF16LENoBOM}, {unicode.BigEndian, UTF16BENoBOM}} {
-		data := encodeWith(t, unicode.UTF16(c.order, unicode.IgnoreBOM), src)
+		data := testutil.Encode(t, unicode.UTF16(c.order, unicode.IgnoreBOM), src)
 		if text, enc, editable := Decode(data); enc != c.enc || text != src || editable {
 			t.Errorf("%s：认成 %q 能编辑 %v，%q", c.enc, enc, editable, text)
 		}
@@ -286,8 +278,8 @@ func TestPickSkip(t *testing.T) {
 		}
 	}
 	pieces := [][]byte{gb(t, zhsText), gb(t, zhxText), gb(t, zhtText), gb(t, jaText), gb(t, koText),
-		encodeWith(t, traditionalchinese.Big5, zhtText), encodeWith(t, japanese.ShiftJIS, jaText), encodeWith(t, korean.EUCKR, koText),
-		encodeWith(t, japanese.ShiftJIS, "ｾｯﾃｲ ﾌｧｲﾙ")}
+		testutil.Encode(t, traditionalchinese.Big5, zhtText), testutil.Encode(t, japanese.ShiftJIS, jaText), testutil.Encode(t, korean.EUCKR, koText),
+		testutil.Encode(t, japanese.ShiftJIS, "ｾｯﾃｲ ﾌｧｲﾙ")}
 	rng := rand.New(rand.NewPCG(1, 2))
 	for range 5000 {
 		var b []byte

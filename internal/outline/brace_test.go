@@ -1,7 +1,6 @@
 package outline
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -9,28 +8,10 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 )
 
-// showK 和 show 一样，名字后面多写种类的一个字母（F 函数、M 方法、T 类型、C 类、S 分组）。
-func showK(syms []Symbol) string {
-	var b strings.Builder
-	var walk func(syms []Symbol, depth int)
-	walk = func(syms []Symbol, depth int) {
-		for _, s := range syms {
-			b.WriteString(strings.Repeat("  ", depth) + s.Name)
-			if s.Detail != "" {
-				b.WriteString(" [" + s.Detail + "]")
-			}
-			fmt.Fprintf(&b, " %c @%d\n", "FMTKVCS"[s.Kind-Func], s.Line)
-			walk(s.Children, depth+1)
-		}
-	}
-	walk(syms, 0)
-	return b.String()
-}
-
 // checkK 解析 name 这个文件的 src（去掉开头的换行，第一行是第 0 行），比 showK。
 func checkK(t *testing.T, name, src, want string) {
 	t.Helper()
-	if got := showK(Parse(name, strings.TrimPrefix(src, "\n"))); got != strings.TrimPrefix(want, "\n") {
+	if got := showKinds(Parse(name, strings.TrimPrefix(src, "\n"))); got != strings.TrimPrefix(want, "\n") {
 		t.Errorf("%s 的大纲：\n%s\n应为：\n%s", name, got, strings.TrimPrefix(want, "\n"))
 	}
 }

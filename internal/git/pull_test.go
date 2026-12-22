@@ -12,6 +12,7 @@ import (
 
 // 抓取之后剩下的那半条：平常直接合并或变基到上游，git pull 会另外照顾的原样交回给它；会盖掉没跟踪的文件时列出来。
 func TestAfterFetch(t *testing.T) {
+	t.Parallel()
 	up := testutil.NewRepo(t, "up")
 	up.Write("a.txt", "a\n")
 	up.Write(".gitignore", "*.env\n")

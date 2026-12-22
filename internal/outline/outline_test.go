@@ -9,7 +9,14 @@ import (
 )
 
 // show 把大纲写成一行一项："  名字 [Detail] @行"，缩进两格一层，比较起来好读。
-func show(syms []Symbol) string {
+func show(syms []Symbol) string { return showWith(syms, func(Symbol) string { return "" }) }
+
+// showKinds 同 show，名字后面多写种类的一个字母（F 函数、M 方法、T 类型、C 类、S 分组）。
+func showKinds(syms []Symbol) string {
+	return showWith(syms, func(s Symbol) string { return " " + "FMTKVCS"[s.Kind-Func:][:1] })
+}
+
+func showWith(syms []Symbol, kind func(Symbol) string) string {
 	var b strings.Builder
 	var walk func(syms []Symbol, depth int)
 	walk = func(syms []Symbol, depth int) {
@@ -18,7 +25,7 @@ func show(syms []Symbol) string {
 			if s.Detail != "" {
 				b.WriteString(" [" + s.Detail + "]")
 			}
-			fmt.Fprintf(&b, " @%d\n", s.Line)
+			fmt.Fprintf(&b, "%s @%d\n", kind(s), s.Line)
 			walk(s.Children, depth+1)
 		}
 	}

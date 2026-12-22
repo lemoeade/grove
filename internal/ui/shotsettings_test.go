@@ -20,10 +20,7 @@ import (
 //
 //	settings-search  设置窗口搜“字号”：编辑器、终端两组，名字是强调色
 func TestScreenshotSettingsSearch(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("src/main.go", "package main\n\nimport \"fmt\"\n\n// main 打个招呼。\nfunc main() {\n\tfor i := range 3 {\n\t\tfmt.Println(\"shop\", i)\n\t}\n}\n")
 	shop.Write("README.md", "# Shop\n\n一个小店。\n")
@@ -56,10 +53,7 @@ func TestScreenshotSettingsSearch(t *testing.T) {
 //	zoom-150         界面缩放 150%（1440×880 的窗口），状态栏右边那一格
 //	import-confirm   导入设置的确认：会改几项、忽略了几个键
 func TestScreenshotSettingsJSON(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("src/main.go", "package main\n\nimport \"fmt\"\n\n// main 打个招呼。\nfunc main() {\n\tfor i := range 3 {\n\t\tfmt.Println(\"shop\", i)\n\t}\n}\n")
 	shop.Write("README.md", "# Shop\n\n一个小店。\n")

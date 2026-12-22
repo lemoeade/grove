@@ -21,10 +21,9 @@ import (
 func TestHistRefreshSteady(t *testing.T) {
 	repo := testutil.NewRepo(t, "steady")
 	base := time.Date(2025, 3, 1, 9, 0, 0, 0, time.Local)
-	for i := range 60 {
-		repo.Write("a.txt", fmt.Sprintln(i))
-		repo.CommitAt(fmt.Sprintf("提交 %02d", i), base.Add(time.Duration(i)*time.Minute))
-	}
+	repo.CommitsAt("a.txt", 60, func(i int) (string, time.Time) {
+		return fmt.Sprintf("提交 %02d", i), base.Add(time.Duration(i) * time.Minute)
+	})
 	a, tt, wait, r := histUI(t, repo, 60)
 	tt.SetSize(1100, 500)
 	h := app.HistOf(r)

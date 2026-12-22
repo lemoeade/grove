@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -43,7 +44,7 @@ func TestIconSizes(t *testing.T) {
 			var args []ast.Expr
 			switch fn := call.Fun.(type) {
 			case *ast.SelectorExpr: // wui.Icon(ic)....Style(style.FontSize(x), …)
-				if fn.Sel.Name != "Style" || !onIcon(fn.X) {
+				if fn.Sel.Name != "Style" || !chainFrom(fn.X, "Icon") {
 					return true
 				}
 				args = attrArgs(call, "FontSize")
@@ -78,19 +79,19 @@ func TestIconSizes(t *testing.T) {
 	}
 }
 
-// onIcon 报 e 这条链是不是从 wui.Icon(...) 开始的。
-func onIcon(e ast.Expr) bool {
+// chainFrom 报 e 这条链是不是从 wui 的这几个函数之一开始的（wui.Icon(...).Style(...) 从 "Icon" 开始）。
+func chainFrom(e ast.Expr, names ...string) bool {
 	for {
 		switch x := e.(type) {
 		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
-				if id, ok := sel.X.(*ast.Ident); ok && id.Name == "wui" && sel.Sel.Name == "Icon" {
-					return true
-				}
-				e = sel.X
-				continue
+			sel, ok := x.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return false
 			}
-			return false
+			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "wui" {
+				return slices.Contains(names, sel.Sel.Name)
+			}
+			e = sel.X
 		case *ast.SelectorExpr:
 			e = x.X
 		default:

@@ -14,11 +14,6 @@ import (
 
 // 文件树里的拖放都在临时仓库上测：移动、从外面复制进来、拖进窗口打开。
 
-func exists(p string) bool {
-	_, err := os.Lstat(p)
-	return err == nil
-}
-
 // treeRow 是文件树里路径为 p 的行。
 func treeRow(t *testing.T, a *App, p string) (int, TreeRow) {
 	t.Helper()
@@ -49,7 +44,7 @@ func TestMoveTree(t *testing.T) {
 
 	// 一个干净的文件：直接移；目标目录展开、文件列表重读好了选中它
 	a.Tree().MoveTree(TreeDrag{Repo: r, Paths: []string{"u.txt"}}, r, "lib")
-	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "u.txt")) || exists(filepath.Join(root, "u.txt")) || !FilesOf(r).Open["lib"] {
+	if a.Win().Confirming() != nil || !testutil.Exists(filepath.Join(root, "lib", "u.txt")) || testutil.Exists(filepath.Join(root, "u.txt")) || !FilesOf(r).Open["lib"] {
 		t.Fatalf("没直接移过去：confirm=%v open=%v", a.Win().Confirming() != nil, FilesOf(r).Open)
 	}
 	wait("树里换到 lib 下", func() bool {
@@ -64,19 +59,19 @@ func TestMoveTree(t *testing.T) {
 	a.Tree().MoveTree(TreeDrag{Repo: r, Paths: []string{"lib/u.txt"}}, r, "lib")
 	a.Tree().MoveTree(TreeDrag{Repo: r, Paths: []string{"lib"}}, r, "lib")
 	a.Tree().MoveTree(TreeDrag{Repo: r, Paths: []string{"lib"}}, r, "lib/sub")
-	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "lib", "u.txt")) || !exists(filepath.Join(root, "lib", "x.txt")) {
+	if a.Win().Confirming() != nil || !testutil.Exists(filepath.Join(root, "lib", "u.txt")) || !testutil.Exists(filepath.Join(root, "lib", "x.txt")) {
 		t.Fatal("空操作也动了")
 	}
 
 	// 别的仓库的：提示，不动
 	a.Tree().MoveTree(TreeDrag{Paths: []string{"lib/x.txt"}}, r, "")
-	if a.Ws.saying.Text != "只能在同一个仓库里移动" || !exists(filepath.Join(root, "lib", "x.txt")) {
+	if a.Ws.saying.Text != "只能在同一个仓库里移动" || !testutil.Exists(filepath.Join(root, "lib", "x.txt")) {
 		t.Fatalf("跨仓库：%q", a.Ws.saying.Text)
 	}
 
 	// 目录：先问；里面打开着的标签和展开状态跟着
 	a.Tree().MoveTree(TreeDrag{Repo: r, Paths: []string{"src"}}, r, "lib")
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 src 移到 lib？" || a.Win().Confirming().Button != "移动" || !exists(filepath.Join(root, "src")) {
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 src 移到 lib？" || a.Win().Confirming().Button != "移动" || !testutil.Exists(filepath.Join(root, "src")) {
 		t.Fatalf("目录没先问：%+v", a.Win().Confirming())
 	}
 	a.Win().Accept()
@@ -104,8 +99,8 @@ func TestMoveTree(t *testing.T) {
 	}
 	a.Win().Accept()
 	a.Win().Cancel()
-	if !exists(filepath.Join(root, "dst", "README.md")) || !exists(filepath.Join(root, "a.txt")) || !exists(filepath.Join(root, "n.md")) ||
-		mustRead(t, filepath.Join(root, "dst", "a.txt")) != "dst/a.txt\n" {
+	if !testutil.Exists(filepath.Join(root, "dst", "README.md")) || !testutil.Exists(filepath.Join(root, "a.txt")) || !testutil.Exists(filepath.Join(root, "n.md")) ||
+		testutil.ReadFile(t, filepath.Join(root, "dst", "a.txt")) != "dst/a.txt\n" {
 		t.Fatal("多选移动的结果不对")
 	}
 	if a.Win().Alerting() == nil || a.Win().AlertShown().Title != "移动失败" || a.Win().AlertShown().Msg != "已经有 a.txt 了" {
@@ -152,7 +147,7 @@ func TestDropFiles(t *testing.T) {
 		!strings.Contains(a.Win().Confirming().Message, "x.sh") || !strings.Contains(a.Win().Confirming().Message, "pkg") {
 		t.Fatalf("没先问：%+v", a.Win().Confirming())
 	}
-	if exists(filepath.Join(root, "in", "x.sh")) {
+	if testutil.Exists(filepath.Join(root, "in", "x.sh")) {
 		t.Fatal("问之前就复制了")
 	}
 	a.Win().Accept()
@@ -161,7 +156,7 @@ func TestDropFiles(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(root, "in", "x.sh")); err != nil || fi.Mode().Perm() != 0o755 {
 		t.Errorf("权限位：%v %v", fi, err)
 	}
-	if mustRead(t, filepath.Join(root, "in", "pkg", "sub", "y.txt")) != "y\n" || !FilesOf(r).Open["in"] {
+	if testutil.ReadFile(t, filepath.Join(root, "in", "pkg", "sub", "y.txt")) != "y\n" || !FilesOf(r).Open["in"] {
 		t.Errorf("目录没整个复制过来，或 in 没展开：%v", FilesOf(r).Open)
 	}
 	if row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel); !ok || row.Path != "in/x.sh" {
@@ -173,7 +168,7 @@ func TestDropFiles(t *testing.T) {
 	a.Win().Accept()
 	a.Win().Cancel()
 	wait("报错", func() bool { return a.Win().Alerting() != nil })
-	if a.Win().AlertShown().Title != "复制失败" || a.Win().AlertShown().Msg != "x.sh：已经有 x.sh 了" || !exists(filepath.Join(root, "in", "z.txt")) {
+	if a.Win().AlertShown().Title != "复制失败" || a.Win().AlertShown().Msg != "x.sh：已经有 x.sh 了" || !testutil.Exists(filepath.Join(root, "in", "z.txt")) {
 		t.Fatalf("同名：%q %q", a.Win().AlertShown().Title, a.Win().AlertShown().Msg)
 	}
 	a.Win().Dismiss(a.Win().Alerting())
@@ -186,7 +181,7 @@ func TestDropFiles(t *testing.T) {
 	a.Win().Accept()
 	a.Win().Cancel()
 	wait("报错", func() bool { return a.Win().Alerting() != nil })
-	if a.Win().AlertShown().Msg != filepath.Base(filepath.Dir(root))+"：不能复制到它自己里面" || exists(filepath.Join(root, "in", filepath.Base(filepath.Dir(root)))) {
+	if a.Win().AlertShown().Msg != filepath.Base(filepath.Dir(root))+"：不能复制到它自己里面" || testutil.Exists(filepath.Join(root, "in", filepath.Base(filepath.Dir(root)))) {
 		t.Fatalf("复制进自己里面：%q", a.Win().AlertShown().Msg)
 	}
 	a.Win().Dismiss(a.Win().Alerting())
@@ -194,7 +189,7 @@ func TestDropFiles(t *testing.T) {
 	// 本来就在这个仓库里的（访达里拖的是仓库里的文件）：当移动，一个干净的文件不问
 	wait("空闲", idle(r))
 	a.Tree().DropFiles([]string{filepath.Join(root, "u.txt")}, r, "in")
-	if a.Win().Confirming() != nil || !exists(filepath.Join(root, "in", "u.txt")) || exists(filepath.Join(root, "u.txt")) {
+	if a.Win().Confirming() != nil || !testutil.Exists(filepath.Join(root, "in", "u.txt")) || testutil.Exists(filepath.Join(root, "u.txt")) {
 		t.Fatalf("同仓库的没当移动：confirm=%+v", a.Win().Confirming())
 	}
 	wait("树里", func() bool { return idle(r)() && hasFile(r, "in/u.txt") })
@@ -225,13 +220,13 @@ func TestDropTreeCopy(t *testing.T) {
 	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "把 2 项复制到 other？" || a.Win().Confirming().Button != "复制" || !strings.Contains(a.Win().Confirming().Message, "proj 里原来的不动") {
 		t.Fatalf("跨仓库没先问复制：%+v", a.Win().Confirming())
 	}
-	if exists(in(other, "pkg")) {
+	if testutil.Exists(in(other, "pkg")) {
 		t.Fatal("问之前就复制了")
 	}
 	a.Win().Accept()
 	a.Win().Cancel()
 	wait("复制到 other", func() bool { return idle(or)() && hasFile(or, "u 副本.txt") && hasFile(or, "pkg/sub/y.txt") })
-	if mustRead(t, in(other, "u 副本.txt")) != "u.txt\n" || mustRead(t, in(other, "u.txt")) != "old\n" || !exists(in(proj, "u.txt")) || !exists(in(proj, "pkg/sub/y.txt")) {
+	if testutil.ReadFile(t, in(other, "u 副本.txt")) != "u.txt\n" || testutil.ReadFile(t, in(other, "u.txt")) != "old\n" || !testutil.Exists(in(proj, "u.txt")) || !testutil.Exists(in(proj, "pkg/sub/y.txt")) {
 		t.Fatal("跨仓库复制的结果不对")
 	}
 	if row, ok := a.Tree().TreeRowAt(a.Ws.Tree.Sel); !ok || row.Repo != or || row.Path != "u 副本.txt" {
@@ -250,19 +245,19 @@ func TestDropTreeCopy(t *testing.T) {
 		t.Fatalf("⌥ 拖在同一个仓库里问了：%+v", a.Win().Confirming())
 	}
 	wait("⌥ 复制", func() bool { return idle(pr)() && hasFile(pr, "lib/u.txt") && hasFile(pr, "lib/x 副本.txt") })
-	if !exists(in(proj, "u.txt")) || !exists(in(proj, "lib/x.txt")) {
+	if !testutil.Exists(in(proj, "u.txt")) || !testutil.Exists(in(proj, "lib/x.txt")) {
 		t.Fatal("⌥ 复制把原来的拿走了")
 	}
 
 	// 不按 ⌥：移动
 	a.Tree().DropTree(TreeDrag{Repo: pr, Paths: []string{"lib/x.txt"}}, pr, "", false)
-	if a.Win().Confirming() != nil || !exists(in(proj, "x.txt")) || exists(in(proj, "lib/x.txt")) {
+	if a.Win().Confirming() != nil || !testutil.Exists(in(proj, "x.txt")) || testutil.Exists(in(proj, "lib/x.txt")) {
 		t.Fatalf("不按 ⌥ 没移动：confirm=%v", a.Win().Confirming() != nil)
 	}
 
 	// 拖进自己里面（复制也不行）、选中跨了仓库的：都不动
 	a.Tree().DropTree(TreeDrag{Repo: pr, Paths: []string{"pkg"}}, pr, "pkg/sub", true)
-	if a.Win().Confirming() != nil || exists(in(proj, "pkg/sub/pkg")) {
+	if a.Win().Confirming() != nil || testutil.Exists(in(proj, "pkg/sub/pkg")) {
 		t.Fatal("复制进自己里面了")
 	}
 	a.Tree().DropTree(TreeDrag{Paths: []string{"u.txt"}}, or, "", false)
@@ -312,7 +307,7 @@ func TestCopyInLinks(t *testing.T) {
 			t.Errorf("%s 权限 %v %v，要 %v", p, fi.Mode().Perm(), err, mode)
 		}
 	}
-	if mustRead(t, at(dst, "d/sub/x.txt")) != "x\n" {
+	if testutil.ReadFile(t, at(dst, "d/sub/x.txt")) != "x\n" {
 		t.Error("目录里的文件内容不对")
 	}
 	os.MkdirAll(at(src, "p"), 0o755)

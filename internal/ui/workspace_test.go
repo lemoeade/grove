@@ -131,7 +131,7 @@ func TestWorkbenchView(t *testing.T) {
 func TestRepoMenuAddRemove(t *testing.T) {
 	alpha, beta, gamma, _ := testutil.ThreeRepos(t)
 	beta.Write("sub/in.txt", "x\n")
-	ws := testutil.Workspace(t, realPath(t, alpha.Root), realPath(t, beta.Root), realPath(t, gamma.Root)) // 添加时认的是 git 报的根：解开了符号链接的
+	ws := testutil.Workspace(t, testutil.RealPath(t, alpha.Root), testutil.RealPath(t, beta.Root), testutil.RealPath(t, gamma.Root)) // 添加时认的是 git 报的根：解开了符号链接的
 	stateDir := t.TempDir()
 	a, tt, _ := newUI(t, ws, stateDir)
 	const n = 3

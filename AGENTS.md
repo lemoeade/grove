@@ -98,6 +98,7 @@ GOTOOLCHAIN=auto go vet ./...
 GOTOOLCHAIN=auto go test ./...
 GOTOOLCHAIN=auto go test -race -timeout 30m ./...                      # 10–15 minutes, nearly all internal/ui; without -timeout it
                                                                    # hits go test's default 10-minute limit per package and fails
+tools/test.sh [-race]                                              # every test once, ui and app split over processes (JOBS, default 4): faster locally
 WORKBENCH_TEST_WS=<.code-workspace or directory> GOTOOLCHAIN=auto go test ./...   # also runs the read-only tests against a real workspace
 mkdir -p <dir> && WORKBENCH_SHOT=<dir> GOTOOLCHAIN=auto go test -run 'TestScreenshot|TestAboutView' -v ./internal/ui/
 GOTOOLCHAIN=auto go test -run '^$' -bench . -benchtime 20x ./internal/search/ ./internal/fuzzy/   # search / fuzzy-match speed
@@ -391,4 +392,5 @@ need the same thing, move it down to a leaf rather than importing sideways. For 
   packages (`git`, `files`, `docs`, `search`, `watch`, `workspace`, `outline`, `mdprep`, `history`, `termd`, `askpass`,
   `tasks`, `snippets`, `render`, `lsp`, `repo`): build no widgets and never depend on `app` or `ui`
 - `internal/arch` (structural ratchet tests), `internal/testutil` & `internal/uitest` (test helpers and UI driver),
-  `tools/measure` (memory measurement scripts), `resources/` (bundled fonts and licenses) and `assets/icon.png`
+  `tools/measure` (memory measurement scripts), `tools/test.sh` (the whole suite, split over processes), `resources/`
+  (bundled fonts and licenses) and `assets/icon.png`

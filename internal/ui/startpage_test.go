@@ -215,10 +215,7 @@ func TestStartPageKeepsFocus(t *testing.T) {
 // TestScreenshotStartPage 是 start-page.png / start-page-dark.png（WORKBENCH_SHOT=目录 时才跑）：两个仓库都有改动，
 // 最近打开过三个文件；编辑区没开文件，画的是起始页。侧栏是文件树，别的面板照第一次打开时的样子收着。
 func TestScreenshotStartPage(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shotAuthor(t)
 	api := testutil.NewRepo(t, "api-server")
 	api.Write("go.mod", "module example.com/api\n\ngo 1.25\n")

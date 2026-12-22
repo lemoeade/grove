@@ -2,7 +2,6 @@ package ui
 
 import (
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -132,10 +131,7 @@ func TestDiffSoftWrap(t *testing.T) {
 //	diff-wrap.png   统一、⌥Z 软换行：长的那行折成几行
 //	diff-dark.png   深色、并排：红绿和折叠条的淡底
 func TestScreenshotDiffLook(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	repo := testutil.NewRepo(t, "scope")
 	repo.Write("demo.go", scopeFile(false))
 	repo.Commit("初始提交")

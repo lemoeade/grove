@@ -168,12 +168,12 @@ func TestDirLinkRows(t *testing.T) {
 	}
 	a.Ws.saying = Saying{}
 	a.Tree().DropTree(drag, r, "", false)
-	if a.Ws.saying.Text != "链接目录里面的不能移动，按着 ⌥ 拖是复制" || !exists(filepath.Join(r0.Root, "src", "b.go")) {
+	if a.Ws.saying.Text != "链接目录里面的不能移动，按着 ⌥ 拖是复制" || !testutil.Exists(filepath.Join(r0.Root, "src", "b.go")) {
 		t.Fatalf("移动链接里面的：toast=%q", a.Ws.saying.Text)
 	}
 	a.Tree().DropTree(drag, r, "", true)
 	wait("⌥ 复制出来", func() bool { return idle(r)() && hasFile(r, "b.go") })
-	if !exists(filepath.Join(r0.Root, "src", "b.go")) {
+	if !testutil.Exists(filepath.Join(r0.Root, "src", "b.go")) {
 		t.Error("复制出来把原来的拿走了")
 	}
 }

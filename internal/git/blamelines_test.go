@@ -9,6 +9,7 @@ import (
 
 // blame 的行和编辑器里的是同一套：单独的 \r 也换行，UTF-16 解码以后再数行（"上" 的字节里有 0x0A），配了 textconv 的按文件原来的内容。
 func TestBlameLinesAsShown(t *testing.T) {
+	t.Parallel()
 	utf16 := func(s string) string {
 		b := []byte{0xFF, 0xFE}
 		for _, r := range s { // 只有基本平面的字

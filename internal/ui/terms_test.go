@@ -52,15 +52,6 @@ func typeLine(t *testing.T, tt *uitest.Tester, p *app.TermPane, line, want strin
 	testutil.WaitTerm(t, tt, uitest.Term(p), want, 15*time.Second)
 }
 
-func realPath(t *testing.T, p string) string {
-	t.Helper()
-	r, err := filepath.EvalSymlinks(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
 // 懒启动：底栏关着一个 shell 都不起；打开底栏只起当前仓库的；切到别的仓库才起那个仓库的。
 func TestTermLazyStart(t *testing.T) {
 	alpha, beta, _, ws := testutil.ThreeRepos(t)
@@ -180,7 +171,7 @@ func TestTermTabs(t *testing.T) {
 	if len(ts.Tabs) != 2 || ts.Tabs[0].Name != "构建" || ts.Tabs[1].Name != "" || ts.Active != 0 {
 		t.Fatalf("记下的终端标签：%+v", ts)
 	}
-	if realPath(t, ts.Tabs[0].Dir) != realPath(t, filepath.Join(root, "docs")) || ts.Tabs[1].Dir != "" {
+	if testutil.RealPath(t, ts.Tabs[0].Dir) != testutil.RealPath(t, filepath.Join(root, "docs")) || ts.Tabs[1].Dir != "" {
 		t.Fatalf("记下的目录：%q %q", ts.Tabs[0].Dir, ts.Tabs[1].Dir)
 	}
 	a.Close()
@@ -198,7 +189,7 @@ func TestTermTabs(t *testing.T) {
 	}
 	uitest.SetBottomBar(b, true)
 	p := readyPane(t, b, tt2)
-	typeLine(t, tt2, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "docs")))
+	typeLine(t, tt2, p, "pwd -P", "\n"+testutil.RealPath(t, filepath.Join(root, "docs")))
 	if n := b.Term().StartedPanes(); n != 1 {
 		t.Fatalf("只显示了一个标签，却起了 %d 个 shell", n)
 	}
@@ -288,7 +279,7 @@ func TestTermSplit(t *testing.T) {
 		t.Fatalf("分屏的树不对：%+v", uitest.TermRoot(tab))
 	}
 	p2 := readyPane(t, a, tt)
-	typeLine(t, tt, p2, "pwd -P", "\n"+realPath(t, filepath.Join(root, "sub")))
+	typeLine(t, tt, p2, "pwd -P", "\n"+testutil.RealPath(t, filepath.Join(root, "sub")))
 	if !tt.HasText("拖动调整分屏大小") {
 		t.Fatal("没有分屏的缝")
 	}
@@ -385,7 +376,7 @@ func TestTermZshReportsDir(t *testing.T) {
 	r := uitest.Repos(a)[0]
 	wait("git status", uitest.Idle(r))
 	p := readyPane(t, a, tt)
-	want := realPath(t, filepath.Join(root, "sub dir"))
+	want := testutil.RealPath(t, filepath.Join(root, "sub dir"))
 	typeLine(t, tt, p, "cd 'sub dir' && echo 到了", "\n到了")
 	wait("zsh 报目录", func() bool { return uitest.Term(p).Dir() == want })
 }
@@ -639,7 +630,7 @@ func TestTermOpenHere(t *testing.T) {
 		t.Fatalf("没开新终端：bar=%v tabs=%d sel=%d", uitest.BottomBar(a), len(uitest.TermTabs(r)), uitest.TermSel(r))
 	}
 	p := readyPane(t, a, tt)
-	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))
+	typeLine(t, tt, p, "pwd -P", "\n"+testutil.RealPath(t, filepath.Join(root, "notes")))
 	if n := a.Term().StartedPanes(); n != 1 {
 		t.Fatalf("默认的终端标签没显示过，却起了 %d 个 shell", n)
 	}
@@ -657,5 +648,5 @@ func TestTermOpenHere(t *testing.T) {
 		t.Fatalf("面包屑没开新终端：tabs=%d sel=%d", len(uitest.TermTabs(r)), uitest.TermSel(r))
 	}
 	p = readyPane(t, a, tt)
-	typeLine(t, tt, p, "pwd -P", "\n"+realPath(t, filepath.Join(root, "notes")))
+	typeLine(t, tt, p, "pwd -P", "\n"+testutil.RealPath(t, filepath.Join(root, "notes")))
 }

@@ -27,7 +27,7 @@ type diffCase struct {
 
 func newDiffCase(t *testing.T, m *testutil.Repo) *diffCase {
 	t.Helper()
-	a, wait := newTestApp(t, wsFile(t, "diff", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "diff", m.Root))
 	c := &diffCase{t, m, a, a.Ws.Repos[0], wait}
 	c.refresh()
 	return c

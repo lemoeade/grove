@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"strconv"
 	"testing"
 
@@ -15,10 +14,7 @@ import (
 //	settings-page-0 … settings-page-9   外观 … 更新，一组一块圆角底（语言服务器页是 8）
 //	settings-page-0-vibrancy            窗口底选了通透：“材质”在“窗口底”下面缩进着出来
 func TestScreenshotSettingsPages(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("README.md", "# Shop\n")
 	shop.Commit("初始")
@@ -44,10 +40,7 @@ func TestScreenshotSettingsPages(t *testing.T) {
 //	settings-window-{zh,en}-{light,dark}   外观页，中文 / 英文、浅色 / 深色
 //	settings-window-en-keys                快捷键页（英文、浅色）
 func TestScreenshotSettingsWindow(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	t.Cleanup(func() { i18n.Set("") })
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("README.md", "# Shop\n")

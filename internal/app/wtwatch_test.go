@@ -20,7 +20,7 @@ func TestWatchWorktreeDirty(t *testing.T) {
 	feat, open := filepath.Join(side, "proj-feat"), filepath.Join(side, "proj-open")
 	m.Git("worktree", "add", "-q", "-b", "wt/feat", feat)
 	m.Git("worktree", "add", "-q", "-b", "wt/open", open)
-	a, wait := newTestApp(t, wsFile(t, "工作树监听", m.Root, open))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "工作树监听", m.Root, open))
 	showGroups(a)
 	a.Repos().RefreshAll(WhyOpen)
 	r, or := a.Ws.Repos[0], a.Ws.Repos[1]
@@ -92,7 +92,7 @@ func TestWatchLinkedGitdir(t *testing.T) {
 	m.Commit("初始")
 	wt := filepath.Join(filepath.Dir(m.Root), "proj-wt")
 	m.Git("worktree", "add", "-q", "-b", "wt/a", wt)
-	a, wait := newTestApp(t, wsFile(t, "链接", m.Root, wt))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "链接", m.Root, wt))
 	showGroups(a)
 	a.Repos().RefreshAll(WhyOpen)
 	r, lr := a.Ws.Repos[0], a.Ws.Repos[1]

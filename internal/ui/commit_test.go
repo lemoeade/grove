@@ -387,11 +387,7 @@ func menuDisabled(t *testing.T, tt *uitest.Tester, label string) bool {
 func chooseCommitMenu(t *testing.T, tt *uitest.Tester, item ...string) {
 	t.Helper()
 	openCommitMenu(t, tt)
-	if err := chooseMenu(t, tt, item...); err != nil {
-		t.Fatalf("▾ 选 %q: %v；菜单=%q", item, err, shownMenu(t, tt))
-	}
-	tt.Frame()
-	tt.Frame()
+	choose(t, tt, item...)
 }
 
 // focusCommitBox 点进提交信息框（光标放在最后）。

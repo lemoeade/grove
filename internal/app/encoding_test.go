@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
@@ -18,20 +17,10 @@ import (
 	"github.com/lemoeade/grove/internal/textenc"
 )
 
-// encodeAs 用 x/text 现编样本。
-func encodeAs(t *testing.T, e encoding.Encoding, s string) []byte {
-	t.Helper()
-	b, err := e.NewEncoder().Bytes([]byte(s))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
-}
-
 // 换编码：按选的编码重读、记进会话（Tab.Enc），重开窗口和 ⇧⌘T 都按它读；改了没存的先问，点了才重读；文件不动。
 func TestReopenWithEncoding(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
-	tw := encodeAs(t, traditionalchinese.Big5, "設定檔讀取失敗時，程式會回傳錯誤並記錄日誌。\n")
+	tw := testutil.Encode(t, traditionalchinese.Big5, "設定檔讀取失敗時，程式會回傳錯誤並記錄日誌。\n")
 	os.WriteFile(filepath.Join(root, "tw.txt"), tw, 0o644)
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, ws, stateDir)
@@ -108,7 +97,7 @@ func TestReplaceGB18030(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := "中文foo" + fake + "oo\r\n第二行 foo\r\n"
-	os.WriteFile(filepath.Join(root, "gb.txt"), encodeAs(t, simplifiedchinese.GB18030, text), 0o644)
+	os.WriteFile(filepath.Join(root, "gb.txt"), testutil.Encode(t, simplifiedchinese.GB18030, text), 0o644)
 	a, wait := newTestApp(t, ws)
 	t.Cleanup(a.Close)
 	d := a.Ed().OpenFile(a.Ws.Repos[0], "gb.txt", true)
@@ -134,7 +123,7 @@ func TestReplaceGB18030(t *testing.T) {
 	if want := "中文替换" + fake + "oo\n第二行 替换\n"; d.Buf.String() != want || d.Modified() {
 		t.Fatalf("缓冲区 %q，改过 %v", d.Buf.String(), d.Modified())
 	}
-	want := encodeAs(t, simplifiedchinese.GB18030, "中文替换"+fake+"oo\r\n第二行 替换\r\n")
+	want := testutil.Encode(t, simplifiedchinese.GB18030, "中文替换"+fake+"oo\r\n第二行 替换\r\n")
 	if got, _ := os.ReadFile(filepath.Join(root, "gb.txt")); !bytes.Equal(got, want) {
 		t.Fatalf("盘上 %q", got)
 	}
@@ -151,9 +140,9 @@ func TestReplaceGB18030(t *testing.T) {
 func TestReplaceEncodedOnDisk(t *testing.T) {
 	root, ws := testutil.TempRepo(t)
 	gbLines := []string{"第一行不动 中文", "第二行 旧词 foo", "第三行"}
-	gb := encodeAs(t, simplifiedchinese.GB18030, strings.Join(gbLines, "\r\n")+"\r\n")
+	gb := testutil.Encode(t, simplifiedchinese.GB18030, strings.Join(gbLines, "\r\n")+"\r\n")
 	jaLine := "設定ファイルの読み込みに失敗した場合、プログラムはエラーを返してログに記録します。"
-	ja := append(encodeAs(t, japanese.ShiftJIS, jaLine+"foo\n"), 0x80, '\n')
+	ja := append(testutil.Encode(t, japanese.ShiftJIS, jaLine+"foo\n"), 0x80, '\n')
 	jaAt := "ja.txt×1 1:" + strconv.Itoa(len(jaLine)) // 列是 UTF-8 字节
 	write := func(name string, b []byte) string {
 		p := filepath.Join(root, name)
@@ -182,8 +171,8 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	if want := "替换了 3 处，3 个文件；1 个文件因为编码只读（Shift_JIS 编不回原样），没换"; a.Ws.saying.Text != want {
 		t.Errorf("提示 %q，想要 %q", a.Ws.saying.Text, want)
 	}
-	got := mustRead(t, gbPath)
-	if want := encodeAs(t, simplifiedchinese.GB18030, "第一行不动 中文\r\n第二行 旧词 新\r\n第三行\r\n"); got != string(want) {
+	got := testutil.ReadFile(t, gbPath)
+	if want := testutil.Encode(t, simplifiedchinese.GB18030, "第一行不动 中文\r\n第二行 旧词 新\r\n第三行\r\n"); got != string(want) {
 		t.Errorf("gb.txt 盘上 %q", got)
 	}
 	// 没动的行逐字节一样，权限照旧
@@ -193,13 +182,13 @@ func TestReplaceEncodedOnDisk(t *testing.T) {
 	if fi, _ := os.Stat(gbPath); fi.Mode().Perm() != 0o640 {
 		t.Errorf("权限 %v", fi.Mode().Perm())
 	}
-	if got := mustRead(t, lePath); got != string(textenc.Encode("ascii 新\n中文\n", textenc.UTF16LE)) || !strings.HasPrefix(got, "\xff\xfe") {
+	if got := testutil.ReadFile(t, lePath); got != string(textenc.Encode("ascii 新\n中文\n", textenc.UTF16LE)) || !strings.HasPrefix(got, "\xff\xfe") {
 		t.Errorf("le.txt 盘上 %q", got)
 	}
-	if got := mustRead(t, bomPath); got != "\xef\xbb\xbf中文 新\n" {
+	if got := testutil.ReadFile(t, bomPath); got != "\xef\xbb\xbf中文 新\n" {
 		t.Errorf("bom.txt 盘上 %q", got)
 	}
-	if got := mustRead(t, jaPath); got != string(ja) {
+	if got := testutil.ReadFile(t, jaPath); got != string(ja) {
 		t.Errorf("Shift-JIS 的文件被改了")
 	}
 	if rows := rowsOf(s); rows != jaAt {

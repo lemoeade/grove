@@ -14,6 +14,7 @@ import (
 // 工作树比主分支多出来的：提交了的、提交了又改了没提交的、只改了没提交的、新建的、删掉的、改名的都在，一个文件一项；
 // 有没提交改动的右边读磁盘，别的读提交；主分支后来的提交不算；没有没提交的改动时和 BranchFiles 一样。
 func TestReadWorktreeFiles(t *testing.T) {
+	t.Parallel()
 	m := testutil.NewRepo(t, "proj")
 	for _, f := range []string{"both", "dirty", "gone", "reverted", "split", "staged"} {
 		m.Write(f+".txt", "一\n二\n三\n")

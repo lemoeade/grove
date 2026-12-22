@@ -18,10 +18,7 @@ import (
 func conflictApp(t *testing.T, base, ours, theirs string) (*App, *Repo, *docs.Doc, func(string, func() bool)) {
 	t.Helper()
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", base, ours, theirs)
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	if r.Status.Conflicts != 1 || r.Extra.Ongoing != git.Merging {
 		t.Fatalf("应在合并、1 个冲突: %v %+v", r.Extra.Ongoing, r.Status)
 	}
@@ -204,10 +201,7 @@ func TestMarkResolved(t *testing.T) {
 // 没开着的冲突文件：磁盘上还有标记就问，点了才 git add（标记原样进索引）。读文件数标记在后台，不在主线程上。
 func TestMarkResolvedPath(t *testing.T) {
 	repo := testutil.ConflictRepo(t, "merge", "c.txt", "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	a.Ops().MarkResolvedPath(r, "c.txt")
 	if a.Win().Confirming() != nil {
 		t.Fatal("磁盘上的文件应在后台读，不在点的那一下读完就问")

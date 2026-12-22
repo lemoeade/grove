@@ -129,17 +129,37 @@ func (r *Repo) Commit(msg string) {
 	r.Git("commit", "-q", "-m", msg)
 }
 
-// ManyCommits 用 git fast-import 在当前分支上一下接 n 个空提交（"m1" … "mn"，从 2026-09 起一秒一个），
-// 比一条条 git commit 快得多（读好几页历史的测试用）。
+// ManyCommits 在当前分支上一下接 n 个空提交（"m1" … "mn"，从 2026-09 起一秒一个，读好几页历史的测试用）。不动工作区。
 func (r *Repo) ManyCommits(n int) {
 	r.t.Helper()
-	ref, head := r.Git("symbolic-ref", "HEAD"), r.Git("rev-parse", "HEAD")
+	r.fastImport(n, func(i int) (string, time.Time) {
+		return fmt.Sprintf("m%d", i+1), time.Unix(1790000001+int64(i), 0).UTC()
+	}, "")
+}
+
+// CommitsAt 在当前分支上一下接 n 个提交，第 i 个（从 0 起）的信息和时间是 at(i)，把 file 写成信息加换行。
+// 完了工作区是最后一个提交的样子（没提交的改动没了）。
+func (r *Repo) CommitsAt(file string, n int, at func(i int) (msg string, when time.Time)) {
+	r.t.Helper()
+	r.fastImport(n, at, file)
+	r.Git("reset", "-q", "--hard")
+}
+
+// fastImport 用 git fast-import 接 n 个提交，file 不为空就每个都写它：一条条 git commit 一个要起两个 git，
+// 几十个提交就是一两秒，这样一共起一个。
+func (r *Repo) fastImport(n int, at func(i int) (string, time.Time), file string) {
+	r.t.Helper()
+	ref := r.Git("symbolic-ref", "HEAD")
+	head := r.Git("for-each-ref", "--format=%(objectname)", ref) // 一个提交都没有的仓库是空的
 	var b strings.Builder
-	for i := 1; i <= n; i++ {
-		msg := fmt.Sprintf("m%d", i)
-		fmt.Fprintf(&b, "commit %s\ncommitter %s <t@example.com> %d +0000\ndata %d\n%s\n", ref, Author, 1790000000+i, len(msg), msg)
-		if i == 1 {
+	for i := range n {
+		msg, when := at(i)
+		fmt.Fprintf(&b, "commit %s\ncommitter %s <t@example.com> %d %s\ndata %d\n%s\n", ref, Author, when.Unix(), when.Format("-0700"), len(msg), msg)
+		if i == 0 && head != "" {
 			fmt.Fprintf(&b, "from %s\n", head)
+		}
+		if file != "" {
+			fmt.Fprintf(&b, "M 100644 inline %s\ndata %d\n%s\n\n", file, len(msg)+1, msg)
 		}
 	}
 	cmd := exec.Command("git", "fast-import", "--quiet")
@@ -315,11 +335,17 @@ func ThreeRepos(t testing.TB) (alpha, beta, gamma *Repo, ws string) {
 // Workspace 在临时目录写一个列出 roots 的 .code-workspace，返回它的路径。
 func Workspace(t testing.TB, roots ...string) string {
 	t.Helper()
+	return NamedWorkspace(t, "demo", roots...)
+}
+
+// NamedWorkspace 同 Workspace，文件叫 name.code-workspace，每次都在新的临时目录里。
+func NamedWorkspace(t testing.TB, name string, roots ...string) string {
+	t.Helper()
 	folders := make([]map[string]string, len(roots))
 	for i, r := range roots {
 		folders[i] = map[string]string{"path": r}
 	}
-	ws := filepath.Join(t.TempDir(), "demo.code-workspace")
+	ws := filepath.Join(t.TempDir(), name+".code-workspace")
 	data, _ := json.Marshal(map[string]any{"folders": folders})
 	if err := os.WriteFile(ws, data, 0o644); err != nil {
 		t.Fatal(err)
@@ -361,6 +387,33 @@ func (q Queue) Drain() {
 	}
 }
 
+// Pause 歇到下一个回调进来（跑掉它），最多歇 d：等后台的循环用它，交回来了就接着看，不用睡满。
+func (q Queue) Pause(d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case fn := <-q:
+		fn()
+	case <-t.C:
+	}
+}
+
+// Wait 跑回调直到 cond 成立，过了 timeout 就 Fatal。
+func (q Queue) Wait(t testing.TB, what string, timeout time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for {
+		q.Drain()
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("等 %s 超时", what)
+		}
+		q.Pause(5 * time.Millisecond)
+	}
+}
+
 // Tester 是推帧、看界面上有什么字：*ui.Tester，或者 uitest 包过的那个。
 type Tester interface {
 	Frame()
@@ -381,7 +434,7 @@ func Waiter(t testing.TB, tt Tester, q Queue, timeout time.Duration) func(what s
 			if time.Now().After(deadline) {
 				t.Fatalf("等 %s 超时；texts=%q", what, tt.Texts())
 			}
-			time.Sleep(15 * time.Millisecond)
+			q.Pause(15 * time.Millisecond)
 		}
 	}
 }

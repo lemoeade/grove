@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // 临时仓库的形状是界面测试的前提：两个提交在 main、feature 多一个，a.txt 改了、u.txt 未跟踪。
@@ -48,6 +50,23 @@ func TestTemplated(t *testing.T) {
 	(&Repo{t: t, Root: again}).Commit("只在第二个里")
 	if third, _ := TempRepo(t); GitOut(t, first, "rev-parse", "HEAD") != GitOut(t, third, "rev-parse", "HEAD") {
 		t.Error("第二个里的提交跑到别处了")
+	}
+}
+
+// 一下接上的提交和一条条提交的一样：信息、时间、每个都改了文件，工作区干净；仓库里还没有提交、已经有了都行。
+func TestCommitsAt(t *testing.T) {
+	r := NewRepo(t, "at")
+	at := func(i int) (string, time.Time) {
+		return fmt.Sprintf("第 %d 个", i), time.Date(2025, 3, 1+i, 9, 0, 0, 0, time.UTC)
+	}
+	r.CommitsAt("a.txt", 2, at)
+	r.CommitsAt("a.txt", 3, func(i int) (string, time.Time) { return at(i + 2) })
+	want := "第 4 个 2025-03-05\n第 3 个 2025-03-04\n第 2 个 2025-03-03\n第 1 个 2025-03-02\n第 0 个 2025-03-01"
+	if got := r.Git("log", "--format=%s %as", "--", "a.txt"); got != want {
+		t.Errorf("历史:\n%s\n要:\n%s", got, want)
+	}
+	if st, now := r.Git("status", "--porcelain"), ReadFile(t, filepath.Join(r.Root, "a.txt")); st != "" || now != "第 4 个\n" {
+		t.Errorf("工作区 %q，a.txt %q", st, now)
 	}
 }
 

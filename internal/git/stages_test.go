@@ -11,6 +11,7 @@ import (
 // 冲突的"两边的 diff"（Code 'S'）：旧的一边是索引里的 :2（我们的），新的是 :3（他们的）；
 // 一边删了这个文件时那边是空的，Note 说明。临时仓库。
 func TestStagesDiff(t *testing.T) {
+	t.Parallel()
 	r := testutil.ConflictRepo(t, "both", "c.txt", "1\n2\n3\n", "1\n我的\n3\n", "1\n他们的\n3\n")
 	dc, err := LoadDiffContent(context.Background(), r.Root, Change{Kind: Conflict, Path: "c.txt", Code: 'S'}, MaxDiffBytes)
 	if err != nil {

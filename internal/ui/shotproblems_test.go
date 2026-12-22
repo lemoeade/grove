@@ -18,10 +18,7 @@ import (
 //	problems        底栏问题页 5 条、两个仓库；当前编辑器 cart.go 里两条波浪线；状态栏的计数。浅色、深色各一张
 //	settings-lint   设置 → 格式化 底下的“保存时检查”（开着）和检查命令表：TypeScript 改过、Rust 写了 -，别的是灰字默认（只拍浅色）
 func TestScreenshotProblems(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	now := time.Now()
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("src/cart/cart.go", "package cart\n\nimport \"fmt\"\n\n// Total 把购物车里的价钱加起来。\nfunc Total(prices []int) int {\n\tsum := 0\n\ttotal := 0\n\tfor _, p := range prices {\n\t\tsum += p\n\t}\n\t// 记一笔日志\n\tfmt.Sprintf(\"合计 %d\", sum)\n\treturn sum\n}\n")

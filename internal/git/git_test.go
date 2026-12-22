@@ -24,6 +24,7 @@ import (
 // 变更数必须与 `git status --porcelain` 的行数一致；分支名与 `git branch --show-current` 一致。
 // 用户的真实工作区，只读。
 func TestStatusMatchesPorcelain(t *testing.T) {
+	t.Parallel()
 	roots, err := workspace.Load(testutil.DefaultWorkspace)
 	if err != nil {
 		t.Skipf("没有工作区文件: %v", err)
@@ -62,6 +63,7 @@ func TestStatusMatchesPorcelain(t *testing.T) {
 
 // 临时仓库上的读操作：status 分组、diff 两侧、blob、ls-files、toplevel。
 func TestReadOps(t *testing.T) {
+	t.Parallel()
 	root, _ := testutil.TempRepo(t)
 	if err := os.WriteFile(filepath.Join(root, "README.md"), []byte("# demo\n\n改了\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -138,6 +140,7 @@ func TestReadOps(t *testing.T) {
 
 // 历史、提交的文件和分支。
 func TestLogAndBranches(t *testing.T) {
+	t.Parallel()
 	root, _ := testutil.TempRepo(t)
 	cs, err := Log(context.Background(), root, 0, LogPage, LogQuery{})
 	if err != nil {
@@ -188,6 +191,7 @@ func TestLogAndBranches(t *testing.T) {
 
 // 提交的文件带行数（--numstat）：改、加、删、重命名（路径里有空格和中文，-z 下重命名的格式不一样）、二进制，根提交也有。
 func TestCommitFilesNumstat(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "num")
 	long := strings.Repeat("同一行\n", 10)
 	r.Write("a.txt", "1\n2\n3\n")
@@ -246,6 +250,7 @@ func TestCommitFilesNumstat(t *testing.T) {
 
 // 比较任意两个提交：DiffFiles(from, to) 的 Parent 是 from、Commit 是 to，中间几个提交的改动合在一起，行数也是合起来的。
 func TestDiffFiles(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "cmp")
 	r.Write("a.txt", "1\n2\n3\n")
 	r.Commit("one")
@@ -288,6 +293,7 @@ func TestDiffFiles(t *testing.T) {
 
 // 贮藏的文件：和贮藏时的 HEAD 比（暂存的、没暂存的都在），stash -u 存下的未跟踪文件当新加的接在后面，Commit 是第三个父提交。
 func TestStashFiles(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "stash")
 	r.Write("a.txt", "1\n2\n")
 	r.Write("b.txt", "b\n")
@@ -332,6 +338,7 @@ func TestStashFiles(t *testing.T) {
 
 // 历史的筛选：按信息 / 作者 / 哈希开头找（分页）、所有分支、只看一个目录、文件跟着重命名往前找时也能搜。
 func TestLogQuery(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "q")
 	r.Write("a.txt", "a\n")
 	r.Commit("初始提交")
@@ -385,6 +392,7 @@ func TestLogQuery(t *testing.T) {
 
 // 文件 / 目录历史的路径、冲突的两边都按字面找：[id] 不带上 i，":" 开头的名字不当成 pathspec 的写法。
 func TestLogPathLiteral(t *testing.T) {
+	t.Parallel()
 	r := testutil.ConflictRepo(t, "lit", "[id]/a.txt", "1\n", "我的\n", "他们的\n")
 	r.Git("merge", "--abort")
 	r.Write("i/a.txt", "i\n")
@@ -415,6 +423,7 @@ func TestLogPathLiteral(t *testing.T) {
 // 查询语法拆出来的条件：作者 -F -i（有 /正则/ 时转义后跟着 -E）、after 含那一刻、before 不含；
 // 临时仓库两个作者三天：各条件和组合、哈希开头也要过别的条件、跟着重命名的文件历史在这边筛。
 func TestLogQueryArgs(t *testing.T) {
+	t.Parallel()
 	day := func(d int) time.Time { return time.Date(2026, 10, d, 0, 0, 0, 0, time.Local) }
 	for _, tc := range []struct {
 		q    LogQuery
@@ -507,6 +516,7 @@ func TestResolveDate(t *testing.T) {
 
 // 写操作只在临时仓库上：RunOp 合并输出、失败带信息、不会等输入。
 func TestRunOp(t *testing.T) {
+	t.Parallel()
 	root, _ := testutil.TempRepo(t)
 	out, err := RunOp(context.Background(), root, "", "add", "-A")
 	if err != nil {
@@ -524,6 +534,7 @@ func TestRunOp(t *testing.T) {
 }
 
 func TestSplitArgs(t *testing.T) {
+	t.Parallel()
 	cases := map[string][]string{
 		"git log --oneline -3":  {"log", "--oneline", "-3"},
 		`commit -m "两个 词"`:      {"commit", "-m", "两个 词"},
@@ -544,6 +555,7 @@ func TestSplitArgs(t *testing.T) {
 }
 
 func TestAgo(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	cases := []struct {
 		d    time.Duration
@@ -630,6 +642,7 @@ func TestReadTags(t *testing.T) {
 
 // 远程：按名字排；推送地址和抓取的一样时 Push 为空，不一样时是推送地址；没有远程是空的。
 func TestReadRemotes(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "remotes")
 	if rs := ReadRemotes(context.Background(), r.Root); len(rs) != 0 {
 		t.Fatalf("没有远程时: %+v", rs)
@@ -654,6 +667,7 @@ func TestReadRemotes(t *testing.T) {
 
 // 被忽略的未跟踪文件：整个被忽略的目录只列它自己（带 /），跟踪着的、没被忽略的不列。临时仓库，只读。
 func TestLsIgnored(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "ign")
 	r.Write(".gitignore", "build/\n*.log\n")
 	r.Write("a.txt", "a\n")
@@ -685,6 +699,7 @@ func TestLsIgnored(t *testing.T) {
 // Listed：只问给的路径，跟踪的、没被忽略的未跟踪的列出来，被忽略的、不存在的不列；目录列到里面的文件；
 // 名字里的 * 按字面（不是通配）。临时仓库，只读。
 func TestListed(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "listed")
 	r.Write(".gitignore", "*.log\nbuild/\n")
 	r.Write("a.txt", "a\n")
@@ -711,6 +726,7 @@ func TestListed(t *testing.T) {
 // 已跟踪的目录删掉，原处换成同名的文件或者符号链接（链接那边同名的文件还在也一样）：原来在里面的文件都没了，只列换上的那个。
 // 整个列（LsFiles）和只问这一处（Listed）一样。
 func TestListDirReplaced(t *testing.T) {
+	t.Parallel()
 	for _, link := range []string{"", "nowhere", "../shared"} {
 		r := testutil.NewRepo(t, "replaced")
 		r.Write("a/docs/x.md", "x\n")
@@ -741,6 +757,7 @@ func TestListDirReplaced(t *testing.T) {
 // 提交信息给 git 的都是 UTF-8：用户配了 i18n.commitEncoding=GBK 时照样按 UTF-8 记，不能把 UTF-8 的字标成 GBK（哪儿看都是乱码）。
 // 原来按 GBK 写的提交修改、还原时信息也还是对的。
 func TestCommitMessageEncoding(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "encoding")
 	ctx := context.Background()
 	r.Git("config", "i18n.commitEncoding", "GBK")
@@ -772,6 +789,7 @@ func TestCommitMessageEncoding(t *testing.T) {
 // RunOpKeep 的 env 接在默认的后面、同一个键后面的赢：GIT_SEQUENCE_EDITOR 换成 cp 写好的 todo，
 // git rebase -i 就照它做（这里把两个提交换了顺序、丢掉一个），全程不开编辑器。nil 的 env 和 RunOp 一样。
 func TestRunOpKeepEnv(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "env")
 	for _, n := range []string{"a", "b", "c"} {
 		r.Write(n+".txt", n+"\n")
@@ -805,6 +823,7 @@ func TestRunOpKeepEnv(t *testing.T) {
 // 稀疏检出没检出来的文件索引里有、磁盘上没有：不列（文件树里点开是"文件不存在"，搜索也读不到）。
 // 用 --skip-worktree 标着、还在磁盘上的照样列。
 func TestLsFilesSparse(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "sparse")
 	for _, f := range []string{"top.txt", "app/a.go", "app/sub/b.go", "lib/c.go", "lib/deep/d.go", "libx.txt"} {
 		r.Write(f, f+"\n")
@@ -836,6 +855,7 @@ func TestLsFilesSparse(t *testing.T) {
 // 未跟踪的进 Others（git 不记它们是什么）；删了没暂存的不列。路径里的空格和制表符照样（-z）。
 // 未跟踪的嵌套仓库（ls-files 列成 "vendor/dep/"）不进 Paths，进 Nested（不带 /）。
 func TestLsFilesModes(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "modes")
 	r.Write("a.txt", "a\n")
 	r.Write("sub/b.txt", "b\n")
@@ -948,6 +968,7 @@ func TestStatusUntrackedDir(t *testing.T) {
 // 没暂存的改名（mv 之后 add -N 新名字，status 报 .R）：左边是暂存区里旧路径的内容，不是新路径那个 add -N 的空占位
 // （读错了整个文件显示成新加的）。临时仓库。
 func TestUnstagedRenameDiff(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "rename")
 	r.Write("old.txt", "1\n2\n3\n4\n5\n6\n7\n8\n")
 	r.Commit("base")
@@ -981,6 +1002,7 @@ func TestUnstagedRenameDiff(t *testing.T) {
 // 文件历史（跟着重命名）在这边筛时，时间条件同别的历史（git 的 --since / --until）按提交者时间算：
 // 变基 / cherry-pick 过的提交作者时间早、提交时间晚，两条路得出一样的结果。
 func TestLogFollowDateUsesCommitter(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "ct")
 	day := func(d int) time.Time { return time.Date(2026, 10, d, 12, 0, 0, 0, time.Local) }
 	r.Write("c.txt", "1\n")
@@ -1032,6 +1054,7 @@ func TestLogFollowDateUsesCommitter(t *testing.T) {
 
 // --end-of-options 与 '-' 参数防护：恶意引用名（--all、--contents=…、--exec=… 等）绝不被 git 当成选项执行。
 func TestNamesLikeOptions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "inject")
 	r.Write("a.txt", "line1\nline2\n")
@@ -1085,6 +1108,7 @@ func TestNamesLikeOptions(t *testing.T) {
 
 // 提交正文里有解析用的分隔符（\x1f）也不截断；有远程仓库的给得出网页地址。
 func TestLogBodyWithSeparatorAndWeb(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "extra")
 	r.Write("a.txt", "a\n")
@@ -1110,6 +1134,7 @@ func TestLogBodyWithSeparatorAndWeb(t *testing.T) {
 
 // 一个都没被忽略时 git 退出码是 1，不是出错；用户的全局忽略文件读不了、git 先说了一句警告时也一样。
 func TestCheckIgnoreNone(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "noignore")
 	r.Write("a.txt", "a\n")
 	locked := filepath.Join(t.TempDir(), "ignore")
@@ -1126,6 +1151,7 @@ func TestCheckIgnoreNone(t *testing.T) {
 
 // 冲突的文件和各自有哪几份：我们改了、他们删了的没有第 3 份；只问一个文件时不带上别的。
 func TestUnmerged(t *testing.T) {
+	t.Parallel()
 	r := testutil.ConflictRepo(t, "unmerged", "dir/a.txt", "原来\n", "我的\n", "")
 	for _, rels := range [][]string{nil, {"dir/a.txt"}, {"dir"}} {
 		if un, err := Unmerged(t.Context(), r.Root, rels...); err != nil || len(un) != 1 || un["dir/a.txt"] != [4]bool{1: true, 2: true} {
@@ -1139,6 +1165,7 @@ func TestUnmerged(t *testing.T) {
 
 // 取消了的 IgnoredCtx 报错，不当成"一个忽略的都没有"；CheckIgnore 认得中文路径。
 func TestIgnoredCanceledAndQuoting(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "ignctx")
 	r.Write("a.txt", "a\n")
 	r.Commit("init")
@@ -1158,6 +1185,7 @@ func TestIgnoredCanceledAndQuoting(t *testing.T) {
 
 // 一页页往后翻：LogNext 和每页都 --skip 的 Log 一样，先后只列一遍（列好之后新的提交不插进来），翻过了头是空的。
 func TestLogNext(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "pages")
 	r.Write("a.txt", "a\n")
 	r.Commit("初始提交")

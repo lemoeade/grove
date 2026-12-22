@@ -2,10 +2,6 @@ package ui
 
 import (
 	"image/color"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
 
 	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
@@ -25,17 +21,3 @@ func lightTheme() *wui.Theme {
 
 // rgba 是截图里颜色 c 的样子。
 func rgba(c style.Color) color.RGBA { return color.RGBA{c.R, c.G, c.B, 255} }
-
-// namedWs 在临时目录里写一个叫 name.code-workspace 的工作区文件。
-func namedWs(t *testing.T, name string, roots ...string) string {
-	t.Helper()
-	var folders []string
-	for _, r := range roots {
-		folders = append(folders, `{"path":"`+r+`"}`)
-	}
-	p := filepath.Join(t.TempDir(), name+".code-workspace")
-	if err := os.WriteFile(p, []byte(`{"folders":[`+strings.Join(folders, ",")+`]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}

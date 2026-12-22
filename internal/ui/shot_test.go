@@ -37,10 +37,7 @@ import (
 //
 // 要有一个仓库有改动；用户的仓库都干净时用 WORKBENCH_SHOT_WS=另一个工作区（比如那几个仓库在临时目录里的克隆）。
 func TestScreenshot(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	ws := cmp.Or(os.Getenv("WORKBENCH_SHOT_WS"), workspace.DefaultPath)
 	if _, err := os.Stat(ws); err != nil {
 		t.Skip(err)
@@ -178,10 +175,7 @@ func TestScreenshot(t *testing.T) {
 //	settings.png   设置窗口的"编辑器"页
 //	en.png         英文界面
 func TestScreenshotPreviewSettings(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	t.Cleanup(func() { i18n.Set("") })
 	r0 := testutil.NewRepo(t, "release-notes")
 	r0.Write("docs/checklist.md", "# 发布检查清单\n\n这页演示 Markdown 预览：表格、图片、代码块和链接。"+
@@ -286,10 +280,7 @@ func writeMaterialShot(t *testing.T, tt *uitest.Tester, dir, name string, dark b
 //	                 勾选框加个数，分组标题上的 + / − / 中止合并图标，选中一项在预览 Diff 标签里看，有已暂存改动的那段提交框展开
 //	history-all.png  右栏"所有仓库"：置顶有改动的仓库，各仓库的提交按时间交错、带仓库胶囊，展开一个提交
 func TestScreenshotGitBar(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shotAuthor(t)
 	now := time.Now().Truncate(time.Minute)
 	ago := func(h float64) time.Time { return now.Add(-time.Duration(h * float64(time.Hour))) }
@@ -389,10 +380,7 @@ func TestScreenshotGitBar(t *testing.T) {
 //	history-filter.png  右栏历史：搜索框里敲着"接口"、"未推送"的标记、展开的提交详情（作者和邮箱、完整哈希、
 //	                    父提交、在 GitHub 打开）
 func TestScreenshotHunksHistory(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	now := time.Now().Truncate(time.Minute)
 	ago := func(h float64) time.Time { return now.Add(-time.Duration(h * float64(time.Hour))) }
 
@@ -484,10 +472,7 @@ func TestScreenshotHunksHistory(t *testing.T) {
 //	terminals.png  底栏：两个终端标签（改了名的"服务"和"终端 2"）、左右分屏（左边 git log 和查找条找"令牌"，
 //	               右边从左边的目录起的 git status，指针在上面所以右上角有 ×）、分屏之间 4 pt 的材质缝（通透背景开着）
 func TestScreenshotTerminals(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shotAuthor(t)
 	now := time.Now().Truncate(time.Minute)
 	ago := func(h float64) time.Time { return now.Add(-time.Duration(h * float64(time.Hour))) }
@@ -562,10 +547,7 @@ func TestScreenshotTerminals(t *testing.T) {
 //
 // 工作区菜单（最近的工作区）是系统菜单，Tester 和窗口截图都不画，没有截图，见 TestRecentWorkspacesUI。
 func TestScreenshotTitlebarQueue(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	now := time.Now().Truncate(time.Minute)
 	ago := func(h float64) time.Time { return now.Add(-time.Duration(h * float64(time.Hour))) }
 	api := testutil.NewRepo(t, "api-server")
@@ -633,10 +615,7 @@ func TestScreenshotTitlebarQueue(t *testing.T) {
 //	                   实心点外面一圈、分支标记是强调色；"未提交的改动"是铅笔加改动数，虚线圈用虚线连到 HEAD；
 //	                   选中展开的是"合并 feature/login"，下面的卡片里是短哈希、作者、三个按钮和它改的文件
 func TestScreenshotHistoryGraph(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shotAuthor(t)
 	repo := graphRepoMsgs(t, graphEnglish)
 	repo.Write("README.md", "Add README\n\n## Commit graph\n")
@@ -669,10 +648,7 @@ func TestScreenshotHistoryGraph(t *testing.T) {
 //
 //	file-icons.png  文件树里各种文件，左浅色右深色（只截侧栏）
 func TestScreenshotFileIcons(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	r0 := testutil.NewRepo(t, "file-icons")
 	for _, name := range []string{"main.go", "go.mod", "go.sum", "app.py", "lib.rs", "View.swift", "server.c", "build.sh",
 		"index.html", "style.css", "app.ts", "util.js", "Button.jsx", "App.vue", "config.yaml", "data.json", ".env",
@@ -719,10 +695,7 @@ func TestScreenshotFileIcons(t *testing.T) {
 //	                     编辑器里是第一行的预览
 //	empty-workspace.png  第一次用的空工作区：标题栏、侧栏两个按钮、右栏
 func TestScreenshotTreeMulti(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	now := time.Now().Truncate(time.Minute)
 	api := testutil.NewRepo(t, "api-server")
 	api.Write("go.mod", "module example.com/api\n\ngo 1.25\n")
@@ -791,10 +764,7 @@ func TestScreenshotTreeMulti(t *testing.T) {
 // 组里按状态排。Git 栏里工作树组展开，wt/search 展开着（摘要、审查、合并到 main、main...分支 的文件），右栏看它的分支历史。
 // 深色的同一画面是 worktrees-dark.png。
 func TestScreenshotWorktrees(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	now := time.Now().Truncate(time.Minute)
 	ago := func(h int) time.Time { return now.Add(-time.Duration(h) * time.Hour) }
 	api := testutil.NewRepo(t, "api-server")
@@ -871,10 +841,7 @@ func TestScreenshotWorktrees(t *testing.T) {
 // TestScreenshotSplitEditors 是 split-editors.png（WORKBENCH_SHOT=目录 时才跑）：临时仓库 api-server，编辑器分成三组——
 // 左边 README.md / main.go，右边上下两组 handlers/user.go 和 handlers/order.go（有键盘，顶上一条强调色细线）。
 func TestScreenshotSplitEditors(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	shotAuthor(t)
 	api := testutil.NewRepo(t, "api-server")
 	api.Write("go.mod", "module example.com/api\n\ngo 1.25\n")
@@ -922,10 +889,7 @@ func TestScreenshotSplitEditors(t *testing.T) {
 // TestScreenshotPlainTree 是普通文件夹文件树的截图（WORKBENCH_SHOT=目录 时才跑），浅色、深色各一张：
 // 点开头的目录和 node_modules 灰显、收着，.venv 展开读了一层；.coverage 这样的点文件照常。在临时目录里做。
 func TestScreenshotPlainTree(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	root := filepath.Join(t.TempDir(), "py-service")
 	for _, f := range []string{"main.py", "models.py", ".coverage", "alerting/rules.py", "api/routes.py",
 		".venv/bin/python", ".venv/pyvenv.cfg", ".venv/lib/x", ".pytest_cache/README.md", ".ruff_cache/x", "node_modules/m/i.js"} {

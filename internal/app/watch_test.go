@@ -70,12 +70,12 @@ func TestWatchFollowsExternalChanges(t *testing.T) {
 
 	within("外部切分支", func() { testutil.GitOut(t, root, "switch", "-q", "feature") }, func() bool {
 		return idle(r)() && r.Status.Branch == "feature" && !HistOf(r).Loading && HistOf(r).Commits[0].Subject == "feature 提交" &&
-			at.Buf.String() == mustRead(t, filepath.Join(root, "a.txt")) && hasFile(r, "feat.txt")
+			at.Buf.String() == testutil.ReadFile(t, filepath.Join(root, "a.txt")) && hasFile(r, "feat.txt")
 	})
 
 	// 外面又切回来：分支列表和打开的文件都回到 main 的
 	within("外部切回 main", func() { testutil.GitOut(t, root, "switch", "-q", "main") }, func() bool {
-		return idle(r)() && r.Status.Branch == "main" && at.Buf.String() == mustRead(t, filepath.Join(root, "a.txt"))
+		return idle(r)() && r.Status.Branch == "main" && at.Buf.String() == testutil.ReadFile(t, filepath.Join(root, "a.txt"))
 	})
 }
 
@@ -133,15 +133,6 @@ func TestWatchStoppedFallsBackToFocus(t *testing.T) {
 
 func hasFile(r *Repo, rel string) bool {
 	return FilesOf(r).Loaded && !FilesOf(r).Loading && FilesOf(r).Has(rel)
-}
-
-func mustRead(t *testing.T, p string) string {
-	t.Helper()
-	b, err := os.ReadFile(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
 }
 
 // 增量刷新：子目录里改、新建、删文件和保存，文件树跟上、不整棵 git ls-files；被忽略的新文件不加；

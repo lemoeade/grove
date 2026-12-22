@@ -76,10 +76,7 @@ func TestHookEditsSaid(t *testing.T) {
 	}
 	repo.Commit("init")
 	bareRemote(t, repo)
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	commit := func(hook string, push bool) string {
 		t.Helper()
 		preCommit(t, r, hook)

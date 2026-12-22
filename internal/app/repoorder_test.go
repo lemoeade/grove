@@ -15,7 +15,7 @@ import (
 // 写出的 folders 一样；"添加仓库"加的那组记进会话；两组之间挪不了，到头了上移 / 下移不能；移除过的工作区仓库加回来
 // 回到它那组；文件写不了就退回去报错；打开的是文件夹时只改内存。
 func TestMoveRepo(t *testing.T) {
-	root := func(name string) string { return realDir(t, testutil.NewRepo(t, name).Root) } // git 报的根（解开符号链接）
+	root := func(name string) string { return testutil.RealPath(t, testutil.NewRepo(t, name).Root) } // git 报的根（解开符号链接）
 	ra, rb, rc, rx, ry := root("a"), root("b"), root("c"), root("x"), root("y")
 	ws := filepath.Join(t.TempDir(), "甲.code-workspace")
 	body := "{\n\t// 我的工作区\n\t\"folders\": [\n\t\t{\"path\": \"" + ra + "\"},\n\t\t{\"path\": \"" + rb + "\", \"name\": \"乙\"},\n\t\t{\"path\": \"" + rc + "\"}\n\t],\n\t\"settings\": {\"editor.tabSize\": 2}\n}\n"
@@ -152,7 +152,7 @@ func TestAddRepoDirsAsync(t *testing.T) {
 		t.Fatalf("在主线程上就认完加了：%d 个仓库", len(a.Ws.Repos))
 	}
 	wait("加完", func() bool { return called })
-	if len(a.Ws.Repos) != n+2 || a.RepoFor(realDir(t, r1.Root)) == nil || a.RepoFor(plain) == nil || !strings.Contains(a.Ws.saying.Text, "不是 Git 仓库") {
+	if len(a.Ws.Repos) != n+2 || a.RepoFor(testutil.RealPath(t, r1.Root)) == nil || a.RepoFor(plain) == nil || !strings.Contains(a.Ws.saying.Text, "不是 Git 仓库") {
 		t.Fatalf("加完：%v，toast %q", repoRoots(a), a.Ws.saying.Text)
 	}
 	if len(errs) != 1 || !strings.Contains(errs[0], "没有") {

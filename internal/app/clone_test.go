@@ -254,10 +254,7 @@ func TestCloneRuns(t *testing.T) {
 // fakeSSH 让 ssh:// 地址的克隆走一个脚本（GIT_SSH_COMMAND，测试进程的环境，写命令照样带过去）。
 func fakeSSH(t *testing.T, body string) {
 	t.Helper()
-	script := filepath.Join(t.TempDir(), "ssh.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	script := testutil.Script(t, body)
 	t.Setenv("GIT_SSH_COMMAND", script)
 	t.Setenv("GIT_SSH_VARIANT", "simple") // 别先拿 -G 探是不是 OpenSSH
 }

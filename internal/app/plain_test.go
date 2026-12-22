@@ -25,7 +25,7 @@ func TestPlainFolder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ws := wsFile(t, "混合", g.Root, dir)
+	ws := testutil.NamedWorkspace(t, "混合", g.Root, dir)
 	a, wait := newTestApp(t, ws)
 	defer a.Close()
 	a.Start()
@@ -133,7 +133,7 @@ func TestPlainDotDirs(t *testing.T) {
 		}
 	}
 	os.Remove(filepath.Join(dir, ".git", "HEAD")) // 空的 .git 目录：git 不认它是仓库，Walk 也不列
-	ws := wsFile(t, "py", dir)
+	ws := testutil.NamedWorkspace(t, "py", dir)
 	a, wait := newTestApp(t, ws)
 	defer a.Close()
 	a.Start()

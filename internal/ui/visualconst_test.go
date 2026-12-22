@@ -89,7 +89,7 @@ func TestButtonSizes(t *testing.T) {
 			}
 			args = []ast.Expr{call.Args[s.arg]}
 		case *ast.SelectorExpr:
-			if fn.Sel.Name != "Style" || !onBase(fn.X) {
+			if fn.Sel.Name != "Style" || !chainFrom(fn.X, "ButtonBase", "ToggleBase") {
 				return
 			}
 			w, h := attrArgs(call, "Width"), attrArgs(call, "Height")
@@ -116,27 +116,6 @@ func TestButtonSizes(t *testing.T) {
 	})
 	if n < 20 {
 		t.Errorf("只扫到 %d 处按钮热区，扫漏了？", n)
-	}
-}
-
-// onBase 报 e 这条链是不是从 wui.ButtonBase(...) / wui.ToggleBase(...) 开始的。
-func onBase(e ast.Expr) bool {
-	for {
-		switch x := e.(type) {
-		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
-				if id, ok := sel.X.(*ast.Ident); ok && id.Name == "wui" {
-					return sel.Sel.Name == "ButtonBase" || sel.Sel.Name == "ToggleBase"
-				}
-				e = sel.X
-				continue
-			}
-			return false
-		case *ast.SelectorExpr:
-			e = x.X
-		default:
-			return false
-		}
 	}
 }
 

@@ -39,10 +39,7 @@ func peekRepo(t *testing.T) (*App, *Repo, *testutil.Repo, func(string, func() bo
 	repo.Write("a.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n")
 	repo.Commit("base")
 	repo.Write("a.txt", "1\n二\n3\n4\n5\n6\n7\n8\n八点五\n9\n")
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	return a, r, repo, wait
 }
 

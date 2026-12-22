@@ -9,9 +9,13 @@ Run the standard verification commands from the repo root (full build, live-relo
 GOTOOLCHAIN=auto go vet ./...
 GOTOOLCHAIN=auto go test -count=1 ./...               # ~2–3 min on an idle machine
 GOTOOLCHAIN=auto go test -race -timeout 30m ./...     # ~10–15 min (mostly internal/ui; raises default 10m cap)
+tools/test.sh [-race]                                 # the same tests, internal/ui and internal/app split over processes
 GOTOOLCHAIN=auto go test -run TestCatalog ./internal/i18n/      # after UI copy edits: lists what en.json is missing or has extra
 GOTOOLCHAIN=auto go test -run TestShortcutDoc ./internal/app/   # run with -update after shortcut edits
 ```
+
+`tools/test.sh` runs every test once, like `go test -count=1 ./...`, but several processes at a time (`JOBS`, 4 by
+default). It prints one line per part that passed and the whole output of one that didn't.
 
 Set `WORKBENCH_TEST_WS=<.code-workspace or directory>` to include the read-only real-workspace tests.
 
@@ -50,7 +54,9 @@ so fix it instead of retrying. The causes found so far:
 - **A key pressed while a command is still starting.** `TestListJSON` pressed ⌃C as soon as `sleep 30` showed as busy,
   but the shell hands the terminal to the child before the child has become `sleep`; until then the child still
   ignores SIGINT like the interactive shell, so the ⌃C was lost and the wait ran out (seen on the macOS runner). Press
-  it again until the command stops.
+  it again until the command stops. It also failed every time when the tests themselves were started with SIGINT ignored
+  (a background job of a script, `nohup`): Go leaves an ignored signal ignored and children inherit that, so `TestMain`
+  in `internal/termd` catches SIGINT in that case.
 - **A background result compared with newer state.** `TestDiffEditStageDiscard` sometimes found nothing to undo. This one
   was a bug in the app: the check for outside changes read the file's mtime after the first discard was saved, but got
   back to the main thread after the second, took the difference for another program's change and reloaded the file,
@@ -145,6 +151,27 @@ the full suite runs on a heavily loaded machine, the watch tests in `internal/wa
 fails, rerun it on its own first, and if it then passes, look for one of the causes above.
 
 ## How testing is split up
+
+### Running at the same time
+
+- **`internal/ui` and `internal/app` can't use `t.Parallel()`.** mygo keeps one signal graph per process, so two tests at
+  once either panic ("Testers of two tests ran at once") or race. They are split over processes instead: `tools/test.sh`
+  locally, `.github/scripts/test-shard.sh` on CI.
+- **`internal/git` does use it.** Nearly all of its time is spent waiting for git. Start a new test there with
+  `t.Parallel()` unless it changes the environment (`t.Setenv`, `testutil.HoldGit`) or a package variable, or checks how
+  long something takes. A test without it runs alone, before the parallel ones continue.
+
+### Helpers
+
+Look in `internal/testutil` before writing a helper: files (`ReadFile`, `Exists`, `RealPath`, `Script`, `Encode`),
+repositories (`TempRepo`, `NewRepo`, `ThreeRepos`, `SubmoduleRepo`, `ConflictRepo`), long histories in one git process
+(`ManyCommits`, `CommitsAt`), workspace files (`Workspace`, `NamedWorkspace`) and memory (`HeapMB`). A helper that two
+packages need goes there; one that only UI tests need goes into `internal/ui/helpers_test.go` or `internal/uitest`. A
+test that only takes screenshots starts with `dir := shotDir(t)`, which skips it when `WORKBENCH_SHOT` is unset.
+
+On macOS `/usr/bin/git` is a wrapper that looks up the real git on every start, about 13 ms of CPU each time. Importing
+`testutil` puts the real one first on the test process's `PATH` (`testutil/gitpath.go`), for the test's own git and the
+app's.
 
 ### Logic packages
 

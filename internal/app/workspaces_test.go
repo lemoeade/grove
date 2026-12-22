@@ -13,29 +13,6 @@ import (
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
-// wsFile 在新的临时目录里写一个叫 name.code-workspace 的工作区文件。
-func wsFile(t *testing.T, name string, roots ...string) string {
-	t.Helper()
-	folders := make([]string, len(roots))
-	for i, r := range roots {
-		folders[i] = `{"path":"` + r + `"}`
-	}
-	p := filepath.Join(t.TempDir(), name+".code-workspace")
-	if err := os.WriteFile(p, []byte(`{"folders":[`+strings.Join(folders, ",")+`]}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
-func realDir(t *testing.T, p string) string {
-	t.Helper()
-	r, err := filepath.EvalSymlinks(p)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return r
-}
-
 func repoRoots(a *App) []string {
 	var roots []string
 	for _, r := range a.Ws.Repos {
@@ -51,7 +28,7 @@ func TestSwitchWorkspace(t *testing.T) {
 		r.Write("README.md", r.Root+"\n")
 		r.Commit("一")
 	}
-	wsA, wsB := wsFile(t, "甲", ra.Root), wsFile(t, "乙", rb.Root)
+	wsA, wsB := testutil.NamedWorkspace(t, "甲", ra.Root), testutil.NamedWorkspace(t, "乙", rb.Root)
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, wsA, stateDir)
 	a.Start()
@@ -59,7 +36,7 @@ func TestSwitchWorkspace(t *testing.T) {
 	if err := a.Repos().AddRepoDir(rx.Root); err != nil {
 		t.Fatal(err)
 	}
-	xr := realDir(t, rx.Root) // 加进来的仓库记的是 git 报的根（解开符号链接）
+	xr := testutil.RealPath(t, rx.Root) // 加进来的仓库记的是 git 报的根（解开符号链接）
 	a.Ed().OpenFile(a.Ws.Repos[0], "README.md", true)
 	wait("README 打开", func() bool { d := a.Ed().CurrentDoc(); return d != nil && d.Buf != nil })
 	if !slices.Equal(a.W.Shared.RecentWs, []string{wsA}) || a.Space().RecentWorkspaces() != nil {
@@ -108,7 +85,7 @@ func TestSwitchWorkspace(t *testing.T) {
 	// 文件夹：是仓库就是它自己；不是就找下面一层
 	wait("甲的状态", func() bool { return idle(a.Ws.Repos[0])() && idle(a.Ws.Repos[1])() })
 	a.Space().OpenWorkspace(rb.Root)
-	if a.Ws.WsName() != "b" || !slices.Equal(repoRoots(a), []string{realDir(t, rb.Root)}) {
+	if a.Ws.WsName() != "b" || !slices.Equal(repoRoots(a), []string{testutil.RealPath(t, rb.Root)}) {
 		t.Errorf("仓库目录：%s %v", a.Ws.WsName(), repoRoots(a))
 	}
 	wait("b 的状态", func() bool { return idle(a.Ws.Repos[0])() })
@@ -165,7 +142,7 @@ func TestSwitchWorkspace(t *testing.T) {
 // 老版本的 state.json：加进来、移除的仓库在顶层，不分工作区。归给第一个打开的工作区，存的时候挪进它的会话。
 func TestLegacyAddedHidden(t *testing.T) {
 	ra, rb, rx := testutil.NewRepo(t, "a"), testutil.NewRepo(t, "b"), testutil.NewRepo(t, "x")
-	ws := wsFile(t, "甲", ra.Root, rb.Root)
+	ws := testutil.NamedWorkspace(t, "甲", ra.Root, rb.Root)
 	stateDir := t.TempDir()
 	old := `{"version":3,"added":["` + rx.Root + `"],"hidden":["` + rb.Root + `"],"sessions":{"` + ws + `":{"active":-1,"repo":"` + ra.Root + `"}}}`
 	if err := os.WriteFile(filepath.Join(stateDir, workspace.StateFile), []byte(old), 0o644); err != nil {
@@ -188,7 +165,7 @@ func TestLeave(t *testing.T) {
 	rb := testutil.NewRepo(t, "b")
 	rb.Write("b.txt", "b\n")
 	rb.Commit("b")
-	wsB := wsFile(t, "乙", rb.Root)
+	wsB := testutil.NamedWorkspace(t, "乙", rb.Root)
 	a, wait := newTestApp(t, ws)
 	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)
@@ -265,7 +242,7 @@ func TestOpenArgsMany(t *testing.T) {
 	}
 	a, _ := newTestApp(t, ws)
 	a.Space().OpenArgs([]string{r1.Root, r2.Root, filepath.Join(root, "a.txt")}, "")
-	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "添加 2 个仓库" || !strings.Contains(a.Win().Confirming().Message, realDir(t, r1.Root)) || !strings.Contains(a.Win().Confirming().Message, realDir(t, r2.Root)) {
+	if a.Win().Confirming() == nil || a.Win().Confirming().Title != "添加 2 个仓库" || !strings.Contains(a.Win().Confirming().Message, testutil.RealPath(t, r1.Root)) || !strings.Contains(a.Win().Confirming().Message, testutil.RealPath(t, r2.Root)) {
 		t.Fatalf("应一起问：%+v", a.Win().Confirming())
 	}
 	if d := a.Ed().CurrentDoc(); d == nil || d.Rel != "a.txt" || a.Ed().RepoOf(d) != a.Ws.Repos[0] || len(a.Ws.Repos) != 1 {
@@ -336,7 +313,7 @@ func TestPanelsPerWorkspace(t *testing.T) {
 		r.Write("README.md", r.Root+"\n")
 		r.Commit("一")
 	}
-	wsA, wsB := wsFile(t, "甲", ra.Root), wsFile(t, "乙", rb.Root)
+	wsA, wsB := testutil.NamedWorkspace(t, "甲", ra.Root), testutil.NamedWorkspace(t, "乙", rb.Root)
 	stateDir := t.TempDir()
 	a, wait := newTestAppIn(t, wsA, stateDir)
 	a.Start()
@@ -393,7 +370,7 @@ func TestLeaveWithOldAlert(t *testing.T) {
 	rb := testutil.NewRepo(t, "b")
 	rb.Write("b.txt", "b\n")
 	rb.Commit("b")
-	wsB := wsFile(t, "乙", rb.Root)
+	wsB := testutil.NamedWorkspace(t, "乙", rb.Root)
 	a, wait := newTestApp(t, ws)
 	r := a.Ws.Current()
 	a.Repos().RefreshRepo(r, WhyManual)

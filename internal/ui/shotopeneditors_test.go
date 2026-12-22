@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -18,10 +17,7 @@ import (
 //	                    cart.go 的 Diff），灰字是仓库 / 目录，鼠标在头上（露出全部保存、关闭全部）；浅色、深色各一张
 //	open-editors-split  拆成两组：“第 1 组 / 第 2 组”，键盘在第二组（只拍浅色）
 func TestScreenshotOpenEditors(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	now := time.Now()
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("src/main.go", "package main\n\nimport \"fmt\"\n\n// main 打个招呼。\nfunc main() {\n\tfmt.Println(\"shop\")\n}\n")

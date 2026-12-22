@@ -280,11 +280,11 @@ func TestSearchMultiLine(t *testing.T) {
 	mustText(t, tt, "把 2 处换成 “x⏎y”？")
 	mustClick(t, tt, "全部替换")
 	wait("全部替换写完", uitest.Replaced(a))
-	if got := mustRead(t, filepath.Join(repo.Root, "a.txt")); got != "x\ny\n" {
+	if got := testutil.ReadFile(t, filepath.Join(repo.Root, "a.txt")); got != "x\ny\n" {
 		t.Errorf("a.txt：%q", got)
 	}
-	if got := uitest.Text(d); got != "x\ny\n" || d.Modified() || mustRead(t, filepath.Join(repo.Root, "b.txt")) != "x\r\ny\r\n" {
-		t.Errorf("开着的 b.txt：%q modified=%v 盘上 %q", got, d.Modified(), mustRead(t, filepath.Join(repo.Root, "b.txt")))
+	if got := uitest.Text(d); got != "x\ny\n" || d.Modified() || testutil.ReadFile(t, filepath.Join(repo.Root, "b.txt")) != "x\r\ny\r\n" {
+		t.Errorf("开着的 b.txt：%q modified=%v 盘上 %q", got, d.Modified(), testutil.ReadFile(t, filepath.Join(repo.Root, "b.txt")))
 	}
 
 	// 回车搜索记进最近搜索（⏎ 画出来），清空回到一行、焦点还在
@@ -313,7 +313,7 @@ func TestSearchMultiLine(t *testing.T) {
 	}
 	tt.Key(0, wui.KeyEnter) // 底下的提示上也有一个"撤销"，不按名字点
 	tt.Frame()
-	if got := mustRead(t, filepath.Join(repo.Root, "a.txt")); got != "foo\nbar\n" || tt.HasText("撤销上次替换") {
+	if got := testutil.ReadFile(t, filepath.Join(repo.Root, "a.txt")); got != "foo\nbar\n" || tt.HasText("撤销上次替换") {
 		t.Errorf("撤销后 a.txt %q，链接还在 %v", got, tt.HasText("撤销上次替换"))
 	}
 }

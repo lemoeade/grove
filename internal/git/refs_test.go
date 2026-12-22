@@ -13,6 +13,7 @@ import (
 // GitDirs 找到的和 git rev-parse 说的一样：普通仓库、子目录、链接的工作树、子模块、.git 是符号链接。
 // 除了子目录和符号链接，看磁盘就知道，不起进程。
 func TestGitDirs(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "dirs")
 	r.Write("sub/a.txt", "a\n")
 	r.Commit("init")
@@ -61,6 +62,7 @@ func TestGitDirs(t *testing.T) {
 // TestReadRefsAndStatusFields 验证 ReadRefs（Head/HeadRoot/HasRemote/HasStash/UpstreamRemote/CurrentBranch）、
 // ReadHead、readStashes 以及 Status.HasAB / HeadOID / HasDirs。
 func TestReadRefsAndStatusFields(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// 空仓库（unborn HEAD）
@@ -166,6 +168,7 @@ func TestReadRefsAndStatusFields(t *testing.T) {
 
 // numstat 和前面的文件不是一个次序时也对得上；截断的、不成样子的不要，不 panic。
 func TestParseDiffTreeOutOfOrderNumstat(t *testing.T) {
+	t.Parallel()
 	raw := ":100644 100644 aaa bbb M\x00a.go\x00" +
 		":100644 100644 aaa bbb R100\x00old.go\x00new.go\x00" +
 		":100644 100644 aaa bbb M\x00bin.dat\x00" +
@@ -194,6 +197,7 @@ func TestParseDiffTreeOutOfOrderNumstat(t *testing.T) {
 
 // ReadRefs 和 ReadTags 在分支与标签同名时不会因 %(refname:short) 歧义带上 heads/ 或 tags/，且工作树路径含换行也不拆坏。
 func TestBranchesTagsFullRef(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "ambig")
 	r.Write("a.txt", "a\n")

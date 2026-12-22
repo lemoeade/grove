@@ -9,6 +9,7 @@ import (
 // git 目录里的记号文件 → 进行到一半的操作；变基优先（变基停在冲突上时也可能有 CHERRY_PICK_HEAD 之类）。
 // git am 和 git rebase --apply 都用 rebase-apply 目录，靠里面的文件分：git am 不算变基。
 func TestReadOngoing(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		marks []string
 		want  Ongoing

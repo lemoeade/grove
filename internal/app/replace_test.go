@@ -96,7 +96,7 @@ func TestReplaceOne(t *testing.T) {
 	s.Sel = 2
 	a.Search().ReplaceOne(matchAt(t, s, "clean.go", 1, 4))
 	waitReplace(wait, a)
-	if clean.Buf.String() != "foo bar\n" || clean.Modified() || mustRead(t, filepath.Join(one.Root, "clean.go")) != "foo bar\n" {
+	if clean.Buf.String() != "foo bar\n" || clean.Modified() || testutil.ReadFile(t, filepath.Join(one.Root, "clean.go")) != "foo bar\n" {
 		t.Fatalf("clean.go：缓冲区 %q modified=%v", clean.Buf.String(), clean.Modified())
 	}
 	// 存盘和 ⌘S 走同一个口：本地历史里有换之前的那份
@@ -116,14 +116,14 @@ func TestReplaceOne(t *testing.T) {
 	// 没开着的：读盘、换好写回，CRLF 不变
 	a.Search().ReplaceOne(matchAt(t, s, "disk.txt", 2, 2))
 	waitReplace(wait, a)
-	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x foo\r\ny bar\r\n" {
+	if got := testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")); got != "x foo\r\ny bar\r\n" {
 		t.Fatalf("disk.txt：%q", got)
 	}
 
 	// 开着、改了没存：只改缓冲区，磁盘不动、还是改过的
 	a.Search().ReplaceOne(matchAt(t, s, "dirty.go", 1, 0))
 	waitReplace(wait, a)
-	if dirty.Buf.String() != "bar 1\nfoo 2\nfoo 3\n" || !dirty.Modified() || mustRead(t, filepath.Join(one.Root, "dirty.go")) != "foo 1\nfoo 2\n" {
+	if dirty.Buf.String() != "bar 1\nfoo 2\nfoo 3\n" || !dirty.Modified() || testutil.ReadFile(t, filepath.Join(one.Root, "dirty.go")) != "foo 1\nfoo 2\n" {
 		t.Fatalf("dirty.go：%q modified=%v", dirty.Buf.String(), dirty.Modified())
 	}
 	if a.Ws.saying.Text != "替换了 1 处，1 个文件；1 个文件在编辑器里改了，还没保存" || a.Said().Action != "" { // 只改了缓冲区：在编辑器里 ⌘Z
@@ -138,7 +138,7 @@ func TestReplaceOne(t *testing.T) {
 	os.WriteFile(filepath.Join(one.Root, "disk.txt"), []byte("x fox\r\ny bar\r\n"), 0o644)
 	a.Search().ReplaceOne(matchAt(t, s, "disk.txt", 1, 2))
 	waitReplace(wait, a)
-	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x fox\r\ny bar\r\n" || a.Ws.saying.Text != "这 1 处在搜完后变了，没动" {
+	if got := testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")); got != "x fox\r\ny bar\r\n" || a.Ws.saying.Text != "这 1 处在搜完后变了，没动" {
 		t.Fatalf("变了的也换了：%q %q", got, a.Ws.saying.Text)
 	}
 	if strings.Contains(rowsOf(s), "disk.txt") {
@@ -158,12 +158,12 @@ func TestReplaceFile(t *testing.T) {
 
 	a.Search().ReplaceFile(matchAt(t, s, "clean.go", 1, 0))
 	waitReplace(wait, a)
-	if clean.Buf.String() != "quux quux\n" || mustRead(t, filepath.Join(one.Root, "clean.go")) != "quux quux\n" {
+	if clean.Buf.String() != "quux quux\n" || testutil.ReadFile(t, filepath.Join(one.Root, "clean.go")) != "quux quux\n" {
 		t.Fatalf("clean.go：%q", clean.Buf.String())
 	}
 	a.Search().ReplaceFile(matchAt(t, s, "disk.txt", 1, 2))
 	waitReplace(wait, a)
-	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x quux\r\ny quux\r\n" {
+	if got := testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")); got != "x quux\r\ny quux\r\n" {
 		t.Fatalf("disk.txt：%q", got)
 	}
 	a.Search().ReplaceFile(matchAt(t, s, "dirty.go", 2, 0))
@@ -205,7 +205,7 @@ func TestReplaceAllAsks(t *testing.T) {
 		!strings.HasPrefix(a.Win().Confirming().Message, "4 个文件，2 个仓库。") {
 		t.Fatalf("没先问：%+v", a.Win().Confirming())
 	}
-	if mustRead(t, filepath.Join(two.Root, "t.txt")) != "foo two\n" {
+	if testutil.ReadFile(t, filepath.Join(two.Root, "t.txt")) != "foo two\n" {
 		t.Fatal("问之前就换了")
 	}
 	// 问着的时候排除了一处：点了也不换
@@ -213,7 +213,7 @@ func TestReplaceAllAsks(t *testing.T) {
 	a.Win().Cancel()
 	a.Search().DismissMatch(matchAt(t, s, "t.txt", 1, 0))
 	fn()
-	if a.Ws.saying.Text != "搜索结果变了，没有替换；再看一眼再换" || mustRead(t, filepath.Join(one.Root, "disk.txt")) != "x foo\r\ny foo\r\n" {
+	if a.Ws.saying.Text != "搜索结果变了，没有替换；再看一眼再换" || testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")) != "x foo\r\ny foo\r\n" {
 		t.Fatalf("结果变了还换了：%q", a.Ws.saying.Text)
 	}
 
@@ -228,11 +228,11 @@ func TestReplaceAllAsks(t *testing.T) {
 		t.Errorf("提示 %+v", a.Said())
 	}
 	for p, want := range map[string]string{"clean.go": "bar bar\n", "disk.txt": "x bar\r\ny bar\r\n", "dirty.go": "foo 1\nfoo 2\n"} {
-		if got := mustRead(t, filepath.Join(one.Root, p)); got != want {
+		if got := testutil.ReadFile(t, filepath.Join(one.Root, p)); got != want {
 			t.Errorf("%s：%q", p, got)
 		}
 	}
-	if dirty.Buf.String() != "bar 1\nbar 2\nfoo 3\n" || mustRead(t, filepath.Join(two.Root, "t.txt")) != "foo two\n" {
+	if dirty.Buf.String() != "bar 1\nbar 2\nfoo 3\n" || testutil.ReadFile(t, filepath.Join(two.Root, "t.txt")) != "foo two\n" {
 		t.Errorf("dirty.go %q，排除的 t.txt 也换了？", dirty.Buf.String())
 	}
 	r := a.RepoFor(one.Root)
@@ -248,7 +248,7 @@ func TestReplaceAllAsks(t *testing.T) {
 	a.Win().Accept()
 	waitReplace(wait, a)
 	a.Win().Cancel()
-	if got := mustRead(t, filepath.Join(two.Root, "t.txt")); got != "foo \n" {
+	if got := testutil.ReadFile(t, filepath.Join(two.Root, "t.txt")); got != "foo \n" {
 		t.Errorf("删掉后 %q", got)
 	}
 	// 正则写错了不能换
@@ -281,7 +281,7 @@ func TestDismiss(t *testing.T) {
 	}
 	a.Search().ReplaceFile(matchAt(t, s, "three.txt", 1, 0))
 	waitReplace(wait, a)
-	if got := mustRead(t, filepath.Join(one.Root, "three.txt")); got != "bazz foo bazz\n" {
+	if got := testutil.ReadFile(t, filepath.Join(one.Root, "three.txt")); got != "bazz foo bazz\n" {
 		t.Fatalf("three.txt：%q", got)
 	}
 	// 中间那处挪到了第 5 列，还是排除着；这个文件没有剩下的了
@@ -292,7 +292,7 @@ func TestDismiss(t *testing.T) {
 	a.Win().Accept()
 	waitReplace(wait, a)
 	a.Win().Cancel()
-	if mustRead(t, filepath.Join(one.Root, "clean.go")) != "foo foo\n" {
+	if testutil.ReadFile(t, filepath.Join(one.Root, "clean.go")) != "foo foo\n" {
 		t.Error("排除的文件也换了")
 	}
 	// 新搜一次排除就清掉了
@@ -508,13 +508,13 @@ func TestReplaceSymlink(t *testing.T) {
 	s.Replacing, s.Replace = true, "bar"
 	a.Search().ReplaceAll()
 	confirm(t, a, wait, "把 4 处换成 “bar”？")
-	if got := mustRead(t, outside); got != "foo outside\n" {
+	if got := testutil.ReadFile(t, outside); got != "foo outside\n" {
 		t.Fatalf("链接指向的文件被改了：%q", got)
 	}
 	if d.Buf.String() != "foo outside\n" || d.Modified() {
 		t.Errorf("开着的链接缓冲区被改了：%q", d.Buf.String())
 	}
-	if got := mustRead(t, filepath.Join(one.Root, "disk.txt")); got != "x bar\r\ny bar\r\n" {
+	if got := testutil.ReadFile(t, filepath.Join(one.Root, "disk.txt")); got != "x bar\r\ny bar\r\n" {
 		t.Fatalf("disk.txt：%q", got)
 	}
 	for _, name := range links {
@@ -546,7 +546,7 @@ func TestReplaceSymlink(t *testing.T) {
 	}
 	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次替换？")
-	if got := mustRead(t, outside); got != "x bar\r\ny bar\r\n" {
+	if got := testutil.ReadFile(t, outside); got != "x bar\r\ny bar\r\n" {
 		t.Errorf("撤销跟着链接写到外面了：%q", got)
 	}
 }
@@ -597,10 +597,10 @@ func TestReplaceAllInBackground(t *testing.T) {
 	if a.Ws.saying.Text != fmt.Sprintf("替换了 %d 处，%d 个文件", 2*n, n+1) {
 		t.Errorf("提示 %q", a.Ws.saying.Text)
 	}
-	if got := mustRead(t, filepath.Join(repo.Root, "f00.txt")); got != "barbar one\nfoo two\n" {
+	if got := testutil.ReadFile(t, filepath.Join(repo.Root, "f00.txt")); got != "barbar one\nfoo two\n" {
 		t.Errorf("f00.txt：%q", got)
 	}
-	if got := mustRead(t, filepath.Join(repo.Root, fmt.Sprintf("f%02d.txt", n-1))); got != "barbar one\nbarbar two\n" {
+	if got := testutil.ReadFile(t, filepath.Join(repo.Root, fmt.Sprintf("f%02d.txt", n-1))); got != "barbar one\nbarbar two\n" {
 		t.Errorf("最后一个文件：%q", got)
 	}
 	if len(s.Res.Matches) != 1 || len(s.Rows) != 0 { // 只剩排除了的那一处（在结果里、不显示）
@@ -611,7 +611,7 @@ func TestReplaceAllInBackground(t *testing.T) {
 	}
 	a.Search().UndoReplace()
 	confirm(t, a, wait, "撤销上次替换？")
-	if got := mustRead(t, filepath.Join(repo.Root, "f01.txt")); got != "foo one\nfoo two\n" {
+	if got := testutil.ReadFile(t, filepath.Join(repo.Root, "f01.txt")); got != "foo one\nfoo two\n" {
 		t.Errorf("撤销后 f01.txt：%q", got)
 	}
 }

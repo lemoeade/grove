@@ -179,10 +179,7 @@ func TestCompareCommits(t *testing.T) {
 	repo.Write("c.txt", "c\n")
 	repo.Git("rm", "-q", "b.txt")
 	repo.CommitAt("C", t0.Add(time.Hour)) // 和 B 同一时间
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	a.Hist().SetHistAll(true)
 	a.Hist().LoadHistory(r, true)
 	h := HistOf(r)
@@ -447,10 +444,7 @@ func TestGlobCharsInPaths(t *testing.T) {
 	repo.Write("i.txt", "2\n")
 	repo.Write("a[b].txt", "new\n")
 	repo.Write("ab.txt", "new\n")
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	porcelain := func() string { return repo.Git("--literal-pathspecs", "status", "--porcelain") }
 	row := func(p string) ChangeRow {
 		ch, ok := r.Status.ChangeAt(p)
@@ -488,7 +482,7 @@ func TestGlobCharsInPaths(t *testing.T) {
 			t.Errorf("%s 后\n%s\n该是\n%s", c.what, got, c.want)
 		}
 	}
-	if got := mustRead(t, repo.Root+"/i.txt"); got != "2\n" {
+	if got := testutil.ReadFile(t, repo.Root+"/i.txt"); got != "2\n" {
 		t.Errorf("i.txt 该还是手上的：%q", got)
 	}
 	if got := outputsFor(a, "glob"); len(got) == 0 || got[0] != "$ git add -A -- [id].txt" {
@@ -519,7 +513,7 @@ func TestDiscardChosen(t *testing.T) {
 	if alpha.Status.Count != 0 || beta.Status.Count != 1 || beta.Status.Staged != 1 {
 		t.Fatalf("丢弃后 alpha %+v beta %+v", alpha.Status, beta.Status)
 	}
-	if got := mustRead(t, roots[0].Root+"/alpha.txt"); got != "一\n二\n三\n" {
+	if got := testutil.ReadFile(t, roots[0].Root+"/alpha.txt"); got != "一\n二\n三\n" {
 		t.Errorf("alpha.txt 没恢复: %q", got)
 	}
 	if got := outputsFor(a, "alpha"); !slices.Equal(got, []string{"$ git restore -- alpha.txt", "$ git clean -fdq -- notes.md"}) {
@@ -558,7 +552,7 @@ func TestDiscardNestedRepo(t *testing.T) {
 	a.Git().DiscardRows(rows)
 	kept("一起删", "lone/、pkg/dep/")
 	for _, f := range []string{"lone/f.txt", "pkg/dep/f.txt"} {
-		mustRead(t, filepath.Join(repo.Root, f))
+		testutil.ReadFile(t, filepath.Join(repo.Root, f))
 	}
 	if _, err := os.Stat(filepath.Join(repo.Root, "pkg/x.txt")); !os.IsNotExist(err) {
 		t.Errorf("pkg/x.txt 还在：%v", err)
@@ -614,10 +608,7 @@ func TestRefHistoryTag(t *testing.T) {
 	repo.Commit("c2")
 	c2 := repo.Git("rev-parse", "HEAD")
 	repo.Write("a.txt", "3\n")
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	if len(r.Tags) != 1 || r.Tags[0].Name != "v1" {
 		t.Fatalf("标签 %+v", r.Tags)
 	}
@@ -760,7 +751,7 @@ func TestDiscardIntentToAdd(t *testing.T) {
 		t.Fatalf("只剩新文件：confirm=%v toast=%q", a.Win().Confirming() != nil, a.Ws.saying.Text)
 	}
 	for _, p := range []string{"[n]1.txt", "n1.txt", "n2.txt"} {
-		if got := mustRead(t, filepath.Join(m.Root, p)); got != "新写的\n" {
+		if got := testutil.ReadFile(t, filepath.Join(m.Root, p)); got != "新写的\n" {
 			t.Errorf("%s 的内容 %q", p, got)
 		}
 	}
@@ -818,7 +809,7 @@ func TestDiscardUnstagedRename(t *testing.T) {
 		way.do()
 		confirm(t, a, wait, way.title)
 		wait("丢弃", idle(r))
-		if got := m.Git("--literal-pathspecs", "status", "--porcelain"); got != "" || mustRead(t, filepath.Join(m.Root, "[o]ld.txt")) != body {
+		if got := m.Git("--literal-pathspecs", "status", "--porcelain"); got != "" || testutil.ReadFile(t, filepath.Join(m.Root, "[o]ld.txt")) != body {
 			t.Fatalf("%s：丢弃后\n%s", way.name, got)
 		}
 	}
@@ -847,14 +838,11 @@ func TestDiscardAllOnlyAsked(t *testing.T) {
 	repo.Write("later.txt", "1\n")
 	repo.Git("add", "asked.txt", "later.txt")
 	repo.Write("asked.txt", "2\n")
-	a, wait := newTestApp(t, testutil.Workspace(t, repo.Root))
-	r := a.Ws.Repos[0]
-	a.Repos().RefreshRepo(r, WhyManual)
-	wait("读状态", idle(r))
+	a, r, wait := dailyApp(t, repo)
 	if r.Status.Conflicts == 0 || r.Status.Unstaged != 1 {
 		t.Fatalf("状态 %+v", r.Status)
 	}
-	marked := mustRead(t, repo.Root+"/x.txt")
+	marked := testutil.ReadFile(t, repo.Root+"/x.txt")
 	a.Ops().DiscardAll(r)
 	repo.Write("later.txt", "问着的时候改的\n")
 	a.Win().Accept()
@@ -862,13 +850,13 @@ func TestDiscardAllOnlyAsked(t *testing.T) {
 	if a.Win().Alerting() != nil {
 		t.Fatalf("有冲突时丢弃失败：%s", a.Win().AlertShown().Msg)
 	}
-	if got := mustRead(t, repo.Root+"/asked.txt"); got != "1\n" {
+	if got := testutil.ReadFile(t, repo.Root+"/asked.txt"); got != "1\n" {
 		t.Errorf("asked.txt 没恢复: %q", got)
 	}
-	if got := mustRead(t, repo.Root+"/later.txt"); got != "问着的时候改的\n" {
+	if got := testutil.ReadFile(t, repo.Root+"/later.txt"); got != "问着的时候改的\n" {
 		t.Errorf("没问到的 later.txt 丢了: %q", got)
 	}
-	if got := mustRead(t, repo.Root+"/x.txt"); got != marked || r.Status.Conflicts == 0 {
+	if got := testutil.ReadFile(t, repo.Root+"/x.txt"); got != marked || r.Status.Conflicts == 0 {
 		t.Errorf("冲突的文件动了: %q", got)
 	}
 }

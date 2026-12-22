@@ -29,10 +29,7 @@ import (
 //	lsp-sig-compl-{zh,en}-{light,dark}    签名帮助和补全列表一起开着（列表在光标下面，卡片在上面）
 //	lsp-sig-compl-above-{zh,en}           编辑器矮：列表翻到光标上面，卡片放到光标下面（文档放不下不画）
 func TestScreenshotLSPEditor(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	t.Cleanup(func() { i18n.Set("") })
 	for _, lang := range []string{"zh", "en"} {
 		t.Run(lang, func(t *testing.T) {
@@ -165,10 +162,7 @@ func indexShotExt(t *testing.T, srv *lsptest.Server) {
 //	lsp-refs-{zh,en}                      查找引用：服务器给的（"N 处引用 · gopls"）
 //	lsp-symbols-{zh,en}                   ⌘T：服务器给的符号（种类、所在的包）
 func TestScreenshotLSPPanels(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	t.Cleanup(func() { i18n.Set("") })
 	for _, lang := range []string{"zh", "en"} {
 		t.Run(lang, func(t *testing.T) {

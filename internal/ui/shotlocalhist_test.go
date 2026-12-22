@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -24,10 +23,7 @@ import (
 //	key-recorder          录键卡片：按了 ⌘K，写着被谁占了
 //	gitbar-untracked-dir  左栏 Git：未跟踪的 drafts/ 展开、两个子行（选中一个，开着它的 Diff），旁边一个未跟踪文件
 func TestScreenshotLocalHistory(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	now := time.Now()
 	shop := testutil.NewRepo(t, "shop")
 	shop.Write("src/main.go", "package main\n\nimport \"fmt\"\n\n// main 打个招呼。\nfunc main() {\n\tfmt.Println(\"shop\")\n}\n")

@@ -2,7 +2,6 @@ package ui
 
 import (
 	"image"
-	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -22,10 +21,7 @@ import (
 //	lsp-settings-{zh,en}-{light,dark}   设置的"语言服务器"页，展开着两行：gopls 在跑（内存是假的），TypeScript 开着但找不到命令
 //	lsp-status-{zh,en}-<状态>           状态栏右半边：ready / starting / failed / missing
 func TestScreenshotLSP(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	t.Cleanup(func() { i18n.Set("") })
 	keepMem := app.System.LSPSampleMem
 	app.System.LSPSampleMem = func(pgids []int) map[int]langclient.LSPMem {

@@ -14,6 +14,7 @@ import (
 
 // 字符串夹具：主、分支、分离、bare、带原因的 locked、prunable、带空格的路径。
 func TestWorktreesParse(t *testing.T) {
+	t.Parallel()
 	text := `worktree /code/atlas
 HEAD 1111111111111111111111111111111111111111
 branch refs/heads/main
@@ -68,6 +69,7 @@ func wtRepo(t *testing.T) (*testutil.Repo, string) {
 // 真的 git worktree add 三个（分支、--detach、锁定带原因），再删掉一个的目录 → 它可清理。路径经过符号链接
 // （临时目录 /var → /private/var）也认得出是同一个。
 func TestWorktreesLive(t *testing.T) {
+	t.Parallel()
 	r, dir := wtRepo(t)
 	feat, det, locked, gone := filepath.Join(dir, "main-feat"), filepath.Join(dir, "main detached"), filepath.Join(dir, "main-locked"), filepath.Join(dir, "main-gone")
 	r.Git("worktree", "add", "-q", "-b", "feat", feat)
@@ -132,6 +134,7 @@ func TestWorktreesLive(t *testing.T) {
 
 // %(worktreepath)：检出在别的工作树里的分支知道在哪，CheckedOutElsewhere 只对它们为真。
 func TestBranchesWorktreePath(t *testing.T) {
+	t.Parallel()
 	r, dir := wtRepo(t)
 	feat := filepath.Join(dir, "main-feat")
 	r.Git("worktree", "add", "-q", "-b", "feat", feat)
@@ -157,6 +160,7 @@ func TestBranchesWorktreePath(t *testing.T) {
 
 // 工作树里的改动数和 git status --porcelain 的行数一样（改名算一条，未跟踪的目录算一条）。
 func TestWorktreeDirty(t *testing.T) {
+	t.Parallel()
 	r, dir := wtRepo(t)
 	wt := filepath.Join(dir, "main-feat")
 	r.Git("worktree", "add", "-q", "-b", "feat", wt)
@@ -186,6 +190,7 @@ func TestWorktreeDirty(t *testing.T) {
 
 // SamePath / Under 解开符号链接比；Under 不含自己、不含旁边同前缀的目录。
 func TestSamePathUnder(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	real := filepath.Join(dir, "real")
 	os.MkdirAll(filepath.Join(real, ".claude", "worktrees", "x"), 0o755)
@@ -213,6 +218,7 @@ func TestSamePathUnder(t *testing.T) {
 // 还没有提交的工作树（worktree add --orphan）git 报的 HEAD 是全 0（SHA-256 的仓库 64 个）：当作没有 HEAD，问提交时间、
 // 领先 / 落后、改了哪些文件都不出错。
 func TestWorktreeOrphan(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, format := range []string{"sha1", "sha256"} {
 		r := testutil.NewRepo(t, "orphan-"+format)
@@ -250,6 +256,7 @@ func TestWorktreeOrphan(t *testing.T) {
 
 // 没暂存的改名（mv + add -N）只算一条。
 func TestWorktreeRename(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	r := testutil.NewRepo(t, "wtfix")
 	r.Write("old.txt", "1\n2\n3\n4\n5\n6\n7\n8\n")
@@ -266,6 +273,7 @@ func TestWorktreeRename(t *testing.T) {
 
 // Under 在 macOS 上不分大小写，给出的路径还是原来的大小写；路径不存在也一样。
 func TestUnderFoldsCase(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "darwin" {
 		t.Skip("只有 macOS 这样")
 	}

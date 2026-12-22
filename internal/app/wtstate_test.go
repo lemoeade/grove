@@ -120,7 +120,7 @@ func TestWtExpandAndMerge(t *testing.T) {
 	m.Write("main.txt", "主分支后来的\n") // 主分支在分出去之后又多了一个提交
 	m.Commit("主分支的提交")
 
-	a, wait := newTestApp(t, wsFile(t, "展开", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "展开", m.Root))
 	showGroups(a)
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
@@ -215,7 +215,7 @@ func TestWtAgentOncePerFrame(t *testing.T) {
 		m.In(dir).Write(b+".txt", b+"\n")
 		m.In(dir).Commit(b)
 	}
-	a, wait := newTestApp(t, wsFile(t, "一帧", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "一帧", m.Root))
 	showGroups(a)
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)
@@ -272,7 +272,7 @@ func TestWtExpandFollowsHead(t *testing.T) {
 	feat.Write("one.txt", "1\n")
 	feat.Commit("一")
 
-	a, wait := newTestApp(t, wsFile(t, "跟着 HEAD", m.Root))
+	a, wait := newTestApp(t, testutil.NamedWorkspace(t, "跟着 HEAD", m.Root))
 	showGroups(a)
 	r := a.Ws.Repos[0]
 	a.Repos().RefreshRepo(r, WhyOpen)

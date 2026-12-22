@@ -18,6 +18,7 @@ import (
 // 丢弃一块（-R）后工作区就是"工作区去掉这一块"，取消暂存一块（--cached -R）同理；
 // 包括文件头尾、没有末尾换行、CRLF、带空格和中文的文件名。
 func TestHunkPatchApplies(t *testing.T) {
+	t.Parallel()
 	ten := func(edit func([]string) []string) string {
 		var l []string
 		for i := 1; i <= 10; i++ {
@@ -84,6 +85,7 @@ func TestHunkPatchApplies(t *testing.T) {
 // 两块改动只暂存第二块：索引里只有第二块，第一块还留在未暂存里；工作区在读 diff 之后又被改过、
 // 上下文对不上时，丢弃会失败而不是乱改。
 func TestHunkPatchOneOfTwo(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "hunk")
 	var l []string
 	for i := 0; i < 20; i++ {
@@ -126,6 +128,7 @@ func TestHunkPatchOneOfTwo(t *testing.T) {
 }
 
 func TestHunkPatchFormat(t *testing.T) {
+	t.Parallel()
 	if p := Patch("a", []byte("x\n"), []byte("x\n")); p != "" {
 		t.Errorf("一样时应为空: %q", p)
 	}
@@ -138,6 +141,7 @@ func TestHunkPatchFormat(t *testing.T) {
 
 // 几处改动的补丁先 git apply --check --cached、再真的打到索引上，结果就是要的那份：隔得远的两处是两块、近的并成一块。
 func TestPatchHunks(t *testing.T) {
+	t.Parallel()
 	twenty := ""
 	for i := 1; i <= 20; i++ {
 		twenty += "行" + string(rune('a'+i-1)) + "\n"
@@ -178,6 +182,7 @@ func TestPatchHunks(t *testing.T) {
 // ReplaceLines 按 Diff 视图的行号算（\r\n、单独的 \r、\n 都是换行，以换行结尾的文件最后还有一个空行）：只换掉、只插入、只删掉、
 // 换到没有换行的末尾；原来的最后一行后面接上别的行时补的是那一行前面的换行，换到末尾的那一行不留换行。
 func TestReplaceLines(t *testing.T) {
+	t.Parallel()
 	one := func(start, end, from, to int) []LineEdit { return []LineEdit{{start, end, from, to}} }
 	for _, tc := range []struct {
 		text, with string
@@ -222,6 +227,7 @@ func TestReplaceLines(t *testing.T) {
 
 // UTF-16 的按解码后的行换，编回原来的样子；一边是 UTF-16 一边不是、解不完整的换不了。
 func TestReplaceLinesUTF16(t *testing.T) {
+	t.Parallel()
 	for _, enc := range []textenc.Encoding{textenc.UTF16LE, textenc.UTF16BE, textenc.UTF16LENoBOM, textenc.UTF16BENoBOM} {
 		raw := func(s string) []byte { return textenc.EncodeUTF16(s, enc) }
 		old, nw := raw("a 上\r\nb 不\r\nc\r\n"), raw("a 上\r\nB 不上\r\nC\r\n")
@@ -245,6 +251,7 @@ func TestReplaceLinesUTF16(t *testing.T) {
 
 // Patch 的补丁 git 打得上、打完就是 to：头尾有没有换行、重复的行、空行、CRLF。
 func TestHunkPatchLineEnds(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "hunkapply")
 	for _, tc := range [][2]string{
 		{"one\n", ""},
@@ -276,6 +283,7 @@ func TestHunkPatchLineEnds(t *testing.T) {
 
 // 路径里有 " b/"、以空格结尾、有引号和制表符的，补丁头加引号转义，git apply 打得上。
 func TestPatchSpecialPath(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"foo b/bar.txt", "trail ", "we\"ird\\\t.txt"} {
 		t.Run(path, func(t *testing.T) {
 			r := testutil.NewRepo(t, "path")
@@ -300,6 +308,7 @@ func TestPatchSpecialPath(t *testing.T) {
 
 // 随机的两份文字（行会重复，有 \r、\r\n，末尾有没有换行）：补丁 git 打得上，打完就是要的那份。
 func TestPatchRandom(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "random")
 	rng := rand.New(rand.NewSource(5))
 	doc := func() string {

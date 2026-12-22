@@ -330,10 +330,7 @@ func mixedPalette(t *testing.T) (a *app.App, tt *uitest.Tester, wait func(string
 //	mix-hold   敲 stash：会改东西的命令排第一，不预选
 //	mix-repo   敲 api：正好是仓库的名字
 func TestScreenshotPaletteMix(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	a, tt, _, _, _ := mixedPalette(t)
 	tt.SetScale(2)
 	tt.SetTitleBar(shotBar)

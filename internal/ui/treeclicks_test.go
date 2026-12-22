@@ -382,14 +382,16 @@ func TestTreeContextMenus(t *testing.T) {
 	}
 	k.click(0, "docs")
 	tt.Key(wui.Cmd, wui.KeyV)
-	wait("粘贴到 docs", func() bool { return uitest.Idle(rp)() && exists(filepath.Join(uitest.RepoRoot(rp), "docs/b.txt")) })
+	wait("粘贴到 docs", func() bool {
+		return uitest.Idle(rp)() && testutil.Exists(filepath.Join(uitest.RepoRoot(rp), "docs/b.txt"))
+	})
 	tt.Command("paste")
 	wait("再粘贴一份", func() bool {
-		return uitest.Idle(rp)() && exists(filepath.Join(uitest.RepoRoot(rp), "docs/b 副本.txt"))
+		return uitest.Idle(rp)() && testutil.Exists(filepath.Join(uitest.RepoRoot(rp), "docs/b 副本.txt"))
 	})
 	// 跨仓库：仓库行菜单的粘贴放到仓库根
 	k.menu("other（仓库）", "粘贴")
-	wait("粘贴到 other", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(uitest.RepoRoot(ro), "b.txt")) })
+	wait("粘贴到 other", func() bool { return uitest.Idle(ro)() && testutil.Exists(filepath.Join(uitest.RepoRoot(ro), "b.txt")) })
 
 	// 菜单栏"编辑"：拷贝、全选（窗口里 ⌘C ⌘A 走这条）
 	k.click(0, "a.txt")
@@ -413,7 +415,9 @@ func TestTreeContextMenus(t *testing.T) {
 	if !a.Tree().TreeHasFocus() || !a.RunKey(wui.Cmd, wui.KeyD) {
 		t.Fatalf("键盘在树上 %v，⌘D 没分派", a.Tree().TreeHasFocus())
 	}
-	wait("o 副本.txt", func() bool { return uitest.Idle(ro)() && exists(filepath.Join(uitest.RepoRoot(ro), "o 副本.txt")) })
+	wait("o 副本.txt", func() bool {
+		return uitest.Idle(ro)() && testutil.Exists(filepath.Join(uitest.RepoRoot(ro), "o 副本.txt"))
+	})
 
 	// 仓库菜单：收起其他仓库；展开有改动的目录
 	k.menu("proj（仓库）", "更多", "收起其他仓库")
@@ -460,10 +464,10 @@ func TestTreeContextMenus(t *testing.T) {
 		k.click(0, "a.txt")
 		a.Tree().MoveTree(app.TreeDrag{Repo: rp, Paths: []string{"a.txt"}}, rp, "docs")
 		wait("移到 docs", func() bool {
-			return uitest.Idle(rp)() && exists(filepath.Join(uitest.RepoRoot(rp), "docs/a.txt")) && a.Tree().TreeHasFocus()
+			return uitest.Idle(rp)() && testutil.Exists(filepath.Join(uitest.RepoRoot(rp), "docs/a.txt")) && a.Tree().TreeHasFocus()
 		})
 		undo()
-		if done := "已撤销：移动 a.txt → docs"; !exists(filepath.Join(uitest.RepoRoot(rp), "a.txt")) || uitest.Toast(a) != done && !tt.HasText(done) {
+		if done := "已撤销：移动 a.txt → docs"; !testutil.Exists(filepath.Join(uitest.RepoRoot(rp), "a.txt")) || uitest.Toast(a) != done && !tt.HasText(done) {
 			t.Fatalf("没撤销：toast %q", uitest.Toast(a))
 		}
 		wait("树里回来", func() bool { return uitest.Idle(rp)() && tt.HasText("a.txt") })

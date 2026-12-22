@@ -5,6 +5,7 @@ import "testing"
 // 远程地址推网页：https / ssh / scp 三种写法、带用户名密码和端口的、GitLab 子组、
 // 五种风格各自怎么认；本地路径、file:// 和只有一段路径的为空。
 func TestWebOf(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		remote string
 		kind   WebKind
@@ -76,6 +77,7 @@ func TestWebOf(t *testing.T) {
 
 // ParseWeb 的边界：含 :// 但非法 URL 不跌落 scp、空主机、多 @、scp ?/# 与空白、IPv6 [::1]:8443。
 func TestParseWebEdgeCases(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		remote string
 		kind   WebKind

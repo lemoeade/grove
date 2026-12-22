@@ -29,6 +29,7 @@ func idleReaders(root string) []*blobReader {
 // TestCatfilePoolBasic 验证常驻 cat-file --batch 池的基础读写、空文件、带空格路径、缺失与非法参数、
 // worker 复用、以及 ClosePool 清理后仍可正常再建。
 func TestCatfilePoolBasic(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "catfile-basic")
 	t.Cleanup(func() { ClosePool(r.Root) })
 
@@ -91,6 +92,7 @@ func TestCatfilePoolBasic(t *testing.T) {
 // TestCatfileNoIdleDuringWrite：写命令跑着的时候（BeginBlobWrite 到 end）读 blob 照常，但用完的进程不留着
 // （常驻进程开着包文件，Windows 上 gc 删不掉旧包）；之前留着的空闲进程在写命令开始时就关掉；end 之后又照常复用。
 func TestCatfileNoIdleDuringWrite(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "catfile-write")
 	t.Cleanup(func() { ClosePool(r.Root) })
 	r.Write("a.txt", "a\n")
@@ -130,6 +132,7 @@ func TestCatfileNoIdleDuringWrite(t *testing.T) {
 // TestCatfileWriteCoversWorktrees：主仓库跑写命令时（gc / repack 会删共用的包文件），它链接的工作树的空闲进程也关掉、
 // 用完也不留；写完各自照常复用。
 func TestCatfileWriteCoversWorktrees(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "catfile-write-wt")
 	t.Cleanup(func() { ClosePool(r.Root) })
 	r.Write("a.txt", "a\n")
@@ -166,6 +169,7 @@ func TestCatfileWriteCoversWorktrees(t *testing.T) {
 
 // TestCatfileIndexStalenessAndRacyWindow 验证索引变更（含同秒等长 racy-git 窗口）不会读到旧索引缓存。
 func TestCatfileIndexStalenessAndRacyWindow(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "catfile-index")
 	t.Cleanup(func() { ClosePool(r.Root) })
 
@@ -227,6 +231,7 @@ func TestCatfileIndexStalenessAndRacyWindow(t *testing.T) {
 
 // TestCatfileNonBlobAndTooLarge 验证非 blob 对象（tree / submodule）与超大 blob 的协议排空和错误语义。
 func TestCatfileNonBlobAndTooLarge(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "catfile-edge")
 	t.Cleanup(func() { ClosePool(r.Root) })
 
@@ -265,6 +270,7 @@ func TestCatfileNonBlobAndTooLarge(t *testing.T) {
 
 // TestCatfileCancelAndWorktree 验证取消 ctx 返回 ErrCanceled，且链接工作树读的是各自索引。
 func TestCatfileCancelAndWorktree(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "catfile-wt")
 	t.Cleanup(func() { ClosePool(r.Root) })
 
@@ -302,6 +308,7 @@ func TestCatfileCancelAndWorktree(t *testing.T) {
 
 // 借出去的时候仓库写过了，或者一下子借了好几个：还回来的不多留；进程被杀掉了，下一次照样读得出来。
 func TestCatfileReturns(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "catfile-return")
 	t.Cleanup(func() { ClosePool(r.Root) })
 	r.Write("a.txt", "a\n")
@@ -339,6 +346,7 @@ func TestCatfileReturns(t *testing.T) {
 // TestCatfileGitRefusesError：git 一起来就退出时（这里是 .git/config 坏了；dubious ownership 同理），报的是 git 自己的
 // 原因（退回单次 cat-file 拿到的 stderr），不是常驻进程断掉后的 EOF / 管道错。
 func TestCatfileGitRefusesError(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "catfile-refuse")
 	t.Cleanup(func() { ClosePool(r.Root) })
 	r.Write("a.txt", "a\n")
@@ -392,6 +400,7 @@ func TestCatfileOtherOwner(t *testing.T) {
 }
 
 func TestOwnedByUser(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() <= 0 {
 		t.Skip("root（或者 Windows）：/ 也是自己的，或者不比")
 	}
@@ -407,6 +416,7 @@ func TestOwnedByUser(t *testing.T) {
 
 // 名字像 "1:1 纪要.md" 的文件（访达里写的 1/1）：":1:1 纪要.md" 会当成冲突的第 1 份，暂存区里的那份得写成 ":0:…"。
 func TestIndexBlobStageLikeName(t *testing.T) {
+	t.Parallel()
 	r := testutil.NewRepo(t, "stage")
 	const name = "1:1 纪要.md"
 	r.Write(name, "1\n")

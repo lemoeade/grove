@@ -29,10 +29,7 @@ import (
 //	toggles   搜索栏的 Aa / ab / .*、右栏历史头上的全部分支 / 图
 //	banner    lossy.txt 的编码横幅：动作是链接
 func TestScreenshotDialogs(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	repo := testutil.NewRepo(t, "demo")
 	var lines []string
 	for i := 1; i <= 60; i++ {

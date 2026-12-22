@@ -1,12 +1,14 @@
 package app
 
 import (
-	"github.com/lemoeade/grove/internal/repo"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lemoeade/grove/internal/repo"
+	"github.com/lemoeade/grove/internal/testutil"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -344,11 +346,11 @@ func TestKeybindingsEditedElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
-	if got := mustRead(t, p); !strings.Contains(got, theirs) || !strings.Contains(got, "git.push") || pal.Key != ui.KeyF6 || push.Key != ui.KeyF5 {
+	if got := testutil.ReadFile(t, p); !strings.Contains(got, theirs) || !strings.Contains(got, "git.push") || pal.Key != ui.KeyF6 || push.Key != ui.KeyF5 {
 		t.Errorf("别处加的盖掉了（palette %v，push %v）：\n%s", pal.Key, push.Key, got)
 	}
 	a.Prefs().ResetKeybinding(push)
-	if got := mustRead(t, p); got != "[\n  "+theirs+"\n]\n" {
+	if got := testutil.ReadFile(t, p); got != "[\n  "+theirs+"\n]\n" {
 		t.Errorf("重置一条以后：\n%s", got)
 	}
 	const broken = "[\n  " + theirs + "\n"
@@ -356,7 +358,7 @@ func TestKeybindingsEditedElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.Prefs().SetKeybinding(push, ui.Super|ui.Shift, ui.KeyF5)
-	if got := mustRead(t, p); got != broken || a.Win().Alerting() == nil {
+	if got := testutil.ReadFile(t, p); got != broken || a.Win().Alerting() == nil {
 		t.Errorf("别处改坏了的不该写：%q", got)
 	}
 }

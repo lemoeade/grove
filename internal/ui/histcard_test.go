@@ -92,13 +92,11 @@ func TestHistDayHeader(t *testing.T) {
 	repo := testutil.NewRepo(t, "days")
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 1, 0, 0, time.Local)
-	for d, base := range []time.Time{today.AddDate(0, -2, 0), today.AddDate(0, 0, -1), today} {
-		for i := range 12 {
-			msg := fmt.Sprintf("第 %d 天 %d", d, i)
-			repo.Write("a.txt", msg+"\n")
-			repo.CommitAt(msg, base.Add(time.Duration(i)*time.Minute))
-		}
-	}
+	starts := []time.Time{today.AddDate(0, -2, 0), today.AddDate(0, 0, -1), today}
+	repo.CommitsAt("a.txt", 36, func(n int) (string, time.Time) {
+		d, i := n/12, n%12
+		return fmt.Sprintf("第 %d 天 %d", d, i), starts[d].Add(time.Duration(i) * time.Minute)
+	})
 	a, tt, wait, r := histUI(t, repo, 36)
 	tt.SetSize(1100, 500)
 	tt.Frame()

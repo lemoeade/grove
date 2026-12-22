@@ -108,10 +108,7 @@ func TestCloneUI(t *testing.T) {
 //	cloning    侧栏文件页顶上的占位行：转圈、进度字、✕、进度条
 //	error      推送被拒：一句人话，git 原话的最后几行在下面
 func TestScreenshotCredClone(t *testing.T) {
-	dir := os.Getenv("WORKBENCH_SHOT")
-	if dir == "" {
-		t.Skip("设置 WORKBENCH_SHOT=目录 才渲染截图")
-	}
+	dir := shotDir(t)
 	_, ws := testutil.TempRepo(t)
 	a, tt, wait := newUI(t, ws, t.TempDir())
 	tt.SetScale(2)
