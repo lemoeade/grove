@@ -18,9 +18,14 @@ func problemsMenuCommands() []*Command {
 	}
 }
 
-// lintEditorCommands 是编辑器里的“检查当前文件”。
+// lintEditorCommands 是编辑器里的下一个 / 上一个问题和“检查当前文件”。
 func lintEditorCommands() []*Command {
+	step := func(dir int) func(*App) {
+		return func(a *App) { a.Probs().StepProblem(dir); a.Win().RequestFocus(FocusEditor) }
+	}
 	return []*Command{
+		{ID: "editor.nextProblem", Title: "下一个问题", Key: ui.KeyF8, Context: Editor, Run: step(1)},
+		{ID: "editor.prevProblem", Title: "上一个问题", Mods: ui.Shift, Key: ui.KeyF8, Context: Editor, Run: step(-1)},
 		// 检查（problems/problems.go）：不看“保存时检查”开没开；没有命令时照样能按，提示里说
 		{ID: "lint.run", Title: "检查当前文件", Context: Editor,
 			Enabled: func(a *App) bool { return problems.CanLint(a.Ed().CurrentDoc()) }, Run: func(a *App) { a.Probs().Lint(a.Ed().CurrentDoc()) }},

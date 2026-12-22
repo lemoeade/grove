@@ -39,6 +39,7 @@ type EditorState struct {
 	views     map[docs.Key]viewMark  // 被顶掉的预览标签看到哪了（noteView，最多 maxViewMarks 条）
 	viewOrder []docs.Key             // views 的最近记录顺序（旧的在前，超上限时淘汰最旧的）
 	mru       []docs.Key             // 切到过的标签，最近的在前（⌃Tab 按它走，tabswitch.go）
+	pick      *tabPick               // 按住 ⌃ 正在挑的标签（tabswitch.go），nil 为没在挑
 	Peek      Peek                   // 编辑器里就地看的那块改动（peek.go），一次只开一张
 	autoVer   map[*docs.Doc]autoSave // "停手后自动保存"：每个改过的文件最后一次改动（autosave.go）
 	autoAux   autoSaveState          // "停手后自动保存"的计时器与失败记录（autosave.go）

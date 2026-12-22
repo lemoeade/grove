@@ -2714,5 +2714,16 @@
   "已丢弃": "Discarded",
   "显示输出": "Show Output",
   "标记为已解决失败": "Couldn't mark as resolved",
-  "%s 之后又改过了，没有撤销；在编辑器里 ⌘Z": "%s changed again since then, so nothing was undone; use ⌘Z in the editor"
+  "%s 之后又改过了，没有撤销；在编辑器里 ⌘Z": "%s changed again since then, so nothing was undone; use ⌘Z in the editor",
+  "上一个问题": "Previous Problem",
+  "下一个问题": "Next Problem",
+  "光标所在的行": "Current line",
+  "每一行": "Every line",
+  "字号的几倍；Diff 也用它": "A multiple of the font size; diffs use it too",
+  "小地图": "Minimap",
+  "编辑器右边整个文件的缩略图；关着时滚动条上仍标出改动、查找到的和问题": "A thumbnail of the whole file to the right of the editor; with it off, the scroll bar still marks changes, find matches and problems",
+  "行尾显示问题": "Problems at line end",
+  "行高": "Line height",
+  "错误和警告的消息写在那一行后面；指针停上去看全文": "Writes error and warning messages after their line; hover over one for the full text",
+  "最近用过的标签": "Recently used tabs"
 }

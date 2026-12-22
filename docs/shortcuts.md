@@ -95,6 +95,8 @@ While the keyboard is in a terminal, the keys in the Terminal section below belo
 | F2 | Rename Symbol… |
 | ⌘. | Code Actions… |
 | ⌥⇧F | Format Document |
+| F8 | Next Problem |
+| ⇧F8 | Previous Problem |
 | ⌥F7 | Next Conflict |
 | ⌥⇧F7 | Previous Conflict |
 | ⌃⌥↓ | Next Conflict |

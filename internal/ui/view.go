@@ -118,6 +118,7 @@ func root(a *app.App) {
 			center(a, mn)
 		})
 		statusBar(a)
+		tabPicker(a.W.Settings(), a.Ed(), a.Term())
 	})
 	dialogs(a)
 }

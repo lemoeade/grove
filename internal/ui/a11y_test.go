@@ -105,6 +105,13 @@ func TestAccessLabels(t *testing.T) {
 	wait("diff", func() bool { return !uitest.Loading(dd) })
 	accessCheck(t, tt, "Git 栏 + Diff + 贮藏")
 
+	tt.HoldModifiers(wui.Ctrl)
+	tt.Key(wui.Ctrl, wui.KeyTab)
+	tt.Advance(2 * tabPickDelay)
+	accessCheck(t, tt, "按住 ⌃ 挑标签")
+	tt.Key(wui.Ctrl, wui.KeyEscape)
+	tt.HoldModifiers(0)
+
 	slowOp(a, r)
 	a.Ops().FetchAll() // 排在慢命令后面
 	accessCheck(t, tt, "git 队列：队列按钮、全部抓取的进度和停止")

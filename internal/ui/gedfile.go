@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"slices"
 	"time"
 	"unsafe"
@@ -218,6 +219,10 @@ type edState struct {
 	diags                     int
 	note                      string // 行内 blame
 	noteAt                    int
+	problems                  string  // 哪些行的行尾写问题（Settings.ProblemText）
+	caretLine                 int     // 只在光标所在的行写时，是哪一行
+	lineHeight                float32 // Settings.LineHeight
+	minimap                   bool
 }
 
 func (w *edWire) state() edState {
@@ -230,7 +235,11 @@ func (w *edWire) state() edState {
 	st := edState{buf: d.Buf, lang: d.Buf.Language(), font: w.md.EditorFont(), label: d.EditLabel(), indent: w.repos.DocIndent(d), whitespace: set.Whitespace,
 		readOnly: !edWritable(d), wrap: w.md.WrapOf(d), hex: d.Hex, sticky: stickyOn(set, d), def: langclient.CanGoToDefinition(d), search: app.IsSearchDoc(d),
 		mineBelow: w.ops.MineBelow(d),
-		change:    unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset}
+		change:    unsafe.SliceData(hs), changes: len(hs), diag: unsafe.SliceData(ds), diags: len(ds), note: in.Text, noteAt: in.Offset,
+		problems: set.ProblemText, lineHeight: set.LineHeight, minimap: !set.NoMinimap}
+	if st.diags > 0 && st.problems == "" {
+		st.caretLine = d.CaretPos().Line
+	}
 	st.tab, _ = w.md.IndentOf(d) // 制表符画几格跟状态栏里的缩进宽度（“Tab 8”）
 	return st
 }
@@ -249,6 +258,7 @@ func (w *edWire) style() func() ged.Style {
 		ver bufVer
 	}
 	var squiggles memo1[diagKey, []ged.Squiggle]
+	var problems memo1[diagKey, []ged.Note]
 	return func() ged.Style {
 		st, s := state.Get(), base.Get()
 		if st.buf == nil || d.Buf == nil {
@@ -257,6 +267,7 @@ func (w *edWire) style() func() ged.Style {
 		w.sync()
 		w.stale, w.seen = false, bufVer{d.Buf, d.Buf.Version()}
 		s.Buf, s.Label, s.ReadOnly, s.Indent, s.Tab, s.Whitespace, s.Wrap = d.Buf, st.label, st.readOnly, st.indent, st.tab, st.whitespace, st.wrap
+		s.LineHeight, s.Minimap = st.lineHeight, st.minimap
 		if st.hex { // 一行 16 字节对齐着看：偏移就是行号，不要行号列、折叠、小地图和缩进线（折行 WrapOf 已经关了）
 			s.NoGutter, s.Minimap, s.Guides = true, false, false
 		}
@@ -270,11 +281,24 @@ func (w *edWire) style() func() ged.Style {
 			s.GutterClick = nil
 		}
 		if st.diags > 0 {
-			ds := d.Diagnostics()
-			s.Squiggles = squiggles.get(diagKey{unsafe.SliceData(ds), w.seen}, func() []ged.Squiggle { return edSquiggles(d, s.Code) })
+			key := diagKey{unsafe.SliceData(d.Diagnostics()), w.seen}
+			s.Squiggles = squiggles.get(key, func() []ged.Squiggle { return edSquiggles(d, s.Code) })
+			if st.problems != "off" {
+				s.Notes = problems.get(key, func() []ged.Note { return problemNotes(d, s.Code) })
+			}
+			if st.problems == "" {
+				i, ok := noteOn(s.Notes, st.caretLine)
+				s.Notes = s.Notes[i:]
+				if s.Notes = s.Notes[:min(1, len(s.Notes))]; !ok {
+					s.Notes = nil
+				}
+			}
 		}
-		if st.note != "" && st.noteAt <= d.Buf.Len() { // 行内 blame（a.SyncInlineBlame 算好的）
-			s.Notes = []ged.Note{{Line: d.Buf.Pos(st.noteAt).Line, Text: st.note}}
+		if st.note != "" && st.noteAt <= d.Buf.Len() { // 行内 blame（a.SyncInlineBlame 算好的）；这一行写着问题就让给它
+			line := d.Buf.Pos(st.noteAt).Line
+			if i, ok := noteOn(s.Notes, line); !ok {
+				s.Notes = slices.Insert(slices.Clip(s.Notes), i, ged.Note{Line: line, Text: st.note})
+			}
 		}
 		// 冲突块染底色（mergeBar 在上面，⌃⌥1 / 2 / 3 这些键在 keys 里）
 		s.LineFill = conflictFill(t, d.ConflictBlocks(), st.mineBelow)
@@ -330,9 +354,17 @@ func (w *edWire) hover(line, off int) {
 	}
 }
 
-// noteHover 是指针停在行内 blame 上：那次提交的卡片。
+// noteHover 是指针停在行尾的淡字上：问题的全文，或者行内 blame 那次提交的卡片。
 func (w *edWire) noteHover(line int) {
 	d, pop := w.d, langclient.PopupsOf(w.d)
+	if ds := problemsOn(d, line); len(ds) > 0 && w.showsProblem(line) {
+		if pop.Tip == nil || !pop.Tip.Keyboard {
+			w.v.out = false
+			end := d.Buf.Snapshot().LineEnd(line)
+			pop.ShowTip(&docs.Tip{Start: end, End: end, Body: langclient.HoverTip{Diags: ds}})
+		}
+		return
+	}
 	cm := app.LineBlame(d)
 	if cm == nil || cm.Uncommitted() || line != d.CaretPos().Line || pop.Tip != nil && pop.Tip.Keyboard {
 		return
@@ -441,7 +473,8 @@ func edChanges(hs []text.DiffHunk) []ged.Change {
 
 // edSquiggles 是诊断的波浪线，颜色按严重程度。
 func edSquiggles(d *docs.Doc, ct *ged.Theme) []ged.Squiggle {
-	n, ds := d.Buf.Len(), d.Diagnostics()
+	n, ds := d.Buf.Len(), slices.Clone(d.Diagnostics())
+	slices.SortStableFunc(ds, func(x, y text.Diagnostic) int { return cmp.Compare(y.Severity, x.Severity) }) // 轻的先画
 	out := make([]ged.Squiggle, 0, len(ds))
 	for _, g := range ds {
 		a, b := d.Buf.Pos(min(max(g.Start, 0), n)), d.Buf.Pos(min(max(g.End, g.Start, 0), n))
@@ -450,11 +483,53 @@ func edSquiggles(d *docs.Doc, ct *ged.Theme) []ged.Squiggle {
 	return out
 }
 
+// problemNotes 是写在行尾的问题，按行排：一行一条，挑最重的；只有错误和警告。
+func problemNotes(d *docs.Doc, ct *ged.Theme) (out []ged.Note) {
+	sev := text.SeverityHint
+	for _, g := range d.Diagnostics() { // 按位置排好的
+		line := d.Buf.Pos(min(max(g.Start, 0), d.Buf.Len())).Line
+		n := len(out)
+		switch again := n > 0 && out[n-1].Line == line; {
+		case g.Severity > text.SeverityWarning || again && g.Severity >= sev:
+			continue
+		case again:
+			out = out[:n-1]
+		}
+		sev = g.Severity
+		out = append(out, ged.Note{Line: line, Text: "    " + firstLine(g.Message), Color: severityColor(ct, sev).Alpha(0.85)})
+	}
+	return out
+}
+
+// noteOn 是 notes（按行排的）里第 line 行那条的下标；没有时是该插在哪。
+func noteOn(notes []ged.Note, line int) (int, bool) {
+	return slices.BinarySearchFunc(notes, line, func(n ged.Note, line int) int { return cmp.Compare(n.Line, line) })
+}
+
+// problemsOn 是开头在第 line 行的错误和警告。
+func problemsOn(d *docs.Doc, line int) (out []text.Diagnostic) {
+	for _, g := range d.Diagnostics() {
+		if g.Severity <= text.SeverityWarning && d.Buf.Pos(min(max(g.Start, 0), d.Buf.Len())).Line == line {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// showsProblem 是第 line 行的行尾要写问题（设置“行尾显示问题”）。
+func (w *edWire) showsProblem(line int) bool {
+	switch w.win.Settings().ProblemText {
+	case "off":
+		return false
+	case "all":
+		return true
+	}
+	return line == w.d.CaretPos().Line
+}
+
 // gedEditorStyle 是文件编辑器的样子：编辑器的颜色和字（不是 Diff 的小半号）。
 func gedEditorStyle(font wui.Font, t *wui.Theme) ged.Style {
-	s := gedStyleBase(t, fullCodeTheme(t), font)
-	s.Minimap = true // 小地图：VS Code 默认开着
-	return s
+	return gedStyleBase(t, fullCodeTheme(t), font)
 }
 
 // bracketColors 是括号按层轮着用的三种颜色（editorBracketHighlight.foreground1–3，Light+ / Dark+ 的）。

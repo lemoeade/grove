@@ -53,7 +53,8 @@ func TestOutlinePanel(t *testing.T) {
 	uitest.Select(d, end, end)
 	tt.Frame()
 	tt.Frame()
-	if path(st.sel.Peek()) != "2 标题 › 第二节" || tt.HasText("小节") {
+	if _, shown := tt.Visible("小节"); path(st.sel.Peek()) != "2 标题 › 第二节" || shown { // 按读屏念的名字找：标题栏的面包屑里也写着它
+
 		t.Fatalf("收起后光标在小节里，选中 %q", path(st.sel.Peek()))
 	}
 

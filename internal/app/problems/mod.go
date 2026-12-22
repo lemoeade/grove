@@ -27,6 +27,7 @@ type Host interface {
 // Editors 是编辑器那边：开着的标签、开到某一行。
 type Editors interface {
 	AllDocs() []*docs.Doc
+	CurrentDoc() *docs.Doc // 没有标签时是 nil
 	OpenAt(r *repo.Repo, rel string, j docs.Jump, pin bool) *docs.Doc
 	OpenPath(abs string) *docs.Doc
 	JumpIn(d *docs.Doc, j docs.Jump, same bool)

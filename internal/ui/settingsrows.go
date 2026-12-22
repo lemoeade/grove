@@ -30,6 +30,7 @@ var (
 	indentNames     = map[string]string{"": "跟文件里用的", "tab": "Tab", "2": "2 个空格", "4": "4 个空格", "8": "8 个空格"}
 	wrapNames       = map[string]string{"": "Markdown 和纯文本", "all": "所有文件", "off": "关"}
 	whitespaceNames = map[string]string{"": "只在选中的文字里", "all": "全部", "trailing": "只在行尾", "none": "不显示"}
+	problemNames    = map[string]string{"": "光标所在的行", "all": "每一行", "off": "关"}
 	autoSaveNames   = map[string]string{"": "关", "blur": "窗口切走时", "delay": "停手 1 秒后"}
 	termThemeNames  = map[string]string{"": "跟随外观", "light": "浅色", "dark": "深色"}
 	termDockNames   = map[string]string{"": "底栏", "right": "右边"}
@@ -70,10 +71,13 @@ func editorRows(t settingsTable, host *app.Host, hist app.HistMod) []settingRow 
 	return []settingRow{
 		t.pick(pageEditor, "editorFont", "", monoFonts, func(f string) string { return cmp.Or(f, i18n.Tf("默认（%s）", fonts.Mono())) }).as("字体"),
 		t.number(pageEditor, "editorSize", "").as("字号"),
+		t.number(pageEditor, "lineHeight", "字号的几倍；Diff 也用它"),
 		t.choice(pageEditor, "indent", "文件里还看不出来时按语言的习惯", indentNames),
 		t.choice(pageEditor, "wrap", "长行折到窗口宽度；快捷键只切换当前文件", wrapNames).now(func() string {
 			return app.Tip(i18n.T("长行折到窗口宽度；快捷键只切换当前文件"), "view.softWrap")
 		}),
+		t.toggle(pageEditor, "noMinimap", "编辑器右边整个文件的缩略图；关着时滚动条上仍标出改动、查找到的和问题"),
+		t.choice(pageEditor, "problemText", "错误和警告的消息写在那一行后面；指针停上去看全文", problemNames),
 		t.toggle(pageEditor, "noStickyScroll", "滚动时把当前函数 / 类 / 标题吸在编辑器顶上"),
 		t.toggle(pageEditor, "noWordComplete", "代码文件里敲字就列出这个文件、开着的文件和符号索引里的词；⌃Space 随时手动提示"),
 		t.toggle(pageEditor, "noHoverDefinition", "指针停在代码里的名字上，给出它的声明、注释和在哪个仓库哪一行；看光标处的用命令面板里的“显示悬停提示”"),

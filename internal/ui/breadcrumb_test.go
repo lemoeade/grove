@@ -1,8 +1,11 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +13,7 @@ import (
 
 	"github.com/lemoeade/grove/internal/app"
 	"github.com/lemoeade/grove/internal/testutil"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/uitest"
 )
 
@@ -99,5 +103,65 @@ func TestBreadcrumbZeroWidthIdle(t *testing.T) {
 	tt.Frame()
 	if tt.FramePending() {
 		t.Error("面包屑 0 宽时停着不动还要下一帧，窗口会一直画")
+	}
+}
+
+// 面包屑最后是光标所在的函数：光标走过去跟着变，在 } 那行还算在里面，出了函数就没有；目录、文件那几段不跟着动，
+// 点一下是“跳到符号”。
+func TestBreadcrumbSymbol(t *testing.T) {
+	r0 := testutil.NewRepo(t, "shop")
+	r0.Write("internal/cart/cart.go", "package cart\n\nvar n = 1\n\nfunc A() {\n\tn++\n}\n\nfunc AddEverythingToTheCart() {\n\tn--\n}\n")
+	r0.Commit("初始提交")
+	a, tt, wait := newUI(t, testutil.Workspace(t, r0.Root), "")
+	d := a.Ed().OpenFile(uitest.Repos(a)[0], "internal/cart/cart.go", true)
+	wait("编辑器", func() bool { tt.Frame(); return uitest.Ready(d) && d.UsingEd() })
+	goTo := func(line int) {
+		d.GoTo(text.Pos{Line: line})
+		tt.Frame()
+		tt.Frame()
+	}
+	const file = "位置 shop/internal/cart/cart.go"
+	goTo(5)
+	mustText(t, tt, "位置 A")
+	box, _ := tt.Find(file)
+	goTo(6)
+	mustText(t, tt, "位置 A")
+	goTo(9)
+	mustText(t, tt, "位置 AddEverythingToTheCart")
+	if now, _ := tt.Find(file); now != box {
+		t.Errorf("换了函数，文件那段从 %v 挪到了 %v", box, now)
+	}
+	mustClick(t, tt, "位置 AddEverythingToTheCart")
+	tt.Frame()
+	if !uitest.PaletteOpen(a) {
+		t.Error("点了没开“跳到符号”")
+	}
+	tt.Key(0, wui.KeyEscape)
+	goTo(3)
+	if tt.HasText("位置 AddEverythingToTheCart") {
+		t.Error("出了函数还写着")
+	}
+}
+
+// 符号段拿别的段都不缩时剩下的；剩得太少，目录先全收进"…"给它让，不把目录名截断。没有大纲的文件照旧。
+func TestCrumbFitSymbol(t *testing.T) {
+	var got []string
+	uitest.NewTester(t, func() {
+		dirs := []string{"internal", "cart"}
+		for _, w := range []float32{700, 390, 260, 150} {
+			for _, sym := range []bool{true, false} {
+				l := crumbFit(w, "shop", dirs, "cart.go", sym)
+				got = append(got, fmt.Sprintf("%.0f %v：收起 %d 层，符号 %v", w, sym, l.hi-l.lo, l.sym >= crumbSymMin))
+			}
+		}
+	}, 100, 100)
+	want := []string{
+		"700 true：收起 0 层，符号 true", "700 false：收起 0 层，符号 false",
+		"390 true：收起 0 层，符号 true", "390 false：收起 0 层，符号 false",
+		"260 true：收起 2 层，符号 true", "260 false：收起 0 层，符号 false",
+		"150 true：收起 2 层，符号 false", "150 false：收起 2 层，符号 false",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("得到\n%s", strings.Join(got, "\n"))
 	}
 }

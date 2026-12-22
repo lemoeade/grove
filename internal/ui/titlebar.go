@@ -10,8 +10,11 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/docs"
 	"github.com/lemoeade/grove/internal/files"
 	"github.com/lemoeade/grove/internal/i18n"
+	"github.com/lemoeade/grove/internal/outline"
+	"github.com/lemoeade/grove/internal/text"
 	"github.com/lemoeade/grove/internal/workspace"
 )
 
@@ -96,8 +99,8 @@ func (tb *titleItems) wsButton() {
 	menuButton(b, func(m menu) { tb.menus.wsMenu(m) })
 }
 
-// breadcrumb 是当前标签的位置：仓库 › 目录 › 文件，目录太深时中间收成"…"，位置不够时见 crumbFit。
-// 仓库和目录段点开是那个目录的菜单（在文件树里显示、子目录、文件），文件段点了在文件树里显示它。
+// breadcrumb 是当前标签的位置：仓库 › 目录 › 文件 › 光标所在的函数 / 类 / 标题，目录太深时中间收成"…"，位置不够时见 crumbFit。
+// 仓库和目录段点开是那个目录的菜单（在文件树里显示、子目录、文件），文件段点了在文件树里显示它，符号段点了是“跳到符号”。
 // 每段的文字带标签"位置 仓库/路径"，免得测试按文字找文件树里同名的行时找到这里。仓库外的文件只显示路径。
 func (tb *titleItems) breadcrumb() {
 	// 这一行 Grow(1)，宽度就是左边那组剩下的位置、和内容无关，所以按它收不会来回变。ClipX 兜底：算差了也不画到快速打开上。
@@ -113,7 +116,7 @@ func (tb *titleItems) breadcrumb() {
 			k := key{at: at.Get()}
 			if k.at.repo != nil && k.at.rel != "" {
 				dirs, file := k.at.parts()
-				k.fit = crumbFit(size.Get().Width, k.at.repo.Name, dirs, file)
+				k.fit = crumbFit(size.Get().Width, k.at.repo.Name, dirs, file, k.at.syms != nil)
 			}
 			return k
 		}, func(k key) {
@@ -131,19 +134,23 @@ const crumbDirs = 2
 const (
 	crumbRepoMax, crumbDirMax, crumbFileMax = 220, 160, 260
 	crumbRepoMin, crumbDirMin, crumbFileMin = 60, 40, 80
+	crumbSymMax, crumbSymMin                = 260, 80 // 符号段，连前面的分隔符
 )
 
-// crumbLayout 是面包屑这一帧怎么摆：目录 dirs[lo:hi] 收成一个"…"，仓库段和文件段最宽多少。
+// crumbLayout 是面包屑这一帧怎么摆：目录 dirs[lo:hi] 收成一个"…"，仓库段和文件段最宽多少；sym 是给符号段的宽度，
+// 0 为没有它。
 type crumbLayout struct {
-	lo, hi           int
-	repoMax, fileMax float32
+	lo, hi                int
+	repoMax, fileMax, sym float32
 }
 
 // crumbFit 算面包屑这一帧怎么摆。目录多于 crumbDirs 层时中间的收起来。位置不够时一步步让：
 // 先缩目录段（一行里只有它们 Shrink），按每段缩到 crumbDirMin 算还放不下，就把目录全收进"…"
 // （仓库 › … › 文件）；再不够缩文件段，文件段到 crumbFileMin 了才缩仓库段。
+// 符号段（withSym：这个文件有大纲）拿别的段都不缩时剩下的；剩不到 crumbSymMin，目录也先全收进"…"给它让，还不到就不要它。
+// 只看别的段，不看现在是哪个符号：光标走过一个个函数时前面的不跟着动。
 // avail 是这一行能用的宽度，0 为还不知道（只收中间的目录）。
-func crumbFit(avail float32, repo string, dirs []string, file string) crumbLayout {
+func crumbFit(avail float32, repo string, dirs []string, file string, withSym bool) crumbLayout {
 	l := crumbLayout{repoMax: crumbRepoMax, fileMax: crumbFileMax}
 	if n := len(dirs) - crumbDirs; n > 0 {
 		l.lo, l.hi = 1, n+1
@@ -154,16 +161,29 @@ func crumbFit(avail float32, repo string, dirs []string, file string) crumbLayou
 	w := func(s string) float32 { return wui.ShapeText(s, style.FontSize(noteFont), 0).Width + 8 } // 左右各 4 的内边距
 	sep := w("›") - 8 + 2                                                                          // 分隔符和它两边各 1 的间隔
 	more := sep + w("…")
-	room := avail - 10.5 - sep // 文件段前面的类型图标（12，左右边距 2 和 −3.5）和分隔符
+	room := avail - 14 - sep // 文件段前面的类型图标（彩色的 14，连边距和间隔）和分隔符
 	repoW, fileW := min(w(repo), crumbRepoMax), min(w(file), crumbFileMax)
-	var dirsW float32
+	var dirsW, dirsFull float32 // 都缩到最窄、都不缩
 	if l.hi > l.lo {
-		dirsW = more
+		dirsW, dirsFull = more, more
 	}
 	for i, d := range dirs {
 		if i < l.lo || i >= l.hi {
 			dirsW += sep + min(w(d), crumbDirMin)
+			dirsFull += sep + min(w(d), crumbDirMax)
 		}
+	}
+	if left := room - 2 - repoW - dirsFull - fileW; withSym && left >= crumbSymMin {
+		l.sym = min(left, crumbSymMax)
+		return l
+	}
+	packed := room - 2 - repoW - fileW // 目录全收起来以后剩下的
+	if len(dirs) > 0 {
+		packed -= more
+	}
+	if withSym && packed >= crumbSymMin {
+		l.lo, l.hi, l.sym = 0, len(dirs), min(packed, crumbSymMax)
+		return l
 	}
 	if repoW+dirsW+fileW <= room {
 		return l
@@ -423,6 +443,7 @@ type crumbAt struct {
 	abs, tip string
 	repo     *app.Repo
 	rel, rev string
+	syms     *docs.Doc // 有大纲的文件：后面跟光标所在的符号；没有时是 nil
 }
 
 func (tb *titleItems) crumbOf() crumbAt {
@@ -433,6 +454,9 @@ func (tb *titleItems) crumbOf() crumbAt {
 	at := crumbAt{icon: docKindIcon(d), abs: d.Abs, tip: d.Abs, repo: tb.ed.RepoOf(d), rel: d.Rel, rev: d.Rev()}
 	if at.tip == "" {
 		at.tip = d.Where()
+	}
+	if _, ok := d.Cursor(); ok && !d.Hex && outline.Supported(d.Name()) && d.Buf.Len() <= outline.MaxBytes {
+		at.syms = d
 	}
 	if app.IsLocalCompare(d) { // 本地历史比较：左边是历史里的内容文件，面包屑给工作区里的那个
 		at.tip = app.CompareRight(d)
@@ -495,4 +519,49 @@ func (tb *titleItems) crumbs(at crumbAt, fit crumbLayout) {
 	kind()
 	crumb(file, base+"/"+files.JoinPath(files.DirOf(at.rel), file), true, ready).Style(style.NoShrink(true), style.MaxWidth(fit.fileMax)).
 		Tooltip(i18n.Tf("%s\n点一下在文件树里显示", at.tip)).OnClick(func() { tb.tree.Reveal(r, at.rel) })
+	if at.syms != nil && fit.sym > 0 {
+		wui.Row().Style(style.Width(fit.sym), style.NoShrink(true), style.Gap(1), style.Align(style.Center)).Children(func() { tb.crumbSymbol(at.syms, sep) })
+	}
+}
+
+// crumbSymbol 是面包屑最后光标所在的符号（函数、类、标题），前面是分隔符；光标不在哪个符号里时空着。
+func (tb *titleItems) crumbSymbol(d *docs.Doc, sep func()) {
+	type at struct {
+		name, path string
+		kind       outline.Kind
+	}
+	h := hook()
+	remake(func() at {
+		p, ok := d.Cursor()
+		if !ok {
+			return at{}
+		}
+		tree, wait := d.StickyOutline(h.c.Now())
+		if wait > 0 {
+			h.wakeIn(wait)
+		}
+		if p.Line > 0 && closesBlock(d.Buf, p.Line) { // 符号到配对的 } 那行为止（不含）
+			p.Line--
+		}
+		i := tree.Around(p.Line)
+		if i < 0 {
+			return at{}
+		}
+		s := &tree.Flat[i]
+		return at{s.Name, s.Path, s.Kind}
+	}, func(s at) {
+		if s.name == "" {
+			return
+		}
+		sep()
+		wui.Text(symbolGlyph(s.kind)).Style(style.FontSize(noteFont), style.TextColor(symbolColor(theme(), s.kind, style.Palette.TextMuted)), style.NoShrink(true), style.Margin(0, -2, textNudge, 3))
+		crumb(s.name, i18n.Tf("位置 %s", s.path), true, func() {}).Style(style.MaxWidth(crumbSymMax)).Tooltip(app.Tip(s.path, "editor.symbol")).OnClick(func() { tb.app.Exec("editor.symbol") })
+	})
+}
+
+// closesBlock 是第 line 行以 } 开头（前面只有空白）。
+func closesBlock(b *text.Buffer, line int) bool {
+	s := b.Snapshot()
+	from := s.LineStart(line)
+	return strings.HasPrefix(strings.TrimLeft(s.Slice(from, min(from+256, s.LineEnd(line))), " \t"), "}")
 }

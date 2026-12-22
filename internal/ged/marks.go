@@ -1,6 +1,7 @@
 package ged
 
 import (
+	"slices"
 	"sort"
 	"unicode/utf8"
 
@@ -22,17 +23,24 @@ func (c *cell) paintChange() {
 		ch := cs[k]
 		switch {
 		case ch.Kind == ChangeDeleted && ch.Start == c.line:
-			deletedMark(c.p, x, c.box.Y, c.g.lh, s.Code.Deleted)
+			deletedMark(c.p, x, c.box.Y, c.g.lh, changeColor(s.Code, ch.Kind))
 		case ch.Kind == ChangeDeleted && ch.Start == c.line+1 && c.line+1 == len(c.d.lines[1]):
-			deletedMark(c.p, x, c.box.Y+c.box.H, c.g.lh, s.Code.Deleted)
+			deletedMark(c.p, x, c.box.Y+c.box.H, c.g.lh, changeColor(s.Code, ch.Kind))
 		case ch.Kind != ChangeDeleted && ch.Start <= c.line && c.line < ch.End:
-			col := s.Code.Added
-			if ch.Kind == ChangeModified {
-				col = s.Code.Modified
-			}
-			c.p.Fill(wui.Rect{X: x, Y: c.box.Y, W: changeW, H: c.box.H}, col, 0)
+			c.p.Fill(wui.Rect{X: x, Y: c.box.Y, W: changeW, H: c.box.H}, changeColor(s.Code, ch.Kind), 0)
 		}
 	}
+}
+
+// changeColor 是一种改动的颜色（竖条和概览标尺一样）。
+func changeColor(t *Theme, kind int) style.Color {
+	switch kind {
+	case ChangeAdded:
+		return t.Added
+	case ChangeDeleted:
+		return t.Deleted
+	}
+	return t.Modified
 }
 
 // deletedMark 是删掉的行留下的记号：行与行之间朝右的红三角（VS Code 那样）。
@@ -99,12 +107,42 @@ func squiggle(p *wui.Painter, x0, x1, y float32, c style.Color) {
 	p.StrokePolyline(pts, 1, c)
 }
 
-// paintNotes 画这一行行尾后面的淡字。
+// Notes 是现在行尾上的淡字（Style.Notes）。
+func (d *Diff) Notes() []Note { return d.style.Notes }
+
+// paintNotes 画这一行行尾后面的淡字；正文右边放不下时截短、补“…”，只剩一两个字宽就不画。
 func (c *cell) paintNotes() {
 	for _, n := range c.s.Notes {
-		if n.Line == c.line && n.Text != "" {
-			at := c.l.caretAt(c.l.size(), c.sx, c.box.Y, c.g.lh)
-			c.p.Glyphs(wui.Shape(n.Text, c.s.Font), at.X, c.g.baseline(at.Y), c.s.NoteColor)
+		if n.Line != c.line || n.Text == "" {
+			continue
 		}
+		at := c.l.caretAt(c.l.size(), c.sx, c.box.Y, c.g.lh)
+		gs := fitGlyphs(n.Text, c.s.Font, c.box.X+c.g.w-c.g.right-at.X-c.g.cw)
+		col := n.Color
+		if !col.IsSet() {
+			col = c.s.NoteColor
+		}
+		c.p.Glyphs(gs, at.X, c.g.baseline(at.Y), col)
 	}
 }
+
+// fitGlyphs 是 t 排好的字；比 w 宽时截短、最后是“…”，截得只剩几个字就是空的。
+func fitGlyphs(t string, f wui.Font, w float32) []wui.Glyph {
+	gs := wui.Shape(t, f)
+	if glyphsW(gs) <= w {
+		return gs
+	}
+	dots := wui.Shape("…", f)
+	n := sort.Search(len(gs), func(i int) bool { return gs[i].X+gs[i].Advance > w-glyphsW(dots) })
+	if n < noteLeast {
+		return nil
+	}
+	end := glyphsW(gs[:n])
+	for i := range dots {
+		dots[i].X += end
+	}
+	return append(slices.Clip(gs[:n]), dots...)
+}
+
+// noteLeast 是截短了的行尾淡字至少剩几个字（算上隔开的空格）；更少就不画。
+const noteLeast = 8

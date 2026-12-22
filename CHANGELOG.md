@@ -35,6 +35,14 @@ What changed in each version, newest first.
   - History titles move left where the graph is narrow: the space for it follows the commits on screen, and changes only
     once you stop scrolling.
   - The current line's highlight runs on under the minimap, and an untracked folder on the start page has a folder icon.
+- The editor tells you more without a click:
+  - The problem on the line you're on is written after the line; Settings → Editor → "Problems at line end" also has
+    all lines or none. `F8` / `⇧F8` go to the next / previous problem, across files and repositories.
+  - The scroll bar shows changes, search matches and problems in three lanes, so you can see where the next one is.
+  - The title bar ends with the function, class or heading you're in; click it for Go to Symbol.
+  - Hold `⌃` and press Tab: the tabs you used last are listed, and the one you stop on opens when you let go. A quick
+    `⌃Tab` still goes back to the previous tab.
+  - New settings: line height, and turning the minimap off.
 - `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists
   commands only.
   - Git commands say which repository and branch they act on, and why when they can't run ("Git · web · main · no

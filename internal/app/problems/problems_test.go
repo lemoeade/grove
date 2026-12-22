@@ -38,6 +38,7 @@ func (f *fakeHost) RepoFor(root string) *repo.Repo {
 	return nil
 }
 func (f *fakeHost) AllDocs() []*docs.Doc                                 { return nil }
+func (f *fakeHost) CurrentDoc() *docs.Doc                                { return nil }
 func (f *fakeHost) OpenAt(*repo.Repo, string, docs.Jump, bool) *docs.Doc { return nil }
 func (f *fakeHost) OpenPath(string) *docs.Doc                            { return nil }
 func (f *fakeHost) JumpIn(*docs.Doc, docs.Jump, bool)                    {}

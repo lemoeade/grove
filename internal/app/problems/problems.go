@@ -729,7 +729,10 @@ func (m Mod) ClearProblems() {
 
 // OpenProblem 开到问题 q 那一行（问题面板单击：预览标签；双击、回车 pin 固定）。
 func (m Mod) OpenProblem(q Problem, pin bool) {
-	j := docs.Jump{Line: q.Line - 1, Col: max(q.Col-1, 0)}
+	m.openAt(q, docs.Jump{Line: q.Line - 1, Col: max(q.Col-1, 0)}, pin)
+}
+
+func (m Mod) openAt(q Problem, j docs.Jump, pin bool) {
 	if r := m.h.RepoFor(q.Root); r != nil && q.Root != "" {
 		m.h.OpenAt(r, q.Rel, j, pin)
 		return
@@ -737,6 +740,67 @@ func (m Mod) OpenProblem(q Problem, pin bool) {
 	if d := m.h.OpenPath(q.Abs()); d != nil {
 		m.h.JumpIn(d, j, false)
 	}
+}
+
+// StepProblem 跳到下一个（dir 为 1）、上一个（-1）错误或警告：先在当前文件里从光标往后（往前）找，找完了去问题列表里
+// 挨着的那个文件，到头绕回来。
+func (m Mod) StepProblem(dir int) {
+	d := m.h.CurrentDoc()
+	at := map[string]int{} // 文件 → 它在 files 里的下标
+	var files []Problem    // 每个文件从 dir 那头数的第一个问题
+	list, _, _ := m.ProblemList()
+	if dir < 0 {
+		list = slices.Clone(list) // 面板读的是同一份
+		slices.Reverse(list)
+	}
+	for _, q := range list {
+		if _, ok := at[q.Abs()]; !ok && q.Sev <= text.SeverityWarning {
+			at[q.Abs()] = len(files)
+			files = append(files, q)
+		}
+	}
+	if len(files) == 0 {
+		m.h.SayNot(i18n.T("没有问题"))
+		return
+	}
+	next := 0
+	if d != nil && d.Buf != nil {
+		caret := d.Caret()
+		if g, ok := firstProblem(d, dir, func(start int) bool { return (start-caret)*dir > 0 }); ok {
+			p := d.Buf.Pos(g.Start)
+			m.h.JumpIn(d, docs.Jump{Line: p.Line, Col: p.Col}, true)
+			return
+		}
+		if i, ok := at[d.Abs]; ok {
+			next = (i + 1) % len(files)
+		}
+	}
+	q := files[next]
+	j := docs.Jump{Line: q.Line - 1, Col: max(q.Col-1, 0)}
+	for _, o := range m.h.AllDocs() { // 开着、改过的文件里问题跟着字挪了，照现在的位置跳
+		if o.Abs == q.Abs() && o.Buf != nil {
+			if g, ok := firstProblem(o, dir, func(int) bool { return true }); ok {
+				p := o.Buf.Pos(g.Start)
+				j = docs.Jump{Line: p.Line, Col: p.Col}
+			}
+			break
+		}
+	}
+	m.openAt(q, j, false)
+}
+
+// firstProblem 是 d 里从 dir 那头数第一个 ok 的错误或警告。
+func firstProblem(d *docs.Doc, dir int, ok func(start int) bool) (text.Diagnostic, bool) {
+	ds := d.Diagnostics() // 按位置排好的
+	for i := range ds {
+		if dir < 0 {
+			i = len(ds) - 1 - i
+		}
+		if g := ds[i]; g.Severity <= text.SeverityWarning && ok(g.Start) {
+			return g, true
+		}
+	}
+	return text.Diagnostic{}, false
 }
 
 // ProblemPlace 是问题在哪：“仓库 · 路径:行:列”（仓库外的是 ~/… 路径:行:列）。

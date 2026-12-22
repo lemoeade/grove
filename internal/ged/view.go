@@ -113,9 +113,9 @@ type Style struct {
 	// LineFill 给第 line 行整行的底色和行号左边竖条的颜色（冲突块：我的、共同祖先、他们的，<<<<<<< 那行一道红条）；
 	// 零值不画。只问画出来的行。nil 没有。
 	LineFill func(line int) (back, bar style.Color)
-	// Squiggles 是字下面的波浪线（诊断）。
+	// Squiggles 是字下面的波浪线（诊断），概览标尺右边那道也标出它们。按从轻到重给：后面的盖住前面的；同一种颜色的按行从小到大。
 	Squiggles []Squiggle
-	// Notes 是画在行尾后面的淡字（行内 blame），颜色 NoteColor；不占位置，光标、选择碰不到它。
+	// Notes 是画在行尾后面的淡字（行内 blame、诊断的消息），一行最多一条；不占位置，光标、选择碰不到它，放不下就截短。
 	Notes     []Note
 	NoteHover func(line int) // 指针在第 line 行的 Notes 上停稳了（HoverDelay）；走了和 Hover 一样报 Hover(-1, 0)。nil 不接
 	NoteColor style.Color
@@ -124,10 +124,11 @@ type Style struct {
 	Brackets []style.Color
 }
 
-// Note 是第 Line 行行尾后面的一段淡字（开头的空格算隔开的距离）。
+// Note 是第 Line 行行尾后面的一段淡字（开头的空格算隔开的距离）；Color 是零值时用 Style.NoteColor。
 type Note struct {
-	Line int
-	Text string
+	Line  int
+	Text  string
+	Color style.Color
 }
 
 // Change 是单栏编辑器里一处跟 HEAD 不一样的行：第 Start 到 End 行（不含 End，从 0 起）。Kind 是 ChangeDeleted 时

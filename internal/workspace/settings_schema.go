@@ -3,6 +3,7 @@ package workspace
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -125,8 +126,13 @@ func textField(key, label string, f func(*Settings) *string) TextSetting {
 
 // sizeField 是编辑器、终端的字号：0 为 12.5，9–32、一步 0.5；存的就是选的（12.5 也存 12.5）。
 func sizeField(key, label string, f func(*Settings) *float32) NumberSetting {
-	return NumberSetting{key, label, 12.5, 9, 32, 0.5,
-		func(s *Settings) float64 { return float64(cmp.Or(*f(s), 12.5)) },
+	return floatField(key, label, 12.5, 9, 32, 0.5, f)
+}
+
+// floatField 是一项存成 float32 的数，存 0 就是默认的 def。读出来去掉 float32 的尾数（1.6 不是 1.600000024）。
+func floatField(key, label string, def, lo, hi, step float64, f func(*Settings) *float32) NumberSetting {
+	return NumberSetting{key, label, def, lo, hi, step,
+		func(s *Settings) float64 { return math.Round(float64(cmp.Or(*f(s), float32(def)))*1000) / 1000 },
 		func(s *Settings, v float64) { *f(s) = float32(v) }}
 }
 
@@ -159,13 +165,16 @@ var settingsSchema = []Setting{
 	// 编辑器
 	choiceField("editorFont", "编辑器字体", nil, func(s *Settings) *string { return &s.EditorFont }),
 	sizeField("editorSize", "编辑器字号", func(s *Settings) *float32 { return &s.EditorSize }),
+	floatField("lineHeight", "行高", 1.5, 1.2, 2.5, 0.1, func(s *Settings) *float32 { return &s.LineHeight }),
 	choiceField("indent", "缩进", Indents, func(s *Settings) *string { return &s.Indent }),
 	choiceField("wrap", "软换行", Wraps, func(s *Settings) *string { return &s.Wrap }),
 	choiceField("whitespace", "显示空白字符", Whitespaces, func(s *Settings) *string { return &s.Whitespace }),
+	choiceField("problemText", "行尾显示问题", ProblemTexts, func(s *Settings) *string { return &s.ProblemText }),
 	choiceField("autoSave", "自动保存", AutoSaves, func(s *Settings) *string { return &s.AutoSave }),
 	toggleField("trimTrailing", "保存时去掉行尾空白", func(s *Settings) *bool { return &s.TrimTrailing }),
 	toggleField("finalNewline", "保存时补上末尾换行", func(s *Settings) *bool { return &s.FinalNewline }),
 	invertedField("noStickyScroll", "粘性滚动", func(s *Settings) *bool { return &s.NoStickyScroll }),
+	invertedField("noMinimap", "小地图", func(s *Settings) *bool { return &s.NoMinimap }),
 	invertedField("noWordComplete", "敲字时提示补全", func(s *Settings) *bool { return &s.NoWordComplete }),
 	invertedField("noHoverDefinition", "悬停时显示定义", func(s *Settings) *bool { return &s.NoHoverDef }),
 	toggleField("showIgnored", "显示被忽略的文件", func(s *Settings) *bool { return &s.ShowIgnored }),

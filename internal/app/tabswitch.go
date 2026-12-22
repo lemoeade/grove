@@ -7,7 +7,7 @@ import (
 )
 
 // 这个文件是在当前编辑器组的标签之间切：⇧⌘[ / ⇧⌘]、⌥⌘← / ⌥⌘→ 按标签条的顺序走（到头绕回），
-// ⌃Tab / ⌃⇧Tab 按最近使用的顺序走。键盘在终端里时 ⇧⌘[ / ⇧⌘] / ⌥⌘← / ⌥⌘→ 归终端标签（注册表里终端的排在前面）。
+// ⌃Tab / ⌃⇧Tab 按最近使用的顺序挑：按住 ⌃ 时列出来，松开切过去。键盘在终端里时 ⇧⌘[ / ⇧⌘] / ⌥⌘← / ⌥⌘→ 归终端标签（注册表里终端的排在前面）。
 
 // maxTabMRU 是最近使用的标签记几个。
 const maxTabMRU = 100
@@ -51,19 +51,68 @@ func (em EdMod) TabsByUse() []int {
 	return out
 }
 
-// StepTabByUse 按最近使用切标签：d = 1 切到上一个用过的（连按两次在两个标签之间来回），
-// d = -1 切到最久没用的（倒着走）。
+// tabPick 是按住 ⌃ 挑标签的列表：tabs 是打开时按最近使用排的（TabsByUse），at 是挑到第几个。挑的时候不切标签，
+// 松开 ⌃ 才切过去（TakeTabPick），所以经过的标签不算用过、不读盘，也不留在 ‹ › 里。
+type tabPick struct {
+	tabs []docs.Key
+	at   int
+}
+
+// StepTabByUse 按最近使用挑标签：d = 1 往回一个（按一下松开就是上一个用过的），d = -1 倒着走（先到最久没用的）。
+// 按键的修饰键松开时界面调 TakeTabPick（ui/tabpick.go）；从菜单、⌘P 跑的没按着修饰键，界面当场就调。
 func (em EdMod) StepTabByUse(d int) {
-	order := em.TabsByUse()
-	if len(order) < 2 {
-		return
+	st := em.st()
+	if st.pick == nil {
+		order := em.TabsByUse()
+		if len(order) < 2 {
+			return
+		}
+		st.pick = &tabPick{}
+		for _, i := range order {
+			st.pick.tabs = append(st.pick.tabs, st.Docs[i].Key())
+		}
 	}
-	if d > 0 {
-		em.SelectDoc(order[1])
-	} else {
-		em.SelectDoc(order[len(order)-1])
+	n := len(st.pick.tabs)
+	st.pick.at = ((st.pick.at+d)%n + n) % n
+}
+
+// PickingTab 是正按着 ⌃ 挑标签。
+func (em EdMod) PickingTab() bool { return em.st().pick != nil }
+
+// TabPick 是挑标签的列表和挑到第几个；挑着的时候关掉了的（文件删了）不列。没在挑时是空的。
+func (em EdMod) TabPick() (tabs []*docs.Doc, at int) {
+	p := em.st().pick
+	if p == nil {
+		return nil, 0
+	}
+	for i, k := range p.tabs {
+		if j := slices.IndexFunc(em.st().Docs, func(d *docs.Doc) bool { return d.Key() == k }); j >= 0 {
+			if i < p.at {
+				at++
+			}
+			tabs = append(tabs, em.st().Docs[j])
+		}
+	}
+	return tabs, min(at, max(len(tabs)-1, 0))
+}
+
+// TakeTabPick 切到挑中的那个标签，收起列表。
+func (em EdMod) TakeTabPick() {
+	tabs, at := em.TabPick()
+	em.st().pick = nil
+	if at < len(tabs) {
+		em.SelectDoc(em.docIndex(tabs[at]))
 	}
 }
+
+// TakeTabRow 是点了列表里的标签 d。
+func (em EdMod) TakeTabRow(d *docs.Doc) {
+	em.st().pick = nil
+	em.SelectDoc(em.docIndex(d))
+}
+
+// DropTabPick 收起列表，不切（Esc、点了别处）。
+func (em EdMod) DropTabPick() { em.st().pick = nil }
 
 // hasTabs 是当前组不止一个标签（切得动）。
 func hasTabs(a *App) bool { return len(a.Ws.Editor.Docs) > 1 }

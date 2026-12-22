@@ -35,6 +35,7 @@ func TestEditorTabSwitch(t *testing.T) {
 	press := func(mods wui.Modifiers, key wui.Key, want int, what string) {
 		t.Helper()
 		tt.Key(mods, key)
+		tt.HoldModifiers(0) // ⌃Tab 松开才切
 		tt.Frame()
 		if uitest.DocSel(a) != want {
 			t.Fatalf("%s 之后当前是第 %d 个标签（%s），应为第 %d 个", what, uitest.DocSel(a), uitest.Rel(a.Ed().CurrentDoc()), want)
@@ -131,6 +132,11 @@ func TestKeyboardFollowsTabs(t *testing.T) {
 		tt.Frame()
 		return uitest.Buf(file).String() != was
 	}
+	ctrlTab := func() {
+		tt.Key(wui.Ctrl, wui.KeyTab)
+		tt.HoldModifiers(0)
+		settle()
+	}
 	click := func(label string) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {
@@ -162,16 +168,14 @@ func TestKeyboardFollowsTabs(t *testing.T) {
 			t.Fatalf("%s：点 a.txt 的标签没拿到键盘", kind.name)
 		}
 		for range 2 { // 来回两趟
-			tt.Key(wui.Ctrl, wui.KeyTab)
-			settle()
+			ctrlTab()
 			if a.Ed().CurrentDoc() != other {
 				t.Fatalf("⌃Tab 到了 %q，应为%s", uitest.Title(a.Ed().CurrentDoc()), kind.name)
 			}
 			if other.IsTerm() && !a.Term().TermHasFocus() {
 				t.Fatal("⌃Tab 到终端标签，键盘没给终端")
 			}
-			tt.Key(wui.Ctrl, wui.KeyTab)
-			settle()
+			ctrlTab()
 			if !typed() {
 				t.Fatalf("⌃Tab 到%s再回来，键盘丢了", kind.name)
 			}
@@ -179,8 +183,7 @@ func TestKeyboardFollowsTabs(t *testing.T) {
 		switch {
 		case other.IsTerm(): // 留着
 		case other.IsChangeDiff(): // 切过去 ⌘W：换上来的是文件
-			tt.Key(wui.Ctrl, wui.KeyTab)
-			settle()
+			ctrlTab()
 			tt.Key(wui.Cmd, wui.KeyW)
 			settle()
 		default: // 指针移上去出的 ×

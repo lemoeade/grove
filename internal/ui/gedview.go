@@ -96,6 +96,7 @@ type diffState struct {
 	label, whitespace, indent             string
 	tab                                   int
 	sticky, wrap                          bool
+	lineHeight                            float32
 	ops                                   hunkOps
 }
 
@@ -156,7 +157,7 @@ func diffStateOf(win *app.Window, actMD app.MDMod, actRepos app.ReposMod, d *doc
 	set := win.Settings()
 	st := diffState{model: m, oldBuf: m.Old, newBuf: m.New, lang: m.New.Language(), old: m.Old.Version(), new: m.New.Version(), actions: actions, unified: win.Lay.Unified || oneSided(m),
 		full: win.Lay.FullDiff, trim: win.Lay.DiffTrim, editing: m.Editable, label: d.Where(), whitespace: set.Whitespace,
-		sticky: !set.NoStickyScroll, wrap: actMD.WrapOf(d), ops: hunkOpsOf(d)}
+		sticky: !set.NoStickyScroll, wrap: actMD.WrapOf(d), lineHeight: set.LineHeight, ops: hunkOpsOf(d)}
 	st.sel, st.picked = m.SelectedLines()
 	if m.Editable {
 		st.indent = actRepos.DocIndent(d)
@@ -225,7 +226,7 @@ func diffBaseStyle(win *app.Window, actOps app.OpsMod, d *docs.Doc, font wui.Fon
 
 // diffLiveStyle 加上跟着状态变的，去掉现在用不上的。
 func diffLiveStyle(s *ged.Style, st diffState) {
-	s.Label, s.Whitespace, s.Wrap = st.label, st.whitespace, st.wrap
+	s.Label, s.Whitespace, s.Wrap, s.LineHeight = st.label, st.whitespace, st.wrap, st.lineHeight
 	if st.actions {
 		s.HunkBarW = hunkBarW(st.ops)
 	} else {

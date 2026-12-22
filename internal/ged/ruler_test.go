@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strconv"
 	"testing"
+
+	wui "github.com/egoist/mygo/ui"
 )
 
 // TestRulerRunsMerge：概览标尺上挨着的改动并成一段：五万行全改了也只画几段，不是一行一个；离得远的还是分开。
@@ -89,5 +91,50 @@ func TestRulerRunsMatchScan(t *testing.T) {
 		if !slices.Equal(got[0], want[0]) || !slices.Equal(got[1], want[1]) {
 			t.Errorf("unified=%v：\n得到 %v\n要   %v", unified, got, want)
 		}
+	}
+}
+
+// TestPlainRuler：单栏编辑器的概览标尺分三道：改动按种类上色，查找到的一行只算一次，诊断后给的（重的）盖住先给的。
+func TestPlainRuler(t *testing.T) {
+	lines := make([]string, 1000)
+	for i := range lines {
+		lines[i] = "x"
+	}
+	lines[500], lines[900] = "hit hit", "hit"
+	d := plainEd(t, lines)
+	ct := DefaultTheme(wui.LightTheme())
+	s := &Style{Code: ct, Font: wui.Font{Family: "monospace", Size: 13},
+		Changes: []Change{{Start: 10, End: 20, Kind: ChangeAdded}, {Start: 20, End: 30, Kind: ChangeAdded}, {Start: 700, End: 700, Kind: ChangeDeleted}},
+		Squiggles: []Squiggle{
+			{Range: Range{AL: 40, BL: 40, BO: 1}, Color: ct.Warning}, {Range: Range{AL: 800, BL: 800, BO: 1}, Color: ct.Warning},
+			{Range: Range{AL: 40, BL: 40, BO: 1}, Color: ct.Error}}}
+	d.style = *s
+	d.Find.Open = true
+	d.search.Set("hit")
+	lanes := d.plainRuler(rulerScale{d: d, k: 1, least: 1}, s)
+	if l := lanes[0]; len(l) != 2 || l[0].col != ct.Added || len(l[0].runs) != 1 || l[0].runs[0] != (rulerRun{10, 30}) || l[1].col != ct.Deleted || l[1].runs[0].y0 != 700 {
+		t.Errorf("改动那道：%+v", l)
+	}
+	if l := lanes[1]; len(l) != 1 || len(l[0].runs) != 2 || l[0].runs[0].y0 != 500 || l[0].runs[1].y0 != 900 {
+		t.Errorf("查找那道：%+v", l)
+	}
+	if l := lanes[2]; len(l) != 2 || l[0].col != ct.Warning || len(l[0].runs) != 2 || l[1].col != ct.Error || l[1].runs[0].y0 != 40 {
+		t.Errorf("诊断那道：%+v", l)
+	}
+}
+
+// TestFitGlyphs：行尾的淡字放得下就是整条，放不下截短、最后是“…”，不超过给的宽；只剩几个字宽就不画。
+func TestFitGlyphs(t *testing.T) {
+	f := wui.Font{Family: "monospace", Size: 13}
+	txt := "    undefined: something quite long"
+	full := glyphsW(wui.Shape(txt, f))
+	if gs := fitGlyphs(txt, f, full); len(gs) != len(txt) {
+		t.Errorf("放得下却截了：%d 个字", len(gs))
+	}
+	if gs := fitGlyphs(txt, f, full/2); len(gs) == 0 || len(gs) >= len(txt) || glyphsW(gs) > full/2 {
+		t.Errorf("截短后 %d 个字、宽 %v，应不超过 %v", len(gs), glyphsW(gs), full/2)
+	}
+	if gs := fitGlyphs(txt, f, full/10); gs != nil {
+		t.Errorf("几乎没地方还画了 %d 个字", len(gs))
 	}
 }

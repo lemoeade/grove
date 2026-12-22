@@ -18,7 +18,8 @@ func (a *App) Probs() problems.Mod { return problems.New(probHost{a}) }
 // probHost 是问题模块看见的 App（problems.Host）。每次现取 a.Ws：换了工作区就是新的那份。
 type probHost struct{ a *App }
 
-func (h probHost) AllDocs() []*docs.Doc { return h.a.Ed().AllDocs() }
+func (h probHost) AllDocs() []*docs.Doc  { return h.a.Ed().AllDocs() }
+func (h probHost) CurrentDoc() *docs.Doc { return h.a.Ed().CurrentDoc() }
 func (h probHost) OpenAt(r *Repo, rel string, j docs.Jump, pin bool) *docs.Doc {
 	return h.a.Ed().OpenAt(r, rel, j, pin)
 }

@@ -29,14 +29,17 @@ type Settings struct {
 	// 编辑器
 	EditorFont   string  `json:"editorFont,omitempty"`   // "" 为内置的等宽字体
 	EditorSize   float32 `json:"editorSize,omitempty"`   // 0 为 12.5
+	LineHeight   float32 `json:"lineHeight,omitempty"`   // 一行多高，字号的几倍：0 为 1.5；Diff 也用它
 	Indent       string  `json:"indent,omitempty"`       // "" 跟文件里用的、"tab"、"2"、"4"、"8"（空格）
 	Wrap         string  `json:"wrap,omitempty"`         // 软换行："" 只给 Markdown 和纯文本（docs.IsProse）、"all" 所有文件、"off" 都不；⌥Z 只换当前标签（Doc.Wrap）
 	Whitespace   string  `json:"whitespace,omitempty"`   // 显示空白字符："" 只在选中的文字里、"all"、"trailing"、"none"
+	ProblemText  string  `json:"problemText,omitempty"`  // 行尾写问题的消息："" 只在光标所在的行、"all" 每一行、"off" 不写
 	AutoSave     string  `json:"autoSave,omitempty"`     // "" 不自动保存、"blur"（窗口切走时）、"delay"（停手 1 秒后）
 	TrimTrailing bool    `json:"trimTrailing,omitempty"` // 保存时去掉行尾空白（光标所在的行、Markdown 的两空格硬换行不动）
 	FinalNewline bool    `json:"finalNewline,omitempty"` // 保存时补上末尾换行
 	// 默认开，存反面
 	NoStickyScroll bool `json:"noStickyScroll,omitempty"`    // 不粘性滚动（默认开：滚动时把当前函数 / 类 / 标题吸在编辑器顶上，ui/gedfile.go 的 stickyOn）
+	NoMinimap      bool `json:"noMinimap,omitempty"`         // 不画小地图（默认画）
 	NoWordComplete bool `json:"noWordComplete,omitempty"`    // 敲字时不提示词补全（默认开：代码文件里敲字就列这个文件、开着的文件和符号索引里的词，app/langclient/wordcomplete.go；⌃Space 照样给）
 	NoHoverDef     bool `json:"noHoverDefinition,omitempty"` // 悬停时不显示定义（默认开：指针停在名字上给声明、注释和位置，app/langclient/hover.go）
 	ShowIgnored    bool `json:"showIgnored,omitempty"`       // 文件树里灰显被 .gitignore 忽略的文件和目录（放在设置的"文件树"页）
@@ -264,16 +267,17 @@ func (s *Settings) WebKindFor(host string) string {
 
 // 设置里各项可选的值（第一个是默认，存成 ""）。
 var (
-	Themes      = []string{"", "light", "dark"}
-	Accents     = accents()
-	Indents     = []string{"", "tab", "2", "4", "8"}
-	Wraps       = []string{"", "all", "off"}
-	Whitespaces = []string{"", "all", "trailing", "none"}
-	AutoSaves   = []string{"", "blur", "delay"}
-	TermThemes  = []string{"", "light", "dark"} // 后面还可以是 Ghostty 的主题名，Clamp 不查
-	TermDocks   = []string{"", "right"}
-	PullModes   = []string{"", "rebase", "merge"}
-	Langs       = []string{"", "en", "zh"}
+	Themes       = []string{"", "light", "dark"}
+	Accents      = accents()
+	Indents      = []string{"", "tab", "2", "4", "8"}
+	Wraps        = []string{"", "all", "off"}
+	Whitespaces  = []string{"", "all", "trailing", "none"}
+	ProblemTexts = []string{"", "all", "off"}
+	AutoSaves    = []string{"", "blur", "delay"}
+	TermThemes   = []string{"", "light", "dark"} // 后面还可以是 Ghostty 的主题名，Clamp 不查
+	TermDocks    = []string{"", "right"}
+	PullModes    = []string{"", "rebase", "merge"}
+	Langs        = []string{"", "en", "zh"}
 )
 
 // DefaultAccent 是 Accent 存成 "" 时的强调色："black" 中性的黑（主按钮、焦点框、选中都不带颜色；之前是 "blue" VS Code 蓝，
@@ -337,6 +341,9 @@ func (s *Settings) Clamp() {
 	}
 	if Number("editorSize").outside(float64(s.EditorSize)) {
 		s.EditorSize = 0
+	}
+	if Number("lineHeight").outside(float64(s.LineHeight)) {
+		s.LineHeight = 0
 	}
 	if Number("termSize").outside(float64(s.TermSize)) {
 		s.TermSize = 0

@@ -8,6 +8,8 @@ import (
 	wui "github.com/egoist/mygo/ui"
 
 	"github.com/lemoeade/grove/internal/app"
+	"github.com/lemoeade/grove/internal/app/problems"
+	"github.com/lemoeade/grove/internal/ged"
 	"github.com/lemoeade/grove/internal/i18n"
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
@@ -156,4 +158,65 @@ func TestProblemsPanel(t *testing.T) {
 		t.Errorf("清空以后：%v %q", a.Probs().HasProblems(), tt.Texts())
 	}
 	mustText(t, tt, "问题")
+}
+
+// TestStepProblem：F8 / ⇧F8 在当前文件里一个个走错误和警告（提示不算），走完去下一个文件，仓库之间也接着走，到头绕回来；
+// 光标所在那行的行尾写着消息，指针停上去给全文，设置里能换成每一行都写或者不写。
+func TestStepProblem(t *testing.T) {
+	r1, r2, _, ws := testutil.ThreeRepos(t)
+	src := "package a\n\nvar one = 1\nvar two = 2\nvar three = 3\n"
+	r1.Write("p1.go", src)
+	r2.Write("p2.go", src)
+	a, tt, wait := newUI(t, ws, "")
+	type found struct {
+		line int
+		sev  text.Severity
+		msg  string
+	}
+	set := func(r *testutil.Repo, rel string, fs ...found) {
+		var ps []problems.Problem
+		for _, f := range fs {
+			ps = append(ps, problems.Problem{Root: r.Root, Rel: rel, Line: f.line, Col: 5, Sev: f.sev, Msg: f.msg, Source: "vet"})
+		}
+		a.Probs().SetLint(r.Root, "Go", ps)
+	}
+	set(r1, "p1.go", found{3, text.SeverityWarning, "one unused\nmore about it"}, found{4, text.SeverityHint, "just a hint"}, found{5, text.SeverityError, "three bad"})
+	set(r2, "p2.go", found{4, text.SeverityError, "two bad"})
+	d := a.Ed().OpenFile(a.RepoFor(r1.Root), "p1.go", true)
+	wait("编辑器", func() bool {
+		tt.Frame()
+		return uitest.Ready(d) && d.UsingEd() && edViewOf(d).ed.Bounds().H > 0 && len(d.Diagnostics()) == 3
+	})
+	a.Win().RequestFocus(app.FocusEditor)
+	wait("键盘给编辑器", func() bool { tt.Frame(); return edViewOf(d).ed.Focused() })
+	step := func(mods wui.Modifiers, rel string, line int) {
+		t.Helper()
+		tt.Key(mods, wui.KeyF8)
+		wait("跳到 "+rel, func() bool {
+			tt.Frame()
+			d := a.Ed().CurrentDoc()
+			return d != nil && uitest.Ready(d) && uitest.Rel(d) == rel && d.CaretPos() == (text.Pos{Line: line - 1, Col: 4}) && edViewOf(d).ed.Focused()
+		})
+	}
+	step(0, "p1.go", 3)
+	notes := func() []ged.Note { tt.Frame(); return edViewOf(d).ed.Notes() }
+	if ns := notes(); len(ns) != 1 || ns[0].Line != 2 || strings.TrimSpace(ns[0].Text) != "one unused" {
+		t.Errorf("光标所在行的行尾：%+v", ns)
+	}
+	s := uitest.Settings(a)
+	s.ProblemText = "all"
+	a.Prefs().SettingsChanged()
+	if ns := notes(); len(ns) != 2 || ns[1].Line != 4 {
+		t.Errorf("每一行都写：%+v", ns)
+	}
+	s.ProblemText = "off"
+	a.Prefs().SettingsChanged()
+	if ns := notes(); len(ns) != 0 {
+		t.Errorf("关了还写：%+v", ns)
+	}
+	step(0, "p1.go", 5) // 提示（第 4 行）不停
+	step(0, "p2.go", 4)
+	step(0, "p1.go", 3)
+	step(wui.Shift, "p2.go", 4)
+	step(wui.Shift, "p1.go", 5)
 }
