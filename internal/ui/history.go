@@ -20,7 +20,6 @@ const (
 	histRoomy  = 380 // 右栏比这窄（默认宽 320 也算）：分支胶囊只写最后一段、更窄
 
 	histSubjectMin = 0.5 // 收起的提交行里标题至少占右栏宽的这么多：先挤分支胶囊，再挤标题
-	histHeadR      = 2   // 头部最后一个按钮离右边多远：里面的图标正好停在 sidePadR
 )
 
 // rightBar 是右栏：提交历史。头部一行是"历史"和灰字的范围（哪个仓库），右边是图标按钮：搜索（点开在下面展开搜索框）、
@@ -79,7 +78,7 @@ func rightBar(a *app.App, mn *ctxMenus) {
 
 // histHeader 是右栏的头部：左边是标题，右边一排图标按钮（开着是灰底）：搜索、"显示"菜单、所有仓库，竖线后是关闭。
 func (p histPage) histHeader() {
-	head := wui.Row().Style(style.Height(headerHeight), style.Padding(0, histHeadR, 0, sideTextX), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Label(i18n.T("历史")).
+	head := wui.Row().Style(style.Height(headerHeight), style.Padding(0, headToolR, 0, sideTextX), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Label(i18n.T("历史")).
 		Draw(drawBottomLine)
 	head.Children(func() {
 		p.histTitle()

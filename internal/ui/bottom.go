@@ -98,7 +98,7 @@ type bottomHeadActs interface {
 // 右边的按钮总在。
 func (b *bottomPanel) bottomHead(repo *wui.Memo[*app.Repo]) {
 	on := func(which int) func() bool { return func() bool { return b.win.BottomTab == which } }
-	head := cardHeader().Style(s.Padding(0, 6, 0, 0), s.Gap(2)) // 左边 0：第一个标签贴着左边
+	head := cardHeader().Style(s.Padding(0, headToolR, 0, 0), s.Gap(2)) // 左边 0：第一个标签贴着左边
 	width := head.Size()
 	narrow := wui.NewMemo(func() bool { w := width.Get().Width; return w > 0 && w < bottomNarrow })
 	head.Children(func() {

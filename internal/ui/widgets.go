@@ -28,11 +28,12 @@ const (
 
 	// 侧栏四页只有一套左线（离侧栏左边多远，TestSideLines 量画出来的）。一行是：三角那一格（16 见方）、空 6、字；
 	// 它下面一层的图标对着它的字，没有三角的行让出那一格。往里一层是 treeStep（文件树、大纲、几个仓库时的 Git 栏）。
-	sideArrowX = 6                     // 最外一层的三角
-	sideCell   = 16 + 6                // 三角那一格和它后面的空
-	sideRowX   = sideArrowX + sideCell // 最外一层三角后面的字，和它下面一行的图标
-	sideTextX  = 12                    // 没有三角的一句话：搜索的结果数、说明（和三角画出来的左边齐）；右栏和底栏的头也是它
-	sidePadR   = 8                     // 右边：看得见的东西（字、个数、按钮里的图标）到这里为止
+	sideArrowX = 6                                // 最外一层的三角
+	sideCell   = 16 + 6                           // 三角那一格和它后面的空
+	sideRowX   = sideArrowX + sideCell            // 最外一层三角后面的字，和它下面一行的图标
+	sideTextX  = 12                               // 没有三角的一句话：搜索的结果数、说明（和三角画出来的左边齐）；右栏和底栏的头也是它
+	sidePadR   = 8                                // 右边：看得见的东西（字、个数、按钮里的图标）到这里为止
+	headToolR  = sidePadR - (toolSize-iconTool)/2 // 右栏、底栏的头上最后一个按钮离右边多远：里面的图标停在 sidePadR
 
 	defaultSidebarW = 280
 	defaultRightW   = 320
