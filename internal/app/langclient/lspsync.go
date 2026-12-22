@@ -434,8 +434,8 @@ type lspTarget struct {
 }
 
 // lspLocate 问语言服务器 d 里 off 处的定义、实现或类型定义，开过去：服务器没就绪返回 false。
-// 回来时工作区、标签、内容、光标有一样变了就丢掉；出错、空、超时叫 none（定义走按名字找，别的说一声）。
-func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, none func(server string)) bool {
+// 回来时工作区、标签、内容、光标有一样变了就丢掉；出错、超时（timeout）、空的叫 none，err 是哪种错（空的为 nil）。
+func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, timeout time.Duration, none func(server string, err error)) bool {
 	reg := lm.lspReady(d)
 	if reg == nil {
 		return false
@@ -445,7 +445,6 @@ func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, none func(server str
 	buf, dgen, cur, root := d.Buf, d.Gen.Count(), d.Caret(), d.Root
 	r := lm.h.RepoFor(root)
 	seq := lm.st().defSeq.Next()
-	timeout := lm.h.Env().LSPTimeout
 	core.Go(ws, func(parent context.Context) ([]lspTarget, error) {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		res, err := srv.Locate(ctx, at, doc, off)
@@ -461,7 +460,7 @@ func (lm Mod) lspLocate(at lsp.Place, d *docs.Doc, off int, none func(server str
 			return // 等的时候改了、换了、移走了：这次作废
 		}
 		if err != nil || len(ts) == 0 {
-			none(srv.Name())
+			none(srv.Name(), err)
 			return
 		}
 		note := ""

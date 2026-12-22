@@ -764,6 +764,11 @@ func (m Mod) StepProblem(dir int) {
 		return
 	}
 	next := 0
+	if d != nil {
+		if i, ok := at[d.Abs]; ok { // 没开成的（超过上限、读不了）也从它往后数：不然每次都回到它
+			next = (i + 1) % len(files)
+		}
+	}
 	if d != nil && d.Buf != nil {
 		caret := d.Caret()
 		if g, ok := firstProblem(d, dir, func(start int) bool { return (start-caret)*dir > 0 }); ok {
@@ -771,14 +776,12 @@ func (m Mod) StepProblem(dir int) {
 			m.h.JumpIn(d, docs.Jump{Line: p.Line, Col: p.Col}, true)
 			return
 		}
-		if i, ok := at[d.Abs]; ok {
-			next = (i + 1) % len(files)
-		}
 	}
 	q := files[next]
 	j := docs.Jump{Line: q.Line - 1, Col: max(q.Col-1, 0)}
 	for _, o := range m.h.AllDocs() { // 开着、改过的文件里问题跟着字挪了，照现在的位置跳
 		if o.Abs == q.Abs() && o.Buf != nil {
+			m.SyncProblems(o) // 没显示着的标签上可能还是上一遍检查的
 			if g, ok := firstProblem(o, dir, func(int) bool { return true }); ok {
 				p := o.Buf.Pos(g.Start)
 				j = docs.Jump{Line: p.Line, Col: p.Col}

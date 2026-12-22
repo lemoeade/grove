@@ -2748,5 +2748,7 @@
   "二进制文件里没有冲突标记，git 留下的是 HEAD 那边的：标记以后用工作区里现在的这一份。要用另一边的，先换掉文件再标记。": "Binary files have no conflict markers, and Git left the version from HEAD. Marking it resolved uses the file as it is in the working tree. To use the other side, replace the file first.",
   "用现在的文件": "Use the Current File",
   "%s 上还没有这个分支，推送就行": "%s doesn't have this branch yet; a normal push will do",
-  "推送（git push），远端还没有这个分支": "Push (git push), the remote doesn't have this branch yet"
+  "推送（git push），远端还没有这个分支": "Push (git push), the remote doesn't have this branch yet",
+  "没查到实现：%s": "Couldn't look up implementations: %s",
+  "没查到类型定义：%s": "Couldn't look up the type definition: %s"
 }

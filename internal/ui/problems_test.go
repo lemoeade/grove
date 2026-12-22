@@ -237,4 +237,26 @@ func TestStepProblem(t *testing.T) {
 	step(0, "p1.go", 3)
 	step(wui.Shift, "p2.go", 4)
 	step(wui.Shift, "p1.go", 5)
+
+	// 开不成的文件（问题还在列表里、文件没了）：停在它那儿再按一下接着往后走，不是一直回到它
+	bad := func(rel string, line int) problems.Problem {
+		return problems.Problem{Root: r1.Root, Rel: rel, Line: line, Col: 5, Sev: text.SeverityError, Msg: "bad", Source: "vet"}
+	}
+	a.Probs().SetLint(r1.Root, "Go", []problems.Problem{bad("a.go", 1), bad("p1.go", 3)})
+	a.Ed().OpenFile(a.RepoFor(r2.Root), "p2.go", true)
+	at := func(rel string, line int) {
+		t.Helper()
+		a.Probs().StepProblem(-1)
+		wait("到 "+rel, func() bool {
+			tt.Frame()
+			d := a.Ed().CurrentDoc()
+			return uitest.Rel(d) == rel && !uitest.Loading(d) && (!uitest.Ready(d) || d.CaretPos().Line == line-1)
+		})
+	}
+	at("p1.go", 3)
+	at("a.go", 1)
+	if uitest.Ready(a.Ed().CurrentDoc()) {
+		t.Fatal("a.go 不该开得成")
+	}
+	at("p2.go", 4)
 }

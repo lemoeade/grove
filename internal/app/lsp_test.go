@@ -251,6 +251,25 @@ func TestLSPImplementation(t *testing.T) {
 	if a.Ed().CurrentDoc() != d {
 		t.Error("没有实现时不该按名字跳走")
 	}
+
+	// 出错、超时：说没查到和为什么，不说没找到
+	sv := sp.Servers()[0]
+	said := func(what, want string) {
+		t.Helper()
+		a.Ws.saying = Saying{}
+		a.Exec("editor.implementation")
+		wait(what, func() bool { return a.Ws.saying.Text != "" })
+		if got := a.Ws.saying.Text; !strings.HasPrefix(got, "没查到实现：") || !strings.Contains(got, want) {
+			t.Errorf("%s：说的是 %q", what, got)
+		}
+	}
+	sv.SetFail(lsp.MethodImplementation, true)
+	said("出错", "")
+	sv.SetFail(lsp.MethodImplementation, false)
+	defer func(old time.Duration) { langclient.LSPRefTimeout = old }(langclient.LSPRefTimeout)
+	langclient.LSPRefTimeout = 20 * time.Millisecond
+	sv.SetSlow(lsp.MethodImplementation, 2*time.Second)
+	said("超时", "没有及时回复")
 }
 
 // 服务器按符号链接那边的路径报工作区里的文件：开的是仓库里的那个，照常能改，不说它在仓库外。

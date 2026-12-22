@@ -2,6 +2,7 @@ package langclient
 
 import (
 	"cmp"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -111,7 +112,7 @@ func (lm Mod) GoToDefinition(d *docs.Doc, off int) {
 		return
 	}
 	// 语言服务器就绪：先问它，回来再定（出错、空、超时按名字找）
-	if !lm.lspLocate(lsp.AtDefinition, d, off, func(string) { lm.goToDefinitionByName(d, off) }) {
+	if !lm.lspLocate(lsp.AtDefinition, d, off, lm.h.Env().LSPTimeout, func(string, error) { lm.goToDefinitionByName(d, off) }) {
 		lm.goToDefinitionByName(d, off)
 	}
 }
@@ -134,7 +135,7 @@ func (lm Mod) GoToImplementation(d *docs.Doc) {
 		lm.h.SayNot(why)
 		return
 	}
-	lm.lspLocate(lsp.AtImplementation, d, d.Caret(), func(server string) { lm.h.SayNot(i18n.Tf("%s 没找到光标处的实现", server)) })
+	lm.locateOnly(lsp.AtImplementation, d, i18n.T("没查到实现：%s"), i18n.T("%s 没找到光标处的实现"))
 }
 
 // GoToTypeDefinition 跳到 d 光标处那个名字的类型的定义。
@@ -143,7 +144,19 @@ func (lm Mod) GoToTypeDefinition(d *docs.Doc) {
 		lm.h.SayNot(why)
 		return
 	}
-	lm.lspLocate(lsp.AtTypeDefinition, d, d.Caret(), func(server string) { lm.h.SayNot(i18n.Tf("%s 没找到光标处的类型定义", server)) })
+	lm.locateOnly(lsp.AtTypeDefinition, d, i18n.T("没查到类型定义：%s"), i18n.T("%s 没找到光标处的类型定义"))
+}
+
+// locateOnly 问只有语言服务器知道的位置：没有按名字找可退，等得久一些（LSPRefTimeout）；出错、超时说没查到和为什么（failed），
+// 服务器说没有才说没找到（none）——两句话差得远，超时了说"没有实现"是骗人。
+func (lm Mod) locateOnly(at lsp.Place, d *docs.Doc, failed, none string) {
+	lm.lspLocate(at, d, d.Caret(), LSPRefTimeout, func(server string, err error) {
+		if err != nil {
+			lm.h.SayFailed(fmt.Sprintf(failed, lspErrText(err)))
+			return
+		}
+		lm.h.SayNot(fmt.Sprintf(none, server))
+	})
 }
 
 // goToDefinitionByName 按名字找定义（没有语言服务器、或它没给出结果时）。
