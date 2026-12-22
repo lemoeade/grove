@@ -29,10 +29,11 @@ func fakeTrash(t *testing.T) (func(string) error, func() []string) {
 	var mu sync.Mutex
 	var got []string
 	return func(p string) error {
-			mu.Lock()
+			err := os.Rename(p, filepath.Join(dir, filepath.Base(p)))
+			mu.Lock() // 挪完才记：测试等的是记下了几笔，等到时文件得已经不在
 			got = append(got, p)
 			mu.Unlock()
-			return os.Rename(p, filepath.Join(dir, filepath.Base(p)))
+			return err
 		}, func() []string {
 			mu.Lock()
 			defer mu.Unlock()
