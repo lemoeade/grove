@@ -184,12 +184,14 @@ of [docs/release.md](docs/release.md)). A test that fails on CI and passes on re
 
 **Timed acceptance tests** (watching catches up within 1 s, searching 100,000 lines < 1 s) write their budgets as
 `testutil.Budget(time.Second)`: under `-race` the budget is relaxed 3× (`testutil.Race` is set by the build tags in
-`race.go` / `norace.go`), otherwise it stays as written. Write new timing assertions the same way.
+`race.go` / `norace.go`), otherwise it stays as written. Write new timing assertions the same way; when the budget is
+about how much work the code does, compare `testutil.CPUTime(t)` before and after instead of the clock (see
+[Flaky tests](docs/testing.md#flaky-tests)).
 
 **Icons and icon buttons**: icon sizes only use the three constants in `widgets.go`: `iconInline` (11, small marks that
 follow text), `iconRow` (13, list rows, tabs, input fields) and `iconTool` (16, icon buttons); large icons in the middle
-of empty states use `iconEmpty`: `wui.Icon(ic).Style(style.FontSize(iconRow))`. `TestIconSizes` scans the source and
-fails if that `FontSize` is given a number. Icon buttons use `toolButton(ic, tip, disabled, fn)` /
+of empty states use `iconEmpty`. Pass the constant, as in `wui.Icon(ic).Style(style.FontSize(iconRow))`: `TestIconSizes`
+scans the source and fails if that `FontSize` is given a number. Icon buttons use `toolButton(ic, tip, disabled, fn)` /
 `iconButton(ic, tip, fn)` (`toolSize`, 28 square), `rowButton(ic, label, tip, fn)` (20) and
 `toggleButton(ic, tip, on, fn)`; hand-built buttons get their look from `toolStyle(on)`, and their hover fill is
 `gray(t, grayHover)`, not `SurfaceHover`. Button hit areas (side length of the square) only come from the sizes in `widgets.go`:
@@ -246,8 +248,8 @@ a line to that test, so the second copy can't come back.
 that has to survive a round trip (the session), gets a test that takes random steps and compares the two, see "Random
 comparisons" in [docs/testing.md](docs/testing.md#random-comparisons).
 
-**New actions** go into the registry in `internal/app/commands.go` first (menus, shortcuts, hover tooltips and
-`docs/shortcuts.md` all come from it), then the UI calls them.
+**New actions** are registered as a `Command` first (menus, shortcuts, hover tooltips and `docs/shortcuts.md` all come
+from the registry), then the UI calls them. "A new action" under [Recipes](#recipes) says which file it goes in.
 
 ## Recipes
 
@@ -369,8 +371,8 @@ Rules built into the scripts; don't work around them:
   listed separately in the summary and not counted. If another smoke test / measurement is running, wait for it to
   finish first (it competes for CPU, and when it quits the system hands the front to some other window).
 - The workspace points at a copy on the internal disk (a freshly built ad hoc-signed app hangs reading removable
-  volumes, see `docs/pitfalls.md`), and the copy includes ignored directories (whether `node_modules` is there
-  changes empty directories and search counts).
+  volumes, see [Tester gotchas](docs/testing.md#tester-gotchas)), and the copy includes ignored directories (whether
+  `node_modules` is there changes empty directories and search counts).
 - Machine load affects launch time: `meta.txt` has `uptime` from before launch and after measuring; check the load
   before comparing times.
 
