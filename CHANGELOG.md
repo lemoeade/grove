@@ -28,6 +28,13 @@ What changed in each version, newest first.
   - The selected row looks the same in every list, and a bar on its left shows which list has the keyboard.
   - In the dark theme the current branch, switched-on filters and other text in the accent color are readable with the
     default Black accent, and so are placeholders in input fields. Terminals have the same background as the editor.
+- Small things you look at all day:
+  - A search result keeps the match in view when the line is too long for the sidebar, and the line above the results shows
+    in full, on two lines if it has to.
+  - Completions show the letters you typed in bold.
+  - History titles move left where the graph is narrow: the space for it follows the commits on screen, and changes only
+    once you stop scrolling.
+  - The current line's highlight runs on under the minimap, and an untracked folder on the start page has a folder icon.
 - `⌘P` finds files, commands and repositories in one list, by their English or Chinese names. `⇧⌘P` (or `>`) still lists
   commands only.
   - Git commands say which repository and branch they act on, and why when they can't run ("Git · web · main · no

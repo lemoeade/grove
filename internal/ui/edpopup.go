@@ -189,11 +189,15 @@ func (p *edPopups) complBox(area wui.Rect) (complBox, bool) {
 type complRow struct {
 	i             int
 	label, detail string
+	typed         string // 光标前已经打的，名字里对得上的字加粗
 	kind          text.CompletionKind
 	rich, srv     bool
 	info          langclient.CompletionInfo
 	rowH          float32
 }
+
+// name 是名字，打了的字加粗。
+func (r complRow) name() wui.Element { return hitText(r.label, complHits(r.label, r.typed), 0) }
 
 // complRows 是现在露着的几行：选中的那项总在里面。
 func (p *edPopups) complRows() []complRow {
@@ -204,11 +208,12 @@ func (p *edPopups) complRows() []complRow {
 	}
 	list, sel := edCompletions(d), langclient.PopupsOf(d).Compl.Sel
 	first := min(max(0, sel-box.rows+1), len(list)-box.rows)
+	typed := edTyped(d)
 	rows, rich := make([]complRow, box.rows), false
 	for k := range rows {
 		it := list[first+k]
 		in, srv := p.w.lsp.CompletionInfo(d, it)
-		rows[k] = complRow{i: first + k, label: it.Label, detail: it.Detail, kind: it.Kind, srv: srv, info: in.Row(), rowH: box.rowH}
+		rows[k] = complRow{i: first + k, label: it.Label, detail: it.Detail, typed: typed, kind: it.Kind, srv: srv, info: in.Row(), rowH: box.rowH}
 		rich = rich || srv
 	}
 	for k := range rows {
@@ -256,7 +261,7 @@ func complRowView(font wui.Font, r complRow) {
 		return
 	}
 	wui.Text(completionMark(r.kind)).Style(s.Font(font.Family), s.FontSize(capFont), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Width(16), s.NoShrink(true))
-	wui.Text(r.label).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.SingleLine(true), s.NoShrink(true))
+	r.name().Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.Text), s.NoShrink(true))
 	wui.Text(r.detail).Style(s.FontSize(noteFont), s.TextColor(s.Palette.TextMuted), oneLine(), s.Grow(1))
 }
 

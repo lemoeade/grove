@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -92,8 +93,8 @@ func edCompletions(d *docs.Doc) []text.Completion {
 	m := &edViewOf(d).compl
 	if k := (complKey{of: cl, ver: d.Buf.Version(), caret: cur}); m.key != k {
 		m.key, m.list = k, cl.Items
-		if cur > cl.Start {
-			m.list = complFilter(cl.Items, d.Buf.Slice(cl.Start, cur))
+		if typed := edTyped(d); typed != "" {
+			m.list = complFilter(cl.Items, typed)
 		}
 	}
 	if len(m.list) == 0 {
@@ -102,6 +103,15 @@ func edCompletions(d *docs.Doc) []text.Completion {
 	}
 	cl.Clamp(len(m.list))
 	return m.list
+}
+
+// edTyped 是补全的词在光标前已经打了的字；列表没开、光标到了词前面是空的。
+func edTyped(d *docs.Doc) string {
+	cl, cur := langclient.PopupsOf(d).Compl, d.Caret()
+	if cl == nil || cur <= cl.Start {
+		return ""
+	}
+	return d.Buf.Slice(cl.Start, cur)
 }
 
 // complMemo 是补全列表上次筛好的项：列表、文字、光标都没变就还是它（一次按键里要问好几回）。
@@ -142,6 +152,35 @@ func subsequence(w, q string) bool {
 		w = w[i+utf8.RuneLen(c):]
 	}
 	return true
+}
+
+// complHits 是名字 label 里对得上 typed 的字（每个字的字节位置）：连着出现的先算，没有就照 subsequence 一个个往后找。
+// 按别的字（FilterText）筛出来的，名字里可能凑不齐，那就不标。
+func complHits(label, typed string) []int {
+	if typed == "" {
+		return nil
+	}
+	at := make([]int, 0, len(label)) // 每个字从哪起
+	lower := make([]rune, 0, len(label))
+	for i, r := range label {
+		at, lower = append(at, i), append(lower, unicode.ToLower(r))
+	}
+	q := []rune(strings.ToLower(typed))
+	for i := 0; i+len(q) <= len(lower); i++ {
+		if slices.Equal(lower[i:i+len(q)], q) {
+			return at[i : i+len(q)]
+		}
+	}
+	hits := make([]int, 0, len(q))
+	for i := 0; i < len(lower) && len(hits) < len(q); i++ {
+		if lower[i] == q[len(hits)] {
+			hits = append(hits, at[i])
+		}
+	}
+	if len(hits) < len(q) {
+		return nil
+	}
+	return hits
 }
 
 // completionMark 是补全项前面的小记号：片段是 {}，别的（词、符号）是 ab。

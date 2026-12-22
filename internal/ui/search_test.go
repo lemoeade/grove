@@ -404,3 +404,23 @@ func TestSearchKeyOverHoveredFile(t *testing.T) {
 		t.Fatalf("单击没选着的文件行没收起：%d 行", len(rows))
 	}
 }
+
+// 结果行放不下时从开头截，命中的字留在看得见的地方；放得下就不动。
+func TestHitBefore(t *testing.T) {
+	width := func(s string) float32 { return float32(len([]rune(s))) }
+	for _, c := range []struct {
+		before, hit, after string
+		room               float32
+		want               string
+	}{
+		{"return ", "foo", "()", 40, "return "},
+		{"if err := ", "foo", strings.Repeat("x", 100), 40, "if err := "},
+		{strings.Repeat("a", 60), "foo", "", 23, "…" + strings.Repeat("a", 7)},
+		{"一二三四五六七八九十", "foo", strings.Repeat("x", 100), 13, "…八九十"},
+		{"long prefix here", "foo", "tail", 3, "…"},
+	} {
+		if got := hitBefore(c.before, c.hit, c.after, c.room, width); got != c.want {
+			t.Errorf("hitBefore(%q, %q, 宽 %v) = %q，要 %q", c.before, c.hit, c.room, got, c.want)
+		}
+	}
+}

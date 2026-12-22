@@ -115,3 +115,22 @@ func BenchmarkEdCompletionsFilter(b *testing.B) {
 		})
 	}
 }
+
+// 名字里打了的字加粗：连着出现的优先（不标前面散着的），没有连着的就按顺序一个个标，凑不齐的不标。
+func TestComplHits(t *testing.T) {
+	for _, c := range []struct {
+		label, typed string
+		want         []int
+	}{
+		{"getContext", "", nil},
+		{"getContext", "GET", []int{0, 1, 2}},
+		{"getContext", "text", []int{6, 7, 8, 9}},
+		{"getContext", "gc", []int{0, 3}},
+		{"中文函数", "函", []int{6}},
+		{"otherItem", "fmt", nil},
+	} {
+		if got := complHits(c.label, c.typed); !slices.Equal(got, c.want) {
+			t.Errorf("complHits(%q, %q) = %v，要 %v", c.label, c.typed, got, c.want)
+		}
+	}
+}

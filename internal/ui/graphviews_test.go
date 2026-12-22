@@ -124,7 +124,7 @@ func TestAllHistGraphRows(t *testing.T) {
 
 	// 没有提交图，每个提交都写着是哪个仓库的（“有改动的仓库”那段里 alpha 还有一行）
 	g := graphPixels{t, tt}
-	if a.Hist().HistGraph(uitest.Repos(a)[0]) && histGraphW(a.Hist(), uitest.Repos(a)[0]) == 0 {
+	if a.Hist().HistGraph(uitest.Repos(a)[0]) && histGraphW(a.Hist(), uitest.Repos(a)[0], 1) == 0 {
 		t.Fatal("当前仓库视图应有提交图")
 	}
 	repoOf := func(subject string) *app.Repo {
@@ -193,7 +193,7 @@ func TestSearchGraphLinks(t *testing.T) {
 		}
 	}
 	// 一条直线的历史，提交图本来就一条泳道宽：搜出来的点和原来的节点在同一列
-	if w := histGraphW(a.Hist(), r); w != graphWidth(1) {
+	if w := histGraphW(a.Hist(), r, 1); w != graphWidth(1) {
 		t.Errorf("搜索时图格宽 %.1f，应为一条泳道宽 %.1f", w, graphWidth(1))
 	}
 	x0 := g.find("甲 登录校验").X

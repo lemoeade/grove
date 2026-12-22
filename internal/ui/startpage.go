@@ -273,11 +273,13 @@ func (p *startView) indent() {
 
 // startFile 是一行里的文件：图标、文件名，后面灰的目录。
 func startFile(set *workspace.Settings, rel string) {
-	fileGlyph(set, rel, nil).Style(s.NoShrink(true))
 	clean := strings.TrimSuffix(rel, "/") // 未跟踪的目录是 "store/"：名字写 "store/"，目录是它上面那层
 	name := path.Base(clean)
 	if clean != rel {
+		folderGlyph(set, []string{name}, false, false, nil).Style(s.NoShrink(true))
 		name += "/"
+	} else {
+		fileGlyph(set, rel, nil).Style(s.NoShrink(true))
 	}
 	wui.Text(name).Style(s.FontSize(bodyFont), s.SingleLine(true), s.NoShrink(true))
 	if dir := path.Dir(clean); dir != "." {

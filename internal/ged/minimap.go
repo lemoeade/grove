@@ -123,7 +123,6 @@ func (mm *minimap) paint(p *wui.Painter, r wui.Rect, g geom, s *Style) {
 		return
 	}
 	box := wui.Rect{X: r.X + g.mm.X, Y: r.Y, W: g.mm.W, H: r.H}
-	p.Fill(box, s.Code.Background, 0)
 	scroll := mm.scroll(g)
 	right := box.X + box.W
 	first := d.wrap.rowIndex(max(0, int(scroll/mmLH)))

@@ -83,7 +83,7 @@ func edComplRichRow(font wui.Font, r complRow) {
 		name = s.Of(s.TextColor(s.Palette.TextMuted), s.Strikethrough(true))
 	}
 	wui.Text(mark).Style(s.Font(font.Family), s.FontSize(capFont), s.FontWeight(weight), s.TextColor(col), s.SingleLine(true), s.Width(16), s.NoShrink(true))
-	wui.Text(r.label).Style(s.Font(font.Family), s.FontSize(font.Size), s.SingleLine(true), s.Ellipsis("…"), s.NoShrink(true), s.MaxWidth(edComplLabelMax), name)
+	r.name().Style(s.Font(font.Family), s.FontSize(font.Size), s.NoShrink(true), s.MaxWidth(edComplLabelMax), name)
 	if in.LabelDetail != "" {
 		wui.Text(in.LabelDetail).Style(s.Font(font.Family), s.FontSize(font.Size), s.TextColor(s.Palette.TextMuted), oneLine(), s.Shrink(1))
 	}

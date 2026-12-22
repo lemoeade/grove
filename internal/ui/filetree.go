@@ -63,7 +63,7 @@ func (t *fileTree) filesHeader() {
 // treeFilter 是底下的筛选框。
 func (t *fileTree) treeFilter() {
 	wui.Box().Style(style.Padding(6, 8, 0, 8), style.NoShrink(true), style.BorderColor(style.Palette.Border), style.BorderWidth(1, 0, 0, 0)).Children(func() {
-		searchBox(bound(t.tree.FilterInput, func() { t.tree.SetFilter(*t.tree.FilterInput()) }), i18n.T("筛选文件"), i18n.T("搜索")).OnSubmit(t.tree.OpenFirstMatch).
+		searchBox(bound(t.tree.FilterInput, func() { t.tree.SetFilter(*t.tree.FilterInput()) }), i18n.T("筛选文件"), i18n.T("筛选文件")).OnSubmit(t.tree.OpenFirstMatch).
 			Tooltip(app.Tip(i18n.T("按名字筛选所有仓库的文件；跨仓库模糊找文件用快速打开"), "file.quickOpen")).
 			Style(style.Width(style.Fill))
 	})

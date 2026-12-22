@@ -126,6 +126,9 @@ func TestDirtyRowWithoutGraph(t *testing.T) {
 	a.Hist().HistQueryChanged()
 	wait("搜历史", func() bool { return ready() && !app.HistOf(r).HasGraph() })
 	mustText(t, tt, "未提交的改动")
+	tt.Advance(2 * histSettle) // 图格的宽跟着看得见的行（followLanes）：搜到了 HEAD，但没有提交图可看
+	tt.Frame()
+	mustText(t, tt, "未提交的改动")
 }
 
 // 状态栏的"刚刚刷新"到点自己换字，不等别的事来跳。

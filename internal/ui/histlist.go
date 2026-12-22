@@ -103,11 +103,12 @@ type histTop struct {
 	dirty dirtyTo
 }
 
-// histGraphW 是这个仓库的历史左边图格的宽：画提交图按最宽的一行，画圆点一条泳道，都不画是 0。
-func histGraphW(actHist app.HistMod, r *app.Repo) float32 {
+// histGraphW 是这个仓库的历史左边图格的宽：画提交图按 lanes 条泳道（看得见的行用到几条，histLanes），
+// 画圆点一条，都不画是 0。
+func histGraphW(actHist app.HistMod, r *app.Repo, lanes int) float32 {
 	switch {
 	case actHist.HistGraph(r):
-		return graphWidth(app.HistOf(r).GraphW)
+		return graphWidth(lanes)
 	case actHist.HistDots(r):
 		return graphWidth(1)
 	}
@@ -167,8 +168,11 @@ func (p histPage) oneRepo(r *app.Repo) {
 // commits 是仓库 r 读到的历史：未提交的改动、比较段、按日期分段的提交和夹在中间的本地历史。
 func (p histPage) commits(r *app.Repo) {
 	p.day = today()
+	scroll := wsOf(p.win, p.wsp).repo(r).hist
+	from := int(wui.Untrack(scroll.Y) / histRowH)
+	lanes := wui.NewSignal(lanesIn(r, from, from+histFirstRows)) // 列表还没摆好，先按一屏估
 	p.geo = read(func() histGeo {
-		w := histGraphW(p.hist, r)
+		w := histGraphW(p.hist, r, lanes.Get())
 		return histGeo{graph: p.hist.HistGraph(r), dots: p.hist.HistDots(r), w: w, left: histLeft(w)}
 	})
 	p.top = read(func() histTop {
@@ -180,7 +184,8 @@ func (p histPage) commits(r *app.Repo) {
 		return top
 	})
 	p.rows = histRowsOf(func() []app.HistRow { return app.HistRows(r) }, func(rows []app.HistRow) *histRows { return repoRows(r, rows) })
-	p.list(app.ListHistory, r, wsOf(p.win, p.wsp).repo(r).hist, func() { p.hist.OnHistSelected(r) })
+	list := p.list(app.ListHistory, r, scroll, func() { p.hist.OnHistSelected(r) })
+	p.followLanes(r, list, scroll, lanes)
 
 	none := read(func() string {
 		switch {
@@ -245,7 +250,7 @@ func repoRows(r *app.Repo, rows []app.HistRow) *histRows {
 
 // list 建这一页的列表。应用按行号记选中的行（ListSel），列表按 histKey 选：用户选了一行，行号写回去、调 picked；
 // 应用挪了选中（方向键之外的：展开、刷新、跳到一个提交），下一次跳的时候跟上。
-func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, picked func()) {
+func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, picked func()) *wui.ListElement[histKey, histKey] {
 	p.lk = newListLook(p.win.Settings())
 	chosen := wui.NewSignal(histKey{})
 	list := wui.List(func() []histKey { return p.rows.Get().keys }, func(k histKey) histKey { return k }, p.row).
@@ -265,6 +270,49 @@ func (p *histPage) list(id app.ListID, r *app.Repo, scroll *wui.ScrollState, pic
 		chosen.Set(k)
 	})
 	listReqs(p.focus.TakeListReq, id, list)
+	return list
+}
+
+const (
+	histFirstRows = 60                     // 列表还没摆好时按这么多行估图格多宽
+	histSettle    = 200 * time.Millisecond // 滚动停下这么久，图格才跟着看得见的行变宽变窄
+)
+
+// lanesIn 是仓库 r 的提交图在第 from 到 to 个提交（不含）用到几条泳道，连同从前一个提交接下来的线和"未提交的改动"的虚线。
+func lanesIn(r *app.Repo, from, to int) int {
+	h, w := app.HistOf(r), 1
+	from = max(0, min(from-1, len(h.Graph)))
+	for _, row := range h.Graph[from:max(from, min(to, len(h.Graph)))] {
+		w = max(w, row.Width())
+	}
+	if d := dirtyLine(r); d.lane >= 0 && from <= d.head {
+		w = max(w, d.lane+1)
+	}
+	return w
+}
+
+// followLanes 让图格的宽（lanes 条泳道）跟着列表里看得见的行：滚动停下 histSettle 才变，免得滚着滚着整列标题左右跳；
+// 换了历史（筛选、切分支、接着读）也一样等它摆好。
+func (p *histPage) followLanes(r *app.Repo, list *wui.ListElement[histKey, histKey], scroll *wui.ScrollState, lanes *wui.Signal[int]) {
+	type place struct {
+		rows *histRows
+		y, h float32
+	}
+	h := hook()
+	stop := func() {}
+	wui.OnCleanup(func() { stop() })
+	settle := func() {
+		stop()
+		stop = h.c.After(histSettle, func() {
+			first, end := list.Visible()
+			rows := p.rows.Peek()
+			if end = min(end, len(rows.at)); first < 0 || first >= end {
+				return
+			}
+			lanes.Set(lanesIn(r, rows.at[first].ci, rows.at[end-1].ci+1))
+		})
+	}
+	wui.Watch(func() place { return place{p.rows.Get(), scroll.Y(), scroll.MaxY()} }, func(_, _ place) { settle() })
 }
 
 // at 是 k 现在在哪，不在了是 false。

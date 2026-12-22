@@ -116,6 +116,14 @@ func histHead(r *app.Repo) (head string, dirty int) {
 	return r.Extra.Head, r.Status.Count
 }
 
+// headInGraph 是提交图里 HEAD（head）那一行和它的泳道；HEAD 没读到、没有提交图（搜着历史、看文件历史时）是 -1。
+func headInGraph(h *app.History, head string) (row, lane int) {
+	if i := h.HeadIndex(head); i >= 0 && h.HasGraph() {
+		return i, h.Graph[i].Lane
+	}
+	return -1, -1
+}
+
 // dirtyLine 是"未提交的改动"连到 HEAD 的那条虚线：走 HEAD 的泳道，一直画到 HEAD 那一行（hi）的节点上。
 // HEAD 上面的行（开着"所有分支"时别的分支更新的提交）在这条泳道上得都空着——没节点、没线——才画；
 // 没改动、HEAD 没读到、泳道被占了都是 lane = -1。
@@ -125,11 +133,10 @@ func dirtyLine(r *app.Repo) dirtyTo {
 	if n <= 0 {
 		return dirtyTo{-1, -1}
 	}
-	hi := h.HeadIndex(head)
+	hi, lane := headInGraph(h, head)
 	if hi < 0 {
 		return dirtyTo{-1, -1}
 	}
-	lane := h.Graph[hi].Lane
 	for _, row := range h.Graph[:hi] {
 		if row.Lane == lane {
 			return dirtyTo{-1, hi}
@@ -396,8 +403,8 @@ func uncommittedCell(r *app.Repo, dirty dirtyTo) graphCell {
 	var c graphCell
 	h := app.HistOf(r)
 	if head, n := histHead(r); n > 0 {
-		if i := h.HeadIndex(head); i >= 0 {
-			c.mark, c.lane = markDirty, h.Graph[i].Lane
+		if hi, lane := headInGraph(h, head); hi >= 0 {
+			c.mark, c.lane = markDirty, lane
 		}
 	}
 	dirty.span(&c, spanBottom)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -202,7 +203,7 @@ func TestHistoryGraph(t *testing.T) {
 	if a.Hist().HistGraph(r) {
 		t.Error("搜索结果也画了提交图")
 	}
-	if w := histGraphW(a.Hist(), r); w != graphWidth(1) {
+	if w := histGraphW(a.Hist(), r, lanesIn(r, 0, 100)); w != graphWidth(1) {
 		t.Errorf("搜索时图格宽 %.1f，应为 %.1f", w, graphWidth(1))
 	}
 	if n := count(x0, find("登录校验").Y, x0+graphWidth(3), find("登录页").Y+find("登录页").H, lane(2)); n > 0 {
@@ -262,7 +263,7 @@ func TestHistoryGraph(t *testing.T) {
 
 	// 开关在头部的右键菜单里：关了图格没了，记进 state.json，新开的 App 也是关的
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if !uitest.Layout(a).HistNoGraph || a.Hist().HistGraph(r) || histGraphW(a.Hist(), r) != 0 {
+	if !uitest.Layout(a).HistNoGraph || a.Hist().HistGraph(r) || histGraphW(a.Hist(), r, lanesIn(r, 0, 100)) != 0 {
 		t.Fatal("点了提交图开关没关掉")
 	}
 	a.Flush()
@@ -275,7 +276,62 @@ func TestHistoryGraph(t *testing.T) {
 	}
 	b.Close()
 	mustRightClickRow(t, tt, "历史", "提交图")
-	if uitest.Layout(a).HistNoGraph || histGraphW(a.Hist(), r) != graphWidth(3) {
+	if uitest.Layout(a).HistNoGraph || histGraphW(a.Hist(), r, lanesIn(r, 0, 100)) != graphWidth(3) {
 		t.Error("再点一下提交图没回来")
+	}
+}
+
+// 图格按看得见的行留宽：上面一段分了岔、下面是一条直线，滚到下面停下来标题靠左，滚着的时候不动，滚回来又让开。
+func TestHistoryLanesFollow(t *testing.T) {
+	repo := graphRepo(t)
+	repo.Git("switch", "-q", "--orphan", "line")
+	base := time.Date(2026, 9, 1, 9, 0, 0, 0, time.UTC)
+	for i := range 120 {
+		repo.Write("n.txt", strconv.Itoa(i)+"\n")
+		repo.CommitAt("直线 "+strconv.Itoa(i), base.Add(time.Duration(i)*time.Minute))
+	}
+	repo.Git("switch", "-q", "main")
+	a, tt, wait := newUI(t, testutil.Workspace(t, repo.Root), t.TempDir())
+	r := uitest.Repos(a)[0]
+	a.Repos().RefreshRepo(r, app.WhyManual)
+	wait("git status", uitest.Idle(r))
+	if !uitest.RightBar(a) {
+		a.Exec("view.right")
+	}
+	a.Hist().ToggleHistBranches()
+	wait("所有分支的历史", func() bool {
+		return uitest.HistReady(app.HistOf(r)) && len(uitest.Commits(app.HistOf(r))) == 130
+	})
+	tt.Advance(2 * histSettle)
+	tt.Frame()
+	x := func(s string) (at float32) { // 标题的字从哪起（整行也叫这个名字，在它左边）
+		t.Helper()
+		for _, n := range accessTree(t, tt) {
+			if n.Label == s {
+				at = max(at, float32(n.X))
+			}
+		}
+		if at == 0 {
+			t.Fatalf("没找到 %q", s)
+		}
+		return at
+	}
+	wide := x("合并 feature/search")
+	atX, atY := wide+40, float32(400)
+	tt.Scroll(atX, atY, 0, 1500)
+	tt.Frame()
+	if got := x("直线 60"); got != wide {
+		t.Errorf("刚滚到，标题就从 %.1f 挪到了 %.1f", wide, got)
+	}
+	tt.Advance(2 * histSettle)
+	tt.Frame()
+	if got, want := wide-x("直线 60"), graphWidth(3)-graphWidth(1); got != want {
+		t.Errorf("停下后标题往左 %.1f，应为 %.1f", got, want)
+	}
+	tt.Scroll(atX, atY, 0, -5000)
+	tt.Advance(2 * histSettle)
+	tt.Frame()
+	if got := x("合并 feature/search"); got != wide {
+		t.Errorf("滚回来标题在 %.1f，应为 %.1f", got, wide)
 	}
 }

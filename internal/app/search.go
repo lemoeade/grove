@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -740,9 +739,6 @@ func (sm SearchMod) SearchSummary() (text string, failed bool) {
 	}
 	if s.Res.TimedOut > 0 {
 		text += i18n.Tn(" · %d 个文件正则超时", s.Res.TimedOut)
-	}
-	if len(s.Res.Matches) > 0 {
-		text += fmt.Sprintf(" · %d ms", s.Res.Elapsed.Milliseconds())
 	}
 	if s.Res.Advanced { // 这次的正则走的 regexp2（反向引用、环视）
 		text += i18n.T(" · 高级正则")

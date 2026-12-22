@@ -50,7 +50,7 @@ func TestSearchFlow(t *testing.T) {
 	if n := len(s.Res.Matches); n != 5 || s.Res.Files != 3 || s.Res.Truncated {
 		t.Fatalf("结果 %d 处 %d 个文件 %+v", n, s.Res.Files, s.Res.Matches)
 	}
-	if text, failed := a.Search().SearchSummary(); failed || !strings.HasPrefix(text, "5 处，3 个文件 · ") {
+	if text, failed := a.Search().SearchSummary(); failed || text != "5 处，3 个文件" {
 		t.Errorf("摘要 %q %v", text, failed)
 	}
 	// 行：文件行后面跟着它的每一处，仓库按列表顺序、文件按路径

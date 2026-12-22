@@ -2,6 +2,7 @@ package ged
 
 import (
 	"fmt"
+	"image/color"
 	"maps"
 	"slices"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/lemoeade/grove/internal/testutil"
 	"github.com/lemoeade/grove/internal/text"
 
+	"github.com/egoist/mygo/style"
 	wui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -906,5 +908,35 @@ func TestManualFoldTailReplaced(t *testing.T) {
 		if got := d.fold.folded; !maps.Equal(got, c.want) {
 			t.Errorf("%s：折着 %v，要 %v", c.name, got, c.want)
 		}
+	}
+}
+
+// 光标那一行的底一直铺到右边：小地图、概览条上和正文里接着，不在小地图前面断开。
+func TestCaretLineSpansMinimap(t *testing.T) {
+	b, d := text.NewBuffer("\n\n\n"), NewEditor()
+	th := DefaultTheme(wui.LightTheme())
+	th.ActiveLine = style.Hex("#ddeeff")
+	const w, h = 600, 400
+	tt := mounted(d, func() Style {
+		d.SetBuffer(b, nil)
+		return Style{Code: th, Font: wui.Font{Family: "monospace", Size: 13}, Buf: b, Minimap: true}
+	}, w, h)
+	tt.Frame()
+	d.PlaceCaret(1, 0)
+	d.Refresh()
+	tt.Frame()
+	img := tt.Image()
+	k := float32(img.Bounds().Dx()) / w
+	px := func(x, y float32) color.RGBA { return img.RGBAAt(int(x*k), int(y*k)) }
+	y := 1.5 * d.lh
+	text := px(w-rulerW-minimapW-5, y)
+	if text == px(w-rulerW-minimapW-5, 3.5*d.lh) {
+		t.Fatal("正文里光标那一行没有底色")
+	}
+	if got := px(w-rulerW/2, y); got != text {
+		t.Errorf("概览条上光标那一行是 %v，正文里是 %v", got, text)
+	}
+	if got, off := px(w-rulerW-5, y), px(w-rulerW-5, 2.5*d.lh); got == off {
+		t.Error("小地图上光标那一行没有底色")
 	}
 }
