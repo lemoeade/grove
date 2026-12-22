@@ -123,7 +123,9 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 - The "Repositories" row at the top (count, new file and folder, collapse all…) is there with two or more repositories. With one
   (`Workspace.OneRepo()`), its repository row carries those buttons, shown in place of the change count while the pointer is
-  over the row (`headTools`), and leaves out the branch.
+  over the row (`headTools`), and leaves out the branch. When that row (or the "Repositories" row) is narrower than
+  `treeToolsW`, only New File stays and the rest go into a "More" menu; below `treeNoteW` a repository row also leaves out
+  its "Worktrees" tag, which its tooltip then covers.
 - Symlinks: tracked ones use the mode from the index; only untracked ones and ones added incrementally look at the disk
   (`ReadLinks`), producing `Link{Target, Broken, Dir, Up, Deep}`. A link to a directory can be expanded (read lazily one
   level at a time when expanded, `lazyLinks`); links that have already passed through `MaxLinkDepth` (8) linked

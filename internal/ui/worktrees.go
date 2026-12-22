@@ -270,12 +270,7 @@ func wtTip(w app.Worktree, st app.WtState) string {
 
 // linkedTag 是链接工作树的段头 / 根行上的"工作树"标签，悬停说主仓库在哪。
 func linkedTag(r *app.Repo, on func() bool) {
-	pill(i18n.T("工作树"), theme().TextMuted, on).Tooltip(read(func() string {
-		if r.Wt.MainRoot != "" {
-			return i18n.Tf("主仓库 %s", r.Wt.MainRoot)
-		}
-		return i18n.T("这是一个链接的工作树")
-	})).Label(i18n.T("链接的工作树"))
+	pill(i18n.T("工作树"), theme().TextMuted, on).Tooltip(read(func() string { return app.LinkedTip(r) })).Label(i18n.T("链接的工作树"))
 }
 
 // worktreeDialog 是新建 / 锁定 / 移除工作树的对话框（app.WtDialog，dialogFrame 420 宽）。

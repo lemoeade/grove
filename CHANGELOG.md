@@ -436,6 +436,8 @@ What changed in each version, newest first.
 - A folder whose accents are stored as separate characters (common on disks from older Macs and in archives) is listed
   once when it contains an empty folder, and so is a file with such a name dragged in from Finder or pasted; both used
   to appear twice in the file tree and in Quick Open.
+- In a narrow sidebar the file tree keeps repository names readable, and its buttons no longer run past the edge: what
+  doesn't fit moves into a "More" menu.
 - After renaming or moving a file or folder in the file tree, Back / Forward still reach its tab, ⌃Tab keeps its order,
   and Quick Open lists it under its new name; Back used to skip it, and the recent files offered the old path, which
   opened as "read failed".

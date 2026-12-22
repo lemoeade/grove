@@ -35,23 +35,38 @@ func (t *fileTree) filesView() {
 
 // filesHeader 是"仓库"那一行：标题和右边的按钮。
 func (t *fileTree) filesHeader() {
-	wui.Row().Style(style.Padding(0, 8, 2, 14), style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+	row := wui.Row().Style(style.Padding(0, 8, 2, 14), style.Gap(2), style.Align(style.Center), style.NoShrink(true))
+	narrow := narrower(row, func() float32 { return treeToolsW })
+	row.Children(func() {
 		wui.Text(i18n.T("仓库")).Style(style.FontSize(capFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), style.Grow(1))
-		wui.Show(t.tools, func() { t.headTools(false) }, func() {
+		wui.Show(t.tools, func() { t.headTools(false, narrow) }, func() {
 			wui.Box().Style(style.Width(0), style.Height(toolSize), style.NoShrink(true))
 			when(func() bool { return anyReading(t.wsp) }, func() { spinnerIn(toolSize, iconTool) })
 		})
 	})
 }
 
+// 文件树头上那一行（"仓库"，或只有一个仓库时它那一行）窄到多少让出地方，先保名字。侧栏默认 280 宽，最窄 160。
+const (
+	treeToolsW = 268 // 比这窄：那排按钮只留新建文件，别的收进"更多"
+	treeNoteW  = 230 // 比这窄：名字后面的标签和出错的字也不画（悬停提示里有）；画着时按钮要多让出 treeNote 才摆得开
+	treeNote   = 70
+)
+
+// narrower 是 el 现在比 w 窄；还没排过不算。
+func narrower(el wui.Element, w func() float32) *wui.Memo[bool] {
+	size := el.Size()
+	return wui.NewMemo(func() bool { got := size.Get().Width; return got > 0 && got < w() })
+}
+
 // headTools 是文件树的那排按钮：在"仓库"那一行上；只有一个仓库时在它那一行上（inRow），小一号。
-func (t *fileTree) headTools(inRow bool) {
-	button := func(ic *wui.SVG, tip string, off func() bool, fn func()) {
+// narrow 时只画新建文件和"更多"，别的在菜单里。读着状态时刷新那里转圈，narrow 时转圈在"更多"左边。
+func (t *fileTree) headTools(inRow bool, narrow *wui.Memo[bool]) {
+	place := func(ic *wui.SVG, tip string, off func() bool, fn func()) wui.Element {
 		if inRow {
-			squareButton(ic, tip, tip, rowToolSize, iconRow, off, fn)
-		} else {
-			toolButton(ic, tip, off, fn)
+			return squareButton(ic, tip, tip, rowToolSize, iconRow, off, fn)
 		}
+		return toolButton(ic, tip, off, fn)
 	}
 	spin := func() {
 		if inRow {
@@ -60,20 +75,53 @@ func (t *fileTree) headTools(inRow bool) {
 			spinnerIn(toolSize, iconTool)
 		}
 	}
-	exec := func(ic *wui.SVG, what, id string) {
-		button(ic, app.Tip(what, id), nil, func() { t.app.Exec(id) })
+	type tool struct {
+		icon     *wui.SVG
+		name, id string // id 是它的命令：快捷键照它写；没有命令的为空
+		off      func() bool
+		run      func()
 	}
-	when(func() bool { return len(t.wsp.Repos) > 0 }, func() {
-		exec(iconFilePlus, i18n.T("新建文件…"), "file.new")
-		exec(iconFolderPlus, i18n.T("新建文件夹…"), "file.newFolder")
-	})
-	if t.wsp.WsPath != "" { // 空工作区没有可以加进去的工作区文件
-		button(iconPlus, app.Tip(i18n.T("添加仓库…"), "repo.add"), nil, t.repos.ChooseRepoDir)
+	exec := func(ic *wui.SVG, name, id string) tool { return tool{ic, name, id, nil, func() { t.app.Exec(id) }} }
+	button := func(v tool) {
+		tip := v.name
+		if v.id != "" {
+			tip = app.Tip(v.name, v.id)
+		}
+		place(v.icon, tip, v.off, v.run)
 	}
-	button(iconLocate, app.Tip(i18n.T("定位当前文件"), "file.revealCurrent"), func() bool { return !t.tree.CanRevealCurrent() }, t.tree.RevealCurrent)
-	button(iconCollapseAll, i18n.T("收起所有目录"), nil, t.tree.CollapseAll)
-	when(func() bool { return anyReading(t.wsp) }, spin, func() {
-		exec(iconRefresh, i18n.T("重新读取所有仓库的 git 状态"), "git.refresh")
+	newFile := exec(iconFilePlus, i18n.T("新建文件…"), "file.new")
+	refresh := exec(iconRefresh, i18n.T("重新读取所有仓库的 git 状态"), "git.refresh")
+	rest := func() (ts []tool) { // 新建文件和刷新中间的几个
+		if len(t.wsp.Repos) > 0 {
+			ts = append(ts, exec(iconFolderPlus, i18n.T("新建文件夹…"), "file.newFolder"))
+		}
+		if t.wsp.WsPath != "" { // 空工作区没有可以加进去的工作区文件
+			ts = append(ts, tool{iconPlus, i18n.T("添加仓库…"), "repo.add", nil, t.repos.ChooseRepoDir})
+		}
+		return append(ts, tool{iconLocate, i18n.T("定位当前文件"), "file.revealCurrent", func() bool { return !t.tree.CanRevealCurrent() }, t.tree.RevealCurrent},
+			tool{iconCollapseAll, i18n.T("收起所有目录"), "", nil, t.tree.CollapseAll})
+	}
+	has := func() bool { return len(t.wsp.Repos) > 0 }
+	reading := func() bool { return anyReading(t.wsp) }
+	when(has, func() { button(newFile) })
+	wui.Show(narrow.Get, func() {
+		when(reading, spin)
+		menuButton(place(iconMore, i18n.T("更多"), nil, func() {}), func(m menu) {
+			for _, v := range append(rest(), refresh) {
+				it := m.Item(v.name)
+				if v.id != "" {
+					it = shortcut(it, v.id)
+				}
+				it.Disabled(v.off != nil && v.off()).Do(v.run)
+			}
+		})
+	}, func() {
+		remake(has, func(bool) {
+			for _, v := range rest() {
+				button(v)
+			}
+		})
+		when(reading, spin, func() { button(refresh) })
 	})
 }
 

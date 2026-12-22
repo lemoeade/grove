@@ -86,12 +86,24 @@ func (tr TreeMod) reloadAllFiles() {
 	}
 }
 
-// RepoTip 是文件树仓库行的悬停提示：按 files.exclude 藏了几个；没藏为空。
+// RepoTip 是文件树仓库行的悬停提示：是不是链接的工作树（行窄时标签不画），按 files.exclude 藏了几个；都没有为空。
 func (tr TreeMod) RepoTip(r *Repo) string {
-	if TreeOf(r).Excluded == 0 {
-		return ""
+	var lines []string
+	if r.Wt.Linked {
+		lines = append(lines, LinkedTip(r))
 	}
-	return i18n.Tn("按 files.exclude 藏了 %d 个", TreeOf(r).Excluded)
+	if n := TreeOf(r).Excluded; n > 0 {
+		lines = append(lines, i18n.Tn("按 files.exclude 藏了 %d 个", n))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// LinkedTip 说链接的工作树 r 的主仓库在哪。
+func LinkedTip(r *Repo) string {
+	if r.Wt.MainRoot != "" {
+		return i18n.Tf("主仓库 %s", r.Wt.MainRoot)
+	}
+	return i18n.T("这是一个链接的工作树")
 }
 
 // touchesSettings 是这次增量刷新要看的地方里有 .vscode/settings.json。

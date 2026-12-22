@@ -298,6 +298,8 @@ func (t *fileTree) rowTip(v *treeRowVM, name wui.Element) treeTipText {
 
 // repoLine 画仓库行（列表里的和钉在顶上的共用）：箭头、名字、分支、变更数（或 ! / 转圈，干净的什么都不画）。
 // 只有一个仓库时不写分支（标题栏上有），指针进了侧栏时右边换成那排按钮（headTools）：上面没有"仓库"那一行。
+//
+// 行窄时先保名字：按钮收进"更多"（treeToolsW），"工作树"的标签和出错的字不画（treeNoteW；"!" 还在）。
 func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.Element {
 	r := tr.Repo
 	type lineVM struct {
@@ -312,6 +314,14 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 		}
 		return style.Of(style.Height(rowToolSize+8), style.Padding(0, 8, 0, 6)) // 按钮出来、收回去时行高不变
 	}))
+	noted := read(func() bool { return r.Wt.Linked || r.Plain || r.Err != nil }) // 名字后面还有字
+	narrow := narrower(el, func() float32 {
+		if noted.Get() {
+			return treeToolsW + treeNote
+		}
+		return treeToolsW
+	})
+	tight := narrower(el, func() float32 { return treeNoteW })
 	el.Children(func() {
 		if filtering {
 			wui.Box().Style(style.Width(16), style.NoShrink(true))
@@ -335,14 +345,15 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 			return v
 		}, func(v lineVM) {
 			th := theme()
+			roomy := func() bool { return !tight.Get() }
 			name := wui.Text(v.name).Style(style.FontSize(bodyFont), style.FontWeight(600), oneLine(), style.Shrink(1))
 			if !v.cur {
 				name.Style(onAccentText(on, th.Text.Alpha(0.85)))
 			}
-			sub := style.Of(style.FontSize(noteFont), mutedText(on), oneLine())
+			sub := style.Of(style.FontSize(noteFont), mutedText(on), oneLine(), style.Shrink(8)) // 挤的时候先缩它
 			switch {
 			case v.err != "":
-				wui.Text(i18n.T("git status 失败")).Style(sub)
+				wui.Show(roomy, func() { wui.Text(i18n.T("git status 失败")).Style(sub) })
 			case v.plain:
 				wui.Text(i18n.T("不是 Git 仓库")).Style(sub)
 			case v.loaded && !v.one:
@@ -352,14 +363,14 @@ func (t *fileTree) repoLine(tr app.TreeRow, filtering bool, on func() bool) wui.
 				})
 			}
 			if v.linked {
-				linkedTag(r, on)
+				wui.Show(roomy, func() { linkedTag(r, on) })
 			}
 			wui.Spacer()
 			if v.err != "" && !v.busy { // 挪到标记上才看得到为什么：按钮出来时也留着
 				pill("!", th.Danger, on).Tooltip(v.err)
 			}
 			wui.Show(func() bool { return v.one && t.tools() }, func() {
-				wui.Row().Style(style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() { t.headTools(true) })
+				wui.Row().Style(style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() { t.headTools(true, narrow) })
 			}, func() {
 				switch {
 				case v.busy:
