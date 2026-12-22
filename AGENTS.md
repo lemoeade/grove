@@ -40,7 +40,8 @@ Docs:
    and the branch pill in the title bar act on the repo touched last (`GitRepo()`), where switching to one of its tabs
    counts as touching it too; confirmation titles for actions on a whole repo name it via
    `a.inRepo`. A new feature tested on only one repo doesn't count (use `testutil.ThreeRepos`). A workspace with a single
-   repo (`Workspace.OneRepo()`) shows its name and branch once, in the title bar: no section head, no "Repositories" row.
+   repo (`Workspace.OneRepo()`) shows its name and branch once, in the title bar: no section head in the Git panel, no
+   repository row in the file tree.
 1. **The app writes only on explicit user action**: write operations such as commit, stage, discard, save, push and
    adding / removing worktrees run only after the user clicks a button / menu item or presses a shortcut. Anything that
    loses data, changes a remote or rewrites history asks for confirmation first (`a.AskDanger`; the list is counted
@@ -192,11 +193,11 @@ fails if that `FontSize` is given a number. Icon buttons use `toolButton(ic, tip
 `iconButton(ic, tip, fn)` (`toolSize`, 28 square), `rowButton(ic, label, tip, fn)` (20) and
 `toggleButton(ic, tip, on, fn)`; hand-built buttons get their look from `toolStyle(on)`, and their hover fill is
 `gray(t, grayHover)`, not `SurfaceHover`. Button hit areas (side length of the square) only come from the sizes in `widgets.go`:
-new buttons use `toolSize` (28; title bar, card headers, sidebar headers) or `rowToolSize` (20; inside list rows). The
-other sizes are reserved for a few existing spots: `midToolSize` 24
-(Pull / Push in Git section headers, the expanded commit card, Review / Merge on worktree rows), `smallToolSize` 22
-(worktree rows, filter toggles), `closeSize` 18 (the × on tabs) and `tinyToolSize` 16 (the stop button after the status
-bar progress); use them only to line up with what's next to them. `TestButtonSizes` fails if `squareButton` /
+new buttons use `toolSize` (28; title bar, panel headers) or `rowToolSize` (20; inside list rows and input fields). The
+other sizes are reserved for a few existing spots: `midToolSize` 24 (the buttons of a sidebar page, Pull / Push in Git
+section headers, the expanded commit card, Review / Merge of an expanded worktree), `smallToolSize` 22 (worktree rows),
+`closeSize` 18 (the × on tabs) and `tinyToolSize` 16 (the stop button after the status bar progress); use them only to line
+up with what's next to them. `TestButtonSizes` fails if `squareButton` /
 `iconActionSize` or a square `Width` / `Height` on `ButtonBase` / `ToggleBase` is given a number.
 
 **Colors** have names; a view never writes one down or thins one with `.Alpha(…)` (`TestColorsInPlace`). Text and icons use
@@ -211,12 +212,18 @@ tables are in [docs/architecture/look.md](docs/architecture/look.md#surfaces-col
 is `bodyFont`. `TestVisualConsts` fails on a literal number.
 
 **Heights, spacing and weights**: a row, bar or header is `barHeight` 38, `headerHeight` 32, `stripHeight` 28, `sideHeadH` 26 or
-`treeRowH` 22; gaps and padding are 2, 4, 6, 8, 12, 16 or 24; weights 400, 500 or 600. In the sidebar, things start on `sideTextX`,
-`sideArrowX`, `sideSubX`, `sideRowX` or `sideNestX`. `TestSpaceSteps` fails on other numbers: an exception needs a named constant that
-says why.
+`treeRowH` 22; gaps and padding are 2, 4, 6, 8, 12, 16 or 24; weights 400, 500 or 600. In the sidebar, an arrow starts at
+`sideArrowX`, the text or icon after it at `sideRowX`, a line of text without an arrow at `sideTextX`, and one level in is
+`treeStep`; what you see ends `sidePadR` from the right edge (`rowTools` for buttons at the end of a row). `TestSideLines`
+measures them on screenshots. `TestSpaceSteps` fails on other numbers: an exception needs a named constant that says why.
+
+**Buttons of a sidebar page** are in the row of the four tabs, never in a title row of their own: add a `pageTool` to the
+page's `pageTools()` (`ui/pagetools.go`). They are always drawn; what doesn't fit goes into "More", from the right. Buttons of
+a row or a group title show only while the pointer is on it (`hotActions`).
 
 **One of each control.** Text buttons, inputs and dropdowns come from `ui/controls.go` (`pushButton`, `dlgButton`,
-`bannerButton`, `linkButton`, `textButton`, `textField`, `textArea`, `searchBox`, `selectBox`, `rowField`), strips across a
+`bannerButton`, `linkButton`, `textButton`, `textField`, `textArea`, `searchBox`, `boxedField` for an input with small buttons
+inside, `selectBox`, `rowField`), strips across a
 panel from `ui/bars.go` (`noticeBar`, or `barLook` with a tone), rows outside a list from `plainRow`, spinners from `spinner` /
 `spinnerIn` / `loading`, empty areas from `message` / `messageBad`, counts and branch names from `chip`. `TestOneControl` fails when a view uses the mygo control directly. If a control doesn't fit, change it
 there for everyone.

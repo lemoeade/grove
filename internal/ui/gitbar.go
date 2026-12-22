@@ -374,7 +374,7 @@ func (p *gitPanel) foldHeader(el wui.Element, title string, count func() int, op
 	el.OnClick(toggle)
 	wui.Row().Style(s.Height(sideHeadH), s.Padding(0, sidePadR, 0, 0), p.from(0), s.Gap(treeGap), s.Align(s.Center), s.Cursor(s.CursorPointer)).Children(func() {
 		chevron(iconRow, open, title, s.TextColor(faintIcon(t)), toggle)
-		wui.Text(title).Style(s.FontSize(noteFont), s.FontWeight(600), s.TextColor(t.TextMuted), s.SingleLine(true), s.NoShrink(true))
+		groupTitle(title).Style(s.NoShrink(true))
 		wui.Text(read(func() string { return strconv.Itoa(count()) })).Style(s.FontSize(noteFont), s.TextColor(faintInk(t)), oneLine(), s.Shrink(1))
 		wui.Spacer()
 		if actions != nil {

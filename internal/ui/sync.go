@@ -101,10 +101,13 @@ func syncPair(set *workspace.Settings, ops app.OpsMod, r *app.Repo, h float32, n
 	})
 }
 
+// syncPad 是拉取 / 推送按钮左右的留白。
+const syncPad = 4
+
 // syncButton 是一个拉取 / 推送按钮：图标后面跟着几个提交（0 不写），busy（这一条在跑或在排队）时图标换成转圈。
 // off 时画灰、点了没反应，但照样接住这一下：不然落到段头上，把这一段收起来了。
 func syncButton(ic *wui.SVG, h float32, label, tip func() string, n func() int, off, busy func() bool, fn func()) wui.Element {
-	b := wui.Row().Label(label).Style(s.Height(h), s.MinWidth(h), s.Padding(0, 4), s.Gap(2), s.NoShrink(true), s.Dynamic(func() s.Attr {
+	b := wui.Row().Label(label).Style(s.Height(h), s.MinWidth(h), s.Padding(0, syncPad), s.Gap(2), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if off() {
 			return toolOff()
 		}

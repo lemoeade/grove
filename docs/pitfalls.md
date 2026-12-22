@@ -46,7 +46,8 @@ traps:
 - Selected list rows:
   - A text input inside a selected row needs an explicit `TextColor`, or it inherits the row's foreground.
   - `List.SelectionColor` clears an earlier `RowStyle`, and a second `RowStyle` replaces the first: call `RowStyle` once,
-    last (`lookList`).
+    last (`lookList`). On a `Tree` either one also drops the row style that `Prefix` depends on: a tree with its own look
+    is a `TreeBase` (`outlineTree`).
   - `style.Hover` paints over selected rows unless `style.Checked` sets the background too. State precedence (last wins,
     regardless of call order): group hover/pressed, `FocusWithin`, `Hover`, `Pressed`, `Focused`, `FocusVisible`,
     `Disabled`, `Checked`, `Invalid`.

@@ -42,10 +42,22 @@ What changed in each version, newest first.
     it. The commit graph has clearer colors in the light theme.
   - Code blocks in the Markdown preview have the editor's colors, and its notes and warnings the ones used elsewhere. Links
     are underlined: with the default Black accent they looked like the text around them.
-  - Titles, arrows and rows in the sidebar start on the same lines on every page. Tooltips, popups, dialogs and notifications
-    have the same edge and shadow, and a drop target always has the same ring.
+  - Tooltips, popups, dialogs and notifications have the same edge and shadow, and a drop target always has the same ring.
   - Times, hashes and placeholders are easier to read in both themes.
   - An empty workspace says so once, in the middle of the window, instead of in every panel.
+- The sidebar shows more and has fewer rows of its own.
+  - The buttons of a page (new file, refresh, collapse all…) are in the row of the tabs, always visible, and what doesn't fit
+    is in a "More" menu. The title rows that held them are gone, on all four pages.
+  - Buttons of a file, a group or a repository show while you point at its row, and the count or the letter when you don't.
+  - Everything starts on one set of lines on the left and ends at one distance from the right edge. All arrows are one size, and
+    file icons are as large in the Git panel as in the file tree. A repository in the Git panel is as high as in the file tree.
+  - Rows reach the edge of the sidebar; the strip you drag to resize it no longer takes 6 points from them.
+  - In a narrow sidebar the commit button says "Commit 3" instead of cutting its sentence off.
+- Search in the sidebar:
+  - Match case, whole word and regular expression are inside the search box, and "Replace All" inside the replacement.
+  - The name of the file you're in stays at the top while you scroll through its matches. Click it to go back to its row.
+  - Collapse all files leaves just the file names with their counts. Line numbers are right-aligned.
+  - When nothing is found it says which conditions were on, and "Search Without Filters" drops them and searches again.
 - Small things you look at all day:
   - A search result keeps the match in view when the line is too long for the sidebar, and the line above the results shows
     in full, on two lines if it has to.
@@ -68,13 +80,12 @@ What changed in each version, newest first.
   - The Problems panel has one section per file, and each row starts with the message instead of the path.
   - New settings: line height, and turning the minimap off.
 - With a single repository, Grove stops repeating its name and branch.
-  - The Git panel has no repository header any more: the changes start right under the panel's title, and a clean
-    repository says so. Right-click the title for the repository's menu.
-  - The file tree has no "Repositories" row; its buttons are on the repository's own row when you point at it. The branch is
-    in the title bar only.
+  - The Git panel has no repository header any more: it starts with the commit box, and a clean repository says so.
+  - The file tree has no repository row either: it starts with the files, one level further left. Right-click the empty area
+    below them, there or in the Git panel, for the repository's menu. The branch is in the title bar only.
   - The path in the title bar starts at the first folder when the repository and the workspace have the same name, and the
     history panel's header no longer offers "All Repositories".
-  - Search results, Quick Open, Problems, definitions and symbols show a file's folder without the repository in front, and
+  - Search results, Quick Open, Open Editors, Problems, definitions and symbols show a file's folder without the repository in front, and
     terminal tabs, tasks and the refactor preview leave its name out too.
 - Pull and Push show up only when there is something to pull or push, with the number of commits next to the icon, in the
   title bar and in the Git panel. "Pull All" follows the same rule. The commands stay in the Git menu.
@@ -148,8 +159,7 @@ What changed in each version, newest first.
   height, and inputs show their border without focus too. Banners above a tab use three colors: gray for notes, amber for
   what needs a decision (conflicts, a file changed on disk), red for errors.
 - Rows line up across the sidebar: files in the Git panel, stashes, Open Editors and search results are as high as in the
-  file tree, repositories start at the same position in the file tree and the Git panel, and Open Editors and expanded
-  worktrees use the same selection as the lists. Text sizes come from five steps instead of thirteen, so some labels are
+  file tree, and Open Editors and expanded worktrees use the same selection as the lists. Text sizes come from five steps instead of thirteen, so some labels are
   half a point larger or smaller.
 - The line and column in the status bar are recomputed when a tab gets a new buffer (a file over 8 MB reloaded from
   disk). They could stay at the values from before the reload until the caret moved, when the caret was at the same
@@ -454,8 +464,7 @@ What changed in each version, newest first.
 - A folder whose accents are stored as separate characters (common on disks from older Macs and in archives) is listed
   once when it contains an empty folder, and so is a file with such a name dragged in from Finder or pasted; both used
   to appear twice in the file tree and in Quick Open.
-- In a narrow sidebar the file tree keeps repository names readable, and its buttons no longer run past the edge: what
-  doesn't fit moves into a "More" menu.
+- In a narrow sidebar the file tree keeps repository names readable, and its buttons no longer run past the edge.
 - After renaming or moving a file or folder in the file tree, Back / Forward still reach its tab, ⌃Tab keeps its order,
   and Quick Open lists it under its new name; Back used to skip it, and the recent files offered the old path, which
   opened as "read failed".

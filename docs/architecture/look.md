@@ -135,14 +135,20 @@ Sizes and controls come from a short list; a number or a second copy in a view f
 
 - **Font sizes** (`ui/widgets.go`): `capFont` 11 (counts, times, shortcuts, status bar), `noteFont` 12 (notes, branches, group
   titles, search fields, banners), `bodyFont` 13 (body text, buttons, inputs), `titleFont` 14 (the palette's input), `headFont` 20 (page titles). Editor, terminal and Markdown sizes are the user's settings.
-- **Heights** come in five steps: `barHeight` 38 (title bar), `headerHeight` 32 (every panel header: the sidebar's view
-  switcher, tab strips, the history and bottom panels, a repository in the Git panel), `stripHeight` 28 (bars, toolbars of a
-  tab, rows of the Command Palette and the settings navigation, a repository in the file tree), `sideHeadH` 26 (group titles,
-  worktree rows) and `treeRowH` / `histRowH` / `statusHeight` 22 (rows, the status bar; commit graph nodes are centered in it,
+- **Heights** come in five steps: `barHeight` 38 (title bar), `headerHeight` 32 (every panel header: the sidebar's row of
+  tabs, tab strips, the history and bottom panels), `stripHeight` 28 (bars, toolbars of a tab, rows of the Command Palette and
+  the settings navigation, a repository in the file tree and the Git panel), `sideHeadH` 26 (group titles, worktree rows) and `treeRowH` / `histRowH` / `statusHeight` 22 (rows, the status bar; commit graph nodes are centered in it,
   `graphNodeY()`).
-- **Left lines of the sidebar**: section titles, panel headers and the status bar start at `sideTextX` 12; a section with an
-  arrow starts at `sideArrowX` 6, which puts the drawn arrow on the same line; groups inside it at `sideSubX` 16, their rows at
-  `sideRowX` 32 and one level further in at `sideNestX` 48.
+- **Lines of the sidebar**, the same on all four pages. A row is an arrow in a 16 square, a gap of 6 and the text. The
+  outermost arrow starts at `sideArrowX` 6, so its text, and the icon of a row without an arrow, are at `sideRowX` 28. One level
+  further in is `treeStep` 10 (`treeIndent(level)`: the file tree, the outline, the groups under a repository in the Git panel);
+  in the Git panel the rows of a group start under its title. A line of text without an arrow (the search summary, a note) starts
+  at `sideTextX` 12, which is where the drawn arrow is; boxes are 8 from both sides. Arrows are `iconRow`, file icons `iconTool`.
+  On the right everything you see (text, a count's pill, the icon in a button) ends at `sidePadR` 8: a button is wider than its
+  icon, so `rowTools` / `endTools` let it stick out. `TestSideLines` measures the ink on screenshots of each page, with one
+  repository and with two.
+- **The sidebar's edge**: the drag strip (`grabW` 6) lies over the sidebar instead of beside it, so rows and their fill reach
+  the line between the panels.
 - **Spacing** is 2, 4, 6, 8, 12, 16 or 24, and **weights** are 400, 500 and 600. Something else (a point to line up the ink, a
   margin computed from the window) gets a named constant that says why, next to where it's used. `TestSpaceSteps` fails on
   any other number, and on a row height written as one.
@@ -150,7 +156,8 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   `pillRadius` for capsules. `TestVisualConsts` fails on a literal in `FontSize(…)` or `Radius(…)`.
 - **Text buttons, inputs, dropdowns** (`ui/controls.go`): `pushButton(label, kind)` (plain, primary, danger) and its two uses
   `dlgButton` and `bannerButton`; `linkButton` and the quieter `textButton`; `textField`, `textArea`, `searchBox`, `selectBox`,
-  and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
+  `boxedField` for an input with small buttons inside its right end (the search box and its three toggles, the replacement and
+  "Replace All"), and `rowField` for renaming in a row. In a line of controls they are all `ctlHeight` 28 high, 22 in a bar, and an input shows
   its border without focus too (`fieldLine`). A disabled button of any kind is `buttonOff`: a 4% fill, a thin line, faint text.
 - **Chips** (`chip`, `chipLook`): counts and branch names, 18 high, `grayOn`, `capFont`. Anything else is plain text; only what
   has stopped gets a block (`alertBlock`).
@@ -160,6 +167,10 @@ Sizes and controls come from a short list; a number or a second copy in a view f
   `barNote` (gray: read-only, a snapshot, how to use it), `barAlert` (amber: needs a decision, e.g. changed on disk, a merge
   stopped halfway, conflicts to resolve) and `barBad` (red: an error, can't be applied). Text is body-colored on the
   last two and secondary on `barNote`. `noticeBar(tone, icon, message, actions)` is the usual one.
+- **Buttons in the sidebar** (`ui/pagetools.go`): what acts on a whole page is a `pageTool` in the row of the four tabs, always
+  drawn, `midToolSize` 24. The ones that don't fit move into a "More" menu from the right (`pageToolSlots`); a `rare` one is
+  always there. What acts on a row, a group or a repository shows at the end of that row while the pointer is on it
+  (`hotActions`), `rowToolSize` 20, in place of the count.
 - **Rows** (`ui/accent.go`): lists get their hover and selection from `listLook`, rows outside a list from `plainRow`; both use
   `rowFills`.
 - **Waiting** (`ui/widgets.go`): `spinner(size)` with an icon size, `spinnerIn` in the place of an icon button (its neighbors stay

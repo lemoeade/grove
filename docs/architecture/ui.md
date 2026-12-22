@@ -144,14 +144,11 @@ A view function takes the state it reads, not the whole `*app.App`:
   interfaces of at most eight methods (shared ones live in `internal/ui/acts.go`):
 
   ```go
-  type searchViewAppActs interface {
-  	Exec(id string)
-  	ListSel(l app.ListID, r *app.Repo) *int
+  type repoForActs interface {
   	RepoFor(root string) *app.Repo
   }
 
-  func searchView(win *app.Window, wsp *app.Workspace, actApp searchViewAppActs, actOps app.OpsMod,
-  	actRepos app.ReposMod, actSearch app.SearchMod, actWin app.WinMod) { … }
+  func refDialog(wsp *app.Workspace, actOps app.OpsMod, actWin app.WinMod, actApp repoForActs, d *app.RefDialog) { … }
   ```
 
   Window- and workspace-level state comes as `win *app.Window` and `wsp *app.Workspace` (read-only: `ui/state-writes`
@@ -168,7 +165,7 @@ A view function takes the state it reads, not the whole `*app.App`:
   ```
 
   A facade can't reach `App` or another module, so the Git panel can't touch the language servers or the Command Palette
-  unless the struct has a field for them. The regions are `titleItems`, `fileTree`, `gitPanel`, `area` (the editor groups),
+  unless the struct has a field for them. The regions are `titleItems`, `fileTree`, `searchPage`, `gitPanel`, `outlinePage`, `area` (the editor groups),
   `histPage`, `bottomPanel` and `termView` (one terminal tab, in the bottom bar or in an editor group). `ctxMenus` holds the
   context menus that several regions open; `root` builds it once and the regions keep it as `menus`. What only one row or
   one closure needs stays a parameter, and a function that needs one or two things stays a plain function. A function with

@@ -19,8 +19,8 @@ const (
 	// 一条横着的东西只有五档高（TestVisualConsts 扫源码）：38 标题栏；32 面板头；28 一条工具、横幅和弹出面板里的一行；
 	// 26 分组标题（sideHeadH）；22 列表的一行（treeRowH、histRowH）和状态栏。
 	barHeight    = 38 // 标题栏：固定这么高，红绿灯按 TrafficLights 居中在里面
-	headerHeight = 32 // 面板头：侧栏的视图切换、标签条、右栏和底栏的标题行，侧栏的段头和 Git 栏的仓库头
-	stripHeight  = 28 // 横幅、查找和图片的工具条、命令面板和设置导航的一行、文件树的仓库行
+	headerHeight = 32 // 面板头：侧栏的页签那一行、标签条、右栏和底栏的标题行
+	stripHeight  = 28 // 横幅、查找和图片的工具条、命令面板和设置导航的一行、侧栏里的仓库（文件树的仓库行、Git 栏的段头）
 	statusHeight = 22 // 状态栏
 
 	grabW    = 6 // 拖条的宽：看得见的只有两块之间那道线，抓得住要宽一点
@@ -49,12 +49,12 @@ const (
 )
 
 // 图标按钮的热区（见方的边长）。squareButton / iconActionSize 的大小、ButtonBase / ToggleBase 的 Size 只取这几个，
-// 不写数字（TestButtonSizes 扫源码）。常用的是两档：标题栏、面板头、侧栏头的 toolSize（图标 iconTool），
+// 不写数字（TestButtonSizes 扫源码）。常用的是两档：标题栏、面板头的 toolSize（图标 iconTool），
 // 列表行里的 rowToolSize（图标 iconRow）。别的几档是排得紧、或者要和旁边的东西一样高的那几处专用的，新按钮先用这两档。
 const (
-	toolSize      = 28 // 标题栏、面板头、侧栏头的图标按钮（toolButton / iconButton / toggleButton），图标 iconTool
-	midToolSize   = 24 // Git 栏仓库段头的拉取 / 推送（syncButton 的高）；展开的提交里的按钮；工作树行上的审查 / 合并
-	smallToolSize = 22 // 工作树一行、摘要行上的按钮（跳到终端、审查、移除、上一个 / 下一个）
+	toolSize      = 28 // 标题栏、面板头的图标按钮（toolButton / iconButton / toggleButton），图标 iconTool
+	midToolSize   = 24 // 侧栏页签那一行的按钮（pageToolBar，图标 iconTool）；Git 栏段头的拉取 / 推送；展开的提交里的；展开的工作树的审查 / 合并
+	smallToolSize = 22 // 工作树一行上的按钮（跳到终端、审查、移除）；横幅里的文字按钮（barCtlHeight）
 	rowToolSize   = 20 // 列表行里的小按钮（rowButton、iconAction）
 	closeSize     = 18 // 标签上关掉的 ×（编辑器标签、终端标签）
 	tinyToolSize  = 16 // 跟着一行小字的按钮：状态栏批量进度后面的停止（图标 iconInline）
@@ -417,15 +417,9 @@ func cardHeader() wui.Element {
 	return wui.Row().Style(style.Height(headerHeight), style.Align(style.Center), style.NoShrink(true), style.Background(sideBg(theme()))).Draw(drawBottomLine)
 }
 
-// sideHead 是侧栏里一段的段头（"仓库列表""变更""大纲"）：和别的面板头一样高，字从 sideTextX 开始，右边是这一段的按钮。
-// 有三角的（打开的编辑器）左边改成 sideArrowX。
-func sideHead() wui.Element {
-	return wui.Row().Style(style.Height(headerHeight), style.Padding(0, 8, 0, sideTextX), style.Gap(2), style.Align(style.Center), style.NoShrink(true))
-}
-
-// sideTitle 是段头上的名字。
-func sideTitle(name string) wui.Element {
-	return wui.Text(name).Style(style.FontSize(capFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), oneLine())
+// groupTitle 是侧栏里一组的标题（"改动""贮藏""打开的编辑器"），那一行高 sideHeadH。
+func groupTitle(name string) wui.Element {
+	return wui.Text(name).Style(style.FontSize(noteFont), style.FontWeight(600), style.TextColor(style.Palette.TextMuted), oneLine())
 }
 
 // gapLine 给拖条（两块之间、分屏格之间）b 放上悬停或拖着时正中那条 2 pt、强调色 60% 的线；平时看不见。

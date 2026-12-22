@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lemoeade/grove/internal/app"
@@ -11,13 +12,19 @@ import (
 	wui "github.com/egoist/mygo/ui"
 )
 
-// 侧栏四页是一套线（widgets.go 的 sideArrowX、sideRowX、sidePadR）：最外一层的三角画在 6 起的那一格正中，它的字从 28 起，
+// 侧栏四页（文件、搜索、Git、大纲）是一套线（widgets.go 的 sideArrowX、sideRowX、sidePadR）：最外一层的三角画在 6 起的那一格正中，它的字从 28 起，
 // 右边看得见的东西离侧栏的右边 8。量的是画出来的墨迹，不是布局写的数：按钮、个数里面还有自己的一圈，写对了也可能看着不齐。
 func TestSideLines(t *testing.T) {
 	repo := testutil.NewRepo(t, "lines")
 	repo.Write("dir/a.go", "package dir\n")
 	repo.Write("z.md", "# 光标在这一节（标题栏的位置里有它）\n\n# Top\n\n## Beta\n\ntext\n")
 	repo.Commit("base")
+	origin := t.TempDir()
+	repo.Git("init", "--bare", "-q", origin)
+	repo.Git("remote", "add", "origin", origin)
+	repo.Git("push", "-q", "-u", "origin", "HEAD")
+	repo.Write("ahead.txt", "x\n")
+	repo.Commit("ahead") // 段头上有推送按钮和 1
 	repo.Write("dir/a.go", "package dir // 改过\n")
 	other := testutil.NewRepo(t, "second")
 	other.Write("b.txt", "b\n")
@@ -114,7 +121,7 @@ func TestSideLines(t *testing.T) {
 			if many {
 				a.Git().SetAllGitOpen(true)
 				tt.Frame()
-				head("lines", false, 0)
+				head("lines", false, 0.5) // 推送按钮上的 1
 			} else {
 				head("改动", false, 0)
 			}
@@ -126,6 +133,20 @@ func TestSideLines(t *testing.T) {
 			wait("大纲", func() bool { tt.Frame(); return shows(tt, "收起所有符号") })
 			head("Top", true, 0)
 			tools("大纲", "收起所有符号")
+
+			a.Ed().ShowSidebar(workspace.ModeSearch)
+			uitest.SetSearchText(a, "package")
+			a.Search().SearchNow()
+			wait("搜完", func() bool { tt.Frame(); return uitest.SearchDone(a) && len(uitest.SearchRows(a)) == 2 })
+			file := "结果文件 dir/a.go"
+			if many {
+				file = "结果文件 lines/dir/a.go"
+			}
+			head(file, true, 7) // 右边是处数的胶囊
+			if rs, _ := runs(strings.Replace(file, "文件", "", 1) + ":1:1"); !near(x1(rs[0]), sideRowX+21, 2) {
+				t.Errorf("一处的行号到 %.1f，应右对齐到 %v（三位数字宽）", x1(rs[0]), sideRowX+21)
+			}
+			tools("搜索", "重新搜索")
 		})
 	}
 }

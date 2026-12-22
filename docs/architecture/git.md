@@ -58,11 +58,12 @@ The stash and worktree group headers show their name and count just like the Sta
 `Workspace.OneRepo()` is the repository when the workspace has exactly one, nil otherwise. Its name and branch are in the
 title bar, so nothing below repeats them:
 
-- `GitRows` leaves the `RowRepo` row out, `GitOpen` is always true (there would be nothing to click to open it again) and
-  the panel's top row stands in for the header (`headOne` in `ui/gitbar.go`): its right-click menu is the repository's, and
-  a failed read shows its "!" there. A clean repository gets a note row, "No uncommitted changes".
+- `GitRows` leaves the `RowRepo` row out and `GitOpen` is always true (there would be nothing to click to open it again). Its
+  rows start one level further left (`gitPanel.from`), the empty area below them has the repository's menu, and a failed read
+  shows in a strip above the list (`oneRepoBad`, on the file tree's page too). A clean repository gets a note row, "No uncommitted changes".
 - The history header has no All Repositories button and no name.
-- The file tree has no "Repositories" row; see [File tree](files.md#special-rows).
+- The file tree has no repository row; see [File tree](files.md#special-rows).
+- The page's buttons (`gitPanel.pageTools`) are down to Refresh: Collapse All, Fetch All and Pull All act on several repositories.
 - A file's place is written without the repository: `repo.Path` (`repository/path`) and `repo.Dir` (`repository · folder`) in
   `internal/repo/place.go` are the only code that joins the two, and leave the name out when it is the workspace's only
   repository. Quick Open, search results and the search editor, Problems, definitions, hovers, symbols, the start page and

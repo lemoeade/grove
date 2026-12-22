@@ -19,23 +19,43 @@ import (
 // 一个像素一个像素往下滚，每一帧照上一帧的位置算栈：第一层是仓库、整个栈不过三行高（过渡时被盖着的、从仓库那层后面露出来的一截
 // 加起来可以是四层）；钉着的行真的那行不能还露在栈底下（两份都看得见）；前后两帧都钉着的同一行挪不过 1.5（不跳，进去、出来都是）；
 // 滚到 d4 的文件里是 [仓库, d3, d4]；d4 的最后一个文件上去以后 d4 那层不在了；到了仓库里的 x 只剩仓库那层。
+// 只有一个仓库时没有仓库行：一样，栈是最近的三级目录 [d2, d3, d4]。
 func TestStickyLayersGeometry(t *testing.T) {
+	t.Run("有仓库行", func(t *testing.T) { stickyScroll(t, true) })
+	t.Run("一个仓库", func(t *testing.T) { stickyScroll(t, false) })
+}
+
+func stickyScroll(t *testing.T, rooted bool) {
 	r := &app.Repo{Name: "deep"}
-	rows := []app.TreeRow{{Repo: r, Root: true, Parent: -1, Row: files.Row{Open: true}}}
+	var rows []app.TreeRow
+	top := -1 // 仓库行是第几行；没有是 -1，d1 就在最外面
+	if rooted {
+		rows, top = append(rows, app.TreeRow{Repo: r, Root: true, Parent: -1, Row: files.Row{Open: true}}), 0
+	}
 	dir := ""
 	for d := 1; d <= 4; d++ {
 		dir += fmt.Sprintf("/d%d", d)
-		rows = append(rows, app.TreeRow{Repo: r, Parent: d - 1, Row: files.Row{Path: dir[1:], Name: fmt.Sprintf("d%d", d), Depth: d, Dir: true, Open: true}})
+		rows = append(rows, app.TreeRow{Repo: r, Parent: top + d - 1, Row: files.Row{Path: dir[1:], Name: fmt.Sprintf("d%d", d), Depth: d, Dir: true, Open: true}})
 	}
 	for i := range 40 {
-		rows = append(rows, app.TreeRow{Repo: r, Parent: 4, Row: files.Row{Path: fmt.Sprintf("%s/g%02d", dir[1:], i), Depth: 5}})
+		rows = append(rows, app.TreeRow{Repo: r, Parent: top + 4, Row: files.Row{Path: fmt.Sprintf("%s/g%02d", dir[1:], i), Depth: 5}})
 	}
 	for d := 4; d >= 1; d-- { // d1/d2/d3/x … x：仓库和 d1…d3 里各一个文件，排在子目录后面
 		dir = dir[:len(dir)-3]
-		rows = append(rows, app.TreeRow{Repo: r, Parent: d - 1, Row: files.Row{Path: strings.TrimPrefix(dir+"/x", "/"), Depth: d}})
+		rows = append(rows, app.TreeRow{Repo: r, Parent: top + d - 1, Row: files.Row{Path: strings.TrimPrefix(dir+"/x", "/"), Depth: d}})
 	}
-	const rootH, rowH = 26, 22
+	const rowH = 22
 	const boxH = 300
+	rootH, last4 := float32(26), 5+39 // 仓库行的高（没有是 0）；d4 的最后一个文件
+	full := []string{"deep", "d1/d2/d3", "d1/d2/d3/d4"}
+	if !rooted {
+		rootH, last4, full = 0, last4-1, []string{"d1/d2", "d1/d2/d3", "d1/d2/d3/d4"}
+
+	}
+	stackH := rootH + 2*rowH
+	if !rooted {
+		stackH = 3 * rowH
+	}
 	type span struct{ y, h float32 }
 	spans := map[int]span{} // 列表里的行在哪，列表顶往下算
 	name := func(i int) string {
@@ -74,11 +94,11 @@ func TestStickyLayersGeometry(t *testing.T) {
 		for _, l := range layers {
 			desc += fmt.Sprintf(" %s@%.0f", name(l.i), l.y)
 		}
-		if len(layers) > maxSticky+1 || len(layers) > 0 && !uitest.TreeRowIsRepo(rows[layers[0].i]) {
+		if len(layers) > maxSticky+1 || len(layers) > 0 && rooted && !uitest.TreeRowIsRepo(rows[layers[0].i]) {
 			t.Fatalf("滚了 %.0f：栈是%s", s, desc)
 		}
 		for _, l := range layers {
-			if l.y+l.h > rootH+2*rowH+0.5 {
+			if l.y+l.h > stackH+0.5 {
 				t.Fatalf("滚了 %.0f：栈比三行高：%s", s, desc)
 			}
 		}
@@ -101,11 +121,11 @@ func TestStickyLayersGeometry(t *testing.T) {
 			now[l.i] = l.y
 		}
 		prev = now
-		if len(layers) == 3 && name(layers[1].i) == "d1/d2/d3" && name(layers[2].i) == "d1/d2/d3/d4" && layers[2].y == rootH+rowH {
+		if len(layers) == 3 && name(layers[0].i) == full[0] && name(layers[1].i) == full[1] && name(layers[2].i) == full[2] && layers[2].y == stackH-rowH {
 			sawCap = true
 		}
 		// 滚到 d4 的最后一个文件也上去了：d4 那层不在了
-		if b, ok := spans[5+39]; ok && b.y+b.h < rootH+2*rowH-rowH {
+		if b, ok := spans[last4]; ok && b.y+b.h < stackH-rowH {
 			for _, l := range layers {
 				if name(l.i) == "d1/d2/d3/d4" {
 					t.Fatalf("滚了 %.0f：d4 的文件都上去了还钉着 d4：%s", s, desc)
@@ -114,7 +134,7 @@ func TestStickyLayersGeometry(t *testing.T) {
 		}
 	}
 	if !sawCap {
-		t.Error("滚到 d4 的文件里，栈没出现过 [仓库, d3, d4]")
+		t.Errorf("滚到 d4 的文件里，栈没出现过 %q", full)
 	}
 }
 

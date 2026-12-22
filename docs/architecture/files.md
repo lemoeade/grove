@@ -121,11 +121,14 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 
 #### Special rows
 
-- The "Repositories" row at the top (count, new file and folder, collapse all…) is there with two or more repositories. With one
-  (`Workspace.OneRepo()`), its repository row carries those buttons, shown in place of the change count while the pointer is
-  over the row (`headTools`), and leaves out the branch. When that row (or the "Repositories" row) is narrower than
-  `treeToolsW`, only New File stays and the rest go into a "More" menu; below `treeNoteW` a repository row also leaves out
-  its "Worktrees" tag, which its tooltip then covers.
+- With two or more repositories each has a repository row. With one (`Workspace.OneRepo()`) there is none (`TreeMod.rooted`): its
+  files start on the outermost level, always unfolded, the title bar has the name and the branch, and the repository's own
+  menu is the one of the empty area below the files. A list that can't be read says so in a strip above it, where the
+  repository row would have said it.
+- New File, New Folder, Reveal, Collapse All and the rest are in the row of the sidebar's tabs (`fileTree.pageTools`, see
+  [look.md](look.md#one-scale-one-of-each-control)). New File is ⌘N, so it puts the file where that does (`FileOpTarget`):
+  at the selected row while the tree has the keyboard, else next to the current tab's file.
+- When a repository row is narrower than `treeNoteW` it leaves out its "Worktrees" tag, which its tooltip then covers.
 - Symlinks: tracked ones use the mode from the index; only untracked ones and ones added incrementally look at the disk
   (`ReadLinks`), producing `Link{Target, Broken, Dir, Up, Deep}`. A link to a directory can be expanded (read lazily one
   level at a time when expanded, `lazyLinks`); links that have already passed through `MaxLinkDepth` (8) linked
@@ -157,13 +160,16 @@ Plain folders, "Show Ignored Files" being on, or a tree that hasn't finished loa
 - Following: switching tabs expands the tree down to that file, selects it and scrolls to it (`FollowCurrent`; the
   `TreeNoFollow` setting turns it off); ⌥⇧⌘E reveals it manually (`RevealCurrent`, command `file.revealCurrent`).
 - Sticky rows: while scrolling, the repository row and ancestor folders stick to the top (`stickyPins` in `ui/treesticky.go`, at most
-  `maxSticky` 3 levels), and the bottom level casts a shadow downward (`shadowLow`, the same as the
+  `maxSticky` 3 levels: the repository and the two nearest folders, or the three nearest folders when there is no repository row), and the bottom level casts a shadow downward (`shadowLow`, the same as the
   editor's sticky scroll), with no border line. Nothing sticks while filtering.
   - The stack is a `Placer` over the list. `List.Keep` has it placed again each time the list places its rows, so it works
     from this frame's row positions and never trails the rows, however fast they scroll.
   - When the cursor row is covered, the stack yields (that level and the ones below aren't drawn), but only for the row
     the cursor just moved to (`stickyYield`): once the list scrolls again the stack stops yielding (otherwise the whole
     stack would vanish while scrolling past the selected row).
+  - The search results pin the file whose matches are on screen the same way (`searchPin` in `ui/searchpin.go`). There is
+    only one level and all rows are equally high, so it only needs the list's top row: the next file's row pushes it out. It has
+    the row's count, buttons, arrow and menu; clicking it scrolls back to the file. A match chosen with ↑ / ↓ is scrolled clear of it (`uncover`).
 - Indent guides are drawn by `drawGuides` (`el.Draw`); the `TreeNoGuides` setting turns them off.
 
 #### Scrolling
@@ -288,13 +294,13 @@ Font sizes in the sidebar (file tree, Git panel, search, outline, Open Editors) 
 | Body text `bodyFont` (file names, repository names, changes, results) | 13 |
 | File rows `treeRowH`: file tree, Open Editors, changes, stashes, worktree files, search results, recent searches | 22 |
 | Group titles and worktree rows `sideHeadH` | 26 |
-| Repositories in the file tree `stripHeight` | 28 |
-| Repositories in the Git panel, the summary row of an expanded worktree `headerHeight` | 32 |
+| Repositories in the file tree and the Git panel `stripHeight` | 28 |
+| The summary row of an expanded worktree `headerHeight` | 32 |
 
 - Secondary text (branches, counts, folders, group titles, notes, search-result code lines) is `noteFont` 12.
 - Sticky levels align with `treeRowH`, and the arrow of a repository starts at the same x in the file tree and the Git panel.
-- Titles, arrows and rows start on the left lines listed in [look.md](look.md#one-scale-one-of-each-control).
-- The filter box is above the "Repositories" row, where the Search page has its own.
+- Titles, arrows and rows start on the lines listed in [look.md](look.md#one-scale-one-of-each-control).
+- The filter box is at the top of the page, where the Search page has its own.
 - Overall UI size goes through Zoom (⌘= / ⌘-); there is no separate sidebar font size setting.
 
 #### Colors and icons

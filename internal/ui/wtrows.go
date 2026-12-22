@@ -123,7 +123,7 @@ func shortDur(d time.Duration) string {
 	return strconv.Itoa(int(d/(24*time.Hour))) + "d"
 }
 
-// wtSummaryRow 是展开的工作树下面的摘要行（高 36）：左边提交数、文件数和 +增 −删（main...分支，加上没提交的；其中几个没提交在提示里），右边是审查（灰底眼睛）
+// wtSummaryRow 是展开的工作树下面的摘要行（高 headerHeight）：左边提交数、文件数和 +增 −删（main...分支，加上没提交的；其中几个没提交在提示里），右边是审查（灰底眼睛）
 // 和合并到 main（强调色实心、白色合并图标；灰着时提示里写原因，点了先问）。
 func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 	t := theme()
@@ -149,14 +149,16 @@ func (p *gitPanel) wtSummaryRow(r *app.Repo, w app.Worktree) {
 			}
 		})
 		wui.Spacer()
-		squareButton(iconEye, i18n.T("审查"), wtReviewTip(), midToolSize, iconRow, nil, func() { p.git.ReviewWorktree(r, w) })
-		// 合并：普通图标按钮、强调色的图标（不再是实心的方底）；不能合并时灰着、提示里写原因
-		remake(func() string { return r.Status.Branch }, func(into string) {
-			if into == "" {
-				into = "main"
-			}
-			label := i18n.Tf("合并到 %s…", into)
-			iconActionSize(midToolSize, iconMerge, label, label, func() string { return app.MergeWorktreeWhy(r, w) }, accentInk(t), func() { p.git.MergeWorktree(r, w) })
+		endTools(midToolSize, func() {
+			squareButton(iconEye, i18n.T("审查"), wtReviewTip(), midToolSize, iconRow, nil, func() { p.git.ReviewWorktree(r, w) })
+			// 合并：普通图标按钮、强调色的图标；不能合并时灰着、提示里写原因
+			remake(func() string { return r.Status.Branch }, func(into string) {
+				if into == "" {
+					into = "main"
+				}
+				label := i18n.Tf("合并到 %s…", into)
+				iconActionSize(midToolSize, iconMerge, label, label, func() string { return app.MergeWorktreeWhy(r, w) }, accentInk(t), func() { p.git.MergeWorktree(r, w) })
+			})
 		})
 	})
 }

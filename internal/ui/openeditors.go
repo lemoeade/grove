@@ -42,13 +42,13 @@ func (t *fileTree) openEditors() {
 func (t *fileTree) openEditorsHead(open, none func() bool) {
 	name := i18n.T("打开的编辑器")
 	hover := wui.NewSignal(false)
-	head := sideHead().Style(style.PaddingLeft(sideArrowX))
+	head := wui.Row().Style(style.Height(sideHeadH), style.Padding(0, sidePadR, 0, sideArrowX), style.Gap(treeGap), style.Align(style.Center), style.NoShrink(true))
 	head.OnHover(hover.Set)
 	head.Children(func() {
 		// 三角 + 名字一起是收起的开关
 		wui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(treeGap), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(foldName(name, open)).OnClick(t.ed.ToggleOpenEditorsFolded).Children(func() {
-			arrowBox(iconRow, open, style.TextColor(style.Palette.TextMuted))
-			sideTitle(name)
+			arrowBox(iconRow, open, style.TextColor(faintIcon(theme())))
+			groupTitle(name)
 		})
 		wui.Show(func() bool { return hover.Get() || head.FocusWithin() }, func() {
 			rowTools(func() {

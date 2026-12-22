@@ -21,9 +21,11 @@ func mutedText(on func() bool) s.Attr {
 }
 
 // rowTools 是行尾的一排小按钮（rowButton）。行的右边留 sidePadR，按钮自己的留白算在外面：最后一个图标和别的行的字右边齐。
-func rowTools(fn func()) {
-	const out = (rowToolSize - iconRow + 1) / 2
-	wui.Row().Style(s.Margin(0, -out, 0, 0), s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(fn)
+func rowTools(fn func()) { endTools(rowToolSize, fn) }
+
+// endTools 是 rowTools，按钮 size 见方（图标还是 iconRow）。
+func endTools(size int, fn func()) {
+	wui.Row().Style(s.Margin(0, -float32((size-iconRow+1)/2), 0, 0), s.Gap(2), s.Align(s.Center), s.NoShrink(true)).Children(fn)
 }
 
 // chevron 是目录 / 仓库行前面可以点的箭头，16 见方，图标 size（侧栏都是 iconRow），字色 color；

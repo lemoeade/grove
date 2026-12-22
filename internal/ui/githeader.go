@@ -23,11 +23,16 @@ type headState struct {
 	open        bool
 	linked      bool
 	ongoing     git.Ongoing
-	stashes, wt int // 收着时才写的贮藏、工作树条数（设置里开着才有）
+	stashes, wt int  // 收着时才写的贮藏、工作树条数（设置里开着才有）
+	sync        bool // 有拉取或推送按钮
 }
 
 func (p *gitPanel) headOf(r *app.Repo) headState {
 	h := headState{plain: r.Plain, ready: r.Loaded && r.Err == nil && !r.Plain, current: r == p.wsp.Current(), open: p.git.GitOpen(r), linked: r.Wt.Linked, ongoing: r.Extra.Ongoing}
+	if h.ready {
+		st := syncOf(p.win.Settings(), r)
+		h.sync = st.canPull() || st.canPush()
+	}
 	if !h.open {
 		if p.win.Settings().ShowStashes {
 			h.stashes = len(r.Extra.Stashes)
@@ -53,7 +58,13 @@ func (p *gitPanel) repoHeader(el wui.Element, r *app.Repo) {
 		p.menus.repoMenu(m, r, false)
 	})
 	row := wui.Row().Style(s.Height(stripHeight), s.Padding(0, sidePadR, 0, sideArrowX), s.Gap(treeGap), s.Align(s.Center), s.Cursor(s.CursorPointer), // 箭头和文件树的仓库行对齐
-		s.BorderWidth(1, 0, 0, 0), s.BorderColor(lineColor(t)), s.Background(sideBg(t))) // 贴在顶上时底要不透明，挡住滚上来的行
+		s.BorderWidth(1, 0, 0, 0), s.BorderColor(lineColor(t)), s.Background(sideBg(t)), // 贴在顶上时底要不透明，挡住滚上来的行
+		s.Dynamic(func() s.Attr {
+			if h.Get().sync {
+				return s.PaddingRight(sidePadR - syncPad) // 按钮里的数字到 sidePadR 为止
+			}
+			return s.PaddingRight(sidePadR)
+		}))
 	row.Children(func() {
 		wui.Show(func() bool { return h.Get().plain }, func() {
 			wui.Box().Style(s.Width(16), s.NoShrink(true))
